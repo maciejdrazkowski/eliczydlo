@@ -110,10 +110,22 @@ def test_zamkniecie_miesiaca_jeden_skutek(klient, konto, zegar, ustawienia, baza
 
 
 def test_zly_okres_i_rok_to_400(klient, konto, zegar):
+    """Zły albo pusty okres odmawia komunikatem o kształcie okresu, zanim trasa sprawdzi potwierdzenie.
+    Potwierdzenie podaje frazę dla TEGO okresu, więc 400 bierze się z walidacji okresu: bez niej zamknięcie
+    poszłoby do domeny i odmówiłoby innym komunikatem („nie ma postaci RRRR-MM”)."""
     csrf = zaloguj(klient, zegar)
-    dane = {"csrf": csrf, "token_operacji": TOKEN, "rok": str(ROK), "potwierdzenie": "x"}
-    assert klient.post("/zamkniecia/miesiac", data={**dane, "okres": "2026-13"}).status_code == 400
-    assert klient.post("/zamkniecia/miesiac", data={**dane, "okres": ""}).status_code == 400
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "rok": str(ROK)}
+    zly = klient.post(
+        "/zamkniecia/miesiac",
+        data={**dane, "okres": "2026-13", "potwierdzenie": "ZAMKNIJ 2026-13"},
+    )
+    assert zly.status_code == 400
+    assert "oczekiwano RRRR-MM" in zly.text
+    pusty = klient.post(
+        "/zamkniecia/miesiac", data={**dane, "okres": "", "potwierdzenie": "ZAMKNIJ"}
+    )
+    assert pusty.status_code == 400
+    assert "oczekiwano RRRR-MM" in pusty.text
     assert klient.get("/zamkniecia?rok=abcd").status_code == 400
     assert klient.get(f"/zamkniecia?rok={ROK}&okres=../../etc").status_code == 400
 

@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera
@@ -41,6 +43,8 @@ from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
+    from decimal import Decimal
+
     from eliczydlo.podatki.pit36_ulgi import UlgiZeznania
     from eliczydlo.uslugi.podatki import ZeznaniePit36Xml
 
@@ -51,6 +55,9 @@ _POL_WYDRUK_PIT36 = "podatki_pit36_wydruk"
 _POL_ULGI_LISTA = "podatki_pit36_ulgi_lista"
 _POL_ULGA_DODAJ = "podatki_pit36_ulga_dodaj"
 _POL_ULGA_USUN = "podatki_pit36_ulga_usun"
+_POL_PROG_KOREKTY = "podatki_pit36_prog_korekty"
+#: Napis pola uzasadnienia przed odpowiedzią usługi o próg z art. 81 § 2b OP.
+_NAPIS_UZASADNIENIA_BEZ_PROGU = "Uzasadnienie korekty (przy nadpłacie ponad próg z art. 81 § 2b OP)"
 
 _ZDANIE_ULGI_PUSTE = (
     "Ulgi za wybrany rok: dzieci do ulgi na dzieci, wpłaty na IKZE, darowizny i internet. "
@@ -112,6 +119,10 @@ _ZDANIE_PUSTE = (
     "Przed pierwszym plikiem wpisz dane zeznania (adres, małżonek przy wspólnym rozliczeniu)."
 )
 
+_ZDANIE_NIEAKTUALNE = (
+    "Wpłaty się zmieniły: plik XML i wydruk są nieaktualne. Zapisz plik ponownie."
+)
+
 #: Pola adresu i małżonka w kolejności formularza; klucze to parametry usługi.
 _POLA_ADRESU: tuple[tuple[str, str], ...] = (
     ("wojewodztwo", "Województwo"),
@@ -133,6 +144,14 @@ _POLA_MALZONKA: tuple[tuple[str, str], ...] = (
     ("malzonek_zaliczka", "Zaliczka pobrana przez płatnika małżonka (zł, pełne złote)"),
     ("malzonek_skladki_spoleczne", "Składki na ubezpieczenia społeczne małżonka (zł, z groszami)"),
 )
+#: Sposób zaliczek małżonka (`podatki.zaliczki_sposob`). Pusty wybór nie jest wartością: zostawia zapisaną
+#: wcześniej, a gdy jej nie ma, zeznanie odmawia. Nie ma wyboru domyślnego.
+_SPOSOBY_MALZONKA: tuple[tuple[str, str], ...] = (
+    ("", "bez zmiany (zostaje zapisana wartość)"),
+    ("miesieczne", "miesięczne (bez pozycji w zeznaniu)"),
+    ("kwartalne", "kwartalne (pozycja P_53)"),
+    ("uproszczone", "uproszczone (pozycja P_55)"),
+)
 
 
 class DialogDanePit36(QDialog):
@@ -151,6 +170,12 @@ class DialogDanePit36(QDialog):
         formularz.addRow(QLabel("Małżonek przy wspólnym rozliczeniu (wszystkie pola puste = rozliczenie indywidualne):"))
         for klucz, etykieta in _POLA_MALZONKA:
             formularz.addRow(etykieta, self._pole(klucz))
+        self._sposob = QComboBox()
+        self._sposob.setObjectName("pit36_dane_malzonek_sposob_zaliczek")
+        for wartosc, etykieta in _SPOSOBY_MALZONKA:
+            self._sposob.addItem(etykieta, wartosc)
+        self._sposob.setCurrentIndex(max(self._sposob.findData(self._zapisane.get("malzonek_sposob_zaliczek", "")), 0))
+        formularz.addRow("Sposób wpłacania zaliczek małżonka", self._sposob)
 
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -168,7 +193,9 @@ class DialogDanePit36(QDialog):
 
     def wartosci(self) -> dict[str, str]:
         """Wpisane napisy (bez spacji na brzegach) pod nazwami parametrów usługi."""
-        return {klucz: pole.text().strip() for klucz, pole in self._pola.items()}
+        wartosci = {klucz: pole.text().strip() for klucz, pole in self._pola.items()}
+        wartosci["malzonek_sposob_zaliczek"] = self._sposob.currentData() or ""
+        return wartosci
 
 
 def _tekst_pola(pole: QWidget) -> str:
@@ -287,11 +314,20 @@ class PanelXmlPit36(QGroupBox):
         self._przycisk_dane.setObjectName("pit36_dane_przycisk")
         self._przycisk_wydruk = QPushButton("Wydruk PIT-36 (.md)")
         self._przycisk_wydruk.setObjectName("pit36_wydruk_przycisk")
+        # Korekta złożonego zeznania (CelZlozenia 2). Uzasadnienie wymagane przy nadpłacie ponad próg;
+        # usługa to sprawdza.
+        self._korekta = QCheckBox("Korekta złożonego zeznania")
+        self._korekta.setObjectName("pit36_xml_korekta")
+        self._uzasadnienie = QLineEdit()
+        self._uzasadnienie.setObjectName("pit36_xml_uzasadnienie")
+        self._uzasadnienie.setPlaceholderText(_NAPIS_UZASADNIENIA_BEZ_PROGU)
 
         uklad_akcji = QHBoxLayout()
         uklad_akcji.addWidget(QLabel("Rok:"))
         uklad_akcji.addWidget(self._selektor_rok)
         uklad_akcji.addWidget(self._przycisk_dane)
+        uklad_akcji.addWidget(self._korekta)
+        uklad_akcji.addWidget(self._uzasadnienie)
         uklad_akcji.addWidget(self._przycisk)
         uklad_akcji.addWidget(self._przycisk_wydruk)
         uklad_akcji.addStretch()
@@ -349,12 +385,19 @@ class PanelXmlPit36(QGroupBox):
         self._przycisk_ulga_usun.clicked.connect(self._usun_ulge)
         self._selektor_rok.valueChanged.connect(lambda _rok: self._odswiez_ulgi())
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
+        self._watek.wynik_gotowy.connect(self._wynik_progu)
         self._watek.router_bledow.zarejestruj(_POL_XML_PIT36, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DANE_PIT36, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_POLA_PIT36, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_WYDRUK_PIT36, self._blad_wydruku)
         for id_polecenia in (_POL_ULGI_LISTA, _POL_ULGA_DODAJ, _POL_ULGA_USUN):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad_ulg)
+
+    def uniewaznij(self) -> None:
+        """Zmiana ewidencji wpłat: wydruk i ścieżka pliku nie odpowiadają już kwotom, więc znikają.
+        Ulgi zostają, bo ich zmiana nie zmienia wpłat."""
+        self._komunikat.setText(_ZDANIE_NIEAKTUALNE)
+        self._pokaz_wynik(False)
 
     def wyczysc(self) -> None:
         """Stan jak po zbudowaniu, też po przełączeniu podmiotu: wydruk jednej firmy
@@ -371,9 +414,17 @@ class PanelXmlPit36(QGroupBox):
         self._przycisk_ulga_usun.setEnabled(True)
 
     def odswiez(self) -> None:
-        """Zleca odczyt ulg za rok ze spinera. Wołane z `EkranPodatki.odswiez`, a nie z
+        """Zleca odczyt ulg za rok ze spinera i progu korekty. Wołane z `EkranPodatki.odswiez`, a nie z
         konstruktora: pierwsze zlecenie ma iść z ekranu wpiętego w okno (`PowlokaEkranu`)."""
         self._odswiez_ulgi()
+        self._kontekst.wyslij(self._watek, _POL_PROG_KOREKTY, polecenia.pobierz_prog_uzasadnienia_korekty)
+
+    def _wynik_progu(self, id_polecenia: object, prog: Decimal) -> None:
+        if id_polecenia != _POL_PROG_KOREKTY or not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._uzasadnienie.setPlaceholderText(
+            f"Uzasadnienie korekty (przy nadpłacie ponad {formatuj_kwote(prog)} zł)"
+        )
 
     def _pokaz_wynik(self, widoczny: bool) -> None:
         self._wydruk.setVisible(widoczny)
@@ -391,6 +442,8 @@ class PanelXmlPit36(QGroupBox):
             polecenia.zapisz_xml_pit36,
             rok,
             opis=f"Plik XML zeznania PIT-36 za {rok}",
+            cel_zlozenia=2 if self._korekta.isChecked() else 1,
+            uzasadnienie=self._uzasadnienie.text().strip() or None,
         )
 
     def _zapisz_wydruk(self) -> None:

@@ -31,6 +31,15 @@
 {% endif %}
 <section aria-labelledby="naglowek-zdarzenia">
   <h2 id="naglowek-zdarzenia">Zdarzenia podmiotu</h2>
+  {% if zdarzenia_do_wycofania %}
+  <p>Zapisana data z błędem (np. zły rok) przestaje liczyć terminy po wycofaniu. Wpis zostaje w dzienniku.</p>
+  <form method="post" action="/skrzynka/zdarzenie/wycofanie" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wycofanie }}">
+    <label>Zapisana data <select name="wpis" required>{% for z in zdarzenia_do_wycofania %}<option value="{{ z.id }}">{{ z.tekst }}</option>{% endfor %}</select></label>
+    <button class="przycisk" type="submit">Wycofaj datę</button>
+  </form>
+  {% endif %}
   <p>Wpisz datę, która uruchamia terminy: wpis do KRS, zbycie udziałów, zmianę w KRS, umowę spółki, uchwałę zatwierdzającą sprawozdanie albo wykreślenie z KRS. Program liczy terminy z tych dat, a od dnia wykreślenia nie rodzi okresów.</p>
   <form method="post" action="/skrzynka/zdarzenie" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -55,7 +64,7 @@
 </section>
 <section aria-labelledby="naglowek-likwidacja">
   <h2 id="naglowek-likwidacja">Otwarcie likwidacji</h2>
-  <p>Okres obrotowy kończy się dniem przed datą otwarcia i zostaje skrócony do tego dnia. Zamknięcie tego okresu (wynik, pieczęć) to osobna czynność. Od tej daty prowadzi się księgi likwidacji. Podstawą jest uchwała wspólników albo wpis do KRS.</p>
+  <p>Okres obrotowy kończy się dniem przed datą otwarcia i zostaje skrócony do tego dnia. Zamknięcie tego okresu (wynik, pieczęć) to osobna czynność. Od tej daty prowadzi się księgi likwidacji. Otwarcia likwidacji nie da się z tego ekranu zmienić ani cofnąć. Podstawą jest uchwała wspólników albo wpis do KRS.</p>
   <form method="post" action="/skrzynka/likwidacja" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_likwidacja }}">
@@ -72,6 +81,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ogloszenie }}">
     <label>Data ogłoszenia <input type="date" name="data" required></label>
+    <label><input type="checkbox" name="potwierdzenie" value="tak" required> Potwierdzam, że ogłoszenie ukazało się w dniu podanym powyżej. Wpisanej daty nie poprawi się w wierszu, a od niej liczy się najwcześniejszy podział majątku (art. 286 § 1 KSH).</label>
     <button class="przycisk" type="submit">Wpisz datę ogłoszenia</button>
   </form>
 </section>
@@ -228,10 +238,20 @@
   </form>
   {% if obnizenia_vat %}
   <table class="tabela" id="obnizenia-vat">
-    <thead><tr><th>Okres</th><th>Zł zobowiązanie</th><th>Zapłata</th><th>Termin</th><th>n, dni</th><th>r, %</th><th>Źródło stopy</th><th>Obniżenie S</th></tr></thead>
+    <thead><tr><th>Okres</th><th>Zł zobowiązanie</th><th>Zapłata</th><th>Termin</th><th>n, dni</th><th>r, %</th><th>Źródło stopy</th><th>Obniżenie S</th><th>Akcja</th></tr></thead>
     <tbody>
     {% for o in obnizenia_vat %}
-    <tr><td>{{ o.okres }}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td></tr>
+    <tr><td>{{ o.okres }}{% if o.nieaktualne %} <span class="plakietka plakietka-blad">do przeliczenia: P_51 deklaracji {{ o.p_51 }} zł</span>{% endif %}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td>
+      <td>
+        <details><summary>Usuń wpis obniżenia nr {{ o.id }}</summary>
+        <form method="post" action="/skrzynka/rachunek/obnizenie/usun" class="w-wierszu">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="token_operacji" value="{{ o.token_usun }}">
+          <input type="hidden" name="obnizenie_id" value="{{ o.id }}">
+          <button class="przycisk" type="submit">Potwierdź usunięcie</button>
+        </form>
+        </details>
+      </td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -244,6 +264,7 @@
     <label>Data zapłaty z rachunku VAT <input type="date" name="data_zaplaty" required></label>
     <label>Stopa referencyjna NBP, w % <input type="text" name="stopa_procent" placeholder="np. 5,75" required></label>
     <label>Źródło stopy <input type="text" name="zrodlo_stopy" placeholder="komunikat NBP z datą" required></label>
+    <label><input type="checkbox" name="w_calosci_z_rachunku_vat" value="tak" required> Całe zobowiązanie zapłacono z rachunku VAT (art. 108d)</label>
     <button class="przycisk" type="submit">Zapisz zapłatę z rachunku VAT</button>
   </form>
 </section>

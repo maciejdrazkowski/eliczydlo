@@ -73,6 +73,11 @@ class DaneFirmy:
     pkd: str
 
 
+def _tekst(wartosc: object) -> str:
+    """Pole z config.toml jako napis: TOML bez cudzysłowu daje liczbę (np. REGON), a ekran pokazuje tekst."""
+    return "" if wartosc is None else str(wartosc)
+
+
 def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
     """Czysty odczyt `config.toml` — nie potrzebuje `conn` ani
     `kontekst`, bo nic nie mutuje i nic nie czyta z bazy. Czyta z
@@ -93,20 +98,20 @@ def dane_firmy(cfg: Konfiguracja) -> DaneFirmy:
     )
 
     return DaneFirmy(
-        nazwa=firma.get("nazwa", ""),
-        nip=firma.get("nip", ""),
-        regon=firma.get("regon", ""),
-        adres=firma.get("adres", ""),
+        nazwa=_tekst(firma.get("nazwa", "")),
+        nip=_tekst(firma.get("nip", "")),
+        regon=_tekst(firma.get("regon", "")),
+        adres=_tekst(firma.get("adres", "")),
         #: klucz nieobecny w `config.toml` to NIEWIEDZA, nie
         # "niezarejestrowany" — te dwa fakty są różne (jeden mówi "nie
         # wiem", drugi mówi "wiem, że nie"), a wartość zastępcza tu
         # przez rok cicho zamieniała pierwsze w drugie, wbrew
         # docstringowi tej funkcji ("NIGDY jako wartość zastępcza").
-        status_vat=dzialalnosc.get("status_vat", ""),
-        kod_urzedu_skarbowego=jpk.get("kod_urzedu_skarbowego", ""),
-        email=podatnik.get("email", ""),
+        status_vat=_tekst(dzialalnosc.get("status_vat", "")),
+        kod_urzedu_skarbowego=_tekst(jpk.get("kod_urzedu_skarbowego", "")),
+        email=_tekst(podatnik.get("email", "")),
         data_rozpoczecia_tekst=data_rozpoczecia_tekst,
-        pkd=firma.get("pkd", ""),
+        pkd=_tekst(firma.get("pkd", "")),
     )
 
 

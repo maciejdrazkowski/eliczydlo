@@ -161,6 +161,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2026/1584": AktBazowy("ustawa o wsparciu przedsiębiorców sektorów energochłonnych (art. 24: art. 38ae ustawy o CIT)"),
     # Kwota zwolnienia z PCC w art. 9 pkt 6 (art. 3 tej ustawy) z reguły `pcc_ruchomosci_prog_zwolnienia`.
     "DU/2026/1354": AktBazowy("ustawa o zmianie ustawy o podatkach i opłatach lokalnych, ustawy o PIT oraz ustawy o PCC"),
+    # Zwrot nadpłaty składki z wniosku RZS-R (uchylenie art. 81 ust. 2n–2p; od 17.09.2027 zwrot z urzędu) z reguły `ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R`.
+    "DU/2026/1713": AktBazowy("ustawa o zmianie ustawy o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych oraz niektórych innych ustaw (uchylenie art. 81 ust. 2n–2p)"),
     # Termin CRBR (14 dni, art. 40) i brzmienie art. 60 ust. 1 pkt 1 ustawy o przeciwdziałaniu praniu pieniędzy z reguły `CRBR_TERMIN_DNI_ROBOCZYCH`.
     "DU/2022/2185": AktBazowy("ustawa o zmianie niektórych ustaw w celu uproszczenia procedur administracyjnych"),
     "DU/2025/1815": AktBazowy("rozporządzenie o korzystaniu z Krajowego Systemu e-Faktur"),
@@ -420,17 +422,15 @@ Dotkniecie = tuple[str, str, str | None]
 def dotkniete_akty(
     referencje: object,
     akty: Mapping[str, AktBazowy],
-    od: str,
     zapamietane: Mapping[str, StanAktu],
     eli_zmiany: str,
 ) -> list[Dotkniecie]:
     """Odnośniki metadanych ELI do aktów bazowych, których czujka jeszcze nie zapamiętała.
 
-    Odnośnik liczy się, gdy data wejścia w życie zmiany nie jest sprzed
-    początku okna `od`; odnośnik bez daty zostaje, bo nie da się udowodnić,
-    że jest stary. Porównanie po dziesięciu znakach porównuje same daty:
-    znacznik `od` ma godzinę, odnośnik ELI tylko dzień. Akt bazowy bez
-    zapamiętanego stanu jest pomijany, bo bez niego każdy odnośnik wyglądałby na nowy.
+    O nowości rozstrzyga wyłącznie pamięć odnośników: data wejścia w życie zmiany
+    nie decyduje. Nowelizacja z mocą wsteczną ma datę sprzed okna, a mimo to jest nowa,
+    gdy jej odnośnika nie ma w pamięci. Akt bazowy bez zapamiętanego stanu jest pomijany,
+    bo bez niego każdy odnośnik wyglądałby na nowy.
     """
     if not isinstance(referencje, dict):
         return []
@@ -446,8 +446,6 @@ def dotkniete_akty(
             if eli not in akty:
                 continue
             data = odnosnik.get("date")
-            if isinstance(data, str) and data[:10] < od[:10]:
-                continue
             stan = zapamietane.get(eli)
             if stan is None or eli_zmiany in stan.odnosniki:
                 continue
@@ -983,7 +981,7 @@ def sprawdz_zmiany_eli(
             raport.sprawdzone.append(
                 f"metadane aktu bazowego {eli} w rejestrze zmian: bez zgłoszenia z tej pozycji, nowe odnośniki zgłasza pozycja ich aktu"
             )
-        dotkniete = dotkniete_akty(pozycja.get("references"), akty, od, zapamietane, eli)
+        dotkniete = dotkniete_akty(pozycja.get("references"), akty, zapamietane, eli)
         if not dotkniete:
             continue
         if status not in STATUSY_ZGLOSZENIA:

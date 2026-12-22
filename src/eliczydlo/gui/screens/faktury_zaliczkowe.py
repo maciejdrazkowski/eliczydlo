@@ -75,7 +75,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._data_wystawienia = QLineEdit()
         self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
         self._data_sprzedazy = QLineEdit()
-        self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (puste = data wystawienia; ZAL: data otrzymania)")
+        self._data_sprzedazy.setPlaceholderText("RRRR-MM-DD (ZAL: puste albo data otrzymania; ROZ: puste = data wystawienia)")
         self._pozycja_nazwa = QLineEdit()
         self._pozycja_ilosc = QLineEdit(_ILOSC_Z_GORY)
         self._pozycja_jm = QLineEdit(_JM_Z_GORY)
@@ -372,15 +372,31 @@ class EkranFakturyZaliczkowej(QWidget):
             self._stan.ksef_srodowisko,
             parent=self,
             rodzaj=_RODZAJ_DOKUMENTU[zlecenie["rodzaj"]],
+            # Ekran zaliczkowych nie ma wyboru trybu i wysyła online.
+            tryb="online",
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             self._przycisk_wystaw.setEnabled(True)
             return
+        potwierdzono_9a = False
+        if podglad.ostrzezenie_9a:
+            # Ostrzeżenie art. 9a z podglądu idzie przed zleceniem: bez zgody zlecenia nie ma.
+            odpowiedz_9a = QMessageBox.question(
+                self,
+                "Art. 9a: kontrahent z listy pracodawców",
+                f"{podglad.ostrzezenie_9a}\n\nWystawić fakturę mimo ostrzeżenia? "
+                "Potwierdzasz art. 9a dopiero po ocenie zakresu usług.",
+            )
+            if odpowiedz_9a != QMessageBox.StandardButton.Yes:
+                self._przycisk_wystaw.setEnabled(True)
+                return
+            potwierdzono_9a = True
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSTAW,
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_zaliczke_z_formularza),
             **zlecenie,
+            potwierdzono_9a=potwierdzono_9a,
             opis=f"Wystawienie {zlecenie['rodzaj']}.",
         )
 

@@ -22,10 +22,10 @@ zaksięgowanie faktury do KPIR przez warstwę `uslugi`.
   zamieniana na ułamek WYŁĄCZNIE przez `core.kwoty.parsuj_proporcje_ulamek`
   (domena) — ten dialog sam nie dzieli przez 100.
 
-- `TerminDokonczeniaDekretacjiDialog` — pyta o termin płatności PRZED
-  `polecenia.dokoncz_ksiegowanie` w torze ksiąg rachunkowych, bo dekret
-  zakłada rozrachunek z odbiorcą (to samo pytanie, co `--termin` w
-  wierszu poleceń; reguła 4). Pole startuje puste — reguła 5.
+- `DokonczenieKsiegowaniaDialog` — pyta PRZED `polecenia.dokoncz_ksiegowanie`: o termin płatności w torze
+  ksiąg rachunkowych, bo dekret zakłada rozrachunek z odbiorcą (to samo pytanie, co `--termin` w
+  wierszu poleceń; reguła 4), oraz o GTU i TP, gdy faktura nie ma ich zapisanych. Pola startują puste —
+  reguła 5.
 
 - `PotwierdzenieZmianySrodowiskaDialog` — ekran Ustawienia: pyta o
   świadome potwierdzenie PRZED przełączeniem środowiska KSeF `test`/
@@ -58,13 +58,14 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLineEdit,
     QListWidget,
+    QMessageBox,
     QPushButton,
     QRadioButton,
     QVBoxLayout,
     QWidget,
 )
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import BladFormularzaFakturyError, NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote, parsuj_proporcje_ulamek
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu
@@ -123,6 +124,8 @@ _ODLICZENIA: tuple[tuple[str, str], ...] = (
 )
 #: Wartość pierwszej pozycji „— wybierz —” w zaksięgowaniu zakupu. Nie jest ani prawem, ani „z przepisu” (`None`).
 _BEZ_WYBORU_ODLICZENIA = "bez-wyboru"
+#: Wartość pierwszej pozycji „— wybierz —” w kolumnie kosztu zakupu. Program nie wybiera kolumny za człowieka.
+_BEZ_WYBORU_KOLUMNA = "bez-wyboru"
 
 #: Księgowanie zakupu: pusty wybór to prawo z przepisu według dnia wpływu (`uslugi.kpir`), tak jak CLI i strona.
 _ODLICZENIA_ZAKUPU: tuple[tuple[str | None, str], ...] = (
@@ -251,9 +254,10 @@ class ZaksiegujZakupDialog(QDialog):
         self._pole_miesiac.setToolTip("Format RRRR-MM — miesiąc księgi, do którego trafi wpis.")
 
         self._combo_kolumna = QComboBox()
+        # Start bez wyboru: kolumna KPiR to decyzja księgowa, bez niej Zaksięguj jest zablokowane.
+        self._combo_kolumna.addItem("— wybierz —", _BEZ_WYBORU_KOLUMNA)
         for kod, etykieta in _KOLUMNY_KOSZTU:
             self._combo_kolumna.addItem(etykieta, kod)
-        self._combo_kolumna.setCurrentIndex(3)  # domyślnie '15' — pozostałe wydatki
 
         self._combo_odliczenie = QComboBox()
         # Start bez wyboru: prawo do odliczenia zmienia księgę, więc bez decyzji Zaksięguj jest zablokowane.
@@ -317,6 +321,7 @@ class ZaksiegujZakupDialog(QDialog):
         przycisk_zaksieguj.setProperty("rola", "glowny")
         self._przycisk_zaksieguj = przycisk_zaksieguj
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+        self._combo_kolumna.currentIndexChanged.connect(self._odliczenie_zmienione)
         self._odliczenie_zmienione(0)
         przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
         przyciski.accepted.connect(self.accept)
@@ -334,7 +339,10 @@ class ZaksiegujZakupDialog(QDialog):
 
     def _odliczenie_zmienione(self, indeks: int) -> None:
         self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
-        self._przycisk_zaksieguj.setEnabled(self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA)
+        self._przycisk_zaksieguj.setEnabled(
+            self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA
+            and self._combo_kolumna.currentData() != _BEZ_WYBORU_KOLUMNA
+        )
 
     def _leasing_zmienione(self, zaznaczone: bool) -> None:
         for pole in (self._pole_leasing_wartosc, self._combo_leasing_kategoria, self._pole_leasing_czesc):
@@ -395,11 +403,12 @@ class RegulaZakupuDialog(QDialog):
         self._pole_nip.setPlaceholderText("np. 1234567890")
 
         self._combo_kolumna = QComboBox()
+        self._combo_kolumna.addItem("— wybierz —", _BEZ_WYBORU_KOLUMNA)
         for kod, etykieta in _KOLUMNY_KOSZTU:
             self._combo_kolumna.addItem(etykieta, kod)
-        self._combo_kolumna.setCurrentIndex(3)
 
         self._combo_odliczenie = QComboBox()
+        self._combo_odliczenie.addItem("— wybierz —", _BEZ_WYBORU_ODLICZENIA)
         for kod, etykieta in _ODLICZENIA:
             self._combo_odliczenie.addItem(etykieta, kod)
 
@@ -407,6 +416,7 @@ class RegulaZakupuDialog(QDialog):
         self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
         self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+        self._combo_kolumna.currentIndexChanged.connect(self._odliczenie_zmienione)
 
         self._checkbox_srodek_trwaly = QCheckBox("Reguła podpowiada środek trwały")
 
@@ -448,7 +458,12 @@ class RegulaZakupuDialog(QDialog):
 
     def _kompletnosc(self, *_a: object) -> None:
         nip = self._pole_nip.text().replace(" ", "")
-        self._przycisk_zapisz.setEnabled(nip.isdigit() and len(nip) == 10)
+        self._przycisk_zapisz.setEnabled(
+            nip.isdigit()
+            and len(nip) == 10
+            and self._combo_kolumna.currentData() != _BEZ_WYBORU_KOLUMNA
+            and self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA
+        )
 
     def sprzedawca_nip(self) -> str:
         return self._pole_nip.text().replace(" ", "")
@@ -865,11 +880,17 @@ class PrzemieszczenieDialog(QDialog):
             [("", "— wybierz —"), ("23", "23%"), ("8", "8%"), ("5", "5%")]
         )
         self._odliczenie = _lista_wyboru(
-            [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie")]
+            [("", "— wybierz —"), ("tak", "Tak"), ("nie", "Nie"), ("czesciowe", "Częściowe (proporcja)")]
         )
+        self._proporcja = QLineEdit()
+        self._proporcja.setPlaceholderText("tylko WNT z częściowym prawem: ułamek 0,6 albo 60%")
         self._punkt = _lista_wyboru([("", "— wybierz —"), *OPISY_PUNKTOW_WYLACZEN])
         self._data_powrotu = QLineEdit()
         self._data_powrotu.setPlaceholderText("RRRR-MM-DD: tylko wyłączenie, dzień powrotu")
+        self._opis = QLineEdit()
+        self._opis.setPlaceholderText("tylko wyłączenie: co to za towar, np. maszyna do naprawy")
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("tylko wyłączenie: np. 2 szt.")
         formularz.addRow("Rodzaj przemieszczenia", self._rodzaj)
         formularz.addRow("Dzień przemieszczenia", self._data)
         formularz.addRow("Kraj UE", self._kraj)
@@ -877,8 +898,11 @@ class PrzemieszczenieDialog(QDialog):
         formularz.addRow("Wartość bez VAT", self._wartosc)
         formularz.addRow("Stawka krajowa (tylko WNT)", self._stawka)
         formularz.addRow("Prawo do odliczenia (tylko WNT)", self._odliczenie)
+        formularz.addRow("Proporcja art. 90 (tylko WNT częściowe)", self._proporcja)
         formularz.addRow("Punkt art. 13 ust. 4 (tylko wyłączenie)", self._punkt)
         formularz.addRow("Data powrotu (tylko wyłączenie)", self._data_powrotu)
+        formularz.addRow("Opis towaru (wyłączenie, wymagany)", self._opis)
+        formularz.addRow("Ilość towaru (wyłączenie, wymagana)", self._ilosc)
         uklad.addLayout(formularz)
 
         przyciski = QDialogButtonBox(
@@ -899,8 +923,11 @@ class PrzemieszczenieDialog(QDialog):
             "wartosc": self._wartosc.text(),
             "stawka": self._stawka.currentData(),
             "odliczenie": self._odliczenie.currentData(),
+            "proporcja": self._proporcja.text().strip(),
             "punkt": self._punkt.currentData(),
             "data_powrotu": self._data_powrotu.text().strip(),
+            "opis": self._opis.text().strip(),
+            "ilosc": self._ilosc.text().strip(),
         }
 
 
@@ -989,12 +1016,21 @@ class CallOffDialog(QDialog):
         self._data_wprowadzenia.setPlaceholderText("RRRR-MM-DD: wprowadzenie do magazynu (start terminu)")
         self._wartosc = QLineEdit()
         self._wartosc.setPlaceholderText("cena nabycia albo koszt wytworzenia bez VAT, w zł")
+        self._adres_magazynu = QLineEdit()
+        self._adres_magazynu.setPlaceholderText("adres magazynu, do którego towar trafia (ewidencja art. 109 ust. 11c)")
+        self._opis = QLineEdit()
+        self._opis.setPlaceholderText("opis towaru wysyłanego do magazynu")
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("ilość towaru, np. 120 sztuk")
         formularz.addRow("Nabywca", self._nabywca)
         formularz.addRow("Numer VAT UE nabywcy", self._nr_vat_nabywcy)
         formularz.addRow("Numer VAT UE własny w kraju magazynu", self._nr_vat_wlasny)
         formularz.addRow("Dzień wysyłki", self._data_wysylki)
         formularz.addRow("Wprowadzenie do magazynu", self._data_wprowadzenia)
         formularz.addRow("Wartość bez VAT", self._wartosc)
+        formularz.addRow("Adres magazynu", self._adres_magazynu)
+        formularz.addRow("Opis towaru", self._opis)
+        formularz.addRow("Ilość towaru", self._ilosc)
         uklad.addLayout(formularz)
 
         przyciski = QDialogButtonBox(
@@ -1014,6 +1050,9 @@ class CallOffDialog(QDialog):
             "data_wysylki": self._data_wysylki.text().strip(),
             "data_wprowadzenia": self._data_wprowadzenia.text().strip(),
             "wartosc": self._wartosc.text(),
+            "adres_magazynu": self._adres_magazynu.text().strip(),
+            "opis": self._opis.text().strip(),
+            "ilosc": self._ilosc.text().strip(),
         }
 
 
@@ -1641,28 +1680,48 @@ class ZadekretujFaktureSprzedazyDialog(QDialog):
         return wybrany
 
 
-class TerminDokonczeniaDekretacjiDialog(QDialog):
-    """Pyta o TERMIN PŁATNOŚCI przed dokończeniem dekretacji faktury,
-    która wyszła do KSeF przed awarią (tor ksiąg rachunkowych).
+class DokonczenieKsiegowaniaDialog(QDialog):
+    """Pyta przed dokończeniem księgowania faktury, która wyszła do KSeF przed awarią.
 
-    Ten dialog istnieje, bo `uslugi.ksiegi_dokumenty.dokoncz_dekretacje`
-    zakłada rozrachunek z odbiorcą, a rozrachunek ma datę wymagalności —
-    tak samo, jak `faktury dokoncz-ksiegowanie --termin` w wierszu
-    poleceń (reguła 4: to samo pytanie w obu powłokach). Pole startuje
-    PUSTE (reguła 5): faktura sprzed awarii nie niesie ze sobą terminu,
-    z którego dałoby się go odczytać.
+    Termin płatności pyta tylko tor ksiąg rachunkowych: dekret zakłada rozrachunek z odbiorcą,
+    tak samo jak `faktury dokoncz-ksiegowanie --termin` w wierszu poleceń (reguła 4). Pole startuje
+    PUSTE (reguła 5): faktura sprzed awarii nie niesie ze sobą terminu, z którego dałoby się go odczytać.
 
-    Tor KPiR tego dialogu nie widzi: `uslugi.faktury.dokoncz_ksiegowanie`
-    nie zakłada rozrachunku i nie ma gdzie zapisać terminu."""
+    GTU i TP pyta tylko faktura bez zapisanych oznaczeń (sprzed migracji 0316). Oba pola startują bez
+    wartości: program nie zakłada za człowieka ani braku GTU, ani „nie” w TP. Pusty napis w polu kodów
+    to nie odpowiedź „bez GTU”, trzeba zaznaczyć przycisk wprost."""
 
-    def __init__(self, numer_faktury: str, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        numer_faktury: str,
+        parent: QWidget | None = None,
+        *,
+        termin: bool = True,
+        oznaczenia: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Dokończ księgowanie faktury {numer_faktury}")
-
-        self._data_termin = PoleDatyBezWartosciPoczatkowej()
+        self._termin_potrzebny = termin
+        self._oznaczenia_potrzebne = oznaczenia
+        self._wynik_gtu: frozenset[str] = frozenset()
+        self._wynik_tp = False
 
         formularz = QFormLayout()
-        formularz.addRow("Termin płatności:", self._data_termin)
+        if termin:
+            self._data_termin = PoleDatyBezWartosciPoczatkowej()
+            formularz.addRow("Termin płatności:", self._data_termin)
+        if oznaczenia:
+            self._gtu = QLineEdit()
+            self._gtu.setPlaceholderText("np. 12 albo 01,12")
+            self._gtu.setToolTip("Kody GTU po przecinku. Puste pole to nie „bez GTU”: wtedy zaznacz przycisk poniżej.")
+            self._bez_gtu = QCheckBox("Faktura bez GTU")
+            self._combo_tp = QComboBox()
+            self._combo_tp.addItem("— wybierz —")
+            self._combo_tp.addItem("tak")
+            self._combo_tp.addItem("nie")
+            formularz.addRow("Kody GTU:", self._gtu)
+            formularz.addRow("", self._bez_gtu)
+            formularz.addRow("Nabywca jest podmiotem powiązanym (TP):", self._combo_tp)
 
         self._przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -1674,26 +1733,63 @@ class TerminDokonczeniaDekretacjiDialog(QDialog):
         self._przyciski.accepted.connect(self.accept)
         self._przyciski.rejected.connect(self.reject)
 
-        uklad = QVBoxLayout(self)
-        uklad.addWidget(
-            QLabel(
-                f"Faktura {numer_faktury} jest już w KSeF — dokończenie dopisuje "
-                "wyłącznie DEKRET i wiersz rejestru VAT.\nDekret zakłada "
-                "rozrachunek z odbiorcą, więc potrzebuje terminu płatności."
+        czesci = [
+            f"Faktura {numer_faktury} jest już w KSeF — dokończenie dopisuje tylko to, czego w księgach brakuje."
+        ]
+        if termin:
+            czesci.append("Dekret zakłada rozrachunek z odbiorcą, więc potrzebuje terminu płatności.")
+        if oznaczenia:
+            czesci.append(
+                "Faktura nie ma zapisanych oznaczeń GTU i TP (wystawiona przed zapisem tych pól). "
+                "Rejestr VAT ich potrzebuje, a program ich nie zgaduje: podaj je."
             )
-        )
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(QLabel("\n".join(czesci)))
         uklad.addLayout(formularz)
         uklad.addWidget(self._przyciski)
 
-        self._data_termin.dateChanged.connect(self._sprawdz_kompletnosc)
+        if termin:
+            self._data_termin.dateChanged.connect(self._sprawdz_kompletnosc)
+        if oznaczenia:
+            self._gtu.textChanged.connect(self._sprawdz_kompletnosc)
+            self._bez_gtu.toggled.connect(self._sprawdz_kompletnosc)
+            self._combo_tp.currentIndexChanged.connect(self._sprawdz_kompletnosc)
         self._sprawdz_kompletnosc()
 
+    def _oznaczenia_wybrane(self) -> bool:
+        """Dokładnie jedna odpowiedź o GTU (kody albo „bez GTU”) i wybrane TP."""
+        kody_podane = bool(self._gtu.text().strip())
+        return kody_podane != self._bez_gtu.isChecked() and self._combo_tp.currentIndex() > 0
+
     def _sprawdz_kompletnosc(self, *_a: object) -> None:
-        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
-            self._data_termin.wybrano()
-        )
+        gotowe = True
+        if self._termin_potrzebny:
+            gotowe = gotowe and self._data_termin.wybrano()
+        if self._oznaczenia_potrzebne:
+            gotowe = gotowe and self._oznaczenia_wybrane()
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
+
+    def accept(self) -> None:
+        """Kody GTU sprawdza się przed zamknięciem, więc zła wartość zostaje w oknie, a nie trafia do usługi."""
+        if self._oznaczenia_potrzebne:
+            try:
+                self._wynik_gtu = (
+                    frozenset() if self._bez_gtu.isChecked() else polecenia.kody_gtu_z_formularza(self._gtu.text())
+                )
+            except BladFormularzaFakturyError as blad:
+                QMessageBox.warning(self, "Nieprawidłowe GTU", str(blad))
+                return
+            self._wynik_tp = self._combo_tp.currentIndex() == 1
+        super().accept()
 
     def termin(self) -> date:
         wybrany = self._data_termin.wartosc()
         assert wybrany is not None
         return wybrany
+
+    def gtu(self) -> frozenset[str]:
+        """Kody GTU z zaakceptowanego dialogu; zbiór pusty to „bez GTU” wybrane wprost."""
+        return self._wynik_gtu
+
+    def tp(self) -> bool:
+        return self._wynik_tp

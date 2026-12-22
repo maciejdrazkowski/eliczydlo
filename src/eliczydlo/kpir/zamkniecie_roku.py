@@ -38,7 +38,6 @@ roku.py` sprawdza oba znaki wprost.
 
 from __future__ import annotations
 
-import csv
 import hashlib
 import json
 import sqlite3
@@ -51,6 +50,7 @@ from typing import Any
 from eliczydlo.bledy import KpirError
 
 from eliczydlo.core import db, dziennik
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import kolumny
 from eliczydlo.kpir import model as kpir_model
@@ -113,6 +113,7 @@ def zapisz_remanent_koncowy(
     pozycje: list[kpir_model.PozycjaRemanentu] | None = None,
     dni_spisu_zakonczenia: frozenset[date] = frozenset(),
     ze_spisu_zakonczenia: bool = False,
+    dzis: date | None = None,
 ) -> int:
     """Zapisuje remanent końcowy roku podatkowego: na 31.12 albo, gdy działalność
     zakończyła się w tym roku, na dzień zakończenia.
@@ -146,6 +147,12 @@ def zapisz_remanent_koncowy(
     `przeksztalcenie spis`) niesie stawki VAT składników spisu. Bez tego remanent roczny na ten dzień
     zapisywałby spis bez podatku od spisu (art. 14 ust. 5 ustawy o VAT). Ten sam powód odmawia remanentu
     na 31.12, gdy dzień z tej listy wypada w roku `rok`."""
+    # Spis z natury na dzień, który jeszcze nie nadszedł, nie ma czego opisać. `dzis` podaje usługa, testy podają wprost.
+    if dzis is not None and data_spisu > dzis:
+        raise ValueError(
+            f"Spis na dzień {data_spisu.isoformat()} jeszcze nie nadszedł (dziś {dzis.isoformat()}). "
+            "Remanentu z datą przyszłą nie zapisuje się."
+        )
     # Dzień spisu zakończenia sprawdzany pierwszy: na ten dzień obowiązuje tylko droga spisu z pozycjami.
     if data_spisu in dni_spisu_zakonczenia and data_spisu.year == rok:
         if not ze_spisu_zakonczenia:
@@ -590,7 +597,7 @@ def eksportuj_zamkniecie_roku(conn: sqlite3.Connection, sciezka: Path) -> Path:
 
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(
             [
                 "rok",

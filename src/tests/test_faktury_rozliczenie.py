@@ -26,7 +26,7 @@ import pytest
 from lxml import etree
 
 import eliczydlo
-from eliczydlo.bledy import FakturyError
+from eliczydlo.bledy import FakturyError, KsefError
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.faktury import korekta as faktury_korekta
@@ -524,7 +524,7 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
     assert roz.brutto == Decimal("307635.00")
 
 
-def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_path):
+def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_path, cfg):
     zal_id = _wystawiona_zaliczka(
         conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10", nr_ksef=_NR_KSEF_ZAL_KOR
     )
@@ -548,3 +548,68 @@ def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_pa
             data_wystawienia=date(2026, 4, 2),
             termin_platnosci=None,
         )
+
+
+def test_korekta_zaliczki_odmawia_gdy_rozliczenie_ma_nierozstrzygnieta_wysylke(conn, tmp_path, cfg):
+    """C202#5: ROZ po utraconej odpowiedzi KSeF stoi w `robocza` z otwartą próbą, a mogła zostać przyjęta. Korekta
+    zaliczki 1230,00 zł brutto do 615,00 zł zmieniłaby o -500,00 zł netto kwotę, którą ROZ już odjęło. Odmowa ma paść
+    przed numerem, z kodem nierozstrzygniętej wysyłki na ROZ."""
+    zal_id = _wystawiona_zaliczka(
+        conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10", nr_ksef=_NR_KSEF_ZAL
+    )
+    roz = zarezerwuj_numer(conn, 2026, "ROZ")
+    conn.execute(
+        "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz.id, zal_id)
+    )
+    conn.execute("INSERT INTO proba_wysylki_ksef (faktura_id, srodowisko) VALUES (?, 'test')", (roz.id,))
+
+    with pytest.raises(KsefError) as blad:
+        faktury_uslugi._przygotuj_korekte(
+            cfg,
+            conn,
+            numer_korygowanej="ZAL/2026/1",
+            nowe_netto=None,
+            nowa_kwota_zaplaty=Decimal("615.00"),
+            przyczyna="Zaniżona kwota zaliczki",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 4, 2),
+            termin_platnosci=None,
+        )
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert "ROZ/2026/1" in str(blad.value)
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 0
+
+
+def test_odtworzenie_roz_bierze_identyfikacje_zaliczki_z_xml(conn, tmp_path):
+    """ZAL wystawiona bez numeru KSeF i rozliczona ROZ: XML niesie NrKSeFZN=1 i NrFaZaliczkowej.
+    Potem zaliczka dostaje numer KSeF (dosyłka). Odtworzenie ROZ z bazy ma dalej dawać NrKSeFZN,
+    bo ROZ wystawiono bez numeru: inaczej PDF i KOR_ROZ nie odtwarzają tego samego dokumentu.
+    Kwoty idą z zaliczki: 1230,00 zł brutto, K_P = 1230 × 23 / 123 = 230,00 zł."""
+    zal_id = _wystawiona_zaliczka(conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10")
+    _zapisz_xml(conn, tmp_path, zal_id, _zal())
+    roz = zarezerwuj_numer(conn, 2026, "ROZ")
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (roz.id,))
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
+        "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed) "
+        "VALUES (?, 1, 'Projekt instalacji', '1', 'szt.', '3000.00', '3000.00', '23', '690.00', '3690.00', 0, 0)",
+        (roz.id,),
+    )
+    conn.execute(
+        "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)",
+        (roz.id, zal_id),
+    )
+    bez_ksef = ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=None, zaliczka=_ZALICZKA)
+    _zapisz_xml(conn, tmp_path, roz.id, _roz((bez_ksef,)))
+    # Dosyłka: zaliczka dostaje numer KSeF już po wystawieniu ROZ.
+    conn.execute("UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?", (_NR_KSEF_ZAL, zal_id))
+
+    odtworzone = faktury_odtworz.odtworz_z_bazy(conn, roz.id)
+
+    (rozliczana,) = odtworzone.rozliczone_zaliczki
+    assert rozliczana.nr_ksef is None
+    assert rozliczana.numer == "ZAL/2026/1"
+    assert rozliczana.zaliczka.kwota_zaplaty == Decimal("1230.00")
+    zaliczka_xml = etree.fromstring(buduj_fa3(odtworzone)).find("f:Fa/f:FakturaZaliczkowa", _NS)
+    assert zaliczka_xml.findtext("f:NrKSeFZN", namespaces=_NS) == "1"
+    assert zaliczka_xml.find("f:NrKSeFFaZaliczkowej", _NS) is None

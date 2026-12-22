@@ -124,17 +124,16 @@ def test_zua_pracownika_z_umowy_zapisuje_plik_i_wpis_w_obu_formach(
     assert liczba_dziennika(ustawienia, "zgloszenie_zus_zapisane") == 1
 
 
-@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_zpa_w_spolce_zapisuje_plik_platnika_i_wpis_w_dzienniku(klient, csrf_sesji, ustawienia, forma_prawna):
+def test_zpa_w_spolce_odmawia_z_nip8_bez_pliku_i_wpisu(klient, csrf_sesji, ustawienia):
     odp = _post(
         klient, csrf_sesji, URL_ZGLOSZENIA,
         rodzaj="ZPA", data_wpisu="2027-03-01", organ="Sąd Rejonowy", data_skladek="2027-03-01",
     )
 
-    assert odp.status_code == 200, odp.text
-    plik = ustawienia.cfg.sciezka("eksport") / "ZPA-spolka-2027-03-01.xml"
-    assert hashlib.sha256(plik.read_bytes()).hexdigest() in tekst_strony(odp)
-    assert liczba_dziennika(ustawienia, "zgloszenie_zus_zapisane") == 1
+    assert odp.status_code == 409
+    assert "NIP-8" in tekst_strony(odp)
+    assert not any(ustawienia.cfg.sciezka("eksport").glob("ZPA-*"))
+    assert liczba_dziennika(ustawienia, "zgloszenie_zus_zapisane") == 0
 
 
 def test_pobranie_oddaje_plik_i_odmawia_przy_innym_sha256(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -176,25 +175,14 @@ def test_zwua_bez_daty_konca_tytulu_to_409_bez_pliku(klient, csrf_sesji, ustawie
     assert liczba_dziennika(ustawienia, "zgloszenie_zus_zapisane") == 0
 
 
-def test_zpa_poza_spolka_to_409_z_powodem(klient, csrf_sesji, ustawienia):
-    odp = _post(
-        klient, csrf_sesji, URL_ZGLOSZENIA,
-        rodzaj="ZPA", data_wpisu="2027-03-01", organ="Sąd Rejonowy", data_skladek="2027-03-01",
-    )
-
-    assert odp.status_code == 409
-    assert "sp_zoo" in tekst_strony(odp)
-    assert not any(ustawienia.cfg.sciezka("eksport").glob("ZPA-*"))
-
-
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
-def test_formularz_zgloszen_jest_na_ekranie_osoby_i_umowy_a_zpa_tylko_w_spolce(klient, csrf_sesji, forma_prawna):
+def test_formularz_zgloszen_jest_na_ekranie_osoby_i_umowy_bez_zpa(klient, csrf_sesji, forma_prawna):
     odp = klient.get(URL)
 
     assert odp.status_code == 200
     assert f'action="{URL_ZGLOSZENIA}"' in odp.text
     assert 'name="rodzaj"' in odp.text and 'name="kod_przyczyny"' in odp.text
-    assert ("ZPA (zgłoszenie płatnika spółki)" in odp.text) == (forma_prawna == "sp_zoo")
+    assert "ZPA (zgłoszenie płatnika spółki)" not in odp.text
 
 
 def test_podatki_nie_maja_juz_formularza_zgloszen(klient, csrf_sesji):

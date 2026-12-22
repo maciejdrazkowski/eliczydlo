@@ -104,6 +104,7 @@ from eliczydlo.gui.powloka import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.zakonczenie_dzialalnosci import SekcjaPrzeksztalcenia
 from eliczydlo.uslugi import kalendarz as uslugi_kalendarz
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -117,6 +118,8 @@ _POL_POTWIERDZ = "skrzynka_potwierdz_monitoring"
 
 _POL_PKD = "skrzynka_potwierdz_pkd"
 _POL_ZDARZENIE = "skrzynka_zdarzenie_podmiotu"
+_POL_ZDARZENIA_WPISANE = "skrzynka_zdarzenia_wpisane"
+_POL_WYCOFANIE = "skrzynka_zdarzenie_wycofanie"
 _POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
 _POL_ZAWIESZENIE = "skrzynka_zawieszenie"
 _POL_ZAWIESZENIA = "skrzynka_zawieszenia"
@@ -424,6 +427,8 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_LIKWIDACJA, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_OGLOSZENIE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_ZDARZENIA_WPISANE, self._blad_zdarzenia)
+        self._watek.router_bledow.zarejestruj(_POL_WYCOFANIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIA, self._blad_zawieszen)
         self._watek.router_bledow.zarejestruj(_POL_USUN_ZAWIESZENIE, self._blad_potwierdzenia)
 
@@ -512,9 +517,6 @@ class EkranSkrzynka(QWidget):
         kolumna_lewa.setSpacing(styl.ODSTEP_S)
         kolumna_lewa.addWidget(self._zdanie_stanu)
         kolumna_lewa.addWidget(self._tabela, 1)
-        kolumna_lewa.addWidget(self._zdarzenia)
-        kolumna_lewa.addWidget(self._likwidacja)
-        kolumna_lewa.addWidget(self._ogloszenie)
 
         self._prawa = QScrollArea()
         self._prawa.setWidget(self._szczegoly)
@@ -563,6 +565,17 @@ class EkranSkrzynka(QWidget):
         uklad.addWidget(self._pas_zrodel)
         uklad.addWidget(self._pusty_stan)
         uklad.addLayout(srodek, 1)
+        # Formularze zdarzeń, likwidacji i ogłoszenia poza `_lewa`: ta chowa się przy pustej skrzynce,
+        # a żadne inne okno nie ma tych czynności (patrz `_zbuduj_zdarzenia`).
+        formularze = QHBoxLayout()
+        formularze.setSpacing(styl.ODSTEP_L)
+        formularze.addWidget(self._zdarzenia, 1)
+        kolumna_spolki = QVBoxLayout()
+        kolumna_spolki.addWidget(self._likwidacja)
+        kolumna_spolki.addWidget(self._ogloszenie)
+        kolumna_spolki.addStretch(1)
+        formularze.addLayout(kolumna_spolki, 1)
+        uklad.addLayout(formularze)
         # Sekcje czynności poza `_lewa`: ta chowa się przy pustej skrzynce, a zapis przekształcenia
         # i usunięcie błędnego zawieszenia nie zależą od tego, czy coś czeka na decyzję.
         czynnosci = QHBoxLayout()
@@ -657,13 +670,22 @@ class EkranSkrzynka(QWidget):
             self._pokaz_kalendarz(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAWIESZENIA:
             self._pokaz_zawieszenia(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZDARZENIA_WPISANE:
+            self._ustaw_zajety(False)
+            self._pokaz_liste_zdarzen(wynik)
+        elif id_polecenia == _POL_WYCOFANIE:
+            self._potwierdzono()
+            self._pokaz_zapisane_zdarzenia()
+        elif id_polecenia == _POL_ZDARZENIE:
+            self._zdarzenie_zapisane(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_LIKWIDACJA:
+            self._likwidacja_otwarta(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_OGLOSZENIE:
+            self._ogloszenie_zapisane(wynik)  # type: ignore[arg-type]
         elif id_polecenia in (
             _POL_POTWIERDZ,
             _POL_PKD,
-            _POL_ZDARZENIE,
-            _POL_LIKWIDACJA,
             _POL_ZAWIESZENIE,
-            _POL_OGLOSZENIE,
             _POL_USUN_ZAWIESZENIE,
         ):
             self._potwierdzono()
@@ -987,6 +1009,15 @@ class EkranSkrzynka(QWidget):
         self._przycisk_zdarzenie = QPushButton("Zapisz datę")
         self._przycisk_zdarzenie.clicked.connect(self._zapisz_zdarzenie)
         formularz.addRow(self._przycisk_zdarzenie)
+        self._wycofanie_wybor = QComboBox()
+        self._przycisk_daty = QPushButton("Pokaż zapisane daty")
+        self._przycisk_daty.clicked.connect(self._pokaz_zapisane_zdarzenia)
+        self._przycisk_wycofaj = QPushButton("Wycofaj wybraną datę")
+        self._przycisk_wycofaj.setEnabled(False)
+        self._przycisk_wycofaj.clicked.connect(self._wycofaj_zdarzenie)
+        formularz.addRow("Zapisana data", self._wycofanie_wybor)
+        formularz.addRow(self._przycisk_daty)
+        formularz.addRow(self._przycisk_wycofaj)
         return grupa
 
     def _zapisz_zdarzenie(self) -> None:
@@ -1026,11 +1057,37 @@ class EkranSkrzynka(QWidget):
             bilans_tekst=self._zdarzenie_bilans.text(),
         )
 
+    def _pokaz_zapisane_zdarzenia(self) -> None:
+        """Lista zapisanych dat z numerami wpisów: ta sama funkcja co CLI `zdarzenia lista` i strona."""
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, _POL_ZDARZENIA_WPISANE, polecenia.zdarzenia_podmiotu_z_id)
+
+    def _pokaz_liste_zdarzen(self, wynik: object) -> None:
+        self._wycofanie_wybor.clear()
+        for wpis_id, zdarzenie in wynik:  # type: ignore[attr-defined]
+            self._wycofanie_wybor.addItem(f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}", wpis_id)
+        self._przycisk_wycofaj.setEnabled(self._wycofanie_wybor.count() > 0)
+
+    def _wycofaj_zdarzenie(self) -> None:
+        """Wycofuje wybraną datę: ta sama funkcja co CLI `zdarzenia wycofaj` i strona."""
+        if self._zajety or self._wycofanie_wybor.currentData() is None:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYCOFANIE,
+            polecenia.wycofaj_zdarzenie,
+            wpis_id=int(self._wycofanie_wybor.currentData()),
+        )
+
     def _blad_zdarzenia(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
+        # Zdanie nad tabelą zostało w stanie „Ładowanie…” z chwili zlecenia; czytamy skrzynkę od nowa,
+        # jak po błędzie potwierdzenia, zamiast zostawiać je bez odpowiedzi.
+        self.odswiez()
 
     def _zbuduj_likwidacje(self) -> QGroupBox:
         """Otwarcie likwidacji spółki: data i podstawa. Zamyka księgi dniem przed datą."""
@@ -1075,8 +1132,11 @@ class EkranSkrzynka(QWidget):
         """Data ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (KSH art. 279). Od niej liczy się podział majątku."""
         grupa = QGroupBox("Ogłoszenie o otwarciu likwidacji")
         formularz = QFormLayout(grupa)
-        self._ogloszenie_data = QDateEdit(QDate.currentDate())
+        # Bez domyślnej daty: wpisana data wyznacza najwcześniejszy podział majątku, więc nie wolno jej zgadywać.
+        self._ogloszenie_data = QDateEdit()
         self._ogloszenie_data.setCalendarPopup(True)
+        self._ogloszenie_data.setSpecialValueText("— wpisz datę —")
+        self._ogloszenie_data.setDate(self._ogloszenie_data.minimumDate())
         formularz.addRow("Data ogłoszenia", self._ogloszenie_data)
         self._przycisk_ogloszenie = QPushButton("Wpisz datę ogłoszenia")
         self._przycisk_ogloszenie.clicked.connect(self._wpisz_ogloszenie)
@@ -1086,9 +1146,27 @@ class EkranSkrzynka(QWidget):
     def _wpisz_ogloszenie(self) -> None:
         if self._zajety:
             return
-        self._ustaw_zajety(True)
         qdata = self._ogloszenie_data.date()
+        if qdata == self._ogloszenie_data.minimumDate():
+            QMessageBox.warning(
+                self,
+                "Ogłoszenie o otwarciu likwidacji",
+                "Wpisz datę ogłoszenia z dnia jego ukazania się. Program nie zakłada tej daty.",
+            )
+            return
         data = date(qdata.year(), qdata.month(), qdata.day())
+        odpowiedz = QMessageBox.question(
+            self,
+            "Ogłoszenie o otwarciu likwidacji",
+            f"Wpisać ogłoszenie z dnia {data.isoformat()}? Od tej daty liczy się najwcześniejszy podział majątku: "
+            f"{uslugi_likwidacja.podzial_najwczesniej(data).isoformat()} (KSH art. 286 § 1). Wpisanej daty nie "
+            "poprawia się w wierszu.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_OGLOSZENIE,
@@ -1160,6 +1238,40 @@ class EkranSkrzynka(QWidget):
     def _potwierdzono(self) -> None:
         self._ustaw_zajety(False)
         self.odswiez()
+
+    def _zdarzenie_zapisane(self, zdarzenie: uslugi_zdarzenia.Zdarzenie) -> None:
+        self._potwierdzono()
+        # Formularz się czyści: pola z poprzednim wpisem wysłałyby ten sam zapis drugi raz.
+        self._zdarzenie_rodzaj.setCurrentIndex(0)
+        self._zdarzenie_data.setDate(self._zdarzenie_data.minimumDate())
+        self._zdarzenie_forma.setCurrentIndex(0)
+        for pole in (self._zdarzenie_kapital, self._zdarzenie_udzial, self._zdarzenie_oplaty, self._zdarzenie_bilans):
+            pole.clear()
+        tekst = f"Zapisano: {uslugi_zdarzenia.RODZAJE[zdarzenie.rodzaj]} z datą {zdarzenie.data.isoformat()}."
+        if zdarzenie.bilans is not None:
+            tekst += f" Dzień bilansowy: {zdarzenie.bilans.isoformat()}."
+        QMessageBox.information(self, "Zdarzenie podmiotu", tekst)
+
+    def _likwidacja_otwarta(self, wynik: uslugi_likwidacja.WynikOtwarcia) -> None:
+        self._potwierdzono()
+        self._likwidacja_podstawa.clear()
+        QMessageBox.information(
+            self,
+            "Otwarcie likwidacji",
+            f"Otwarto likwidację z dniem {wynik.data_otwarcia.isoformat()}. "
+            f"Okres {wynik.okres_przed_nazwa} kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()}. "
+            f"Okres likwidacji {wynik.okres_likwidacji_nazwa} trwa do {wynik.koniec_okresu_likwidacji.isoformat()}.",
+        )
+
+    def _ogloszenie_zapisane(self, wynik: uslugi_likwidacja.WynikOgloszenia) -> None:
+        self._potwierdzono()
+        self._ogloszenie_data.setDate(self._ogloszenie_data.minimumDate())
+        QMessageBox.information(
+            self,
+            "Ogłoszenie o otwarciu likwidacji",
+            f"Wpisano ogłoszenie z dnia {wynik.data_ogloszenia.isoformat()}. "
+            f"Podział majątku najwcześniej {wynik.podzial_najwczesniej.isoformat()} (KSH art. 286 § 1).",
+        )
 
     def _blad_potwierdzenia(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):

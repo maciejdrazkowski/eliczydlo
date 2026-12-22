@@ -35,6 +35,7 @@ from eliczydlo.vat_ue import xml as vat_xml
 from eliczydlo.vat_ue.model import zmiany as roznica_stanow
 from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
+from tests.test_parytet_cli_zapisy import _parser as _parser_cli
 
 _XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd"
 _OKRES = "2026-09"
@@ -399,27 +400,14 @@ def test_odnotowanie_zapisuje_zlozenie_i_odrzuca_obcy_skrot(cfg_i_baza):
         uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-11")
 
 
-def test_flaga_posrednika_tylko_na_wdt_z_numerem_vat_ue(cfg_i_baza):
-    _cfg, conn = cfg_i_baza
-    uslugowa = _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("np II", "100.00"),))
-    with pytest.raises(VatUeError) as blad:
-        uslugi_vat_ue.ustaw_posrednika(conn, kontekst=kontekst_testowy(), faktura_id=uslugowa, posrednik=True)
-    assert blad.value.kod == "vat_ue.posrednik_nie_wdt"
+def test_polecenia_vat_ue_posrednik_nie_ma_w_cli():
+    # Flaga pośrednika jest w XML (P_23), więc na wystawionej fakturze nie da się jej zmienić poleceniem. Polecenia
+    # nie ma: argparse odrzuca je kodem 2, zanim cokolwiek przeczyta z bazy.
+    from eliczydlo.__main__ import main
 
-    wdt = _faktura(conn, 2, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "200.00"),))
-    uslugi_vat_ue.ustaw_posrednika(conn, kontekst=kontekst_testowy(), faktura_id=wdt, posrednik=True)
-    assert conn.execute("SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (wdt,)).fetchone()[0] == 1
-
-
-def test_flaga_posrednika_po_zapisie_xml_to_odmowa(cfg_i_baza):
-    # P_23 jest w zapisanym XML, więc zmiana flagi rozjechałaby rejestr VAT UE z dokumentem.
-    _cfg, conn = cfg_i_baza
-    wdt = _faktura(conn, 1, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "200.00"),))
-    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", ("/tmp/faktura.xml", wdt))
-    with pytest.raises(VatUeError) as blad:
-        uslugi_vat_ue.ustaw_posrednika(conn, kontekst=kontekst_testowy(), faktura_id=wdt, posrednik=True)
-    assert blad.value.kod == "vat_ue.posrednik_po_wystawieniu"
-    assert conn.execute("SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (wdt,)).fetchone()[0] == 0
+    with pytest.raises(SystemExit) as blad:
+        main(["vat-ue", "posrednik", "--faktura", "1", "--stan", "tak"])
+    assert blad.value.code == 2
 
 
 # --- terminarz i skrzynka ---
@@ -458,6 +446,19 @@ def test_skrzynka_pokazuje_vat_ue_za_poprzedni_miesiac_dopoki_nie_zlozony(cfg_i_
     assert "vat-ue:2026-09" not in [p.identyfikator for p in skrzynka.pozycje]
 
 
+def test_vat_ue_sprzed_dwoch_miesiecy_nie_znika_po_zmianie_miesiaca(cfg_i_baza):
+    # Wrzesień 2026 z WDT (`_zestaw_wrzesniowy`), VAT-UE niezłożona. Z 5.11.2026 okres domyślny to listopad,
+    # a miesiąc poprzedni to październik, bez WDT. Wrzesień musi zostać na liście jako osobna pozycja.
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 11, 5))
+    pozycje = [p for p in skrzynka.pozycje if p.identyfikator == "vat-ue:2026-09"]
+    assert len(pozycje) == 1
+    assert pozycje[0].termin == date(2026, 10, 26)
+    assert not [p for p in skrzynka.pozycje if p.identyfikator == "vat-ue:2026-10"]
+
+
 def test_okres_zly_kszta_t_jest_odmowa():
     with pytest.raises(VatUeError) as blad:
         uslugi_vat_ue.sprawdz_okres("2026-13")
@@ -482,3 +483,116 @@ def test_plik_i_wpis_informacji_opisuja_ten_sam_stan(cfg_i_baza):
     ).fetchone()[0]
     assert suma_w_bazie == 9001
     assert sum(kwota for _klucz, kwota in wynik.stan) == 9001
+
+
+def test_naprawa_vat_ue_przechodzi_przez_parser_cli():
+    """Polecenia z pola `naprawa` pozycji VAT-UE przechodzą przez parser CLI. Przed poprawką `vat-ue zloz`
+    nie miało `--zlozono` (wymagany w `__main__`), więc argparse odrzucał polecenie, które pozycja sama podaje."""
+    naprawa = uslugi_skrzynka._pozycja_vat_ue("2026-09", "VAT-UE", date(2026, 11, 5)).naprawa
+    generuj, zloz = naprawa.split("; po złożeniu: ")
+    parser = _parser_cli()
+    parser.parse_args(generuj.removeprefix("python -m eliczydlo ").split())
+    ns = parser.parse_args(
+        zloz.removeprefix("python -m eliczydlo ")
+        .replace("RRRR-MM-DD", "2026-11-25")
+        .replace("<skrót>", "a" * 64)
+        .split()
+    )
+    assert (ns.okres, ns.zlozono, ns.sha256) == ("2026-09", "2026-11-25", "a" * 64)
+
+
+# --- odrzucone złożenie i zapis pliku ---
+
+
+def test_odrzucone_zlozenie_nie_blokuje_nowej_vat_ue(cfg_i_baza):
+    """Urząd odrzucił złożenie: informacja nie jest złożona, więc nowa VAT-UE powstaje (a nie `juz_zlozona`).
+    Stan jak w `test_plik_i_wpis_informacji_opisuja_ten_sam_stan`: 3500 + 500 + 4001 + 1000 = 9001 zł, każda pozycja
+    zaokrąglona osobno."""
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    id_wpisu = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10"
+    )
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst_testowy(), id_wpisu=id_wpisu, status="odrzucone")
+
+    assert not uslugi_vat_ue.zlozona(conn, _OKRES)
+    ponowna = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert ponowna.sciezka_xml.name == "VAT-UE_2026-09_02.xml"
+    assert uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=ponowna.sha256, zlozono="2026-10-12"
+    )
+    assert uslugi_vat_ue.zlozona(conn, _OKRES)
+
+
+def test_odrzucona_korekta_nie_jest_bylo_dla_nastepnej_vat_uek(cfg_i_baza):
+    """BYŁO to ostatnia złożona informacja, której złożenie nie jest odrzucone. Odrzucona VAT-UEK nie wchodzi do BYŁO:
+    kolejna korekta liczy różnicę względem VAT-UE, tak samo jak pierwsza.
+    WDT DE: 1000,00 + 2500,40 = 3500,40 zł -> 3500 (VAT-UE), po dodaniu 250,00 zł: 3750,40 zł -> 3750."""
+    from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
+
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik_a = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_a.sha256, zlozono="2026-10-10")
+
+    _faktura(conn, 7, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "250.00"),))
+    wynik_b = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert wynik_b.zmiany == ((("WDT", "DE", "123456789", 1), 3500, 3750),)
+    id_b = uslugi_vat_ue.odnotuj(
+        conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik_b.sha256, zlozono="2026-10-12"
+    )
+    uslugi_zlozenia.zmien_status(conn, kontekst=kontekst_testowy(), id_wpisu=id_b, status="odrzucone")
+
+    wynik_c = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UEK", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    assert wynik_c.zmiany == wynik_b.zmiany
+
+
+def test_skrzynka_pokazuje_vat_uek_gdy_zlozona_informacja_przestala_sie_zgadzac(cfg_i_baza):
+    """Po złożeniu VAT-UE za wrzesień dostawa WDT 250,00 zł trafia do września (korekta albo spóźniony dowód).
+    Skrzynka pokazuje VAT-UEK do złożenia; przed zmianą rejestru nie pokazuje nic."""
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+    wynik = uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+    uslugi_vat_ue.odnotuj(conn, kontekst=kontekst_testowy(), okres=_OKRES, sha256=wynik.sha256, zlozono="2026-10-10")
+    dzisiaj = date(2026, 10, 5)
+
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj, okres="2026-10")
+    assert "vat-ue:2026-09" not in [p.identyfikator for p in skrzynka.pozycje]
+
+    _faktura(conn, 7, nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "250.00"),))
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj, okres="2026-10")
+    pozycja = next(p for p in skrzynka.pozycje if p.identyfikator == "vat-ue:2026-09")
+    assert pozycja.tytul.startswith("VAT-UEK za 2026-09")
+
+
+def test_zapis_pliku_padl_zostaje_do_ponowienia_a_wpis_dziennika_jest(cfg_i_baza, monkeypatch):
+    """Plik informacji idzie przez `core.plik_wyniku`: wiersz, wpis dziennika i bajty w `plik_oczekujacy` powstają
+    w jednej transakcji. Gdy dysk odmówi, wiersz i wpis zostają, a `ponow_oczekujace` (`plik ponow`) dopisuje plik,
+    którego skrót zgadza się z wierszem informacji."""
+    from eliczydlo.core import plik_wyniku
+
+    cfg, conn = cfg_i_baza
+    _zestaw_wrzesniowy(conn)
+
+    def dysk_pelny(sciezka, bajty):
+        raise OSError("dysk pełny")
+
+    monkeypatch.setattr(plik_wyniku, "zapisz_atomowo", dysk_pelny)
+    with pytest.raises(plik_wyniku.PlikWynikuError):
+        uslugi_vat_ue.generuj(cfg, conn, _OKRES, "VAT-UE", kontekst=kontekst_testowy(), data_wytworzenia=_WYTWORZONO)
+
+    assert conn.execute("SELECT count(*) FROM vat_ue_informacja").fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'vat_ue_wygenerowana' AND encja = 'vat_ue_informacja'"
+    ).fetchone()[0] == 1
+    assert conn.execute("SELECT count(*) FROM plik_oczekujacy").fetchone()[0] == 1
+
+    monkeypatch.undo()
+    zapisane, bledy = plik_wyniku.ponow_oczekujace(conn)
+    assert bledy == []
+    assert len(zapisane) == 1
+    skrot_w_wierszu = conn.execute("SELECT sha256 FROM vat_ue_informacja").fetchone()[0]
+    assert hashlib.sha256(zapisane[0].read_bytes()).hexdigest() == skrot_w_wierszu

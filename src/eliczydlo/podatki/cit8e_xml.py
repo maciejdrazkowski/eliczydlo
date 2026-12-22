@@ -38,7 +38,8 @@ POLA_W_BLOKU_MIESIACA = 5
 class MiesiacCit8E:
     """Ryczałt za jeden miesiąc osiągnięcia dochodu z ukrytych zysków i wydatków (D.2), w groszach.
 
-    `ryczalt_grosze` to suma należnych ryczałtów pozycji z tego miesiąca, każda już zaokrąglona do złotych."""
+    `numer` to numer miesiąca roku podatkowego: 1 to miesiąc, od którego zaczyna się okres (`okres_od`),
+    a nie miesiąc kalendarzowy. Ryczałt od 1.07 ma lipiec jako I miesiąc, czyli P_40 do P_44 (XSD)."""
 
     numer: int
     dochod_grosze: int
@@ -58,7 +59,7 @@ class DaneCit8E:
     data_wypelnienia: date
     #: D.1: suma podziału zysku i pokrycia straty z uchwał tego roku, w groszach.
     podzial_grosze: int
-    #: D.1: należny ryczałt od podziału, w groszach (suma zaokrąglonych pozycji).
+    #: D.1: należny ryczałt od podziału, w groszach: stawka do dochodu podziału, zaokrąglona do złotych.
     podzial_ryczalt_grosze: int
     #: D.1: zapłacony ryczałt od podziału, w groszach.
     podzial_zaplacono_grosze: int
@@ -81,7 +82,7 @@ def _kwota2(grosze: int) -> str:
     return f"{Decimal(grosze) / 100:.2f}"
 
 
-def _zaokraglenie_zl(grosze: int) -> int:
+def zaokraglenie_zl(grosze: int) -> int:
     """Grosze zaokrąglone do pełnych złotych (połówki w górę), zwrócone w groszach."""
     return int((Decimal(grosze) / 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP)) * 100
 
@@ -147,7 +148,7 @@ def buduj_xml(dane: DaneCit8E, *, data_od: date, data_do: date, katalog_xsd: Pat
     el(szczegoly, "P_23", "1" if dane.status_stawki == "rozpoczynajacy" else "2")
     el(szczegoly, "P_26", "2")
 
-    podzial_zl = _zaokraglenie_zl(dane.podzial_grosze)
+    podzial_zl = zaokraglenie_zl(dane.podzial_grosze)
     ryczalt_zl = dane.podzial_ryczalt_grosze
     zaplacono_zl = dane.podzial_zaplacono_grosze
     el(szczegoly, "P_27", _kwota2(dane.podzial_grosze))

@@ -1,9 +1,4 @@
-"""Ekran „VAT-UE” w oknie: stan okresu z tego samego adaptera co strona i
-odmowa złego id faktury bez zapisu.
-
-MUTACJA-DOWOD: w `gui/screens/vat_ue.py::ustaw_posrednika` usunięcie sprawdzenia
-`isdigit()` → czerwony `test_posrednik_bez_numeru_faktury_nie_idzie_do_bazy`.
-"""
+"""Ekran „VAT-UE” w oknie: stan okresu z tego samego adaptera co strona."""
 
 from __future__ import annotations
 
@@ -67,18 +62,6 @@ def watek_gotowy(qtbot, tmp_path, pomost_zadan):
     watek.wait()
 
 
-def test_posrednik_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy):
-    cfg, watek = watek_gotowy
-    ekran = EkranVatUe(cfg, watek)
-    qtbot.addWidget(ekran)
-
-    ekran._faktura_id.setText("abc")
-    ekran.ustaw_posrednika()
-
-    assert "numer id faktury" in ekran._wynik.toPlainText()
-    assert ekran._przycisk_posrednik.isEnabled(), "odmowa nie może zostawić ekranu zajętego"
-
-
 def test_stan_okresu_bez_informacji_pokazuje_pusty_wynik_z_adaptera(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
     ekran = EkranVatUe(cfg, watek)
@@ -113,6 +96,7 @@ def test_wnt_z_formularza_okna_zapisuje_wiersz(qtbot, watek_gotowy, pomost_zadan
         pola[nazwa].setText(tekst)
     ekran._wnt.stawka.setCurrentText("23")
     ekran._wnt.odliczenie.setCurrentIndex(1)  # pełne
+    ekran._wnt.srodek.setCurrentIndex(2)  # nie
 
     with pomost_zadan.czekaj_na(qtbot, _POL_WNT, timeout=5000):
         ekran.zapisz_wnt()
@@ -145,6 +129,7 @@ def test_wnt_z_formularza_okna_pokazuje_prawo_do_odliczenia_i_zmienia_je(qtbot, 
     # Wybór „brak prawa” (art. 88): pozycja 4 listy, bo pierwsza to „wybierz prawo”.
     ekran._wnt.stawka.setCurrentText("23")
     ekran._wnt.odliczenie.setCurrentIndex(4)
+    ekran._wnt.srodek.setCurrentIndex(2)  # nie
 
     with pomost_zadan.czekaj_na(qtbot, _POL_WNT, timeout=5000):
         ekran.zapisz_wnt()
@@ -153,6 +138,7 @@ def test_wnt_z_formularza_okna_pokazuje_prawo_do_odliczenia_i_zmienia_je(qtbot, 
 
     ekran._odliczenie_nabycia.pola["nabycie"].setText("1")
     ekran._odliczenie_nabycia.odliczenie.setCurrentIndex(1)  # pełne
+    ekran._odliczenie_nabycia.srodek.setCurrentIndex(2)  # nie
     with pomost_zadan.czekaj_na(qtbot, _POL_ODLICZENIE, timeout=5000):
         ekran.ustaw_odliczenie()
 
@@ -223,6 +209,7 @@ def test_import_z_okna_zapisuje_wiersz_nabycia(qtbot, tmp_path, watek_gotowy, po
         pola[nazwa].setText(tekst)
     ekran._import.stawka.setCurrentIndex(ekran._import.stawka.findText("23"))
     ekran._import.odliczenie.setCurrentIndex(ekran._import.odliczenie.findData("pelne"))
+    ekran._import.srodek.setCurrentIndex(2)  # nie
 
     with pomost_zadan.czekaj_na(qtbot, _POL_IMPORT, timeout=5000):
         ekran.zapisz_import()

@@ -16,8 +16,10 @@ from decimal import Decimal
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.jpk.dane import WARUNEK_JPK
 from eliczydlo.podatki.momenty import obowiazek_wdt
 from eliczydlo.rejestr_vat import nabycie as rv_nabycie
+from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.prawo_odliczenia import prawo_do_odliczenia
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -36,6 +38,30 @@ def _opcjonalna_kwota(tekst: str | None) -> Decimal | None:
     return parsuj_kwote(tekst)
 
 
+def _srodek(tekst: str | None) -> bool | None:
+    """Wybór `tak` albo `nie` z formularza. None, gdy nie podano: wiersz zapisze się bez wyboru, a JPK za
+    jego okres odmawia (program nie zgaduje, czy to środek trwały)."""
+    if tekst is None or not tekst.strip():
+        return None
+    wartosc = tekst.strip().lower()
+    if wartosc not in ("tak", "nie"):
+        raise NieprawidloweDaneError(
+            f"środek trwały {tekst!r}: wpisz tak albo nie.", kod="rejestr_vat.nabycie_srodek"
+        )
+    return wartosc == "tak"
+
+
+def _wymagany_srodek(tekst: str | None) -> bool:
+    """Przy zapisie nabycia wybór jest obowiązkowy: bez niego nie wiadomo, czy K_40/K_41 czy K_42/K_43."""
+    wybor = _srodek(tekst)
+    if wybor is None:
+        raise NieprawidloweDaneError(
+            "Podaj, czy nabycie jest środkiem trwałym: tak idzie do K_40/K_41, nie do K_42/K_43.",
+            kod="rejestr_vat.nabycie_srodek",
+        )
+    return wybor
+
+
 def zapisz_wnt(
     conn: sqlite3.Connection,
     *,
@@ -52,6 +78,7 @@ def zapisz_wnt(
     odliczenie: str | None,
     kurs: str | None = None,
     tabela_nbp: str | None = None,
+    srodek_trwaly: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT: faktura dostawcy z państwa UE trafia do rejestru VAT po obu stronach
     (K_23/K_24 i K_42/K_43 wg prawa do odliczenia) oraz do informacji VAT-UE (grupa 2)."""
@@ -76,6 +103,7 @@ def zapisz_wnt(
             proporcja=proporcja,
             kurs=_opcjonalna_kwota(kurs),
             tabela_nbp=tabela_nbp,
+            srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
 
 
@@ -89,6 +117,7 @@ def zapisz_import(
     kwota: str,
     stawka_vat: str,
     odliczenie: str | None,
+    srodek_trwaly: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów rozliczany w deklaracji, w złotych z dokumentu celnego: K_25/K_26 i K_42/K_43 wg prawa do odliczenia."""
     with operacja(conn, kontekst):
@@ -103,6 +132,7 @@ def zapisz_import(
             stawka_vat=stawka_vat,
             prawo_do_odliczenia=prawo,
             proporcja=proporcja,
+            srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
 
 
@@ -112,6 +142,7 @@ def ustaw_odliczenie(
     kontekst: Kontekst,
     nabycie_id: int,
     odliczenie: str | None,
+    srodek_trwaly: str | None = None,
 ) -> None:
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
     Ta sama funkcja dla CLI, okna i strony."""
@@ -120,8 +151,42 @@ def ustaw_odliczenie(
             conn, odliczenie, rv_nabycie.rok_obowiazku(conn, nabycie_id)
         )
         rv_nabycie.ustaw_odliczenie(
-            conn, nabycie_id=nabycie_id, prawo_do_odliczenia=prawo, proporcja=proporcja
+            conn,
+            nabycie_id=nabycie_id,
+            prawo_do_odliczenia=prawo,
+            proporcja=proporcja,
+            srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
+
+
+def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: int) -> str:
+    """Usuwa nabycie zapisane po błędzie (np. z numerem dostawcy, którego VAT-UE nie przyjmie). Odmowa, gdy za
+    jego okres złożono informację VAT-UE albo JPK: wtedy zmiana idzie korektą, a nie usunięciem wiersza.
+    Zwraca okres, za który nabycie było."""
+    with operacja(conn, kontekst):
+        wiersz = conn.execute(
+            "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+        okres: str = wiersz[0]
+        if uslugi_vat_ue.zlozona(conn, okres):
+            raise NieprawidloweDaneError(
+                f"Informacja VAT-UE za {okres} jest już złożona, więc nabycie {nabycie_id} nie może zniknąć "
+                "bez korekty. Zmiana idzie korektą VAT-UEK.",
+                kod="rejestr_vat.nabycie_po_zlozeniu",
+            )
+        zlozony_jpk = conn.execute(
+            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) AND okres = ? AND status = 'przyjete' LIMIT 1",
+            (okres,),
+        ).fetchone()
+        if zlozony_jpk is not None:
+            raise NieprawidloweDaneError(
+                f"JPK za {okres} jest już złożony, więc nabycie {nabycie_id} nie może zniknąć bez korekty JPK.",
+                kod="rejestr_vat.nabycie_po_zlozeniu",
+            )
+        rv_nabycie.usun(conn, nabycie_id=nabycie_id)
+        return okres
 
 
 def zapisz_dowod(

@@ -21,10 +21,12 @@ from __future__ import annotations
 import sqlite3
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
@@ -220,8 +222,90 @@ def test_zal_bez_daty_sprzedazy_ma_p6_rowna_dacie_otrzymania(cfg, conn):
     assert tuple(wiersz) == ("2026-10-05", "2026-09-28")
 
 
+def test_termin_rozliczenia_idzie_do_xml_faktury(cfg, conn):
+    """Termin wpisany w formularzu ROZ (2026-10-15) trafia do XML FA(3), a nie tylko do rozrachunku spółki.
+    Bez tego KSeF dostaje fakturę bez terminu, a późniejsze wezwanie do zapłaty odmawia (C139#5).
+    Termin podaje właściciel, program go nie wylicza. To data, nie kwota, więc kwot tu nie liczy się."""
+    zal = _wystaw_zal(cfg, conn, dict(POLA))
+    with _klient_bez_sesji_ksef() as klient:
+        roz = polecenia.wystaw_zaliczke_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("rozliczenie z formularza"),
+            rodzaj="ROZ",
+            rok=2026,
+            nabywca_nip=NIP_NABYWCY,
+            srodowisko="test",
+            pola={**POLA, "data_sprzedazy": ""},
+            pozycje=POZYCJE,
+            zaliczki=zal.wystawienie.numer,
+            termin="2026-10-15",
+            tryb="offline",
+            http=klient,
+        )
+    sciezka = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE numer = ?", (roz.wystawienie.numer,)).fetchone()[0]
+    assert "<Termin>2026-10-15</Termin>" in Path(sciezka).read_text(encoding="utf-8")
+
+
 def test_zal_z_data_sprzedazy_innej_niz_otrzymania_to_odmowa(cfg, conn):
     """Sprzeczna data sprzedaży zaliczki to odmowa przed numerem, nie cicha zamiana na datę otrzymania."""
     with pytest.raises(BladFormularzaFakturyError, match="data sprzedaży"):
         _wystaw_zal(cfg, conn, {**POLA, "data_sprzedazy": "2026-10-05"}, data_otrzymania="2026-09-28")
     assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_podglad_zaliczki_w_zwolnieniu_odmawia_jak_zapis(cfg, conn):
+    """Podgląd potwierdzenia nie pokazuje kwot VAT zaliczki w trybie zwolnienia (art. 113). Zapis tej
+    faktury odmawia („Faktura zaliczkowa wymaga trybu VAT”), więc podgląd odmawia tak samo, przed zgodą.
+    Bez poprawki podgląd zwracał VAT 23,00 od zaliczki 123,00 przy stawce 23 % (K_P = 123,00 × 23 / 123,
+    policzone ręcznie) i dopiero zapis odmawiał po zgodzie."""
+    with pytest.raises(ValueError, match="wymaga trybu VAT"):
+        polecenia.podsumuj_zaliczkowa_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("podgląd zaliczki w zwolnieniu"),
+            rodzaj="ZAL",
+            nabywca_nip=NIP_NABYWCY,
+            pola=dict(POLA, tryb_vat="zwolniony_113"),
+            pozycje=[dict(POZYCJE[0], stawka_vat="zw")],
+            kwota_zaplaty="123,00",
+            stawka="23",
+            data_otrzymania="2026-09-01",
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_zaliczka_dla_pracodawcy_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_wystawia(tmp_path, conn):
+    """Nabywca z listy pracodawców (art. 9a ust. 3 ustawy o PIT) nie dostaje ZAL bez świadomego
+    potwierdzenia: odmowa `ryzyko_utraty_liniowego` wychodzi PRZED numerem, więc tabela jest pusta.
+    Z `potwierdzono_9a=True` zaliczka wychodzi z kwotami jak w testach wyżej (K_P = 123,00 × 23 / 123 =
+    23,00; netto 100,00; brutto 123,00) i nosi flagę potwierdzenia.
+
+    Bez poprawki adapter nie przyjmuje `potwierdzono_9a` (TypeError), więc test jest czerwony."""
+    cfg_pracodawca = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": [NIP_NABYWCY]},
+        },
+    )
+    with pytest.raises(PodatkiError) as blad:
+        _wystaw_zal(cfg_pracodawca, conn, dict(POLA))
+    assert blad.value.kod == "podatki.ryzyko_utraty_liniowego"
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+    wynik = _wystaw_zal(cfg_pracodawca, conn, dict(POLA), potwierdzono_9a=True)
+    wiersz = conn.execute(
+        "SELECT seria, netto, vat, brutto, potwierdzono_9a FROM faktura_sprzedazy WHERE id = ?",
+        (wynik.wystawienie.faktura_id,),
+    ).fetchone()
+    assert tuple(wiersz) == ("ZAL", "100.00", "23.00", "123.00", 1)

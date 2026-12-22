@@ -8,6 +8,7 @@ atrapy, a sieci w testach nie ma (blokada gniazd z `conftest.py`).
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
@@ -186,6 +187,36 @@ def test_przyjeta_faktura_bez_kolumny_3_zostaje_nadrobiona_przy_dosylce(baza_ksi
     assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(_NR_KSEF,)]
 
 
+def test_druga_dosylka_na_tej_samej_stronie_zleca_nowe_zadanie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """C231#6: zakończona dosyłka oddaje stronie nowy token (hx-swap-oob). Kolejna faktura offline wysłana
+    tą stroną idzie jako NOWE zadanie. Stary token z tymi samymi parametrami oddałby zakończone zadanie,
+    a użytkownik uznałby fakturę za dosłaną. Dane fikcyjne: dwie faktury offline, bez sieci."""
+    _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    _podstaw_ksef(monkeypatch)
+    odp = klient.post(
+        "/faktury-sprzedaz/dosylka",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_DOSYLKA, "potwierdzenie": _fraza(ustawienia)},
+    )
+    assert odp.status_code == 200
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
+
+    odpytanie = klient.get(f"/zadania/{TOKEN_DOSYLKA}?odnow=tok-dosylka")
+    assert odpytanie.status_code == 200
+    nowy = re.search(r'id="tok-dosylka" name="token_operacji" value="([^"]+)" hx-swap-oob', odpytanie.text)
+    assert nowy is not None and nowy.group(1) != TOKEN_DOSYLKA
+
+    _kolejna_faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    odp_druga = klient.post(
+        "/faktury-sprzedaz/dosylka",
+        data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "potwierdzenie": _fraza(ustawienia)},
+    )
+    assert odp_druga.status_code == 200
+    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "zakonczone"
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan WHERE rodzaj = 'ksef_dosylka'") == [(2,)]
+
+
 def _kolejna_faktura_offline(conn, cfg) -> int:
     """Druga faktura offline w bazie, w ktorej rachunek i remanent juz sa (`_faktura_offline` ich zakłada)."""
     with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
@@ -276,6 +307,31 @@ def test_domkniecie_po_numerze_z_sesji_uzupelnia_kolumne_3(baza_ksiegowa, ustawi
     assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(_NR_KSEF,)]
 
 
+def test_domkniecie_eksportuje_rok_wpisu_kpir_a_nie_rok_z_numeru(baza_ksiegowa, ustawienia):
+    """C218#4. Usługa wykonana 31.12.2026, faktura wystawiona 4.01.2027 nosi numer z 2027 roku, a wpis KPiR
+    jest w 2026, bo dzień przychodu wynika z daty sprzedaży. Domknięcie po numerze KSeF ma eksportować rok
+    wpisu, czyli `kpir-2026.csv`, a nie rok z numeru faktury (`kpir-2027.csv`)."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'wyslana', nr_ksef = ?, numer = 'FV/2027/1' WHERE id = ?",
+        (_NR_KSEF, faktura_id),
+    )
+    baza_ksiegowa.commit()
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT rok FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        faktura_id,
+    ) == [(2026,)]
+
+    wynik = uslugi_ksef.domknij_ksiegi_po_numerze(
+        ustawienia.cfg, baza_ksiegowa, faktura_id, kontekst=kontekst_testowy()
+    )
+
+    nazwy = {sciezka.name for sciezka in wynik.eksport}
+    assert "kpir-2026.csv" in nazwy
+    assert "kpir-2027.csv" not in nazwy
+
+
 @pokrywa_mutacje("zadeklaruj_przypadek_offline")
 def test_przypadek_ze_strony_zapisuje_kolumny_faktury_i_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
@@ -326,6 +382,23 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
         baza_ksiegowa,
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_offline_przypadek'",
     ) == [(0,)]
+
+    # Odmowa nic nie zablokowała: poprawiony przypadek tym samym tokenem zapisuje się, a nie wraca jako powtórka.
+    poprawiony = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/przypadek",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_PRZYPADEK_ODMOWA,
+            "offline_przypadek": "awaria",
+            "zakonczono": "2026-08-25",
+        },
+    )
+    assert "nie została wykonana drugi raz" not in tekst_widoczny(poprawiony.text)
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT offline_przypadek, offline_przypadek_zakonczono FROM faktura_sprzedazy WHERE id = ?",
+        faktura_id,
+    ) == [("awaria", "2026-08-25")]
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")

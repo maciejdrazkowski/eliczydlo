@@ -54,6 +54,7 @@ from eliczydlo.kpir.srodki_trwale import (
 
     POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
+    OPISY_RODZAJOW_WNIP,
     RODZAJE_SKLADNIKA,
     SPOSOBY_NABYCIA,
     PozycjaPlanuOdpisow,
@@ -84,6 +85,18 @@ class PrzyjmijSrodekDialog(QDialog):
         self._pole_wartosc.setPlaceholderText("np. 12 000,00")
         self._pole_stawka = QLineEdit()
         self._pole_stawka.setPlaceholderText("puste = z Wykazu stawek, np. 20 (% rocznie)")
+        self._rodzaj_stawki = QComboBox()
+        self._rodzaj_stawki.addItem("bez podanego rodzaju (stawka z Wykazu)", None)
+        self._rodzaj_stawki.addItem("obniżona (art. 22i ust. 5)", "obnizona")
+        self._rodzaj_stawki.addItem("indywidualna (art. 22j)", "indywidualna")
+        self._rodzaj_skladnika = QComboBox()
+        self._rodzaj_skladnika.addItem("bez podanego rodzaju (środek trwały)", None)
+        for kod, opis in RODZAJE_SKLADNIKA.items():
+            self._rodzaj_skladnika.addItem(opis, kod)
+        self._rodzaj_wnip = QComboBox()
+        self._rodzaj_wnip.addItem("nie dotyczy", None)
+        for kod, opis in OPISY_RODZAJOW_WNIP.items():
+            self._rodzaj_wnip.addItem(opis, kod)
         self._metoda = QComboBox()
         self._metoda.addItem("liniowa (art. 22i)", "liniowa")
         self._metoda.addItem("degresywna (art. 22k ust. 1)", "degresywna")
@@ -106,6 +119,9 @@ class PrzyjmijSrodekDialog(QDialog):
         self._uprawnienie = QCheckBox(
             "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"
         )
+        self._niemieszkalny = QCheckBox(
+            "Budynek albo lokal (grupa 1 KŚT): potwierdzam, że nie jest mieszkalny (art. 22c pkt 2)"
+        )
         self._faktura = QComboBox()
         self._faktura.addItem("— brak (środek bez faktury w programie) —", None)
         for id_faktury, opis in faktury_zakupu or []:
@@ -117,10 +133,14 @@ class PrzyjmijSrodekDialog(QDialog):
         formularz.addRow("Data przyjęcia:", self._data_przyjecia)
         formularz.addRow("Wartość początkowa:", self._pole_wartosc)
         formularz.addRow("Stawka amortyzacji roczna (%):", self._pole_stawka)
+        formularz.addRow("Rodzaj stawki (przy stawce podanej wprost):", self._rodzaj_stawki)
+        formularz.addRow("Rodzaj składnika:", self._rodzaj_skladnika)
+        formularz.addRow("Rodzaj WNiP (wymagany przy WNiP):", self._rodzaj_wnip)
         formularz.addRow("Metoda amortyzacji:", self._metoda)
         formularz.addRow("Kategoria samochodu osobowego:", self._kategoria)
         formularz.addRow("", self._uzywany)
         formularz.addRow("", self._uprawnienie)
+        formularz.addRow("", self._niemieszkalny)
         formularz.addRow("Faktura zakupu, z której wynika:", self._faktura)
 
         przyciski = QDialogButtonBox(
@@ -159,6 +179,18 @@ class PrzyjmijSrodekDialog(QDialog):
             return None
         return parsuj_procent(self._pole_stawka.text())
 
+    def rodzaj_stawki(self) -> str | None:
+        """`obnizona` albo `indywidualna`, gdy użytkownik wybrał; `None` = bez podanego rodzaju."""
+        return self._rodzaj_stawki.currentData()
+
+    def rodzaj_skladnika(self) -> str | None:
+        """`wnip` albo `srodek_trwaly`; `None` = bez podanego rodzaju (zwykły środek)."""
+        return self._rodzaj_skladnika.currentData()
+
+    def rodzaj_wnip(self) -> str | None:
+        """Rodzaj WNiP z `OPISY_RODZAJOW_WNIP`; wymagany, gdy składnik jest WNiP."""
+        return self._rodzaj_wnip.currentData()
+
     def metoda(self) -> str:
         return self._metoda.currentData()
 
@@ -170,6 +202,9 @@ class PrzyjmijSrodekDialog(QDialog):
 
     def uprawnienie_jednorazowe(self) -> bool:
         return self._uprawnienie.isChecked()
+
+    def potwierdzam_niemieszkalny(self) -> bool:
+        return self._niemieszkalny.isChecked()
 
     def faktura_zakupu_id(self) -> int | None:
         return self._faktura.currentData()
@@ -247,11 +282,12 @@ class PlanOdpisowDialog(QDialog):
             item_kwota = QTableWidgetItem(f"{formatuj_kwote(pozycja.kwota)} zł")
             item_kwota.setTextAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             tabela.setItem(wiersz_nr, 1, item_kwota)
-            opis_status = (
-                f"zaksięgowany (kpir_wpis id={pozycja.kpir_wpis_id})"
-                if pozycja.zaksiegowany
-                else "planowany"
-            )
+            if not pozycja.zaksiegowany:
+                opis_status = "planowany"
+            elif pozycja.kpir_wpis_id is not None:
+                opis_status = f"zaksięgowany (kpir_wpis id={pozycja.kpir_wpis_id})"
+            else:
+                opis_status = "zaksięgowany"
             tabela.setItem(wiersz_nr, 2, QTableWidgetItem(opis_status))
 
         uklad = QVBoxLayout(self)
@@ -296,7 +332,10 @@ class ZaksiegujOdpisDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(f"Odpis miesięczny: {formatuj_kwote(srodek.odpis_miesieczny)} zł")
+            QLabel(
+                "Kwotę odpisu za wskazany miesiąc pokaże wynik po zaksięgowaniu: plan, a przy samochodzie "
+                "także limit kosztu, ustala program dla tego miesiąca."
+            )
         )
         uklad.addLayout(formularz)
         uklad.addWidget(przyciski)
@@ -397,6 +436,8 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         self._data_zbycia.setCalendarPopup(True)
 
         self._przyczyna = QComboBox()
+        # Bez domyślnej przyczyny: sprzedaż trzeba wybrać, a nie dostać jako pierwszą pozycję listy.
+        self._przyczyna.addItem("wybierz przyczynę", None)
         for kod, opis in PRZYCZYNY_ZBYCIA.items():
             self._przyczyna.addItem(opis, kod)
 
@@ -419,7 +460,6 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
 
         self._pole_przychod = QLineEdit()
         self._pole_przychod.setPlaceholderText("0,00")
-        self._pole_przychod.setText("0,00")
 
         formularz = QFormLayout()
         formularz.addRow("Data zbycia:", self._data_zbycia)
@@ -442,7 +482,8 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
     def data_zbycia(self):
         return self._data_zbycia.date().toPython()
 
-    def przyczyna(self) -> str:
+    def przyczyna(self) -> str | None:
+        """Kod przyczyny; `None`, gdy użytkownik jej nie wybrał."""
         return self._przyczyna.currentData()
 
     def dokument(self) -> str:
@@ -473,7 +514,7 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
     def __init__(self, srodek: WierszSrodkaTrwalego, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"Metadane JPK_ST — {srodek.nazwa}")
+        self.setWindowTitle(f"Uzupełnij kartotekę — {srodek.nazwa}")
 
         self._rodzaj = QComboBox()
         self._rodzaj.addItem(self._BRAK, None)
@@ -491,11 +532,15 @@ class UzupelnijDaneJpkStDialog(QDialog):
         self._pole_dokument = QLineEdit()
         self._pole_dokument.setPlaceholderText("np. Faktura VAT nr … (opcjonalnie)")
 
+        self._pole_wydatki = QLineEdit()
+        self._pole_wydatki.setPlaceholderText("np. 12 000,00; 0,00 dla darowizny")
+
         formularz = QFormLayout()
         formularz.addRow("Rodzaj składnika:", self._rodzaj)
         formularz.addRow("Sposób nabycia:", self._sposob)
         formularz.addRow("Data nabycia:", self._pole_data_nabycia)
         formularz.addRow("Dokument przyjęcia:", self._pole_dokument)
+        formularz.addRow("Wydatki na nabycie (zł):", self._pole_wydatki)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -528,6 +573,10 @@ class UzupelnijDaneJpkStDialog(QDialog):
 
     def dokument_przyjecia(self) -> str:
         return self._pole_dokument.text().strip()
+
+    def wydatki_nabycia_tekst(self) -> str:
+        """Kwota z pola; zamianę na `Decimal` robi ekran przez `core.kwoty.parsuj_kwote`. Pusta = nie zmieniaj."""
+        return self._pole_wydatki.text().strip()
 
 
 _POL_WYPOSAZENIE_LISTA = "wyposazenie_lista"

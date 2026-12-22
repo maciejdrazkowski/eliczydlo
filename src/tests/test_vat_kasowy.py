@@ -194,6 +194,33 @@ def test_wiersze_okresu_dziela_fakture_na_czesci_z_zaplat_i_180_dnia(tmp_path):
         conn.close()
 
 
+def test_nadplata_w_rozkladzie_nazywa_fakture_zeby_mozna_ja_poprawic(tmp_path):
+    # Brutto 12 300,00 zł (netto 10 000 + VAT 2 300). Dwie zapłaty po 6 500 zł i 6 500 zł to 13 000 zł: nadpłata
+    # 700 zł. Odmowa blokuje JPK za wszystkie okresy, więc komunikat musi podać numer faktury.
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, "
+        "nazwa_kontrahenta, dowod_sprzedazy, data_wystawienia, data_sprzedazy, k_19, k_20, "
+        "kasowa, nabywca_czynny) VALUES ('2027-03', 7, 'BRAK', 'Osoba prywatna', 'FV/2027/7', "
+        "'2027-03-15', '2027-03-15', '10000.00', '2300.00', 1, 1)"
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
+        "VALUES (7, '2027-05-10', '6500.00'), (7, '2027-06-10', '6500.00')"
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            vat_kasowy.wiersze_okresu(conn, "2027-05")
+        assert blad.value.kod == "podatki.vat_kasowy_nadplata"
+        assert str(blad.value).startswith("Faktura FV/2027/7: ")
+    finally:
+        conn.close()
+
+
 def test_wiersz_kasowy_z_np_I_odmawia_zamiast_zgubic_kwoty(tmp_path):
     # Faktura z np I na metodzie kasowej (sprzed odmowy przy wystawianiu): 1 000 zł w K_11, zapłacone 10.05.2027.
     # Metoda kasowa nie rozkłada K_11, więc `calosc` = 0 i zapłata wypadłaby z JPK po cichu. Program odmawia.
@@ -216,5 +243,40 @@ def test_wiersz_kasowy_z_np_I_odmawia_zamiast_zgubic_kwoty(tmp_path):
         with pytest.raises(NieprawidloweDaneError) as blad:
             vat_kasowy.wiersze_okresu(conn, "2027-05")
         assert blad.value.kod == "podatki.vat_kasowy_stawka"
+    finally:
+        conn.close()
+
+
+def test_utrata_metody_kasowej_w_trakcie_roku_od_miesiaca_po_kwartale(tmp_path, monkeypatch):
+    """Sprzedaż 2027 r. w maju (II kwartał): 7 000 000,00 zł netto + 1 610 000,01 zł VAT = 8 610 000,01 zł brutto.
+    Limit 2 000 000 euro × kurs 4,30 = 8 600 000 zł, więc II kwartał przekracza limit. Art. 21 ust. 4: metody kasowej
+    nie stosuje się od rozliczenia za miesiąc po kwartale przekroczenia, czyli od lipca. Dzień w maju przechodzi,
+    10.07.2027 odmawia."""
+    from datetime import date as _data
+
+    from eliczydlo.kursy import nbp
+    from tests.conftest import oznacz_podmiot
+
+    monkeypatch.setattr(nbp, "_dzis", lambda: _data(2027, 6, 1))
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    conn.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2027, '2026-10-01', '4.30', '193/A/NBP/2026', '2026-10-01')"
+    )
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, "
+        "nazwa_kontrahenta, dowod_sprzedazy, data_wystawienia, k_19, k_20) "
+        "VALUES ('2027-05', 1, '1234563218', 'Kontrahent', 'FV/2027/1', '2027-05-10', "
+        "'7000000.00', '1610000.01')"
+    )
+    conn.execute("PRAGMA foreign_keys = ON")
+    try:
+        vat_kasowy.wymagaj_nie_przekroczono_w_roku(conn, dzien=date(2027, 5, 20))
+        with pytest.raises(PodatkiError) as blad:
+            vat_kasowy.wymagaj_nie_przekroczono_w_roku(conn, dzien=date(2027, 7, 10))
+        assert blad.value.kod == "podatki.vat_kasowy_utrata_w_roku"
     finally:
         conn.close()

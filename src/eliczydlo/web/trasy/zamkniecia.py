@@ -109,8 +109,13 @@ def _widok(
     }
     if not kpir:
         if ksiegi:
+            # Numer okresu jest frazą potwierdzenia („ZAMKNIJ OKRES <numer>”), więc musi stać na ekranie.
             widok["okresy"] = [
-                {"id": wiersz.okres_id, "etykieta": wiersz.etykieta, "okres": wiersz.etykieta}
+                {
+                    "id": wiersz.okres_id,
+                    "etykieta": f"{wiersz.etykieta}, numer {wiersz.okres_id}",
+                    "okres": f"{wiersz.etykieta}, numer {wiersz.okres_id}",
+                }
                 for wiersz in polecenia.pobierz_okresy_obrotowe(
                     kon.cfg, kon.conn, kontekst=kon.kontekst("zamknięcia: odczyt okresów")
                 )
@@ -304,6 +309,9 @@ def otworz_okres(
     nazwa: str = Form(""),
     od: str = Form(""),
     do: str = Form(""),
+    podstawa: str = Form(""),
+    pierwszy_po_zmianie_roku: str = Form(""),
+    poczatek_roku_obrotowego: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         _tylko_ksiegi_handlowe(kon)
@@ -312,6 +320,11 @@ def otworz_okres(
             raise HTTPException(status_code=400, detail="Nazwa okresu jest wymagana.")
         data_od = _data(od, "Początek okresu")
         data_do = _data(do, "Koniec okresu")
+        poczatek_roku = (
+            _data(poczatek_roku_obrotowego, "Początek przyjętego roku obrotowego")
+            if poczatek_roku_obrotowego.strip()
+            else None
+        )
 
         def wykonaj() -> dict[str, Any]:
             okres_id = polecenia.otworz_okres_obrotowy(
@@ -321,6 +334,9 @@ def otworz_okres(
                 nazwa=nazwa_okresu,
                 data_od=data_od,
                 data_do=data_do,
+                podstawa=podstawa.strip() or None,
+                pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku == "1",
+                poczatek_roku_obrotowego=poczatek_roku,
             )
             return {"tekst": f"Okres „{nazwa_okresu}” (id {okres_id}) otwarty od {data_od.isoformat()} do {data_do.isoformat()}."}
 

@@ -48,6 +48,23 @@ def _zaplacone(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
     return suma
 
 
+def _sprawdz_brak_wplaty_na_wyciagu(conn: sqlite3.Connection, data_zaplaty: date, kwota: Decimal, *, sprzedaz: bool) -> None:
+    """Zapłata ręczna o tej samej kwocie i dniu co niedopasowana pozycja wyciągu policzyłaby się dwa razy, gdy ta
+    pozycja potem trafi do faktury. Odmowa wskazuje pozycję: dopasować ją do faktury zamiast wpisywać ręcznie."""
+    for pozycja_id, kwota_wyciagu in conn.execute(
+        "SELECT id, kwota FROM wyciag_pozycja WHERE data_waluty = ? AND faktura_sprzedazy_id IS NULL "
+        "AND faktura_zakupu_id IS NULL AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_bez_dopasowania)",
+        (data_zaplaty.isoformat(),),
+    ).fetchall():
+        if Decimal(kwota_wyciagu) == (kwota if sprzedaz else -kwota):
+            raise NieprawidloweDaneError(
+                f"Na wyciągu jest niedopasowana pozycja nr {pozycja_id} o kwocie {kwota} zł z dnia "
+                f"{data_zaplaty.isoformat()}. To prawdopodobnie ta sama wpłata: dopasuj pozycję do faktury "
+                "zamiast wpisywać zapłatę ręcznie, bo JPK liczyłby ją dwa razy.",
+                kod="podatki.vat_kasowy_wplata_na_wyciagu",
+            )
+
+
 def zaplac_fakture(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -89,14 +106,17 @@ def zaplac_fakture(
                 "więc ta zapłata nie zmienia rozliczenia; wpisz ją tylko wtedy, gdy przyszła wcześniej.",
                 kod="podatki.vat_kasowy_po_180_dniu",
             )
-    zaplacone = _zaplacone(conn, faktura_id)
-    if zaplacone + kwota_zl > brutto:
-        raise NieprawidloweDaneError(
-            f"Faktura {numer}: brutto {brutto} zł, zapłacone już {zaplacone} zł. Zapłata {kwota} zł "
-            "przekroczy wartość faktury, a nadpłata nie daje obowiązku podatkowego.",
-            kod="podatki.vat_kasowy_nadplata",
-        )
     with operacja(conn, kontekst), transakcja(conn):
+        # Suma i jej sprawdzenie idą w tej samej transakcji co INSERT (BEGIN IMMEDIATE): dwie zapłaty naraz
+        # nie mogą obie przejść na stanie sprzed zapisu, bo wtedy JPK liczy nadpłatę.
+        zaplacone = _zaplacone(conn, faktura_id)
+        if zaplacone + kwota_zl > brutto:
+            raise NieprawidloweDaneError(
+                f"Faktura {numer}: brutto {brutto} zł, zapłacone już {zaplacone} zł. Zapłata {kwota} zł "
+                "przekroczy wartość faktury, a nadpłata nie daje obowiązku podatkowego.",
+                kod="podatki.vat_kasowy_nadplata",
+            )
+        _sprawdz_brak_wplaty_na_wyciagu(conn, data_zaplaty, kwota_zl, sprzedaz=True)
         conn.execute(
             "INSERT INTO vat_kasowy_zaplata (faktura_sprzedazy_id, data_zaplaty, kwota_brutto) "
             "VALUES (?, ?, ?)",
@@ -138,14 +158,18 @@ def zaplac_zakup(
             kod="podatki.vat_kasowy_zakup_nie_kasowy",
         )
     brutto = Decimal(wiersz[1])
-    zaplacone = sum((kwota for _, kwota in podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id)), Decimal("0"))
-    if zaplacone + kwota_zl > brutto:
-        raise NieprawidloweDaneError(
-            f"Zakup {wiersz[2]}: brutto {brutto} zł, zapłacone już {zaplacone} zł. Zapłata {kwota} zł "
-            "przekroczy wartość faktury, a nadpłata nie daje odliczenia.",
-            kod="podatki.vat_kasowy_zakup_nadplata",
-        )
     with operacja(conn, kontekst), transakcja(conn):
+        # Suma i jej sprawdzenie idą w tej samej transakcji co INSERT (BEGIN IMMEDIATE), jak przy sprzedaży.
+        zaplacone = sum(
+            (kwota for _, kwota in podatki_vat_kasowy.zaplaty_zakupu(conn, faktura_zakupu_id)), Decimal("0")
+        )
+        if zaplacone + kwota_zl > brutto:
+            raise NieprawidloweDaneError(
+                f"Zakup {wiersz[2]}: brutto {brutto} zł, zapłacone już {zaplacone} zł. Zapłata {kwota} zł "
+                "przekroczy wartość faktury, a nadpłata nie daje odliczenia.",
+                kod="podatki.vat_kasowy_zakup_nadplata",
+            )
+        _sprawdz_brak_wplaty_na_wyciagu(conn, data_zaplaty, kwota_zl, sprzedaz=False)
         conn.execute(
             "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
             "VALUES (?, ?, ?)",
@@ -175,7 +199,7 @@ class ZaplataReczna:
     faktura_id: int
     numer_faktury: str
     data_zaplaty: str
-    kwota_brutto: str
+    kwota_brutto: Decimal
 
 
 def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
@@ -183,7 +207,7 @@ def lista_zaplat(conn: sqlite3.Connection) -> tuple[ZaplataReczna, ...]:
     wynik: list[ZaplataReczna] = []
     for rodzaj, (tabela, klucz, faktury, numer) in _TABELE.items():
         wynik += [
-            ZaplataReczna(rodzaj, int(w[0]), int(w[1]), str(w[2]), str(w[3]), str(w[4]))
+            ZaplataReczna(rodzaj, int(w[0]), int(w[1]), str(w[2]), str(w[3]), Decimal(str(w[4])))
             for w in conn.execute(
                 f"SELECT z.id, z.{klucz}, COALESCE(f.{numer}, 'id ' || f.id), z.data_zaplaty, z.kwota_brutto "
                 f"FROM {tabela} AS z JOIN {faktury} AS f ON f.id = z.{klucz}"
@@ -210,6 +234,6 @@ def cofnij_zaplate(
             operacja="vat_kasowy_zaplata_cofnieta",
             encja=_TABELE[rodzaj][2],
             encja_id=zaplata.faktura_id,
-            dane_przed={"data_zaplaty": zaplata.data_zaplaty, "kwota_brutto": zaplata.kwota_brutto},
+            dane_przed={"data_zaplaty": zaplata.data_zaplaty, "kwota_brutto": str(zaplata.kwota_brutto)},
         )
     return zaplata

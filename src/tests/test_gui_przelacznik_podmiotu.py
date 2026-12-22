@@ -39,6 +39,7 @@ pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
 import sqlite3
+import threading
 from datetime import date
 from pathlib import Path
 
@@ -171,6 +172,8 @@ def _przelacz_i_poczekaj(qtbot, pomost_zadan, przelacznik, entity_id: str) -> Ok
     # razem z podłączeniem zrobionym w `zbuduj_okno`.
     stare_okno = przelacznik.okno
     assert stare_okno is not None
+    # Odczyty startu okna dojeżdżają do wątku; przełączenie w locie jest odmawiane, więc czekamy na pustą kolejkę.
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
     with qtbot.waitSignal(przelacznik.okno_zbudowane, timeout=10000) as blok:
         stare_okno.zadano_przelaczenie_podmiotu.emit(entity_id)
     okno = blok.args[0]
@@ -268,7 +271,7 @@ def test_stan_aplikacji_nie_przenosi_roku_miedzy_podmiotami(qtbot, przelacznik_n
     )
 
 
-def test_przelaczenie_dopisuje_preferencje_starej_firmy_na_dysk(przelacznik_na_a):
+def test_przelaczenie_dopisuje_preferencje_starej_firmy_na_dysk(qtbot, przelacznik_na_a):
     """Rok wybrany w firmie A jest w magazynie NA DYSKU, zanim
     `przelacz` zdąży porzucić jej `StanAplikacji`.
 
@@ -293,6 +296,7 @@ def test_przelaczenie_dopisuje_preferencje_starej_firmy_na_dysk(przelacznik_na_a
     assert not plik.name.upper().startswith("\\HKEY")
 
     okno_a._rok_z_naglowka(2031)
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
     przelacznik.przelacz(NIP_B)
 
     zapisane = plik.read_text(encoding="utf-8") if plik.exists() else "<BRAK PLIKU>"
@@ -378,6 +382,7 @@ def test_przelaczenie_na_nieznany_nip_odmawia_i_zostawia_otwarte_okno(
     stary_watek = przelacznik.watek
 
     with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
+        qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
         przelacznik.przelacz("9999999999")
 
     assert isinstance(blok.args[0], OknoError)
@@ -404,11 +409,42 @@ def test_rejestr_wskazujacy_config_innej_firmy_jest_odmowa(
     przelacznik._rejestr = klamiacy
 
     with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
+        qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
         przelacznik.przelacz("9512345678")
 
     assert isinstance(blok.args[0], OknoError)
     assert NIP_A in str(blok.args[0])
     assert przelacznik.cfg.firma_nip == NIP_A
+
+
+def test_odmowa_wyboru_z_listy_naglowka_cofa_liste_i_powloke_na_firme_otwarta(
+    qtbot, tmp_path, dwa_podmioty, przelacznik_na_a
+):
+    """Wybór firmy B z listy w nagłówku zostaje odrzucony (rejestr wskazuje dla B config
+    firmy A). Firma A jest nadal otwarta, więc lista i `KontekstPowloki` mają wskazywać A.
+
+    Ręcznie: lista ma dwie pozycje (A na indeksie 0, B na indeksie 1). Po odmowie bieżąca
+    pozycja to 0, a powyższy wybór B znika. Bez poprawki lista zostaje na B (indeks 1), powiększając
+    kontekst do B, a ponowny wybór B nie emituje sygnału, bo indeks się nie zmienił."""
+    a, _b, _rejestr = dwa_podmioty
+    klamiacy = tmp_path / "klamiacy.toml"
+    rejestr_podmiotow.dopisz(NIP_B, "Firma B", a.plik_config, sciezka=klamiacy)
+    przelacznik = przelacznik_na_a
+    przelacznik._rejestr = klamiacy
+    okno = przelacznik.okno
+    assert okno is not None
+    lista = okno._naglowek.wybor_podmiotu._lista
+    indeks_b = lista.findData(NIP_B)
+    assert indeks_b >= 0
+
+    with qtbot.waitSignal(przelacznik.przelaczenie_nieudane, timeout=5000) as blok:
+        lista.setCurrentIndex(indeks_b)
+
+    assert isinstance(blok.args[0], OknoError)
+    assert przelacznik.okno is okno
+    assert przelacznik.cfg.firma_nip == NIP_A
+    assert lista.itemData(lista.currentIndex()) == NIP_A
+    assert okno.kontekst_powloki.entity_id == NIP_A
 
 
 NIP_FALSZYWY = "9512345678"
@@ -463,6 +499,8 @@ def test_odmowa_wyboru_z_naglowka_cofa_nip_i_kontekst_do_firmy_otwartej(
     assert okno.kontekst_powloki.entity_id == NIP_A
     assert okno._naglowek.wybor_podmiotu.entity_id() == NIP_A
     assert lista.currentIndex() == 0
+    # Następne zlecenie idzie już na firmę otwartą: koperta niesie NIP A, nie NIP B.
+    assert okno.kontekst_powloki.koperta().entity_id == NIP_A
 
 
 # --- fallback entity_id zniknął ------------------------------------
@@ -592,3 +630,76 @@ def test_przycisk_dodaj_podmiot_jest_czynny_i_pokazuje_procedure(
     okno = zapadka_okien_bledu.statyczne[0]
     assert "eliczydlo podmiot zaloz" in okno.tekst
     assert "--nip" in okno.tekst
+
+
+def test_polecenie_z_procedury_podmiotu_przechodzi_parser_cli(monkeypatch):
+    """Wklejone z okna polecenie po podstawieniu wartości ma przejść parser CLI z kompletą opcji.
+
+    Sprawdza sam tekst, nie tylko obecność `--nip`: bez `--forma` polecenie dociera do adaptera
+    z `forma=None` i odmawia (`inicjacja.forma_prawna_brak`). Podstawione wartości: katalog /tmp/nowa,
+    NIP 1122003017 (suma kontrolna poprawna), nazwa "Firma Testowa", forma jdg, data 2026-01-01."""
+    import shlex
+
+    from eliczydlo import __main__ as cli
+    from eliczydlo.gui.screens import centrum_podmioty
+
+    linia = next(
+        wiersz.strip()
+        for wiersz in centrum_podmioty._PROCEDURA_DODAJ_PODMIOT.splitlines()
+        if wiersz.strip().startswith("eliczydlo podmiot zaloz")
+    )
+    podstawione = (
+        linia.replace("<pusty katalog>", "/tmp/nowa")
+        .replace("<NIP>", "1122003017")
+        .replace('"<nazwa firmy>"', '"Firma Testowa"')
+        .replace("<jdg|sp_zoo|sp_cywilna>", "jdg")
+        .replace("RRRR-MM-DD", "2026-01-01")
+    )
+    assert "<" not in podstawione
+
+    przechwycone: list[object] = []
+    monkeypatch.setattr(cli, "_polecenie_podmiot_zaloz", lambda args: przechwycone.append(args) or 0)
+    assert cli._uruchom(shlex.split(podstawione)[1:]) == 0
+
+    args = przechwycone[0]
+    assert (args.katalog, args.nip, args.nazwa, args.forma, args.data_rozpoczecia) == (
+        "/tmp/nowa",
+        "1122003017",
+        "Firma Testowa",
+        "jdg",
+        "2026-01-01",
+    )
+
+
+# --- przełączenie w locie: odmowa zamiast utraty wyniku ----------
+
+
+def test_przelaczenie_w_locie_odmawia_zamiast_gubic_wynik_zapisu(qtbot, przelacznik_na_a):
+    """Zapis w kolejce w chwili przełączenia: przełącznik odmawia z komunikatem i zostawia okno A.
+
+    Bez odmowy przełącznik czekał na wątek (`wait`), zamykał okno A, a odpowiedź zapisu trafiała
+    w okno, które odrzuca ją przez rewizję powłoki, więc użytkownik nie widział ani wyniku, ani błędu.
+    Blokada trzyma wątek do 2 s; odmowa idzie przed nią, więc test nie czeka na zakończenie przełączenia.
+    """
+    przelacznik = przelacznik_na_a
+    stary_watek = przelacznik.watek
+    okno_przed = przelacznik.okno
+    zwolnij = threading.Event()
+    odmowy: list[BaseException] = []
+    przelacznik.przelaczenie_nieudane.connect(odmowy.append)
+
+    qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=10000)
+    stary_watek.wykonaj("zapis-w-locie", lambda cfg, conn, kontekst: zwolnij.wait(2), opis="test zapisu")
+    assert stary_watek.zadan_w_toku() == 1
+
+    okno_przed.zadano_przelaczenie_podmiotu.emit(NIP_B)
+
+    assert przelacznik.okno is okno_przed
+    assert przelacznik.watek is stary_watek
+    assert len(odmowy) == 1
+    assert isinstance(odmowy[0], OknoError)
+    assert "w tle" in str(odmowy[0])
+
+    zwolnij.set()
+    qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=5000)
+    assert przelacznik.watek is stary_watek

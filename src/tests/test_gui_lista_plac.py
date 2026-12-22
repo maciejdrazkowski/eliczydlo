@@ -512,3 +512,211 @@ def test_ekwiwalent_z_okna_zapisuje_wiersz_listy(qtbot, tmp_path, pomost_zadan, 
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def test_pokazanie_ekranu_doczytuje_umowe_dopisana_po_starcie(qtbot, watek_z_lista):
+    """Umowa dopisana w kartotece płacowej po zbudowaniu ekranu ma być na liście „+ Dodaj pozycję” przy
+    kolejnym pokazaniu ekranu, bez restartu. Przed poprawką ekran czytał umowy tylko przy starcie, zmianie
+    podmiotu i po własnym zapisie, więc po `show()` zostawała jedna umowa (wynik: 1, a ma być 2)."""
+    cfg, watek, sciezka_bazy, _lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert len(ekran._umowy) == 1
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("nowa umowa"),
+            imie="Bartosz",
+            nazwisko="Nowy",
+            pesel="85020212343",
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+        )
+    finally:
+        conn.close()
+
+    ekran.show()
+    _czekaj_na_odczyt(qtbot, ekran)
+    assert len(ekran._umowy) == 2
+
+
+@pytest.fixture
+def watek_bez_pozycji(qtbot, tmp_path, pomost_zadan):
+    """Robocza lista bez pozycji: ekwiwalent i nieobecność wpisuje się przed pozycją tej umowy."""
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy, z_pozycja=False)
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    yield cfg, watek, sciezka_bazy, lista_id
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def test_ekwiwalent_pokazuje_dni_wspolczynnik_i_kwote_do_brutto(qtbot, monkeypatch, watek_bez_pozycji):
+    """Ręcznie: rok 2026, współczynnik 251 / 12 = 20,9166… -> 20,92; 5 dni × 6000,00 zł / 20,92 = 1434,03 zł
+    (te same liczby co w test_place_chorobowe.py::test_ekwiwalent_wchodzi_do_brutto_pozycji). Bez komunikatu
+    użytkownik nie wie, ile program doliczy do brutto, i może wpisać je drugi raz."""
+    cfg, watek, sciezka_bazy, lista_id = watek_bez_pozycji
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    umowa_id = ekran._umowy[0].id
+
+    class _DialogEkwiwalentu:
+        def __init__(self, umowy, parent=None, *, opis_listy: str = "") -> None:
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def dane(self):
+            return {"umowa_id": umowa_id, "dni_tekst": "5", "podstawa_miesieczna_tekst": "6000,00"}
+
+    komunikaty: list = []
+    monkeypatch.setattr(modul_ekranu, "_DodajEkwiwalentDialog", _DialogEkwiwalentu)
+    monkeypatch.setattr(QMessageBox, "information", lambda *argumenty, **_: komunikaty.append(argumenty))
+    ekran._dodaj_ekwiwalent()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1 and not ekran._oczekiwane, timeout=5000)
+
+    tekst = komunikaty[0][2]
+    assert "5 dni" in tekst
+    assert "współczynnik 20,92" in tekst
+    assert "kwota 1434,03 zł" in tekst
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zapis = conn.execute("SELECT dni, kwota FROM ekwiwalent_urlopu_listy").fetchone()
+    finally:
+        conn.close()
+    assert tuple(zapis) == (5, "1434.03")
+
+
+def test_ewidencja_pokazuje_potwierdzenie_i_zapisuje_wiersz(qtbot, monkeypatch, watek_bez_pozycji):
+    """Ewidencja zapisana z okna ma dać komunikat (wcześniej okno przeładowywało się bez słowa) i wiersz w bazie.
+    Godziny to dane wpisane przez płatnika, więc asercja to ewidencja z 168 godzin przepracowanych i wymiaru 168."""
+    cfg, watek, sciezka_bazy, lista_id = watek_bez_pozycji
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+    umowa_id = ekran._umowy[0].id
+
+    class _DialogEwidencji:
+        def __init__(self, umowy, parent=None, *, opis_listy: str = "") -> None:
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def dane(self):
+            return {"umowa_id": umowa_id, "godziny_przepracowane_tekst": "168", "godziny_wymiaru_tekst": "168"}
+
+    komunikaty: list = []
+    monkeypatch.setattr(modul_ekranu, "_DodajEwidencjeDialog", _DialogEwidencji)
+    monkeypatch.setattr(QMessageBox, "information", lambda *argumenty, **_: komunikaty.append(argumenty))
+    ekran._dodaj_ewidencje()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1 and not ekran._oczekiwane, timeout=5000)
+
+    assert komunikaty[0][1] == "Ewidencja czasu pracy"
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zapis = conn.execute("SELECT COUNT(*) FROM ewidencja_czasu_pracy_listy").fetchone()[0]
+    finally:
+        conn.close()
+    assert zapis == 1
+
+
+def test_zaksieguj_z_okna_wola_usluge_dla_zaznaczonej_listy(qtbot, monkeypatch, watek_z_lista):
+    """„Zaksięguj listę…” z okna woła tę samą usługę co CLI i strona (`polecenia.zaksieguj_liste_plac`) z id
+    zaznaczonej, zatwierdzonej listy. Ciało zamienione na `pass` albo inne polecenie zostawia wywołania puste.
+    Wpis KPiR albo dekret sprawdzają testy usługi (tests/test_place_ksiegowanie.py), bo księgowanie wymaga
+    środowiska księgowego, którego okno nie buduje."""
+    cfg, watek, _sciezka, lista_id = watek_z_lista
+    ekran = EkranListaPlac(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    _wybierz_liste(qtbot, ekran, lista_id)
+
+    class _PytanieTak:
+        StandardButton = QMessageBox.StandardButton
+
+        @staticmethod
+        def question(*_args, **_kwargs):
+            return QMessageBox.StandardButton.Yes
+
+    monkeypatch.setattr(modul_ekranu, "QMessageBox", _PytanieTak)
+    ekran._zatwierdz()
+    qtbot.waitUntil(
+        lambda: ekran._zaznaczona_lista() is not None and ekran._zaznaczona_lista().status == "zatwierdzona",
+        timeout=5000,
+    )
+    _czekaj_na_odczyt(qtbot, ekran)
+
+    wywolania: list[dict[str, object]] = []
+
+    def zaksieguj(cfg_, conn_, *, kontekst, lista_id):
+        wywolania.append({"lista_id": lista_id})
+
+    monkeypatch.setattr(polecenia, "zaksieguj_liste_plac", zaksieguj)
+    ekran._zaksieguj()
+    qtbot.waitUntil(lambda: wywolania == [{"lista_id": lista_id}], timeout=5000)
+
+
+def test_nieobecnosc_z_okna_wola_usluge_z_polami_dialogu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„+ Nieobecność (331)…” z okna woła `polecenia.dodaj_nieobecnosc_listy_plac` z id listy, umową i polami
+    dialogu, w tym oświadczeniem o dniach u innych płatników (art. 92 § 1 pkt 1 KP). Ciało zamienione na `pass`
+    albo inne polecenie zostawia wywołania puste. Wiersz nieobecności sprawdzają testy usługi."""
+    cfg = _cfg(tmp_path)
+    sciezka_bazy = tmp_path / "test.db"
+    lista_id = _zasiej(cfg, sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    umowa_id = uslugi_place.lista_umow_placowych(conn)[0].id
+    conn.close()
+    watek = WatekBazy(cfg, sciezka_bazy)
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranListaPlac(cfg, watek)
+        qtbot.addWidget(ekran)
+        _czekaj_na_odczyt(qtbot, ekran)
+        _wybierz_liste(qtbot, ekran, lista_id)
+        _wypelnij_dialog(
+            monkeypatch,
+            modul_ekranu._DodajNieobecnoscDialog,
+            umowa_id,
+            _od="2026-11-02",
+            _do="2026-11-11",
+            _czas_pracy="2025-11:tak:0,00",
+            _dni_u_innych="30",
+        )
+        wywolania: list[dict[str, object]] = []
+
+        def dodaj(cfg_, conn_, *, kontekst, **dane):
+            wywolania.append(dane)
+
+        monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_listy_plac", dodaj)
+        ekran._dodaj_nieobecnosc()
+        qtbot.waitUntil(lambda: len(wywolania) == 1, timeout=5000)
+        assert wywolania[0]["lista_id"] == lista_id
+        assert wywolania[0]["umowa_id"] == umowa_id
+        assert wywolania[0]["okres_od_tekst"] == "2026-11-02"
+        assert wywolania[0]["dni_u_innych_platnikow_tekst"] == "30"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

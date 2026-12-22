@@ -85,6 +85,7 @@ from eliczydlo.ksiegi.rozrachunki import (
     ZgodnoscZKsiega,
 )
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -141,6 +142,8 @@ __all__ = [
     "saldo_konta",
     "sprawozdanie",
     "stornuj_dekret",
+    "stornuj_dekret_i_eksportuj",
+    "zaksieguj_dekret_i_eksportuj",
     "progi_jednostki",
     "ustal_polityke_rachunkowosci",
     "CzlonekZarzadu",
@@ -168,8 +171,12 @@ __all__ = [
 #: (art. 3 ust. 1 pkt 9) nie podaje górnej granicy, a dłuższy okres bywa literówką w dacie (np. 2028 zamiast 2026).
 _NAJDLUZEJ_OKRES_MIESIECY = 23
 
+#: Okres dłuższy niż 12 miesięcy przechodzi tylko z podstawą wpisaną przez człowieka. Program nie sprawdza sam
+#: warunków z art. 3 ust. 1 pkt 9 UoR, więc bez podstawy nie zakłada takiego okresu.
+_NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY = 12
 
-def _miesiace_kalendarzowe(data_od: date, data_do: date) -> int:
+
+def miesiace_okresu(data_od: date, data_do: date) -> int:
     """Liczba miesięcy kalendarzowych objętych okresem; częściowy miesiąc liczy się jako pełny."""
     return (data_do.year - data_od.year) * 12 + data_do.month - data_od.month + 1
 
@@ -181,13 +188,22 @@ def otworz_okres_obrotowy(
     nazwa: str,
     data_od: date,
     data_do: date,
+    podstawa: str | None = None,
+    pierwszy_po_zmianie_roku: bool = False,
+    poczatek_roku_obrotowego: date | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako parę dat.
 
-    Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres 13–23
-    miesięcy przechodzi: pierwszy okres spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem
-    następnym. Warunku z art. 3 ust. 1 pkt 9 UoR program nie sprawdza, sprawdza tylko długość."""
-    miesiace = _miesiace_kalendarzowe(data_od, data_do)
+    `pierwszy_po_zmianie_roku` oznacza okres, który po zmianie roku obrotowego trwa dłużej niż 12 miesięcy
+    (najwyżej 23, art. 8 ust. 3 CIT); model odmawia, gdy długość się nie zgadza. `poczatek_roku_obrotowego`
+    to początek przyjętego roku obrotowego, od którego liczy się „drugą połowę roku” pierwszego okresu.
+
+    Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres dłuższy niż
+    12 miesięcy wymaga `podstawa` (niepustego opisu, np. „pierwszy okres spółki od 1.07.2026”): pierwszy okres
+    spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem następnym, a pierwszy okres po zmianie roku
+    obrotowego bywa dłuższy (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza, więc podstawa idzie
+    do dziennika zdarzeń jako deklaracja człowieka."""
+    miesiace = miesiace_okresu(data_od, data_do)
     if miesiace > _NAJDLUZEJ_OKRES_MIESIECY:
         raise NieprawidloweDaneError(
             f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, "
@@ -195,9 +211,24 @@ def otworz_okres_obrotowy(
             "przyczyna. Rok obrotowy trwa 12 pełnych miesięcy (art. 3 ust. 1 pkt 9 UoR).",
             kod="ksiegi.okres_za_dlugi",
         )
+    podstawa_tekst = podstawa.strip() if podstawa is not None else None
+    if miesiace > _NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY and not podstawa_tekst:
+        raise NieprawidloweDaneError(
+            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, czyli "
+            f"więcej niż {_NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY}. Art. 3 ust. 1 pkt 9 UoR dopuszcza taki okres "
+            "tylko przy warunkach, których program nie sprawdzi sam. Podaj podstawę (--podstawa-dluzszego-okresu, "
+            "w oknie i na stronie pole Podstawa), np. „pierwszy okres spółki od 1.07.2026”.",
+            kod="ksiegi.okres_dlugi_bez_podstawy",
+        )
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
-            conn, nazwa=nazwa, data_od=data_od, data_do=data_do
+            conn,
+            nazwa=nazwa,
+            data_od=data_od,
+            data_do=data_do,
+            podstawa=podstawa_tekst or None,
+            pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku,
+            poczatek_roku_obrotowego=poczatek_roku_obrotowego,
         )
 
 
@@ -313,11 +344,15 @@ def zapisz_dekret_roboczy(
 
 
 def zatwierdz_dekret(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id: int
-) -> None:
-    """Zatwierdza dekret roboczy. Niezbilansowany zostaje ODMÓWIONY."""
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id: int
+) -> list[Path]:
+    """Zatwierdza dekret roboczy. Niezbilansowany zostaje ODMÓWIONY.
+
+    Zwraca pliki eksportu po zmianie. Zatwierdzenie zmienia dziennik i zestawienie okresu, więc
+    eksport idzie tutaj, a nie do wołającego, który mógłby o nim zapomnieć."""
     with operacja(conn, kontekst):
         ksiegi_dziennik.zatwierdz_dekret(conn, dekret_id)
+        return _eksport_po_dekrecie(cfg, conn, dekret_id)
 
 
 def zaksieguj_dekret(
@@ -372,6 +407,24 @@ def stornuj_dekret(
     Storno zdejmuje też skutki w rozrachunkach (domknięcie otwartych, cofnięcie
     rozliczeń wpłaty), tą samą drogą co storno dokumentu, więc CLI, okno i strona
     dają ten sam stan ksiąg."""
+    # Dekret zaliczki zakupu już rozliczonej albo dekret rozliczenia (lub faktury końcowej) storno zdjąłby
+    # bez cofnięcia rozliczenia zaliczki, więc odmowa przed zapisem.
+    powiazany = conn.execute(
+        """
+        SELECT 1 FROM zaliczka_zakupu
+         WHERE dekret_faktury_koncowej_id = ?
+            OR dekret_rozliczenia_id = ?
+            OR (dekret_id = ? AND rozliczona_przez_faktura_id IS NOT NULL)
+         LIMIT 1
+        """,
+        (dekret_id, dekret_id, dekret_id),
+    ).fetchone()
+    if powiazany is not None:
+        raise KsiegiError(
+            f"Dekret {dekret_id} jest częścią rozliczenia zaliczki od dostawcy. Storno zdjęłoby ten dekret, ale "
+            "nie cofnęłoby rozliczenia zaliczki ani rozrachunków z nim związanych. Dekret NIE został stornowany.",
+            kod="ksiegi.zaliczka_storno_odmowa",
+        )
     with operacja(conn, kontekst):
         return ksiegi_dekretacja.stornuj_dekret(
             conn,
@@ -379,6 +432,74 @@ def stornuj_dekret(
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
+
+
+def zaksieguj_dekret_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_operacji: date,
+    data_zaksiegowania: date,
+    opis: str,
+    pozycje: list[PozycjaDekretu],
+    dokument_id: int | None = None,
+    typ_dowodu: TypDowodu | None = None,
+    uzasadnienie_dowodu: str | None = None,
+    wykaz_dowodow: str | None = None,
+    numer_dowodu: str | None = None,
+    data_dowodu: date | None = None,
+) -> tuple[int, list[Path]]:
+    """`zaksieguj_dekret` i eksport po zmianie: drogą klientów (CLI, okno, strona, zdalne).
+
+    Zwykłe `zaksieguj_dekret` nie eksportuje, bo wołają je testy i skrypty zasiewu, które składają
+    własny zapis. Zapis dekretu od klienta zostawia `dane/eksport/` z księgą sprzed zapisu, więc klient
+    woła tę funkcję."""
+    dekret_id = zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=data_operacji,
+        data_zaksiegowania=data_zaksiegowania,
+        opis=opis,
+        pozycje=pozycje,
+        dokument_id=dokument_id,
+        typ_dowodu=typ_dowodu,
+        uzasadnienie_dowodu=uzasadnienie_dowodu,
+        wykaz_dowodow=wykaz_dowodow,
+        numer_dowodu=numer_dowodu,
+        data_dowodu=data_dowodu,
+    )
+    return dekret_id, _eksport_po_dekrecie(cfg, conn, dekret_id)
+
+
+def stornuj_dekret_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> tuple[int, list[Path]]:
+    """`stornuj_dekret` i eksport po zmianie; ta sama droga klientów co `zaksieguj_dekret_i_eksportuj`.
+
+    Storno dziedziczy datę operacji po dekrecie, więc leży w tym samym okresie i jeden eksport wystarcza."""
+    storno_id = stornuj_dekret(
+        conn,
+        kontekst=kontekst,
+        dekret_id=dekret_id,
+        data_zaksiegowania=data_zaksiegowania,
+        opis=opis,
+    )
+    return storno_id, _eksport_po_dekrecie(cfg, conn, storno_id)
+
+
+def _eksport_po_dekrecie(cfg: Konfiguracja, conn: sqlite3.Connection, dekret_id: int) -> list[Path]:
+    """Eksport roku `data_operacji` dekretu. Okres obrotowy dekretu wyznacza ta data (`dziennik.zaksieguj`),
+    a `eksportuj_po_zmianie` zapisuje każdy okres obejmujący dany rok, więc dziennik i zestawienie okresu
+    dekretu trafiają do `dane/eksport/`."""
+    wiersz = conn.execute("SELECT data_operacji FROM dekret WHERE id = ?", (dekret_id,)).fetchone()
+    return eksportuj_po_zmianie(cfg, conn, date.fromisoformat(wiersz[0]).year)
 
 
 def dekrety_okresu(conn: sqlite3.Connection, okres_id: int) -> list[sqlite3.Row]:
@@ -1007,8 +1128,9 @@ def ustal_polityke_rachunkowosci(
     konto_emerytalne: str | None = None,
     metoda_wyceny: str | None = None,
 ) -> int:
-    """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia
-    Poprzednia zostaje domknięta, nie nadpisana."""
+    """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia.
+    Poprzednia zostaje domknięta, nie nadpisana; wiersz startujący w tym samym dniu co
+    niezamknięty okres zostaje zastąpiony. Zamknięte okresy blokują zmianę swoich dni."""
     with operacja(conn, kontekst):
         return ksiegi_polityka.ustal(
             conn,
@@ -1093,7 +1215,9 @@ def zamknij_okres(
     """Zamyka okres obrotowy: przeksięgowuje wynik na konto 860,
     pieczętuje zestawieniem obrotów i sald, blokuje dalsze księgowanie.
 
-    Jedyna droga do zamknięcia okresu z CLI i z okna — tak samo jak
+    Okno, strona i CLI zamykają okres przez `klienci.polecenia.zamknij_okres`, która najpierw
+    sprawdza bramkę `uslugi.rozliczenie.waliduj_gotowosc_okresu_obrotowego`. Ta funkcja jest
+    zamknięciem bez bramki i nie wolno jej wołać z klienta. Tak samo jak
     `uslugi.kpir.zamknij_miesiac_i_eksportuj` jest jedyną drogą do
     zamknięcia miesiąca KPiR. Sama nieodwracalność stoi jednak niżej, w
     wyzwalaczach migracji 0036: warstwa usług pilnuje koperty i
@@ -1566,6 +1690,15 @@ def zapisz_podpis_i_badanie(
     # Obecność członków sama mówi, że zarząd jest wieloosobowy.
     zarzad: int | None = 0 if czlonkowie else (None if zarzad_jednoosobowy is None else int(zarzad_jednoosobowy))
     okres = ksiegi_model.okres_po_id(conn, okres_id)
+    # Podpis składa się po dniu bilansowym: sprawozdanie za rok kończący się danego dnia nie może
+    # być podpisane tego dnia ani wcześniej, bo zapisy tego dnia mogą jeszcze wpłynąć.
+    if data_podpisu <= okres.data_do:
+        raise NieprawidloweDaneError(
+            f"Data podpisu {data_podpisu.isoformat()} nie jest późniejsza niż dzień bilansowy "
+            f"okresu „{okres.nazwa}” ({okres.data_do.isoformat()}). Podpis składa się po tym dniu; "
+            "popraw datę, bo trafi do e-Sprawozdania jako data sporządzenia.",
+            kod="ksiegi.podpis_przed_bilansem",
+        )
     with operacja(conn, kontekst):
         conn.execute(
             "INSERT INTO sprawozdanie_podpis "
@@ -1805,10 +1938,26 @@ def sprawozdanie_xml(
             "istnieje. Otwórz okres (`ksiegi okres otworz`).",
             kod="ksiegi.brak_okresu_roku",
         )
+    # Sprawozdanie sporządza się na dzień bilansowy, który już nastąpił (art. 52 ust. 1 ustawy o rachunkowości).
+    # Rok, który trwa, ma księgi do bieżącego dnia, nie sprawozdanie: ten sam plik za niedokonczony rok byłby zgadywaniem.
+    if _dzis() <= okres.data_do:
+        raise KsiegiError(
+            f"Rok obrotowy „{okres.nazwa}” kończy się {okres.data_do.isoformat()}, a e-Sprawozdanie "
+            "sporządza się po dniu bilansowym. Bieżący rok ma bilans próbny (ekran sprawozdania, "
+            "`ksiegi sprawozdanie`), nie e-Sprawozdanie.",
+            kod="ksiegi.xml_rok_niezakonczony",
+        )
     spr = ksiegi_sprawozdanie.sporzadz(conn, okres=okres, na_dzien=None)
     _wymagaj_roku_poprzedniego(cfg, conn, spr)
     spr.sprawdz()
     ocena = _ocena(conn, okres=okres, sprawozdanie=spr, kurs_eur=kurs_eur)
+    if ocena.kategoria == "nieustalona":
+        raise KsiegiError(
+            "Nie da się ustalić, czy jednostka jest mikro czy mała: w roku obrotowym i w roku poprzedzającym "
+            "wielkości przekraczają progi w różnym stopniu, a o statusie decyduje rok wcześniejszy, którego "
+            "program nie ma w księgach. Program nie zgaduje, więc e-Sprawozdania XML nie zapisuje.",
+            kod="ksiegi.xml_status_nieustalony",
+        )
     if ocena.kategoria == "inna":
         raise KsiegiError(
             "Jednostka ponad progami małej nie składa e-Sprawozdania w zał. 4 ani 5. "

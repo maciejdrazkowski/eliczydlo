@@ -187,6 +187,27 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     assert baza_ksiegowa.execute("SELECT count(*) FROM rozliczenie_rozrachunku").fetchone()[0] == przed + 1
 
 
+@pokrywa_mutacje("ksieguj_ruch_zaliczki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zaliczka_z_wyciagu_odmawia_bez_pozycji_i_zapisu_nie_ma(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona zwrotu zaliczki woła tę samą usługę co CLI. Brak pozycji wyciągu to odmowa domeny przed
+    zapisem: komunikat na stronie, zero dekretów. Kształt pól (nie-liczba) to 400 przed tokenem."""
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    start, koniec = date(2027, 1, 1), date(2027, 12, 31)
+    uslugi_ksiegi.otworz_okres_obrotowy(baza_ksiegowa, kontekst=kontekst(), nazwa="2027", data_od=start, data_do=koniec)
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst(), obowiazuje_od=start)
+    dekrety_przed = baza_ksiegowa.execute("SELECT count(*) FROM dekret").fetchone()[0]
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "pozycja_id": "999", "faktura_id": "1"}
+
+    odp = klient.post("/bank/zaliczka-z-wyciagu", data=dane)
+
+    assert odp.status_code == 200
+    assert "pozycji wyciągu #999" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert klient.post("/bank/zaliczka-z-wyciagu", data={**dane, "pozycja_id": "x"}).status_code == 400
+
+
 # --- domknięcie zobowiązania w walucie obcej (art. 15a CIT) ------------------
 
 _IBAN_WLASNY = "PL61109010140000071219812874"
@@ -488,6 +509,8 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
 def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     from eliczydlo.podatki import wplaty
 
+    # Program nie przelicza kwot, więc zatwierdzenie odmawia przelewu z rachunku nie w PLN. Rachunek PL0 jest w PLN.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -663,6 +686,16 @@ def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_s
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 1
 
 
+@pokrywa_mutacje("dodaj_regule_bankowa")
+def test_udany_zapis_reguly_przeladowuje_widok_i_daje_nowy_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po udanym dodaniu reguły odpowiedź przeładowuje stronę (HX-Refresh), więc formularz dostaje
+    nowy token. Bez tego drugi wzorzec wysłany tym samym tokenem dostawał „powtórkę” i nie powstawał."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "rh", "rodzaj": "prowizja", "etykieta": "Prowizja bankowa"}
+    pierwsza = klient.post("/bank/regula-dodaj", data={**dane, "wzorzec": "Prowizja za prowadzenie"})
+    assert pierwsza.headers.get("HX-Refresh") == "true"
+    assert baza_ksiegowa.execute("SELECT count(*) FROM bank_regula").fetchone()[0] == 1
+
+
 @pokrywa_mutacje("usun_regule_bankowa")
 def test_usuniecie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Nieznane id reguły odmawia bez zapisu. Gdy reguła o tym id powstanie, ten sam token ją usuwa."""
@@ -690,6 +723,7 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
     """Tytuł bez okresu i bez korekty w formularzu: odmowa z komunikatem,
     wpłaty nie ma, propozycja zostaje na liście — program nie zapisuje
     wpłaty za pusty okres i nie zgaduje."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -715,28 +749,28 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
 
 @pokrywa_mutacje("zatwierdz_propozycje_bankowa")
 def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Uwaga 1 na stronie: przelew na ZUS bez kwoty zdrowotnej to odmowa bez zapisu;
-    z kwotą wpłata ma tę kwotę, a nie cały przelew. Rodzaj ZUS daje reguła tytułu,
-    bo konfiguracja testowa nie ma rachunku składkowego."""
+    """Przelew 200,00 zł na ZUS bez kwoty składki to odmowa bez zapisu; z kwotą równą przelewowi wpłata
+    ma tę kwotę. Rodzaj ZUS daje reguła tytułu, bo konfiguracja testowa nie ma rachunku składkowego."""
     from eliczydlo.bank import reguly as bank_reguly
     from eliczydlo.podatki import wplaty
 
     bank_reguly.wstaw_regule(baza_ksiegowa, wzorzec="skladka zdrowotna", rodzaj="zus", etykieta="")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
-        kwota=Decimal("-314.96"),
+        kwota=Decimal("-200.00"),
         opis="skladka zdrowotna za 11.2026",
         data_waluty="2026-12-07",
     )
     dane = {
         "csrf": csrf_sesji,
         "pozycja_id": str(pozycja_id),
-        "rodzaj_wplaty": "",
+        "rodzaj_wplaty": "skladka_zdrowotna",
         "okres": "2026-11",
         "data_wplaty": "",
     }
     odmowa = klient.post("/bank/propozycja-zatwierdz", data={**dane, "token_operacji": TOKEN})
-    assert odmowa.status_code == 200 and "składki zdrowotnej" in odmowa.text
+    assert odmowa.status_code == 200 and "Podaj kwotę składki" in odmowa.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
@@ -763,6 +797,7 @@ def test_cofniecie_zatwierdzenia_na_stronie_usuwa_wplate_i_wraca_pozycje(klient,
     a cofnięcie usuwa wpłatę utworzoną przez zatwierdzenie i zwraca pozycję do propozycji."""
     from eliczydlo.podatki import wplaty
 
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -1004,3 +1039,84 @@ def test_rozstrzygniecie_zaplaty_z_rachunku_pln_bierze_kwote_waluty_z_formularza
     assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "90.00"
     kol15 = baza_ksiegowa.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0]
     assert Decimal(kol15) == Decimal("3.60")
+
+
+def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Odmowa odczytu pozycji wyciągu: strona mówi „stan nieznany”, a nie „wszystko dopasowane” ani
+    „Wszystkie pozycje są rozliczone”. Odmowa nie znaczy, że pozycji nie ma."""
+    from eliczydlo.bledy import BankError
+
+    def odmowa(*_args, **_kwargs):
+        raise BankError("Odczyt pozycji odmówiony w teście.", kod="bank.test_odczyt")
+
+    monkeypatch.setattr(polecenia, "pobierz_nierozliczone_pozycje_wyciagu", odmowa)
+    odp = klient.get(f"/bank?okres={OKRES}")
+
+    assert odp.status_code == 200
+    assert "stan nieznany" in odp.text
+    assert "wszystko dopasowane" not in odp.text
+    assert "są rozliczone" not in odp.text
+
+
+def test_formularz_rozstrzygniecia_pokazuje_odmowy_i_wymaga_wyboru(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Cele HTMX mają data-pokaz-odmowe, więc odpowiedź 400 albo 409 wraca na ekran zamiast zniknąć.
+    Radio „wybor” ma required, więc pusty wybór nie wychodzi z przeglądarki."""
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-12.34"), opis="oplata c238 required")
+    tekst = klient.get(f"/bank?okres={OKRES}").text
+
+    assert f'id="wynik-pozycji-{pozycja_id}" aria-live="polite" data-pokaz-odmowe></div>' in tekst
+    assert 'name="wybor" value="sprzedaz" required>' in tekst
+    assert 'name="wybor" value="zakup" required>' in tekst
+    assert 'name="wybor" value="brak" required>' in tekst
+
+
+def test_zakladki_okresu_po_imporcie_ida_na_ekran_bank_a_nie_pod_post(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona po wgraniu wyciągu jest odpowiedzią na POST /bank/mt940. Zakładki miesięcy muszą mieć
+    adres ekranu (/bank?okres=…), bo odsyłacz względny poszedłby na /bank/mt940 i dał 405."""
+    odp = _wgraj(klient, csrf_sesji, "wyciag wrzesien.sta", FIXTURE_20.read_bytes())
+
+    assert odp.status_code == 200, odp.text
+    assert 'href="?okres=' not in odp.text
+    assert f'href="/bank?okres={OKRES}"' in odp.text
+    assert klient.get(f"/bank?okres={OKRES}").status_code == 200
+
+
+def test_dwie_odmowy_pokazuja_powod_w_kazdej_sekcji(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """Dwa odczyty odmawiają naraz: każda sekcja pokazuje swój powód. Drugi powód nie znika za pierwszym,
+    a sekcja nie wraca do pustego, spokojnego stanu."""
+    from eliczydlo.bledy import BankError
+
+    def odmowa(komunikat: str):
+        def odczyt(*_args, **_kwargs):
+            raise BankError(komunikat, kod="bank.test_odczyt")
+
+        return odczyt
+
+    monkeypatch.setattr(polecenia, "pobierz_propozycje_bankowe", odmowa("Propozycje odmowione w tescie."))
+    monkeypatch.setattr(polecenia, "pobierz_reguly_bankowe", odmowa("Reguly odmowione w tescie."))
+    tekst = klient.get(f"/bank?okres={OKRES}").text
+
+    assert "Propozycje odmowione w tescie." in tekst
+    assert "Reguly odmowione w tescie." in tekst
+    assert "Nie udało się odczytać propozycji wpisów" in tekst
+    assert "Nie udało się odczytać reguł tytułów" in tekst
+    assert "Brak propozycji: pozycje bez faktury" not in tekst
+    assert "Brak reguł tytułów" not in tekst
+
+
+@pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
+def test_kandydat_z_przejrzenia_podaje_id_faktury(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wynik dopasowania podaje id faktury kandydata, bo formularz rozstrzygnięcia przyjmuje id, a nie numer.
+    Przelew 1230,00 zł bez numeru w tytule i jedna faktura 1230,00 zł: kandydat jest niepewny."""
+    baza_ksiegowa.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', 'PL0', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    baza_ksiegowa.commit()
+    faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/7")
+    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="przelew bez numeru faktury")
+    odp = klient.post("/bank/dopasuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "id"})
+
+    assert odp.status_code == 200
+    assert f"faktura sprzedaz FV/2026/7 (id {faktura_id}, niepewne" in tekst_strony(odp)

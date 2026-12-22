@@ -40,6 +40,7 @@ from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.okres_miesiaca import (
     Odsylacze,
     kroki_jako_wiersze,
+    nawigacja_okresu,
     nazwa_miesiaca,
     odczyt_lub_odmowa,
     odpowiedz_wyniku,
@@ -67,7 +68,11 @@ _RODZAJE_WPLAT_FORMULARZ = (
     "vat",
     "zaliczka_cit",
     "zaliczka_ryczaltu",
+    "zaliczka_pit4",
+    "doplata_z_zeznania",
     "skladka_zdrowotna",
+    "skladki_spoleczne_wlasciciela",
+    "skladki_zus_platnika",
 )
 
 
@@ -117,7 +122,8 @@ def _wiersz_decyzji(d: Any) -> dict[str, str]:
 def _opis_kandydata(kandydat: Any) -> str:
     if kandydat is None:
         return "brak propozycji"
-    return f"faktura {kandydat.typ} {kandydat.numer} ({kandydat.pewnosc}, {kandydat.powod})"
+    # Id faktury idzie do opisu, bo formularz rozstrzygnięcia przyjmuje id, a nie numer.
+    return f"faktura {kandydat.typ} {kandydat.numer} (id {kandydat.faktura_id}, {kandydat.pewnosc}, {kandydat.powod})"
 
 
 def _strona(
@@ -157,14 +163,24 @@ def _strona(
     kontekst: dict[str, Any] = {
         "okres": okres,
         "okres_nazwa": nazwa_miesiaca(okres),
-        "odmowa": odmowa or odmowa_pozycji or odmowa_propozycji or odmowa_decyzji or odmowa_sald or odmowa_regul,
+        "odmowa": odmowa,
+        # Każdy odczyt ma własną odmowę: sekcja pokazuje swój powód, a nie tylko pierwszy z kilku.
+        "odmowy": {
+            "pozycje": odmowa_pozycji,
+            "propozycje": odmowa_propozycji,
+            "decyzje": odmowa_decyzji,
+            "rozjazdy": odmowa_sald,
+            "reguly": odmowa_regul,
+        },
         "stan": None,
-        "pozycje": [],
+        "nawigacja_miesiaca": nawigacja_okresu(okres, sciezka=EKRAN.sciezka),
+        # None = odczyt odmówiony: szablon pokazuje „stan nieznany”, a nie pusty, pozytywny stan.
+        "pozycje": None,
         "liczba_pozycji": "0",
-        "propozycje": [],
-        "decyzje": [],
-        "rozjazdy": [],
-        "reguly": [],
+        "propozycje": None,
+        "decyzje": None,
+        "rozjazdy": None,
+        "reguly": None,
         "rodzaje_wplat": _RODZAJE_WPLAT_FORMULARZ,
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
@@ -204,7 +220,7 @@ def _strona(
             {
                 "wyciag_id": str(r.wyciag_id),
                 "rachunek": r.rachunek_wlasny,
-                "roznica": kwota(r.roznica),
+                "roznica": r.roznica_tekst,
                 "opis": r.opis,
                 "token": operacje.nowy_token(),
             }
@@ -276,7 +292,7 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
             return {"tekst": f"{tekst} {przejrzenie}".strip()}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_dopasuj", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan)
+    return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/rozstrzygnij")
@@ -315,7 +331,7 @@ def rozstrzygnij(
                     kontekst=kon.kontekst(f"strona: pozycja wyciągu #{pozycja} — brak dopasowania"),
                 )
                 return {"tekst": f"Pozycja #{pozycja}: zapisano „brak dopasowania”."}
-            polecenia.zatwierdz_dopasowanie(
+            rozstrzygniecie = polecenia.zatwierdz_dopasowanie(
                 kon.cfg,
                 kon.conn,
                 pozycja,
@@ -328,7 +344,8 @@ def rozstrzygnij(
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
                 kwota_waluty=kwota_waluty.strip() or None,
             )
-            return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
+            tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
+            return {"tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst}
 
         # Odmowa domeny nic nie zapisuje (usługa jest w jednej transakcji), więc token zostaje otwarty:
         # poprawione pole wysyła się tym samym tokenem, bo formularz HTMX nie dostaje nowego.
@@ -339,7 +356,7 @@ def rozstrzygnij(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan)
+    return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/domknij-rozrachunki")
@@ -360,7 +377,50 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
             return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan)
+    return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/zaliczka-z-wyciagu")
+def zaliczka_z_wyciagu(
+    request: Request,
+    pozycja_id: str = Form(""),
+    faktura_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Zwrot nadpłaty zaliczki albo dopłata do niej z pozycji wyciągu (jak CLI
+    `ksiegi rozrachunki zaliczka-z-wyciagu`). Tor ksiąg handlowych: dla KPiR 404."""
+    if not pozycja_id.strip().isdigit() or not faktura_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu albo faktury.")
+    pozycja = int(pozycja_id)
+    faktura = int(faktura_id)
+    with otworz(request, EKRAN) as kon:
+        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+            raise HTTPException(status_code=404, detail="Zwrot i dopłata zaliczki dotyczą ksiąg handlowych.")
+
+        def wykonaj() -> dict[str, str]:
+            wynik = polecenia.ksieguj_ruch_zaliczki_z_wyciagu(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: zwrot albo dopłata zaliczki, pozycja wyciągu #{pozycja}"),
+                pozycja_id=pozycja,
+                faktura_id=faktura,
+            )
+            rodzaj = "zwrot nadpłaty" if wynik.rodzaj == "zwrot" else "dopłata"
+            return {
+                "tekst": (
+                    f"Pozycja #{pozycja}: {rodzaj} {wynik.kwota} zł na zaliczkę #{wynik.faktura_id}, "
+                    f"dekret {wynik.dekret_id}."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_zaliczka_z_wyciagu:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Zwrot albo dopłata zaliczki", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/mt940")
@@ -467,7 +527,7 @@ def zatwierdz_propozycje(
     if rodzaj_wplaty not in _RODZAJE_WPLAT_FORMULARZ:
         raise HTTPException(
             status_code=400,
-            detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit, zaliczka_ryczaltu albo skladka_zdrowotna.",
+            detail="Rodzaj wpłaty: zaliczka_pit, vat, zaliczka_cit, zaliczka_ryczaltu, zaliczka_pit4, doplata_z_zeznania, skladka_zdrowotna, skladki_spoleczne_wlasciciela albo skladki_zus_platnika.",
         )
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
@@ -503,7 +563,7 @@ def zatwierdz_propozycje(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan)
+    return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/propozycja-odrzuc")
@@ -535,7 +595,7 @@ def odrzuc_propozycje(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan)
+    return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/propozycja-cofnij")
@@ -568,7 +628,7 @@ def cofnij_decyzje_propozycji(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan)
+    return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/salda-rozstrzygnij")
@@ -603,7 +663,7 @@ def rozstrzygnij_salde(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan)
+    return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/regula-dodaj")
@@ -632,7 +692,7 @@ def dodaj_regule(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "bank_regula_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan)
+    return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/regula-usun")
@@ -664,4 +724,4 @@ def usun_regule(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan)
+    return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan, odswiez_widok=True)

@@ -27,14 +27,17 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import decyzje_organu
 from eliczydlo.uslugi import harmonogram as uslugi_harmonogram
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 DZISIAJ = date(2026, 8, 29)
 OKRES = "2026-08"
@@ -1006,3 +1009,212 @@ def test_rozliczenie_roczne_w_skrzynce_pyta_o_rok_zakonczony(cfg: Konfiguracja, 
     skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
     skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 2, 15), rok=2025)
     assert wywolania == [2026, 2025, 2025]
+
+
+def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Atrapa wyniku `stan_miesiaca`: grudzień 2026 ma problem blokujący (np. faktura bez wpisu), styczeń nic.
+    Z 10.01.2027 bez wybranego okresu problem grudnia musi być na liście z miesiącem w tytule. Przy jawnie
+    wybranym stycznia już nie, bo ekran pokazuje wtedy tylko ten miesiąc. Problem w grudniu, już zamkniętym,
+    byłby pominięty; tu grudzień jest otwarty (brak wpisu w `zamkniecie_miesiaca`)."""
+
+    def problemy(_cfg, _conn, okres: str):
+        if okres != "2026-12":
+            return ()
+        return (
+            skrzynka.PozycjaSkrzynki(
+                identyfikator=f"problem:{okres}:faktura-bez-wpisu",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul="Faktura bez wpisu",
+                zdanie="Faktura zakupu za grudzień nie jest zaksięgowana.",
+                termin=None,
+                termin_tekst="",
+                zrodlo="Rozliczenie miesiąca",
+                cel_nawigacji="Rozliczenie miesiąca",
+                naprawa="Zaksięguj fakture.",
+            ),
+        )
+
+    monkeypatch.setattr(skrzynka, "_pozycje_rozliczenia", problemy)
+    domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    widoczne = [p for p in domyslna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
+    assert len(widoczne) == 1
+    assert widoczne[0].tytul == "Faktura bez wpisu (2026-12)"
+    assert widoczne[0].kategoria == "Zablokowane"
+
+    jawna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2027-01")
+    assert not [p for p in jawna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
+
+
+def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Atrapy odczytu ksiąg: grudzień 2026 ma wpisy, przeszedł sprawdzenia i nie jest zamknięty.
+    Z 10.01.2027 ma być w „Do zatwierdzenia”, zarówno przy domyślnym okresie (rok 2027), jak przy
+    jawnie wybranym grudniu 2026. Bez poprawki rok 2027 nie niesie grudnia, a jawny grudzień odcina
+    sam siebie jako „bieżący” miesiąc."""
+
+    def dane_zamkniec(_cfg, _conn, rok: int):
+        return SimpleNamespace(
+            miesiace=[SimpleNamespace(okres=f"{rok}-{m:02d}", zamkniety=False) for m in range(1, 13)]
+        )
+
+    def wpisy(_conn, rok: int):
+        miesiace = [SimpleNamespace(miesiac="2026-12")] if rok == 2026 else []
+        return SimpleNamespace(miesiace=miesiace)
+
+    def stan(_cfg, _conn, okres: str):
+        return SimpleNamespace(
+            problemy=(),
+            braki_konfiguracji=(),
+            poza_zakresem_ksiegi=False,
+            mozna_zamknac=okres == "2026-12",
+        )
+
+    monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", dane_zamkniec)
+    monkeypatch.setattr(skrzynka, "stan_ksiegi", wpisy)
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "stan_miesiaca", stan)
+
+    domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    assert "zamkniecie:2026-12" in [p.identyfikator for p in domyslna.pozycje]
+
+    grudniowa = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2026-12", rok=2026)
+    assert "zamkniecie:2026-12" in [p.identyfikator for p in grudniowa.pozycje]
+
+
+def test_rata_decyzji_w_skrzynce_z_kwota_terminem_i_zniknieciem_po_zaplacie(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Decyzja VAT za 2026-12 na 4000,00 zł, dwie raty po 2000,00 zł. Rata 1: 20.03.2027 to sobota,
+    więc termin to poniedziałek 22.03.2027 (art. 12 § 5 OP). Rata 2: 20.04.2027, wtorek. Z 10.03.2027
+    do 22.03.2027 jest 12 dni, więc waga „Średni”. Po wpłacie raty 1 w skrzynce zostaje rata 2."""
+    decyzja_id = decyzje_organu.dodaj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        zobowiazanie="vat",
+        okres="2026-12",
+        rodzaj="podatek",
+        data_decyzji="2027-03-01",
+        doreczono=None,
+        kwota="4000",
+        raty=[("2027-03-20", "2000"), ("2027-04-20", "2000")],
+    )
+    dzisiaj = date(2027, 3, 10)
+    rata_1 = f"rata-decyzji:{decyzja_id}:1"
+    rata_2 = f"rata-decyzji:{decyzja_id}:2"
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    (pozycja,) = [p for p in wynik.pozycje if p.identyfikator == rata_1]
+    assert pozycja.tytul.startswith("Rata 1 z 2: ")
+    assert pozycja.tytul.endswith(" za 2026-12")
+    assert "2000,00 zł" in pozycja.zdanie
+    assert pozycja.termin == date(2027, 3, 22)
+    assert pozycja.waga == "Średni"
+    assert rata_2 in _identyfikatory(wynik)
+
+    decyzje_organu.zaplac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        decyzja_id=decyzja_id,
+        rata_nr=1,
+        data_wplaty="2027-03-21",
+        kwota="2000",
+    )
+    po_zaplacie = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    assert rata_1 not in _identyfikatory(po_zaplacie)
+    assert rata_2 in _identyfikatory(po_zaplacie)
+
+
+def test_nadplata_z_korekty_jest_w_skrzynce_z_kwota_i_terminem(
+    cfg: Konfiguracja, conn: sqlite3.Connection
+):
+    """Za 2026-12 wpłacono 2000,00 zł VAT, deklaracja po korekcie (złożonej 10.02.2027, po terminie
+    25.01.2027) wynosi 800,00 zł: nadpłata 1200,00 zł. Termin zwrotu 26.04.2027, bo 25.04.2027 to niedziela
+    (ten sam wynik co w test_decyzje_organu.py)."""
+    for dzien in ("2027-01-25", "2027-02-10"):
+        conn.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+            "VALUES ('inny', 'JPK_V7M', '2026-12', ?, 'przyjete', 'recznie')",
+            (dzien,),
+        )
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-12', 'v7m.xml', '0', '0', '0', '800', '0', '0')"
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2027, 1, 20),
+        okres="2026-12",
+        kwota=Decimal("2000"),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 3, 1))
+    (pozycja,) = [p for p in wynik.pozycje if p.identyfikator.startswith("nadplata:")]
+    assert pozycja.identyfikator == "nadplata:2026-12:2027-02-10"
+    assert pozycja.tytul == "Zwrot nadpłaty VAT za 2026-12: 1200,00 zł"
+    assert pozycja.termin == date(2027, 4, 26)
+
+
+def test_wplata_pit_nie_wstawia_miesiaca_sprzed_rozpoczecia_dzialalnosci(
+    cfg: Konfiguracja, conn: sqlite3.Connection, tmp_path: Path
+):
+    """Działalność zaczyna się 1.12.2026, dziś 10.12.2026. Zaliczka za listopad (termin 21.12.2026, bo
+    20.12.2026 to niedziela) nie istnieje, bo firmy wtedy nie było. Jedyna wpłata to zaliczka za grudzień
+    z terminem 20.01.2027 (sroda, dzień roboczy, bez przesunięcia). Profil z 1.01.2026 w fixture jest
+    liniowy, więc zaliczka idzie z trybem miesięcznym."""
+    cfg_start = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={**cfg.dane_surowe, "dzialalnosc": {"data_rozpoczecia": date(2026, 12, 1)}},
+    )
+    terminy, brak = skrzynka._wplaty_pit_i_ryczaltu(cfg_start, conn, date(2026, 12, 10))
+    assert brak is None
+    assert [t.data for t in terminy] == [date(2027, 1, 20)]
+
+
+def test_udane_powtorzenie_zdejmuje_nieudana_operacje_z_kolejki(cfg: Konfiguracja, conn: sqlite3.Connection):
+    """Nieudany zrzut kopii (27.08.2026, 02:10) jest w Skrzynce jako jedna pozycja. Udany zrzut tej samej
+    operacji na tej samej encji `backup` (28.08.2026, 03:00) zdejmuje ją. Liczba pozycji: 1, potem 0."""
+    _dodaj_nieudana_operacje(conn)
+    assert len(skrzynka._pozycje_nieudanych(conn)) == 1
+
+    conn.execute(
+        "INSERT INTO dziennik_zdarzen (ts, operacja, encja) VALUES ('2026-08-28T03:00:00.000Z', 'backup_wyslij', 'backup')"
+    )
+    conn.commit()
+    assert skrzynka._pozycje_nieudanych(conn) == ()
+
+
+def test_certyfikat_offline_wygasa_osobna_pozycja(cfg: Konfiguracja, tmp_path: Path, monkeypatch):
+    """Uwierzytelniający wygasa 29.08.2027, poza oknem 30 dni: pozycji nie ma. Offline (KOD II) wygasa
+    1.09.2026, a dziś 29.08.2026: 3 dni, więc pozycja „Wysoki” z terminem 1.09.2026 i poleceniem
+    wniosku offline."""
+    cfg_ksef = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={**cfg.dane_surowe, "ksef": {"srodowisko_domyslne": "test"}},
+    )
+    monkeypatch.setattr(
+        skrzynka.uslugi_diagnostyka,
+        "stan_sekretow",
+        lambda _cfg, _srodowisko: SimpleNamespace(
+            certyfikat_wygasa_tekst="2027-08-29",
+            certyfikat_srodowisko="test",
+            offline_wygasa_tekst="2026-09-01",
+        ),
+    )
+
+    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(cfg_ksef, DZISIAJ)
+
+    assert pozycja.identyfikator == "certyfikat-ksef-offline:test"
+    assert pozycja.waga == "Wysoki"
+    assert pozycja.termin == date(2026, 9, 1)
+    assert pozycja.naprawa == "python -m eliczydlo ksef certyfikat-wniosek --typ offline"

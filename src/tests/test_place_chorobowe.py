@@ -142,6 +142,7 @@ def _chorobowe(cfg, conn, kontekst, lista_id: int, umowa_id: int, *, od: str, do
         okres_do_tekst=do,
         przyczyna=przyczyna,
         czas_pracy_tekst=czas_pracy_tak("2026-11"),
+        dni_u_innych_platnikow_tekst="0",
     )
 
 
@@ -287,6 +288,7 @@ def test_kontynuacja_bez_zapisanej_podstawy_przyjmuje_podstawe_od_platnika(tmp_p
             okres_do_tekst="2026-11-14",
             przyczyna="brak",
             czas_pracy_tekst=czas_pracy_tak("2026-11"),
+            dni_u_innych_platnikow_tekst="0",
             podstawa_przejeta_tekst=podstawa_przejeta_tekst,
         )
 
@@ -311,6 +313,7 @@ def _wpis_kontynuacji(cfg, conn, kontekst, lista_id: int, umowa_id: int, podstaw
         okres_do_tekst="2026-11-14",
         przyczyna="brak",
         czas_pracy_tekst=czas_pracy_tak("2026-11"),
+        dni_u_innych_platnikow_tekst="0",
         podstawa_przejeta_tekst=podstawa_przejeta_tekst,
     )
 
@@ -604,7 +607,57 @@ def test_chorobowe_z_listy_nachodzi_na_zasilek_zus_odmawia(tmp_path, conn, konte
         cfg, conn, kontekst=kontekst, **_zasilek(umowa_id, przyczyna_100="brak")
     )
     lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
     with pytest.raises(NieprawidloweDaneError, match="nachodzi na zasiłek ZUS") as blad:
         _chorobowe(cfg, conn, kontekst, lista_id, umowa_id, od="2026-11-02", do="2026-11-04")
     assert blad.value.kod == "place.okres"
     assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
+
+
+def _choroba_z_oswiadczeniem(cfg, conn, kontekst, lista_id: int, umowa_id: int, dni_u_innych: str):
+    return uslugi_place.dodaj_nieobecnosc_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        lista_id=lista_id,
+        umowa_id=umowa_id,
+        rodzaj="choroba",
+        okres_od_tekst="2026-11-02",
+        okres_do_tekst="2026-11-11",
+        przyczyna="brak",
+        czas_pracy_tekst=czas_pracy_tak("2026-11"),
+        dni_u_innych_platnikow_tekst=dni_u_innych,
+    )
+
+
+def test_oswiadczenie_o_dniach_u_innych_platnikow_zmniejsza_limit(tmp_path, conn, kontekst):
+    # Osoba wykorzystała 30 dni choroby u innego płatnika w 2026 r. Limit 33 zostaje 3 dni na liście: 10 dni
+    # nieobecności daje 3 dni płatnika i 7 na zasiłek. Ręcznie: 6000,00 × 3 × 80 % / 30 = 480,00 zł.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    wynik = _choroba_z_oswiadczeniem(cfg, conn, kontekst, lista_id, umowa_id, "30")
+
+    assert (wynik.dni_platnika, wynik.dni_zasilku) == (3, 7)
+    assert wynik.kwota == D("480.00")
+    assert conn.execute("SELECT dni_u_innych_platnikow FROM oswiadczenie_chorobowe_roku").fetchone() == (30,)
+
+
+def test_brak_oswiadczenia_o_dniach_u_innych_platnikow_odmawia(tmp_path, conn, kontekst):
+    # Bez deklaracji program nie zakłada zera: odmowa z kodem, bez wiersza nieobecności i bez zapisu oświadczenia.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    _historia_12(cfg, conn, kontekst, umowa_id)
+    lista_id = _lista_listopad(cfg, conn, kontekst)
+    _ewidencja(cfg, conn, kontekst, lista_id, umowa_id)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _choroba_z_oswiadczeniem(cfg, conn, kontekst, lista_id, umowa_id, "  ")
+    assert blad.value.kod == "place.oswiadczenie"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_listy_plac").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM oswiadczenie_chorobowe_roku").fetchone()[0] == 0

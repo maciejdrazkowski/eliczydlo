@@ -30,6 +30,7 @@ import sqlite3
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -124,6 +125,8 @@ def _wstaw_fakture_sprzedazy(
     vat: str = "230.00",
     brutto: str = "1230.00",
     z_dowodem: bool = True,
+    data_sprzedazy: date = _SPRZEDAZ,
+    data_wystawienia: date = _SPRZEDAZ,
 ) -> int:
     """Wystawiona faktura sprzedaży wraz z pozycją i dowodem w rejestrze
     dokumentów — czyli stan, w jakim `faktury.wystaw` zostawia bazę.
@@ -141,8 +144,8 @@ def _wstaw_fakture_sprzedazy(
         (
             numer,
             int(numer.rsplit("/", 1)[1]),
-            _SPRZEDAZ.isoformat(),
-            _SPRZEDAZ.isoformat(),
+            data_wystawienia.isoformat(),
+            data_sprzedazy.isoformat(),
             NIP_TESTOWY,
             _NIP_ODBIORCY,
             "Gmina Testowa",
@@ -174,7 +177,7 @@ def _wstaw_fakture_sprzedazy(
             (
                 numer,
                 _NIP_ODBIORCY,
-                _SPRZEDAZ.isoformat(),
+                data_wystawienia.isoformat(),
                 brutto,
                 f"20_BIEZACE/2027/sprzedaz/{numer.replace('/', '_')}.xml",
                 faktura_id,
@@ -293,6 +296,8 @@ def _wstaw_fakture_zakupu(
     conn: sqlite3.Connection,
     *,
     sprzedawca_nazwa: str = "Dostawca sp. j.",
+    nr_ksef: str = "KSEF-1",
+    numer: str = "FZ 7/2027",
     waluta: str = "PLN",
     netto: str = "1000.00",
     vat: str = "230.00",
@@ -315,10 +320,12 @@ def _wstaw_fakture_zakupu(
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef
-        ) VALUES ('KSEF-1', 'FZ 7/2027', ?, ?, ?, ?, ?, ?, ?,
-                  ?, ?, ?, ?, 'zakup.xml', 'hash-zakup')
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
+                  ?, ?, ?, ?, 'zakup.xml', ?)
         """,
         (
+            nr_ksef,
+            numer,
             _NIP_ODBIORCY,
             sprzedawca_nazwa,
             NIP_TESTOWY,
@@ -330,6 +337,7 @@ def _wstaw_fakture_zakupu(
             vat,
             brutto,
             waluta,
+            f"hash-{nr_ksef}",
         ),
     )
     faktura_id = int(cur.lastrowid or 0)
@@ -337,10 +345,10 @@ def _wstaw_fakture_zakupu(
         """
         INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
                               encja_typ, encja_id)
-        VALUES ('faktura_zakupu', 'FZ 7/2027', 'zakup.xml', 'ksef',
+        VALUES ('faktura_zakupu', ?, 'zakup.xml', 'ksef',
                 'faktura_zakupu', ?)
         """,
-        (faktura_id,),
+        (numer, faktura_id),
     )
     conn.commit()
     return faktura_id
@@ -407,12 +415,16 @@ def test_dekret_z_innym_prawem_niz_wiersz_rejestru_odmawia_bez_dekretu(
 
 
 def _storno_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
-    ksiegi_dokumenty.stornuj_dekret_faktury(
-        cfg,
+    """Storno żywą drogą (`uslugi.ksiegi.stornuj_dekret`, tą samą co CLI i strona) czynnego dekretu faktury."""
+    ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
+    dokument_id = conn.execute(
+        "SELECT id FROM dokument WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?", (faktura_id,)
+    ).fetchone()[0]
+    dekret = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
+    uslugi_ksiegi.stornuj_dekret(
         conn,
         kontekst=kontekst_testowy("korekta"),
-        encja_typ="faktura_zakupu",
-        faktura_id=faktura_id,
+        dekret_id=int(dekret["id"]),
         data_zaksiegowania=date(2027, 3, 25),
         opis="Storno FZ 7/2027",
     )
@@ -1261,8 +1273,10 @@ def test_jednoosobowa_dzialalnosc_dostaje_odmowe_z_instrukcja(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
+@pytest.mark.parametrize("pominiety", ["odliczenie", "proporcja", "srodek_trwaly"])
 def test_zadekretuj_zakupu_wymaga_odliczenia_proporcji_i_srodka_trwalego(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
+    pominiety: str,
 ) -> None:
     """Wymaganie: `odliczenie`, `proporcja`
     i `srodek_trwaly` są argumentami OBOWIĄZKOWYMI `zadekretuj_fakture_
@@ -1278,17 +1292,19 @@ def test_zadekretuj_zakupu_wymaga_odliczenia_proporcji_i_srodka_trwalego(
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_zakupu(conn)
 
-    # `match=` NIE jest ozdobą: bez niego ten test przechodzi na KAŻDYM
-    # `TypeError` — także na literówce w nazwie argumentu, która nie ma
-    # nic wspólnego z mierzonym brakiem wartości domyślnych.
-    with pytest.raises(TypeError, match="odliczenie|proporcja|srodek_trwaly"):
-        ksiegi_dokumenty.zadekretuj_fakture_zakupu(  # type: ignore[call-arg]
+    # Każdy przypadek pomija dokładnie jeden argument i podaje pozostałe dwa. `match=` zawęża wyjątek do nazwy
+    # pominiętego: TypeError o innym argumencie nie zalicza przypadku.
+    podane: dict[str, Any] = {"odliczenie": "pelne", "proporcja": None, "srodek_trwaly": False}
+    del podane[pominiety]
+    with pytest.raises(TypeError, match=f"required keyword-only argument: '{pominiety}'"):
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
             cfg,
             conn,
             kontekst=kontekst_testowy("dekretacja zakupu"),
             faktura_id=faktura_id,
             konto_kosztu="402",
             termin=_TERMIN,
+            **podane,
         )
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
@@ -1378,12 +1394,10 @@ def test_storno_faktury_zdejmuje_naleznosc_i_pozwala_zadekretowac_od_nowa(
     pierwszy = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
         cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
     )
-    ksiegi_dokumenty.stornuj_dekret_faktury(
-        cfg,
+    uslugi_ksiegi.stornuj_dekret(
         conn,
         kontekst=kontekst_testowy("korekta"),
-        encja_typ="faktura_sprzedazy",
-        faktura_id=faktura_id,
+        dekret_id=pierwszy.dekret_id,
         data_zaksiegowania=date(2027, 4, 1),
         opis="Storno FV/2027/1",
     )
@@ -1651,11 +1665,13 @@ _NABYWCA = Podmiot(
 )
 
 
-def _zbuduj_dane(numer: str) -> DaneFaktury:
+def _zbuduj_dane(
+    numer: str, *, data_sprzedazy: date = _SPRZEDAZ, data_wystawienia: date = _SPRZEDAZ
+) -> DaneFaktury:
     return DaneFaktury(
         numer=numer,
-        data_wystawienia=_SPRZEDAZ,
-        data_sprzedazy=_SPRZEDAZ,
+        data_wystawienia=data_wystawienia,
+        data_sprzedazy=data_sprzedazy,
         miejsce_wystawienia="Warszawa",
         sprzedawca=_SPRZEDAWCA,
         nabywca=_NABYWCA,
@@ -1884,6 +1900,68 @@ def test_dokonczenie_zasila_rejestr_gtu_i_tp_zapisane_przy_wystawieniu(
     assert (wiersz["gtu_12"], wiersz["gtu_10"], wiersz["tp"]) == (1, 0, 1)
 
 
+def test_dokonczenie_z_podanymi_oznaczeniami_zapisuje_je_przy_fakturze_i_zasila_rejestr(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Faktura sprzed migracji 0316 dostaje GTU i TP podane przy dokończeniu: GTU_12 = 1, TP = 1. Oznaczenia
+    zostają przy fakturze (kolumny `gtu`, `tp`) i niesie je rejestr VAT, bez wartości domyślnych."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
+    monkeypatch.setattr("eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: None)
+
+    wynik = ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy("dokonczenie dekretacji"),
+        termin=date(2027, 4, 10),
+        gtu=frozenset({"12"}),
+        tp=True,
+    )
+
+    assert wynik.rejestr_vat_id is not None
+    conn.row_factory = sqlite3.Row
+    faktura = conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    assert (faktura["gtu"], faktura["tp"]) == ("12", 1)
+    wiersz = conn.execute(
+        "SELECT gtu_12, gtu_10, tp FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert (wiersz["gtu_12"], wiersz["gtu_10"], wiersz["tp"]) == (1, 0, 1)
+
+
+def test_dokonczenie_podane_sprzeczne_z_zapisanymi_odmawia_przed_dekretem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Zapisane przy wystawieniu GTU_12 i TP, a podane bez GTU i bez TP: odmowa kodem `rejestr_vat.oznaczenia_sprzeczne`
+    PRZED dekretem. Nic nie zapisane: ani dekret, ani wiersz rejestru, ani zmiana oznaczeń na fakturze."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '12', tp = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
+
+    with pytest.raises(VatJpkError) as blad:
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy("dokonczenie dekretacji"),
+            termin=date(2027, 4, 10),
+            gtu=frozenset(),
+            tp=False,
+        )
+
+    assert blad.value.kod == "rejestr_vat.oznaczenia_sprzeczne"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+    # Kod księgowy zmienia `row_factory` tego połączenia na `sqlite3.Row`, a wiersz Row nie jest równy
+    # krotce: porównujemy wartości.
+    assert tuple(conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()) == ("12", 1)
+
+
 def test_dokonczenie_odmawia_gdy_gtu_i_tp_nie_zapisano_przy_wystawieniu(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
     monkeypatch: pytest.MonkeyPatch,
@@ -1946,6 +2024,29 @@ def test_zamkniety_okres_spolki_odmawia_przed_numerem(
         )
 
     assert exc.value.kod == "ksiegi.okres_zamkniety"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
+
+
+def test_termin_wczesniejszy_niz_sprzedaz_odmawia_przed_numerem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Sprzedaż 10.03.2027, termin 09.03.2027: program odmawia przed numerem. Bez tej kontroli
+    numer był zużyty, a rozrachunek odmówił dopiero po zapisie."""
+    cfg, conn = spolka
+    with pytest.raises(KsiegiError) as exc:
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=date(2027, 3, 9),
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+        )
+
+    assert exc.value.kod == "ksiegi.termin_przed_sprzedaza"
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
 
 
@@ -2484,6 +2585,55 @@ def test_zakup_w_zlotych_ma_date_operacji_z_wykonania(
     assert (data_operacji, data_zaksiegowania) == (wykonanie.isoformat(), _SPRZEDAZ.isoformat())
 
 
+def _daty_dekretu(conn: sqlite3.Connection, dekret_id: int | None) -> tuple[str, str]:
+    wiersz = conn.execute(
+        "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
+    ).fetchone()
+    return (wiersz[0], wiersz[1])
+
+
+def test_dekret_sprzedazy_datuje_operacje_data_sprzedazy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C300#2: usługa wykonana 31.03.2027, faktura wystawiona 5.04.2027. Operacja należy do okresu, w którym zaszła,
+    czyli do marca: `data_operacji` to data sprzedaży. Zaksięgowanie to późniejsza z dat, czyli 5.04.2027.
+    Regresja `data_operacji=data_wystawienia` przesuwa przychód do kwietnia i tylko ten test ją widzi."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(
+        conn, data_sprzedazy=date(2027, 3, 31), data_wystawienia=date(2027, 4, 5)
+    )
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=date(2027, 4, 30)
+    )
+    assert _daty_dekretu(conn, wynik.dekret_id) == ("2027-03-31", "2027-04-05")
+
+
+def test_kompozycja_sprzedazy_datuje_operacje_data_sprzedazy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C300#2 dla kompozycji: ta sama reguła na drodze wystawienie -> dekret -> rejestr VAT.
+    Dane: sprzedaż 31.03.2027, wystawienie 5.04.2027, dekret ma mieć 2027-03-31 i 2027-04-05."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    wynik = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zbuduj_dane(
+            numer, data_sprzedazy=date(2027, 3, 31), data_wystawienia=date(2027, 4, 5)
+        ),
+        kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=date(2027, 4, 30),
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+    )
+    assert _daty_dekretu(conn, wynik.dekret_id) == ("2027-03-31", "2027-04-05")
+
+
 def test_zadekretowanego_zakupu_nie_da_sie_pominac(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
@@ -2524,6 +2674,27 @@ def test_zadekretowany_zakup_spolki_nie_wisi_jako_niezaksiegowany(
     assert _wiersz_zakupu(conn, faktura_id).mozna_zaksiegowac is True
 
 
+def test_pominietego_zakupu_nie_da_sie_zadekretowac(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Kierunek odwrotny do `test_zadekretowanego_zakupu_nie_da_sie_pominac` (C015#4): faktura
+    pominięta decyzją „nie księguję” nie dostaje dekretu ani wiersza rejestru VAT. Bez tej odmowy
+    trafiłaby do ksiąg i do JPK mimo decyzji, a ekran i CSV mówiłyby „pominięta”."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    uslugi_ksef.pomin_fakture_zakupu(
+        cfg, conn, faktura_id, powod="nie księguję", kontekst=kontekst_testowy("pominięcie")
+    )
+
+    with pytest.raises(KsiegiError, match="cofnij-pominiecie") as blad:
+        _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+
+    assert blad.value.kod == "ksiegi.faktura_zakupu_pominieta"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 1
+
+
 def _wiersz_zakupu(conn: sqlite3.Connection, faktura_id: int) -> ksef_widok.WierszFakturyZakupu:
     return next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == faktura_id)
 
@@ -2542,3 +2713,331 @@ def _zadekretuj_zakup_pelny(
         proporcja=None,
         srodek_trwaly=False,
     )
+
+
+def test_dekret_zakupu_odmawia_dla_pominietej_faktury(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#8: faktura pominita `ksef pomin` nie wchodzi do ksiąg także tym torem (`ksiegi dekret zakup`),
+    tak jak w KPiR. Netto 1000,00, VAT 230,00, brutto 1230,00. Po odmowie zero dekretów i zero wierszy rejestru VAT.
+    Bez poprawki dekret powstaje, więc test jest czerwony."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    uslugi_ksef.pomin_fakture_zakupu(
+        cfg, conn, faktura_id, powod="duplikat", kontekst=kontekst_testowy("pominiecie")
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    assert blad.value.kod == "ksiegi.faktura_zakupu_pominieta"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+_KONTO_ZALICZEK = "240"
+_KONTO_DOSTAWCY_ZAKUP = ksiegi_rozrachunki.numer_analityczny(ksiegi_rozrachunki.KONTO_DOSTAWCY, _NIP_ODBIORCY)
+
+
+def _sumy_dekretu(conn: sqlite3.Connection, dekret_id: int | None) -> dict[tuple[str, str], int]:
+    """Suma groszy po (konto, strona) jednego dekretu."""
+    wiersze = conn.execute(
+        "SELECT konto_numer, strona, SUM(kwota_grosze) FROM zapis WHERE dekret_id = ? GROUP BY konto_numer, strona",
+        (dekret_id,),
+    ).fetchall()
+    return {(w[0], w[1]): int(w[2]) for w in wiersze}
+
+
+def _zaliczka_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    odliczenie: Any = "pelne",
+    proporcja: Decimal | None = None,
+    nr_ksef: str = "KSEF-1",
+    numer: str = "FZ 7/2027",
+    netto: str = "1000.00",
+    vat: str = "230.00",
+    brutto: str = "1230.00",
+) -> tuple[int, ksiegi_dokumenty.WynikDekretacjiZakupu]:
+    """Faktura zaliczkowa (ZAL) zadekretowana na konto zaliczek 240 (w teście: konto wskazane przez właściciela)."""
+    faktura_id = _wstaw_fakture_zakupu(conn, nr_ksef=nr_ksef, numer=numer, netto=netto, vat=vat, brutto=brutto)
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'ZAL' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zaliczka zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu=None,
+        konto_zaliczek=_KONTO_ZALICZEK,
+        termin=_TERMIN,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        srodek_trwaly=False,
+    )
+    return faktura_id, wynik
+
+
+def _rozlicz_zaliczke_pelna(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    netto: str = "1500.00",
+    vat: str = "345.00",
+    brutto: str = "1845.00",
+    odliczenie: Any = "pelne",
+    proporcja: Decimal | None = None,
+) -> tuple[int, ksiegi_dokumenty.WynikDekretacjiZakupu, int, ksiegi_dokumenty.WynikDekretacjiZakupu]:
+    """Zaliczka 1230,00 brutto i faktura końcowa 1845,00 brutto tego samego dostawcy, rozliczona w całości."""
+    zal_id, wynik_zal = _zaliczka_zakupu(cfg, conn, odliczenie=odliczenie, proporcja=proporcja)
+    fv_id = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto=netto, vat=vat, brutto=brutto
+    )
+    wynik_fv = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("faktura końcowa zakupu"),
+        faktura_id=fv_id,
+        konto_kosztu="402",
+        konto_zaliczek=None,
+        zaliczki=(zal_id,),
+        termin=_TERMIN,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        srodek_trwaly=False,
+    )
+    return zal_id, wynik_zal, fv_id, wynik_fv
+
+
+def test_zaliczka_dostawcy_ksieguje_netto_na_konto_zaliczek(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: faktura zaliczkowa nie idzie w koszt. Netto 1000,00, VAT 230,00, brutto 1230,00, prawo pełne.
+    Dekret: Wn 240 1000,00, Wn 222 230,00, Ma dostawca 1230,00. Rejestr VAT: K_42 1000,00, K_43 230,00.
+    Bez poprawki ZAL dostaje odmowę (ksiegi.zakup_zaliczkowy_nieobslugiwany), więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id, wynik = _zaliczka_zakupu(cfg, conn)
+    assert _sumy_dekretu(conn, wynik.dekret_id) == {
+        (_KONTO_ZALICZEK, "Wn"): 100000,
+        ("222", "Wn"): 23000,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 123000,
+    }
+    assert conn.execute("SELECT COUNT(*) FROM zapis WHERE konto_numer = '402'").fetchone()[0] == 0
+    rejestr = conn.execute(
+        "SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchone()
+    assert (Decimal(str(rejestr[0])), Decimal(str(rejestr[1]))) == (Decimal("1000.00"), Decimal("230.00"))
+    assert conn.execute(
+        "SELECT konto_zaliczek FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?", (zal_id,)
+    ).fetchone()[0] == _KONTO_ZALICZEK
+
+
+def test_zaliczka_dostawcy_bez_konta_zaliczek_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: ZAL bez konta zaliczek odmawia przed dekretem. Program nie zgaduje konta, a plan wzorcowy go nie ma.
+    Bez poprawki ZAL dostawał odmowę innym kodem (ksiegi.zakup_zaliczkowy_nieobslugiwany), więc test jest czerwony."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'ZAL' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zaliczka bez konta"),
+            faktura_id=faktura_id,
+            konto_kosztu=None,
+            konto_zaliczek=None,
+            termin=_TERMIN,
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+    assert blad.value.kod == "ksiegi.konto_zaliczek_niewskazane"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_korekta_zaliczki_dostawcy_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: korekta zaliczki (KOR_ZAL) zmienia saldo zaliczki, którego program jeszcze nie zdejmuje, więc
+    odmawia kodem ksiegi.zakup_korekta_zaliczki_nieobslugiwana. Zero dekretów i wierszy rejestru.
+    Bez poprawki KOR_ZAL dostawał odmowę innym kodem, więc test jest czerwony."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR_ZAL' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    with pytest.raises(KsiegiError) as blad:
+        _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    assert blad.value.kod == "ksiegi.zakup_korekta_zaliczki_nieobslugiwana"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_faktura_koncowa_rozlicza_zaliczke_dostawcy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: zaliczka 1230,00 brutto (1000,00 + 230,00) zdjęta fakturą końcową 1845,00 brutto (1500,00 + 345,00).
+    Dekret końcowej: Wn 402 1500,00, Wn 222 345,00, Ma dostawca 1845,00. Dekret rozliczenia: Wn dostawca 1230,00,
+    Ma 240 1000,00, Ma 222 230,00. Rozrachunek zaliczki zamknięty, końcowej otwarty na 1845,00. Rejestr VAT:
+    zaliczka 1000,00 / 230,00, końcowa różnica 500,00 / 115,00. Bez poprawki końcowa dostaje odmowę albo
+    koszt bez rozliczenia, więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(cfg, conn)
+    assert _sumy_dekretu(conn, wynik_fv.dekret_id) == {
+        ("402", "Wn"): 150000,
+        ("222", "Wn"): 34500,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 184500,
+    }
+    rozliczenie = conn.execute(
+        "SELECT dekret_rozliczenia_id, rozliczona_przez_faktura_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?",
+        (zal_id,),
+    ).fetchone()
+    assert rozliczenie[1] == fv_id
+    assert _sumy_dekretu(conn, rozliczenie[0]) == {
+        (_KONTO_DOSTAWCY_ZAKUP, "Wn"): 123000,
+        (_KONTO_ZALICZEK, "Ma"): 100000,
+        ("222", "Ma"): 23000,
+    }
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).pozostalo == Decimal("0")
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_fv.rozrachunek_id).pozostalo == Decimal("1845.00")
+    zal_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)).fetchone()
+    fv_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()
+    assert (Decimal(str(zal_rej[0])), Decimal(str(zal_rej[1]))) == (Decimal("1000.00"), Decimal("230.00"))
+    assert (Decimal(str(fv_rej[0])), Decimal(str(fv_rej[1]))) == (Decimal("500.00"), Decimal("115.00"))
+
+
+def test_zaliczka_z_czesciowym_odliczeniem_zgadza_222_z_rejestrem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: prawo częściowe, proporcja 0,5. Zaliczka 1000,00 + VAT 230,00: nieodliczone 115,00, odliczone 115,00.
+    Końcowa 1500,00 + 345,00: różnica VAT 115,00, z niej odliczone 58,00 (0,5 x 115 = 57,50, zaokrąglone w górę),
+    nieodliczone 57,00. Rejestr: K_43 115,00 + 58,00 = 173,00 i tyle samo na 222 netto. Dekret zaliczki:
+    Wn 240 1115,00, Wn 222 115,00. Dekret końcowej: Wn 402 1672,00 (1500 + 172), Wn 222 173,00.
+    Bez poprawki zaliczka jest odmawiana, więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(
+        cfg, conn, odliczenie="czesciowe", proporcja=Decimal("0.5")
+    )
+    assert _sumy_dekretu(conn, wynik_zal.dekret_id) == {
+        (_KONTO_ZALICZEK, "Wn"): 111500,
+        ("222", "Wn"): 11500,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 123000,
+    }
+    assert _sumy_dekretu(conn, wynik_fv.dekret_id) == {
+        ("402", "Wn"): 167200,
+        ("222", "Wn"): 17300,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 184500,
+    }
+    k43 = [
+        conn.execute("SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (i,)).fetchone()[0]
+        for i in (zal_id, fv_id)
+    ]
+    assert [Decimal(str(x)) for x in k43] == [Decimal("115.00"), Decimal("58.00")]
+    # Saldo 222 po wszystkich trzech dekretach, czyli Wn minus Ma: musi zgadzać się z rejestrem.
+    saldo_222 = conn.execute(
+        "SELECT SUM(CASE strona WHEN 'Wn' THEN kwota_grosze ELSE -kwota_grosze END) FROM zapis WHERE konto_numer = '222'"
+    ).fetchone()[0]
+    assert int(saldo_222) == 17300
+
+
+def test_faktura_koncowa_bez_wskazania_zaliczki_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: dostawca ma nierozliczoną zaliczkę 1230,00 brutto. Faktura końcowa 1845,00 bez jej wskazania
+    zaksięgowałaby koszt drugi raz, więc odmawia kodem ksiegi.zaliczka_nierozliczona_niewskazana. Zero nowych
+    dekretów. Bez poprawki dekret powstaje, więc test jest czerwony."""
+    cfg, conn = spolka
+    _zaliczka_zakupu(cfg, conn)
+    fv_id = _wstaw_fakture_zakupu(conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto="1500.00", vat="345.00", brutto="1845.00")
+    with pytest.raises(KsiegiError) as blad:
+        _zadekretuj_zakup_pelny(cfg, conn, fv_id)
+    assert blad.value.kod == "ksiegi.zaliczka_nierozliczona_niewskazana"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
+
+
+def test_storno_rozliczonej_zaliczki_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: storno zaliczki, jej rozliczenia albo faktury końcowej zdjąłoby dekret bez cofnięcia rozliczenia.
+    Każde z trzech storn odmawia kodem ksiegi.zaliczka_storno_odmowa i nic nie zapisuje.
+    Bez poprawki storno przechodzi, więc test jest czerwony."""
+    cfg, conn = spolka
+    _zal_id, wynik_zal, _fv_id, wynik_fv = _rozlicz_zaliczke_pelna(cfg, conn)
+    rozliczenie_id = conn.execute(
+        "SELECT dekret_rozliczenia_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?", (_zal_id,)
+    ).fetchone()[0]
+    for dekret_id in (wynik_zal.dekret_id, rozliczenie_id, wynik_fv.dekret_id):
+        with pytest.raises(KsiegiError) as blad:
+            uslugi_ksiegi.stornuj_dekret(
+                conn,
+                kontekst=kontekst_testowy("korekta"),
+                dekret_id=dekret_id,
+                data_zaksiegowania=_SPRZEDAZ,
+                opis="test storna zaliczki",
+            )
+        assert blad.value.kod == "ksiegi.zaliczka_storno_odmowa"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 3
+
+
+def test_storno_zywa_droga_domyka_rozrachunek_dostawcy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#10: storno przez `uslugi.ksiegi.stornuj_dekret` (CLI, okno, strona) domyka rozrachunek, który dekret
+    otworzył. Netto 1000,00, VAT 230,00, brutto 1230,00: rozrachunek dostawcy otwarty na 1230,00. Po stornie
+    pozostało 0,00, a zgodność rozrachunków z księgą przechodzi. Bez poprawki storno zostawia
+    rozrachunek na 1230,00 i kontrola pada."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    wynik = _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    assert wynik.rozrachunek_id is not None
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).pozostalo == Decimal("1230.00")
+
+    _storno_zakupu(cfg, conn, faktura_id)
+
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).rozliczony
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_storno_odmawia_gdy_rozrachunek_dostawcy_rozliczony_zaplata(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#10: rozrachunek rozliczony zapłatą nie ma jak wrócić, więc storno odmawia przed zapisem.
+    Netto 1000,00, VAT 230,00, brutto 1230,00; zapłata 1230,00 zdejmuje rozrachunek do zera. Bez poprawki
+    storno przechodzi i zostawia zapłatę bez pokrycia w rozrachunku, więc test jest czerwony."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    wynik = _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    assert wynik.rozrachunek_id is not None
+    zaplata = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(
+            netto=Decimal("1000.00"), vat=Decimal("230.00"), brutto=Decimal("1230.00"), vat_panstwa=Decimal("0.00")
+        ),
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Zapłata FZ 7/2027",
+        nip=_NIP_ODBIORCY,
+    )
+    zapis_zaplaty = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (zaplata.dekret_id, f"210.{_NIP_ODBIORCY}"),
+    ).fetchone()[0]
+    ksiegi_rozrachunki.rozlicz(
+        conn, rozrachunek_id=wynik.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None
+    )
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).rozliczony
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("korekta"),
+            dekret_id=wynik.dekret_id,
+            data_zaksiegowania=date(2027, 3, 25),
+            opis="Storno FZ 7/2027",
+        )
+    assert blad.value.kod == "ksiegi.rozrachunek_rozliczony"
+    assert conn.execute("SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL").fetchone()[0] == 0

@@ -1,13 +1,7 @@
 """Ekran „VAT-UE” na stronie: okres i formularze, odmowy i skutek każdego zapisu.
 
-Dowody skutku czytają bazę po POST-cie (wiersz informacji, zlozenie_id, flaga
-pośrednika), a nie kod odpowiedzi. Plik XML nie jest wysyłany nigdzie: test
-nie dotyka sieci.
-
-MUTACJA-DOWOD: w `web/trasy/vat_ue.py::posrednik` usunięcie sprawdzenia
-`isdigit()` → czerwony `test_posrednik_bez_numeru_faktury_to_odmowa`; w
-`uslugi/vat_ue.py::ustaw_posrednika` zdjęcie zapisu `vat_ue_posrednik` →
-czerwony `test_posrednik_zapisuje_flage_na_wdt`.
+Dowody skutku czytają bazę po POST-cie (wiersz informacji, zlozenie_id), a nie kod
+odpowiedzi. Plik XML nie jest wysyłany nigdzie: test nie dotyka sieci.
 """
 
 from __future__ import annotations
@@ -58,7 +52,6 @@ def test_strona_vat_ue_pokazuje_okres_i_wszystkie_formularze(klient, konto, zega
     assert "Informacje za 2026-09" in odp.text
     assert 'action="/vat-ue/generuj"' in odp.text
     assert 'action="/vat-ue/odnotuj"' in odp.text
-    assert 'action="/vat-ue/posrednik"' in odp.text
     assert 'action="/vat-ue/nabycie-wnt"' in odp.text
     assert 'action="/vat-ue/nabycie-import"' in odp.text
     assert 'action="/vat-ue/dowod-wdt"' in odp.text
@@ -118,31 +111,6 @@ def test_odnotuj_zapisuje_zlozenie_i_wiaze_je_z_informacja(
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (zlozenie_id,)).fetchone()[0] == 1
 
 
-def test_posrednik_bez_numeru_faktury_to_odmowa(klient, konto, zegar):
-    csrf = zaloguj(klient, zegar)
-    odp = klient.post(
-        "/vat-ue/posrednik",
-        data={"csrf": csrf, "token_operacji": TOKEN, "faktura_id": "abc", "posrednik": "1"},
-    )
-    assert "Podaj numer id faktury" in odp.text
-
-
-@pokrywa_mutacje("ustaw_posrednika_vat_ue")
-def test_posrednik_zapisuje_flage_na_wdt(klient, konto, zegar, ustawienia, baza_ksiegowa):
-    csrf = zaloguj(klient, zegar)
-    faktura_id = _wdt(baza_ksiegowa, 1)
-
-    klient.post(
-        "/vat-ue/posrednik",
-        data={"csrf": csrf, "token_operacji": TOKEN, "faktura_id": str(faktura_id), "posrednik": "1"},
-    )
-
-    flaga = baza_ksiegowa.execute(
-        "SELECT vat_ue_posrednik FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
-    ).fetchone()[0]
-    assert flaga == 1
-
-
 def _pola_wnt(**zmiany: str) -> dict[str, str]:
     pola = {
         "dowod": "DE-FV/2026/9",
@@ -157,6 +125,7 @@ def _pola_wnt(**zmiany: str) -> dict[str, str]:
         "odliczenie": "pelne",
         "kurs": "4,30",
         "tabela": "173/A/NBP/2026",
+        "srodek_trwaly": "nie",
     }
     pola.update(zmiany)
     return pola
@@ -212,6 +181,7 @@ def test_import_z_formularza_zapisuje_k25_k26(klient, konto, zegar, ustawienia, 
             "kwota": "7400",
             "stawka": "23",
             "odliczenie": "pelne",
+            "srodek_trwaly": "nie",
         },
     )
     # Podstawa 7400,00 zł z dokumentu celnego; 23 % = 1702,00 zł.
@@ -327,7 +297,7 @@ def test_odliczenie_nabycia_z_formularza_uzupelnia_wiersz_bez_prawa(
 
     odp = klient.post(
         "/vat-ue/nabycie-odliczenie",
-        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "1", "odliczenie": "brak"},
+        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "1", "odliczenie": "brak", "srodek_trwaly": "nie"},
     )
     assert "Prawo do odliczenia zapisane dla nabycia 1." in odp.text
     wiersz = baza_ksiegowa.execute(
@@ -340,6 +310,20 @@ def test_odliczenie_nabycia_bez_numeru_to_odmowa(klient, konto, zegar, ustawieni
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/vat-ue/nabycie-odliczenie",
-        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "", "odliczenie": "pelne"},
+        data={"csrf": csrf, "token_operacji": "token-odliczenie-0123456789abcdef", "nabycie_id": "", "odliczenie": "pelne", "srodek_trwaly": "nie"},
     )
     assert "Podaj id nabycia" in odp.text
+
+
+@pokrywa_mutacje("usun_nabycie_ue")
+def test_usuniecie_nabycia_z_formularza_kasuje_wiersz(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 1
+
+    odp = klient.post(
+        "/vat-ue/nabycie-usun",
+        data={"csrf": csrf, "token_operacji": "token-usun-nabycie-0123456789abcdef", "nabycie_id": "1"},
+    )
+    assert "Usunięto nabycie 1 za" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0

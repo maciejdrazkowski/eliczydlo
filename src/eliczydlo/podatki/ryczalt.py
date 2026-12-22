@@ -148,6 +148,16 @@ def stawka_wpisu(
     return stawka_punktu(punkt, na_dzien)
 
 
+def prog_pkt_4(na_dzien: date) -> Decimal:
+    """Próg punktu 4 w roku (art. 12 ust. 1 pkt 4): przychód, od którego wyżej płaci się stawkę wyższą."""
+    return rr.wartosc(rr.RYCZALT_PROG_PKT_4, na_dzien)
+
+
+def stawka_niska_pkt_4(na_dzien: date) -> Decimal:
+    """Stawka punktu 4 do progu (w procentach, jak w `stawka_procent` wiersza)."""
+    return rr.wartosc(rr.RYCZALT_STAWKA_PKT_4_NISKA, na_dzien)
+
+
 def _stawka_pkt_4(*, kwota: Decimal, na_dzien: date, podmiot_powiazany: bool, przed: Decimal) -> Decimal:
     """Punkt 4: 8,5% do progu narastająco w roku, 12,5% od nadwyżki, a od 1.01.2027 15% od nadwyżki
     dla podmiotu powiązanego. Wpis, który przekracza próg, odmawia: stawka pliku JPK_EWP(4) jest
@@ -280,16 +290,27 @@ def odliczenie_zdrowotnej_roku(zaplacona_w_roku: Decimal, przychod_roku: Decimal
     return max(min(limit, przychod_roku), Decimal("0")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
-def zaliczka_miesieczna(przychody: Sequence[tuple[Decimal, Decimal]], odliczenie: Decimal) -> Decimal:
-    """Ryczałt za miesiąc (art. 21 ust. 1): kwota każdego wiersza ewidencji razy jego stawka
-    (`przychody` to pary kwota, stawka ułamkowa). Odliczenie z art. 11 ust. 1a rozkłada się
-    na wiersze proporcjonalnie do kwot (art. 11 ust. 3). Wynik do grosza, nigdy poniżej zera:
-    miesiąc bez dodatniego przychodu nie daje zwrotu podatku."""
+def podatek_miesiaca(przychody: Sequence[tuple[Decimal, Decimal]], odliczenie: Decimal) -> Decimal:
+    """Ryczałt za miesiąc przed obcięciem do zera (art. 21 ust. 1), do grosza. Jest ujemny, gdy korekty
+    w miesiącu przewyższają jego przychód. Kwartał (art. 21 ust. 1a) liczy się z tych wartości, więc korekta
+    w jednym miesiącu zmniejsza podatek pozostałych miesięcy kwartału.
+    `przychody` to pary kwota, stawka ułamkowa. Odliczenie z art. 11 ust. 1a rozkłada się na wiersze
+    proporcjonalnie do kwot (art. 11 ust. 3). Gdy suma kwot miesiąca nie jest dodatnia, odliczenie tego
+    miesiąca wynosi 0 (`odliczenie_zdrowotnej` tnie je do przychodu miesiąca), więc liczą się same stawki."""
     razem = sum((kwota for kwota, _ in przychody), Decimal("0"))
-    if razem <= 0:
+    if razem > 0:
+        podatek = sum(
+            ((kwota - odliczenie * kwota / razem) * stawka for kwota, stawka in przychody),
+            Decimal("0"),
+        )
+    else:
+        podatek = sum((kwota * stawka for kwota, stawka in przychody), Decimal("0"))
+    return podatek.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def zaliczka_miesieczna(przychody: Sequence[tuple[Decimal, Decimal]], odliczenie: Decimal) -> Decimal:
+    """Ryczałt do wpłaty za miesiąc (art. 21 ust. 1): `podatek_miesiaca` do grosza, nigdy poniżej zera.
+    Miesiąc bez dodatniego przychodu nie daje zwrotu podatku."""
+    if sum((kwota for kwota, _ in przychody), Decimal("0")) <= 0:
         return Decimal("0.00")
-    podatek = sum(
-        ((kwota - odliczenie * kwota / razem) * stawka for kwota, stawka in przychody),
-        Decimal("0"),
-    )
-    return max(podatek, Decimal("0")).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    return max(podatek_miesiaca(przychody, odliczenie), Decimal("0.00"))

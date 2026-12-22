@@ -261,7 +261,7 @@ def migruj_z_zrzutem(
     sciezka = cfg.sciezka("baza_danych")
     zrzut: Path | None = None
     if sciezka.is_file():
-        tylko_odczyt = sqlite3.connect(f"{sciezka.as_uri()}?mode=ro", uri=True)
+        tylko_odczyt = sqlite3.connect(f"{sciezka.resolve().as_uri()}?mode=ro", uri=True)
         try:
             oczekujace = db.oczekujace_migracje(tylko_odczyt)
         finally:

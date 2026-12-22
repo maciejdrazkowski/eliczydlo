@@ -7,13 +7,14 @@
 {% block podtytul %}<p class="podtytul">Ewidencja, plan odpisów amortyzacyjnych, zbycie i metadane JPK_ST.</p>{% endblock %}
 {% block tresc %}
 {% include "operacje/_wynik_strony.html" %}
+{% if zadanie %}{% with z = zadanie %}{% include "_zadanie.html" %}{% endwith %}{% endif %}
 <form method="post" action="/srodki-trwale/eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_eksportu }}"><button type="submit">Eksportuj ewidencję do CSV</button></form>
 <section aria-labelledby="naglowek-ewidencja">
   <div class="karta-naglowek"><h2 id="naglowek-ewidencja"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Ewidencja</h2></div>
   {{ tabela(kolumny, wiersze, "Brak środków trwałych w ewidencji — użyj „Przyjmij środek trwały”, żeby dodać pierwszy.", "ewidencja") }}
   {% if wybor %}
   <nav class="segmenty wybor-roku" aria-label="Składnik">
-    {% for s in wybor %}<a href="?id={{ s.id }}"{% if wybrany and wybrany.id == s.id %} aria-current="page" class="aktywna"{% endif %}>{{ s.etykieta }}</a>{% endfor %}
+    {% for s in wybor %}<a href="/srodki-trwale?id={{ s.id }}"{% if wybrany and wybrany.id == s.id %} aria-current="page" class="aktywna"{% endif %}>{{ s.etykieta }}</a>{% endfor %}
   </nav>
   {% endif %}
 </section>
@@ -31,6 +32,7 @@
   <section aria-labelledby="naglowek-odpis">
     <div class="karta-naglowek"><h2 id="naglowek-odpis">Zaksięguj odpis</h2></div>
     <p>Odpis miesięczny: <strong class="kwota-duza">{{ wybrany.odpis_miesieczny }}</strong></p>
+    {% if wybrany.pokaz_naped_samochodu %}
     <h3>Samochód osobowy (KŚT 741): napęd i emisja CO2</h3>
     <p class="przypis">Limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT zależy od napędu i emisji silnika spalinowego. Bez tych danych odpis od samochodu nie zostanie zaksięgowany.</p>
     <form method="post" action="/srodki-trwale/samochod">
@@ -39,6 +41,7 @@
       <input type="hidden" name="id" value="{{ wybrany.id }}">
       <label for="samochod-naped">Rodzaj napędu</label>
       <select id="samochod-naped" name="naped" required>
+        <option value="" selected disabled>wybierz napęd</option>
         <option value="spalinowy">spalinowy</option>
         <option value="elektryczny">elektryczny</option>
         <option value="wodorowy">wodorowy</option>
@@ -47,6 +50,7 @@
       <input type="text" id="samochod-co2" name="emisja_co2" inputmode="numeric" placeholder="np. 120" autocomplete="off">
       <button type="submit">Zapisz dane samochodu</button>
     </form>
+    {% endif %}
     <form method="post" action="/srodki-trwale/odpis" class="nieodwracalne">
       <h3>Odpis jest wpisem w księdze</h3>
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -57,6 +61,18 @@
       <label for="potwierdzenie-odpisu">Aby potwierdzić, wpisz: <code>ODPIS</code> i miesiąc, np. <code>ODPIS 2026-09</code></label>
       <input type="text" id="potwierdzenie-odpisu" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
       <button type="submit" class="nieodwracalny">Zaksięguj odpis</button>
+    </form>
+    <form method="post" action="/srodki-trwale/odpis-storno" class="nieodwracalne">
+      <h3>Storno odpisu KPiR</h3>
+      <p>Ujemny wpis w kolumnie 15 za wskazany miesiąc równoważy wpis odpisu, a odpis znika z planu. Potrzebne np. wtedy, gdy odpis wprowadzono za przyszły miesiąc.</p>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_storna_odpisu }}">
+      <input type="hidden" name="id" value="{{ wybrany.id }}">
+      <label for="miesiac-storna">Miesiąc odpisu (RRRR-MM)</label>
+      <input type="text" id="miesiac-storna" name="miesiac" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM" required autocomplete="off">
+      <label for="potwierdzenie-storna">Aby potwierdzić, wpisz: <code>STORNO</code> i miesiąc, np. <code>STORNO 2026-12</code></label>
+      <input type="text" id="potwierdzenie-storna" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="nieodwracalny">Stornuj odpis</button>
     </form>
   </section>
 </div>
@@ -76,7 +92,7 @@
     <input type="date" id="data_zbycia" name="data_zbycia" required>
     <fieldset class="pole wybor-segmenty"><legend>Przyczyna</legend>
       <div class="segmenty-radio">
-        {% for p in przyczyny %}<label><input type="radio" name="przyczyna" value="{{ p.kod }}"{% if loop.first %} checked{% endif %}><span>{{ p.opis }}</span></label>{% endfor %}
+        {% for p in przyczyny %}<label><input type="radio" name="przyczyna" value="{{ p.kod }}" required><span>{{ p.opis }}</span></label>{% endfor %}
       </div>
     </fieldset>
     <label for="powod-innego">Powód przy przyczynie „inne”</label>
@@ -92,7 +108,7 @@
       {% for w in wpisy_faktur %}<option value="{{ w.id }}">{{ w.etykieta }}</option>{% endfor %}
     </select>
     <label for="przychod">Przychód ze zbycia (przy fakturze z listy: część wpisu przypadająca na składnik, 0,00 = cały wpis)</label>
-    <input type="text" id="przychod" name="przychod" value="0,00" inputmode="decimal" required autocomplete="off">
+    <input type="text" id="przychod" name="przychod" placeholder="0,00" inputmode="decimal" required autocomplete="off">
     <label for="potwierdzenie-zbycia">Aby potwierdzić, wpisz: <code>{{ wybrany.fraza_zbycia }}</code></label>
     <input type="text" id="potwierdzenie-zbycia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Zbądź składnik</button>
@@ -144,6 +160,8 @@
     <input type="date" id="data_nabycia" name="data_nabycia"></p>
     <p class="pole"><label for="dokument_przyjecia">Dokument przyjęcia (opcjonalnie)</label>
     <input type="text" id="dokument_przyjecia" name="dokument_przyjecia" autocomplete="off"></p>
+    <p class="pole"><label for="wydatki_nabycia">Wydatki na nabycie, zł (opcjonalnie; 0,00 dla darowizny). Wykaz bez nich odmawia</label>
+    <input type="text" id="wydatki_nabycia" name="wydatki_nabycia" inputmode="decimal" autocomplete="off"></p>
     <button type="submit">Zapisz</button>
   </form>
 </section>
@@ -159,9 +177,13 @@
     {{ pole("data_przyjecia", "Data przyjęcia", typ="date") }}
     {{ pole("wartosc_poczatkowa", "Wartość początkowa", tryb="decimal") }}
     {{ pole("stawka", "Stawka amortyzacji roczna (%), puste = z Wykazu stawek", wymagane=False, tryb="decimal") }}
+    {{ wybor_pola("rodzaj_skladnika", "Rodzaj składnika (WNiP: wartość niematerialna i prawna)", rodzaje_przyjecia, wybrana="") }}
+    {{ wybor_pola("rodzaj_wnip", "Rodzaj WNiP (art. 22m ustawy o PIT; wymagany przy WNiP)", rodzaje_wnip, wybrana="") }}
     {{ wybor_pola("metoda", "Metoda amortyzacji", [("liniowa", "liniowa (art. 22i)"), ("degresywna", "degresywna (art. 22k ust. 1)"), ("jednorazowa", "jednorazowa (art. 22k ust. 7)")], wybrana="liniowa") }}
+    {{ wybor_pola("rodzaj_stawki", "Rodzaj stawki podanej wprost (obniżona albo indywidualna)", [("", "bez podanego rodzaju (stawka z Wykazu)"), ("obnizona", "obniżona (art. 22i ust. 5)"), ("indywidualna", "indywidualna (art. 22j)")], wybrana="") }}
     {{ wybor_pola("kategoria_samochodu", "Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4)", limity_samochodu, wymagane=False, pusta="nie dotyczy (nie samochód osobowy)", radio_do=0) }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="uzywany" value="1"> Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)</label></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_niemieszkalny" value="1"> Budynek albo lokal (grupa 1 KŚT): potwierdzam, że nie jest mieszkalny (art. 22c pkt 2)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_uprawnienie_jednorazowe" value="1"> Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7): rozpoczęcie działalności albo mały podatnik</label></p>
     {{ wybor_faktury("faktura_zakupu", "Faktura zakupu, z której wynika (opcjonalnie)", faktury, wymagane=False, pusta="— brak (środek bez faktury w programie) —", radio_do=0) }}
     <button type="submit">Przyjmij do ewidencji</button>
@@ -181,6 +203,7 @@
 </section>
 {% endif %}
 
+{% if pokaz_wyposazenie %}
 <section aria-labelledby="naglowek-wyposazenie">
   <div class="karta-naglowek"><h2 id="naglowek-wyposazenie">Ewidencja wyposażenia</h2></div>
   <p class="przytlumiony">Wyposażenie nie jest środkiem trwałym: ewidencja wg numeru porządkowego. Każde pole trzeba wpisać, program niczego nie podstawia.</p>
@@ -210,4 +233,5 @@
     <button type="submit">Dodaj wyposażenie</button>
   </form>
 </section>
+{% endif %}
 {% endblock %}

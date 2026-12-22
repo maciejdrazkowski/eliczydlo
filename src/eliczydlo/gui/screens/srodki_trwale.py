@@ -41,7 +41,7 @@ from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.kwoty import parsuj_procent
+from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_srodki_trwale import (
@@ -65,6 +65,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir.srodki_trwale import opis_zapisu_zbycia
 from eliczydlo.uslugi.kpir import WynikZbyciaSkladnika
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
@@ -75,6 +76,7 @@ _POL_LISTA_FAKTUR = "srodki_trwale_faktury_do_przyjecia"
 _POL_NIE_SRODEK = "srodki_trwale_nie_srodek"
 _POL_LISTA_DO_NIE_SRODEK = "srodki_trwale_lista_do_nie_srodek"
 _POL_ZAKSIEGUJ_ODPIS = "srodki_trwale_zaksieguj_odpis"
+_POL_STORNUJ_ODPIS = "srodki_trwale_stornuj_odpis"
 _POL_ZBADZ = "srodki_trwale_zbadz"
 _POL_LISTA_WPISOW_ZBYCIA = "srodki_trwale_wpisy_faktur_do_zbycia"
 _POL_JPK_ST = "srodki_trwale_jpk_st"
@@ -132,6 +134,7 @@ _SZEROKOSC_KOLUMNY: dict[int, int] = {
     6: 105,  # Odpis miesięczny
     7: 115,  # Dotychczasowe odpisy
     8: 115,  # Wartość netto
+    9: 115,  # Zbycie
 }
 
 
@@ -196,8 +199,12 @@ class EkranSrodkiTrwale(QWidget):
             "Ewidencja wyposażenia: lista pozycji i dopisanie nowej. Każde pole wpisuje się ęręcznie."
         )
         self._przycisk_wyposazenie.clicked.connect(self._otworz_wyposazenie)
+        # Ewidencja wyposażenia towarzyszy KPiR: spółka na księgach handlowych przycisku nie widzi.
+        self._przycisk_wyposazenie.setVisible(not prowadzi_ksiegi_handlowe(self._cfg))
         self._przycisk_zaksieguj = QPushButton("Zaksięguj odpis")
         self._przycisk_zaksieguj.setEnabled(False)
+        self._przycisk_storno = QPushButton("Storno odpisu…")
+        self._przycisk_storno.setEnabled(False)
         self._przycisk_stawka = QPushButton("Stawka na rok…")
         self._przycisk_stawka.setEnabled(False)
         self._przycisk_zbadz = QPushButton("Zbądź składnik…")
@@ -220,6 +227,7 @@ class EkranSrodkiTrwale(QWidget):
         pasek.addWidget(self._przycisk_przyjmij)
         pasek.addWidget(self._przycisk_plan)
         pasek.addWidget(self._przycisk_zaksieguj)
+        pasek.addWidget(self._przycisk_storno)
         pasek.addWidget(self._przycisk_stawka)
         pasek.addWidget(self._przycisk_zbadz)
         pasek.addWidget(self._przycisk_samochod)
@@ -264,6 +272,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_przyjmij.clicked.connect(self._przyjmij_srodek)
         self._przycisk_plan.clicked.connect(self._pokaz_plan)
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj_odpis)
+        self._przycisk_storno.clicked.connect(self._stornuj_odpis)
         self._przycisk_stawka.clicked.connect(self._zmien_stawke)
         self._przycisk_zbadz.clicked.connect(self._zbadz_skladnik)
         self._przycisk_samochod.clicked.connect(self._ustaw_dane_samochodu)
@@ -283,7 +292,9 @@ class EkranSrodkiTrwale(QWidget):
         router.zarejestruj(_POL_PLAN, self._blad)
         router.zarejestruj(_POL_PRZYJMIJ, self._blad)
         router.zarejestruj(_POL_LISTA_FAKTUR, self._blad)
+        router.zarejestruj(_POL_LISTA_DO_NIE_SRODEK, self._blad)
         router.zarejestruj(_POL_NIE_SRODEK, self._blad)
+        router.zarejestruj(_POL_LISTA_WPISOW_ZBYCIA, self._blad)
         router.zarejestruj(_POL_ZAKSIEGUJ_ODPIS, self._blad)
         router.zarejestruj(_POL_ZBADZ, self._blad)
         router.zarejestruj(_POL_JPK_ST, self._blad)
@@ -304,6 +315,7 @@ class EkranSrodkiTrwale(QWidget):
         wiersz = self._zaznaczony_wiersz()
         self._przycisk_plan.setEnabled(wiersz is not None)
         self._przycisk_zaksieguj.setEnabled(wiersz is not None)
+        self._przycisk_storno.setEnabled(wiersz is not None)
         self._przycisk_stawka.setEnabled(wiersz is not None)
         self._przycisk_samochod.setEnabled(wiersz is not None)
         # „Zbądź" wyłączony Z POWODEM, gdy składnik jest już zbyty —
@@ -436,8 +448,7 @@ class EkranSrodkiTrwale(QWidget):
         QMessageBox.information(
             self,
             "Składnik zbyty",
-            f"Zbycie zapisane (kpir_wpis id={wynik.zbycie.kpir_wpis_id}). "
-            "Wyeksportowano: " + self._opis_plikow(wynik.eksport),
+            opis_zapisu_zbycia(wynik.zbycie) + " Wyeksportowano: " + self._opis_plikow(wynik.eksport),
         )
 
     def _pokaz_wynik_jpk_st(self, eksport: list[Path]) -> None:
@@ -462,6 +473,9 @@ class EkranSrodkiTrwale(QWidget):
             _POL_PLAN,
             _POL_PRZYJMIJ,
             _POL_ZAKSIEGUJ_ODPIS,
+            _POL_LISTA_FAKTUR,
+            _POL_NIE_SRODEK,
+            _POL_LISTA_DO_NIE_SRODEK,
             _POL_LISTA_WPISOW_ZBYCIA,
             _POL_ZBADZ,
             _POL_JPK_ST,
@@ -477,6 +491,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_przyjmij.setEnabled(not zajety)
         self._przycisk_plan.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_zaksieguj.setEnabled(not zajety and wiersz_zaznaczony)
+        self._przycisk_storno.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_stawka.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_zbadz.setEnabled(
             not zajety and wiersz is not None and wiersz.data_zbycia is None
@@ -565,11 +580,15 @@ class EkranSrodkiTrwale(QWidget):
             data_przyjecia=dialog.data_przyjecia(),
             wartosc_poczatkowa=wartosc,
             stawka_amortyzacji_roczna=stawka,
+            rodzaj_stawki=dialog.rodzaj_stawki(),
+            rodzaj_skladnika=dialog.rodzaj_skladnika(),
+            rodzaj_wnip=dialog.rodzaj_wnip(),
             faktura_zakupu_id=dialog.faktura_zakupu_id(),
             metoda=dialog.metoda(),
             kategoria_samochodu=dialog.kategoria_samochodu(),
             uzywany=dialog.uzywany(),
             uprawnienie_jednorazowe=dialog.uprawnienie_jednorazowe(),
+            potwierdzam_niemieszkalny=dialog.potwierdzam_niemieszkalny(),
         )
 
     def _otworz_wyposazenie(self) -> None:
@@ -608,6 +627,28 @@ class EkranSrodkiTrwale(QWidget):
                 f"Zaksięgowanie odpisu amortyzacyjnego środka (id {wiersz.id}) "
                 f"za {dialog.miesiac()}"
             ),
+        )
+
+    def _stornuj_odpis(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        miesiac, ok = QInputDialog.getText(self, "Storno odpisu", "Miesiąc odpisu do storna (RRRR-MM)")
+        if not ok:
+            return
+        miesiac = miesiac.strip()
+        if not miesiac:
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
+            return
+
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STORNUJ_ODPIS,
+            polecenia.stornuj_odpis,
+            wiersz.id,
+            miesiac,
+            opis=f"Storno odpisu amortyzacyjnego środka (id {wiersz.id}) za {miesiac}",
         )
 
     def _ustaw_dane_samochodu(self) -> None:
@@ -689,6 +730,9 @@ class EkranSrodkiTrwale(QWidget):
         dialog = ZbadzSkladnikDialog(wiersz, wpisy_faktur, parent=self)
         if dialog.exec() != ZbadzSkladnikDialog.DialogCode.Accepted:
             return
+        if not dialog.przyczyna():
+            QMessageBox.warning(self, "Brak danych", "Wybierz przyczynę zbycia.")
+            return
         if not dialog.dokument():
             QMessageBox.warning(self, "Brak danych", "Podaj dokument zbycia.")
             return
@@ -735,7 +779,13 @@ class EkranSrodkiTrwale(QWidget):
                 )
                 return
 
-        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None:
+        try:
+            wydatki = parsuj_kwote(dialog.wydatki_nabycia_tekst()) if dialog.wydatki_nabycia_tekst() else None
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowa wartość", str(e))
+            return
+
+        if rodzaj is None and sposob is None and dokument is None and data_nabycia is None and wydatki is None:
             QMessageBox.warning(
                 self, "Brak danych", "Wypełnij choć jedno pole do uzupełnienia."
             )
@@ -752,5 +802,6 @@ class EkranSrodkiTrwale(QWidget):
             data_nabycia=data_nabycia,
             sposob_nabycia=sposob,
             dokument_przyjecia=dokument,
-            opis=f"Uzupełnienie metadanych JPK_ST środka (id {wiersz.id}): {wiersz.nazwa}.",
+            wydatki_nabycia=wydatki,
+            opis=f"Uzupełnienie kartoteki środka (id {wiersz.id}): {wiersz.nazwa}.",
         )

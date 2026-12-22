@@ -104,6 +104,7 @@ os.environ["ELICZYDLO_REJESTR"] = str(PIASKOWNICA / "podmioty.toml")
 
 # Import bez kropki, jak `_zrzuty_stany` niżej (patrz komentarz przy nim).
 import _zrzuty_dane  # noqa: E402
+import _zrzuty_sprzatanie  # noqa: E402
 
 
 def _przygotuj_piaskownice() -> None:
@@ -328,22 +329,41 @@ def _zrzut_stanu(okno, klucz: str, przyrostek: str) -> None:
     _zrzut(okno, f"ekran-{numer:02d}-{bezpieczna}--{przyrostek}")
 
 
+#: Przedrostki i nazwy okien, które ten skrypt zapisuje (patrz `_zrzut`). Sprzątanie kasuje
+#: wyłącznie te nazwy, nigdy inne PNG w katalogu wyjściowym: argument wiersza poleceń może
+#: wskazywać `docs/zrzuty` albo katalog z prywatnymi zdjęciami. Zmiana nazwy zrzutu wymaga
+#: zmiany tutaj.
+_PRZEDROSTKI_ZRZUTOW = ("ekran-", "powloka-status-")
+_NAZWY_OKIEN = frozenset(
+    {
+        "okno-01-kreator-faktury-pusty",
+        "okno-02-kreator-faktury-wypelniony",
+        "okno-02b-kreator-faktury-pozycje",
+        "okno-03-potwierdzenie-wysylki-ksef",
+        "okno-04-stop-art-9a",
+        "okno-05-przyjmij-srodek-trwaly",
+        "okno-06-plan-odpisow",
+        "okno-07-zaksieguj-odpis",
+        "okno-08-pobierz-z-ksef",
+        "okno-09-zaksieguj-zakup",
+        "okno-10-ekran-awaryjny",
+    }
+)
+
+
 def _wyczysc_nieaktualne(nazwy_z_biegu: list[str]) -> None:
-    """Usuwa z `WYJSCIE` każdy `*.png`, którego TEN bieg NIE zapisał —
+    """Usuwa z `WYJSCIE` zrzuty tego skryptu, których TEN bieg NIE zapisał —
     duch po zmienionej nazwie ekranu (patrz docstring modułu, sekcja
     „Duchy po zmianie nazw ekranów”). WOŁANE WYŁĄCZNIE przez wołającego,
     który już sprawdził `_SUKCES` — ta funkcja sama tego nie sprawdza,
     żeby nie być dwoma miejscami decydującymi o tym samym."""
-    aktualne = set(nazwy_z_biegu)
-    usuniete = [
-        plik for plik in sorted(WYJSCIE.glob("*.png")) if plik.name not in aktualne
-    ]
-    for plik in usuniete:
-        plik.unlink()
+    usuniete = _zrzuty_sprzatanie.usun_nieaktualne(
+        WYJSCIE, nazwy_z_biegu, _PRZEDROSTKI_ZRZUTOW, _NAZWY_OKIEN
+    )
     if usuniete:
         print(f"\nUsunięto {len(usuniete)} nieaktualnych zrzutów (duchy sprzed zmiany nazw):")
-        for plik in usuniete:
-            print("  -", plik.name)
+        for nazwa in usuniete:
+            print("  -", nazwa)
 
 
 def _znajdz(okno, nazwa_klasy: str):
@@ -618,7 +638,7 @@ def _dialogi() -> None:
     # (to jest jeden z dziewięciu błędów, które `scripts/` miał,
     # zanim wszedł pod bramkę).
     dialog: QDialog = PotwierdzenieWysylkiDialog(
-        nazwa_klienta, nip_klienta, sumy, "test", okno
+        nazwa_klienta, nip_klienta, sumy, "test", okno, tryb="online"
     )
     # Domyślny rozmiar okna przewija treść ramki z podsumowaniem; na zrzucie
     # ma być widać ją całą.

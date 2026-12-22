@@ -10,6 +10,7 @@ usunięcie odmowy dla pustej daty końca (zwrot `None` zamiast ValueError)
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -209,6 +210,36 @@ def test_dodaj_ulge_zapisuje_wiersz(klient, konto, csrf_sesji, ustawienia):
     assert liczba_dziennika(ustawienia, "ulga_skladkowa_zapisana") == 1
 
 
+@pokrywa_mutacje("usun_ulge_skladkowa")
+def test_usun_ulge_usuwa_wiersz_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """C064#9 / C065#9: strona usuwa błędny wpis ulgi. Ulga od 1.01.2026 do 30.06.2026 nie pokrywa miesiąca rozliczonego,
+    więc bez potwierdzenia korekty DRA zmiana nie jest potrzebna. Wiersz znika, dziennik ma jedno usunięcie."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres),
+            "rodzaj": "ulga_na_start",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "podstawa_prawna": "art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+            "byly_pracodawca": "nie",
+        },
+    )
+    ulga = wiersze(ustawienia, "SELECT id FROM ulga_skladkowa")[0][0]
+    odp = klient.post(
+        f"{URL}/ulga-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ud", "ulga_id": str(ulga)},
+    )
+    assert "Usunięto ulgę składkową" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM ulga_skladkowa") == []
+    assert liczba_dziennika(ustawienia, "ulga_skladkowa_usunieta") == 1
+
+
 def test_dodaj_ulge_bez_odpowiedzi_o_pracodawce_odmawia(klient, konto, csrf_sesji, ustawienia):
     _osoba(klient, csrf_sesji)
     _okres(klient, csrf_sesji, _id_osoby(ustawienia))
@@ -371,6 +402,14 @@ def test_pracownik_ma_etykiete_osoby_zglaszanej_przez_platnika(klient, konto, cs
     assert "<span>Pracownik</span>" not in odp.text
 
 
+def test_rola_osoby_bez_wyboru_nie_jest_zaznaczona_z_gory(klient, konto, csrf_sesji):
+    """C252#2: przełącznik roli nie zaznacza pierwszej opcji sam. Zaznaczona „Właściciel” przy dodawaniu
+    zleceniobiorcy zakłada drugiego właściciela i psuje DRA, więc wybór musi być świadomy."""
+    radia = re.findall(r'<input type="radio" name="rola"[^>]*>', klient.get(URL).text)
+    assert len(radia) >= 2
+    assert not any(" checked" in radio for radio in radia)
+
+
 @pokrywa_mutacje("zamknij_okres_ubezpieczenia")
 def test_zamknij_okres_zapisuje_date_konca_i_dziennik(klient, konto, csrf_sesji, ustawienia):
     """C067#1: okres, który trwa, da się zamknąć (ustanie obowiązku), a drugie zamknięcie to odmowa."""
@@ -470,3 +509,40 @@ def test_podstawa_mzp_na_rok_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesj
     poprawka = klient.post(f"{URL}/mzp", data={**dane, "kwota": "4100.00", "token_operacji": TOKEN + "m2"})
     assert "Zapisano podstawę" in poprawka.text
     assert wiersze(ustawienia, "SELECT kwota FROM podstawa_mzp_roku") == [("4100.00",)]
+
+
+def test_strona_pokazuje_ulge_i_usuwa_ja_z_bazy(klient, konto, csrf_sesji, ustawienia):
+    """Strona z ulgą w tabeli: lista „Usuń ulgę" niesie numer każdej ulgi (`UlgaSkladkowa.id`).
+    Bez numeru w widoku GET profili rzuca AttributeError, więc strona się nie wyświetla i ulga
+    nie da się usunąć."""
+    _osoba(klient, csrf_sesji)
+    _okres(klient, csrf_sesji, _id_osoby(ustawienia))
+    okres = _id_okresu(ustawienia)
+    dodanie = klient.post(
+        f"{URL}/ulga",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "u",
+            "okres_id": str(okres),
+            "rodzaj": "ulga_na_start",
+            "obowiazuje_od": "2026-01-01",
+            "obowiazuje_do": "2026-06-30",
+            "podstawa_prawna": "art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
+            "byly_pracodawca": "nie",
+        },
+    )
+    assert "Zapisano ulgę składkową" in dodanie.text, dodanie.text
+    ulga = wiersze(ustawienia, "SELECT id FROM ulga_skladkowa")[0][0]
+
+    strona = klient.get(URL)
+    assert strona.status_code == 200
+    assert f"nr {ulga}: ulga_na_start, od 2026-01-01, do 2026-06-30" in strona.text
+
+    odp = klient.post(
+        f"{URL}/ulga-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ud", "ulga_id": str(ulga)},
+    )
+    assert "Usunięto ulgę składkową" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT id FROM ulga_skladkowa") == []
+    assert liczba_dziennika(ustawienia, "ulga_skladkowa_usunieta") == 1
+    assert f"nr {ulga}: ulga_na_start" not in klient.get(URL).text

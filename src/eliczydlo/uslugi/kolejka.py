@@ -169,6 +169,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "termin": "str?",
         "gtu": "str?",
         "tp": "bool?",
+        "potwierdzono_9a": "bool?",
         "tryb": "str?",
     },
     # Korekta FV, ZAL i ROZ (`koryguj_fakture_z_formularza`): pozycje jako `LP:NETTO`, kwota
@@ -415,6 +416,20 @@ def _po_id(conn: sqlite3.Connection, zadanie_id: int) -> Zadanie:
     return _zadanie(wiersz)
 
 
+def _skutek_zadania(zadanie: Zadanie) -> str:
+    """Co zadanie zrobiło przy poprzednim tokenie. Po błędzie program nie wie, czy zanim padło, coś już
+    zapisało (np. zarezerwowało numer), więc nie wydaje drugiego zadania pod tym tokenem: sprawdza to człowiek."""
+    if zadanie.stan == "blad":
+        opis = (zadanie.wynik or {}).get("blad", "")
+        return (
+            f"Zadanie zakończyło się błędem: {opis} Program nie wie, czy zanim padło, coś już zapisało, "
+            "więc tym samym tokenem nie wysyła drugiego zadania. Sprawdź listę i odśwież stronę, zanim ponowisz."
+        )
+    if zadanie.stan == "zakonczone":
+        return "Zadanie zostało już wykonane. Odśwież stronę, żeby wysłać nową operację."
+    return "Zadanie wciąż trwa albo się przerwało. Odśwież stronę i sprawdź skutek, zanim ponowisz."
+
+
 def zlec(
     conn: sqlite3.Connection,
     token_operacji: str,
@@ -448,7 +463,8 @@ def zlec(
             if istniejace.rodzaj != rodzaj or _json(istniejace.parametry) != parametry_json:
                 raise KolejkaError(
                     f"Token operacji użyty już dla zadania nr {istniejace.id} "
-                    f"({istniejace.rodzaj}) z innymi danymi.", kod="kolejka.konflikt_tokenu"
+                    f"({istniejace.rodzaj}) z innymi danymi. {_skutek_zadania(istniejace)}",
+                    kod="kolejka.konflikt_tokenu",
                 )
             return istniejace
         kursor = conn.execute(

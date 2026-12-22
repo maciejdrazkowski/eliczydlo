@@ -154,6 +154,15 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     for nabycie in rv_nabycie.wiersze_okresu(conn, okres):
         # Migracja 0167 wymusza kod kraju dla WNT, więc warunek nie gubi wierszy.
         if nabycie.rodzaj == "WNT" and nabycie.kod_kraju_tin is not None:
+            # Numer spoza XSD (np. sprzed kontroli przy zapisie) blokuje cały plik, więc odmawiamy z id wiersza.
+            if not rv_nabycie.nr_vat_ue_poprawny(nabycie.nr_kontrahenta):
+                raise VatUeError(
+                    f"WNT z faktury {nabycie.dowod} (id={nabycie.id}) ma numer dostawcy "
+                    f"{nabycie.nr_kontrahenta!r}, którego informacja VAT-UE nie przyjmie (do 12 znaków: litery, "
+                    "cyfry, + i *). Popraw numer albo usuń to nabycie: rejestr-vat nabycie-usun --id "
+                    f"{nabycie.id}.",
+                    kod="vat_ue.wnt_zly_numer",
+                )
             _dodaj(
                 sumy,
                 (GRUPA_WNT, nabycie.kod_kraju_tin, nabycie.nr_kontrahenta, FLAGA_ZWYKLA),
@@ -164,7 +173,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     # kraju, WNT (art. 11 ust. 1) grupa 2. Numer z prefiksem kraju; w kluczu bez prefiksu.
     for p in conn.execute(
         "SELECT rodzaj, kraj, nr_vat_ue, k_21, k_23 FROM rejestr_vat_przemieszczenie "
-        "WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') ORDER BY id",
+        "WHERE okres = ? AND rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL ORDER BY id",
         (okres,),
     ).fetchall():
         rodzaj, kraj, nr_vat, k_21, k_23 = p
@@ -177,7 +186,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     # Wysyłka do magazynu call-off (art. 13h, grupa 4) nie ma kwoty: klucz dostaje wartość 1 jako
     # znacznik obecności. Okres to miesiąc wysyłki.
     for kraj, nr_nabywcy in conn.execute(
-        "SELECT kraj, nr_vat_nabywcy FROM rejestr_vat_call_off WHERE substr(data_wysylki, 1, 7) = ? ORDER BY id",
+        "SELECT kraj, nr_vat_nabywcy FROM rejestr_vat_call_off WHERE substr(data_wysylki, 1, 7) = ? AND anulowany_powod IS NULL ORDER BY id",
         (okres,),
     ).fetchall():
         _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_ZWYKLA), Decimal(1))
@@ -188,7 +197,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     for kraj, nr_nabywcy in conn.execute(
         "SELECT c.kraj, c.nr_vat_nabywcy FROM rejestr_vat_call_off_zdarzenie z "
         "JOIN rejestr_vat_call_off c ON c.id = z.call_off_id "
-        "WHERE z.rodzaj = 'powrot' AND substr(z.data, 1, 7) = ? ORDER BY z.id",
+        "WHERE z.rodzaj = 'powrot' AND substr(z.data, 1, 7) = ? AND z.anulowany_powod IS NULL AND c.anulowany_powod IS NULL ORDER BY z.id",
         (okres,),
     ).fetchall():
         _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT), Decimal(1))

@@ -51,8 +51,8 @@ razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapis
 ## Korekta kosztu zakupu z KSeF (art. 22 ust. 7c i 7d ustawy o PIT)
 
 Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wchodzi do KPiR
-w miesiącu, w którym ją otrzymano: dzień przyjęcia w KSeF, liczony w dniu polskim,
-to ten sam okres, który rejestr VAT bierze do prawa do odliczenia. Inny miesiąc
+w miesiącu, w którym ją otrzymano: dzień nadania numeru KSeF, liczony w dniu polskim,
+to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na ust. 3 ustawy o VAT). Inny miesiąc
 jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`. Wpis korekty ma rok
 miesiąca otrzymania, nie rok jej wystawienia.
 
@@ -149,6 +149,8 @@ Skutki w KPiR:
 - `python -m eliczydlo dzialalnosc wykaz` wypisuje wykaz składników majątku na dzień zakończenia
   (art. 24 ust. 3a ustawy o PIT) jako CSV z nagłówkiem. Czysty odczyt. Tylko JDG. Składnik bez daty
   nabycia odmawia całego wykazu (`kpir.wykaz_brak_daty_nabycia`), bo data przyjęcia nie jest datą nabycia.
+  Wydatki na nabycie to osobna dana (`srodki-trwale uzupelnij --wydatki-nabycia`, 0 dla darowizny), nie wartość
+  początkowa; składnik bez nich odmawia wykazu (`kpir.wykaz_brak_wydatkow_nabycia`).
 
 ## Przekształcenie JDG w spółkę (`przeksztalcenie`)
 

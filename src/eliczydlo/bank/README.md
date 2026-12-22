@@ -220,13 +220,15 @@ Propozycja niczego nie księguje.
   roczne: płatność z nich nie daje rodzaju wpłaty (okres `26R` też nie).
   `PIT` z okresem miesięcznym (`PIT 26M11`) to zaliczka przy skali, tak jak `PPL`
   przy podatku liniowym; goły `PIT` bez okresu i goły `CIT` to płatność z decyzji.
-  Okres kwartalny (`26K03` albo `26K3`) czytany jest z symbolem VAT i z `PPE`
-  (zaliczka ryczałtu za kwartał). Wpłata kwartału VAT jest jedyną wpłatą kwartału:
-  ewidencja dostaje miesiąc 3 kwartału (art. 103 ust. 2 ustawy o VAT), zaliczka
-  ryczałtu też. Z zaliczkami PIT/CIT okres kwartalny nie wnosi rodzaju wpłaty. `PIT-4R` i `CIT 6R` to inne formularze.
-- ZUS: przelew może obejmować kilka składek, więc zatwierdzenie wymaga kwoty
-  składki zdrowotnej z tego przelewu (bez wartości domyślnej, dodatniej, nie większej
-  od przelewu) i okresu podanego przy zatwierdzeniu. Tytuł ZUS nie daje okresu.
+  Okres kwartalny (`26K03` albo `26K3`) czytany jest z symbolem VAT, z `PPL` i `PIT`
+  (kwartalna zaliczka PIT) oraz z `PPE` (zaliczka ryczałtu za kwartał). Wpłata kwartału
+  VAT jest jedyną wpłatą kwartału: ewidencja dostaje miesiąc 3 kwartału (art. 103 ust. 2
+  ustawy o VAT), zaliczka PIT i ryczałtu też. Z zaliczką CIT okres kwartalny nie wnosi
+  rodzaju wpłaty. `PIT-4R` i `CIT 6R` to inne formularze.
+- ZUS: rodzaju składki nie daje tytuł. Zatwierdzenie wymaga rodzaju (JDG: składka zdrowotna,
+  składki społeczne właściciela albo składki płatnika DRA; spółka tylko składki płatnika DRA), kwoty
+  równej całemu przelewowi i okresu podanego przy zatwierdzeniu. Składki płatnika zapisuje
+  usługa ekranu DRA (`uslugi.place`). Tytuł ZUS nie daje okresu.
 - Prowizja: zatwierdzenie zapisuje tylko klasyfikację. Nie tworzy wpłaty ani wpisu
   w KPiR, dlatego pola okresu, rodzaju, daty i kwoty muszą być puste.
 - Wpłata: istniejąca niepowiązana wpłata o tym samym rodzaju, okresie, kwocie i dacie
@@ -244,7 +246,7 @@ parser przy imporcie. Niezgodny plik jest odrzucany w całości przed zapisem
 = zamknięcie poprzednika) nie odrzuca importu: rozjazd widać w skrzynce i na ekranie
 Bank. Rozstrzyga go użytkownik poleceniem
 `bank salda rozstrzygnij --wyciag ID --uzasadnienie TEXT`, które zapisuje decyzję dla
-PARY (wyciąg, poprzednik). Pozycje nie są przepinane, a nowy import tworzy nową parę.
+PARY (wyciąg, poprzednik). Pozycje nie są przepinane, a nowy import tworzy nową parę. Gdy poprzedni wyciąg nie ma salda zamknięcia (plik ucięty przed `:62F:`), para nie jest uznawana za zgodną: daje pozycję „nie da się sprawdzić” bez kwoty, z prośbą o pełny plik.
 
 ## Polecenia CLI
 
@@ -272,10 +274,13 @@ python -m eliczydlo kontrahenci do-zaplaty [--data RRRR-MM-DD]
 
 python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Jak wyżej, dla CSV (`bank.csv_import.parsuj`, profil
-    `PROFIL_DOMYSLNY`). `--rachunek` uzupełnia numer rachunku własnego,
-    bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
-    Kolejne profile dochodzą, gdy poznamy realny format banku — dziś
-    istnieje jeden, syntetyczny (patrz sekcja o formacie CSV wyżej).
+    `PROFIL_DOMYSLNY`, albo profil z sekcji `[bank_csv]` config.toml). `--rachunek` uzupełnia numer
+    rachunku własnego, bo eksporty z bankowości internetowej zwykle nie mają go w kolumnie.
+    Sekcja `[bank_csv]` nazywa kolumny własnego banku (klucze jak pola `ProfilCSV`, bez `nazwa`:
+    `kolumna_data_waluty`, `kolumna_opis` i jedna z `kolumna_kwota` albo para `kolumna_kwota_wplyw`
+    i `kolumna_kwota_wyplyw`; opcjonalnie `separator`, `format_daty`, `format_kwoty_przecinek`).
+    Nieznany klucz albo zły układ to odmowa z nazwą klucza (`bank.csv_profil`), a brak sekcji
+    oznacza profil domyślny. Okno i strona czytają ten sam config, więc działają tak samo.
     To samo robi okno Bank („Importuj wyciąg CSV…”) i strona Bank („Wgraj wyciąg CSV”):
     wszystkie trzy wołają jedną usługę (`uslugi.bank.importuj_csv_i_eksportuj`).
     Wyciąg MT940 ma ten sam układ: `bank import-mt940`, okno Bank („Importuj wyciąg MT940…”) i strona
@@ -323,8 +328,8 @@ python -m eliczydlo bank propozycje lista
     (`uslugi.bank.propozycje_wpisow`, czysty odczyt).
 
 python -m eliczydlo bank propozycje zatwierdz --pozycja ID [--okres RRRR-MM] [--rodzaj R] [--data YYYY-MM-DD] [--kwota-zdrowotnej KWOTA]
-    Zatwierdza propozycję: wpłata (podatek albo składka zdrowotna) albo
-    klasyfikacja prowizji. Składka ZUS wymaga `--kwota-zdrowotnej`. Wpłata
+    Zatwierdza propozycję: wpłata (podatek albo składka ZUS) albo
+    klasyfikacja prowizji. Przelew ZUS wymaga `--rodzaj` i `--kwota-zdrowotnej` równej przelewowi. Wpłata
     ręczna o tym samym rodzaju, kwocie, dacie i okresie zostaje dowiązana, nie
     dublowana. Odmowę `bank.wplata_bliska` daje wpłata tego samego rodzaju, która
     zgadza się kwotą i datą naraz przy innym okresie, albo ma ten sam okres i zgadza

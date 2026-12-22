@@ -66,6 +66,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, potwierdz_stawke_cit_testowo
 
 _START = date(2026, 1, 1)
@@ -112,7 +113,7 @@ def _zaloz(
 
 
 def _ustal_kartoteke(
-    podmiot: Podmiot, czestotliwosc: str, *, obowiazuje_od: date = _START
+    podmiot: Podmiot, czestotliwosc: str, *, obowiazuje_od: date = _START, status_podatnika: str = "maly"
 ) -> None:
     """Kartoteka podatkowa spółki — od warunek konieczny
     tego, żeby program w ogóle znał termin zaliczki CIT."""
@@ -120,7 +121,7 @@ def _ustal_kartoteke(
         podmiot.conn,
         kontekst=kontekst_testowy("kartoteka CIT", nip=podmiot.nip),
         obowiazuje_od=obowiazuje_od,
-        status_podatnika="maly",
+        status_podatnika=status_podatnika,  # type: ignore[arg-type]
         czestotliwosc_zaliczek=czestotliwosc,  # type: ignore[arg-type]
         podstawa="przychód roku poprzedniego poniżej limitu — uchwała nr 1",
     )
@@ -154,8 +155,7 @@ def spolka_bez_okresu(tmp_path: Path):
     podmiot.conn.close()
 
 
-@pytest.fixture
-def spolka_po_pierwszym_roku(tmp_path: Path):
+def _spolka_po_pierwszym_roku(tmp_path: Path, nazwa: str, status_podatnika: str):
     """Spółka w LUTYM 2026 z ZAKOŃCZONYM i ZAPIECZĘTOWANYM okresem 2025
     oraz otwartym 2026 — stan, w którym obowiązek złożenia CIT-8 i
     sporządzenia sprawozdania jest realny.
@@ -163,7 +163,7 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
     Ten podmiot istnieje przez: do terminy roczne
     liczyły się wyłącznie z okresu OTWARTEGO zawierającego dziś, więc
     znikały z ekranu dokładnie wtedy, gdy stawały się prawdziwe."""
-    podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-po-roku", NIP_TESTOWY_SPOLKA)
+    podmiot = _zaloz(tmp_path, "sp_zoo", nazwa, NIP_TESTOWY_SPOLKA)
     kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2025, 1, 1)
@@ -195,9 +195,19 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
     osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
-    _ustal_kartoteke(podmiot, "miesieczna", obowiazuje_od=date(2025, 1, 1))
+    _ustal_kartoteke(podmiot, "miesieczna", obowiazuje_od=date(2025, 1, 1), status_podatnika=status_podatnika)
     yield podmiot
     podmiot.conn.close()
+
+
+@pytest.fixture
+def spolka_po_pierwszym_roku(tmp_path: Path):
+    yield from _spolka_po_pierwszym_roku(tmp_path, "spolka-po-roku", "maly")
+
+
+@pytest.fixture
+def spolka_ryczalt_po_roku(tmp_path: Path):
+    yield from _spolka_po_pierwszym_roku(tmp_path, "spolka-ryczalt-po-roku", "ryczalt")
 
 
 @pytest.fixture
@@ -246,6 +256,17 @@ def jdg(tmp_path: Path):
 
 def _skrzynka(podmiot: Podmiot) -> uslugi_skrzynka.Skrzynka:
     return _skrzynka_w_dniu(podmiot, _DZISIAJ)
+
+
+def test_ryczalt_nie_ma_cit8_ani_zaliczek_cit_w_skrzynce(spolka_ryczalt_po_roku: Podmiot) -> None:
+    """Spółka na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT) rozlicza CIT poza programem: nie ma
+    jej CIT-8 za 2025 (termin 31.03.2026) ani zaliczek CIT. Przed poprawką termin CIT-8 wisiał na liście, a zaliczka
+    dawała zdanie o braku kolejnej zaliczki. Zostaje jeden brak z powodem."""
+    tytuly = [p.tytul for p in _skrzynka_w_dniu(spolka_ryczalt_po_roku, date(2026, 2, 10)).pozycje]
+
+    assert not [t for t in tytuly if t.startswith("CIT-8 za okres obrotowy")], tytuly
+    assert not [t for t in tytuly if t.startswith("Brak kolejnej zaliczki CIT")], tytuly
+    assert [t for t in tytuly if t.startswith("Ryczałt od dochodów spółek")], tytuly
 
 
 def _skrzynka_w_dniu(podmiot: Podmiot, dzisiaj: date) -> uslugi_skrzynka.Skrzynka:
@@ -645,6 +666,20 @@ def test_miesiac_spolki_z_dekretem_odsyla_do_rozliczenie_domknij(
     assert [p for p in po.pozycje if p.identyfikator.startswith("domkniecie:")] == []
 
 
+def test_domkniecie_miesiaca_poprzedniego_okresu_zostaje_po_zmianie_roku(
+    spolka: Podmiot,
+) -> None:
+    """Dekret z lipca 2026 w okresie obrotowym 2026, a skrzynka z 10.01.2027 bez jawnego okresu. Lipiec
+    jest gotowy i niedomknięty, więc ma stać w „Do zatwierdzenia”, mimo że bieżący miesiąc nie leży
+    już w tym okresie. Bez poprawki gałąź brała tylko okres z 1. dniem bieżącego miesiąca i lipiec znikał."""
+    _zaksieguj_dekret(spolka, date(2026, 7, 10))
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(spolka.cfg, spolka.conn, dzisiaj=date(2027, 1, 10))
+    assert "domkniecie:2026-07" in [p.identyfikator for p in skrzynka.pozycje], (
+        [p.identyfikator for p in skrzynka.pozycje],
+        skrzynka.bledy_zrodel,
+    )
+
+
 def _zaksieguj_dekret(podmiot: Podmiot, dzien: date) -> None:
     """Jeden zatwierdzony dekret — najkrótszy stan, w którym miesiąc
     ksiąg rachunkowych ma co domykać."""
@@ -765,15 +800,13 @@ def test_kryterium_odbioru_na_pliku_wyjscia(
         )
 
 
-def test_kalendarz_publikacji_nie_trafia_do_skrzynki_spolki(
+def test_kalendarz_publikacji_w_skrzynce_spolki_tylko_dla_plac(
     spolka: Podmiot, jdg: Podmiot, rejestr_do_konca_2027
 ) -> None:
-    """Kalendarz publikacji zasila klucze czytane tylko przez tor osoby
-    fizycznej, więc skrzynka spółki nie dostaje jego pozycji. Asercja na
-    JDG w tym samym dniu jest kontrolą: bez niej pusta lista u spółki
-    nie dowodziłaby bramki, tylko tego, że publikacja nie wypada w oknie.
-    Dzień 16.09.2027 jest po oknie rozporządzenia na 2027 r., a rejestr
-    fixtura nie zna 2028 r., więc JDG ma dokładnie jedną taką pozycję."""
+    """Lista płac spółki czyta minimalne wynagrodzenie, więc jego pozycja trafia do skrzynki
+    spółki tak samo jak do JDG. Obwieszczenie o kwocie zdrowotnej dotyczy osoby fizycznej, więc
+    spółka go nie dostaje. Dzień 16.09.2027 jest po oknie rozporządzenia na 2027 r., a rejestr
+    fixtura nie zna 2028 r., więc każdy tor ma dokładnie jedną taką pozycję."""
     rejestr_do_konca_2027()
     dzien = date(2027, 9, 16)
 
@@ -783,7 +816,9 @@ def test_kalendarz_publikacji_nie_trafia_do_skrzynki_spolki(
     assert [p.identyfikator for p in u_jdg.pozycje if p.zrodlo == "Kalendarz publikacji"] == [
         "monitoring:rozporzadzenie-minimalne-wynagrodzenie:2027"
     ], u_jdg.bledy_zrodel
-    assert [p for p in u_spolki.pozycje if p.zrodlo == "Kalendarz publikacji"] == []
+    assert [p.identyfikator for p in u_spolki.pozycje if p.zrodlo == "Kalendarz publikacji"] == [
+        "monitoring:rozporzadzenie-minimalne-wynagrodzenie:2027"
+    ], u_spolki.bledy_zrodel
     assert all(nazwa != "Kalendarz publikacji" for nazwa, _ in u_spolki.bledy_zrodel)
 
 
@@ -894,3 +929,180 @@ def test_zaliczka_za_grudzien_ma_termin_w_styczniu_nastepnego_roku(tmp_path: Pat
     # Po terminie zostaje pierwsza zaliczka nowego roku.
     nastepne = [t for t in _terminy(podmiot, date(2028, 1, 21)) if t.opis.startswith("Zaliczka CIT")]
     assert "2027-12" not in nastepne[0].opis
+
+
+def _pozycje_z_tytulem(podmiot: Podmiot, dzisiaj: date, poczatek: str) -> list[uslugi_skrzynka.PozycjaSkrzynki]:
+    return [p for p in _skrzynka_w_dniu(podmiot, dzisiaj).pozycje if p.tytul.startswith(poczatek)]
+
+
+def _sprzedaz_z_tp(conn: sqlite3.Connection, okres: str) -> None:
+    """Sprzedaż z nabywcą powiązanym (`rejestr_vat_sprzedaz.tp = 1`) w okresie `RRRR-MM`, tak jak
+    `test_terminarz_tpr._wstaw`: najpierw faktura, potem wiersz rejestru."""
+    rok = int(okres[:4])
+    numer = f"FV/{rok}/1"
+    fid = conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, seria, koryguje_fakture_id, typ_korekty) "
+        "VALUES (?, ?, 1, 'FV', NULL, NULL)",
+        (numer, rok),
+    ).lastrowid
+    conn.execute(
+        "INSERT INTO rejestr_vat_sprzedaz (okres, faktura_sprzedazy_id, nr_kontrahenta, nazwa_kontrahenta, "
+        "dowod_sprzedazy, data_wystawienia, tp) VALUES (?, ?, '1111111111', 'Nabywca', ?, ?, 1)",
+        (okres, fid, numer, f"{okres}-15"),
+    )
+
+
+def test_cit8_naprawa_nosi_rodzaj_i_okres_wprost(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """Termin CIT-8 za 2025 (31.03.2026) podpowiada odnotowanie z rodzajem `CIT-8` i okresem `2025`.
+
+    Przed poprawką rodzajem był TYTUŁ terminu („CIT-8 za okres obrotowy 2025 — złożenie…”), a okresu nie było,
+    więc rejestr nie rozpoznawał złożenia CIT-8 (`WARUNEK_CIT8` wymaga rodzaju `CIT8` i okresu `2025`).
+    Ręcznie: 31.03.2026 jest wtorkiem, bez przesunięcia."""
+    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 2, 10), "CIT-8 za okres obrotowy 2025")
+
+    assert [p.termin for p in pozycje] == [date(2026, 3, 31)]
+    assert pozycje[0].naprawa == (
+        "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj CIT-8 --okres 2025 --zlozono <data z potwierdzenia>"
+    )
+
+
+def test_zlozony_cit8_znika_z_skrzynki(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """Odnotowane złożenie CIT-8 za 2025 zdejmuje termin 31.03.2026 ze Skrzynki, zanim ten dzień minie.
+    Przed poprawką termin wisiał do 31.03 mimo złożenia."""
+    uslugi_zlozenia.odnotuj(
+        spolka_po_pierwszym_roku.conn,
+        kontekst=kontekst_testowy("odnotowanie CIT-8", nip=NIP_TESTOWY_SPOLKA),
+        kanal="inny",
+        rodzaj="CIT-8",
+        okres="2025",
+        zlozono="2026-03-20",
+    )
+
+    assert _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "CIT-8 za okres obrotowy 2025") == []
+
+
+def test_sprawozdanie_naprawa_nosi_rodzaj_i_okres(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """Termin sprawozdania za 2025 (31.03.2026) podaje rodzaj `Sprawozdanie finansowe` i okres `2025`.
+    Przed poprawką rodzajem był tytuł terminu z dopiskiem „— sporządzenie i podpisanie”."""
+    pozycje = _pozycje_z_tytulem(
+        spolka_po_pierwszym_roku, date(2026, 2, 10), "Sprawozdanie finansowe za okres obrotowy 2025"
+    )
+
+    assert [p.termin for p in pozycje] == [date(2026, 3, 31)]
+    assert pozycje[0].naprawa == (
+        "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj 'Sprawozdanie finansowe' --okres 2025 "
+        "--zlozono <data z potwierdzenia>"
+    )
+
+
+def test_cit8_i_sprawozdanie_za_2025_podaja_polecenie_eksportu(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """CIT-8 i e-Sprawozdanie za okres 1.01-31.12.2025 program wytwarza (`cit cit8 eksport --rok 2025`,
+    `ksiegi sprawozdanie xml --rok 2025`), więc zdanie pozycji podaje to polecenie, a nie to, że programu brak.
+    Przed poprawką oba zdania mówiły „Program nie wytwarza tego pliku”."""
+    cit8 = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 2, 10), "CIT-8 za okres obrotowy 2025")
+    sprawozdanie = _pozycje_z_tytulem(
+        spolka_po_pierwszym_roku, date(2026, 2, 10), "Sprawozdanie finansowe za okres obrotowy 2025"
+    )
+
+    assert len(cit8) == 1 and len(sprawozdanie) == 1
+    assert "`python -m eliczydlo cit cit8 eksport --rok 2025`" in cit8[0].zdanie
+    assert "Program nie wytwarza" not in cit8[0].zdanie
+    assert "`python -m eliczydlo ksiegi sprawozdanie xml --rok 2025`" in sprawozdanie[0].zdanie
+    assert "Program nie wytwarza" not in sprawozdanie[0].zdanie
+
+
+@pytest.mark.parametrize("rodzaj", ["Sprawozdanie finansowe", "e-Sprawozdanie KSH za 2025"])
+def test_zlozone_sprawozdanie_znika_z_skrzynki(spolka_po_pierwszym_roku: Podmiot, rodzaj: str) -> None:
+    """Złożenie sprawozdania za 2025 zdejmuje termin 31.03.2026. Ręczny rodzaj i e-Sprawozdanie z eksportu
+    ksiąg liczą się tak samo (`WARUNEK_SPRAWOZDANIE`)."""
+    uslugi_zlozenia.odnotuj(
+        spolka_po_pierwszym_roku.conn,
+        kontekst=kontekst_testowy("odnotowanie sprawozdania", nip=NIP_TESTOWY_SPOLKA),
+        kanal="inny",
+        rodzaj=rodzaj,
+        okres="2025",
+        zlozono="2026-03-20",
+    )
+
+    assert _pozycje_z_tytulem(
+        spolka_po_pierwszym_roku, date(2026, 3, 25), "Sprawozdanie finansowe za okres obrotowy 2025"
+    ) == []
+
+
+def test_tpr_naprawa_nosi_rodzaj_i_okres_i_znika_po_zlozeniu(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """Sprzedaż z TP w 2026 daje informację TPR z terminem 30.11.2027 (koniec 11. miesiąca po 31.12.2026,
+    wtorek, bez przesunięcia). Podpowiedź ma rodzaj `TPR` i okres `2026`. Odnotowane złożenie ją zdejmuje."""
+    _sprzedaz_z_tp(spolka_po_pierwszym_roku.conn, "2026-03")
+    pozycje = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy 2026")
+
+    assert [p.termin for p in pozycje] == [date(2027, 11, 30)]
+    assert pozycje[0].naprawa == (
+        "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj TPR --okres 2026 --zlozono <data z potwierdzenia>"
+    )
+
+    uslugi_zlozenia.odnotuj(
+        spolka_po_pierwszym_roku.conn,
+        kontekst=kontekst_testowy("odnotowanie TPR", nip=NIP_TESTOWY_SPOLKA),
+        kanal="inny",
+        rodzaj="TPR",
+        okres="2026",
+        zlozono="2026-03-20",
+    )
+    assert _pozycje_z_tytulem(
+        spolka_po_pierwszym_roku, date(2026, 3, 25), "Informacja TPR za okres obrotowy 2026"
+    ) == []
+
+
+def test_spolka_dostaje_vat_r_i_zawiadomienie_kwartalne(spolka: Podmiot) -> None:
+    """Spółka zwolniona z VAT do 31.12.2026 wchodzi od 1.01.2027 na VAT czynny i kwartalne deklaracje bez metody kasowej.
+    Ręcznie: VAT-R przed 1.01.2027 wypada 31.12.2026 (czwartek, bez przesunięcia, art. 96 ust. 5 ustawy o VAT);
+    zawiadomienie za I kwartał 2027 wypada 25.02.2027 (czwartek, art. 99 ust. 3 pkt 1). Gałąź spółki nie wołała
+    żadnego z nich, bo oba terminy były tylko w gałęzi JDG.
+
+    MUTACJA-DOWOD: usunięcie `_terminy_vat_r` albo `_terminy_zawiadomienia_kwartalnego` z gałęzi spółki gubi tę datę."""
+    for od, status, czestotliwosc in ((date(2026, 6, 1), "zwolniony", "miesieczna"), (date(2027, 1, 1), "czynny", "kwartalna")):
+        podatki_profil.zapisz(
+            spolka.conn,
+            obowiazuje_od=od,
+            forma_opodatkowania="liniowy",
+            status_vat=status,
+            czestotliwosc_jpk=czestotliwosc,
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+            metoda_kasowa=False,
+        )
+    daty = [t.data for t in uslugi_skrzynka.terminy_podmiotu(spolka.cfg, spolka.conn, date(2026, 12, 22))]
+    assert date(2026, 12, 31) in daty
+    assert date(2027, 2, 25) in daty
+
+
+def test_jdg_od_dziesieciu_ubezpieczonych_dostaje_zawiadomienie_o_stopie(jdg: Podmiot, monkeypatch) -> None:
+    """Płatnik JDG z ZUS-IWA za 2026 dostaje zawiadomienie o stopie wypadkowej na 2027 r. jak spółka.
+    Ręcznie: data ustawowa 20.04.2027 (art. 32 ust. 1 ustawy o ubezpieczeniach wypadkowych), nieprzesuwalna.
+    Bez niej stara stopa z pustym `obowiazuje_do` obowiązuje po cichu.
+
+    MUTACJA-DOWOD: usunięcie `_terminy_zawiadomienia_stopy` z gałęzi JDG gubi tę datę."""
+    monkeypatch.setattr(uslugi_skrzynka.place_kartoteka, "lata_z_informacja_iwa", lambda *_a, **_k: [2026])
+    terminy = uslugi_skrzynka.terminy_podmiotu(jdg.cfg, jdg.conn, date(2026, 12, 22))
+    assert date(2027, 4, 20) in [t.data for t in terminy]
+
+
+def test_drugi_identyczny_wpis_zdarzenia_odmawia_bez_zapisu(spolka: Podmiot) -> None:
+    """Drugie „wykreslenie” z tą samą datą i polami podwoiłoby terminy z dziennika, a z okna nie da się go cofnąć
+    bez wycofania. Usługa odmawia kodem `podmiot.zdarzenie_istnieje` i zostawia jeden wpis. Inna data to inne zdarzenie.
+
+    MUTACJA-DOWOD: usunięcie sprawdzenia `zdarzenie in odczytaj(conn)` daje dwa wpisy."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    kontekst = kontekst_testowy("wykreślenie", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_zdarzenia.zapisz_zdarzenie(spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 20), kontekst=kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zdarzenia.zapisz_zdarzenie(
+            spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 20), kontekst=kontekst
+        )
+    assert blad.value.kod == "podmiot.zdarzenie_istnieje"
+    assert len(uslugi_zdarzenia.odczytaj(spolka.conn, "wykreslenie")) == 1
+
+    uslugi_zdarzenia.zapisz_zdarzenie(spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 21), kontekst=kontekst)
+    assert len(uslugi_zdarzenia.odczytaj(spolka.conn, "wykreslenie")) == 2

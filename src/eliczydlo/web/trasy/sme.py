@@ -69,6 +69,8 @@ def sme(request: Request) -> Response:
             "token_zwolnienie": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
             "token_kurs_waluty": operacje.nowy_token(),
+            "token_rezygnacja": operacje.nowy_token(),
+            "token_popraw_kurs_waluty": operacje.nowy_token(),
             "token_informacja": operacje.nowy_token(),
             "token_zlozenie": operacje.nowy_token(),
         },
@@ -103,6 +105,7 @@ def zapisz_zwolnienie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -137,6 +140,87 @@ def zapisz_kurs(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/rezygnacja")
+def rezygnuj_zwolnienie(
+    request: Request,
+    token_operacji: str = Form(""),
+    panstwa: str = Form(""),
+    zlozono: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"państwa": panstwa, "zgłoszono": zlozono})
+        zw = polecenia.rezygnuj_zwolnienie_sme(
+            kon.cfg,
+            kon.conn,
+            panstwa_tekst=panstwa,
+            zlozono_tekst=zlozono,
+            kontekst=kon.kontekst(f"strona: rezygnacja SME {panstwa.strip().upper()}"),
+        )
+        if zw.numer_do is not None:
+            return (
+                f"Rezygnacja zapisana. Numer EX {zw.numer_ex} dezaktywowany, ostatni dzień ważności "
+                f"{zw.numer_do.isoformat()}."
+            )
+        return f"Rezygnacja zapisana dla państw {panstwa.strip().upper()}, zgłoszona {zlozono.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_rezygnacja",
+        tytul="Rezygnacja ze zwolnienia SME",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/kurs-waluty-popraw")
+def popraw_kurs_waluty(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    waluta: str = Form(""),
+    dzien_kursu: str = Form(""),
+    kurs: str = Form(""),
+    zrodlo: str = Form(""),
+    powod: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        rok_liczba = _rok(rok)
+        uzupelnij({"waluta": waluta, "dzień kursu": dzien_kursu, "kurs": kurs, "źródło": zrodlo, "powód": powod})
+        kod = waluta.strip().upper()
+        nieaktualne = polecenia.popraw_kurs_waluty_sme(
+            kon.cfg,
+            kon.conn,
+            rok=rok_liczba,
+            waluta=kod,
+            dzien_kursu_tekst=dzien_kursu,
+            kurs_tekst=kurs,
+            zrodlo=zrodlo,
+            powod=powod,
+            kontekst=kon.kontekst(f"strona: korekta kursu EBC {kod} na rok {rok_liczba}"),
+        )
+        dopisek = (
+            "" if not nieaktualne
+            else " Sprawdź faktury, które mogły dostać numer ze zwolnieniem przy starym kursie: "
+            + ", ".join(nieaktualne) + "."
+        )
+        return f"Skorygowano kurs EBC {kod} na rok {rok_liczba}: {kurs.strip()} (dzień kursu {dzien_kursu.strip()})." + dopisek
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="sme_kurs_waluty_popraw",
+        tytul="Korekta kursu EBC waluty",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -175,6 +259,7 @@ def zapisz_kurs_waluty(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -211,6 +296,7 @@ def zapisz_zlozenie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 

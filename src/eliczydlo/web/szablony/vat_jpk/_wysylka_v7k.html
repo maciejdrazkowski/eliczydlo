@@ -1,4 +1,4 @@
-{% from "wspolne/makra.html" import komunikat with context %}
+{% from "wspolne/makra.html" import komunikat, formularz_wgrywania with context %}
 {#- Wysyłka JPK_V7K: tylko dla czynnego podatnika VAT. Zlecenie trafia do kolejki, sieć ma worker. Odpowiednik _wysylka.html dla podatnika kwartalnego (art. 99 ust. 2 i 3 ustawy o VAT). -#}
 <p>Środowisko bramki JPK tej wysyłki (z `[jpk]`): <strong>{{ srodowisko }}</strong>. Wysyłka jest NIEODWRACALNA i idzie przez kolejkę workera.</p>
 {% if odmowa_v7k %}
@@ -19,12 +19,15 @@
   <button type="submit" class="nieodwracalny">Zleć wysyłkę JPK_V7K</button>
 </form>
 <div id="zadanie-wysylki-v7k" aria-live="polite"></div>
-{#- Próba odrzucona JPK_V7K: ta sama usługa zamknięcia co dla V7M (wybiera tabelę prób V7K, gdy to ona jest otwarta). -#}
+{#- Próba nierozstrzygnięta JPK_V7K: ta sama usługa zamknięcia co dla V7M (wybiera tabelę prób V7K, gdy to ona jest otwarta). -#}
 <form method="post" action="/vat-jpk/zamknij-probe" class="nieodwracalne zamknij-probe">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token_zamknij_probe }}">
   <input type="hidden" name="okres" value="{{ okres }}">
-  <p>Zamknij nierozstrzygniętą próbę wysyłki JPK_V7K za {{ okres }} jako odrzuconą tylko wtedy, gdy w e-Urzędzie Skarbowym sprawdzono, że deklaracja NIE jest zarejestrowana.</p>
+  <p>Zamknij nierozstrzygniętą próbę wysyłki JPK_V7K za {{ okres }} tylko po sprawdzeniu w e-Urzędzie Skarbowym. Wpisz numer referencyjny, jeśli urząd deklarację przyjął; pozostaw pole puste, jeśli deklaracji za ten okres nie ma w urzędzie.</p>
+  <label>Numer referencyjny z e-US <input name="numer_referencyjny" autocomplete="off"></label>
   <label>Wpisz ZAMKNIJ PROBE JPK {{ okres }} <input name="potwierdzenie" required autocomplete="off"></label>
-  <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę jako odrzuconą</button>
+  <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę wysyłki</button>
 </form>
+<p><a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=upo">Podgląd UPO z wysyłki</a></p>
+{{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-upo", ".xml", "8 MiB", "Podgląd UPO z pliku", [("typ", "upo")]) }}

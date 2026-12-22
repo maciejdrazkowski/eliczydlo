@@ -315,7 +315,7 @@ def generuj(
     wysyłką, spójny snapshot rejestrów) przenoszą się słowo w słowo."""
     # Rozliczenie kwartalne przysługuje małemu podatnikowi VAT (art. 99 ust. 2 i 3 pkt 1 ustawy o VAT);
     # status ustala sprzedaż roku poprzedniego, więc sprawdzamy go przed zbieraniem danych.
-    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]))
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]), od_dzialalnosci=cfg.data_rozpoczecia)
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin)
         # Zwrot nadwyżki idzie z deklaracji kwartalnej, a ta jest tylko w pliku za ostatni miesiąc kwartału.
@@ -375,11 +375,17 @@ def generuj(
         rok = int(okres[:4])
         katalog = cfg.sciezka("biezace") / str(rok) / "jpk"
         # Korekta idzie do OSOBNEGO pliku: plik złożenia pierwotnego jest dowodem
-        # tego, co poszło do urzędu, i nie wolno go nadpisać.
+        # tego, co poszło do urzędu, i nie wolno go nadpisać. To samo dla pierwotnego, który już
+        # poszedł na bramkę produkcyjną (nierozstrzygnięty albo odrzucony).
         sciezka_xml = (
             v7m.sciezka_korekty(katalog, "JPK_V7K", okres)
             if dane.cel_zlozenia == 2
-            else katalog / f"JPK_V7K_{okres}.xml"
+            else v7m.sciezka_pierwotnego(
+                katalog,
+                "JPK_V7K",
+                okres,
+                wyslany=v7m.wyslano_na_prod(conn, "proba_wysylki_jpk_v7k", okres),
+            )
         )
 
         if tekst_uzasadnienia is not None:

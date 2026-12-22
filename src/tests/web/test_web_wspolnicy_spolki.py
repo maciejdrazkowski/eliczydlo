@@ -140,6 +140,19 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
         _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial="1/2", token="token-jan-0123456789abcdef").status_code
         == 200
     )
+    for wspolnik_id, token in (("1", "token-skladki-anna-0123456789abcdef"), ("2", "token-skladki-jan-0123456789abcdef")):
+        zero = klient.post(
+            "/wspolnicy-spolki/skladki",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": token,
+                "wspolnik_id": wspolnik_id,
+                "miesiac": "2027-01",
+                "spoleczne": "0",
+                "zdrowotna": "0",
+            },
+        )
+        assert zero.status_code == 200
     odp = klient.post(
         "/wspolnicy-spolki/policz",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZMIANY, "miesiac": "2027-01"},
@@ -164,6 +177,33 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pokrywa_mutacje("zapisz_skladki_wspolnika_spolki")
+def test_post_zapisuje_skladki_wspolnika_i_pokazuje_odliczenie(klient, csrf_sesji, ustawienia):
+    """Składki za styczeń: społeczne 1 000,00 zł i zdrowotna 400,00 zł. Zapis idzie do tabeli i do dziennika."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    odp = klient.post(
+        "/wspolnicy-spolki/skladki",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-skladki-0123456789abcdef",
+            "wspolnik_id": "1",
+            "miesiac": "2027-01",
+            "spoleczne": "1000,00",
+            "zdrowotna": "400,00",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zapisano składki wspólnika za 2027-01" in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM skladki_wspolnika_spolki WHERE miesiac = '2027-01'") == 1
+    assert liczba_dziennika(ustawienia, "spolka.skladki.zapisz") == 1
+
+    pokaz = klient.get("/wspolnicy-spolki?miesiac=2027-01")
+    assert pokaz.status_code == 200
+    # Separator tysięcy na stronie to wąska spacja (U+202F, `web/formaty.SEPARATOR_TYSIECY`).
+    assert "2027-01" in pokaz.text and "1\u202f000,00" in pokaz.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_poprawka_pokazuje_dane_wybranego_wspolnika(klient, csrf_sesji, ustawienia):
     # Wspólnik na skali: poprawka ma pokazać jego udział, datę i formę zamiast domyślnej wartości.
     assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2", forma="skala").status_code == 200
@@ -176,3 +216,17 @@ def test_poprawka_pokazuje_dane_wybranego_wspolnika(klient, csrf_sesji, ustawien
     assert '<option value="skala" selected>skala</option>' in odp.text
     assert '<option value="" selected>wybierz formę</option>' in odp.text
     assert "Anna Testowa, nr 1, od 2027-01-01, do bez końca" in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pokrywa_mutacje("usun_wspolnika_spolki")
+def test_post_usuwa_pomylkowego_wspolnika_i_zapisuje_dziennik(klient, csrf_sesji, ustawienia):
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    odp = klient.post(
+        "/wspolnicy-spolki/usun",
+        data={"csrf": csrf_sesji, "token_operacji": "token-usun-0123456789abcdef", "wspolnik_id": "1"},
+    )
+    assert odp.status_code == 200
+    assert "Usunięto wspólnika Anna Testowa. Ślad zostaje w dzienniku." in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 0
+    assert liczba_dziennika(ustawienia, "spolka.wspolnik.usun") == 1

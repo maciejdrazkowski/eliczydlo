@@ -6,18 +6,21 @@ Test działa w oknie PySide6, więc biegnie w GitHub Actions (`tests.yml`), nie 
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 
+from eliczydlo.bledy import PodatkiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_cit8 import _POL_ODLICZENIE, _POL_ODPOWIEDZ, _POL_STRATA, PanelCit8
+from eliczydlo.gui.dialogi_cit8 import _POL_ODCZYT, _POL_ODLICZENIE, _POL_ODPOWIEDZ, _POL_PLIK, _POL_STRATA, PanelCit8
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi.cit8 import Cit8Wynik
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 pytestmark = pytest.mark.gui
@@ -52,6 +55,39 @@ def _panel(qtbot, tmp_path: Path, pomost_zadan, zamknij_watek):
     return cfg, watek, panel
 
 
+def _wynik_atrapy(sciezka: Path, rok: int) -> Cit8Wynik:
+    # Liczby zerowe: te testy sprawdzają okno, nie XML. Plik zapisany w teście jest atrapą.
+    return Cit8Wynik(
+        rok=rok,
+        sciezka=sciezka,
+        sha256="0" * 64,
+        zalacznik_cit8o=False,
+        termin=date(2027, 3, 31),
+        dochod=Decimal(0),
+        odliczenie_straty=Decimal(0),
+        podstawa=Decimal(0),
+        podatek=Decimal(0),
+        zaliczki=Decimal(0),
+        do_zaplaty=Decimal(0),
+        nadplata=Decimal(0),
+        wiersze=(),
+    )
+
+
+def _atrapa_eksportu(wywolania: list[bool]):
+    # Zamiennik `zapisz_xml_cit8`: jak usługa odmawia, gdy plik za rok już jest i nie ma `nadpisz`.
+    def eksport(cfg_, conn, rok, *, kontekst, nadpisz=False):
+        sciezka = cfg_.sciezka("eksport") / f"{rok}-cit8.xml"
+        wywolania.append(nadpisz)
+        if sciezka.exists() and not nadpisz:
+            raise PodatkiError("Plik już istnieje.", kod="podatki.cit8_plik_istnieje")
+        sciezka.parent.mkdir(parents=True, exist_ok=True)
+        sciezka.write_bytes(b"<zeznanie/>")
+        return _wynik_atrapy(sciezka, rok)
+
+    return eksport
+
+
 def test_panel_pokazuje_wszystkie_pytania_z_etykietami(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
     assert panel._pole.count() == len(polecenia.ETYKIETY_ODPOWIEDZI_CIT8)
@@ -68,13 +104,22 @@ def test_plik_bez_roku_nie_leci_do_uslugi(qtbot, tmp_path, pomost_zadan, zamknij
 def test_zapis_odpowiedzi_idzie_przez_watek_i_pokazuje_potwierdzenie(
     qtbot, tmp_path, pomost_zadan, zamknij_watek
 ):
-    _cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    pole = panel._pole.itemData(0)
     panel._rok.setValue(2026)
     panel._pole.setCurrentIndex(0)
     panel._wartosc.setCurrentIndex(2)  # nie
     with pomost_zadan.czekaj_na(qtbot, _POL_ODPOWIEDZ, timeout=10000):
         panel._zapisz_odpowiedz()
     assert panel._komunikat.text() == "Odpowiedź zapisana."
+
+    # „nie” ma trafić do tabeli jako '2' dla tego pola, a nie jako pozycja listy czy inna wartość.
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        wiersze = [tuple(w) for w in conn.execute("SELECT wartosc FROM cit8_odpowiedz WHERE rok = 2026 AND pole = ?", (pole,)).fetchall()]
+    finally:
+        conn.close()
+    assert wiersze == [("2",)]
 
 
 def test_zeznanie_bez_wzoru_pokazuje_odmowe_i_nie_zostawia_pliku(
@@ -255,3 +300,228 @@ def test_usuniecie_straty_przyciskiem_zdejmuje_wpis(qtbot, tmp_path, pomost_zada
         assert conn.execute("SELECT COUNT(*) FROM cit_strata").fetchone()[0] == 0
     finally:
         conn.close()
+
+
+def test_zmiana_roku_czysci_odczyt_i_wydruk(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Odczyt i wydruk z 2026 nie mogą zostać pod numerem 2027: przed zmianą roku są tam tekstowe
+    # ślady, a po zmianie mają być puste.
+    _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok.setValue(2026)
+    panel._odczyt.setPlainText("stare odpowiedzi")
+    panel._wydruk.setPlainText("stary wydruk")
+    panel._rok.setValue(2027)
+    assert panel._odczyt.toPlainText() == ""
+    assert panel._wydruk.toPlainText() == ""
+
+
+def test_odczyt_po_zapisie_pokazuje_rok_pytanie_i_nowa_odpowiedz(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Pierwsze pytanie w liście dostaje „nie”; odczyt ma pokazać rok, etykietę pytania i ten właśnie zapis.
+    _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    pole = panel._pole.itemData(0)
+    etykieta = polecenia.ETYKIETY_ODPOWIEDZI_CIT8[pole]
+    panel._rok.setValue(2026)
+    panel._pole.setCurrentIndex(0)
+    panel._wartosc.setCurrentIndex(2)  # nie
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODPOWIEDZ, timeout=10000):
+        panel._zapisz_odpowiedz()
+    qtbot.waitUntil(lambda: "Odpowiedzi CIT-8 za 2026:" in panel._odczyt.toPlainText(), timeout=10000)
+    assert f"{etykieta}: nie" in panel._odczyt.toPlainText()
+
+
+def test_komunikat_odmowy_zawija_sie_i_daje_sie_zaznaczyc(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Pierwszy eksport bez odpowiedzi ma komunikat z listą 15 pól: 300 znaków w jednej linii rozpycha okno.
+    from PySide6.QtCore import Qt
+
+    _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    assert panel._komunikat.wordWrap() is True
+    assert panel._komunikat.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse
+
+
+def test_eksport_zapisujacy_strate_odswieza_tabele_strat(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    # Eksport zamkniętego roku zapisuje stratę (uslugi.cit8, `zamkniety_rok`). Tabela strat firmy ma ją pokazać
+    # od razu, bez zamykania i otwierania okna. Plik i wynik są atrapami: test sprawdza tabelę, nie XML.
+    from datetime import date as data_kalendarzowa
+    from decimal import Decimal
+
+    from eliczydlo.uslugi.cit8 import Cit8Wynik
+
+    _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    assert panel._tabela_strat.rowCount() == 0
+
+    def falszywy_eksport(cfg_, conn, rok, *, kontekst, nadpisz=False):
+        conn.execute("INSERT INTO cit_strata (rok_powstania, kwota_grosze, zrodlo) VALUES (2025, 10000000, 'zamkniety_rok')")
+        conn.commit()
+        return Cit8Wynik(
+            rok=rok,
+            sciezka=tmp_path / "cit8.xml",
+            sha256="0" * 64,
+            zalacznik_cit8o=False,
+            termin=data_kalendarzowa(2026, 3, 31),
+            dochod=Decimal(0),
+            odliczenie_straty=Decimal(0),
+            podstawa=Decimal(0),
+            podatek=Decimal(0),
+            zaliczki=Decimal(0),
+            do_zaplaty=Decimal(0),
+            nadplata=Decimal(0),
+            wiersze=(),
+        )
+
+    monkeypatch.setattr(polecenia, "zapisz_xml_cit8", falszywy_eksport)
+    panel._rok.setValue(2025)
+    with pomost_zadan.czekaj_na(qtbot, _POL_PLIK, timeout=10000):
+        panel._zapisz_plik()
+
+    qtbot.waitUntil(lambda: panel._tabela_strat.rowCount() == 1, timeout=10000)
+    assert panel._tabela_strat.item(0, 0).text() == "2025"
+
+
+def test_udany_eksport_z_okna_zapisuje_plik_i_pokazuje_wydruk(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    wywolania: list[bool] = []
+    monkeypatch.setattr(polecenia, "zapisz_xml_cit8", _atrapa_eksportu(wywolania))
+    panel._rok.setValue(2026)
+    with pomost_zadan.czekaj_na(qtbot, _POL_PLIK, timeout=10000):
+        panel._zapisz_plik()
+
+    plik = cfg.sciezka("eksport") / "2026-cit8.xml"
+    qtbot.waitUntil(lambda: panel._komunikat.text().startswith("Plik zapisany"), timeout=10000)
+    assert plik.read_bytes() == b"<zeznanie/>"
+    assert wywolania == [False]
+    assert panel._wydruk.toPlainText() == polecenia.wydruk_kontrolny_cit8(_wynik_atrapy(plik, 2026))
+
+
+def test_plik_za_rok_juz_jest_pyta_i_zastepuje_po_zgodzie(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    plik = cfg.sciezka("eksport") / "2026-cit8.xml"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_bytes(b"stary zapis")
+    wywolania: list[bool] = []
+    pytania: list[tuple] = []
+    monkeypatch.setattr(polecenia, "zapisz_xml_cit8", _atrapa_eksportu(wywolania))
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdz_nieodwracalne", lambda *a, **k: pytania.append(a) or True)
+
+    panel._rok.setValue(2026)
+    panel._zapisz_plik()
+
+    qtbot.waitUntil(lambda: panel._komunikat.text().startswith("Plik zapisany"), timeout=10000)
+    assert len(pytania) == 1
+    assert wywolania == [False, True]
+    assert plik.read_bytes() == b"<zeznanie/>"
+
+
+def test_plik_za_rok_juz_jest_bez_zgody_zostaje_bez_zmian(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    plik = cfg.sciezka("eksport") / "2026-cit8.xml"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_bytes(b"stary zapis")
+    wywolania: list[bool] = []
+    pytania: list[tuple] = []
+    monkeypatch.setattr(polecenia, "zapisz_xml_cit8", _atrapa_eksportu(wywolania))
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdz_nieodwracalne", lambda *a, **k: pytania.append(a) or False)
+
+    panel._rok.setValue(2026)
+    panel._zapisz_plik()
+
+    qtbot.waitUntil(lambda: len(pytania) == 1, timeout=10000)
+    # Bez zgody nie ma drugiego wywołania, a stary plik zostaje.
+    assert wywolania == [False]
+    assert plik.read_bytes() == b"stary zapis"
+    assert panel._przycisk_plik.isEnabled()
+
+
+def test_anulowanie_usuniecia_odliczenia_nic_nie_wysyla(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    # Odpowiedź „Anuluj” w oknie potwierdzenia nie może wysłać polecenia: wysyłka idzie synchronicznie
+    # przez `potwierdzone_w_dialogu`, więc zlicznik musi zostać zerowy zaraz po kliknięciu.
+    cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("100000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_strate()
+    panel._rok.setValue(2027)
+    panel._strata_odliczenia.setValue(2026)
+    panel._kwota_odliczenia.setText("50000,00")
+    with qtbot.waitSignal(watek.wynik_gotowy, timeout=10000):
+        panel._zapisz_odliczenie()
+
+    pytania: list[tuple] = []
+    wyslania: list[tuple] = []
+
+    def pytaj(*a, **k):
+        pytania.append(a)
+        return False
+
+    def wysylka(*a, **k):
+        wyslania.append(a)
+        return lambda *x, **y: None
+
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdz_nieodwracalne", pytaj)
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdzone_w_dialogu", wysylka)
+    panel._przycisk_usun_odliczenie.click()
+
+    assert len(pytania) == 1
+    assert wyslania == []
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM cit_odliczenie_straty").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_anulowanie_usuniecia_straty_nic_nie_wysyla(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("100000,00")
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, timeout=10000):
+        panel._zapisz_strate()
+
+    pytania: list[tuple] = []
+    wyslania: list[tuple] = []
+
+    def pytaj(*a, **k):
+        pytania.append(a)
+        return False
+
+    def wysylka(*a, **k):
+        wyslania.append(a)
+        return lambda *x, **y: None
+
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdz_nieodwracalne", pytaj)
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdzone_w_dialogu", wysylka)
+    panel._przycisk_usun_strate.click()
+
+    assert len(pytania) == 1
+    assert wyslania == []
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM cit_strata").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+def test_przycisk_pokaz_odpowiedzi_czyta_tak_i_nie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Przycisk czyta tabelę: „tak” ma wyjść jako „tak”, „nie” jako „nie”, a nie na odwrót.
+    _cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    pole_tak = panel._pole.itemData(0)
+    pole_nie = panel._pole.itemData(1)
+    panel._rok.setValue(2026)
+    panel._pole.setCurrentIndex(0)
+    panel._wartosc.setCurrentIndex(1)  # tak
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODPOWIEDZ, timeout=10000):
+        panel._zapisz_odpowiedz()
+    panel._pole.setCurrentIndex(1)
+    panel._wartosc.setCurrentIndex(2)  # nie
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODPOWIEDZ, timeout=10000):
+        panel._zapisz_odpowiedz()
+
+    panel._odczyt.clear()
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODCZYT, timeout=10000):
+        panel._przycisk_odczyt.click()
+    qtbot.waitUntil(lambda: "Odpowiedzi CIT-8 za 2026:" in panel._odczyt.toPlainText(), timeout=10000)
+    tekst = panel._odczyt.toPlainText()
+    assert f"{polecenia.ETYKIETY_ODPOWIEDZI_CIT8[pole_tak]}: tak" in tekst
+    assert f"{polecenia.ETYKIETY_ODPOWIEDZI_CIT8[pole_nie]}: nie" in tekst

@@ -9,7 +9,9 @@
 {% block tresc %}
 {{ komunikat("uwaga" if status_vat != "czynny" else "ok", baner) }}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
-{% if odmowy_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ zapisany_plik ~ ". Pozycje poza JPK: " ~ odmowy_pozycji | join(" ")) }}{% endif %}
+{% if odmowy_pozycji %}{{ komunikat("uwaga", "Plik JPK zapisano: " ~ sciezka_zapisu ~ ". Pozycje poza JPK: " ~ odmowy_pozycji | join(" ")) }}
+<p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>
+{% endif %}
 
 {% if okres %}
 <section aria-labelledby="naglowek-sprzedazy">
@@ -47,14 +49,28 @@
     {% if ostrzezenie_v7k %}{{ komunikat("uwaga", ostrzezenie_v7k) }}{% endif %}
     {{ komunikat("info", wykluczenia_v7k) }}
     <div class="wiersz-przyciskow">
-      {{ przycisk_pobrania("/vat-jpk/generuj-v7k", token_v7k, "Wygeneruj JPK_V7K i pobierz", [("okres", okres)], [("uzasadnienie", "Uzasadnienie korekty (tylko przy nadpłacie ponad " ~ prog_uzasadnienia_korekty ~ ", art. 81 § 2b OP; puste przy pierwszym złożeniu)")]) }}
+      <form method="post" action="/vat-jpk/generuj-v7k">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_v7k }}">
+        <input type="hidden" name="okres" value="{{ okres }}">
+        {% if ostatni_miesiac_kwartalu %}{{ wybor("zwrot_termin", "Nadwyżka z P_53 (deklaracja kwartalna za " ~ okres ~ ")", zwroty, wymagane=False, prefiks="v7k-zwrot-") }}{% endif %}
+        <label>Uzasadnienie korekty (tylko przy nadpłacie ponad {{ prog_uzasadnienia_korekty }}, art. 81 § 2b OP; puste przy pierwszym złożeniu)<input type="text" name="uzasadnienie" autocomplete="off"></label>
+        <button type="submit">Wygeneruj JPK_V7K i pobierz</button>
+      </form>
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk-v7k">Podgląd JPK_V7K z pliku programu</a>
     </div>
     {{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-jpk", ".xml", "8 MiB", "Podgląd JPK z pliku", [("typ", "jpk")]) }}
     {% else %}
     <div class="karta-naglowek"><h2 id="naglowek-v7m"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>JPK_V7M za {{ okres }}</h2></div>
     <div class="wiersz-przyciskow">
-      {{ przycisk_pobrania("/vat-jpk/generuj-v7m", token_v7m, "Wygeneruj JPK_V7M i pobierz", [("okres", okres)], [("uzasadnienie", "Uzasadnienie korekty (tylko przy nadpłacie ponad " ~ prog_uzasadnienia_korekty ~ ", art. 81 § 2b OP; puste przy pierwszym złożeniu)")]) }}
+      <form method="post" action="/vat-jpk/generuj-v7m">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_v7m }}">
+        <input type="hidden" name="okres" value="{{ okres }}">
+        {{ wybor("zwrot_termin", "Nadwyżka z P_53 (JPK_V7M za " ~ okres ~ ")", zwroty, wymagane=False, prefiks="v7m-zwrot-") }}
+        <label>Uzasadnienie korekty (tylko przy nadpłacie ponad {{ prog_uzasadnienia_korekty }}, art. 81 § 2b OP; puste przy pierwszym złożeniu)<input type="text" name="uzasadnienie" autocomplete="off"></label>
+        <button type="submit">Wygeneruj JPK_V7M i pobierz</button>
+      </form>
       <a class="przycisk" href="/vat-jpk?okres={{ okres }}&amp;uzgodnij=1">Uzgodnij KPiR z JPK</a>
       <a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=jpk">Podgląd JPK_V7M z pliku programu</a>
     </div>
@@ -100,6 +116,18 @@
     {{ komunikat("ok" if raport_zgodne else "uwaga", "Uzgodnienie KPIR ↔ JPK") }}
     <pre class="raport">{{ raport }}</pre>
     {% endif %}
+  </section>
+
+  <section aria-labelledby="naglowek-nadwyzka">
+    <div class="karta-naglowek"><h2 id="naglowek-nadwyzka">Nadwyżka z poprzedniej deklaracji (P_39)</h2></div>
+    <p>Program bierze P_39 z deklaracji za poprzedni miesiąc, gdy jest w programie. Gdy jej tam nie ma (nowy podatnik albo miesiąc nie wygenerowany w programie), wpisz nadwyżkę z deklaracji złożonej poza programem za {{ okres }}, także 0. Bez wpisu JPK za {{ okres }} nie powstanie.</p>
+    <form method="post" action="/vat-jpk/nadwyzka-otwarcia">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_nadwyzka }}">
+      <input type="hidden" name="okres" value="{{ okres }}">
+      <label>Nadwyżka do przeniesienia (zł) <input name="kwota" required autocomplete="off" inputmode="decimal"></label>
+      <button type="submit">Zapisz nadwyżkę</button>
+    </form>
   </section>
 
   <section aria-labelledby="naglowek-wysylki">
@@ -155,6 +183,13 @@
       {{ pole("obowiazuje_od", "Obowiązuje od", kartoteka_spolki.dzisiaj, typ="date", prefiks="vat-spolki-") }}
       {{ wybor("status_vat", "Status VAT", kartoteka_spolki.statusy, prefiks="vat-spolki-") }}
       {{ pole("podstawa", "Podstawa (skąd wiadomo)", podpowiedz="np. zgłoszenie VAT-R albo zwolnienie z art. 113", prefiks="vat-spolki-") }}
+    {% endcall %}
+    <p class="przytlumiony">Popraw wpis zmienia status i podstawę okresu, który zaczyna się tą datą. Wymaga powodu, zostaje w dzienniku z wartością przed i po. Okres, który jest już w złożonym JPK, program odmawia.</p>
+    {% call formularz("/vat-jpk/spolka/popraw", "wynik-vat-spolki-popraw", kartoteka_spolki.token, "Popraw wpis od tej daty") %}
+      {{ pole("obowiazuje_od", "Początek poprawianego okresu", kartoteka_spolki.dzisiaj, typ="date", prefiks="vat-spolki-popraw-") }}
+      {{ wybor("status_vat", "Status VAT", kartoteka_spolki.statusy, prefiks="vat-spolki-popraw-") }}
+      {{ pole("podstawa", "Podstawa (skąd wiadomo)", podpowiedz="np. zgłoszenie VAT-R albo zwolnienie z art. 113", prefiks="vat-spolki-popraw-") }}
+      {{ pole("powod", "Powód korekty", podpowiedz="co było wpisane źle i dlaczego", prefiks="vat-spolki-popraw-") }}
     {% endcall %}
   </details>
 </section>

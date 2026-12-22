@@ -58,6 +58,10 @@ class UzupelnienieKolumny3:
     #: `True` wyłącznie, gdy numer KSeF jest znany, a mimo to nie
     #: znaleziono wpisu KPIR ze `zrodlo_id` tej faktury.
     brak_wpisu_kpir: bool = False
+    #: `True` wyłącznie w spółce (księgi handlowe), gdy numer KSeF jest znany,
+    #: a faktura nie ma dekretu w księgach. Spółka nie prowadzi KPiR, więc
+    #: `brak_wpisu_kpir` jej nie dotyczy i zostaje `False`.
+    brak_dekretu: bool = False
     #: Wartość kolumny 3 SPRZED tego wywołania, jeśli była już
     #: uzupełniona wcześniej (wtedy `uzupelniono_teraz` jest `False`).
     kolumna_juz_wypelniona: str | None = None
@@ -67,12 +71,38 @@ class UzupelnienieKolumny3:
     blad: str | None = None
 
 
+def opis_ksiegi_po_doszlej(kpir: UzupelnienieKolumny3) -> str:
+    """Zdania o stanie księgi po rozstrzygnięciu „doszła”, wspólne dla okna i strony.
+
+    Faktura jest w KSeF, ale bez wpisu w księdze sprawa wygląda na załatwioną, choć przychód
+    i VAT nie są zapisane. CLI wypisuje to samo (`_wypisz_kolumne3`), więc okno i strona mają to
+    samo. Zwraca pusty napis, gdy nie ma nic do powiedzenia."""
+    if kpir.brak_wpisu_kpir:
+        return (
+            "UWAGA — faktury NIE MA w KPiR ani w rejestrze VAT, a kolumna 3 NIE została "
+            "uzupełniona. Księgowanie tej faktury nie zostało dokończone. Dopisz wpisy przyciskiem "
+            "„Dokończ księgowanie” na ekranie faktur sprzedaży albo poleceniem "
+            "`faktury dokoncz-ksiegowanie`. Dopiero wtedy sprawa jest załatwiona."
+        )
+    if kpir.brak_dekretu:
+        return (
+            "UWAGA — faktury NIE MA w księgach (brak dekretu i wpisu w rejestrze VAT). "
+            "Księgowanie tej faktury nie zostało dokończone. Dopisz dekret przyciskiem "
+            "„Dokończ księgowanie” na ekranie faktur sprzedaży albo poleceniem "
+            "`faktury dokoncz-ksiegowanie`. Dopiero wtedy sprawa jest załatwiona."
+        )
+    if kpir.uzupelniono_teraz:
+        return "Kolumna 3 KPiR uzupełniona numerem KSeF."
+    if kpir.kolumna_juz_wypelniona:
+        return f"Kolumna 3 KPiR była już uzupełniona ({kpir.kolumna_juz_wypelniona})."
+    return ""
+
+
 def _uzupelnij_kolumne3(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     faktura_id: int,
-    numer: str,
     nr_ksef: str | None,
 ) -> UzupelnienieKolumny3:
     """Wspólny dla dosyłki i rozstrzygania krok „faktura ma już numer
@@ -80,10 +110,19 @@ def _uzupelnij_kolumne3(
     jest nadpisywana."""
     if not nr_ksef:
         return UzupelnienieKolumny3()
+    # Import w funkcji, żeby ładowanie `uslugi.ksef` nie ciągnęło `uslugi.ksiegi_dokumenty`.
+    from eliczydlo.uslugi import ksiegi_dokumenty
+
+    if ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        bez_dekretu = any(
+            f.faktura_id == faktura_id
+            for f in ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
+        )
+        return UzupelnienieKolumny3(brak_dekretu=bez_dekretu)
 
     conn.row_factory = sqlite3.Row
     wpis = conn.execute(
-        "SELECT id, kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' "
+        "SELECT id, rok, kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' "
         "AND zrodlo_id = ?",
         (faktura_id,),
     ).fetchone()
@@ -95,10 +134,12 @@ def _uzupelnij_kolumne3(
         )
 
     kpir_zamkniecie.uzupelnij_nr_ksef(conn, wpis["id"], nr_ksef)
+    # Eksport idzie za rokiem wpisu KPiR, nie za rokiem z numeru faktury: usługa z 31.12 i faktura z 4.01
+    # nosi numer następnego roku, a wpis KPiR leży w roku usługi (C218#4).
     return UzupelnienieKolumny3(
         kpir_wpis_id=wpis["id"],
         uzupelniono_teraz=True,
-        eksport=eksportuj_po_zmianie(cfg, conn, int(numer.split("/")[1])),
+        eksport=eksportuj_po_zmianie(cfg, conn, int(wpis["rok"])),
     )
 
 
@@ -107,7 +148,6 @@ def _domknij_po_numerze_ksef(
     conn: sqlite3.Connection,
     *,
     faktura_id: int,
-    numer: str,
     nr_ksef: str | None,
 ) -> tuple[UzupelnienieKolumny3, OdswiezenieWizualizacji]:
     """Domyka księgę (kolumnę 3 KPiR i eksport) oraz PDF faktury, która ma numer KSeF.
@@ -116,7 +156,7 @@ def _domknij_po_numerze_ksef(
     KSeF bez wyniku w pamięci wołającego. Nieudane domknięcie ponawia się przy następnym biegu
     (`_nadrob_kolumne3_przyjetych`) albo przy wznowieniu planu."""
     try:
-        kpir = _uzupelnij_kolumne3(cfg, conn, faktura_id=faktura_id, numer=numer, nr_ksef=nr_ksef)
+        kpir = _uzupelnij_kolumne3(cfg, conn, faktura_id=faktura_id, nr_ksef=nr_ksef)
         wizualizacja = (
             odswiez_wizualizacje(cfg, conn, faktura_id) if nr_ksef else OdswiezenieWizualizacji()
         )
@@ -135,6 +175,8 @@ class WynikDosylkiPozycji:
     #: `True` wyłącznie, gdy `dosylka.nr_ksef` jest ustawione, a mimo to
     #: nie znaleziono wpisu KPIR ze `zrodlo_id=dosylka.faktura_id`.
     brak_wpisu_kpir: bool
+    #: Patrz `UzupelnienieKolumny3.brak_dekretu`.
+    brak_dekretu: bool
     #: Wartość kolumny 3 SPRZED tego wywołania, jeśli była już
     #: uzupełniona wcześniej (wtedy `uzupelniono_teraz` jest `False`).
     kolumna_juz_wypelniona: str | None
@@ -175,7 +217,7 @@ def _nadrob_kolumne3_przyjetych(
     bledy: list[WynikDosylkiPozycji] = []
     for wiersz in wiersze:
         kpir, _ = _domknij_po_numerze_ksef(
-            cfg, conn, faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"]
+            cfg, conn, faktura_id=wiersz["id"], nr_ksef=wiersz["nr_ksef"]
         )
         if kpir.blad is not None:
             bledy.append(
@@ -188,6 +230,7 @@ def _nadrob_kolumne3_przyjetych(
                     ),
                     kpir_wpis_id=None,
                     brak_wpisu_kpir=False,
+                    brak_dekretu=False,
                     kolumna_juz_wypelniona=None,
                     uzupelniono_teraz=False,
                     eksport=[],
@@ -228,13 +271,14 @@ def dosylka_i_eksportuj(
             # Po KAŻDEJ fakturze partii, a nie po całej: wynik przyjęty przed błędem kolejnej
             # nie może zostać bez kolumny 3 KPiR, eksportu i PDF.
             kpir, wizualizacja = _domknij_po_numerze_ksef(
-                cfg, conn, faktura_id=wynik.faktura_id, numer=wynik.numer, nr_ksef=wynik.nr_ksef
+                cfg, conn, faktura_id=wynik.faktura_id, nr_ksef=wynik.nr_ksef
             )
             pozycje.append(
                 WynikDosylkiPozycji(
                     dosylka=wynik,
                     kpir_wpis_id=kpir.kpir_wpis_id,
                     brak_wpisu_kpir=kpir.brak_wpisu_kpir,
+                    brak_dekretu=kpir.brak_dekretu,
                     kolumna_juz_wypelniona=kpir.kolumna_juz_wypelniona,
                     uzupelniono_teraz=kpir.uzupelniono_teraz,
                     eksport=kpir.eksport,
@@ -259,6 +303,7 @@ def dosylka_i_eksportuj(
                     dosylka=wynik,
                     kpir_wpis_id=None,
                     brak_wpisu_kpir=False,
+                    brak_dekretu=False,
                     kolumna_juz_wypelniona=None,
                     uzupelniono_teraz=False,
                     eksport=[],
@@ -309,7 +354,6 @@ def rozstrzygnij_probe(
                 cfg,
                 conn,
                 faktura_id=wynik.faktura_id,
-                numer=wynik.numer,
                 nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None,
             ),
             wizualizacja=(
@@ -349,12 +393,12 @@ def domknij_ksiegi_po_numerze(
     with operacja(conn, kontekst):
         conn.row_factory = sqlite3.Row
         wiersz = conn.execute(
-            "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
         ).fetchone()
         if wiersz is None:
             return UzupelnienieKolumny3()
         kpir, _ = _domknij_po_numerze_ksef(
-            cfg, conn, faktura_id=faktura_id, numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"]
+            cfg, conn, faktura_id=faktura_id, nr_ksef=wiersz["nr_ksef"]
         )
         return kpir
 
@@ -387,7 +431,6 @@ def rozstrzygnij_probe_recznie(
                 cfg,
                 conn,
                 faktura_id=wynik.faktura_id,
-                numer=wynik.numer,
                 nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None,
             ),
             wizualizacja=(

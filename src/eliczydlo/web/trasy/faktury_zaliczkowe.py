@@ -1,8 +1,9 @@
 """Ekran „Faktura zaliczkowa i rozliczeniowa” (ZAL i ROZ).
 
 Strona zleca wystawienie przez kolejkę (`faktura_zaliczkowa`), tak jak kreator FV: wysyłka do KSeF
-idzie wyłącznie przez workera, środowisko bierze z sesji, a odmowy (zły zestaw, numer
-zaliczki) wychodzą PRZED kolejką i nie zużywają tokenu operacji. Ten sam adapter co okno i CLI
+idzie wyłącznie przez workera, środowisko bierze z sesji. Odmowa rodzaju albo potwierdzenia wychodzi PRZED
+kolejką i nie zużywa tokenu. Braki i złe dane (kwota, data, numer zaliczki) odmawia zadanie w workerze, przed
+numerem faktury; to zadanie kończy się błędem pod tym samym tokenem. Ten sam adapter co okno i CLI
 (`klienci.polecenia.wystaw_zaliczke_z_formularza`).
 """
 
@@ -119,6 +120,7 @@ def wystaw(
     tp: str = Form(""),
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
+    potwierdzam_9a: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
     wychodzi PRZED kolejką i nie zużywa tokenu. Brak pola zaliczki albo zła data sprzedaży odmawia
@@ -162,6 +164,8 @@ def wystaw(
             "pola": pola,
             "pozycje": pozycje,
             "tp": tp == "tak",
+            # Potwierdzenie art. 9a z formularza; bez zaznaczenia usługa odmawia dla pracodawcy przed numerem.
+            "potwierdzono_9a": potwierdzam_9a == "tak",
         }
         if gtu.strip():
             parametry["gtu"] = gtu.strip()

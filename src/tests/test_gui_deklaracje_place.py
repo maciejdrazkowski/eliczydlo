@@ -240,19 +240,19 @@ def test_wniosek_pit11_w_oknie_zapisuje_wniosek_i_pokazuje_termin(qtbot, watek, 
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
     ekran._pole_rok.setText("2026")
-    odpowiedzi = iter([(PESEL_PRACOWNIK, True), ("2027-03-03", True)])
+    odpowiedzi = iter([(PESEL_PRACOWNIK, True), ("2026-11-20", True)])
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
 
     ekran._wniosek_pit11()
     _czekaj(qtbot, ekran)
 
-    assert "Informacja do 17.03.2027" in ekran._werdykt_wyniku.text()
+    assert "Informacja do 04.12.2026" in ekran._werdykt_wyniku.text()
     conn = db.polacz(sciezka_bazy)
     try:
         wiersze = conn.execute("SELECT rok, data_wniosku FROM wniosek_pit11").fetchall()
     finally:
         conn.close()
-    assert [tuple(w) for w in wiersze] == [(2026, "2027-03-03")]
+    assert [tuple(w) for w in wiersze] == [(2026, "2026-11-20")]
 
 
 def test_dywidenda_w_oknie_zapisuje_wplate_i_pokazuje_pit_i_termin(qtbot, watek, monkeypatch):
@@ -547,7 +547,9 @@ def test_rezydencja_odbiorcy_w_oknie_zapisuje_wiersz_i_zestawienie_ift(qtbot, wa
     ekran._zestawienie_ift()
     _czekaj(qtbot, ekran)
 
-    assert "nie ma wypłat" in ekran._werdykt_wyniku.text()
+    # Zestawienie nie czyta płatności dla kontrahentów, więc tekst mówi, że ich trzeba sprawdzić osobno.
+    assert "nie znalazło wypłat" in ekran._werdykt_wyniku.text()
+    assert "sprawdź je osobno" in ekran._werdykt_wyniku.text()
 
 
 def test_rezydencja_odbiorcy_w_oknie_odrzuca_numer_kartoteki_bez_liczby(qtbot, watek, monkeypatch):

@@ -1,5 +1,5 @@
 """Pliki KEDU 5.7: deklaracja ZUS DRA za miesiąc oraz zgłoszenia ZUS: ZUA i ZZA (`buduj_zgloszenie_xml`),
-ZWUA (`buduj_wyrejestrowanie_xml`), ZPA (`buduj_zgloszenie_platnika_xml`).
+ZWUA (`buduj_wyrejestrowanie_xml`). Zgłoszenia ZPA nie ma: spółka z KRS zgłasza dane do US (NIP-8).
 
 Zakres: płatnik to ubezpieczony opłacający składki wyłącznie za siebie,
 kod tytułu ubezpieczenia 05 10/05 12 (składki standardowe: przy zbiegu
@@ -40,7 +40,7 @@ Pola pomijane i dlaczego:
 * III.p3 (stopa wypadkowa), X.p6 — puste na wydruku wzorcowym;
 * XI poza formą obowiązującą w miesiącu. XII (roczne rozliczenie) buduje się tylko za kwiecień,
   z danymi z `RocznaSkladkaWlasciciela` (poradnik ZUS DRA, „w ZUS DRA (blok XII), jeżeli prowadzisz
-  działalność gospodarczą jednoosobowo”); bez nich kwiecień odmawia (`zus.dra_xii_brak_rozliczenia`).
+  działalność gospodarczą jednoosobowo”); bez nich DRA za kwiecień powstaje bez bloku XII, co jest poprawne, gdy rocznego rozliczenia nie ma (art. 81 ust. 2).
 """
 
 from __future__ import annotations
@@ -56,6 +56,7 @@ from pathlib import Path
 from lxml import etree
 
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 PLIK_XSD = "kedu_5_7.xsd"
 PRZESTRZEN_NAZW = "http://www.zus.pl/2026/KEDU_5_7"
@@ -356,6 +357,21 @@ def numer_deklaracji_z_xml(tresc: bytes) -> int | None:
     return int(numer)
 
 
+def data_wypelnienia_z_xml(tresc: bytes) -> date | None:
+    """Data wypełnienia DRA (ZUSDRA/XIII p1) z pliku KEDU; `None`, gdy pliku nie da się odczytać jako DRA z tą datą."""
+    try:
+        root = etree.fromstring(tresc)
+    except etree.XMLSyntaxError:
+        return None
+    tekst = root.findtext(f"{{{PRZESTRZEN_NAZW}}}ZUSDRA/{{{PRZESTRZEN_NAZW}}}XIII/{{{PRZESTRZEN_NAZW}}}p1")
+    if tekst is None:
+        return None
+    try:
+        return date.fromisoformat(tekst)
+    except ValueError:
+        return None
+
+
 def zapisz_blok_cz2(
     dokument: etree._Element,
     cz2: DaneDraCz2,
@@ -436,13 +452,8 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
             f"Numer deklaracji DRA {dane.numer} nie jest z zakresu 1-99.", kod="zus.dra_kedu"
         )
     sprawdz_format_okresu(dane.okres)
-    kwiecien = dane.okres.endswith("-04")
-    if kwiecien and dane.roczna is None:
-        raise NieprawidloweDaneError(
-            f"DRA za {dane.okres} niesie roczne rozliczenie składki zdrowotnej (blok XII), a nie "
-            "podano rozliczenia. Plik nie powstał.", kod="zus.dra_xii_brak_rozliczenia"
-        )
-    if not kwiecien and dane.roczna is not None:
+    # Brak `roczna` w kwietniu to brak obowiązku (bez działalności w roku składkowym, ryczałt, karta): DRA idzie bez bloku XII.
+    if not dane.okres.endswith("-04") and dane.roczna is not None:
         raise NieprawidloweDaneError(
             f"Roczne rozliczenie składki (blok XII) idzie tylko za kwiecień, a DRA za {dane.okres} "
             "je niesie. Plik nie powstał.", kod="zus.dra_xii_nie_w_kwietniu"
@@ -777,11 +788,12 @@ _RUD_BRAK_WZORU = (
     "albo wypełnia na eZUS, gdzie jest dostępny."
 )
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
-#: systemie ubezpieczeń społecznych). Termin ustawowy nie podlega przesunięciu na dzień roboczy,
-#: więc idzie przez `terminy_jednorazowe_nieprzesuwane`, a nie przez zasadę art. 12 Ordynacji.
+#: systemie ubezpieczeń społecznych). Ustawa nie ma własnej reguły na dzień wolny, więc działa KPA przez art. 123
+#: u.s.u.s.: koniec terminu przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy
+#: (art. 57 § 4 KPA).
 DNI_NA_ZGLOSZENIE = 7
 #: Termin zgłoszenia wyrejestrowania: 7 dni od zaistnienia faktu wygaśnięcia tytułu (art. 36 ust. 11
-#: ustawy o systemie ubezpieczeń społecznych).
+#: ustawy o systemie ubezpieczeń społecznych), z tym samym przesunięciem co zgłoszenie (art. 57 § 4 KPA).
 DNI_NA_WYREJESTROWANIE = 7
 
 
@@ -848,12 +860,13 @@ class DaneZgloszenia:
 
 
 def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
-    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia.
+    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia, z przesunięciem z soboty
+    albo dnia wolnego na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.).
 
-    Zwraca parę `(data, opis)` wprost dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`.
-    Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
+    Zwraca parę `(data, opis)`, gotową dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`: data
+    jest już dniem roboczym. Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
     """
-    return data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE), opis
+    return przesun_na_dzien_roboczy(data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE)), opis
 
 
 def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date, str]:
@@ -863,7 +876,7 @@ def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date,
     liczony. Liczenie od ostatniego dnia tytułu daje wcześniejszy z dopuszczalnych terminów, więc jest
     bezpieczne. Zwraca parę `(data, opis)` jak `termin_zgloszenia`.
     """
-    return ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE), opis
+    return przesun_na_dzien_roboczy(ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE)), opis
 
 
 def _sprawdz_zgloszenie(osoba: OsobaZgloszenia, nip_platnika: str, kod_tytulu: str) -> None:
@@ -1179,55 +1192,3 @@ def buduj_wyrejestrowanie_xml(
     _el(blok_iv, "p2", (ostatni_dzien_tytulu + timedelta(days=1)).isoformat())
     _el(blok_iv, "p3", kod_przyczyny)
     return _waliduj_kedu(root, "ZWUA", katalog_xsd)
-
-
-@dataclass(frozen=True)
-class WpisRejestrowy:
-    """Wpis spółki do KRS: bloki III p6 do p8 zgłoszenia ZPA."""
-
-    #: p6: data wpisu do rejestru.
-    data_wpisu: date
-    #: p7: numer KRS, 10 cyfr.
-    numer_krs: str
-    #: p8: nazwa organu rejestrowego, czyli sądu rejestrowego.
-    organ: str
-
-
-def buduj_zgloszenie_platnika_xml(
-    *,
-    nazwa: str,
-    nip_platnika: str,
-    wpis: WpisRejestrowy,
-    data_powstania_skladek: date,
-    producent: str,
-    symbol: str,
-    wersja: str,
-    katalog_xsd: Path,
-) -> bytes:
-    """KEDU ze zgłoszeniem płatnika składek ZUS ZPA dla spółki wpisanej do KRS.
-
-    `data_powstania_skladek` trafia do bloku III p9, czyli „Data powstania obowiązku opłacania składek”
-    z formularza ZUS ZPA. Bloku III p2 do p4 nie wypełnia się (jednostka budżetowa, zakład budżetowy, organ
-    założycielski): generator buduje zgłoszenie spółki, a te pola dotyczą podmiotów innych niż spółka.
-    Blok I zaznacza zgłoszenie. Wynik przechodzi walidację XSD przed zwróceniem.
-    """
-    _sprawdz_nip(nip_platnika)
-    if not 1 <= len(nazwa) <= 62:
-        raise NieprawidloweDaneError("Nazwa płatnika ma od 1 do 62 znaków.", kod="zus.zgloszenie_dane")
-    if not re.fullmatch(r"\d{10}", wpis.numer_krs):
-        raise NieprawidloweDaneError("Numer KRS ma 10 cyfr.", kod="zus.zgloszenie_dane")
-    if not 1 <= len(wpis.organ) <= 72:
-        raise NieprawidloweDaneError(
-            "Nazwa organu rejestrowego ma od 1 do 72 znaków.", kod="zus.zgloszenie_dane"
-        )
-    root, dokument = _koperta_kedu("ZPA", producent=producent, symbol=symbol, wersja=wersja)
-    _el(_el(dokument, "I"), "p1", "true")
-    _el(_el(dokument, "II"), "p1", nip_platnika)
-    blok_iii = _el(dokument, "III")
-    _el(blok_iii, "p1", nazwa)
-    _el(blok_iii, "p5", "true")
-    _el(blok_iii, "p6", wpis.data_wpisu.isoformat())
-    _el(blok_iii, "p7", wpis.numer_krs)
-    _el(blok_iii, "p8", wpis.organ)
-    _el(blok_iii, "p9", data_powstania_skladek.isoformat())
-    return _waliduj_kedu(root, "ZPA", katalog_xsd)

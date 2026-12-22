@@ -40,7 +40,6 @@ pozostałe, a robi to samo.
 
 from __future__ import annotations
 
-import csv
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -53,6 +52,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
@@ -74,6 +74,7 @@ from eliczydlo.podatki.cit import (
     StatusPodatnika,
     Zaliczka,
 )
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import zdarzenia_podmiotu
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -202,8 +203,11 @@ def zapisz_roznice(
     opis: str,
     podstawa_prawna: str,
     dekret_id: int | None = None,
+    charakter: str | None = None,
+    rok_ujecia_w_ksiegach: int | None = None,
 ) -> int:
-    """Zapisuje jedną korektę dochodu podatkowego i zwraca jej `id`."""
+    """Zapisuje jedną korektę dochodu podatkowego i zwraca jej `id`. Przychód niepodatkowy wymaga
+    `charakter`, a rok ujęcia w księgach dotyczy kosztu spoza ksiąg (`podatki.cit.zapisz_roznice`)."""
     with operacja(conn, kontekst):
         return podatki_cit.zapisz_roznice(
             conn,
@@ -214,6 +218,8 @@ def zapisz_roznice(
             opis=opis,
             podstawa_prawna=podstawa_prawna,
             dekret_id=dekret_id,
+            charakter=charakter,
+            rok_ujecia_w_ksiegach=rok_ujecia_w_ksiegach,
         )
 
 
@@ -359,6 +365,12 @@ def ujmij_nkup_samochodu(
 #: Korekty z art. 18f CIT według strony wierzytelności i etapu. Każdy etap to osobny wiersz
 #: `roznica_podatkowa`, a jego rodzaj niesie kierunek. Dłużnik zwiększa podstawę po 90 dniach i
 #: zmniejsza ją po zapłacie, wierzyciel robi odwrotnie.
+def _charakter_zle_dlugu(rodzaj: RodzajRoznicy) -> str | None:
+    """Przychód z ulgi na złe długi (art. 18f) wraca, gdy dłużnik zapłaci, więc jest przejściowy (K_2),
+    a nie trwały. Koszt nie ma charakteru: `podatki.cit` oznacza go tylko dla przychodu."""
+    return "przejsciowy" if rodzaj == "przychod_niepodatkowy" else None
+
+
 _ZLE_DLUGI_KOREKTY: dict[tuple[str, str], tuple[RodzajRoznicy, str]] = {
     ("zobowiazanie", "dzien_90"): (
         "nkup",
@@ -564,6 +576,7 @@ class _WplataZlegoDlugu:
     """Wpłata po wpisie 90. dnia, której korekta odwrotna czeka na ujęcie."""
 
     rozliczenie_id: int
+    data_wplaty: date  # dzień wpłaty z rozrachunku, zanim trafi do ujęcia
     data_ujecia: date  # dzień wpłaty, nie wcześniej niż 90. dzień
     kwota_grosze: int  # przyrost korekty przypadający na tę wpłatę
 
@@ -619,6 +632,7 @@ def _korekty_odwrotne_oczekujace(
             oczekujace.append(
                 _WplataZlegoDlugu(
                     rozliczenie_id=int(rozliczenie_id),
+                    data_wplaty=data_wplaty,
                     data_ujecia=max(data_wplaty, dzien_90),
                     kwota_grosze=przyrost,
                 )
@@ -675,6 +689,7 @@ def ujmij_zly_dlug(
     dzisiaj: date,
     potwierdzam_warunki: bool,
     koszt_tekst: str | None = None,
+    zlozenie_zeznania: date | None = None,
 ) -> int:
     """Wpis korekty z art. 18f CIT dla jednego rozrachunku i zwraca id różnicy.
 
@@ -747,7 +762,7 @@ def ujmij_zly_dlug(
             else:
                 kwota = _kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo, koszt_tekst)
         else:
-            return _ujmij_korekty_odwrotne(conn, r, koszt_tekst)
+            return _ujmij_korekty_odwrotne(conn, r, koszt_tekst, zlozenie_zeznania)
         okres = ksiegi_model.okres_dla_daty(conn, data_ujecia)
         if okres is None:
             raise NieprawidloweDaneError(
@@ -775,6 +790,7 @@ def ujmij_zly_dlug(
                 kwota=kwota,
                 opis=opis,
                 podstawa_prawna=podstawa,
+                charakter=_charakter_zle_dlugu(rodzaj),
             )
             granica = int(
                 conn.execute(
@@ -797,8 +813,57 @@ def ujmij_zly_dlug(
     return roznica_id
 
 
+def _termin_zaliczki_za_miesiac(dzien: date) -> date:
+    """Termin zaliczki CIT za miesiąc `dzien` (art. 25 ust. 1a): 20. dnia następnego miesiąca,
+    przesunięty na dzień roboczy jak każdy termin w terminarzu."""
+    rok, miesiac = (dzien.year + 1, 1) if dzien.month == 12 else (dzien.year, dzien.month + 1)
+    return terminarz_model.przesun_na_dzien_roboczy(date(rok, miesiac, 20))
+
+
+def _data_odwrocenia(
+    conn: sqlite3.Connection, wplata: _WplataZlegoDlugu, dzien_90: date, zlozenie: date | None
+) -> date:
+    """Dzień wiersza, który zdejmuje zmniejszenie z tej jednej wpłaty (art. 18f ust. 5-8, art. 25 ust. 21-23).
+
+    Zmniejszenie wolno utrzymać tylko do dnia złożenia zeznania za okres (ust. 5) i do terminu zaliczki
+    za miesiąc 90. dnia (art. 25 ust. 21). Wpłata przed terminem zaliczki znosi zmniejszenie w miesiącu
+    90. dnia, a zeznanie za okres nie ma go wtedy wcale. Wpłata w okresie 90. dnia po tym terminie
+    odwraca korektę w dniu wpłaty. Wpłata po końcu okresu wymaga dnia złożenia zeznania, którego program
+    nie zgaduje: przed nim zeznanie za okres nie mogło mieć zmniejszenia, więc wiersz idzie na ostatni
+    dzień okresu; po nim odwraca korektę w dniu wpłaty."""
+    okres = ksiegi_model.okres_dla_daty(conn, dzien_90)
+    if okres is None:
+        raise NieprawidloweDaneError(
+            f"Dzień {dzien_90.isoformat()} nie należy do żadnego okresu obrotowego, "
+            "więc korekta nie ma gdzie wejść.",
+            kod="cit.zly_dlug_okres",
+        )
+    przed_zaliczka = wplata.data_wplaty <= _termin_zaliczki_za_miesiac(dzien_90)
+    if wplata.data_wplaty <= okres.data_do:
+        return dzien_90 if przed_zaliczka else wplata.data_ujecia
+    if zlozenie is None:
+        raise NieprawidloweDaneError(
+            f"Wpłata z {wplata.data_wplaty.isoformat()} wypada po końcu okresu obrotowego "
+            f"„{okres.nazwa}” ({okres.data_do.isoformat()}). Czy zmniejszenie zostaje w zeznaniu, zależy od "
+            "dnia złożenia zeznania za ten okres: podaj ten dzień.",
+            kod="cit.zly_dlug_brak_zlozenia",
+        )
+    if zlozenie <= okres.data_do:
+        raise NieprawidloweDaneError(
+            f"Dzień złożenia zeznania ({zlozenie.isoformat()}) musi być po końcu okresu „{okres.nazwa}” "
+            f"({okres.data_do.isoformat()}).",
+            kod="cit.zly_dlug_zlozenie",
+        )
+    if wplata.data_wplaty <= zlozenie:
+        return dzien_90 if przed_zaliczka else okres.data_do
+    return wplata.data_ujecia
+
+
 def _ujmij_korekty_odwrotne(
-    conn: sqlite3.Connection, r: ksiegi_rozrachunki.Rozrachunek, koszt_tekst: str | None
+    conn: sqlite3.Connection,
+    r: ksiegi_rozrachunki.Rozrachunek,
+    koszt_tekst: str | None,
+    zlozenie_zeznania: date | None,
 ) -> int:
     """Ujmuje korekty odwrotne (etap 'rozliczenie') za wszystkie wpłaty po wpisie 90. dnia, które ich
     jeszcze nie mają. Każda wpłata daje własny wiersz w okresie swojego dnia (nie wcześniej niż 90. dzień).
@@ -820,12 +885,13 @@ def _ujmij_korekty_odwrotne(
             f"Korekty odwrotne rozrachunku {r.id} są już ujęte od wszystkich wpłat po wpisie.",
             kod="cit.zly_dlug_ujeto",
         )
-    okresy: list[tuple[_WplataZlegoDlugu, OkresObrotowy]] = []
+    okresy: list[tuple[_WplataZlegoDlugu, date, OkresObrotowy]] = []
     for wplata in oczekujace:
-        okres = ksiegi_model.okres_dla_daty(conn, wplata.data_ujecia)
+        data = _data_odwrocenia(conn, wplata, _dzien_90(r), zlozenie_zeznania)
+        okres = ksiegi_model.okres_dla_daty(conn, data)
         if okres is None:
             raise NieprawidloweDaneError(
-                f"Dzień {wplata.data_ujecia.isoformat()} nie należy do żadnego okresu obrotowego, "
+                f"Dzień {data.isoformat()} nie należy do żadnego okresu obrotowego, "
                 "więc korekta nie ma gdzie wejść.",
                 kod="cit.zly_dlug_okres",
             )
@@ -835,11 +901,11 @@ def _ujmij_korekty_odwrotne(
                 "rok. Zeznanie już złożone wymaga korekty, której program nie wystawia.",
                 kod="cit.zly_dlug_okres_zamkniety",
             )
-        okresy.append((wplata, okres))
+        okresy.append((wplata, data, okres))
     rodzaj, podstawa = _ZLE_DLUGI_KOREKTY[(r.rodzaj, "rozliczenie")]
     roznica_id = 0
     with transakcja(conn):
-        for wplata, okres in okresy:
+        for wplata, data, okres in okresy:
             opis = (
                 f"Ulga na złe długi (art. 18f): {r.opis or 'rozrachunek'}, "
                 f"NIP {r.kontrahent_nip}, rozrachunek {r.id}, etap rozliczenie, wpłata {wplata.rozliczenie_id}"
@@ -847,17 +913,18 @@ def _ujmij_korekty_odwrotne(
             roznica_id = podatki_cit.zapisz_roznice(
                 conn,
                 okres_id=okres.id,
-                data_ujecia=wplata.data_ujecia,
+                data_ujecia=data,
                 rodzaj=rodzaj,
                 kwota=ksiegi_model.z_groszy(wplata.kwota_grosze),
                 opis=opis,
                 podstawa_prawna=podstawa,
+                charakter=_charakter_zle_dlugu(rodzaj),
             )
             conn.execute(
                 "INSERT INTO zly_dlug_cit (rozrachunek_id, etap, roznica_id, data_ujecia, entity_id, "
                 "rozliczenie_id) "
                 "VALUES (?, 'rozliczenie', ?, ?, COALESCE((SELECT entity_id FROM podmiot LIMIT 1), ''), ?)",
-                (r.id, roznica_id, wplata.data_ujecia.isoformat(), wplata.rozliczenie_id),
+                (r.id, roznica_id, data.isoformat(), wplata.rozliczenie_id),
             )
     return roznica_id
 
@@ -1053,6 +1120,13 @@ def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, 
     return podatki_cit.miesiace_zaliczek(okres, karta.czestotliwosc_zaliczek)
 
 
+def czestotliwosc_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> str:
+    """`miesieczna` albo `kwartalna` z kartoteki podatkowej obowiązującej na koniec okresu, tej samej co
+    w `miesiace_zaliczek`. Odmawia, gdy kartoteki nie ma."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    return podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek
+
+
 def ewidencja_roczna(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int
 ) -> EwidencjaRoczna:
@@ -1111,7 +1185,7 @@ def eksportuj_ewidencje_roczna(
     sciezka = katalog / nazwa
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(podatki_cit.POLA_EWIDENCJI)
         for wiersz in podatki_cit.wiersze_ewidencji(ewidencja):
             writer.writerow(wiersz)

@@ -19,7 +19,7 @@ Model faktury sprzedaży, numeracja ciągła, generator FA(3) XML, wizualizacja 
 Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje. Pusty wybór to odmowa, nie „nie”:
 
 - **np I** (`P_18`, odwrotne obciążenie): wymagane „tak” albo „nie”, czy nabywca rozlicza podatek (art. 106e ust. 1 pkt 18). Przy np II zawsze tak; wskazanie poza np I to odmowa.
-- **WDT** (`P_23`): wymagane „tak”/„nie”, czy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej (art. 135 ust. 1 pkt 4 lit. b i c). Przy „tak” faktura niesie adnotację i stwierdzenie z art. 136 ust. 1 pkt 1 i 2 oraz numer VAT UE ostatniego w kolejności (pkt 4). Pierwszy nabywca musi mieć numer VAT UE; faktury pośrednika nie da się korygować tym programem. Flaga w `vat-ue posrednik` nie zmienia się po zapisaniu XML, bo P_23 jest już w dokumencie.
+- **WDT** (`P_23`): wymagane „tak”/„nie”, czy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej (art. 135 ust. 1 pkt 4 lit. b i c). Przy „tak” faktura niesie adnotację i stwierdzenie z art. 136 ust. 1 pkt 1 i 2 oraz numer VAT UE ostatniego w kolejności (pkt 4). Pierwszy nabywca musi mieć numer VAT UE; faktury pośrednika nie da się korygować tym programem. Flaga nie zmienia się po zapisaniu XML, bo P_23 jest już w dokumencie, a program nie oferuje jej zmiany na wystawionej fakturze.
 - **Zwolnienie** (`P_19A`): podstawa to art. 113 ust. 1, a w roku rozpoczęcia działalności (`[dzialalnosc].data_rozpoczecia`) art. 113 ust. 9 (art. 106e ust. 1 pkt 19 lit. a). Nabywca z numerem VAT UE przy zwolnieniu: faktura się wystawia z ostrzeżeniem „UWAGA VAT UE”, bo program nie odróżnia towaru od usługi. Usługa dla podatnika z UE ma miejsce świadczenia w kraju nabywcy (art. 28b ust. 1 ustawy o VAT), więc wtedy stawka to np, a nie zwolnienie; przy dostawie towaru zwolnienie jest poprawne.
 - **Zwolnienie SME** (`faktury wystaw --zwolnienie-sme KRAJ`, art. 113b ustawy o VAT): zamiast `P_19A` faktura niesie
   `P_19C` z numerem EX i państwem nabywcy. Przed rezerwacją numeru odmowa bez numeru EX, przy państwie spoza listy,
@@ -39,7 +39,9 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
 
 - **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
   w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.
-- **Faktura do paragonu (FP)** wymaga NIP nabywcy (art. 106b ust. 5 ustawy o VAT); bez NIP to odmowa.
+- **Faktura do paragonu (FP)** jest dla nabywcy krajowego z NIP (który musi być na paragonie) albo konsumenta bez
+  identyfikatora (`brak_id`): art. 106b ust. 5 ustawy o VAT dotyczy faktury na rzecz podatnika. Nabywca zagraniczny
+  (`vat_ue`, `nr_id`) to odmowa.
   FP nie wchodzi do sum deklaracji, bo sprzedaż jest już w raporcie kasy.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
   `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
@@ -131,6 +133,9 @@ sprzedawca testowy (NIP 1122003017, self-signed certyfikat testowy) przez pełny
 Plan (`plan_faktury`) to przygotowana faktura, która czeka na zatwierdzenie. Przygotowuje go
 `faktury podobna` (wzorem istniejącej faktury) albo szablon cykliczny; zatwierdza
 `faktury wystaw-z-planu`, a okno i strona wołają ten sam adapter `klienci.polecenia.wystaw_fakture_z_planu`.
+Z faktury w walucie obcej albo z pozycją OSS `faktury podobna` odmawia przy zapisie: kurs i stawka państwa
+konsumenta zależą od dnia nowej faktury, więc taką fakturę wystawia się zwykłym formularzem. Szablon cykliczny
+przyjmuje NIP nabywcy tylko z dziesięcioma cyframi (myślniki i spacje zdejmuje) i tryb VAT zgodny ze stawkami.
 
 Stany: `czeka` -> `wystawiana` -> `wystawiona` (ma numer) albo `odrzucona` (KSeF odmówił). `porzucona`
 to jawne odrzucenie przez właściciela, także rozstrzygnięcie `wystawiana` bez wyniku.

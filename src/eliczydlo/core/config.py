@@ -153,6 +153,15 @@ class Konfiguracja:
         return regon
 
     @property
+    def bank_csv_sekcja(self) -> dict[str, Any] | None:
+        """Sekcja `[bank_csv]` config.toml: nazwy kolumn własnego profilu wyciągu CSV.
+
+        Brak sekcji to `None` i wtedy wyciąg idzie profilem domyślnym. Nazwy pól i ich
+        walidację zna `bank.csv_import.profil_z_sekcji`, nie ta właściwość."""
+        sekcja = self.dane_surowe.get("bank_csv")
+        return None if sekcja is None else dict(sekcja)
+
+    @property
     def firma_nazwa(self) -> str:
         """Pełna nazwa podmiotu — `Podmiot1/OsobaNiefizyczna/PelnaNazwa`
         w JPK_V7M spółki (schema: `TIdentyfikatorOsobyNiefizycznej`,
@@ -363,16 +372,18 @@ class Konfiguracja:
         zaliczki PIT narastająco (podatki.deklaracja)."""
         wartosc = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
         # Wzór serwera zostawia datę pustą do uzupełnienia: pusta albo nie-data to odmowa, nie data domyślna.
+        if isinstance(wartosc, date):
+            return wartosc
         if isinstance(wartosc, str):
             try:
                 return date.fromisoformat(wartosc.strip())
-            except ValueError as exc:
-                raise KonfiguracjaError(
-                    "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona albo nie jest datą RRRR-MM-DD. "
-                    "Wpisz datę rozpoczęcia działalności (z CEIDG albo KRS); program jej nie zgaduje.",
-                    kod="konfiguracja.data_rozpoczecia",
-                ) from exc
-        return wartosc
+            except ValueError:
+                pass
+        raise KonfiguracjaError(
+            "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona albo nie jest datą RRRR-MM-DD. "
+            "Wpisz datę rozpoczęcia działalności (z CEIDG albo KRS); program jej nie zgaduje.",
+            kod="konfiguracja.data_rozpoczecia",
+        )
 
     @property
     def data_zakonczenia(self) -> date | None:
@@ -485,6 +496,25 @@ class Konfiguracja:
         ustawy o PIT (`core.stop_9a`). Pusta lista domyślnie (DO UZUPEŁNIENIA),
         patrz config.toml [podatki]."""
         return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
+
+    @property
+    def brak_pracodawcow(self) -> bool:
+        """Jawna deklaracja `[podatki] brak_pracodawcow = true`: podatnik nigdy nie miał pracodawcy.
+        Pusta lista `nip_pracodawcow` tego nie mówi, bo znaczy też „nie wpisano”, a program nie zgaduje,
+        które z tego jest prawdą. Deklaracja razem z wpisanym NIP-em się wyklucza i odmawia."""
+        wartosc = self.dane_surowe.get("podatki", {}).get("brak_pracodawcow", False)
+        if not isinstance(wartosc, bool):
+            raise KonfiguracjaError(
+                "config.toml [podatki] brak_pracodawcow ma być true albo false.",
+                kod="konfiguracja.brak_pracodawcow_format",
+            )
+        if wartosc and self.nip_pracodawcow:
+            raise KonfiguracjaError(
+                "config.toml [podatki] brak_pracodawcow = true, a nip_pracodawcow ma wpisy. Te dwie rzeczy "
+                "się wykluczają: usuń jedną z nich.",
+                kod="konfiguracja.brak_pracodawcow_sprzeczne",
+            )
+        return wartosc
 
     @property
     def zus_rachunek_skladkowy(self) -> str:
@@ -681,6 +711,12 @@ class Konfiguracja:
                 f"config.toml [jpk.bramka] base_url_{srodowisko} nie jest ustawiony.", kod="konfiguracja.jpk_bramka_base_url"
             )
         return wartosc
+
+    @property
+    def status_vat_do_uzupelnienia(self) -> bool:
+        """Czy właściciel nie podał jeszcze statusu VAT. Taki config zakłada program przy tworzeniu
+        firmy: pusty napis zamiast zgadniętej wartości."""
+        return self.dane_surowe.get("dzialalnosc", {}).get("status_vat") == ""
 
     @property
     def status_vat(self) -> str:

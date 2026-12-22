@@ -86,8 +86,12 @@ def test_formularz_statusu_ma_wymagane_przelaczniki(klient, csrf_sesji):
     poczatek = strona.index('id="naglowek-vat-spolki"')
     sekcja = strona[poczatek : strona.index("</section>", poczatek)]
 
-    radia = re.findall(r'<input type="radio"[^>]*>', sekcja)
-    assert len(radia) == 3 and all(" required" in r for r in radia)
+    # Dwa formularze, każdy z trzema przełącznikami statusu: zapis od daty i poprawa wpisu.
+    granica = sekcja.index("/vat-jpk/spolka/popraw")
+    radia_zapisu = re.findall(r'<input type="radio"[^>]*>', sekcja[:granica])
+    radia_poprawy = re.findall(r'<input type="radio"[^>]*>', sekcja[granica:])
+    assert len(radia_zapisu) == 3 and len(radia_poprawy) == 3
+    assert all(" required" in r for r in radia_zapisu + radia_poprawy)
 
 
 def test_data_w_zlym_formacie_to_odmowa_bez_zapisu(klient, csrf_sesji, podmiot_web, capsys):
@@ -110,3 +114,35 @@ def test_jdg_nie_widzi_kartoteki_i_nie_zapisze_jej(klient, csrf_sesji, podmiot_w
     capsys.readouterr()
     assert _cli(podmiot_web, "vat-spolki", "lista") == 1
     assert "ODMOWA" in capsys.readouterr().out
+
+
+@pokrywa_mutacje("popraw_kartoteke_vat_spolki")
+def test_poprawa_na_stronie_zmienia_wiersz_jak_w_cli(klient, csrf_sesji, podmiot_web, capsys):
+    _post(klient, csrf_sesji, status="czynny")
+    capsys.readouterr()
+
+    odp = klient.post(
+        "/vat-jpk/spolka/popraw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "obowiazuje_od": OD,
+            "status_vat": "zwolniony",
+            "podstawa": "zwolnienie z art. 113",
+            "powod": "wpisano czynny zamiast zwolnionego",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    wyjscie = capsys.readouterr().out.strip().splitlines()
+    assert wyjscie[0] == "2026-01-01 — nadal: zwolniony"
+
+
+def test_cli_popraw_zmienia_wiersz_kartoteki(podmiot_web, capsys):
+    assert _cli(podmiot_web, "vat-spolki", "ustal", "--od", OD, "--status-vat", "czynny", "--podstawa", "VAT-R") == 0
+    capsys.readouterr()
+    assert _cli(podmiot_web, "vat-spolki", "popraw", "--od", OD, "--status-vat", "zwolniony", "--podstawa", "art. 113", "--powod", "wpisano czynny") == 0
+    capsys.readouterr()
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    assert capsys.readouterr().out.splitlines()[0] == "2026-01-01 — nadal: zwolniony"

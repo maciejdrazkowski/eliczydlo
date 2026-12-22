@@ -24,6 +24,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -99,11 +100,69 @@ def _wstaw_deklaracje(conn: sqlite3.Connection, tmp_path: Path, okres: str) -> P
     """Deklaracja powstaje tak jak w programie: `jpk.v7m.generuj` na pustych rejestrach.
     Wysyłka porównuje plik z bieżącymi danymi (C119#1), więc podstawiony przykład MF
     odmawiałby zgodności; walidację wobec schemy zapewnia generator."""
+    _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     jpk_v7m.generuj(conn, _cfg(tmp_path), okres)
     wiersz = conn.execute(
         "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
     ).fetchone()
     return Path(wiersz[0])
+
+
+def _odrzucenie_w_rejestrze(conn: sqlite3.Connection, okres: str, wyslano_ts: str) -> None:
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, komunikat_bledu, wyslano_ts) "
+        "VALUES (?, 'token_eus', 'prod', 'odrzucone', 'Błąd schemy', ?)",
+        (okres, wyslano_ts),
+    )
+    conn.commit()
+
+
+def test_panel_po_odrzuceniu_pozwala_wyslac_gdy_xml_nowszy(tmp_path, conn):
+    """C187#6: bramka odrzuciła JPK_V7M, właściciel poprawił dane i wygenerował plik od nowa. Odrzucenie jest z
+    2000-01-01, XML z dzisiaj (późniejszy), próby otwartej nie ma. Serwis wysyłkę przepuszcza, więc panel ma
+    dać `mozna_wyslac=True`. Przed poprawką gałąź „odrzucone” blokowała na stałe: wynik False."""
+    from eliczydlo.uslugi import rozliczenie
+
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _odrzucenie_w_rejestrze(conn, "2026-08", "2000-01-01T00:00:00.000Z")
+
+    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False)
+
+    assert pozycja.mozna_wyslac is True
+    assert pozycja.powod_odmowy == ""
+
+
+def test_otwarta_proba_po_odrzuceniu_blokuje_panel_mimo_nowego_xml(tmp_path, conn):
+    """C187#6: po odrzuceniu (2000-01-01) nowy XML, ale ponowna wysyłka zawisła na timeoucie: wiersz próby bez
+    `zakonczono_ts`. Panel ma pokazać nierozstrzygniętą próbę, a nie „popraw i wygeneruj ponownie”, i zablokować
+    wysyłkę. Przed poprawką gałąź „odrzucone” nie sprawdzała próby: powód zaczynał się od „Poprzednia wysyłka”."""
+    from eliczydlo.uslugi import rozliczenie
+
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _odrzucenie_w_rejestrze(conn, "2026-08", "2000-01-01T00:00:00.000Z")
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) VALUES ('2026-08', 'prod', 'token_eus')"
+    )
+    conn.commit()
+
+    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False)
+
+    assert pozycja.mozna_wyslac is False
+    assert pozycja.powod_odmowy.startswith("Nierozstrzygnięta poprzednia próba wysyłki na bramkę 'prod'")
+
+
+def test_odrzucenie_nowsze_niz_xml_nadal_blokuje_panel(tmp_path, conn):
+    """C187#6, granica: odrzucenie z 2999-01-01 jest PÓŹNIEJSZE niż XML, więc XML nie powstał po odrzuceniu.
+    Panel ma dalej zablokować wysyłkę i kazać poprawić dane (`mozna_wyslac=False`)."""
+    from eliczydlo.uslugi import rozliczenie
+
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _odrzucenie_w_rejestrze(conn, "2026-08", "2999-01-01T00:00:00.000Z")
+
+    pozycja = rozliczenie._pozycja_jpk_vat(conn, "2026-08", kwartalna=False)
+
+    assert pozycja.mozna_wyslac is False
+    assert pozycja.powod_odmowy == "Poprzednia wysyłka odrzucona — popraw dane i wygeneruj JPK ponownie."
 
 
 def _odpowiedz_init() -> httpx.Response:
@@ -450,6 +509,25 @@ def test_udana_wysylka_zamyka_probe(tmp_path, conn, kontekst):
     assert proby[0]["wynik"] == "przetworzone"
     assert proby[0]["numer_referencyjny"] == _REF
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
+
+
+def test_ponowna_wysylka_tego_samego_pliku_na_tym_srodowisku_odmawia(tmp_path, conn, kontekst):
+    """Plik przyjęty przez bramkę `test` nie idzie na nią drugi raz: druga wysyłka to druga deklaracja za ten
+    sam okres w urzędzie (C098#8). Odmowa stoi przed wierszem próby, więc próby ani wiersza złożenia nie przybywa.
+    Przed poprawką druga wysyłka poszła do bramki (atrapa przyjęłaby ją), a drugi wiersz próby powstał."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler_sukces)) as client:
+        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst)
+        with pytest.raises(VatJpkError) as blad:
+            uslugi_jpk.wyslij_v7m_i_zapisz(
+                cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst
+            )
+
+    assert blad.value.kod == "jpk.plik_juz_wyslany"
+    assert len(_proby(conn)) == 1
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 1
 
 
 def test_wysylka_odrzucona_zapisuje_wiersz_odrzucone_i_propaguje_wyjatek(tmp_path, conn, kontekst):
@@ -943,25 +1021,47 @@ def test_zamknij_probe_wymaga_nierozstrzygnietej_proby_i_zapisuje_dziennik(tmp_p
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     with pytest.raises(VatJpkError, match="jpk.brak_nierozstrzygnietej_proby|Nie ma"):
-        uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+        uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
 
     conn.execute(
         "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
         "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'jpk.bramka: 503')"
     )
     conn.commit()
-    proba_id = uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+    proba_id = uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
 
     proby = _proby(conn)
     assert proby[0]["id"] == proba_id
     assert proby[0]["zakonczono_ts"] is not None
     assert proby[0]["wynik"] == "odrzucone"
+    assert proby[0]["numer_referencyjny"] is None
     assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
     wpis = conn.execute(
         "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'"
     ).fetchone()
     assert wpis is not None
     assert "jpk.bramka: 503" in wpis[0]
+
+
+def test_zamknij_probe_v7m_przyjeta_zapisuje_numer_referencyjny(tmp_path, conn, kontekst):
+    """V7M: urząd przyjął deklarację za sierpień pod numerem `NR-2026-0812`. Próba zamyka się jako
+    `wyslane` z tym numerem, a nie jako fałszywe `odrzucone`, które otwierałoby drugą wysyłkę."""
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'jpk.bramka: 503')"
+    )
+    conn.commit()
+
+    proba_id = uslugi_jpk.zamknij_probe(
+        conn, "2026-08", "test", numer_referencyjny="NR-2026-0812", kontekst=kontekst
+    )
+
+    proby = _proby(conn)
+    assert proby[0]["id"] == proba_id
+    assert (proby[0]["wynik"], proby[0]["numer_referencyjny"]) == ("wyslane", "NR-2026-0812")
+    assert proby[0]["zakonczono_ts"] is not None
+    assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-08", "test") is None
 
 
 # --- C119#1: plik na dysku ma odpowiadać obecnym danym ------------------------
@@ -1010,6 +1110,7 @@ def test_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn, ko
     )
     _ksieguj_sprzedaz(conn, f1, data=date(2026, 8, 5), netto="1000.00")
     rv.zasilanie_sprzedaz(conn, f1)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
     jpk_v7m.generuj(conn, cfg, "2026-08")
     f2 = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/2", data="2026-08-06", pozycje=(("23", "2000.00", "460.00"),)
@@ -1208,7 +1309,8 @@ def test_upo_korekty_ma_osobna_nazwe_i_nie_zajmuje_upo_zlozenia(tmp_path, conn, 
             cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
         )
 
-    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+    # Korekta z uzasadnieniem ma inne bajty niż złożenie: to inny plik, nie ponowna wysyłka (C098#8).
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst, uzasadnienie="Korekta po pierwszym złożeniu")
     with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>KOREKTA</UPO>"))) as client:
         korekta = uslugi_jpk.wyslij_v7m_i_zapisz(
             cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
@@ -1237,7 +1339,7 @@ def test_druga_korekta_tego_samego_okresu_idzie_z_wlasnym_plikiem_i_upo(tmp_path
     wyniki = []
     for sufiks, upo in wysylki:
         if sufiks is not None:
-            uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+            uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst, uzasadnienie=f"Korekta {sufiks}")
         with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(upo))) as client:
             wyniki.append(
                 uslugi_jpk.wyslij_v7m_i_zapisz(
@@ -1490,6 +1592,38 @@ def test_generator_korekty_po_zlozeniu_bierze_wolny_numer(tmp_path, conn, kontek
     assert pierwsza.read_bytes() == bajty_pierwszej
 
 
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_pierwotny_wyslany_na_prod_nie_jest_nadpisywany_przy_nowej_generacji(tmp_path, conn, kontekst, rodzaj):
+    """Pierwotne złożenie, które poszło na bramkę produkcyjną bez przyjętego UPO (próba nierozstrzygnięta),
+    jest dowodem: kolejna generacja dostaje nowy plik `_ponownie`, a bajty pierwszego zostają (C031#6)."""
+    cfg = _cfg(tmp_path)
+    if rodzaj == "v7m":
+        okres, prefiks, tabela, proba = "2026-08", "JPK_V7M", "jpk_v7m_deklaracja", "proba_wysylki_jpk"
+        generuj = uslugi_jpk.generuj_v7m
+        _wstaw_deklaracje(conn, tmp_path, okres)
+    else:
+        okres, prefiks, tabela, proba = "2026-10", "JPK_V7K", "jpk_v7k_deklaracja", "proba_wysylki_jpk_v7k"
+        generuj = uslugi_jpk.generuj_v7k
+        _profil_v7k(conn, czestotliwosc="kwartalna")
+
+    generuj(cfg, conn, okres, kontekst=kontekst)
+    pierwsza = Path(conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()[0])
+    bajty_pierwszej = pierwsza.read_bytes()
+    # Wysyłka na bramkę produkcyjną zapisana w dzienniku prób, bez zamknięcia (nierozstrzygnięta).
+    conn.execute(
+        f"INSERT INTO {proba} (okres, srodowisko, tryb_autoryzacji) VALUES (?, 'prod', 'dane_autoryzujace')",
+        (okres,),
+    )
+    conn.commit()
+
+    generuj(cfg, conn, okres, kontekst=kontekst)
+    druga = Path(conn.execute(f"SELECT sciezka_xml FROM {tabela} WHERE okres = ?", (okres,)).fetchone()[0])
+
+    assert druga.name == f"{prefiks}_{okres}_ponownie.xml"
+    assert druga.exists()
+    assert pierwsza.read_bytes() == bajty_pierwszej
+
+
 def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, kontekst):
     """Uzasadnienie korekty jest w pliku (P_ORDZU), a rejestry go nie znają. Kontrola zgodności bierze je
     z pliku, więc korekta z nadpłatą nie jest „nieaktualna”. Zmiana kwot nadal odmawia."""
@@ -1525,7 +1659,31 @@ def test_korekta_z_uzasadnieniem_przechodzi_kontrole_zgodnosci(tmp_path, conn, k
     assert blad.value.kod == "jpk.plik_nieaktualny"
 
 
-def test_zamknij_probe_zamyka_tez_probe_v7k(tmp_path, conn, kontekst):
+def test_zamknij_probe_przyjeta_zapisuje_numer_referencyjny_w_obu_tabelach(tmp_path, conn, kontekst):
+    """Urząd przyjął deklarację V7K za wrześnie pod numerem `NR-2026-0917`: próba zamyka się jako
+    `wyslane` z tym numerem, a krok 5 przestaje blokować zamknięcie. Dawniej jedyną drogą było `odrzucone`,
+    więc przyjęta deklaracja dałaby fałszywe „odrzucone”, które otwierało drugą wysyłkę."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-09', 'test', 'dane_autoryzujace', 'ConnectError')"
+    )
+    conn.commit()
+
+    proba_id = uslugi_jpk.zamknij_probe(
+        conn, "2026-09", "test", numer_referencyjny=" NR-2026-0917 ", kontekst=kontekst
+    )
+
+    wiersz = conn.execute(
+        "SELECT id, wynik, numer_referencyjny, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
+    ).fetchone()
+    assert tuple(wiersz) == (proba_id, "wyslane", "NR-2026-0917", 1)
+    assert uslugi_jpk.nierozstrzygnieta_proba(conn, "2026-09", "test", tabela="proba_wysylki_jpk_v7k") is None
+
+
+def test_zamknij_probe_odrzucona_w_v7k_nie_ma_numeru(tmp_path, conn, kontekst):
     # Plik kwartalny ma własną tabelę prób. Bez tego otwarta próba V7K blokowałaby wysyłkę na stałe.
     conn.execute(
         "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
@@ -1536,7 +1694,7 @@ def test_zamknij_probe_zamyka_tez_probe_v7k(tmp_path, conn, kontekst):
     )
     conn.commit()
 
-    proba_id = uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-09", "test", kontekst=kontekst)
+    proba_id = uslugi_jpk.zamknij_probe(conn, "2026-09", "test", numer_referencyjny="", kontekst=kontekst)
 
     wiersz = conn.execute(
         "SELECT id, wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
@@ -1573,5 +1731,5 @@ def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kon
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-09", "test") == ("JPK_V7K",)
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "prod") == ()
 
-    uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+    uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ()

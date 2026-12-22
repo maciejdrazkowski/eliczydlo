@@ -38,8 +38,8 @@ SKLADKA_MIESIECZNA = Decimal("1788.29")
 PESEL = "90010100016"
 
 
-def _baza(tmp_path: Path, rok: int = 2026):
-    """Baza z pełnym ZUS właściciela od 1 stycznia `rok`: 05 10 00, podstawa 5 652,00 zł."""
+def _baza(tmp_path: Path, rok: int = 2026, podstawa: str = "5652.00"):
+    """Baza z pełnym ZUS właściciela od 1 stycznia `rok`: 05 10 00, domyślnie podstawa 5 652,00 zł."""
     conn = db.polacz(tmp_path / "test.db")
     db.migruj(conn)
     uid = ubezpieczenie.zapisz_ubezpieczonego(
@@ -53,7 +53,7 @@ def _baza(tmp_path: Path, rok: int = 2026):
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
-        podstawa_deklarowana="5652.00",
+        podstawa_deklarowana=podstawa,
     )
     return conn
 
@@ -62,9 +62,9 @@ def _zaplac(conn, okres: str, kwota: Decimal, data_wplaty: date) -> None:
     wplaty.zapisz(conn, rodzaj=RODZAJ, data_wplaty=data_wplaty, okres=okres, kwota=kwota)
 
 
-def _zaplac_caly_rok(conn, rok: int = 2026) -> None:
+def _zaplac_caly_rok(conn, rok: int = 2026, kwota: Decimal = SKLADKA_MIESIECZNA) -> None:
     for miesiac in range(1, 13):
-        _zaplac(conn, f"{rok}-{miesiac:02d}", SKLADKA_MIESIECZNA, date(rok, miesiac, 10))
+        _zaplac(conn, f"{rok}-{miesiac:02d}", kwota, date(rok, miesiac, 10))
 
 
 # --- odliczenie kasowe i odmowa -------------------------------------------------
@@ -115,6 +115,23 @@ def test_nadplata_za_okres_nie_zwieksza_odliczenia(tmp_path: Path):
     assert odliczenie == Decimal("21459.48")
 
 
+def test_wplata_za_okres_odliczona_w_poprzednim_roku_nie_wchodzi_drugi_raz(tmp_path: Path):
+    """C064#11: składka za styczeń 2026 (1 788,29 zł) wpłacona 20.12.2025 poszła do odliczenia 2025. Pomyłkowa druga
+    wpłata za ten sam okres 15.01.2026 nie zwiększa odliczenia 2026. Odliczenie 2026: 11 × 1 788,29 = 19 671,19 zł
+    (luty–grudzień). Zaliczka do stycznia 2026: 1 788,29 − 1 788,29 = 0,00 zł. Przed poprawką: 12 × 1 788,29 = 21 459,48 zł
+    i zaliczka 1 788,29 zł."""
+    conn = _baza(tmp_path)
+    _zaplac(conn, "2026-01", SKLADKA_MIESIECZNA, date(2025, 12, 20))
+    _zaplac(conn, "2026-01", SKLADKA_MIESIECZNA, date(2026, 1, 15))
+    for miesiac in range(2, 13):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
+    zaliczka = skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(conn, rok=2026, do_miesiaca="2026-01")
+    conn.close()
+    assert odliczenie == Decimal("19671.19")
+    assert zaliczka == Decimal("0.00")
+
+
 def test_wplata_w_zeznaniu_zlozonym_jest_blokowana_jak_zdrowotna(tmp_path: Path):
     """Wpłata z datą w roku złożonego PIT-36L wchodzi do tego zeznania, więc usługa ją odmawia."""
     conn = _baza(tmp_path)
@@ -147,7 +164,9 @@ def test_zaliczka_odlicza_skladke_zaplacona_a_nie_nalezna(tmp_path: Path):
     _zaksieguj_przychod(conn, "2026-01", "10000", 1)
     _zaksieguj_przychod(conn, "2026-02", "10000", 2)
     _zaplac(conn, "2026-01", SKLADKA_MIESIECZNA, date(2026, 1, 20))
-    wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-02", rok=2026, od_dzialalnosci=date(2020, 1, 1))
+    # Działalność od 1.01.2026, bo kartoteka ubezpieczeń w teście zaczyna się tego dnia: grudzień 2025
+    # nie ma składek do odliczenia i nie wymaga okresu.
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-01", "2026-02", rok=2026, od_dzialalnosci=date(2026, 1, 1))
     conn.close()
     assert wynik.zaliczka_biezaca == Decimal("1900")
 
@@ -255,12 +274,14 @@ def test_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: 
 
 def test_danina_2027_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosci(tmp_path: Path):
     """Ten sam układ co w teście za 2026, ale za rok 2027 (art. 30h ust. 2 pkt 1 lit. b w zw. z
-    Dz.U. 2026 poz. 1585). Działalność 20 000 zł, składki 21 459,48 zł, PIT-11 60 000 zł. Ręcznie:
-    20 000 + 60 000 − 21 459,48 = 58 540,52 zł, podstawa zaokrąglona raz do 58 541 zł. Część z działalności
-    to 58 541 − 60 000 = −1 459 zł (składki przewyższają działalność). Przed poprawką składki odejmowały się od
-    samej działalności (max(20 000 − 21 459,48; 0) = 0), więc podstawa wychodziła 60 000 zł."""
+    Dz.U. 2026 poz. 1585). Podstawa 6 019,80 zł to dolna granica 2027 (60% prognozy 10 033 zł), więc 5 652 zł
+    byłoby odmową. Składka miesięczna: emerytalne 1 175,06 + rentowe 481,58 + chorobowe 147,49 + wypadkowe 100,53
+    = 1 904,66 zł, za rok 22 855,92 zł. Działalność 20 000 zł, PIT-11 60 000 zł. Ręcznie:
+    20 000 + 60 000 − 22 855,92 = 57 144,08 zł, podstawa zaokrąglona raz do 57 144 zł. Część z działalności
+    to 57 144 − 60 000 = −2 856 zł (składki przewyższają działalność). Przed poprawką składki odejmowały się od
+    samej działalności (max(20 000 − 22 855,92; 0) = 0), więc podstawa wychodziła 60 000 zł."""
     rok = 2027
-    conn = _baza(tmp_path, rok=rok)
+    conn = _baza(tmp_path, rok=rok, podstawa="6019.80")
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(rok, 1, 1),
@@ -287,7 +308,7 @@ def test_danina_2027_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosc
     )
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
     _zaksieguj_przychod(conn, f"{rok}-01", "20000.00", 1)
-    _zaplac_caly_rok(conn, rok)
+    _zaplac_caly_rok(conn, rok, kwota=Decimal("1904.66"))
     for miesiac in range(1, 13):
         zamkniecie.zamknij_miesiac(conn, f"{rok}-{miesiac:02d}")
     zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
@@ -295,8 +316,8 @@ def test_danina_2027_skladki_odejmowane_od_sumy_z_pit11_nie_tylko_od_dzialalnosc
     danina = danina_solidarnosciowa.wylicz(conn, rok)
     conn.close()
     assert danina.forma == "skala"
-    assert danina.podstawa_zrodlowa == Decimal("58541")
-    assert danina.podstawa_dzialalnosci == Decimal("-1459")
+    assert danina.podstawa_zrodlowa == Decimal("57144")
+    assert danina.podstawa_dzialalnosci == Decimal("-2856")
 
 
 # --- ewidencja i wybór w oknie/CLI ----------------------------------------------
@@ -358,3 +379,21 @@ def test_cli_zapisuje_skladki_spoleczne_wlasciciela(repo: Path, capsys):
     finally:
         conn.close()
     assert [(w.okres, w.kwota) for w in zapisane] == [("2026-01", Decimal("1788.29"))]
+
+
+def test_podstawa_skladki_zdrowotnej_odejmuje_zaplacone_a_nie_nalezne(tmp_path: Path):
+    """Składka za styczeń (1 788,29 zł) nie jest zapłacona, przychód stycznia 10 000 zł, bez kosztów.
+    Art. 81 ust. 2c pkt 2 ustawy o świadczeniach opieki zdrowotnej odejmuje składkę opłaconą w miesiącu,
+    więc dochód stycznia to 10 000 zł i jest podstawą składki za luty: 10 000 × 4,9 % = 490,00 zł.
+    Przed poprawką odejmowano należne 1 788,29 zł, podstawa 8 211,71 zł, a składka 402,37 zł (albo minimum)."""
+    conn = _baza(tmp_path)
+    _profil_liniowy(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, "2026-01", "10000", 1)
+    miesiac_podstawy, dochod_podstawy, skladka = deklaracja.skladka_za_miesiac(
+        conn, "2026-02", od_dzialalnosci=date(2020, 1, 1)
+    )
+    conn.close()
+    assert miesiac_podstawy == "2026-01"
+    assert dochod_podstawy == Decimal("10000")
+    assert skladka == Decimal("490.00")

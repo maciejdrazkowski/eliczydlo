@@ -13,8 +13,10 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 ## Założenia, które kontrola zapyta o nie pierwsze
 
 * Okres: zamknięty, bez dekretów roboczych. Rok obrotowy trwa 12 miesięcy;
-  pierwszy okres spółki rozpoczętej w drugiej połowie roku może trwać do
-  31 grudnia roku następnego (`_najdalszy_koniec_okresu`). Rok obrotowy i
+  pierwszy okres spółki rozpoczętej w drugiej połowie przyjętego roku obrotowego
+  może kończyć się najpóźniej z końcem roku obrotowego następnego, a pierwszy okres
+  po zmianie roku obrotowego trwa najwyżej 23 miesiące (`_najdalszy_koniec_okresu`).
+  Rok obrotowy i
   rok podatkowy są równe okresowi (program tak liczy wszędzie; `profil_cit`
   nie ma dat roku podatkowego).
 * Bilans otwarcia okresu kolejnego nie jest wpisem: `obroty_salda` liczy BO
@@ -43,12 +45,15 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
   Daty zaksięgowania muszą rosnąć wraz z numerem, inaczej odmowa. Numer dekretu
   z bazy idzie do D_10 jako „nr <numer>: <opis>”.
 * D_2 to stała „Dziennik”. D_9 to `[firma] osoba_odpowiedzialna`.
-* D_3 i Kontrahent (T_1..T_3) to NIP kontrahenta z dokumentu źródłowego.
-* D_4, D_5, D_7 dla dekretu bez dokumentu: numer wewnętrzny „DW-<numer>”,
-  rodzaj „Dowód wewnętrzny” i data operacji (dekrety wewnętrzne bez
-  dokumentu źródłowego). Dekret z dokumentem wymaga numeru i daty dokumentu.
+* D_3 i Kontrahent (T_1..T_3) z dokumentu źródłowego: polski NIP (T_2 = PL) albo kod kraju
+  i numer zagraniczny z faktury sprzedaży (`KontrahentKr`). Zakup nie niesie kraju, więc zostaje NIP.
+* D_4, D_5, D_7 dla dekretu bez dokumentu: zapłata z wyciągu dostaje numer referencyjny banku,
+  rodzaj „Wyciąg bankowy” i datę waluty pozycji; pozostałe dekrety wewnętrzne numer „DW-<numer>”,
+  rodzaj „Dowód wewnętrzny” i datę operacji (`_dowod_bez_dokumentu`). Dekret z dokumentem wymaga
+  numeru i daty dokumentu.
 * D_12 (numer KSeF): wymagany dla dokumentu `zrodlo` `ksef` albo
-  `wystawienie`, odmowa, gdy go brak. Dla `import` i `recznie` pomijany.
+  `wystawienie`, odmowa, gdy go brak. Pomijany dla `import`, `recznie`
+  i dla faktury odrzuconej albo wystawionej w trybie `komunikat` (`_faktura_bez_numeru_ksef`).
 * RPD: K_2 z przychodu niepodatkowego, K_4 z kosztu niestanowiącego
   kosztu (`nkup`; ewidencja nie rozróżnia różnic
   trwałych od czasowych, więc to ostrzeżenie), K_7 z przychodu spoza ksiąg,
@@ -80,7 +85,7 @@ import calendar
 import re
 import sqlite3
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -91,7 +96,14 @@ from eliczydlo.jpk import do_bajtow
 from eliczydlo.jpk.ewp import czas_utc
 from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
 from eliczydlo.ksiegi import obroty_salda
-from eliczydlo.ksiegi.model import STATUSY_W_KSIEGACH, OkresObrotowy, na_grosze
+from eliczydlo.ksiegi.model import (
+    MAKS_MIESIECY_PO_ZMIANIE_ROKU,
+    STATUSY_W_KSIEGACH,
+    OkresObrotowy,
+    dodaj_miesiace,
+    koniec_okresu_miesiecy,
+    na_grosze,
+)
 from eliczydlo.podatki import cit as podatki_cit
 
 TNS = "http://jpk.mf.gov.pl/wzor/2024/09/04/09041/"
@@ -102,17 +114,19 @@ NAZWA_SCHEMATU = "Schemat_JPK_KR_PD_1_1.xsd"
 ZNACZNIK_TYPU = "TMapKontaPOZ"
 
 POLA_RPD: tuple[str, ...] = ("K_1", "K_2", "K_3", "K_4", "K_5", "K_6", "K_7", "K_8")
-#: Pola RPD bez źródła w ewidencji `roznica_podatkowa` (brak rodzaju).
-POLA_BEZ_ZRODLA: tuple[str, ...] = ("K_1", "K_3", "K_6")
+#: Pola RPD, których ewidencja `roznica_podatkowa` nie zasila. K_1 i K_6 mają źródło w charakterze
+#: przychodu i roku ujęcia kosztu (`_pole_korekty`), K_3 nie ma żadnego.
+POLA_BEZ_ZRODLA: tuple[str, ...] = ("K_3",)
+#: Opisy zgodne z dokumentacją pól w `Schemat_JPK_KR_PD_1_1.xsd` (test porównuje je z plikiem).
 OPIS_POL_RPD: dict[str, str] = {
     "K_1": "przychody zwolnione z opodatkowania",
-    "K_2": "przychody niepodlegające opodatkowaniu",
-    "K_3": "przychody podlegające opodatkowaniu ujęte w księgach lat ubiegłych",
+    "K_2": "przychody niepodlegające opodatkowaniu w roku bieżącym",
+    "K_3": "przychody podlegające opodatkowaniu w roku bieżącym, ujęte w księgach rachunkowych lat ubiegłych",
     "K_4": "koszty niestanowiące kosztów uzyskania przychodów",
-    "K_5": "koszty nieuznawane za koszty uzyskania przychodów w roku",
-    "K_6": "koszty uznawane za koszty uzyskania przychodów ujęte w księgach lat ubiegłych",
-    "K_7": "przychody podlegające opodatkowaniu nieujęte w księgach",
-    "K_8": "koszty uznawane za koszty uzyskania przychodów nieujęte w księgach",
+    "K_5": "koszty nieuznawane za koszty uzyskania przychodów w bieżącym roku",
+    "K_6": "koszty uznawane za koszty uzyskania przychodów w roku bieżącym, ujęte w księgach lat ubiegłych",
+    "K_7": "przychody podlegające opodatkowaniu nie ujmowane w księgach rachunkowych",
+    "K_8": "koszty uznawane za koszty uzyskania przychodów nie ujmowane w księgach rachunkowych",
 }
 #: Rodzaj korekty z ewidencji `roznica_podatkowa` → pole RPD. Amortyzacja
 #: jest rozstrzygana po kierunku (`_pole_korekty`), nie tutaj.
@@ -133,6 +147,16 @@ OSTRZEZENIE_NKUP = (
     "rozróżnienia różnic trwałych i czasowych (przyjęte mapowanie: nkup "
     "→ K_4). Sprawdź klasyfikację przed wysyłką."
 )
+#: Przychód bez charakteru (wiersz sprzed rozróżnienia) idzie do K_2, choć trwale zwolniony należy do K_1.
+OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY = (
+    "K_2 zawiera przychody niepodatkowe bez oznaczenia, czy są trwale zwolnione (K_1), czy przejściowe "
+    "(wpisane przed rozróżnieniem). Sprawdź je przed wysyłką."
+)
+#: Koszt bez roku ujęcia idzie do K_8, choć koszt ujęty w księgach lat ubiegłych należy do K_6.
+OSTRZEZENIE_KOSZT_SPOZA_KSIEG = (
+    "K_8 zawiera koszty nieujęte w księgach tego okresu. Koszt ujęty w księgach lat ubiegłych należy "
+    "do K_6 i trafia tam tylko z podanym rokiem ujęcia. Sprawdź wiersze bez roku przed wysyłką."
+)
 OSTRZEZENIE_AMORTYZACJA = (
     "K_5 i K_8 zawierają różnice amortyzacji bilansowej i podatkowej z "
     "kartoteki środków trwałych. Mapowanie zwiększającej na K_5 i "
@@ -140,6 +164,8 @@ OSTRZEZENIE_AMORTYZACJA = (
 )
 
 _MAX_OPIS_DEKRETU = 512
+#: TNrIdentyfikacjiPodatkowej z `ElementarneTypyDanych_v10-0E.xsd`: 1-50 znaków.
+_MAKS_NR_KONTRAHENTA = 50
 _MAX_OPIS_ZAPISU = 512
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
 _RODZAJ_DOWODU: dict[str, str] = {
@@ -189,11 +215,24 @@ class ZapisKr:
 
 
 @dataclass(frozen=True)
+class KontrahentKr:
+    """Kontrahent: T_2 to kraj nadania identyfikatora, T_3 to numer bez kodu kraju.
+    Kod T_1 i D_3 to sam NIP dla Polski, a przy zagranicznym numerze kod kraju i numer."""
+
+    kod_kraju: str
+    numer: str
+
+    @property
+    def kod(self) -> str:
+        return self.numer if self.kod_kraju == "PL" else f"{self.kod_kraju}{self.numer}"
+
+
+@dataclass(frozen=True)
 class DekretKr:
     """Dziennik: jeden zatwierdzony (lub stornowany) dekret okresu."""
 
     numer: int
-    d_3_kontrahent: str | None
+    kontrahent: KontrahentKr | None
     d_4: str
     d_5: str
     d_6: date
@@ -227,7 +266,7 @@ class DaneKrPd:
     okres_od: date
     okres_do: date
     podmiot: Podmiot
-    kontrahenci: tuple[str, ...]
+    kontrahenci: tuple[KontrahentKr, ...]
     zois: tuple[WierszZoisKr, ...]
     dzienniki: tuple[DekretKr, ...]
     rpd_grosze: dict[str, int]
@@ -263,22 +302,36 @@ def _grosze_na_tekst(grosze: int) -> str:
     return f"{Decimal(grosze) / 100:.2f}"
 
 
-def _koniec_okresu_12_miesiecy(od: date) -> date:
-    """Ostatni dzień okresu trwającego dokładnie dwanaście miesięcy od `od`."""
-    rok = od.year + 1
-    dzien = min(od.day, calendar.monthrange(rok, od.month)[1])
-    return date(rok, od.month, dzien) - timedelta(days=1)
+def _rocznica(wzor: date, rok: int) -> date:
+    """Dzień i miesiąc `wzor` w roku `rok`; 29.02 w roku bez takiego dnia daje 28.02."""
+    return date(rok, wzor.month, min(wzor.day, calendar.monthrange(rok, wzor.month)[1]))
 
 
-def _najdalszy_koniec_okresu(od: date, pierwszy: bool) -> date:
+def _poczatek_przyjetego_roku(od: date, poczatek_roku: date | None) -> date:
+    """Początek przyjętego roku obrotowego, w którym leży `od`. Bez zapisanego początku: 1 stycznia."""
+    wzor = poczatek_roku or date(od.year, 1, 1)
+    poczatek = _rocznica(wzor, od.year)
+    return poczatek if poczatek <= od else _rocznica(wzor, od.year - 1)
+
+
+def _najdalszy_koniec_okresu(
+    od: date, pierwszy: bool, po_zmianie: bool = False, poczatek_roku: date | None = None
+) -> date:
     """Najpóźniejszy dopuszczalny ostatni dzień okresu zaczynającego się `od`.
 
     Rok obrotowy trwa 12 miesięcy. Pierwszy okres spółki rozpoczętej w drugiej
-    połowie roku wolno połączyć z rokiem następnym (art. 3 ust. 1 pkt 9 ustawy
-    o rachunkowości), więc kończy się najpóźniej 31 grudnia roku następnego."""
-    if pierwszy and od >= date(od.year, 7, 1):
-        return date(od.year + 1, 12, 31)
-    return _koniec_okresu_12_miesiecy(od)
+    połowie przyjętego roku obrotowego wolno połączyć z rokiem następnym (art. 3
+    ust. 1 pkt 9 ustawy o rachunkowości), więc kończy się najpóźniej z końcem
+    przyjętego roku następnego. Pierwszy okres po zmianie roku obrotowego trwa
+    najwyżej 23 miesiące (art. 8 ust. 3 CIT); to, że trwa dłużej niż 12, pilnuje
+    `ksiegi.model.otworz_okres`, bo tu nie ma daty poprzedniego roku."""
+    if po_zmianie:
+        return koniec_okresu_miesiecy(od, MAKS_MIESIECY_PO_ZMIANIE_ROKU)
+    if pierwszy:
+        poczatek = _poczatek_przyjetego_roku(od, poczatek_roku)
+        if od >= dodaj_miesiace(poczatek, 6):
+            return koniec_okresu_miesiecy(poczatek, 24)
+    return koniec_okresu_miesiecy(od, 12)
 
 
 def _enum_znacznikow(sciezka_xsd: Path) -> frozenset[str]:
@@ -306,9 +359,18 @@ def _numer_nadrzedny_do_zois(numer: str, nadrzedne: str | None) -> str:
     return nadrzedne if nadrzedne else numer
 
 
-def _pole_korekty(rodzaj: str, kierunek: str) -> str:
+def _pole_korekty(
+    rodzaj: str,
+    kierunek: str,
+    charakter: str | None = None,
+    rok_ujecia_w_ksiegach: int | None = None,
+) -> str:
     if rodzaj == podatki_cit.RODZAJ_AMORTYZACJA:
         return "K_5" if kierunek == "zwieksza" else "K_8"
+    if rodzaj == "przychod_niepodatkowy" and charakter == "trwaly":
+        return "K_1"
+    if rodzaj == "koszt_podatkowy_spoza_ksiag" and rok_ujecia_w_ksiegach is not None:
+        return "K_6"
     return POLE_RODZAJU_ROZNICY[rodzaj]
 
 
@@ -328,11 +390,19 @@ def _sprawdz_okres(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
         "SELECT 1 FROM okres_obrotowy WHERE data_od < ? LIMIT 1",
         (okres.data_od.isoformat(),),
     ).fetchone()
-    if okres.data_do > _najdalszy_koniec_okresu(okres.data_od, pierwszy=wczesniejszy is None):
+    najdluzej = _najdalszy_koniec_okresu(
+        okres.data_od,
+        pierwszy=wczesniejszy is None,
+        po_zmianie=okres.pierwszy_po_zmianie_roku,
+        poczatek_roku=okres.poczatek_roku_obrotowego,
+    )
+    if okres.data_do > najdluzej:
         raise _odmow(
             f"Okres „{okres.nazwa}” jest dłuższy, niż wolno. Rok obrotowy trwa "
-            "dwanaście miesięcy; pierwszy okres spółki rozpoczętej w drugiej "
-            "połowie roku może kończyć się najpóźniej 31 grudnia roku następnego.",
+            "dwanaście miesięcy. Pierwszy okres spółki rozpoczętej w drugiej połowie "
+            "przyjętego roku obrotowego może kończyć się najpóźniej z końcem roku "
+            "obrotowego następnego. Pierwszy okres po zmianie roku obrotowego trwa "
+            f"najwyżej {MAKS_MIESIECY_PO_ZMIANIE_ROKU} miesięcy.",
             "okres_dluzszy_niz_rok",
         )
     robocze = conn.execute(
@@ -358,12 +428,22 @@ def _konta(conn: sqlite3.Connection) -> dict[str, sqlite3.Row]:
     }
 
 
+def _ma_ruch(wiersz: obroty_salda.WierszZestawienia) -> bool:
+    """Konto z BO, obrotem albo saldem w okresie. Zestawienie wymienia też konta z historii,
+    na których nic nie zostało w okresie (dawny zapis na syntetyce po wyzerowaniu salda)."""
+    return any((wiersz.bo_wn, wiersz.bo_ma, wiersz.obroty_wn, wiersz.obroty_ma, wiersz.saldo_wn, wiersz.saldo_ma))
+
+
 def _zois(
     conn: sqlite3.Connection, okres: OkresObrotowy, konta: dict[str, sqlite3.Row], dozwolone: frozenset[str]
 ) -> tuple[WierszZoisKr, ...]:
     zestawienie = obroty_salda.zestawienie(conn, okres=okres, syntetycznie=False)
     zestawienie.sprawdz()
-    numery = {w.konto_numer for w in zestawienie.wiersze}
+    # Konto bez ruchu w okresie nie dostaje wiersza ZOiS i nie jest kontem mieszanym, więc nie
+    # może blokować generatora ani wymagać znacznika. Inaczej dawny zapis na syntetyce
+    # blokowałby każdy późniejszy rok.
+    aktywne = [w for w in zestawienie.wiersze if _ma_ruch(w)]
+    numery = {w.konto_numer for w in aktywne}
 
     # Konto syntetyczne, które ma własne zapisy i jednocześnie analitykę z
     # zapisami, nie jest ani kontem ostatecznym, ani czystym nadrzędnym.
@@ -405,7 +485,7 @@ def _zois(
         )
 
     wiersze: list[WierszZoisKr] = []
-    for w in zestawienie.wiersze:
+    for w in aktywne:
         wiersz_konta = konta[w.konto_numer]
         nadrzedne = wiersz_konta["numer_nadrzedny"]
         wiersze.append(
@@ -435,13 +515,27 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
     wiersze = conn.execute(
         f"""
         SELECT d.id AS dekret_id, d.numer, d.data_operacji, d.data_zaksiegowania,
-               d.opis AS dekret_opis, d.dokument_id,
+               d.opis AS dekret_opis, d.dokument_id, d.typ_dowodu,
                doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
                doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
-               z.lp, z.konto_numer, z.strona, z.kwota_grosze, z.opis AS zapis_opis
+               fs.nabywca_kod_kraju AS fs_kod_kraju, fs.nabywca_rodzaj_id AS fs_rodzaj_id,
+               fs.status AS fs_status, fs.offline_przypadek AS fs_offline_przypadek,
+               z.lp, z.konto_numer, z.strona, z.kwota_grosze, z.opis AS zapis_opis,
+               (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
+                 WHERE rr.zapis_id = z.id) AS wyciag_id,
+               (SELECT COUNT(DISTINCT rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
+                 WHERE rr.zapis_id = z.id) AS wyciagi_n,
+               (SELECT wp.nr_referencyjny_banku FROM wyciag_pozycja AS wp
+                 WHERE wp.id = (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
+                                 WHERE rr.zapis_id = z.id)) AS wyciag_nr_ref,
+               (SELECT wp.data_waluty FROM wyciag_pozycja AS wp
+                 WHERE wp.id = (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
+                                 WHERE rr.zapis_id = z.id)) AS wyciag_data
           FROM dekret AS d
           JOIN zapis AS z ON z.dekret_id = d.id
           LEFT JOIN dokument AS doc ON doc.id = d.dokument_id
+          LEFT JOIN faktura_sprzedazy AS fs
+            ON doc.encja_typ = 'faktura_sprzedazy' AND fs.id = doc.encja_id
          WHERE d.okres_id = ?
            AND d.status IN ({_STATUSY_SQL})
            AND d.rodzaj <> 'bilans_otwarcia'
@@ -455,25 +549,97 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
     for w in wiersze:
         grupy.setdefault(int(w["dekret_id"]), []).append(w)
 
+    # Dziennik idzie chronologicznie po dacie zaksięgowania (art. 14 ust. 1 UoR), a przy tej samej
+    # dacie po numerze dekretu. Numer nadaje baza przy zakładaniu dekretu, więc nie rośnie razem z
+    # datą: sprzedaż z datą operacji 31.12 wystawiona 05.01 ma numer niższy niż przeksięgowanie
+    # zamknięcia z datą 31.12. Odmowa w takiej sytuacji blokowałaby plik za cały rok.
+    def klucz_chronologii(dekret_id: int) -> tuple[str, int]:
+        pierwszy = grupy[dekret_id][0]
+        return (str(pierwszy["data_zaksiegowania"]), int(pierwszy["numer"]))
+
     dzienniki: list[DekretKr] = []
-    poprzednia: tuple[int, date] | None = None
-    for dekret_id in sorted(grupy, key=lambda i: int(grupy[i][0]["numer"])):
+    for dekret_id in sorted(grupy, key=klucz_chronologii):
         grupa = grupy[dekret_id]
         glowny = grupa[0]
         numer = int(glowny["numer"])
         zaksiegowano = date.fromisoformat(str(glowny["data_zaksiegowania"]))
-        if poprzednia is not None and zaksiegowano < poprzednia[1]:
-            raise _odmow(
-                f"Dekret nr {numer} ma datę zaksięgowania {zaksiegowano.isoformat()} "
-                f"wcześniejszą niż dekret nr {poprzednia[0]}. Plik wymaga kolejności "
-                "dat zapisów zgodnej z numeracją (art. 14 ust. 2 UoR).",
-                "chronologia",
-            )
-        poprzednia = (numer, zaksiegowano)
         dzienniki.append(_dekret_kr(glowny, grupa, numer, zaksiegowano))
     if not dzienniki:
         raise _odmow("W okresie nie ma zatwierdzonych zapisów do dziennika.", "dziennik_pusty")
     return tuple(dzienniki)
+
+
+def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int) -> tuple[str, str, date]:
+    """D_4, D_5, D_7 dekretu bez dokumentu w kartotece.
+
+    Zapłata z wyciągu (dekret rozlicza rozrachunek przez pozycję wyciągu) ma dowód w wyciągu: numer
+    referencyjny banku, rodzaj „Wyciąg bankowy”, data waluty pozycji. Dowód wewnętrzny „DW-<numer>”
+    wpisujemy tylko dla dekretu bez wyciągu i bez zewnętrznego typu dowodu (amortyzacja, zamknięcie,
+    różnica kursowa). Dekret z zewnętrznym typem dowodu bez numeru odmawia, bo DW byłby wypełniaczem.
+    """
+    pozycje = {int(w["wyciag_id"]) for w in grupa if w["wyciag_id"] is not None}
+    if len(pozycje) > 1 or any(int(w["wyciagi_n"] or 0) > 1 for w in grupa):
+        raise _odmow(
+            f"Dekret nr {numer} rozlicza więcej niż jedną pozycję wyciągu, a dowód (D_4) jest jeden.",
+            "wyciagow_wiele",
+        )
+    if pozycje:
+        pozycja = next(w for w in grupa if w["wyciag_id"] is not None)
+        nr_referencyjny = pozycja["wyciag_nr_ref"]
+        if not nr_referencyjny or not str(nr_referencyjny).strip():
+            raise _odmow(
+                f"Dekret nr {numer} rozlicza pozycję wyciągu nr {pozycja['wyciag_id']} bez numeru "
+                "referencyjnego banku, a ten numer jest dowodem (D_4).",
+                "brak_numeru_wyciagu",
+            )
+        return (
+            str(nr_referencyjny).strip(),
+            "Wyciąg bankowy",
+            date.fromisoformat(str(pozycja["wyciag_data"])[:10]),
+        )
+    typ_dowodu = glowny["typ_dowodu"]
+    if typ_dowodu is not None and typ_dowodu != "wewnetrzny":
+        raise _odmow(
+            f"Dekret nr {numer} ma typ dowodu „{typ_dowodu}”, ale nie ma dokumentu z numerem (D_4).",
+            "dowod_bez_numeru",
+        )
+    return f"DW-{numer}", "Dowód wewnętrzny", date.fromisoformat(str(glowny["data_operacji"]))
+
+
+def _faktura_bez_numeru_ksef(glowny: sqlite3.Row) -> bool:
+    """Faktura sprzedaży, która numeru KSeF nie dostanie: odrzucona przez KSeF albo wystawiona w trybie
+    „komunikat”, bez dosyłki (art. 106nf ust. 7, art. 106nha pkt 2 ustawy o VAT). D_12 dotyczy faktur
+    wystawionych przy użyciu KSeF, więc dla nich pola nie ma. Faktura offline z dosyłką czeka na numer,
+    więc odmowa zostaje."""
+    if glowny["zrodlo"] != "wystawienie" or glowny["fs_status"] is None:
+        return False
+    return glowny["fs_status"] == "odrzucona" or glowny["fs_offline_przypadek"] == "komunikat"
+
+
+def _kontrahent_kr(glowny: sqlite3.Row, numer: int) -> KontrahentKr | None:
+    """Kontrahent dekretu z dokumentu. Faktura sprzedaży niesie kraj i rodzaj identyfikatora nabywcy,
+    więc numer zagraniczny (VAT UE albo inny identyfikator) idzie z własnym kodem kraju. Dokument bez
+    faktury sprzedaży (zakup) ma tylko numer: zostaje polskim NIP-em, który musi pasować do wzorca."""
+    numer_kontrahenta = glowny["kontrahent_nip"]
+    if not numer_kontrahenta:
+        return None
+    numer_kontrahenta = str(numer_kontrahenta)
+    if glowny["fs_rodzaj_id"] in (None, "nip"):
+        if not _WZOR_NIP_PL.fullmatch(numer_kontrahenta):
+            raise _odmow(
+                f"Dekret nr {numer} ma kontrahenta z NIP „{numer_kontrahenta}”, który nie jest polskim NIP "
+                "(10 cyfr, wzorzec TNrNIP). Dokument bez faktury sprzedaży nie niesie kodu kraju, więc numer "
+                "zagraniczny nie może tu być wpisany.",
+                "nip_kontrahenta_zly",
+            )
+        return KontrahentKr("PL", numer_kontrahenta)
+    if not 1 <= len(numer_kontrahenta) <= _MAKS_NR_KONTRAHENTA:
+        raise _odmow(
+            f"Dekret nr {numer} ma numer kontrahenta „{numer_kontrahenta}” pusty albo dłuższy niż "
+            f"{_MAKS_NR_KONTRAHENTA} znaków (T_3).",
+            "nr_kontrahenta_zly",
+        )
+    return KontrahentKr(str(glowny["fs_kod_kraju"]), numer_kontrahenta)
 
 
 def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksiegowano: date) -> DekretKr:
@@ -492,9 +658,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         )
 
     if glowny["dokument_id"] is None:
-        d_4 = f"DW-{numer}"
-        d_5 = "Dowód wewnętrzny"
-        d_7 = date.fromisoformat(str(glowny["data_operacji"]))
+        d_4, d_5, d_7 = _dowod_bez_dokumentu(glowny, grupa, numer)
         kontrahent = None
         ksef = None
     else:
@@ -505,13 +669,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         d_4 = str(glowny["numer_dokumentu"])
         d_5 = _RODZAJ_DOWODU.get(str(glowny["dok_rodzaj"]), "Inny dokument")
         d_7 = date.fromisoformat(str(glowny["data_dokumentu"]))
-        kontrahent = glowny["kontrahent_nip"]
-        if kontrahent and not _WZOR_NIP_PL.fullmatch(str(kontrahent)):
-            raise _odmow(
-                f"Dekret nr {numer} ma kontrahenta z NIP „{kontrahent}”, który nie jest polskim NIP "
-                "(10 cyfr, wzorzec TNrNIP). Numer zagraniczny wymaga kodu kraju, którego program nie ma.",
-                "nip_kontrahenta_zly",
-            )
+        kontrahent = _kontrahent_kr(glowny, numer)
         zrodlo = str(glowny["zrodlo"])
         nr_ksef = glowny["nr_ksef"]
         if nr_ksef and not WZOR_NUMERU_KSEF.fullmatch(str(nr_ksef)):
@@ -519,10 +677,10 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
                 f"Numer KSeF dekretu nr {numer} ({nr_ksef}) nie pasuje do wzorca TNumerKSeF.",
                 "nr_ksef_zly",
             )
-        if zrodlo in ("ksef", "wystawienie") and not nr_ksef:
+        if zrodlo in ("ksef", "wystawienie") and not nr_ksef and not _faktura_bez_numeru_ksef(glowny):
             raise _odmow(
                 f"Dekret nr {numer} dotyczy faktury ze źródła „{zrodlo}” bez numeru KSeF (D_12). "
-                "Dla faktury offline albo odrzuconej nie wpisuj pliku, dopóki nie ma numeru.",
+                "Faktura czeka na numer KSeF (dosyłka offline): nie wpisuj pliku, dopóki go nie ma.",
                 "brak_nr_ksef",
             )
         ksef = str(nr_ksef) if nr_ksef else None
@@ -544,7 +702,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         )
     return DekretKr(
         numer=numer,
-        d_3_kontrahent=str(kontrahent) if kontrahent else None,
+        kontrahent=kontrahent,
         d_4=d_4,
         d_5=d_5,
         d_6=date.fromisoformat(str(glowny["data_operacji"])),
@@ -562,10 +720,22 @@ def _rpd(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[dict[str, int]
     rpd = {pole: 0 for pole in POLA_RPD}
     ostrzezenia: list[str] = []
     for korekta in dochod.korekty:
-        pole = _pole_korekty(korekta.rodzaj, korekta.kierunek)
+        pole = _pole_korekty(korekta.rodzaj, korekta.kierunek, korekta.charakter, korekta.rok_ujecia_w_ksiegach)
         rpd[pole] += korekta.kwota_grosze
         if korekta.rodzaj == "nkup" and OSTRZEZENIE_NKUP not in ostrzezenia:
             ostrzezenia.append(OSTRZEZENIE_NKUP)
+        if (
+            korekta.rodzaj == "przychod_niepodatkowy"
+            and korekta.charakter is None
+            and OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY not in ostrzezenia
+        ):
+            ostrzezenia.append(OSTRZEZENIE_PRZYCHOD_NIEPODATKOWY)
+        if (
+            korekta.rodzaj == "koszt_podatkowy_spoza_ksiag"
+            and korekta.rok_ujecia_w_ksiegach is None
+            and OSTRZEZENIE_KOSZT_SPOZA_KSIEG not in ostrzezenia
+        ):
+            ostrzezenia.append(OSTRZEZENIE_KOSZT_SPOZA_KSIEG)
         if korekta.rodzaj == podatki_cit.RODZAJ_AMORTYZACJA and OSTRZEZENIE_AMORTYZACJA not in ostrzezenia:
             ostrzezenia.append(OSTRZEZENIE_AMORTYZACJA)
     return rpd, ostrzezenia
@@ -606,7 +776,7 @@ def zbierz(
         )
 
     rpd, ostrzezenia_rpd = _rpd(conn, okres)
-    kontrahenci = tuple(sorted({d.d_3_kontrahent for d in dzienniki if d.d_3_kontrahent}))
+    kontrahenci = tuple(sorted({d.kontrahent for d in dzienniki if d.kontrahent}, key=lambda k: k.kod))
     zera = tuple(pole for pole in POLA_RPD if rpd[pole] == 0)
     return DaneKrPd(
         okres_id=okres.id,
@@ -646,15 +816,16 @@ def _adres(podmiot_el: etree._Element, siedziba: Siedziba) -> None:
     _el(pol, f"{{{ETD}}}KodPocztowy", siedziba.kod_pocztowy)
 
 
-def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) -> bytes:
+def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime, korekta: bool = False) -> bytes:
     """Plik JPK_KR_PD(1). `data_wytworzenia` jest parametrem, nie zegarem,
-    dzięki czemu wynik jest deterministyczny."""
+    dzięki czemu wynik jest deterministyczny. `korekta` ustawia CelZlozenia 2
+    (korekta złożonego już pliku), a bez niego plik jest złożeniem pierwszym."""
     root = etree.Element("JPK", nsmap={None: TNS, "etd": ETD, "kus": KUS})
 
     naglowek = etree.SubElement(root, "Naglowek")
     _el(naglowek, "KodFormularza", "JPK_KR_PD", kodSystemowy="JPK_KR_PD (1)", wersjaSchemy="1-1")
     _el(naglowek, "WariantFormularza", "1")
-    _el(naglowek, "CelZlozenia", "1")
+    _el(naglowek, "CelZlozenia", "2" if korekta else "1")
     _el(naglowek, "DataWytworzeniaJPK", czas_utc(data_wytworzenia).strftime("%Y-%m-%dT%H:%M:%SZ"))
     _el(naglowek, "DataOd", dane.okres_od.isoformat())
     _el(naglowek, "DataDo", dane.okres_do.isoformat())
@@ -674,11 +845,11 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) ->
     if dane.znacznik_est:
         _el(podmiot1, "Znacznik_EST", "1")
 
-    for nip in dane.kontrahenci:
+    for kontrahent_kr in dane.kontrahenci:
         kontrahent = etree.SubElement(root, "Kontrahent")
-        _el(kontrahent, "T_1", nip)
-        _el(kontrahent, "T_2", "PL")
-        _el(kontrahent, "T_3", nip)
+        _el(kontrahent, "T_1", kontrahent_kr.kod)
+        _el(kontrahent, "T_2", kontrahent_kr.kod_kraju)
+        _el(kontrahent, "T_3", kontrahent_kr.numer)
 
     zois = etree.SubElement(root, "ZOiS")
     for w in dane.zois:
@@ -696,14 +867,13 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime) ->
         _el(wiersz, "S_11", _grosze_na_tekst(w.saldo_ma_grosze))
         _el(wiersz, "S_12_1", w.znacznik)
 
-    # D_1 numerowane od 1 po wybranych dekretach. Kolejność to numer z bazy, a `zbierz` odmawia,
-    # gdy data zaksięgowania maleje, więc numer w pliku idzie zgodnie z chronologią.
+    # D_1 numerowane od 1 w kolejności dziennika: data zaksięgowania, potem numer dekretu (`_dzienniki`).
     for numer_w_pliku, d in enumerate(dane.dzienniki, start=1):
         dziennik = etree.SubElement(root, "Dziennik")
         _el(dziennik, "D_1", str(numer_w_pliku))
         _el(dziennik, "D_2", "Dziennik")
-        if d.d_3_kontrahent:
-            _el(dziennik, "D_3", d.d_3_kontrahent)
+        if d.kontrahent:
+            _el(dziennik, "D_3", d.kontrahent.kod)
         _el(dziennik, "D_4", d.d_4)
         _el(dziennik, "D_5", d.d_5)
         _el(dziennik, "D_6", d.d_6.isoformat())

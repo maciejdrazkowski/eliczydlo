@@ -27,6 +27,7 @@ Trzy rzeczy, których pilnują testy tego pliku:
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -60,18 +61,25 @@ def spolka(tmp_path: Path):
     conn.close()
 
 
-def _okres(conn, nazwa: str, od: date, do: date) -> None:
+def _okres(conn, nazwa: str, od: date, do: date, podstawa: str | None = None) -> None:
     uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
         kontekst=kontekst_testowy("okres obrotowy"),
         nazwa=nazwa,
         data_od=od,
         data_do=do,
+        podstawa=podstawa,
     )
 
 
 def _ustal(
-    conn, *, od: date, uchwala: date, zalacznik: str = "5", amortyzacja: str = "wlasna"
+    conn,
+    *,
+    od: date,
+    uchwala: date,
+    zalacznik: str = "5",
+    amortyzacja: str = "wlasna",
+    konto: str | None = None,
 ) -> int:
     return uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
@@ -86,6 +94,23 @@ def _ustal(
         prog_istotnosci_rmk=Decimal("500.00"),
         leasing="podatkowy",
         rachunek_przeplywow="pominiety",
+        konto_emerytalne=konto,
+    )
+
+
+def _plan_z_kontem_emerytalnym(conn) -> None:
+    """Plan kont wzorcowy i jedna analityka 405 — tylko ona jest w planie."""
+    uslugi_ksiegi.zasiej_plan_kont(
+        conn, kontekst=kontekst_testowy("plan kont"), obowiazuje_od=_START
+    )
+    uslugi_ksiegi.dodaj_konto(
+        conn,
+        kontekst=kontekst_testowy("plan kont"),
+        numer="405.EMER",
+        nazwa="Składki emerytalne",
+        rodzaj="wynikowe",
+        typ_salda="Wn",
+        obowiazuje_od=_START,
     )
 
 
@@ -176,7 +201,13 @@ def test_rok_obrotowy_18_miesiecy_zmiana_tylko_od_jego_poczatku(spolka) -> None:
     """Rok obrotowy 1.07.2027 do 31.12.2028: zmiana od 1.07.2027 z uchwałą
     z 20.07.2027 przyjęta, od 1.01.2028 (środek roku) odmowa."""
     conn = spolka
-    _okres(conn, "2027/2028", date(2027, 7, 1), date(2028, 12, 31))
+    _okres(
+        conn,
+        "2027/2028",
+        date(2027, 7, 1),
+        date(2028, 12, 31),
+        podstawa="pierwszy okres spółki po zmianie roku obrotowego",
+    )
     _ustal(conn, od=date(2027, 7, 1), uchwala=date(2027, 7, 20))
     with pytest.raises(ValueError) as blad:
         _ustal(conn, od=date(2028, 1, 1), uchwala=date(2028, 2, 10))
@@ -327,3 +358,81 @@ def test_dwie_polityki_otwarte_odbijaja_sie_o_schemat(spolka) -> None:
                       '500.00', 'podatkowy', 'pominiety')
             """
         )
+
+
+def test_pomylke_w_zalaczniku_poprawia_sie_zastapieniem_z_sladem(spolka) -> None:
+    """Okres 2027 jeszcze niezamknięty: załącznik 5 wpisany przez pomyłkę
+    zostaje ZASTĄPIONY załącznikiem 1 pod tym samym dniem. Nie powstaje druga
+    polityka, poprzednia nie jest domykana, a w dzienniku zostaje jej treść
+    w `dane_przed`."""
+    conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    pierwsza = _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
+    druga = _ustal(conn, od=_START, uchwala=date(2026, 12, 15), zalacznik="1")
+
+    assert druga == pierwsza
+    historia = uslugi_ksiegi.historia_polityki(conn)
+    assert [(p.id, p.zalacznik_sprawozdania, p.obowiazuje_do) for p in historia] == [
+        (pierwsza, "1", None)
+    ]
+    wpisy = conn.execute(
+        "SELECT operacja, dane_przed FROM dziennik_zdarzen "
+        "WHERE encja = 'polityka_rachunkowosci' ORDER BY id"
+    ).fetchall()
+    assert [w[0] for w in wpisy] == [
+        "ustalenie_polityki_rachunkowosci",
+        "zastapienie_polityki_rachunkowosci",
+    ]
+    assert json.loads(wpisy[1][1])["zalacznik_sprawozdania"] == "5"
+
+
+def test_brakujace_konto_emerytalne_uzupelnia_sie_zastapieniem(spolka) -> None:
+    """Wiersz bez analityki emerytalnej (np. sprzed migracji 0174) nie blokuje
+    już okresu: ten sam dzień dostaje politykę z kontem 405.EMER. Bez zastąpienia
+    `ustal --od 2027-01-01` odmawiał, a sprawozdanie za 2027 nie mogło wyjść."""
+    conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    _plan_z_kontem_emerytalnym(conn)
+    _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
+    _ustal(conn, od=_START, uchwala=date(2026, 12, 15), konto="405.EMER")
+
+    polityka = uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=_START)
+    assert polityka is not None
+    assert polityka.konto_emerytalne == "405.EMER"
+    assert len(uslugi_ksiegi.historia_polityki(conn)) == 1
+
+
+def test_konto_emerytalne_spoza_planu_kont_odmawia(spolka) -> None:
+    """Literówka w analityce (`405.EMRE` zamiast `405.EMER`) nie przechodzi.
+
+    Sprawozdanie zrobiłoby z niej wiersz „w tym: emerytalne” o zerze, a kwota
+    składki zniknęłaby po cichu (`_bez_zer`). Odmowa przy zapisie wskazuje błąd,
+    zanim jakakolwiek kwota na to wpłynie."""
+    conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    _plan_z_kontem_emerytalnym(conn)
+    with pytest.raises(ValueError, match="nie ma w planie kont"):
+        _ustal(conn, od=_START, uchwala=date(2026, 12, 15), konto="405.EMRE")
+    assert uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=_START) is None
+
+
+def test_nowa_polityka_przed_otwarta_dostaje_koniec_dniem_przed_nastepna(spolka) -> None:
+    """Polityka 2027 jest już w bazie (otwarta), a okres 2026 nie ma jeszcze
+    polityki. Dopisanie polityki od 1.01.2026 kończy ją 31.12.2026, bo następna
+    zaczyna się 1.01.2027. Dzięki temu okres 2026 da się zamknąć, a przez to
+    i 2027. Przed zmianą odmowa „nie wcześniej niż nowa”."""
+    conn = spolka
+    _okres(conn, "2027", _START, date(2027, 12, 31))
+    _okres(conn, "2026", date(2026, 1, 1), date(2026, 12, 31))
+    pozniejsza = _ustal(conn, od=_START, uchwala=date(2026, 12, 15))
+    wczesniejsza = _ustal(
+        conn, od=date(2026, 1, 1), uchwala=date(2025, 12, 15), zalacznik="1"
+    )
+
+    historia = uslugi_ksiegi.historia_polityki(conn)
+    assert [(p.id, p.obowiazuje_od, p.obowiazuje_do) for p in historia] == [
+        (wczesniejsza, date(2026, 1, 1), date(2026, 12, 31)),
+        (pozniejsza, _START, None),
+    ]
+    dzien_2026 = uslugi_ksiegi.polityka_rachunkowosci(conn, na_dzien=date(2026, 6, 1))
+    assert dzien_2026 is not None and dzien_2026.zalacznik_sprawozdania == "1"

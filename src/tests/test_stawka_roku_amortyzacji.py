@@ -20,6 +20,7 @@ from eliczydlo.bledy import KpirError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.podatki import amortyzacja_stawki
@@ -75,9 +76,17 @@ def cfg_spolka(tmp_path) -> Konfiguracja:
     return _cfg(tmp_path, "sp_zoo")
 
 
-def _maszyna(conn: sqlite3.Connection, stawka: str = "0.14", kst: str = KST_MASZYNA) -> int:
+def _maszyna(
+    conn: sqlite3.Connection, stawka: str = "0.14", kst: str = KST_MASZYNA, niemieszkalny: bool = False
+) -> int:
     return kpir_srodki_trwale.przyjmij_srodek_trwaly(
-        conn, "Maszyna", kst, date(2026, 1, 15), Decimal("100000"), Decimal(stawka)
+        conn,
+        "Maszyna",
+        kst,
+        date(2026, 1, 15),
+        Decimal("100000"),
+        Decimal(stawka),
+        potwierdzam_niemieszkalny=niemieszkalny,
     )
 
 
@@ -198,14 +207,31 @@ def test_zmiana_za_2027_konczy_sie_terminem_zeznania_pit(conn, cfg_jdg, dzis, do
         assert "2028-05-02" in str(blad.value)
 
 
-def test_zlozone_zeznanie_za_rok_blokuje_zmiane(conn, cfg_jdg):
+@pytest.mark.parametrize(
+    ("cfg_nazwa", "rodzaj"),
+    [("cfg_jdg", "PIT-36L"), ("cfg_jdg", "PIT-36"), ("cfg_spolka", "CIT-8")],
+    ids=["pit36l_liniowy", "pit36_skala", "cit8_spolka"],
+)
+def test_zlozone_zeznanie_za_rok_blokuje_zmiane(conn, request, cfg_nazwa, rodzaj):
+    # Każdy warunek z `uslugi.kpir.zmien_stawke_roku` osobno: usunięcie któregokolwiek z nich czerwieni
+    # test. Okres '2027' to rok, za który złożono zeznanie (PIT-36L, PIT-36 i CIT-8 są roczne).
+    cfg = request.getfixturevalue(cfg_nazwa)
+    if cfg_nazwa == "cfg_spolka":
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy("okres obrotowy 2027"),
+            nazwa="2027",
+            data_od=date(2027, 1, 1),
+            data_do=date(2027, 12, 31),
+        )
     srodek_id = _maszyna(conn)
     zlozenia_model.zapisz(
-        conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-04-20", okres="2027"
+        conn, kanal="inny", rodzaj=rodzaj, zlozono="2028-04-20", okres="2027"
     )
     with pytest.raises(PodatkiError) as blad:
-        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+        _zmien(cfg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
     assert blad.value.kod == "podatki.zmiana_stawki_zlozone_zeznanie"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_stawka_roku").fetchone()[0] == 0
 
 
 def test_odpis_zaksiegowany_w_kpir_za_rok_blokuje_zmiane(conn, cfg_jdg):
@@ -272,7 +298,12 @@ def test_stawka_skladnika_spoza_wykazu_blokuje_zmiane(conn, cfg_jdg):
     # Stawka indywidualna (0,40 przy Wykazie 0,30 dla 491, czyli 487) nie jest stawką, którą art. 22i
     # ust. 2–5 zmienia. Symbolu 803 nie używamy: wiersz 803 jest węższy, więc 20 % z wiersza 8 jest
     # dla niego dopuszczalnym punktem (test_kpir_srodki_metody_limity pilnuje tej reguły).
-    srodek_id = _maszyna(conn, stawka="0.40", kst="491")
+    # Przy nowym środku 40 % odmawia się przy przyjęciu, więc składnik jest używany (art. 22j): 20 000 zł,
+    # okres 24 miesiące, 0,40 × 24 = 9,6 ≤ 12.
+    srodek_id = kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", "491", date(2026, 1, 15), Decimal("20000"), Decimal("0.40"),
+        uzywany=True, rodzaj_stawki="indywidualna",
+    )
     with pytest.raises(PodatkiError) as blad:
         _zmien(cfg_jdg, conn, srodek_id, 2027, "0.25", podstawa="szybki_postep")
     assert blad.value.kod == "podatki.zmiana_stawki_nie_z_wykazu"
@@ -338,17 +369,37 @@ def test_spolka_bez_okresu_obrotowego_za_rok_jest_odmowa(conn, cfg_spolka):
 def test_obnizenie_na_2027_wezszy_i_pelny_symbol(conn, cfg_jdg, kst, stawka_skladnika):
     # 103 (kiosk, 10 %) i 103 z 2,5 % to dwa punkty odniesienia tego samego symbolu; 101 jest
     # pełnym symbolem i startuje z Wykazu. Obniżenie do 2 % daje 100 000 × 2 % = 2 000,00 zł.
-    srodek_id = _maszyna(conn, stawka=stawka_skladnika, kst=kst)
+    srodek_id = _maszyna(conn, stawka=stawka_skladnika, kst=kst, niemieszkalny=True)
     _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
     assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("2000.00")
 
 
-def test_zmiana_na_rok_wezszego_ze_stawka_spoza_wykazu_odmawia(conn, cfg_jdg):
-    srodek_id = _maszyna(conn, stawka="0.20", kst="103")
+def test_zmiana_na_rok_wezszego_ze_stawka_spoza_wykazu_odmawia():
+    # Przyjęcie 20 % dla kiosku (103, Wykaz 10 %) odmawia już przy przyjęciu (art. 22i ust. 1), więc
+    # odmowę punktu zmiany sprawdza się wprost: 20 % nie należy do żadnego z dwóch wierszy Wykazu.
     with pytest.raises(KpirError) as blad:
-        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
+        kst_slownik.stawka_do_zmiany_na_rok("103", Decimal("0.20"), date(2026, 1, 15))
     assert blad.value.kod == "kpir.kst_wezszy_wyjatek"
-    assert conn.execute("SELECT COUNT(*) FROM srodek_stawka_roku").fetchone()[0] == 0
+
+
+def test_powrot_do_stawki_z_wykazu_usuwa_zapisana_zmiane(conn, cfg_jdg):
+    # Literówka 2 % zamiast 20 % na 2027, potem cofnięcie do stawki z Wykazu (803: 14 %). Wpis na rok znika,
+    # a plan 2027 liczy się z 14 %: 100 000 × 14 % / 12 = 1 166,666… → 1 166,67 zł; grudzień wyrównuje rok
+    # do 14 000,00 zł (1 166,67 × 11 = 12 833,37; 14 000,00 − 12 833,37 = 1 166,63 zł).
+    srodek_id = _maszyna(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.14")
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == 0
+    kwoty = [kwota for _, kwota in _plan_roku(conn, srodek_id, 2027)]
+    assert kwoty[0] == Decimal("1166.67")
+    assert kwoty[-1] == Decimal("1166.63")
+    assert sum(kwoty) == Decimal("14000.00")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zmiana_stawki_amortyzacji_na_rok'"
+    ).fetchone()[0] == 2
 
 
 # --- reguły zmiany bez bazy (plan liniowy i walidator) ---
@@ -371,5 +422,81 @@ def test_walidator_przypadek_nie_pasuje_do_grupy_budynkow():
             stawka_wykazu=Decimal("0.14"),
             stawka_skladnika=Decimal("0.14"),
             grupa_kst="8",
+            wiersz_roku=False,
         )
     assert blad.value.kod == "podatki.zmiana_stawki_grupa_poza_przypadkiem"
+
+
+# --- stawka obniżona przy przyjęciu (art. 22i ust. 5 i 9) ---
+#
+# 491 (komputer, Wykaz 30 %, grupa 4) nie jest wierszem węższym, więc punktem zmiany jest
+# stawka z Wykazu. Składnik 100 000 zł przyjęty z 20 % (obniżenie z Wykazu) rodzajem `obnizona`.
+
+
+def _obnizony(conn: sqlite3.Connection, rodzaj: str | None = "obnizona") -> int:
+    return kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Komputer",
+        "491",
+        date(2026, 1, 15),
+        Decimal("100000"),
+        Decimal("0.20"),
+        rodzaj_stawki=rodzaj,
+    )
+
+
+def test_obnizona_stawka_wraca_do_wykazu_na_2027(conn, cfg_jdg):
+    # Wykaz 30 % × 100 000 zł = 30 000,00 zł za 2027: powrót do stawki z Wykazu, bez przypadku.
+    srodek_id = _obnizony(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.30")
+    assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("30000.00")
+
+
+def test_obnizona_stawka_cofnieta_do_obnizonej_usuwa_wpis_na_rok(conn, cfg_jdg):
+    # Literówka 2 % na 2027, potem powrót do obniżonych 20 % składnika: wpis znika, rata 100 000 × 20 % / 12.
+    srodek_id = _obnizony(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20")
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == 0
+    assert _plan_roku(conn, srodek_id, 2027)[0][1] == Decimal("1666.67")
+
+
+def test_obnizona_stawka_podwyzszana_do_granicy_od_wykazu(conn, cfg_jdg):
+    # Granica liczy się od Wykazu, nie od obniżonych 20 %: 30 % × 1,4 = 42 %, czyli 42 000,00 zł.
+    srodek_id = _obnizony(conn)
+    _zmien(cfg_jdg, conn, srodek_id, 2027, "0.42", podstawa="intensywne")
+    assert sum(k for _, k in _plan_roku(conn, srodek_id, 2027)) == Decimal("42000.00")
+
+
+def test_obnizona_stawka_powyzej_granicy_od_wykazu_jest_odmowa(conn, cfg_jdg):
+    srodek_id = _obnizony(conn)
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.45", podstawa="intensywne")
+    assert blad.value.kod == "podatki.zmiana_stawki_poza_granicami"
+
+
+def test_stawka_indywidualna_nie_podlega_zmianie_na_rok(conn, cfg_jdg):
+    srodek_id = _obnizony(conn, rodzaj="indywidualna")
+    with pytest.raises(PodatkiError) as blad:
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.30")
+    assert blad.value.kod == "podatki.zmiana_stawki_nie_z_wykazu"
+
+
+def test_przyjecie_obnizonej_stawki_nie_moze_byc_rowna_wykazowi(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Komputer", "491", date(2026, 1, 15), Decimal("100000"), Decimal("0.30"),
+            rodzaj_stawki="obnizona",
+        )
+    assert blad.value.kod == "kpir.stawka_nie_obnizona"
+
+
+def test_rodzaj_stawki_bez_podanej_stawki_jest_odmowa(conn):
+    with pytest.raises(KpirError) as blad:
+        kpir_srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Komputer", "491", date(2026, 1, 15), Decimal("100000"), rodzaj_stawki="obnizona"
+        )
+    assert blad.value.kod == "kpir.rodzaj_stawki_bez_stawki"

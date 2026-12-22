@@ -77,6 +77,7 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Historia": "historia",
+    "Kartoteka płacowa": "kartoteka_placowa",
     "Osoby i umowy": "kartoteka_placowa",
     "Podatki i deklaracje": "podatki",
     "Podatki lokalne": "podatki_lokalne",
@@ -87,6 +88,7 @@ CELE_SKRZYNKI: dict[str, str] = {
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki_miesiaca",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Zamknięcia": "zamkniecia",
 }
 #: Nadpisania dla ksiąg handlowych (lustro `_CELE_SKRZYNKI_KSIEGI_HANDLOWE`);
@@ -210,6 +212,10 @@ def _widoki_obnizen(obnizenia: tuple[uslugi_rachunek_vat.ObnizenieVat, ...]) -> 
             "stopa": str(o.stopa_procent),
             "zrodlo": o.zrodlo_stopy,
             "obnizenie": str(o.obnizenie),
+            "nieaktualne": o.nieaktualne,
+            "p_51": str(o.p_51_deklaracji),
+            "id": o.id,
+            "token_usun": operacje.nowy_token(),
         }
         for o in obnizenia
     ]
@@ -289,6 +295,11 @@ def skrzynka(request: Request) -> Response:
                     "potwierdz_pkd": p.identyfikator == uslugi_skrzynka.IDENTYFIKATOR_PKD,
                 }
             )
+        # Zdarzenia czyta się przy otwartym połączeniu: `strona_ekranu` poniżej działa już po zamknięciu `with`.
+        zdarzenia_do_wycofania = [
+            {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
+            for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
+        ]
     return strona_ekranu(
         request,
         kon,
@@ -313,6 +324,8 @@ def skrzynka(request: Request) -> Response:
             "token_kalendarz": operacje.nowy_token(),
             "token_pkd": operacje.nowy_token(),
             "token_zdarzenie": operacje.nowy_token(),
+            "token_wycofanie": operacje.nowy_token(),
+            "zdarzenia_do_wycofania": zdarzenia_do_wycofania,
             "token_likwidacja": operacje.nowy_token(),
             "token_zawieszenie": operacje.nowy_token(),
             "token_ogloszenie": operacje.nowy_token(),
@@ -468,6 +481,7 @@ def rachunek_obnizenie_dodaj(
     data_zaplaty: str = Form(""),
     stopa_procent: str = Form(""),
     zrodlo_stopy: str = Form(""),
+    w_calosci_z_rachunku_vat: str = Form(""),
 ) -> Response:
     """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie (art. 108d): TA SAMA usługa co
     okno i CLI (`klienci.polecenia.dodaj_obnizenie_zobowiazania_vat`). Termin liczy program z okresu."""
@@ -483,12 +497,42 @@ def rachunek_obnizenie_dodaj(
                 data_zaplaty=data_zaplaty,
                 stopa_procent=stopa_procent,
                 zrodlo_stopy=zrodlo_stopy,
+                w_calosci_z_rachunku_vat=w_calosci_z_rachunku_vat == "tak",
                 kontekst=kon.kontekst("strona: zapłata z rachunku VAT przed terminem"),
             )
             return {"tekst": f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {okres_vat})."}
 
         odpowiedz, _stan = operacje.jednorazowo(
             kon.ust, "skrzynka_rachunek_obnizenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(odpowiedz)
+
+
+@router.post(f"{EKRAN.sciezka}/rachunek/obnizenie/usun")
+def rachunek_obnizenie_usun(
+    request: Request,
+    token_operacji: str = Form(""),
+    obnizenie_id: str = Form(""),
+) -> Response:
+    """Usuwa błędny wpis obniżenia (art. 108d): TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.usun_obnizenie_zobowiazania_vat`)."""
+    if not obnizenie_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator wpisu obniżenia.")
+    identyfikator = int(obnizenie_id)
+    operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.usun_obnizenie_zobowiazania_vat(
+                kon.cfg,
+                kon.conn,
+                obnizenie_id=identyfikator,
+                kontekst=kon.kontekst("strona: usunięcie wpisu obniżenia z rachunku VAT"),
+            )
+            return {"tekst": f"Usunięto wpis obniżenia nr {identyfikator}. Plik JPK_V7M z P_67 trzeba wygenerować ponownie."}
+
+        odpowiedz, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_rachunek_obnizenie_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return _przekierowanie_albo_409(odpowiedz)
 
@@ -536,6 +580,36 @@ def zdarzenie_dodaj(
     return _przekierowanie_albo_409(wynik)
 
 
+@router.post(f"{EKRAN.sciezka}/zdarzenie/wycofanie")
+def zdarzenie_wycofaj(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis: str = Form(""),
+) -> Response:
+    """Wycofuje zapisaną datę zdarzenia podmiotu: TA SAMA usługa co okno i CLI
+    (`klienci.polecenia.wycofaj_zdarzenie`). Numer, który nie jest liczbą, to 400; odmowa
+    (nie ma takiego zdarzenia, już wycofane) to 409 bez wpisu."""
+    operacje.sprawdz_token(token_operacji)
+    if not wpis.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Numer zdarzenia musi być liczbą.")
+    wpis_id = int(wpis)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.wycofaj_zdarzenie(
+                kon.cfg,
+                kon.conn,
+                wpis_id=wpis_id,
+                kontekst=kon.kontekst("strona: wycofanie zdarzenia podmiotu"),
+            )
+            return {"tekst": f"Zdarzenie nr {wpis_id} wycofane."}
+
+        wynik, _stan = operacje.jednorazowo(
+            kon.ust, "skrzynka_zdarzenie_wycofanie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return _przekierowanie_albo_409(wynik)
+
+
 @router.post(f"{EKRAN.sciezka}/likwidacja")
 def likwidacja_otworz(
     request: Request,
@@ -578,16 +652,23 @@ def likwidacja_ogloszenie(
     request: Request,
     token_operacji: str = Form(""),
     data: str = Form(""),
+    potwierdzenie: str = Form(""),
 ) -> Response:
     """Wpisuje datę ogłoszenia o otwarciu likwidacji: TA SAMA usługa co okno i CLI
-    (`klienci.polecenia.wpisz_ogloszenie_likwidacji`). Zły napis daty to 400, odmowa przepisu
-    (brak otwarcia, druga data, data przed otwarciem, z przyszłości) to 409 bez zapisu.
+    (`klienci.polecenia.wpisz_ogloszenie_likwidacji`). Zły napis daty to 400, brak potwierdzenia
+    (pole wyboru na formularzu) to 400 bez zapisu, odmowa przepisu (brak otwarcia, druga data, data
+    przed otwarciem, z przyszłości) to 409 bez zapisu.
     Token jednorazowy: powtórka tego samego POST nie zapisuje drugi raz."""
     operacje.sprawdz_token(token_operacji)
     try:
         date.fromisoformat(data)
     except ValueError as blad:
         raise HTTPException(status_code=400, detail="Data musi mieć postać RRRR-MM-DD.") from blad
+    if potwierdzenie != "tak":
+        raise HTTPException(
+            status_code=400,
+            detail="Potwierdź datę ogłoszenia polem wyboru. Bez potwierdzenia nic nie zapisano.",
+        )
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:

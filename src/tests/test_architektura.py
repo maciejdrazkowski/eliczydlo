@@ -105,10 +105,14 @@ BANK_ROOT = PACKAGE_ROOT / "bank"
 CORE_ROOT = PACKAGE_ROOT / "core"
 
 _WZORZEC_ZAPISU_KPIR = re.compile(r"^(zaksieguj_|zapisz_)")
+#: Zapis do `kpir_wpis` w literale SQL: `INSERT [OR ...] INTO`, `REPLACE INTO`, `UPDATE [OR ...]`,
+#: `DELETE FROM`. Wyrażenie znosi dowolne białe znaki (także nowe wiersze w literale) i klauzulę
+#: `OR IGNORE`/`OR REPLACE`, które zwykły napis `INSERT INTO kpir_wpis` gubił.
 _LITERALY_ZAPISU_SQL = (
-    "INSERT INTO kpir_wpis",
-    "UPDATE kpir_wpis",
-    "DELETE FROM kpir_wpis",
+    re.compile(r"INSERT\s+(OR\s+\w+\s+)?INTO\s+kpir_wpis", re.IGNORECASE),
+    re.compile(r"REPLACE\s+INTO\s+kpir_wpis", re.IGNORECASE),
+    re.compile(r"UPDATE\s+(OR\s+\w+\s+)?kpir_wpis", re.IGNORECASE),
+    re.compile(r"DELETE\s+FROM\s+kpir_wpis", re.IGNORECASE),
 )
 
 
@@ -163,21 +167,63 @@ def _aliasy_z_kpir(drzewo: ast.Module) -> set[str]:
     return aliasy
 
 
-def _wywolania_zapisu_do_kpir(drzewo: ast.Module, aliasy_kpir: set[str]) -> list[str]:
+def _nazwy_z_kpir(drzewo: ast.Module) -> dict[str, str]:
+    """Nazwa lokalna → nazwa w `eliczydlo.kpir` dla `from eliczydlo.kpir... import X [as Y]`."""
+    nazwy: dict[str, str] = {}
+    for node in ast.walk(drzewo):
+        if isinstance(node, ast.ImportFrom):
+            modul = node.module or ""
+            if modul == "eliczydlo.kpir" or modul.startswith("eliczydlo.kpir."):
+                for alias in node.names:
+                    nazwy[alias.asname or alias.name] = alias.name
+    return nazwy
+
+
+def _mutatory_kpir() -> set[str]:
+    """Nazwy funkcji z `eliczydlo.kpir`, które MUTUJĄ bazę albo piszą plik: ten sam znacznik
+    co reguła 1 (`_funkcje_mutujace`), a nie przedrostek nazwy."""
+    return {
+        nazwa
+        for modul, nazwa in _funkcje_mutujace()
+        if modul == "eliczydlo.kpir" or modul.startswith("eliczydlo.kpir.")
+    }
+
+
+def _jest_zapisem_kpir(nazwa: str, mutatory: set[str]) -> bool:
+    return bool(_WZORZEC_ZAPISU_KPIR.match(nazwa)) or nazwa in mutatory
+
+
+def _wywolania_zapisu_do_kpir(
+    drzewo: ast.Module, aliasy_kpir: set[str], mutatory: set[str]
+) -> list[str]:
+    """Wywołania funkcji zapisujących z `eliczydlo.kpir`: przez alias modułu (`alias.f(...)`)
+    albo przez nazwę zaimportowaną wprost (`f(...)`, także `import f as g`)."""
     naruszenia: list[str] = []
     if not aliasy_kpir:
         return naruszenia
+    nazwy_kpir = _nazwy_z_kpir(drzewo)
     for node in ast.walk(drzewo):
+        if not isinstance(node, ast.Call):
+            continue
+        cel = node.func
         if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and isinstance(node.func.value, ast.Name)
-            and node.func.value.id in aliasy_kpir
-            and _WZORZEC_ZAPISU_KPIR.match(node.func.attr)
+            isinstance(cel, ast.Attribute)
+            and isinstance(cel.value, ast.Name)
+            and cel.value.id in aliasy_kpir
+            and _jest_zapisem_kpir(cel.attr, mutatory)
         ):
             naruszenia.append(
-                f"linia {node.lineno}: wywołanie {node.func.value.id}.{node.func.attr}(...) "
+                f"linia {node.lineno}: wywołanie {cel.value.id}.{cel.attr}(...) "
                 "— funkcja zapisująca z eliczydlo.kpir"
+            )
+        elif (
+            isinstance(cel, ast.Name)
+            and cel.id in nazwy_kpir
+            and _jest_zapisem_kpir(nazwy_kpir[cel.id], mutatory)
+        ):
+            naruszenia.append(
+                f"linia {node.lineno}: wywołanie {cel.id}(...) "
+                f"(z eliczydlo.kpir jako {nazwy_kpir[cel.id]}) — funkcja zapisująca z eliczydlo.kpir"
             )
     return naruszenia
 
@@ -196,8 +242,8 @@ def _literaly_zapisu_sql(drzewo: ast.Module) -> list[str]:
     naruszenia = []
     for tekst in _stale_tekstowe(drzewo):
         for wzorzec in _LITERALY_ZAPISU_SQL:
-            if wzorzec in tekst:
-                naruszenia.append(f"literał SQL zawiera {wzorzec!r}")
+            if wzorzec.search(tekst):
+                naruszenia.append(f"literał SQL zawiera {wzorzec.pattern!r}")
     return naruszenia
 
 
@@ -295,11 +341,29 @@ def _funkcje_mutujace() -> set[tuple[str, str]]:
     return znalezione
 
 
+def _nazwa_pelna(wezel: ast.AST) -> str:
+    """`a.b.c` dla łańcucha `Attribute` o głowie `Name`; pusty napis, gdy głową
+    jest coś innego (np. wynik wywołania)."""
+    czesci: list[str] = []
+    while isinstance(wezel, ast.Attribute):
+        czesci.append(wezel.attr)
+        wezel = wezel.value
+    if not isinstance(wezel, ast.Name):
+        return ""
+    czesci.append(wezel.id)
+    return ".".join(reversed(czesci))
+
+
 def _wywolania_mutacji(sciezka: Path, mutujace: set[tuple[str, str]]) -> set[str]:
-    """Wywołania funkcji mutujących w jednym pliku klienckim.
+    """Odwołania do funkcji mutujących w jednym pliku klienckim.
+
+    Odwołaniem jest każde użycie nazwy funkcji w kontekście odczytu, nie tylko
+    wywołanie: okno podaje funkcję jako wartość (`wyslij(watek, id, f)`), a
+    operacja wykonuje się tak samo. Łańcuch `a.b.c.f` rozwiązuje się przez
+    alias modułu albo przez pełną nazwę z `import a.b.c` bez aliasu.
 
     Rozwiązuje moduł odbiorcy z importów (`from M import f`, `from M
-    import f as g`, `import M as X` + `X.f`). Wywołania, których
+    import f as g`, `import M as X` + `X.f`). Odwołania, których
     modułu NIE DA SIĘ rozwiązać statycznie, są POMIJANE — reguła woli
     przepuścić naruszenie niż zgłosić fałszywe. Bez tego `dziennik.zapisz`
     (nazwa `zapisz` występuje też w `podatki.wplaty`) byłby raportowany
@@ -323,15 +387,16 @@ def _wywolania_mutacji(sciezka: Path, mutujace: set[tuple[str, str]]) -> set[str
 
     naruszenia: set[str] = set()
     for node in ast.walk(drzewo):
-        if not isinstance(node, ast.Call):
-            continue
-        cel = node.func
-        if isinstance(cel, ast.Name) and cel.id in bezposrednie:
-            naruszenia.add(bezposrednie[cel.id])
-        elif isinstance(cel, ast.Attribute) and isinstance(cel.value, ast.Name):
-            modul = modulowe.get(cel.value.id)
-            if modul is not None and (modul, cel.attr) in mutujace:
-                naruszenia.add(f"{modul}.{cel.attr}")
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in bezposrednie:
+            naruszenia.add(bezposrednie[node.id])
+        elif isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+            pelna = _nazwa_pelna(node)
+            glowa, _, reszta = pelna.partition(".")
+            if glowa in modulowe:
+                pelna = f"{modulowe[glowa]}.{reszta}"
+            modul, _, nazwa = pelna.rpartition(".")
+            if (modul, nazwa) in mutujace:
+                naruszenia.add(pelna)
     return naruszenia
 
 
@@ -395,6 +460,57 @@ def test_regula_1_klienci_mutuja_baze_wylacznie_przez_uslugi():
         "`_DLUG_MUTACJE_POZA_USLUGAMI`, żeby zapadka się zacisnęła:\n  "
         + "\n  ".join(f"{p} -> {f}" for p, f in sorted(naprawione))
     )
+
+
+_MUTUJACE_TESTOWE: set[tuple[str, str]] = {("eliczydlo.kpir.model", "zaksieguj_przychod")}
+
+
+def test_wywolania_mutacji_widzi_funkcje_podana_bez_wywolania(tmp_path):
+    """Okno podaje operację jako wartość (`kontekst.wyslij(watek, id, f)`), bez wywołania w tym
+    miejscu. Stary kod patrzył tylko na `ast.Call`, więc taka mutacja była niewidoczna. Dwa
+    sposoby odwołania do tej samej funkcji (przez alias modułu i przez `from ... import ... as`)
+    dają jeden wpis w zbiorze."""
+    plik = tmp_path / "ekran.py"
+    plik.write_text(
+        "from eliczydlo.kpir import model as kpir_model\n"
+        "from eliczydlo.kpir.model import zaksieguj_przychod as przychod\n"
+        "\n"
+        "def ekran(kontekst, watek):\n"
+        "    kontekst.wyslij(watek, 'POL', kpir_model.zaksieguj_przychod)\n"
+        "    kontekst.wyslij(watek, 'POL', przychod)\n",
+        encoding="utf-8",
+    )
+    assert _wywolania_mutacji(plik, _MUTUJACE_TESTOWE) == {"eliczydlo.kpir.model.zaksieguj_przychod"}
+
+
+def test_wywolania_mutacji_rozwiazuje_import_bez_aliasu(tmp_path):
+    """`import eliczydlo.kpir.model` bez aliasu wiąże nazwę `eliczydlo`. Wywołanie przez pełną
+    ścieżkę `eliczydlo.kpir.model.zaksieguj_przychod(conn)` to mutacja, której stary kod nie
+    rozpoznawał, bo jego `cel.value` musiał być `Name`, a tu jest łańcuchem `Attribute`."""
+    plik = tmp_path / "klient.py"
+    plik.write_text(
+        "import eliczydlo.kpir.model\n"
+        "\n"
+        "def ekran(conn):\n"
+        "    eliczydlo.kpir.model.zaksieguj_przychod(conn)\n",
+        encoding="utf-8",
+    )
+    assert _wywolania_mutacji(plik, _MUTUJACE_TESTOWE) == {"eliczydlo.kpir.model.zaksieguj_przychod"}
+
+
+def test_wywolania_mutacji_nie_zglasza_funkcji_odczytowej(tmp_path):
+    """Strażnik nadgorliwości: odwołanie przez alias do funkcji spoza zbioru mutujących
+    (`czytaj_wpisy`, tylko odczyt) nie jest naruszeniem, także gdy występuje bez wywołania."""
+    plik = tmp_path / "klient.py"
+    plik.write_text(
+        "from eliczydlo.kpir import model as kpir_model\n"
+        "\n"
+        "def ekran(conn):\n"
+        "    filtr = kpir_model.czytaj_wpisy\n"
+        "    return filtr(conn)\n",
+        encoding="utf-8",
+    )
+    assert _wywolania_mutacji(plik, _MUTUJACE_TESTOWE) == set()
 
 
 def test_regula_2_zaden_modul_domenowy_nie_importuje_gui():
@@ -474,6 +590,15 @@ def test_regula_2_domena_nie_importuje_klientow():
 KODEK_ZDALNY = "klienci/zdalne_kodek.py"
 
 
+#: Moduł `podatki.stawki` oddaje stawki roku. Okno i strona mogą z niego wziąć wyłącznie
+#: `czy_dostepne` (czy rok ma stawki); każdy inny import to dostęp do stawek poza domeną.
+_STAWKI_GUI_DOZWOLONE = frozenset({"czy_dostepne"})
+
+
+def _jest_modulem_stawek(nazwa: str) -> bool:
+    return nazwa == "eliczydlo.podatki.stawki" or nazwa.startswith("eliczydlo.podatki.stawki.")
+
+
 def _naruszenia_3(korzen: Path) -> list[str]:
     naruszenia = []
     for sciezka in [*_wszystkie_pliki_py(korzen / "gui"), *_wszystkie_pliki_py(korzen / "klienci")]:
@@ -484,7 +609,7 @@ def _naruszenia_3(korzen: Path) -> list[str]:
                 for alias in node.names:
                     if not kodek and (alias.name == "decimal" or alias.name.startswith("decimal.")):
                         naruszenia.append(f"{sciezka.relative_to(korzen.parent)}: import decimal")
-                    if alias.name.startswith("eliczydlo.podatki.stawki_"):
+                    if _jest_modulem_stawek(alias.name) or alias.name.startswith("eliczydlo.podatki.stawki_"):
                         naruszenia.append(
                             f"{sciezka.relative_to(korzen.parent)}: import {alias.name}"
                         )
@@ -494,9 +619,15 @@ def _naruszenia_3(korzen: Path) -> list[str]:
                     naruszenia.append(f"{sciezka.relative_to(korzen.parent)}: from decimal import ...")
                 if modul.startswith("eliczydlo.podatki.stawki_"):
                     naruszenia.append(f"{sciezka.relative_to(korzen.parent)}: from {modul} import ...")
+                if _jest_modulem_stawek(modul):
+                    for alias in node.names:
+                        if alias.name not in _STAWKI_GUI_DOZWOLONE:
+                            naruszenia.append(
+                                f"{sciezka.relative_to(korzen.parent)}: from {modul} import {alias.name}"
+                            )
                 if modul == "eliczydlo.podatki":
                     for alias in node.names:
-                        if alias.name.startswith("stawki_"):
+                        if alias.name.startswith("stawki_") or alias.name == "stawki":
                             naruszenia.append(
                                 f"{sciezka.relative_to(korzen.parent)}: from eliczydlo.podatki import {alias.name}"
                             )
@@ -505,7 +636,7 @@ def _naruszenia_3(korzen: Path) -> list[str]:
 
 def test_regula_3_gui_nie_importuje_decimal_ani_stawek_podatkowych():
     """Reguła 3: `gui/**` nie importuje `decimal` ani
-    `eliczydlo.podatki.stawki_*` — każdy `Decimal` i każda stawka
+    `eliczydlo.podatki.stawki_*` ani `eliczydlo.podatki.stawki` (poza `czy_dostepne`) — każdy `Decimal` i każda stawka
     podatkowa mają pochodzić z domeny (GUI podaje/odbiera
     napisy albo gotowe struktury, nigdy nie liczy samo). Katalog `gui/`
     jeszcze nie istnieje (+) — pętla po pustym zbiorze plików
@@ -640,6 +771,86 @@ def test_regula_3_skan_rachunku_w_kodeku_pomija_adnotacje():
     assert _dzialania_na_kwotach(zrodlo) == []
 
 
+#: Wbudowane `sum(...)` w `gui/**` i `klienci/**` liczą kwoty tylko w domenie (`kpir.model.wartosc_spisu`).
+#: Tu wpisane są te, które liczą WIERSZE (osoby, ekrany, kafelki), nie kwoty: plik -> ile wywołań.
+#: Zmiana liczby wymaga zmiany tej listy, więc nie rośnie po cichu.
+_SUMY_LICZACE_WIERSZE: dict[str, int] = {
+    "gui/okno_glowne.py": 1,
+    "gui/screens/deklaracje_place.py": 2,
+    "gui/screens/kartoteka_placowa.py": 1,
+    "gui/screens/lista_plac.py": 2,
+    "gui/screens/profile_podatkowe.py": 1,
+    "gui/screens/profile_ubezpieczeniowe.py": 3,
+    "gui/screens/rachunki_bankowe.py": 1,
+}
+
+
+def _naruszenia_sumy(korzen: Path) -> list[str]:
+    naruszenia = []
+    for sciezka in [*_wszystkie_pliki_py(korzen / "gui"), *_wszystkie_pliki_py(korzen / "klienci")]:
+        wzgledna = sciezka.relative_to(korzen).as_posix()
+        linie = [
+            node.lineno
+            for node in ast.walk(_parsuj(sciezka))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sum"
+        ]
+        oczekiwane = _SUMY_LICZACE_WIERSZE.get(wzgledna, 0)
+        if len(linie) != oczekiwane:
+            naruszenia.append(
+                f"{wzgledna}: {len(linie)} wywołań sum() (dozwolone {oczekiwane}), linie {linie}"
+            )
+    return naruszenia
+
+
+def test_regula_3_suma_kwot_jest_tylko_w_domenie():
+    """Reguła 3, sumy: `gui/**` i `klienci/**` nie sumują kwot same. Wartość spisu
+    z natury bierze okno z `klienci.formularze_remanentu.zbierz_spis`, a ta z
+    `kpir.model.wartosc_spisu`. Lista `_SUMY_LICZACE_WIERSZE` musi wskazywać istniejące pliki."""
+    naruszenia = _naruszenia_sumy(PACKAGE_ROOT)
+    assert not naruszenia, "suma poza domeną albo zmieniona liczba sum liczących wiersze:\n  " + "\n  ".join(
+        naruszenia
+    )
+    martwe = [k for k in _SUMY_LICZACE_WIERSZE if not (PACKAGE_ROOT / k).is_file()]
+    assert not martwe, f"martwe wpisy w _SUMY_LICZACE_WIERSZE: {martwe}"
+
+
+@pytest.mark.parametrize(
+    "plik, tresc",
+    [
+        ("gui/screens/x.py", "def f(pozycje):\n    return sum(p.wartosc for p in pozycje)\n"),
+        ("klienci/y.py", "def f(p):\n    return sum((x.wartosc for x in p), 0)\n"),
+    ],
+)
+def test_regula_3_suma_kwot_poza_domena_czerwieni(tmp_path, plik, tresc):
+    """MUTACJA-DOWOD: `sum` kwot w oknie albo adapterze wskazuje plik."""
+    naruszenia = _naruszenia_sumy(_drzewo_tymczasowe(tmp_path, {plik: tresc}))
+    assert len(naruszenia) == 1, naruszenia
+
+
+@pytest.mark.parametrize(
+    "tresc",
+    [
+        "from eliczydlo.podatki.stawki import pobierz_modul_stawek\n",
+        "from eliczydlo.podatki import stawki\n",
+        "import eliczydlo.podatki.stawki\n",
+        "import eliczydlo.podatki.stawki as s\n",
+        "from eliczydlo.podatki.stawki import czy_dostepne, pobierz_modul_stawek\n",
+    ],
+)
+def test_regula_3_gui_nie_czyta_stawek_poza_czy_dostepne(tmp_path, tresc):
+    """MUTACJA-DOWOD: `stawki.pobierz_modul_stawek(rok)` w `gui/` albo `klienci/` (także bez
+    przedrostka `stawki_`) wskazuje import."""
+    naruszenia = _naruszenia_3(_drzewo_tymczasowe(tmp_path, {"gui/screens/x.py": tresc}))
+    assert len(naruszenia) == 1, naruszenia
+
+
+def test_regula_3_czy_dostepne_z_stawek_jest_dozwolone(tmp_path):
+    korzen = _drzewo_tymczasowe(
+        tmp_path, {"gui/screens/x.py": "from eliczydlo.podatki.stawki import czy_dostepne\n"}
+    )
+    assert _naruszenia_3(korzen) == []
+
+
 def test_regula_4_jpk_i_rejestr_vat_nie_pisza_do_kpir():
     """Reguła 4: `jpk` i `rejestr_vat` mogą CZYTAĆ z `kpir` (kierunek
     `jpk -> kpir` do odczytu jest zamierzony — `jpk.uzgodnienie` czyta
@@ -649,19 +860,73 @@ def test_regula_4_jpk_i_rejestr_vat_nie_pisza_do_kpir():
     `DELETE FROM kpir_wpis`. Test NIE zabrania importu `eliczydlo.kpir`
     jako takiego — tylko tych dwóch mechanicznych sygnałów zapisu."""
     naruszenia = []
+    mutatory = _mutatory_kpir()
     for katalog_nazwa in ("jpk", "rejestr_vat"):
         for sciezka in _wszystkie_pliki_py(PACKAGE_ROOT / katalog_nazwa):
             drzewo = _parsuj(sciezka)
             wzgledna = sciezka.relative_to(SRC_ROOT)
 
             aliasy_kpir = _aliasy_z_kpir(drzewo)
-            for opis in _wywolania_zapisu_do_kpir(drzewo, aliasy_kpir):
+            for opis in _wywolania_zapisu_do_kpir(drzewo, aliasy_kpir, mutatory):
                 naruszenia.append(f"{wzgledna}: {opis}")
 
             for opis in _literaly_zapisu_sql(drzewo):
                 naruszenia.append(f"{wzgledna}: {opis}")
 
     assert not naruszenia, f"jpk/rejestr_vat piszą do kpir: {naruszenia}"
+
+
+def _naruszenia_reguly_4(zrodlo: str, mutatory: set[str]) -> list[str]:
+    drzewo = ast.parse(zrodlo)
+    aliasy = _aliasy_z_kpir(drzewo)
+    return _wywolania_zapisu_do_kpir(drzewo, aliasy, mutatory) + _literaly_zapisu_sql(drzewo)
+
+
+@pytest.mark.parametrize(
+    "zrodlo, mutatory",
+    [
+        # import funkcji po nazwie i wywołanie bez aliasu modułu (wcześniej przechodziło)
+        ("from eliczydlo.kpir.model import zamknij_miesiac\nzamknij_miesiac(conn)\n", {"zamknij_miesiac"}),
+        # import z `as`: wołana jest nazwa lokalna, funkcja nazywa się inaczej
+        ("from eliczydlo.kpir.model import zamknij_miesiac as zm\nzm(conn)\n", {"zamknij_miesiac"}),
+        # mutator bez przedrostka zaksieguj_/zapisz_, wołany przez alias modułu
+        ("from eliczydlo import kpir\nkpir.usun_regule(conn)\n", {"usun_regule"}),
+        # zapis w literale z klauzulą OR i białymi znakami
+        ("conn.execute('INSERT OR IGNORE INTO kpir_wpis (id) VALUES (1)')\n", set()),
+        ("conn.execute('UPDATE   kpir_wpis SET lp = 1')\n", set()),
+        ("conn.execute('INSERT\\n  OR REPLACE\\n INTO kpir_wpis VALUES (1)')\n", set()),
+        ("conn.execute('REPLACE INTO kpir_wpis VALUES (1)')\n", set()),
+    ],
+)
+def test_regula_4_wykrywa_zapis_bez_przedrostka_i_w_literale_sql(zrodlo, mutatory):
+    """Detektor reguły 4 łapie to, co przechodziło po poprzedniej wersji: funkcję z
+    `eliczydlo.kpir` wołaną po nazwie (także przez `as`), mutator bez przedrostka i
+    SQL z `OR ...` lub nietypowymi odstępami."""
+    assert _naruszenia_reguly_4(zrodlo, mutatory), zrodlo
+
+
+def test_regula_4_nie_zgłasza_czytania_kpir():
+    zrodlo = (
+        "from eliczydlo.kpir import model as kpir_model\n"
+        "kpir_model.czy_remanent_istnieje(conn, 2026, 'poczatkowy')\n"
+        "conn.execute('SELECT * FROM kpir_wpis WHERE rok = ?', (2026,))\n"
+    )
+    assert _naruszenia_reguly_4(zrodlo, {"zamknij_miesiac"}) == []
+
+
+@pytest.mark.parametrize(
+    "tekst",
+    [
+        "INSERT INTO faktura_zakupu (id) VALUES (1)",
+        "INSERT OR IGNORE INTO faktura_sprzedazy (id) VALUES (1)",
+        "UPDATE\n   OR ROLLBACK faktura_zakupu SET netto = 1",
+        "DELETE   FROM faktura_sprzedazy",
+    ],
+)
+def test_regula_6_detektor_widzi_zapis_faktury_w_wariancie_sql(tekst):
+    """Detektor reguły 6 (`bank/**`) łapie zapis do faktur także z klauzulą `OR ...`
+    i nietypowymi odstępami; zwykły napis `INSERT INTO faktura_` tego nie robił."""
+    assert any(wzorzec.search(tekst) for wzorzec in _LITERALY_ZAPISU_FAKTUR)
 
 
 #: Moduły, których import z `ksef/**` łamie kierunek zależności
@@ -725,14 +990,13 @@ def test_regula_5_ksef_nie_zalezy_od_kpir_ani_jpk():
 
 
 #: Literały SQL piszące do tabel faktur — mechanizm bliźniaczy do
-#: `_LITERALY_ZAPISU_SQL` reguły 4, dla innego modułu i innych tabel.
+#: `_LITERALY_ZAPISU_SQL` reguły 4, dla innego modułu i innych tabel. Ten sam kształt
+#: wyrażenia: dowolne białe znaki i klauzula `OR ...` (`INSERT OR IGNORE INTO`).
 _LITERALY_ZAPISU_FAKTUR = (
-    "INSERT INTO faktura_sprzedazy",
-    "UPDATE faktura_sprzedazy",
-    "DELETE FROM faktura_sprzedazy",
-    "INSERT INTO faktura_zakupu",
-    "UPDATE faktura_zakupu",
-    "DELETE FROM faktura_zakupu",
+    re.compile(r"INSERT\s+(OR\s+\w+\s+)?INTO\s+faktura_(sprzedazy|zakupu)", re.IGNORECASE),
+    re.compile(r"REPLACE\s+INTO\s+faktura_(sprzedazy|zakupu)", re.IGNORECASE),
+    re.compile(r"UPDATE\s+(OR\s+\w+\s+)?faktura_(sprzedazy|zakupu)", re.IGNORECASE),
+    re.compile(r"DELETE\s+FROM\s+faktura_(sprzedazy|zakupu)", re.IGNORECASE),
 )
 
 
@@ -756,8 +1020,8 @@ def test_regula_6_bank_nie_pisze_do_faktur():
         wzgledna = sciezka.relative_to(SRC_ROOT)
         for tekst in _stale_tekstowe(drzewo):
             for wzorzec in _LITERALY_ZAPISU_FAKTUR:
-                if wzorzec in tekst:
-                    naruszenia.append(f"{wzgledna}: literał SQL zawiera {wzorzec!r}")
+                if wzorzec.search(tekst):
+                    naruszenia.append(f"{wzgledna}: literał SQL zawiera {wzorzec.pattern!r}")
 
     assert not naruszenia, f"bank/** pisze do faktura_sprzedazy/faktura_zakupu: {naruszenia}"
 
@@ -993,6 +1257,13 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         podstawa_prawna="art. 18 ust. 1 ustawy — Prawo przedsiębiorców",
         byly_pracodawca=False,
     ),
+    "usun_ulge_skladkowa": lambda cfg, conn: uslugi_podatki.usun_ulge_skladkowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        ulga_id=1,
+        potwierdzam_korekte_dra=False,
+    ),
     "pobierz_historie_ubezpieczenia": (
         lambda cfg, conn: uslugi_podatki.pobierz_historie_ubezpieczenia(cfg, conn, 1)
     ),
@@ -1046,10 +1317,22 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         kontekst=kontekst_testowy("reguła 8"),
         tytul_skladek_tekst="wspolnik",
     ),
+    "ustaw_chorobowa_wspolnika": lambda cfg, conn: uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        chorobowa_tekst="tak",
+    ),
     "skladka_zdrowotna_wspolnika": lambda cfg, conn: uslugi_podatki.skladka_zdrowotna_wspolnika(
         cfg, conn, miesiac="2027-03"
     ),
 }
+
+#: Funkcje z listy A, które spółce cywilnej NIE odmawiają kodem PIT. `dane_platnosci` zostawia jej VAT
+#: (commit 29052afc3, skutek w `test_spolka_cywilna_platnosci.py`): spółka cywilna przechodzi tam bramę
+#: księgi, a nie bramę PIT, więc odmowa kodem PIT byłaby błędem.
+_R8_CYWILNA_PRZEPUSZCZA = frozenset({"dane_platnosci"})
+
 
 def _osoba_r8(conn: sqlite3.Connection) -> int:
     """Osoba w kartotece spółki, bo kartoteka podstaw odmawia zapisu dla nieistniejącego id."""
@@ -1320,7 +1603,7 @@ def test_regula_8_funkcje_pod_brama_odmawiaja_spolce(nazwa, spolka_r8):
     )
 
 
-@pytest.mark.parametrize("nazwa", sorted(_R8_POD_BRAMA))
+@pytest.mark.parametrize("nazwa", sorted(set(_R8_POD_BRAMA) - _R8_CYWILNA_PRZEPUSZCZA))
 def test_regula_8_funkcje_pit_odmawiaja_spolce_cywilnej(nazwa, spolka_cywilna_r8):
     """Reguła 8, lista A na spółce cywilnej. `wymagaj_kpir` odmawia jej z kodem
     `forma_prawna_bez_pit_spolki` (art. 8 ust. 1 ustawy o PIT), a funkcja pod bramą
@@ -1411,8 +1694,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 41 and len(_R8_JAWNIE_WSPOLNE) == 17, (
-        "Zestawienie wylicza 41 funkcji pod bramą i 17 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 43 and len(_R8_JAWNIE_WSPOLNE) == 17, (
+        "Zestawienie wylicza 43 funkcje pod bramą i 17 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
@@ -1426,6 +1709,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         "bo symbol formularza (PIT-36L, PIT-36, PIT-28) to zeznanie osoby fizycznej; "
         "wybór tytułu składek wspólnika (`ustaw_tytul_skladek_wspolnika`) jest pod bramą, bo zapisuje "
         "decyzję o składkach właściciela JDG, którego zbieg z wspólnictwem dotyczy; "
+        "odpowiedź o dobrowolną chorobową tego właściciela (`ustaw_chorobowa_wspolnika`) jest pod bramą z tego samego "
+        "powodu; "
         "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
         "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "
@@ -1472,6 +1757,9 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
 #: odmowy przyszedł inny wyjątek.
 _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "zaksieguj_odpis_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_odpis_i_eksportuj(
+        cfg, conn, 1, _R8_OKRES, kontekst=kontekst_testowy("reguła 8 KPiR")
+    ),
+    "stornuj_odpis_i_eksportuj": lambda cfg, conn: uslugi_kpir.stornuj_odpis_i_eksportuj(
         cfg, conn, 1, _R8_OKRES, kontekst=kontekst_testowy("reguła 8 KPiR")
     ),
     "zaksieguj_przychod_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_przychod_i_eksportuj(
@@ -1728,35 +2016,59 @@ def test_regula_8_faktury_pod_brama_odmawia_spolce(nazwa, spolka_r8):
     )
 
 
+#: Nazwy bram reguły 8 w źródle funkcji. `wymagaj_kpir` (PIT) i `wymagaj_ksiege_podatkowej`
+#: (KPiR) stoją w `uslugi.kpir`, a `_wymagaj_kpir` to brama toru KPiR w `uslugi.faktury` i
+#: `uslugi.czynnosci_cywilnoprawne`. Wszystkie trzy są sprawdzane: każda może zostać
+#: dopisana do funkcji „bez bramy”.
+_NAZWY_BRAM_R8: tuple[str, ...] = ("wymagaj_kpir(", "wymagaj_ksiege_podatkowej(", "_wymagaj_kpir(")
+
+#: Funkcje, które SAME są bramami (ich `def` zawiera nazwę), więc nie podlegają sprawdzeniu.
+_FUNKCJE_BRAM_R8 = frozenset({"wymagaj_kpir", "wymagaj_ksiege_podatkowej"})
+
+
+def _wola_bramy_r8(zrodlo: str) -> list[str]:
+    return [brama for brama in _NAZWY_BRAM_R8 if brama in zrodlo]
+
+
 @pytest.mark.parametrize(
-    ("modul", "bez_bramy", "wywolanie_bramy"),
+    ("modul", "bez_bramy"),
     [
-        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY, "wymagaj_ksiege_podatkowej("),
-        (uslugi_faktury, _R8_FAKTURY_BEZ_BRAMY, "_wymagaj_kpir("),
+        (uslugi_kpir, _R8_KPIR_BEZ_BRAMY),
+        (uslugi_faktury, _R8_FAKTURY_BEZ_BRAMY),
     ],
     ids=["uslugi.kpir", "uslugi.faktury"],
 )
-def test_regula_8_funkcje_bez_bramy_naprawde_jej_nie_maja(
-    modul, bez_bramy, wywolanie_bramy
-):
+def test_regula_8_funkcje_bez_bramy_naprawde_jej_nie_maja(modul, bez_bramy):
     """Druga strona listy: funkcja opisana jako „bez bramy” ma jej
     NAPRAWDĘ nie mieć. Bez tej asercji lista degenerowałaby się do
     komentarza — dopisanie bramy do funkcji wspólnej (np. do eksportu
     ewidencji środków trwałych, którą spółka realnie prowadzi) przeszłoby
-    niezauważone."""
+    niezauważone. Sprawdzane są wszystkie nazwy bram, także PIT-owa `wymagaj_kpir(`."""
     for nazwa in sorted(bez_bramy):
-        if nazwa in ("wymagaj_kpir", wywolanie_bramy.rstrip("(").lstrip("_")):
-            # `wymagaj_kpir` (PIT) jest bramą osobną od bramy KPiR i sam deleguje do niej dla spółki cywilnej.
-            # Sama brama zawiera swoją nazwę w linii `def` — pytanie
-            # „czy woła bramę” nie ma dla niej sensu.
+        if nazwa in _FUNKCJE_BRAM_R8:
             continue
         zrodlo = inspect.getsource(getattr(modul, nazwa))
-        assert wywolanie_bramy not in zrodlo, (
+        wola = _wola_bramy_r8(zrodlo)
+        assert not wola, (
             f"`{modul.__name__}.{nazwa}` jest opisana jako funkcja BEZ bramy "
-            f"(powód: {bez_bramy[nazwa]}), a woła `{wywolanie_bramy}`. Jedno z "
+            f"(powód: {bez_bramy[nazwa]}), a woła {wola}. Jedno z "
             "dwojga jest nieaktualne — rozstrzygnij, które, zamiast poprawiać "
             "test."
         )
+
+
+@pytest.mark.parametrize(
+    "zrodlo, oczekiwana",
+    [
+        ("    wymagaj_kpir(cfg)\n", "wymagaj_kpir("),
+        ("    wymagaj_ksiege_podatkowej(cfg)\n", "wymagaj_ksiege_podatkowej("),
+        ("    _wymagaj_kpir(cfg)\n", "_wymagaj_kpir("),
+    ],
+)
+def test_wykrywanie_bramy_r8_widzi_kazda_nazwe(zrodlo, oczekiwana):
+    """Detektor widzi każdą z trzech nazw. Sam napis `wymagaj_kpir(` z PIT-owej bramy
+    nie był sprawdzany przez starą listę, więc ten przypadek jest tu wprost."""
+    assert oczekiwana in _wola_bramy_r8(zrodlo)
 
 
 @pytest.mark.parametrize(
@@ -3586,6 +3898,15 @@ _R8_VAT_SPOLKI_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection],
         obowiazuje_od=_R8_START,
         status_vat="zwolniony",
         podstawa="reguła 8",
+    ),
+    "popraw": lambda cfg, conn: uslugi_vat_spolki.popraw(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8 VAT spółki: poprawa"),
+        obowiazuje_od=_R8_START,
+        status_vat="zwolniony",
+        podstawa="reguła 8",
+        powod="reguła 8",
     ),
     "dane": lambda cfg, conn: uslugi_vat_spolki.dane(cfg, conn, dzisiaj=_R8_START),
 }

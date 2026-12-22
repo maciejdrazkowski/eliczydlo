@@ -24,10 +24,12 @@ import sqlite3
 import threading
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -40,6 +42,8 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
@@ -870,7 +874,8 @@ def test_remanent_koncowy_spis_pusty_z_ekranu_daje_poprawny_dochod_roczny_po_zam
         def _exec_spis_pusty(self):
             self._pole_spis_pusty.setChecked(True)
             self._sprobuj_zatwierdzic()
-            return QDialog.DialogCode.Accepted
+            # Wynik dialogu, nie stała: odmowa walidacji nie może się tu zamienić w przyjęcie.
+            return self.result()
 
         monkeypatch.setattr(
             ekran_modul._RemanentKoncowyDialog, "exec", _exec_spis_pusty
@@ -933,7 +938,7 @@ def test_remanent_koncowy_spis_pusty_z_ekranu_daje_poprawny_dochod_roczny_po_zam
 
 
 def test_zamknij_mimo_ostrzezen_odmawia_pustego_uzasadnienia(qtbot):
-    """`_ZamknijMimoOstrzezenDialog._sprobuj_zatwierdzic` (wzorem
+    """`ZamknijMimoOstrzezenDialog._sprobuj_zatwierdzic` (wzorem
     `dialogi_proby_ksef.ZapiszStanRecznieDialog`) nie zamyka dialogu
     przez OK, dopóki pole uzasadnienia jest puste — furtka bez
     zapisanego powodu byłaby wyłączoną bramką, nie furtką."""
@@ -952,7 +957,7 @@ def test_zamknij_mimo_ostrzezen_odmawia_pustego_uzasadnienia(qtbot):
         obchodzalna=True,
         rozwiazanie="Sprawdź ręcznie, czy to duplikat.",
     )
-    dialog = ekran_modul._ZamknijMimoOstrzezenDialog(f"{ROK}-01", (problem,))
+    dialog = ekran_modul.ZamknijMimoOstrzezenDialog(f"{ROK}-01", (problem,))
 
     dialog._sprobuj_zatwierdzic()
     assert dialog.result() != QDialog.DialogCode.Accepted
@@ -1066,6 +1071,8 @@ def test_zamknij_miesiac_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
                 return date(ROK + 1, 1, 10)
 
         monkeypatch.setattr(ekran_modul, "date", _StyczenPoRoku)
+        # Grudzień jest w toku według zegara usługi (`_miesiac_trwa`), więc zegar przesuwamy też tam.
+        monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: date(ROK + 1, 1, 10))
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
@@ -1107,11 +1114,19 @@ def test_zamknij_miesiac_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
         assert ekran._przycisk_zamknij_miesiac.isEnabled()
 
         ekran._przycisk_zamknij_miesiac.click()
+        # Stan stycznia wraca dopiero teraz. Znacznik idzie do kolejki ZA zleceniem zamknięcia, które
+        # klik mógł dopisać: gdy wątek go obsłuży, wszystko zlecone kliknięciem już się wykonało.
+        zdarzenie_styczen.set()
+        zdarzenie_kolejka_oproznona = threading.Event()
+
+        def _znacznik_kolejki(cfg, conn, *, kontekst):
+            zdarzenie_kolejka_oproznona.set()
+
+        watek.wykonaj("test_znacznik_kolejki", _znacznik_kolejki, opis="test")
+        qtbot.waitUntil(zdarzenie_kolejka_oproznona.is_set, timeout=5000)
 
         assert wywolania_zamkniecia == []
         assert len(wolania_ostrzezenia) == 1
-
-        qtbot.wait(200)
         assert (
             _z_dysku(
                 sciezka_bazy, lambda c: kpir_zamkniecie.czy_zamkniety(c, f"{ROK}-12")
@@ -1129,5 +1144,586 @@ def test_zamknij_miesiac_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
         # dowodowi — puszczamy ją, żeby wątek nie czekał do własnego
         # `timeout=5` przed zatrzymaniem.
         zdarzenie_styczen.set()
+        watek.zatrzymaj()
+        watek.wait()
+
+
+# --- Furtka „Zamknij mimo ostrzeżeń” i wpis remanentu z pustym spisem --------
+
+
+def _problem_do_furtki(*, obchodzalna: bool) -> Problem:
+    """Blokada zamknięcia. Obchodzalna to miękki duplikat (program podejrzewa, nie wie);
+    nieobchodzalna to otwarta próba wysyłki (program wie, że czegoś nie wie)."""
+    if obchodzalna:
+        return Problem(
+            kod="mozliwy_duplikat",
+            krok=1,
+            priorytet="Wysoki",
+            numer_dokumentu="F/1",
+            opis="Możliwy duplikat dokumentu F/1.",
+            etykieta_akcji="Porównaj",
+            cel_nawigacji="Faktury zakupu",
+            blokuje_zamkniecie=True,
+            blokuje_wysylke=False,
+            obchodzalna=True,
+            rozwiazanie="Sprawdź ręcznie, czy to duplikat.",
+        )
+    return Problem(
+        kod="proba_wysylki_otwarta",
+        krok=5,
+        priorytet="Wysoki",
+        numer_dokumentu="",
+        opis="Próba wysyłki JPK bez rozstrzygnięcia.",
+        etykieta_akcji="Rozstrzygnij",
+        cel_nawigacji="Wysyłka",
+        blokuje_zamkniecie=True,
+        blokuje_wysylke=True,
+        obchodzalna=False,
+        rozwiazanie="Rozstrzygnij próbę wysyłki na ekranie Wysyłki.",
+    )
+
+
+def _stan_z_blokadami(okres: str, problemy: tuple[Problem, ...]) -> StanRozliczenia:
+    """Miesiąc, którego zamknięcie odmawia z podanymi blokadami; pola bez znaczenia dla furtki neutralne."""
+    return StanRozliczenia(
+        okres=okres,
+        kroki=(),
+        problemy=problemy,
+        braki_konfiguracji=(),
+        niedostepne_sprawdzenia=(),
+        zamkniety=False,
+        poza_zakresem_ksiegi=False,
+        mozna_zamknac=False,
+        powod_odmowy_zamkniecia="Są blokady zamknięcia.",
+    )
+
+
+def test_furtka_mimo_ostrzezen_widoczna_tylko_gdy_wszystkie_blokady_obchodzalne(
+    qtbot, tmp_path, pomost_zadan
+):
+    """C103#10: furtka pokazuje się, gdy wszystkie blokady są obchodzalne, a chowa się, gdy
+    choć jedna nie jest. Predykat `furtka_widoczna` czyta tylko `problemy` i flagi stanu, więc
+    stan podstawiony na ekran daje dokładnie te same wejścia co prawdziwy miesiąc z blokadą.
+    Ręcznie: dwie blokady, z których jedna nieobchodzalna, dają zero furtek."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None
+            and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),)
+        )
+        ekran._ustaw_stan_przyciskow()
+        assert not ekran._przycisk_mimo_ostrzezen.isHidden()
+        assert ekran._przycisk_mimo_ostrzezen.isEnabled()
+
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-01",
+            (_problem_do_furtki(obchodzalna=True), _problem_do_furtki(obchodzalna=False)),
+        )
+        ekran._ustaw_stan_przyciskow()
+        assert ekran._przycisk_mimo_ostrzezen.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_furtka_mimo_ostrzezen_przekazuje_flage_i_uzasadnienie_do_zamkniecia(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C103#10: klik „Zamknij mimo ostrzeżeń…” zamyka miesiąc z flagą obejścia i uzasadnieniem
+    przepisanym z dialogu. Dialog zastępuje auto-odpowiedź z tekstem, a `polecenia.zamknij_miesiac`
+    jest szpiegowany: bez `mimo_ostrzezen=True` albo bez uzasadnienia asercja padnie.
+    Ręcznie: uzasadnienie wpisane w dialogu wraca do domeny bez zmian, miesiąc ma zapis w bazie."""
+    uzasadnienie = "Sprawdziłem oba dokumenty — to nie duplikat."
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None
+            and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),)
+        )
+        ekran._ustaw_stan_przyciskow()
+
+        def _exec_z_uzasadnieniem(self):
+            self._pole_uzasadnienie.setPlainText(uzasadnienie)
+            self._sprobuj_zatwierdzic()
+            return QDialog.DialogCode.Accepted
+
+        monkeypatch.setattr(ekran_modul._ZamknijMimoOstrzezenDialog, "exec", _exec_z_uzasadnieniem)
+
+        wywolania: list[tuple[str, dict]] = []
+        oryginalny_zamknij = polecenia.zamknij_miesiac
+
+        def szpieg_zamknij_miesiac(cfg, conn, okres, *, kontekst, **kwargs):
+            wywolania.append((okres, kwargs))
+            return oryginalny_zamknij(cfg, conn, okres, kontekst=kontekst, **kwargs)
+
+        monkeypatch.setattr(polecenia, "zamknij_miesiac", szpieg_zamknij_miesiac)
+        bledy: list[tuple] = []
+        monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda *a, **k: bledy.append(a))
+        monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
+
+        ekran._przycisk_mimo_ostrzezen.click()
+        qtbot.waitUntil(
+            lambda: _z_dysku(
+                sciezka_bazy, lambda c: kpir_zamkniecie.czy_zamkniety(c, f"{ROK}-01")
+            )
+            is True,
+            timeout=5000,
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+    assert bledy == []
+    assert len(wywolania) == 1
+    okres, kwargs = wywolania[0]
+    assert okres == f"{ROK}-01"
+    assert kwargs["mimo_ostrzezen"] is True
+    assert kwargs["uzasadnienie"] == uzasadnienie
+
+
+def test_nowy_wiersz_spisu_bez_ceny_nie_zapisuje_zera(qtbot):
+    """C102#5: nowy wiersz ma puste ilość i cenę, więc sama nazwa to odmowa, a nie pozycja
+    „1 szt. × 0,00 zł”. Ręcznie: brak kwoty to brak kwoty, nie zero; zapis ma się nie udać."""
+    okno = ekran_modul._RemanentKoncowyDialog(ROK)
+    qtbot.addWidget(okno)
+    okno._tabela_pozycji.item(0, ekran_modul._INDEKS_REM_NAZWA).setText("Materiały biurowe")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ekran_modul._zbierz_spis_remanentu(okno._tabela_pozycji, spis_pusty=False)
+    assert blad.value.kod == "kwoty.nieprawidlowa_kwota"
+
+
+def test_spis_pusty_przy_wpisanej_pozycji_odmawia_zamiast_zapisac_zero(qtbot, monkeypatch):
+    """C102#3: zaznaczenie „spis pusty” przy wpisanej pozycji nie kończy się cichym zapisem 0 zł.
+    Ręcznie: 1 szt. × 5000,00 zł = 5000,00 zł; remanent zapisany jako 0 zł byłby błędny o tę kwotę."""
+    okno = ekran_modul._RemanentKoncowyDialog(ROK)
+    qtbot.addWidget(okno)
+    tabela = okno._tabela_pozycji
+    tabela.item(0, ekran_modul._INDEKS_REM_NAZWA).setText("Materiały biurowe")
+    tabela.item(0, ekran_modul._INDEKS_REM_ILOSC).setText("1")
+    tabela.item(0, ekran_modul._INDEKS_REM_CENA).setText("5000,00")
+    okno._pole_spis_pusty.setChecked(True)
+
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a))
+    okno._sprobuj_zatwierdzic()
+
+    assert okno.result() != QDialog.DialogCode.Accepted
+    assert [a[1] for a in ostrzezenia] == ["Brak pozycji"]
+
+
+def test_spis_pusty_bez_pozycji_zatwierdza_pusta_liste(qtbot):
+    okno = ekran_modul._RemanentKoncowyDialog(ROK)
+    qtbot.addWidget(okno)
+    okno._pole_spis_pusty.setChecked(True)
+
+    okno._sprobuj_zatwierdzic()
+
+    assert okno.result() == QDialog.DialogCode.Accepted
+    assert okno.pozycje() == []
+
+
+def _cfg_spolki(tmp_path) -> Konfiguracja:
+    cfg = _cfg(tmp_path)
+    cfg.dane_surowe["firma"]["forma_prawna"] = "sp_zoo"
+    return cfg
+
+
+def test_sekcje_kpir_chowane_dla_spolki_a_okres_pokazany(qtbot, tmp_path, watek_gotowy):
+    """C102#8: spółka z o.o. nie dostaje sekcji miesiąca i roku (KPiR). Bez tego przycisk remanentu
+    początkowego jest aktywny, a odmowa `wymagaj_ksiege_podatkowej` przychodzi dopiero po wpisaniu spisu
+    i potwierdzeniu. JDG ma sekcje miesiąca i roku widoczne, a sekcja okresu obrotowego odwrotnie."""
+    _, watek, _ = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+    ekran_jdg = EkranZamkniecia(_cfg(tmp_path), watek, stan)
+    qtbot.addWidget(ekran_jdg)
+    ekran_spolka = EkranZamkniecia(_cfg_spolki(tmp_path), watek, stan)
+    qtbot.addWidget(ekran_spolka)
+
+    assert ekran_jdg._etykieta_miesiac.parentWidget().isHidden() is False
+    assert ekran_jdg._sekcja_ksiegi.isHidden() is True
+    assert ekran_spolka._etykieta_miesiac.parentWidget().isHidden() is True
+    assert ekran_spolka._sekcja_ksiegi.isHidden() is False
+
+
+def test_wynik_remanentu_poczatkowego_pokazuje_niezgodnosc_ciaglosci(
+    qtbot, monkeypatch, watek_gotowy
+):
+    """C102#6: po zapisie remanentu okno ma powiedzieć, że początkowy nie zgadza się z końcowym roku
+    poprzedniego, tak jak wiersz poleceń. Ręcznie: początkowy 2026 = 4000,00 zł, końcowy 2025 =
+    40000,00 zł, różnica 4000,00 − 40000,00 = −36000,00 zł."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a[2])
+    )
+    wynik = SimpleNamespace(
+        wpis_id=1,
+        eksport=[],
+        ciaglosc=kpir_model.CiaglaoscRemanentow(
+            stan="niezgodne",
+            rok=ROK,
+            rok_poprzedni=ROK - 1,
+            remanent_poczatkowy=Decimal("4000.00"),
+            remanent_koncowy_poprzedni=Decimal("40000.00"),
+            roznica=Decimal("-36000.00"),
+        ),
+    )
+
+    ekran._pokaz_wynik_remanentu_poczatkowego(wynik)
+
+    assert len(komunikaty) == 1
+    assert "NIE zgadza się" in komunikaty[0]
+    assert "(4000.00 zł)" in komunikaty[0]
+    assert "(40000.00 zł)" in komunikaty[0]
+    assert "różnica -36000.00 zł" in komunikaty[0]
+
+
+def _oproznij_kolejke(qtbot, watek) -> None:
+    """Znacznik na końcu kolejki `WatekBazy` (FIFO): jego wynik przychodzi po wszystkich zleceniach
+    wrzuconych wcześniej, więc po nim stan bazy jest już ostateczny. Ekran nie ma gałęzi dla obcego
+    identyfikatora, więc odpowiedź znacznika nic nie pokazuje."""
+
+    def _nic(cfg, conn, *, kontekst):
+        return None
+
+    with qtbot.waitSignal(
+        watek.wynik_gotowy,
+        check_params_cb=lambda id_, _wynik: id_ == "znacznik_kolejki",
+        timeout=5000,
+    ):
+        watek.wykonaj("znacznik_kolejki", _nic)
+
+
+def test_pusty_formularz_bez_deklaracji_nie_otwiera_potwierdzenia(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C305#4: formularz remanentu końcowego bez pozycji i bez zaznaczonego „spis pusty” odmawia
+    („Brak pozycji”), więc potwierdzenie się nie otwiera i nic nie idzie do zapisu. Ręcznie: 0 pozycji,
+    0,00 zł; zerowy remanent zapisany jako jawnie pusty spis to nieodwracalna pomyłka.
+
+    MUTACJA: usunięcie `if not pozycje: raise` w `klienci.formularze_remanentu.zbierz_spis` — ten test
+    czerwienieje (potwierdzenie się pokazuje)."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_gotowy_bez_remanentu_koncowego
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._przycisk_remanent_koncowy.isEnabled(), timeout=5000)
+
+        def _exec_bez_wpisu(self):
+            self._sprobuj_zatwierdzic()
+            return self.result()
+
+        ostrzezenia: list[tuple] = []
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(ekran_modul._RemanentKoncowyDialog, "exec", _exec_bez_wpisu)
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzRemanentDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Accepted,
+        )
+        monkeypatch.setattr(
+            ekran_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a)
+        )
+
+        ekran._przycisk_remanent_koncowy.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert [a[1] for a in ostrzezenia] == ["Brak pozycji"]
+        assert pokazane == []
+        assert (
+            _z_dysku(
+                sciezka_bazy,
+                lambda c: kpir_zamkniecie_roku.wartosc_remanentu(c, ROK, "koncowy"),
+            )
+            is None
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowana_furtka_mimo_ostrzezen_nic_nie_zamyka(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """C305#3: „Anuluj” w dialogu uzasadnienia furtki „Zamknij mimo ostrzeżeń” nie zamyka miesiąca i nie
+    wysyła zlecenia. Ręcznie: jeden wpis w styczniu, jedna blokada obchodzalna; po anulowaniu zero zamknięć.
+
+    MUTACJA: usunięcie `if dialog.exec() != Accepted: return` w `_zamknij_miesiac_mimo_ostrzezen`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-01", (_problem_do_furtki(obchodzalna=True),)
+        )
+        ekran._ustaw_stan_przyciskow()
+
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(
+            ekran_modul._ZamknijMimoOstrzezenDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
+        )
+        wywolania: list[tuple] = []
+        monkeypatch.setattr(polecenia, "zamknij_miesiac", lambda *a, **k: wywolania.append(a))
+
+        ekran._przycisk_mimo_ostrzezen.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert len(pokazane) == 1
+        assert wywolania == []
+        assert (
+            _z_dysku(sciezka_bazy, lambda c: kpir_zamkniecie.czy_zamkniety(c, f"{ROK}-01"))
+            is False
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_furtka_mimo_ostrzezen_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C305#3: rozjazd selektora na ścieżce furtki. Wybrany jest styczeń, a w ekranie wisi stan grudnia:
+    strażnik `_stan_zgodny_z_selektorem` ostrzega i nie otwiera dialogu ani zlecenia. Ręcznie: bez strażnika
+    zamknięty byłby grudzień, którego selektor nie pokazuje.
+
+    MUTACJA: usunięcie `if not self._stan_zgodny_z_selektorem(stan): return` z `_zamknij_miesiac_mimo_ostrzezen`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+        ekran._stan_miesiaca = _stan_z_blokadami(
+            f"{ROK}-12", (_problem_do_furtki(obchodzalna=True),)
+        )
+        ekran._ustaw_stan_przyciskow()
+
+        ostrzezenia: list[tuple] = []
+        monkeypatch.setattr(
+            ekran_modul.QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a)
+        )
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(
+            ekran_modul._ZamknijMimoOstrzezenDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Accepted,
+        )
+        wywolania: list[tuple] = []
+        monkeypatch.setattr(polecenia, "zamknij_miesiac", lambda *a, **k: wywolania.append(a))
+
+        ekran._przycisk_mimo_ostrzezen.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert [a[1] for a in ostrzezenia] == ["Dane nieaktualne"]
+        assert pokazane == []
+        assert wywolania == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _zatwierdz_jedna_pozycje(self):
+    """Formularz remanentu z jedną pozycją (1 szt. × 45 000,00 zł) zatwierdzony tak jak przez właściciela."""
+    tabela = self._tabela_pozycji
+    tabela.item(0, ekran_modul._INDEKS_REM_NAZWA).setText("Towar testowy")
+    tabela.item(0, ekran_modul._INDEKS_REM_ILOSC).setText("1")
+    tabela.item(0, ekran_modul._INDEKS_REM_CENA).setText("45 000,00")
+    self._sprobuj_zatwierdzic()
+    return self.result()
+
+
+def test_anulowane_zamkniecie_miesiaca_nic_nie_zamyka(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """C305#2: „Anuluj” w potwierdzeniu zamknięcia miesiąca nie zamyka miesiąca i nie wysyła zlecenia.
+    Ręcznie: jeden wpis w styczniu; po anulowaniu zero zamkniętych miesięcy w bazie.
+
+    MUTACJA: usunięcie `if dialog.exec() != Accepted: return` w `EkranZamkniecia._zamknij_miesiac`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, lambda conn: _wpis_kosztowy(conn, miesiac=f"{ROK}-01")
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        ekran._selektor_miesiaca.setCurrentText(f"{ROK}-01")
+        qtbot.waitUntil(
+            lambda: ekran._stan_miesiaca is not None and ekran._stan_miesiaca.okres == f"{ROK}-01",
+            timeout=5000,
+        )
+        qtbot.waitUntil(lambda: ekran._przycisk_zamknij_miesiac.isEnabled(), timeout=5000)
+
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzZamkniecieMiesiacaDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
+        )
+
+        ekran._przycisk_zamknij_miesiac.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert len(pokazane) == 1
+        assert (
+            _z_dysku(sciezka_bazy, lambda c: kpir_zamkniecie.czy_zamkniety(c, f"{ROK}-01"))
+            is False
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowany_remanent_poczatkowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """C305#2: „Anuluj” w potwierdzeniu remanentu początkowego nie zapisuje remanentu. Formularz jest
+    poprawny (1 szt. × 45 000,00 zł = 45 000,00 zł), więc potwierdzenie jest jedyną bramką przed zapisem.
+
+    MUTACJA: usunięcie `if potwierdzenie.exec() != Accepted: return` w `_wpisz_remanent_poczatkowy`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._przycisk_remanent_poczatkowy.isEnabled(), timeout=5000)
+
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(
+            ekran_modul._RemanentPoczatkowyDialog, "exec", _zatwierdz_jedna_pozycje
+        )
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzRemanentDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
+        )
+
+        ekran._przycisk_remanent_poczatkowy.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert len(pokazane) == 1
+        assert (
+            _z_dysku(
+                sciezka_bazy,
+                lambda c: kpir_zamkniecie_roku.wartosc_remanentu(c, ROK, "poczatkowy"),
+            )
+            is None
+        )
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowany_remanent_koncowy_nic_nie_zapisuje(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """C305#2: „Anuluj” w potwierdzeniu remanentu końcowego nie zapisuje remanentu. Rok ma już początkowy,
+    więc jedyny zapis do odwołania to końcowy; po anulowaniu jego wartość w bazie to nadal brak.
+
+    MUTACJA: usunięcie `if potwierdzenie.exec() != Accepted: return` w `_wpisz_remanent_koncowy`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_gotowy_bez_remanentu_koncowego
+    )
+    try:
+        stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+        ekran = EkranZamkniecia(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_MIESIACE_ROKU, ekran_modul._POL_GOTOWOSC_ROKU, timeout=5000
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._przycisk_remanent_koncowy.isEnabled(), timeout=5000)
+
+        pokazane: list[QDialog] = []
+        monkeypatch.setattr(ekran_modul._RemanentKoncowyDialog, "exec", _zatwierdz_jedna_pozycje)
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzRemanentDialog,
+            "exec",
+            lambda self: pokazane.append(self) or QDialog.DialogCode.Rejected,
+        )
+
+        ekran._przycisk_remanent_koncowy.click()
+        _oproznij_kolejke(qtbot, watek)
+
+        assert len(pokazane) == 1
+        assert (
+            _z_dysku(
+                sciezka_bazy,
+                lambda c: kpir_zamkniecie_roku.wartosc_remanentu(c, ROK, "koncowy"),
+            )
+            is None
+        )
+    finally:
         watek.zatrzymaj()
         watek.wait()

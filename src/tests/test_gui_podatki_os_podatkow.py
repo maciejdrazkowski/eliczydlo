@@ -8,10 +8,11 @@ pozycjami z gotowymi napisami, pokazuje założenie prognozy i terminy,
 a rok bez wartości na rok 2028 wyświetla się jako „nieznany" z powodem,
 nie jako błąd.
 
-Dzień odczytu jest `date.today()` z adaptera (fakt czasu wykonania), więc
-rok testowy 2026 z zamkniętymi miesiącami styczeń–marzec liczy się tak samo
-niezależnie od zegara maszyny, na której biegnie test — zamknięcia są w
-przeszłości względem każdego sensownego dnia biegów (repo zakłada rok ≥ 2026).
+Adapter `klienci.polecenia.pobierz_os_podatkow` bierze dzień odczytu z `date.today()`,
+więc test podmienia `date` w tym module na dzień 2026-05-10 (`_dzien_odczytu_osi`).
+Dopiero wtedy wynik nie zależy od zegara maszyny. Bez tego test z 1 stycznia 2027 r.
+dostaje `rok_zakonczony=True`, prognoza nie podaje miesiąca przekroczenia i asercja
+`"2026-07"` pada (R068).
 """
 
 from __future__ import annotations
@@ -36,10 +37,25 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 
 ROK = 2026
+DZIEN_ODCZYTU = date(2026, 5, 10)
+
+
+class _DzienOdczytu(date):
+    """`date` z ustalonym `today()`: adapter czyta dzień z zegara, a test ma mieć wynik niezależny od zegara."""
+
+    @classmethod
+    def today(cls) -> date:
+        return DZIEN_ODCZYTU
+
+
+@pytest.fixture(autouse=True)
+def _dzien_odczytu_osi(monkeypatch):
+    monkeypatch.setattr(klienci_polecenia, "date", _DzienOdczytu)
 
 
 def _cfg(tmp_path: Path) -> Konfiguracja:
@@ -200,6 +216,65 @@ def test_zly_rok_ostrzezenie_bez_zlecenia(qtbot, tmp_path, pomost_zadan, zapadka
 
         assert len(pomost_zadan.wyniki) == liczba_przed
         assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_rok_piecioznakowy_to_ostrzezenie_bez_zlecenia(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu
+):
+    """Literówka `20266` przechodzi `isdigit`, więc bez sprawdzenia długości leciała do usługi
+    i stamtąd jako błąd (`date(20266, 12, 1)`). Rok ma cztery cyfry, inaczej okno ostrzeżenia."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        ekran._pole_rok_os.setText("20266")
+        liczba_przed = len(pomost_zadan.wyniki)
+        ekran._przycisk_os.click()
+        qtbot.wait(50)
+
+        assert len(pomost_zadan.wyniki) == liczba_przed
+        assert [w.metoda for w in zapadka_okien_bledu.statyczne] == ["warning"]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_blad_osi_pokazuje_okno_i_odblokowuje_przycisk(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    """Odmowa usługi osi nie wpadała w `else: return` w `_blad`: przycisk „Pokaż oś” zostawał
+    wyłączony, a okno milczało. Teraz błąd dostaje okno i przycisk wraca, a stara oś znika."""
+
+    def _odmowa(*_argumenty, **_opcje):
+        raise ValueError("rok poza zakresem tablic")
+
+    monkeypatch.setattr(ekran_modul.polecenia, "pobierz_os_podatkow", _odmowa)
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        ekran._pole_rok_os.setText(str(ROK))
+        with qtbot.waitSignal(watek.blad, timeout=5000):
+            ekran._przycisk_os.click()
+        qtbot.waitUntil(lambda: ekran._przycisk_os.isEnabled(), timeout=5000)
+
+        assert len(zapadka_okien_bledu) == 1
+        assert "rok poza zakresem tablic" in zapadka_okien_bledu[0].tekst
+        assert ekran._tabela_os.rowCount() == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_tabela_platnosci_i_wyliczenia_skladki_mieszcza_pelne_wiersze(qtbot, tmp_path, pomost_zadan):
+    """Płatności: trzy pozycje (PIT-36L, zdrowotna, VAT) i pasek przewijania, czyli 40 + 3 × 44 + 12 = 184 px.
+    Wyliczenie składki: najwyżej sześć rubryk, czyli 40 + 6 × 44 = 304 px. Dawne 128 i 172 px ucinały wiersze."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _przygotuj_rok_2026)
+    try:
+        ekran = _ekran(qtbot, cfg, watek)
+        assert ekran._tabela_platnosci.maximumHeight() >= 184
+        assert ekran._tabela_wyliczenie_skladki.maximumHeight() >= 304
     finally:
         watek.zatrzymaj()
         watek.wait()

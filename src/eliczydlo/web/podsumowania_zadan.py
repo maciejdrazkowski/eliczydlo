@@ -110,6 +110,14 @@ def _akapit_wizualizacji(wynik: dict[str, Any]) -> list[str]:
     return []
 
 
+#: Zdanie jak w CLI (`__main__._wypisz_kolumne3`, `faktury niezaksiegowane`).
+_DOKONCZ_KSIEGOWANIE = (
+    "UWAGA: brak wpisu KPiR albo dekretu dla tej faktury, kolumna 3 NIE uzupełniona. Dokończ "
+    "księgowanie: `faktury niezaksiegowane`, potem `faktury dokoncz-ksiegowanie` "
+    "(JDG: wpis KPiR, spółka: dekret, z --termin)."
+)
+
+
 def _ksef_rozstrzygnij_probe(wynik: dict[str, Any]) -> list[str]:
     r = wynik.get("rozstrzygniecie") or {}
     numer, powod = tekst(r.get("numer")), tekst(r.get("powod"))
@@ -120,6 +128,10 @@ def _ksef_rozstrzygnij_probe(wynik: dict[str, Any]) -> list[str]:
             "Próba zamknięta, faktura oznaczona jako przyjęta.",
             *_akapit_wizualizacji(wynik),
         ]
+        # Numer KSeF wpisuje się do księgi tylko przy istniejącym wpisie. Bez tej linii strona
+        # pokazywała „przyjęta”, a przychodu w KPiR nie było, jak CLI ostrzega.
+        if _brak_w_ksiegach(wynik.get("kpir") or {}):
+            linie.append(_DOKONCZ_KSIEGOWANIE)
     elif r.get("wynik") == "nie_doszla":
         linie += [
             f"Faktury {numer} NIE MA w KSeF. {powod}",
@@ -142,11 +154,31 @@ def _ksef_rozstrzygnij_probe(wynik: dict[str, Any]) -> list[str]:
     return linie
 
 
+def _numer_ksef_wystawienia(w: dict[str, Any]) -> str:
+    """Numer KSeF albo powód, dla którego go nie ma.
+
+    Online w statusie `wyslana` ma numer dopiero, gdy KSeF odpowie na sesję, więc brak numeru nie
+    znaczy tu trybu offline: użytkownik uznałby fakturę za niewysłaną i wystawił ją drugi raz."""
+    if w.get("nr_ksef"):
+        return tekst(w.get("nr_ksef"))
+    if w.get("tryb_wystawienia") == "online" and w.get("status") == "wyslana":
+        return "(brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)"
+    if w.get("tryb_wystawienia") == "offline":
+        return "(brak — tryb offline)"
+    return "(brak)"
+
+
+def _brak_w_ksiegach(flagi: dict[str, Any]) -> bool:
+    """JDG: brak wpisu KPiR; spółka: brak dekretu. CLI (`__main__._wypisz_kolumne3`) i okno
+    (`uslugi.ksef.opis_ksiegi_po_doszlej`) ostrzegają o obu, więc strona też."""
+    return flagi.get("brak_wpisu_kpir") is True or flagi.get("brak_dekretu") is True
+
+
 def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
     w = wynik.get("wystawienie") or {}
     linie = [
         f"Faktura {tekst(w.get('numer'))}: status {tekst(w.get('status'))}, "
-        f"numer KSeF: {tekst(w.get('nr_ksef')) or '(brak — tryb offline)'}."
+        f"numer KSeF: {_numer_ksef_wystawienia(w)}."
     ]
     linie += [f"Biała lista: {o}" for o in _lista(w.get("ostrzezenia_bialej_listy"))]
     linie += [f"Limit zwolnienia z VAT: {o}" for o in _lista(w.get("ostrzezenia_limitu_vat"))]
@@ -157,6 +189,8 @@ def _faktura_wystaw(wynik: dict[str, Any]) -> list[str]:
         linie.append(f"ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik['odmowa_kpir']}")
     if wynik.get("nie_dokonczono"):
         linie.append(f"NIE DOKOŃCZONO po wysyłce do KSeF: {wynik['nie_dokonczono']}")
+    if w.get("ostrzezenie_pliku_upo"):
+        linie.append(f"OSTRZEŻENIE (plik UPO, wystawienie zostaje): {w['ostrzezenie_pliku_upo']}")
     if wynik.get("ostrzezenie_zapisu"):
         linie.append(f"OSTRZEŻENIE (termin zapisu KPiR): {wynik['ostrzezenie_zapisu']}")
     if wynik.get("kpir_wpis_id") is not None:
@@ -319,6 +353,15 @@ def _ksef_dosylka(wynik: Any) -> list[str]:
                 f"Faktura {numer}: status {tekst(d.get('status'))}, "
                 f"numer KSeF: {tekst(d.get('nr_ksef')) or '(brak)'}."
             )
+        # Dosyłka domyka księgę po każdej fakturze; błąd albo brak wpisu KPiR zostają w wyniku,
+        # więc strona musi je podać tak samo jak CLI, a nie chować w surowym JSON.
+        if pozycja.get("blad_domkniecia"):
+            linie.append(
+                f"NIE DOMKNIĘTO księgowania faktury {numer}: {tekst(pozycja.get('blad_domkniecia'))}. "
+                "Ponowi się przy następnym biegu dosyłki."
+            )
+        elif _brak_w_ksiegach(pozycja):
+            linie.append(_DOKONCZ_KSIEGOWANIE)
         linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(d.get("ostrzezenia_bezpieczenstwa"))]
     return linie
 

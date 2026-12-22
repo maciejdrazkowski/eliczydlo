@@ -2,7 +2,7 @@
 
 Prawdziwy `WatekBazy` i prawdziwa usługa `zgloszenie_zus`. JDG: ZUA właściciela zapisuje plik z okresu ubezpieczenia,
 ZWUA bez daty końca tytułu to odmowa pod przyciskiem. Spółka i JDG: ZUA pracownika z umowy zapisuje plik KEDU i wpis
-w dzienniku zdarzeń. ZPA jest tylko w spółce i zapisuje plik płatnika z KRS. PESEL jest zmyślony (dane testowe ZUS).
+w dzienniku zdarzeń. ZPA nie jest oferowane: spółka z KRS zgłasza dane do US (NIP-8). PESEL jest zmyślony (dane testowe ZUS).
 """
 
 from __future__ import annotations
@@ -22,11 +22,12 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
 from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
-from tests.conftest import oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_gui_kartoteka_placowa import _DANE_UMOWY_Z_REZYGNACJA, _monkeypatch_dialog
 from tests.test_gui_kartoteka_placowa import PESEL_PRACOWNIKA
 from tests.test_gui_kartoteka_placowa import _cfg as _cfg_kartoteki
@@ -104,10 +105,12 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     panel = ekran.panel_zgloszenia_zus
     qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
     assert panel._wybor_osoby.itemData(0) == "wlasciciel"
-    assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA tylko w spółce"
-    assert panel._wybor_przyczyny.isHidden() and not panel._pasek_zpa.isVisibleTo(panel)
+    assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA nie jest oferowane na tym ekranie"
+    assert panel._wybor_przyczyny.isHidden()
     _uzupelnij_dane_osoby(sciezka_bazy)
 
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
@@ -146,6 +149,8 @@ def test_zwua_bez_daty_konca_tytulu_pokazuje_odmowe_bez_pliku(
     assert not panel._wybor_przyczyny.isHidden()
     panel._wybor_przyczyny.setCurrentIndex(panel._wybor_przyczyny.findData("100"))
 
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: "nie powstało" in panel._komunikat.text(), timeout=10000)
 
@@ -191,6 +196,8 @@ def test_zua_pracownika_zapisuje_plik_i_wpis_dziennika_w_obu_formach(
     qtbot.waitUntil(lambda: panel._wybor_osoby.findData(umowa_id) != -1, timeout=10000)
 
     panel._wybor_osoby.setCurrentIndex(panel._wybor_osoby.findData(umowa_id))
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
@@ -220,23 +227,13 @@ def test_zpa_w_jdg_nie_jest_na_liscie(qtbot, tmp_path, pomost_zadan, zamknij_wat
     assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA tylko w spółce"
 
 
-def test_zpa_w_spolce_zapisuje_plik_platnika_i_wpis_dziennika(qtbot, tmp_path, pomost_zadan, zamknij_watek):
-    cfg, ekran, sciezka_bazy = _kartoteka_z_umowa(qtbot, tmp_path, pomost_zadan, zamknij_watek, "sp_zoo")
+def test_zpa_w_spolce_z_krs_nie_jest_na_liscie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Spółka z KRS zgłasza dane do US (NIP-8), a nie ZPA do ZUS: panel nie oferuje rodzaju ZPA.
+    _cfg, ekran, _sciezka = _kartoteka_z_umowa(qtbot, tmp_path, pomost_zadan, zamknij_watek, "sp_zoo")
     panel = ekran.panel_zgloszenia_zus
-    qtbot.waitUntil(lambda: panel._wybor_rodzaju.findData("ZPA") != -1, timeout=10000)
+    qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
 
-    panel._wybor_rodzaju.setCurrentIndex(panel._wybor_rodzaju.findData("ZPA"))
-    assert not panel._pasek_zpa.isHidden()
-    panel._pole_data_wpisu.setText("2027-03-01")
-    panel._pole_organ.setText("Sąd Rejonowy w Testowie")
-    panel._pole_data_skladek.setText("2027-03-01")
-    panel._przycisk.click()
-    qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
-
-    plik = cfg.sciezka("eksport") / "ZPA-spolka-2027-03-01.xml"
-    assert panel.ostatni_plik.sciezka == plik
-    assert panel.ostatni_plik.sha256 == hashlib.sha256(plik.read_bytes()).hexdigest()
-    assert [wpis["rodzaj"] for wpis in _dziennik_zgloszen(sciezka_bazy)] == ["ZPA"]
+    assert panel._wybor_rodzaju.findData("ZPA") == -1
 
 
 def _kartoteka_bez_umowy(qtbot, tmp_path: Path, pomost_zadan, zamknij_watek, forma: str):
@@ -280,6 +277,48 @@ def test_umowa_dodana_na_zbudowanym_ekranie_trafia_do_listy_osob_panelu(
         dane=_DANE_UMOWY_Z_REZYGNACJA,
     )
     ekran._dodaj_umowe()
+
+    qtbot.waitUntil(lambda: any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel)), timeout=10000)
+    assert [t for t in _osoby_w_panelu(panel) if "Anna Testowa" in t] == [
+        f"Anna Testowa, umowa nr {ekran._umowy[0].id}, kod 011000"
+    ]
+
+
+def test_umowa_dopisana_poza_ekranem_trafia_do_panelu_po_wejsciu_na_ekran(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    """Umowa zapisana do bazy poza tym ekranem (inny klient, kopia z serwera) trafia do listy osób panelu
+    ZUS po wejściu na ekran, które woła `odswiez`. Bez tego lista zostaje z chwili budowy okna.
+    Umowę zapisuje usługa `zapisz_umowe_placowa` na osobnym połączeniu, a ekran nie dostaje żadnego sygnału."""
+    cfg, ekran, sciezka_bazy = _kartoteka_bez_umowy(qtbot, tmp_path, pomost_zadan, zamknij_watek, "jdg")
+    panel = ekran.panel_zgloszenia_zus
+    assert not any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel))
+
+    baza = db.polacz(sciezka_bazy)
+    try:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            baza,
+            kontekst=kontekst_testowy(),
+            imie="Anna",
+            nazwisko="Testowa",
+            pesel=PESEL_PRACOWNIKA,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=True,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+        )
+    finally:
+        baza.close()
+    assert not any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel)), "ekran czyta dopiero po wejściu"
+
+    ekran.odswiez()
 
     qtbot.waitUntil(lambda: any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel)), timeout=10000)
     assert [t for t in _osoby_w_panelu(panel) if "Anna Testowa" in t] == [

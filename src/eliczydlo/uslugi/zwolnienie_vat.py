@@ -179,9 +179,13 @@ class NieustalonaUtrata:
     to jako pozycję do rozstrzygnięcia."""
 
     przekroczenie: Przekroczenie
+    #: Powód, gdy niepewność nie wynika z profilu, tylko z danych sprzedaży (`_niepewna_sprzedaz_skladnika`).
+    powod: str | None = None
 
     def zdanie(self) -> str:
         """Przekroczenie i brak profilu obejmującego dzień: program nie orzeka o utracie."""
+        if self.powod is not None:
+            return self.przekroczenie.zdanie() + ". " + self.powod
         dzien = self.przekroczenie.data.isoformat()
         return (
             self.przekroczenie.zdanie()
@@ -393,7 +397,7 @@ def _wiersze_roku(conn: sqlite3.Connection, rok: int) -> tuple[_Wiersz, ...]:
     if rok >= ROK_PRZEMIESZCZENIA_W_LIMICIE:
         for przem in conn.execute(
             "SELECT id, dowod_sprzedazy, data_przemieszczenia, k_21 FROM rejestr_vat_przemieszczenie "
-            "WHERE rodzaj = 'wdt' AND data_przemieszczenia LIKE ?",
+            "WHERE rodzaj = 'wdt' AND anulowany_powod IS NULL AND data_przemieszczenia LIKE ?",
             (f"{rok:04d}-%",),
         ).fetchall():
             wyniki.append(
@@ -494,7 +498,7 @@ def _ocena_w_roku(
     d = przekroczenie.data
     indeks = next((i for i, p in enumerate(profile) if p.obowiazuje(d)), None)
     if indeks is None:
-        if cfg.status_vat == "niezarejestrowany":
+        if podatki_profil.status_vat_z_configu(cfg) == "niezarejestrowany":
             # Config mówi wprost: VAT-R na dzień przekroczenia nie było. Profil
             # może jednak zaczynać VAT później, więc `zadeklarowany_od` czyta
             # to samo wyszukiwanie co gałąź zwolniona niżej; inaczej skrzynka
@@ -529,6 +533,39 @@ class _Rok:
     ocena: UtrataWRoku | NieustalonaUtrata | None
 
 
+def _niepewna_sprzedaz_skladnika(
+    conn: sqlite3.Connection, rok: int, wiersze: tuple[_Wiersz, ...], przekroczenie: Przekroczenie
+) -> str | None:
+    """Powod, gdy przed dniem przekroczenia (włącznie) jest zbycie składnika fakturą z kilkoma pozycjami.
+
+    Taka faktura wchodzi do sumy w całości, bo program nie zna kwoty samego składnika, więc suma jest
+    zawyżona i dzień przekroczenia może być wcześniejszy niż w rzeczywistości. Wtedy utraty nie orzeka się.
+    Wiersze po przekroczeniu nie zmieniają dnia utraty, więc nie są tu brane pod uwagę. `None`: nic takiego nie ma."""
+    niepewne = {
+        int(wiersz[0]): str(wiersz[1])
+        for wiersz in conn.execute(
+            "SELECT r.id, r.dowod_sprzedazy FROM rejestr_vat_sprzedaz r "
+            "WHERE r.okres LIKE ? AND EXISTS (SELECT 1 FROM wylaczenie_ze_skladki w "
+            "JOIN kpir_wpis k ON k.id = w.kpir_wpis_id "
+            "WHERE w.srodek_trwaly_id IS NOT NULL AND k.zrodlo_typ = 'faktura_sprzedazy' "
+            "AND k.zrodlo_id = r.faktura_sprzedazy_id) "
+            "AND (SELECT COUNT(*) FROM pozycja_faktury_sprzedazy p "
+            "WHERE p.faktura_id = r.faktura_sprzedazy_id) > 1",
+            (f"{rok:04d}-%",),
+        ).fetchall()
+    }
+    for wiersz in wiersze:
+        if wiersz.id in niepewne:
+            return (
+                f"Faktura {niepewne[wiersz.id]} ma kilka pozycji i jest zbyciem składnika majątkowego. "
+                "Program nie zna kwoty składnika, a suma zawiera całą fakturę, więc nie orzeka "
+                "o utracie zwolnienia z tego powodu."
+            )
+        if wiersz.id == przekroczenie.id:
+            break
+    return None
+
+
 def _rok(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> _Rok:
     """Limit, wiersze, suma i ocena utraty jednego roku. Rzuca `PodatkiError`,
     gdy moduł stawek roku nie niesie limitu."""
@@ -538,6 +575,9 @@ def _rok(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> _Rok:
     ocena = None
     if przekroczenie is not None:
         ocena = _ocena_w_roku(cfg, _profile_rosnaco(conn), rok, przekroczenie)
+        powod = _niepewna_sprzedaz_skladnika(conn, rok, wiersze, przekroczenie)
+        if powod is not None and isinstance(ocena, UtrataWRoku):
+            ocena = NieustalonaUtrata(przekroczenie=przekroczenie, powod=powod)
     return _Rok(
         limit=limit,
         wiersze=wiersze,
@@ -562,6 +602,12 @@ def _limit_roku_poprzedniego(cfg: Konfiguracja, rok: int) -> Decimal:
     return _limit_w_proporcji(limit_roku(rok), cfg.data_rozpoczecia, rok)
 
 
+def _czynny_od_poczatku_roku(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy profil albo kartoteka mówi, że VAT obowiązywał 1 stycznia `rok`."""
+    okres = podatki_status_vat.na_dzien(conn, date(rok, 1, 1))
+    return okres is not None and okres.status_vat == "czynny"
+
+
 def utrata_z_roku_poprzedniego(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int
 ) -> UtrataPrawaWRoku | None:
@@ -574,6 +620,10 @@ def utrata_z_roku_poprzedniego(
     dni sprzed rejestracji. Brak stawek roku poprzedniego też `None`, a nie
     zgadywany wynik."""
     if cfg.data_rozpoczecia.year > rok - 1:
+        return None
+    # VAT obowiązywał już 1 stycznia roku poprzedniego: zwolnienia w tym roku nie było,
+    # więc nie ma czego utracić. Ta sama zasada co w `_ocena_w_roku` dla roku bieżącego.
+    if _czynny_od_poczatku_roku(conn, rok - 1):
         return None
     try:
         limit_poprzedni = _limit_roku_poprzedniego(cfg, rok - 1)
@@ -681,7 +731,7 @@ def _deklarowany(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> st
     okres = podatki_status_vat.na_dzien(conn, dzien)
     if okres is not None:
         return okres.status_vat
-    if cfg.status_vat == "niezarejestrowany":
+    if podatki_profil.status_vat_z_configu(cfg) == "niezarejestrowany":
         return "niezarejestrowany"
     return None
 
@@ -743,6 +793,10 @@ def ostrzezenia_dla_faktury(cfg: Konfiguracja, conn: sqlite3.Connection, dane: D
             "roku). Sprawdź limit, zanim wystawisz fakturę bez VAT.",
         )
     status = _status_na_dzien(cfg, conn, dzien, rok)
+    ocena = rok.ocena
+    if status == "nieustalony" and isinstance(ocena, NieustalonaUtrata) and ocena.powod is not None:
+        if dzien >= ocena.przekroczenie.data:
+            return (f"{ocena.powod} Sprawdź przed wystawieniem faktury bez VAT.",)
     if status == "nieustalony":
         return (
             f"Nie wiadomo, czym firma była w dniu {dzien.isoformat()}: profil podatkowy "
@@ -1097,6 +1151,25 @@ def korekty_kwartalu(
     }
 
 
+def _wymagaj_przed_korekta_kosztu(conn: sqlite3.Connection, wiersz: NaliczonyPrzedUtrata, czynnosc: str) -> None:
+    """Korekta kosztu o VAT za miesiąc utraty jest już w KPiR (miesiąc po utracie). Decyzja o związku
+    zmieniłaby P_48 bez odpowiadającej korekty kosztu, a program nie wylicza różnicy, więc odmawia przed
+    zmianą decyzji (zanim P_48 się ruszy)."""
+    miesiac_utraty = wiersz.dzien_utraty.isoformat()[:7]
+    miesiac_korekty = (wiersz.dzien_utraty.replace(day=1) + timedelta(days=32)).replace(day=1).isoformat()[:7]
+    if conn.execute(
+        "SELECT 1 FROM kpir_wpis WHERE miesiac = ? AND zrodlo_typ = 'dowod_wewnetrzny' "
+        "AND kol8_opis LIKE 'Korekta kosztu o VAT po utracie zwolnienia%'",
+        (miesiac_korekty,),
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            f"Korekta kosztu o VAT za {miesiac_utraty} jest już w KPiR za {miesiac_korekty}. Nie da się "
+            f"{czynnosc} decyzji o związku tego zakupu po jej zaksięgowaniu: program nie wylicza różnicy, "
+            "a P_48 bez odpowiadającej korekty kosztu rozjechałby się z KPiR.",
+            kod="zwiazek.korekta_juz_zaksiegowana",
+        )
+
+
 def _zakup_przed_utrata(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int
 ) -> NaliczonyPrzedUtrata:
@@ -1138,6 +1211,7 @@ def ustaw_zwiazek_zakupu(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            _wymagaj_przed_korekta_kosztu(conn, wiersz, "ustawić")
             if wiersz.data_decyzji is not None:
                 raise NieprawidloweDaneError(
                     f"Zakup {wiersz.dowod} ma już decyzję z dnia {wiersz.data_decyzji.isoformat()}."
@@ -1171,6 +1245,7 @@ def cofnij_zwiazek_zakupu(
     with operacja(conn, kontekst):
         with transakcja(conn):
             wiersz = _zakup_przed_utrata(cfg, conn, faktura_zakupu_id)
+            _wymagaj_przed_korekta_kosztu(conn, wiersz, "cofnąć")
             if wiersz.data_decyzji is None:
                 raise NieprawidloweDaneError(
                     f"Zakup {wiersz.dowod} nie ma decyzji do cofnięcia."

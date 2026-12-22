@@ -214,6 +214,31 @@ def _formularz_korekty_stopy(s: StopaWypadkowa) -> dict[str, str]:
     }
 
 
+KOLUMNY_ZNACZNIKOW = (
+    Kolumna("id", "Nr"),
+    Kolumna("osoba", "Osoba"),
+    Kolumna("stopien", "Stopień"),
+    Kolumna("od", "Od"),
+    Kolumna("do", "Do"),
+    Kolumna("podstawa", "Podstawa"),
+)
+
+
+def _wiersze_znacznikow(znaczniki: list) -> list[dict[str, str]]:
+    """Znaczniki do tabeli z numerem, którym zamyka się albo usuwa wpis. PESEL na stronie nie występuje."""
+    return [
+        {
+            "id": str(z.id),
+            "osoba": f"{z.imie} {z.nazwisko}",
+            "stopien": z.stopien,
+            "od": z.od.isoformat(),
+            "do": z.do.isoformat() if z.do else "bez końca",
+            "podstawa": z.podstawa,
+        }
+        for z in znaczniki
+    ]
+
+
 @router.get(EKRAN.sciezka)
 def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str = "") -> Response:
     """Strona z kartoteką. `skoryguj` i `skoryguj_stope` (id z listy) wypełniają formularze korekty
@@ -347,6 +372,14 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "token_status_osoby": operacje.nowy_token(),
             "token_dane_osoby": operacje.nowy_token(),
             "token_znacznik": operacje.nowy_token(),
+            "token_znacznik_zamknij": operacje.nowy_token(),
+            "token_znacznik_usun": operacje.nowy_token(),
+            "kolumny_znacznikow": KOLUMNY_ZNACZNIKOW,
+            "wiersze_znacznikow": _wiersze_znacznikow(
+                polecenia.lista_znacznikow_niepelnosprawnosci(
+                    kon.cfg, kon.conn, kontekst=kon.kontekst("kartoteka płacowa: znaczniki")
+                )
+            ),
             "token_zfss": operacje.nowy_token(),
             "token_zestawienie_pfron": operacje.nowy_token(),
             "token_zestawienie_zfss": operacje.nowy_token(),
@@ -375,8 +408,8 @@ def dodaj_umowe(
     kod_tytulu: str = Form(""),
     kup: str = Form(""),
     pit2: str = Form(""),
-    pit2_platnikow: str = Form("1"),
-    wniosek_31c: str = Form("nie"),
+    pit2_platnikow: str = Form(""),
+    wniosek_31c: str = Form(""),
     zarzad_inny_platnik: str = Form(""),
     dzielo_na_rzecz_pracodawcy: str = Form(""),
     ppk: str = Form(""),
@@ -436,6 +469,7 @@ def dodaj_umowe(
         request,
         EKRAN,
         operacja="umowa_placowa_dodaj",
+        odmowa_zwalnia_token=True,
         tytul="Dodanie umowy płacowej",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -509,6 +543,7 @@ def skoryguj_umowe(
         request,
         EKRAN,
         operacja="umowa_placowa_skoryguj",
+        odmowa_zwalnia_token=True,
         tytul="Korekta umowy płacowej",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -538,6 +573,7 @@ def zakoncz_umowe(
         request,
         EKRAN,
         operacja="umowa_placowa_zakoncz",
+        odmowa_zwalnia_token=True,
         tytul="Zakończenie umowy płacowej",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -573,6 +609,7 @@ def dodaj_stope(
         request,
         EKRAN,
         operacja="stopa_wypadkowa_dodaj",
+        odmowa_zwalnia_token=True,
         tytul="Dodanie stopy wypadkowej",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -607,6 +644,7 @@ def znacznik_fep_strona(
         request,
         EKRAN,
         operacja="umowa_placowa_znacznik_fep",
+        odmowa_zwalnia_token=True,
         tytul="Znacznik FEP w kartotece osoby",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -638,6 +676,7 @@ def zakoncz_fep_strona(
         request,
         EKRAN,
         operacja="umowa_placowa_zakoncz_fep",
+        odmowa_zwalnia_token=True,
         tytul="Zakończenie znacznika FEP w kartotece osoby",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -680,6 +719,7 @@ def zwolnienie_art21_strona(
         request,
         EKRAN,
         operacja="umowa_placowa_zwolnienie_art21",
+        odmowa_zwalnia_token=True,
         tytul="Zwolnienie z art. 21 ust. 1 pkt 152–154",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -716,6 +756,7 @@ def podstawa_etatu_strona(
         request,
         EKRAN,
         operacja="podstawa_etatu_dodaj",
+        odmowa_zwalnia_token=True,
         tytul="Dodanie podstawy z etatu",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -747,6 +788,7 @@ def zapisz_status_osoby_strona(
         request,
         EKRAN,
         operacja="status_osoby_zapisz",
+        odmowa_zwalnia_token=True,
         tytul="Status osoby",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -833,6 +875,7 @@ def zapisz_dane_osoby_strona(
         request,
         EKRAN,
         operacja="dane_osoby_zgloszenia_zapisz",
+        odmowa_zwalnia_token=True,
         tytul="Dane osoby do zgłoszenia",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -856,9 +899,16 @@ def _opis_zfss_strona(zestawienie: ZestawienieZfss) -> str:
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
         return f"Brak odpisu: {odpis.powod_braku}."
+    planowana = (
+        " Kwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
+        "Po końcu roku skoryguj do faktycznej przeciętnej."
+        if zestawienie.planowana
+        else ""
+    )
     return (
         f"Odpis za {zestawienie.rok}: {odpis.kwota} zł. "
         f"Do 31 maja {odpis.pierwsza_rata} zł, do 30 września {odpis.druga_rata} zł."
+        f"{planowana}"
     )
 
 
@@ -890,7 +940,70 @@ def zapisz_znacznik_strona(
         request,
         EKRAN,
         operacja="znacznik_zapisz",
+        odmowa_zwalnia_token=True,
         tytul="Znacznik niepełnosprawności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/znacznik/zamknij")
+def zamknij_znacznik_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    znacznik_id: int = Form(...),
+    do_dnia: str = Form("", alias="do"),
+) -> Response:
+    """Zamknięcie znacznika bez końca: ta sama funkcja co CLI `place znacznik zamknij`. Pusta data albo
+    data wcześniejsza niż początek to odmowa z komunikatem, bez zapisu."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"do kiedy": do_dnia})
+        polecenia.zamknij_znacznik_niepelnosprawnosci(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zamknięcie znacznika nr {znacznik_id}"),
+            znacznik_id=znacznik_id,
+            do_tekst=do_dnia.strip(),
+        )
+        return f"Zamknięto znacznik nr {znacznik_id} ostatnim dniem {do_dnia.strip()}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="znacznik_zamknij",
+        odmowa_zwalnia_token=True,
+        tytul="Zamknięcie znacznika niepełnosprawności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/znacznik/usun")
+def usun_znacznik_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    znacznik_id: int = Form(...),
+) -> Response:
+    """Usunięcie błędnego znacznika: ta sama funkcja co CLI `place znacznik usun`, ślad w dzienniku."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.usun_znacznik_niepelnosprawnosci(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie znacznika nr {znacznik_id}"),
+            znacznik_id=znacznik_id,
+        )
+        return f"Usunięto znacznik nr {znacznik_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="znacznik_usun",
+        odmowa_zwalnia_token=True,
+        tytul="Usunięcie błędnego znacznika niepełnosprawności",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
@@ -918,6 +1031,7 @@ def zfss_dobrowolny_strona(
         request,
         EKRAN,
         operacja="zfss_dobrowolny_ustaw",
+        odmowa_zwalnia_token=True,
         tytul="Fundusz socjalny na wniosek",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -951,6 +1065,7 @@ def zestawienie_pfron_strona(
         request,
         EKRAN,
         operacja="zestawienie_pfron",
+        odmowa_zwalnia_token=True,
         tytul="Wpłata na PFRON",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -981,6 +1096,7 @@ def zestawienie_zfss_strona(
         request,
         EKRAN,
         operacja="zestawienie_zfss",
+        odmowa_zwalnia_token=True,
         tytul="Odpis na ZFŚS",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -1008,6 +1124,7 @@ def potwierdz_iwa_strona(
         request,
         EKRAN,
         operacja="ciaglosc_zgloszenia_iwa_potwierdz",
+        odmowa_zwalnia_token=True,
         tytul="Potwierdzenie ciągłości ZUS-IWA",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -1037,6 +1154,7 @@ def zakoncz_stope(
         request,
         EKRAN,
         operacja="stopa_wypadkowa_zakoncz",
+        odmowa_zwalnia_token=True,
         tytul="Zakończenie stopy wypadkowej",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -1074,6 +1192,7 @@ def skoryguj_stope(
         request,
         EKRAN,
         operacja="stopa_wypadkowa_skoryguj",
+        odmowa_zwalnia_token=True,
         tytul="Korekta stopy wypadkowej",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -1237,7 +1356,6 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
             ("ZUA", "ZUA (ubezpieczenia społeczne i zdrowotne)"),
             ("ZZA", "ZZA (tylko ubezpieczenie zdrowotne)"),
             ("ZWUA", "ZWUA (wyrejestrowanie)"),
-            *([("ZPA", "ZPA (zgłoszenie płatnika spółki)")] if polecenia.zpa_dostepne(kon.cfg) else []),
         ],
         "umowy": [
             {"id": umowa.id, "opis": f"{umowa.imie} {umowa.nazwisko}, umowa nr {umowa.id}, kod {umowa.kod_tytulu}"}
@@ -1245,5 +1363,4 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
             if umowa.kod_tytulu is not None
         ],
         "przyczyny": polecenia.KODY_PRZYCZYN_WYREJESTROWANIA,
-        "spolka": polecenia.zpa_dostepne(kon.cfg),
     }

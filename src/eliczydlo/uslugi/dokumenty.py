@@ -59,6 +59,7 @@ from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import po_wycofaniu, transakcja
 from eliczydlo.dokumenty import model
 from eliczydlo.dokumenty.model import Dokument
+from eliczydlo.ksef.numer import WZOR_NUMERU_KSEF
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -136,6 +137,13 @@ def zarejestruj_plik(
     if kwota_brutto is not None and not isinstance(kwota_brutto, Decimal):
         kwota_brutto = parsuj_kwote(kwota_brutto)
     kontrahent_nip = _nip_w_zapisie(kontrahent_nip)
+    # Ręczny numer KSeF trafia do KPiR i do JPK; zły wzorzec odmawia przed zapisem, bez zgadywania.
+    if nr_ksef is not None and not WZOR_NUMERU_KSEF.fullmatch(nr_ksef):
+        raise DokumentyError(
+            f"„{nr_ksef}” nie jest numerem KSeF. Numer ma postać NIP-RRRRMMDD-XXXXXX-XXXXXX-XX; "
+            "bez poprawnego numeru zostaw --nr-ksef pusty.",
+            kod="dokumenty.nr_ksef",
+        )
 
     bajty = sciezka.read_bytes()
     hash_pliku = model.skrot(bajty)
@@ -496,13 +504,6 @@ def powiaz_z_encja(
         dokument = model.po_id(conn, dokument_id)
         if dokument is None:
             raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
-        rodzaj_encji = _RODZAJ_DOKUMENTU_DLA_ENCJI.get(encja_typ)
-        if rodzaj_encji is not None and dokument.rodzaj != rodzaj_encji:
-            raise DokumentyError(
-                f"Dokument #{dokument_id} jest typu „{dokument.rodzaj}”, a z encją „{encja_typ}” "
-                f"wiąże się tylko dokument typu „{rodzaj_encji}”. Wskaż encję tego samego rodzaju.",
-                kod="dokumenty.rodzaj_nie_pasuje",
-            )
         if not wiazanie_wpisu:
             # Dokument przypięty do wpłaty albo umowy ma wskazanie w obie
             # strony (`wplata.dokument_id`/`umowa.dokument_id` i
@@ -531,6 +532,14 @@ def powiaz_z_encja(
                 raise ValueError(
                     f"Dokument #{dokument_id} jest przypięty do wpisu: {opis}. {reszta}"
                 )
+        # Przypięty dokument odmawia przepięcia z głównym komunikatem o wpisie, zanim sprawdzi typ.
+        rodzaj_encji = _RODZAJ_DOKUMENTU_DLA_ENCJI.get(encja_typ)
+        if rodzaj_encji is not None and dokument.rodzaj != rodzaj_encji:
+            raise DokumentyError(
+                f"Dokument #{dokument_id} jest typu „{dokument.rodzaj}”, a z encją „{encja_typ}” "
+                f"wiąże się tylko dokument typu „{rodzaj_encji}”. Wskaż encję tego samego rodzaju.",
+                kod="dokumenty.rodzaj_nie_pasuje",
+            )
         if not _encja_istnieje(conn, encja_typ=encja_typ, encja_id=encja_id):
             raise DokumentyError(
                 f"Nie ma {encja_typ} #{encja_id} — nie można powiązać dokumentu "
@@ -999,13 +1008,10 @@ def zalaczniki_roku(
     dopuszczenie go znaczyłoby „na pewno dokument tego roku”, czyli
     dokładnie ten sam błąd, tylko z drugiej strony.
 
-    Skutek uboczny, zmierzony i odnotowany (nie naprawiany w tym
-    zadaniu, bo `gui/polecenia.py` jest poza jego zakresem):
-    `gui.polecenia.zarejestruj_zalacznik_roczny` woła `zarejestruj_plik`
-    BEZ `data_dokumentu`, więc plik dorzucony przyciskiem `⊕ Dodaj
-    załącznik` ląduje w rejestrze z `data_dokumentu IS NULL` i tej
-    listy NIE zasila. Patrz `DECYZJA PROJEKTOWA` w docstringu
-    `gui/screens/rozliczenie_roczne.py`.
+    Załącznik roczny dorzucony przyciskiem `⊕ Dodaj załącznik` dostaje
+    `data_dokumentu` równe końcowi roku (`klienci.polecenia
+    .zarejestruj_zalacznik_roczny_z_bajtow`), więc tę listę zasila. Patrz
+    `DECYZJA PROJEKTOWA` w docstringu `gui/screens/rozliczenie_roczne.py`.
 
     Sortowanie po `data_dokumentu`, rozstrzygane `id` — ta sama
     kolejność co `dokumenty.model.niezaksiegowane` i `po_encji`,

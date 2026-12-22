@@ -501,7 +501,10 @@ def _wplaty_miesiaca(
     bez_kwoty: list[PozycjaBezKwoty] = []
     for pozycja in platnosci.pozycje:
         if tryb == "szacunek":
-            if pozycja.termin == "" or pozycja.kwota is None:
+            # Wzór szacunku to kwota należna za miesiąc. Tam, gdzie `kwota` może nieść też zaległość z
+            # wcześniejszych miesięcy (CIT, liczony narastająco), bierze się `kwota_za_miesiac`.
+            kwota_wzorca = pozycja.kwota_za_miesiac if pozycja.kwota_za_miesiac is not None else pozycja.kwota
+            if pozycja.termin == "" or kwota_wzorca is None:
                 continue
             wplaty.append(
                 WplataPrognozy(
@@ -509,16 +512,16 @@ def _wplaty_miesiaca(
                     okres=okres,
                     termin=date.fromisoformat(pozycja.termin),
                     okno="90",
-                    kwota=pozycja.kwota,
+                    kwota=kwota_wzorca,
                     zaplacono=pozycja.zaplacono,
-                    pozostalo=pozycja.kwota,
+                    pozostalo=kwota_wzorca,
                     szacunek=False,
                     status=pozycja.status,
                     odbiorca=pozycja.odbiorca,
                     rachunek=pozycja.rachunek,
                     tytul_przelewu=pozycja.tytul_przelewu,
-                    kwota_tekst=f"{formatuj_kwote(pozycja.kwota)} zł",
-                    pozostalo_tekst=f"{formatuj_kwote(pozycja.kwota)} zł",
+                    kwota_tekst=f"{formatuj_kwote(kwota_wzorca)} zł",
+                    pozostalo_tekst=f"{formatuj_kwote(kwota_wzorca)} zł",
                     z_listy_plac=pozycja.rodzaj in uslugi_rozliczenie.RODZAJE_PLATNIKA,
                 )
             )

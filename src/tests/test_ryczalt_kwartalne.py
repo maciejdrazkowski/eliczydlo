@@ -242,6 +242,37 @@ def test_limit_wplat_przy_przychodzie_rownym_limitowi_przechodzi(kwartalna):
     assert "846900.00 zł przy kursie 4.2345" in wynik.podstawa
 
 
+def test_zaliczka_kwartalna_korekta_w_miesiacu_zmniejsza_caly_kwartal(kwartalna):
+    # Styczen: 10 000 zl po 12 % (pkt 2b) = 1 200,00 zl. Luty: korekta -5 000 zl tego wpisu = -600,00 zl.
+    # Marzec bez wpisow = 0,00 zl. Kwartal (art. 21 ust. 1a): 1 200,00 - 600,00 + 0,00 = 600,00 zl.
+    # Przed poprawka kazdy miesiac obcinal sie do zera osobno, wiec kwartal wychodzil 1 200,00 zl.
+    cfg, conn = kwartalna
+    wpis = uslugi_ryczalt.dodaj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 1, 10),
+        kwota=Decimal("10000"),
+        punkt="2b",
+        numer_dowodu="FV/1",
+        data_wpisu=date(2026, 1, 10),
+        dzisiaj=DZISIAJ,
+    )
+    uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=wpis.id,
+        kwota=Decimal("5000"),
+        numer_dowodu="KFV/1",
+        data_uzyskania=date(2026, 2, 10),
+        data_wpisu=date(2026, 2, 10),
+        dzisiaj=DZISIAJ,
+    )
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2026, kwartal=1, kurs_euro=None)
+    assert wynik.zaliczka == Decimal("600")
+    assert [m.zaliczka for m in wynik.miesiace] == [Decimal("1200.00"), Decimal("0.00"), Decimal("0.00")]
+    assert [m.podatek for m in wynik.miesiace] == [Decimal("1200.00"), Decimal("-600.00"), Decimal("0.00")]
+
+
 def test_kwartalna_odmawia_gdy_rok_poprzedni_nie_byl_na_ryczalcie(tmp_path):
     # 2026 r. był na liniowym (poza ryczałtem, bez ewidencji w programie), 2027 r. na ryczałcie kwartalnym.
     # Suma ewidencji za 2026 r. wynosi 0, ale przychód liniowego też liczy się do limitu (art. 21 ust. 1b),
@@ -258,7 +289,14 @@ def test_kwartalna_odmawia_gdy_rok_poprzedni_nie_byl_na_ryczalcie(tmp_path):
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1",
     )
-    podatki_profil.zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", **wspolne)
+    # Profil liniowy 2026 r. domykamy 31.12, bo otwarty nachodzi na ryczałt od 2027 (profil nie może nachodzić).
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        forma_opodatkowania="liniowy",
+        **wspolne,
+    )
     podatki_profil.zapisz(
         conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="ryczalt", wplaty_ryczaltu="kwartalna", **wspolne
     )

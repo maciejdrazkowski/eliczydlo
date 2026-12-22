@@ -181,6 +181,22 @@ def _wycisz_okna(monkeypatch) -> None:
     monkeypatch.setattr(proby_modul.QMessageBox, "information", lambda *a, **k: None)
     monkeypatch.setattr(proby_modul.QMessageBox, "warning", lambda *a, **k: None)
 
+def _przechwyc_okna(monkeypatch) -> list[tuple[str, str, str]]:
+    """Zapisuje (rodzaj, tytuł, treść) każdego okna `information`/`warning` zamiast je
+    wyciszać. Test asertuje, CO użytkownik zobaczył, a nie tylko to, że coś się wyświetliło."""
+    okna: list[tuple[str, str, str]] = []
+    monkeypatch.setattr(
+        proby_modul.QMessageBox,
+        "information",
+        lambda _rodzic, tytul, tresc, *a, **k: okna.append(("information", tytul, tresc)),
+    )
+    monkeypatch.setattr(
+        proby_modul.QMessageBox,
+        "warning",
+        lambda _rodzic, tytul, tresc, *a, **k: okna.append(("warning", tytul, tresc)),
+    )
+    return okna
+
 # --- przycisk i licznik na ekranie ---
 
 def test_przycisk_przerwane_wysylki_wylaczony_gdy_brak_prob(qtbot, watek_gotowy, pomost_zadan):
@@ -287,7 +303,7 @@ def test_zapytaj_ksef_wynik_doszla(qtbot, tmp_path, watek_gotowy, pomost_zadan, 
     sciezka_bazy = tmp_path / "test.db"
     cfg, watek = watek_gotowy
     conn = watek.conn
-    _wycisz_okna(monkeypatch)
+    okna = _przechwyc_okna(monkeypatch)
 
     _, proba_id, numer = _zasiej_otwarta_probe(
         conn, 2026, rozpoczeto_ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
@@ -316,6 +332,12 @@ def test_zapytaj_ksef_wynik_doszla(qtbot, tmp_path, watek_gotowy, pomost_zadan, 
             dialog._przycisk_zapytaj.click()
 
     assert rozstrzygniecia == [1]
+    # Okno ma mówić prawdę: "doszla" z numerem KSeF, a nie "nie doszla".
+    wlasciwe = [o for o in okna if o[1] == "Faktura jest w KSeF"]
+    assert len(wlasciwe) == 1
+    assert wlasciwe[0][0] == "information"
+    assert "JEST w KSeF — numer KSEF-MOCK-0001" in wlasciwe[0][2]
+    assert not [o for o in okna if o[1] == "Faktury nie ma w KSeF"]
 
     # `_z_dysku`, NIE `conn` (=`watek.conn`): `_POL_ZAPYTAJ` (zlecone
     # kliknięciem wyżej) sam woła w handlerze `self._odswiez` — czyli
@@ -344,7 +366,7 @@ def test_zapytaj_ksef_wynik_nie_doszla(qtbot, tmp_path, watek_gotowy, pomost_zad
     sciezka_bazy = tmp_path / "test.db"
     cfg, watek = watek_gotowy
     conn = watek.conn
-    _wycisz_okna(monkeypatch)
+    okna = _przechwyc_okna(monkeypatch)
 
     # Rozpoczęta ponad 30 minut temu (karencja `ksef.rozstrzygnij.KARENCJA_ROZSTRZYGANIA`)
     # i BRAK dopasowania w metadanych — dopiero to razem daje "nie doszła".
@@ -374,6 +396,12 @@ def test_zapytaj_ksef_wynik_nie_doszla(qtbot, tmp_path, watek_gotowy, pomost_zad
             dialog._przycisk_zapytaj.click()
 
     assert rozstrzygniecia == [1]
+    # Okno ma mówić prawdę: "nie doszla", a nie "doszla".
+    wlasciwe = [o for o in okna if o[1] == "Faktury nie ma w KSeF"]
+    assert len(wlasciwe) == 1
+    assert wlasciwe[0][0] == "information"
+    assert "NIE MA w KSeF" in wlasciwe[0][2]
+    assert not [o for o in okna if o[1] == "Faktura jest w KSeF"]
 
     # `_z_dysku`, NIE `conn` (=`watek.conn`) — patrz komentarz i docstring
     # `_z_dysku` w `test_zapytaj_ksef_wynik_doszla` wyżej: ten sam klik,
@@ -408,7 +436,7 @@ def test_zapytaj_ksef_wynik_nierozstrzygniete_nie_zapisuje_nic(
     sciezka_bazy = tmp_path / "test.db"
     cfg, watek = watek_gotowy
     conn = watek.conn
-    _wycisz_okna(monkeypatch)
+    okna = _przechwyc_okna(monkeypatch)
 
     _, proba_id, numer = _zasiej_otwarta_probe(
         conn, 2026, rozpoczeto_ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
@@ -435,6 +463,13 @@ def test_zapytaj_ksef_wynik_nierozstrzygniete_nie_zapisuje_nic(
             dialog._przycisk_zapytaj.click()
 
     assert rozstrzygniecia == [], "`nierozstrzygniete` NIE WOLNO traktować jak zamknięcie próby."
+    # Okno ma mówić "nie rozstrzygnięto". Tekst "NIE MA w KSeF" to wynik "nie doszła" i tu nie może paść.
+    wlasciwe = [o for o in okna if o[1] == "Nie rozstrzygnięto"]
+    assert len(wlasciwe) == 1
+    assert wlasciwe[0][0] == "warning"
+    assert "NIE ROZSTRZYGNIĘTO stanu faktury" in wlasciwe[0][2]
+    assert not [o for o in okna if o[1] == "Faktury nie ma w KSeF"]
+    assert not [o for o in okna if "NIE MA w KSeF" in o[2]]
 
     # `_z_dysku`, NIE `conn` (=`watek.conn`) — patrz komentarz i docstring
     # `_z_dysku` w `test_zapytaj_ksef_wynik_doszla` wyżej: `_POL_ZAPYTAJ`
@@ -801,3 +836,153 @@ def test_stan_6_ustepuje_przy_ponownym_zapytaniu(
 
     assert dialog._ksef_niedostepny is False
     assert dialog._etykieta_siec.text() == ""
+
+
+def test_akapit_o_ksiedze_mowi_co_zostalo_w_ksiedze():
+    """Po „doszła” okno mówi, czy faktura jest w księdze, tak jak CLI.
+
+    Ręcznie: wpis KPiR bez kolumny 3 (JDG, brak wpisu), brak dekretu (spółka) i wpis z
+    uzupełnioną kolumną 3 dają trzy różne komunikaty; pusty stan nie dokłada zdania.
+    Bez funkcji `akapit_o_ksiedze` okno nie mówiło nic o księdze (test czerwony)."""
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
+
+    brak_kpir = proby_modul.akapit_o_ksiedze(UzupelnienieKolumny3(brak_wpisu_kpir=True))
+    assert "NIE MA w KPiR" in brak_kpir
+    assert "Dokończ księgowanie" in brak_kpir
+
+    brak_dekretu = proby_modul.akapit_o_ksiedze(UzupelnienieKolumny3(brak_dekretu=True))
+    assert "NIE MA w księgach" in brak_dekretu
+    assert "KPiR" not in brak_dekretu
+
+    uzupelniona = proby_modul.akapit_o_ksiedze(
+        UzupelnienieKolumny3(kpir_wpis_id=7, uzupelniono_teraz=True)
+    )
+    assert "uzupełniona numerem KSeF" in uzupelniona
+    assert "NIE MA" not in uzupelniona
+
+    assert proby_modul.akapit_o_ksiedze(UzupelnienieKolumny3()) == ""
+
+
+# --- ekran: przycisk otwiera listę prób, a rozstrzygnięcie odświeża ekran (C333#2) ---
+
+
+def test_przycisk_przerwane_wysylki_otwiera_dialog_i_rozstrzygniecie_odswieza_ekran(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    teraz = datetime.now(timezone.utc)
+    _zasiej_otwarta_probe(watek.conn, 2026, rozpoczeto_ts=teraz.strftime("%Y-%m-%dT%H:%M:%S.%fZ"))
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_PROBY_KSEF,
+    ):
+        ekran.odswiez()
+    assert ekran._przycisk_przerwane_wysylki.isEnabled() is True
+
+    odswiezenia: list[int] = []
+    monkeypatch.setattr(ekran, "odswiez", lambda: odswiezenia.append(1))
+    otwarte: list[PrzerwaneWysylkiDialog] = []
+    odswiezone_przy_sygnale: list[int] = []
+
+    def _exec_po_rozstrzygnieciu(self) -> int:
+        # Zamiast modalnego okna: dialog emituje `rozstrzygnieto` tak jak po zamknięciu próby.
+        otwarte.append(self)
+        przed = len(odswiezenia)
+        self.rozstrzygnieto.emit()
+        odswiezone_przy_sygnale.append(len(odswiezenia) - przed)
+        return 0
+
+    monkeypatch.setattr(proby_modul.PrzerwaneWysylkiDialog, "exec", _exec_po_rozstrzygnieciu)
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == proby_modul._POL_LISTA,
+    ):
+        ekran._przycisk_przerwane_wysylki.click()
+
+    assert len(otwarte) == 1
+    assert isinstance(otwarte[0], PrzerwaneWysylkiDialog)
+    # Sygnał `rozstrzygnieto` podpięty w `_otworz_przerwane_wysylki` odświeża ekran...
+    assert odswiezone_przy_sygnale == [1]
+    # ...a po zamknięciu okna ekran odswąża się drugi raz.
+    assert len(odswiezenia) == 2
+
+
+# --- formularz ręcznego zapisu: domyślnie nic nie wybrane, Anuluj nic nie zapisuje (C333#3) ---
+
+
+def test_zapisz_recznie_swiezy_formularz_nie_ma_domyslnego_wyboru(qtbot, monkeypatch):
+    okna = _przechwyc_okna(monkeypatch)
+    dialog = ZapiszStanRecznieDialog("FV/2026/1")
+    qtbot.addWidget(dialog)
+    assert dialog._radio_doszla.isChecked() is False
+    assert dialog._radio_nie_doszla.isChecked() is False
+    dialog._pole_uzasadnienie.setText("Sprawdziłem w aplikacji KSeF — faktury tam nie ma.")
+
+    qtbot.mouseClick(
+        dialog._przyciski.button(QDialogButtonBox.StandardButton.Ok), Qt.MouseButton.LeftButton
+    )
+
+    assert okna == [("warning", "Brak wyboru", "Wybierz, czy faktura doszła do KSeF, czy nie.")]
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+
+def test_zapisz_recznie_anulowany_formularz_nie_zamyka_proby(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Formularz wypełniony, ale zamknięty „Anuluj” (`exec` zwraca Rejected): nic nie idzie do
+    `rozstrzygnij_recznie`. Próba zostaje otwarta, faktura robocza, dziennik bez wpisu."""
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    conn = watek.conn
+    _, proba_id, numer = _zasiej_otwarta_probe(
+        conn, 2026, rozpoczeto_ts=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    )
+
+    def fake_exec(self):  # noqa: ANN001 — monkeypatch, sygnatura metody Qt
+        self._radio_nie_doszla.setChecked(True)
+        self._pole_uzasadnienie.setText("Sprawdziłem w aplikacji KSeF — faktury tam nie ma.")
+        return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(ZapiszStanRecznieDialog, "exec", fake_exec)
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == proby_modul._POL_LISTA,
+    ):
+        dialog = PrzerwaneWysylkiDialog(cfg, watek)
+        qtbot.addWidget(dialog)
+    dialog._tabela.selectRow(0)
+
+    rozstrzygniecia = []
+    dialog.rozstrzygnieto.connect(lambda: rozstrzygniecia.append(1))
+    dialog._przycisk_zapisz_recznie.click()
+
+    assert rozstrzygniecia == []
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        proba = c.execute(
+            "SELECT * FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+        ).fetchone()
+        faktura = c.execute(
+            "SELECT * FROM faktura_sprzedazy WHERE numer = ?", (numer,)
+        ).fetchone()
+        dziennik = c.execute(
+            "SELECT * FROM dziennik_zdarzen "
+            "WHERE operacja = 'faktura_proba_rozstrzygnieta_recznie'"
+        ).fetchall()
+        return proba, faktura, dziennik
+
+    proba, faktura, dziennik = _z_dysku(sciezka_bazy, _odczyt)
+    assert proba["zakonczono_ts"] is None
+    assert proba["wynik"] is None
+    assert faktura["status"] == "robocza"
+    assert faktura["nr_ksef"] is None
+    assert dziennik == []

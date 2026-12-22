@@ -6,12 +6,17 @@ profil domyślny, jak i błędy jawne przy nierozpoznanym nagłówku/wierszu."""
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 
 import pytest
 
 from eliczydlo.bank import csv_import as bcsv
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.uslugi import bank as uslugi_bank
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 CSV_DOMYSLNY = (
     "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
@@ -173,3 +178,132 @@ def test_kwota_prostego_formatu_przecinkowego_bez_separatora_tysiecy_nadal_dzial
     pozycje = bcsv.parsuj(CSV_DOMYSLNY, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
     assert pozycje[0].kwota == Decimal("1230.00")
     assert pozycje[1].kwota == Decimal("-500.00")
+
+
+def test_wiersz_podsumowania_krotszy_niz_naglowek_jest_odmowa_z_numerem_wiersza():
+    # Wiersz "Saldo końcowe;1000,00" to 2 pola przy 8 kolumnach nagłówka, czyli wiersz 4
+    # (nagłówek = 1, dwa wiersze danych = 2 i 3). Dawniej kończyło się AttributeError.
+    tresc = CSV_DOMYSLNY + "Saldo końcowe;1000,00\n"
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
+        bcsv.parsuj(tresc, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
+    assert exc_info.value.kod == "bank.csv_zly_wiersz"
+    assert "Wiersz 4" in str(exc_info.value)
+
+
+def test_wiersz_z_nadmiarowym_polem_jest_odmowa_a_nie_cicho_ignorowany():
+    # Niezacytowany średnik w opisie daje 9 pól przy 8 kolumnach: program ma odmówić,
+    # a nie zgubić pole pod kluczem None.
+    tresc = CSV_DOMYSLNY.replace("REF001\n", "REF001;NADMIAR\n")
+    with pytest.raises(NieprawidloweDaneError) as exc_info:
+        bcsv.parsuj(tresc, "wyciag.csv", rachunek_wlasny_domyslny="PL0")
+    assert exc_info.value.kod == "bank.csv_zly_wiersz"
+    assert "Wiersz 2" in str(exc_info.value)
+
+
+def test_wariant_dwukolumnowy_ujemna_kwota_w_kolumnie_wyplywu_jest_odmowa():
+    # Obciążenie -250,00 w kolumnie wypływu: bez odmowy wyszłoby wpływ 0 - (-250) = +250,00.
+    profil = bcsv.ProfilCSV(
+        nazwa="dwukolumnowy",
+        kolumna_data_waluty="Data",
+        kolumna_opis="Opis",
+        kolumna_kwota_wplyw="Uznanie",
+        kolumna_kwota_wyplyw="Obciazenie",
+    )
+    tresc = "Data;Opis;Uznanie;Obciazenie\n2026-09-02;Wyplata;;-250,00\n"
+    with pytest.raises(NieprawidloweDaneError, match="ujemna") as exc_info:
+        bcsv.parsuj(tresc, "wyciag.csv", profil=profil, rachunek_wlasny_domyslny="PL0")
+    assert "Wiersz 2" in str(exc_info.value)
+
+
+def test_profil_bez_sekcji_to_profil_domyslny():
+    assert bcsv.profil_z_sekcji(None) is bcsv.PROFIL_DOMYSLNY
+
+
+def test_profil_z_sekcji_zamienia_nazwy_kolumn_na_profil():
+    profil = bcsv.profil_z_sekcji(
+        {
+            "kolumna_data_waluty": "Data",
+            "kolumna_opis": "Opis",
+            "kolumna_kwota_wplyw": "Uznanie",
+            "kolumna_kwota_wyplyw": "Obciazenie",
+            "format_kwoty_przecinek": False,
+        }
+    )
+    assert profil.kolumna_kwota is None
+    assert profil.kolumna_kwota_wyplyw == "Obciazenie"
+    assert profil.format_kwoty_przecinek is False
+    tresc = "Data;Opis;Uznanie;Obciazenie\n2026-09-01;Wplata;1000.50;\n2026-09-02;Wyplata;;250.25\n"
+    pozycje = bcsv.parsuj(tresc, "wyciag.csv", profil=profil, rachunek_wlasny_domyslny="PL0")
+    assert [p.kwota for p in pozycje] == [Decimal("1000.50"), Decimal("-250.25")]
+
+
+def test_profil_z_sekcji_nieznany_klucz_jest_odmowa_z_nazwa_klucza():
+    with pytest.raises(NieprawidloweDaneError, match="kolumna_kwotaa") as exc_info:
+        bcsv.profil_z_sekcji(
+            {"kolumna_data_waluty": "Data", "kolumna_opis": "Opis", "kolumna_kwota": "Kwota", "kolumna_kwotaa": "X"}
+        )
+    assert exc_info.value.kod == "bank.csv_profil"
+
+
+def test_profil_z_sekcji_bez_kolumny_opisu_jest_odmowa():
+    with pytest.raises(NieprawidloweDaneError, match="kolumna_opis") as exc_info:
+        bcsv.profil_z_sekcji({"kolumna_data_waluty": "Data", "kolumna_kwota": "Kwota"})
+    assert exc_info.value.kod == "bank.csv_profil"
+
+
+def test_profil_z_sekcji_zly_typ_przecinka_jest_odmowa():
+    with pytest.raises(NieprawidloweDaneError, match="format_kwoty_przecinek") as exc_info:
+        bcsv.profil_z_sekcji(
+            {"kolumna_data_waluty": "Data", "kolumna_opis": "Opis", "kolumna_kwota": "Kwota", "format_kwoty_przecinek": "tak"}
+        )
+    assert exc_info.value.kod == "bank.csv_profil"
+
+
+def test_profil_z_sekcji_jedna_kwota_i_dwie_kwoty_naraz_jest_odmowa():
+    with pytest.raises(NieprawidloweDaneError, match="ALBO") as exc_info:
+        bcsv.profil_z_sekcji(
+            {
+                "kolumna_data_waluty": "Data",
+                "kolumna_opis": "Opis",
+                "kolumna_kwota": "Kwota",
+                "kolumna_kwota_wplyw": "Uznanie",
+            }
+        )
+    assert exc_info.value.kod == "bank.csv_profil"
+
+
+def test_wyciag_z_profilem_z_konfiguracji_importuje_sie_przez_usluge(tmp_path):
+    # Bez [bank_csv] ten plik nie ma kolumny "Kwota" i import odmawia nagłówkiem. Z sekcją
+    # importuje oba wiersze, więc klient (CLI, okno, strona) dostaje profil z configu.
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)  # import odmawia bazie bez zapisanego właściciela (jak w programie po pierwszym otwarciu)
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "bank_csv": {
+                "kolumna_data_waluty": "Data",
+                "kolumna_opis": "Opis",
+                "kolumna_kwota_wplyw": "Uznanie",
+                "kolumna_kwota_wyplyw": "Obciazenie",
+            },
+        },
+    )
+    plik = tmp_path / "wyciag.csv"
+    plik.write_text("Data;Opis;Uznanie;Obciazenie\n2026-09-01;Wplata;1000,00;\n2026-09-02;Wyplata;;250,00\n", encoding="utf-8")
+    try:
+        wynik = uslugi_bank.importuj_csv_i_eksportuj(
+            cfg,
+            conn,
+            plik,
+            kontekst=kontekst_testowy("import wyciągu z profilem z configu"),
+            rachunek_wlasny="PL61109010140000071219812874",
+        )
+    finally:
+        conn.close()
+    assert len(wynik.zaimportowane) == 2

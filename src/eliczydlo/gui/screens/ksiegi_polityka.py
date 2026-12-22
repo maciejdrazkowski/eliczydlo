@@ -9,7 +9,8 @@ formularz, a odmowę usługi pokazuje komunikat domenowy.
 
 Zmiana polityki zaczyna działać od pierwszego dnia roku obrotowego. Poprzednia
 polityka zostaje domknięta dniem poprzedzającym, a nie nadpisana, więc okresy
-zamknięte nadal liczą się regułami, które wtedy obowiązywały.
+zamknięte nadal liczą się regułami, które wtedy obowiązywały. Polityka
+startująca w dniu, od którego już jest wiersz niezamkniętego okresu, go zastępuje.
 """
 
 from __future__ import annotations
@@ -180,7 +181,8 @@ class EkranPolityka(QWidget):
         self._etykieta_opis = QLabel(
             "Zmiana obowiązuje od pierwszego dnia roku obrotowego, nawet gdy uchwała zapadła "
             "później. Poprzednia polityka zostaje domknięta dniem poprzedzającym, a okresy już "
-            "zamknięte nadal liczą się regułami, które wtedy obowiązywały."
+            "zamknięte nadal liczą się regułami, które wtedy obowiązywały. Polityka "
+            "zaczynająca się w dniu, od którego jest już wpis niezamkniętego okresu, go zastępuje."
         )
         self._etykieta_opis.setWordWrap(True)
         self._etykieta_opis.setProperty("rola", "podpis")
@@ -263,7 +265,7 @@ class EkranPolityka(QWidget):
                 self,
                 "Polityka zapisana",
                 f"Zapisano politykę rachunkowości nr {wynik}. Poprzednia, jeśli była, "
-                "została domknięta dniem poprzedzającym.",
+                "została domknięta dniem poprzedzającym albo zastąpiona (okres niezamknięty).",
             )
             self.odswiez()
 
@@ -319,6 +321,7 @@ class EkranPolityka(QWidget):
                 ("Rachunek przepływów", wiersz.rachunek_przeplywow),
                 ("Próg istotności RMK", wiersz.prog_rmk),
                 ("Konto emerytalne", wiersz.konto_emerytalne),
+                ("Metody wyceny", wiersz.metoda_wyceny),
                 ("Uproszczenia", "; ".join(wiersz.uproszczenia)),
             )
         )

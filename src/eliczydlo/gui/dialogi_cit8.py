@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -47,6 +48,7 @@ _POL_ODLICZENIE = "cit8_odliczenie"
 _POL_USUNIECIE_ODLICZENIA = "cit8_usuniecie_odliczenia"
 _POL_USUNIECIE_STRATY = "cit8_usuniecie_straty"
 _POL_STRATY_ODCZYT = "cit8_straty_odczyt"
+_KOD_PLIK_ISTNIEJE = "podatki.cit8_plik_istnieje"
 
 _KOLUMNY_STRAT = ("Rok powstania", "Kwota", "Źródło", "Odliczenia")
 
@@ -71,6 +73,8 @@ class PanelCit8(QGroupBox):
         self._rok.setRange(0, 2100)
         self._rok.setSpecialValueText("wybierz rok")
         self._rok.setValue(0)
+        #: Rok, za który poszło ostatnie zlecenie odczytu: tekst odczytu podaje go wprost.
+        self._rok_odczytu: int | None = None
 
         self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik XML CIT-8")
         self._pole = QComboBox()
@@ -115,6 +119,9 @@ class PanelCit8(QGroupBox):
         self._tabela_strat.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
 
         self._komunikat = QLabel(_ZDANIE_PUSTE)
+        # Odmowa usługi ma kilkaset znaków: bez zawijania QLabel rozpycha okno, a tekst może się uciąć.
+        self._komunikat.setWordWrap(True)
+        self._komunikat.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._odczyt = QPlainTextEdit()
         self._odczyt.setReadOnly(True)
         self._wydruk = QPlainTextEdit()
@@ -171,6 +178,7 @@ class PanelCit8(QGroupBox):
         self._przycisk_usun_strate.clicked.connect(self._usun_strate)
         self._przycisk_odliczenie.clicked.connect(self._zapisz_odliczenie)
         self._przycisk_usun_odliczenie.clicked.connect(self._usun_odliczenie)
+        self._rok.valueChanged.connect(self._zmiana_roku)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for id_polecenia in (
             _POL_ODPOWIEDZ,
@@ -186,6 +194,15 @@ class PanelCit8(QGroupBox):
 
     def _rok_zeznania(self) -> int | None:
         return _rok_z(self._rok)
+
+    def _zmiana_roku(self, _wartosc: int) -> None:
+        # Odczyt i wydruk dotyczą jednego roku: po zmianie roku stare wiersze nie mogą wisieć pod nowym.
+        self._wyczysc_wyniki()
+
+    def _wyczysc_wyniki(self) -> None:
+        self._odczyt.clear()
+        self._wydruk.clear()
+        self._komunikat.setToolTip("")
 
     def _zapisz_odpowiedz(self) -> None:
         rok = self._rok_zeznania()
@@ -212,6 +229,8 @@ class PanelCit8(QGroupBox):
         if rok is None:
             self._komunikat.setText("Najpierw wybierz rok zeznania.")
             return
+        self._rok_odczytu = rok
+        self._odczyt.clear()
         self._kontekst.wyslij(
             self._watek,
             _POL_ODCZYT,
@@ -220,11 +239,12 @@ class PanelCit8(QGroupBox):
             opis=f"Odczyt odpowiedzi CIT-8 za {rok}",
         )
 
-    def _zapisz_plik(self) -> None:
+    def _zapisz_plik(self, *_args: object, nadpisz: bool = False) -> None:
         rok = self._rok_zeznania()
         if rok is None:
             self._komunikat.setText("Najpierw wybierz rok zeznania.")
             return
+        self._wyczysc_wyniki()
         self._przycisk_plik.setEnabled(False)
         self._kontekst.wyslij(
             self._watek,
@@ -232,6 +252,7 @@ class PanelCit8(QGroupBox):
             polecenia.zapisz_xml_cit8,
             rok,
             opis=f"Plik XML CIT-8 za {rok}",
+            nadpisz=nadpisz,
         )
 
     def _zapisz_strate(self) -> None:
@@ -342,12 +363,11 @@ class PanelCit8(QGroupBox):
             self._wypelnij_straty(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODPOWIEDZ:
             self._komunikat.setText("Odpowiedź zapisana.")
+            # Odczyt ma pokazywać stan po zapisie, a nie wartość sprzed niego.
+            self._pokaz_odpowiedzi()
         elif id_polecenia == _POL_ODCZYT:
             assert isinstance(wynik, dict)
-            self._odczyt.setPlainText(
-                "\n".join(f"{pole}: {'tak' if wartosc == '1' else 'nie'}" for pole, wartosc in wynik.items())
-                or "Brak odpowiedzi za ten rok."
-            )
+            self._odczyt.setPlainText(self._tekst_odczytu(wynik))
         elif id_polecenia == _POL_STRATA:
             self._komunikat.setText("Strata zapisana.")
             self._odswiez_straty()
@@ -366,12 +386,35 @@ class PanelCit8(QGroupBox):
             self._wydruk.setPlainText(polecenia.wydruk_kontrolny_cit8(wynik))
             self._komunikat.setToolTip(opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny))
             self._otworz_plik.ustaw_plik(wynik.sciezka)
+            # Eksport zapisuje stratę zamkniętego roku (uslugi.cit8, `_uzgodnij_strate_zamknietego_roku`),
+            # więc tabela strat firmy musi być czytana od nowa po każdym eksporcie.
+            self._odswiez_straty()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._przycisk_plik.setEnabled(True)
+        if id_polecenia == _POL_PLIK and getattr(wyjatek, "kod", None) == _KOD_PLIK_ISTNIEJE:
+            # Plik za rok już jest: zastąpienie to świadoma decyzja, nie domyślne zachowanie eksportu.
+            if potwierdz_nieodwracalne(
+                self,
+                f"Zastąpić plik CIT-8 za {self._rok_zeznania()}?",
+                "Plik zeznania za ten rok już istnieje. Zastąpienie zostanie zapisane w dzienniku zdarzeń.",
+                "Program zastąpi plik nową treścią.",
+            ):
+                self._zapisz_plik(nadpisz=True)
+            return
         self._komunikat.setText(str(wyjatek))
+
+    def _tekst_odczytu(self, odpowiedzi: dict[str, str]) -> str:
+        if not odpowiedzi:
+            return f"Brak odpowiedzi za {self._rok_odczytu}."
+        wiersze = [f"Odpowiedzi CIT-8 za {self._rok_odczytu}:"]
+        wiersze += [
+            f"{polecenia.ETYKIETY_ODPOWIEDZI_CIT8[pole]}: {'tak' if wartosc == '1' else 'nie'}"
+            for pole, wartosc in odpowiedzi.items()
+        ]
+        return "\n".join(wiersze)
 
     def wyczysc(self) -> None:
         """Po przełączeniu podmiotu: nie zostawiaj odpowiedzi ani wydruku jednej firmy pod nazwą drugiej."""

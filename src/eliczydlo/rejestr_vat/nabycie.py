@@ -33,6 +33,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KLUCZE_STAWEK_VAT
 from eliczydlo.podatki import profil as podatki_profil
@@ -66,13 +67,19 @@ class WynikNabycia:
     netto_pln: Decimal
     podatek_pln: Decimal
     vat_do_odliczenia_pln: Decimal | None
+    srodek_trwaly: bool | None = None
+
+    @property
+    def kolumna_vat(self) -> str:
+        """K_41 dla środka trwałego, K_43 dla pozostałych (tak jak w `_zapisz`)."""
+        return "K_41" if self.srodek_trwaly else "K_43"
 
     @property
     def opis_odliczenia(self) -> str:
-        """Zdanie o VAT wchodzącym do K_43 po zapisie. Ten sam tekst w wierszu poleceń, oknie i na stronie."""
+        """Zdanie o VAT wchodzącym do K_43 (albo K_41) po zapisie. Ten sam tekst w wierszu poleceń, oknie i na stronie."""
         if self.vat_do_odliczenia_pln is None:
-            return "bez prawa do odliczenia, K_43 pusty"
-        return f"do odliczenia {self.vat_do_odliczenia_pln} zł (K_43)"
+            return f"bez prawa do odliczenia, {self.kolumna_vat} pusty"
+        return f"do odliczenia {self.vat_do_odliczenia_pln} zł ({self.kolumna_vat})"
 
 
 @dataclass(frozen=True)
@@ -93,10 +100,16 @@ class WierszNabycia:
     prawo_do_odliczenia: str | None
     #: VAT wchodzący do K_43; None przy prawie 'brak'.
     vat_do_odliczenia_pln: Decimal | None
+    #: None dla wiersza sprzed wyboru (migracja 0321); JPK za jego okres odmawia.
+    srodek_trwaly: bool | None
 
 
 def _zaokr(kwota: Decimal) -> Decimal:
     return kwota.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _bool_na_kolumne(wartosc: bool | None) -> int | None:
+    return None if wartosc is None else int(wartosc)
 
 
 #: Prawo do odliczenia VAT z nabycia (art. 86 i 90 ustawy o VAT). Wybiera je człowiek przy zapisie;
@@ -200,6 +213,7 @@ def _zapisz(
     tabela_nbp: str | None,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
+    srodek_trwaly: bool | None,
 ) -> WynikNabycia:
     nazwa = (nazwa_kontrahenta or "").strip()
     if not nazwa:
@@ -222,8 +236,8 @@ def _zapisz(
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod,
                     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
                     netto_pln, stawka_vat, podatek_pln,
-                    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa, dowod_n,
@@ -232,6 +246,7 @@ def _zapisz(
                     str(netto), stawka_vat, str(podatek),
                     prawo_do_odliczenia, str(proporcja) if proporcja is not None else None,
                     str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
+                    _bool_na_kolumne(srodek_trwaly),
                 ),
             )
         except sqlite3.IntegrityError as blad:
@@ -240,13 +255,39 @@ def _zapisz(
                 "Drugi raz go nie dodaję.",
                 kod="rejestr_vat.nabycie_duplikat",
             ) from blad
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_nabycie_zapisane",
+            encja="rejestr_vat_nabycie_towarow",
+            encja_id=cur.lastrowid,
+            dane_po={
+                "rodzaj": rodzaj,
+                "dowod": dowod_n,
+                "netto_pln": str(netto),
+                "podatek_pln": str(podatek),
+                "stawka_vat": stawka_vat,
+                "prawo_do_odliczenia": prawo_do_odliczenia,
+                "vat_do_odliczenia_pln": str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
+                "srodek_trwaly": srodek_trwaly,
+            },
+        )
     return WynikNabycia(
         id=cur.lastrowid or 0,
         okres=okres,
         netto_pln=netto,
         podatek_pln=podatek,
         vat_do_odliczenia_pln=vat_do_odliczenia,
+        srodek_trwaly=srodek_trwaly,
     )
+
+
+#: Numer VAT UE bez prefiksu kraju wg XSD TNrVatUE: najwyżej 12 znaków, litery, cyfry, `+` i `*`.
+#: Ta sama reguła pilnuje `CHECK` w `vat_ue_informacja_pozycja` (migracja 0167).
+_NR_VAT_UE_XSD = re.compile(r"[0-9A-Z+*]{1,12}")
+
+
+def nr_vat_ue_poprawny(nr: str) -> bool:
+    return _NR_VAT_UE_XSD.fullmatch(nr) is not None
 
 
 def zapisz_wnt(
@@ -265,6 +306,7 @@ def zapisz_wnt(
     proporcja: Decimal | None = None,
     kurs: Decimal | None = None,
     tabela_nbp: str | None = None,
+    srodek_trwaly: bool | None = None,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
@@ -278,6 +320,13 @@ def zapisz_wnt(
             f"WNT wymaga dostawcy z państwa UE z numerem VAT UE, a kraj {dostawca.kraj} nie jest "
             "takim państwem. Dostawa z kraju spoza UE to import towarów (art. 33a), nie WNT.",
             kod="rejestr_vat.nabycie_wnt_kraj",
+        )
+    if not nr_vat_ue_poprawny(dostawca.nr_bez_kodu):
+        raise NieprawidloweDaneError(
+            f"Numer VAT UE dostawcy {nr_vat_dostawcy!r} ma {len(dostawca.nr_bez_kodu)} znaków bez prefiksu kraju. "
+            "Informacja VAT-UE przyjmuje do 12 znaków: litery, cyfry, + i *. Przepisz numer z faktury bez "
+            "nadmiarowych znaków.",
+            kod="rejestr_vat.nabycie_wnt_nr",
         )
     return _zapisz(
         conn,
@@ -295,6 +344,7 @@ def zapisz_wnt(
         tabela_nbp=tabela_nbp,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -308,6 +358,7 @@ def zapisz_import(
     stawka_vat: str,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None = None,
+    srodek_trwaly: bool | None = None,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
@@ -331,6 +382,7 @@ def zapisz_import(
         tabela_nbp=None,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -350,27 +402,61 @@ def ustaw_odliczenie(
     nabycie_id: int,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
+    srodek_trwaly: bool | None = None,
 ) -> None:
     """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)
-    albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian."""
+    albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian. `srodek_trwaly` None zostawia
+    zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43."""
     with transakcja(conn):
         wiersz = conn.execute(
-            "SELECT podatek_pln FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly "
+            "FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+            (nabycie_id,),
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
         vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, Decimal(wiersz[0]))
+        nowa_proporcja = str(proporcja) if proporcja is not None else None
+        nowy_vat = str(vat_do_odliczenia) if vat_do_odliczenia is not None else None
+        przed_srodek = None if wiersz[4] is None else bool(wiersz[4])
+        nowy_srodek = przed_srodek if srodek_trwaly is None else srodek_trwaly
         conn.execute(
             "UPDATE rejestr_vat_nabycie_towarow "
-            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ? "
+            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ? "
             "WHERE id = ?",
-            (
-                prawo_do_odliczenia,
-                str(proporcja) if proporcja is not None else None,
-                str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
-                nabycie_id,
-            ),
+            (prawo_do_odliczenia, nowa_proporcja, nowy_vat, _bool_na_kolumne(nowy_srodek), nabycie_id),
         )
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_nabycie_odliczenie",
+            encja="rejestr_vat_nabycie_towarow",
+            encja_id=nabycie_id,
+            dane_przed={
+                "prawo_do_odliczenia": wiersz[1],
+                "proporcja_odliczenia": wiersz[2],
+                "vat_do_odliczenia_pln": wiersz[3],
+                "srodek_trwaly": przed_srodek,
+            },
+            dane_po={
+                "srodek_trwaly": nowy_srodek,
+                "prawo_do_odliczenia": prawo_do_odliczenia,
+                "proporcja_odliczenia": nowa_proporcja,
+                "vat_do_odliczenia_pln": nowy_vat,
+            },
+        )
+
+
+def usun(conn: sqlite3.Connection, *, nabycie_id: int) -> sqlite3.Row:
+    """Usuwa nabycie (WNT z błędnym numerem albo pomyłkowy zapis). Zwraca usunięty wiersz, żeby wywołaący
+    mógł sprawdzić okres. Blokady złożonej informacji i JPK siedzą w `uslugi.towary_ue`, bo tu nie wiadomo o złożeniach."""
+    wiersz = conn.execute(
+        "SELECT id, okres, rodzaj, dowod, nr_kontrahenta FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+        (nabycie_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+    conn.execute("DELETE FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
+    return wiersz
 
 
 def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia, ...]:
@@ -380,7 +466,7 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia,
     brak prawa blokuje JPK, nie VAT-UE, więc odmowę podejmuje `jpk.dane`."""
     wiersze = conn.execute(
         "SELECT id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod, "
-        "data_wystawienia, netto_pln, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln "
+        "data_wystawienia, netto_pln, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln, srodek_trwaly "
         "FROM rejestr_vat_nabycie_towarow WHERE okres = ? ORDER BY id",
         (okres,),
     ).fetchall()
@@ -398,6 +484,7 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia,
             podatek_pln=Decimal(w[9]),
             prawo_do_odliczenia=w[10],
             vat_do_odliczenia_pln=Decimal(w[11]) if w[11] is not None else None,
+            srodek_trwaly=None if w[12] is None else bool(w[12]),
         )
         for w in wiersze
     )
@@ -450,6 +537,18 @@ def zapisz_dowod(
                 f"Faktura id={faktura_sprzedazy_id} ma już dowód wywozu. Drugi nie wchodzi.",
                 kod="rejestr_vat.dowod_duplikat",
             ) from blad
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_dowod_zapisany",
+            encja="dowod_wdt_eksportu",
+            encja_id=cur.lastrowid,
+            dane_po={
+                "faktura_sprzedazy_id": faktura_sprzedazy_id,
+                "rodzaj": rodzaj,
+                "data_otrzymania": data_otrzymania.isoformat(),
+                "dokument": opis,
+            },
+        )
     return cur.lastrowid or 0
 
 
@@ -947,6 +1046,11 @@ def zapisz_stawke_krajowa(
     wpisuje człowiek, bo zależy od towaru (art. 41 ust. 7a, art. 42 ust. 12 ustawy o VAT). Program jej nie
     zgaduje: brak stawki dla którejś pozycji wywozu odmawia przed zapisem czegokolwiek.
     """
+    if stawka_vat is None and stawki_pozycji is None:
+        raise NieprawidloweDaneError(
+            "Brak stawki krajowej: podaj stawkę dla całej faktury albo stawkę każdej pozycji 0 WDT albo 0 EX.",
+            kod="rejestr_vat.stawka_krajowa_wejscie",
+        )
     if stawka_vat is not None and stawki_pozycji is None:
         _sprawdz_stawke(stawka_vat)
     elif stawki_pozycji is not None and stawka_vat is None:
@@ -988,10 +1092,22 @@ def zapisz_stawke_krajowa(
         wybrane = dict(stawki_pozycji)
     with transakcja(conn):
         for poz_id, stawka in wybrane.items():
+            przed = conn.execute(
+                "SELECT stawka_vat, do_potwierdzenia FROM stawka_krajowa_pozycji WHERE pozycja_faktury_id = ?",
+                (poz_id,),
+            ).fetchone()
             conn.execute(
                 "INSERT INTO stawka_krajowa_pozycji (pozycja_faktury_id, stawka_vat) VALUES (?, ?) "
                 "ON CONFLICT(pozycja_faktury_id) DO UPDATE SET stawka_vat = excluded.stawka_vat, do_potwierdzenia = 0",
                 (poz_id, stawka),
+            )
+            core_dziennik.zapisz(
+                conn,
+                operacja="rejestr_vat_stawka_krajowa",
+                encja="stawka_krajowa_pozycji",
+                encja_id=poz_id,
+                dane_przed=None if przed is None else {"stawka_vat": przed[0], "do_potwierdzenia": przed[1]},
+                dane_po={"stawka_vat": stawka, "do_potwierdzenia": 0},
             )
 
 

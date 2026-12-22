@@ -452,7 +452,9 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
     "Historia": "historia",
+    "Kartoteka płacowa": "kartoteka_placowa",
     "Osoby i umowy": "kartoteka_placowa",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Podatki i deklaracje": "podatki",
     "Podatki lokalne": "podatki_lokalne",
     "Rozliczenie miesiąca": "zamkniecie_krok7",
@@ -462,6 +464,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Środki trwałe": "srodki_trwale",
     "Ustawienia firmy": "centrum_ustawienia_firmy",
     "Wysyłki": "wysylki",
+    "Wypłaty wspólników i z umów": "deklaracje_place",
     "Zamknięcia": "zamkniecia",
 }
 
@@ -1065,7 +1068,7 @@ class OknoGlowne(QMainWindow):
         router.zarejestruj(_POL_KOREKTA_VAT, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA, self._blad)
         router.zarejestruj(_POL_AKTUALIZACJA_KOPIA, self._blad)
-        router.zarejestruj(_POL_AKTUALIZACJA_START, self._blad)
+        router.zarejestruj(_POL_AKTUALIZACJA_START, self._blad_sprawdzenia_startowego)
         # `OknoGlowne` żyje przez cały czas działania aplikacji — jest
         # naturalnym odbiorcą ostatniej instancji dla `id_polecenia` bez
         # zarejestrowanego właściciela (patrz `router_bledow.py`,
@@ -1109,14 +1112,17 @@ class OknoGlowne(QMainWindow):
     # --- pobieranie danych (wątek roboczy) ---
 
     def _przelacz_ekran_nawigacji(self, indeks: int) -> None:
-        # Zwolnienie SME i korespondencja czytają dane wprost z bazy. Zapis w innym ekranie (np. faktura SME)
-        # zmienia ich obrót i listy, więc przy wejściu czytają je od nowa, a nie z chwili budowy okna.
+        # Zwolnienie SME, korespondencja i kartoteka płacowa czytają dane wprost z bazy. Zapis w innym ekranie
+        # (np. faktura SME) albo w innym kliencie (kopia z serwera) zmienia ich listy, więc przy wejściu czytają
+        # je od nowa, a nie z chwili budowy okna. Umowy kartoteki idą też do panelu ZUS na tym samym ekranie.
         self._stos_ekranow.setCurrentIndex(indeks)
         ekran = self._stos_ekranow.widget(indeks)
         if ekran is self._ekran_sme:
             self._ekran_sme.odswiez()
         elif ekran is self._ekran_korespondencja_urzedu:
             self._ekran_korespondencja_urzedu.odswiez()
+        elif ekran is self._ekran_kartoteka_placowa:
+            self._ekran_kartoteka_placowa.odswiez()
 
     def _odswiez_dane(self) -> None:
         rok = self._stan.rok_podatkowy
@@ -1365,8 +1371,16 @@ class OknoGlowne(QMainWindow):
             self._watek,
             id_polecenia,
             polecenia.sprawdz_aktualizacje_programu,
+            wersja_okna=__version__,
             opis="Sprawdzenie nowej wersji programu (GitHub Releases)",
         )
+
+    def _wersja_do_komunikatu(self, lokalna: str) -> str:
+        """Czyja wersja jest w komunikacie. W trybie zdalnym zlecenie wykonuje serwer, ale
+        porównuje się wersję tego okna, więc komunikat mówi to wprost."""
+        if self._watek.tryb_zdalny:
+            return f"okna na tym komputerze: {lokalna}"
+        return lokalna
 
     def _pokaz_wynik_aktualizacji(
         self, wynik: WynikSprawdzenia, *, przy_starcie: bool
@@ -1393,13 +1407,13 @@ class OknoGlowne(QMainWindow):
             return
         if not wynik.jest_nowa:
             self._naglowek.status.gotowe(
-                f"Program jest aktualny ({wynik.lokalna})."
+                f"Program jest aktualny (wersja {self._wersja_do_komunikatu(wynik.lokalna)})."
             )
             if not przy_starcie:
                 QMessageBox.information(
                     self,
                     "Sprawdzanie nowej wersji",
-                    f"Program jest aktualny (wersja {wynik.lokalna}).",
+                    f"Program jest aktualny (wersja {self._wersja_do_komunikatu(wynik.lokalna)}).",
                 )
             return
         if przy_starcie:
@@ -1414,7 +1428,7 @@ class OknoGlowne(QMainWindow):
         okno = QMessageBox(self)
         okno.setWindowTitle("Nowa wersja programu")
         okno.setText(
-            f"Dostępna nowa wersja: {wynik.najnowsza} (bieżąca: {wynik.lokalna}).\n\n"
+            f"Dostępna nowa wersja: {wynik.najnowsza} (bieżąca: {self._wersja_do_komunikatu(wynik.lokalna)}).\n\n"
             "Zanim zainstalujesz nową wersję, zrób kopię bazy.\n"
             f"{wynik.adres or ''}"
         )
@@ -1584,6 +1598,15 @@ class OknoGlowne(QMainWindow):
         self._naglowek.status.blad("Błąd — patrz okno komunikatu.")
         pokaz_blad_domenowy(self, wyjatek)
 
+    def _blad_sprawdzenia_startowego(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        """Błąd sprawdzenia wersji przy starcie nie otwiera okna błędu: program dopiero się
+        otwiera (patrz `_pokaz_wynik_aktualizacji`). Brak połączenia z serwerem w trybie zdalnym
+        kończy się tak samo i zostaje w pasku statusu, z pierwszą linią powodu."""
+        if not self.kontekst_powloki.przyjmij(id_polecenia):
+            return
+        powod = str(wyjatek).strip().split("\n", 1)[0] or type(wyjatek).__name__
+        self._naglowek.status.blad(f"Sprawdzenie nowej wersji się nie powiodło: {powod}")
+
     # --- reakcja na zmiany w Ustawieniach ---
 
     def _rok_zmieniony(self, rok: int) -> None:
@@ -1660,6 +1683,7 @@ class OknoGlowne(QMainWindow):
         zostało odmówione. Bez tego kontekst został już podbity na nowy NIP
         (patrz `_podmiot_wybrany_w_naglowku`), a zlecenia szły na bazę starej
         firmy z pieczęcią nowej i były odrzucane jako niezgodny podmiot.
+        Powrót powłoki na otwartą firmę odświeża okno.
 
         Lista w nagłówku przestawiana jest bez emisji `podmiot_wybrany`, bo
         inaczej cofnięcie uruchomiłoby ponowną próbę przełączenia."""
