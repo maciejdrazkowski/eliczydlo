@@ -55,3 +55,25 @@ def test_dwa_ponowienia_jednej_faktury_daja_jedna_wysylke_i_jeden_wiersz(cfg, co
     assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy") == 1
     # Atrapa zwraca numer KSeF, więc po przyjęciu status to `przyjeta` (bez numeru byłby `wyslana`).
     assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0] == "przyjeta"
+
+
+def test_korekta_z_data_innej_niz_dzis_odmawia_ponowienia_przed_wysylka(cfg, conn, wysylki, monkeypatch):
+    """Korekta FK (JDG) z P_1 z 25.08, a dziś 26.08: ponowienie wysłałoby ją w innym dniu niż wystawienie. Odmowa
+    przed wysyłką. Stan korekty to przepisana seria szkicu po próbie, tak jak w `test_ksef_korekta_fk_spolka`."""
+    from datetime import datetime, timezone
+
+    from eliczydlo.core import zegar
+
+    faktura_id = _proba_niedoszla(cfg, conn)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 2 WHERE id = ?",
+        (faktura_id, faktura_id),
+    )
+    conn.commit()
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2026, 8, 26, 10, 0, 0, tzinfo=timezone.utc))
+
+    with pytest.raises(BladProgramuError) as odmowa:
+        uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst_testowy())
+
+    assert "2026-08-25" in str(odmowa.value) and "2026-08-26" in str(odmowa.value)
+    assert len(wysylki) == 1, "odmowa daty stoi przed wysyłką"
