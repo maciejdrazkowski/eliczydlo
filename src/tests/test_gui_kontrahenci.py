@@ -1462,6 +1462,33 @@ def test_zapis_zaw_nr_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
     assert _z_dysku(sciezka_bazy, _odczyt) == (_NIP_DOSTAWCY, "61109010140000071219812874", "2026-10-05")
 
 
+def test_faktura_bez_nip_sprzedawcy_ma_pusta_komorke_i_nie_zleca_sprawdzenia(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Faktura bez NIP sprzedawcy zostaje na liście z pustą komórką NIP. Sprawdzenie rachunku nic nie zleca
+    i pokazuje ostrzeżenie, bo wykaz nie ma o co zapytać."""
+    cfg, watek = watek_gotowy
+    _zasiej_fakture_zakupu(watek.conn, brutto="500.00", numer="FZ/BEZ-NIP", nip=None)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    assert ekran._tabela_do_zaplaty.item(0, 2).text() == ""
+
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.warning", lambda *a, **k: ostrzezenia.append(a)
+    )
+    wyslane: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._pole_rachunek.setText(_RACHUNEK)
+    ekran._sprawdz_rachunek()
+
+    assert len(ostrzezenia) == 1
+    assert "NIP sprzedawcy" in ostrzezenia[0][2]
+    assert wyslane == []
+
+
 def test_zaplata_gotowka_zapisuje_wiersz_i_pokazuje_zmniejszenie_kosztow(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):

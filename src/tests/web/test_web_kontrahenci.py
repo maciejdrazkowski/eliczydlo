@@ -586,6 +586,33 @@ def test_powtorka_cofniecia_tym_samym_tokenem_oddaje_wynik_po_usunieciu_wpisu(
     assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
 
 
+@pokrywa_mutacje("zapisz_zaplate_bez_rachunku")
+@DWA_TORY
+def test_powtorka_zaplaty_tym_samym_tokenem_oddaje_wynik_po_zniknieciu_z_listy(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Faktura 14 999,99 zł zapłacona w całości wypada z „Do zapłaty”. Powtórka zapłaty tym samym tokenem ma oddać
+    zapisany wynik, a nie 404 z listy, bo sprawdzenie listy stoi wewnątrz operacji."""
+    _zasiej(baza_ksiegowa)
+    _zasiej_fakture_ponizej_progu(baza_ksiegowa)
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": "tok-zaplata-powtorka-0005",
+        "faktura_zakupu_id": "8",
+        "data_zaplaty": "2026-10-05",
+        "kwota": "14999,99",
+    }
+    pierwsza = klient.post("/kontrahenci/zaplata-bez-rachunku", data=dane)
+    assert "Zapisano zapłatę bez rachunku 14999,99 zł" in pierwsza.text
+
+    powtorka = klient.post("/kontrahenci/zaplata-bez-rachunku", data=dane)
+
+    assert powtorka.status_code == 200, powtorka.text
+    assert "Zapisano zapłatę bez rachunku 14999,99 zł" in powtorka.text
+    assert "operacja nie została wykonana drugi raz" in powtorka.text
+    assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 1
+
+
 @DWA_TORY
 def test_cofniecie_nieistniejacego_wpisu_odmawia_bez_zapisu(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna

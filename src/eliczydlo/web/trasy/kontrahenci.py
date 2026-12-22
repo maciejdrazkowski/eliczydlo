@@ -525,7 +525,7 @@ def cofnij_zaplate_bez_rachunku(
                 wpis,
                 powod,
                 kontekst=kon.kontekst(
-                    f"strona: cofnięcie zapłaty bez rachunku za fakture {pozycja.numer_faktury}"
+                    f"strona: cofnięcie zapłaty bez rachunku za fakturę {pozycja.numer_faktury}"
                 ),
             )
             return {
