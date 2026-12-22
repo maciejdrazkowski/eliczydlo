@@ -1198,8 +1198,45 @@ def zaksieguj_odpis_i_eksportuj(
     wymuszone WEWNĄTRZ `srodki_trwale.zaksieguj_odpis` — ta funkcja
     dokłada wyłącznie brakujący eksport."""
     wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, conn, _pierwszy_dzien(miesiac))
+    _wymagaj_nie_przyszlego_odpisu(miesiac)
     with operacja(conn, kontekst):
         wpis_id = kpir_srodki_trwale.zaksieguj_odpis(conn, srodek_trwaly_id, miesiac)
+        eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return WynikOdpisu(kpir_wpis_id=wpis_id, eksport=eksport)
+
+
+def _pierwszy_dzien(miesiac: str) -> date:
+    return date.fromisoformat(f"{miesiac}-01")
+
+
+def _wymagaj_nie_przyszlego_odpisu(miesiac: str) -> None:
+    """Odpis księguje się za miesiąc miniony albo bieżący. Odpis za przyszły miesiąc wchodzi do KPiR przed
+    czasem, a zbycie składnika przed tym miesiącem odmawia go potem na zawsze (art. 22h ust. 1 pkt 1)."""
+    biezacy = zegar.teraz().strftime("%Y-%m")
+    if miesiac > biezacy:
+        raise KpirError(
+            f"Odpis za {miesiac} to miesiąc przyszły (bieżący: {biezacy}). Odpis księguje się za miesiąc "
+            "miniony albo bieżący.",
+            kod="kpir.odpis_przyszly_miesiac",
+        )
+
+
+def stornuj_odpis_i_eksportuj(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    miesiac: str,
+    *,
+    kontekst: Kontekst,
+) -> WynikOdpisu:
+    """Storno odpisu KPiR za `miesiac` z eksportem audytowym. Ta sama bramka daty zakończenia co przy
+    zapisie odpisu; blokadę zamkniętego miesiąca i zapis storna robi `kpir.srodki_trwale.stornuj_odpis`.
+    Bez storna odpis wprowadzony za przyszły miesiąc blokuje zbycie składnika na zawsze."""
+    wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, conn, _pierwszy_dzien(miesiac))
+    with operacja(conn, kontekst):
+        wpis_id = kpir_srodki_trwale.stornuj_odpis(conn, srodek_trwaly_id, miesiac)
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
         return WynikOdpisu(kpir_wpis_id=wpis_id, eksport=eksport)
 
@@ -1361,6 +1398,7 @@ def zbadz_skladnik_i_eksportuj(
     wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
     do księgi, więc nie wolno mu ominąć eksportu."""
     wymagaj_ksiege_podatkowej(cfg)
+    wymagaj_przed_zakonczeniem(cfg, conn, data_zbycia)
     with operacja(conn, kontekst):
         wynik = kpir_srodki_trwale.zbadz_skladnik(
             conn,

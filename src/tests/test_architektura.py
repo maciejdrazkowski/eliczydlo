@@ -1587,6 +1587,9 @@ _R8_KPIR_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     "zaksieguj_odpis_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_odpis_i_eksportuj(
         cfg, conn, 1, _R8_OKRES, kontekst=kontekst_testowy("reguła 8 KPiR")
     ),
+    "stornuj_odpis_i_eksportuj": lambda cfg, conn: uslugi_kpir.stornuj_odpis_i_eksportuj(
+        cfg, conn, 1, _R8_OKRES, kontekst=kontekst_testowy("reguła 8 KPiR")
+    ),
     "zaksieguj_przychod_i_eksportuj": lambda cfg, conn: uslugi_kpir.zaksieguj_przychod_i_eksportuj(
         cfg,
         conn,

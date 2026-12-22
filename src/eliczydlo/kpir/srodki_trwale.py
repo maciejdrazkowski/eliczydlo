@@ -874,6 +874,86 @@ def zaksieguj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: st
     return wpis_id
 
 
+def stornuj_odpis(conn: sqlite3.Connection, srodek_trwaly_id: int, miesiac: str) -> int:
+    """Storno odpisu KPiR za `miesiac`: wpis ujemny w kol. 15 i 16 za ten sam miesiąc, na kwotę wpisu
+    pierwotnego, oraz usunięcie wiersza `odpis_amortyzacyjny`. Wpis pierwotny zostaje w dzienniku, bo KPiR
+    się nie kasuje; storno go równoważy, więc suma kosztów wobec odpisu niezaksięgowanego się nie zmienia.
+    Usunięcie wiersza zwalnia miesiąc w planie i zdejmuje blokadę zbycia (`zbadz_skladnik`).
+    Wymaga remanentu i otwartego miesiąca, tak jak zapis odpisu."""
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        odpis = conn.execute(
+            "SELECT id, kwota, kpir_wpis_id FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? AND miesiac = ?",
+            (srodek_trwaly_id, miesiac),
+        ).fetchone()
+        if odpis is None or odpis["kpir_wpis_id"] is None:
+            raise KpirError(
+                f"Za {miesiac} nie ma odpisu KPiR dla środka id={srodek_trwaly_id}, więc nie ma czego stornować.",
+                kod="kpir.odpis_brak_do_storna",
+            )
+        pierwotny = conn.execute(
+            "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (odpis["kpir_wpis_id"],)
+        ).fetchone()
+        srodek = conn.execute("SELECT nazwa FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)).fetchone()
+        rok = int(miesiac[:4])
+        kpir_model.wymagaj_remanent(conn, rok)
+        kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
+        koszt = Decimal(pierwotny["kol15_pozostale_wydatki"])
+        lp = kpir_model._nastepny_lp(conn, rok)
+        zero = str(Decimal("0"))
+        minus_koszt = str(-koszt)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'odpis_amortyzacyjny', ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                date.fromisoformat(f"{miesiac}-01").isoformat(),
+                f"Storno odpisu amortyzacyjnego — {srodek['nazwa']}",
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                zero,
+                minus_koszt,
+                minus_koszt,
+                zero,
+                srodek_trwaly_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        conn.execute("DELETE FROM odpis_amortyzacyjny WHERE id = ?", (odpis["id"],))
+        dziennik.zapisz(
+            conn,
+            operacja="odpis_amortyzacyjny_storno",
+            encja="srodek_trwaly",
+            encja_id=srodek_trwaly_id,
+            dane_przed={
+                "kpir_wpis_id": odpis["kpir_wpis_id"],
+                "srodek_trwaly_id": srodek_trwaly_id,
+                "miesiac": miesiac,
+                "kwota": str(odpis["kwota"]),
+            },
+            dane_po={
+                "kpir_wpis_id": wpis_id,
+                "srodek_trwaly_id": srodek_trwaly_id,
+                "miesiac": miesiac,
+                "kwota": minus_koszt,
+            },
+        )
+    return wpis_id
+
+
 #: Słownik `TWykreslenie` ze schemy `JPK_ST(1)` (G_19) — kody i ich
 #: znaczenie. Kody schemy, nie własne nazwy, z tego samego powodu co
 #: `SPOSOBY_NABYCIA` wyżej: to jest pytanie zadawane przy ZBYCIU
