@@ -17,14 +17,27 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import zakupy_zagraniczne
 from tests.conftest import oznacz_profil_vat
 from tests.test_zakupy_zagraniczne import _DOSTAWCA_A, _dodaj, _kontekst, cfg, conn  # noqa: F401 (fixtury)
 
 _REKLAMA = ("2026-09-08", "DA-NCZ-1", _DOSTAWCA_A, "PLN", "1000.00", None, None, "1230.00", "230.00")
+#: Dzień testów ustalony na sztywno: bieg w innym dniu (także w 2027, gdy bramka „usługa zwolniona” wchodzi
+#: w życie) nie zmienia wyniku. Remanent za 2026 zasiewa fikstura `conn`.
+_DZIS = date(2026, 12, 20)
 # Ta sama reklama wystawiona dziś: zmiana prawa dziś to zmiana w miesiącu importu (bez pytania o rodzaj).
-_REKLAMA_BIEZACA = (date.today().isoformat(),) + _REKLAMA[1:]
+_REKLAMA_BIEZACA = (_DZIS.isoformat(),) + _REKLAMA[1:]
+
+
+class _DzisZamrozone(date):
+    @classmethod
+    def today(cls) -> date:
+        return _DZIS
+
+
+@pytest.fixture(autouse=True)
+def _dzis_zamrozone(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(zakupy_zagraniczne, "date", _DzisZamrozone)
 
 
 def _krotki(conn) -> None:
@@ -84,11 +97,6 @@ def test_zmiana_prawa_po_zaksiegowaniu_wpisuje_korekte_kosztu(cfg, conn):
     zmiany (ten sam mechanizm co korekta po utracie zwolnienia), bez cichego przeliczenia."""
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _REKLAMA_BIEZACA, odliczenie="pelne")
-    dzis = date.today()
-    if dzis.year != 2026:
-        kpir_model.zapisz_remanent_poczatkowy(
-            conn, rok=dzis.year, data_spisu=date(dzis.year, 1, 1), wartosc=Decimal("0")
-        )
 
     zakupy_zagraniczne.ustaw_odliczenie(
         conn, kontekst=_kontekst(), faktura_zakupu_id=wynik.faktura_zakupu_id, odliczenie="brak"
@@ -99,7 +107,7 @@ def test_zmiana_prawa_po_zaksiegowaniu_wpisuje_korekte_kosztu(cfg, conn):
         "SELECT miesiac, kol15_pozostale_wydatki FROM kpir_wpis "
         "WHERE zrodlo_typ = 'dowod_wewnetrzny' AND kol8_opis LIKE 'Korekta kosztu o VAT importu%'"
     ).fetchall()
-    assert korekty == [(f"{dzis.year}-{dzis.month:02d}", "230.00")]
+    assert korekty == [("2026-12", "230.00")]
     prawo = conn.execute(
         "SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
         (wynik.faktura_zakupu_id,),
@@ -200,11 +208,6 @@ def test_poprawa_bledu_w_innym_okresie_wpisuje_korekte_w_miesiacu_importu(cfg, c
     a nie do miesiąca zmiany."""
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _REKLAMA, odliczenie="pelne")
-    dzis = date.today()
-    if dzis.year != 2026:
-        kpir_model.zapisz_remanent_poczatkowy(
-            conn, rok=dzis.year, data_spisu=date(dzis.year, 1, 1), wartosc=Decimal("0")
-        )
 
     zakupy_zagraniczne.ustaw_odliczenie(
         conn,
