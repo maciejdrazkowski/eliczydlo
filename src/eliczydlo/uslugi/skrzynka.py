@@ -303,23 +303,6 @@ def _okres_z_daty(dzien: date) -> str:
     return f"{dzien.year:04d}-{dzien.month:02d}"
 
 
-def _koniec_podmiotu(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
-    """Ostatni dzień, w którym podmiot jeszcze istnieje, albo `None`, gdy nie ma takiej daty.
-
-    Spółka: wykreślenie z KRS wpisane jako zdarzenie `wykreslenie`. JDG: `data_zakonczenia`
-    z configu, bo program nie zna osobnej daty wykreślenia z CEIDG. Okresy i pozycje po tym
-    dniu nie powstają; to, co przypada do tego dnia włącznie, zostaje."""
-    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        return max((z.data for z in uslugi_zdarzenia.odczytaj(conn, "wykreslenie")), default=None)
-    return cfg.data_zakonczenia
-
-
-def _okres_po_koncu(okres: str, koniec: date | None) -> bool:
-    """Czy miesiąc `RRRR-MM` zaczyna się po dniu `koniec`. Miesiąc, w którym podmiot jeszcze
-    istniał (także ostatni, niepełny), po koniec nie wypada."""
-    return koniec is not None and okres > _okres_z_daty(koniec)
-
-
 def _miesiac_wstecz(okres: str, miesiace: int) -> str:
     """`RRRR-MM` cofnięty o `miesiace` miesięcy."""
     indeks = int(okres[:4]) * 12 + int(okres[5:7]) - 1 - miesiace
@@ -370,7 +353,7 @@ def _pozycje_rozliczenia(
     mówi, czy program ma odmówić"). Nieuzgodniona pozycja wyciągu ma
     priorytet wysoki i blokady nie ma; wpadnie więc na górę listy w
     kategorii `Do decyzji`, nie do `Zablokowane`."""
-    if _okres_po_koncu(okres, _koniec_podmiotu(cfg, conn)):
+    if uslugi_zaleglosci.okres_po_koncu(okres, uslugi_zaleglosci.koniec_podmiotu(cfg, conn)):
         return ()
     stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
     if stan.poza_zakresem_ksiegi:
@@ -486,7 +469,7 @@ def _pozycje_domkniec_spolki(
     czytania."""
     # Wszystkie otwarte okresy, nie tylko ten z 1. dniem bieżącego miesiąca: po zmianie roku obrotowego
     # miesiące poprzedniego, jeszcze niezapieczętowanego okresu nie mogą znikać ze skrzynki.
-    koniec = _koniec_podmiotu(cfg, conn)
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     kandydaci = [
         (miesiac, okres_obrotowy)
         for okres_obrotowy in ksiegi_model.okresy(conn)
@@ -496,7 +479,7 @@ def _pozycje_domkniec_spolki(
     pozycje: list[PozycjaSkrzynki] = []
     widziane: set[str] = set()
     for miesiac, okres_obrotowy in kandydaci:
-        if miesiac in widziane or miesiac >= okres_biezacy or _okres_po_koncu(miesiac, koniec):
+        if miesiac in widziane or miesiac >= okres_biezacy or uslugi_zaleglosci.okres_po_koncu(miesiac, koniec):
             continue
         widziane.add(miesiac)
         stan = uslugi_rozliczenie.stan_miesiaca(cfg, conn, miesiac)
@@ -626,10 +609,10 @@ def _pozycje_zamkniec(
     # Poprzedni rok też: grudzień niezamkniętego roku nie może zniknąć 1 stycznia.
     wiersze = [w for r in (rok - 1, rok) for w in uslugi_kpir.dane_zamkniec(cfg, conn, r).miesiace]
     miesiace_z_wpisami = {m.miesiac for r in (rok - 1, rok) for m in stan_ksiegi(conn, r).miesiace}
-    koniec = _koniec_podmiotu(cfg, conn)
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     pozycje: list[PozycjaSkrzynki] = []
     for wiersz in wiersze:
-        if wiersz.zamkniety or wiersz.okres >= okres_biezacy or _okres_po_koncu(wiersz.okres, koniec):
+        if wiersz.zamkniety or wiersz.okres >= okres_biezacy or uslugi_zaleglosci.okres_po_koncu(wiersz.okres, koniec):
             continue
         if wiersz.okres not in miesiace_z_wpisami:
             continue
@@ -1207,7 +1190,7 @@ def _termin_zaliczki_okresu(
     opis = terminarz_model.REGULA_ZALICZKA_CIT[1]
     for miesiac in miesiace:
         # Zaliczka, której okres zaczyna się po wykreśleniu, nie powstaje, więc nie ma ani terminu, ani braku.
-        if _okres_po_koncu(_miesiac_wstecz(miesiac, wstecz), koniec):
+        if uslugi_zaleglosci.okres_po_koncu(_miesiac_wstecz(miesiac, wstecz), koniec):
             return None, None
         rok_m, numer_m = int(miesiac[:4]), int(miesiac[5:7])
         rok_t, numer_t = (rok_m + 1, 1) if numer_m == 12 else (rok_m, numer_m + 1)
@@ -1474,7 +1457,7 @@ def _terminy_spolki(
     liczą się wcale i wraca powód. Pusta lista bez powodu byłaby tu
     gorsza od ostrzeżenia, bo wygląda dokładnie jak „nic nie czeka"
     ."""
-    koniec = _koniec_podmiotu(cfg, conn)
+    koniec = uslugi_zaleglosci.koniec_podmiotu(cfg, conn)
     okresy = _okresy_do_konca(ksiegi_model.okresy(conn), koniec)
     braki: list[_BrakTerminu] = []
     zaliczka, brak_zaliczki = _termin_zaliczki_cit(cfg, conn, dzisiaj, koniec)

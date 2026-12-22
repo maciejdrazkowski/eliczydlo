@@ -26,6 +26,7 @@ from eliczydlo.podatki import zeznanie_plik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
@@ -2401,6 +2402,24 @@ def test_dzialalnosc_trwa_ostatnia_umowa_do_30_09_wyplata_pazdziernik_daje_zloze
 
     assert "złożenie" in _dra_za(wynik, "2026-10")
     assert _dra_za(wynik, "2026-11") == set()
+
+
+def test_spolka_konczy_sie_wykresleniem_z_krs_a_nie_data_zakonczenia(tmp_path, conn, kontekst):
+    # Spółka VAT czynna od 1.01.2026, data zakończenia działalności 30.09.2026, dzień 16.12.2026. Do wykreślenia z KRS
+    # spółka istnieje, więc JPK_V7M za październik (termin 25.11.2026) jest zaległy. Po wpisaniu wykreślenia z
+    # 30.09.2026 za październik pozycji nie ma, a wrzesień (termin 26.10.2026, bo 25.10 to niedziela) zostaje.
+    # Ta sama reguła (`koniec_podmiotu`) rządzi Skrzynką.
+    oznacz_podmiot(conn)
+    cfg = _cfg_platnika(tmp_path, forma="sp_zoo", koniec=date(2026, 9, 30))
+    _profil_vat(conn, od=date(2026, 1, 1), do=None, status_vat="czynny")
+
+    przed = _klucze(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16)), "złożenie")
+    uslugi_zdarzenia.zapisz_zdarzenie(conn, rodzaj="wykreslenie", data=date(2026, 9, 30), kontekst=kontekst)
+    po = _klucze(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 12, 16)), "złożenie")
+
+    assert ("JPK_V7M", "2026-09") in przed and ("JPK_V7M", "2026-10") in przed
+    assert ("JPK_V7M", "2026-09") in po
+    assert ("JPK_V7M", "2026-10") not in po
 
 
 # --- HH2: zaliczki uproszczone i rok ze stratą: należność z zeznania 0, bez pozycji ---

@@ -63,6 +63,8 @@ Za miesiąc zawieszony w całości zaliczka miesięczna nie ma; kwartalna pomija
 (art. 44 ust. 10 ustawy o PIT). Po `cfg.data_zakonczenia` nie wchodzą obowiązki właściciela (zaliczka PIT, składki właściciela,
 JPK), poza zaliczką za kwartał w jego trzecim miesiącu przy wpłatach kwartalnych (bez składki zdrowotnej za miesiące po końcu).
 DRA płatnika, PIT-4 i PIT-8AR liczą się od wypłaty (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT).
+Spółka kończy się wykreśleniem z KRS (`koniec_podmiotu`), nie datą zakończenia działalności: do wykreślenia ma swoje
+obowiązki. Tę samą regułę stosuje Skrzynka.
 Zaliczka za okres w roku późniejszym niż rok rozpoczęcia działalności
 liczy się jak w pierwszym roku: `dane_zaliczki` przycina start do
 stycznia roku okresu (art. 44 ust. 3f ustawy o PIT), więc narastająco
@@ -147,6 +149,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
+from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.zus import kedu
@@ -166,6 +169,8 @@ __all__ = [
     "OBOWIAZEK_SKLADKA_ZDROWOTNA",
     "Zaleglosc",
     "Zaleglosci",
+    "koniec_podmiotu",
+    "okres_po_koncu",
     "zaleglosci",
 ]
 
@@ -270,20 +275,32 @@ def _wplacono(conn: sqlite3.Connection, rodzaj: str, okres: str) -> Decimal:
     )
 
 
-def _okres_po_koncu(okres: str, koniec: date | None) -> bool:
-    """Czy miesiąc `RRRR-MM` zaczyna się po dniu zakończenia działalności (`cfg.data_zakonczenia`).
-    Miesiąc, w którym podmiot jeszcze istniał (także ostatni, niepełny), po koniec nie wypada."""
+def koniec_podmiotu(cfg: Konfiguracja, conn: sqlite3.Connection) -> date | None:
+    """Ostatni dzień, w którym podmiot jeszcze istnieje, albo `None`, gdy nie ma takiej daty. Jedna reguła dla
+    zaległości i Skrzynki.
+
+    Spółka: wykreślenie z KRS wpisane jako zdarzenie `wykreslenie`, nie data zakończenia działalności, bo spółka
+    istnieje do wykreślenia. JDG: `data_zakonczenia` z configu, bo program nie zna osobnej daty wykreślenia z CEIDG.
+    Okresy i pozycje po tym dniu nie powstają; to, co przypada do tego dnia włącznie, zostaje."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return max((z.data for z in uslugi_zdarzenia.odczytaj(conn, "wykreslenie")), default=None)
+    return cfg.data_zakonczenia
+
+
+def okres_po_koncu(okres: str, koniec: date | None) -> bool:
+    """Czy miesiąc `RRRR-MM` zaczyna się po dniu `koniec`. Miesiąc, w którym podmiot jeszcze
+    istniał (także ostatni, niepełny), po koniec nie wypada."""
     return koniec is not None and okres > f"{koniec:%Y-%m}"
 
 
 def _wystapienia_do_zakonczenia(
     od: date, do: date, regula: tuple[str, str], koniec: date | None
 ) -> list[tuple[str, terminarz_model.Termin]]:
-    """`terminarz_model.wystapienia` bez okresów po zakończeniu działalności: ich termin nie wchodzi do pętli."""
+    """`terminarz_model.wystapienia` bez okresów po końcu podmiotu: ich termin nie wchodzi do pętli."""
     return [
         (okres, termin)
         for okres, termin in terminarz_model.wystapienia(od, do, regula)
-        if not _okres_po_koncu(okres, koniec)
+        if not okres_po_koncu(okres, koniec)
     ]
 
 
@@ -754,11 +771,10 @@ def _zalegle_zaliczki_cit(
     pozycje: list[Zaleglosc] = []
     nie_sprawdzono: list[Nieustalone] = []
     wczoraj = dzisiaj - timedelta(days=1)
+    koniec = koniec_podmiotu(cfg, conn)
     for okres in ksiegi_model.okresy(conn):
         terminy = dict(
-            _wystapienia_do_zakonczenia(
-                okres.data_od, wczoraj, terminarz_model.REGULA_ZALICZKA_CIT, cfg.data_zakonczenia
-            )
+            _wystapienia_do_zakonczenia(okres.data_od, wczoraj, terminarz_model.REGULA_ZALICZKA_CIT, koniec)
         )
         if not terminy:
             continue
@@ -1071,8 +1087,8 @@ def zaleglosci(
     termin efektywny jest wcześniejszy niż `dzisiaj`."""
     dzisiaj = dzisiaj or date.today()
     start = cfg.data_rozpoczecia
-    # Okresy po zakończeniu działalności nie wchodzą do żadnej pętli: ich odmowa wyliczenia nie zdejmuje roku.
-    koniec = cfg.data_zakonczenia
+    # Okresy po końcu podmiotu nie wchodzą do żadnej pętli: ich odmowa wyliczenia nie zdejmuje roku.
+    koniec = koniec_podmiotu(cfg, conn)
     wczoraj = dzisiaj - timedelta(days=1)
     pozycje: list[Zaleglosc] = []
     nie_sprawdzono: list[Nieustalone] = []
@@ -1490,7 +1506,7 @@ def zaleglosci(
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
         # Po zakończeniu działalności zostaje DRA płatnika (za miesiąc z wypłatą), składki właściciela już nie.
-        po_koncu = _okres_po_koncu(okres, koniec)
+        po_koncu = okres_po_koncu(okres, koniec)
         if po_koncu and not place_kartoteka.czy_platnik_skladek(conn, okres):
             continue
         # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
