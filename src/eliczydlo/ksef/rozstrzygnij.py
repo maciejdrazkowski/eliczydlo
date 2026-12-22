@@ -516,10 +516,9 @@ def rozstrzygnij(
                 ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
             )
         # Numer KSeF to nie dowód: KSeF może mieć w tym samym numerze fakturę cudzą. Uznajemy ją za naszą
-        # tylko, gdy skrót dokumentu z metadanych zgadza się ze skrótem naszego XML. W repozytorium nie ma
-        # potwierdzenia, że metadane nioszą skrót w polu `invoiceHash` (wysyłka używa tej nazwy w żądaniu,
-        # odpowiedź metadanych nie jest w repo). Brak pola albo inne kodowanie dają wynik nierozstrzygnięty z
-        # numerem do ręcznego sprawdzenia, nigdy „doszła”.
+        # tylko, gdy skrót dokumentu z metadanych zgadza się ze skrótem naszego XML. Pole `invoiceHash`
+        # (SHA-256 w base64) opisuje schemat `InvoiceMetadata` w API KSeF. Brak pola albo inny skrót dają wynik
+        # nierozstrzygnięty z numerem do ręcznego sprawdzenia, nigdy „doszła”.
         skrot_ksef = trafienie.get("invoiceHash")
         skrot_lokalny = _skrot_xml_faktury(conn, proba["faktura_id"])
         if not skrot_ksef:

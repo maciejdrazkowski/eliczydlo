@@ -574,7 +574,7 @@ class EkranFakturySprzedazy(QWidget):
         )
 
     def _srodowisko_offline(self) -> None:
-        Środowisko KSeF zaznaczonej faktury offline: ta sama funkcja co `ksef srodowisko-offline`.
+        """Środowisko KSeF zaznaczonej faktury offline: ta sama funkcja co `ksef srodowisko-offline`.
         Pierwsza pozycja to „wybierz”, nie środowisko, więc Enter bez wyboru nic nie zapisuje. Anulowanie
         też nic nie zapisuje. Zmiana już zapisanego środowiska wymaga potwierdzenia starego i nowego; zapis
         można poprawić tylko przed pierwszą próbą wysyłki (potem usługa odmawia)."""

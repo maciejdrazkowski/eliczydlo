@@ -1335,7 +1335,7 @@ def test_ten_sam_numer_z_innym_skrotem_zostaje_nierozstrzygniety(cfg, conn, monk
 
 
 def test_brak_skrotu_w_metadanych_zostaje_nierozstrzygniety(cfg, conn, monkeypatch):
-    """Metadane bez pola `invoiceHash` (nazwa tego pola nie jest potwierdzona w repozytorium): program nie uznaje
+    """Metadane bez pola `invoiceHash` (odpowiedź spoza schematu KSeF): program nie uznaje
     faktury za naszą. Wynik nierozstrzygnięty niesie numer KSeF do ręcznego sprawdzenia."""
     proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
 

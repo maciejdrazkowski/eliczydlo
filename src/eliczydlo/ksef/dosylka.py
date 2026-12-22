@@ -488,7 +488,7 @@ def ustaw_srodowisko_offline(
     nie wymaga potwierdzenia. Zmiana już zapisanego środowiska wymaga `potwierdzono_zmiane=True`, a okno, strona
     i CLI pokazują człowiekowi stare i nowe środowisko przed tą flagą. Po jakiejkolwiek próbie wysyłki
     (otwartej albo zamkniętej) zmiana jest odmawiana zawsze, bo próba mogła już dojść do KSeF w zapisanym
-    środowisku. Każdy zapis idzie do dziennika z poprzednią wartością."""
+    środowisku. Brakujące środowisko po zamkniętej próbie da się uzupełnić tylko środowiskiem tej próby. Każdy zapis idzie do dziennika z poprzednią wartością."""
     if srodowisko not in ("test", "prod"):
         raise KsefError(
             f"Środowisko musi być test albo prod, podano {srodowisko!r}.", kod="ksef.dosylka")
@@ -505,17 +505,23 @@ def ustaw_srodowisko_offline(
     zapisane = wiersz["srodowisko_offline"]
     # Otwarta próba ma własną odmowę (stan nierozstrzygnięty); zamknięta próba odmawia poniżej.
     odmow_gdy_otwarta(conn, faktura_id, wiersz["numer"])
-    proby = conn.execute(
-        "SELECT COUNT(*) FROM proba_wysylki_ksef WHERE faktura_id = ?", (faktura_id,)
-    ).fetchone()[0]
-    if proby:
-        raise KsefError(
-            f"Faktura {wiersz['numer']} ma już próbę wysyłki do KSeF (zapisane środowisko: {zapisane!r}), "
-            "więc środowiska nie zmienia się ani z potwierdzeniem, ani bez. Próba mogła już dojść do KSeF "
-            "w zapisanym środowisku. Sprawdź ją poleceniem `ksef proby` albo `ksef rozstrzygnij`.",
-            kod="ksef.srodowisko_po_probie")
     if zapisane == srodowisko:
         return srodowisko
+    srodowiska_prob = {
+        proba["srodowisko"]
+        for proba in conn.execute(
+            "SELECT DISTINCT srodowisko FROM proba_wysylki_ksef WHERE faktura_id = ?", (faktura_id,)
+        )
+    }
+    # Wiersz bez środowiska, który ma już zakończoną próbę, wolno uzupełnić tylko środowiskiem tej próby.
+    # Bez tego wyjątku dosyłka pomijałaby go zawsze, a żadne polecenie by go nie odblokowało.
+    if srodowiska_prob and (zapisane is not None or srodowiska_prob != {srodowisko}):
+        raise KsefError(
+            f"Faktura {wiersz['numer']} ma już próbę wysyłki do KSeF (środowisko próby: "
+            f"{', '.join(sorted(srodowiska_prob))}, zapisane przy fakturze: {zapisane or 'brak'}), więc środowiska "
+            f"{srodowisko} nie zapisuje się ani z potwierdzeniem, ani bez. Próba mogła już dojść do KSeF. "
+            "Próby pokazuje `ksef proby`.",
+            kod="ksef.srodowisko_po_probie")
     if zapisane is not None and not potwierdzono_zmiane:
         raise KsefError(
             f"Faktura {wiersz['numer']} ma zapisane środowisko {zapisane!r}. Zmiana na {srodowisko!r} "

@@ -135,9 +135,8 @@ python -m eliczydlo ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadni
   własny, `P_2` w FA(3), czyli `faktura_sprzedazy.numer`) plus `seller.nip`, gdy KSeF go zwraca.
   Uznanie za doszłą wymaga też zgodnego skrótu: pole `invoiceHash` z metadanych (base64 SHA-256, to samo
   kodowanie co w żądaniu wysyłki) musi być równe skrótowi naszego XML. Brak pola, brak pliku XML albo
-  niezgodność daje `nierozstrzygniete` z numerem KSeF do ręcznego sprawdzenia. Nazwy pola w odpowiedzi
-  metadanych repozytorium nie potwierdza (w repo występuje tylko w żądaniu wysyłki): gdyby KSeF podawał
-  inaczej, każde rozstrzygnięcie kończy się `nierozstrzygniete`, a nie „doszła”.
+  niezgodność daje `nierozstrzygniete` z numerem KSeF do ręcznego sprawdzenia. Pole opisuje schemat
+  `InvoiceMetadata` w opisie API KSeF.
   Trzy wyniki: **doszła** (zamyka próbę, ustawia `status='przyjeta'` i `nr_ksef` w jednej
   transakcji, uzupełnia kolumnę 3 KPIR), **nie doszła** (zamyka próbę jako `blad` — faktura
   odblokowana do ponownej wysyłki), **nierozstrzygnięte** (NIC nie zapisuje).

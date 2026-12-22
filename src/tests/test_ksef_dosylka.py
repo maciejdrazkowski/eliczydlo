@@ -907,6 +907,27 @@ def test_zmiana_srodowiska_po_zamknietej_probie_odmawia_nawet_z_potwierdzeniem(c
     ).fetchone()[0] == "test"
 
 
+def test_brak_srodowiska_po_zamknietej_probie_uzupelnia_sie_srodowiskiem_proby(conn, cfg):
+    """Faktura offline bez zapisanego środowiska ma zamkniętą próbę w 'test'. 'prod' jest odmową, bo próba poszła
+    gdzie indziej, a 'test' się zapisuje: bez tego dosyłka pomijałaby tę fakturę zawsze."""
+    faktura_id = _offline_bez_srodowiska(conn, cfg)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    with transakcja(conn):
+        proba = ksef_proba.otworz_probe(conn, faktura_id, numer, "test")
+        conn.execute(
+            "UPDATE proba_wysylki_ksef SET zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), wynik = 'blad' WHERE id = ?",
+            (proba,),
+        )
+    with pytest.raises(KsefError) as blad:
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod", potwierdzono_zmiane=True)
+    assert blad.value.kod == "ksef.srodowisko_po_probie"
+
+    assert ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "test") == "test"
+    assert conn.execute(
+        "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] == "test"
+
+
 def test_ustaw_srodowisko_offline_odmawia_bez_statusu_offline_i_zlego_srodowiska(conn, cfg):
     faktura_id = _offline_bez_srodowiska(conn, cfg)
     with pytest.raises(KsefError, match="musi być test albo prod"):
