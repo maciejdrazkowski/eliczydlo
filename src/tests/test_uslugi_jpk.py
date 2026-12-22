@@ -1628,6 +1628,25 @@ def test_dopytanie_w_toku_zostawia_probe_otwarta(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
 
 
+def test_dopytanie_300_zostawia_probe_otwarta_bez_wiersza_odrzucone(tmp_path, conn, kontekst):
+    """Status 300 (nieprawidłowy numer referencyjny) nie jest odmową deklaracji (uwaga C033#5):
+    próba zostaje nierozstrzygnięta, bez `wynik` i bez wiersza 'odrzucone' w rejestrze złożeń."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wstaw_probe_v7m(conn, "REF-DOPYTANIE")
+    klient = _klient_statusu(
+        httpx.Response(400, json={"Code": 300, "Description": "Nieprawidłowy numer referencyjny", "Details": "", "Upo": ""})
+    )
+
+    with pytest.raises(TimeoutError, match="Status 300"):
+        uslugi_jpk.dopytaj_status_probe(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [
+        (None, 0)
+    ]
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
 def test_dopytanie_bez_numeru_odmawia_bez_pytania_bramki(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")

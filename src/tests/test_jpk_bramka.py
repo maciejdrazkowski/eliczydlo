@@ -264,13 +264,19 @@ def test_status_odmowa_urzedu_jest_bramka_jpk_error_z_opisem(tmp_path):
     assert blad.value.kod == "jpk.bramka.odrzucenie"
 
 
-def test_status_nieznany_numer_300_to_odmowa(tmp_path):
+def test_status_nieznany_numer_300_nie_zamyka_proby(tmp_path):
+    """Status 300 (nieprawidłowy numer referencyjny) dotyczy zapytania, nie decyzji o deklaracji
+    (specyfikacja MF 5.2.0). Budżet prób, potem `TimeoutError` z numerem, nie `jpk.bramka.odrzucenie`,
+    które zamkniełoby próbę. Oczekiwane: 3 kroki sesji + 3 pytania o Status = 6 żądań."""
     atrapa = AtrapaBramki(
         statusy=[httpx.Response(400, json={"Code": 300, "Description": "Nieprawidłowy numer referencyjny", "Details": "", "Upo": ""})]
     )
 
-    with pytest.raises(VatJpkError, match="300"):
-        _wyslij(tmp_path, atrapa)
+    with pytest.raises(TimeoutError, match=_REF) as blad:
+        _wyslij(tmp_path, atrapa, proby_pollingu=3)
+
+    assert "Status 300" in str(blad.value)
+    assert len(atrapa.metody_i_sciezki()) == 6
 
 
 def test_http_400_bez_kodu_w_json_to_odmowa_ostateczna(tmp_path):
@@ -669,10 +675,6 @@ def test_sprawdz_status_przyjecie_niesie_upo():
     ("odpowiedz", "kod"),
     [
         (
-            httpx.Response(400, json={"Code": 300, "Description": "Nieznany numer", "Details": "", "Upo": ""}),
-            "jpk.bramka.odrzucenie",
-        ),
-        (
             httpx.Response(200, json={"Code": 400, "Description": "Błąd walidacji", "Details": "P_14", "Upo": ""}),
             "jpk.bramka.odrzucenie",
         ),
@@ -692,6 +694,13 @@ def test_sprawdz_status_w_toku_to_wynik_nierozstrzygniety():
     klient = _klient_statusu(httpx.Response(200, json={"Code": 120, "Description": "Weryfikacja", "Details": "", "Upo": ""}))
 
     with pytest.raises(TimeoutError, match="wciąż przetwarza"):
+        bramka.sprawdz_status(_BASE_URL, _REF, client=klient)
+
+
+def test_sprawdz_status_300_to_wynik_nierozstrzygniety():
+    klient = _klient_statusu(httpx.Response(400, json={"Code": 300, "Description": "Nieprawidłowy numer referencyjny", "Details": "", "Upo": ""}))
+
+    with pytest.raises(TimeoutError, match="Status 300"):
         bramka.sprawdz_status(_BASE_URL, _REF, client=klient)
 
 

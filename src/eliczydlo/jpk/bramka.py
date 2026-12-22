@@ -18,7 +18,8 @@ integratorów):
    referencyjnym sesji; bez tego bramka traktuje sesję jako porzuconą.
 4. ``GET {base_url}/api/Storage/Status/{numer}`` w pętli do wyniku
    ostatecznego: kody 100-199 to przetwarzanie w toku, 200 oznacza
-   przyjęcie i UPO w polu ``Upo``, 300 to nieznany numer, 4xx to odmowa.
+   przyjęcie i UPO w polu ``Upo``, 300 to nieprawidłowy numer referencyjny (dotyczy zapytania, nie deklaracji, więc
+   wynik pozostaje nierozstrzygnięty), 4xx to odmowa.
    Status potrafi przyjść z HTTP 400 (kody w JSON), więc JSON jest
    czytany niezależnie od kodu HTTP; odpowiedzi 5xx trafiają w ten sam
    budżet prób co przetwarzanie w toku.
@@ -488,7 +489,10 @@ def _ocen_status(kod: int, opis: str, details: str) -> bool:
             + f" {_WSKAZOWKA_DUPLIKATU}",
             kod=KOD_DUPLIKAT,
         )
-    if kod >= _KOD_NIEZNANY_NUMER or kod >= 400:
+    if kod == _KOD_NIEZNANY_NUMER:
+        # 300 dotyczy numeru w zapytaniu, nie decyzji o deklaracji: próba zostaje otwarta.
+        return False
+    if 400 <= kod < 500:
         raise VatJpkError(
             f"Bramka e-Dokumenty zakończyła przetwarzanie "
             f"deklaracji odmownie (Status {kod}: {opis})."
@@ -496,6 +500,20 @@ def _ocen_status(kod: int, opis: str, details: str) -> bool:
             kod=KOD_ODRZUCENIE,
         )
     return False
+
+
+def _nierozstrzygniete(numer: str, kod: int, opis: str, *, budzet: str = "") -> TimeoutError:
+    """Wynik nierozstrzygnięty: bramka nie przyjęła ani nie odrzuciła deklaracji (1xx w toku, 300).
+    To `TimeoutError`, nie `VatJpkError`, więc `uslugi.jpk` zostawia próbę otwartą."""
+    stan = (
+        "wciąż przetwarza deklarację"
+        if _PRZETWARZANE_OD <= kod <= _PRZETWARZANE_DO
+        else "nie rozstrzygnęła deklaracji"
+    )
+    return TimeoutError(
+        f"Bramka {stan} (numer {numer}, Status {kod}: {opis}){budzet} — wynik pozostaje "
+        "nierozstrzygnięty. Dopytaj ponownie tym samym numerem referencyjnym."
+    )
 
 
 def sprawdz_status(
@@ -508,7 +526,7 @@ def sprawdz_status(
     o próbę, której wyniku program nie zapisał (zerwane połączenie, wyczerpany budżet).
 
     Kody interpretuje `_ocen_status`, tak jak `wyslij`: przyjęcie (200) daje wynik z UPO,
-    duplikat i odmowa to wyjątki z kodami `KOD_DUPLIKAT` i `KOD_ODRZUCENIE`. Kod w toku, odpowiedź
+    duplikat i odmowa to wyjątki z kodami `KOD_DUPLIKAT` i `KOD_ODRZUCENIE`. Kod w toku, 300, odpowiedź
     bez czytelnego statusu i błąd transportu to `TimeoutError`: wynik nadal jest nierozstrzygnięty."""
     wlasny_klient = client is None
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
@@ -524,10 +542,7 @@ def sprawdz_status(
         )
     kod, opis, details, upo = wynik
     if not _ocen_status(kod, opis, details):
-        raise TimeoutError(
-            f"Bramka wciąż przetwarza deklarację (numer {numer_referencyjny}, Status {kod}: {opis}) "
-            "— wynik pozostaje nierozstrzygnięty. Dopytaj ponownie tym samym numerem."
-        )
+        raise _nierozstrzygniete(numer_referencyjny, kod, opis)
     return WynikWysylkiJPK(
         numer_referencyjny=numer_referencyjny,
         status_kod=kod,
@@ -546,29 +561,29 @@ def _czekaj_na_status(
 ) -> tuple[int, str, str, str | None]:
     """Krok 4: polling do wyniku ostatecznego albo wyczerpania budżetu.
 
-    Odmowa urzędu (kod 300 albo 4xx) to `VatJpkError` (kod `jpk.bramka.odrzucenie`)
+    Odmowa urzędu (kod 4xx) to `VatJpkError` (kod `jpk.bramka.odrzucenie`)
     z opisem i szczegółami urzędu. Duplikat (Status 407 i 411) to `KOD_DUPLIKAT`, nie odmowa.
     Wyczerpany budżet to `TimeoutError`: wynik
     pozostaje NIEZNANY (deklaracja może być wciąż przetwarzana albo
     przyjęta), więc próba po stronie programu zostaje nierozstrzygnięta
     zamiast udawać odmowę — numer referencyjny pozwala dopytać ponownie."""
-    widziano_w_toku = False
+    ostatni: tuple[int, str] | None = None
     for próba in range(max(1, proby)):
         wynik = _status(http, base_url, numer_referencyjny)
         if wynik is not None:
             kod, opis, details, _upo = wynik
             if _ocen_status(kod, opis, details):
                 return wynik
-            widziano_w_toku = True
+            ostatni = (kod, opis)
         if próba < proby - 1 and odstep_s > 0:
             time.sleep(odstep_s)
-    if widziano_w_toku:
-        raise TimeoutError(
-            f"Bramka wciąż przetwarza deklarację (numer "
-            f"{numer_referencyjny}) po {proby} odpytaniach co {odstep_s:g} s "
-            "— budżet oczekiwania wyczerpany, wynik pozostaje "
-            "nierozstrzygnięty. Status dopytuje się tym samym numerem "
-            "referencyjnym."
+    if ostatni is not None:
+        kod, opis = ostatni
+        raise _nierozstrzygniete(
+            numer_referencyjny,
+            kod,
+            opis,
+            budzet=f" po {proby} odpytaniach co {odstep_s:g} s, budżet oczekiwania wyczerpany",
         )
     raise TimeoutError(
         f"Bramka nie zwróciła czytelnego statusu deklaracji "
