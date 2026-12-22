@@ -29,9 +29,12 @@ def liczba_dziennika(ustawienia: Any, operacja: str) -> int:
 
 
 def token_formularza(html: str, akcja: str) -> str:
-    """Token operacji z formularza o danym `action` na stronie."""
+    """Token operacji z formularza o danym `action`. Szukanie kończy się na jego `</form>`: token
+    z następnego formularza na stronie nie należy do tego przycisku, a bez tego domknięcia test
+    przechodzi mimo usuniętego pola."""
     poczatek = html.index(f'action="{akcja}"')
-    trafienie = re.search(r'name="token_operacji" value="([^"]+)"', html[poczatek:])
+    koniec = html.index("</form>", poczatek)
+    trafienie = re.search(r'name="token_operacji" value="([^"]+)"', html[poczatek:koniec])
     assert trafienie, f"formularz {akcja} bez token_operacji"
     return trafienie.group(1)
 
