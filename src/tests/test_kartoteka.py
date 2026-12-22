@@ -248,6 +248,11 @@ def test_szablon_odmawia_zlego_trybu_cyklu_terminu_i_gtu(conn):
         _szablon(conn, gtu="01,99")
 
 
+def test_szablon_regula_okresu_bez_uslugi_okresowej_to_odmowa_z_obiema_podstawami(conn):
+    with pytest.raises(ValueError, match="art. 19a ust. 3 i 4 albo ust. 5 pkt 4"):
+        _szablon(conn, okres_regula="miesiac_sprzedazy")
+
+
 def test_szablon_gtu_normalizuje_kody_a_tp_i_budowlana_ida_do_szablonu(conn):
     sz_id = _szablon(conn, gtu="12,01", tp=True, usluga_budowlana=True)
     szablon = fak_kartoteka.szablon_po_id(conn, sz_id)

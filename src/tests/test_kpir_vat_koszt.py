@@ -382,7 +382,7 @@ def test_zakup_spoza_ksef_zwykly_tor_odmawia(conn, cfg):
     f = _faktura(conn, nr="POZA-KSEF/X/2", netto="1000.00", vat="230.00", zrodlo="poza_ksef")
     conn.execute("UPDATE faktura_zakupu SET netto_pln = '1000.00' WHERE id = ?", (f,))
     conn.commit()
-    with pytest.raises(NieprawidloweDaneError, match="zakup-zagraniczny") as blad:
+    with pytest.raises(NieprawidloweDaneError, match="kpir zaksieguj zakup-zagraniczny") as blad:
         _ksieguj(conn, cfg, f, odliczenie="brak")
     assert blad.value.kod == "kpir.zakup_spoza_ksef_inna_droga"
     assert conn.execute(

@@ -1060,7 +1060,7 @@ def zaksieguj_zakup_i_eksportuj(
         # import usług, który wpisuje też stronę zakupową rejestru.
         if wiersz_faktury[1] == "poza_ksef":
             raise NieprawidloweDaneError(
-                "Faktura spoza KSeF księguje się poleceniem `kpir zaksięguj zakup-zagraniczny`, "
+                "Faktura spoza KSeF księguje się poleceniem `kpir zaksieguj zakup-zagraniczny`, "
                 "które zapisuje VAT importu w rejestrze. Ten tor nie zna tego VAT.",
                 kod="kpir.zakup_spoza_ksef_inna_droga",
             )

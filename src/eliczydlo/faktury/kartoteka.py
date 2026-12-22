@@ -603,7 +603,7 @@ def dodaj_szablon(
         )
     if okres_regula is not None and not (usluga_art19a_5pkt4 or usluga_art19a_ust3_4):
         raise NieprawidloweDaneError(
-            "Reguła okresu dotyczy wyłącznie usługi z art. 19a ust. 5 pkt 4 ustawy o VAT.",
+            "Reguła okresu dotyczy wyłącznie usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4 ustawy o VAT.",
             kod="kartoteka.zle_dane",
         )
     pozycje_tekst = _pozycje_szablonu_do_tekstu(pozycje)
