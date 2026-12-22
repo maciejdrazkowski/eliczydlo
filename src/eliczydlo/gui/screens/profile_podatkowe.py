@@ -810,6 +810,7 @@ class EkranProfilePodatkowe(QWidget):
             _POL_POSTEPOWANIE,
             _POL_ZAKONCZ_POSTEPOWANIE,
             _POL_DORECZENIE_POSTEPOWANIA,
+            _POL_PODMIOT_POWIAZANY,
         ):
             self._ustaw_zajety(False)
             self._pokaz()

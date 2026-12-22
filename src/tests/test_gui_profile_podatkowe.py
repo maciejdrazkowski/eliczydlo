@@ -30,6 +30,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.profile_podatkowe import (
     _POL_DANE,
     _POL_METODA,
+    _POL_PODMIOT_POWIAZANY,
     _POL_PODSTAWA,
     EkranProfilePodatkowe,
     _ProfilDialog,
@@ -925,6 +926,35 @@ def test_okno_wpisuje_doreczenie_119g_tylko_dla_wpisu_bez_daty(qtbot, watek_goto
     conn = db.polacz(sciezka_bazy)
     assert [w.data_doreczenia for w in uslugi_postepowania.lista(conn)] == [date(2027, 3, 10)]
     conn.close()
+
+
+def test_podmiot_powiazany_zdejmuje_zaslone_po_zapisie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Po udanym zapisie „Podmiot powiązany kontrahenta” zasłona „Wczytywanie danych…” ma zniknąć, a przycisk
+    wrócić do użycia. Bez tego `_wynik_gotowy` nie ma gałęzi dla tego polecenia i ekran zostaje zablokowany.
+
+    MUTACJA-DOWOD: usunięcie `_POL_PODMIOT_POWIAZANY` z krotki w `_wynik_gotowy` zostawia zasłonę widoczną
+    i przycisk wyłączony."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    monkeypatch.setattr(QInputDialog, "getText", lambda *args, **kwargs: ("PL1234567890", True))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(b for b in self.buttons() if b.text() == "Tak"),
+    )
+    with pomost_zadan.czekaj_na(qtbot, _POL_PODMIOT_POWIAZANY, _POL_DANE):
+        ekran._przycisk_podmiot_powiazany.click()
+
+    assert not ekran._zaslona.isVisibleTo(ekran)
+    assert ekran._przycisk_podmiot_powiazany.isEnabled()
 
 
 def test_odmowa_podstawy_zaliczek_zdejmuje_zaslone(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
