@@ -868,11 +868,7 @@ def generuj_v7k(
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
-            # Plik za miesiąc, który nie jest ostatnim miesiącem kwartału, niesie ewidencję tylko tego miesiąca,
-            # więc odmowy z pozostałych miesięcy do niego nie należą. Deklaracja za ostatni miesiąc liczy cały kwartał.
-            lambda wynik: (
-                wynik.dane.kwartal_dane.odmowy_pozycji if wynik.dane.z_deklaracja else wynik.dane.miesiac.odmowy_pozycji
-            ),
+            lambda wynik: wynik.dane.odmowy_pliku,
             "JPK_V7K",
         )
 

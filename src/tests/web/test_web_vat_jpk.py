@@ -1107,6 +1107,7 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
     kwartału, więc odmowa zostaje na stronie razem z linkiem do zapisanego pliku."""
     from types import SimpleNamespace
 
+    from eliczydlo.jpk.dane import DaneKwartaluV7K
     from eliczydlo.klienci import polecenia as polecenia_klienta
 
     katalog = ustawienia.cfg.sciezka("biezace")
@@ -1119,7 +1120,9 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
         "generuj_jpk_v7k",
         lambda *_a, **_k: SimpleNamespace(
             sciezka_xml=plik,
-            dane=SimpleNamespace(
+            dane=DaneKwartaluV7K(
+                okres=okres,
+                kwartal=3,
                 z_deklaracja=z_deklaracja,
                 miesiac=SimpleNamespace(odmowy_pozycji=()),
                 kwartal_dane=SimpleNamespace(odmowy_pozycji=(odmowa_sierpnia,)),
