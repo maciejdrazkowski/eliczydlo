@@ -2020,6 +2020,31 @@ def test_ryczalt_miesieczny_bez_wplat_daje_zaliczke_i_skladke_za_kazdy_miesiac(c
     assert [n for n in wynik.nie_sprawdzono if n.obowiazek in (OB_ZALICZKA_RYCZALTU, OB_SKLADKA)] == []
 
 
+def test_zawieszony_miesiac_z_przychodem_ryczaltu_idzie_do_nie_sprawdzono(conn, tmp_path):
+    # Art. 21 ust. 1d i 1g ustawy o ryczałcie. Lipiec–grudzień 2026 po 1 000 zł przychodu, sierpień zawieszony w całości.
+    # Za sierpień zaliczki nie ma, ale przychód 1 000 zł ma wpłatę po wznowieniu. Program tej kwoty nie liczy i nie zgaduje
+    # terminu wznowienia, więc zgłasza sierpień w nie_sprawdzono. Pozostałe miesiące mają zaliczkę jak zwykle.
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(_cfg(tmp_path), conn, range(7, 13))
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-08-01", "2026-08-31", "wniosek testowy"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=DZIS_RYCZALT)
+
+    assert [z.okres for z in wynik.pozycje if z.obowiazek == OB_ZALICZKA_RYCZALTU] == [
+        "2026-07",
+        "2026-09",
+        "2026-10",
+        "2026-11",
+        "2026-12",
+    ]
+    zawieszone = [n for n in wynik.nie_sprawdzono if n.obowiazek == OB_ZALICZKA_RYCZALTU]
+    assert [n.okres for n in zawieszone] == ["2026-08"]
+    assert "art. 21 ust. 1g" in zawieszone[0].powod
+
+
 def test_ryczalt_kwartalny_bez_wplaty_daje_jedna_zaliczke_za_kwartal(conn, tmp_path):
     # Lipiec, sierpień i wrzesień 2026 po 1 000 zł: 3 × 170 zł = 510 zł za III kwartał, jedna pozycja z terminem
     # 20.10.2026. Lipiec i sierpień nie mają pozycji zaliczki (art. 21 ust. 1a), składka zostaje miesięczna.

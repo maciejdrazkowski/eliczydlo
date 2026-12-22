@@ -1485,6 +1485,18 @@ def zaleglosci(
             # Dopłata z zeznania to różnica między podatkiem z zeznania a wpłatami (art. 45 ust. 4 pkt 1
             # ustawy o PIT). Wpłaty zaliczek roku do dziś i dopłata zdejmują najstarsze transze; reszta to zaległość.
             doplata = _wplacono(conn, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA, f"{rok_zaliczek}-12")
+            # Bez pliku zeznania program nie zna podatku z niego: dopłata mogła pokryć cały podatek, więc mówi to wprost.
+            plik_zeznania = (
+                zeznanie_plik.zobowiazanie_zlozonego(conn, rodzaj=_ZEZNANIE_Z_PODATKIEM[forma_roku], rok=rok_zaliczek)
+                if forma_roku in _ZEZNANIE_Z_PODATKIEM
+                else None
+            )
+            brak_pliku_zeznania = (
+                " Program nie zna podatku z tego zeznania (nie ma w rejestrze pliku, który złożono). Jeśli "
+                "dopłata pokryła cały podatek z zeznania, tej kwoty nie wpłacaj: zostały tylko odsetki."
+                if doplata > 0 and plik_zeznania is None
+                else ""
+            )
             przyrosty = transze_zaliczek.get(rok_zaliczek, [])
             # Nazwa wg miesiąca z przekroczonym progiem; bez niego wg grudnia roku (tylko do nazwy odsetek).
             obowiazek = _nazwa_zaliczki(conn, pierwszy[0] if pierwszy is not None else f"{rok_zaliczek}-12", start)
@@ -1511,7 +1523,7 @@ def zaleglosci(
                 )
                 dopisek_doplaty = (
                     f" Dopłata z zeznania pokryła {formatuj_kwote(doplata)} zł." if doplata > 0 else ""
-                )
+                ) + brak_pliku_zeznania
                 termin_tekst = termin_pozycji.data.strftime("%d.%m.%Y")
                 # Bez złożonego zeznania program nie zna podatku rocznego, więc odsetek od niego nie liczy: tylko od zaliczki.
                 zdanie_bez_zeznania = (
@@ -1612,7 +1624,7 @@ def zaleglosci(
                             f"{obowiazek} za {okres_pozycji}: odsetki od zaliczek niezapłaconych w terminie, liczone "
                             f"do {odsetki_do_zeznania:%d.%m.%Y}: dnia złożenia zeznania (przed 15 lutego liczy się od "
                             f"15 lutego, art. 45 ust. 1 ustawy o PIT) albo ostatniego dnia jego terminu, co wcześniej "
-                            f"(art. 53a § 1 OP).{dopisek}"
+                            f"(art. 53a § 1 OP).{dopisek}{brak_pliku_zeznania}"
                         ),
                     )
                 )
