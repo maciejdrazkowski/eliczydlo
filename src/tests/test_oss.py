@@ -979,13 +979,13 @@ def test_dekret_faktury_oss_ksieguje_podatek_panstwa_na_osobnym_koncie():
         dekretacja.KwotyDokumentu(
             netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
         ),
-        nip="5260250274",
+        nip="1111111111",
     )
     # Ręcznie: brutto 172,50 na należność kontrahenta (200 z NIP-em), netto 150,00 na 700, podatek państwa
     # 22,50 na 220 (rozrachunki publicznoprawne), nie na 225 (ZUS). Zerowy VAT krajowy wypada. Bez konta podatek
     # państwa mógłby pójść na 221 i test by przeszedł.
     assert [(p.konto_numer, p.strona, p.kwota) for p in pozycje] == [
-        ("200.5260250274", "Wn", Decimal("172.50")),
+        ("200.1111111111", "Wn", Decimal("172.50")),
         ("700", "Ma", Decimal("150.00")),
         ("220", "Ma", Decimal("22.50")),
     ]

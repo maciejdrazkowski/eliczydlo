@@ -237,7 +237,7 @@ def test_zapis_decyzji_wpisuje_polecenie_zrodlo_i_powod_do_dziennika(jdg):
 
 def test_zapis_decyzji_odmawia_bazy_innego_podmiotu(jdg):
     cfg, conn = jdg
-    obcy_nip = "5260250274"
+    obcy_nip = "1111111111"
 
     with pytest.raises(BazaError):
         uslugi_pl.zapisz_decyzje(

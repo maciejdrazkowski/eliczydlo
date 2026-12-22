@@ -1087,8 +1087,8 @@ def test_nip_kontrahenta_spoza_wzorca_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_nip_kontrahenta_zly")
 
 
-KONTRAHENT_NIP = "5260250274"
-NR_KSEF = "5260250274-20260305-AB12CD-34EF56-7F"
+KONTRAHENT_NIP = "1111111111"
+NR_KSEF = "1111111111-20260305-AB12CD-34EF56-7F"
 
 
 def _dokument_faktury(conn, nr_ksef: str | None) -> int:
@@ -1118,7 +1118,7 @@ def _dekret_z_faktury(conn, dokument_id: int) -> None:
 
 
 def test_dekret_z_faktury_niesie_nip_numer_ksef_i_daty_do_pliku(spolka_jpk):
-    # Policzone RĘCZNIE z faktury i dekretu: D_3 i T_1 = NIP kontrahenta 5260250274, D_4 = FS/2026/7,
+    # Policzone RĘCZNIE z faktury i dekretu: D_3 i T_1 = NIP kontrahenta 1111111111, D_4 = FS/2026/7,
     # D_5 = Faktura, D_6 (data operacji) = 2026-03-10, D_7 (data dokumentu) = 2026-03-05, D_11 = 123,00 zł,
     # D_12 = numer KSeF z faktury. Daty różne, więc zamiana D_6 z D_7 wychodzi na jaw.
     cfg, conn, okres_id = spolka_jpk
