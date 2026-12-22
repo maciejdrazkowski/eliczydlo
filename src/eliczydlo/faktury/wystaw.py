@@ -503,6 +503,14 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
         if zdanie is not None:
             raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
         return False
+    niekasowe = sorted({p.stawka_vat for p in probe.pozycje} - set(podatki_vat_kasowy.STAWKI_KASOWE))
+    if niekasowe:
+        raise FakturyError(
+            "Faktury nie wystawiono. Metoda kasowa rozlicza stawki 23, 8, 5, 0 i zw, a na fakturze jest "
+            f"{', '.join(niekasowe)}: program takiej faktury na metodzie kasowej nie rozlicza (art. 21 ust. 1 "
+            "ustawy o VAT), więc jej nie wystawia.",
+            kod="faktury.metoda_kasowa_stawka",
+        )
     try:
         podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dzien)
     except PodatkiError as blad:
