@@ -551,6 +551,29 @@ def _zwolnij_roznice_poznej_wyplaty(conn: sqlite3.Connection, dekret_id: int) ->
         )
 
 
+def _odmow_gdy_roznica_kursowa_zaplaty(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Dekret różnicy kursowej przy zapłacie w walucie stornuje się razem z tą zapłatą, nie osobno.
+
+    Wiąże je `dekret_roznicy_zaplaty` (migracja 0437). Osobne storno różnicy zostawiłoby zapłatę bez jej
+    różnicy, a ponowne domknięcie wyciągu księgowałoby różnicę drugi raz. Różnicę wolno stornować dopiero,
+    gdy jej zapłata jest już stornowana, a `dekretacja.stornuj_dekret` robi to w tej kolejności.
+    """
+    wiersz = conn.execute(
+        "SELECT r.dekret_zaplaty_id, d.status FROM dekret_roznicy_zaplaty AS r "
+        "JOIN dekret AS d ON d.id = r.dekret_zaplaty_id WHERE r.dekret_roznicy_id = ?",
+        (dekret_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[1] == "stornowany":
+        return
+    zaplata_id = int(wiersz[0])
+    raise KsiegiError(
+        f"Dekret {dekret_id} jest różnicą kursową zapłaty dekretem {zaplata_id}. Stornuje się go razem z zapłatą, "
+        f"nie osobno: stornuj dekret {zaplata_id} (`ksiegi dekret storno --dekret {zaplata_id} "
+        "--data-ksiegowania RRRR-MM-DD`). Dekret NIE został stornowany.",
+        kod="ksiegi.roznica_kursowa_osobno",
+    )
+
+
 def _odepnij_liste_plac(conn: sqlite3.Connection, dekret_id: int) -> None:
     """Storno dekretu listy płac odpina ten dekret od listy, w tej samej transakcji.
 
@@ -719,6 +742,7 @@ def stornuj_czerwonym(
                 "poprawia się przez ponowne zaksięgowanie dokumentu.", kod="ksiegi.storno_storna"
             )
 
+        _odmow_gdy_roznica_kursowa_zaplaty(conn, dekret_id)
         _odmow_gdy_roznica_poznej_wyplaty_zamknieta(conn, dekret_id)
 
         pierwotne = pozycje_dekretu(conn, dekret_id)

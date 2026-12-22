@@ -427,13 +427,50 @@ def stornuj_dekret(
             "nie cofnęłoby rozliczenia zaliczki ani rozrachunków z nim związanych. Dekret NIE został stornowany.",
             kod="ksiegi.zaliczka_storno_odmowa",
         )
+    opis_storna = opis
+    if _zaplata_waluty_bez_roznicy(conn, dekret_id):
+        opis_storna = f"{opis}. {_OSTRZEZENIE_ZAPLATY_BEZ_ROZNICY}"
     with operacja(conn, kontekst):
         return ksiegi_dekretacja.stornuj_dekret(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,
-            opis=opis,
+            opis=opis_storna,
         )
+
+
+#: Zdanie w opisie storna zapłaty w walucie, która nie ma wiązania z dekretem różnicy (zapłaty sprzed migracji 0437).
+_OSTRZEZENIE_ZAPLATY_BEZ_ROZNICY = (
+    "Zapłata zobowiązania w walucie nie ma zapisanego dekretu różnicy kursowej (zapłaty zaksięgowane przed tą "
+    "zmianą nie mają powiązania). Jeżeli przy niej zaksięgowano różnicę, jej dekret trzeba stornować osobno; "
+    "program nie wskazuje go po kwocie."
+)
+
+
+def _zaplata_waluty_bez_roznicy(conn: sqlite3.Connection, dekret_id: int) -> bool:
+    """Czy dekret jest zapłatą zobowiązania w walucie bez wiązania z dekretem różnicy kursowej.
+
+    Zapłata zdejmuje rozrachunek faktury w walucie (`rozliczenie_rozrachunku`). Brak wiersza
+    `dekret_roznicy_zaplaty` nie znaczy, że różnicy nie było: zapłata sprzed migracji 0437 go nie ma."""
+    if conn.execute(
+        "SELECT 1 FROM dekret_roznicy_zaplaty WHERE dekret_zaplaty_id = ?", (dekret_id,)
+    ).fetchone() is not None:
+        return False
+    rozrachunki_ids = [
+        int(wiersz[0])
+        for wiersz in conn.execute(
+            "SELECT DISTINCT rr.rozrachunek_id FROM rozliczenie_rozrachunku AS rr "
+            "JOIN zapis AS z ON z.id = rr.zapis_id WHERE z.dekret_id = ?",
+            (dekret_id,),
+        ).fetchall()
+    ]
+    return any(
+        ksiegi_rozrachunki.waluta_dekretu(
+            conn, ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).dekret_id
+        )
+        is not None
+        for rozrachunek_id in rozrachunki_ids
+    )
 
 
 def zaksieguj_dekret_i_eksportuj(
