@@ -364,7 +364,8 @@ def test_naglowek_kazdej_strony_niesie_tytul_i_stan_zamkniecia(repo, tmp_path, m
 
     dane = _przygotuj(repo)
     stan = wydruk.opis_stanu(dane)
-    tytul = f"{dane.podmiot} — Podatkowa księga przychodów i rozchodów, rok {dane.rok}"
+    # Tytuł z CLI składa `uslugi.kpir.drukuj_ksiege` z nazwy i NIP z configu, nie z podmiotu z `_przygotuj`.
+    tytul = f"Zażółć Gęślą Jaźń, NIP {NIP_TESTOWY} — Podatkowa księga przychodów i rozchodów, rok 2026"
     strony = [t for t in teksty if t.startswith("Strona ")]
     assert len(strony) >= 1
     assert "WYDRUK ROBOCZY" in stan
