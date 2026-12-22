@@ -804,6 +804,7 @@ class EkranPodatki(QWidget):
         router.zarejestruj(_POL_WPLATY_LISTA, self._blad)
         router.zarejestruj(_POL_WPLATA_ZAPISZ, self._blad)
         router.zarejestruj(_POL_WPLATA_USUN, self._blad)
+        router.zarejestruj(_POL_WPLATA_OKRES, self._blad)
         router.zarejestruj(_POL_PLATNOSCI, self._blad)
         router.zarejestruj(_POL_SKLADKA_ZDROWOTNA, self._blad)
         router.zarejestruj(_POL_ZRODLA_REGULY, self._blad)

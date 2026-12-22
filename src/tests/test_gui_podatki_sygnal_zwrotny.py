@@ -36,6 +36,7 @@ from eliczydlo.gui.screens.podatki import (
     _POL_PIT36L,
     _POL_PLATNOSCI,
     _POL_SKLADKA_ZDROWOTNA,
+    _POL_WPLATA_OKRES,
     _POL_WPLATA_USUN,
     _POL_WPLATA_ZAPISZ,
     _POL_WPLATY_LISTA,
@@ -175,6 +176,18 @@ def test_zapisz_i_usun_wplate_tez_wracaja_do_zycia(ekran, okno_z_powloka, okna):
 
     assert okna == []
     assert ekran._przycisk_zapisz_wplate.isEnabled() is True
+
+
+def test_wskazanie_okresu_wplaty_wraca_do_zycia_po_odmowie(ekran):
+    """Odmowa wskazania okresu (np. numer spoza miesiąca wpłaty) idzie przez `RouterBledow` do
+    ekranu, który wysłał polecenie. Bez rejestracji `_POL_WPLATA_OKRES` błąd trafiał do
+    domyślnego odbiorcy, a przycisk „Wskaż okres” zostawał wyłączony do restartu programu.
+    MUTACJA: usuń `router.zarejestruj(_POL_WPLATA_OKRES, ...)` z `EkranPodatki.__init__`."""
+    ekran._przycisk_uzupelnij_okres.setEnabled(False)
+
+    ekran._watek.router_bledow.obsluz(_POL_WPLATA_OKRES, RuntimeError("odmowa okresu"))
+
+    assert ekran._przycisk_uzupelnij_okres.isEnabled() is True
 
 
 def test_pit36l_wraca_do_zycia(ekran, okno_z_powloka, okna, monkeypatch):
