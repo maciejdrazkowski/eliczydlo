@@ -4,6 +4,7 @@ kursy w testach są fikcyjne (test nie zna prawdziwego kursu EBC)."""
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -12,7 +13,7 @@ import pytest
 from eliczydlo.bledy import OssError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.klienci import polecenia
 from eliczydlo.oss import model as oss_model
 from eliczydlo.oss import sprzedaz
@@ -328,6 +329,50 @@ def test_zaliczka_i_rozliczenie_licza_sie_raz_w_progu(cfg_i_baza):
     conn.execute("UPDATE faktura_sprzedazy SET seria = 'ROZ', netto = '15000.00' WHERE id = ?", (roz,))
     conn.commit()
     assert uslugi_oss.stan(conn, date(2027, 3, 31)).suma_biezacy_rok == Decimal("25000")
+
+
+def test_zaliczka_wchodzi_do_progu_udzialem_pozycji_wsto(cfg_i_baza):
+    """Zamówienie: towar WSTO 1 000 zł i usługa poza_oss 45 000 zł, razem 46 000 zł. ZAL na 46 000 zł netto.
+    Do progu wchodzi udział WSTO: 46 000 x 1 000 / 46 000 = 1 000 zł, próg 42 000 zł nieprzekroczony.
+    Bez poprawki liczyłoby się całe netto faktury, 46 000 zł, i próg byłby przekroczony."""
+    cfg, conn = cfg_i_baza
+    zal = _sprzedaz(conn, 1, data="2027-02-10", netto="46000.00", stawka_vat="23", oss_rodzaj="wsto",
+                    stawka_panstwa=None, zrodlo=None)
+    conn.execute("UPDATE faktura_sprzedazy SET seria = 'ZAL', netto = '46000.00' WHERE id = ?", (zal,))
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET cena_netto = '1000.00', wartosc_netto = '1000.00' "
+        "WHERE faktura_id = ?",
+        (zal,),
+    )
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, "
+        "stawka_vat, kwota_vat, wartosc_brutto, oss_rodzaj) "
+        "VALUES (?, 2, 'Usługa', '1', 'szt', '45000.00', '45000.00', '23', '0', '45000.00', 'poza_oss')",
+        (zal,),
+    )
+    conn.commit()
+    stan = uslugi_oss.stan(conn, date(2027, 3, 31))
+    assert stan.suma_biezacy_rok == Decimal("1000")
+    assert not stan.przekroczony
+
+
+def test_zaliczka_z_pozycja_poza_oss_przechodzi_prog_udzialem_wsto(cfg_i_baza):
+    """To samo zamówienie na nowej fakturze ZAL: 56 580 zł brutto przy stawce 23 % to 46 000 zł netto
+    (56 580 x 100 / 123). Udział WSTO to 1 000 zł, więc próg nie jest przekroczony i faktura idzie krajowo.
+    Bez poprawki próg liczyłby 46 000 zł, dostawa wyszłaby za granicę i odmowa `oss.brak_stawki_panstwa`."""
+    cfg, conn = cfg_i_baza
+    pozycje = (
+        PozycjaFaktury(nazwa="Towar", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000"),
+                       stawka_vat="np I", oss=OssPozycja("wsto")),
+        PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("45000"),
+                       stawka_vat="23", oss=OssPozycja("poza_oss")),
+    )
+    zal = dataclasses.replace(
+        _dane(pozycje=pozycje, nabywca_kod="DE", data=date(2027, 2, 10)),
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("56580.00"), stawka="23", data_otrzymania=date(2027, 2, 10)),
+    )
+    assert zal.netto == Decimal("46000.00")
+    sprzedaz.sprawdz_sprzedaz(conn, zal)
 
 
 def test_konsument_z_ue_z_identyfikatorem_nr_id_to_konsument(cfg_i_baza):

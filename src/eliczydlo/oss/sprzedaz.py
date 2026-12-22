@@ -107,12 +107,26 @@ def kurs_ebc_na_koniec(conn: sqlite3.Connection, koniec: date) -> tuple[date, De
     return dzien, kurs
 
 
+def _netto_progowe_zaliczki(netto: Decimal, pozycje: list[tuple[Decimal, bool]]) -> Decimal:
+    """Netto zaliczki albo rozliczenia (ZAL, ROZ) przypadające na pozycje progowe (WSTO, TBE).
+
+    Pozycje tych faktur opisują zamówienie i nie niosą kwot (art. 106f ust. 1 pkt 4), więc kwota faktury
+    dzieli się w udziale wartości pozycji progowych w wartości całego zamówienia. Przy zamówieniu, którego
+    pozycje sumują się do zera, udziału nie ma: wynik to zero, a `sprawdz_sprzedaz` takiej faktury nie przyjmuje.
+    Pozycje: (netto pozycji, czy progowa)."""
+    wszystkie = sum((wartosc for wartosc, _progowa in pozycje), Decimal("0"))
+    if wszystkie == 0:
+        return Decimal("0")
+    progowe = sum((wartosc for wartosc, progowa in pozycje if progowa), Decimal("0"))
+    return zaokr(netto * progowe / wszystkie)
+
+
 def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = None) -> Decimal:
     """Suma netto w złotych sprzedaży WSTO i TBE wystawionej w `rok` (do dnia `do`, jeśli podany).
 
-    Pozycje zamówienia na fakturze zaliczkowej i rozliczeniowej to tylko opis (art. 106f ust. 1 pkt 4), więc
-    z nich liczy się kwota faktury: zaliczka dla ZAL, reszta z sum faktury dla ROZ. Pozycje zamówienia policzyłyby
-    tę samą dostawę dwa razy."""
+    Na fakturze zaliczkowej i rozliczeniowej pozycje zamówienia to tylko opis (art. 106f ust. 1 pkt 4), więc
+    liczy się z nich udział pozycji progowych, a kwotę niesie netto faktury (`_netto_progowe_zaliczki`).
+    Sumowanie pozycji obu faktur policzyłoby tę samą dostawę dwa razy."""
     znaki = ",".join("?" * len(RODZAJE_PROGOWE))
     statusy = ",".join("?" * len(STATUSY_WYSTAWIONE))
     warunki = f"f.status IN ({statusy}) AND substr(f.data_sprzedazy, 1, 4) = ?"
@@ -128,7 +142,7 @@ def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = N
         [*RODZAJE_PROGOWE, *parametry],
     ).fetchall()
     zal_roz = conn.execute(
-        "SELECT f.data_sprzedazy, f.waluta, f.kurs_nbp, f.netto "
+        "SELECT f.id, f.waluta, f.kurs_nbp, f.netto "
         "FROM faktura_sprzedazy AS f "
         "WHERE f.seria IN ('ZAL', 'ROZ') AND EXISTS ("
         "SELECT 1 FROM pozycja_faktury_sprzedazy AS p "
@@ -136,10 +150,18 @@ def _suma_progowa_pln(conn: sqlite3.Connection, rok: int, *, do: date | None = N
         [*RODZAJE_PROGOWE, *parametry],
     ).fetchall()
     suma = Decimal("0")
-    for _data, waluta, kurs, netto in [*fv, *zal_roz]:
-        suma += wartosc_pln(
-            Decimal(netto), waluta, None if kurs is None else Decimal(kurs)
+    for _data, waluta, kurs, netto in fv:
+        suma += wartosc_pln(Decimal(netto), waluta, None if kurs is None else Decimal(kurs))
+    for faktura_id, waluta, kurs, netto in zal_roz:
+        pozycje = conn.execute(
+            "SELECT p.wartosc_netto, p.oss_rodzaj IN "
+            f"({znaki}) FROM pozycja_faktury_sprzedazy AS p WHERE p.faktura_id = ?",
+            [*RODZAJE_PROGOWE, faktura_id],
+        ).fetchall()
+        udzial = _netto_progowe_zaliczki(
+            Decimal(netto), [(Decimal(wartosc), bool(progowa)) for wartosc, progowa in pozycje]
         )
+        suma += wartosc_pln(udzial, waluta, None if kurs is None else Decimal(kurs))
     return suma
 
 
@@ -282,10 +304,20 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
     if not progowe:
         return
     kurs = dane.kurs.kurs if dane.kurs is not None else None
+    zaliczkowa = dane.zaliczka is not None or dane.rozliczone_zaliczki
+    if zaliczkowa:
+        # Jak w `_suma_progowa_pln`: udział pozycji progowych w zamówieniu z netto faktury.
+        zamowienie = [(p.wartosc_netto, p.oss is not None and p.oss.rodzaj in RODZAJE_PROGOWE) for p in dane.pozycje]
+        if sum((wartosc for wartosc, _progowa in zamowienie), Decimal("0")) == 0:
+            raise OssError(
+                "Zaliczka albo rozliczenie z pozycjami WSTO/TBE, których zamówienie ma wartość zero: udziału "
+                "w progu nie da się policzyć. Wpisz kwoty pozycji zamówienia.",
+                kod="oss.zal_bez_wartosci_pozycji",
+            )
+        udzial = _netto_progowe_zaliczki(dane.netto, zamowienie)
     try:
-        if dane.zaliczka is not None or dane.rozliczone_zaliczki:
-            # Jak w `_suma_progowa_pln`: ZAL i ROZ liczy się kwotą faktury, nie pozycjami zamówienia.
-            wartosc = wartosc_pln(dane.netto, dane.waluta, kurs)
+        if zaliczkowa:
+            wartosc = wartosc_pln(udzial, dane.waluta, kurs)
         else:
             wartosc = sum(
                 (wartosc_pln(p.wartosc_netto, dane.waluta, kurs) for _n, p, _o in progowe),
