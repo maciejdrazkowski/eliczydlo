@@ -249,6 +249,9 @@ def _z_dysku(sciezka_bazy, odczyt):
 def _wypelnij_pierwsza_pozycje(dialog: KreatorFakturyDialog, nazwa: str, cena_netto: str) -> None:
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_NAZWA).setText(nazwa)
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).setText(cena_netto)
+    # Stawka nie ma wartości startowej (program nie zgaduje stawki, która trafia do KSeF), więc test
+    # ją wpisuje. `zw` to wybór zgodny z `zwolniony_113`, którego używają wszystkie te ścieżki.
+    dialog._tabela_pozycji.cellWidget(0, kreator_modul._INDEKS_STAWKA).setCurrentText("zw")
 
 def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
     """`EkranFakturySprzedazy.odswiez` zleca DWA niezależne zadania
@@ -387,7 +390,9 @@ def test_potwierdzenie_offline24_mowi_o_trybie_nie_o_natychmiastowej_wysylce(qtb
     tekst_offline = "\n".join(w.text() for w in offline.findChildren(QLabel))
     assert "Kwota brutto: 1000,00 EUR" in tekst_offline
     assert "Tryb: offline24" in tekst_offline
-    assert "idzie do KSeF od razu" not in tekst_offline
+    # Przeczenie "nie idzie do KSeF od razu" zawiera podciąg "idzie do KSeF od razu", więc asercja patrzy na zdanie twierdzące.
+    assert "faktura nie idzie do KSeF od razu" in tekst_offline
+    assert "faktura idzie do KSeF od razu" not in tekst_offline
     assert "NIEODWRACALNA" not in tekst_offline
 
     online = PotwierdzenieWysylkiDialog(
@@ -717,7 +722,7 @@ def _zasiej_fakture_bez_ksiag(conn) -> int:
         "data_wystawienia = '2026-08-25', data_sprzedazy = '2026-08-25', "
         "nabywca_nazwa = 'Gmina Testowa', nabywca_nip = ?, "
         "tryb_vat = 'zwolniony_113', netto = '1000.00', netto_przychodu = '1000.00', vat = '0.00', "
-        "brutto = '1000.00' WHERE id = ?",
+        "brutto = '1000.00', gtu = '', tp = 0 WHERE id = ?",
         (_KSEF_NUMBER, _NABYWCA_NIP, szkic.id),
     )
     conn.execute(
@@ -772,14 +777,14 @@ def _zasiej_fakture_do_wezwania(conn, cfg) -> int:
         termin_platnosci=date(2026, 6, 30),
     )
     sciezka_xml = cfg.katalog_glowny / f"{numer.replace('/', '_')}.xml"
-    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=date(2026, 6, 10)))
+    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=datetime(2026, 6, 10, 12, 0)))
     kursor = conn.execute(
         "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, "
         "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, "
-        "netto, vat, brutto, status, sciezka_xml, rachunek_bankowy_iban) "
+        "netto, vat, brutto, status, sciezka_xml, rachunek_bankowy_iban, gtu, tp) "
         "VALUES (?, 2026, ?, '2026-06-10', '1122003017', ?, 'Gmina Testowa', "
         "'ul. Urzędowa 5, 00-002 Testowo', 'zwolniony_113', '1000.00', '0.00', "
-        "'1000.00', 'przyjeta', ?, 'PL61109010140000071219812874')",
+        "'1000.00', 'przyjeta', ?, 'PL61109010140000071219812874', '', 0)",
         (numer, numer_w_roku, _NABYWCA_NIP, str(sciezka_xml)),
     )
     faktura_id = int(kursor.lastrowid or 0)

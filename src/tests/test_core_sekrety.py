@@ -280,6 +280,18 @@ def test_offline_brak_pliku_zwraca_none(cfg):
     assert sekrety.wczytaj_certyfikat_offline_ksef(cfg, "test") is None
 
 
+def test_wazne_do_offline_czyta_date_z_certyfikatu_bez_hasla(cfg):
+    """Certyfikat z `_cert_der` wygasa za jeden dzień od teraz. Data wraca bez klucza, a brak pliku to `None`."""
+    klucz = ec.generate_private_key(ec.SECP256R1())
+    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 5), klucz=klucz)
+
+    wazne_do = sekrety.wazne_do_offline_ksef(cfg, "test")
+
+    assert wazne_do is not None
+    assert wazne_do.date() == (datetime.now(timezone.utc) + timedelta(days=1)).date()
+    assert sekrety.wazne_do_offline_ksef(cfg, "prod") is None
+
+
 @pytest.mark.parametrize(
     ("serial", "oczekiwany"),
     [(0x5, "05"), (0x0ABC, "0ABC"), (0x01F20A5D352AE590, "01F20A5D352AE590")],

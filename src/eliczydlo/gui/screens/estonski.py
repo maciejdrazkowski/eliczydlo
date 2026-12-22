@@ -99,6 +99,11 @@ class EkranEstonski(QWidget):
         self._stawka.addItem("— wybierz stawkę —", userData="")
         for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
             self._stawka.addItem(nazwa, userData=kod)
+        # Tylko spółka zaczynająca działalność bez kartoteki CIT przed ryczałtem podaje zaliczki; pusta pozycja to brak.
+        self._zaliczki = QComboBox()
+        self._zaliczki.addItem("— bez wyboru (tylko start działalności) —", userData="")
+        for kod, nazwa in (("miesieczna", "zaliczki miesięczne"), ("kwartalna", "zaliczki kwartalne")):
+            self._zaliczki.addItem(nazwa, userData=kod)
         self._przycisk_zaw = QPushButton("Złóż zawiadomienie ZAW-RD")
         # Bez domyślnego wyboru: pusta pozycja to brak stawki, a usługa odmawia z nazwą pola.
         self._status_roku = QComboBox()
@@ -137,6 +142,8 @@ class EkranEstonski(QWidget):
         self._data_wypelnienia.setPlaceholderText("RRRR-MM-DD, po końcu roku")
         self._przycisk_cit8e = QPushButton("Przygotuj CIT-8E")
         self._etykieta_cit8e = QLabel()
+        # Ostrzeżenia ostatniej zapisanej pozycji podstawy (np. zysk bez ksiąg); znikają przy zmianie podmiotu.
+        self._ostrzezenia: tuple[str, ...] = ()
         self._etykieta_cit8e.setWordWrap(True)
         self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik XML CIT-8E")
 
@@ -166,6 +173,7 @@ class EkranEstonski(QWidget):
         uklad.addWidget(self._od_zaw)
         uklad.addWidget(self._data_zlozenia)
         uklad.addWidget(self._stawka)
+        uklad.addWidget(self._zaliczki)
         uklad.addWidget(self._przycisk_zaw)
         uklad.addWidget(QLabel("3. Podstawa ryczałtu i wpłaty"))
         uklad.addWidget(self._rodzaj)
@@ -252,7 +260,8 @@ class EkranEstonski(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_ZAW, polecenia.zloz_zawiadomienie_estonski,
             okres_od=okres_od, data_zlozenia=zlozenie, status_stawki=self._stawka.currentData(),
-            dzisiaj=date.today(), opis=f"ZAW-RD od {okres_od.isoformat()}",
+            dzisiaj=date.today(), czestotliwosc_zaliczek=self._zaliczki.currentData() or None,
+            opis=f"ZAW-RD od {okres_od.isoformat()}",
         )
 
     def _dodaj_podstawe(self) -> None:
@@ -322,6 +331,8 @@ class EkranEstonski(QWidget):
         if id_polecenia == _POL_STAN:
             self._pokaz_stan(wynik)
             return
+        if id_polecenia == _POL_PODSTAWA:
+            self._ostrzezenia = tuple(wynik.ostrzezenia)  # type: ignore[attr-defined]
         if id_polecenia == _POL_CIT8E:
             plik = opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny)  # type: ignore[attr-defined]
             self._etykieta_cit8e.setText(f"Zapisano {plik}. Plik przeszedł schemat MF, ale nie został wysłany.")
@@ -380,6 +391,7 @@ class EkranEstonski(QWidget):
                 f"ryczałt {formatuj_kwote(kwota_groszy(p.ryczalt_grosze))}, "
                 f"zapłacono {formatuj_kwote(kwota_groszy(p.zaplacono_grosze))}, wpłata do {p.termin_wplaty.isoformat()}"
             )
+        linie.extend(f"UWAGA: {ostrzezenie}" for ostrzezenie in self._ostrzezenia)
         self._wynik.setPlainText("\n".join(linie))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -396,6 +408,7 @@ class EkranEstonski(QWidget):
         pokaz_blad_domenowy(self, wyjatek)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._ostrzezenia = ()
         self._wynik.setPlainText("")
         for pole in self._warunki.values():
             pole.setChecked(False)

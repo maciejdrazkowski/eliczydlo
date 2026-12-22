@@ -62,6 +62,9 @@ class WierszFaktury:
     #: `uslugi.faktury.wiersze_roku_z_brakami`, czyli warstwa,
     #: której wolno sklejać oba obszary.
     braki_ksiegowania: str = ""
+    #: Czy przy fakturze nie zapisano GTU albo TP (NULL: wystawiona przed migracją 0316). Okno i strona
+    #: pytają o oznaczenia przy dokończeniu tylko wtedy, bez podsuwania wartości domyślnej.
+    oznaczenia_brak: bool = False
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -85,6 +88,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             status_opis=_opis_statusu(w["status"]),
             nr_ksef=w["nr_ksef"],
             sciezka_pdf=w["sciezka_pdf"],
+            oznaczenia_brak=w["gtu"] is None or w["tp"] is None,
         )
         for w in wiersze
     )
@@ -141,6 +145,8 @@ class SzkicDoWznowienia:
     nabywca_kod_kraju: str | None
     nabywca_rodzaj_id: str | None
     usluga_budowlana: bool
+    usluga_art19a_5pkt4: bool
+    usluga_okresowa: bool
     vat_ue_posrednik: bool
     faktura_do_paragonu: bool
     #: Pola niżej to `None` także dla szkicu sprzed migracji 0336, który ich nie zapisywał.
@@ -166,7 +172,8 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
     conn.row_factory = sqlite3.Row
     naglowek = conn.execute(
         "SELECT nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, data_wystawienia, data_sprzedazy, waluta, "
-        "nabywca_kod_kraju, nabywca_rodzaj_id, usluga_budowlana, vat_ue_posrednik, faktura_do_paragonu, "
+        "nabywca_kod_kraju, nabywca_rodzaj_id, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, "
+        "vat_ue_posrednik, faktura_do_paragonu, "
         "miejsce_wystawienia, termin_platnosci, nabywca_rozlicza_podatek, vat_ue_ostatni, "
         "zwolnienie_sme_kraj, tryb_wystawienia "
         "FROM faktura_sprzedazy WHERE id = ?",
@@ -215,6 +222,8 @@ def szkic_do_wznowienia(conn: sqlite3.Connection, rok: int) -> SzkicDoWznowienia
         nabywca_kod_kraju=naglowek["nabywca_kod_kraju"],
         nabywca_rodzaj_id=naglowek["nabywca_rodzaj_id"],
         usluga_budowlana=bool(naglowek["usluga_budowlana"]),
+        usluga_art19a_5pkt4=bool(naglowek["usluga_art19a_5pkt4"]),
+        usluga_okresowa=bool(naglowek["usluga_okresowa"]),
         vat_ue_posrednik=bool(naglowek["vat_ue_posrednik"]),
         faktura_do_paragonu=bool(naglowek["faktura_do_paragonu"]),
         miejsce_wystawienia=naglowek["miejsce_wystawienia"],

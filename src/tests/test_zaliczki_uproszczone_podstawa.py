@@ -40,6 +40,25 @@ def cfg_i_conn(tmp_path: Path):
     conn.close()
 
 
+def test_zapis_samego_r2_nie_kasuje_r1(cfg_i_conn):
+    # Najpierw r1 = 10 000 zł, potem sam r2 = 80 000 zł. Obie kwoty zostają: pusta kwota z formularza albo wiersza
+    # poleceń to brak zmiany, a nie NULL w bazie. Wcześniej UPSERT zapisywał None i kasował r1.
+    cfg, conn = cfg_i_conn
+    kontekst = kontekst_testowy("podstawa zaliczek uproszczonych")
+    polecenia.zapisz_podstawe_zaliczek_uproszczonych(
+        cfg, conn, kontekst=kontekst, rok=2027, dochod_r1="10000", dochod_r2=None
+    )
+    polecenia.zapisz_podstawe_zaliczek_uproszczonych(
+        cfg, conn, kontekst=kontekst, rok=2027, dochod_r1=None, dochod_r2="80000"
+    )
+
+    odczytana = polecenia.podstawa_zaliczek_uproszczonych(
+        cfg, conn, kontekst=kontekst_testowy("odczyt podstawy zaliczek uproszczonych"), rok=2027
+    )
+    assert str(odczytana.dochod_r1) == "10000"
+    assert str(odczytana.dochod_r2) == "80000"
+
+
 def _wierszy(conn) -> int:
     return int(conn.execute("SELECT count(*) FROM zaliczka_uproszczona_podstawa").fetchone()[0])
 

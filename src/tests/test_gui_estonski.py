@@ -326,7 +326,9 @@ def test_cofniecie_wplaty_z_ekranu_zeruje_zaplacono_pozycji(qtbot, dwa_podmioty_
         ekran._kwota_wplaty.setText("10000")
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_ZAPLATA, timeout=10000):
             ekran._przycisk_zaplata.click()
-        # Po zapisie wpłaty ekran czyści pola, więc cofnięcie wpisuje je ponownie.
+        # Po zapisie wpłaty ekran czyści pola, więc cofnięcie wpisuje je ponownie. Zapis od razu czyta stan
+        # roku, a zasłona tego odczytu blokuje przyciski, dopóki nie wróci.
+        qtbot.waitUntil(ekran._przycisk_cofnij.isEnabled, timeout=10000)
         ekran._nr_pozycji.setText(str(pozycja_id))
         ekran._kwota_wplaty.setText("10000")
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_COFNIJ, timeout=10000):
@@ -372,6 +374,27 @@ def test_cit8e_z_ekranu_zapisuje_plik_i_wpis_w_dzienniku(qtbot, dwa_podmioty_jdg
             conn.close()
         assert plik.is_file()
         assert wpisy == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ostrzezenie_zysku_widac_w_oknie_po_dodaniu_podzialu(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # Podział 100 000 zł z roku 2026 bez ksiąg: usługa ostrzega, że zysku netto nie sprawdzono z bilansu.
+    # Ostrzeżenie ma być widoczne w oknie, tak jak w CLI i na stronie, a nie tylko w wyniku usługi.
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("podzielony_zysk"))
+        ekran._data_podstawy.setText("2027-06-30")
+        ekran._kwota.setText("100000,00")
+        ekran._rok_zysku.setText("2026")
+        ekran._opis.setText("Uchwała nr 1/2027")
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_PODSTAWA, timeout=10000):
+            ekran._przycisk_podstawa.click()
+        qtbot.waitUntil(lambda: "zysku netto nie sprawdzono z bilansu" in ekran._wynik.toPlainText(), timeout=10000)
     finally:
         watek.zatrzymaj()
         watek.wait()

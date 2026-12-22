@@ -75,6 +75,21 @@
     <p class="przytlumiony">Zamknięcie niedostępne: miesiąc poza zakresem księgi.</p>
   {% elif not pods.mozna_zamknac %}
     {{ komunikat("uwaga", pods.powod_odmowy) }}
+    {% if pods.furtka %}
+    <form method="post" action="/zamkniecie/zamknij-mimo-ostrzezen" class="nieodwracalne">
+      <h3>Domknij miesiąc {{ okres }} mimo ostrzeżeń</h3>
+      <p>Program tylko PODEJRZEWA, nie WIE, i nie ma gdzie zapisać „obejrzałem, w porządku”. Domknięcie mimo ostrzeżeń zapisze w dzienniku, wbrew czemu poszło.</p>
+      <ul>{% for opis in pods.problemy_obchodzalne %}<li>{{ opis }}</li>{% endfor %}</ul>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_mimo }}">
+      <input type="hidden" name="okres" value="{{ okres }}">
+      <label for="uzasadnienie-mimo">Uzasadnienie (wymagane): co sprawdziłeś</label>
+      <textarea id="uzasadnienie-mimo" name="uzasadnienie" rows="3" required></textarea>
+      <label for="potwierdzenie-mimo">Aby potwierdzić, wpisz: <code>{{ fraza }}</code></label>
+      <input type="text" id="potwierdzenie-mimo" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button type="submit" class="nieodwracalny">Domknij mimo ostrzeżeń</button>
+    </form>
+    {% endif %}
   {% else %}
     {% if ksiegi_handlowe %}
       {{ potwierdzenie_nieodwracalne("/zamkniecie/zamknij", token, "Domknij miesiąc " ~ okres,

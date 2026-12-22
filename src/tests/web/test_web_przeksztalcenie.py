@@ -5,11 +5,15 @@ zdarzeń i w tabeli `przeksztalcenie`; test sprawdza ten skutek, a nie tylko kod
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.core import config as core_config
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.web.formaty import kwota
 from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import KLUCZ_SESJI, KLUCZ_TOTP, zaloguj
@@ -98,5 +102,48 @@ def test_spis_bez_wpisu_nie_zapisuje_remanentu(klient, konto, zegar, ustawienia,
         },
     )
 
-    assert odp.status_code != 200
+    assert odp.status_code == 409, odp.text
+    assert "Brak wpisu przekształcenia" in odp.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zapisz_spis_przeksztalcenia")
+def test_spis_po_wpisie_zapisuje_remanent_koncowy_na_dzien_wpisu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Ręcznie: towar 4 000 zł przy VAT 23 % daje podatek należny 920 zł (4 000 × 23 %). Remanent końcowy
+    ma datę wpisu 1.07.2027 i wartość 4 000 zł; 920 zł wraca w odpowiedzi strony."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        baza_ksiegowa, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"), pozycje=[]
+    )
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2027-07-01", "potwierdzenie": FRAZA},
+    )
+    assert odp.status_code == 200, odp.text
+
+    odp = klient.post(
+        "/remanenty/przeksztalcenie/spis",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN + "s",
+            "pozycje": "Towar:1:szt:4000:23:oba",
+            "potwierdzenie": "ZAPISZ SPIS PRZEKSZTAŁCENIA",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "Spis z natury na 2027-07-01 zapisany" in odp.text
+    assert kwota(Decimal("920")) in odp.text
+    data, wartosc = baza_ksiegowa.execute("SELECT data, wartosc FROM remanent WHERE typ = 'koncowy'").fetchone()
+    assert data == "2027-07-01"
+    assert Decimal(wartosc) == Decimal("4000")
+    stawki = [
+        r[0]
+        for r in baza_ksiegowa.execute(
+            "SELECT p.stawka_vat FROM pozycja_remanentu p JOIN remanent r ON r.id = p.remanent_id "
+            "WHERE r.typ = 'koncowy' ORDER BY p.id"
+        )
+    ]
+    assert stawki == ["23"]

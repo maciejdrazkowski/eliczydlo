@@ -27,7 +27,7 @@ from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
 from tests.conftest import NIP_TESTOWY, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
-from tests.test_uslugi_zwolnienie_vat import _cfg, _profil_zwolniony, _sprzedaz
+from tests.test_uslugi_zwolnienie_vat import _cfg, _faktura_do_ostrzezenia, _profil_zwolniony, _sprzedaz
 
 DZISIAJ = date(2026, 8, 29)
 
@@ -155,9 +155,10 @@ def test_sprzedaz_srodka_trwalego_nie_wlicza_sie_do_limitu(conn, tmp_path: Path)
     assert licznik.utrata is None
 
 
-def test_faktura_wielopozycyjna_z_zbyciem_zostaje_w_sumie(conn, tmp_path: Path):
-    # Dwie pozycje na fakturze: program nie zna kwoty samego składnika, więc faktura zostaje
-    # w sumie (zawyżona suma jest bezpieczniejsza niż zaniżona). Ręcznie: 230 000 + 30 000.
+def test_faktura_wielopozycyjna_z_zbyciem_nie_orzeka_utraty(conn, tmp_path: Path):
+    # Dwie pozycje na fakturze: program nie zna kwoty samego składnika, a cała faktura wchodzi do sumy.
+    # Ręcznie: 230 000 + 30 000 = 260 000 > 240 000. Gdyby 30 000 to była sprzedaż składnika, limit
+    # by nie przekroczył (230 000 ≤ 240 000). Program tego nie wie, więc nie orzeka utraty, tylko to pokazuje.
     _profil_zwolniony(conn)
     _sprzedaz(conn, "zw", "230000.00", numer="FV/2026/1", data="2026-03-10")
     faktura_id = _dodaj_fakture_sprzedazy(
@@ -171,7 +172,32 @@ def test_faktura_wielopozycyjna_z_zbyciem_zostaje_w_sumie(conn, tmp_path: Path):
 
     licznik = zwolnienie_vat.licznik(_cfg(tmp_path), conn, rok=2026, dzisiaj=DZISIAJ)
 
-    assert licznik.uzycie == Decimal("260000.00")
+    assert isinstance(licznik, zwolnienie_vat.NieustalonaUtrata)
+    assert licznik.przekroczenie.numer == "FV/2026/2"
+    assert licznik.przekroczenie.suma == Decimal("260000.00")
+    assert "kilka pozycji" in licznik.zdanie()
+
+
+def test_ostrzezenie_po_niepewnym_zbyciu_mowi_o_fakturze_a_nie_o_profilu(conn, tmp_path: Path):
+    # To samo zbycie co wyżej (FV/2026/2 z 20.09.2026). Od tego dnia status jest nieustalony z powodu faktury,
+    # a nie braku profilu, więc faktura zw z 5.10.2026 dostaje ostrzeżenie o fakturze.
+    _profil_zwolniony(conn)
+    _sprzedaz(conn, "zw", "230000.00", numer="FV/2026/1", data="2026-03-10")
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FV/2026/2",
+        data="2026-09-20",
+        pozycje=(("zw", "15000.00", "0.00"), ("zw", "15000.00", "0.00")),
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _srodek_sprzedany_z_faktury(conn, faktura_id)
+
+    zw = _faktura_do_ostrzezenia(date(2026, 10, 5), "100.00")
+    ostrzezenia = zwolnienie_vat.ostrzezenia_dla_faktury(_cfg(tmp_path), conn, zw)
+
+    assert len(ostrzezenia) == 1
+    assert "kilka pozycji" in ostrzezenia[0]
+    assert "profil" not in ostrzezenia[0]
 
 
 # --- VAT-R w terminarzu (art. 96 ust. 5 ustawy o VAT) ----------------------------

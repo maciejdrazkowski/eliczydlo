@@ -6,8 +6,9 @@ Ta sama funkcja, którą wołają okno i strona
 (`klienci.polecenia.zapisz_kalendarz`), więc parytet z CLI jest
 prawdziwy, a nie deklarowany.
 
-Para spółka/JDG: spółka ma w pliku JPK_V7 i nie ma ZUS DRA, bo te
-terminy liczy `uslugi.skrzynka.terminy_podmiotu` według formy prawnej.
+Para spółka/JDG: spółka nie ma w pliku JPK_V7, ZUS DRA ani PIT-36L, bo te
+terminy liczy `uslugi.skrzynka.terminy_podmiotu` według formy prawnej. Jedyne
+wydarzenie spółki w okresie to koniec wyjątku faktur poza KSeF (31.12.2026).
 """
 
 from __future__ import annotations
@@ -55,7 +56,7 @@ def jdg(tmp_path: Path) -> Path:
 def spolka(tmp_path: Path) -> Path:
     """Spółka bez okresu obrotowego i kartoteki CIT (jak fixture
     `spolka_bez_okresu` w `test_uslugi_skrzynka_spolka.py`): jedyny
-    termin, jaki program jej tu zna, to JPK_V7 z zastrzeżeniem."""
+    termin okresu 2026-09-01..2026-12-31 to koniec wyjątku faktur poza KSeF."""
     return _podmiot(tmp_path / "spolka", "sp_zoo", NIP_TESTOWY_SPOLKA)
 
 
@@ -120,8 +121,16 @@ def test_kalendarz_spolki_bez_rejestracji_vat_bez_jpk_i_dra(
     assert main(["--config", str(spolka), "rozliczenie", "kalendarz", *_OKRES]) == 0
     wyjscie = capsys.readouterr().out
     assert "Zapisano:" in wyjscie
+    # Dodatnio: plik ma dokładnie jedno wydarzenie, koniec wyjątku KSeF z 31.12.2026. Sam brak
+    # nieobecności przechodziłby też dla pustego pliku, więc tego nie wystarcza.
+    assert "1 wydarzenie w pliku" in wyjscie
 
     bajty = _plik(spolka).read_bytes()
+    wydarzenia = bajty.decode("utf-8").replace("\r\n ", "").split("BEGIN:VEVENT\r\n")[1:]
+    assert len(wydarzenia) == 1
+    assert "SUMMARY:Koniec wyjątku faktur poza KSeF (art. 145m ustawy o VAT)" in wydarzenia[0]
+    assert "DTSTART;TZID=" in wydarzenia[0] and ":20261231T" in wydarzenia[0]
+
     assert b"ZUS DRA" not in bajty
     assert b"JPK_V7" not in bajty
     assert b"PIT-36L" not in bajty

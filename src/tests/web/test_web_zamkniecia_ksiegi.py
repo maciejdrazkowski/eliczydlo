@@ -8,6 +8,7 @@ odmowa domeny bez zapisu; pisemne potwierdzenie zamknięcia; dla KPiR wszystkie 
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 import pytest
@@ -200,3 +201,24 @@ def test_tor_kpir_nie_ma_okresu_obrotowego_i_akcje_odpowiadaja_404(klient, konto
     ):
         odp = klient.post(sciezka, data={"csrf": csrf, "token_operacji": TOKEN, **dane})
         assert odp.status_code == 404, sciezka
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zamkniecie_okresu_bierze_numer_potwierdzenia_z_tresci_strony(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Fraza „ZAMKNIJ OKRES <numer>” składa się z samej strony: numer okresu stoi przy nim na liście."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK))
+    csrf = zaloguj(klient, zegar)
+
+    strona = klient.get(f"/zamkniecia?rok={ROK}")
+    znaleziony = re.search(r'<option value="(\d+)">[^<]*numer (\d+)</option>', strona.text)
+    assert znaleziony is not None
+    numer = znaleziony.group(1)
+    assert numer == znaleziony.group(2) == str(okres_id)
+
+    odp = klient.post(
+        "/zamkniecia/okres-zamknij",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": numer, "potwierdzenie": f"ZAMKNIJ OKRES {numer}"},
+    )
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND status = 'zamkniety'", okres_id) == 1

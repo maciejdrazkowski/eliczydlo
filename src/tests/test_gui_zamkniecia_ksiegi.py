@@ -184,6 +184,9 @@ def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
     komunikaty: list[tuple] = []
     monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
     monkeypatch.setattr(
+        ekran_modul.QMessageBox, "question", lambda *a, **k: ekran_modul.QMessageBox.StandardButton.Yes
+    )
+    monkeypatch.setattr(
         ekran_modul._PotwierdzZamkniecieOkresuDialog, "exec", lambda self: QDialog.DialogCode.Accepted
     )
     try:
@@ -234,6 +237,8 @@ def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
         ekran._pole_data_uchwaly.setDate(QDate(ROK + 1, 6, 30))
         ekran._combo_konto.setCurrentIndex(ekran._combo_konto.findData("801"))
         ekran._pole_opis_wyniku.setText("Uchwała nr 1/2027, zysk na kapitał zapasowy")
+        # Po zamknięciu ekran odświeża dane i do końca odświeżania blokuje przyciski: klik wcześniej nic nie robi.
+        qtbot.waitUntil(ekran._przycisk_rozlicz_wynik.isEnabled, timeout=5000)
         with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ROZLICZ_WYNIK, timeout=5000):
             ekran._przycisk_rozlicz_wynik.click()
         zestawienie = _z_dysku(sciezka_bazy, lambda c: uslugi_ksiegi.obroty_i_salda(c, okres_id=okres_2027))
