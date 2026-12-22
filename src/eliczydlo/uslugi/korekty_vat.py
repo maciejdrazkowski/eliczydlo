@@ -172,28 +172,59 @@ def udzial_pojazdu_mieszanego(na_dzien: date) -> Decimal:
     return rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, na_dzien)
 
 
-def _proporcja_pojazdu(
+#: Odmowa `_obroty_roku`, gdy sprzedaż roku poprzedniego ma „np I” obok zwolnionej.
+_KOD_NP_BEZ_WSKAZANIA = "korekty.np_bez_wskazania"
+
+#: Co podać przy tej odmowie, gdy podatnik nie podał szacunku. Nie radzi „np II” dla każdej sprzedaży: to wyłącznie
+#: usługa z art. 28b dla podatnika zidentyfikowanego do VAT UE (art. 100 ust. 1 pkt 4), więc poprawia się tylko
+#: fakturę błędnie oznaczoną.
+_CO_PODAC_PRZY_NP = (
+    "Poprawia się tylko faktura błędnie oznaczona: jeśli to usługa z art. 28b dla podatnika zidentyfikowanego "
+    "do VAT UE (art. 100 ust. 1 pkt 4), a na fakturze stoi „np I”, trzeba ją poprawić. Faktury wysłanej do KSeF "
+    "nie zmienia się, tylko koryguje. Jeśli oznaczenie jest prawidłowe, podaj jako proporcję szacunkową "
+    "(art. 90 ust. 8) proporcję z obrotu roku {rok_poprzedni} policzoną według art. 90 ust. 3, w której sprzedaż "
+    "poza krajem wchodzi do licznika, jeżeli w kraju dawałaby prawo do odliczenia (art. 86 ust. 8 pkt 1). "
+    "Bez niej program nie policzy proporcji za {rok}."
+)
+
+
+def _sprawdzony_szacunek(szacunek: Decimal) -> Decimal:
+    if not (_ZERO <= szacunek <= _JEDEN):
+        raise NieprawidloweDaneError(
+            "Szacunek proporcji (art. 90 ust. 8) to ułamek od 0 do 1.",
+            kod="korekty.szacunek_zly",
+        )
+    return szacunek
+
+
+def proporcja_roku_albo_szacunek(
     conn: sqlite3.Connection, rok: int, szacunek: Decimal | None, kod: str
 ) -> tuple[Decimal, Literal["art90", "szacunek_ust8"]]:
-    """Proporcja art. 90 dla pojazdu w `rok` i jej źródło. Bez sprzedaży zwolnionej (K_10) w roku poprzednim
-    działalność jest w pełni opodatkowana i art. 90 się nie stosuje: odliczenie idzie z samego udziału. Inaczej
-    proporcja roku (`proporcja_roku`). Gdy jej nie da się policzyć, proporcję szacunkową z ust. 8 podaje podatnik
-    (`szacunek`), a bez niej program odmawia z kodem `kod`."""
-    z_prawem, calkowity = _obroty_roku(conn, rok - 1)
-    if calkowity > _ZERO and calkowity == z_prawem:
-        if szacunek is not None:
+    """Proporcja art. 90 roku `rok` z danych rejestru (`proporcja_roku`, źródło `art90`) albo szacunek podatnika z
+    ust. 8 (`szacunek_ust8`), i jej źródło.
+
+    Gdy program proporcji nie zna, a `szacunek` jest pusty, odmawia z kodem `kod`: nie zgaduje. Szacunek przy znanej
+    proporcji to odmowa, a nie ciche zastąpienie: art. 90 ust. 9 (obrót niereprezentatywny) program nie obsługuje.
+    Sprzedaż roku poprzedniego z „np I” obok zwolnionej (`korekty.np_bez_wskazania`) też nie daje proporcji. Wtedy
+    szacunek podatnika jest proporcją, a bez niego odmowa mówi, co podać."""
+    try:
+        proporcja = proporcja_roku(conn, rok).proporcja
+    except NieprawidloweDaneError as blad:
+        if blad.kod != _KOD_NP_BEZ_WSKAZANIA:
+            raise
+        if szacunek is None:
             raise NieprawidloweDaneError(
-                f"Za {rok} nie ma sprzedaży zwolnionej w roku {rok - 1}: proporcja art. 90 wynosi 100 %, więc szacunek "
-                "z ust. 8 nie jest potrzebny.",
-                kod="korekty.szacunek_zbedny",
-            )
-        return _JEDEN, "art90"
-    proporcja = proporcja_roku(conn, rok).proporcja
+                f"{blad} {_CO_PODAC_PRZY_NP.format(rok=rok, rok_poprzedni=rok - 1)}",
+                kod=_KOD_NP_BEZ_WSKAZANIA,
+            ) from blad
+        return _sprawdzony_szacunek(szacunek), "szacunek_ust8"
     if proporcja is not None:
         if szacunek is not None:
             raise NieprawidloweDaneError(
-                f"Za {rok} proporcja z art. 90 jest znana z danych rejestru. Szacunek z ust. 8 (prewspółczynnik) "
-                "stosuje się tylko, gdy obrotu roku poprzedniego nie ma albo jest poniżej 30 000 zł.",
+                f"Za {rok} program zna proporcję z art. 90 ({proporcja}) z danych rejestru. Szacunek z ust. 8 "
+                "stosuje się tylko, gdy obrotu roku poprzedniego nie ma albo jest poniżej 30 000 zł. Program nie "
+                "obsługuje przypadku z art. 90 ust. 9 ustawy o VAT (obrót niereprezentatywny), więc przy znanej "
+                "proporcji nie przyjmuje proporcji szacunkowej. Usuń ją: wtedy liczy się proporcja z programu.",
                 kod="korekty.szacunek_zbedny",
             )
         return proporcja, "art90"
@@ -202,15 +233,28 @@ def _proporcja_pojazdu(
             f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest poniżej 30 000 zł albo go "
             "nie ma, a z danych nie wynika proporcja 100 % (jest sprzedaż zwolniona albo brak sprzedaży w "
             f"{rok}). Proporcję wylicza się wtedy szacunkowo (art. 90 ust. 8). Program jej nie zgaduje: zakup nie "
-            "zostanie zapisany z tym prawem, dopóki proporcja nie jest znana.",
+            "zostanie zapisany z tym prawem, dopóki proporcja nie jest znana. Podaj ją jako proporcję szacunkową, "
+            "np. 60 %.",
             kod=kod,
         )
-    if not (_ZERO <= szacunek <= _JEDEN):
-        raise NieprawidloweDaneError(
-            "Szacunek proporcji (art. 90 ust. 8) to ułamek od 0 do 1.",
-            kod="korekty.szacunek_zly",
-        )
-    return szacunek, "szacunek_ust8"
+    return _sprawdzony_szacunek(szacunek), "szacunek_ust8"
+
+
+def _proporcja_pojazdu(
+    conn: sqlite3.Connection, rok: int, szacunek: Decimal | None, kod: str
+) -> tuple[Decimal, Literal["art90", "szacunek_ust8"]]:
+    """Proporcja art. 90 dla pojazdu w `rok` i jej źródło. Bez sprzedaży zwolnionej (K_10) w roku poprzednim
+    działalność jest w pełni opodatkowana i art. 90 się nie stosuje: odliczenie idzie z samego udziału. Inaczej
+    `proporcja_roku_albo_szacunek`."""
+    if _sprzedaz_bez_zwolnien(conn, rok - 1):
+        if szacunek is not None:
+            raise NieprawidloweDaneError(
+                f"Za {rok} nie ma sprzedaży zwolnionej w roku {rok - 1}: proporcja art. 90 wynosi 100 %, więc szacunek "
+                "z ust. 8 nie jest potrzebny.",
+                kod="korekty.szacunek_zbedny",
+            )
+        return _JEDEN, "art90"
+    return proporcja_roku_albo_szacunek(conn, rok, szacunek, kod)
 
 
 def odliczenie_pojazdu(
@@ -538,7 +582,7 @@ def _sprzedaz_bez_zwolnien(conn: sqlite3.Connection, rok: int) -> bool:
     try:
         z_prawem, calkowity = _obroty_roku(conn, rok)
     except NieprawidloweDaneError as blad:
-        if blad.kod != "korekty.np_bez_wskazania":
+        if blad.kod != _KOD_NP_BEZ_WSKAZANIA:
             raise
         return False
     return calkowity > _ZERO and calkowity == z_prawem

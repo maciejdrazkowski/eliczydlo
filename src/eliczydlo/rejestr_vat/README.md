@@ -110,8 +110,9 @@ wołający:
   przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`. Wpis pojazdu i wybór „pojazd-50” liczą odliczenie
   jako udział razy proporcja art. 90 (`uslugi.korekty_vat.odliczenie_pojazdu`); wybór z formularza zapisuje
   źródło `pojazd_86a` i udział przy wierszu (`udzial_pojazdu`, migracja 0452), więc korekta roczna go liczy.
-  Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`), tylko gdy obrotu roku
-  poprzedniego nie ma albo jest poniżej 30 000 zł. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
+  Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`, przy wyborze z formularza
+  `--proporcja-szacunkowa`), tylko gdy program proporcji nie zna: obrotu roku poprzedniego nie ma albo jest
+  poniżej 30 000 zł, albo w roku poprzednim jest „np I” obok zwolnionej. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
   dostaje je przez `korekty-vat zrodlo uzupelnij` (`uslugi.korekty_vat.uzupelnij_zrodlo_proporcji`), która zmienia
   pole źródła (i zdejmuje udział `nieznany`): kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
@@ -210,16 +211,27 @@ Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (
 - `pelne`: cały VAT do K_43.
 - `pojazd-50`: udział z rejestru stawek (dziś połowa VAT, bo pojazd przy użyciu mieszanym, art. 86a ust. 1) razy
   proporcja z art. 90 roku odliczenia. Liczy to ta sama funkcja co wpis pojazdu (`uslugi.korekty_vat.odliczenie_pojazdu`).
-  Przy proporcji 80 % i VAT 230,00 zł odliczone jest 92,00 zł. Bez proporcji, czyli przy sprzedaży zwolnionej
-  i braku obrotu w roku poprzednim, odmowa. Bez sprzedaży zwolnionej w obu latach proporcja to 100 %, więc
-  odlicza się sam udział: VAT 230,00 zł daje 115,00 zł.
+  Przy proporcji 80 % i VAT 230,00 zł odliczone jest 92,00 zł. Bez sprzedaży zwolnionej w obu latach proporcja to
+  100 %, więc odlicza się sam udział: VAT 230,00 zł daje 115,00 zł. Gdy program proporcji nie zna, czyli przy
+  sprzedaży zwolnionej i obrocie roku poprzedniego zerowym albo poniżej 30 000 zł, potrzebuje szacunku
+  (`--proporcja-szacunkowa`), bez niego odmawia.
   Udział zapisuje się przy wierszu (`udzial_pojazdu` w `rejestr_vat_zakup` i `rejestr_vat_nabycie_towarow`,
   migracja 0452), a korekta roczna art. 91 ust. 1 liczy od niego. Wiersz sprzed migracji z częściowym prawem bez
   zapisanego udziału dostaje `nieznany`: korekta go nie liczy, tylko pokazuje przy korekcie jako pozycję do wyjaśnienia.
-- `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy
-  obrotu nie ma albo jest poniżej 30 000 zł i nie ma danych na 100 %, proporcję wylicza się szacunkowo
-  (art. 90 ust. 8). Program jej nie zgaduje, więc odmawia i wskazuje `brak`. Profil podatkowy nie
-  przechowuje proporcji, więc jedyne źródło to ten obrót.
+  Źródło zapisu to `pojazd_86a`, także przy szacunku.
+- `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy obrotu nie ma albo jest
+  poniżej 30 000 zł i nie ma danych na 100 %, proporcję szacunkową (art. 90 ust. 8) podaje podatnik w
+  `--proporcja-szacunkowa`, np. 0,6 (źródło `szacunek_ust8`); bez niej program odmawia: nie zgaduje. Profil
+  podatkowy nie przechowuje proporcji, więc jedyne źródło to ten obrót.
+- Proporcja szacunkowa przy znanej proporcji odmawia (art. 90 ust. 9, obrót niereprezentatywny, program nie
+  obsługuje), a przy `pelne` i `brak` też.
+- Sprzedaż roku poprzedniego z „np I” obok zwolnionej: program nie zna proporcji i odmawia
+  (`korekty.np_bez_wskazania`). Odmowa mówi, co zrobić: poprawia się tylko faktura błędnie oznaczona
+  (usługa z art. 28b dla podatnika zidentyfikowanego do VAT UE, art. 100 ust. 1 pkt 4), a w pozostałych
+  przypadkach podaje się szacunek jako proporcję z obrotu roku poprzedniego, policzoną z art. 90 ust. 3,
+  z sprzedażą poza krajem w liczniku, jeżeli w kraju dawałaby prawo (art. 86 ust. 8 pkt 1). Ten szacunek
+  przyjmują `pojazd-50` i `proporcja-art90`. Bez szacunku odmowa trwa. Korekta roczna i odczyt
+  `korekty-vat proporcja` pokazują tę odmowę bez tej rady.
 - `brak`: nic do K_43 (art. 88).
 
 Netto idzie zawsze w pełnej wysokości, a do VAT naliczonego tylko odliczona część VAT, jak

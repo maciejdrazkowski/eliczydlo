@@ -685,7 +685,7 @@ class EkranPulpit(QWidget):
 
         self._lista_luki.clear()
         if not dane.miesiace_liczone:
-            self._lista_luki.addItem(NAPIS_LUK_NIE_LICZONYCH)
+            self._lista_luki.addItem(dane.powod_nieliczenia or NAPIS_LUK_NIE_LICZONYCH)
         elif not dane.miesiace_bez_wpisow:
             self._lista_luki.addItem("Brak luk do dziś.")
         for miesiac in dane.miesiace_bez_wpisow:
@@ -763,7 +763,7 @@ class EkranPulpit(QWidget):
         else:
             # Rok inny niż bieżący: `miesiace_bez_wpisow` jest wtedy puste, bo nic nie liczono (patrz
             # `uslugi/pulpit.py`). Mianownika nie ma, więc procent kompletności byłby zmyślony.
-            kafelek_miesiecy.ustaw_nieznana(NAPIS_KOMPLETNOSCI_NIE_LICZONEJ)
+            kafelek_miesiecy.ustaw_nieznana(dane.powod_nieliczenia or NAPIS_KOMPLETNOSCI_NIE_LICZONEJ)
 
         self._kafelki["blokady"].ustaw(
             str(len(dane.blokady)),

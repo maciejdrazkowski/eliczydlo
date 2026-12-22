@@ -81,6 +81,27 @@ def test_lista_pusta_bez_bledu(repo, capsys):  # noqa: F811
     assert capsys.readouterr().out == ""
 
 
+def test_anuluj_zakonczenie_cofa_zakonczenie_i_zapisuje_powod(repo, capsys):  # noqa: F811
+    assert _uruchom(repo, *_DODAJ) == 0
+    assert _uruchom(
+        repo, "podatki", "postepowanie", "anuluj-zakonczenie", "--id", "1", "--powod", "zły dzień",
+    ) == 1
+    assert "nie ma zakończenia, więc nie ma czego anulować" in capsys.readouterr().out
+    assert _uruchom(
+        repo, "podatki", "postepowanie", "zakoncz",
+        "--id", "1", "--data-zakonczenia", "2027-04-30", "--decyzja", "nie",
+    ) == 0
+    capsys.readouterr()
+    assert _uruchom(
+        repo, "podatki", "postepowanie", "anuluj-zakonczenie", "--id", "1", "--powod", "zły dzień",
+    ) == 0
+    assert "Anulowano zakończenie wpisu nr 1. Wpis znów trwa." in capsys.readouterr().out
+    assert _wiersze(repo, "SELECT data_zakonczenia, decyzja FROM postepowanie_podatkowe") == [(None, 0)]
+    assert _wiersze(
+        repo, "SELECT operacja FROM dziennik_zdarzen WHERE encja = 'postepowanie_podatkowe' ORDER BY id"
+    ) == [("postepowanie_dodane",), ("postepowanie_zakonczone",), ("postepowanie_zakonczenie_anulowane",)]
+
+
 def test_doreczenie_119g_zapisuje_date_i_slad(repo, capsys):  # noqa: F811
     dodaj_119g = tuple("postepowanie_119g" if pole == "kontrola" else pole for pole in _DODAJ)
     assert _uruchom(repo, *dodaj_119g) == 0

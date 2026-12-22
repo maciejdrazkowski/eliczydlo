@@ -336,6 +336,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0419_podzial_korekty_zakupu",
         "0421_remanent_miesieczny",
         "0424_dowod_wywozu_przemieszczenia",
+        "0428_mdr_data_otrzymania_informacji",
         "0439_naleznosc_od_uczestnika_ppk",
         "0452_udzial_pojazdu_nabycia",
     ]

@@ -794,11 +794,11 @@ def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, m
     assert [tuple(w) for w in wiersze] == [("od_wspolnika", 2000000)]
 
 
-def test_pozyczka_dla_wspolnika_pyta_o_podatnika_vat_i_zwalnia_przy_tak(qtbot, watek, monkeypatch):
+def test_pozyczka_dla_wspolnika_pyta_o_oprocentowanie_i_zwalnia_przy_tak(qtbot, watek, monkeypatch):
     cfg, kolejka, sciezka_bazy = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)
     qtbot.addWidget(ekran)
-    # Kolejno: odpowiedź o podatniku VAT, wspólnik, data, kwota (100 000 zł = 10 000 000 gr).
+    # Kolejno: odpowiedź o oprocentowaniu, wspólnik, data, kwota (100 000 zł = 10 000 000 gr).
     odpowiedzi = iter(["tak", "Wspólnik Pierwszy", "2027-03-10", "100000"])
     monkeypatch.setattr(
         QInputDialog,
@@ -810,13 +810,35 @@ def test_pozyczka_dla_wspolnika_pyta_o_podatnika_vat_i_zwalnia_przy_tak(qtbot, w
     ekran._pozyczka_wspolnika()
     _czekaj(qtbot, ekran)
 
-    assert "zwolniona z PCC" in ekran._werdykt_wyniku.text()
+    assert "nie podlega PCC" in ekran._werdykt_wyniku.text()
     conn = db.polacz(sciezka_bazy)
     try:
         wiersze = conn.execute("SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika").fetchall()
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [("dla_wspolnika", 10000000)]
+
+
+def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_oprocentowaniu_nic_nie_zapisuje(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(QInputDialog, "getItem", lambda *a, **k: (KIERUNKI[pcc.POZYCZKA_DLA_WSPOLNIKA], True))
+    # Pusta odpowiedź to samo Enter: okno nie ma odpowiedzi domyślnej, więc odmawia przed kolejnymi pytaniami.
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+
+    ekran._pozyczka_wspolnika()
+
+    assert ostrzezenia == ["Popraw pole: wpisz tak albo nie."]
+    assert ekran._zajety is False
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM pozyczka_wspolnika").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
 
 
 def test_adres_pit11_w_oknie_idzie_przez_adapter_z_kluczami_dialogu(qtbot, watek, monkeypatch):

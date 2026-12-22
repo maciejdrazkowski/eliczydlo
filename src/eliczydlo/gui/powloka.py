@@ -915,6 +915,10 @@ class PanelSzczegolow(QWidget):
             )
 
             wartosc = QLabel(wartosc_tekst)
+            # Tekst ZWYKŁY, jawnie: wartości to dane z zewnątrz (nazwa kontrahenta,
+            # opis z KSeF). `AutoText` wzięłoby `<br>` albo `<span>` z treści za HTML
+            # i pokazało inny tekst niż ten w bazie.
+            wartosc.setTextFormat(Qt.TextFormat.PlainText)
             wartosc.setProperty("rola", "szczegol-wartosc")
             wartosc.setWordWrap(True)
             wartosc.setAlignment(

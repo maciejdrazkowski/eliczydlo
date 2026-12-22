@@ -162,6 +162,50 @@ def zakoncz(
         )
 
 
+def anuluj_zakonczenie(
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    *,
+    wpis_id: int,
+    powod: str,
+) -> None:
+    """Cofa zakończenie wpisu, np. omyłkowo zaznaczoną decyzję przy umorzonym postępowaniu albo zły dzień.
+    Wpis znów trwa, więc blokada korekty wraca do stanu sprzed zakończenia, a zakończenie trzeba wpisać
+    od nowa. Powód idzie do dziennika razem ze stanem sprzed anulowania."""
+    powod_n = powod.strip()
+    if not powod_n:
+        raise NieprawidloweDaneError(
+            "Podaj powód anulowania zakończenia, np. „zaznaczona decyzja, a postępowanie umorzono”.",
+            kod="postepowanie.brak_powodu",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT data_zakonczenia, decyzja FROM postepowanie_podatkowe WHERE id = ?",
+            (wpis_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma kontroli ani postępowania nr {wpis_id}.", kod="postepowanie.brak_wpisu"
+            )
+        if wiersz[0] is None:
+            raise NieprawidloweDaneError(
+                f"Wpis nr {wpis_id} nie ma zakończenia, więc nie ma czego anulować.",
+                kod="postepowanie.nie_zakonczony",
+            )
+        conn.execute(
+            "UPDATE postepowanie_podatkowe SET data_zakonczenia = NULL, decyzja = 0 WHERE id = ?",
+            (wpis_id,),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="postepowanie_zakonczenie_anulowane",
+            encja=ENCJA,
+            encja_id=wpis_id,
+            dane_przed={"data_zakonczenia": wiersz[0], "decyzja": int(wiersz[1])},
+            dane_po={"data_zakonczenia": None, "decyzja": 0, "powod": powod_n},
+        )
+
+
 def zapisz_doreczenie(
     conn: sqlite3.Connection,
     kontekst: Kontekst,

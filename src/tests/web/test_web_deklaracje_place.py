@@ -666,7 +666,7 @@ def test_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(klient, konto, csrf_sesji
         wspolnik="Wspólnik Pierwszy",
         data="2027-03-10",
         kwota="50000,50",
-        podatnik_vat="nie",
+        oprocentowana="nie",
     )
 
     assert odp.status_code == 200, odp.text
@@ -676,7 +676,7 @@ def test_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(klient, konto, csrf_sesji
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_pozyczka_dla_wspolnika_od_podatnika_vat_jest_zwolniona_przy_100_000_zl(klient, konto, csrf_sesji, ustawienia):
+def test_pozyczka_dla_wspolnika_oprocentowana_jest_zwolniona_przy_100_000_zl(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,
         csrf_sesji,
@@ -685,19 +685,19 @@ def test_pozyczka_dla_wspolnika_od_podatnika_vat_jest_zwolniona_przy_100_000_zl(
         wspolnik="Wspólnik Pierwszy",
         data="2027-03-10",
         kwota="100000",
-        podatnik_vat="tak",
+        oprocentowana="tak",
     )
 
     assert odp.status_code == 200, odp.text
     assert "komunikat-blad" not in odp.text
-    assert "zwolniona z PCC" in tekst_widoczny(odp.text)
+    assert "nie podlega PCC" in tekst_widoczny(odp.text)
     assert "płaci wspólnik" not in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("dla_wspolnika", 10000000)]
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_podatniku_vat_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+def test_pozyczka_dla_wspolnika_bez_oprocentowania_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
     odp = _post(
         klient,
         csrf_sesji,
@@ -705,12 +705,36 @@ def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_podatniku_vat_to_odmowa(klient,
         kierunek="dla_wspolnika",
         wspolnik="Wspólnik Pierwszy",
         data="2027-03-10",
-        kwota="100000",
+        kwota="50000,50",
     )
 
     assert "komunikat-blad" in odp.text, odp.text
-    assert "podatnik VAT" in tekst_widoczny(odp.text)
+    assert "Podaj, czy pożyczka dla wspólnika jest oprocentowana" in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]
+
+
+@pokrywa_mutacje("usun_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_usuniecie_pozyczki_ze_strony_znika_z_listy_i_zostawia_slad(klient, konto, csrf_sesji, ustawienia):
+    _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="od_wspolnika",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="20000",
+    )
+    assert "nr 1: od_wspolnika, wspólnik Wspólnik Pierwszy, z 10.03.2027, 20000.00 zł" in tekst_widoczny(
+        klient.get(URL).text
+    )
+
+    odp = _post(klient, csrf_sesji, "/pozyczka/usun", wpis_id="1")
+
+    assert odp.status_code == 200, odp.text
+    assert "Usunięto pożyczkę nr 1." in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]
+    assert wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'pozyczka_wspolnika_usuniecie'") == [(1,)]
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
@@ -969,8 +993,8 @@ def test_odsetki_bez_przeladowania_pokazuja_podatek_i_nowy_token(klient, konto, 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_pozyczka_od_wspolnika_przechodzi_bez_pola_podatnik_vat(klient, konto, csrf_sesji, ustawienia):
-    # Pole o podatniku VAT dotyczy tylko pożyczki dla wspólnika, więc od wspólnika formularz przechodzi bez niego.
+def test_pozyczka_od_wspolnika_przechodzi_bez_pola_oprocentowana(klient, konto, csrf_sesji, ustawienia):
+    # Pytanie o oprocentowanie dotyczy tylko pożyczki dla wspólnika, więc od wspólnika formularz przechodzi bez niego.
     odp = _post(
         klient,
         csrf_sesji,

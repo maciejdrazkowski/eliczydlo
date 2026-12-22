@@ -39,6 +39,7 @@ _POL_LISTA = "postepowania_podatkowe_lista"
 _POL_DODAJ = "postepowania_podatkowe_dodaj"
 _POL_ZAKONCZ = "postepowania_podatkowe_zakoncz"
 _POL_DORECZENIE = "postepowania_podatkowe_doreczenie"
+_POL_ANULUJ_ZAKONCZENIE = "postepowania_podatkowe_anuluj_zakonczenie"
 _RODZAJE_POSTEPOWAN = (
     ("kontrola", "Kontrola podatkowa"),
     ("postepowanie", "Postępowanie podatkowe"),
@@ -132,10 +133,14 @@ class EkranPostepowanPodatkowych(QWidget):
         self._przycisk_doreczenie_postepowania = QPushButton("Wpisz doręczenie zawiadomienia…")
         self._przycisk_doreczenie_postepowania.setEnabled(False)
         self._przycisk_doreczenie_postepowania.clicked.connect(self._doreczenie_postepowania)
+        self._przycisk_anuluj_zakonczenie = QPushButton("Anuluj zakończenie…")
+        self._przycisk_anuluj_zakonczenie.setEnabled(False)
+        self._przycisk_anuluj_zakonczenie.clicked.connect(self._anuluj_zakonczenie)
         pasek = QHBoxLayout()
         pasek.addWidget(self._przycisk_postepowanie)
         pasek.addWidget(self._przycisk_zakoncz_postepowanie)
         pasek.addWidget(self._przycisk_doreczenie_postepowania)
+        pasek.addWidget(self._przycisk_anuluj_zakonczenie)
         pasek.addStretch()
         karta = Karta("Kontrole i postępowania podatkowe")
         karta.dodaj(self._tabela_postepowan)
@@ -149,7 +154,7 @@ class EkranPostepowanPodatkowych(QWidget):
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
-        for id_polecenia in (_POL_LISTA, _POL_DODAJ, _POL_ZAKONCZ, _POL_DORECZENIE):
+        for id_polecenia in (_POL_LISTA, _POL_DODAJ, _POL_ZAKONCZ, _POL_DORECZENIE, _POL_ANULUJ_ZAKONCZENIE):
             router.zarejestruj(id_polecenia, self._blad)
 
         # Dopiero TERAZ, po podłączeniu `connect` i rejestracji routera (kolejność jak w `profile_podatkowe.py`).
@@ -183,7 +188,7 @@ class EkranPostepowanPodatkowych(QWidget):
         if id_polecenia == _POL_LISTA:
             self._ustaw_zajety(False)
             self._pokaz_postepowania(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_DODAJ, _POL_ZAKONCZ, _POL_DORECZENIE):
+        elif id_polecenia in (_POL_DODAJ, _POL_ZAKONCZ, _POL_DORECZENIE, _POL_ANULUJ_ZAKONCZENIE):
             self._pokaz()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -205,14 +210,20 @@ class EkranPostepowanPodatkowych(QWidget):
         wpis = self._zaznaczone_postepowanie()
         return wpis is not None and wpis.rodzaj == "postepowanie_119g" and wpis.data_doreczenia is None
 
+    def _zakonczenie_do_anulowania(self) -> bool:
+        wpis = self._zaznaczone_postepowanie()
+        return wpis is not None and wpis.data_zakonczenia is not None
+
     def _postepowanie_zaznaczone(self, *_: object) -> None:
         self._przycisk_zakoncz_postepowanie.setEnabled(self._zaznaczone_postepowanie() is not None)
         self._przycisk_doreczenie_postepowania.setEnabled(self._doreczenie_mozliwe())
+        self._przycisk_anuluj_zakonczenie.setEnabled(self._zakonczenie_do_anulowania())
 
     def _ustaw_stan_przyciskow(self, zajety: bool = False) -> None:
         self._przycisk_postepowanie.setEnabled(not zajety)
         self._przycisk_zakoncz_postepowanie.setEnabled(not zajety and self._zaznaczone_postepowanie() is not None)
         self._przycisk_doreczenie_postepowania.setEnabled(not zajety and self._doreczenie_mozliwe())
+        self._przycisk_anuluj_zakonczenie.setEnabled(not zajety and self._zakonczenie_do_anulowania())
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)
@@ -299,6 +310,27 @@ class EkranPostepowanPodatkowych(QWidget):
             wpis_id=wpis.id,
             data_zakonczenia=data.strip(),
             decyzja=decyzja,
+        )
+
+    def _anuluj_zakonczenie(self) -> None:
+        wpis = self._zaznaczone_postepowanie()
+        if wpis is None or wpis.data_zakonczenia is None:
+            return
+        powod, ok = QInputDialog.getText(
+            self,
+            "Anulowanie zakończenia",
+            f"Dlaczego zakończenie wpisu nr {wpis.id} było błędne? Powód zapisze się w dzienniku.",
+        )
+        if not ok or not powod.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ANULUJ_ZAKONCZENIE,
+            polecenia.anuluj_zakonczenie_postepowania,
+            opis=f"Anulowanie zakończenia wpisu nr {wpis.id}.",
+            wpis_id=wpis.id,
+            powod=powod.strip(),
         )
 
     def _doreczenie_postepowania(self) -> None:
