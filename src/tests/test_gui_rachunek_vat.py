@@ -302,3 +302,27 @@ def test_obnizenie_bez_potwierdzenia_calosci_odmawia_bez_wiersza(
     assert "przysługuje tylko, gdy całe zobowiązanie" in odmowy[0]
     assert okno._obnizenia.rowCount() == 0
     assert _zapytaj(cfg, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]
+
+
+def test_odmowa_usuniecia_obnizenia_wraca_do_okna_z_komunikatem(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    """Usunięcie wpisu obniżenia, którego już nie ma (usunięto go w CLI albo na stronie), wraca odmową do tego okna:
+    „Nie wykonano.” z powodem. Bez trasy błędu dla `_POL_USUN_OBNIZENIE` odmowę przejmowało okno główne, a dialog
+    zostawał z niezdjętą pozycją kolejki i bez komunikatu."""
+    cfg, watek = _watek(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    okno = DialogRachunekVat(cfg, watek)
+    qtbot.addWidget(okno)
+    odmowy: list[str] = []
+    monkeypatch.setattr(
+        dialogi_rachunek_vat, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(str(wyjatek))
+    )
+    monkeypatch.setattr(okno._kontekst, "przyjmij", lambda _id: True)
+
+    watek.router_bledow.obsluz(
+        dialogi_rachunek_vat._POL_USUN_OBNIZENIE,
+        ValueError("Nie ma wpisu obniżenia nr 99."),
+    )
+
+    assert okno._komunikat.text().startswith("Nie wykonano.")
+    assert "Nie ma wpisu obniżenia nr 99." in okno._komunikat.text()
+    assert len(odmowy) == 1
