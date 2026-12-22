@@ -251,12 +251,13 @@ def test_uzupelnione_pole_znika_z_listy_brakow(tmp_path: Path, rejestr: Path) ->
 
 
 def test_czynnosci_wlasciciela_wymieniaja_to_czego_program_nie_zrobi(
-    tmp_path: Path, rejestr: Path
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Certyfikat KSeF wydaje się NA NIP, VAT-R składa się w urzędzie, a
     spis z natury robi człowiek w magazynie. Program ma je WYPISAĆ z
     gotowymi ścieżkami — wykonanie połowy z nich po cichu byłoby gorsze
     niż milczenie."""
+    monkeypatch.setattr(inicjacja, "_platforma_biezaca", lambda: "win32")
     wynik = _zaloz(tmp_path, rejestr)
     tekst = "\n".join(wynik.czynnosci_wlasciciela)
 
@@ -272,6 +273,33 @@ def test_czynnosci_wlasciciela_wymieniaja_to_czego_program_nie_zrobi(
 
 #: Puste miejsca w poleceniach z listy i wartości, którymi test je wypełnia.
 _PODSTAWIENIA = {"<kwota>": "0", "<id>": "1", "<nazwa>": "2026", "<koniec>": "2027-08-31"}
+
+
+def test_czynnosci_na_serwerze_wypisuja_polecenia_systemd_creds(
+    tmp_path: Path, rejestr: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lista na Linuksie kazała kłaść p12 w katalogu sekretów, szyfrować hasło DPAPI
+    i wpisywać token do `secrets.toml`. Na źródle `systemd-credentials` program
+    nie czyta ani pierwszego, ani drugiego (`sciezka_sekretu` daje poświadczenie,
+    `wymagaj_zrodla_dpapi` odmawia), a token e-US nie ma czytnika w kodzie
+    (`token_eus` występuje tylko w migracjach 0006, 0015, 0057).
+
+    Liczone ręcznie: NIP 1132988888 daje nazwy poświadczeń `1132988888.ksef-prod.p12`,
+    `1132988888.ksef-test.p12` i `1132988888.haslo_p12_prod`.
+
+    MUTACJA-DOWOD: powrót do układu Windowsa dla zródła systemd wstawia
+    `zaszyfruj-haslo-p12` do listy i test jest czerwony."""
+    monkeypatch.setattr(inicjacja, "_platforma_biezaca", lambda: "linux")
+    wynik = _zaloz(tmp_path, rejestr)
+    tekst = "\n".join(wynik.czynnosci_wlasciciela)
+
+    assert "systemd-creds encrypt --with-key=host --name=1132988888.ksef-prod.p12" in tekst
+    assert "--name=1132988888.haslo_p12_prod" in tekst
+    assert "LoadCredentialEncrypted=1132988888.ksef-prod.p12:" in tekst
+    assert "zaszyfruj-haslo-p12" not in tekst
+    assert "DPAPI" not in tekst
+    assert "secrets.toml" not in tekst
+    assert "e-US" not in tekst
 
 
 def _polecenia_z_listy(czynnosci: tuple[str, ...]) -> list[list[str]]:

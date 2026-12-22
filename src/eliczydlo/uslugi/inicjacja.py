@@ -670,6 +670,49 @@ def _zapewnij_brak_configu_nadrzednego(katalog: Path) -> None:
     )
 
 
+def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, str]:
+    """Czynności o certyfikacie KSeF i o hasłe do .p12, w formie, którą przyjmuje
+    `[sekrety] zrodlo` tego podmiotu. DPAPI (Windows) dostaje plik w katalogu
+    sekretów i polecenie programu. `systemd-credentials` (serwer) dostaje
+    polecenia `systemd-creds`: program nie czyta sekretów z katalogu sekretów
+    na tym źródle (`core.sekrety.sciezka_sekretu`) i odmawia wpisu DPAPI
+    (`core.sekrety.wymagaj_zrodla_dpapi`), więc układ Windowsa byłby listą
+    rzeczy, których ten podmiot nie przyjmie."""
+    nip = cfg.firma_nip
+    if core_sekrety.zrodlo_sekretow(cfg) == core_sekrety.ZRODLO_SYSTEMD:
+        prod = core_sekrety.nazwa_poswiadczenia(cfg, "ksef-prod.p12")
+        test = core_sekrety.nazwa_poswiadczenia(cfg, "ksef-test.p12")
+        haslo = core_sekrety.nazwa_poswiadczenia(cfg, "haslo_p12_prod")
+        certyfikat = (
+            f"Złóż wniosek o certyfikat KSeF na NIP {nip}. Na serwerze zaszyfruj plik "
+            f".p12 jako poświadczenie systemd: systemd-creds encrypt --with-key=host "
+            f"--name={prod} PLIK.p12 /etc/eliczydlo/creds/{prod}.cred (środowisko "
+            f"testowe: --name={test}, ksef-test.p12). Jednostka czyta je przez "
+            f"LoadCredentialEncrypted={prod}:/etc/eliczydlo/creds/{prod}.cred. Nazwa "
+            "niesie NIP, więc certyfikat tego podmiotu nie przykryje certyfikatu "
+            "żadnego innego."
+        )
+        hasło_p12 = (
+            "Zaszyfruj hasło do p12 (środowisko prod) jako poświadczenie: "
+            f"printf '%s' 'HASLO' | systemd-creds encrypt --with-key=host --name={haslo} - "
+            f"/etc/eliczydlo/creds/{haslo}.cred. Ta droga nie używa `sekrety "
+            "zaszyfruj-haslo-p12`: na tym źródle program odmawia wpisu DPAPI."
+        )
+        return certyfikat, hasło_p12
+    certyfikat = (
+        f"Złóż wniosek o certyfikat KSeF na NIP {nip} i połóż plik "
+        f"jako {cfg.sekrety_katalog / 'ksef-prod.p12'} "
+        f"(środowisko testowe: {cfg.sekrety_katalog / 'ksef-test.p12'}). "
+        "Katalog niesie segment NIP-u, więc certyfikat tego podmiotu nie "
+        "przykryje certyfikatu żadnego innego."
+    )
+    hasło_p12 = (
+        f'Zaszyfruj hasło do p12: eliczydlo --config "{plik}" sekrety '
+        "zaszyfruj-haslo-p12 --srodowisko prod"
+    )
+    return certyfikat, hasło_p12
+
+
 def _czynnosci_wlasciciela(
     cfg: Konfiguracja,
     *,
@@ -692,26 +735,11 @@ def _czynnosci_wlasciciela(
             "zatrzymają się na komunikacie, nie na domyślnej wartości."
         )
 
-    czynnosci.append(
-        f"Złóż wniosek o certyfikat KSeF na NIP {cfg.firma_nip} i połóż plik "
-        f"jako {cfg.sekrety_katalog / 'ksef-prod.p12'} "
-        f"(środowisko testowe: {cfg.sekrety_katalog / 'ksef-test.p12'}). "
-        "Katalog niesie segment NIP-u, więc certyfikat tego podmiotu nie "
-        "przykryje certyfikatu żadnego innego."
-    )
-    czynnosci.append(
-        f'Zaszyfruj hasło do p12: eliczydlo --config "{plik}" sekrety '
-        "zaszyfruj-haslo-p12 --srodowisko prod"
-    )
+    czynnosci.extend(_czynnosci_sekretow(cfg, plik))
     czynnosci.append(
         "Złóż VAT-R, jeżeli podmiot ma być czynnym podatnikiem VAT. Po "
         f"przyjęciu zgłoszenia przez urząd zmień w {plik} "
         '[dzialalnosc] status_vat na "czynny" — nie wcześniej.'
-    )
-    czynnosci.append(
-        "Wygeneruj token e-US do bramki JPK_VAT i wpisz go do "
-        f"{cfg.sekrety_katalog / 'secrets.toml'}, sekcja [jpk]. Ważność "
-        "tokenu jest ograniczona — data wygenerowania leży obok niego."
     )
     czynnosci.append(
         "Zarejestruj automatyczne pobieranie faktur z KSeF. Zadanie tego "
