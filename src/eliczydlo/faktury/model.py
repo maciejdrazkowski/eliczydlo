@@ -594,12 +594,6 @@ class Podmiot:
                 raise ValueError("Nabywca bez identyfikatora (BrakID) nie ma NIP. Wybierz rodzaj „nip” albo wyczyść pole.")
         elif self.kod_kraju == "PL" and self.rodzaj_id != "nip":
             raise ValueError("Podmiot krajowy (PL) ma NIP, nie zagraniczny identyfikator.")
-
-    @property
-    def czy_podatnik(self) -> bool:
-        """Czy nabywca może być podatnikiem VAT, czyli dostawa jest „na rzecz podatnika” (art. 106e
-        ust. 1 pkt 18a ustawy o VAT). Nabywca bez identyfikatora (`brak_id`) nie ma NIP ani numeru VAT UE."""
-        return self.rodzaj_id != "brak_id"
         if self.kod_kraju != "PL" and self.rodzaj_id == "nip":
             raise ValueError(
                 "Podmiot zagraniczny nie ma NIP: podaj numer VAT UE (nabywca z UE) "
@@ -620,6 +614,12 @@ class Podmiot:
                 raise ValueError(
                     f"Numer VAT UE podaje się bez prefiksu kraju, a {self.nip!r} zaczyna się od {prefiks!r}."
                 )
+
+    @property
+    def czy_podatnik(self) -> bool:
+        """Czy nabywca może być podatnikiem VAT, czyli dostawa jest „na rzecz podatnika” (art. 106e
+        ust. 1 pkt 18a ustawy o VAT). Nabywca bez identyfikatora (`brak_id`) nie ma NIP ani numeru VAT UE."""
+        return self.rodzaj_id != "brak_id"
 
 
 @dataclass(frozen=True)
