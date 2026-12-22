@@ -1145,10 +1145,22 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
         kontekst=kontekst_testowy("reguła 8"),
         tytul_skladek_tekst="wspolnik",
     ),
+    "ustaw_chorobowa_wspolnika": lambda cfg, conn: uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("reguła 8"),
+        chorobowa_tekst="tak",
+    ),
     "skladka_zdrowotna_wspolnika": lambda cfg, conn: uslugi_podatki.skladka_zdrowotna_wspolnika(
         cfg, conn, miesiac="2027-03"
     ),
 }
+
+#: Funkcje z listy A, które spółce cywilnej NIE odmawiają kodem PIT. `dane_platnosci` zostawia jej VAT
+#: (commit 29052afc3, skutek w `test_spolka_cywilna_platnosci.py`): spółka cywilna przechodzi tam bramę
+#: księgi, a nie bramę PIT, więc odmowa kodem PIT byłaby błędem.
+_R8_CYWILNA_PRZEPUSZCZA = frozenset({"dane_platnosci"})
+
 
 def _osoba_r8(conn: sqlite3.Connection) -> int:
     """Osoba w kartotece spółki, bo kartoteka podstaw odmawia zapisu dla nieistniejącego id."""
@@ -1419,7 +1431,7 @@ def test_regula_8_funkcje_pod_brama_odmawiaja_spolce(nazwa, spolka_r8):
     )
 
 
-@pytest.mark.parametrize("nazwa", sorted(_R8_POD_BRAMA))
+@pytest.mark.parametrize("nazwa", sorted(set(_R8_POD_BRAMA) - _R8_CYWILNA_PRZEPUSZCZA))
 def test_regula_8_funkcje_pit_odmawiaja_spolce_cywilnej(nazwa, spolka_cywilna_r8):
     """Reguła 8, lista A na spółce cywilnej. `wymagaj_kpir` odmawia jej z kodem
     `forma_prawna_bez_pit_spolki` (art. 8 ust. 1 ustawy o PIT), a funkcja pod bramą
@@ -1510,7 +1522,7 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 41 and len(_R8_JAWNIE_WSPOLNE) == 17, (
+    assert len(_R8_POD_BRAMA) == 42 and len(_R8_JAWNIE_WSPOLNE) == 17, (
         "Zestawienie wylicza 41 funkcji pod bramą i 17 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
@@ -1525,6 +1537,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         "bo symbol formularza (PIT-36L, PIT-36, PIT-28) to zeznanie osoby fizycznej; "
         "wybór tytułu składek wspólnika (`ustaw_tytul_skladek_wspolnika`) jest pod bramą, bo zapisuje "
         "decyzję o składkach właściciela JDG, którego zbieg z wspólnictwem dotyczy; "
+        "odpowiedź o dobrowolną chorobową tego właściciela (`ustaw_chorobowa_wspolnika`) jest pod bramą z tego samego "
+        "powodu; "
         "zamiana tekstu odpowiedzi o wyłączenia na krotkę (`wylaczenia_art113_z_tekstu`) "
         "nie liczy formy prawnej; "
         "ręczna suma składek za pierwszy niepełny miesiąc "
