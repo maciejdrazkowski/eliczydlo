@@ -7,6 +7,7 @@ która strona została wczytana i w jakiej kolejności.
 from __future__ import annotations
 
 import importlib.util
+import re
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -69,3 +70,26 @@ def test_o_liczbie_stron_decyduje_format_a_nie_rozszerzenie(tmp_path: Path):
 
     assert len(strony) == 1
     assert strony[0].shape == (30, 40, 3)
+
+
+def test_main_zapisuje_pdf_i_podglad_ze_wszystkich_stron_tif(tmp_path: Path):
+    # Droga użytkownika: `main` na wielostronicowym TIFF z pięciu stron (320 x 240 px, jednolite kolory).
+    # Pliki wynikowe: PDF z pięcioma stronami (każda strona to obiekt `/Type /Page`, korzeń to `/Pages`)
+    # i pięć PNG w katalogu podglądu, po jednym na stronę, w tym samym rozmiarze.
+    jasnosci = [10, 60, 110, 160, 210]
+    klatki = [Image.new("RGB", (320, 240), (j, j, j)) for j in jasnosci[1:]]
+    tif = tmp_path / "pismo.tif"
+    Image.new("RGB", (320, 240), (jasnosci[0],) * 3).save(tif, save_all=True, append_images=klatki)
+    wyjscie = tmp_path / "czyste.pdf"
+    podglad = tmp_path / "podglad"
+
+    kod = oczysc_skan.main([str(tif), "-o", str(wyjscie), "--podglad", str(podglad)])
+
+    assert kod == 0
+    assert sorted(p.name for p in podglad.iterdir()) == [f"strona-{i:03d}.png" for i in range(1, 6)]
+    for plik in podglad.iterdir():
+        with Image.open(plik) as obraz:
+            assert obraz.size == (320, 240)
+    pdf = wyjscie.read_bytes()
+    assert pdf.startswith(b"%PDF")
+    assert len(re.findall(rb"/Type\s*/Page(?!s)", pdf)) == 5
