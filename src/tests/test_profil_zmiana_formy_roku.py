@@ -248,3 +248,24 @@ def test_odmowa_w_trakcie_cofa_profile_i_dziennik(tmp_path, conn, kontekst):
 
     assert _profile(conn) == profile_przed
     assert _wpisy_po(conn, ostatni) == []
+
+
+def test_popraw_kwartalnego_na_miesieczne_z_v7k_za_pierwszy_kwartal_ostrzega(tmp_path, conn, kontekst):
+    """Profil kwartalny od 1.07 z JPK_V7K za lipiec. Korekta w miejscu na miesięczny z podstawą progu załącznika nr 15
+    przechodzi (JPK_V7K za ten kwartał nie blokuje przejścia), a wynik mówi, że za lipiec trzeba złożyć JPK_V7M.
+    Bez tego ostrzeżenia `popraw` milczało, choć zaplanuj-zmiane już je pokazuje."""
+    cfg = _cfg(tmp_path)
+    id_profilu = uslugi_podatki.zapisz_profil_podatkowy(
+        cfg, conn, kontekst=kontekst, metoda_kasowa=False, **_pola(od="2026-07-01", jpk="kwartalna")
+    ).profil_id
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2026-08-25", status="przyjete", okres="2026-07"
+    )
+
+    wynik = uslugi_podatki.popraw_profil(
+        cfg, conn, kontekst=kontekst, profil_id=id_profilu, podstawa_przejscia="prog_zal15",
+        **_pola(jpk="miesieczna"),
+    )
+
+    assert wynik.profil_id == id_profilu
+    assert any("złożono już JPK_V7K za 2026-07" in w for w in wynik.ostrzezenia)

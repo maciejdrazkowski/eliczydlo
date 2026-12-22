@@ -2644,12 +2644,16 @@ def popraw_profil(
             else ()
         )
         sprzeczne = podatki_profil.sprzeczne_z_profilem(conn, po)
+        # Korekta w miejscu zaczyna się od początku profilu, więc obowiązkowe przejście liczy się od tego dnia.
+        przejscie_v7k = podatki_profil.ostrzezenia_przejscia_v7k(
+            conn, dzien=po.obowiazuje_od, podstawa=podstawa_przejscia
+        )
     ostrzezenia = _ostrzezenia_urzedu_profilu(cfg, kod_urzedu_skarbowego, nazwa_urzedu)
     if dra:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_dra_po_zmianie_formy(dra))
     if sprzeczne:
         ostrzezenia = (*ostrzezenia, _ostrzezenie_zaliczki_uproszczone(sprzeczne))
-    return WynikZapisuProfilu(profil_id=profil_id, ostrzezenia=ostrzezenia)
+    return WynikZapisuProfilu(profil_id=profil_id, ostrzezenia=(*ostrzezenia, *przejscie_v7k))
 
 
 def ustaw_metode_kasowa(
