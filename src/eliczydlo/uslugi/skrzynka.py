@@ -2594,6 +2594,27 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
                 naprawa=f"python -m eliczydlo place zfss zestawienie --rok {rok}",
             )
         )
+    if zestawienie.planowana and dzisiaj >= date(rok, 10, 1):
+        # Po 30 września obie raty minęły, a kwota nadal jest planowana: bez tej pozycji korekta w końcu roku
+        # nie pojawia się nigdzie w Skrzynce.
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"placowe:zfss:{rok}:korekta",
+                kategoria="Terminy",
+                waga="Średni",
+                tytul=f"Odpis na ZFŚS za {rok} ({odpis.kwota} zł) jest planowany: skoryguj do końca roku",
+                zdanie=(
+                    f"Odpis liczy się z przeciętnej {zestawienie.etaty_przecietne} etatu, w której miesiące "
+                    "jeszcze nie minęły, są wzięte ze stanu na dziś. Po zakończeniu roku zapisz faktyczną "
+                    "przeciętną liczbę etatów i skoryguj odpis (§ 3 ust. 1 rozporządzenia z 9.03.2009)."
+                ),
+                termin=date(rok, 12, 31),
+                termin_tekst=_termin_tekst(date(rok, 12, 31), dzisiaj),
+                zrodlo="Płace",
+                cel_nawigacji="Kartoteka płacowa",
+                naprawa=f"python -m eliczydlo place zfss zestawienie --rok {rok}",
+            )
+        )
     return tuple(pozycje)
 
 

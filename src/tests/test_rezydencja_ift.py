@@ -199,6 +199,16 @@ def _wyplac_z_listy_jdg(cfg, conn, umowa_id: int, brutto: str) -> None:
     )
 
 
+def test_jdg_bez_numeru_osoby_odmawia_z_podaniem_ubezpieczony(jdg):
+    """JDG nie ma wspólników, więc wpis po samej nazwie odmawia. Komunikat ma wskazać `--ubezpieczony`, a nie ekran
+    dywidend: rezydencję osoby z umowy zapisuje się z jej numerem (test niżej). Przed zmianą odmowa mówiła o dywidendzie."""
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError, match="--ubezpieczony") as blad:
+        _ustaw(cfg, conn)
+    assert blad.value.kod == "rezydencja.ubezpieczony_wymagany"
+    assert conn.execute("SELECT count(*) FROM rezydencja_odbiorcy").fetchone()[0] == 0
+
+
 def test_jdg_wpisuje_rezydencje_osoby_z_umowy_i_daje_ift1r(jdg):
     """JDG nie ma wspólników, więc dywidendy i odsetki jej nie dotyczą, ale dzieło dla osoby z CZ tak. Rezydencję
     wpisuje się przy osobie z kartoteki płacowej. Dzieło 3 000 zł: ryczałt 20 % = 600 zł (art. 29 ust. 1 pkt 1 PIT).
