@@ -163,6 +163,25 @@ def _wartosc_poczatkowa(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal
 # --- Pojazd (art. 86a) ---
 
 
+def _proporcja_pojazdu(conn: sqlite3.Connection, rok: int) -> Decimal:
+    """Proporcja art. 90 dla pojazdu wpisanego w `rok`. Bez sprzedaży zwolnionej (K_10) w roku poprzednim działalność
+    jest w pełni opodatkowana i art. 90 się nie stosuje: odliczenie idzie z samego udziału (50 albo 100 %). Przy
+    działalności mieszanej proporcja z obrotu roku poprzedniego. Gdy jej nie da się policzyć (obrót poniżej 30 000 zł),
+    program odmawia: prewspółczynnik szacunkowy z ust. 8 podaje podatnik, a program go nie zgaduje."""
+    z_prawem, calkowity = _obroty_roku(conn, rok - 1)
+    if calkowity == z_prawem:
+        return _JEDEN
+    proporcja = proporcja_roku(conn, rok).proporcja
+    if proporcja is None:
+        raise NieprawidloweDaneError(
+            f"Za {rok} program nie ma proporcji z art. 90: działalność roku {rok - 1} jest mieszana, a jej obrót "
+            "jest poniżej 30 000 zł albo go nie ma. Wtedy prewspółczynnik szacunkowy (ust. 8) podaje podatnik. "
+            "Program go nie zgaduje: pojazd z tego roku nie zostanie wpisany, dopóki proporcja nie jest znana.",
+            kod="korekty.proporcja_brak",
+        )
+    return proporcja
+
+
 def wejscie_pojazdu(
     conn: sqlite3.Connection,
     *,
@@ -181,7 +200,8 @@ def wejscie_pojazdu(
     pojazdu (korekta z art. 90b przy zmianie) czy wydatek na pojazd, np. paliwo (bez tej korekty). Program nie
     zgaduje: bez jednego z dwóch rodzajów odmawia.
 
-    Udział mnoży się przez proporcję art. 90 roku odliczenia (`proporcja_roku`); bez proporcji program odmawia.
+    Udział mnoży się przez proporcję art. 90 roku odliczenia (`_proporcja_pojazdu`): bez sprzedaży zwolnionej w
+    roku poprzednim to 100 %, a przy działalności mieszanej bez obrotu za ten rok program odmawia.
     Udział 50 % to połowa VAT (art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga jednej
     z podstaw: przewozu co najmniej 10 osób (ust. 3 pkt 1 lit. b), wyłącznego użycia do działalności
     potwierdzonego ewidencją przebiegu (ust. 4 pkt 1), konstrukcji wykluczającej użycie prywatne
@@ -270,15 +290,7 @@ def wejscie_pojazdu(
         # Odliczenie z pojazdu to udział 50 albo 100 % razy proporcja art. 90 roku odliczenia (art. 86a ust. 1 i 3
         # w związku z art. 90). Bez proporcji nie wiadomo, ile VAT wolno odliczyć, więc program odmawia.
         rok = int(rv.okres_odliczenia_zakupu(conn, faktura_zakupu_id)[:4])
-        proporcja_art90 = proporcja_roku(conn, rok).proporcja
-        if proporcja_art90 is None:
-            raise NieprawidloweDaneError(
-                f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest poniżej 30 000 zł albo go "
-                "nie ma, więc proporcję (prewspółczynnik szacunkowy z ust. 8) podaje podatnik. Program jej nie zgaduje: "
-                "pojazd z tego roku nie zostanie wpisany, dopóki proporcja nie jest znana.",
-                kod="korekty.proporcja_brak",
-            )
-        odliczany = udzial * proporcja_art90
+        odliczany = udzial * _proporcja_pojazdu(conn, rok)
         prawo: Literal["pelne", "czesciowe", "brak"]
         proporcja: Decimal | None = None
         if odliczany == _JEDEN:

@@ -2115,14 +2115,38 @@ def test_pojazd_100_proc_odlicza_proporcje_roku_art90(conn):
     assert Decimal(k_43) == Decimal("138.00")
 
 
-def test_pojazd_bez_obrotu_roku_poprzedniego_to_odmowa_bez_proporcji(conn):
-    # Obrót 2026 nie istnieje: proporcja art. 90 dla 2027 jest szacunkowa (ust. 8), a program jej nie zgaduje.
+def test_pojazd_bez_sprzedazy_zwolnionej_w_roku_poprzednim_odlicza_sam_udzial(conn):
+    # Rok 2026 bez sprzedaży zwolnionej (K_10): działalność w pełni opodatkowana, art. 90 się nie stosuje. Pojazd 50 %
+    # odlicza 50 % VAT: 230 zł x 0,5 = 115 zł. Odmowa z powodu braku obrotu była błędem.
     oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
+    korekty_vat.wejscie_pojazdu(
+        conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
+        ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+    )
+
+    prawo, proporcja, k_43 = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert prawo == "czesciowe"
+    assert Decimal(proporcja) == Decimal("0.5")
+    assert Decimal(k_43) == Decimal("115.00")
+
+
+def test_pojazd_w_dzialalnosci_mieszanej_bez_obrotu_roku_poprzedniego_to_odmowa(conn):
+    # Rok 2026: 20 000 zł opodatkowane i 5 000 zł zwolnione, obrót 25 000 zł poniżej 30 000 zł. Proporcja jest
+    # szacunkowa (ust. 8), a program jej nie zgaduje: pojazd 100 % nie zostaje wpisany.
+    oznacz_profil_vat(conn)
+    opodatkowana = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "20000.00", "4600.00"),), data="2026-06-10")
+    rv.zasilanie_sprzedaz(conn, opodatkowana)
+    zwolniona = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", pozycje=(("zw", "5000.00", "0.00"),), data="2026-07-10")
+    rv.zasilanie_sprzedaz(conn, zwolniona)
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-03-10", przyjecie_ksef="2027-03-10")
     with pytest.raises(NieprawidloweDaneError) as blad:
         korekty_vat.wejscie_pojazdu(
-            conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
-            ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
+            conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
+            ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
         )
 
     assert blad.value.kod == "korekty.proporcja_brak"
