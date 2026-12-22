@@ -2312,8 +2312,10 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     tylko wypłaty z umów (dywidend i odsetek nie ma), więc pozycje z umów dostaje tak samo jak spółka."""
     rok = dzisiaj.year - 1
     koniec_lutego = date(dzisiaj.year, 2, calendar.monthrange(dzisiaj.year, 2)[1])
+    # Termin liczy się od początku roku, nie od dziś: po terminie pozycja zostaje, dopóki IFT-1R nie jest w rejestrze
+    # złożeń. `_termin_tekst` podaje, o ile dni termin minął.
     termin_1r = najblizsze(
-        dzisiaj,
+        date(dzisiaj.year, 1, 1),
         reguly_cykliczne=(),
         terminy_jednorazowe=((koniec_lutego, "IFT-1R za poprzedni rok"),),
     )
@@ -2324,13 +2326,15 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
     )
     zestawienie = uslugi_ift.zestawienie(cfg, conn, rok)
     pozycje: list[PozycjaSkrzynki] = []
-    if zestawienie.ift1r and termin_1r:
+    # Złożony IFT-1R zamyka pozycje z jego terminu: o tym decyduje rejestr złożeń, nie data.
+    ift1r_zlozony = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_IFT1R, str(rok))
+    if zestawienie.ift1r and termin_1r and not ift1r_zlozony:
         pozycje.append(_pozycja_ift1r_nierezydent(zestawienie.ift1r, rok, termin_1r[0].data, dzisiaj))
     if zestawienie.ift2r and termin_2r:
         pozycje.append(_pozycja_ift2r_nierezydent(zestawienie.ift2r, rok, termin_2r[0].data, dzisiaj))
-    if zestawienie.bez_rezydencji and termin_1r:
+    if zestawienie.bez_rezydencji and termin_1r and not ift1r_zlozony:
         pozycje.append(_pozycja_ift_bez_rezydencji(zestawienie.bez_rezydencji, rok, termin_1r[0].data, dzisiaj))
-    if zestawienie.rozbiezne and termin_1r:
+    if zestawienie.rozbiezne and termin_1r and not ift1r_zlozony:
         pozycje.append(_pozycja_ift_rozbiezne(zestawienie.rozbiezne, rok, termin_1r[0].data, dzisiaj))
     return tuple(pozycje)
 
@@ -2394,13 +2398,16 @@ def _pozycja_ift1r_nierezydent(
     kwota, pit = _kwoty_wyplat(wyplaty)
     return PozycjaSkrzynki(
         identyfikator=f"placowe:ift1r:{rok}:nierezydent",
-        kategoria="Terminy",
+        # Po terminie obowiązek zostaje do złożenia, więc kategoria jak przy MDR po terminie (`lista_mdr`).
+        kategoria="Do decyzji" if termin < dzisiaj else "Terminy",
         waga="Wysoki",
         tytul=f"IFT-1R za {rok}: wypłaty dla nierezydenta osoby fizycznej",
         zdanie=(
             f"W {rok} r. było {len(wyplaty)} wypłat dla nierezydentów (osoby fizyczne) na kwotę {kwota} zł, "
             f"podatek {pit} zł. Złóż IFT-1R (art. 42 ust. 2 pkt 2 PIT) i przepisz kwoty z zestawienia; program "
-            "nie wypełnia wzoru tej deklaracji." + _zdanie_certyfikatow(wyplaty, dzisiaj)
+            "nie wypełnia wzoru tej deklaracji. Złożenie odnotuj w rejestrze złożeń (`python -m eliczydlo zlozenia dodaj "
+            f"--kanal inny --rodzaj IFT-1R --okres {rok} --zlozono <data>`), wtedy pozycja znika."
+            + _zdanie_certyfikatow(wyplaty, dzisiaj)
         ),
         termin=termin,
         termin_tekst=_termin_tekst(termin, dzisiaj),

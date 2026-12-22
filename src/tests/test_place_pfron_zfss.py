@@ -18,6 +18,7 @@ from eliczydlo.place import pfron as place_pfron
 from eliczydlo.place import zfss as place_zfss
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from tests.conftest import oznacz_podmiot
 from tests.test_zus_kedu_platnika import _cfg, _pesel_nr
@@ -529,10 +530,30 @@ def test_skrzynka_ift1r_w_lutym_po_roku_wyplat(tmp_path, conn):
     assert "10000" in pozycje[0].zdanie
 
 
-def test_skrzynka_ift1r_znika_po_terminie(tmp_path, conn):
+def test_skrzynka_ift1r_po_terminie_zostaje_do_zlozenia(tmp_path, conn):
+    """Termin IFT-1R za 2026 minął 1.03.2027, a w rejestrze złożeń nic nie ma: pozycja zostaje z terminem wstecz.
+    Dawniej znikała po terminie bez wzmianki, a obowiązek przepadał po cichu."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _odsetki(conn, wspolnik="Jan Nierezydent", kwota_grosze=1000000, data="2026-03-10", pit_grosze=190000)
-    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2)) == ()
+
+    pozycje = uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 3, 2))
+
+    assert [(p.identyfikator, p.termin, p.kategoria, p.termin_tekst) for p in pozycje] == [
+        ("placowe:ift1r:2026:bez-rezydencji", date(2027, 3, 1), "Do decyzji", "Po terminie od wczoraj")
+    ]
+
+
+def test_skrzynka_ift1r_znika_po_zlozeniu_w_rejestrze(tmp_path, conn, kontekst):
+    """Złożony IFT-1R za 2026 (odnotowany w rejestrze złożeń) zamyka pozycję z jego terminu, także przed terminem."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _odsetki(conn, wspolnik="Jan Nierezydent", kwota_grosze=1000000, data="2026-03-10", pit_grosze=190000)
+    assert len(uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 21))) == 1
+
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="IFT-1R", okres="2026", zlozono="2027-02-20",
+    )
+
+    assert uslugi_skrzynka._pozycje_ift1r(cfg, conn, date(2027, 2, 21)) == ()
 
 
 def test_skrzynka_ift1r_bez_wyplat_brak_pozycji(tmp_path, conn):

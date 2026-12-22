@@ -379,6 +379,8 @@ WARUNEK_PIT36 = f"{_KLUCZ_RODZAJU} = 'PIT36'"
 WARUNEK_PIT28 = f"{_KLUCZ_RODZAJU} = 'PIT28'"
 #: Zeznanie roczne CIT-8: do ewidencji CIT wchodzą zaliczki CIT.
 WARUNEK_CIT8 = f"{_KLUCZ_RODZAJU} = 'CIT8'"
+#: IFT-1R za rok (art. 42 ust. 2 pkt 2 PIT): złożenie z okresem `RRRR`, czyli rokiem wypłat, których dotyczy.
+WARUNEK_IFT1R = f"{_KLUCZ_RODZAJU} = 'IFT1R'"
 
 
 def zlozono_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> bool:
