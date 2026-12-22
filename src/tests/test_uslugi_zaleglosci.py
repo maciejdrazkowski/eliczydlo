@@ -2816,6 +2816,33 @@ def test_vat_po_zamknieciu_bez_metody_z_dnia_konca_idzie_do_nie_sprawdzono(tmp_p
     assert [n.okres for n in wynik.nie_sprawdzono if n.obowiazek == "JPK_V7M" and n.okres == "2026-03"] == ["2026-03"]
 
 
+def test_zwolniony_z_vat_koniec_w_srodku_kwartalu_bez_jpk_i_vat_za_miesiac_3(tmp_path, baza, monkeypatch):
+    # Zwolniony z VAT do 28.02.2026 (koniec działalności w środku I kwartału). Marzec, miesiąc 3 kwartału po końcu, ma JPK
+    # i VAT tylko wtedy, gdy podatnik składał JPK w lutym. Zwolniony nie składał, więc za marzec nie ma ani pozycji, ani wpisu
+    # w `nie_sprawdzono`. Przed poprawką metodę brano z dnia końca, profil zwolniony jej nie daje, więc JPK szło do „nie sprawdzono”.
+    _zaliczka_udawana(monkeypatch, narastajaco={})
+    podatki_profil.zapisz(
+        baza,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 2, 28),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        wylaczenia_art113=(),
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        zaliczki_sposob=None,
+        wczesniejsza_dzialalnosc=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg_z_koncem(tmp_path), baza, dzisiaj=DZIS_PO_KONCU)
+
+    assert [z for z in wynik.pozycje if z.okres == "2026-03" and z.obowiazek.startswith(("JPK", "VAT"))] == []
+    assert [n for n in wynik.nie_sprawdzono if n.okres == "2026-03" and ("JPK" in n.obowiazek or "VAT" in n.obowiazek)] == []
+
+
 def test_vat_kwartalny_za_marzec_jest_raz_po_koncu(tmp_path, baza, monkeypatch):
     # Wpłata VAT za kwartał jest jedna, za marzec. P_51 ręcznie: 500 zł. Rachunek VAT jest podmieniony, bo
     # sprzedaż nie jest przedmiotem tego testu.

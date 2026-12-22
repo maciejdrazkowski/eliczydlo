@@ -1708,9 +1708,22 @@ def zaleglosci(
         po_koncu = koniec is not None and okres_po_koncu(okres, koniec)
         if koniec is not None and po_koncu and okres != zaliczki_sposob.miesiac_3_kwartalu(koniec):
             continue
-        # Profil po końcu nie obejmuje miesiąca 3, więc JPK za niego dotyczy, a metodę czyta się z dnia końca. Odmowa
-        # metody idzie niżej do `nie_sprawdzono`, nie znika tutaj.
-        dotyczy = True if po_koncu else podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, start)
+        # Miesiąc 3 kwartału po końcu składa JPK tylko podatnik, który składał go w miesiącu końca. O tym rozstrzyga
+        # profil za miesiąc końca, bo za miesiąc po końcu profil już nie obejmuje dnia. Brak odpowiedzi idzie do `nie_sprawdzono`.
+        if koniec is not None and po_koncu:
+            dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, koniec.strftime("%Y-%m"), start)
+            if dotyczy is None:
+                nie_sprawdzono.append(
+                    Nieustalone(
+                        okres,
+                        "JPK_V7M",
+                        f"JPK_V7M za {okres} (miesiąc 3 kwartału po końcu działalności): program nie umiał ustalić, "
+                        f"czy podatnik składał JPK w miesiącu końca {koniec:%m.%Y}, bo profil nie rozstrzyga tego dnia.",
+                    )
+                )
+                continue
+        else:
+            dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, start)
         if dotyczy is None:
             nie_sprawdzono.append(
                 Nieustalone(
