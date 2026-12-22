@@ -1610,6 +1610,7 @@ def _strona_szczegolow(
         "ma_pdf": bool(w.sciezka_pdf),
         "braki": bool(w.braki_ksiegowania),
         "oznaczenia_brak": w.oznaczenia_brak,
+        "forma_zaplaty_wymagana": w.forma_zaplaty_wymagana,
         "offline": w.status == "offline",
         "bez_kursu": w.potrzebuje_kursu,
         "srodowisko_offline": w.srodowisko_offline,
@@ -2146,6 +2147,7 @@ def dokoncz_ksiegowanie(
     gtu: str = Form(""),
     bez_gtu: str = Form(""),
     tp: str | None = Form(None),
+    forma_zaplaty: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         termin_iso: str | None = None
@@ -2157,6 +2159,16 @@ def dokoncz_ksiegowanie(
                 )
             termin_iso = data_iso(termin, "termin płatności")
         gtu_wynik, tp_wynik = _oznaczenia_dokonczenia(gtu, bez_gtu, tp)
+        forma = forma_zaplaty.strip() or None
+        # Odmowa formy stoi PRZED zapisem: usługa odmawia `faktury.forma_zaplaty_brak` przed dekretem,
+        # a tu nie liczymy, czy ZAL wymaga formy (decyduje usługa przez `forma_zaplaty_wymagana` w wierszu).
+        wiersz = _wiersz_faktury(kon, faktura_id)
+        if wiersz.forma_zaplaty_wymagana and forma is None:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Faktura {wiersz.numer} to zaliczka ZAL w spółce: dokończenie wymaga formy zapłaty, na które "
+                "konto wpłynęła zaliczka. Wybierz ją w polu „Forma zapłaty zaliczki”. Nic nie zapisano.",
+            )
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.dokoncz_ksiegowanie(
@@ -2167,6 +2179,7 @@ def dokoncz_ksiegowanie(
                 termin=date.fromisoformat(termin_iso) if termin_iso else None,
                 gtu=gtu_wynik,
                 tp=tp_wynik,
+                forma_zaplaty=forma,
             )
             return {"wynik": _opis_dokonczenia(wynik)}
 

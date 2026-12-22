@@ -85,6 +85,9 @@ class WierszFaktury:
     #: Środowisko ostatniej próby tej faktury (`proba_wysylki_ksef.srodowisko`). Ponowienie idzie tam, a potwierdzenie
     #: na stronie i w oknie je nazywa. None, gdy faktura nie była wysyłana.
     srodowisko_proby: str | None = None
+    #: Dokończenie tej faktury w księgach spółki wymaga formy zapłaty zaliczki (ZAL). Wypełnia
+    #: `uslugi.ksiegi_dokumenty.wiersze_roku_z_brakami_w_ksiegach` tą samą funkcją co przy wystawieniu.
+    forma_zaplaty_wymagana: bool = False
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:

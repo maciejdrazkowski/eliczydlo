@@ -2301,6 +2301,21 @@ def wznow_plan_faktury(
                 )
             # Faktura offline nie jest w KSeF, więc ani słowo „w KSeF”, ani numer KSeF nie pasują.
             wyslanie = "jest wystawiona offline" if status == "offline" else f"jest w KSeF (numer {nr_ksef})"
+            # Plan tworzy i wystawia tylko FV (`wystaw_fakture_z_planu` nie niesie serii), więc ZAL w spółce nie
+            # tręfi tu z planu. Gdyby jednak wskazał ZAL, forma nie jest zgadywana: wynik nazywa fakturę i podaje polecenie.
+            if uslugi_faktury.podsumowanie_ponowienia(
+                cfg, conn, faktura_id, dzisiaj=zegar.teraz().date()
+            ).forma_zaplaty_wymagana:
+                return WynikWznowienia(
+                    plan_id,
+                    "wystawiana",
+                    faktura_id,
+                    numer,
+                    f"Faktura {numer} {wyslanie}, a dokończenie księgowania zaliczki ZAL w spółce wymaga formy zapłaty, "
+                    "której plan nie niesie. Nie zgaduję konta: plan zostaje `wystawiana` i nie wysyłam faktury ponownie.\n"
+                    f"Zadekretuj poleceniem `faktury dokoncz-ksiegowanie --faktura {faktura_id} --termin RRRR-MM-DD "
+                    "--forma-zaplaty rachunek|kasa|mpp`, a potem wznów plan.",
+                )
             try:
                 wynik_dekretacji = uslugi_ksiegi_dokumenty.dokoncz_dekretacje(
                     cfg,

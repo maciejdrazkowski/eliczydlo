@@ -166,6 +166,10 @@
     <label for="termin_dokoncz">Termin płatności (dekret zakłada rozrachunek z odbiorcą)</label>
     <input type="date" id="termin_dokoncz" name="termin" required>
     {% endif %}
+    {% if f.forma_zaplaty_wymagana %}
+    <label for="forma_zaplaty_dokoncz">Forma zapłaty zaliczki (ZAL w spółce; wymagana)</label>
+    <select id="forma_zaplaty_dokoncz" name="forma_zaplaty" required><option value="" selected>— wybierz —</option><option value="rachunek">rachunek bieżący (130)</option><option value="kasa">kasa (100)</option><option value="mpp">mechanizm podzielonej płatności (VAT na 131, reszta na 130)</option></select>
+    {% endif %}
     {% if f.oznaczenia_brak %}
     <p class="przytlumiony">Faktura nie ma zapisanych oznaczeń GTU i TP (wystawiona przed zapisem tych pól). Rejestr VAT ich potrzebuje, a program ich nie zgaduje: podaj je.</p>
     <label for="gtu_dokoncz">Kody GTU po przecinku, np. 12 albo 01,12</label>

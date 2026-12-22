@@ -964,6 +964,7 @@ def wiersze_roku_z_brakami_w_ksiegach(
                 z for z in (braki.get(w.id, ""), po_zatwierdzeniu.get(w.id, "")) if z
             ),
             ponowienie_mozliwe=w.ponowienie_mozliwe and w.seria != "FK",
+            forma_zaplaty_wymagana=forma_zaplaty_zaliczki_wymagana(cfg, w.seria),
         )
         for w in wiersze
     )
