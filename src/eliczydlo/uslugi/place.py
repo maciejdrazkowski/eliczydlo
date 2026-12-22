@@ -4685,39 +4685,73 @@ def _umowy_bez_listy_przychodu_ppk(conn: sqlite3.Connection, okres: str) -> list
     return sorted(umowa for umowa in przychod if umowa not in ujete)
 
 
-def _odmow_gdy_przychod_ppk_bez_listy(conn: sqlite3.Connection, rok: int) -> None:
-    """PIT-11 za `rok` nie pomija przychodu PPK z przekazania w żadnym miesiącu roku: taki przychód nie ma listy,
-    więc nie wejdzie do informacji. Odmowa całego roku, bo brak listy nie zależy od osoby."""
+def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[int, tuple[str, ZablokowanaPit11]]:
+    """Osoby, których PIT-11 za `rok` nie wykazałby całego przychodu: kod odmowy i wiersz z powodem.
+    Blokada dotyczy tylko osoby, której przychód się nie zgadza, nie całego roku:
+    - przychód PPK z przekazania w miesiącu bez pozycji tej osoby na liście z wypłatą w tym miesiącu (`place.ppk`);
+    - ekwiwalent sprzed poprawki bez miesięcznej podstawy na zatwierdzonej liście tej osoby (`place.ekwiwalent`).
+    Miesiące po `dzis` pomija: przekazanie jeszcze się nie odbyło."""
+    blokady: dict[int, tuple[str, ZablokowanaPit11]] = {}
+    granica = dzis.strftime("%Y-%m")
     for miesiac in range(1, 13):
         okres = f"{rok}-{miesiac:02d}"
-        brak = _umowy_bez_listy_przychodu_ppk(conn, okres)
-        if brak:
-            raise NieprawidloweDaneError(
-                "Umowy nr " + ", ".join(str(u) for u in brak) + f" mają w {okres} przychód z wpłat PPK "
-                f"z przekazania, a nie ma ich na listach z wypłatą w tym miesiącu. PIT-11 za {rok} r. tego "
-                "przychodu nie wykaże. Dopisz ich pozycje na liście z wypłatą w tym miesiącu (z brutto 0, jeśli "
-                "nie pracowały), zatwierdź ją i dopiero potem wystaw PIT-11.",
-                kod="place.ppk",
+        if okres > granica:
+            break
+        for umowa_id in _umowy_bez_listy_przychodu_ppk(conn, okres):
+            _dodaj_blokade(
+                blokady,
+                _umowa_pit11(conn, umowa_id),
+                "place.ppk",
+                f"PIT-11 za {rok} r. dla tej osoby nie powstaje: ma przychód z wpłat PPK z przekazania w {okres}, "
+                "a nie ma jej na liście z wypłatą w tym miesiącu. Dopisz pozycję (z brutto 0, jeśli nie pracowała), "
+                "zatwierdź listę i dopiero potem wystaw PIT-11.",
             )
-
-
-def _odmow_gdy_ekwiwalent_bez_podstawy_roku(conn: sqlite3.Connection, rok: int) -> None:
-    """PIT-11 za `rok` nie wystawia się z zatwierdzonej listy, która niesie ekwiwalent sprzed poprawki bez podstawy:
-    jego kwota weszłaby do brutto 12 razy za wysokiego."""
     listy = [
         lista.id
         for lista in lista_plac.lista_list(conn)
         if lista.status == STATUS_ZATWIERDZONA and lista.data_wyplaty.year == rok
     ]
-    bez_podstawy = lista_plac.ekwiwalenty_bez_podstawy(conn, listy)
-    if bez_podstawy:
-        wskazane = "; ".join(f"lista nr {e.lista_plac_id}, umowa nr {e.umowa_id}" for e in bez_podstawy)
-        raise NieprawidloweDaneError(
-            f"PIT-11 za {rok} r. nie powstaje: ekwiwalent za urlop zapisany przed poprawką, bez miesięcznej podstawy "
-            f"(liczony od sumy 12 miesięcy, 12 razy za wysoko): {wskazane}. Zatwierdzonej listy program nie przelicza, "
-            "więc ta kwota nie może wejść do przychodu.",
-            kod="place.ekwiwalent",
+    for ekwiwalent in lista_plac.ekwiwalenty_bez_podstawy(conn, listy):
+        _dodaj_blokade(
+            blokady,
+            _umowa_pit11(conn, ekwiwalent.umowa_id),
+            "place.ekwiwalent",
+            f"PIT-11 za {rok} r. dla tej osoby nie powstaje: ekwiwalent za urlop z listy nr {ekwiwalent.lista_plac_id} "
+            "zapisany przed poprawką, bez miesięcznej podstawy (liczony od sumy 12 miesięcy, 12 razy za wysoko). "
+            "Zatwierdzonej listy program nie przelicza.",
         )
+    return blokady
+
+
+def _umowa_pit11(conn: sqlite3.Connection, umowa_id: int) -> kartoteka.UmowaPlacowa:
+    umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+    if umowa is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
+    return umowa
+
+
+def _dodaj_blokade(
+    blokady: dict[int, tuple[str, ZablokowanaPit11]],
+    umowa: kartoteka.UmowaPlacowa,
+    kod: str,
+    powod: str,
+) -> None:
+    """Jedna osoba może mieć kilka przyczyn: wtedy powody idą w jednym wierszu, a kod zostaje pierwszy."""
+    osoba_id = umowa.ubezpieczony_id
+    if osoba_id in blokady:
+        pierwszy_kod, wiersz = blokady[osoba_id]
+        blokady[osoba_id] = (pierwszy_kod, dataclasses.replace(wiersz, powod=f"{wiersz.powod} {powod}"))
+        return
+    blokady[osoba_id] = (
+        kod,
+        ZablokowanaPit11(
+            ubezpieczony_id=osoba_id,
+            imie=umowa.imie,
+            nazwisko=umowa.nazwisko,
+            pesel_zamaskowany=umowa.pesel_zamaskowany,
+            powod=powod,
+        ),
+    )
 
 
 def _sprawdz_skladki_studenta(umowa: kartoteka.UmowaPlacowa, pozycja: lista_plac.PozycjaListy) -> None:
@@ -6625,7 +6659,8 @@ def wystaw_pit11(
     (albo jedna osoba po `pesel`). Wszystko sprawdzane przed pierwszym zapisem:
     brak adresu, urzędu, istniejący plik albo wzór niezgodny z XSD to odmowa całej partii, bez częściowego wyjścia.
     Osoba z już wydaną informacją jest w zbiorczym wystawieniu pomijana i wymieniona w wyniku; po `pesel` to odmowa.
-    Przychód PPK z przekazania bez listy w swoim miesiącu też odmawia, bo PIT-11 nie ma skąd go wykazać.
+    Przychód PPK z przekazania bez listy w swoim miesiącu i ekwiwalent sprzed poprawki bez podstawy blokują tylko
+    tę osobę (w wyniku `zablokowane` z powodem); pozostałe osoby wystawiają się normalnie.
     Za rok, który jeszcze trwa, informacja powstaje tylko na wniosek osoby (art. 39 ust. 2 ustawy o PIT) albo
     po zakończeniu działalności płatnika. `korekta` składa korektę (cel złożenia 2) informacji już wystawionej
     jednej osobie: osobny plik z kolejnym numerem, poprzednie zostają. Korekta bez zmiany danych to odmowa.
@@ -6634,17 +6669,27 @@ def wystaw_pit11(
     if korekta and pesel is None:
         raise NieprawidloweDaneError("Korekta PIT-11 dotyczy jednej osoby: podaj jej PESEL.", kod="place.pit11")
     _odmow_gdy_robocza_lista_roku(conn, rok, dokument="PIT-11", kod="place.pit11")
-    _odmow_gdy_przychod_ppk_bez_listy(conn, rok)
-    _odmow_gdy_ekwiwalent_bez_podstawy_roku(conn, rok)
+    blokady = _blokady_pit11(conn, rok, dzis=dzis or date.today())
     pozycje = place_pit11.pozycje_zatwierdzone_roku(conn, rok)
     if pesel is not None:
         osoba = kartoteka.znajdz_osobe(conn, pesel.strip())
         if osoba is None:
             raise NieprawidloweDaneError("Nie ma osoby o tym PESEL-u w kartotece.", kod="place.osoba")
+        if osoba[0] in blokady:
+            kod, wiersz = blokady[osoba[0]]
+            raise NieprawidloweDaneError(wiersz.powod, kod=kod)
         pozycje = [p for p in pozycje if p.ubezpieczony_id == osoba[0]]
     grupy: dict[int, list[place_pit11.PozycjaRoku]] = {}
     for p in pozycje:
-        grupy.setdefault(p.ubezpieczony_id, []).append(p)
+        if p.ubezpieczony_id not in blokady:
+            grupy.setdefault(p.ubezpieczony_id, []).append(p)
+    zablokowane = () if pesel is not None else tuple(wiersz for _, wiersz in blokady.values())
+    if not grupy and blokady:
+        # Nikogo nie da się wystawić: odmowa z powodami wszystkich zablokowanych, nie ogólne "brak list".
+        raise NieprawidloweDaneError(
+            " ".join(wiersz.powod for wiersz in zablokowane),
+            kod=next(iter(blokady.values()))[0],
+        )
     if not grupy:
         raise NieprawidloweDaneError(
             f"Za rok {rok} nie ma zatwierdzonych list płac z wypłatami. PIT-11 "
@@ -6734,7 +6779,7 @@ def wystaw_pit11(
                 sciezka.unlink(missing_ok=True)
         raise
     pominiete = tuple(w for w in wiersze_pit11(conn, rok) if w.ubezpieczony_id in pominiete_ids) if pominiete_ids else ()
-    return WynikWystawieniaPit11(wyniki=tuple(wyniki), pominiete=pominiete)
+    return WynikWystawieniaPit11(wyniki=tuple(wyniki), pominiete=pominiete, zablokowane=zablokowane)
 
 
 def zapisz_wniosek_pit11(
@@ -7181,6 +7226,19 @@ class WynikWystawieniaPit11:
 
     wyniki: tuple[WynikPit11, ...]
     pominiete: tuple[WierszPit11, ...]
+    zablokowane: tuple[ZablokowanaPit11, ...]
+
+
+@dataclass(frozen=True)
+class ZablokowanaPit11:
+    """Osoba, dla której zbiorcze wystawienie nie wystawiło PIT-11, bo jej przychód by się nie zgadza
+    (PPK z przekazania bez listy, ekwiwalent sprzed poprawki bez podstawy). `powod` mówi, co uzupełnić. Bez PESEL-u."""
+
+    ubezpieczony_id: int
+    imie: str
+    nazwisko: str
+    pesel_zamaskowany: str
+    powod: str
 
 
 def wiersze_pit11(conn: sqlite3.Connection, rok: int) -> tuple[WierszPit11, ...]:

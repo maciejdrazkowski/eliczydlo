@@ -14686,6 +14686,11 @@ def _polecenie_place_pit11(args: argparse.Namespace) -> int:
             f"Pominięto {pominieta.imie} {pominieta.nazwisko} (PESEL {pominieta.pesel_zamaskowany}): "
             f"PIT-11 za {args.rok} już wydany; korektę wystaw po PESEL-u tej osoby."
         )
+    for zablokowana in wystawienie.zablokowane:
+        print(
+            f"Nie wystawiono PIT-11 dla {zablokowana.imie} {zablokowana.nazwisko} "
+            f"(PESEL {zablokowana.pesel_zamaskowany}): {zablokowana.powod}"
+        )
     print("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
     return 0
 

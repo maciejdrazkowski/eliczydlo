@@ -535,4 +535,4 @@ def test_pit11_odmawia_gdy_przychod_ppk_nie_ma_listy_w_miesiacu_przekazania(tmp_
         )
     assert blad.value.kod == "place.ppk"
     assert "2027-01" in str(blad.value)
-    assert f"Umowy nr {uczestnik} " in str(blad.value)
+    assert "dla tej osoby nie powstaje" in str(blad.value)
