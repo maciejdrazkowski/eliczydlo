@@ -56,6 +56,7 @@ from pathlib import Path
 from lxml import etree
 
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 PLIK_XSD = "kedu_5_7.xsd"
 PRZESTRZEN_NAZW = "http://www.zus.pl/2026/KEDU_5_7"
@@ -787,11 +788,12 @@ _RUD_BRAK_WZORU = (
     "albo wypełnia na eZUS, gdzie jest dostępny."
 )
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
-#: systemie ubezpieczeń społecznych). Termin ustawowy nie podlega przesunięciu na dzień roboczy,
-#: więc idzie przez `terminy_jednorazowe_nieprzesuwane`, a nie przez zasadę art. 12 Ordynacji.
+#: systemie ubezpieczeń społecznych). Ustawa nie ma własnej reguły na dzień wolny, więc działa KPA przez art. 123
+#: u.s.u.s.: koniec terminu przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy
+#: (art. 57 § 4 KPA).
 DNI_NA_ZGLOSZENIE = 7
 #: Termin zgłoszenia wyrejestrowania: 7 dni od zaistnienia faktu wygaśnięcia tytułu (art. 36 ust. 11
-#: ustawy o systemie ubezpieczeń społecznych).
+#: ustawy o systemie ubezpieczeń społecznych), z tym samym przesunięciem co zgłoszenie (art. 57 § 4 KPA).
 DNI_NA_WYREJESTROWANIE = 7
 
 
@@ -858,12 +860,13 @@ class DaneZgloszenia:
 
 
 def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
-    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia.
+    """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia, z przesunięciem z soboty
+    albo dnia wolnego na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.).
 
-    Zwraca parę `(data, opis)` wprost dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`.
-    Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
+    Zwraca parę `(data, opis)`, gotową dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`: data
+    jest już dniem roboczym. Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
     """
-    return data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE), opis
+    return przesun_na_dzien_roboczy(data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE)), opis
 
 
 def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date, str]:
@@ -873,7 +876,7 @@ def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date,
     liczony. Liczenie od ostatniego dnia tytułu daje wcześniejszy z dopuszczalnych terminów, więc jest
     bezpieczne. Zwraca parę `(data, opis)` jak `termin_zgloszenia`.
     """
-    return ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE), opis
+    return przesun_na_dzien_roboczy(ostatni_dzien_tytulu + timedelta(days=DNI_NA_WYREJESTROWANIE)), opis
 
 
 def _sprawdz_zgloszenie(osoba: OsobaZgloszenia, nip_platnika: str, kod_tytulu: str) -> None:

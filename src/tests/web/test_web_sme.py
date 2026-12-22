@@ -83,8 +83,13 @@ def test_zapis_numeru_ex_zapisuje_wiersz_i_dziennik(klient, konto, csrf_sesji, u
         numer_ex="pl123456ex", panstwa="de, cz", od="2026-01-01",
     )
     assert odp.status_code == 200 and "Zapisano numer EX PL123456EX" in odp.text
-    assert wiersze(ustawienia, "SELECT numer_ex, panstwa, od FROM zwolnienie_sme") == [
-        (NUMER_EX, "CZ,DE", "2026-01-01"),
+    # Numer EX z początkiem i końcem (migracja 0367), państwa z własnymi datami w `zwolnienie_sme_panstwo`.
+    assert wiersze(ustawienia, "SELECT numer_ex, numer_od, numer_do FROM zwolnienie_sme") == [
+        (NUMER_EX, "2026-01-01", None),
+    ]
+    assert wiersze(ustawienia, "SELECT panstwo, od, do FROM zwolnienie_sme_panstwo ORDER BY panstwo") == [
+        ("CZ", "2026-01-01", None),
+        ("DE", "2026-01-01", None),
     ]
     assert liczba_dziennika(ustawienia, "zwolnienie_sme_zapisane") == przed + 1
 

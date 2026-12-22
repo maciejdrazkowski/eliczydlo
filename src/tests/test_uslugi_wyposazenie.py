@@ -8,12 +8,15 @@ ewidencji, ani wpis dziennika opisujący zdarzenie, do którego nie doszło.
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
+from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
 
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import wyposazenie as uslugi_wyposazenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
@@ -35,9 +38,23 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _dodaj(conn: sqlite3.Connection, **zmiany):
+def _konfiguracja(forma: str) -> Konfiguracja:
+    # Brama czyta tylko formę prawną, więc katalog nie musi istnieć.
+    return Konfiguracja(
+        katalog_glowny=Path("."),
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "Testowa", "forma_prawna": forma},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+
+
+def _dodaj(conn: sqlite3.Connection, *, forma: str = "jdg", **zmiany):
     return uslugi_wyposazenie.dodaj(
-        conn, kontekst=kontekst_testowy("test wyposażenia"), **{**_POPRAWNE, **zmiany}
+        _konfiguracja(forma), conn, kontekst=kontekst_testowy("test wyposażenia"), **{**_POPRAWNE, **zmiany}
     )
 
 
@@ -141,3 +158,17 @@ def test_bledne_dane_to_odmowa_bez_sladu(
 
 def test_cena_z_separatorem_tysiecy_i_przecinkiem(conn: sqlite3.Connection) -> None:
     assert _dodaj(conn, cena_nabycia="1 299,5").cena_nabycia == "1299.50"
+
+
+def test_spolka_na_ksiegach_handlowych_dostaje_odmowe_bez_zapisu(conn: sqlite3.Connection) -> None:
+    # Wyposażenie towarzyszy KPiR: spółka z o.o. nie ma w tym torze, w którym mogłaby coś zapisać.
+    with pytest.raises(KonfiguracjaError):
+        _dodaj(conn, forma="sp_zoo")
+    assert _stan(conn) == (0, 0)
+
+
+def test_spolka_cywilna_prowadzi_kpir_wiec_ma_ewidencje_wyposazenia(conn: sqlite3.Connection) -> None:
+    # Spółka cywilna prowadzi tę samą KPiR co JDG; PIT za nią płacą wspólnicy, więc brama PIT jej nie dotyczy.
+    pozycja = _dodaj(conn, forma="sp_cywilna")
+    assert pozycja.nazwa == "Monitor 27 cali"
+    assert _stan(conn) == (1, 1)

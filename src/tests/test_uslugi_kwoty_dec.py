@@ -90,16 +90,19 @@ def _sprawdz(wynik: Any, *, oczekiwane_nieznane: bool | None = None) -> list[tup
 
 def test_rozliczenie_kpir_wyliczenia_i_platnosci(cfg_conn):  # noqa: F811
     cfg, polaczenie = cfg_conn
-    _sprawdz(uslugi_rozliczenie.wyliczenia_miesiaca(cfg, polaczenie, OKRES))
-    _sprawdz(uslugi_rozliczenie.platnosci_miesiaca(cfg, polaczenie, OKRES))
+    _sprawdz(uslugi_rozliczenie.wyliczenia_miesiaca(cfg, polaczenie, OKRES), oczekiwane_nieznane=False)
+    _sprawdz(uslugi_rozliczenie.platnosci_miesiaca(cfg, polaczenie, OKRES), oczekiwane_nieznane=False)
 
 
 # --- uslugi/rozliczenie.py: tor spółki ------------------------------------------
 
 
 def test_rozliczenie_spolka_z_kartoteka_cit(spolka):  # noqa: F811
-    _sprawdz(uslugi_rozliczenie.wyliczenia_miesiaca(spolka.cfg, spolka.conn, OKRES))
-    _sprawdz(uslugi_rozliczenie.platnosci_miesiaca(spolka.cfg, spolka.conn, OKRES, dzisiaj=date(2026, 9, 1)))
+    _sprawdz(uslugi_rozliczenie.wyliczenia_miesiaca(spolka.cfg, spolka.conn, OKRES), oczekiwane_nieznane=False)
+    _sprawdz(
+        uslugi_rozliczenie.platnosci_miesiaca(spolka.cfg, spolka.conn, OKRES, dzisiaj=date(2026, 9, 1)),
+        oczekiwane_nieznane=False,
+    )
 
 
 @pytest.fixture
@@ -152,8 +155,10 @@ def test_podatki_skladka_platnosci_i_ewidencja_wplat(tmp_path, conn):  # noqa: F
         okres=OKRES,
         kwota=Decimal("1234.50"),
     )
-    _sprawdz(uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, OKRES))
-    _sprawdz(uslugi_podatki.dane_platnosci(cfg, conn, OKRES, dzisiaj=date(2026, 8, 25)))
+    _sprawdz(uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, OKRES), oczekiwane_nieznane=False)
+    _sprawdz(
+        uslugi_podatki.dane_platnosci(cfg, conn, OKRES, dzisiaj=date(2026, 8, 25)), oczekiwane_nieznane=False
+    )
     pary = _sprawdz(uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2026))
     assert any(p[3] == Decimal("1234.50") for p in pary)
 

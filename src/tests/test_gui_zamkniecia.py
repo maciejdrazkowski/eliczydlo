@@ -938,7 +938,7 @@ def test_remanent_koncowy_spis_pusty_z_ekranu_daje_poprawny_dochod_roczny_po_zam
 
 
 def test_zamknij_mimo_ostrzezen_odmawia_pustego_uzasadnienia(qtbot):
-    """`_ZamknijMimoOstrzezenDialog._sprobuj_zatwierdzic` (wzorem
+    """`ZamknijMimoOstrzezenDialog._sprobuj_zatwierdzic` (wzorem
     `dialogi_proby_ksef.ZapiszStanRecznieDialog`) nie zamyka dialogu
     przez OK, dopóki pole uzasadnienia jest puste — furtka bez
     zapisanego powodu byłaby wyłączoną bramką, nie furtką."""
@@ -957,7 +957,7 @@ def test_zamknij_mimo_ostrzezen_odmawia_pustego_uzasadnienia(qtbot):
         obchodzalna=True,
         rozwiazanie="Sprawdź ręcznie, czy to duplikat.",
     )
-    dialog = ekran_modul._ZamknijMimoOstrzezenDialog(f"{ROK}-01", (problem,))
+    dialog = ekran_modul.ZamknijMimoOstrzezenDialog(f"{ROK}-01", (problem,))
 
     dialog._sprobuj_zatwierdzic()
     assert dialog.result() != QDialog.DialogCode.Accepted
