@@ -25,7 +25,7 @@ eLiczydło to program księgowy dla jednoosobowej działalności gospodarczej (K
 - `src/packaging/linux/`: instalator Linux (skrypty bash dla bieżącego użytkownika, bez roota, z venv per commit); instrukcja `docs/INSTALACJA-LINUX.md`, sprawdza go `.github/workflows/instalator-linux.yml`.
 - `docs/INSTALACJA-SERWERA.md`: instalacja serwisu na własnym serwerze. Bloki `bash` muszą występować dosłownie i w tej samej kolejności w `.github/workflows/serwer.yml` (pilnuje `src/tests/test_deploy.py`), więc zmiana instrukcji to zmiana testu instalacji i odwrotnie.
 - `config.toml`: przykładowa konfiguracja z danymi fikcyjnymi. Wczytuje ją `core.config`.
-- `.github/workflows/`: `tests.yml` (testy), `wybrane.yml` (wskazane testy w jednym jobie, w trakcie pracy; przed scaleniem i tak obowiązuje pełny `tests.yml`), `mutacje.yml` (mutacja testów na gałęziach `mut-*`, instrukcja w `docs/MUTACJE.md`), `strona.yml` (sprawdzenie i publikacja strony), `instalator-windows.yml` (budowa i test instalatora na czystym Windows, wydanie przy tagu `v*`), `serwer.yml` (instalacja serwera na czystym Ubuntu).
+- `.github/workflows/`: `tests.yml` (testy), `wybrane.yml` (wskazane testy w jednym jobie, w trakcie pracy; przed scaleniem i tak obowiązuje pełny `tests.yml`), `mutacje.yml` (mutacja testów na gałęziach `mut-*`, instrukcja w `docs/MUTACJE.md`), `strona.yml` (sprawdzenie i publikacja strony), `instalator-windows.yml` (budowa i test instalatora na czystym Windows, wydanie przy tagu `v*`), `serwer.yml` (instalacja serwera na czystym Ubuntu), `zrzuty.yml` (zrzuty czterema skryptami z `src/scripts/` na Ubuntu, artefakt `zrzuty`, start ręczny albo przy pushu na `zrzuty-*`, bez commitu).
 
 ## Testy i kontrola jakości
 

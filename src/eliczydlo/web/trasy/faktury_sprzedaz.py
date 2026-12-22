@@ -1610,6 +1610,7 @@ def _strona_szczegolow(
         "ma_pdf": bool(w.sciezka_pdf),
         "braki": bool(w.braki_ksiegowania),
         "oznaczenia_brak": w.oznaczenia_brak,
+        "forma_zaplaty_wymagana": w.forma_zaplaty_wymagana,
         "offline": w.status == "offline",
         "bez_kursu": w.potrzebuje_kursu,
         "srodowisko_offline": w.srodowisko_offline,
@@ -1821,10 +1822,12 @@ def ponow_wysylke(
     faktura_id: int,
     token_operacji: str = Form(""),
     potwierdzenie: str = Form(""),
+    forma_zaplaty: str = Form(""),
 ) -> Response:
-    """Ponowienie wysyłki szkicu, którego próba została zamknięta jako nie doszła: ta sama treść XML, bez formularza,
-    ta sama funkcja co `faktury ponow-wysylke` i okno. Wysyłka idzie ZLECENIEM workerowi (rodzaj `ksef_ponow_wysylke`), jak
-    dosyłka. Dostępność i potwierdzenie sprawdza PRZED kolejką: odmowa nic nie zleca."""
+    """Ponowienie wysyłki szkicu, którego próba została zamknięta jako nie doszła: ta sama treść XML, ta sama funkcja co
+    `faktury ponow-wysylke` i okno. Wysyłka idzie ZLECENIEM workerowi (rodzaj `ksef_ponow_wysylke`), jak dosyłka.
+    Dostępność, potwierdzenie i wymagana forma zapłaty (ZAL w spółce, o czym decyduje usługa) sprawdza PRZED kolejką:
+    odmowa nic nie zleca."""
     token = operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         w = _wiersz_faktury(kon, faktura_id)
@@ -1836,12 +1839,26 @@ def ponow_wysylke(
             )
         srodowisko_proby = w.srodowisko_proby or ""
         sprawdz_potwierdzenie(potwierdzenie, fraza_ponowienia(srodowisko_proby, w.numer))
+        forma = forma_zaplaty.strip()
+        podsumowanie = polecenia.podsumowanie_ponowienia(
+            kon.cfg, kon.conn, faktura_id, kontekst=kon.kontekst(f"strona: ponowienie wysyłki faktury {w.numer}")
+        )
+        if podsumowanie.forma_zaplaty_wymagana and not forma:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Faktura {w.numer} to zaliczka ZAL w spółce: ponowienie wymaga formy zapłaty, na które konto "
+                "wpłynęła zaliczka. Wybierz ją w polu „Forma zapłaty zaliczki” i potwierdź ponownie. Nic nie zlecono.",
+            )
+        # Forma idzie do zadania tylko wtedy, gdy jest podana: faktura bez formy zostaje przy dotychczasowym zadaniu.
+        parametry: dict[str, Any] = {"faktura_id": faktura_id}
+        if forma:
+            parametry["forma_zaplaty"] = forma
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
                 token,
                 "ksef_ponow_wysylke",
-                {"faktura_id": faktura_id},
+                parametry,
                 kontekst=kon.kontekst(f"strona: ponowienie wysyłki faktury {w.numer} ({srodowisko_proby})"),
             )
         except KolejkaError as blad:
@@ -2130,6 +2147,7 @@ def dokoncz_ksiegowanie(
     gtu: str = Form(""),
     bez_gtu: str = Form(""),
     tp: str | None = Form(None),
+    forma_zaplaty: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         termin_iso: str | None = None
@@ -2141,6 +2159,9 @@ def dokoncz_ksiegowanie(
                 )
             termin_iso = data_iso(termin, "termin płatności")
         gtu_wynik, tp_wynik = _oznaczenia_dokonczenia(gtu, bez_gtu, tp)
+        # Brak formy przy ZAL w spółce odmawia usługa przed zapisem (`faktury.forma_zaplaty_brak`, liczone przed
+        # transakcją dekretu); odmowa domeny zwalnia token. Trasa nie liczy, czy forma jest potrzebna.
+        forma = forma_zaplaty.strip() or None
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.dokoncz_ksiegowanie(
@@ -2151,6 +2172,7 @@ def dokoncz_ksiegowanie(
                 termin=date.fromisoformat(termin_iso) if termin_iso else None,
                 gtu=gtu_wynik,
                 tp=tp_wynik,
+                forma_zaplaty=forma,
             )
             return {"wynik": _opis_dokonczenia(wynik)}
 

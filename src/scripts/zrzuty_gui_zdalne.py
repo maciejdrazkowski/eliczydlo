@@ -92,6 +92,7 @@ from PySide6.QtWidgets import (  # noqa: E402
     QDialog,
     QGroupBox,
     QMessageBox,
+    QScrollArea,
     QWidget,
 )
 
@@ -169,6 +170,11 @@ def _zrzut_kreatora_od_pozycji(kreator: QWidget, nazwa: str) -> None:
     „Dane faktury” nad pozycjami ma znacznik rodzaju usługi, który nie
     dotyczy fikcyjnej firmy ze zrzutów, więc kadr zaczyna się pod nią. Kod
     okna zostaje bez zmian."""
+    # Formularz jest w obszarze przewijania. Gdy jest wyższy niż okno, pozycje leżą pod dolną krawędzią,
+    # więc okno rośnie o tyle, ile brakuje.
+    for obszar in kreator.findChildren(QScrollArea):
+        kreator.resize(kreator.width(), kreator.height() + obszar.verticalScrollBar().maximum())
+    _mieli(20)
     grupy = [g for g in kreator.findChildren(QGroupBox) if g.title() == "Pozycje faktury"]
     if len(grupy) != 1:
         raise RuntimeError(f"Kreator: grupa „Pozycje faktury” znaleziona {len(grupy)} razy, oczekiwano raz.")
@@ -344,8 +350,7 @@ def _galeria_i_stany(cfg_laptopa, lacze, cfg_serwera, sciezka_bazy) -> None:
 
     stan = okno._stan
     kreator = KreatorFakturyDialog(watek.cfg_okna, watek, stan, ROK, okno)
-    # Wysokość mieści cały formularz z komunikatem pod tabelą pozycji, bez
-    # przewijania.
+    # Wysokość startowa; do treści dopasowuje ją `_zrzut_kreatora_od_pozycji`.
     kreator.resize(940, 1240)
     kreator.show()
     _odczekaj(1.5)
