@@ -15,13 +15,14 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.place import kartoteka, obliczenia
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 MIESIAC = date(2026, 11, 1)
 STAWKI = obliczenia.Stawki.z_rejestru(MIESIAC)
@@ -193,11 +194,38 @@ def test_termin_ponownego_zapisu_co_4_lata_do_konca_lutego(dzien, oczekiwany):
     assert kartoteka.termin_ponownego_zapisu_ppk(dzien) == oczekiwany
 
 
+def _informacje_o_zapisie(terminy):
+    return [t for t in terminy if "ponownym zapisie" in t.opis]
+
+
 def test_rezygnacja_daje_informacje_do_28_02_2027_w_skrzynce(tmp_path, conn, kontekst):
-    _zapisz(_cfg(tmp_path), conn, kontekst, ppk="nie_uczestniczy", rezygnacja="2026-06-30")
-    terminy = skrzynka._terminy_ppk(conn)
-    assert [data for data, _ in terminy] == [date(2027, 2, 28)]
-    assert "30.06.2026" in terminy[0][1]
+    """Informacja o ponownym zapisie idzie do Terminarza (Pulpit) i do Skrzynki pracy z datą 28.02.2027 r.
+    i dniem rezygnacji w treści. Test czyta tylko odczyty publiczne: usunięcie wpisu z gałęzi spółki w
+    `terminy_podmiotu` albo w `skrzynka_pracy` wywala go."""
+    cfg = _cfg(tmp_path)
+    _zapisz(cfg, conn, kontekst, ppk="nie_uczestniczy", rezygnacja="2026-06-30")
+
+    terminy = _informacje_o_zapisie(skrzynka.terminy_podmiotu(cfg, conn, date(2027, 2, 1)))
+    assert [(t.data, "30.06.2026" in t.opis) for t in terminy] == [(date(2027, 2, 28), True)]
+
+    pozycje = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 2, 1)).pozycje
+    informacje = [p for p in pozycje if "ponownym zapisie" in f"{p.tytul} {p.zdanie}"]
+    assert [p.termin for p in informacje] == [date(2027, 2, 28)]
+    assert "30.06.2026" in f"{informacje[0].tytul} {informacje[0].zdanie}"
+
+
+def test_rezygnacja_informacja_w_terminach_kpir(dwa_podmioty_jdg_i_spolka):
+    """Ta sama informacja w torze KPiR (JDG), z gałęzi `terminy_podmiotu` dla ksiąg podatkowych. Usunięcie wpisu
+    z tej gałęzi wywala ten test, a test spółki zostaje zielony, dlatego są dwa."""
+    wynik = dwa_podmioty_jdg_i_spolka.jdg
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        _zapisz(cfg, conn, kontekst_testowy(), ppk="nie_uczestniczy", rezygnacja="2026-06-30")
+        terminy = _informacje_o_zapisie(skrzynka.terminy_podmiotu(cfg, conn, date(2027, 2, 1)))
+        assert [(t.data, "30.06.2026" in t.opis) for t in terminy] == [(date(2027, 2, 28), True)]
+    finally:
+        conn.close()
 
 
 def test_zlecenie_studenta_do_26_z_uczestnictwem_odmowa(tmp_path, conn, kontekst):
@@ -231,8 +259,9 @@ def test_zlecenie_studenta_do_26_z_uczestnictwem_odmowa(tmp_path, conn, kontekst
 
 
 def test_bez_rezygnacji_brak_informacji_w_skrzynce(tmp_path, conn, kontekst):
-    _zapisz(_cfg(tmp_path), conn, kontekst)
-    assert skrzynka._terminy_ppk(conn) == []
+    cfg = _cfg(tmp_path)
+    _zapisz(cfg, conn, kontekst)
+    assert _informacje_o_zapisie(skrzynka.terminy_podmiotu(cfg, conn, date(2027, 2, 1))) == []
 
 
 @pytest.mark.parametrize(
