@@ -1195,7 +1195,7 @@ def test_odmowa_dezaktywacji_z_okna_zdejmuje_zaslone_i_zostawia_przyciski(qtbot,
     ekran._dezaktywuj_osobe()
 
     qtbot.waitUntil(lambda: bledy, timeout=5000)
-    assert isinstance(bledy[0], NieprawidloweDaneError)
+    assert "nie ma daty końca" in str(bledy[0]), str(bledy[0])
     assert ekran._zaslona.isHidden(), "po odmowie zasłona wisi"
     assert ekran._przycisk_dezaktywuj.isEnabled()
     assert ekran._przycisk_historia.isEnabled()
