@@ -1096,9 +1096,13 @@ def test_cofnij_ostatnia_zaplate_gotowka_zostawia_slad_w_dzienniku(conn):
     _zaplac_gotowke(conn, faktura, "5000.00", "2026-08-21")
     _zaplac_gotowke(conn, faktura, "7000.00", "2026-08-22")
 
+    wpis_id = conn.execute(
+        "SELECT MAX(id) FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()[0]
     cofnieta = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
         conn,
         faktura_zakupu_id=faktura,
+        wpis_id=wpis_id,
         powod="druga zaplata to pomylka",
         kontekst=kontekst_testowy("cofnij gotowke"),
     )
@@ -1124,17 +1128,60 @@ def test_cofnij_bez_zapisu_i_bez_powodu_odmowa(conn):
 
     with pytest.raises(NieprawidloweDaneError) as bez_zapisu:
         uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
-            conn, faktura_zakupu_id=faktura, powod="pomylka", kontekst=kontekst_testowy("cofnij")
+            conn, faktura_zakupu_id=faktura, wpis_id=1, powod="pomylka", kontekst=kontekst_testowy("cofnij")
         )
     assert bez_zapisu.value.kod == "zaplata.brak_zapisu"
 
     _zaplac_gotowke(conn, faktura, "1000.00", "2026-08-21")
+    wpis_id = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchone()[0]
     with pytest.raises(NieprawidloweDaneError) as bez_powodu:
         uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
-            conn, faktura_zakupu_id=faktura, powod="   ", kontekst=kontekst_testowy("cofnij")
+            conn, faktura_zakupu_id=faktura, wpis_id=wpis_id, powod="   ", kontekst=kontekst_testowy("cofnij")
         )
     assert bez_powodu.value.kod == "zaplata.brak_powodu"
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+
+def test_cofnij_odmawia_gdy_wpis_nie_jest_juz_ostatni(conn):
+    """Lista pokazała zapłatę 5 000,00 zł (21.08). Potem dopisano 7 000,00 zł (22.08). Cofnięcie starej zapłaty
+    odmawia przed zapisem: usunęłoby inną zapłatę, niż użytkownik widział, a obie zostałyby w bazie bez zmian."""
+    faktura = _zasiej_fakture(conn, "12000.00", "2026-08-20", "FZ/GOT-5")
+    _zaplac_gotowke(conn, faktura, "5000.00", "2026-08-21")
+    pokazany = conn.execute("SELECT MAX(id) FROM zaplata_bez_rachunku").fetchone()[0]
+    _zaplac_gotowke(conn, faktura, "7000.00", "2026-08-22")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=faktura,
+            wpis_id=pokazany,
+            powod="pomylka",
+            kontekst=kontekst_testowy("cofnij stara"),
+        )
+    assert blad.value.kod == "zaplata.nie_ostatnia"
+    kwoty = [
+        w[0] for w in conn.execute("SELECT kwota FROM zaplata_bez_rachunku ORDER BY id").fetchall()
+    ]
+    assert kwoty == ["5000.00", "7000.00"]
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zaplata_bez_rachunku_cofnieta'").fetchone()[0] == 0
+
+
+def test_lista_cofniec_zaczyna_sie_od_najnowszego_wpisu(conn):
+    """Zapłaty gotówką: faktura A 21.08 (id 1), faktura B 22.08 (id 2), faktura A 23.08 (id 3). Lista ma najpierw A
+    z jej najnowszym wpisem (id 3, 23.08, 1 000,00 zł), potem B z id 2. Każda pozycja niesie `wpis_id` do cofnięcia."""
+    fa = _zasiej_fakture(conn, "3000.00", "2026-08-20", "FZ/GOT-6")
+    fb = _zasiej_fakture(conn, "3000.00", "2026-08-20", "FZ/GOT-7")
+    _zaplac_gotowke(conn, fa, "1000.00", "2026-08-21")
+    _zaplac_gotowke(conn, fb, "1000.00", "2026-08-22")
+    _zaplac_gotowke(conn, fa, "1000.00", "2026-08-23")
+    id_wpisow = [w[0] for w in conn.execute("SELECT id FROM zaplata_bez_rachunku ORDER BY id").fetchall()]
+
+    lista = uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn)
+
+    assert [(p.faktura_zakupu_id, p.wpis_id, p.data_ostatniej, p.kwota_ostatniej) for p in lista] == [
+        (fa, id_wpisow[2], date(2026, 8, 23), Decimal("1000.00")),
+        (fb, id_wpisow[1], date(2026, 8, 22), Decimal("1000.00")),
+    ]
 
 
 def _zasiej_sprawdzenie_rachunku(conn, rachunek: str, dzien: str, przypisany: int) -> None:
@@ -1173,6 +1220,44 @@ def test_pozytywne_sprawdzenie_z_dnia_wczesniejszego_nie_potwierdza_zaplaty(conn
     _zasiej_zaplate_z_wyciagu(conn, faktura_id, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-w2")
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+
+
+@pytest.mark.parametrize("przypadek", ["dostawca_nieczynny", "odwrotne_obciazenie", "dostawca_zagraniczny"])
+def test_pierwsza_zaplata_dla_zaw_nr_pomija_zaplate_bez_skutku(conn, przypadek):
+    """Dostawca zapłacony 10.12.2026 na rachunek spoza wykazu za fakturę A, zanim faktura B (15.12.2026, dostawca
+    czynny) poszła na ten sam rachunek. Zapłata A nie ma skutku w kosztach: dostawca był wtedy nieczynny
+    (`dostawca_nieczynny`), faktura A jest z odwrotnym obciążeniem (`odwrotne_obciazenie`) albo dostawca jest zagraniczny
+    (`dostawca_zagraniczny`). Pierwszą zapłatą dla ZAW-NR jest więc B z 15.12. ZAW-NR z 13.12 jest przed nią, nie
+    obejmuje B, i koszt 20 000,00 zł wypada w 12.2026. Gdyby A liczyła się jako pierwsza (10.12), ZAW-NR z 13.12
+    mieściłby się w 7 dniach i koszt by wrócił."""
+    fa = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/N2-A")
+    fb = _zasiej_fakture(conn, "20000.00", "2026-12-01", "FZ/N2-B")
+    if przypadek == "odwrotne_obciazenie":
+        conn.execute("UPDATE faktura_zakupu SET art17_dostawa = 1 WHERE id = ?", (fa,))
+    elif przypadek == "dostawca_zagraniczny":
+        conn.execute("UPDATE faktura_zakupu SET kraj_dostawcy = 'DE' WHERE id = ?", (fa,))
+    conn.commit()
+    kontrahenci_cache.zapisz_status_na_dzien(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        dzien=date(2026, 12, 10),
+        status_vat="Nieczynny" if przypadek == "dostawca_nieczynny" else "Czynny",
+        request_id="MF-TEST-N2-A",
+    )
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, fa, "20000.00", "2026-12-10", _RACHUNEK_SPOZA, "h-n2-a")
+    _zasiej_zaplate_z_wyciagu(conn, fb, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-n2-b")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek=_RACHUNEK_SPOZA,
+        data_zlozenia=date(2026, 12, 13),
+        kontekst=kontekst_testowy("zaw-nr przed pierwsza zaplata"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, fb)
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
 

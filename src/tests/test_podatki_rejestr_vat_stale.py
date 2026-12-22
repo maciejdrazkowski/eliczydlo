@@ -163,6 +163,8 @@ def test_zaw_nr_termin_przesuniety_z_dnia_wolnego_na_nastepny_roboczy():
 
 _NIP_DOSTAWCY = "1112223332"
 _RACHUNEK_SPOZA = "10203040506070809010111213"
+# Konto własne z walutą PLN w kartotece: bez niego program nie wie, w jakiej walucie był wyciąg.
+_RACHUNEK_WLASNY_PLN = "PL27114020040000300201355387"
 
 
 @pytest.fixture
@@ -199,15 +201,20 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie(conn, zlozenie, w_terminie):
         conn, nip=_NIP_DOSTAWCY, dzien=date(2026, 12, 10), status_vat="Czynny", request_id="MF-TEST-ZAW-NR"
     )
     conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nazwa, iban, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', 'Testowa firma', ?, 'PLN', 'recznie', 1, 0)",
+        (_RACHUNEK_WLASNY_PLN,),
+    )
+    conn.execute(
         """
         INSERT INTO wyciag_pozycja
             (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
              typ_zrodla, hash_pozycji, kontrahent_rachunek, faktura_zakupu_id,
              pewnosc_dopasowania, data_zlecenia)
-        VALUES ('PL00', '2026-12-10', '-20000.00', 'Zapłata FZ', 'wyciag.csv', 'csv',
+        VALUES (?, '2026-12-10', '-20000.00', 'Zapłata FZ', 'wyciag.csv', 'csv',
                 'h-zaw-nr-1', ?, ?, 'pewne', '2026-12-10')
         """,
-        (_RACHUNEK_SPOZA, faktura_id),
+        (_RACHUNEK_WLASNY_PLN, _RACHUNEK_SPOZA, faktura_id),
     )
     conn.execute(
         "INSERT INTO zawiadomienie_zaw_nr (nip, rachunek_znormalizowany, data_zlozenia) VALUES (?, ?, ?)",
@@ -220,6 +227,7 @@ def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie(conn, zlozenie, w_terminie):
     if w_terminie:
         assert wynik.wylaczenia == ()
         assert wynik.ostrzezenia == ()
+        assert "Koszt nie wymaga korekty" in wynik.tekst
     else:
         assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
         assert len(wynik.ostrzezenia) == 1

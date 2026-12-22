@@ -36,10 +36,16 @@ def test_pozycja_powyzej_progu_niesie_tytul_z_numerem_ksef(conn):
 
     pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
 
-    assert [p.faktura.nr_ksef for p in pozycje] == ["KSEF-DUZA"]
-    assert "KSEF-DUZA" in pozycje[0].tytul_przelewu
-    assert pozycje[0].komunikat_mpp is not None
-    assert pozycje[0].komunikat_mpp.startswith("komunikat MPP nie powstaje:")
+    # Art. 108g ustawy o VAT nie ma progu, więc obie faktury są na liście. Próg 15 000 zł mówi tylko, czy sprawdzenie
+    # rachunku jest obowiązkowe: 20 000 zł tak, 100 zł nie.
+    assert [p.faktura.nr_ksef for p in pozycje] == ["KSEF-DUZA", "KSEF-MALA"]
+    duza, mala = pozycje
+    assert duza.powyzej_progu is True
+    assert mala.powyzej_progu is False
+    assert "KSEF-DUZA" in duza.tytul_przelewu
+    assert "KSEF-MALA" in mala.tytul_przelewu
+    assert duza.komunikat_mpp is not None
+    assert duza.komunikat_mpp.startswith("komunikat MPP nie powstaje:")
 
 
 def _faktura_spoza_ksef(conn, *, numer: str, brutto: str) -> None:
@@ -84,6 +90,7 @@ def test_zaplata_gotowka_na_pelna_kwote_zostaje_do_cofniecia(conn):
     uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
         conn,
         faktura_zakupu_id=faktura,
+        wpis_id=lista[0].wpis_id,
         powod="pomyłka",
         kontekst=kontekst_testowy("cofnij zaplate"),
     )
@@ -145,3 +152,53 @@ def test_data_zaplaty_na_fakturze_bez_nip_znaczy_zaplate(conn):
     conn.commit()
 
     assert uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20)) == ()
+
+
+_RACHUNEK_WYKAZ_N11 = "61109010140000071219812874"
+_RACHUNEK_SPOZA_N11 = "10203040506070809010111213"
+_RACHUNEK_WLASNY_PLN_N11 = "PL27114020040000300201355387"
+
+
+def _id_faktury_poza_ksef(conn, numer: str) -> int:
+    return int(conn.execute("SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", (numer,)).fetchone()[0])
+
+
+def test_zaplacona_faktura_z_dawnym_sprawdzeniem_zostaje_gdy_zaplata_poszla_spoza_wykazu(conn):
+    """Dwie faktury 20 000 zł od tego samego dostawcy, obie z pozytywnym sprawdzeniem rachunku w wykazie (14.12 i 15.12),
+    obie zapłacone z wyciągu 15.12. Pierwsza zapłacona na rachunek spoza wykazu: zapłata ma skutek w kosztach i wymaga
+    ZAW-NR, więc faktura zostaje na liście (zapłacona, bez tytułu). Druga zapłacona na rachunek potwierdzony 15.12: schodzi
+    z listy. Przed poprawką pierwsza też znikała, bo samo sprawdzenie rachunku faktury zdejmowało ją z listy."""
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nazwa, iban, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', 'Testowa firma', ?, 'PLN', 'recznie', 1, 0)",
+        (_RACHUNEK_WLASNY_PLN_N11,),
+    )
+    _faktura_spoza_ksef(conn, numer="FV N11-SPOZA", brutto="20000.00")
+    _faktura_spoza_ksef(conn, numer="FV N11-WYKAZ", brutto="20000.00")
+    spoza = _id_faktury_poza_ksef(conn, "FV N11-SPOZA")
+    wykaz = _id_faktury_poza_ksef(conn, "FV N11-WYKAZ")
+    nip = "5252248481"
+    conn.execute(
+        "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, przypisany, "
+        "request_id, faktura_zakupu_id) VALUES (?, ?, ?, '2026-12-14', 1, 'MF-TEST-N11-A', ?)",
+        (nip, _RACHUNEK_WYKAZ_N11, _RACHUNEK_WYKAZ_N11, spoza),
+    )
+    conn.execute(
+        "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, przypisany, "
+        "request_id, faktura_zakupu_id) VALUES (?, ?, ?, '2026-12-15', 1, 'MF-TEST-N11-B', ?)",
+        (nip, _RACHUNEK_WYKAZ_N11, _RACHUNEK_WYKAZ_N11, wykaz),
+    )
+    for faktura, rachunek, hash_ in ((spoza, _RACHUNEK_SPOZA_N11, "h-n11-a"), (wykaz, _RACHUNEK_WYKAZ_N11, "h-n11-b")):
+        conn.execute(
+            "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+            "hash_pozycji, kontrahent_rachunek, faktura_zakupu_id, pewnosc_dopasowania, data_zlecenia) "
+            "VALUES (?, '2026-12-15', '-20000.00', 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne', '2026-12-15')",
+            (_RACHUNEK_WLASNY_PLN_N11, hash_, rachunek, faktura),
+        )
+    conn.commit()
+
+    pozycje = {p.faktura.faktura_zakupu_id: p for p in uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))}
+
+    assert set(pozycje) == {spoza}
+    assert pozycje[spoza].zaplacona is True
+    assert pozycje[spoza].tytul_przelewu is None
