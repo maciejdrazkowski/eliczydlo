@@ -8,6 +8,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.
+- PIT-11: wniosek pracownika złożony po końcu roku (np. w stycznia) jest przyjmowany, a 14 dni z art. 39 ust. 2 liczy się od jego daty. Wcześniejszy termin z art. 42g pozostaje widoczny w skrzynce.
+- Księgi: wynagrodzenie wypłacone w późniejszym roku niż dekret trafia do korekty K_6 z rokiem ujęcia w księgach (koszt lat ubiegłych), a nie do K_8, w JPK_KR_PD.
+- Płace: ryczałt 12 % zlecenia i dzieła jest zapisany przy pozycji w chwili liczenia listy. Umowa o pracę dopisana później nie przenosi już pobranego podatku z PIT-8AR do PIT-4R ani do PIT-11 (migracja 0404).
+- Płace: zatwierdzenie listy nie odmawia już z powodu progu skali, gdy osoba ma zlecenie albo dzieło obok jednej umowy o pracę; do progu liczą się tylko umowy o pracę.
 - Korekta PIT-36 (CelZlozenia 2) kończyła się błędem zamiast zeznania; teraz program składa ją obok złożonego pliku, a blokadę z kontroli albo postępowania sprawdza tak samo jak przy PIT-36L (art. 81b Ordynacji).
 - Okno: dokończenie księgowania faktury sprzedaży, gdy faktura nie ma zapisanych GTU albo TP, nie wysyłało się do serwera; zbiór kodów GTU przechodzi łączem.
 - Strona skrzynki: ekran z listą zdarzeń podmiotu do wycofania nie otwierał się po błędzie bazy (zamknięte połączenie).
