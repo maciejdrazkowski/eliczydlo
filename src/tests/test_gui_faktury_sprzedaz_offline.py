@@ -276,3 +276,80 @@ def test_przypadek_offline_nie_ma_wartosci_domyslnych(qtbot, watek_offline, monk
     qtbot.addWidget(dialog)
     assert dialog.przypadek() is None
     assert dialog.zakonczono() is None
+
+
+def _pozycja_dosylki(**zmiany) -> SimpleNamespace:
+    """Atrapa `uslugi.ksef.WynikDosylkiPozycji`: faktura FV/2026/1 przyjęta przez KSeF (dane fikcyjne)."""
+    pozycja = SimpleNamespace(
+        dosylka=SimpleNamespace(
+            numer="FV/2026/1",
+            status="przyjeta",
+            nr_ksef=_NR_KSEF,
+            powod_odrzucenia=None,
+            powod_pominiecia=None,
+            ostrzezenia_bezpieczenstwa=(),
+        ),
+        blad_domkniecia=None,
+        nadrobienie=False,
+        brak_wpisu_kpir=False,
+        brak_dekretu=False,
+        kolumna_juz_wypelniona=None,
+        uzupelniono_teraz=False,
+        wizualizacja=SimpleNamespace(zapisano=False, sciezka=None, powod_odmowy=None),
+    )
+    for klucz, wartosc in zmiany.items():
+        setattr(pozycja, klucz, wartosc)
+    return pozycja
+
+
+def test_wynik_dosylki_bez_wpisu_kpir_pokazuje_braki_i_nie_twierdzi_o_kolumnie_3(
+    qtbot, watek_offline, monkeypatch
+):
+    """Okno po dosyłce pokazuje to, co CLI: brak wpisu KPiR, odmowę odświeżenia PDF i ostrzeżenie o sekrecie.
+
+    Przed poprawką czytało tylko numer, status, numer KSeF i powód odrzucenia, a zawsze pisało, że numery KSeF
+    są w kolumnie 3 KPiR, choć żadnego wpisu nie było. Kolumna 3 zostaje pusta, więc tego zdania być nie może.
+    """
+    cfg, watek, _sciezka = watek_offline
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    wyswietlone: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda rodzic, tytul, tekst: wyswietlone.append(tekst))
+    pozycja = _pozycja_dosylki(
+        brak_wpisu_kpir=True,
+        wizualizacja=SimpleNamespace(
+            zapisano=False, sciezka=None, powod_odmowy="PDF faktury FV/2026/1 został BEZ ZMIAN"
+        ),
+    )
+    pozycja.dosylka.ostrzezenia_bezpieczenstwa = ("hasło do .p12 jawnym tekstem",)
+
+    ekran._pokaz_wynik_dosylki([pozycja])
+
+    assert len(wyswietlone) == 1
+    tekst = wyswietlone[0]
+    assert "OSTRZEŻENIE (sekrety): hasło do .p12 jawnym tekstem" in tekst
+    assert "UWAGA: brak wpisu KPiR" in tekst
+    assert "PDF NIE ZOSTAŁ ODŚWIEŻONY: PDF faktury FV/2026/1 został BEZ ZMIAN" in tekst
+    assert "w kolumnie 3 KPiR" not in tekst
+    assert "uzupełniona numerem KSeF" not in tekst
+
+
+def test_wynik_dosylki_z_uzupelniona_kolumna_3_mowi_o_niej_i_o_odswiezonym_pdf(qtbot, watek_offline, monkeypatch):
+    cfg, watek, _sciezka = watek_offline
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    wyswietlone: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda rodzic, tytul, tekst: wyswietlone.append(tekst))
+    pozycja = _pozycja_dosylki(
+        uzupelniono_teraz=True,
+        wizualizacja=SimpleNamespace(zapisano=True, sciezka="x.pdf", powod_odmowy=None),
+    )
+
+    ekran._pokaz_wynik_dosylki([pozycja])
+
+    tekst = wyswietlone[0]
+    assert f"Kolumna 3 KPiR uzupełniona numerem KSeF {_NR_KSEF}." in tekst
+    assert "PDF odświeżony numerem KSeF." in tekst
+    assert "brak wpisu KPiR" not in tekst
