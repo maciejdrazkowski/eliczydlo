@@ -657,3 +657,89 @@ def test_kurs_art38ae_roku_konczacego_sie_w_niedziele_pyta_o_piatek(tmp_path: Pa
         )
     assert zapytane == ["2028-12-29"]
     assert kurs.dzien_kursu == date(2028, 12, 29)
+
+
+def test_przychod_rowny_progowi_nie_pyta_o_dzialalnosc(spolka_2027):
+    """Próg to 50 000 000 euro × 4,2 = 210 000 000 zł. Ustawa mówi „przekroczyła”, więc przychód równy progowi
+    go nie przekracza: 19 % bez pytania. Ręcznie: 50 000 000 × 4,2000 × 12/12 = 210 000 000,00 zł."""
+    cfg, conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("210000000.00"))
+    _zapisz_kurs(conn, okresy[2026])
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert zaliczka.stawka == Decimal("0.19")
+    assert uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31)).dzialalnosc_38ae is None
+
+
+def test_przychod_o_grosz_ponad_prog_wymaga_odpowiedzi(spolka_2027):
+    """210 000 000,01 zł przekracza próg 210 000 000,00 zł o grosz: program pyta, zanim policzy stawkę."""
+    cfg, conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("210000000.01"))
+    _zapisz_kurs(conn, okresy[2026])
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_brak_odpowiedzi_art38ae"
+
+
+def _spolka_z_rokiem_15_miesiecy(tmp_path: Path, przychod: Decimal):
+    """Rok poprzedni od 1.10.2025 do 31.12.2026 (15 pełnych miesięcy, z podstawą jak każdy okres dłuższy niż
+    12 miesięcy), rok 2027 liczony, kartoteka pozostała. Zwraca konfigurację, połączenie i id okresów."""
+    cfg, conn = _zaloz_spolke(tmp_path, date(2025, 10, 1))
+    okresy = {}
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2025, 10, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2025, 10, 1))
+    okresy[2026] = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2025/2026",
+        data_od=date(2025, 10, 1),
+        data_do=date(2026, 12, 31),
+        podstawa="test: pierwszy okres spółki od 1.10.2025, 15 miesięcy",
+    )
+    okresy[2027] = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2025, 10, 1),
+        uchwala_data=date(2025, 9, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test: spółka pozostała",
+    )
+    _dopisz_przychod(conn, date(2026, 6, 15), przychod)
+    _zapisz_kurs(conn, okresy[2026])
+    return cfg, conn, okresy
+
+
+@pytest.mark.parametrize("przychod", [Decimal("230000000.00"), Decimal("262500000.00")])
+def test_rok_15_miesiecy_przychod_do_progu_262_5_mln_bez_pytania(tmp_path: Path, przychod: Decimal):
+    """Próg roku 15-miesięcznego to 50 000 000 euro × 4,2 × 15/12 = 262 500 000 zł (ust. 6). Przychód 230 mln zł
+    i przychód równy progowi nie przekraczają go: 19 % bez pytania. Gdyby próg liczono jak dla 12 miesięcy
+    (210 mln zł), 230 mln zł przekroczyłoby go i program pytałby."""
+    cfg, conn, okresy = _spolka_z_rokiem_15_miesiecy(tmp_path, przychod)
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert zaliczka.stawka == Decimal("0.19")
+    assert uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31)).dzialalnosc_38ae is None
+
+
+def test_rok_15_miesiecy_ponad_262_5_mln_pyta_o_dzialalnosc(tmp_path: Path):
+    """262 500 000,01 zł przekracza próg 15-miesięczny o grosz: program pyta, zanim policzy stawkę."""
+    cfg, conn, okresy = _spolka_z_rokiem_15_miesiecy(tmp_path, Decimal("262500000.01"))
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_brak_odpowiedzi_art38ae"
