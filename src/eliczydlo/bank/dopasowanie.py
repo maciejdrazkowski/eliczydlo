@@ -732,7 +732,7 @@ def waluta_wyciagu(conn: sqlite3.Connection, rachunek_wlasny: str) -> str | None
     return None if wiersz is None else wiersz[0]
 
 
-def _powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
+def powod_braku_waluty(conn: sqlite3.Connection, rachunek_wlasny: str) -> str:
     """Powód, dla którego rachunek własny nie daje waluty do dopasowania. Pusty napis = waluta znana.
 
     Program nie zgaduje PLN (migracja 0026): rachunek bez wpisu w kartotece albo bez waluty to
@@ -930,7 +930,7 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
                         "UPDATE wyciag_pozycja SET pewnosc_dopasowania = 'niepewne' WHERE id = ?",
                         (p["id"],),
                     )
-                powod_braku = "" if kandydat is not None else _powod_braku_waluty(conn, p["rachunek_wlasny"])
+                powod_braku = "" if kandydat is not None else powod_braku_waluty(conn, p["rachunek_wlasny"])
                 do_przejrzenia.append(
                     WierszDoPrzejrzenia(
                         pozycja_id=p["id"],

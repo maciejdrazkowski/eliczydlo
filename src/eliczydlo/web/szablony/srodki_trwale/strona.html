@@ -162,6 +162,7 @@
     <input type="text" id="dokument_przyjecia" name="dokument_przyjecia" autocomplete="off"></p>
     <p class="pole"><label for="wydatki_nabycia">Wydatki na nabycie, zł (opcjonalnie; 0,00 dla darowizny). Wykaz bez nich odmawia</label>
     <input type="text" id="wydatki_nabycia" name="wydatki_nabycia" inputmode="decimal" autocomplete="off"></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_placowke" value="1"> KŚT 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej (bez tego potwierdzenia odpis nie jest księgowany)</label></p>
     <button type="submit">Zapisz</button>
   </form>
 </section>
@@ -184,6 +185,7 @@
     {{ wybor_pola("kategoria_samochodu", "Kategoria samochodu osobowego (art. 23 ust. 1 pkt 4)", limity_samochodu, wymagane=False, pusta="nie dotyczy (nie samochód osobowy)", radio_do=0) }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="uzywany" value="1"> Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_niemieszkalny" value="1"> Budynek albo lokal (grupa 1 KŚT): potwierdzam, że nie jest mieszkalny (art. 22c pkt 2)</label></p>
+    <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_placowke" value="1"> KŚT 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej (stawka 2,5 % podana wprost)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_uprawnienie_jednorazowe" value="1"> Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7): rozpoczęcie działalności albo mały podatnik</label></p>
     {{ wybor_faktury("faktura_zakupu", "Faktura zakupu, z której wynika (opcjonalnie)", faktury, wymagane=False, pusta="— brak (środek bez faktury w programie) —", radio_do=0) }}
     <button type="submit">Przyjmij do ewidencji</button>

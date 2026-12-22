@@ -10372,6 +10372,7 @@ def _polecenie_rejestr_vat_raport_kasy(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_rejestr_vat.zapisz_raport_kasy(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat raport-kasy"),
             data_raportu=args.data,
@@ -10395,7 +10396,7 @@ def _polecenie_rejestr_vat_raport_kasy_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        numer = uslugi_rejestr_vat.usun_raport_kasy(
+        komunikat = uslugi_rejestr_vat.usun_raport_kasy(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat raport-kasy-usun"),
@@ -10406,7 +10407,7 @@ def _polecenie_rejestr_vat_raport_kasy_usun(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    print(f"Usunięto raport {numer}. Ślad zostaje w dzienniku zdarzeń.")
+    print(komunikat)
     conn.close()
     return 0
 
@@ -10957,6 +10958,7 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             rodzaj_wnip=args.rodzaj_wnip,
             rodzaj_stawki=args.rodzaj_stawki,
             potwierdzam_niemieszkalny=args.potwierdzam_niemieszkalny,
+            potwierdzam_placowke=args.potwierdzam_placowke,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -11007,10 +11009,17 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
-    if not (args.rodzaj or args.data_nabycia or args.sposob_nabycia or args.dokument or args.wydatki_nabycia):
+    if not (
+        args.rodzaj
+        or args.data_nabycia
+        or args.sposob_nabycia
+        or args.dokument
+        or args.wydatki_nabycia
+        or args.potwierdzam_placowke
+    ):
         print(
             "BŁĄD: nie podano żadnej danej do uzupełnienia (--rodzaj, "
-            "--data-nabycia, --sposob-nabycia, --dokument, --wydatki-nabycia)."
+            "--data-nabycia, --sposob-nabycia, --dokument, --wydatki-nabycia, --potwierdzam-placowke)."
         )
         return 1
 
@@ -11029,8 +11038,9 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
             sposob_nabycia=args.sposob_nabycia,
             dokument_przyjecia=args.dokument,
             wydatki_nabycia=parsuj_kwote(args.wydatki_nabycia) if args.wydatki_nabycia is not None else None,
+            potwierdzam_placowke=args.potwierdzam_placowke,
         )
-    except ValueError as e:
+    except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -11684,6 +11694,14 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         ),
     )
     srodek_przyjmij.add_argument(
+        "--potwierdzam-placowke",
+        action="store_true",
+        help=(
+            "KŚT 110 (budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej, "
+            "Wykaz 2,5 %%): potwierdzam, że składnik należy do takiej placówki; wymaga stawki 0.025 podanej wprost (--stawka)"
+        ),
+    )
+    srodek_przyjmij.add_argument(
         "--rodzaj",
         choices=["srodek_trwaly", "wnip"],
         help="środek trwały czy wartość niematerialna i prawna (JPK_ST: G_2 albo G_3)",
@@ -11750,6 +11768,14 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         "--wydatki-nabycia",
         metavar="ZL",
         help="wydatki na nabycie w zł (art. 24 ust. 3a PIT); 0 dla darowizny. Wykaz bez nich odmawia",
+    )
+    srodek_uzupelnij.add_argument(
+        "--potwierdzam-placowke",
+        action="store_true",
+        help=(
+            "KST 110 (budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej): "
+            "potwierdzam, że składnik należy do takiej placówki; bez tego odpis tego składnika jest odmową"
+        ),
     )
     srodek_uzupelnij.add_argument(
         "--rok-eksportu",

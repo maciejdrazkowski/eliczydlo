@@ -52,6 +52,7 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
 | ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); znika po odnotowaniu złożonego pliku ZUA tej umowy |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
+| Limit kas | `uslugi.skrzynka._pozycje_kasy_limitu` | sprzedaż konsumentów netto powyżej progu 20 000 zł (dla podatnika rozpoczętego w roku: w proporcji do dni): w roku następnym od 1 stycznia zwolnienie nie przysługuje; w roku narastająco powyżej progu zwolnienie traci moc po dwóch miesiącach od miesiąca przekroczenia (DU/2024/1902 § 3 ust. 1, § 5 ust. 1) |
 | Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko do 30 % podatku od pozycji z załącznika nr 15 (płatności od 1.11.2019) i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
@@ -168,6 +169,7 @@ from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import zamkniecie_okresu as uslugi_zamkniecie
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
+from eliczydlo.rejestr_vat import raport_kasy as rv_raport_kasy
 
 __all__ = [
     "Kategoria",
@@ -4487,6 +4489,30 @@ _UWAGA_PO_TERMINIE = (
 )
 
 
+def _pozycja_kasy(identyfikator: str, tytul: str, zdanie: str, naprawa: str) -> PozycjaSkrzynki:
+    return PozycjaSkrzynki(
+        identyfikator=identyfikator,
+        kategoria="Do decyzji",
+        waga="Wysoki",
+        tytul=tytul,
+        zdanie=zdanie,
+        termin=None,
+        termin_tekst="",
+        zrodlo="VAT",
+        cel_nawigacji="VAT i JPK",
+        naprawa=naprawa,
+    )
+
+
+def _pozycje_kasy_limitu(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[PozycjaSkrzynki, ...]:
+    """Limit zwolnienia z obowiązku prowadzenia kas (DU/2024/1902 § 3 ust. 1 i § 5 ust. 1). Pozycje i ich treść
+    liczy `rejestr_vat.raport_kasy.pozycje_limitu`, ta sama funkcja co ostrzeżenie przy zapisie raportu RO."""
+    return tuple(
+        _pozycja_kasy(p.identyfikator, p.tytul, p.zdanie, p.naprawa)
+        for p in rv_raport_kasy.pozycje_limitu(cfg, conn, rok)
+    )
+
+
 def _pozycje_sme(conn: sqlite3.Connection, rok: int, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
     """Zwolnienie SME (art. 113b ustawy o VAT): przekroczenie limitu obrotu UE i informacje
     kwartalne roku, które jeszcze można złożyć. Bez numeru EX nie ma pozycji."""
@@ -6417,6 +6443,7 @@ def skrzynka_pracy(
         ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
         ("Zwolnienie SME", lambda: _pozycje_sme(conn, rok, dzisiaj)),
+        ("Limit kas", lambda: _pozycje_kasy_limitu(cfg, conn, rok)),
         ("Naliczony VAT przed utratą", lambda: _pozycje_naliczonego_przed_utrata(cfg, conn, rok)),
         ("Faktury zw po utracie", lambda: _pozycje_zw_po_utracie(cfg, conn, rok)),
         ("KSeF od 2027", lambda: _pozycje_zmian_ksef(conn, dzisiaj)),

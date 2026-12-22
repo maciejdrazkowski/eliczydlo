@@ -1798,6 +1798,7 @@ def test_okno_zapisuje_fp_w_rejestrze_i_nie_podwaja_sumy_jpk(
     conn.row_factory = sqlite3.Row
     oznacz_podmiot(conn, nip=cfg.firma_nip)
     uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg,
         conn,
         kontekst=Kontekst.nowy(entity_id=cfg.firma_nip, source="cli", reason="test: raport RO przed FP"),
         data_raportu="2026-12-10",
