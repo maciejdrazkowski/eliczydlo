@@ -546,3 +546,33 @@ def test_oddanie_z_formularza_wyrownuje_zapis_korekty(klient, csrf_sesji, baza_k
         (faktura,),
     ).fetchone()
     assert tuple(zapis) == (2027, None)
+
+
+def test_pojazd_z_faktury_w_kwarantannie_xsd_odmawia_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    """Faktura z KSeF ze statusem walidacji XSD 'blad' nie dostaje wpisu pojazdu: odliczenie z dokumentu
+    o błędnej strukturze trafiłoby do JPK. Odmowa idzie przed zapisem, a komunikat wskazuje wpis dziennika."""
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = ?", (faktura,))
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
+            "rodzaj_wiersza": "nabycie",
+            "udzial": "50",
+        },
+    )
+
+    assert "komunikat-blad" in odp.text
+    assert "kwarantannie" in odp.text
+    assert "ksef_pull_kwarantanna" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()[0] == 0

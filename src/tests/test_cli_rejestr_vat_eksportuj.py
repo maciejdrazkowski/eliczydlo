@@ -71,10 +71,10 @@ def _wstaw_fakture_zakupu(repo: Path, *, faktura_id: int = 1) -> None:
             INSERT INTO faktura_zakupu (
                 id, nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
                 data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
-                data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+                data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
             ) VALUES (?, 'NR-KSEF-ZAKUP-1', 'FV/ZAKUP/1', '1112223344', 'Dostawca Testowy',
                       ?, '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
-                      1000.00, 230.00, 1230.00, 'PLN', 'zakup.xml')
+                      1000.00, 230.00, 1230.00, 'PLN', 'zakup.xml', 'ok')
             """,
             (faktura_id, NIP_TESTOWY),
         )

@@ -19,7 +19,7 @@ import calendar
 import json
 import re
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -40,6 +40,9 @@ from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
 _ZERO = Decimal("0")
 _ZLOTY = Decimal("1")
+
+#: Kod odmowy, gdy P_39 nie jest znane (brak deklaracji za poprzedni okres i brak wpisu). Usługi łapią tylko ten kod.
+KOD_BRAK_NADWYZKI_OTWARCIA = "jpk.brak_nadwyzki_otwarcia"
 
 #: Znacznik dowodu bez numeru KSeF w ewidencji: wybór `NrKSeF|OFF|BFK|DI` w schemacie JPK_V7M i V7K.
 ZnacznikDowodu = Literal["OFF", "BFK", "DI"]
@@ -159,10 +162,15 @@ class DaneOkresuJPK:
     okres: str
     sprzedaz: tuple[WierszSprzedazy, ...]
     zakup: tuple[WierszZakupu, ...]
-    p_39_nadwyzka_z_poprzedniej: Decimal
+    #: P_39 (nadwyżka z poprzedniej deklaracji). `None`, gdy program jej nie zna. Wtedy `p_39_powod` mówi dlaczego,
+    #: a każdy odczyt kwoty zależnej od P_39 odmawia tym powodem (`p_39`). Zera zastępczego nie ma.
+    p_39_nadwyzka_z_poprzedniej: Decimal | None
     #: `CelZlozenia` (P_7): 1 = złożenie pierwotne, 2 = korekta okresu, za który
     #: istnieje złożenie przyjęte przez urząd (`zbierz` ustala to z `v_zlozenie`).
     cel_zlozenia: int = 1
+    #: Powód, dla którego P_39 nie jest znane (pusty napis, gdy jest znane). Ten sam komunikat, który
+    #: niosłaby odmowa przy zbieraniu.
+    p_39_powod: str = ""
     #: Wybrany zwrot nadwyżki (klucz z `ZWROTY_NADWYZKI`) albo None: bez wyboru nadwyżka
     #: idzie do przeniesienia (P_62), a z wyborem cała nadwyżka z P_53 idzie do zwrotu (P_54).
     zwrot_termin: str | None = None
@@ -449,6 +457,21 @@ class DaneOkresuJPK:
     def p_47(self) -> Decimal:
         return pole_deklaracji(self.k_47)
 
+    def _blad_p_39(self) -> NieprawidloweDaneError:
+        return NieprawidloweDaneError(self.p_39_powod, kod=KOD_BRAK_NADWYZKI_OTWARCIA)
+
+    def wymagaj_p_39(self) -> None:
+        """Odmowa, gdy P_39 nieznane. Generator deklaracji woła to przed utworzeniem pliku i zapisem do bazy."""
+        if self.p_39_nadwyzka_z_poprzedniej is None:
+            raise self._blad_p_39()
+
+    @property
+    def p_39(self) -> Decimal:
+        """P_39 pliku. Gdy nieznane, odczyt odmawia powodem z `p_39_powod`, a nie zwraca zera."""
+        if self.p_39_nadwyzka_z_poprzedniej is None:
+            raise self._blad_p_39()
+        return self.p_39_nadwyzka_z_poprzedniej
+
     @property
     def p_48_podatek_naliczony(self) -> Decimal:
         """"Suma kwot z P_39, P_41, P_43, P_44, P_45, P_46 i P_47" — każde pole w pełnych
@@ -457,7 +480,7 @@ class DaneOkresuJPK:
             (
                 pole_deklaracji(k)
                 for k in (
-                    self.p_39_nadwyzka_z_poprzedniej, self.k_41, self.k_43,
+                    self.p_39, self.k_41, self.k_43,
                     self.k_44, self.k_45, self.k_46, self.k_47,
                 )
             ),
@@ -626,7 +649,20 @@ def _przed_czynnym_statusem(cfg: Konfiguracja | None, conn: sqlite3.Connection, 
     return wynik is False
 
 
-def _p39_okresu(conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str, poprzedni: str) -> Decimal:
+def odczyt_lub_powod(czytaj: Callable[[], Decimal]) -> tuple[Decimal | None, str]:
+    """Kwota z `czytaj` jako `(kwota, "")`, a gdy brak P_39, `(None, powód)`. Inne odmowy lecą dalej: nie są
+    łapane po cichu, bo tylko brak nadwyżki ma być pokazany jako pozycja z powodem."""
+    try:
+        return czytaj(), ""
+    except NieprawidloweDaneError as blad:
+        if blad.kod != KOD_BRAK_NADWYZKI_OTWARCIA:
+            raise
+        return None, str(blad)
+
+
+def _p39_okresu(
+    conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str, poprzedni: str
+) -> tuple[Decimal | None, str]:
     """P_39 pliku za `okres`: P_62 deklaracji za `poprzedni`, czyli za okres bezpośrednio przed `okres`
     (miesiąc przed nim w JPK_V7M, ostatni miesiąc poprzedniego kwartału w JPK_V7K). Deklaracja za `poprzedni`
     może leżeć w `jpk_v7k_deklaracja` (z_deklaracja = 1, po przejściu z metody kwartalnej na miesięczną
@@ -636,7 +672,8 @@ def _p39_okresu(conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str, 
     nie zgaduje nadwyżki z wcześniejszej deklaracji: bierze kwotę wpisaną przez człowieka za `okres`
     (`zapisz_nadwyzke_otwarcia`, także zero). Gdy cały `poprzedni` leży przed startem działalności albo przed
     statusem czynnym (`_przed_czynnym_statusem`), poprzedniej deklaracji nie było i P_39 to zero bez wpisu.
-    Bez wpisu i bez takiej pewności odmowa z komunikatem."""
+    Bez wpisu i bez takiej pewności zwraca `(None, powód)`: odmowę niesie dopiero odczyt kwoty
+    (`DaneOkresuJPK.p_39`), a zbieranie danych nie rzuca, bo P_38 i ewidencja tej nadwyżki nie potrzebują."""
     wiersz = conn.execute(
         "SELECT p_62 FROM ("
         "SELECT p_62_do_przeniesienia AS p_62, 0 AS zrodlo FROM jpk_v7k_deklaracja "
@@ -647,17 +684,16 @@ def _p39_okresu(conn: sqlite3.Connection, cfg: Konfiguracja | None, okres: str, 
         (poprzedni, poprzedni),
     ).fetchone()
     if wiersz is not None:
-        return _dec(wiersz[0])
+        return _dec(wiersz[0]), ""
     wpisana = nadwyzka_otwarcia(conn, okres)
     if wpisana is not None:
-        return wpisana
+        return wpisana, ""
     if _przed_czynnym_statusem(cfg, conn, poprzedni):
-        return _ZERO
-    raise NieprawidloweDaneError(
+        return _ZERO, ""
+    return None, (
         f"W programie nie ma deklaracji za {poprzedni}, więc nadwyżka do przeniesienia (P_39) za {okres} "
         "nie jest znana. Wpisz ją z deklaracji złożonej poza programem: "
-        f"jpk nadwyzka-otwarcia --okres {okres} --kwota KWOTA (0, gdy nie ma nadwyżki).",
-        kod="jpk.brak_nadwyzki_otwarcia",
+        f"jpk nadwyzka-otwarcia --okres {okres} --kwota KWOTA (0, gdy nie ma nadwyżki)."
     )
 
 
@@ -790,7 +826,8 @@ def zbierz(
     """Zbiera wszystkie wiersze `rejestr_vat_sprzedaz`/`rejestr_vat_zakup`
     danego okresu ('YYYY-MM') i P_39 (nadwyżka z poprzedniej deklaracji —
     P_62 deklaracji za miesiąc przed okresem, zob. `_p39_okresu`; bez takiej
-    deklaracji w programie P_39 to wpis `zapisz_nadwyzke_otwarcia`, a bez wpisu odmowa).
+    deklaracji w programie P_39 to wpis `zapisz_nadwyzke_otwarcia`). Bez wpisu P_39 jest nieznane i `zbierz` tego
+    NIE rzuca: ewidencja, P_37 i P_38 powstają, a odmowa przychodzi przy odczycie kwoty zależnej od P_39.
     `z_nadwyzka=False` pomija P_39 (zbiera tylko ewidencję; `zbierz_kwartal` tak zbiera miesiące kwartału).
 
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
@@ -1201,7 +1238,10 @@ def zbierz(
             )
         )
 
-    p_39 = _p39_okresu(conn, cfg, okres, _miesiac_przed(okres)) if z_nadwyzka else _ZERO
+    if z_nadwyzka:
+        p_39, p_39_powod = _p39_okresu(conn, cfg, okres, _miesiac_przed(okres))
+    else:
+        p_39, p_39_powod = None, f"P_39 za {okres} nie był zbierany w tym odczycie (tylko ewidencja)."
 
     # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez
     # urząd (UPO) — z toru programu (`jpk_v7m_wysylka`, środowisko prod) albo
@@ -1219,6 +1259,7 @@ def zbierz(
         sprzedaz=tuple(sprzedaz),
         zakup=tuple(zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
+        p_39_powod=p_39_powod,
         cel_zlozenia=2 if zlozone is not None else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
@@ -1457,10 +1498,14 @@ def zbierz_kwartal(
     z_deklaracja = miesiac in _MIESIACE_DEKLARACJI
 
     # Deklaracja kwartalna niesie P_39 z poprzedniego kwartału (art. 99 ust. 3 i 4): z V7K z_deklaracja = 1,
-    # a po przejściu z metody miesięcznej z V7M za ostatni miesiąc tego kwartału. Brak obu: wpis, a bez wpisu odmowa.
-    p_39 = (
-        _p39_okresu(conn, cfg, okres, _ostatni_miesiac_poprzedniego_kwartalu(okres)) if z_deklaracja else _ZERO
-    )
+    # a po przejściu z metody miesięcznej z V7M za ostatni miesiąc tego kwartału. Brak obu: wpis, a bez wpisu P_39
+    # jest nieznane i odmawia dopiero odczyt kwoty deklaracji. Plik bez deklaracji P_39 nie potrzebuje.
+    if z_deklaracja:
+        p_39, p_39_powod = _p39_okresu(conn, cfg, okres, _ostatni_miesiac_poprzedniego_kwartalu(okres))
+    else:
+        p_39, p_39_powod = None, (
+            "P_39 należy do deklaracji kwartalnej (ostatni miesiąc kwartału), a ten plik jej nie niesie."
+        )
 
     # Korekta (CelZlozenia 2) dotyczy PLIKU za okres — także pliku
     # z samą ewidencją (miesiące 1 i 2 kwartału podlegają korekcie
@@ -1477,6 +1522,7 @@ def zbierz_kwartal(
         sprzedaz=tuple(w for d in dane_miesiecy for w in d.sprzedaz),
         zakup=tuple(w for d in dane_miesiecy for w in d.zakup),
         p_39_nadwyzka_z_poprzedniej=p_39,
+        p_39_powod=p_39_powod,
         cel_zlozenia=2 if zlozone is not None else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),

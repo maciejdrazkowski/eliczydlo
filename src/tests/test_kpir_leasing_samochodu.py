@@ -53,9 +53,9 @@ def _faktura_leasingu(conn: sqlite3.Connection, netto: str, vat: str = "0.00") -
         INSERT INTO faktura_zakupu (
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu,
-            netto, vat, brutto, waluta, sciezka_xml, zrodlo
+            netto, vat, brutto, waluta, sciezka_xml, zrodlo, status_walidacji_xsd
         ) VALUES (?, ?, ?, 'Leasing Testowy', '1122003017', '2026-08-05', '2026-08-05',
-                  '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'leasing.xml', 'ksef')
+                  '2026-08-05', '2026-08-05', ?, ?, ?, 'PLN', 'leasing.xml', 'ksef', 'ok')
         """,
         ("LEASING-1", "LS/1/2026", NIP_SPRZEDAWCY, netto, vat, str(Decimal(netto) + Decimal(vat))),
     )

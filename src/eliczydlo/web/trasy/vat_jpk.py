@@ -142,6 +142,19 @@ _BRAK_METODY_WYSYLKI = (
 )
 
 
+def _sumy_zalezne_od_p39(dane: Any) -> list[tuple[str, str]]:
+    """P_48, P_51, P_53 i P_62 zależą od P_39. Gdy P_39 nie jest znane, jeden wiersz z powodem zamiast kwot:
+    zera w tym miejscu byłoby zgadywaniem."""
+    if dane.p_39_powod:
+        return [("P_48, P_51, P_53, P_62", f"nieznane: {dane.p_39_powod}")]
+    return [
+        ("P_48 (naliczony)", kwota(dane.p_48_podatek_naliczony)),
+        ("P_51 (do zapłaty)", kwota(dane.p_51_do_zaplaty)),
+        ("P_53 (nadwyżka naliczonego)", kwota(dane.p_53_nadwyzka_naliczonego)),
+        ("P_62 (do przeniesienia)", kwota(dane.p_62_do_przeniesienia)),
+    ]
+
+
 def _kwoty_wg_stawek(kwoty: dict[str, Any]) -> str:
     if not kwoty:
         return "(brak)"
@@ -259,10 +272,7 @@ def _widok(
             widok["sumy"] = [
                 ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
                 ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
-                ("P_48 (naliczony)", kwota(dane.p_48_podatek_naliczony)),
-                ("P_51 (do zapłaty)", kwota(dane.p_51_do_zaplaty)),
-                ("P_53 (nadwyżka naliczonego)", kwota(dane.p_53_nadwyzka_naliczonego)),
-                ("P_62 (do przeniesienia)", kwota(dane.p_62_do_przeniesienia)),
+                *_sumy_zalezne_od_p39(dane),
             ]
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         # Metoda podatnika w tym okresie rozstrzyga, którego JPK dotyczy
@@ -287,13 +297,16 @@ def _widok(
             )
             if plik is not None and plik.z_deklaracja:
                 kwartal = plik.kwartal_dane
-                widok["sumy_v7k"] = [
-                    ("P_38 (należny)", kwota(kwartal.p_38_podatek_nalezny)),
-                    ("P_48 (naliczony)", kwota(kwartal.p_48_podatek_naliczony)),
-                    ("P_51 (do zapłaty)", kwota(kwartal.p_51_do_zaplaty)),
-                    ("P_54 (zwrot)", kwota(kwartal.p_54_zwrot)),
-                    ("P_62 (do przeniesienia)", kwota(kwartal.p_62_do_przeniesienia)),
-                ]
+                widok["sumy_v7k"] = [("P_38 (należny)", kwota(kwartal.p_38_podatek_nalezny))] + (
+                    [("P_48, P_51, P_53, P_54, P_62", f"nieznane: {kwartal.p_39_powod}")]
+                    if kwartal.p_39_powod
+                    else [
+                        ("P_48 (naliczony)", kwota(kwartal.p_48_podatek_naliczony)),
+                        ("P_51 (do zapłaty)", kwota(kwartal.p_51_do_zaplaty)),
+                        ("P_54 (zwrot)", kwota(kwartal.p_54_zwrot)),
+                        ("P_62 (do przeniesienia)", kwota(kwartal.p_62_do_przeniesienia)),
+                    ]
+                )
         widok["ostatni_miesiac_kwartalu"] = int(okres[5:7]) % 3 == 0
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         widok["fraza_wysylki_v7k"] = f"WYSLIJ JPK_V7K {okres}"
