@@ -74,6 +74,7 @@ def _dodaj(cfg, conn, **zmiany):
         nazwa_dostawcy=_DOSTAWCA_DE[0],
         kraj_dostawcy=_DOSTAWCA_DE[1],
         nr_vat_dostawcy=_DOSTAWCA_DE[2],
+        adres_dostawcy="Testowa 1, Berlin",
         data_wystawienia="2026-10-05",
         data_wykonania="2026-10-05",
         data_zaplaty="2026-10-20",
@@ -207,7 +208,8 @@ def test_import_uslug_bez_zaplaty_wchodzi_z_data_wykonania(cfg, conn):
     W bazie data zapłaty zostaje pusta (NULL)."""
     wynik = zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg, conn, kontekst=_kontekst(), numer_faktury="US-1", nazwa_dostawcy="Vendor Inc",
-        kraj_dostawcy="US", nr_vat_dostawcy="US123456789", data_wystawienia="2026-10-05",
+        kraj_dostawcy="US", nr_vat_dostawcy="US123456789", adres_dostawcy="Gamma Street 1, Austin TX",
+        data_wystawienia="2026-10-05",
         data_wykonania="2026-10-05", data_zaplaty="", waluta="PLN", kwota_netto="1000,00",
         odliczenie="pelne", stawka_vat="23", potwierdzam_art_28b=True,
     )
@@ -362,7 +364,7 @@ def test_cli_dostawa_art17_drukuje_k31_k32_i_zapisuje_koszt(cfg, tmp_path, capsy
     kod = main([
         "--config", str(tmp_path / "config.toml"),
         "kpir", "zaksieguj", "zakup-zagraniczny",
-        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2],
+        "--numer", "DE-0001", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
         "--towar-art17", "--stawka", "23", "--oswiadczenie-art17",
@@ -393,7 +395,7 @@ def test_cli_dostawa_art17_bez_oswiadczenia_to_odmowa(cfg, tmp_path, capsys):
     kod = main([
         "--config", str(tmp_path / "config.toml"),
         "kpir", "zaksieguj", "zakup-zagraniczny",
-        "--numer", "DE-0002", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2],
+        "--numer", "DE-0002", "--dostawca", _DOSTAWCA_DE[0], "--kraj", "DE", "--nr-vat", _DOSTAWCA_DE[2], "--adres-dostawcy", "Testowa 1, Berlin",
         "--data-wystawienia", "2026-10-05", "--data-wykonania", "2026-10-05", "--data-zaplaty", "2026-10-20",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne",
         "--towar-art17", "--stawka", "23",

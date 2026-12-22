@@ -802,6 +802,15 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
     `KpirError` (kody `kpir.miesiac_zamkniety`, `kpir.remanent_wymagany`),
     `NieprawidloweDaneError` (kod `kwoty.nieprawidlowa_kwota`), `KonfiguracjaError`."""
     wymagaj_ksiege_podatkowej(cfg)
+    # JPK_PKPiR (K_5A, K_5B) bierze nazwę i adres kontrahenta zagranicznego z faktury zakupu.
+    # Adresu nie zgaduje się z numeru VAT, więc brak adresu to odmowa przed zapisem. Faktury
+    # zapisane bez adresu uzupełnia `uzupelnij_adres_dostawcy`.
+    if kraj_dostawcy.strip().upper() != "PL" and not (adres_dostawcy or "").strip():
+        raise NieprawidloweDaneError(
+            f"Dostawca z kraju {kraj_dostawcy.strip().upper()!r} wymaga adresu (K_5B w JPK_PKPiR). "
+            "Podaj adres dostawcy, np. `--adres-dostawcy`.",
+            kod="zakup_zagraniczny.brak_adresu_dostawcy",
+        )
     if towar_art17:
         return _dodaj_towar_art17(
             cfg,
@@ -854,6 +863,7 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         nazwa_dostawcy=nazwa_dostawcy,
         kraj_dostawcy=kraj_dostawcy,
         nr_vat_dostawcy=nr_vat_dostawcy,
+        adres_dostawcy=adres_dostawcy,
         data_wystawienia=data_wystawienia,
         data_wykonania=data_wykonania,
         data_zaplaty=data_zaplaty,
@@ -869,7 +879,6 @@ def dodaj_i_zaksieguj_zakup_zagraniczny(
         opis=opis,
         prawo_do_odliczenia=prawo,
         proporcja_odliczenia=proporcja,
-        adres_dostawcy=adres_dostawcy,
         stawka=stawka_vat,
         potwierdzenie_art_28b=potwierdzam_art_28b,
     )

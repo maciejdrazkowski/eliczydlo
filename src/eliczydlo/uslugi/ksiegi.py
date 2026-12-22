@@ -189,6 +189,31 @@ def miesiace_okresu(data_od: date, data_do: date) -> int:
     return (data_do.year - data_od.year) * 12 + data_do.month - data_od.month + 1
 
 
+def _wymagaj_bez_luki(conn: sqlite3.Connection, *, nazwa: str, data_od: date, data_do: date) -> None:
+    """Nowy okres przylega do okresu przed nim i po nim: dzień bez okresu nie przyjąłby żadnego dekretu.
+    Długość i dzień końca okresu sprawdzają `_wymagaj_dlugosc_okresu` i model."""
+    okresy = ksiegi_model.okresy(conn)
+    poprzedni = [o for o in okresy if o.data_do < data_od]
+    if poprzedni:
+        ostatni = max(poprzedni, key=lambda o: o.data_do)
+        if ostatni.data_do + timedelta(days=1) != data_od:
+            raise NieprawidloweDaneError(
+                f"Okres „{nazwa}” zaczyna się {data_od.isoformat()}, a poprzedni okres „{ostatni.nazwa}” "
+                f"kończy się {ostatni.data_do.isoformat()}. Okresy mają przylegać bez luki: nowy zaczyna się "
+                "dzień po poprzednim.",
+                kod="ksiegi.okres_luka",
+            )
+    nastepne = [o for o in okresy if o.data_od > data_do]
+    if nastepne:
+        pierwszy = min(nastepne, key=lambda o: o.data_od)
+        if pierwszy.data_od != data_do + timedelta(days=1):
+            raise NieprawidloweDaneError(
+                f"Okres „{nazwa}” kończy się {data_do.isoformat()}, a następny okres „{pierwszy.nazwa}” "
+                f"zaczyna się {pierwszy.data_od.isoformat()}. Okresy mają przylegać bez luki.",
+                kod="ksiegi.okres_luka",
+            )
+
+
 def otworz_okres_obrotowy(
     conn: sqlite3.Connection,
     *,
@@ -233,6 +258,7 @@ def otworz_okres_obrotowy(
         podstawa_zamkniecia=podstawa_zamkniecia,
         poczatek_spolki=_poczatek_spolki_dla_okresu(cfg, conn),
     )
+    _wymagaj_bez_luki(conn, nazwa=nazwa, data_od=data_od, data_do=data_do)
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
             conn,

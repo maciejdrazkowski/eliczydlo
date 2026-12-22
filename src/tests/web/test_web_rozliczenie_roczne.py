@@ -234,6 +234,25 @@ def test_zalacznik_laduje_na_dysku_w_rejestrze_i_w_dzienniku(klient, konto, zega
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
 
 
+@pytest.mark.parametrize(("data", "kod"), [("", 400), (f"{ROK - 1}-12-31", 409)])
+def test_zalacznik_bez_daty_albo_z_innym_rokiem_to_odmowa_bez_zapisu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, data, kod
+):
+    """Data dokumentu jest wymagana i musi być w roku panelu. Bez tego załącznik nie wracałby na listę roku,
+    z której go dodano: pusta data to 400 z formularza, data z innego roku to odmowa usługi (409) bez zapisu."""
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(csrf, TOKEN + "x")
+    dane["data_dokumentu"] = data
+    odp = klient.post(
+        "/rozliczenie-roczne/zalacznik",
+        data=dane,
+        files={"plik": ("zestawienie.pdf", PDF, "application/octet-stream")},
+    )
+    assert odp.status_code == kod, odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 0
+    assert _pliki(ustawienia) == []
+
+
 def test_zalacznik_jeden_wiersz_a_ta_sama_tresc_pod_nowym_tokenem_to_duplikat(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):

@@ -107,6 +107,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.kursy import nbp as kursy_nbp
 from eliczydlo.ksiegi.dekretacja import KwotyDokumentu, SchematDekretu
 from eliczydlo.rejestr_vat import model as rv_model
@@ -138,6 +139,7 @@ __all__ = [
     "wymagaj_terminu_platnosci",
     "wystaw_zadekretuj_i_zasil_rejestr",
     "sprawdz_przed_numerem",
+    "wycofaj_wiersz_vat_zakupu_i_eksportuj",
     "zadekretuj_fakture_sprzedazy",
     "zadekretuj_fakture_zakupu",
 ]
@@ -405,14 +407,19 @@ def _data(wartosc: object) -> date:
     return date.fromisoformat(str(wartosc)[:10])
 
 
+#: Korekta `fk` sprowadza dokument `zal` do 0,00. Wiersz FK niesie różnicę „po minus przed”, więc zero po korekcie
+#: to suma brutto obu wierszy, a nie brutto samej korekty. Dokument ma najwyżej jedną korektę.
+_STAN_PO_KOREKCIE_ZERO_SQL = "ABS(CAST(fk.brutto AS REAL) + CAST(zal.brutto AS REAL)) < 0.005"
+
+
 def _korekta_do_zera(conn: sqlite3.Connection, faktura_id: int) -> bool:
-    """Czy faktura jest FK do zaliczki ZAL albo faktury FV z brutto 0,00. Taka korekta nie ma dekretu."""
+    """Czy faktura jest FK, która sprowadza zaliczkę ZAL albo fakturę FV do 0,00. Taka korekta nie ma dekretu."""
     wiersz = conn.execute(
-        """
+        f"""
         SELECT 1
           FROM faktura_sprzedazy AS fk
           JOIN faktura_sprzedazy AS zal ON zal.id = fk.koryguje_fakture_id
-         WHERE fk.id = ? AND fk.seria = 'FK' AND zal.seria IN ('ZAL', 'FV') AND CAST(fk.brutto AS REAL) = 0
+         WHERE fk.id = ? AND fk.seria = 'FK' AND zal.seria IN ('ZAL', 'FV') AND {_STAN_PO_KOREKCIE_ZERO_SQL}
         """,
         (faktura_id,),
     ).fetchone()
@@ -585,7 +592,7 @@ def zadekretuj_fakture_sprzedazy(
 #: dekret z definicji nie powstaje, a storno dekretu i wiersz rejestru VAT korekty już ujmują całość. Wymaga on
 #: wiersza rejestru VAT korekty i zdjętego dekretu korygowanego. Zwykła faktura bez dekretu, faktura ze stornem
 #: bez zaksięgowanej korekty i korekta bez dekretu dalej są na liście.
-_BRAK_DEKRETU_SQL = """(
+_BRAK_DEKRETU_SQL = f"""(
     NOT EXISTS (
         SELECT 1
           FROM dokument AS dok
@@ -617,7 +624,7 @@ _BRAK_DEKRETU_SQL = """(
          WHERE fk.seria = 'FK'
            AND fk.status IN ('wyslana', 'przyjeta', 'offline')
            AND zal.seria IN ('ZAL', 'FV')
-           AND CAST(fk.brutto AS REAL) = 0
+           AND {_STAN_PO_KOREKCIE_ZERO_SQL}
            AND (fk.id = f.id OR zal.id = f.id)
            AND NOT EXISTS (
                SELECT 1
@@ -1641,6 +1648,76 @@ def zadekretuj_fakture_zakupu(
 # ---------------------------------------------------------------------
 
 
+def wycofaj_wiersz_vat_zakupu_i_eksportuj(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dekret_id: int
+) -> tuple[int, list[Path]]:
+    """Wycofuje wiersz rejestru VAT zakupu faktury, której dekret `dekret_id` został stornowany.
+
+    Storno dekretu (`ksiegi dekret storno`) zostawia wiersz rejestru, bo JPK za jego okres mógł już pójść. Ten
+    krok zdejmuje go osobno, po stornie, i to jest jedyna droga do wycofania (CLI `ksiegi dekret wycofaj-vat`,
+    okno i strona). Numer dekretu jest ten sam, który podano przy stornie.
+
+    Odmowy przed zapisem, każda z kodem `ksiegi.wycofanie_vat_*`: dekret nie jest stornowany (albo jest samym
+    storno), nie ma dokumentu albo dokument nie wskazuje faktury zakupu, faktura ma czynny dekret, faktura nie ma
+    wiersza, okres wiersza jest zamknięty w księgach, oraz to, co zostawia `_odmow_jesli_wiersz_zamkniety`
+    (złożony JPK, wysyłka bez wyniku, KPiR, środek trwały, korekta przeznaczenia, pojazd).
+
+    Treść wiersza idzie do dziennika przed usunięciem, a eksport roku wiersza odświeża się tak jak po każdej mutacji
+    księgi. Ponowne zadekretowanie po wycofaniu tworzy wiersz od nowa (`zadekretuj_fakture_zakupu`).
+    Zwraca id usuniętego wiersza i listę zapisanych plików eksportu."""
+    wymagaj_ksiegi_handlowe(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        dekret = conn.execute(
+            "SELECT dokument_id, status, storno_do_dekretu_id FROM dekret WHERE id = ?", (dekret_id,)
+        ).fetchone()
+        if dekret is None:
+            raise KsiegiError(f"Nie ma dekretu nr {dekret_id}.", kod="ksiegi.wycofanie_vat_dekret_nieznany")
+        dokument_id, status, storno_do_id = dekret[0], dekret[1], dekret[2]
+        if status != "stornowany" or storno_do_id is not None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} nie jest stornowany. Wiersz VAT zostaje, dopóki dekret jest czynny: najpierw "
+                f"`ksiegi dekret storno --dekret {dekret_id}`, potem wycofanie. Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_bez_storna",
+            )
+        dokument = dokumenty_model.po_id(conn, dokument_id) if dokument_id is not None else None
+        if dokument is None or dokument.encja_typ != "faktura_zakupu" or dokument.encja_id is None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} nie wskazuje faktury zakupu, więc nie ma wiersza rejestru VAT do wycofania. "
+                "Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_bez_faktury",
+            )
+        faktura_id = int(dokument.encja_id)
+        if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, faktura_id):
+            raise KsiegiError(
+                f"Faktura zakupu nr {faktura_id} ma czynny dekret, więc jej wiersz VAT zostaje. Najpierw storno "
+                "tego dekretu (`ksiegi dekret storno --dekret <id dekretu>`), potem wycofanie. Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_dekret_czynny",
+            )
+        wiersz = conn.execute(
+            "SELECT okres FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise KsiegiError(
+                f"Faktura zakupu nr {faktura_id} nie ma wiersza rejestru VAT zakupu, więc nie ma czego wycofać. "
+                "Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_bez_wiersza",
+            )
+        okres = str(wiersz[0])
+        if any(miesiac.status == "zamkniety" for miesiac in ksiegi_model.okresy_miesiaca(conn, okres)):
+            raise KsiegiError(
+                f"Okres {okres} wiersza VAT jest w zamkniętym okresie obrotowym, więc wiersz zostaje. Korekta "
+                "idzie poza programem. Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_okres_zamkniety",
+            )
+        wiersz_id = rv_model.wycofaj_zakup(conn, faktura_id)
+        if wiersz_id is None:
+            raise KsiegiError(
+                f"Wiersz rejestru VAT faktury zakupu nr {faktura_id} zniknął w trakcie. Nic nie zmieniono.",
+                kod="ksiegi.wycofanie_vat_bez_wiersza",
+            )
+    return wiersz_id, eksportuj_po_zmianie(cfg, conn, int(okres[:4]))
+
+
 @dataclass(frozen=True)
 class WynikWystawieniaIZadekretowania:
     wystawienie: WynikWystawienia
@@ -1965,19 +2042,19 @@ def _sprawdz_zdjecie_ujecia_jednej(conn: sqlite3.Connection, odrzucona_id: int) 
                 "CO ZROBIĆ: uzgodnij z biurem sposób ujęcia, zanim wystawisz zastępczą.",
                 kod="ksiegi.zastepcza_w_zamknietym_okresie",
             ) from zamkniety
-    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona_id)
+    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona_id, kod="ksiegi.zastepcza_po_wyslanym_jpk")
 
 
-def _sprawdz_jpk_wiersza_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
+def _sprawdz_jpk_wiersza_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int, *, kod: str) -> None:
     """Wiersz rejestru VAT odrzuconej nie zejdzie, gdy JPK za jego okres (albo za późniejszy, który go niesie)
-    jest złożony albo wysłany bez wyniku. Ta sama reguła co w `uslugi.faktury` (JDG)."""
+    jest złożony albo wysłany bez wyniku. Ta sama reguła co w `uslugi.faktury` (JDG), dla zastępczej i dosyłki."""
     okres = rv_model.okres_wiersza_zamkniety_jpk(conn, odrzucona_id)
     if okres is not None:
         raise KsiegiError(
             f"JPK obejmujący {okres} (albo późniejszy okres, który go niesie) jest złożony albo wysłany bez "
             "znanego wyniku, a zdjęcie ujęcia odrzuconej faktury zmieniłoby ten okres. Program nie koryguje "
             "złożonego JPK.",
-            kod="ksiegi.zastepcza_po_wyslanym_jpk",
+            kod=kod,
         )
 
 
@@ -1996,13 +2073,13 @@ def _zdejmij_ujecie_odrzuconej(
 
 
 def _zdejmij_ujecie_jednej(
-    conn: sqlite3.Connection, odrzucona_id: int, *, numer_zastepczej: str
+    conn: sqlite3.Connection, odrzucona_id: int, *, numer_zastepczej: str | None
 ) -> None:
     """Storno czerwone dekretu odrzuconej (w okresie jej operacji, z domknięciem rozrachunku)
     i usunięcie jej wiersza rejestru VAT. Wołane w tej samej transakcji co dekret zastępczej,
     po odmowie `_sprawdz_zdjecie_ujecia_odrzuconej`. Odrzucona online nie ma dekretu ani wiersza:
     wtedy nic się nie dzieje."""
-    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona_id)
+    _sprawdz_jpk_wiersza_odrzuconej(conn, odrzucona_id, kod="ksiegi.zastepcza_po_wyslanym_jpk")
     dokument_id = _dowod_faktury(conn, encja_typ="faktura_sprzedazy", encja_id=odrzucona_id)
     glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
     if glowny is not None:
@@ -2011,7 +2088,11 @@ def _zdejmij_ujecie_jednej(
             conn,
             dokument_id=dokument_id,
             data_zaksiegowania=date.fromisoformat(str(glowny["data_zaksiegowania"])),
-            opis=f"Storno {numer} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})",
+            opis=(
+                f"Storno {numer} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})"
+                if numer_zastepczej is not None
+                else f"Storno {numer} (odrzucona przez KSeF przy dosyłce)"
+            ),
         )
     rv_model.wycofaj_sprzedaz(conn, odrzucona_id)
 
@@ -2028,6 +2109,44 @@ def _zdejmij_ujecie_zastepowanej(conn: sqlite3.Connection, faktura_id: int) -> N
         return
     _sprawdz_zdjecie_ujecia_odrzuconej(conn, int(wiersz[0]))
     _zdejmij_ujecie_odrzuconej(conn, int(wiersz[0]), numer_zastepczej=str(wiersz[1]))
+
+
+def wycofaj_ujecie_odrzuconej_dosylki(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Storno dekretów faktury offline odrzuconej przy dosyłce i usunięcie jej wiersza rejestru VAT.
+    Pomocniczy (ZAL, ROZ) idzie PRZED głównym: storno pomocniczego ROZ zdejmuje rozliczenie rozrachunku, a storno
+    głównego odmawia przy rozrachunku rozliczonym w całości. Odmowy (wysłany JPK_V7M, rozrachunek rozliczony
+    wpłatą) padają przed pierwszym zapisem. Wołane w osobnej transakcji po zapisie odrzucenia (`ksef.dosylka`),
+    więc cała operacja wychodzi w całości albo wcale."""
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    _sprawdz_jpk_wiersza_odrzuconej(conn, faktura_id, kod="ksiegi.odrzucona_po_wyslanym_jpk")
+    dokument_id = _dowod_faktury(conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id)
+    glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
+    pomocnicze: list[int] = []
+    for rola in _ROLA_POMOCNICZA.values():
+        dekret_id = ksiegi_dekretacja.pomocniczy_czynny(conn, faktura_id=faktura_id, rola=rola)
+        if dekret_id is not None:
+            pomocnicze.append(dekret_id)
+    if glowny is not None:
+        rozliczenie_zaliczek = ksiegi_dekretacja.pomocniczy_czynny(
+            conn, faktura_id=faktura_id, rola=_ROLA_POMOCNICZA["ROZ"]
+        )
+        _wymagaj_nierozliczonego_rozrachunku(
+            conn,
+            numer=numer,
+            dekret_glowny_id=int(glowny["id"]),
+            dekret_pomocniczy_id=rozliczenie_zaliczek,
+            czynnosc="zdjęcie ujęcia odrzuconej",
+            kod="ksiegi.odrzucona_rozliczona",
+        )
+    for dekret_id in pomocnicze:
+        data_dekretu = conn.execute("SELECT data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0]
+        ksiegi_dekretacja.stornuj_dekret(
+            conn,
+            dekret_id=dekret_id,
+            data_zaksiegowania=date.fromisoformat(str(data_dekretu)),
+            opis=f"Storno dekretu pomocniczego {numer} (odrzucona przez KSeF przy dosyłce)",
+        )
+    _zdejmij_ujecie_jednej(conn, faktura_id, numer_zastepczej=None)
 
 
 def wystaw_zadekretuj_i_zasil_rejestr(
@@ -2433,7 +2552,8 @@ def koryguj_zadekretuj_i_zasil_rejestr(
         ksiegi_model.wymagaj_okres_otwarty(conn, dzien_storna)
     lp_zmienione = tuple(sorted(nowe_netto)) if nowe_netto is not None else ()
     probe = plan.zbuduj_dane("PROBA")
-    zerowa_korekta = plan.seria in ("ZAL", "FV") and probe.brutto == 0
+    # Sumy korekty są różnicą „po minus przed”, więc zero po korekcie to suma z brutto dokumentu korygowanego.
+    zerowa_korekta = plan.seria in ("ZAL", "FV") and plan.korygowana.brutto + probe.brutto == 0
     if zerowa_korekta:
         # Korekta do 0,00 zwraca cały dokument: storno zdejmuje dekret, a nowy nie ma zapisów. Zaliczka 0 bez
         # korekty odmawia `DaneFaktury`, a faktura 0 dałaby pusty dekret dopiero po wysyłce do KSeF. Przed numerem
@@ -2502,22 +2622,24 @@ def koryguj_zadekretuj_i_zasil_rejestr(
                 dokument_nowej = _dowod_faktury(
                     conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
                 )
-                # Storno najpierw: zdejmuje dekret pierwotny i domyka jego rozrachunek. Nowy dekret
-                # otwiera rozrachunek na nowo, więc kolejność nie może zostawić podwójnego salda.
+                # Storno przed nowym dekretem: nowy dekret otwiera rozrachunek na nowo, więc storno nie może
+                # zostać po nim, bo zostawiłoby podwójne saldo. Pomocniczy (ROZ) idzie PRZED głównym, jak w
+                # dosyłce: `stornuj_dekret` pomocniczego zdejmuje rozliczenie zaliczki, a storno głównego
+                # domyka jego rozrachunek.
+                storno_pomocniczego: int | None = None
+                if pomocniczy_id is not None:
+                    storno_pomocniczego = ksiegi_dekretacja.stornuj_dekret(
+                        conn,
+                        dekret_id=pomocniczy_id,
+                        data_zaksiegowania=data_wystawienia,
+                        opis=f"Storno dekretu pomocniczego faktury {numer_korygowanej} w korekcie {dane.numer}",
+                    )
                 storno_glownego = ksiegi_dekretacja.stornuj_dokument(
                     conn,
                     dokument_id=dokument_korygowanej,
                     data_zaksiegowania=data_wystawienia,
                     opis=f"Storno faktury {numer_korygowanej} w korekcie {dane.numer}",
                 )
-                storno_pomocniczego: int | None = None
-                if pomocniczy_id is not None:
-                    storno_pomocniczego = ksiegi_dekretacja.stornuj_pomocniczy(
-                        conn,
-                        dekret_id=pomocniczy_id,
-                        data_zaksiegowania=data_wystawienia,
-                        opis=f"Storno dekretu pomocniczego faktury {numer_korygowanej} w korekcie {dane.numer}",
-                    )
                 dekret: ksiegi_dekretacja.WynikDekretacji | None
                 dekrety_dodatkowe: tuple[int, ...]
                 if zerowa_korekta:
@@ -2859,6 +2981,71 @@ def _roznica_kursowa_zaplaty(
     return roznica
 
 
+def _zamknij_rozdzielona_zaplate(
+    conn: sqlite3.Connection,
+    pozycja: ksiegi_rozrachunki.PozycjaWyciaguDoRozliczenia,
+    *,
+    konta: Mapping[str, str] | None,
+) -> list[DomkniecieRozrachunku]:
+    """Zdejmuje z ksiąg zapłatę wydatku rozdzieloną na kilka faktur zakupu (C001#9). Każdy przydział to osobny
+    dekret zapłaty i osobne rozliczenie rozrachunku tej faktury, z kwotą przydziału. Odmowa jednego przydziału odmawia
+    całą pozycję: rozdział to jedna zapłata z wyciągu, więc nic nie zapisuje się w połowie."""
+    wzor = ksiegi_dekretacja.schemat("zaplata_dostawcy")
+    domkniete: list[DomkniecieRozrachunku] = []
+    with transakcja(conn):
+        for faktura_id, kwota in pozycja.przydzialy_zakupu:
+            znaleziony = _rozrachunek_faktury(conn, encja_typ="faktura_zakupu", faktura_id=faktura_id)
+            if znaleziony is None:
+                raise KsiegiError(
+                    f"Faktura zakupu #{faktura_id} nie ma zatwierdzonego dekretu z rozrachunkiem — zadekretuj ją, "
+                    "zanim zapłata zdejmie dług, którego księgi jeszcze nie widzą.",
+                    kod="ksiegi.rozdzial_bez_rozrachunku",
+                )
+            rozrachunek_id, _konto = znaleziony
+            rozrachunek = ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id)
+            if rozrachunek.pozostalo < kwota:
+                raise KsiegiError(
+                    f"Faktura zakupu #{faktura_id}: w księgach zostało {rozrachunek.pozostalo} zł, a przydział to {kwota} zł. "
+                    "Zapłata nie zdejmie więcej, niż jest do zapłaty.",
+                    kod="ksiegi.rozdzial_nadmiarowy",
+                )
+            nip = _nip_faktury(conn, tabela="faktura_zakupu", kolumna="sprzedawca_nip", faktura_id=faktura_id)
+            wplata = ksiegi_dekretacja.zadekretuj(
+                conn,
+                wzor=wzor,
+                kwoty=KwotyDokumentu(netto=Decimal("0"), vat=Decimal("0"), brutto=kwota),
+                data_operacji=pozycja.data_waluty,
+                data_zaksiegowania=pozycja.data_waluty,
+                opis=f"Wyciąg: {pozycja.opis}".strip(),
+                nip=nip,
+                dokument_id=None,
+                konta=konta,
+            )
+            if wplata.zapis_rozrachunkowy_id is None:  # pragma: no cover
+                raise RuntimeError(
+                    f"Schemat {wzor.nazwa!r} nie dał zapisu rozrachunkowego, więc nie ma czym rozliczyć "
+                    f"rozrachunku {rozrachunek_id}. Rozdział pozycji wyciągu {pozycja.pozycja_id} został wycofany."
+                )
+            rozliczenie_id = ksiegi_rozrachunki.rozlicz(
+                conn,
+                rozrachunek_id=rozrachunek_id,
+                zapis_id=wplata.zapis_rozrachunkowy_id,
+                kwota=kwota,
+                wyciag_pozycja_id=pozycja.pozycja_id,
+            )
+            domkniete.append(
+                DomkniecieRozrachunku(
+                    pozycja_id=pozycja.pozycja_id,
+                    faktura_id=faktura_id,
+                    rozrachunek_id=rozrachunek_id,
+                    dekret_id=wplata.dekret_id,
+                    rozliczenie_id=rozliczenie_id,
+                    kwota=kwota,
+                )
+            )
+    return domkniete
+
+
 def domknij_rozrachunki_z_wyciagu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2900,6 +3087,12 @@ def domknij_rozrachunki_z_wyciagu(
         for pozycja in ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(
             conn, od=od, do=do
         ):
+            if pozycja.przydzialy_zakupu:
+                try:
+                    domkniete.extend(_zamknij_rozdzielona_zaplate(conn, pozycja, konta=konta))
+                except KsiegiError as odmowa:
+                    pominiete.append(PominietaPozycja(pozycja_id=pozycja.pozycja_id, powod=str(odmowa)))
+                continue
             if pozycja.faktura_sprzedazy_id is not None:
                 encja_typ = "faktura_sprzedazy"
                 faktura_id = pozycja.faktura_sprzedazy_id

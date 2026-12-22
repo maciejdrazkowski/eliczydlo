@@ -39,6 +39,7 @@ from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.place import obliczenia
 from eliczydlo.podatki import pit8ar as podatki_pit8ar
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki.pit4r import PlatnikNiefizyczny
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
@@ -49,6 +50,10 @@ from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 
 NS = "{http://crd.gov.pl/wzor/2024/10/10/13525/}"
 ROK = 2025
+
+#: Odpowiedź „wpłacono w terminie” za każdy miesiąc. Testy, które terminowości nie badają, podają ją wprost:
+#: program pyta o każdy miesiąc z podatkiem bez zapisanej wpłaty, nie zakłada odpowiedzi.
+TERMINOWO = ",".join(f"{m:02d}:tak" for m in range(1, 13))
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -98,7 +103,7 @@ def _pola(xml: bytes) -> dict[int, str]:
 
 def test_zbuduj_liczy_podatek_wynagrodzenie_i_pola_z_recznego_rachunku(tmp_path, conn):
     _wpisz_rok(conn)
-    xml, wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15))
+    xml, wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc=TERMINOWO)
 
     pola = _pola(xml)
     assert pola[168] == "190.00"  # wiersz 14, marzec
@@ -121,7 +126,7 @@ def test_zbuduj_liczy_podatek_wynagrodzenie_i_pola_z_recznego_rachunku(tmp_path,
 
 def test_xml_ma_naglowek_wzoru_i_przechodzi_xsd(tmp_path, conn):
     _wpisz_rok(conn)
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc=TERMINOWO)
 
     root = etree.fromstring(xml)
     naglowek = root.find(f"{NS}Naglowek")
@@ -136,7 +141,7 @@ def test_zapisz_nazywa_plik_skrotem_tresci(tmp_path, conn):
     _wpisz_rok(conn)
     cfg = _cfg(tmp_path)
     plik = uslugi_place.zapisz_pit8ar(
-        cfg, conn, kontekst=kontekst_testowy(), rok=ROK, dzisiaj=date(2026, 1, 15)
+        cfg, conn, kontekst=kontekst_testowy(), rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc=TERMINOWO
     )
 
     assert plik.sciezka.parent == cfg.sciezka("biezace") / str(ROK) / "pit8ar"
@@ -153,7 +158,7 @@ def test_przed_koncem_roku_odmowa(tmp_path, conn):
 
 def test_bez_wpisow_za_rok_odmowa(tmp_path, conn):
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15))
+        uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc=TERMINOWO)
     assert blad.value.kod == "place.pit8ar"
 
 
@@ -215,7 +220,7 @@ def test_dzielo_nierezydenta_daje_wiersz_1_600_zl_w_czerwcu(tmp_path, conn):
     _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="3000,00", data_wyplaty="2026-06-10",
                         numer="6/2026", miesiac="2026-06", godziny=None)
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     pola = _pola(xml)
     assert pola[podatki_pit8ar.pole_wiersza(1, 6)] == "600"
@@ -358,7 +363,7 @@ def test_zlecenie_200_zl_wyplacone_20_11_daje_wiersz_6_24_zl(tmp_path, conn):
     _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
                         numer="11/2026")
 
-    xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     pola = _pola(xml)
     assert pola[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
@@ -409,7 +414,7 @@ def test_powolanie_z_kwota_200_zl_daje_wiersz_6_24_zl(tmp_path, conn):
     _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
                         numer="11/2026", godziny=None)
 
-    xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
     assert "razem: podatek 24.00 zł" in wydruk
@@ -424,7 +429,7 @@ def test_dywidenda_10000_i_zlecenie_w_tym_samym_miesiacu_daja_razem_1924(tmp_pat
     _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
                         numer="11/2026")
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     pola = _pola(xml)
     assert pola[podatki_pit8ar.pole_wiersza(17, 11)] == "1900"
@@ -442,7 +447,7 @@ def test_zmiana_stawki_po_zatwierdzeniu_nie_zmienia_wiersza_6_bo_podatek_juz_pob
                         numer="11/2026")
     _podmien_regule(monkeypatch, rejestr_regul.RYCZALT_ZLECENIA_STAWKA, Decimal("0.13"))
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
 
@@ -456,7 +461,7 @@ def test_brak_stawki_ryczaltu_nie_blokuje_wiersza_6_gdy_lista_ma_pobrany_podatek
                         numer="11/2026")
     _podmien_regule(monkeypatch, rejestr_regul.RYCZALT_ZLECENIA_STAWKA, None)
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
 
@@ -466,7 +471,7 @@ def test_brak_stawki_ryczaltu_nie_blokuje_bazy_bez_list(tmp_path, conn, monkeypa
     _wpisz(conn, 14, 3, "1000.00", rok=ROK_LISTY)
     _podmien_regule(monkeypatch, rejestr_regul.RYCZALT_ZLECENIA_STAWKA, None)
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     assert _pola(xml)[podatki_pit8ar.pole_wiersza(14, 3)] == "190.00"
 
@@ -488,7 +493,7 @@ def test_reczny_wpis_wiersza_6_bez_listy_przechodzi(tmp_path, conn):
     # Ręcznie: 100 zł × 12 % = 12 zł, bo bez listy kwota wiersza 6 to wpis płatnika.
     _wpisz(conn, 6, 3, "100.00", rok=ROK_LISTY)
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 3)] == "12"
 
@@ -503,7 +508,7 @@ def test_lista_zatwierdzona_po_recznym_wpisie_odmawia_budowy(tmp_path, conn):
                         numer="12/2026", miesiac="2026-12")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
     assert blad.value.kod == "place.pit8ar_podwojne_zrodlo"
 
 
@@ -516,7 +521,7 @@ def test_zlecenie_powyzej_200_zl_nie_idzie_do_wiersza_6(tmp_path, conn):
                         numer="11/2026")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
     assert blad.value.kod == "place.pit8ar"
 
 
@@ -578,7 +583,7 @@ def test_odsetki_od_pozyczki_ida_do_wiersza_14_w_groszach(tmp_path, conn):
     cfg = _cfg(tmp_path)
     _odsetki(cfg, conn, kwota="1234.56", data_wyplaty=date(2026, 3, 10))
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     pola = _pola(xml)
     assert pola[168] == "234.57"
@@ -591,7 +596,7 @@ def test_dwie_wyplaty_odsetek_w_miesiacu_sumuja_grosze(tmp_path, conn):
     _odsetki(cfg, conn, kwota="123.45", data_wyplaty=date(2026, 3, 10))
     _odsetki(cfg, conn, kwota="123.45", data_wyplaty=date(2026, 3, 20))
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     assert _pola(xml)[168] == "46.92"
 
@@ -621,7 +626,7 @@ def test_dywidenda_z_ryczaltu_wchodzi_do_wiersza_17_po_pomniejszeniu(tmp_path, c
     cfg = _cfg(tmp_path)
     _dywidenda_z_ryczaltu(cfg, conn, "100000")
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2027, dzisiaj=date(2028, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2027, dzisiaj=date(2028, 1, 15), terminowosc=TERMINOWO)
 
     pola = _pola(xml)
     assert pola[podatki_pit8ar.pole_wiersza(17, 7)] == "10000"
@@ -645,7 +650,7 @@ def test_reczny_wpis_przed_odsetkami_blokuje_budowe_a_usuniecie_go_odblokowuje(t
     _odsetki(cfg, conn, kwota="1234.56", data_wyplaty=date(2026, 3, 10))
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
     assert blad.value.kod == "place.pit8ar_podwojne_zrodlo"
     assert f"place pit8ar usun --rok {ROK_LISTY} --wiersz 14 --miesiac 3" in str(blad.value)
 
@@ -657,7 +662,7 @@ def test_reczny_wpis_przed_odsetkami_blokuje_budowe_a_usuniecie_go_odblokowuje(t
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pit8ar_przychod_usuniecie'"
     ).fetchone()[0] == 1
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
     assert _pola(xml)[168] == "234.57"
 
 
@@ -690,7 +695,7 @@ def test_robocza_lista_roku_odmawia_pit8ar_zamiast_pominac_zlecenie(tmp_path, co
     )
 
     with pytest.raises(NieprawidloweDaneError, match="jest robocza") as blad:
-        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
     assert blad.value.kod == "place.pit8ar"
 
 
@@ -705,6 +710,165 @@ def test_wiersz_6_to_suma_pobranego_podatku_z_trzech_zlecen_nie_12_proc_z_sumy(t
         _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="45,00", data_wyplaty="2026-11-20",
                             numer=f"11/2026-{litera}", godziny="1")
 
-    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15), terminowosc=TERMINOWO)
 
     assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "15"
+
+
+# --- wynagrodzenie płatnika tylko za wpłatę w terminie (art. 28 § 1 Ordynacji podatkowej) ---
+
+
+def _wplata_pit8ar(conn, okres: str, data_wplaty: date, kwota: str) -> None:
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+        data_wplaty=data_wplaty,
+        okres=okres,
+        kwota=Decimal(kwota),
+    )
+
+
+def test_wynagrodzenie_nie_przysluguje_za_wplate_po_terminie(tmp_path, conn):
+    # Marzec 2025: podatek 214 zł (190 + 24), odpowiedź „nie”, więc wynagrodzenie 0 zamiast 1 (0,642 → 1).
+    # Lipiec: 1 zł, 0,003 → 0. Grudzień: 1 900 zł, 5,70 → 6. Ręcznie: wynagrodzenie 0 + 0 + 6 = 6 zł,
+    # do przekazania 2 115 − 6 = 2 109 zł, a w marcu cały podatek 214 zł.
+    _wpisz_rok(conn)
+    xml, wydruk = uslugi_place.zbuduj_pit8ar(
+        _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="03:nie,07:tak,12:tak"
+    )
+
+    pola = _pola(xml)
+    assert pola[444] == "0"  # wynagrodzenie marca: po terminie
+    assert pola[453] == "6"  # wynagrodzenie grudnia bez zmian
+    assert pola[456] == "214.00"  # do przekazania marca: cały podatek
+    assert pola[465] == "1894.00"  # do przekazania grudnia bez zmian
+    assert "podatek 2115.00 zł, wynagrodzenie płatnika 6 zł, do przekazania 2109.00 zł" in wydruk
+
+
+def test_zapisana_wplata_w_terminie_rozstrzyga_bez_odpowiedzi(tmp_path, conn):
+    # Wpłata za marzec 2025 (214 zł) z 10.04.2025 jest przed terminem, który wypada 22.04.2025 (20.04 to
+    # niedziela, 21.04 poniedziałek wielkanocny). Odpowiedzi dla marca nie trzeba: wynagrodzenie 1 zł jak dotychczas.
+    _wpisz_rok(conn)
+    _wplata_pit8ar(conn, "2025-03", date(2025, 4, 10), "214.00")
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(
+        _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="07:tak,12:tak"
+    )
+
+    assert _pola(xml)[444] == "1"  # wynagrodzenie marca: wpłacono w terminie
+
+
+def test_zapisana_wplata_po_terminie_rozstrzyga_bez_odpowiedzi(tmp_path, conn):
+    # Ta sama wpłata 214 zł, ale z 02.05.2025: po terminie, więc wynagrodzenie marca 0 bez odpowiedzi.
+    _wpisz_rok(conn)
+    _wplata_pit8ar(conn, "2025-03", date(2025, 5, 2), "214.00")
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(
+        _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="07:tak,12:tak"
+    )
+
+    assert _pola(xml)[444] == "0"  # wynagrodzenie marca: po terminie
+
+
+def test_odpowiedz_sprzeczna_z_zapisana_wplata_to_odmowa(tmp_path, conn):
+    _wpisz_rok(conn)
+    _wplata_pit8ar(conn, "2025-03", date(2025, 5, 2), "214.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(
+            _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="03:tak,07:tak,12:tak"
+        )
+    assert blad.value.kod == "place.pit8ar_terminowosc"
+    assert "nie wpłynęła w całości do terminu" in str(blad.value)
+
+
+def test_brak_wplaty_i_odpowiedzi_to_odmowa_z_lista_miesiecy(tmp_path, conn):
+    # Marzec, lipiec i grudzień mają podatek, a nie mają ani wpłat, ani odpowiedzi: program nie zgaduje.
+    _wpisz_rok(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15))
+
+    assert blad.value.kod == "place.pit8ar_terminowosc"
+    assert "03, 07, 12" in str(blad.value)
+
+
+@pytest.mark.parametrize("kwota", ["213.00", "214.00"])
+def test_wplata_w_terminie_rowna_sie_podatkowi_pomniejszonemu_o_wynagrodzenie_albo_wieksza(tmp_path, conn, kwota):
+    # Marzec 2025: podatek 214 zł, wynagrodzenie 214 × 0,3 % = 0,642 → 1 zł, więc do wpłaty w terminie 214 − 1 = 213 zł.
+    # Wpłata 213 zł albo 214 zł z 10.04.2025 (termin 22.04.2025) jest terminowa: wynagrodzenie 1 zł, bez odpowiedzi.
+    _wpisz_rok(conn)
+    _wplata_pit8ar(conn, "2025-03", date(2025, 4, 10), kwota)
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(
+        _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="07:tak,12:tak"
+    )
+
+    pola = _pola(xml)
+    assert pola[444] == "1"  # wynagrodzenie marca: wpłacono w terminie
+    assert pola[456] == "213.00"  # do przekazania marca: 214 − 1
+
+
+def test_wplata_212_w_terminie_bez_odpowiedzi_to_odmowa_z_miesiacem(tmp_path, conn):
+    # Marzec 2025: podatek 214 zł, wynagrodzenie 1 zł, do terminu potrzeba 213 zł. Wpłacono 212 zł w terminie,
+    # a reszty program nie zna. Bez odpowiedzi nie wolno przyjąć wynagrodzenia 0 po cichu: odmowa z kodem i miesiącem.
+    _wpisz_rok(conn)
+    _wplata_pit8ar(conn, "2025-03", date(2025, 4, 10), "212.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(
+            _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="07:tak,12:tak"
+        )
+    assert blad.value.kod == "place.pit8ar_terminowosc"
+    assert "03 (zapisano 212.00 zł, do terminu potrzeba 213.00 zł)" in str(blad.value)
+    # Odpowiedź „tak” przy niepełnej wpłacie zawsze kończy się odmową, więc komunikat jej nie proponuje: mówi o dopisaniu wpłaty albo o „nie”.
+    assert "MM:nie" in str(blad.value)
+    assert "MM:tak" not in str(blad.value)
+
+
+def test_wplata_212_w_terminie_z_odpowiedzia_nie_daje_wynagrodzenie_0(tmp_path, conn):
+    # Ta sama wpłata 212 zł. Jawna odpowiedź „nie” jest decyzją użytkownika, więc wynagrodzenie marca 0, a do
+    # przekazania cały podatek 214 zł. Odpowiedź „tak” przy tej wpłacie jest sprzeczna i daje odmowę.
+    _wpisz_rok(conn)
+    _wplata_pit8ar(conn, "2025-03", date(2025, 4, 10), "212.00")
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(
+        _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="03:nie,07:tak,12:tak"
+    )
+    pola = _pola(xml)
+    assert pola[444] == "0"  # wynagrodzenie marca: odpowiedź „nie”
+    assert pola[456] == "214.00"  # do przekazania marca: cały podatek
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(
+            _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="03:tak,07:tak,12:tak"
+        )
+    assert blad.value.kod == "place.pit8ar_terminowosc"
+    assert "nie wpłynęła w całości do terminu" in str(blad.value)
+
+
+def test_miesiac_z_dywidenda_wplacony_innym_rodzajem_to_odmowa_bez_odpowiedzi(tmp_path, conn):
+    # Marzec 2025 ma wiersze 14 i 17 (190 zł i 24 zł, razem 214 zł). Wpłatę 214 zł zapisano jako zaliczkę PIT-4,
+    # nie jako zaliczkę PIT-8AR. Za PIT-8AR program nie widzi tej wpłaty, więc bez odpowiedzi odmawia z miesiącem 03
+    # i nie daje wynagrodzenia 0.
+    _wpisz_rok(conn)
+    podatki_wplaty.zapisz(
+        conn,
+        rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT4,
+        data_wplaty=date(2025, 4, 10),
+        okres="2025-03",
+        kwota=Decimal("214.00"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(
+            _cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15), terminowosc="07:tak,12:tak"
+        )
+    assert blad.value.kod == "place.pit8ar_terminowosc"
+    assert "Za miesiące 03 (2025 r.) nie ma zapisanej wpłaty PIT-8AR" in str(blad.value)
+
+
+def test_odpowiedz_o_terminowosci_ma_postac_mm_tak_albo_nie():
+    assert uslugi_place.odczytaj_terminowosc_pit8ar("03:tak, 04:NIE") == {3: True, 4: False}
+    assert uslugi_place.odczytaj_terminowosc_pit8ar("") == {}
+    for zle in ("3", "13:tak", "03:moze", "03:tak,03:nie", "03:tak,"):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.odczytaj_terminowosc_pit8ar(zle)
+        assert blad.value.kod == "place.pit8ar_terminowosc"

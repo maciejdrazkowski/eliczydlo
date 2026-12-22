@@ -119,6 +119,7 @@ def _dodaj(cfg, conn, faktura, **dodatkowe):
     if dodatkowe.get("usluga_zwolniona") is not True:
         dodatkowe.setdefault("odliczenie", "pelne")
         dodatkowe.setdefault("stawka_vat", "23")
+    dodatkowe.setdefault("adres_dostawcy", "Testowa 1, Dublin")
     return zakupy_zagraniczne.dodaj_i_zaksieguj_zakup_zagraniczny(
         cfg,
         conn,
@@ -412,6 +413,7 @@ def _dodaj_z_datami(cfg, conn, *, wystawienia, wykonania, zaplaty, numer, waluta
         nazwa_dostawcy=_DOSTAWCA_A[0],
         kraj_dostawcy=_DOSTAWCA_A[1],
         nr_vat_dostawcy=_DOSTAWCA_A[2],
+        adres_dostawcy="Testowa 1, Dublin",
         data_wystawienia=wystawienia,
         data_wykonania=wykonania,
         data_zaplaty=zaplaty,
@@ -606,6 +608,7 @@ def test_waluta_obca_bez_kursu_odmowa_i_brak_zapisu(cfg, conn):
             nazwa_dostawcy=faktura[2][0],
             kraj_dostawcy="IE",
             nr_vat_dostawcy=faktura[2][2],
+            adres_dostawcy="Testowa 1, Dublin",
             data_wystawienia=faktura[0],
             data_wykonania=faktura[0],
             data_zaplaty=faktura[0],
@@ -635,7 +638,7 @@ def test_cli_zaksieguj_zakup_zagraniczny_drukuje_kwoty_i_zapisuje_koszt(cfg, tmp
         "--config", str(tmp_path / "config.toml"),
         "kpir", "zaksieguj", "zakup-zagraniczny",
         "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
-        "--kraj", "IE", "--nr-vat", "IE1234567FA",
+        "--kraj", "IE", "--nr-vat", "IE1234567FA", "--adres-dostawcy", "Testowa 1, Dublin",
         "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
         "--waluta", "EUR", "--netto", "180,00", "--kurs", "4,3100", "--odliczenie", "pelne", "--stawka", "23",
         "--potwierdzam-art-28b",
@@ -671,7 +674,7 @@ def test_cli_zakup_zagraniczny_odmowa_zdaniem_bez_tracebacku(cfg, tmp_path, caps
         "--config", str(tmp_path / "config.toml"),
         "kpir", "zaksieguj", "zakup-zagraniczny",
         "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
-        "--kraj", "IE", "--nr-vat", "IE1234567FA",
+        "--kraj", "IE", "--nr-vat", "IE1234567FA", "--adres-dostawcy", "Testowa 1, Dublin",
         "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
         "--waluta", "EUR", "--netto", "180,00", "--odliczenie", "pelne", "--potwierdzam-art-28b",
     ])
@@ -1117,6 +1120,11 @@ def _wiersz_jpk_zakupu(conn: sqlite3.Connection, kpir_wpis_id: int) -> etree._El
     return element
 
 
+def _bez_adresu(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Faktura zapisana bez adresu dostawcy (sprzed tego pola): dziś usługa takiej nie przyjmie."""
+    conn.execute("UPDATE faktura_zakupu SET sprzedawca_adres = NULL WHERE id = ?", (faktura_id,))
+
+
 def test_zakup_poza_ksef_numer_bez_prefiksu_idzie_do_jpk_z_krajem_i_adresem(cfg, conn):
     # Netto 500,00 zł, bez VAT obcego; import 23 % przy pełnym prawie: VAT nieodliczony 0, koszt 500,00 zł.
     oznacz_profil_vat(conn, status_vat="czynny")
@@ -1164,16 +1172,18 @@ def test_zakup_poza_ksef_z_grecji_ma_kod_iso_a_nie_prefiks_vat_ue(cfg, conn):
 def test_zakup_poza_ksef_bez_adresu_odmawia_jpk_z_poleceniem(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _FAKTURA_USA)
+    _bez_adresu(conn, wynik.faktura_zakupu_id)
 
     with pytest.raises(VatJpkError) as blad:
         _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
     assert blad.value.kod == "jpk.brak_adresu_kontrahenta"
-    assert f"kpir zaksięguj adres-dostawcy --faktura {wynik.faktura_zakupu_id} --adres ADRES" in str(blad.value)
+    assert f"kpir zaksieguj adres-dostawcy --faktura {wynik.faktura_zakupu_id} --adres ADRES" in str(blad.value)
 
 
 def test_uzupelniony_adres_dostawcy_odblokowuje_wiersz_jpk(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _FAKTURA_USA)
+    _bez_adresu(conn, wynik.faktura_zakupu_id)
 
     zakupy_zagraniczne.uzupelnij_adres_dostawcy(
         conn, kontekst=_kontekst(), faktura_id=wynik.faktura_zakupu_id, adres=_ADRES_USA
@@ -1212,6 +1222,7 @@ def test_okno_faktur_zaznacza_brak_adresu_tylko_dla_faktury_spoza_ksef_bez_adres
 def test_uzupelnienie_adresu_pustym_tekstem_to_odmowa_bez_zapisu(cfg, conn):
     oznacz_profil_vat(conn, status_vat="czynny")
     wynik = _dodaj(cfg, conn, _FAKTURA_USA)
+    _bez_adresu(conn, wynik.faktura_zakupu_id)
 
     with pytest.raises(NieprawidloweDaneError, match="adres"):
         zakupy_zagraniczne.uzupelnij_adres_dostawcy(
@@ -1229,6 +1240,7 @@ def _import_niemiec(cfg, conn, **zmiany):
         nazwa_dostawcy="Kleinunternehmer Beispiel",
         kraj_dostawcy="DE",
         nr_vat_dostawcy="BRAK",
+        adres_dostawcy="Beispielweg 1, 10115 Berlin, Niemcy",
         data_wystawienia="2026-09-08",
         data_wykonania="2026-09-08",
         data_zaplaty="2026-09-08",
@@ -1255,6 +1267,7 @@ def test_import_bez_potwierdzenia_miejsca_swiadczenia_odmawia_bez_zapisu(cfg, co
             nazwa_dostawcy="Hotel Beispiel GmbH",
             kraj_dostawcy="DE",
             nr_vat_dostawcy="DE123456789",
+            adres_dostawcy="Beispielweg 1, 10115 Berlin, Niemcy",
             data_wystawienia="2026-09-08",
             data_wykonania="2026-09-08",
             data_zaplaty="2026-09-08",
@@ -1331,7 +1344,7 @@ def test_cli_import_bez_potwierdzenia_art_28b_to_odmowa_zdaniem(cfg, tmp_path, c
         "--config", str(tmp_path / "config.toml"),
         "kpir", "zaksieguj", "zakup-zagraniczny",
         "--numer", "DA-0001", "--dostawca", "Dostawca Alfa Ireland, Limited",
-        "--kraj", "IE", "--nr-vat", "IE1234567FA",
+        "--kraj", "IE", "--nr-vat", "IE1234567FA", "--adres-dostawcy", "Testowa 1, Dublin",
         "--data-wystawienia", "2026-09-08", "--data-wykonania", "2026-09-08", "--data-zaplaty", "2026-09-08",
         "--waluta", "PLN", "--netto", "10000,00", "--odliczenie", "pelne", "--stawka", "23",
     ])

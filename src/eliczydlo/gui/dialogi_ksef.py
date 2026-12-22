@@ -311,6 +311,10 @@ class ZaksiegujZakupDialog(QDialog):
         self._combo_podstawa.setEnabled(False)
 
         self._checkbox_srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
+        self._checkbox_oryginal_spoza = QCheckBox(
+            "Oryginał spoza programu: korekta zmniejsza koszt faktury spoza KSeF albo ujętej przed programem, koszt był "
+            "ujęty w KPiR (przy błędzie rachunkowym w miesiącu podaj miesiąc pierwotnego kosztu)"
+        )
 
         # Opłata za samochód osobowy: leasing, najem lub dzierżawa (art. 23 ust. 1 pkt 47a).
         self._checkbox_leasing = QCheckBox("Opłata za samochód osobowy: leasing, najem lub dzierżawa (pkt 47a)")
@@ -371,6 +375,7 @@ class ZaksiegujZakupDialog(QDialog):
         formularz.addRow("Proporcja odliczenia:", self._pole_proporcja)
         formularz.addRow("Źródło proporcji:", self._combo_podstawa)
         formularz.addRow("", self._checkbox_srodek_trwaly)
+        formularz.addRow("", self._checkbox_oryginal_spoza)
         formularz.addRow("", self._checkbox_leasing)
         formularz.addRow("Wartość samochodu:", self._pole_leasing_wartosc)
         formularz.addRow("Kategoria samochodu:", self._combo_leasing_kategoria)
@@ -448,6 +453,9 @@ class ZaksiegujZakupDialog(QDialog):
 
     def srodek_trwaly(self) -> bool:
         return self._checkbox_srodek_trwaly.isChecked()
+
+    def oryginal_spoza_programu(self) -> bool:
+        return self._checkbox_oryginal_spoza.isChecked()
 
     def leasing_samochodu(self):
         """Wartość samochodu, kategoria i część objęta limitem z art. 23 ust. 1 pkt 47a, gdy
@@ -1410,7 +1418,7 @@ class ZakupZagranicznyDialog(QDialog):
         self._nr_vat = QLineEdit()
         self._nr_vat.setPlaceholderText("np. IE1234567T")
         self._adres = QLineEdit()
-        self._adres.setPlaceholderText("ulica, kod i miejscowość (K_5B w JPK_PKPiR)")
+        self._adres.setPlaceholderText("wymagany, gdy kraj nie jest PL (K_5B w JPK_PKPiR)")
         self._data_wystawienia = PoleDatyBezWartosciPoczatkowej()
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
         self._data_wykonania = PoleDatyBezWartosciPoczatkowej()

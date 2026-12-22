@@ -24,11 +24,17 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import (
+    ZakupXmlError,
     WieleTerminowError,
     dane_z_fa3,
+    korygowane_zakupu_z_xml,
+    metoda_kasowa_zakupu_z_xml,
+    nr_ksef_korygowanych_zakupu,
     odtworz_z_bazy,
     sprawdz_odtworzenie,
     termin_platnosci_z_xml,
+    termin_platnosci_zakupu_z_xml,
+    zaplaty_zakupu_z_xml,
 )
 from eliczydlo.oss.model import OssPozycja
 
@@ -529,6 +535,165 @@ def _dane_do_xml(numer: str, termin: date | None) -> DaneFaktury:
         ),
         termin_platnosci=termin,
     )
+
+def _wstaw_zakup(conn: sqlite3.Connection, *, zrodlo: str, sciezka_xml: str) -> int:
+    """Zakup 1000,00 + 230,00 zł. `zrodlo` = 'ksef' z pustym albo wskazanym plikiem, albo 'poza_ksef' z pustą ścieżką."""
+    nr_ksef = "9999999999-20260905-ABCDEF123456-A1" if zrodlo == "ksef" else "POZA-KSEF/DE1/F-9"
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd,
+            zrodlo
+        ) VALUES (?, 'F/9', '1112223344', 'Dostawca', '1122003017',
+                  '2026-09-10', '2026-09-10', '2026-09-10', '2026-09-10',
+                  '1000.00', '230.00', '1230.00', 'PLN', ?, 'ok', ?)
+        """,
+        (nr_ksef, sciezka_xml, zrodlo),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def test_zakup_z_ksef_bez_pliku_odmawia_metody_kasowej_z_instrukcja(conn, tmp_path):
+    """Zakup z KSeF bez XML na dysku: nie wiadomo, czy sprzedawca ma P_16, więc odtworz odmawia (VatJpkError z kodem)
+    i podaje, co zrobić: przywrócić plik albo pobrać fakturę ponownie po numerze KSeF. Bez poprawki zwracał
+    `False` i odliczenie szło bez dowodu."""
+    from eliczydlo.bledy import VatJpkError
+    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
+
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+
+    with pytest.raises(VatJpkError) as blad:
+        metoda_kasowa_zakupu_z_xml(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "nie ma pliku XML" in str(blad.value)
+    assert "przywróć ten plik XML" in str(blad.value)
+    assert "`ksef pull` pomija numery" in str(blad.value)
+    assert "eliczydlo backup" not in str(blad.value)
+
+
+def test_zakup_z_ksef_bez_pliku_odmawia_platnosci_z_xml(conn, tmp_path):
+    """`zaplaty_zakupu_z_xml` bez pliku zakupu z KSeF to odmowa z kodem, nie pusta lista: pusta lista
+    znaczyłaby „nie zapłacono”, a program nie wie tego z dokumentu."""
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+
+    with pytest.raises(ZakupXmlError) as blad:
+        zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00"))
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+
+
+def test_zakup_spoza_ksef_bez_xml_nie_odmawia_metody_kasowej(conn):
+    """Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta). Brak pliku to `False`, jak przed zmianą."""
+    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
+
+    faktura = _wstaw_zakup(conn, zrodlo="poza_ksef", sciezka_xml="")
+
+    assert metoda_kasowa_zakupu_z_xml(conn, faktura) is False
+
+
+_ODCZYTY_ZAKUPU_Z_ODMOWA = [
+    pytest.param(lambda conn, faktura: termin_platnosci_zakupu_z_xml(conn, faktura), id="termin"),
+    pytest.param(lambda conn, faktura: nr_ksef_korygowanych_zakupu(conn, faktura), id="nr_ksef_korygowanych"),
+    pytest.param(lambda conn, faktura: zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00")), id="zaplaty"),
+    pytest.param(lambda conn, faktura: metoda_kasowa_zakupu_z_xml(conn, faktura), id="metoda_kasowa"),
+]
+
+
+@pytest.mark.parametrize("odczyt", _ODCZYTY_ZAKUPU_Z_ODMOWA)
+def test_zakup_z_ksef_bez_pliku_xml_odmawia_kodem_i_droga_wyjscia(conn, tmp_path, odczyt):
+    """Brak pliku XML zakupu z KSeF: każdy odczyt z dokumentu odmawia `ZakupXmlError` z kodem `faktury.zakup_bez_xml`
+    i drogą wyjścia (przywrócenie pliku z własnej kopii). Wyjątek jest `ValueError`, więc wołający łapiący ValueError
+    (kpir, podatki.vat_kasowy, prognoza, korekty) dostają odmowę jak przed zmianą. Bez poprawki to był goły ValueError."""
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+
+    with pytest.raises(ZakupXmlError) as blad:
+        odczyt(conn, faktura)
+
+    assert isinstance(blad.value, ValueError)
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "nie ma pliku XML" in str(blad.value)
+    assert "przywróć ten plik XML" in str(blad.value)
+    assert "nie jest poprawnym XML" not in str(blad.value)
+
+
+@pytest.mark.parametrize("odczyt", _ODCZYTY_ZAKUPU_Z_ODMOWA)
+def test_zakup_z_ksef_z_nieczytelnym_xml_odmawia_innym_kodem(conn, tmp_path, odczyt):
+    """Plik jest, ale nie czyta się jako FA(3). Kod i komunikat różnią się od braku pliku: droga to przywrócenie
+    dobrej kopii, a komunikat nie mówi, że pliku nie ma."""
+    sciezka = tmp_path / "zepsuty.xml"
+    sciezka.write_text("to nie jest xml", encoding="utf-8")
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(sciezka))
+
+    with pytest.raises(ZakupXmlError) as blad:
+        odczyt(conn, faktura)
+
+    assert isinstance(blad.value, ValueError)
+    assert blad.value.kod == "faktury.zakup_xml_nieczytelny"
+    assert "nie jest poprawnym XML" in str(blad.value)
+    assert "przywróć go z własnej kopii katalogu faktur" in str(blad.value)
+    assert "nie ma pliku XML" not in str(blad.value)
+
+
+def test_zakup_xml_bez_elementu_fa_to_nieczytelny(conn, tmp_path):
+    sciezka = tmp_path / "obcy.xml"
+    sciezka.write_text('<?xml version="1.0" encoding="UTF-8"?><Inny/>', encoding="utf-8")
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(sciezka))
+
+    with pytest.raises(ZakupXmlError, match="nie ma elementu Fa") as blad:
+        nr_ksef_korygowanych_zakupu(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_xml_nieczytelny"
+
+
+def test_zakup_z_ksef_bez_sciezki_xml_to_brak_pliku(conn):
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml="")
+
+    with pytest.raises(ZakupXmlError) as blad:
+        termin_platnosci_zakupu_z_xml(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "ścieżka pusta" in str(blad.value)
+
+
+@pytest.mark.parametrize(
+    "odczyt",
+    [
+        pytest.param(lambda conn, faktura: termin_platnosci_zakupu_z_xml(conn, faktura), id="termin"),
+        pytest.param(lambda conn, faktura: zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00")), id="zaplaty"),
+    ],
+)
+def test_zakup_spoza_ksef_bez_xml_odmawia_bez_drogi_przywrocenia(conn, odczyt):
+    """Zakup spoza KSeF nie ma XML z zasady, więc nie ma pliku do przywrócenia: komunikat mówi to wprost."""
+    faktura = _wstaw_zakup(conn, zrodlo="poza_ksef", sciezka_xml="")
+
+    with pytest.raises(ZakupXmlError) as blad:
+        odczyt(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "spoza KSeF" in str(blad.value)
+    assert "przywróć" not in str(blad.value)
+
+
+def test_korygowane_zakupu_bez_pliku_to_brak_powiazania_a_nieczytelny_to_odmowa(conn, tmp_path):
+    """Korekta bez pliku nie wskazuje faktury (pusta lista, jak przed zmianą). Korekta z plikiem, którego nie da się
+    czytać, to odmowa z kodem `faktury.zakup_xml_nieczytelny`."""
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+    assert korygowane_zakupu_z_xml(conn, faktura) == []
+
+    sciezka = tmp_path / "zepsuty.xml"
+    sciezka.write_text("to nie jest xml", encoding="utf-8")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura))
+    conn.commit()
+
+    with pytest.raises(ZakupXmlError) as blad:
+        korygowane_zakupu_z_xml(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_xml_nieczytelny"
+
 
 def _wstaw_fakture(
     conn: sqlite3.Connection, numer: str, sciezka_xml: str | None, nr_w_roku: int

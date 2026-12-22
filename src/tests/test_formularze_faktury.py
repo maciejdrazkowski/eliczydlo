@@ -311,6 +311,18 @@ def test_art19a_bez_terminu_platnosci_odmawia_przed_numerem() -> None:
         )
 
 
+def test_art19a_bez_okresu_odmawia_przed_numerem() -> None:
+    """Usługa z art. 19a ust. 5 pkt 4 bez jawnego okresu rozliczeniowego: `przygotuj_dane_faktury` odmawia przed
+    rezerwacją numeru, bo program nie wyprowadza okresu z daty sprzedaży."""
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    with pytest.raises(BladFormularzaFakturyError, match="okresu"):
+        przygotuj_dane_faktury(
+            _pola(usluga_art19a_5pkt4=True, termin_platnosci="2026-10-30", okres_od=None, okres_do=None),
+            pozycje,
+            rok_rozpoczecia_dzialalnosci=2026,
+        )
+
+
 def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
     """Najem wystawiony 28.09.2026 (poniedziałek), sprzedaż 31.10.2026 (sobota), termin 30.10.2026.
     Art. 19a ust. 5 pkt 4: obowiązek VAT z wystawienia, czyli 28.09, a kurs z dnia roboczego przed nim,
@@ -323,6 +335,8 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         data_sprzedazy="2026-10-31",
         usluga_art19a_5pkt4=True,
         termin_platnosci="2026-10-30",
+        okres_od="2026-10-01",
+        okres_do="2026-10-31",
     )
     dane = przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=lambda: 2026)("FS/1/2026")
     assert dane.usluga_art19a_5pkt4 is True
@@ -330,6 +344,7 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         dane.data_sprzedazy,
         dane.data_wystawienia,
         usluga_budowlana=False,
+        nabywca_rodzaj_id=dane.nabywca.rodzaj_id,
         usluga_art19a_5pkt4=True,
         termin_platnosci=dane.termin_platnosci,
     ) == date(2026, 9, 25)
@@ -337,6 +352,7 @@ def test_najem_flaga_wchodzi_do_danych_i_kurs_vat_idzie_z_obowiazku() -> None:
         dane.data_sprzedazy,
         dane.data_wystawienia,
         usluga_budowlana=False,
+        nabywca_rodzaj_id=dane.nabywca.rodzaj_id,
     ) == date(2026, 9, 25)
 
 

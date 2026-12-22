@@ -65,11 +65,10 @@
               <input type="hidden" name="dokument_id" value="{{ d.id }}">
               <fieldset class="pole wybor-segmenty"><legend>Powiąż {{ d.opis }} z</legend>
                 <div class="segmenty-radio">
-                  {% for wartosc, etykieta in typy_encji %}<label><input type="radio" name="encja_typ" value="{{ wartosc }}" required><span>{{ etykieta }}</span></label>{% endfor %}
+                  {% for wartosc, etykieta in typy_encji %}<label><input type="radio" name="encja_typ" value="{{ wartosc }}" required hx-get="/dokumenty/encje?dokument_id={{ d.id }}&amp;encja_typ={{ wartosc }}" hx-target="#encje-{{ d.id }}"><span>{{ etykieta }}</span></label>{% endfor %}
                 </div>
               </fieldset>
-              <div class="pole"><label for="encja-{{ d.id }}">Id encji</label>
-              <input type="text" id="encja-{{ d.id }}" name="encja_id" inputmode="numeric" pattern="[0-9]+" required></div>
+              <div class="pole" id="encje-{{ d.id }}" aria-live="polite"><p class="przytlumiony">Wybierz rodzaj encji, żeby zobaczyć listę do wyboru.</p></div>
               <button type="submit">Powiąż</button>
             </form>
             {% endif %}
@@ -183,11 +182,24 @@
 
 <section aria-labelledby="naglowek-teka">
   <div class="karta-naglowek"><h2 id="naglowek-teka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#archiwum"/></svg>Teka dla księgowej ({{ okres }})</h2></div>
-  <p class="pusty-stan">ZIP miesiąca: faktury sprzedaży (PDF+XML), faktury zakupu (XML; brak pliku idzie na listę braków), rejestry VAT za okres i wygenerowany JPK_V7M. Zbiera to, co już jest w programie, niczego nie generuje i niczego nie wysyła.</p>
-  <form method="post" action="/dokumenty/teka?okres={{ okres }}">
+  <p class="pusty-stan">ZIP miesiąca: faktury sprzedaży (PDF+XML), faktury zakupu (XML; brak pliku idzie na listę braków), rejestry VAT za okres i wygenerowany JPK_V7M albo JPK_V7K. Zbiera to, co już jest w programie, niczego nie generuje i niczego nie wysyła.</p>
+  <form method="post" action="/dokumenty/teka?okres={{ okres }}" hx-post="/dokumenty/teka?okres={{ okres }}" hx-target="#wynik-teka" data-nowy-token>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_teka }}">
-    <button type="submit" class="drugorzedny">Pobierz tekę za {{ okres }}</button>
+    <button type="submit" class="drugorzedny">Zbuduj tekę</button>
   </form>
+  <div id="wynik-teka" aria-live="polite"></div>
+</section>
+<section aria-labelledby="odwiaz-tytul">
+  <h2 id="odwiaz-tytul">Odwiąż dokument od encji</h2>
+  <p>Zdejmuje błędne powiązanie. Odmowa tylko wtedy, gdy zapis w księgach stoi na tym dokumencie (jego dekret, dokument źródłowy faktury albo jedyny dokument encji); odmowa podaje, jakie polecenia najpierw wykonać. Skan dopięty do zaksięgowanej faktury odpina się bez storna.</p>
+  <form method="post" action="/dokumenty/odwiaz" hx-post="/dokumenty/odwiaz" hx-target="#wynik-odwiaz" data-nowy-token>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_odwiazania }}">
+    <div class="pole"><label for="odwiaz-dokument">Id dokumentu</label>
+    <input type="text" id="odwiaz-dokument" name="dokument_id" inputmode="numeric" pattern="[0-9]+" required></div>
+    <button type="submit" class="drugorzedny">Odwiąż</button>
+  </form>
+  <div id="wynik-odwiaz" aria-live="polite"></div>
 </section>
 {% endblock %}

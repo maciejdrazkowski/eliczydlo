@@ -64,7 +64,7 @@ def test_dwa_okresy_nie_moga_nachodzic(conn: sqlite3.Connection):
         conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
     )
     osoba.ustal(conn, nazwa="Anna Testowa", od=date(2027, 1, 1))
-    with pytest.raises(sqlite3.IntegrityError, match="nachodzi"):
+    with pytest.raises(KsiegiError, match="nachodzi"):
         model.otworz_okres(
             conn, nazwa="2027b", data_od=date(2027, 12, 31), data_do=date(2028, 6, 30)
         )
@@ -173,6 +173,51 @@ def test_okres_18_miesiecy_z_podstawa_zapisuje_ja_w_dzienniku(conn: sqlite3.Conn
         if w["operacja"] == "otwarcie_okresu_obrotowego"
     ]
     assert '"podstawa_dluzszego_okresu": "pierwszy okres spolki od 1.07.2026"' in wpis["dane_po"]
+
+
+def test_nazwa_zajeta_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """Ta sama nazwa na nienachodzącym okresie: odmowa domenowa (KsiegiError), a nie surowy IntegrityError
+    z UNIQUE. Bez poprawki ten test dostaje sqlite3.IntegrityError, czyli jest czerwony."""
+    model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    with pytest.raises(KsiegiError, match="już istnieje"):
+        model.otworz_okres(conn, nazwa="2027", data_od=date(2028, 1, 1), data_do=date(2028, 12, 31))
+    assert [o.nazwa for o in model.okresy(conn)] == ["2027"]
+
+
+def test_luka_miedzy_okresami_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    """Okres 2026 kończy się 31.12.2026, następny zaczyna się 2.01.2027: dzień 1.01.2027 wypada z okresów.
+    Bez poprawki drugi okres przechodzi i test jest czerwony."""
+    oznacz_podmiot(conn)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="2026",
+        data_od=date(2026, 1, 1), data_do=date(2026, 12, 31),
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst_testowy("okres"), nazwa="2027",
+            data_od=date(2027, 1, 2), data_do=date(2027, 12, 31),
+        )
+    assert blad.value.kod == "ksiegi.okres_luka"
+    assert [o.nazwa for o in model.okresy(conn)] == ["2026"]
+
+
+def test_dlugi_okres_przechodzi_gdy_przed_nim_nie_ma_okresu_mimo_pozniejszego(conn: sqlite3.Connection):
+    """Okres 2028 leży PO pierwszym okresie spółki 1.07.2026–31.12.2027. Warunek długiego okresu patrzy na
+    okres poprzedzający (tu go nie ma), a nie na jakikolwiek, więc 18 miesięcy z podstawą przechodzi.
+    Ręcznie: 1.07.2026–31.12.2027 to 18 pełnych miesięcy. Bez poprawki (warunek na `okresy`) test jest czerwony."""
+    oznacz_podmiot(conn)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="2028",
+        data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("okres"), nazwa="pierwszy",
+        data_od=date(2026, 7, 1), data_do=date(2027, 12, 31), podstawa="pierwszy okres spółki od 1.07.2026",
+    )
+    assert sorted((o.data_od, o.data_do) for o in model.okresy(conn)) == [
+        (date(2026, 7, 1), date(2027, 12, 31)),
+        (date(2028, 1, 1), date(2028, 12, 31)),
+    ]
 
 
 def test_pierwszy_okres_dluzszy_niz_12_miesiecy_musi_konczyc_sie_z_koncem_nastepnego_roku(conn: sqlite3.Connection):

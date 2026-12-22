@@ -101,7 +101,7 @@ def _z_dysku(sciezka_bazy, odczyt):
         conn.close()
 
 def _wstaw_fakture_zakupu(
-    conn: sqlite3.Connection, *, nr_ksef: str = "KSEF-ZAKUP-1", faktura_id: int = 1
+    conn: sqlite3.Connection, *, nr_ksef: str = "KSEF-ZAKUP-1", faktura_id: int = 1, numer: str = "FV/ZAKUP/1"
 ) -> None:
     conn.execute(
         """
@@ -110,11 +110,11 @@ def _wstaw_fakture_zakupu(
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             status_walidacji_xsd
-        ) VALUES (?, ?, 'FV/ZAKUP/1', '1112223344', 'Dostawca Testowy', '1122003017',
+        ) VALUES (?, ?, ?, '1112223344', 'Dostawca Testowy', '1122003017',
                   '2026-08-05', '2026-08-05', '2026-08-05', '2026-08-05',
                   '1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'ok')
         """,
-        (faktura_id, nr_ksef),
+        (faktura_id, nr_ksef, numer),
     )
     conn.commit()
 
@@ -828,16 +828,19 @@ def test_okno_zadekretowania_w_walucie_pokazuje_kurs_i_zasilony_rejestr(monkeypa
     ]
 
 
-def _ekran_z_wycofaniem(qtbot, watek_gotowy, monkeypatch, odpowiedz_tak_nie):
+def _ekran_z_wycofaniem(qtbot, tmp_path, watek_gotowy, monkeypatch, odpowiedz_tak_nie):
     """Zaznaczona faktura DE-0001, data storna i powód podane w dialogach; pytanie tak/nie dostaje `odpowiedz_tak_nie`.
-    Zwraca teksty pytań i id poleceń, które ekran zlecił."""
-    from types import SimpleNamespace
+    Zwraca teksty pytań i id poleceń, które ekran zlecił.
 
+    Zaznaczenie to prawdziwy `WierszFakturyZakupu` z bazy, ten sam, który dostaje okno z listy. Atrapa `SimpleNamespace`
+    nie miała pola `pominieta`, a `_ustaw_stan_przyciskow` czyta je po `_ustaw_zajety`."""
     cfg, watek = watek_gotowy
+    _wstaw_fakture_zakupu(watek.conn, faktura_id=7, numer="DE-0001")
+    wiersz = _z_dysku(tmp_path / "test.db", lambda c: next(w for w in faktury_zakupu_roku(c, 2026) if w.id == 7))
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     ekran = EkranFakturyZakupu(cfg, watek, stan)
     qtbot.addWidget(ekran)
-    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(id=7, numer_faktury="DE-0001"))
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: wiersz)
     odpowiedzi_tekstowe = iter(["2026-11-03", "pomyłka"])
     monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *_args: (next(odpowiedzi_tekstowe), True))
     pytania: list[str] = []
@@ -855,10 +858,10 @@ def _ekran_z_wycofaniem(qtbot, watek_gotowy, monkeypatch, odpowiedz_tak_nie):
     return pytania, wyslane
 
 
-def test_wycofanie_dostawy_w_oknie_nie_zleca_polecenia_bez_tak(qtbot, watek_gotowy, monkeypatch):
+def test_wycofanie_dostawy_w_oknie_nie_zleca_polecenia_bez_tak(qtbot, tmp_path, watek_gotowy, monkeypatch):
     """Okno pyta tak/nie z numerem faktury i datą storna, jak `_anuluj_wpis`. Odpowiedź „nie” nie zleca niczego."""
     pytania, wyslane = _ekran_z_wycofaniem(
-        qtbot, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.No
+        qtbot, tmp_path, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.No
     )
 
     assert len(pytania) == 1
@@ -866,9 +869,9 @@ def test_wycofanie_dostawy_w_oknie_nie_zleca_polecenia_bez_tak(qtbot, watek_goto
     assert wyslane == []
 
 
-def test_wycofanie_dostawy_w_oknie_po_tak_zleca_polecenie(qtbot, watek_gotowy, monkeypatch):
+def test_wycofanie_dostawy_w_oknie_po_tak_zleca_polecenie(qtbot, tmp_path, watek_gotowy, monkeypatch):
     pytania, wyslane = _ekran_z_wycofaniem(
-        qtbot, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.Yes
+        qtbot, tmp_path, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.Yes
     )
 
     assert len(pytania) == 1
