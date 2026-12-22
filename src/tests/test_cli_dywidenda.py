@@ -151,8 +151,8 @@ def test_cli_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(tmp_path: Path, capsy
 
     kod = main(
         _argv(
-            plik, "pozyczka-wspolnika", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
-            "--data", "2027-03-10", "--kwota", "50000,50",
+            plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "50000,50", "--oprocentowana", "nie",
         )
     )
 
@@ -192,6 +192,51 @@ def test_cli_pozyczka_dla_wspolnika_bez_oprocentowania_odmawia_bez_zapisu(tmp_pa
     )
 
     assert kod == 1
+    assert "ODMOWA: Podaj, czy pożyczka dla wspólnika jest oprocentowana" in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM pozyczka_wspolnika").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_cli_pozyczka_lista_i_usun_zostawia_slad_w_dzienniku(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+    assert main(
+        _argv(
+            plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "20000",
+        )
+    ) == 0
+    capsys.readouterr()
+
+    assert main(_argv(plik, "pozyczka-wspolnika", "lista")) == 0
+    assert "1: od_wspolnika, wspólnik Wspólnik Pierwszy, z 10.03.2027, 20000.00 zł" in capsys.readouterr().out
+
+    assert main(_argv(plik, "pozyczka-wspolnika", "usun", "--id", "1")) == 0
+    assert "Usunięto pożyczkę nr 1." in capsys.readouterr().out
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM pozyczka_wspolnika").fetchone()[0] == 0
+        slad = conn.execute(
+            "SELECT operacja FROM dziennik_zdarzen WHERE encja = 'pozyczka_wspolnika' ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in slad] == [("pozyczka_wspolnika_wpis",), ("pozyczka_wspolnika_usuniecie",)]
+
+
+def test_cli_pozyczka_dla_wspolnika_bez_oprocentowania_odmawia_bez_zapisu(tmp_path: Path, capsys) -> None:
+    plik = _config_spolka(tmp_path)
+
+    kod = main(
+        _argv(
+            plik, "pozyczka-wspolnika", "dodaj", "--kierunek", "dla_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
+            "--data", "2027-03-10", "--kwota", "50000,50",
+        )
+    )
+
+        "pozyczka-wspolnika", "dodaj", "--kierunek", "od_wspolnika", "--wspolnik", "Wspólnik Pierwszy",
     assert "ODMOWA: Podaj, czy pożyczka dla wspólnika jest oprocentowana" in capsys.readouterr().out
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
