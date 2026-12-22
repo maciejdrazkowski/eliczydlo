@@ -549,3 +549,24 @@ def test_drogi_samochod_bez_kategorii_nie_wchodzi_do_ewidencji(repo, capsys):
     )
     assert kod == 1
     assert "Podaj kategorię samochodu" in capsys.readouterr().out
+
+
+def test_pomoc_calego_programu_sie_buduje():
+    # Pomoc argparse jest formatowana operatorem `%`, a parser buduje się w całości przy każdym wywołaniu.
+    # Pojedynczy `%` w jakimkolwiek tekście pomocy zrywa budowę, więc każde polecenie kończy się wyjątkiem,
+    # a nie tylko to, którego pomoc jest zepsuta. Test pada przed poprawką i przechodzi po niej.
+    with pytest.raises(SystemExit) as koniec:
+        main(["--help"])
+    assert koniec.value.code == 0
+
+
+def test_pomoc_potwierdzenia_placowki_podaje_procent_wykazu(repo, capsys):
+    # Przed poprawką `%` w „2,5 %)” był niepoprawnym znakiem formatu i przy budowie parsera
+    # wyjątek. Po poprawce tekst pokazuje procent, a stawka 0.025 jest podana jako liczba w poleceniu.
+    with pytest.raises(SystemExit) as koniec:
+        _uruchom(repo, "kpir", "srodek-trwaly", "przyjmij", "--help")
+    assert koniec.value.code == 0
+    tekst = " ".join(capsys.readouterr().out.split())
+    assert "Wykaz 2,5 %): potwierdzam" in tekst
+    assert "0.025 podanej wprost" in tekst
+    assert "--potwierdzam-placowke" in tekst

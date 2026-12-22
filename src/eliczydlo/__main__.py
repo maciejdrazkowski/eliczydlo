@@ -11445,7 +11445,7 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         action="store_true",
         help=(
             "KŚT 110 (budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej, "
-            "Wykaz 2,5 %): potwierdzam, że składnik należy do takiej placówki; wymaga stawki 0,025 podanej wprost"
+            "Wykaz 2,5 %%): potwierdzam, że składnik należy do takiej placówki; wymaga stawki 0.025 podanej wprost (--stawka)"
         ),
     )
     srodek_przyjmij.add_argument(
@@ -19646,7 +19646,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wystaw_parser.add_argument(
         "--fp",
         action="store_true",
-        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z numerem na paragonie (NIP, VAT UE albo identyfikator spoza UE) albo konsument (brak_id); w trybie vat tylko stawki 23, 8 i 5 %, w zwolnieniu (zwolniony_113) stawka zw",
+        help="faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO, więc nie wchodzi do sum deklaracji; nabywca z numerem na paragonie (NIP, VAT UE albo identyfikator spoza UE) albo konsument (brak_id); w trybie vat tylko stawki 23, 8 i 5 %%, w zwolnieniu (zwolniony_113) stawka zw",
     )
     wystaw_parser.add_argument(
         "--vat-ue-posrednik",
