@@ -49,16 +49,27 @@ def _lata_w_rejestrze(conn: sqlite3.Connection, tabela: str) -> list[int]:
     return sorted(int(r[0]) for r in rows if r[0])
 
 
+def _lata_sprzedazy(conn: sqlite3.Connection) -> list[int]:
+    """Lata eksportu sprzedazy: faktury, raporty kasy (RO) i dokumenty WEW, tak jak w JPK."""
+    return sorted(
+        {
+            rok
+            for tabela in ("rejestr_vat_sprzedaz", "rejestr_vat_raport_kasy", "rejestr_vat_wewnetrzny")
+            for rok in _lata_w_rejestrze(conn, tabela)
+        }
+    )
+
+
 def eksportuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
-    """Regeneruje `dane/eksport/rejestr-vat-sprzedaz-{rok}.csv` dla
-    każdego roku obecnego w `rejestr_vat_sprzedaz`. Nic nie drukuje —
-    wołający decyduje, jak pokazać listę plików."""
+    """Regeneruje `dane/eksport/rejestr-vat-sprzedaz-{rok}.csv` dla każdego roku, w którym jest
+    sprzedaż: faktura, raport kasy albo dokument WEW. Nic nie drukuje — wołający decyduje, jak
+    pokazać listę plików."""
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
     eksport_dir = cfg.sciezka("eksport")
     return [
         rv_eksport.eksportuj_sprzedaz(conn, rok, eksport_dir / f"rejestr-vat-sprzedaz-{rok}.csv")
-        for rok in _lata_w_rejestrze(conn, "rejestr_vat_sprzedaz")
+        for rok in _lata_sprzedazy(conn)
     ]
 
 
