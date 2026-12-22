@@ -695,7 +695,21 @@ def test_minimum_roczne_liczy_miesiace_do_zakonczenia_dzialalnosci(tmp_path):
     conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 7, 1))
     _profil(conn, forma_opodatkowania="liniowy")
     try:
-        _rok_2026_pelny(conn, {"2026-07": "12000"})
+        # Remanent końcowy na dzień zakończenia (30.09), tak jak wymaga config; remanent 31.12 przy
+        # dacie zakończenia w configu to rozjazd, który rozliczenie odmawia (`_zgodnosc_konca_roku`).
+        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 1), wartosc=Decimal("0"))
+        _przychod(conn, "2026-07", "12000")
+        for m in (7, 8, 9):
+            zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+        zamkniecie_roku.zapisz_remanent_koncowy(
+            conn,
+            rok=2026,
+            data_spisu=date(2026, 9, 30),
+            wartosc=Decimal("0"),
+            pozycje=[],
+            dni_spisu_zakonczenia=frozenset({date(2026, 9, 30)}),
+            ze_spisu_zakonczenia=True,
+        )
         r = skladka_roczna.wylicz(
             conn,
             rok_skladkowy=2026,
@@ -770,6 +784,58 @@ def test_rok_zamkniety_w_czerwcu_nie_odmawia_skladek_za_lipiec(tmp_path):
         polaczenie.close()
 
     assert r.skladki_spoleczne_odliczone == Decimal("10729.74")
+
+
+def _rok_zamkniety_30_06_z_okresem_bez_konca(tmp_path) -> sqlite3.Connection:
+    """Kartoteka z okresem 05 10 od 1.01 bez daty końca, przychód 50 000 zł w styczniu, miesiące I–VI zamknięte,
+    remanent końcowy 30.06 ze spisu zakończenia (przekształcenie). Zwraca połączenie, zamknięcie po stronie testu."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    _profil(conn, forma_opodatkowania="liniowy")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    _przychod(conn, "2026-01", "50000")
+    for m in range(1, 7):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=2026,
+        data_spisu=date(2026, 6, 30),
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({date(2026, 6, 30)}),
+        ze_spisu_zakonczenia=True,
+    )
+    return conn
+
+
+def test_remanent_w_czerwcu_bez_daty_zakonczenia_w_configu_odmawia(tmp_path):
+    """Dwa źródła końca roku (recenzja W44, uwaga 3): remanent 30.06 i pusta `data_zakonczenia` w configu.
+    Okres w kartotece nie ma końca, więc bez odmowy składki miesięczne i miesiące podlegania liczyłyby się do
+    grudnia, a PIT odliczałby składki tylko do czerwca. Program ma odmówić i podać obie daty, nie podać kwoty."""
+    conn = _rok_zamkniety_30_06_z_okresem_bez_konca(tmp_path)
+    try:
+        with pytest.raises(PodatkiError, match="w configu brak"):
+            skladka_roczna.wylicz(
+                conn, rok_skladkowy=2026, miesiac_startowy="2026-01", dzis=PO_KONCU_OKRESU
+            )
+    finally:
+        conn.close()
+
+
+def test_data_zakonczenia_w_configu_inna_niz_remanent_odmawia(tmp_path):
+    """Ten sam rok, remanent 30.06, a config podaje 5.07. Składki miesięczne liczyłyby lipiec (miesiąc 5.07),
+    a odliczenie składek i PIT kończą się czerwcem. Odmowa z obiema datami, zamiast jednej z dwóch kwot."""
+    conn = _rok_zamkniety_30_06_z_okresem_bez_konca(tmp_path)
+    try:
+        with pytest.raises(PodatkiError, match="na 2026-06"):
+            skladka_roczna.wylicz(
+                conn,
+                rok_skladkowy=2026,
+                miesiac_startowy="2026-01",
+                dzis=PO_KONCU_OKRESU,
+                data_zakonczenia=date(2026, 7, 5),
+            )
+    finally:
+        conn.close()
 
 
 def test_wydruk_rozbieznosci_podaje_obie_podstawy_bez_poradnika(conn: sqlite3.Connection):

@@ -552,6 +552,28 @@ def _sumy_zbycia_majatku_roku(
     )
 
 
+def _zgodnosc_konca_roku(conn: sqlite3.Connection, rok: int, data_zakonczenia: date | None) -> None:
+    """Koniec roku jest w dwóch źródłach: remanent końcowy (PIT i odliczenie składek społecznych) oraz
+    `data_zakonczenia` z configu (miesiące podlegania i składki miesięczne). Gdy się różnią, rozliczenie
+    zdrowotnej liczy składki do innego miesiąca niż odliczenie, więc program odmawia i podaje obie daty.
+    Brak daty w configu znaczy koniec w grudniu, a data późniejsza niż rok nie zmienia miesiąca końca tego roku."""
+    koniec_remanentu = zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
+    koniec_configu = f"{rok:04d}-12"
+    if data_zakonczenia is not None:
+        koniec_configu = min(data_zakonczenia.strftime("%Y-%m"), f"{rok:04d}-12")
+    if koniec_remanentu == koniec_configu:
+        return
+    dane_configu = "brak" if data_zakonczenia is None else data_zakonczenia.isoformat()
+    raise PodatkiError(
+        f"Remanent końcowy za {rok} jest na {koniec_remanentu}, a data zakończenia działalności "
+        f"w configu {dane_configu}. Odliczenie składek społecznych i PIT liczą do miesiąca remanentu, "
+        "a miesiące podlegania i składki zdrowotne do daty z configu, więc wynik byłby z dwóch różnych "
+        "końców roku. Popraw jedno z nich: spis z natury na dzień zakończenia albo [dzialalnosc] "
+        "data_zakonczenia w config.toml.",
+        kod="podatki.rozliczenie_niemozliwe",
+    )
+
+
 def wylicz(
     conn: sqlite3.Connection,
     *,
@@ -632,6 +654,7 @@ def wylicz(
             f"Rok {rok_dochodu} nie jest domknięty, a roczna podstawa wymiaru "
             f"bierze się z jego dochodu: {blad}", kod="podatki.rozliczenie_niemozliwe"
         ) from blad
+    _zgodnosc_konca_roku(conn, rok_dochodu, data_zakonczenia)
     # Przychody i koszty z dni zawieszenia wychodzą z podstawy rocznej (art. 81 ust. 2zd
     # pkt 1 ustawy o zdrowotnej). Odejmuje się je tu, nie w `dochod_roczny`, bo ten liczy
     # dochod podatkowy, w którym te kwoty zostają.
