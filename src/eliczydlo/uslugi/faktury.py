@@ -152,7 +152,7 @@ def _instrukcja_storna(
         "faktura jest w rejestrze krajowym i nie ma odpowiednika w księdze — trzeba to domknąć ręcznie.\n"
         "CO ZROBIĆ: zaksięguj ten przychód w bieżącym OTWARTYM miesiącu, "
         "z opisem wskazującym pierwotną datę:\n"
-        f"    python -m eliczydlo kpir zaksieguj przychod --rok {data_wystawienia.year} \\\n"
+        "    python -m eliczydlo kpir zaksieguj przychod --rok RRRR \\\n"
         "        --miesiac RRRR-MM --data DZIEN-KSIEGOWANIA \\\n"
         f'        --nip {nabywca_nip} --nazwa "{nabywca_nazwa}" \\\n'
         f'        --opis "Faktura {numer} z {data_wystawienia.isoformat()}" \\\n'
