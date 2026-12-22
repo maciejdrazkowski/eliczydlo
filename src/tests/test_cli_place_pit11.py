@@ -9,6 +9,7 @@ Dane fikcyjne: PESEL z poprawną sumą kontrolną, nazwiska wymyślone.
 
 from __future__ import annotations
 
+import io
 from pathlib import Path
 
 import pytest
@@ -85,14 +86,15 @@ def test_cli_pit11_jdg_wystawia_plik_z_platnikiem_osoba_fizyczna(tmp_path: Path,
     assert "PIT-11 za 2026" in capsys.readouterr().out
 
 
-def test_cli_pit11_wniosek_zapisuje_date_i_podaje_termin(tmp_path: Path, capsys) -> None:
+def test_cli_pit11_wniosek_zapisuje_date_i_podaje_termin(tmp_path: Path, capsys, monkeypatch) -> None:
     _config_jdg(tmp_path)
     _zasiej_jdg(tmp_path, z_adresem=False)
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_PRACOWNIK + "\n"))
 
     kod = main(
         [
             "--config", str(tmp_path / "config.toml"), "place", "pit11-wniosek",
-            "--rok", "2026", "--osoba", PESEL_PRACOWNIK, "--data", "2026-11-20",
+            "--rok", "2026", "--data", "2026-11-20",
         ]
     )
 
@@ -107,15 +109,16 @@ def test_cli_pit11_wniosek_zapisuje_date_i_podaje_termin(tmp_path: Path, capsys)
     assert [tuple(w) for w in wiersze] == [(2026, "2026-11-20")]
 
 
-def test_cli_pit11_wniosek_po_koncu_roku_to_odmowa_bez_wiersza(tmp_path: Path, capsys) -> None:
+def test_cli_pit11_wniosek_po_koncu_roku_to_odmowa_bez_wiersza(tmp_path: Path, capsys, monkeypatch) -> None:
     # Wniosek z 3.03.2027 za 2026: 14 dni z art. 39 ust. 2 nie wyznacza terminu za rok, który się skończył.
     _config_jdg(tmp_path)
     _zasiej_jdg(tmp_path, z_adresem=False)
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_PRACOWNIK + "\n"))
 
     kod = main(
         [
             "--config", str(tmp_path / "config.toml"), "place", "pit11-wniosek",
-            "--rok", "2026", "--osoba", PESEL_PRACOWNIK, "--data", "2027-03-03",
+            "--rok", "2026", "--data", "2027-03-03",
         ]
     )
 

@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
@@ -131,6 +132,7 @@ def test_pierwszy_miesiac_kwartalu_ma_tylo_ewidencje(conn, cfg, walidator):
     )
     rv.zasilanie_sprzedaz(conn, f)
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE)
 
     assert walidator.waliduj(wynik.xml_bytes).ok is True
@@ -172,6 +174,7 @@ def test_ostatni_miesiac_kwartalu_niesie_deklaracje_kwartalu(conn, cfg, walidato
     fz = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-12-10")
     rv.zasilanie_zakup(conn, fz, prawo_do_odliczenia="pelne")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
 
     assert walidator.waliduj(wynik.xml_bytes).ok is True
@@ -214,6 +217,7 @@ def test_zwrot_nadwyzki_w_kwartalniku_idzie_do_p_54_i_p_56(conn, cfg, walidator)
     fz = _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10")
     rv.zasilanie_zakup(conn, fz, prawo_do_odliczenia="pelne")
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(
         conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, zwrot_termin="rozliczeniowy-25"
     )
@@ -231,6 +235,7 @@ def test_zwrot_dla_miesiaca_przed_ostatnim_kwartalu_to_odmowa(conn, cfg):
     """Plik za październik nie niesie deklaracji kwartalnej, więc zwrot wybrany dla niego zostaje odrzucony,
     a nie zapisany bez wpływu na P_54 i P_56."""
     with pytest.raises(VatJpkError, match="ostatnim miesiącem kwartału"):
+        _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
         v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE, zwrot_termin="rozliczeniowy-25")
     assert _wiersz(conn, "2026-10") is None
 
@@ -249,6 +254,7 @@ def test_potwierdzenie_v7k_pokazuje_zwrot_z_zapisanej_deklaracji(conn, cfg):
     rv.zasilanie_sprzedaz(conn, f1)
     fz = _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10")
     rv.zasilanie_zakup(conn, fz, prawo_do_odliczenia="pelne")
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, zwrot_termin="rozliczeniowy-25")
 
     dane = polecenia.pobierz_dane_kwartalu_v7k(cfg, conn, "2026-12", kontekst=kontekst_testowy())
@@ -282,6 +288,7 @@ def test_kwoty_kwartalu_nie_sa_suma_zaokraglonych_miesiecy(conn, cfg, walidator)
     )
     rv.zasilanie_sprzedaz(conn, f2)
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
 
     assert walidator.waliduj(wynik.xml_bytes).ok is True
@@ -301,6 +308,7 @@ def test_p39_czyta_p62_poprzedniej_deklaracji_v7k(conn, cfg, walidator):
         """
     )
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
 
     root = etree.fromstring(wynik.xml_bytes)
@@ -321,6 +329,7 @@ def test_p39_czyta_v7m_przy_przejsciu_z_metody_miesiecznej(conn, cfg, walidator)
         """
     )
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
 
     root = etree.fromstring(wynik.xml_bytes)
@@ -343,6 +352,7 @@ def test_korekta_po_przyjetym_jpk_v7k(conn, cfg, walidator):
         """
     )
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, uzasadnienie="Pominięta faktura")
 
     assert wynik.sciezka_xml.name == "JPK_V7K_2026-12_korekta.xml"
@@ -358,6 +368,7 @@ def test_podglad_pierwszego_miesiaca_pokazuje_ewidencje_bez_deklaracji(conn, cfg
         conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
     )
     rv.zasilanie_sprzedaz(conn, f)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE)
 
     podglad = jpk_podglad.przejrz_jpk(wynik.xml_bytes, nazwa_pliku="JPK_V7K_2026-10.xml")
@@ -369,6 +380,7 @@ def test_podglad_pierwszego_miesiaca_pokazuje_ewidencje_bez_deklaracji(conn, cfg
 
 
 def test_podglad_ostatniego_miesiaca_pokazuje_kwartal(conn, cfg):
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
 
     podglad = jpk_podglad.przejrz_jpk(wynik.xml_bytes, nazwa_pliku="JPK_V7K_2026-12.xml")
@@ -387,6 +399,7 @@ def test_podglad_kwartalny_nie_porownuje_p_z_ewidencja_miesiaca(conn, cfg):
         conn, numer="FV/2026/10", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
     )
     rv.zasilanie_sprzedaz(conn, f)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
     wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
 
     podglad = jpk_podglad.przejrz_jpk(wynik.xml_bytes, nazwa_pliku="JPK_V7K_2026-12.xml")
@@ -410,6 +423,7 @@ def test_plik_bez_deklaracji_nie_v7k_zostaje_odmowa(conn, cfg):
     (miesiące 1 i 2 kwartału); ten sam kształt z kodem JPK_V7M (3) — odmowa
     jak dotąd. `przejrz_jpk` czyta kod z nagłówka pliku, nie z nazwy, więc
     podmieniony jest atrybut (mutation target gałęzi V7K)."""
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     root = etree.fromstring(
         v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE).xml_bytes
     )

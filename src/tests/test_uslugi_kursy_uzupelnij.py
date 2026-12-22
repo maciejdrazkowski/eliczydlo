@@ -7,6 +7,7 @@ z NBP zapisują ten sam kurs, tabelę i netto w złotych, a program odmawia tam,
 from __future__ import annotations
 
 import json
+import sqlite3
 from datetime import date
 from decimal import Decimal
 
@@ -34,10 +35,14 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _nbp(status: int = 200) -> httpx.Client:
-    """Tabela A z kursem EUR 4,31 dla każdego dnia; `status` 503 to NBP, który nie odpowiada."""
+def _nbp(status: int = 200, zapytania: list[str] | None = None) -> httpx.Client:
+    """Tabela A z kursem EUR 4,31 dla każdego dnia; `status` 503 to NBP, który nie odpowiada.
+    `zapytania` zbiera adresy, o które pyta program. Atrapa oddaje tabelę z 2026-09-07 bez względu na dzień
+    w adresie, więc tylko adres pokazuje, za który dzień kurs został pobrany."""
 
     def odpowiedz(request: httpx.Request) -> httpx.Response:
+        if zapytania is not None:
+            zapytania.append(str(request.url))
         if status != 200:
             return httpx.Response(status)
         tabela = [{"table": "A", "no": "173/A/NBP/2026", "effectiveDate": "2026-09-07",
@@ -71,12 +76,19 @@ def test_wpis_czlowieka_zapisuje_kurs_tabele_i_netto_pln(conn):
 
 
 def test_z_nbp_pobiera_kurs_z_dnia_przed_wystawieniem(conn):
-    fid = _faktura_zakupu(conn, nr="EUR-2", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08")
+    # Wystawienie 8.09.2026, wykonanie 10.09. Kurs z ostatniego dnia roboczego przed wystawieniem to 7.09.
+    # Data wykonania jest inna, żeby pomyłka programu (wykonanie zamiast wystawienia albo dzisiaj) dała inny adres.
+    fid = _faktura_zakupu(
+        conn, nr="EUR-2", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08", data_wykonania="2026-09-10"
+    )
+    zapytania: list[str] = []
 
     wynik = uslugi_kursy.uzupelnij_kurs_zakupu(
-        None, conn, fid, kontekst=_kontekst(), z_nbp=True, client=_nbp()
+        None, conn, fid, kontekst=_kontekst(), z_nbp=True, client=_nbp(zapytania=zapytania)
     )
 
+    # Pierwsze zapytanie to kurs PIT; kurs VAT (jeśli potrzebny) idzie po nim.
+    assert zapytania[0].split("/tables/A/")[1].split("/")[0] == "2026-09-07"
     assert wynik.zrodlo == "nbp"
     assert wynik.kurs == Decimal("4.31")
     assert wynik.data_publikacji == date(2026, 9, 7)
@@ -132,3 +144,37 @@ def test_skrzynka_pokazuje_fakture_bez_kursu_do_chwili_uzupelnienia(conn):
     uslugi_kursy.uzupelnij_kurs_zakupu(None, conn, fid, kontekst=_kontekst(), kurs=Decimal("4.31"), tabela="T")
 
     assert skrzynka._pozycje_kursow_zakupu(conn) == ()
+
+
+def test_rownolegle_uzupelnienie_nie_nadpisuje_kursu_i_nie_pisze_do_dziennika(conn, tmp_path):
+    # Sieć NBP trwa poza transakcją. W tym czasie druga ścieżka (okno, kurs ręczny) zapisuje kurs 4,20:
+    # 100,00 EUR x 4,20 = 420,00 zł. Pobranie z NBP (4,31 = 431,00 zł) nie może go nadpisać ani
+    # zostawić wpisu w dzienniku o kursie, którego w bazie nie ma.
+    fid = _faktura_zakupu(conn, nr="EUR-7", waluta="EUR", netto="100.00", data_wystawienia="2026-09-08")
+
+    def drugie_uzupelnienie(request: httpx.Request) -> httpx.Response:
+        obcy = sqlite3.connect(tmp_path / "test.db", isolation_level=None)
+        try:
+            obcy.execute(
+                "UPDATE faktura_zakupu SET kurs_nbp = '4,20', tabela_nbp = '172/A/NBP/2026', "
+                "netto_pln = '420.00' WHERE id = ?",
+                (fid,),
+            )
+        finally:
+            obcy.close()
+        tabela = [{"table": "A", "no": "173/A/NBP/2026", "effectiveDate": "2026-09-07",
+                   "rates": [{"code": "EUR", "mid": 4.31}]}]
+        return httpx.Response(200, text=json.dumps(tabela))
+
+    klient = httpx.Client(transport=httpx.MockTransport(drugie_uzupelnienie))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kursy.uzupelnij_kurs_zakupu(None, conn, fid, kontekst=_kontekst(), z_nbp=True, client=klient)
+
+    assert blad.value.kod == "kurs.juz_jest"
+    wiersz = conn.execute("SELECT kurs_nbp, netto_pln FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
+    assert tuple(wiersz) == ("4,20", "420.00")
+    zdarzenia = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_kurs_uzupelniony' AND encja_id = ?",
+        (fid,),
+    ).fetchone()[0]
+    assert zdarzenia == 0
