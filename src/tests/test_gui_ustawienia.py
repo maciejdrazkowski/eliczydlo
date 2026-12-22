@@ -186,6 +186,9 @@ def test_zmiana_srodowiska_przyjeta_zmienia_stan_i_combo_i_zostawia_slad(
     stan = _stan(srodowisko="test", entity_id="P3-PRZYJETA")
     ekran = EkranUstawienia(cfg, watek, stan)
     qtbot.addWidget(ekran)
+    # Pasek i plakietka okna idą tym sygnałem; bez emisji okno pokazywałoby poprzedni tryb.
+    emisje: list[str] = []
+    ekran.srodowisko_zmienione.connect(emisje.append)
 
     monkeypatch.setattr(
         PotwierdzenieZmianySrodowiskaDialog, "exec", lambda self: QDialog.DialogCode.Accepted
@@ -196,6 +199,8 @@ def test_zmiana_srodowiska_przyjeta_zmienia_stan_i_combo_i_zostawia_slad(
 
     assert stan.ksef_srodowisko == "prod"
     assert ekran._selektor_srodowiska.currentText() == "prod"
+    # Ręcznie: jedna zmiana z test na prod daje jedną emisję z nowym trybem.
+    assert emisje == ["prod"]
 
     wiersz = watek.conn.execute(
         "SELECT dane_przed, dane_po FROM dziennik_zdarzen "
@@ -259,6 +264,8 @@ def test_blad_zapisu_sladu_cofa_stan_i_combo_a_dziennik_zostaje_pusty(
     stan = _stan(srodowisko="test", entity_id="P3-BLAD-SLADU")
     ekran = EkranUstawienia(cfg, watek, stan)
     qtbot.addWidget(ekran)
+    emisje: list[str] = []
+    ekran.srodowisko_zmienione.connect(emisje.append)
 
     monkeypatch.setattr(
         PotwierdzenieZmianySrodowiskaDialog, "exec", lambda self: QDialog.DialogCode.Accepted
@@ -275,6 +282,8 @@ def test_blad_zapisu_sladu_cofa_stan_i_combo_a_dziennik_zostaje_pusty(
 
     assert stan.ksef_srodowisko == "test"
     assert ekran._selektor_srodowiska.currentText() == "test"
+    # Ręcznie: przełączenie na prod emituje "prod", a cofnięcie po błędzie śladu emituje "test".
+    assert emisje == ["prod", "test"]
 
     (ile,) = watek.conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen "
