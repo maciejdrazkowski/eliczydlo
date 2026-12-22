@@ -27,6 +27,7 @@ from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import ponawianie
+from eliczydlo.ksef import proba as ksef_proba
 from tests.conftest import wstaw_rachunek_wlasny_domyslny
 
 _SESSREF = "DOSYLKA-SESJA-1"
@@ -761,20 +762,63 @@ def test_ustaw_srodowisko_offline_pozwala_wyslac_wiersz_sprzed_migracji(conn, cf
         wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test", http=client)
     assert [(w.faktura_id, w.status) for w in wyniki] == [(faktura_id, "przyjeta")]
 
-def test_ustaw_srodowisko_offline_nie_zmienia_zapisanego(conn, cfg):
-    """Zapisane środowisko decyduje, dokąd idzie dosyłka, więc nie da się go przepisać poleceniem."""
+def _offline_w_srodowisku_test(conn, cfg) -> int:
+    """Faktura offline wystawiona z zapisanym 'test' (błąd do poprawienia, bo miała iść na 'prod')."""
     with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as klient_wystawienia:
-        faktura_id = faktury_wystaw.wystaw(
+        return faktury_wystaw.wystaw(
             cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026,
-            nabywca_nip="1111111111", tryb="offline", srodowisko="prod", http=klient_wystawienia,
+            nabywca_nip="1111111111", tryb="offline", srodowisko="test", http=klient_wystawienia,
         ).faktura_id
 
-    with pytest.raises(KsefError, match="ma już zapisane środowisko 'prod'") as blad:
-        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "test")
-    assert blad.value.kod == "ksef.dosylka"
+
+def test_ustaw_srodowisko_offline_poprawia_zapis_dopoki_offline(conn, cfg):
+    """Błędny zapis środowiska da się poprawić, dopóki faktura czeka na dosyłkę. Dosyłka idzie już
+    tylko tam, gdzie stoi poprawka. Każda zmiana trafia do dziennika (liczymy wpisy przed i po).
+
+    MUTACJA-DOWOD: przy warunku `srodowisko_offline IS NULL` zapis zostaje 'test' i asercja wynosi 'test'."""
+    faktura_id = _offline_w_srodowisku_test(conn, cfg)
+    wpisy_przed = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'"
+    ).fetchone()[0]
+
+    assert ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod") == "prod"
+
     assert conn.execute(
         "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()[0] == "prod"
+    wpisy_po = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'"
+    ).fetchone()[0]
+    assert wpisy_po == wpisy_przed + 1
+
+
+def test_ustaw_srodowisko_offline_ten_sam_zapis_nic_nie_zmienia(conn, cfg):
+    """Ponowny zapis tej samej wartości nie dopisuje wpisu do dziennika."""
+    faktura_id = _offline_w_srodowisku_test(conn, cfg)
+    wpisy_przed = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'"
+    ).fetchone()[0]
+
+    assert ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "test") == "test"
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_srodowisko_offline_ustawione'"
+    ).fetchone()[0] == wpisy_przed
+
+
+def test_ustaw_srodowisko_offline_odmawia_przy_otwartej_probie(conn, cfg):
+    """Otwarta próba to wysyłka, która mogła dojść do KSeF. Wtedy środowisko się nie zmienia."""
+    faktura_id = _offline_w_srodowisku_test(conn, cfg)
+    numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    ksef_proba.otworz_probe(conn, faktura_id, numer, "test")
+    conn.commit()
+
+    with pytest.raises(KsefError) as blad:
+        ksef_dosylka.ustaw_srodowisko_offline(conn, faktura_id, "prod")
+    assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"
+    assert conn.execute(
+        "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0] == "test"
 
 def test_ustaw_srodowisko_offline_odmawia_bez_statusu_offline_i_zlego_srodowiska(conn, cfg):
     faktura_id = _offline_bez_srodowiska(conn, cfg)

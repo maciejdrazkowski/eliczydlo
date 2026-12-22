@@ -15,6 +15,7 @@ pytestmark = pytest.mark.gui
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx
 from PySide6.QtWidgets import QDialog, QLabel
@@ -225,6 +226,42 @@ def test_zatwierdzona_dosylka_idzie_przez_watek_i_nadaje_numer_ksef(qtbot, watek
     finally:
         conn.close()
     assert nr == _NR_KSEF
+
+
+def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost_zadan, monkeypatch):
+    """Okno nie ma domyślnego środowiska: pierwsza pozycja to „wybierz”, a Enter na niej nic nie zapisuje.
+    Wcześniej domyślnie zaznaczony był „test”, co przy wyłączonym cofaniu zapisu psuło dosyłkę prod.
+
+    MUTACJA-DOWOD: z `current=0` na pierwszej pozycji „test” Enter zapisałby „test”, a asercja listy pozycji padła."""
+    cfg, watek, sciezka_bazy = watek_offline
+    faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
+        id=faktura_id, numer="FV/2026/1", status="offline"))
+    _wycisz_okna(monkeypatch)
+
+    zlecenia: list[tuple[tuple, dict]] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append((a, k)))
+    pytania: list[tuple[list[str], int]] = []
+    wybor: list[tuple[str, bool]] = []
+
+    def _get_item(rodzic, tytul, tekst, pozycje, biezacy, edytowalny):
+        pytania.append((list(pozycje), biezacy))
+        return wybor.pop(0)
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getItem", _get_item)
+
+    wybor.append(("(wybierz środowisko)", True))
+    ekran._srodowisko_offline()
+    assert pytania == [(["(wybierz środowisko)", "test", "prod"], 0)]
+    assert zlecenia == [], "pusta pozycja nie zapisuje środowiska"
+
+    wybor.append(("prod", True))
+    ekran._srodowisko_offline()
+    assert len(zlecenia) == 1, "wybrane środowisko idzie do usługi"
 
 
 def test_przypadek_offline_nie_ma_wartosci_domyslnych(qtbot, watek_offline, monkeypatch):

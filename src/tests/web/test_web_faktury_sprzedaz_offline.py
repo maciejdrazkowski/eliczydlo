@@ -237,16 +237,35 @@ def test_srodowisko_offline_ze_strony_zapisuje_kolumne_i_dziennik(klient, csrf_s
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")
-def test_zapisanego_srodowiska_strona_nie_zmienia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Faktura ma już środowisko 'test' (zapisane przy wystawieniu): odmowa wraca 409 i nic nie zmienia."""
+def test_zapisanego_srodowiska_strona_poprawia_dopoki_offline(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Faktura offline ma już środowisko 'test' (zapisane przy wystawieniu), a błąd da się poprawić,
+    dopóki faktura czeka na dosyłkę. Strona zapisuje 'prod' i wpis idzie do dziennika."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO, "srodowisko": "prod"},
+    )
+    assert odp.status_code == 200
+    assert "zapisano środowisko prod" in tekst_widoczny(odp.text)
+    assert wiersze(
+        baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
+    ) == [("prod",)]
+
+
+@pokrywa_mutacje("ustaw_srodowisko_offline")
+def test_srodowisko_offline_strona_odmawia_po_wyslaniu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Po wysyłce (status 'przyjeta') środowiska nie zmienia się: odmowa wraca 409 z przyczyną i nic nie zapisuje."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (faktura_id,))
+    baza_ksiegowa.commit()
 
     odp = klient.post(
         f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN_SRODOWISKO_ODMOWA, "srodowisko": "prod"},
     )
     assert odp.status_code == 409
-    assert "nie zmienia" in tekst_widoczny(odp.text)
+    assert "czekających na dosyłkę" in tekst_widoczny(odp.text)
     assert wiersze(
         baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("test",)]

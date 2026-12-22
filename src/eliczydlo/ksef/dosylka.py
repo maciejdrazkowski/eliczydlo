@@ -427,9 +427,10 @@ def dosylka(
 def ustaw_srodowisko_offline(conn: sqlite3.Connection, faktura_id: int, srodowisko: str) -> str:
     """Zapisuje środowisko KSeF faktury offline, która go nie ma (wiersz sprzed migracji 0277).
 
-    Program nie zgaduje środowiska: podaje je człowiek, a dosyłka potem wysyła tylko tam. Zapisane
-    środowisko nie zmienia się później, bo to ono decyduje, dokąd dosyłka pójdzie. Zapis idzie do
-    dziennika. Tylko dla status 'offline': faktura już wysłana albo przyjęta nie czeka na dosyłkę."""
+    Program nie zgaduje środowiska: podaje je człowiek, a dosyłka potem wysyła tylko tam. Wpis wolno
+    zapisać i poprawić, dopóki faktura czeka na dosyłkę (status 'offline') i nie ma otwartej próby
+    wysyłki. Od pierwszej próby środowisko decyduje, dokąd faktura poszła, więc się nie zmienia.
+    Każdy zapis idzie do dziennika z poprzednią wartością."""
     if srodowisko not in ("test", "prod"):
         raise KsefError(
             f"Środowisko musi być test albo prod, podano {srodowisko!r}.", kod="ksef.dosylka")
@@ -443,16 +444,16 @@ def ustaw_srodowisko_offline(conn: sqlite3.Connection, faktura_id: int, srodowis
         raise KsefError(
             f"Faktura {wiersz['numer']} ma status {wiersz['status']!r}, a środowisko zapisuje się "
             "tylko dla faktur czekających na dosyłkę (status 'offline').", kod="ksef.dosylka")
+    # Otwarta próba to wysyłka, która mogła dojść do KSeF: wtedy środowisko nie wolno już zmienić.
+    odmow_gdy_otwarta(conn, faktura_id, wiersz["numer"])
     zapisane = wiersz["srodowisko_offline"]
-    if zapisane is not None:
-        raise KsefError(
-            f"Faktura {wiersz['numer']} ma już zapisane środowisko '{zapisane}'. Program go nie zmienia, "
-            "bo od niego zależy, dokąd dosyłka pójdzie.", kod="ksef.dosylka")
+    if zapisane == srodowisko:
+        return srodowisko
     with transakcja(conn):
         conn.execute(
             "UPDATE faktura_sprzedazy SET srodowisko_offline = ?, "
             "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
-            "WHERE id = ? AND srodowisko_offline IS NULL",
+            "WHERE id = ? AND status = 'offline'",
             (srodowisko, faktura_id),
         )
         dziennik.zapisz(
@@ -460,6 +461,7 @@ def ustaw_srodowisko_offline(conn: sqlite3.Connection, faktura_id: int, srodowis
             operacja="faktura_srodowisko_offline_ustawione",
             encja="faktura_sprzedazy",
             encja_id=faktura_id,
+            dane_przed={"srodowisko": zapisane},
             dane_po={"faktura_id": faktura_id, "numer": wiersz["numer"], "srodowisko": srodowisko},
         )
     return srodowisko

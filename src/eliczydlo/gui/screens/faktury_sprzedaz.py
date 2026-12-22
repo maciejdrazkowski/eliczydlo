@@ -466,20 +466,27 @@ class EkranFakturySprzedazy(QWidget):
         )
 
     def _srodowisko_offline(self) -> None:
-        """Środowisko KSeF zaznaczonej faktury offline, która go nie ma: ta sama funkcja co
-        `ksef srodowisko-offline`. Wybór bez domyślnej wartości; anulowanie nic nie zapisuje."""
+        """Środowisko KSeF zaznaczonej faktury offline: ta sama funkcja co `ksef srodowisko-offline`.
+        Pierwsza pozycja to „wybierz”, nie środowisko, więc Enter bez wyboru nic nie zapisuje. Anulowanie
+        też nic nie zapisuje. Zapis można poprawić, dopóki faktura nie została wysłana."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or wiersz.status != "offline":
             return
         srodowisko, ok = QInputDialog.getItem(
             self,
             "Środowisko offline",
-            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}?",
-            ["test", "prod"],
+            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? Zapis można poprawić, "
+            "dopóki faktura nie została wysłana.",
+            ["(wybierz środowisko)", "test", "prod"],
             0,
             False,
         )
         if not ok:
+            return
+        if srodowisko not in ("test", "prod"):
+            QMessageBox.information(
+                self, "Środowisko offline", "Nic nie zapisano. Wybierz test albo prod."
+            )
             return
         self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)

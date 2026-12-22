@@ -51,7 +51,7 @@
 </section>
 <section>
   <h3>Środowisko KSeF</h3>
-  <p class="przytlumiony">Dosyłka wysyła fakturę offline tylko do środowiska, w którym ją wystawiono. Faktura sprzed migracji 0277 go nie ma, więc wybierz je tu. Program nie zgaduje, a zapisanego środowiska nie zmienia.</p>
+  <p class="przytlumiony">Dosyłka wysyła fakturę offline tylko do środowiska, w którym ją wystawiono. Faktura sprzed migracji 0277 go nie ma, więc wybierz je tu. Program nie zgaduje. Zapis można poprawić, dopóki faktura nie została wysłana.</p>
   <form method="post" action="/faktury-sprzedaz/{{ f.id }}/srodowisko-offline" hx-post="/faktury-sprzedaz/{{ f.id }}/srodowisko-offline" hx-target="#wynik-srodowiska">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_srodowisko }}">

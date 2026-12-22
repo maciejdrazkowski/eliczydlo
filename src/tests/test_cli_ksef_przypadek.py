@@ -142,10 +142,10 @@ def test_data_z_przyszlosci_odmawia_bez_zapisu(spolka, dzisiaj, capsys):
     ) == [(None,)]
 
 
-def test_srodowisko_offline_z_cli_zapisuje_raz_i_nie_zmienia_zapisanego(spolka, capsys):
+def test_srodowisko_offline_z_cli_zapisuje_i_poprawia_dopoki_offline(spolka, capsys):
     """`ksef srodowisko-offline` na fakturze bez środowiska (wiersz sprzed migracji 0277) zapisuje je
-    i wypisuje potwierdzenie. Drugie wywołanie z innym środowiskiem kończy się kodem 1 i niczego nie
-    zmienia: zapisane środowisko decyduje o dosyłce, więc program go nie przepisuje."""
+    i wypisuje potwierdzenie. Drugie wywołanie z innym środowiskiem, dopóki faktura czeka na dosyłkę,
+    poprawia zapis (kod 0). Wcześniej odmawiało, więc błędny wpis został na zawsze."""
     faktura = _faktura(spolka)
 
     kod = _uruchom(spolka, "ksef", "srodowisko-offline", "--faktura-id", str(faktura), "--srodowisko", "prod")
@@ -156,8 +156,8 @@ def test_srodowisko_offline_z_cli_zapisuje_raz_i_nie_zmienia_zapisanego(spolka, 
     ) == [("prod",)]
 
     kod = _uruchom(spolka, "ksef", "srodowisko-offline", "--faktura-id", str(faktura), "--srodowisko", "test")
-    assert kod == 1
-    assert "nie zmienia" in capsys.readouterr().out
+    assert kod == 0
+    assert "Zapisano środowisko test" in capsys.readouterr().out
     assert _zapytaj(
         spolka, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura
-    ) == [("prod",)]
+    ) == [("test",)]

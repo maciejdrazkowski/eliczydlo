@@ -5440,8 +5440,8 @@ def _polecenie_wyposazenie_lista(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ksef_srodowisko_offline(args: argparse.Namespace) -> int:
-    """`ksef srodowisko-offline` — zapis środowiska KSeF faktury offline, która go nie ma (wiersz sprzed
-    migracji 0277). Ta sama funkcja co okno i strona: `klienci.polecenia.ustaw_srodowisko_offline`."""
+    """`ksef srodowisko-offline` — zapis albo poprawka środowiska KSeF faktury offline, dopóki nie została
+    wysłana. Ta sama funkcja co okno i strona: `klienci.polecenia.ustaw_srodowisko_offline`."""
     from eliczydlo.klienci import polecenia as klienci_polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -13809,7 +13809,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     srodowisko_offline_parser = ksef_sub.add_parser(
         "srodowisko-offline",
         help=(
-            "zapisz środowisko KSeF faktury offline, która go nie ma (wystawiona przed migracją 0277); "
+            "zapisz albo popraw środowisko KSeF faktury offline, dopóki nie została wysłana; "
             "dosyłka nie zgaduje środowiska"
         ),
     )
