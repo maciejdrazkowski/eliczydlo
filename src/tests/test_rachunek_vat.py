@@ -963,7 +963,7 @@ def _utnij_profil(conn, *, do: str) -> None:
     conn.commit()
 
 
-@pytest.mark.parametrize("zmiana_metody", [False, True], ids=["brak_profilu", "zmiana_w_miesiacu"])
+@pytest.mark.parametrize("zmiana_metody", [False, True], ids=["brak_profilu", "zmiana_od_kwartalu"])
 def test_udzial_przy_nieznanej_metodzie_podaje_powod_zamiast_miesiaca(conn_czynny, cfg, kontekst, zmiana_metody):
     # Zakupy stycznia: 950 zł w MPP i 50 zł zwykłym przelewem. Sam styczeń dałby 95,00 % i próg spełniony, ale
     # kwartalnik liczy cały kwartał, więc bez metody udziału nie ma.
@@ -972,7 +972,9 @@ def test_udzial_przy_nieznanej_metodzie_podaje_powod_zamiast_miesiaca(conn_czynn
     _zakup_z_platnoscia(conn_czynny, nr=2, vat="50.00", data="2027-01-05", mpp=0)
     _utnij_profil(conn_czynny, do="2027-01-15")
     if zmiana_metody:
-        oznacz_profil_vat(conn_czynny, czestotliwosc_jpk="kwartalna", obowiazuje_od=date(2027, 1, 16))
+        # Zmiana metody wchodzi tylko od pierwszego dnia kwartału (art. 99 ust. 3 ustawy o VAT), więc nowy profil
+        # startuje 1.04.2027. Od 16.01 do 31.03 profilu nadal nie ma, więc metoda za styczeń 2027 jest nieznana.
+        oznacz_profil_vat(conn_czynny, czestotliwosc_jpk="kwartalna", obowiazuje_od=date(2027, 4, 1))
 
     udzial = ur.udzial_mpp_okresu(cfg, conn_czynny, "2027-01")
 
