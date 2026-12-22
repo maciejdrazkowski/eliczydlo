@@ -1282,6 +1282,8 @@ class EkranKartotekaPlacowa(QWidget):
             self._ustaw_zajety(False)
 
     def _pokaz_umowy(self, umowy: tuple[UmowaPlacowa, ...]) -> None:
+        zaznaczona = self._zaznaczona_umowa()
+        zaznaczone_id = zaznaczona.id if zaznaczona is not None else None
         self._umowy = umowy
         self._tabela_umow.setRowCount(len(umowy))
         for i, u in enumerate(umowy):
@@ -1313,6 +1315,17 @@ class EkranKartotekaPlacowa(QWidget):
                 "PESEL trafia do bazy, a na ekranie zostaje zamaskowany."
             )
         )
+        self._przywroc_zaznaczenie_umowy(zaznaczone_id)
+
+    def _przywroc_zaznaczenie_umowy(self, umowa_id: int | None) -> None:
+        """Zaznaczenie wraca do umowy o tym samym id, a nie do tego samego numeru wiersza. Po dodaniu osoby wcześniej
+        na liście numer wiersza wskazywałby inną osobę, a zakończenie, korekta czy zwolnienie poszłyby na jej umowę.
+        Gdy umowy już nie ma, zaznaczenie znika."""
+        for i, u in enumerate(self._umowy):
+            if u.id == umowa_id:
+                self._tabela_umow.selectRow(i)
+                return
+        self._tabela_umow.clearSelection()
         self._selekcja_zmieniona()
 
     def _pokaz_stopy(self, stan: StanStopWypadkowych) -> None:

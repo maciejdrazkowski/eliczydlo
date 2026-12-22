@@ -963,6 +963,60 @@ def test_tabela_podstaw_wraca_do_osoby_po_zapisie_i_znika_po_zmianie_podmiotu(
     assert ekran._werdykt_podstaw.text() == modul_ekranu._ZDANIE_PODSTAWY_BEZ_OSOBY
 
 
+_PESEL_ADAMA = "44051401458"
+
+
+def _dodaj_umowe_osoby(cfg: Konfiguracja, sciezka_bazy, *, imie: str, nazwisko: str, pesel: str) -> None:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            imie=imie,
+            nazwisko=nazwisko,
+            pesel=pesel,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=True,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+        )
+    finally:
+        conn.close()
+
+
+def test_zaznaczenie_umowy_zostaje_przy_tej_osobie_po_dodaniu_wczesniejszej(qtbot, watek_z_umowa, pomost_zadan):
+    """N6: po dodaniu osoby, która w kartotece stoi przed zaznaczoną, zaznaczenie zostaje przy tej samej umowie.
+    Lista idzie po nazwisku, więc „Abacki” trafia przed „Testowa”: Adam Abacki zajmuje wiersz 0, a Anna Testowa
+    przechodzi na wiersz 1. Zaznaczenie trzymane po numerze wiersza wskazałoby po odświeżeniu Adama, a zakończenie
+    umowy poszłoby na jego umowę."""
+    cfg, watek, sciezka_bazy = watek_z_umowa
+    ekran = EkranKartotekaPlacowa(cfg, watek)
+    qtbot.addWidget(ekran)
+    _czekaj_na_odczyt(qtbot, ekran)
+    ekran._tabela_umow.selectRow(0)
+    anna = ekran._zaznaczona_umowa()
+    assert anna is not None and anna.imie == "Anna"
+
+    _dodaj_umowe_osoby(cfg, sciezka_bazy, imie="Adam", nazwisko="Abacki", pesel=_PESEL_ADAMA)
+    with pomost_zadan.czekaj_na(qtbot, modul_ekranu._POL_UMOWY, timeout=5000):
+        ekran.odswiez()
+    _czekaj_na_odczyt(qtbot, ekran)
+
+    assert ekran._tabela_umow.rowCount() == 2
+    assert ekran._tabela_umow.item(0, 0).text() == "Adam Abacki"
+    zaznaczona = ekran._zaznaczona_umowa()
+    assert zaznaczona is not None
+    assert zaznaczona.id == anna.id
+    assert zaznaczona.imie == "Anna"
+
+
 def _umowa_w_bazie(sciezka_bazy) -> list[tuple[object, ...]]:
     baza = db.polacz(sciezka_bazy)
     try:
