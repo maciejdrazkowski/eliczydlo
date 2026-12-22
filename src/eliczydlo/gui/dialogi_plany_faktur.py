@@ -275,7 +275,8 @@ class PlanyFakturDialog(QDialog):
         plan = self._zaznaczony_plan()
         if plan is not None:
             self._pole_data_sprzedazy.setText(str(plan.pola["data_sprzedazy"]))
-        self._odswiez_przyciski()
+        # Zajętość okna (trwa zlecenie) nie zależy od zaznaczenia: bez niej wznowienie innego planu odblokowałoby się w trakcie wysyłki.
+        self._odswiez_przyciski(self._zajety)
 
     def _odswiez_przyciski(self, zajety: bool = False) -> None:
         """Przyciski zależą od stanu planu: wystawić i odrzucić można plan czekający,
@@ -461,8 +462,12 @@ class PlanyFakturDialog(QDialog):
         )
         if wystawienie.nr_ksef:
             zdanie += f"\nNumer KSeF: {wystawienie.nr_ksef}"
-        zdanie += f"\nPDF: {wynik.sciezka_pdf}"
-        QMessageBox.information(self, "Plan zatwierdzony", zdanie)
+        if wynik.sciezka_pdf is not None:
+            zdanie += f"\nPDF: {wynik.sciezka_pdf}"
+        # Tytuł „zatwierdzony” tylko, gdy zapis po wysyłce się dopełnił; przy zastrzeżeniu mówi o tym ostrzeżenie niżej.
+        zastrzezenie = zastrzezenie_po_wysylce(wynik)
+        tytul = "Plan zatwierdzony" if zastrzezenie is None else "Plan w KSeF"
+        QMessageBox.information(self, tytul, zdanie)
         ostrzezenia = [
             *wystawienie.ostrzezenia_limitu_vat,
             *wystawienie.ostrzezenia_bialej_listy,
@@ -470,13 +475,15 @@ class PlanyFakturDialog(QDialog):
             *wystawienie.ostrzezenia_terminu,
             *wystawienie.ostrzezenia_bezpieczenstwa,
         ]
+        # Zapis UPO po wysyłce może się nie udać (brak miejsca, uprawnień): faktura w KSeF zostaje, plik czeka na ponowienie.
+        if wystawienie.ostrzezenie_pliku_upo is not None:
+            ostrzezenia.append(wystawienie.ostrzezenie_pliku_upo)
         zapis = getattr(wynik, "ostrzezenie_zapisu", None)
         if zapis:
             ostrzezenia.append(zapis)
         if ostrzezenia:
             QMessageBox.warning(self, "Faktura wystawiona: ostrzeżenia", "\n\n".join(ostrzezenia))
         # Faktura z planu jest już w KSeF: odmowa KPiR albo niedokończony zapis wraca tu, nie jako sukces.
-        zastrzezenie = zastrzezenie_po_wysylce(wynik)
         if zastrzezenie is not None:
             QMessageBox.warning(self, "Plan w KSeF: zapis niedokończony", zastrzezenie)
 
@@ -631,7 +638,9 @@ class PlanyFakturDialog(QDialog):
             self.plan_rozstrzygniety.emit()
         elif id_polecenia == _POL_ODRZUC:
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Plan odrzucony", str(wynik))
+            QMessageBox.information(
+                self, "Plan odrzucony", f"Plan nr {wynik.id} odrzucony. Treść zostaje w bazie do wglądu."
+            )
             self.odswiez()
             self.plan_rozstrzygniety.emit()
         elif id_polecenia == _POL_PRZED_WYSTAWIENIEM:

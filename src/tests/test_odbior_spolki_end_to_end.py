@@ -443,15 +443,13 @@ def test_krok1_podmiot_zalozony_procedura_prowadzi_ksiegi_handlowe(
 def test_krok2_bilans_otwarcia_stawia_kapital_zakladowy_po_stronie_ma(
     spolka_po_pelnym_obiegu: Przebieg,
 ) -> None:
-    """Kotwica: `ksiegi.bilans_otwarcia.wprowadz_bilans_otwarcia` +
-    `ksiegi.bilans_otwarcia.kapitaly`.
+    """Kotwica: `ksiegi.bilans_otwarcia.wprowadz_bilans_otwarcia`.
 
     Kapitał zakładowy nie ma własnej tabeli i mieć nie będzie — jego
-    kwota JEST saldem konta 800 (`uslugi.ksiegi.kapitaly`)."""
+    kwota JEST saldem konta 800 (`uslugi.ksiegi.saldo_konta`). Kapitał stoi
+    po stronie Ma, więc saldo ze znakiem (plus = Wn) wynosi minus kapitał."""
     przebieg = spolka_po_pelnym_obiegu
-    salda = uslugi_ksiegi.kapitaly(przebieg.conn, na_dzien=_START)
-    kapital = next(s for s in salda if s.konto_numer == "800")
-    assert kapital.saldo == _KAPITAL
+    assert uslugi_ksiegi.saldo_konta(przebieg.conn, konto_numer="800", na_dzien=_START) == -_KAPITAL
 
 # ---------------------------------------------------------------------
 # Krok 3 — faktura sprzedaży: wystawienie, dekret, rejestr VAT, rozrachunek
@@ -585,7 +583,7 @@ def test_krok5_wyciag_domyka_rozrachunek_odbiorcy_bez_udzialu_czlowieka(
     # Rozrachunki i księga mówią to samo — kontrola, której żaden z
     # dwóch rejestrów nie przechodzi sam z siebie.
     uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
-        przebieg.conn, na_dzien=_KONIEC
+        przebieg.conn, na_dzien=_KONIEC, konto_syntetyczne="200"
     ).sprawdz()
 
 # ---------------------------------------------------------------------
@@ -684,6 +682,10 @@ def test_krok9_jpk_v7m_spolki_ma_osobe_niefizyczna_i_waliduje_sie_xsd(
     gałęzi, więc nieobecność `OsobaFizyczna` waży tu tyle samo, co
     obecność `OsobaNiefizyczna`."""
     przebieg = spolka_po_pelnym_obiegu
+    # Spółka działa od 1.01.2027, więc luty nie ma deklaracji w programie: P_39 marca wpisuje człowiek, tu zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        przebieg.conn, _OKRES_JPK, "0", kontekst=kontekst_testowy("nadwyżka P_39 marca", nip=NIP_SPOLKI_ODBIORCZEJ)
+    )
     wynik = uslugi_jpk.generuj_v7m(
         przebieg.cfg,
         przebieg.conn,
@@ -859,6 +861,10 @@ _TERMIN_SPRZEDAZY_CLI = min(_DZIS_CLI + timedelta(days=14), _KONIEC_CLI)
 _ZAKUP_CLI = date(_ROK_CLI, 1, 15)
 _TERMIN_ZAKUPU_CLI = date(_ROK_CLI, 1, 29)
 _MIESIAC_ODPISU_CLI = f"{_ROK_CLI}-02"
+#: P_39 bieżącego okresu: program nie zgaduje nadwyżki, gdy za poprzedni miesiąc nie ma deklaracji w
+#: programie (`jpk nadwyzka-otwarcia`). Nadwyżka 2 760,00 zł z zakupu ze stycznia nie zmienia się w miesiącach
+#: bez VAT, więc od lutego ma tyle samo; w styczniu nie ma poprzedniego miesiąca.
+_NADWYZKA_OTWARCIA_CLI = Decimal("0.00") if _DZIS_CLI.month == 1 else Decimal("2760.00")
 
 _NIP_SPOLKI_CLI = "1122003075"
 _NIP_DOSTAWCY_CLI = "1111111111"
@@ -964,7 +970,14 @@ def terminy_skrzynki_do_pulpitu(skrzynka: str, dzis: date) -> set[date]:
     bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
     dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
     assert len(dosylki) == 1 and "czeka na wysłanie" in dosylki[0].split("\n")[0], dosylki
-    bloki = [b for b in bloki if b not in dosylki and "stawki podatkowe na" not in b.split("\n")[0]]
+    # Pozycja stawek na nowy rok niesie źródło „Stawki" (linia `źródło:  Stawki` w wydruku). Tytuł zależy
+    # od tego, czy rejestr ma moduł, a dla spółki brzmi „Niekompletne stawki na … dla spółki", więc filtr
+    # idzie po źródle, nie po tytule.
+    bloki = [
+        b
+        for b in bloki
+        if b not in dosylki and not re.search(r"^    źródło:  Stawki$", b, flags=re.MULTILINE)
+    ]
     return terminy_z_wydruku_skrzynki("\n".join(bloki), dzis)
 
 
@@ -1183,6 +1196,17 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         "--miesiac", _MIESIAC_ODPISU_CLI,
     )
 
+    # Spółka istnieje od 1.01 tego roku, a w programie nie ma deklaracji za poprzedni miesiąc, więc P_39
+    # okresu (nadwyżka do przeniesienia) nie jest znana. Program nie zgaduje: wpisuje ją człowiek z deklaracji
+    # złożonej poza programem. Tu wpis jawny, zero, bo spółka nie miała nadwyżki. Bez tego `jpk v7m` odmawia.
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(
+            conn, _OKRES_CLI, "0", kontekst=kontekst_testowy("nadwyżka otwarcia", nip=_NIP_SPOLKI_CLI)
+        )
+    finally:
+        conn.close()
+
     # --- 7. rozliczenie status / skrzynka / pulpit --------------------
     with pytest.MonkeyPatch.context() as zegar:
         zegar.setattr(uslugi_rozliczenie, "_dzis", lambda: _PO_MIESIACU_CLI)
@@ -1205,6 +1229,10 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
         )
 
     # --- 9. jpk v7m — BUDOWA pliku, bez wysyłki -----------------------
+    z_configiem(
+        "jpk nadwyzka-otwarcia",
+        "jpk", "nadwyzka-otwarcia", "--okres", _OKRES_CLI, "--kwota", str(_NADWYZKA_OTWARCIA_CLI),
+    )
     z_configiem("jpk v7m", "jpk", "v7m", "--okres", _OKRES_CLI)
 
     return PrzebiegCli(
@@ -1278,6 +1306,7 @@ _KOLEJNOSC_OGNIW: tuple[str, ...] = (
     "rozliczenie skrzynka",
     "rozliczenie pulpit",
     "rozliczenie domknij",
+    "jpk nadwyzka-otwarcia",
     "jpk v7m",
 )
 

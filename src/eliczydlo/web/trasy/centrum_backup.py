@@ -114,7 +114,7 @@ def utworz_kopie(request: Request, token_operacji: str = Form("")) -> Response:
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
+        skrot_danych=True,
     )
 
 
@@ -125,7 +125,13 @@ def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Re
         return f"Wynik PRAGMA integrity_check: {wynik}"
 
     return uruchom(
-        request, EKRAN, operacja="backup_integralnosc", tytul="Integralność bazy", token=token_operacji, wykonaj=wykonaj
+        request,
+        EKRAN,
+        operacja="backup_integralnosc",
+        tytul="Integralność bazy",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        skrot_danych=True,
     )
 
 
@@ -133,13 +139,13 @@ def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Re
 def testuj_odtworzenie(request: Request, token_operacji: str = Form(""), potwierdzenie: str = Form("")) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         potwierdz(potwierdzenie, FRAZA_ODTWORZENIE)
-        katalog = kon.cfg.katalog_glowny / "dane" / "probne-odtworzenie" / kon.teraz.strftime("%Y%m%dT%H%M%S")
+        # Katalog próbny zakłada i kasuje usługa (jak w CLI i oknie), więc strona go nie podaje.
         wynik = polecenia.testuj_odtworzenie_kopii(
-            kon.cfg, kon.conn, katalog, kontekst=kon.kontekst("strona: próbne odtworzenie kopii")
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: próbne odtworzenie kopii")
         )
         linie = [
             f"Próbne odtworzenie {'UDANE' if wynik.udane else 'NIEUDANE'}: integralność {wynik.integralnosc}, "
-            f"migracje {wynik.migracje}, katalog próbny {wynik.katalog_probny}.",
+            f"migracje {wynik.migracje}. Kopia próbna została usunięta po sprawdzeniu.",
         ]
         if wynik.rozbieznosci:
             linie.append("Rozbieżności: " + "; ".join(wynik.rozbieznosci))
@@ -153,8 +159,10 @@ def testuj_odtworzenie(request: Request, token_operacji: str = Form(""), potwier
         operacja="backup_odtworzenie",
         tytul="Próbne odtworzenie",
         token=token_operacji,
+        odmowa_zwalnia_token=True,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        skrot_danych=True,
     )
 
 

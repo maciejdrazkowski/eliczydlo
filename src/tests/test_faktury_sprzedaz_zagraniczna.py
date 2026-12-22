@@ -155,6 +155,10 @@ def test_pdf_faktury_wdt_w_eur_powstaje_z_numerem_vat_ue(tmp_path):
     assert tresc[:5] == b"%PDF-"
     assert tresc.rstrip().endswith(b"%%EOF")
     assert sciezka.stat().st_size > 1000
+    # Nabywca z UE ma na PDF etykietę „NR VAT UE” i numer z prefiksem kraju (jak KodUE + NrVatUE).
+    # Sam numer bez prefiksu albo etykieta „NIP” to błąd, który ten test ma złapać.
+    assert b"NR VAT UE" in _tresc_pdf(sciezka)
+    assert b"DE123456789" in _tresc_pdf(sciezka)
 
 
 def test_kurs_nbp_odrzuca_pln_i_zly_numer_tabeli():
@@ -345,7 +349,7 @@ def _pozycje_wdt() -> tuple[PozycjaFaktury, ...]:
 
 
 def test_formularz_przelicza_kursy_z_napisow():
-    dane = przygotuj_dane_faktury(_pola(), _pozycje_wdt(), rok_rozpoczecia_dzialalnosci=2026)("FV/2026/1")
+    dane = przygotuj_dane_faktury(_pola(), _pozycje_wdt(), rok_rozpoczecia_dzialalnosci=lambda: 2026)("FV/2026/1")
 
     assert dane.kurs is not None and dane.kurs.kurs == Decimal("4.2500")
     assert dane.kurs_pit is not None and dane.kurs_pit.tabela == "172/A/NBP/2026"
@@ -354,12 +358,12 @@ def test_formularz_przelicza_kursy_z_napisow():
 
 def test_formularz_kurs_bez_tabeli_to_odmowa():
     with pytest.raises(BladFormularzaFakturyError, match="trzech pól"):
-        przygotuj_dane_faktury(_pola(tabela_vat=None), _pozycje_wdt(), rok_rozpoczecia_dzialalnosci=2026)
+        przygotuj_dane_faktury(_pola(tabela_vat=None), _pozycje_wdt(), rok_rozpoczecia_dzialalnosci=lambda: 2026)
 
 
 def test_formularz_nieznany_rodzaj_identyfikatora_to_odmowa():
     with pytest.raises(BladFormularzaFakturyError, match="rodzaj identyfikatora"):
-        przygotuj_dane_faktury(_pola(nabywca_rodzaj_id="PESEL"), _pozycje_wdt(), rok_rozpoczecia_dzialalnosci=2026)
+        przygotuj_dane_faktury(_pola(nabywca_rodzaj_id="PESEL"), _pozycje_wdt(), rok_rozpoczecia_dzialalnosci=lambda: 2026)
 
 
 def test_kurs_nbp_nieskonczony_albo_nan_to_odmowa_z_komunikatem():
@@ -572,7 +576,9 @@ def test_prog_mpp_liczy_rownowartosc_faktury_w_euro(cena: str, obowiazkowy: bool
     3529,41 EUR to 14 999,99 zł, a 3529,42 EUR to 15 000,04 zł (15 000,035 zaokrąglone do grosza)."""
     pozycja = replace(_poz("0 WDT", cena), zalacznik_15=True)
     assert (
-        _czy_mpp_obowiazkowy((pozycja,), Decimal(cena), date(2026, 8, 25), kurs=Decimal("4.2500")) is obowiazkowy
+        _czy_mpp_obowiazkowy(
+            (pozycja,), Decimal(cena), date(2026, 8, 25), nabywca_podatnik=True, kurs=Decimal("4.2500")
+        ) is obowiazkowy
     )
 
 

@@ -127,8 +127,8 @@ def naglowek_jpk(
     element(naglowek, "DataWytworzeniaJPK", zegar.czas_xsd_utc(wytworzenie))
     element(naglowek, "NazwaSystemu", "Eliczydlo")
     # 1 = złożenie pierwotne, 2 = korekta okresu, za który istnieje złożenie
-    # przyjęte przez urząd (`jpk.dane.zbierz`). Schema nie wymaga przy korekcie
-    # żadnego innego elementu (`P_ORDZU` jest opcjonalne).
+    # przyjęte przez urząd (`jpk.dane.zbierz`). Schema nie wymaga przy korekcie żadnego innego elementu,
+    # ale program wymaga `P_ORDZU` (uzasadnienia) przy nadpłacie ponad próg z art. 81 § 2b OP (`podatki.korekta.sprawdz`).
     element(naglowek, "CelZlozenia", str(dane.cel_zlozenia), poz="P_7")
     element(naglowek, "KodUrzedu", kod_urzedu)
     element(naglowek, "Rok", str(rok))
@@ -348,6 +348,9 @@ def wiersz_sprzedazy(parent: etree._Element, wiersz: WierszSprzedazy) -> None:
         element(w, "TypDokumentu", wiersz.typ_dokumentu)
     for kod in wiersz.gtu:
         element(w, f"GTU_{kod}", "1")
+    # Sekwencja procedur w schemie: WSTO_EE przed TP.
+    if wiersz.wsto_ee:
+        element(w, "WSTO_EE", "1")
     if wiersz.tp:
         element(w, "TP", "1")
     # Korekta art. 89a: znacznik, po nim termin (ulga) albo dzień zapłaty (zwrot). Kolejność jak w schemie,

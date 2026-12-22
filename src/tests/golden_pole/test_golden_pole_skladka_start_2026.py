@@ -7,7 +7,8 @@ przychód 0, koszty 0; sierpień i wrzesień bez wpisów; ewidencja wpłat
 pusta; profil podatkowy liniowy (fikstura `baza`). Oczekiwane: składka zdrowotna 432,54 zł za
 każdy z trzech miesięcy (wrzesień: podstawa to dochód sierpnia = 0), suma
 1 297,62 zł i zaliczka PIT-36L 0 zł; Skrzynka zaległości pod koniec
-października pokazuje trzy niezapłacone składki i trzy niezłożone DRA.
+października pokazuje trzy niezapłacone składki, trzy niezłożone DRA i niezłożony JPK_V7M za wrzesień
+(termin 26.10.2026, bo 25.10 to niedziela; firma jest czynnym podatnikiem VAT od 1.09.2026).
 
 Dlaczego oczekiwany wynik jest poprawny: przy zerowym dochodzie składka
 jest minimum ustawowym. Kwota 432,54 zł to 9% z 4 806,00 zł i pochodzi z
@@ -79,4 +80,9 @@ def test_skrzynka_zaleglosci_na_27_10_2026(cfg_pole, baza) -> None:
         ("2026-08", "złożenie", date(2026, 9, 21), None),
         ("2026-09", "złożenie", date(2026, 10, 20), None),
     ]
-    assert {p.obowiazek for p in wynik.pozycje} == {"Składka zdrowotna", "ZUS DRA"}
+    jpk = [p for p in wynik.pozycje if p.obowiazek == "JPK_V7M"]
+    assert [(p.okres, p.czego_brak, p.termin, p.brakuje) for p in jpk] == [
+        ("2026-09", "złożenie", date(2026, 10, 26), None),
+    ]
+    assert [p.dni_po_terminie for p in jpk] == [1]
+    assert {p.obowiazek for p in wynik.pozycje} == {"Składka zdrowotna", "ZUS DRA", "JPK_V7M"}

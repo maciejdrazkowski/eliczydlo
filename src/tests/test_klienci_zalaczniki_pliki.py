@@ -13,10 +13,16 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+from datetime import date
 from pathlib import Path
 
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 PDF = b"%PDF-1.4\n% zestawienie roczne 2026, dane testowe\n%%EOF\n"
 XML = b'<?xml version="1.0" encoding="UTF-8"?>\n<Deklaracja dane="testowe"/>\n'
@@ -25,6 +31,30 @@ XML = b'<?xml version="1.0" encoding="UTF-8"?>\n<Deklaracja dane="testowe"/>\n'
 def _sciezka_biezaca(cfg, *czesci: str, nazwa: str, zawartosc: bytes) -> Path:
     skrot = hashlib.sha256(zawartosc).hexdigest()[:12]
     return cfg.sciezka("biezace").joinpath(*czesci) / f"{skrot}-{nazwa}"
+
+
+@pytest.fixture
+def cfg(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport", "baza_danych": "test.db"},
+        },
+    )
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
 
 
 def test_potwierdzenie_przelewu_nadpisuje_uciety_plik(cfg, conn, kontekst) -> None:
@@ -71,7 +101,9 @@ def test_zalacznik_roczny_z_bajtow_nadpisuje_uciety_plik_i_dostaje_rok(cfg, conn
     sciezka.parent.mkdir(parents=True)
     sciezka.write_bytes(PDF[:10])
 
-    polecenia.zarejestruj_zalacznik_roczny_z_bajtow(cfg, conn, 2026, "zestawienie.pdf", PDF, kontekst=kontekst)
+    polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
+        cfg, conn, 2026, "zestawienie.pdf", PDF, "2026-03-15", kontekst=kontekst
+    )
 
     assert sciezka.read_bytes() == PDF
     assert len(uslugi_dokumenty.zalaczniki_roku(conn, 2026)) == 1
@@ -83,7 +115,7 @@ def test_zalacznik_wskazany_z_dysku_jest_kopiowany_do_katalogu_roku(cfg, conn, k
     zrodlo = pobrane / "zestawienie.pdf"
     zrodlo.write_bytes(PDF)
 
-    polecenia.zarejestruj_zalacznik_roczny(cfg, conn, str(zrodlo), 2026, kontekst=kontekst)
+    polecenia.zarejestruj_zalacznik_roczny(cfg, conn, str(zrodlo), 2026, "2026-03-15", kontekst=kontekst)
     zrodlo.unlink()  # porządki w katalogu pobranych nie mogą zabrać załącznika z rejestru
 
     kopia = _sciezka_biezaca(cfg, "2026", "zalaczniki-roczne", nazwa="zestawienie.pdf", zawartosc=PDF)

@@ -59,6 +59,14 @@ def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection, int]:
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst_testowy("przygotowanie"), obowiazuje_od=_START)
     osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
     wstaw_rachunek_wlasny_domyslny(conn)
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT"),
+        obowiazuje_od=_START,
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test: mały podatnik na zaliczkach miesięcznych",
+    )
     okres_id = ksiegi_model.okres_dla_daty(conn, _START).id
     yield cfg, conn, okres_id
     conn.close()
@@ -97,7 +105,7 @@ def _faktura_zakupu(
 
 def _zadekretuj(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, waluta: str = "PLN", kurs_nbp: str | None = None,
-    tabela_nbp: str | None = None,
+    tabela_nbp: str | None = None, termin: date = _TERMIN,
 ) -> int:
     """Dekret zakupu z rozrachunkiem z terminem; zwraca id rozrachunku."""
     faktura_id = _faktura_zakupu(conn, waluta=waluta, kurs_nbp=kurs_nbp, tabela_nbp=tabela_nbp)
@@ -107,7 +115,7 @@ def _zadekretuj(
         kontekst=kontekst_testowy("dekret zakupu"),
         faktura_id=faktura_id,
         konto_kosztu="402",
-        termin=_TERMIN,
+        termin=termin,
         odliczenie="pelne",
         proporcja=None,
         srodek_trwaly=False,
@@ -179,7 +187,9 @@ def _zaplac_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: in
     assert len(wynik.domkniete) == 1
 
 
-def _zaplac(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
+def _zaplac(
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, data: date = _ZAPLATA
+) -> None:
     """Pozycja wyciągu z zapłatą 1230,00 zł dopasowana do faktury, domknięta przez księgi."""
     conn.execute(
         """
@@ -189,7 +199,7 @@ def _zaplac(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> Non
         ) VALUES ('PL61109010140000071219812874', ?, '-1230.00', 'Zapłata FZ 18F/2027',
                   'wyciag.mt940', 'mt940', 'hash-18f-zaplata', ?, 'pewne')
         """,
-        (_ZAPLATA.isoformat(), faktura_id),
+        (data.isoformat(), faktura_id),
     )
     conn.commit()
     wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
@@ -213,6 +223,7 @@ def test_dzien_90_zwieksza_nkup_o_zobowiazanie_w_zeznaniu_za_rok(spolka) -> None
     rozrachunek_id = _zadekretuj(cfg, conn)
 
     roznica_id = uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -237,6 +248,7 @@ def test_zwiekszenie_dziala_na_zaliczke_dopiero_od_90_dnia(spolka) -> None:
     cfg, conn, okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -259,6 +271,7 @@ def test_zaplata_przed_terminem_zaliczki_odwraca_korekte_w_dniu_90(spolka) -> No
     rozrachunek_id = _zadekretuj(cfg, conn)
     faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -270,6 +283,7 @@ def test_zaplata_przed_terminem_zaliczki_odwraca_korekte_w_dniu_90(spolka) -> No
 
     _zaplac(cfg, conn, faktura_id)
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga po zapłacie"),
         rozrachunek_id=rozrachunek_id,
@@ -343,7 +357,8 @@ def test_czesciowe_odliczenie_vat_zmienia_baze_kosztowa(spolka) -> None:
     cfg, conn, _okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     conn.execute(
-        "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = 'czesciowe', proporcja_odliczenia = '0.8' "
+        "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = 'czesciowe', proporcja_odliczenia = '0.8', "
+        "podstawa_czesciowego = 'art90' "
         "WHERE faktura_zakupu_id = (SELECT id FROM faktura_zakupu)"
     )
     assert uslugi_cit._kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, Decimal("1230.00"), "1046") == Decimal("1046.00")
@@ -366,6 +381,7 @@ def test_przed_90_dniem_odmowa_bez_zapisu(spolka) -> None:
     rozrachunek_id = _zadekretuj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
+            cfg,
             conn,
             kontekst=kontekst_testowy("za wcześnie"),
             rozrachunek_id=rozrachunek_id,
@@ -384,6 +400,7 @@ def test_wpis_z_przyszla_data_odmowa_bez_zapisu(spolka) -> None:
     rozrachunek_id = _zadekretuj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
+            cfg,
             conn,
             kontekst=kontekst_testowy("przyszla data"),
             rozrachunek_id=rozrachunek_id,
@@ -400,6 +417,7 @@ def test_bez_potwierdzenia_warunkow_odmowa_bez_zapisu(spolka) -> None:
     rozrachunek_id = _zadekretuj(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
+            cfg,
             conn,
             kontekst=kontekst_testowy("bez potwierdzenia"),
             rozrachunek_id=rozrachunek_id,
@@ -437,6 +455,7 @@ def test_wierzyciel_dzien_90_zmniejsza_przychod_o_netto(spolka) -> None:
     ]
 
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela"),
         rozrachunek_id=rozrachunek_id,
@@ -456,6 +475,7 @@ def test_wierzyciel_zaplata_przed_terminem_zaliczki_odwraca_przychod_w_dniu_90(s
     cfg, conn, okres_id = spolka
     faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela"),
         rozrachunek_id=rozrachunek_id,
@@ -466,6 +486,7 @@ def test_wierzyciel_zaplata_przed_terminem_zaliczki_odwraca_przychod_w_dniu_90(s
 
     _zaplac_sprzedaz(cfg, conn, faktura_id)
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela po zapłacie"),
         rozrachunek_id=rozrachunek_id,
@@ -510,6 +531,7 @@ def test_zobowiazanie_bez_kosztu_odmowa_bez_zapisu(spolka) -> None:
     for brak in (None, "   "):
         with pytest.raises(NieprawidloweDaneError) as blad:
             uslugi_cit.ujmij_zly_dlug(
+                cfg,
                 conn,
                 kontekst=kontekst_testowy("bez kosztu"),
                 rozrachunek_id=rozrachunek_id,
@@ -529,6 +551,7 @@ def test_koszt_zerowy_albo_ponad_baze_odmowa_bez_zapisu(spolka) -> None:
     for zly in ("0", "0,00", "1230,01", "999,999"):
         with pytest.raises(NieprawidloweDaneError) as blad:
             uslugi_cit.ujmij_zly_dlug(
+                cfg,
                 conn,
                 kontekst=kontekst_testowy("koszt poza zakresem"),
                 rozrachunek_id=rozrachunek_id,
@@ -547,6 +570,7 @@ def test_wierzyciel_z_kosztem_odmowa_bez_zapisu(spolka) -> None:
     _faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
+            cfg,
             conn,
             kontekst=kontekst_testowy("wierzyciel z kosztem"),
             rozrachunek_id=rozrachunek_id,
@@ -564,6 +588,7 @@ def test_etap_rozliczenia_z_kosztem_odmowa(spolka) -> None:
     rozrachunek_id = _zadekretuj(cfg, conn)
     faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -575,6 +600,7 @@ def test_etap_rozliczenia_z_kosztem_odmowa(spolka) -> None:
     _zaplac(cfg, conn, faktura_id)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
+            cfg,
             conn,
             kontekst=kontekst_testowy("ulga po zapłacie"),
             rozrachunek_id=rozrachunek_id,
@@ -595,6 +621,7 @@ def test_korekta_po_zaplacie_nie_ma_limitu_dwoch_lat(spolka) -> None:
     po_limicie = date(2030, 1, 15)
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
+            cfg,
             conn,
             kontekst=kontekst_testowy("ulga po terminie"),
             rozrachunek_id=rozrachunek_id,
@@ -607,6 +634,7 @@ def test_korekta_po_zaplacie_nie_ma_limitu_dwoch_lat(spolka) -> None:
     assert uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=po_limicie) == ()
 
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -623,6 +651,7 @@ def test_korekta_po_zaplacie_nie_ma_limitu_dwoch_lat(spolka) -> None:
     # Odwrotna korekta po upływie limitu jest ujmowana: 1000,00 zł w okresie wpłaty (2027).
     # Dzisiaj w tym wywołaniu to dzień wpisu (2030), bo program odmawia wpisu z datą z przyszłości.
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga po terminie, zapłata"),
         rozrachunek_id=rozrachunek_id,
@@ -675,6 +704,7 @@ def test_czesciowe_zaplaty_zobowiazania_odwracaja_korekte_proporcjonalnie(spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -689,6 +719,7 @@ def test_czesciowe_zaplaty_zobowiazania_odwracaja_korekte_proporcjonalnie(spolka
         faktura_zakupu_id=faktura_id,
     )
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga po pierwszej części"),
         rozrachunek_id=rozrachunek_id,
@@ -706,6 +737,7 @@ def test_czesciowe_zaplaty_zobowiazania_odwracaja_korekte_proporcjonalnie(spolka
         faktura_zakupu_id=faktura_id,
     )
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga po drugiej części"),
         rozrachunek_id=rozrachunek_id,
@@ -732,6 +764,7 @@ def test_trzy_wplaty_rozkladaja_korekte_bez_gubienia_grosza(spolka) -> None:
     rozrachunek_id = _zadekretuj(cfg, conn)
     faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -747,6 +780,7 @@ def test_trzy_wplaty_rozkladaja_korekte_bez_gubienia_grosza(spolka) -> None:
         )
 
     ostatni_id = uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga po trzech częściach"),
         rozrachunek_id=rozrachunek_id,
@@ -763,6 +797,7 @@ def test_trzy_wplaty_rozkladaja_korekte_bez_gubienia_grosza(spolka) -> None:
     assert ostatni_id == int(conn.execute("SELECT MAX(id) FROM roznica_podatkowa").fetchone()[0])
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
+            cfg,
             conn,
             kontekst=kontekst_testowy("ponownie"),
             rozrachunek_id=rozrachunek_id,
@@ -782,6 +817,7 @@ def test_wierzyciel_czesciowa_wplata_odwraca_przychod_netto_proporcjonalnie(spol
     cfg, conn, okres_id = spolka
     faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela"),
         rozrachunek_id=rozrachunek_id,
@@ -794,6 +830,7 @@ def test_wierzyciel_czesciowa_wplata_odwraca_przychod_netto_proporcjonalnie(spol
         faktura_sprzedazy_id=faktura_id,
     )
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela po części"),
         rozrachunek_id=rozrachunek_id,
@@ -820,6 +857,7 @@ def test_cofniecie_wplaty_przed_wpisem_odmowa_gdy_ulga_ujeta(spolka) -> None:
         faktura_zakupu_id=faktura_id,
     )
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -837,11 +875,124 @@ def test_cofniecie_wplaty_przed_wpisem_odmowa_gdy_ulga_ujeta(spolka) -> None:
     assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 1
 
 
+def _wpis_90_dnia_koszt_1000(cfg: Konfiguracja, conn: sqlite3.Connection, rozrachunek_id: int) -> None:
+    """Wpis 90. dnia z kosztem 1000,00 zł, dzień wpisu 01.07.2027, korekta od 29.06.2027."""
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+
+
+def test_wplata_po_wpisie_w_zamknietym_roku_daje_sie_cofnac(spolka) -> None:
+    """Wpis 90. dnia w 2027 (korekta 1000,00 zł). Wpłata 615,00 zł 05.07.2027 jest po wpisie, więc nie należy do
+    jego podstawy i nie ma odwrócenia. Ręcznie: granica 0, bez odwrócenia żaden wiersz ulgi nie wskazuje tej wpłaty.
+    Po zamknięciu 2027 cofnięcie przechodzi, a wpis 90. dnia zostaje bez zmian (100 000 gr)."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    _wpis_90_dnia_koszt_1000(cfg, conn, rozrachunek_id)
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 7, 5), hash_pozycji="hash-18f-po-wpisie-zamknieta",
+        faktura_zakupu_id=faktura_id,
+    )
+    (rozliczenie_id,) = [w.id for w in ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)]
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2027'")
+    conn.commit()
+
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
+
+    assert ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id) == []
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [("nkup", "2027-06-29", 100000)]
+
+
+def test_wplata_przed_wpisem_w_zamknietym_roku_odmowa_z_nazwana_droga(spolka) -> None:
+    """Wpłata 615,00 zł przed wpisem należy do podstawy (saldo 615,00 zł), więc jej cofnięcie odmawia. Wpis leży
+    w zamkniętym 2027, więc odmowa nazywa korektę zeznania za ten rok i nie kasuje różnicy: ewidencja zostaje."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 6, 1), hash_pozycji="hash-18f-przed-wpisem-zamkniety",
+        faktura_zakupu_id=faktura_id,
+    )
+    _wpis_90_dnia_koszt_1000(cfg, conn, rozrachunek_id)
+    (rozliczenie_id,) = [w.id for w in ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)]
+    przed = _roznice(conn)
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2027'")
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
+    assert blad.value.kod == "ksiegi.rozliczenie_objete_ulga"
+    assert "korekty zeznania za ten rok" in str(blad.value)
+    assert "cit roznica usun" not in str(blad.value)
+    assert _roznice(conn) == przed
+    assert len(ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)) == 1
+
+
+def test_odwrocenie_pozniejszej_wplaty_blokuje_cofniecie_wczesniejszej(spolka) -> None:
+    """Wpis 90. dnia 1000,00 zł, dwie wpłaty po 615,00 zł po wpisie (A 05.07.2027, B 05.08.2027), obie z odwróceniem.
+    Ręcznie: każda odwraca 615 × 1000 / 1230 = 500,00 zł. Odwrócenia liczą się narastająco, więc cofnięcie A
+    jest blokowane przez jej własne odwrócenie i przez odwrócenie B. Po usunięciu obu odwróceń A daje się cofnąć,
+    B zostaje powiązana bez odwrócenia; sam wpis 90. dnia nie jest ruszany."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    _wpis_90_dnia_koszt_1000(cfg, conn, rozrachunek_id)
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 7, 5), hash_pozycji="hash-18f-a-odwrocenie",
+        faktura_zakupu_id=faktura_id,
+    )
+    uslugi_cit.ujmij_zly_dlug(
+        cfg, conn, kontekst=kontekst_testowy("ulga po A"), rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ, na_dzien=date(2027, 7, 6), potwierdzam_warunki=True,
+    )
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 8, 5), hash_pozycji="hash-18f-b-odwrocenie",
+        faktura_zakupu_id=faktura_id,
+    )
+    uslugi_cit.ujmij_zly_dlug(
+        cfg, conn, kontekst=kontekst_testowy("ulga po B"), rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ, na_dzien=date(2027, 8, 6), potwierdzam_warunki=True,
+    )
+    id_a, id_b = [w.id for w in ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)]
+    roznica_a = int(conn.execute(
+        "SELECT roznica_id FROM zly_dlug_cit WHERE rozliczenie_id = ?", (id_a,)).fetchone()[0])
+    roznica_b = int(conn.execute(
+        "SELECT roznica_id FROM zly_dlug_cit WHERE rozliczenie_id = ?", (id_b,)).fetchone()[0])
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [
+        ("nkup", "2027-06-29", 100000),
+        ("koszt_podatkowy_spoza_ksiag", "2027-06-29", 50000),
+        ("koszt_podatkowy_spoza_ksiag", "2027-08-05", 50000),
+    ]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=id_a)
+    assert blad.value.kod == "ksiegi.rozliczenie_objete_ulga"
+    assert f"numer {roznica_a}" in str(blad.value)
+
+    uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usuniecie odwrocenia B"), roznica_id=roznica_b)
+    with pytest.raises(KsiegiError):
+        ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=id_a)
+
+    uslugi_cit.usun_roznice(conn, kontekst=kontekst_testowy("usuniecie odwrocenia A"), roznica_id=roznica_a)
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=id_a)
+    assert [w.id for w in ksiegi_rozrachunki.rozliczenia(conn, rozrachunek_id)] == [id_b]
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [("nkup", "2027-06-29", 100000)]
+
+
 def test_usun_korekte_90_dnia_odmowa_dopoki_sa_odwrocenia(spolka) -> None:
     cfg, conn, _okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
     wpis_id = uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -852,6 +1003,7 @@ def test_usun_korekte_90_dnia_odmowa_dopoki_sa_odwrocenia(spolka) -> None:
     )
     _zaplac(cfg, conn, faktura_id)
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga po zapłacie"),
         rozrachunek_id=rozrachunek_id,
@@ -888,6 +1040,7 @@ def test_zaplata_w_roku_nastepnym_przed_zeznaniem_znosi_zmniejszenie_na_koniec_o
     cfg, conn, okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -899,6 +1052,7 @@ def test_zaplata_w_roku_nastepnym_przed_zeznaniem_znosi_zmniejszenie_na_koniec_o
     _zaplata_w_roku_nastepnym(cfg, conn)
 
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga po zapłacie w 2028"),
         rozrachunek_id=rozrachunek_id,
@@ -920,6 +1074,7 @@ def test_zaplata_w_roku_nastepnym_bez_dnia_zlozenia_odmowa_bez_zapisu(spolka) ->
     cfg, conn, _okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -932,6 +1087,7 @@ def test_zaplata_w_roku_nastepnym_bez_dnia_zlozenia_odmowa_bez_zapisu(spolka) ->
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.ujmij_zly_dlug(
+            cfg,
             conn,
             kontekst=kontekst_testowy("ulga po zapłacie w 2028"),
             rozrachunek_id=rozrachunek_id,
@@ -949,6 +1105,7 @@ def test_zaplata_po_zlozeniu_zeznania_odwraca_korekte_w_dniu_wplaty(spolka) -> N
     cfg, conn, okres_id = spolka
     rozrachunek_id = _zadekretuj(cfg, conn)
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
@@ -960,6 +1117,7 @@ def test_zaplata_po_zlozeniu_zeznania_odwraca_korekte_w_dniu_wplaty(spolka) -> N
     _zaplata_w_roku_nastepnym(cfg, conn)
 
     uslugi_cit.ujmij_zly_dlug(
+        cfg,
         conn,
         kontekst=kontekst_testowy("ulga po zapłacie w 2028"),
         rozrachunek_id=rozrachunek_id,
@@ -974,3 +1132,249 @@ def test_zaplata_po_zlozeniu_zeznania_odwraca_korekte_w_dniu_wplaty(spolka) -> N
         ("koszt_podatkowy_spoza_ksiag", "2028-02-10", 100000),
     ]
     assert uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id).suma_korekt == Decimal("1000.00")
+
+
+def test_kandydat_przed_wpisem_pokazuje_saldo_niezaplacone(spolka) -> None:
+    """Etap 'dzien_90' pokazuje saldo niezapłacone 1230,00 zł, a nie kwotę ulgi: kwotę zwiększenia ustala koszt
+    wpisany przy ujmowaniu, więc przed wpisem program jej nie zna (C110#6)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn, _okres_id = spolka
+    _zadekretuj(cfg, conn)
+    (kandydat,) = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=_DZIEN_90)
+    assert kandydat.etap == "dzien_90"
+    assert kandydat.kwota_do_ujecia is None
+    assert polecenia.kwota_zlego_dlugu_tekst(kandydat) == "pozostało 1230,00 zł"
+
+
+def test_kandydat_po_zaplacie_pokazuje_korekte_do_ujecia_a_nie_zero(spolka) -> None:
+    """Po zapłacie 1230,00 zł saldo rozrachunku to 0,00 zł, ale korekta odwrotna czeka na ujęcie w kwocie
+    1000,00 zł: przyrost celu przy pełnej wpłacie to 1000,00 × 1230,00 / 1230,00 = 1000,00 zł (C110#6)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=_DZIEN_90,
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    _zaplac(cfg, conn, faktura_id)
+
+    (kandydat,) = uslugi_cit.kandydaci_zlych_dlugow(conn, na_dzien=_ZAPLATA)
+    assert kandydat.etap == "rozliczenie"
+    assert kandydat.pozostalo == Decimal("0")
+    assert kandydat.kwota_do_ujecia == Decimal("1000.00")
+    assert polecenia.kwota_zlego_dlugu_tekst(kandydat) == "korekta odwrotna do ujęcia 1000,00 zł"
+
+
+def test_korekty_ulgi_nie_zmieniaja_przychodu_do_progu(spolka) -> None:
+    """Art. 19 ust. 1 pkt 2 mierzy przychody roku. Korekta z art. 18f (tu: przychód niepodatkowy 1000,00 zł
+    z ulgi wierzyciela) używa tego samego rodzaju co zwykła korekta przychodu, ale przychodu nie zmienia.
+    Przychód do progu ma więc być równy przychodowi z ksiąg, a nie pomniejszony o 1000,00 zł."""
+    from eliczydlo.podatki import cit as podatki_cit
+
+    cfg, conn, okres_id = spolka
+    _faktura_id, rozrachunek_id = _zadekretuj_sprzedaz(cfg, conn)
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga wierzyciela"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+    )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    dzien = _DZIEN_90
+    assert [(k[0], k[2]) for k in _roznice(conn)] == [("przychod_niepodatkowy", 100000)]
+    assert podatki_cit.przychod_podatkowy_narastajaco(conn, okres=okres, na_dzien=dzien) == (
+        podatki_cit.przychod_narastajaco(conn, okres=okres, na_dzien=dzien)
+    )
+
+
+def test_zaplacony_rozrachunek_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
+    """Rozrachunek 1230,00 zł już w całości zapłacony: ulga z art. 18f dotyczy tylko kwoty niezapłaconej, więc
+    wpis odmawia (`cit.zly_dlug_zaplacony`) i ewidencja różnic zostaje taka sama."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    _zaplac(cfg, conn, faktura_id)
+    przed = _roznice(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ulga po zapłacie"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 7, 6),
+            potwierdzam_warunki=True,
+            koszt_tekst="1000,00",
+        )
+    assert blad.value.kod == "cit.zly_dlug_zaplacony"
+    assert _roznice(conn) == przed
+
+
+def test_etap_rozliczenia_bez_wplaty_odmawia_bez_zmiany_ewidencji(spolka) -> None:
+    """Po wpisie 90. dnia bez żadnej wpłaty nie ma korekty odwrotnej do ujmowania (`cit.zly_dlug_niezaplacony`).
+    Ręcznie: korekty odwrotne idą za wpłaty po 90. dniu, a wpłat nie było, więc zero nowych wierszy."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    przed = _roznice(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("rozliczenie bez wpłaty"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 7, 1),
+            potwierdzam_warunki=True,
+        )
+    assert blad.value.kod == "cit.zly_dlug_niezaplacony"
+    assert _roznice(conn) == przed
+
+
+def test_zamkniety_okres_odmawia_wpisu_bez_zmiany_ewidencji(spolka) -> None:
+    """Okres 2027 zamknięty: korekta z art. 18f wchodzi do zeznania za ten rok, więc program odmawia
+    (`cit.zly_dlug_okres_zamkniety`) i nic nie zapisuje. Status ustawiony wprost w bazie, bo `zamknij_okres`
+    wymaga dnia po końcu roku i pełnego zamknięcia ksiąg; ten test sprawdza tylko odmowę przed zapisem."""
+    cfg, conn, okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (okres_id,))
+    conn.commit()
+    przed = _roznice(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ulga w zamkniętym okresie"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
+            na_dzien=date(2027, 7, 1),
+            potwierdzam_warunki=True,
+            koszt_tekst="1000,00",
+        )
+    assert blad.value.kod == "cit.zly_dlug_okres_zamkniety"
+    assert _roznice(conn) == przed
+
+
+def test_wplata_w_zamknietym_roku_nie_blokuje_wplaty_w_otwartym(spolka) -> None:
+    """Ulga wpisana w 2027. Częściowa wpłata 615,00 zł 10.10.2027 (rok 2027 jeszcze otwarty), potem 2027 zamknięty,
+    otwarty 2028, a druga wpłata 615,00 zł 10.02.2028. Zeznanie za 2027 złożone 15.01.2028, przed drugą wpłatą.
+    Ręcznie: 1000,00 zł × 615,00 / 1230,00 = 500,00 zł na każdą wpłatę, czyli 50 000 gr. Korekta pierwszej wpłaty
+    wypada w zamkniętym 2027, więc zostaje na liście do korekty zeznania (poza programem). Druga wchodzi w 2028
+    w dniu wpłaty. Przed poprawką odmowa obejmowała obie, a druga nie była ujęta.
+    Drugie wywołanie nie ma już czego ująć: odmowa nazywa zamknięty okres 2027."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 1),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2027, 10, 10), hash_pozycji="hash-18f-czesc-2027",
+        faktura_zakupu_id=faktura_id,
+    )
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE nazwa = '2027'")
+    conn.commit()
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst_testowy("przygotowanie 2028"), nazwa="2028",
+        data_od=date(2028, 1, 1), data_do=date(2028, 12, 31),
+    )
+    _wyciag_czesc(
+        cfg, conn, kwota="-615.00", data=date(2028, 2, 10), hash_pozycji="hash-18f-czesc-2028",
+        faktura_zakupu_id=faktura_id,
+    )
+
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga po drugiej wpłacie"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=date(2028, 2, 10),
+        na_dzien=date(2028, 2, 10),
+        potwierdzam_warunki=True,
+        zlozenie_zeznania=date(2028, 1, 15),
+    )
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [
+        ("nkup", "2027-06-29", 100000),
+        ("koszt_podatkowy_spoza_ksiag", "2028-02-10", 50000),
+    ]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ulga po drugiej wpłacie, ponownie"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=date(2028, 2, 10),
+            na_dzien=date(2028, 2, 10),
+            potwierdzam_warunki=True,
+            zlozenie_zeznania=date(2028, 1, 15),
+        )
+    assert blad.value.kod == "cit.zly_dlug_okres_zamkniety"
+    assert "„2027”" in str(blad.value)
+    assert len(_roznice(conn)) == 2
+
+
+def test_kwartalne_zaliczki_odwracaja_zmniejszenie_do_konca_kwartalu(spolka) -> None:
+    """Spółka na zaliczkach kwartalnych (art. 25 ust. 1b i 1c). Termin zobowiązania 30.04.2027, więc 90. dzień
+    to 29.07.2027: maj 31 dni, czerwiec 30, lipiec 29, razem 90. Lipiec to III kwartał, a zaliczka za ten kwartał
+    płatna jest do 20.10.2027. Zapłata 25.08.2027 jest po 20.08.2027 (termin zaliczki za lipiec, gdyby zaliczki
+    były miesięczne), ale przed 20.10.2027, więc zmniejszenie nie weszło do zaliczki za kwartał i odwrócenie
+    idzie na 90. dzień (29.07.2027), a nie na dzień zapłaty. Korekta zobowiązania 1230,00 zł brutto to
+    koszt 1000,00 zł (100000 gr), a pełna zapłata odwraca ją w całości."""
+    cfg, conn, _okres_id = spolka
+    conn.execute("UPDATE profil_cit SET czestotliwosc_zaliczek = 'kwartalna' WHERE obowiazuje_do IS NULL")
+    conn.commit()
+    rozrachunek_id = _zadekretuj(cfg, conn, termin=date(2027, 4, 30))
+    faktura_id = int(conn.execute("SELECT id FROM faktura_zakupu").fetchone()[0])
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 7, 30),
+        potwierdzam_warunki=True,
+        koszt_tekst="1000,00",
+    )
+    _zaplac(cfg, conn, faktura_id, data=date(2027, 8, 25))
+    uslugi_cit.ujmij_zly_dlug(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ulga po zapłacie"),
+        rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
+        na_dzien=date(2027, 8, 25),
+        potwierdzam_warunki=True,
+    )
+    assert [(k[0], k[1], k[2]) for k in _roznice(conn)] == [
+        ("nkup", "2027-07-29", 100000),
+        ("koszt_podatkowy_spoza_ksiag", "2027-07-29", 100000),
+    ]

@@ -52,24 +52,50 @@ NIE_JEST_ZLOZENIEM = (
 )
 
 
+_SPRAWDZ = "Sprawdź status przyciskiem „Sprawdź status w bramce testowej”."
+
+
 def opis_wyniku(wynik: WynikWyslania, *, tryb_zdalny: bool) -> str:
-    """Wynik bramki zdaniami: UPO, odrzucenie z kodem i opisem albo numer
-    referencyjny dokumentu w toku. Same pola wyniku, bez liczenia. UPO
-    przez `opis_pliku`: w trybie zdalnym nazwa pliku „na serwerze”."""
+    """Wynik bramki zdaniami, według `WynikWyslania.stan` (ten sam podział co
+    `edeklaracje wyslij`): UPO, odrzucenie z kodem, błąd 1xx, UPO jeszcze
+    niedostępne, dokument w toku albo kod, którego program nie obsługuje.
+    Same pola wyniku, bez liczenia. UPO przez `opis_pliku`: w trybie zdalnym
+    nazwa pliku „na serwerze”."""
     kod = f"{wynik.status} — {wynik.status_opis}"
-    if wynik.przyjete:
+    stan = wynik.stan
+    if stan == "przyjete":
         upo = opis_pliku(wynik.sciezka_upo, tryb_zdalny=tryb_zdalny) if wynik.sciezka_upo else None
         tresc = (
             f"Bramka testowa przyjęła dokument (numer referencyjny {wynik.ref_id}).\n"
             f"UPO testowe zapisane: {upo}"
         )
-    elif wynik.odrzucone:
+    elif stan == "blad_zapisu_upo":
+        tresc = (
+            f"Bramka testowa przyjęła dokument (numer referencyjny {wynik.ref_id}), ale pliku UPO "
+            f"nie zapisano: {wynik.blad_zapisu_upo}.\n"
+            "Pobierz UPO ponownie poleceniem `edeklaracje status` z wiersza poleceń."
+        )
+    elif stan == "odrzucone":
         tresc = f"Bramka testowa ODRZUCIŁA dokument: kod {kod}.\nNumer referencyjny: {wynik.ref_id}."
-    else:
+    elif stan == "blad_zadania":
+        tresc = (
+            f"Bramka zgłosiła błąd komunikatu albo serwera (kod {kod}); to nie jest odrzucenie dokumentu.\n"
+            f"Numer referencyjny: {wynik.ref_id}. {_SPRAWDZ}"
+        )
+    elif stan == "upo_niedostepne":
+        tresc = (
+            f"Przetwarzanie zakończone, ale UPO jeszcze niedostępne: kod {kod}.\n"
+            f"Numer referencyjny: {wynik.ref_id}. {_SPRAWDZ}"
+        )
+    elif stan == "w_trakcie":
         tresc = (
             f"Dokument jest jeszcze przetwarzany: kod {kod}.\n"
-            f"Numer referencyjny: {wynik.ref_id}. Sprawdź status przyciskiem "
-            "„Sprawdź status w bramce testowej”."
+            f"Numer referencyjny: {wynik.ref_id}. {_SPRAWDZ}"
+        )
+    else:
+        tresc = (
+            f"Bramka zwróciła status {kod}, którego program nie obsługuje.\n"
+            f"Numer referencyjny: {wynik.ref_id}. {_SPRAWDZ}"
         )
     return f"{tresc}\n{NIE_JEST_ZLOZENIEM}"
 

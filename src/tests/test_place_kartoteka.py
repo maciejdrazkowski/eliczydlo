@@ -79,6 +79,22 @@ def _dzien(miesiac: int, dzien: int) -> str:
     return f"{2026}-{miesiac:02d}-{dzien:02d}"
 
 
+def test_umowa_o_prace_nachodzaca_na_zawieszenie_odmawia_przed_zapisem(tmp_path, conn, kontekst):
+    """Art. 22 ustawy Prawo przedsiębiorców: w zawieszeniu nie ma pracownika. Zawieszenie
+    od 1.03.2026 do 31.03.2026 (wpis wprost do bazy). Umowa od 10.03.2026 nachodzi na nie:
+    odmowa przed zapisem, zero wierszy. Umowa od 1.04.2026 nie nachodzi: zapisuje się."""
+    cfg = _cfg(tmp_path)
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES ('2026-03-01', '2026-03-31', 'wniosek testowy')"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi na zawieszenie"):
+        _umowa(cfg, conn, kontekst, od="2026-03-10", do="2026-04-30")
+    assert _liczba(conn, "umowa_placowa") == 0
+
+    _umowa(cfg, conn, kontekst, od="2026-04-01")
+    assert _liczba(conn, "umowa_placowa") == 1
+
+
 def _liczba(conn, tabela: str) -> int:
     return conn.execute(f"SELECT COUNT(*) FROM {tabela}").fetchone()[0]
 
@@ -637,6 +653,28 @@ def _data_iso(rok: int, miesiac: int, dzien: int) -> str:
     return f"{rok:04d}-{miesiac:02d}-{dzien:02d}"
 
 
+def test_wlasciciel_bez_wypadkowego_nie_dolicza_sie_do_liczby_do_stopy(tmp_path, conn, kontekst):
+    # Jedna osoba na umowie o pracę z wypadkowym przez cały 2025 r. Właściciel JDG ma okres 2025 tylko ze składką
+    # zdrowotną i emerytalną bez wypadkowej, więc nie jest ubezpieczonym wypadkowo. Średnia: 12 osób w 12 miesiącach = 1.
+    # Stałe +1 za właściciela dawało 2.
+    cfg = _cfg(tmp_path, forma="jdg")
+    _umowa(cfg, conn, kontekst, od="2025-01-01", do="2025-12-31")
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_C, rola="wlasciciel"
+    )
+    podatki_ubezpieczenie.zapisz_okres(
+        conn,
+        ubezpieczony_id=uid,
+        kod_tytulu="05 10 00",
+        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_do=date(2025, 12, 31),
+        podstawa_zdrowotnej="dochod",
+        podstawa_deklarowana="5652.00",
+        zakres_skladek=("chorobowe", "emerytalne", "rentowe", "zdrowotne"),
+    )
+    assert kartoteka.liczba_ubezpieczonych_do_stopy(conn, date(2027, 1, 15), dolicz_wlasciciela=True) == 1
+
+
 def _zlozenie_dra(conn, okres: str) -> None:
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
@@ -936,3 +974,85 @@ def test_zawieszenie_calego_miesiaca_nie_zdejmuje_dra_platnika(conn, kontekst, t
     )
     conn.commit()
     assert kartoteka.czy_platnik_skladek(conn, "2026-10") is True
+
+
+# --- korekta umowy o pracę a zawieszenie (art. 22 Prawo przedsiębiorców) ----------------------
+
+
+def _zawieszenie_wprost(conn, od: str, do: str) -> None:
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, 'wniosek testowy')", (od, do)
+    )
+
+
+def _korekta_umowy(cfg, conn, kontekst, umowa_id, *, od, do, rodzaj="umowa_o_prace", wymiar="1/1"):
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        rodzaj=rodzaj,
+        obowiazuje_od_tekst=od,
+        obowiazuje_do_tekst=do,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=wymiar,
+        pit2_platnikow=1,
+        wniosek_31c=False,
+    )
+
+
+def test_korekta_przesuwajaca_poczatek_w_zawieszenie_odmawia(tmp_path, conn, kontekst):
+    """Umowa o pracę od 1.04.2026 przesunięta na 15.03.2026 dopisuje dni 15-31.03, a zawieszenie
+    trwa 1-31.03. Korekta ma odmówić przed zapisem i zostawić umowę bez zmian."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-04-01")
+    _zawieszenie_wprost(conn, "2026-03-01", "2026-03-31")
+
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi na zawieszenie"):
+        _korekta_umowy(cfg, conn, kontekst, umowa_id, od="2026-03-15", do=None)
+
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_od == date(2026, 4, 1)
+
+
+def test_korekta_wydluzajaca_koniec_w_zawieszenie_odmawia(tmp_path, conn, kontekst):
+    """Umowa o pracę 1.01-28.02.2026 wydłużona do 10.03.2026 dopisuje dni 1-10.03, które leżą w
+    zawieszeniu 1-31.03. Odmowa, a koniec umowy zostaje 28.02.2026."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01", do="2026-02-28")
+    _zawieszenie_wprost(conn, "2026-03-01", "2026-03-31")
+
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi na zawieszenie"):
+        _korekta_umowy(cfg, conn, kontekst, umowa_id, od="2026-01-01", do="2026-03-10")
+
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == date(2026, 2, 28)
+
+
+def test_zmiana_rodzaju_na_umowe_o_prace_w_zawieszeniu_odmawia(tmp_path, conn, kontekst):
+    """Umowa zlecenia 1-31.03.2026 zmieniona na umowę o pracę na te same dni. Cały okres jest nowy dla
+    umowy o pracę, więc zawieszenie 1-31.03 go blokuje. Rodzaj w bazie zostaje zlecenie."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia", od="2026-03-01", do="2026-03-31")
+    _zawieszenie_wprost(conn, "2026-03-01", "2026-03-31")
+
+    with pytest.raises(NieprawidloweDaneError, match="nachodzi na zawieszenie"):
+        _korekta_umowy(cfg, conn, kontekst, umowa_id, od="2026-03-01", do="2026-03-31")
+
+    assert uslugi_place.lista_umow_placowych(conn)[0].rodzaj == "umowa_zlecenia"
+
+
+def test_inna_korekta_umowy_w_zawieszeniu_przechodzi(tmp_path, conn, kontekst):
+    """Umowa o pracę od 1.01.2026, która już trwa w zawieszeniu 1-31.03 (osoba z potwierdzonym
+    urlopem, wpis wprost do bazy). Zmiana wymiaru na 1/2 nie dopisuje żadnego dnia, więc przechodzi
+    i zostaje zapisana."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    _zawieszenie_wprost(conn, "2026-03-01", "2026-03-31")
+
+    _korekta_umowy(cfg, conn, kontekst, umowa_id, od="2026-01-01", do=None, wymiar="1/2")
+
+    assert uslugi_place.lista_umow_placowych(conn)[0].wymiar_etatu == "1/2"

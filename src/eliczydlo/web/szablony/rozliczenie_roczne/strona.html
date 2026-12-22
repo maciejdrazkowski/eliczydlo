@@ -46,7 +46,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-zalaczniki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Załączniki roczne</h2></div>
   {{ tabela(kolumny_zalacznikow, zalaczniki, "Nie dodano żadnego załącznika rocznego.", "zalaczniki") }}
   {% if mozna_dodac_zalacznik %}
-  {{ formularz_wgrywania("/rozliczenie-roczne/zalacznik", token_zalacznika, "plik", akceptuj, limit_tekst, "Dodaj załącznik", [("rok", rok)]) }}
+  {{ formularz_wgrywania("/rozliczenie-roczne/zalacznik", token_zalacznika, "plik", akceptuj, limit_tekst, "Dodaj załącznik", [("rok", rok)], pola_daty=[("data_dokumentu", "Data dokumentu (w roku " ~ rok ~ ")")]) }}
   {% endif %}
 </section>
 
@@ -100,6 +100,7 @@
     <label>Rok powstania straty <input name="rok_powstania" required inputmode="numeric"></label>
     <label>Strata (zł) <input name="kwota" required inputmode="decimal"></label>
     <label>Odliczono przed programem (zł; wpisz 0, gdy nic) <input name="odliczono_przed" required inputmode="decimal"></label>
+    <label>Użyto już odliczenia jednorazowego przed programem? (tak/nie) <input name="jednorazowe_przed_programem" required></label>
     <label>Uwagi <input name="uwagi"></label>
     <button type="submit">Zapisz stratę</button>
   </form>
@@ -111,6 +112,7 @@
     <input type="hidden" name="rok" value="{{ rok }}">
     <label>Rok powstania straty <input name="rok_powstania" required inputmode="numeric"></label>
     <label>Odliczono przed programem (zł; wpisz 0, gdy nic) <input name="odliczono_przed" required inputmode="decimal"></label>
+    <label>Użyto już odliczenia jednorazowego przed programem? (tak/nie) <input name="jednorazowe_przed_programem" required></label>
     <button type="submit">Wylicz z ksiąg</button>
   </form>
 

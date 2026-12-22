@@ -108,7 +108,7 @@ class EkranUstawienia(QWidget):
 
         self._selektor_roku = QSpinBox()
         rok_stanu = stan.rok_podatkowy
-        self._selektor_roku.setRange(dolna_granica_roku(rok_stanu), 2100)
+        self._selektor_roku.setRange(dolna_granica_roku(rok_stanu, cfg.data_rozpoczecia.year), 2100)
         self._selektor_roku.setValue(rok_stanu)
 
         self._status_stawek = QLabel()
@@ -220,7 +220,10 @@ class EkranUstawienia(QWidget):
             self._przycisk_wniosek.setEnabled(True)
             self._pokaz_wniosek(wynik)
             return
-        self._srodowisko_przed_zleceniem = None
+        # Wynik cudzego zlecenia z kolejki (np. pull KSeF) nie przesądza o przełączeniu: pole zeruje się
+        # dopiero, gdy wraca wynik zmiany środowiska, inaczej późniejszy błąd jej śladu nie cofnąłby wyboru.
+        if id_polecenia == _POL_ZMIEN_SRODOWISKO:
+            self._srodowisko_przed_zleceniem = None
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         """Zapis śladu padł — przełączenie MUSI się cofnąć.

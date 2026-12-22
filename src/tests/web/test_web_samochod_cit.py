@@ -8,11 +8,10 @@ z kwotą policzoną ręcznie albo brak zmian przy odmowie.
 from __future__ import annotations
 
 import html
-from datetime import date
+from decimal import Decimal
 
-from eliczydlo.ksiegi import osoba
-from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from tests.conftest import kontekst_testowy
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_ekranow import TOKEN
@@ -72,14 +71,92 @@ def test_leasing_bez_danych_na_stronie_odmawia_bez_wiersza(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj = 'nkup'") == 0
 
 
+def _zasiej_skladnik(conn, *, kst: str) -> int:
+    """Składnik przyjęty wprost (jak w `test_cit_samochod_limit`): wartość 100 000 zł, stawka 20 %."""
+    cur = conn.execute(
+        """
+        INSERT INTO srodek_trwaly (
+            nazwa, kst, data_przyjecia, wartosc_poczatkowa, stawka_amortyzacji_roczna, rodzaj_skladnika
+        ) VALUES (?, ?, ?, ?, ?, 'srodek_trwaly')
+        """,
+        ("Składnik testowy", kst, f"{ROK}-03-01", "100000", "0.20"),
+    )
+    conn.commit()
+    srodek_id = int(cur.lastrowid or 0)
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek_id, stawka=Decimal("0.20")
+    )
+    return srodek_id
+
+
+@SPOLKA
 @pokrywa_mutacje("ustaw_dane_samochodu")
-def test_dane_samochodu_na_karcie_odmawiaja_dla_nieistniejacego_skladnika(
+def test_dane_samochodu_na_karcie_zapisuja_naped_co2_i_dziennik(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """Bez składnika o tym numerze nic się nie zapisuje, a strona mówi, czego brakuje."""
-    kontekst = sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
-    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
-    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    """Samochód osobowy (KŚT 741): karta środka zapisuje napęd i emisję CO2, które wchodzą do limitu odpisu
+    (art. 16 ust. 1 pkt 4 CIT), i zostawia jeden wpis w dzienniku. Usunięcie wywołania usługi albo trasy
+    czerwieni ten test."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    srodek_id = _zasiej_skladnik(baza_ksiegowa, kst="741")
+    odp = klient.post(
+        "/srodki-trwale/samochod",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "id": str(srodek_id),
+            "naped": "spalinowy",
+            "emisja_co2": "120",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zapisano napęd spalinowy i emisję CO2 samochodu." in html.unescape(odp.text)
+    wiersz = baza_ksiegowa.execute(
+        "SELECT naped_samochodu, emisja_co2 FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+    ).fetchone()
+    assert (wiersz[0], str(wiersz[1])) == ("spalinowy", "120")
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ustawienie_danych_samochodu'",
+    ) == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("ustaw_dane_samochodu")
+def test_dane_samochodu_na_innym_skladniku_odmawiaja_409_i_nic_nie_zapisuja(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Składnik KŚT 491 (serwer) nie jest samochodem osobowym: strona pokazuje odmowę usługi ze statusem 409
+    i treścią, a zapis nie powstaje."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    srodek_id = _zasiej_skladnik(baza_ksiegowa, kst="491")
+    odp = klient.post(
+        "/srodki-trwale/samochod",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "id": str(srodek_id),
+            "naped": "spalinowy",
+            "emisja_co2": "120",
+        },
+    )
+    assert odp.status_code == 409
+    assert f"Składnik {srodek_id} nie jest samochodem osobowym (KŚT 741)" in html.unescape(odp.text)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly WHERE naped_samochodu IS NOT NULL") == 0
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ustawienie_danych_samochodu'",
+    ) == 0
+
+
+@SPOLKA
+@pokrywa_mutacje("ustaw_dane_samochodu")
+def test_dane_samochodu_nieistniejacego_skladnika_404_i_nic_nie_zapisuje(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Brak składnika o numerze 999: trasa odpowiada 404 z komunikatem o braku środka (jak `_widok`), a zapis
+    nie powstaje."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     odp = klient.post(
         "/srodki-trwale/samochod",
         data={
@@ -90,7 +167,11 @@ def test_dane_samochodu_na_karcie_odmawiaja_dla_nieistniejacego_skladnika(
             "emisja_co2": "",
         },
     )
-    # Środka 999 nie ma, więc odmowa idzie jako błąd (widok_wyniku: 409), a strona nie pokazuje sukcesu.
-    assert odp.status_code in (400, 404, 409), odp.text[:300]
+    assert odp.status_code == 404
+    assert "Nie ma takiego środka trwałego." in html.unescape(odp.text)
     assert "Zapisano" not in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly WHERE naped_samochodu IS NOT NULL") == 0
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'ustawienie_danych_samochodu'",
+    ) == 0

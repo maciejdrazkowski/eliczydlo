@@ -125,6 +125,28 @@ def test_dane_firmy_pola_nieustawione_sa_puste_nie_zastepcze(cfg_pusta):
     assert dane.pkd == ""
 
 
+def test_dane_firmy_spolki_czyta_email_z_sekcji_spolka(cfg):
+    """Spółka trzyma e-mail w `[spolka]` i tylko ten idzie do JPK. Przed poprawką `dane_firmy` czytało
+    `[podatnik] email`, więc ekran dla spółki pokazywał adres wspólnika albo pusto przy ustawionym `[spolka] email`.
+    Oczekiwane: `biuro@spolka.example`, czyli wartość z `[spolka]`, nie z `[podatnik]`."""
+    cfg.dane_surowe["firma"]["forma_prawna"] = "sp_zoo"
+    cfg.dane_surowe["spolka"] = {"email": "biuro@spolka.example"}
+    cfg.dane_surowe["podatnik"] = {"email": "wspolnik@prywatny.example"}
+
+    assert uslugi_ustawienia.dane_firmy(cfg).email == "biuro@spolka.example"
+    assert uslugi_ustawienia.klucz_emaila(cfg) == "spolka.email"
+
+
+def test_dane_firmy_jdg_czyta_email_z_sekcji_podatnik(cfg):
+    """JDG ma e-mail w `[podatnik]`, a `[spolka]` nie jest jej. Klucz do zapisu to `podatnik.email`."""
+    cfg.dane_surowe["firma"]["forma_prawna"] = "jdg"
+    cfg.dane_surowe["podatnik"] = {"email": "jan@example.test"}
+    cfg.dane_surowe["spolka"] = {"email": "biuro@spolka.example"}
+
+    assert uslugi_ustawienia.dane_firmy(cfg).email == "jan@example.test"
+    assert uslugi_ustawienia.klucz_emaila(cfg) == "podatnik.email"
+
+
 def _zmiana() -> tuple[ZmianaUstawienia, ...]:
     return (
         ZmianaUstawienia(

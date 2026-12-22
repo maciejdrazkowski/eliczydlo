@@ -26,10 +26,13 @@ from pathlib import Path
 
 import pytest
 
+from cryptography.hazmat.primitives.asymmetric import ec
+
 from eliczydlo.__main__ import main
 from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.faktury import kartoteka as fak_kartoteka
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
@@ -98,6 +101,11 @@ def _szablon(conn, **nadpisania):
         co_ile_miesiecy=1,
         dzien_wystawienia=5,
         od=date(2026, 1, 5),
+        # Znaczniki usługi nie mają wartości domyślnych w usłudze, więc test podaje je wprost.
+        tp=False,
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=False,
+        usluga_okresowa=False,
     )
     parametry.update(nadpisania)
     return uslugi_kartoteka.dodaj_szablon(conn, kontekst=kontekst_testowy("szablon"), **parametry)
@@ -189,14 +197,16 @@ def test_uzywcie_pozycji_z_kartoteki_to_migawka_ceny(conn):
 
     wiersz = fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")
 
+    # Cena idzie w formacie formularza z przecinkiem: str(Decimal("50.00")) = "50.00", po zamianie kropki na przecinek "50,00".
     assert wiersz == {
         "nazwa": "Hosting", "ilosc": "3", "jm": "mies",
-        "cena_netto": "50.00", "stawka_vat": "23", "zalacznik_15": False,
+        "cena_netto": "50,00", "stawka_vat": "23", "zalacznik_15": False,
     }
     # Nowe odczytanie bierze cenę z kartoteki. Migawkę w szablonie i w planie sprawdza
     # `test_szablon_z_kartoteki_wozi_cene_z_chwili_zapisu`.
     uslugi_kartoteka.ustaw_cene(conn, pozycja_id, "99.00", kontekst=kontekst_testowy("cena"))
-    assert fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")["cena_netto"] == "99.00"
+    # 99.00 zapisane jako 99,00 (przecinek, jak w formularzu): str(Decimal("99.00")) = "99.00" -> "99,00".
+    assert fak_kartoteka.wiersz_pozycji_z_kartoteki(conn, pozycja_id, "3")["cena_netto"] == "99,00"
 
     uslugi_kartoteka.zmien_stan_pozycji(
         conn, pozycja_id, aktywna=False, kontekst=kontekst_testowy("stan")
@@ -261,11 +271,11 @@ def test_szablon_pozycje_wymagaja_ksztaltu_formularza(conn):
     assert [w["cena_netto"] for w in szablon.pozycje] == ["3000.00", "150,00"]
 
 
-@pytest.mark.parametrize("stawka", ["np I", "0 WDT"])
-def test_szablon_odmawia_stawki_z_pytaniem_ktorego_szablon_nie_niesie(conn, stawka):
-    """np I pyta, czy nabywca rozlicza podatek, a 0 WDT, czy wystawiający jest pośrednikiem. Szablon nie
-    ma na to pól, więc plan z niego odmówiłby przy każdym terminie. Odmowa przy zapisie szablonu, bez zapisu.
-    Bez poprawki szablon z tą stawką przechodzi i zapisuje się."""
+@pytest.mark.parametrize("stawka", ["0 WDT", "0 EX", "np I", "np II"])
+def test_szablon_odmawia_wszystkich_stawek_zagranicznych(conn, stawka):
+    """Plan z szablonu idzie zawsze do nabywcy z Polski (NIP), a stawka zagraniczna wymaga nabywcy spoza kraju,
+    więc każdy taki plan odmówiłby przy zatwierdzeniu. Odmowa przy zapisie szablonu, bez zapisu. Bez poprawki
+    szablon z `0 EX` albo `np II` przechodzi i zapisuje się."""
     with pytest.raises(ValueError, match="Pozycja 2 szablonu: stawka"):
         _szablon(conn, pozycje=(_wiersz(), _wiersz(nazwa="Eksport", stawka=stawka)))
     assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 0
@@ -806,6 +816,58 @@ def test_plan_kpir_z_przychodem_po_zakonczeniu_odmawia_przed_numerem(tmp_path, c
         tmp_path,
         dzialalnosc={"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 9, 30)},
     )
+    with pytest.raises(KpirError) as blad:
+        uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1), okresowa=False
+        )
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+
+
+def _zapisz_ryczalt(conn: sqlite3.Connection, *, od: date) -> None:
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+
+def test_plan_ryczaltowca_bez_remanentu_nie_odmawia_przed_numerem(tmp_path, conn):
+    """Ryczałt nie prowadzi KPiR, więc brak remanentu początkowego 2027 nie blokuje planu: przychód idzie do
+    ewidencji ryczałtu. Ten sam plan bez profilu ryczałtu odmawia `kpir.remanent_wymagany`, więc o odmowie
+    decyduje forma, a nie stan remanentu. Bez poprawki plan ryczałtowca odmawiał przed numerem."""
+    from eliczydlo.bledy import KpirError
+
+    cfg = _cfg(tmp_path)
+    data = date(2027, 3, 10)
+    with pytest.raises(KpirError) as blad:
+        uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+            cfg, conn, data_sprzedazy=data, data_wystawienia=data, okresowa=False
+        )
+    assert blad.value.kod == "kpir.remanent_wymagany"
+
+    _zapisz_ryczalt(conn, od=date(2026, 1, 1))
+    uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+        cfg, conn, data_sprzedazy=data, data_wystawienia=data, okresowa=False
+    )
+
+
+def test_plan_ryczaltowca_po_zakonczeniu_odmawia_przed_numerem(tmp_path, conn):
+    """Bramka końca działalności obowiązuje też ryczałtowca: przychód 1.10.2027 po zakończeniu 30.09.2027
+    odmawia `kpir.po_zakonczeniu`, mimo że dla ryczałtu remanent i miesiąc KPiR nie są sprawdzane."""
+    from eliczydlo.bledy import KpirError
+
+    cfg = _cfg(
+        tmp_path,
+        dzialalnosc={"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 9, 30)},
+    )
+    _zapisz_ryczalt(conn, od=date(2026, 1, 1))
     with pytest.raises(KpirError) as blad:
         uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
             cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1), okresowa=False
@@ -1395,6 +1457,49 @@ def test_awaria_przed_wysylka_cofa_plan_do_czekajacego(repo, capsys, monkeypatch
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiona"
 
 
+def test_wystaw_z_planu_drukuje_kazde_ostrzezenie_dokladnie_raz(repo, capsys, monkeypatch):
+    """Wydruk `faktury wystaw-z-planu` ma komplet ostrzeżeń z wystawienia (biała lista, sekrety, VAT UE, termin,
+    limit zwolnienia, plik UPO), tak jak `faktury wystaw`, i każde tylko raz. Wynik usługi to atrapa z jedną treścią
+    na ostrzeżenie: sprawdzamy wydruk, a nie wystawienie."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    _baza_do_wystawienia(repo, capsys)
+    assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
+    capsys.readouterr()
+    wystawienie = SimpleNamespace(
+        numer="FV/2026/2",
+        status="wystawiona",
+        nr_ksef=None,
+        faktura_id=0,
+        sciezka_upo=None,
+        ostrzezenia_bialej_listy=("BIALA-LISTA-1",),
+        ostrzezenia_bezpieczenstwa=("SEKRET-1",),
+        ostrzezenia_vat_ue=("VATUE-1",),
+        ostrzezenia_terminu=("TERMIN-1",),
+        ostrzezenia_limitu_vat=("LIMIT-1",),
+        ostrzezenie_pliku_upo="UPO-1",
+    )
+    wynik = SimpleNamespace(
+        wystawienie=wystawienie,
+        sciezka_pdf=None,
+        odmowa_kpir=None,
+        nie_dokonczono=None,
+        dekret_id=None,
+        rejestr_vat_id=None,
+        rozrachunek_id=None,
+    )
+    monkeypatch.setattr(klienci_polecenia, "wystaw_fakture_z_planu", lambda *_a, **_k: wynik)
+
+    _uruchom(
+        repo, "faktury", "wystaw-z-planu", "--plan", "1", "--data-wystawienia", "2026-07-01", "--tryb", "offline",
+    )
+    wyjscie = capsys.readouterr().out
+    for tekst in ("BIALA-LISTA-1", "SEKRET-1", "VATUE-1", "TERMIN-1", "LIMIT-1", "UPO-1"):
+        assert wyjscie.count(tekst) == 1, tekst
+
+
 def _wznow(repo: Path, plan_id: int = 1) -> int:
     return _uruchom(repo, "faktury", "plan", "wznow", "--id", str(plan_id))
 
@@ -1495,6 +1600,14 @@ def test_wznow_offline_domyka_ksiegi_bez_wysylki(repo, capsys, monkeypatch):
     assert _zapytaj(repo, "SELECT status FROM plan_faktury")[0]["status"] == "wystawiana"
     monkeypatch.undo()
     _postarz_plan(repo)
+    # PDF offline bez numeru KSeF wymaga certyfikatu KOD II (`pdf_bez_kodu_ii`). Scena go wczytuje przed
+    # wznowieniem, więc domknięcie kończy się PDF-em, a nie odmową. Przed wystawieniem certyfikatu nie było.
+    monkeypatch.setattr(
+        uslugi_faktury, "wczytaj_certyfikat_offline_ksef",
+        lambda _cfg, _srodowisko: CertyfikatOffline(
+            klucz=ec.generate_private_key(ec.SECP256R1()), numer_seryjny="5EF1A2B3"
+        ),
+    )
 
     wyslano: list[object] = []
     monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", lambda *a, **k: wyslano.append(a))
@@ -1731,8 +1844,9 @@ def test_wznow_wyslana_z_numerem_z_sesji_domyka_bez_wysylki(repo, capsys, monkey
     _mock_metadanych(monkeypatch, [])
     polaczenie = sqlite3.connect(repo / "dane" / "k.db")
     try:
-        # Próba zamknięta (nie otwarta): wznowienie nie rozstrzyga, tylko czyta numer z sesji.
-        polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'blad'")
+        # Próba zamknięta jako `wyslana` (tak zostawia wysyłkę faktura w stanie `wyslana`): wznowienie nie rozstrzyga,
+        # tylko czyta numer z sesji, a środowisko PDF-u bierze z tej próby.
+        polaczenie.execute("UPDATE proba_wysylki_ksef SET zakonczono_ts = rozpoczeto_ts, wynik = 'wyslana'")
         polaczenie.execute("UPDATE faktura_sprzedazy SET status = 'wyslana', ksef_session_ref = 'SESJA-TESTOWA' WHERE numer = 'FV/2026/2'")
         polaczenie.commit()
     finally:
@@ -2169,6 +2283,49 @@ def test_inny_plan_nie_przejmuje_szkicu_planu_w_wystawianiu(spolka):
     assert conn.execute(
         "SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
     ).fetchone()[0] == "robocza"
+
+
+def test_wznow_planu_spolki_zostaje_wystawiana_gdy_dekretacja_nie_jest_pelna(spolka, monkeypatch):
+    """Dekretacja faktury offline przeszła, ale eksport po zapisie nie. Wynik `dokoncz_dekretacje` niesie
+    `nie_dokonczono`, więc wznowienie zostawia plan `wystawiana` z treścią zastrzeżenia, jak tor KPiR.
+    Bez poprawki polecenie zapisywało `wystawiona` i zdanie o domkniętych księgach, a błąd eksportu nie
+    trafiał do użytkownika."""
+    from types import SimpleNamespace
+
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+
+    cfg, conn = spolka
+    data = date(2027, 3, 10)
+    faktura_id = _faktura_spolki_bez_ksiegowania(conn, data=data)
+    plan_id = _plan_spolki(conn, data=data)
+    conn.execute(
+        "UPDATE plan_faktury SET status = 'wystawiana', faktura_id = ?, "
+        "numer = 'FV/2027/1', zaktualizowano_ts = '2026-12-08T07:00:00Z' "
+        "WHERE id = ?",
+        (faktura_id, plan_id),
+    )
+    conn.commit()
+    wywolania: list[object] = []
+
+    def dokoncz_z_zastrzezeniem(cfg_, conn_, faktura_id_, *, kontekst, termin):
+        wywolania.append(termin)
+        return SimpleNamespace(nie_dokonczono="Eksport audytowy nie przeszedł: test.")
+
+    monkeypatch.setattr(uslugi_ksiegi_dokumenty, "dokoncz_dekretacje", dokoncz_z_zastrzezeniem)
+
+    wynik = polecenia.wznow_plan_faktury(
+        cfg, conn, plan_id, kontekst=kontekst_testowy("wznowienie planu spółki z niepełnym zapisem")
+    )
+
+    assert wywolania, "dekretacja nie została wywołana"
+    assert wynik.stan == "wystawiana"
+    assert "jest wystawiona offline" in wynik.opis
+    assert "zapis nie jest pełny" in wynik.opis
+    assert "Eksport audytowy nie przeszedł: test." in wynik.opis
+    assert conn.execute(
+        "SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)
+    ).fetchone()[0] == "wystawiana"
 
 
 def test_wznow_planu_spolki_w_zamknietym_okresie_podaje_odmowe_bez_terminu(spolka):

@@ -29,11 +29,21 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.kpir import zamkniecie_roku
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladka_roczna, wplaty
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    oznacz_podmiot,
+    oznacz_profil_vat,
+    zasiej_pit11_bez_wyplat,
+    zasiej_zbieg_tytulow,
+)
+from tests.test_uslugi_ryczalt import _dodaj
 
 ROK = 2026
 #: Rok bez modułu stawek (`podatki/stawki_2026.py` i `stawki_2027.py`
@@ -51,7 +61,10 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1)) -> Konfiguracja:
+def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1), data_zakonczenia: date | None = None) -> Konfiguracja:
+    dzialalnosc = {"data_rozpoczecia": data_rozpoczecia}
+    if data_zakonczenia is not None:
+        dzialalnosc["data_zakonczenia"] = data_zakonczenia
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
@@ -59,7 +72,7 @@ def _cfg(tmp_path, *, data_rozpoczecia: date = date(ROK, 1, 1)) -> Konfiguracja:
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
-            "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia},
+            "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "baza_danych": "test.db"},
             "ksef": {"srodowisko_domyslne": "test"},
             "podatki": {},
@@ -297,6 +310,30 @@ def test_dane_rok_pusty_daje_szesc_pozycji_wymaga_uzupelnienia(tmp_path, conn):
     assert dane.brama != ""
 
 
+def test_rok_na_ryczalcie_bez_kpir_nie_jest_pusty_i_ma_pozycje_pit28(tmp_path, conn):
+    """Rok w całości na ryczałcie nie ma wpisów KPiR, a przychód jest w ewidencji ryczałtu. Przed poprawką
+    ekran mówił „nie ma żadnych wpisów w księdze” i pierwsza pozycja nazywała się PIT-36L, którego silnik odmawia
+    dla ryczałtu. Przychód 10 000 zł w marcu 2026 (ewidencja ryczałtu, punkt 2b, 12 %)."""
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(ROK, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    cfg = _cfg(tmp_path)
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(ROK, 3, 1))
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
+
+    assert dane.pusty is False
+    assert dane.pozycje[0].nazwa == uslugi_podatki.POZYCJA_PIT28
+
+
 def test_dane_rok_przed_rozpoczeciem_dzialalnosci_jest_poza_zakresem(tmp_path, conn):
     """Stan 4 ekranu — „pusty po filtrze”, osobne zdanie od stanu 3."""
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
@@ -339,7 +376,7 @@ def test_dane_rok_z_wpisami_ma_bramke_z_powodem_i_brakujace_elementy(tmp_path, c
 
     tytuly = [element.tytul for element in dane.brakujace]
     assert uslugi_podatki.POZYCJA_REMANENT_KONCOWY in tytuly
-    assert "Dokumenty grudniowe" in tytuly
+    assert "Dokumenty za grudzień 2026" in tytuly
     etykiety = [element.etykieta_akcji for element in dane.brakujace]
     assert "Dodaj remanent końcowy" in etykiety
 
@@ -469,8 +506,10 @@ def test_dochod_bez_obu_remanentow_jest_pusty_a_nie_zerowy(tmp_path, conn):
     )
 
     assert dane.dochod == ""
-    assert dane.przychody.endswith("zł")
-    assert dane.koszty.endswith("zł")
+    # R171#4: dane testu to przychód 0 zł i jeden koszt 100 zł (netto, profil bez VAT), więc napisy liczymy z głowy.
+    # Zamiana kafli Przychody i Koszty daje inne napisy, więc asercja to wykrywa.
+    assert dane.przychody == "0,00 zł"
+    assert dane.koszty == "100,00 zł"
 
 
 def test_zalaczniki_wchodza_do_modelu_widoku_z_formatem_i_rozmiarem(tmp_path, conn):
@@ -512,6 +551,20 @@ def test_rozmiar_zalacznika_pusty_gdy_pliku_nie_ma_na_dysku(tmp_path, conn):
 
     assert len(dane.zalaczniki) == 1
     assert dane.zalaczniki[0].rozmiar == ""
+
+
+def test_zalacznik_roczny_bez_daty_nie_jest_brakiem_kompletnosci(tmp_path, conn):
+    """Zestawienie dorzucone przyciskiem „Dodaj załącznik” ma rodzaj `inny`, brak daty i brak wpisu w księdze.
+    Nie jest dokumentem leżącym bez zaksięgowania, więc pozycja „Kompletność dokumentów” nie może wisieć na
+    „Wymaga uzupełnienia” z tego powodu. Przed poprawką lista liczyła go jako 1 (cały rejestr)."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    _zarejestruj(conn, _plik(tmp_path, "zestawienie.pdf", b"Z" * 50), data_dokumentu=None)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
+
+    kompletnosc = _pozycja(dane, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert "dokumenty leżące" not in kompletnosc.powod
 
 
 def test_zaplacone_zaliczki_liczy_po_okresie_a_nie_po_dacie_wplaty(conn):
@@ -564,11 +617,16 @@ def test_rok_na_skali_ma_pozycje_pit36_a_nie_pit36l(conn):
     """Lista kontrolna sprawdzała PIT-36L także dla roku na skali, a jego silnik dla formy innej niż
     liniowa rzuca `rok_o_formie_niejednolitej`, więc pozycja nigdy nie była gotowa. Rok w całości na skali
     ma pozycję PIT-36, liczoną silnikiem PIT-36 z tej samej księgi: przy kompletnym roku Gotowe.
-    Przychód 50 000 zł na skali, bez remanentów i odpisów, jest liczbą ręczną z testu podatku."""
+    Przychód 50 000 zł na skali, bez remanentów i odpisów, jest liczbą ręczną z testu podatku.
+
+    Fixtura `conn` zasiewa zbieg tytułów 05 10 (umowa o pracę obok działalności), a przy zbiegu skala wymaga
+    PIT-11 z tej umowy (`podatki.brak_pit11_umowa_o_prace`). Test nie bada zbiegu, więc dokument z zerami z
+    `zasiej_pit11_bez_wyplat` zamyka tę wymaganą część, a odmowa bez PIT-11 zostaje nietknięta."""
     from eliczydlo.core.transakcja import transakcja
     from eliczydlo.podatki import profil as podatki_profil
 
     rok = 2026
+    zasiej_pit11_bez_wyplat(conn, rok=rok)
     with transakcja(conn):
         podatki_profil.zapisz(
             conn,
@@ -604,3 +662,92 @@ def test_rok_na_skali_ma_pozycje_pit36_a_nie_pit36l(conn):
 
     assert pozycja.nazwa == "PIT-36"
     assert pozycja.status == uslugi_podatki.STATUS_GOTOWE, pozycja.powod
+
+
+def test_kafle_przychodow_kosztow_i_dochodu_maja_wlasne_kwoty(tmp_path, conn):
+    """R171#4: przychód i koszt o różnych kwotach. Ręcznie: przychód netto 250,00 zł (kol. 9, luty, profil bez VAT),
+    koszt 100,00 zł (zakup w styczniu z `_rok_z_wpisami`), remanenty po 0 zł, więc dochód 250,00 − 100,00 = 150,00 zł.
+    Zamiana kafli Przychody i Koszty, dochód liczony od złego pola albo kafel z innym rokiem dają inne napisy."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    _rok_z_wpisami(conn, ROK)
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=ROK,
+        miesiac=f"{ROK}-02",
+        data_zdarzenia=date(ROK, 2, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Usługa",
+        kwota_netto=Decimal("250.00"),
+        nip_pracodawcow=[],
+    )
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
+
+    assert dane.przychody == "250,00 zł"
+    assert dane.koszty == "100,00 zł"
+    assert dane.dochod == "150,00 zł"
+
+
+def test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla(tmp_path):
+    """R204#2: rok zamyka się po 31.12, ale działalność zakończona 30.06.2026 zamyka go wcześniej (remanent końcowy
+    jest na dzień zakończenia). Ręcznie: 01.07.2026 po zakończeniu rok nie trwa; 29.06.2026 przed zakończeniem trwa;
+    bez daty zakończenia 01.07.2026 trwa; 01.01.2027 po końcu roku nie trwa."""
+    zakonczona = _cfg(tmp_path, data_zakonczenia=date(ROK, 6, 30))
+    bez_zakonczenia = _cfg(tmp_path)
+    assert uslugi_kpir.powod_trwania_roku(zakonczona, ROK, dzis=date(ROK, 7, 1)) == ""
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(zakonczona, ROK, dzis=date(ROK, 6, 29))
+    assert "jeszcze trwa" in uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK, 7, 1))
+    assert uslugi_kpir.powod_trwania_roku(bez_zakonczenia, ROK, dzis=date(ROK + 1, 1, 1)) == ""
+
+
+def test_rozliczenie_konczy_sie_z_miesiacem_zakonczenia_dzialalnosci(tmp_path, conn):
+    """Uwaga 24: działalność zakończona 30.06.2026 ma rozliczenie czekające na domknięcie czerwca, a nie grudnia.
+    Ręcznie: 1.07.2026 rok już nie trwa, więc brama pyta o czerwiec 2026 i nie wspomina grudnia; karta brakujących
+    elementów ma „Dokumenty za czerwiec 2026”. Przed zakończeniem (29.06) kompletność jest niedostępna do
+    zakończenia działalności 30.06, a nie do końca roku."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path, data_zakonczenia=date(ROK, 6, 30))
+    _rok_z_wpisami(conn, ROK)
+
+    po_zakonczeniu = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 7, 1))
+
+    assert "czerwiec 2026" in po_zakonczeniu.brama
+    assert "grudzień" not in po_zakonczeniu.brama
+    assert "Dokumenty za czerwiec 2026" in [element.tytul for element in po_zakonczeniu.brakujace]
+
+    przed_zakonczeniem = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 6, 29))
+    kompletnosc = _pozycja(przed_zakonczeniem, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert kompletnosc.status == uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
+    assert "zakończeniu działalności 2026-06-30" in kompletnosc.powod
+
+
+def test_zakonczenie_w_trakcie_roku_chce_spisu_z_dnia_zakonczenia_nie_remanentu_grudnia(tmp_path, conn):
+    """Uwagi A3 i 16 recenzji W53. Działalność zakończona 30.06.2026 bez spisu: pozycja remanentu i karta „Brakujące
+    elementy” muszą wskazywać spis na 30.06.2026 (`dzialalnosc spis`), a nie remanent na 31.12, którego program odmawia.
+    W dniu zakończenia (30.06) kompletność jest już dostępna, a dzień wcześniej (29.06) jeszcze nie."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path, data_zakonczenia=date(ROK, 6, 30))
+    _rok_z_wpisami(conn, ROK)
+
+    dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 7, 1))
+
+    remanent = _pozycja(dane, uslugi_podatki.POZYCJA_REMANENT_KONCOWY)
+    assert remanent.status == uslugi_podatki.STATUS_WYMAGA_UZUPELNIENIA
+    assert remanent.powod == (
+        "Nie dodano spisu z natury na dzień zakończenia działalności 30.06.2026 (`dzialalnosc spis`)."
+    )
+    brakujace = [e.opis for e in dane.brakujace if e.tytul == uslugi_podatki.POZYCJA_REMANENT_KONCOWY]
+    assert brakujace == [remanent.powod]
+    assert "31.12" not in remanent.powod
+
+    w_dniu_zakonczenia = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 6, 30))
+    kompletnosc = _pozycja(w_dniu_zakonczenia, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert kompletnosc.status != uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU
+
+    przed_zakonczeniem = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(ROK, 6, 29))
+    kompletnosc = _pozycja(przed_zakonczeniem, uslugi_podatki.POZYCJA_KOMPLETNOSC_DOKUMENTOW)
+    assert kompletnosc.status == uslugi_podatki.STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU

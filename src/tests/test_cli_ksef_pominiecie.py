@@ -139,8 +139,21 @@ def test_ksiegowanie_pominietej_konczy_sie_bledem_a_nie_tracebackiem(repo, capsy
     _uruchom(repo, "ksef", "pomin", "--faktura-id", "1", "--powod", "wydatek prywatny")
     capsys.readouterr()
 
+    # Kolumna i odliczenie są podane, więc odmowa idzie z pominięcia, a nie z braku wyboru (ten brak
+    # program zgłasza osobno, zanim sięgnie do bazy).
     kod = _uruchom(
-        repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", _OKRES
+        repo,
+        "kpir",
+        "zaksieguj",
+        "zakup",
+        "--faktura-id",
+        "1",
+        "--miesiac",
+        _OKRES,
+        "--kolumna",
+        "15",
+        "--odliczenie",
+        "pelne",
     )
     wyjscie = capsys.readouterr().out
     assert kod == 1

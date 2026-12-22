@@ -14,10 +14,13 @@ brak zamieniał zabezpieczenie w ślepy zaułek albo w duplikat:
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from pathlib import Path
 
 import httpx
 import pytest
@@ -34,7 +37,7 @@ from eliczydlo.ksef import ponawianie
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _NASZ_NIP = "1122003017"
-_KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-11"
+_KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-A1"
 
 class _SesjaMock:
     """Namiastka `ksef.auth.SesjaKSeF` — testy sprawdzają rozstrzyganie,
@@ -84,6 +87,7 @@ def cfg(tmp_path) -> Konfiguracja:
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
             "sciezki": {
                 "biezace": "biezace",
+                "eksport": "eksport",
                 # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
             },
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
@@ -183,6 +187,13 @@ def _przerwij_wysylke_online(cfg, conn, monkeypatch) -> int:
     assert proba is not None
     return int(proba["id"])
 
+def _skrot_faktury(conn: sqlite3.Connection) -> str:
+    """Skrót SHA-256 (base64) bajtów naszego XML faktury FV/2026/1, czyli to, co KSeF podaje jako `invoiceHash`
+    w metadanych dla naszego dokumentu. Liczony z pliku na dysku, nie wpisany z głowy."""
+    sciezka = conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE numer = 'FV/2026/1'").fetchone()[0]
+    return base64.b64encode(hashlib.sha256(Path(sciezka).read_bytes()).digest()).decode("ascii")
+
+
 def _cofnij_probe(conn: sqlite3.Connection, proba_id: int, godzin: int) -> None:
     """Cofa `rozpoczeto_ts` o podaną liczbę godzin — próba przestaje być
     świeża i wychodzi z karencji chroniącej przed przedwczesnym werdyktem
@@ -205,7 +216,7 @@ def test_doszla_zamyka_probe_i_uzupelnia_numer_bez_ponownej_wysylki(
             {
                 "invoiceNumber": "FV/2026/1",
                 "ksefNumber": _KSEF_NUMBER,
-                "seller": {"nip": _NASZ_NIP},
+                "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
             }
         ]
     ) as klient:
@@ -262,7 +273,7 @@ def test_rozstrzygnij_niesie_ostrzezenie_bezpieczenstwa_z_sesji(cfg, conn, monke
             {
                 "invoiceNumber": "FV/2026/1",
                 "ksefNumber": _KSEF_NUMBER,
-                "seller": {"nip": _NASZ_NIP},
+                "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
             }
         ]
     ) as klient:
@@ -591,6 +602,29 @@ def test_zamknietej_proby_nie_da_sie_rozstrzygnac_drugi_raz(cfg, conn, monkeypat
             potwierdzono=True,
         )
 
+def test_recznie_nie_doszla_z_numerem_ksef_jest_odmowa(cfg, conn, monkeypatch):
+    """C159#6: `--nie-doszla --nr-ksef X` to sprzeczne dane. Przed poprawką numer był cicho pomijany, próba
+    zamykała się jako „nie doszła” i ponowna wysyłka dawała drugą fakturę w KSeF. Teraz odmowa i próba
+    zostaje otwarta. Kwota nie dotyczy."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+
+    with pytest.raises(ksef_rozstrzygnij.KsefError, match="NIE doszła"):
+        ksef_rozstrzygnij.rozstrzygnij_recznie(
+            conn,
+            proba_id,
+            doszla=False,
+            nr_ksef=_KSEF_NUMBER,
+            uzasadnienie="Sprawdziłem w aplikacji KSeF.",
+            potwierdzono=True,
+        )
+
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute(
+        "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is None
+
+
 def test_przerwana_dosylka_nie_wysyla_faktury_drugi_raz(cfg, conn, monkeypatch):
     """Usterka, przez którą zabezpieczenie z migracji 0014 nie działało na
     ścieżce offline24: dosyłka wstawiała nowy wiersz próby i wysyłała, nie
@@ -697,12 +731,12 @@ def test_wiele_dopasowan_w_ksef_daje_nierozstrzygniete(cfg, conn, monkeypatch):
             {
                 "invoiceNumber": "FV/2026/1",
                 "ksefNumber": "KSEF-DUP-1",
-                "seller": {"nip": _NASZ_NIP},
+                "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
             },
             {
                 "invoiceNumber": "FV/2026/1",
                 "ksefNumber": "KSEF-DUP-2",
-                "seller": {"nip": _NASZ_NIP},
+                "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
             },
         ]
     ) as klient:
@@ -748,7 +782,7 @@ def test_zapytaj_o_nasze_faktury_scala_wyniki_z_wielu_stron(cfg, conn, monkeypat
                             {
                                 "invoiceNumber": "FV/INNA/1",
                                 "ksefNumber": "KSEF-INNA",
-                                "seller": {"nip": _NASZ_NIP},
+                                "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
                             }
                         ],
                         "hasMore": True,
@@ -761,7 +795,7 @@ def test_zapytaj_o_nasze_faktury_scala_wyniki_z_wielu_stron(cfg, conn, monkeypat
                         {
                             "invoiceNumber": "FV/2026/1",
                             "ksefNumber": _KSEF_NUMBER,
-                            "seller": {"nip": _NASZ_NIP},
+                            "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
                         }
                     ],
                     "hasMore": False,
@@ -798,7 +832,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
         conn,
         proba_a,
         doszla=True,
-        nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0A",
+        nr_ksef="1122003017-20260701-0A1B2C3D4E5F-BD",
         uzasadnienie="Sprawdziłem w aplikacji KSeF, zakładka Wystawione.",
         potwierdzono=True,
     )
@@ -821,7 +855,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
             conn,
             proba_b,
             doszla=True,
-            nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0B",
+            nr_ksef="1122003017-20260701-0A1B2C3D4E60-C7",
             uzasadnienie="Sprawdziłem w aplikacji KSeF, inny numer widoczny.",
             potwierdzono=True,
         )
@@ -835,7 +869,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
     faktura = conn.execute(
         "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()
-    assert faktura["nr_ksef"] == "1111111111-20260701-0A1B2C-3D4E5F-0A"
+    assert faktura["nr_ksef"] == "1122003017-20260701-0A1B2C3D4E5F-BD"
 
 def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
     cfg, conn, monkeypatch
@@ -855,7 +889,7 @@ def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
         conn,
         proba_a,
         doszla=True,
-        nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0A",
+        nr_ksef="1122003017-20260701-0A1B2C3D4E5F-BD",
         uzasadnienie="Sprawdziłem w aplikacji KSeF.",
         potwierdzono=True,
     )
@@ -871,7 +905,7 @@ def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
         conn,
         proba_b,
         doszla=True,
-        nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0A",
+        nr_ksef="1122003017-20260701-0A1B2C3D4E5F-BD",
         uzasadnienie="Sprawdziłem jeszcze raz, ten sam numer.",
         potwierdzono=True,
     )
@@ -1034,7 +1068,7 @@ def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, 
             {
                 "invoiceNumber": "FV/2026/1",
                 "ksefNumber": _KSEF_NUMBER,
-                "seller": {"nip": _NASZ_NIP},
+                "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
             }
         ]
     ) as klient:
@@ -1044,6 +1078,44 @@ def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, 
     assert wynik.kpir.brak_wpisu_kpir is True
     assert wynik.kpir.uzupelniono_teraz is False
     assert uslugi_ksef.otwarte_proby(conn) == []
+
+def test_rozstrzygniecie_doszlej_faktury_ryczaltowca_nie_alarmuje_brakiem_kpir(cfg, conn, monkeypatch, kontekst):
+    """Faktura podatnika na ryczałcie, która doszła po przerwanej wysyłce, nie ma wpisu KPiR z założenia: ryczałt KPiR
+    nie prowadzi, a przychód idzie do ewidencji. Ta sama faktura na skali dostaje `brak_wpisu_kpir=True`, bo
+    `niezaksiegowane` ja zgłasza. Przed poprawką ryczałtowiec dostawał zdanie „NIE MA w KPiR”, a
+    `dokoncz-ksiegowanie` i tak odmawiałoby, bo nie ma czego dokończyć."""
+    from eliczydlo.podatki import profil as podatki_profil
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+    from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
+
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+    with _klient_metadanych(
+        [
+            {
+                "invoiceNumber": "FV/2026/1",
+                "ksefNumber": _KSEF_NUMBER,
+                "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
+            }
+        ]
+    ) as klient:
+        wynik = uslugi_ksef.rozstrzygnij_probe(cfg, conn, proba_id, http=klient, kontekst=kontekst)
+
+    assert wynik.rozstrzygniecie.wynik == "doszla"
+    assert wynik.kpir.brak_wpisu_kpir is False
+    assert wynik.kpir.brak_dekretu is False
+    assert opis_ksiegi_po_doszlej(wynik.kpir) == ""
+
 
 def test_opis_ksiegi_po_doszlej_mowi_co_zostalo_w_ksiedze():
     """Okno i strona dostają ten sam opis stanu księgi po „doszła”.
@@ -1083,7 +1155,7 @@ def test_rozstrzygniecie_doszlej_faktury_w_spolce_wskazuje_brak_dekretu(cfg, con
             {
                 "invoiceNumber": "FV/2026/1",
                 "ksefNumber": _KSEF_NUMBER,
-                "seller": {"nip": _NASZ_NIP},
+                "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
             }
         ]
     ) as klient:
@@ -1168,7 +1240,7 @@ def test_automatyczny_wynik_nie_nadpisuje_recznie_zamknietej_proby(cfg, conn, mo
                     {
                         "invoiceNumber": "FV/2026/1",
                         "ksefNumber": numer_automatyczny,
-                        "seller": {"nip": _NASZ_NIP},
+                        "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
                     }
                 ],
                 "hasMore": False,
@@ -1206,7 +1278,7 @@ def test_trafienie_bez_numeru_ksef_zostaje_nierozstrzygniete(cfg, conn, monkeypa
         [
             {
                 "invoiceNumber": "FV/2026/1",
-                "seller": {"nip": _NASZ_NIP},
+                "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
             }
         ]
     ) as klient:
@@ -1225,6 +1297,62 @@ def test_trafienie_bez_numeru_ksef_zostaje_nierozstrzygniete(cfg, conn, monkeypa
     ).fetchone()
     assert faktura["nr_ksef"] is None
     assert faktura["status"] != "przyjeta"
+
+
+def test_ten_sam_numer_z_innym_skrotem_zostaje_nierozstrzygniety(cfg, conn, monkeypatch):
+    """Ten sam numer FV/2026/1 w KSeF, ale skrót dokumentu z metadanych nie zgadza się ze skrótem naszego XML:
+    to cudza faktura o tym samym numerze. Program jej nie uznaje, próba zostaje otwarta, a numer KSeF trafia
+    do ręcznego sprawdzenia. Liczby: skrót obcych bajtów, numer KSeF CUDZY-0001, bez zapisów w próbie i fakturze."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    obcy_skrot = base64.b64encode(hashlib.sha256(b"inny XML, nie nasza faktura").digest()).decode("ascii")
+
+    with _klient_metadanych(
+        [
+            {
+                "invoiceNumber": "FV/2026/1",
+                "ksefNumber": "CUDZY-0001",
+                "seller": {"nip": _NASZ_NIP},
+                "invoiceHash": obcy_skrot,
+            }
+        ]
+    ) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    assert wynik.wynik == "nierozstrzygniete"
+    assert "CUDZY-0001" in wynik.powod
+    assert "nie zgadza się" in wynik.powod
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute(
+        "SELECT zakonczono_ts, nr_ksef FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is None
+    assert proba["nr_ksef"] is None
+    faktura = conn.execute(
+        "SELECT status, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (wynik.faktura_id,)
+    ).fetchone()
+    assert faktura["status"] != "przyjeta"
+    assert faktura["nr_ksef"] is None
+
+
+def test_brak_skrotu_w_metadanych_zostaje_nierozstrzygniety(cfg, conn, monkeypatch):
+    """Metadane bez pola `invoiceHash` (odpowiedź spoza schematu KSeF): program nie uznaje
+    faktury za naszą. Wynik nierozstrzygnięty niesie numer KSeF do ręcznego sprawdzenia."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+
+    with _klient_metadanych(
+        [{"invoiceNumber": "FV/2026/1", "ksefNumber": _KSEF_NUMBER, "seller": {"nip": _NASZ_NIP}}]
+    ) as klient:
+        wynik = ksef_rozstrzygnij.rozstrzygnij(cfg, conn, proba_id, http=klient)
+
+    assert wynik.wynik == "nierozstrzygniete"
+    assert _KSEF_NUMBER in wynik.powod
+    assert "invoiceHash" in wynik.powod
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute(
+        "SELECT zakonczono_ts, nr_ksef FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is None
+    assert proba["nr_ksef"] is None
 
 
 @pytest.mark.parametrize("sposob", ["automatycznie", "recznie"])
@@ -1265,7 +1393,7 @@ def test_wpis_kpir_bez_kolumny_3_dostaje_numer_ksef(cfg, conn, monkeypatch, kont
                 {
                     "invoiceNumber": "FV/2026/1",
                     "ksefNumber": _KSEF_NUMBER,
-                    "seller": {"nip": _NASZ_NIP},
+                    "seller": {"nip": _NASZ_NIP}, "invoiceHash": _skrot_faktury(conn),
                 }
             ]
         ) as klient:
@@ -1288,3 +1416,49 @@ def test_wpis_kpir_bez_kolumny_3_dostaje_numer_ksef(cfg, conn, monkeypatch, kont
     assert wynik.kpir.brak_wpisu_kpir is False
     assert wynik.kpir.uzupelniono_teraz is True
     assert conn.execute(kolumna_3, (faktura_id,)).fetchone()[0] == _KSEF_NUMBER
+
+
+def test_suma_kontrolna_zgadza_sie_z_przykladem_z_dokumentacji_mf():
+    """Przykład z dokumentacji MF (faktury/numer-ksef.md): CRC-8 części danych to AF i numer jest poprawny dla NIP-u
+    sprzedawcy. Test sprawdza algorytm na cudzym, niezależnym przykładzie, nie na wartościach z tej funkcji."""
+    from eliczydlo.ksef.numer import blad_numeru_ksef, suma_kontrolna_ksef
+
+    assert suma_kontrolna_ksef("5265877635-20250826-0100001AF629") == "AF"
+    assert blad_numeru_ksef("5265877635-20250826-0100001AF629-AF", "5265877635") is None
+
+
+def test_numer_ksef_ze_zla_suma_obcym_nipem_albo_skrocony_jest_odmowa():
+    """Suma `BE` to ostatnia cyfra po `BD` (suma dla 1122003017-20260701-0A1B2C3D4E5F). Numer z NIP-em 1111111111 ma
+    poprawną sumę `D2`, więc odmawia wyłącznie przez NIP. Wersja z myślnikiem w środku ma 36 znaków."""
+    from eliczydlo.ksef.numer import blad_numeru_ksef
+
+    assert blad_numeru_ksef("1122003017-20260701-0A1B2C3D4E5F-BD", _NASZ_NIP) is None
+    assert "suma kontrolna" in blad_numeru_ksef("1122003017-20260701-0A1B2C3D4E5F-BE", _NASZ_NIP)
+    assert "NIP 1111111111" in blad_numeru_ksef("1111111111-20260701-0A1B2C3D4E5F-D2", _NASZ_NIP)
+    assert "35 znaków" in blad_numeru_ksef("1122003017-20260701-0A1B2C-3D4E5F-BD", _NASZ_NIP)
+
+
+def test_rozstrzygnij_recznie_odmawia_numeru_ze_zla_suma_i_nic_nie_zapisuje(cfg, conn, monkeypatch):
+    proba = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    conn.row_factory = sqlite3.Row
+    faktura_id = conn.execute(
+        "SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba,)
+    ).fetchone()["faktura_id"]
+
+    with pytest.raises(ksef_rozstrzygnij.KsefError, match="suma kontrolna"):
+        ksef_rozstrzygnij.rozstrzygnij_recznie(
+            conn,
+            proba,
+            doszla=True,
+            nr_ksef="1122003017-20260701-0A1B2C3D4E5F-BE",
+            uzasadnienie="Sprawdziłem w aplikacji KSeF.",
+            potwierdzono=True,
+        )
+
+    faktura = conn.execute(
+        "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    assert faktura["nr_ksef"] != "1122003017-20260701-0A1B2C3D4E5F-BE"
+    assert conn.execute(
+        "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba,)
+    ).fetchone()["zakonczono_ts"] is None

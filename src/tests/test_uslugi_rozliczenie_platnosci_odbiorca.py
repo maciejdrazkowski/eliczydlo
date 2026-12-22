@@ -23,12 +23,15 @@ Trzy stany `cfg.kod_urzedu_skarbowego`, nie dwa:
 from __future__ import annotations
 
 import sqlite3
+from datetime import date
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import config as core_config, db
+from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import okres_dzialalnosci as uslugi_okres
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import NIP_TESTOWY, oznacz_profil_vat, zasiej_zbieg_tytulow
 
@@ -36,7 +39,11 @@ OKRES = "2026-08"
 
 
 def _cfg_conn(
-    tmp_path: Path, *, kod_urzedu_skarbowego: str | None, z_profilem: bool = True
+    tmp_path: Path,
+    *,
+    kod_urzedu_skarbowego: str | None,
+    z_profilem: bool = True,
+    data_zakonczenia: str | None = None,
 ) -> tuple[core_config.Konfiguracja, sqlite3.Connection]:
     """Ta sama konstrukcja co `test_uslugi_rozliczenie_procesy.py::cfg_conn`
     (config.toml prawdziwie wczytany przez `core.config.wczytaj`, nie
@@ -50,12 +57,13 @@ def _cfg_conn(
         if kod_urzedu_skarbowego is not None
         else 'kod_urzedu_skarbowego = ""\n'
     )
+    linia_zakonczenia = f"data_zakonczenia = {data_zakonczenia}\n" if data_zakonczenia is not None else ""
     (tmp_path / "config.toml").write_text(
         f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
-        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\nstatus_vat = 'czynny'\n"
+        f"[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n{linia_zakonczenia}status_vat = 'czynny'\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n'
         f"[jpk]\n{linia_kodu}",
@@ -84,6 +92,25 @@ def test_odbiorca_z_profilu_niesie_nazwe_i_adres(tmp_path: Path):
         assert vat.odbiorca == "Urząd Skarbowy Testowy, ul. Testowa 1, 00-001 Warszawa"
         # Składka idzie do ZUS, nie do urzędu skarbowego — jej nie dotyczy.
         assert skladka.odbiorca == ""
+    finally:
+        conn.close()
+
+
+def test_krok_6_po_zakonczeniu_pit_i_skladka_nie_sa_pozycjami_a_vat_zostaje(tmp_path: Path):
+    """Działalność kończy się 31.07.2026, więc za sierpień nie ma PIT ani składki. Krok 6 nie ma ich pozycji,
+    a zdanie „Nie dotyczy” idzie do informacji. VAT zostaje w pozycjach i w sumie. Wcześniej odmowa
+    `dane_zaliczki` przerywała całe `platnosci_miesiaca`."""
+    cfg, conn = _cfg_conn(tmp_path, kod_urzedu_skarbowego="0202", data_zakonczenia="2026-07-31")
+    try:
+        wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES)
+
+        rodzaje = [p.rodzaj for p in wynik.pozycje]
+        assert wplaty.RODZAJ_ZALICZKA_PIT not in rodzaje
+        assert wplaty.RODZAJ_SKLADKA_ZDROWOTNA not in rodzaje
+        assert "vat" in rodzaje
+        assert wynik.informacje[0] == uslugi_okres.tekst_po_zakonczeniu(date(2026, 7, 31), OKRES)
+        vat = next(p for p in wynik.pozycje if p.rodzaj == "vat")
+        assert wynik.razem == vat.kwota
     finally:
         conn.close()
 

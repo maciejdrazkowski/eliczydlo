@@ -488,6 +488,10 @@ def _szablon_w_bazie(baza_ksiegowa: Any) -> int:
         co_ile_miesiecy=1,
         dzien_wystawienia=5,
         od=date(2026, 1, 5),
+        tp=False,
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=False,
+        usluga_okresowa=False,
     )
 
 
@@ -757,19 +761,13 @@ def test_karta_planu_pokazuje_ostrzezenie_9a_przed_potwierdzeniem(klient, csrf_s
     assert 'name="potwierdzam_9a"' in html
 
 
-# --- po zapisie formularz planu dostaje nowy token (C243#2) -------------------
+# --- ten sam formularz planu z innymi danymi to nowy zapis (skrót danych w kluczu operacji) -----
 
 
-def _nowy_token(odpowiedz_html: str, id_pola: str) -> str:
-    """Token z pola odnowy, które odpowiedź wstawia przez hx-swap-oob."""
-    znacznik = f'id="{id_pola}" name="token_operacji" value="'
-    assert znacznik in odpowiedz_html and 'hx-swap-oob="true"' in odpowiedz_html, odpowiedz_html
-    return odpowiedz_html.split(znacznik, 1)[1].split('"', 1)[0]
-
-
-def test_dodanie_pozycji_daje_nowy_token_i_druga_pozycja_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Po dodaniu pozycji formularz dostaje nowy token, więc druga pozycja z innymi danymi jest nowym zapisem.
-    Bez tego drugie dodanie dawało stary wynik pierwszego (`operacje.jednorazowo`)."""
+def test_dodanie_pozycji_druga_pozycja_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Ten sam formularz z tym samym tokenem: druga pozycja z innymi danymi to nowy zapis, a nie wynik pierwszej."""
     pierwsza = klient.post(
         "/faktury-sprzedaz/pozycje/dodaj",
         data={
@@ -783,13 +781,12 @@ def test_dodanie_pozycji_daje_nowy_token_i_druga_pozycja_sie_zapisuje(klient, cs
         },
     )
     assert pierwsza.status_code == 200, pierwsza.text
-    nowy = _nowy_token(pierwsza.text, "tok-pozycja-dodaj")
 
     druga = klient.post(
         "/faktury-sprzedaz/pozycje/dodaj",
         data={
             "csrf": csrf_sesji,
-            "token_operacji": nowy,
+            "token_operacji": TOKEN + "p1",
             "nazwa": "Domena",
             "jm": "rok",
             "cena_netto": "120.00",
@@ -801,52 +798,63 @@ def test_dodanie_pozycji_daje_nowy_token_i_druga_pozycja_sie_zapisuje(klient, cs
     assert liczba(ustawienia, "SELECT count(*) FROM pozycja_kartoteki") == 2
 
 
-def test_zmiana_ceny_daje_nowy_token_i_druga_zmiana_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Po zmianie ceny formularz ceny dostaje nowy token (`tok-cena-<id>`). Ręcznie: cena 50,00 → 60,00 → 70,00 zł netto."""
+def test_zmiana_ceny_druga_zmiana_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Ten sam formularz ceny z innymi danymi to nowy zapis. Ręcznie: cena 50,00 → 60,00 → 70,00 zł netto."""
     identyfikator = _pozycja_na_stronie(klient, csrf_sesji, TOKEN + "c1")
     pierwsza = klient.post(
         f"/faktury-sprzedaz/pozycje/{identyfikator}/cena",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "cena_netto": "60.00"},
     )
     assert pierwsza.status_code == 200, pierwsza.text
-    nowy = _nowy_token(pierwsza.text, f"tok-cena-{identyfikator}")
 
     druga = klient.post(
         f"/faktury-sprzedaz/pozycje/{identyfikator}/cena",
-        data={"csrf": csrf_sesji, "token_operacji": nowy, "cena_netto": "70.00"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "cena_netto": "70.00"},
     )
     assert druga.status_code == 200, druga.text
     assert wiersze(ustawienia, "SELECT cena_netto FROM pozycja_kartoteki WHERE id = ?", (identyfikator,)) == [("70.00",)]
 
 
-def test_dezaktywacja_i_aktywacja_pozycji_maja_kazda_swoj_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Dezaktywacja daje nowy token formularza stanu, więc jego ponowne użycie (aktywacja) jest nowym zapisem."""
+def test_dezaktywacja_i_aktywacja_pozycji_to_dwa_zapisy_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Aktywacja tym samym tokenem to inne dane niż dezaktywacja, więc jest nowym zapisem."""
     identyfikator = _pozycja_na_stronie(klient, csrf_sesji, TOKEN + "s1")
     pierwsza = klient.post(
         f"/faktury-sprzedaz/pozycje/{identyfikator}/stan",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "s2", "aktywna": "0"},
     )
     assert pierwsza.status_code == 200, pierwsza.text
-    nowy = _nowy_token(pierwsza.text, f"tok-stan-{identyfikator}")
 
     druga = klient.post(
         f"/faktury-sprzedaz/pozycje/{identyfikator}/stan",
-        data={"csrf": csrf_sesji, "token_operacji": nowy, "aktywna": "1"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "s2", "aktywna": "1"},
     )
     assert druga.status_code == 200, druga.text
     assert wiersze(ustawienia, "SELECT aktywna FROM pozycja_kartoteki WHERE id = ?", (identyfikator,)) == [(1,)]
 
 
-def test_szablon_daje_nowy_token_i_drugi_szablon_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+def test_szablon_drugi_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     pierwszy = klient.post("/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, TOKEN + "sd"))
     assert pierwszy.status_code == 200, pierwszy.text
-    nowy = _nowy_token(pierwszy.text, "tok-szablon-dodaj")
 
     drugi = klient.post(
-        "/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, nowy, nazwa="Najem magazynu")
+        "/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, TOKEN + "sd", nazwa="Najem magazynu")
     )
     assert drugi.status_code == 200, drugi.text
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 2
+
+
+def test_strona_planow_z_usluga_art19a_pokazuje_plan_bez_bledu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Plan usługi z art. 19a ust. 5 pkt 4 (najem) ma podgląd na stronie. Podgląd nie sprawdza progu OSS,
+    bo plan nie niesie potwierdzenia OSS. Przed poprawką podgląd budował fakturę bez terminu i wywracał
+    całą stronę planów: `DaneFaktury` odrzuca usługę z art. 19a bez terminu płatności (`faktury/model.py`)."""
+    _wstaw_plan(baza_ksiegowa, pola={"usluga_art19a_5pkt4": True})
+
+    odp = klient.get("/faktury-sprzedaz/plany")
+
+    assert odp.status_code == 200, odp.text
+    assert "Plan nr 1" in odp.text and "Najemca Sp. z o.o." in odp.text
 
 
 def test_karta_planu_pokazuje_znaczniki_art19a_i_okresowej_jak_cli_i_okno(klient, csrf_sesji, ustawienia, baza_ksiegowa):

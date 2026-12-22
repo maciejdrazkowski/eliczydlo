@@ -10,6 +10,7 @@ odegrać także odpowiedź „nie wiem"."""
 
 from __future__ import annotations
 
+import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -124,17 +125,7 @@ def test_polecenie_ma_sciezki_tej_instalacji(tmp_path: Path):
     """Komenda z dokumentacji ma zaszytą cudzą ścieżkę i po przeniesieniu
     katalogu wskazuje nieistniejący interpreter. Ta ma wskazywać ten
     interpreter, którym program właśnie chodzi."""
-    import sys
-
-    cfg = Konfiguracja(
-        katalog_glowny=tmp_path,
-        dane_surowe={
-            "baza": {"migracja_przy_starcie": True},
-            "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
-            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
-        },
-    )
+    cfg = _cfg_podmiotu(tmp_path)
 
     tekst = harmonogram.polecenie_rejestracji(cfg, godzina="06:30")
 
@@ -151,6 +142,53 @@ def test_polecenie_ma_sciezki_tej_instalacji(tmp_path: Path):
         "bez jawnego wyboru zadanie ma brać środowisko z config.toml, "
         "a nie zamrażać je na zawsze w ustawieniach systemu"
     )
+
+
+def _cfg_podmiotu(tmp_path: Path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+        },
+    )
+
+
+def test_zadanie_windows_ma_ustawienia_nadrabiania_i_baterii(tmp_path: Path):
+    """Bez `-Settings` zadanie nie nadrabia biegu z wyłączonego komputera i nie startuje na
+    baterii, czyli nocna kopia nie powstaje wcale. Obie rejestracje (pull i kopia) mają je nie
+    gubić po drodze."""
+    cfg = _cfg_podmiotu(tmp_path)
+    oczekiwane = (
+        "New-ScheduledTaskSettingsSet -StartWhenAvailable "
+        "-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries"
+    )
+
+    for tekst in (
+        harmonogram.polecenie_rejestracji(cfg),
+        harmonogram.polecenie_rejestracji_backupu(cfg),
+    ):
+        assert oczekiwane in tekst
+        assert "-Trigger $wyzwalacz -Settings $ustawienia" in tekst
+
+
+def test_pakiet_exe_wskazuje_cli_a_nie_okno_i_bez_flagi_m(tmp_path: Path, monkeypatch):
+    """Z PyInstallera `sys.executable` to `eliczydlo-okno.exe` (bez konsoli). Zadanie ma
+    uruchamiać CLI obok niego, bez `-m eliczydlo`, bo parser CLI tej flagi nie zna."""
+    cfg = _cfg_podmiotu(tmp_path)
+    okno = tmp_path / "eliczydlo" / "eliczydlo-okno.exe"
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(okno))
+
+    tekst = harmonogram.polecenie_rejestracji(cfg)
+
+    cli = okno.with_name("eliczydlo.exe")
+    assert f"-Execute '{cli}'" in tekst
+    assert f"-Argument '--config \"{cfg.plik_config}\" ksef pull --raport'" in tekst
+    assert "-m eliczydlo" not in tekst
+    assert "eliczydlo-okno.exe" not in tekst
 
 
 def test_wybrane_srodowisko_ladnie_w_poleceniu(tmp_path: Path):
@@ -292,6 +330,42 @@ def test_cisza_backupu_nie_udaje_ciszy_pulla(conn):
     assert "NIGDY" in stan.komunikat_backupu
 
 
+def test_wylaczony_timer_pobrania_nie_jest_porzadkiem(conn):
+    """Timer zainstalowany, ale nie włączony, po restarcie nie pobierze faktur, więc świeży
+    pull to jeszcze nie porządek. `None` (nie pytano systemu) tej oceny nie zmienia."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(hours=2))
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(hours=2))
+    wylaczony = harmonogram.WynikZadaniaSystemu(
+        istnieje=True, system=harmonogram.SYSTEM_SYSTEMD, wlaczony=False
+    )
+
+    stan = _stan_obu(conn, szczegoly={_ZADANIE_TESTOWE: wylaczony})
+
+    assert stan.w_porzadku is False
+    assert "NIE WŁĄCZONE" in stan.komunikat
+    assert "Automat działa" not in stan.komunikat
+    assert "nie pobierają" not in stan.komunikat
+
+    nieznany = harmonogram.WynikZadaniaSystemu(
+        istnieje=True, system=harmonogram.SYSTEM_SYSTEMD, wlaczony=None
+    )
+    assert _stan_obu(conn, szczegoly={_ZADANIE_TESTOWE: nieznany}).w_porzadku is True
+
+
+def test_wylaczony_timer_kopii_nie_jest_porzadkiem_i_nazywa_kopie(conn):
+    _zdarzenie_backupu(conn, _TERAZ - timedelta(hours=6))
+    wylaczony = harmonogram.WynikZadaniaSystemu(
+        istnieje=True, system=harmonogram.SYSTEM_SYSTEMD, wlaczony=False
+    )
+
+    stan = _stan_obu(conn, szczegoly={_ZADANIE_BACKUPU_TESTOWE: wylaczony})
+
+    assert stan.backup_w_porzadku is False
+    assert "Kopia zapasowa powstaje" not in stan.komunikat_backupu
+    assert "kopii zapasowej sam" in stan.komunikat_backupu
+    assert "pobrania" not in stan.komunikat_backupu
+
+
 def test_cisza_pulla_nie_udaje_ciszy_backupu(conn):
     """Odwrotnie: świeży backup i milczący pull. Gdyby oba stany dzieliły
     pola, `ostrzezenie_dla_pulpitu` przestałoby ostrzegać o KSeF."""
@@ -361,9 +435,18 @@ def test_ostatni_wynik_zadania_dociera_do_stanu(conn):
     assert "0 (sukces)" in stan.komunikat
 
 
-def test_bez_pytania_o_backup_pola_backupu_sa_puste(conn):
+def test_bez_pytania_o_backup_pola_backupu_sa_puste(conn, monkeypatch):
     """Wołający, którzy pytają wyłącznie o KSeF (pulpit, Diagnostyka), nie
-    mają zacząć uruchamiać drugiego `schtasks` na każdym odświeżeniu."""
+    mają zacząć uruchamiać drugiego `schtasks` na każdym odświeżeniu.
+
+    Pusta nazwa zadania backupu nie może dojść do `zapytaj_schtasks_szczegoly`:
+    atrapa rzuca AssertionError, więc bez strażnika `if not nazwa_zadania_backupu_podmiotu`
+    test pada zamiast przechodzić przez `OSError` bez `schtasks` na Linuksie."""
+
+    def nie_pytaj_o_pusta_nazwe(nazwa: str) -> harmonogram.WynikZadaniaSystemu:
+        raise AssertionError(f"pytano o zadanie backupu z nazwą {nazwa!r}, a nazwy nie ma")
+
+    monkeypatch.setattr(harmonogram, "zapytaj_schtasks_szczegoly", nie_pytaj_o_pusta_nazwe)
     stan = _stan(conn)
 
     assert stan.nazwa_zadania_backupu == ""
@@ -401,6 +484,50 @@ def test_nieznany_uklad_wyjscia_daje_none_a_nie_zero():
     assert harmonogram._ostatni_wynik_z_listy(b"Last Result: brak\r\n") is None
 
 
+def test_pulpit_ostrzega_o_pobraniu_starszym_niz_prog(conn):
+    """Ostatni udany pull 4 dni przed `_TERAZ` (27.08.2026 09:00Z) to 23.08.2026 09:00Z.
+    Ręcznie: od 23.08 do 27.08 jest 4 dni, a to więcej niż PROG_MILCZENIA_DNI (3), więc pulpit podaje liczbę dni i datę."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(days=4))
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(days=4))
+
+    ostrzezenie = harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ)
+
+    assert ostrzezenie == (
+        "Faktury kosztowe nie pobrały się od 4 dni (ostatnio 2026-08-23)."
+    )
+
+
+def test_pulpit_ostrzega_o_pobraniu_przerwanym_w_trakcie(conn):
+    """`ksef_pull_start` bez `ksef_pull_koniec`: proces padł w rozmowie z KSeF. Pulpit mówi o przerwaniu,
+    a nie o braku pobrań od dni, bo sam start jest świeży."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(hours=1))
+
+    ostrzezenie = harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ)
+
+    assert ostrzezenie == (
+        "Pobieranie faktur z KSeF przerwało się w trakcie — uruchom "
+        "`ksef pull` i sprawdź, na czym staje."
+    )
+
+
+def test_pulpit_bez_zadnego_pobrania_mowi_nigdy(conn):
+    """Pusty dziennik pulla to gałąź NIGDY, nie „brak ostrzeżenia”."""
+    ostrzezenie = harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ)
+
+    assert ostrzezenie == (
+        "Faktury kosztowe NIGDY nie były pobrane z KSeF. Niepobrana "
+        "faktura to nieodliczony VAT i niezaksięgowany koszt."
+    )
+
+
+def test_pulpit_przy_swiezym_pobraniu_milczy(conn):
+    """Zdrowy stan (pull 2 godziny temu, bez przerwania) to brak ostrzeżenia: `None`."""
+    _zdarzenie(conn, "ksef_pull_start", _TERAZ - timedelta(hours=2))
+    _zdarzenie(conn, "ksef_pull_koniec", _TERAZ - timedelta(hours=2))
+
+    assert harmonogram.ostrzezenie_dla_pulpitu(conn, teraz=_TERAZ) is None
+
+
 def test_zamrozony_program_zadania_wola_konsolowe_cli_bez_m(tmp_path: Path, monkeypatch):
     """Pod PyInstallerem `sys.executable` to `eliczydlo-okno.exe` albo `eliczydlo.exe`, a ten drugi
     sam jest CLI. Zadanie z `-m eliczydlo` kończyło się kodem 2 z argparse, więc nocna kopia i
@@ -424,22 +551,13 @@ def test_zamrozony_program_zadania_wola_konsolowe_cli_bez_m(tmp_path: Path, monk
 
 
 def test_zamrozony_program_bez_jawnego_python_nie_zmienia_interpretera_venv(tmp_path: Path, monkeypatch):
-    """Jawny `python` (venv systemd) wygrywa z zamrożeniem: unit dalej woła `-m eliczydlo`."""
-    import sys
-
+    """Jawny `python` (venv) wygrywa z zamrożeniem: zadanie dalej woła `-m eliczydlo`."""
     monkeypatch.setattr(sys, "frozen", True, raising=False)
     monkeypatch.setattr(sys, "executable", "/opt/eliczydlo/eliczydlo-okno.exe")
-    cfg = Konfiguracja(
-        katalog_glowny=tmp_path,
-        dane_surowe={
-            "baza": {"migracja_przy_starcie": True},
-            "harmonogram": {"system": "systemd"},
-            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
-            "ksef": {"srodowisko_domyslne": "test"},
-        },
-    )
+    cfg = _cfg(tmp_path)
     python = Path("/usr/local/lib/eliczydlo/venv/bin/python")
 
     tekst = harmonogram.polecenie_rejestracji(cfg, python=python)
 
-    assert f"ExecStart={python} -m eliczydlo --config" in tekst
+    assert f"-Execute '{python}'" in tekst
+    assert f"-Argument '-m eliczydlo --config \"{cfg.plik_config}\" ksef pull" in tekst

@@ -13,12 +13,12 @@ osobno odpowiedź HTTP i samą listę wyjątków straży.
 MUTACJA-DOWOD :
 1. trasa `@router.get("/logowanie/dziennik")` bez sesji dopisana w
    `web/trasy/logowanie.py` (pod publicznym przedrostkiem) → czerwony
-   `test_ac1_trasa_bez_sesji_przekierowuje_na_logowanie[GET /logowanie/dziennik]`
+   `test_ac1_trasa_bez_sesji_przekierowuje_na_logowanie` z tą trasą na liście
    (200 zamiast 303);
 2. `app.mount("/eksport", StaticFiles)` w `web/aplikacja.py` →
-   czerwony `[MOUNT /eksport]` (podmontowana aplikacja omija straże);
+   czerwony ten sam test (podmontowana aplikacja omija straże);
 3. `or sciezka == "/"` w `web/zaleznosci.py::publiczna` → czerwony
-   `test_straz_nie_przepuszcza_tras_chronionych[GET /]`.
+   `test_straz_nie_przepuszcza_tras_chronionych`.
 Po cofnięciu każdej zielono, `git grep MUTACJA -- src/eliczydlo/web` pusty.
 """
 
@@ -27,7 +27,6 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
 from fastapi.routing import APIRoute, iter_route_contexts
 from starlette.routing import Mount
 
@@ -91,32 +90,40 @@ def test_lista_publicznych_tras_jest_aktualna():
     assert PUBLICZNE <= set(TRASY), sorted(PUBLICZNE - set(TRASY))
 
 
-@pytest.mark.parametrize(("metoda", "sciezka"), TRASY, ids=[f"{m} {s}" for m, s in TRASY])
-def test_ac1_trasa_bez_sesji_przekierowuje_na_logowanie(klient, metoda, sciezka):
-    if metoda == "MOUNT":
-        assert sciezka in MONTOWANIA_PUBLICZNE, f"podmontowana aplikacja {sciezka} omija straże sesji"
-        assert klient.get(f"{sciezka}/htmx.min.js").status_code == 200
-        return
-    assert metoda in {"GET", "POST"}, f"trasa {metoda} {sciezka}: nieznany rodzaj trasy"
-    if (metoda, sciezka) in PUBLICZNE:
-        return
-    for ciastka in ({}, {"__Host-sesja": "podrobiony-token-sesji-0123456789"}):
-        klient.cookies.clear()
-        for nazwa, wartosc in ciastka.items():
-            klient.cookies.set(nazwa, wartosc, domain="testserver")
-        odp = klient.request(metoda, _adres(sciezka))
-        assert odp.status_code == 303, (metoda, sciezka, odp.status_code, odp.text[:200])
-        assert odp.headers["location"] == "/logowanie"
+def test_ac1_trasa_bez_sesji_przekierowuje_na_logowanie(klient):
+    """Wszystkie trasy na jednej aplikacji: zakładanie podmiotu i bazy osobno dla każdej z kilkuset tras trwało
+    ponad 25 minut i część testów stawała na limicie czasu. Lista `zle` nazywa każdą trasę, która omija straż."""
+    zle = []
+    for metoda, sciezka in TRASY:
+        if metoda == "MOUNT":
+            if sciezka not in MONTOWANIA_PUBLICZNE:
+                zle.append((metoda, sciezka, "podmontowana aplikacja omija straże sesji"))
+            elif klient.get(f"{sciezka}/htmx.min.js").status_code != 200:
+                zle.append((metoda, sciezka, "brak pliku statycznego"))
+            continue
+        if metoda not in {"GET", "POST"}:
+            zle.append((metoda, sciezka, "nieznany rodzaj trasy"))
+            continue
+        if (metoda, sciezka) in PUBLICZNE:
+            continue
+        for ciastka in ({}, {"__Host-sesja": "podrobiony-token-sesji-0123456789"}):
+            klient.cookies.clear()
+            for nazwa, wartosc in ciastka.items():
+                klient.cookies.set(nazwa, wartosc, domain="testserver")
+            odp = klient.request(metoda, _adres(sciezka))
+            if (odp.status_code, odp.headers.get("location")) != (303, "/logowanie"):
+                zle.append((metoda, sciezka, bool(ciastka), odp.status_code, odp.text[:200]))
+    assert zle == []
 
 
 CHRONIONE = [(m, s) for m, s in TRASY if m != "MOUNT" and (m, s) not in PUBLICZNE]
 
 
-@pytest.mark.parametrize(("metoda", "sciezka"), CHRONIONE, ids=[f"{m} {s}" for m, s in CHRONIONE])
-def test_straz_nie_przepuszcza_tras_chronionych(metoda, sciezka):
+def test_straz_nie_przepuszcza_tras_chronionych():
     """Lista wyjątków straży (`publiczna`) zgadza się z jawną listą —
     niezależnie od tego, czy trasa sama woła `sesja_zalogowana`."""
-    assert not publiczna(_adres(sciezka)), (metoda, sciezka)
+    assert CHRONIONE
+    assert [(m, s) for m, s in CHRONIONE if publiczna(_adres(s))] == []
 
 
 def test_straze_sa_zaleznosciami_calej_aplikacji():

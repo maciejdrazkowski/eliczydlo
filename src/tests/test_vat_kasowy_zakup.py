@@ -43,6 +43,14 @@ def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Limit VAT roku wymaga potwierdzonego kursu (art. 2 pkt 25 ustawy o VAT): 2 000 000 euro × 4,3000 = 8 600 000 zł.
+    for rok in (2026, 2027):
+        polaczenie.execute(
+            "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+            "VALUES (?, ?, '4.3000', '193/A/NBP/2025', ?)",
+            (rok, f"{rok - 1}-10-01", f"{rok - 1}-10-01"),
+        )
+    polaczenie.commit()
     yield polaczenie
     polaczenie.close()
 
@@ -91,6 +99,29 @@ def test_reczna_zaplata_zakupu_odmawia_gdy_niedopasowany_przelew_tego_dnia_ma_ta
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 0
 
 
+def test_reczna_zaplata_zakupu_przechodzi_gdy_pozycja_wyciagu_ma_rozstrzygnieta_propozycje(conn, cfg):
+    """Przelew -2000,00 zł z 10.05.2027 ma odrzucona propozycje wpisu z regul bankowych. Taka pozycja nie da sie
+    juz dopasowac do faktury, wiec odmowa "dopasuj pozycje" nie ma sensu: zapis reczny przechodzi. Przed poprawka
+    blokada ja liczyla i odmawiala bez wyjscia."""
+    faktura_id = _zakup_kasowy(conn)
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji) "
+        "VALUES ('PL0', '2027-05-10', '-2000.00', 'przelew', 'wyciag.csv', 'csv', 'h-zakup-wyciag-2')"
+    )
+    conn.execute(
+        "INSERT INTO bank_propozycja_decyzja (pozycja_id, decyzja) VALUES (?, 'odrzucona')",
+        (kursor.lastrowid,),
+    )
+    conn.commit()
+
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="2000,00",
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 1
+
+
 def test_reczna_zaplata_zakupu_w_innym_dniu_niz_przelew_z_wyciagu_przechodzi(conn, cfg):
     """Ta sama rata 2000,00 zł, ale zapłacona 11.05.2027, a przelew z 10.05.2027 to inna wpłata: zapis przechodzi."""
     faktura_id = _zakup_kasowy(conn)
@@ -122,6 +153,106 @@ def test_cofniecie_recznej_zaplaty_zakupu_przez_polecenie_usuwa_wiersz_i_zostawi
 
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata_cofnieta'").fetchone()[0] == 1
+
+
+def _zaplata_gotowka(conn, faktura_id: int) -> int:
+    """Zapis gotowki 6150,00 z 10.05.2027 (`zaplata_bez_rachunku`), tak jak zapisuje go `kontrahenci zaplata-bez-rachunku`."""
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, '2027-05-10', '6150.00')",
+        (faktura_id,),
+    )
+    (zaplata_id,) = conn.execute("SELECT id FROM zaplata_bez_rachunku").fetchone()
+    return zaplata_id
+
+
+def test_lista_zaplat_pokazuje_gotowke_za_zakup_obok_recznych(conn):
+    faktura_id = _zakup_kasowy(conn)
+    _zaplata_gotowka(conn, faktura_id)
+
+    zaplaty = uslugi_vat_kasowy.lista_zaplat(conn)
+
+    assert [(z.rodzaj, z.data_zaplaty, z.kwota_brutto) for z in zaplaty] == [
+        ("bez_rachunku", "2027-05-10", Decimal("6150.00"))
+    ]
+
+
+def test_cofniecie_zaplaty_gotowka_usuwa_wiersz_i_zostawia_slad_z_data_i_kwota(conn, cfg):
+    """C158#5: wycofanie błędnego wpisu gotowki idzie tą samą usługą co ręczna zapłata. Wiersz znika, a dziennik
+    niesie rodzaj, datę i kwotę sprzed cofnięcia: 6150,00 zł z 10.05.2027."""
+    faktura_id = _zakup_kasowy(conn)
+    zaplata_id = _zaplata_gotowka(conn, faktura_id)
+
+    polecenia.cofnij_zaplate_kasowa(
+        cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+    (dane_przed,) = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'vat_kasowy_zaplata_cofnieta'"
+    ).fetchone()
+    assert '"bez_rachunku"' in dane_przed
+    assert '"2027-05-10"' in dane_przed
+    assert '"6150.00"' in dane_przed
+
+
+def test_cofniecie_zaplaty_gotowka_zakupu_w_kpir_przechodzi_i_zdejmuje_odliczenie(conn, cfg):
+    """Zakup w KPiR (zwykły koszt z dnia wystawienia, art. 22 ust. 6b PIT) z gotowką 6150,00 zł wpisaną z pomyłką.
+    Cofnięcie przechodzi: wiersz zapłaty znika, a odliczenie z 10.05.2027 znika z okresu. Ręcznie: 6150 zł z 12300 zł
+    daje 1150,00 zł VAT (K_43) i 5000,00 zł netto (K_42); po cofnięciu nic."""
+    faktura_id = _zakup_kasowy(conn)
+    zaplata_id = _zaplata_gotowka(conn, faktura_id)
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ, zrodlo_id) "
+        "VALUES (2027, 1, '2027-05', '2027-05-10', 'Faktura zakupu', 'faktura_zakupu', ?)",
+        (faktura_id,),
+    )
+    assert [kwoty for _, kwoty in vat_kasowy.zakupy_okresu(conn, "2027-05")] == [
+        {"k_42": Decimal("5000.00"), "k_43": Decimal("1150.00")}
+    ]
+
+    polecenia.cofnij_zaplate_kasowa(
+        cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+    assert vat_kasowy.zakupy_okresu(conn, "2027-05") == []
+
+
+@pytest.mark.parametrize(
+    ("netto", "vat", "z_uwaga"),
+    [("20000.00", "4600.00", True), ("10000.00", "2300.00", False)],
+)
+def test_cofniecie_gotowki_przypomina_o_korekcie_kosztu_tylko_ponad_prog(conn, cfg, netto, vat, z_uwaga):
+    """Próg 15 000 zł: gotówka za 24 600,00 zł brutto wymagała korekty kosztu w KPiR, więc po cofnięciu człowiek ma ją
+    wycofać. Przy 12 300,00 zł korekty nie było i program o niej nie mówi."""
+    faktura_id = _dodaj_fakture_zakupu(conn, netto=netto, vat=vat, data="2027-03-15", przyjecie_ksef="2027-03-15")
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ, zrodlo_id) "
+        "VALUES (2027, 1, '2027-03', '2027-03-15', 'Faktura zakupu', 'faktura_zakupu', ?)",
+        (faktura_id,),
+    )
+    zaplata_id = _zaplata_gotowka(conn, faktura_id)
+
+    usunieta = polecenia.cofnij_zaplate_kasowa(
+        cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
+    )
+
+    assert ("KPiR za 2027-05" in usunieta.uwaga and "art. 22p" in usunieta.uwaga) is z_uwaga
+    assert bool(usunieta.uwaga) is z_uwaga
+
+
+def test_cofniecie_zaplaty_gotowka_odmawia_w_zamknietym_miesiacu(conn, cfg):
+    """C158#5: zapłata z zamkniętego miesiąca nie wraca po cichu. Miesiąc 2027-05 zamknięty: odmowa, wiersz zostaje."""
+    faktura_id = _zakup_kasowy(conn)
+    zaplata_id = _zaplata_gotowka(conn, faktura_id)
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-05')")
+
+    with pytest.raises(NieprawidloweDaneError, match="zamknięt"):
+        polecenia.cofnij_zaplate_kasowa(
+            cfg, conn, kontekst=kontekst_testowy(), rodzaj="bez_rachunku", zaplata_id=zaplata_id,
+        )
+
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
 def _zakup_kasowy(conn) -> int:
@@ -298,8 +429,19 @@ def test_zakup_w_walucie_na_metodzie_kasowej_odmawia_wpisu(conn):
     assert _krotki(conn, "SELECT count(*) FROM rejestr_vat_zakup") == [(0,)]
 
 
+def _sprzedaz_2026_w_ewidencji(conn) -> None:
+    # Działalność zaczęła się przed 2027 r., więc limit małego podatnika za 2026 r. wymaga ewidencji sprzedaży.
+    # Jeden raport kasy 1 000,00 zł netto (1 230,00 zł brutto) to obrót daleko pod limitem, bez wpływu na JPK 2027.
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-12', 'RO/2026/0001', '2026-12-31', '23', '1230.00', '1000.00', "
+        "'230.00', '1000.00', '230.00')"
+    )
+
+
 def test_jpk_v7k_wykazuje_zakup_w_okresie_zaplaty_z_oznaczeniem_mk(conn, cfg):
     faktura_id = _zakup_kasowy(conn)
+    _sprzedaz_2026_w_ewidencji(conn)
     uslugi_vat_kasowy.zaplac_zakup(
         cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
         data_zaplaty=date(2027, 5, 10), kwota="6150,00",
@@ -346,6 +488,7 @@ def test_zakup_srodka_trwalego_na_metodzie_kasowej_idzie_do_k_40_i_k_41(conn, cf
     # Netto 10 000,00 zł, VAT 2 300,00 zł, brutto 12 300,00 zł. Zapłata 6 150,00 zł to połowa:
     # K_40 = 10 000 × 6 150 / 12 300 = 5 000,00 zł, K_41 = 2 300 × 6 150 / 12 300 = 1 150,00 zł.
     faktura_id = _zakup_kasowy_srodek(conn)
+    _sprzedaz_2026_w_ewidencji(conn)
     uslugi_vat_kasowy.zaplac_zakup(
         cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
         data_zaplaty=date(2027, 5, 10), kwota="6150,00",
@@ -353,6 +496,7 @@ def test_zakup_srodka_trwalego_na_metodzie_kasowej_idzie_do_k_40_i_k_41(conn, cf
     wiersze = vat_kasowy.zakupy_okresu(conn, "2027-05")
     assert [kwoty for _, kwoty in wiersze] == [{"k_40": Decimal("5000.00"), "k_41": Decimal("1150.00")}]
 
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2027-05", Decimal("0"))
     maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
     (wiersz,) = list(maj.iter(f"{_NS}ZakupWiersz"))
     assert wiersz.find(f"{_NS}DokumentZakupu").text == "MK"
@@ -385,22 +529,96 @@ def test_zaplata_sprzedazy_czyta_sume_w_tej_samej_transakcji_co_zapis(conn, cfg,
     # Sprzedaż 1230,00 zł brutto (netto 1000,00 + VAT 230,00) na metodzie kasowej, nabywca niezarejestrowany.
     # Suma zapłat ma być czytana w BEGIN IMMEDIATE razem z INSERT, tak jak przy zakupie (C226#6).
     faktura_id = _dodaj_fakture_sprzedazy(conn)
+    _ustaw_sume_sprzedazy(conn, faktura_id)
     rv.zasilanie_sprzedaz(conn, faktura_id)
     conn.execute(
         "UPDATE rejestr_vat_sprzedaz SET kasowa = 1, nabywca_czynny = 0 WHERE faktura_sprzedazy_id = ?",
         (faktura_id,),
     )
-    oryginal = uslugi_vat_kasowy._zaplacone
+    oryginal = vat_kasowy.zaplaty_sprzedazy
     stan_transakcji = []
 
     def szpieg(polaczenie, faktura):
         stan_transakcji.append(polaczenie.in_transaction)
         return oryginal(polaczenie, faktura)
 
-    monkeypatch.setattr(uslugi_vat_kasowy, "_zaplacone", szpieg)
+    monkeypatch.setattr(vat_kasowy, "zaplaty_sprzedazy", szpieg)
     uslugi_vat_kasowy.zaplac_fakture(
         cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id,
         data_zaplaty=date(2026, 9, 20), kwota="600,00",
     )
     assert stan_transakcji == [True]
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata") == [(1,)]
+
+
+def _ustaw_sume_sprzedazy(conn, faktura_id: int) -> None:
+    """Helper `_dodaj_fakture_sprzedazy` z test_rejestr_vat_model zapisuje sumy nagłówka jako 0, a sprzedaż kasowa
+    liczy próg brutto i nadpłatę z nagłówka. Ustawiamy go jak pozycję: netto 1000,00, VAT 230,00, brutto 1230,00."""
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET netto = '1000.00', vat = '230.00', brutto = '1230.00' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+
+
+def _sprzedaz_kasowa(conn, numer: str = "FV/2026/1") -> int:
+    """Sprzedaż 1230,00 zł brutto (netto 1000,00 + VAT 230,00) na metodzie kasowej, nabywca niezarejestrowany."""
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer=numer)
+    _ustaw_sume_sprzedazy(conn, faktura_id)
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET kasowa = 1, nabywca_czynny = 0 WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def _pozycja_wyciagu(conn, *, data: str, kwota: str, hash_pozycji: str) -> int:
+    return conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, "
+        "typ_zrodla, hash_pozycji) VALUES ('PL61', ?, ?, 'wpłata', 'w.mt940', 'mt940', ?)",
+        (data, kwota, hash_pozycji),
+    ).lastrowid
+
+
+def test_reczna_zaplata_uwzglednia_przydzial_rozdzielonej_wplaty(conn, cfg):
+    """Wpłata 1000,00 zł z wyciągu rozdzielona przydziałem 1000,00 zł na fakturę 1230,00 zł brutto.
+    Zapłacone to 1000,00 zł (przydział, FK na pozycji jest NULL). Ręczna zapłata 300,00 zł daje
+    1000,00 + 300,00 = 1300,00 zł, czyli 70,00 zł ponad brutto: odmowa, bo nadpłata blokuje JPK."""
+    faktura_id = _sprzedaz_kasowa(conn)
+    pozycja_id = _pozycja_wyciagu(conn, data="2026-09-10", kwota="1000.00", hash_pozycji="hash-u5-nadplata")
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 100000)",
+        (pozycja_id, faktura_id),
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_vat_kasowy.zaplac_fakture(
+            cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id,
+            data_zaplaty=date(2026, 9, 20), kwota="300,00",
+        )
+    assert blad.value.kod == "podatki.vat_kasowy_nadplata"
+    assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata") == [(0,)]
+
+
+def test_reczna_zaplata_nie_traktuje_rozdzielonej_pozycji_jak_niedopasowanej(conn, cfg):
+    """Wpłata 600,00 zł z wyciągu rozdzielona na inną fakturę (przydział 60000 gr) nie jest niedopasowaną
+    pozycją. Ręczna zapłata 600,00 zł za fakturę 1230,00 zł tego samego dnia to inna wpłata: zapisuje się."""
+    faktura_id = _sprzedaz_kasowa(conn)
+    inna_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", nr_ksef=None)
+    _ustaw_sume_sprzedazy(conn, inna_id)
+    pozycja_id = _pozycja_wyciagu(conn, data="2026-09-20", kwota="600.00", hash_pozycji="hash-u5-rozdzial")
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 60000)",
+        (pozycja_id, inna_id),
+    )
+    conn.commit()
+
+    uslugi_vat_kasowy.zaplac_fakture(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id,
+        data_zaplaty=date(2026, 9, 20), kwota="600,00",
+    )
+
     assert _krotki(conn, "SELECT count(*) FROM vat_kasowy_zaplata") == [(1,)]

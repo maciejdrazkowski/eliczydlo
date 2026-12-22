@@ -5,14 +5,17 @@ oraz ostrzeżenie o terminie z art. 106i. Liczby policzone ręcznie z przepisu, 
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
+import httpx
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import BladFormularzaFakturyError
+from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury import numeracja, wystaw
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import (
     KLUCZ_ADNOTACJA_POSREDNIKA,
@@ -27,7 +30,10 @@ from eliczydlo.faktury.model import (
 )
 from eliczydlo.faktury.odtworz import dane_z_fa3, sprawdz_odtworzenie
 from eliczydlo.klienci.formularze_faktury import PolaFaktury, przygotuj_dane_faktury
-from tests.conftest import XSD_DIR
+from eliczydlo.podatki.momenty import data_obowiazku_vat
+from eliczydlo.uslugi import faktury as uslugi_faktury
+from tests.conftest import XSD_DIR, kontekst_testowy
+from tests.test_faktury_korekta import cfg, conn
 
 _XSD_SCIEZKA = XSD_DIR / "schemat_FA(3)_v1-0E.xsd"
 
@@ -139,7 +145,7 @@ def test_formularz_np_i_bez_wskazania_odmawia_przed_numerem():
         nabywca_rozlicza_podatek="",
     )
     with pytest.raises(BladFormularzaFakturyError, match="nabywca rozlicza podatek") as blad:
-        przygotuj_dane_faktury(pola, (_poz("np I", "100.00"),), rok_rozpoczecia_dzialalnosci=2026)
+        przygotuj_dane_faktury(pola, (_poz("np I", "100.00"),), rok_rozpoczecia_dzialalnosci=lambda: 2026)
     assert blad.value.pole == "nabywca rozlicza podatek"
 
 
@@ -222,7 +228,7 @@ def test_formularz_wdt_bez_wskazania_posrednika_odmawia():
         kurs_pit="4,2600", tabela_pit="172/A/NBP/2026", data_publikacji_pit="2026-08-24",
     )
     with pytest.raises(BladFormularzaFakturyError, match="pośrednik") as blad:
-        przygotuj_dane_faktury(pola, (_poz("0 WDT", "1000.00"),), rok_rozpoczecia_dzialalnosci=2026)
+        przygotuj_dane_faktury(pola, (_poz("0 WDT", "1000.00"),), rok_rozpoczecia_dzialalnosci=lambda: 2026)
     assert blad.value.pole == "pośrednik w procedurze trójstronnej"
 
 
@@ -244,7 +250,7 @@ def test_p19a_ust_9_tylko_w_roku_rozpoczecia(data, rok_rozpoczecia, podstawa):
         nabywca_adres_l2="02-001 Warszawa", tryb_vat="zwolniony_113",
     )
     pozycje = (_poz("zw", "500.00"),)
-    dane = przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=rok_rozpoczecia)("FV/1")
+    dane = przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=lambda: rok_rozpoczecia)("FV/1")
     assert _tekst(_xml(dane), "//f:P_19A") == podstawa
 
 
@@ -300,3 +306,79 @@ def test_odtworzenie_zwolnienia_ust_9_z_xml():
     odtworzona = dane_z_fa3(xml_zw, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
     assert odtworzona.zwolnienie_ust_9 is True
     sprawdz_odtworzenie(odtworzona, xml_zw)
+
+
+def test_usluga_budowlana_dla_nabywcy_bez_identyfikatora_odmawia_przed_wystawieniem():
+    """Konsument (BrakID) nie przesuwa obowiązku z usługą budowlaną. Remont wykonany 30.09.2026 i wystawiony
+    05.10.2026 dla osoby prywatnej: z flagą wystawienie odmawia, a bez flagi obowiązek powstaje we wrześniu
+    (art. 19a ust. 1 ustawy o VAT). Ręcznie: netto 1000,00 zł, VAT 23% = 230,00 zł, okres 2026-09, nie 2026-10."""
+    konsument = Podmiot(nip="", nazwa="Jan Nowak", adres_l1="ul. Lipowa 3", adres_l2="00-002 Warszawa", rodzaj_id="brak_id")
+    z_flaga = _faktura(
+        pozycje=(_poz("23", "1000.00"),), nabywca=konsument,
+        data=date(2026, 10, 5), data_sprzedazy=date(2026, 9, 30), usluga_budowlana=True,
+    )
+    with pytest.raises(FakturyError, match="BrakID"):
+        wystaw._sprawdz_budowlana_nabywca(z_flaga)
+
+    bez_flagi = _faktura(
+        pozycje=(_poz("23", "1000.00"),), nabywca=konsument,
+        data=date(2026, 10, 5), data_sprzedazy=date(2026, 9, 30), usluga_budowlana=False,
+    )
+    wystaw._sprawdz_budowlana_nabywca(bez_flagi)
+    assert bez_flagi.vat == Decimal("230.00")
+    assert data_obowiazku_vat(
+        bez_flagi.data_sprzedazy, bez_flagi.data_wystawienia, usluga_budowlana=bez_flagi.usluga_budowlana,
+        nabywca_rodzaj_id="brak_id",
+    ) == date(2026, 9, 30)
+
+
+def test_usluga_budowlana_dla_nabywcy_z_nip_zostaje_z_wystawieniem():
+    """Nabywca z NIP (podatnik) przy usłudze budowlanej: obowiązek z wystawienia, 05.10.2026, nie z wykonania.
+    Odmowy nie ma."""
+    z_flaga = _faktura(
+        pozycje=(_poz("23", "1000.00"),), nabywca=_NABYWCA_PL,
+        data=date(2026, 10, 5), data_sprzedazy=date(2026, 9, 30), usluga_budowlana=True,
+    )
+    wystaw._sprawdz_budowlana_nabywca(z_flaga)
+    assert data_obowiazku_vat(
+        z_flaga.data_sprzedazy, z_flaga.data_wystawienia, usluga_budowlana=True, nabywca_rodzaj_id="nip"
+    ) == date(2026, 10, 5)
+
+
+def test_usluga_budowlana_bez_identyfikatora_odmawia_przez_wystawienie_i_nie_zuzywa_numeru(cfg, conn):
+    """Odmowa idzie przez `uslugi.faktury.wystaw_i_zaksieguj`, a nie tylko przez prywatną kontrolę: przed
+    rezerwacją numeru i przed wysyłką do KSeF, bez wiersza w `faktura_sprzedazy`. Numer FV/2026/1 zostaje wolny,
+    więc pierwsza rezerwacja w roku dostaje go. Ręcznie: remont 30.09.2026, netto 1000,00 zł, VAT 23 % = 230,00 zł,
+    wystawienie 05.10.2026 dla osoby prywatnej."""
+    konsument = Podmiot(
+        nip="", nazwa="Jan Nowak", adres_l1="ul. Lipowa 3", adres_l2="00-002 Warszawa", rodzaj_id="brak_id",
+    )
+    zapytania: list[str] = []
+
+    def obsluga(request: httpx.Request) -> httpx.Response:
+        zapytania.append(f"{request.method} {request.url.path}")
+        return httpx.Response(500)
+
+    with httpx.Client(transport=httpx.MockTransport(obsluga)) as klient:
+        with pytest.raises(FakturyError) as blad:
+            uslugi_faktury.wystaw_i_zaksieguj(
+                cfg,
+                conn,
+                lambda numer: replace(
+                    _faktura(
+                        pozycje=(_poz("23", "1000.00"),), nabywca=konsument,
+                        data=date(2026, 10, 5), data_sprzedazy=date(2026, 9, 30), usluga_budowlana=True,
+                    ),
+                    numer=numer,
+                ),
+                kontekst=kontekst_testowy("wystawienie"),
+                rok=2026,
+                nabywca_nip="",
+                srodowisko="test",
+                http=klient,
+            )
+
+    assert blad.value.kod == "faktury.budowlana_bez_identyfikatora"
+    assert zapytania == [], "odmowa przed wysyłką: KSeF nie dostaje żadnego wywołania"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+    assert numeracja.zarezerwuj_numer(conn, 2026).numer == "FV/2026/1"

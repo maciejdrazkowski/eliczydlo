@@ -4,11 +4,12 @@
 {% if odmowa_v7k %}
 {{ komunikat("blad", odmowa_v7k) }}
 {% elif sumy_v7k %}
-<p>Deklaracja za cały kwartał w tym pliku:</p>
+<p>Deklaracja kwartalna według bieżącej ewidencji:</p>
 <ul>{% for nazwa, wartosc in sumy_v7k %}<li>{{ nazwa }}: <strong>{{ wartosc }}</strong></li>{% endfor %}</ul>
 {% else %}
 <p>Plik za ten miesiąc nie zawiera deklaracji, tylko ewidencję miesiąca (art. 99 ust. 2 ustawy o VAT). Deklaracja kwartalna pójdzie w pliku za ostatni miesiąc kwartału.</p>
 {% endif %}
+{% if osoba_fizyczna %}
 <form method="post" action="/vat-jpk/wyslij-v7k" hx-post="/vat-jpk/wyslij-v7k" hx-target="#zadanie-wysylki-v7k" class="nieodwracalne">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="token_operacji" value="{{ token_wysylki_v7k }}">
@@ -19,6 +20,16 @@
   <button type="submit" class="nieodwracalny">Zleć wysyłkę JPK_V7K</button>
 </form>
 <div id="zadanie-wysylki-v7k" aria-live="polite"></div>
+{#- Wysyłka przerwana po otwarciu sesji: ten sam formularz dopytania co w _wysylka.html, z celem tej wysyłki. -#}
+<form method="post" action="/vat-jpk/dopytaj-status" hx-post="/vat-jpk/dopytaj-status" hx-target="#zadanie-wysylki-v7k">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token_dopytaj_status }}">
+  <input type="hidden" name="okres" value="{{ okres }}">
+  <button type="submit" id="przycisk-dopytaj-status">Dopytaj bramkę o status wysyłki</button>
+</form>
+{% else %}
+<p id="wysylka-v7k-bez-danych-autoryzujacych">Wysyłka JPK_V7K z programu wymaga danych autoryzujących (NIP i dane z PIT), a spółka PIT nie składa. Autoryzację spółki daje podpis kwalifikowany albo pieczęć elektroniczna nad plikiem metadanych, poza programem; program tej wysyłki nie zleca.</p>
+{% endif %}
 {#- Próba nierozstrzygnięta JPK_V7K: ta sama usługa zamknięcia co dla V7M (wybiera tabelę prób V7K, gdy to ona jest otwarta). -#}
 <form method="post" action="/vat-jpk/zamknij-probe" class="nieodwracalne zamknij-probe">
   <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -26,6 +37,7 @@
   <input type="hidden" name="okres" value="{{ okres }}">
   <p>Zamknij nierozstrzygniętą próbę wysyłki JPK_V7K za {{ okres }} tylko po sprawdzeniu w e-Urzędzie Skarbowym. Wpisz numer referencyjny, jeśli urząd deklarację przyjął; pozostaw pole puste, jeśli deklaracji za ten okres nie ma w urzędzie.</p>
   <label>Numer referencyjny z e-US <input name="numer_referencyjny" autocomplete="off"></label>
+  <label>Rodzaj, gdy są dwie otwarte próby <select name="rodzaj"><option value="">jedna próba: bez wyboru</option><option value="JPK_V7M">JPK_V7M</option><option value="JPK_V7K">JPK_V7K</option></select></label>
   <label>Wpisz ZAMKNIJ PROBE JPK {{ okres }} <input name="potwierdzenie" required autocomplete="off"></label>
   <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę wysyłki</button>
 </form>

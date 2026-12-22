@@ -29,6 +29,7 @@ from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import ustawienia as uslugi_ustawienia
 from eliczydlo.uslugi import zamkniecie_okresu
@@ -383,6 +384,192 @@ def test_zamkniecie_odmawia_gdy_faktura_zakupu_z_ksef_nie_zaksiegowana(spolka, m
     assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
     assert "FZ/2026/7" in str(blad.value)
     assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
+def _zakup_bez_dekretu(conn: sqlite3.Connection, *, numer: str, wystawienie: str, wykonanie: str) -> None:
+    """Faktura zakupu z KSeF, netto 1000,00 zł, VAT 230,00 zł, bez dekretu. Dzień operacji to wykonanie."""
+    conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, data_wykonania, netto, vat, brutto,
+             waluta, sciezka_xml, status_walidacji_xsd, status_ksiegowania,
+             sprzedawca_nip, sprzedawca_nazwa)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 1000.0, 230.0, 1230.0, 'PLN', 'x.xml', 'ok',
+                'niezaksiegowana', '9999999999', 'Dostawca Testowy')
+        """,
+        (f"KSEF-{numer}", numer, wystawienie, wystawienie, wystawienie, wystawienie, wykonanie),
+    )
+    conn.commit()
+
+
+def test_zamkniecie_odmawia_gdy_usluga_z_2026_wystawiona_w_2027(spolka, monkeypatch):
+    """Usługa wykonana 31.12.2026, faktura z 5.01.2027 bez dekretu: dzień operacji to 31.12.2026
+    (wykonanie wcześniejsze od wystawienia), więc koszt należy do 2026 i okres się nie zamyka.
+    Odmowa przed pieczęcią: po niej dekret do 2026 już by nie wszedł."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/5", wystawienie="2027-01-05", wykonanie="2026-12-31")
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "FZ/2027/5" in str(blad.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
+def test_zamkniecie_nie_blokuje_zakupu_wykonanego_w_2027(spolka, monkeypatch):
+    """Zakup wykonany 4.01.2027 i wystawiony 5.01.2027 należy do 2027, więc nie blokuje zamknięcia 2026."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/6", wystawienie="2027-01-05", wykonanie="2027-01-04")
+    _zamknij_okres_2026(spolka)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "zamkniety"
+
+
+def test_zamkniecie_odmawia_gdy_sprzedaz_z_2026_wystawiona_w_2027(spolka, monkeypatch):
+    """Sprzedaż z 31.12.2026 wystawiona 5.01.2027 bez dekretu: dekret datuje się sprzedażą (2026),
+    więc wejdzie do ksiąg 2026 tylko przed pieczęcią. Samo wystawienie jej nie widzi."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    spolka.conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, tryb_vat,
+            netto, vat, brutto, status, tryb_wystawienia, sciezka_xml
+        ) VALUES ('FV/2027/1', 2027, 1, '2027-01-05', '2026-12-31', ?, '1111111111',
+                  'Gmina Testowa', 'vat', '1000.00', '230.00', '1230.00', 'przyjeta', 'online',
+                  '20_BIEZACE/2027/sprzedaz/FV_2027_1.xml')
+        """,
+        (NIP_TESTOWY,),
+    )
+    spolka.conn.commit()
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_niezaksiegowane"
+    assert "FV/2027/1" in str(blad.value)
+    assert uslugi_ksiegi.okresy(spolka.conn)[0].status == "otwarty"
+
+
+def test_bramka_miesiaca_pokazuje_zakup_wykonany_w_grudniu_wystawiony_w_styczniu(spolka):
+    """Bramka miesięczna spółki liczy zakup w miesiącu dnia operacji: grudzień 2026, nie styczeń 2027."""
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/7", wystawienie="2027-01-05", wykonanie="2026-12-31")
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-12")
+    assert "zakup_niezaksiegowany" in {p.kod for p in stan.problemy}
+
+
+def _okres_po_nazwie(spolka: Spolka, nazwa: str):
+    return next(o for o in uslugi_ksiegi.okresy(spolka.conn) if o.nazwa == nazwa)
+
+
+def _otworz_okres_2027(spolka: Spolka) -> None:
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka.conn,
+        kontekst=kontekst_testowy("okres 2027"),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+
+
+def _zamknij_okres_2027(spolka: Spolka) -> None:
+    uslugi_ksiegi.zamknij_okres(
+        spolka.conn,
+        kontekst=kontekst_testowy("zamknięcie okresu 2027"),
+        okres_id=_okres_po_nazwie(spolka, "2027").id,
+    )
+
+
+def _numery_zakupow_w_bramce(stan, kod: str) -> list[str]:
+    return [p.numer_dokumentu for p in stan.problemy if p.kod == kod]
+
+
+def test_zamkniecie_2027_odmawia_zakupu_wykonanego_w_2026_po_zamknieciu_i_wystawionego_w_2027(spolka, monkeypatch):
+    """Okres 2026 już zamknięty, faktura wykonana 20.12.2026 i wystawiona 5.01.2027 pobrana po zamknięciu.
+    Dekret datuje ją wystawieniem (w 2027), więc zamknięcie 2027 musi ją wymienić i odmówić. Bez poprawki
+    kontrola liczy dzień operacji, który leży w zamkniętym 2026, i zamknięcie 2027 przechodzi bez odmowy."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    _zamknij_okres_2026(spolka)
+    _otworz_okres_2027(spolka)
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/8", wystawienie="2027-01-05", wykonanie="2026-12-20")
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2028, 1, 2))
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2027(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "FZ/2027/8" in str(blad.value)
+    assert _okres_po_nazwie(spolka, "2027").status == "otwarty"
+
+
+def test_bramka_stycznia_2027_pokazuje_zakup_wykonany_w_zamknietym_2026(spolka, monkeypatch):
+    """Ten sam zakup po zamknięciu 2026 wchodzi do ksiąg stycznia 2027 (dniem wystawienia), więc bramka stycznia
+    musi go pokazać jako niezaksięgowany. Bez poprawki bramka liczy go w grudniu 2026, który już jest zamknięty."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    _zamknij_okres_2026(spolka)
+    _otworz_okres_2027(spolka)
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/9", wystawienie="2027-01-05", wykonanie="2026-12-20")
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2027-01")
+    assert _numery_zakupow_w_bramce(stan, "zakup_niezaksiegowany") == ["FZ/2027/9"]
+
+
+def test_zakup_z_otwartym_okresem_operacji_zostaje_przy_dniu_operacji(spolka, monkeypatch):
+    """Okres 2026 otwarty: zakup wykonany 31.12.2026 i wystawiony 5.01.2027 należy do grudnia 2026 jak dotąd.
+    Bramka grudnia go pokazuje, bramka stycznia nie, a zamknięcie 2026 odmawia z tym samym kodem co przedtem."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 2, 1))
+    _otworz_okres_2027(spolka)
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/10", wystawienie="2027-01-05", wykonanie="2026-12-31")
+    stan_stycznia = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2027-01")
+    assert _numery_zakupow_w_bramce(stan_stycznia, "zakup_niezaksiegowany") == []
+    stan_grudnia = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-12")
+    assert _numery_zakupow_w_bramce(stan_grudnia, "zakup_niezaksiegowany") == ["FZ/2027/10"]
+    with pytest.raises(KsiegiError) as blad:
+        _zamknij_okres_2026(spolka)
+    assert blad.value.kod == "ksiegi.okres_faktury_zakupu_niezaksiegowane"
+    assert "FZ/2027/10" in str(blad.value)
+
+
+def test_zaliczka_datowana_wystawieniem_nie_blokuje_zamkniecia_okresu_wykonania(spolka, monkeypatch):
+    """Zaliczka (ZAL) wykonana 20.12.2026, wystawiona 5.01.2027: jej dekret idzie dniem wystawienia, więc przy
+    otwartym 2026 nie należy do jego zamknięcia. Zamknięcie 2026 przechodzi, a zaliczka trafia do stycznia 2027."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    _otworz_okres_2027(spolka)
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/12", wystawienie="2027-01-05", wykonanie="2026-12-20")
+    spolka.conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'ZAL' WHERE numer_faktury = ?", ("FZ/2027/12",))
+    spolka.conn.commit()
+    _zamknij_okres_2026(spolka)
+    assert _okres_po_nazwie(spolka, "2026").status == "zamkniety"
+    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2027-01")
+    assert _numery_zakupow_w_bramce(stan, "zakup_niezaksiegowany") == ["FZ/2027/12"]
+
+
+def test_po_zaksiegowaniu_w_biezacym_okresie_zamkniecie_2027_nie_odmawia(spolka, monkeypatch):
+    """Ta sama faktura zadekretowana `w_biezacym_okresie` datą wystawienia wchodzi do 2027 i nie figuruje już jako
+    niezaksięgowana: zamknięcie 2027 przechodzi, a okres się zamyka."""
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2027, 1, 2))
+    _zamknij_okres_2026(spolka)
+    _otworz_okres_2027(spolka)
+    _zakup_bez_dekretu(spolka.conn, numer="FZ/2027/11", wystawienie="2027-01-05", wykonanie="2026-12-20")
+    faktura_id = spolka.conn.execute(
+        "SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", ("FZ/2027/11",)
+    ).fetchone()[0]
+    wynik = uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        spolka.cfg,
+        spolka.conn,
+        kontekst=kontekst_testowy("zakup w bieżącym okresie"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        konto_zaliczek=None,
+        termin=date(2027, 2, 10),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+        w_biezacym_okresie=True,
+    )
+    uslugi_ksiegi.zatwierdz_dekret(
+        spolka.cfg,
+        spolka.conn,
+        kontekst=kontekst_testowy("zatwierdzenie dekretu zakupu"),
+        dekret_id=wynik.dekret_id,
+    )
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2028, 1, 2))
+    _zamknij_okres_2027(spolka)
+    assert _okres_po_nazwie(spolka, "2027").status == "zamkniety"
 
 
 def test_zamkniecie_odmawia_gdy_rata_bilansowa_nie_jest_zaksiegowana(spolka, monkeypatch):

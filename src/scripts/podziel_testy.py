@@ -31,7 +31,7 @@ Użycie w `tests.yml` (z katalogu `src/`):
     # kontrola po wszystkich częściach:
     python scripts/podziel_testy.py --sprawdz ../artefakty
 
-Testy okna (job `okno`, 5 części) to ten sam podział z tym samym wyrażeniem `-m` w
+Testy okna (job `okno`, 12 części) to ten sam podział z tym samym wyrażeniem `-m` w
 `--marker`, z własnym katalogiem list (`artefakty-okno`):
 
     python scripts/podziel_testy.py --z 3 --czesc 2 --odrzuc --marker "gui and not ksef_test and not rclone_test and not siec_test" --lista ../artefakty-okno/czesc-2-testy.txt

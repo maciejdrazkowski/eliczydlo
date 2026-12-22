@@ -60,23 +60,30 @@
     }
   });
 
-  // Podpowiedź z <datalist>: po wybraniu wartości (np. NIP) uzupełnia puste pole
+  // Podpowiedź z <datalist>: po wybraniu wartości (np. NIP) uzupełnia pole
   // wskazane w data-wypelnij tekstem z data-nazwa wybranej opcji. Bez skryptu
   // lista nadal podpowiada wartość; pole docelowe użytkownik wpisuje sam.
   document.addEventListener("change", function (e) {
     var pole = e.target;
     var cel = pole && pole.getAttribute ? pole.getAttribute("data-wypelnij") : null;
     if (!cel || !pole.list) return;
+    var docelowe = document.getElementById(cel);
+    if (!docelowe) return;
+    // Nazwę wpisuje skrypt i zapamiętuje ją w data-wpisana-przez-skrypt. Nazwy, którą człowiek zmienił ręcznie,
+    // nie rusza. Po zmianie identyfikatora nazwa idzie za nowym wyborem, a gdy nowy identyfikator nie ma nazwy,
+    // stara zostaje wyczyszczona, zamiast zostać przy niewłaściwym kontrahencie.
+    var wpisana = docelowe.getAttribute("data-wpisana-przez-skrypt");
+    if (docelowe.value !== "" && docelowe.value !== wpisana) return;
+    var nazwa = "";
     var opcje = pole.list.options;
     for (var i = 0; i < opcje.length; i++) {
       if (opcje[i].value === pole.value) {
-        var docelowe = document.getElementById(cel);
-        if (docelowe && !docelowe.value && opcje[i].getAttribute("data-nazwa")) {
-          docelowe.value = opcje[i].getAttribute("data-nazwa");
-        }
+        nazwa = opcje[i].getAttribute("data-nazwa") || "";
         break;
       }
     }
+    docelowe.value = nazwa;
+    docelowe.setAttribute("data-wpisana-przez-skrypt", nazwa);
   });
 
   // KUP w kartotece płacowej: każda opcja z `data-dla` niesie zestaw „rodzaj/odpłatność”, w którym
@@ -161,6 +168,16 @@
   // htmx domyślnie nie podmienia odpowiedzi 4xx i 5xx, więc odmowa zostałaby bez śladu na ekranie, a człowiek
   // mógłby uznać, że operacja się udała. Fragment HTML z powodem trafia do celu jak zwykły wynik, a powód
   // z JSON (`detail`) albo ogólne zdanie wstawiamy jako tekst: do celu z aria-live albo pod formularz.
+  // Odmowa stoi pod źródłem żądania, więc kolejna odpowiedź (odmowa albo sukces) zdejmuje poprzednią. Inaczej
+  // akapit „Serwer zgłosił błąd” zostaje obok wyniku, który już się udał.
+  function usunOdmoweZaZrodlem(zrodlo) {
+    var nastepny = zrodlo.nextElementSibling;
+    if (nastepny && nastepny.classList.contains("odmowa-serwera")) nastepny.remove();
+  }
+  function zdejmijStaraOdmowe(szczegoly) {
+    var zrodlo = szczegoly.requestConfig && szczegoly.requestConfig.elt;
+    if (zrodlo && zrodlo.parentNode) usunOdmoweZaZrodlem(zrodlo);
+  }
   function pokazOdmowe(szczegoly, tekst) {
     var akapit = document.createElement("p");
     akapit.className = "komunikat komunikat-blad odmowa-serwera";
@@ -173,8 +190,7 @@
     }
     var zrodlo = szczegoly.requestConfig && szczegoly.requestConfig.elt;
     if (!zrodlo || !zrodlo.parentNode) return;
-    var nastepny = zrodlo.nextElementSibling;
-    if (nastepny && nastepny.classList.contains("odmowa-serwera")) nastepny.remove();
+    usunOdmoweZaZrodlem(zrodlo);
     zrodlo.insertAdjacentElement("afterend", akapit);
   }
   function powodOdmowy(xhr) {
@@ -191,9 +207,13 @@
   document.addEventListener("htmx:beforeSwap", function (e) {
     var szczegoly = e.detail;
     var kod = szczegoly.xhr.status;
-    if (kod < 400) return;
+    if (kod < 400) {
+      zdejmijStaraOdmowe(szczegoly);
+      return;
+    }
     var html = (szczegoly.xhr.getResponseHeader("Content-Type") || "").indexOf("text/html") === 0;
     if (html && kod < 500 && szczegoly.target && !/<html[\s>]/i.test(szczegoly.xhr.responseText)) {
+      zdejmijStaraOdmowe(szczegoly);
       szczegoly.shouldSwap = true;
       szczegoly.isError = false;
       return;

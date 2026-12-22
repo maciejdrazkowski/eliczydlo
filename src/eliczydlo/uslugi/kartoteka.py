@@ -408,10 +408,10 @@ def dodaj_szablon(
     termin_platnosci_dni: int | None,
     pozycje: tuple[dict[str, Any], ...] | list[dict[str, Any]],
     gtu: str = "",
-    tp: bool = False,
-    usluga_budowlana: bool = False,
-    usluga_art19a_5pkt4: bool = False,
-    usluga_okresowa: bool = False,
+    tp: bool,
+    usluga_budowlana: bool,
+    usluga_art19a_5pkt4: bool,
+    usluga_okresowa: bool,
     usluga_art19a_ust3_4: bool = False,
     okres_regula: str | None = None,
     co_ile_miesiecy: int,
@@ -693,9 +693,10 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
     """Odmowy księgowania przychodu z planu, które na zwykłej drodze
     przychodzą dopiero PO wysyłce do KSeF. Zamknięty okres przychodu pyta
     JEDEN predykat dla obu torów
-    (`uslugi.zamkniecie_okresu.czy_miesiac_zamkniety`); na torze KPiR
-    dochodzi data po zakończeniu działalności (`uslugi.kpir.wymagaj_przed_zakonczeniem`),
-    a potem brak remanentu początkowego roku przychodu.
+    (`uslugi.zamkniecie_okresu.czy_miesiac_zamkniety`). Bramka końca działalności
+    (`uslugi.kpir.wymagaj_przed_zakonczeniem`) obowiązuje obie formy. Dopiero potem, na torze KPiR,
+    brak remanentu początkowego roku przychodu i miesiąc KPiR; podatnik na ryczałcie KPiR nie prowadzi,
+    więc te dwie odmowy go nie dotyczą (`podatki.profil.forma_ryczalt_dnia`).
 
     Tor ksiąg pyta o miesiąc DATY SPRZEDAŻY, bo dekretacja spółki
     (`uslugi.ksiegi_dokumenty.zadekretuj_fakture_sprzedazy`) wybiera okres
@@ -708,6 +709,7 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
     Wołana PRZED rezerwacją numeru i przed oznaczeniem planu."""
     from eliczydlo.kpir import model as kpir_model
     from eliczydlo.ksiegi import model as ksiegi_model
+    from eliczydlo.podatki import profil as podatki_profil
     from eliczydlo.podatki.momenty import data_przychodu_pit, okres_miesieczny
     from eliczydlo.uslugi import ksiegi_dokumenty, zamkniecie_okresu
     from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
@@ -729,6 +731,8 @@ def wymagaj_ksiegowania_przychodu_przed_numerem(
         return
     dzien = data_przychodu_pit(data_sprzedazy, data_wystawienia, okresowa=okresowa)
     wymagaj_przed_zakonczeniem(cfg, conn, dzien)
+    if podatki_profil.forma_ryczalt_dnia(conn, dzien):
+        return
     kpir_model.wymagaj_remanent(conn, dzien.year)
     kpir_model.wymagaj_miesiac_otwarty(conn, okres_miesieczny(dzien))
 

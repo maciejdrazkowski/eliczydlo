@@ -100,6 +100,24 @@ def _cert_testowy_ephemeral(nip: str) -> tuple[str, sekrety.KluczPodpisu]:
     return cert_pem, key
 
 
+def _brak_certyfikatu(cfg: Konfiguracja, srodowisko: str) -> KsefError:
+    return KsefError(
+        f"Brak certyfikatu KSeF dla środowiska '{srodowisko}' "
+        f"({sekrety.sciezka_sekretu(cfg, f'ksef-{srodowisko}.p12')}) — produkcja "
+        "wymaga prawdziwego certyfikatu KSeF (blokada "
+        "planu: pierwsza autoryzacja produkcyjna to osobny punkt "
+        "kontrolny). Self-signed fallback działa wyłącznie na "
+        "środowisku testowym.", kod="ksef.auth")
+
+
+def sprawdz_certyfikat(cfg: Konfiguracja, srodowisko: str) -> None:
+    """Odmowa bez sieci, zanim `wystaw` zarezerwuje numer (reguła twarda 8). To ta sama odmowa, którą
+    `_pozyskaj_certyfikat` zgłasza przy uwierzytelnieniu: poza środowiskiem testowym bez pliku certyfikatu
+    nie ma wysyłki, więc nie ma też powodu rezerwować numeru."""
+    if srodowisko != "test" and sekrety.wczytaj_certyfikat_ksef(cfg, srodowisko) is None:
+        raise _brak_certyfikatu(cfg, srodowisko)
+
+
 def _pozyskaj_certyfikat(
     cfg: Konfiguracja, srodowisko: str, nip: str
 ) -> tuple[str, sekrety.KluczPodpisu, str | None]:
@@ -118,13 +136,7 @@ def _pozyskaj_certyfikat(
     if przeniesienie is not None:
         raise SekretyError(przeniesienie, kod="sekrety.uklad_plaski")
     if srodowisko != "test":
-        raise KsefError(
-            f"Brak certyfikatu KSeF dla środowiska '{srodowisko}' "
-            f"({sekrety.sciezka_sekretu(cfg, f'ksef-{srodowisko}.p12')}) — produkcja "
-            "wymaga prawdziwego certyfikatu KSeF (blokada "
-            "planu: pierwsza autoryzacja produkcyjna to osobny punkt "
-            "kontrolny). Self-signed fallback działa wyłącznie na "
-            "środowisku testowym.", kod="ksef.auth")
+        raise _brak_certyfikatu(cfg, srodowisko)
     cert_pem, klucz = _cert_testowy_ephemeral(nip)
     return cert_pem, klucz, None
 

@@ -165,7 +165,9 @@ def test_pojazd_50_procent_po_kursie_vat(conn):
         kurs_nbp="4,30", tabela_nbp="170/A/NBP/2026", netto="500.00", vat="115.00",
     )
 
-    rv_model.zasilanie_zakup(conn, fid, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"))
+    rv_model.zasilanie_zakup(
+        conn, fid, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"), podstawa_czesciowego="art90"
+    )
 
     assert _wiersz_rejestru(conn, fid) == ("2150.00", "247.25")
 

@@ -107,7 +107,7 @@ def _pozycja(cfg, conn, umowa: int, **kwargs) -> int:
         umowa_id=umowa,
         brutto_tekst="9000",
         **kwargs,
-    )
+    ).id
 
 
 def _natura(conn, pozycja_id: int) -> Decimal:

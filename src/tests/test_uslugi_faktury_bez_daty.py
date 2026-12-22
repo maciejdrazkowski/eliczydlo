@@ -38,10 +38,14 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import rozliczenie
 from tests.conftest import oznacz_podmiot
 
 # Podmiot JDG: lista bierze gałąź KPiR, a predykat zamknięcia czyta z niej tylko formę.
-_CFG_JDG = Konfiguracja(katalog_glowny=Path("."), dane_surowe={"firma": {"forma_prawna": "jdg"}})
+_CFG_JDG = Konfiguracja(
+    katalog_glowny=Path("."),
+    dane_surowe={"firma": {"forma_prawna": "jdg"}, "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)}},
+)
 
 
 @pytest.fixture
@@ -161,8 +165,23 @@ def test_dokonczenie_ksiegowania_bez_daty_odmawia_przed_transakcja(
         uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
 
     assert "daty wystawienia" in str(blad.value)
-    assert "dokoncz-ksiegowanie" in str(blad.value), (
-        "komunikat ma podawać wykonalny krok, nie samą diagnozę"
+    assert "pliku XML" in str(blad.value), (
+        "komunikat ma podawać krok, który naprawdę istnieje (przywrócenie XML-u), nie samą diagnozę"
     )
+    assert "Uzupełnij datę" not in str(blad.value), "nie ma polecenia, które zmienia datę wysłanej faktury"
     assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+
+def test_faktura_wyslana_bez_daty_blokuje_kazdy_miesiac(conn):
+    """Faktura bez daty należy do każdego miesiąca, więc blokuje zamknięcie każdego z nich (rozliczenie.py,
+    `_problemy_kontrola`, gałąź KPiR). Test pilnuje tego w dwóch miesiącach naraz: zmiana warunku na
+    `faktura.miesiac != okres` odsyła fakturę bez daty ze wszystkich miesięcy, a wtedy któryś z nich przechodzi."""
+    _wstaw_fakture(conn, numer="FV/2026/3", nr_w_roku=3, data=None)
+
+    for okres in ("2026-08", "2026-09"):
+        stan = rozliczenie.stan_miesiaca(_CFG_JDG, conn, okres)
+        problemy = [p for p in stan.problemy if p.kod == "faktura_sprzedazy_niekompletna"]
+        assert len(problemy) == 1, f"faktura bez daty przepuszczona w {okres}"
+        assert problemy[0].blokuje_zamkniecie is True
+        assert problemy[0].numer_dokumentu == "FV/2026/3"
+        assert stan.mozna_zamknac is False, f"miesiąc {okres} da się zamknąć mimo faktury bez daty"

@@ -27,6 +27,8 @@ from eliczydlo.uslugi.wejscie import operacja
 
 KRAJ_POLSKA = "PL"
 OSOBY: tuple[str, ...] = ("fizyczna", "prawna")
+#: Zdanie na pustą listę rezydencji. CLI wypisuje je zamiast pustej odpowiedzi, okno pokazuje to samo.
+ZDANIE_BRAK_REZYDENCJI = "Nie ma wpisanej rezydencji żadnego odbiorcy wypłat."
 _PLIK_KODOW_KRAJOW = SCHEMATY_XSD_DOMYSLNE / "CountryCode.xsd"
 _RE_KOD_KRAJU = re.compile(r'<enumeration value="([A-Z]{2})"/>')
 
@@ -154,6 +156,23 @@ def ustaw(
                 "Jednoosobowa działalność nie ma wspólników. Rezydencję odbiorcy wpisuje się przy osobie z umowy: "
                 "podaj jej numer z kartoteki płacowej (`--ubezpieczony NR`, numer osoby z `place umowa lista`).",
                 kod="rezydencja.ubezpieczony_wymagany",
+            )
+    if osoba_n == "prawna":
+        # Wypłaty zapisane bez rezydencji albo jako osoby fizyczne zostały policzone z PIT. Wpis osoby prawnej
+        # nie przelicza ich na CIT, więc zgodność z tym wpisem zostaje odrzucona.
+        policzone_z_pit = sum(
+            conn.execute(
+                f"SELECT COUNT(*) FROM {tabela} WHERE wspolnik = ? "
+                "AND (rezydencja_kraj IS NULL OR rezydencja_osoba IS NOT 'prawna')",
+                (odbiorca_n,),
+            ).fetchone()[0]
+            for tabela in ("dywidenda", "odsetki_wspolnika")
+        )
+        if policzone_z_pit:
+            raise NieprawidloweDaneError(
+                f"Odbiorca {odbiorca_n!r} ma {policzone_z_pit} wypłat rozliczonych z PIT (bez rezydencji albo jako osoba "
+                "fizyczna). Osoba prawna nie może być wpisana do takich wypłat: program ich nie przelicza na CIT.",
+                kod="rezydencja.osoba_prawna_wyplaty_z_pit",
             )
     if odlacz and ubezpieczony_id is not None:
         raise NieprawidloweDaneError(

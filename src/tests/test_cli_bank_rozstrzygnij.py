@@ -135,10 +135,18 @@ def test_rozstrzygnij_nieznana_pozycja_konczy_sie_bledem(repo, capsys):
     assert "BŁĄD" in capsys.readouterr().out
 
 
-def test_rozstrzygnij_zagraniczna_zaplata_bez_kursu_odmawia_z_kursem_zapisuje_roznice(repo, capsys):
-    """Zapłata z rachunku w walucie faktury idzie z kursem z `--kurs`. Bez niego odmowa
-    z komunikatem i bez przypisania, z kursem 4,2500 przypisanie i wpis różnicy w KPiR:
-    180,00 EUR x 4,2500 = 765,00 zł, koszt NBP 775,80 zł, przychód 10,80 zł."""
+def test_rozstrzygnij_zagraniczna_zaplata_kurs_spoza_nbp_odmawia_a_kurs_z_nbp_zapisuje_roznice(repo, capsys, monkeypatch):
+    """Zapłata z rachunku w walucie faktury bierze kurs NBP z tabeli (art. 24c ust. 4). Podany kurs spoza tabeli
+    (4,3500 przy tabeli 4,2500) jest odmową bez przypisania. Kurs 4,2500 z tabeli przypisuje i zapisuje różnicę:
+    180,00 EUR x 4,2500 = 765,00 zł, koszt NBP 775,80 zł, przychód 10,80 zł. Tabelę NBP stub daje bez sieci."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "eliczydlo.kursy.nbp.pobierz",
+        lambda waluta, dzien, *a, **k: SimpleNamespace(
+            kurs=Decimal("4.2500"), tabela="173/A/NBP/2026", data_publikacji=dzien, blad=None
+        ),
+    )
     from eliczydlo.kpir import model as kpir_model
     from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna, _pozycja
 
@@ -157,7 +165,17 @@ def test_rozstrzygnij_zagraniczna_zaplata_bez_kursu_odmawia_z_kursem_zapisuje_ro
         conn.close()
     capsys.readouterr()
 
-    kod = _uruchom(repo, "bank", "rozstrzygnij", "--pozycja", str(pozycja_id), "--faktura-zakup", str(faktura_id))
+    kod = _uruchom(
+        repo,
+        "bank",
+        "rozstrzygnij",
+        "--pozycja",
+        str(pozycja_id),
+        "--faktura-zakup",
+        str(faktura_id),
+        "--kurs",
+        "4,3500",
+    )
 
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
@@ -297,3 +315,33 @@ def test_rozstrzygnij_zaplata_z_rachunku_pln_bierze_kwote_waluty_z_cli(repo, cap
         conn.close()
     assert kwota == ("90.00",)
     assert [Decimal(w[0]) for w in wpisy] == [Decimal("3.60")]
+
+
+def test_bez_daty_zlecenia_wypisuje_zaplate_a_ustaw_zlecenie_ja_zdejmuje(repo, capsys, tmp_path):
+    """`bank bez-daty-zlecenia` wypisuje zapłatę za fakturę zakupu dopasowaną bez daty zlecenia. Po
+    `bank zlecenie` lista jest pusta. Ten sam odczyt i ta sama usługa co okno i strona."""
+    from tests.test_bank_zaplata_mpp import _platnosc, _zakup
+
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        faktura_id = _zakup(conn, tmp_path, numer="FZ-BEZ", data="2027-01-04")
+        pozycja_id = _platnosc(conn, data="2027-01-05")
+    finally:
+        conn.close()
+    assert _uruchom(repo, "bank", "rozstrzygnij", "--pozycja", str(pozycja_id), "--faktura-zakup", str(faktura_id), "--mpp", "nie") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "bank", "bez-daty-zlecenia") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert f"pozycja #{pozycja_id} z 2027-01-05" in wyjscie
+    assert f"faktura zakupu #{faktura_id}" in wyjscie
+    assert "bank zlecenie --pozycja N --data RRRR-MM-DD" in wyjscie
+
+    assert _uruchom(repo, "bank", "zlecenie", "--pozycja", str(pozycja_id), "--data", "2027-01-04") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "bank", "bez-daty-zlecenia") == 0
+    assert capsys.readouterr().out.startswith("Brak zapłat za faktury zakupu bez daty zlecenia przelewu.")

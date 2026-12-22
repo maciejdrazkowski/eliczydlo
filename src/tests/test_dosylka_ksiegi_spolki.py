@@ -399,7 +399,7 @@ def test_jpk_wyslany_za_okres_odmawia_storna_i_zostawia_ujecie(spolka, monkeypat
 
     assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
     powod = pozycje[0].dosylka.storno_nieudane
-    assert powod is not None and "JPK_V7M" in powod and okres in powod and "przetworzone" in powod
+    assert powod is not None and "JPK obejmujący" in powod and okres in powod
     assert _scalar(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE id = ? AND status = 'odrzucona'", zal_id) == 1
     assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", zal_id) == 1
     assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 0

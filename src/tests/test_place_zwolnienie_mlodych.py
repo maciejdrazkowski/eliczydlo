@@ -126,7 +126,7 @@ def _pozycja(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str) -> int:
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst=brutto,
-    )
+    ).id
 
 
 def _zatwierdz(cfg, conn, lista_id: int, dnia: date) -> None:
@@ -356,6 +356,7 @@ def _umowa_dzielo(cfg, conn, *, pesel: str) -> int:
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         dzielo_na_rzecz_pracodawcy=False,
+        naleznosc_umowy_tekst="5000,00",
     )
 
 

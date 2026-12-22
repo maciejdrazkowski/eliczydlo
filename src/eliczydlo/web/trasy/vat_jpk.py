@@ -3,8 +3,8 @@
 
 Rejestry VAT i sumy P_37–P_62 za okres (`polecenia.pobierz_dane_okresu_jpk`:
 to dokładnie to, co trafia do JPK_V7M), generowanie JPK_V7M, JPK_PKPiR i
-JPK_ST (plik XML jako załącznik, ten sam co z CLI; walidacja XSD dzieje się
-w generatorze), uzgodnienie KPiR↔JPK i wysyłka JPK_V7M.
+JPK_ST (plik XML jako załącznik, ten sam co z CLI; gdy generator zwróci ostrzeżenie o odpisach,
+strona pokazuje je razem ze ścieżką zapisu; walidacja XSD dzieje się w generatorze), uzgodnienie KPiR↔JPK i wysyłka JPK_V7M.
 
 WYSYŁKA: gdy VAT w okresie nie dotyczy firmy (profil zwolniony albo
 niezarejestrowany), wysyłka JPK jej nie dotyczy. Strona pokazuje to wprost,
@@ -26,7 +26,7 @@ from typing import Any, Callable
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
-from eliczydlo.bledy import KolejkaError
+from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
@@ -57,7 +57,7 @@ from eliczydlo.web.okres_miesiaca import (
     wykonaj_lub_409,
 )
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
-from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+from eliczydlo.uslugi.jpk import NAZWA_NALICZONEGO_MIESIACA, srodowisko_wysylki_jpk
 from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.strony import SZABLONY
 
@@ -142,6 +142,18 @@ _BRAK_METODY_WYSYLKI = (
 )
 
 
+def _sumy_okresu(dane: Any, *, kwartalna: bool) -> list[tuple[str, str]]:
+    """Sumy widoku okresu. Podatnik kwartalny ogląda ewidencję miesiąca: P_51, P_53 i P_62 to kwoty deklaracji
+    kwartalnej, więc ich tu nie ma, a podatek naliczony miesiąca nie zależy od P_39. Pozostali: P_48 i dalsze z P_39."""
+    sumy = [
+        ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
+        ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
+    ]
+    if kwartalna:
+        return [*sumy, (NAZWA_NALICZONEGO_MIESIACA, kwota(dane.podatek_naliczony_okresu))]
+    return [*sumy, *_sumy_zalezne_od_p39(dane)]
+
+
 def _sumy_zalezne_od_p39(dane: Any) -> list[tuple[str, str]]:
     """P_48, P_51, P_53 i P_62 zależą od P_39. Gdy P_39 nie jest znane, jeden wiersz z powodem zamiast kwot:
     zera w tym miejscu byłoby zgadywaniem."""
@@ -194,6 +206,7 @@ def _widok(
     uzgodnienie: bool = False,
     odmowy: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
+    ostrzezenie_pliku: str = "",
 ) -> dict[str, Any]:
     kontekst = kon.kontekst("VAT i JPK: odczyt")
     status = polecenia.pobierz_status_vat_biezacy(kon.cfg, kon.conn, kontekst=kontekst)
@@ -206,10 +219,14 @@ def _widok(
         "okres_nazwa": nazwa_miesiaca(okres) if okres else "",
         # Zakładki miesięcy: bez wybranego okresu pokazują rok poprzedniego miesiąca, bez zaznaczenia.
         "okres_nawigacji": okres or poprzedni_miesiac(kon.teraz),
-        "nawigacja_miesiaca": nawigacja_okresu(okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres)),
+        # Strona wraca też pod adresem POST-a, więc odsyłacze idą od adresu ekranu, nie względnego `?okres=`.
+        "nawigacja_miesiaca": nawigacja_okresu(
+            okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres), sciezka=EKRAN.sciezka
+        ),
         "blad": blad,
         "odmowy_pozycji": odmowy,
         "sciezka_zapisu": sciezka_zapisu,
+        "ostrzezenie_pliku": ostrzezenie_pliku,
         "status_vat": status,
         "baner": _BANER_VAT.get(status, _BANER_VAT_INNY),
         "wysylka_dotyczy": status in STATUSY_WYSYLKI,
@@ -233,6 +250,7 @@ def _widok(
         ),
         "token_wysylki": operacje.nowy_token(),
         "token_zamknij_probe": operacje.nowy_token(),
+        "token_dopytaj_status": operacje.nowy_token(),
         "token_nadwyzka": operacje.nowy_token(),
         "token_podgladu": operacje.nowy_token(),
     }
@@ -269,11 +287,6 @@ def _widok(
                 }
                 for w in dane.zakup
             ]
-            widok["sumy"] = [
-                ("P_37 (podstawa)", kwota(dane.p_37_suma_podstaw)),
-                ("P_38 (należny)", kwota(dane.p_38_podatek_nalezny)),
-                *_sumy_zalezne_od_p39(dane),
-            ]
         widok["fraza_wysylki"] = f"WYSLIJ JPK {okres}"
         # Metoda podatnika w tym okresie rozstrzyga, którego JPK dotyczy
         # miesiąca: miesięcznego V7M albo kwartalnego V7K (plik z ewidencją
@@ -289,6 +302,8 @@ def _widok(
         widok["stan_metody"] = stan
         widok["kwartalna"] = {"kwartalna": True, "miesieczna": False}.get(stan)
         widok["wysylka_dotyczy"] = stan not in ("nie_dotyczy", "nieznana")
+        if dane is not None:
+            widok["sumy"] = _sumy_okresu(dane, kwartalna=widok["kwartalna"] is True)
         if widok["kwartalna"]:
             widok["ostrzezenie_v7k"] = polecenia.ostrzezenie_jpk_v7k(kon.cfg, kon.conn, okres)
             widok["wykluczenia_v7k"] = polecenia.wykluczenia_jpk_v7k()
@@ -330,9 +345,16 @@ def _widok(
             # formularz wysyłki nie pojawia się, bo zlecenie zawsze padłoby w kolejce (C256#9).
             widok["osoba_fizyczna"] = kon.cfg.forma_prawna == "jdg"
         if uzgodnienie:
-            raport = polecenia.uzgodnij_kpir_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
-            widok["raport"] = raport.tekst_raportu()
-            widok["raport_zgodne"] = raport.zgodne
+            # Odmowa `zbierz` (np. import usług bez prawa do odliczenia) to treść dla człowieka, nie 500:
+            # CLI i okno pokazują ją tak samo.
+            raport, odmowa_uzgodnienia = odczyt_lub_odmowa(
+                lambda: polecenia.uzgodnij_kpir_jpk(kon.cfg, kon.conn, okres, kontekst=kontekst)
+            )
+            if raport is not None:
+                widok["raport"] = raport.tekst_raportu()
+                widok["raport_zgodne"] = raport.zgodne
+            else:
+                widok["blad"] = " ".join(dict.fromkeys(k for k in (widok["blad"], odmowa_uzgodnienia) if k))
     return widok
 
 
@@ -406,6 +428,7 @@ def _strona(
     odmowy: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
     zapisany_rodzaj: str = "",
+    ostrzezenie_pliku: str = "",
 ) -> Response:
     widok = _widok(
         kon,
@@ -415,15 +438,20 @@ def _strona(
         uzgodnienie=uzgodnienie,
         odmowy=odmowy,
         sciezka_zapisu=sciezka_zapisu,
+        ostrzezenie_pliku=ostrzezenie_pliku,
     )
     widok["zapisany_rodzaj"] = zapisany_rodzaj
     # Korekty odliczenia: formularze wpisów (pojazd, zmiana przeznaczenia, ulga) i wybór zwrotu.
     widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
     widok["token_pojazd"] = operacje.nowy_token()
     widok["token_zmiana"] = operacje.nowy_token()
+    widok["token_oddanie"] = operacje.nowy_token()
     widok["token_ulga"] = operacje.nowy_token()
     widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
     widok["token_rejestru_zakup"] = operacje.nowy_token()
+    widok["token_zrodlo"] = operacje.nowy_token()
+    widok["token_dane"] = operacje.nowy_token()
+    widok["zrodla_proporcji"] = list(polecenia.OPISY_ZRODEL_PROPORCJI.items())
     widok["zwroty"] = _ZWROTY_WIDOK
     # Tor ksiąg handlowych: jedyny predykat toru strony (`web.ekrany.dostepny`).
     if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
@@ -454,10 +482,11 @@ def _wynik_albo_blad(
     wygeneruj: Any,
     odmowy_z: Callable[[Any], tuple[str, ...]],
     rodzaj: str,
+    ostrzezenie_z: Callable[[Any], str] | None = None,
 ) -> Response:
-    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`),
-    plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast pobrania:
-    użytkownik widzi, czego w pliku nie ma."""
+    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`) albo
+    zwrócił ostrzeżenie (`ostrzezenie_z`), plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu
+    zamiast pobrania: użytkownik widzi, czego w pliku nie ma i na co zwrócić uwagę."""
     try:
         wynik = wygeneruj()
     except HTTPException:
@@ -465,7 +494,8 @@ def _wynik_albo_blad(
     except Exception as blad:  # noqa: BLE001, odmowa generatora jest wynikiem, nie awarią strony
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
     odmowy = odmowy_z(wynik)
-    if odmowy:
+    ostrzezenie = ostrzezenie_z(wynik) if ostrzezenie_z is not None else ""
+    if odmowy or ostrzezenie:
         return _strona(
             request,
             kon,
@@ -474,6 +504,7 @@ def _wynik_albo_blad(
             odmowy=odmowy,
             sciezka_zapisu=str(wynik.sciezka_xml),
             zapisany_rodzaj=rodzaj,
+            ostrzezenie_pliku=ostrzezenie,
         )
     return odpowiedz_plikiem(wynik.sciezka_xml, korzenie=dozwolone_korzenie(kon.cfg))
 
@@ -583,13 +614,18 @@ def korekty_harmonogram(request: Request, faktura_zakupu: str = "") -> Response:
     """Harmonogram K_44 zmiany przeznaczenia faktury. Ta sama usługa co okno i CLI."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
     with otworz(request, EKRAN) as kon:
-        zdania = polecenia.zdania_harmonogramu_vat(
-            kon.cfg,
-            kon.conn,
-            faktura,
-            kontekst=kon.kontekst(f"strona: harmonogram K_44, faktura zakupu {faktura}"),
+        zdania, odmowa = odczyt_lub_odmowa(
+            lambda: polecenia.zdania_harmonogramu_vat(
+                kon.cfg,
+                kon.conn,
+                faktura,
+                kontekst=kon.kontekst(f"strona: harmonogram K_44, faktura zakupu {faktura}"),
+            )
         )
-    return _fragment_odczytu(request, f"Harmonogram K_44, faktura zakupu {faktura}", zdania)
+    # Nieznany albo niejednoznaczny numer to odmowa domeny: pokazujemy jej treść w tym samym fragmencie.
+    return _fragment_odczytu(
+        request, f"Harmonogram K_44, faktura zakupu {faktura}", zdania if zdania is not None else (odmowa,)
+    )
 
 
 @router.get("/vat-jpk/korekty/terminy-vat26")
@@ -622,13 +658,14 @@ def korekty_pojazd(
     srodek: str = Form(""),
     konstrukcja: str = Form(""),
     odprzedaz: str = Form(""),
+    szacunek: str = Form(""),
 ) -> Response:
     """Pojazd z zakupu (art. 86a). Ta sama usługa co CLI `korekty-vat pojazd` i okno."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
     udzial_procent = _numer_formularza(udzial, "Udział VAT")
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        polecenia.wpisz_pojazd_vat(
+        return polecenia.wpisz_pojazd_vat(
             kon.cfg,
             kon.conn,
             faktura_zakupu_id=faktura,
@@ -640,15 +677,96 @@ def korekty_pojazd(
             rodzaj_wiersza=rodzaj_wiersza.strip(),
             konstrukcja_wyklucza_prywatne=bool(konstrukcja),
             odprzedaz_najem_bez_ewidencji=bool(odprzedaz),
+            proporcja_szacunkowa_tekst=szacunek,
             kontekst=kon.kontekst(f"strona: pojazd z faktury zakupu {faktura}"),
         )
-        return f"Pojazd z faktury zakupu {faktura} zapisany: odliczenie {udzial_procent} % VAT."
 
     return uruchom(
         request,
         EKRAN,
         operacja="korekty_pojazd",
         tytul="Pojazd z korektą odliczenia VAT",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.get("/vat-jpk/korekty/zrodlo")
+def korekty_zrodlo_lista(request: Request) -> Response:
+    """Zakupy z częściowym odliczeniem bez źródła proporcji. Ta sama usługa co CLI `korekty-vat zrodlo lista` i okno."""
+    with otworz(request, EKRAN) as kon:
+        zdania = polecenia.zdania_zakupow_bez_zrodla_vat(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: zakupy bez źródła proporcji"),
+        )
+    return _fragment_odczytu(request, "Zakupy bez źródła proporcji", zdania)
+
+
+@router.post("/vat-jpk/korekty/zrodlo")
+def korekty_zrodlo_uzupelnij(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    """Źródło proporcji zakupu częściowego sprzed migracji 0407. Ta sama usługa co CLI `korekty-vat zrodlo uzupelnij`."""
+    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.uzupelnij_zrodlo_proporcji_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            podstawa=podstawa.strip(),
+            kontekst=kon.kontekst(f"strona: źródło proporcji zakupu {faktura}"),
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_zrodlo",
+        tytul="Źródło proporcji zakupu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post("/vat-jpk/korekty/dane-srodka")
+def korekty_dane_srodka(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    rok_oddania: str = Form(""),
+    miesiac_oddania: str = Form(""),
+    nieruchomosc: str = Form(""),
+) -> Response:
+    """Rok oddania, miesiąc i rodzaj środka do korekty z proporcji (art. 91 ust. 1-3). Ta sama usługa co CLI."""
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.zapisz_dane_srodka_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=rok_oddania,
+            miesiac_oddania_tekst=miesiac_oddania,
+            nieruchomosc_tekst=nieruchomosc,
+            kontekst=kon.kontekst(f"strona: dane środka, faktura zakupu {faktura}"),
+        )
+        return "Dane środka zapisane. Korekta z proporcji wejdzie do K_44 w pierwszym okresie roku po roku, za który się liczy."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_dane_srodka",
+        tytul="Dane środka do korekty z proporcji",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
@@ -669,6 +787,7 @@ def korekty_zmiana(
     miesiac_oddania: str = Form(""),
     nieruchomosc: str = Form(""),
     podstawa_pelnego: str = Form(""),
+    data_vat26: str = Form(""),
 ) -> Response:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Ta sama usługa co CLI."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
@@ -685,16 +804,24 @@ def korekty_zmiana(
             miesiac_oddania_tekst=miesiac_oddania,
             nieruchomosc_tekst=nieruchomosc,
             podstawa_pelnego_tekst=podstawa_pelnego,
+            data_vat26_tekst=data_vat26,
             kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
         )
-        zdania = polecenia.zdania_harmonogramu_vat(
-            kon.cfg,
-            kon.conn,
-            faktura,
-            kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
-        )
+        try:
+            zdania = polecenia.zdania_harmonogramu_vat(
+                kon.cfg,
+                kon.conn,
+                faktura,
+                kontekst=kon.kontekst(f"strona: harmonogram zmiany, faktura zakupu {faktura}"),
+            )
+        except NieprawidloweDaneError as blad:
+            # Zmiana jest już zapisana. Odmowa harmonogramu nie może zwolnić tokenu (`odmowa_zwalnia_token`),
+            # bo poprawiony formularz zapisałby tę zmianę drugi raz, więc harmonogram idzie w komunikacie.
+            zdania = (f"Harmonogramu nie da się policzyć: {blad}",)
         return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. " + " ".join(zdania)
 
+    # Wynik niesie harmonogram z kwotami, więc przeładowanie strony by go zgubiło: zostaje odsyłacz. Skrót danych
+    # odróżnia kolejną zmianę z tego formularza od powtórki, a odmowa przed zapisem zwalnia token.
     return uruchom(
         request,
         EKRAN,
@@ -703,7 +830,43 @@ def korekty_zmiana(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
+    )
+
+
+@router.post("/vat-jpk/korekty/oddanie")
+def korekty_oddanie(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    rok_oddania: str = Form(""),
+    miesiac_oddania: str = Form(""),
+) -> Response:
+    """Wyrównanie oddania środka z korekty do ewidencji (art. 91 ust. 2). Ta sama usługa co CLI."""
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.popraw_oddanie_korekty_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=rok_oddania,
+            miesiac_oddania_tekst=miesiac_oddania,
+            kontekst=kon.kontekst(f"strona: wyrównanie oddania korekty, faktura zakupu {faktura}"),
+        )
+        return f"Oddanie korekty faktury zakupu {faktura} wyrównane do ewidencji."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_oddanie",
+        tytul="Wyrównanie oddania korekty",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -760,7 +923,7 @@ def ustal_kartoteke_spolki(
     return uruchom(
         request,
         EKRAN,
-        operacja="vat_spolki_ustal",
+        operacja="vat_spolki_ustal", odswiez_sam=True, odmowa_zwalnia_token=True,
         tytul="Kartoteka statusu VAT spółki",
         token=token_operacji,
         wykonaj=wykonaj,
@@ -776,6 +939,7 @@ def popraw_kartoteke_spolki(
     status_vat: str = Form(""),
     podstawa: str = Form(""),
     powod: str = Form(""),
+    nowy_od: str = Form(""),
 ) -> Response:
     """Poprawa wpisu kartoteki statusu VAT spółki. Ta sama usługa co CLI `vat-spolki popraw`."""
 
@@ -788,6 +952,7 @@ def popraw_kartoteke_spolki(
             status_vat=status_vat,
             podstawa=podstawa,
             powod=powod,
+            nowy_od_tekst=nowy_od,
         )
         return [
             f"Poprawiono wpis kartoteki statusu VAT spółki nr {numer} od {obowiazuje_od.strip()}: "
@@ -802,6 +967,8 @@ def popraw_kartoteke_spolki(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -856,14 +1023,17 @@ def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
         rok_i = rok_z_napisu(rok, kon.rok_biezacy)
-        return _plik_albo_blad(
+        return _wynik_albo_blad(
             request,
             kon,
             None,
             rok_i,
             lambda: polecenia.generuj_jpk_st(
                 kon.cfg, kon.conn, rok_i, kontekst=kon.kontekst(f"strona: JPK_ST za rok {rok_i}")
-            ).sciezka_xml,
+            ),
+            lambda _wynik: (),
+            "JPK_ST",
+            ostrzezenie_z=lambda wynik: " ".join(wynik.ostrzezenia),
         )
 
 
@@ -896,6 +1066,7 @@ def generuj_v7k(
             ),
             lambda wynik: wynik.dane.odmowy_pliku,
             "JPK_V7K",
+            ostrzezenie_z=lambda wynik: wynik.ostrzezenie_po_deklaracji,
         )
 
 
@@ -953,11 +1124,12 @@ def zamknij_probe(
     okres: str = Form(""),
     potwierdzenie: str = Form(""),
     numer_referencyjny: str = Form(""),
+    rodzaj: str = Form(""),
 ) -> Response:
-    """Zamknięcie nierozstrzygniętej próby wysyłki JPK_V7M za okres: ta sama funkcja co CLI
-    `jpk zamknij-probe`. Niepusty `numer_referencyjny` to urząd przyjął deklarację, pusty to deklaracji
-    nie ma w urzędzie. Odmowa bez pisemnego potwierdzenia frazy `ZAMKNIJ PROBE JPK RRRR-MM` i bez
-    otwartej próby (409 z powodem)."""
+    """Zamknięcie nierozstrzygniętej próby wysyłki za okres: ta sama funkcja co CLI `jpk zamknij-probe`.
+    Niepusty `numer_referencyjny` to urząd przyjął deklarację, pusty to deklaracji nie ma w urzędzie.
+    `rodzaj` (JPK_V7M albo JPK_V7K) wskazuje próbę, gdy za okres są dwie otwarte. Odmowa bez pisemnego
+    potwierdzenia frazy `ZAMKNIJ PROBE JPK RRRR-MM` i bez otwartej próby (409 z powodem)."""
     operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     with otworz(request, EKRAN) as kon:
@@ -970,10 +1142,39 @@ def zamknij_probe(
                 okres=napis,
                 srodowisko=srodowisko_wysylki_jpk(kon.cfg),
                 numer_referencyjny=numer_referencyjny,
+                rodzaj=rodzaj or None,
             )
         except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
             return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
         return _strona(request, kon, napis, kon.rok_biezacy)
+
+
+@router.post("/vat-jpk/dopytaj-status")
+def dopytaj_status(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+) -> Response:
+    """Dopytanie bramki o status wysyłki JPK za okres, która przerwała się po otwarciu sesji.
+    Zadanie idzie do kolejki workera (sieci nie ma w procesie strony), ta sama funkcja co CLI
+    `jpk dopytaj-status`. Bez potwierdzenia: nic nie idzie do urzędu, bramka tylko odpowiada statusem."""
+    token = operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "jpk_dopytaj_status",
+                {"okres": napis, "srodowisko": srodowisko_wysylki_jpk(kon.cfg)},
+                kontekst=kon.kontekst(f"strona: dopytanie o status JPK za {napis}"),
+            )
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                return fragment_zadania(request, None, blad=str(blad), status=409)
+            return fragment_zadania(request, None, blad=str(blad), status=400)
+
+    return fragment_zadania(request, zadanie)
 
 
 @router.post("/vat-jpk/nadwyzka-otwarcia")
@@ -1010,8 +1211,8 @@ def wyslij_v7k(
     tryb: str = Form("dane_autoryzujace"),
 ) -> Response:
     """Zlecenie wysyłki JPK_V7K do kolejki workera — kwartalny odpowiednik
-    `/vat-jpk/wyslij` (sieć nie wychodzi z procesu strony). Odmowa (409),
-    dopóki firma nie jest czynnym podatnikiem VAT."""
+    `/vat-jpk/wyslij` (sieć nie wychodzi z procesu strony). Odmowa (409), gdy metoda rozliczenia za okres
+    nie jest kwartalna (`stan_metody_jpk`)."""
     token = operacje.sprawdz_token(token_operacji)
     napis = okres_z_napisu(okres)
     if tryb not in TRYBY_AUTORYZACJI:

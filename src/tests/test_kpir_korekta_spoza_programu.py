@@ -162,7 +162,7 @@ def test_zmniejszajaca_spoza_programu_bez_potwierdzenia_odmawia_z_droga(conn_usl
 
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", kontekst=kontekst,
+            cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
         )
 
     assert blad.value.kod == "kpir.korekta_oryginal_spoza_programu"
@@ -179,7 +179,7 @@ def test_zmniejszajaca_spoza_programu_z_potwierdzeniem_idzie_w_miesiacu_otrzyman
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
         cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15",
-        oryginal_spoza_programu=True, kontekst=kontekst,
+        oryginal_spoza_programu=True, przyczyna_korekty="pozostale", kontekst=kontekst,
     )
 
     miesiac, przychod, koszt = _wpis_korekty(conn_uslugi, korekta)
@@ -202,7 +202,7 @@ def test_bledu_spoza_programu_z_miesiacem_pierwotnego_kosztu(conn_uslugi, cfg, k
     )
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", korekta_bledu=True,
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="blad_rachunkowy",
         oryginal_spoza_programu=True, kontekst=kontekst,
     )
 
@@ -224,7 +224,7 @@ def test_bledu_spoza_programu_bez_potwierdzenia_mowi_jak_podac_miesiac(conn_uslu
 
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", korekta_bledu=True, kontekst=kontekst,
+            cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", przyczyna_korekty="blad_rachunkowy", kontekst=kontekst,
         )
 
     assert blad.value.kod == "kpir.korekta_oryginal_spoza_programu"
@@ -239,7 +239,7 @@ def test_zwiekszajaca_nie_wymaga_oryginalu(conn_uslugi, cfg, kontekst, tmp_path)
     korekta = _korekta_spoza_ksef(conn_uslugi, tmp_path, netto="200.00", nr_ksef="KOR-PLUS")
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", kontekst=kontekst,
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
     )
 
     miesiac, przychod, koszt = _wpis_korekty(conn_uslugi, korekta)
@@ -255,7 +255,7 @@ def test_zwiekszajaca_z_potwierdzeniem_odmawia(conn_uslugi, cfg, kontekst, tmp_p
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
             cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15",
-            oryginal_spoza_programu=True, kontekst=kontekst,
+            oryginal_spoza_programu=True, przyczyna_korekty="pozostale", kontekst=kontekst,
         )
 
     assert blad.value.kod == "kpir.korekta_zwiekszajaca_z_potwierdzeniem"
@@ -278,7 +278,7 @@ def test_oryginal_nie_byl_kosztem_daje_sam_vat(conn_uslugi, cfg, kontekst, tmp_p
     )
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
-        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", kontekst=kontekst,
+        cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15", przyczyna_korekty="pozostale", kontekst=kontekst,
     )
 
     assert wynik.wpis_id is None and wynik.rejestr_vat_id is not None
@@ -301,7 +301,7 @@ def test_potwierdzenie_zbedne_gdy_oryginal_jest_w_programie(conn_uslugi, cfg, ko
     with pytest.raises(KpirError) as blad:
         uslugi_kpir.zaksieguj_zakup_i_eksportuj(
             cfg, conn_uslugi, korekta, miesiac="2027-03", kolumna_kosztu="15",
-            oryginal_spoza_programu=True, kontekst=kontekst,
+            oryginal_spoza_programu=True, przyczyna_korekty="pozostale", kontekst=kontekst,
         )
 
     assert blad.value.kod == "kpir.potwierdzenie_zbedne"

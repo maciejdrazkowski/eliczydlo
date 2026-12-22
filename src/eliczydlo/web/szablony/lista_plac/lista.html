@@ -80,6 +80,7 @@
       {{ pole("samochod_dni", "Dni prywatnego użytku", wymagane=False, podpowiedz="1-30; puste = cały miesiąc") }}
       {{ pole("samochod_odplatnosc", "Odpłatność za samochód (zł)", wymagane=False, podpowiedz="pracownik płaci za prywatny użytek, np. 150,00") }}
       {{ pole("autorskie", "Część z praw autorskich (zł)", wymagane=False, podpowiedz="tylko umowa z KUP twórcy") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdz_naleznosc_ppk" value="1"> Płatnik wpłaca zaliczkę z własnych środków (PPK po ustaniu umowy: należność od uczestnika)</label></p>
     {% endcall %}
   </details>
 
@@ -102,7 +103,7 @@
       </select></p>
       {{ pole("czas_pracy", "Odpowiedzi o czas pracy", podpowiedz="RRRR-MM:tak:KWOTA;RRRR-MM:nie, " ~ miesiecy_podstawy ~ " miesięcy przed należnością") }}
       {{ pole("dni_u_innych", "Dni u innych płatników w roku", podpowiedz="ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku, 0 gdy żadnych") }}
-      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
+      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", wymagane=False, podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
     {% endcall %}
   </details>
 
@@ -123,7 +124,7 @@
 
   <details class="sekcja">
     <summary>Ekwiwalent za niewykorzystany urlop (art. 171 KP)</summary>
-    <p class="przytlumiony">Kwotę liczy program z rozporządzenia urlopowego (§ 18 i 19). Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do urlopu, plus średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16), plus średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17). Nie wpisuj sumy wypłat z kilku miesięcy. Nagrody i wynagrodzenia jednorazowe z § 6 wyłącza płatnik (§ 14), program ich nie odróżnia. Ekwiwalent wpisz przed pozycją tej umowy; wchodzi do jej brutto.</p>
+    <p class="przytlumiony">Kwotę liczy program z rozporządzenia urlopowego (§ 18 i 19). Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy), plus średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16), plus średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17). Nie wpisuj sumy wypłat z kilku miesięcy. Nagrody i wynagrodzenia jednorazowe z § 6 wyłącza płatnik (§ 14), program ich nie odróżnia. Ekwiwalent wpisz przed pozycją tej umowy; wchodzi do jej brutto.</p>
     {% call formularz("/lista-plac/ekwiwalent", "wynik-ekwiwalent", token_ekwiwalent, "Zapisz ekwiwalent") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
       <p class="pole"><label for="ekwiwalent-umowa">Pracownik i umowa</label>
@@ -154,8 +155,26 @@
   <details class="sekcja">
     <summary>Zatwierdź listę</summary>
     <p class="przytlumiony">Po zatwierdzeniu pozycje się nie zmieniają, a kod tytułu każdej umowy zostaje przybity z kartoteki na dzień zatwierdzenia.</p>
-    {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac_naleznosci) %}
+    {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
+    {% endcall %}
+  </details>
+  {% endif %}
+
+  {% if wybrana %}
+  <details class="sekcja">
+    <summary>Wpisz rodzaj umowy pozycji</summary>
+    <p class="przytlumiony">Dla pozycji sprzed migracji 0343, której program nie zna rodzaju z chwili naliczenia, bo rodzaj umowy zmieniono na karcie po naliczeniu. Numer pozycji z pierwszej kolumny tabeli. Kwot pozycji nie zmienia, także na zatwierdzonej liście.</p>
+    {% call formularz("/lista-plac/pozycja-rodzaj", "wynik-pozycja-rodzaj", token_pozycja_rodzaj, "Wpisz rodzaj") %}
+      {{ pole("pozycja_id", "Numer pozycji", podpowiedz="np. 12", prefiks="rodzaj-") }}
+      <p class="pole"><label for="pozycja-rodzaj">Rodzaj umowy</label>
+      <select id="pozycja-rodzaj" name="rodzaj" required>
+        <option value="">— wybierz —</option>
+        <option value="umowa_o_prace">umowa o pracę</option>
+        <option value="umowa_zlecenia">umowa zlecenia</option>
+        <option value="powolanie">powołanie</option>
+        <option value="umowa_o_dzielo">umowa o dzieło</option>
+      </select></p>
     {% endcall %}
   </details>
   {% endif %}
@@ -171,11 +190,15 @@
   </details>
   {% endif %}
 
-  {% if wybrana and wybrana.zatwierdzona and not wybrana.zaksiegowana %}
+  {% if wybrana and wybrana.nie_ma_czego_ksiegowac %}
+  {{ komunikat("uwaga", "Lista nie ma czego księgować: żadna kwota pozycji nie trafia do dekretu, więc program nie zapisuje pustego dekretu.") }}
+  {% endif %}
+
+  {% if wybrana and wybrana.moze_zaksiegowac %}
   <details class="sekcja">
-    <summary>Zaksięgłać listę</summary>
+    <summary>Zaksięgować listę</summary>
     <p class="przytlumiony">Księgowanie tworzy wpis KPiR albo dekret i nie da się go powtórzyć. Tor księgowy wybiera program.</p>
-    {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac_naleznosci) %}
+    {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
     {% endcall %}
   </details>

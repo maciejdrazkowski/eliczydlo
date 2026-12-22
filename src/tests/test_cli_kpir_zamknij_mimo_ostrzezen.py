@@ -12,12 +12,14 @@ Testy jadą przez `main(argv)`, tą samą drogą co właściciel."""
 from __future__ import annotations
 
 import sqlite3
+from datetime import date, datetime
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.__main__ import main
-from eliczydlo.core import db
+from eliczydlo.core import db, zegar
+from eliczydlo.uslugi import kpir as uslugi_kpir
 from tests.conftest import NIP_TESTOWY
 
 MIESIAC = "2026-08"
@@ -130,3 +132,29 @@ def test_czysty_miesiac_zamyka_sie_bez_flag(repo, capsys):
     V-13 nie są potrzebne i się nie narzucają."""
     assert _uruchom(repo, "kpir", "zamknij", "--okres", MIESIAC) == 0
     assert _czy_zamkniety(repo)
+
+def test_miesiac_jeszcze_trwa_nie_zamyka_sie(repo, capsys, monkeypatch):
+    """14.08.2026 sierpień trwa do 31.08 włącznie: zamknięcia nie da się cofnąć, więc odmowa."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2026, 8, 14, 10, 0).astimezone())
+
+    assert _uruchom(repo, "kpir", "zamknij", "--okres", MIESIAC) == 1
+
+    wydruk = capsys.readouterr().out
+    assert "Miesiąc 2026-08 jeszcze trwa" in wydruk
+    assert not _czy_zamkniety(repo)
+
+def test_miesiac_zamyka_sie_pierwszego_dnia_po_koncu(repo, capsys, monkeypatch):
+    """1.09.2026 sierpień już się skończył i zamyka się normalnie."""
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2026, 9, 1, 8, 0).astimezone())
+
+    assert _uruchom(repo, "kpir", "zamknij", "--okres", MIESIAC) == 0
+    assert _czy_zamkniety(repo)
+
+def test_rok_jeszcze_trwa_nie_zamyka_sie(repo, capsys, monkeypatch):
+    """14.08.2026 rok 2026 trwa do 31.12 włącznie, a remanent i miesiące nie mają znaczenia dla tej odmowy."""
+    # Bramka roku czyta dzień z `uslugi.kpir._dzis`, a conftest ustawia go na date.max, więc dzień podstawiamy tutaj.
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(2026, 8, 14))
+
+    assert _uruchom(repo, "kpir", "zamknij-rok", "--rok", "2026") == 1
+
+    assert "trwa do 31.12.2026" in capsys.readouterr().out

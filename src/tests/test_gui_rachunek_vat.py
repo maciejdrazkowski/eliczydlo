@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui import polecenia
+from eliczydlo.gui import dialogi_rachunek_vat, polecenia
 from eliczydlo.gui.dialogi_rachunek_vat import (
     DialogObnizenie,
     DialogPostanowienie,
@@ -29,7 +30,8 @@ from eliczydlo.gui.dialogi_rachunek_vat import (
     DialogWniosekRachunekVat,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from tests.conftest import oznacz_podmiot
+from eliczydlo.uslugi import jpk as uslugi_jpk
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 _RACHUNEK_VAT = "PL61109010140000071219812874"
 _RACHUNEK_ROZLICZENIOWY = "PL27114020040000300201355387"
@@ -198,7 +200,7 @@ def test_usuniecie_wpisu_obnizenia_z_okna_usuwa_go_z_bazy(
         self._zobowiazanie.setText("100000")
         self._data_zaplaty.setText("2027-02-15")
         self._stopa.setText("5,75")
-        self._zrodlo.setText("komunikat NBP z dnia wpisu")
+        self._zrodlo.setText("komunikat NBP z 11.02.2027")
         self._w_calosci.setChecked(True)
         return QDialog.DialogCode.Accepted
 
@@ -221,3 +223,106 @@ def test_usuniecie_wpisu_obnizenia_z_okna_usuwa_go_z_bazy(
     qtbot.waitUntil(lambda: okno._obnizenia.rowCount() == 0, timeout=10000)
 
     assert _zapytaj(cfg, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]
+
+
+def _obnizenie_w_oknie(monkeypatch, *, w_calosci: bool) -> None:
+    """Wypełnia dialog zapłaty z rachunku VAT jak właściciel: Z 100 000 zł, zapłata 15.02.2027, okres 01.2027."""
+
+    def exec_dodaj(self: DialogObnizenie) -> QDialog.DialogCode:
+        self._okres.setText("2027-01")
+        self._zobowiazanie.setText("100000")
+        self._data_zaplaty.setText("2027-02-15")
+        self._stopa.setText("5,75")
+        self._zrodlo.setText("komunikat NBP z 11.02.2027")
+        self._w_calosci.setChecked(w_calosci)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(DialogObnizenie, "exec", exec_dodaj)
+
+
+def test_obnizenie_z_okna_zapisuje_wiersz_z_policzonym_s(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    """Obniżenie S dla Z = 100 000 zł, r = 5,75 %, zapłata 15.02.2027, termin 25.02.2027. Dni n liczy się od dnia
+    obciążenia bez niego, włącznie z terminem: n = 10. S = 100 000 x 0,0575 x 10 / 360 = 159,72 zł, czyli 160 zł
+    po zaokrągleniu do pełnych złotych (art. 108d ust. 1 i 2 ustawy o VAT)."""
+    cfg, watek = _watek(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    # P_51 z ewidencji liczy się tylko przy znanym P_39: jawne zero za 2027-01 (brak nadwyżki).
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2027-01", "0", kontekst=kontekst_testowy())
+    finally:
+        conn.close()
+    okno = DialogRachunekVat(cfg, watek)
+    qtbot.addWidget(okno)
+    _obnizenie_w_oknie(monkeypatch, w_calosci=True)
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy, timeout=10000, check_params_cb=lambda i, _w: i == "rachunek_vat_obnizenie_dodaj"
+    ):
+        okno._przycisk_obnizenie.click()
+    qtbot.waitUntil(lambda: okno._obnizenia.rowCount() == 1, timeout=10000)
+
+    assert _zapytaj(
+        cfg,
+        "SELECT okres, CAST(zobowiazanie AS REAL), data_zaplaty, termin, dni, CAST(obnizenie AS REAL) "
+        "FROM obnizenie_zobowiazania_vat",
+    ) == [("2027-01", 100000.0, "2027-02-15", "2027-02-25", 10, 160.0)]
+    # Z 100 000 zł nie zgadza się z P_51 z ewidencji (0 zł, bez sprzedaży i zakupów), więc wpis jest do przeliczenia
+    # (`ObnizenieVat.nieaktualne`, commit d63668b49). Dopisek pokazuje tę kwotę, a nie P_51 z deklaracji, której nie ma.
+    assert okno._obnizenia.item(0, 0).text() == "2027-01 (do przeliczenia: P_51 0 zł)"
+    assert Decimal(okno._obnizenia.item(0, 1).text()) == Decimal("100000")
+    assert okno._obnizenia.item(0, 2).text() == "2027-02-15"
+    assert okno._obnizenia.item(0, 3).text() == "2027-02-25"
+    assert okno._obnizenia.item(0, 4).text() == "10"
+    assert Decimal(okno._obnizenia.item(0, 7).text()) == Decimal("160")
+
+
+def test_obnizenie_bez_potwierdzenia_calosci_odmawia_bez_wiersza(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Obniżenie przysługuje tylko przy całej zapłacie z rachunku VAT. Bez tego potwierdzenia usługa odmawia:
+    wiersz nie powstaje, tabela zostaje pusta, a okno pisze „Nie wykonano.” i pokazuje powód."""
+    cfg, watek = _watek(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    okno = DialogRachunekVat(cfg, watek)
+    qtbot.addWidget(okno)
+    odmowy: list[str] = []
+    monkeypatch.setattr(
+        dialogi_rachunek_vat, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(str(wyjatek))
+    )
+    _obnizenie_w_oknie(monkeypatch, w_calosci=False)
+
+    with qtbot.waitSignal(
+        pomost_zadan.blad, timeout=10000, check_params_cb=lambda i, _w: i == "rachunek_vat_obnizenie_dodaj"
+    ):
+        okno._przycisk_obnizenie.click()
+    qtbot.waitUntil(lambda: okno._komunikat.text().startswith("Nie wykonano."), timeout=10000)
+
+    assert len(odmowy) == 1
+    assert "przysługuje tylko, gdy całe zobowiązanie" in odmowy[0]
+    assert okno._obnizenia.rowCount() == 0
+    assert _zapytaj(cfg, "SELECT COUNT(*) FROM obnizenie_zobowiazania_vat") == [(0,)]
+
+
+def test_odmowa_usuniecia_obnizenia_wraca_do_okna_z_komunikatem(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    """Usunięcie wpisu obniżenia, którego już nie ma (usunięto go w CLI albo na stronie), wraca odmową do tego okna:
+    „Nie wykonano.” z powodem. Bez trasy błędu dla `_POL_USUN_OBNIZENIE` odmowę przejmowało okno główne, a dialog
+    zostawał z niezdjętą pozycją kolejki i bez komunikatu."""
+    cfg, watek = _watek(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    okno = DialogRachunekVat(cfg, watek)
+    qtbot.addWidget(okno)
+    odmowy: list[str] = []
+    monkeypatch.setattr(
+        dialogi_rachunek_vat, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: odmowy.append(str(wyjatek))
+    )
+    monkeypatch.setattr(okno._kontekst, "przyjmij", lambda _id: True)
+
+    watek.router_bledow.obsluz(
+        dialogi_rachunek_vat._POL_USUN_OBNIZENIE,
+        ValueError("Nie ma wpisu obniżenia nr 99."),
+    )
+
+    assert okno._komunikat.text().startswith("Nie wykonano.")
+    assert "Nie ma wpisu obniżenia nr 99." in okno._komunikat.text()
+    assert len(odmowy) == 1

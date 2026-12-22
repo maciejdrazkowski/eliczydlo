@@ -45,3 +45,20 @@ def test_wydruk_korekty_vat_ue_pokazuje_zmiane_call_off_jako_sztuki():
     )
 
     assert "  Wysyłka call-off (grupa 4) DE 987654321: BYŁO 0 szt., JEST 1 szt." in tekst.splitlines()
+
+
+def test_wydruk_powrotu_call_off_nie_nazywa_sie_wysylka():
+    # Flaga 2 w grupie 4 to powrót towaru z magazynu (P_Cd = 2), więc wydruk nie może go opisywać jak wysyłki.
+    tekst = polecenia.wydruk_kontrolny_vat_ue(
+        _wynik(
+            "VAT-UE",
+            stan=(
+                (("CO", "DE", "987654321", 1), 1),
+                (("CO", "DE", "987654321", 2), 1),
+            ),
+        )
+    )
+    linie = tekst.splitlines()
+
+    assert "  Wysyłka call-off (grupa 4) DE 987654321" in linie
+    assert "  Powrót z call-off (grupa 4) DE 987654321" in linie

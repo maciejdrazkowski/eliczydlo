@@ -12,6 +12,7 @@ import pytest
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from eliczydlo.web.formaty import WALUTA, kwota_do_przelewu, kwota_lub_tekst
@@ -27,17 +28,29 @@ def _zbieg_tytulow(baza_ksiegowa):
     zasiej_zbieg_tytulow(baza_ksiegowa)
 
 
-@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
-def test_wyliczenia_zgodne_z_adapterem_i_cli(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys, forma_prawna):
+@pytest.mark.parametrize(("forma_prawna", "status"), [("jdg", "Zakończone"), ("sp_zoo", "Zablokowane")])
+def test_wyliczenia_zgodne_z_adapterem_i_cli(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys, forma_prawna, status
+):
     if forma_prawna == "jdg":
+        # Krok 4 bez profilu VAT stoi, więc JDG dostaje profil przed przychodem.
+        oznacz_profil_vat(baza_ksiegowa)
         zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+        # Nieznane P_39 za OKRES to odmowa, nie zero: deklaracja poza programem, wpisana jawnie jako zero.
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(
+            baza_ksiegowa, OKRES, "0", kontekst=kontekst_testowy("P_39 zero sceny wyliczen JDG")
+        )
     stan = polecenia.pobierz_stan_rozliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     odp = klient.get(f"/wyliczenia?okres={OKRES}")
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
     krok = stan.kroki[3]
+    # Status przypięty do formy, zanim test rozgałęzi się po statusie: bez tego blokada JDG przeszłaby bez
+    # porównania kwot. JDG czyta PIT, składkę i VAT z przychodu KPiR z `zasiej_przychod`. Sp. z o.o. bez okresu
+    # obrotowego blokuje krok (`uslugi/rozliczenie.py`, tor ksiąg, `okres_obrotowy is None`).
+    assert krok.status == status
     _, wyjscie = uruchom_cli(podmiot_web, capsys, "rozliczenie", "status", "--okres", OKRES)
-    if krok.status == "Zablokowane":
+    if status == "Zablokowane":
         assert krok.powod_blokady in tekst
         assert "Wyliczenia (krok 4):" not in wyjscie
         return
@@ -95,7 +108,12 @@ def test_wyliczenia_spolki_z_okresem_i_kartoteka_cit_nie_odmawiaja_kpir(
     dane = polecenia.pobierz_wyliczenia_miesiaca(cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     assert dane.pozycje
     for pozycja in dane.pozycje:
-        assert pozycja.nazwa in tekst
+        assert pozycja.nazwa in tekst and kwota_lub_tekst(pozycja.kwota, pozycja.kwota_tekst) in tekst
+    # Zaliczka CIT za wrzesień: scena zasiewu ma też marzec (700 Ma 1 000,00 zł) i kwiecień (402 Wn 400,00 zł),
+    # więc dochód narastająco to 1 600,00 zł, podatek 9 % = 144,00 zł. Różnica nie przekracza progu 1 000 zł
+    # z art. 25 ust. 18 ustawy o CIT (`podatki.cit`, `nalezna_za_miesiac`), więc zaliczka do wpłaty wynosi 0,00 zł.
+    cit = [pozycja for pozycja in dane.pozycje if pozycja.nazwa == "Zaliczka CIT"]
+    assert [pozycja.kwota_tekst for pozycja in cit] == ["0,00 zł"]
     assert f"Razem do zapłaty: {kwota_lub_tekst(dane.razem, dane.razem_tekst)}" in tekst
 
 
@@ -103,6 +121,8 @@ def test_wyliczenia_jdg_pokazuja_zrodla_z_ksiegi(klient, csrf_sesji, ustawienia,
     # Krok 4 bez profilu VAT stoi (program nie zgaduje metody JPK), a zrodla sa tylko przy policzonych wyliczeniach.
     oznacz_profil_vat(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    # Brak deklaracji za 2026-08 w programie: P_39 za OKRES wpisuje człowiek (zero), bez tego krok 4 pokazuje odmowę.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, OKRES, "0", kontekst=kontekst())
     tekst = tekst_strony(klient.get(f"/wyliczenia?okres={OKRES}"))
     assert "Usługa testowa" in tekst
     assert "1 234,56" in tekst  # separator tysięcy U+202F (web.formaty.kwota)
@@ -137,3 +157,28 @@ def test_okres_domyslny_to_poprzedni_miesiac_wedlug_zegara_strony(klient, csrf_s
         assert odp.status_code == 200, sciezka
         # Wybór miesiąca to zakładki-odsyłacze (bez pola i przycisku „Pokaż”); zaznaczony jest wrzesień.
         assert 'title="wrzesień 2026" aria-label="wrzesień 2026" aria-current="page"' in odp.text, sciezka
+
+
+# --- C259#13 (r5): tabela źródeł pokazuje zakup towarów (kol. 12) i koszty uboczne (kol. 13), nie tylko kol. 16 ---
+
+
+def test_zrodla_wyliczen_pokazuja_zakup_towarow_i_koszty_uboczne(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    oznacz_profil_vat(baza_ksiegowa)
+    zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
+    # Nieznane P_39 za OKRES to odmowa, nie zero: deklaracja poza programem, wpisana jawnie jako zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        baza_ksiegowa, OKRES, "0", kontekst=kontekst_testowy("P_39 zero sceny zrodel wyliczen")
+    )
+    # Fikcyjny zakup 10 000,00 zł i koszt uboczny 250,00 zł; kol. 16 zostaje zerem.
+    baza_ksiegowa.execute(
+        "UPDATE kpir_wpis SET kol12_zakup_towarow = '10000.00', kol13_koszty_uboczne_zakupu = '250.00' WHERE miesiac = ?",
+        (OKRES,),
+    )
+    baza_ksiegowa.commit()
+
+    tekst = tekst_strony(klient.get(f"/wyliczenia?okres={OKRES}"))
+
+    assert "Zakup towarów" in tekst
+    assert "Koszty uboczne" in tekst
+    assert "10 000,00" in tekst
+    assert "250,00" in tekst

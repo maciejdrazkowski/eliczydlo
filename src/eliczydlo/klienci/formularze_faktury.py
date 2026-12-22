@@ -49,6 +49,7 @@ from eliczydlo.faktury.model import (
     PozycjaFaktury,
     RodzajIdentyfikatora,
     TrybVAT,
+    sprawdz_fakture_do_paragonu,
 )
 
 if TYPE_CHECKING:
@@ -108,7 +109,9 @@ class PolaFaktury:
     napis = brak terminu (element `Platnosc/TerminPlatnosci` nie powstaje)."""
 
     data_wystawienia: str | date
-    data_sprzedazy: str | date
+    #: Pusta (`None` albo pusty napis) to data wystawienia, jak w CLI. Przy usłudze okresowej pusta data
+    #: to odmowa: przychód powstaje na koniec okresu i program nie zgaduje tej daty.
+    data_sprzedazy: str | date | None
     miejsce_wystawienia: str
     sprzedawca_nip: str
     sprzedawca_nazwa: str
@@ -139,7 +142,9 @@ class PolaFaktury:
     nabywca_kod_kraju: str = "PL"
     nabywca_rodzaj_id: str = "nip"
     #: Faktura do paragonu (oznaczenie FP): sprzedaż jest już w raporcie kasy, więc nie wchodzi
-    #: do sum deklaracji. Dla nabywcy z NIP albo konsumenta (`brak_id`); nabywca zagraniczny to odmowa.
+    #: do sum deklaracji. Dla każdego nabywcy (NIP, VAT UE, identyfikator spoza UE, konsument `brak_id`).
+    #: W trybie `vat` stawki 23, 8 i 5 % (raport kasy niesie tylko te); w `zwolniony_113` stawka `zw`.
+    #: Inna stawka to odmowa przed numerem.
     faktura_do_paragonu: bool = False
     #: Kod państwa, w którym sprzedaż jest zwolniona w procedurze SME (art. 113b ust. 1). Pusty to
     #: zwykła faktura. Numer EX i zgodność z profilem sprawdza `uslugi.sme` przed numerem.
@@ -390,11 +395,30 @@ def _kurs_nbp(
         raise BladFormularzaFakturyError(f"kurs {opis}", str(e)) from e
 
 
+def data_sprzedazy_z_formularza(
+    wartosc: str | date | None, data_wystawienia: date, *, okresowa: bool
+) -> date:
+    """Data sprzedaży z formularza: wpisana data, a pusta to data wystawienia.
+
+    Usługa okresowa (art. 14 ust. 1e PIT) nie ma domyślnej daty: przychód w KPiR powstaje na koniec okresu,
+    więc pusta data to odmowa przed numerem. Tę samą regułę mają CLI, okno i strona (`faktury wystaw`)."""
+    if isinstance(wartosc, date):
+        return wartosc
+    if wartosc is None or not wartosc.strip():
+        if okresowa:
+            raise BladFormularzaFakturyError(
+                "data sprzedaży",
+                "usługa rozliczana w okresach wymaga jawnej daty sprzedaży (koniec okresu rozliczeniowego); "
+                "program nie zgaduje tej daty.")
+        return data_wystawienia
+    return _data("data sprzedaży", wartosc)
+
+
 def przygotuj_dane_faktury(
     pola: PolaFaktury,
     pozycje: tuple[PozycjaFaktury, ...],
     *,
-    rok_rozpoczecia_dzialalnosci: int,
+    rok_rozpoczecia_dzialalnosci: Callable[[], int],
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza nagłówek faktury i zwraca `zbuduj_dane(numer)` w kształcie,
     którego oczekuje `klienci.polecenia.wystaw_fakture`.
@@ -404,7 +428,8 @@ def przygotuj_dane_faktury(
     odmówić. `DaneFaktury.__post_init__` (stawka a tryb VAT, pusta lista)
     jest uruchamiane próbnie, żeby jego odmowa też wyszła przed rezerwacją."""
     data_wystawienia = _data("data wystawienia", pola.data_wystawienia)
-    data_sprzedazy = _data("data sprzedaży", pola.data_sprzedazy)
+    data_sprzedazy = data_sprzedazy_z_formularza(
+        pola.data_sprzedazy, data_wystawienia, okresowa=pola.usluga_okresowa)
     termin: date | None = None
     if isinstance(pola.termin_platnosci, str):
         if pola.termin_platnosci.strip():
@@ -456,13 +481,6 @@ def przygotuj_dane_faktury(
         )
     except ValueError as e:
         raise BladFormularzaFakturyError("nabywca", str(e)) from e
-    if pola.faktura_do_paragonu and rodzaj_id not in ("nip", "brak_id"):
-        # Odmowa przed rezerwacją numeru, ta sama reguła co w `DaneFaktury` (art. 106b ust. 5 ustawy o VAT).
-        raise BladFormularzaFakturyError(
-            "faktura do paragonu",
-            "wystawia się nabywcy z polskim NIP-em na paragonie albo konsumentowi bez identyfikatora "
-            "(art. 106b ust. 5 ustawy o VAT). "
-            "Wystaw zwykłą fakturę bez oznaczenia FP.")
     tryb: TrybVAT
     if pola.tryb_vat == "vat":
         tryb = "vat"
@@ -473,6 +491,10 @@ def przygotuj_dane_faktury(
             "tryb VAT", f"musi być jednym z {list(_TRYBY_VAT)}, otrzymano {pola.tryb_vat!r}.")
 
     stawki = {p.stawka_vat for p in pozycje}
+    try:
+        sprawdz_fakture_do_paragonu(pola.faktura_do_paragonu, tryb, stawki)
+    except ValueError as e:
+        raise BladFormularzaFakturyError("faktura do paragonu", str(e)) from e
     rozlicza = _tak_nie("nabywca rozlicza podatek", pola.nabywca_rozlicza_podatek)
     if "np I" in stawki and rozlicza is None:
         raise BladFormularzaFakturyError(
@@ -526,7 +548,9 @@ def przygotuj_dane_faktury(
             vat_ue_posrednik=bool(posrednik),
             vat_ue_ostatni=ostatni,
             # Art. 113 ust. 9 dotyczy roku, w którym podatnik zaczął wykonywać czynności.
-            zwolnienie_ust_9=tryb == "zwolniony_113" and data_sprzedazy.year == rok_rozpoczecia_dzialalnosci,
+            # Rok startu czyta się dopiero przy zwolnieniu: tylko art. 113 ust. 9 go potrzebuje, a faktura
+            # bez zwolnienia nie musi wymagać daty rozpoczęcia w configu.
+            zwolnienie_ust_9=tryb == "zwolniony_113" and data_sprzedazy.year == rok_rozpoczecia_dzialalnosci(),
         )
 
     try:

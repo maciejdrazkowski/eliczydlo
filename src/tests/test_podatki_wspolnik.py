@@ -124,18 +124,18 @@ def test_wpis_1_marca_2027_daje_zua_z_kodem_wspolnika_i_terminem_8_marca(tmp_pat
     podatki_wspolnik.zapisz_okres(
         conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_WSPOLNIK
     )
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=False)
     conn.execute(SQL_DANE_OSOBY)
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
     )
 
     assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "054300"
     assert wynik.data == date(2027, 3, 1)
     assert wynik.termin == date(2027, 3, 8) and not wynik.po_terminie
-    assert wynik.sciezka.name == "ZUA-wspolnik-2027-03-01.xml"
+    assert wynik.sciezka.name == "ZUA-wspolnik-2027-03-01-054300.xml"
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
     # Wspólnik: I p1 zaznaczone, data powstania w VI p1 i VII p1, bez chorobowego (ani obowiązkowego, ani wniosku w VIII).
@@ -158,19 +158,17 @@ def test_zua_wspolnika_przy_zbiegu_z_jdg_bez_tytulu_odmawia_bez_pliku(tmp_path, 
 
     with pytest.raises(NieprawidloweDaneError) as odmowa:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
-            data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
         )
 
     assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_NIEUSTALONY
     assert "--tytul-skladek" in str(odmowa.value)
-    assert not (cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01.xml").exists()
+    assert not (cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01-054300.xml").exists()
 
 
-def test_zua_wspolnika_z_tytulem_jdg_niesie_tylko_zdrowotna(tmp_path, conn, kontekst):
-    """`tytul_skladek = jdg`: składki społeczne płaci JDG, a wspólnik zgłasza tylko zdrowotną (README zus, sekcja
-    „Wspólnik w DRA właściciela”). W pliku ZUA nie ma VI p2 (emerytalne), p3 (rentowe), p4 (chorobowe) i p5
-    (wypadkowe), a blok VII (zdrowotne) jest. Data powstania 1.03.2027 zostaje w VI p1, termin 8.03.2027."""
+def test_zza_wspolnika_zapisuje_zgloszenie_i_blokuje_poprawke_okresu(tmp_path, conn, kontekst):
+    """Tytuł jdg w miesiącu wpisu daje ZZA. Po przygotowaniu pliku okresu nie da się poprawić, tak jak po ZUA,
+    więc wiersz `wspolnik_zgloszenie` z rodzajem ZZA musi przejść przez CHECK tabeli."""
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(
@@ -180,17 +178,15 @@ def test_zua_wspolnika_z_tytulem_jdg_niesie_tylko_zdrowotna(tmp_path, conn, kont
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+        cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
     )
 
-    assert wynik.kod_tytulu == "054300" and wynik.termin == date(2027, 3, 8)
-    _zxsd_ok(cfg, wynik.sciezka)
-    root = etree.fromstring(wynik.sciezka.read_bytes())
-    assert root.findtext("k:ZUSZUA/k:VI/k:p1", namespaces=NS) == "2027-03-01"
-    for pole in ("p2", "p3", "p4", "p5"):
-        assert root.find(f"k:ZUSZUA/k:VI/k:{pole}", NS) is None, pole
-    assert root.find("k:ZUSZUA/k:VII", NS) is not None
+    assert wynik.sciezka.name == "ZZA-wspolnik-2027-03-01-054300.xml"
+    assert [tuple(w) for w in conn.execute("SELECT rodzaj FROM wspolnik_zgloszenie")] == [("ZZA",)]
+    okres_id = podatki_wspolnik.okresy(conn)[0].id
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 4, 1), obowiazuje_do=None)
+    assert odmowa.value.kod == podatki_wspolnik.KOD_OKRES_ZGLOSZONY
 
 
 def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn, kontekst):
@@ -201,14 +197,13 @@ def test_zwua_po_wykresleniu_z_terminem_7_lipca(tmp_path, conn, kontekst):
     conn.commit()
 
     wynik = uslugi_zus.zgloszenie_zus(
-        cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
-        data_skladek_tekst="", dzis=date(2027, 7, 1), wspolnik=True,
+        cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 1), wspolnik=True,
     )
 
     assert wynik.rodzaj == "ZWUA" and wynik.kod_tytulu == "054300"
     assert wynik.data == date(2027, 7, 1)
     assert wynik.termin == date(2027, 7, 7)
-    assert wynik.sciezka.name == "ZWUA-wspolnik-2027-07-01.xml"
+    assert wynik.sciezka.name == "ZWUA-wspolnik-2027-07-01-054300.xml"
     _zxsd_ok(cfg, wynik.sciezka)
 
 
@@ -220,8 +215,7 @@ def test_zwua_przy_trwajacym_okresie_odmawia(tmp_path, conn, kontekst):
 
     with pytest.raises(NieprawidloweDaneError) as odmowa:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", data_wpisu_tekst="", organ="",
-            data_skladek_tekst="", dzis=date(2027, 7, 1), wspolnik=True,
+            cfg, conn, kontekst=kontekst, rodzaj="ZWUA", umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 1), wspolnik=True,
         )
     assert odmowa.value.kod == "zus.zgloszenie_tytul_trwa"
     assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
@@ -276,20 +270,20 @@ def test_zamkniecie_bez_otwartego_okresu_odmawia(tmp_path, conn):
 def test_zgloszenie_wspolnika_odmawia_zza_i_osoby_z_umowa(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
     _wlasciciel(conn)
-    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_WSPOLNIK
+    )
     conn.commit()
 
     with pytest.raises(NieprawidloweDaneError) as zza:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="", organ="",
-            data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+            cfg, conn, kontekst=kontekst, rodzaj="ZZA", umowa_id=None, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
         )
     assert zza.value.kod == "zus.zgloszenie_dane"
 
     with pytest.raises(NieprawidloweDaneError) as dwie_osoby:
         uslugi_zus.zgloszenie_zus(
-            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=7, kod_przyczyny="", data_wpisu_tekst="", organ="",
-            data_skladek_tekst="", dzis=date(2027, 3, 1), wspolnik=True,
+            cfg, conn, kontekst=kontekst, rodzaj="ZUA", umowa_id=7, kod_przyczyny="", dzis=date(2027, 3, 1), wspolnik=True,
         )
     assert dwie_osoby.value.kod == "zus.zgloszenie_dane"
 
@@ -346,7 +340,10 @@ def test_tytul_skladek_trafia_do_najnowszego_okresu(tmp_path, conn, kontekst):
     )
     conn.commit()
 
-    tytuly = {o.obowiazuje_od: o.tytul_skladek for o in podatki_wspolnik.okresy(conn)}
+    tytuly = {
+        o.obowiazuje_od: podatki_wspolnik.tytul_skladek_na_miesiac(conn, o.id, o.obowiazuje_od)
+        for o in podatki_wspolnik.okresy(conn)
+    }
     assert tytuly == {date(2026, 9, 1): "wspolnik", date(2026, 7, 1): None}
     assert id_okresu == 2
     wpisy = conn.execute(
@@ -355,12 +352,214 @@ def test_tytul_skladek_trafia_do_najnowszego_okresu(tmp_path, conn, kontekst):
     assert wpisy == 1
 
 
+def test_zmiana_tytulu_dziala_od_biezacego_miesiaca(conn):
+    """JDG od marca 2027, zmiana na wspólnika 15.07.2027: od lipca wspólnik, marzec-czerwiec zostają przy JDG.
+    Zmiana tytułu działa od miesiąca wyboru, nie wstecz."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek="jdg"
+    )
+    conn.commit()
+
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="wspolnik", dzis=date(2027, 7, 15))
+    conn.commit()
+
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) == "jdg"
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 6, 1)) == "jdg"
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 7, 1)) == "wspolnik"
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2028, 1, 1)) == "wspolnik"
+
+
+def test_pierwszy_wybor_tytulu_obowiazuje_od_poczatku_okresu(conn):
+    """Okres od marca 2027 bez tytułu: pierwszy wybór w lipcu obowiązuje od marca, bo nie było czego zmieniać."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None)
+    conn.commit()
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) is None
+
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="wspolnik", dzis=date(2027, 7, 15))
+    conn.commit()
+
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) == "wspolnik"
+
+
+def test_zmiana_tytulu_po_wykresleniu_odmawia_bez_zapisu(conn):
+    _wlasciciel(conn)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=date(2027, 6, 30), tytul_skladek="jdg"
+    )
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="wspolnik", dzis=date(2027, 7, 1))
+    assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_PO_OKRESIE
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek WHERE tytul_skladek = 'wspolnik'").fetchone()[0] == 0
+
+
+def test_poprawka_okresu_po_przygotowaniu_zus_odmawia_bez_zmian(conn):
+    """ZUA za 2027-03-01 przygotowana: poprawka daty odmawia i daty w bazie zostają (2027-03-01)."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek="jdg"
+    )
+    conn.execute(
+        "INSERT INTO wspolnik_zgloszenie (okres_id, rodzaj, sciezka) VALUES (?, 'ZUA', 'ZUA-wspolnik-2027-03-01.xml')",
+        (okres_id,),
+    )
+    conn.commit()
+
+    with pytest.raises(PodatkiError) as odmowa:
+        podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 4, 1), obowiazuje_do=None)
+    assert odmowa.value.kod == podatki_wspolnik.KOD_OKRES_ZGLOSZONY
+    assert conn.execute("SELECT obowiazuje_od FROM okres_wspolnika WHERE id = ?", (okres_id,)).fetchone()[0] == "2027-03-01"
+
+
+def test_poprawka_okresu_bez_zgloszenia_przesuwa_tytul_z_poczatkiem(conn):
+    """Zły dzień wpisu 2027-03-01 zamiast 2027-04-01 (bez zgłoszenia): po poprawie tytuł JDG jest od kwietnia."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek="jdg"
+    )
+    conn.commit()
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 4, 1), obowiazuje_do=None)
+    conn.commit()
+
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) is None
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 4, 1)) == "jdg"
+
+
+def test_usuniecie_okresu_bez_zgloszenia_kasuje_tytul_razem_z_okresem(conn):
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek="jdg"
+    )
+    conn.commit()
+
+    podatki_wspolnik.usun_okres(conn, okres_id=okres_id)
+    conn.commit()
+
+    assert conn.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek").fetchone()[0] == 0
+
+
 def test_tytul_skladek_spoza_listy_odmawia_bez_zapisu(tmp_path, conn):
     _wlasciciel(conn)
     podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None)
     conn.commit()
 
     with pytest.raises(NieprawidloweDaneError) as odmowa:
-        podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg_i_wspolnik")
+        podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek="jdg_i_wspolnik", dzis=date(2026, 9, 1))
     assert odmowa.value.kod == podatki_wspolnik.KOD_TYTUL_WARTOSC
-    assert conn.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] is None
+    assert conn.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek").fetchone()[0] == 0
+
+
+def _tytuly(conn, okres_id: int) -> list[tuple[str, str]]:
+    # sqlite3.Row nie równa się krotce, więc wiersze zamieniamy na krotki przed porównaniem.
+    return [tuple(w) for w in conn.execute(
+        "SELECT od_miesiaca, tytul_skladek FROM wspolnik_tytul_skladek WHERE okres_id = ? ORDER BY od_miesiaca",
+        (okres_id,),
+    ).fetchall()]
+
+
+def _okres_jdg_potem_wspolnik(conn) -> int:
+    """JDG od 1.01.2027, a od 1.03.2027 wybór `wspolnik` (ustawiony 10.03.2027): dwa wiersze tytułu, styczeń i marzec."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_JDG
+    )
+    conn.commit()
+    podatki_wspolnik.ustaw_tytul_skladek(conn, tytul_skladek=podatki_wspolnik.TYTUL_WSPOLNIK, dzis=date(2027, 3, 10))
+    conn.commit()
+    assert _tytuly(conn, okres_id) == [("2027-01-01", "jdg"), ("2027-03-01", "wspolnik")]
+    return okres_id
+
+
+def test_przesuniecie_poczatku_w_przod_na_polowe_miesiaca_zwija_tytul(conn):
+    """Początek z 1.01 na 15.03.2027: wiersz stycznia zwija się w marcowy i zostaje `wspolnik`. Przed poprawką
+    wiersz stycznia wpadał na zajęty marzec (UNIQUE), więc poprawka odmawiała surowym błędem bazy."""
+    okres_id = _okres_jdg_potem_wspolnik(conn)
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 3, 15), obowiazuje_do=None)
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-03-01", "wspolnik")]
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 3, 1)) == "wspolnik"
+
+
+def test_przesuniecie_poczatku_w_przod_na_maj_bierze_tytul_z_marca(conn):
+    """Początek z 1.01 na 1.05.2027: zmiana z marca obowiązuje też w maju, więc tytuł od maja to `wspolnik`.
+    Przed poprawką wiersz stycznia przeskakiwał na maj i w maju wygrywał `jdg` złego okresu."""
+    okres_id = _okres_jdg_potem_wspolnik(conn)
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 5, 1), obowiazuje_do=None)
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-05-01", "wspolnik")]
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 5, 1)) == "wspolnik"
+    assert podatki_wspolnik.tytul_skladek_na_miesiac(conn, okres_id, date(2027, 6, 1)) == "wspolnik"
+
+
+def test_przesuniecie_poczatku_wstecz_przenosi_tytul_jak_dotad(conn):
+    """Początek z 1.03 wstecz na 10.02.2027: wiersz tytułu idzie na luty, tak jak przed poprawką."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2027, 3, 1), obowiazuje_do=None, tytul_skladek=podatki_wspolnik.TYTUL_JDG
+    )
+    conn.commit()
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 2, 10), obowiazuje_do=None)
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-02-01", "jdg")]
+
+
+def test_zmiana_samego_konca_okresu_nie_rusza_zapisow_tytulu(conn):
+    """Zmienia się tylko wykreślenie (30.06.2027): początek i oba wiersze tytułu zostają bez zmian."""
+    okres_id = _okres_jdg_potem_wspolnik(conn)
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=date(2027, 6, 30))
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-01-01", "jdg"), ("2027-03-01", "wspolnik")]
+    okres = podatki_wspolnik.okresy(conn)[0]
+    assert okres.obowiazuje_do == date(2027, 6, 30)
+
+
+def test_przesuniecie_poczatku_w_przod_zwija_zmiany_chorobowej(conn):
+    """Odpowiedź z początku `nie`, zmiana na `tak` od 1.02, zmiana na `nie` od 1.04.2027. Początek na 15.03:
+    odpowiedź z początku staje się `tak` (ta z lutego), wiersz lutego znika, kwietniowy zostaje. Miesiące od marca
+    mają te same odpowiedzi co przedtem: marzec tak, kwiecień nie."""
+    _wlasciciel(conn)
+    okres_id = podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2027, 1, 1), obowiazuje_do=None)
+    conn.commit()
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=False)
+    podatki_wspolnik.zapisz_zmiane_chorobowej(conn, okres_id=okres_id, od=date(2027, 2, 1), chorobowa=True)
+    podatki_wspolnik.zapisz_zmiane_chorobowej(conn, okres_id=okres_id, od=date(2027, 4, 1), chorobowa=False)
+    conn.commit()
+
+    podatki_wspolnik.popraw_okres(conn, okres_id=okres_id, obowiazuje_od=date(2027, 3, 15), obowiazuje_do=None)
+    conn.commit()
+
+    okres = podatki_wspolnik.okresy(conn)[0]
+    assert okres.chorobowa is True
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ((date(2027, 4, 1), False),)
+    assert podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, date(2027, 3, 1)) is True
+    assert podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, date(2027, 4, 1)) is False
+
+
+def test_usluga_poprawy_zapisuje_okres_zwiniety_tytul_i_dziennik(tmp_path, conn, kontekst):
+    """Usługa (CLI, okno i strona): poprawka początku w przód zwija tytuł i zostawia ślad `okres_wspolnika_poprawiony`."""
+    okres_id = _okres_jdg_potem_wspolnik(conn)
+    cfg = _cfg(tmp_path, forma="jdg")
+
+    uslugi_podatki.popraw_okres_wspolnika(
+        cfg, conn, kontekst=kontekst, okres_id=okres_id, obowiazuje_od_tekst="2027-03-15", obowiazuje_do_tekst=""
+    )
+    conn.commit()
+
+    assert _tytuly(conn, okres_id) == [("2027-03-01", "wspolnik")]
+    wpisy = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_poprawiony'"
+    ).fetchone()[0]
+    assert wpisy == 1

@@ -448,6 +448,21 @@ def test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki(cfg, conn, monkeypatch):
     assert [z.zaliczka for z in wynik] == [Decimal("1900.00"), Decimal("1900.00")]
 
 
+@pytest.mark.parametrize("miesiac", ["2027-13", "2027-00", "2027-1", "27-01", "2027/01"])
+def test_zly_miesiac_odmawia_z_kodem_zamiast_wyjatku_z_calendar(cfg, conn, miesiac):
+    """Miesiąc 13 i 00 nie może przejść do `calendar.monthrange`: program odmawia kodem `spolka.miesiac_zly_format`
+    przed zapisem, a ta sama odmowa idzie z liczenia i z zapisu składek."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac=miesiac)
+    assert blad.value.kod == "spolka.miesiac_zly_format"
+    with pytest.raises(NieprawidloweDaneError) as blad_skladek:
+        uslugi_spolka.zapisz_skladki_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac=miesiac, spoleczne="0", zdrowotna="0"
+        )
+    assert blad_skladek.value.kod == "spolka.miesiac_zly_format"
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
+
+
 def test_zdanie_zaliczki_mowi_ze_skladek_nie_odliczono(cfg, conn):
     """Składki wpisane zerem: zdanie Płatności mówi wprost, że nic nie odliczono, a nie podaje kwoty jak należnej.
     Ten sam tekst idzie na okno i stronę (`opis_odliczen`)."""
@@ -579,3 +594,25 @@ def test_koszty_z_kpir_obnizaja_dochod_i_zaliczke_kazdego_wspolnika(conn, cfg):
     assert [z.dochod_udzialu for z in wynik] == [Decimal("6000.00"), Decimal("6000.00")]
     assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("6000"), Decimal("6000")]
     assert [z.zaliczka for z in wynik] == [Decimal("1140"), Decimal("1140")]
+
+
+def test_wynagrodzenie_w_naturze_zmniejsza_dochod_spolki_przed_zaliczka(conn, cfg):
+    """Przychód 20 000,00 zł. Wynagrodzenie 1 000,00 zł w kol. 14 i 16, z tego 400,00 zł w naturze: koszt do dochodu
+    1 000,00 - 400,00 = 600,00 zł, dochód spółki 19 400,00 zł, udział 9 700,00 zł, zaliczka 19 % = 1 843,00 zł.
+    Bez odjęcia natury byłoby 19 000,00 zł, 9 500,00 zł i 1 805,00 zł."""
+    _przychod(conn, "2027-01", "20000.00")
+    cur = conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, kol9_wartosc_sprzedanych_towarow, "
+        "kol10_pozostale_przychody, kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, "
+        "kol14_wynagrodzenia, kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br, zrodlo_typ) "
+        "VALUES (2027, 99, '2027-01', '2027-01-20', 'Wynagrodzenie testowe', '0', '0', '0', '0', '0', "
+        "'1000.00', '0', '1000.00', '0', 'dowod_wewnetrzny')"
+    )
+    conn.commit()
+    kpir_model.ustaw_wynagrodzenie_natura(conn, cur.lastrowid, Decimal("400.00"))
+    _dwoch_wspolnikow(cfg, conn)
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("9700.00"), Decimal("9700.00")]
+    assert [z.zaliczka for z in wynik] == [Decimal("1843.00"), Decimal("1843.00")]

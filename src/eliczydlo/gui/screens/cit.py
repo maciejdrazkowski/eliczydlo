@@ -103,6 +103,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.uslugi.podatki import ZaliczkaCitBezOkresu
 
 _POL_PROFIL = "cit_profil"
 _POL_HISTORIA = "cit_historia"
@@ -120,6 +121,8 @@ _POL_ZLE_DLUGI = "cit_zle_dlugi"
 _POL_STAWKA = "cit_stawka"
 _POL_ART38AE = "cit_art38ae"
 _POL_KURS_38AE = "cit_kurs_art38ae"
+_POL_ZALICZKI_BEZ_OKRESU = "cit_zaliczki_bez_okresu"
+_POL_WSKAZ_OKRES = "cit_wskaz_okres_wplaty"
 
 #: Pytania o warunki stawki 9%, w kolejności z art. 19 ust. 1 pkt 2 i 1a–1c. Klucz
 #: to nazwa argumentu adaptera `polecenia.potwierdz_stawke_cit`.
@@ -155,6 +158,16 @@ _NAGLOWKI_ROZNICE = (
     "Podstawa prawna",
 )
 _NAGLOWKI_ROCZNE = ("Pozycja", "Tytuł", "Kwota")
+_NAGLOWKI_ZALICZKI_BEZ_OKRESU = ("Nr wpłaty", "Data wpłaty", "Za miesiąc", "Kwota")
+
+_ZALICZKI_BEZ_OKRESU_OPIS = (
+    "Zaliczka za miesiąc, w którym zmienił się okres obrotowy, stoi, dopóki nie wskażesz, do którego okresu "
+    "należy. Program nie wybiera okresu sam."
+)
+_ZALICZKI_BEZ_OKRESU_CZYTANIE = "Czytanie zaliczek czekających na okres…"
+_ZALICZKI_BEZ_OKRESU_PUSTE = "Nie ma zaliczek CIT czekających na wskazanie okresu."
+_ZALICZKI_BEZ_OKRESU_WYBIERZ = "Zaznacz wpłatę w tabeli i wybierz jej okres obrotowy."
+_ZALICZKI_BEZ_OKRESU_NIE_WCZYTANE = "Lista nie została wczytana, więc nie widać, czy są zaliczki do wskazania."
 
 _ZAKRES = (
     "Kartoteka podatkowa, ewidencja różnic, zaliczka narastająco i "
@@ -272,14 +285,6 @@ class EkranCit(QWidget):
         self._zakladki.addTab(self._zbuduj_roznice(), "Różnice")
         self._widok_zaliczka = self._zbuduj_zaliczka()
         self._zakladki.addTab(self._widok_zaliczka, "Zaliczka")
-        # Podłączone PO `addTab`: pierwsze `addTab` samo emituje
-        # `currentChanged(0)`, a wtedy `_widok_zaliczka` jeszcze nie
-        # istnieje. Zakładka „Zaliczka" jest jedynym miejscem, gdzie
-        # ekran POTRZEBUJE listy okresów i odpowiedzi „czy jest
-        # kartoteka" — pobiera je przy wejściu, nie przy starcie okna,
-        # żeby spółka nie płaciła dwóch zleceń kolejki za ekran, na
-        # który w tej sesji może nie wejść.
-        self._zakladki.currentChanged.connect(self._zakladka_zmieniona)
 
         uklad = QVBoxLayout(self)
         self._panel_cit8 = PanelCit8(cfg, watek)
@@ -312,19 +317,20 @@ class EkranCit(QWidget):
             _POL_ZLE_DLUGI_LISTA,
             _POL_ZLE_DLUGI,
             _POL_STAWKA,
+            _POL_ZALICZKI_BEZ_OKRESU,
+            _POL_WSKAZ_OKRES,
         ):
             self._watek.router_bledow.zarejestruj(polecenie, self._blad)
 
-    def _zakladka_zmieniona(self, numer: int) -> None:
-        widok = self._zakladki.widget(numer)
-        if widok is self._widok_roznice and self._lista_okresow_roznice.count() <= 1:
-            self.odswiez_okresy()
-        if widok is not self._widok_zaliczka:
-            return
-        if self._lista_okresow.count() <= 1:
-            self.odswiez_okresy()
-        if self._profil_obecny is None:
-            self.odswiez_profil()
+    def showEvent(self, zdarzenie) -> None:  # noqa: N802, nazwa Qt
+        # Kartoteka i okresy czytane przy KAŻDYM pokazaniu ekranu: okres otwarty w Księgach albo kartoteka
+        # ustalona gdzie indziej nie mogą zostać pod starym stanem. Konstrukcja okna tego nie czyta, bo ekran
+        # bywa budowany ukryty, a zlecenie kolejki płaci się dopiero przy wejściu na niego.
+        super().showEvent(zdarzenie)
+        self.odswiez_profil()
+        self.odswiez_okresy()
+        self.odswiez_roznice()
+        self.odswiez_zaliczki_bez_okresu()
 
     # --- zakładka Profil ------------------------------------------------
 
@@ -591,7 +597,7 @@ class EkranCit(QWidget):
             self._etykieta_zle_dlugi.setText(
                 "\n".join(
                     f"rozrachunek {k.rozrachunek_id}: {k.rodzaj}, NIP {k.kontrahent_nip}, "
-                    f"{k.pozostalo} zł, 90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
+                    f"{polecenia.kwota_zlego_dlugu_tekst(k)}, 90. dzień {k.dzien_90.isoformat()}, etap {k.etap}"
                     for k in lista
                 )
             )
@@ -872,10 +878,18 @@ class EkranCit(QWidget):
         self._wiersze_roznic = dane.wiersze
         self._ustaw_stan_korekty()
         if not dane.okres_nazwa:
+            wybierz = self._lista_okresow_roznice.count() > 1
             self._etykieta_okres_korekty.setText(
                 _WYBIERZ_OKRES_ROZNICE
-                if self._lista_okresow_roznice.count() > 1
+                if wybierz
                 else "Korekta wymaga okresu obrotowego: zakłada go polecenie `ksiegi okres otworz`."
+            )
+            # Gdy okresy są, a żaden nie wybrany, pusty stan nie może mówić, że okresu nie ma.
+            self._pusty_roznice.ustaw(
+                stan=STAN_INFORMACJA,
+                ilustracja="pusty-dokumenty",
+                naglowek="Nie wybrano okresu obrotowego" if wybierz else "Nie ma żadnego okresu obrotowego",
+                opis=_WYBIERZ_OKRES_ROZNICE if wybierz else _BRAK_OKRESU_ROZNICE,
             )
             self._etykieta_okres_roznice.setText("Okres obrotowy: —")
             self._etykieta_roznice_puste.setVisible(False)
@@ -972,6 +986,7 @@ class EkranCit(QWidget):
         uklad.setContentsMargins(0, 0, 0, 0)
         uklad.setSpacing(styl.ODSTEP_L)
         uklad.addWidget(karta_zaliczka)
+        uklad.addWidget(self._zbuduj_zaliczki_bez_okresu())
         uklad.addWidget(self._zbuduj_stawke())
         uklad.addWidget(karta_roczne, 1)
         return widok
@@ -1096,7 +1111,16 @@ class EkranCit(QWidget):
     def _miesiac_zmieniony(self, tekst: str) -> None:
         self._ustaw_stan_przyciskow_zaliczki()
 
+    def _wyczysc_warunki_stawki(self) -> None:
+        """Odpowiedzi o warunkach stawki 9% i napis kursu art. 38ae należą do okresu albo podmiotu, który je
+        potwierdził. Po zmianie okresu zostawałyby pod innym rokiem, a „Potwierdź warunki” zapisałby je dla niego."""
+        for pole in self._wybory_stawki.values():
+            pole.setCurrentIndex(0)
+        self._etykieta_kurs_38ae.setText("")
+        self._etykieta_stawka.setText("")
+
     def _okres_zmieniony(self, numer: int) -> None:
+        self._wyczysc_warunki_stawki()
         self._ustaw_stan_przyciskow_zaliczki()
         self._ustaw_stan_stawki()
         self._przycisk_kurs_38ae.setEnabled(self._wybrany_okres_id() is not None)
@@ -1165,6 +1189,94 @@ class EkranCit(QWidget):
                     lista.setCurrentIndex(numer)
             lista.blockSignals(False)
         self._ustaw_stan_przyciskow_zaliczki()
+
+    def _zbuduj_zaliczki_bez_okresu(self) -> Karta:
+        """Zaliczki CIT za miesiąc dzielący granicę okresów, które czekają na wskazanie okresu. Lista i wskazanie
+        idą przez te same funkcje co strona (`cit/zaliczka/okres`) i CLI `podatki wplata uzupelnij-okres`."""
+        self._zaliczki_bez_okresu: tuple[ZaliczkaCitBezOkresu, ...] = ()
+        self._wplata_okres_w_toku: int | None = None
+        self._etykieta_zaliczki_bez_okresu = QLabel(_ZALICZKI_BEZ_OKRESU_CZYTANIE)
+        self._etykieta_zaliczki_bez_okresu.setProperty("rola", "podpis")
+        self._etykieta_zaliczki_bez_okresu.setWordWrap(True)
+        self._tabela_zaliczek_bez_okresu = _nowa_tabela(_NAGLOWKI_ZALICZKI_BEZ_OKRESU, kolumna_rozciagliwa=3)
+        self._tabela_zaliczek_bez_okresu.itemSelectionChanged.connect(self._zaliczka_zaznaczona)
+
+        # Okres wybiera właściciel z listy tej wpłaty; pozycja „nie wybrano” jest pierwsza.
+        self._lista_okresow_zaliczki = QComboBox()
+        self._lista_okresow_zaliczki.addItem(_NAPIS_WYBIERZ, None)
+        self._lista_okresow_zaliczki.currentIndexChanged.connect(self._ustaw_stan_wskazania_okresu)
+        self._przycisk_wskaz_okres = QPushButton("Wskaż okres zaznaczonej wpłaty")
+        self._przycisk_wskaz_okres.setEnabled(False)
+        self._przycisk_wskaz_okres.clicked.connect(self._wskaz_okres_zaliczki)
+        wiersz_okres = QHBoxLayout()
+        wiersz_okres.addWidget(QLabel("Okres obrotowy:"))
+        wiersz_okres.addWidget(self._lista_okresow_zaliczki, 1)
+        wiersz_okres.addWidget(self._przycisk_wskaz_okres)
+
+        opis = QLabel(_ZALICZKI_BEZ_OKRESU_OPIS)
+        opis.setProperty("rola", "podpis")
+        opis.setWordWrap(True)
+
+        karta = Karta("Zaliczki CIT czekające na okres obrotowy")
+        karta.dodaj(opis)
+        karta.dodaj(self._etykieta_zaliczki_bez_okresu)
+        karta.dodaj(self._tabela_zaliczek_bez_okresu, 1)
+        karta.uklad.addLayout(wiersz_okres)
+        return karta
+
+    def odswiez_zaliczki_bez_okresu(self) -> None:
+        self._wyczysc_zaliczki_bez_okresu(_ZALICZKI_BEZ_OKRESU_CZYTANIE)
+        self._kontekst.wyslij(self._watek, _POL_ZALICZKI_BEZ_OKRESU, polecenia.zaliczki_cit_bez_okresu)
+
+    def _wyczysc_zaliczki_bez_okresu(self, opis: str) -> None:
+        """Lista należy do PODMIOTU i do chwili odpowiedzi nie pokazuje cudzych wpłat: puste tabela i wybór
+        z opisem „czytam”, a nie „nic nie ma”, bo odpowiedź jeszcze nie przyszła."""
+        self._zaliczki_bez_okresu = ()
+        self._tabela_zaliczek_bez_okresu.setRowCount(0)
+        self._etykieta_zaliczki_bez_okresu.setText(opis)
+        self._zaliczka_zaznaczona()
+
+    def _pokaz_zaliczki_bez_okresu(self, wiersze: tuple[ZaliczkaCitBezOkresu, ...]) -> None:
+        self._zaliczki_bez_okresu = wiersze
+        self._tabela_zaliczek_bez_okresu.setRowCount(len(wiersze))
+        for numer, z in enumerate(wiersze):
+            for kolumna, wartosc in enumerate((str(z.id), z.data_wplaty, z.okres, z.kwota)):
+                self._tabela_zaliczek_bez_okresu.setItem(numer, kolumna, QTableWidgetItem(wartosc))
+        self._etykieta_zaliczki_bez_okresu.setText(_ZALICZKI_BEZ_OKRESU_WYBIERZ if wiersze else _ZALICZKI_BEZ_OKRESU_PUSTE)
+        self._zaliczka_zaznaczona()
+
+    def _zaliczka_zaznaczona(self) -> None:
+        """Okresy do wyboru są okresami miesiąca tej wpłaty, więc przy każdej zmianie wiersza lista zaczyna od „— wybierz —”."""
+        self._lista_okresow_zaliczki.clear()
+        self._lista_okresow_zaliczki.addItem(_NAPIS_WYBIERZ, None)
+        wiersz = self._tabela_zaliczek_bez_okresu.currentRow()
+        if 0 <= wiersz < len(self._zaliczki_bez_okresu):
+            for numer, opis in self._zaliczki_bez_okresu[wiersz].okresy:
+                self._lista_okresow_zaliczki.addItem(opis, numer)
+        self._ustaw_stan_wskazania_okresu()
+
+    def _ustaw_stan_wskazania_okresu(self, *_: object) -> None:
+        zaznaczona = self._tabela_zaliczek_bez_okresu.currentRow() >= 0
+        okres_wybrany = isinstance(self._lista_okresow_zaliczki.currentData(), int)
+        self._przycisk_wskaz_okres.setEnabled(zaznaczona and okres_wybrany)
+
+    def _wskaz_okres_zaliczki(self) -> None:
+        wiersz = self._tabela_zaliczek_bez_okresu.currentRow()
+        numer = self._lista_okresow_zaliczki.currentData()
+        if wiersz < 0 or not isinstance(numer, int):
+            return
+        zaliczka = self._zaliczki_bez_okresu[wiersz]
+        self._wplata_okres_w_toku = zaliczka.id
+        self._przycisk_wskaz_okres.setEnabled(False)
+        self._zaslona.pokaz("Wskazywanie okresu zaliczki CIT…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WSKAZ_OKRES,
+            polecenia.ustal_okres_wplaty_cit,
+            zaliczka.id,
+            numer,
+            opis=f"Wskazanie okresu zaliczki CIT (wpłata id {zaliczka.id})",
+        )
 
     def _policz_zaliczke(self) -> None:
         # Wynik poprzedniego miesiąca znika przed zleceniem, także gdy program odmówi:
@@ -1251,6 +1363,7 @@ class EkranCit(QWidget):
         self._stos_profil.setCurrentWidget(self._pusty_profil)
         self._tabela_historia.setRowCount(0)
         self._etykieta_okres_roznice.setText("Okres obrotowy: —")
+        self._wyczysc_warunki_stawki()
         # Lista okresów należy do PODMIOTU: po przełączeniu wraca do „nie wybrano” przed
         # przeliczeniem przycisków korekty, bo ten czyta wybrany okres z listy.
         self._lista_okresow_roznice.blockSignals(True)
@@ -1285,7 +1398,14 @@ class EkranCit(QWidget):
         self._profil_obecny = None
         self._przycisk_odswiez_profil.setEnabled(True)
         self._przycisk_odswiez_roznice.setEnabled(True)
+        self._wyczysc_zaliczki_bez_okresu(_ZALICZKI_BEZ_OKRESU_CZYTANIE)
         self._ustaw_stan_przyciskow_zaliczki()
+        # Pola ulgi z art. 18f należą do podmiotu: numer rozrachunku, potwierdzenie, koszt i dzień zeznania
+        # nie mogą trafić do korekty cudzej spółki.
+        self._pole_zle_dlugi.clear()
+        self._potwierdzenie_zle_dlugi.setChecked(False)
+        self._pole_koszt_zle_dlugi.clear()
+        self._pole_zlozenie_zle_dlugi.clear()
         self._zaslona.ukryj()
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -1320,6 +1440,20 @@ class EkranCit(QWidget):
             QMessageBox.information(self, "Zapisano", f"Wydruk zestawienia rocznego zapisany: {wynik}")
         elif id_polecenia == _POL_OKRESY:
             self._pokaz_okresy(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZALICZKI_BEZ_OKRESU:
+            self._pokaz_zaliczki_bez_okresu(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_WSKAZ_OKRES:
+            self._zaslona.ukryj()
+            self._ustaw_stan_wskazania_okresu()
+            # Przeliczone kwoty zaliczki sprzed wskazania są nieaktualne: czyści się, zanim właściciel policzy je znowu.
+            self._panel_zaliczka.wyczysc()
+            QMessageBox.information(
+                self,
+                "Okres ustalony",
+                f"Wskazano okres obrotowy zaliczki CIT wpłaty nr {self._wplata_okres_w_toku}. "
+                "Policz zaliczkę ponownie, żeby zobaczyć przeliczone kwoty.",
+            )
+            self.odswiez_zaliczki_bez_okresu()
         elif id_polecenia == _POL_STAWKA:
             self._zaslona.ukryj()
             self._ustaw_stan_stawki()
@@ -1362,7 +1496,13 @@ class EkranCit(QWidget):
             self._pole_zle_dlugi.clear()
             self._potwierdzenie_zle_dlugi.setChecked(False)
             self._pole_koszt_zle_dlugi.clear()
-            self.odswiez_zle_dlugi()
+            self._pole_zlozenie_zle_dlugi.clear()
+            # Ujęta korekta jest już w ewidencji różnic, więc przy wybranym okresie ta ewidencja czyta się od nowa.
+            # `odswiez_roznice` odświeża też karty z art. 18f; bez okresu zostaje samo odświeżenie tych kart.
+            if self._okres_roznice_id is not None:
+                self.odswiez_roznice()
+            else:
+                self.odswiez_zle_dlugi()
 
     def _odmowa_pod_przyciskiem(self, id_polecenia: object, wyjatek: BaseException) -> None:
         """Odmowa usługi zostaje pod przyciskiem, który ją wywołał, a nie w oknie zasłaniającym
@@ -1379,7 +1519,7 @@ class EkranCit(QWidget):
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        if id_polecenia in (_POL_PROFIL_USTAL, _POL_ROZNICA_DODAJ, _POL_ROZNICA_USUN):
+        if id_polecenia in (_POL_PROFIL_USTAL, _POL_ROZNICA_DODAJ, _POL_ROZNICA_USUN, _POL_NKUP_SAMOCHODU):
             self._odmowa_pod_przyciskiem(id_polecenia, wyjatek)
             return
         if id_polecenia == _POL_ZLE_DLUGI:
@@ -1399,4 +1539,8 @@ class EkranCit(QWidget):
             self._przycisk_kurs_38ae.setEnabled(True)
         elif id_polecenia in (_POL_ZALICZKA, _POL_ROCZNE, _POL_WYDRUK_ROCZNE, _POL_OKRESY):
             self._ustaw_stan_przyciskow_zaliczki()
+        elif id_polecenia == _POL_ZALICZKI_BEZ_OKRESU:
+            self._etykieta_zaliczki_bez_okresu.setText(_ZALICZKI_BEZ_OKRESU_NIE_WCZYTANE)
+        elif id_polecenia == _POL_WSKAZ_OKRES:
+            self._ustaw_stan_wskazania_okresu()
         pokaz_blad_domenowy(self, wyjatek)

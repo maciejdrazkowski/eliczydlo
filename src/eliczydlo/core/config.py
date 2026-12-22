@@ -370,7 +370,8 @@ class Konfiguracja:
         data_rozpoczecia — tomllib parsuje literał TOML `YYYY-MM-DD`
         wprost do `datetime.date`. Wyznacza miesiąc startowy do liczenia
         zaliczki PIT narastająco (podatki.deklaracja)."""
-        wartosc = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
+        # Brak sekcji [dzialalnosc] to ta sama odmowa co pusta data: surowy KeyError zrywałby komunikat dla właściciela.
+        wartosc = self.dane_surowe.get("dzialalnosc", {}).get("data_rozpoczecia")
         # Wzór serwera zostawia datę pustą do uzupełnienia: pusta albo nie-data to odmowa, nie data domyślna.
         if isinstance(wartosc, date):
             return wartosc
@@ -386,13 +387,26 @@ class Konfiguracja:
         )
 
     @property
+    def pierwsza_sprzedaz_wystawiona(self) -> bool:
+        """Klucz [dzialalnosc] pierwsza_sprzedaz_wystawiona: `true`, gdy faktury sprzedaży z numeracją
+        sprzed programu już istnieją. Brak klucza to `false`. Inny typ (np. napis "true") odmawia, bo
+        wtedy program nie wiedziałby, czy numeracja jest przed programem, a zgadywanie nie wchodzi w grę."""
+        wartosc = self.dane_surowe["dzialalnosc"].get("pierwsza_sprzedaz_wystawiona", False)
+        if not isinstance(wartosc, bool):
+            raise KonfiguracjaError(
+                "config.toml [dzialalnosc] pierwsza_sprzedaz_wystawiona musi być true albo false.",
+                kod="konfiguracja.pierwsza_sprzedaz_wystawiona",
+            )
+        return wartosc
+
+    @property
     def data_zakonczenia(self) -> date | None:
         """Dzień zakończenia działalności z config.toml [dzialalnosc]
         data_zakonczenia, albo `None`, gdy klucza nie ma: działalność trwa.
         Brak klucza nie jest błędem i nie zmienia istniejących baz; tylko
         klucz obecny wyłącza terminy po tym dniu i wymusza remanent na ten
         dzień. Data musi przypadać nie wcześniej niż rozpoczęcie działalności."""
-        wartosc = self.dane_surowe["dzialalnosc"].get("data_zakonczenia")
+        wartosc = self.dane_surowe.get("dzialalnosc", {}).get("data_zakonczenia")
         if wartosc is None:
             return None
         if not isinstance(wartosc, date):
@@ -494,7 +508,16 @@ class Konfiguracja:
     def nip_pracodawcow(self) -> list[str]:
         """NIP-y obecnego i byłych pracodawców podatnika — art. 9a ust. 3
         ustawy o PIT (`core.stop_9a`). Pusta lista domyślnie (DO UZUPEŁNIENIA),
-        patrz config.toml [podatki]."""
+        patrz config.toml [podatki].
+
+        Spółka z o.o. (tor ksiąg handlowych) nie ma pracodawcy: art. 9a ust. 3 PIT dotyczy
+        podatnika PIT, a spółka płaci CIT. Jej lista jest zawsze pusta, więc wpis NIP-u nie
+        wymusza potwierdzenia ani nie blokuje wystawienia. Spółka cywilna (tor KPiR, PIT wspólników)
+        zostaje przy liście. Mapa `RODZAJ_KSIEGI` jest jedynym predykatem toru, bez `if` na formie.
+        Brak formy w configu nie jest tu zgadywany: lista wraca taka, jaka jest w pliku."""
+        forma = self.dane_surowe.get("firma", {}).get("forma_prawna", "")
+        if RODZAJ_KSIEGI.get(forma) == "ksiegi_handlowe":
+            return []
         return list(self.dane_surowe.get("podatki", {}).get("nip_pracodawcow", []))
 
     @property

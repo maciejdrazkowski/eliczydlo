@@ -188,8 +188,13 @@ def test_przycisk_dosylki_pokazuje_srodowisko_w_potwierdzeniu(qtbot, watek_offli
         return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(dialogi_ksef.PotwierdzenieDosylkiDialog, "exec", _exec)
+    # Wysyłka dosyłki idzie do wątku roboczego, więc czytanie zleceń z wątku zaraz po kliknięciu nic nie dowodzi.
+    # Rejestrator podmienia `_kontekst.wyslij`, które woła okno synchronicznie w wątku GUI: bez `return` po
+    # anulowaniu dialog zleciłby dosyłkę wszystkich faktur offline i ten test by to złapał.
     zlecenia: list[object] = []
     monkeypatch.setattr(polecenia, "wykonaj_ksef_dosylke", lambda *a, **k: zlecenia.append((a, k)))
+    wyslane: list[tuple[tuple, dict]] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append((a, k)))
 
     ekran._przycisk_dosylka.click()
 
@@ -197,7 +202,8 @@ def test_przycisk_dosylki_pokazuje_srodowisko_w_potwierdzeniu(qtbot, watek_offli
     tytul, skutki = widziane[0]
     assert tytul == "Doślij faktury offline do KSeF"
     assert "Środowisko: TEST" in skutki
-    assert zlecenia == [], "anulowanie potwierdzenia nie zleca dosyłki"
+    assert wyslane == [], "anulowanie potwierdzenia nie zleca dosyłki"
+    assert ekran._zlecenia_w_locie == 0
 
 
 def test_zatwierdzona_dosylka_idzie_przez_watek_i_nadaje_numer_ksef(qtbot, watek_offline, pomost_zadan, monkeypatch):
@@ -240,7 +246,7 @@ def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
-        id=faktura_id, numer="FV/2026/1", status="offline"))
+        id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=None))
     _wycisz_okna(monkeypatch)
 
     zlecenia: list[tuple[tuple, dict]] = []
@@ -261,7 +267,102 @@ def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost
 
     wybor.append(("prod", True))
     ekran._srodowisko_offline()
+    # `_kontekst.wyslij(watek, id_polecenia, polecenie, **kw)`: sprawdzamy, co naprawdę idzie do usługi,
+    # a nie tylko ile zleceń poszło. Mutacja z `srodowisko=self._stan.ksef_srodowisko` (tu `test`) przechodzi
+    # poprzednią asercję na liczbie, a tu pada.
     assert len(zlecenia) == 1, "wybrane środowisko idzie do usługi"
+    (args, kwargs) = zlecenia[0]
+    assert args[1] == ekran_modul._POL_SRODOWISKO
+    assert args[2] is polecenia.ustaw_srodowisko_offline
+    assert kwargs["faktura_id"] == faktura_id
+    assert kwargs["srodowisko"] == "prod"
+
+
+@pytest.mark.parametrize(
+    ("zapisane", "oczekiwany_napis"),
+    [("test", "Obecnie zapisane środowisko: test."), (None, "Obecnie zapisane środowisko: brak.")],
+)
+def test_srodowisko_offline_dialog_pokazuje_zapisane_srodowisko(
+    qtbot, watek_offline, pomost_zadan, monkeypatch, zapisane, oczekiwany_napis
+):
+    """Dialog pokazuje środowisko zapisane przy fakturze, zanim użytkownik wybierze nowe, i mówi, że zapis
+    można poprawić tylko przed pierwszą próbą wysyłki. Bez etykiety wybór szedł w ciemno. Wiersz bez zapisu
+    (sprzed migracji 0277) pokazuje „brak”."""
+    cfg, watek, sciezka_bazy = watek_offline
+    faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
+        id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=zapisane))
+    _wycisz_okna(monkeypatch)
+
+    etykiety: list[str] = []
+
+    def _get_item(rodzic, tytul, tekst, pozycje, biezacy, edytowalny):
+        etykiety.append(tekst)
+        return ("(wybierz środowisko)", False)
+
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getItem", _get_item)
+    ekran._srodowisko_offline()
+
+    assert len(etykiety) == 1
+    assert oczekiwany_napis in etykiety[0]
+    assert "poprawić tylko przed pierwszą próbą wysyłki" in etykiety[0]
+
+
+def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
+    qtbot, watek_offline, pomost_zadan, monkeypatch
+):
+    """R056#3: nic wcześniej nie klikało `_przycisk_przypadek`. Tu dialog wypełnia test (przypadek `awaria`,
+    zakończenie 2026-08-20, dane fikcyjne), przycisk idzie przez prawdziwy kod okna, a zlecenie niesie oba pola.
+    Mutacja, która gubi `zakonczono` albo przekazuje zły przypadek, pada tutaj."""
+    cfg, watek, sciezka_bazy = watek_offline
+    faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    # Przycisk jest wyłączony, aż `_selekcja_zmieniona` zobaczy fakturę offline. Atrapa wiersza niesie wszystko,
+    # co ta funkcja czyta (`sciezka_pdf`, `braki_ksiegowania`, `status`).
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
+        id=faktura_id, numer="FV/2026/1", status="offline", sciezka_pdf=None, braki_ksiegowania=""))
+    ekran._selekcja_zmieniona()
+    assert ekran._przycisk_przypadek.isEnabled() is True
+
+    class _DialogWypelniony:
+        DialogCode = dialogi_ksef.PrzypadekOfflineDialog.DialogCode
+
+        def __init__(self, *a, **k):
+            pass
+
+        def exec(self):
+            return self.DialogCode.Accepted
+
+        def przypadek(self):
+            return "awaria"
+
+        def zakonczono(self):
+            return date(2026, 8, 20)
+
+        def poczatek(self):
+            # Przy „awaria” data początku nie jest dozwolona (`uslugi.ksef`: tylko dla niedostępności).
+            return None
+
+    monkeypatch.setattr(ekran_modul, "PrzypadekOfflineDialog", _DialogWypelniony)
+    zlecenia: list[tuple[tuple, dict]] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append((a, k)))
+
+    ekran._przycisk_przypadek.click()
+
+    assert len(zlecenia) == 1, "zatwierdzony dialog zleca przypadek dokładnie raz"
+    (args, kwargs) = zlecenia[0]
+    assert args[1] == ekran_modul._POL_PRZYPADEK
+    assert args[2] is polecenia.zadeklaruj_przypadek_offline
+    assert kwargs["faktura_id"] == faktura_id
+    assert kwargs["offline_przypadek"] == "awaria"
+    assert kwargs["zakonczono"] == date(2026, 8, 20)
 
 
 def test_przypadek_offline_nie_ma_wartosci_domyslnych(qtbot, watek_offline, monkeypatch):
@@ -270,3 +371,81 @@ def test_przypadek_offline_nie_ma_wartosci_domyslnych(qtbot, watek_offline, monk
     qtbot.addWidget(dialog)
     assert dialog.przypadek() is None
     assert dialog.zakonczono() is None
+
+
+def _pozycja_dosylki(**zmiany) -> SimpleNamespace:
+    """Atrapa `uslugi.ksef.WynikDosylkiPozycji`: faktura FV/2026/1 przyjęta przez KSeF (dane fikcyjne)."""
+    pozycja = SimpleNamespace(
+        dosylka=SimpleNamespace(
+            numer="FV/2026/1",
+            status="przyjeta",
+            nr_ksef=_NR_KSEF,
+            powod_odrzucenia=None,
+            powod_pominiecia=None,
+            ostrzezenia_bezpieczenstwa=(),
+        ),
+        blad_domkniecia=None,
+        blad_eksportu=None,
+        nadrobienie=False,
+        brak_wpisu_kpir=False,
+        brak_dekretu=False,
+        kolumna_juz_wypelniona=None,
+        uzupelniono_teraz=False,
+        wizualizacja=SimpleNamespace(zapisano=False, sciezka=None, powod_odmowy=None),
+    )
+    for klucz, wartosc in zmiany.items():
+        setattr(pozycja, klucz, wartosc)
+    return pozycja
+
+
+def test_wynik_dosylki_bez_wpisu_kpir_pokazuje_braki_i_nie_twierdzi_o_kolumnie_3(
+    qtbot, watek_offline, monkeypatch
+):
+    """Okno po dosyłce pokazuje to, co CLI: brak wpisu KPiR, odmowę odświeżenia PDF i ostrzeżenie o sekrecie.
+
+    Przed poprawką czytało tylko numer, status, numer KSeF i powód odrzucenia, a zawsze pisało, że numery KSeF
+    są w kolumnie 3 KPiR, choć żadnego wpisu nie było. Kolumna 3 zostaje pusta, więc tego zdania być nie może.
+    """
+    cfg, watek, _sciezka = watek_offline
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    wyswietlone: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda rodzic, tytul, tekst: wyswietlone.append(tekst))
+    pozycja = _pozycja_dosylki(
+        brak_wpisu_kpir=True,
+        wizualizacja=SimpleNamespace(
+            zapisano=False, sciezka=None, powod_odmowy="PDF faktury FV/2026/1 został BEZ ZMIAN"
+        ),
+    )
+    pozycja.dosylka.ostrzezenia_bezpieczenstwa = ("hasło do .p12 jawnym tekstem",)
+
+    ekran._pokaz_wynik_dosylki([pozycja])
+
+    assert len(wyswietlone) == 1
+    tekst = wyswietlone[0]
+    assert "OSTRZEŻENIE (sekrety): hasło do .p12 jawnym tekstem" in tekst
+    assert "UWAGA: brak wpisu KPiR" in tekst
+    assert "PDF NIE ZOSTAŁ ODŚWIEŻONY: PDF faktury FV/2026/1 został BEZ ZMIAN" in tekst
+    assert "w kolumnie 3 KPiR" not in tekst
+    assert "uzupełniona numerem KSeF" not in tekst
+
+
+def test_wynik_dosylki_z_uzupelniona_kolumna_3_mowi_o_niej_i_o_odswiezonym_pdf(qtbot, watek_offline, monkeypatch):
+    cfg, watek, _sciezka = watek_offline
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    wyswietlone: list[str] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda rodzic, tytul, tekst: wyswietlone.append(tekst))
+    pozycja = _pozycja_dosylki(
+        uzupelniono_teraz=True,
+        wizualizacja=SimpleNamespace(zapisano=True, sciezka="x.pdf", powod_odmowy=None),
+    )
+
+    ekran._pokaz_wynik_dosylki([pozycja])
+
+    tekst = wyswietlone[0]
+    assert f"Kolumna 3 KPiR uzupełniona numerem KSeF {_NR_KSEF}." in tekst
+    assert "PDF odświeżony numerem KSeF." in tekst
+    assert "brak wpisu KPiR" not in tekst

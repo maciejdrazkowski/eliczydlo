@@ -168,10 +168,10 @@ class DialogObnizenie(QDialog):
         self._data_zaplaty.setPlaceholderText("RRRR-MM-DD, dzień obciążenia rachunku VAT")
         self._stopa = QLineEdit()
         self._stopa.setObjectName("rachunek_vat_obnizenie_stopa")
-        self._stopa.setPlaceholderText("np. 5,75")
+        self._stopa.setPlaceholderText("np. 5,75: stopa obowiązująca na dwa dni robocze przed dniem zapłaty")
         self._zrodlo = QLineEdit()
         self._zrodlo.setObjectName("rachunek_vat_obnizenie_zrodlo")
-        self._zrodlo.setPlaceholderText("komunikat NBP z datą")
+        self._zrodlo.setPlaceholderText("komunikat NBP z datą obowiązywania stopy")
         # Obniżenie przysługuje tylko przy całej zapłacie z rachunku VAT, więc program pyta, a nie zakłada.
         self._w_calosci = QCheckBox("Całe zobowiązanie zapłacono z rachunku VAT (art. 108d)")
         self._w_calosci.setObjectName("rachunek_vat_obnizenie_w_calosci")
@@ -251,7 +251,14 @@ class DialogRachunekVat(QDialog):
         uklad.addWidget(self._komunikat)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for pole in (_POL_LISTA_WNIOSKOW, _POL_LISTA_OBNIZEN, _POL_WNIOSEK, _POL_POSTANOWIENIE, _POL_OBNIZENIE):
+        for pole in (
+            _POL_LISTA_WNIOSKOW,
+            _POL_LISTA_OBNIZEN,
+            _POL_WNIOSEK,
+            _POL_POSTANOWIENIE,
+            _POL_OBNIZENIE,
+            _POL_USUN_OBNIZENIE,
+        ):
             self._watek.router_bledow.zarejestruj(pole, self._blad)
 
     @staticmethod
@@ -308,7 +315,7 @@ class DialogRachunekVat(QDialog):
         self._obnizenia.setRowCount(len(obnizenia))
         for indeks, o in enumerate(obnizenia):
             wartosci = (
-                o.okres if not o.nieaktualne else f"{o.okres} (do przeliczenia: P_51 {o.p_51_deklaracji} zł)",
+                o.okres if not o.nieaktualne else f"{o.okres} (do przeliczenia: P_51 {o.p_51_niezgodny} zł)",
                 str(o.zobowiazanie),
                 o.data_zaplaty.isoformat(),
                 o.termin.isoformat(),
@@ -394,7 +401,7 @@ class DialogRachunekVat(QDialog):
         odpowiedz = QMessageBox.question(
             self,
             "Usunięcie wpisu obniżenia",
-            f"Usunąć wpis obniżenia nr {id_wpisu}? Plik JPK_V7M z P_67 trzeba wygenerować ponownie.",
+            f"Usunąć wpis obniżenia nr {id_wpisu}? Plik JPK z P_67 za ten okres trzeba wygenerować ponownie.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return

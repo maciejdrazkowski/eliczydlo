@@ -6,9 +6,13 @@ a nie sam kod odpowiedzi. Odmowa nie zostawia wiersza.
 
 from __future__ import annotations
 
+from datetime import date
+
 import pytest
 
+from eliczydlo.konta import magazyn
 from tests.web.dane_ekranow import liczba
+from tests.web.pomocnicze_ekranow import bez_nowego_tokenu
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 TOKEN = "tokenTestowyCzynnosciPcc01"
@@ -102,14 +106,18 @@ def test_pozyczka_wspolnika_spolki_cywilnej_ma_pcc_0_5_procent_i_wiersz(klient, 
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna WHERE pozyczkodawca = 'wspolnik'") == 1
 
 
-def test_po_zapisie_formularz_dostaje_nowy_token(klient, csrf_sesji, baza_ksiegowa):
-    # Po zapisie odpowiedź niesie nowy token w polu formularza (hx-swap-oob), stary nie wraca: następna czynność
-    # nie dostaje odpowiedzi "zakończonej" z poprzedniego zapisu.
+def test_po_zapisie_formularz_zostaje_przy_tokenie_a_druga_czynnosc_z_innymi_danymi_sie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    # Odpowiedź nie oddaje nowego tokenu. Ten sam formularz z innymi danymi to nowy zapis (skrót danych), a nie
+    # wynik pierwszej czynności.
     odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
 
     assert odp.status_code == 200
-    assert 'id="tok-wynik-czynnosci-cywilnoprawne"' in odp.text
-    assert TOKEN not in odp.text
+    bez_nowego_tokenu(odp.text)
+    drugi = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="4000")
+    assert drugi.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 2
 
 
 def test_odmowa_zwalnia_token_i_poprawka_idzie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):
@@ -133,3 +141,75 @@ def test_pozyczka_wspolnika_w_jdg_nie_zostawia_wiersza(klient, csrf_sesji, baza_
 
     assert "JDG nie ma wspólników" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed
+
+
+def test_w_toku_nie_daje_nowego_tokenu_i_powtorka_nie_zapisuje(klient, csrf_sesji, baza_ksiegowa, web_db):
+    """Operacja z tym tokenem jeszcze trwa (rezerwacja bez zakończenia). Odpowiedź 409 „w_toku” nie niesie nowego
+    tokenu: formularz zostaje przy starym, więc ponowne wysłanie też trafia w rezerwację i nie zapisuje drugiego
+    wiersza. Ręcznie: rezerwacja nie ma wyniku, więc liczba czynności przed i po jest taka sama."""
+    klucz = f"czynnosc_cywilnoprawna_zapisz:{TOKEN}"
+    magazyn.zarezerwuj_token(web_db, klucz, klucz)
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna")
+
+    odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+
+    assert odp.status_code == 409
+    assert 'id="tok-wynik-czynnosci-cywilnoprawne"' not in odp.text
+    assert TOKEN not in odp.text
+    ponowne = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    assert ponowne.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed
+
+
+def _wycofaj(klient, csrf: str, *, czynnosc_id: str, potwierdzenie: str):
+    return klient.post(
+        "/czynnosci-cywilnoprawne/wycofaj",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "czynnosc_id": czynnosc_id,
+            "potwierdzenie": potwierdzenie,
+        },
+    )
+
+
+@pokrywa_mutacje("wycofaj_czynnosc_cywilnoprawna")
+def test_wycofanie_usuwa_wiersz_i_zostawia_slad_w_dzienniku(klient, csrf_sesji, baza_ksiegowa):
+    _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    numer = liczba(baza_ksiegowa, "SELECT id FROM czynnosc_cywilnoprawna")
+    przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.wycofaj'")
+
+    odp = _wycofaj(klient, csrf_sesji, czynnosc_id=str(numer), potwierdzenie=f"WYCOFAJ CZYNNOSC {numer}")
+
+    assert odp.status_code == 200
+    assert "Wycofano" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.wycofaj'") == przed + 1
+
+
+def test_wycofanie_bez_wymaganej_frazy_odmawia_i_nie_rusza_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
+    numer = liczba(baza_ksiegowa, "SELECT id FROM czynnosc_cywilnoprawna")
+
+    odp = _wycofaj(klient, csrf_sesji, czynnosc_id=str(numer), potwierdzenie="tak")
+
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 1
+
+
+def test_wycofanie_nieistniejacego_numeru_odmawia_bez_wpisu(klient, csrf_sesji, baza_ksiegowa):
+    odp = _wycofaj(klient, csrf_sesji, czynnosc_id="999", potwierdzenie="WYCOFAJ CZYNNOSC 999")
+
+    assert "Nie ma czynności o numerze 999" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'czynnosc_cywilnoprawna.wycofaj'") == 0
+
+
+def test_zapis_z_data_z_przyszlosci_odmawia_bez_wiersza(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+    """Dziś 22.12.2026: zakup z 23.12.2026 jest odmawiany przed zapisem, bez wiersza i bez wpisu."""
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne as uslugi_czynnosci
+
+    monkeypatch.setattr(uslugi_czynnosci, "dzisiaj", lambda: date(2026, 12, 22))
+    odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500", data="2026-12-23")
+
+    assert "jest po dniu dzisiejszym" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == 0

@@ -96,6 +96,18 @@ def placi_pit_osoby_fizycznej(cfg: Konfiguracja) -> bool:
     return cfg.forma_prawna == "jdg"
 
 
+def wykaz_zakonczenia_dotyczy(cfg: Konfiguracja) -> bool:
+    """Czy likwidacja działalności niesie wykaz składników majątku (art. 24 ust. 3a ustawy o PIT): JDG i spółka
+    cywilna. Spółka z o.o. i inne podmioty na księgach handlowych wykazu nie mają."""
+    return cfg.forma_prawna in ("jdg", "sp_cywilna")
+
+
+def wykaz_wymaga_kwoty_wspolnikom(cfg: Konfiguracja) -> bool:
+    """Czy wykaz niesie wysokość środków pieniężnych należnych wspólnikom (art. 24 ust. 3a, ostatnia część zdania).
+    Dotyczy tylko spółki cywilnej: program nie zna tej wypłaty, więc podaje ją użytkownik."""
+    return cfg.forma_prawna == "sp_cywilna"
+
+
 def wymagaj_ksiege_podatkowej(cfg: Konfiguracja) -> None:
     """Odmawia wpisu do KPiR podmiotowi, który prowadzi księgi rachunkowe.
 
@@ -139,6 +151,19 @@ def wymagaj_ksiege_podatkowej(cfg: Konfiguracja) -> None:
     )
 
 
+def _koniec_kpir(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[date | None, bool]:
+    """Ostatni dzień, w którym KPiR przyjmuje wpis, i czy wyznacza go przekształcenie (a nie zakończenie z configu).
+    `None`, gdy działalność trwa."""
+    koniec = cfg.data_zakonczenia
+    przeksztalcenie = None
+    if cfg.rodzaj_ksiegi == "kpir":
+        wpis = podatki_cit.wpis_przeksztalcenia(conn)
+        if wpis is not None:
+            przeksztalcenie = wpis - timedelta(days=1)
+            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
+    return koniec, przeksztalcenie is not None and koniec == przeksztalcenie
+
+
 def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data: date) -> None:
     """Odmawia wpisu KPiR z datą po dniu zakończenia działalności.
 
@@ -150,24 +175,24 @@ def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data
     Koniec KPiR to dzień zakończenia z configu albo, w bazie JDG po wpisie przekształcenia w spółkę,
     dzień przed wpisem do KRS (wcześniejszy z tych dwóch). Baza spółki KPiR nie prowadzi, więc tam
     wpis przekształcenia tej bramki nie dotyczy."""
-    koniec = cfg.data_zakonczenia
-    przeksztalcenie = None
-    if cfg.rodzaj_ksiegi == "kpir":
-        wpis = podatki_cit.wpis_przeksztalcenia(conn)
-        if wpis is not None:
-            przeksztalcenie = wpis - timedelta(days=1)
-            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
-    if koniec is not None and data > koniec:
-        zrodlo = (
-            "dnia przed wpisem przekształcenia w spółkę"
-            if przeksztalcenie is not None and koniec == przeksztalcenie
-            else "zakończenia działalności"
-        )
+    powod = powod_po_zakonczeniu(cfg, conn, data)
+    if powod is not None:
         raise KpirError(
-            f"Wpis KPiR z datą {data.isoformat()} jest po {zrodlo} ({koniec.isoformat()}). "
-            "Po tym dniu nie dopisuje się wpisów do księgi; zostaje zeznanie i JPK_PKPiR za rok zakończenia.",
+            f"{powod}. Po tym dniu nie dopisuje się wpisów do księgi; zostaje zeznanie i JPK_PKPiR za rok zakończenia.",
             kod="kpir.po_zakonczeniu",
         )
+
+
+def powod_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, data: date) -> str | None:
+    """Zdanie, dlaczego wpis KPiR z datą `data` nie wejdzie do księgi, albo `None`, gdy wejdzie.
+
+    Jedna reguła dla odmowy (`wymagaj_przed_zakonczeniem`) i dla ujęć, które po zakończeniu zapisują
+    przyczynę zamiast odmawiać (`uslugi.wynagrodzenie_platnika`)."""
+    koniec, z_przeksztalcenia = _koniec_kpir(cfg, conn)
+    if koniec is not None and data > koniec:
+        zrodlo = "dnia przed wpisem przekształcenia w spółkę" if z_przeksztalcenia else "zakończenia działalności"
+        return f"Wpis KPiR z datą {data.isoformat()} jest po {zrodlo} ({koniec.isoformat()})"
+    return None
 
 
 @dataclass(frozen=True)
@@ -224,6 +249,8 @@ class WynikZaksiegowaniaZakupu:
     #: `None`, gdy nie ma wpisu KPiR: faktura odfiltrowana (sprzedawca testowy api-test, wtedy
     #: `rejestr_vat_id` też pusty) albo korekta, która zmienia tylko VAT, bo jej oryginał nie był kosztem.
     wpis_id: int | None
+    #: Id zaksięgowanej faktury zakupu. Napis o środku trwałym odsyła nim do `srodek-trwaly przyjmij`.
+    faktura_zakupu_id: int
     rejestr_vat_id: int | None
     eksport: list[Path]
     #: Koszt w KPiR (kol. 12–15); zero dla środka powyżej progu.
@@ -253,6 +280,17 @@ def opis_kosztu_zakupu(wynik: kpir_model.WynikKsiegowaniaFaktury) -> str:
         koszt += (
             f" Nadwyżka korekty ponad koszty miesiąca, {wynik.przychod_w_kpir:.2f} zł, "
             "idzie do przychodu w KPiR (art. 22 ust. 7d ustawy o PIT)."
+        )
+    if wynik.poprawa_pierwotnego is not None and wynik.poprawa_pierwotnego[1] != 0:
+        miesiac_kosztu, kwota = wynik.poprawa_pierwotnego
+        skutek = (
+            f"zmniejsza koszt za {miesiac_kosztu} o {formatuj_kwote(-kwota)} zł"
+            if kwota < 0
+            else f"zwiększa koszt za {miesiac_kosztu} o {formatuj_kwote(kwota)} zł"
+        )
+        koszt += (
+            f" Korekta z błędu rachunkowego {skutek}. Miesiąc {miesiac_kosztu} jest zamknięty, więc program "
+            f"go nie zmienia: popraw koszt za {miesiac_kosztu} w rozliczeniu PIT."
         )
     if not wynik.wartosc_powyzej_progu:
         return koszt
@@ -295,11 +333,11 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
     wiersze = conn.execute(
         """
         SELECT f.id, f.numer_faktury, f.sprzedawca_nazwa, f.data_wystawienia,
-               r.prawo_do_odliczenia, r.proporcja_odliczenia
+               COALESCE(r.prawo_do_odliczenia, 'brak'), r.proporcja_odliczenia
           FROM faktura_zakupu f
-          JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
+          LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
           JOIN kpir_wpis k ON k.zrodlo_typ = 'faktura_zakupu' AND k.zrodlo_id = f.id
-         WHERE r.srodek_trwaly = 1
+         WHERE COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
            AND CAST(f.netto AS REAL) > 0
            AND CAST(k.kol12_zakup_towarow AS REAL) = 0
            AND CAST(k.kol13_koszty_uboczne_zakupu AS REAL) = 0
@@ -335,21 +373,23 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
 
 
 def czy_zakup_srodkiem(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
-    """Czy zakup jest środkiem trwałym albo WNiP. Rozstrzyga flaga `rejestr_vat_zakup.srodek_trwaly`, zapisywana
-    razem z dekretem albo wpisem KPiR. Zerowy koszt w KPiR nie rozstrzyga: zeruje go też środek powyżej progu,
+    """Czy zakup jest środkiem trwałym albo WNiP. Rozstrzyga flaga `rejestr_vat_zakup.srodek_trwaly`, a bez wiersza
+    rejestru (nieczynny, usługa zwolniona) `faktura_zakupu.srodek_trwaly_bez_rejestru`, zapisywana razem z dekretem
+    albo wpisem KPiR. Zerowy koszt w KPiR nie rozstrzyga: zeruje go też środek powyżej progu,
     a decyzja „to nie środek” (`zakup_nie_srodek`) flagi nie zmienia, więc ta funkcja ją odejmuje.
     `zakupy_bez_przyjetego_srodka` stosuje tę samą regułę w zapytaniu zbiorczym."""
     wynik = conn.execute(
         """
-        SELECT EXISTS (
-                   SELECT 1 FROM rejestr_vat_zakup
-                    WHERE faktura_zakupu_id = ? AND srodek_trwaly = 1)
+        SELECT COALESCE(
+                   (SELECT srodek_trwaly FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?),
+                   (SELECT srodek_trwaly_bez_rejestru FROM faktura_zakupu WHERE id = ?),
+                   0) = 1
            AND NOT EXISTS (
                    SELECT 1 FROM dziennik_zdarzen d
                     WHERE d.operacja = 'zakup_nie_srodek'
                       AND d.encja = 'faktura_zakupu' AND d.encja_id = ?)
         """,
-        (faktura_zakupu_id, faktura_zakupu_id),
+        (faktura_zakupu_id, faktura_zakupu_id, faktura_zakupu_id),
     ).fetchone()
     return int(wynik[0]) == 1
 
@@ -375,8 +415,8 @@ def oznacz_zakup_jako_nie_srodek(
         )
     wiersz = conn.execute(
         "SELECT f.numer_faktury FROM faktura_zakupu f "
-        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
-        "WHERE f.id = ? AND r.srodek_trwaly = 1",
+        "LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id "
+        "WHERE f.id = ? AND COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
@@ -471,28 +511,186 @@ def zakupy_do_ksiegowania(conn: sqlite3.Connection) -> tuple[ZakupDoKsiegowania,
     )
 
 
+def _miesiac_otrzymania_korekty(data_nadania: str | None, numer: str) -> str:
+    """Miesiąc otrzymania korekty z dnia nadania numeru KSeF. Bez tej daty korekta nie ma miesiąca."""
+    if not data_nadania:
+        raise KpirError(
+            f"Faktura korygująca {numer} nie ma daty nadania numeru KSeF, a z niej liczy się "
+            "miesiąc otrzymania korekty. Bez tej daty korekta nie zostanie zaksięgowana.",
+            kod="kpir.korekta_bez_daty_nadania",
+        )
+    return okres_miesieczny(dzien_w_polsce(data_nadania))
+
+
+def _korekta_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Korekta zakupu z KSeF otrzymana po zakończeniu działalności. Dla niej miesiąc wyznacza
+    `_wymagaj_miesiaca_korekty` (ostatni miesiąc działalności), a bramki daty wystawienia i miesiąca nie stosują się."""
+    wiersz = conn.execute(
+        "SELECT rodzaj_faktury, zrodlo, data_nadania_numeru FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[1] != "ksef" or wiersz[0] not in kpir_model.RODZAJE_KOREKTY_ZAKUPU or not wiersz[2]:
+        return False
+    koniec, _ = _koniec_kpir(cfg, conn)
+    return koniec is not None and dzien_w_polsce(wiersz[2]) > koniec
+
+
 def _wymagaj_miesiaca_korekty(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, miesiac: str
-) -> None:
-    """Korekta zakupu z KSeF wchodzi do KPiR w miesiącu, w którym ją otrzymano
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    miesiac: str,
+    przyczyna: str | None,
+    *,
+    oryginal_spoza_programu: bool,
+) -> tuple[bool, str | None] | None:
+    """Miesiąc kosztu zakupu w KPiR. `(True, None)`: korekta z błędu wchodzi w otwarty miesiąc kosztu pierwotnego;
+    `(True, miesiąc)`: ten miesiąc jest zamknięty (wpis idzie w miesiącu otrzymania z kosztem zero); `(False, None)`:
+    pozostałe faktury; `None`: korekta zmienia tylko VAT, bo oryginał nie był kosztem w KPiR (pominięty albo
+    reprezentacja). Przyczyna jest wymagana przy każdej korekcie zakupu z KSeF i zabroniona przy innej fakturze,
+    bo program nie zgaduje, która z nich obowiązuje.
+
+    Korekta zwiększająca nie potrzebuje oryginału i nie idzie jako błąd rachunkowy. Korekta zmniejszająca, której
+    oryginał jest w programie, wymaga go jako kosztu w KPiR (`_okres_oryginalu_korekty`). Oryginał spoza programu
+    (NrKSeFN albo ujęty przed programem) program sam nie sprawdzi: idzie tylko z potwierdzeniem użytkownika
+    (`oryginal_spoza_programu`), a przy błędzie miesiąc kosztu podaje użytkownik.
+
+    Korekta z przyczyną `pozostale` wchodzi do KPiR w miesiącu, w którym ją otrzymano
     (art. 22 ust. 7c ustawy o PIT), a nie w miesiącu zakupu. Okres otrzymania
     wyznacza ten sam dzień w Polsce, który rejestr VAT bierze do prawa do
     odliczenia (dzień nadania numeru KSeF, art. 106na ust. 3 ustawy o VAT), więc KPiR i rejestr VAT
-    nie rozjadą się. Data przyjęcia w KSeF bywa w innym miesiącu i nie wyznacza okresu."""
+    nie rozjadą się. Data przyjęcia w KSeF bywa w innym miesiącu i nie wyznacza okresu.
+    """
     wiersz = conn.execute(
         "SELECT rodzaj_faktury, zrodlo, data_nadania_numeru, numer_faktury "
         "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None or wiersz[1] != "ksef" or wiersz[0] not in kpir_model.RODZAJE_KOREKTY_ZAKUPU:
-        return
-    if not wiersz[2]:
+        if przyczyna is not None:
+            raise NieprawidloweDaneError(
+                "Przyczyna korekty dotyczy tylko korekty zakupu z KSeF (KOR, KOR_ZAL, KOR_ROZ). "
+                "Ta faktura nie jest korektą, więc przyczyny nie podajemy.",
+                kod="kpir.przyczyna_bez_korekty",
+            )
+        if oryginal_spoza_programu:
+            raise KpirError(
+                "Potwierdzenie oryginału spoza programu dotyczy tylko korekty zakupu z KSeF, a ta faktura nią nie jest.",
+                kod="kpir.potwierdzenie_nie_korekta",
+            )
+        return False, None
+    if przyczyna is None:
         raise KpirError(
-            f"Faktura korygująca {wiersz[3]} nie ma daty nadania numeru KSeF, a z niej liczy się "
-            "miesiąc otrzymania korekty. Bez tej daty korekta nie zostanie zaksięgowana.",
-            kod="kpir.korekta_bez_daty_nadania",
+            f"Faktura korygująca {wiersz[3]} wymaga przyczyny korekty. `blad_rachunkowy`: błąd rachunkowy "
+            "albo oczywista omyłka, koszt wraca do miesiąca faktury pierwotnej. `pozostale`: koszt wchodzi "
+            "w miesiącu otrzymania (art. 22 ust. 7c ustawy o PIT). Program nie wybiera żadnej sam.",
+            kod="kpir.korekta_bez_przyczyny",
         )
-    otrzymano = okres_miesieczny(dzien_w_polsce(wiersz[2]))
+    if przyczyna not in kpir_model.PRZYCZYNY_KOREKTY_ZAKUPU:
+        raise NieprawidloweDaneError(
+            f"Nieznana przyczyna korekty {przyczyna!r}, dopuszczone: "
+            f"{', '.join(kpir_model.PRZYCZYNY_KOREKTY_ZAKUPU)}.",
+            kod="kpir.przyczyna_korekty_zla",
+        )
+    blad = przyczyna == "blad_rachunkowy"
+    numer = str(wiersz[3])
+    pierwotny: str | None = None
+    if not _korekta_zmniejsza_koszt(conn, faktura_zakupu_id):
+        if blad:
+            raise KpirError(
+                f"Korekta {numer} zwiększa koszt, a program nie księguje takiej jako błędu rachunkowego. "
+                "Podaj przyczynę `pozostale`.",
+                kod="kpir.korekta_zwiekszajaca_z_bledem",
+            )
+        if oryginal_spoza_programu:
+            raise KpirError(
+                f"Korekta {numer} zwiększa koszt, więc nie wymaga oryginału. Potwierdzenie oryginału spoza programu "
+                "dotyczy tylko korekty zmniejszającej. Zaksięguj ją bez niego.",
+                kod="kpir.korekta_zwiekszajaca_z_potwierdzeniem",
+            )
+    else:
+        numery = _numery_korygowanych(conn, faktura_zakupu_id, numer)
+        poza_programem = any(
+            nr is None or conn.execute("SELECT 1 FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)).fetchone() is None
+            for nr in numery
+        )
+        if poza_programem:
+            if not oryginal_spoza_programu:
+                raise KpirError(
+                    f"Korekta {numer} zmniejsza koszt faktury, której program nie ma w bazie (spoza KSeF albo ujętej "
+                    "przed programem), więc nie zmniejszy go sam. Jeśli koszt był ujęty w KPiR przed programem, podaj "
+                    "potwierdzenie „oryginał spoza programu, koszt był ujęty”."
+                    + (" Korekta poprawia błąd: podaj w miesiącu miesiąc pierwotnego kosztu." if blad else ""),
+                    kod="kpir.korekta_oryginal_spoza_programu",
+                )
+            if blad:
+                # Program nie ma skąd wziąć miesiąca kosztu pierwotnego: podaje go człowiek.
+                return True, None
+        else:
+            if oryginal_spoza_programu:
+                raise KpirError(
+                    f"Potwierdzenie oryginału spoza programu jest zbędne: wszystkie faktury korygowane przez {numer} "
+                    "są w programie.",
+                    kod="kpir.potwierdzenie_zbedne",
+                )
+            pierwotny = _okres_oryginalu_korekty(conn, numer, [nr for nr in numery if nr is not None])
+            if pierwotny is None:
+                return None
+    otrzymano = _miesiac_otrzymania_korekty(wiersz[2], wiersz[3])
+    dzien_otrzymania = dzien_w_polsce(wiersz[2])
+    koniec, _ = _koniec_kpir(cfg, conn)
+    # Korekta otrzymana po zakończeniu idzie do ostatniego miesiąca działalności, tak jak ust. 7f nakazuje
+    # (zmniejszenie lub zwiększenie kosztów w ostatnim okresie przed likwidacją), a nie do miesiąca otrzymania.
+    # Dzień zakończenia działalności, gdy korektę otrzymano po nim, inaczej `None`.
+    zakonczenie = koniec if koniec is not None and dzien_otrzymania > koniec else None
+    if zakonczenie is not None:
+        otrzymano = okres_miesieczny(zakonczenie)
+    if blad:
+        assert pierwotny is not None
+        if kpir_model.czy_miesiac_zamkniety(conn, pierwotny):
+            # Zamknięty miesiąc kosztu pierwotnego program nie zmienia: korekta wchodzi w miesiąc otrzymania
+            # (po zakończeniu: w ostatni miesiąc działalności) z kosztem zero, a zmiana kosztu wraca w wyniku
+            # jako zdanie do poprawy w PIT.
+            gdzie, czego = (
+                ("ostatnim miesiącu działalności", "ostatniego miesiąca działalności")
+                if zakonczenie is not None
+                else ("miesiącu otrzymania", "miesiąca otrzymania")
+            )
+            if kpir_model.czy_miesiac_zamkniety(conn, otrzymano):
+                # Oba zamknięte: żadna data nie jest do zaksięgowania, więc odmowa nie kieruje do zamkniętego miesiąca.
+                drugi = (
+                    f"ostatni miesiąc działalności {otrzymano} dla korekty"
+                    if zakonczenie is not None
+                    else f"miesiąc {otrzymano} otrzymania korekty"
+                )
+                raise KpirError(
+                    f"Miesiąc {pierwotny} kosztu faktury pierwotnej i {drugi} "
+                    f"{wiersz[3]} są oba zamknięte. Program nie zapisze tej korekty w KPiR: nie zmienia zamkniętego "
+                    f"miesiąca kosztu pierwotnego i nie wpisuje kosztu do zamkniętego {czego}.",
+                    kod="kpir.korekta_bledu_oba_zamkniete",
+                )
+            if miesiac != otrzymano:
+                raise KpirError(
+                    f"Miesiąc {pierwotny} kosztu faktury pierwotnej korekty {wiersz[3]} jest zamknięty, więc program "
+                    f"go nie zmienia. Korekta z błędu rachunkowego wchodzi w {gdzie} {otrzymano}: "
+                    f"zaksięguj ją w miesiącu {otrzymano}.",
+                    kod="kpir.korekta_bledu_pierwotny_zamkniety",
+                )
+            return True, pierwotny
+        if miesiac != pierwotny:
+            raise KpirError(
+                f"Korekta {wiersz[3]} z błędu rachunkowego wchodzi w miesiącu kosztu faktury pierwotnej, "
+                f"czyli w {pierwotny}, a podano {miesiac}. Zaksięguj ją w miesiącu {pierwotny}.",
+                kod="kpir.korekta_bledu_poza_miesiacem_pierwotnym",
+            )
+        return True, None
+    if zakonczenie is not None and miesiac != otrzymano:
+        raise KpirError(
+            f"Faktura korygująca {wiersz[3]} została otrzymana {dzien_otrzymania.isoformat()}, po zakończeniu "
+            f"działalności ({zakonczenie.isoformat()}). Jej koszt wchodzi do KPiR w ostatnim miesiącu działalności "
+            f"(art. 22 ust. 7f ustawy o PIT): {otrzymano}, a podano {miesiac}. Zaksięguj korektę w miesiącu {otrzymano}.",
+            kod="kpir.korekta_poza_miesiacem_otrzymania",
+        )
     if miesiac != otrzymano:
         raise KpirError(
             f"Faktura korygująca {wiersz[3]} została otrzymana w {otrzymano}. Jej koszt "
@@ -500,6 +698,7 @@ def _wymagaj_miesiaca_korekty(
             f"{miesiac}. Zaksięguj korektę w miesiącu {otrzymano}.",
             kod="kpir.korekta_poza_miesiacem_otrzymania",
         )
+    return False, None
 
 
 def _prawo_domyslne(
@@ -539,28 +738,42 @@ def _prawo_zakupu(
     faktura_zakupu_id: int,
     odliczenie: PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
-) -> tuple[PrawoDoOdliczenia, Decimal | None]:
-    """Prawo i proporcja zakupu przy księgowaniu. Gdy rejestr VAT już niesie wpis tego zakupu
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+) -> tuple[PrawoDoOdliczenia, Decimal | None, rv_model.PodstawaCzesciowego | None]:
+    """Prawo, proporcja i źródło proporcji zakupu przy księgowaniu. Gdy rejestr VAT już niesie wpis tego zakupu
     (pojazd z art. 86a wpisany przed księgowaniem), wpis jest źródłem prawa: brak wyboru bierze
-    prawo i proporcję z wpisu, a inny jawny wybór to odmowa, bo koszt KPiR i rejestr muszą się zgadzać."""
+    prawo, proporcję i źródło z wpisu, a inny jawny wybór to odmowa, bo koszt KPiR i rejestr muszą się zgadzać."""
     wpis = conn.execute(
-        "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego "
+        "FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wpis is None:
         if odliczenie is None:
-            return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja
-        return odliczenie, proporcja
+            return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja, podstawa_czesciowego
+        return odliczenie, proporcja, podstawa_czesciowego
     prawo_wpisu: PrawoDoOdliczenia = wpis[0]
     proporcja_wpisu = Decimal(wpis[1]) if wpis[1] is not None else None
-    if odliczenie is not None and (odliczenie, proporcja) != (prawo_wpisu, proporcja_wpisu):
+    podstawa_wpisu: rv_model.PodstawaCzesciowego | None = wpis[2]
+    if odliczenie is not None:
+        if (odliczenie, proporcja, podstawa_czesciowego) != (prawo_wpisu, proporcja_wpisu, podstawa_wpisu):
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} jest już w rejestrze VAT z prawem {prawo_wpisu}, "
+                f"proporcją {proporcja_wpisu} i źródłem {podstawa_wpisu}, a podano {odliczenie}, "
+                f"proporcję {proporcja} i źródło {podstawa_czesciowego}. Prawo ustala się przed księgowaniem, "
+                "a księgowanie go nie zmienia: zostaw wybór pusty albo podaj to samo prawo, proporcję i źródło. "
+                f"Wiersz bez źródła (sprzed migracji 0407) dostaje je poleceniem `korekty-vat zrodlo uzupelnij "
+                f"--faktura-zakup {faktura_zakupu_id} --podstawa ŹRÓDŁO` (źródło: "
+                f"{', '.join(rv_model.PODSTAWY_CZESCIOWEGO)}).",
+                kod="kpir.prawo_rozni_sie_od_rejestru",
+            )
+    elif podstawa_czesciowego is not None and podstawa_czesciowego != podstawa_wpisu:
         raise NieprawidloweDaneError(
-            f"Faktura zakupu id={faktura_zakupu_id} jest już w rejestrze VAT z prawem {prawo_wpisu}, "
-            f"a podano {odliczenie}. Prawo ustala się przed księgowaniem, a księgowanie go nie zmienia: "
-            "zostaw wybór pusty albo podaj to samo prawo.",
+            f"Faktura zakupu id={faktura_zakupu_id} ma w rejestrze VAT źródło {podstawa_wpisu}, "
+            f"a podano {podstawa_czesciowego}. Źródła nie zmienia się po cichu.",
             kod="kpir.prawo_rozni_sie_od_rejestru",
         )
-    return prawo_wpisu, proporcja_wpisu
+    return prawo_wpisu, proporcja_wpisu, podstawa_wpisu
 
 
 def _vat_nieodliczony_z_faktury(
@@ -624,6 +837,62 @@ def leasing_samochodu_z_pol(
     )
 
 
+def samochod_zakupu_z_pol(
+    rodzaj: str | None,
+    wartosc_ubezpieczenia: Decimal | None,
+) -> kpir_srodki_trwale.SamochodZakupu | None:
+    """Rodzaj zakupu samochodu z formularzy (CLI, okno, strona). Program nie zgaduje, czy zakup dotyczy samochodu
+    osobowego i w jakim użytku, ani wartości samochodu przyjętej dla ubezpieczenia, więc podaje je człowiek."""
+    rodzaj_tekst = (rodzaj or "").strip()
+    if not rodzaj_tekst:
+        if wartosc_ubezpieczenia is not None:
+            raise NieprawidloweDaneError(
+                "Wartość samochodu dla ubezpieczenia podaje się przy rodzaju „ubezpieczenie”. Bez rodzaju "
+                "program nie ma czego ograniczać.",
+                kod="kpir.samochod_wartosc_bez_rodzaju",
+            )
+        return None
+    if rodzaj_tekst not in kpir_srodki_trwale.RODZAJE_SAMOCHODU_ZAKUPU:
+        raise NieprawidloweDaneError(
+            f"Rodzaju zakupu samochodu {rodzaj_tekst!r} nie ma. Dozwolone: "
+            f"{', '.join(kpir_srodki_trwale.RODZAJE_SAMOCHODU_ZAKUPU)}.",
+            kod="kpir.samochod_rodzaj_zly",
+        )
+    if rodzaj_tekst == "ubezpieczenie":
+        if wartosc_ubezpieczenia is None or wartosc_ubezpieczenia <= 0:
+            raise NieprawidloweDaneError(
+                "Składka na ubezpieczenie samochodu osobowego (art. 23 ust. 1 pkt 47 PIT) wymaga wartości samochodu "
+                "przyjętej dla celów ubezpieczenia, dodatniej, w złotych. Program jej nie zgaduje.",
+                kod="kpir.samochod_wartosc_brak",
+            )
+    elif wartosc_ubezpieczenia is not None:
+        raise NieprawidloweDaneError(
+            "Wartość samochodu dla ubezpieczenia dotyczy tylko rodzaju „ubezpieczenie”.",
+            kod="kpir.samochod_wartosc_zbedna",
+        )
+    return kpir_srodki_trwale.SamochodZakupu(rodzaj=rodzaj_tekst, wartosc_ubezpieczenia=wartosc_ubezpieczenia)
+
+
+def _ograniczenie_samochodu(
+    samochod: kpir_srodki_trwale.SamochodZakupu | None, miesiac: str
+) -> Callable[[Decimal], Decimal] | None:
+    """Ograniczenie kosztu z art. 23 ust. 1 pkt 46, 46a albo 47 PIT na dzień księgowania, jak przy leasingu."""
+    if samochod is None:
+        return None
+    na_dzien = date.fromisoformat(f"{miesiac}-01")
+    return lambda kwota: kpir_srodki_trwale.koszt_samochodu_zakupu(kwota, samochod, na_dzien)
+
+
+def _ograniczenie_kosztu_zakupu(
+    leasing: kpir_srodki_trwale.LeasingSamochodu | None,
+    samochod: kpir_srodki_trwale.SamochodZakupu | None,
+    miesiac: str,
+) -> Callable[[Decimal], Decimal] | None:
+    if leasing is not None:
+        return _ograniczenie_leasingu(leasing, miesiac)
+    return _ograniczenie_samochodu(samochod, miesiac)
+
+
 def _ograniczenie_leasingu(
     leasing: kpir_srodki_trwale.LeasingSamochodu | None, miesiac: str
 ) -> Callable[[Decimal], Decimal] | None:
@@ -644,11 +913,8 @@ OPIS_KOREKTY_TYLKO_VAT = (
 
 
 def _korekta_zmniejsza_koszt(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
-    """Korekta z kwotą ujemną zmniejsza koszt. Kwota jak w `kpir.model`: dla PLN `netto`, inaczej `netto_pln`."""
-    (netto,) = conn.execute(
-        "SELECT CASE WHEN waluta = 'PLN' THEN netto ELSE netto_pln END FROM faktura_zakupu WHERE id = ?",
-        (faktura_zakupu_id,),
-    ).fetchone()
+    """Korekta z kwotą ujemną zmniejsza koszt. Znak `netto` w walucie faktury jest znakiem kwoty w złotych."""
+    (netto,) = conn.execute("SELECT netto FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
     return Decimal(str(netto)) < 0
 
 
@@ -681,12 +947,6 @@ def _okres_oryginalu_korekty(conn: sqlite3.Connection, numer: str, numery: list[
         oryginal = conn.execute(
             "SELECT id, numer_faktury, reprezentacja FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)
         ).fetchone()
-        if oryginal is None:
-            raise KpirError(
-                f"Faktura korygowana {nr} nie jest w programie, więc nie wiadomo, czy jej koszt był w KPiR. "
-                "Zaksięguj ją najpierw, potem korektę.",
-                kod="kpir.korekta_oryginal_nieznany",
-            )
         oryginal_id = int(oryginal[0])
         pominiety = conn.execute(
             "SELECT 1 FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (oryginal_id,)
@@ -732,93 +992,14 @@ def _okres_oryginalu_korekty(conn: sqlite3.Connection, numer: str, numery: list[
     return okresy.pop()
 
 
-def _miesiac_ksiegowania_zakupu(
-    conn: sqlite3.Connection,
-    faktura_zakupu_id: int,
-    miesiac: str,
-    *,
-    korekta_bledu: bool,
-    oryginal_spoza_programu: bool,
-) -> str | None:
-    """Miesiąc KPiR, w którym księguje się zakup, albo `None`, gdy korekta idzie sam VAT (oryginał nie był
-    kosztem w KPiR). Zwykły zakup i korekta biorą miesiąc od wołającego, ale korekta zakupu z KSeF wchodzi
-    w miesiącu otrzymania (art. 22 ust. 7c ustawy o PIT). Korekta zwiększająca nie wymaga oryginału. Korekta
-    zmniejszająca, której oryginał jest w programie, bierze miesiąc oryginału z KPiR. Oryginał spoza programu
-    (NrKSeFN albo ujęty przed programem) program sam nie sprawdzi: idzie tylko z jawnym potwierdzeniem użytkownika.
-    Korekta poprawiająca błąd wchodzi w okresie oryginału, więc `miesiac` musi być tym okresem."""
-    wiersz = conn.execute(
-        "SELECT numer_faktury, zrodlo, rodzaj_faktury FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
-    ).fetchone()
-    korekta_z_ksef = wiersz is not None and wiersz[1] == "ksef" and wiersz[2] in kpir_model.RODZAJE_KOREKTY_ZAKUPU
-    if not korekta_z_ksef:
-        if korekta_bledu:
-            raise KpirError(
-                "Flaga korekty błędu dotyczy tylko korekty zakupu z KSeF, a ta faktura nią nie jest.",
-                kod="kpir.korekta_bledu_nie_korekta",
-            )
-        if oryginal_spoza_programu:
-            raise KpirError(
-                "Potwierdzenie oryginału spoza programu dotyczy tylko korekty zakupu z KSeF, a ta faktura nią nie jest.",
-                kod="kpir.potwierdzenie_nie_korekta",
-            )
-        return miesiac
-    numer = str(wiersz[0])
-    if not _korekta_zmniejsza_koszt(conn, faktura_zakupu_id):
-        if korekta_bledu or oryginal_spoza_programu:
-            raise KpirError(
-                f"Korekta {numer} zwiększa koszt, więc nie wymaga oryginału. Flaga poprawy błędu i potwierdzenie "
-                "oryginału spoza programu dotyczą tylko korekty zmniejszającej. Zaksięguj ją bez nich.",
-                kod="kpir.korekta_zwiekszajaca_z_potwierdzeniem",
-            )
-        _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
-        return miesiac
-    numery = _numery_korygowanych(conn, faktura_zakupu_id, numer)
-    poza_programem = [
-        nr for nr in numery if nr is None or conn.execute(
-            "SELECT 1 FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)
-        ).fetchone() is None
-    ]
-    if poza_programem:
-        if not oryginal_spoza_programu:
-            raise KpirError(
-                f"Korekta {numer} zmniejsza koszt faktury, której program nie ma w bazie (spoza KSeF albo ujętej "
-                "przed programem), więc nie zmniejszy go sam. Jeśli koszt był ujęty w KPiR przed programem, podaj "
-                "potwierdzenie „oryginał spoza programu, koszt był ujęty”."
-                + (" Korekta poprawia błąd: podaj w miesiącu miesiąc pierwotnego kosztu." if korekta_bledu else ""),
-                kod="kpir.korekta_oryginal_spoza_programu",
-            )
-        if korekta_bledu:
-            return miesiac
-        _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
-        return miesiac
-    if oryginal_spoza_programu:
-        raise KpirError(
-            f"Potwierdzenie oryginału spoza programu jest zbędne: wszystkie faktury korygowane przez {numer} są w programie.",
-            kod="kpir.potwierdzenie_zbedne",
-        )
-    okres_oryginalu = _okres_oryginalu_korekty(conn, numer, [nr for nr in numery if nr is not None])
-    if okres_oryginalu is None:
-        return None
-    if korekta_bledu:
-        if miesiac != okres_oryginalu:
-            raise KpirError(
-                f"Korekta {numer} poprawia błąd rachunkowy albo oczywistą omyłkę, więc jej koszt wchodzi do KPiR "
-                f"w okresie oryginału {okres_oryginalu} (art. 22 ust. 7c ustawy o PIT), a podano {miesiac}. "
-                f"Podaj miesiąc {okres_oryginalu}.",
-                kod="kpir.korekta_bledu_poza_okresem_oryginalu",
-            )
-        return miesiac
-    _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
-    return miesiac
-
-
 def _zasil_rejestr_vat(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
     odliczenie: PrawoDoOdliczenia,
     proporcja: Decimal | None,
     srodek_trwaly: bool,
-) -> int:
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+) -> int | None:
     # Zasilenie rejestru VAT — rejestr_vat CZYTA faktura_zakupu, nie zależy od kpir_wpis.
     try:
         return rv_model.zasilanie_zakup(
@@ -827,6 +1008,7 @@ def _zasil_rejestr_vat(
             prawo_do_odliczenia=odliczenie,
             proporcja=proporcja,
             srodek_trwaly=srodek_trwaly,
+            podstawa_czesciowego=podstawa_czesciowego,
         )
     except ValueError as e:
         raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
@@ -847,12 +1029,15 @@ def zaksieguj_zakup_i_eksportuj(
     # także `pelne` od zwolnionego (zakup, od którego prawo powstaje po utracie zwolnienia).
     odliczenie: PrawoDoOdliczenia | None = None,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
     leasing_samochodu: kpir_srodki_trwale.LeasingSamochodu | None = None,
-    # Korekta, która poprawia błąd rachunkowy albo oczywistą omyłkę (art. 22 ust. 7c PIT): koszt idzie
-    # w okresie oryginału, a `miesiac` musi być tym okresem.
-    korekta_bledu: bool = False,
-    # Oryginał korekty spoza programu (NrKSeFN albo ujęty przed programem): użytkownik potwierdza, że koszt był ujęty w KPiR.
+    samochod: kpir_srodki_trwale.SamochodZakupu | None = None,
+    # Przyczyna korekty zakupu z KSeF (art. 22 ust. 7c): wymagana przy KOR, KOR_ZAL, KOR_ROZ z KSeF,
+    # zabroniona przy innej fakturze. `None` przy korekcie to odmowa, nie wartość domyślna.
+    przyczyna_korekty: str | None = None,
+    # Oryginał korekty spoza programu (NrKSeFN albo ujęty przed programem): użytkownik potwierdza, że koszt był
+    # ujęty w KPiR.
     oryginal_spoza_programu: bool = False,
 ) -> WynikZaksiegowaniaZakupu:
     # Koszt w księdze i podatek naliczony w rejestrze VAT muszą powstać
@@ -860,6 +1045,12 @@ def zaksieguj_zakup_i_eksportuj(
     # deklarację niezgodną z księgą, a program nie ma czym takiej
     # rozbieżności wykryć.
     wymagaj_ksiege_podatkowej(cfg)
+    if leasing_samochodu is not None and samochod is not None:
+        raise NieprawidloweDaneError(
+            "Zakup jest leasingiem albo najmem samochodu (pkt 47a) albo składką albo kosztem używania samochodu "
+            "(pkt 46, 46a, 47). Jeden zakup ma jeden limit, więc podaj jeden rodzaj.",
+            kod="kpir.samochod_z_leasingiem",
+        )
     wiersz_faktury = conn.execute(
         "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
@@ -874,28 +1065,32 @@ def zaksieguj_zakup_i_eksportuj(
                 kod="kpir.zakup_spoza_ksef_inna_droga",
             )
         wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
-        wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
+        if not _korekta_po_zakonczeniu(cfg, conn, faktura_zakupu_id):
+            wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
     # Wpis z miesiącem po zakończeniu odmawia, nawet gdy faktura jest sprzed zakończenia.
-    wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
+    if not _korekta_po_zakonczeniu(cfg, conn, faktura_zakupu_id):
+        wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         with transakcja(conn):
-            miesiac_kpir = _miesiac_ksiegowania_zakupu(
-                conn,
-                faktura_zakupu_id,
-                miesiac,
-                korekta_bledu=korekta_bledu,
+            decyzja = _wymagaj_miesiaca_korekty(
+                cfg, conn, faktura_zakupu_id, miesiac, przyczyna_korekty,
                 oryginal_spoza_programu=oryginal_spoza_programu,
             )
-            odliczenie, proporcja = _prawo_zakupu(cfg, conn, faktura_zakupu_id, odliczenie, proporcja)
-            if miesiac_kpir is None:
+            odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
+                cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego
+            )
+            if decyzja is None:
                 # Oryginał nie był kosztem w KPiR: korekta zmienia tylko VAT w rejestrze, bez wpisu KPiR.
-                rv_id = _zasil_rejestr_vat(conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly)
+                rv_id = _zasil_rejestr_vat(
+                    conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
+                )
                 conn.execute(
                     "UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?",
                     (faktura_zakupu_id,),
                 )
                 return WynikZaksiegowaniaZakupu(
                     wpis_id=None,
+                    faktura_zakupu_id=faktura_zakupu_id,
                     rejestr_vat_id=rv_id,
                     eksport=[],
                     koszt_w_kpir=None,
@@ -903,7 +1098,7 @@ def zaksieguj_zakup_i_eksportuj(
                     wartosc_powyzej_progu=False,
                     opis_kosztu=OPIS_KOREKTY_TYLKO_VAT,
                 )
-            miesiac = miesiac_kpir
+            korekta_bledu, miesiac_zamkniety = decyzja
             vat_nieodliczony = _vat_nieodliczony_z_faktury(
                 conn,
                 faktura_zakupu_id,
@@ -918,11 +1113,14 @@ def zaksieguj_zakup_i_eksportuj(
                 kolumna_kosztu=kolumna_kosztu,
                 srodek_trwaly=srodek_trwaly,
                 vat_nieodliczony=vat_nieodliczony,
-                ograniczenie_kosztu=_ograniczenie_leasingu(leasing_samochodu, miesiac),
+                ograniczenie_kosztu=_ograniczenie_kosztu_zakupu(leasing_samochodu, samochod, miesiac),
+                korekta_bledu=korekta_bledu,
+                miesiac_pierwotny_zamkniety=miesiac_zamkniety,
             )
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(
                     wpis_id=None,
+                    faktura_zakupu_id=faktura_zakupu_id,
                     rejestr_vat_id=None,
                     eksport=[],
                     koszt_w_kpir=None,
@@ -931,9 +1129,22 @@ def zaksieguj_zakup_i_eksportuj(
                     opis_kosztu=None,
                 )
 
-            rv_id = _zasil_rejestr_vat(conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly)
+            rv_id = _zasil_rejestr_vat(
+                conn, faktura_zakupu_id, odliczenie, proporcja, srodek_trwaly, podstawa_czesciowego
+            )
 
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        # Korekta wchodzi do rejestru VAT w roku otrzymania, a do KPiR w roku miesiąca. Przy błędzie z poprzedniego
+        # roku to dwa różne lata, więc eksport obu się odświeża: plik roku otrzymania nie zostaje stary.
+        if przyczyna_korekty is not None:
+            wiersz_korekty = conn.execute(
+                "SELECT data_nadania_numeru, numer_faktury FROM faktura_zakupu WHERE id = ?",
+                (faktura_zakupu_id,),
+            ).fetchone()
+            if wiersz_korekty[0]:
+                rok_otrzymania = int(_miesiac_otrzymania_korekty(wiersz_korekty[0], wiersz_korekty[1])[:4])
+                if rok_otrzymania != int(miesiac[:4]):
+                    eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, rok_otrzymania)]
         # VAT nieodliczony przy środku powyżej progu idzie do wartości początkowej,
         # nie do kosztu: użytkownik dostaje o tym zdanie po księgowaniu.
         informacja = (
@@ -955,6 +1166,7 @@ def zaksieguj_zakup_i_eksportuj(
         )
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
+            faktura_zakupu_id=faktura_zakupu_id,
             rejestr_vat_id=rv_id,
             eksport=eksport,
             propozycja_reguly=propozycja,
@@ -1033,11 +1245,12 @@ def dodaj_regule_zakupu(
     kolumna_kosztu: str,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
 ) -> int:
     """Dopisuje regułę księgowania zakupu (`regula_zakupu`) i zostawia
-    wpis w dzienniku. Walidacja NIP, kolumny, odliczenia i proporcji w
-    `kpir.reguly.wstaw_regule`, przed zapisem."""
+    wpis w dzienniku. Walidacja NIP, kolumny, odliczenia, proporcji i źródła
+    proporcji w `kpir.reguly.wstaw_regule`, przed zapisem."""
     wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -1047,6 +1260,7 @@ def dodaj_regule_zakupu(
                 kolumna_kosztu=kolumna_kosztu,
                 prawo_do_odliczenia=prawo_do_odliczenia,
                 proporcja=proporcja,
+                podstawa_czesciowego=podstawa_czesciowego,
                 srodek_trwaly=srodek_trwaly,
             )
             dziennik.zapisz(
@@ -1059,6 +1273,7 @@ def dodaj_regule_zakupu(
                     "kolumna_kosztu": kolumna_kosztu,
                     "prawo_do_odliczenia": prawo_do_odliczenia,
                     "proporcja": str(proporcja) if proporcja is not None else None,
+                    "podstawa_czesciowego": podstawa_czesciowego,
                     "srodek_trwaly": srodek_trwaly,
                 },
             )
@@ -1120,6 +1335,7 @@ def odrzuc_propozycje_reguly(
                     "proporcja": (
                         str(propozycja.proporcja) if propozycja.proporcja is not None else None
                     ),
+                    "podstawa_czesciowego": propozycja.podstawa_czesciowego,
                     "srodek_trwaly": propozycja.srodek_trwaly,
                     "liczba_decyzji": propozycja.liczba_decyzji,
                 },
@@ -1254,11 +1470,25 @@ def zaksieguj_przychod_i_eksportuj(
 
 
 def _sprawdz_fakture_przychodu(conn: sqlite3.Connection, faktura_id: int, nr_dowodu: str | None) -> str:
-    """Faktura, z którą wiąże się ręczny wpis: istnieje i nie ma jeszcze wpisu przychodu (drugi podwoiłby
-    podatek, a wpisu nie da się usunąć). Zwraca numer dowodu do kol. 4: podany, a bez niego numer faktury."""
-    faktura = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    """Faktura, z którą wiąże się ręczny wpis: istnieje, nie ma jeszcze wpisu przychodu (drugi podwoiłby
+    podatek, a wpisu nie da się usunąć) i jest wysłana albo czeka na numer KSeF w trybie offline. Faktura
+    odrzucona przez KSeF nie istnieje w KSeF, a robocza jeszcze nie została wysłana, więc jej przychód nie wchodzi.
+    Zwraca numer dowodu do kol. 4: podany, a bez niego numer faktury."""
+    faktura = conn.execute("SELECT numer, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
     if faktura is None:
         raise KpirError(f"Nie ma faktury sprzedaży o id {faktura_id}.", kod="kpir.brak_faktury_sprzedazy")
+    if faktura[1] == "odrzucona":
+        raise KpirError(
+            f"Faktura {faktura[0]} została odrzucona przez KSeF, więc nie istnieje w KSeF i nie wchodzi do KPiR. "
+            "Wystaw fakturę zastępującą (`faktury wystaw --zastepuje-fakture-id`) i zaksięguj jej przychód.",
+            kod="kpir.faktura_sprzedazy_odrzucona",
+        )
+    if faktura[1] == "robocza":
+        raise KpirError(
+            f"Faktura {faktura[0]} jest robocza, jeszcze nie wysłana, więc nie ma numeru KSeF ani przychodu do zaksięgowania. "
+            "Wyślij ją do KSeF albo wystaw w trybie offline, a przychód zaksięguje się z tej faktury.",
+            kod="kpir.faktura_sprzedazy_robocza",
+        )
     wpis = conn.execute(
         "SELECT rok, lp FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id LIMIT 1",
         (faktura_id,),
@@ -1383,6 +1613,23 @@ def _zapisz_obejscie_blokad(
     )
 
 
+def _odmow_gdy_okres_trwa(koniec: date, opis: str) -> None:
+    """Zamknięcia nie da się cofnąć, a zdarzenia z ostatnich dni okresu mogą jeszcze wejść do księgi,
+    więc okres zamyka się dopiero po swoim ostatnim dniu."""
+    if _dzis() <= koniec:
+        raise KpirError(
+            f"{opis} trwa do {koniec:%d.%m.%Y} włącznie, więc jeszcze nie można go zamknąć. "
+            "Zamknięcia nie da się cofnąć, a zdarzenia z ostatnich dni okresu mogą jeszcze wejść. "
+            "Zamknij po tym dniu.",
+            kod="kpir.okres_nie_minal",
+        )
+
+
+def _koniec_roku_podatkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date:
+    """31.12 roku, a gdy działalność kończy się w tym roku (koniec z configu albo przekształcenie), najwcześniejszy taki dzień."""
+    return min((d for d in dni_spisow_zakonczenia(cfg, conn) if d.year == rok), default=date(rok, 12, 31))
+
+
 def zamknij_miesiac_i_eksportuj(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1408,6 +1655,7 @@ def zamknij_miesiac_i_eksportuj(
     stan i furtkę osiągalną tylko wtedy, gdy druga brama zdążyła
     pierwsza. Dlatego jest jedna brama, a furtka i ślad w dzienniku są w niej."""
     wymagaj_ksiege_podatkowej(cfg)
+    kpir_model.wymagaj_format_miesiaca(okres)
     with operacja(conn, kontekst), transakcja(conn):
         obchodzone = uslugi_rozliczenie.waliduj_gotowosc_miesiaca(
             cfg, conn, okres, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
@@ -1484,11 +1732,11 @@ def stornuj_odpis_i_eksportuj(
     *,
     kontekst: Kontekst,
 ) -> WynikOdpisu:
-    """Storno odpisu KPiR za `miesiac` z eksportem audytowym. Ta sama bramka daty zakończenia co przy
-    zapisie odpisu; blokadę zamkniętego miesiąca i zapis storna robi `kpir.srodki_trwale.stornuj_odpis`.
-    Bez storna odpis wprowadzony za przyszły miesiąc blokuje zbycie składnika na zawsze."""
+    """Storno odpisu KPiR za `miesiac` z eksportem audytowym. Bramki daty zakończenia tu nie ma: storno tylko
+    zdejmuje wpis, którego w księdze już być nie powinno (odpis za miesiąc po zakończeniu), a blokadę
+    zamkniętego miesiąca i zapis storna robi `kpir.srodki_trwale.stornuj_odpis`. Bez storna odpis wprowadzony
+    za przyszły miesiąc blokuje zbycie składnika na zawsze."""
     wymagaj_ksiege_podatkowej(cfg)
-    wymagaj_przed_zakonczeniem(cfg, conn, _pierwszy_dzien(miesiac))
     with operacja(conn, kontekst):
         wpis_id = kpir_srodki_trwale.stornuj_odpis(conn, srodek_trwaly_id, miesiac)
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
@@ -1533,7 +1781,9 @@ def zmien_stawke_roku(
     from eliczydlo.uslugi.skrzynka import _termin_cit8
 
     dzien = dzis if dzis is not None else date.today()
-    with operacja(conn, kontekst):
+    # Odczyt odpisów i zapis stawki idą jednym blokiem: zapis `usun_zmiane`/`zapisz_zmiane` nie może zostać
+    # półzapisany, gdy którykolwiek krok padnie.
+    with operacja(conn, kontekst), transakcja(conn):
         conn.row_factory = sqlite3.Row
         srodek = conn.execute(
             "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
@@ -1658,6 +1908,7 @@ def zbadz_skladnik_i_eksportuj(
     przychod: Decimal = Decimal("0"),
     przychod_z_kpir_wpisu_id: int | None = None,
     powod_innego: str | None = None,
+    ubezpieczony_dobrowolnie: bool | None = None,
 ) -> WynikZbyciaSkladnika:
     """Zbycie składnika majątku razem z eksportem audytowym — ten sam
     wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
@@ -1674,6 +1925,7 @@ def zbadz_skladnik_i_eksportuj(
             przychod=przychod,
             przychod_z_kpir_wpisu_id=przychod_z_kpir_wpisu_id,
             powod_innego=powod_innego,
+            ubezpieczony_dobrowolnie=ubezpieczony_dobrowolnie,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_zbycia.year)
         return WynikZbyciaSkladnika(zbycie=wynik, eksport=eksport)
@@ -1692,6 +1944,8 @@ class WynikRemanentuKoncowego:
 
 
 def _dzis() -> date:
+    """Dzisiejsza data dla blokady remanentu końcowego i bramy roku. Osobna funkcja, żeby testy ustawiały zegar tak
+    jak `ksiegi._dzis`."""
     return zegar.teraz().date()
 
 
@@ -1772,6 +2026,61 @@ def zapisz_remanent_koncowy_i_eksportuj(
         )
 
 
+def zapisz_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+    wartosc: Decimal,
+) -> int:
+    """Remanent na koniec miesiąca RRRR-MM (art. 44 ust. 2 ustawy o PIT). Jedyna droga zapisu dla CLI,
+    okna i strony: reguły i odmowy są w `kpir.remanent_miesieczny.zapisz_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        remanent_id = kpir_remanent_miesieczny.zapisz_remanent_miesieczny(
+            conn, miesiac=miesiac, wartosc=wartosc
+        )
+        # `remanenty.csv` niesie spis miesięczny, więc po każdej zmianie idzie jego odświeżenie (inwariant eksportu).
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return remanent_id
+
+
+def wycofaj_remanent_miesieczny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    miesiac: str,
+) -> Decimal:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego (art. 44 ust. 2 PIT). Jedyna droga dla CLI,
+    okna i strony: reguły, odmowy i ślad w dzienniku są w `kpir.remanent_miesieczny.wycofaj_remanent_miesieczny`."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    with operacja(conn, kontekst):
+        wartosc = kpir_remanent_miesieczny.wycofaj_remanent_miesieczny(conn, miesiac=miesiac)
+        eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
+        return wartosc
+
+
+def zapisane_remanenty_miesieczne(
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
+) -> list[tuple[str, Decimal]]:
+    """Zapisane remanenty miesięczne roku jako `(miesiąc, wartość)`. Czysty odczyt, ale tylko dla toru KPiR:
+    zapis i wycofanie stoją pod tą samą bramą, więc odczyt jej nie omija. Wartość idzie jako `Decimal`,
+    bo adapter ekranu i strony nie ma czym jej przeliczyć (`klienci` nie importuje `decimal`)."""
+    wymagaj_ksiege_podatkowej(cfg)
+    from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
+
+    return [
+        (miesiac, Decimal(wartosc))
+        for miesiac, wartosc in kpir_remanent_miesieczny.zapisane_miesiace(conn, rok)
+    ]
+
+
 def sprawdz_ciaglosc_remanentow(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> kpir_model.CiaglaoscRemanentow:
@@ -1796,6 +2105,26 @@ class WynikZamknieciaRokuIEksportu:
     eksport: list[Path]
 
 
+def powod_trwania_roku(cfg: Konfiguracja, rok: int, dzis: date | None = None) -> str:
+    """Zdanie z powodem, że rok `rok` jeszcze trwa, albo pusty napis, gdy zamknięcie roku wolno.
+
+    Rok zamyka się po 31.12, chyba że działalność zakończyła się w tym samym roku: wtedy remanent
+    końcowy jest na dzień zakończenia i rok może się zamknąć od razu. Ten sam predykat czyta strona i
+    okno (`uslugi.podatki._brama_rozliczenia_rocznego`, `klienci.polecenia.pobierz_gotowosc_roku`),
+    a `zamknij_rok_i_eksportuj` odmawia nim przed pieczęcią, więc żaden klient nie zgaduje."""
+    dzien = dzis if dzis is not None else _dzis()
+    if dzien > date(rok, 12, 31):
+        return ""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and koniec.year == rok and koniec <= dzien:
+        return ""
+    return (
+        f"Rok {rok} jeszcze trwa (dziś {dzien.isoformat()}). Rozliczenie roczne i zamknięcie roku "
+        "przygotowuje się po jego zakończeniu — wcześniej byłoby liczbą wyglądającą na wynik, a nim "
+        "niebędącą. Wyjątek to działalność zakończona w tym roku."
+    )
+
+
 def zamknij_rok_i_eksportuj(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> WynikZamknieciaRokuIEksportu:
@@ -1816,9 +2145,13 @@ def zamknij_rok_i_eksportuj(
     PO zamknięciu miesiąca przechodziłaby przez zamknięcie roku bez słowa,
     bo miesięcznej bramki nikt już wtedy nie woła."""
     wymagaj_ksiege_podatkowej(cfg)
+    _odmow_gdy_okres_trwa(_koniec_roku_podatkowego(cfg, conn, rok), f"Rok {rok}")
     from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
     with operacja(conn, kontekst):
+        powod = powod_trwania_roku(cfg, rok)
+        if powod:
+            raise KpirError(powod, kod="kpir.rok_trwa")
         with transakcja(conn):
             uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, rok)
             wynik = kpir_zamkniecie_roku.zamknij_rok(conn, rok)
@@ -1851,16 +2184,17 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
     niższa nie."""
     wiersz = conn.execute(
         """
-        SELECT r.prawo_do_odliczenia, r.proporcja_odliczenia
-          FROM rejestr_vat_zakup r
-         WHERE r.faktura_zakupu_id = ? AND r.srodek_trwaly = 1
+        SELECT COALESCE(r.prawo_do_odliczenia, 'brak'), r.proporcja_odliczenia
+          FROM faktura_zakupu f
+          LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
+         WHERE f.id = ? AND COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
         """,
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(
             f"Faktura zakupu id={faktura_zakupu_id} nie jest oznaczona jako środek trwały "
-            "w rejestrze VAT, więc nie ma do czego przypisać środka.",
+            "ani w rejestrze VAT, ani na fakturze bez rejestru, więc nie ma do czego przypisać środka.",
             kod="kpir.srodek_bez_faktury",
         )
     prawo, proporcja = wiersz
@@ -1906,6 +2240,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
     rodzaj_wnip: str | None = None,
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
 ) -> WynikPrzyjeciaSrodkaTrwalego:
     """Przyjęcie środka trwałego do ewidencji + eksport audytowy.
 
@@ -1981,6 +2316,7 @@ def przyjmij_srodek_trwaly_i_eksportuj(
             rodzaj_stawki=rodzaj_stawki,
             kurs_euro=kurs_euro,
             potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_przyjecia.year)
         return WynikPrzyjeciaSrodkaTrwalego(srodek_trwaly_id=srodek_id, eksport=eksport)
@@ -1998,9 +2334,11 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> list[Path]:
     """Uzupełnia dane kartoteki dla środka już przyjętego: dane wymagane przez JPK_ST(1)
-    (migracja 0022) i wydatki na nabycie (migracja 0309), od których zależy wykaz; odświeża eksport audytowy.
+    (migracja 0022), wydatki na nabycie (migracja 0309), od których zależy wykaz, i potwierdzenie placówki
+    dla KST 110 (migracja 0351); odświeża eksport audytowy.
 
     `rok_eksportu` jest osobnym parametrem, a nie rokiem przyjęcia
     środka: uzupełnienie robi się zwykle przy generowaniu JPK_ST za rok
@@ -2019,6 +2357,7 @@ def uzupelnij_dane_jpk_st_i_eksportuj(
             sposob_nabycia=sposob_nabycia,
             dokument_przyjecia=dokument_przyjecia,
             wydatki_nabycia=wydatki_nabycia,
+            potwierdzam_placowke=potwierdzam_placowke,
         )
         return eksportuj_po_zmianie(cfg, conn, rok_eksportu)
 

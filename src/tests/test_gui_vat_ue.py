@@ -104,6 +104,15 @@ def test_wnt_z_formularza_okna_zapisuje_wiersz(qtbot, watek_gotowy, pomost_zadan
     # 1000 EUR x 4,30 = 4300,00 zł; 23 % = 989,00 zł.
     assert "podstawa 4300.00 zł, VAT 989.00 zł" in ekran._wynik.toPlainText()
     assert "do odliczenia 989.00 zł (K_43)" in ekran._wynik.toPlainText()
+    # Id nabycia z wiersza w bazie: karty Wycofaj i Usuń nabycie biorą go z tego komunikatu.
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        (id_nabycia,) = conn.execute(
+            "SELECT id FROM rejestr_vat_nabycie_towarow ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert f"Id nabycia: {id_nabycia}." in ekran._wynik.toPlainText()
     assert ekran._przycisk_wnt.isEnabled(), "zapis nie może zostawić ekranu zajętego"
 
 
@@ -155,6 +164,22 @@ def test_stawka_krajowa_bez_numeru_faktury_nie_idzie_do_bazy(qtbot, watek_gotowy
 
     assert "Podaj numer id faktury sprzedaży" in ekran._wynik.toPlainText()
     assert ekran._przycisk_stawka.isEnabled()
+
+
+def test_wycofanie_nabycia_i_dowodu_wylaczone_w_trakcie_pracy(qtbot, watek_gotowy):
+    """Drugie kliknięcie „Wycofaj” w trakcie pracy kończyłoby się odmową, która zastąpiłaby ostrzeżenie
+    o korekcie. Oba przyciski wyłączają się razem z resztą ekranu i wracają po zakończeniu pracy."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran._ustaw_zajety(True)
+    assert not ekran._przycisk_wycofanie_nabycia.isEnabled()
+    assert not ekran._przycisk_wycofanie_dowodu.isEnabled()
+
+    ekran._ustaw_zajety(False)
+    assert ekran._przycisk_wycofanie_nabycia.isEnabled()
+    assert ekran._przycisk_wycofanie_dowodu.isEnabled()
 
 
 def test_pozycje_wywozu_z_okna_pokazuja_id_nazwe_i_netto(qtbot, tmp_path, watek_gotowy, pomost_zadan):
@@ -216,6 +241,14 @@ def test_import_z_okna_zapisuje_wiersz_nabycia(qtbot, tmp_path, watek_gotowy, po
 
     # Podstawa 4300,00 zł z dokumentu celnego (K_25 i K_42); 23 % z 4300 = 989,00 zł (VAT, K_26 i K_43).
     assert "podstawa 4300.00 zł, VAT 989.00 zł" in ekran._wynik.toPlainText()
+    conn_id = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        (id_importu,) = conn_id.execute(
+            "SELECT id FROM rejestr_vat_nabycie_towarow ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    finally:
+        conn_id.close()
+    assert f"Id nabycia: {id_importu}." in ekran._wynik.toPlainText()
     assert _wiersze(
         tmp_path / "test.db",
         "SELECT rodzaj, dowod, netto_pln, podatek_pln, stawka_vat FROM rejestr_vat_nabycie_towarow",
