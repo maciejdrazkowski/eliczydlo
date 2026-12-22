@@ -10,6 +10,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+import shutil
 from datetime import date
 
 import pytest
@@ -43,12 +44,26 @@ def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
 
 
+@pytest.fixture(scope="module")
+def szablon_bazy(tmp_path_factory):
+    """Pusta baza ze wszystkimi migracjami, zbudowana raz na moduł. Migracja ponad 300 plików SQL w każdym teście
+    siedziała w oknie 5 s czekania na `gotowy`; test dostaje kopię szablonu, a migracja dzieje się przed tym oknem."""
+    sciezka = tmp_path_factory.mktemp("szablon") / "szablon.db"
+    conn = db.polacz(sciezka)
+    try:
+        db.migruj(conn)
+    finally:
+        conn.close()
+    return sciezka
+
+
 @pytest.fixture
-def watek_gotowy(qtbot, tmp_path):
-    """`WatekBazy` uruchomiony i połączony z pustą, zmigrowaną bazą
-    fixture'ową w katalogu tymczasowym — nigdy nie dotyka
+def watek_gotowy(qtbot, tmp_path, szablon_bazy):
+    """`WatekBazy` uruchomiony i połączony z pustą, zmigrowaną bazą (kopią szablonu)
+    w katalogu tymczasowym — nigdy nie dotyka
     dane/eliczydlo.db (bezpiecznik `BazaError`)."""
     cfg = _cfg(tmp_path)
+    shutil.copyfile(szablon_bazy, tmp_path / "test.db")
     watek = WatekBazy(cfg, tmp_path / "test.db")
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
@@ -75,10 +90,12 @@ def test_okno_glowne_startuje_i_pokazuje_wszystkie_ekrany(qtbot, watek_gotowy):
     # `_GRUPY_DOLNE` w `okno_glowne.py`: Pulpit 1, Skrzynka pracy 1, Dokumenty 5 (z fakturą zaliczkową i korektą),
     # Bank 1, Prognoza gotówki 1, Rozliczenie miesiąca 6 (z Podsumowaniem i Zamknięciem),
     # Księgowość 4 (KPiR, Środki trwałe, Remanenty, Zamknięcia), Podatki i deklaracje 11 (z Ryczałtem, Podatkami lokalnymi,
-    # PCC, VAT i JPK, Ile odłożyć, VAT-UE, Zwolnieniem SME, OSS, Rozliczeniem rocznym oraz PIT-11 i daniną), Kartoteki 7 (z Korespondencją
-    # z urzędem, Osobami i umowami oraz Importem historii), Płace 3 (Lista płac, DRA i RCA płatnika, PIT-4R i PIT-11; oba tory),
-    # Historia 1, razem 41, plus Centrum systemu 5, razem 46.
-    assert okno._nawigacja.count() == 46
+    # PCC, VAT i JPK, Ile odłożyć, VAT-UE, Zwolnieniem SME, OSS, Rozliczeniem rocznym oraz PIT-11 i daniną), Kartoteki 8 (Kontrahenci, Korespondencja
+    # z urzędem, Rachunki bankowe, Profile podatkowe, Postępowania podatkowe, Profile ubezpieczeniowe, Osoby i umowy, Import historii),
+    # Płace 3 (Lista płac, DRA i RCA płatnika, PIT-4R i PIT-11; oba tory),
+    # Historia 1, razem 42, plus Centrum systemu 5, razem 47. Postępowania podatkowe są na obu formach
+    # prawnych, więc JDG też je widzi.
+    assert okno._nawigacja.count() == 47
     assert "TEST" in okno.windowTitle()
     assert "Testowa Firma" in okno.windowTitle()
 
