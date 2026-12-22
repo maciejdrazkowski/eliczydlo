@@ -837,6 +837,37 @@ def test_wydruk_ma_kwoty_identyczne_z_baza(tmp_path, conn, kontekst):
     assert "zatwierdzona" in wydruk
 
 
+def test_wydruk_podaje_kazda_kwote_przy_jej_etykiecie(tmp_path, conn, kontekst):
+    # Ręcznie (pracownik 6000, PIT-2, jak w test_pracownik_6000): społeczne ubezpieczonego E 585,60, R 90,00, C 147,00;
+    # zdrowotna 465,97 od podstawy 5177,40; KUP 250; podstawa PIT 4927; zaliczka 291; netto 4420,43; płatnik E 585,60,
+    # R 390,00, W 100,20, FP+FS 147,00, FGŚP 6,00; koszt pracodawcy 7228,80.
+    # Sprawdzana jest cała linia z etykietami. Samo „90,00” nie wystarcza, bo siedzi w „390,00”, a „147,00” w FP+FS:
+    # brak rentowej ubezpieczonego albo zamiana wartości między liniami zmienia linię i test czerwieni.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, pit2=True)
+    _stopa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+        brutto_tekst="6000,00",
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    linie = uslugi_place.wydruk_listy_plac(cfg, conn, lista_id).splitlines()
+    assert (
+        "  brutto 6000,00 | społeczne ubezpieczonego: emerytalne 585,60, rentowe 90,00, chorobowe 147,00"
+        in linie
+    )
+    assert (
+        "  zdrowotna 465,97 (podstawa 5177,40) | KUP 250,00 | podstawa PIT 4927,00 | zaliczka 291,00"
+        in linie
+    )
+    assert (
+        "  netto 4420,43 | składki płatnika: emerytalne 585,60, rentowe 390,00, wypadkowe 100,20, "
+        "FP+FS 147,00, FGŚP 6,00 | koszt pracodawcy 7228,80"
+        in linie
+    )
+
+
 # --- odmowy ------------------------------------------------------------------
 
 def test_odmowa_umowa_nie_zakrywa_calego_miesiaca(tmp_path, conn, kontekst):
