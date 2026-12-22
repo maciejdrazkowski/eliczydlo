@@ -15,6 +15,11 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.test_uslugi_skrzynka_spolka import (
+    _skrzynka_w_dniu,
+    _spolka_po_pierwszym_roku,
+    _ustal_kartoteke,
+)
 
 
 @pytest.fixture
@@ -25,6 +30,18 @@ def conn(tmp_path: Path):
     oznacz_profil_vat(polaczenie, status_vat="niezarejestrowany")
     yield polaczenie
     polaczenie.close()
+
+
+@pytest.fixture
+def spolka_maly_2026(tmp_path: Path):
+    """Spółka klasyczna: zamknięty 2025, otwarty 2026, kartoteka ze statusem małego podatnika od 2025."""
+    yield from _spolka_po_pierwszym_roku(tmp_path, "przeglad-maly", "maly")
+
+
+@pytest.fixture
+def spolka_ryczalt_od_2025(tmp_path: Path):
+    """Spółka na ryczałcie od 2025: zamknięty 2025, otwarty 2026, kartoteka ryczałtu od 2025."""
+    yield from _spolka_po_pierwszym_roku(tmp_path, "przeglad-ryczalt", "ryczalt")
 
 
 def _cfg_jdg(tmp_path: Path, *, podatnik: dict, data_rozpoczecia: date) -> Konfiguracja:
@@ -90,3 +107,29 @@ def test_dosylka_w_terminie_podaje_od_kiedy_kara(tmp_path: Path, conn: sqlite3.C
     pozycje = [p for p in wynik.pozycje if p.identyfikator.startswith("ksef-dosylka-w-terminie:")]
     assert len(pozycje) == 1
     assert "od 01.01.2028 za niedosłanie grozi kara z art. 106ni ust. 1 ustawy o VAT" in pozycje[0].zdanie
+
+
+def test_zaliczka_za_grudzien_zostaje_gdy_spolka_od_2027_jest_na_ryczalcie(spolka_maly_2026):
+    """Spółka klasyczna w 2026, na ryczałcie od 1.01.2027. Dnia 5.01.2027 zaliczka za grudzień 2026 płatna 20.01.2027
+    (art. 25 ust. 1a ustawy o CIT) i CIT-8 za 2026 (31.03.2027) należą do spółki: status liczy się z ostatniego dnia
+    okresu, którego dotyczy termin, a nie z dzisiaj."""
+    _ustal_kartoteke(spolka_maly_2026, "miesieczna", obowiazuje_od=date(2027, 1, 1), status_podatnika="ryczalt")
+
+    pozycje = _skrzynka_w_dniu(spolka_maly_2026, date(2027, 1, 5)).pozycje
+
+    zaliczka = [p for p in pozycje if p.termin == date(2027, 1, 20) and "za 2026-12" in p.tytul]
+    assert len(zaliczka) == 1
+    cit8 = [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026")]
+    assert len(cit8) == 1
+    assert cit8[0].termin == date(2027, 3, 31)
+
+
+def test_cit8_za_rok_ryczaltowy_nie_wraca_po_wyjsciu_z_ryczaltu(spolka_ryczalt_od_2025):
+    """Spółka na ryczałcie w 2025 i 2026, klasyczna od 1.01.2027. Rok 2026 rozlicza ryczałt, więc dnia 5.01.2027
+    Skrzynka nie pokazuje CIT-8 za 2026 ani zaliczki za grudzień 2026 (termin 20.01.2027), chociaż dziś spółka jest klasyczna."""
+    _ustal_kartoteke(spolka_ryczalt_od_2025, "miesieczna", obowiazuje_od=date(2027, 1, 1), status_podatnika="maly")
+
+    pozycje = _skrzynka_w_dniu(spolka_ryczalt_od_2025, date(2027, 1, 5)).pozycje
+
+    assert not [p for p in pozycje if p.tytul.startswith("CIT-8 za okres obrotowy 2026")]
+    assert not [p for p in pozycje if p.termin == date(2027, 1, 20)]
