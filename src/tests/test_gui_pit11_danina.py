@@ -296,8 +296,9 @@ def test_dodanie_z_dialogu_zapisuje_wiersz_i_odswieza_ekran(
     qtbot, watek_pelny_rok, pomost_zadan, monkeypatch
 ):
     """Dodanie przez dialog: wiersz w bazie, tabela odświeżona i danina
-    przeliczona ponownie (PIT-11 12 000 dochodu podnosi nadwyżkę do
-    112 000 × 4% = 4 480 zł)."""
+    przeliczona ponownie. Podstawa z PIT-11 to dochód minus składki (`pit37.skladnik_skali`):
+    12 000 - 1 800 = 10 200. Nadwyżka 1 100 000 + 10 200 - 1 000 000 = 110 200, a danina
+    110 200 × 4% = 4 408 zł."""
     cfg, watek, sciezka_bazy = watek_pelny_rok
     ekran = EkranPit11Danina(cfg, watek)
     qtbot.addWidget(ekran)
@@ -319,9 +320,10 @@ def test_dodanie_z_dialogu_zapisuje_wiersz_i_odswieza_ekran(
         ekran._przycisk_dodaj.click()
     qtbot.waitUntil(
         lambda: ekran._tabela.rowCount() == 2
-        and "Danina należna: 4480 zł." in ekran._danina_tresc.text(),
+        and "Danina należna: 4408 zł." in ekran._danina_tresc.text(),
         timeout=5000,
     )
+    assert ekran._danina.nadwyzka == Decimal("110200")
     # Dowód w bazie, nie tylko w tabeli: druga informacja od płatnika zapisana.
     def _odczyt(c):
         return c.execute(
