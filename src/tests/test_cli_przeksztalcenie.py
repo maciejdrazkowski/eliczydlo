@@ -102,6 +102,18 @@ def test_spis_bez_wpisu_to_odmowa_bez_remanentu(repo, capsys):
     assert "przeksztalcenie zapisz" in capsys.readouterr().out
 
 
+def test_drugi_spis_tego_samego_roku_to_odmowa_z_komunikatem_a_nie_sladem_stosu(repo, capsys):
+    """C159#4: drugi `przeksztalcenie spis` za ten rok to `ValueError` z `kpir.zamkniecie_roku`. Ma wyjść kodem 1 z
+    komunikatem `BŁĄD`, a nie wyjątkiem; pierwszy spis zostaje w bazie bez zmian."""
+    _zasiej_remanent_poczatkowy(repo)
+    assert _uruchom(repo, "przeksztalcenie", "zapisz", "--data", "2027-07-01") == 0
+    assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23:oba") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23:oba") == 1
+    assert "BŁĄD: Remanent końcowy dla roku 2027 już istnieje." in capsys.readouterr().out
+
+
 def _zasiej_srodki_trwale(repo: Path) -> None:
     _zasiej_remanent_poczatkowy(repo)
     conn = db.polacz(repo / "dane" / "k.db")

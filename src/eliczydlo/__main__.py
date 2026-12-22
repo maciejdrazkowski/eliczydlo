@@ -8114,7 +8114,9 @@ def _polecenie_przeksztalcenie(args: argparse.Namespace) -> int:
                 f"{w.wartosc_poczatkowa};{w.metoda_amortyzacji};{w.suma_odpisow}"
             )
         return 0
-    except BladProgramuError as e:
+    except (BladProgramuError, ValueError) as e:
+        # Odmowa zapisu spisu (np. drugi spis za ten rok) to ValueError z `kpir.zamkniecie_roku`, a nie
+        # BladProgramuError; `dzialalnosc spis` łapie oba, więc tu też.
         print(f"BŁĄD: {e}")
         return 1
     finally:
