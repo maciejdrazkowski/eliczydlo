@@ -13354,7 +13354,7 @@ def zapisz_dra_rca_kedu(
 def potwierdz_brak_wyplat_zus(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> None:
-    """Potwierdzenie właściciela JDG, że za `okres` nie było wypłat: ta sama funkcja co CLI
+    """Potwierdzenie płatnika, że za `okres` nie było wypłat: ta sama funkcja co CLI
     `zus potwierdz-brak-wyplat --okres`. Zapis to wpis w dzienniku zdarzeń; bez niego DRA płatnika z umową
     w tym miesiącu odmawia. Odmowa wychodzi wyjątkiem i nie zostawia wpisu."""
     uslugi_zus.potwierdz_brak_wyplat(cfg, conn, okres, kontekst=kontekst)

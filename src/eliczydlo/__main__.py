@@ -9998,8 +9998,8 @@ def _polecenie_zus_dra_rca_kedu_ujeto_recznie(args: argparse.Namespace) -> int:
 
 
 def _polecenie_zus_potwierdz_brak_wyplat(args: argparse.Namespace) -> int:
-    """`zus potwierdz-brak-wyplat --okres RRRR-MM`: właściciel JDG potwierdza, że za miesiąc nie było wypłat.
-    DRA płatnika z umową w tym miesiącu niesie wtedy blok właściciela. Ta sama funkcja co w oknie i na stronie
+    """`zus potwierdz-brak-wyplat --okres RRRR-MM`: płatnik potwierdza, że za miesiąc nie było wypłat.
+    DRA płatnika z umową w tym miesiącu niesie wtedy zerowy blok osoby bez wypłaty (JDG także blok właściciela). Ta sama funkcja co w oknie i na stronie
     (`uslugi.zus.potwierdz_brak_wyplat`); zapis trafia do dziennika zdarzeń."""
     from eliczydlo.uslugi import zus as uslugi_zus
 
@@ -10015,7 +10015,7 @@ def _polecenie_zus_potwierdz_brak_wyplat(args: argparse.Namespace) -> int:
         conn.close()
     print(
         f"Za {args.okres} zapisano w dzienniku, że nie było wypłat. Teraz `zus dra-rca-kedu --okres {args.okres}` "
-        "złoży DRA z blokiem właściciela."
+        "złoży DRA."
     )
     return 0
 
@@ -25441,8 +25441,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zus_dra_rca_ujeto_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
     zus_potwierdz_brak_wyplat_parser = zus_sub.add_parser(
         "potwierdz-brak-wyplat",
-        help="potwierdzenie właściciela JDG, że za miesiąc nie było wypłat: DRA płatnika z umową w tym "
-        "miesiącu niesie wtedy blok właściciela; zapis trafia do dziennika zdarzeń",
+        help="potwierdzenie, że za miesiąc nie było wypłat: DRA płatnika z umową w tym "
+        "miesiącu niesie wtedy zerowy blok takiej osoby; zapis trafia do dziennika zdarzeń",
     )
     zus_potwierdz_brak_wyplat_parser.add_argument("--okres", required=True, metavar="RRRR-MM")
 

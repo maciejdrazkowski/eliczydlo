@@ -101,7 +101,7 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         "token_nkupu": operacje.nowy_token(),
         "token_ujeto_recznie": operacje.nowy_token(),
         "token_brak_wyplat": operacje.nowy_token(),
-        "brak_wyplat_jdg": kon.cfg.forma_prawna == "jdg",
+        "platnik_jdg": kon.cfg.forma_prawna == "jdg",
         "token_qr": operacje.nowy_token(),
         "zasilek_umowy": [
             {"id": umowa.id, "etykieta": f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany}"}
@@ -647,7 +647,7 @@ def potwierdz_brak_wyplat_platnika(
     token_operacji: str = Form(""),
     okres: str = Form(""),
 ) -> Response:
-    """Potwierdzenie właściciela JDG, że za miesiąc nie było wypłat: ta sama usługa co CLI
+    """Potwierdzenie płatnika, że za miesiąc nie było wypłat: ta sama usługa co CLI
     `zus potwierdz-brak-wyplat`. Zapis trafia do dziennika zdarzeń; odmowa nie zostawia wpisu."""
     okres_napis = okres_formularza(okres)
 
@@ -658,7 +658,7 @@ def potwierdz_brak_wyplat_platnika(
             okres_napis,
             kontekst=kon.kontekst(f"strona: brak wypłat za {okres_napis}"),
         )
-        return f"Za {okres_napis} zapisano w dzienniku, że nie było wypłat. DRA płatnika z blokiem właściciela można złożyć."
+        return f"Za {okres_napis} zapisano w dzienniku, że nie było wypłat. DRA płatnika można złożyć."
 
     return uruchom(
         request,

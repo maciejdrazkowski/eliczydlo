@@ -11,11 +11,9 @@
     {% if dra_rca.wymagana %}
       {{ przycisk_pobrania("/dra-rca-platnika/plik", dra_rca.token_pliku, "Plik DRA i RCA płatnika za " ~ miesiac, [("okres", miesiac)], [("stanowiska_fep", "Stanowiska FEP (VIII.02): liczba, wymagana, gdy są pracownicy z FEP; pusta, gdy nie ma")]) }}
       <p class="przytlumiony">Program zapisuje plik KEDU 5.7 z osobami zgłoszonymi (ZUSDRA, a ZUSRCA i ZUSRSA, gdy są osoby i nieobecności) z zatwierdzonych list płac i pokazuje wydruk kontrolny. Program nie wysyła pliku.</p>
-      {% if dra_rca.brak_wyplat_jdg %}
-      <p class="przytlumiony">Gdy za ten miesiąc nie było wypłat, a umowa z osobą zaczyna się w tym miesiącu (np. płaca za grudzień wypłacona w styczniu), potwierdź to przed plikiem. Program zapisze potwierdzenie w dzienniku zdarzeń i DRA niesie wtedy blok właściciela. Zatwierdzona lista z wypłatą w tym miesiącu odmawia potwierdzenia.</p>
+      <p class="przytlumiony">Gdy za ten miesiąc nie było wypłat, a umowa z osobą zaczyna się w tym miesiącu (np. płaca za grudzień wypłacona w styczniu), potwierdź to przed plikiem. Program zapisze potwierdzenie w dzienniku zdarzeń i DRA niesie wtedy zerowy blok takiej osoby{% if dra_rca.platnik_jdg %} oraz blok właściciela{% endif %}. Lista płac z wypłatą w tym miesiącu, każdego statusu, odmawia potwierdzenia.</p>
       {{ formularz_operacji("/dra-rca-platnika/brak-wyplat", "wynik-brak-wyplat-platnika", dra_rca.token_brak_wyplat, "Potwierdź: w tym miesiącu nie było wypłat", [("okres", miesiac)]) }}
       <div id="wynik-brak-wyplat-platnika" aria-live="polite"></div>
-      {% endif %}
     {% endif %}
   {% endif %}
   <h4>Wpłata składek płatnika</h4>
