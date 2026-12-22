@@ -45,7 +45,6 @@ from typing import Any
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QMessageBox,
     QPushButton,
@@ -127,43 +126,27 @@ _ZAKRES = (
 
 _SZCZEGOLY_PUSTO = "Wybierz konto w tabeli, aby zobaczyć jego szczegóły."
 
-#: Szerokości kolumn NIEBĘDĄCYCH kolumną `Stretch` (indeks 1, „Nazwa") —
-#: jawne, zamiast zostawione domyślnemu rozmiarowi `Interactive` Qt.
-#: Naprawa (weryfikacja bram, re-weryfikacja): naprawa dobrała te
-#: liczby „na oko”, bez pomiaru na realnej geometrii okna (1180×820, jak
-#: `zrzuty_gui_spolka.py`) — skutek: „Nazwa” ~34 px, „Zamknięte od” ucięte
-#: krawędzią, poziomy pasek przewijania. Te liczby są zmierzone
-#: `QFontMetrics.horizontalAdvance` na realnym tekście każdej kolumny
-#: (nagłówek plus padding komórki: `QTableView::item { padding: 0
-#: {ODSTEP_M}px }` w `styl.qss` = 12 px z każdej strony). „Rodzaj” i
-#: „Saldo” mierzone na TYPOWEJ wartości („bilansowe”/„wynikowe”,
-#: „Wn”/„Ma”), nie na najszerszej dopuszczalnej przez `ksiegi/plan_kont.py`
-#: (`_RODZAJE`/`_TYPY_SALDA`: „pozabilansowe”, „dwustronne”) — te dwie
-#: rzadkie wartości kończą się wielokropkiem (`ElideRight`, domyślny w
-#: Qt), tak jak długa „Nazwa”; budżet ośmiu kolumn na realnym viewport nie
-#: mieści JEDNOCZEŚNIE czytelnej „Nazwy” i zero-truncation wszędzie, a
-#: pełną wartość i tak pokazuje `PanelSzczegolow` po zaznaczeniu wiersza.
-#: Test strażniczy `test_gui_szerokosci_tabel_spolka.py` pilnuje tego na
-#: realnej geometrii, nie na tych literałach.
+#: Wszystkie szerokości kolumn ksiąg konta są stałe, także „Nazwa” (indeks 1): rozciągana
+#: przy pozostałych kolumnach dopasowanych do treści ściskała się do kilkunastu pikseli. Tabela
+#: przewija się w poziomie. Liczby są zmierzone `QFontMetrics.horizontalAdvance` na tekście kolumny
+#: (nagłówek i typowa wartość plus padding komórki: 12 px z każdej strony w `styl.qss`).
+#: „Rodzaj” i „Saldo” są na typowej wartości („bilansowe”, „dwustronne”); rzadsza
+#: „pozabilansowe” może się uciąć wielokropkiem, a pełną wartość pokazuje `PanelSzczegolow`.
 _SZEROKOSCI_KOLUMN: dict[int, int] = {
     0: 66,  # Numer
+    1: 220,  # Nazwa (czytelna nazwa konta)
     2: 66,  # Zespół
-    3: 90,  # Rodzaj (typowe: "bilansowe"/"wynikowe")
-    4: 65,  # Saldo (typowe: "Wn"/"Ma")
-    5: 67,  # JPK_KR
+    3: 105,  # Rodzaj (typowe: "bilansowe"/"wynikowe")
+    4: 110,  # Saldo (typowe: "Wn"/"Ma", "dwustronne")
+
     6: 114,  # Obowiązuje od
     7: 105,  # Zamknięte od
 }
 
-#: Cel projektowy szerokości kolumny `Stretch` („Nazwa”) na realnej
-#: geometrii (1180×820) — NIE jest wymuszane programowo (patrz uwaga przy
-#: `setSectionResizeMode` niżej), tylko zmierzone i przypilnowane testem
-#: `test_gui_szerokosci_tabel_spolka.py`, żeby przyszła zmiana kolumn
-#: technicznych nie „zjadła" z powrotem miejsca kolumnie treści. 100 px
-#: pokazuje ok. 13 znaków nazwy konta czytelnie (zmierzone: 105 px) —
-#: dłuższe nazwy kończą się wielokropkiem (domyślny `ElideRight` Qt), a
-#: pełną nazwę i tak pokazuje `PanelSzczegolow` po zaznaczeniu wiersza.
-_MINIMALNA_SZEROKOSC_NAZWY = 100
+#: Minimalna szerokość kolumny „Nazwa” (indeks 1) na realnej geometrii (1180×820): 220 px,
+#: czyli ok. 30 znaków nazwy konta. Test `test_gui_szerokosci_tabel_spolka.py` pilnuje jej na
+#: realnym oknie. Dłuższe nazwy kończą się wielokropkiem, a pełną pokazuje `PanelSzczegolow`.
+_MINIMALNA_SZEROKOSC_NAZWY = 220
 
 #: Szerokość MAKSYMALNA panelu szczegółów, nie stretch factor — sam
 #: stretch (`QHBoxLayout.addWidget(widget, N)`) w tym układzie nie
@@ -233,20 +216,8 @@ class EkranPlanKont(QWidget):
         self._tabela = QTableWidget(0, len(_NAGLOWKI))
         self._tabela.setHorizontalHeaderLabels(_NAGLOWKI)
         zastosuj_wyglad_tabeli(self._tabela)
-        # Nazwa konta bywa długa („Rozrachunki z odbiorcami i dostawcami”) —
-        # jedyna kolumna, która ma prawo zjeść wolne miejsce, reszta trzyma
-        # się treści (numer, zespół, saldo i obie daty są krótkie z natury).
-        naglowek_tabeli = self._tabela.horizontalHeader()
-        naglowek_tabeli.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        # UWAGA (naprawa): `QHeaderView.setMinimumSectionSize` jest
-        # GLOBALNE — nadany próg podniósłby też kolumny techniczne poniżej
-        # niego (np. „Numer” 66 px), rozjeżdżając całą resztę wyliczenia w
-        # `_SZEROKOSCI_KOLUMN` i wracając do poziomego paska przewijania.
-        # Podłogę dla samej kolumny `Stretch` daje więc wyłącznie budżet:
-        # `_SZEROKOSC_PANELU_SZCZEGOLOW` zmniejszona tak, żeby suma
-        # kolumn technicznych + `_MINIMALNA_SZEROKOSC_NAZWY` mieściła się w
-        # zmierzonym viewport przy 1180×820 — patrz
-        # `test_gui_szerokosci_tabel_spolka.py`.
+        # Nazwa konta bywa długa („Rozrachunki z odbiorcami i dostawcami”), więc ma stałą
+        # szerokość z `_SZEROKOSCI_KOLUMN`, a nie resztę miejsca. Tabela przewija się w poziomie.
         for kolumna, szerokosc in _SZEROKOSCI_KOLUMN.items():
             self._tabela.setColumnWidth(kolumna, szerokosc)
         self._tabela.itemSelectionChanged.connect(self._zaznaczenie_zmienione)
