@@ -101,6 +101,7 @@ from eliczydlo.uslugi.bank import (
     DecyzjaPropozycji,
     WynikDopasowania,
     WynikImportu,
+    WynikRozstrzygniecia,
     WynikZatwierdzeniaPropozycji,
 )
 from eliczydlo.uslugi.ksiegi_dokumenty import WynikDomkniecia, prowadzi_ksiegi_handlowe
@@ -911,6 +912,8 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_ROZSTRZYGNIJ:
             self._ustaw_zajety(False)
             self._po_rozstrzygnieciu()
+            if isinstance(wynik, WynikRozstrzygniecia) and wynik.uwagi:
+                QMessageBox.information(self, "Uwagi przy dopasowaniu", wynik.uwagi)
         elif id_polecenia == _POL_DOMKNIJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_domkniecia(wynik)  # type: ignore[arg-type]

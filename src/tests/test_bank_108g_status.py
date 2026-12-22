@@ -308,3 +308,44 @@ def test_wpis_wykazu_na_dzien_zapisuje_sie_z_request_id(tmp_path):
     ).fetchone()
     assert request_id == "REQ-WYKAZ-1"
     conn.close()
+
+
+def _cfg_eksportu(tmp_path: Path):
+    from eliczydlo.core.config import Konfiguracja
+
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": "1122003017", "nazwa": "Testowa", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+        },
+    )
+
+
+def test_rozstrzygniecie_zakupu_zwraca_uwage_108g_dla_klientow(conn, tmp_path):
+    # Usługa oddaje dopisek kontroli zakupu po zapisie; CLI, strona i okno pokazują ten sam tekst.
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    faktura = _zakup(conn, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _wykaz(conn, NIP_A, "Czynny")
+    pozycja = _przelew(conn, "-24600.00", "Przelew bez numeru")
+
+    wynik = uslugi_bank.zatwierdz_dopasowanie(
+        _cfg_eksportu(tmp_path),
+        conn,
+        pozycja,
+        faktura_id=faktura,
+        typ="zakup",
+        kontekst=kontekst_testowy("test 108g"),
+    )
+
+    # Ręcznie: płatność 24 600,00 zł = brutto faktury 24 600,00 zł, zapłata 4.01.2027, wykaz „Czynny” na ten dzień,
+    # więc obowiązek art. 108g wychodzi „tak” i tytuł bez numeru KSeF dostaje dopisek.
+    assert "musi zawierać numer KSeF (art. 108g ustawy o VAT)" in wynik.uwagi
+    assert f"tytuł: {TYTUL_FZ1}" in wynik.uwagi
+    assert not wynik.uwagi.startswith("; ")

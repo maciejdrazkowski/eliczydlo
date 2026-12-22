@@ -266,7 +266,12 @@ from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
-from eliczydlo.uslugi.bank import WierszRachunku, WynikDopasowania, WynikZatwierdzeniaPropozycji
+from eliczydlo.uslugi.bank import (
+    WierszRachunku,
+    WynikDopasowania,
+    WynikRozstrzygniecia,
+    WynikZatwierdzeniaPropozycji,
+)
 from eliczydlo.uslugi.diagnostyka import StanSystemu
 from eliczydlo.uslugi.dokumenty import PorownanieDuplikatu
 from eliczydlo.uslugi.edeklaracje import WynikWyslania
@@ -5480,7 +5485,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: str | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: str | None = None,
-) -> list[Path]:
+) -> WynikRozstrzygniecia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
     wskazanego przez właściciela — `typ` musi być `'sprzedaz'` albo

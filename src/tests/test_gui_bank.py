@@ -603,7 +603,7 @@ def test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu(tmp_path, con
         cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
     )
 
-    assert plik in pliki
+    assert plik in pliki.eksport
     tresc_po = plik.read_bytes()
     assert tresc_po != tresc_przed
     assert b"pewne" in tresc_po

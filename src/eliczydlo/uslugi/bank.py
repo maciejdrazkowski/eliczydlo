@@ -257,6 +257,12 @@ def dopasuj_i_eksportuj(
         )
 
 
+@dataclass(frozen=True)
+class WynikRozstrzygniecia:
+    eksport: list[Path]  # pliki wyciągów po regeneracji eksportu
+    uwagi: str  # dopiski kontroli zakupu (art. 108g, 105a) dla wskazanej faktury; "" gdy nie ma czego pokazać
+
+
 def zatwierdz_dopasowanie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -268,7 +274,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
-) -> list[Path]:
+) -> WynikRozstrzygniecia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
     Bank/CLI `bank rozstrzygnij --pozycja ... --faktura-sprzedaz/-zakup
@@ -293,7 +299,12 @@ def zatwierdz_dopasowanie(
             kwota_waluty=kwota_waluty,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
         )
-        return eksportuj_wyciagi(cfg, conn)
+        uwagi = (
+            bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
+            if typ == "zakup"
+            else ""
+        )
+        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi=uwagi)
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:

@@ -331,7 +331,7 @@ def rozstrzygnij(
                     kontekst=kon.kontekst(f"strona: pozycja wyciągu #{pozycja} — brak dopasowania"),
                 )
                 return {"tekst": f"Pozycja #{pozycja}: zapisano „brak dopasowania”."}
-            polecenia.zatwierdz_dopasowanie(
+            rozstrzygniecie = polecenia.zatwierdz_dopasowanie(
                 kon.cfg,
                 kon.conn,
                 pozycja,
@@ -344,7 +344,8 @@ def rozstrzygnij(
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
                 kwota_waluty=kwota_waluty.strip() or None,
             )
-            return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
+            tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
+            return {"tekst": f"{tekst} {rozstrzygniecie.uwagi}" if rozstrzygniecie.uwagi else tekst}
 
         # Odmowa domeny nic nie zapisuje (usługa jest w jednej transakcji), więc token zostaje otwarty:
         # poprawione pole wysyła się tym samym tokenem, bo formularz HTMX nie dostaje nowego.
