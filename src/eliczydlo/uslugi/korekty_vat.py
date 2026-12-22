@@ -3986,7 +3986,7 @@ def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: l
         return
     rok = int(okres[:4]) - 1
     nabycia = conn.execute(
-        "SELECT n.id, n.podatek_pln FROM rejestr_vat_nabycie_towarow n "
+        "SELECT n.id FROM rejestr_vat_nabycie_towarow n "
         "WHERE n.okres >= ? AND n.okres <= ? AND n.srodek_trwaly = 1 AND n.prawo_do_odliczenia = 'czesciowe' "
         "AND n.wycofane_dnia IS NULL AND n.koryguje_id IS NULL AND n.udzial_pojazdu = 'nieznany' ORDER BY n.id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
@@ -4002,8 +4002,13 @@ def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: l
         )
     if okres[5:7] != ("03" if kwartalny else "01"):
         return
-    for nabycie_id, podatek in nabycia:
+    for (nabycie_id,) in nabycia:
         nabycie_id = int(nabycie_id)
+        # Kwota z korektami nabycia, a nie z nabycia pierwotnego: pełna nota zwracająca cały VAT nie zostaje w wyjaśnieniu
+        # z kwotą zero.
+        podatek = _dec(_nabycie_srodka(conn, nabycie_id)["podatek_pln"])
+        if podatek == _ZERO:
+            continue
         dowod = conn.execute("SELECT dowod FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)).fetchone()[0]
         wyjasnienia.append(
             WyjasnienieKorekty(

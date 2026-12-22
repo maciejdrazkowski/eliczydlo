@@ -1190,6 +1190,32 @@ def test_nota_z_2028_nie_zmienia_k44_za_2026_ani_progu_tego_roku(cfg_i_baza):
     assert [w.kwoty for w in zakup] == [{"k_44": Decimal("1380.00")}]
 
 
+def test_wnt_bez_k44_pelna_nota_zwracajaca_vat_nie_zostawia_pozycji_zero(cfg_i_baza):
+    # WNT 100 000 zł netto, VAT 23 000 zł, środek trwały z proporcją 50 %, udział pojazdu nieznany, więc K_44 program nie liczy.
+    # Bez noty pozycja `srodek_nabycia` w 01.2027 z VAT 23 000 zł. Nota z 10.02.2027 zwraca cały VAT: 100 000 zł netto i
+    # 23 000 zł VAT, więc VAT po korektach to 0 zł i pozycja znika zamiast zostać z kwotą 23 000 zł.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn)
+    wynik = _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
+    conn.execute("UPDATE rejestr_vat_nabycie_towarow SET udzial_pojazdu = 'nieznany' WHERE id = ?", (wynik.id,))
+    conn.commit()
+    pozycje = korekty_vat.wyjasnienia_okresu(conn, "2027-01")
+    assert [(p.rodzaj, p.strona, p.faktura_id, p.kwota) for p in pozycje] == [
+        ("srodek_nabycia", "nabycie", wynik.id, Decimal("23000"))
+    ]
+
+    nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=wynik.id,
+        dowod="DE-KOR/2027/1",
+        data_wystawienia=date(2027, 2, 10),
+        kwota=Decimal("100000"),
+        przyczyna_od_wystawienia=True,
+        dzisiaj=date(2027, 2, 10),
+    )
+    assert korekty_vat.wyjasnienia_okresu(conn, "2027-01") == ()
+
+
 def test_wnt_srodek_bez_roku_oddania_to_odmowa_bez_zapisu(cfg_i_baza):
     # Nabycie nie ma ewidencji środka, więc rok oddania wpisuje człowiek. Bez roku program nie zgaduje: odmowa.
     _cfg, conn = cfg_i_baza
