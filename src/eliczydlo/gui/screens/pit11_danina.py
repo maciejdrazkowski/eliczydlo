@@ -14,7 +14,7 @@ roku, nie usterką.
 from __future__ import annotations
 
 from datetime import date
-from typing import TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QShowEvent
@@ -149,7 +149,7 @@ class _DodajInformacjeDialog(QDialog):
             return
         self.accept()
 
-    def wartosci(self) -> dict[str, object]:
+    def wartosci(self) -> dict[str, Any]:
         return {
             "rodzaj_informacji": str(self._rodzaj.currentData()),
             "platnik_nazwa": self._platnik.text().strip(),

@@ -454,6 +454,12 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         for kod, opis in POWODY_INNEGO_ZBYCIA.items():
             self._powod_innego.addItem(opis, kod)
 
+        # Przy likwidacji samochodu wymagana odpowiedź (art. 23 ust. 1 pkt 48 ustawy o PIT); reguły sprawdza usługa.
+        self._ubezpieczony = QComboBox()
+        self._ubezpieczony.addItem("nie dotyczy (nie likwidacja samochodu)", None)
+        self._ubezpieczony.addItem("samochód był objęty ubezpieczeniem dobrowolnym", True)
+        self._ubezpieczony.addItem("samochód nie był objęty ubezpieczeniem dobrowolnym", False)
+
         self._pole_dokument = QLineEdit()
         self._pole_dokument.setPlaceholderText("np. Faktura sprzedaży nr 12/2026")
 
@@ -473,6 +479,7 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         formularz.addRow("Data zbycia:", self._data_zbycia)
         formularz.addRow("Przyczyna:", self._przyczyna)
         formularz.addRow("Powód przy „inne”:", self._powod_innego)
+        formularz.addRow("Ubezpieczenie (samochód przy likwidacji):", self._ubezpieczony)
         formularz.addRow("Dokument:", self._pole_dokument)
         formularz.addRow("Faktura z KPiR:", self._wpis_faktury)
         formularz.addRow("Przychód ze zbycia:", self._pole_przychod)
@@ -500,6 +507,10 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
     def powod_innego(self) -> str | None:
         """Powód przy przyczynie „inne”; od niego zależy, czy niezamortyzowana wartość jest kosztem."""
         return self._powod_innego.currentData()
+
+    def ubezpieczony_dobrowolnie(self) -> bool | None:
+        """Odpowiedź o ubezpieczeniu dobrowolnym; `None`, gdy pole nie dotyczy (wtedy usługa pyta, jeśli trzeba)."""
+        return self._ubezpieczony.currentData()
 
     def wpis_kpir_id(self) -> int | None:
         """Id wpisu KPiR faktury z listy; `None` przy sprzedaży bez faktury z programu."""

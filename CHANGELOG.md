@@ -31,6 +31,14 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zaległości: zdanie o zaległej zaliczce PIT pisze „minął”, nie „minał”.
 - Status osoby (prawo do emerytury lub renty, stopień niepełnosprawności): kod tytułu w DRA, RCA i ZUA bierze status z miesiąca, którego dotyczy dokument, a nie z karty osoby. Zmiana statusu wymaga daty „obowiązuje od” (CLI `place osoba status --od`, okno i strona). Brak daty to odmowa z komunikatem, bez daty domyślnej.
 - Migracja 0310 (ulga na złe długi po częściowej zapłacie) nie przerywa już aktualizacji bazy, w której jest wpis korekty na 90. dzień: podstawa i granica liczą się przy wstawieniu wiersza, a nie w poleceniu UPDATE po nim, które CHECK odrzucał.
+- Zwolnienie SME: formularze kursów, rezygnacji i kwartału mają własne identyfikatory pól. Wcześniej etykieta korekty kursu EBC mogła ustawić kursor w polu kursu z innego formularza.
+- Faktura zakupu w walucie zadekretowana ze strony albo z okna pokazuje kurs (tabelę i dzień kursu), tak jak CLI. Komunikat „Rejestr VAT NIE zasilony”, który nie może się pojawić, został usunięty.
+- Formularze z odmową serwera: komunikat odmowy znika, gdy kolejna próba się uda. Wcześniej został pod formularzem obok wyniku, np. po jednym nieudanym odpytaniu zadania w tle.
+- VAT i JPK: zakładki miesięcy na stronie po zapisie formularza (nadwyżka otwarcia, zamknięcie, zmiana związku zakupu) prowadzą na ekran, a nie na adres POST-a, który dał 405.
+- Sprawozdanie: stary albo ręcznie zmieniony numer okresu w adresie daje odmowę na stronie zamiast błędu 500.
+- Sprawozdanie: wybór okresu na liście od razu przeładowuje stronę z tym okresem, jak w oknie. Wcześniej podpis i wydruk szły z okresem pokazanym przed zmianą, aż do przycisku "Pokaż okres i oceń progi".
+- Środki trwałe: karta podaje następny odpis miesięczny, czyli kwotę i miesiąc pierwszej niezaksięgowanej raty planu. Wcześniej pokazywała pierwszą ratę planu, czyli najstarszy miesiąc, który po zaksięgowaniu nie jest już do zaksięgowania.
+- Środki trwałe: samochód osobowy z KŚT 745 i kategorią (art. 23 ust. 1 pkt 4 ustawy o PIT) dostaje na stronie formularz napędu i emisji CO2, tak jak KŚT 741. Odpis z takiego samochodu nie jest już odmawiany bez możliwości wpisania napędu na stronie.
 - Ordynacja: korzyść w MDR-3 nie przyjmuje już NaN ani Infinity (odmowa przed zapisem). Zmiana interpretacji datowana przed jej wydaniem jest odmawiana, a doręczenie po zmianie odmawia z komunikatem zamiast błędu bazy.
 - IOSS: usunięcie wpisu zestawienia zostawia ślad w dzienniku z pełnymi danymi wpisu. Komunikat usunięcia i wydruk zestawienia mówią, że korektę sprzedaży już zgłoszonej wpisuje się ręcznie w deklaracji za bieżący miesiąc (art. 138g ust. 5 ustawy o VAT).
 - KPiR: komunikat o braku źródła proporcji zakupu wskazuje funkcję `uzupelnij_podstawe_czesciowego` i komendę `korekty-vat zrodlo uzupelnij --faktura-zakup ID --podstawa ŹRÓDŁO` z numerem tej faktury.
@@ -51,6 +59,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Limit zwolnienia z VAT: ta sama niepewność za rok poprzedni daje stan nieustalony z powodem, a nie twardy wynik utraty, gdy suma bez takich faktur mieści się w limicie, a z nimi go przekracza.
 - VAT-UE: pozycja call-off ma obecność zamiast liczby wysyłek. Druga wysyłka do tego samego nabywcy w miesiącu nie wymaga VAT-UEK i nie blokuje innych korekt. Zapisane wcześniej stany z liczbą większą od 1 nie dają fałszywej korekty.
 - Wydruk kontrolny VAT-UE: powrót z call-off jest opisany jako „Powrót z call-off”, a nie jako wysyłka.
+- Środki trwałe: likwidacja samochodu (każdego, nie tylko osobowego) wymaga odpowiedzi, czy był objęty ubezpieczeniem dobrowolnym (art. 23 ust. 1 pkt 48 ustawy o PIT). Bez odpowiedzi program odmawia; przy „nie” koszt wynosi 0 z ostrzeżeniem. Pole jest w poleceniu `srodki-trwale zbycie --ubezpieczony-dobrowolnie`, w oknie i na stronie.
+- Środki trwałe: plan odpisów przy zawieszeniu nie przesuwa już stawki roku ani wyrównania grudniowego na inny rok. Rata wypada w miesiącu, w którym faktycznie jest odpis; zaksięgowane odpisy się nie zmieniają.
+- Środki trwałe: KŚT 745 zawsze wymaga kategorii samochodu osobowego albo „nie_osobowy”, także przy stawce 14 %.
+- Środki trwałe: przy likwidacji z przychodem z podstawy składki zdrowotnej wyłącza się tylko przychód; koszt likwidacji w niej zostaje.
+- Środki trwałe: storno odpisu za miesiąc sprzed zbycia jest odmawiane z podaniem drogi wyjścia, bo zbycie policzyło koszt z tym odpisem.
+- Środki trwałe: stawka obniżona działa dla symbolu z dwiema stawkami w Wykazie (745) i liczy się od pozycji, do której należy składnik.
+- Środki trwałe: ewidencja pokazuje ratę bieżącego miesiąca albo pierwszą niezaksięgowaną, a nie pierwszą ratę planu.
 - Teka dla księgowej: lista braków nie zgłasza już raportów kasy (RO) ani dokumentów WEW jako braków, bo są w pliku CSV sprzedaży. WNT i import towarów z rejestru nabyć są na liście z liczbą wierszy oraz kwotami netto i VAT, bez wycofanych wpisów.
 - Teka dla księgowej: części z zapłat metody kasowej za faktury z innych okresów są na liście z liczbą wierszy, osobno dla sprzedaży i zakupów, bo pliku CSV tego miesiąca ich nie ma. Opis sprzedaży kasowej mówi, że JPK wykazuje ją częściami z zapłat, a sprzedaż WDT i eksportu według dowodu wywozu.
 - Teka dla księgowej: dopisek „ścieżka w bazie pusta” pojawia się przy pustej ścieżce pliku, a nie przy wpisanej ścieżce, której pliku brak.
@@ -263,6 +278,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK_PKPiR: faktura spoza KSeF od usługodawcy z Grecji ma w K_4A kod kraju GR, a nie prefiks VAT UE EL. Wcześniej jedna taka faktura odrzucała cały roczny plik na XSD.
 - Uzgodnienie KPiR z JPK: faktura do paragonu (FP) nie jest już liczona drugi raz obok raportu kasy RO i nie pokazuje się jako brak wpisu w KPiR. Wcześniej `jpk uzgodnij` zgłaszało rozbieżność tam, gdzie kwoty się zgadzały.
 - Okno: faktura zagraniczna spoza KSeF ma pole adresu dostawcy (K_5B w JPK_PKPiR), a faktura zapisana bez adresu dostaje przycisk „Adres dostawcy…”. Wcześniej bez adresu JPK_PKPiR odmawiał wiersza, a okno nie dawało sposobu, żeby go uzupełnić.
+- Faktury zakupu: reguła zakupu bez środka trwałego zaznacza na szczegółach faktury „Nie”, a nie „Tak”, więc zwykły zakup nie idzie już do K_40/K_41. Reguła ze środkiem trwałym zaznacza „Tak”.
+- Korekty VAT: pola nieruchomości i podstawy pełnego odliczenia przy zmianie przeznaczenia środka nie są wymagane w przeglądarce, więc zmiana zwykłego środka z pełnego na brak odliczenia da się wysłać. Usługa nadal odmawia, gdy pole jest potrzebne albo zbędne.
+- Kartoteka płacowa: zestawienia wpłaty na PFRON i odpisu na ZFŚS liczą wynik od nowa przy każdym wysłaniu. Wcześniej drugie wysłanie z tym samym tokenem pokazywało wynik pierwszego, także po zmianie miesiąca albo roku.
+- Kartoteka płacowa: PESEL do wczytania zapisanych danych osoby idzie w treści żądania, a nie w adresie strony, więc nie zostaje w historii przeglądarki.
+- JPK_KR_PD: zakres, którego program nie wykrywa (jednostka z Załącznika nr 3), jest na stronie podpisany pełnym zdaniem jak w oknie, a nie surowym kodem.
+- Faktury zakupu spoza KSeF: etykieta adresu dostawcy mówi, że przy dostawie towaru z art. 17 pole zostaje puste, a adres wpisuje się niżej, po zapisie faktury.
+- JPK_V7K na stronie: nagłówek sum mówi „Deklaracja kwartalna według bieżącej ewidencji”, bo kwoty nie pochodzą z zapisanego pliku.
 
 ## 0.2.0 (2026-12-XX)
 
