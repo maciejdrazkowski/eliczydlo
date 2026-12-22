@@ -8373,12 +8373,11 @@ def _polecenie_rejestr_vat_eksportuj_zakup(args: argparse.Namespace) -> int:
 
 def _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import NieprawidloweDaneError
-    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 
     cfg, conn = _otworz_baze(args)
     try:
-        komunikat = polecenia.anuluj_dokument_wewnetrzny(
-            cfg,
+        komunikat = uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny-anuluj"),
             dowod=args.dowod,
