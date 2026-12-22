@@ -3521,7 +3521,7 @@ def _naprawa_kwoty_korekty(nadplata: uslugi_nadplaty.Nadplata) -> str:
     if nadplata.kwota_sprzeczna:
         return (
             f"Złożenia korekty z {nadplata.korekta_zlozona:%d.%m.%Y} podają różne kwoty P_51: sprawdź je poleceniem "
-            f"python -m eliczydlo zlozenia lista --okres {nadplata.okres}, a błędny wpis odrzuć: "
+            f"python -m eliczydlo zlozenia lista --okres {nadplata.okres}, a błędny wpis ręczny odrzuć: "
             "python -m eliczydlo zlozenia status --id <id> --status odrzucone."
         )
     if len(nadplata.okres) != 7:
