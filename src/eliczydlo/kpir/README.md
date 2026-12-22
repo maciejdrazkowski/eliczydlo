@@ -68,7 +68,7 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
   (`kpir.korekta_bledu_rozne_miesiace`). Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
   Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: odmowa kodem
   `kpir.korekta_bledu_pierwotny_zamkniety` wskazuje miesiąc otrzymania, w którym korekta wchodzi z kosztem zero,
-  a zmiana kosztu wraca w opisie wpisu i w wyniku jako zdanie: ile PIT za który miesiąc poprawić. Korekta błędu
+  a zmiana kosztu wraca w opisie wpisu jako krótki ogon (miesiąc i kwota do poprawy w PIT) i w wyniku jako pełne zdanie. Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą, odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
   nie daje przychodu z art. 22 ust. 7d.
 
 Zmniejszenie kosztu z art. 22 ust. 7c (przyczyna `pozostale`) nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów

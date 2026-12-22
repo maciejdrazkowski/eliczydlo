@@ -589,7 +589,15 @@ def _nazwa_sprzedawcy(row: sqlite3.Row) -> str:
 def _opis_zakupu(prefiks: str, nazwa: str, ogon: str) -> str:
     """Opis wpisu KPiR mieści się w `MAKS_OPIS_KPIR` znakach: skracana jest
     tylko nazwa kontrahenta. Prefiks i ogon (dopisek o progu, przeliczenie
-    kursu) zostają w całości."""
+    kursu) zostają w całości, więc gdy one same nie mieszczą się w limicie,
+    odmowa przed zapisem zamiast opisu za długiego dla pliku JPK."""
+    if len(prefiks) + len(ogon) > MAKS_OPIS_KPIR:
+        raise KpirError(
+            f"Opis wpisu KPiR bez nazwy sprzedawcy ma {len(prefiks) + len(ogon)} znaków, a limit pola to "
+            f"{MAKS_OPIS_KPIR}. Dopiski (kurs, VAT, próg, reprezentacja, korekta) program zostawia w całości, "
+            "więc wpis nie zostaje zaksięgowany.",
+            kod="kpir.opis_za_dlugi",
+        )
     wolne = MAKS_OPIS_KPIR - len(prefiks) - len(ogon)
     if len(nazwa) > wolne:
         # Przy `wolne <= 0` nawet samo „…” nie mieści się w limicie: nazwa znika w całości.
@@ -821,7 +829,14 @@ def zaksieguj_fakture_zakupu(
             else ""
         )
         ogon_korekty = ""
-        if korekta:
+        if korekta and poprawa_pierwotnego is not None:
+            # Wpis stoi w miesiącu otrzymania, więc opis nie mówi, że korekta jest w miesiącu kosztu pierwotnego.
+            # Zostaje jeden krótki ogon: miesiąc i kwota do poprawy w PIT. Pełne zdanie idzie w wyniku dla użytkownika.
+            ogon_korekty = (
+                f", korekta błędu, zmiana kosztu {formatuj_kwote(poprawa_pierwotnego[1])} zł "
+                f"do poprawy w PIT za {poprawa_pierwotnego[0]}"
+            )
+        elif korekta:
             ogon_korekty = (
                 ", korekta z błędu rachunkowego lub oczywistej omyłki w miesiącu kosztu pierwotnego "
                 "(art. 22 ust. 7c ustawy o PIT wyłącza błąd z zasady miesiąca otrzymania)"
@@ -830,11 +845,6 @@ def zaksieguj_fakture_zakupu(
             )
             if przychod_z_korekty:
                 ogon_korekty += f", przychód {formatuj_kwote(przychod_z_korekty)} zł (art. 22 ust. 7d)"
-            if poprawa_pierwotnego is not None:
-                ogon_korekty += (
-                    f", zmiana kosztu {formatuj_kwote(poprawa_pierwotnego[1])} zł przypada na "
-                    f"{poprawa_pierwotnego[0]} (miesiąc zamknięty, koszt do poprawy w PIT)"
-                )
         if poza_ksef:
             kol3 = None
             kol5 = row["dostawca_nr_vat"]

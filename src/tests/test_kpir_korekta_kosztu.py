@@ -643,3 +643,97 @@ def test_cli_korekta_wymaga_przyczyny_i_zna_flage(tmp_path, capsys):
     liczba = conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0]
     conn.close()
     assert liczba == 0
+
+
+def _korekta_bledu_do_modelu(conn: sqlite3.Connection, *, netto: str = "-300.00") -> int:
+    """Korekta KSeF (KOR) przyjęta 10.03.2027, zapisana wprost w tabeli. Opis liczy sam model, bez XML."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO)
+    return _wstaw_fakture(
+        conn, nr_ksef="KOR-OPIS", netto=netto, rodzaj_faktury="KOR",
+        data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
+    )
+
+
+def _zaksieguj_korekte_przy_zamknietym(conn: sqlite3.Connection, korekta: int, **kwargs) -> kpir_model.WynikKsiegowaniaFaktury:
+    return kpir_model.zaksieguj_fakture_zakupu(
+        conn, korekta, miesiac="2027-03", kolumna_kosztu="15",
+        korekta_bledu=True, miesiac_pierwotny_zamkniety="2026-12", **kwargs,
+    )
+
+
+def _opis_wpisu(conn: sqlite3.Connection, wpis_id: int) -> str:
+    return conn.execute("SELECT kol8_opis FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0]
+
+
+def test_opis_korekty_przy_zamknietym_miesiacu_z_vat_nieodliczonym_miesci_sie_w_limicie(conn_uslugi):
+    # Netto -300,00 zł i VAT nieodliczony -69,00 zł, razem -369,00 zł do poprawy w PIT za 2026-12 (miesiąc zamknięty).
+    # Dawny opis miał dwa zdania o miesiącu kosztu pierwotnego i przekraczał 256 znaków, limit pola K_6 w JPK_PKPiR.
+    korekta = _korekta_bledu_do_modelu(conn_uslugi)
+
+    wynik = _zaksieguj_korekte_przy_zamknietym(conn_uslugi, korekta, vat_nieodliczony=Decimal("-69.00"))
+
+    opis = _opis_wpisu(conn_uslugi, wynik.wpis_id)
+    assert len(opis) <= kpir_model.MAKS_OPIS_KPIR
+    assert opis == (
+        "Zakup — Dostawca Testowy, w tym VAT nieodliczony -69,00 zł, "
+        "korekta błędu, zmiana kosztu -369,00 zł do poprawy w PIT za 2026-12"
+    )
+
+
+def test_opis_korekty_przy_zamknietym_miesiacu_w_walucie_miesci_sie_w_limicie(conn_uslugi):
+    # Korekta -300,00 EUR po kursie 4,3000 to -1 290,00 zł (300 × 4,3). Przeliczenie kursu zostaje w opisie.
+    korekta = _korekta_bledu_do_modelu(conn_uslugi)
+    conn_uslugi.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto_pln = '-1290.00', kurs_nbp = '4.3000', "
+        "tabela_nbp = '149/A/NBP/2026' WHERE id = ?",
+        (korekta,),
+    )
+    conn_uslugi.commit()
+
+    wynik = _zaksieguj_korekte_przy_zamknietym(conn_uslugi, korekta)
+
+    opis = _opis_wpisu(conn_uslugi, wynik.wpis_id)
+    assert len(opis) <= kpir_model.MAKS_OPIS_KPIR
+    assert opis == (
+        "Zakup — Dostawca Testowy, -300.00 EUR × 4.3000 (tabela 149/A/NBP/2026), "
+        "korekta błędu, zmiana kosztu -1290,00 zł do poprawy w PIT za 2026-12"
+    )
+
+
+def test_opis_korekty_przy_zamknietym_miesiacu_z_dluga_nazwa_zostawia_poczatek_nazwy(conn_uslugi):
+    # Nazwa sprzedawcy 420 znaków. Ogon ", korekta błędu, zmiana kosztu -300,00 zł do poprawy w PIT za 2026-12" ma
+    # 69 znaków, prefiks "Zakup — " 8. Na nazwę zostaje 256 - 8 - 69 = 179 znaków: 178 liter i „…”.
+    korekta = _korekta_bledu_do_modelu(conn_uslugi)
+    conn_uslugi.execute("UPDATE faktura_zakupu SET sprzedawca_nazwa = ? WHERE id = ?", ("Spółka " * 60, korekta))
+    conn_uslugi.commit()
+
+    wynik = _zaksieguj_korekte_przy_zamknietym(conn_uslugi, korekta)
+
+    opis = _opis_wpisu(conn_uslugi, wynik.wpis_id)
+    assert len(opis) == 256
+    assert opis == (
+        "Zakup — " + "Spółka " * 25 + "Spó…"
+        + ", korekta błędu, zmiana kosztu -300,00 zł do poprawy w PIT za 2026-12"
+    )
+
+
+def test_opis_ponad_limit_nawet_bez_nazwy_odmawia_przed_zapisem(conn_uslugi):
+    # Tabela NBP o 160 znakach (sztucznie długa, żeby przekroczyć limit): sam prefiks i dopiski mają ponad 256 znaków.
+    # Program nie skraca dopisków, więc odmawia kodem przed zapisem wpisu i nic nie zostaje w KPiR.
+    korekta = _korekta_bledu_do_modelu(conn_uslugi)
+    conn_uslugi.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto_pln = '-1290.00', kurs_nbp = '4.3000', "
+        "tabela_nbp = ? WHERE id = ?",
+        ("T" * 160, korekta),
+    )
+    conn_uslugi.commit()
+
+    with pytest.raises(KpirError) as blad:
+        _zaksieguj_korekte_przy_zamknietym(conn_uslugi, korekta)
+
+    assert blad.value.kod == "kpir.opis_za_dlugi"
+    liczba = conn_uslugi.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (korekta,)
+    ).fetchone()[0]
+    assert liczba == 0
