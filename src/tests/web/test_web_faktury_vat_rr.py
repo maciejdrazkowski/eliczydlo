@@ -365,6 +365,7 @@ def test_strona_pokazuje_zaplate_nieoplaconej_faktury_z_tytulem_z_podpowiedzia(k
     # Tytuł przelewu zostaje pusty (bez value), a numer i data faktury są podpowiedzią obok do przepisania.
     assert 'id="zap-1-tytul" name="tytul_przelewu">' in tekst
     assert "Do przepisania z wyciągu: Zapłata faktury VAT RR/2027/0001 z 15.04.2027" in tekst
+    assert "chyba że podasz identyfikator dokumentu zapłaty (drukowany na fakturze)" in tekst
     assert "Zapłać fakturę RR/2027/0001" in tekst
     assert 'id="wynik-rr-zaplac" aria-live="polite"' in tekst
 
