@@ -194,3 +194,10 @@ def test_sukces_dopisania_odswieza_strone_zeby_nowy_wpis_dostal_nowy_token(klien
     odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2")
     assert odp.status_code == 200
     assert odp.headers.get("HX-Refresh") == "true"
+
+
+def test_dopisanie_bez_wyboru_formy_odmawia_i_nie_zapisuje_liniowego(klient, csrf_sesji, ustawienia):
+    # Pusta forma (pozycja „wybierz formę”) nie dostaje po cichu „liniowy”: usługa odmawia, wiersza nie ma.
+    odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2", forma="")
+    assert "nieznana" in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 0
