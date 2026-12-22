@@ -440,3 +440,17 @@ def test_cit8e_za_2026_odmawia_bez_pliku(klient, csrf_sesji, ustawienia, baza_ks
 
     assert "rozpoczętego po 31.12.2026" in odp.text
     assert not (ustawienia.cfg.sciezka("biezace") / "2026" / "cit").exists()
+
+
+@SPOLKA
+def test_ekran_ma_wybor_roku_i_pokazuje_wybrany_rok(klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
+    # Zegar strony to 1.10.2026, a za 2027 rok nie ma jeszcze podstawy: sam wybór roku w formularzu
+    # musi przełączyć ekran na 2027, bez ręcznej zmiany adresu.
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+
+    strona = klient.get("/estonski?rok=2027")
+
+    assert strona.status_code == 200
+    assert '<form method="get" action="/estonski"' in strona.text
+    assert '<input type="number" id="rok-estonski" name="rok" value="2027" required>' in strona.text
+    assert "Za 2027 r. nie ma wpisanej podstawy." in strona.text

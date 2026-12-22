@@ -6,6 +6,11 @@
 {% block podtytul %}<p class="podtytul">Ryczałt od dochodów spółek: warunki wejścia, zawiadomienie ZAW-RD, podstawa, wpłaty i CIT-8E.</p>{% endblock %}
 {% block tresc %}
 {{ komunikat("uwaga", "Program nie wybiera formy za spółkę i nie zgaduje warunku ani stawki. Każde oświadczenie i każdą kwotę wpisujesz sam; odmowa przychodzi przed zapisem i nic nie zostaje zapisane.") }}
+<form method="get" action="/estonski" class="w-wierszu">
+  <div class="pole"><label for="rok-estonski">Rok podatkowy</label>
+  <input type="number" id="rok-estonski" name="rok" value="{{ rok }}" required></div>
+  <button type="submit">Pokaż rok</button>
+</form>
 <section aria-labelledby="naglowek-warunki">
   <div class="karta-naglowek"><h2 id="naglowek-warunki">1. Warunki wejścia w ryczałt</h2></div>
   {% call formularz("/estonski/oswiadczenia", "wynik-estonski-oswiadczenia", tokeny.oswiadczenia, "Zapisz odpowiedzi") %}
