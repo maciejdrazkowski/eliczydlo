@@ -102,6 +102,7 @@ class FakturaDoSprawdzenia:
 
     faktura_zakupu_id: int
     numer_faktury: str
+    #: NIP sprzedawcy. Faktura bez NIP (import usług, WNT) ma tu pustą wartość `None` i nie ma rachunku do sprawdzenia.
     sprzedawca_nip: str
     sprzedawca_nazwa: str
     #: Brutto w walucie faktury (`waluta`).
@@ -147,6 +148,12 @@ def _sprawdz_nip_sprzedawcy(conn: sqlite3.Connection, nip: str, faktura_zakupu_i
     if wiersz is None:
         raise NieprawidloweDaneError(
             f"Nie ma faktury zakupu o id={faktura_zakupu_id}.", kod="rachunek.brak_faktury"
+        )
+    if not wiersz[0]:
+        raise NieprawidloweDaneError(
+            f"Faktura id={faktura_zakupu_id} nie ma NIP sprzedawcy (import usług albo WNT), więc rachunku nie "
+            "sprawdza się w wykazie MF.",
+            kod="rachunek.brak_nip",
         )
     if _znormalizuj(wiersz[0]) != _znormalizuj(nip):
         raise NieprawidloweDaneError(
@@ -320,7 +327,17 @@ def faktury_do_zaplaty(conn: sqlite3.Connection) -> list[FakturaDoSprawdzenia]:
     o VAT nie ma progu, a pozytywne sprawdzenie z innego dnia nie zmienia tego, czy płatność jest zlecona.
     `do_zaplaty` odsiewa zapłacone, dla których skutek kosztowy już nie wchodzi w grę; próg, sprawdzenie i
     zapłacenie są oznaczeniami przy fakturze (`PlatnoscDoZaplaty`)."""
-    return _faktury_zakupu(conn, "", ())
+    # Faktura VAT RR ma własny tor (tytuł przelewu w `vat_rr`), więc na tę listę nie wchodzi.
+    return _faktury_zakupu(
+        conn,
+        """
+        WHERE NOT EXISTS (
+            SELECT 1 FROM faktura_rr AS r
+             WHERE r.faktura_zakupu_id = f.id OR r.faktura_zakupu_wystawienia_id = f.id
+        )
+        """,
+        (),
+    )
 
 
 def faktury_do_sprawdzenia_rachunku(
@@ -331,7 +348,12 @@ def faktury_do_sprawdzenia_rachunku(
     rachunek można sprawdzić ponownie w dniu zlecenia przelewu."""
     if prog is None:
         prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
-    return [f for f in faktury_do_zaplaty(conn) if f.brutto_pln is None or f.brutto_pln > prog]
+    # Faktura bez NIP sprzedawcy nie ma rachunku do sprawdzenia w wykazie MF, więc obowiązku sprawdzenia nie ma.
+    return [
+        f
+        for f in faktury_do_zaplaty(conn)
+        if f.sprzedawca_nip is not None and (f.brutto_pln is None or f.brutto_pln > prog)
+    ]
 
 
 @dataclass(frozen=True)
@@ -910,7 +932,7 @@ def zapisz_zawiadomienie_zaw_nr(
     z zapłat, które zostały przywrócone. Zawiadomienie wiąże się z zapłatą
     przez datę zlecenia przelewu (`komunikat_kosztu_faktury`)."""
     numer = _znormalizuj(rachunek)
-    if len(nip) != 10 or not nip.isdigit():
+    if not nip or len(nip) != 10 or not nip.isdigit():
         raise NieprawidloweDaneError(
             f"NIP {nip!r} nie ma 10 cyfr.", kod="kontrahent.zle_dane"
         )
@@ -1241,7 +1263,7 @@ def komunikat_kosztu_faktury(
             dzien = date.fromisoformat(dzien_txt if dzien_txt is not None else w["data_waluty"])
             w_wykazie = False
             zaw_nr = None
-            if rachunek and not nieznany:
+            if rachunek and not nieznany and nip is not None:
                 w_wykazie = (
                     conn.execute(
                         "SELECT 1 FROM weryfikacja_rachunku "
@@ -1260,7 +1282,7 @@ def komunikat_kosztu_faktury(
                     zaplata_mpp=bool(w["zaplata_mpp"]),
                     zaw_nr=zaw_nr,
                     dostawca_czynny=(
-                        False if rozlicza_nabywca else (None if nieznany else _dostawca_czynny(conn, nip, dzien))
+                        False if rozlicza_nabywca else (None if nieznany or nip is None else _dostawca_czynny(conn, nip, dzien))
                     ),
                     dzien_nieznany=nieznany,
                 )
@@ -1411,6 +1433,8 @@ class PlatnoscDoZaplaty:
     def oznaczenie_sprawdzenia(self) -> str:
         """Jedno zdanie dla człowieka: próg 15 000 zł i stan sprawdzenia rachunku. Lista nie zdejmuje faktury
         ani ze sprawdzeniem, ani bez, więc to zdanie mówi, co trzeba zrobić. CLI, okno i strona czytają je stamtąd."""
+        if self.faktura.sprzedawca_nip is None:
+            return "Bez NIP sprzedawcy (import usług, WNT) sprawdzenie rachunku w wykazie MF nie dotyczy tej faktury."
         if self.faktura.brutto_pln is None:
             prog = "Bez kursu NBP nie wiadomo, czy faktura przekracza 15 000 zł"
         elif self.powyzej_progu:
@@ -1490,11 +1514,15 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
         if faktura.faktura_zakupu_id in pominiete:
             continue
         zaplacono = _zaplacono_pln(conn, faktura.faktura_zakupu_id)
-        zaplacona = (
+        # Data zapłaty na fakturze jest znakiem zapłaty: faktura z nią jest zapłacona, bez względu na wyciąg.
+        ma_date_zaplaty = conn.execute(
+            "SELECT data_zaplaty FROM faktura_zakupu WHERE id = ?", (faktura.faktura_zakupu_id,)
+        ).fetchone()[0] is not None
+        zaplacona = ma_date_zaplaty or (
             zaplacono is not None and faktura.brutto_pln is not None and zaplacono >= faktura.brutto_pln
         )
         sprawdzony_dnia = _ostatnie_pozytywne_sprawdzenie(conn, faktura.faktura_zakupu_id)
-        powyzej_progu = faktura.brutto_pln is None or faktura.brutto_pln > prog
+        powyzej_progu = faktura.sprzedawca_nip is not None and (faktura.brutto_pln is None or faktura.brutto_pln > prog)
         # Zapłacona faktura wraca na listę tylko wtedy, gdy zapłata może mieć skutek w kosztach: powyżej progu
         # i bez pozytywnego sprawdzenia rachunku, czyli tam, gdzie liczy się ZAW-NR.
         if zaplacona and (not powyzej_progu or sprawdzony_dnia is not None):

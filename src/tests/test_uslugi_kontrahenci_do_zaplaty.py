@@ -8,6 +8,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
@@ -101,3 +102,45 @@ def test_faktury_spoza_ksef_nie_niosa_sztucznego_numeru_ani_tytulu_zbiorczego(co
         assert pozycja.faktura.nr_ksef is None
         assert pozycja.tytul_przelewu is None
         assert pozycja.przelew_zbiorczy is None
+
+
+def test_faktura_bez_nip_nie_ma_obowiazku_sprawdzenia_rachunku(conn):
+    # Import usług bez NIP sprzedawcy: 20 000 zł jest powyżej progu, ale rachunku nie ma czego sprawdzić w wykazie MF.
+    # Lista zostaje bez obowiązku sprawdzenia, a oznaczenie mówi, dlaczego.
+    _faktura_spoza_ksef(conn, numer="FV OBOWIAZEK", brutto="20000.00")
+
+    assert uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn) == []
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20))
+    assert len(pozycje) == 1
+    assert pozycje[0].powyzej_progu is False
+    assert pozycje[0].oznaczenie_sprawdzenia.startswith("Bez NIP sprzedawcy")
+
+
+def test_faktura_bez_nip_odmawia_sprawdzenia_rachunku_i_zaw_nr(conn):
+    # Bez NIP sprzedawcy nie ma z czym porównać rachunku: sprawdzenie i ZAW-NR odmawiają wyjątkiem, a nie `TypeError`.
+    _faktura_spoza_ksef(conn, numer="FV ODMOWA", brutto="20000.00")
+    faktura = int(conn.execute("SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FV ODMOWA'").fetchone()[0])
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci._sprawdz_nip_sprzedawcy(conn, "1111111111", faktura)
+    assert blad.value.kod == "rachunek.brak_nip"
+
+    with pytest.raises(NieprawidloweDaneError):
+        uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+            conn,
+            nip=None,
+            rachunek="PL 10 2030 4050 6070 8090 1011 1213",
+            data_zlozenia=date(2026, 12, 20),
+            kontekst=kontekst_testowy("zaw-nr bez nip"),
+        )
+
+
+def test_data_zaplaty_na_fakturze_bez_nip_znaczy_zaplate(conn):
+    # Faktura z datą zapłaty jest zapłacona. Bez NIP nie ma skutku w kosztach ani ZAW-NR, więc wypada z listy,
+    # tak samo poniżej i powyżej progu: nie ma przelewu do zrobienia i nie ma czego orzekać.
+    _faktura_spoza_ksef(conn, numer="FV ZAPL-MALA", brutto="2000.00")
+    _faktura_spoza_ksef(conn, numer="FV ZAPL-DUZA", brutto="20000.00")
+    conn.execute("UPDATE faktura_zakupu SET data_zaplaty = '2026-12-01' WHERE numer_faktury LIKE 'FV ZAPL-%'")
+    conn.commit()
+
+    assert uslugi_kontrahenci.do_zaplaty(conn, date(2026, 12, 20)) == ()
