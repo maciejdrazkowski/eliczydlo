@@ -17,6 +17,7 @@ pytestmark = pytest.mark.gui
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.gui.dialogi_vat_spolki import PanelKartotekiVatSpolki
+from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.screens.vat_jpk import EkranVatJpk
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -36,13 +37,13 @@ def zamknij_watek():
         watek.wait()
 
 
-def _podmiot(tmp_path: Path, forma_prawna: str):
+def _podmiot(tmp_path: Path, forma_prawna: str, data_rozpoczecia: date = date(2026, 1, 1)):
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "firma",
         kontekst=kontekst_testowy("kartoteka statusu VAT: okno"),
         nip=NIP_TESTOWY,
         nazwa="Testowa",
-        data_rozpoczecia=date(2026, 1, 1),
+        data_rozpoczecia=data_rozpoczecia,
         forma_prawna=forma_prawna,
     )
     # Nowa firma ma `[dzialalnosc] status_vat = ""` (DO UZUPEŁNIENIA). Odczyt przed uzupełnieniem
@@ -219,3 +220,29 @@ def test_zmiana_podmiotu_czysci_pola_poprawki(qtbot, tmp_path, pomost_zadan, zam
     assert panel._pole_powod.text() == ""
     assert panel._pole_nowy_od.text() == ""
     assert panel._pole_od.text() == date.today().isoformat(), "zmiana podmiotu zostawiła datę od poprzedniej firmy"
+
+
+def test_selektory_roku_vat_i_podatkow_zaczynaja_sie_od_roku_rozpoczecia_firmy(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    """Firma od 2018 r. z zapamiętanym 2026: selektory roku w VAT i JPK oraz w Podatkach sięgają 2018.
+
+    Dolna granica liczyła się z roku zapamiętanego, więc 2018 i 2019 nie dawały się wybrać.
+    MUTACJA: przywróć `dolna_granica_roku(stan.rok_podatkowy)` w ekranach — minimum wraca do 2020 i test pada."""
+    cfg, sciezka_bazy = _podmiot(tmp_path, "sp_zoo", data_rozpoczecia=date(2018, 3, 1))
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    vat = EkranVatJpk(cfg, watek, _stan())
+    qtbot.addWidget(vat)
+    podatki = EkranPodatki(cfg, watek, _stan())
+    qtbot.addWidget(podatki)
+
+    selektory = (
+        vat._selektor_rok_rejestrow,
+        vat._selektor_rok_pkpir,
+        vat._selektor_rok_st,
+        podatki._selektor_rok_pit36l,
+    )
+    for selektor in selektory:
+        assert selektor.minimum() == 2018, "dolna granica nie zna roku rozpoczęcia firmy"
+        selektor.setValue(2018)
+        assert selektor.value() == 2018
