@@ -119,6 +119,8 @@ def test_dopasowanie_automatyczne_zapisuje_dopasowanie_i_eksport(klient, csrf_se
 
 @pokrywa_mutacje("zatwierdz_dopasowanie", "oznacz_bez_dopasowania")
 def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Walutę wyciągu program bierze z kartoteki rachunku, więc rachunek PL0 w PLN musi istnieć.
+    _rachunek_pl0(baza_ksiegowa)
     faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/2")
     do_faktury = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez tytulu fala3")
     bez_dopasowania = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("12.34"), opis="oplata bankowa fala3")
@@ -349,6 +351,7 @@ def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(
 @pokrywa_mutacje("zatwierdz_dopasowanie")
 def test_rozstrzygniecie_bez_uwag_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Samo potwierdzenie bez uwag przeładowuje widok (`HX-Refresh`), jak dotąd."""
+    _rachunek_pl0(baza_ksiegowa)
     faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/3")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez uwag fala3")
     odp = klient.post(
