@@ -8284,7 +8284,7 @@ def _polecenie_kpir_remanent_miesieczny(args: argparse.Namespace) -> int:
             if args.wartosc is not None:
                 print("BŁĄD: --wartosc podaje się razem z --miesiac.")
                 return 1
-            for miesiac, zapisana in uslugi_kpir.zapisane_remanenty_miesieczne(conn, args.rok):
+            for miesiac, zapisana in uslugi_kpir.zapisane_remanenty_miesieczne(cfg, conn, args.rok):
                 print(f"  {miesiac}: {zapisana} zł")
             return 0
         if args.wartosc is None:
@@ -25958,6 +25958,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "zakoncz":
             return _polecenie_podatki_postepowanie(args)
+        if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "anuluj-zakonczenie":
+            return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "doreczenie":
             return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "lista":
@@ -26021,6 +26023,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.korekty_vat_polecenie == "vat26":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "zrodlo":
+            if args.zrodlo_polecenie == "lista":
+                return _polecenie_korekty_vat(args)
+            if args.zrodlo_polecenie == "uzupelnij":
+                return _polecenie_korekty_vat(args)
+            # Brak podpolecenia: funkcja podaje, co wybrać, i kończy kodem 2.
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "dane-srodka":
             return _polecenie_korekty_vat(args)
@@ -26350,7 +26357,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.bank_polecenie == "roznica-kursowa":
             if args.roznica_kursowa_polecenie == "lista":
                 return _polecenie_bank_roznica_lista(args)
-            return _polecenie_bank_roznica_popraw(args)
+            if args.roznica_kursowa_polecenie == "popraw":
+                return _polecenie_bank_roznica_popraw(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":
@@ -26697,6 +26705,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.place_polecenie == "wyplata-usun":
             return _polecenie_place_wyplata_usun(args)
         if args.place_polecenie == "pozyczka-wspolnika":
+            if args.pozyczka_polecenie == "dodaj":
+                return _polecenie_place_pozyczka_wspolnika(args)
+            if args.pozyczka_polecenie == "lista":
+                return _polecenie_place_pozyczka_wspolnika(args)
+            if args.pozyczka_polecenie == "usun":
+                return _polecenie_place_pozyczka_wspolnika(args)
+            # Brak podpolecenia: funkcja podaje, co wybrać, i kończy kodem 1.
             return _polecenie_place_pozyczka_wspolnika(args)
         if args.place_polecenie == "pit8":
             return _polecenie_place_pit8(args)
