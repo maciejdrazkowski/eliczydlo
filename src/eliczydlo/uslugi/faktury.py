@@ -638,7 +638,9 @@ def dokoncz_ksiegowanie(
                 encja_id=faktura.faktura_id,
             )
 
-        eksport = eksportuj_po_zmianie(cfg, conn, faktura.rok)
+        # Wpis KPiR idzie w roku dnia przychodu, a numer faktury niesie rok wystawienia: eksport obu lat.
+        lata = sorted({faktura.rok, dzien_przychodu.year})
+        eksport = [plik for rok_pliku in lata for plik in eksportuj_po_zmianie(cfg, conn, rok_pliku)]
 
         return WynikDokonczenia(
             faktura=faktura,
@@ -1264,7 +1266,9 @@ def wystaw_i_zaksieguj(
                     )
             eksport: list[Path] = []
             try:
-                eksport = eksportuj_po_zmianie(cfg, conn, int(wynik.numer.split("/")[1]))
+                # Rok numeru i rok dnia przychodu bywają różne (przełom roku), więc eksport obu lat.
+                lata = sorted({int(wynik.numer.split("/")[1]), data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia).year})
+                eksport = [plik for rok_pliku in lata for plik in eksportuj_po_zmianie(cfg, conn, rok_pliku)]
             except Exception as blad_eksportu:
                 niedokonczone.append(
                     nie_dokonczono_po_wysylce(
