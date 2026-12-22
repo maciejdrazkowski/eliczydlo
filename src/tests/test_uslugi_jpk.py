@@ -2215,6 +2215,30 @@ def _podglad_upo_bez_parsowania(monkeypatch):
     )
 
 
+def test_podglad_v7m_bez_pliku_na_dysku_odmawia_z_instrukcja(conn, tmp_path):
+    """Wiersz deklaracji jest, pliku nie ma (baza odtworzona bez katalogu z JPK). Ma być odmowa z instrukcją
+    ponownej generacji, a nie `OSError`, który na stronie był błędem 500."""
+    sciezka = _wstaw_deklaracje(conn, tmp_path, "2026-10")
+    sciezka.unlink()
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.podglad_v7m_wygenerowanego(_cfg(tmp_path), conn, "2026-10")
+    assert blad.value.kod == "jpk.brak_wygenerowanego"
+    assert "nie jest na dysku" in str(blad.value)
+    assert "Wygeneruj JPK_V7M za 2026-10 ponownie" in str(blad.value)
+    assert "jpk v7m --okres 2026-10" in str(blad.value)
+
+
+def test_podglad_v7k_bez_pliku_na_dysku_odmawia_z_instrukcja(conn, tmp_path):
+    sciezka = _wstaw_deklaracje_v7k(conn, tmp_path, "2026-09", b"<JPK/>")
+    sciezka.unlink()
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.podglad_v7k_wygenerowanego(_cfg(tmp_path), conn, "2026-09")
+    assert blad.value.kod == "jpk.brak_wygenerowanego"
+    assert "nie jest na dysku" in str(blad.value)
+    assert "Wygeneruj JPK_V7K za 2026-09 ponownie" in str(blad.value)
+    assert "jpk v7k --okres 2026-09" in str(blad.value)
+
+
 def test_podglad_upo_nazywa_status_najnowszej_wysylki_bez_upo(conn, tmp_path, monkeypatch):
     """C206#12: JPK przyjęty (wiersz z UPO), potem korekta odrzucona (wiersz bez UPO). Podgląd za
     okres pokazuje UPO wcześniejszej wysyłki, ale z uwagą o statusie najnowszej. Bez uwagi

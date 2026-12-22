@@ -44,6 +44,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
@@ -343,6 +344,8 @@ def test_kwoty_z_platnosci_miesiaca_szacunek_dla_miesiaca_otwartego(tmp_path, co
     _zaksieguj_listopad(conn)
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
     _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
+    # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
 
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
 
@@ -488,6 +491,8 @@ def test_zaleglosc_vat_wlicza_sie_do_wydatkow_okna_30(tmp_path, conn):
         conn, numer="FV/2026/10", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
     )
     rv.zasilanie_sprzedaz(conn, faktura_id)
+    # Brak deklaracji za wrzesień w programie: P_39 października wpisuje człowiek, tu zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst_testowy("nadwyżka P_39 października"))
 
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
 
@@ -541,6 +546,8 @@ def test_zaleglosc_skladki_zdrowotnej_stoi_poza_suma_z_wlasna_linia(tmp_path, co
     _zaksieguj_listopad(conn)
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-11")
     _pozycja(conn, rachunek="PLAAAA", data="2026-12-01", kwota="100.00", saldo="1000.00")
+    # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
 
     dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
 
@@ -707,6 +714,8 @@ def test_prognoza_spolki_niesie_zaliczke_cit_i_vat_z_ksiag(tmp_path):
     # VAT spolki z profilem (czynny, miesieczny). Bez profilu metoda jest nieznana,
     # wiec VAT nie ma kwoty (regula 5); kwota 230,00 jest tylko z profilu i ksiag.
     oznacz_profil_vat(conn)
+    # Brak deklaracji za październik w programie: P_39 listopada wpisuje człowiek, tu zero.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-11", "0", kontekst=kontekst_testowy("nadwyżka P_39 listopada"))
     try:
         faktura_id = _faktura_sprzedazy_spolki(conn, numer="FV/2026/11", data="2026-11-10")
         ksiegi_dokumenty.dokoncz_dekretacje(
@@ -1287,6 +1296,85 @@ def test_saldo_z_pliku_od_najnowszej_operacji_bierze_koniec_dnia(conn):
     assert razem == Decimal("1000.00")
 
 
+@pytest.mark.parametrize("kolejnosc", ["rosnaco", "malejaco"])
+def test_petla_w_dniu_bierze_saldo_zamkniecia_poprzedniego_dnia(conn, kolejnosc):
+    # Ręcznie: 3.12 saldo zamknięcia 1000 zł. 4.12 wpływ 500 zł (1500 zł), potem wypłata 500 zł (1000 zł).
+    # Koniec dnia to 1000 zł, bez względu na to, czy plik idzie od najstarszej, czy od najnowszej operacji.
+    # Przed poprawką plik od najnowszej operacji dawał 1500 zł: w pętli salda wygrywało największe id.
+    konto = "PL61109010140000071219812874"
+    dzien = [
+        _operacja(konto, "2026-12-04", "500.00", "1500.00"),
+        _operacja(konto, "2026-12-04", "-500.00", "1000.00"),
+    ]
+    if kolejnosc == "malejaco":
+        dzien.reverse()
+    bank_model.importuj(conn, [_operacja(konto, "2026-12-03", "1000.00", "1000.00"), *dzien])
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert [s.saldo for s in salda] == [Decimal("1000.00")]
+    assert razem == Decimal("1000.00")
+
+
+def test_petla_w_dniu_bez_salda_poprzedniego_dnia_jest_nieznana(conn):
+    # Bez wiersza poprzedniego dnia nie ma punktu startu. Dwie operacje w pętli dają ten sam obraz w obu kierunkach
+    # pliku, więc program nie wybiera końca i mówi, że saldo nie jest znane, zamiast podać największe id.
+    konto = "PL61109010140000071219812874"
+    bank_model.importuj(
+        conn,
+        [
+            _operacja(konto, "2026-12-04", "500.00", "1500.00"),
+            _operacja(konto, "2026-12-04", "-500.00", "1000.00"),
+        ],
+    )
+
+    salda, razem, powod = uslugi_prognoza._salda(conn)
+
+    assert [s.saldo for s in salda] == [None]
+    assert razem is None
+    assert "nie daje się ustalić" in powod
+
+
+def test_luka_w_wyciagu_z_jedna_operacja_dnia_daje_jej_saldo(conn):
+    # Wyciąg kończy się 3.12 saldem 1000 zł, potem brak dni aż do 20.12. Tego dnia jedna operacja: 500 zł wpływu,
+    # saldo 5000 zł (otwarcie 4500 zł). Od salda 1000 zł łańcuch się nie zaczyna, ale jedyna operacja dnia jest końcem:
+    # saldo końca dnia to 5000 zł, nie „nieznane”.
+    konto = "PL61109010140000071219812874"
+    bank_model.importuj(
+        conn,
+        [
+            _operacja(konto, "2026-12-03", "1000.00", "1000.00"),
+            _operacja(konto, "2026-12-20", "500.00", "5000.00"),
+        ],
+    )
+
+    salda, razem, powod = uslugi_prognoza._salda(conn)
+
+    assert [s.saldo for s in salda] == [Decimal("5000.00")]
+    assert razem == Decimal("5000.00")
+    assert powod == ""
+
+
+@pytest.mark.parametrize("kolejnosc", ["rosnaco", "malejaco"])
+def test_luka_w_wyciagu_z_dwiema_operacjami_w_lancuchu_daje_saldo_drugiej(conn, kolejnosc):
+    # Jak wyżej, ale dzień ma dwie operacje w łańcuchu: otwarcie 4500 zł, +200 zł (4700 zł), potem +300 zł (5000 zł).
+    # Końcem jest operacja, od której salda nie zaczyna się żaden inny wiersz dnia: ta z saldem 5000 zł, bez względu
+    # na to, czy plik idzie od najstarszej, czy od najnowszej operacji.
+    konto = "PL61109010140000071219812874"
+    dzien = [
+        _operacja(konto, "2026-12-20", "200.00", "4700.00"),
+        _operacja(konto, "2026-12-20", "300.00", "5000.00"),
+    ]
+    if kolejnosc == "malejaco":
+        dzien.reverse()
+    bank_model.importuj(conn, [_operacja(konto, "2026-12-03", "1000.00", "1000.00"), *dzien])
+
+    salda, razem, _ = uslugi_prognoza._salda(conn)
+
+    assert [s.saldo for s in salda] == [Decimal("5000.00")]
+    assert razem == Decimal("5000.00")
+
+
 def test_jeden_rachunek_w_dwoch_zapisach_liczy_sie_raz(conn):
     bank_model.importuj(conn, [_operacja("PL61109010140000071219812874", "2026-12-20", "10.00", "500.00")])
     bank_model.importuj(conn, [_operacja("61 1090 1014 0000 0712 1981 2874", "2026-12-21", "20.00", "520.00")])
@@ -1649,6 +1737,39 @@ def test_zaliczka_cit_za_ostatni_niepelny_kwartal_roku_do_30_04_jest_w_prognozie
         if w.nazwa == "Zaliczka CIT"
     ]
     assert kwietniowe == [("2026-04", "30", Decimal("1800.00"), False)]
+
+
+def test_zaliczka_cit_z_zaleglym_miesiacem_wchodzi_do_prognozy_raz(tmp_path):
+    """E118 uwaga 2: zaległa zaliczka CIT dubluje się w prognozie. Pozycja zamkniętego miesiąca niesie kwotę
+    narastająco, a `zaleglosci` ma tę samą zaległą zaliczkę drugi raz. Ręcznie, mały podatnik, 9 %, bez wpłat:
+    przychód stycznia 20 000,00 zł netto, lutego 20 000,00 zł netto (VAT 0 zł). Zaliczka za styczeń 1 800,00 zł,
+    termin 20.02.2026, nieopłacona. Narastająco do lutego 3 600,00 zł, rata lutego 3 600,00 - 1 800,00 = 1 800,00 zł,
+    termin 20.03.2026. Prognoza z 10.03.2026: rata lutego w oknie 30 (1 800,00 zł), styczeń po terminie (1 800,00 zł),
+    razem 3 600,00 zł. Przed poprawką wychodziło 3 600,00 + 1 800,00 = 5 400,00 zł."""
+    cfg, conn = _zaloz_spolke(tmp_path)
+    oznacz_profil_vat(conn)
+    try:
+        for numer, data, termin in (
+            ("FV/2026/1", "2026-01-10", date(2026, 1, 15)),
+            ("FV/2026/2", "2026-02-10", date(2026, 2, 15)),
+        ):
+            faktura_id = _faktura_sprzedazy_spolki(
+                conn, numer=numer, data=data, netto="20000.00", vat="0.00", brutto="20000.00"
+            )
+            ksiegi_dokumenty.dokoncz_dekretacje(
+                cfg, conn, faktura_id, kontekst=kontekst_testowy(f"dekretacja {numer}"), termin=termin
+            )
+        for miesiac in ("2026-01", "2026-02"):
+            uslugi_rozliczenie.domknij_miesiac(cfg, conn, miesiac, kontekst=kontekst_testowy(f"domknięcie {miesiac}"))
+
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=date(2026, 3, 10))
+    finally:
+        conn.close()
+
+    cit = [w for w in dane.wplaty if "CIT" in w.nazwa]
+    assert [w.pozostalo for w in cit if w.okno in ("30", "90")] == [Decimal("1800.00")]
+    assert [w.pozostalo for w in cit if w.okno == "po terminie"] == [Decimal("1800.00")]
+    assert sum((w.pozostalo for w in cit), Decimal("0")) == Decimal("3600.00")
 
 
 def _sprzedaz_zadekretowana(cfg, conn, *, numer: str, data: str, netto: str, vat: str, brutto: str, termin: date):

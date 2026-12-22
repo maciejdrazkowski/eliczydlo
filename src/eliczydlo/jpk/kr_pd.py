@@ -82,7 +82,6 @@ i nie wysyła pliku.
 
 from __future__ import annotations
 
-import calendar
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -104,6 +103,8 @@ from eliczydlo.ksiegi.model import (
     dodaj_miesiace,
     koniec_okresu_miesiecy,
     na_grosze,
+    nr_w_dzienniku_sql,
+    poczatek_przyjetego_roku,
 )
 from eliczydlo.podatki import cit as podatki_cit
 
@@ -252,6 +253,8 @@ class DekretKr:
     """Dziennik: jeden zatwierdzony (lub stornowany) dekret okresu."""
 
     numer: int
+    #: D_1: ciągły numer w dzienniku okresu (ten sam, co w dzienniku i eksporcie księgi).
+    nr_w_dzienniku: int
     kontrahent: KontrahentKr | None
     d_4: str
     d_5: str
@@ -322,18 +325,6 @@ def _grosze_na_tekst(grosze: int) -> str:
     return f"{Decimal(grosze) / 100:.2f}"
 
 
-def _rocznica(wzor: date, rok: int) -> date:
-    """Dzień i miesiąc `wzor` w roku `rok`; 29.02 w roku bez takiego dnia daje 28.02."""
-    return date(rok, wzor.month, min(wzor.day, calendar.monthrange(rok, wzor.month)[1]))
-
-
-def _poczatek_przyjetego_roku(od: date, poczatek_roku: date | None) -> date:
-    """Początek przyjętego roku obrotowego, w którym leży `od`. Bez zapisanego początku: 1 stycznia."""
-    wzor = poczatek_roku or date(od.year, 1, 1)
-    poczatek = _rocznica(wzor, od.year)
-    return poczatek if poczatek <= od else _rocznica(wzor, od.year - 1)
-
-
 def _najdalszy_koniec_okresu(
     od: date, pierwszy: bool, po_zmianie: bool = False, poczatek_roku: date | None = None
 ) -> date:
@@ -348,7 +339,7 @@ def _najdalszy_koniec_okresu(
     if po_zmianie:
         return koniec_okresu_miesiecy(od, MAKS_MIESIECY_PO_ZMIANIE_ROKU)
     if pierwszy:
-        poczatek = _poczatek_przyjetego_roku(od, poczatek_roku)
+        poczatek = poczatek_przyjetego_roku(od, poczatek_roku)
         if od >= dodaj_miesiace(poczatek, 6):
             return koniec_okresu_miesiecy(poczatek, 24)
     return koniec_okresu_miesiecy(od, 12)
@@ -547,7 +538,8 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         f"""
-        SELECT d.id AS dekret_id, d.numer, d.data_operacji, d.data_zaksiegowania,
+        SELECT d.id AS dekret_id, d.numer, {nr_w_dzienniku_sql('d')} AS nr_w_dzienniku,
+               d.data_operacji, d.data_zaksiegowania,
                d.opis AS dekret_opis, d.dokument_id, dd.typ_dowodu,
                dd.numer_dowodu, dd.data_dowodu,
                doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
@@ -758,6 +750,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         )
     return DekretKr(
         numer=numer,
+        nr_w_dzienniku=int(glowny["nr_w_dzienniku"]),
         kontrahent=kontrahent,
         d_4=d_4,
         d_5=d_5,
@@ -923,10 +916,10 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime, ko
         _el(wiersz, "S_11", _grosze_na_tekst(w.saldo_ma_grosze))
         _el(wiersz, "S_12_1", w.znacznik)
 
-    # D_1 numerowane od 1 w kolejności dziennika: data zaksięgowania, potem numer dekretu (`_dzienniki`).
-    for numer_w_pliku, d in enumerate(dane.dzienniki, start=1):
+    # D_1 to ciągły numer dziennika z `nr_w_dzienniku_sql`, ten sam co w dzienniku i eksporcie księgi.
+    for d in dane.dzienniki:
         dziennik = etree.SubElement(root, "Dziennik")
-        _el(dziennik, "D_1", str(numer_w_pliku))
+        _el(dziennik, "D_1", str(d.nr_w_dzienniku))
         _el(dziennik, "D_2", "Dziennik")
         if d.kontrahent:
             _el(dziennik, "D_3", d.kontrahent.kod)

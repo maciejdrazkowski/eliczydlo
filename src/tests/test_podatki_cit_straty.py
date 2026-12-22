@@ -185,3 +185,17 @@ def test_strata_sprzed_2019_odmowa_bez_zgadywania_brzmienia():
 
 def test_reguly_dla_straty_z_2019_obowiazuja_z_rejestru():
     assert cs.reguly(2019) == (D("0.5"), D("5000000"), 5)
+
+
+def test_rok_powstania_nie_jest_rokiem_odliczenia():
+    # Art. 7 ust. 5 pkt 1 i 2 ustawy o CIT: odliczenie w najbliższych kolejno po sobie następujących pięciu
+    # latach podatkowych po roku poniesienia straty. Strata 100 000 zł z 2026 r. ma okno 2027-2031, więc
+    # za 2026 r. (i za rok wcześniejszy) dopuszczalna kwota to 0 zł, w obu trybach, a odliczenie 10 000 zł
+    # jest odmawiane kodem podatki.cit_strata_poza_okresem.
+    strata = _strata("100000", rok=2026)
+    assert cs.maks_odliczenie(strata, [], 2026, jednorazowe=False) == D(0)
+    assert cs.maks_odliczenie(strata, [], 2026, jednorazowe=True) == D(0)
+    assert cs.maks_odliczenie(strata, [], 2025, jednorazowe=False) == D(0)
+    with pytest.raises(PodatkiError) as blad:
+        cs.sprawdz_odliczenie(strata, [], rok=2026, kwota=D("10000"), jednorazowe=False)
+    assert blad.value.kod == "podatki.cit_strata_poza_okresem"

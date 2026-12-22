@@ -653,7 +653,7 @@ def test_zastepcza_odmawia_przed_numerem_gdy_jpk_za_miesiac_ujecia_wyslany(conn,
     przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
 
     _podmien_wysylke(monkeypatch, [])
-    with pytest.raises(FakturyError, match="JPK_V7M za 2026-08") as blad:
+    with pytest.raises(FakturyError, match="JPK obejmujący 2026-08") as blad:
         uslugi_faktury.wystaw_i_zaksieguj(
             cfg, conn, _zbuduj_dane_wrzesniowe_jdg,
             kontekst=kontekst_testowy("wystawienie", nip="1122003017"),

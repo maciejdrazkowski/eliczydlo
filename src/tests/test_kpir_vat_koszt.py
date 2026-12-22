@@ -318,6 +318,9 @@ def test_pojazd_50_proc_bez_wyboru_zostaje_w_koszcie_a_jawne_pelne_odmawia(conn,
             odliczenie="pelne",
         )
     assert blad.value.kod == "kpir.prawo_rozni_sie_od_rejestru"
+    # Wiersz z częściowym prawem bez źródła ma wskazać funkcję i komendę, którą użytkownik wpisze.
+    assert "uzupelnij_podstawe_czesciowego" in str(blad.value)
+    assert f"korekty-vat zrodlo uzupelnij --faktura-zakup {druga} --podstawa" in str(blad.value)
     assert conn.execute(
         "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (druga,)
     ).fetchone()[0] == 0

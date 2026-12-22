@@ -115,6 +115,27 @@ PARAMETRY_FAKTURY = {
 }
 
 
+def test_zadekretuj_zakup_zaliczkowy_zlecenie_bez_konta_kosztu(conn):
+    """Faktura ZAL nie ma konta kosztu, więc zlecenie z samym kontem zaliczek przechodzi. Lista zaliczek
+    do rozliczenia wraca jako krotka, tak jak wchodzi do adaptera.
+
+    Dane fikcyjne: faktura 3, zaliczki id 7 i 9, konto zaliczek 221. Przed poprawką zlecenie odmawia
+    brakiem pola `konto_kosztu`."""
+    parametry = {
+        "faktura_zakupu_id": 3,
+        "termin": "2027-01-15",
+        "odliczenie": "pelne",
+        "srodek_trwaly": False,
+        "konto_zaliczek": "221",
+        "zaliczki": [7, 9],
+    }
+    zadanie = kolejka.zlec(conn, TOKEN, "faktura_zakup_zadekretuj", parametry, kontekst=kontekst_testowy())
+    wynik = kolejka.argumenty("faktura_zakup_zadekretuj", zadanie.parametry)
+    assert "konto_kosztu" not in wynik
+    assert wynik["konto_zaliczek"] == "221"
+    assert tuple(wynik["zaliczki"]) == (7, 9)
+
+
 def test_faktura_wystaw_przyjmuje_napisy_formularza_i_zwraca_je_bez_zmian(conn):
     zadanie = kolejka.zlec(conn, TOKEN, "faktura_wystaw", PARAMETRY_FAKTURY, kontekst=kontekst_testowy())
     assert zadanie.rodzaj == "faktura_wystaw" and zadanie.stan == "oczekuje"

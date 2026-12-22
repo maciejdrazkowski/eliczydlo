@@ -478,7 +478,9 @@ def test_nadwyzka_ulgi_na_dzieci_wraca_jako_dodatkowy_zwrot_do_skladek(
     # 1 112,04 zł (art. 27f ust. 2 pkt 1), w podatku mieści się 600 zł (P_302), nadwyżka 512,04 zł.
     # Dodatkowy zwrot (art. 27f ust. 8–9) to min(nadwyżka, składki 0 zł + zdrowotna zapłacona w roku):
     # 512,04 zł przy 1 000 zł składki zdrowotnej, 300,00 zł przy 300 zł. Podatek do zapłaty 0 zł,
-    # więc łączny zwrot (P_436) równa się dodatkowemu zwrotowi, a P_433 i P_434 nie występują.
+    # więc łączny zwrot (P_436) równa się dodatkowemu zwrotowi, a P_434 nie występuje. Pozycje P_433 (PODATEK DO
+    # ZAPŁATY) i P_435 (NADPŁATA) to w schemacie XSD wybór, jedna z nich musi wystąpić: przy zerowym saldzie
+    # program wpisuje P_433 = 0, a P_435 nie ma.
     _rok_z_przychodem(conn, "35000.00")
     wplaty.zapisz(
         conn,
@@ -494,7 +496,8 @@ def test_nadwyzka_ulgi_na_dzieci_wraca_jako_dodatkowy_zwrot_do_skladek(
     assert Decimal(_pozycja(xml, "P_302")) == Decimal("600")
     assert Decimal(_pozycja(xml, "P_418")) == Decimal(zwrot)
     assert Decimal(_pozycja(xml, "P_436")) == Decimal(zwrot)
-    assert not korzen.findall(f".//{NS_PIT36}P_433")
+    assert Decimal(_pozycja(xml, "P_433")) == Decimal("0")
+    assert not korzen.findall(f".//{NS_PIT36}P_435")
     assert not korzen.findall(f".//{NS_PIT36}P_434")
 
 
@@ -1482,7 +1485,7 @@ def test_dziecko_odliczane_przez_malzonka_osobno_nie_wchodzi_do_ulgi_podatnika(c
         ulgi=_ulgi(
             dzieci=(
                 _dziecko(id=1, miesiace=12),
-                _dziecko(id=2, miesiace=12, odlicza=pit36_ulgi.ODLICZA_MALZONEK),
+                _dziecko(id=2, data_urodzenia=date(2017, 3, 10), miesiace=12, odlicza=pit36_ulgi.ODLICZA_MALZONEK),
             )
         ),
     )

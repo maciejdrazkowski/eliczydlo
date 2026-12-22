@@ -76,7 +76,7 @@ import tempfile
 from datetime import UTC, date, datetime
 from glob import escape as glob_escape
 from pathlib import Path
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Callable, Literal, cast, get_args
 
@@ -985,14 +985,6 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
-#: Forma zapłaty zaliczki w księgach spółki i konto, na które wpływa wpłata (plan wzorcowy). Brak formy to
-#: odmowa: program nie zgaduje, czy pieniądze weszły na rachunek, do kasy, czy na rachunek VAT (MPP).
-FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100"}
-#: Forma MPP nie ma jednego konta: VAT zaliczki idzie na rachunek VAT (131), reszta na bieżący (130), więc
-#: wybiera osobny schemat wpłaty `zaliczka_wplata_mpp`, a nie podstawienie konta.
-FORMA_ZAPLATY_MPP = "mpp"
-
-
 def _sprawdz_zestaw_zaliczkowy(
     rodzaj: str,
     termin: date | None,
@@ -1093,16 +1085,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     konta: dict[str, str] | None = None
     schemat_wplaty = "zaliczka_wplata"
     if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        if forma is None or (forma not in FORMY_ZAPLATY_ZALICZKI and forma != FORMA_ZAPLATY_MPP):
-            raise FakturyError(
-                "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
-                "rachunek (130), kasa (100) albo mpp (VAT na 131, reszta na 130). Program nie zgaduje konta.",
-                kod="faktury.forma_zaplaty_brak",
-            )
-        if forma == FORMA_ZAPLATY_MPP:
-            schemat_wplaty = "zaliczka_wplata_mpp"
-        else:
-            konta = {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}
+        konta, schemat_wplaty = uslugi_ksiegi_dokumenty.konta_i_schemat_wplaty_zaliczki(forma)
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
@@ -2291,6 +2274,7 @@ def zadekretuj_fakture_sprzedazy(
     kontekst: Kontekst,
     konto_przychodu: str,
     termin: date,
+    forma_zaplaty: str | None = None,
 ) -> WynikDekretacjiFaktury:
     """Ta sama funkcja usługowa, którą woła `ksiegi dekret sprzedaz`
     w wierszu poleceń (reguła 4) — tor ksiąg handlowych, sklejka faktury
@@ -2303,6 +2287,7 @@ def zadekretuj_fakture_sprzedazy(
         faktura_id=faktura_id,
         termin=termin,
         konta={"przychod": konto_przychodu},
+        forma_zaplaty=(forma_zaplaty or "").strip() or None,
     )
 
 
@@ -2650,6 +2635,7 @@ def dodaj_zakup_zagraniczny(
     srodek_trwaly: bool = False,
     odliczenie: str | None = None,
     towar_art17: bool = False,
+    proporcja_szacunkowa: str | None = None,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
     zaplata_calosc: bool | None = None,
@@ -2689,6 +2675,7 @@ def dodaj_zakup_zagraniczny(
         srodek_trwaly=srodek_trwaly,
         odliczenie=odliczenie,
         towar_art17=towar_art17,
+        proporcja_szacunkowa=proporcja_szacunkowa,
         stawka_vat=stawka_vat,
         oswiadczenie_art17=oswiadczenie_art17,
         zaplata_calosc=zaplata_calosc,
@@ -2705,6 +2692,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
     kontekst: Kontekst,
     rodzaj_zmiany: str | None = None,
     vat_zaksiegowany: str | None = None,
+    proporcja_szacunkowa: str | None = None,
 ) -> None:
     """Prawo do odliczenia importu usług dla faktury spoza KSeF zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Ta sama funkcja co `rejestr-vat import-uslug-odliczenie` i strona.
@@ -2718,6 +2706,7 @@ def ustaw_odliczenie_zakupu_zagranicznego(
         odliczenie=odliczenie,
         rodzaj_zmiany=rodzaj_zmiany,
         vat_zaksiegowany=vat_zaksiegowany,
+        proporcja_szacunkowa=proporcja_szacunkowa,
     )
 
 
@@ -2857,6 +2846,8 @@ def zadekretuj_fakture_zakupu(
     podstawa_czesciowego: PodstawaCzesciowego | None = None,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
+    nie_rozlicza_zaliczek: bool = False,
+    w_biezacym_okresie: bool = False,
 ) -> WynikDekretacjiZakupu:
     """Ta sama funkcja usługowa, którą woła `ksiegi dekret zakup` w
     wierszu poleceń (reguła 4) — tor ksiąg handlowych, dekret I zasilenie
@@ -2878,6 +2869,8 @@ def zadekretuj_fakture_zakupu(
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
+        nie_rozlicza_zaliczek=nie_rozlicza_zaliczek,
+        w_biezacym_okresie=w_biezacym_okresie,
     )
 
 
@@ -2887,7 +2880,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
     *,
     kontekst: Kontekst,
     faktura_zakupu_id: int,
-    konto_kosztu: str | None,
+    konto_kosztu: str | None = None,
     termin: date,
     odliczenie: str,
     proporcja: str | None = None,
@@ -2895,6 +2888,8 @@ def zadekretuj_fakture_zakupu_z_formularza(
     srodek_trwaly: bool,
     konto_zaliczek: str | None = None,
     zaliczki: tuple[int, ...] = (),
+    nie_rozlicza_zaliczek: bool = False,
+    w_biezacym_okresie: bool = False,
 ) -> WynikDekretacjiZakupu:
     """Zadekretowanie zlecane z kolejki: te same wybory co `zadekretuj_fakture_zakupu`, a
     prawo do odliczenia i proporcja przychodzą napisami z formularza. Kurs NBP dnia operacji idzie przez
@@ -2919,6 +2914,8 @@ def zadekretuj_fakture_zakupu_z_formularza(
         srodek_trwaly=srodek_trwaly,
         konto_zaliczek=konto_zaliczek,
         zaliczki=zaliczki,
+        nie_rozlicza_zaliczek=nie_rozlicza_zaliczek,
+        w_biezacym_okresie=w_biezacym_okresie,
     )
 
 
@@ -3024,12 +3021,15 @@ def uzupelnij_kurs_zakupu(
     kontekst: Kontekst,
     kurs: str | None = None,
     tabela: str | None = None,
+    kurs_vat: str | None = None,
+    tabela_vat: str | None = None,
     z_nbp: bool = False,
     client: "httpx.Client | None" = None,
 ) -> uslugi_kursy.WynikUzupelnieniaKursu:
     """Kurs idzie napisem z formularza albo z wiersza poleceń (`core.kwoty` czyta
     przecinek i kropkę), a odczyt z NBP idzie przez usługę. CLI `kurs uzupelnij`,
-    okno i strona (kolejka `faktura_kurs_uzupelnij`) wołają tę samą funkcję."""
+    okno i strona (kolejka `faktura_kurs_uzupelnij`) wołają tę samą funkcję. Kurs VAT wpisany
+    ręcznie (`kurs_vat`, `tabela_vat`) ma te same zasady co kurs PIT."""
     return uslugi_kursy.uzupelnij_kurs_zakupu(
         cfg,
         conn,
@@ -3037,6 +3037,8 @@ def uzupelnij_kurs_zakupu(
         kontekst=kontekst,
         kurs=None if kurs is None else parsuj_kwote(kurs),
         tabela=tabela,
+        kurs_vat_reczny=None if kurs_vat is None else parsuj_kwote(kurs_vat),
+        tabela_vat_reczna=tabela_vat,
         z_nbp=z_nbp,
         client=client,
     )
@@ -3782,6 +3784,23 @@ def kurs_malego_podatnika(
     return uslugi_maly_podatnik.kurs_potwierdzony(conn, rok=rok)
 
 
+def potwierdz_zerowa_sprzedaz_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> None:
+    """Mutacja: zapisuje, że sprzedaż VAT za `rok` była zerowa (`uslugi.maly_podatnik.potwierdz_zerowa_sprzedaz`).
+    To ta sama funkcja co `maly-podatnik zerowa-sprzedaz potwierdz` w CLI, z ekranu profilu i ze strony.
+    `cfg` jest pierwszy, jak u każdego adaptera."""
+    uslugi_maly_podatnik.potwierdz_zerowa_sprzedaz(conn, kontekst=kontekst, rok=rok)
+
+
+def cofnij_zerowa_sprzedaz_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
+) -> None:
+    """Mutacja: cofa potwierdzenie zerowej sprzedaży VAT za `rok` (`uslugi.maly_podatnik.cofnij_zerowa_sprzedaz`).
+    Ta sama funkcja co `maly-podatnik zerowa-sprzedaz cofnij` w CLI, z ekranu profilu i ze strony."""
+    uslugi_maly_podatnik.cofnij_zerowa_sprzedaz(conn, kontekst=kontekst, rok=rok)
+
+
 def zapisz_podstawe_zaliczek_uproszczonych(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3979,10 +3998,11 @@ def zapisz_zawieszenie(
     od_tekst: str,
     do_tekst: str | None,
     podstawa: str,
+    urlopy_tekst: str = "",
 ) -> int:
-    """„+ Zawieszenie działalności” (ekran profili podatkowych, strona): ta sama
-    funkcja co CLI `podatki zawieszenie dodaj`, `uslugi.zawieszenie.dodaj`. Zwraca
-    id nowego okresu; odmowa przychodzi jako wyjątek z komunikatem dla użytkownika."""
+    """„+ Zawieszenie działalności” (okno Skrzynka, strona): ta sama funkcja co CLI
+    `podatki zawieszenie dodaj`, `uslugi.zawieszenie.dodaj`. Zwraca id nowego okresu;
+    odmowa przychodzi jako wyjątek z komunikatem dla użytkownika."""
     return uslugi_zawieszenie.dodaj(
         cfg,
         conn,
@@ -3990,6 +4010,7 @@ def zapisz_zawieszenie(
         od_tekst=od_tekst,
         do_tekst=do_tekst,
         podstawa=podstawa,
+        urlopy_tekst=urlopy_tekst,
     )
 
 
@@ -4002,13 +4023,37 @@ def usun_zawieszenie(
     uslugi_zawieszenie.usun(cfg, conn, kontekst, zawieszenie_id)
 
 
+def wznow_zawieszenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    data_wznowienia_tekst: str,
+) -> None:
+    """„Wznów działalność” (okno Skrzynka i profili, strona): ta sama funkcja co CLI
+    `podatki zawieszenie wznow`, `uslugi.zawieszenie.wznow`. Okres kończy się dzień przed wznowieniem.
+    Odmowa (wznowienie przed początkiem, po końcu albo za krótki okres) przychodzi jako wyjątek z komunikatem."""
+    uslugi_zawieszenie.wznow(
+        cfg, conn, kontekst, zawieszenie_id, data_wznowienia_tekst=data_wznowienia_tekst
+    )
+
+
 def otworz_likwidacje(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, data_tekst: str, podstawa: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_tekst: str,
+    podstawa: str,
+    koniec_roku_tekst: str | None = None,
 ) -> uslugi_likwidacja.WynikOtwarcia:
     """„Otwórz likwidację” (skrzynka, strona, okno): ta sama funkcja co CLI
     `ksiegi likwidacja otworz`, `uslugi.likwidacja.otworz`. Odmowa przychodzi jako wyjątek
     z komunikatem dla użytkownika, bez zapisu."""
-    return uslugi_likwidacja.otworz(cfg, conn, kontekst, data_tekst=data_tekst, podstawa=podstawa)
+    return uslugi_likwidacja.otworz(
+        cfg, conn, kontekst, data_tekst=data_tekst, podstawa=podstawa, koniec_roku_tekst=koniec_roku_tekst
+    )
 
 
 def wpisz_ogloszenie_likwidacji(
@@ -4108,6 +4153,24 @@ def zakoncz_postepowanie_podatkowe(
         wpis_id=wpis_id,
         data_zakonczenia=data_zakonczenia,
         decyzja=decyzja,
+    )
+
+
+def anuluj_zakonczenie_postepowania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    powod: str,
+) -> None:
+    """„Anuluj zakończenie” (ekran profili podatkowych, strona): ta sama funkcja co CLI
+    `podatki postepowanie anuluj-zakonczenie`, `uslugi.postepowania.anuluj_zakonczenie`."""
+    uslugi_postepowania.anuluj_zakonczenie(
+        conn,
+        kontekst,
+        wpis_id=wpis_id,
+        powod=powod,
     )
 
 
@@ -6602,8 +6665,10 @@ def zapisz_status_osoby(
     pesel_tekst: str,
     prawo_emerytury_renty: str,
     stopien_tekst: str,
+    od_dnia_tekst: str,
 ) -> None:
-    """„Status osoby”: prawo do emerytury lub renty i stopień niepełnosprawności z karty osoby."""
+    """„Status osoby”: prawo do emerytury lub renty i stopień niepełnosprawności z karty osoby, od pierwszego dnia
+    miesiąca `od_dnia_tekst`. Ta sama funkcja w CLI, oknie i na stronie."""
     uslugi_place.zapisz_status_osoby(
         cfg,
         conn,
@@ -6611,6 +6676,7 @@ def zapisz_status_osoby(
         pesel_tekst=pesel_tekst,
         prawo_emerytury_renty=prawo_emerytury_renty,
         stopien_tekst=stopien_tekst,
+        od_dnia_tekst=od_dnia_tekst,
     )
 
 
@@ -7490,11 +7556,11 @@ def wystaw_pit11(
     rok: int,
     pesel: str | None = None,
     korekta: bool = False,
-) -> list[uslugi_place.WynikPit11]:
+) -> uslugi_place.WynikWystawieniaPit11:
     """„Wystaw PIT-11”: pliki informacji za rok z zatwierdzonych list (jedna osoba
     po `pesel`, albo wszyscy) w `biezace/<rok>/pit11/`. Partia jest odrzucana w całości,
-    gdy któraś osoba nie ma adresu, urzędu, wydanej już informacji albo wzorem nie
-    przechodzi XSD. `korekta` wystawia korektę jednej osobie (`pesel`) po zmianie danych. Katalog wybiera
+    gdy któraś osoba nie ma adresu, urzędu albo wzorem nie przechodzi XSD. Wystawienie zbiorcze pomija
+    osoby z już wydaną informacją i wymienia je w wyniku. `korekta` wystawia korektę jednej osobie (`pesel`) po zmianie danych. Katalog wybiera
     serwer, bo okno nie zna ścieżek serwera."""
     return uslugi_place.wystaw_pit11(
         cfg,
@@ -7855,12 +7921,12 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str,
     data: date,
     kwota: Decimal,
-    podatnik_vat: bool | None = None,
+    oprocentowana: bool | None = None,
 ) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
     """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
-    pożyczki wspólnika, art. 9 pkt 10 lit. i; dla wspólnika zwolnienie przy podatniku VAT, art. 2 pkt 4 lit. b,
-    a w pozostałych przypadkach podatek płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
-    `podatnik_vat` wymagany przy `dla_wspolnika`. `cfg` jak przy dywidendzie."""
+    pożyczki wspólnika, art. 9 pkt 10 lit. i; oprocentowana pożyczka dla wspólnika nie podlega PCC, art. 2 pkt 4
+    lit. b, a od nieoprocentowanej ponad próg podatek płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
+    `oprocentowana` wymagane przy `dla_wspolnika`. `cfg` jak przy dywidendzie."""
     return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
         cfg,
         conn,
@@ -7869,8 +7935,28 @@ def zapisz_pozyczke_wspolnika(
         wspolnik=wspolnik,
         data=data,
         kwota=kwota,
-        podatnik_vat=podatnik_vat,
+        oprocentowana=oprocentowana,
     )
+
+
+def lista_pozyczek_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_pozyczka.WpisPozyczki, ...]:
+    """Rejestr pożyczek między spółką a wspólnikami (okno, strona i CLI `place pozyczka-wspolnika lista`):
+    czysty odczyt. `kontekst` przychodzi od wątku roboczego razem z każdym poleceniem."""
+    return tuple(uslugi_pozyczka.lista(cfg, conn))
+
+
+def usun_pozyczke_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+) -> None:
+    """„Usuń pożyczkę” (okno i strona): ta sama funkcja co CLI `place pozyczka-wspolnika usun`,
+    `uslugi.pozyczka_wspolnika.usun`."""
+    uslugi_pozyczka.usun(cfg, conn, kontekst=kontekst, wpis_id=wpis_id)
 
 
 # --- Rachunki bankowe ---
@@ -8047,12 +8133,12 @@ def zatwierdz_propozycje_bankowa(
     okres: str | None = None,
     rodzaj_wplaty: str | None = None,
     data_wplaty: str | None = None,
-    kwota_zdrowotnej: str | None = None,
+    podzial: Mapping[str, str] | None = None,
 ) -> uslugi_bank.WynikZatwierdzeniaPropozycji:
     """Mutacja — `uslugi.bank.zatwierdz_propozycje`: dla podatku tworzy wpłatę
     (albo dowiązuje istniejącą ręczną) tą samą usługą co `podatki wplata
-    dodaj`; dla przelewu ZUS wymaga rodzaju składki i jej kwoty równej przelewowi. Okres, rodzaj
-    i kwota nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane.
+    dodaj`; dla przelewu ZUS wymaga podziału na rodzaje składek, którego suma jest równa przelewowi. Okres,
+    rodzaj i podział nieznane z tytułu są odmawiane z komunikatem, nigdy nie zgadywane.
     Odmowy przechodzą bez zmian przez `router_bledow`."""
     return uslugi_bank.zatwierdz_propozycje(
         cfg,
@@ -8062,7 +8148,7 @@ def zatwierdz_propozycje_bankowa(
         okres=okres,
         rodzaj_wplaty=rodzaj_wplaty,
         data_wplaty=data_wplaty,
-        kwota_zdrowotnej=kwota_zdrowotnej,
+        podzial=podzial,
     )
 
 
@@ -9463,11 +9549,33 @@ def pobierz_skrzynke_pracy(
     BIEŻĄCEGO — jeden ekran, dwa różne lata, bez śladu w treści wiersza.
     Okres o nierozpoznanym kształcie leci dalej bez tłumaczenia: odmowa
     należy do warstwy domenowej, nie do adaptera."""
+    return _skrzynka_pracy(cfg, conn, okres, certyfikat_sprawdzony=True)
+
+
+def pobierz_skrzynke_pracy_z_kopii(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_skrzynka.Skrzynka:
+    """Skrzynka z kopii ksiąg: okno bez połączenia z serwerem i serwer MCP (działa na tym komputerze) liczą ją
+    tak jak `pobierz_skrzynke_pracy`, ale bez certyfikatu KSeF, który leży w sekretach serwera.
+    Źródło certyfikatu wraca w `bledy_zrodel` jako niesprawdzone, więc ekran pokazuje to zdanie zamiast okna błędu.
+    Odczyt kopii, więc stoi na `ODCZYTY_LOKALNE`; po przywróceniu połączenia okno wraca do `pobierz_skrzynke_pracy`."""
+    return _skrzynka_pracy(cfg, conn, okres, certyfikat_sprawdzony=False)
+
+
+def _skrzynka_pracy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, certyfikat_sprawdzony: bool
+) -> uslugi_skrzynka.Skrzynka:
     okres = okres.strip()
     if not okres:
-        return uslugi_skrzynka.skrzynka_pracy(cfg, conn)
+        return uslugi_skrzynka.skrzynka_pracy(cfg, conn, certyfikat_sprawdzony=certyfikat_sprawdzony)
     rok = int(okres[:4]) if len(okres) == 7 and okres[:4].isdigit() else None
-    return uslugi_skrzynka.skrzynka_pracy(cfg, conn, okres=okres, rok=rok)
+    return uslugi_skrzynka.skrzynka_pracy(
+        cfg, conn, okres=okres, rok=rok, certyfikat_sprawdzony=certyfikat_sprawdzony
+    )
 
 
 def pobierz_strone_historii(
@@ -9921,7 +10029,7 @@ def pobierz_dziennik(
     wiersze = tuple(
         WierszDziennika(
             id=int(wiersz["id"]),
-            numer=str(wiersz["numer"]),
+            numer="-" if wiersz["nr_w_dzienniku"] is None else str(wiersz["nr_w_dzienniku"]),
             data_operacji=str(wiersz["data_operacji"]),
             data_zaksiegowania=str(wiersz["data_zaksiegowania"]),
             opis=str(wiersz["opis"]),
@@ -11521,7 +11629,7 @@ def lista_obnizen_zobowiazania_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_rachunek_vat.ObnizenieVat, ...]:
     """Zapłaty podatku z rachunku VAT przed terminem z wyliczonym obniżeniem (art. 108d), okno, strona i CLI."""
-    return uslugi_rachunek_vat.obnizenia(conn)
+    return uslugi_rachunek_vat.obnizenia(cfg, conn)
 
 
 def dodaj_obnizenie_zobowiazania_vat(
@@ -12758,6 +12866,7 @@ def zapisz_wnt_ue(
     *,
     srodek_trwaly: str | None,
     kontekst: Kontekst,
+    proporcja_szacunkowa: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43 wg prawa do odliczenia) i VAT-UE grupa 2."""
     return uslugi_towary_ue.zapisz_wnt(
@@ -12775,6 +12884,7 @@ def zapisz_wnt_ue(
         odliczenie=odliczenie,
         kurs=kurs,
         tabela_nbp=tabela_nbp,
+        proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
     )
 
@@ -12791,6 +12901,7 @@ def zapisz_import_ue(
     *,
     srodek_trwaly: str | None,
     kontekst: Kontekst,
+    proporcja_szacunkowa: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43 wg prawa do odliczenia)."""
     return uslugi_towary_ue.zapisz_import(
@@ -12802,6 +12913,7 @@ def zapisz_import_ue(
         kwota=kwota,
         stawka_vat=stawka_vat,
         odliczenie=odliczenie,
+        proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
     )
 
@@ -12814,10 +12926,16 @@ def ustaw_odliczenie_nabycia_ue(
     *,
     srodek_trwaly: str | None,
     kontekst: Kontekst,
+    proporcja_szacunkowa: str | None = None,
 ) -> None:
     """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana."""
     uslugi_towary_ue.ustaw_odliczenie(
-        conn, kontekst=kontekst, nabycie_id=nabycie_id, odliczenie=odliczenie, srodek_trwaly=srodek_trwaly
+        conn,
+        kontekst=kontekst,
+        nabycie_id=nabycie_id,
+        odliczenie=odliczenie,
+        srodek_trwaly=srodek_trwaly,
+        proporcja_szacunkowa=proporcja_szacunkowa,
     )
 
 
@@ -12985,6 +13103,7 @@ def dodaj_przychod_ryczalt(
     `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują."""
     dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst,
         data_uzyskania=data_uzyskania,
@@ -13015,6 +13134,7 @@ def skoryguj_przychod_ryczalt(
     ze znakiem minus. Okno, strona i CLI `ryczalt przychod skoryguj` wołają tę samą usługę."""
     dzisiaj = date.today()
     return uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst,
         id_wpisu=id_wpisu,
@@ -13773,12 +13893,22 @@ def zapisz_mdr_schemat(
     rola: str,
     data_zdarzenia: str,
     podstawa: str | None = None,
+    data_otrzymania: str | None = None,
 ) -> int:
     """„+ Schemat podatkowy (MDR-1)” (ekran, strona, CLI `ordynacja mdr schemat`): ta sama funkcja co
     `uslugi.ordynacja.zapisz_mdr_schemat`. Zwraca id wpisu."""
     return uslugi_ordynacja.zapisz_mdr_schemat(
-        conn, kontekst, rola=rola, data_zdarzenia=data_zdarzenia, podstawa=podstawa
+        conn, kontekst, rola=rola, data_zdarzenia=data_zdarzenia, podstawa=podstawa,
+        data_otrzymania=data_otrzymania,
     )
+
+
+def zapisz_mdr_otrzymano(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wpis_id: int, data_otrzymania: str
+) -> None:
+    """„Wpisz datę otrzymania informacji o obowiązku” (ekran, strona, CLI `ordynacja mdr otrzymano`): dla
+    wpisów sprzed migracji 0428, którym program nie zgadnie daty."""
+    uslugi_ordynacja.zapisz_mdr_otrzymano(conn, kontekst, wpis_id=wpis_id, data_otrzymania=data_otrzymania)
 
 
 def zapisz_mdr_stosowanie(

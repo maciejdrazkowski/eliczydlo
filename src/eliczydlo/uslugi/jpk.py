@@ -1613,6 +1613,18 @@ def podglad_v7m_z_bajtow(nazwa_pliku: str, bajty: bytes) -> jpk_podglad.PodgladJ
     return jpk_podglad.przejrz_jpk(bajty, nazwa_pliku=nazwa_pliku)
 
 
+def _odmowa_braku_pliku(rodzaj: str, okres: str, sciezka: str) -> VatJpkError:
+    """Wiersz deklaracji wskazuje plik, którego nie ma na dysku (baza przeniesiona bez katalogu z JPK albo
+    plik usunięty). Odmowa z instrukcją ponownej generacji, bo generacja zapisuje plik od nowa."""
+    polecenie = f"jpk {rodzaj.removeprefix('JPK_').lower()} --okres {okres}"
+    return VatJpkError(
+        f"Za okres {okres} zapisany plik {rodzaj} ({Path(sciezka).name}) nie jest na dysku. "
+        f"Wygeneruj {rodzaj} za {okres} ponownie („Generuj {rodzaj}” na ekranie VAT i JPK "
+        f"albo `{polecenie}`).",
+        kod="jpk.brak_wygenerowanego",
+    )
+
+
 def podglad_v7m_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> jpk_podglad.PodgladJPK:
     """Podgląd pliku wygenerowanego za `okres`: ścieżka pochodzi z wiersza
     `jpk_v7m_deklaracja`, nie od wołającego."""
@@ -1626,7 +1638,10 @@ def podglad_v7m_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okre
             f"(„Generuj JPK_V7M” na ekranie VAT i JPK albo `jpk v7m --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
-    podglad = podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
+    try:
+        podglad = podglad_v7m_z_pliku(Path(wiersz["sciezka_xml"]))
+    except OSError as blad:
+        raise _odmowa_braku_pliku("JPK_V7M", okres, wiersz["sciezka_xml"]) from blad
     # Próg 95 % z art. 108c ust. 2 dotyczy każdej deklaracji, nie tylko zwrotu, więc udział idzie do podglądu zawsze.
     udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
     return replace(podglad, udzial_108c=uslugi_rachunek_vat.opis_udzialu_108c(udzial))
@@ -1659,7 +1674,10 @@ def podglad_v7k_wygenerowanego(cfg: Konfiguracja, conn: sqlite3.Connection, okre
             f"(„Generuj JPK_V7K” na ekranie VAT i JPK albo `jpk v7k --okres {okres}`).",
             kod="jpk.brak_wygenerowanego",
         )
-    podglad = podglad_v7k_z_pliku(Path(wiersz["sciezka_xml"]))
+    try:
+        podglad = podglad_v7k_z_pliku(Path(wiersz["sciezka_xml"]))
+    except OSError as blad:
+        raise _odmowa_braku_pliku("JPK_V7K", okres, wiersz["sciezka_xml"]) from blad
     if not wiersz["z_deklaracja"]:
         # Plik za miesiąc 1 albo 2 kwartału nie niesie deklaracji, więc progu za ten okres nie pokazujemy.
         return podglad

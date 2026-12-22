@@ -304,6 +304,9 @@ def test_blad_nie_wygasa_sam(qtbot):
     qtbot.addWidget(widget)
 
     widget.blad("Błąd.")
+    # Sprawdzenie wprost: `blad` nie uruchamia wygaszacza. Samo czekanie 150 ms nie wykryje,
+    # że ktoś dał mu domyślne `WYGASNIECIE_GOTOWE_MS` (3000 ms), bo wtedy błąd zgasłby po 3 s.
+    assert not widget._wygaszacz.isActive()
     qtbot.wait(150)
 
     assert widget.stan() == powloka.STAN_BLAD
@@ -319,6 +322,7 @@ def test_nowy_komunikat_w_trakcie_odliczania_kasuje_odliczanie_poprzedniego(qtbo
 
     widget.gotowe("A", wygasnij_po_ms=50)
     widget.blad("B")
+    assert not widget._wygaszacz.isActive(), "błąd nie może uruchomić wygaszacza z domyślnym czasem"
     qtbot.wait(200)  # dłużej niż wygaśnięcie „A", które nie ma prawa nadejść
 
     assert widget.stan() == powloka.STAN_BLAD
@@ -1152,6 +1156,22 @@ def test_cta_pustej_ksiegi_przelacza_okno_na_dokumenty(
         "kliknięcie „Przejdź do pierwszego kroku” nie przełączyło okna — "
         "sygnał `krok_wybrany` nie ma odbiorcy w `okno_glowne.py`"
     )
+
+
+def test_panel_szczegolow_pokazuje_dane_z_zewnatrz_jako_zwykly_tekst(qtbot):
+    """Nazwa kontrahenta z KSeF z znacznikami w treści ma być pokazana tak jak w bazie.
+    `text()` zwraca napis niezależnie od formatu, więc sprawdzamy format wartości.
+    Bez `setTextFormat(PlainText)` `QLabel` ma `AutoText`, a ten zgadłby HTML.
+    """
+    from PySide6.QtCore import Qt
+
+    panel = powloka.PanelSzczegolow()
+    qtbot.addWidget(panel)
+    panel.ustaw([("Kontrahent", "ACME <br> 12 34 <span style='x'>")])
+
+    _etykieta, wartosc = panel._wiersze[0]
+    assert wartosc.text() == "ACME <br> 12 34 <span style='x'>"
+    assert wartosc.textFormat() == Qt.TextFormat.PlainText
 
 
 def test_kroki_i_przycisk_pustego_stanu_pulpitu_przelaczaja_okno(

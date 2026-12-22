@@ -279,3 +279,30 @@ def test_odmowa_roku_nie_zostawia_polowy_pieczeci(cfg, conn, kontekst):
         .fetchone()[0]
         == 0
     )
+
+def test_rok_trwa_odmawia_zamkniecia_wedlug_dnia_z_dzis(cfg, conn, kontekst, monkeypatch):
+    """Odmowa za trwający rok czyta dzień z `uslugi.kpir._dzis`, tak jak reszta modułu. Zegar systemowy
+    (`zegar.teraz`) jest tu celowo w 2027 r., więc odmowa przychodzi tylko z `_dzis` ustawionego na
+    22.12.2026. Przed poprawką czytało zegar i test by przeszedł."""
+    from datetime import datetime
+
+    from eliczydlo.bledy import KpirError
+
+    monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date(2026, 12, 22))
+    monkeypatch.setattr(uslugi_kpir.zegar, "teraz", lambda: datetime(2027, 1, 5, 12, 0))
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, ROK, kontekst=kontekst)
+
+    assert blad.value.kod == "kpir.okres_nie_minal"
+    assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is False
+
+def test_miesiac_w_toku_odmawia_bramka_rozliczenia(cfg, conn, kontekst):
+    """Miesiąca w toku pilnuje tylko bramka `rozliczenie.waliduj_gotowosc_miesiaca` (kod
+    `rozliczenie.miesiac_trwa`), nie druga, kpirowa z innym tekstem. Miesiąc 2099-01 jest przyszły dla
+    każdego zegara, więc test nie zależy od daty uruchomienia."""
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
+        uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, "2099-01", kontekst=kontekst)
+
+    assert blad.value.kod == "rozliczenie.miesiac_trwa"
+    assert kpir_zamkniecie.czy_zamkniety(conn, "2099-01") is False
