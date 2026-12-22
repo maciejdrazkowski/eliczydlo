@@ -2200,6 +2200,7 @@ def zadeklaruj_przypadek_offline(
     faktura_id: int,
     offline_przypadek: str | None = None,
     zakonczono: date | None = None,
+    poczatek: date | None = None,
 ) -> uslugi_ksef.ZadeklarowanyPrzypadek:
     """Przypadek trybu offline i data zakończenia przyczyny wystawionej faktury
     (art. 106nha ustawy o VAT): ta sama funkcja co `ksef przypadek` w wierszu
@@ -2210,6 +2211,7 @@ def zadeklaruj_przypadek_offline(
         faktura_id=faktura_id,
         offline_przypadek=offline_przypadek,
         zakonczono=zakonczono,
+        poczatek=poczatek,
         dzisiaj=date.today(),
     )
 

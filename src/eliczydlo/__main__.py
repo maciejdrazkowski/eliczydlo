@@ -420,6 +420,8 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
     print(f"kwarantanna (błąd XSD): {len(wynik.kwarantanna)}")
     print(f"pominięte (już znane): {wynik.juz_znane_pominiete}")
     print(f"konflikt z rejestrem dokumentów (nie wstawiono): {len(wynik.konflikty_rejestru)}")
+    print(f"skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): {len(wynik.skrot_niezgodny)}")
+    print(f"naprawione (zgodny skrót z KSeF): {len(wynik.naprawione)}")
     for ostrzezenie in wynik.ostrzezenia_bezpieczenstwa:
         print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
     for blad in wynik.zbiorcze_bledy:
@@ -432,6 +434,10 @@ def _polecenie_ksef_pull(args: argparse.Namespace) -> int:
             print(f"  KWARANTANNA {nr}")
         for opis in wynik.konflikty_rejestru:
             print(f"  KONFLIKT    {opis}")
+        for nr in wynik.naprawione:
+            print(f"  NAPRAWIONA  {nr}")
+        for opis in wynik.skrot_niezgodny:
+            print(f"  SKRÓT       {opis}")
 
     return 0
 
@@ -6531,12 +6537,22 @@ def _polecenie_ksef_przypadek(args: argparse.Namespace) -> int:
         )
         return 1
     try:
+        poczatek = date.fromisoformat(args.poczatek) if args.poczatek else None
+    except ValueError:
+        conn.close()
+        print(
+            f"BŁĄD: --poczatek {args.poczatek!r} nie jest datą "
+            "w zapisie RRRR-MM-DD."
+        )
+        return 1
+    try:
         wynik = uslugi_ksef.zadeklaruj_przypadek_offline(
             conn,
             kontekst=_kontekst(cfg, "ksef przypadek"),
             faktura_id=args.faktura,
             offline_przypadek=args.awaria,
             zakonczono=zakonczono,
+            poczatek=poczatek,
             dzisiaj=date.today(),
         )
     except KsefError as e:
@@ -16336,6 +16352,16 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "ust. 4), następny dzień roboczy dla niedostępności "
             "(art. 106nh ust. 2). ksef dosylka tej daty nie wymaga, bo "
             "wysyłka przed terminem jest legalna"
+        ),
+    )
+    przypadek_parser.add_argument(
+        "--poczatek",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help=(
+            "tylko z --awaria niedostepnosc: data początku niedostępności KSeF z komunikatu MF. "
+            "Faktura wystawiona przed tą datą nie podlega niedostępności (art. 106nh ust. 1 "
+            "ustawy o VAT), a bez tej daty program nie przyjmuje przejścia na niedostępność"
         ),
     )
     ksef_sub.add_parser(
