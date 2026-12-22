@@ -379,6 +379,12 @@ WARUNEK_PIT36 = f"{_KLUCZ_RODZAJU} = 'PIT36'"
 WARUNEK_PIT28 = f"{_KLUCZ_RODZAJU} = 'PIT28'"
 #: Zeznanie roczne CIT-8: do ewidencji CIT wchodzą zaliczki CIT.
 WARUNEK_CIT8 = f"{_KLUCZ_RODZAJU} = 'CIT8'"
+#: Informacja TPR spółki za okres obrotowy (art. 11t ust. 1 ustawy o CIT), odnotowana jako `TPR`.
+WARUNEK_TPR = f"{_KLUCZ_RODZAJU} = 'TPR'"
+#: Sprawozdanie finansowe: ręczne `Sprawozdanie finansowe` albo e-Sprawozdanie z eksportu ksiąg.
+WARUNEK_SPRAWOZDANIE = (
+    f"{_KLUCZ_RODZAJU} = 'SPRAWOZDANIEFINANSOWE' OR {_KLUCZ_RODZAJU} LIKE 'ESPRAWOZDANIE%'"
+)
 
 
 def zlozono_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> bool:

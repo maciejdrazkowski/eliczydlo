@@ -900,16 +900,21 @@ def _brak_uchwaly(zakonczony: ksiegi_model.OkresObrotowy) -> _BrakTerminu:
 _PREFIKSY_TERMINOW_ZUS = ("ZUS ZUA, umowa nr ", "ZUS ZWUA ")
 
 
+def _polecenie_zlozenia(rodzaj: str, rok: str) -> str:
+    """Polecenie odnotowania złożenia dokumentu, którego program nie wytwarza. `rodzaj` podaje się
+    już w cudzysłowie, jeśli ma spacje. Rok to okres rejestru złożeń (`RRRR`), wymagany dla CIT-8."""
+    return (
+        f"python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj {rodzaj} "
+        f"--okres {rok} --zlozono <data z potwierdzenia>"
+    )
+
+
 def _pozycja_terminu(termin: terminarz_model.Termin, dzisiaj: date) -> PozycjaSkrzynki:
     dni = (termin.data - dzisiaj).days
-    brak_generatora = _DOPISEK_BRAK_GENERATORA in termin.opis
     zgloszenie_zus = termin.opis.startswith(_PREFIKSY_TERMINOW_ZUS)
     tytul, _, dopisek = termin.opis.partition("\n")
-    if brak_generatora:
-        naprawa = (
-            "python -m eliczydlo zlozenia dodaj --kanal inny --rodzaj "
-            f"'{tytul}' --zlozono <data z potwierdzenia>"
-        )
+    if termin.naprawa is not None:
+        naprawa = termin.naprawa
     elif zgloszenie_zus:
         naprawa = "Sprawdź termin w panelu Zgłoszenia ZUS na ekranie Osoby i umowy."
     else:
@@ -1336,8 +1341,8 @@ def _terminy_spolki(
     if brak_zaliczki is not None:
         braki.append(brak_zaliczki)
 
-    przesuwane: list[tuple[date, str]] = []
-    nieprzesuwane: list[tuple[date, str]] = []
+    przesuwane: list[terminarz_model.TerminJednorazowy] = []
+    nieprzesuwane: list[terminarz_model.TerminJednorazowy] = []
     if zaliczka is not None:
         przesuwane.append(zaliczka)
     otwarta_likwidacja = uslugi_likwidacja.stan(conn)
@@ -1387,6 +1392,7 @@ def _terminy_spolki(
         nieprzesuwane.extend(_terminy_pit_przy_zaprzestaniu(conn, koniec))
     przesuwane.extend(_terminy_iwa(conn, dzisiaj))
     nieprzesuwane.extend(_terminy_zawiadomienia_stopy(conn, dzisiaj))
+    nieprzesuwane.extend(_terminy_vat_r(conn))
     przesuwane.extend(_terminy_pit11(conn, koniec))
     przesuwane.extend(_terminy_pit11_na_wniosek(conn))
     przesuwane.extend(_terminy_pit4(conn))
@@ -1401,8 +1407,13 @@ def _terminy_spolki(
 
     tpr_terminy, tpr_bez_okresu = uslugi_tpr.terminy_tpr_spolki(conn, okresy)
     # Informację TPR składa się poza programem, więc pozycja dostaje ten sam dopisek co CIT-8
-    # i naprawę „zlozenia dodaj”, a nie wskazanie ekranu bez TPR.
-    przesuwane.extend((d, f"{opis} {_DOPISEK_BRAK_GENERATORA}") for d, opis in tpr_terminy)
+    # i naprawę „zlozenia dodaj” z rodzajem TPR i okresem. Złożona informacja znika z zestawu.
+    for d, opis, rok in tpr_terminy:
+        if zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_TPR, rok):
+            continue
+        przesuwane.append(
+            (d, f"{opis} {_DOPISEK_BRAK_GENERATORA}", _polecenie_zlozenia("TPR", rok))
+        )
     if tpr_bez_okresu is not None:
         braki.append(_brak_tpr_bez_okresu(tpr_bez_okresu))
 
@@ -1417,20 +1428,26 @@ def _terminy_spolki(
         for o in okresy
         if o.data_do < dzisiaj and (o == zakonczony or _termin_cit8(o.data_do) >= dzisiaj)
     ]:
-        przesuwane.append(
-            (
-                _termin_cit8(zamkniety.data_do),
-                f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
-                f"urzędu skarbowego\n{_DOPISEK_BRAK_GENERATORA}",
+        # Złożenie nieodrzucone za rok okresu zdejmuje termin; naprawa podaje rodzaj i rok wprost.
+        rok = str(zamkniety.data_od.year)
+        if not zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, rok):
+            przesuwane.append(
+                (
+                    _termin_cit8(zamkniety.data_do),
+                    f"CIT-8 za okres obrotowy {zamkniety.nazwa} — złożenie do "
+                    f"urzędu skarbowego\n{_DOPISEK_BRAK_GENERATORA}",
+                    _polecenie_zlozenia("CIT-8", rok),
+                )
             )
-        )
-        nieprzesuwane.append(
-            (
-                _termin_sprawozdania(zamkniety.data_do),
-                f"Sprawozdanie finansowe za okres obrotowy {zamkniety.nazwa} — "
-                f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
+        if not zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_SPRAWOZDANIE, rok):
+            nieprzesuwane.append(
+                (
+                    _termin_sprawozdania(zamkniety.data_do),
+                    f"Sprawozdanie finansowe za okres obrotowy {zamkniety.nazwa} — "
+                    f"sporządzenie i podpisanie\n{_DOPISEK_BRAK_GENERATORA}",
+                    _polecenie_zlozenia("'Sprawozdanie finansowe'", rok),
+                )
             )
-        )
 
     zdarzeniowe_przesuwane, zdarzeniowe_nieprzesuwane, braki_zdarzen = _terminy_zdarzen(
         uslugi_zdarzenia.odczytaj(conn), zakonczony
@@ -1782,6 +1799,11 @@ def _terminy_vat_r(conn: sqlite3.Connection) -> tuple[tuple[date, str], ...]:
         if nowy.status_vat == "czynny" and poprzedni.status_vat != "czynny"
     )
 
+def _kwartalny_bez_kasowej(profil: podatki_profil.ProfilPodatkowy) -> bool:
+    """Profil czynnego podatnika na deklaracjach kwartalnych bez metody kasowej: ten, którego wejście rodzi zawiadomienie."""
+    return profil.status_vat == "czynny" and profil.czestotliwosc_jpk == "kwartalna" and profil.metoda_kasowa is False
+
+
 def _terminy_zawiadomienia_kwartalnego(
     conn: sqlite3.Connection, dzisiaj: date
 ) -> list[terminarz_model.Termin]:
@@ -1790,12 +1812,14 @@ def _terminy_zawiadomienia_kwartalnego(
     kasowej składają kwartalnie bez zawiadomienia (art. 99 ust. 2), a przy braku odpowiedzi
     o metodę termin nie powstaje, bo odmowa właśnie wymaga tej odpowiedzi."""
     wynik: list[terminarz_model.Termin] = []
-    for profil in podatki_profil.lista(conn):
-        if (
-            profil.status_vat != "czynny"
-            or profil.czestotliwosc_jpk != "kwartalna"
-            or profil.metoda_kasowa is not False
-        ):
+    profile = sorted(podatki_profil.lista(conn), key=lambda p: p.obowiazuje_od)
+    poprzedni: podatki_profil.ProfilPodatkowy | None = None
+    for profil in profile:
+        # Zawiadomienie idzie przy WEJŚCIU w kwartalne bez metody kasowej. Zmiana danych w tym samym
+        # rejimie (adres urzędu, forma PIT) nie jest pierwszym kwartałem i nie rodzi terminu.
+        wchodzi = _kwartalny_bez_kasowej(profil) and not (poprzedni is not None and _kwartalny_bez_kasowej(poprzedni))
+        poprzedni = profil
+        if not wchodzi:
             continue
         poczatek = profil.obowiazuje_od
         if poczatek.day != 1 or poczatek.month not in (1, 4, 7, 10):
@@ -1821,6 +1845,7 @@ def terminy_podmiotu(
             [
                 *_terminy_spolki(cfg, conn, dzisiaj)[0],
                 *_terminy_zmian_ksef(dzisiaj),
+                *_terminy_zawiadomienia_kwartalnego(conn, dzisiaj),
                 *najblizsze(
                     dzisiaj,
                     reguly_cykliczne=(),
@@ -1877,6 +1902,7 @@ def terminy_podmiotu(
                     *nieprzesuwane,
                     *_terminy_ppk(conn),
                     *_terminy_vat_r(conn),
+                    *_terminy_zawiadomienia_stopy(conn, dzisiaj),
                     *uslugi_zmiana_danych.terminy(conn),
                     *uslugi_zus.terminy_zgloszen_zus(cfg, conn),
                 ),
@@ -1981,6 +2007,10 @@ def _wplaty_pit_i_ryczaltu(
             continue
         if koniec is not None and okres > f"{koniec.year:04d}-{koniec.month:02d}":
             break
+        # Miesiąc sprzed rozpoczęcia działalności nie ma wpłaty ani braku profilu. Bez tej odmowy profil
+        # z dnia startu (przycięty `dni_okresu`) dokładałby zaliczkę za miesiąc, w którym firmy nie było.
+        if okres < _okres_z_daty(cfg.data_rozpoczecia):
+            continue
         profil = _profil_okresu(cfg, conn, okres)
         if profil is None:
             brak = brak or date(int(okres[:4]), int(okres[5:7]), 1)
@@ -3051,6 +3081,10 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     1.01.2027 r. dawny art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT. Program nie księguje
     korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu."""
     pozycje: list[PozycjaSkrzynki] = []
+    #: Suma płatności poza MPP już wziętych do kosztu, osobno dla każdej faktury.
+    poza_mpp: dict[int, Decimal] = {}
+    #: Faktury, dla których sankcja już wyszła: art. 108a ust. 7 liczy się raz od faktury, nie od płatności.
+    sankcja_wydana: set[int] = set()
     wiersze = conn.execute(
         "SELECT p.id, p.data_waluty, p.kwota, f.numer_faktury, f.data_wystawienia, "
         "f.brutto, f.waluta, f.sciezka_xml, f.id AS faktura_id, f.reprezentacja, p.rachunek_wlasny "
@@ -3086,7 +3120,23 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
             continue
         vat_pln, _brutto_pln = kwoty_pln_zakupu(conn, wiersz["faktura_id"])
         zaplata = abs(Decimal(wiersz["kwota"]))
-        if rejestr_regul.obowiazuje_klucz(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc):
+        brutto = Decimal(wiersz["brutto"])
+        faktura_id = wiersz["faktura_id"]
+        powod_braku_kwoty = _powod_braku_kwoty_waluty(
+            waluta_wyciagu(conn, wiersz["rachunek_wlasny"]), wiersz["waluta"]
+        )
+        # Koszt wyłącza się z wpłat razem co najwyżej do brutto faktury: płatność ponad brutto nie dokłada
+        # części kosztu. Przy różnych walutach płatności i brutto nie ma wspólnej miary, więc limitu nie liczy się
+        # (kwoty i tak nie są podawane, patrz `powod_braku_kwoty`).
+        if powod_braku_kwoty is None:
+            zaplata_koszt = min(zaplata, brutto - poza_mpp.get(faktura_id, Decimal("0")))
+            poza_mpp[faktura_id] = poza_mpp.get(faktura_id, Decimal("0")) + max(zaplata_koszt, Decimal("0"))
+        else:
+            zaplata_koszt = zaplata
+        if faktura_id not in sankcja_wydana and rejestr_regul.obowiazuje_klucz(
+            rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc
+        ):
+            sankcja_wydana.add(faktura_id)
             sankcja = (vat_pln * rejestr_regul.wartosc(rejestr_regul.VAT_ZAPLATA_POZA_MPP_STAWKA, platnosc)).quantize(
                 Decimal("0.01")
             )
@@ -3114,6 +3164,8 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     ),
                 )
             )
+        if zaplata_koszt <= 0:
+            continue
         data_wystawienia = date.fromisoformat(wiersz["data_wystawienia"])
         if (
             rejestr_regul.obowiazuje_klucz(rejestr_regul.MPP_ZAPLATA_POZA_MPP_WYKLUCZA_KOSZT, data_wystawienia)
@@ -3125,11 +3177,7 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                 continue
             koszt_zaksiegowany = _koszt_zaksiegowany_z_faktury(conn, wiersz["faktura_id"])
             miesiac = f"{platnosc.month:02d}.{platnosc.year}"
-            brutto = Decimal(wiersz["brutto"])
-            zaplata_w_brutto = min(zaplata, brutto)
-            powod_braku_kwoty = _powod_braku_kwoty_waluty(
-                waluta_wyciagu(conn, wiersz["rachunek_wlasny"]), wiersz["waluta"]
-            )
+            zaplata_w_brutto = min(zaplata_koszt, brutto)
             # Środek rozpoznaje flaga w rejestrze VAT, a nie zerowy koszt w KPiR: zeruje go też decyzja „to nie środek”.
             srodek = uslugi_kpir.czy_zakup_srodkiem(conn, wiersz["faktura_id"])
             if powod_braku_kwoty is None:
@@ -3214,13 +3262,13 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     )
                 else:
                     waluta = wiersz["waluta"]
-                    czesc = koszt_zaksiegowany * min(zaplata, brutto) / brutto
+                    czesc = koszt_zaksiegowany * min(zaplata_koszt, brutto) / brutto
                     tytul_koszt = (
                         f"Zapłata poza MPP za fakturę {numer}: koszt do zmniejszenia o {formatuj_kwote(czesc)} zł"
                     )
                     opis_kwoty = (
                         f"Koszt zaksięgowany z tej faktury to {formatuj_kwote(koszt_zaksiegowany)} zł, "
-                        f"a zapłata poza MPP to {_kwota_z_waluty(min(zaplata, brutto), waluta)} z "
+                        f"a zapłata poza MPP to {_kwota_z_waluty(min(zaplata_koszt, brutto), waluta)} z "
                         f"{_kwota_z_waluty(brutto, waluta)} brutto, więc wyłączona część kosztu to "
                         f"{formatuj_kwote(czesc)} zł. Koszt nie obejmuje korekt zakupu, które program księguje osobno. "
                         f"Korekta idzie w miesiącu zapłaty {miesiac}. Gdy kosztu nie da się zmniejszyć, zwiększ "
@@ -3393,27 +3441,61 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
     except KeyError:
         return ()
     stan = uslugi_diagnostyka.stan_sekretow(cfg, srodowisko)
-    if not stan.certyfikat_wygasa_tekst:
-        return ()
-    wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
+    pozycje: list[PozycjaSkrzynki] = []
+    if stan.certyfikat_wygasa_tekst:
+        wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
+        pozycje.extend(
+            _pozycja_wygasania_certyfikatu(
+                identyfikator=f"certyfikat-ksef:{stan.certyfikat_srodowisko}",
+                tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) wygasa",
+                zdanie=(
+                    f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
+                    f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
+                ),
+                wygasa=wygasa,
+                dzisiaj=dzisiaj,
+                naprawa="python -m eliczydlo ksef certyfikat-wniosek",
+            )
+        )
+    if stan.offline_wygasa_tekst:
+        # Certyfikat offline podpisuje KOD II. Sam uwierzytelniający go nie pokrywa, bo to inny plik.
+        wygasa = date.fromisoformat(stan.offline_wygasa_tekst)
+        pozycje.extend(
+            _pozycja_wygasania_certyfikatu(
+                identyfikator=f"certyfikat-ksef-offline:{srodowisko}",
+                tytul=f"Certyfikat offline KSeF ({srodowisko}) wygasa",
+                zdanie=(
+                    f"Certyfikat offline środowiska {srodowisko} (KOD II) wygasa {wygasa.isoformat()}; "
+                    "bez ważnego certyfikatu faktury offline nie dostaną poprawnego KOD II. "
+                    "Wniosek złóż przed tym dniem."
+                ),
+                wygasa=wygasa,
+                dzisiaj=dzisiaj,
+                naprawa="python -m eliczydlo ksef certyfikat-wniosek --typ offline",
+            )
+        )
+    return tuple(pozycje)
+
+
+def _pozycja_wygasania_certyfikatu(
+    *, identyfikator: str, tytul: str, zdanie: str, wygasa: date, dzisiaj: date, naprawa: str
+) -> tuple[PozycjaSkrzynki, ...]:
+    """Pozycja o certyfikacie, który wygasa w oknie `DNI_OSTRZEZENIA_CERTYFIKATU_KSEF`; poza oknem brak."""
     dni = (wygasa - dzisiaj).days
     if dni > DNI_OSTRZEZENIA_CERTYFIKATU_KSEF:
         return ()
     return (
         PozycjaSkrzynki(
-            identyfikator=f"certyfikat-ksef:{stan.certyfikat_srodowisko}",
+            identyfikator=identyfikator,
             kategoria="Terminy",
             waga="Wysoki" if dni <= 7 else "Średni",
-            tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) wygasa",
-            zdanie=(
-                f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
-                f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
-            ),
+            tytul=tytul,
+            zdanie=zdanie,
             termin=wygasa,
             termin_tekst=_termin_tekst(wygasa, dzisiaj),
             zrodlo="KSeF",
             cel_nawigacji="Centrum systemu",
-            naprawa="python -m eliczydlo ksef certyfikat-wniosek",
+            naprawa=naprawa,
         ),
     )
 
@@ -4260,8 +4342,10 @@ def _pozycje_zw_po_utracie(
             zrodlo="VAT",
             cel_nawigacji="VAT i JPK",
             naprawa=(
-                "Wystaw faktury korygujące z VAT do wymienionych faktur (art. 106j ust. 1 "
-                "pkt 1 ustawy o VAT). Program nie koryguje faktur automatycznie."
+                "Program nie wystawi korekty z VAT: `faktury koryguj` zmienia tylko netto i zostawia tryb "
+                "zwolniony_113 oraz stawkę „zw” (korekta dziedziczy tryb z korygowanej). Korektę z VAT "
+                "(art. 106j ust. 1 pkt 1 ustawy o VAT) trzeba wystawić poza programem; program tej pozycji "
+                "sam nie zamyka."
             ),
         ),
     )
@@ -4731,12 +4815,12 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
                 kategoria="Do decyzji",
                 waga="Średni",
                 tytul=(
-                    f"Zapłata {f.brutto} zł — rachunek dostawcy "
+                    f"Zapłata {_kwota_z_waluty(f.brutto, f.waluta)} — rachunek dostawcy "
                     "niesprawdzony na białej liście"
                 ),
                 zdanie=(
                     f"Faktura zakupu {f.numer_faktury} ({f.sprzedawca_nazwa}, "
-                    f"NIP {f.sprzedawca_nip}, {f.brutto} zł brutto, z "
+                    f"NIP {f.sprzedawca_nip}, {_kwota_z_waluty(f.brutto, f.waluta)} brutto, z "
                     f"{f.data_wystawienia}) nie ma potwierdzenia rachunku w "
                     "wykazie MF. "
                     f"{ZDANIE_SKUTKU_SPOZA_WYKAZU} "
@@ -4777,7 +4861,7 @@ def _pozycje_zaplat_zakupow(
     for o in uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, dzisiaj):
         wspolne = (
             f"Faktura zakupu {o.numer_faktury} ({o.sprzedawca_nazwa}, "
-            f"NIP {o.sprzedawca_nip}, {o.brutto} zł brutto) jest "
+            f"NIP {o.sprzedawca_nip}, {_kwota_z_waluty(o.brutto, o.waluta)} brutto) jest "
             "nieopłacona, a rachunek z jej dokumentu "
             f"{o.rachunek}"
         )
@@ -4908,7 +4992,7 @@ def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrz
             naprawa=(
                 "python -m eliczydlo kpir srodek-trwaly przyjmij --nazwa <nazwa> --kst <KST> "
                 f"--data <RRRR-MM-DD> --wartosc <wartość z dokumentów, nie mniej niż {z.wartosc:.2f}> "
-                f"--stawka <np. 20%> --faktura-id {z.faktura_zakupu_id}; "
+                f"--stawka <ułamek, np. 0.20> --faktura-id {z.faktura_zakupu_id}; "
                 f"albo, jeśli to nie środek: python -m eliczydlo kpir srodek-trwaly nie-srodek "
                 f"--faktura-id {z.faktura_zakupu_id} --uzasadnienie <powód>"
             ),

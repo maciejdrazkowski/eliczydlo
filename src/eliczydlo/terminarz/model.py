@@ -48,11 +48,15 @@ class Termin:
     weekendu/święta) — to ta data ma znaczenie prawne. `data_ustawowa`
     jest datą sprzed przesunięcia; równa `data`, gdy przesunięcia nie
     było. Pulpit GUI pokazuje `data`, ale `data_ustawowa` zostaje w
-    strukturze, żeby dało się wyjaśnić różnicę bez ponownego liczenia."""
+    strukturze, żeby dało się wyjaśnić różnicę bez ponownego liczenia.
+
+    `naprawa` niesie polecenie odnotowania złożenia, gdy program dokumentu nie wytwarza
+    (CIT-8, TPR, sprawozdanie). Podaje rodzaj i okres wprost, bo z tytułu terminu się ich nie odczyta."""
 
     data: date
     opis: str
     data_ustawowa: date
+    naprawa: str | None = None
 
 
 #: (dzień miesiąca, opis) — ZUS DRA i składka zdrowotna osoby opłacającej
@@ -853,12 +857,17 @@ def pit11_na_wniosek(data_wniosku: date) -> tuple[date, str]:
     )
 
 
+#: Termin jednorazowy: (data ustawowa, opis), a dla terminu, który program dokumentu nie wytwarza,
+#: także (data ustawowa, opis, polecenie naprawy) — patrz `Termin.naprawa`.
+TerminJednorazowy = tuple[date, str] | tuple[date, str, str]
+
+
 def najblizsze(
     od_daty: date,
     *,
     reguly_cykliczne: Sequence[tuple[str, str]] | None = None,
-    terminy_jednorazowe: Sequence[tuple[date, str]] | None = None,
-    terminy_jednorazowe_nieprzesuwane: Sequence[tuple[date, str]] | None = None,
+    terminy_jednorazowe: Sequence[TerminJednorazowy] | None = None,
+    terminy_jednorazowe_nieprzesuwane: Sequence[TerminJednorazowy] | None = None,
 ) -> list[Termin]:
     """Najbliższe terminy liczone od `od_daty` (włącznie): dla każdej
     reguły cyklicznej najbliższe jeszcze nieminione wystąpienie, plus
@@ -892,14 +901,18 @@ def najblizsze(
         ustawowa, efektywna = _nastepne_wystapienie_cykliczne(od_daty, klucz)
         terminy.append(Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
 
-    for ustawowa, opis in terminy_jednorazowe or ():
+    for ustawowa, opis, *reszta in terminy_jednorazowe or ():
         efektywna = przesun_na_dzien_roboczy(ustawowa)
         if efektywna >= od_daty:
-            terminy.append(Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa))
+            terminy.append(
+                Termin(data=efektywna, opis=opis, data_ustawowa=ustawowa, naprawa=reszta[0] if reszta else None)
+            )
 
-    for ustawowa, opis in terminy_jednorazowe_nieprzesuwane or ():
+    for ustawowa, opis, *reszta in terminy_jednorazowe_nieprzesuwane or ():
         if ustawowa >= od_daty:
-            terminy.append(Termin(data=ustawowa, opis=opis, data_ustawowa=ustawowa))
+            terminy.append(
+                Termin(data=ustawowa, opis=opis, data_ustawowa=ustawowa, naprawa=reszta[0] if reszta else None)
+            )
 
     terminy.sort(key=lambda t: t.data)
     return terminy
