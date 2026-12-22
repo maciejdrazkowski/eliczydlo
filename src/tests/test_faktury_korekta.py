@@ -452,6 +452,33 @@ def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
     # Faktura i korekta nie zostały na liście niezaksięgowanych.
     assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
 
+def test_korekta_pozycji_2_zmienia_tylko_pozycje_2_stawki_8_procent():
+    # Ręcznie: FV/2026/2 ma dwie pozycje. Poz. 1: 1000,00 zł netto, 23 % (VAT 230,00 zł). Poz. 2: 500,00 zł netto,
+    # 8 % (VAT 40,00 zł). Korekta TypKorekty=2 obniża tylko poz. 2 do 400,00 zł netto: −0,00 na poz. 1, −100,00 zł
+    # netto na poz. 2 i −8,00 zł VAT (8 % z 100,00). W stanie po korekcie poz. 1 zostaje 1000,00 zł przy 23 %,
+    # a poz. 2 ma 400,00 zł netto przy 8 % (VAT 32,00 zł). Test pada, gdy korekta wyliczy lp inaczej.
+    dwie_pozycje = (
+        PozycjaFaktury(nazwa="Dokumentacja", ilosc=Decimal("1"), jm="usł.", cena_netto=Decimal("1000.00"),
+                       stawka_vat="23"),
+        PozycjaFaktury(nazwa="Szkolenie", ilosc=Decimal("1"), jm="usł.", cena_netto=Decimal("500.00"),
+                       stawka_vat="8"),
+    )
+    korygowana = replace(
+        _fv("FV/2026/2", nabywca=_POWIAZANY, netto="1000.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+        pozycje=dwie_pozycje,
+    )
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        korygowana, nr_ksef_korygowanej=_KSEF_FV2, nowe_netto={2: Decimal("400.00")}, przyczyna=_PRZYCZYNA,
+        typ_korekty=2, data_wystawienia=date(2026, 10, 19), termin_platnosci=None,
+    )
+    korekta = zbuduj("FK/2026/1")
+    assert len(korekta.pozycje) == 2  # jedna zmieniona pozycja = wiersz przed i wiersz po
+
+    po = faktury_korekta.stan_po_korekcie(korygowana, korekta, (2,))
+    assert [p.wartosc_netto for p in po.pozycje] == [Decimal("1000.00"), Decimal("400.00")]
+    assert [p.stawka_vat for p in po.pozycje] == ["23", "8"]
+
+
 def test_korekta_typ_2_w_innym_miesiacu_ksieguje_sie_w_miesiacu_korekty(cfg, conn):
     """Ręcznie: FV/2026/1 z 10.09.2026 na 600,00 zł netto (VAT 138,00). Korekta TypKorekty=2 z 19.10.2026
     obniża ją do 500,00 zł netto (VAT 115,00): różnica -100,00 zł netto i -23,00 zł VAT (23 %).
