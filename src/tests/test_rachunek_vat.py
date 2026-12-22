@@ -1037,3 +1037,49 @@ def test_obnizenie_wchodzi_do_zestawienia_ile_odlozyc(conn_czynny, cfg, kontekst
 
     dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn_czynny, 2027, dzisiaj=date(2027, 3, 25))
     assert dane.wiersze[0].nalezne.kwota == Decimal("22734")
+
+
+def test_pozycja_skrzynki_108c_nie_powstaje_przy_udziale_100_procent_i_zaleglym_vat(conn_czynny, cfg):
+    # Sprzedaż 2000 zł netto, VAT 460 zł; zakup 1000 zł netto, VAT 230 zł zapłacony w MPP. Udział MPP 230 z 230 zł
+    # naliczonego to 100,00 %, więc próg 95 % jest spełniony i pozycji nie ma. Zaległość 230 zł po terminie istnieje
+    # (asercja niżej), więc brak pozycji wynika z progu, a nie z braku zaległości.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=1)
+
+    zalegle = [
+        z
+        for z in uslugi_zaleglosci.zaleglosci(cfg, conn_czynny, dzisiaj=date(2027, 3, 10)).pozycje
+        if z.okres == "2027-01" and z.czego_brak == "wpłata"
+    ]
+    assert len(zalegle) == 1
+
+    po_terminie = skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2027, 3, 10))
+    assert not [p for p in po_terminie if p.identyfikator == "rachunek-vat-108c:2027-01"]
+
+
+def test_pozycja_skrzynki_108c_nie_powstaje_gdy_vat_zaplacony_mimo_udzialu_0_procent(conn_czynny, cfg):
+    # Sprzedaż 2000 zł netto, VAT 460 zł; zakup 1000 zł netto, VAT 230 zł zwykłym przelewem: udział MPP 0,00 %.
+    # VAT za 01.2027 zapłacono jednak 230 zł 20.02.2027, przed terminem 25.02.2027. Zaległości nie ma, więc okres
+    # nie wchodzi do skrzynki, mimo udziału poniżej 95 %.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    wplaty.zapisz(
+        conn_czynny,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2027, 2, 20),
+        okres="2027-01",
+        kwota=Decimal("230"),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+    po_terminie = skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2027, 3, 10))
+    assert not [p for p in po_terminie if p.identyfikator == "rachunek-vat-108c:2027-01"]
