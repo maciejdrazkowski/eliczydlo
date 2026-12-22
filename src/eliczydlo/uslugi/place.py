@@ -3228,6 +3228,13 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
             "zasiłku. Zasiłek z kwotą wpisuje się przed pozycją, bo jego kwota wchodzi do zaliczki PIT.",
             kod="place.nieobecnosci",
         )
+    okres_zlozony = _zlozona_dra_niosaca(conn, miesiac_naleznosci)
+    if okres_zlozony is not None:
+        raise NieprawidloweDaneError(
+            f"DRA za {okres_zlozony} jest już złożona (rejestr złożeń) i niesie zasiłki za {miesiac_naleznosci}. "
+            "Nowy zasiłek nie trafi do złożonej deklaracji, a program nie składa korekty sam. Odmowa, bez zapisu.",
+            kod="place.zasilek",
+        )
     with operacja(conn, kontekst), transakcja(conn):
         id_nowy = place_zasilek_zus.wstaw(
             conn,
@@ -3287,6 +3294,9 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 "czas_pracy_podstawy": czas_pracy_tekst if platnik_wyplaca else None,
             },
         )
+    # Plik DRA z tym miesiącem na dysku nie zawiera już pełnych sum: oznaczamy go tak jak przy usunięciu zasiłku.
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac_naleznosci)):
+        oznacz_plik_nieaktualny(uslugi_zus.sciezka_pliku_platnika(cfg, okres), nadpisz_poprzedni=False)
     return id_nowy
 
 
@@ -3658,16 +3668,24 @@ def _okresy_dra_niosace_zasilek(conn: sqlite3.Connection, miesiac: str) -> set[s
     return okresy
 
 
+def _zlozona_dra_niosaca(conn: sqlite3.Connection, miesiac: str) -> str | None:
+    """Okres DRA, która niesie zasiłki za `miesiac` i jest już złożona w rejestrze złożeń, albo None."""
+    for okres in sorted(_okresy_dra_niosace_zasilek(conn, miesiac)):
+        if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
+            return okres
+    return None
+
+
 def _powod_usuniecia_zasilku(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
     """Pusty napis, gdy zasiłek wolno usunąć; inaczej powód odmowy. Złożona DRA, która niesie
     zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej sumy po złożeniu."""
-    for okres in sorted(_okresy_dra_niosace_zasilek(conn, zasilek.miesiac_naleznosci)):
-        if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=okres):
-            return (
-                f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
-                f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
-            )
-    return ""
+    okres = _zlozona_dra_niosaca(conn, zasilek.miesiac_naleznosci)
+    if okres is None:
+        return ""
+    return (
+        f"DRA za {okres} jest już złożona (rejestr złożeń) i niesie zasiłek za "
+        f"{zasilek.miesiac_naleznosci}. Złożona deklaracja zostaje bez zmian."
+    )
 
 
 def _powod_usuniecia_nieobecnosci_listy(
