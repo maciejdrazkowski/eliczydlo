@@ -358,14 +358,14 @@ def zloz_zawiadomienie(
     podatki_estonski.sprawdz_termin_zawiadomienia(okres_od, data_zlozenia)
 
     odpowiedzi = oswiadczenia(conn, okres_od=okres_od)
-    brak = [o.kod for o in podatki_estonski.OSWIADCZENIA if o.kod not in odpowiedzi]
+    brak = [o.kod for o in podatki_estonski.oswiadczenia_dla_statusu(status_stawki) if o.kod not in odpowiedzi]
     if brak:
         raise PodatkiError(
             "Brak oświadczenia o warunkach wejścia: " + ", ".join(brak) + ". Program nie zgaduje warunku: "
             "wpisz odpowiedź (`estonski oswiadczenia`).",
             kod="podatki.estonski_brak_oswiadczenia",
         )
-    nie = podatki_estonski.niespelnione(odpowiedzi)
+    nie = podatki_estonski.niespelnione(odpowiedzi, status_stawki)
     if nie:
         opisy = "; ".join(f"{o.kod} ({o.podstawa})" for o in nie)
         raise PodatkiError(

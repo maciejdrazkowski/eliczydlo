@@ -165,6 +165,40 @@ def test_niespelniony_warunek_odmawia_i_nic_nie_zapisuje(conn):
     assert uslugi_cit.profil_lub_brak(conn, na_dzien=date(2026, 6, 1)).status_podatnika == "pozostaly"
 
 
+def test_rozpoczynajacy_z_nie_przy_zatrudnieniu_wchodzi_w_ryczalt(conn):
+    # Art. 28j ust. 2 pkt 2: warunek zatrudnienia nie dotyczy roku rozpoczęcia. Przed poprawką odpowiedź „nie”
+    # odmawiała ZAW-RD.
+    odpowiedzi = dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False)
+
+    zaw = _zawiadomienie(conn, odpowiedzi=odpowiedzi, stawka="rozpoczynajacy")
+
+    assert zaw.okres_od == _OKRES
+    assert uslugi_estonski.status_roku(conn, 2026) == "rozpoczynajacy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 1
+    assert uslugi_estonski.oswiadczenia(conn, okres_od=_OKRES)["zatrudnienie_lub_wydatki"] is False
+
+
+def test_rozpoczynajacy_nadal_odmawia_przy_innym_niespelnionym_warunku(conn):
+    odpowiedzi = dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False, brak_sprawozdan_msr=False)
+
+    with pytest.raises(PodatkiError) as blad:
+        _zawiadomienie(conn, odpowiedzi=odpowiedzi, stawka="rozpoczynajacy")
+
+    assert blad.value.kod == "podatki.estonski_warunek"
+    assert "brak_sprawozdan_msr" in str(blad.value)
+    assert "zatrudnienie_lub_wydatki" not in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
+
+
+def test_maly_z_nie_przy_zatrudnieniu_nadal_odmawia(conn):
+    # Mały podatnik odpowiada na warunek w wariancie z ust. 3 (1 osoba), więc „nie” zostaje odmową.
+    with pytest.raises(PodatkiError) as blad:
+        _zawiadomienie(conn, odpowiedzi=dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False), stawka="maly")
+
+    assert blad.value.kod == "podatki.estonski_warunek"
+    assert "zatrudnienie_lub_wydatki" in str(blad.value)
+
+
 def test_brak_oswiadczenia_odmawia_zamiast_zgadywac_warunku(conn):
     odpowiedzi = {k: v for k, v in _WSZYSTKIE_TAK.items() if k != "brak_sprawozdan_msr"}
 
