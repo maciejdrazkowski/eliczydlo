@@ -2809,6 +2809,15 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
                 )
                 print(f"Odliczenie straty z {args.rok_powstania} za {args.rok} usunięte.")
                 return 0
+            if args.cit8_strata_polecenie == "usun":
+                polecenia.usun_strate_cit8(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, "cit8 strata usun"),
+                    rok_powstania=args.rok_powstania,
+                )
+                print(f"Strata z {args.rok_powstania} usunięta.")
+                return 0
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -17131,6 +17140,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     cit8_strata_usun.add_argument("--rok-powstania", type=int, required=True)
     cit8_strata_usun.add_argument("--rok", type=int, required=True)
+    cit8_strata_usun_strate = cit8_strata_sub.add_parser(
+        "usun", help="usuwa stratę CIT bez odliczeń (zły rok albo kwota); strata z odliczeniami najpierw traci odliczenia"
+    )
+    cit8_strata_usun_strate.add_argument("--rok-powstania", type=int, required=True)
 
     vat_spolki_parser = subparsers.add_parser(
         "vat-spolki",

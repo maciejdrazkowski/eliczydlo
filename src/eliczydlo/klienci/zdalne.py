@@ -352,6 +352,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zaplac_fakture_rr",
     "odlicz_strate_cit8",
     "usun_odliczenie_straty_cit8",
+    "usun_strate_cit8",
     "odpowiedz_cit8",
     "ustaw_dzialalnosc_art38ae_cit",
     "zapisz_dokument_wewnetrzny",
@@ -740,6 +741,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "wyslij_podsumowanie_email",
         "usun_odliczenie_straty",
         "usun_odliczenie_straty_cit8",
+        "usun_strate_cit8",
         "usun_strate",
         # Anulowanie WEW zostaje w rejestrze i wychodzi z JPK, a cofnięcia nie ma.
         "anuluj_dokument_wewnetrzny",

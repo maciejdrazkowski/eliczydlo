@@ -373,6 +373,16 @@ def sprawdz_przed_numerem(
     sam warunek `odmow_gdy_otwarta` sprawdza `wystaw` w transakcji, po
     rezerwacji numeru, bo między tę odmową a rezerwacją mógł ktoś zapisać
     próbę."""
+    # Faktury przed programem nie mają numeru, który program zna, a numeruje od 1: wystawienie
+    # powtórzyłoby ich numery w KSeF, więc odmowa idzie przed rezerwacją numeru.
+    if cfg.dane_surowe.get("dzialalnosc", {}).get("pierwsza_sprzedaz_wystawiona") is True:
+        raise FakturyError(
+            "config.toml [dzialalnosc] pierwsza_sprzedaz_wystawiona = true: faktury sprzedaży wystawiono już "
+            "przed programem, a program nie zna ich ostatniego numeru i numeruje od 1. "
+            "CO ZROBIĆ: wystawianie jest wstrzymane, dopóki program nie obsłuży numeracji z poprzedniego programu "
+            "(patrz src/eliczydlo/faktury/README.md).",
+            kod="faktury.numeracja_przed_programem",
+        )
     stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
     if tryb != "offline":
         _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko or cfg.ksef_srodowisko_domyslne)

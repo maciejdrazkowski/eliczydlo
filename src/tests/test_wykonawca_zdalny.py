@@ -502,6 +502,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "rozstrzygnij_probe_ksef_recznie",
         "usun_odliczenie_straty",
         "usun_odliczenie_straty_cit8",
+        "usun_strate_cit8",
         "usun_strate",
         "usun_raport_kasy",
         "zasiej_plan_kont",
