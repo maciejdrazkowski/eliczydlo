@@ -358,7 +358,9 @@ def _wymagaj_metody_kasowej_jpk(
     if metoda is True:
         # Metoda kasowa: JPK wychodzi z zapłat, o ile profil jest kwartalny i podatnik mały.
         try:
-            podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dni[0], jpk=nazwa)
+            podatki_vat_kasowy.wymagaj_metody_kasowej(
+                conn, dzien=dni[0], jpk=nazwa, od_dzialalnosci=cfg.data_rozpoczecia
+            )
         except PodatkiError as blad:
             raise VatJpkError(
                 f"JPK_{nazwa} za {okres} nie powstaje. {blad}",

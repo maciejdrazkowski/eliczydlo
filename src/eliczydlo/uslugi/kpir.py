@@ -224,6 +224,8 @@ class WynikZaksiegowaniaZakupu:
     #: api-test) — wtedy `rejestr_vat_id` i `eksport` też puste, bo
     #: żadna mutacja się nie wydarzyła.
     wpis_id: int | None
+    #: Id zaksięgowanej faktury zakupu. Napis o środku trwałym odsyła nim do `srodek-trwaly przyjmij`.
+    faktura_zakupu_id: int
     rejestr_vat_id: int | None
     eksport: list[Path]
     #: Koszt w KPiR (kol. 12–15); zero dla środka powyżej progu.
@@ -700,6 +702,7 @@ def zaksieguj_zakup_i_eksportuj(
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(
                     wpis_id=None,
+                    faktura_zakupu_id=faktura_zakupu_id,
                     rejestr_vat_id=None,
                     eksport=[],
                     koszt_w_kpir=None,
@@ -743,6 +746,7 @@ def zaksieguj_zakup_i_eksportuj(
         )
         return WynikZaksiegowaniaZakupu(
             wpis_id=ksiegowanie.wpis_id,
+            faktura_zakupu_id=faktura_zakupu_id,
             rejestr_vat_id=rv_id,
             eksport=eksport,
             propozycja_reguly=propozycja,
