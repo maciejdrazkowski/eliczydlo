@@ -4310,3 +4310,33 @@ def test_rozdzielona_wplata_z_rachunku_eur_odmawia_kazdego_przydzialu(
     assert all("w walucie obcej (EUR)" in p.powod for p in wynik.pominiete)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 2
     assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 0
+
+
+def test_faktura_w_eur_z_rachunku_eur_nie_idzie_do_domkniecia_jako_zlote(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura sprzedaży w EUR (1230,00 EUR) zapłacona z rachunku w EUR. Bank przypisuje w tej samej walucie, a odmawia
+    tylko faktury w złotych z rachunku w obcej walucie (`bank.waluta_nie_zgadza`), więc taka pozycja dociera do domknięcia.
+    Rozrachunek tej faktury jest w złotych po kursie z dnia wystawienia. Bez poprawki domknięcie zdjęłoby z niego
+    1230,00 zł na podstawie kwoty w euro. Oczekiwane: pozycja pominięta z powodem, bez nowego dekretu.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    _rachunek_w_kartotece(conn, iban=_IBAN_EUR_TESTOWY, waluta="EUR")
+    pozycja_id = _pozycja_z_rachunku(
+        conn, iban=_IBAN_EUR_TESTOWY, kwota="1230.00", hash_pozycji="hash-eur-faktura", faktura_sprzedazy_id=faktura_id
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+
+    assert wynik.domkniete == ()
+    assert [p.pozycja_id for p in wynik.pominiete] == [pozycja_id]
+    assert "w walucie obcej (EUR)" in wynik.pominiete[0].powod
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert [p.pozycja_id for p in ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(conn)] == [pozycja_id]
