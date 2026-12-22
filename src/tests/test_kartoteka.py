@@ -2243,3 +2243,23 @@ def test_siodmy_czlon_rodzaju_przyjmuja_szablon_i_zaliczka_w_wierszu_polecen():
     assert pozycja.zalacznik_15 is True
     assert pozycja.towar_zal15 is False
     assert pozycja.wartosc_netto == Decimal("200.00")
+
+
+def test_plan_podobnej_niesie_rodzaj_zal15_z_pozycji_zrodla():
+    """Plan z faktury (`faktury podobna`) przepisuje rodzaj towar/usługa z pozycji źródła; brak rodzaju zostaje
+    „nie podano”. Bez poprawki wiersz planu nie ma klucza `towar_zal15`, a rodzaj z faktury źródłowej przepada."""
+    pozycje = (
+        PozycjaFaktury(
+            nazwa="Stal", ilosc=Decimal("2"), jm="t", cena_netto=Decimal("30000.00"), stawka_vat="23",
+            zalacznik_15=True, towar_zal15=True,
+        ),
+        PozycjaFaktury(
+            nazwa="Montaż", ilosc=Decimal("1"), jm="usł", cena_netto=Decimal("500.00"), stawka_vat="23",
+            zalacznik_15=True,
+        ),
+    )
+
+    wiersze = uslugi_kartoteka._wiersze_planu_z_pozycji(pozycje)
+
+    assert [w["towar_zal15"] for w in wiersze] == ["towar", None]
+    assert [w["zalacznik_15"] for w in wiersze] == [True, True]

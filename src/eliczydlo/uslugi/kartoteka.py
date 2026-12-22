@@ -29,7 +29,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
-from eliczydlo.faktury.model import DaneFaktury
+from eliczydlo.faktury.model import DaneFaktury, PozycjaFaktury
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -191,6 +191,23 @@ def suma_planu(
 # ---------------------------------------------------------------------
 
 
+def _wiersze_planu_z_pozycji(pozycje: tuple[PozycjaFaktury, ...]) -> list[dict[str, object]]:
+    """Pozycje faktury źródłowej jako wiersze planu w kształcie formularza. Rodzaj towar/usługa z załącznika
+    nr 15 idzie razem z pozycją, bo bramka V7K liczy próg z towarów; `None` zostaje „nie podano”."""
+    return [
+        {
+            "nazwa": p.nazwa,
+            "ilosc": str(p.ilosc),
+            "jm": p.jm,
+            "cena_netto": str(p.cena_netto),
+            "stawka_vat": p.stawka_vat,
+            "zalacznik_15": p.zalacznik_15,
+            "towar_zal15": None if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
+        }
+        for p in pozycje
+    ]
+
+
 def _plan_z_danych(
     dane: DaneFaktury,
     *,
@@ -341,17 +358,7 @@ def plan_podobnej(
                 termin=None,
                 nabywca_nip=dane.nabywca.nip,
                 pola=pola,
-                pozycje=[
-                    {
-                        "nazwa": p.nazwa,
-                        "ilosc": str(p.ilosc),
-                        "jm": p.jm,
-                        "cena_netto": str(p.cena_netto),
-                        "stawka_vat": p.stawka_vat,
-                        "zalacznik_15": p.zalacznik_15,
-                    }
-                    for p in dane.pozycje
-                ],
+                pozycje=_wiersze_planu_z_pozycji(dane.pozycje),
                 termin_platnosci_dni=termin_dni,
                 gtu=gtu_zapis,
                 tp=tp,
