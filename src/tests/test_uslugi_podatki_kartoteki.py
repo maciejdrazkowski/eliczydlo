@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
@@ -460,3 +461,40 @@ def test_zaplanuj_zmiane_profilu_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tm
     assert len(wynik.ostrzezenia) == 1
     assert "0202" in wynik.ostrzezenia[0]
     assert "URZĄD SKARBOWY W BOLESŁAWCU" in wynik.ostrzezenia[0]
+
+
+def test_popraw_profil_zapisuje_stan_przed_i_po_w_dzienniku(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+    pid = conn.execute("SELECT id FROM profil_podatkowy").fetchone()[0]
+
+    wynik = uslugi_podatki.popraw_profil(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        profil_id=pid,
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Test",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    assert wynik.profil_id == pid
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'profil_podatkowy_poprawiony'"
+    ).fetchone()
+    assert (json.loads(przed)["forma_opodatkowania"], json.loads(po)["forma_opodatkowania"]) == ("liniowy", "skala")
+    assert json.loads(po)["obowiazuje_od"] == json.loads(przed)["obowiazuje_od"] == "2026-01-01"

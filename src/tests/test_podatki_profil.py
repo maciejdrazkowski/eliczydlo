@@ -13,6 +13,7 @@ import pytest
 
 from eliczydlo.core import db
 from eliczydlo.podatki import profil
+from eliczydlo.zlozenia import model as zlozenia_model
 
 
 @pytest.fixture
@@ -141,3 +142,71 @@ def test_lista_malejaco_po_dacie_poczatku(tmp_path, conn):
 
     wynik = profil.lista(conn)
     assert [p.obowiazuje_od.year for p in wynik] == [2026, 2025, 2024]
+
+
+# --- korekta błędnie wpisanego profilu w miejscu (popraw) ---
+#: Wartości dla korekty, które nie zmieniają ani okresu, ani metody kasowej.
+_KOREKTA = dict(
+    status_vat="czynny",
+    czestotliwosc_jpk="miesieczna",
+    kod_urzedu_skarbowego="1435",
+    nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+    adres_urzedu="ul. Marszałkowska 100/102",
+)
+
+
+def test_popraw_zmienia_forme_w_miejscu_bez_nowego_wiersza(conn):
+    pid = _zapisz(conn, forma_opodatkowania="liniowy")
+
+    przed, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="skala", **_KOREKTA)
+
+    assert (przed.forma_opodatkowania, po.forma_opodatkowania) == ("liniowy", "skala")
+    assert po.id == pid
+    assert (po.obowiazuje_od, po.obowiazuje_do) == (date(2026, 1, 1), None)
+    assert len(profil.lista(conn)) == 1
+    assert profil.obowiazujacy(conn, date(2026, 6, 1)).forma_opodatkowania == "skala"
+
+
+def test_popraw_odmawia_gdy_za_miesiac_okresu_zlozono_jpk(conn):
+    pid = _zapisz(conn, forma_opodatkowania="liniowy")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="przyjete", okres="2026-03"
+    )
+
+    with pytest.raises(PodatkiError, match="JPK_V7M za 2026-03"):
+        profil.popraw(conn, profil_id=pid, forma_opodatkowania="skala", **_KOREKTA)
+    assert profil.lista(conn)[0].forma_opodatkowania == "liniowy"
+
+
+def test_popraw_nie_liczy_odrzuconego_ani_zlozenia_sprzed_profilu(conn):
+    # Kontrola: JPK za grudzień 2025 jest sprzed profilu od 2026-01-01, a za marzec 2026 odrzucony.
+    pid = _zapisz(conn, forma_opodatkowania="liniowy")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-01-25", status="przyjete", okres="2025-12"
+    )
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2026-04-25", status="odrzucone", okres="2026-03"
+    )
+
+    _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="skala", **_KOREKTA)
+
+    assert po.forma_opodatkowania == "skala"
+
+
+def test_popraw_odmawia_gdy_zlozono_zeznanie_roczne_za_rok_okresu(conn):
+    pid = _zapisz(conn, forma_opodatkowania="liniowy")
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="PIT-36L", zlozono="2027-04-30", status="przyjete", okres="2026"
+    )
+
+    with pytest.raises(PodatkiError, match="PIT-36L za 2026"):
+        profil.popraw(conn, profil_id=pid, forma_opodatkowania="skala", **_KOREKTA)
+
+
+def test_popraw_pilnuje_metody_kasowej_przy_zmianie_czestotliwosci(conn):
+    # Kwartalny JPK z metodą kasową „tak”: zmiana na miesięczny to sprzeczność, więc odmowa.
+    pid = _zapisz(conn, czestotliwosc_jpk="kwartalna", metoda_kasowa=True)
+
+    with pytest.raises(NieprawidloweDaneError, match="wymaga rozliczania kwartalnego"):
+        profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", **{**_KOREKTA, "czestotliwosc_jpk": "miesieczna"})
+    assert profil.lista(conn)[0].czestotliwosc_jpk == "kwartalna"

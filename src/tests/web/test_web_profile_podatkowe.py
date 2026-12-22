@@ -674,3 +674,21 @@ def test_wybor_profilu_do_metody_kasowej_nie_zaznacza_najnowszego(klient, konto,
         assert "Zaplanowano zmianę profilu" in odp.text
     strona = klient.get("/profile-podatkowe").text
     assert strona.count('value="" selected>— wybierz profil —</option>') == 2
+
+
+@pokrywa_mutacje("popraw_profil_podatkowy")
+def test_popraw_zmienia_profil_w_miejscu_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia):
+    _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    (pid,) = wiersze(ustawienia, "SELECT id FROM profil_podatkowy")[0]
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/profile-podatkowe/popraw",
+        token=TOKEN + "p",
+        profil_id=str(pid),
+        forma_opodatkowania="skala",
+    )
+    assert odp.status_code == 200 and "Poprawiono profil nr" in odp.text
+    # Jeden wiersz, ten sam okres (od 2026-01-01, otwarty), zmieniona tylko forma.
+    assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "skala")]
+    assert liczba_dziennika(ustawienia, "profil_podatkowy_poprawiony") == 1

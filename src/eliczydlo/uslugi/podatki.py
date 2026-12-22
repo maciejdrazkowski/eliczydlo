@@ -2276,6 +2276,60 @@ def zapisz_profil_podatkowy(
     return WynikZapisuProfilu(profil_id=id_nowy, ostrzezenia=ostrzezenia)
 
 
+
+
+def popraw_profil(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    profil_id: int,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    wplaty_ryczaltu: str | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
+) -> WynikZapisuProfilu:
+    """„Popraw profil” — korekta błędnie wpisanego profilu w miejscu (ten sam nr, ten sam okres).
+    Nie zakłada nowego okresu i nie zmienia wcześniejszych, zamkniętych miesięcy: to zadanie
+    `zaplanuj_zmiane_profilu`. Odmowa, gdy za okres profilu jest już złożony plik (szczegóły w
+    `podatki.profil.popraw`). Dziennik zapisuje stan przed i po."""
+    uslugi_kpir.wymagaj_kpir(cfg)
+    _wymagaj_odpowiedzi_art113(status_vat, wylaczenia_art113)
+    with operacja(conn, kontekst), transakcja(conn):
+        przed, po = podatki_profil.popraw(
+            conn,
+            profil_id=profil_id,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+            nazwa_urzedu=nazwa_urzedu,
+            adres_urzedu=adres_urzedu,
+            nip_urzedu=nip_urzedu,
+            wylaczenia_art113=wylaczenia_art113,
+            wplaty_ryczaltu=wplaty_ryczaltu,
+            zaliczki_sposob=zaliczki_sposob,
+            posrednik_art2pkt25b=posrednik_art2pkt25b,
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="profil_podatkowy_poprawiony",
+            encja="profil_podatkowy",
+            encja_id=profil_id,
+            dane_przed=podatki_profil.pola_do_dziennika(przed),
+            dane_po=podatki_profil.pola_do_dziennika(po),
+        )
+    ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, po.obowiazuje_od)
+    return WynikZapisuProfilu(profil_id=profil_id, ostrzezenia=ostrzezenia)
+
+
 def ustaw_metode_kasowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

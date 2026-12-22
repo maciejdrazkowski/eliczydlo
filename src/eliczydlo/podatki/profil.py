@@ -67,6 +67,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki import urzedy
+from eliczydlo.zlozenia import model as zlozenia_model
 
 FORMY_OPODATKOWANIA: tuple[str, ...] = ("liniowy", "skala", "ryczalt")
 STATUSY_VAT: tuple[str, ...] = ("czynny", "zwolniony", "niezarejestrowany")
@@ -520,6 +521,144 @@ def zaplanuj_zmiane(
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
         )
+
+
+def _wczytaj(conn: sqlite3.Connection, profil_id: int) -> ProfilPodatkowy:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute("SELECT * FROM profil_podatkowy WHERE id = ?", (profil_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma profilu podatkowego nr {profil_id}.", kod="podatki.profil")
+    return _z_wiersza(wiersz)
+
+
+def zlozony_okres_profilu(conn: sqlite3.Connection, profil: ProfilPodatkowy) -> str | None:
+    """Pierwszy złożony plik, który zawiera dane profilu, albo `None`. Chodzi o JPK_V7M i JPK_V7K
+    (okres miesięczny `RRRR-MM` w obrębie okresu profilu) oraz zeznania PIT-36L, PIT-36 i PIT-28
+    (okres roczny `RRRR`): forma, status VAT, częstotliwość JPK i urząd wchodzą do tych plików.
+    Złożenia odrzucone się nie liczą (`zlozenia.model.okresy_zlozone_warunkiem`)."""
+    od_miesiaca = f"{profil.obowiazuje_od:%Y-%m}"
+    do_miesiaca = None if profil.obowiazuje_do is None else f"{profil.obowiazuje_do:%Y-%m}"
+    for warunek, rodzaj in (
+        (zlozenia_model.WARUNEK_JPK, "JPK_V7M"),
+        (zlozenia_model.WARUNEK_JPK_V7K, "JPK_V7K"),
+    ):
+        okresy = zlozenia_model.okresy_zlozone_warunkiem(conn, warunek, od=od_miesiaca, do=do_miesiaca)
+        if okresy:
+            return f"{rodzaj} za {min(okresy)}"
+    od_roku = str(profil.obowiazuje_od.year)
+    do_roku = None if profil.obowiazuje_do is None else str(profil.obowiazuje_do.year)
+    for warunek, rodzaj in (
+        (zlozenia_model.WARUNEK_PIT36L, "PIT-36L"),
+        (zlozenia_model.WARUNEK_PIT36, "PIT-36"),
+        (zlozenia_model.WARUNEK_PIT28, "PIT-28"),
+    ):
+        lata = zlozenia_model.okresy_zlozone_warunkiem(conn, warunek, od=od_roku, do=do_roku)
+        if lata:
+            return f"{rodzaj} za {min(lata)}"
+    return None
+
+
+def popraw(
+    conn: sqlite3.Connection,
+    *,
+    profil_id: int,
+    forma_opodatkowania: str,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    kod_urzedu_skarbowego: str,
+    nazwa_urzedu: str,
+    adres_urzedu: str,
+    nip_urzedu: str | None = None,
+    wylaczenia_art113: tuple[str, ...] | None = None,
+    wplaty_ryczaltu: str | None = None,
+    zaliczki_sposob: str | None = None,
+    posrednik_art2pkt25b: bool | None = None,
+) -> tuple[ProfilPodatkowy, ProfilPodatkowy]:
+    """Korekta błędnie wpisanego profilu W MIEJSCU: ten sam wiersz, ten sam okres obowiązywania.
+    Zwraca (przed, po), żeby wołający wpisał oba stany do dziennika.
+
+    Metody kasowej nie zmienia, bo ma własną odpowiedź (`ustaw_metode_kasowa`), ale sprawdza ją
+    razem z nowymi wartościami: zmiana na miesięczny JPK przy odpowiedzi „tak” jest odmową.
+    Brak wartości w `wplaty_ryczaltu`, `zaliczki_sposob` i `posrednik_art2pkt25b` zostawia zapisaną.
+
+    Odmawia, gdy za okres profilu jest już złożony plik zawierający te dane (`zlozony_okres_profilu`):
+    złożony plik zostaje, a jego liczb program nie przelicza po cichu."""
+    with transakcja(conn):
+        przed = _wczytaj(conn, profil_id)
+        zlozony = zlozony_okres_profilu(conn, przed)
+        if zlozony is not None:
+            raise PodatkiError(
+                f"Profil nr {profil_id} nie może się zmienić: za jego okres jest już złożony {zlozony}. "
+                "Złożony plik zostaje bez zmian, więc poprawka nie przeliczy jego liczb. "
+                "Zmianę od kolejnego okresu wpisz poleceniem `podatki profil zaplanuj-zmiane`.",
+                kod="podatki.profil.okres_zlozony",
+            )
+        wplaty = przed.wplaty_ryczaltu if wplaty_ryczaltu is None else wplaty_ryczaltu
+        zaliczki = przed.zaliczki_sposob if zaliczki_sposob is None else zaliczki_sposob
+        posrednik = przed.posrednik_art2pkt25b if posrednik_art2pkt25b is None else posrednik_art2pkt25b
+        _sprawdz_pola(
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego,
+            nazwa_urzedu=nazwa_urzedu,
+            adres_urzedu=adres_urzedu,
+            metoda_kasowa=przed.metoda_kasowa,
+            wylaczenia_art113=wylaczenia_art113,
+            wplaty_ryczaltu=wplaty,
+            zaliczki_sposob=zaliczki,
+        )
+        _sprawdz_granice_sasiadow(
+            conn,
+            obowiazuje_od=przed.obowiazuje_od,
+            obowiazuje_do=przed.obowiazuje_do,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            metoda_kasowa=przed.metoda_kasowa,
+            wykluczony_id=profil_id,
+        )
+        conn.execute(
+            "UPDATE profil_podatkowy SET forma_opodatkowania = ?, status_vat = ?, czestotliwosc_jpk = ?, "
+            "kod_urzedu_skarbowego = ?, nazwa_urzedu = ?, adres_urzedu = ?, nip_urzedu = ?, "
+            "wylaczenia_art113 = ?, wplaty_ryczaltu = ?, zaliczki_sposob = ?, posrednik_art2pkt25b = ? "
+            "WHERE id = ?",
+            (
+                forma_opodatkowania,
+                status_vat,
+                czestotliwosc_jpk,
+                kod_urzedu_skarbowego.strip(),
+                nazwa_urzedu.strip(),
+                adres_urzedu.strip(),
+                (nip_urzedu or "").strip() or None,
+                None if wylaczenia_art113 is None else ",".join(sorted(set(wylaczenia_art113))),
+                wplaty,
+                zaliczki,
+                None if posrednik is None else int(posrednik),
+                profil_id,
+            ),
+        )
+        po = _wczytaj(conn, profil_id)
+    return przed, po
+
+
+def pola_do_dziennika(profil: ProfilPodatkowy) -> dict[str, object]:
+    """Stan profilu w postaci, którą dziennik zapisuje jako `dane_przed`/`dane_po` (JSON)."""
+    return {
+        "obowiazuje_od": profil.obowiazuje_od.isoformat(),
+        "obowiazuje_do": None if profil.obowiazuje_do is None else profil.obowiazuje_do.isoformat(),
+        "forma_opodatkowania": profil.forma_opodatkowania,
+        "status_vat": profil.status_vat,
+        "czestotliwosc_jpk": profil.czestotliwosc_jpk,
+        "kod_urzedu_skarbowego": profil.kod_urzedu_skarbowego,
+        "nazwa_urzedu": profil.nazwa_urzedu,
+        "adres_urzedu": profil.adres_urzedu,
+        "nip_urzedu": profil.nip_urzedu,
+        "wylaczenia_art113": None if profil.wylaczenia_art113 is None else list(profil.wylaczenia_art113),
+        "metoda_kasowa": profil.metoda_kasowa,
+        "wplaty_ryczaltu": profil.wplaty_ryczaltu,
+        "zaliczki_sposob": profil.zaliczki_sposob,
+        "posrednik_art2pkt25b": profil.posrednik_art2pkt25b,
+    }
 
 
 #: Odmowa przy metodzie kasowej „tak” w profilu miesięcznym: art. 21 ust. 1 i art. 99 ust. 2

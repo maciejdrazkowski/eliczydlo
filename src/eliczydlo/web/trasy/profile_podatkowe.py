@@ -190,6 +190,7 @@ def profile_podatkowe(request: Request) -> Response:
             "wylaczenia_kody": tuple(WYLACZENIA_ART113_UST13.items()),
             "token_dodaj": operacje.nowy_token(),
             "token_zaplanuj": operacje.nowy_token(),
+            "token_popraw": operacje.nowy_token(),
             "zawieszenia": zawieszenia,
             "zawieszenie_minimalne_dni": uslugi_zawieszenie.minimalny_okres_dni(dzisiaj),
             "opcje_zawieszen": opcje_zawieszen,
@@ -481,6 +482,62 @@ def zaplanuj(
         EKRAN,
         operacja="profil_podatkowy_zaplanuj",
         tytul="Zmiana profilu podatkowego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/popraw")
+def popraw(
+    request: Request,
+    token_operacji: str = Form(""),
+    profil_id: int = Form(0),
+    forma_opodatkowania: str = Form(""),
+    status_vat: str = Form(""),
+    czestotliwosc_jpk: str = Form(""),
+    kod_urzedu_skarbowego: str = Form(""),
+    nazwa_urzedu: str = Form(""),
+    adres_urzedu: str = Form(""),
+    nip_urzedu: str = Form(""),
+    wylaczenia_art113: str = Form(""),
+    wplaty_ryczaltu: str = Form(""),
+    zaliczki_sposob: str = Form(""),
+    posrednik: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        uzupelnij(
+            {
+                "profil": str(profil_id) if profil_id else "",
+                "kod urzędu skarbowego": kod_urzedu_skarbowego,
+                "nazwa urzędu": nazwa_urzedu,
+                "adres urzędu": adres_urzedu,
+            }
+        )
+        wynik = polecenia.popraw_profil_podatkowy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: poprawienie profilu podatkowego nr {profil_id}"),
+            profil_id=profil_id,
+            forma_opodatkowania=forma_opodatkowania,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            kod_urzedu_skarbowego=kod_urzedu_skarbowego.strip(),
+            nazwa_urzedu=nazwa_urzedu.strip(),
+            adres_urzedu=adres_urzedu.strip(),
+            nip_urzedu=nip_urzedu.strip() or None,
+            wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
+            wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
+            zaliczki_sposob=zaliczki_sposob.strip() or None,
+            posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+        )
+        return [f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.ostrzezenia]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="profil_podatkowy_poprawiony",
+        tytul="Popraw profil podatkowy",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka, odswiez_sam=True, odmowa_zwalnia_token=True,
