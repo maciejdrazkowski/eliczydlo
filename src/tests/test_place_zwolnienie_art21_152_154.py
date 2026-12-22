@@ -505,3 +505,17 @@ def test_migracja_0343_uzupelnia_tylko_umowy_bez_zmiany_rodzaju(jdg, rejestr_202
     ).fetchone() == ("umowa_o_prace",)
     with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj"):
         uslugi_place._ryczalt_zlecen_miesiecy(conn, 2027)
+
+
+def test_odmowa_bez_rodzaju_w_okresie_nie_dotyczy_wyplat_z_innego_roku(jdg, rejestr_2027):
+    """Uwaga 4. Pozycja bez rodzaju z wypłat 2027 odmawia dla okresu 2027, ale nie dla 2028: IFT za inny okres nie
+    odmawia z powodu cudzej pozycji (`wyplaty_od`/`wyplaty_do` zawężają odmowę)."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    _zaplac_miesiace_2027(cfg, conn, umowa, range(2, 4), "9000")
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+
+    uslugi_place.lista_plac.odmow_bez_rodzaju(conn, wyplaty_od=date(2028, 1, 1), wyplaty_do=date(2028, 12, 31))
+    with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj"):
+        uslugi_place.lista_plac.odmow_bez_rodzaju(conn, wyplaty_od=date(2027, 1, 1), wyplaty_do=date(2027, 12, 31))

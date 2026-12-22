@@ -654,15 +654,24 @@ _SQL_BEZ_RODZAJU = (
 )
 
 
-def odmow_bez_rodzaju(conn: sqlite3.Connection, *, ubezpieczony_id: int | None = None) -> None:
+def odmow_bez_rodzaju(
+    conn: sqlite3.Connection,
+    *,
+    ubezpieczony_id: int | None = None,
+    wyplaty_od: date | None = None,
+    wyplaty_do: date | None = None,
+) -> None:
     """Odmowa, gdy pozycja ZATWIERDZONEJ listy nie ma rodzaju umowy (pozycja sprzed migracji 0343, po zmianie rodzaju
     na karcie). Sumy i deklaracje nie wyprowadzają go z karty, więc nie pominą takiej pozycji po cichu: odmawiają
-    i podają polecenie. `ubezpieczony_id` zawęża odmowę do jednej osoby."""
+    i podają polecenie. `ubezpieczony_id` zawęża odmowę do jednej osoby, `wyplaty_od`/`wyplaty_do` do wypłat z okresu."""
     sql = _SQL_BEZ_RODZAJU
-    parametry: tuple[int, ...] = ()
+    parametry: tuple[object, ...] = ()
     if ubezpieczony_id is not None:
         sql += " AND u.ubezpieczony_id = ?"
-        parametry = (ubezpieczony_id,)
+        parametry += (ubezpieczony_id,)
+    if wyplaty_od is not None and wyplaty_do is not None:
+        sql += " AND l.data_wyplaty BETWEEN ? AND ?"
+        parametry += (wyplaty_od.isoformat(), wyplaty_do.isoformat())
     wiersze = conn.execute(sql + " ORDER BY p.id", parametry).fetchall()
     if wiersze:
         wykaz = ", ".join(f"nr {pozycja} (lista za {miesiac})" for pozycja, miesiac in wiersze)
