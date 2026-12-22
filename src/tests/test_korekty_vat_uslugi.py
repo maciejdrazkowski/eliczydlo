@@ -2032,3 +2032,129 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacu_nie_ma_korekty(conn):
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
+def _wejscie_nabycia(conn, faktura, *, udzial, ewidencja=False, przewoz=False):
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=udzial,
+        ewidencja_przebiegu=ewidencja,
+        przewoz_10_osob=przewoz,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+
+
+def test_pojazd_po_ksiegowaniu_to_odmowa_bez_wiersza(conn):
+    # Udział z pojazdu musi być znany przed księgowaniem, bo od niego zależy koszt w KPiR (art. 86a ust. 1).
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    conn.execute("UPDATE faktura_zakupu SET status_ksiegowania = 'zaksiegowana' WHERE id = ?", (faktura,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wejscie_nabycia(conn, faktura, udzial=50)
+
+    assert blad.value.kod == "korekty.pojazd_po_ksiegowaniu"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_pojazd_juz_w_rejestrze_to_odmowa_bez_wiersza(conn):
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=False)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wejscie_nabycia(conn, faktura, udzial=50)
+
+    assert blad.value.kod == "korekty.pojazd_juz_w_rejestrze"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_zmiana_z_braku_na_pol_na_pol_to_odmowa(conn):
+    # Pojazd 100 % z ewidencją, w lutym zmiana na brak odliczenia, w marcu próba 50 %. Z braku odliczenia nie ma
+    # korekty z art. 90b ust. 1 pkt 1 (ta dotyczy odliczenia pełnego), więc odmowa bez zapisu.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
+    _zmien(conn, faktura, data_zmiany=date(2027, 2, 1), prawo="brak")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2027, 3, 1), prawo="czesciowe", proporcja=Decimal("0.5"))
+
+    assert blad.value.kod == "korekty.pojazd_z_braku"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
+def test_zmiana_pojazdu_z_przewozem_10_osob_na_pol_na_pol_to_odmowa(conn):
+    # Przewoz co najmniej 10 osób (art. 86a ust. 3 pkt 1 lit. b) daje 100 % bez użytku prywatnego, więc zmiana na 50 %
+    # nie daje korekty z art. 90b ust. 1 pkt 1. Odmowa, bez zapisu.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=100, przewoz=True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2027, 3, 1), prawo="czesciowe", proporcja=Decimal("0.5"))
+
+    assert blad.value.kod == "korekty.pojazd_10_osob"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_zmiana_na_pol_na_pol_przy_zwolnieniu_w_roku_to_odmowa(conn):
+    # Sprzedaż zwolniona w 2027 (K_10, 500 zł) wchodzi do proporcji z art. 90 ust. 5, a program tej proporcji dla
+    # pojazdu nie liczy. Pojazd 100 % z ewidencją, zmiana na 50 % w czerwcu: odmowa bez zapisu.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
+    _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
+    faktura_zw = _dodaj_fakture_sprzedazy(conn, pozycje=(("zw", "500.00", "0.00"),), data="2027-03-10")
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="czesciowe", proporcja=Decimal("0.5"))
+
+    assert blad.value.kod == "korekty.pojazd_zwolnienia"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_zmiana_bez_zmiany_prawa_to_odmowa(conn):
+    # Pojazd już w pełnym odliczeniu z ewidencją; zmiana na pełne z tą samą podstawą nie zmienia niczego.
+    faktura = _dodaj_fakture_zakupu(conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20")
+    _wejscie_nabycia(conn, faktura, udzial=100, ewidencja=True)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert blad.value.kod == "korekty.zmiana_bez_zmiany"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_zmiany_pojazdu_nie_po_kolei_to_odmowa(conn):
+    # Zmiana z 15.06.2026 jest już w rejestrze. Zmiana z 1.03.2026 wpisana później to odmowa: zmiany idą w kolejności dat.
+    faktura = _dodaj_fakture_zakupu(conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20")
+    _wejscie_nabycia(conn, faktura, udzial=50)
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 3, 1), prawo="brak")
+
+    assert blad.value.kod == "korekty.zmiana_nie_po_kolei"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
+
+
+def test_zmiana_pojazdu_przed_zakupem_to_odmowa(conn):
+    faktura = _dodaj_fakture_zakupu(conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20")
+    _wejscie_nabycia(conn, faktura, udzial=50)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2024, 12, 31), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert blad.value.kod == "korekty.data_zmiany_przed_zakupem"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def test_zmiana_faktury_nie_bedacej_srodkiem_trwalym_to_odmowa(conn):
+    # Zwykły zakup z prawem pełnym, bez flagi środka trwałego: zmiana przeznaczenia art. 91 ust. 7a go nie dotyczy.
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-02-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=False)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="brak")
+
+    assert blad.value.kod == "korekty.nie_srodek_trwaly"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
