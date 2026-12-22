@@ -6098,6 +6098,24 @@ def _odwroc_nkup_po_wplacie(
     return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy)
 
 
+def _nkup_dra_nieodwrocony(conn: sqlite3.Connection, okres: str) -> tuple[int, int] | None:
+    """(id różnicy, id okresu obrotowego) nkup DRA `okres`, gdy go ujęto i jeszcze nie odwrócono.
+    `None`, gdy nkup nie ma albo jest już odwrócony. Obie funkcje wpłaty czytają nkup tak samo."""
+    nkup = conn.execute(
+        "SELECT r.id, r.okres_id FROM nkup_dra AS n "
+        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
+        (okres,),
+    ).fetchone()
+    if nkup is None:
+        return None
+    roznica_id, okres_id = int(nkup[0]), int(nkup[1])
+    if conn.execute(
+        "SELECT 1 FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
+    ).fetchone() is not None:
+        return None
+    return roznica_id, okres_id
+
+
 def _zdejmij_nkup_zaplaconego_w_terminie(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, data: date
 ) -> str | None:
@@ -6111,20 +6129,19 @@ def _zdejmij_nkup_zaplaconego_w_terminie(
     termin = uslugi_zus.termin_dra(cfg, okres)
     if data > termin:
         return None
-    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
-    if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
-        return None
-    nkup = conn.execute(
-        "SELECT r.id, r.okres_id FROM nkup_dra AS n "
-        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
-        (okres,),
-    ).fetchone()
+    nkup = _nkup_dra_nieodwrocony(conn, okres)
     if nkup is None:
         return None
     roznica_id, okres_id = nkup
-    if conn.execute(
-        "SELECT 1 FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
-    ).fetchone() is not None:
+    try:
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    except NieprawidloweDaneError as blad:
+        # Wpłata przechodzi bez względu na nkup: nie da się policzyć należnych, więc nie wiadomo, czy domyka.
+        return (
+            f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty w terminie, "
+            f"bo nie da się policzyć należnych: {blad}"
+        )
+    if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
         return None
     if ksiegi_zamkniecie.pieczec(conn, okres_id) is not None:
         return (

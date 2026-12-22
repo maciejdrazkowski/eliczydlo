@@ -1568,3 +1568,23 @@ def test_usuniecie_wplaty_domykajacej_wskazuje_tylko_pozniejsza_wplate(spolka_z_
     assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
     assert _odwrocenia_nkup(conn) == []
     assert _roznice_nkup(conn) == 1
+
+
+def test_wplata_w_terminie_przy_roboczej_liscie_przechodzi_gdy_nkup_nie_ujety(spolka):
+    """K1: spółka z roboczą listą za 2026-11 płaci składki w terminie. Należnych nie da się policzyć, bo
+    lista nie jest zatwierdzona, ale nkup nie jest ujęty, więc nie ma czego zdejmować: wpłata przechodzi
+    z wierszem i dekretem. Bez poprawki liczenie należnych przed sprawdzeniem nkup cofało całą wpłatę."""
+    cfg, conn = spolka
+    uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("lista płac"),
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    wynik = _zaplac(cfg, conn, data_tekst="2026-12-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _liczba(conn, "SELECT COUNT(*) FROM wplata") == 1
+    dekret_id = conn.execute("SELECT dekret_id FROM wplata WHERE id = ?", (wynik.wplata_id,)).fetchone()[0]
+    assert dekret_id is not None
+    assert _roznice_nkup(conn) == 0
