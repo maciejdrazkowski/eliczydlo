@@ -852,7 +852,7 @@ def zaksieguj_zakup_i_eksportuj(
     # Korekta, która poprawia błąd rachunkowy albo oczywistą omyłkę (art. 22 ust. 7c PIT): koszt idzie
     # w okresie oryginału, a `miesiac` musi być tym okresem.
     korekta_bledu: bool = False,
-    # Oryginał korekty spoza programu (NrKSeFN albo ujęty przed programem): użytkownik potwierdza, że koszt był ujêty w KPiR.
+    # Oryginał korekty spoza programu (NrKSeFN albo ujęty przed programem): użytkownik potwierdza, że koszt był ujęty w KPiR.
     oryginal_spoza_programu: bool = False,
 ) -> WynikZaksiegowaniaZakupu:
     # Koszt w księdze i podatek naliczony w rejestrze VAT muszą powstać
