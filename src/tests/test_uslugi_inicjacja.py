@@ -34,6 +34,7 @@ from eliczydlo.uslugi import rejestr_podmiotow, wejscie
 
 NIP_NOWY = "1132988888"
 NIP_OBCY = "1122003017"
+NIP_CYWILNEJ = "2110000002"
 DATA_STARTU = date(2026, 9, 1)
 
 
@@ -1067,10 +1068,14 @@ def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
     assert len(granica_jdg) == 1
     assert granica_jdg[0] != granica_spolki[0]
 
+    # Jeden NIP to jedna baza (procedura startu odmawia drugiego podmiotu pod tym
+    # samym NIP-em), więc spółka cywilna dostaje własny numer.
     cywilna = _zaloz(
         tmp_path,
         rejestr,
         katalog=tmp_path / "podmioty" / "cywilna",
+        nip=NIP_CYWILNEJ,
+        kontekst=_koperta(NIP_CYWILNEJ),
         nazwa="Spółka Cywilna Alfa",
         forma_prawna="sp_cywilna",
     )
