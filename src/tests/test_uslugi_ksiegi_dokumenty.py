@@ -3092,6 +3092,32 @@ def test_decyzja_nie_rozlicza_razem_z_zaliczka_odmawia(
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 1
 
 
+def test_reczny_dekret_korekty_odmawia_zamiast_sprzedazy_na_pelne_kwoty(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Korekta (seria FK) niesie storno pierwotnej. Ręczne „Zadekretuj” nie odtwarza storna, więc zamiast sprzedaży
+    krajowej na pełne kwoty korekty odmawia kodem ksiegi.korekta_bez_storna_w_torze i nic nie zapisuje.
+    Bez poprawki dekret powstaje, więc test jest czerwony."""
+    cfg, conn = spolka
+    pierwotna_id = _wstaw_fakture_sprzedazy(conn)
+    korekta_id = _wstaw_fakture_sprzedazy(conn, numer="FK/2027/1")
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
+        (pierwotna_id, korekta_id),
+    )
+    conn.commit()
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta bez storna"),
+            faktura_id=korekta_id,
+            termin=_TERMIN,
+        )
+    assert blad.value.kod == "ksiegi.korekta_bez_storna_w_torze"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
 def test_faktura_koncowa_bez_wskazania_zaliczki_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

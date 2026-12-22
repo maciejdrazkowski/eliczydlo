@@ -90,6 +90,7 @@ from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.faktury.numeracja import Seria
@@ -367,6 +368,19 @@ def _data(wartosc: object) -> date:
     return date.fromisoformat(str(wartosc)[:10])
 
 
+def _dane_z_xml_do_dekretu(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
+    """Dane faktury sprzedaży do dekretu, odtworzone z jej XML (ten, który poszedł do KSeF). Gdy XML nie daje się
+    wiernie odtworzyć, odmowa z drogą: bez tych danych nie da się zaksięgować ujęcia zaliczki ani rozliczenia."""
+    try:
+        return faktury_odtworz.odtworz_z_bazy(conn, faktura_id)
+    except (ValueError, FakturyError) as blad:
+        raise KsiegiError(
+            f"Nie da się wiernie odtworzyć danych faktury id={faktura_id} z jej XML: {blad} Dekret NIE POWSTAŁ. "
+            "CO ZROBIĆ: sprawdź, czy plik XML faktury jest na dysku i zgadza się z tym, co poszło do KSeF.",
+            kod="ksiegi.dane_faktury_nieodtwarzalne",
+        ) from blad
+
+
 def zadekretuj_fakture_sprzedazy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -400,6 +414,16 @@ def zadekretuj_fakture_sprzedazy(
                 "fakturę wysłaną, przyjętą albo offline. Nic nie zostało zaksięgowane.",
                 kod="ksiegi.faktura_nieprzyjeta",
             )
+        seria: Seria = faktura["seria"]
+        # Korekta niesie storno pierwotnej i nowy dekret jednym ruchem, który zapisuje jej wystawienie. Sam dekret
+        # z dokończenia tego storna nie odtworzy, więc zamiast sprzedaży krajowej na pełne kwoty korekty odmowa.
+        if seria == "FK":
+            raise KsiegiError(
+                f"Faktura {faktura['numer']} jest korektą (FK): jej ujęcie niesie storno pierwotnej, a dekret z "
+                "dokończenia ani ręczne „Zadekretuj” tego storna nie odtwarza. Dekret NIE POWSTAŁ. CO ZROBIĆ: "
+                "korektę księguje wystawienie korekty (`faktury koryguj`), które zapisuje storno i nowy dekret razem.",
+                kod="ksiegi.korekta_bez_storna_w_torze",
+            )
         dokument_id = _dowod_faktury(
             conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id
         )
@@ -410,25 +434,44 @@ def zadekretuj_fakture_sprzedazy(
         # tak jak przy wystawieniu. Bez tego dokończenie i ręczne „Zadekretuj” liczyły sprzedaż dwa razy.
         with transakcja(conn):
             _zdejmij_ujecie_zastepowanej(conn, faktura_id)
-            wynik = ksiegi_dekretacja.zadekretuj(
-                conn,
-                wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
-                kwoty=KwotyDokumentu(
-                    netto=_dec(faktura["netto"]),
-                    vat=_dec(faktura["vat"]),
-                    brutto=_dec(faktura["brutto"]),
-                ),
-                data_operacji=data_sprzedazy,
-                data_zaksiegowania=max(data_sprzedazy, data_wystawienia),
-                opis=f"Faktura {faktura['numer']}",
-                nip=str(faktura["nabywca_nip"] or ""),
-                nazwa_kontrahenta=(
-                    None if faktura["nabywca_nazwa"] is None else str(faktura["nabywca_nazwa"])
-                ),
-                dokument_id=dokument_id,
-                termin=termin,
-                konta=konta,
-            )
+            if seria == "FV":
+                wynik = ksiegi_dekretacja.zadekretuj(
+                    conn,
+                    wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
+                    kwoty=KwotyDokumentu(
+                        netto=_dec(faktura["netto"]),
+                        vat=_dec(faktura["vat"]),
+                        brutto=_dec(faktura["brutto"]),
+                    ),
+                    data_operacji=data_sprzedazy,
+                    data_zaksiegowania=max(data_sprzedazy, data_wystawienia),
+                    opis=f"Faktura {faktura['numer']}",
+                    nip=str(faktura["nabywca_nip"] or ""),
+                    nazwa_kontrahenta=(
+                        None if faktura["nabywca_nazwa"] is None else str(faktura["nabywca_nazwa"])
+                    ),
+                    dokument_id=dokument_id,
+                    termin=termin,
+                    konta=konta,
+                )
+            else:
+                # ZAL i ROZ: ten sam dekret i te same dekrety pomocnicze co przy wystawieniu, z danych odtworzonych
+                # z XML faktury, który poszedł do KSeF. Dekret z innych danych byłby ujęciem, którego faktura nie ma.
+                dane = _dane_z_xml_do_dekretu(conn, faktura_id)
+                wynik, dekrety_dodatkowe = _zadekretuj_fakture(
+                    conn,
+                    seria=seria,
+                    dane=dane,
+                    dokument_id=dokument_id,
+                    termin=termin,
+                    konta=konta,
+                )
+                _zapisz_pomocnicze(
+                    conn,
+                    seria=seria,
+                    faktura_id=faktura_id,
+                    dekrety_dodatkowe=dekrety_dodatkowe,
+                )
     return WynikDekretacjiFaktury(
         faktura_id=faktura_id,
         dokument_id=dokument_id,

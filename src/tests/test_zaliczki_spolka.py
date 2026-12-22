@@ -216,6 +216,50 @@ def test_zaliczka_wpisuje_wplate_i_vat_bez_przychodu(
     uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
 
 
+def test_reczne_dokonczenie_zal_daje_te_same_konta_co_wystawienie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dekret ZAL zdjęty po wystawieniu (stan „brak dekretu”) i zadekretowany ręcznie ma te same pozycje co
+    wystawienie. Ręcznie: K_P = 1230 × 23 / 123 = 230,00; Wn 201 230,00 / Ma 221 230,00. Bez poprawki
+    dokonczenie księgowało sprzedaż krajową (Wn 200 1230,00, Ma 700 1000,00, Ma 221 230,00), więc test jest czerwony."""
+    cfg, conn = spolka
+    zal = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        lambda numer: _zal(numer, "1230.00"),
+        kontekst=kontekst_testowy("wystawienie ZAL"),
+        rok=2027,
+        nabywca_nip=_NIP_ODBIORCY,
+        termin=None,
+        tryb="offline",
+        offline_przypadek="niedostepnosc",
+        seria="ZAL",
+    )
+    assert _pozycje(conn, zal.dekret_id) == [
+        (_KONTO_ZALICZEK, "Wn", Decimal("230.00")),
+        ("221", "Ma", Decimal("230.00")),
+    ]
+    for dekret_id in (zal.dekret_id, *zal.dekrety_dodatkowe):
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("zdjęcie dekretu ZAL przed dokonczeniem"),
+            dekret_id=dekret_id,
+            data_zaksiegowania=_ZAPLATA,
+            opis="test: dekret ZAL zdjęty przed dokonczeniem",
+        )
+    reczny = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("ręczne Zadekretuj ZAL"),
+        faktura_id=zal.wystawienie.faktura_id,
+        termin=_TERMIN,
+    )
+    assert _pozycje(conn, reczny.dekret_id) == [
+        (_KONTO_ZALICZEK, "Wn", Decimal("230.00")),
+        ("221", "Ma", Decimal("230.00")),
+    ]
+
+
 def test_rozliczenie_zdejmuje_zaliczke_i_zostawia_dopłate_w_rozrachunku(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
