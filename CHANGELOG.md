@@ -307,6 +307,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK_KR_PD: zakres, którego program nie wykrywa (jednostka z Załącznika nr 3), jest na stronie podpisany pełnym zdaniem jak w oknie, a nie surowym kodem.
 - Faktury zakupu spoza KSeF: etykieta adresu dostawcy mówi, że przy dostawie towaru z art. 17 pole zostaje puste, a adres wpisuje się niżej, po zapisie faktury.
 - JPK_V7K na stronie: nagłówek sum mówi „Deklaracja kwartalna według bieżącej ewidencji”, bo kwoty nie pochodzą z zapisanego pliku.
+- KOR_ROZ z kilkoma zaliczkami: korekta zapisuje zaliczki w kolejności ROZ, a nie posortowane po numerze. Wcześniej odtworzenie korekty mogło przypiąć numer KSeF jednej zaliczki do drugiej, gdy ROZ podał zaliczki w innej kolejności.
 
 ## 0.2.0 (2026-12-XX)
 

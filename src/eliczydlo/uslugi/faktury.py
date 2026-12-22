@@ -2056,15 +2056,11 @@ def _przygotuj_korekte(
             kod="faktury.korekta_niedozwolona")
 
     # ROZ: korekta rozlicza te same zaliczki co korygowana (lista zamrożona w `rozliczenie_zaliczki`).
+    # Kolejność wierszy to kolejność `FakturaZaliczkowa` w XML korygowanej; korekta ją zachowuje, bo
+    # odtworzenie KOR_ROZ paruje wiersze z XML po pozycji.
     zaliczki_ids: tuple[int, ...] = ()
     if f["seria"] == "ROZ":
-        zaliczki_ids = tuple(
-            wiersz["zaliczka_id"]
-            for wiersz in conn.execute(
-                "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY zaliczka_id",
-                (f["id"],),
-            ).fetchall()
-        )
+        zaliczki_ids = faktury_odtworz.zaliczki_rozliczenia_ids(conn, f["id"])
     return _PlanKorekty(
         korygowana_id=f["id"],
         nabywca_nip=korygowana.nabywca.nip,

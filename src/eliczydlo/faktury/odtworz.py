@@ -471,6 +471,19 @@ def zaliczka_do_rozliczenia(conn: sqlite3.Connection, zaliczka_id: int) -> Zalic
     return ZaliczkaRozliczana(numer=wiersz[0], nr_ksef=wiersz[1], zaliczka=zaliczka)
 
 
+def zaliczki_rozliczenia_ids(conn: sqlite3.Connection, rozliczenie_id: int) -> tuple[int, ...]:
+    """Id zaliczek rozliczonych fakturą ROZ albo KOR_ROZ, w kolejności wstawienia (`rowid`). Ta kolejność
+    jest kolejnością `FakturaZaliczkowa` w XML tej faktury, z którego odtworzenie paruje wiersze. Korekta ROZ
+    kopiuje zaliczki z tej samej kolejności, bo inaczej jej pary przestawiłyby się względem XML."""
+    return tuple(
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY rowid",
+            (rozliczenie_id,),
+        ).fetchall()
+    )
+
+
 def _zaliczki_rozliczone(
     conn: sqlite3.Connection, faktura_id: int, root: etree._Element
 ) -> tuple[ZaliczkaRozliczana, ...]:
@@ -483,10 +496,7 @@ def _zaliczki_rozliczone(
     Pary wiążą się po kolejności wstawienia (`rowid`): `faktury.wystaw` zapisuje zaliczki
     w kolejności, w jakiej składa z nich `FakturaZaliczkowa`. Rozjazd liczby albo numeru
     to odmowa, nie zgadywanie."""
-    wiersze = conn.execute(
-        "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY rowid",
-        (faktura_id,),
-    ).fetchall()
+    wiersze = zaliczki_rozliczenia_ids(conn, faktura_id)
     elementy = root.findall("f:Fa/f:FakturaZaliczkowa", _NS)
     if len(wiersze) != len(elementy):
         raise ValueError(
@@ -494,8 +504,8 @@ def _zaliczki_rozliczone(
             f"{len(elementy)} FakturaZaliczkowa. Nie wiadomo, która zaliczka to która."
         )
     wynik: list[ZaliczkaRozliczana] = []
-    for wiersz, element in zip(wiersze, elementy):
-        bazowa = zaliczka_do_rozliczenia(conn, wiersz[0])
+    for zaliczka_id, element in zip(wiersze, elementy):
+        bazowa = zaliczka_do_rozliczenia(conn, zaliczka_id)
         nr_ksef = _tekst_opcjonalny(element, "f:NrKSeFFaZaliczkowej")
         if nr_ksef is None:
             if _tekst(element, "f:NrKSeFZN") != "1":
