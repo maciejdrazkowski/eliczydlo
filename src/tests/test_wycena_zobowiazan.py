@@ -373,6 +373,77 @@ def test_zamkniecie_przed_wycena_odmawia_a_po_niej_nie_blokuje_wycenionej_pozycj
     assert ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)
 
 
+def test_zaplata_po_wycenie_z_data_przed_bilansem_zmienia_reszte_i_zamkniecie_odmawia(spolka) -> None:
+    """Liczby ręcznie: faktura 1000 EUR, 4300,00 zł na dzień powstania, kurs bilansowy 4,35 daje wycenę
+    4350,00 zł i różnicę 50,00 zł straty. Potem zapłata 1000,00 zł z 1 czerwca 2027 (przed dniem bilansowym)
+    zmniejsza resztę rozrachunku do 4300,00 - 1000,00 = 3300,00 zł. Wycena (4350,00 zł) przestaje
+    odpowiadać reszcie na dzień bilansowy, więc zamknięcie odmawia z kodem `ksiegi.zamkniecie_wycena_nieaktualna`.
+    Po cofnięciu wyceny i ponownej wycenie reszty 3300,00 zł zamknięcie już nie odmawia z tego powodu."""
+    cfg, conn = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    _dodaj_okres_2028(conn)
+    okres = ksiegi_model.okres_dla_daty(conn, _KONIEC)
+    assert okres is not None
+    wynik = uslugi_ksiegi.wycen_zobowiazania_walutowe(
+        conn, kontekst=kontekst_testowy("wycena"), okres_id=okres.id, pobierz_kurs=_pobierz("4.35")
+    )
+    wycena = wynik.wyceny[0]
+    assert wycena.wartosc_ksiegi == Decimal("4300.00")
+
+    dekret_wplaty = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(netto=Decimal("0"), vat=Decimal("0"), brutto=Decimal("1000.00")),
+        data_operacji=date(2027, 6, 1),
+        data_zaksiegowania=date(2027, 6, 1),
+        opis="Zapłata częściowa FZ WYC/2027 po wycenie",
+        nip=NIP_TESTOWY,
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=dekret_wplaty.zapis_rozrachunkowy_id,
+        kwota=None,
+    )
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).pozostalo == Decimal("3300.00")
+
+    with pytest.raises(KsiegiError) as odmowa:
+        ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres.id)
+    assert odmowa.value.kod == "ksiegi.zamkniecie_wycena_nieaktualna"
+    assert not ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)
+
+    uslugi_ksiegi.cofnij_wycene_zobowiazania(conn, kontekst=kontekst_testowy("cofnięcie"), wycena_id=wycena.id)
+    uslugi_ksiegi.wycen_zobowiazania_walutowe(
+        conn, kontekst=kontekst_testowy("wycena ponownie"), okres_id=okres.id, pobierz_kurs=_pobierz("4.35")
+    )
+    # Kwota w walucie to 3300 / 4300 x 1000 = 767,44 EUR; 767,44 x 4,35 = 3338,36 zł; różnica 3338,36 - 3300,00 = 38,36 zł straty.
+    ponownie = _wyceny(conn)
+    assert len(ponownie) == 1
+    assert ponownie[0].wartosc_ksiegi == Decimal("3300.00")
+    assert ponownie[0].wartosc_bilansowa == Decimal("3338.36")
+    assert ponownie[0].roznica == Decimal("38.36")
+    ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres.id)
+    assert ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)
+
+
+def test_brak_kursu_dla_waluty_pojawiajacej_sie_po_pobraniu_odmawia_bez_zapisu(spolka) -> None:
+    """Punkt 2: kursy pobiera się przed transakcją. Jeżeli w transakcji pojawi się waluta bez kursu,
+    wycena odmawia przed pierwszym zapisem. Nie zostaje wycena części pozycji."""
+    cfg, conn = spolka
+    _zadekretuj(cfg, conn)
+    _dodaj_okres_2028(conn)
+    okres = ksiegi_model.okres_dla_daty(conn, _KONIEC)
+    assert okres is not None
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_wycena.wycen(conn, dzien=_BILANS, kursy={})
+
+    assert blad.value.kod == "ksiegi.wycena_brak_kursu"
+    assert _wyceny(conn) == []
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
 def test_ewidencja_cit_wyceny_i_odwrocenia_poza_podstawa_w_obu_latach(spolka) -> None:
     cfg, conn = spolka
     _zadekretuj(cfg, conn)
