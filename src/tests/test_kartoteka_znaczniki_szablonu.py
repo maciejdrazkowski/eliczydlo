@@ -183,6 +183,29 @@ def test_tak_bez_nip_podmiotu_odmawia_przy_edycji_szablonu(conn):
     assert conn.execute("SELECT jst FROM szablon_cykliczny WHERE id = ?", (szablon_id,)).fetchone()[0] == 0
 
 
+def test_czlonek_gv_z_nip_nabywcy_odmawia_przy_zakladaniu_i_edycji_szablonu(conn):
+    """Nabywcą jest grupa VAT, więc członek ma inny NIP. Bez odmowy przy zapisie szablon wchodziłby do kartoteki,
+    a każdy plan z niego odmawiałby dopiero przy wystawieniu."""
+    with pytest.raises(NieprawidloweDaneError, match="NIP członka nie może być NIP nabywcy"):
+        _szablon(conn, gv=True, gv_nip=NIP_NABYWCY, gv_nazwa="Członek Grupy Sp. z o.o.")
+    assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 0
+
+    szablon_id = _szablon(conn)
+    with pytest.raises(NieprawidloweDaneError, match="NIP członka nie może być NIP nabywcy"):
+        uslugi_kartoteka.ustaw_znaczniki_szablonu(
+            conn,
+            szablon_id,
+            jst=False,
+            jst_nip=None,
+            jst_nazwa=None,
+            gv=True,
+            gv_nip=NIP_NABYWCY,
+            gv_nazwa="Członek Grupy Sp. z o.o.",
+            kontekst=kontekst_testowy("członek z NIP nabywcy"),
+        )
+    assert tuple(conn.execute("SELECT gv, gv_nip FROM szablon_cykliczny WHERE id = ?", (szablon_id,)).fetchone()) == (0, None)
+
+
 def test_cli_znaczniki_zapisuje_odpowiedzi_i_dziennik(repo):
     assert _uruchom(
         repo, "faktury", "cykliczne", "dodaj", "--nazwa", "Najem biura",

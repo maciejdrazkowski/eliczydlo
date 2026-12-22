@@ -508,15 +508,23 @@ def _znaczniki_szablonu(
     gv: bool | None,
     gv_nip: str | None,
     gv_nazwa: str | None,
+    nabywca_nip: str,
 ) -> tuple[int, str | None, str | None, int, str | None, str | None]:
     """Oba znaczniki szablonu w kolumnach. `None` (brak odpowiedzi) odmawia: przy zakładaniu i edycji
-    szablonu odpowiedź jest wymagana, tak jak w formularzu faktury."""
+    szablonu odpowiedź jest wymagana, tak jak w formularzu faktury. Członek grupy VAT z NIP nabywcy też odmawia
+    (ta sama reguła co `DaneFaktury`), bo żaden plan z takiego szablonu nie dałby się wystawić."""
     jst_kol, jst_nip_kol, jst_nazwa_kol = _znacznik_szablonu(
         "JST", jst, jst_nip, jst_nazwa, ROLA_PODMIOT3_JST, "jednostki podrzędnej JST"
     )
     gv_kol, gv_nip_kol, gv_nazwa_kol = _znacznik_szablonu(
         "GV", gv, gv_nip, gv_nazwa, ROLA_PODMIOT3_GV, "członka grupy VAT"
     )
+    if gv_kol and gv_nip_kol == nabywca_nip:
+        raise NieprawidloweDaneError(
+            "Znacznik GV: przy GV nabywcą jest grupa VAT, a członek idzie do Podmiot3 z rolą 10: "
+            "NIP członka nie może być NIP nabywcy.",
+            kod="kartoteka.zle_dane",
+        )
     return jst_kol, jst_nip_kol, jst_nazwa_kol, gv_kol, gv_nip_kol, gv_nazwa_kol
 
 
@@ -639,7 +647,8 @@ def dodaj_szablon(
             kod="kartoteka.zle_dane",
         )
     znaczniki = _znaczniki_szablonu(
-        jst=jst, jst_nip=jst_nip, jst_nazwa=jst_nazwa, gv=gv, gv_nip=gv_nip, gv_nazwa=gv_nazwa
+        jst=jst, jst_nip=jst_nip, jst_nazwa=jst_nazwa, gv=gv, gv_nip=gv_nip, gv_nazwa=gv_nazwa,
+        nabywca_nip=nip_wzor,
     )
     pozycje_tekst = _pozycje_szablonu_do_tekstu(pozycje)
     try:
@@ -697,8 +706,12 @@ def ustaw_znaczniki(
 ) -> None:
     """Zapisuje odpowiedzi JST i GV szablonu (oba znaczniki naraz, jak w formularzu). Sprawdza je ta sama reguła
     co przy zakładaniu szablonu."""
+    wiersz = conn.execute("SELECT nabywca_nip FROM szablon_cykliczny WHERE id = ?", (szablon_id,)).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma szablonu cyklicznego nr {szablon_id}.", kod="kartoteka.zle_dane")
     znaczniki = _znaczniki_szablonu(
-        jst=jst, jst_nip=jst_nip, jst_nazwa=jst_nazwa, gv=gv, gv_nip=gv_nip, gv_nazwa=gv_nazwa
+        jst=jst, jst_nip=jst_nip, jst_nazwa=jst_nazwa, gv=gv, gv_nip=gv_nip, gv_nazwa=gv_nazwa,
+        nabywca_nip=wiersz[0],
     )
     conn.execute(
         """

@@ -264,7 +264,7 @@ def plan_podobnej(
 ) -> int:
     """Przygotowuje plan faktury „podobnej” do `numer_zrodlowy`: wiersz
     `plan_faktury` w stanie `czeka` + wpis w dzienniku, w JEDNEJ
-    transakcji. Nic nie rezerwuje numeru, nie dotyka `faktura_sprzedaz`
+    transakcji. Nic nie rezerwuje numeru, nie dotyka `faktura_sprzedazy`
     ani sieci. Termin płatności źródła zapisuje się jako LICZBA DNI od
     wystawienia źródła (`termin_platnosci_dni`), nie jako bezwzględna
     data — konkretna data liczy się dopiero przy zatwierdzeniu, od daty,

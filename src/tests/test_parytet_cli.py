@@ -402,6 +402,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "podziały zysku z ryczałtu za rok do wyboru przy dywidendzie na stronie; tylko odczyt, "
         "zapis dywidendy z numerem podziału idzie przez `place dywidenda --podzial`"
     ),
+    ("eliczydlo.uslugi.dywidenda", "wpis_dywidendy"): (
+        "wspólnik, kwota i data wpisu do pytania o potwierdzenie przed cofnięciem dywidendy w oknie; "
+        "tylko odczyt, cofnięcie idzie przez `place cofnij-dywidende`"
+    ),
 }
 
 
