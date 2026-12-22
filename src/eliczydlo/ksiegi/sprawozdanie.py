@@ -1041,7 +1041,7 @@ class Progi:
     zatrudnienie: Decimal
 
 
-KategoriaJednostki = Literal["mikro", "mala", "inna"]
+KategoriaJednostki = Literal["mikro", "mala", "inna", "nieustalona"]
 
 _POZYCJA_PRZYCHODOW_NETTO = "A.I"
 
@@ -1083,6 +1083,19 @@ def spelnienia(dane: DaneProgow, progi: Progi) -> int:
     )
 
 
+def _status_progu(lata: tuple[DaneProgow, ...], progi: Progi) -> Literal["spelnia", "traci", "mieszany"]:
+    """Status z progu. Utrzymany, gdy w każdym roku przekroczono najwyżej jedną wielkość;
+    utracony tylko wtedy, gdy w KAŻDYM roku przekroczono co najmniej dwie. Wynik mieszany
+    (w jednym roku tak, w drugim nie) nie mówi, czy status się utrzymał: zależy od roku
+    wcześniejszego, którego program nie ma w danych."""
+    przekroczone = [przekroczenia(d, progi) >= 2 for d in lata]
+    if not any(przekroczone):
+        return "spelnia"
+    if all(przekroczone):
+        return "traci"
+    return "mieszany"
+
+
 def kategoria_jednostki(
     biezacy: DaneProgow,
     poprzedni: DaneProgow | None,
@@ -1090,15 +1103,22 @@ def kategoria_jednostki(
     mikro: Progi,
     mala: Progi,
 ) -> KategoriaJednostki:
-    """Status z art. 3 ust. 1 pkt 1a i 1b: jednostka mikro (odpowiednio mała),
-    jeżeli w roku bieżącym ORAZ w poprzedzającym nie przekroczyła co najmniej
-    dwóch z trzech wielkości. Jednostka rozpoczynająca działalność (brak roku
+    """Status z art. 3 ust. 1 pkt 1a i 1b. Jednostka traci status mikro (odpowiednio małej),
+    gdy w roku bieżącym ORAZ w poprzedzającym przekroczyła co najmniej dwie z trzech wielkości.
+    Gdy tylko jeden z tych lat przekracza, wynik to „nieustalona”: program nie zna statusu
+    z roku wcześniejszego i nie zgaduje. Jednostka rozpoczynająca działalność (brak roku
     poprzedniego) ocenia się tylko według roku, w którym ją rozpoczęła."""
     lata = (biezacy,) if poprzedni is None else (biezacy, poprzedni)
-    if all(przekroczenia(d, mikro) <= 1 for d in lata):
+    st_mikro = _status_progu(lata, mikro)
+    if st_mikro == "spelnia":
         return "mikro"
-    if all(przekroczenia(d, mala) <= 1 for d in lata):
+    if st_mikro == "mieszany":
+        return "nieustalona"
+    st_mala = _status_progu(lata, mala)
+    if st_mala == "spelnia":
         return "mala"
+    if st_mala == "mieszany":
+        return "nieustalona"
     return "inna"
 
 
