@@ -285,6 +285,9 @@ class EkranSprawozdanie(QWidget):
         uklad.addWidget(karta_glowna, 1)
 
         self._zaslona = NakladkaZajetosci(self)
+        #: Wartości z dialogu, który poszedł do usługi. Odmowa usługi zamyka dialog przed
+        #: sprawdzeniem, więc po błędzie dialog otwiera się ponownie z tymi wartościami.
+        self._wyslane: dict[object, dict[str, str]] = {}
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_SPRAWOZDANIE, self._blad)
@@ -351,10 +354,14 @@ class EkranSprawozdanie(QWidget):
         )
 
     def _wpisz_zatrudnienie(self) -> None:
-        dialog = ZatrudnienieDialog(self)
+        self._pokaz_formularz_zatrudnienia(None)
+
+    def _pokaz_formularz_zatrudnienia(self, zapisane: dict[str, str] | None) -> None:
+        dialog = ZatrudnienieDialog(self, zapisane=zapisane)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         etaty, oswiadczyl, dzien = dialog.wartosci()
+        self._wyslane[_POL_ZATRUDNIENIE] = {"etaty": etaty, "oswiadczyl": oswiadczyl, "dzien": dzien}
         self._zaslona.pokaz("Zapisuję zatrudnienie…")
         self._kontekst.wyslij(
             self._watek,
@@ -381,6 +388,7 @@ class EkranSprawozdanie(QWidget):
         dialog = PodpisDialog(self, zapisane=zapisane)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        self._wyslane[_POL_PODPIS] = dialog.wartosci()
         self._zaslona.pokaz("Zapisuję podpis…")
         self._kontekst.wyslij(
             self._watek,
@@ -438,6 +446,7 @@ class EkranSprawozdanie(QWidget):
         dialog = TekstySprawozdaniaDialog(self, zapisane=zapisane)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        self._wyslane[_POL_TEKSTY] = dialog.wartosci()
         self._zaslona.pokaz("Zapisuję teksty…")
         self._kontekst.wyslij(
             self._watek,
@@ -470,6 +479,7 @@ class EkranSprawozdanie(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        self._wyslane.pop(id_polecenia, None)
         if id_polecenia == _POL_DZIEN_DOKUMENTACJI:
             assert isinstance(wynik, str)
             self._dzien_dokumentacji = date.fromisoformat(wynik) if wynik else None
@@ -602,3 +612,16 @@ class EkranSprawozdanie(QWidget):
         elif id_polecenia == _POL_PROGI:
             self._przycisk_progi.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)
+        self._otworz_ponownie(id_polecenia)
+
+    def _otworz_ponownie(self, id_polecenia: object) -> None:
+        """Po odmowie usługi formularz wraca z wartościami, które użytkownik wpisał."""
+        wartosci = self._wyslane.pop(id_polecenia, None)
+        if wartosci is None:
+            return
+        if id_polecenia == _POL_ZATRUDNIENIE:
+            self._pokaz_formularz_zatrudnienia(wartosci)
+        elif id_polecenia == _POL_PODPIS:
+            self._pokaz_formularz_podpisu(wartosci)
+        elif id_polecenia == _POL_TEKSTY:
+            self._pokaz_formularz_tekstow(wartosci)
