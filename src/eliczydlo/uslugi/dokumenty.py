@@ -496,13 +496,6 @@ def powiaz_z_encja(
         dokument = model.po_id(conn, dokument_id)
         if dokument is None:
             raise ValueError(f"Nie ma dokumentu #{dokument_id} w rejestrze.")
-        rodzaj_encji = _RODZAJ_DOKUMENTU_DLA_ENCJI.get(encja_typ)
-        if rodzaj_encji is not None and dokument.rodzaj != rodzaj_encji:
-            raise DokumentyError(
-                f"Dokument #{dokument_id} jest typu „{dokument.rodzaj}”, a z encją „{encja_typ}” "
-                f"wiąże się tylko dokument typu „{rodzaj_encji}”. Wskaż encję tego samego rodzaju.",
-                kod="dokumenty.rodzaj_nie_pasuje",
-            )
         if not wiazanie_wpisu:
             # Dokument przypięty do wpłaty albo umowy ma wskazanie w obie
             # strony (`wplata.dokument_id`/`umowa.dokument_id` i
@@ -531,6 +524,14 @@ def powiaz_z_encja(
                 raise ValueError(
                     f"Dokument #{dokument_id} jest przypięty do wpisu: {opis}. {reszta}"
                 )
+        # Przypięty dokument odmawia przepięcia z głównym komunikatem o wpisie, zanim sprawdzi typ.
+        rodzaj_encji = _RODZAJ_DOKUMENTU_DLA_ENCJI.get(encja_typ)
+        if rodzaj_encji is not None and dokument.rodzaj != rodzaj_encji:
+            raise DokumentyError(
+                f"Dokument #{dokument_id} jest typu „{dokument.rodzaj}”, a z encją „{encja_typ}” "
+                f"wiąże się tylko dokument typu „{rodzaj_encji}”. Wskaż encję tego samego rodzaju.",
+                kod="dokumenty.rodzaj_nie_pasuje",
+            )
         if not _encja_istnieje(conn, encja_typ=encja_typ, encja_id=encja_id):
             raise DokumentyError(
                 f"Nie ma {encja_typ} #{encja_id} — nie można powiązać dokumentu "

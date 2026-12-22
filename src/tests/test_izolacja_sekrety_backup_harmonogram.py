@@ -359,12 +359,12 @@ def test_cel_w_chmurze_dwoch_podmiotow_sie_nie_pokrywa(
     ]
     assert not set(sciezki[0]) & set(sciezki[1])
 
-    # `rclone check` (weryfikacja po wysyłce) dostaje tę samą ścieżkę co
+    # `rclone cryptcheck` (weryfikacja po wysyłce) dostaje tę samą ścieżkę co
     # `copy` — inaczej drugi podmiot zbierałby niezgodności, których nie
     # spowodował.
     # Pozycje liczone bez flagi `--one-way`: przed nią cel
     # był pod a[3], a flaga przesunęła go o jedno miejsce w prawo.
-    sprawdzenia = [a for a in wywolania if a[1] == "check"]
+    sprawdzenia = [a for a in wywolania if a[1] == "cryptcheck"]
     assert all("--one-way" in a for a in sprawdzenia)
     zdalne_check = [[x for x in a if x != "--one-way"][3] for a in sprawdzenia]
     assert zdalne_check == [

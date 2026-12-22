@@ -393,16 +393,17 @@ def test_blad_rejestru_vat_po_wysylce_cofa_zapis_a_dokoncz_domyka_sprawe(conn, c
 
 
 def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, monkeypatch, kontekst):
-    """Faktura w KSeF, miesiąc zamknięty. Odmowa dokończenia niesie komendę z `--faktura-id`,
-    rejestr VAT jest zasilony mimo odmowy KPiR, a komenda z komunikatu domyka sprawę bez braków."""
+    """Faktura w KSeF, miesiąc zamknięty. Odmowa mówi, czego brakuje, i nie podaje komendy, bo przychód
+    nie może iść do późniejszego miesiąca. Rejestr VAT jest zasilony mimo odmowy KPiR, a ręczne ujęcie
+    poza komunikatem domyka sprawę bez braków."""
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
 
     wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
 
     assert wynik.odmowa_kpir is not None
-    assert "kpir zaksieguj przychod" in wynik.odmowa_kpir
-    assert f"--faktura-id {faktura_id}" in wynik.odmowa_kpir
+    assert "miesiąc 2026-08 (dzień przychodu " in wynik.odmowa_kpir
+    assert "kpir zaksieguj przychod" not in wynik.odmowa_kpir
     assert _KSEF_NUMBER in wynik.odmowa_kpir
     assert wynik.rejestr_vat_id is not None, "rejestr VAT zasila się niezależnie od odmowy KPiR"
     braki = uslugi_faktury.niezaksiegowane(cfg, conn)

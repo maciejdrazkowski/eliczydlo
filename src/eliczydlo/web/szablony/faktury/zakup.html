@@ -56,6 +56,7 @@
       <option value="" selected>— wybierz —</option>
       {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}%</option>{% endfor %}
     </select>
+    <label><input type="checkbox" name="potwierdzam_art_28b" value="tak"> Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi</label>
     <label><input type="checkbox" name="oswiadczenie_art17" value="tak"> Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest gazem, energią ani bonem (wymagane przy art. 17)</label>
     <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
     <select id="z_zwolniona" name="usluga_zwolniona">
