@@ -463,6 +463,8 @@ def test_odmowa_wyboru_z_naglowka_cofa_nip_i_kontekst_do_firmy_otwartej(
     assert okno.kontekst_powloki.entity_id == NIP_A
     assert okno._naglowek.wybor_podmiotu.entity_id() == NIP_A
     assert lista.currentIndex() == 0
+    # Następne zlecenie idzie już na firmę otwartą: koperta niesie NIP A, nie NIP B.
+    assert okno.kontekst_powloki.koperta().entity_id == NIP_A
 
 
 # --- fallback entity_id zniknął ------------------------------------

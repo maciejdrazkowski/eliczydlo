@@ -95,6 +95,7 @@ from eliczydlo.bank import reguly as bank_reguly
 from eliczydlo.bank import salda as bank_salda
 from eliczydlo.bank.dopasowanie import Kandydat, PozycjaNierozliczona, WierszDoPrzejrzenia
 from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiError, NieprawidloweDaneError
+from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
@@ -5108,11 +5109,18 @@ def powod_wysylki_do_celow(cfg: Konfiguracja) -> str:
 
 
 def sprawdz_aktualizacje_programu(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wersja_okna: str = __version__,
 ) -> WynikSprawdzenia:
     """`aktualizacja sprawdz` i przycisk okna i strony: jedno zapytanie do
-    GitHub Releases o nową wersję, z wpisem w dzienniku."""
-    return uslugi_aktualizacje.sprawdz_i_odnotuj(cfg, conn, kontekst=kontekst)
+    GitHub Releases o nowa wersje, z wpisem w dzienniku.
+
+    `wersja_okna` to wersja, którą porównuje okno w trybie zdalnym. Zlecenie wykonuje
+    serwer, więc bez tego argumentu porównano by wersję serwera, a nie okna."""
+    return uslugi_aktualizacje.sprawdz_i_odnotuj(cfg, conn, kontekst=kontekst, lokalna=wersja_okna)
 
 
 def zrob_kopie_przed_aktualizacja(
