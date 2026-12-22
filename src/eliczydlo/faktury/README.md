@@ -44,6 +44,8 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
   którego nabywca jest zidentyfikowany na potrzeby podatku lub VAT. Program tego nie sprawdza na paragonie, tak jak przy
   NIP-ie: oznaczenie FP to deklaracja człowieka.
   FP nie wchodzi do sum deklaracji, bo sprzedaż jest już w raporcie kasy.
+  FP przyjmuje tylko stawki raportu kasy (23, 8 i 5 %). Faktura do paragonu z 0 WDT, 0 EX, np I, np II, 0 albo zw
+  to odmowa przed numerem: raport kasy takiej sprzedaży nie niesie, więc jej kwota nie trafiłaby do deklaracji.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
   `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
 - **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1 pkt 1, 20 000 zł) program tylko
