@@ -9545,6 +9545,7 @@ def _polecenie_bank_rozdziel_zakupu(args: argparse.Namespace) -> int:
             args.pozycja,
             przydzialy=przydzialy,
             kontekst=_kontekst(cfg, f"bank rozdziel-zakupu --pozycja {args.pozycja}"),
+            zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
         )
     except BankError as e:
         print(f"ODMOWA: {e}")
@@ -20810,6 +20811,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="FAKTURA:KWOTA",
         help="faktura zakupu i kwota z niej, np. 12:1000,00; powtórz opcję dla każdej faktury",
+    )
+    bank_rozdziel_zakupu_parser.add_argument(
+        "--mpp",
+        default=None,
+        choices=("tak", "nie"),
+        help=(
+            "czy zapłacono w mechanizmie podzielonej płatności: jedna odpowiedź na cały przelew, stosowana tylko do "
+            "faktur, które jej wymagają (P_18A = 1 powyżej progu albo P_18A nieodczytany); bez wartości domyślnej"
+        ),
     )
     bank_cofnij_rozdzial_parser = bank_sub.add_parser(
         "cofnij-rozdzial-zakupu",

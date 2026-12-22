@@ -165,9 +165,11 @@ automatu. Pozycja rozdzielona nie da się rozstrzygnąć ani przypisaniem, ani �
 
 `zaplata_mpp` to jedna odpowiedź na przelew, stosowana tylko do faktur, które jej wymagają: P_18A = 1 powyżej
 progu albo P_18A nieodczytany, gdy opis wyciągu nie niesie `/VAT/` z kwotą tej faktury. Każdy przydział zapisuje
-swój znacznik w `zaplata_mpp`. Brak odpowiedzi przy takiej fakturze to odmowa `bank.mpp_brak_odpowiedzi`, tak
-jak przy pojedynczym przypisaniu. Okno, strona i polecenie `bank rozdziel-zakupu` nie przekazują jeszcze tej
-odpowiedzi, więc rozdział faktury wymagającej MPP odmawia do czasu jej przekazania.
+swój znacznik w `zaplata_mpp`. Brak odpowiedzi przy takiej fakturze odmawia `bank.mpp_brak_odpowiedzi`, tak jak przy pojedynczym przypisaniu,
+gdy P_18A = 1 powyżej progu albo gdy faktura w walucie obcej nie ma kursu, więc nie wiadomo, czy próg jest
+przekroczony. Przy P_18A nieodczytanym, a także przy P_18A = 0, brak odpowiedzi zapisuje NULL w `zaplata_mpp`
+i nie odmawia: program nie orzeka, że zapłata była zwykła. Okno (pytanie po odmowie), strona (pole tak/nie bez
+wartości domyślnej) i `bank rozdziel-zakupu --mpp tak|nie` przekazują odpowiedź do tej samej usługi.
 
 `_wiersze_nierozliczone()` (współdzielony SELECT opisany wyżej) wyklucza
 pozycje z wpisem w `wyciag_pozycja_bez_dopasowania` — dlatego ponowne

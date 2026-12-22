@@ -387,6 +387,13 @@
         <label for="rozdziel-zakupu-przydzialy">Faktury zakupu i kwoty (ID:KWOTA; ID:KWOTA)</label>
         <input type="text" id="rozdziel-zakupu-przydzialy" name="przydzialy" autocomplete="off" required>
       </div>
+      <fieldset class="pole">
+        <legend>Czy zapłacono w MPP? (wymagane, gdy faktura podlega MPP, a opis wyciągu tego nie mówi)</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" id="rozdziel-mpp-tak" name="mpp" value="tak"><span>Tak, w MPP</span></label>
+          <label><input type="radio" id="rozdziel-mpp-nie" name="mpp" value="nie"><span>Nie, zwykłym przelewem</span></label>
+        </div>
+      </fieldset>
       <button type="submit">Rozdziel zapłatę</button>
     </form>
     <div id="wynik-rozdzialu-zakupu" aria-live="polite"></div>

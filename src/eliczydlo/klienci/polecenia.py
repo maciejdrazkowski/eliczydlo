@@ -5730,15 +5730,18 @@ def rozdziel_zaplate_zakupu(
     *,
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
+    zaplata_mpp: bool | None = None,
 ) -> None:
     """Rozdział wydatku z wyciągu na kilka faktur zakupu w złotych (`bank rozdziel-zakupu`, okno i strona). Kwoty idą
-    jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`; `cfg` nieużywane
+    jako tekst, jak w `zatwierdz_dopasowanie`. `zaplata_mpp` to odpowiedź na przelew (`None` = brak odpowiedzi, bez
+    wartości domyślnej). Cienki wrapper na `uslugi.bank.rozdziel_zaplate_zakupu`; `cfg` nieużywane
     (sygnatura jednolita z resztą wątku roboczego)."""
     uslugi_bank.rozdziel_zaplate_zakupu(
         conn,
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],
         kontekst=kontekst,
+        zaplata_mpp=zaplata_mpp,
     )
 
 

@@ -667,10 +667,12 @@ def rozdziel_zakupu(
     request: Request,
     pozycja_id: str = Form(""),
     przydzialy: str = Form(""),
+    mpp: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Rozdział JEDNEGO wydatku z wyciągu na kilka faktur zakupu w złotych (jak CLI `bank rozdziel-zakupu`). Pole
-    `przydzialy` to pary `ID:KWOTA` rozdzielone średnikiem. Zły kształt to 400 przed zużyciem tokenu."""
+    `przydzialy` to pary `ID:KWOTA` rozdzielone średników. Pole `mpp` to odpowiedź na przelew (`tak`, `nie`, pusta
+    znaczy brak odpowiedzi, bez wartości domyślnej). Zły kształt to 400 przed zużyciem tokenu."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     podzial: list[tuple[int, str]] = []
@@ -681,6 +683,9 @@ def rozdziel_zakupu(
         podzial.append((int(id_txt), kwota.strip()))
     if not podzial:
         raise HTTPException(status_code=400, detail="Podaj przynajmniej jeden przydział ID:KWOTA.")
+    if mpp.strip() not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
+    zaplata_mpp = None if mpp.strip() == "" else mpp.strip() == "tak"
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
@@ -691,6 +696,7 @@ def rozdziel_zakupu(
                 pozycja,
                 przydzialy=podzial,
                 kontekst=kon.kontekst(f"strona: rozdział zapłaty zakupu #{pozycja} na faktury zakupu"),
+                zaplata_mpp=zaplata_mpp,
             )
             return {"tekst": f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu."}
 
