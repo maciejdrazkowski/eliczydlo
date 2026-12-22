@@ -94,13 +94,15 @@ def decyzja_odliczenia(
     rachunek_zaplaty: str | None,
     rachunek_rolnika: str | None,
     tytul_wskazuje_fakture: bool,
+    dokument_zaplaty_podany: bool = False,
 ) -> DecyzjaOdliczenia:
     """Czy zwrot zwiększa podatek naliczony nabywcy (art. 116 ust. 6).
 
     Warunek 1 to nabycie związane z dostawą opodatkowaną, a warunek 2 to zapłata
     na rachunek bankowy rolnika, z zwrotem włącznie. Warunek 3 (dokument zapłaty niesie
     numer i datę faktury) wołający podaje jako `tytul_wskazuje_fakture`, z tytułu przelewu
-    przez `tytul_wskazuje_numer_i_date`. Brak warunku to zapłata bez odliczenia, nie odmowa.
+    przez `tytul_wskazuje_numer_i_date`. Drugi wariant tego warunku to dane identyfikacyjne dokumentu
+    zapłaty podane na fakturze (`dokument_zaplaty_podany`). Brak warunku to zapłata bez odliczenia, nie odmowa.
 
     Termin zapłaty nie jest warunkiem: ustawa go nie wprowadza, więc zapłata po dłuższym
     czasie nie odbiera prawa, o ile spełnione są warunki z ust. 6."""
@@ -129,15 +131,20 @@ def decyzja_odliczenia(
             ma_prawo=False,
             powod="zapłata nie na rachunek bankowy rolnika (art. 116 ust. 6 pkt 2 ustawy o VAT)",
         )
-    if not tytul_wskazuje_fakture:
+    if not tytul_wskazuje_fakture and not dokument_zaplaty_podany:
         return DecyzjaOdliczenia(
             ma_prawo=False,
-            powod="tytuł przelewu bez numeru i daty faktury RR (art. 116 ust. 6 pkt 3 ustawy o VAT)",
+            powod="tytuł przelewu bez numeru i daty faktury RR ani dokument zapłaty bez danych na fakturze (art. 116 ust. 6 pkt 3 ustawy o VAT)",
         )
+    wskazanie = (
+        "tytuł przelewu z numerem i datą faktury"
+        if tytul_wskazuje_fakture
+        else "dane identyfikacyjne dokumentu zapłaty na fakturze"
+    )
     return DecyzjaOdliczenia(
         ma_prawo=True,
         powod=(
-            "zapłata na rachunek bankowy rolnika (art. 116 ust. 6 pkt 2 ustawy o VAT), tytuł przelewu z numerem "
-            "i datą faktury (pkt 3), zwrot w okresie zapłaty"
+            f"zapłata na rachunek bankowy rolnika (art. 116 ust. 6 pkt 2 ustawy o VAT), {wskazanie} (pkt 3), "
+            "zwrot w okresie zapłaty"
         ),
     )

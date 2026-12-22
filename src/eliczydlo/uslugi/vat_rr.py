@@ -440,6 +440,7 @@ def zaplac_fakture(
     forma: str,
     rachunek: str | None,
     tytul_przelewu: str | None,
+    dokument_zaplaty: str | None = None,
 ) -> WynikZaplatyRR:
     """Zapisuje zapłatę faktury RR i rozstrzyga zwrot: rejestr VAT zakupu i, gdy odliczenia nie ma,
     zwrot w KPiR.
@@ -466,7 +467,13 @@ def zaplac_fakture(
             raise NieprawidloweDaneError("Zapłata gotówką nie ma rachunku. Usuń rachunek.", kod="rr.rachunek_przy_gotowce")
         if tytul_przelewu is not None and tytul_przelewu.strip():
             raise NieprawidloweDaneError("Zapłata gotówką nie ma tytułu przelewu. Usuń tytuł.", kod="rr.tytul_przy_gotowce")
+        if dokument_zaplaty is not None and dokument_zaplaty.strip():
+            raise NieprawidloweDaneError(
+                "Zapłata gotówką nie ma dokumentu przelewu. Usuń identyfikator dokumentu zapłaty.",
+                kod="rr.dokument_przy_gotowce",
+            )
         rachunek_zaplaty = None
+    dokument_czysty = dokument_zaplaty.strip() if dokument_zaplaty is not None and dokument_zaplaty.strip() else None
     wiersz = conn.execute(
         "SELECT rolnik_id, numer, data_nabycia, data_wystawienia, zwiazane_z_dostawa, wartosc_netto, "
         "kwota_zwrotu, wartosc_brutto, faktura_zakupu_id, faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?",
@@ -506,6 +513,7 @@ def zaplac_fakture(
         rachunek_zaplaty=rachunek_zaplaty,
         rachunek_rolnika=rachunek_rolnika,
         tytul_wskazuje_fakture=tytul_wskazuje,
+        dokument_zaplaty_podany=dokument_czysty is not None,
     )
     netto = Decimal(netto_txt)
     zwrot = Decimal(zwrot_txt)
@@ -582,7 +590,7 @@ def zaplac_fakture(
             """
             UPDATE faktura_rr
                SET faktura_zakupu_id = ?, data_zaplaty = ?, forma_zaplaty = ?, rachunek_zaplaty = ?,
-                   ma_prawo_odliczenia = ?, powod_odliczenia = ?
+                   dokument_zaplaty = ?, ma_prawo_odliczenia = ?, powod_odliczenia = ?
              WHERE id = ?
             """,
             (
@@ -590,6 +598,7 @@ def zaplac_fakture(
                 data_zaplaty.isoformat(),
                 forma,
                 rachunek_zaplaty,
+                dokument_czysty,
                 1 if decyzja.ma_prawo else 0,
                 decyzja.powod,
                 faktura_rr_id,
@@ -680,7 +689,7 @@ def pdf(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> P
     wiersz = conn.execute(
         "SELECT f.numer, f.rok, f.data_nabycia, f.data_wystawienia, f.produkt, f.jednostka, f.ilosc, "
         "f.cena_jednostkowa, f.wartosc_netto, f.stawka_zwrotu, f.kwota_zwrotu, f.wartosc_brutto, "
-        "f.data_zaplaty, f.forma_zaplaty, f.rachunek_zaplaty, f.rolnik_id, f.klasa_jakosc FROM faktura_rr f WHERE f.id = ?",
+        "f.data_zaplaty, f.forma_zaplaty, f.rachunek_zaplaty, f.rolnik_id, f.klasa_jakosc, f.dokument_zaplaty FROM faktura_rr f WHERE f.id = ?",
         (faktura_rr_id,),
     ).fetchone()
     if wiersz is None:
@@ -698,6 +707,8 @@ def pdf(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> P
             zaplata = f"Zapłata: gotówką dnia {wiersz[12]}."
         else:
             zaplata = f"Zapłata: przelewem dnia {wiersz[12]} na rachunek {wiersz[14]}."
+            if wiersz[17] is not None:
+                zaplata += f" Dokument zapłaty: {wiersz[17]}."
     dane = rr_pdf.DaneRR(
         numer=str(wiersz[0]),
         data_nabycia=str(wiersz[2]),

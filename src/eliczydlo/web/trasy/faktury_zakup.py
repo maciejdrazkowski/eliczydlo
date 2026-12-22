@@ -1213,6 +1213,7 @@ def rr_zaplac(
     forma: str = Form(""),
     rachunek: str = Form(""),
     tytul_przelewu: str = Form(""),
+    dokument_zaplaty: str = Form(""),
 ) -> Response:
     """Zapłata faktury VAT RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
     Ta sama usługa co CLI `rr zaplac`."""
@@ -1237,6 +1238,7 @@ def rr_zaplac(
                 forma=forma,
                 rachunek=rachunek or None,
                 tytul_przelewu=tytul_przelewu or None,
+                dokument_zaplaty=dokument_zaplaty or None,
             )
             zwrot_w_kpir = (
                 f"Zwrot {wynik.zwrot_w_kpir} zł w KPiR." if wynik.zwrot_w_kpir is not None else "Bez wpisu zwrotu w KPiR."

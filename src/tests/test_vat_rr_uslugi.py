@@ -566,3 +566,44 @@ def test_wystaw_bez_wyboru_dostawy_ciaglej_odmawia(cfg, conn):
     with pytest.raises(NieprawidloweDaneError, match="Wybierz, czy to dostawa ciągła"):
         _wystaw(cfg, conn, rolnik_id, dostawa_ciagla=None)
     assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+
+def test_zaplata_bez_tytulu_z_dokumentem_zaplaty_na_fakturze_daje_odliczenie(cfg, conn):
+    # Art. 116 ust. 6 pkt 3, drugi wariant: tytuł bez numeru faktury, ale na fakturze są dane dokumentu zapłaty.
+    # Netto 10 000 zł, zwrot 700 zł: rejestr dostaje K_42 10000.00 i K_43 700.00 z prawem „pelne”, a nie „brak”.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+
+    zaplata = _zaplac(cfg, conn, wynik.id, tytul_przelewu=None, dokument_zaplaty="PRZ 2027/04/20 nr 77")
+
+    assert zaplata.ma_prawo_odliczenia
+    assert "dane identyfikacyjne dokumentu zapłaty na fakturze" in zaplata.powod
+    assert conn.execute(
+        "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup WHERE dowod_zakupu = ?", ("RR/2027/0001",)
+    ).fetchone() == ("pelne", "10000.00", "700.00")
+    assert conn.execute("SELECT dokument_zaplaty FROM faktura_rr WHERE id = ?", (wynik.id,)).fetchone()[0] == "PRZ 2027/04/20 nr 77"
+
+
+def test_gotowka_z_dokumentem_zaplaty_jest_odmowa_bez_zapisu(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None, dokument_zaplaty="PRZ 1")
+    assert blad.value.kod == "rr.dokument_przy_gotowce"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert conn.execute("SELECT data_zaplaty FROM faktura_rr WHERE id = ?", (wynik.id,)).fetchone()[0] is None
+
+
+def test_wydruk_rr_niesie_dokument_zaplaty_obok_daty_i_rachunku(cfg, conn, monkeypatch):
+    # Drugi wariant pkt 3 działa tylko, gdy dane dokumentu są na fakturze, więc wydruk ma je w linii zapłaty.
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    _zaplac(cfg, conn, wynik.id, tytul_przelewu=None, dokument_zaplaty="PRZ 2027/04/20 nr 77")
+    wydruki = []
+    monkeypatch.setattr(rr_pdf, "zbuduj_pdf", lambda dane, sciezka: wydruki.append(dane) or sciezka)
+
+    vat_rr.pdf(cfg, conn, faktura_rr_id=wynik.id)
+
+    assert wydruki[0].zaplata == (
+        f"Zapłata: przelewem dnia 2027-04-20 na rachunek {RACHUNEK_ROLNIKA}. Dokument zapłaty: PRZ 2027/04/20 nr 77."
+    )

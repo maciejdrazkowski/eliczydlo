@@ -169,6 +169,9 @@ class ZaplataRRDialog(QDialog):
         self._rachunek.setPlaceholderText("26 cyfr NRB, tylko przy przelewie")
         #: Tytuł zapisuje fakt zapłaty, więc pole zostaje puste. Numer i datę faktury pokazuje podpowiedź obok do przepisania.
         self._tytul = QLineEdit()
+        #: Identyfikator dokumentu zapłaty, gdy tytuł nie niesie numeru faktury: drukuje się na fakturze (pkt 3).
+        self._dokument = QLineEdit()
+        self._dokument.setPlaceholderText("np. numer przelewu z wyciągu, tylko przy przelewie")
         podpowiedz = faktura.tytul_przelewu_podpowiedz
         self._podpowiedz = QLabel(f"Do przepisania z wyciągu: {podpowiedz}" if podpowiedz else "")
         self._forma.currentIndexChanged.connect(self._odswiez_pola_formy)
@@ -183,6 +186,7 @@ class ZaplataRRDialog(QDialog):
         formularz.addRow("Rachunek, na który zapłacono:", self._rachunek)
         formularz.addRow("Podpowiedź tytułu:", self._podpowiedz)
         formularz.addRow("Tytuł przelewu (numer i data faktury RR):", self._tytul)
+        formularz.addRow("Identyfikator dokumentu zapłaty (na fakturze):", self._dokument)
         formularz.addRow("", self._ostrzezenie)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -200,6 +204,7 @@ class ZaplataRRDialog(QDialog):
         przelew = str(self._forma.currentData()) == "przelew"
         self._rachunek.setEnabled(przelew)
         self._tytul.setEnabled(przelew)
+        self._dokument.setEnabled(przelew)
 
     def parametry(self) -> dict[str, object]:
         """Argumenty `klienci.polecenia.zaplac_fakture_rr` bez kontekstu."""
@@ -210,4 +215,5 @@ class ZaplataRRDialog(QDialog):
             "forma": str(self._forma.currentData()),
             "rachunek": (self._rachunek.text() or None) if przelew else None,
             "tytul_przelewu": (self._tytul.text() or None) if przelew else None,
+            "dokument_zaplaty": (self._dokument.text().strip() or None) if przelew else None,
         }

@@ -330,6 +330,8 @@
               <input type="text" id="zap-{{ f.id }}-rachunek" name="rachunek">
               <label for="zap-{{ f.id }}-tytul">Tytuł przelewu (numer i data faktury)</label>
               <input type="text" id="zap-{{ f.id }}-tytul" name="tytul_przelewu">
+              <label for="zap-{{ f.id }}-dokument">Identyfikator dokumentu zapłaty (na fakturze, bez tytułu z numerem faktury)</label>
+              <input type="text" id="zap-{{ f.id }}-dokument" name="dokument_zaplaty">
               <p class="przytlumiony">Do przepisania z wyciągu: {{ f.tytul_przelewu_podpowiedz }}. Przelew bez tytułu z numerem i datą faktury nie daje odliczenia (art. 116 ust. 6 pkt 3). Gotówka nie spełnia pkt 2: zwrot idzie w koszt KPiR, a tytułu nie wpisuj.</p>
               <button type="submit">Zapłać fakturę</button>
             </form>

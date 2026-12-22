@@ -12297,10 +12297,12 @@ def zaplac_fakture_rr(
     forma: str,
     rachunek: str | None,
     tytul_przelewu: str | None,
+    dokument_zaplaty: str | None = None,
     kontekst: Kontekst,
 ) -> uslugi_vat_rr.WynikZaplatyRR:
     """Zapłata faktury RR: rejestr VAT zakupu i, gdy zwrot nie wchodzi do odliczenia, zwrot w KPiR.
-    `tytul_przelewu` niesie numer i datę faktury (art. 116 ust. 6 pkt 3); bez niego zapłata idzie bez odliczenia."""
+    `tytul_przelewu` niesie numer i datę faktury (art. 116 ust. 6 pkt 3); bez niego zapłata idzie bez odliczenia.
+    `dokument_zaplaty` to identyfikator dokumentu zapłaty, który drukuje się na fakturze (drugi wariant pkt 3)."""
     return uslugi_vat_rr.zaplac_fakture(
         cfg,
         conn,
@@ -12310,6 +12312,7 @@ def zaplac_fakture_rr(
         forma=forma,
         rachunek=rachunek,
         tytul_przelewu=tytul_przelewu,
+        dokument_zaplaty=dokument_zaplaty,
     )
 
 

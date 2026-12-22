@@ -12727,6 +12727,7 @@ def _polecenie_rr(args: argparse.Namespace) -> int:
                     forma=args.forma,
                     rachunek=args.rachunek,
                     tytul_przelewu=args.tytul,
+                    dokument_zaplaty=args.dokument_zaplaty,
                     kontekst=_kontekst(cfg, f"rr: zapłata faktury {args.id}"),
                 )
                 prawo = (
@@ -22610,6 +22611,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--tytul",
         default=None,
         help="tytuł przelewu z numerem i datą faktury RR (art. 116 ust. 6 pkt 3); bez niego zwrot nie wchodzi do odliczenia",
+    )
+    rr_zaplac.add_argument(
+        "--dokument-zaplaty",
+        default=None,
+        help="identyfikator dokumentu zapłaty, drukowany na fakturze (drugi wariant art. 116 ust. 6 pkt 3)",
     )
     rr_lista = rr_sub.add_parser("lista", help="faktury VAT RR i ich zapłata")
     rr_lista.add_argument("--rok", default=None, type=int, help="rok wystawienia (domyślnie wszystkie)")
