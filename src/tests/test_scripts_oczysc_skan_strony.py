@@ -53,3 +53,19 @@ def test_pojedynczy_obraz_daje_jedna_strone(tmp_path: Path):
 
     assert len(strony) == 1
     assert int(strony[0][0, 0, 0]) == 200
+
+
+def test_o_liczbie_stron_decyduje_format_a_nie_rozszerzenie(tmp_path: Path):
+    # Animowany GIF z dwiema klatkami (10 i 60) zapisany jako `.jpg`. Format to GIF, nie TIFF,
+    # więc jest jedna strona, jak MPO z telefonu, gdzie druga klatka to podgląd tego samego ujęcia.
+    # Test nie wymaga pliku MPO: sprawdza regułę formatu, a GIF z dwiema klatkami wchodzi tą samą drogą co MPO.
+    klatki = [Image.new("RGB", (40, 30), (10, 10, 10)), Image.new("RGB", (40, 30), (60, 60, 60))]
+    jpg = tmp_path / "zdjecie.jpg"
+    klatki[0].save(jpg, format="GIF", save_all=True, append_images=klatki[1:])
+    with Image.open(jpg) as obraz:
+        assert obraz.n_frames == 2
+
+    strony = oczysc_skan.wczytaj_strony_bgr(jpg)
+
+    assert len(strony) == 1
+    assert strony[0].shape == (30, 40, 3)

@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Oczyszczanie skanu dokumentu z artefaktów BEZ utraty koloru.
 
-Wejście: PDF ze zeskanowanymi stronami (albo pojedynczy obraz PNG/JPG/TIF).
+Wejście: PDF ze zeskanowanymi stronami (albo obraz PNG/JPG/TIF; wielostronicowy TIFF to wiele stron).
 Wyjście: PDF (domyślnie ``<nazwa>_oczyszczony-kolor.pdf``) z białym tłem,
 usuniętymi pyłkami/włóknami papieru i cieniem krawędzi skanera, ale z
 zachowanym kolorem atramentu (niebieski podpis, pieczątki, kolorowe logo).
@@ -44,6 +44,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -227,11 +228,14 @@ def wczytaj_bgr(sciezka: Path) -> np.ndarray:
 
 
 def wczytaj_strony_bgr(sciezka: Path) -> list[np.ndarray]:
-    """Wszystkie strony obrazu w kolejności. Skaner zapisuje wielostronicowy TIFF jako jeden plik z klatkami,
-    a `cv2.imdecode` czyta tylko pierwszą, więc klatki czytamy przez Pillow."""
+    """Strony obrazu w kolejności. O liczbie stron decyduje format pliku, nie rozszerzenie: wielostronicowy
+    TIFF ze skanera daje stronę na każdą klatkę, a każdy inny format (w tym MPO z telefonu, gdzie druga klatka
+    to podgląd tego samego ujęcia) daje jedną stronę z pierwszej klatki. `cv2.imdecode` czyta tylko pierwszą
+    klatkę, więc klatki czytamy przez Pillow."""
     strony: list[np.ndarray] = []
     with Image.open(sciezka) as obraz:
-        for klatka in ImageSequence.Iterator(obraz):
+        klatki: Iterable[Image.Image] = ImageSequence.Iterator(obraz) if obraz.format == "TIFF" else [obraz]
+        for klatka in klatki:
             strony.append(cv2.cvtColor(np.array(klatka.convert("RGB")), cv2.COLOR_RGB2BGR))
     if not strony:
         sys.exit(f"Nie da się wczytać obrazu: {sciezka}")
