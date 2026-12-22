@@ -384,9 +384,10 @@ def test_korekta_roz_zdejmuje_rozliczenie_zaliczki_przed_glownym(spolka, ksef) -
     rozliczenia nowej korekty.
 
     Ręcznie, ZAL 615,00 zł brutto, ROZ 1000,00 zł netto: jedno rozliczenie zaliczki (500,00) na rozrachunku
-    głównego dekretu ROZ. Korekta na 900,00 zł netto: storno zdejmuje rozliczenie stare i główny rozrachunek,
-    nowy dekret niesie jedno nowe rozliczenie 500,00. Po korekcie zostaje więc 1 rozliczenie, i to na
-    rozrachunku nowego dekretu, a nie starego. Otwarte należności odbiorcy: 992,00 - 500,00 = 492,00.
+    głównego dekretu ROZ, który wynosi 1230,00 - 615,00 + 500,00 = 1115,00. Korekta na 900,00 zł netto: storno
+    pomocniczego usuwa rozliczenie zaliczki, a storno głównego domyka stary rozrachunek swoim zapisem na pełne
+    1115,00. Gdyby rozliczenie zaliczki zostało, storno domknęłoby tylko 615,00. Nowy dekret (1107,00 - 615,00 +
+    500,00 = 992,00) niesie jedno nowe rozliczenie 500,00. Otwarte należności odbiorcy: 992,00 - 500,00 = 492,00.
     """
     cfg, conn = spolka
     zal = _wystaw_zal(cfg, conn, ksef, "615.00")
@@ -420,15 +421,25 @@ def test_korekta_roz_zdejmuje_rozliczenie_zaliczki_przed_glownym(spolka, ksef) -
         http=ksef,
     )
 
-    stary_glowny_rozrachunek = conn.execute(
-        "SELECT COUNT(*) FROM rozliczenie_rozrachunku AS rr "
-        "JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id "
-        "JOIN zapis AS z ON z.id = r.zapis_id WHERE z.dekret_id = ?",
-        (roz.dekret_id,),
-    ).fetchone()[0]
-    assert stary_glowny_rozrachunek == 0
-    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 1
-    zgodnosc = ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY)
+    # Bez wyniku „nie dokończono”: wycofana transakcja też zostawia jedno rozliczenie na starym rozrachunku.
+    assert korekta.nie_dokonczono is None
+
+    def rozliczenia(rozrachunek_id: int | None) -> list[tuple[int, int | None]]:
+        """Kwota w groszach i dekret, którego storno jest źródłem rozliczenia (`None`: zwykły dekret)."""
+        return [
+            (int(w[0]), w[1])
+            for w in conn.execute(
+                "SELECT rr.kwota_grosze, d.storno_do_dekretu_id FROM rozliczenie_rozrachunku AS rr "
+                "JOIN zapis AS z ON z.id = rr.zapis_id JOIN dekret AS d ON d.id = z.dekret_id "
+                "WHERE rr.rozrachunek_id = ?",
+                (rozrachunek_id,),
+            )
+        ]
+
+    assert rozliczenia(roz.rozrachunek_id) == [(111500, roz.dekret_id)]
+    assert rozliczenia(korekta.rozrachunek_id) == [(50000, None)]
+    assert conn.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 2
+    zgodnosc = ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DATA_KOREKTY, konto_syntetyczne="200")
     assert zgodnosc.saldo_ksiegi == zgodnosc.suma_rozrachunkow == Decimal("492.00")
     assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[2]
 
