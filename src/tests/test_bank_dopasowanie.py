@@ -1049,6 +1049,20 @@ def test_odrzucenie_propozycji_odmawia_wplaty_juz_rozdzielonej(conn, cfg):
     assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
 
+def test_rozdzial_przy_rachunku_bez_waluty_mowi_co_uzupelnic(conn):
+    """Rachunek bez waluty w kartotece to nie rachunek w walucie obcej: odmowa wskazuje, co ustawić, a nie mówi o walucie obcej."""
+    _rachunek_wlasny(conn, "PL99", None)
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    wplata = _dodaj_pozycje(conn, rachunek_wlasny="PL99", kwota=Decimal("1230.00"), opis="przelew")
+
+    with pytest.raises(BankError) as blad:
+        dop.rozdziel_wplate(conn, wplata, przydzialy=[(fv1, Decimal("1230.00"))])
+
+    assert blad.value.kod == "bank.rozdzial_waluta_rachunku"
+    assert "bank rachunek ustaw-walute" in str(blad.value)
+    assert "walucie obcej" not in str(blad.value)
+
+
 def test_rozdzial_odmawia_nadplaty_faktury_bez_wczesniejszej_wplaty(conn):
     """FV/2026/1 na 1230,00 zł bez żadnej wcześniejszej płatności. Przydział 1500,00 zł przekracza jej resztę o 270,00 zł:
     odmowa, choć faktura nie była jeszcze opłacona."""

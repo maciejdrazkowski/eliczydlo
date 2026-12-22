@@ -1355,11 +1355,15 @@ def rozdziel_wplate(
                 f"Pozycja wyciągu na {kwota} to wypłata. Rozdzielić można tylko wpłatę (wpływ).",
                 kod="bank.rozdzial_nie_wplata",
             )
-        if waluta_wyciagu(conn, pozycja["rachunek_wlasny"]) != "PLN":
-            raise BankError(
-                "Rozdział działa tylko dla wpłaty z rachunku w złotych. Dla rachunku w walucie obcej przypisz jedną fakturę.",
-                kod="bank.rozdzial_waluta_rachunku",
+        waluta_rachunku = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
+        if waluta_rachunku != "PLN":
+            # Brak waluty w kartotece to nie waluta obca: odmowa mówi, co uzupełnić, zamiast zgadywać PLN.
+            powod = (
+                _powod_braku_waluty(conn, pozycja["rachunek_wlasny"])
+                if waluta_rachunku is None
+                else "Rozdział działa tylko dla wpłaty z rachunku w złotych. Dla rachunku w walucie obcej przypisz jedną fakturę."
             )
+            raise BankError(powod, kod="bank.rozdzial_waluta_rachunku")
         suma = Decimal("0")
         for faktura_id, kwota_przydzialu in przydzialy:
             if kwota_przydzialu <= 0 or kwota_przydzialu != kwota_przydzialu.quantize(Decimal("0.01")):
