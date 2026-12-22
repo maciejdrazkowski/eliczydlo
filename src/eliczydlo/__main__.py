@@ -26740,7 +26740,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_wycena_zobowiazania(args)
             if args.ksiegi_wycena_polecenie == "cofnij":
                 return _polecenie_ksiegi_wycena_cofnij(args)
-            return _polecenie_ksiegi_wycena_lista(args)
+            if args.ksiegi_wycena_polecenie == "lista":
+                return _polecenie_ksiegi_wycena_lista(args)
         if args.ksiegi_polecenie == "zamknij":
             return _polecenie_ksiegi_zamknij(args)
         if args.ksiegi_polecenie == "wynik-rozlicz":
