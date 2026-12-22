@@ -689,6 +689,25 @@ def _data_wyslania_jpk(conn: sqlite3.Connection, okres: str) -> date | None:
     return date.fromisoformat(str(wiersz[0])[:10])
 
 
+RodzajWyjasnienia = Literal[
+    "nadwyzka",
+    "korekta_na_minus",
+    "data_w_xml",
+    "brak_zlozenia",
+    "wiele_terminow",
+    "brak_xml",
+    "korekta_po_uldze",
+    "zaplata_po_uldze",
+    "podstawa_nieznana",
+    "udzial_nieznany",
+    "zmiana_przeznaczenia",
+    "proporcja_roku_nieznana",
+    "srodek_nabycia",
+    "pojazd_86a_bez_wiersza",
+    "zbycie_w_okresie_korekty",
+]
+
+
 @dataclass(frozen=True)
 class WyjasnienieKorekty:
     """Pozycja do wyjaśnienia w ewidencji korekt: program nie rozstrzyga jej sam. Nie blokuje JPK; `kwota`
@@ -705,23 +724,7 @@ class WyjasnienieKorekty:
     (art. 90 ust. 3); reszta lat liczy się dalej."""
 
     okres: str
-    rodzaj: Literal[
-        "nadwyzka",
-        "korekta_na_minus",
-        "data_w_xml",
-        "brak_zlozenia",
-        "wiele_terminow",
-        "brak_xml",
-        "korekta_po_uldze",
-        "zaplata_po_uldze",
-        "podstawa_nieznana",
-        "udzial_nieznany",
-        "zmiana_przeznaczenia",
-        "proporcja_roku_nieznana",
-        "srodek_nabycia",
-        "pojazd_86a_bez_wiersza",
-        "zbycie_w_okresie_korekty",
-    ]
+    rodzaj: RodzajWyjasnienia
     strona: Literal["sprzedaz", "zakup", "nabycie"]
     faktura_id: int
     dowod: str
@@ -1062,7 +1065,7 @@ def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int) -> sqlite3.Row:
     """Wiersz nabycia WNT albo importu towarów, który jest środkiem trwałym z częściowym prawem. Inny wiersz to odmowa.
     Netto i podatek obejmują niewycofane korekty nabycia, bo to one razem dają wartość środka i podatek do rozliczenia."""
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
+    wiersz: sqlite3.Row | None = conn.execute(
         # Kwoty mają dwa miejsca po przecinku, więc suma w REAL zapisana z dwoma miejscami jest dokładna.
         "SELECT n.id, n.okres, n.dowod, printf('%.2f', SUM(CAST(k.netto_pln AS REAL))) AS netto_pln, "
         "printf('%.2f', SUM(CAST(k.podatek_pln AS REAL))) AS podatek_pln, n.prawo_do_odliczenia, n.proporcja_odliczenia, "
@@ -3856,7 +3859,7 @@ def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: li
         return
     for faktura_id, podstawa in wiersze:
         faktura_id = int(faktura_id)
-        rodzaj = "podstawa_nieznana"
+        rodzaj: RodzajWyjasnienia = "podstawa_nieznana"
         if podstawa is None:
             powod = (
                 "Brak źródła proporcji przy częściowym odliczeniu: korekta nie jest policzona. "
