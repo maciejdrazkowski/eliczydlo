@@ -206,7 +206,9 @@ def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: dat
             conn,
             pierwszy_dzien_okresu=dzien.replace(day=1),
             ostatni_dzien_okresu=dzien.replace(day=calendar.monthrange(dzien.year, dzien.month)[1]),
-            data_wytworzenia=dzien,
+            # Urząd liczy się z dnia wytworzenia pliku, czyli dziś, tak jak w generatorze. Dzień 1 miesiąca bez profilu
+            # (działalność ruszyła w połowie miesiąca) wywracał całe płatności tego miesiąca.
+            data_wytworzenia=_dzis(),
         )
     except KonfiguracjaError as blad:
         blokady.append(str(blad))
