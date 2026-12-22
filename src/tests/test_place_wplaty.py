@@ -878,7 +878,11 @@ def test_jdg_kol15_dzieli_sie_na_miesiace_naleznosci_i_zlecenie_w_miesiacu_wplat
     assert uslugi_place._skladki_do_kpir(conn, listy, "2027-01", w_terminie=False) == {"2027-01": Decimal("1228.80")}
 
     # Zlecenie niesie kod tytułu 041100 (CHECK w migracji umowy), więc zmiana rodzaju zmienia go razem z nim.
-    conn.execute("UPDATE umowa_placowa SET rodzaj = 'umowa_zlecenia', wymiar_etatu = NULL, kod_tytulu = '041100'")
+    # Kwota należności z umowy zlecenia to ta sama co pozycja (6000 zł): skala, a nie ryczałt 12 %.
+    conn.execute(
+        "UPDATE umowa_placowa SET rodzaj = 'umowa_zlecenia', wymiar_etatu = NULL, kod_tytulu = '041100', "
+        "naleznosc_umowy = '6000.00'"
+    )
     conn.commit()
     assert uslugi_place._skladki_do_kpir(conn, listy, "2027-01", w_terminie=True) == {"2027-01": Decimal("1228.80")}
 

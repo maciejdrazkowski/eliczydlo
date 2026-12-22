@@ -182,7 +182,7 @@ def _trzy_osoby_zatwierdzone(cfg, conn, kontekst) -> None:
             _umowa(
                 cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie",
                 pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                kod_tytulu="041100", kup="procent20",
+                kod_tytulu="041100", kup="procent20", naleznosc_umowy_tekst="3000,00",
             ),
             "3000.00",
         ),
@@ -326,6 +326,7 @@ def _dzielo_bez_tytulu_na_liscie(cfg, conn, kontekst) -> None:
     dzielo = _umowa(
         cfg, conn, kontekst, imie="Ewa", nazwisko="Dzielo", pesel=PESEL_DZIELO,
         rodzaj="umowa_o_dzielo", kod_tytulu=None, kup="procent20", dzielo_na_rzecz_pracodawcy=False,
+        naleznosc_umowy_tekst="5000,00",
     )
     lista_id = _lista(cfg, conn, kontekst)
     uslugi_place.dodaj_pozycje_listy_plac(
@@ -2367,6 +2368,7 @@ def test_dwie_listy_z_roznych_miesiecy_naleznosci_wchodza_do_jednej_dra(tmp_path
     zlecenie = _umowa(
         cfg, conn, kontekst, imie="Jan", nazwisko="Zlecenie", pesel=PESEL_ZLECENIUSZ,
         rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", obowiazuje_od_tekst="2026-12-01",
+        naleznosc_umowy_tekst="3000,00",
     )
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(anna, "6000.00")])
     lista_id = uslugi_place.utworz_liste_plac(

@@ -166,7 +166,9 @@ def test_bez_dni_umowa_od_polowy_miesiaca_nadal_odmawia(tmp_path, conn, kontekst
 
 def test_dni_dla_zlecenia_odmawiaja(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia", od="2026-01-01")
+    umowa_id = _umowa(
+        cfg, conn, kontekst, rodzaj="umowa_zlecenia", od="2026-01-01", naleznosc_umowy_tekst="2600,00",
+    )
     _stopa(cfg, conn, kontekst)
     lista_id = _lista(cfg, conn, kontekst)
     with pytest.raises(NieprawidloweDaneError, match="wyłącznie umowy o pracę") as blad:
