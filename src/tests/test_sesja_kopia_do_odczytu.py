@@ -412,6 +412,25 @@ def test_kopia_innego_podmiotu_daje_odmowe(tmp_path):
     assert list(_katalog_kopii(tmp_path).iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    ("nip_bazy", "nip_configu"),
+    [(INNY_NIP, INNY_NIP), (NIP, INNY_NIP)],
+)
+def test_kopia_z_niezgodnym_podmiotem_bazy_i_configu_daje_odmowe(tmp_path, nip_bazy, nip_configu):
+    """Okno firmy NIP nie otwiera kopii, w której baza albo config serwera należą do innej firmy.
+    Pierwszy przypadek łapie warunek `podmiot.entity_id != entity_id`, drugi warunek z configiem serwera."""
+    kopia = _zrob_baze_zrodlowa(tmp_path, nip=nip_bazy)
+    config = CONFIG_SERWERA.replace(f'nip = "{NIP}"', f'nip = "{nip_configu}"')
+    with pytest.raises(BazaError, match=INNY_NIP):
+        sesja.otworz_kopie_do_odczytu(
+            _cfg_laptopa(tmp_path),
+            entity_id=NIP,
+            plik_kopii=kopia,
+            naglowek=_naglowek(kopia, zmien={"config_toml": config}),
+        )
+    assert list(_katalog_kopii(tmp_path).iterdir()) == []
+
+
 def test_plik_nie_bedacy_baza_daje_odmowe_z_przyczyna(tmp_path):
     zly = tmp_path / "zly.sqlite3"
     zly.write_bytes(b"to nie jest baza sqlite" * 100)
