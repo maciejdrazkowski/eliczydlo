@@ -6,6 +6,7 @@ wiersza. Zegar strony to 1.10.2026 (`web/pomocnicze.py`), więc ZAW-RD za 2026 r
 
 from __future__ import annotations
 
+import re
 from datetime import date
 
 import pytest
@@ -80,6 +81,19 @@ def test_ekran_pokazuje_cztery_czesci_i_nic_nie_zapisuje(klient, csrf_sesji, ust
     assert "1. Warunki wejścia w ryczałt" in odp.text
     assert "4. Deklaracja CIT-8E" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") == przed
+
+
+@SPOLKA
+def test_selecty_stawki_i_rodzaju_zaczynaja_od_pustego_wyboru(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Bez pustej pozycji przeglądarka wysyła pierwszą opcję: 'maly' dla stawki ZAW-RD, 'podzielony_zysk' dla rodzaju.
+    _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
+
+    odp = klient.get("/estonski")
+
+    assert re.search(r'<select id="stawka"[^>]*>\s*<option value="" selected disabled>', odp.text)
+    assert re.search(r'<select id="rodzaj"[^>]*>\s*<option value="" selected disabled>', odp.text)
 
 
 def test_jdg_nie_ma_ekranu_estonski(klient, konto, zegar, ustawienia, baza_ksiegowa):

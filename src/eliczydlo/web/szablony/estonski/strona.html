@@ -37,6 +37,7 @@
     {{ pole("data_zlozenia", "Data złożenia ZAW-RD (RRRR-MM-DD)", "", podpowiedz="do końca pierwszego miesiąca roku") }}
     <p class="pole"><label for="stawka">Status stawki</label>
     <select id="stawka" name="stawka" required>
+      <option value="" selected disabled>— wybierz stawkę —</option>
       {% for kod, nazwa in statusy %}
       <option value="{{ kod }}">{{ nazwa }}</option>
       {% endfor %}
@@ -58,6 +59,7 @@
   {% call formularz("/estonski/podstawa", "wynik-estonski-podstawa", tokeny.podstawa, "Dodaj pozycję") %}
     <p class="pole"><label for="rodzaj">Rodzaj</label>
     <select id="rodzaj" name="rodzaj" required>
+      <option value="" selected disabled>— wybierz rodzaj —</option>
       {% for kod, nazwa in rodzaje %}
       <option value="{{ kod }}">{{ nazwa }}</option>
       {% endfor %}

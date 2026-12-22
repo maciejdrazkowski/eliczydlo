@@ -218,6 +218,20 @@ def test_status_roku_bez_domyslnej_stawki(qtbot, dwa_podmioty_jdg_i_spolka, pomo
         watek.wait()
 
 
+def test_rodzaj_pozycji_bez_domyslnego_wyboru(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # Bez pustej pozycji formularz wysłałby pierwszy rodzaj (podział zysku) bez świadomego wyboru.
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        assert ekran._rodzaj.currentIndex() == 0
+        assert ekran._rodzaj.currentData() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_status_roku_z_ekranu_zapisuje_stawke_za_wybrany_rok(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
     # 2027 ma już status z przygotowania (nic z niego nie policzono), więc klik za 2028 zapisuje nowy wiersz.
     dwa = dwa_podmioty_jdg_i_spolka

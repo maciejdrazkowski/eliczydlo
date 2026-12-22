@@ -107,7 +107,9 @@ class EkranEstonski(QWidget):
         self._przycisk_status = QPushButton("Zapisz status stawki za rok")
 
         # 3. Podstawa ryczałtu i wpłaty
+        # Bez domyślnego wyboru, jak stawka: pozycja podstawy z pierwszym rodzajem zapisałaby się cicho.
         self._rodzaj = QComboBox()
+        self._rodzaj.addItem("— wybierz rodzaj —", userData="")
         for kod, nazwa in podatki_estonski.ETYKIETY_RODZAJU.items():
             self._rodzaj.addItem(nazwa, userData=kod)
         self._data_podstawy = QLineEdit()
@@ -255,6 +257,9 @@ class EkranEstonski(QWidget):
             rok_zysku = None if not self._rok_zysku.text().strip() else _liczba(self._rok_zysku.text(), "rok zysku")
         except (NieprawidloweDaneError, ValueError) as blad:
             pokaz_blad_domenowy(self, blad)
+            return
+        if not self._rodzaj.currentData():
+            pokaz_blad_domenowy(self, NieprawidloweDaneError("Wybierz rodzaj pozycji ryczałtu."))
             return
         self._zaslona.pokaz("Zapisywanie pozycji…")
         polecenie = functools.partial(
