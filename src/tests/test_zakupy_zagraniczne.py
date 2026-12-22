@@ -778,7 +778,7 @@ def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg
         rodzaj_zmiany="poprawa_bledu",
     )
 
-    assert _koszty_kpir(conn, "2026-09") == Decimal("10000.00")
+    assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
     assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("2300"))]
 
 
