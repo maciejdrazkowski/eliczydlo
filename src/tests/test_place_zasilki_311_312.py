@@ -805,17 +805,33 @@ def test_migracja_0101_przenosi_stary_rodzaj_na_2b_i_przyjmuje_nowe(tmp_path):
             "VALUES (?, 'umowa_o_prace', '2026-01-01', '011000', 'podstawowe', 0, 'nie_uczestniczy')",
             (osoba_id,),
         ).lastrowid
+        # Dwa wiersze z kolumnami, które 0101 przepisuje (kwota, dni, wynagrodzenie, wariant, wniosek z art. 30a).
+        # Ręcznie: 312 za 3 dni, 80 %: 4314,50 × 3 × 0,80 / 30 = 345,16. 311 art. 30a za 30 dni: 3516,32 (81,5 %).
         polaczenie.execute(
             "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, "
-            "okres_od, okres_do, rodzaj_opieki) "
-            "VALUES (?, '2026-11', '312', '2026-11-02', '2026-11-04', 'dziecko_niepelnosprawne')",
+            "okres_od, okres_do, rodzaj_opieki, liczba_dni, kwota, pobiera_wynagrodzenie) "
+            "VALUES (?, '2026-11', '312', '2026-11-02', '2026-11-04', 'dziecko_niepelnosprawne', 3, '345.16', 1)",
+            (umowa_id,),
+        )
+        polaczenie.execute(
+            "INSERT INTO nieobecnosc_zus_rsa (umowa_placowa_id, miesiac_naleznosci, kod_swiadczenia, "
+            "okres_od, okres_do, liczba_dni, kwota, wariant_wniosku, wniosek_30a_data) "
+            "VALUES (?, '2026-11', '311', '2026-11-01', '2026-11-30', 30, '3516.32', 'art_30a', '2026-11-20')",
             (umowa_id,),
         )
         polaczenie.commit()
         db.migruj(polaczenie)
-        assert polaczenie.execute("SELECT rodzaj_opieki FROM nieobecnosc_zus_rsa").fetchone() == (
+        assert polaczenie.execute("SELECT rodzaj_opieki FROM nieobecnosc_zus_rsa WHERE kod_swiadczenia = '312'").fetchone() == (
             "dziecko_niepelnosprawne_2b",
         )
+        # Po pełnej migracji każdy wiersz ma te same dane co przed nią; `data_porodu` (nowa kolumna) zostaje pusta.
+        assert polaczenie.execute(
+            "SELECT kod_swiadczenia, rodzaj_opieki, liczba_dni, kwota, pobiera_wynagrodzenie, wariant_wniosku, "
+            "wniosek_30a_data, data_porodu FROM nieobecnosc_zus_rsa ORDER BY id"
+        ).fetchall() == [
+            ("312", "dziecko_niepelnosprawne_2b", 3, "345.16", 1, None, None, None),
+            ("311", None, 30, "3516.32", 0, "art_30a", "2026-11-20", None),
+        ]
         polaczenie.execute("UPDATE nieobecnosc_zus_rsa SET rodzaj_opieki = 'dziecko_niepelnosprawne_2a'")
         with pytest.raises(sqlite3.IntegrityError):
             polaczenie.execute("UPDATE nieobecnosc_zus_rsa SET rodzaj_opieki = 'dziecko_niepelnosprawne'")
@@ -1297,3 +1313,106 @@ def test_wiek_dziecka_w_odmowie_idzie_z_dnia_zdarzenia(monkeypatch):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_place._sprawdz_pola_kodu("312", "chore_dziecko_do_14", True, None, na_dzien=date(2031, 3, 1))
     assert "dziecko do 3 lat" in str(blad.value)
+
+
+def test_312_limit_art_33_liczy_wszystkie_umowy_tej_samej_osoby(tmp_path, conn, kontekst):
+    # Jan ma umowę do 30.06.2026 i na niej 60 dni grupy A: 30 (styczeń) + 28 (luty) + 2 (marzec) = 60. Od 1.07.2026 ma
+    # nową umowę. Limit jest na osobę w roku (art. 33 ust. 1 pkt 1), więc 10 dni w listopadzie na nowej umowie to
+    # 60 + 10 = 70 > 60: odmowa. Przy liczeniu tylko po umowie nowa umowa miałaby 10 dni i przeszłaby.
+    cfg = _cfg(tmp_path)
+    stara = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Opiekun", obowiazuje_do_tekst="2026-06-30")
+    kwargs = dict(kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8", inni_czlonkowie_moga_opiekowac=False)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, umowa_id=stara, miesiac_naleznosci="2026-01",
+        okres_od_tekst="2026-01-01", okres_do_tekst="2026-01-30", **kwargs,
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, umowa_id=stara, miesiac_naleznosci="2026-02",
+        okres_od_tekst="2026-02-01", okres_do_tekst="2026-02-28", **kwargs,
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, umowa_id=stara, miesiac_naleznosci="2026-03",
+        okres_od_tekst="2026-03-01", okres_do_tekst="2026-03-02", **kwargs,
+    )
+    nowa = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Opiekun", obowiazuje_od_tekst="2026-07-01")
+    with pytest.raises(NieprawidloweDaneError, match="grupy A"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, umowa_id=nowa, miesiac_naleznosci="2026-11",
+            okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-10", **kwargs,
+        )
+    assert _liczba_zasilkow(conn) == 3
+
+
+def _platnik_21_z_polowa_etatu(cfg, conn, kontekst) -> list[int]:
+    """21 osób od 1.01.2025. Pierwsza ma umówę na 1/2 etatu (bez minimum z art. 45 ust. 1, bo to nie pełny wymiar)
+    i brutto 1200,00 w każdym z 12 miesięcy przed listopadem 2026. Ręcznie: 1200,00 − 9,76 % − 1,5 % − 2,45 % =
+    1200,00 − 164,52 = 1035,48 podstawy (art. 36 ust. 1, art. 38 ust. 1)."""
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowy = [_osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2025-01-01", wymiar_etatu="1/2")]
+    umowy += [_osoba(cfg, conn, kontekst, nr, obowiazuje_od_tekst="2025-01-01") for nr in range(2, 22)]
+    for miesiac in ["2025-11", "2025-12"] + [f"2026-{m:02d}" for m in range(1, 11)]:
+        _lista_zatwierdzona(cfg, conn, kontekst, miesiac, [(umowy[0], "1200.00")])
+    return umowy
+
+
+def _zasilek_319_listopad(umowa_id: int, **zmiany) -> dict:
+    return _zasilek(
+        umowa_id,
+        kod_swiadczenia="319",
+        okres_od_tekst="2026-11-01",
+        okres_do_tekst="2026-11-30",
+        wariant_wniosku="standard",
+        **zmiany,
+    )
+
+
+def test_319_na_pol_etatu_tak_odejmuje_zasilek_bezrobotny_art_17c(tmp_path, conn, kontekst):
+    # Ręcznie: podstawa 1035,48, 319 standard 70 %, 30 dni: 1035,48 × 30 × 0,70 / 30 = 724,836 → 724,84. Świadczenie
+    # 1000,00 − 350,00 (art. 17c ust. 6) = 650,00 nie przekracza 724,84, więc podwyższenie 0,00 i zasiłek zostaje 724,84.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_z_polowa_etatu(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek_319_listopad(umowy[0], pobiera_zasilek_dla_bezrobotnych=True, kwota_zasilku_bezrobotnego_tekst="350,00"),
+    )
+    assert conn.execute(
+        "SELECT liczba_dni, kwota, pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego FROM nieobecnosc_zus_rsa"
+    ).fetchone() == (30, "724.84", 1, "350.00")
+    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "0.00"
+
+
+def test_319_na_pol_etatu_tak_z_dodatnia_roznica_dolicza_podwyzszenie(tmp_path, conn, kontekst):
+    # Kwota 100,00: świadczenie 1000,00 − 100,00 = 900,00 > 724,84, więc podwyższenie 900,00 − 724,84 = 175,16 (art. 31
+    # ust. 3a i 3c, pełny miesiąc). Kwota zasiłku 724,84 + 175,16 = 900,00. Bez art. 17c byłoby 1000,00.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_z_polowa_etatu(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst,
+        **_zasilek_319_listopad(umowy[0], pobiera_zasilek_dla_bezrobotnych=True, kwota_zasilku_bezrobotnego_tekst="100,00"),
+    )
+    assert conn.execute(
+        "SELECT liczba_dni, kwota, pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego FROM nieobecnosc_zus_rsa"
+    ).fetchone() == (30, "900.00", 1, "100.00")
+    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "175.16"
+
+
+def test_319_na_pol_etatu_bez_odpowiedzi_o_zasilek_bezrobotny_odmawia(tmp_path, conn, kontekst):
+    # Podwyższenie 1000,00 − 724,84 = 275,16 > 0 bez odpowiedzi „tak” albo „nie”: odmowa przed zapisem, zero wierszy.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_z_polowa_etatu(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError, match="wymaga odpowiedzi"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, **_zasilek_319_listopad(umowy[0]))
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_319_na_pol_etatu_nie_daje_pelnego_podwyzszenia_do_1000(tmp_path, conn, kontekst):
+    # Odpowiedź „nie” bez kwoty: świadczenie 1000,00, podwyższenie 1000,00 − 724,84 = 275,16, zasiłek 724,84 + 275,16 = 1000,00.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_z_polowa_etatu(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek_319_listopad(umowy[0], pobiera_zasilek_dla_bezrobotnych=False)
+    )
+    assert conn.execute(
+        "SELECT liczba_dni, kwota, pobiera_zasilek_dla_bezrobotnych, kwota_zasilku_bezrobotnego FROM nieobecnosc_zus_rsa"
+    ).fetchone() == (30, "1000.00", 0, None)
+    assert _dziennik_zasilku(conn)["podwyzszenie_art_31_3a"] == "275.16"

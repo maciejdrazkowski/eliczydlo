@@ -3139,7 +3139,7 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
     if kod_swiadczenia == "311" and pola_macierzynskiego.wyrownanie_do_100:
         _sprawdz_wyrownanie_macierzynskiego(conn, umowa_id, porod, okres_od)
     if kod_swiadczenia == "312" and rodzaj_opieki is not None:
-        _sprawdz_limit_opieki(conn, umowa_id, rodzaj_opieki, okres_od, okres_do)
+        _sprawdz_limit_opieki(conn, umowa.ubezpieczony_id, rodzaj_opieki, okres_od, okres_do)
     zgloszonych, podstawa_liczby = _liczba_do_art_61_ust_2(conn, pierwszy.year)
     platnik_wyplaca = place_zasilki.platnik_wyplaca_zasilki(zgloszonych, na_dzien=okres_od)
     liczba_dni: int | None = None
@@ -3626,12 +3626,12 @@ def _sprawdz_okres_zasilkowy(
 
 
 def _sprawdz_limit_opieki(
-    conn: sqlite3.Connection, umowa_id: int, rodzaj_opieki: str, okres_od: date, okres_do: date
+    conn: sqlite3.Connection, ubezpieczony_id: int, rodzaj_opieki: str, okres_od: date, okres_do: date
 ) -> None:
-    """Art. 33: dni zasiłkowe 312 tej umowy w roku nowego zasiłku, z nim włącznie, nie przekraczają limitów.
+    """Art. 33: dni zasiłkowe 312 tej osoby we wszystkich jej umowach w roku nowego zasiłku, z nim włącznie, nie przekraczają limitów.
     Dni liczy się jak przy 313 (art. 11 ust. 4-5), z wpisów, także tych, których ZUS wypłaca."""
     dni: dict[str, int] = {}
-    for istniejacy in place_zasilek_zus.dla_umowy_w_roku(conn, umowa_id, okres_od.year):
+    for istniejacy in place_zasilek_zus.dla_ubezpieczonego_w_roku(conn, ubezpieczony_id, okres_od.year):
         if istniejacy.kod_swiadczenia == "312" and istniejacy.rodzaj_opieki is not None:
             dni[istniejacy.rodzaj_opieki] = dni.get(istniejacy.rodzaj_opieki, 0) + place_zasilki.liczba_dni_zasilkowych(
                 istniejacy.okres_od, istniejacy.okres_do, maks_dni=place_zasilki.maks_dni_w_miesiacu("312", na_dzien=okres_od)
