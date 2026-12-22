@@ -1360,11 +1360,83 @@ def test_zapisz_odnosniki_aktow_zapisuje_daty_i_odnosniki_z_metadanych(tmp_path:
         ),
     )
     raport = _czujka.Raport()
-    sprawdz_przepisy.zapisz_odnosniki_aktow(raport, zrodla, akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")})
+    sprawdz_przepisy.zapisz_odnosniki_aktow(
+        raport,
+        zrodla,
+        przyjete=frozenset({"DU/2026/1800", "DU/2026/1695", "DU/2026/592"}),
+        akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")},
+    )
     assert sprawdz_przepisy.wczytaj_odnosniki(plik)[ELI_PIT] == sprawdz_przepisy.StanAktu(
         "1991-07-26", "1992-01-01", frozenset({"DU/2026/1800", "DU/2026/1695", "DU/2026/592"})
     )
     assert raport.ostrzezenia == []
+
+
+def _metadane_pit_z_odnosnikami(zmieniajace: list[str]) -> str:
+    return json.dumps(
+        {
+            "announcementDate": "1991-07-26",
+            "entryIntoForce": "1992-01-01",
+            "references": {"Akty zmieniające": [{"id": eli} for eli in zmieniajace]},
+        }
+    )
+
+
+def test_zapisz_odnosniki_bez_podanego_nowego_odmawia_i_nie_rusza_pliku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Odnośnik DU/2026/1900, który wyszedł po ostatnim zgłoszeniu, nie trafia do pamięci bez podania w poleceniu.
+
+    Dotąd `--zapisz-odnosniki` zapisywał wszystkie bieżące odnośniki, więc taki odnośnik wyciszył zgłoszenie na zawsze.
+    """
+    plik = tmp_path / "przepisy_odnosniki.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    sprawdz_przepisy.zapisz_odnosniki(
+        {ELI_PIT: sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))}, plik
+    )
+    przed = plik.read_text(encoding="utf-8")
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800", "DU/2026/1900"]))
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(raport, zrodla, akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")})
+
+    assert plik.read_text(encoding="utf-8") == przed
+    assert any("DU/2026/1900" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
+    assert raport.sprawdzone == []
+
+
+def test_zapisz_odnosniki_z_podanym_nowym_zapisuje_go_do_pamieci(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Po obejrzeniu zgłoszenia DU/2026/1900 podany w poleceniu trafia do pamięci; DU/2026/1800 zostaje."""
+    plik = tmp_path / "przepisy_odnosniki.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    sprawdz_przepisy.zapisz_odnosniki(
+        {ELI_PIT: sprawdz_przepisy.StanAktu("1991-07-26", "1992-01-01", frozenset({"DU/2026/1800"}))}, plik
+    )
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800", "DU/2026/1900"]))
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(
+        raport, zrodla, przyjete=frozenset({"DU/2026/1900"}), akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")}
+    )
+
+    assert sprawdz_przepisy.wczytaj_odnosniki(plik)[ELI_PIT].odnosniki == frozenset({"DU/2026/1800", "DU/2026/1900"})
+    assert raport.ostrzezenia == []
+
+
+def test_zapisz_odnosniki_z_literowka_w_poleceniu_nic_nie_zapisuje(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Podany odnośnik, którego nie ma w metadanych, to błąd polecenia: plik nie powstaje."""
+    plik = tmp_path / "przepisy_odnosniki.json"
+    monkeypatch.setattr(sprawdz_przepisy, "PLIK_ODNOSNIKOW", plik)
+    zrodla = FikcyjneZrodla()
+    zrodla.dodaj(sprawdz_przepisy.adres_szczegolow(ELI_PIT), _metadane_pit_z_odnosnikami(["DU/2026/1800"]))
+    raport = _czujka.Raport()
+
+    sprawdz_przepisy.zapisz_odnosniki_aktow(
+        raport, zrodla, przyjete=frozenset({"DU/2026/9999"}), akty={ELI_PIT: sprawdz_przepisy.AktBazowy("test")}
+    )
+
+    assert not plik.exists()
+    assert any("DU/2026/9999" in ostrzezenie for ostrzezenie in raport.ostrzezenia)
 
 
 def test_plik_odnosnikow_w_repo_ma_stan_kazdego_aktu_bazowego() -> None:
