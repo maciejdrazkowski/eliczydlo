@@ -3103,10 +3103,18 @@ def test_korekta_zaliczki_dostawcy_odmawia(
     cfg, conn = spolka
     faktura_id = _wstaw_fakture_zakupu(conn)
     conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = 'KOR_ZAL' WHERE id = ?", (faktura_id,))
+    # Dowód z KSeF jest powiązany z fakturą, więc nie ma go na liście `dokumenty lezace`. Komunikat ma podać jego id.
+    dokument_id = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip, sciezka, zrodlo, encja_typ, encja_id) "
+        "VALUES ('faktura_zakupu', 'KOR/ZAL/1', '1122003017', '20_BIEZACE/KOR_ZAL_1.xml', 'ksef', 'faktura_zakupu', ?)",
+        (faktura_id,),
+    ).lastrowid
     conn.commit()
     with pytest.raises(KsiegiError) as blad:
         _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
     assert blad.value.kod == "ksiegi.zakup_korekta_zaliczki_nieobslugiwana"
+    assert f"w rejestrze dokumentów: {dokument_id} (numer KOR/ZAL/1)" in str(blad.value)
+    assert "dokumenty lezace" not in str(blad.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 

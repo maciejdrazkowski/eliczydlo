@@ -1606,7 +1606,7 @@ def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -
         numery = ", ".join(z.numer_faktury for z in zakupy)
         # Korekta zaliczki (KOR_ZAL) nie ma dekretu, który program zdejmuje, więc kontrola nazywa drogę ręczną.
         korekty = "".join(
-            f" Korekta zaliczki {z.numer_faktury} (KOR_ZAL): {uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(z.id)}"
+            f" Korekta zaliczki {z.numer_faktury} (KOR_ZAL): {uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, z.id)}"
             for z in zakupy
             if z.rodzaj_faktury == "KOR_ZAL"
         )

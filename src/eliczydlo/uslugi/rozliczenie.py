@@ -722,7 +722,7 @@ def _problemy_dokumenty(
                 blokuje_wysylke=True,
                 obchodzalna=False,
                 rozwiazanie=(
-                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(faktura.id)
+                    uslugi_ksiegi_dokumenty.droga_korekty_zaliczki(conn, faktura.id)
                     if ksiegi_handlowe and faktura.rodzaj_faktury == "KOR_ZAL"
                     else (
                     (

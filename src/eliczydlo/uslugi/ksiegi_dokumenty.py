@@ -1316,17 +1316,33 @@ def _rozlicz_zaliczki_zakupu(
         )
 
 
-def droga_korekty_zaliczki(faktura_id: int) -> str:
+def droga_korekty_zaliczki(conn: sqlite3.Connection, faktura_id: int) -> str:
     """Droga ręczna dla korekty zaliczki (KOR_ZAL), której program jeszcze nie księguje.
 
     Tę samą treść piszą odmowa dekretu, kontrola zamknięcia okresu i bramka miesiąca, żeby żadna nie
     odsyłała gdzie indziej. Dekret ręczny zachowuje kwotę korekty, ale nie zasila rejestru VAT zakupu.
-    Pominięcie nie księguje kwoty wcale, bo to tylko odnotowana decyzja."""
+    Pominięcie nie księguje kwoty wcale, bo to tylko odnotowana decyzja.
+
+    Dowód to wiersz rejestru dokumentów tej faktury. Dokument z KSeF jest od pobrania powiązany z fakturą,
+    więc nie ma go na liście dokumentów leżących; komunikat podaje jego id z tego samego rejestru."""
+    dowod = conn.execute(
+        """
+        SELECT id, numer_dokumentu FROM dokument
+         WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?
+         ORDER BY wersja DESC, id DESC
+         LIMIT 1
+        """,
+        (faktura_id,),
+    ).fetchone()
+    if dowod is None:
+        wskazanie = "ta faktura nie ma wiersza w rejestrze dokumentów"
+    else:
+        wskazanie = f"{dowod[0]} (numer {dowod[1] or 'brak'})"
     return (
         "Droga ręczna: (1) zaksięguj korektę własnym dekretem na dowód tej faktury: "
         "`python -m eliczydlo ksiegi dekret ksieguj --dokument-id D --data-operacji RRRR-MM-DD "
         "--data-ksiegowania RRRR-MM-DD --opis OPIS --pozycja KONTO:Wn:KWOTA --pozycja KONTO:Ma:KWOTA`, "
-        "gdzie D to id dokumentu tej faktury z `python -m eliczydlo dokumenty lezace`. Ten dekret nie zasila "
+        f"gdzie D to id dowodu tej faktury w rejestrze dokumentów: {wskazanie}. Ten dekret nie zasila "
         "rejestru VAT zakupu i nie otwiera rozrachunku z dostawcą, więc VAT korekty i rozliczenie z dostawcą "
         "trzeba uwzględnić osobno. "
         "Albo (2) odnotuj, że korekty nie księgujesz: "
@@ -1452,7 +1468,7 @@ def zadekretuj_fakture_zakupu(
         raise KsiegiError(
             f"Faktura zakupu {faktura['numer_faktury']} jest korektą zaliczki od dostawcy (KOR_ZAL). Korekta "
             "zmienia saldo zaliczki, a program takiej korekty jeszcze nie zdejmuje. Dekret NIE POWSTAŁ. "
-            + droga_korekty_zaliczki(faktura_id),
+            + droga_korekty_zaliczki(conn, faktura_id),
             kod="ksiegi.zakup_korekta_zaliczki_nieobslugiwana",
         )
     if rodzaj == "ZAL":
