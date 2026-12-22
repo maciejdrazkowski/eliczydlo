@@ -10,11 +10,13 @@ wystawienia (2026).
 
 Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT, art. 12 ust. 3c CIT) ma przychód w ostatnim
 dniu okresu, czyli w dacie sprzedaży na fakturze, więc jej rok bierze się z daty sprzedaży, nie z wystawienia.
+Faktura, której wpis w KPiR wypada w innym dniu niż wystawienie (zaliczka wykonana później), daje dodatkowo
+dzień tego wpisu. Termin za rok wystawienia zostaje, a rok wpisu dostaje własny termin.
 
 Tor spółki (księgi handlowe, CIT): okres obrotowy, w którym jest sprzedaż
 z `tp = 1`, daje pozycję z terminem koniec jedenastego miesiąca po `data_do`
 okresu (`terminarz.model.tpr_spolka`). Okres przypisuje się po dacie przychodu
-(`_DATA_PRZYCHODU`), tak jak dekret przypisuje się do okresu po dacie
+(`_DATA_PRZYCHODU` i wpis KPiR, jeśli jest), tak jak dekret przypisuje się do okresu po dacie
 operacji. Sprzedaż z `tp = 1` spoza każdego okresu nie ma terminu, więc
 `terminy_tpr_spolki` zwraca ją osobno jako brak.
 
@@ -51,18 +53,27 @@ _DATA_PRZYCHODU = (
     "ELSE COALESCE(MIN(r.data_sprzedazy, r.data_wystawienia), r.data_sprzedazy, r.data_wystawienia) END"
 )
 
-#: Daty przychodu faktur z `tp = 1` bez korekt, bez powtórzeń.
+#: Daty przychodu faktur z `tp = 1` bez korekt, bez powtórzeń. Oprócz daty z rejestru dochodzi dzień wpisu
+#: w KPiR faktury (`zrodlo_typ = 'faktura_sprzedazy'`): zaliczka wykonana w innym roku niż wystawienie ma przychód
+#: dopiero w dniu wykonania.
 _DATY_TP_SQL = (
-    f"SELECT DISTINCT {_DATA_PRZYCHODU} "
+    f"SELECT {_DATA_PRZYCHODU} "
     "FROM rejestr_vat_sprzedaz r "
     "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
-    "WHERE r.tp = 1 AND f.koryguje_fakture_id IS NULL ORDER BY 1"
+    "WHERE r.tp = 1 AND f.koryguje_fakture_id IS NULL "
+    "UNION "
+    "SELECT k.data_zdarzenia "
+    "FROM kpir_wpis k "
+    "JOIN rejestr_vat_sprzedaz r ON r.faktura_sprzedazy_id = k.zrodlo_id "
+    "JOIN faktura_sprzedazy f ON f.id = r.faktura_sprzedazy_id "
+    "WHERE k.zrodlo_typ = 'faktura_sprzedazy' AND r.tp = 1 AND f.koryguje_fakture_id IS NULL "
+    "ORDER BY 1"
 )
 
 
 def daty_sprzedazy_tp(conn: sqlite3.Connection) -> list[date]:
-    """Rosnąco, bez powtórzeń: data przychodu każdej faktury z `tp = 1` (patrz `_DATA_PRZYCHODU`),
-    z pominięciem korekt."""
+    """Rosnąco, bez powtórzeń: data przychodu każdej faktury z `tp = 1` (patrz `_DATA_PRZYCHODU`
+    i wpis KPiR), z pominięciem korekt."""
     wiersze = conn.execute(_DATY_TP_SQL).fetchall()
     return [date.fromisoformat(w[0]) for w in wiersze]
 

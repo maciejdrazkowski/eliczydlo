@@ -266,3 +266,23 @@ def test_usluga_okresowa_rok_z_konca_okresu_a_nie_z_wystawienia(conn):
     daty = [d for d, _ in uslugi_tpr.terminy_tpr(_cfg("jdg"), conn)]
     assert daty == [date(2028, 11, 30)]
     assert date(2028, 11, 30).weekday() == 3
+
+
+def test_zaliczka_wykonana_w_nastepnym_roku_daje_termin_za_rok_wykonania(conn):
+    # Zaliczka 100 % z 10.12.2026 z TP. Wykonanie 15.03.2027 wpisało przychód do KPiR w 2027
+    # (`zaksieguj_wykonanie_zaliczki`). Termin za 2026 (30.11.2027, wtorek) zostaje, a za 2027 dochodzi
+    # 30.11.2028 (czwartek).
+    fid = _wstaw(conn, "2026-12", 1)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2026-12-10', data_sprzedazy = '2026-12-10' "
+        "WHERE faktura_sprzedazy_id = ?",
+        (fid,),
+    )
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ, zrodlo_id) "
+        "VALUES (2027, 1, '2027-03', '2027-03-15', 'Wykonanie zamówienia', 'faktura_sprzedazy', ?)",
+        (fid,),
+    )
+    assert uslugi_tpr.lata_ze_znacznikiem_tp(conn) == [2026, 2027]
+    daty = [d for d, _ in uslugi_tpr.terminy_tpr(_cfg("jdg"), conn)]
+    assert daty == [date(2027, 11, 30), date(2028, 11, 30)]
