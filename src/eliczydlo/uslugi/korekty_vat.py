@@ -174,7 +174,8 @@ def wejscie_pojazdu(
     Udział 50 % to połowa VAT (art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga
     przewozu co najmniej 10 osób albo wyłącznego użycia do działalności potwierdzonego
     ewidencją przebiegu (art. 86a ust. 3 i 4 pkt 1); bez tego program odmawia, zamiast
-    przyjąć deklarację.
+    przyjąć deklarację. Pozostałe podstawy 100 % z ustawy (konstrukcja, ust. 4 pkt 2 i ust. 9;
+    odprzedaż, najem, leasing bez ewidencji, ust. 5) program jeszcze nie obsługuje.
 
     Pojazd wpisuje się PRZED zaksięgowaniem faktury: wpis rejestru tworzy się tu, a
     księgowanie w KPiR albo w księgach musi zgadzać się z nim (wpis VAT nieodliczonego w
@@ -189,9 +190,11 @@ def wejscie_pojazdu(
     # przewóz co najmniej 10 osób. Bez żadnej z tych podstaw program nie przyjmuje 100 %.
     if udzial == _JEDEN and not (przewoz_10_osob or ewidencja_przebiegu):
         raise NieprawidloweDaneError(
-            "Pełne odliczenie z pojazdu wymaga przewozu co najmniej 10 osób łącznie z kierowcą "
-            "albo wyłącznego użycia do działalności z ewidencją przebiegu (art. 86a ust. 3 i "
-            "4 pkt 1). Bez tego odliczenie wynosi 50 %.",
+            "Pełne odliczenie z pojazdu program przyjmuje tylko z przewozem co najmniej 10 osób "
+            "łącznie z kierowcą albo z wyłącznym użyciem do działalności i ewidencją przebiegu "
+            "(art. 86a ust. 3 i 4 pkt 1). Inne podstawy 100 % z ustawy (konstrukcja pojazdu, "
+            "art. 86a ust. 4 pkt 2 i ust. 9; odprzedaż, najem albo leasing bez ewidencji, ust. 5) "
+            "program jeszcze nie obsługuje, więc przy takim pojeździe program przyjmuje tylko 50 %.",
             kod="korekty.pojazd_bez_podstawy",
         )
 
