@@ -96,7 +96,7 @@ _KOLUMNY_KOSZTU: tuple[tuple[str, str], ...] = (
 #: Przyczynę wybiera człowiek: program nie zgaduje, czy to błąd rachunkowy, i bez wyboru przy korekcie odmawia.
 _PRZYCZYNY_KOREKTY: tuple[tuple[str | None, str], ...] = (
     (None, "nie dotyczy (zwykła faktura)"),
-    ("blad_rachunkowy", "błąd rachunkowy albo oczywista omyłka: koszt w miesiącu faktury pierwotnej"),
+    ("blad_rachunkowy", "błąd rachunkowy albo oczywista omyłka: koszt w miesiącu faktury pierwotnej (gdy ten miesiąc jest zamknięty: wpis w miesiącu otrzymania, poprawa w PIT)"),
     ("pozostale", "pozostałe: koszt w miesiącu otrzymania korekty (art. 22 ust. 7c)"),
 )
 

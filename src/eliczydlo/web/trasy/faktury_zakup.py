@@ -107,7 +107,7 @@ _KODY_ODLICZEN = frozenset(k for k, _ in ODLICZENIA)
 #: nie zgaduje program, a przy korekcie bez wyboru odmawia.
 PRZYCZYNY_KOREKTY = (
     ("", "nie dotyczy (zwykła faktura)"),
-    ("blad_rachunkowy", "błąd rachunkowy albo oczywista omyłka: koszt w miesiącu faktury pierwotnej"),
+    ("blad_rachunkowy", "błąd rachunkowy albo oczywista omyłka: koszt w miesiącu faktury pierwotnej (gdy ten miesiąc jest zamknięty: wpis w miesiącu otrzymania, poprawa w PIT)"),
     ("pozostale", "pozostałe: koszt w miesiącu otrzymania korekty (art. 22 ust. 7c)"),
 )
 _KODY_PRZYCZYN_KOREKTY = frozenset(k for k, _ in PRZYCZYNY_KOREKTY if k)

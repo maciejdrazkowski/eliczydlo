@@ -16648,7 +16648,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=przyczyny_korekty_zakupu,
         help=(
             "tylko korekta zakupu z KSeF (KOR, KOR_ZAL, KOR_ROZ): blad_rachunkowy (błąd rachunkowy albo "
-            "oczywista omyłka, koszt wraca do miesiąca faktury pierwotnej) albo pozostale (koszt w miesiącu "
+            "oczywista omyłka, koszt wraca do miesiąca faktury pierwotnej; gdy ten miesiąc jest zamknięty, "
+            "wpis idzie w miesiącu otrzymania z zerem, a zmiana kosztu do poprawy w PIT) albo pozostale (koszt w miesiącu "
             "otrzymania); bez wyboru odmowa, a przy zwykłej fakturze odmowa z powodem"
         ),
     )
