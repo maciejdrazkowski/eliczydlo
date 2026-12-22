@@ -26,7 +26,6 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.bledy import DuplikatDokumentuError
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
     LIMIT_ZALACZNIK_ROCZNY,
@@ -205,18 +204,17 @@ async def dodaj_zalacznik(
             rok_i = rok_z_napisu(rok, kon.rok_biezacy)
 
             def wykonaj() -> dict[str, Any]:
-                try:
-                    polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
-                        kon.cfg,
-                        kon.conn,
-                        rok_i,
-                        nazwa,
-                        bajty,
-                        data_dokumentu,
-                        kontekst=kon.kontekst(f"strona: załącznik roczny {rok_i}: {nazwa}"),
-                    )
-                except DuplikatDokumentuError as duplikat:
-                    return {"tekst": f"Ten plik już jest w rejestrze: {duplikat}"}
+                # Duplikat (DuplikatDokumentuError) jest odmową domeny: `operacje.jednorazowo`
+                # pokaże go jako blad, nie jako sukces.
+                polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
+                    kon.cfg,
+                    kon.conn,
+                    rok_i,
+                    nazwa,
+                    bajty,
+                    data_dokumentu,
+                    kontekst=kon.kontekst(f"strona: załącznik roczny {rok_i}: {nazwa}"),
+                )
                 return {
                     "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów z datą {data_dokumentu.strip()}. "
                     f"Pojawi się na liście „Załączniki roczne” roku {rok_i}."

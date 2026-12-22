@@ -185,7 +185,8 @@ def test_zalacznik_jeden_wiersz_a_ta_sama_tresc_pod_nowym_tokenem_to_duplikat(
     assert "nie została wykonana drugi raz" in drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
     trzeci = _wgraj(klient, csrf, "inna-nazwa.pdf", PDF, token=TOKEN + "x")
-    assert trzeci.status_code == 200 and "już jest w rejestrze" in trzeci.text
+    # Duplikat to odmowa (409 z `blad`), a nie sukces z komunikatem.
+    assert trzeci.status_code == 409 and "już jest w rejestrze" in trzeci.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dokument") == 1
     assert len(_pliki(ustawienia)) == 1  # plik z odrzuconego duplikatu nie został na dysku
 
