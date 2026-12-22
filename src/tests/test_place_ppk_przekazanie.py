@@ -405,3 +405,17 @@ def test_uczestnik_70_lat_w_oknie_bez_wplat_w_kwietniu(jdg, rejestr_2027):
     kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
     _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
     assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("0"), Decimal("0"))
+
+
+def test_przekazanie_z_literowka_w_roku_odmowa(jdg, rejestr_2027):
+    """Literówka 2036 zamiast 2027 przy wypłacie 31.12.2026: przekazanie wypada ponad rok po roku wypłaty, więc
+    odmowa, a data zostaje pusta. Przed poprawką przychód PPK (1,5 % × 10 000 zł = 150 zł) przeniósłby się na 2036."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przekaz(cfg, conn, grudzien, "2036-01-15")
+    assert blad.value.kod == "place.ppk"
+    assert conn.execute("SELECT data_przekazania_ppk FROM lista_plac WHERE id = ?", (grudzien,)).fetchone() == (None,)

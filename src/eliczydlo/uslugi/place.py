@@ -4781,7 +4781,8 @@ def ustaw_przekazanie_ppk_listy(
     """Wpisuje dzień, w którym wpłaty PPK pracodawcy tej listy przekazano do instytucji finansowej.
     Przychód PPK wchodzi do listy z wypłatą w miesiącu przekazania. Bez wpisu przyjmuje się termin
     z ustawy o PPK (art. 28 ust. 4). Odmowy: lista niezatwierdzona, lista sprzed migracji 0217, dzień nie
-    w miesiącu po wypłacie albo lista z wypłatą w tym miesiącu już istnieje."""
+    w miesiącu wypłaty albo wcześniej, rok przekazania dalszy niż rok po roku wypłaty (literówka w roku) albo
+    przekazanie, które zmieniłoby miesiąc przychodu zatwierdzonej listy."""
     lista = lista_plac.odczytaj_liste(conn, lista_id)
     if lista is None:
         raise NieprawidloweDaneError(f"Nie ma listy płac nr {lista_id}.", kod="place.lista")
@@ -4798,6 +4799,13 @@ def ustaw_przekazanie_ppk_listy(
             kod="place.ppk",
         )
     dnia = _data(data_tekst, "Data przekazania PPK")
+    if dnia.year > lista.data_wyplaty.year + 1:
+        raise NieprawidloweDaneError(
+            f"Przekazanie w roku {dnia.year} wypada więcej niż rok po roku wypłaty tej listy "
+            f"({lista.data_wyplaty.year}). Wpłatę przekazuje się w miesiącu po wypłacie, więc to pewnie literówka w roku. "
+            "Popraw datę.",
+            kod="place.ppk",
+        )
     if (dnia.year, dnia.month) <= (lista.data_wyplaty.year, lista.data_wyplaty.month):
         raise NieprawidloweDaneError(
             f"Przekazanie {dnia.isoformat()} jest w miesiącu wypłaty tej listy ({_okres_wyplaty(lista.data_wyplaty)}) "
