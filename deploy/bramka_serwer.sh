@@ -68,6 +68,8 @@ if [ ! -f "$venv/.gotowe" ]; then
 	locki=(-r "$repo/src/requirements-web.lock")
 	[ "$tryb" = gui ] && locki+=(-r "$repo/src/requirements-gui.lock")
 	UV_NO_PROGRESS=1 "$UV" pip install --quiet --python "$venv/bin/python" "${locki[@]}"
+	# mypy sprawdza eliczydlo/mcp, a pakietu mcp nie niesie żaden lock. Ta sama wersja co w tests.yml.
+	UV_NO_PROGRESS=1 "$UV" pip install --quiet --python "$venv/bin/python" -c "$repo/src/requirements-web.lock" "mcp==1.30.0"
 	UV_NO_PROGRESS=1 "$UV" pip install --quiet --python "$venv/bin/python" --no-deps -e "$repo/src"
 	chown -R eliczydlo:eliczydlo "$repo"
 	chmod -R u=rwX,go=rX "$venv"

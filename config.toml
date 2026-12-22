@@ -219,6 +219,6 @@ srodowisko_domyslne = "test"
 base_url_test = "https://test-e-dokumenty.mf.gov.pl"
 base_url_prod = "https://e-dokumenty.mf.gov.pl"
 
-[tryb]
-# Baza pracuje na serwerze (adres fikcyjny).
-przeniesiono_na = "https://eliczydlo.kowalski.example"
+# Gdy baza pracuje na serwerze, odkomentuj obie linie: to polecenie i okno odmówią wtedy otwarcia lokalnej kopii.
+# [tryb]
+# przeniesiono_na = "https://eliczydlo.kowalski.example"

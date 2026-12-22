@@ -32,6 +32,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import BladProgramuError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -190,12 +191,13 @@ def test_dwa_rownolegle_wystawienia_nie_otwieraja_dwoch_prob(
         bariera.wait(timeout=_LIMIT_BARIERY_S)
         return dane
 
-    def _uwierzytelnij_pada(*_args: object, **_kwargs: object) -> object:
+    def _wysylka_pada(*_args: object, **_kwargs: object) -> object:
         # Zamiar wysyłki jest już zapisany, wynik nieznany — próba
         # zostaje otwarta, tak jak przy zabitym procesie.
         raise _ProcesZabityWTrakcieZadania("połączenie z KSeF zerwane")
 
-    monkeypatch.setattr(ksef_auth, "uwierzytelnij", _uwierzytelnij_pada)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *_a, **_k: object())
+    monkeypatch.setattr(faktury_wystaw.ksef_wyslij, "wyslij_fakture", _wysylka_pada)
 
     def _wystaw(_indeks: int) -> None:
         conn = db.polacz(sciezka_bazy)
@@ -229,17 +231,12 @@ def test_dwa_rownolegle_wystawienia_nie_otwieraja_dwoch_prob(
         "stan, w którym program nie wie, ile razy faktura poszła do KSeF"
     )
 
-    # Jeden wątek zapisał zamiar i padł na wysyłce; drugi dostał odmowę z
-    # tą samą, wykonalną instrukcją co przy zwykłym sprawdzeniu.
-    rodzaje = sorted(type(a).__name__ for a in awarie)
-    assert rodzaje == [
-        "KsefError",
-        "_ProcesZabityWTrakcieZadania",
-    ], rodzaje
-    odmowa = next(
-        a for a in awarie if isinstance(a, ksef_proba.KsefError)
-    )
-    assert "ksef rozstrzygnij" in str(odmowa)
+    # Jeden wątek zapisał zamiar i padł na wysyłce. Drugi dostał odmowę: albo o otwartej próbie, albo o szkicu,
+    # którego treść nadpisał w międzyczasie pierwszy. Kolejność wątków decyduje, która z nich padnie.
+    padly = [a for a in awarie if isinstance(a, _ProcesZabityWTrakcieZadania)]
+    odmowy = [a for a in awarie if isinstance(a, BladProgramuError)]
+    assert (len(padly), len(odmowy)) == (1, 1), awarie
+    assert odmowy[0].kod in ("ksef.nierozstrzygnieta_wysylka", "faktury.szkic_zajety")
 
 # --------------------------------------------------------------------------
 # Migracja 0025 na bazie, w której już coś jest

@@ -1164,6 +1164,7 @@ def wystaw_i_zaksieguj(
                 zbuduj_dane(wynik.numer),
                 rachunek_iban=wynik.rachunek_iban,
                 rachunek_bank=wynik.rachunek_bank,
+                metoda_kasowa=wynik.metoda_kasowa,
             )
 
             srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
@@ -1715,6 +1716,7 @@ def koryguj_i_zaksieguj(
                 zbuduj_dane(wynik.numer),
                 rachunek_iban=wynik.rachunek_iban,
                 rachunek_bank=wynik.rachunek_bank,
+                metoda_kasowa=wynik.metoda_kasowa,
             )
             srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
             sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
@@ -2033,6 +2035,7 @@ class FakturaOdrzucona:
     brutto: str | None
     powod: str | None
     zastapiona_przez: str | None
+    seria: str
 
     @property
     def do_zalatwienia(self) -> bool:
@@ -2046,12 +2049,17 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
     Odrzucona faktura nie znika i nie da się jej odhaczyć: nie ma jej w
     KSeF, a jej numer został zużyty. Jeśli była offline, jej ujęcie w KPiR
     i rejestrze VAT zdejmuje dopiero zastępcza. Jedynym
-    domknięciem jest faktura zastępcza — i dopóki jej nie ma, ta lista ma
+    domknięciem jest faktura zastępcza (dla korekty: ponowna korekta tej samej faktury) — i dopóki jej nie ma, ta lista ma
     o tym przypominać."""
     wiersze = conn.execute(
         """
         SELECT f.id, f.numer, f.rok, f.data_wystawienia, f.nabywca_nip,
-               f.nabywca_nazwa, f.brutto, f.powod_odrzucenia, z.numer
+               f.nabywca_nazwa, f.brutto, f.powod_odrzucenia,
+               COALESCE(z.numer, (
+                   SELECT k.numer FROM faktura_sprzedazy AS k
+                    WHERE f.seria = 'FK' AND k.seria = 'FK' AND k.koryguje_fakture_id = f.koryguje_fakture_id
+                      AND k.id > f.id AND k.status IN ('przyjeta', 'wyslana', 'offline')
+               )), f.seria
           FROM faktura_sprzedazy AS f
           LEFT JOIN faktura_sprzedazy AS z ON z.zastepuje_fakture_id = f.id
          WHERE f.status = 'odrzucona'
@@ -2069,6 +2077,7 @@ def odrzucone(conn: sqlite3.Connection) -> list[FakturaOdrzucona]:
             brutto=w[6],
             powod=w[7],
             zastapiona_przez=w[8],
+            seria=w[9],
         )
         for w in wiersze
     ]

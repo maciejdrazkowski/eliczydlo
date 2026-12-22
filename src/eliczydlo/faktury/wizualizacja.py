@@ -701,6 +701,11 @@ class _Uklad:
             c.drawString(_LEWY + 3 * mm, y, tekst)
             y -= 9 * mm
 
+        if d.metoda_kasowa:
+            # Wyrazy wymagane art. 106e ust. 1 pkt 16 ustawy o VAT: nabywca odliczy VAT dopiero po zapłacie.
+            y -= 1.5 * mm
+            y = self._akapit(c, _LEWY, y, "metoda kasowa", _POGRUBIONA, 8.5, szer, 4 * mm)
+
         if d.czy_odwrotne_obciazenie:
             # Napis wymagany art. 106e ust. 1 pkt 18 ustawy o VAT: np II, albo np I z wskazaniem nabywcy.
             y -= 1.5 * mm

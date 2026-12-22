@@ -434,8 +434,8 @@ def przygotuj_dane_faktury(
         )
     except ValueError as e:
         raise BladFormularzaFakturyError("nabywca", str(e)) from e
-    if pola.faktura_do_paragonu and rodzaj_id != "nip":
-        # Odmowa przed rezerwacją numeru: paragon z kasy niesie NIP nabywcy (art. 106b ust. 5 ustawy o VAT).
+    if pola.faktura_do_paragonu and rodzaj_id not in ("nip", "brak_id"):
+        # Odmowa przed rezerwacją numeru, ta sama reguła co w `DaneFaktury` (art. 106b ust. 5 ustawy o VAT).
         raise BladFormularzaFakturyError(
             "faktura do paragonu",
             "wymaga NIP nabywcy, bo paragon z kasy go niesie (art. 106b ust. 5 ustawy o VAT). "

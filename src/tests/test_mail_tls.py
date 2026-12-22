@@ -284,3 +284,34 @@ def test_bledny_certyfikat_odmawia_przed_loginem(
     assert isinstance(blad.value.__cause__, ssl.SSLError)
     assert not atrapa.uzgodniono_tls
     assert not any(polecenie.upper().startswith(("AUTH", "MAIL")) for polecenie in atrapa.polecenia)
+
+
+@pytest.mark.parametrize(("status", "przechodzi"), [("200 OK", True), ("403 Forbidden", False)])
+def test_poczta_przez_proxy_laczy_sie_tunelem_connect(status, przechodzi):
+    """Na serwerze jedyną drogą na zewnątrz jest proxy, więc SMTP idzie przez CONNECT z hasłem proxy."""
+    zadania: list[str] = []
+    with socket.create_server(("127.0.0.1", 0)) as serwer:
+        port = serwer.getsockname()[1]
+
+        def proxy() -> None:
+            polaczenie, _ = serwer.accept()
+            with polaczenie:
+                dane = b""
+                while not dane.endswith(b"\r\n\r\n"):
+                    dane += polaczenie.recv(1024)
+                zadania.append(dane.decode())
+                polaczenie.sendall(f"HTTP/1.1 {status}\r\n\r\n220 poczta\r\n".encode())
+
+        watek = threading.Thread(target=proxy)
+        watek.start()
+        adres = f"http://eliczydlo:tajne@127.0.0.1:{port}"
+        if przechodzi:
+            with uslugi_mail._tunel(adres, "smtp.poczta.example", 587, 5) as gniazdo:
+                assert gniazdo.recv(100) == b"220 poczta\r\n"
+        else:
+            with pytest.raises(OSError, match="smtp.poczta.example:587"):
+                uslugi_mail._tunel(adres, "smtp.poczta.example", 587, 5)
+        watek.join(5)
+    assert zadania[0].startswith("CONNECT smtp.poczta.example:587 HTTP/1.1\r\n")
+    # base64("eliczydlo:tajne")
+    assert "Proxy-Authorization: Basic ZWxpY3p5ZGxvOnRham5l\r\n" in zadania[0]

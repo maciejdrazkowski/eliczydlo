@@ -67,7 +67,6 @@ def test_kwota_kosztowa_z_formularza_idzie_do_uslugi_bez_zmiany(
 
 
 @SPOLKA
-@pokrywa_mutacje("ujmij_zly_dlug")
 def test_odmowa_bez_kosztu_zwalnia_token_do_poprawki(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
 ):

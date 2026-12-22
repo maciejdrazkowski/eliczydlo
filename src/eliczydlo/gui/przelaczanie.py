@@ -58,6 +58,7 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from PySide6.QtCore import QObject, Signal
+from PySide6.QtWidgets import QApplication
 
 from eliczydlo.bledy import KonfiguracjaError, OknoError, RejestrError
 from eliczydlo.core import config as core_config
@@ -289,6 +290,8 @@ class PrzelacznikPodmiotu(QObject):
         # opisuje `watek_bazy._entity_id_zlecenia`.
         stary_watek.zatrzymaj()
         stary_watek.wait()
+        # Stare okno jest jedynym widocznym: bez tej linii Qt zakończyłby program, zanim powstanie nowe.
+        QApplication.setQuitOnLastWindowClosed(False)
         if stare_okno is not None:
             stare_okno.close()
             stare_okno.deleteLater()
@@ -307,11 +310,17 @@ class PrzelacznikPodmiotu(QObject):
         self._cfg = nowy_cfg
         self._watek = utworz_watek(nowy_cfg, entity_id)
         self._watek.gotowy.connect(self._baza_gotowa)
+        # Kolejność podłączeń ma znaczenie: zamknięcie komunikatu o błędzie ma już kończyć program.
+        self._watek.blad_startu.connect(self._przywroc_konczenie)
         self._watek.blad_startu.connect(self.przelaczenie_nieudane)
         self._watek.start()
 
+    def _przywroc_konczenie(self, *_: object) -> None:
+        QApplication.setQuitOnLastWindowClosed(True)
+
     def _baza_gotowa(self) -> None:
         self.zbuduj_okno()
+        self._przywroc_konczenie()
 
     def _config_zdalny(self, entity_id: str, watek: WatekZdalny) -> Konfiguracja:
         """Przełączenie okna na kopii z serwera: podmiot musi być na liście

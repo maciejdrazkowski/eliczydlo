@@ -343,7 +343,7 @@ def test_korekta_po_przyjetym_jpk_v7k(conn, cfg, walidator):
         """
     )
 
-    wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+    wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, uzasadnienie="Pominięta faktura")
 
     assert wynik.sciezka_xml.name == "JPK_V7K_2026-12_korekta.xml"
     root = etree.fromstring(wynik.xml_bytes)

@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.serialization import Encoding
 from cryptography.x509.oid import NameOID
 
 from eliczydlo.core import db, stop_9a
-from eliczydlo.bledy import KsefError, SekretyError
+from eliczydlo.bledy import FakturyError, KsefError, SekretyError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import numeracja, wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
@@ -837,3 +837,56 @@ def test_nieznany_przypadek_offline_odmawia_i_nie_rezerwuje_numeru(conn, cfg):
     assert numeracja.niedokonczony_szkic(conn, rok=2027) is None
     conn.row_factory = sqlite3.Row
     assert conn.execute("SELECT COUNT(*) AS n FROM faktura_sprzedazy").fetchone()["n"] == 0
+
+
+def test_nieudane_logowanie_do_ksef_nie_zamyka_drogi_offline(conn, cfg, mock_ksef_client, monkeypatch):
+    """Przed wysłaniem czegokolwiek nie ma czego rozstrzygać: szkic zostaje i daje się od razu wystawić offline."""
+
+    def nie_dziala(*a, **k):
+        raise httpx.ConnectError("KSeF nie odpowiada")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", nie_dziala)
+    wspolne = dict(
+        zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", srodowisko="test", http=mock_ksef_client
+    )
+    with pytest.raises(httpx.ConnectError):
+        wystaw.wystaw(cfg, conn, tryb="online", **wspolne)
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
+    wynik = wystaw.wystaw(cfg, conn, tryb="offline", offline_przypadek="niedostepnosc", **wspolne)
+    assert (wynik.numer, wynik.status) == ("FV/2026/1", "offline")
+
+
+def test_szkic_wyslany_przez_drugi_proces_nie_daje_sie_nadpisac(conn, cfg, mock_ksef_client):
+    """Drugi proces kończy wystawianie między wzięciem szkicu a zapisem treści przez pierwszy."""
+
+    def zbuduj(numer: str):
+        if numer == "FV/2026/1":
+            conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta', brutto = '777.00' WHERE numer = ?", (numer,))
+            conn.commit()
+        return _zbuduj_dane(numer)
+
+    with pytest.raises(FakturyError) as blad:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=zbuduj, rok=2026, nabywca_nip="1111111111", tryb="offline",
+            srodowisko="test", http=mock_ksef_client,
+        )
+    assert blad.value.kod == "faktury.szkic_zajety"
+    wiersz = conn.execute("SELECT status, brutto FROM faktura_sprzedazy").fetchall()
+    assert [tuple(w) for w in wiersz] == [("przyjeta", "777.00")]
+
+
+def test_zwykla_faktura_nie_zastepuje_odrzuconej_korekty(conn, cfg, mock_ksef_client):
+    wystaw.wystaw(
+        cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline",
+        srodowisko="test", http=mock_ksef_client,
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona', seria = 'FK', numer = 'FK/2026/1'")
+    conn.commit()
+    with pytest.raises(FakturyError) as blad:
+        wystaw.wystaw(
+            cfg, conn, zbuduj_dane=_zbuduj_dane, rok=2026, nabywca_nip="1111111111", tryb="offline",
+            srodowisko="test", http=mock_ksef_client, zastepuje_fakture_id=1,
+        )
+    assert blad.value.kod == "faktury.zastepcza_innej_serii"
+    assert "faktury koryguj" in str(blad.value)

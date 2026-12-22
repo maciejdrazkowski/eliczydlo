@@ -22,15 +22,19 @@ sieci, dokładnie jak bramki KSeF i e-Deklaracji na `httpx.MockTransport`.
 
 from __future__ import annotations
 
+import os
 import re
 import smtplib
+import socket
 import sqlite3
 import ssl
+from base64 import b64encode
 from pathlib import Path
 from dataclasses import dataclass
 from email.message import EmailMessage
 from collections.abc import Mapping, Sequence
 from typing import Literal, Protocol
+from urllib.parse import unquote, urlsplit
 
 from eliczydlo.bledy import BladProgramuError, FakturyError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import dziennik, sekrety
@@ -220,14 +224,56 @@ def _wiadomosc(
     return wiadomosc
 
 
+def _tunel(proxy: str, host: str, port: int, timeout: float) -> socket.socket:
+    """Gniazdo do serwera poczty przez proxy (`CONNECT host:port`)."""
+    adres = urlsplit(proxy)
+    gniazdo = socket.create_connection((adres.hostname or "", adres.port or 80), timeout)
+    try:
+        zadanie = f"CONNECT {host}:{port} HTTP/1.1\r\nHost: {host}:{port}\r\n"
+        if adres.username is not None:
+            para = f"{unquote(adres.username)}:{unquote(adres.password or '')}"
+            zadanie += f"Proxy-Authorization: Basic {b64encode(para.encode()).decode('ascii')}\r\n"
+        gniazdo.sendall((zadanie + "\r\n").encode("ascii"))
+        # Po jednym bajcie, bo zaraz za odpowiedzią proxy może iść powitanie serwera poczty.
+        odpowiedz = b""
+        while not odpowiedz.endswith(b"\r\n\r\n"):
+            bajt = gniazdo.recv(1)
+            if not bajt or len(odpowiedz) > 8192:
+                raise OSError("Proxy zerwało połączenie przed odpowiedzią.")
+            odpowiedz += bajt
+        status = odpowiedz.split(b"\r\n", 1)[0].decode("latin-1")
+        if status.split(" ")[1:2] != ["200"]:
+            raise OSError(
+                f"Proxy nie wpuszcza do serwera poczty {host}:{port} ({status}). Dopisz `{host}:{port}` "
+                "do pliku proxy-domeny.txt i uruchom ponownie usługę eliczydlo-proxy."
+            )
+    except BaseException:
+        gniazdo.close()
+        raise
+    return gniazdo
+
+
+class _SMTPPrzezProxy(smtplib.SMTP):
+    def _get_socket(self, host: str, port: int, timeout: float) -> socket.socket:
+        return _tunel(os.environ["HTTPS_PROXY"], host, port, timeout)
+
+
+class _SMTPSSLPrzezProxy(smtplib.SMTP_SSL, _SMTPPrzezProxy):
+    """`SMTP_SSL` szyfruje gniazdo, które daje następna klasa w kolejności, czyli tunel."""
+
+
 def _polacz(ust: UstawieniaMail, timeout: float) -> smtplib.SMTP:
     # Kontekst z weryfikacją certyfikatu i nazwy serwera. Bez `context` smtplib
     # używa nieweryfikowanego kontekstu z biblioteki standardowej, więc hasło
     # i faktury poszłyby do serwera podszywającego się pod dostawcę.
     kontekst = ssl.create_default_context()
+    # Na serwerze jedyną drogą na zewnątrz jest proxy, a smtplib go nie używa.
+    przez_proxy = bool(os.environ.get("HTTPS_PROXY"))
     if ust.bezpieczenstwo == "ssl":
-        return smtplib.SMTP_SSL(ust.host, ust.port, timeout=timeout, context=kontekst)
-    polaczenie = smtplib.SMTP(ust.host, ust.port, timeout=timeout)
+        klasa_ssl = _SMTPSSLPrzezProxy if przez_proxy else smtplib.SMTP_SSL
+        return klasa_ssl(ust.host, ust.port, timeout=timeout, context=kontekst)
+    klasa = _SMTPPrzezProxy if przez_proxy else smtplib.SMTP
+    polaczenie = klasa(ust.host, ust.port, timeout=timeout)
     try:
         polaczenie.ehlo()
         polaczenie.starttls(context=kontekst)

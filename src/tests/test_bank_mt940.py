@@ -176,7 +176,8 @@ def test_linia_kontynuacji_pola_bez_nowego_tagu_jest_doklejana():
     )
     pozycje = mt940.parsuj(z_kontynuacja, "test.sta")
     assert len(pozycje) == 2
-    assert pozycje[0].rachunek_wlasny == "PL61109010140000071219812874\nlinia kontynuacji rachunku"
+    # Doklejona linia nie rozrywa pola, a rachunek jest w zapisie z kartoteki.
+    assert pozycje[0].rachunek_wlasny == "PL61109010140000071219812874"
 
 
 def test_nieznany_tag_rzuca_wyjatek_zamiast_cichego_pominiecia():

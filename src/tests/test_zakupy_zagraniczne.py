@@ -168,8 +168,10 @@ def _koszty_kpir(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     return sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
 
 
-def _jpk(conn, cfg, okres):
-    return v7m.generuj(conn, cfg, okres, data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0))
+def _jpk(conn, cfg, okres, uzasadnienie=None):
+    return v7m.generuj(
+        conn, cfg, okres, data_wytworzenia=datetime(2026, 12, 20, 8, 0, 0), uzasadnienie=uzasadnienie
+    )
 
 
 def _wiersze_xml(xml: bytes, element: str) -> list[dict[str, str]]:
@@ -355,7 +357,8 @@ def test_korekta_za_okres_ze_zlozeniem_przyjetym_ma_cel_zlozenia_2(cfg, conn, wa
         status="przyjete",
         okres="2026-09",
     )
-    korekta = _jpk(conn, cfg, "2026-09")
+    # Plik złożony poza programem: kwoty P_51 nie ma w bazie, więc korekta wymaga uzasadnienia.
+    korekta = _jpk(conn, cfg, "2026-09", uzasadnienie="Pominięta faktura zakupu")
 
     assert korekta.dane.cel_zlozenia == 2
     assert b'<CelZlozenia poz="P_7">2</CelZlozenia>' in korekta.xml_bytes

@@ -185,10 +185,9 @@ def test_config_piaskownicy_przestawia_sciezki_i_zdejmuje_tryb_serwera(
     assert f'baza_danych = "{(tmp_path / "dane" / "eliczydlo.db").as_posix()}"' in tresc
     assert f'eksport = "{(tmp_path / "eksport").as_posix()}"' in tresc
     assert f'biezace = "{(tmp_path / "biezace").as_posix()}"' in tresc
-    # Piaskownica pracuje na bazie lokalnej, więc sekcja [tryb] (baza
-    # przeniesiona na serwer) znika w całości, razem z linią `xsd` (schematy
-    # XSD bierze z pakietu, nie z configu).
-    assert "[tryb]" not in tresc
+    # Piaskownica pracuje na bazie lokalnej, więc nie ma sekcji [tryb] (baza przeniesiona na serwer).
+    # Linii `xsd` też nie ma: schematy XSD program bierze z pakietu.
+    assert not re.search(r"(?m)^\[tryb\]", tresc)
     assert not re.search(r'(?m)^xsd\s*=', tresc)
     assert f'nazwa = "{dane.NAZWA_FIRMY}"' in tresc
     assert 'pkd = "62.01.Z"' in tresc

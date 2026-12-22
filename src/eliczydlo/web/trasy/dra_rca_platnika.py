@@ -38,12 +38,17 @@ from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.wgrywanie import wczytaj_plik
 
 router = APIRouter()
-EKRAN = Ekran(klucz="dra_rca_platnika", sciezka="/dra-rca-platnika", pokrywa=("dialogi_dra_rca",))
+#: Potwierdzenie przelewu składek z przeglądarki: PDF albo skan, jak `place wplata --plik`.
+LIMIT_POTWIERDZENIA = 10 * 1024 * 1024
+EKRAN = Ekran(
+    klucz="dra_rca_platnika",
+    sciezka="/dra-rca-platnika",
+    pokrywa=("dialogi_dra_rca",),
+    limity_wgrywania={"/dra-rca-platnika/wplata": LIMIT_POTWIERDZENIA},
+)
 
 _ODMOWA = "Plik DRA i RCA płatnika nie powstał. "
 
-#: Potwierdzenie przelewu składek z przeglądarki: PDF albo skan, jak `place wplata --plik`.
-LIMIT_POTWIERDZENIA = 10 * 1024 * 1024
 ROZSZERZENIA_POTWIERDZENIA = frozenset({".pdf", ".jpg", ".jpeg", ".png"})
 
 

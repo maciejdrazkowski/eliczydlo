@@ -735,6 +735,12 @@ class DaneFaktury:
                 )
             if self.tryb_vat != "vat":
                 raise ValueError("Faktura zaliczkowa wymaga trybu VAT (nie zwolnienia art. 113).")
+            stawki_zamowienia = {p.stawka_vat for p in self.pozycje}
+            if self.zaliczka.stawka not in stawki_zamowienia:
+                raise ValueError(
+                    f"Zaliczka ma stawkę {self.zaliczka.stawka}, a zamówienie: {', '.join(sorted(stawki_zamowienia))}. "
+                    "Zaliczkę opodatkowuje się stawką towaru albo usługi, na którą wpłynęła."
+                )
             if any(p.zalacznik_15 for p in self.pozycje):
                 raise ValueError(
                     "Faktura zaliczkowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
@@ -969,10 +975,12 @@ class DaneFaktury:
             )
 
     def _sprawdz_fakture_do_paragonu(self) -> None:
-        if self.faktura_do_paragonu and self.nabywca.rodzaj_id != "nip":
+        # Konsument (nabywca bez identyfikatora) dostaje fakturę do każdego paragonu, a art. 109 ust. 3d ustawy
+        # o VAT nie pozwala jej zwiększyć sprzedaży z raportu kasy. Art. 106b ust. 5 dotyczy tylko podatników.
+        if self.faktura_do_paragonu and self.nabywca.rodzaj_id not in ("nip", "brak_id"):
             raise ValueError(
-                "Faktury do paragonu bez NIP nabywcy nie wystawia się: paragon z kasy niesie NIP, "
-                "którego nie ma (art. 106b ust. 5 ustawy o VAT). Wystaw zwykłą fakturę bez oznaczenia FP."
+                "Fakturę do paragonu wystawia się nabywcy z polskim NIP-em na paragonie albo konsumentowi bez "
+                "identyfikatora (art. 106b ust. 5 ustawy o VAT). Wystaw zwykłą fakturę bez oznaczenia FP."
             )
 
     def _sprawdz_nabywce_wzgledem_stawek(self) -> None:

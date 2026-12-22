@@ -112,6 +112,7 @@ base_url = "https://api-demo.ksef.mf.gov.pl/api/v2"
 # WYŁĄCZNIE na polecenie. Hasło konta nie leży w configu: na serwerze zaszyfruj je jako
 # poświadczenie systemd <NIP>.haslo_smtp (printf '%s' 'HASLO' | systemd-creds encrypt
 # --with-key=host --name=<NIP>.haslo_smtp - /etc/eliczydlo/creds/<NIP>.haslo_smtp.cred),
+# Poczta wychodzi przez proxy: adres serwera z portem (np. smtp.poczta.example:587) dopisz do deploy/proxy-domeny.txt.
 # patrz core/sekrety.py. Do sekcji [sekrety] zrodlo = "systemd-credentials".
 host = "smtp.kowalski.example"
 port = 587

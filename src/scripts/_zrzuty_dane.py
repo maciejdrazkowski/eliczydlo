@@ -116,15 +116,6 @@ def config_piaskownicy(katalog: Path) -> str:
         'kod_urzedu_skarbowego = "1435"',
         opis="[jpk] kod_urzedu_skarbowego",
     )
-    # Przykładowy config opisuje bazę przeniesioną na serwer, a okno takiej
-    # bazy nie otwiera. Piaskownica pracuje na bazie lokalnej, więc sekcja
-    # `[tryb]` znika w całości.
-    tresc, zmian = re.subn(r"(?ms)^\[tryb\]\n.*?(?=^\[|\Z)", "", tresc)
-    if zmian != 1:
-        raise RuntimeError(
-            "Przygotowanie piaskownicy: config.toml nie ma dokładnie jednej "
-            "sekcji [tryb] do usunięcia — dostosuj ten skrypt."
-        )
     # Ścieżki w configu są względne wobec korzenia repo. Podmieniamy je na
     # bezwzględne, celujące w piaskownicę — `podmien_wymagane` pada głośno,
     # gdy wzorzec zniknął z prawdziwego config.toml,

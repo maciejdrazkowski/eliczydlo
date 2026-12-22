@@ -10,6 +10,8 @@ odtworzone dane celowo (błędna flaga załącznika 15), nie mockuje
 
 from __future__ import annotations
 
+import sqlite3
+from dataclasses import replace
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -484,3 +486,10 @@ def test_termin_platnosci_z_xml_czyta_element_z_dokumentu(conn, tmp_path):
 
     with pytest.raises(ValueError, match="Nie ma faktury"):
         termin_platnosci_z_xml(conn, 99999)
+
+
+def test_round_trip_faktury_na_metodzie_kasowej():
+    """P_16 = 1 wraca do danych, więc PDF po dosyłce niesie wyrazy „metoda kasowa” i ten sam XML."""
+    dane = replace(_dane_do_xml("FV/2026/1", date(2026, 9, 24)), metoda_kasowa=True)
+    odtworzone = dane_z_fa3(buduj_fa3(dane), zalacznik_15_wierszy=(False,), usluga_budowlana=False)
+    assert odtworzone.metoda_kasowa is True

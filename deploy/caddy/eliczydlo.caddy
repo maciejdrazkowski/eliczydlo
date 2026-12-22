@@ -49,6 +49,15 @@ eliczydlo.kowalski.example {
 			header_up X-Real-IP {remote_host}
 		}
 	}
+	# potwierdzenie przelewu składek (limit aplikacji 10 MiB, `Ekran.limity_wgrywania` w web/trasy/dra_rca_platnika.py).
+	handle /dra-rca-platnika/wplata {
+		request_body {
+			max_size 12MiB
+		}
+		reverse_proxy unix//run/eliczydlo-sock/web.sock {
+			header_up X-Real-IP {remote_host}
+		}
+	}
 	# wgrywanie partii plików FA(3) (import historii; limit aplikacji 8 MiB,
 	# `Ekran.limity_wgrywania` w web/trasy/import_historii.py). Blok stoi
 	# PRZED ogólnym `handle` (Caddy dopasowuje `handle` w kolejności).

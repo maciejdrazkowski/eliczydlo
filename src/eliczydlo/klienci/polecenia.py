@@ -954,6 +954,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     zaliczka: DaneZaliczkiFaktury | None = None,
     zaliczki_ids: tuple[int, ...] = (),
     termin: date | None = None,
+    zastepuje_fakture_id: int | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     tryb: TrybWystawienia = "online",
@@ -1010,6 +1011,7 @@ def wystaw_zaliczke_lub_rozliczenie(
             tp=tp,
             seria=rodzaj,
             zaliczki_ids=zaliczki_ids,
+            zastepuje_fakture_id=zastepuje_fakture_id,
             http=http,
         )
     return uslugi_faktury.wystaw_i_zaksieguj(
@@ -1025,6 +1027,7 @@ def wystaw_zaliczke_lub_rozliczenie(
         tp=tp,
         seria=rodzaj,
         zaliczki_ids=zaliczki_ids,
+        zastepuje_fakture_id=zastepuje_fakture_id,
         http=http,
     )
 

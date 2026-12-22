@@ -4445,6 +4445,12 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
     """Wspólne argumenty `faktury zaliczka` i `faktury rozliczenie`: nabywca, sprzedawca, pozycje
     ZAMÓWIENIA i bramka środowiska KSeF, tak jak w `faktury wystaw`."""
     parser.add_argument("--rok", type=int, required=True)
+    parser.add_argument(
+        "--zastepuje",
+        default=None,
+        metavar="NUMER",
+        help="numer faktury tego samego rodzaju ODRZUCONEJ przez KSeF, w miejsce której powstaje ta",
+    )
     parser.add_argument("--data", default=None, metavar="YYYY-MM-DD", help="data wystawienia, domyślnie dziś")
     parser.add_argument("--miejsce", required=True, help="miejsce wystawienia (P_1M)")
     parser.add_argument(
@@ -4528,6 +4534,11 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                     raise FakturyError(f"Nie ma faktury zaliczkowej {numer}.", kod="faktury.zaliczka_nieznana")
                 ids.append(id_zaliczki)
             zaliczki_ids = tuple(ids)
+        zastepowana_id: int | None = None
+        if args.zastepuje:
+            zastepowana_id = uslugi_faktury.faktura_po_numerze(conn, args.zastepuje)
+            if zastepowana_id is None:
+                raise FakturyError(f"Nie ma faktury {args.zastepuje}.", kod="faktury.zastepowana_nieznana")
         kody_gtu = klienci_polecenia.kody_gtu_z_formularza(args.gtu or "")
         sprzedawca_nip, sprzedawca_nazwa = formularze_faktury.sprzedawca_z_konfiguracji(cfg)
         zbuduj_dane = formularze_faktury.przygotuj_dane_faktury(
@@ -4567,6 +4578,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             srodowisko=args.srodowisko,
             zaliczka=zaliczka,
             zaliczki_ids=zaliczki_ids,
+            zastepuje_fakture_id=zastepowana_id,
             termin=date.fromisoformat(args.termin) if args.termin else None,
             gtu=kody_gtu,
             tp=args.tp,
@@ -4576,6 +4588,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
         print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
         print(f"  powód: {e.powod or 'nie podano'}")
         print("  Faktura NIE istnieje w KSeF i NIE została zaksięgowana.")
+        print(f"  Popraw dane i powtórz polecenie z --zastepuje {e.numer}. Ten numer nie wraca do puli.")
         conn.close()
         return 1
     except FakturyError as e:
@@ -6808,6 +6821,8 @@ def _polecenie_faktury_odrzucone(args: argparse.Namespace) -> int:
         print("Brak faktur odrzuconych przez KSeF.")
         return 0
 
+    from eliczydlo.faktury import wystaw as faktury_wystaw
+
     do_zalatwienia = [f for f in lista if f.do_zalatwienia]
     for f in lista:
         print(f"{f.numer} ({f.data_wystawienia or 'bez daty'}) — {f.nabywca_nazwa or ''}")
@@ -6817,7 +6832,7 @@ def _polecenie_faktury_odrzucone(args: argparse.Namespace) -> int:
         else:
             print(
                 "    BEZ FAKTURY ZASTĘPCZEJ — popraw dane i wystaw nową: "
-                f"`faktury wystaw ... --zastepuje {f.numer}`"
+                f"`{faktury_wystaw.POLECENIE_ZASTEPCZEJ[f.seria].format(numer=f.numer)}`"
             )
 
     if not do_zalatwienia:

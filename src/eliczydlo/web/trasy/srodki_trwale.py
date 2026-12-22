@@ -154,7 +154,10 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "sposoby": [{"kod": k, "opis": o} for k, o in SPOSOBY_NABYCIA.items()],
         "przypadki_stawki": [{"kod": p.kod, "opis": p.opis} for p in polecenia.przypadki_podwyzszenia_stawki()],
         # Ewidencja środków trwałych to KPiR, czyli tor PIT (JDG), więc limity PIT.
-        "limity_samochodu": limity_samochodu_wybor(kon.teraz.date(), False, dopisek_przed_2026=True),
+        "limity_samochodu": [
+            *limity_samochodu_wybor(kon.teraz.date(), False, dopisek_przed_2026=True),
+            ("nie_osobowy", "KŚT 745: samochód elektryczny inny niż osobowy"),
+        ],
     }
     cel = next((s for s in srodki if s.id == wybrany), None)
     if wybrany is not None and cel is None:

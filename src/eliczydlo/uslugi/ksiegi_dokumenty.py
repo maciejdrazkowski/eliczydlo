@@ -1445,6 +1445,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
                 zbuduj_dane(wynik.numer),
                 rachunek_iban=wynik.rachunek_iban,
                 rachunek_bank=wynik.rachunek_bank,
+                metoda_kasowa=wynik.metoda_kasowa,
             )
             srodowisko_pdf = srodowisko or cfg.ksef_srodowisko_domyslne
             sciezka_pdf = wynik.sciezka_xml.with_suffix(".pdf")
@@ -1721,6 +1722,7 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             plan.zbuduj_dane(wynik.numer),
             rachunek_iban=wynik.rachunek_iban,
             rachunek_bank=wynik.rachunek_bank,
+            metoda_kasowa=wynik.metoda_kasowa,
         )
         lp_zmienione = tuple(sorted(nowe_netto)) if nowe_netto is not None else ()
         stan = faktury_korekta.stan_po_korekcie(plan.korygowana, dane, lp_zmienione)

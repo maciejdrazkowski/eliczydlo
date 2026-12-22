@@ -469,7 +469,7 @@ def test_pusty_rok_dzialajacej_firmy_pokazuje_zaleglosci_a_stopka_ich_nie_przecz
     )
 
     assert ekran._stos_tresci.currentWidget() is not ekran._pusty_stan
-    assert ekran.pigulka_stopki.text() == "1 do sprawdzenia"
+    assert ekran.pigulka_stopki.tekst() == "1 do sprawdzenia"
 
 
 def test_kazdy_krok_procesu_prowadzi_do_istniejacego_ekranu(qtbot, tmp_path):

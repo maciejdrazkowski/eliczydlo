@@ -363,8 +363,10 @@ def dane_z_fa3(
     # Zwolnienie SME idzie w P_19C zamiast P_19A (fa3 nie pisze P_19A dla SME), więc podstawę
     # z P_19A czyta się tylko wtedy, gdy P_19C nie ma.
     sme = _zwolnienie_sme_z_fa(zwolnienie)
+    metoda_kasowa = _tekst(adnotacje, "f:P_16") == "1"
     podstawa = _tekst(zwolnienie, "f:P_19A") if tryb_vat == "zwolniony_113" and sme is None else None
     return DaneFaktury(
+        metoda_kasowa=metoda_kasowa,
         numer=_tekst(fa, "f:P_2"),
         data_wystawienia=data_wystawienia,
         data_sprzedazy=data_sprzedazy,

@@ -93,9 +93,17 @@ def test_xml_fa3_dla_brak_id_niesie_brakid_zamiast_nip():
     assert dane_id.find("f:BrakID", _NS).text == "1"
 
 
-def test_faktura_do_paragonu_bez_nip_to_odmowa_przed_numerem():
+def test_faktura_do_paragonu_dla_konsumenta_przechodzi():
+    """Art. 109 ust. 3d ustawy o VAT: faktura do paragonu nie zwiększa sprzedaży z raportu kasy, też dla konsumenta."""
+    assert _dane(_BEZ_ID, faktura_do_paragonu=True).faktura_do_paragonu is True
+
+
+def test_faktura_do_paragonu_dla_nabywcy_z_ue_to_odmowa_przed_numerem():
+    nabywca = Podmiot(
+        nip="123456789", nazwa="Muster GmbH", adres_l1="Hauptstr. 1", adres_l2="Berlin", kod_kraju="DE", rodzaj_id="vat_ue"
+    )
     with pytest.raises(ValueError, match="art. 106b ust. 5"):
-        _dane(_BEZ_ID, faktura_do_paragonu=True)
+        _dane(nabywca, faktura_do_paragonu=True)
 
 
 def test_faktura_do_paragonu_z_nip_zostaje_oznaczona():
@@ -156,11 +164,12 @@ def test_formularz_nip_bez_wartosci_to_odmowa():
         )
 
 
-def test_formularz_fp_bez_nip_to_odmowa_z_podstawa_prawna():
-    with pytest.raises(BladFormularzaFakturyError, match="art. 106b ust. 5"):
-        przygotuj_dane_faktury(
-            _pola(faktura_do_paragonu=True), _pozycje(), rok_rozpoczecia_dzialalnosci=2026
-        )
+def test_formularz_fp_dla_konsumenta_przechodzi():
+    zbuduj = przygotuj_dane_faktury(
+        _pola(faktura_do_paragonu=True), _pozycje(), rok_rozpoczecia_dzialalnosci=2026
+    )
+
+    assert zbuduj("FV/2026/2").faktura_do_paragonu is True
 
 
 def test_formularz_fp_z_nip_przechodzi():

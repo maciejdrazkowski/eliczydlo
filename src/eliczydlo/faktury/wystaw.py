@@ -143,6 +143,8 @@ class WynikWystawienia:
     ostrzezenia_vat_ue: list[str] = field(default_factory=list)
     #: Faktura wystawiona po terminie z art. 106i (`DaneFaktury.ostrzezenia_terminu`).
     ostrzezenia_terminu: list[str] = field(default_factory=list)
+    #: Faktura na metodzie kasowej: PDF musi nieść te same wyrazy co P_16 w XML.
+    metoda_kasowa: bool = False
     #: Ostrzeżenia o limicie zwolnienia z VAT (art. 113 ust. 5) dla tej sprzedaży.
     #: Liczy je warstwa klienta (`klienci/polecenia.wystaw_fakture`), bo wiedza
     #: o limicie leży w `uslugi`, a ta warstwa jej nie importuje. Puste, gdy
@@ -150,15 +152,27 @@ class WynikWystawienia:
     ostrzezenia_limitu_vat: list[str] = field(default_factory=list)
 
 
-def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int, *, wznawiany_id: int | None) -> None:
-    """Zastępować wolno WYŁĄCZNIE fakturę odrzuconą i tylko raz.
+#: Polecenie, którym wystawia się nową fakturę danej serii w miejsce odrzuconej.
+POLECENIE_ZASTEPCZEJ: dict[str, str] = {
+    "FV": "faktury wystaw ... --zastepuje {numer}",
+    "ZAL": "faktury zaliczka ... --zastepuje {numer}",
+    "ROZ": "faktury rozliczenie ... --zastepuje {numer}",
+    "FK": "faktury koryguj ... (ponowna korekta tej samej faktury)",
+}
+
+
+def _sprawdz_zastepowana(
+    conn: sqlite3.Connection, faktura_id: int, seria: numeracja.Seria, *, wznawiany_id: int | None
+) -> None:
+    """Zastępować wolno WYŁĄCZNIE fakturę odrzuconą, tylko raz i fakturą tego samego rodzaju:
+    zwykła faktura w miejsce korekty, zaliczki albo rozliczenia ujęłaby sprzedaż drugi raz.
 
     Bez pierwszego warunku dałoby się „zastąpić" fakturę przyjętą przez
     KSeF, czyli wystawić drugą fakturę na tę samą sprzedaż. Bez drugiego —
     jedna odrzucona faktura rodziłaby dwie zastępcze, każdą z własnym
     numerem i własnym przychodem."""
     wiersz = conn.execute(
-        "SELECT numer, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+        "SELECT numer, status, seria FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()
     if wiersz is None:
         raise FakturyError(f"Nie ma faktury #{faktura_id} do zastąpienia.", kod="faktury.wystaw_faktury")
@@ -168,6 +182,12 @@ def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int, *, wznawiany
             f"Faktura {numer} ma status '{status}', nie 'odrzucona'. Zastępcza "
             "faktura jest wyjściem po odmowie KSeF — nie sposobem na "
             "poprawienie faktury, która w KSeF jest.", kod="faktury.wystaw_faktury")
+    if wiersz[2] != seria:
+        polecenie = POLECENIE_ZASTEPCZEJ[wiersz[2]].format(numer=numer)
+        raise FakturyError(
+            f"Faktura {numer} jest serii {wiersz[2]}, a wystawiasz fakturę serii {seria}. "
+            f"W jej miejsce wystaw fakturę tego samego rodzaju: `{polecenie}`.",
+            kod="faktury.zastepcza_innej_serii")
     # Wznawiany szkic sam wskazuje tę fakturę, więc nie liczy się jako druga zastępcza. `IS NOT` z NULL
     # działa tu jak "nie wyklucza nic".
     juz = conn.execute(
@@ -178,6 +198,23 @@ def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int, *, wznawiany
         raise FakturyError(
             f"Faktura {numer} ma już fakturę zastępczą ({juz[0]}). Druga "
             "oznaczałaby dwa przychody z jednej sprzedaży.", kod="faktury.wystaw_faktury")
+
+
+def _wymagaj_szkicu(
+    conn: sqlite3.Connection, szkic: numeracja.SzkicFaktury, xml_bytes: bytes | None = None
+) -> None:
+    """Szkic nadal czeka na wystawienie, a przy podanych bajtach XML nadal niesie treść tego wystawienia.
+    Dwa procesy naraz (strona i plan cykliczny) podejmują ten sam szkic, więc drugi musi ustąpić."""
+    status = conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)).fetchone()[0]
+    ta_tresc = xml_bytes is None or conn.execute(
+        "SELECT 1 FROM dokument WHERE encja_typ = 'faktura_sprzedazy' AND encja_id = ? AND hash_sha256 = ?",
+        (szkic.id, dokumenty_model.skrot(xml_bytes)),
+    ).fetchone() is not None
+    if status != "robocza" or not ta_tresc:
+        raise FakturyError(
+            f"Numer {szkic.numer} zajęło w tej samej chwili drugie wystawianie faktury. Ta faktura nie została "
+            "wystawiona ani wysłana. Sprawdź listę faktur i powtórz polecenie, a dostanie kolejny numer.",
+            kod="faktury.szkic_zajety")
 
 
 def zastepowana_wystawienia(
@@ -364,6 +401,10 @@ def _sprawdz_zaliczki_do_rozliczenia(
         raise FakturyError(
             "Fakturę ROZ wystawia się wyłącznie z zaliczkami do rozliczenia, a zaliczki "
             "wskazuje tylko seria ROZ.", kod="faktury.wystaw_faktury")
+    if len(set(zaliczki_ids)) != len(zaliczki_ids):
+        raise FakturyError(
+            "Ta sama zaliczka jest podana dwa razy. Każdą zaliczkę podaj raz.",
+            kod="faktury.wystaw_faktury")
     for zaliczka_id in zaliczki_ids:
         wiersz = conn.execute(
             "SELECT numer, seria, status, nabywca_nip FROM faktura_sprzedazy WHERE id = ?", (zaliczka_id,)
@@ -575,7 +616,7 @@ def wystaw(
     zastepuje_fakture_id = zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
     if zastepuje_fakture_id is not None:
         _sprawdz_zastepowana(
-            conn, zastepuje_fakture_id,
+            conn, zastepuje_fakture_id, seria,
             wznawiany_id=None if szkic_przed_numerem is None else szkic_przed_numerem.id,
         )
 
@@ -711,6 +752,10 @@ def wystaw(
     # ścieżkę — inaczej wycofanie zostawiałoby na dysku XML faktury, o
     # której baza nic nie wie.
     with transakcja(conn):
+        # Od wzięcia szkicu minęła budowa XML i pytanie do wykazu VAT: drugie wystawienie mogło go w tym
+        # czasie wysłać. Bez tego sprawdzenia dane tej faktury zastąpiłyby dane faktury, która jest w KSeF.
+        _wymagaj_szkicu(conn, szkic)
+        odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
         conn.execute(
             """
             UPDATE faktura_sprzedazy SET
@@ -876,6 +921,7 @@ def wystaw(
         # Środowisko zapisane przy wystawieniu: dosyłka wyśle fakturę tylko tam.
         srodowisko_offline = srodowisko or cfg.ksef_srodowisko_domyslne
         with transakcja(conn):
+            _wymagaj_szkicu(conn, szkic, xml_bytes)
             conn.execute(
                 "UPDATE faktura_sprzedazy SET status = 'offline', srodowisko_offline = ? WHERE id = ?",
                 (srodowisko_offline, szkic.id),
@@ -909,9 +955,14 @@ def wystaw(
             rachunek_bank=rachunek_bank,
             ostrzezenia_vat_ue=list(dane.ostrzezenia_vat_ue),
             ostrzezenia_terminu=list(dane.ostrzezenia_terminu),
+            metoda_kasowa=metoda_kasowa,
         )
 
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
+
+    # Logowanie stoi przed zapisem zamiaru, tak jak w dosyłce: gdy KSeF nie działa albo certyfikat jest zły,
+    # nic nie wyszło, więc faktura nie czeka na rozstrzygnięcie i można ją od razu wystawić offline.
+    sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
 
     # Zamiar wysyłki zatwierdzamy PRZED żądaniem HTTP, w osobnej krótkiej
     # transakcji. Wysyłki do KSeF nie da się wycofać, więc program musi
@@ -926,12 +977,10 @@ def wystaw(
     # sprawdzenie. Dlatego zapis idzie przez `otworz_probe`: kolizję
     # wyłapuje indeks w bazie (migracja 0025), a nie sprawdzenie w kodzie.
     with transakcja(conn):
+        _wymagaj_szkicu(conn, szkic, xml_bytes)
         proba_id = otworz_probe(conn, szkic.id, szkic.numer, srodowisko)
 
     try:
-        sesja = ksef_auth.uwierzytelnij(
-            cfg, srodowisko=srodowisko, client=http, conn=conn
-        )
         base_url = cfg.ksef_base_url(srodowisko)
         wynik_wysylki = ksef_wyslij.wyslij_fakture(
             base_url, sesja, xml_bytes, client=http, conn=conn
@@ -1064,4 +1113,5 @@ def wystaw(
         ostrzezenia_bezpieczenstwa=list(sesja.ostrzezenia_bezpieczenstwa),
         ostrzezenia_vat_ue=list(dane.ostrzezenia_vat_ue),
         ostrzezenia_terminu=list(dane.ostrzezenia_terminu),
+        metoda_kasowa=metoda_kasowa,
     )

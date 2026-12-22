@@ -1058,6 +1058,14 @@ def test_zamknij_miesiac_odmawia_gdy_stan_nie_zgadza_sie_z_selektorem(
         )
 
         stan = StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test")
+
+        # Domyślny jest ostatni skończony miesiąc, więc grudzień wybiera ekran oglądany w styczniu.
+        class _StyczenPoRoku(date):
+            @classmethod
+            def today(cls) -> date:
+                return date(ROK + 1, 1, 10)
+
+        monkeypatch.setattr(ekran_modul, "date", _StyczenPoRoku)
         ekran = EkranZamkniecia(cfg, watek, stan)
         qtbot.addWidget(ekran)
 
