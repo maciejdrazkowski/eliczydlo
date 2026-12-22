@@ -38,6 +38,7 @@ _WYSTAWIENIE = date(2027, 3, 10)
 _TERMIN = date(2027, 3, 31)
 _DZIEN_90 = date(2027, 6, 29)
 _ZAPLATA = date(2027, 7, 5)
+_DZISIAJ = date(2027, 12, 31)  # dzień wpisu w testach: nie wcześniej niż każda data wpisu
 
 
 @pytest.fixture
@@ -215,6 +216,7 @@ def test_dzien_90_zwieksza_nkup_o_zobowiazanie_w_zeznaniu_za_rok(spolka) -> None
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
         koszt_tekst="1000,00",
@@ -238,6 +240,7 @@ def test_zwiekszenie_dziala_na_zaliczke_dopiero_od_90_dnia(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
         koszt_tekst="1000,00",
@@ -257,6 +260,7 @@ def test_zaplata_po_wpisie_odwraca_korekte_w_dniu_zaplaty(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
         koszt_tekst="1000,00",
@@ -267,6 +271,7 @@ def test_zaplata_po_wpisie_odwraca_korekte_w_dniu_zaplaty(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga po zapłacie"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=_ZAPLATA,
         potwierdzam_warunki=True,
     )
@@ -362,10 +367,29 @@ def test_przed_90_dniem_odmowa_bez_zapisu(spolka) -> None:
             conn,
             kontekst=kontekst_testowy("za wcześnie"),
             rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
             na_dzien=date(2027, 6, 28),  # 89. dzień: ulga jeszcze nie przysługuje
             potwierdzam_warunki=True,
         )
     assert blad.value.kod == "cit.zly_dlug_przed_90"
+    assert _roznice(conn) == []
+
+
+def test_wpis_z_przyszla_data_odmowa_bez_zapisu(spolka) -> None:
+    """Dzisiaj 28.06.2027, 90. dzień od terminu 31.03.2027 to 29.06.2027. Wpis na 29.06.2027 nie może
+    wejść dzisiaj: dekret ujmie ulgę przed czasem, a wpis czeka na dzień, który jeszcze nie nadszedł."""
+    cfg, conn, _okres_id = spolka
+    rozrachunek_id = _zadekretuj(cfg, conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_cit.ujmij_zly_dlug(
+            conn,
+            kontekst=kontekst_testowy("przyszla data"),
+            rozrachunek_id=rozrachunek_id,
+            dzisiaj=date(2027, 6, 28),
+            na_dzien=date(2027, 6, 29),
+            potwierdzam_warunki=True,
+        )
+    assert blad.value.kod == "cit.zly_dlug_przyszla_data"
     assert _roznice(conn) == []
 
 
@@ -377,6 +401,7 @@ def test_bez_potwierdzenia_warunkow_odmowa_bez_zapisu(spolka) -> None:
             conn,
             kontekst=kontekst_testowy("bez potwierdzenia"),
             rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
             na_dzien=date(2027, 7, 1),
             potwierdzam_warunki=False,
         )
@@ -413,6 +438,7 @@ def test_wierzyciel_dzien_90_zmniejsza_przychod_o_netto(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
     )
@@ -431,6 +457,7 @@ def test_wierzyciel_zaplata_odwraca_przychod_w_dniu_zaplaty(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
     )
@@ -440,6 +467,7 @@ def test_wierzyciel_zaplata_odwraca_przychod_w_dniu_zaplaty(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga wierzyciela po zapłacie"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=_ZAPLATA,
         potwierdzam_warunki=True,
     )
@@ -483,6 +511,7 @@ def test_zobowiazanie_bez_kosztu_odmowa_bez_zapisu(spolka) -> None:
                 conn,
                 kontekst=kontekst_testowy("bez kosztu"),
                 rozrachunek_id=rozrachunek_id,
+                dzisiaj=_DZISIAJ,
                 na_dzien=date(2027, 7, 1),
                 potwierdzam_warunki=True,
                 koszt_tekst=brak,
@@ -501,6 +530,7 @@ def test_koszt_zerowy_albo_ponad_baze_odmowa_bez_zapisu(spolka) -> None:
                 conn,
                 kontekst=kontekst_testowy("koszt poza zakresem"),
                 rozrachunek_id=rozrachunek_id,
+                dzisiaj=_DZISIAJ,
                 na_dzien=date(2027, 7, 1),
                 potwierdzam_warunki=True,
                 koszt_tekst=zly,
@@ -518,6 +548,7 @@ def test_wierzyciel_z_kosztem_odmowa_bez_zapisu(spolka) -> None:
             conn,
             kontekst=kontekst_testowy("wierzyciel z kosztem"),
             rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
             na_dzien=date(2027, 7, 1),
             potwierdzam_warunki=True,
             koszt_tekst="1000",
@@ -534,6 +565,7 @@ def test_etap_rozliczenia_z_kosztem_odmowa(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
         koszt_tekst="1000",
@@ -544,6 +576,7 @@ def test_etap_rozliczenia_z_kosztem_odmowa(spolka) -> None:
             conn,
             kontekst=kontekst_testowy("ulga po zapłacie"),
             rozrachunek_id=rozrachunek_id,
+            dzisiaj=_DZISIAJ,
             na_dzien=_ZAPLATA,
             potwierdzam_warunki=True,
             koszt_tekst="1000",
@@ -563,6 +596,7 @@ def test_korekta_po_zaplacie_nie_ma_limitu_dwoch_lat(spolka) -> None:
             conn,
             kontekst=kontekst_testowy("ulga po terminie"),
             rozrachunek_id=rozrachunek_id,
+            dzisiaj=po_limicie,
             na_dzien=po_limicie,
             potwierdzam_warunki=True,
             koszt_tekst="1000,00",
@@ -574,6 +608,7 @@ def test_korekta_po_zaplacie_nie_ma_limitu_dwoch_lat(spolka) -> None:
         conn,
         kontekst=kontekst_testowy("ulga"),
         rozrachunek_id=rozrachunek_id,
+        dzisiaj=_DZISIAJ,
         na_dzien=date(2027, 7, 1),
         potwierdzam_warunki=True,
         koszt_tekst="1000,00",

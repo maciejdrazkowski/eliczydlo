@@ -1580,6 +1580,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"cit zle-dlugi ujmij {args.rozrachunek}"),
             rozrachunek_id=args.rozrachunek,
             na_dzien=date.fromisoformat(args.na_dzien) if args.na_dzien else date.today(),
+            dzisiaj=date.today(),
             potwierdzam_warunki=args.potwierdzam,
             koszt_tekst=args.koszt,
         )
