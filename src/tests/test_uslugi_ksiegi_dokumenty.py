@@ -503,6 +503,34 @@ def test_poprawa_po_stornie_odmawia_gdy_jpk_za_okres_zlozony(
     assert wiersz["k_43"] == "2300.00"
 
 
+def test_plik_jpk_v7k_za_pierwszy_miesiac_kwartalu_nie_blokuje_poprawy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Podatnik kwartalny złożył JPK_V7K za 2027-01. Ten plik niesie ewidencję stycznia i nie ma deklaracji
+    kwartalnej (ta jest w pliku za marzec), więc wiersz za 2027-03 da się poprawić. Dotychczas warunek liczył każdy
+    plik od początku kwartału i styczniowy odmawiał poprawy wiersza, którego nie niesie. Liczby: netto 10 000,
+    VAT 2 300, przy 0,5 K_43 = 1 150."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('jpk_v7k', 'JPK_V7K', '2027-01', '2027-02-20', 'przyjete', 'recznie')"
+    )
+
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "czesciowe"
+    assert wiersz["k_42"] == "10000.00"
+    assert wiersz["k_43"] == "1150.00"
+
+
 def test_poprawa_po_stornie_odmawia_gdy_wysylka_prod_bez_wyniku(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

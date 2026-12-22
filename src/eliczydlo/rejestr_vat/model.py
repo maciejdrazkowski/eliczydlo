@@ -480,14 +480,12 @@ def _kolumny_kwot(
 
 def _jpk_zlozony_od(conn: sqlite3.Connection, okres: str) -> bool:
     """Czy złożono JPK, który już zawiera ten wiersz: JPK_V7M za jego miesiąc albo późniejszy
-    (późniejszy ważny przy metodzie kasowej, bo zapłata idzie w jego okresie), albo JPK_V7K za
-    kwartał wiersza albo późniejszy. Odrzucone złożenie nie liczy się (dokument wrócił)."""
-    rok, miesiac = (int(czesc) for czesc in okres.split("-"))
-    poczatek_kwartalu = f"{rok}-{miesiac - (miesiac - 1) % 3:02d}"
+    (późniejszy ważny przy metodzie kasowej, bo zapłata idzie w jego okresie), albo JPK_V7K, który niesie
+    wiersz według `_V7K_NIESIE_WIERSZ`. Odrzucone złożenie nie liczy się (dokument wrócił)."""
     wiersz = conn.execute(
         "SELECT 1 FROM v_zlozenie WHERE status <> 'odrzucone' AND "
-        f"((({WARUNEK_JPK}) AND okres >= ?) OR (({WARUNEK_JPK_V7K}) AND okres >= ?)) LIMIT 1",
-        (okres, poczatek_kwartalu),
+        f"((({WARUNEK_JPK}) AND okres >= ?) OR (({WARUNEK_JPK_V7K}) AND {_V7K_NIESIE_WIERSZ})) LIMIT 1",
+        (okres, okres, _koniec_kwartalu(okres)),
     ).fetchone()
     return wiersz is not None
 
