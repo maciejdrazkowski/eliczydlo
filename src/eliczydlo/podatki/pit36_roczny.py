@@ -38,7 +38,7 @@ samodzielnie — ten sam podział jak `pit36l_roczny`.
 
 ## Kompletność roku — "nieznane nigdy nie liczy się jako spełnione"
 
-`wylicz` woła `kpir_zamkniecie_roku.waliduj_kompletnosc_roku` PRZED
+    `wylicz` woła `kpir_zamkniecie_roku.waliduj_kompletnosc_roku` PRZED
 czymkolwiek innym: wymaga OBU remanentów I każdego miesiąca roku
 FORMALNIE ZAMKNIĘTEGO (`kpir.model.czy_miesiac_zamkniety`), nie tylko
 "ma jakieś wpisy". Miesiąc bez wpisów, jeszcze nieprzejrzany i
@@ -186,7 +186,10 @@ def wylicz(
        — oba remanenty I każdy miesiąc formalnie zamknięty; patrz
        docstring modułu, sekcja "Kompletność roku");
     3. jednolitej formy 'skala' przez cały rok (`RokOFormieNiejednolitej
-       Error` inaczej — patrz docstring modułu, punkt 2)."""
+       Error` inaczej — patrz docstring modułu, punkt 2).
+
+    `data_zakonczenia` z configu przechodzi przez `kpir.zamkniecie_roku.koniec_dzialalnosci`, który dokłada koniec
+    z wpisu przekształcenia i odmawia, gdy oba źródła dają różne dni. Ten sam koniec idzie do przebiegu i do składki."""
     modul = stawki.pobierz_modul_stawek(rok)
     kpir_zamkniecie_roku.waliduj_kompletnosc_roku(conn, rok)
 
@@ -220,6 +223,10 @@ def wylicz(
     # miesiące po zamknięciu nie mają okresu ubezpieczenia (C070#5). Nazwa `wynik_grudzien` zostaje dla
     # zmiennej używanej niżej, a znaczy wynik na koniec roku z KPiR.
     miesiac_koncowy = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
+    # Koniec działalności z tej samej funkcji co zaliczka miesięczna: bez daty w configu i przy wpisie
+    # przekształcenia to dzień przed wpisem. Surowe `data_zakonczenia` (None) dawałoby składkę za cały
+    # ostatni miesiąc, której zaliczka już nie liczy.
+    koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
     wynik_grudzien = deklaracja.wylicz_narastajaco(
         conn,
         miesiac_startowy,
@@ -227,7 +234,7 @@ def wylicz(
         rok=rok,
         od_dzialalnosci=od_dzialalnosci,
         koniec_przebiegu=True,
-        data_zakonczenia=data_zakonczenia,
+        data_zakonczenia=koniec_dzialalnosci,
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
@@ -271,7 +278,7 @@ def wylicz(
         rok=rok,
         miesiac_startowy=miesiac_startowy,
         miesiac_koncowy=miesiac_koncowy,
-        data_zakonczenia=data_zakonczenia,
+        data_zakonczenia=koniec_dzialalnosci,
     )
     # Dochód z działalności do wydruku (nie mniej niż zero, strata nie kompensuje pracy).
     dochod_dzialalnosci = max(dochod_roczny - odliczenie_skladek_spolecznych, Decimal("0"))
