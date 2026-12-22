@@ -51,6 +51,7 @@ def _wsto(conn, nr: int, *, data: str = "2027-02-10", netto: str = "2000.00") ->
 _FORMULARZE_ZAPISU = (
     ("/oss/rejestracja", "wynik-oss-rejestracja"),
     ("/oss/korekta", "wynik-oss-korekta"),
+    ("/oss/przelicz-wiersze", "wynik-oss-przelicz"),
     ("/oss/kurs-ebc", "wynik-oss-kurs"),
     ("/oss/zloz", "wynik-oss-zloz"),
     ("/oss/ioss-zgloszenie", "wynik-oss-ioss-zgloszenie"),
@@ -167,6 +168,18 @@ def test_korekta_poprawia_date_rejestracji_i_zakonczenie(klient, konto, zegar, u
     assert baza_ksiegowa.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall() == [
         ("2027-01-01", "2027-07-01")
     ]
+
+
+@pokrywa_mutacje("przelicz_wiersze_oss")
+def test_przelicz_wiersze_na_stronie_bez_zmian_gdy_rejestr_zgodny(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        "/oss/przelicz-wiersze",
+        data={"csrf": csrf, "token_operacji": "token-oss-przelicz-0123456789"},
+    )
+    assert odp.status_code == 200
+    assert "Wiersze rejestru VAT zgadzają się z datami rejestracji OSS: nic do przeliczenia." in odp.text
 
 
 @pokrywa_mutacje("ustaw_kurs_ebc_oss")
