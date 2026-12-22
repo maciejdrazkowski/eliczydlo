@@ -692,13 +692,7 @@ def stornuj_dokument(
     """Storno czerwone dekretu tego dokumentu wraz z domknięciem
     rozrachunków, które ten dekret otworzył.
 
-    Zwraca identyfikator dekretu storna.
-
-    Domknięcie rozrachunku jest tu CZĘŚCIĄ storna, a nie osobną
-    uprzejmością: bez niego rozrachunek zostaje otwarty na kwotę, której
-    na koncie już nie ma, i `rozrachunki.zgodnosc_z_ksiega` — jedyna
-    kontrola rozrachunków — zaczyna pokazywać różnicę bez błędu w
-    księgach.
+    Zwraca identyfikator dekretu storna. Domknięcie rozrachunku: `stornuj_dekret_domykajac`.
     """
     with transakcja(conn):
         pierwotny = dekret_dokumentu(conn, dokument_id)
@@ -708,16 +702,49 @@ def stornuj_dokument(
                 "stornować. Dokument, którego dekret już stornowano, wolno "
                 "zadekretować od nowa.", kod="ksiegi.dokument_bez_dekretu"
             )
-        dekret_id = int(pierwotny["id"])
-        otwarte = _rozrachunki_dekretu(conn, dekret_id)
+        return stornuj_dekret_domykajac(
+            conn,
+            dekret_id=int(pierwotny["id"]),
+            data_zaksiegowania=data_zaksiegowania,
+            opis=opis,
+        )
 
+
+def stornuj_dekret_domykajac(
+    conn: sqlite3.Connection,
+    *,
+    dekret_id: int,
+    data_zaksiegowania: date,
+    opis: str,
+) -> int:
+    """Storno czerwone dekretu wraz z domknięciem rozrachunków, które ten dekret otworzył.
+
+    Zwraca identyfikator dekretu storna. To jedyna droga storna w programie: CLI, okno i strona
+    idą przez `uslugi.ksiegi.stornuj_dekret`, które tu trafia.
+
+    Domknięcie rozrachunku jest CZĘŚCIĄ storna, a nie osobną uprzejmością: bez niego rozrachunek
+    zostaje otwarty na kwotę, której na koncie już nie ma, i `rozrachunki.zgodnosc_z_ksiega` —
+    jedyna kontrola rozrachunków — zaczyna pokazywać różnicę bez błędu w księgach.
+
+    Rozrachunek już rozliczony w całości (wpłatą albo zapłatą) nie ma gdzie wrócić: program nie
+    przenosi wpłat i nie zgaduje alokacji, więc storno odmawia PRZED zapisem.
+    """
+    otwarte = _rozrachunki_dekretu(conn, dekret_id)
+    for rozrachunek_id, _konto_numer in otwarte:
+        if rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony:
+            raise KsiegiError(
+                f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony wpłatą albo "
+                "zapłatą, więc storno nie ma jak go domknąć i zostawiłoby rozbieżność z kontem. "
+                "Zdejmij rozliczenie przed stornem. Program nie zgaduje alokacji wpłat.",
+                kod="ksiegi.rozrachunek_rozliczony",
+            )
+    with transakcja(conn):
         storno_id = dziennik.stornuj_czerwonym(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
-
         for rozrachunek_id, konto_numer in otwarte:
             zapis_storna = _zapis_konta(conn, storno_id, konto_numer)
             if zapis_storna is None:

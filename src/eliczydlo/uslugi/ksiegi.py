@@ -38,6 +38,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
 from eliczydlo.ksiegi import dokumentacja_polityki as ksiegi_dokumentacja
+from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import eksport as ksiegi_eksport
 from eliczydlo.ksiegi import ksiega_glowna as ksiegi_ksiega_glowna
@@ -340,7 +341,7 @@ def stornuj_dekret(
     storna czarnego nie ma jako ścieżki ani tutaj, ani w
     `ksiegi.dziennik`."""
     with operacja(conn, kontekst):
-        return ksiegi_dziennik.stornuj_czerwonym(
+        return ksiegi_dekretacja.stornuj_dekret_domykajac(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=data_zaksiegowania,

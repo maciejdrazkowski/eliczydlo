@@ -407,12 +407,16 @@ def test_dekret_z_innym_prawem_niz_wiersz_rejestru_odmawia_bez_dekretu(
 
 
 def _storno_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
-    ksiegi_dokumenty.stornuj_dekret_faktury(
-        cfg,
+    """Storno żywą drogą (`uslugi.ksiegi.stornuj_dekret`, tą samą co CLI i strona) czynnego dekretu faktury."""
+    ksiegi_dokumenty.wymagaj_ksiegi_handlowe(cfg)
+    dokument_id = conn.execute(
+        "SELECT id FROM dokument WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?", (faktura_id,)
+    ).fetchone()[0]
+    dekret = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
+    uslugi_ksiegi.stornuj_dekret(
         conn,
         kontekst=kontekst_testowy("korekta"),
-        encja_typ="faktura_zakupu",
-        faktura_id=faktura_id,
+        dekret_id=int(dekret["id"]),
         data_zaksiegowania=date(2027, 3, 25),
         opis="Storno FZ 7/2027",
     )
@@ -1328,12 +1332,10 @@ def test_storno_faktury_zdejmuje_naleznosc_i_pozwala_zadekretowac_od_nowa(
     pierwszy = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
         cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
     )
-    ksiegi_dokumenty.stornuj_dekret_faktury(
-        cfg,
+    uslugi_ksiegi.stornuj_dekret(
         conn,
         kontekst=kontekst_testowy("korekta"),
-        encja_typ="faktura_sprzedazy",
-        faktura_id=faktura_id,
+        dekret_id=pierwszy.dekret_id,
         data_zaksiegowania=date(2027, 4, 1),
         opis="Storno FV/2027/1",
     )
@@ -2492,3 +2494,103 @@ def _zadekretuj_zakup_pelny(
         proporcja=None,
         srodek_trwaly=False,
     )
+
+
+def test_dekret_zakupu_odmawia_dla_pominietej_faktury(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#8: faktura pominita `ksef pomin` nie wchodzi do ksiąg także tym torem (`ksiegi dekret zakup`),
+    tak jak w KPiR. Netto 1000,00, VAT 230,00, brutto 1230,00. Po odmowie zero dekretów i zero wierszy rejestru VAT.
+    Bez poprawki dekret powstaje, więc test jest czerwony."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    uslugi_ksef.pomin_fakture_zakupu(
+        cfg, conn, faktura_id, powod="duplikat", kontekst=kontekst_testowy("pominiecie")
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    assert blad.value.kod == "ksiegi.faktura_zakupu_pominieta"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("rodzaj", ["ZAL", "KOR_ZAL"])
+def test_zaliczka_dostawcy_nie_idzie_w_koszt(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    rodzaj: str,
+) -> None:
+    """C195#11: zaliczka od dostawcy (ZAL, KOR_ZAL) nie jest kosztem. Dopóki program nie prowadzi konta zaliczek
+    i rozliczenia z fakturą końcową, odmawia PRZED dekretem. Netto 1000,00, VAT 230,00, brutto 1230,00.
+    Bez poprawki powstaje dekret z kontem kosztowym 402 na 1000,00, więc test jest czerwony."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET rodzaj_faktury = ? WHERE id = ?", (rodzaj, faktura_id))
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    assert blad.value.kod == "ksiegi.zakup_zaliczkowy_nieobslugiwany"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_storno_zywa_droga_domyka_rozrachunek_dostawcy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#10: storno przez `uslugi.ksiegi.stornuj_dekret` (CLI, okno, strona) domyka rozrachunek, który dekret
+    otworzył. Netto 1000,00, VAT 230,00, brutto 1230,00: rozrachunek dostawcy otwarty na 1230,00. Po stornie
+    pozostało 0,00, a zgodność rozrachunków z księgą przechodzi. Bez poprawki storno zostawia
+    rozrachunek na 1230,00 i kontrola pada."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    wynik = _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    assert wynik.rozrachunek_id is not None
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).pozostalo == Decimal("1230.00")
+
+    _storno_zakupu(cfg, conn, faktura_id)
+
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).rozliczony
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_storno_odmawia_gdy_rozrachunek_dostawcy_rozliczony_zaplata(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#10: rozrachunek rozliczony zapłatą nie ma jak wrócić, więc storno odmawia przed zapisem.
+    Netto 1000,00, VAT 230,00, brutto 1230,00; zapłata 1230,00 zdejmuje rozrachunek do zera. Bez poprawki
+    storno przechodzi i zostawia zapłatę bez pokrycia w rozrachunku, więc test jest czerwony."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    wynik = _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    assert wynik.rozrachunek_id is not None
+    zaplata = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(
+            netto=Decimal("1000.00"), vat=Decimal("230.00"), brutto=Decimal("1230.00"), vat_panstwa=Decimal("0.00")
+        ),
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Zapłata FZ 7/2027",
+        nip=_NIP_ODBIORCY,
+    )
+    zapis_zaplaty = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (zaplata.dekret_id, f"200.{_NIP_ODBIORCY}"),
+    ).fetchone()[0]
+    ksiegi_rozrachunki.rozlicz(
+        conn, rozrachunek_id=wynik.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None
+    )
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik.rozrachunek_id).rozliczony
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("korekta"),
+            dekret_id=wynik.dekret_id,
+            data_zaksiegowania=date(2027, 3, 25),
+            opis="Storno FZ 7/2027",
+        )
+    assert blad.value.kod == "ksiegi.rozrachunek_rozliczony"
+    assert conn.execute("SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL").fetchone()[0] == 0
