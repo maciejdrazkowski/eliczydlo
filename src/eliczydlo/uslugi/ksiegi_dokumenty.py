@@ -2052,7 +2052,9 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     with operacja(conn, kontekst):
         # Wznowienie przerwanego szkicu bez flagi idzie po jego zapisanym wskazaniu, tak jak w `faktury.wystaw`.
-        zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
+        zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(
+            conn, rok, seria, zastepuje_fakture_id, zbuduj_dane(f"{seria}/{rok}/0").nabywca
+        )
         if zastepuje_fakture_id is not None:
             _sprawdz_zdjecie_ujecia_odrzuconej(conn, zastepuje_fakture_id)
             if potwierdzono_zmiane_daty:
