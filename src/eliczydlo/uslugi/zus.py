@@ -2060,7 +2060,8 @@ def zgloszenie_do_ubezpieczen(
             f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
         )
     zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data, zakres)
-    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj)
+    # Art. 36 ust. 4b u.s.u.s. dotyczy zgłoszenia do ubezpieczeń społecznych osoby z Małym ZUS Plus, więc kod idzie tylko do ZUA.
+    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj, kod_tytulu=zg.kod if rodzaj == "ZUA" else None)
     # Wniosek o dobrowolne chorobowe idzie tylko do ZUA. Zgłoszenie w terminie obejmuje chorobowym od dnia wskazanego
     # we wniosku, także wcześniejszego niż złożenie (art. 14 ust. 1a u.s.u.s.), więc od powstania obowiązku. Po terminie
     # nie wcześniej niż od dnia złożenia (ust. 1); plik powstaje dziś, więc za dzień złożenia bierze się dziś.

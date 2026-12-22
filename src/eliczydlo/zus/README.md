@@ -106,8 +106,10 @@ zgłoszenie z tego modułu jest potrzebne tylko wtedy, gdy płatnik składa je s
 
 ## Termin zgłoszenia
 
-`termin_zgloszenia(data_powstania, opis)` zwraca parę `(data, opis)`: 7 dni od daty powstania
-obowiązku (art. 36 ust. 4 ustawy o systemie ubezpieczeń społecznych). Ustawa nie ma własnej reguły na
+`termin_zgloszenia(data_powstania, opis, kod_tytulu=None)` zwraca parę `(data, opis)`: 7 dni od daty powstania
+obowiązku (art. 36 ust. 4 ustawy o systemie ubezpieczeń społecznych). Mały ZUS Plus (kody 05 90 i 05 92)
+zaczęty w styczniu ma termin późniejszy z dwóch: koniec stycznia albo 7 dni od powstania (art. 36 ust. 4b),
+a `kod_tytulu` podaje się tylko dla ZUA. Ustawa nie ma własnej reguły na
 dzień wolny, więc działa KPA przez art. 123 u.s.u.s.: koniec terminu przypadający na sobotę albo dzień wolny
 przechodzi na następny dzień roboczy (art. 57 § 4 KPA). Data w parze jest już dniem roboczym, więc idzie do
 `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)` bez drugiego przesunięcia.

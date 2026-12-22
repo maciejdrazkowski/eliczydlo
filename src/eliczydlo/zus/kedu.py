@@ -870,14 +870,29 @@ class DaneZgloszenia:
     adres_korespondencyjny: AdresKorespondencyjny | None
 
 
-def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
+#: Kody Małego ZUS Plus (art. 18c u.s.u.s.), pierwsze cztery cyfry sześciocyfrowego kodu tytułu: 05 90 i 05 92.
+KODY_MALY_ZUS_PLUS_ZGLOSZENIE = ("0590", "0592")
+
+
+def termin_zgloszenia(data_powstania: date, opis: str, *, kod_tytulu: str | None = None) -> tuple[date, str]:
     """Termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia, z przesunięciem z soboty
     albo dnia wolnego na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.).
+
+    Mały ZUS Plus, który zaczął się w styczniu, ma termin późniejszy z dwóch: koniec stycznia albo 7 dni od powstania
+    obowiązku (art. 36 ust. 4b u.s.u.s.: gdy koniec miesiąca jest bliżej niż 7 dni, zgłoszenie idzie w 7 dni). Podaje się
+    `kod_tytulu`, żeby reguła dotyczyła tylko tych kodów; bez niego liczy się zwykłe 7 dni.
 
     Zwraca parę `(data, opis)`, gotową dla `terminarz.najblizsze(terminy_jednorazowe_nieprzesuwane=...)`: data
     jest już dniem roboczym. Opis podaje wołający, bo tu wiadomo tylko, jaki to termin, a nie kogo dotyczy w skrzynce.
     """
-    return przesun_na_dzien_roboczy(data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE)), opis
+    termin = data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE)
+    if (
+        kod_tytulu is not None
+        and kod_tytulu.replace(" ", "")[:4] in KODY_MALY_ZUS_PLUS_ZGLOSZENIE
+        and data_powstania.month == 1
+    ):
+        termin = max(date(data_powstania.year, 1, 31), termin)
+    return przesun_na_dzien_roboczy(termin), opis
 
 
 def termin_wyrejestrowania(ostatni_dzien_tytulu: date, opis: str) -> tuple[date, str]:

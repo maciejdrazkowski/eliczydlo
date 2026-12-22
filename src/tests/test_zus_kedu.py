@@ -1256,6 +1256,25 @@ def test_zwua_pracownika_odmawia_bo_blok_v_nie_jest_wypelniany():
     assert blad.value.kod == "zus.zgloszenie_brak_bloku_v"
 
 
+@pytest.mark.parametrize(
+    ("powstanie", "kod", "oczekiwany"),
+    [
+        # Mały ZUS Plus od 3.01.2028 (poniedziałek): 3.01 + 7 dni = 10.01 jest wcześniej niż koniec stycznia, więc 31.01.2028.
+        (date(2028, 1, 3), "059000", date(2028, 1, 31)),
+        # Od 26.01.2028 (środa): 26.01 + 7 dni = 2.02 jest później niż koniec stycznia, więc 2.02.2028.
+        (date(2028, 1, 26), "059200", date(2028, 2, 2)),
+        # Zwykły tytuł z tego samego startu: bez reguły stycznia, 3.01 + 7 dni = 10.01.2028.
+        (date(2028, 1, 3), "051000", date(2028, 1, 10)),
+        # Mały ZUS Plus od marca: 6.03 + 7 dni = 13.03.2028.
+        (date(2028, 3, 6), "059000", date(2028, 3, 13)),
+    ],
+)
+def test_termin_zua_maly_zus_plus_startujacego_w_styczniu(powstanie, kod, oczekiwany):
+    # Art. 36 ust. 4b u.s.u.s.: termin to późniejszy z dwóch: koniec stycznia albo 7 dni od powstania obowiązku.
+    # Dni tygodnia liczone ręcznie (1.01.2028 to sobota), bez świąt w tych datach.
+    assert kedu.termin_zgloszenia(powstanie, "ZUA", kod_tytulu=kod) == (oczekiwany, "ZUA")
+
+
 def test_termin_wyrejestrowania_7_dni_od_ostatniego_dnia_tytulu():
     # 30.09.2027 + 7 dni = 7.10.2027, czwartek: termin liczy się od dnia ustania tytułu.
     assert date(2027, 10, 7).weekday() == 3

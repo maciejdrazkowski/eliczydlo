@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- ZUA Małego ZUS Plus (05 90, 05 92) z początkiem w stycznia ma termin późniejszy z dwóch: koniec stycznia albo 7 dni od powstania obowiązku (art. 36 ust. 4b u.s.u.s.), zamiast samych 7 dni.
 - Roczne rozliczenie składki zdrowotnej wspólnika z JDG w kwietniowej DRA nie odmawia: kod tytułu bierze się z okresów JDG właściciela, a nie z tytułu wspólnika (05 43) w miesiącu DRA.
 - Poprawione zgłoszenie ZUS nie jest blokowane przez odrzucony plik o tej samej nazwie: blokada nadpisania liczy tylko złożone zgłoszenia.
 - ZUA wspólnika bierze dobrowolne chorobowe z odpowiedzi obowiązującej od dnia początku okresu, tak jak składka DRA za ten miesiąc, a zmiana odpowiedzi w trakcie okresu nie rozjeżdża wniosku z DRA.
