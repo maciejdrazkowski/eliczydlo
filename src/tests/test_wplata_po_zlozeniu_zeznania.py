@@ -30,13 +30,14 @@ from eliczydlo.podatki import wplaty, zeznanie_plik
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 
 
 @pytest.fixture
 def conn(tmp_path):
     polaczenie: sqlite3.Connection = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
     zasiej_zbieg_tytulow(polaczenie)
     yield polaczenie
     polaczenie.close()
