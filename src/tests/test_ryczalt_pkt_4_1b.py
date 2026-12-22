@@ -219,3 +219,25 @@ def test_korekta_zmniejszajaca_sume_przywraca_nizsza_stawke_kolejnemu_wpisowi(ba
     )
     kolejny = _wpisz(conn, data=date(2026, 6, 1), kwota="50000", punkt="4", dowod="FV/b")
     assert kolejny.stawka_procent == "8.5"
+
+
+def test_korekta_pkt_4_ponizej_progu_schodzi_ze_stawki_8_5_procent(baza):
+    # Ręcznie: najem prywatny 2 000 zł (8,5 %), cały rok poniżej progu 100 000 zł. Korekta 500 zł nie
+    # przekracza progu, więc nie ma wyższej stawki do zdjęcia: cała korekta schodzi z 8,5 %.
+    # Podatek mniejszy o 500 zł × 8,5 % = 42,50 zł.
+    _cfg, conn = baza
+    wpis = _wpisz(conn, data=date(2026, 1, 10), kwota="2000", punkt="4", dowod="FV/a")
+    uslugi_ryczalt.skoryguj_przychod(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=wpis.id,
+        kwota=Decimal("500"),
+        numer_dowodu="FV/a-k",
+        data_uzyskania=date(2026, 1, 20),
+        data_wpisu=date(2026, 1, 20),
+        dzisiaj=DZISIAJ_2027,
+    )
+    wiersze = conn.execute(
+        "SELECT kwota, stawka_procent, korygowany_id FROM ryczalt_przychod WHERE korygowany_id IS NOT NULL"
+    ).fetchall()
+    assert [(Decimal(str(k)), s, i) for k, s, i in wiersze] == [(Decimal("-500"), "8.5", wpis.id)]
