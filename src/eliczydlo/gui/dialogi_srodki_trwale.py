@@ -36,6 +36,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -48,6 +50,7 @@ from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_procent
 from eliczydlo.gui import powloka
 from eliczydlo.gui.dialogi import OknoPotwierdzenia, PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
+from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import (
@@ -120,20 +123,26 @@ class PrzyjmijSrodekDialog(QDialog):
         self._metoda.addItem("degresywna (art. 22k ust. 1)", "degresywna")
         self._metoda.addItem("jednorazowa (art. 22k ust. 7)", "jednorazowa")
         self._kategoria = QComboBox()
+        # Pozycje z limitami mają ~90 znaków: szerokość listy idzie za stałą długością, nie za najdłuższym zdaniem.
+        self._kategoria.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._kategoria.setMinimumContentsLength(40)
         self._kategoria.addItem("nie dotyczy (nie samochód osobowy)", None)
         _dodaj_kategorie_samochodu(self._kategoria, z_nie_osobowym=True)
-        self._uzywany = QCheckBox("Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)")
-        self._uprawnienie = QCheckBox(
+        # Pola wyboru z długim napisem zawijają się w szerokości formularza (bez tego KŚT 110 rozpychał dialog do 1414 px).
+        self._uzywany = PoleWyboruZawijane("Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)")
+        self._uprawnienie = PoleWyboruZawijane(
             "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"
         )
-        self._niemieszkalny = QCheckBox(
+        self._niemieszkalny = PoleWyboruZawijane(
             "Budynek albo lokal (grupa 1 KŚT): potwierdzam, że nie jest mieszkalny (art. 22c pkt 2)"
         )
-        self._placowka = QCheckBox(
+        self._placowka = PoleWyboruZawijane(
             "KŚT 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki społecznej "
             "bez opieki medycznej (stawka 2,5 % podana wprost)"
         )
         self._faktura = QComboBox()
+        self._faktura.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._faktura.setMinimumContentsLength(40)
         self._faktura.addItem("— brak (środek bez faktury w programie) —", None)
         for id_faktury, opis in faktury_zakupu or []:
             self._faktura.addItem(opis, id_faktury)
@@ -165,9 +174,21 @@ class PrzyjmijSrodekDialog(QDialog):
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
 
+        # Pola w przewijaniu, przyciski zawsze na dole (wzór kreatora faktury): 900 x 700 px mieści się na ekranie
+        # 1180 x 820 px, a dłuższa treść przewija się w pionie.
+        wnetrze = QWidget()
+        wnetrze.setLayout(formularz)
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        # `Ignored` w pionie: wysokość treści nie ma ciągnąć za sobą wysokości dialogu.
+        przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        przewijanie.setWidget(wnetrze)
+
         uklad = QVBoxLayout(self)
-        uklad.addLayout(formularz)
+        uklad.addWidget(przewijanie)
         uklad.addWidget(przyciski)
+        self.resize(900, 700)
 
     def nazwa(self) -> str:
         return self._pole_nazwa.text().strip()
@@ -471,6 +492,9 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         self._pole_dokument.setPlaceholderText("np. Faktura sprzedaży nr 12/2026")
 
         self._wpis_faktury = QComboBox()
+        # Pozycje idą z bazy (opis faktury z dowodem i kwotą): szerokość listy nie rośnie za najdłuższym wpisem.
+        self._wpis_faktury.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self._wpis_faktury.setMinimumContentsLength(40)
         self._wpis_faktury.addItem("Sprzedaży nie ma jeszcze w KPiR (przychód wpisz niżej)", None)
         for wpis in wpisy_faktur:
             numer = wpis.dowod or "bez numeru"
