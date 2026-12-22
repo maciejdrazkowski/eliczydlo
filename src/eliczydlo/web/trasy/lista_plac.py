@@ -185,6 +185,7 @@ def lista_plac(request: Request, lista: str = Query("")) -> Response:
             "token_usun": operacje.nowy_token(),
             "token_pozycja_usun": operacje.nowy_token(),
             "token_pozycja_rodzaj": operacje.nowy_token(),
+            "token_pozycja_autorskie": operacje.nowy_token(),
             "token_przekazanie_ppk": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
             "samochod_do_60kw": rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_PRYWATNY_DO_60KW, kon.teraz.date()),
@@ -564,6 +565,39 @@ def ustaw_rodzaj_pozycji(
     )
 
 
+@router.post(f"{EKRAN.sciezka}/pozycja-autorskie")
+def ustaw_autorskie_pozycji(
+    request: Request,
+    token_operacji: str = Form(""),
+    pozycja_id: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        pid = _id(pozycja_id, "pozycja listy płac")
+        uzupelnij({"brutto z praw autorskich": kwota})
+        polecenia.ustaw_autorskie_pozycji_listy_plac(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: brutto z praw autorskich pozycji listy płac nr {pid}"),
+            pozycja_id=pid,
+            kwota_tekst=kwota,
+        )
+        return f"Wpisano brutto z praw autorskich pozycji listy płac nr {pid}: {kwota.strip()} zł."
+
+    # Wynik niesie kwotę, więc przeprowadzenie strony byłoby jego utratą: wynik zostaje przy formularzu (`skrot_danych`).
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="lista_plac_pozycja_autorskie",
+        tytul="Brutto z praw autorskich pozycji listy płac",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
 @router.post(f"{EKRAN.sciezka}/zaksieguj")
 def zaksieguj_liste(
     request: Request,
@@ -588,4 +622,5 @@ def zaksieguj_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
+        odmowa_zwalnia_token=True,
     )

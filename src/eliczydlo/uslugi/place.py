@@ -23,7 +23,7 @@ from pathlib import Path
 
 from typing import Callable, Literal
 
-from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -76,11 +76,11 @@ from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.terminarz.swieta import swieta_ustawowe
 from eliczydlo.uslugi.kpir import wymagaj_przed_zakonczeniem
 from eliczydlo.uslugi.wejscie import operacja
+from eliczydlo.zlozenia import model as zlozenia_model
 from eliczydlo.zus import kedu_platnika
 from eliczydlo.place import pfron as place_pfron
 from eliczydlo.place.pfron import WplataPfron as WplataPfron
 from eliczydlo.place import zfss as place_zfss
-from eliczydlo.place import ekwiwalent as place_ekwiwalent
 
 #: Kanał złożenia DRA w rejestrze `zlozenie` (ten sam, którego używa `uslugi.zus`).
 KANAL_DRA = "zus_dra"
@@ -2353,6 +2353,10 @@ def _minimum_przy_wymiarze(umowa: UmowaPlacowa, minimum: Decimal) -> Decimal:
     return (minimum * wymiar).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+#: Nazwa rodzaju umowy w komunikatach o należności: powołanie to nie zlecenie, więc komunikat je nazywa.
+_NAZWA_RODZAJU_NALEZNOSCI = {"umowa_zlecenia": "Zlecenie", "umowa_o_dzielo": "Dzieło", "powolanie": "Powołanie"}
+
+
 def _licz_pozycje(
     conn: sqlite3.Connection,
     *,
@@ -2510,7 +2514,7 @@ def _licz_pozycje(
     ograniczenie_roczne = _ograniczenie_roczne(data_wyplaty)
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
     ppk_uczestniczy, uwaga_ppk = _ppk_w_liscie(umowa, urodzenie=urodzenie, data_wyplaty=data_wyplaty)
-    # Zlecenie, dzieło i powołanie do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
+    # Zlecenie, dzieło i powołanie z kwotą należności do progu z rejestru (art. 30 ust. 1 pkt 5a) idą ryczałtem 12%, bez KUP
     # i bez pomniejszenia. Ryczałt nie łączy się z zasiłkiem ani z KUP twórcy w tej samej pozycji.
     # Zlecenie, dzieło albo powołanie nierezydenta idzie ryczałtem 20 % (art. 29 ust. 1 pkt 1), zamiast zaliczki jak dla
     # rezydenta. Ten sam wpis rezydencji czyta zestawienie IFT, więc lista i IFT nie rozjadą się.
@@ -2519,18 +2523,29 @@ def _licz_pozycje(
         conn,
         umowa_id=umowa.id,
         miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
-        brutto=brutto,
+        przychod=przychod,
+        gotowka=brutto,
     )
+    nazwa = _NAZWA_RODZAJU_NALEZNOSCI.get(umowa.rodzaj, "Umowa")
+    if not (ryczalt or nierezydent):
+        # Limit KUP członka zarządu (art. 22 ust. 2 pkt 2) dotyczy pozycji na skali. Ryczałt 12 % i 20 % nierezydenta
+        # nie ma KUP, więc przychód u innego płatnika go nie rusza.
+        _sprawdz_zarzad_u_innego_platnika(umowa)
     if (ryczalt or nierezydent) and zasilek_platnika:
+        stawka, podstawa = (
+            ("12 %", "art. 30 ust. 1 pkt 5a ustawy o PIT")
+            if ryczalt
+            else ("20 % nierezydenta", "art. 29 ust. 1 pkt 1 ustawy o PIT")
+        )
         raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej "
-            f"pozycji jest zasiłek płatnika {zasilek_platnika} zł. Zasiłek nie łączy się "
-            "z ryczałtem: program nie rozdzieli tej pozycji.",
+            f"{nazwa} z należnością {przychod} zł idzie ryczałtem {stawka}, a w tej samej pozycji jest zasiłek "
+            f"płatnika {zasilek_platnika} zł. Program nie rozlicza w jednej pozycji zasiłku płatnika i należności "
+            f"z ryczałtem {stawka} ({podstawa}), więc tę osobę za ten miesiąc trzeba rozliczyć poza programem.",
             kod="place.ryczalt",
         )
     if (ryczalt or nierezydent) and autorskie:
         raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, bez KUP. Udział z praw "
+            f"{nazwa} z należnością {przychod} zł idzie ryczałtem, bez KUP. Udział z praw "
             "autorskich nie łączy się z ryczałtem w tej samej pozycji.",
             kod="place.ryczalt",
         )
@@ -2554,7 +2569,7 @@ def _licz_pozycje(
         # Ryczałt nie łączy się z przychodem PPK w tej samej pozycji. Bez tej odmowy `wylicz` rzuciłoby
         # ValueError, którego lista nie łapie.
         raise NieprawidloweDaneError(
-            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej pozycji jest przychód PPK "
+            f"{nazwa} z należnością {przychod} zł idzie ryczałtem, a w tej samej pozycji jest przychód PPK "
             f"{przychod_ppk} zł. Ryczałt nie łączy się z PPK: program nie rozdzieli tej pozycji.",
             kod="place.ryczalt",
         )
@@ -2861,7 +2876,6 @@ def dodaj_pozycje_listy_plac(
         raise NieprawidloweDaneError(
             f"Nie ma umowy płacowej nr {umowa_id}.", kod="place.umowa"
         )
-    _sprawdz_zarzad_u_innego_platnika(umowa)
     _sprawdz_dzielo_na_rzecz_pracodawcy(umowa)
     zasilek_platnika = _zasilek_platnika_umowy(conn, umowa_id, lista.miesiac_naleznosci)
     zasilek_macierzynski = _zasilek_macierzynski_umowy(conn, umowa_id, lista.miesiac_naleznosci)
@@ -4513,6 +4527,23 @@ def usun_pozycje_listy_plac(
         )
 
 
+#: Wpis dziennika, którym polecenie `place lista pozycja-rodzaj` wpisało rodzaj umowy pozycji. Tylko taki wpis
+#: pozwala ten rodzaj poprawić; rodzaju z chwili naliczenia wpisu nie ma i nie zmienia się.
+OPERACJA_RODZAJ_POZYCJI = "pozycja_listy_plac_rodzaj_umowy"
+
+
+def _wpisano_poleceniem(conn: sqlite3.Connection, pozycja_id: int, operacja_wpisu: str) -> bool:
+    """Czy pozycja ma wpis dziennika z poleceniem `operacja_wpisu`. Wartość z naliczenia takiego wpisu nie ma, więc
+    ten wpis odróżnia wartość wpisaną ręcznie (do poprawy ze śladem) od wartości z naliczenia (bez zmiany)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE encja = 'pozycja_listy_plac' AND encja_id = ? AND operacja = ? LIMIT 1",
+            (pozycja_id, operacja_wpisu),
+        ).fetchone()
+        is not None
+    )
+
+
 def ustaw_rodzaj_pozycji_listy_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4521,10 +4552,11 @@ def ustaw_rodzaj_pozycji_listy_plac(
     pozycja_id: int,
     rodzaj: str,
 ) -> None:
-    """Wpisuje rodzaj umowy pozycji, której go brakuje: pozycja sprzed migracji 0343, po której zmieniono rodzaj na
-    karcie (dziennik to pokazuje, więc migracja go nie uzupełnia). Kwot nie rusza, także na zatwierdzonej liście:
-    deklaracje czytają rodzaj z pozycji. Pozycja z rodzajem to odmowa, bo kwoty liczono na tym, który jest zapisany.
-    Zapis idzie do dziennika z dawnym i nowym stanem."""
+    """Wpisuje albo poprawia rodzaj umowy pozycji bez rodzaju (sprzed migracji 0343 albo rodzaju zmienionego na karcie
+    po naliczeniu). Poprawka działa tylko na rodzaju wpisanym tą usugą (wpis dziennika), rodzaju z naliczenia nie
+    rusza. Kwot nie rusza, także na zatwierdzonej liście: deklaracje czytają rodzaj z pozycji. Umowa o pracy nie idzie
+    na pozycję z ryczałtem 12 % ani 20 %: ryczałt jest w PIT-8AR, etat w PIT-4R i PIT-11. Zapis idzie do dziennika
+    z dawnym i nowym rodzajem."""
     if rodzaj not in kartoteka.RODZAJE_UMOWY:
         raise NieprawidloweDaneError(
             f"Rodzaj „{rodzaj}” nie jest znany. Dopuszczalne: " + ", ".join(kartoteka.RODZAJE_UMOWY) + ".",
@@ -4532,34 +4564,115 @@ def ustaw_rodzaj_pozycji_listy_plac(
         )
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
-            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.rodzaj_umowy, u.rodzaj, l.status "
+            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.rodzaj_umowy, u.rodzaj, l.status, "
+            "p.ryczalt_zlecenia, p.podstawa_zaliczki "
             "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
             "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id WHERE p.id = ?",
             (pozycja_id,),
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
-        lista_id, umowa_id, obecny, rodzaj_karty, status = wiersz
-        if obecny is not None:
+        lista_id, umowa_id, obecny, rodzaj_karty, status, ryczalt, podstawa = wiersz
+        if obecny is not None and not _wpisano_poleceniem(conn, pozycja_id, OPERACJA_RODZAJ_POZYCJI):
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja_id} ma już rodzaj umowy „{obecny}” zapisany przy naliczeniu. Ten rodzaj "
                 "nie zmienia się poleceniem.",
                 kod="place.rodzaj",
             )
-        if lista_plac.ustaw_rodzaj_umowy(conn, pozycja_id, rodzaj) != 1:
+        if rodzaj == obecny:
+            raise NieprawidloweDaneError(f"Pozycja nr {pozycja_id} ma już rodzaj „{rodzaj}”.", kod="place.rodzaj")
+        if rodzaj == "umowa_o_prace" and (ryczalt or podstawa == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA):
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} idzie ryczałtem (zlecenie 12 % albo nierezydent 20 %), a umowa o pracy idzie "
+                "etatem: PIT-4R i PIT-11 zamiast PIT-8AR. Na tę pozycję wpisz rodzaj zlecenia, dzieła albo powołania.",
+                kod="place.rodzaj",
+            )
+        if lista_plac.ustaw_rodzaj_umowy(conn, pozycja_id, rodzaj, obecny) != 1:
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja_id} zmieniła się w trakcie zapisu rodzaju. Sprawdź ją i spróbuj ponownie.",
                 kod="place.rodzaj",
             )
         dziennik.zapisz(
             conn,
-            operacja="pozycja_listy_plac_rodzaj_umowy",
+            operacja=OPERACJA_RODZAJ_POZYCJI,
             encja="pozycja_listy_plac",
             encja_id=pozycja_id,
-            dane_przed={"rodzaj_umowy": None},
+            dane_przed={"rodzaj_umowy": obecny},
             dane_po={
                 "rodzaj_umowy": rodzaj,
                 "rodzaj_na_karcie": rodzaj_karty,
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+                "status_listy": status,
+            },
+        )
+
+
+#: Wpis dziennika, którym polecenie `place lista pozycja-autorskie` wpisało brutto z praw autorskich pozycji.
+OPERACJA_AUTORSKIE_POZYCJI = "pozycja_listy_plac_autorskie"
+
+
+def ustaw_autorskie_pozycji_listy_plac(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    kwota_tekst: str,
+) -> None:
+    """Wpisuje brutto z praw autorskich pozycji, która ma KUP z tego tytułu, a kwoty nie ma (pozycja sprzed migracji
+    0343: kolumna `autorskie` ma zero). Kwoty nie wylicza z KUP: KUP 50 % nie daje się odwrócić bez limitu roku,
+    więc kwotę bierze się z dokumentów. Kwota większa od brutto pozycji to odmowa. Poprawka działa tylko na kwocie
+    wpisaną tą usługą (wpis dziennika). Na zatwierdzonej liście zmienia się tylko ta kwota, kwoty wynagrodzenia zostają,
+    a P_34 bierze tę kwotę. Zapis idzie do dziennika ze starą i nową kwotą."""
+    kwota = _kwota_grosze(kwota_tekst, "Brutto z praw autorskich")
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.autorskie, p.kup_autorski, p.brutto, p.rodzaj_umowy, "
+            "l.status FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id WHERE p.id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
+        lista_id, umowa_id, obecny, kup_autorski, brutto, rodzaj, status = wiersz
+        if rodzaj == "umowa_o_dzielo":
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} to dzieło. Dzieło z przeniesieniem praw autorskich idzie do wiersza 9, "
+                "którego program nie wykazuje, więc wpisana kwota nie odblokuje PIT-11.",
+                kod="place.autorskie",
+            )
+        if Decimal(kup_autorski) == 0:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} nie ma KUP z praw autorskich, więc nie ma kwoty do wpisania.",
+                kod="place.autorskie",
+            )
+        if Decimal(obecny) != 0 and not _wpisano_poleceniem(conn, pozycja_id, OPERACJA_AUTORSKIE_POZYCJI):
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} ma brutto z praw autorskich {obecny} zapisane przy naliczeniu. Ta kwota "
+                "nie zmienia się poleceniem.",
+                kod="place.autorskie",
+            )
+        if kwota > Decimal(brutto):
+            raise NieprawidloweDaneError(
+                f"Brutto z praw autorskich ({kwota} zł) jest większe od brutto pozycji nr {pozycja_id} ({brutto} zł).",
+                kod="place.autorskie",
+            )
+        nowa = str(kwota.quantize(Decimal("0.01")))
+        if lista_plac.ustaw_autorskie(conn, pozycja_id, nowa, obecny) != 1:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} zmieniła się w trakcie zapisu. Sprawdź ją i spróbuj ponownie.",
+                kod="place.autorskie",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_AUTORSKIE_POZYCJI,
+            encja="pozycja_listy_plac",
+            encja_id=pozycja_id,
+            dane_przed={"autorskie": obecny},
+            dane_po={
+                "autorskie": nowa,
+                "kup_autorski": kup_autorski,
+                "brutto": brutto,
                 "lista_plac_id": lista_id,
                 "umowa_placowa_id": umowa_id,
                 "status_listy": status,
@@ -5238,10 +5351,21 @@ def _sprawdz_ryczalt_zlecen_przed_zatwierdzeniem(
                 conn,
                 umowa_id=umowa.id,
                 miesiac_naleznosci=lista.miesiac_naleznosci,
-                brutto=pozycja.brutto - pozycja.natura,
+                przychod=pozycja.brutto,
+                # `pozycja.brutto` to cały przychód z naturą, a z kwotą z umowy porównuje się go bez natury.
+                gotowka=pozycja.brutto - pozycja.natura,
             )
         if oczekiwany is None or oczekiwany == pozycja.ryczalt_zlecenia:
             continue
+        if oczekiwany and pozycja.zasilek_platnika:
+            # Dodanie pozycji z zasiłkiem i ryczałtem odmawia, więc „usuń i dodaj ponownie” prowadzi w koło.
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) ma zasiłek płatnika "
+                f"{pozycja.zasilek_platnika} zł, a umowa daje teraz ryczałt 12 %. Program nie rozlicza w jednej "
+                "pozycji zasiłku płatnika i należności z ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT), "
+                "więc tę osobę za ten miesiąc trzeba rozliczyć poza programem.",
+                kod="place.ryczalt",
+            )
         zapisane = "ryczałtem 12 %" if pozycja.ryczalt_zlecenia else "skalą"
         teraz = "skalą" if pozycja.ryczalt_zlecenia else "ryczałtem 12 %"
         raise NieprawidloweDaneError(
@@ -5310,8 +5434,9 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
     - przychód PPK z przekazania w miesiącu bez pozycji tej osoby na liście z wypłatą w tym miesiącu (`place.ppk`);
     - ekwiwalent sprzed poprawki bez miesięcznej podstawy na zatwierdzonej liście tej osoby (`place.ekwiwalent`);
     - pozycja bez rodzaju umowy (sprzed migracji 0343 albo rodzaj zmieniony na karcie po naliczeniu; program go
-      nie zgaduje) i dzieło z przeniesieniem praw autorskich, którego przychód idzie do wiersza 9 (art. 18 ustawy
-      o PIT), a program go nie wykazuje (`place.pit11`).
+      nie zgaduje), dzieło z prawami autorskimi, którego przychód idzie do wiersza 9 (art. 18 ustawy o PIT), a program
+      go nie wykazuje, i KUP z praw autorskich bez kwoty brutto z tych praw (pozycja sprzed migracji 0343, kolumna
+      `autorskie` ma zero; KUP nie daje się odwrócić na kwotę) (`place.pit11`).
     Miesiące PPK po `dzis` pomija: przekazanie jeszcze się nie odbyło."""
     blokady: dict[int, tuple[str, ZablokowanaPit11]] = {}
     granica = dzis.strftime("%Y-%m")
@@ -5345,17 +5470,24 @@ def _blokady_pit11(conn: sqlite3.Connection, rok: int, *, dzis: date) -> dict[in
         )
     bez_rodzaju: dict[int, list[place_pit11.PozycjaRoku]] = {}
     dziela: dict[int, list[place_pit11.PozycjaRoku]] = {}
+    bez_autorskich: dict[int, list[place_pit11.PozycjaRoku]] = {}
     for p in place_pit11.pozycje_zatwierdzone_roku(conn, rok):
         if p.rodzaj is None:
             bez_rodzaju.setdefault(p.ubezpieczony_id, []).append(p)
-        elif p.rodzaj == "umowa_o_dzielo" and p.autorskie:
+        elif p.rodzaj == "umowa_o_dzielo" and (p.autorskie or p.kup_autorski):
             dziela.setdefault(p.ubezpieczony_id, []).append(p)
+        elif p.kup_autorski and not p.autorskie:
+            bez_autorskich.setdefault(p.ubezpieczony_id, []).append(p)
     for pozycje in bez_rodzaju.values():
         _dodaj_blokade(
             blokady, _umowa_pit11(conn, pozycje[0].umowa_id), "place.pit11", _powod_bez_rodzaju(rok, pozycje)
         )
     for pozycje in dziela.values():
         _dodaj_blokade(blokady, _umowa_pit11(conn, pozycje[0].umowa_id), "place.pit11", _powod_dziela(rok, pozycje))
+    for pozycje in bez_autorskich.values():
+        _dodaj_blokade(
+            blokady, _umowa_pit11(conn, pozycje[0].umowa_id), "place.pit11", _powod_bez_autorskich(rok, pozycje)
+        )
     return blokady
 
 
@@ -5595,7 +5727,11 @@ def zatwierdz_liste_plac(
     for pozycja in pozycje:
         umowa_pozycji = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
         if umowa_pozycji is not None:
-            _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
+            if not (
+                pozycja.ryczalt_zlecenia
+                or pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_RYCZALT_NIEREZYDENTA
+            ):
+                _sprawdz_zarzad_u_innego_platnika(umowa_pozycji)
             _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
             _sprawdz_skladki_studenta(umowa_pozycji, pozycja)
     _sprawdz_inna_robocza_tej_osoby(conn, lista)
@@ -6292,19 +6428,14 @@ def zaplac_skladki_platnika(
             plik=plik,
             dekret_id=dekret_id,
         )
-        odwrocenie_id: int | None = None
-        zdjecie_nkup: str | None = None
-        try:
-            odwrocenie_id = _odwroc_nkup_po_wplacie(
-                cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
-            )
-            zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
-        except NieprawidloweDaneError as blad:
-            # Wpłata z banku zostaje z dekretem. Bez należności program nie wie, czy wpłata pokrywa całość,
-            # więc nkup nie odwraca ani nie zdejmuje. Inne odmowy nadal zatrzymują zapis, jak dotąd.
-            if blad.kod != "zus.dra_rca_ekwiwalent_sprzed_poprawki":
-                raise
-            nieliczalne = str(blad)
+        odwrocenie_id, uwaga_nkup = _odwroc_nkup_po_wplacie(
+            cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
+        )
+        zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
+        # Bez nkup do sprawdzenia należności nic od nich nie zależy. Ekwiwalent sprzed poprawki program i tak
+        # nazywa, bo DRA z nim nie powstanie i nikt nie wie, czy wpłata pokrywa całość.
+        if odwrocenie_id is None and uwaga_nkup is None and zdjecie_nkup is None:
+            nieliczalne = _ekwiwalent_blokuje_dra(cfg, conn, okres, data)
     komunikat = f"Wpłata {kwota} zł za DRA {okres} zapisana."
     if odwrocenie_id is not None:
         komunikat += (
@@ -6313,18 +6444,15 @@ def zaplac_skladki_platnika(
         )
     if zdjecie_nkup is not None:
         komunikat += f" {zdjecie_nkup}"
+    if uwaga_nkup is not None:
+        komunikat += f" {uwaga_nkup}"
     if nieliczalne is not None:
         komunikat += (
             f" Należności DRA za {okres} nie da się policzyć ({nieliczalne}), więc program nie wie, czy wpłata "
-            "pokrywa całość. "
+            "pokrywa całość."
         )
         if data > uslugi_zus.termin_dra(cfg, okres):
-            komunikat += f"Jeśli nkup za tę DRA był ujęty, odwróć go ręcznie w dniu wpłaty {data:%d.%m.%Y}."
-        else:
-            komunikat += (
-                "Nkup za tę DRA jest ujęty: jeśli wpłaty do terminu pokrywają całość, usuń go ręcznie "
-                "(art. 15 ust. 4h CIT)."
-            )
+            komunikat += _zdanie_o_nkup_bez_naleznych(conn, okres, data)
     return WynikWplatyPlatnika(wplata_id, None, komunikat)
 
 
@@ -6338,6 +6466,36 @@ PODSTAWA_ODWROCENIA_NKUP = (
 )
 
 
+def _ekwiwalent_blokuje_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, data: date) -> str | None:
+    """Treść odmowy DRA `okres`, gdy blokuje ją ekwiwalent sprzed poprawki bez podstawy; inaczej `None`. Służy
+    komunikatowi przy wpłacie bez nkup do sprawdzenia: inne braki w należnych niczego wtedy nie zmieniają, więc
+    należne liczy się tylko przy takim ekwiwalencie na zatwierdzonej liście tej DRA."""
+    if not lista_plac.ekwiwalenty_bez_podstawy(conn, [lista.id for lista in _listy_dra(conn, okres)]):
+        return None
+    try:
+        uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    except NieprawidloweDaneError as blad:
+        if blad.kod == "zus.dra_rca_ekwiwalent_sprzed_poprawki":
+            return str(blad)
+    return None
+
+
+def _zdanie_o_nkup_bez_naleznych(conn: sqlite3.Connection, okres: str, data: date) -> str:
+    """Zdanie dla wpłaty po terminie, gdy należnych nie da się policzyć: co z nkup tej DRA. Nkup już odwrócony dostaje
+    wskazanie korekty, a nie drugie odwrócenie. Bez ujętego nkup nie ma czego odwracać, więc zdania nie ma."""
+    korekta = conn.execute(
+        "SELECT o.roznica_id FROM odwrocenie_nkup AS o JOIN nkup_dra AS n ON n.roznica_id = o.nkup_roznica_id "
+        "WHERE n.dra_okres = ?",
+        (okres,),
+    ).fetchone()
+    if korekta is not None:
+        return f" Nkup za tę DRA jest już odwrócony korektą nr {korekta[0]}, nie dodawaj drugiej."
+    ujety = conn.execute("SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)).fetchone()[0]
+    if not ujety:
+        return ""
+    return f" Nkup za tę DRA jest ujęty i nieodwrócony: odwróć go ręcznie w dniu wpłaty {data:%d.%m.%Y}."
+
+
 def _odwroc_nkup_po_wplacie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6346,22 +6504,63 @@ def _odwroc_nkup_po_wplacie(
     okres: str,
     data: date,
     kwota: Decimal,
-) -> int | None:
+) -> tuple[int | None, str | None]:
     """Odwraca nkup DRA `okres` w dniu wpłaty, która domyka należne wpłacone po terminie.
     Wpłata jest już w `wplata` (ta sama transakcja), więc suma wpłat zawiera `kwota`.
-    Zwraca id odwrócenia albo `None`: nie ma nkup, wpłata nie domyka należnych albo
-    odwrócenie już jest."""
-    listy = _listy_dra(conn, okres)
-    if not listy:
-        return None
+    Zwraca `(id odwrócenia albo None, zdanie o nkup, którego nie da się sprawdzić, albo None)`.
+    Kolejność sprawdzeń jak w `_zdejmij_nkup_zaplaconego_w_terminie`: termin, nkup, należne, suma."""
     termin = uslugi_zus.termin_dra(cfg, okres)
     if data <= termin:
-        return None
+        return None, None
+    nkup = _nkup_dra_nieodwrocony(conn, okres)
+    if nkup is None:
+        return None, None
+    roznica_id, _ = nkup
+    try:
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+        return None, (
+            f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty po terminie, "
+            f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty pokrywają całość, odwróć go ręcznie w dniu wpłaty "
+            f"{data:%d.%m.%Y}."
+        )
     zaplacono = sum((w for w, _, _ in _wplaty_skladek(conn, okres)), Decimal("0"))
-    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
+        return None, None
+    listy = _listy_dra(conn, okres)
+    if not listy:
+        return None, None
+    return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy), None
+
+
+def _nkup_dra_nieodwrocony(conn: sqlite3.Connection, okres: str) -> tuple[int, int] | None:
+    """(id różnicy, id okresu obrotowego) nkup DRA `okres`, gdy go ujęto i jeszcze nie odwrócono.
+    `None`, gdy nkup nie ma albo jest już odwrócony. Obie funkcje wpłaty czytają nkup tak samo."""
+    nkup = conn.execute(
+        "SELECT r.id, r.okres_id FROM nkup_dra AS n "
+        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
+        (okres,),
+    ).fetchone()
+    if nkup is None:
         return None
-    return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy)
+    roznica_id, okres_id = int(nkup[0]), int(nkup[1])
+    if conn.execute(
+        "SELECT 1 FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
+    ).fetchone() is not None:
+        return None
+    return roznica_id, okres_id
+
+
+def _korekta_nkup_w_zamknietym_roku(rok: int, *, zamkniety: bool, cit8: bool) -> str:
+    """Co zrobić z korektą nkup, której program nie zdejmuje: złożony CIT-8 za rok albo zamknięty okres obrotowy."""
+    if cit8 and zamkniety:
+        return (
+            f"za {rok} rok złożono CIT-8 i okres obrotowy jest zamknięty, więc potrzebna jest korekta CIT-8 "
+            f"za {rok} i korekta dochodu poza programem."
+        )
+    if cit8:
+        return f"za {rok} rok złożono CIT-8, więc potrzebna jest korekta CIT-8 za {rok} poza programem."
+    return "okres obrotowy jest zamknięty, więc korektę trzeba ująć poza programem."
 
 
 def _zdejmij_nkup_zaplaconego_w_terminie(
@@ -6371,29 +6570,53 @@ def _zdejmij_nkup_zaplaconego_w_terminie(
     dopiero po terminie i tylko przy zerowej wpłacie do terminu (`_sprawdz_warunki_nkup_dra`),
     więc wpłata w terminie wpisana później czyni go błędnym: art. 15 ust. 4h CIT liczy składki
     w miesiącu należności, gdy są opłacone w terminie. Zdjęcie to usunięcie korekty z ewidencji
-    (`podatki.cit.usun_roznice`), jak przy błędnym wpisie. Gdy okres obrotowy nkup jest zamknięty,
-    korekta zostaje, a komunikat mówi, co zrobić poza programem. Zwraca zdanie do komunikatu albo
-    `None`, gdy nkup nie ma albo wpłaty w terminie nie domykają należnych."""
+    (`podatki.cit.usun_roznice`), jak przy błędnym wpisie. Gdy okres obrotowy nkup jest zamknięty albo za
+    jego rok złożono CIT-8, korekta zostaje, a komunikat mówi, co zrobić (korekta CIT-8, polecenie usunięcia).
+    Zwraca zdanie do komunikatu albo `None`, gdy nkup nie ma albo wpłaty w terminie nie domykają należnych."""
     termin = uslugi_zus.termin_dra(cfg, okres)
     if data > termin:
         return None
-    nkup = conn.execute(
-        "SELECT r.id, r.okres_id FROM nkup_dra AS n "
-        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
-        (okres,),
-    ).fetchone()
+    nkup = _nkup_dra_nieodwrocony(conn, okres)
     if nkup is None:
         return None
+    roznica_id, okres_id = nkup
+    okres_obrotowy = ksiegi_model.okres_po_id(conn, okres_id)
+    rok = okres_obrotowy.data_od.year
+    zamkniety = ksiegi_zamkniecie.pieczec(conn, okres_id) is not None
+    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
     # Należność liczy się dopiero przy ujętym nkup: bez niego nie ma czego zdejmować.
-    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    try:
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+        # Wpłata przechodzi bez względu na nkup: nie da się policzyć należnych, więc nie wiadomo, czy domyka.
+        # Zamknięty okres albo CIT-8 za rok wyklucza ręczne zdjęcie korekty, więc zdanie mówi o korekcie poza programem.
+        if zamkniety or cit8:
+            return (
+                f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty w terminie, "
+                f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty do terminu pokrywają całość, "
+                f"{_korekta_nkup_w_zamknietym_roku(rok, zamkniety=zamkniety, cit8=cit8)}"
+            )
+        return (
+            f"Nkup nr {roznica_id} za DRA {okres} nie został sprawdzony wobec tej wpłaty w terminie, "
+            f"bo nie da się policzyć należnych: {blad} Jeśli wpłaty do terminu pokrywają całość, usuń go ręcznie "
+            "(art. 15 ust. 4h CIT)."
+        )
     if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
         return None
-    roznica_id, okres_id = nkup
-    if conn.execute(
-        "SELECT 1 FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
-    ).fetchone() is not None:
-        return None
-    if ksiegi_zamkniecie.pieczec(conn, okres_id) is not None:
+    if zamkniety or cit8:
+        # Złożony CIT-8 za rok to zamknięcie: korekta jest już w zeznaniu, więc program jej nie zdejmuje.
+        if cit8 and not zamkniety:
+            return (
+                f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: składki zapłacono w terminie, a za {rok} rok "
+                f"złożono CIT-8, więc korekta weszła do zeznania. Potrzebna jest korekta CIT-8 za {rok} poza programem. "
+                f"Po jej złożeniu wpis usuwa polecenie `cit roznica usun --id {roznica_id}`."
+            )
+        if cit8:
+            return (
+                f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: składki zapłacono w terminie, a za {rok} rok "
+                "złożono CIT-8 i okres obrotowy jest zamknięty. Potrzebna jest korekta CIT-8 za "
+                f"{rok} i korekta dochodu poza programem; wpis zostaje, bo zamknięty okres go nie puszcza."
+            )
         return (
             f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: jego okres obrotowy jest zamknięty, "
             "a składki zapłacono w terminie. Korektę trzeba usunąć poza programem."
@@ -6856,15 +7079,45 @@ def ujmij_nkup_skladek_spolki(
     Różnica i wiązanie `nkup_dra` idą w JEDNEJ transakcji: błąd przy wiązaniu nie zostawia
     różnicy bez DRA, którą odwrócenie po wpłacie by nie znalazło. Zwraca id różnicy."""
     listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
-    kwota = _skladki_platnika_listy(conn, listy)
-    miesiac = listy[0].miesiac_naleznosci
-    _, ostatni = kartoteka.granice_miesiaca(miesiac)
+    return _ujmij_nkup_skladek(
+        cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
+    )
+
+
+def _okres_nkup_listy(conn: sqlite3.Connection, listy: list[ListaPlac]) -> tuple[ksiegi_model.OkresObrotowy, date]:
+    """Okres obrotowy, do którego trafia nkup za listy DRA, i dzień ujęcia: ostatni dzień miesiąca należności
+    (`PODSTAWA_NKUP_SKLADEK`). Brak okresu obejmującego ten dzień to odmowa, bo nkup nie ma gdzie wejść.
+    Zamknięty okres też: nie przyjmie różnicy (wyzwalacz z 0037 przerwałby zapis surowym błędem bazy)."""
+    _, ostatni = kartoteka.granice_miesiaca(listy[0].miesiac_naleznosci)
     okres_obrotowy = ksiegi_model.okres_dla_daty(conn, ostatni)
     if okres_obrotowy is None:
         raise NieprawidloweDaneError(
             f"Nie ma okresu obrotowego obejmującego {ostatni:%d.%m.%Y}: nkup nie ma gdzie wejść.",
             kod="place.nkup",
         )
+    if ksiegi_zamkniecie.pieczec(conn, okres_obrotowy.id) is not None:
+        raise NieprawidloweDaneError(
+            f"Okres obrotowy „{okres_obrotowy.nazwa}” jest zamknięty. Korektę za ten okres trzeba ująć poza programem.",
+            kod="place.nkup",
+        )
+    return okres_obrotowy, ostatni
+
+
+def _ujmij_nkup_skladek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    listy: list[ListaPlac],
+    termin: date,
+    nalezne: Decimal,
+) -> int:
+    """Różnica nkup i wiązanie `nkup_dra` w JEDNEJ transakcji. Wspólne dla automatu i przywrócenia po usunięciu
+    wpłaty w terminie. Warunki sprawdza wołający (`_sprawdz_warunki_nkup_dra`). Zwraca id różnicy."""
+    kwota = _skladki_platnika_listy(conn, listy)
+    miesiac = listy[0].miesiac_naleznosci
+    okres_obrotowy, ostatni = _okres_nkup_listy(conn, listy)
     opis = f"nkup: składki płatnika za {miesiac} (DRA {okres}) nieopłacone w terminie {termin:%d.%m.%Y}"
     with transakcja(conn):
         roznica_id = uslugi_cit.zapisz_roznice(
@@ -6882,6 +7135,62 @@ def ujmij_nkup_skladek_spolki(
         )
         _odwroc_nkup_w_dniu_domkniecia(cfg, conn, kontekst=kontekst, okres=okres, nalezne=nalezne)
     return roznica_id
+
+
+def przywroc_nkup_po_usunieciu_wplaty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wplata: podatki_wplaty.Wplata,
+    dzisiaj: date,
+) -> str | None:
+    """Przywraca nkup DRA, który zdjęła wpłata w terminie `wplata`, gdy po jej usunięciu składki nie są
+    opłacone w terminie (art. 15 ust. 4h CIT). Wołane w transakcji usunięcia wpłaty, po jej skasowaniu. Kwota
+    i okres jak przy pierwszym ujęciu: te same listy i ta sama data ujęcia. Gdy warunki nie są spełnione, nic się
+    nie zapisuje, a zdanie mówi, co zrobić. Okres obrotowy zamknięty: nkup nie wchodzi, a zdanie mówi o korekcie
+    poza programem. Złożony CIT-8 za rok przy otwartym okresie: nkup wchodzi, a zdanie mówi o korekcie CIT-8.
+    Zwraca zdanie do komunikatu albo `None`, gdy nie ma czego przywracać."""
+    if wplata.rodzaj != podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA or not ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        return None
+    okres = wplata.okres
+    termin = uslugi_zus.termin_dra(cfg, okres)
+    # Nkup ujmuje się dopiero po terminie, więc do terminu nie ma czego przywracać ani o czym mówić.
+    if wplata.data_wplaty > termin or dzisiaj <= termin:
+        return None
+    listy = _listy_dra(conn, okres)
+    if not listy:
+        return None
+    if conn.execute("SELECT COUNT(*) FROM nkup_dra WHERE dra_okres = ?", (okres,)).fetchone()[0]:
+        return None
+    try:
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, dzisiaj)
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+        return f"Nkup za DRA {okres} nie został ujęty: nie da się policzyć należnych ({blad})."
+    if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) >= nalezne:
+        return None
+    try:
+        listy, termin, nalezne = _sprawdz_warunki_nkup_dra(cfg, conn, okres=okres, dzisiaj=dzisiaj)
+        kwota = _skladki_platnika_listy(conn, listy)
+        okres_obrotowy, _ = _okres_nkup_listy(conn, listy)
+    except NieprawidloweDaneError as blad:
+        return f"Nkup za DRA {okres} nie został ujęty: {blad}"
+    rok = okres_obrotowy.data_od.year
+    cit8 = zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, str(rok))
+    try:
+        with transakcja(conn):
+            roznica_id = _ujmij_nkup_skladek(
+                cfg, conn, kontekst=kontekst, okres=okres, listy=listy, termin=termin, nalezne=nalezne
+            )
+    except NieprawidloweDaneError as blad:
+        return f"Nkup za DRA {okres} nie został ujęty: {blad}"
+    zdanie = (
+        f"Nkup nr {roznica_id} za DRA {okres} ujęty po usunięciu wpłaty #{wplata.id}: składki "
+        f"{formatuj_kwote(kwota)} zł nie są opłacone w terminie {termin:%d.%m.%Y}."
+    )
+    if cit8:
+        zdanie += f" Za {rok} złożono CIT-8, więc potrzebna jest korekta CIT-8 za {rok} poza programem."
+    return zdanie
 
 
 def dodaj_nkup_reczny(
@@ -7392,6 +7701,7 @@ def _informacja(
     bez_rodzaju: list[place_pit11.PozycjaRoku] = []
     bez_podzialu: list[place_pit11.PozycjaRoku] = []
     bez_wiersza_9: list[place_pit11.PozycjaRoku] = []
+    bez_autorskich: list[place_pit11.PozycjaRoku] = []
     autorski_przychod = Decimal(0)
     autorski_kup = Decimal(0)
     for p in pozycje:
@@ -7405,10 +7715,15 @@ def _informacja(
             # Wpis sprzed 0267, którego podziału nie wynika z kwot. Odmowa zbiorcza po pętli wymienia wszystkie.
             bez_podzialu.append(p)
             continue
-        if p.rodzaj == "umowa_o_dzielo" and p.autorskie:
+        if p.rodzaj == "umowa_o_dzielo" and (p.autorskie or p.kup_autorski):
             # Dzieło z przeniesieniem praw autorskich: przychód z art. 18 ustawy o PIT idzie do wiersza 9 schematu.
             # Program nie zna podziału zaliczki i KUP między wiersz 6 a wiersz 9, więc odmawia tej osoby, nie wpisuje do wiersza 6.
+            # KUP autorski bez brutto z tych praw (pozycja sprzed 0343) też wskazuje na prawa, więc odmowa idzie tą samą drogą.
             bez_wiersza_9.append(p)
+            continue
+        if p.kup_autorski and not p.autorskie:
+            # KUP 50 % bez brutto z praw autorskich: P_35 bez P_34 zaniżałby przychód, a kwoty nie wylicza się z KUP.
+            bez_autorskich.append(p)
             continue
         if sum((kwota for _, kwota in p.zasilki), Decimal(0)) != p.zasilek_platnika:
             raise NieprawidloweDaneError(
@@ -7480,6 +7795,15 @@ def _informacja(
             f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo dzieło z przeniesieniem praw autorskich idzie do "
             f"wiersza 9 (prawa z art. 18 ustawy o PIT), a program nie dzieli zaliczki ani KUP między wiersz 6 i wiersz 9: "
             f"{wykaz}. Program tego wiersza nie wykazuje, więc rozliczenie tej osoby trzeba przygotować ręcznie.",
+            kod="place.pit11",
+        )
+    if bez_autorskich:
+        wykaz = ", ".join(f"nr {p.pozycja_id} (lista za {p.miesiac_naleznosci})" for p in bez_autorskich)
+        polecenia = "; ".join(f"`place lista pozycja-autorskie --id {p.pozycja_id} --kwota K`" for p in bez_autorskich)
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo pozycje {wykaz} mają KUP z praw autorskich bez "
+            "kwoty brutto z tych praw (pozycje sprzed migracji 0343). Program nie wylicza jej z KUP. Wpisz kwotę z "
+            f"dokumentów: {polecenia}, a potem wystaw PIT-11 ponownie.",
             kod="place.pit11",
         )
     # Zwolniony zasiłek macierzyński odejmuje się od wiersza 12, w którym zasiłek jest przychodem.
@@ -7997,13 +8321,134 @@ def _ryczalt_nierezydenta_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[i
     return sumy
 
 
-def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> tuple[bytes, str]:
+def odczytaj_terminowosc_pit8ar(tekst: str | None) -> dict[int, bool]:
+    """Odpowiedzi użytkownika „wpłacono w terminie” z tekstu `MM:tak,MM:nie` (MM to miesiąc wypłaty, 1-12).
+    Pusty tekst to brak odpowiedzi; wtedy o terminowości decydują zapisane wpłaty."""
+    if tekst is None or not tekst.strip():
+        return {}
+    wynik: dict[int, bool] = {}
+    for czesc in tekst.split(","):
+        miesiac_tekst, _, odpowiedz = czesc.strip().partition(":")
+        miesiac_tekst = miesiac_tekst.strip()
+        odpowiedz = odpowiedz.strip().lower()
+        if not miesiac_tekst.isdigit() or not 1 <= int(miesiac_tekst) <= 12 or odpowiedz not in ("tak", "nie"):
+            raise NieprawidloweDaneError(
+                f"Odpowiedź „{czesc.strip()}” nie ma postaci MM:tak albo MM:nie, np. 03:tak,04:nie.",
+                kod="place.pit8ar_terminowosc",
+            )
+        miesiac = int(miesiac_tekst)
+        if miesiac in wynik:
+            raise NieprawidloweDaneError(
+                f"Miesiąc {miesiac:02d} podano w odpowiedziach o terminowości dwa razy.",
+                kod="place.pit8ar_terminowosc",
+            )
+        wynik[miesiac] = odpowiedz == "tak"
+    return wynik
+
+
+def _wynagrodzenie_za_miesiac(podatek_grosze: int, rok: int, miesiac: int) -> int:
+    """Wynagrodzenie płatnika (zł) za miesiąc wypłaty `miesiac`: stawka z rejestru obowiązująca pierwszego dnia tego
+    miesiąca razy pobrany podatek w groszach. Jedna funkcja dla progu terminowości i dla wiersza 37, żeby kwota
+    „do wpłaty w terminie” i wynagrodzenie nie rozjechały się."""
+    stawka = rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, miesiac, 1))
+    return _wynagrodzenie_platnika(Decimal(podatek_grosze) / 100, stawka)
+
+
+def _wplacono_pit8ar_w_terminie(
+    conn: sqlite3.Connection, rok: int, podatek_miesiecy: list[int], odpowiedzi: dict[int, bool]
+) -> list[bool]:
+    """Czy pobrany PIT-8AR za każdy miesiąc wypłat `rok` wpłacono do terminu (art. 28 § 1 Ordynacji podatkowej).
+
+    Źródłem jest zapisana wpłata zaliczki PIT-8AR za ten miesiąc, liczona do terminu z
+    `terminarz_model.termin_pit8ar_zlecen`. Płatnik wpłaca podatek pomniejszony o swoje wynagrodzenie, więc w terminie
+    trzeba wpłacić `podatek - wynagrodzenie`. Wpłata w pełnej kwocie, ale po terminie, daje „nie” bez odpowiedzi.
+    Wpłata, która razem nie pokrywa tej kwoty, bez odpowiedzi jest odmową: program nie wie, czy reszty nie zapisano,
+    i nie przyjmuje po cichu wynagrodzenia 0. Bez zapisanej wpłaty rozstrzyga odpowiedź użytkownika, a bez niej
+    odmowa. Odpowiedź sprzeczna z zapisaną wpłatą też jest odmową. Miesiąc bez pobranego podatku nie ma
+    wynagrodzenia i nie wymaga odpowiedzi."""
+    wynik: list[bool] = []
+    brak: list[str] = []
+    czesciowe: list[str] = []
+    for miesiac in range(1, 13):
+        podatek = podatek_miesiecy[miesiac - 1]
+        if podatek == 0:
+            wynik.append(False)
+            continue
+        okres = f"{rok:04d}-{miesiac:02d}"
+        odpowiedz = odpowiedzi.get(miesiac)
+        if okres in podatki_wplaty.okresy_z_wplata(
+            conn, rodzaje=(podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,), od=okres, do=okres
+        ):
+            termin = terminarz_model.termin_pit8ar_zlecen(okres).data
+            do_terminu = podatki_wplaty.suma_zaplacona_za_okresy_do(
+                conn,
+                rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+                rok=rok,
+                od_miesiaca=okres,
+                do_miesiaca=okres,
+                do_dnia=termin,
+            )
+            # Wszystkie wpłaty za miesiąc, także po terminie: odróżniają wpłatę pełną, ale spóźnioną (rozstrzygnięta)
+            # od wpłaty niepełnej (brakuje reszty, której program nie zna).
+            wszystkie = podatki_wplaty.suma_zaplacona_za_okresy_do(
+                conn,
+                rodzaj=podatki_wplaty.RODZAJ_ZALICZKA_PIT8AR,
+                rok=rok,
+                od_miesiaca=okres,
+                do_miesiaca=okres,
+            )
+            wymagane = podatek - _wynagrodzenie_za_miesiac(podatek, rok, miesiac) * 100
+            tak = do_terminu * 100 >= wymagane
+            if odpowiedz is not None and odpowiedz != tak:
+                zapis = (
+                    f"wpłynęła w całości do terminu {termin:%d.%m.%Y}"
+                    if tak
+                    else f"nie wpłynęła w całości do terminu {termin:%d.%m.%Y}"
+                )
+                raise NieprawidloweDaneError(
+                    f"Odpowiedź dla miesiąca {miesiac:02d} mówi „{'tak' if odpowiedz else 'nie'}”, a zapisana "
+                    f"wpłata PIT-8AR {zapis}. Program nie wybiera między nimi: popraw wpłatę albo odpowiedź.",
+                    kod="place.pit8ar_terminowosc",
+                )
+            if odpowiedz is None and wszystkie * 100 < wymagane:
+                czesciowe.append(
+                    f"{miesiac:02d} (zapisano {wszystkie:.2f} zł, do terminu potrzeba {Decimal(wymagane) / 100:.2f} zł)"
+                )
+            wynik.append(tak)
+        elif odpowiedz is None:
+            brak.append(f"{miesiac:02d}")
+            wynik.append(False)
+        else:
+            wynik.append(odpowiedz)
+    if brak:
+        raise NieprawidloweDaneError(
+            f"Za miesiące {', '.join(brak)} ({rok} r.) nie ma zapisanej wpłaty PIT-8AR, więc program nie wie, czy "
+            "wpłacono w terminie. Wynagrodzenie płatnika przysługuje tylko za terminową wpłatę (art. 28 § 1 "
+            "Ordynacji podatkowej). Podaj odpowiedź dla każdego z tych miesięcy: MM:tak (wpłacono w terminie) "
+            "albo MM:nie (po terminie), np. " + ",".join(f"{m}:tak" for m in brak) + " (CLI: --terminowo).",
+            kod="place.pit8ar_terminowosc",
+        )
+    if czesciowe:
+        raise NieprawidloweDaneError(
+            f"Za miesiące ({rok} r.): {'; '.join(czesciowe)}. Zapisana wpłata PIT-8AR nie pokrywa podatku "
+            "pomniejszonego o wynagrodzenie płatnika, a program nie wie, czy reszta wpłynęła w terminie, więc nie "
+            "przyjmuje wynagrodzenia 0. Dopisz brakującą wpłatę PIT-8AR, jeśli wpłynęła w terminie, albo podaj MM:nie "
+            "(po terminie) dla tych miesięcy (CLI: --terminowo).",
+            kod="place.pit8ar_terminowosc",
+        )
+    return wynik
+
+
+def zbuduj_pit8ar(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date, terminowosc: str | None = None
+) -> tuple[bytes, str]:
     """Plik PIT-8AR za `rok`: wiersze 1 i 6 z zatwierdzonych list, wiersze 14 i 17 z zapisanych odsetek i dywidend,
     pozostałe wiersze z wpisów.
 
     Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze podatek pobrany na zatwierdzonych listach z ryczałtem. Podatek
     pozostałych wierszy liczy się z stawki z rejestru reguł obowiązującej w miesiącu wypłaty: wiersze 14–16
-    zaokrąglają w górę do grosza, pozostałe do złotego. Wynagrodzenie płatnika liczy się z podatku miesiąca w groszach.
+    zaokrąglają w górę do grosza, pozostałe do złotego. Wynagrodzenie płatnika liczy się z podatku miesiąca w groszach,
+    tylko za miesiąc wpłacony w terminie (`terminowosc`, patrz `_wplacono_pit8ar_w_terminie`).
     Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok), nie ma żadnego
     wpisu ani listy za rok, wpis wiersza 6 i lista z ryczałtem za ten sam miesiąc się powtarzają, albo
     brakuje danych podmiotu lub kodu urzędu skarbowego."""
@@ -8050,12 +8495,12 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
         )
     for miesiac, zaliczka in nierezydenci.items():
         podatki[podatki_pit8ar.WIERSZ_NIEREZYDENTA][miesiac - 1] = int(zaliczka * 100)
+    podatek_miesiecy = [sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE) for m in range(12)]
+    w_terminie = _wplacono_pit8ar_w_terminie(
+        conn, rok, podatek_miesiecy, odczytaj_terminowosc_pit8ar(terminowosc)
+    )
     wynagrodzenia = [
-        _wynagrodzenie_platnika(
-            Decimal(sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE)) / 100,
-            rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, m + 1, 1)),
-        )
-        for m in range(12)
+        _wynagrodzenie_za_miesiac(podatek_miesiecy[m], rok, m + 1) if w_terminie[m] else 0 for m in range(12)
     ]
 
     platnik: pit4r.Platnik
@@ -8103,13 +8548,19 @@ class PlikPit8ar:
 
 
 def zapisz_pit8ar(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int, dzisiaj: date
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    dzisiaj: date,
+    terminowosc: str | None = None,
 ) -> PlikPit8ar:
     """XML PIT-8AR z `zbuduj_pit8ar` (XSD sprawdzony przed zapisem) w `biezace/<rok>/pit8ar/`.
 
     Nazwa zaczyna się od SHA-256 treści, jak przy PIT-4R. Odmowa `zbuduj_pit8ar` zostawia
     katalog nietknięty. Zapisany plik zostawia wpis `pit8ar_zapisany`."""
-    xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj)
+    xml, wydruk = zbuduj_pit8ar(cfg, conn, rok=rok, dzisiaj=dzisiaj, terminowosc=terminowosc)
     skrot = hashlib.sha256(xml).hexdigest()
     katalog = cfg.sciezka("biezace") / str(rok) / "pit8ar"
     sciezka = katalog / f"{skrot[:12]}-PIT-8AR_{rok}.xml"
@@ -8164,6 +8615,16 @@ def _powod_bez_rodzaju(rok: int, pozycje: list[place_pit11.PozycjaRoku]) -> str:
         f"PIT-11 za {rok} r. dla tej osoby nie powstaje: pozycje {wykaz} nie mają rodzaju umowy (sprzed migracji 0343 "
         "albo rodzaj zmieniono na karcie po naliczeniu). Program go nie zgaduje. Wpisz rodzaj: "
         f"{polecenia}, a potem wystaw PIT-11 ponownie."
+    )
+
+
+def _powod_bez_autorskich(rok: int, pozycje: list[place_pit11.PozycjaRoku]) -> str:
+    wykaz = ", ".join(f"nr {p.pozycja_id} (lista za {p.miesiac_naleznosci})" for p in pozycje)
+    polecenia = "; ".join(f"`place lista pozycja-autorskie --id {p.pozycja_id} --kwota K`" for p in pozycje)
+    return (
+        f"PIT-11 za {rok} r. dla tej osoby nie powstaje: pozycje {wykaz} mają KUP z praw autorskich, a kwoty brutto "
+        "z tych praw nie ma w programie (pozycje sprzed migracji 0343). Program nie wylicza jej z KUP. Wpisz kwotę "
+        f"z dokumentów: {polecenia}, a potem wystaw PIT-11 ponownie."
     )
 
 

@@ -84,6 +84,7 @@ def _zamowienie(stawka: str = "23") -> tuple[PozycjaFaktury, ...]:
 
 def _faktura_zal(zaliczka: DaneZaliczki, pozycje=None) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="ZAL/2026/1",
         data_wystawienia=date(2026, 3, 10),
         data_sprzedazy=zaliczka.data_otrzymania,
@@ -304,6 +305,8 @@ def test_zaliczka_z_art19a_5pkt4_odmawia_w_konstruktorze_faktury():
     zaliczka = DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
     with pytest.raises(ValueError, match="nie obsługuje znacznika art. 19a"):
         dataclasses.replace(_faktura_zal(zaliczka), usluga_art19a_5pkt4=True)
+    with pytest.raises(ValueError, match="nie obsługuje znacznika art. 19a ust. 3 i 4"):
+        dataclasses.replace(_faktura_zal(zaliczka), usluga_art19a_ust3_4=True)
 
 
 def test_zaliczka_z_usluga_okresowa_odmawia_w_konstruktorze_faktury():

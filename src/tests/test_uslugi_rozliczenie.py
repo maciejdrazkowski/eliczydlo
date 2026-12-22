@@ -24,7 +24,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.bledy import NieprawidloweDaneError, RozliczenieError
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
-from tests.conftest import kontekst_testowy, oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 
 OKRES = "2026-08"
 
@@ -119,17 +119,48 @@ def _dodaj_fakture_zakupu(
     )
     conn.commit()
 
+def zaksiegowana_faktura_zakupu(
+    conn: sqlite3.Connection, *, nr_ksef: str, data: str, netto: str = "1000.00", vat: str = "230.00"
+) -> int:
+    """Faktura zakupu z PRAWDZIWYM wpisem KPiR (`kpir_model.zaksieguj_fakture_zakupu`), nie samym powiązaniem.
+
+    Dokument wskazujący taką fakturę jest zapisem w księgach, więc dwa takie dokumenty to podwójny koszt.
+    `data` ma zapis RRRR-MM-DD, a miesiąc wpisu jest z niej."""
+    from decimal import Decimal
+
+    from eliczydlo.core import db
+    from eliczydlo.kpir import model as kpir_model
+
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+        ) VALUES (?, 'F/1', '1112223344', 'Dostawca', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml', 'ok')
+        """,
+        (nr_ksef, data, data, data, data, netto, vat, str(Decimal(netto) + Decimal(vat))),
+    )
+    conn.commit()
+    faktura_id = db.wymagany_lastrowid(cur)
+    kpir_model.zaksieguj_fakture_zakupu(conn, faktura_id, miesiac=data[:7], kolumna_kosztu="15")
+    return faktura_id
+
+
 def _dwa_zaksiegowane_dokumenty(
     conn: sqlite3.Connection, *, data: str | None
 ) -> tuple[int, int]:
     """Dwa dowody o jednym numerze od jednego kontrahenta, OBA już
-    zaksięgowane (`encja_typ` wypełnione).
+    zaksięgowane: każdy wskazuje fakturę z prawdziwym wpisem KPiR.
 
     Zaksięgowanie jest konieczne: dokument leżący bez wpisu jest osobną,
     nieobchodzalną blokadą (`dokument_niezaksiegowany`) i przykryłby
-    miękki sygnał duplikatu, o który w tych testach chodzi."""
+    miekki sygnał duplikatu, o który w tych testach chodzi."""
     identyfikatory: list[int] = []
     for i in (1, 2):
+        faktura_id = zaksiegowana_faktura_zakupu(
+            conn, nr_ksef=f"9999999999-2026050{i}-ABCDEF123456-D{i}", data=data or "2026-05-15"
+        )
         kursor = conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
@@ -138,7 +169,7 @@ def _dwa_zaksiegowane_dokumenty(
             VALUES ('faktura_zakupu', 'FZ/2026/0500', '3333333333', ?, ?, ?,
                     'recznie', 'faktura_zakupu', ?)
             """,
-            (data, f"hash-dup-{i}", f"dup{i}.pdf", i),
+            (data, f"hash-dup-{i}", f"dup{i}.pdf", faktura_id),
         )
         identyfikatory.append(int(kursor.lastrowid or 0))
     conn.commit()
@@ -636,6 +667,58 @@ def test_jdg_bez_pracodawcow_wymaga_jawnej_deklaracji_a_nie_zmyslonego_nip(conn)
     )
     braki_sprzeczne = rozliczenie._blokady_uzytkownika(sprzeczna, conn, date(2026, 8, 1))
     assert any("wykluczaj" in brak for brak in braki_sprzeczne)
+
+ODMOWA_PROFILU_2025_12 = "Żaden profil podatkowy nie obejmuje dnia 2025-12-01"
+
+
+def test_miesiac_bez_profilu_zatrzymuje_zamkniecie_wysylke_i_rok(conn):
+    """Odmowa `podatki.brak_profilu` blokuje to, co dotąd blokował wyjątek: zamknięcie miesiąca, wysyłkę JPK
+    i zamknięcie roku. Odmowa jest w treści błędu bramy, a nie w wyjątku wyrzuconym przez `stan_miesiaca`."""
+    oznacz_profil_vat(conn, obowiazuje_od=date(2026, 1, 1))
+    cfg = _cfg(data_rozpoczecia=date(2025, 6, 1))
+
+    with pytest.raises(RozliczenieError) as zamkniecie:
+        rozliczenie.waliduj_gotowosc_miesiaca(cfg, conn, "2025-12")
+    assert zamkniecie.value.kod == "rozliczenie.miesiac_niegotowy"
+    assert ODMOWA_PROFILU_2025_12 in str(zamkniecie.value)
+
+    with pytest.raises(RozliczenieError) as wysylka:
+        rozliczenie.waliduj_gotowosc_wysylki(cfg, conn, "2025-12")
+    assert wysylka.value.kod == "rozliczenie.wysylka_zablokowana"
+    assert ODMOWA_PROFILU_2025_12 in str(wysylka.value)
+
+    with pytest.raises(RozliczenieError) as rok:
+        rozliczenie.waliduj_gotowosc_roku(cfg, conn, 2025)
+    assert rok.value.kod == "rozliczenie.rok_niegotowy"
+
+
+def test_spolka_bez_profilu_nie_dostaje_blokady_profilu(conn):
+    """Spółka na księgach handlowych nie ma profilu JDG i go nie zakłada. Jej miesiąc bez profilu nie dostaje
+    odmowy `podatki.brak_profilu`, a urząd bierze się z configu, jak przy braku profilu w ogóle."""
+    spolka = Konfiguracja(
+        katalog_glowny=Path("."),
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Test", "nip": "1111111111", "forma_prawna": "sp_zoo"},
+            "dzialalnosc": {"data_rozpoczecia": date(2025, 6, 1)},
+            "jpk": {"kod_urzedu_skarbowego": "2213"},
+        },
+    )
+
+    assert rozliczenie._odmowa_profilu(spolka, conn, date(2025, 12, 1)) is None
+    assert rozliczenie._problemy_profilu(spolka, conn, "2025-12") == []
+
+
+def test_brak_kodu_urzedu_w_configu_nie_jest_odmowa_profilu(conn):
+    """Bez profilu i bez kodu urzędu w configu zgłasza to `_blokady_uzytkownika` jako brak `config.toml`.
+    Odmowa profilu tego nie przejmuje, więc `stan_miesiaca` nie wywraca się na `KonfiguracjaError`."""
+    cfg = _cfg(data_rozpoczecia=date(2025, 6, 1))
+
+    assert rozliczenie._odmowa_profilu(cfg, conn, date(2025, 12, 1)) is None
+    braki = rozliczenie._blokady_uzytkownika(cfg, conn, date(2025, 12, 1))
+    assert any("kod_urzedu_skarbowego" in brak for brak in braki)
+
 
 def test_platnosci_nigdy_nie_blokuja_zamkniecia(conn):
     """Decyzja kontraktu: wpłata podatku jest faktem gospodarczym,

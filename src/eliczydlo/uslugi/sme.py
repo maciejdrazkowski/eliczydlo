@@ -360,6 +360,11 @@ def _id_numeru(conn: sqlite3.Connection, numer_ex: str) -> int:
     return int(wiersz[0])
 
 
+def _dzis() -> date:
+    """Dzień, względem którego odmawia się dat z przyszłości. Osobna funkcja, żeby test ustawił dzień bez zmiany zegara."""
+    return date.today()
+
+
 def _sprawdz_uprzednie(data: date, *, nadanie: date) -> None:
     """Uprzednie powiadomienie (art. 113b ust. 2) jest przed nadaniem numeru (ust. 4) i nie z przyszłości."""
     if data > nadanie:
@@ -368,7 +373,7 @@ def _sprawdz_uprzednie(data: date, *, nadanie: date) -> None:
             "Powiadomienie składa się przed nadaniem numeru (art. 113b ust. 2 i 4 ustawy o VAT).",
             kod="sme.uprzednie_po_numerze",
         )
-    if data > date.today():
+    if data > _dzis():
         raise NieprawidloweDaneError(
             f"Nie odnotuje się powiadomienia z przyszłości: {data.strftime('%d.%m.%Y')} jest po dzisiejszym dniu. "
             "Podaj dzień, w którym powiadomienie złożono.",
@@ -552,7 +557,7 @@ def rezygnuj_zwolnienie(
     kody = sorted({k.strip().upper() for k in panstwa if k.strip()})
     if not kody:
         raise NieprawidloweDaneError("Podaj co najmniej jedno państwo, z którego rezygnujesz.")
-    if zlozono > date.today():
+    if zlozono > _dzis():
         raise NieprawidloweDaneError(
             f"Nie odnotuje się rezygnacji z przyszłości: {zlozono.strftime('%d.%m.%Y')} jest po dzisiejszym dniu. "
             "Podaj dzień, w którym rezygnacja została zgłoszona."
@@ -922,7 +927,7 @@ def dezaktywuj_numer_ex(conn: sqlite3.Connection, *, dzien: date, podstawa: str,
         raise NieprawidloweDaneError(
             "Podaj podstawę dezaktywacji, np. „art. 113b ust. 12 pkt 1”: trafi do dziennika.", kod="sme.podstawa"
         )
-    if dzien > date.today():
+    if dzien > _dzis():
         raise NieprawidloweDaneError(
             f"Nie odnotuje się dezaktywacji z przyszłości: {dzien.strftime('%d.%m.%Y')} jest po dzisiejszym dniu. "
             "Podaj dzień postanowienia."
@@ -1056,7 +1061,7 @@ def zapisz_zlozenie_informacji(
             f"Informację za {kwartal}. kwartał {rok} r. składa się po jego końcu ({koniec.strftime('%d.%m.%Y')}), "
             f"a podano {data_zlozenia.strftime('%d.%m.%Y')}."
         )
-    if data_zlozenia > date.today():
+    if data_zlozenia > _dzis():
         raise NieprawidloweDaneError(
             f"Nie odnotuje się złożenia z przyszłości: {data_zlozenia.strftime('%d.%m.%Y')} jest po dzisiejszym dniu. "
             "Podaj dzień, w którym informacja została złożona."

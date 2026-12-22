@@ -52,7 +52,12 @@ def _odpowiedz_nieuznana() -> httpx.Response:
 
 
 def test_wazny_numer_ma_nazwe_i_date():
-    wynik = vies.sprawdz("IE6388047V", nip_pytajacego=NIP_FIRMY, client=_klient(lambda r: _odpowiedz_wazna()))
+    def handler(request: httpx.Request) -> httpx.Response:
+        # Pełna ścieżka jest częścią kontraktu REST VIES; pod inną VIES odpowiada 404, a nie danymi.
+        assert request.url.path == "/taxation_customs/vies/rest-api/check-vat-number"
+        return _odpowiedz_wazna()
+
+    wynik = vies.sprawdz("IE6388047V", nip_pytajacego=NIP_FIRMY, client=_klient(handler))
 
     assert wynik.wazny is True
     assert wynik.kod_panstwa == "IE"
@@ -137,6 +142,52 @@ def test_blad_sieci_zwraca_wynik_z_bledem():
     wynik = vies.sprawdz("DE123456789", nip_pytajacego=NIP_FIRMY, client=_klient(handler))
     assert wynik.wazny is None
     assert "brak łączności" in (wynik.blad or "")
+
+
+def test_user_error_ms_unavailable_to_blad_uslugi_a_nie_brak_rejestracji():
+    """`valid: false` z `userError: MS_UNAVAILABLE` to awaria państwa członkowskiego, nie odmowa rejestracji.
+    Bez tej gałęzi program pokazałby kontrahenta jako niezarejestrowanego i zablokował stawkę 0 %."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "valid": False,
+                "userError": "MS_UNAVAILABLE",
+                "vatNumber": "123456789",
+                "requestIdentifier": "",
+                "requestDate": "2026-12-06T16:21:59.672Z",
+            },
+        )
+
+    wynik = vies.sprawdz("DE123456789", nip_pytajacego=NIP_FIRMY, client=_klient(handler))
+
+    assert wynik.wazny is None
+    assert "MS_UNAVAILABLE" in (wynik.blad or "")
+    assert "Ponów" in wynik.komunikat
+
+
+@pytest.mark.parametrize(
+    ("user_error", "valid", "oczekiwany"),
+    [(None, False, False), ("", True, True), ("VALID", True, True), ("INVALID", False, False)],
+)
+def test_user_error_z_wartoscia_rejestrowa_zostawia_wynik_valid(user_error, valid, oczekiwany):
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "valid": valid,
+                "userError": user_error,
+                "vatNumber": "123456789",
+                "requestIdentifier": "",
+                "requestDate": "2026-12-06T16:21:59.672Z",
+            },
+        )
+
+    wynik = vies.sprawdz("DE123456789", nip_pytajacego=NIP_FIRMY, client=_klient(handler))
+
+    assert wynik.wazny is oczekiwany
+    assert wynik.blad is None
 
 
 def test_awaria_sieci_w_komunikacie_każe_ponowić():

@@ -77,6 +77,26 @@ def test_usun_pit8ar_kasuje_reczny_wpis_w_bazie(klient, konto, csrf_sesji, ustaw
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
 
 
+@pokrywa_mutacje("usun_przychod_pit8ar")
+def test_usun_pit8ar_po_odmowie_poprawiony_wiersz_z_tym_samym_tokenem_kasuje_wpis(klient, konto, csrf_sesji, ustawienia):
+    """Pusty numer wiersza to odmowa przed usunięciem, więc ten sam token wykonuje poprawione usunięcie. Ponowne
+    wysłanie tych samych danych nie kasuje drugi raz i nie dopisuje drugiego wpisu dziennika."""
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="17", miesiac="3", kwota="126,32")
+    token = TOKEN + "usun-po-odmowie"
+
+    odmowa = _post(klient, csrf_sesji, "/pit8ar/usun", token=token, rok="2025", wiersz="", miesiac="3")
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(1,)]
+
+    poprawka = _post(klient, csrf_sesji, "/pit8ar/usun", token=token, rok="2025", wiersz="17", miesiac="3")
+    assert "Usunięto ręczny wpis PIT-8AR za 2025 r.: wiersz 17, miesiąc 3." in tekst_widoczny(poprawka.text), poprawka.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+
+    _post(klient, csrf_sesji, "/pit8ar/usun", token=token, rok="2025", wiersz="17", miesiac="3")
+    assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(0,)]
+    assert liczba_dziennika(ustawienia, "pit8ar_przychod_usuniecie") == 1
+
+
 @pokrywa_mutacje("wpisz_przychod_pit8ar")
 def test_wpis_pit8ar_po_zapisie_odswieza_widok(
     klient, konto, csrf_sesji, ustawienia
@@ -176,7 +196,7 @@ def test_zapis_pit8ar_po_koncu_roku_zostawia_plik_i_wpis_dziennika(
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
     _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
 
-    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", token=TOKEN + "z", rok="2025")
+    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", token=TOKEN + "z", rok="2025", terminowo="03:tak")
 
     assert odp.status_code == 200, odp.text
     assert "komunikat-blad" not in odp.text, odp.text
@@ -196,12 +216,12 @@ def test_powtorka_pobrania_pit8ar_z_tym_samym_tokenem_oddaje_plik_z_nowymi_kwota
     # Razem podatek 285 zł. Drugie pobranie tym samym tokenem ma oba miesiące, a nie stary plik.
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
     _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
-    pierwszy = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025")
+    pierwszy = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025", terminowo="03:tak,04:tak")
     _post(
         klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN_WPISU_KWIECIEN,
         rok="2025", wiersz="14", miesiac="4", kwota="500,00",
     )
-    drugi = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025")
+    drugi = _post(klient, csrf_sesji, "/pit8ar/pobierz", rok="2025", terminowo="03:tak,04:tak")
 
     assert pierwszy.status_code == 200, pierwszy.text
     assert drugi.status_code == 200, drugi.text
@@ -214,12 +234,36 @@ def test_powtorka_pobrania_pit8ar_z_tym_samym_tokenem_oddaje_plik_z_nowymi_kwota
 
 
 @pokrywa_mutacje("zapisz_pit8ar")
+def test_odmowa_zapisu_pit8ar_zwalnia_token_i_poprawka_przechodzi_tym_samym_tokenem(
+    klient, konto, csrf_sesji, ustawienia, monkeypatch
+):
+    # Wiersz 14, marzec 2025: 1 000,00 zł to 190 zł. Zapis bez odpowiedzi o terminowości to odmowa z miesiącem 03.
+    # Odmowa przychodzi przed zapisem, więc token się zwalnia: poprawiony formularz z tym samym tokenem zapisuje
+    # plik, a nie wraca stara odmowa.
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
+
+    odmowa = _post(klient, csrf_sesji, "/pit8ar/zapisz", rok="2025")
+
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert "Za miesiące 03 (2025 r.) nie ma zapisanej wpłaty PIT-8AR" in tekst_widoczny(odmowa.text), odmowa.text
+    assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 0
+
+    poprawka = _post(klient, csrf_sesji, "/pit8ar/zapisz", rok="2025", terminowo="03:tak")
+
+    assert "komunikat-blad" not in poprawka.text, poprawka.text
+    assert "Zapisano PIT-8AR za 2025 r." in tekst_widoczny(poprawka.text), poprawka.text
+    assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 1
+    assert len(list(ustawienia.cfg.sciezka("biezace").rglob("*PIT-8AR*.xml"))) == 1
+
+
+@pokrywa_mutacje("zapisz_pit8ar")
 def test_zapis_pit8ar_bez_przeladowania_daje_wydruk_bez_nowego_tokenu(klient, konto, csrf_sesji, ustawienia, monkeypatch):
     # Wydruk i SHA-256 są tylko w tej odpowiedzi, więc widok się nie przeładowuje.
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
     _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
 
-    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", token=TOKEN + "z", rok="2025")
+    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", token=TOKEN + "z", rok="2025", terminowo="03:tak")
 
     assert odp.status_code == 200, odp.text
     assert "HX-Refresh" not in odp.headers

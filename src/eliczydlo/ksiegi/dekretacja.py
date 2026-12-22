@@ -155,8 +155,9 @@ class SchematDekretu:
 
 
 #: Konta wzięte wprost z `plan_kont_wzorcowy.csv` — 200 (odbiorcy), 210
-#: (dostawcy), 221 (VAT należny), 222 (VAT naliczony), 130 (rachunek
-#: bieżący), 700 (przychody ze sprzedaży usług), 220 (rozrachunki publicznoprawne),
+#: (dostawcy), 220 (rozrachunki publicznoprawne: podatek państwa konsumenta),
+#: 221 (VAT należny), 222 (VAT naliczony), 130 (rachunek
+#: bieżący), 700 (przychody ze sprzedaży usług), 225 (rozrachunki z ZUS),
 #: 760 (pozostałe przychody operacyjne). Ich zmiana jest zmianą
 #: JEDNEJ litery w tym pliku i nie dotyka żadnej funkcji.
 #:
@@ -655,24 +656,6 @@ def pomocniczy_czynny(
     return None if wiersz is None else int(wiersz[0])
 
 
-def stornuj_pomocniczy(
-    conn: sqlite3.Connection,
-    *,
-    dekret_id: int,
-    data_zaksiegowania: date,
-    opis: str,
-) -> int:
-    """Storno czerwone dekretu pomocniczego faktury; zwraca id dekretu storna.
-
-    Dekret pomocniczy nie otwiera rozrachunku: wpłata zaliczki go nie ma, a rozliczenie
-    ROZ zdejmuje rozrachunek faktury swoim zapisem. Idzie tą samą drogą co pozostałe storna
-    (`stornuj_dekret`): rozliczenie ROZ jest zdejmowane, dopóki faktura stoi w księgach,
-    a po stornie jej dekretu zostaje, bo rozrachunek jest już domknięty."""
-    return stornuj_dekret(
-        conn, dekret_id=dekret_id, data_zaksiegowania=data_zaksiegowania, opis=opis
-    )
-
-
 def _zapis_konta(
     conn: sqlite3.Connection, dekret_id: int, konto_numer: str
 ) -> int | None:
@@ -828,7 +811,7 @@ def stornuj_dekret(
 
     Wszystko w jednej transakcji. Jedna droga dla polecenia `ksiegi dekret storno`
     (CLI, okno, strona przez `uslugi.ksiegi.stornuj_dekret`), dla `stornuj_dokument`
-    i dla `stornuj_pomocniczy`, więc klienty nie rozjeżdżają się w tym, co zostaje
+    i dla dekretów pomocniczych faktury, więc klienty nie rozjeżdżają się w tym, co zostaje
     w rozrachunkach. Obejmuje też dekrety bez `dokument_id`: wpłatę z wyciągu i
     listę płac.
 

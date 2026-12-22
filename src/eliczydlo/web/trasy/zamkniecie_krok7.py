@@ -153,7 +153,17 @@ def _odpowiedz_po_domknieciu(
     token_operacji: str,
     wykonaj: Callable[[], dict[str, str]],
 ) -> Response:
-    wynik, stan = operacje.jednorazowo(kon.ust, f"zamkniecie:{okres}", token_operacji, wykonaj)
+    # Skrót danych zostaje w kluczu w obu torach. W KPiR zamknięcie miesiąca jest nieodwracalne, ale cel jest we frazie
+    # potwierdzenia, a ponowne zamknięcie tego samego miesiąca odmawia usługa. W księgach handlowych domknięcie to
+    # odwracalny ślad w dzienniku, a powtórne z innymi danymi dopisuje kolejny. Inny okres ma osobną nazwę operacji.
+    wynik, stan = operacje.jednorazowo(
+        kon.ust,
+        f"zamkniecie:{okres}",
+        token_operacji,
+        wykonaj,
+        skrot_danych=request.state.skrot_danych,
+        odmowa_zwalnia_token=True,
+    )
     widok = {
         "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
         "blad": "blad" in wynik,

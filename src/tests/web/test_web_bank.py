@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from html.parser import HTMLParser
 from types import SimpleNamespace
 
 import pytest
@@ -201,12 +202,15 @@ def test_dopasowanie_z_pozycja_do_przejrzenia_zostaje_na_ekranie(klient, csrf_se
 @pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
 def test_dopasowanie_bez_pozycji_do_przejrzenia_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     _rachunek_pl0(baza_ksiegowa)
-    _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/4")
-    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/4 dziekuje")
+    faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/4")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/4 dziekuje")
     odp = klient.post("/bank/dopasuj", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
     assert odp.status_code == 200, odp.text
     assert "Dopasowano automatycznie: 1. Do ręcznego rozstrzygnięcia: 0." in tekst_strony(odp)
     assert odp.headers.get("HX-Refresh") == "true"
+    assert baza_ksiegowa.execute(
+        "SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()[0] == faktura_id
 
 
 @pokrywa_mutacje("zatwierdz_dopasowanie")
@@ -505,6 +509,35 @@ def test_upload_csv_bez_rachunku_odmawia_i_nie_zostawia_kopii(klient, csrf_sesji
     assert _wyciagi(ustawienia) == []
 
 
+CSV_WYCIAG_DRUGI = (
+    "Data operacji;Data księgowania;Opis operacji;Kwota;Saldo po operacji;"
+    "Nazwa kontrahenta;Rachunek kontrahenta;Nr referencyjny\n"
+    "2026-09-02;2026-09-02;Zaplata FV/2026/2;1230,00;11230,00;"
+    "Kontrahent Sp. z o.o.;PL61109010140000071219812874;REF002\n"
+).encode("utf-8")
+
+
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow")
+def test_upload_csv_ten_sam_token_i_inny_wyciag_to_drugi_import(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Skrót danych wiąże wynik z plikiem: ten sam token z innym wyciągiem to kolejny import, a nie powtórka."""
+    _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, rachunek=RACHUNEK_WLASNY_CSV)
+    drugi = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG_DRUGI, rachunek=RACHUNEK_WLASNY_CSV)
+    assert drugi.status_code == 200, drugi.text
+    assert "zaimportowane 1" in drugi.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == 2
+    assert [k.name for k in _wyciagi(ustawienia)] == ["wyciag.csv", "wyciag_2.csv"]
+
+
+@pokrywa_mutacje("importuj_csv_wyciagu_z_bajtow")
+def test_upload_csv_ten_sam_token_i_ten_sam_plik_to_powtorka(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    pierwszy = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, rachunek=RACHUNEK_WLASNY_CSV)
+    assert "zaimportowane 1" in pierwszy.text
+    powtorka = _wgraj_csv(klient, csrf_sesji, CSV_WYCIAG, rachunek=RACHUNEK_WLASNY_CSV)
+    assert "nie został wykonany drugi raz" in powtorka.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM wyciag_pozycja").fetchone()[0] == 1
+    assert [k.name for k in _wyciagi(ustawienia)] == ["wyciag.csv"]
+
+
 @pokrywa_mutacje("importuj_mt940_z_bajtow", "importuj_mt940_wyciagu")
 def test_upload_mt940_importuje_pozycje_zapisuje_kopie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     tresc = FIXTURE_20.read_bytes()
@@ -707,9 +740,9 @@ def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, us
             (pozycja_id,),
         ).fetchone()
     ) == ("zatwierdzona", "podatek", "2026-11")
-    assert baza_ksiegowa.execute(
+    assert [tuple(r) for r in baza_ksiegowa.execute(
         "SELECT wplata_id FROM bank_propozycja_wplata WHERE pozycja_id = ?", (pozycja_id,)
-    ).fetchall() == [(wiersz[0].id,)]
+    ).fetchall()] == [(wiersz[0].id,)]
     # Ten sam token drugi raz: jeden skutek.
     powtorka = klient.post("/bank/propozycja-zatwierdz", data=dane)
     assert "nic nie zapisano drugi raz" in powtorka.text
@@ -1473,6 +1506,277 @@ def test_poprawka_roznicy_kursowej_na_stronie_zmienia_wiersz_i_kpir(klient, csrf
     assert baza_ksiegowa.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'roznica_kursowa_popraw_kwote_waluty'"
     ).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("cofnij_przypisanie")
+def test_cofniecie_przypisania_na_stronie_zdejmuje_fk_i_pisze_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: ręczne przypisanie płatności 1 230,00 zł do faktury sprzedaży, potem cofnięcie z sekcji
+    „Cofnięcie przypisania”. Skutek w bazie: pozycja nie wskazuje faktury, a dziennik ma wpis cofnięcia."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+    przypisanie = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": str(faktura_id),
+            "token_operacji": TOKEN + "p",
+        },
+    )
+    assert przypisanie.status_code == 200
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == faktura_id
+
+    odp = klient.post(
+        "/bank/cofnij-przypisanie",
+        data={"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "token_operacji": TOKEN + "c"},
+    )
+
+    assert odp.status_code == 200 and "przypisanie cofnięte" in odp.text
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+    operacje = [
+        w[0]
+        for w in baza_ksiegowa.execute(
+            "SELECT operacja FROM dziennik_zdarzen WHERE encja = 'wyciag_pozycja' AND encja_id = ? ORDER BY id",
+            (pozycja_id,),
+        )
+    ]
+    assert operacje[-1] == "dopasowanie_platnosci_cofniete"
+
+
+@pokrywa_mutacje("rozdziel_zaplate_zakupu")
+def test_rozdzial_zakupu_na_stronie_dzieli_wydatek_na_dwie_faktury(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: wydatek 1 230,00 zł z rachunku w PLN rozdzielony polem „Rozdział zapłaty zakupu” na FZ/K1 (1 000,00 zł)
+    i FZ/K2 (230,00 zł). Skutek w bazie: dwa przydziały w groszach, suma równa wydatkowi."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_1 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K1", numer="FZ/K1", nip=NIP_A, brutto="1000.00", vat="0.00")
+    faktura_2 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K2", numer="FZ/K2", nip=NIP_A, brutto="230.00", vat="0.00")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-1230.00"), opis="Przelew za dwie faktury")
+
+    odp = klient.post(
+        "/bank/rozdziel-zakupu",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja_id),
+            "przydzialy": f"{faktura_1}:1000,00; {faktura_2}:230,00",
+            "token_operacji": TOKEN + "r",
+        },
+    )
+
+    assert odp.status_code == 200 and "wydatek rozdzielony na 2 faktur zakupu" in odp.text
+    przydzialy = baza_ksiegowa.execute(
+        "SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup "
+        "WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
+        (pozycja_id,),
+    ).fetchall()
+    assert [tuple(w) for w in przydzialy] == [(faktura_1, 100000), (faktura_2, 23000)]
+
+
+@pokrywa_mutacje("cofnij_rozdzial_zakupu")
+def test_cofniecie_rozdzialu_zakupu_na_stronie_zdejmuje_przydzialy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: rozdział wydatku 1 230,00 zł (FZ/K1 1 000,00 zł, FZ/K2 230,00 zł), potem cofnięcie z sekcji
+    „Cofnięcie rozdziału zakupu”. Skutek w bazie: brak przydziałów, więc faktury wracają do nieopłaconych."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_1 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K1", numer="FZ/K1", nip=NIP_A, brutto="1000.00", vat="0.00")
+    faktura_2 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K2", numer="FZ/K2", nip=NIP_A, brutto="230.00", vat="0.00")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-1230.00"), opis="Przelew za dwie faktury")
+    rozdzial = klient.post(
+        "/bank/rozdziel-zakupu",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(pozycja_id),
+            "przydzialy": f"{faktura_1}:1000,00; {faktura_2}:230,00",
+            "token_operacji": TOKEN + "r",
+        },
+    )
+    assert rozdzial.status_code == 200
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 2
+
+    odp = klient.post(
+        "/bank/cofnij-rozdzial-zakupu",
+        data={"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "token_operacji": TOKEN + "c"},
+    )
+
+    assert odp.status_code == 200 and "rozdział zakupu cofnięty" in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+
+
+@pokrywa_mutacje("cofnij_brak_dopasowania")
+def test_cofniecie_brak_dopasowania_na_stronie_zdejmuje_wpis_i_pisze_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona: wpłata 1 230,00 zł płacąca FV/2026/1 oznaczona „brak dopasowania” (omyłkowo), potem cofnięcie z sekcji
+    „Cofnij „brak dopasowania””. Skutek w bazie: wiersz rozstrzygnięcia znika, a dziennik ma wpis cofnięcia."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/1")
+    bank_dopasowanie.oznacz_bez_dopasowania(baza_ksiegowa, pozycja_id)
+
+    odp = klient.post(
+        "/bank/cofnij-brak",
+        data={"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "token_operacji": TOKEN + "d"},
+    )
+
+    assert odp.status_code == 200 and "cofnięto" in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+    operacje = [
+        w[0]
+        for w in baza_ksiegowa.execute(
+            "SELECT operacja FROM dziennik_zdarzen WHERE encja = 'wyciag_pozycja' AND encja_id = ? ORDER BY id",
+            (pozycja_id,),
+        )
+    ]
+    assert operacje[-1] == "dopasowanie_platnosci_brak_cofniete"
+
+
+def _liczba_przydzialow_zakupu(baza, pozycja_id: int) -> int:
+    return baza.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0]
+
+
+@pokrywa_mutacje("cofnij_rozdzial_zakupu")
+def test_cofniecie_rozdzialu_odmowa_zwalnia_token_i_ponowne_cofniecie_dziala(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Odmowa cofnięcia wydatku bez rozdziału nic nie zapisuje, więc zwalnia token. Gdy rozdział powstaje inną
+    drogą, ten sam formularz z tym samym tokenem go cofa, a w bazie nie ma przydziałów. Zamknięty token oddałby
+    zapamiętaną odmowę zamiast wykonania."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_1 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K1", numer="FZ/K1", nip=NIP_A, brutto="1000.00", vat="0.00")
+    faktura_2 = _zakup(baza_ksiegowa, nr_ksef="KSEF-K2", numer="FZ/K2", nip=NIP_A, brutto="230.00", vat="0.00")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-1230.00"), opis="Przelew za dwie faktury")
+    formularz = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "token_operacji": TOKEN + "h"}
+
+    bez_rozdzialu = klient.post("/bank/cofnij-rozdzial-zakupu", data=formularz)
+
+    assert bez_rozdzialu.status_code == 200 and "nie jest rozdzielona" in bez_rozdzialu.text
+    bank_dopasowanie.rozdziel_zaplate_zakupu(
+        baza_ksiegowa,
+        pozycja_id,
+        przydzialy=[(faktura_1, Decimal("1000.00")), (faktura_2, Decimal("230.00"))],
+    )
+    assert _liczba_przydzialow_zakupu(baza_ksiegowa, pozycja_id) == 2
+
+    odp = klient.post("/bank/cofnij-rozdzial-zakupu", data=formularz)
+
+    assert odp.status_code == 200 and "rozdział zakupu cofnięty" in odp.text
+    assert _liczba_przydzialow_zakupu(baza_ksiegowa, pozycja_id) == 0
+
+
+@pokrywa_mutacje("cofnij_brak_dopasowania")
+def test_cofniecie_brak_odmowa_zwalnia_token_i_ponowne_cofniecie_dziala(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Ta sama zasada co przy cofnięciu rozdziału: odmowa bez rozstrzygnięcia zwalnia token, a rozstrzygnięcie
+    zapisane inną drogą cofa się tym samym formularzem."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/2", pozycje=(("23", "1000.00", "230.00"),))
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="Zaplata za FV/2026/2")
+    formularz = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "token_operacji": TOKEN + "b"}
+
+    bez_rozstrzygniecia = klient.post("/bank/cofnij-brak", data=formularz)
+
+    assert bez_rozstrzygniecia.status_code == 200 and "nie ma rozstrzygnięcia" in bez_rozstrzygniecia.text
+    bank_dopasowanie.oznacz_bez_dopasowania(baza_ksiegowa, pozycja_id)
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 1
+
+    odp = klient.post("/bank/cofnij-brak", data=formularz)
+
+    assert odp.status_code == 200 and "cofnięto" in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+
+
+class _PolaFormularza(HTMLParser):
+    """Pola `input` formularza o danym `action`, tak jak są wyrenderowane na stronie."""
+
+    def __init__(self, akcja: str) -> None:
+        super().__init__()
+        self._akcja = akcja
+        self._w_formularzu = False
+        self.pola: list[dict[str, str | None]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        atrybuty = dict(attrs)
+        if tag == "form":
+            self._w_formularzu = atrybuty.get("action") == self._akcja
+        elif tag == "input" and self._w_formularzu:
+            self.pola.append(atrybuty)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "form":
+            self._w_formularzu = False
+
+
+def _pole_mpp_rozdzialu(klient) -> tuple[str, set[str]]:
+    """Nazwa pola MPP i jego wartości z formularza „Rozdziel zapłatę” na stronie Bank."""
+    parser = _PolaFormularza("/bank/rozdziel-zakupu")
+    parser.feed(klient.get(f"/bank?okres={OKRES}").text)
+    radia = [p for p in parser.pola if p.get("type") == "radio"]
+    nazwy = {p.get("name") or "" for p in radia}
+    assert len(nazwy) == 1
+    return nazwy.pop(), {p.get("value") or "" for p in radia}
+
+
+def _przydzialy_zakupu(baza, pozycja_id: int) -> list[tuple[int, int, int | None]]:
+    return [
+        tuple(w)
+        for w in baza.execute(
+            "SELECT faktura_zakupu_id, kwota_grosze, zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup "
+            "WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
+            (pozycja_id,),
+        ).fetchall()
+    ]
+
+
+@pokrywa_mutacje("rozdziel_zaplate_zakupu")
+@pytest.mark.parametrize(("odpowiedz", "znacznik"), [("tak", 1), ("nie", 0)])
+def test_rozdzial_zakupu_mpp_pyta_w_formularzu_i_zapisuje_odpowiedz(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, tmp_path, odpowiedz, znacznik
+):
+    """Strona: faktura 24 600,00 zł z P_18A = 1 wymaga odpowiedzi o MPP. POST bez pola `mpp` to odmowa bez
+    przydziałów. Ten sam token z odpowiedzią z formularza zapisuje przydział: „tak” daje znacznik 1, „nie” daje 0.
+    Nazwę pola i wartości bierze test z wyrenderowanego formularza, więc zmiana w szablonie czerwieni test."""
+    from tests.test_bank_zaplata_mpp import _zakup as zakup_mpp
+
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura = zakup_mpp(baza_ksiegowa, tmp_path, numer="MPP-WEB", brutto="24600.00", vat="4600.00", p18a="1")
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-24600.00"), opis="Przelew za FV MPP-WEB", data_waluty="2027-01-05"
+    )
+    pole, wartosci = _pole_mpp_rozdzialu(klient)
+    assert wartosci == {"tak", "nie"}
+    formularz = {
+        "csrf": csrf_sesji,
+        "pozycja_id": str(pozycja_id),
+        "przydzialy": f"{faktura}:24600,00",
+        "token_operacji": TOKEN + "m",
+    }
+
+    bez_odpowiedzi = klient.post("/bank/rozdziel-zakupu", data=formularz)
+
+    assert "podlega MPP" in bez_odpowiedzi.text
+    assert _przydzialy_zakupu(baza_ksiegowa, pozycja_id) == []
+
+    z_odpowiedzia = klient.post("/bank/rozdziel-zakupu", data={**formularz, pole: odpowiedz})
+
+    assert z_odpowiedzia.status_code == 200 and "rozdzielony" in z_odpowiedzia.text
+    assert _przydzialy_zakupu(baza_ksiegowa, pozycja_id) == [(faktura, 2460000, znacznik)]
 
 
 def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):

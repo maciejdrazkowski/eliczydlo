@@ -90,9 +90,11 @@ def _netto_jpk(wiersz: WierszSprzedazy) -> Decimal:
 
 
 def _netto_pozycji(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
+    """Netto faktury w walucie z pozycji, ze znakiem wiersza. Korekta ma wiersze „przed” (`stan_przed`) i „po”, a
+    sumy faktury są różnicą „po minus przed” (jak w `faktury.model`), więc wiersz „przed” idzie na minus."""
     return sum(
-        (_dec(w[0]) for w in conn.execute(
-            "SELECT wartosc_netto FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (faktura_id,)
+        (-_dec(w[0]) if w[1] else _dec(w[0]) for w in conn.execute(
+            "SELECT wartosc_netto, stan_przed FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (faktura_id,)
         ).fetchall()),
         Decimal("0"),
     )
@@ -102,6 +104,7 @@ def _oss_w_kpir(f: _Faktura) -> Decimal:
     """Część netto faktury w procedurze OSS, w złotych jak w KPiR. Przy walucie obcej udział liczy się z netto
     w złotych po kursie PIT z faktury (`netto_pln_kpir`), bo tą kwotą KPiR księguje całość. Kurs VAT dotyczy
     tylko części z JPK."""
+    # Zero netto w walucie (korekta, w której różnica wynosi zero) nie ma udziału OSS do policzenia.
     if f.oss_netto == 0 or f.netto_waluty == 0:
         return Decimal("0")
     if f.waluta == "PLN":

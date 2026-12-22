@@ -111,6 +111,14 @@ class _Pozycja(QWidget):
             if widzet is not None:
                 uklad.addWidget(widzet)
 
+    def ustaw(self, wartosci: dict[str, str]) -> None:
+        """Wpisuje wartości z odrzuconej próby; brak klucza znaczy pole puste."""
+        self._konto.setText(wartosci.get("konto", ""))
+        self._strona.setCurrentIndex(self._strona.findData(wartosci.get("strona", "")))
+        self._kwota.setText(wartosci.get("kwota", ""))
+        if self._opis is not None:
+            self._opis.setText(wartosci.get("opis", ""))
+
     def wartosci(self) -> dict[str, str]:
         dane = self._strona.currentData()
         wynik = {
@@ -198,6 +206,20 @@ class FormularzDekretu(QDialog):
         pozycja = _Pozycja(self._z_opisem)
         self._pozycje.append(pozycja)
         self._kontener_pozycji.addWidget(pozycja)
+
+    def ustaw_wartosci(self, naglowek: dict[str, str], pozycje: list[dict[str, str]]) -> None:
+        """Wpisuje wartości z odrzuconej próby, żeby poprawka nie wymagała pisania od nowa.
+        Program nie dopisuje nic sam: czego nie ma w słowniku, zostaje puste."""
+        for klucz, widzet in self._widzety.items():
+            wartosc = naglowek.get(klucz, "")
+            if isinstance(widzet, QComboBox):
+                widzet.setCurrentIndex(widzet.findData(wartosc))
+            elif isinstance(widzet, QLineEdit):
+                widzet.setText(wartosc)
+        while len(self._pozycje) < len(pozycje):
+            self._dodaj_pozycje()
+        for numer, pozycja in enumerate(self._pozycje):
+            pozycja.ustaw(pozycje[numer] if numer < len(pozycje) else {})
 
     def wartosci(self) -> tuple[dict[str, str], list[dict[str, str]]]:
         """Pola nagłówka (klucz → tekst) i pozycje niepuste, w kolejności wpisania."""

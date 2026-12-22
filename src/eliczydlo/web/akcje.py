@@ -109,7 +109,8 @@ def uruchom(
     odswiez: str = "",
     odswiez_sam: bool = False,
     odmowa_zwalnia_token: bool = False,
-    skrot_danych: bool = False,
+    skrot_danych: bool = True,
+    pobierz: str = "",
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
@@ -119,13 +120,16 @@ def uruchom(
     Trasa włącza je wtedy, gdy wynik jest samym potwierdzeniem: z kwotą, plikiem, skrótem albo ostrzeżeniem
     przeładowanie zgubiłoby wynik, który istnieje tylko w tej odpowiedzi. Bez przeładowania formularz zostaje z tym
     samym tokenem, a inne dane z tym tokenem to nowy zapis (`skrot_danych`).
-    `skrot_danych` (trasa lokalna, bez skutku na zewnątrz) wiąże wynik z danymi formularza: ten sam formularz
+    `skrot_danych` (domyślnie włączony) wiąże wynik z danymi formularza: ten sam formularz
     z tymi samymi danymi to powtórka, a inne dane z tym tokenem to nowy zapis (`operacje.jednorazowo`).
+    `False` podaje tylko trasa ze skutkiem na zewnątrz albo nieodwracalnym: tam zmienione dane nie mogą
+    uruchomić operacji drugi raz z tego samego formularza.
     `odmowa_zwalnia_token` tylko dla tras, których odmowy padają przed pierwszym zapisem (patrz
     `operacje.jednorazowo`): poprawiony formularz z tym samym tokenem wtedy wykonuje się bez przeładowania,
     a nie wraca stara odmowa. Przy `w_toku` (operacja jeszcze trwa albo się przerwała)
     formularz zostaje przy tokenie, więc ponowne kliknięcie trafia w tę samą rezerwację i nie wykonuje operacji
-    drugi raz."""
+    drugi raz. `pobierz` (adres pliku, który operacja zapisała) daje pod wynikiem link „Pobierz plik”;
+    pusty znaczy brak linku."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -149,6 +153,7 @@ def uruchom(
             "blad": wynik.get("blad", ""),
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
+            "pobierz": pobierz,
         },
         status_code=409 if stan == "w_toku" else 200,
     )

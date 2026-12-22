@@ -65,4 +65,24 @@ def test_odrzucone_potwierdzenie_nie_emituje_sygnalu(qtbot, monkeypatch):
 def test_przycisk_korekty_jest_na_pasku(qtbot):
     ekran = _ekran(qtbot)
     assert ekran._przycisk_korekta_vat.text().startswith("Korekta VAT po utracie zwolnienia")
+    assert "zmniejszy koszty roku, do którego należy ten miesiąc" in ekran._przycisk_korekta_vat.toolTip()
     assert ekran._przycisk_korekta_vat.isEnabled() is True
+
+
+def test_pytanie_przed_zapisem_mowi_ten_sam_sens_co_etykieta(qtbot, monkeypatch):
+    """Pytanie przed zapisem nie wiąże korekty z rokiem w widoku: wpis idzie do miesiąca po utracie, a jego rok
+    może być następny (grudzień → styczeń). Ten sam sens co podpowiedź przycisku i etykieta na stronie."""
+    ekran = _ekran(qtbot)
+    pytania: list[str] = []
+
+    def pytanie(_rodzic, _tytul, tekst, *_a, **_k):
+        pytania.append(tekst)
+        return ekran_modul.QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(ekran_modul.QMessageBox, "question", pytanie)
+
+    ekran._zadaj_korekte_vat()
+
+    assert len(pytania) == 1
+    assert "zmniejszy koszty roku, do którego należy ten miesiąc" in pytania[0]
+    assert "za rok 2026" not in pytania[0]

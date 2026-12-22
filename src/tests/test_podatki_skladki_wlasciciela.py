@@ -42,21 +42,27 @@ PESEL = "90010100016"
 def _baza(tmp_path: Path, rok: int = 2026, podstawa: str = "5652.00", *, koniec: date | None = None):
     """Baza z pełnym ZUS właściciela od 1 stycznia `rok`: 05 10 00, domyślnie podstawa 5 652,00 zł.
     `koniec` zamyka okres kartoteki tym dniem (działalność zakończona)."""
+    return _baza_z_okresami(tmp_path, ((date(rok, 1, 1), koniec, podstawa),))
+
+
+def _baza_z_okresami(tmp_path: Path, okresy):
+    """Baza z pełnym ZUS właściciela: jeden okres ubezpieczenia 05 10 00 na każdą pozycję `(od, do, podstawa)`."""
     conn = db.polacz(tmp_path / "test.db")
     db.migruj(conn)
     uid = ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL, rola="wlasciciel"
     )
-    ubezpieczenie.zapisz_okres(
-        conn,
-        ubezpieczony_id=uid,
-        kod_tytulu="05 10 00",
-        obowiazuje_od=date(rok, 1, 1),
-        obowiazuje_do=koniec,
-        podstawa_zdrowotnej="dochod",
-        zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
-        podstawa_deklarowana=podstawa,
-    )
+    for obowiazuje_od, obowiazuje_do, podstawa in okresy:
+        ubezpieczenie.zapisz_okres(
+            conn,
+            ubezpieczony_id=uid,
+            kod_tytulu="05 10 00",
+            obowiazuje_od=obowiazuje_od,
+            obowiazuje_do=obowiazuje_do,
+            podstawa_zdrowotnej="dochod",
+            zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+            podstawa_deklarowana=podstawa,
+        )
     return conn
 
 
@@ -95,6 +101,39 @@ def test_odlicza_wplacone_za_okresy_roku_a_grudzien_zaplacony_w_styczniu_nie_wch
     odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2026, miesiac_startowy="2026-01")
     conn.close()
     assert odliczenie == Decimal("19671.19")
+
+
+def test_wplata_za_grudzien_zaplacona_w_styczniu_wchodzi_do_odliczenia_roku_wplaty(tmp_path: Path):
+    """Składka za grudzień 2026 (1 788,29 zł) wpłacona 20.01.2027 wchodzi do odliczenia roku WPŁATY, czyli 2027.
+    Oczekiwane 1 788,29 zł to ta sama kwota za grudzień 2026, bo zapis jest za 2026, a 2026 ma stawki i podstawę z nagłówka.
+    `miesiac_startowy="2028-01"` wyłącza sprawdzanie miesięcy 2027: ich składki nie są w tym teście, a sprawdzenie
+    kompletności 2027 wymagałoby wpłat, których tu nie ma. Mutacja: filtr po roku okresu zamiast daty wpłaty zeruje wynik."""
+    conn = _baza(tmp_path)
+    for miesiac in range(1, 12):
+        _zaplac(conn, f"2026-{miesiac:02d}", SKLADKA_MIESIECZNA, date(2026, miesiac, 10))
+    _zaplac(conn, "2026-12", SKLADKA_MIESIECZNA, date(2027, 1, 20))
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2027, miesiac_startowy="2028-01")
+    conn.close()
+    assert odliczenie == Decimal("1788.29")
+
+
+def test_odliczenie_2027_to_dwanascie_wplat_2027_plus_grudzien_2026(tmp_path: Path):
+    """Odliczenie za 2027 liczy wpłaty DATĄ wpłaty w 2027: składka za grudzień 2026 zapłacona 20.01.2027
+    (1 788,29 zł) i dwanaście składek za 2027 po 1 904,66 zł (podstawa 6 019,80 zł wg testu danina 2027 w tym
+    samym module, 31,64 %). Ręcznie: 12 × 1 904,66 = 22 855,92 zł; 22 855,92 + 1 788,29 = 24 644,21 zł.
+    Mutacja: filtr po roku okresu zamiast daty wpłaty zostawia 22 855,92 zł i test pada."""
+    skladka_2027 = Decimal("1904.66")
+    # Grudzień 2026 należy do okresu 2026 (podstawa 5 652,00), więc jego składka to 1 788,29 zł jak w roku 2026.
+    conn = _baza_z_okresami(
+        tmp_path,
+        ((date(2026, 1, 1), date(2026, 12, 31), "5652.00"), (date(2027, 1, 1), None, "6019.80")),
+    )
+    _zaplac(conn, "2026-12", SKLADKA_MIESIECZNA, date(2027, 1, 20))
+    for miesiac in range(1, 13):
+        _zaplac(conn, f"2027-{miesiac:02d}", skladka_2027, date(2027, miesiac, 10))
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2027, miesiac_startowy="2027-01")
+    conn.close()
+    assert odliczenie == Decimal("24644.21")
 
 
 def test_po_zakonczeniu_dzialalnosci_nie_zada_wplat_za_kolejne_miesiace(tmp_path: Path):

@@ -8,6 +8,7 @@ atrapy, a sieci w testach nie ma (blokada gniazd z `conftest.py`).
 
 from __future__ import annotations
 
+import csv
 import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -25,6 +26,7 @@ from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksef as uslugi_ksef
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.worker import petla
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -76,6 +78,7 @@ def _biala_lista(request: httpx.Request) -> httpx.Response:
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -522,6 +525,22 @@ def test_odmowa_przypadku_wraca_409_i_nic_nie_zapisuje(klient, csrf_sesji, ustaw
 
 
 @pokrywa_mutacje("ustaw_srodowisko_offline")
+def test_srodowisko_offline_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Środowisko spoza test/prod to odmowa przed zapisem: poprawione środowisko tym samym tokenem zapisuje się."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    adres = f"/faktury-sprzedaz/{faktura_id}/srodowisko-offline"
+    token = "srodowisko-zwolnienie-0001"
+
+    klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "staging"})
+
+    poprawna = klient.post(adres, data={"csrf": csrf_sesji, "token_operacji": token, "srodowisko": "prod"})
+    assert poprawna.status_code == 200, poprawna.text
+    assert wiersze(baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [
+        ("prod",)
+    ]
+
+
+@pokrywa_mutacje("ustaw_srodowisko_offline")
 def test_srodowisko_offline_ze_strony_zapisuje_kolumne_i_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wiersz sprzed migracji 0277 nie ma środowiska: strona zapisuje je i dokłada wpis do dziennika."""
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
@@ -634,3 +653,147 @@ def test_srodowisko_offline_strona_odmawia_po_wyslaniu(klient, csrf_sesji, ustaw
     assert wiersze(
         baza_ksiegowa, "SELECT srodowisko_offline FROM faktura_sprzedazy WHERE id = ?", faktura_id
     ) == [("test",)]
+
+
+class _WynikOdrzucony(_WynikPrzyjety):
+    """Atrapa wyniku, w którym KSeF odrzuca fakturę przy wysyłce (`WynikWysylki.odrzucona`), bez numeru KSeF."""
+
+    nr_ksef = None
+    przyjeta = False
+    odrzucona = True
+    powod_odrzucenia = "Nieprawidłowy NIP nabywcy"
+
+
+_REJESTR_VAT = "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?"
+
+
+def _saldo_kpir(conn, faktura_id: int) -> Decimal:
+    """Suma kolumn 9 i 10 wszystkich wpisów KPiR tej faktury, z ujemnymi storno."""
+    saldo = Decimal("0")
+    zapytanie = (
+        "SELECT kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody "
+        "FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?"
+    )
+    for kol9, kol10 in conn.execute(zapytanie, (faktura_id,)).fetchall():
+        saldo += Decimal(str(kol9)) + Decimal(str(kol10))
+    return saldo
+
+
+def test_odrzucona_przy_dosylce_zdejmuje_ujecie_z_kpir_i_rejestru(baza_ksiegowa, ustawienia, monkeypatch):
+    """C082#3. Faktura offline (500,00 zł netto, zwolniona) jest w KPiR i w rejestrze VAT od wystawienia.
+    KSeF odrzuca ją przy dosyłce: w tej samej transakcji zdejmuje się ujęcie, czyli storno w KPiR i usunięcie
+    wiersza rejestru. Ręcznie: przychód 500,00 zł plus storno -500,00 zł daje saldo 0,00 zł, a rejestr traci wiersz."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
+    assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(1,)]
+    _podstaw_ksef(monkeypatch)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikOdrzucony())
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("odrzucona",)]
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("0")
+    assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(0,)]
+    # Eksport idzie za storno: w pliku KPiR roku wpisu suma kolumny 9 wynosi zero, a 500,00 zl znika.
+    (plik_kpir,) = [p for p in pozycje[0].eksport if p.name == "kpir-2026.csv"]
+    with plik_kpir.open(newline="", encoding="utf-8") as plik:
+        kol9 = [Decimal(w["kol9_wartosc_sprzedanych_towarow"]) for w in csv.DictReader(plik)
+                if w["kol9_wartosc_sprzedanych_towarow"]]
+    assert sum(kol9, Decimal("0")) == Decimal("0")
+
+
+def test_zamkniety_miesiac_kpir_nie_zatrzymuje_wysylki(baza_ksiegowa, ustawienia, monkeypatch):
+    """C082#3. Miesiąc KPiR faktury (08.2026) jest zamknięty. Wysyłka nie zależy od storna (art. 106nda ust. 2
+    ustawy o VAT: najpóźny następnego dnia roboczego), więc faktura idzie do KSeF i zostaje przyjęta. Bez poprawki
+    wynik był 'pominieta', a status 'offline', więc test jest czerwony."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute("INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir) VALUES ('2026-08', 'test')")
+    baza_ksiegowa.commit()
+    _podstaw_ksef(monkeypatch)
+    wysylki: list[int] = []
+
+    def wyslij_zliczajac(*args, **kwargs):
+        wysylki.append(1)
+        return _WynikPrzyjety()
+
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", wyslij_zliczajac)
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert wysylki == [1]
+    assert [p.dosylka.status for p in pozycje] == ["przyjeta"]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("przyjeta",)]
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
+
+
+def test_odrzucenie_przy_zamknietym_miesiacu_zostawia_ujecie_i_pozycje_w_skrzynce(
+    baza_ksiegowa, ustawienia, monkeypatch
+):
+    """C082#3. Miesiąc KPiR faktury (08.2026) jest zamknięty, a KSeF odrzuca fakturę przy dosyłce. Odrzucenie
+    zapisuje się (status 'odrzucona'), ale storno nie wchodzi do zamkniętego miesiąca: KPiR zostaje na 500,00 zł,
+    wiersz rejestru na miejscu. Powód idzie do wyniku i dziennika, a Skrzynka pokazuje pozycję wysokiej wagi.
+    Bez poprawki odmowa storna cofała odrzucenie, więc test jest czerwony."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute("INSERT INTO zamkniecie_miesiaca (okres, suma_kontrolna_kpir) VALUES ('2026-08', 'test')")
+    baza_ksiegowa.commit()
+    _podstaw_ksef(monkeypatch)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikOdrzucony())
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("odrzucona",)]
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
+    assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(1,)]
+    powod = pozycje[0].dosylka.storno_nieudane
+    assert powod is not None and "zamkniętym miesiącu" in powod
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?",
+        "faktura_storno_odrzuconej_nieudane",
+    ) == [(1,)]
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(baza_ksiegowa)] == [
+        f"odrzucona-w-ksiegach:{faktura_id}"
+    ]
+
+
+def test_wyslany_jpk_przy_dosylce_zostawia_ujecie_w_kpir_i_rejestrze(baza_ksiegowa, ustawienia, monkeypatch):
+    """A-1 JDG: faktura offline (500,00 zł netto, zwolniona) w okresie 08.2026, za który JPK_V7M jest już wysłany.
+    KSeF odrzuca ją przy dosyłce: odrzucenie zostaje, storno odmawia z okresem i statusem JPK, wpis KPiR na 500,00 zł
+    i wiersz rejestru zostają, a Skrzynka pokazuje pozycję. Bez poprawki storno zdejmowało ujęcie, więc test jest czerwony."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    (okres,) = wiersze(baza_ksiegowa, "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura_id)[0]
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone')",
+        (okres,),
+    )
+    baza_ksiegowa.commit()
+    _podstaw_ksef(monkeypatch)
+    monkeypatch.setattr(ksef_dosylka.ksef_wyslij, "wyslij_fakture", lambda *a, **k: _WynikOdrzucony())
+
+    pozycje = uslugi_ksef.dosylka_i_eksportuj(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst_testowy(), srodowisko="test"
+    )
+
+    assert [p.dosylka.status for p in pozycje] == ["odrzucona"]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("odrzucona",)]
+    powod = pozycje[0].dosylka.storno_nieudane
+    assert powod is not None and "JPK_V7M" in powod and okres in powod and "przetworzone" in powod
+    assert _saldo_kpir(baza_ksiegowa, faktura_id) == Decimal("500.00")
+    assert wiersze(baza_ksiegowa, _REJESTR_VAT, faktura_id) == [(1,)]
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?",
+        "faktura_storno_odrzuconej_nieudane",
+    ) == [(1,)]
+    assert [p.identyfikator for p in uslugi_skrzynka._pozycje_odrzuconych_w_ksiegach(baza_ksiegowa)] == [
+        f"odrzucona-w-ksiegach:{faktura_id}"
+    ]

@@ -90,8 +90,10 @@ wymaga **podwójnego potwierdzenia jednocześnie**:
   przelewu) w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
   dokładnie jednej takiej faktury.
 - **Zakup** (zapłata dostawcy, `kwota < 0`): numer faktury dostawcy LUB
-  jego NIP w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
-  dokładnie jednej takiej faktury.
+  numer KSeF faktury w opisie **ORAZ** kwota zgodna co do grosza z `brutto`
+  dokładnie jednej takiej faktury. Sam NIP dostawcy daje `niepewne`: abonament
+  płaci tę samą kwotę za każdą fakturę tego dostawcy. Faktury opłacone
+  gotówką (`zaplata_bez_rachunku`) i pominięte nie są kandydatami.
 
 Rachunek kontrahenta (IBAN) **nie jest** samodzielnym kryterium — obecny
 model danych nie przechowuje rachunku kontrahenta per fakturę (tylko
@@ -157,6 +159,38 @@ dopasowania" — rozstrzygnięcie nie jest do powtórzenia. Odmawia też pozycja
 `dopasowanie_platnosci_brak`) — to mutacja księgowa dokonana ręcznie, ma
 zostać ślad kto i kiedy.
 
+Rozdział jednej zapłaty zakupu na kilka faktur (`dopasowanie.rozdziel_zaplate_zakupu(conn, pozycja_id, *,
+przydzialy, zaplata_mpp=None)`, cofnięcie: `cofnij_rozdzial_zakupu`) zapisuje przydziały w
+`wyciag_pozycja_przypisanie_zakup` (migracja 0323). FK na pozycji zostaje NULL, więc pozycja nie wraca do
+automatu. Pozycja rozdzielona nie da się rozstrzygnąć ani przypisaniem, ani „brakiem dopasowania”: odmowa
+`bank.rozdzial_juz_rozdzielona`. Rozdział odmawia przed pierwszym zapisem, gdy:
+
+- suma przydziałów nie równa się wydatkowi (`bank.rozdzial_suma`);
+- przydział jest niedodatni albo ma ułamek grosza (`bank.rozdzial_kwota`);
+- rachunek nie jest w złotych (`bank.rozdzial_waluta_rachunku`) albo faktura nie jest w złotych
+  (`bank.rozdzial_waluta_faktury`); rachunek bez wpisu w kartotece
+  albo bez waluty dostaje podpowiedź, co uzupełnić, a nie domyślne PLN;
+- faktura ma brutto <= 0 (`bank.rozdzial_brutto_niedodatnie`);
+- faktura jest już opłacona albo przydział przekracza resztę brutto (`bank.faktura_juz_oplacona`,
+  `bank.nadplata_faktury`). Reszta odejmuje też przydziały rozdziału, gotówkę (`zaplata_bez_rachunku`) i ręczne zapłaty
+  kasowe (`vat_kasowy_zaplata_zakup`). Ta sama wpłata wpisana w obu ręcznych tabelach liczy się w reszcie dwa razy:
+  odczyt tego nie rozstrzyga, a blokady duplikatu przy zapisie jeszcze nie ma.
+
+`zaplata_mpp` to jedna odpowiedź na przelew. „Tak” zapisuje się przy każdej jego fakturze, także bez obowiązku MPP,
+bo przelew w MPP jest jeden. „Nie” zapisuje się tylko przy fakturach, które wymagają odpowiedzi: P_18A = 1 powyżej
+progu albo P_18A nieodczytany, gdy opis wyciągu nie niesie `/VAT/` z kwotą tej faktury. Każdy przydział zapisuje
+swój znacznik w `zaplata_mpp`. Brak odpowiedzi przy takiej fakturze odmawia `bank.mpp_brak_odpowiedzi`, tak jak przy pojedynczym przypisaniu,
+gdy P_18A = 1 powyżej progu albo gdy faktura w walucie obcej nie ma kursu, więc nie wiadomo, czy próg jest
+przekroczony. Przy P_18A nieodczytanym, a także przy P_18A = 0, brak odpowiedzi zapisuje NULL w `zaplata_mpp`
+i nie odmawia: program nie orzeka, że zapłata była zwykła. Okno (pytanie po odmowie), strona (pole tak/nie bez
+wartości domyślnej) i `bank rozdziel-zakupu --mpp tak|nie` przekazują odpowiedź do tej samej usługi.
+
+Gdy `/VAT/` w opisie równa się sumie VAT wszystkich faktur rozdziału, przelew jest w MPP bez pytania: każda faktura
+dostaje znacznik 1, także bez odpowiedzi (brak odpowiedzi tu nie odmawia). Odpowiedź „nie” odmawia kodem
+`bank.mpp_sprzeczne` przed zapisem, tak samo przy `bank rozdziel-zakupu` i przy zmianie znacznika przydziału
+(`ustaw_znacznik_mpp`). Brak `/VAT/`, nieznany VAT którejkolwiek faktury albo faktura w walucie bez kursu zostawiają
+zachowanie opisane wyżej.
+
 `_wiersze_nierozliczone()` (współdzielony SELECT opisany wyżej) wyklucza
 pozycje z wpisem w `wyciag_pozycja_bez_dopasowania` — dlatego ponowne
 `dopasuj_wszystkie()` NIGDY nie nadpisuje ręcznej decyzji „brak
@@ -182,8 +216,18 @@ po zapłatach w złotych (`bank.roznica_czesci_juz_zaplacone`), kwota z rachunku
 ponad to, co zostało z faktury (`bank.roznica_kwota_waluty_poza_zakresem`), faktura bez
 kursu w bazie, rachunek bez waluty w kartotece, rachunek w innej walucie niż faktura,
 zapłata w walucie faktury niepokrywająca całej faktury, przypisanie kolejnej zapłaty, gdy inna pozycja tej faktury nie ma wiersza różnicy (`bank.roznica_inna_pozycja_bez_wiersza`; automat zapisuje taką parę bez wiersza). Faktura w złotych nie ma
-różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic: para
-dopasowana automatycznie nie dostaje wpisu, bo automat go nie liczy. Przy KPiR i fakturze spoza PLN automat nie zapisuje takiej pary jako pewnej: odsyła ją do rozstrzygnięcia z kursem (`bank rozstrzygnij --kurs`). Par zapisanych przed tą zmianą uzupełnia się poleceniem `bank roznica-kursowa uzupelnij --pozycja ID` (`--kurs` albo `--kwota-waluty`), raz; powtórka odmawia, bo różnica już jest w KPiR.
+różnicy: przypisuje się jak dawniej, a kwota w walucie faktury przy niej jest odmową. Automat (`dopasuj_wszystkie`) nie liczy różnic.
+Przy KPiR i fakturze spoza PLN nie zapisuje takiej pary jako pewnej: idzie do przejrzenia z powodem o kursie NBP, a przypisuje się ją ręcznie z kursem
+(`bank rozstrzygnij --kurs`). Spółka (`roznica_w_kpir=False`) nie zmienia się: różnicę liczy domknięcie rozrachunków. Par zapisanych przed tą zmianą
+uzupełnia się poleceniem `bank roznica-kursowa uzupelnij --pozycja ID` (`--kurs` albo `--kwota-waluty`), raz; powtórka odmawia, bo różnica już jest w KPiR.
+
+Błędne przypisanie naprawia się `uslugi.bank.cofnij_przypisanie` (`bank cofnij-przypisanie --pozycja ID`): zdejmuje FK, przydziały rozdzielonej wpłaty
+i znacznik MPP, kasuje wiersz `roznica_kursowa`, a wpis KPiR dostaje storno w miesiącu pierwotnego wpisu (art. 22 ust. 7c PIT), więc przy zamkniętym
+miesiącu cofnięcie odmawia. Odmawia też, gdy pozycja jest rozliczona w księgach (`bank.cofniecie_rozliczone`), ma czynny dekret wpłaty
+(`bank.cofniecie_dekret_czynny`) albo ma różnicę kursową, a faktura późniejszą zapłatę (`bank.cofniecie_inna_zaplata`). Zapłatę rozdzieloną na faktury
+zakupu cofa `bank cofnij-rozdzial-zakupu`.
+
+Rozstrzygnięcie „brak dopasowania” cofa `uslugi.bank.cofnij_brak_dopasowania` (`bank cofnij-brak --pozycja ID`): usuwa wpis z `wyciag_pozycja_bez_dopasowania`, pozycja wraca do przejrzenia, a dziennik dostaje `dopasowanie_platnosci_brak_cofniete`. Odmawia, gdy pozycja takiego rozstrzygnięcia nie ma (`bank.brak_dopasowania_nie_ma`).
 
 Warstwa usług: `uslugi.bank.zatwierdz_dopasowanie(...)` mutuje
 `wyciag_pozycja` (kolumny w eksporcie CSV), więc — jak każda taka mutacja
@@ -277,10 +321,15 @@ python -m eliczydlo bank import-mt940 <plik.sta>
     Drukuje: liczbę pozycji w pliku, zaimportowanych, pominiętych duplikatów.
 
 python -m eliczydlo kontrahenci do-zaplaty [--data RRRR-MM-DD]
-    Lista faktur zakupu powyżej 15 000 zł bez potwierdzonego rachunku
-    w wykazie. Przy fakturze z P_18A = 1 wypisuje komunikat MPP (art. 108a
-    ust. 3). `--data` to dzień planowanej zapłaty (domyślnie dziś): od
+    Lista „Do zapłaty”: każda faktura zakupu do zapłaty z oznaczeniem progu 15 000 zł i stanem
+    sprawdzenia rachunku w wykazie, także ta poniżej progu. Przy fakturze z P_18A = 1 wypisuje
+    komunikat MPP (art. 108a ust. 3). `--data` to dzień planowanej zapłaty (domyślnie dziś): od
     1.01.2027 r. komunikat podaje numer KSeF zamiast numeru faktury.
+
+python -m eliczydlo kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --wpis ID --powod TEKST
+    Cofa zapłatę gotówką wpisu `--wpis` (`kontrahenci zaplata-bez-rachunku`) tej faktury zakupu; wpis musi być ostatni, inaczej program odmawia. Wpis znika
+    z zapłat bez rachunku, a w dzienniku zostają jego dawny stan (data, kwota) i powód. Powód jest
+    obowiązkowy: bez niego program odmawia i nic nie cofa.
 
 python -m eliczydlo bank import-csv <plik.csv> [--rachunek IBAN]
     Jak wyżej, dla CSV (`bank.csv_import.parsuj`, profil
@@ -386,7 +435,7 @@ python -m eliczydlo bank propozycje cofnij --pozycja ID
     tych deklaracji. Odpięcie wpłaty dowiązanej nie jest blokowane: wpłata zostaje z tą
     samą kwotą, okresem i datą. Skutek uboczny: pozycja wraca do nierozliczonych także w
     zamkniętym miesiącu (krok Bank wraca do „Wymaga uwagi”), a ponowne zatwierdzenie z inną
-    kwotą lub datą może utworzyć drugą wpłatę.
+    kwotą lub datą może utworzyć drugą wpłatę. Gdy usunięcie takiej wpłaty składek płatnika przywraca nkup za DRA po terminie, cofnięcie zwraca zdanie „Nkup nr …” i CLI je wypisuje.
 
 python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
     Wypisuje rozstrzygnięte propozycje (zatwierdzone i odrzucone) z numerem pozycji
@@ -394,13 +443,13 @@ python -m eliczydlo bank propozycje decyzje [--okres RRRR-MM]
 
 python -m eliczydlo bank cofnij-przypisanie --pozycja ID
     Cofa przypisanie pozycji wyciągu do faktury, także rozdział wpłaty: zdejmuje FK i przydziały, pozycja wraca do
-    nierozliczonych, a różnica kursowa z KPiR dostaje storno. Odmawia, gdy faktura ma inną zapłatę albo pozycja jest już
-    rozliczona w księgach (najpierw `ksiegi rozrachunki cofnij --rozliczenie N` i storno). Cofnięta para zostaje zapamiętana,
+    nierozliczonych, a różnica kursowa z KPiR dostaje storno w miesiącu pierwotnego wpisu. Odmawia, gdy ten miesiąc jest
+    zamknięty, gdy pozycja z różnicą kursową ma w fakturze późniejszą zapłatę albo gdy jest już rozliczona w księgach (najpierw `ksiegi rozrachunki cofnij --rozliczenie N` i storno). Cofnięta para zostaje zapamiętana,
     więc automat jej nie przypisze ponownie; ręczne zatwierdzenie tej samej pary działa dalej.
 
-python -m eliczydlo bank mpp --pozycja ID --tak|--nie
+python -m eliczydlo bank mpp --pozycja ID --tak|--nie [--faktura-zakup ID]
     Ustawia znacznik MPP zapłaty już dopasowanej do faktury zakupu (`uslugi.bank.ustaw_znacznik_mpp`),
-    gdy automat go nie ustawił. Opis wyciągu z podpolem /VAT/ odmawia odpowiedzi „nie”.
+    gdy automat go nie ustawił. Przy wydatku rozdzielonym na faktury `--faktura-zakup` wskazuje przydział. Opis wyciągu z podpolem /VAT/ odmawia odpowiedzi „nie”.
 
 python -m eliczydlo bank roznica-kursowa pary
     Pary z automatu w walucie obcej bez wiersza różnicy kursowej (czysty odczyt).

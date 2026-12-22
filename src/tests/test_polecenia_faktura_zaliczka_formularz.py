@@ -49,6 +49,8 @@ POLA = {
     "nabywca_adres_l2": "00-002 Testowo",
     "tryb_vat": "vat",
     "usluga_budowlana": False,
+    "jst": False,
+    "gv": False,
 }
 POZYCJE = [
     # Pozycje to OPIS zamówienia (art. 106f ust. 1 pkt 4); sumy liczy się z zaliczki.
@@ -428,7 +430,14 @@ def test_rozliczenie_z_art19a_podglad_liczy_kwoty_z_terminem_a_bez_niego_odmawia
     brutto 1230,00 − 123,00 = 1107,00. Z terminem podgląd je pokazuje, bez terminu odmawia przed zgodą.
     Bez przekazania terminu do podglądu test jest czerwony (argument nie istnieje albo brak terminu)."""
     zal = _wystaw_zal(cfg, conn, dict(POLA))
-    pola = {**POLA, "usluga_art19a_5pkt4": True, "data_sprzedazy": ""}
+    # Okres usługi z art. 19a ust. 5 pkt 4 podaje człowiek i kończy się datą sprzedaży (P_6 zastępuje okres).
+    pola = {
+        **POLA,
+        "usluga_art19a_5pkt4": True,
+        "data_sprzedazy": "2026-09-30",
+        "okres_od": "2026-09-01",
+        "okres_do": "2026-09-30",
+    }
     podglad = polecenia.podsumuj_zaliczkowa_z_formularza(
         cfg,
         conn,
@@ -577,3 +586,39 @@ def test_rozliczenie_z_ta_sama_zaliczka_dwa_razy_odmawia_w_podgladzie_i_w_zapisi
     with pytest.raises(BladFormularzaFakturyError, match="dwa razy"):
         _rozliczenie_z_zaliczkami(cfg, conn, f"{zal1}, {zal1}")
     assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == przed
+
+
+def _rozliczenie_ust3_4(flaga: bool) -> dict:
+    """ROZ wystawiana 01.09.2026 za okres do 31.12.2026: 121 dni przed końcem, ponad 60 z art. 106i ust. 7."""
+    return {
+        **POLA,
+        "usluga_art19a_ust3_4": flaga,
+        "data_sprzedazy": "2026-12-31",
+        "okres_od": "2026-09-01",
+        "okres_do": "2026-12-31",
+    }
+
+
+def test_rozliczenie_z_ust3_4_i_okresem_ponad_60_dni_zapisuje_flage(cfg, conn):
+    """Art. 106i ust. 8 zwalnia usługę z art. 19a ust. 3 i 4 z limitu 60 dni, gdy faktura niesie okres. ROZ
+    dostaje flagę z formularza i zapisuje ją w kolumnie. Bez flagi w torze ROZ test jest czerwony."""
+    zal = _wystaw_zal(cfg, conn, dict(POLA))
+    wynik = _rozliczenie_z_formularza(cfg, conn, _rozliczenie_ust3_4(True), zaliczki=zal.wystawienie.numer)
+    wiersz = conn.execute(
+        "SELECT usluga_art19a_ust3_4, okres_od, okres_do FROM faktura_sprzedazy WHERE id = ?",
+        (wynik.wystawienie.faktura_id,),
+    ).fetchone()
+    assert tuple(wiersz) == (1, "2026-09-01", "2026-12-31")
+
+
+def test_rozliczenie_z_okresem_bez_flagi_ust3_4_odmawia_przed_numeracja(cfg, conn):
+    zal = _wystaw_zal(cfg, conn, dict(POLA))
+    with pytest.raises(BladFormularzaFakturyError, match="dotyczy wyłącznie usługi z art. 19a ust. 3 i 4"):
+        _rozliczenie_z_formularza(cfg, conn, _rozliczenie_ust3_4(False), zaliczki=zal.wystawienie.numer)
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'").fetchone()[0] == 0
+
+
+def test_zal_z_ust3_4_odmawia_przed_numeracja(cfg, conn):
+    with pytest.raises(BladFormularzaFakturyError, match="nie przyjmuje usługi z art. 19a ust. 3 i 4"):
+        _wystaw_zal(cfg, conn, {**POLA, "usluga_art19a_ust3_4": True})
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0

@@ -112,6 +112,47 @@ def test_wplaty_ikze_ponad_limit_odmawiaja_i_nie_zapisuja_nadwyzki(klient, csrf_
 
 
 @pokrywa_mutacje("dodaj_ulge_pit36")
+def test_odmowa_limitu_zwalnia_token_i_mniejsza_wplata_sie_zapisuje(klient, csrf_sesji, baza_ksiegowa):
+    token = "ulga-ikze-zwolnienie-0001"
+    _post(
+        klient,
+        csrf_sesji,
+        "/podatki/pit36-xml/ulga",
+        rodzaj="ikze",
+        rok=ROK,
+        data_wplaty="2026-03-01",
+        kwota="16000,00",
+    )
+    odmowa = _post(
+        klient,
+        csrf_sesji,
+        "/podatki/pit36-xml/ulga",
+        token=token,
+        rodzaj="ikze",
+        rok=ROK,
+        data_wplaty="2026-09-01",
+        kwota="957,01",
+    )
+    assert odmowa.status_code == 409 and "16956" in odmowa.text, odmowa.text
+
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/podatki/pit36-xml/ulga",
+        token=token,
+        rodzaj="ikze",
+        rok=ROK,
+        data_wplaty="2026-09-01",
+        kwota="500,00",
+    )
+    assert odp.status_code == 200, odp.text
+    liczba = baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM zeznanie_pit36_ikze_wplata WHERE rok = ?", (int(ROK),)
+    ).fetchone()[0]
+    assert liczba == 2
+
+
+@pokrywa_mutacje("dodaj_ulge_pit36")
 def test_powtorka_tokenu_nie_dopisuje_drugiej_wplaty_ikze(klient, csrf_sesji, baza_ksiegowa):
     # Odświeżenie strony ponawia POST z tym samym tokenem. Wpłata 1 000,00 zł ma być zapisana raz,
     # a nie dwa razy (2 000,00 zł w limicie 16 956 zł).
@@ -132,6 +173,36 @@ def test_powtorka_tokenu_nie_dopisuje_drugiej_wplaty_ikze(klient, csrf_sesji, ba
     ).fetchone()[0]
     assert liczba == 1
     assert _wpisy_dziennika(baza_ksiegowa, "ulga_pit36_dodana") == 1
+
+
+@pokrywa_mutacje("usun_ulge_pit36")
+def test_odmowa_usuniecia_zwalnia_token_i_poprawne_usuniecie_sie_wykonuje(klient, csrf_sesji, baza_ksiegowa):
+    _post(
+        klient,
+        csrf_sesji,
+        "/podatki/pit36-xml/ulga",
+        rodzaj="darowizna",
+        rok=ROK,
+        rodzaj_darowizny="pozytku",
+        nazwa="Fundacja Testowa",
+        identyfikator="1234567890",
+        kraj="PL",
+        kwota="100,00",
+    )
+    (numer,) = baza_ksiegowa.execute(
+        "SELECT id FROM zeznanie_pit36_darowizna WHERE rok = ?", (int(ROK),)
+    ).fetchone()
+    token = "ulga-usun-zwolnienie-0001"
+    _post(klient, csrf_sesji, "/podatki/pit36-xml/ulga/usun", token=token, rok=ROK, rodzaj="darowizna", id_wpisu="99999")
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM zeznanie_pit36_darowizna WHERE rok = ?", (int(ROK),)
+    ).fetchone()[0] == 1
+
+    odp = _post(klient, csrf_sesji, "/podatki/pit36-xml/ulga/usun", token=token, rok=ROK, rodzaj="darowizna", id_wpisu=str(numer))
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM zeznanie_pit36_darowizna WHERE rok = ?", (int(ROK),)
+    ).fetchone()[0] == 0
 
 
 @pokrywa_mutacje("usun_ulge_pit36")
@@ -246,3 +317,12 @@ def test_pobranie_ze_zlym_skrotem_nie_oddaje_pliku(klient, csrf_sesji, ustawieni
     assert "inny SHA-256" in odp.text
     assert odp.headers.get("content-disposition") is None
     assert plik.is_file()
+
+
+def test_rodzaj_darowizny_odbudowy_ma_ustawowy_zakres(klient, csrf_sesji):
+    """Lit. e art. 26 ust. 1 pkt 9 PIT obejmuje wyłącznie odbudowę Pałacu Saskiego, Pałacu Brühla i kamienic
+    przy Królewskiej w Warszawie. Etykieta nie może sugerować każdego zabytku."""
+    tekst = klient.get(f"/podatki/pit36-xml?rok={ROK}").text
+
+    assert 'value="odbudowy">odbudowa Pałacu Saskiego, Pałacu Brühla i kamienic przy Królewskiej</option>' in tekst
+    assert "odbudowy zabytków" not in tekst

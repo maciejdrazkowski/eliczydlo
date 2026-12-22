@@ -550,6 +550,13 @@ def rozlicz(
     with transakcja(conn):
         docelowy = rozrachunek(conn, rozrachunek_id)
         wiersz_zapisu = _zapis(conn, zapis_id)
+        if str(wiersz_zapisu["status_dekretu"]) == "stornowany":
+            # Storno wycofało wpłatę: jej dekret został stornowany, a zapis nie zdejmuje już długu.
+            raise KsiegiError(
+                f"Zapis {zapis_id} należy do dekretu stornowanego: wpłata została wycofana stornem "
+                f"i nie zdejmuje już długu z rozrachunku {rozrachunek_id}. Wybierz zapis z dekretu "
+                "zatwierdzonego z listy zapisów do rozliczenia.", kod="ksiegi.zapis_stornowany"
+            )
         if str(wiersz_zapisu["status_dekretu"]) not in STATUSY_W_KSIEGACH:
             raise KsiegiError(
                 f"Zapis {zapis_id} należy do dekretu o statusie "
@@ -756,6 +763,63 @@ def rozliczenia(conn: sqlite3.Connection, rozrachunek_id: int) -> list[Rozliczen
 # ---------------------------------------------------------------------
 # Wiekowanie
 # ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ZapisDoRozliczenia:
+    """Zapis na koncie rozrachunkowym, którym można zdjąć rozrachunek: wpłata, kompensata
+    albo gotówka. `wolne` to kwota, której jeszcze żadne rozliczenie nie zdjęło."""
+
+    id: int
+    konto_numer: str
+    strona: str
+    kwota: Decimal
+    wolne: Decimal
+    data_operacji: date
+    opis: str
+
+
+def zapisy_do_rozliczenia(conn: sqlite3.Connection) -> list[ZapisDoRozliczenia]:
+    """Zapisy zatwierdzonych dekretów na kontach analitycznych zespołu 2, których nie otwierają
+    rozrachunku i z których coś jeszcze zostało. To jest wybór wpłaty dla `rozlicz`: program
+    nie zgaduje, który zapis zapłacił fakturę, tylko pokazuje kandydatów. Dekret stornowany
+    (wpłata wycofana stornem) nie wchodzi na listę: jego zapis już niczego nie zdejmuje."""
+    _ustaw_row_factory(conn)
+    kandydaci = conn.execute(
+        """
+        SELECT z.id, z.konto_numer, z.strona, z.kwota_grosze, z.opis, d.data_operacji
+          FROM zapis AS z
+          JOIN dekret AS d ON d.id = z.dekret_id
+         WHERE instr(z.konto_numer, '.') > 0
+           AND d.status = 'zatwierdzony'
+           AND NOT EXISTS (
+                SELECT 1 FROM rozrachunek AS r WHERE r.zapis_id = z.id
+           )
+         ORDER BY d.data_operacji, z.id
+        """
+    ).fetchall()
+    wynik: list[ZapisDoRozliczenia] = []
+    for wiersz in kandydaci:
+        numer = str(wiersz["konto_numer"])
+        konto = plan_kont.konto(conn, numer)
+        if konto is None or konto.zespol != ZESPOL_ROZRACHUNKOW:
+            continue
+        kwota_g = abs(int(wiersz["kwota_grosze"]))
+        wolne_g = kwota_g - _wykorzystano_z_zapisu(conn, int(wiersz["id"]))
+        if wolne_g <= 0:
+            continue
+        wynik.append(
+            ZapisDoRozliczenia(
+                id=int(wiersz["id"]),
+                konto_numer=numer,
+                strona=str(wiersz["strona"]),
+                kwota=z_groszy(kwota_g),
+                wolne=z_groszy(wolne_g),
+                data_operacji=date.fromisoformat(str(wiersz["data_operacji"])),
+                opis=str(wiersz["opis"]),
+            )
+        )
+    return wynik
 
 
 @dataclass(frozen=True)
@@ -1020,6 +1084,21 @@ class PozycjaWyciaguDoRozliczenia:
     faktura_sprzedazy_id: int | None
     faktura_zakupu_id: int | None
     pewnosc_dopasowania: str
+    #: Przydziały rozdzielonej zapłaty zakupu (C001#9): faktura zakupu i kwota w złotych. Pozycja z przydziałami nie
+    #: ma FK na fakturę, więc domknięcie rozlicza każdy przydział osobno.
+    przydzialy_zakupu: tuple[tuple[int, Decimal], ...] = ()
+
+
+def _przydzialy_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> tuple[tuple[int, Decimal], ...]:
+    """Przydziały rozdzielonej zapłaty zakupu (`bank.dopasowanie.rozdziel_zaplate_zakupu`) dla jednej pozycji."""
+    return tuple(
+        (int(w[0]), Decimal(int(w[1])).scaleb(-2))
+        for w in conn.execute(
+            "SELECT faktura_zakupu_id, kwota_grosze FROM wyciag_pozycja_przypisanie_zakup "
+            "WHERE pozycja_id = ? ORDER BY faktura_zakupu_id",
+            (pozycja_id,),
+        ).fetchall()
+    )
 
 
 def pozycje_wyciagu_bez_rozliczenia(
@@ -1048,7 +1127,11 @@ def pozycje_wyciagu_bez_rozliczenia(
                w.pewnosc_dopasowania AS pewnosc_dopasowania
           FROM wyciag_pozycja AS w
          WHERE (w.faktura_sprzedazy_id IS NOT NULL
-                OR w.faktura_zakupu_id IS NOT NULL)
+                OR w.faktura_zakupu_id IS NOT NULL
+                OR EXISTS (
+                SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS p
+                 WHERE p.pozycja_id = w.id
+           ))
            AND NOT EXISTS (
                 SELECT 1 FROM rozliczenie_rozrachunku AS r
                  WHERE r.wyciag_pozycja_id = w.id
@@ -1106,6 +1189,7 @@ def pozycje_wyciagu_bez_rozliczenia(
                 None if w["faktura_zakupu_id"] is None else int(w["faktura_zakupu_id"])
             ),
             pewnosc_dopasowania=str(w["pewnosc_dopasowania"] or ""),
+            przydzialy_zakupu=_przydzialy_zakupu(conn, int(w["id"])),
         )
         for w in conn.execute(sql, tuple(parametry)).fetchall()
     ]

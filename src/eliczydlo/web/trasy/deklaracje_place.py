@@ -218,6 +218,7 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_pobierz_pit11": operacje.nowy_token(),
             "token_wniosek": operacje.nowy_token(),
             "token_dywidenda": operacje.nowy_token(),
+            "token_cofnij_dywidende": operacje.nowy_token(),
             "token_odsetki": operacje.nowy_token(),
             "token_usun_wyplate": operacje.nowy_token(),
             "token_rezydencja": operacje.nowy_token(),
@@ -314,6 +315,37 @@ def wpisz_pit8ar(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        skrot_danych=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dywidenda/cofnij")
+def cofnij_dywidende(
+    request: Request,
+    token_operacji: str = Form(""),
+    nr: str = Form(""),
+) -> Response:
+    """Cofnięcie błędnie wpisanej dywidendy nr z zapisu: ta sama usługa co `place cofnij-dywidende` i okno."""
+
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        nr_i = _liczba(nr, "numer wpisu dywidendy")
+        polecenia.cofnij_dywidende(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: cofnięcie dywidendy nr {nr_i}"),
+            dywidenda_id=nr_i,
+        )
+        return Wynik(linie=(f"Cofnięto dywidendę nr {nr_i}: wpis usunięty, zapis w dzienniku.",))
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_dywidenda_cofnij",
+        tytul="Dywidenda",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        skrot_danych=True,
     )
 
 
@@ -350,15 +382,23 @@ def usun_pit8ar(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        skrot_danych=True,
+        odmowa_zwalnia_token=True,
     )
 
 
 @router.post(f"{EKRAN.sciezka}/pit8ar/zapisz")
-def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+def zapisz_pit8ar(
+    request: Request, token_operacji: str = Form(""), rok: str = Form(""), terminowo: str = Form("")
+) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         rok_i = _rok(rok)
         plik = polecenia.zapisz_pit8ar(
-            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: PIT-8AR za {rok_i}"), rok=rok_i
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: PIT-8AR za {rok_i}"),
+            rok=rok_i,
+            terminowosc=terminowo,
         )
         return Wynik(
             linie=(
@@ -377,15 +417,22 @@ def zapisz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = F
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         skrot_danych=True,
+        odmowa_zwalnia_token=True,
     )
 
 
 @router.post(f"{EKRAN.sciezka}/pit8ar/pobierz")
-def pobierz_pit8ar(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+def pobierz_pit8ar(
+    request: Request, token_operacji: str = Form(""), rok: str = Form(""), terminowo: str = Form("")
+) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Path:
         rok_i = _rok(rok)
         return polecenia.zapisz_pit8ar(
-            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: pobranie PIT-8AR za {rok_i}"), rok=rok_i
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: pobranie PIT-8AR za {rok_i}"),
+            rok=rok_i,
+            terminowosc=terminowo,
         ).sciezka
 
     return plik_po_operacji(
@@ -437,6 +484,7 @@ async def odnotuj_pit4r(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        skrot_danych=True,
     )
 
 
@@ -491,6 +539,7 @@ def ustaw_adres_pit11(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        skrot_danych=True,
     )
 
 
@@ -572,6 +621,9 @@ def wystaw_pit11(
             ),
         )
 
+    # Bez zwolnienia tokenu: rejestr informacji zatwierdza się po zapisie plików, a odczyt pominiętych osób po
+    # zatwierdzeniu może jeszcze odmówić. Wtedy pliki i wpisy zostają, więc poprawione wysłanie z tym tokenem
+    # nie może ponownie uruchomić tej partii.
     return uruchom(
         request,
         EKRAN,
@@ -656,7 +708,7 @@ def zapisz_dywidende(
         # Stawka na dzień wypłaty; bez daty wypłaty to dzisiaj.
         stawka = rejestr_regul.procent_tekst(rejestr_regul.DYWIDENDA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
         return (
-            f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r.: podatek {stawka} % {wynik.pit} zł, "
+            f"Zapisano wypłatę ({wynik.rodzaj}) za {rok_i} r., wpis nr {wynik.id}: podatek {stawka} % {wynik.pit} zł, "
             f"wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
             f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
             + (f" {wynik.okres_opis}" if wynik.okres_opis else "")
@@ -717,6 +769,7 @@ def usun_wyplate_wspolnika(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        skrot_danych=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -788,6 +841,7 @@ def usun_pozyczke_wspolnika(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        skrot_danych=True,
     )
 
 

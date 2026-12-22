@@ -30,6 +30,20 @@
   </form>
   <div id="wynik-email" aria-live="polite"></div>
 </section>
+{% if f.ponowienie %}
+<section>
+  <h3>Ponów wysyłkę</h3>
+  <p class="przytlumiony">Próba wysyłki tej faktury została zamknięta jako nie doszła. Ponowienie wyśle do KSeF dokładnie tę samą treść XML, bez zmian w formularzu. Wysyłka jest nieodwracalna. Potwierdź, wpisując dokładnie: <strong>{{ fraza_ponowienia }}</strong>.</p>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-post="/faktury-sprzedaz/{{ f.id }}/ponow-wysylke" hx-target="#wynik-ponow">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_ponow }}">
+    <label for="potwierdzenie-ponow">Potwierdzenie</label>
+    <input type="text" id="potwierdzenie-ponow" name="potwierdzenie" autocomplete="off" required>
+    <button type="submit">Ponów wysyłkę</button>
+  </form>
+  <div id="wynik-ponow" aria-live="polite"></div>
+</section>
+{% endif %}
 {% if f.offline %}
 <section>
   <h3>Przypadek trybu offline</h3>
@@ -71,6 +85,30 @@
     <label for="potwierdzenie-srodowiska">Potwierdzenie zmiany (tylko przy zmianie zapisanego środowiska)</label>
     <input type="text" id="potwierdzenie-srodowiska" name="potwierdzenie" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit">Zapisz środowisko</button>
+  </form>
+</section>
+{% endif %}
+{% if zal15_pozycje %}
+<section>
+  <h3>Rodzaj pozycji z załącznika nr 15</h3>
+  <p class="przytlumiony">Próg kwartalnego JPK_V7K (50 000 zł) liczy tylko towary z załącznika nr 15. Wpisz numer pozycji i czy to towar, czy usługa. Program nie zgaduje; zmienia tylko ten rodzaj, nie XML faktury.</p>
+  <ul>
+    {% for p in zal15_pozycje %}
+    <li>Pozycja {{ p.lp }}: {{ p.nazwa }}, obecny rodzaj: {{ p.rodzaj }}</li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/faktury-sprzedaz/{{ f.id }}/rodzaj-zal15">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rodzaj_zal15 }}">
+    <label for="rodzaj-zal15-lp">Numer pozycji (lp) na fakturze</label>
+    <input type="number" id="rodzaj-zal15-lp" name="lp" min="1" required>
+    <label for="rodzaj-zal15-rodzaj">Rodzaj</label>
+    <select id="rodzaj-zal15-rodzaj" name="rodzaj" required>
+      <option value="" selected disabled>wybierz</option>
+      <option value="towar">towar</option>
+      <option value="usluga">usługa</option>
+    </select>
+    <button type="submit">Zapisz rodzaj</button>
   </form>
 </section>
 {% endif %}

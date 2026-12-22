@@ -316,8 +316,13 @@ def zatwierdz_dopasowanie(
     Mutuje `wyciag_pozycja` (FK + `pewnosc_dopasowania`), więc — jak
     każda mutacja tej tabeli w tym module — kończy się regeneracją
     `wyciagi-{rok}.csv` (kolumny `faktura_*_id`/`pewnosc_dopasowania`
-    są w eksporcie)."""
+    są w eksporcie).
+
+    Zwraca eksport oraz uwagi kontroli zakupu (art. 108g i 105a) dla faktury wskazanej przez człowieka.
+    Uwagi są puste, gdy wskazano fakturę sprzedaży albo nie ma czego pokazać. Okno, strona i CLI pokazują
+    je z tej usługi, bo kontrola nie może zależeć od klienta (reguła 4)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi import kpir as uslugi_kpir
 
     with operacja(conn, kontekst):
         ostrzezenia = bank_dopasowanie.zatwierdz_dopasowanie(
@@ -328,8 +333,10 @@ def zatwierdz_dopasowanie(
             kurs_platnosci=kurs_platnosci,
             zaplata_mpp=zaplata_mpp,
             kwota_waluty=kwota_waluty,
-            data_zlecenia=data_zlecenia,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
+            # Bramka końca działalności przy wpisie różnicy kursowej: odmowa cofa całe przypisanie.
+            bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
+            data_zlecenia=data_zlecenia,
         )
         uwagi = (
             bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
@@ -354,7 +361,9 @@ def _lata_roznicy_kursowej(conn: sqlite3.Connection, pozycja_id: int) -> list[in
 def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:
     """Cofa przypisanie pozycji wyciągu do faktury (`bank cofnij-przypisanie`, okno i strona): ta sama funkcja.
     Zmienia kolumny eksportowane do CSV (`faktura_*_id`, `pewnosc_dopasowania`), więc wyciągi się regenerują.
-    Storno różnicy kursowej zmienia KPiR, więc `kpir-RRRR.csv` roku płatności też."""
+    Storno różnicy kursowej idzie w miesiącu pierwotnego wpisu (art. 22 ust. 7c PIT), więc zmienia KPiR i
+    `kpir-RRRR.csv` roku płatności, a przy zamkniętym miesiącu cofnięcie odmawia.
+    Odmowy i zasady: `bank.dopasowanie.cofnij_przypisanie`."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
@@ -397,7 +406,13 @@ def ustaw_date_zlecenia(
 
 
 def ustaw_znacznik_mpp(
-    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool, kontekst: Kontekst
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    zaplata_mpp: bool,
+    kontekst: Kontekst,
+    faktura_id: int | None = None,
 ) -> WynikRozstrzygniecia:
     """Uzupełnia znacznik MPP przy zapłacie już dopasowanej do faktury zakupu. Dopasowanie automatyczne zostawia go
     pustym, gdy opis nie mówi o MPP, a rozstrzygnięcia nie da się powtórzyć. Ta sama funkcja w CLI (`bank mpp`),
@@ -406,7 +421,7 @@ def ustaw_znacznik_mpp(
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp)
+        bank_dopasowanie.ustaw_znacznik_mpp(conn, pozycja_id, zaplata_mpp=zaplata_mpp, faktura_id=faktura_id)
         return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi="", ostrzezenia=[])
 
 
@@ -440,6 +455,7 @@ def uzupelnij_roznice_kursowa(
     """Księguje różnicę kursową dla pary z automatu, która jej nie ma (CLI `bank roznica-kursowa uzupelnij`,
     okno i strona). Ta sama funkcja liczy różnicę co przy ręcznym rozstrzygnięciu, a druga próba odmawia."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi import kpir as uslugi_kpir
 
     if cfg.rodzaj_ksiegi != "kpir":
         raise BankError(
@@ -448,9 +464,39 @@ def uzupelnij_roznice_kursowa(
         )
     with operacja(conn, kontekst):
         bank_dopasowanie.uzupelnij_roznice_kursowa(
-            conn, pozycja_id, kurs_platnosci=kurs_platnosci, kwota_waluty=kwota_waluty
+            conn,
+            pozycja_id,
+            kurs_platnosci=kurs_platnosci,
+            kwota_waluty=kwota_waluty,
+            # Ta sama bramka końca działalności co przy ręcznym rozstrzygnięciu.
+            bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
         )
         return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=[])
+
+
+def rozdziel_zaplate_zakupu(
+    conn: sqlite3.Connection,
+    pozycja_id: int,
+    *,
+    przydzialy: list[tuple[int, Decimal]],
+    kontekst: Kontekst,
+    zaplata_mpp: bool | None = None,
+) -> None:
+    """Rozdziela wydatek z wyciągu na kilka faktur zakupu w złotych, każdą z własną kwotą (C001#9).
+    Wiersz poleceń (`bank rozdziel-zakupu`), okno i strona wołają tę samą funkcję.
+    `zaplata_mpp` to odpowiedź na przelew dla faktur, które jej wymagają (patrz `bank.dopasowanie`)."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.rozdziel_zaplate_zakupu(conn, pozycja_id, przydzialy=przydzialy, zaplata_mpp=zaplata_mpp)
+
+
+def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
+    """Cofa rozdział wydatku na faktury zakupu i oddaje pozycję do przejrzenia (C001#9). Te same klienty co wyżej."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.cofnij_rozdzial_zakupu(conn, pozycja_id)
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
@@ -467,6 +513,16 @@ def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, konteks
 
     with operacja(conn, kontekst):
         bank_dopasowanie.oznacz_bez_dopasowania(conn, pozycja_id)
+
+
+def cofnij_brak_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
+    """Cofa rozstrzygnięcie „brak dopasowania” (`bank cofnij-brak`, okno, strona): pozycja wraca do przejrzenia.
+    Nie zmienia `wyciag_pozycja`, więc nie regeneruje `wyciagi-{rok}.csv`. Zasady i odmowy:
+    `bank.dopasowanie.cofnij_brak_dopasowania`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    with operacja(conn, kontekst):
+        bank_dopasowanie.cofnij_brak_dopasowania(conn, pozycja_id)
 
 
 def wiersze_roznic_do_poprawy(conn: sqlite3.Connection) -> tuple["WierszDoPoprawy", ...]:
@@ -1455,7 +1511,7 @@ def decyzje_propozycji(conn: sqlite3.Connection, *, okres: str | None = None) ->
 
 def cofnij_decyzje_propozycji(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Cofa decyzję o propozycji wpisu dla pozycji wyciągu. Pozycja wraca do
     nierozliczonych i znowu pokazuje się na liście propozycji.
 
@@ -1465,11 +1521,14 @@ def cofnij_decyzje_propozycji(
     bo wiersz decyzji trzyma klucz obcy na wpłatę. Wszystko w jednej transakcji:
     cofnięcie udaje się w całości albo wcale.
 
-    Odrzucenie cofa się tak samo, bez wpłaty: znika wiersz decyzji."""
+    Odrzucenie cofa się tak samo, bez wpłaty: znika wiersz decyzji.
+
+    Zwraca zdania z usunięcia wpłat (nkup składek płatnika przywrócony albo co zrobić) albo `None`."""
     from eliczydlo.bank import reguly as bank_reguly
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     conn.row_factory = sqlite3.Row
+    zdania: list[str] = []
     with operacja(conn, kontekst):
         with transakcja(conn):
             decyzja = bank_reguly.decyzja_pozycji(conn, pozycja_id)
@@ -1488,7 +1547,9 @@ def cofnij_decyzje_propozycji(
             for w in wplaty:
                 wplata_id = int(w["wplata_id"])
                 if w["wplata_utworzona"]:
-                    uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=kontekst)
+                    zdanie = uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=kontekst)
+                    if zdanie is not None:
+                        zdania.append(zdanie)
                 else:
                     _odepnij_wplate(conn, wplata_id)
             dziennik.zapisz(
@@ -1498,6 +1559,7 @@ def cofnij_decyzje_propozycji(
                 encja_id=pozycja_id,
                 dane_przed=przed,
             )
+    return " ".join(zdania) or None
 
 
 def _odepnij_wplate(conn: sqlite3.Connection, wplata_id: int) -> None:

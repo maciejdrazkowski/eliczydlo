@@ -453,6 +453,8 @@ def test_pelne_wystawienie_z_mockiem_ksef_przez_kreator(
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
     dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
+    dialog._combo_jst.setCurrentText("nie")
+    dialog._combo_gv.setCurrentText("nie")
     # Znacznik usługi budowlanej decyduje o miesiącu, w którym
     # faktura trafi do JPK_V7M. Zaznaczony tutaj, bo tylko ta ścieżka
     # przechodzi cały kreator — a bez niej wiedzielibyśmy jedynie, że
@@ -552,6 +554,8 @@ def test_wystawienie_z_kontrahentem_poza_biala_lista_pokazuje_ostrzezenie_a_fakt
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
     dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
+    dialog._combo_jst.setCurrentText("nie")
+    dialog._combo_gv.setCurrentText("nie")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -621,6 +625,8 @@ def test_wystawienie_z_kontrahentem_na_biala_liscie_bez_ostrzezenia(
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa budowlana", "1000,00")
     dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
+    dialog._combo_jst.setCurrentText("nie")
+    dialog._combo_gv.setCurrentText("nie")
     dialog._checkbox_usluga_budowlana.setChecked(True)
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
@@ -697,6 +703,8 @@ def test_stop_9a_pokazuje_modal_i_ponowienie_z_potwierdzeniem_zapisuje_dziennik(
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa dla pracodawcy", "1000,00")
     dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
+    dialog._combo_jst.setCurrentText("nie")
+    dialog._combo_gv.setCurrentText("nie")
 
     with qtbot.waitSignal(dialog.faktura_wystawiona, timeout=10000):
         dialog._przycisk_wystaw.click()
@@ -765,6 +773,7 @@ def _zasiej_fakture_do_wezwania(conn, cfg) -> int:
     )
     numer = f"FV/{numer_w_roku}/2026"
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 6, 10),
         data_sprzedazy=date(2026, 6, 10),
@@ -1037,6 +1046,8 @@ def _wypelnij_kreator(dialog: KreatorFakturyDialog) -> None:
     dialog._pole_sprzedawca_adres_l1.setText("ul. Testowa 1")
     dialog._pole_sprzedawca_adres_l2.setText("00-001 Warszawa")
     dialog._combo_tryb_vat.setCurrentText("zwolniony_113")
+    dialog._combo_jst.setCurrentText("nie")
+    dialog._combo_gv.setCurrentText("nie")
     _wypelnij_pierwsza_pozycje(dialog, "Usługa programistyczna", "1000,00")
 
 def test_wysylka_bez_lacza_nie_twierdzi_ze_faktura_nie_poszla(

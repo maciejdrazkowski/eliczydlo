@@ -1625,3 +1625,126 @@ def test_zbiorcze_wystawienie_blokuje_osobe_ze_starym_ekwiwalentem_tylko_jej(tmp
     assert [w.ubezpieczony_id for w in wynik.wyniki] == [kartoteka.znajdz_osobe(conn, PESEL_PRACOWNIK)[0]]
     assert [z.nazwisko for z in wynik.zablokowane] == ["Drugi"]
     assert f"lista nr {lista}, umowa nr {jan}" in wynik.zablokowane[0].powod
+
+
+# --- pozycja sprzed migracji 0343 z KUP twórcy bez brutta z praw autorskich ---------------------------
+#
+# Przed 0343 KUP 50 % z praw autorskich liczył się przy naliczeniu, a brutto z tych praw (`autorskie`) migracja
+# ustawia na zero. Pozycja ma więc `kup_autorski` > 0 i `autorskie` = 0; PIT-11 nie wolno wystawić z P_35 bez P_34.
+
+
+def _pozycja_sprzed_0343(cfg, conn, kontekst, umowa, lista) -> int:
+    """Pozycja 8000,00 z 2000,00 z praw autorskich, potem `autorskie` ustawione na zero jak po migracji 0343."""
+    pozycja = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa,
+        brutto_tekst="8000,00", autorskie_tekst="2000,00",
+    ).id
+    conn.execute("UPDATE pozycja_listy_plac SET autorskie = '0' WHERE id = ?", (pozycja,))
+    assert Decimal(conn.execute("SELECT kup_autorski FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone()[0]) > 0
+    return pozycja
+
+
+def test_pozycja_sprzed_0343_bez_brutta_blokuje_pit11_tej_osoby_z_numerem_pozycji(tmp_path, conn, kontekst):
+    # Pracownik 6000,00 wystawia się normalnie (P_29 = 6000,00). Twórca z pozycją sprzed 0343 nie dostaje PIT-11,
+    # a powód wymienia numer pozycji i polecenie wpisania brutto z praw autorskich.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    pracownik = _umowa(cfg, conn, kontekst)
+    tworca = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_prace", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=pracownik, brutto_tekst="6000,00"
+    )
+    pozycja = _pozycja_sprzed_0343(cfg, conn, kontekst, tworca, lista)
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+
+    wynik = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+
+    assert len(wynik.wyniki) == 1
+    assert _wartosc(wynik.wyniki[0].sciezka.read_bytes(), "P_29") == "6000.00"
+    (blokada,) = wynik.zablokowane
+    assert blokada.pesel_zamaskowany != PESEL_ZLECENIUSZ
+    assert f"nr {pozycja} (lista za 2026-11)" in blokada.powod
+    assert f"`place lista pozycja-autorskie --id {pozycja} --kwota K`" in blokada.powod
+
+
+def test_wpisane_brutto_z_praw_autorskich_daje_p34_rowny_kwocie(tmp_path, conn, kontekst):
+    # Po wpisaniu 2000,00 z dokumentów P_34 to 2000.00 (bez zwolnień pozycji brutto z praw idzie w całości).
+    # P_35 to KUP 50 % zapisany przy naliczeniu, więc nie wylicza się od nowa: wiersz ma tę samą kwotę co w bazie.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    tworca = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_prace", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    pozycja = _pozycja_sprzed_0343(cfg, conn, kontekst, tworca, lista)
+    kup_w_bazie = Decimal(conn.execute("SELECT kup_autorski FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone()[0])
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+    with pytest.raises(NieprawidloweDaneError) as przed:
+        uslugi_place.wystaw_pit11(
+            cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "przed", pesel=PESEL_ZLECENIUSZ, dzis=_PO_ROKU
+        )
+    assert przed.value.kod == "place.pit11"
+
+    uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="2000,00"
+    )
+
+    wynik = uslugi_place.wystaw_pit11(
+        cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "po", pesel=PESEL_ZLECENIUSZ, dzis=_PO_ROKU
+    )
+    xml = wynik.wyniki[0].sciezka.read_bytes()
+    assert _wartosc(xml, "P_34") == "2000.00"
+    assert _wartosc(xml, "P_35") == f"{kup_w_bazie:.2f}"
+
+
+def test_brutto_z_praw_autorskich_wieksze_od_brutta_odmawia_i_zostawia_slad(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    tworca = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_prace", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    pozycja = _pozycja_sprzed_0343(cfg, conn, kontekst, tworca, lista)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+            cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="8000,01"
+        )
+    assert blad.value.kod == "place.autorskie"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie'") == 0
+
+    uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="1500,00"
+    )
+    uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="1200,50"
+    )
+    slad = conn.execute(
+        "SELECT json_extract(dane_przed, '$.autorskie'), json_extract(dane_po, '$.autorskie') "
+        "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie' AND encja_id = ? ORDER BY id",
+        (pozycja,),
+    ).fetchall()
+    assert slad == [("0", "1500.00"), ("1500.00", "1200.50")]
+
+
+def test_dzielo_z_kup_autorskim_bez_brutta_odmawia_pit11_i_nie_przyjmuje_kwoty(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    dzielo = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_o_dzielo", kup="tworca")
+    lista = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-12-10")
+    pozycja = _pozycja_sprzed_0343(cfg, conn, kontekst, dzielo, lista)
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    _adres_pracownika(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.wystaw_pit11(
+            cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", pesel=PESEL_ZLECENIUSZ, dzis=_PO_ROKU
+        )
+    assert blad.value.kod == "place.pit11"
+    assert "wiersza 9" in str(blad.value)
+
+    with pytest.raises(NieprawidloweDaneError) as kwota:
+        uslugi_place.ustaw_autorskie_pozycji_listy_plac(
+            cfg, conn, kontekst=kontekst, pozycja_id=pozycja, kwota_tekst="2000,00"
+        )
+    assert kwota.value.kod == "place.autorskie"

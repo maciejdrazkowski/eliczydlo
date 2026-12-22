@@ -164,16 +164,53 @@ def test_malzonek_w_polowie_odmawia_bez_zapisu(klient, csrf_sesji, baza_ksiegowa
 
 
 @pokrywa_mutacje("zapisz_dane_pit36")
-def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, csrf_sesji, baza_ksiegowa):
-    token = "pit36-dane-powtorka-0001"
+def test_inne_dane_z_tym_samym_tokenem_to_nowy_zapis(klient, csrf_sesji, baza_ksiegowa):
+    # Skrót danych w kluczu operacji: ten sam token z innym województwem to drugi zapis, a nie odtworzenie pierwszego.
+    token = "pit36-dane-inne-0001"
     _dane(klient, csrf_sesji, token=token)
 
     odp = _dane(klient, csrf_sesji, token=token, wojewodztwo="łódzkie")
 
     assert odp.status_code == 200
+    assert "Dane zeznania PIT-36 za 2026 zapisane." in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT wojewodztwo FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (
-        "mazowieckie",
+        "łódzkie",
     )
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_ten_sam_formularz_z_tym_samym_tokenem_to_powtorka(klient, csrf_sesji, baza_ksiegowa):
+    token = "pit36-dane-powtorka-0001"
+    _dane(klient, csrf_sesji, token=token)
+
+    odp = _dane(klient, csrf_sesji, token=token)
+
+    assert odp.status_code == 200
+    assert "nic nie zapisano drugi raz" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (1,)
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_odmowa_malzonka_zwalnia_token_i_poprawiony_zapis_sie_wykonuje(klient, csrf_sesji, baza_ksiegowa):
+    token = "pit36-dane-zwolnienie-0001"
+    odmowa = _dane(klient, csrf_sesji, token=token, malzonek_nip="1112223334")
+    assert "Dane małżonka są w komplecie" in tekst_strony(odmowa)
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (0,)
+
+    pelny = {
+        "malzonek_nip": "5260250274",
+        "malzonek_imie": "Anna",
+        "malzonek_nazwisko": "Testowa",
+        "malzonek_data_urodzenia": "1982-03-04",
+        "malzonek_przychod": "0",
+        "malzonek_koszty": "0",
+        "malzonek_zaliczka": "0",
+        "malzonek_skladki_spoleczne": "0",
+        "malzonek_sposob_zaliczek": "kwartalne",
+    }
+    poprawka = _dane(klient, csrf_sesji, token=token, **pelny)
+    assert "Dane zeznania PIT-36 za 2026 zapisane." in tekst_strony(poprawka)
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (1,)
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -271,3 +308,62 @@ def test_wydruk_pit36_zapisuje_plik_i_oddaje_go_do_pobrania(klient, csrf_sesji, 
     assert plik.exists()
     assert odp.content == plik.read_bytes()
     assert b"PIT-36" in odp.content
+
+
+MALZONEK = {
+    "malzonek_nip": "80010100109",
+    "malzonek_imie": "Anna",
+    "malzonek_nazwisko": "Testowa",
+    "malzonek_data_urodzenia": "1980-01-01",
+    "malzonek_przychod": "20000,00",
+    "malzonek_koszty": "250,00",
+    "malzonek_zaliczka": "1000",
+    "malzonek_skladki_spoleczne": "0,00",
+}
+
+
+def _pola_formularza(html: str, akcja: str) -> dict[str, str]:
+    """Pola `input` z wartością w formularzu o podanym `action`, tak jak przeglądarka je wysyła: zaznaczony
+    checkbox albo radio, niezaznaczonych nie."""
+    poczatek = html.index(f'action="{akcja}"')
+    koniec = html.index("</form>", poczatek)
+    pola: dict[str, str] = {}
+    for znacznik in re.findall(r"<input\b[^>]*>", html[poczatek:koniec]):
+        nazwa = re.search(r'\sname="(\w+)"', znacznik)
+        wartosc = re.search(r'\svalue="([^"]*)"', znacznik)
+        if nazwa is None or wartosc is None:
+            continue
+        typ = re.search(r'\stype="(\w+)"', znacznik)
+        if typ is not None and typ.group(1) in ("checkbox", "radio") and re.search(r"\schecked\b", znacznik) is None:
+            continue
+        pola[nazwa.group(1)] = wartosc.group(1)
+    return pola
+
+
+def test_pola_formularza_pomija_niezaznaczone_pola_wyboru():
+    html = (
+        '<form action="/x"><input type="checkbox" name="a" value="1">'
+        '<input type="radio" name="b" value="2" checked><input type="text" name="c" value="3"></form>'
+    )
+    assert _pola_formularza(html, "/x") == {"b": "2", "c": "3"}
+
+
+def test_zmiana_adresu_na_stronie_zachowuje_malzonka(klient, csrf_sesji, baza_ksiegowa, skala):
+    """Formularz startuje z zapisanymi danymi, więc poprawka numeru domu wysłana ze strony nie kasuje
+    małżonka (wspólne rozliczenie zostaje wspólne). Przed poprawką pola były puste i zapis tworzył
+    rozliczenie indywidualne."""
+    assert _dane(klient, csrf_sesji, token="pit36-dane-malzonek-0001", **MALZONEK).status_code == 200
+
+    ekran = klient.get("/podatki?okres=2026-09&rok=2026&karta=roczne")
+    assert ekran.status_code == 200, ekran.text
+    pola = _pola_formularza(ekran.text, "/podatki/pit36-dane")
+    assert pola["malzonek_nip"] == MALZONEK["malzonek_nip"]
+    assert pola["nr_domu"] == DANE_ADRESOWE["nr_domu"]
+    pola["nr_domu"] = "7"
+
+    odp = klient.post("/podatki/pit36-dane", data=pola)
+
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT nr_domu, malzonek_identyfikator FROM zeznanie_pit36_dane WHERE rok = 2026"
+    ).fetchone() == ("7", "80010100109")

@@ -38,6 +38,7 @@ from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksef as uslugi_ksef
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, REPO_ROOT, wstaw_rachunek_wlasny_domyslny
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _SESSREF = "USLUGI-SESJA-1"
 _UPOREF = "USLUGI-UPO-1"
@@ -92,11 +93,17 @@ def _wstaw_fakture_zakupu(conn, *, faktura_id: int = 1) -> None:
         """,
         (faktura_id,),
     )
+    # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+    )
     conn.commit()
 
 
 def _zbuduj_dane_offline(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -672,3 +679,28 @@ def test_zapis_i_wycofanie_remanentu_miesiecznego_odswiezaja_remanenty_csv(cfg, 
     tresc_po_wycofaniu = plik.read_bytes()
     assert wiersz not in tresc_po_wycofaniu
     assert tresc_po_wycofaniu == tresc_przed
+
+
+def test_odmowa_eksportu_po_zapisie_remanentu_zostaje_w_bazie_i_jest_bazaerror(cfg, conn, tmp_path, kontekst, monkeypatch):
+    """Remanent zapisuje się i zatwierdza przed eksportem. Gdy eksport odmówi (`ValueError`), `eksportuj_po_zmianie`
+    zamienia to na `BazaError` z kodem `eksport.po_zapisie`: zapis zostaje w bazie, a strona nie zwalnia tokenu."""
+    from eliczydlo.bledy import BazaError
+    from eliczydlo.uslugi import eksport as uslugi_eksport
+
+    def _brak_miejsca(cfg, conn, rok):
+        raise ValueError("brak miejsca na dysku")
+
+    monkeypatch.setattr(uslugi_eksport, "_eksportuj_pliki", _brak_miejsca)
+
+    with pytest.raises(BazaError) as blad:
+        uslugi_kpir.zapisz_remanent_i_eksportuj(
+            cfg, conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"), kontekst=kontekst
+        )
+
+    assert blad.value.kod == "eksport.po_zapisie"
+    # Drugie połączenie widzi tylko zatwierdzony zapis, więc remanent naprawdę został w bazie.
+    inne = db.polacz(tmp_path / "test.db")
+    try:
+        assert inne.execute("SELECT count(*) FROM remanent WHERE rok = 2026 AND typ = 'poczatkowy'").fetchone()[0] == 1
+    finally:
+        inne.close()

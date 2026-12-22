@@ -30,8 +30,11 @@ from pathlib import Path
 
 from eliczydlo.klienci import polecenia
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import plik_po_operacji
+from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import LIMIT_MT940, Ekran, KontekstEkranu, otworz, sprawdz_potwierdzenie, strona_ekranu
+from eliczydlo.web.formaty import kwota
+from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
+from eliczydlo.web.strony import SZABLONY
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web.wynik_operacji import data_iso, liczba_calkowita, odpowiedz_operacji, okres_z_napisu
 
@@ -141,6 +144,7 @@ def dokumenty(request: Request) -> Response:
             "pary": pary,
             "typy_encji": TYPY_ENCJI,
             "token_teka": operacje.nowy_token(),
+            "token_odwiazania": operacje.nowy_token(),
             "token_umowa": operacje.nowy_token(),
             "umowy": [
                 {
@@ -173,6 +177,46 @@ def porownanie(request: Request, a: str = "", b: str = "") -> Response:
     return strona_ekranu(request, kon, "dokumenty/porownanie.html", {"p": widok, "okres": request.query_params.get("okres", "")})
 
 
+@router.get("/dokumenty/encje")
+def encje_do_powiazania(request: Request, dokument_id: str = Query(""), encja_typ: str = Query("")) -> Response:
+    """Lista encji do wyboru w formularzu „Powiąż”, jako fragment wstawiany po wyborze rodzaju. Ta sama usługa co
+    CLI `dokumenty encje` i okno. Tylko czyta, więc to GET; zapis robi `POST /dokumenty/powiaz` z wybranym id."""
+    identyfikator = liczba_calkowita(dokument_id, "dokument")
+    typ = encja_typ.strip()
+    if typ not in _WARTOSCI_ENCJI:
+        raise HTTPException(status_code=400, detail=f"Nieznany rodzaj encji: {typ!r}.")
+    with otworz(request, EKRAN) as kon:
+        lista = polecenia.pobierz_encje_dla_dokumentu(
+            kon.cfg,
+            kon.conn,
+            identyfikator,
+            encja_typ=typ,
+            kontekst=kon.kontekst(f"strona: lista encji typu {typ} dla dokumentu #{identyfikator}"),
+        )
+    return SZABLONY.TemplateResponse(
+        request,
+        "dokumenty/_encje.html",
+        {
+            "dokument_id": str(identyfikator),
+            "encja_typ": typ,
+            "pozycje": [
+                {
+                    "id": str(encja.encja_id),
+                    "opis": ", ".join(
+                        czesc
+                        for czesc in (f"nr {encja.encja_id}", encja.numer, encja.kontrahent, encja.data, kwota(encja.kwota))
+                        if czesc
+                    ),
+                }
+                for encja in lista.pozycje
+            ],
+            "pokazano": str(len(lista.pozycje)),
+            "razem": str(lista.razem),
+            "ucieta": lista.ucieta,
+        },
+    )
+
+
 @router.post("/dokumenty/ustaw-date")
 def ustaw_date(
     request: Request,
@@ -194,7 +238,10 @@ def ustaw_date(
             )
             return {"wynik": f"Data dokumentu #{identyfikator}: {data}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_ustaw_date", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_ustaw_date", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_operacji(request, "Ustawienie daty", wynik, stan)
 
 
@@ -224,14 +271,42 @@ def powiaz(
             )
             return {"wynik": f"Dokument #{identyfikator} powiązany z: {typ}, id {encja}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_powiaz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_powiaz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_operacji(request, "Powiązanie dokumentu", wynik, stan)
+
+
+@router.post("/dokumenty/odwiaz")
+def odwiaz(
+    request: Request,
+    token_operacji: str = Form(""),
+    dokument_id: str = Form(""),
+) -> Response:
+    identyfikator = liczba_calkowita(dokument_id, "dokument")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.odwiaz_dokument_z_encja(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: odwiązanie dokumentu #{identyfikator}"),
+            )
+            return {"wynik": f"Dokument #{identyfikator} odwiązany od encji."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_odwiaz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Odwiązanie dokumentu", wynik, stan)
 
 
 @router.post("/dokumenty/umowa")
 async def dodaj_umowe(
     request: Request,
-    plik: UploadFile,
+    plik: UploadFile | None = None,
     token_operacji: str = Form(""),
     rodzaj: str = Form(""),
     nazwa: str = Form(""),
@@ -242,30 +317,51 @@ async def dodaj_umowe(
     uwagi: str = Form(""),
 ) -> Response:
     """Umowa albo polisa z opcjonalnym skanem (limit `LIMIT_MT940`). Ta sama usługa co CLI
-    `umowy dodaj` i okno: skan idzie bajtami przez `dodaj_umowe_z_bajtow`. Odmowa usługi zwalnia
-    token, bo nic nie zostało zapisane."""
-    nazwa_pliku, tresc = await wczytaj_plik(plik, limit=LIMIT_MT940, rozszerzenia=ROZSZERZENIA_UMOWA)
+    `umowy dodaj` i okno. Skan idzie bajtami przez `dodaj_umowe_z_bajtow`; bez skanu (pole puste, przeglądarka
+    wysyła wtedy część z pustą nazwą pliku) idzie `dodaj_umowe` bez pliku. Odmowa usługi zwalnia token, bo nic
+    nie zostało zapisane."""
+    skan = plik if plik is not None and plik.filename else None
+    nazwa_pliku, tresc = (
+        await wczytaj_plik(skan, limit=LIMIT_MT940, rozszerzenia=ROZSZERZENIA_UMOWA) if skan is not None else (None, None)
+    )
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
-            wynik = polecenia.dodaj_umowe_z_bajtow(
-                kon.cfg,
-                kon.conn,
-                kontekst=kon.kontekst(f"strona: umowa {nazwa.strip()}"),
-                rodzaj=rodzaj.strip(),
-                nazwa=nazwa.strip(),
-                data_wygasniecia_tekst=wygasa.strip() or None,
-                bezterminowa=bezterminowa == "1",
-                nazwa_pliku=nazwa_pliku,
-                zawartosc=tresc,
-                kontrahent=kontrahent.strip() or None,
-                numer=numer.strip() or None,
-                uwagi=uwagi.strip() or None,
-            )
+            kontekst = kon.kontekst(f"strona: umowa {nazwa.strip()}")
+            if nazwa_pliku is None or tresc is None:
+                wynik = polecenia.dodaj_umowe(
+                    kon.cfg,
+                    kon.conn,
+                    kontekst=kontekst,
+                    rodzaj=rodzaj.strip(),
+                    nazwa=nazwa.strip(),
+                    data_wygasniecia_tekst=wygasa.strip() or None,
+                    bezterminowa=bezterminowa == "1",
+                    kontrahent=kontrahent.strip() or None,
+                    numer=numer.strip() or None,
+                    plik=None,
+                    uwagi=uwagi.strip() or None,
+                )
+            else:
+                wynik = polecenia.dodaj_umowe_z_bajtow(
+                    kon.cfg,
+                    kon.conn,
+                    kontekst=kontekst,
+                    rodzaj=rodzaj.strip(),
+                    nazwa=nazwa.strip(),
+                    data_wygasniecia_tekst=wygasa.strip() or None,
+                    bezterminowa=bezterminowa == "1",
+                    nazwa_pliku=nazwa_pliku,
+                    zawartosc=tresc,
+                    kontrahent=kontrahent.strip() or None,
+                    numer=numer.strip() or None,
+                    uwagi=uwagi.strip() or None,
+                )
             return {"wynik": f"Zapisano umowę nr {wynik.umowa_id}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dokumenty_umowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "dokumenty_umowa", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Umowa", wynik, stan)
 
@@ -291,7 +387,8 @@ def zamknij_umowe(
             return {"wynik": f"Zamknięto umowę nr {umowa.id} ({umowa.nazwa})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"dokumenty_umowa_zamknij:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"dokumenty_umowa_zamknij:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Zamknięcie umowy", wynik, stan)
 
@@ -319,7 +416,10 @@ def oznacz_duplikat(
             )
             return {"wynik": f"Dokumenty #{a_id} i #{b_id} oznaczone jako duplikat."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_oznacz_duplikat", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_oznacz_duplikat", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_operacji(request, "Oznaczenie duplikatu", wynik, stan)
 
 
@@ -344,7 +444,10 @@ def oznacz_rozne(
             )
             return {"wynik": f"Dokumenty #{a_id} i #{b_id} oznaczone jako różne."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_oznacz_rozne", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_oznacz_rozne", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_operacji(request, "Oznaczenie jako różne", wynik, stan)
 
 
@@ -355,15 +458,15 @@ def teka(
     """ZIP miesiąca dla księgowej — TA SAMA funkcja co `faktury teka` w
     wierszu poleceń i przycisk okna (`klienci.polecenia.zbuduj_teke_ksiegowa`).
     Okres przychodzi z adresu strony (zakładki miesiąca), nie z pola — ekran
-    „Dokumenty miesiąca" nie ma pola okresu. Zbieranie dowodów na dysku, zero
-    decyzji i zero sieci, więc bez kolejki; odpowiedź to załącznik, a odmowa
-    (zły miesiąc) to strona z komunikatem."""
+    „Dokumenty miesiąca" nie ma pola okresu. Wynik to lista braków (to, czego
+    teka nie zebrała, widać przed pobraniem) i link do ZIP-a z GET `/dokumenty/teka/pobierz`.
+    Zbieranie dowodów na dysku, zero decyzji i zero sieci, więc bez kolejki. Zły miesiąc to 400."""
     if not okres.strip():
         raise HTTPException(status_code=400, detail="Podaj okres (RRRR-MM).")
     okres_czysty = okres_z_napisu(okres, "")
     rok, miesiac = int(okres_czysty[:4]), int(okres_czysty[5:7])
 
-    def wykonaj(kon: KontekstEkranu) -> Path:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
         wynik = polecenia.zbuduj_teke_ksiegowa(
             kon.cfg,
             kon.conn,
@@ -371,13 +474,34 @@ def teka(
             rok=rok,
             miesiac=miesiac,
         )
-        return wynik.sciezka_zip
+        linie = [f"Teka za {okres_czysty}: w ZIP-ie {len(wynik.pliki)} plików."]
+        if wynik.braki:
+            linie.extend(f"Brak: {brak}" for brak in wynik.braki)
+        else:
+            linie.append("Lista braków jest pusta.")
+        return Wynik(linie=tuple(linie))
 
-    return plik_po_operacji(
+    return uruchom(
         request,
         EKRAN,
+        operacja="teka_ksiegowa",
         tytul="Teka dla księgowej",
         token=token_operacji,
         wykonaj=wykonaj,
-        wroc=f"{EKRAN.sciezka}?okres={okres_czysty}",
+        pobierz=f"/dokumenty/teka/pobierz?okres={okres_czysty}",
+        skrot_danych=True,
     )
+
+
+@router.get("/dokumenty/teka/pobierz")
+def teka_pobierz(request: Request, okres: str = Query("")) -> Response:
+    """ZIP teki za `okres`, zapisany przez POST `/dokumenty/teka`. Tylko oddaje ten plik: niczego nie buduje
+    i nic nie zapisuje, więc nie wymaga tokenu. Brak pliku to 404, nie pusty załącznik."""
+    okres_czysty = okres_z_napisu(okres, "")
+    with otworz(request, EKRAN) as kon:
+        sciezka = kon.cfg.sciezka("eksport") / f"teka-ksiegowa-{okres_czysty}.zip"
+        if not sciezka.is_file():
+            raise HTTPException(
+                status_code=404, detail="Tekę za ten miesiąc trzeba najpierw zbudować przyciskiem „Pobierz tekę”."
+            )
+        return odpowiedz_plikiem(sciezka, korzenie=dozwolone_korzenie(kon.cfg))

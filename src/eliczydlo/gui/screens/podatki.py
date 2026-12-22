@@ -1117,6 +1117,8 @@ class EkranPodatki(QWidget):
         self._przycisk_odswiez_wplaty.setEnabled(True)
         self._przycisk_zapisz_wplate.setEnabled(True)
         self._przycisk_usun_wplate.setEnabled(True)
+        # Zaległa odpowiedź z tymi przyciskami odrzucana jest zapadką w `_wynik_gotowy`/`_blad`, więc przycisk
+        # wraca tylko stąd. Bez tego zostaje wyłączony do restartu programu.
         self._przycisk_na_ryczalt.setEnabled(True)
         self._przycisk_os.setEnabled(True)
         self._wyczysc_os()
@@ -1402,6 +1404,8 @@ class EkranPodatki(QWidget):
             self._przycisk_usun_wplate.setEnabled(True)
             self._uniewaznij_wyliczenia()
             self._odswiez_wplaty()
+            if wynik:
+                QMessageBox.information(self, "Usunięcie wpłaty", str(wynik))
         elif id_polecenia == _POL_WPLATA_PRZEKLASYFIKUJ:
             self._przycisk_na_ryczalt.setEnabled(True)
             self._uniewaznij_wyliczenia()

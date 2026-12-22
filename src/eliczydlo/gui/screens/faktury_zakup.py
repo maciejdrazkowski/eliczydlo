@@ -1374,6 +1374,7 @@ class EkranFakturyZakupu(QWidget):
             proporcja=proporcja,
             podstawa_czesciowego=dialog.podstawa_czesciowego(),
             srodek_trwaly=dialog.srodek_trwaly(),
+            oryginal_spoza_programu=dialog.oryginal_spoza_programu(),
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
             leasing_czesc_objeta_limitem=leasing_czesc,
@@ -1734,14 +1735,17 @@ class EkranFakturyZakupu(QWidget):
         )
 
     def _pokaz_wynik_zaksiegowania(self, wynik) -> None:
-        if wynik.wpis_id is None:
+        if wynik.wpis_id is None and wynik.rejestr_vat_id is None:
             QMessageBox.information(
                 self,
                 "Faktura odfiltrowana",
                 "Sprzedawca testowy (api-test) — faktura NIE została zaksięgowana.",
             )
             return
-        tresc = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."
+        if wynik.wpis_id is None:
+            tresc = "Zaksięgowano korektę tylko w VAT, bez wpisu KPiR."
+        else:
+            tresc = f"Zaksięgowano jako kpir_wpis id={wynik.wpis_id}."
         if wynik.rejestr_vat_id is not None:
             tresc += f"\nZasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
         tresc += f"\n{wynik.opis_kosztu}"

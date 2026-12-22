@@ -252,6 +252,9 @@ def _strona(
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
+        "token_cofnij_brak": operacje.nowy_token(),
+        "token_rozdziel_zakupu": operacje.nowy_token(),
+        "token_cofnij_rozdzial_zakupu": operacje.nowy_token(),
         "token_rozdziel": operacje.nowy_token(),
         "token_cofnij_przypisanie": operacje.nowy_token(),
         "token_rozlicz": operacje.nowy_token(),
@@ -399,7 +402,9 @@ def eksport_wyciagow(request: Request, token_operacji: str = Form(""), rok: str 
                 return {"blad": f"Wyciągi za rok {rok_eksportu} nie mają pozycji — nic do wyeksportowania."}
             return {"plik": str(sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_eksport", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_eksport", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport wyciągów", dozwolone_korzenie(kon.cfg))
 
 
@@ -429,7 +434,12 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
 
         # Przebieg dopasowania idzie w jednej transakcji: odmowa cofa wszystko, więc ponowienie nie dubluje zapisu.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "bank_dopasuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "bank_dopasuj",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_akcji(request, "Dopasowanie wyciągu", wynik, stan)
 
@@ -503,6 +513,7 @@ def rozstrzygnij(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_akcji(request, "Rozstrzygnięcie pozycji", wynik, stan)
 
@@ -539,6 +550,7 @@ def data_zlecenia_zaplaty(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Data zlecenia przelewu", wynik, stan, odswiez_widok=True)
 
@@ -548,15 +560,21 @@ def znacznik_mpp(
     request: Request,
     pozycja_id: str = Form(""),
     zaplata_mpp: str = Form(""),
+    faktura_id: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Znacznik MPP zapłaty już dopasowanej do faktury zakupu (jak CLI `bank mpp`): ta sama usługa co okno.
-    Odmowa domeny (np. zapłata bez faktury zakupu) nic nie zapisuje, więc token zostaje otwarty."""
+    Przy zapłacie rozdzielonej
+    na faktury `faktura_id` wskazuje przydział. Odmowa domeny (np. zapłata bez faktury zakupu) nic nie zapisuje,
+    więc token zostaje otwarty."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     if zaplata_mpp.strip() not in ("tak", "nie"):
         raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
+    if faktura_id.strip() and not faktura_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator faktury zakupu.")
     pozycja = int(pozycja_id)
+    faktura = int(faktura_id) if faktura_id.strip() else None
     odpowiedz = zaplata_mpp.strip() == "tak"
 
     def wykonaj(kon: KontekstEkranu) -> str:
@@ -565,6 +583,7 @@ def znacznik_mpp(
             kon.conn,
             pozycja,
             zaplata_mpp=odpowiedz,
+            faktura_id=faktura,
             kontekst=kon.kontekst(f"strona: znacznik MPP pozycji wyciągu #{pozycja}"),
         )
         return f"Pozycja #{pozycja}: znacznik MPP {'tak' if odpowiedz else 'nie'}."
@@ -579,6 +598,7 @@ def znacznik_mpp(
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -622,6 +642,7 @@ def roznica_uzupelnij(
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -659,6 +680,7 @@ def popraw_roznice(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Poprawka różnicy kursowej", wynik, stan, odswiez_widok=True)
 
@@ -700,6 +722,7 @@ def rozdziel(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Rozdział wpłaty", wynik, stan, odswiez_widok=True)
 
@@ -732,6 +755,7 @@ def cofnij_przypisanie(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Cofnięcie przypisania", wynik, stan, odswiez_widok=True)
 
@@ -755,7 +779,12 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
 
         # Pozycje domykane są jedna po drugiej, a domknięta nie wraca do wyboru: ponowienie nie dubluje dekretu.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "bank_domknij_rozrachunki",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_akcji(request, "Domknięcie rozrachunków", wynik, stan)
 
@@ -793,7 +822,12 @@ def rozlicz_rozrachunek(
             return {"tekst": f"Rozliczenie #{rozliczenie} zapisane: rozrachunek {rozrachunek}, zapis {zapis_id}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "bank_rozlicz_rozrachunek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "bank_rozlicz_rozrachunek",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Rozliczenie rozrachunku", wynik, stan, odswiez_widok=True)
 
@@ -823,7 +857,12 @@ def cofnij_rozliczenie(
             return {"tekst": f"Rozliczenie #{rozliczenie} cofnięte; zapisy bez zmian."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "bank_cofnij_rozliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "bank_cofnij_rozliczenie",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Cofnięcie rozliczenia", wynik, stan, odswiez_widok=True)
 
@@ -867,6 +906,7 @@ def zaliczka_z_wyciagu(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Zwrot albo dopłata zaliczki", wynik, stan, odswiez_widok=True)
 
@@ -902,7 +942,9 @@ async def wgraj_mt940(
                 tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
             return {"tekst": tekst}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_mt940", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_mt940", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         wynik_importu = {
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
@@ -945,7 +987,9 @@ async def wgraj_csv(
                 tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
             return {"tekst": tekst}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_csv", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_csv", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
         wynik_importu = {
             "tekst": str(wynik.get("tekst", wynik.get("blad", ""))),
             "blad": "blad" in wynik,
@@ -1017,6 +1061,7 @@ def zatwierdz_propozycje(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
@@ -1049,6 +1094,7 @@ def odrzuc_propozycje(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
@@ -1068,13 +1114,14 @@ def cofnij_decyzje_propozycji(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            polecenia.cofnij_decyzje_propozycji_bankowa(
+            zdanie = polecenia.cofnij_decyzje_propozycji_bankowa(
                 kon.cfg,
                 kon.conn,
                 pozycja,
                 kontekst=kon.kontekst(f"strona: cofnięcie decyzji o propozycji, pozycja wyciągu #{pozycja}"),
             )
-            return {"tekst": f"pozycja #{pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych."}
+            tekst = f"pozycja #{pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych."
+            return {"tekst": tekst if zdanie is None else f"{tekst} {zdanie}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1082,8 +1129,124 @@ def cofnij_decyzje_propozycji(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/rozdziel-zakupu")
+def rozdziel_zakupu(
+    request: Request,
+    pozycja_id: str = Form(""),
+    przydzialy: str = Form(""),
+    mpp: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Rozdział JEDNEGO wydatku z wyciągu na kilka faktur zakupu w złotych (jak CLI `bank rozdziel-zakupu`). Pole
+    `przydzialy` to pary `ID:KWOTA` rozdzielone średników. Pole `mpp` to odpowiedź na przelew (`tak`, `nie`, pusta
+    znaczy brak odpowiedzi, bez wartości domyślnej). Zły kształt to 400 przed zużyciem tokenu."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    podzial: list[tuple[int, str]] = []
+    for para in (czesc.strip() for czesc in przydzialy.split(";") if czesc.strip()):
+        id_txt, dwukropek, kwota = para.partition(":")
+        if not dwukropek or not id_txt.strip().isdigit() or not kwota.strip():
+            raise HTTPException(status_code=400, detail="Podaj przydziały jako ID:KWOTA, np. 12:1000,00; 13:230,00.")
+        podzial.append((int(id_txt), kwota.strip()))
+    if not podzial:
+        raise HTTPException(status_code=400, detail="Podaj przynajmniej jeden przydział ID:KWOTA.")
+    if mpp.strip() not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
+    zaplata_mpp = None if mpp.strip() == "" else mpp.strip() == "tak"
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.rozdziel_zaplate_zakupu(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                przydzialy=podzial,
+                kontekst=kon.kontekst(f"strona: rozdział zapłaty zakupu #{pozycja} na faktury zakupu"),
+                zaplata_mpp=zaplata_mpp,
+            )
+            return {"tekst": f"Pozycja #{pozycja}: wydatek rozdzielony na {len(podzial)} faktur zakupu."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_rozdziel_zakupu:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_wyniku(request, "Rozdział zapłaty zakupu", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/cofnij-rozdzial-zakupu")
+def cofnij_rozdzial_zakupu(
+    request: Request,
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie rozdziału wydatku na faktury zakupu (jak CLI `bank cofnij-rozdzial-zakupu`): przydziały znikają, a
+    wydatek wraca do przejrzenia. Odmowa (wydatek bez rozdziału) wraca jako wynik operacji, bez zmiany danych."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_rozdzial_zakupu(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: cofnięcie rozdziału zakupu, pozycja wyciągu #{pozycja}"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: rozdział zakupu cofnięty, wydatek wraca do przejrzenia."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_cofnij_rozdzial_zakupu:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_wyniku(request, "Cofnięcie rozdziału zakupu", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/cofnij-brak")
+def cofnij_brak(
+    request: Request,
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie rozstrzygnięcia „brak dopasowania” (jak CLI `bank cofnij-brak`): pozycja wraca do przejrzenia.
+    Odmowa (pozycja bez takiego rozstrzygnięcia) wraca jako wynik operacji, bez zmiany danych."""
+    if not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_brak_dopasowania(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                kontekst=kon.kontekst(f"strona: cofnięcie rozstrzygnięcia „brak dopasowania”, pozycja wyciągu #{pozycja}"),
+            )
+            return {"tekst": f"Pozycja #{pozycja}: cofnięto „brak dopasowania”, pozycja wraca do przejrzenia."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_cofnij_brak:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_wyniku(request, "Cofnięcie „brak dopasowania”", wynik, stan)
 
 
 @router.post("/bank/salda-rozstrzygnij")
@@ -1117,6 +1280,7 @@ def rozstrzygnij_salde(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan, odswiez_widok=True)
 
@@ -1145,7 +1309,12 @@ def dodaj_regule(
             return {"tekst": f"Reguła #{regula_id} dodana."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "bank_regula_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "bank_regula_dodaj",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan, odswiez_widok=True)
 
@@ -1178,5 +1347,6 @@ def usun_regule(
             token_operacji,
             wykonaj,
             odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan, odswiez_widok=True)

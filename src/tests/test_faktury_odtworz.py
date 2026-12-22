@@ -24,11 +24,17 @@ from eliczydlo.bledy import FakturyError
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.odtworz import (
+    ZakupXmlError,
     WieleTerminowError,
     dane_z_fa3,
+    korygowane_zakupu_z_xml,
+    metoda_kasowa_zakupu_z_xml,
+    nr_ksef_korygowanych_zakupu,
     odtworz_z_bazy,
     sprawdz_odtworzenie,
     termin_platnosci_z_xml,
+    termin_platnosci_zakupu_z_xml,
+    zaplaty_zakupu_z_xml,
 )
 from eliczydlo.oss.model import OssPozycja
 
@@ -55,6 +61,7 @@ def conn(tmp_path):
 
 def test_round_trip_wiele_pozycji_kilka_stawek_vat():
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 20),
@@ -115,6 +122,7 @@ def test_round_trip_wiele_pozycji_kilka_stawek_vat():
 
 def test_round_trip_zwolniony_113():
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/2",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -159,7 +167,7 @@ def test_round_trip_z_terminem_platnosci_i_bez():
         ),
     )
 
-    dane_z_terminem = DaneFaktury(numer="FV/2026/3", termin_platnosci=date(2026, 9, 24), **wspolne)
+    dane_z_terminem = DaneFaktury(jst=False, gv=False, numer="FV/2026/3", termin_platnosci=date(2026, 9, 24), **wspolne)
     xml_z_terminem = buduj_fa3(dane_z_terminem, data_wytworzenia=_WYTWORZENIE)
     odtworzone_z_terminem = dane_z_fa3(
         xml_z_terminem, zalacznik_15_wierszy=(False,), usluga_budowlana=False
@@ -167,7 +175,7 @@ def test_round_trip_z_terminem_platnosci_i_bez():
     sprawdz_odtworzenie(odtworzone_z_terminem, xml_z_terminem)
     assert odtworzone_z_terminem.termin_platnosci == date(2026, 9, 24)
 
-    dane_bez_terminu = DaneFaktury(numer="FV/2026/4", **wspolne)
+    dane_bez_terminu = DaneFaktury(jst=False, gv=False, numer="FV/2026/4", **wspolne)
     xml_bez_terminu = buduj_fa3(dane_bez_terminu, data_wytworzenia=_WYTWORZENIE)
     odtworzone_bez_terminu = dane_z_fa3(
         xml_bez_terminu, zalacznik_15_wierszy=(False,), usluga_budowlana=False
@@ -202,7 +210,7 @@ def _faktura_sme(**zmiany) -> DaneFaktury:
         ),
     )
     dane.update(zmiany)
-    return DaneFaktury(**dane)
+    return DaneFaktury(jst=False, gv=False, **dane)
 
 
 def test_round_trip_zwolnienie_sme_odtwarza_kraj_i_numer_ex_z_p_19c():
@@ -233,6 +241,7 @@ def test_round_trip_pozycja_zalacznika_15_powyzej_progu_mpp_p18a_1():
     stawek) daje P_18A="1"; tu osobno sprawdzamy sam mechanizm P_18A="1"
     faktury jednopozycyjnej z załącznika 15 powyżej progu."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/5",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -266,6 +275,7 @@ def test_sprawdz_odtworzenie_odmawia_gdy_flaga_zalacznika_15_bledna():
     (False zamiast True) — `sprawdz_odtworzenie` MUSI to złapać, bo
     inaczej odtworzony PDF pokazywałby zwykły VAT bez adnotacji o MPP."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/6",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -296,6 +306,7 @@ def test_nabywca_z_brakid_odtwarza_sie_jako_brak_id_bajt_w_bajt():
     rodzaj `brak_id` i pusty NIP, więc ponowne złożenie XML daje ten sam dokument
     bajt w bajt. Sprzedawca bez NIP to dalej błąd dokumentu."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/9",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -334,6 +345,8 @@ def _dane_oss_konsument_de() -> DaneFaktury:
     państwa 19 % jest w `P_12_XII`, a w Polsce nie ma VAT (np I, wsto). Kwota i stawka wzięte z opisu
     sprzedaży, bez przeliczania."""
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer="FV/2027/1",
         data_wystawienia=date(2027, 3, 15),
         data_sprzedazy=date(2027, 3, 15),
@@ -402,6 +415,7 @@ def test_brakid_z_ue_bez_sprzedazy_oss_i_sprzedaz_oss_w_walucie_odmawiaja():
 
 def test_dane_z_fa3_odmawia_gdy_liczba_flag_zalacznika_15_sie_nie_zgadza():
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/7",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -430,6 +444,7 @@ def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
     `faktury.wystaw.wystaw` — i sprawdza, że `odtworz_z_bazy` składa z
     tego to samo `DaneFaktury`, które wygenerowało oryginalny XML."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/8",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -501,6 +516,7 @@ def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
 
 def _dane_do_xml(numer: str, termin: date | None) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -519,6 +535,165 @@ def _dane_do_xml(numer: str, termin: date | None) -> DaneFaktury:
         ),
         termin_platnosci=termin,
     )
+
+def _wstaw_zakup(conn: sqlite3.Connection, *, zrodlo: str, sciezka_xml: str) -> int:
+    """Zakup 1000,00 + 230,00 zł. `zrodlo` = 'ksef' z pustym albo wskazanym plikiem, albo 'poza_ksef' z pustą ścieżką."""
+    nr_ksef = "9999999999-20260905-ABCDEF123456-A1" if zrodlo == "ksef" else "POZA-KSEF/DE1/F-9"
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd,
+            zrodlo
+        ) VALUES (?, 'F/9', '1112223344', 'Dostawca', '1122003017',
+                  '2026-09-10', '2026-09-10', '2026-09-10', '2026-09-10',
+                  '1000.00', '230.00', '1230.00', 'PLN', ?, 'ok', ?)
+        """,
+        (nr_ksef, sciezka_xml, zrodlo),
+    )
+    conn.commit()
+    return db.wymagany_lastrowid(cur)
+
+
+def test_zakup_z_ksef_bez_pliku_odmawia_metody_kasowej_z_instrukcja(conn, tmp_path):
+    """Zakup z KSeF bez XML na dysku: nie wiadomo, czy sprzedawca ma P_16, więc odtworz odmawia (VatJpkError z kodem)
+    i podaje, co zrobić: przywrócić plik albo pobrać fakturę ponownie po numerze KSeF. Bez poprawki zwracał
+    `False` i odliczenie szło bez dowodu."""
+    from eliczydlo.bledy import VatJpkError
+    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
+
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+
+    with pytest.raises(VatJpkError) as blad:
+        metoda_kasowa_zakupu_z_xml(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "nie ma pliku XML" in str(blad.value)
+    assert "przywróć ten plik XML" in str(blad.value)
+    assert "`ksef pull` pomija numery" in str(blad.value)
+    assert "eliczydlo backup" not in str(blad.value)
+
+
+def test_zakup_z_ksef_bez_pliku_odmawia_platnosci_z_xml(conn, tmp_path):
+    """`zaplaty_zakupu_z_xml` bez pliku zakupu z KSeF to odmowa z kodem, nie pusta lista: pusta lista
+    znaczyłaby „nie zapłacono”, a program nie wie tego z dokumentu."""
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+
+    with pytest.raises(ZakupXmlError) as blad:
+        zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00"))
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+
+
+def test_zakup_spoza_ksef_bez_xml_nie_odmawia_metody_kasowej(conn):
+    """Zakup spoza KSeF nie ma XML z zasady (`sciezka_xml` pusta). Brak pliku to `False`, jak przed zmianą."""
+    from eliczydlo.faktury.odtworz import metoda_kasowa_zakupu_z_xml
+
+    faktura = _wstaw_zakup(conn, zrodlo="poza_ksef", sciezka_xml="")
+
+    assert metoda_kasowa_zakupu_z_xml(conn, faktura) is False
+
+
+_ODCZYTY_ZAKUPU_Z_ODMOWA = [
+    pytest.param(lambda conn, faktura: termin_platnosci_zakupu_z_xml(conn, faktura), id="termin"),
+    pytest.param(lambda conn, faktura: nr_ksef_korygowanych_zakupu(conn, faktura), id="nr_ksef_korygowanych"),
+    pytest.param(lambda conn, faktura: zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00")), id="zaplaty"),
+    pytest.param(lambda conn, faktura: metoda_kasowa_zakupu_z_xml(conn, faktura), id="metoda_kasowa"),
+]
+
+
+@pytest.mark.parametrize("odczyt", _ODCZYTY_ZAKUPU_Z_ODMOWA)
+def test_zakup_z_ksef_bez_pliku_xml_odmawia_kodem_i_droga_wyjscia(conn, tmp_path, odczyt):
+    """Brak pliku XML zakupu z KSeF: każdy odczyt z dokumentu odmawia `ZakupXmlError` z kodem `faktury.zakup_bez_xml`
+    i drogą wyjścia (przywrócenie pliku z własnej kopii). Wyjątek jest `ValueError`, więc wołający łapiący ValueError
+    (kpir, podatki.vat_kasowy, prognoza, korekty) dostają odmowę jak przed zmianą. Bez poprawki to był goły ValueError."""
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+
+    with pytest.raises(ZakupXmlError) as blad:
+        odczyt(conn, faktura)
+
+    assert isinstance(blad.value, ValueError)
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "nie ma pliku XML" in str(blad.value)
+    assert "przywróć ten plik XML" in str(blad.value)
+    assert "nie jest poprawnym XML" not in str(blad.value)
+
+
+@pytest.mark.parametrize("odczyt", _ODCZYTY_ZAKUPU_Z_ODMOWA)
+def test_zakup_z_ksef_z_nieczytelnym_xml_odmawia_innym_kodem(conn, tmp_path, odczyt):
+    """Plik jest, ale nie czyta się jako FA(3). Kod i komunikat różnią się od braku pliku: droga to przywrócenie
+    dobrej kopii, a komunikat nie mówi, że pliku nie ma."""
+    sciezka = tmp_path / "zepsuty.xml"
+    sciezka.write_text("to nie jest xml", encoding="utf-8")
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(sciezka))
+
+    with pytest.raises(ZakupXmlError) as blad:
+        odczyt(conn, faktura)
+
+    assert isinstance(blad.value, ValueError)
+    assert blad.value.kod == "faktury.zakup_xml_nieczytelny"
+    assert "nie jest poprawnym XML" in str(blad.value)
+    assert "przywróć go z własnej kopii katalogu faktur" in str(blad.value)
+    assert "nie ma pliku XML" not in str(blad.value)
+
+
+def test_zakup_xml_bez_elementu_fa_to_nieczytelny(conn, tmp_path):
+    sciezka = tmp_path / "obcy.xml"
+    sciezka.write_text('<?xml version="1.0" encoding="UTF-8"?><Inny/>', encoding="utf-8")
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(sciezka))
+
+    with pytest.raises(ZakupXmlError, match="nie ma elementu Fa") as blad:
+        nr_ksef_korygowanych_zakupu(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_xml_nieczytelny"
+
+
+def test_zakup_z_ksef_bez_sciezki_xml_to_brak_pliku(conn):
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml="")
+
+    with pytest.raises(ZakupXmlError) as blad:
+        termin_platnosci_zakupu_z_xml(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "ścieżka pusta" in str(blad.value)
+
+
+@pytest.mark.parametrize(
+    "odczyt",
+    [
+        pytest.param(lambda conn, faktura: termin_platnosci_zakupu_z_xml(conn, faktura), id="termin"),
+        pytest.param(lambda conn, faktura: zaplaty_zakupu_z_xml(conn, faktura, Decimal("1230.00")), id="zaplaty"),
+    ],
+)
+def test_zakup_spoza_ksef_bez_xml_odmawia_bez_drogi_przywrocenia(conn, odczyt):
+    """Zakup spoza KSeF nie ma XML z zasady, więc nie ma pliku do przywrócenia: komunikat mówi to wprost."""
+    faktura = _wstaw_zakup(conn, zrodlo="poza_ksef", sciezka_xml="")
+
+    with pytest.raises(ZakupXmlError) as blad:
+        odczyt(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert "spoza KSeF" in str(blad.value)
+    assert "przywróć" not in str(blad.value)
+
+
+def test_korygowane_zakupu_bez_pliku_to_brak_powiazania_a_nieczytelny_to_odmowa(conn, tmp_path):
+    """Korekta bez pliku nie wskazuje faktury (pusta lista, jak przed zmianą). Korekta z plikiem, którego nie da się
+    czytać, to odmowa z kodem `faktury.zakup_xml_nieczytelny`."""
+    faktura = _wstaw_zakup(conn, zrodlo="ksef", sciezka_xml=str(tmp_path / "zniknal.xml"))
+    assert korygowane_zakupu_z_xml(conn, faktura) == []
+
+    sciezka = tmp_path / "zepsuty.xml"
+    sciezka.write_text("to nie jest xml", encoding="utf-8")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura))
+    conn.commit()
+
+    with pytest.raises(ZakupXmlError) as blad:
+        korygowane_zakupu_z_xml(conn, faktura)
+
+    assert blad.value.kod == "faktury.zakup_xml_nieczytelny"
+
 
 def _wstaw_fakture(
     conn: sqlite3.Connection, numer: str, sciezka_xml: str | None, nr_w_roku: int
@@ -589,3 +764,36 @@ def test_round_trip_faktury_na_metodzie_kasowej():
     dane = replace(podstawa, tryb_vat="vat", pozycje=(pozycja,), metoda_kasowa=True)
     odtworzone = dane_z_fa3(buduj_fa3(dane), zalacznik_15_wierszy=(False,), usluga_budowlana=False)
     assert odtworzone.metoda_kasowa is True
+
+
+def test_odtworzenie_niesie_rodzaj_towar_usluga_z_zalacznika_15():
+    """Rodzaj towar/usługa z załącznika nr 15 wraca z odtworzenia faktury (`towar_zal15_wierszy` z bazy),
+    bo XML go nie niesie. Bez poprawki `dane_z_fa3` nie zna tego argumentu, a plan z tej faktury gubi rodzaj.
+    Oczekiwane: 2 × 30 000,00 zł netto towaru z pierwszej pozycji; druga pozycja to usługa."""
+    dane = DaneFaktury(
+        numer="FV/2026/7",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Stal", ilosc=Decimal("2"), jm="t", cena_netto=Decimal("30000.00"), stawka_vat="23",
+                zalacznik_15=True, towar_zal15=True,
+            ),
+            PozycjaFaktury(
+                nazwa="Montaż", ilosc=Decimal("1"), jm="usł", cena_netto=Decimal("500.00"), stawka_vat="23",
+                zalacznik_15=True, towar_zal15=False,
+            ),
+        ),
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+
+    odtworzone = dane_z_fa3(
+        xml, zalacznik_15_wierszy=(True, True), towar_zal15_wierszy=(True, False), usluga_budowlana=False
+    )
+
+    assert [p.towar_zal15 for p in odtworzone.pozycje] == [True, False]
+    assert odtworzone.pozycje[0].wartosc_netto == Decimal("60000.00")

@@ -1099,7 +1099,7 @@ def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form
             lambda: polecenia.generuj_jpk_st(
                 kon.cfg, kon.conn, rok_i, kontekst=kon.kontekst(f"strona: JPK_ST za rok {rok_i}")
             ),
-            lambda _wynik: ((), ()),
+            lambda _wynik: (),
             "JPK_ST",
             ostrzezenie_z=lambda wynik: " ".join(wynik.ostrzezenia),
         )

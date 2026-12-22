@@ -43,7 +43,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.kpir import model as kpir_model
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_rachunek_vat import RACHUNEK_VAT
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, plik_xml_zakupu
 from tests.test_zakup_towaru_art17 import _dodaj
 
 OKRES = "2026-08"
@@ -136,8 +136,13 @@ def _zakup(
             str(Decimal(netto) + Decimal(vat)),
         ),
     )
-    conn.commit()
     faktura_id = db.wymagany_lastrowid(cur)
+    # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+    conn.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+        (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+    )
+    conn.commit()
     if w_rejestrze:
         rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", srodek_trwaly=srodek_trwaly)
     return faktura_id

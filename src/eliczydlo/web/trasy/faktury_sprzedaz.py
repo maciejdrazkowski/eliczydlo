@@ -56,9 +56,11 @@ from eliczydlo.faktury.model import (
     dzien_powstania_kursu_pit,
     dzien_powstania_kursu_vat,
 )
+from eliczydlo.faktury.widok import pozycje_zal15
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci.formularze_faktury import data_sprzedazy_z_formularza
 from eliczydlo.ksef.proba import dostala_duplikat
+from eliczydlo.oss.sprzedaz import STATUSY_WYSTAWIONE
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
@@ -231,6 +233,8 @@ def dosylka_offline(
     with otworz(request, EKRAN) as kon:
         srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
         sprawdz_potwierdzenie(potwierdzenie, fraza_wysylki(srodowisko, kon.cfg.firma_nip))
+        # Skutek w KSeF: bez skrótu danych. Token idzie do kolejki (UNIQUE token_operacji), więc ten sam token
+        # z innymi danymi to konflikt, a nie drugie zlecenie wysyłki.
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
@@ -476,6 +480,8 @@ def zapytaj_ksef(request: Request, proba_id: int, token_operacji: str = Form("")
             if istniejace is None:
                 raise HTTPException(status_code=404, detail=_BRAK_PROBY)
             return fragment_zadania(request, istniejace)
+        # Skutek w KSeF (zapytanie o przerwaną wysyłkę): bez skrótu danych. Token w kolejce (UNIQUE token_operacji)
+        # nie pozwala na drugie zlecenie z innymi danymi.
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
@@ -501,6 +507,7 @@ async def pobierz_kurs_nbp(
     usluga_budowlana: str = Form("nie"),
     usluga_art19a_5pkt4: str = Form("nie"),
     usluga_okresowa: str = Form("nie"),
+    nabywca_rodzaj_id: str = Form(""),
     termin: str = Form(""),
     poz_id: list[str] = Form([]),
 ) -> Response:
@@ -561,10 +568,20 @@ async def pobierz_kurs_nbp(
     pola = await request.form()
     poz_stawka_vat = [str(pola.get(f"stawka_{i}", "")) for i in poz_id]
     if rodzaj == "vat":
+        # Kurs VAT zależy od rodzaju nabywcy (art. 106b ust. 1 w zw. z art. 19a ust. 5 pkt 3 lit. a): bez wyboru
+        # program nie wie, czy usługa budowlana dla tego nabywcy przesuwa dzień kursu.
+        if nabywca_rodzaj_id.strip() not in ETYKIETY_RODZAJOW_ID:
+            return fragment_zadania(
+                request,
+                None,
+                blad="Wybierz rodzaj identyfikatora nabywcy, od niego zależy dzień kursu VAT.",
+                status=400,
+            )
         dzien = dzien_powstania_kursu_vat(
             sprzedaz,
             wystawienie,
             usluga_budowlana=usluga_budowlana == "tak",
+            nabywca_rodzaj_id=nabywca_rodzaj_id.strip(),
             wdt="0 WDT" in poz_stawka_vat,
             usluga_art19a_5pkt4=usluga_art19a_5pkt4 == "tak",
             termin_platnosci=termin_dnia,
@@ -643,7 +660,9 @@ def zapisz_stan_recznie(
                 zdanie += f" UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {wynik.wizualizacja.powod_odmowy}"
             return {"wynik": zdanie}
 
-        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "ksef_zapisz_stan_recznie", token_operacji, wykonaj)
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "ksef_zapisz_stan_recznie", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_operacji(request, "Zapis stanu z aplikacji KSeF", wynik, stan_operacji)
 
 
@@ -685,7 +704,7 @@ def odrzuc_numer_zajety(
             }
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, "ksef_odrzuc_numer_zajety", token_operacji, wykonaj
+            kon.ust, "ksef_odrzuc_numer_zajety", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Odrzucenie numeru zajętego", wynik, stan_operacji)
 
@@ -730,6 +749,7 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "tp": "tak" if plan.tp else "nie",
         "budowlana": "tak" if plan.usluga_budowlana else "nie",
         "art19a": "tak" if plan.pola.get("usluga_art19a_5pkt4") else "nie",
+        "art19a34": "tak" if plan.pola.get("usluga_art19a_ust3_4") else "nie",
         "okresowa": "tak" if plan.pola.get("usluga_okresowa") else "nie",
         "suma": (
             f"netto {kwota(podglad.netto, waluta)}, VAT {kwota(podglad.vat, waluta)}, "
@@ -805,6 +825,9 @@ def plany_faktur(request: Request) -> Response:
                 "nazwa": s.nazwa,
                 "stan": "aktywny" if s.aktywny else "zatrzymany",
                 "token": operacje.nowy_token(),
+                "token_znaczniki": operacje.nowy_token(),
+                "jst": s.jst,
+                "gv": s.gv,
             }
             for s in polecenia.lista_szablonow_cyklicznych(kon.cfg, kon.conn, kontekst=kon.kontekst("plany: szablony"))
         ]
@@ -875,6 +898,8 @@ def wystaw_plan(
             parametry["data_wystawienia_nadpisana"] = data_wystawienia.strip()
         if data_sprzedazy.strip():
             parametry["data_sprzedazy_nadpisana"] = data_sprzedazy.strip()
+        # Skutek w KSeF: bez skrótu danych. Token idzie do kolejki (UNIQUE token_operacji), więc ten sam token
+        # z innymi danymi to konflikt, a nie drugie zlecenie wystawienia.
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
@@ -899,7 +924,10 @@ def odrzuc_plan(request: Request, plan_id: int, token_operacji: str = Form("")) 
             plan = polecenia.porzuc_plan(kon.cfg, kon.conn, plan_id, kontekst=kon.kontekst(f"strona: odrzucenie planu nr {plan_id}"))
             return {"wynik": f"Plan nr {plan.id} porzucony (stan: {plan.status})."}
 
-        wynik, stan_operacji = operacje.jednorazowo(kon.ust, "plany_odrzuc", token_operacji, wykonaj)
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "plany_odrzuc", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_operacji(request, "Odrzucenie planu faktury", wynik, stan_operacji)
 
 
@@ -935,6 +963,8 @@ def wznow_plan(
                     "i nie wyśle jej ponownie."
                 ),
             )
+        # Skutek w KSeF (pytanie o numer wysłanej faktury): bez skrótu danych. Token w kolejce (UNIQUE
+        # token_operacji) nie pozwala na drugie zlecenie z innymi danymi.
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
@@ -970,10 +1000,17 @@ def zaplanuj_podobna_plan(
     data_sprzedazy: str = Form(""),
     gtu: str = Form(""),
     tp: bool = Form(False),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Plan „wystaw podobną” z faktury źródłowej: ta sama usługa co
-    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki."""
+    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki. Puste wybory JST i GV przechodzą
+    do usługi jako brak odpowiedzi, a usługa odmawia z komunikatem."""
     with otworz(request, EKRAN) as kon:
         wystawienie = _data_formularza(data_wystawienia, kon.teraz.date())
         sprzedaz = _data_formularza(data_sprzedazy, wystawienie)
@@ -987,12 +1024,19 @@ def zaplanuj_podobna_plan(
                 data_sprzedazy=sprzedaz,
                 gtu=gtu.strip(),
                 tp=tp,
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
                 kontekst=kon.kontekst(f"strona: plan podobnej do {numer_zrodlowy.strip()}"),
             )
             return {"wynik": f"Plan nr {plan_id} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, "plany_podobna", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "plany_podobna", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Plan z faktury podobnej", wynik, stan_operacji)
 
@@ -1033,7 +1077,8 @@ def uruchom_cykliczne(
             return {"wynik": f"Przygotowano {liczba} planów (stan: czeka). Nic nie wysłano, numery nie zostały zarezerwowane."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, "plany_cykliczne", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "plany_cykliczne", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Faktury cykliczne: plany", wynik, stan_operacji)
 
@@ -1051,6 +1096,7 @@ def _wiersz_startowy() -> dict[str, str]:
         "cena_netto": "",
         "stawka_vat": "",
         "zalacznik_15": "nie",
+        "towar_zal15": "",
         "oss_rodzaj": "",
         "oss_stawka_panstwa": "",
         "oss_zrodlo_stawki": "",
@@ -1127,7 +1173,11 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "tryb_vat": "",
         "usluga_budowlana": "nie",
         "usluga_art19a_5pkt4": "nie",
+        "usluga_art19a_ust3_4": "nie",
         "usluga_okresowa": "nie",
+        "potwierdzenie_wywozu": "nie",
+        "okres_od": "",
+        "okres_do": "",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
         "waluta": "PLN",
@@ -1137,6 +1187,13 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "nabywca_rozlicza_podatek": "",
         "vat_ue_posrednik": "",
         "vat_ue_ostatni": "",
+        # Pusto: znacznik JST i GV wybiera człowiek (bez domyślnej wartości), Podmiot3 wpisuje się przy „tak”.
+        "jst": "",
+        "jst_nip": "",
+        "jst_nazwa": "",
+        "gv": "",
+        "gv_nip": "",
+        "gv_nazwa": "",
         # Pusto: państwo zwolnienia SME wpisuje człowiek, a brak pola to zwykła faktura.
         "zwolnienie_sme_kraj": "",
         "kurs_vat": "",
@@ -1172,7 +1229,11 @@ def kreator_formularz(request: Request) -> Response:
             pola["nabywca_rodzaj_id"] = szkic.nabywca_rodzaj_id or pola["nabywca_rodzaj_id"]
             pola["usluga_budowlana"] = "tak" if szkic.usluga_budowlana else "nie"
             pola["usluga_art19a_5pkt4"] = "tak" if szkic.usluga_art19a_5pkt4 else "nie"
+            pola["usluga_art19a_ust3_4"] = "tak" if szkic.usluga_art19a_ust3_4 else "nie"
             pola["usluga_okresowa"] = "tak" if szkic.usluga_okresowa else "nie"
+            pola["potwierdzenie_wywozu"] = "tak" if szkic.potwierdzenie_wywozu else "nie"
+            pola["okres_od"] = szkic.okres_od or ""
+            pola["okres_do"] = szkic.okres_do or ""
             pola["faktura_do_paragonu"] = "tak" if szkic.faktura_do_paragonu else ""
             if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
                 pola["vat_ue_posrednik"] = "tak" if szkic.vat_ue_posrednik else "nie"
@@ -1188,6 +1249,7 @@ def kreator_formularz(request: Request) -> Response:
                     "cena_netto": str(p.cena_netto).replace(".", ","),
                     "stawka_vat": p.stawka_vat,
                     "zalacznik_15": "tak" if p.zalacznik_15 else "nie",
+                    "towar_zal15": "" if p.towar_zal15 is None else ("towar" if p.towar_zal15 else "usluga"),
                     "oss_rodzaj": "" if p.oss is None else p.oss.rodzaj,
                     "oss_stawka_panstwa": ""
                     if p.oss is None or p.oss.stawka_panstwa is None
@@ -1322,6 +1384,12 @@ def fraza_wysylki(srodowisko: str, nip: str) -> str:
     return f"WYSLIJ {srodowisko.upper()} {nip}".rstrip()
 
 
+def fraza_ponowienia(srodowisko: str, numer: str) -> str:
+    """Pisemne potwierdzenie ponowienia wysyłki szkicu: środowisko próby i numer faktury, budowane po stronie
+    serwera. Ponowienie idzie w to samo środowisko, więc napis musi je nazywać (produkcja jest nieodwracalna)."""
+    return f"PONOW {srodowisko.upper()} {numer}"
+
+
 def _termin_formularza(f: FormularzFaktury, tor_ksiegi: bool) -> date | None:
     """Termin płatności z formularza. Tor ksiąg handlowych wymaga go (dekret
     zakłada rozrachunek z odbiorcą, a program go nie zgaduje); tor KPiR
@@ -1414,6 +1482,7 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 ("poz_cena_netto", w["cena_netto"]),
                 ("poz_stawka_vat", w["stawka_vat"]),
                 ("poz_zalacznik_15", w["zalacznik_15"]),
+                ("poz_towar_zal15", w["towar_zal15"]),
                 ("poz_oss_rodzaj", w["oss_rodzaj"]),
                 ("poz_oss_stawka_panstwa", w["oss_stawka_panstwa"]),
                 ("poz_oss_zrodlo_stawki", w["oss_zrodlo_stawki"]),
@@ -1481,6 +1550,8 @@ def kreator_wystaw(
             parametry["termin"] = termin.isoformat()
         if f.gtu:
             parametry["gtu"] = ",".join(f.gtu)
+        # Skutek w KSeF: bez skrótu danych. Token idzie do kolejki (UNIQUE token_operacji), więc ten sam token
+        # z innymi danymi to konflikt, a nie drugie zlecenie wystawienia.
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
@@ -1493,6 +1564,10 @@ def kreator_wystaw(
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
     return fragment_zadania(request, zadanie)
+
+
+#: Etykiety rodzaju pozycji z załącznika nr 15 na karcie faktury (`None` to pozycja bez oznaczenia).
+_ETYKIETY_RODZAJU_ZAL15 = {True: "towar", False: "usługa", None: "nie podano"}
 
 
 def _strona_szczegolow(
@@ -1518,9 +1593,19 @@ def _strona_szczegolow(
         "offline": w.status == "offline",
         "bez_kursu": w.potrzebuje_kursu,
         "srodowisko_offline": w.srodowisko_offline,
+        "ponowienie": w.ponowienie_mozliwe,
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
     rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
+    # Sekcja rodzaju zał. 15 dotyczy tylko faktury, która weszła do obrotu: szkic nie ma rodzaju do oznaczenia.
+    zal15_pozycje = (
+        [
+            {"lp": p.lp, "nazwa": p.nazwa, "rodzaj": _ETYKIETY_RODZAJU_ZAL15[p.towar_zal15]}
+            for p in pozycje_zal15(kon.conn, faktura_id)
+        ]
+        if w.status in STATUSY_WYSTAWIONE
+        else []
+    )
     return strona_ekranu(
         request,
         kon,
@@ -1529,6 +1614,7 @@ def _strona_szczegolow(
             "f": widok,
             "rok": rok_widoku,
             "tor_ksiegi": tor_ksiegi,
+            "zal15_pozycje": zal15_pozycje,
             "wynik": wynik,
             "token_dokoncz": operacje.nowy_token(),
             "token_kurs": operacje.nowy_token(),
@@ -1536,6 +1622,9 @@ def _strona_szczegolow(
             "token_email": operacje.nowy_token(),
             "token_przypadek": operacje.nowy_token(),
             "token_srodowisko": operacje.nowy_token(),
+            "token_rodzaj_zal15": operacje.nowy_token(),
+            "token_ponow": operacje.nowy_token(),
+            "fraza_ponowienia": fraza_ponowienia(w.srodowisko_proby or "", w.numer),
         },
         status=status,
     )
@@ -1600,7 +1689,8 @@ def przypadek_offline(
         # Odmowa przypadku (status, przypadek, data) wychodzi przed zapisem, więc zwalnia token: poprawione pola
         # tym samym tokenem mają się wykonać.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
         opis, kod = widok_wyniku(wynik, stan, f"Przypadek trybu offline, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
@@ -1651,9 +1741,82 @@ def srodowisko_offline(
             )
             return {"tekst": f"Faktura {w.numer}: zapisano środowisko {zapisane}. Dosyłka wyśle ją tylko tam."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_srodowisko_offline", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_srodowisko_offline", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Środowisko offline, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/rodzaj-zal15")
+def rodzaj_zal15(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    lp: str = Form(""),
+    rodzaj: str = Form(""),
+) -> Response:
+    """Rodzaj (towar albo usługa) pozycji z załącznikiem nr 15 wystawionej faktury: ta sama funkcja co
+    `faktury rodzaj-zal15`. Numer pozycji i rodzaj idzą z formularza bez wartości domyślnej; odmowa usługi
+    wraca pełną stroną i nic nie zapisuje."""
+    if not lp.strip().isdigit() or int(lp.strip()) < 1:
+        raise HTTPException(status_code=400, detail="Numer pozycji (lp) to liczba od 1.")
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        numer_lp = int(lp.strip())
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.ustaw_rodzaj_zal15_faktury(
+                kon.cfg,
+                kon.conn,
+                faktura_id=faktura_id,
+                lp=numer_lp,
+                rodzaj=rodzaj.strip(),
+                kontekst=kon.kontekst(f"strona: rodzaj zal. 15 pozycji {numer_lp}, faktura {w.numer}"),
+            )
+            return {"tekst": f"Faktura {w.numer}: pozycja {numer_lp} oznaczona jako {rodzaj.strip()} z załącznika nr 15."}
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "sprzedaz_rodzaj_zal15", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych
+        )
+        opis, kod = widok_wyniku(wynik, stan, f"Rodzaj z załącznika nr 15, faktura {w.numer}")
+        return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/ponow-wysylke")
+def ponow_wysylke(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Ponowienie wysyłki szkicu, którego próba została zamknięta jako nie doszła: ta sama treść XML, bez formularza,
+    ta sama funkcja co `faktury ponow-wysylke` i okno. Wysyłka idzie ZLECENIEM workerowi (rodzaj `ksef_ponow_wysylke`), jak
+    dosyłka. Dostępność i potwierdzenie sprawdza PRZED kolejką: odmowa nic nie zleca."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        if not w.ponowienie_mozliwe:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Faktura {w.numer} nie ma zamkniętej próby wysyłki do ponowienia. Akcja działa tylko dla "
+                "szkicu, którego próba została zamknięta jako nie doszła.",
+            )
+        srodowisko_proby = w.srodowisko_proby or ""
+        sprawdz_potwierdzenie(potwierdzenie, fraza_ponowienia(srodowisko_proby, w.numer))
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "ksef_ponow_wysylke",
+                {"faktura_id": faktura_id},
+                kontekst=kon.kontekst(f"strona: ponowienie wysyłki faktury {w.numer} ({srodowisko_proby})"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
 
 
 @router.get("/faktury-sprzedaz/{faktura_id}/pdf")
@@ -1810,7 +1973,8 @@ def wystaw_wezwanie(
             return {"wynik": _opis_wezwania(wynik)}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "sprzedaz_wezwanie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "sprzedaz_wezwanie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Wystawienie wezwania do zapłaty", wynik, stan)
 
@@ -1920,7 +2084,8 @@ def dokoncz_ksiegowanie(
             return {"wynik": _opis_dokonczenia(wynik)}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "sprzedaz_dokoncz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "sprzedaz_dokoncz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Dokończenie księgowania", wynik, stan)
 
@@ -1959,7 +2124,8 @@ def zadekretuj(
             return {"wynik": f"Zadekretowano: dekret {wynik.dekret_id}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "sprzedaz_zadekretuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "sprzedaz_zadekretuj", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Zadekretowanie faktury sprzedaży", wynik, stan)
 
@@ -1988,6 +2154,8 @@ def wyslij_email(
         return fragment_zadania(request, None, blad="Podaj co najmniej jednego odbiorcę.", status=400)
     with otworz(request, EKRAN) as kon:
         _wiersz_faktury(kon, faktura_id)
+        # Wysyłka e-mailem: bez skrótu danych. Token idzie do kolejki (UNIQUE token_operacji), więc ten sam token
+        # z innymi danymi to konflikt, a nie drugie zlecenie wysyłki.
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
@@ -2022,7 +2190,8 @@ def zatrzymaj_szablon_cykliczny(
             return {"wynik": f"Szablon nr {szablon.id} ({szablon.nazwa}) zatrzymany."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, f"szablon_zatrzymaj:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"szablon_zatrzymaj:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Zatrzymanie szablonu", wynik, stan_operacji)
 
@@ -2045,9 +2214,49 @@ def wznow_szablon_cykliczny(
             return {"wynik": f"Szablon nr {szablon.id} ({szablon.nazwa}) aktywny."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, f"szablon_wznow:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"szablon_wznow:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Wznowienie szablonu", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/szablony/{szablon_id}/znaczniki")
+def ustaw_znaczniki_szablonu_cyklicznego(
+    request: Request,
+    szablon_id: str,
+    token_operacji: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
+) -> Response:
+    """Odpowiedzi JST i GV szablonu cyklicznego (Podmiot3): ta sama usluga co `faktury cykliczne znaczniki` i okno.
+    Puste wybory tak/nie przechodza do uslugi jako brak odpowiedzi, a usluga odmawia z komunikatem."""
+    identyfikator = liczba_calkowita(szablon_id, "szablon")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, str]:
+            szablon = polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+                kon.cfg,
+                kon.conn,
+                identyfikator,
+                kontekst=kon.kontekst(f"strona: znaczniki szablonu cyklicznego nr {identyfikator}"),
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
+            )
+            return {"wynik": f"Zapisano odpowiedzi JST i GV szablonu nr {szablon.id} ({szablon.nazwa})."}
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, f"szablon_znaczniki:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+    return odpowiedz_operacji(request, "Znaczniki szablonu", wynik, stan_operacji)
 
 
 @router.post("/faktury-sprzedaz/nowa/odepnij-zastepowana")
@@ -2093,6 +2302,7 @@ def dodaj_pozycje_kartoteki(
     cena_netto: str = Form(""),
     stawka_vat: str = Form(""),
     zalacznik_15: str = Form(""),
+    towar_zal15: str = Form(""),
 ) -> Response:
     """Definicja pozycji kartoteki: ta sama usluga co `pozycje dodaj` i okno. Pola bez wartosci
     domyslnych; odmowe z nazwa pola daje usluga, a odmowa zwalnia token."""
@@ -2107,6 +2317,7 @@ def dodaj_pozycje_kartoteki(
                 cena_netto=cena_netto.strip(),
                 stawka_vat=stawka_vat.strip(),
                 zalacznik_15=zalacznik_15 == "1",
+                towar_zal15=towar_zal15.strip() or None,
                 kontekst=kon.kontekst(f"strona: pozycja kartoteki {nazwa.strip()}"),
             )
             return {"wynik": f"Zapisano pozycję kartoteki nr {numer}: {nazwa.strip()}."}
@@ -2196,12 +2407,21 @@ def dodaj_szablon_cykliczny(
     usluga_budowlana: str = Form(""),
     usluga_art19a_5pkt4: str = Form(""),
     usluga_okresowa: str = Form(""),
+    usluga_art19a_ust3_4: str = Form(""),
+    okres: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     pozycja_nazwa: str = Form(""),
     pozycja_ilosc: str = Form(""),
     pozycja_jm: str = Form(""),
     pozycja_cena_netto: str = Form(""),
     pozycja_stawka_vat: str = Form(""),
     pozycja_zalacznik_15: str = Form(""),
+    pozycja_towar_zal15: str = Form(""),
 ) -> Response:
     """Nowy szablon faktury cyklicznej: ta sama usluga co `faktury cykliczne dodaj` i okno. Trasa
     zamienia tylko liczby, daty i wybory tak/nie z formularza; kazde pole bez wartosci domyslnej
@@ -2215,6 +2435,7 @@ def dodaj_szablon_cykliczny(
     usluga_wybor = tak_nie(usluga_budowlana, "Usługa budowlana lub budowlano-montażowa")
     art19a_wybor = tak_nie(usluga_art19a_5pkt4, "Usługa z art. 19a ust. 5 pkt 4")
     okresowa_wybor = tak_nie(usluga_okresowa, "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
+    art19a34_wybor = tak_nie(usluga_art19a_ust3_4, "Usługa z art. 19a ust. 3 i 4")
     pozycje = [
         {
             "nazwa": pozycja_nazwa.strip(),
@@ -2223,6 +2444,7 @@ def dodaj_szablon_cykliczny(
             "cena_netto": pozycja_cena_netto.strip(),
             "stawka_vat": pozycja_stawka_vat.strip(),
             "zalacznik_15": pozycja_zalacznik_15 == "1",
+            "towar_zal15": pozycja_towar_zal15.strip() or None,
         }
     ]
     with otworz(request, EKRAN) as kon:
@@ -2251,6 +2473,14 @@ def dodaj_szablon_cykliczny(
                 usluga_budowlana=usluga_wybor,
                 usluga_art19a_5pkt4=art19a_wybor,
                 usluga_okresowa=okresowa_wybor,
+                usluga_art19a_ust3_4=art19a34_wybor,
+                okres_regula=okres.strip().replace("-", "_") or None,
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
             )
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
 

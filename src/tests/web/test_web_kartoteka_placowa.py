@@ -1024,7 +1024,7 @@ def test_zestawienie_pfron_drugie_wyslanie_z_tym_samym_tokenem_liczy_od_nowa(kli
         },
     )
     assert "nie jest liczbą" in drugi.text, drugi.text
-    assert "wcześniejszego wysyłania" not in drugi.text
+    assert "nic nie zapisano drugi raz" not in drugi.text
 
 
 def test_zestawienie_zfss_drugie_wyslanie_z_tym_samym_tokenem_liczy_od_nowa(klient, konto, csrf_sesji, ustawienia):
@@ -1048,7 +1048,7 @@ def test_zestawienie_zfss_drugie_wyslanie_z_tym_samym_tokenem_liczy_od_nowa(klie
     )
     assert "Rok to cztery cyfry." in drugi.text, drugi.text
     assert "Odpis za 2026" not in drugi.text
-    assert "wcześniejszego wysyłania" not in drugi.text
+    assert "nic nie zapisano drugi raz" not in drugi.text
 
 
 def test_wczytanie_danych_osoby_idzie_w_tresci_zadania_nie_w_adresie(klient, konto, csrf_sesji, ustawienia):

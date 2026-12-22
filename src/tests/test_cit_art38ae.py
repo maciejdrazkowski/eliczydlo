@@ -374,12 +374,10 @@ def test_luka_w_ksiegach_roku_poprzedniego_odmawia_zamiast_zakladac_zera(tmp_pat
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
-    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2026 I poł.", data_od=date(2026, 1, 1), data_do=date(2026, 6, 30)
-    )
-    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
-    )
+    # Luka 01.07-31.12.2026 jest celowa: usługa `otworz_okres_obrotowy` jej nie przepuści (art. 3 ust. 1 pkt 9 UoR),
+    # więc okresy zakłada model.
+    okres_2026 = ksiegi_model.otworz_okres(conn, nazwa="2026 I poł.", data_od=date(2026, 1, 1), data_do=date(2026, 6, 30))
+    okres_2027 = ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,
@@ -567,16 +565,17 @@ def test_zaliczka_2026_z_ksiegami_2025_ponad_prog_nie_pyta_o_art38ae(tmp_path: P
     assert zaliczka.stawka == Decimal("0.19")
 
 
-def _spolka_z_latami(tmp_path: Path, lata: list[tuple[date, date]]):
+def _spolka_z_latami(tmp_path: Path, lata: list[tuple[date, date]], *, po_zmianie: tuple[date, ...] = ()):
     """Rok 2026 z przychodem 250 mln zł (ponad próg 210 mln zł = 50 mln euro × 4,2), potem kolejne okresy
-    `lata` (od, do). Kartoteka od 2027 z odpowiedzią „tak”. Zwraca konfigurację, połączenie i id okresów z `lata`."""
+    `lata` (od, do). `po_zmianie` wskazuje początki okresów, które są pierwszymi po zmianie roku obrotowego.
+    Kartoteka od 2027 z odpowiedzią „tak”. Zwraca konfigurację, połączenie i id okresów z `lata`."""
     cfg, conn = _zaloz_spolke(tmp_path, date(2026, 1, 1))
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     okres_2026 = _pierwszy_okres(conn, kontekst, date(2026, 1, 1), date(2026, 12, 31), "2026")
     ids = [
         uslugi_ksiegi.otworz_okres_obrotowy(
             conn, kontekst=kontekst, nazwa=f"{od.isoformat()}..{do.isoformat()}", data_od=od, data_do=do,
-            podstawa="test: okres dłuższy niż 12 miesięcy",
+            podstawa="test: okres dłuższy niż 12 miesięcy", pierwszy_po_zmianie_roku=od in po_zmianie,
         )
         for od, do in lata
     ]
@@ -595,7 +594,9 @@ def test_ust_3_rok_15_miesiecy_nie_przenosi_stawki_na_nastepny_rok(tmp_path: Pat
     dziedziczy jej: zaliczka idzie stawką 19 % (kartoteka pozostały) bez odmowy „ust. 3”. Przed poprawką program
     odmawiał przez rekurencję po roku 15-miesięcznym."""
     cfg, conn, ids = _spolka_z_latami(
-        tmp_path, [(date(2027, 1, 1), date(2028, 3, 31)), (date(2028, 4, 1), date(2029, 3, 31))]
+        tmp_path,
+        [(date(2027, 1, 1), date(2028, 3, 31)), (date(2028, 4, 1), date(2029, 3, 31))],
+        po_zmianie=(date(2027, 1, 1),),
     )
     zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=ids[1], miesiac="2028-06")
     assert zaliczka.stawka == Decimal("0.19")

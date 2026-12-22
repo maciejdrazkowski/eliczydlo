@@ -551,19 +551,24 @@ def test_odpowiedz_art38ae_spoza_zbioru_to_400_i_nic_nie_zapisuje(
 
 
 @SPOLKA
-def test_odpowiedz_art38ae_po_zapisie_odswieza_widok_z_nowym_tokenem(
+def test_odpowiedz_art38ae_powtorka_nie_zapisuje_a_inna_odpowiedz_tym_samym_tokenem_to_nowy_zapis(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """Sukces odsyła HX-Refresh, a formularz zostaje przy tym samym tokenie; kolejne wysłanie z innymi danymi
-    dostaje zapisany wynik pierwszego i nic nie zapisuje."""
+    """Sukces odsyła HX-Refresh, a formularz zostaje przy tym samym tokenie. Skrót danych wiąże wynik z danymi
+    formularza: to samo wysłanie to powtórka bez nowego zapisu, a inna odpowiedź z tym tokenem to nowy zapis."""
     _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     profil_id = baza_ksiegowa.execute("SELECT id FROM profil_cit").fetchone()[0]
-    odp = klient.post(
-        "/cit/art38ae/odpowiedz",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "profil_id": str(profil_id), "odpowiedz": "tak"},
-    )
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "profil_id": str(profil_id)}
+    odp = klient.post("/cit/art38ae/odpowiedz", data={**dane, "odpowiedz": "tak"})
     assert odp.status_code == 200
     assert odp.headers.get("HX-Refresh") == "true"
+    powtorka = klient.post("/cit/art38ae/odpowiedz", data={**dane, "odpowiedz": "tak"})
+    assert powtorka.status_code == 200
+    assert "wcześniejszego zapisu tych samych danych" in powtorka.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'odpowiedz_art38ae'") == 1
+    zmiana = klient.post("/cit/art38ae/odpowiedz", data={**dane, "odpowiedz": "nie"})
+    assert zmiana.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'odpowiedz_art38ae'") == 2
 
 
 @SPOLKA
@@ -780,3 +785,28 @@ def test_korekta_do_innego_okresu_wraca_na_ewidencje_tego_okresu(
     )
     assert odp.status_code == 200
     assert odp.headers.get("HX-Redirect") == f"/cit?okres_id={okres_2027}"
+
+
+@SPOLKA
+@pytest.mark.parametrize(
+    ("kwota", "opis", "wpisow"),
+    [("700,00", "Dywidenda druga", 2), ("500,00", "Dywidenda", 1)],
+)
+def test_roznica_ten_sam_token_nowe_dane_to_kolejny_wpis_a_te_same_powtorka(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, kwota, opis, wpisow
+):
+    """Ten sam token z inną kwotą i opisem dopisuje drugą korektę, a te same dane to powtórka bez nowego wiersza."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    dane = _dane_roznicy(
+        okres_id,
+        csrf=csrf_sesji,
+        rodzaj="przychod_niepodatkowy",
+        charakter="przejsciowy",
+        kwota="500,00",
+        opis="Dywidenda",
+        podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+    )
+    assert klient.post("/cit/roznica/dodaj", data=dane).status_code == 200
+    drugi = klient.post("/cit/roznica/dodaj", data={**dane, "kwota": kwota, "opis": opis})
+    assert drugi.status_code == 200, drugi.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == wpisow
