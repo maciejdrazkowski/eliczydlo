@@ -1651,6 +1651,203 @@ def test_zaplata_rozdzielona_na_dwie_faktury_zakupu_zamyka_oba_rozrachunki(
     assert all(ksiegi_rozrachunki.rozrachunek(conn, d.rozrachunek_id).rozliczony for d in wynik.domkniete)
 
 
+def _rozdzial_1845_na_dwie_faktury(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, int, int]:
+    """Przelew 1845,00 zł rozdzielony na FZ 7/2027 (1230,00 zł) i FZ 8/2027 (615,00 zł). Dane fikcyjne: druga faktura
+    ma netto 500,00 i VAT 115,00 zł (500,00 + 115,00 = 615,00). Zwraca id pozycji wyciągu i id obu faktur."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    faktura_1 = _wstaw_fakture_zakupu(conn)
+    faktura_2 = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto="500.00", vat="115.00", brutto="615.00"
+    )
+    _dekret_zakupu(cfg, conn, faktura_1, odliczenie="pelne", proporcja=None)
+    _dekret_zakupu(cfg, conn, faktura_2, odliczenie="pelne", proporcja=None)
+    iban = "PL61109010140000071219812874"
+    if conn.execute("SELECT 1 FROM rachunek_bankowy WHERE iban = ?", (iban,)).fetchone() is None:
+        conn.execute(
+            "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+            "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', NULL, 'Testowa spółka', ?, NULL, 'PLN', 'recznie', 1, 0)",
+            (iban,),
+        )
+    kursor = conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, "
+        "hash_pozycji) VALUES (?, ?, '-1845.00', 'Przelew za FZ 7/2027 i FZ 8/2027', 'wyciag.mt940', 'mt940', "
+        "'hash-rozdzial-1845')",
+        (iban, _ZAPLATA.isoformat()),
+    )
+    conn.commit()
+    pozycja_id = int(kursor.lastrowid or 0)
+    bank_dopasowanie.rozdziel_zaplate_zakupu(
+        conn, pozycja_id, przydzialy=[(faktura_1, Decimal("1230.00")), (faktura_2, Decimal("615.00"))]
+    )
+    return pozycja_id, faktura_1, faktura_2
+
+
+def _powiazania_wplaty_rozdzialu(conn: sqlite3.Connection, pozycja_id: int) -> list[tuple[int, int, int]]:
+    """Wiersze `wyciag_pozycja_dekret_wplaty` pozycji: (faktura, dekret, rozrachunek)."""
+    return [
+        (int(w[0]), int(w[1]), int(w[2]))
+        for w in conn.execute(
+            "SELECT faktura_id, dekret_id, rozrachunek_id FROM wyciag_pozycja_dekret_wplaty "
+            "WHERE pozycja_id = ? ORDER BY faktura_id",
+            (pozycja_id,),
+        ).fetchall()
+    ]
+
+
+def test_rozdzial_zakupu_ponowne_domkniecie_po_cofnieciu_rozlicza_ten_sam_zapis(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Przelew 1845,00 zł na FZ 7/2027 (1230,00 zł) i FZ 8/2027 (615,00 zł). Liczby ręcznie: bank Ma 1845,00 zł,
+    czyli saldo konta 130 -184500 gr. Domknięcie, `ksiegi rozrachunki cofnij` obu rozliczeń (zapisy zostają), ponowne
+    domknięcie. Ma użyć tych samych dekretów: bez nowego dekretu i z bankiem dalej na 1845,00 zł."""
+    cfg, conn = spolka
+    pozycja_id, faktura_1, faktura_2 = _rozdzial_1845_na_dwie_faktury(cfg, conn)
+
+    pierwsze = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu")
+    )
+    assert pierwsze.pominiete == ()
+    assert sorted((d.faktura_id, d.kwota) for d in pierwsze.domkniete) == [
+        (faktura_1, Decimal("1230.00")),
+        (faktura_2, Decimal("615.00")),
+    ]
+    assert _saldo_konta_grosze(conn, "130") == -184500
+    powiazania = _powiazania_wplaty_rozdzialu(conn, pozycja_id)
+    assert [f for f, _d, _r in powiazania] == [faktura_1, faktura_2]
+
+    for domkniecie in pierwsze.domkniete:
+        ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=domkniecie.rozliczenie_id)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    drugie = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("ponowne domknięcie z wyciągu")
+    )
+
+    assert drugie.pominiete == ()
+    assert sorted((d.faktura_id, d.kwota) for d in drugie.domkniete) == [
+        (faktura_1, Decimal("1230.00")),
+        (faktura_2, Decimal("615.00")),
+    ]
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert _powiazania_wplaty_rozdzialu(conn, pozycja_id) == powiazania
+    assert _saldo_konta_grosze(conn, "130") == -184500
+    assert all(ksiegi_rozrachunki.rozrachunek(conn, d.rozrachunek_id).rozliczony for d in drugie.domkniete)
+
+
+def test_cofniecie_rozdzialu_przy_czynnym_dekrecie_odmawia_i_nic_nie_zmienia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Po cofnięciu rozliczeń dekret wpłaty jest nadal czynny, więc `cofnij-rozdzial-zakupu` ma odmówić
+    (`bank.cofniecie_dekret_czynny`) i nie ruszy ani przydziałów, ani dekretów, ani salda banku."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    cfg, conn = spolka
+    pozycja_id, _faktura_1, _faktura_2 = _rozdzial_1845_na_dwie_faktury(cfg, conn)
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu")
+    )
+    for domkniecie in wynik.domkniete:
+        ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=domkniecie.rozliczenie_id)
+
+    przydzialy_przed = conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0]
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    powiazania_przed = _powiazania_wplaty_rozdzialu(conn, pozycja_id)
+
+    with pytest.raises(BankError) as blad:
+        bank_dopasowanie.cofnij_rozdzial_zakupu(conn, pozycja_id)
+    assert blad.value.kod == "bank.cofniecie_dekret_czynny"
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == przydzialy_przed == 2
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert _powiazania_wplaty_rozdzialu(conn, pozycja_id) == powiazania_przed
+    assert _saldo_konta_grosze(conn, "130") == -184500
+
+
+def test_cofniecie_rozdzialu_po_stornie_dekretow_przechodzi(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Storno obu dekretów zdejmuje ich rozliczenia i wpłatę z banku (saldo 130 wraca do 0). Wtedy
+    `cofnij-rozdzial-zakupu` przechodzi i zdejmuje oba przydziały."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = spolka
+    pozycja_id, _faktura_1, _faktura_2 = _rozdzial_1845_na_dwie_faktury(cfg, conn)
+    ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu"))
+    for _faktura_id, dekret_id, _rozrachunek_id in _powiazania_wplaty_rozdzialu(conn, pozycja_id):
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("storno wpłaty"),
+            dekret_id=dekret_id,
+            data_zaksiegowania=_ZAPLATA,
+            opis="Storno zapłaty testowej",
+        )
+    assert _saldo_konta_grosze(conn, "130") == 0
+
+    bank_dopasowanie.cofnij_rozdzial_zakupu(conn, pozycja_id)
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+
+
+def test_cofniete_rozliczenie_jednej_faktury_rozdzialu_domyka_tylko_ja(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Przelew 1845,00 zł na FZ 7/2027 (1230,00 zł) i FZ 8/2027 (615,00 zł). Po domknięciu cofam tylko rozliczenie
+    FZ 7/2027. Rozliczenie FZ 8/2027 zostaje, więc pozycja nie jest już "zrobiona" w całości. Ponowne domknięcie ma
+    rozliczyć tylko FZ 7/2027 (1230,00 zł) i użyć jej starego zapisu: bez nowego dekretu, saldo banku -184500 gr.
+    Przed poprawką rozliczenie FZ 8/2027 ukrywało całą pozycję i FZ 7/2027 nie wracała do ksiąg."""
+    cfg, conn = spolka
+    pozycja_id, faktura_1, faktura_2 = _rozdzial_1845_na_dwie_faktury(cfg, conn)
+    pierwsze = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("domknięcie z wyciągu")
+    )
+    rozliczenie_1 = next(d.rozliczenie_id for d in pierwsze.domkniete if d.faktura_id == faktura_1)
+    ksiegi_rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_1)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    drugie = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy("ponowne domknięcie z wyciągu")
+    )
+
+    assert drugie.pominiete == ()
+    assert [(d.faktura_id, d.kwota) for d in drugie.domkniete] == [(faktura_1, Decimal("1230.00"))]
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert _saldo_konta_grosze(conn, "130") == -184500
+    assert ksiegi_rozrachunki.rozrachunek(conn, drugie.domkniete[0].rozrachunek_id).rozliczony
+    rozrachunek_drugiej = next(r for f, _d, r in _powiazania_wplaty_rozdzialu(conn, pozycja_id) if f == faktura_2)
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_drugiej).rozliczony
+
+
+def test_zwrot_zaliczki_ta_sama_pozycja_rozdzialu_zakupu_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Przelew 1845,00 zł rozdzielony na FZ 7/2027 i FZ 8/2027, jeszcze niedomknięty. Ten sam wydatek nie może być
+    też zwrotem nadpłaty zaliczki (dwa zapisy naraz). Odmowa idzie przed zapisem: bez dekretu i bez ruchu zaliczki."""
+    cfg, conn = spolka
+    pozycja_id, faktura_1, _faktura_2 = _rozdzial_1845_na_dwie_faktury(cfg, conn)
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as odmowa:
+        ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwrot zaliczki z wyciągu"),
+            pozycja_id=pozycja_id,
+            faktura_id=faktura_1,
+        )
+
+    assert odmowa.value.kod == "ksiegi.pozycja_przypisana"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_ruch_wyciagu").fetchone()[0] == 0
+
+
 def test_dopasowanie_bankowe_domyka_rozrachunek_bez_udzialu_czlowieka(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

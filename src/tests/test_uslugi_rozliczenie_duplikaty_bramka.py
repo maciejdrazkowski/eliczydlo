@@ -152,6 +152,24 @@ def test_rozstrzygniecie_pary_faktycznie_zdejmuje_blokade_bramki(conn):
     assert [] == [p for p in _krok(stan, 1).problemy if p.kod == "duplikat_dokumentu"]
 
 
+def test_wskazowka_dwoch_zapisow_podaje_nie_duplikat_i_duplikat(conn):
+    """Dwa zapisy w księdze: wskazówka wymienia obie decyzje, bo para bez werdyktu zostaje na liście nawet po stornie.
+    Różne faktury zamyka `dokumenty nie-duplikat`, ta sama faktura po stornie `dokumenty duplikat`."""
+    pierwszy, drugi = _dwa_zaksiegowane_dokumenty(conn)
+
+    (problem,) = [
+        p
+        for p in rozliczenie.stan_miesiaca(_cfg(), conn, OKRES).problemy
+        if p.kod == "duplikat_dokumentu" and p.blokuje_zamkniecie
+    ]
+    rozwiazanie = problem.rozwiazanie
+    assert (
+        f"dokumenty nie-duplikat --dokument {pierwszy} --porownany-z {drugi}" in rozwiazanie
+        or f"dokumenty nie-duplikat --dokument {drugi} --porownany-z {pierwszy}" in rozwiazanie
+    )
+    assert "dokumenty duplikat --dokument <id zdjętego> --duplikat-z <id zostawionego>" in rozwiazanie
+
+
 def _wstaw_dokument(
     conn: sqlite3.Connection, *, nazwa: str, numer: str, nip: str, encja_id: int | None
 ) -> int:
