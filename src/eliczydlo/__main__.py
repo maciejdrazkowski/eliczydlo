@@ -16286,7 +16286,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="ZL",
         help=(
             "opłata leasingu, najmu albo dzierżawy samochodu osobowego (art. 23 ust. 1 pkt 47a): "
-            "wartość samochodu w złotych; wymaga --leasing-kategoria i --leasing-czesc-objeta-limitem"
+            "wartość samochodu z VAT nieodliczonym w złotych (art. 23 ust. 5a); wymaga --leasing-kategoria i --leasing-czesc-objeta-limitem"
         ),
     )
     zakup_parser.add_argument(
@@ -16304,7 +16304,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         default=None,
         metavar="ZL",
         help=(
-            "część opłaty z tej faktury, do której odnosi się limit: przy leasingu spłata wartości "
+            "część opłaty z tej faktury z VAT nieodliczonym (art. 23 ust. 5a), do której odnosi się limit: przy leasingu spłata wartości "
             "samochodu z harmonogramu (ust. 5c), przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie"
         ),
     )

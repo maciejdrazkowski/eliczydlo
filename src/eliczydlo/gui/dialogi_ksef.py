@@ -280,14 +280,14 @@ class ZaksiegujZakupDialog(QDialog):
         # Opłata za samochód osobowy: leasing, najem lub dzierżawa (art. 23 ust. 1 pkt 47a).
         self._checkbox_leasing = QCheckBox("Opłata za samochód osobowy: leasing, najem lub dzierżawa (pkt 47a)")
         self._pole_leasing_wartosc = QLineEdit()
-        self._pole_leasing_wartosc.setPlaceholderText("wartość samochodu w zł, np. 200000")
+        self._pole_leasing_wartosc.setPlaceholderText("wartość samochodu z VAT nieodliczonym w zł, np. 200000")
         self._combo_leasing_kategoria = QComboBox()
         self._combo_leasing_kategoria.addItem("— wybierz —", None)
         for kod, etykieta in _kategorie_leasingu(date.today()):
             self._combo_leasing_kategoria.addItem(etykieta, kod)
         self._pole_leasing_czesc = QLineEdit()
         self._pole_leasing_czesc.setPlaceholderText(
-            "zł z tej faktury: spłata wartości samochodu (leasing) albo cała opłata (najem)"
+            "zł z VAT nieodliczonym z tej faktury: spłata wartości samochodu (leasing) albo cała opłata (najem)"
         )
         self._checkbox_leasing.toggled.connect(self._leasing_zmienione)
         self._leasing_zmienione(False)

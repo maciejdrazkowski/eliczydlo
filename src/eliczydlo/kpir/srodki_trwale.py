@@ -500,7 +500,8 @@ class LeasingSamochodu:
     ją człowiek. Przy najmie i dzierżawie to cała opłata bez składek na ubezpieczenie.
     `wartosc_samochodu`: przy najmie krótszym niż 6 miesięcy to wartość przyjęta dla celów
     ubezpieczenia (ust. 5d), co też podaje człowiek.
-    `kategoria`: a, b albo c, jak w pkt 4 (a: 225 000 zł także dla pojazdu elektrycznego, ust. 5e)."""
+    `kategoria`: a, b albo c, jak w pkt 4 (a: 225 000 zł także dla pojazdu elektrycznego, ust. 5e).
+    Obie kwoty obejmują VAT, którego nie odlicza się (art. 23 ust. 5a), więc podaje się je z tym VAT."""
 
     wartosc_samochodu: Decimal
     kategoria: str

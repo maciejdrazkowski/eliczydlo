@@ -55,15 +55,15 @@
     {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), regula.srodek_trwaly if regula else "nie") }}
     {{ wybor_segmentow("przyczyna_korekty", "Przyczyna korekty zakupu z KSeF (tylko korekta: KOR, KOR_ZAL, KOR_ROZ)", przyczyny_korekty, "", False) }}
     <h4>Opłata za samochód osobowy (art. 23 ust. 1 pkt 47a: leasing, najem, dzierżawa)</h4>
-    <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>
-    <label for="leasing_wartosc">Wartość samochodu (zł)</label>
+    <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Wartość samochodu i część objętą limitem wpisz razem z VAT nieodliczonym (art. 23 ust. 5a). Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>
+    <label for="leasing_wartosc">Wartość samochodu z VAT nieodliczonym (zł)</label>
     <input type="text" id="leasing_wartosc" name="leasing_wartosc_samochodu" inputmode="decimal" placeholder="np. 200000">
     <label for="leasing_kategoria">Kategoria samochodu</label>
     <select id="leasing_kategoria" name="leasing_kategoria">
       <option value="" selected>— brak —</option>
       {% for kategoria, etykieta in limity_samochodu %}<option value="{{ kategoria }}">{{ etykieta }}</option>{% endfor %}
     </select>
-    <label for="leasing_czesc">Część opłaty objęta limitem (zł)</label>
+    <label for="leasing_czesc">Część opłaty objęta limitem, z VAT nieodliczonym (zł)</label>
     <input type="text" id="leasing_czesc" name="leasing_czesc_objeta_limitem" inputmode="decimal" placeholder="np. 3000">
     <label for="samochod_rodzaj">Samochód osobowy, bez leasingu (pkt 46, 46a, 47)</label>
     <select id="samochod_rodzaj" name="samochod_rodzaj">
