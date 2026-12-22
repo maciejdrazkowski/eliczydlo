@@ -1928,12 +1928,11 @@ def test_jdg_z_dziewiecioma_pracownikami_bez_stopy_w_kartotece_odmawia(tmp_path,
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-def test_roczne_rozliczenie_poza_kodem_0510_odmawia(tmp_path, conn):
-    # Poradnik wiąże blok III.F z kodem 05 10 00; inny kod właściciela to odmowa, zanim cokolwiek zostanie policzone.
-    cfg = _cfg(tmp_path, forma="jdg")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2026-04", DZIS, "054000")
-    assert blad.value.kod == "zus.dra_rca_roczne_kod"
+def test_roczne_rozliczenie_bez_dzialalnosci_w_roku_skladkowym_to_brak(tmp_path, conn):
+    # JDG od 1.03.2027 nie ma roku składkowego 2026 do rozliczenia, więc kwiecień 2027 idzie bez bloku XII.
+    # Kod tytułu nie ma tu znaczenia (ulga na start 05 40 00 nie blokuje bloku).
+    cfg = _cfg(tmp_path, forma="jdg", rozpoczecie=date(2027, 3, 1))
+    assert uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", DZIS) is None
 
 
 NAZWA_SPOLKI_CYWILNEJ = "PRZYKLAD SP CYWILNA"

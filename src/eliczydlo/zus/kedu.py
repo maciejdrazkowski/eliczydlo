@@ -40,7 +40,7 @@ Pola pomijane i dlaczego:
 * III.p3 (stopa wypadkowa), X.p6 — puste na wydruku wzorcowym;
 * XI poza formą obowiązującą w miesiącu. XII (roczne rozliczenie) buduje się tylko za kwiecień,
   z danymi z `RocznaSkladkaWlasciciela` (poradnik ZUS DRA, „w ZUS DRA (blok XII), jeżeli prowadzisz
-  działalność gospodarczą jednoosobowo”); bez nich kwiecień odmawia (`zus.dra_xii_brak_rozliczenia`).
+  działalność gospodarczą jednoosobowo”); kwiecień bez nich nie niesie bloku XII (wołający podaje `roczna=None`, gdy nie ma czego rozliczać).
 """
 
 from __future__ import annotations
@@ -435,11 +435,8 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
         )
     sprawdz_format_okresu(dane.okres)
     kwiecien = dane.okres.endswith("-04")
-    if kwiecien and dane.roczna is None:
-        raise NieprawidloweDaneError(
-            f"DRA za {dane.okres} niesie roczne rozliczenie składki zdrowotnej (blok XII), a nie "
-            "podano rozliczenia. Plik nie powstał.", kod="zus.dra_xii_brak_rozliczenia"
-        )
+    # Kwiecień bez `roczna` to DRA bez bloku XII: za rok nie ma czego rozliczać (np. działalność od marca).
+    # Decyzję, że tak jest, podejmuje wołający (`uslugi.zus._roczne_rozliczenie_wlasciciela`), a nie ten generator.
     if not kwiecien and dane.roczna is not None:
         raise NieprawidloweDaneError(
             f"Roczne rozliczenie składki (blok XII) idzie tylko za kwiecień, a DRA za {dane.okres} "

@@ -312,10 +312,28 @@ def test_xii_doplata_wchodzi_do_vi_i_ix_a_wykazana_jest_w_xii():
     assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII/k:p20", namespaces=NS) == []
 
 
-def test_xii_bez_rozliczenia_w_kwietniu_odmowa():
+def test_xii_bez_rozliczenia_w_kwietniu_pomija_blok():
+    """Kwiecień bez rocznego rozliczenia (działalność od marca, nic do rozliczenia) to DRA bez bloku XII.
+    Plik i tak przechodzi XSD, bo blok XII jest opcjonalny, jak w każdym innym miesiącu."""
+    xml = etree.fromstring(kedu.buduj_xml(_dane_dra(okres="2026-04"), katalog_xsd=XSD_DIR))
+    assert xml.xpath("/k:KEDU/k:ZUSDRA/k:XII", namespaces=NS) == []
+
+
+def test_dra_wakacje_skladkowe_odmawia_bez_rca(tmp_path, monkeypatch):
+    """Wakacje składkowe w miesiącu DRA właściciela: obok DRA są dwa raporty RCA, a program ich nie buduje,
+    więc DRA nie powstaje (`zus.dra_wakacje_rca`) i nie zostaje plik. Budżet 1 103,27 zł (emerytalna) wpisany w teście."""
+    _plik_config, cfg, conn = _baza(tmp_path)
+    prawdziwy = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu
+    monkeypatch.setattr(
+        podatki_skladki_spoleczne,
+        "tryb_skladek_w_miesiacu",
+        lambda conn_, miesiac: replace(prawdziwy(conn_, miesiac), budzet_emerytalne=Decimal("1103.27")),
+    )
     with pytest.raises(NieprawidloweDaneError) as blad:
-        kedu.buduj_xml(_dane_dra(okres="2026-04"), katalog_xsd=XSD_DIR)
-    assert blad.value.kod == "zus.dra_xii_brak_rozliczenia"
+        uslugi_zus.dra_kedu(cfg, conn, "2026-12", dzis=DZIS)
+    assert blad.value.kod == "zus.dra_wakacje_rca"
+    assert not uslugi_zus.sciezka_pliku(cfg, "2026-12", 1).exists()
+    conn.close()
 
 
 def test_okres_przed_startem_dzialalnosci_odmowa(tmp_path: Path):

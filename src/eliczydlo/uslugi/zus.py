@@ -187,7 +187,8 @@ def dra_kedu(
     (`podatki.wspolnik_tytul_nieustalony`), osoby zgłaszane przez
     płatnika w tym miesiącu (`zus.dra_kedu_osoby` — deklaracja
     właściciela nie opisuje obowiązków wobec nich; DRA z osobami, także
-    właściciela JDG z pracownikami, robi `dra_rca_kedu_platnika`), niezgodność
+    właściciela JDG z pracownikami, robi `dra_rca_kedu_platnika`), wakacje składkowe z budżetem
+    (`zus.dra_wakacje_rca`: dwa raporty RCA idzie poza programem), niezgodność
     z XSD. Po odmowie wcześniejszy plik tego okresu dostaje
     nazwę `….nieaktualny`, żeby stare kwoty nie leżały pod nazwą bieżącej
     deklaracji.
@@ -505,6 +506,17 @@ def _zbuduj_dra(
     # 05 70/05 72, Mały ZUS Plus 05 90/05 92). Brak okresu i 05 11
     # (współpracujący) odmawiają w środku, zanim cokolwiek trafi do pliku.
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres)
+    if tryb.budzet_suma != 0:
+        # Wakacje składkowe: obok DRA są dwa imienne raporty RCA (z budżetu i ubezpieczonego, art. 47 ust. 2fa
+        # ustawy o systemie ubezpieczeń społecznych). Program ich dla właściciela nie buduje, więc DRA z samą deklaracją
+        # byłaby uznana za wykonany obowiązek, a nim nie jest.
+        raise NieprawidloweDaneError(
+            f"Za {okres} są wakacje składkowe (składki z budżetu, art. 16 ust. 4a). Obok DRA składa się dwa "
+            "imienne raporty miesięczne RCA: z informacją o składkach finansowanych przez budżet państwa "
+            "i z informacją o składkach właściciela. Program ich nie buduje, więc DRA za ten miesiąc nie powstaje. "
+            "Złóż DRA i oba raporty RCA w PUE ZUS poza programem.",
+            kod="zus.dra_wakacje_rca",
+        )
     # Przed składką: odmowa DRA cz. II dla ryczałtu nie może zależeć od tego, czy składkę da się policzyć.
     dra_cz2 = _dra_cz2(conn, okres, platnik, tryb)
     wynik, podstawa, przychod_roku = _zdrowotna_wlasciciela(conn, okres, podstawa_minimalna, cfg.data_rozpoczecia)
@@ -518,7 +530,7 @@ def _zbuduj_dra(
     )
     # Kwiecień niesie roczne rozliczenie w bloku XII (poradnik ZUS DRA); ta sama kwota co III.F w RCA.
     roczna = (
-        _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
+        _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis)
         if okres.endswith("-04")
         else None
     )
@@ -1010,7 +1022,7 @@ def _platnik_jdg(
         zdrowotna_e=_blok_e_wlasciciela(wynik, podstawa, przychod),
     )
     if okres.endswith("-04"):
-        wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis, tryb.kod_tytulu)
+        wlasciciel.roczna = _roczne_rozliczenie_wlasciciela(cfg, conn, okres, dzis)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)
     return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2
 
@@ -1037,25 +1049,21 @@ def _blok_e_wlasciciela(
 
 
 def _roczne_rozliczenie_wlasciciela(
-    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date, kod: str
-) -> kedu.RocznaSkladkaWlasciciela:
-    """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczoęty w roku poprzedzającym
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
+) -> kedu.RocznaSkladkaWlasciciela | None:
+    """Roczne rozliczenie składki zdrowotnej właściciela za rok składkowy zaczynający się w roku poprzedzającym
     kwiecień. Wykazuje je DRA właściciela w bloku XII (poradnik ZUS DRA: „w ZUS DRA (blok XII), jeżeli prowadzisz
     działalność gospodarczą jednoosobowo”) albo RCA III.F płatnika z osobami („w ZUS RCA (blok III.F), jeżeli
     opłacasz składki za inne osoby”). Liczy je ta sama usługa co `podatki skladka-roczna` i okno (jedno źródło
-    kwot). Odmawia, gdy właściciel ma inny kod tytułu niż 05 10 00: poradnik wiąże ten blok z tym
-    kodem, a program nie zgaduje, jak go wykazać przy innym."""
-    if kod != "051000":
-        raise NieprawidloweDaneError(
-            f"Roczne rozliczenie składki właściciela za {okres} idzie do bloku XII DRA albo III.F RCA z kodem "
-            f"tytułu 05 10 00, a właściciel ma kod {kod[:2]} {kod[2:4]} {kod[4:]}. Plik nie powstał.",
-            kod="zus.dra_rca_roczne_kod",
-        )
+    kwot). Bez działalności w tym roku składkowym nie ma czego rozliczać: zwraca `None`, a DRA idzie bez
+    bloku XII. Kod tytułu nie wpływa na ten blok (poradnik nie wiąże go z kodem 05 10 00). Ryczałt i formy
+    spoza liniowego i skali odmawia rozliczenie `podatki.skladka_roczna`."""
+    rok_skladkowy = int(okres[:4]) - 1
+    if cfg.data_rozpoczecia > date(rok_skladkowy, 12, 31):
+        return None
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
-    rozliczenie = uslugi_podatki.rozliczenie_roczne_skladki(
-        cfg, conn, rok_skladkowy=int(okres[:4]) - 1, dzis=dzis
-    )
+    rozliczenie = uslugi_podatki.rozliczenie_roczne_skladki(cfg, conn, rok_skladkowy=rok_skladkowy, dzis=dzis)
     return kedu.RocznaSkladkaWlasciciela(
         rok=rozliczenie.rok_skladkowy,
         dochod=rozliczenie.roczna_podstawa,
