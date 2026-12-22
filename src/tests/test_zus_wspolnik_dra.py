@@ -54,6 +54,26 @@ def _sprawdz_xsd(wynik) -> None:
     assert wyniki.ok, wyniki.bledy
 
 
+@pytest.mark.parametrize("tytul", ["jdg", None, "wspolnik"])
+def test_po_zakonczeniu_jdg_skladki_wspolnika_nie_zaleza_od_tytulu(tmp_path, przecietne_2026, tytul):
+    """JDG zakończona 30.06.2026, okres wspólnika od stycznia. W lipcu zbiegu już nie ma, więc tytuł składek nie
+    rozstrzyga: `jdg` nie daje zera, a brak tytułu nie daje odmowy. Składki liczą się jak przy `wspolnik`:
+    podstawa 5 652,00 zł, emerytalna 19,52 % = 1 103,27 zł, rentowa 8 % = 452,16 zł. Te składki wchodzą do
+    odliczenia za lipiec."""
+    _plik, _cfg, conn = _baza(tmp_path, od=date(2026, 1, 1))
+    podatki_wspolnik.zapisz_okres(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=None, tytul_skladek=tytul)
+    podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=False)
+    conn.commit()
+
+    tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-07", data_zakonczenia=date(2026, 6, 30))
+    conn.close()
+
+    assert tryb.kod_tytulu == "054300"
+    assert tryb.podstawa == Decimal("5652.00")
+    assert tryb.emerytalne == Decimal("1103.27")
+    assert tryb.rentowe == Decimal("452.16")
+
+
 def test_zbieg_bez_wyboru_tytulu_odmawia_skladek_i_dra(tmp_path, przecietne_2026):
     """JDG i wspólnik nakładają się we wrześniu, a tytułu nie wybrano: składki miesiąca i DRA odmawiają z poleceniem."""
     _plik, cfg, conn = _baza(tmp_path)

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Składki wspólnika w miesiącu po zakończeniu JDG, który obejmuje okres wspólnika, liczą się jak przy tytule `wspolnik` (także przy tytule `jdg` albo bez tytułu). Wcześniej zbiega już nie ma, a odliczenie dawało zero albo odmowę.
 - e-Sprawozdanie w załączniku nr 5 powstaje, gdy status małej jednostki jest pewny, a niepewne jest tylko to, czy jednostka jest mikro (np. aktywa przekraczają próg mikro w jednym roku). Załącznik nr 4 i niepewna mała nadal odmawiają z podaniem przyczyny.
 - Zamknięcie roku i bramka miesiąca spółki wybierają fakturę zakupu po dniu operacji (wykonanie, gdy jest wcześniejsze od wystawienia), a nie po dacie wystawienia, więc usługa z 31.12 z fakturą z 5.01 nie zostaje poza zamkniętym rokiem. Sprzedaż z datą sprzedaży w zamykanym roku też blokuje zamknięcie, gdy nie ma dekretu.
 - Kreator faktury, okno i strona: „Sprawdź NIP” sprawdza kontrahenta na datę sprzedaży z pola „Data sprzedaży”, a nie na dzisiaj, więc status potrzebny przy metodzie kasowej trafia pod właściwy dzień. Dla daty z przyszłości program nie pyta wykazu i mówi, w którym dniu sprawdzić.
