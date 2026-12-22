@@ -184,7 +184,7 @@ def _zakupy_przed_utrata(kon: KontekstEkranu, rok: int) -> list[dict[str, Any]]:
             "faktura_zakupu_id": z.faktura_zakupu_id,
             "dowod": z.dowod,
             "okres": z.okres,
-            "wplyw": z.data_wplywu.isoformat() if z.data_wplywu is not None else "brak daty",
+            "wplyw": z.dzien_tekst,
             "vat": kwota(z.vat),
             "data_decyzji": z.data_decyzji.isoformat() if z.data_decyzji is not None else "",
             "token": operacje.nowy_token(),
@@ -204,7 +204,7 @@ def _widok(
     *,
     blad: str = "",
     uzgodnienie: bool = False,
-    odmowy: tuple[str, ...] = (),
+    uwagi: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
     ostrzezenie_pliku: str = "",
 ) -> dict[str, Any]:
@@ -224,7 +224,7 @@ def _widok(
             okres or poprzedni_miesiac(kon.teraz), zaznacz=bool(okres), sciezka=EKRAN.sciezka
         ),
         "blad": blad,
-        "odmowy_pozycji": odmowy,
+        "uwagi_pozycji": uwagi,
         "sciezka_zapisu": sciezka_zapisu,
         "ostrzezenie_pliku": ostrzezenie_pliku,
         "status_vat": status,
@@ -425,7 +425,7 @@ def _strona(
     blad: str = "",
     uzgodnienie: bool = False,
     status: int = 200,
-    odmowy: tuple[str, ...] = (),
+    uwagi: tuple[str, ...] = (),
     sciezka_zapisu: str = "",
     zapisany_rodzaj: str = "",
     ostrzezenie_pliku: str = "",
@@ -436,7 +436,7 @@ def _strona(
         rok,
         blad=blad,
         uzgodnienie=uzgodnienie,
-        odmowy=odmowy,
+        uwagi=uwagi,
         sciezka_zapisu=sciezka_zapisu,
         ostrzezenie_pliku=ostrzezenie_pliku,
     )
@@ -480,28 +480,28 @@ def _wynik_albo_blad(
     okres: str | None,
     rok: int,
     wygeneruj: Any,
-    odmowy_z: Callable[[Any], tuple[str, ...]],
+    notatki_z: Callable[[Any], tuple[str, ...]],
     rodzaj: str,
     ostrzezenie_z: Callable[[Any], str] | None = None,
 ) -> Response:
-    """Generuje JPK i oddaje plik jako załącznik. Gdy generator wykluczył pozycje (`odmowy_pozycji`) albo
-    zwrócił ostrzeżenie (`ostrzezenie_z`), plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu
-    zamiast pobrania: użytkownik widzi, czego w pliku nie ma i na co zwrócić uwagę."""
+    """Generuje JPK i oddaje plik jako załącznik. Gdy generator zostawił uwagi (`notatki_z`) albo zwrócił
+    ostrzeżenie (`ostrzezenie_z`), plik jest już zapisany, więc strona pokazuje je razem z ścieżką zapisu zamiast
+    pobrania. Odmowa pozycji nie dochodzi tu: generator odmawia przed zapisem (`jpk.brak_stawki_krajowej`)."""
     try:
         wynik = wygeneruj()
     except HTTPException:
         raise
     except Exception as blad:  # noqa: BLE001, odmowa generatora jest wynikiem, nie awarią strony
         return _strona(request, kon, okres, rok, blad=opis_odmowy(blad), status=409)
-    odmowy = odmowy_z(wynik)
+    uwagi = notatki_z(wynik)
     ostrzezenie = ostrzezenie_z(wynik) if ostrzezenie_z is not None else ""
-    if odmowy or ostrzezenie:
+    if uwagi or ostrzezenie:
         return _strona(
             request,
             kon,
             okres,
             rok,
-            odmowy=odmowy,
+            uwagi=uwagi,
             sciezka_zapisu=str(wynik.sciezka_xml),
             zapisany_rodzaj=rodzaj,
             ostrzezenie_pliku=ostrzezenie,
@@ -581,7 +581,7 @@ def generuj_v7m(
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
-            lambda wynik: wynik.dane.odmowy_pozycji,
+            lambda wynik: wynik.dane.uwagi_pozycji,
             "JPK_V7M",
         )
 
@@ -1031,7 +1031,7 @@ def generuj_st(request: Request, token_operacji: str = Form(""), rok: str = Form
             lambda: polecenia.generuj_jpk_st(
                 kon.cfg, kon.conn, rok_i, kontekst=kon.kontekst(f"strona: JPK_ST za rok {rok_i}")
             ),
-            lambda _wynik: (),
+            lambda _wynik: ((), ()),
             "JPK_ST",
             ostrzezenie_z=lambda wynik: " ".join(wynik.ostrzezenia),
         )
@@ -1064,7 +1064,7 @@ def generuj_v7k(
                 zwrot_termin=zwrot,
                 uzasadnienie=uzasadnienie.strip() or None,
             ),
-            lambda wynik: wynik.dane.odmowy_pliku,
+            lambda wynik: wynik.dane.uwagi_pliku,
             "JPK_V7K",
             ostrzezenie_z=lambda wynik: wynik.ostrzezenie_po_deklaracji,
         )

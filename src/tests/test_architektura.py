@@ -2261,6 +2261,10 @@ _R8_FAKTURY_BEZ_BRAMY: dict[str, str] = {
         "`uslugi.ksiegi_dokumenty.niezaksiegowane_w_ksiegach`"
     ),
     "odrzucone": "odczyt faktur odrzuconych przez KSeF — niezależny od formy",
+    "odepnij_zastepowana_od_szkicu": (
+        "zdejmuje ze szkicu wskazanie zastępowanej faktury; nie dotyka KPiR ani ksiąg, a szkic i numer są "
+        "wspólne dla obu torów"
+    ),
     "odswiez_wizualizacje": "PDF faktury; wystawienie jest wspólne dla obu form",
     "zaksieguj_przychod_z_faktury": (
         "krok WEWNĘTRZNY kompozycji `wystaw_i_zaksieguj`, która bramę ma; "

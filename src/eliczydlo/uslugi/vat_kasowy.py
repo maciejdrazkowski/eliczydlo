@@ -138,10 +138,15 @@ def zaplac_zakup(
     if kwota_zl <= 0:
         raise NieprawidloweDaneError("Zapłata musi być dodatnia.", kod="podatki.vat_kasowy_kwota")
     wiersz = conn.execute(
-        "SELECT z.kasowa, f.brutto, f.numer_faktury FROM rejestr_vat_zakup z "
+        "SELECT z.kasowa, f.brutto, f.numer_faktury, f.anulowany_powod FROM rejestr_vat_zakup z "
         "JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id WHERE z.faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
+    if wiersz is not None and wiersz[3] is not None:
+        raise NieprawidloweDaneError(
+            f"Zakup id={faktura_zakupu_id} jest wycofany ({wiersz[3]}), więc nie ma czego opłacić. Nic nie zapisano.",
+            kod="bank.faktura_wycofana",
+        )
     if wiersz is None or wiersz[0] != 1:
         raise NieprawidloweDaneError(
             f"Zakup id={faktura_zakupu_id} nie jest na metodzie kasowej nabywcy: zapłatę wpisuje się tylko za "

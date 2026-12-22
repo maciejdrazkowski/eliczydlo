@@ -333,7 +333,7 @@ def zaksieguj_pare(
             )
         # Art. 24c ust. 4: kurs NBP z ostatniego dnia roboczego przed zapłatą. Bez podanego kursu bierze go program,
         # a podany musi być równy tabeli, bo literówka w kursie zmienia koszt w KPiR bez żadnego sygnału.
-        if wynik_nbp is None:
+        if wynik_nbp is None or wynik_nbp.kurs is None or wynik_nbp.data_publikacji is None:
             raise BankError(
                 "Brak kursu NBP dla zapłaty w walucie faktury. Kurs pobiera się przed zapisem "
                 "(`kurs_nbp_do_zaplaty`); przypisanie nie zostało zapisane.",

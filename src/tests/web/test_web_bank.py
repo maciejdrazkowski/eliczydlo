@@ -181,7 +181,7 @@ def test_dopasowanie_z_pozycja_do_przejrzenia_zostaje_na_ekranie(klient, csrf_se
     """Pozycja bez propozycji idzie do ręcznego rozstrzygnięcia. Jej wykaz jest w odpowiedzi, a widok się nie
     przeładowuje (`HX-Refresh` zgubiłby wykaz), tylko zostaje odsyłacz „Odśwież widok” do tego okresu."""
     _rachunek_pl0(baza_ksiegowa)
-    _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("77.00"), opis="nikt nie wie za co fala4")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("77.00"), opis="nikt nie wie za co fala4")
     odp = klient.post(
         "/bank/dopasuj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN},
@@ -192,6 +192,10 @@ def test_dopasowanie_z_pozycja_do_przejrzenia_zostaje_na_ekranie(klient, csrf_se
     assert "nikt nie wie za co fala4" in odp.text
     assert "HX-Refresh" not in odp.headers
     assert f'href="/bank?okres={OKRES}"' in odp.text
+    # Skutek w bazie: pozycja bez propozycji nie dostaje faktury, zostaje do rozstrzygnięcia.
+    assert baza_ksiegowa.execute(
+        "SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()[0] is None
 
 
 @pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
