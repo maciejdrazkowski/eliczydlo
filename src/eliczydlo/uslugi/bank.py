@@ -388,16 +388,13 @@ def rozdziel_wplate(
     przydzialy: list[tuple[int, Decimal]],
     kontekst: Kontekst,
     zgoda_na_nadplate: bool = False,
-) -> str:
-    """Rozdziela płatność z wyciągu na kilka faktur w złotych (C002#5): wpłata na faktury sprzedaży, wypłata na
-    faktury zakupu. Wiersz poleceń `bank rozdziel`, okno i strona wołają tę samą funkcję. Zmiana nie dotyka kolumn
-    eksportowanych do CSV, więc wyciągów nie regeneruje."""
+) -> None:
+    """Rozdziela wpłatę z wyciągu na kilka faktur sprzedaży w złotych (C002#5): wiersz poleceń `bank rozdziel`, okno
+    i strona wołają tę samą funkcję. Zmiana nie dotyka kolumn eksportowanych do CSV, więc wyciągów nie regeneruje."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        return bank_dopasowanie.rozdziel_wplate(
-            conn, pozycja_id, przydzialy=przydzialy, zgoda_na_nadplate=zgoda_na_nadplate
-        )
+        bank_dopasowanie.rozdziel_wplate(conn, pozycja_id, przydzialy=przydzialy, zgoda_na_nadplate=zgoda_na_nadplate)
 
 
 def ustaw_date_zlecenia(

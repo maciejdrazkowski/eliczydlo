@@ -696,9 +696,9 @@ def rozdziel(
     zgoda_na_nadplate: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    """Rozdział JEDNEJ płatności z wyciągu na kilka faktur w złotych (jak CLI `bank rozdziel`): wpłatę na faktury
-    sprzedaży, wypłatę na faktury zakupu. Pole `przydzialy` to pary `ID:KWOTA` rozdzielone średnikiem. Zły kształt to 400
-    przed zużyciem tokenu."""
+    """Rozdział JEDNEJ wpłaty z wyciągu na kilka faktur sprzedaży w złotych (jak CLI `bank rozdziel`). Pole
+    `przydzialy` to pary `ID:KWOTA` rozdzielone średnikiem. Pole `zgoda_na_nadplate` (`tak`) zgadza się na przydział
+    większy niż reszta faktury. Zły kształt to 400 przed zużyciem tokenu."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     pary = [czesc.strip() for czesc in przydzialy.split(";") if czesc.strip()]
@@ -712,16 +712,15 @@ def rozdziel(
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, str]:
-            rodzaj = polecenia.rozdziel_wplate(
+            polecenia.rozdziel_wplate(
                 kon.cfg,
                 kon.conn,
                 pozycja,
                 przydzialy=podzial,
-                kontekst=kon.kontekst(f"strona: rozdział płatności #{pozycja} na faktury"),
+                kontekst=kon.kontekst(f"strona: rozdział wpłaty #{pozycja} na faktury sprzedaży"),
                 zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
             )
-            rodzaj_slowo = "wpłata" if rodzaj == "sprzedaz" else "wypłata"
-            return {"tekst": f"Pozycja #{pozycja}: {rodzaj_slowo} rozdzielona na {len(podzial)} faktur."}
+            return {"tekst": f"Pozycja #{pozycja}: wpłata rozdzielona na {len(podzial)} faktur."}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,

@@ -6893,11 +6893,11 @@ def rozdziel_wplate(
     przydzialy: list[tuple[int, str]],
     kontekst: Kontekst,
     zgoda_na_nadplate: bool = False,
-) -> str:
+) -> None:
     """Rozdział wpłaty z wyciągu na kilka faktur sprzedaży w złotych (`bank rozdziel`, okno i strona). Kwoty idą
     jako tekst, jak w `zatwierdz_dopasowanie`. Cienki wrapper na `uslugi.bank.rozdziel_wplate`; `cfg` nieużywane
     (sygnatura jednolita z resztą wątku roboczego)."""
-    return uslugi_bank.rozdziel_wplate(
+    uslugi_bank.rozdziel_wplate(
         conn,
         pozycja_id,
         przydzialy=[(faktura_id, parsuj_kwote(kwota)) for faktura_id, kwota in przydzialy],

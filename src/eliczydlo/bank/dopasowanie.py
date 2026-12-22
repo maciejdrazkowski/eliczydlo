@@ -1768,9 +1768,9 @@ def _odmow_rozdzialu_zaksiegowanej_platnosci(conn: sqlite3.Connection, pozycja_i
     ).fetchone()
     if dekret is not None:
         raise BankError(
-            f"Pozycja wyciągu id={pozycja_id} ma czynny dekret wpłaty {dekret['id']}, więc księgi już zdjęły dług tą "
+            f"Pozycja wyciągu id={pozycja_id} ma czynny dekret wpłaty {dekret[0]}, więc księgi już zdjęły dług tą "
             "płatnością. Najpierw storno dekretu "
-            f"{dekret['id']} (`ksiegi dekret storno --dekret {dekret['id']} --data-ksiegowania RRRR-MM-DD`), potem rozdział.",
+            f"{dekret[0]} (`ksiegi dekret storno --dekret {dekret[0]} --data-ksiegowania RRRR-MM-DD`), potem rozdział.",
             kod="bank.rozdzial_dekret_czynny",
         )
 

@@ -2282,7 +2282,7 @@ class EkranBank(QWidget):
         tekst, ok = QInputDialog.getText(
             self,
             "Rozdziel wpłatę",
-            f"Faktury i kwoty z płatności #{wiersz.pozycja_id} ({wiersz.kwota} zł), np. 12:1230,00; 13:100,00:",
+            f"Faktury sprzedaży i kwoty z wpłaty #{wiersz.pozycja_id} ({wiersz.kwota} zł), np. 12:1230,00; 13:100,00:",
         )
         if not ok:
             return
@@ -2314,7 +2314,7 @@ class EkranBank(QWidget):
             _POL_ROZDZIEL,
             polecenia.rozdziel_wplate,
             wiersz.pozycja_id,
-            opis=f"Rozdział płatności #{wiersz.pozycja_id} na {len(przydzialy)} faktur.",
+            opis=f"Rozdział wpłaty #{wiersz.pozycja_id} na {len(przydzialy)} faktur sprzedaży.",
             przydzialy=przydzialy,
             zgoda_na_nadplate=zgoda,
         )

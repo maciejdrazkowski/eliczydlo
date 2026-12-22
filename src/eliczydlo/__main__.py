@@ -10854,7 +10854,7 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
         przydzialy = [
             (id_faktury, parsuj_kwote(kwota)) for id_faktury, kwota in (_przydzial_z_napisu(n) for n in args.faktury)
         ]
-        rodzaj = uslugi_bank.rozdziel_wplate(
+        uslugi_bank.rozdziel_wplate(
             conn,
             args.pozycja,
             przydzialy=przydzialy,
@@ -10865,10 +10865,7 @@ def _polecenie_bank_rozdziel(args: argparse.Namespace) -> int:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
-    if rodzaj == "sprzedaz":
-        print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
-    else:
-        print(f"Pozycja {args.pozycja}: wypłata rozdzielona na {len(przydzialy)} faktur zakupu.")
+    print(f"Pozycja {args.pozycja}: wpłata rozdzielona na {len(przydzialy)} faktur sprzedaży.")
     conn.close()
     return 0
 
