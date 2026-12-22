@@ -92,7 +92,7 @@
       {% for w in wpisy_faktur %}<option value="{{ w.id }}">{{ w.etykieta }}</option>{% endfor %}
     </select>
     <label for="przychod">Przychód ze zbycia (przy fakturze z listy: część wpisu przypadająca na składnik, 0,00 = cały wpis)</label>
-    <input type="text" id="przychod" name="przychod" value="0,00" inputmode="decimal" required autocomplete="off">
+    <input type="text" id="przychod" name="przychod" placeholder="0,00" inputmode="decimal" required autocomplete="off">
     <label for="potwierdzenie-zbycia">Aby potwierdzić, wpisz: <code>{{ wybrany.fraza_zbycia }}</code></label>
     <input type="text" id="potwierdzenie-zbycia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Zbądź składnik</button>

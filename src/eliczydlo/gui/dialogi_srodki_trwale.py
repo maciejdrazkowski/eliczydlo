@@ -419,7 +419,6 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
 
         self._pole_przychod = QLineEdit()
         self._pole_przychod.setPlaceholderText("0,00")
-        self._pole_przychod.setText("0,00")
 
         formularz = QFormLayout()
         formularz.addRow("Data zbycia:", self._data_zbycia)

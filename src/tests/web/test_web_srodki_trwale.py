@@ -470,6 +470,16 @@ def test_formularze_samochodu_i_wyposazenia_nie_sa_htmx(klient, konto, zegar, us
         assert "hx-" not in formularz, formularz
 
 
+def test_pole_przychodu_nie_ma_wstepnej_kwoty(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Wstępne „0,00” zgadywało przychód: sprzedaż bez wpisu KPiR mogła pójść z zerem. Pole jest puste,
+    # a wpisanie 0,00 to świadoma decyzja (przy wpisie z listy: cały wpis).
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    pole = _znacznik_przed(strona, 'name="przychod"')
+    assert "value=" not in pole, pole
+
+
 @pokrywa_mutacje("dodaj_wyposazenie")
 def test_wyposazenie_zapisuje_pozycje_ewidencji(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     """Wyposażenie ze strony: pozycja w ewidencji z datą przyjęcia i ceną. Ta sama usługa co CLI
