@@ -199,13 +199,13 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
             "krajową (rejestr-vat przemieszczenie-stawka)."
         )
 
-    # Wysyłka do magazynu call-off (art. 13h, grupa 4) nie ma kwoty: klucz dostaje wartość 1 jako
-    # znacznik obecności. Okres to miesiąc wysyłki.
+    # Wysyłka do magazynu call-off (art. 13h, grupa 4) nie ma kwoty: klucz niesie obecność (1), a druga
+    # wysyłka tego samego nabywcy w tym miesiącu nie zmienia pozycji. Okres to miesiąc wysyłki.
     for kraj, nr_nabywcy in conn.execute(
         "SELECT kraj, nr_vat_nabywcy FROM rejestr_vat_call_off WHERE substr(data_wysylki, 1, 7) = ? AND anulowany_powod IS NULL ORDER BY id",
         (okres,),
     ).fetchall():
-        _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_ZWYKLA), Decimal(1))
+        _ustaw_obecnosc(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_ZWYKLA))
 
     # Powrót towaru z magazynu call-off (art. 13l ust. 2) to osobna pozycja grupy 4 z P_Cd = 2 za miesiąc
     # powrotu (art. 100 ust. 3 pkt 2). Pozycja wysyłki z jej miesiąca zostaje bez zmian, bo powrot dotyczy
@@ -216,7 +216,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
         "WHERE z.rodzaj = 'powrot' AND substr(z.data, 1, 7) = ? AND z.anulowany_powod IS NULL AND c.anulowany_powod IS NULL ORDER BY z.id",
         (okres,),
     ).fetchall():
-        _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT), Decimal(1))
+        _ustaw_obecnosc(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT))
 
     ostrzezenia: list[str] = list(wykluczone)
     pozycje: dict[Klucz, int] = {}
@@ -279,3 +279,9 @@ def _korzen(conn: sqlite3.Connection, faktura_id: int) -> tuple[int, str]:
 
 def _dodaj(sumy: dict[Klucz, Decimal], klucz: Klucz, kwota: Decimal) -> None:
     sumy[klucz] = sumy.get(klucz, Decimal("0")) + kwota
+
+
+def _ustaw_obecnosc(sumy: dict[Klucz, Decimal], klucz: Klucz) -> None:
+    """Pozycja call-off nie ma kwoty w XML, tylko obecność. Kolejna wysyłka albo powrót tego samego
+    nabywcy w okresie zostaje wartością 1, a nie sumą, bo inaczej zmiana liczby wysyłek wyglądałaby na korektę."""
+    sumy[klucz] = Decimal(1)
