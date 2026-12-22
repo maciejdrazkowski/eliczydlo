@@ -1685,6 +1685,19 @@ def _sprawdz_zdjecie_ujecia_odrzuconej(conn: sqlite3.Connection, odrzucona_id: i
         _sprawdz_zdjecie_ujecia_jednej(conn, id_odrzuconej)
 
 
+def _wymagaj_niewyslanego_jpk(conn: sqlite3.Connection, faktura_id: int, *, kod: str) -> None:
+    """Odmowa, gdy JPK_V7M za okres wiersza rejestru tej faktury jest już wysłany. Zdjęcie ujęcia zmieniłoby
+    okres, który urząd ma, a program nie koryguje wysłanego JPK_V7M. Jedna funkcja dla zastępczej i dosyłki."""
+    wyslany = rv_model.jpk_wyslany_za_okres(conn, faktura_id)
+    if wyslany is not None:
+        okres, status = wyslany
+        raise KsiegiError(
+            f"JPK_V7M za {okres} jest już wysłany (status {status!r}), a zdjęcie ujęcia odrzuconej "
+            "faktury zmieniłoby ten okres. Program nie koryguje wysłanego JPK_V7M.",
+            kod=kod,
+        )
+
+
 def _sprawdz_zdjecie_ujecia_jednej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
     """Odmowa PRZED rezerwacją numeru zastępczej: zdjęcia ujęcia odrzuconej nie wolno odkładać
     na czas po wysyłce do KSeF, bo wtedy odmowa nie ma czym się zakończyć. Te same warunki co
@@ -1720,14 +1733,7 @@ def _sprawdz_zdjecie_ujecia_jednej(conn: sqlite3.Connection, odrzucona_id: int) 
                 "CO ZROBIĆ: uzgodnij z biurem sposób ujęcia, zanim wystawisz zastępczą.",
                 kod="ksiegi.zastepcza_w_zamknietym_okresie",
             ) from zamkniety
-    wyslany = rv_model.jpk_wyslany_za_okres(conn, odrzucona_id)
-    if wyslany is not None:
-        okres, status = wyslany
-        raise KsiegiError(
-            f"JPK_V7M za {okres} jest już wysłany (status {status!r}), a zdjęcie ujęcia odrzuconej "
-            "faktury zmieniłoby ten okres. Program nie koryguje wysłanego JPK_V7M.",
-            kod="ksiegi.zastepcza_po_wyslanym_jpk",
-        )
+    _wymagaj_niewyslanego_jpk(conn, odrzucona_id, kod="ksiegi.zastepcza_po_wyslanym_jpk")
 
 
 def _zdejmij_ujecie_odrzuconej(
@@ -1783,24 +1789,41 @@ def _zdejmij_ujecie_zastepowanej(conn: sqlite3.Connection, faktura_id: int) -> N
 
 
 def wycofaj_ujecie_odrzuconej_dosylki(conn: sqlite3.Connection, faktura_id: int) -> None:
-    """Storno dekretu głównego i dekretów pomocniczych ZAL i ROZ faktury offline odrzuconej przy dosyłce oraz
-    usunięcie jej wiersza rejestru VAT. Wołane w osobnej transakcji po zapisie odrzucenia (`dosylka`), więc cała
-    operacja wychodzi w całości albo wcale. Pomocnicze idą po głównym, jak storno w korekcie KOR_ROZ."""
+    """Storno dekretów faktury offline odrzuconej przy dosyłce i usunięcie jej wiersza rejestru VAT.
+    Pomocniczy (ZAL, ROZ) idzie PRZED głównym: storno pomocniczego ROZ zdejmuje rozliczenie rozrachunku, a storno
+    głównego odmawia przy rozrachunku rozliczonym w całości. Odmowy (wysłany JPK_V7M, rozrachunek rozliczony
+    wpłatą) padają przed pierwszym zapisem. Wołane w osobnej transakcji po zapisie odrzucenia (`ksef.dosylka`),
+    więc cała operacja wychodzi w całości albo wcale."""
     numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
+    _wymagaj_niewyslanego_jpk(conn, faktura_id, kod="ksiegi.odrzucona_po_wyslanym_jpk")
+    dokument_id = _dowod_faktury(conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id)
+    glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
     pomocnicze: list[int] = []
     for rola in _ROLA_POMOCNICZA.values():
         dekret_id = ksiegi_dekretacja.pomocniczy_czynny(conn, faktura_id=faktura_id, rola=rola)
         if dekret_id is not None:
             pomocnicze.append(dekret_id)
-    _zdejmij_ujecie_jednej(conn, faktura_id, numer_zastepczej=None)
+    if glowny is not None:
+        rozliczenie_zaliczek = ksiegi_dekretacja.pomocniczy_czynny(
+            conn, faktura_id=faktura_id, rola=_ROLA_POMOCNICZA["ROZ"]
+        )
+        _wymagaj_nierozliczonego_rozrachunku(
+            conn,
+            numer=numer,
+            dekret_glowny_id=int(glowny["id"]),
+            dekret_pomocniczy_id=rozliczenie_zaliczek,
+            czynnosc="zdjęcie ujęcia odrzuconej",
+            kod="ksiegi.odrzucona_rozliczona",
+        )
     for dekret_id in pomocnicze:
         data_dekretu = conn.execute("SELECT data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)).fetchone()[0]
-        ksiegi_dekretacja.stornuj_pomocniczy(
+        ksiegi_dekretacja.stornuj_dekret(
             conn,
             dekret_id=dekret_id,
             data_zaksiegowania=date.fromisoformat(str(data_dekretu)),
             opis=f"Storno dekretu pomocniczego {numer} (odrzucona przez KSeF przy dosyłce)",
         )
+    _zdejmij_ujecie_jednej(conn, faktura_id, numer_zastepczej=None)
 
 
 def wystaw_zadekretuj_i_zasil_rejestr(
