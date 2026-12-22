@@ -5839,9 +5839,10 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_dopytaj_status(args: argparse.Namespace) -> int:
-    """`jpk dopytaj-status` — dopytuje bramkę o status wysyłki, która przerwała się po otwarciu sesji,
-    tym numerem referencyjnym, który zapisała próba. Zapisuje wynik i UPO albo odrzucenie. Gdy bramka
-    wciąż przetwarza, próba zostaje otwarta i polecenie wolno powtórzyć. Ta sama funkcja co okno i strona."""
+    """`jpk dopytaj-status` — pyta bramkę o wynik nierozstrzygniętej próby wysyłki po numerze
+    referencyjnym z wiersza próby. Niczego nie składa ponownie: przyjęcie zapisuje wynik i UPO, odmowa
+    zamyka próbę, a status w toku zostawia ją otwartą i polecenie wolno powtórzyć. Ta sama funkcja co
+    okno i strona."""
     import httpx
 
     from eliczydlo.klienci import polecenia
@@ -9888,6 +9889,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             kurs_platnosci=None if args.kurs is None else parsuj_kwote(args.kurs),
             zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
             kwota_waluty=None if args.kwota_waluty is None else parsuj_kwote(args.kwota_waluty),
+            data_zlecenia=args.data_zlecenia,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -10945,6 +10947,51 @@ def _polecenie_bank_rachunek_dodaj(args: argparse.Namespace) -> int:
 
     print(f"Rachunek #{rachunek_id} dodany do kartoteki.")
     conn.close()
+    return 0
+
+
+def _polecenie_bank_zlecenie(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        klienci_polecenia.ustaw_date_zlecenia(
+            cfg,
+            conn,
+            args.pozycja,
+            data_zlecenia=args.data,
+            kontekst=_kontekst(cfg, f"bank zlecenie #{args.pozycja}"),
+        )
+    except BankError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(f"Pozycja wyciągu {args.pozycja}: data zlecenia {args.data}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_bez_daty_zlecenia(args: argparse.Namespace) -> int:
+    """`bank bez-daty-zlecenia` — czysty odczyt zapłat za faktury zakupu bez daty zlecenia przelewu."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    zaplaty = klienci_polecenia.pobierz_zaplaty_bez_daty_zlecenia(
+        cfg, conn, kontekst=_kontekst(cfg, "bank bez-daty-zlecenia")
+    )
+    conn.close()
+    if not zaplaty:
+        print("Brak zapłat za faktury zakupu bez daty zlecenia przelewu.")
+        return 0
+    for z in zaplaty:
+        print(
+            f"pozycja #{z.pozycja_id} z {z.data_waluty.isoformat()} — {formatuj_kwote(z.kwota)} zł, "
+            f"faktura zakupu #{z.faktura_zakupu_id}"
+        )
+        print(f"  tytuł: {z.opis}")
+    print("Datę ustawia: bank zlecenie --pozycja N --data RRRR-MM-DD")
     return 0
 
 
@@ -21215,7 +21262,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     jpk_dopytaj_status_parser = jpk_sub.add_parser(
         "dopytaj-status",
-        help="dopytaj bramkę o status wysyłki przerwanej po otwarciu sesji (numer referencyjny z próby)",
+        help="zapytaj bramkę o wynik nierozstrzygniętej próby wysyłki (po numerze referencyjnym z próby)",
     )
     jpk_dopytaj_status_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
     jpk_dopytaj_status_parser.add_argument("--srodowisko", choices=["test", "prod"], required=True)
@@ -21440,6 +21487,34 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "czy zapłacono w mechanizmie podzielonej płatności; wymagane przy fakturze zakupu z P_18A = 1 "
             "i kwotą powyżej progu, chyba że opis wyciągu niesie podpole /VAT/; bez wartości domyślnej"
         ),
+    )
+
+    bank_rozstrzygnij_parser.add_argument(
+        "--data-zlecenia",
+        type=date.fromisoformat,
+        default=None,
+        metavar="RRRR-MM-DD",
+        help=(
+            "przy fakturze zakupu: data zlecenia przelewu (dzień z potwierdzenia banku), na którą ocenia się "
+            "rachunek w wykazie i status VAT dostawcy; nie może być późniejsza niż data waluty; bez wartości domyślnej"
+        ),
+    )
+
+    bank_zlecenie_parser = bank_sub.add_parser(
+        "zlecenie",
+        help="uzupełnia datę zlecenia przelewu przy zapłacie już dopasowanej do faktury zakupu",
+    )
+    bank_zlecenie_parser.add_argument("--pozycja", type=int, required=True, help="numer pozycji wyciągu")
+    bank_zlecenie_parser.add_argument(
+        "--data",
+        required=True,
+        metavar="RRRR-MM-DD",
+        help="data zlecenia przelewu (dzień z potwierdzenia banku); nie może być późniejsza niż data waluty",
+    )
+
+    bank_sub.add_parser(
+        "bez-daty-zlecenia",
+        help="wypisz zapłaty za faktury zakupu bez daty zlecenia przelewu, od której zależy ocena (datę ustawia `bank zlecenie`)",
     )
 
     bank_roznica_parser = bank_sub.add_parser(
@@ -25214,6 +25289,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_dopasuj(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "zlecenie":
+            return _polecenie_bank_zlecenie(args)
+        if args.bank_polecenie == "bez-daty-zlecenia":
+            return _polecenie_bank_bez_daty_zlecenia(args)
         if args.bank_polecenie == "roznica-kursowa":
             if args.roznica_kursowa_polecenie == "lista":
                 return _polecenie_bank_roznica_lista(args)
