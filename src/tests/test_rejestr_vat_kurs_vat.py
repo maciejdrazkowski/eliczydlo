@@ -204,6 +204,26 @@ def test_wartosc_srodka_z_zakupu_w_eur_idzie_w_zlotych(conn):
     assert uslugi_kpir.wartosc_zakupu_jako_srodka(conn, fid) == Decimal("5299.00")
 
 
+def test_skrzynka_srodka_z_zakupu_w_eur_pokazuje_zlote(conn, cfg):
+    # Netto 5000,00 EUR po kursie PIT 4,31 = 21 550,00 zł; VAT 1150,00 EUR po kursie VAT 4,30 = 4 945,00 zł;
+    # prawo „brak”: 21 550,00 + 4 945,00 = 26 495,00 zł. Powyżej 10 000 zł koszt w KPiR jest zerowy, więc zakup
+    # czeka w skrzynce na przyjęcie środka. Skrzynka liczyła to z kwot w euro: 5000 + 1150 = 6150.
+    fid = _zakup_eur(
+        conn, nr="C197-4", data_wystawienia="2026-09-08", data_wykonania="2026-09-01",
+        kurs_nbp="4,3100", tabela_nbp="170/A/NBP/2026",
+        kurs_vat="4,3000", tabela_vat="168/A/NBP/2026", data_obowiazku="2026-09-01",
+        netto="5000.00", vat="1150.00",
+    )
+    uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn, fid, kontekst=kontekst_testowy("zakup EUR"), miesiac="2026-09",
+        odliczenie="brak", srodek_trwaly=True,
+    )
+
+    skrzynka = uslugi_kpir.zakupy_bez_przyjetego_srodka(conn)
+
+    assert [(z.faktura_zakupu_id, z.wartosc) for z in skrzynka] == [(fid, Decimal("26495.00"))]
+
+
 def test_flaga_kursu_w_widoku_czeka_na_kurs_vat_z_innego_dnia(conn):
     # Kurs PIT 4,31 (dzień 07.09) jest w obu fakturach. Wykonanie 01.09 daje dzień tabeli VAT 31.08,
     # więc bez zapisanego kursu VAT faktura czeka na uzupełnienie (okno i strona pokazują przycisk).

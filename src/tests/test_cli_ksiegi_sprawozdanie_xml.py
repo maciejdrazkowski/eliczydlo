@@ -4,11 +4,21 @@ okno i strona. Po zapisie pliku CLI podaje polecenie `zlozenia dodaj` z KRS w uw
 
 from __future__ import annotations
 
+from datetime import date
 from pathlib import Path
 
+import pytest
+
 from eliczydlo.__main__ import main
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.test_cli_ksiegi_sprawozdanie_werdykt import spolka  # noqa: F401  (fixture)
 from tests.test_ksiegi_sprawozdanie_xml import _uzupelnij_config
+
+
+@pytest.fixture(autouse=True)
+def _rok_2027_juz_po_dniu_bilansowym(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Rok 2027 kończy się 31.12.2027; bez tego zegaru XML za ten rok jest odmową (art. 52 ust. 1).
+    monkeypatch.setattr(uslugi_ksiegi, "_dzis", lambda: date(2028, 1, 10))
 
 
 def test_xml_w_cli_odmawia_bez_tekstow_a_po_nich_podaje_wskazowke_zlozenia(spolka: Path, capsys) -> None:  # noqa: F811

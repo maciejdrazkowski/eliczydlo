@@ -964,3 +964,44 @@ def test_usuniecie_wczesniejszego_wpisu_z_podzialu_odmawia_gdy_sa_pozniejsze(con
         cfg, conn, kontekst=kontekst_testowy("usunięcie"), tabela="dywidenda", wpis_id=pozniejszy.id,
     )
     assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 1
+
+
+def test_ryczalt_miesiaca_liczony_od_sumy_zaokraglonej_do_zlotych(conn):
+    # Trzy ukryte zyski po 12,40 zł w marcu 2026, stawka 10 %. Od sumy 37,20 zł (podstawa do 37 zł) należy się
+    # 3,70 zł, czyli 4 zł. Pozycje liczone osobno dawałyby 1 + 1 + 1 = 3 zł.
+    _zawiadomienie(conn)
+    for dzien in (date(2026, 3, 5), date(2026, 3, 15), date(2026, 3, 25)):
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("podstawa"), rodzaj="ukryte_zyski", data=dzien,
+            kwota=Decimal("12.40"), rok_zysku=None, opis="Wypłata bez uchwały",
+        )
+    assert _liczba(conn, "SELECT SUM(ryczalt_grosze) FROM estonski_podstawa") == 400
+
+    # Usunięcie pierwszej pozycji: od sumy 24,80 zł (podstawa 25 zł, podatek 2,50 zł w górę do 3 zł) zostaje 3 zł.
+    uslugi_estonski.usun_podstawe(conn, kontekst=kontekst_testowy("usunięcie"), podstawa_id=1)
+    assert _liczba(conn, "SELECT SUM(ryczalt_grosze) FROM estonski_podstawa") == 300
+
+
+def test_podzial_z_roku_niekalendarzowego_odmawia_przed_zapisem(conn):
+    # Rozpoczęcie 1.07.2027, rok ryczałtu od tego dnia. Termin podziału liczony jak dla roku kalendarzowego
+    # (31.03.2028) byłby błędny, więc program odmawia przed zapisem; ukryte zyski zostają dostępne.
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("owiadczenia"), okres_od=date(2027, 7, 1), odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst_testowy("ZAW-RD"),
+        okres_od=date(2027, 7, 1),
+        data_zlozenia=date(2027, 7, 20),
+        status_stawki="rozpoczynajacy",
+        data_rozpoczecia=date(2027, 7, 1),
+        dzisiaj=date(2027, 7, 25),
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 10, 10),
+            kwota=Decimal("100000"), rok_zysku=2027, opis="Uchwała nr 1/2027",
+        )
+    assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0

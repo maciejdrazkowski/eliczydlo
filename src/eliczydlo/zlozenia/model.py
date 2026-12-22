@@ -129,6 +129,21 @@ def _sprawdz_okres_roczny(rodzaj: str, okres: str | None) -> None:
         )
 
 
+def _sprawdz_okres_dra(kanal: str, rodzaj: str, okres: str | None) -> None:
+    """DRA składa się za miesiąc należności. Okres roczny przy DRA wpisałby złożenie, którego rozliczenie
+    z umowami nie umie wskazać miesiąca, więc rejestr odmawia go od razu."""
+    if (
+        kanal == "zus_dra"
+        and klucz_rodzaju(rodzaj) == "ZUSDRA"
+        and okres is not None
+        and not _OKRES_MIESIAC.fullmatch(okres)
+    ):
+        raise NieprawidloweDaneError(
+            f"ZUS DRA składa się za miesiąc (RRRR-MM), podano okres {okres!r}.\n"
+            "CO ZROBIĆ: wpisz miesiąc należności, np. '2026-08'.", kod="zlozenia.zle_dane"
+        )
+
+
 def _sprawdz_zlozono(zlozono: str) -> None:
     """Data albo znacznik czasu z potwierdzenia urzędu.
 
@@ -171,6 +186,7 @@ def zapisz(
     _sprawdz_ze_zbioru("zrodlo", zrodlo, ZRODLA)
     _sprawdz_okres(okres)
     _sprawdz_okres_roczny(rodzaj, okres)
+    _sprawdz_okres_dra(kanal, rodzaj, okres)
     _sprawdz_zlozono(zlozono)
     if kanal == "zus_dra" and klucz_rodzaju(rodzaj) != "ZUSDRA":
         raise NieprawidloweDaneError(
@@ -363,6 +379,12 @@ WARUNEK_PIT36 = f"{_KLUCZ_RODZAJU} = 'PIT36'"
 WARUNEK_PIT28 = f"{_KLUCZ_RODZAJU} = 'PIT28'"
 #: Zeznanie roczne CIT-8: do ewidencji CIT wchodzą zaliczki CIT.
 WARUNEK_CIT8 = f"{_KLUCZ_RODZAJU} = 'CIT8'"
+#: Informacja TPR spółki za okres obrotowy (art. 11t ust. 1 ustawy o CIT), odnotowana jako `TPR`.
+WARUNEK_TPR = f"{_KLUCZ_RODZAJU} = 'TPR'"
+#: Sprawozdanie finansowe: ręczne `Sprawozdanie finansowe` albo e-Sprawozdanie z eksportu ksiąg.
+WARUNEK_SPRAWOZDANIE = (
+    f"{_KLUCZ_RODZAJU} = 'SPRAWOZDANIEFINANSOWE' OR {_KLUCZ_RODZAJU} LIKE 'ESPRAWOZDANIE%'"
+)
 
 
 def zlozono_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> bool:
@@ -374,6 +396,20 @@ def zlozono_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> boo
         (okres,),
     ).fetchone()
     return wiersz is not None
+
+
+def data_zlozenia_warunkiem(conn: sqlite3.Connection, warunek: str, okres: str) -> date | None:
+    """Najwcześniejsza data złożenia spełniającego `warunek` za `okres`, nieodrzucone; `None`, gdy go nie ma.
+    Data w rejestrze to 'RRRR-MM-DD' albo 'RRRR-MM-DD GG:MM', więc bierze się pierwsze dziesięć znaków.
+    `warunek` to wyłącznie stała SQL z tego modułu, nigdy dane od użytkownika."""
+    wiersz = conn.execute(
+        f"SELECT MIN(zlozono) FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
+        "AND status <> 'odrzucone'",
+        (okres,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return None
+    return date.fromisoformat(wiersz[0][:10])
 
 
 def sha256_ostatniego_zlozenia(conn: sqlite3.Connection, warunek: str, okres: str) -> str | None:
@@ -438,3 +474,16 @@ def czy_zlozono_bezokresowo_od(conn: sqlite3.Connection, *, rodzaj: str, od: dat
         (klucz_rodzaju(rodzaj), od.isoformat()),
     ).fetchone()
     return wiersz is not None
+
+
+def sha256_zlozonych(conn: sqlite3.Connection, warunek: str, okres: str) -> frozenset[str]:
+    """Skróty plików wszystkich nieodrzuconych złożeń spełniających `warunek` za `okres`.
+
+    Każda złożona korekta ma własny skrót, więc plik, który poszedł do urzędu, poznaje się po
+    treści także wtedy, gdy nie jest ostatnim złożeniem. `warunek` to wyłącznie stała SQL z tego modułu."""
+    wiersze = conn.execute(
+        f"SELECT sha256_pliku FROM v_zlozenie WHERE ({warunek}) AND okres = ? "
+        "AND status <> 'odrzucone' AND sha256_pliku IS NOT NULL",
+        (okres,),
+    ).fetchall()
+    return frozenset(w[0] for w in wiersze)

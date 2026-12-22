@@ -10,6 +10,7 @@ płatnik sam, więc ekran nie wysyła niczego do urzędu.
 
 from __future__ import annotations
 
+import shutil
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, par
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PobieraczPlikow
 from eliczydlo.gui.powloka import (
     Karta,
     KafelekLiczby,
@@ -77,6 +79,7 @@ _POL_IFT = "deklaracje_place_zestawienie_ift"
 _POL_WPISZ_PIT8AR = "deklaracje_place_wpisz_pit8ar"
 _POL_ZAPISZ_PIT8AR = "deklaracje_place_zapisz_pit8ar"
 _POL_USUN_PIT8AR = "deklaracje_place_usun_pit8ar"
+_POL_PLIK_PIT11 = "deklaracje_place_plik_pit11"
 
 _KOLUMNY_PIT11 = ("Osoba", "PESEL", "Adres zamieszkania", "Urząd skarbowy", "Informacja wydana")
 
@@ -149,6 +152,7 @@ class EkranDeklaracjePlace(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
+        self._pobieracz = PobieraczPlikow(watek, self) if watek.tryb_zdalny else None
         self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
         self._stan: tuple[WierszPit11, ...] = ()
         self._zajety = False
@@ -191,6 +195,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_korekta_pit11.clicked.connect(self._koryguj_pit11)
         self._przycisk_wniosek = QPushButton("Wniosek o PIT-11…")
         self._przycisk_wniosek.clicked.connect(self._wniosek_pit11)
+        self._przycisk_plik_pit11 = QPushButton("Zapisz PIT-11…")
+        self._przycisk_plik_pit11.clicked.connect(self._zapisz_plik_pit11)
         self._przycisk_dywidenda = QPushButton("Dywidenda…")
         self._przycisk_dywidenda.clicked.connect(self._dywidenda)
         self._przycisk_odsetki = QPushButton("Odsetki od pożyczki wspólnika…")
@@ -235,6 +241,7 @@ class EkranDeklaracjePlace(QWidget):
         pasek_pit11.addWidget(self._przycisk_wystaw)
         pasek_pit11.addWidget(self._przycisk_korekta_pit11)
         pasek_pit11.addWidget(self._przycisk_wniosek)
+        pasek_pit11.addWidget(self._przycisk_plik_pit11)
         pasek_pit11.addStretch()
 
         pasek_roku = QHBoxLayout()
@@ -328,6 +335,7 @@ class EkranDeklaracjePlace(QWidget):
             _POL_WPISZ_PIT8AR,
             _POL_USUN_PIT8AR,
             _POL_ZAPISZ_PIT8AR,
+            _POL_PLIK_PIT11,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -424,6 +432,8 @@ class EkranDeklaracjePlace(QWidget):
             )
         elif id_polecenia == _POL_ZAPISZ_PIT8AR:
             self._pokaz_zapis_pit8ar(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_PLIK_PIT11:
+            self._pokaz_plik_pit11(Path(str(wynik)))
 
     def _pokaz_wniosek(self, termin: date) -> None:
         self._werdykt_wyniku.setText(
@@ -518,6 +528,7 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_wystaw.setEnabled(wolne)
         self._przycisk_korekta_pit11.setEnabled(wolne)
         self._przycisk_wniosek.setEnabled(wolne)
+        self._przycisk_plik_pit11.setEnabled(wolne)
         self._przycisk_dywidenda.setEnabled(wolne)
         self._przycisk_odsetki.setEnabled(wolne)
         self._przycisk_pozyczka.setEnabled(wolne)
@@ -668,6 +679,39 @@ class EkranDeklaracjePlace(QWidget):
             opis="Adres do PIT-11.",
             **dialog.dane(),
         )
+
+    def _zapisz_plik_pit11(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        wiersz = self._tabela_pit11.currentRow()
+        if not 0 <= wiersz < len(self._stan):
+            QMessageBox.warning(self, "Zapisz PIT-11", "Zaznacz osobę w tabeli PIT-11.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PLIK_PIT11,
+            polecenia.plik_pit11,
+            opis=f"PIT-11 za {rok} r. do zapisu",
+            rok=rok,
+            ubezpieczony_id=self._stan[wiersz].ubezpieczony_id,
+        )
+
+    def _pokaz_plik_pit11(self, sciezka: Path) -> None:
+        # Serwer zwraca ścieżkę swojego pliku. W trybie zdalnym bajty ściąga pobieracz, jak pliki serwera.
+        cel, _ = QFileDialog.getSaveFileName(self, "Zapisz PIT-11", sciezka.name, "XML (*.xml)")
+        if not cel:
+            return
+
+        def kopiuj(zrodlo: Path) -> None:
+            shutil.copyfile(zrodlo, cel)
+            self._werdykt_wyniku.setText(f"Zapisano PIT-11: {cel}")
+
+        if self._pobieracz is not None:
+            self._pobieracz.pobierz(sciezka, kopiuj)
+        else:
+            kopiuj(sciezka)
 
     def _wniosek_pit11(self) -> None:
         rok = self._rok_albo_komunikat()

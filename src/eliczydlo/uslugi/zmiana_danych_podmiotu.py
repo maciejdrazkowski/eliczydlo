@@ -25,6 +25,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
+from eliczydlo.uslugi.wejscie import operacja
 
 OPERACJA = "podmiot.zmiana_danych"
 ENCJA = "zmiana_danych_podmiotu"
@@ -40,7 +41,7 @@ def zapisz(cfg: Konfiguracja, conn: sqlite3.Connection, data_zmiany: date, *, ko
             "Zmiana danych w CEIDG i NIP-8 dotyczy JDG. Spółka zgłasza zmiany do KRS.",
             kod="podmiot.zmiana_danych_tylko_jdg",
         )
-    with transakcja(conn):
+    with operacja(conn, kontekst), transakcja(conn):
         if data_zmiany in _daty(conn):
             raise NieprawidloweDaneError(
                 f"Zmiana z dnia {data_zmiany:%d.%m.%Y} jest już wpisana w dzienniku.",
