@@ -688,6 +688,19 @@ def _limit_pozycji_wyciagu(
     return na_grosze(abs(kwota)), uzyte
 
 
+def zapis_z_dekretu_storna(conn: sqlite3.Connection, zapis_id: int) -> bool:
+    """Czy zapis należy do dekretu storna. Ręczne rozliczenie go nie przyjmuje: domknięcie rozrachunku zapisem storna
+    robi `stornuj_dekret` razem z dekretem, a drugie zdjęcie tego samego długu zaniżyłoby saldo."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+            "WHERE z.id = ? AND d.storno_do_dekretu_id IS NOT NULL",
+            (zapis_id,),
+        ).fetchone()
+        is not None
+    )
+
+
 def rozlicz(
     conn: sqlite3.Connection,
     *,
@@ -961,15 +974,18 @@ def zapisy_do_rozliczenia(conn: sqlite3.Connection) -> list[ZapisDoRozliczenia]:
     """Zapisy zatwierdzonych dekretów na kontach analitycznych zespołu 2, których nie otwierają
     rozrachunku i z których coś jeszcze zostało. To jest wybór wpłaty dla `rozlicz`: program
     nie zgaduje, który zapis zapłacił fakturę, tylko pokazuje kandydatów. Dekret stornowany
-    (wpłata wycofana stornem) nie wchodzi na listę: jego zapis już niczego nie zdejmuje."""
+    (wpłata wycofana stornem) nie wchodzi na listę: jego zapis już niczego nie zdejmuje. Dekret
+    storna też nie wchodzi: jego zapis zdejmuje dług tylko w domknięciu rozrachunku, które robi
+    `stornuj_dekret` razem z dekretem, a ręczne rozliczenie zapisem storna zdjęłoby dług drugi raz."""
     _ustaw_row_factory(conn)
     kandydaci = conn.execute(
         """
-        SELECT z.id, z.konto_numer, z.strona, z.kwota_grosze, z.opis, d.data_operacji
+        SELECT z.id, z.konto_numer, z.strona, z.kwota_grosze, z.opis, d.opis AS opis_dekretu, d.data_operacji
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
          WHERE instr(z.konto_numer, '.') > 0
            AND d.status = 'zatwierdzony'
+           AND d.storno_do_dekretu_id IS NULL
            AND NOT EXISTS (
                 SELECT 1 FROM rozrachunek AS r WHERE r.zapis_id = z.id
            )
@@ -994,7 +1010,7 @@ def zapisy_do_rozliczenia(conn: sqlite3.Connection) -> list[ZapisDoRozliczenia]:
                 kwota=z_groszy(kwota_g),
                 wolne=z_groszy(wolne_g),
                 data_operacji=date.fromisoformat(str(wiersz["data_operacji"])),
-                opis=str(wiersz["opis"]),
+                opis=str(wiersz["opis"] or wiersz["opis_dekretu"]),
             )
         )
     return wynik

@@ -86,6 +86,7 @@ from eliczydlo.ksiegi.rozrachunki import (
     Rozrachunek,
     Wiekowanie,
     ZgodnoscZKsiega,
+    zapis_z_dekretu_storna,
 )
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
@@ -317,7 +318,7 @@ def _wymagaj_pierwszy_okres_od_polowy_roku(
 
     `skrocony_podstawa`: okres ma podstawę zamknięcia ksiąg (art. 12 ust. 2 pkt 2–6 UoR), więc zamyka się
     wcześniej niż z końcem roku następnego i wtedy wystarczy, że nie wykracza poza ten koniec."""
-    rok_start = _start_roku_obrotowego(data_od, poczatek_roku_obrotowego)
+    rok_start = ksiegi_model.poczatek_przyjetego_roku(data_od, poczatek_roku_obrotowego)
     druga_polowa = ksiegi_model.dodaj_miesiace(rok_start, 6)
     najpozniej = ksiegi_model.koniec_okresu_miesiecy(rok_start, 24)
     if poczatek_spolki is not None and poczatek_spolki < druga_polowa:
@@ -341,16 +342,6 @@ def _wymagaj_pierwszy_okres_od_polowy_roku(
         "(art. 3 ust. 1 pkt 9 UoR). Późniejszy okres ma najwyżej 12 miesięcy.",
         kod="ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku",
     )
-
-
-def _start_roku_obrotowego(data_od: date, poczatek_roku_obrotowego: date | None) -> date:
-    """Początek roku obrotowego, w którym leży `data_od`; bez wpisanego początku rok kalendarzowy."""
-    if poczatek_roku_obrotowego is None:
-        return date(data_od.year, 1, 1)
-    start = date(data_od.year, poczatek_roku_obrotowego.month, poczatek_roku_obrotowego.day)
-    if start > data_od:
-        start = date(data_od.year - 1, poczatek_roku_obrotowego.month, poczatek_roku_obrotowego.day)
-    return start
 
 
 def popraw_okres_obrotowy(
@@ -1099,8 +1090,18 @@ def rozlicz_rozrachunek(
     wyciag_pozycja_id: int | None = None,
 ) -> int:
     """Zdejmuje z rozrachunku część albo całość kwoty. `kwota=None` znaczy
-    „ile się da" — mniejszą z dwóch pozostałych wielkości."""
+    „ile się da" — mniejszą z dwóch pozostałych wielkości.
+
+    Zapis dekretu storna odmawia tu, przed rozliczeniem: ręczne rozliczenie nie zastępuje domknięcia
+    z `stornuj_dekret`, które wykonuje się razem ze stornem."""
     with operacja(conn, kontekst):
+        if zapis_z_dekretu_storna(conn, zapis_id):
+            raise KsiegiError(
+                f"Zapis {zapis_id} należy do dekretu storna. Storno już zdjęło dług z rozrachunku przy "
+                "domknięciu dekretu, a ręczne rozliczenie tym zapisem zdjęłoby go drugi raz. Wybierz wpłatę "
+                "albo zapis z listy zapisów do rozliczenia.",
+                kod="ksiegi.zapis_storna",
+            )
         return ksiegi_rozrachunki.rozlicz(
             conn,
             rozrachunek_id=rozrachunek_id,
@@ -2023,6 +2024,12 @@ def _ocena(
 ) -> OcenaJednostki:
     """Status i badanie jednostki z rejestru reguł. Dla roku poprzedniego bierze
     wielkości z kolumny roku poprzedniego sprawozdania, a zatrudnienie z jego okresu."""
+    if kurs_eur is not None and kurs_eur <= 0:
+        raise NieprawidloweDaneError(
+            f"Kurs euro {kurs_eur} nie może być zerowy ani ujemny: progi w złotych wyszłyby zerowe albo ujemne "
+            "i ocena badania byłaby fałszywa. Podaj kurs NBP z dnia bilansowego roku poprzedniego.",
+            kod="ksiegi.kurs_nieprawidlowy",
+        )
     # Progi wielkości i badania są progami roku obrotowego, który się zaczyna (art. 14 ust. 2-3 ustawy
     # z 6.12.2024, DU/2024/1863), a nie roku, który się kończy.
     na_dzien = okres.data_od

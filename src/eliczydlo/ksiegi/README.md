@@ -134,6 +134,9 @@ Rozrachunek niesie termin płatności (`rozrachunek.termin`). Program liczy z ni
 pokazuje rozrachunki po terminie w Skrzynce pracy. Zapłata rozlicza rozrachunek
 przez `rozliczenie_rozrachunku`, który wskazuje dowód (pozycję wyciągu albo dekret).
 
+Zapis dekretu storna nie wchodzi na listę zapisów do rozliczenia i ręczne rozliczenie nim odmawia (`ksiegi.zapis_storna`).
+Dług zdejmuje go tylko domknięcie w `stornuj_dekret`, które robi się razem ze stornem dekretu faktury.
+
 Rozdzielona wpłata (`wyciag_pozycja_przypisanie`) jest robotą osobno dla każdej faktury: jej przydział
 zdejmuje rozrachunek tej faktury. Domknięcie zapamiętuje dekret wpłaty w `wyciag_pozycja_dekret_wplaty`,
 więc po `ksiegi rozrachunki cofnij` ponowne domknięcie zdejmuje dług tym samym zapisem i nie księguje

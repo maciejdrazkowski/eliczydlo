@@ -479,6 +479,24 @@ def test_pierwszy_okres_skrocony_podstawa_nie_musi_konczyc_sie_z_koncem_nastepne
     assert model.okres_po_id(conn, okres_id).data_do == date(2027, 12, 15)
 
 
+def test_poczatek_roku_29_lutego_w_roku_nieprzestepnym_odmawia_bez_valueerror(conn: sqlite3.Connection):
+    """Poczatek przyjetego roku 29.02.2024 w roku 2025 nie ma dnia 29.02. Ta sama regula co w modelu daje 28.02.2025,
+    wiec druga polowa roku to 28.08.2025. Okres 01.03.2025-31.08.2026 (18 miesiecy, z podstawa, bez zmiany roku)
+    zaczyna sie przed ta polowa, wiec odmawia kodem reguły. Wcześniej `date(2025, 2, 29)` rzucało ValueError."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy("okres"),
+            nazwa="2025-2026",
+            data_od=date(2025, 3, 1),
+            data_do=date(2026, 8, 31),
+            podstawa="pierwszy okres spolki od 1.03.2025",
+            poczatek_roku_obrotowego=date(2024, 2, 29),
+        )
+    assert blad.value.kod == "ksiegi.okres_dlugi_nie_pierwszy_od_polowy_roku"
+    assert model.okresy(conn) == []
+
+
 def test_model_odmawia_nieznanej_podstawy_przy_zakladaniu_i_poprawie(conn: sqlite3.Connection):
     """Model sam pilnuje listy: wołający spoza usługi (likwidacja, testy) nie obejdzie jej."""
     okres_id = model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
