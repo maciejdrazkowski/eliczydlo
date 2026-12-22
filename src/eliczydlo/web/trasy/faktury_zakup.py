@@ -1653,10 +1653,15 @@ def rr_zaplac(
                 tytul_przelewu=tytul_przelewu or None,
                 dokument_zaplaty=dokument_zaplaty or None,
             )
+            prawo = (
+                f"Prawo do odliczenia: tak, w okresie {wynik.okres_vat}."
+                if wynik.ma_prawo_odliczenia
+                else "Prawo do odliczenia: nie."
+            )
             zwrot_w_kpir = (
                 f"Zwrot {wynik.zwrot_w_kpir} zł w KPiR." if wynik.zwrot_w_kpir is not None else "Bez wpisu zwrotu w KPiR."
             )
-            return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. {zwrot_w_kpir}"}
+            return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}. {prawo} Powód: {wynik.powod}. {zwrot_w_kpir}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1706,10 +1711,13 @@ def rr_korekta(
                 oczywista_omylka=omylka,
                 przyczyna=przyczyna or None,
             )
+            rozliczenie = (
+                " Faktura zapłacona z odliczeniem: różnica zwrotu czeka na rozliczenie." if wynik.do_rozliczenia else ""
+            )
             return {
                 "wynik": (
                     f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer}: netto {wynik.netto_przed} zł → {wynik.netto_po} zł, "
-                    f"zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł."
+                    f"zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł.{rozliczenie}"
                 )
             }
 
