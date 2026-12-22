@@ -408,16 +408,16 @@ def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
         )
     if odsetki == 0:
         return replace(zaleglosc, odsetki=odsetki)
-    # Stawka, z której liczy się kwota, i dzień obwieszczenia: zmiana stopy lombardowej NBP działa od dnia
-    # zmiany (art. 56c OP), a program widzi ją dopiero w nowym obwieszczeniu, więc przy kwocie to mówi.
+    # Stawka, z której liczy się kwota, i dzień, od którego obowiązuje: zmiana stopy lombardowej NBP działa
+    # od dnia zmiany (art. 56c OP), a program zna stawkę tylko z ostatniego obwieszczenia, więc przy kwocie to mówi.
     regula = rejestr_regul.obowiazujaca(rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA, do_dnia)
     stawka = f"{regula.wartosc * 100:.2f}".replace(".", ",")
     return replace(
         zaleglosc,
         odsetki=odsetki,
         zdanie=(
-            f"{zaleglosc.zdanie} Stawka {stawka} % z obwieszczenia MF ogłoszonego "
-            f"{regula.obowiazuje_od:%d.%m.%Y}. Stopa lombardowa NBP zmienia stawkę od dnia swojej zmiany; "
+            f"{zaleglosc.zdanie} Stawka {stawka} % od {regula.obowiazuje_od:%d.%m.%Y} "
+            "(obwieszczenie MF). Stopa lombardowa NBP zmienia stawkę od dnia swojej zmiany; "
             "program jej nie zna, dopóki nie ma nowego obwieszczenia. "
             f"Odsetki za zwłokę do {do_dnia:%d.%m.%Y}: {formatuj_kwote(odsetki)} zł."
         ),

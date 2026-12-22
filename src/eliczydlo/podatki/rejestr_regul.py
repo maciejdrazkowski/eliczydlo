@@ -4854,15 +4854,17 @@ REGULY: tuple[Regula, ...] = (
     Regula(
         klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
         wartosc=Decimal("0.105"),
-        obowiazuje_od=date(2026, 3, 10),
+        obowiazuje_od=date(2026, 3, 5),
         obowiazuje_do=None,
         zrodlo=(
             "obwieszczenie Ministra Finansów i Gospodarki z 6.03.2026 r. w sprawie "
             "stawki odsetek za zwłokę od zaległości podatkowych (M.P. 2026 poz. 269, "
             "ogłoszone 10.03.2026), pkt 1: 10,50 % kwoty zaległości w stosunku rocznym. "
-            "Obwieszczenie nie podaje dnia wejścia w życie, więc program przyjmuje dzień "
-            "ogłoszenia i odmawia dni wcześniejszych. Stawka obowiązuje do ogłoszenia "
-            "następnego obwieszczenia (art. 56d Ordynacji podatkowej). Tekst z API ELI "
+            "Stawka zmienia się od dnia zmiany stopy lombardowej NBP (art. 56c Ordynacji podatkowej): "
+            "stopa lombardowa 4,25 % obowiązuje od 5.03.2026 (NBP, static.nbp.pl/dane/stopy/stopy_procentowe.xml, "
+            "pozycja „lom”, obowiazuje_od=2026-03-05), więc dzień wejścia to 5.03.2026. Poprzednia stawka 11 % "
+            "(M.P. 2025 poz. 1252) nie ma w źródłach daty wejścia, więc dni przed 5.03.2026 program odmawia. "
+            "Stawka obowiązuje do ogłoszenia następnego obwieszczenia (art. 56d). Tekst z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2026/269)"
         ),
         zakres=ZAKRES_WEZWANIA,

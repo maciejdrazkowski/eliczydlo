@@ -114,7 +114,7 @@ def test_skladka_1000_zl_10_dni_w_2027_bez_odsetek():
 
 
 def test_stawka_przed_obwieszczeniem_z_2026_to_odmowa():
-    # Obwieszczenie ogłoszono 10.03.2026; wcześniejszej stawki program nie zna, więc
+    # Stawka 10,50 % działa od 5.03.2026 (art. 56c OP); wcześniejszej stawki program nie zna, więc
     # pierwszy dzień bez stawki to 21.02.2026 i odsetki to odmowa, a nie zero. Zaległość zostaje.
     termin = date(2026, 2, 20)
     wynik = _odsetki(_zaleglosc("VAT", "500", termin), date(2026, 3, 20))
@@ -127,14 +127,35 @@ def test_stawka_przed_obwieszczeniem_z_2026_to_odmowa():
 
 
 def test_kwota_odsetek_podaje_stawke_i_date_obwieszczenia():
-    # C055#4: przy kwocie program mówi, jaką stawką policzył i z którego obwieszczenia (10,50 % ogłoszone 10.03.2026),
+    # C055#4: przy kwocie program mówi, jaką stawką policzył i od kiedy ona obowiązuje (10,50 % od 05.03.2026),
     # oraz że stopa NBP zmienia stawkę od dnia zmiany. Kwota bez zmian: 10 000 zł × 10,50 % × 31 / 365 = 89 zł.
     termin = date(2026, 11, 20)
     wynik = _odsetki(_zaleglosc("Zaliczka PIT-36L", "10000", termin), date(2026, 12, 21))
 
     assert wynik.odsetki == Decimal("89")
-    assert "Stawka 10,50 % z obwieszczenia MF ogłoszonego 10.03.2026." in wynik.zdanie
+    assert "Stawka 10,50 % od 05.03.2026 (obwieszczenie MF)." in wynik.zdanie
     assert "Stopa lombardowa NBP zmienia stawkę od dnia swojej zmiany" in wynik.zdanie
+
+
+def test_okno_10_50_zaczyna_sie_5_03_2026_i_liczy_od_pierwszego_dnia():
+    # C059#3: stopa lombardowa NBP 4,25 % obowiązuje od 5.03.2026 (art. 56c OP), więc 10,50 % liczy się od tego dnia.
+    # Termin 4.03.2026: pierwszy dzień naliczania to 5.03, a dzisiaj 14.03, czyli 10 dni (5-14.03).
+    # 10 000 zł × 10,50 % × 10 / 365 = 28,77 zł, po zaokrągleniu 29 zł (art. 63 § 1 OP) > 8,70 zł progu.
+    termin = date(2026, 3, 4)
+    wynik = _odsetki(_zaleglosc("VAT", "10000", termin), date(2026, 3, 14))
+
+    assert wynik.odsetki == Decimal("29")
+    assert wynik.odsetki_odmowa is None
+    assert "Stawka 10,50 % od 05.03.2026" in wynik.zdanie
+
+
+def test_dzien_przed_5_03_2026_nadal_odmowa():
+    # Termin 3.03.2026: pierwszy dzień naliczania to 4.03, dla którego program nie ma stawki (11 % bez daty wejścia).
+    termin = date(2026, 3, 3)
+    wynik = _odsetki(_zaleglosc("VAT", "10000", termin), date(2026, 3, 14))
+
+    assert wynik.odsetki is None
+    assert "2026-03-04" in wynik.odsetki_odmowa
 
 
 def test_brak_oplaty_za_polecenie_to_odmowa(monkeypatch):
