@@ -132,6 +132,8 @@ class PanelKartotekiVatSpolki(QGroupBox):
 
     def _podmiot_zmieniony(self, _entity_id: str) -> None:
         self._wyczysc_pola_wpisu()
+        # Data od wraca do wartości startowej z konstruktora, a nie zostaje z wpisu poprzedniej firmy.
+        self._pole_od.setText(date.today().isoformat())
         self.odswiez()
 
     def _wyczysc_pola_wpisu(self) -> None:

@@ -211,9 +211,11 @@ def test_zmiana_podmiotu_czysci_pola_poprawki(qtbot, tmp_path, pomost_zadan, zam
     panel._pole_podstawa.setText("zwolnienie z art. 113")
     panel._pole_powod.setText("pomyłka w dacie")
     panel._pole_nowy_od.setText("2027-04-01")
+    panel._pole_od.setText("2027-02-01")
     panel._podmiot_zmieniony("222")
 
     assert panel._wybor.currentIndex() == 0
     assert panel._pole_podstawa.text() == ""
     assert panel._pole_powod.text() == ""
     assert panel._pole_nowy_od.text() == ""
+    assert panel._pole_od.text() == date.today().isoformat(), "zmiana podmiotu zostawiła datę od poprzedniej firmy"
