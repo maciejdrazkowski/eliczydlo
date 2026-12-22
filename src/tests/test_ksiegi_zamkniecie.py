@@ -262,38 +262,59 @@ def test_okres_zamkniety_nie_przyjmuje_nowego_dekretu_z_uslug(spolka) -> None:
 
 
 def test_okres_zamkniety_odbija_takze_reczny_sql(spolka) -> None:
-    """SEDNO TWARDOŚCI. Odmowa w Pythonie widzi jedną ścieżkę; wyzwalacz
-    widzi każdą.
+    """SEDNO TWARDOŚCI (C006#6, R112#1). Odmowa w Pythonie widzi jedną ścieżkę; wyzwalacze migracji 0036 widzą każdą.
 
-    Trzy próby, bo każda obchodzi zamknięcie inną drogą: zmiana
-    istniejącego dekretu, dopisanie zapisu do niego i ponowne otwarcie
-    okresu. Trzecia jest najważniejsza — gdyby przechodziła, dwie
-    pierwsze byłyby opcją do wyłączenia jedną instrukcją UPDATE."""
+    Dekret ROBOCZY, nie zatwierdzony: zatwierdzony odbijają najpierw wyzwalacze niezmienności z 0033 i 0325, więc
+    test mierzyłby je, a nie 0036. Zamknięcie usługą odmawia przy dekrecie roboczym, więc okres ustawiamy na
+    zamknięty wprost SQL-em: wyzwalacze 0036 sprawdzają tylko status okresu. Każda próba ma dopasowany komunikat
+    z 0036, więc nie przejdzie na innym wyzwalaczu. Zestaw obejmuje wszystkie sześć wyzwalaczy dekretu i zapisu
+    (insert, update, delete), wyzwalacz powrotu statusu i wyzwalacz granic okresu."""
     conn, okres_1, _ = spolka
-    uslugi_ksiegi.zamknij_okres(
-        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+    roboczy = uslugi_ksiegi.zapisz_dekret_roboczy(
+        conn,
+        kontekst=kontekst_testowy("szkic w zamykanym roku"),
+        data_operacji=date(2027, 6, 1),
+        data_zaksiegowania=date(2027, 6, 1),
+        opis="Szkic w zamykanym roku",
+        pozycje=[
+            PozycjaDekretu(konto_numer="402", strona="Wn", kwota=Decimal("10.00")),
+            PozycjaDekretu(konto_numer="210", strona="Ma", kwota=Decimal("10.00")),
+        ],
     )
-    conn.row_factory = sqlite3.Row
-    dekret = conn.execute(
-        "SELECT d.id AS id, z.id AS zapis_id FROM dekret AS d "
-        "JOIN zapis AS z ON z.dekret_id = d.id WHERE d.okres_id = ? LIMIT 1",
-        (okres_1,),
-    ).fetchone()
+    conn.execute("UPDATE okres_obrotowy SET status = 'zamkniety' WHERE id = ?", (okres_1,))
 
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(sqlite3.IntegrityError, match="i nie da się go zmienić"):
+        conn.execute("UPDATE dekret SET opis = 'podmiana' WHERE id = ?", (roboczy,))
+    with pytest.raises(sqlite3.IntegrityError, match="nie powstanie w nim żaden nowy dekret"):
         conn.execute(
-            "UPDATE dekret SET opis = 'podmiana' WHERE id = ?", (int(dekret["id"]),)
+            "INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania, opis, osoba_odpowiedzialna) "
+            "VALUES (?, 900, '2027-06-02', '2027-06-02', 'Ręczny dekret', 'Anna Testowa')",
+            (okres_1,),
         )
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(sqlite3.IntegrityError, match="Dekret należy do zamkniętego okresu obrotowego i nie da się go usunąć"):
+        conn.execute("DELETE FROM dekret WHERE id = ?", (roboczy,))
+
+    with pytest.raises(sqlite3.IntegrityError, match="Zapis należałby do dekretu z zamkniętego okresu obrotowego"):
         conn.execute(
             "INSERT INTO zapis (dekret_id, lp, konto_numer, strona, kwota_grosze) "
             "VALUES (?, 99, '402', 'Wn', 100)",
-            (int(dekret["id"]),),
+            (roboczy,),
         )
-    with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(
-            "UPDATE okres_obrotowy SET status = 'otwarty' WHERE id = ?", (okres_1,)
-        )
+    with pytest.raises(sqlite3.IntegrityError, match="Zapis należy do zamkniętego okresu obrotowego i nie da się go zmienić"):
+        conn.execute("UPDATE zapis SET kwota_grosze = 200 WHERE dekret_id = ? AND lp = 1", (roboczy,))
+    with pytest.raises(sqlite3.IntegrityError, match="Zapis należy do zamkniętego okresu obrotowego i nie da się go usunąć"):
+        conn.execute("DELETE FROM zapis WHERE dekret_id = ? AND lp = 1", (roboczy,))
+
+    with pytest.raises(sqlite3.IntegrityError, match="nie otwiera się z powrotem"):
+        conn.execute("UPDATE okres_obrotowy SET status = 'otwarty' WHERE id = ?", (okres_1,))
+    with pytest.raises(sqlite3.IntegrityError, match="jego granic nie da się przesunąć"):
+        conn.execute("UPDATE okres_obrotowy SET data_do = '2027-12-30' WHERE id = ?", (okres_1,))
+
+    # Każda odmowa zostawia księgę bez zmian: opis, dwa zapisy i daty okresu jak były.
+    assert conn.execute("SELECT opis FROM dekret WHERE id = ?", (roboczy,)).fetchone()[0] == "Szkic w zamykanym roku"
+    assert conn.execute("SELECT COUNT(*) FROM zapis WHERE dekret_id = ?", (roboczy,)).fetchone()[0] == 2
+    okres = conn.execute("SELECT status, data_do FROM okres_obrotowy WHERE id = ?", (okres_1,)).fetchone()
+    assert (okres[0], okres[1]) == ("zamkniety", "2027-12-31")
 
 
 def test_pieczec_jest_jednorazowa_i_niezmienna(spolka) -> None:
