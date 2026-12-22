@@ -565,10 +565,11 @@ def test_wplata_o_zlotowke_mniejsza_od_naleznej_nie_zamyka_kroku_6(spolka_kwarta
     )
     vat = platnosci.pozycje[1]
     assert vat.kwota == Decimal("230.00")
-    # Zaliczka CIT wpłacona symbolicznie (1,00 zł), żeby rodzaj był zapłacony: jedyną przyczyną
-    # „Oczekuje” ma być niedobór VAT, czyli 230,00 − 229,00 = 1,00 zł.
+    cit = platnosci.pozycje[0]
+    assert cit.kwota is not None and cit.kwota > 0
+    # Zaliczka CIT zapłacona co do grosza, więc jedyną przyczyną „Oczekuje” jest niedobór VAT: 230,00 − 229,00 = 1,00 zł.
     wplaty.zapisz(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, okres="2026-09", kwota=Decimal("1.00"), data_wplaty=date(2026, 10, 5)
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, okres="2026-09", kwota=cit.kwota, data_wplaty=date(2026, 10, 5)
     )
     wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_VAT, okres="2026-09", kwota=Decimal("229.00"), data_wplaty=date(2026, 10, 5)

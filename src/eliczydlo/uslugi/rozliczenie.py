@@ -3435,7 +3435,7 @@ def _zobowiazania_miesiaca(
 def _status_kroku_6(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Status:
     """Krok 6 „Zakończone” dopiero, gdy każde zobowiązanie okresu jest zapłacone co najmniej w
     należnej kwocie. Wpłata za inny okres, wpłata z innego roku kalendarzowego i wpłata samego
-    rodzaju bez kwoty niczego nie zamykają: liczy się `wplaty.sumy_po_okresach` za okres. Pozycja bez
+    rodzaju bez kwoty niczego nie zamykają: liczy się `zaplacono` pozycji, czyli to, co ekran Płatności pokazuje jako zapłacone. Pozycja bez
     kwoty (odmowa wyliczenia) daje „Oczekuje”, bo nie wiadomo, ile zapłacić. Brak pozycji, czyli nic
     nie należy w tym miesiącu, to „Zakończone”. Błąd domenowy wyliczenia też daje „Oczekuje” i nie
     przerywa stanu miesiąca, bo stan jest czytany przy zamknięciu i wysyłce."""
