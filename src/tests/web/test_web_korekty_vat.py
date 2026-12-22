@@ -35,7 +35,7 @@ def _obrot_roku_poprzedniego(baza) -> None:
     # Sprzedaż 2026 za 100 000 zł netto: proporcja art. 90 za 2027 to 100 % (ust. 3 i 4). Bez obrotu usługa pojazdu
     # odmawia (proporcja szacunkowa, ust. 8), więc testy zapisu pojazdu zasiewają obrót.
     sprzedaz = _dodaj_fakture_sprzedazy(
-        baza, numer="PROP/2026", pozycje=(("23", "100000.00", "23000.00"),), data="2026-06-10"
+        baza, numer="FV/2025/900", pozycje=(("23", "100000.00", "23000.00"),), data="2026-06-10"
     )
     rv.zasilanie_sprzedaz(baza, sprzedaz)
     baza.commit()

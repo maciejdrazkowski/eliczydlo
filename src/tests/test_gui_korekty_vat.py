@@ -46,7 +46,7 @@ def _obrot_roku_poprzedniego(conn) -> None:
     """Sprzedaż 2026 za 100 000 zł netto: proporcja art. 90 za 2027 to 100 % (ust. 3 i 4). Bez obrotu proporcja jest
     szacunkowa (ust. 8), a usługa pojazdu odmawia, więc testy zapisu pojazdu go zasiewają."""
     sprzedaz = _dodaj_fakture_sprzedazy(
-        conn, numer="PROP/2026", pozycje=(("23", "100000.00", "23000.00"),), data="2026-06-10"
+        conn, numer="FV/2025/900", pozycje=(("23", "100000.00", "23000.00"),), data="2026-06-10"
     )
     rv.zasilanie_sprzedaz(conn, sprzedaz)
     conn.commit()

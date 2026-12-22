@@ -43,7 +43,7 @@ def _wejscie_pojazdu(conn, **kwargs):
         rok = int(rv.okres_odliczenia_zakupu(conn, faktura)[:4])
         if conn.execute("SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?", (f"{rok - 1}-%",)).fetchone() is None:
             sprzedaz = _dodaj_fakture_sprzedazy(
-                conn, numer=f"PROP/{rok - 1}", pozycje=(("23", "100000.00", "23000.00"),), data=f"{rok - 1}-06-10"
+                conn, numer=f"FV/{rok - 1}/900", pozycje=(("23", "100000.00", "23000.00"),), data=f"{rok - 1}-06-10"
             )
             rv.zasilanie_sprzedaz(conn, sprzedaz)
     korekty_vat.wejscie_pojazdu(conn, **kwargs)
