@@ -342,6 +342,9 @@ def test_tabela_wynikow_przed_uruchomieniem_testu_ma_zdanie_nie_gola_ramke(
     qtbot.addWidget(ekran)
 
     assert ekran._tabela_wyniki.rowCount() == 0, "kontrola pozytywna: tabela ma być pusta"
+    # Stos pokazuje pustą ramkę z wyjaśnieniem, nie gołą tabelę (MUTACJA: brak
+    # `setCurrentWidget(_pusty_wyniki)` w `__init__` daje tabelę bez zdania).
+    assert ekran._stos_wyniki.currentWidget() is ekran._pusty_wyniki
     tekst = ekran._etykieta_wyniki_puste.text()
     assert tekst == _ZDANIE_WYNIKI_NIEURUCHOMIONE
     assert tekst != ""
@@ -370,9 +373,19 @@ def test_zdanie_stanu_3_znika_po_biegu_i_wraca_po_zmianie_podmiotu(
         ekran._przycisk_test.click()
 
     assert ekran._tabela_wyniki.rowCount() == 5
+    assert ekran._stos_wyniki.currentWidget() is ekran._tabela_wyniki
     assert ekran._etykieta_wyniki_puste.text() == "", "zdanie stanu 3 zostało nad pełną tabelą"
+    assert ekran._lista_incydentow.count() == 1
 
     ekran._podmiot_zmieniony("inny-podmiot")
 
+    # Wynik poprzedniego podmiotu znika z każdego obszaru: stos, tabela,
+    # lista incydentów i cztery kafle wracają do „—”.
+    assert ekran._stos_wyniki.currentWidget() is ekran._pusty_wyniki
     assert ekran._tabela_wyniki.rowCount() == 0
     assert ekran._etykieta_wyniki_puste.text() == _ZDANIE_WYNIKI_NIEURUCHOMIONE
+    assert ekran._lista_incydentow.count() == 0
+    assert ekran._kafel_automat.text() == "Automat pobierania KSeF: —"
+    assert ekran._kafel_certyfikat.text() == "Certyfikat KSeF: —"
+    assert ekran._kafel_haslo.text() == "Format zapisu hasła .p12: —"
+    assert ekran._kafel_audyt.text() == "Zdarzenia (24h): —"
