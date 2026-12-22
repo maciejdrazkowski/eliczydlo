@@ -4408,6 +4408,51 @@ def _wystaw_fakture_w_ksiegach(
     return 1 if wynik.nie_dokonczono is not None else 0
 
 
+def _wypisz_naglowek_wystawienia(wystawienie, conn, ostrzezenia_limitu=()) -> None:
+    """Początek wydruku wystawionej faktury: numer, status, numer KSeF, termin dosyłki, UPO i wszystkie
+    ostrzeżenia z wystawienia (biała lista, sekrety, VAT UE, termin wystawienia, limit zwolnienia, plik UPO).
+    Wspólne dla `faktury wystaw`, `faktury zaliczka` i `faktury rozliczenie`, żeby żadne ostrzeżenie nie
+    znikało z jednego z nich."""
+    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
+    if wystawienie.nr_ksef:
+        print(f"  numer KSeF: {wystawienie.nr_ksef}")
+    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
+    if wystawienie.sciezka_upo:
+        print(f"  UPO: {wystawienie.sciezka_upo}")
+    for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
+        print(f"  OSTRZEŻENIE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
+        print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
+        print(f"  UWAGA VAT UE: {ostrzezenie}")
+    for ostrzezenie in wystawienie.ostrzezenia_terminu:
+        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
+    for ostrzezenie in ostrzezenia_limitu:
+        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
+    if wystawienie.ostrzezenie_pliku_upo is not None:
+        print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
+
+
+def _wypisz_zapis_wystawienia(wynik) -> None:
+    """Część wydruku po wystawieniu dla wyniku z zapisem w KPiR (`WynikWystawieniaIZaksiegowania`): PDF,
+    wpis KPiR, odmowy po wysyłce, termin zapisu, rejestr VAT i eksport."""
+    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+    if wynik.kpir_wpis_id is not None:
+        print(
+            f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
+            f"(kol. 3 = {wynik.wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
+        )
+    if wynik.odmowa_kpir is not None:
+        print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
+    if wynik.nie_dokonczono is not None:
+        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
+    if wynik.ostrzezenie_zapisu is not None:
+        print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
+    if wynik.rejestr_vat_id is not None:
+        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+    _wypisz_eksport(wynik.eksport)
+
+
 def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     from eliczydlo.core import config as core_config
     from eliczydlo.core import stop_9a
@@ -4595,42 +4640,8 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
         cfg, args, opis="faktury wystaw — jednorazowe środowisko", conn=conn
     )
 
-    wystawienie = wynik.wystawienie
-    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
-    if wystawienie.nr_ksef:
-        print(f"  numer KSeF: {wystawienie.nr_ksef}")
-    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
-    if wystawienie.sciezka_upo:
-        print(f"  UPO: {wystawienie.sciezka_upo}")
-    for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
-        print(f"  OSTRZEŻENIE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
-        print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_vat_ue:
-        print(f"  UWAGA VAT UE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_terminu:
-        print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
-    for ostrzezenie in ostrzezenia_limitu:
-        print(f"  OSTRZEŻENIE (limit zwolnienia z VAT): {ostrzezenie}")
-
-    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    if wynik.kpir_wpis_id is not None:
-        print(
-            f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id} "
-            f"(kol. 3 = {wystawienie.nr_ksef or '(puste — uzupełni ksef dosylka)'})"
-        )
-    if wynik.odmowa_kpir is not None:
-        print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
-    if wynik.nie_dokonczono is not None:
-        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
-    if wynik.ostrzezenie_zapisu is not None:
-        print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
-    if wynik.wystawienie.ostrzezenie_pliku_upo is not None:
-        print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wynik.wystawienie.ostrzezenie_pliku_upo}")
-    if wynik.rejestr_vat_id is not None:
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
-
-    _wypisz_eksport(wynik.eksport)
+    _wypisz_naglowek_wystawienia(wynik.wystawienie, conn, ostrzezenia_limitu)
+    _wypisz_zapis_wystawienia(wynik)
 
     conn.close()
     # Faktura w KSeF bez pełnego zapisu to nie jest sukces: skrypt wołający musi to zobaczyć w kodzie wyjścia.
@@ -4808,32 +4819,26 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     _zapisz_slad_srodowiska_cli(
         cfg, args, opis=f"faktury {args.faktury_polecenie} — jednorazowe środowisko", conn=conn
     )
-    wystawienie = wynik.wystawienie
-    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
-    if wystawienie.nr_ksef:
-        print(f"  numer KSeF: {wystawienie.nr_ksef}")
-    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
-    if wystawienie.sciezka_upo:
-        print(f"  UPO: {wystawienie.sciezka_upo}")
+    zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
+    _wypisz_naglowek_wystawienia(wynik.wystawienie, conn)
     # Faktura JEST w KSeF: odmowa KPiR albo niedokończony zapis wraca wynikiem, a nie wyjątkiem.
     # Wtedy wypisujemy zdania z numerem KSeF i zakazem ponownego wystawienia, a pola puste pomijamy.
-    zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
-    if wynik.sciezka_pdf is not None or zastrzezenie is None:
-        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
-    if wynik.rejestr_vat_id is not None:
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
     if isinstance(wynik, WynikWystawieniaIZadekretowania):
+        if wynik.sciezka_pdf is not None or zastrzezenie is None:
+            print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         if wynik.dekret_id is not None:
             print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
-    elif wynik.kpir_wpis_id is not None:
-        print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
-    elif zastrzezenie is None:
-        print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
-    if zastrzezenie is not None:
-        for linia in zastrzezenie.splitlines():
-            print(f"  {linia}")
+        if zastrzezenie is not None:
+            for linia in zastrzezenie.splitlines():
+                print(f"  {linia}")
+    else:
+        _wypisz_zapis_wystawienia(wynik)
+        if args.faktury_polecenie == "zaliczka" and wynik.kpir_wpis_id is None:
+            print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
     conn.close()
     return 1 if zastrzezenie is not None else 0
 
@@ -4894,8 +4899,15 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         )
     except KonfiguracjaError as e:
         return _odmowa_po_otwarciu_bazy(conn, e)
+    except FakturaOdrzuconaError as e:
+        # Najpierw, bo jest podklasą FakturyError: inaczej ta gałąź nie zadziała.
+        print(f"KSeF ODRZUCIŁ fakturę korygującą {e.numer}.")
+        print(f"  powód: {e.powod or 'nie podano'}")
+        print("  Korekta NIE istnieje w KSeF i NIE została zaksięgowana.")
+        print(f"  Numer {e.numer} jest zużyty i nie wraca do puli.")
+        conn.close()
+        return 1
     except (
-        FakturyError,
         KsefError,
         PodatkiError,
     ) as e:
@@ -4909,17 +4921,15 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print("  Jeśli korekta trafiła już do KSeF, domknij ją przez `faktury niezaksiegowane`.")
         conn.close()
         return 1
-    except FakturaOdrzuconaError as e:
-        print(f"KSeF ODRZUCIŁ fakturę korygującą {e.numer}.")
-        print(f"  powód: {e.powod or 'nie podano'}")
-        print("  Korekta NIE istnieje w KSeF i NIE została zaksięgowana.")
-        print(f"  Numer {e.numer} jest zużyty i nie wraca do puli.")
+    except FakturyError as e:
+        # FakturyError pada zarówno przed numerem (odmowa korekty), jak i po wysyłce (księgowanie).
+        # Po klasie tego nie widać, więc CLI nie zgaduje: podaje oba przypadki i sposób sprawdzenia.
+        print(f"BŁĄD: {e}")
+        print("  Jeśli korekta trafiła już do KSeF, sprawdź ją przez `faktury niezaksiegowane`")
+        print("  i domknij księgowanie przez `faktury dokoncz-ksiegowanie`.")
         conn.close()
         return 1
-    except (
-        FakturyError,
-        VatJpkError,
-    ) as e:
+    except VatJpkError as e:
         # Te odmowy padają już PO wysyłce do KSeF (warunki sprawdzone przed
         # nią zmieniły się w międzyczasie) — korekta jest w KSeF, księgowanie
         # trzeba domknąć.
