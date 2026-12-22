@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
@@ -42,7 +42,9 @@ def _zwolniony_z_vat(conn: sqlite3.Connection, dzien: date) -> bool:
     return okres is not None and okres.status_vat == "zwolniony"
 
 
-def zarejestruj(conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracji: date) -> None:
+def zarejestruj(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracji: date, potwierdz_zamkniete: bool = False
+) -> WynikZmianyDat:
     """Rejestracja w OSS od `data_rejestracji`. Ponowna rejestracja po zakończeniu to osobny okres, od dnia nie
     wcześniej niż zakończenie poprzedniego. Drugi otwarty okres to odmowa. Nowy okres przelicza wiersze rejestru VAT."""
     with operacja(conn, kontekst), transakcja(conn):
@@ -59,6 +61,7 @@ def zarejestruj(conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracj
                 f"({okresy[-1][1].isoformat()}).",
                 kod="oss.rejestracja_przed_zakonczeniem",
             )
+        przed_zmiana = _snapshot(conn)
         cursor = conn.execute(
             "INSERT INTO oss_rejestracja (data_rejestracji) VALUES (?)",
             (data_rejestracji.isoformat(),),
@@ -71,7 +74,7 @@ def zarejestruj(conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracj
             encja_id=id_okresu,
             dane_po={"data_rejestracji": data_rejestracji.isoformat()},
         )
-        _przelicz_po_zmianie_dat(conn)
+        return _przelicz_po_zmianie_dat(conn, przed=przed_zmiana, potwierdzone=potwierdz_zamkniete)
 
 
 def korekta_rejestracji(
@@ -81,7 +84,8 @@ def korekta_rejestracji(
     data_rejestracji: date | None = None,
     data_zakonczenia: date | None = None,
     usun_zakonczenie: bool = False,
-) -> None:
+    potwierdz_zamkniete: bool = False,
+) -> WynikZmianyDat:
     """Poprawia daty ostatniego okresu rejestracji w OSS: datę rejestracji, datę zakończenia (pierwszy dzień bez
     rejestracji) albo usuwa zakończenie, wtedy identyfikacja znowu trwa. Zmiana idzie do dziennika z wartościami przed
     i po. Zmiana dat przelicza wiersze rejestru VAT; gdy któryś leży w złożonym okresie, korekta jest odmawiana z listą."""
@@ -119,6 +123,7 @@ def korekta_rejestracji(
             )
         przed = {"data_rejestracji": poczatek.isoformat(), "data_zakonczenia": _iso_lub_brak(koniec)}
         po = {"data_rejestracji": nowy_poczatek.isoformat(), "data_zakonczenia": _iso_lub_brak(nowy_koniec)}
+        przed_zmiana = _snapshot(conn)
         conn.execute(
             "UPDATE oss_rejestracja SET data_rejestracji = ?, data_zakonczenia = ? WHERE id = ?",
             (po["data_rejestracji"], po["data_zakonczenia"], id_okresu),
@@ -131,7 +136,7 @@ def korekta_rejestracji(
             dane_przed=przed,
             dane_po=po,
         )
-        _przelicz_po_zmianie_dat(conn)
+        return _przelicz_po_zmianie_dat(conn, przed=przed_zmiana, potwierdzone=potwierdz_zamkniete)
 
 
 def _iso_lub_brak(dzien: date | None) -> str | None:
@@ -140,8 +145,9 @@ def _iso_lub_brak(dzien: date | None) -> str | None:
 
 @dataclass(frozen=True)
 class ZmianaWiersza:
-    """Wiersz rejestru VAT sprzedaży, którego flaga OSS nie zgadza się z datami rejestracji. `zamkniety` to powód,
-    dla którego program go nie rusza (złożony JPK albo VIU-DO, brak oznaczeń GTU i TP); `None` znaczy, że przeliczy."""
+    """Wiersz rejestru VAT sprzedaży, którego zapisany stan nie zgadza się z tym, co zasilenie zapisze dla bieżących dat
+    rejestracji (kwoty K_xx, flagi, okres, netto OSS). `zamkniety` to powód, dla którego program go nie rusza (złożony JPK
+    albo VIU-DO, wysyłka bez wyniku); `None` znaczy, że przeliczy."""
 
     faktura_id: int
     numer: str
@@ -151,98 +157,208 @@ class ZmianaWiersza:
     zamkniety: str | None
 
 
-def _powod_viu_do(conn: sqlite3.Connection, okres: str) -> str | None:
-    """Czy VIU-DO za kwartał, do którego należy `okres` wiersza, jest już złożona. Jej kwoty idą z wierszy."""
-    rok, miesiac = (int(czesc) for czesc in okres.split("-"))
-    kwartal = (miesiac - 1) // 3 + 1
+@dataclass(frozen=True)
+class WynikZmianyDat:
+    """Co zmiana dat rejestracji zrobiła z wierszami rejestru VAT. `przeliczone` zasilono od nowa. `zostawione` leżą
+    w zamkniętym okresie i zostały bez zmian (tylko po potwierdzeniu); są też w dzienniku."""
+
+    przeliczone: tuple[ZmianaWiersza, ...] = ()
+    zostawione: tuple[ZmianaWiersza, ...] = ()
+
+
+def _powod_viu_do(conn: sqlite3.Connection, dzien: date) -> str | None:
+    """Czy VIU-DO za kwartał, w którym leży dzień sprzedaży wiersza, jest już złożona. VIU-DO liczy się po dacie
+    sprzedaży, więc kwartał bierze się z niej, a nie z okresu wiersza."""
+    kwartal = (dzien.month - 1) // 3 + 1
     if uslugi_zlozenia.czy_zlozono(
-        conn, kanal="inny", rodzaj=RODZAJ_ZLOZENIA, okres=sprzedaz.okres_viu_do(rok, kwartal)
+        conn, kanal="inny", rodzaj=RODZAJ_ZLOZENIA, okres=sprzedaz.okres_viu_do(dzien.year, kwartal)
     ):
-        return f"za {kwartal}. kwartał {rok} złożono VIU-DO"
+        return f"za {kwartal}. kwartał {dzien.year} złożono VIU-DO"
     return None
 
 
-def _powod_zamkniecia(conn: sqlite3.Connection, faktura_id: int, okres: str) -> str | None:
-    powod = rv_model.powod_zamkniecia_okresu(conn, okres) or _powod_viu_do(conn, okres)
-    if powod is not None:
-        return powod
+def _powod_zamkniecia(conn: sqlite3.Connection, wiersz: sqlite3.Row) -> str | None:
+    """Dlaczego wiersz nie przelicza się sam: złożono JPK, który go niesie, albo złożono VIU-DO za kwartał sprzedaży.
+    Daty sprzedaży są w fakturze, nie w wierszu rejestru."""
+    daty = conn.execute(
+        "SELECT data_sprzedazy, data_wystawienia FROM faktura_sprzedazy WHERE id = ?", (wiersz["faktura_sprzedazy_id"],)
+    ).fetchone()
+    dzien = date.fromisoformat(daty[0] or daty[1])
+    return rv_model.powod_zamkniecia_okresu(conn, wiersz["okres"]) or _powod_viu_do(conn, dzien)
+
+
+#: Kolumny rozliczenia wiersza poza K_xx, po których porownuje się zapisany wiersz z zasileniem.
+_KOLUMNY_ROZLICZENIA = ("okres", "oss_procedura", "wsto_ee", "oss_netto")
+
+
+def _porownywane(wiersz: sqlite3.Row) -> dict[str, object]:
+    """Kolumny rozliczenia wiersza (K_xx, flagi, okres, netto OSS) do dziennika i do porównania."""
+    return {kolumna: wiersz[kolumna] for kolumna in wiersz.keys() if kolumna.startswith("k_") or kolumna in _KOLUMNY_ROZLICZENIA}
+
+
+def _do_porownania(kolumna: str, wartosc: object) -> object:
+    """Kwoty porównuje się jako liczby: `1000.00` i `1000.0` to ta sama kwota. Brak wartości to `None`."""
+    if wartosc is None:
+        return None
+    if kolumna.startswith("k_") or kolumna == "oss_netto":
+        return Decimal(str(wartosc))
+    return wartosc
+
+
+def _rozni_sie(wiersz: sqlite3.Row, wynik: dict[str, object]) -> bool:
+    """Czy zapisany wiersz różni się od wyniku zasilenia w którejś z kolumn rozliczenia."""
+    return any(
+        _do_porownania(kolumna, wiersz[kolumna]) != _do_porownania(kolumna, wynik.get(kolumna))
+        for kolumna in _porownywane(wiersz)
+    )
+
+
+def _wiersze_oss(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    """Zapisane wiersze rejestru VAT faktur z pozycją OSS: tylko one zmienia się regułą dat rejestracji."""
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id IN "
+        "(SELECT faktura_id FROM pozycja_faktury_sprzedazy WHERE oss_rodzaj IS NOT NULL) "
+        "ORDER BY faktura_sprzedazy_id"
+    ).fetchall()
+
+
+def _wynik_wiersza(
+    conn: sqlite3.Connection, wiersz: sqlite3.Row
+) -> tuple[dict[str, object] | None, str | None]:
+    """Wiersz, jaki zasilenie zapisze dla faktury tego wiersza przy bieżących datach, albo powód, czemu się nie da.
+    GTU i TP biorą się z faktury, a gdy jej brakuje (sprzed migracji 0316), z zapisanego wiersza."""
+    gtu, tp = rv_model.gtu_i_tp_wiersza(wiersz)
+    faktura_id = wiersz["faktura_sprzedazy_id"]
     try:
-        rv_model.gtu_i_tp_faktury(conn, faktura_id)
-    except VatJpkError:
-        return "brak zapisanych oznaczeń GTU i TP, których program nie zgaduje"
-    return None
+        gtu, tp = rv_model.gtu_i_tp_faktury(conn, faktura_id, gtu=gtu, tp=tp)
+        return rv_model.wynik_zasilenia_sprzedaz(conn, faktura_id, gtu=gtu, tp=tp), None
+    except VatJpkError as blad:
+        return None, str(blad)
+
+
+def _snapshot(conn: sqlite3.Connection) -> dict[int, tuple[sqlite3.Row, dict[str, object] | None, str | None]]:
+    """Wynik zasilenia każdego wiersza OSS przy bieżących datach. Wołane przed zmianą dat i po niej: wiersz, którego
+    wynik się zmienił, zmiana dotyczy; reszta zostaje jak jest, nawet gdy różni się od zasilenia."""
+    return {
+        wiersz["faktura_sprzedazy_id"]: (wiersz, *_wynik_wiersza(conn, wiersz)) for wiersz in _wiersze_oss(conn)
+    }
+
+
+def _zmiana(conn: sqlite3.Connection, wiersz: sqlite3.Row, wynik: dict[str, object] | None) -> ZmianaWiersza:
+    """Zmiana wiersza: flagi przed i po oraz powód zamknięcia. Gdy zasilenie po zmianie nie wychodzi, flaga po zostaje
+    z wiersza, a takiego wiersza nie przelicza się wcale (wołający odmawia)."""
+    return ZmianaWiersza(
+        faktura_id=wiersz["faktura_sprzedazy_id"],
+        numer=_numer_faktury(conn, wiersz["faktura_sprzedazy_id"]),
+        okres=wiersz["okres"],
+        oss_procedura_przed=bool(wiersz["oss_procedura"]),
+        oss_procedura_po=bool(wynik["oss_procedura"]) if wynik is not None else bool(wiersz["oss_procedura"]),
+        zamkniety=_powod_zamkniecia(conn, wiersz),
+    )
+
+
+def _numer_faktury(conn: sqlite3.Connection, faktura_id: int) -> str:
+    return str(conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
 
 
 def plan_przeliczenia(conn: sqlite3.Connection) -> tuple[ZmianaWiersza, ...]:
-    """Wiersze rejestru VAT sprzedaży, których flaga `oss_procedura` nie zgadza się z regułą dla bieżących dat
-    rejestracji. Tylko odczyt."""
-    kursor = conn.cursor()
-    kursor.row_factory = sqlite3.Row
-    kandydaci = kursor.execute(
-        "SELECT r.faktura_sprzedazy_id, r.okres, r.oss_procedura, f.numer, f.data_sprzedazy, f.data_wystawienia "
-        "FROM rejestr_vat_sprzedaz AS r JOIN faktura_sprzedazy AS f ON f.id = r.faktura_sprzedazy_id "
-        "WHERE r.faktura_sprzedazy_id IN "
-        "(SELECT faktura_id FROM pozycja_faktury_sprzedazy WHERE oss_rodzaj IS NOT NULL) "
-        "ORDER BY r.faktura_sprzedazy_id"
-    ).fetchall()
+    """Wiersze rejestru VAT, których zapisany stan nie zgadza się z wynikiem zasilenia dla bieżących dat rejestracji
+    (kwoty K_xx, flagi, okres, netto OSS). Wiersz, którego zasilenie nie przechodzi, też jest na liście, z powodem.
+    Tylko odczyt."""
     zmiany: list[ZmianaWiersza] = []
-    for wiersz in kandydaci:
-        pozycje = kursor.execute(
-            "SELECT stawka_vat, wartosc_netto, kwota_vat, stan_przed, oss_rodzaj, oss_stawka_panstwa "
-            "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
-            (wiersz["faktura_sprzedazy_id"],),
-        ).fetchall()
-        procedura = rv_model.czy_oss_procedura(conn, wiersz["data_sprzedazy"], wiersz["data_wystawienia"], pozycje)
-        przed = bool(wiersz["oss_procedura"])
-        if procedura == przed:
+    for wiersz in _wiersze_oss(conn):
+        wynik, blad = _wynik_wiersza(conn, wiersz)
+        if blad is None and wynik is not None and not _rozni_sie(wiersz, wynik):
             continue
-        faktura_id = wiersz["faktura_sprzedazy_id"]
+        zmiana = _zmiana(conn, wiersz, wynik)
         zmiany.append(
-            ZmianaWiersza(
-                faktura_id=faktura_id,
-                numer=wiersz["numer"],
-                okres=wiersz["okres"],
-                oss_procedura_przed=przed,
-                oss_procedura_po=procedura,
-                zamkniety=_powod_zamkniecia(conn, faktura_id, wiersz["okres"]),
-            )
+            zmiana if blad is None else replace(zmiana, zamkniety=f"nie da się przeliczyć: {blad}")
         )
     return tuple(zmiany)
 
 
 def _przelicz_wiersz(conn: sqlite3.Connection, zmiana: ZmianaWiersza) -> None:
-    """Wiersz rejestru VAT zasila się od nowa z faktury (ta sama funkcja co przy wystawieniu), a stary idzie do
-    dziennika z flagą przed i po."""
-    stary = conn.execute(
-        "SELECT id FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (zmiana.faktura_id,)
+    """Wiersz rejestru VAT zasila się od nowa z faktury (ta sama funkcja co przy wystawieniu), a zastępowany idzie do
+    dziennika z kwotami przed i po. GTU i TP zostają z zastępowanego wiersza, gdy faktura ich nie ma."""
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (zmiana.faktura_id,)
     ).fetchone()
-    conn.execute("DELETE FROM rejestr_vat_sprzedaz WHERE id = ?", (stary[0],))
-    gtu, tp = rv_model.gtu_i_tp_faktury(conn, zmiana.faktura_id)
+    przed = _porownywane(wiersz)
+    gtu, tp = rv_model.gtu_i_tp_wiersza(wiersz)
+    gtu, tp = rv_model.gtu_i_tp_faktury(conn, zmiana.faktura_id, gtu=gtu, tp=tp)
+    conn.execute("DELETE FROM rejestr_vat_sprzedaz WHERE id = ?", (wiersz["id"],))
     rv_model.zasilanie_sprzedaz(conn, zmiana.faktura_id, gtu=gtu, tp=tp)
+    po = _porownywane(
+        conn.execute(
+            "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (zmiana.faktura_id,)
+        ).fetchone()
+    )
     dziennik.zapisz(
         conn,
         operacja="rejestr_vat_sprzedaz_przeliczona_oss",
         encja="faktura_sprzedazy",
         encja_id=zmiana.faktura_id,
-        dane_przed={"oss_procedura": zmiana.oss_procedura_przed},
-        dane_po={"oss_procedura": zmiana.oss_procedura_po, "numer": zmiana.numer},
+        dane_przed={"numer": zmiana.numer, **przed},
+        dane_po={"numer": zmiana.numer, **po},
     )
 
 
-def _przelicz_po_zmianie_dat(conn: sqlite3.Connection) -> None:
-    """Po zmianie dat rejestracji: wszystkie wiersze do przeliczenia od razu, albo odmowa z listą, gdy któryś
-    leży w złożonym okresie. Sprzedaż nie może zniknąć z obu rozliczeń po cichu."""
-    plan = plan_przeliczenia(conn)
-    zamkniete = [zmiana for zmiana in plan if zmiana.zamkniety is not None]
-    if zamkniete:
+def _przelicz_po_zmianie_dat(
+    conn: sqlite3.Connection,
+    *,
+    przed: dict[int, tuple[sqlite3.Row, dict[str, object] | None, str | None]],
+    potwierdzone: bool,
+) -> WynikZmianyDat:
+    """Po zmianie dat rejestracji przelicza wiersze, których zmiana dotyka: wynik zasilenia przed zmianą i po niej jest inny.
+    Reszta zostaje jak jest. Wiersz w złożonym okresie zmiana zostawia i odmawia, chyba że zmianę potwierdzono: wtedy
+    zostaje bez zmian, z powodem w wyniku i w dzienniku. Wiersz, którego zasilenie po zmianie nie przechodzi, odmawia zawsze."""
+    po = _snapshot(conn)
+    zmienione = [
+        (wiersz, wynik, blad)
+        for faktura_id, (wiersz, wynik, blad) in po.items()
+        if (wynik, blad) != przed.get(faktura_id, (None, None, None))[1:]
+    ]
+    niezasilalne = [f"{wiersz['okres']} {wiersz['faktura_sprzedazy_id']}: {blad}" for wiersz, _, blad in zmienione if blad]
+    if niezasilalne:
+        raise OssError(
+            "Daty nie zmieniono: po zmianie wiersz rejestru VAT nie daje się zasilić: "
+            + "; ".join(niezasilalne),
+            kod="oss.wiersz_nie_do_przeliczenia",
+        )
+    zmiany = [(_zmiana(conn, wiersz, wynik), wiersz) for wiersz, wynik, _ in zmienione]
+    zamkniete = [zmiana for zmiana, _ in zmiany if zmiana.zamkniety is not None]
+    if zamkniete and not potwierdzone:
         opisy = "; ".join(f"{z.numer} ({z.zamkniety})" for z in zamkniete)
         raise OssError(
-            f"Daty nie zmieniono: wiersze rejestru VAT w zamkniętych okresach nie przeliczą się same: {opisy}. "
-            "Korekta tych wierszy idzie poza programem.",
+            f"Daty nie zmieniono: wiersze rejestru VAT w zamkniętych okresach nie przeliczyą się same: {opisy}. "
+            "Korekta tych wierszy idzie poza programem. Gdy zmiana ma pójść mimo to, potwierdź ją: wiersze "
+            "zostaną bez zmian i wypiszą się w wyniku i w dzienniku.",
             kod="oss.wiersze_w_zamknietym_okresie",
         )
-    for zmiana in plan:
-        _przelicz_wiersz(conn, zmiana)
+    for zmiana, _ in zmiany:
+        if zmiana.zamkniety is not None:
+            dziennik.zapisz(
+                conn,
+                operacja="rejestr_vat_sprzedaz_zostawiona_zamknieta",
+                encja="faktura_sprzedazy",
+                encja_id=zmiana.faktura_id,
+                dane_przed={"numer": zmiana.numer, **_porownywane(_wiersz_faktury(conn, zmiana.faktura_id))},
+                dane_po={"numer": zmiana.numer, "powod": zmiana.zamkniety},
+            )
+    for zmiana, _ in zmiany:
+        if zmiana.zamkniety is None:
+            _przelicz_wiersz(conn, zmiana)
+    return WynikZmianyDat(
+        przeliczone=tuple(zmiana for zmiana, _ in zmiany if zmiana.zamkniety is None),
+        zostawione=tuple(zmiana for zmiana, _ in zmiany if zmiana.zamkniety is not None),
+    )
+
+
+def _wiersz_faktury(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row:
+    conn.row_factory = sqlite3.Row
+    return conn.execute("SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)).fetchone()
 
 
 def przelicz_wiersze(

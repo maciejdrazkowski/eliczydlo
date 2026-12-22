@@ -1295,3 +1295,112 @@ def test_viu_do_za_kwartal_po_zakonczeniu_odmawia_a_kwartal_z_czescia_przechodzi
         conn, kontekst=_kontekst(), rok=2026, kwartal=4, zlozono=date(2027, 1, 20), dzisiaj=date(2027, 1, 25)
     )
     assert conn.execute("SELECT okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall() == [("2026-12",)]
+
+
+# --- przeliczenie po zmianie dat: faktura mieszana, stare wiersze, GTU, potwierdzenie ------------------------
+
+
+def _faktura_mieszana(conn, nr: int, *, data: str, netto_oss: str, netto_kraj: str) -> int:
+    """Faktura z dwiema pozycjami, obie 23 %: WSTO do DE w procedurze OSS (`netto_oss`) i krajowa poza OSS (`netto_kraj`)."""
+    faktura_id = _sprzedaz(
+        conn, nr, data=data, netto=netto_oss, stawka_vat="23", kod="DE", stawka_panstwa="19", zrodlo="DE: 19 %"
+    )
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy ("
+        "faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, "
+        "oss_rodzaj, oss_stawka_panstwa, oss_zrodlo_stawki) "
+        "VALUES (?, 2, 'Usluga krajowa', '1', 'szt', ?, ?, '23', '0', ?, NULL, NULL, NULL)",
+        (faktura_id, netto_kraj, netto_kraj, netto_kraj),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def _k19_oss_procedura(conn, faktura_id: int) -> tuple[Decimal, Decimal, int]:
+    k_19, oss_netto, oss = conn.execute(
+        "SELECT k_19, oss_netto, oss_procedura FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()
+    return Decimal(k_19 or "0"), Decimal(oss_netto), oss
+
+
+def test_faktura_mieszana_przesuniecie_dat_w_obie_strony(cfg_i_baza):
+    """Rejestracja od 1.01.2027. Faktura 10.02.2027: WSTO do DE 1000,00 zł w procedurze OSS plus krajowa 500,00 zł, obie
+    23 %. W procedurze K_19 = 500,00 (krajowa), `oss_netto` = 1000,00, a proporcja art. 90 widzi 1000,00 w 2027 r.
+    Rejestracja od 1.03.2027 wyjmuje fakturę z procedury: K_19 = 1500,00, `oss_netto` = 0. Cofnięcie na 1.01.2027 wraca
+    do K_19 = 500,00 i `oss_netto` = 1000,00. Stara reguła porównywała tylko flagę `oss_procedura`, która przy fakturze
+    mieszanej zawsze wynosi 0, więc żadna z tych zmian nie przeliczała wiersza."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _faktura_mieszana(conn, 1, data="2027-02-10", netto_oss="1000.00", netto_kraj="500.00")
+    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+    assert _k19_oss_procedura(conn, faktura_id) == (Decimal("500.00"), Decimal("1000.00"), 0)
+    assert rejestr_vat.netto_oss_w_procedurze_pln(conn, 2027) == Decimal("1000.00")
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 3, 1))
+    assert _k19_oss_procedura(conn, faktura_id) == (Decimal("1500.00"), Decimal("0"), 0)
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    assert _k19_oss_procedura(conn, faktura_id) == (Decimal("500.00"), Decimal("1000.00"), 0)
+
+
+def test_stary_wiersz_w_zlozonym_okresie_nie_blokuje_pozniejszej_daty_zakonczenia(cfg_i_baza):
+    """Stary wiersz sprzed migracji 0343: `oss_procedura` = 0 i K_11 = 1000,00 zł, choć sprzedaż 10.02.2027 idzie w
+    procedurze. VIU-DO za I kwartał złożono. Zakończenie 1.06.2027 nie zmienia wyniku zasilenia tego wiersza (przed
+    i po zmianie wychodzi to samo: w procedurze, K_11 puste), więc wiersz nie jest na liście i korekta przechodzi. Stara
+    reguła odmawiała, bo sama flaga 0 różniła się od reguły."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz_z_wierszem(conn)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET oss_procedura = 0, k_11 = '1000.00' WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    uslugi_oss.zloz_deklaracje(
+        conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
+    )
+    wynik = uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 6, 1))
+    assert wynik.przeliczone == () and wynik.zostawione == ()
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+    assert (k_11, oss) == ("1000.00", 0)
+
+
+def test_potwierdzona_zmiana_dat_zostawia_wiersz_zlozonego_okresu(cfg_i_baza):
+    """Rejestracja od 1.01.2027, WSTO 1000,00 zł z 10.02.2027 zasilone w procedurze (K_11 puste, `oss_procedura` 1).
+    VIU-DO za I kwartał złożono. Zakończenie 1.02.2027 wypchnęłoby sprzedaż z procedury (K_11 = 1000,00), a wiersz
+    jest w złożonym okresie: bez potwierdzenia odmowa z kodem i bez zapisu daty. Z potwierdzeniem daty zapisują się,
+    wiersz zostaje jak był (K_11 puste, `oss_procedura` 1), a wynik i dziennik wymieniają go jako zostawiony."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz_z_wierszem(conn)
+    uslugi_oss.zloz_deklaracje(
+        conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
+    )
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1))
+    assert blad.value.kod == "oss.wiersze_w_zamknietym_okresie"
+    assert conn.execute("SELECT data_zakonczenia FROM oss_rejestracja").fetchone()[0] is None
+    wynik = uslugi_oss.korekta_rejestracji(
+        conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1), potwierdz_zamkniete=True
+    )
+    assert wynik.przeliczone == ()
+    assert [zmiana.numer for zmiana in wynik.zostawione] == ["FV/2027/1"]
+    assert conn.execute("SELECT data_zakonczenia FROM oss_rejestracja").fetchone()[0] == "2027-02-01"
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+    assert (k_11, oss) == (None, 1)
+    wpisy = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_sprzedaz_zostawiona_zamknieta'"
+    ).fetchone()[0]
+    assert wpisy == 1
+
+
+def test_wiersz_bez_gtu_i_tp_przelicza_sie_z_zapisanego_wiersza(cfg_i_baza):
+    """Faktura sprzed migracji 0316: GTU i TP NULL na fakturze, wiersz rejestru bez oznaczeń. Rejestracja od 1.01.2027,
+    sprzedaż 10.02.2027 w procedurze (`oss_procedura` 1). Zakończenie 1.02.2027 daje K_11 = 1000,00 i `oss_procedura` 0.
+    Okres jest otwarty, więc wiersz przelicza się sam. Stara reguła brała GTU i TP tylko z faktury, nie znajdowała ich
+    i odmawiała z powodem „brak zapisanych oznaczeń GTU i TP”."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz(conn, 1, data="2027-02-10", netto="1000.00", kod="DE", stawka_panstwa="19", zrodlo="DE: 19 %")
+    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+    assert _wiersz_rejestru(conn, faktura_id)[4] == 1
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1))
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+    assert (Decimal(k_11), oss) == (Decimal("1000.00"), 0)

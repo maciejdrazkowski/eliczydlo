@@ -36,7 +36,7 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
   rozporządzenia, od 1.01.2022 z wyłączeniem procedur z działu XII rozdziału 6a): wiersz zostaje bez kwot K
   (`oss_procedura`), a JPK go pomija. „W procedurze" znaczy WSTO/TBE ze stawką państwa z dnia sprzedaży
   w rejestracji OSS (`oss.sprzedaz.rejestracja_na`); sprzedaż przed rejestracją albo po jej zakończeniu idzie do K_11
-  jak `np I`. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`.
+  jak `np I`. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`. Wiersz niesie `oss_netto`: netto w złotych pozycji OSS wyjęte z K przy zasileniu (wiersze sprzed migracji 0343 mają 0). Uzgodnienie KPiR z JPK i proporcja art. 90 czytają ją z wiersza, a nie z dat rejestracji.
   Poza zakresem tej wersji (bez marży i bonów) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę

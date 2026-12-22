@@ -8782,23 +8782,29 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
             na_dzien = args.na_dzien or date.today().isoformat()
             print(polecenia.stan_oss(cfg, conn, na_dzien=na_dzien, kontekst=_kontekst(cfg, f"oss stan {na_dzien}")))
         elif args.oss_polecenie == "zarejestruj":
-            polecenia.zarejestruj_oss(
+            tekst = polecenia.zarejestruj_oss(
                 cfg,
                 conn,
                 data_rejestracji=args.data,
+                potwierdz_zamkniete=args.potwierdz_zamkniete,
                 kontekst=_kontekst(cfg, f"oss zarejestruj {args.data}"),
             )
             print(f"OSS: rejestracja od {args.data} zapisana.")
+            if tekst:
+                print(tekst)
         elif args.oss_polecenie == "korekta":
-            polecenia.korekta_rejestracji_oss(
+            tekst = polecenia.korekta_rejestracji_oss(
                 cfg,
                 conn,
                 data_rejestracji=args.data_rejestracji,
                 data_zakonczenia=args.data_zakonczenia,
                 usun_zakonczenie=args.usun_zakonczenie,
+                potwierdz_zamkniete=args.potwierdz_zamkniete,
                 kontekst=_kontekst(cfg, "oss korekta"),
             )
             print("OSS: data rejestracji i zakończenia poprawione.")
+            if tekst:
+                print(tekst)
         elif args.oss_polecenie == "przelicz-wiersze":
             print(
                 polecenia.przelicz_wiersze_oss(
@@ -21600,6 +21606,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zarejestruj", help="rejestracja w OSS od dnia (art. 130b ustawy o VAT)"
     )
     oss_zarejestruj_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    oss_zarejestruj_parser.add_argument("--potwierdz-zamkniete", action="store_true", help="zgoda na zmianę dat, gdy wiersze rejestru VAT leżą w złożonym okresie: zostają bez zmian i są wypisane")
     oss_korekta_parser = oss_sub.add_parser(
         "korekta", help="poprawka daty rejestracji w OSS i/lub daty zakończenia identyfikacji (pierwszy dzień bez rejestracji); wpis w dzienniku"
     )
@@ -21608,6 +21615,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     oss_korekta_parser.add_argument(
         "--usun-zakonczenie", action="store_true", help="usuwa datę zakończenia: identyfikacja znów trwa"
     )
+    oss_korekta_parser.add_argument("--potwierdz-zamkniete", action="store_true", help="zgoda na zmianę dat, gdy wiersze rejestru VAT leżą w złożonym okresie: zostają bez zmian i są wypisane")
     oss_sub.add_parser(
         "przelicz-wiersze",
         help="przelicza wiersze rejestru VAT sprzedaży z flagą OSS po zmianie dat albo sprzed migracji 0343; wiersze w złożonym okresie zostają na liście",

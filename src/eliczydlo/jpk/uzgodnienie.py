@@ -19,7 +19,6 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.rejestr_vat import model as rv
 
 
 @dataclass(frozen=True)
@@ -78,8 +77,10 @@ class _FakturaRejestru:
     zaliczkowa: bool
     #: ROZ: KPiR ma pełne netto zamówienia, a rejestr resztę po odjęciu zaliczek.
     rozliczeniowa: bool
-    #: Netto pozycji w procedurze OSS w walucie faktury. Nie ma ich w JPK, a KPiR ma całą fakturę.
+    #: Netto w złotych pozycji w procedurze OSS, wyjęte z JPK (kolumna `oss_netto` wiersza). KPiR ma całą fakturę.
     oss_netto: Decimal
+    #: Kurs VAT faktury (`kurs_nbp`), którym wiersz przeliczył kwoty; `None` dla faktury w złotych.
+    kurs_vat: Decimal | None
     #: Netto całej faktury w walucie faktury (suma pozycji).
     netto_waluty: Decimal
 
@@ -108,7 +109,9 @@ def _oss_w_kpir(f: _FakturaRejestru) -> Decimal:
         return Decimal("0")
     if f.waluta == "PLN":
         return f.oss_netto.quantize(_GROSZ, rounding=ROUND_HALF_UP)
-    return (f.pit * f.oss_netto / f.netto_waluty).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    # Wiersz niesie złote po kursie VAT faktury, więc udział w walucie wraca tym kursem.
+    oss_waluta = f.oss_netto / (f.kurs_vat or Decimal("1"))
+    return (f.pit * oss_waluta / f.netto_waluty).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
 def _podstawa_zaliczek(conn: sqlite3.Connection, rozliczenie_id: int) -> Decimal:
@@ -140,7 +143,8 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     faktury_w_rejestrze: dict[int, _FakturaRejestru] = {}
     for r in conn.execute(
         "SELECT r.faktura_sprzedazy_id, r.k_10, r.k_11, r.k_13, r.k_15, r.k_17, r.k_19, "
-        "r.k_21, r.k_22, f.numer, f.seria, kor.seria AS seria_korygowanej, f.waluta, f.netto_pln_kpir "
+        "r.k_21, r.k_22, r.oss_netto, f.numer, f.seria, kor.seria AS seria_korygowanej, f.waluta, f.netto_pln_kpir, "
+        "f.kurs_nbp "
         "FROM rejestr_vat_sprzedaz AS r "
         "JOIN faktura_sprzedazy AS f ON f.id = r.faktura_sprzedazy_id "
         "LEFT JOIN faktura_sprzedazy AS kor ON kor.id = f.koryguje_fakture_id "
@@ -155,7 +159,8 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
             bez_kwot=all(r[k] is None for k in _KOLUMNY_PODSTAWY),
             zaliczkowa=r["seria"] == "ZAL" or (r["seria"] == "FK" and r["seria_korygowanej"] == "ZAL"),
             rozliczeniowa=r["seria"] == "ROZ",
-            oss_netto=rv.sprzedaz_oss_w_procedurze(conn, r["faktura_sprzedazy_id"]),
+            oss_netto=_dec(r["oss_netto"]),
+            kurs_vat=None if r["kurs_nbp"] is None else _dec(r["kurs_nbp"]),
             netto_waluty=_netto_pozycji(conn, r["faktura_sprzedazy_id"]),
         )
 

@@ -32,6 +32,11 @@ ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN oss_procedura INTEGER NOT NULL DEFAU
 ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN wsto_ee INTEGER NOT NULL DEFAULT 0
     CHECK (wsto_ee IN (0, 1));
 
+-- Netto w złotych pozycji OSS wyjętych z K_xx przy zasileniu (to, co `wynik_zasilenia_sprzedaz` pomija w `sumy`).
+-- Uzgodnienie KPiR z JPK i proporcja art. 90 czytają ją z wiersza, a nie z dat rejestracji. Wiersze sprzed migracji
+-- mają 0: ich K_11 zostaje, jak zapisano w JPK, a OSS nie liczy się w nich drugi raz.
+ALTER TABLE rejestr_vat_sprzedaz ADD COLUMN oss_netto TEXT NOT NULL DEFAULT '0';
+
 -- Data zakończenia identyfikacji w OSS: pierwszy dzień bez rejestracji (sprzedaż tego dnia idzie poza procedurą).
 -- NULL znaczy, że identyfikacja trwa. Rejestracja sprzed migracji ma NULL.
 ALTER TABLE oss_rejestracja ADD COLUMN data_zakonczenia TEXT

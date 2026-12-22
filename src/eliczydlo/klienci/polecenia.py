@@ -11809,12 +11809,34 @@ def _data_oss(napis: str, pole: str) -> date:
 
 
 def zarejestruj_oss(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, data_rejestracji: str, kontekst: Kontekst
-) -> None:
-    """Rejestracja w procedurze OSS od dnia `data_rejestracji`. Ta sama funkcja co `oss zarejestruj`."""
-    uslugi_oss.zarejestruj(
-        conn, kontekst=kontekst, data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji")
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    data_rejestracji: str,
+    kontekst: Kontekst,
+    potwierdz_zamkniete: bool = False,
+) -> str:
+    """Rejestracja w procedurze OSS od dnia `data_rejestracji`. Ta sama funkcja co `oss zarejestruj`. Zwraca, co
+    zmiana zrobiła z wierszami rejestru VAT (`_tekst_zmiany_dat`)."""
+    wynik = uslugi_oss.zarejestruj(
+        conn,
+        kontekst=kontekst,
+        data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji"),
+        potwierdz_zamkniete=potwierdz_zamkniete,
     )
+    return _tekst_zmiany_dat(wynik)
+
+
+def _tekst_zmiany_dat(wynik: uslugi_oss.WynikZmianyDat) -> str:
+    """Wiersze rejestru VAT, które zmiana dat przeliczyła, i te, które zostawiła w zamkniętym okresie (po potwierdzeniu)."""
+    linie: list[str] = []
+    if wynik.przeliczone:
+        linie.append(f"Przeliczono wierszy rejestru VAT: {len(wynik.przeliczone)}.")
+        linie.extend(f"  {zmiana.numer}: OSS {'tak' if zmiana.oss_procedura_po else 'nie'}" for zmiana in wynik.przeliczone)
+    if wynik.zostawione:
+        linie.append("Zostawiono bez zmian, bo okres jest złożony (zmiana potwierdzona, wpis w dzienniku):")
+        linie.extend(f"  {zmiana.numer} (okres {zmiana.okres}): {zmiana.zamkniety}" for zmiana in wynik.zostawione)
+    return "\n".join(linie)
 
 
 def korekta_rejestracji_oss(
@@ -11824,17 +11846,21 @@ def korekta_rejestracji_oss(
     data_rejestracji: str | None = None,
     data_zakonczenia: str | None = None,
     usun_zakonczenie: bool = False,
+    potwierdz_zamkniete: bool = False,
     kontekst: Kontekst,
-) -> None:
+) -> str:
     """Korekta daty rejestracji i daty zakończenia identyfikacji w OSS. Pusta data zostaje bez zmiany;
-    `usun_zakonczenie` kasuje datę zakończenia. Ta sama funkcja co `oss korekta`."""
-    uslugi_oss.korekta_rejestracji(
+    `usun_zakonczenie` kasuje datę zakończenia. Ta sama funkcja co `oss korekta`. `potwierdz_zamkniete` zgadza się
+    na zmianę dat, gdy wiersze leżą w złożonym okresie: wtedy zostają bez zmian i są wypisane w zwróconym tekście."""
+    wynik = uslugi_oss.korekta_rejestracji(
         conn,
         kontekst=kontekst,
         data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if (data_rejestracji or "").strip() else None,
         data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if (data_zakonczenia or "").strip() else None,
         usun_zakonczenie=usun_zakonczenie,
+        potwierdz_zamkniete=potwierdz_zamkniete,
     )
+    return _tekst_zmiany_dat(wynik)
 
 
 def przelicz_wiersze_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> str:
@@ -11851,7 +11877,7 @@ def przelicz_wiersze_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, konteks
             f"{'tak' if zmiana.oss_procedura_po else 'nie'}"
         )
     if pominiete:
-        linie.append("Pominięte, bo okres jest złożony (korekta idzie poza programem):")
+        linie.append("Pominięte, bo okres jest złożony albo wiersza nie da się zasilić (korekta idzie poza programem):")
         linie.extend(f"  {zmiana.numer} (okres {zmiana.okres}): {zmiana.zamkniety}" for zmiana in pominiete)
     return "\n".join(linie)
 

@@ -103,16 +103,19 @@ class EkranOss(QWidget):
 
         self._dzien_rejestracji = QLineEdit()
         self._dzien_rejestracji.setPlaceholderText("RRRR-MM-DD")
+        self._potwierdz_zamkniete_rejestracja = QCheckBox("Potwierdzam zmianę wierszy w zamkniętym okresie")
         self._przycisk_rejestracja = QPushButton("Zarejestruj w OSS")
         self._przycisk_rejestracja.clicked.connect(self.zarejestruj)
         pasek_rejestracja = QHBoxLayout()
         pasek_rejestracja.addWidget(QLabel("Od dnia"))
         pasek_rejestracja.addWidget(self._dzien_rejestracji)
+        pasek_rejestracja.addWidget(self._potwierdz_zamkniete_rejestracja)
         pasek_rejestracja.addWidget(self._przycisk_rejestracja)
         pasek_rejestracja.addStretch()
         self._karta_rejestracja = Karta("Zgłoszenie do procedury")
         self._karta_rejestracja.dodaj(QLabel(
-            "Jedna rejestracja na podmiot. Program niczego nie wysyła: zgłoszenie składa się w e-Urzędzie Skarbowym."
+            "Jedna otwarta rejestracja na podmiot; po zakończeniu identyfikacji można zarejestrować kolejny okres. "
+            "Program niczego nie wysyła: zgłoszenie składa się w e-Urzędzie Skarbowym."
         ))
         self._karta_rejestracja.dodaj(_kontener(pasek_rejestracja))
 
@@ -129,6 +132,8 @@ class EkranOss(QWidget):
         self._korekta_usun_zakonczenie = QCheckBox("Usuń zakończenie")
         pasek_korekta.addWidget(self._korekta_zakonczenia)
         pasek_korekta.addWidget(self._korekta_usun_zakonczenie)
+        self._korekta_potwierdz_zamkniete = QCheckBox("Potwierdzam zmianę wierszy w zamkniętym okresie")
+        pasek_korekta.addWidget(self._korekta_potwierdz_zamkniete)
         pasek_korekta.addWidget(self._przycisk_korekta)
         pasek_korekta.addStretch()
         self._karta_korekta = Karta("Korekta rejestracji")
@@ -404,7 +409,7 @@ class EkranOss(QWidget):
             f"Zarejestrować w OSS od {tekst}?",
             podtytul="Od tej daty sprzedaż WSTO i TBE do konsumentów w innych państwach UE idzie w kraju konsumenta.",
             skutki=(
-                "Drugiej rejestracji program nie przyjmuje, a datę poprawia korekta poniżej. Zgłoszenie do procedury "
+                "Drugiej otwartej rejestracji program nie przyjmuje, a datę poprawia korekta poniżej. Zgłoszenie do procedury "
                 "składa się w e-Urzędzie Skarbowym; program niczego nie wysyła."
             ),
         ):
@@ -416,6 +421,7 @@ class EkranOss(QWidget):
             _POL_REJESTRACJA,
             polecenia.zarejestruj_oss,
             data_rejestracji=tekst,
+            potwierdz_zamkniete=self._potwierdz_zamkniete_rejestracja.isChecked(),
             opis="Rejestracja w OSS",
         )
 
@@ -446,6 +452,7 @@ class EkranOss(QWidget):
             data_rejestracji=rejestracja,
             data_zakonczenia=zakonczenie,
             usun_zakonczenie=usun,
+            potwierdz_zamkniete=self._korekta_potwierdz_zamkniete.isChecked(),
             opis="Korekta rejestracji w OSS",
         )
 

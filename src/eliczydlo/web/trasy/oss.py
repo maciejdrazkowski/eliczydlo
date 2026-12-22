@@ -151,15 +151,20 @@ def rejestracja(
     token_operacji: str = Form(""),
     data_rejestracji: str = Form(""),
     potwierdzenie: str = Form(""),
+    potwierdz_zamkniete: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         # Data rejestracji decyduje, od kiedy sprzedaż do konsumentów w UE idzie w kraju konsumenta, więc
         # zapis idzie dopiero po wpisaniu tej daty w potwierdzeniu (tak jak w oknie).
         potwierdz(potwierdzenie, f"ZAREJESTRUJ OSS OD {data_rejestracji.strip()}")
-        polecenia.zarejestruj_oss(
-            kon.cfg, kon.conn, data_rejestracji=data_rejestracji, kontekst=kon.kontekst("oss: rejestracja")
+        tekst = polecenia.zarejestruj_oss(
+            kon.cfg,
+            kon.conn,
+            data_rejestracji=data_rejestracji,
+            potwierdz_zamkniete=bool(potwierdz_zamkniete),
+            kontekst=kon.kontekst("oss: rejestracja"),
         )
-        return [f"Rejestracja w OSS od {data_rejestracji.strip()} zapisana."]
+        return [f"Rejestracja w OSS od {data_rejestracji.strip()} zapisana.", *tekst.splitlines()]
 
     return uruchom(
         request,
@@ -182,19 +187,21 @@ def korekta(
     data_zakonczenia: str = Form(""),
     usun_zakonczenie: str = Form(""),
     potwierdzenie: str = Form(""),
+    potwierdz_zamkniete: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         # Zmiana dat przelicza wiersze rejestru VAT, więc zapis idzie dopiero po potwierdzeniu (jak w oknie).
         potwierdz(potwierdzenie, "POPRAW REJESTRACJE OSS")
-        polecenia.korekta_rejestracji_oss(
+        tekst = polecenia.korekta_rejestracji_oss(
             kon.cfg,
             kon.conn,
             data_rejestracji=data_rejestracji,
             data_zakonczenia=data_zakonczenia,
             usun_zakonczenie=bool(usun_zakonczenie),
+            potwierdz_zamkniete=bool(potwierdz_zamkniete),
             kontekst=kon.kontekst("oss: korekta rejestracji"),
         )
-        return ["Data rejestracji i zakończenia w OSS poprawiona."]
+        return ["Data rejestracji i zakończenia w OSS poprawiona.", *tekst.splitlines()]
 
     return uruchom(
         request,
