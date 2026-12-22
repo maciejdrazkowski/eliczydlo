@@ -150,3 +150,67 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
         ("2027-04", Decimal("-500.00"), Decimal("-115.00"))
     ]
     conn.close()
+
+
+def test_cli_koryguj_podwyzke_z_przyczyna_z_miesiaca_obowiazku_odmawia_bez_wysylki(spolka_pliki, monkeypatch, capsys):
+    """`--data-przyczyny` dociera do adaptera: przyczyna z marca (miesiąc obowiązku ZAL, dostawa 20.03.2027),
+    a korekta z 10.04.2027 podnosi zaliczkę, więc program odmawia (`ODMOWA:`) i wskazuje TypKorekty=1 przed
+    rezerwacją numeru. Bez przekazania flagi komunikat byłby inny (`Podaj datę`).
+    Ręcznie: ZAL 1230,00 zł, korekta do 2460,00 zł (podwyżka 1230,00 zł netto i VAT), inny miesiąc niż obowiązek."""
+    plik, sciezka_bazy = spolka_pliki
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    transport = httpx.MockTransport(_KSeF(_KSEF_NUMERY))
+
+    conn = db.polacz(sciezka_bazy)
+    with httpx.Client(transport=transport) as client:
+        zal = ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            lambda numer: _zal(numer, "1230.00"),
+            kontekst=kontekst_testowy("wystawienie ZAL"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=None,
+            tryb="online",
+            seria="ZAL",
+            http=client,
+        )
+    numer_zal = zal.wystawienie.numer
+    conn.close()
+
+    oryginalny = httpx.Client
+
+    def fabryka(*args, **kwargs):
+        kwargs["transport"] = transport
+        return oryginalny(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fabryka)
+    monkeypatch.setattr(polecenia, "date", _DzienKorekty)
+    kod = main(
+        [
+            "--config",
+            str(plik),
+            "faktury",
+            "koryguj",
+            "--faktura",
+            numer_zal,
+            "--kwota-zaplaty",
+            "2460.00",
+            "--przyczyna",
+            "zwiększenie zaliczki",
+            "--typ-korekty",
+            "2",
+            "--data",
+            "2027-04-10",
+            "--przyczyna-od-wystawienia",
+            "nie",
+            "--data-przyczyny",
+            "2027-03-25",
+        ]
+    )
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ODMOWA: " in wyjscie
+    assert "TypKorekty=1" in wyjscie
+    assert "Podaj datę" not in wyjscie
+    assert "Wystawiono" not in wyjscie
