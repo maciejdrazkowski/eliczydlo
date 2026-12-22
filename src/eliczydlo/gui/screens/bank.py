@@ -816,6 +816,11 @@ class EkranBank(QWidget):
         if not okres:
             QMessageBox.warning(self, "Brak danych", "Podaj okres (RRRR-MM).")
             return None
+        # Filtr po `substr(data_waluty, 1, 7)` nie znajdzie „2026-1” ani „2026.12”, a ekran napisałby wtedy,
+        # że wszystkie pozycje są rozliczone. Format sprawdza się przed pierwszym zapytaniem.
+        if re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", okres) is None:
+            QMessageBox.warning(self, "Zły okres", f"„{okres}” nie jest okresem RRRR-MM, np. 2026-01.")
+            return None
         return okres
 
     def _pokaz(self) -> None:
