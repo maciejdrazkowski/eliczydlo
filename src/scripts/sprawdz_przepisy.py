@@ -123,6 +123,9 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/1991/350": AktBazowy("ustawa o podatku dochodowym od osób fizycznych"),
     "DU/2004/535": AktBazowy("ustawa o podatku od towarów i usług"),
     "DU/1998/887": AktBazowy("ustawa o systemie ubezpieczeń społecznych"),
+    # Płace: wpłata na PFRON i odpis na ZFŚS (stawki i progi z tych ustaw).
+    "DU/1997/776": AktBazowy("ustawa o rehabilitacji zawodowej i społecznej oraz zatrudnianiu osób niepełnosprawnych"),
+    "DU/1994/163": AktBazowy("ustawa o zakładowym funduszu świadczeń socjalnych"),
     "DU/2004/2135": AktBazowy("ustawa o świadczeniach opieki zdrowotnej finansowanych ze środków publicznych"),
     "DU/1992/86": AktBazowy("ustawa o podatku dochodowym od osób prawnych"),
     # Terminy, odsetki i zaokrąglenia (art. 63) nie mają kluczy w rejestrze reguł.
@@ -310,6 +313,18 @@ FRAZY_TYTULOW: Sequence[FrazaTytulow] = (
         "rozporządzenia MFiG o zwolnieniu z przesyłania ksiąg i ewidencji środków trwałych (JPK_ST za lata "
         "2026–2028 w rejestrze: `jpk_st_pit_zwolnienie`, `ksiegi_st_cit_zwolnienie`; 1697 dla ryczałtu)",
         frozenset({"DU/2026/1695", "DU/2026/1697", "DU/2026/1444"}),
+    ),
+    FrazaTytulow(
+        "w sprawie przeciętnego wynagrodzenia w",
+        "komunikat Prezesa GUS o przeciętnym wynagrodzeniu w kwartale (klucz `przecietne_kwartalne_pfron`, "
+        "art. 2 pkt 4 ustawy o rehabilitacji); fraza łapie też pozostałe komunikaty tej serii",
+        frozenset({"MP/2026/1122", "MP/2026/779", "MP/2026/457", "MP/2026/194", "MP/2026/192"}),
+    ),
+    FrazaTytulow(
+        "przeciętnego wynagrodzenia miesięcznego w gospodarce narodowej",
+        "obwieszczenie GUS o przeciętnym wynagrodzeniu w gospodarce narodowej (klucze `zfss_przecietne_rok` "
+        "i `zfss_przecietne_ii_polrocze`, art. 5 ust. 7 ustawy o ZFSŚ)",
+        frozenset({"MP/2026/232", "MP/2025/148", "MP/2024/137", "MP/2023/218", "MP/2022/266"}),
     ),
 )
 

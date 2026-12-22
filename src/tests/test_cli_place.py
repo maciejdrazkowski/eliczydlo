@@ -663,3 +663,159 @@ def test_samochod_odplatnosc_na_pozycji_przez_cli_zmniejsza_nature(repo, monkeyp
     ) == 0
     natura = _zapytaj(repo, "SELECT natura FROM pozycja_listy_plac")[0][0]
     assert Decimal(natura) == Decimal("250")
+
+
+def _pracownicy(repo, monkeypatch, liczba: int) -> None:
+    from tests.test_zus_kedu_platnika import _pesel_nr
+
+    for nr in range(1, liczba + 1):
+        assert _dodaj_umowe(
+            repo, monkeypatch, _pesel_nr(nr),
+            "--imie", f"Pracownik{nr}", "--nazwisko", "Testowy", "--rodzaj", "umowa_o_prace",
+            "--wymiar-etatu", "1/1", "--od", "2026-01-01", "--kod", "011000", "--kup", "podstawowe",
+            "--pit2", "nie", "--ppk", "nie_uczestniczy",
+        ) == 0
+
+
+def test_znacznik_przez_cli_zapisuje_wiersz(repo, monkeypatch, capsys):
+    """`place znacznik ustaw` zapisuje orzeczenie z oknem i podstawą; wiersz trafia do tabeli i do dziennika."""
+    _pracownicy(repo, monkeypatch, 1)
+    assert _uruchom(
+        repo, "place", "znacznik", "ustaw", "--pesel", _pesel_nr_pierwszego(),
+        "--stopien", "umiarkowany", "--od", "2026-01-01", "--podstawa", "orzeczenie testowe nr 1",
+    ) == 0
+    assert "Zapisano znacznik niepełnosprawności" in capsys.readouterr().out
+    wiersze = _zapytaj(repo, "SELECT stopien, od, do, podstawa FROM znacznik_niepelnosprawnosci")
+    assert [tuple(w) for w in wiersze] == [("umiarkowany", "2026-01-01", None, "orzeczenie testowe nr 1")]
+    assert len(_dziennik(repo, "znacznik_niepelnosprawnosci_zapisany")) == 1
+
+
+def test_znacznik_bez_podstawy_przez_cli_odmawia(repo, monkeypatch, capsys):
+    """Znacznik bez podstawy nie trafia do wskaźnika: CLI zwraca kod 2 i nie zapisuje wiersza."""
+    _pracownicy(repo, monkeypatch, 1)
+    assert _uruchom(
+        repo, "place", "znacznik", "ustaw", "--pesel", _pesel_nr_pierwszego(),
+        "--stopien", "lekki", "--od", "2026-01-01", "--podstawa", "   ",
+    ) == 2
+    assert "podstawę" in capsys.readouterr().err
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci")[0][0] == 0
+
+
+def test_pfron_zestawienie_przez_cli_30_etatow(repo, monkeypatch, capsys):
+    """30 etatów, jeden niepełnosprawny: brakuje 0,8 etatu, wpłata 9317,01 x 40,65 % x 0,8 = 3029,89 zł (grudzień 2026)."""
+    _pracownicy(repo, monkeypatch, 30)
+    assert _uruchom(
+        repo, "place", "znacznik", "ustaw", "--pesel", _pesel_nr_pierwszego(),
+        "--stopien", "umiarkowany", "--od", "2026-01-01", "--podstawa", "orzeczenie testowe nr 1",
+    ) == 0
+    capsys.readouterr()
+    # Stan 30 sięga progu, więc CLI wymaga liczby etatów wyłączonych; tu nikogo nie wyłączono.
+    assert _uruchom(
+        repo, "place", "pfron", "zestawienie", "--okres", "2026-12", "--wylaczone-etaty", "0"
+    ) == 0
+    wyjscie = capsys.readouterr().out
+    assert "Brakujące etaty do 6 %: 0.80" in wyjscie
+    assert "Kwota wpłaty (DEK-I-0): 3029.89 zł" in wyjscie
+
+
+def test_pfron_zestawienie_przez_cli_24_etaty_bez_obowiazku(repo, monkeypatch, capsys):
+    _pracownicy(repo, monkeypatch, 24)
+    assert _uruchom(repo, "place", "pfron", "zestawienie", "--okres", "2026-12") == 0
+    assert "Brak obowiązku wpłaty" in capsys.readouterr().out
+
+
+def test_zfss_dobrowolny_i_odpis_przez_cli(repo, monkeypatch, capsys):
+    """Fundusz na wniosek przy jednym etacie: odpis za 2026 r. to 7848,60 x 37,5 % = 2943,23 zł
+    (podstawa wyższa z II półrocza 2025), pierwsza rata 75 % = 2207,42 zł do 31 maja."""
+    _pracownicy(repo, monkeypatch, 1)
+    assert _uruchom(repo, "place", "zfss", "dobrowolny", "--wlacz") == 0
+    assert "włączony" in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT dobrowolny FROM zfss_fundusz")[0][0] == 1
+    assert _uruchom(repo, "place", "zfss", "zestawienie", "--rok", "2026") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Odpis razem: 2943.23 zł" in wyjscie
+    assert "Do 31 maja 2026: 2207.42 zł" in wyjscie
+    assert "Do 30 września 2026: 735.81 zł" in wyjscie
+
+
+def test_zfss_bez_obowiazku_i_bez_wyboru_brak_odpisu_przez_cli(repo, monkeypatch, capsys):
+    _pracownicy(repo, monkeypatch, 1)
+    assert _uruchom(repo, "place", "zfss", "zestawienie", "--rok", "2026") == 0
+    assert "Brak odpisu" in capsys.readouterr().out
+
+
+def _pesel_nr_pierwszego() -> str:
+    from tests.test_zus_kedu_platnika import _pesel_nr
+
+    return _pesel_nr(1)
+
+
+def test_ift1r_zestawienie_przez_cli_listuje_wyplaty_roku(repo, monkeypatch, capsys):
+    """`place ift1r zestawienie --rok` listuje wypłaty wspólników z roku i nie zgaduje rezydencji."""
+    _pracownicy(repo, monkeypatch, 1)
+    baza = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        baza.execute(
+            "INSERT INTO odsetki_wspolnika (wspolnik, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty) "
+            "VALUES ('Jan Nierezydent', 1000000, '2026-03-10', 190000, '2026-03-10')"
+        )
+        baza.commit()
+    finally:
+        baza.close()
+    capsys.readouterr()
+    assert _uruchom(repo, "place", "ift1r", "zestawienie", "--rok", "2026") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Jan Nierezydent" in wyjscie
+    assert "kwota 10000 zł" in wyjscie
+    assert "podatek 1900 zł" in wyjscie
+
+
+def test_rezydencja_nierezydenta_przez_cli_daje_ift1r_z_certyfikatem(repo, monkeypatch, capsys):
+    """`place rezydencja ustaw` zapisuje kraj i certyfikat; zestawienie IFT-1R pokazuje wypłatę nierezydenta z
+    kwotą 10 000 zł i podatkiem 1 900 zł (19 % z odsetek). Odmowa kraju spoza listy nie zapisuje wiersza."""
+    _pracownicy(repo, monkeypatch, 1)
+    capsys.readouterr()
+    assert _uruchom(repo, "place", "rezydencja", "ustaw", "--odbiorca", "Jan Nierezydent", "--osoba", "fizyczna",
+                    "--kraj", "XX") == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _uruchom(
+        repo, "place", "rezydencja", "ustaw", "--odbiorca", "Jan Nierezydent", "--osoba", "fizyczna",
+        "--kraj", "DE", "--certyfikat-data", "2026-01-10", "--certyfikat-wazny-do", "2027-01-09",
+    ) == 0
+    capsys.readouterr()
+    baza = sqlite3.connect(repo / "dane" / "k.db")
+    try:
+        baza.execute(
+            "INSERT INTO odsetki_wspolnika (wspolnik, kwota_grosze, data_wyplaty, pit_grosze, termin_wplaty) "
+            "VALUES ('Jan Nierezydent', 1000000, '2026-03-10', 190000, '2026-03-10')"
+        )
+        baza.commit()
+    finally:
+        baza.close()
+    assert _uruchom(repo, "place", "ift1r", "zestawienie", "--rok", "2026") == 0
+    wyjscie = capsys.readouterr().out
+    assert "IFT-1R za 2026 r." in wyjscie
+    assert "Jan Nierezydent  kraj DE  kwota 10000 zł  podatek 1900 zł" in wyjscie
+    assert "certyfikat od 2026-01-10 do 2027-01-09" in wyjscie
+    assert "Wypłaty bez wpisanej rezydencji" not in wyjscie
+    assert _uruchom(repo, "place", "rezydencja", "lista") == 0
+    assert "Jan Nierezydent  osoba fizyczna  kraj DE" in capsys.readouterr().out
+
+
+def test_rezydencja_z_numerem_kartoteki_przez_cli(repo, monkeypatch, capsys):
+    """`place rezydencja ustaw --ubezpieczony` wiąże wpis z osobą z kartoteki, bo nazwa nie jest jednoznaczna.
+    Numer, którego nie ma w kartotece, to odmowa bez zapisu."""
+    _pracownicy(repo, monkeypatch, 1)
+    capsys.readouterr()
+    assert _uruchom(
+        repo, "place", "rezydencja", "ustaw", "--odbiorca", "Pracownik1 Testowy", "--osoba", "fizyczna",
+        "--kraj", "DE", "--ubezpieczony", "99",
+    ) == 1
+    assert "ODMOWA" in capsys.readouterr().out
+    assert _uruchom(
+        repo, "place", "rezydencja", "ustaw", "--odbiorca", "Pracownik1 Testowy", "--osoba", "fizyczna",
+        "--kraj", "DE", "--ubezpieczony", "1",
+    ) == 0
+    assert "powiązana z osobą nr 1" in capsys.readouterr().out
+    assert _uruchom(repo, "place", "rezydencja", "lista") == 0
+    assert "kartoteka nr 1" in capsys.readouterr().out

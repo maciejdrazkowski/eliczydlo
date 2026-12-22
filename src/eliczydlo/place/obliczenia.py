@@ -41,6 +41,12 @@ def _grosz(kwota: Decimal) -> Decimal:
     return kwota.quantize(GROSZ, rounding=ROUND_HALF_UP)
 
 
+def zaliczka_ryczaltu_nierezydenta(przychod: Decimal, stawki: Stawki) -> Decimal:
+    """Zaliczka 20 % z art. 29 ust. 1 pkt 1 PIT od przychodu bez KUP, do pełnych złotych (art. 63 § 1 OP).
+    Jedna funkcja dla listy płac i zestawienia IFT: zestawienie czyta zapisaną zaliczkę, a nie liczy drugi raz."""
+    return _zlote(przychod * stawki.ryczalt_nierezydent_stawka)
+
+
 def _zlote(kwota: Decimal) -> Decimal:
     """Do pełnych złotych, art. 63 § 1 OP: poniżej 50 gr w dół, od 50 gr w górę."""
     return kwota.quantize(ZLOTO, rounding=ROUND_HALF_UP)
@@ -195,6 +201,7 @@ class Stawki:
     ograniczenie_roczne: Decimal
     ryczalt_zlecenia_stawka: Decimal
     ryczalt_zlecenia_prog: Decimal
+    ryczalt_nierezydent_stawka: Decimal
     zwolnienie_limit: Decimal
     zwolnienie_wiek_do: Decimal
     zwolnienie_powrot_lat: Decimal
@@ -264,6 +271,7 @@ class Stawki:
             ograniczenie_roczne=r.wartosc(r.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, na_dzien),
             ryczalt_zlecenia_stawka=r.wartosc(r.RYCZALT_ZLECENIA_STAWKA, na_dzien),
             ryczalt_zlecenia_prog=r.wartosc(r.RYCZALT_ZLECENIA_PROG, na_dzien),
+            ryczalt_nierezydent_stawka=r.wartosc(r.ART29_RYCZALT_NIEREZYDENT_STAWKA, na_dzien),
             zwolnienie_limit=r.wartosc(r.ZWOLNIENIE_MLODYCH_LIMIT, na_dzien),
             zwolnienie_wiek_do=r.wartosc(r.ZWOLNIENIE_MLODYCH_WIEK, na_dzien),
             zwolnienie_powrot_lat=r.wartosc(r.ZWOLNIENIE_POWROT_LAT, na_dzien),
@@ -476,6 +484,7 @@ def wylicz(
     zwolniony_zasilek_148: Decimal = ZERO,
     zwolniony_zasilek_152_154: Decimal = ZERO,
     ryczalt: bool = False,
+    ryczalt_nierezydent: bool = False,
     natura: Decimal = ZERO,
     autorskie: Decimal = ZERO,
     limit_kup_autorski: Decimal | None = None,
@@ -519,7 +528,8 @@ def wylicz(
     `ppk_uczestniczy` to umowa z wpłatami PPK (tylko pracownik): wpłata uczestnika idzie tylko do netto.
     `ppk_przychod` to przychód PPK tego miesiąca wypłaty: wpłaty pracodawcy z przekazań. Wchodzi do
     podstawy zaliczki i do limitu zwolnienia, a wpłata pracodawcy tej pozycji idzie tylko do kosztu.
-    `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali.
+    `ryczalt` wybiera zaliczkę 12% z art. 30 ust. 1 pkt 5a zamiast skali. `ryczalt_nierezydent` wybiera
+    zaliczkę 20% z art. 29 ust. 1 pkt 1 dla zlecenia, dzieła albo powołania nierezydenta (bez KUP i bez pomniejszenia).
     `art_41` to zlecenie, dzieło albo powołanie (art. 41 ust. 1 ustawy o PIT): cała podstawa idzie najniższą
     stawką skali (12%), bez progu z art. 32 ust. 2 i bez `dochod_narastajaco_przed`. Art. 32 dotyczy tylko
     umów o pracę.
@@ -647,16 +657,18 @@ def wylicz(
     przychod_opodatkowany = brutto - zwolniony_z_wynagrodzenia
     ppk_opodatkowany = ppk_przychod - zwolniony_z_ppk
     zasilek_opodatkowany = zasilek_platnika - zwolniony_z_zasilku
-    if ryczalt:
+    if ryczalt and ryczalt_nierezydent:
+        raise ValueError("Ryczałt 12% i ryczałt 20% nierezydenta nie łączą się w jednej pozycji.")
+    if ryczalt or ryczalt_nierezydent:
         if zwolniony or zwolniony_152_154:
             raise ValueError(
-                "Ryczałt 12% nie łączy się ze zwolnieniem z art. 21 ust. 1 pkt 148 i 152–154 "
-                "(art. 30 ust. 10 ustawy o PIT)."
+                "Ryczałt nie łączy się ze zwolnieniem z art. 21 ust. 1 pkt 148 i 152–154 "
+                "(art. 21 ust. 39 i art. 30 ust. 10 ustawy o PIT)."
             )
         if zasilek_platnika:
-            raise ValueError("Ryczałt 12% nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
+            raise ValueError("Ryczałt nie łączy się z zasiłkiem płatnika w tej samej pozycji.")
         if ppk_przychod:
-            raise ValueError("Ryczałt 12% nie łączy się z przychodem PPK w tej samej pozycji.")
+            raise ValueError("Ryczałt nie łączy się z przychodem PPK w tej samej pozycji.")
         # Art. 30 ust. 1 pkt 5a: 12% przychodu bez KUP i bez składek. Pomniejszenie z PIT-2
         # nie dotyczy ryczałtu, bo art. 31b ust. 1 wymienia tylko art. 32, 34 ust. 3,
         # 35 ust. 1 pkt 1–4 i 7–9 oraz art. 41 ust. 1.
@@ -665,7 +677,10 @@ def wylicz(
         kup_staly = ZERO
         pomniejszenie_pit2 = ZERO
         podstawa_pit = _zlote(przychod_opodatkowany)
-        zaliczka = _zlote(przychod_opodatkowany * stawki.ryczalt_zlecenia_stawka)
+        if ryczalt_nierezydent:
+            zaliczka = zaliczka_ryczaltu_nierezydenta(przychod_opodatkowany, stawki)
+        else:
+            zaliczka = _zlote(przychod_opodatkowany * stawki.ryczalt_zlecenia_stawka)
     else:
         # Składki społeczne i KUP przypadające na część zwolnioną nie zmniejszają
         # podstawy (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenia nie dotyczą

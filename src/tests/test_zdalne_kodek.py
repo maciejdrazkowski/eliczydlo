@@ -86,7 +86,7 @@ PARAMETRY_SERWERA = {"cfg", "conn", "kontekst", "client", "http"}
 #: Wyniki odczytów liczonych lokalnie na kopii (`uzgodnij_kpir_jpk`): ekran
 #: sprawdza ich klasę, ale nie przychodzą łączem, więc nie ma ich w rejestrze.
 #: Odczyt kartoteki statusu VAT spółki (`pobierz_kartoteke_vat_spolki`) jest w ODCZYTY_LOKALNE,
-#: więc jego wynik też nie przechodzi łączem.
+#: więc jego wynik też nie przechodzi łączem. Zestawienia PFRON i ZFŚS są w rejestrze kodeka.
 WYNIKI_ODCZYTOW_LOKALNYCH = {
     "eliczydlo.jpk.uzgodnienie.RaportUzgodnienia",
     "eliczydlo.uslugi.vat_spolki.DaneKartoteki",

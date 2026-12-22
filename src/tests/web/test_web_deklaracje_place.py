@@ -544,7 +544,60 @@ _WSPOLNIK_U_JDG = [
         {"kierunek": "od_wspolnika", "wspolnik": "Wspólnik Pierwszy", "data": "2027-03-10", "kwota": "20000"},
         "pozyczka_wspolnika",
     ),
+    (
+        "/rezydencja/zapisz",
+        {"odbiorca": "Wspólnik Pierwszy", "osoba": "fizyczna", "kraj": "DE"},
+        "rezydencja_odbiorcy",
+    ),
 ]
+
+
+@pokrywa_mutacje("zapisz_rezydencje_odbiorcy")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_rezydencja_nierezydenta_zapisuje_wiersz_i_pokazuje_ift_w_zestawieniu(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/rezydencja/zapisz",
+        odbiorca="Wspólnik Pierwszy",
+        osoba="fizyczna",
+        kraj="DE",
+        cert_data="2026-01-10",
+        cert_wazny_do="2027-01-09",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert wiersze(ustawienia, "SELECT odbiorca, osoba, kraj FROM rezydencja_odbiorcy") == [
+        ("Wspólnik Pierwszy", "fizyczna", "DE")
+    ]
+    odsetki = _post(klient, csrf_sesji, "/odsetki/zapisz", wspolnik="Wspólnik Pierwszy", kwota="10000",
+                    wyplata="2026-03-10")
+    assert "komunikat-blad" not in odsetki.text
+
+    strona = klient.get(f"{URL}?rok=2026")
+    assert strona.status_code == 200, strona.text
+    assert "IFT-1R za 2026 r." in tekst_widoczny(strona.text)
+    widoczny = tekst_widoczny(strona.text)
+    assert "kwota 10000 zł" in widoczny and "podatek 1900 zł" in widoczny
+
+
+@pokrywa_mutacje("zapisz_rezydencje_odbiorcy")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_rezydencja_odrzuca_numer_kartoteki_bez_liczby(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/rezydencja/zapisz",
+        odbiorca="Wspólnik Drugi",
+        osoba="fizyczna",
+        kraj="DE",
+        ubezpieczony="trzy",
+    )
+
+    assert "komunikat-blad" in odp.text
+    assert "numer osoby z kartoteki" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM rezydencja_odbiorcy") == [(0,)]
 
 
 @pytest.mark.parametrize("sciezka, pola, tabela", _WSPOLNIK_U_JDG)

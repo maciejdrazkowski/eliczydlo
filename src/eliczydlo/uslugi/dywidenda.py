@@ -31,6 +31,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import estonski as uslugi_estonski
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi.ksiegi_dokumenty import wymagaj_spolki_wspolnika
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -60,7 +61,7 @@ class WynikDywidendy:
 
 @dataclass(frozen=True)
 class WynikOdsetek:
-    """Zapisane odsetki od pożyczki wspólnika: podatek i termin wpłaty."""
+    """Zapisane odsetki od pożyczki wspólnika: podatek, termin wpłaty i ostrzeżenia dla wpisującego."""
 
     id: int
     wspolnik: str
@@ -69,6 +70,7 @@ class WynikOdsetek:
     termin_wplaty: date
     termin_pit8ar: date
     wiersz: pit8ar.WierszPit8ar
+    ostrzezenia: tuple[str, ...] = ()
 
 
 def _grosze(kwota: Decimal) -> int:
@@ -329,6 +331,11 @@ def zapisz_dywidende(
     termin = terminarz_model.termin_zryczaltowanego_podatku(dzien_wyplaty).data
     termin_8ar = _termin_pit8ar(dzien_wyplaty.year)
     ostrzezenia = _ostrzezenia_art233(conn, rok_obrotowy)
+    rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
+    if rezydencja is not None:
+        tekst = uslugi_rezydencja.ostrzezenie_certyfikatu(rezydencja, dzien_wyplaty)
+        if tekst is not None:
+            ostrzezenia = ostrzezenia + (tekst,)
 
     with operacja(conn, kontekst), transakcja(conn):
         cur = conn.execute(
@@ -413,6 +420,12 @@ def zapisz_odsetki_wspolnika(
     wiersz = pit8ar.wiersz_pit8ar_grosze(przychod=kwota, stawka=stawka)
     termin = terminarz_model.termin_zryczaltowanego_podatku(data_wyplaty).data
     termin_8ar = _termin_pit8ar(data_wyplaty.year)
+    ostrzezenia: tuple[str, ...] = ()
+    rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
+    if rezydencja is not None:
+        tekst = uslugi_rezydencja.ostrzezenie_certyfikatu(rezydencja, data_wyplaty)
+        if tekst is not None:
+            ostrzezenia = (tekst,)
 
     with operacja(conn, kontekst), transakcja(conn):
         cur = conn.execute(
@@ -444,4 +457,49 @@ def zapisz_odsetki_wspolnika(
         termin_wplaty=termin,
         termin_pit8ar=termin_8ar,
         wiersz=wiersz,
+        ostrzezenia=ostrzezenia,
+    )
+
+
+@dataclass(frozen=True)
+class WyplataWspolnika:
+    """Jedna wypłata dla wspólnika w roku: dywidenda, zaliczka na dywidendę albo odsetki od pożyczki.
+    `rezydencja` to `None`, gdy kartoteka nie ma odpowiedzi człowieka dla tego odbiorcy."""
+
+    rodzaj: str
+    wspolnik: str
+    data_wyplaty: date
+    kwota: Decimal
+    pit: Decimal
+    rezydencja: uslugi_rezydencja.Rezydencja | None = None
+    #: Numer osoby z kartoteki płacowej, gdy wypłata idzie z umowy zlecenia albo dzieła (`None` dla wspólnika).
+    ubezpieczony_id: int | None = None
+    #: Podstawa zaliczki zapisana na pozycji listy (`rezydent` albo `ryczalt_20`); `None` dla dywidendy i odsetek,
+    #: których podatek liczy się od bieżącej rezydencji.
+    podstawa_zaliczki: str | None = None
+
+
+def wyplaty_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> tuple[WyplataWspolnika, ...]:
+    """Wypłaty dochodów wspólników z datą w `rok`, po dacie, każda z rezydencją odbiorcy z kartoteki."""
+    wymagaj_spolki_wspolnika(cfg)
+    rezydencje = uslugi_rezydencja.wszystkie(conn)
+    wiersze = conn.execute(
+        "SELECT rodzaj, wspolnik, data_wyplaty, kwota_grosze, pit_grosze FROM dywidenda "
+        "WHERE substr(data_wyplaty, 1, 4) = ? "
+        "UNION ALL "
+        "SELECT 'odsetki', wspolnik, data_wyplaty, kwota_grosze, pit_grosze FROM odsetki_wspolnika "
+        "WHERE substr(data_wyplaty, 1, 4) = ? "
+        "ORDER BY data_wyplaty, wspolnik",
+        (str(rok), str(rok)),
+    ).fetchall()
+    return tuple(
+        WyplataWspolnika(
+            rodzaj=str(w[0]),
+            wspolnik=str(w[1]),
+            data_wyplaty=date.fromisoformat(str(w[2])),
+            kwota=Decimal(int(w[3])) / 100,
+            pit=Decimal(int(w[4])) / 100,
+            rezydencja=rezydencje.get(str(w[1])),
+        )
+        for w in wiersze
     )

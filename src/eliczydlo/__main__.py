@@ -13423,7 +13423,7 @@ def _polecenie_place_umowa_lista(args: argparse.Namespace) -> int:
         kod = u.kod_tytulu or "bez kodu"
         zakres = ", ".join(u.zakres) or "brak"
         print(
-            f"#{u.id}  {u.rodzaj}  {u.nazwisko} {u.imie}  PESEL {u.pesel_zamaskowany}  "
+            f"#{u.id}  osoba nr {u.ubezpieczony_id}  {u.rodzaj}  {u.nazwisko} {u.imie}  PESEL {u.pesel_zamaskowany}  "
             f"od {u.obowiazuje_od.isoformat()} do {do}  kod {kod}  KUP {u.kup}  "
             f"PIT-2 {'tak' if u.pit2 else 'nie'}  PPK {u.ppk}  składki: {zakres}"
         )
@@ -13732,6 +13732,8 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
         f"podatek 19 % {wynik.pit} zł, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
         f"PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
     )
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
     return 0
 
 
@@ -14432,6 +14434,173 @@ def _polecenie_place_lista_pozycja(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Dodano pozycję nr {nowy_id} do listy nr {args.lista}.")
+    return 0
+
+
+def _polecenie_place_znacznik_ustaw(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        znacznik_id = uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place znacznik ustaw"),
+            pesel_tekst=args.pesel,
+            stopien_tekst=args.stopien,
+            od_tekst=args.od,
+            do_tekst=args.do,
+            podstawa=args.podstawa,
+        )
+    except NieprawidloweDaneError as blad:
+        print(f"Nie zapisano znacznika: {blad}", file=sys.stderr)
+        return 2
+    print(f"Zapisano znacznik niepełnosprawności (numer {znacznik_id}, stopień {args.stopien}).")
+    return 0
+
+
+def _polecenie_place_zfss_dobrowolny(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    wlaczony = bool(args.wlacz)
+    uslugi_place.ustaw_zfss_dobrowolny(
+        cfg, conn, kontekst=_kontekst(cfg, "place zfss dobrowolny"), wlaczony=wlaczony
+    )
+    print(
+        "Fundusz na wniosek pracodawcy: włączony." if wlaczony else "Fundusz na wniosek pracodawcy: wyłączony."
+    )
+    return 0
+
+
+def _polecenie_place_zfss_zestawienie(args: argparse.Namespace) -> int:
+    from datetime import date
+
+    from eliczydlo.uslugi import place as uslugi_place
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_place.zestawienie_zfss(conn, args.rok, dzisiaj=date.today())
+    except PodatkiError as blad:
+        print(f"Brak odpisu na ZFŚS: {blad}", file=sys.stderr)
+        return 2
+    odpis = wynik.odpis
+    print(f"Odpis na ZFŚS za {wynik.rok} rok")
+    print(f"Etaty na 1 stycznia: {wynik.etaty_na_1_stycznia}")
+    if wynik.etaty_przecietne is not None:
+        print(f"Przeciętna liczba etatów: {wynik.etaty_przecietne}")
+    if odpis.kwota == 0:
+        print(f"Brak odpisu: {odpis.powod_braku}")
+        return 0
+    print(f"Podstawa (art. 5 ust. 2): {odpis.podstawa} zł miesięcznie")
+    print(f"Odpis razem: {odpis.kwota} zł")
+    print(f"Do 31 maja {args.rok}: {odpis.pierwsza_rata} zł (co najmniej 75 %, art. 6 ust. 2)")
+    print(f"Do 30 września {args.rok}: {odpis.druga_rata} zł (reszta odpisu)")
+    return 0
+
+
+def _polecenie_place_pfron_zestawienie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    _cfg, conn = _otworz_baze(args)
+    try:
+        wplata = uslugi_place.zestawienie_pfron(
+            conn,
+            args.okres,
+            etaty_wylaczone=args.wylaczone_etaty,
+            etaty_wylaczone_z_orzeczeniem=args.wylaczone_z_orzeczeniem,
+        )
+    except NieprawidloweDaneError as blad:
+        print(f"ODMOWA: {blad}")
+        return 1
+    except PodatkiError as blad:
+        print(f"Brak wpłaty na PFRON za {args.okres}: {blad}", file=sys.stderr)
+        return 2
+    finally:
+        conn.close()
+    print(f"Wpłata na PFRON za {wplata.okres}")
+    print(f"Etaty zatrudnienia (stan przed wyłączeniami): {wplata.etaty_zatrudnienia}")
+    print(f"Etaty osób wyłączonych ze stanu (art. 21 ust. 5): {wplata.wylaczone_etaty}")
+    print(f"  z tego osób z orzeczeniem na urlopie bezpłatnym: {wplata.wylaczone_z_orzeczeniem}")
+    print(f"Etaty osób niepełnosprawnych: {wplata.etaty_niepelnosprawnych}")
+    if not wplata.obowiazek:
+        print(f"Brak obowiązku wpłaty: {wplata.powod_braku}")
+        return 0
+    print(f"Brakujące etaty do 6 %: {wplata.brakujace_etaty}")
+    print(f"Przeciętne wynagrodzenie (kwartał, art. 2 pkt 4): {wplata.przecietne_wynagrodzenie} zł")
+    print(f"Kwota wpłaty (DEK-I-0): {wplata.kwota} zł")
+    return 0
+
+
+def _polecenie_place_ift1r_zestawienie(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ift as uslugi_ift
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        linie = uslugi_ift.linie_zestawienia(uslugi_ift.zestawienie(cfg, conn, args.rok))
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    for linia in linie:
+        print(linia)
+    return 0
+
+
+def _polecenie_place_rezydencja_ustaw(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        rezydencja = uslugi_rezydencja.ustaw(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place rezydencja ustaw"),
+            odbiorca=args.odbiorca,
+            osoba=args.osoba,
+            kraj=args.kraj,
+            cert_data=args.certyfikat_data,
+            cert_wazny_do=args.certyfikat_wazny_do,
+            ubezpieczony_id=args.ubezpieczony,
+            odlacz=args.odlacz,
+        )
+        nazwa = None if rezydencja.ubezpieczony_id is None else uslugi_rezydencja.nazwa_powiazanej(
+            conn, rezydencja.ubezpieczony_id
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    if rezydencja.ubezpieczony_id is None:
+        powiazanie = ", bez powiązania z kartoteką płacową"
+    else:
+        powiazanie = f", powiązana z osobą nr {rezydencja.ubezpieczony_id} ({nazwa})"
+    print(
+        f"Rezydencja odbiorcy {rezydencja.odbiorca} zapisana: osoba {rezydencja.osoba}, kraj {rezydencja.kraj}, "
+        f"{uslugi_rezydencja.opis_certyfikatu(rezydencja)}{powiazanie}."
+    )
+    return 0
+
+
+def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wiersze = uslugi_rezydencja.lista(cfg, conn)
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    if not wiersze:
+        print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
+        return 0
+    for r in wiersze:
+        powiazanie = "" if r.ubezpieczony_id is None else f"  kartoteka nr {r.ubezpieczony_id}"
+        print(f"{r.odbiorca}  osoba {r.osoba}  kraj {r.kraj}  {uslugi_rezydencja.opis_certyfikatu(r)}{powiazanie}")
     return 0
 
 
@@ -20603,6 +20772,87 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_osoba_dane.add_argument("--korespondencja-dom", default="", metavar="TEKST", help="do 7 znaków")
     place_osoba_dane.add_argument("--korespondencja-lokal", default="", metavar="TEKST", help="do 7 znaków")
     place_osoba_dane.add_argument("--korespondencja-telefon", default="", metavar="TEKST", help="do 12 znaków: cyfry, spacje, + i -")
+    place_znacznik_parser = place_sub.add_parser(
+        "znacznik",
+        help="znacznik niepełnosprawności pracownika z orzeczenia: wchodzi do wskaźnika zatrudnienia (art. 21 ust. 1 ustawy o rehabilitacji)",
+    )
+    place_znacznik_sub = place_znacznik_parser.add_subparsers(dest="place_znacznik_polecenie")
+    place_znacznik_ustaw = place_znacznik_sub.add_parser("ustaw", help="wpisz znacznik z oknem dat i podstawą")
+    place_znacznik_ustaw.add_argument("--pesel", required=True, metavar="PESEL")
+    place_znacznik_ustaw.add_argument(
+        "--stopien", required=True, choices=["lekki", "umiarkowany", "znaczny"], help="stopień z orzeczenia"
+    )
+    place_znacznik_ustaw.add_argument("--od", required=True, metavar="RRRR-MM-DD")
+    place_znacznik_ustaw.add_argument("--do", default=None, metavar="RRRR-MM-DD", help="brak = orzeczenie bez terminu")
+    place_znacznik_ustaw.add_argument("--podstawa", required=True, help="numer orzeczenia albo decyzji")
+    place_zfss_parser = place_sub.add_parser(
+        "zfss",
+        help="Zakładowy Fundusz Świadczeń Socjalnych: wybór na wniosek i odpis za rok (ustawa o ZFŚS)",
+    )
+    place_zfss_sub = place_zfss_parser.add_subparsers(dest="place_zfss_polecenie")
+    place_zfss_dobrowolny = place_zfss_sub.add_parser(
+        "dobrowolny", help="fundusz na wniosek pracodawcy poniżej progu 50 etatów (art. 3 ust. 1)"
+    )
+    place_zfss_dobrowolny_grupa = place_zfss_dobrowolny.add_mutually_exclusive_group(required=True)
+    place_zfss_dobrowolny_grupa.add_argument("--wlacz", action="store_true")
+    place_zfss_dobrowolny_grupa.add_argument("--wylacz", action="store_true")
+    place_zfss_zestawienie = place_zfss_sub.add_parser(
+        "zestawienie", help="odpis za rok: obowiązek, przeciętna liczba etatów, raty do 31 maja i 30 września"
+    )
+    place_zfss_zestawienie.add_argument("--rok", type=int, required=True)
+    place_pfron_parser = place_sub.add_parser(
+        "pfron", help="wpłata na PFRON za miesiąc: zestawienie kwot do przepisania do DEK-I-0"
+    )
+    place_pfron_sub = place_pfron_parser.add_subparsers(dest="place_pfron_polecenie")
+    place_pfron_zestawienie = place_pfron_sub.add_parser("zestawienie", help="wpłata za miesiąc z etatów kartoteki")
+    place_pfron_zestawienie.add_argument("--okres", required=True, metavar="RRRR-MM")
+    place_pfron_zestawienie.add_argument(
+        "--wylaczone-etaty",
+        metavar="ETATY",
+        help=(
+            "etaty osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5 ustawy o rehabilitacji), np. 0 albo 1,5; "
+            "przy stanie od progu wymagane"
+        ),
+    )
+    place_pfron_zestawienie.add_argument(
+        "--wylaczone-z-orzeczeniem",
+        metavar="ETATY",
+        help=(
+            "z wyłączonych etatów te osoby z orzeczeniem na urlopie bezpłatnym (art. 21 ust. 5); ich też nie ma "
+            "w liczniku niepełnosprawnych; przy wyłączeniach od progu wymagane (0, gdy takich nie było)"
+        ),
+    )
+    place_ift1r_parser = place_sub.add_parser(
+        "ift1r", help="IFT-1R: wypłaty dywidend i odsetek wspólników w roku, kwoty do przepisania (art. 42 ust. 2 pkt 2 PIT)"
+    )
+    place_ift1r_sub = place_ift1r_parser.add_subparsers(dest="place_ift1r_polecenie")
+    place_ift1r_zestawienie = place_ift1r_sub.add_parser("zestawienie", help="wypłaty wspólników z roku")
+    place_ift1r_zestawienie.add_argument("--rok", required=True, type=int, metavar="RRRR")
+    place_rezydencja_parser = place_sub.add_parser(
+        "rezydencja", help="rezydencja podatkowa odbiorcy wypłat: kraj ISO i certyfikat (IFT-1R, IFT-2R)"
+    )
+    place_rezydencja_sub = place_rezydencja_parser.add_subparsers(dest="place_rezydencja_polecenie")
+    place_rezydencja_ustaw = place_rezydencja_sub.add_parser("ustaw", help="zapisz albo zmień rezydencję odbiorcy")
+    place_rezydencja_ustaw.add_argument("--odbiorca", required=True, metavar="NAZWA", help="nazwa tak, jak przy wypłacie")
+    place_rezydencja_ustaw.add_argument("--osoba", required=True, choices=("fizyczna", "prawna"))
+    place_rezydencja_ustaw.add_argument("--kraj", required=True, metavar="ISO", help="kod ISO, np. PL albo DE")
+    place_rezydencja_ustaw.add_argument("--certyfikat-data", type=date.fromisoformat, metavar="RRRR-MM-DD")
+    place_rezydencja_ustaw.add_argument("--certyfikat-wazny-do", type=date.fromisoformat, metavar="RRRR-MM-DD")
+    place_rezydencja_ustaw.add_argument(
+        "--ubezpieczony",
+        type=int,
+        metavar="NR",
+        help=(
+            "numer osoby z kartoteki płacowej („osoba nr N” w `place umowa lista`, a nie numer umowy); "
+            "nazwa odbiorcy musi być nazwiskiem tej osoby"
+        ),
+    )
+    place_rezydencja_ustaw.add_argument(
+        "--odlacz",
+        action="store_true",
+        help="zdejmij powiązanie z osobą z kartoteki płacowej",
+    )
+    place_rezydencja_sub.add_parser("lista", help="rezydencje wpisane dla odbiorców wypłat")
     place_pit4r_parser = place_sub.add_parser(
         "pit4r",
         help="płatnik: roczna deklaracja PIT-4R z zatwierdzonych list płac (art. 38 ust. 1a i art. 42 ust. 1a u.p.d.o.f.)",
@@ -22448,6 +22698,25 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_osoba_status(args)
             if args.place_osoba_polecenie == "dane":
                 return _polecenie_place_osoba_dane(args)
+        if args.place_polecenie == "znacznik":
+            if args.place_znacznik_polecenie == "ustaw":
+                return _polecenie_place_znacznik_ustaw(args)
+        if args.place_polecenie == "zfss":
+            if args.place_zfss_polecenie == "dobrowolny":
+                return _polecenie_place_zfss_dobrowolny(args)
+            if args.place_zfss_polecenie == "zestawienie":
+                return _polecenie_place_zfss_zestawienie(args)
+        if args.place_polecenie == "pfron":
+            if args.place_pfron_polecenie == "zestawienie":
+                return _polecenie_place_pfron_zestawienie(args)
+        if args.place_polecenie == "ift1r":
+            if args.place_ift1r_polecenie == "zestawienie":
+                return _polecenie_place_ift1r_zestawienie(args)
+        if args.place_polecenie == "rezydencja":
+            if args.place_rezydencja_polecenie == "ustaw":
+                return _polecenie_place_rezydencja_ustaw(args)
+            if args.place_rezydencja_polecenie == "lista":
+                return _polecenie_place_rezydencja_lista(args)
         if args.place_polecenie == "wplata":
             return _polecenie_place_wplata(args)
         if args.place_polecenie == "fep" and args.place_fep_polecenie == "ustaw":

@@ -43,6 +43,7 @@ from eliczydlo.podatki.pit4r import PlatnikNiefizyczny
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 
@@ -156,12 +157,69 @@ def test_bez_wpisow_za_rok_odmowa(tmp_path, conn):
     assert blad.value.kod == "place.pit8ar"
 
 
-def test_wpis_odmawia_wiersz_spoza_rejestru(conn):
-    # Wiersz 1 (art. 29) ma własną stawkę i podstawę, których rejestr reguł jeszcze nie ma.
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _wpisz(conn, 1, 3, "100.00")
-    assert blad.value.kod == "place.pit8ar_wiersz"
+PESEL_NIEREZYDENTA = "03010100108"  # dane fikcyjne, suma kontrolna poprawna
+
+
+def test_wpis_odmawia_wiersza_spoza_rejestru_i_wiersza_1(conn):
+    # Wiersz 2 (art. 30 ust. 1 pkt 2) program nie wypełnia. Wiersz 1 (art. 29) ma kwotę z zatwierdzonej listy,
+    # więc ręczny wpis byłby drugim źródłem.
+    for wiersz in (1, 2):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            _wpisz(conn, wiersz, 3, "100.00")
+        assert blad.value.kod == "place.pit8ar_wiersz"
     assert uslugi_place.przychody_pit8ar(conn, ROK) == {}
+
+
+def _dzielo_nierezydenta(cfg, conn, kontekst, *, kraj: str) -> int:
+    """Umowa o dzieło osoby z rezydencją `kraj` bez certyfikatu: lista potrąca ryczałt 20 %, nie zaliczkę."""
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        imie="Ludmila",
+        nazwisko="Testova",
+        pesel=PESEL_NIEREZYDENTA,
+        rodzaj="umowa_o_dzielo",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu=None,
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        dzielo_na_rzecz_pracodawcy=False,
+    )
+    osoba = int(conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_id,)).fetchone()[0])
+    uslugi_rezydencja.ustaw(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        odbiorca="Ludmila Testova",
+        osoba="fizyczna",
+        kraj=kraj,
+        cert_data=None,
+        cert_wazny_do=None,
+        ubezpieczony_id=osoba,
+    )
+    return umowa_id
+
+
+def test_dzielo_nierezydenta_daje_wiersz_1_600_zl_w_czerwcu(tmp_path, conn):
+    # Ręcznie: dzieło 3 000 zł x 20 % = 600 zł (art. 29 ust. 1 pkt 1 PIT). Wypłata 10.06.2026, więc miesiąc wiersza 1
+    # to czerwiec: P_15 (wiersz 1 to P_10–P_21, czerwiec to szósty miesiąc). Suma wiersza 36 za czerwiec to P_435.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _dzielo_nierezydenta(cfg, conn, kontekst, kraj="CZ")
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="3000,00", data_wyplaty="2026-06-10",
+                        numer="6/2026", miesiac="2026-06", godziny=None)
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    pola = _pola(xml)
+    assert pola[podatki_pit8ar.pole_wiersza(1, 6)] == "600"
+    assert pola[podatki_pit8ar.pole_wiersza(1, 5)] == "0"
+    assert pola[podatki_pit8ar.pole_wiersza(36, 6)] == "600"
 
 
 def test_wpis_odmawia_rok_przed_wzorem_14(conn):
@@ -261,7 +319,7 @@ def _zlecenie(cfg, conn, kontekst) -> int:
 
 
 def _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, *, brutto: str, data_wyplaty: str,
-                        numer: str, miesiac: str = "2026-11") -> None:
+                        numer: str, miesiac: str = "2026-11", godziny: str | None = "4") -> None:
     lista_id = uslugi_place.utworz_liste_plac(
         cfg,
         conn,
@@ -272,7 +330,7 @@ def _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, *, brutto: str, data_wypl
     )
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
-        brutto_tekst=brutto, godziny_tekst="4",
+        brutto_tekst=brutto, godziny_tekst=godziny,
     )
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
 

@@ -89,6 +89,10 @@ ZAKRES_INFORMACYJNY = "informacyjny"
 #: `zakres ==`), więc żadna kwota podatkowa i żaden stempel miesiąca nie
 #: zależy od odsetek za opóźnienie w transakcjach handlowych.
 ZAKRES_WEZWANIA = "wezwania"
+#: Przeciętne wynagrodzenie ogłaszane przez GUS w obwieszczeniach po kwartale albo po roku (PFRON, ZFŚS).
+#: Wartość za rok kalendarzowy pojawia się dopiero po jego zakończeniu, więc rok w grudniu poprzedzającym
+#: nie da się mieć kompletnym. Brak wartości program zgłasza w czasie wyliczenia (odmowa), nie w gotowości roku.
+ZAKRES_OBWIESZCZENIA = "obwieszczenia"
 ZAKRES_MIESIECZNY = "miesieczny"
 ZAKRES_ROCZNY = "roczny"
 #: Reguła historyczna: kwota z przepisu sprzed kilku lat, z którego program czyta tylko jedną funkcję
@@ -203,6 +207,8 @@ PCC_POZYCZKA_STAWKA = "pcc_pozyczka_stawka"
 PCC_POZYCZKA_PROG_ZWOLNIENIA = "pcc_pozyczka_prog_zwolnienia"
 DYWIDENDA_PIT_STAWKA = "dywidenda_pit_stawka"
 ODSETKI_POZYCZKA_PIT_STAWKA = "odsetki_pozyczka_pit_stawka"
+#: Zlecenie i dzieło wypłacane nierezydentowi przez spółkę: ryczałt bez kosztów (art. 29 ust. 1 pkt 1 PIT).
+ART29_RYCZALT_NIEREZYDENT_STAWKA = "art29_ryczalt_nierezydent_stawka"
 #: Estoński CIT: stawka ryczałtu od podzielonego zysku i ukrytych zysków (art. 28o ust. 1).
 CIT_EST_STAWKA_MALY = "cit_est_stawka_maly"
 CIT_EST_STAWKA_POZOSTALY = "cit_est_stawka_pozostaly"
@@ -261,6 +267,21 @@ CRBR_TERMIN_DNI_ROBOCZYCH = "crbr_termin_dni_roboczych"
 DRA_DZIEN_POZOSTALI = "dra_dzien_pozostali"
 DRA_DZIEN_OSOBY_PRAWNEJ = "dra_dzien_osoby_prawnej"
 ZALICZKA_PIT_DZIEN = "zaliczka_pit_dzien"
+#: Płace: wpłata na PFRON (art. 21 ust. 1 ustawy o rehabilitacji). Stawka, próg zatrudnienia,
+#: wskaźnik 6 % i dzień wpłaty są w rejestrze; kwoty z komunikatów GUS o przeciętnym wynagrodzeniu
+#: w kwartale (`PRZECIETNE_KWARTALNE_PFRON`) to osobny klucz z oknami dat.
+PFRON_STAWKA_WPLATY = "pfron_stawka_wplaty"
+PFRON_PROG_ZATRUDNIENIA = "pfron_prog_zatrudnienia"
+PFRON_WSKAZNIK_ZATRUDNIENIA = "pfron_wskaznik_zatrudnienia"
+PFRON_DZIEN_WPLATY = "pfron_dzien_wplaty"
+PRZECIETNE_KWARTALNE_PFRON = "przecietne_kwartalne_pfron"
+#: Płace: Zakładowy Fundusz Świadczeń Socjalnych (ustawa o ZFŚS). Próg etatów z art. 3 ust. 1,
+#: odpis z art. 5 ust. 2, pierwsza rata z art. 6 ust. 2 i dwie podstawy z obwieszczenia GUS (art. 5 ust. 7).
+ZFSS_PROG_ETATOW = "zfss_prog_etatow"
+ZFSS_PROCENT_ODPISU = "zfss_procent_odpisu"
+ZFSS_PROCENT_PIERWSZEJ_RATY = "zfss_procent_pierwszej_raty"
+ZFSS_PRZECIETNE_ROK = "zfss_przecietne_rok"
+ZFSS_PRZECIETNE_II_POLROCZE = "zfss_przecietne_ii_polrocze"
 PIT4_DZIEN_ZALICZKI = "pit4_dzien_zaliczki"
 ZALICZKA_CIT_DZIEN = "zaliczka_cit_dzien"
 JPK_VAT_DZIEN = "jpk_vat_dzien"
@@ -4676,6 +4697,22 @@ REGULY: tuple[Regula, ...] = (
         ),
     ),
     Regula(
+        klucz=ART29_RYCZALT_NIEREZYDENT_STAWKA,
+        wartosc=Decimal("0.20"),
+        obowiazuje_od=date(2004, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 29 ust. 1 pkt 1 ustawy o PIT w związku z art. 13 pkt 8 (zlecenie i dzieło od osoby "
+            "prawnej, tekst jednolity Dz.U. 2026 poz. 592): ryczałt 20 % przychodu od nierezydenta, bez kosztów "
+            "uzyskania przychodów. Sprawdzone 17.12.2026"
+        ),
+        zakres=ZAKRES_WYPLATY,
+        podstawy=(
+            Podstawa("DU/1991/350", "art. 29 ust. 1 pkt 1"),
+            Podstawa("DU/1991/350", "art. 13 pkt 8"),
+        ),
+    ),
+    Regula(
         klucz=PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
         wartosc=Decimal("0.003"),
         obowiazuje_od=date(2024, 1, 1),
@@ -5267,6 +5304,139 @@ REGULY: tuple[Regula, ...] = (
         podstawy=(Podstawa("DU/1998/887", "art. 47 ust. 1 pkt 4"),),
     ),
     Regula(
+        klucz=PFRON_STAWKA_WPLATY,
+        wartosc=Decimal("0.4065"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo=(
+            "art. 21 ust. 1 ustawy o rehabilitacji (DU/1997/776, tekst jednolity DU/2026/884): wpłata "
+            "40,65 % przeciętnego wynagrodzenia za każdego brakującego pracownika. Okno od 1.01.2026, "
+            "bo tak stoi w tekście jednolitym, który program ma; wcześniejszych wartości nie ustalano."
+        ),
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1997/776", "art. 21 ust. 1"),),
+    ),
+    Regula(
+        klucz=PFRON_PROG_ZATRUDNIENIA,
+        wartosc=Decimal("25"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 21 ust. 1 ustawy o rehabilitacji (DU/2026/884): obowiązek od 25 pracowników w przeliczeniu na pełny wymiar czasu pracy.",
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1997/776", "art. 21 ust. 1"),),
+    ),
+    Regula(
+        klucz=PFRON_WSKAZNIK_ZATRUDNIENIA,
+        wartosc=Decimal("0.06"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 21 ust. 1 i 2 ustawy o rehabilitacji (DU/2026/884): wskaźnik 6 %; przy wskaźniku co najmniej 6 % wpłaty nie ma.",
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1997/776", "art. 21 ust. 1"), Podstawa("DU/1997/776", "art. 21 ust. 2")),
+    ),
+    Regula(
+        klucz=PFRON_DZIEN_WPLATY,
+        wartosc=Decimal("20"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 49 ust. 2 ustawy o rehabilitacji (DU/2026/884): wpłata i deklaracja DEK-I-0 do dnia 20 następnego miesiąca.",
+        zakres=ZAKRES_TERMINY,
+        podstawy=(Podstawa("DU/1997/776", "art. 49 ust. 2"),),
+    ),
+    Regula(
+        klucz=PRZECIETNE_KWARTALNE_PFRON,
+        wartosc=Decimal("9197.79"),
+        obowiazuje_od=date(2026, 3, 1),
+        obowiazuje_do=date(2026, 5, 31),
+        zrodlo="Komunikat Prezesa GUS z 9.02.2026 o przeciętnym wynagrodzeniu w czwartym kwartale 2025 r. (M.P. 2026 poz. 194, ogłoszony 10.02.2026): od 1.03.2026 (art. 2 pkt 4).",
+        zakres=ZAKRES_OBWIESZCZENIA,
+        podstawy=(Podstawa("DU/1997/776", "art. 2 pkt 4"), Podstawa("DU/1998/887", "art. 20 pkt 2"), Podstawa("MP/2026/194", "poz. 194")),
+    ),
+    Regula(
+        klucz=PRZECIETNE_KWARTALNE_PFRON,
+        wartosc=Decimal("9562.88"),
+        obowiazuje_od=date(2026, 6, 1),
+        obowiazuje_do=date(2026, 8, 31),
+        zrodlo="Komunikat Prezesa GUS z 11.05.2026 o przeciętnym wynagrodzeniu w pierwszym kwartale 2026 r. (M.P. 2026 poz. 457): od 1.06.2026 (art. 2 pkt 4).",
+        zakres=ZAKRES_OBWIESZCZENIA,
+        podstawy=(Podstawa("DU/1997/776", "art. 2 pkt 4"), Podstawa("DU/1998/887", "art. 20 pkt 2"), Podstawa("MP/2026/457", "poz. 457")),
+    ),
+    Regula(
+        klucz=PRZECIETNE_KWARTALNE_PFRON,
+        wartosc=Decimal("9233.13"),
+        obowiazuje_od=date(2026, 9, 1),
+        obowiazuje_do=date(2026, 11, 30),
+        zrodlo="Komunikat Prezesa GUS z 11.08.2026 o przeciętnym wynagrodzeniu w drugim kwartale 2026 r. (M.P. 2026 poz. 779): od 1.09.2026 (art. 2 pkt 4).",
+        zakres=ZAKRES_OBWIESZCZENIA,
+        podstawy=(Podstawa("DU/1997/776", "art. 2 pkt 4"), Podstawa("DU/1998/887", "art. 20 pkt 2"), Podstawa("MP/2026/779", "poz. 779")),
+    ),
+    Regula(
+        klucz=PRZECIETNE_KWARTALNE_PFRON,
+        wartosc=Decimal("9317.01"),
+        obowiazuje_od=date(2026, 12, 1),
+        obowiazuje_do=date(2027, 2, 28),
+        zrodlo=(
+            "Komunikat Prezesa GUS z 10.11.2026 o przeciętnym wynagrodzeniu w trzecim kwartale 2026 r. "
+            "(M.P. 2026 poz. 1122): od 1.12.2026 (art. 2 pkt 4). Koniec okna: komunikat za IV kwartał 2026 r. "
+            "wejdzie w lutym 2027 r.; do jego wpisania program odmawia."
+        ),
+        zakres=ZAKRES_OBWIESZCZENIA,
+        podstawy=(Podstawa("DU/1997/776", "art. 2 pkt 4"), Podstawa("DU/1998/887", "art. 20 pkt 2"), Podstawa("MP/2026/1122", "poz. 1122")),
+    ),
+    Regula(
+        klucz=ZFSS_PROG_ETATOW,
+        wartosc=Decimal("50"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 3 ust. 1 ustawy o ZFŚS (DU/1994/163, tekst jednolity DU/2024/288, stan prawny na 17.12.2026): obowiązek utworzenia funduszu od 50 pracowników w przeliczeniu na pełne etaty.",
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/163", "art. 3 ust. 1"),),
+    ),
+    Regula(
+        klucz=ZFSS_PROCENT_ODPISU,
+        wartosc=Decimal("0.375"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 5 ust. 2 ustawy o ZFŚS (DU/1994/163, stan prawny na 17.12.2026): 37,5 % przeciętnego wynagrodzenia miesięcznego w gospodarce narodowej.",
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/163", "art. 5 ust. 2"),),
+    ),
+    Regula(
+        klucz=ZFSS_PROCENT_PIERWSZEJ_RATY,
+        wartosc=Decimal("0.75"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        zrodlo="art. 6 ust. 2 ustawy o ZFŚS (DU/1994/163, stan prawny na 17.12.2026): co najmniej 75 % odpisu do 31 maja, całość do 30 września.",
+        zakres=ZAKRES_INFORMACYJNY,
+        podstawy=(Podstawa("DU/1994/163", "art. 6 ust. 2"),),
+    ),
+    Regula(
+        klucz=ZFSS_PRZECIETNE_ROK,
+        wartosc=Decimal("7770.04"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "Obwieszczenie Prezesa GUS z 19.02.2026 (M.P. 2026 poz. 232): przeciętne wynagrodzenie miesięczne "
+            "w gospodarce narodowej w 2025 r., pomniejszone o składki, 7770,04 zł. Podstawa odpisu w 2026 r. "
+            "(art. 5 ust. 2 ustawy o ZFŚS). Wartość za 2026 r. wejdzie z obwieszczeniem GUS w 2027 r."
+        ),
+        zakres=ZAKRES_OBWIESZCZENIA,
+        podstawy=(Podstawa("DU/1994/163", "art. 5 ust. 2"), Podstawa("DU/1994/163", "art. 5 ust. 7"), Podstawa("MP/2026/232", "poz. 232")),
+    ),
+    Regula(
+        klucz=ZFSS_PRZECIETNE_II_POLROCZE,
+        wartosc=Decimal("7848.60"),
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=date(2026, 12, 31),
+        zrodlo=(
+            "Obwieszczenie Prezesa GUS z 19.02.2026 (M.P. 2026 poz. 232): przeciętne wynagrodzenie miesięczne "
+            "w gospodarce narodowej w drugim półroczu 2025 r., pomniejszone o składki, 7848,60 zł. Podstawa odpisu "
+            "w 2026 r., gdy wyższa (art. 5 ust. 2 ustawy o ZFŚS)."
+        ),
+        zakres=ZAKRES_OBWIESZCZENIA,
+        podstawy=(Podstawa("DU/1994/163", "art. 5 ust. 2"), Podstawa("DU/1994/163", "art. 5 ust. 7"), Podstawa("MP/2026/232", "poz. 232")),
+    ),
+    Regula(
         klucz=DRA_DZIEN_POZOSTALI,
         wartosc=Decimal("20"),
         obowiazuje_od=date.min,
@@ -5480,6 +5650,9 @@ GDZIE_SZUKAC: dict[str, str] = {
     ),
     ODSETKI_POZYCZKA_PIT_STAWKA: (
         "art. 30a ust. 1 pkt 1 ustawy o PIT (stawka 19 % od odsetek od pożyczki)"
+    ),
+    ART29_RYCZALT_NIEREZYDENT_STAWKA: (
+        "art. 29 ust. 1 pkt 1 ustawy o PIT (ryczałt 20 % od zlecenia i dzieła nierezydenta)"
     ),
     CIT_EST_STAWKA_MALY: "art. 28o ust. 1 pkt 1 ustawy o CIT (ryczałt 10 %)",
     CIT_EST_STAWKA_POZOSTALY: "art. 28o ust. 1 pkt 2 ustawy o CIT (ryczałt 20 %)",
@@ -5695,6 +5868,39 @@ GDZIE_SZUKAC: dict[str, str] = {
     ZUS_PREFERENCYJNE_MINIMUM_UDZIAL: (
         "art. 18a ust. 1 ustawy o systemie ubezpieczeń społecznych "
         "(dolna granica podstawy preferencyjnej)"
+    ),
+    PFRON_STAWKA_WPLATY: (
+        "art. 21 ust. 1 ustawy o rehabilitacji (tekst jednolity DU/2026/884, sprawdzony w ELI)"
+    ),
+    PFRON_PROG_ZATRUDNIENIA: (
+        "art. 21 ust. 1 ustawy o rehabilitacji (tekst jednolity DU/2026/884)"
+    ),
+    PFRON_WSKAZNIK_ZATRUDNIENIA: (
+        "art. 21 ust. 1 i 2 ustawy o rehabilitacji (tekst jednolity DU/2026/884)"
+    ),
+    PFRON_DZIEN_WPLATY: (
+        "art. 49 ust. 2 ustawy o rehabilitacji (tekst jednolity DU/2026/884)"
+    ),
+    PRZECIETNE_KWARTALNE_PFRON: (
+        "komunikat Prezesa GUS o przeciętnym wynagrodzeniu w kwartale (M.P.), art. 20 pkt 2 ustawy "
+        "o emeryturach i rentach z FUS; nowy komunikat co kwartał, wejście od pierwszego dnia miesiąca po ogłoszeniu"
+    ),
+    ZFSS_PROG_ETATOW: (
+        "art. 3 ust. 1 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+    ),
+    ZFSS_PROCENT_ODPISU: (
+        "art. 5 ust. 2 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+    ),
+    ZFSS_PROCENT_PIERWSZEJ_RATY: (
+        "art. 6 ust. 2 ustawy o ZFŚS (tekst jednolity DU/2024/288)"
+    ),
+    ZFSS_PRZECIETNE_ROK: (
+        "obwieszczenie Prezesa GUS o przeciętnym wynagrodzeniu w gospodarce narodowej w roku poprzednim "
+        "(M.P., art. 5 ust. 7 ustawy o ZFŚS); za 2026 r. dopiero w obwieszczeniu z 2027 r."
+    ),
+    ZFSS_PRZECIETNE_II_POLROCZE: (
+        "obwieszczenie Prezesa GUS o przeciętnym wynagrodzeniu w gospodarce narodowej w drugim półroczu "
+        "roku poprzedniego (M.P., art. 5 ust. 7 ustawy o ZFŚS)"
     ),
     FP_STAWKA: (
         "art. 25 ustawy budżetowej na dany rok (Fundusz Pracy; art. 260 "
@@ -6174,12 +6380,23 @@ def _klucze_gotowosci() -> tuple[str, ...]:
     """Klucze, do których gotowość ROKU się stosuje: wszystkie poza tymi,
     których każda reguła ma zakres `ZAKRES_WEZWANIA`. Odsetki mają okna
     półroczne, więc rok kalendarzowy nie da się mieć kompletnego
-    w grudniu poprzedzającym; ich kompletności pilnuje `obowiazujaca`."""
+    w grudniu poprzedzającym; ich kompletności pilnuje `obowiazujaca`.
+    Obwieszczenia GUS wchodzą do inwentarza, ale nie do `brakujace`
+    (patrz `_obwieszczenie`)."""
     return tuple(
         k
         for k in klucze_regul()
         if any(r.zakres != ZAKRES_WEZWANIA for r in REGULY if r.klucz == k)
     )
+
+
+def _obwieszczenie(klucz: str) -> bool:
+    """Czy klucz to wyłącznie obwieszczenia GUS (`ZAKRES_OBWIESZCZENIA`).
+
+    Kwota z obwieszczenia pojawia się w Monitorze Polskim po zakończeniu okresu, więc
+    brak jej na nowy rok nie jest brakiem gotowości roku. Program odmawia dopiero przy
+    wyliczeniu tej kwoty (`wartosc`), a nie przy przygotowaniu roku."""
+    return all(r.zakres == ZAKRES_OBWIESZCZENIA for r in REGULY if r.klucz == klucz)
 
 
 def inwentarz(na_dzien: date) -> tuple[StanKlucza, ...]:
@@ -6216,11 +6433,16 @@ def brakujace(na_dzien: date) -> tuple[str, ...]:
     Pusta krotka znaczy „na ten dzień program policzy"; niepusta znaczy
     „odmówi, i to są brakujące przepisy". Klucz, którego pierwsza reguła zaczyna się później, nie
     jest brakiem na wcześniejszy dzień: rok bez jego wartości nie staje się przez to nieliczalny. Wyliczenie
-    dla takiego klucza i tak odmawia (`wartosc`), a wydruk gotowości pokazuje go osobno."""
+    dla takiego klucza i tak odmawia (`wartosc`), a wydruk gotowości pokazuje go osobno.
+    Obwieszczenia GUS (`_obwieszczenie`) nie wchodzą tu wcale: ich brak odmawia przy wyliczeniu
+    tej kwoty, a nie przy gotowości roku."""
     return tuple(
         s.klucz
         for s in inwentarz(na_dzien)
-        if not s.znana and not s.przed_poczatkiem(na_dzien) and not s.historyczna
+        if not s.znana
+        and not s.przed_poczatkiem(na_dzien)
+        and not s.historyczna
+        and not _obwieszczenie(s.klucz)
     )
 
 
@@ -6239,7 +6461,9 @@ def nieznane_przepisy(na_dzien: date) -> tuple[str, ...]:
     może — przeszłość jest domknięta. Brak zza horyzontu może, bo czeka na
     Dziennik Ustaw. Tylko ten drugi ma prawo podważać stempel."""
     return tuple(
-        s.klucz for s in inwentarz(na_dzien) if s.przepisow_jeszcze_nie_znamy(na_dzien)
+        s.klucz
+        for s in inwentarz(na_dzien)
+        if s.przepisow_jeszcze_nie_znamy(na_dzien) and not _obwieszczenie(s.klucz)
     )
 
 

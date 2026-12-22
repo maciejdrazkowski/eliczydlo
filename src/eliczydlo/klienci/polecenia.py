@@ -243,6 +243,8 @@ from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from eliczydlo.uslugi import inicjacja as uslugi_inicjacja
 from eliczydlo.uslugi import rejestr_podmiotow as uslugi_rejestr_podmiotow
+from eliczydlo.uslugi import ift as uslugi_ift
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.uslugi import zakupy_zagraniczne as uslugi_zakupy_zagraniczne
@@ -5711,6 +5713,69 @@ def zapisz_dane_zgloszenia_osoby(
     )
 
 
+def zapisz_znacznik_niepelnosprawnosci(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pesel_tekst: str,
+    stopien_tekst: str,
+    od_tekst: str,
+    do_tekst: str | None,
+    podstawa: str,
+) -> int:
+    """„Znacznik niepełnosprawności”: orzeczenie pracownika z oknem dat, które wchodzi do wskaźnika zatrudnienia PFRON."""
+    return uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=pesel_tekst,
+        stopien_tekst=stopien_tekst,
+        od_tekst=od_tekst,
+        do_tekst=do_tekst,
+        podstawa=podstawa,
+    )
+
+
+def ustaw_zfss_dobrowolny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, wlaczony: bool
+) -> None:
+    """„Fundusz na wniosek”: ZFŚS poniżej progu z art. 3 ust. 1 ustawy o ZFŚS, wybór pracodawcy."""
+    uslugi_place.ustaw_zfss_dobrowolny(cfg, conn, kontekst=kontekst, wlaczony=wlaczony)
+
+
+def zestawienie_pfron(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    kontekst: Kontekst,
+    etaty_wylaczone: str | None,
+    etaty_wylaczone_z_orzeczeniem: str | None,
+) -> uslugi_place.WplataPfron:
+    """Wpłata na PFRON za miesiąc do przepisania do DEK-I-0: tylko odczyt. `etaty_wylaczone` to liczba etatów
+    osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5), `etaty_wylaczone_z_orzeczeniem` to z nich też
+    osoby z orzeczeniem; oba teksty z pola okna, strony albo CLI."""
+    return uslugi_place.zestawienie_pfron(
+        conn,
+        okres,
+        etaty_wylaczone=etaty_wylaczone,
+        etaty_wylaczone_z_orzeczeniem=etaty_wylaczone_z_orzeczeniem,
+    )
+
+
+def zestawienie_zfss(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    dzisiaj: date,
+    kontekst: Kontekst,
+) -> uslugi_place.ZestawienieZfss:
+    """Odpis na ZFŚS za rok z kwotami rat: tylko odczyt."""
+    return uslugi_place.zestawienie_zfss(conn, rok, dzisiaj=dzisiaj)
+
+
 def ustaw_zwolnienie_art21_umowy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6495,6 +6560,42 @@ def zapisz_odsetki_wspolnika(
         kwota=kwota,
         data_wyplaty=data_wyplaty,
     )
+
+
+def zapisz_rezydencje_odbiorcy(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    odbiorca: str,
+    osoba: str,
+    kraj: str,
+    cert_data: date | None = None,
+    cert_wazny_do: date | None = None,
+    ubezpieczony_id: int | None = None,
+) -> uslugi_rezydencja.Rezydencja:
+    """Rezydencja podatkowa odbiorcy wypłat (wspólnik, kontrahent): kraj ISO i certyfikat. Program nie
+    zgaduje kraju, więc wpisuje go człowiek. `ubezpieczony_id` łączy wpis z osobą z kartoteki płacowej, której
+    wypłaty idą z umowy zlecenia albo dzieła. `cfg` jak przy dywidendzie."""
+    return uslugi_rezydencja.ustaw(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        odbiorca=odbiorca,
+        osoba=osoba,
+        kraj=kraj,
+        cert_data=cert_data,
+        cert_wazny_do=cert_wazny_do,
+        ubezpieczony_id=ubezpieczony_id,
+    )
+
+
+def zestawienie_ift1r(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, kontekst: Kontekst
+) -> tuple[str, ...]:
+    """Wiersze zestawienia IFT-1R i IFT-2R do przepisania oraz pytanie o wypłaty bez rezydencji. Czysty odczyt.
+    `kontekst` dostaje od wątku bazy każde polecenie, także odczyt."""
+    return uslugi_ift.linie_zestawienia(uslugi_ift.zestawienie(cfg, conn, rok))
 
 
 # --- Estoński CIT (ryczałt od dochodów spółek) ---

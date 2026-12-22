@@ -1625,10 +1625,14 @@ def rozstrzygnij_odbiorce_urzedu_skarbowego(
 
 
 def podatek_ryczaltu_zlecen_po_miesiacu(conn: sqlite3.Connection) -> dict[str, Decimal]:
-    """Zryczałtowany podatek 12 % z zleceń i dzieł za każdy miesiąc wypłaty ('RRRR-MM'), tylko
-    miesiące z dodatnim podatkiem. To suma podatku pobranego na listach (`place.lista`), czyli ta sama
-    kwota co wiersz 6 PIT-8AR, płatność i zaległość: nie 12 % od sumy przychodu zaokrąglone raz."""
-    return place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
+    """Zryczałtowany podatek z list płac za każdy miesiąc wypłaty ('RRRR-MM'), tylko miesiące z dodatnim
+    podatkiem: 12 % z zleceń i dzieł (wiersz 6 PIT-8AR) i 20 % nierezydentów (wiersz 1). To suma podatku
+    pobranego na listach (`place.lista`), czyli ta sama kwota co PIT-8AR, płatność i zaległość: nie stawka
+    od sumy przychodu zaokrąglona raz. Oba wpłaca się do 20. dnia następnego miesiąca (art. 42 ust. 1)."""
+    sumy = place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
+    for okres, kwota in place_lista.podatek_nierezydentow_po_miesiacu_wyplaty(conn).items():
+        sumy[okres] = sumy.get(okres, Decimal("0")) + kwota
+    return sumy
 
 
 def uwaga_nadplaty_pit4_przy_pit8ar(conn: sqlite3.Connection, okres: str) -> str:

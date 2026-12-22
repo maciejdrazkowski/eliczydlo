@@ -28,6 +28,8 @@ from eliczydlo.uslugi.place import (
     PODPOWIEDZ_ZRODLA_STOPY,
     StopaWypadkowa,
     UmowaPlacowa,
+    WplataPfron,
+    ZestawienieZfss,
     inne_zrodla_umowy,
     opcje_kup,
     opis_wymiaru,
@@ -76,6 +78,8 @@ _ZWOLNIENIE_ART21 = (
     ("rodzina_153", "pkt 153: rodzina 4+"),
     ("emeryt_154", "pkt 154: praca po wieku emerytalnym"),
 )
+_STOPIEN_ZNACZNIKA = (("lekki", "lekki"), ("umiarkowany", "umiarkowany"), ("znaczny", "znaczny"))
+_TAK_NIE = (("tak", "tak"), ("nie", "nie"))
 _STOPIEN_NIEPELNOSPRAWNOSCI = (
     ("0", "0 — bez orzeczenia"),
     ("1", "1 — lekki"),
@@ -334,6 +338,12 @@ def kartoteka_placowa(request: Request, skoryguj: str = "", skoryguj_stope: str 
             "token_stopa": operacje.nowy_token(),
             "token_status_osoby": operacje.nowy_token(),
             "token_dane_osoby": operacje.nowy_token(),
+            "token_znacznik": operacje.nowy_token(),
+            "token_zfss": operacje.nowy_token(),
+            "token_zestawienie_pfron": operacje.nowy_token(),
+            "token_zestawienie_zfss": operacje.nowy_token(),
+            "opcje_stopien_znacznika": _STOPIEN_ZNACZNIKA,
+            "opcje_tak_nie": _TAK_NIE,
             "token_zwolnienie": operacje.nowy_token(),
             "token_fep": operacje.nowy_token(),
             "token_fep_zakoncz": operacje.nowy_token(),
@@ -812,6 +822,154 @@ def zapisz_dane_osoby_strona(
         EKRAN,
         operacja="dane_osoby_zgloszenia_zapisz",
         tytul="Dane osoby do zgłoszenia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+def _opis_pfron_strona(wplata: WplataPfron) -> str:
+    """Zestawienie wpłaty PFRON jako tekst na stronie: liczy usługa, tu tylko podpisy liczb."""
+    if not wplata.obowiazek:
+        return f"Brak obowiązku wpłaty: {wplata.powod_braku}."
+    return (
+        f"Wpłata za {wplata.okres}: {wplata.kwota} zł. "
+        f"Etaty zatrudnienia {wplata.etaty_zatrudnienia}, wyłączone {wplata.wylaczone_etaty} "
+        f"(z nich z orzeczeniem {wplata.wylaczone_z_orzeczeniem}), osób niepełnosprawnych "
+        f"{wplata.etaty_niepelnosprawnych}, brakujące do 6 % {wplata.brakujace_etaty}."
+    )
+
+
+def _opis_zfss_strona(zestawienie: ZestawienieZfss) -> str:
+    odpis = zestawienie.odpis
+    if odpis.kwota == 0:
+        return f"Brak odpisu: {odpis.powod_braku}."
+    return (
+        f"Odpis za {zestawienie.rok}: {odpis.kwota} zł. "
+        f"Do 31 maja {odpis.pierwsza_rata} zł, do 30 września {odpis.druga_rata} zł."
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/znacznik")
+def zapisz_znacznik_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    pesel: str = Form(""),
+    stopien: str = Form(""),
+    od: str = Form(""),
+    do_dnia: str = Form("", alias="do"),
+    podstawa: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"PESEL": pesel, "stopień": stopien, "od kiedy": od, "podstawa": podstawa})
+        polecenia.zapisz_znacznik_niepelnosprawnosci(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: znacznik niepełnosprawności"),
+            pesel_tekst=pesel.strip(),
+            stopien_tekst=stopien.strip(),
+            od_tekst=od.strip(),
+            do_tekst=do_dnia.strip() or None,
+            podstawa=podstawa,
+        )
+        return "Zapisano znacznik niepełnosprawności."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="znacznik_zapisz",
+        tytul="Znacznik niepełnosprawności",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zfss-dobrowolny")
+def zfss_dobrowolny_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    wlaczony: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"fundusz na wniosek": wlaczony})
+        tak = wlaczony.strip() == "tak"
+        polecenia.ustaw_zfss_dobrowolny(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: ZFŚS na wniosek"),
+            wlaczony=tak,
+        )
+        return "Fundusz na wniosek pracodawcy: włączony." if tak else "Fundusz na wniosek pracodawcy: wyłączony."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zfss_dobrowolny_ustaw",
+        tytul="Fundusz socjalny na wniosek",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zestawienie-pfron")
+def zestawienie_pfron_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+    wylaczone_etaty: str = Form(""),
+    wylaczone_z_orzeczeniem: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        # Pole wyłączeń nie jest wymagane: poniżej progu brak liczby nie zmienia wyniku, a od progu
+        # usługa sama odmawia z pytaniem, więc strona nie ma tu własnego warunku.
+        uzupelnij({"miesiąc": okres})
+        wplata = polecenia.zestawienie_pfron(
+            kon.cfg,
+            kon.conn,
+            okres.strip(),
+            kontekst=kon.kontekst("strona: zestawienie PFRON"),
+            etaty_wylaczone=wylaczone_etaty,
+            etaty_wylaczone_z_orzeczeniem=wylaczone_z_orzeczeniem,
+        )
+        return _opis_pfron_strona(wplata)
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zestawienie_pfron",
+        tytul="Wpłata na PFRON",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/zestawienie-zfss")
+def zestawienie_zfss_strona(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"rok": rok})
+        if not rok.strip().isdigit():
+            raise ValueError("Rok to cztery cyfry.")
+        zestawienie = polecenia.zestawienie_zfss(
+            kon.cfg,
+            kon.conn,
+            int(rok.strip()),
+            dzisiaj=date.today(),
+            kontekst=kon.kontekst("strona: zestawienie ZFŚS"),
+        )
+        return _opis_zfss_strona(zestawienie)
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="zestawienie_zfss",
+        tytul="Odpis na ZFŚS",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

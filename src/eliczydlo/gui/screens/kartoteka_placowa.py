@@ -57,6 +57,8 @@ from eliczydlo.uslugi.place import (
     StanStopWypadkowych,
     StopaWypadkowa,
     UmowaPlacowa,
+    WplataPfron,
+    ZestawienieZfss,
     inne_zrodla_umowy,
     opcje_kup,
     opis_wymiaru,
@@ -73,6 +75,10 @@ _POL_SKORYGUJ_STOPE = "kartoteka_placowa_skoryguj_stope"
 _POL_ZAKONCZ_STOPE = "kartoteka_placowa_zakoncz_stope"
 _POL_STATUS_OSOBY = "kartoteka_placowa_status_osoby"
 _POL_DANE_OSOBY = "kartoteka_placowa_dane_osoby"
+_POL_ZNACZNIK = "kartoteka_placowa_znacznik"
+_POL_ZFSS_DOBROWOLNY = "kartoteka_placowa_zfss_dobrowolny"
+_POL_ZESTAWIENIE_PFRON = "kartoteka_placowa_zestawienie_pfron"
+_POL_ZESTAWIENIE_ZFSS = "kartoteka_placowa_zestawienie_zfss"
 _POL_ZWOLNIENIE = "kartoteka_placowa_zwolnienie_art21"
 _POL_FEP = "kartoteka_placowa_znacznik_fep"
 _POL_FEP_ZAKONCZ = "kartoteka_placowa_zakoncz_fep"
@@ -497,6 +503,181 @@ _STOPIEN_NIEPELNOSPRAWNOSCI: tuple[tuple[str, str], ...] = (
 )
 
 
+class _ZnacznikDialog(QDialog):
+    """„Znacznik niepełnosprawności”: stopień z orzeczenia, okno dat i podstawa. Bez podstawy nie zapisuje się."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Znacznik niepełnosprawności")
+        self._pesel = QLineEdit()
+        self._pesel.setPlaceholderText("PESEL osoby z umową w kartotece")
+        self._stopien = _combo((("lekki", "lekki"), ("umiarkowany", "umiarkowany"), ("znaczny", "znaczny")))
+        self._od = QLineEdit()
+        self._od.setPlaceholderText("RRRR-MM-DD")
+        self._do = QLineEdit()
+        self._do.setPlaceholderText("RRRR-MM-DD, puste = bez terminu")
+        self._podstawa = QLineEdit()
+        self._podstawa.setPlaceholderText("numer orzeczenia albo decyzji")
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("PESEL:", self._pesel)
+        uklad_formularza.addRow("Stopień:", self._stopien)
+        uklad_formularza.addRow("Od:", self._od)
+        uklad_formularza.addRow("Do:", self._do)
+        uklad_formularza.addRow("Podstawa:", self._podstawa)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        brakujace: list[str] = []
+        if not self._pesel.text().strip():
+            brakujace.append("PESEL")
+        if _wybrane(self._stopien) is None:
+            brakujace.append("stopień")
+        if not self._od.text().strip():
+            brakujace.append("od kiedy")
+        if not self._podstawa.text().strip():
+            brakujace.append("podstawa")
+        if brakujace:
+            QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
+            return
+        self.accept()
+
+    def dane(self) -> dict[str, object]:
+        return {
+            "pesel_tekst": self._pesel.text().strip(),
+            "stopien_tekst": _wybrane(self._stopien),
+            "od_tekst": self._od.text().strip(),
+            "do_tekst": self._do.text().strip() or None,
+            "podstawa": self._podstawa.text(),
+        }
+
+
+class _ZfssDialog(QDialog):
+    """ZFŚS na wniosek pracodawcy poniżej progu 50 etatów (art. 3 ust. 1 ustawy o ZFŚS)."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Fundusz socjalny na wniosek")
+        self._wlaczony = QCheckBox("Fundusz na wniosek pracodawcy (poniżej 50 etatów)")
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._wlaczony)
+        uklad.addWidget(przyciski)
+
+    def dane(self) -> dict[str, object]:
+        return {"wlaczony": self._wlaczony.isChecked()}
+
+
+class _OkresDialog(QDialog):
+    """Jedno pole na okres (RRRR-MM dla PFRON, RRRR dla ZFŚS) przed zestawieniem."""
+
+    def __init__(self, tytul: str, etykieta: str, podpowiedz: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(tytul)
+        self._pole = QLineEdit()
+        self._pole.setPlaceholderText(podpowiedz)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QFormLayout(self)
+        uklad.addRow(etykieta, self._pole)
+        uklad.addRow(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._pole.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj okres.")
+            return
+        self.accept()
+
+    def tekst(self) -> str:
+        return self._pole.text().strip()
+
+
+class _PfronZestawienieDialog(QDialog):
+    """Miesiąc i etaty osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5). Puste pole wyłączeń nie jest zerem:
+    przy stanie od progu usługa odmawia i pyta, zamiast liczyć wpłatę. Osoby z orzeczeniem wyłączone z tych
+    etatów podaje się w osobnym polu, bo wychodzą też z licznika niepełnosprawnych."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Wpłata PFRON")
+        self._okres = QLineEdit()
+        self._okres.setPlaceholderText("RRRR-MM")
+        self._wylaczone = QLineEdit()
+        self._wylaczone.setPlaceholderText("0, gdy nikogo nie wyłączono")
+        self._z_orzeczeniem = QLineEdit()
+        self._z_orzeczeniem.setPlaceholderText("0, gdy wyłączonych z orzeczeniem nie było")
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QFormLayout(self)
+        uklad.addRow("Miesiąc:", self._okres)
+        uklad.addRow("Etaty osób wyłączonych za miesiąc (art. 21 ust. 5):", self._wylaczone)
+        uklad.addRow("z tego osób z orzeczeniem na urlopie bezpłatnym:", self._z_orzeczeniem)
+        uklad.addRow(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._okres.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc.")
+            return
+        self.accept()
+
+    def okres(self) -> str:
+        return self._okres.text().strip()
+
+    def wylaczone(self) -> str:
+        return self._wylaczone.text().strip()
+
+    def z_orzeczeniem(self) -> str:
+        return self._z_orzeczeniem.text().strip()
+
+
+def _opis_pfron(wplata: WplataPfron) -> str:
+    """Zestawienie PFRON do przepisania do DEK-I-0. Tekst z wyniku usługi, bez liczenia."""
+    if not wplata.obowiazek:
+        return f"Brak obowiązku wpłaty: {wplata.powod_braku}"
+    return (
+        f"Wpłata za {wplata.okres}: {wplata.kwota} zł\n"
+        f"Etaty zatrudnienia przed wyłączeniami: {wplata.etaty_zatrudnienia}, wyłączone: {wplata.wylaczone_etaty} "
+        f"(z nich z orzeczeniem: {wplata.wylaczone_z_orzeczeniem}), niepełnosprawnych: {wplata.etaty_niepelnosprawnych}, "
+        f"brakujące do 6 %: {wplata.brakujace_etaty}\n"
+        f"Przeciętne wynagrodzenie: {wplata.przecietne_wynagrodzenie} zł"
+    )
+
+
+def _opis_zfss(zestawienie: ZestawienieZfss) -> str:
+    odpis = zestawienie.odpis
+    if odpis.kwota == 0:
+        return f"Brak odpisu: {odpis.powod_braku}"
+    return (
+        f"Odpis za {zestawienie.rok}: {odpis.kwota} zł\n"
+        f"Do 31 maja: {odpis.pierwsza_rata} zł, do 30 września: {odpis.druga_rata} zł"
+    )
+
+
 class _StatusOsobyDialog(QDialog):
     """„Status osoby” — prawo do emerytury lub renty i stopień niepełnosprawności z orzeczenia.
     Te dwa pola idą do kodu tytułu w DRA i RCA; program nie zgaduje ich z żadnego źródła."""
@@ -817,6 +998,14 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_status_osoby.clicked.connect(self._status_osoby)
         self._przycisk_dane_osoby = QPushButton("Dane do zgłoszenia ZUS…")
         self._przycisk_dane_osoby.clicked.connect(self._dane_osoby)
+        self._przycisk_znacznik = QPushButton("Znacznik niepełnosprawności…")
+        self._przycisk_znacznik.clicked.connect(self._znacznik)
+        self._przycisk_zfss = QPushButton("ZFŚS na wniosek…")
+        self._przycisk_zfss.clicked.connect(self._zfss_dobrowolny)
+        self._przycisk_zestawienie_pfron = QPushButton("Wpłata PFRON za miesiąc…")
+        self._przycisk_zestawienie_pfron.clicked.connect(self._zestawienie_pfron)
+        self._przycisk_zestawienie_zfss = QPushButton("Odpis ZFŚS za rok…")
+        self._przycisk_zestawienie_zfss.clicked.connect(self._zestawienie_zfss)
         self._przycisk_iwa = QPushButton("Potwierdź ciągłość ZUS-IWA…")
         self._przycisk_iwa.clicked.connect(self._potwierdz_iwa)
         self._przycisk_dodaj_stope = QPushButton("+ Dodaj stopę wypadkową…")
@@ -839,6 +1028,10 @@ class EkranKartotekaPlacowa(QWidget):
         pasek_umow.addWidget(self._przycisk_podstawa_etatu)
         pasek_umow.addWidget(self._przycisk_status_osoby)
         pasek_umow.addWidget(self._przycisk_dane_osoby)
+        pasek_umow.addWidget(self._przycisk_znacznik)
+        pasek_umow.addWidget(self._przycisk_zfss)
+        pasek_umow.addWidget(self._przycisk_zestawienie_pfron)
+        pasek_umow.addWidget(self._przycisk_zestawienie_zfss)
         pasek_umow.addWidget(self._przycisk_iwa)
         pasek_umow.addStretch()
 
@@ -903,6 +1096,10 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_DANE_OSOBY,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
+            _POL_ZNACZNIK,
+            _POL_ZFSS_DOBROWOLNY,
+            _POL_ZESTAWIENIE_PFRON,
+            _POL_ZESTAWIENIE_ZFSS,
             _POL_PODSTAWA_ETATU,
             _POL_PODSTAWY,
             _POL_FEP,
@@ -944,6 +1141,16 @@ class EkranKartotekaPlacowa(QWidget):
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_ZESTAWIENIE_PFRON:
+            assert isinstance(wynik, WplataPfron), "zestawienie PFRON zwraca WplataPfron"
+            QMessageBox.information(self, "Wpłata na PFRON", _opis_pfron(wynik))
+            self._ustaw_zajety(False)
+            return
+        if id_polecenia == _POL_ZESTAWIENIE_ZFSS:
+            assert isinstance(wynik, ZestawienieZfss), "zestawienie ZFSS zwraca ZestawienieZfss"
+            QMessageBox.information(self, "Odpis na ZFŚS", _opis_zfss(wynik))
+            self._ustaw_zajety(False)
             return
         if id_polecenia == _POL_PODSTAWY:
             self._pokaz_podstawy(wynik)  # type: ignore[arg-type]
@@ -1098,6 +1305,10 @@ class EkranKartotekaPlacowa(QWidget):
         self._przycisk_dodaj_stope.setEnabled(not zajety)
         self._przycisk_status_osoby.setEnabled(not zajety)
         self._przycisk_dane_osoby.setEnabled(not zajety)
+        self._przycisk_znacznik.setEnabled(not zajety)
+        self._przycisk_zfss.setEnabled(not zajety)
+        self._przycisk_zestawienie_pfron.setEnabled(not zajety)
+        self._przycisk_zestawienie_zfss.setEnabled(not zajety)
         self._przycisk_iwa.setEnabled(not zajety)
         if zajety:
             self._przycisk_zakoncz.setEnabled(False)
@@ -1263,6 +1474,64 @@ class EkranKartotekaPlacowa(QWidget):
             polecenia.zapisz_dane_zgloszenia_osoby,
             opis="Zapis danych osoby do zgłoszenia ZUA i ZZA: nazwisko rodowe, obywatelstwo, kody i adresy.",
             **dialog.dane(),
+        )
+
+    def _znacznik(self) -> None:
+        dialog = _ZnacznikDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZNACZNIK,
+            polecenia.zapisz_znacznik_niepelnosprawnosci,
+            opis="Zapis znacznika niepełnosprawności z podstawą.",
+            **dialog.dane(),
+        )
+
+    def _zfss_dobrowolny(self) -> None:
+        dialog = _ZfssDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZFSS_DOBROWOLNY,
+            polecenia.ustaw_zfss_dobrowolny,
+            opis="Wybór ZFŚS na wniosek pracodawcy.",
+            **dialog.dane(),
+        )
+
+    def _zestawienie_pfron(self) -> None:
+        dialog = _PfronZestawienieDialog(parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZESTAWIENIE_PFRON,
+            polecenia.zestawienie_pfron,
+            dialog.okres(),
+            etaty_wylaczone=dialog.wylaczone(),
+            etaty_wylaczone_z_orzeczeniem=dialog.z_orzeczeniem(),
+            opis="Zestawienie wpłaty na PFRON.",
+        )
+
+    def _zestawienie_zfss(self) -> None:
+        dialog = _OkresDialog("Odpis ZFŚS", "Rok:", "RRRR", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if not dialog.tekst().isdigit():
+            QMessageBox.warning(self, "Zły rok", "Rok to cztery cyfry, np. 2026.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZESTAWIENIE_ZFSS,
+            polecenia.zestawienie_zfss,
+            int(dialog.tekst()),
+            dzisiaj=date.today(),
+            opis="Zestawienie odpisu na ZFŚS.",
         )
 
     def _dodaj_stope(self) -> None:

@@ -97,6 +97,15 @@ REGULA_ZALICZKA_PIT: tuple[str, str] = (
     "Zaliczka PIT za poprzedni miesiąc",
 )
 
+#: (dzień miesiąca, opis): wpłata na PFRON i deklaracja DEK-I-0 za poprzedni miesiąc, art. 49 ust. 2
+#: ustawy o rehabilitacji (dzień 20 z rejestru). Art. 49 ust. 1 odsyła do ustawy o zobowiązaniach podatkowych
+#: z 1980 r., której tekstu program nie ma. Przesunięcie na dzień roboczy przyjęto tak jak przy terminach
+#: Ordynacji podatkowej (art. 12 § 5), bo ta sama reguła obowiązuje w programie dla wszystkich terminów.
+REGULA_PFRON_WPLATA: tuple[str, str] = (
+    rejestr_regul.PFRON_DZIEN_WPLATY,
+    "Wpłata na PFRON i DEK-I-0 za poprzedni miesiąc",
+)
+
 #: (dzień miesiąca, opis) — zaliczka na podatek dochodowy od osób
 #: prawnych, art. 25 ust. 1a ustawy o CIT: 20. dzień miesiąca
 #: NASTĘPUJĄCEGO po okresie rozliczeniowym.

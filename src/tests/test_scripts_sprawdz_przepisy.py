@@ -70,6 +70,8 @@ PROBKI_FRAZ = (
     ("kwoty ograniczenia rocznej podstawy wymiaru składek", "eli-search-title-kwoty-ograniczenia.json"),
     ("stawek podatku od towarów i usług", "eli-search-title-stawki-vat.json"),
     ("zwolnienia z obowiązku prowadzenia przy użyciu programów komputerowych", "eli-search-title-zwolnienia-jpk.json"),
+    ("w sprawie przeciętnego wynagrodzenia w", "eli-search-title-przecietne-kwartalne-pfron.json"),
+    ("przeciętnego wynagrodzenia miesięcznego w gospodarce narodowej", "eli-search-title-przecietne-gospodarka-narodowa.json"),
 )
 
 

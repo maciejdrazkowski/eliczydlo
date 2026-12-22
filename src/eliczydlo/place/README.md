@@ -2,7 +2,7 @@
 
 Liczy listę płac (wynagrodzenie, składki, zaliczkę PIT), PIT-11 i PIT-4R z zatwierdzonych list. Kartoteka i usługi są w `uslugi/place.py`, a ten moduł trzyma reguły i obliczenia bez zapisu do bazy.
 
-PIT-8AR w większości nie wynika z listy płac: `pit8ar.py` zapisuje i czyta wpisane przychody wierszy 14–17 w tabeli `pit8ar_przychod` (migracja 0210) i czyta zatwierdzone pozycje list, z których idzie wiersz 6 (ryczałt zlecenia). Predykat ryczałtu jest w `obliczenia.czy_ryczalt_zlecenia`, a `kartoteka.pozycja_idzie_ryczaltem` podaje go z progiem i z warunkiem „nie pracownik płatnika”. Ten sam wynik daje liczenie listy, wiersz 6 PIT-8AR i PIT-11, które pomija pozycje ryczałtowe. Podatek wiersza 6 to suma zaliczek pobranych na zatwierdzonych listach (`lista.podatek_ryczaltu_po_miesiacu_wyplaty`), nie 12 % od sumy przychodu. Podatek wierszy 14–17 liczy `podatki/pit8ar.py`, a usługa `uslugi/place.py` łączy jedno z drugim.
+PIT-8AR w większości nie wynika z listy płac: `pit8ar.py` zapisuje i czyta wpisane przychody wierszy 14–17 w tabeli `pit8ar_przychod` (migracja 0210) i czyta zatwierdzone pozycje list, z których idą wiersz 1 (ryczałt 20 % nierezydenta, pozycje z podstawą `ryczalt_20`) i wiersz 6 (ryczałt zlecenia). Wiersz 1 nie przyjmuje wpisu ręcznego. Predykat ryczałtu jest w `obliczenia.czy_ryczalt_zlecenia`, a `kartoteka.pozycja_idzie_ryczaltem` podaje go z progiem i z warunkiem „nie pracownik płatnika”. Ten sam wynik daje liczenie listy, wiersz 6 PIT-8AR i PIT-11, które pomija pozycje ryczałtowe. Podatek wiersza 6 to suma zaliczek pobranych na zatwierdzonych listach (`lista.podatek_ryczaltu_po_miesiacu_wyplaty`), nie 12 % od sumy przychodu. Podatek wierszy 14–17 liczy `podatki/pit8ar.py`, a usługa `uslugi/place.py` łączy jedno z drugim.
 
 ## Pracownicze plany kapitałowe (PPK)
 
@@ -26,3 +26,7 @@ PIT-8AR w większości nie wynika z listy płac: `pit8ar.py` zapisuje i czyta wp
 - Składka FEP (`obliczenia.wylicz`, `fep_aktywny`) to 1,5 % podstawy E/R po limicie z rejestru `FEP_STAWKA`, koszt płatnika. Znacznik osoby (`place.fep`, tabela `ubezpieczony_fep`) wskazuje, od którego dnia składka się zaczyna; liczy się za cały miesiąc, w którym dzień przypada.
 
 Czego moduł nie robi: nie sprawdza obowiązku zawarcia umowy o zarządzanie PPK (art. 7 ust. 1) ani umowy o prowadzenie PPK (art. 8 ust. 1, 10 dni roboczych), nie stosuje wyłączenia dla mikroprzedsiębiorcy (art. 13 ust. 1 pkt 1) i nie przekazuje wpłat instytucji finansowej.
+
+## Wpłaty płatnika: PFRON, ZFŚS
+
+`pfron.py` liczy wpłatę na PFRON za miesiąc (art. 21 ust. 1 i 2 ustawy o rehabilitacji): 40,65 % przeciętnego wynagrodzenia kwartalnego razy brakujące etaty do wskaźnika 6 %, od 25 etatów. `zfss.py` liczy odpis na ZFŚS za rok (art. 3, 5 i 6 ustawy o ZFŚS): obowiązek od 50 etatów na 1 stycznia albo fundusz na wniosek, odpis 37,5 % wyższej z podstaw z art. 5 ust. 2 razy przeciętne etaty, raty 75 % do 31 maja i reszta do 30 września. Moduł nie czyta bazy: etaty i wpisy kartoteki podaje `uslugi/place.py`, a wartości z `podatki/rejestr_regul.py`. Brak wartości kwartalnej albo rocznej w rejestrze to odmowa z komunikatem, nie zero.

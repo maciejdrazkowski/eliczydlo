@@ -35,6 +35,7 @@ from eliczydlo.podatki import pit4r, rejestr_regul
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
 from eliczydlo.uslugi import skrzynka
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
@@ -124,7 +125,15 @@ def _lista(cfg, conn, kontekst, *, miesiac: str, data_wyplaty: str, numer: str) 
     )
 
 
-def _rok_2026(tmp_path, conn, kontekst, *, z_zleceniem: bool, forma: str = "sp_zoo") -> Konfiguracja:
+def _rok_2026(
+    tmp_path,
+    conn,
+    kontekst,
+    *,
+    z_zleceniem: bool,
+    forma: str = "sp_zoo",
+    kraj_zleceniobiorcy: str | None = None,
+) -> Konfiguracja:
     """Lista za październik (wypłata 10.11.2026) i za listopad (wypłata 10.12.2026).
 
     Pracownik 6000 zł z PIT-2 w obu listach: zaliczka 291 zł. Zleceniobiorca 3000 zł
@@ -146,6 +155,18 @@ def _rok_2026(tmp_path, conn, kontekst, *, z_zleceniem: bool, forma: str = "sp_z
         umowa_zlecenia = _umowa(
             cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", pit2=False
         )
+        if kraj_zleceniobiorcy is not None:
+            # Rezydencja przed pozycją: zaliczka liczy się w dniu dodania pozycji, więc tak jak w programie.
+            osoba = conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_zlecenia,)).fetchone()
+            uslugi_rezydencja.ustaw(
+                cfg,
+                conn,
+                kontekst=kontekst,
+                odbiorca="Anna Testowa",
+                osoba="fizyczna",
+                kraj=kraj_zleceniobiorcy,
+                ubezpieczony_id=int(osoba[0]),
+            )
         uslugi_place.dodaj_pozycje_listy_plac(
             cfg, conn, kontekst=kontekst, lista_id=lista_xii, umowa_id=umowa_zlecenia, brutto_tekst="3000,00", godziny_tekst="90"
         )
@@ -185,6 +206,24 @@ def test_dwa_miesiace_pracownika_daja_582_w_wierszu_stosunku_pracy(tmp_path, con
     # Styczeń bez listy: zero w wierszu 12 (wymagane przez schemat każdego miesiąca).
     assert pola["P_146"] == "0"
     assert pola["P_158"] == "2"
+
+
+def test_zlecenie_nierezydenta_nie_idzie_do_pit4r(tmp_path, conn, kontekst):
+    # Zleceniobiorca z DE: 3000 zł idzie ryczałtem 20 % bez KUP i bez składek, czyli 3000 × 20 % = 600 zł
+    # (art. 29 ust. 1 pkt 1 PIT). Ten podatek wykazuje IFT, a nie PIT-4R (art. 38 ust. 1 i art. 42 ust. 1 ustawy o PIT).
+    # W PIT-4R za XII zostaje tylko zaliczka pracownika: 291 zł (jak w teście bez zlecenia), a wiersz 3 to 0.
+    cfg = _rok_2026(tmp_path, conn, kontekst, z_zleceniem=True, kraj_zleceniobiorcy="DE")
+    zaliczka, podstawa = conn.execute(
+        "SELECT p.zaliczka, p.podstawa_zaliczki FROM pozycja_listy_plac p "
+        "JOIN umowa_placowa u ON u.id = p.umowa_placowa_id WHERE u.rodzaj = 'umowa_zlecenia'"
+    ).fetchone()
+    assert (str(zaliczka), podstawa) == ("600", "ryczalt_20")
+
+    xml, _wydruk = uslugi_place.zbuduj_pit4r(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
+    pola = _pola(xml)
+    assert pola["P_57"] == "0"
+    assert pola["P_81"] == "291"
+    assert pola["P_157"] == "290" and pola["P_182"] == "291.00"
 
 
 def test_zleceniobiorca_w_grudniu_dodaje_sie_do_sumy_wierszy(tmp_path, conn, kontekst):

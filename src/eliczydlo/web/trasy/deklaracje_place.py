@@ -56,6 +56,15 @@ def _data_albo_brak(tekst: str, nazwa: str) -> date | None:
         raise ValueError(f"Pole „{nazwa}”: podaj datę RRRR-MM-DD, np. 2027-07-15.") from e
 
 
+def _numer_albo_brak(tekst: str, nazwa: str) -> int | None:
+    """Numer osoby z kartoteki albo brak (pusty tekst); tekst, który nie jest liczbą, to odmowa z nazwą pola."""
+    if not tekst.strip():
+        return None
+    if not tekst.strip().isdigit():
+        raise ValueError(f"Pole „{nazwa}”: podaj numer osoby z kartoteki, np. 3.")
+    return int(tekst.strip())
+
+
 def _data_wymagana(tekst: str, nazwa: str) -> date:
     data = _data_albo_brak(tekst, nazwa)
     if data is None:
@@ -95,6 +104,14 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
                 kon.cfg, kon.conn, kontekst=kon.kontekst("PIT-11: stan roku"), rok=int(rok)
             )
             if rok_ok
+            else ()
+        )
+        spolka = prowadzi_ksiegi_handlowe(kon.cfg)
+        ift_linie = (
+            polecenia.zestawienie_ift1r(
+                kon.cfg, kon.conn, rok=int(rok), kontekst=kon.kontekst("strona: zestawienie IFT")
+            )
+            if rok_ok and spolka
             else ()
         )
         wiersze_pit11 = [
@@ -154,8 +171,10 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_wniosek": operacje.nowy_token(),
             "token_dywidenda": operacje.nowy_token(),
             "token_odsetki": operacje.nowy_token(),
+            "token_rezydencja": operacje.nowy_token(),
             "token_pozyczka": operacje.nowy_token(),
-            "spolka": prowadzi_ksiegi_handlowe(kon.cfg),
+            "spolka": spolka,
+            "ift_linie": ift_linie,
             "opisy_podzialow": opisy_podzialow,
             "limit_pliku": f"{polecenia.LIMIT_PLIKU_ZEZNANIA // 1024} KiB",
         },
@@ -585,6 +604,43 @@ def zapisz_pozyczke_wspolnika(
     )
 
 
+@router.post(f"{EKRAN.sciezka}/rezydencja/zapisz")
+def zapisz_rezydencje_odbiorcy(
+    request: Request,
+    token_operacji: str = Form(""),
+    odbiorca: str = Form(""),
+    osoba: str = Form(""),
+    kraj: str = Form(""),
+    cert_data: str = Form(""),
+    cert_wazny_do: str = Form(""),
+    ubezpieczony: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"odbiorca": odbiorca, "kraj": kraj})
+        wynik = polecenia.zapisz_rezydencje_odbiorcy(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: rezydencja odbiorcy"),
+            odbiorca=odbiorca,
+            osoba=osoba,
+            kraj=kraj,
+            cert_data=_data_albo_brak(cert_data, "certyfikat: data wystawienia"),
+            cert_wazny_do=_data_albo_brak(cert_wazny_do, "certyfikat: ważny do"),
+            ubezpieczony_id=_numer_albo_brak(ubezpieczony, "osoba z kartoteki"),
+        )
+        return f"Zapisano rezydencję odbiorcy {wynik.odbiorca}: osoba {wynik.osoba}, kraj {wynik.kraj}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_rezydencja_odbiorcy",
+        tytul="Rezydencja odbiorcy",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
 @router.post(f"{EKRAN.sciezka}/odsetki/zapisz")
 def zapisz_odsetki_wspolnika(
     request: Request,
@@ -607,6 +663,7 @@ def zapisz_odsetki_wspolnika(
         return (
             f"Zapisano odsetki od pożyczki wspólnika: podatek {stawka} % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
+            + "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         )
 
     return uruchom(

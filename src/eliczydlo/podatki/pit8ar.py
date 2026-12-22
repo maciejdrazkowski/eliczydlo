@@ -45,11 +45,14 @@ PRZESTRZEN_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/De
 #: Wzór 14 (wyróżnik CRD 13525) stosuje się do dochodów od 1 stycznia 2024 r.; schemat nie przyjmie starszego roku.
 ROK_PIERWSZY = 2024
 MIESIECY = 12
+#: Wiersz 1 wzoru: należności osób bez miejsca zamieszkania w RP z art. 29 ustawy (ryczałt 20 %, pola P_10–P_21,
+#: sekcja 1 XSD). Kwotę daje zatwierdzona lista płac z zaliczką ryczałtu, a nie ręczny wpis.
+WIERSZ_NIEREZYDENTA = 1
 #: Wiersz ryczałtu 12 % od należności z umów zlecenia i o dzieło (art. 30 ust. 1 pkt 5a ustawy o PIT).
 #: Jego kwota idzie z zatwierdzonych list płac, a nie z ręcznego wpisu.
 WIERSZ_ZLECEN = 6
-#: Obsługiwane wiersze wzoru: 6 (art. 30 ust. 1 pkt 5a) i 14–17 (art. 30a ust. 1 pkt 1–4 ustawy o PIT).
-WIERSZE = (6, 14, 15, 16, 17)
+#: Obsługiwane wiersze wzoru: 1 (art. 29), 6 (art. 30 ust. 1 pkt 5a) i 14–17 (art. 30a ust. 1 pkt 1–4 ustawy o PIT).
+WIERSZE = (1, 6, 14, 15, 16, 17)
 #: Wiersze z odsetek i dyskonta (art. 30a ust. 1 pkt 1–3): podatek w groszach. Pozostałe wiersze w złotych.
 WIERSZE_GROSZOWE = (14, 15, 16)
 #: Wiersz odsetek od pożyczek wspólnika (pkt 1) i wiersz dywidend oraz zaliczek (pkt 4). Kwoty biorą się
@@ -171,7 +174,7 @@ def wiersze_formularza(podatki: Mapping[int, Sequence[int]], wynagrodzenia: Sequ
     """Pola `P_n` z wartościami tekstowymi dla 12 miesięcy.
 
     `podatki[wiersz][m]`: podatek wiersza za miesiąc m w groszach. `wynagrodzenia[m]`: wynagrodzenie
-    płatnika za miesiąc w pełnych złotych. Wiersz 36 to suma wierszy 6 i 14–17, wiersz 38 to wiersz 36
+    płatnika za miesiąc w pełnych złotych. Wiersz 36 to suma wierszy 1, 6 i 14–17, wiersz 38 to wiersz 36
     minus wynagrodzenie, a część E (podatek do wpłaty) równa się wierszowi 38."""
     _sprawdz(podatki, wynagrodzenia)
     pola: dict[int, str] = {}
@@ -316,6 +319,7 @@ __all__ = [
     "PLIK_XSD",
     "WIERSZ_ODSETEK",
     "WIERSZ_DYWIDEND",
+    "WIERSZ_NIEREZYDENTA",
     "WIERSZ_ZLECEN",
     "WIERSZE",
     "WIERSZE_GROSZOWE",
