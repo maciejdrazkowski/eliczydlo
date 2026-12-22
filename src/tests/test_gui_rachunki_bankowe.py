@@ -482,6 +482,33 @@ def test_dodaj_rachunek_z_ekranu_mutuje_i_odswieza(qtbot, watek_gotowy, pomost_z
     assert wiersze[0].domyslny is True
     conn.close()
 
+def test_dodaj_rachunek_z_prawdziwego_dialogu_zapisuje_pola_formularza(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """R073#5: podmieniony jest tylko `exec` (bez pętli okna), a pola wpisuje prawdziwy `_DodajRachunekDialog`.
+    Gettery nie są podmieniane, więc baza pokazuje, że nazwa, IBAN, bank, waluta EUR i domyślność trafiają
+    do zapisu z właściwych pól. Waluta EUR różni się od domyślnej PLN, więc złe przekazanie waluty wyjdzie."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = _zbuduj_ekran(qtbot, pomost_zadan, cfg, watek)
+
+    def wypelnij_i_zaakceptuj(self):
+        self._nazwa.setText("Testowa Firma")
+        self._iban.setText(IBAN_DRUGI)
+        self._bank.setText("Bank Zagraniczny")
+        self._waluta.setText("EUR")
+        self._domyslny.setChecked(True)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_DodajRachunekDialog, "exec", wypelnij_i_zaakceptuj)
+    ekran._dodaj_rachunek()
+    qtbot.waitUntil(lambda: ekran._tabela.rowCount() == 1, timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    wiersz = conn.execute(
+        "SELECT wlasciciel_nazwa, iban, nazwa_banku, waluta, domyslny FROM rachunek_bankowy"
+    ).fetchone()
+    conn.close()
+    assert tuple(wiersz) == ("Testowa Firma", IBAN_DRUGI, "Bank Zagraniczny", "EUR", 1)
+
+
 # --- ekran: przełączenie podmiotu (— pułapka "potwierdzony brak") ---
 
 def test_podmiot_zmieniony_czysci_tabele_i_werdykt_natychmiast(qtbot, watek_gotowy, pomost_zadan):
