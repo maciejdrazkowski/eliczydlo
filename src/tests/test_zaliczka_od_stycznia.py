@@ -400,7 +400,9 @@ def test_a3_wydruk_stycznia_nie_ma_zaleglosci_z_poprzedniego_roku_ma_zdanie_odsy
     # składki za 2027-01 to dochód 2026-12: 10000 - 0 = 10000.
     assert "Przychód narastająco (2027-01 – 2027-01) | 3000" in tresc
     assert "| Dochód za 2026-12 (podstawa naliczenia) | 10000" in tresc
-    assert "**Zaliczka do zapłaty za 2027-01** | **600 zł**" in tresc
+    # Art. 44 ust. 15: 600 zł nie przekracza 1000 zł, więc za styczeń nie podlega wpłacie. Ta kwota
+    # wejdzie we wpłatę, gdy narastająco przekroczy próg. Przed poprawką wydruk pokazywał 600 zł.
+    assert "**Zaliczka do zapłaty za 2027-01** | **0 zł**" in tresc
 
 
 def test_a3_rozliczenie_zaleglosci_zglasza_grudzien_2026_w_lutym(
@@ -432,12 +434,12 @@ def test_a3_wydruk_lutego_liczy_zaleglosc_ze_stycznia_bez_grudnia_i_ma_zdanie(
     )
 
     # Ręcznie: zaliczka za 2027-01 = round((3000 - 0) * 0,20) = 600,
-    # niewpłacona; składka za 2027-01 = 4,9% z grudniowego dochodu
+    # niewpłacona, ale 600 zł nie przekracza 1000 zł, więc zaległością nie jest (art. 44 ust. 15); składka za 2027-01 = 4,9% z grudniowego dochodu
     # (10000 - 0) = 10000 * 0,049 = 490,00, niewpłacona. Niewpłaconych pozycji
     # z grudnia 2026 (zaliczka 1900, składka 432,54) nie ma w sumach.
-    assert w.zaleglosc_zaliczek == Decimal("600")
+    assert w.zaleglosc_zaliczek == Decimal("0")
     assert w.zaleglosc_skladki_zdrowotnej == Decimal("490.00")
-    assert "| Zaliczki PIT-36L za okresy wymagalne | **600 zł** |" in tresc
+    assert "Zaliczki PIT-36L za okresy wymagalne" not in tresc
     assert ZDANIE_O_LATACH in tresc
     # Zdanie o latach wcześniejszych stoi tuż przed sekcją zaległości.
     assert tresc.index(ZDANIE_O_LATACH) < tresc.index("## Zaległości")

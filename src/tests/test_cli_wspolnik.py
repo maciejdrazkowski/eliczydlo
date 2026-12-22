@@ -88,7 +88,8 @@ def test_wpis_wspolnika_i_zua_przez_cli(repo, monkeypatch, capsys):
     assert [tuple(w) for w in wiersze] == [("2027-03-01", None)]
     assert len(_dziennik(repo, "okres_wspolnika_zapisany")) == 1
 
-    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli(PESEL_WLASCICIELA)) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_WLASCICIELA + "\n"))
+    assert _uruchom(repo, "place", "osoba", "dane", *argumenty_cli()) == 0
     capsys.readouterr()
 
     # Zbieg z JDG bez wybranego tytułu składek: ZUA odmawia z poleceniem i pliku nie zapisuje.

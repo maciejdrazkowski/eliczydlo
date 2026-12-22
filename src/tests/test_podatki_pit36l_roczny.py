@@ -16,8 +16,9 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import pit36l_roczny, pit37, profil as podatki_profil, stawki, wplaty
+from eliczydlo.podatki import deklaracja, pit36l_roczny, pit37, profil as podatki_profil, stawki, wplaty
 from tests.conftest import zasiej_zbieg_tytulow
+from tests.test_podatki_pit36_roczny import _wynagrodzenie_w_naturze_wpis
 
 
 @pytest.fixture
@@ -476,6 +477,35 @@ def test_bez_profilu_odmawia_kodem_brak_profilu(conn: sqlite3.Connection):
         pit36l_roczny.wylicz(conn, rok)
 
     assert blad.value.kod == "podatki.brak_profilu"
+
+
+def test_wynagrodzenie_w_naturze_zdejmuje_koszt_w_zaliczce_podstawie_skladki_i_zeznaniu(conn: sqlite3.Connection):
+    """Liniowiec, styczeń: przychód 50 000 zł, wynagrodzenie 4 826 zł w całości w naturze (kol. 14 i 16).
+    Koszt do dochodu 0 + 0 + 4 826 − 4 826 = 0 (objaśnienie 22 pkt 2 lit. b DU/2025/1299), więc dochód
+    stycznia 50 000 zł, podstawa składki za luty 50 000 zł, zaliczka za styczeń 19 % × 50 000 = 9 500 zł.
+    Zeznanie: koszty roczne 0, dochód roczny 50 000 zł. Przed poprawką koszt miesiąca liczył naturę
+    (4 826 zł): dochód 45 174 zł, zaliczka 19 % × 45 174 = 8 583,06, czyli 8 583 zł, a zeznanie kończyło się
+    AssertionError „Rozjazd kosztów”."""
+    rok = 2026
+    _profil_liniowy(conn, obowiazuje_od=date(rok, 1, 1))
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=rok, data_spisu=date(rok, 1, 1), wartosc=Decimal("0"))
+    _zaksieguj_przychod(conn, f"{rok}-01", "50000.00", 1)
+    _wynagrodzenie_w_naturze_wpis(conn, rok, f"{rok}-01", "4826.00")
+
+    assert deklaracja.dochod_podstawy_skladki(conn, f"{rok}-01") == Decimal("50000")
+    wynik = deklaracja.wylicz_narastajaco(
+        conn, f"{rok}-01", f"{rok}-01", rok=rok, od_dzialalnosci=date(2020, 1, 1)
+    )
+    assert wynik.zaliczka_biezaca == Decimal("9500")
+
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"{rok}-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=rok, data_spisu=date(rok, 12, 31), wartosc=Decimal("0"))
+
+    dane = pit36l_roczny.wylicz(conn, rok)
+
+    assert dane.koszty_roczne == Decimal("0")
+    assert dane.dochod_roczny == Decimal("50000.00")
 
 
 def test_wydruk_nadplaty_pokazuje_zwrot_z_reczna_kwota(conn: sqlite3.Connection):

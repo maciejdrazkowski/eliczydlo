@@ -55,6 +55,7 @@ def test_nabycie_wnt_z_wiersza_polecen_zapisuje_wiersz_i_pokazuje_kwoty(repo, ca
         "--kwota", "1000",
         "--stawka", "23",
         "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
         "--kurs", "4,30",
         "--tabela", "173/A/NBP/2026",
     ]
@@ -88,6 +89,7 @@ def test_nabycie_wnt_bez_numeru_vat_ue_odmawia_bez_zapisu(repo, capsys):
         "--kwota", "1000",
         "--stawka", "23",
         "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
         "--kurs", "3,70",
         "--tabela", "173/A/NBP/2026",
     ]
@@ -109,6 +111,7 @@ def test_nabycie_import_z_wiersza_polecen_idzie_do_k25_k26(repo, capsys):
         "--kwota", "7400",
         "--stawka", "23",
         "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
     ]
     assert _uruchom(repo, *argv) == 0
     # Podstawa 7400,00 zł z dokumentu celnego; 23 % = 1702,00 zł.
@@ -148,10 +151,11 @@ def test_nabycie_odliczenie_uzupelnia_prawo_wiersza(repo, capsys):
         "--kwota", "7400",
         "--stawka", "23",
         "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
     ]
     assert _uruchom(repo, *argv_zapis) == 0
     capsys.readouterr()
-    assert _uruchom(repo, "rejestr-vat", "nabycie-odliczenie", "--id", "1", "--odliczenie", "brak") == 0
+    assert _uruchom(repo, "rejestr-vat", "nabycie-odliczenie", "--id", "1", "--odliczenie", "brak", "--srodek-trwaly", "nie") == 0
     assert "Prawo do odliczenia zapisane dla nabycia id=1: brak." in capsys.readouterr().out
     conn = db.polacz(repo / "dane" / "k.db")
     try:

@@ -67,13 +67,19 @@ class WynikNabycia:
     netto_pln: Decimal
     podatek_pln: Decimal
     vat_do_odliczenia_pln: Decimal | None
+    srodek_trwaly: bool | None = None
+
+    @property
+    def kolumna_vat(self) -> str:
+        """K_41 dla środka trwałego, K_43 dla pozostałych (tak jak w `_zapisz`)."""
+        return "K_41" if self.srodek_trwaly else "K_43"
 
     @property
     def opis_odliczenia(self) -> str:
-        """Zdanie o VAT wchodzącym do K_43 po zapisie. Ten sam tekst w wierszu poleceń, oknie i na stronie."""
+        """Zdanie o VAT wchodzącym do K_43 (albo K_41) po zapisie. Ten sam tekst w wierszu poleceń, oknie i na stronie."""
         if self.vat_do_odliczenia_pln is None:
-            return "bez prawa do odliczenia, K_43 pusty"
-        return f"do odliczenia {self.vat_do_odliczenia_pln} zł (K_43)"
+            return f"bez prawa do odliczenia, {self.kolumna_vat} pusty"
+        return f"do odliczenia {self.vat_do_odliczenia_pln} zł ({self.kolumna_vat})"
 
 
 @dataclass(frozen=True)
@@ -94,10 +100,16 @@ class WierszNabycia:
     prawo_do_odliczenia: str | None
     #: VAT wchodzący do K_43; None przy prawie 'brak'.
     vat_do_odliczenia_pln: Decimal | None
+    #: None dla wiersza sprzed wyboru (migracja 0321); JPK za jego okres odmawia.
+    srodek_trwaly: bool | None
 
 
 def _zaokr(kwota: Decimal) -> Decimal:
     return kwota.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _bool_na_kolumne(wartosc: bool | None) -> int | None:
+    return None if wartosc is None else int(wartosc)
 
 
 #: Prawo do odliczenia VAT z nabycia (art. 86 i 90 ustawy o VAT). Wybiera je człowiek przy zapisie;
@@ -249,9 +261,10 @@ def _zapisz(
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
     koryguje_id: int | None = None,
+    srodek_trwaly: bool | None,
 ) -> WynikNabycia:
     """Wiersz nabycia. Z `koryguje_id` to korekta: kwota dodatnia to wielkość zmniejszenia, wiersz niesie
-    kwoty ujemne tej samej stawki i prawa co nabycie pierwotne."""
+    kwoty ujemne tej samej stawki, prawa i znacznika środka trwałego co nabycie pierwotne."""
     nazwa = (nazwa_kontrahenta or "").strip()
     if not nazwa:
         raise NieprawidloweDaneError("Podaj nazwę kontrahenta.", kod="rejestr_vat.nabycie_dane")
@@ -291,8 +304,9 @@ def _zapisz(
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod,
                     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
                     netto_pln, stawka_vat, podatek_pln,
-                    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, koryguje_id
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly,
+                    koryguje_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa, dowod_n,
@@ -301,6 +315,7 @@ def _zapisz(
                     str(netto), stawka_vat, str(podatek),
                     prawo_do_odliczenia, str(proporcja) if proporcja is not None else None,
                     str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
+                    _bool_na_kolumne(srodek_trwaly),
                     koryguje_id,
                 ),
             )
@@ -323,6 +338,7 @@ def _zapisz(
                 "stawka_vat": stawka_vat,
                 "prawo_do_odliczenia": prawo_do_odliczenia,
                 "vat_do_odliczenia_pln": str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
+                "srodek_trwaly": srodek_trwaly,
             },
         )
     return WynikNabycia(
@@ -331,6 +347,7 @@ def _zapisz(
         netto_pln=netto,
         podatek_pln=podatek,
         vat_do_odliczenia_pln=vat_do_odliczenia,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -359,6 +376,7 @@ def zapisz_wnt(
     proporcja: Decimal | None = None,
     kurs: Decimal | None = None,
     tabela_nbp: str | None = None,
+    srodek_trwaly: bool | None = None,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
@@ -396,6 +414,7 @@ def zapisz_wnt(
         tabela_nbp=tabela_nbp,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -409,6 +428,7 @@ def zapisz_import(
     stawka_vat: str,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None = None,
+    srodek_trwaly: bool | None = None,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
@@ -432,6 +452,7 @@ def zapisz_import(
         tabela_nbp=None,
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -451,12 +472,14 @@ def ustaw_odliczenie(
     nabycie_id: int,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
+    srodek_trwaly: bool | None = None,
 ) -> None:
     """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)
-    albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian."""
+    albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian. `srodek_trwaly` None zostawia
+    zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43."""
     with transakcja(conn):
         wiersz = conn.execute(
-            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln "
+            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly "
             "FROM rejestr_vat_nabycie_towarow WHERE id = ?",
             (nabycie_id,),
         ).fetchone()
@@ -465,11 +488,13 @@ def ustaw_odliczenie(
         vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, Decimal(wiersz[0]))
         nowa_proporcja = str(proporcja) if proporcja is not None else None
         nowy_vat = str(vat_do_odliczenia) if vat_do_odliczenia is not None else None
+        przed_srodek = None if wiersz[4] is None else bool(wiersz[4])
+        nowy_srodek = przed_srodek if srodek_trwaly is None else srodek_trwaly
         conn.execute(
             "UPDATE rejestr_vat_nabycie_towarow "
-            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ? "
+            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ? "
             "WHERE id = ?",
-            (prawo_do_odliczenia, nowa_proporcja, nowy_vat, nabycie_id),
+            (prawo_do_odliczenia, nowa_proporcja, nowy_vat, _bool_na_kolumne(nowy_srodek), nabycie_id),
         )
         core_dziennik.zapisz(
             conn,
@@ -480,8 +505,10 @@ def ustaw_odliczenie(
                 "prawo_do_odliczenia": wiersz[1],
                 "proporcja_odliczenia": wiersz[2],
                 "vat_do_odliczenia_pln": wiersz[3],
+                "srodek_trwaly": przed_srodek,
             },
             dane_po={
+                "srodek_trwaly": nowy_srodek,
                 "prawo_do_odliczenia": prawo_do_odliczenia,
                 "proporcja_odliczenia": nowa_proporcja,
                 "vat_do_odliczenia_pln": nowy_vat,
@@ -496,7 +523,7 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia,
     brak prawa blokuje JPK, nie VAT-UE, więc odmowę podejmuje `jpk.dane`."""
     wiersze = conn.execute(
         "SELECT id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod, "
-        "data_wystawienia, netto_pln, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln "
+        "data_wystawienia, netto_pln, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln, srodek_trwaly "
         "FROM rejestr_vat_nabycie_towarow WHERE okres = ? ORDER BY id",
         (okres,),
     ).fetchall()
@@ -514,18 +541,23 @@ def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia,
             podatek_pln=Decimal(w[9]),
             prawo_do_odliczenia=w[10],
             vat_do_odliczenia_pln=Decimal(w[11]) if w[11] is not None else None,
+            srodek_trwaly=None if w[12] is None else bool(w[12]),
         )
         for w in wiersze
     )
 
 
-def zgrupuj_dokumenty(wiersze: tuple[WierszNabycia, ...]) -> tuple[WierszNabycia, ...]:
+def zgrupuj_dokumenty(
+    wiersze: tuple[WierszNabycia, ...], *, wedlug_srodka_trwalego: bool = False
+) -> tuple[WierszNabycia, ...]:
     """Jeden wiersz na dokument dla JPK i sum: stawki tego samego dowodu (osobne wiersze z migracji 0341)
     lączą się w jeden wiersz z sumami kwot. Pierwszy wiersz grupy niesie kontrahenta i daty. Korekta ma
-    swój dowód, więc zostaje osobnym wierszem z kwotami ujemnymi."""
-    grupy: dict[tuple[str, str, str], list[WierszNabycia]] = {}
+    swój dowód, więc zostaje osobnym wierszem z kwotami ujemnymi. `wedlug_srodka_trwalego` (ewidencja zakupu)
+    nie łączy wierszy o różnym znaczniku środka trwałego, bo jedne idą do K_40/K_41, a drugie do K_42/K_43."""
+    grupy: dict[tuple[str, str, str, bool | None], list[WierszNabycia]] = {}
     for w in wiersze:
-        grupy.setdefault((w.rodzaj, w.nr_kontrahenta, w.dowod), []).append(w)
+        srodek = w.srodek_trwaly if wedlug_srodka_trwalego else None
+        grupy.setdefault((w.rodzaj, w.nr_kontrahenta, w.dowod, srodek), []).append(w)
     wynik: list[WierszNabycia] = []
     for grupa in grupy.values():
         pierwszy = grupa[0]
@@ -700,6 +732,7 @@ def zapisz_korekte(
                 else None
             ),
             koryguje_id=nabycie_id,
+            srodek_trwaly=None if pierwotne["srodek_trwaly"] is None else bool(pierwotne["srodek_trwaly"]),
         )
 
 
