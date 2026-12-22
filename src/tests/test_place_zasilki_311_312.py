@@ -958,10 +958,12 @@ def test_314_grudzien_31_dni_zapisuje_sie_art_7_ustawy_wypadkowej(tmp_path, conn
     assert conn.execute("SELECT liczba_dni, kwota FROM nieobecnosc_zus_rsa").fetchone() == (31, "4458.32")
 
 
-def test_311_wyrownanie_po_pierwszym_roku_zycia_osobno_nie_w_kwocie_miesiecznej(tmp_path, conn, kontekst):
-    # Poród 20.10.2025: pierwszy rok życia kończy się 20.10.2026. Listopad 2026, 30 dni, art. 30a: 81,5 % z podstawy
-    # 4314,50 to 4314,50 × 30 × 0,815 / 30 = 3516,3175 → 3516,32. Wyrównanie do 100 % (art. 31 ust. 4) to 18,5 %:
-    # 4314,50 × 0,185 = 798,1825 → 798,18, zapisane w osobnej kolumnie, nie w kwocie.
+def test_311_wyrownanie_z_wnioskiem_idzie_na_liste_miesiaca_wniosku_nie_w_kwocie(tmp_path, conn, kontekst):
+    # Poród 20.11.2025: pierwszy rok życia kończy się 20.11.2026. Zasiłek 311 art. 30a za 11.2026 (pierwszy rok, 30 dni,
+    # podstawa 4314,50 z 12 list przed listopadem): 4314,50 × 30 × 0,815 / 30 = 3516,3175 → 3516,32, bez wyrównania.
+    # Wniosek wpisany z zasiłkiem za 12.2026 (po pierwszym roku, 30 dni): wyrównanie do 100 % to 18,5 %:
+    # 4314,50 × 30 × 0,185 / 30 = 798,1825 → 798,18. Zapisane na zasiłku listopadowym, z miesiącem listy grudniowej.
+    # Lista grudnia: 3516,32 (zasiłek grudnia) + 798,18 = 4314,50 = 100 % podstawy za 30 dni.
     cfg = _cfg(tmp_path)
     umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
     uslugi_place.dodaj_nieobecnosc_zus_rsa(
@@ -974,15 +976,312 @@ def test_311_wyrownanie_po_pierwszym_roku_zycia_osobno_nie_w_kwocie_miesiecznej(
             wariant_wniosku="art_30a",
             okres_od_tekst="2026-11-01",
             okres_do_tekst="2026-11-30",
-            data_porodu_tekst="2025-10-20",
-            wniosek_30a_data_tekst="2025-10-25",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "5000.00")])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            miesiac_naleznosci="2026-12",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
             wyrownanie_do_100=True,
         ),
     )
-    assert conn.execute("SELECT kwota, wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa").fetchone() == (
-        "3516.32",
-        "798.18",
+    assert conn.execute(
+        "SELECT miesiac_naleznosci, kwota, wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci "
+        "FROM nieobecnosc_zus_rsa ORDER BY id"
+    ).fetchall() == [
+        ("2026-11", "3516.32", "798.18", "2026-12"),
+        ("2026-12", "3516.32", None, None),
+    ]
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    zasilek_grudnia = conn.execute(
+        "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.miesiac_naleznosci = '2026-12' AND p.umowa_placowa_id = ?",
+        (umowy[0],),
+    ).fetchone()[0]
+    assert Decimal(zasilek_grudnia) == Decimal("4314.50")
+
+
+def test_wyrownanie_w_miesiacu_wyplaty_dra_odmawia_bez_pliku_zrodlo_nie_podaje_okresu(tmp_path, conn, kontekst):
+    # Ten sam scenariusz co wyżej: wyrównanie 798,18 (4314,50 × 30 × 0,185 / 30) idzie na listę grudnia 2026, wypłata
+    # 10.01.2027. Źródła (DU/2026/518, zał. 24 cz. XI) podają kod 315 wyrównania, ale nie podają okresu ani liczby dni
+    # tego wiersza w RSA. Program nie zgaduje: DRA za 2027-01 odmawia, a pliku nie ma na dysku.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
     )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "5000.00")])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            miesiac_naleznosci="2026-12",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+            wyrownanie_do_100=True,
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
+    assert blad.value.kod == "zus.wyrownanie_rsa"
+    assert "798.18" in str(blad.value)
+    assert "315" in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
+
+
+def test_wniosek_bez_zasilku_311_w_miesiacu_idzie_na_liste_miesiaca_wniosku(tmp_path, conn, kontekst):
+    # Ten sam poród (20.11.2025) i zasiłek listopada 311 art. 30a co wyżej, ale w grudniu 2026 nie ma nowego zasiłku:
+    # wniosek składa się sam (`zloz_wniosek_wyrownania_macierzynskiego`). Wyrównanie 18,5 % z 4314,50 za 30 dni:
+    # 4314,50 × 30 × 0,185 / 30 = 798,1825 → 798,18, na liście grudnia 2026 (zasiłek płatnika w tej liście i suma
+    # zasiłku macierzyńskiego, z której liczy się PIT). Drugi wniosek za ten poród odmawia.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "5000.00")])
+    uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowy[0],
+        miesiac_naleznosci="2026-12",
+        data_porodu_tekst="2025-11-20",
+    )
+    assert conn.execute(
+        "SELECT umowa_placowa_id, data_porodu, miesiac_naleznosci, zasilek_id FROM wniosek_wyrownania_macierzynskiego"
+    ).fetchall() == [(umowy[0], "2025-11-20", "2026-12", None)]
+    assert conn.execute(
+        "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
+    ).fetchall() == [("798.18", "2026-12")]
+    assert uslugi_place._zasilek_macierzynski_umowy(conn, umowy[0], "2026-12") == Decimal("798.18")
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    zasilek_listy = conn.execute(
+        "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.miesiac_naleznosci = '2026-12' AND p.umowa_placowa_id = ?",
+        (umowy[0],),
+    ).fetchone()[0]
+    assert Decimal(zasilek_listy) == Decimal("798.18")
+    with pytest.raises(NieprawidloweDaneError, match="już złożony"):
+        uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            umowa_id=umowy[0],
+            miesiac_naleznosci="2026-12",
+            data_porodu_tekst="2025-11-20",
+        )
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 1
+
+
+def _wpis_z_wnioskiem_na_grudzien(cfg, conn, kontekst, umowa_id: int) -> None:
+    # 311 art. 30a za listopad 2026 (poród 20.11.2025, zatwierdzona lista listopada), potem 311 za grudzień z wnioskiem:
+    # wyrównanie 798,18 (4314,50 × 30 × 0,185 / 30) idzie na listę grudnia 2026 i jest na wpisie grudnia.
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_id,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowa_id, "5000.00")])
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowa_id,
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            miesiac_naleznosci="2026-12",
+            okres_od_tekst="2026-12-01",
+            okres_do_tekst="2026-12-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+            wyrownanie_do_100=True,
+        ),
+    )
+
+
+def test_usuniecie_wpisu_z_wnioskiem_cofa_wyrownanie(tmp_path, conn, kontekst):
+    # Wpis grudnia z wnioskiem znika razem z wnioskiem; wyrównanie 798,18 schodzi z zasiłku listopada (zostaje NULL)
+    # i nie ma go w sumie za grudzień. Lista grudnia nie istnieje, więc nic nie blokuje.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _wpis_z_wnioskiem_na_grudzien(cfg, conn, kontekst, umowy[0])
+    id_grudnia = conn.execute("SELECT id FROM nieobecnosc_zus_rsa WHERE miesiac_naleznosci = '2026-12'").fetchone()[0]
+    uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=id_grudnia)
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 0
+    assert conn.execute(
+        "SELECT wyrownanie_macierzynskiego, wyrownanie_miesiac_naleznosci FROM nieobecnosc_zus_rsa"
+    ).fetchall() == [(None, None)]
+    assert uslugi_place._zasilek_macierzynski_umowy(conn, umowy[0], "2026-12") == Decimal("0")
+
+
+def test_wyrownanie_na_zatwierdzonej_liscie_nie_znika_gdy_usuwa_sie_wpis_z_wnioskiem(tmp_path, conn, kontekst):
+    # Lista grudnia zatwierdzona z pozycją umowy: wyrównanie 798,18 jest w tej pozycji (3516,32 + 798,18 = 4314,50).
+    # Usunięcie wpisu z wnioskiem odmawia: wpis, wniosek i kwota zostają bez zmian.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    _wpis_z_wnioskiem_na_grudzien(cfg, conn, kontekst, umowy[0])
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    id_grudnia = conn.execute("SELECT id FROM nieobecnosc_zus_rsa WHERE miesiac_naleznosci = '2026-12'").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError, match="na liście") as blad:
+        uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=id_grudnia)
+    assert blad.value.kod == "place.zasilek"
+    assert conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT wyrownanie_macierzynskiego FROM nieobecnosc_zus_rsa WHERE miesiac_naleznosci = '2026-11'"
+    ).fetchone() == ("798.18",)
+    zasilek_listy = conn.execute(
+        "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.miesiac_naleznosci = '2026-12' AND p.umowa_placowa_id = ?",
+        (umowy[0],),
+    ).fetchone()[0]
+    assert Decimal(zasilek_listy) == Decimal("4314.50")
+
+
+def test_319_w_pierwszym_roku_po_wniosku_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    # Poród 1.12.2025: pierwszy rok życia kończy się 1.12.2026. Zasiłek 311 art. 30a za listopad 2026 i wniosek na
+    # grudzień (już po pierwszym roku). Potem 319 za październik 2026, czyli w pierwszym roku: odmowa, bez wiersza.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-12-01",
+            wniosek_30a_data_tekst="2025-12-05",
+        ),
+    )
+    uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowy[0],
+        miesiac_naleznosci="2026-12",
+        data_porodu_tekst="2025-12-01",
+    )
+    przed = conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0]
+    with pytest.raises(NieprawidloweDaneError, match="Wniosek o wyrównanie") as blad:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                umowy[0],
+                kod_swiadczenia="319",
+                wariant_wniosku="art_30a",
+                miesiac_naleznosci="2026-10",
+                okres_od_tekst="2026-10-01",
+                okres_do_tekst="2026-10-31",
+                data_porodu_tekst="2025-12-01",
+                wniosek_30a_data_tekst="2025-12-05",
+                dni_czesci_drugiego_rodzica_tekst="0",
+                wymiar_pracy_tekst="1",
+                nie_wykorzystano_urlopu_rodzicielskiego=False,
+            ),
+        )
+    assert blad.value.kod == "place.nieobecnosci"
+    assert conn.execute("SELECT COUNT(*) FROM nieobecnosc_zus_rsa").fetchone()[0] == przed
+
+
+def test_wyrownanie_798_18_ta_sama_kwota_w_liscie_pit_i_odmowie_rsa_dra(tmp_path, conn, kontekst):
+    # Ręcznie: podstawa 4314,50 (12 zatwierdzonych list), 30 dni, 18,5 %: 4314,50 × 30 × 0,185 / 30 = 798,1825 → 798,18.
+    # Ta sama kwota musi wyjść z listy grudnia (zasiłek płatnika), z PIT (zasiłek macierzyński umowy za grudzień)
+    # i w odmowie DRA za 2027-01 (wypłata grudnia): RSA nie ma wiersza dla wyrównania, więc DRA nie powstaje.
+    cfg = _cfg(tmp_path)
+    umowy = _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        **_zasilek(
+            umowy[0],
+            kod_swiadczenia="311",
+            wariant_wniosku="art_30a",
+            okres_od_tekst="2026-11-01",
+            okres_do_tekst="2026-11-30",
+            data_porodu_tekst="2025-11-20",
+            wniosek_30a_data_tekst="2025-11-25",
+        ),
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-11", [(umowy[0], "5000.00")])
+    uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowy[0],
+        miesiac_naleznosci="2026-12",
+        data_porodu_tekst="2025-11-20",
+    )
+    _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
+    zasilek_listy = conn.execute(
+        "SELECT p.zasilek_platnika FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
+        "WHERE l.miesiac_naleznosci = '2026-12' AND p.umowa_placowa_id = ?",
+        (umowy[0],),
+    ).fetchone()[0]
+    assert Decimal(zasilek_listy) == Decimal("798.18")
+    assert uslugi_place._zasilek_macierzynski_umowy(conn, umowy[0], "2026-12") == Decimal("798.18")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
+    assert blad.value.kod == "zus.wyrownanie_rsa"
+    assert "798.18" in str(blad.value)
+    assert not uslugi_zus.sciezka_pliku_platnika(cfg, "2027-01").exists()
 
 
 def test_311_wyrownanie_przed_pierwszym_rokiem_zycia_odmawia_bez_wiersza(tmp_path, conn, kontekst):
