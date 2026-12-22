@@ -72,7 +72,8 @@ _INDEKS_RODZAJ, _INDEKS_SHA, _INDEKS_ZLOZONO = range(3)
 #: Dymek pola daty zapłaty: od niej zależy okres odliczenia przy metodzie kasowej (art. 86 ust. 10e).
 _DYMEK_ZAPLATY = (
     "Przy metodzie kasowej VAT program odlicza, gdy zapłata jest w kwartale obowiązku albo wcześniej "
-    "(art. 86 ust. 10e). Puste pole to brak daty zapłaty."
+    "(art. 86 ust. 10e). Podaj dzień, w którym zapłacono całość; zapłatę w częściach rozlicz poza programem. "
+    "Puste pole to brak daty zapłaty."
 )
 
 
@@ -285,7 +286,7 @@ class EkranVatUe(QWidget):
                 ("Netto w walucie faktury", "kwota"),
                 ("Kurs NBP (poza PLN)", "kurs"),
                 ("Numer tabeli NBP", "tabela"),
-                ("Data zapłaty (przy metodzie kasowej)", "data_zaplaty"),
+                ("Data zapłaty całości (metoda kasowa)", "data_zaplaty"),
             ),
             stawka=True,
             odliczenie=True,
@@ -305,7 +306,7 @@ class EkranVatUe(QWidget):
                 ("Nazwa dostawcy spoza UE", "dostawca"),
                 ("Data dopuszczenia (RRRR-MM-DD)", "data_dopuszczenia"),
                 ("Podstawa w złotych z dokumentu celnego", "kwota"),
-                ("Data zapłaty (przy metodzie kasowej)", "data_zaplaty"),
+                ("Data zapłaty całości (metoda kasowa)", "data_zaplaty"),
             ),
             stawka=True,
             odliczenie=True,
@@ -354,7 +355,7 @@ class EkranVatUe(QWidget):
         self._karta_stawka.dodaj(self._stawka_krajowa.widget)
 
         self._odliczenie_nabycia = _formularz(
-            (("Id nabycia z komunikatu odmowy JPK", "nabycie"), ("Data zapłaty (przy metodzie kasowej)", "data_zaplaty")),
+            (("Id nabycia z komunikatu odmowy JPK", "nabycie"), ("Data zapłaty całości (metoda kasowa)", "data_zaplaty")),
             odliczenie=True,
             srodek=True,
         )

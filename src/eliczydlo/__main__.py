@@ -25334,7 +25334,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nabycie_wnt_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
     nabycie_wnt_parser.add_argument(
         "--data-zaplaty", default=None, metavar="RRRR-MM-DD",
-        help="data zapłaty faktury. Przy metodzie kasowej zakup z prawem do odliczenia wolno wpisać tylko, gdy zapłata "
+        help="data zapłaty całej faktury (zapłatę w częściach rozlicz poza programem). "
+        "Przy metodzie kasowej zakup z prawem do odliczenia wolno wpisać tylko, gdy zapłata "
         "przypada w kwartale dnia obowiązku albo wcześniej (art. 86 ust. 10e ustawy o VAT). Bez daty odmowa; zapłatę "
         "można podać też przy nabycie-odliczenie, gdy zmiana zwiększa odliczenie",
     )
@@ -25365,7 +25366,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     nabycie_import_parser.add_argument(
         "--data-zaplaty", default=None, metavar="RRRR-MM-DD",
-        help="data zapłaty towaru. Przy metodzie kasowej import z prawem do odliczenia wolno wpisać tylko, gdy zapłata "
+        help="data zapłaty całości za towar (zapłatę w częściach rozlicz poza programem). "
+        "Przy metodzie kasowej import z prawem do odliczenia wolno wpisać tylko, gdy zapłata "
         "przypada w kwartale dnia obowiązku albo wcześniej (art. 86 ust. 10e ustawy o VAT). Bez daty odmowa; zapłatę "
         "można podać też przy nabycie-odliczenie, gdy zmiana zwiększa odliczenie",
     )
@@ -25395,7 +25397,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     nabycie_odliczenie_parser.add_argument(
         "--data-zaplaty", default=None, metavar="RRRR-MM-DD",
-        help="data zapłaty nabycia, gdy nie podano przy zapisie (metoda kasowa, art. 86 ust. 10e ustawy o VAT); zapisuje "
+        help="data zapłaty całego nabycia, gdy nie podano przy zapisie (metoda kasowa, art. 86 ust. 10e ustawy o VAT); zapisuje "
         "się na wszystkich wierszach dokumentu. Bez niej zostaje data z zapisu; zmiana zmniejszająca odliczenie przechodzi bez daty",
     )
     nabycie_usun_parser = rejestr_vat_sub.add_parser(

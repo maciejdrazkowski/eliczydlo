@@ -53,6 +53,7 @@ from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.rejestr_vat import import_uslug
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.zlozenia.model import WARUNEK_JPK_V7K
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
@@ -434,44 +435,62 @@ def ostrzezenie_kasowe_bez_zaplaty(conn: sqlite3.Connection, okres: str) -> str:
     zostają w rejestrze. Plik za kwartał nie jest odrzucany ani przeliczany: ostrzeżenie podaje numery dokumentów,
     żeby człowiek je sprawdził przed złożeniem. Zakupy z VAT RR (kraj PL, bez dnia obowiązku) są poza tą regułą."""
     pierwszy, ostatni = podatki_postepowania.okres_kwartalu(okres)
-    numery: list[str] = []
-    for numer, dzien, zaplata, prawo in conn.execute(
-        "SELECT f.numer_faktury, f.data_obowiazku, f.data_zaplaty, z.prawo_do_odliczenia "
+    # Osobno zakupy bez daty i zapłacone za późno: brak daty (każde nabycie sprzed migracji 0486) nie znaczy, że zapłaty
+    # nie było. Klucz dokumentu trzyma jedną pozycję, bo faktura z dwiema stawkami ma dwa wiersze.
+    nieznane: dict[tuple[object, ...], str] = {}
+    pozniejsze: dict[tuple[object, ...], str] = {}
+
+    def dopisz(klucz: tuple[object, ...], opis: str, prawo: rv.PrawoDoOdliczenia, dzien: str, zaplata: str | None) -> None:
+        data_zaplaty = None if zaplata is None else date.fromisoformat(zaplata)
+        if import_uslug.kasowy_bez_zaplaty(
+            conn, prawo=prawo, dzien_obowiazku=date.fromisoformat(dzien), data_zaplaty=data_zaplaty
+        ):
+            (nieznane if data_zaplaty is None else pozniejsze).setdefault(klucz, opis)
+
+    for faktura_id, numer, nazwa, dzien, zaplata, prawo in conn.execute(
+        "SELECT f.id, f.numer_faktury, f.sprzedawca_nazwa, f.data_obowiazku, f.data_zaplaty, z.prawo_do_odliczenia "
         "FROM rejestr_vat_zakup z JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id "
         "WHERE z.okres BETWEEN ? AND ? AND z.anulowany_powod IS NULL AND z.prawo_do_odliczenia IS NOT NULL "
         "AND z.prawo_do_odliczenia <> 'brak' AND f.zrodlo = 'poza_ksef' AND f.kraj_dostawcy <> 'PL' "
         "AND f.data_obowiazku IS NOT NULL ORDER BY z.id",
         (pierwszy, ostatni),
     ).fetchall():
-        if import_uslug.kasowy_bez_zaplaty(
-            conn,
-            prawo=prawo,
-            dzien_obowiazku=date.fromisoformat(dzien),
-            data_zaplaty=None if zaplata is None else date.fromisoformat(zaplata),
-        ):
-            numery.append(numer)
+        dopisz(("faktura", faktura_id), f"{numer} od {nazwa}", prawo, dzien, zaplata)
     # Nabycie WNT i importu towarów ma datę zapłaty na wierszu pierwotnym, tę samą regułę kwartału co zakup. Korekta nie
     # dokłada odliczenia, więc liczy się tylko wiersz pierwotny.
-    for dowod, dzien, zaplata, prawo in conn.execute(
-        "SELECT n.dowod, n.data_obowiazku, n.data_zaplaty, n.prawo_do_odliczenia FROM rejestr_vat_nabycie_towarow n "
+    nabycie_bez_daty = False
+    for nabycie_id, rodzaj, kontrahent, nazwa, dowod, dzien, zaplata, prawo in conn.execute(
+        "SELECT n.id, n.rodzaj, n.nr_kontrahenta, n.nazwa_kontrahenta, n.dowod, n.data_obowiazku, n.data_zaplaty, "
+        "n.prawo_do_odliczenia FROM rejestr_vat_nabycie_towarow n "
         "WHERE n.okres BETWEEN ? AND ? AND n.koryguje_id IS NULL AND n.wycofane_dnia IS NULL "
         "AND n.prawo_do_odliczenia IS NOT NULL AND n.prawo_do_odliczenia <> 'brak' ORDER BY n.id",
         (pierwszy, ostatni),
     ).fetchall():
-        if import_uslug.kasowy_bez_zaplaty(
-            conn,
-            prawo=prawo,
-            dzien_obowiazku=date.fromisoformat(dzien),
-            data_zaplaty=None if zaplata is None else date.fromisoformat(zaplata),
-        ):
-            numery.append(f"{dowod} (nabycie)")
-    if not numery:
+        klucz = (rodzaj, kontrahent, dowod)
+        dopisz(klucz, f"{dowod} (nabycie) od {nazwa}, id {nabycie_id}", prawo, dzien, zaplata)
+        nabycie_bez_daty = nabycie_bez_daty or klucz in nieznane
+    if not nieznane and not pozniejsze:
         return ""
-    return (
-        f"UWAGA: w kwartale {pierwszy} do {ostatni} zakupy z prawem do odliczenia odliczone przed zapłatą na metodzie "
-        f"kasowej (art. 86 ust. 10e ustawy o VAT): {', '.join(numery)}. Program ich nie zmienia i nie przelicza; "
-        "sprawdź je przed złożeniem pliku, a korektę rozlicz poza programem."
+    czesci = [
+        f"UWAGA: metoda kasowa w kwartale {pierwszy} do {ostatni}. VAT odlicza się najwcześniej w rozliczeniu za okres "
+        "zapłaty (art. 86 ust. 10e ustawy o VAT)."
+    ]
+    if nieznane:
+        czesci.append(
+            f"Program nie zna daty zapłaty: {'; '.join(nieznane.values())}. Jeśli całość zapłacono w tym kwartale albo "
+            "wcześniej, odliczenie jest prawidłowe."
+        )
+    if nabycie_bez_daty:
+        czesci.append(
+            "Datę nabycia dopiszesz poleceniem rejestr-vat nabycie-odliczenie z tym samym prawem i --data-zaplaty "
+            "RRRR-MM-DD albo w oknie i na stronie."
+        )
+    if pozniejsze:
+        czesci.append(f"Zapłacone w późniejszym kwartale: {'; '.join(pozniejsze.values())}.")
+    czesci.append(
+        "Program ich nie zmienia i nie przelicza: odliczenie przed zapłatą skoryguj poza programem, zanim złożysz plik."
     )
+    return " ".join(czesci)
 
 
 def ostrzezenie_zmiany_po_deklaracji(
