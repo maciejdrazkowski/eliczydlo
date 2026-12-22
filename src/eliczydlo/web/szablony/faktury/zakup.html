@@ -17,7 +17,7 @@
   <p>Import usług od zagranicznego usługodawcy (dostawa towaru bez siedziby w Polsce, z odwrotnym obciążeniem, idzie tym samym formularzem po zaznaczeniu art. 17): koszt w KPiR w złotych po kursie NBP, podatek należny i naliczony po stawce podstawowej z rejestru reguł (na dzień obowiązku) w rejestrze VAT i JPK_V7M. Dzień obowiązku podatkowego to wcześniejsza z dat wykonania usługi i zapłaty: od niego zależy miesiąc JPK i kurs VAT, a kurs kosztu PIT bierze się z dnia przed wystawieniem. Żadne pole nie ma wartości domyślnej poza kolumną kosztu.</p>
   <form method="post" action="/faktury-zakup/zagraniczna" hx-post="/faktury-zakup/zagraniczna" hx-target="#wynik-zagraniczna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-zagraniczna" name="token_operacji" value="{{ token_zagraniczna }}">
+    <input type="hidden" name="token_operacji" value="{{ token_zagraniczna }}">
     <input type="hidden" name="token_kurs_nbp" value="{{ token_kurs_nbp }}">
     <label for="z_numer">Numer faktury</label>
     <input type="text" id="z_numer" name="numer_faktury" required>
@@ -27,12 +27,13 @@
     <input type="text" id="z_kraj" name="kraj_dostawcy" required>
     <label for="z_nr_vat">Numer VAT usługodawcy</label>
     <input type="text" id="z_nr_vat" name="nr_vat_dostawcy" placeholder="np. IE1234567T" required>
-    <label for="z_adres">Adres usługodawcy (K_5B w JPK_PKPiR; bez niego JPK odmówi wiersza)</label>
+    <label for="z_adres">Adres usługodawcy (K_5B w JPK_PKPiR; przy imporcie usług bez niego JPK odmówi wiersza, przy art. 17 idzie do faktury)</label>
     <input type="text" id="z_adres" name="adres_dostawcy" placeholder="ulica, kod i miejscowość">
     <label for="z_wystawienia">Data wystawienia</label>
     <input type="date" id="z_wystawienia" name="data_wystawienia" required>
-    <label for="z_zaplaty">Data zapłaty (przy dostawie towaru art. 17 puste, gdy jeszcze nie zapłacono)</label>
+    <label for="z_zaplaty">Data zapłaty</label>
     <input type="date" id="z_zaplaty" name="data_zaplaty">
+    <label><input type="checkbox" name="niezaplacona" value="tak"> Faktura jeszcze niezapłacona (obowiązek VAT przypada z wykonaniem usługi)</label>
     <label for="z_wykonania">Data wykonania usługi</label>
     <input type="date" id="z_wykonania" name="data_wykonania" required>
     <label for="z_waluta">Waluta</label>
@@ -63,7 +64,7 @@
     <label><input type="checkbox" name="potwierdzam_art_28b" value="tak"> Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi</label>
     <label><input type="checkbox" name="oswiadczenie_art17" value="tak"> Dostawca ma oświadczenie: bez siedziby w Polsce (albo stałe miejsce nie uczestniczy, art. 17 ust. 1a), bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest gazem, energią ani bonem (wymagane przy art. 17)</label>
     <label><input type="checkbox" name="zaplata_calosc" value="tak"> Zapłacono całą fakturę przed dniem dostawy (art. 19a ust. 8); bez tego program nie przyjmie daty zapłaty przed dostawą</label>
-    <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
+    <label for="z_zwolniona">Usługa zwolniona u usługodawcy (art. 43 ust. 1, 113a albo przepisy z art. 82 ust. 3; od obowiązku z 1.01.2027 wymagane, art. 17 ust. 1k)</label>
     <select id="z_zwolniona" name="usluga_zwolniona">
       <option value="" selected>— wybierz —</option>
       <option value="tak">Tak</option>
@@ -97,7 +98,7 @@
   <p class="przytlumiony">Faktura spoza KSeF dodana przed wyborem prawa do odliczenia blokuje JPK za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-odliczenie" hx-post="/faktury-zakup/zagraniczna-odliczenie" hx-target="#wynik-odliczenie-importu">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-odliczenie-importu" name="token_operacji" value="{{ token_odliczenie_importu }}">
+    <input type="hidden" name="token_operacji" value="{{ token_odliczenie_importu }}">
     <label for="oi-faktura">Id faktury zakupu</label>
     <input type="text" id="oi-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="oi-odliczenie">Prawo do odliczenia VAT z importu</label>
@@ -113,7 +114,7 @@
     <label for="oi-rodzaj">Rodzaj zmiany (tylko gdy zmiana jest w innym miesiącu niż import)</label>
     <select id="oi-rodzaj" name="rodzaj">
       <option value="">nie dotyczy (ten sam miesiąc)</option>
-      <option value="poprawa-bledu">poprawa błędu (rejestr i KPiR w miesiącu importu)</option>
+      <option value="poprawa-bledu">poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)</option>
       <option value="zmiana-przeznaczenia">zmiana przeznaczenia (art. 91, program odmawia)</option>
     </select>
     <label for="oi-vat-zaksiegowany">VAT w koszcie KPiR, zł (puste, chyba że program o to poprosi)</label>
@@ -125,7 +126,7 @@
   <p class="przytlumiony">Faktura spoza KSeF bez adresu dostawcy (K_5B) blokuje JPK_PKPiR za swój okres. Id faktury podaje komunikat odmowy.</p>
   <form method="post" action="/faktury-zakup/zagraniczna-adres" hx-post="/faktury-zakup/zagraniczna-adres" hx-target="#wynik-adres-dostawcy">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-adres-dostawcy" name="token_operacji" value="{{ token_adres_dostawcy }}">
+    <input type="hidden" name="token_operacji" value="{{ token_adres_dostawcy }}">
     <label for="ad-faktura">Id faktury zakupu</label>
     <input type="text" id="ad-faktura" name="faktura_id" inputmode="numeric" required>
     <label for="ad-adres">Adres dostawcy (K_5B): ulica, kod i miejscowość</label>
@@ -246,7 +247,7 @@
   <p>Nieodpłatne przekazanie towaru, użycie towaru z firmy albo nieodpłatna usługa rodzą VAT należny bez faktury (art. 7 ust. 2 i art. 8 ust. 2 ustawy o VAT). Żadne pole nie ma wartości domyślnej: brak odliczenia, ewidencji albo stawki to odmowa.</p>
   <form method="post" action="/faktury-zakup/dokument-wewnetrzny" hx-post="/faktury-zakup/dokument-wewnetrzny" hx-target="#wynik-wewnetrzny">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-wewnetrzny" name="token_operacji" value="{{ token_wewnetrzny }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wewnetrzny }}">
     <label for="w_rodzaj">Rodzaj zdarzenia</label>
     <select id="w_rodzaj" name="rodzaj" required>
       <option value="" selected>— wybierz —</option>
@@ -402,7 +403,7 @@
             <summary>Zapłać fakturę {{ f.numer }}</summary>
             <form method="post" action="/faktury-zakup/rr/zaplac" hx-post="/faktury-zakup/rr/zaplac" hx-target="#wynik-rr-zaplac">
               <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" id="tok-rr-zaplac-{{ f.id }}" name="token_operacji" value="{{ f.token_zaplac }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_zaplac }}">
               <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
               <label for="zap-{{ f.id }}-dzien">Dzień zapłaty</label>
               <input type="date" id="zap-{{ f.id }}-dzien" name="data_zaplaty" required>
@@ -432,7 +433,7 @@
             <summary>Korekta faktury {{ f.numer }}</summary>
             <form method="post" action="/faktury-zakup/rr/korekta" hx-post="/faktury-zakup/rr/korekta" hx-target="#wynik-rr-korekta">
               <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" id="tok-rr-korekta-{{ f.id }}" name="token_operacji" value="{{ f.token_korekta }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_korekta }}">
               <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
               <label for="kor-{{ f.id }}-dzien">Dzień wystawienia korekty</label>
               <input type="date" id="kor-{{ f.id }}-dzien" name="data_korekty" required>
@@ -461,7 +462,7 @@
             <summary>Rozlicz korektę {{ f.numer }}</summary>
             <form method="post" action="/faktury-zakup/rr/rozlicz-korekte" hx-post="/faktury-zakup/rr/rozlicz-korekte" hx-target="#wynik-rr-rozlicz">
               <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" id="tok-rr-rozlicz-{{ f.id }}" name="token_operacji" value="{{ f.token_rozlicz }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_rozlicz }}">
               <input type="hidden" name="korekta_rr_id" value="{{ f.id }}">
               <label for="roz-{{ f.id }}-dzien">Dzień zwrotu przez rolnika albo dopłaty</label>
               <input type="date" id="roz-{{ f.id }}-dzien" name="data_przeplywu" required>
@@ -486,7 +487,7 @@
             <summary>Cofnij zapłatę faktury {{ f.numer }}</summary>
             <form method="post" action="/faktury-zakup/rr/cofnij-zaplate" hx-post="/faktury-zakup/rr/cofnij-zaplate" hx-target="#wynik-rr-cofnij-zaplate">
               <input type="hidden" name="csrf" value="{{ csrf }}">
-              <input type="hidden" id="tok-rr-cofnij-{{ f.id }}" name="token_operacji" value="{{ f.token_cofnij }}">
+              <input type="hidden" name="token_operacji" value="{{ f.token_cofnij }}">
               <input type="hidden" name="faktura_rr_id" value="{{ f.id }}">
               <p class="przytlumiony">Zapłata zniknie z faktury i rejestru VAT zakupu, a zwrot wpisany w KPiR zostanie stornowany w miesiącu wystawienia.</p>
               <button type="submit">Cofnij zapłatę</button>
@@ -510,7 +511,7 @@
   {% if rr_rolnicy %}
   <form method="post" action="/faktury-zakup/rr/wystaw" hx-post="/faktury-zakup/rr/wystaw" hx-target="#wynik-rr-wystaw">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-rr-wystaw" name="token_operacji" value="{{ token_rr_wystaw }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rr_wystaw }}">
     <label for="rr_rolnik">Rolnik (z listy)</label>
     <select id="rr_rolnik" name="rolnik_id" required>
       <option value="" selected>wybierz rolnika</option>
@@ -552,7 +553,7 @@
   <h3>Dodaj rolnika ryczałtowego</h3>
   <form method="post" action="/faktury-zakup/rr/rolnik" hx-post="/faktury-zakup/rr/rolnik" hx-target="#wynik-rr-rolnik">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-rr-rolnik" name="token_operacji" value="{{ token_rr_rolnik }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rr_rolnik }}">
     <label for="rr_r_nazwa">Imię i nazwisko albo nazwa rolnika</label>
     <input type="text" id="rr_r_nazwa" name="nazwa" required>
     <label for="rr_r_adres">Adres zamieszkania rolnika</label>
@@ -579,7 +580,7 @@
   <p class="przytlumiony">Zmienia się adres, rachunek i wskazanie w KSeF. Nazwa i PESEL albo NIP zostają. Zmiana idzie do dziennika zdarzeń.</p>
   <form method="post" action="/faktury-zakup/rr/rolnik/zmien" hx-post="/faktury-zakup/rr/rolnik/zmien" hx-target="#wynik-rr-zmien-rolnika">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" id="tok-rr-zmien-rolnika" name="token_operacji" value="{{ token_rr_zmien_rolnika }}">
+    <input type="hidden" name="token_operacji" value="{{ token_rr_zmien_rolnika }}">
     <label for="rr_z_rolnik">Rolnik (z listy)</label>
     <select id="rr_z_rolnik" name="rolnik_id" required>
       <option value="" selected>wybierz rolnika</option>

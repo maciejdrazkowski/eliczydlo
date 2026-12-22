@@ -5899,11 +5899,6 @@ def listy_ze_stanem_ksiegowania(cfg: Konfiguracja, conn: sqlite3.Connection) -> 
     return [(lista, stan_ksiegowania(cfg, conn, lista)) for lista in lista_list_plac(conn)]
 
 
-#: Wynagrodzenie pracownika jest kosztem miesiąca należności tylko przy wypłacie w terminie (art. 15 ust. 4g), a
-#: niewypłacone nie jest kosztem (art. 16 ust. 1 pkt 57, także zlecenie, dzieło i zarząd z art. 13 ustawy o PIT).
-PODSTAWA_POZNEJ_WYPLATY = "art. 15 ust. 4g i art. 16 ust. 1 pkt 57 ustawy o CIT"
-
-
 def _ujmij_pozna_wyplate(
     conn: sqlite3.Connection,
     *,
@@ -5950,7 +5945,7 @@ def _ujmij_pozna_wyplate(
             rodzaj=rodzaj,
             kwota=kwota,
             opis=f"{opis}: {tresc}",
-            podstawa_prawna=PODSTAWA_POZNEJ_WYPLATY,
+            podstawa_prawna=ksiegi_model.PODSTAWA_POZNEJ_WYPLATY,
             dekret_id=dekret_id,
             # Koszt ujęty w księgach w roku dekretu, a wypłacony w późniejszym okresie, to koszt lat ubiegłych (K_6).
             # Rok ujęcia podaje się tylko wtedy, gdy jest wcześniejszy niż początek okresu (`podatki.cit`).

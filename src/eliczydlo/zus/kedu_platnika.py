@@ -601,6 +601,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
     # (EWD 2.27, tabele 9 i 10: bloki wielokrotne; XSD t_RCA: III maxOccurs unbounded).
     # Miesiąc wakacji: osobny ZUSRCA na parę (osoba, kod tytułu), jak w przykładach 4 i 7 instrukcji wakacyjnej:
     # raport z budżetem (art. 47 ust. 2fa u.s.u.s.) i raport za siebie to osobne dokumenty; raport wakacyjny idzie pierwszy.
+    raporty: tuple[tuple[OsobaRca, ...], ...]
     if dane.osoby_budzetowe:
         raporty = tuple((osoba,) for osoba in (*dane.osoby_budzetowe, *dane.osoby))
     else:
@@ -676,7 +677,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
 
         # ZUSRCA2 (RCA cz. II) zaraz za RCA: ten sam typ co ZUSDRA2, II to dane właściciela jak w RCA. W miesiącu wakacji
         # idzie za raportem zwykłym właściciela, a nie za raportem z budżetem.
-        if dane.cz2 is not None and (
+        if dane.cz2 is not None and dane.platnik_osoba is not None and (
             not dane.osoby_budzetowe
             or (osoby_raportu[0] in dane.osoby and osoby_raportu[0].pesel == dane.platnik_osoba.pesel)
         ):

@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -138,6 +140,9 @@ class FormularzDekretu(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
+        # Przewijanie z polityką `Ignored` w pionie nie daje oknu żadnej wysokości z układu,
+        # więc bez własnego rozmiaru dekret otwierałby się zwinięty, bez nagłówka i pozycji.
+        self.resize(760, 640)
         self._naglowek = naglowek
         self._z_opisem = z_opisem_pozycji
         self._widzety: dict[str, QWidget] = {}
@@ -165,12 +170,25 @@ class FormularzDekretu(QDialog):
         przyciski.accepted.connect(self._sprobuj_zaakceptowac)
         przyciski.rejected.connect(self.reject)
 
-        uklad = QVBoxLayout(self)
-        uklad.addLayout(formularz)
-        uklad.addWidget(
+        # Nagłówek i pozycje idą w przewijanie, przyciski zostają poza nim: bilans otwarcia
+        # z kilkudziesięcioma kontami nie może wypchnąć OK i Anuluj poza ekran (768 albo 1080 px).
+        # `Ignored` w pionie każe layoutowi liczyć wysokość wg małego `minimumSizeHint`
+        # przewijania, a nie wg sumy wierszy, tak jak w `kreator_faktury`.
+        wnetrze = QWidget()
+        uklad_wnetrza = QVBoxLayout(wnetrze)
+        uklad_wnetrza.addLayout(formularz)
+        uklad_wnetrza.addWidget(
             QLabel("Pozycje: strona Wn albo Ma i kwota. Sumę Wn i Ma sprawdzi usługa przed zapisem.")
         )
-        uklad.addLayout(self._kontener_pozycji)
+        uklad_wnetrza.addLayout(self._kontener_pozycji)
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        przewijanie.setWidget(wnetrze)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(przewijanie)
         uklad.addWidget(dodaj)
         uklad.addWidget(przyciski)
         self._dodaj_pozycje()

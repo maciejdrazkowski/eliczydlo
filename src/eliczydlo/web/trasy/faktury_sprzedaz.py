@@ -271,9 +271,10 @@ def dodaj_raport_kasy(
 
         # Odmowa domeny przed zapisem zwalnia token: poprawiony formularz tym samym tokenem ma się wykonać.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "raport_kasy", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "raport_kasy", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy")
+    return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
 
 
 @router.post("/faktury-sprzedaz/raport-kasy/usun")
@@ -298,10 +299,11 @@ def usun_raport_kasy(
             return {"wynik": komunikat}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Usunięcie raportu kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy-usun"
+        request, "Usunięcie raportu kasy (RO)", wynik, stan
     )
 
 
@@ -330,10 +332,11 @@ def storno_raportu_kasy(
             return {"wynik": komunikat}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "raport_kasy_storno", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "raport_kasy_storno", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Storno raportu kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy-storno"
+        request, "Storno raportu kasy (RO)", wynik, stan
     )
 
 
@@ -361,10 +364,11 @@ def zaplata_kasowa(
             return {"wynik": "Zapisano zapłatę spoza wyciągu. Dowód: wpis w dzienniku zdarzeń."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Zapłata na metodzie kasowej", wynik, stan, odnow_token="tok-zaplata-kasowa"
+        request, "Zapłata na metodzie kasowej", wynik, stan
     )
 
 
@@ -401,10 +405,11 @@ def cofnij_zaplate_kasowa(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "sprzedaz_zaplata_kasowa_cofnij", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "sprzedaz_zaplata_kasowa_cofnij", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Cofnięcie zapłaty kasowej", wynik, stan, odnow_token=f"tok-cofnij-{rodzaj}-{nr}"
+        request, "Cofnięcie zapłaty kasowej", wynik, stan
     )
 
 
@@ -1426,6 +1431,8 @@ def _strona_szczegolow(
         "braki": bool(w.braki_ksiegowania),
         "oznaczenia_brak": w.oznaczenia_brak,
         "offline": w.status == "offline",
+        "bez_kursu": w.potrzebuje_kursu,
+        "srodowisko_offline": w.srodowisko_offline,
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
     rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
@@ -1439,6 +1446,7 @@ def _strona_szczegolow(
             "tor_ksiegi": tor_ksiegi,
             "wynik": wynik,
             "token_dokoncz": operacje.nowy_token(),
+            "token_kurs": operacje.nowy_token(),
             "token_zadekretuj": operacje.nowy_token(),
             "token_email": operacje.nowy_token(),
             "token_przypadek": operacje.nowy_token(),
@@ -1750,6 +1758,26 @@ def _oznaczenia_dokonczenia(
     return gtu_wynik, tak_nie(tp, "Nabywca jest podmiotem powiązanym (TP)")
 
 
+@router.post("/faktury-sprzedaz/{faktura_id}/kurs")
+def uzupelnij_kurs(request: Request, faktura_id: int, token_operacji: str = Form("")) -> Response:
+    """Kurs KPiR faktury sprzedaży w walucie bez kursu. Kurs z NBP idzie przez kolejkę (strona nie ma sieci),
+    a zapis robi worker tą samą funkcją co CLI `kurs uzupelnij --sprzedaz`."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "faktura_sprzedazy_kurs_uzupelnij",
+                {"faktura_id": faktura_id, "z_nbp": True},
+                kontekst=kon.kontekst(f"strona: kurs NBP faktury sprzedaży id {faktura_id}"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
 @router.post("/faktury-sprzedaz/{faktura_id}/dokoncz")
 def dokoncz_ksiegowanie(
     request: Request,
@@ -1942,9 +1970,10 @@ def dodaj_pozycje_kartoteki(
             return {"wynik": f"Zapisano pozycję kartoteki nr {numer}: {nazwa.strip()}."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, "pozycje_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "pozycje_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Pozycja kartoteki", wynik, stan_operacji, odnow_token="tok-pozycja-dodaj")
+    return odpowiedz_operacji(request, "Pozycja kartoteki", wynik, stan_operacji)
 
 
 @router.post("/faktury-sprzedaz/pozycje/{pozycja_id}/cena")
@@ -1966,10 +1995,11 @@ def ustaw_cene_pozycji_kartoteki(
             return {"wynik": f"Cena pozycji nr {pozycja.id} ({pozycja.nazwa}): {pozycja.cena_netto} netto."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, f"pozycja_cena:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"pozycja_cena:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Cena pozycji kartoteki", wynik, stan_operacji, odnow_token=f"tok-cena-{identyfikator}"
+        request, "Cena pozycji kartoteki", wynik, stan_operacji
     )
 
 
@@ -1994,10 +2024,11 @@ def zmien_stan_pozycji_kartoteki(
             return {"wynik": f"Pozycja nr {pozycja.id} ({pozycja.nazwa}) {stan}."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, f"pozycja_stan:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"pozycja_stan:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
-        request, "Stan pozycji kartoteki", wynik, stan_operacji, odnow_token=f"tok-stan-{identyfikator}"
+        request, "Stan pozycji kartoteki", wynik, stan_operacji
     )
 
 
@@ -2082,6 +2113,7 @@ def dodaj_szablon_cykliczny(
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, "szablon_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "szablon_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_operacji(request, "Szablon cykliczny", wynik, stan_operacji, odnow_token="tok-szablon-dodaj")
+    return odpowiedz_operacji(request, "Szablon cykliczny", wynik, stan_operacji)

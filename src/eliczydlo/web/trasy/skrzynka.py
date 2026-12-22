@@ -873,7 +873,12 @@ def zawieszenie_wznow(
             return {"tekst": f"Wznowiono działalność w zawieszeniu nr {numer} od {data_wznowienia.strip()}."}
 
         wynik, _stan = operacje.jednorazowo(
-            kon.ust, "skrzynka_wznow_zawieszenie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "skrzynka_wznow_zawieszenie",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _przekierowanie_albo_409(wynik)
 
