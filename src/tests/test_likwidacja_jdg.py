@@ -596,6 +596,10 @@ def test_jpk_v7m_09_2027_niesie_p33_i_przechodzi_xsd(conn: sqlite3.Connection):
         [kpir_model.PozycjaRemanentu("Towar 23", Decimal("1"), "szt", Decimal("4000"), "oba", stawka_vat="23")],
         Decimal("4000"),
     )
+    # Sierpień nie ma deklaracji w programie, więc P_39 za wrzesień wpisuje się jawnie (zero: brak nadwyżki).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2027-09", "0", kontekst=kontekst_testowy("P_39 września: zero z deklaracji poza programem")
+    )
     dane = jpk_dane.zbierz(conn, "2027-09")
 
     xml = jpk_v7m.buduj_xml(

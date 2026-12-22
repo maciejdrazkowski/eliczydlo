@@ -174,6 +174,10 @@ class PozycjaFaktury:
     #: Oznaczenie w procedurze OSS (art. 130a-130d ustawy o VAT): rodzaj sprzedaży i stawka
     #: państwa konsumenta ze źródłem. `None` dla każdej pozycji poza OSS.
     oss: OssPozycja | None = None
+    #: Rodzaj pozycji z załącznika nr 15: `True` towar, `False` usługa, `None` nie podano. Tylko dla
+    #: pozycji z załącznikiem. Bramka JPK_V7K (art. 99 ust. 3a pkt 2 ustawy o VAT) liczy próg z
+    #: samych towarów; `None` bramka traktuje zachowawczo, bo nie zgaduje rodzaju.
+    towar_zal15: bool | None = None
 
     def __post_init__(self) -> None:
         if self.stawka_vat not in STAWKI_DOPUSZCZONE:
@@ -185,6 +189,8 @@ class PozycjaFaktury:
             raise ValueError("Ilość pozycji musi być dodatnia.")
         if self.cena_netto < 0:
             raise ValueError("Cena netto nie może być ujemna.")
+        if self.towar_zal15 is not None and not self.zalacznik_15:
+            raise ValueError("Rodzaj towar/usługa podaje się tylko dla pozycji z załącznikiem nr 15.")
 
     @property
     def wartosc_netto(self) -> Decimal:
@@ -658,6 +664,54 @@ class Podmiot:
         return self.rodzaj_id != "brak_id"
 
 
+#: Rola Podmiot3 dla znacznika JST (XSD `TRolaPodmiotu3`: 8 = jednostka samorządu terytorialnego, odbiorca).
+ROLA_PODMIOT3_JST = 8
+#: Rola Podmiot3 dla znacznika GV (XSD `TRolaPodmiotu3`: 10 = członek grupy VAT, odbiorca).
+ROLA_PODMIOT3_GV = 10
+
+
+@dataclass(frozen=True)
+class PodmiotTrzeci:
+    """Podmiot3 FA(3): jednostka podrzędna JST albo członek grupy VAT, któremu udostępnia się fakturę.
+    Program wpisuje wyłącznie NIP i nazwę; adres i inne formy identyfikacji nie wchodzą do XML."""
+
+    rola: int
+    nip: str
+    nazwa: str
+
+    def __post_init__(self) -> None:
+        if self.rola not in (ROLA_PODMIOT3_JST, ROLA_PODMIOT3_GV):
+            raise ValueError(
+                f"Podmiot trzeci ma rolę {ROLA_PODMIOT3_JST} (JST) albo {ROLA_PODMIOT3_GV} (grupa VAT), "
+                f"nie {self.rola}."
+            )
+        if not re.fullmatch(r"[0-9]{10}", self.nip):
+            raise ValueError(f"NIP podmiotu trzeciego {self.nip!r} ma 10 cyfr, bez myślników i prefiksu.")
+        if not self.nazwa.strip():
+            raise ValueError("Podmiot trzeci wymaga nazwy.")
+        if len(self.nazwa) > _MAKS_NAZWA_PODMIOTU_TRZECIEGO:
+            raise ValueError(
+                f"Nazwa podmiotu trzeciego ma najwyżej {_MAKS_NAZWA_PODMIOTU_TRZECIEGO} znaków (TZnakowy512)."
+            )
+
+
+#: Długość nazwy podmiotu trzeciego w FA(3) (`TZnakowy512`).
+_MAKS_NAZWA_PODMIOTU_TRZECIEGO = 512
+
+
+def podmioty_znacznika(tak: bool | None, nip: str, nazwa: str, rola: int, opis: str) -> tuple[PodmiotTrzeci, ...]:
+    """Podmiot3 jednego znacznika (JST albo GV) z odpowiedzi „tak”/„nie”. Jedna reguła dla formularza faktury
+    i szablonu cyklicznego: `None` to brak odpowiedzi (odmowa, nie „nie”); „tak” wymaga NIP i nazwy, a „nie”
+    nie dopuszcza ich wpisania, bo dotyczą wyłącznie faktury dla tej jednostki."""
+    if tak is None:
+        raise ValueError(f"czy faktura dotyczy {opis}: podaj „tak” albo „nie”. Program tego nie zgaduje.")
+    if not tak:
+        if nip.strip() or nazwa.strip():
+            raise ValueError(f"NIP i nazwa dotyczą wyłącznie faktury dla: {opis}. Przy „nie” wyczyść te pola.")
+        return ()
+    return (PodmiotTrzeci(rola=rola, nip=nip.strip(), nazwa=nazwa.strip()),)
+
+
 @dataclass(frozen=True)
 class DaneKorekty:
     """Część FA(3) właściwa fakturze korygującej (`RodzajFaktury=KOR`):
@@ -840,6 +894,15 @@ class DaneFaktury:
     #: `STAWKI_RAPORTU_KASY` (23, 8, 5 %), w `zwolniony_113` zw. Odmowę wydaje `sprawdz_fakture_do_paragonu`
     #: przy przygotowaniu formularza, nie tutaj, bo stara faktura z bazy też ma się odtworzyć.
     faktura_do_paragonu: bool = False
+    #: Znacznik JST (`Podmiot2/JST`): `True` = faktura dotyczy jednostki podrzędnej JST, wtedy `podmiot3`
+    #: niesie tę jednostkę z rolą 8. `None` = nie odpowiedziano: `buduj_fa3` odmawia, bo wartość domyślna
+    #: byłaby wpisem do urzędu (reguła 5 AGENTS.md).
+    jst: bool | None = None
+    #: Znacznik członka grupy VAT (`Podmiot2/GV`): `True` = faktura dotyczy członka grupy VAT. Wtedy nabywcą jest
+    #: grupa VAT, a `podmiot3` niesie członka z rolą 10 (art. 8c ust. 3 ustawy o VAT). Zasada odpowiedzi jak przy `jst`.
+    gv: bool | None = None
+    #: Podmioty trzecie (`Podmiot3`) z rolą 8 albo 10, zgodne ze znacznikami (`_sprawdz_znaczniki_podmiotow`).
+    podmiot3: tuple[PodmiotTrzeci, ...] = ()
     #: Sumy zapisane w XML dokumentu wystawionego przed migracją 0433 (`faktura_sprzedazy.regula_sum = 1`). Kwoty
     #: stawek i P_15 czyta się z dokumentu, a nie liczy na nowo, bo bieżąca reguła dałaby inne kwoty (ROZ
     #: proporcją brutto, OSS bez podatku państwa w P_15). `None` dla dokumentu wystawionego bieżącą regułą.
@@ -871,6 +934,7 @@ class DaneFaktury:
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
         self._sprawdz_adnotacje()
+        self._sprawdz_znaczniki_podmiotow()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
             if self.zaliczka is not None or (self.korekta is not None and not kor_roz):
@@ -1020,6 +1084,31 @@ class DaneFaktury:
                 "towaru zwolnienie z art. 113 jest poprawne."
             )
         return tuple(ostrzezenia)
+
+    def _sprawdz_znaczniki_podmiotow(self) -> None:
+        """Znaczniki JST i GV zgodne z `Podmiot3`: „tak” wymaga podmiotu z właściwą rolą, „nie” takiego podmiotu
+        nie dopuszcza, a brak odpowiedzi (`None`) przechodzi tu, bo odmawia `buduj_fa3` przed rezerwacją numeru.
+        Podmiot z rolą bez odpowiadającego znacznika to błąd dokumentu."""
+        role = [p.rola for p in self.podmiot3]
+        if len(role) != len(set(role)):
+            raise ValueError("Ta sama rola Podmiot3 występuje dwa razy: jeden podmiot na rolę.")
+        for znacznik, rola, nazwa in ((self.jst, ROLA_PODMIOT3_JST, "JST"), (self.gv, ROLA_PODMIOT3_GV, "GV")):
+            jest_podmiot = rola in role
+            if znacznik is True and not jest_podmiot:
+                raise ValueError(
+                    f"Znacznik {nazwa} „tak” wymaga podmiotu trzeciego z rolą {rola}, żeby udostępnić fakturę. "
+                    "Podaj jego NIP i nazwę."
+                )
+            if znacznik is False and jest_podmiot:
+                raise ValueError(f"Podmiot trzeci z rolą {rola} wymaga znacznika {nazwa} „tak”.")
+            if znacznik is None and jest_podmiot:
+                raise ValueError(f"Podmiot trzeci z rolą {rola} wymaga odpowiedzi na znacznik {nazwa}.")
+        # Przy GV nabywcą jest grupa VAT, więc członek z Podmiot3 nie może mieć NIP nabywcy (art. 8c ust. 3 ustawy o VAT).
+        if self.gv is True and any(p.rola == ROLA_PODMIOT3_GV and p.nip == self.nabywca.nip for p in self.podmiot3):
+            raise ValueError(
+                "Przy GV nabywcą jest grupa VAT, a członek idzie do Podmiot3 z rolą 10: NIP członka nie może być "
+                "NIP nabywcy."
+            )
 
     def _sprawdz_adnotacje(self) -> None:
         """Pola, które człowiek musi wskazać albo które nie mają sensu dla tej faktury.

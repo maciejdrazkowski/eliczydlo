@@ -55,6 +55,7 @@ def conn(tmp_path):
 
 def test_round_trip_wiele_pozycji_kilka_stawek_vat():
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 20),
@@ -115,6 +116,7 @@ def test_round_trip_wiele_pozycji_kilka_stawek_vat():
 
 def test_round_trip_zwolniony_113():
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/2",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -159,7 +161,7 @@ def test_round_trip_z_terminem_platnosci_i_bez():
         ),
     )
 
-    dane_z_terminem = DaneFaktury(numer="FV/2026/3", termin_platnosci=date(2026, 9, 24), **wspolne)
+    dane_z_terminem = DaneFaktury(jst=False, gv=False, numer="FV/2026/3", termin_platnosci=date(2026, 9, 24), **wspolne)
     xml_z_terminem = buduj_fa3(dane_z_terminem, data_wytworzenia=_WYTWORZENIE)
     odtworzone_z_terminem = dane_z_fa3(
         xml_z_terminem, zalacznik_15_wierszy=(False,), usluga_budowlana=False
@@ -167,7 +169,7 @@ def test_round_trip_z_terminem_platnosci_i_bez():
     sprawdz_odtworzenie(odtworzone_z_terminem, xml_z_terminem)
     assert odtworzone_z_terminem.termin_platnosci == date(2026, 9, 24)
 
-    dane_bez_terminu = DaneFaktury(numer="FV/2026/4", **wspolne)
+    dane_bez_terminu = DaneFaktury(jst=False, gv=False, numer="FV/2026/4", **wspolne)
     xml_bez_terminu = buduj_fa3(dane_bez_terminu, data_wytworzenia=_WYTWORZENIE)
     odtworzone_bez_terminu = dane_z_fa3(
         xml_bez_terminu, zalacznik_15_wierszy=(False,), usluga_budowlana=False
@@ -202,7 +204,7 @@ def _faktura_sme(**zmiany) -> DaneFaktury:
         ),
     )
     dane.update(zmiany)
-    return DaneFaktury(**dane)
+    return DaneFaktury(jst=False, gv=False, **dane)
 
 
 def test_round_trip_zwolnienie_sme_odtwarza_kraj_i_numer_ex_z_p_19c():
@@ -233,6 +235,7 @@ def test_round_trip_pozycja_zalacznika_15_powyzej_progu_mpp_p18a_1():
     stawek) daje P_18A="1"; tu osobno sprawdzamy sam mechanizm P_18A="1"
     faktury jednopozycyjnej z załącznika 15 powyżej progu."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/5",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -266,6 +269,7 @@ def test_sprawdz_odtworzenie_odmawia_gdy_flaga_zalacznika_15_bledna():
     (False zamiast True) — `sprawdz_odtworzenie` MUSI to złapać, bo
     inaczej odtworzony PDF pokazywałby zwykły VAT bez adnotacji o MPP."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/6",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -296,6 +300,7 @@ def test_nabywca_z_brakid_odtwarza_sie_jako_brak_id_bajt_w_bajt():
     rodzaj `brak_id` i pusty NIP, więc ponowne złożenie XML daje ten sam dokument
     bajt w bajt. Sprzedawca bez NIP to dalej błąd dokumentu."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/9",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -334,6 +339,8 @@ def _dane_oss_konsument_de() -> DaneFaktury:
     państwa 19 % jest w `P_12_XII`, a w Polsce nie ma VAT (np I, wsto). Kwota i stawka wzięte z opisu
     sprzedaży, bez przeliczania."""
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer="FV/2027/1",
         data_wystawienia=date(2027, 3, 15),
         data_sprzedazy=date(2027, 3, 15),
@@ -402,6 +409,7 @@ def test_brakid_z_ue_bez_sprzedazy_oss_i_sprzedaz_oss_w_walucie_odmawiaja():
 
 def test_dane_z_fa3_odmawia_gdy_liczba_flag_zalacznika_15_sie_nie_zgadza():
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/7",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -430,6 +438,7 @@ def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
     `faktury.wystaw.wystaw` — i sprawdza, że `odtworz_z_bazy` składa z
     tego to samo `DaneFaktury`, które wygenerowało oryginalny XML."""
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/8",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -501,6 +510,7 @@ def test_odtworz_z_bazy_czyta_xml_i_flagi_z_bazy(conn, tmp_path):
 
 def _dane_do_xml(numer: str, termin: date | None) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -589,3 +599,36 @@ def test_round_trip_faktury_na_metodzie_kasowej():
     dane = replace(podstawa, tryb_vat="vat", pozycje=(pozycja,), metoda_kasowa=True)
     odtworzone = dane_z_fa3(buduj_fa3(dane), zalacznik_15_wierszy=(False,), usluga_budowlana=False)
     assert odtworzone.metoda_kasowa is True
+
+
+def test_odtworzenie_niesie_rodzaj_towar_usluga_z_zalacznika_15():
+    """Rodzaj towar/usługa z załącznika nr 15 wraca z odtworzenia faktury (`towar_zal15_wierszy` z bazy),
+    bo XML go nie niesie. Bez poprawki `dane_z_fa3` nie zna tego argumentu, a plan z tej faktury gubi rodzaj.
+    Oczekiwane: 2 × 30 000,00 zł netto towaru z pierwszej pozycji; druga pozycja to usługa."""
+    dane = DaneFaktury(
+        numer="FV/2026/7",
+        data_wystawienia=date(2026, 8, 25),
+        data_sprzedazy=date(2026, 8, 25),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=_SPRZEDAWCA,
+        nabywca=_NABYWCA,
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Stal", ilosc=Decimal("2"), jm="t", cena_netto=Decimal("30000.00"), stawka_vat="23",
+                zalacznik_15=True, towar_zal15=True,
+            ),
+            PozycjaFaktury(
+                nazwa="Montaż", ilosc=Decimal("1"), jm="usł", cena_netto=Decimal("500.00"), stawka_vat="23",
+                zalacznik_15=True, towar_zal15=False,
+            ),
+        ),
+    )
+    xml = buduj_fa3(dane, data_wytworzenia=_WYTWORZENIE)
+
+    odtworzone = dane_z_fa3(
+        xml, zalacznik_15_wierszy=(True, True), towar_zal15_wierszy=(True, False), usluga_budowlana=False
+    )
+
+    assert [p.towar_zal15 for p in odtworzone.pozycje] == [True, False]
+    assert odtworzone.pozycje[0].wartosc_netto == Decimal("60000.00")

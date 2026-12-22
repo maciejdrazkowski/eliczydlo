@@ -24,6 +24,7 @@ from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import oss as uslugi_oss
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 
@@ -719,6 +720,7 @@ def _dane(*, pozycje, nabywca_kod: str, data: date, waluta: str = "PLN",
             ostatni_roboczy -= timedelta(days=1)
         kurs_nbp = KursNbp(waluta=waluta, kurs=kurs, tabela="1/A/NBP/2027", data_publikacji=ostatni_roboczy)
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2027/1",
         data_wystawienia=data,
         data_sprzedazy=data,
@@ -1434,8 +1436,8 @@ def test_stary_wiersz_bez_flagi_oss_przelicza_sie_do_procedury(cfg_i_baza):
 
 def test_viu_do_zamyka_wiersz_wedlug_daty_sprzedazy_a_nie_okresu_wiersza(cfg_i_baza):
     """Sprzedaż 31.03.2027 (I kwartał), a wiersz rejestru ma okres 2027-04 (II kwartał). VIU-DO za I kwartał złożono,
-    za II nie. VIU-DO liczy się po dacie sprzedaży, więc wiersz jest zamknięty: przeliczenie go nie rusza i wypisuje
-    z powodem VIU-DO. Kwartał z okresu wiersza dałby otwarty II kwartał i wiersz przeliczyłby się (K_11 puste, flaga OSS 1)."""
+    za II nie. Zakończenie 31.03.2027 wypycha sprzedaż z procedury, więc wiersz zmieniłby się w złożonym VIU-DO: korekta odmawia
+    z listą i powodem VIU-DO. Kwartał z okresu wiersza dałby otwarty II kwartał i zmiana by przeszła."""
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
     faktura_id = _sprzedaz_z_wierszem(conn, data="2027-03-31")
@@ -1443,17 +1445,18 @@ def test_viu_do_zamyka_wiersz_wedlug_daty_sprzedazy_a_nie_okresu_wiersza(cfg_i_b
     uslugi_oss.zloz_deklaracje(
         conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
     )
-    przeliczone, pominiete = uslugi_oss.przelicz_wiersze(conn, kontekst=_kontekst())
-    assert przeliczone == ()
-    assert [zmiana.numer for zmiana in pominiete] == ["FV/2027/1"]
-    assert "VIU-DO" in pominiete[0].zamkniety
-    okres = conn.execute("SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,))
-    assert okres.fetchone()[0] == "2027-04"
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 31))
+    assert blad.value.kod == "oss.wiersze_w_zamknietym_okresie"
+    assert "FV/2027/1" in str(blad.value)
+    assert "VIU-DO" in str(blad.value)
+    assert conn.execute("SELECT data_zakonczenia FROM oss_rejestracja").fetchone()[0] is None
 
 
-def test_stary_wiersz_w_zlozonym_viu_do_zostaje_na_liscie(cfg_i_baza):
-    """Ten sam stary wiersz, ale VIU-DO za I kwartał złożono. Przeliczenie go nie rusza: zostaje z K_11 = 1000,00 zł
-    i trafia na listę do korekty poza programem."""
+def test_stary_wiersz_przelicza_sie_po_zlozonym_viu_do_gdy_jpk_niezlozony(cfg_i_baza):
+    """Stary wiersz sprzed migracji 0343 (K_11 = 1000,00 zł, flaga OSS 0), VIU-DO za I kwartał złożono, JPK za luty 2027
+    nie. VIU-DO liczy się z faktur i nie zależy od wiersza, więc przeliczenie wiersza go nie blokuje: zasila się od nowa
+    (K_11 puste, flaga OSS 1) i nie trafia na listę pominiętych."""
     cfg, conn = cfg_i_baza
     uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
     faktura_id = _sprzedaz_z_wierszem(conn)
@@ -1465,9 +1468,30 @@ def test_stary_wiersz_w_zlozonym_viu_do_zostaje_na_liscie(cfg_i_baza):
         conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
     )
     przeliczone, pominiete = uslugi_oss.przelicz_wiersze(conn, kontekst=_kontekst())
+    assert [zmiana.numer for zmiana in przeliczone] == ["FV/2027/1"]
+    assert pominiete == ()
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+    assert Decimal(k_11 or "0") == 0
+    assert oss == 1
+
+
+def test_stary_wiersz_w_zlozonym_jpk_zostaje_na_liscie(cfg_i_baza):
+    """Ten sam stary wiersz, ale JPK za luty 2027 złożono. Przeliczenie go nie rusza: zostaje z K_11 = 1000,00 zł
+    i trafia na listę do korekty poza programem, z powodem złożonego JPK."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz_z_wierszem(conn)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET oss_procedura = 0, k_11 = '1000.00' WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=_kontekst(), kanal="inny", rodzaj="JPK_V7M", okres="2027-02", zlozono="2027-03-25"
+    )
+    przeliczone, pominiete = uslugi_oss.przelicz_wiersze(conn, kontekst=_kontekst())
     assert przeliczone == ()
     assert [zmiana.numer for zmiana in pominiete] == ["FV/2027/1"]
-    assert "VIU-DO" in pominiete[0].zamkniety
+    assert "złożono już JPK" in pominiete[0].zamkniety
     k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
     assert (Decimal(k_11), oss) == (Decimal("1000.00"), 0)
 

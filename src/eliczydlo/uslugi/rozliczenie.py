@@ -165,7 +165,8 @@ _POLA_OSOBY_FIZYCZNEJ: tuple[tuple[str, str], ...] = (
 def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> tuple[str, ...]:
     """Braki `config.toml`, które blokują wysyłkę JPK. Zależą od formy prawnej: JDG potrzebuje danych
     osoby fizycznej i pracodawców (art. 9a), spółka e-maila spółki. Kod urzędu rozstrzyga się tak
-    jak w generatorze: profil w bazie przed `config.toml`. `dzien` to dzień miesiąca, dla którego liczymy."""
+    jak w generatorze: profil w bazie przed `config.toml`. `dzien` to dzień miesiąca, dla którego liczymy.
+    Odmowa profilu (`podatki.brak_profilu`) NIE jest tu brakiem: niesie ją `_odmowa_profilu` jako blokada."""
     try:
         forma = cfg.forma_prawna
     except KonfiguracjaError as blad:
@@ -202,18 +203,45 @@ def _blokady_uzytkownika(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: dat
         except KonfiguracjaError:
             blokady.append("E-mail spółki (wymagany w JPK_V7M) — nieuzupełniony w config.toml [spolka] email")
     try:
-        podatki_profil.kod_urzedu_dla_okresu(
-            cfg,
-            conn,
-            pierwszy_dzien_okresu=dzien.replace(day=1),
-            ostatni_dzien_okresu=dzien.replace(day=calendar.monthrange(dzien.year, dzien.month)[1]),
-            # Urząd liczy się z dnia wytworzenia pliku, czyli dziś, tak jak w generatorze. Dzień 1 miesiąca bez profilu
-            # (działalność ruszyła w połowie miesiąca) wywracał całe płatności tego miesiąca.
-            data_wytworzenia=_dzis(),
-        )
+        _sprawdz_kod_urzedu(cfg, conn, dzien)
     except KonfiguracjaError as blad:
         blokady.append(str(blad))
+    except PodatkiError as blad:
+        # Inny błąd profilu nie jest brakiem configu: idzie dalej bez zmian. Odmowę `brak_profilu` niesie
+        # `_odmowa_profilu` w `stan_miesiaca`, więc tu przepuszczamy ją bez dopisywania do braków.
+        if blad.kod != "podatki.brak_profilu":
+            raise
     return tuple(blokady)
+
+
+def _sprawdz_kod_urzedu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> None:
+    """Kod urzędu dla miesiąca `dzien`, liczony jak w generatorze JPK. Wyjątek zamiast zgadnięcia, gdy go nie ma."""
+    podatki_profil.kod_urzedu_dla_okresu(
+        cfg,
+        conn,
+        pierwszy_dzien_okresu=dzien.replace(day=1),
+        ostatni_dzien_okresu=dzien.replace(day=calendar.monthrange(dzien.year, dzien.month)[1]),
+        # Urząd liczy się z dnia wytworzenia pliku, czyli dziś, tak jak w generatorze. Dzień 1 miesiąca bez profilu
+        # (działalność ruszyła w połowie miesiąca) wywracał całe płatności tego miesiąca.
+        data_wytworzenia=_dzis(),
+    )
+
+
+def _odmowa_profilu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> str | None:
+    """Treść odmowy `podatki.brak_profilu` dla miesiąca `dzien`, albo `None`, gdy profil jest.
+
+    Miesiąc sprzed pierwszego profilu albo po zakończeniu działalności nie ma kodu urzędu, więc program
+    odmawia zamiast go zgadywać. Brak kodu w `config.toml` (`KonfiguracjaError`) nie jest odmową profilu,
+    zgłasza go `_blokady_uzytkownika`; tu zwracamy `None`. Każdy inny błąd `PodatkiError` idzie dalej."""
+    try:
+        _sprawdz_kod_urzedu(cfg, conn, dzien)
+    except KonfiguracjaError:
+        return None
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        return str(blad)
+    return None
 
 #: Siedem kroków procesu miesięcznego w kolejności paska kroków.
 #: Kolejność jest częścią kontraktu — `kroki[2]` to Kontrola, `kroki[4]`
@@ -1248,6 +1276,33 @@ def _faktura_blokuje_miesiac_ksiag(faktura: uslugi_faktury.FakturaNiezaksiegowan
     return any(d.strftime("%Y-%m") == okres for d in daty)
 
 
+def _problemy_profilu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[Problem]:
+    """Krok 3 — miesiąc, dla którego program nie zna urzędu, bo żaden profil nie obejmuje dnia go rozstrzygającego.
+
+    Odmowa `podatki.brak_profilu` jest BLOKADĄ zamknięcia i wysyłki, a nie brakiem w `config.toml`. Bramy
+    (`waliduj_gotowosc_miesiaca`, `waliduj_gotowosc_wysylki`, `waliduj_gotowosc_roku`, `blokady_zamkniecia_miesiaca`)
+    czytają wyłącznie `problemy`, więc wpis do `braki_konfiguracji` przepuściłby miesiąc, który dotąd zatrzymywał wyjątek.
+    Pełna treść odmowy idzie do `rozwiazanie`, bo ona mówi, co uzupełnić. Program nie zgaduje formy ani urzędu."""
+    odmowa = _odmowa_profilu(cfg, conn, date.fromisoformat(f"{okres}-01"))
+    if odmowa is None:
+        return []
+    return [
+        Problem(
+            kod="rozliczenie.brak_profilu",
+            krok=3,
+            priorytet="Wysoki",
+            numer_dokumentu="",
+            opis=f"Brak profilu podatkowego za {okres}: nie da się ustalić urzędu skarbowego.",
+            etykieta_akcji="Załóż profil",
+            cel_nawigacji="Profile podatkowe",
+            blokuje_zamkniecie=True,
+            blokuje_wysylke=True,
+            obchodzalna=False,
+            rozwiazanie=odmowa,
+        )
+    ]
+
+
 def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     """Krok 5 — próby wysyłki, które wyszły i nie wróciły.
 
@@ -1540,7 +1595,7 @@ def stan_miesiaca(
     problemy_2 = _problemy_bank(conn, okres)
     if ksiegi_handlowe:
         problemy_2 = problemy_2 + _problemy_rozrachunkow(conn, okres)
-    problemy_3 = _problemy_kontrola(cfg, conn, okres, rok)
+    problemy_3 = _problemy_kontrola(cfg, conn, okres, rok) + _problemy_profilu(cfg, conn, okres)
     problemy_5 = _problemy_wysylki(conn, okres)
 
     # Krok 3 melduje „Zakończone" po prostu wtedy, gdy nie ma problemów.
@@ -2389,12 +2444,15 @@ def _wyliczenia_miesiaca_spolki_cywilnej(
 
 
 def _pit_kwartalny_wyliczenie(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date) -> PozycjaWyliczenia:
-    """Karta PIT-36L miesiąca 3 kwartału po zakończeniu: zaliczka za kwartał, narastająco do miesiąca zakończenia.
-    Silnik za miesiąc 3 odmawia, więc dane bierze się z `koniec`. Odmowa silnika to karta z myślnikiem i powodem."""
-    dane, powod = _dane_pit_lub_powod(cfg, conn, koniec.strftime("%Y-%m"))
+    """Karta zaliczki PIT miesiąca 3 kwartału po zakończeniu: zaliczka za kwartał, narastająco do miesiąca zakończenia.
+    Silnik za miesiąc 3 odmawia, więc dane i nazwę z formy profilu bierze się z `koniec`. Odmowa silnika to karta
+    z myślnikiem i powodem."""
+    miesiac_konca = koniec.strftime("%Y-%m")
+    nazwa, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, miesiac_konca, sp_cywilna=False)
+    dane, powod = _dane_pit_lub_powod(cfg, conn, miesiac_konca)
     if dane is None:
         return PozycjaWyliczenia(
-            nazwa="PIT-36L",
+            nazwa=nazwa,
             kwota_tekst=_KWOTA_NIEZNANA,
             podstawa_tekst=_KWOTA_NIEZNANA,
             odliczenia_tekst=_KWOTA_NIEZNANA,
@@ -2404,7 +2462,7 @@ def _pit_kwartalny_wyliczenie(cfg: Konfiguracja, conn: sqlite3.Connection, konie
     podstawa = dane.wynik.dochod_narastajaco
     odliczenie = dane.odliczenie_skladki_zdrowotnej
     return PozycjaWyliczenia(
-        nazwa="PIT-36L",
+        nazwa=nazwa,
         kwota_tekst=f"{formatuj_kwote(kwota)} zł",
         podstawa_tekst=f"{formatuj_kwote(podstawa)} zł",
         odliczenia_tekst=f"{formatuj_kwote(odliczenie)} zł",
@@ -2462,7 +2520,7 @@ def kwartal_ryczaltu_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection,
 def _pozycje_kwartalne_po_zakonczeniu(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[PozycjaWyliczenia, ...]:
-    """Karta zaliczki za kwartał w miesiącu 3 kwartału po zakończeniu działalności: PIT-36L (skala, liniowy) albo
+    """Karta zaliczki za kwartał w miesiącu 3 kwartału po zakończeniu działalności: zaliczka PIT (skala, liniowy) albo
     zaliczka ryczałtu. Poza tym miesiącem nie ma karty, więc `()`. Ten sam zbiór kart czyta krok 4 i Wyliczenia."""
     koniec = zakonczenie_przed_okresem(cfg, conn, okres)
     if koniec is None:
@@ -2581,13 +2639,14 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     if koniec_dzialalnosci is not None:
         return _wyliczenia_miesiaca_po_zakonczeniu(cfg, conn, okres, koniec_dzialalnosci)
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
+    nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
     kwoty_vat = _kwoty_vat_albo_powod(conn, cfg, okres)
 
     if dane is None:
         # Odmowa `dane_zaliczki` zostaje w obu kartach jako myślnik z powodem: karta bez
         # kwoty nie może wyglądać jak karta z zerem ani zniknąć z listy.
         pit = PozycjaWyliczenia(
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota_tekst=_KWOTA_NIEZNANA,
             podstawa_tekst=_KWOTA_NIEZNANA,
             odliczenia_tekst=_KWOTA_NIEZNANA,
@@ -2603,7 +2662,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     else:
         wynik = dane.wynik
         pit = PozycjaWyliczenia(
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
             podstawa_tekst=f"{formatuj_kwote(wynik.dochod_narastajaco)} zł",
             odliczenia_tekst=f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł",
@@ -4281,15 +4340,15 @@ def _zaliczka_pit_kwartalu_po_zakonczeniu(
     (art. 44 ust. 3g-3h). Kwota to podatek narastająco do miesiąca zakończenia minus zaliczki należne wcześniej, bo
     silnik za miesiąc 3 odmawia. Termin i tytuł zostają jak w miesiącu 3 zwykłego kwartału. Odmowa silnika to
     pozycja bez kwoty z powodem."""
-    dane, powod = _dane_pit_lub_powod(cfg, conn, koniec.strftime("%Y-%m"))
+    miesiac_konca = koniec.strftime("%Y-%m")
+    nazwa, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, miesiac_konca, sp_cywilna=False)
+    dane, powod = _dane_pit_lub_powod(cfg, conn, miesiac_konca)
     if dane is None:
-        return _zobowiazanie_bez_kwoty(
-            wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod, wplacono, kwartalna=True
-        )
+        return _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_PIT, nazwa, powod, wplacono, kwartalna=True)
     kwota = uslugi_podatki.zaliczka_kwartalu_po_zakonczeniu(dane.wynik)
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-        nazwa="PIT-36L",
+        nazwa=nazwa,
         kwota_tekst=f"{formatuj_kwote(kwota)} zł",
         termin=termin,
         odbiorca=odbiorca,
@@ -4428,6 +4487,7 @@ def _platnosci_miesiaca_jdg(
         if ryczalt
         else wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(okres, Decimal("0"))
     )
+    nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
     kwartalna_pit = (
         zaliczki_sposob.sposob_za_okres(conn, okres, cfg.data_rozpoczecia) == zaliczki_sposob.SPOSOB_KWARTALNE
     )
@@ -4453,12 +4513,12 @@ def _platnosci_miesiaca_jdg(
         )
     elif wynik is None:
         pit = _zobowiazanie_bez_kwoty(
-            wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod_pit, wplacono_pit, kwartalna=kwartalna_pit
+            wplaty.RODZAJ_ZALICZKA_PIT, nazwa_pit, powod_pit, wplacono_pit, kwartalna=kwartalna_pit
         )
     else:
         pit = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
-            nazwa="PIT-36L",
+            nazwa=nazwa_pit,
             kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
             termin=termin_pit_zus,
             odbiorca=odbiorca_urzedu,
@@ -4604,8 +4664,11 @@ def _platnosci_miesiaca_jdg(
 #: zgadzać z `PozycjaWyliczenia.nazwa`, które produkuje `wyliczenia_
 #: miesiaca` — stan 9 podstawia pod te same nazwy „—”, więc bez jednej
 #: wspólnej listy dwa stany TEGO SAMEGO ekranu miałyby dwie różne listy
-#: nazw i tabela zmieniałaby wiersze przy przełączeniu roku.
-_NAZWY_KWOT_ZAMKNIECIA: tuple[str, ...] = ("PIT-36L", "Składka zdrowotna", "VAT")
+#: nazw i tabela zmieniałaby wiersze przy przełączeniu roku. Pierwsza nazwa to zaliczka PIT z formy profilu za okres
+#: (PIT-36L albo PIT-36; bez formy z zaliczką PIT: „Zaliczka PIT”), tak jak w wierszu wyliczenia.
+def _nazwy_kwot_zamkniecia(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[str, ...]:
+    nazwa_pit, _ = uslugi_podatki.nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=False)
+    return (nazwa_pit, "Składka zdrowotna", "VAT")
 
 #: To samo dla toru ksiąg rachunkowych — dwie pozycje, bo spółka nie
 #: płaci ani PIT-36L, ani składki zdrowotnej przedsiębiorcy. Trzeci
@@ -4895,7 +4958,7 @@ def artefakty_miesiaca(
 def _nazwa_kwoty_zamkniecia(pozycja: PozycjaWyliczenia) -> str:
     """Nazwa wiersza kwot kroku 7. Przy kwocie nieznanej dopisuje powód z karty: wiersz z samym
     myślnikiem nie mówi, czemu kwoty nie ma, a właściciel nie odróżni wtedy „nie policzono”
-    od „nie dotyczy”. Pierwszy człon nazwy zostaje ten sam co w `_NAZWY_KWOT_ZAMKNIECIA`."""
+    od „nie dotyczy”. Pierwszy człon nazwy zostaje ten sam co w `_nazwy_kwot_zamkniecia`."""
     if pozycja.kwota is None and pozycja.zastrzezenie:
         return f"{pozycja.nazwa} — {pozycja.zastrzezenie}"
     return pozycja.nazwa
@@ -4947,7 +5010,7 @@ def _kwoty_zamkniecia(
     rok = int(okres[:4])
     ksiegi_handlowe = _prowadzi_ksiegi(cfg)
     nazwy_zastepcze = (
-        _NAZWY_KWOT_ZAMKNIECIA_KSIEGI if ksiegi_handlowe else _NAZWY_KWOT_ZAMKNIECIA
+        _NAZWY_KWOT_ZAMKNIECIA_KSIEGI if ksiegi_handlowe else _nazwy_kwot_zamkniecia(cfg, conn, okres)
     )
     if poza_zakresem:
         return (

@@ -183,6 +183,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
         "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
     ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "konta_i_schemat_wplaty_zaliczki"): (
+        "funkcja czysta: mapuje formę zapłaty zaliczki na konta i schemat zapisu, bez bazy i bez zapisu. Okno, "
+        "strona i CLI wystawiają ZAL przez `wystaw_zaliczke_lub_rozliczenie` przed numerem (`faktury zaliczka`), "
+        "więc odmowa braku formy jest ta sama wszędzie."
+    ),
     ("eliczydlo.uslugi.zus", "wakacje_wlasciciela"): (
         "predykat „właściciel ma wakacje składkowe za okres” (art. 17a); tylko odczyt. Okno wybiera nim drogę "
         "odnotowania DRA płatnika (`odnotuj_zlozenie_dra_kedu`). CLI nie woła go wprost: `zlozenia dodaj` dostaje "
@@ -407,9 +412,13 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "zdanie art. 99 ust. 3a pkt 1 dla ekranu VAT i JPK (okno i strona); "
         "CLI wypisuje je przez `wynik.ostrzezenie` przy `jpk v7k`"
     ),
-    ("eliczydlo.uslugi.kontrahenci", "faktury_wymagajace_sprawdzenia"): (
-        "lista faktur zakupu powyżej progu bez pozytywnego sprawdzenia rachunku, tabela na stronie "
-        "kontrahentów; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
+    ("eliczydlo.uslugi.kontrahenci", "faktury_do_sprawdzenia_rachunku"): (
+        "lista faktur zakupu powyżej progu, z której strona bierze fakturę przy zleceniu sprawdzenia "
+        "rachunku; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
+    ),
+    ("eliczydlo.uslugi.kontrahenci", "faktury_z_zaplata_bez_rachunku"): (
+        "lista zapłat bez rachunku do cofnięcia na ekranie Kontrahenci (okno i strona); tylko odczyt. "
+        "CLI cofa wprost po id faktury i wpisu przez `kontrahenci zaplata-bez-rachunku-cofnij --faktura --wpis`"
     ),
     ("eliczydlo.uslugi.ksiegi", "historia_polityki"): (
         "historia wersji polityki rachunkowości na ekranie Polityka rachunkowości (okno i strona); "
@@ -426,6 +435,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.dywidenda", "podzialy_zysku_ryczaltu"): (
         "podziały zysku z ryczałtu za rok do wyboru przy dywidendzie na stronie; tylko odczyt, "
         "zapis dywidendy z numerem podziału idzie przez `place dywidenda --podzial`"
+    ),
+    ("eliczydlo.uslugi.dywidenda", "wpis_dywidendy"): (
+        "wspólnik, kwota i data wpisu do pytania o potwierdzenie przed cofnięciem dywidendy w oknie; "
+        "tylko odczyt, cofnięcie idzie przez `place cofnij-dywidende`"
     ),
 }
 
@@ -722,8 +735,13 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        # `faktury ponow-wysylke` woła adapter, a ten przechodzi do usługi wysyłki zapisanej treści.
+        (_MODUL_ADAPTERA, "ponow_wysylke_zapisanej"),
+        (_MODUL_ADAPTERA, "cofnij_dywidende"),
         # `faktury dokoncz-ksiegowanie`: adapter rozgalęzia tor KPiR i księg, a odmowy GTU i TP są w usługach.
         (_MODUL_ADAPTERA, "dokoncz_ksiegowanie"),
+        # `faktury rodzaj-zal15`: okno i strona wołają ten sam adapter.
+        (_MODUL_ADAPTERA, "ustaw_rodzaj_zal15_faktury"),
         (_MODUL_ADAPTERA, "zaplanuj_podobna"),
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
@@ -838,6 +856,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zatrzymaj_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "wznow_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "dodaj_szablon_cykliczny"),
+        (_MODUL_ADAPTERA, "ustaw_znaczniki_szablonu_cyklicznego"),
         (_MODUL_ADAPTERA, "dodaj_wyposazenie"),
         (_MODUL_ADAPTERA, "ustal_profil_cit"),
         (_MODUL_ADAPTERA, "dodaj_roznice_cit"),

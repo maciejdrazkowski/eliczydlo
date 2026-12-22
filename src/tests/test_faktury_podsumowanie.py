@@ -124,6 +124,7 @@ def test_dane_faktury_deleguje_do_podsumuj_pozycje():
     sprzedawca = Podmiot(nip="1122003017", nazwa="Sprzedawca", adres_l1="A", adres_l2="B")
     nabywca = Podmiot(nip="1111111111", nazwa="Nabywca", adres_l1="C", adres_l2="D")
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),

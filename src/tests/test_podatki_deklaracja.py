@@ -514,10 +514,9 @@ def test_odmawia_gdy_forma_zmienia_sie_w_srodku_przebiegu(conn: sqlite3.Connecti
     """Forma wyżej jest rozstrzygana WYŁĄCZNIE na
     `miesiac_docelowy` — samą tą kontrolą nie wykryto by, że forma
     zmieniła się GDZIEŚ W ŚRODKU przebiegu, nie na jego końcu. Tu:
-    profil 'skala' styczeń–luty, `zaplanuj_zmiane` na 'liniowy' od marca
-    — PRAWDZIWY mechanizm profilu (nie stub odczytu formy), data zmiany
-    WEWNĄTRZ przebiegu styczeń–kwiecień. Cel = kwiecień ('liniowy') byłby
-    sam w sobie zgodny ze starą kontrolą — dopiero sprawdzenie CAŁEGO
+    profil 'skala' do 28.02, a od 1.03 'liniowy' — stan mieszany wstawiony wprost
+    do bazy, bo program nie zmienia formy w trakcie roku. Cel = kwiecień ('liniowy')
+    byłby sam w sobie zgodny ze starą kontrolą — dopiero sprawdzenie CAŁEGO
     zakresu łapie styczeń–luty jako 'skala'."""
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
@@ -525,7 +524,7 @@ def test_odmawia_gdy_forma_zmienia_sie_w_srodku_przebiegu(conn: sqlite3.Connecti
     podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
+        obowiazuje_do=date(2026, 2, 28),
         forma_opodatkowania="skala",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",
@@ -533,9 +532,10 @@ def test_odmawia_gdy_forma_zmienia_sie_w_srodku_przebiegu(conn: sqlite3.Connecti
         nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Marszałkowska 100/102",
     )
-    podatki_profil.zaplanuj_zmiane(
+    podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 3, 1),
+        obowiazuje_do=None,
         forma_opodatkowania="liniowy",
         status_vat="czynny",
         czestotliwosc_jpk="miesieczna",

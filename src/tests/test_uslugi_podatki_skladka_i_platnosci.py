@@ -13,6 +13,7 @@ from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import deklaracja
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, skladka_roczna, stawki, wplaty
 from eliczydlo.terminarz import model as terminarz_model
@@ -224,6 +225,71 @@ def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, con
         uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-01")
 
 
+def test_dane_skladki_zdrowotnej_kafel_odejmuje_wplacone_za_miesiac(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    naleznosc = _naleznosc_w_tabeli(cfg, conn, "2026-08")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=Decimal("200.00"),
+    )
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    # Kafel i wiersz tabeli za ten miesiąc mają pokazywać to samo: należna minus wpłacona.
+    wiersz = next(w for w in dane.miesiace if w.miesiac == "2026-08")
+    assert dane.skladka_do_zaplaty_dec == naleznosc - Decimal("200.00")
+    assert dane.skladka_do_zaplaty_dec == wiersz.do_zaplaty_dec
+    assert dane.skladka_do_zaplaty == formatuj_kwote(naleznosc - Decimal("200.00")) + " zł"
+
+
+def test_dane_skladki_zdrowotnej_kafel_nie_schodzi_ponizej_zera(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    naleznosc = _naleznosc_w_tabeli(cfg, conn, "2026-08")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 15),
+        okres="2026-08",
+        kwota=naleznosc + Decimal("50.00"),
+    )
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    assert dane.skladka_do_zaplaty_dec == Decimal("0")
+    assert dane.skladka_do_zaplaty == "0,00 zł"
+
+
+def test_dane_skladki_zdrowotnej_odmowa_za_przyszly_miesiac_nie_blokuje_karty(tmp_path, conn, monkeypatch):
+    """Brak tytułu za wrzesień (jeszcze nie wpisany) nie odbiera karty za sierpień: karta liczy tylko do
+    swojego miesiąca. Przed poprawką cały rok składkowy był liczony i odmowa wracała jako wyjątek."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path)
+    oryginalna = deklaracja.skladka_za_miesiac_wg_profilu
+
+    def odmowa_od_wrzesnia(conn_, miesiac, **kwargs):
+        if miesiac > "2026-08":
+            raise PodatkiError("Brak tytułu za przyszły miesiąc.", kod="test.brak_tytulu")
+        return oryginalna(conn_, miesiac, **kwargs)
+
+    monkeypatch.setattr(deklaracja, "skladka_za_miesiac_wg_profilu", odmowa_od_wrzesnia)
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-08")
+
+    # Od rozpoczęcia działalności (lipiec 2026) do sierpnia włącznie, malejąco.
+    assert [w.miesiac for w in dane.miesiace] == ["2026-08", "2026-07"]
+
+
+def _naleznosc_w_tabeli(cfg, conn, miesiac: str) -> Decimal:
+    """Składka należna za `miesiac` z tabeli miesiąc po miesiącu (osobna ścieżka od kafla)."""
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, miesiac)
+    return next(w for w in dane.miesiace if w.miesiac == miesiac).skladka_nalezna_dec
+
+
 def test_dane_skladki_i_zaliczki_po_zakonczeniu_odmawiaja_zamiast_keyerror(tmp_path, conn):
     # Działalność kończy się 30.09.2026: listopad nie ma składki ani zaliczki. Wcześniej składka
     # kończyła się KeyError (500 strony), a zaliczka liczyła miesiąc bez tytułu.
@@ -373,7 +439,32 @@ def test_dane_platnosci_trzy_zobowiazania_w_kolejnosci_pit_skladka_vat(tmp_path,
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
     assert [z.nazwa for z in dane.zobowiazania] == ["PIT-36L", "Składka zdrowotna", "VAT"]
+    # Profil liniowy: zaliczka idzie symbolem PPL (art. 44 ustawy o PIT), nie PIT-36L (zeznanie roczne).
+    assert dane.zobowiazania[0].symbol_formularza == "PPL"
     assert dane.liczba_uzgodnionych_w_banku == "brak wpłat za okres"
+
+
+def test_dane_platnosci_profil_skala_nazywa_zaliczke_pit_formularzem_skali(tmp_path, conn):
+    """Profil skali od 1 stycznia: wiersz zaliczki niesie zeznanie skali PIT-36 i symbol zaliczki PIT, nie
+    PIT-36L z liniowego wzoru. Symbol decyduje, na jakie zobowiązanie trafi przelew (mikrorachunek)."""
+    cfg = _cfg(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="skala",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    pit = dane.zobowiazania[0]
+    assert pit.nazwa == "PIT-36"
+    assert pit.symbol_formularza == "PIT"
 
 
 def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
@@ -403,19 +494,34 @@ def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
     assert vat.status == "Nie dotyczy"
 
 
+def _przychod_sierpnia(conn) -> None:
+    """40 000 zł przychodu w sierpniu bez kosztów. Profil liniowy i brak zapłaconej składki zdrowotnej, więc
+    zaliczka PIT za sierpień to 19% × 40 000 = 7 600,00 zł. Składka zdrowotna za sierpień idzie od dochodu lipca
+    (zero), czyli minimum 432,54 zł. Razem 8 032,54 zł; VAT nie dotyczy niezarejestrowanego."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa",
+        kwota_netto=Decimal("40000"),
+        nip_pracodawcow=[],
+    )
+
+
 def test_dane_platnosci_do_zaplaty_razem_sumuje_pit_i_skladke(tmp_path, conn):
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
+    _przychod_sierpnia(conn)
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
-    pit = dane.zobowiazania[0]
-    skladka = dane.zobowiazania[1]
-    suma_oczekiwana = Decimal(pit.do_zaplaty.replace(" zł", "").replace(",", ".")) + Decimal(
-        skladka.do_zaplaty.replace(" zł", "").replace(",", ".")
-    )
-    suma_faktyczna = Decimal(dane.do_zaplaty_razem.replace(" zł", "").replace(",", "."))
-    assert suma_faktyczna == suma_oczekiwana
+    assert [z.do_zaplaty for z in dane.zobowiazania] == ["7600,00 zł", "432,54 zł", "0,00 zł"]
+    assert dane.do_zaplaty_razem == "8032,54 zł"
 
 
 def test_dane_platnosci_po_terminie_zero_przed_terminem(tmp_path, conn):
@@ -430,10 +536,12 @@ def test_dane_platnosci_po_terminie_zero_przed_terminem(tmp_path, conn):
 def test_dane_platnosci_po_terminie_dodatnie_po_terminie(tmp_path, conn):
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
+    _przychod_sierpnia(conn)
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 12, 1))
 
-    assert dane.po_terminie_razem != "0,00 zł"
+    assert dane.po_terminie_razem == "8032,54 zł"
+    assert dane.do_zaplaty_razem == "8032,54 zł"
 
 
 def test_dane_platnosci_odbiorca_z_profilu_bez_kodu_w_configu(tmp_path, conn):

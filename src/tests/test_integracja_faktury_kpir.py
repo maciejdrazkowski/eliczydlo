@@ -188,6 +188,7 @@ _SPRZEDAWCA = Podmiot(
 
 def _zbuduj_dane(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -660,6 +661,7 @@ def test_wystaw_i_zaksieguj_przenosi_rachunek_do_pdf_nie_tylko_do_wystaw(conn, c
 def _zbuduj_zaliczke(numer: str) -> DaneFaktury:
     """Zaliczka na zamówienie 1000,00 zł netto (23%): zapłata 123,00 zł brutto."""
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -739,6 +741,7 @@ def _dane_z_przelomem(numer: str) -> DaneFaktury:
     """Usługa wykonana 28.09, faktura wystawiona 20.10 — przypadek
     przewodni wprost z założeń."""
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 10, 20),
         data_sprzedazy=date(2026, 9, 28),

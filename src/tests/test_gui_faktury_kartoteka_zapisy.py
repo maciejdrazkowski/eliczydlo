@@ -158,6 +158,7 @@ def test_dodanie_pozycji_zapisuje_wiersz_i_dziennik(qtbot, przygotuj, monkeypatc
             "cena_netto": "120,50",
             "stawka_vat": "23",
             "zalacznik_15": "nie",
+            "towar_zal15": "",
         },
     )
     komunikaty = _przechwyc_komunikaty(monkeypatch)
@@ -272,11 +273,18 @@ _WARTOSCI_SZABLONU = {
     "pozycja_cena_netto": "100,00",
     "pozycja_stawka_vat": "zw",
     "pozycja_zalacznik_15": "nie",
+    "pozycja_towar_zal15": "",
     "gtu": "",
     "tp": "nie",
     "usluga_budowlana": "nie",
     "usluga_art19a_5pkt4": "nie",
     "usluga_okresowa": "nie",
+    "jst": "nie",
+    "jst_nip": "",
+    "jst_nazwa": "",
+    "gv": "nie",
+    "gv_nip": "",
+    "gv_nazwa": "",
 }
 
 
@@ -324,6 +332,31 @@ def test_szablon_dodaj_zatrzymaj_wznow_zapisuje_wiersze_i_dziennik(qtbot, przygo
     assert "wznowiony" in komunikaty[2]
     assert _zapytanie(sciezka_bazy, "SELECT aktywny FROM szablon_cykliczny") == [(1,)]
     assert _dziennik(sciezka_bazy, "szablon_cykliczny_wznowiony") == [(1,)]
+
+
+def test_znaczniki_szablonu_w_oknie_zapisuja_jst_z_podmiotem(qtbot, przygotuj, monkeypatch):
+    cfg, watek, sciezka_bazy = przygotuj()
+    dialog = dialogi_modul.SzablonyCykliczneDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 0, timeout=5000)
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+
+    _formularz_zaakceptowany(monkeypatch, _WARTOSCI_SZABLONU)
+    dialog._dodaj()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 1, timeout=5000)
+
+    _formularz_zaakceptowany(
+        monkeypatch,
+        {"jst": "tak", "jst_nip": "1234563218", "jst_nazwa": "Gmina Testowa", "gv": "nie", "gv_nip": "", "gv_nazwa": ""},
+    )
+    dialog._tabela.selectRow(0)
+    dialog._znaczniki()
+    qtbot.waitUntil(lambda: len(komunikaty) == 2, timeout=5000)
+    assert "odpowiedzi JST i GV" in komunikaty[1]
+    assert _zapytanie(sciezka_bazy, "SELECT jst, jst_nip, jst_nazwa, gv FROM szablon_cykliczny") == [
+        (1, "1234563218", "Gmina Testowa", 0)
+    ]
 
 
 def test_szablon_z_niecalkowita_liczba_miesiecy_zatrzymuje_okno(qtbot, przygotuj, monkeypatch):
@@ -374,6 +407,12 @@ def test_szablon_z_zla_stawka_jest_odmowa_bez_zapisu(qtbot, przygotuj, monkeypat
         co_ile_miesiecy=1,
         dzien_wystawienia=10,
         od=date(2026, 1, 10),
+        jst=False,
+        jst_nip=None,
+        jst_nazwa=None,
+        gv=False,
+        gv_nip=None,
+        gv_nazwa=None,
     )
 
     qtbot.waitUntil(lambda: bool(odmowy), timeout=5000)

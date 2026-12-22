@@ -116,6 +116,7 @@ def _pozycje(conn: sqlite3.Connection, dekret_id: int) -> list[tuple[str, str, D
 
 def _zal(numer: str, kwota_zaplaty: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=_ZAPLATA,
         data_sprzedazy=_ZAPLATA,
@@ -132,6 +133,7 @@ def _zal(numer: str, kwota_zaplaty: str) -> DaneFaktury:
 
 def _roz(numer: str, zaliczki: tuple[ZaliczkaRozliczana, ...]) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=_DOSTAWA,
         data_sprzedazy=_DOSTAWA,

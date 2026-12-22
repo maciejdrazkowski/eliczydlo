@@ -90,6 +90,7 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
+from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PobieraczPlikow, opis_pliku
 from eliczydlo.gui.powloka import (
@@ -216,8 +217,14 @@ class EkranPlatnosciMiesiaca(QWidget):
         przycisk_pusty_cta.clicked.connect(self._pole_okres.setFocus)
         self._pusty_stan.dodaj_przycisk(przycisk_pusty_cta, glowny=True)
 
+        self._banner_polaczenia = BannerBezPolaczenia(
+            "Przywróć połączenie i wskaż okres ponownie, a płatności wrócą z serwera.",
+            parent=self,
+        )
+
         uklad = QVBoxLayout(self)
         uklad.addWidget(self._naglowek)
+        uklad.addWidget(self._banner_polaczenia)
         uklad.addLayout(pasek_okres)
         uklad.addWidget(self._pusty_stan)
         uklad.addWidget(self._karta_platnosci, 1)
@@ -286,6 +293,7 @@ class EkranPlatnosciMiesiaca(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         if id_polecenia == _POL_PLATNOSCI:
+            self._banner_polaczenia.hide()
             self._ustaw_zajety(False)
             self._pokaz_platnosci(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_KOD_QR:
@@ -421,6 +429,9 @@ class EkranPlatnosciMiesiaca(QWidget):
             (self._etykieta_pozostalo, "Pozostało do rozliczenia"),
         ):
             etykieta.setText(f"{naglowek}: NIE WIADOMO — błąd wczytywania.")
+        # Odczyt płatności bez połączenia to baner, nie okno błędu. Dane są już oznaczone jako nieznane.
+        if id_polecenia == _POL_PLATNOSCI and self._banner_polaczenia.pokaz_gdy_brak_polaczenia(wyjatek):
+            return
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---

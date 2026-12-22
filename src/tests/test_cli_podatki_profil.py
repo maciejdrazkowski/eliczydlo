@@ -168,15 +168,190 @@ def test_zapisz_drugi_raz_bez_zaplanuj_zmiane_odmawia(repo, capsys):
     assert "BŁĄD" in capsys.readouterr().out
 
 
+_ZAPISZ_KWARTALNA = (
+    "podatki", "profil", "zapisz",
+    "--od", "2026-01-01",
+    "--forma-opodatkowania", "liniowy",
+    "--status-vat", "czynny",
+    "--czestotliwosc-jpk", "kwartalna",
+    "--metoda-kasowa", "nie",
+    "--kod-urzedu-skarbowego", "1435",
+    "--nazwa-urzedu", "US Test",
+    "--adres-urzedu", "ul. Testowa 1",
+)
+
+
+def _zaplanuj_miesieczna_od_lipca(*podstawa: str) -> tuple[str, ...]:
+    return (
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--od", "2026-07-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+        *podstawa,
+    )
+
+
+def test_powrot_po_dwoch_kwartalach_bez_podstawy_odmawia_i_wymienia_podstawy(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNA) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, *_zaplanuj_miesieczna_od_lipca())
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie
+    assert "najwcześniej od 2027-01-01" in wyjscie
+    for podstawa in ("prog_zal15", "import_33a", "brak_terminala", "limit_sprzedazy"):
+        assert podstawa in wyjscie
+
+
+def test_powrot_po_dwoch_kwartalach_z_podstawa_progu_przechodzi_i_trafia_do_dziennika(repo, capsys):
+    import json
+
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNA) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, *_zaplanuj_miesieczna_od_lipca("--podstawa-przejscia", "prog_zal15"))
+
+    assert kod == 0
+    assert "Podstawa przejścia: prog_zal15" in capsys.readouterr().out
+    cfg, conn = _polacz(repo)
+    try:
+        dane_po = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'profil_podatkowy_zmiana_zaplanowana' "
+            "ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert json.loads(dane_po)["podstawa_przejscia"] == "prog_zal15"
+
+
+def test_powrot_po_dwoch_kwartalach_z_limitem_sprzedazy_przechodzi_i_trafia_do_dziennika(repo, capsys):
+    import json
+
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNA) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, *_zaplanuj_miesieczna_od_lipca("--podstawa-przejscia", "limit_sprzedazy"))
+
+    assert kod == 0
+    assert "Podstawa przejścia: limit_sprzedazy" in capsys.readouterr().out
+    cfg, conn = _polacz(repo)
+    try:
+        dane_po = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'profil_podatkowy_zmiana_zaplanowana' "
+            "ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert json.loads(dane_po)["podstawa_przejscia"] == "limit_sprzedazy"
+
+
+def test_powrot_po_dwoch_kwartalach_dobrowolnie_odmawia(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNA) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, *_zaplanuj_miesieczna_od_lipca("--podstawa-przejscia", "dobrowolny"))
+
+    assert kod == 1
+    assert "Dobrowolny powrót" in capsys.readouterr().out
+
+
+def _kwartalna_od(data: str) -> tuple[str, ...]:
+    argv = list(_ZAPISZ_KWARTALNA)
+    argv[argv.index("2026-01-01")] = data
+    return tuple(argv)
+
+
+def _zapytaj_profile(repo: Path, kolumny: str) -> list[tuple]:
+    _cfg, conn = _polacz(repo)
+    try:
+        return [tuple(w) for w in conn.execute(f"SELECT {kolumny} FROM profil_podatkowy ORDER BY obowiazuje_od").fetchall()]
+    finally:
+        conn.close()
+
+
+def test_popraw_powrotu_z_cli_wymaga_podstawy_i_przyjmuje_ja(repo, capsys):
+    # Seria kwartalna zaczyna się 1.07.2025, więc art. 99 ust. 4 ustawy o VAT wpuszcza miesięczne od 1.07.2026. Bez
+    # podstawy korekta odmawia, z podstawą progu załącznika nr 15 (art. 99 ust. 3c) przechodzi.
+    assert _uruchom(repo, *_kwartalna_od("2025-07-01")) == 0
+    assert _uruchom(
+        repo,
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--od", "2026-01-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "kwartalna",
+        "--metoda-kasowa", "nie",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    ) == 0
+    capsys.readouterr()
+    korekta = (
+        "podatki", "profil", "popraw", "--id", "2",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    kod = _uruchom(repo, *korekta)
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie and "najwcześniej od 2026-07-01" in wyjscie
+    assert _zapytaj_profile(repo, "obowiazuje_od, czestotliwosc_jpk") == [
+        ("2025-07-01", "kwartalna"), ("2026-01-01", "kwartalna"),
+    ]
+
+    assert _uruchom(repo, *korekta, "--podstawa-przejscia", "prog_zal15") == 0
+    assert _zapytaj_profile(repo, "obowiazuje_od, czestotliwosc_jpk") == [
+        ("2025-07-01", "kwartalna"), ("2026-01-01", "miesieczna"),
+    ]
+
+
+def test_zaplanuj_zmiane_z_cli_wyczysc_nip_kasuje_tylko_z_flaga(repo, capsys):
+    # Bez flagi nowy profil dziedziczy NIP z poprzedniego. `--wyczysc-nip` kasuje go w nowym profilu, a stary zostaje.
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY, "--nip-urzedu", "1234567890") == 0
+    capsys.readouterr()
+    zmiana = (
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    assert _uruchom(repo, *zmiana, "--od", "2026-07-01") == 0
+    assert _zapytaj_profile(repo, "obowiazuje_od, nip_urzedu") == [
+        ("2026-01-01", "1234567890"), ("2026-07-01", "1234567890"),
+    ]
+
+    assert _uruchom(repo, *zmiana, "--od", "2026-10-01", "--wyczysc-nip") == 0
+    assert _zapytaj_profile(repo, "obowiazuje_od, nip_urzedu") == [
+        ("2026-01-01", "1234567890"), ("2026-07-01", "1234567890"), ("2026-10-01", None),
+    ]
+
+
 def test_zaplanuj_zmiane_domyka_poprzedni_profil_bez_wplywu_na_przeszlosc(repo):
     """Sedno, nie dodatek: zmiana formy opodatkowania od nowej daty
     nie ma nadpisywać stanu bieżącego ani cofać się do zamkniętych
-    miesięcy."""
+    miesięcy. Zmiana liniowy→skala wchodzi od 1 stycznia (art. 9a PIT),
+    więc test używa 2027-01-01; wcześniejszą datę odmawia test niżej."""
     assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
     kod = _uruchom(
         repo,
         "podatki", "profil", "zaplanuj-zmiane",
-        "--od", "2026-07-01",
+        "--od", "2027-01-01",
         "--forma-opodatkowania", "skala",
         "--status-vat", "czynny",
         "--czestotliwosc-jpk", "miesieczna",
@@ -191,9 +366,40 @@ def test_zaplanuj_zmiane_domyka_poprzedni_profil_bez_wplywu_na_przeszlosc(repo):
         # Marzec należy jeszcze do profilu liniowego sprzed zmiany.
         profil_marzec = podatki_profil.obowiazujacy(conn, date(2026, 3, 1))
         assert profil_marzec.forma_opodatkowania == "liniowy"
-        # Sierpień już do nowego, zaplanowanego profilu.
-        profil_sierpien = podatki_profil.obowiazujacy(conn, date(2026, 8, 1))
-        assert profil_sierpien.forma_opodatkowania == "skala"
+        # Grudzień 2026 nadal liniowy, bo nowy profil zaczyna się 1 stycznia 2027.
+        profil_grudzien = podatki_profil.obowiazujacy(conn, date(2026, 12, 31))
+        assert profil_grudzien.forma_opodatkowania == "liniowy"
+        profil_styczen = podatki_profil.obowiazujacy(conn, date(2027, 1, 1))
+        assert profil_styczen.forma_opodatkowania == "skala"
+    finally:
+        conn.close()
+
+
+def test_zaplanuj_zmiane_liniowy_na_skale_w_srodku_roku_odmawia(repo, capsys):
+    """Zmiana liniowy→skala od 1 lipca 2026 jest odmawiana (art. 9a PIT): rok miałby dwie formy,
+    a program nie ma usunięcia ani poprawy formy w istniejącym profilu. Profil zostaje bez zmian."""
+    assert _uruchom(repo, *_ZAPISZ_LINIOWY) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo,
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--od", "2026-07-01",
+        "--forma-opodatkowania", "skala",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+    )
+
+    assert kod == 1
+    blad = capsys.readouterr().out
+    assert "BŁĄD" in blad
+    assert "tylko od 1 stycznia" in blad
+    cfg, conn = _polacz(repo)
+    try:
+        assert [p.forma_opodatkowania for p in podatki_profil.lista(conn)] == ["liniowy"]
     finally:
         conn.close()
 
@@ -271,9 +477,8 @@ def test_historia_pustego_profilu_nie_udaje_bledu(repo, capsys):
 # strony ODBIORCY: CLI drukuje wynik warstwy usług, nie sam fakt, że
 # funkcja liczy `ostrzezenia` wewnętrznie (dokładnie lekcja z — `print`
 # w warstwie usług nikt by nie zobaczył, więc `WynikZapisuProfilu.
-# ostrzezenia` musi trafić do CLI, a CLI musi je wypisać). WYKAZ obowiązuje
-# od daty wykazu (`podatki.urzedy._DATA_WYKAZU`), więc `--od` niżej jest
-# celowo we wrześniu, nie w styczniu jak `_ZAPISZ_LINIOWY` wyżej.
+# ostrzezenia` musi trafić do CLI, a CLI musi je wypisać). Wykaz sprawdzany jest na dzień
+# dzisiejszy, nie na datę `--od`, więc data profilu nie zmienia ostrzeżenia.
 
 
 def test_zapisz_kod_w_wykazie_nazwa_niezgodna_drukuje_ostrzezenie(repo, capsys):
@@ -339,7 +544,7 @@ def test_zaplanuj_zmiane_kod_w_wykazie_nazwa_niezgodna_drukuje_ostrzezenie(repo,
     kod = _uruchom(
         repo,
         "podatki", "profil", "zaplanuj-zmiane",
-        "--od", "2026-09-01",
+        "--od", "2027-01-01",
         "--forma-opodatkowania", "skala",
         "--status-vat", "czynny",
         "--czestotliwosc-jpk", "miesieczna",

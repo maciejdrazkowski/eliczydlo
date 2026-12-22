@@ -97,6 +97,7 @@ ZAPISY_OKNA = frozenset(
         "testuj_odtworzenie_kopii",
         "ustaw_date_dokumentu",
         "ustaw_rachunek_domyslny",
+        "ustaw_rodzaj_zal15_faktury",
         "ustaw_znacznik_fep",
         "zakoncz_znacznik_fep",
         "dodaj_wspolnika_spolki",
@@ -120,6 +121,7 @@ ZAPISY_OKNA = frozenset(
         "zapisz_dra_kedu",
         "zapisz_dra_rca_kedu",
         "zapisz_zaplate_bez_rachunku",
+        "cofnij_zaplate_bez_rachunku",
         "zapisz_zawiadomienie_zaw_nr",
         "odnotuj_zlozenie_dra_rca_kedu",
         "zaplac_skladki_platnika",
@@ -337,6 +339,13 @@ def test_odczyty_serwera_to_znany_zbior():
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # PIT-11 czyta plik XML z `biezace/<rok>/pit11` na serwerze; okno zdalne bez tego odczytu odmawia.
+        "plik_pit11",
+        # Termin korekty art. 89b idzie z XML faktury zakupu na serwerze; kopia laptopa nie policzyłaby korekty.
+        "pobierz_dane_okresu_jpk",
+        "pobierz_dane_kwartalu_v7k",
+        # Wezwanie czyta dane faktury z jej XML na serwerze; na kopii podgląd odmawiałby przy każdej fakturze.
+        "przygotuj_wezwanie_do_zaplaty",
         # Patrz klienci/zdalne.py: podsumowanie zamknięcia czyta artefakty z dysku serwera.
         "pobierz_podsumowanie_zamkniecia",
         "zdarzenia_podmiotu_z_id",
@@ -344,6 +353,19 @@ def test_odczyty_serwera_to_znany_zbior():
         "otwarte_proby_wysylki_jpk",
         # Skrzynka czyta certyfikat KSeF z sekretów serwera, których kopia laptopa nie ma.
         "pobierz_skrzynke_pracy",
+        # Odczyty VAT i rozliczeń czytają wpisy 89b oraz XML faktur; na kopii laptopa ich nie ma.
+        "pobierz_wyliczenia_miesiaca",
+        "pobierz_platnosci_miesiaca",
+        "pobierz_stan_rozliczenia_miesiaca",
+        "pobierz_wysylki_miesiaca",
+        "pobierz_gotowosc_roku",
+        "pobierz_prognoze_gotowki",
+        "pobierz_ile_odlozyc",
+        "pobierz_zestawienie_nalezne_wplacone",
+        "pobierz_dane_platnosci",
+        "pobierz_dane_pulpitu",
+        "pobierz_stan_sme",
+        "lista_obnizen_zobowiazania_vat",
     }
 
 
@@ -353,6 +375,24 @@ def test_podsumowanie_zamkniecia_czyta_serwer():
     laptopa i pokazywał „Niedostępne” przy plikach, które istnieją na serwerze."""
     assert "pobierz_podsumowanie_zamkniecia" in ODCZYTY_SERWERA
     assert "pobierz_podsumowanie_zamkniecia" not in ODCZYTY_LOKALNE
+
+
+def test_dane_jpk_z_korekta_art_89b_czytaja_serwer():
+    """Korekta nabywcy bierze termin z XML faktury zakupu pod ścieżką serwera. Na ODCZYTY_LOKALNE korekta
+    znikałaby po cichu, a na ODCZYTY_SERWERA dane JPK są te same co w pliku, który idzie do urzędu."""
+    for nazwa in ("pobierz_dane_okresu_jpk", "pobierz_dane_kwartalu_v7k"):
+        assert rodzaj_wywolania(nazwa) == "odczyt_serwera"
+
+
+def test_wezwanie_czyta_xml_na_serwerze():
+    """Podgląd wezwania odtwarza fakturę z jej XML pod ścieżką serwera. Na ODCZYTY_LOKALNE odmawiałby na kopii."""
+    assert rodzaj_wywolania("przygotuj_wezwanie_do_zaplaty") == "odczyt_serwera"
+
+
+def test_plik_pit11_czyta_serwer():
+    """Plik PIT-11 leży w `biezace/<rok>/pit11` na serwerze, a kopia laptopa tego katalogu nie ma. Na
+    ODCZYTY_LOKALNE odczyt szukałby pliku na laptopie i odmawiał w oknie zdalnym za każdym razem."""
+    assert rodzaj_wywolania("plik_pit11") == "odczyt_serwera"
 
 
 def test_skrzynka_pracy_czyta_serwer():
@@ -406,10 +446,41 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 126
+    assert len(ZAPISY_OKNA) == 128
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
+
+
+def _wysylane_bez_potwierdzenia() -> list[str]:
+    """Polecenia z `WYMAGAJA_POTWIERDZENIA` wskazane w `gui/**` poza wywołaniem `potwierdzone...`. Argument
+    `funkcja=` idzie do pomocnika, który sam owija go w `potwierdzone_w_dialogu` (anulowanie wpisów WEW i call-off)."""
+    wynik: list[str] = []
+    for plik in sorted((PACKAGE_ROOT / "gui").rglob("*.py")):
+        drzewo = _parsuj(plik)
+        owiniete: set[int] = set()
+        for wezel in ast.walk(drzewo):
+            if isinstance(wezel, ast.Call) and isinstance(wezel.func, ast.Name):
+                if wezel.func.id in ("potwierdzone_w_dialogu", "potwierdzone"):
+                    owiniete |= {id(w) for w in ast.walk(wezel)}
+            if isinstance(wezel, ast.keyword) and wezel.arg == "funkcja":
+                owiniete |= {id(w) for w in ast.walk(wezel.value)}
+        for wezel in ast.walk(drzewo):
+            if (
+                isinstance(wezel, ast.Attribute)
+                and isinstance(wezel.value, ast.Name)
+                and wezel.value.id == "polecenia"
+                and wezel.attr in zdalne.WYMAGAJA_POTWIERDZENIA
+                and id(wezel) not in owiniete
+            ):
+                wynik.append(f"{plik.name}:{wezel.lineno}:{wezel.attr}")
+    return wynik
+
+
+def test_zapisy_z_potwierdzeniem_sa_owijane_w_dialog():
+    """Wątek zdalny odmawia zapisu z `WYMAGAJA_POTWIERDZENIA` bez `potwierdzone`, zanim cokolwiek wyśle. Ekran,
+    który wywołuje taki zapis bez owinięcia, zawsze kończy się odmową (tak padał zasiew planu kont)."""
+    assert _wysylane_bez_potwierdzenia() == []
 
 
 def test_ustanie_wylaczenia_jest_zapisem_zdalnym_z_potwierdzeniem():
@@ -544,7 +615,9 @@ def test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli():
 @pytest.mark.parametrize(
     ("nazwa", "oczekiwany"),
     [
-        ("pobierz_dane_pulpitu", "odczyt_lokalny"),
+        ("pobierz_dane_pulpitu", "odczyt_serwera"),
+        ("pobierz_dane_pulpitu_z_kopii", "odczyt_lokalny"),
+        ("pobierz_zalegle_terminy", "odczyt_lokalny"),
         ("wydruk_kontrolny_dra_kedu", "odczyt_lokalny"),
         ("rozrachunki_i_zapisy", "odczyt_lokalny"),
         ("pobierz_stan_kopii", "odczyt_serwera"),
@@ -606,6 +679,17 @@ def test_skrzynka_bez_sieci_ma_wariant_z_kopii():
     assert "pobierz_skrzynke_pracy_z_kopii" not in ODCZYTY_SERWERA
     assert rodzaj_wywolania("pobierz_skrzynke_pracy_z_kopii") == "odczyt_lokalny"
     assert rodzaj_wywolania("pobierz_skrzynke_pracy") == "odczyt_serwera"
+
+
+def test_pulpit_bez_sieci_ma_wariant_z_kopii():
+    """Pulpit z serwerem zostaje na ODCZYTY_SERWERA, a bez połączenia okno woła wariant z kopii (ODCZYTY_LOKALNE).
+    Zaległe terminy czytają tylko szablony i plany z bazy, więc są lokalne i nie potrzebują serwera."""
+    assert "pobierz_dane_pulpitu" in ODCZYTY_SERWERA
+    assert "pobierz_dane_pulpitu" not in ODCZYTY_LOKALNE
+    assert "pobierz_dane_pulpitu_z_kopii" in ODCZYTY_LOKALNE
+    assert rodzaj_wywolania("pobierz_dane_pulpitu_z_kopii") == "odczyt_lokalny"
+    assert "pobierz_zalegle_terminy" in ODCZYTY_LOKALNE
+    assert "pobierz_zalegle_terminy" not in ODCZYTY_SERWERA
 
 
 # --- klasyfikator: tryb "x" i prywatny pomocnik ------------------------------

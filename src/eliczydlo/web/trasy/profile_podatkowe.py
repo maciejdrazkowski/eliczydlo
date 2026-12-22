@@ -49,6 +49,14 @@ SPOSOBY_ZALICZEK = (
     ("uproszczone", "Uproszczone (1/12 z dochodu z zeznania)"),
 )
 TAK_NIE = (("tak", "Tak"), ("nie", "Nie"))
+#: Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–5 ustawy o VAT); kody jak w `podatki.profil`.
+PODSTAWY_PRZEJSCIA = (
+    ("dobrowolny", "Dobrowolnie po 4 kwartałach (art. 99 ust. 4)"),
+    ("prog_zal15", "Próg załącznika nr 15 (art. 99 ust. 3c)"),
+    ("import_33a", "Import z art. 33a (art. 99 ust. 3d)"),
+    ("brak_terminala", "Brak terminala płatniczego (art. 99 ust. 3e)"),
+    ("limit_sprzedazy", "Przekroczenie progu sprzedaży (art. 99 ust. 5 i 6 pkt 2)"),
+)
 
 
 def _metoda_z_formularza(wartosc: str) -> bool | None:
@@ -183,6 +191,7 @@ def profile_podatkowe(request: Request) -> Response:
             "token_przychod": operacje.nowy_token(),
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
             "tak_nie": TAK_NIE,
+            "podstawy_przejscia": PODSTAWY_PRZEJSCIA,
             "token_kasowe_zawieszenie": operacje.nowy_token(),
             "powiazanie_kontrahenta": POWIAZANIE_KONTRAHENTA,
             "token_kontrahent_powiazany": operacje.nowy_token(),
@@ -536,6 +545,9 @@ def zaplanuj(
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
     wczesniejsza_dzialalnosc: str = Form(""),
+    podstawa_przejscia: str = Form(""),
+    wyczysc_nip: str = Form(""),
+    wyczysc_wylaczenia_art113: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
@@ -557,15 +569,18 @@ def zaplanuj(
             nazwa_urzedu=nazwa_urzedu.strip(),
             adres_urzedu=adres_urzedu.strip(),
             nip_urzedu=nip_urzedu.strip() or None,
+            wyczysc_nip=wyczysc_nip == "tak",
             wylaczenia_art113=wylaczenia_art113_z_tekstu(wylaczenia_art113),
+            wyczysc_wylaczenia_art113=wyczysc_wylaczenia_art113 == "tak",
             metoda_kasowa=_metoda_z_formularza(metoda_kasowa),
             wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
             wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
+            podstawa_przejscia=podstawa_przejscia.strip() or None,
         )
         return Wynik(
-            (f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia),
+            ("Zaplanowano zmianę profilu.", *wynik.zmiany, *wynik.ostrzezenia),
             ostrzezenia=bool(wynik.ostrzezenia),
         )
 
@@ -601,6 +616,7 @@ def popraw(
     wyczysc_nip: str = Form(""),
     wyczysc_wylaczenia_art113: str = Form(""),
     wczesniejsza_dzialalnosc: str = Form(""),
+    podstawa_przejscia: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         uzupelnij(
@@ -631,6 +647,7 @@ def popraw(
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
             wczesniejsza_dzialalnosc=_metoda_z_formularza(wczesniejsza_dzialalnosc),
+            podstawa_przejscia=podstawa_przejscia.strip() or None,
         )
         return Wynik(
             (f"Poprawiono profil nr {wynik.profil_id}. Okres bez zmian.", *wynik.ostrzezenia),

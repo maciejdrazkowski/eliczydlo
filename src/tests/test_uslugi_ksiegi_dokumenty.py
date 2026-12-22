@@ -1692,6 +1692,7 @@ def _zbuduj_dane(
     numer: str, *, data_sprzedazy: date = _SPRZEDAZ, data_wystawienia: date = _SPRZEDAZ
 ) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=data_wystawienia,
         data_sprzedazy=data_sprzedazy,
@@ -2989,7 +2990,7 @@ def test_faktura_koncowa_rozlicza_zaliczke_dostawcy(
     assert _saldo_konta(conn, "402") == 1000000
     assert _saldo_konta(conn, "222") == 230000
     assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
     zal_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)).fetchone()
     fv_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()
     assert (Decimal(str(zal_rej[0])), Decimal(str(zal_rej[1]))) == (Decimal("3000.00"), Decimal("690.00"))
@@ -3027,7 +3028,7 @@ def test_zaliczka_z_czesciowym_odliczeniem_zgadza_222_z_rejestrem(
     assert _saldo_konta(conn, "222") == 115000
     assert _saldo_konta(conn, "402") == 1115000
     assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_zaliczka_7000_i_koncowa_3000_ksieguje_te_same_konta(
@@ -3061,7 +3062,7 @@ def test_zaliczka_7000_i_koncowa_3000_ksieguje_te_same_konta(
     fv_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()
     assert (Decimal(str(zal_rej[0])), Decimal(str(zal_rej[1]))) == (Decimal("7000.00"), Decimal("1610.00"))
     assert (Decimal(str(fv_rej[0])), Decimal(str(fv_rej[1]))) == (Decimal("3000.00"), Decimal("690.00"))
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_zaplata_zaliczki_zamyka_jej_rozrachunek_a_koncowa_zostaje_do_zaplaty(
@@ -3091,7 +3092,7 @@ def test_zaplata_zaliczki_zamyka_jej_rozrachunek_a_koncowa_zostaje_do_zaplaty(
     ksiegi_rozrachunki.rozlicz(conn, rozrachunek_id=wynik_zal.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None)
     assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).rozliczony
     assert ksiegi_rozrachunki.rozrachunek(conn, wynik_fv.rozrachunek_id).pozostalo == Decimal("8610.00")
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_zaliczka_i_koncowa_z_roznymi_proporcjami_licza_sie_swoimi(
@@ -3130,7 +3131,7 @@ def test_zaliczka_i_koncowa_z_roznymi_proporcjami_licza_sie_swoimi(
         for i in (zal_id, fv_id)
     ]
     assert [Decimal(str(x)) for x in k43] == [Decimal("345.00"), Decimal("1288.00")]
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_zaliczka_i_koncowa_bez_odliczenia_daja_koszt_12300_bez_222(
@@ -3153,7 +3154,7 @@ def test_zaliczka_i_koncowa_bez_odliczenia_daja_koszt_12300_bez_222(
     assert _saldo_konta(conn, "402") == 1230000
     assert _saldo_konta(conn, "222") == 0
     assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
-    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="200").sprawdz()
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC, konto_syntetyczne="210").sprawdz()
 
 
 def test_powtorzona_zaliczka_na_liscie_odmawia(
@@ -3261,9 +3262,12 @@ def test_reczny_dekret_korekty_odmawia_zamiast_sprzedazy_na_pelne_kwoty(
     Bez poprawki dekret powstaje, więc test jest czerwony."""
     cfg, conn = spolka
     pierwotna_id = _wstaw_fakture_sprzedazy(conn)
-    korekta_id = _wstaw_fakture_sprzedazy(conn, numer="FK/2027/1")
+    # FV/2027/1 zajmuje pierwotna (UNIQUE seria, rok, nr_w_roku), więc korekta wchodzi jako FV/2027/2,
+    # a UPDATE nadaje jej seryjny numer FK/2027/1.
+    korekta_id = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/2")
     conn.execute(
-        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
+        "UPDATE faktura_sprzedazy SET seria = 'FK', numer = 'FK/2027/1', nr_w_roku = 1, "
+        "koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
         (pierwotna_id, korekta_id),
     )
     conn.commit()
