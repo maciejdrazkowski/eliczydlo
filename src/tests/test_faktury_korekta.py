@@ -634,3 +634,39 @@ def test_cli_koryguj_spolce_idzie_do_ksiag_nie_do_kpir(tmp_path, wywolania, caps
     assert "Nie ma faktury sprzedaży o numerze FV/2026/2" in out
     assert "a nie podatkową księgę przychodów i rozchodów" not in out
     assert wywolania == []
+
+
+def test_cli_koryguj_po_awarii_przed_danymi_nie_czyta_kwot_z_none(tmp_path, monkeypatch, capsys):
+    """Awaria po wysyłce, zanim zbudowano dane korekty, daje `dane=None`. CLI ma wtedy
+    nie drukować różnicy kwot i zakończyć się kodem 1, a nie `AttributeError` po wysłaniu."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.faktury.wystaw import WynikWystawienia
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+
+    wystawienie = WynikWystawienia(
+        faktura_id=9,
+        numer="FK/2026/1",
+        status="wyslana",
+        tryb_wystawienia="online",
+        nr_ksef="KSEF-KOREKTA-1",
+        sciezka_xml=Path("FK-2026-1.xml"),
+        sciezka_upo=None,
+        ostrzezenia_bialej_listy=[],
+        rachunek_iban="PL61109010140000071219812874",
+        rachunek_bank=None,
+    )
+    wynik = WynikWystawieniaIZaksiegowania(
+        wystawienie=wystawienie,
+        dane=None,
+        sciezka_pdf=None,
+        kpir_wpis_id=None,
+        rejestr_vat_id=None,
+        eksport=[],
+        nie_dokonczono="Faktura FK/2026/1 JEST w KSeF, ale program nie dokończył zapisu.",
+    )
+    monkeypatch.setattr(polecenia, "koryguj_fakture", lambda *a, **k: wynik)
+
+    plik = _podmiot_cli(tmp_path, "jdg")
+    assert main(["--config", str(plik), *_ARGV_KORYGUJ]) == 1
+    assert "różnica" not in capsys.readouterr().out

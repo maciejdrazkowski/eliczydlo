@@ -4186,7 +4186,9 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  numer KSeF: {wystawienie.nr_ksef}")
     if wystawienie.sciezka_upo:
         print(f"  UPO: {wystawienie.sciezka_upo}")
-    print(f"  różnica: netto {dane.netto}, VAT {dane.vat}, brutto {dane.brutto}")
+    # `dane` jest `None`, gdy awaria po wysyłce przyszła przed ich zbudowaniem: wtedy nie ma kwot do pokazania.
+    if dane is not None:
+        print(f"  różnica: netto {dane.netto}, VAT {dane.vat}, brutto {dane.brutto}")
     for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
         print(f"  OSTRZEŻENIE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
