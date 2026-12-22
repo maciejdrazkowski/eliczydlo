@@ -461,7 +461,18 @@ def usun(conn: sqlite3.Connection, *, nabycie_id: int) -> sqlite3.Row:
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+    calosc = conn.execute("SELECT * FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
+    kolumny = [opis[0] for opis in calosc.description]
+    dane_przed = dict(zip(kolumny, calosc.fetchone(), strict=True))
     conn.execute("DELETE FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
+    # Po DELETE nie da się odtworzyć kwot ani numeru dokumentu, więc ślad niesie cały usunięty wiersz.
+    core_dziennik.zapisz(
+        conn,
+        operacja="rejestr_vat_nabycie_usuniete",
+        encja="rejestr_vat_nabycie_towarow",
+        encja_id=nabycie_id,
+        dane_przed=dane_przed,
+    )
     return wiersz
 
 

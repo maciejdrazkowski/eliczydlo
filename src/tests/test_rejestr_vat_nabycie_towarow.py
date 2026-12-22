@@ -1123,6 +1123,14 @@ def test_wnt_z_zlym_numerem_w_bazie_blokuje_vat_ue_z_id_i_daje_sie_usunac(cfg_i_
     uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=1)
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
     assert vat_dane.zbierz(conn, _OKRES).pozycje == {}
+    # Usunięcie zostaje w dzienniku z całym wierszem, bo po DELETE kwoty i numer dokumentu nie wracają.
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_nabycie_usuniete")
+    assert len(wpisy) == 1
+    przed, po = wpisy[0]
+    assert po is None
+    assert przed["id"] == 1
+    assert przed["dowod"] == "DE-FV/2026/9"
+    assert przed["nr_kontrahenta"] == "123456789012345"
 
 
 def test_wdt_kwartalny_vat_ue_po_miesiacach_a_deklaracja_kwartalu_bez_zmian(cfg_i_baza):
