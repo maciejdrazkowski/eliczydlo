@@ -4582,11 +4582,10 @@ def _pozycja_kompletnosc_dokumentow(
     zostaje KPiR-owa — to jest lista kontrolna rozliczenia rocznego PIT,
     poza zakresem.
 
-    Dopóki rok trwa (a przy działalności zakończonej w tym roku — dopóki ona się
-    nie skończy), status jest „Niedostępne przed końcem roku” —
-    grudniowe dokumenty jeszcze nie przyszły, więc każda odpowiedź o
-    kompletności byłaby odpowiedzią na pytanie zadane za wcześnie
-    (ekran pokazuje w tym miejscu tę plakietkę).
+    Przed dniem końca roku rozliczeniowego (31.12, a przy działalności zakończonej w tym roku — dzień zakończenia)
+    status jest „Niedostępne przed końcem roku” — grudniowe dokumenty jeszcze nie przyszły, więc każda
+    odpowiedź o kompletności była odpowiedzią na pytanie zadane za wcześnie (ekran pokazuje w tym miejscu tę
+    plakietkę). Od dnia końca karta jest dostępna, choć zamknięcie roku wolno dopiero dzień później.
 
     Oba odczyty zaległości są REJESTREM CAŁYM, nie zawężonym do roku, i
     to jest świadome — `uslugi.faktury.niezaksiegowane` i `uslugi
@@ -4599,22 +4598,17 @@ def _pozycja_kompletnosc_dokumentow(
     czysty”) i prawdziwe, zamiast szerszego i niesprawdzonego."""
     opis = OPISY_POZYCJI[POZYCJA_KOMPLETNOSC_DOKUMENTOW]
     koniec = _koniec_rozliczenia_rocznego(cfg, conn, rok)
-    zakonczenie = _dzien_zakonczenia_w_roku(cfg, conn, rok)
-    # Ta sama granica co `uslugi.kpir.powod_trwania_roku`: dostępne dopiero PO dniu końca (rok bez zakończenia
-    # — po 31.12), także w dniu zakończenia działalności kompletność jeszcze się nie liczy.
-    trwa = dzis <= koniec
+    # Karta jest tylko kontrolą stanu rejestru, więc otwiera się już w dniu końca (31.12 albo dzień zakończenia
+    # działalności). Zamknięcie roku wymaga, żeby ten dzień był już za nami (`uslugi.kpir.powod_trwania_roku`),
+    # więc to dwie różne granice, a nie jedna.
+    trwa = dzis < koniec
     if trwa:
-        kiedy = (
-            f"zakończeniu roku {rok}"
-            if zakonczenie is None
-            else f"zakończeniu działalności {koniec.isoformat()}"
-        )
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_KOMPLETNOSC_DOKUMENTOW,
             opis=opis,
             status=STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU,
             powod=(
-                f"Pełna kompletność będzie dostępna po {kiedy} "
+                f"Pełna kompletność będzie dostępna od {koniec.isoformat()} "
                 f"(dziś {dzis.isoformat()})."
             ),
         )
