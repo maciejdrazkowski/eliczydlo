@@ -12,6 +12,7 @@ Oczekiwane kwoty policzone RĘCZNIE z przepisu, nie funkcją programu:
 
 from __future__ import annotations
 
+import csv
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -22,9 +23,12 @@ from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
 from eliczydlo.bledy import BankError, KpirError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import roznice_kursowe
-from tests.conftest import oznacz_podmiot
+from eliczydlo.uslugi import bank as uslugi_bank
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 
@@ -871,3 +875,66 @@ def test_popraw_do_zerowej_roznicy_zostaje_samo_storno(conn):
         ("2026-10", Decimal("2155"), Decimal("0"), "dowod_wewnetrzny"),
         ("2026-10", Decimal("-2155"), Decimal("0"), "dowod_wewnetrzny"),
     ]
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "cron"},
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "podatki": {},
+            "jpk": {},
+            "sciezki": {"baza_danych": "dane/k.db", "eksport": "dane/eksport", "biezace": "biezace"},
+        },
+    )
+
+
+def _kol10_kpir_csv(cfg: Konfiguracja) -> list[str]:
+    """Kolumna 10 (pozostałe przychody) `kpir-2026.csv` z eksportu, wiersz po wierszu."""
+    with (cfg.sciezka("eksport") / "kpir-2026.csv").open(encoding="utf-8", newline="") as f:
+        return [wiersz["Pozostałe przychody"] for wiersz in csv.DictReader(f)]
+
+
+def test_poprawka_kwoty_przepisuje_kpir_csv(conn, tmp_path):
+    """Poprawka kwoty zmienia KPiR, więc `kpir-2026.csv` ma pokazywać to samo co baza. Zakup 1000,00 EUR (netto po
+    kursie NBP 4310,00 zł), zapłata 2100,00 zł: wpis 2210,00 zł w kol. 10. Poprawka na 500,00 EUR: część NBP
+    4310,00 x 500 / 1000 = 2155,00 zł, różnica 2100,00 - 2155,00 = -55,00 zł, czyli przychód 55,00 zł. Plik ma mieć
+    storno -2210,00 i 55,00 zamiast starego 2210,00."""
+    cfg = _cfg(tmp_path)
+    _, pozycja_id = _stan_sprzed_poprawki(conn)
+    eksportuj_po_zmianie(cfg, conn, 2026)
+    assert "2210.00" in _kol10_kpir_csv(cfg)
+
+    uslugi_bank.popraw_kwote_roznicy(
+        cfg, conn, _wiersz_roznicy(conn, pozycja_id), Decimal("500.00"), kontekst=kontekst_testowy()
+    )
+
+    kol10 = _kol10_kpir_csv(cfg)
+    assert "-2210.00" in kol10
+    assert "55.00" in kol10
+    assert "2210.00" not in kol10
+
+
+def test_zatwierdzenie_zaplaty_z_roznica_przepisuje_kpir_csv(conn, tmp_path):
+    """Przypisanie zapłaty z konta w złotych do faktury w euro liczy różnicę w tej samej transakcji i dopisuje wpis
+    KPiR, więc `kpir-2026.csv` ma go pokazać od razu. Faktura 1000,00 EUR (netto po kursie NBP 4310,00 zł), zapłata
+    2100,00 zł: przychód 2210,00 zł w kol. 10."""
+    cfg = _cfg(tmp_path)
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-2100.00", data="2026-10-12")
+
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg,
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ="zakup",
+        kwota_waluty=Decimal("1000.00"),
+        kontekst=kontekst_testowy(),
+    )
+
+    assert "2210.00" in _kol10_kpir_csv(cfg)

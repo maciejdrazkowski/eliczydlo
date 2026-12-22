@@ -5663,10 +5663,10 @@ def wiersze_roznic_do_poprawy(
 
 def popraw_kwote_roznicy(
     cfg: Konfiguracja, conn: sqlite3.Connection, roznica_id: int, *, kwota_waluty: str, kontekst: Kontekst
-) -> None:
+) -> list[Path]:
     """Poprawia kwotę w walucie faktury wiersza różnicy kursowej: CLI `bank roznica-kursowa popraw`,
-    okno i strona wołają tę samą usługę `uslugi.bank.popraw_kwote_roznicy`."""
-    uslugi_bank.popraw_kwote_roznicy(conn, roznica_id, parsuj_kwote(kwota_waluty), kontekst=kontekst)
+    okno i strona wołają tę samą usługę `uslugi.bank.popraw_kwote_roznicy`. Zwraca pliki eksportu."""
+    return uslugi_bank.popraw_kwote_roznicy(cfg, conn, roznica_id, parsuj_kwote(kwota_waluty), kontekst=kontekst)
 
 
 def oznacz_bez_dopasowania(

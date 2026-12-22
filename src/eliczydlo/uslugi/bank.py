@@ -3,9 +3,8 @@
 Dlaczego osobno od `uslugi.eksport.eksportuj_po_zmianie`: tamta funkcja
 składa eksporty **księgi** (KPIR, rejestry VAT, dziennik zdarzeń) i jest
 wołana po każdej mutacji księgi. Wyciąg bankowy nie jest dowodem
-księgowym i `bank` nigdy nie pisze do KPIR — import wyciągu nie jest
-mutacją księgi i nie ma powodu, żeby
-przepisywał `kpir-2026.csv`.
+księgowym i `bank` nie pisze do KPIR poza różnicą kursową (art. 24c, `kpir/roznice_kursowe.py`). Import wyciągu
+nie jest mutacją księgi i nie przepisuje `kpir-2026.csv`; zapis różnicy kursowej tak (patrz `zatwierdz_dopasowanie`).
 
 Zasada zostaje jednak ta sama: `wyciagi-{rok}.csv` jest w liście
 eksportów audytowych, więc **żadna mutacja tabeli
@@ -260,7 +259,7 @@ def dopasuj_i_eksportuj(
 
 @dataclass(frozen=True)
 class WynikRozstrzygniecia:
-    eksport: list[Path]  # pliki wyciągów po regeneracji eksportu
+    eksport: list[Path]  # pliki wyciągów po regeneracji; przy różnicy kursowej też `kpir-RRRR.csv`
     uwagi: str  # dopiski kontroli zakupu (art. 108g, 105a) dla wskazanej faktury; "" gdy nie ma czego pokazać
 
 
@@ -288,6 +287,7 @@ def zatwierdz_dopasowanie(
     `wyciagi-{rok}.csv` (kolumny `faktura_*_id`/`pewnosc_dopasowania`
     są w eksporcie)."""
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
+    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
         bank_dopasowanie.zatwierdz_dopasowanie(
@@ -305,7 +305,16 @@ def zatwierdz_dopasowanie(
             if typ == "zakup"
             else ""
         )
-        return WynikRozstrzygniecia(eksport=eksportuj_wyciagi(cfg, conn), uwagi=uwagi)
+        eksport = eksportuj_wyciagi(cfg, conn)
+        # Różnica kursowa zapisana w tej transakcji dopisuje wpis do KPiR (art. 24c): rok tego wpisu przepisujemy
+        # jak każdą mutację księgi, żeby `kpir-RRRR.csv` pokazywał to, co jest w bazie.
+        lata = {
+            int(r[0][:4])
+            for r in conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,))
+        }
+        for rok in sorted(lata):
+            eksport += eksportuj_po_zmianie(cfg, conn, rok)
+        return WynikRozstrzygniecia(eksport=eksport, uwagi=uwagi)
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:
@@ -332,13 +341,21 @@ def wiersze_roznic_do_poprawy(conn: sqlite3.Connection) -> tuple["WierszDoPopraw
     return roznice_kursowe.wiersze_do_poprawy(conn)
 
 
-def popraw_kwote_roznicy(conn: sqlite3.Connection, roznica_id: int, kwota_waluty: Decimal, *, kontekst: Kontekst) -> None:
+def popraw_kwote_roznicy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, roznica_id: int, kwota_waluty: Decimal, *, kontekst: Kontekst
+) -> list[Path]:
     """Poprawia kwotę w walucie faktury wiersza różnicy kursowej (migracja 0280 wpisała brutto) i przelicza
-    KPiR stornem i nowym wpisem w jednej transakcji. Szczegóły i odmowy w `kpir.roznice_kursowe`."""
+    KPiR stornem i nowym wpisem w jednej transakcji, a potem przepisuje `kpir-RRRR.csv` roku płatności.
+    Szczegóły i odmowy w `kpir.roznice_kursowe`."""
     from eliczydlo.kpir import roznice_kursowe
+    from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
         roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty)
+        rok = int(
+            conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0][:4]
+        )
+        return eksportuj_po_zmianie(cfg, conn, rok)
 
 
 def dodaj_rachunek(
