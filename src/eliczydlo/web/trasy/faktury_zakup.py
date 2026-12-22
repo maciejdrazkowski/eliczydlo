@@ -254,6 +254,8 @@ def faktury_zakup(request: Request) -> Response:
             "token_call_off_powrot": operacje.nowy_token(),
             "token_call_off_ustanie": operacje.nowy_token(),
             "token_anulowania_przemieszczenia": operacje.nowy_token(),
+            "token_dowod_przemieszczenia": operacje.nowy_token(),
+            "token_stawka_przemieszczenia": operacje.nowy_token(),
             "token_anulowania_call_off": operacje.nowy_token(),
             "token_anulowania_zdarzenia": operacje.nowy_token(),
             "token_powrot_wylaczenia": operacje.nowy_token(),
@@ -707,6 +709,56 @@ def anuluj_przemieszczenie(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_przemieszczenie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Anulowanie przemieszczenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/przemieszczenie/dowod")
+def dowod_przemieszczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer: str = Form(""),
+    data_otrzymania: str = Form(""),
+    dokument: str = Form(""),
+) -> Response:
+    """Dowód wywozu WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-dowod` i okno."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.zapisz_dowod_przemieszczenia(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: dowód wywozu przemieszczenia {numer.strip()}"),
+                numer=numer,
+                data_otrzymania=data_otrzymania,
+                dokument=dokument,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "dowod_przemieszczenia", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Dowód wywozu przemieszczenia", wynik, stan)
+
+
+@router.post("/faktury-zakup/przemieszczenie/stawka")
+def stawka_przemieszczenia(
+    request: Request,
+    token_operacji: str = Form(""),
+    numer: str = Form(""),
+    stawka_vat: str = Form(""),
+) -> Response:
+    """Stawka krajowa dla WDT z przemieszczenia bez dowodu: ta sama funkcja co `rejestr-vat przemieszczenie-stawka`."""
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.zapisz_stawke_przemieszczenia(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: stawka krajowa przemieszczenia {numer.strip()}"),
+                numer=numer,
+                stawka_vat=stawka_vat,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "stawka_przemieszczenia", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Stawka krajowa przemieszczenia", wynik, stan)
 
 
 @router.get("/faktury-zakup/wylaczenia-otwarte")

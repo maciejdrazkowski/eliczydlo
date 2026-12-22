@@ -791,3 +791,19 @@ def test_jdg_mzp_rok_2026_otwarty_odmawia_w_cli_i_na_stronie(
     assert "Plik DRA i RCA płatnika nie powstał" in tekst_strony(odp)
     assert "kpir zamknij-rok" in tekst_strony(odp)
     assert not uslugi_zus.sciezka_pliku_platnika(ustawienia.cfg, OKRES_MZP).exists()
+
+
+# --- C225#4 (r5): oznaczenie ręczne wynagrodzenia płatnika na stronie DRA i RCA ---
+
+
+@pokrywa_mutacje("oznacz_wynagrodzenie_ujete_recznie")
+def test_ujecie_reczne_na_stronie_bez_odnotowanej_dra_odmawia_bez_zapisu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    odp = klient.post(
+        "/dra-rca-platnika/ujeto-recznie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "u", "okres": "2026-12"},
+    )
+
+    assert "DRA nie została odnotowana" in tekst_strony(odp)
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wynagrodzenie_platnika_ujeto_recznie'"
+    ).fetchone()[0] == 0

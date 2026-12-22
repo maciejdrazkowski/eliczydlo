@@ -250,6 +250,7 @@ from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import pit37 as uslugi_pit37
 from eliczydlo.uslugi import podatki as uslugi_podatki
+from eliczydlo.podatki.wspolnik import OkresWspolnika
 from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import postepowania as uslugi_postepowania
@@ -730,6 +731,7 @@ def wystaw_fakture(
     termin: date | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    zbycie_srodka_trwalego: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """WYJĄTEK 3 z pięciu od zasady „zero decyzji" tego pliku (lista
@@ -769,6 +771,7 @@ def wystaw_fakture(
             potwierdzono_9a=potwierdzono_9a,
             gtu=gtu,
             tp=tp,
+            zbycie_srodka_trwalego=zbycie_srodka_trwalego,
             http=http,
         )
         return _dopisz_ostrzezenia_limitu(wynik_zaksiegowany, ostrzezenia)
@@ -788,6 +791,7 @@ def wystaw_fakture(
         srodowisko=srodowisko,
         gtu=gtu,
         tp=tp,
+        zbycie_srodka_trwalego=zbycie_srodka_trwalego,
         http=http,
     )
     return _dopisz_ostrzezenia_limitu(wynik_zadekretowany, ostrzezenia)
@@ -1598,6 +1602,7 @@ def wystaw_fakture_z_formularza(
     termin: date | None = None,
     gtu: str | None = None,
     tp: bool = False,
+    zbycie_srodka_trwalego: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
     """Wystawienie faktury z NAPISÓW formularza — droga strony i kolejki
@@ -1632,6 +1637,7 @@ def wystaw_fakture_z_formularza(
         termin=termin,
         gtu=kody_gtu,
         tp=tp,
+        zbycie_srodka_trwalego=zbycie_srodka_trwalego,
         http=http,
     )
 
@@ -4385,6 +4391,48 @@ def zamknij_okres_wspolnika(
     return uslugi_podatki.zamknij_okres_wspolnika(
         cfg, conn, kontekst=kontekst, obowiazuje_do_tekst=obowiazuje_do_tekst
     )
+
+
+def popraw_okres_wspolnika(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    obowiazuje_od_tekst: str,
+    obowiazuje_do_tekst: str,
+) -> int:
+    """Okno i strona: poprawa dat okresu wspólnika (`uslugi.podatki.popraw_okres_wspolnika`), ta sama usługa co CLI
+    `podatki wspolnik-popraw`."""
+    return uslugi_podatki.popraw_okres_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        obowiazuje_od_tekst=obowiazuje_od_tekst,
+        obowiazuje_do_tekst=obowiazuje_do_tekst,
+    )
+
+
+def usun_okres_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int) -> int:
+    """Okno i strona: usunięcie okresu wspólnika wpisanego przez pomyłkę (`uslugi.podatki.usun_okres_wspolnika`),
+    ta sama usługa co CLI `podatki wspolnik-usun`."""
+    return uslugi_podatki.usun_okres_wspolnika(cfg, conn, kontekst=kontekst, okres_id=okres_id)
+
+
+def lista_okresow_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[OkresWspolnika, ...]:
+    """Okno i strona: okresy wspólnika z numerami do wyboru przy poprawce i usunięciu. Czysty odczyt."""
+    del kontekst
+    return uslugi_podatki.lista_okresow_wspolnika(cfg, conn)
+
+
+def oznacz_wynagrodzenie_ujete_recznie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres: str) -> str:
+    """Okno i strona: wynagrodzenie płatnika bez ujęcia w księgach oznaczone jako ujęte ręcznie
+    (`uslugi.wynagrodzenie_platnika.oznacz_ujete_recznie`), ta sama usługa co CLI `zus dra-rca-kedu-ujeto-recznie`."""
+    del cfg
+    return uslugi_wynagrodzenie.oznacz_ujete_recznie(conn, kontekst=kontekst, okres=okres)
 
 
 def pobierz_skladke_zdrowotnej_wspolnika(
@@ -12292,6 +12340,24 @@ def anuluj_przemieszczenie(
     """Anulowanie przemieszczenia WDT, WNT albo wyłączenia po numerze `WEW/RRRR/NNNN`: ta sama funkcja co
     `rejestr-vat przemieszczenie-anuluj`, okno i strona. Cofnięcia nie ma; poprawny wpis wystawia się od nowa."""
     return uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=kontekst, dowod=dowod, powod=powod)
+
+
+def zapisz_dowod_przemieszczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, data_otrzymania: str, dokument: str
+) -> str:
+    """Dowód wywozu WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-dowod`, okno i strona."""
+    return uslugi_rejestr_vat.zapisz_dowod_przemieszczenia(
+        conn, kontekst=kontekst, numer=numer, data_otrzymania=data_otrzymania, dokument=dokument
+    )
+
+
+def zapisz_stawke_przemieszczenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, stawka_vat: str
+) -> str:
+    """Stawka krajowa dla WDT z przemieszczenia: ta sama funkcja co `rejestr-vat przemieszczenie-stawka`, okno i strona."""
+    return uslugi_rejestr_vat.zapisz_stawke_przemieszczenia(
+        conn, kontekst=kontekst, numer=numer, stawka_vat=stawka_vat
+    )
 
 
 def anuluj_call_off(

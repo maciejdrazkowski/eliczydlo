@@ -86,7 +86,7 @@ def test_tytul_skladek_na_stronie_zapisuje_wybor_w_okresie(klient, csrf_sesji, u
 
     assert odp.status_code == 200
     assert "Zapisano tytuł składek w okresie wspólnika" in tekst_strony(odp)
-    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] == "wspolnik"
+    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM wspolnik_tytul_skladek").fetchone()[0] == "wspolnik"
 
 
 def test_tytul_skladek_na_stronie_odrzuca_wartosc_spoza_listy(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -96,7 +96,7 @@ def test_tytul_skladek_na_stronie_odrzuca_wartosc_spoza_listy(klient, csrf_sesji
     odp = _post(klient, csrf_sesji, "/podatki/wspolnik/tytul", token=TOKEN_2, tytul_skladek="oba")
 
     assert "nie istnieje" in tekst_strony(odp)
-    assert baza_ksiegowa.execute("SELECT tytul_skladek FROM okres_wspolnika").fetchone()[0] is None
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM wspolnik_tytul_skladek").fetchone()[0] == 0
 
 
 @pokrywa_mutacje("ustaw_chorobowa_wspolnika")
@@ -156,8 +156,12 @@ def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ust
     baza_ksiegowa.execute(SQL_DANE_OSOBY)
     baza_ksiegowa.commit()
     _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
-    # Zbieg z JDG wymaga wybranego tytułu składek, a ten test sprawdza tylko plik i termin.
-    baza_ksiegowa.execute("UPDATE okres_wspolnika SET tytul_skladek = 'wspolnik'")
+    # Zbieg z JDG wymaga wybranego tytułu składek, a ZUA odpowiedzi o chorobową; ten test sprawdza tylko plik i termin.
+    baza_ksiegowa.execute(
+        "INSERT INTO wspolnik_tytul_skladek (okres_id, od_miesiaca, tytul_skladek) "
+        "SELECT id, substr(obowiazuje_od, 1, 7) || '-01', 'wspolnik' FROM okres_wspolnika"
+    )
+    baza_ksiegowa.execute("UPDATE okres_wspolnika SET chorobowa = 0")
     baza_ksiegowa.commit()
 
     odp = _post(
@@ -185,3 +189,88 @@ def test_zwua_wspolnika_przy_trwajacym_okresie_to_odmowa(klient, csrf_sesji, ust
     assert odp.status_code == 409
     assert "Okres wspólnika trwa" in tekst_strony(odp)
     assert not any(ustawienia.cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+# --- C074#7 (r5): poprawka i usunięcie okresu wspólnika na stronie; numer okresu z listy na stronie ---
+
+
+@pokrywa_mutacje("popraw_okres_wspolnika")
+def test_poprawka_okresu_na_stronie_bierze_numer_z_listy_i_zmienia_date(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    numer = baza_ksiegowa.execute("SELECT id FROM okres_wspolnika").fetchone()[0]
+    assert f'<option value="{numer}">nr {numer}: od 2027-03-01, do bez końca</option>' in klient.get("/podatki?karta=skladka").text
+
+    odp = _post(
+        klient, csrf_sesji, "/podatki/wspolnik/popraw", token="d" * 32,
+        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="",
+    )
+
+    assert odp.status_code == 200
+    assert "Poprawiono okres wspólnika" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT obowiazuje_od FROM okres_wspolnika").fetchone()[0] == "2027-04-01"
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_poprawiony'"
+    ).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("popraw_okres_wspolnika")
+def test_poprawka_okresu_po_zus_na_stronie_nie_zmienia_daty(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    baza_ksiegowa.execute(SQL_DANE_OSOBY)
+    baza_ksiegowa.commit()
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    baza_ksiegowa.execute(
+        "INSERT INTO wspolnik_tytul_skladek (okres_id, od_miesiaca, tytul_skladek) "
+        "SELECT id, substr(obowiazuje_od, 1, 7) || '-01', 'wspolnik' FROM okres_wspolnika"
+    )
+    baza_ksiegowa.execute("UPDATE okres_wspolnika SET chorobowa = 0")
+    baza_ksiegowa.commit()
+    _post(
+        klient, csrf_sesji, "/kartoteka-placowa/zgloszenie-zus", token="e" * 32,
+        rodzaj="ZUA", osoba="wspolnik", kod_przyczyny="", data_wpisu="", organ="", data_skladek="",
+    )
+    numer = baza_ksiegowa.execute("SELECT id FROM okres_wspolnika").fetchone()[0]
+
+    odp = _post(
+        klient, csrf_sesji, "/podatki/wspolnik/popraw", token="f" * 32,
+        okres_id=str(numer), obowiazuje_od="2027-04-01", obowiazuje_do="",
+    )
+
+    assert odp.status_code == 200
+    assert baza_ksiegowa.execute("SELECT obowiazuje_od FROM okres_wspolnika").fetchone()[0] == "2027-03-01"
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_poprawiony'"
+    ).fetchone()[0] == 0
+
+
+@pokrywa_mutacje("usun_okres_wspolnika")
+def test_usuniecie_okresu_na_stronie_kasuje_wpis_bez_zgloszenia(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+    _post(klient, csrf_sesji, "/podatki/wspolnik/okres", obowiazuje_od="2027-03-01", obowiazuje_do="")
+    numer = baza_ksiegowa.execute("SELECT id FROM okres_wspolnika").fetchone()[0]
+
+    odp = _post(klient, csrf_sesji, "/podatki/wspolnik/usun", token="g" * 32, okres_id=str(numer))
+
+    assert odp.status_code == 200
+    assert "Usunięto okres wspólnika" in tekst_strony(odp)
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM okres_wspolnika").fetchone()[0] == 0
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_usuniety'"
+    ).fetchone()[0] == 1
+
+
+# --- R210#2 (r5): wybór wspólnika w formularzu zgłoszeń ZUS na kartotece, nie na stronie Podatki ---
+
+
+def test_formularz_zgloszen_zus_na_kartotece_ma_wybor_wspolnika(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    _wlasciciel_z_jdg(baza_ksiegowa)
+
+    odp = klient.get("/kartoteka-placowa")
+
+    assert odp.status_code == 200
+    assert (
+        '<option value="wspolnik">Wspólnik jednoosobowej spółki z o.o. (ZUA przy tytule wspólnika, ZZA przy tytule jdg, '
+        "ZWUA, kod 05 43 00)</option>" in odp.text
+    )
+    assert 'action="/kartoteka-placowa/zgloszenie-zus"' in odp.text

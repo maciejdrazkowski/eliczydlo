@@ -1285,6 +1285,54 @@ def test_jdg_zamkniety_miesiac_bez_wpisu_z_przyczyna(jdg_z_pracownica):
     assert "DRA 2026-12" in przyczyna
 
 
+def test_jdg_zlozenie_po_zakonczeniu_dzialalnosci_zapisuje_przyczyne_zamiast_odmowy(jdg_z_pracownica):
+    """Działalność zakończona 31.12.2026, DRA za 2026-12 złożona 15.01.2027: KPiR nie przyjmuje wpisu z tej daty.
+    Złożenie i wiersz z przyczyną zostają, a odmowa nie cofa złożenia. Kwota 0,35 zł jak w testach wyżej."""
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    cfg.dane_surowe["dzialalnosc"]["data_zakonczenia"] = date(2026, 12, 31)
+    kpir_przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis")
+
+    wynik = _zloz_dra_wynik(cfg, conn)
+
+    assert conn.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (wynik.zlozenie_id,)).fetchone()[0] == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis") == kpir_przed
+    assert "NIE jest ujęte w księgach" in wynik.zdanie
+    kpir_wpis_id, dekret_id, przyczyna, kwota = conn.execute(
+        "SELECT kpir_wpis_id, dekret_id, przyczyna_braku, kwota FROM wynagrodzenie_platnika_dra"
+    ).fetchone()
+    assert (kpir_wpis_id, dekret_id, kwota) == (None, None, "0.35")
+    assert "jest po zakończenia działalności (2026-12-31)" in przyczyna
+    assert "DRA 2026-12" in przyczyna
+
+
+def test_zamkniety_miesiac_pozycja_skrzynki_znika_po_oznaczeniu_recznym(jdg_z_pracownica):
+    """Złożenie w zamkniętym 2027-01 bez wpisu: pozycja Skrzynki „Wynagrodzenie płatnika 0,35 zł” czeka.
+    Po oznaczeniu ujecia ręcznie pozycja znika, a drugie oznaczenie odmawia (kwota 0,35 zł jak wyżej)."""
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-01")
+    _zloz_dra(cfg, conn)
+    pozycje = uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(conn)
+    assert [p.identyfikator for p in pozycje] == ["kontrola:wynagrodzenie-platnika:2026-12"]
+    assert pozycje[0].tytul == "Wynagrodzenie płatnika 0.35 zł nie jest w księgach"
+
+    zdanie = uslugi_wynagrodzenie.oznacz_ujete_recznie(
+        conn, kontekst=kontekst_testowy("oznaczenie ujecia"), okres="2026-12"
+    )
+    assert "0.35" in zdanie and "2026-12" in zdanie
+    assert uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(conn) == ()
+    assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wynagrodzenie_platnika_ujeto_recznie'") == 1
+
+    with pytest.raises(NieprawidloweDaneError) as ponownie:
+        uslugi_wynagrodzenie.oznacz_ujete_recznie(
+            conn, kontekst=kontekst_testowy("drugie oznaczenie"), okres="2026-12"
+        )
+    assert ponownie.value.kod == "place.wynagrodzenie_juz_oznaczone"
+
+
 def test_reczny_wpis_zus_dra_odmawia_przy_pliku_platnika(spolka):
     """Okno, strona i `zlozenia dodaj` mają jedną regułę: ręczne „ZUS DRA” za okres z plikiem płatnika
     to odmowa bez wpisu. Bez pliku ten sam wpis przechodzi, bo to DRA właściciela bez płatnika."""

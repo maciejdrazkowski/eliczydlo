@@ -310,6 +310,7 @@ def zapisz_wnt(
     kurs: Decimal | None = None,
     tabela_nbp: str | None = None,
     srodek_trwaly: bool | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
@@ -1041,7 +1042,8 @@ def _zdanie_stawki(
 class BrakWywozu:
     """Pozycja skrzynki o dostawie WDT albo eksportu, której dowodu albo stawki brakuje."""
 
-    faktura_sprzedazy_id: int
+    #: None dla WDT z przemieszczenia; wtedy `numer_przemieszczenia` wskazuje dokument WEW.
+    faktura_sprzedazy_id: int | None
     #: 'brak_dowodu' (0 % jeszcze możliwe do terminu), 'korekta' (dowód po terminie),
     #: 'brak_stawki' (JPK wykazuje ze stawką krajową, a stawki nie ma), 'potwierdzenie_stawki' (stawka
     #: przeniesiona przez migrację 0285 z jednej stawki faktury na kilka pozycji, jeszcze niepotwierdzona).
@@ -1049,6 +1051,7 @@ class BrakWywozu:
     termin: date | None
     komunikat: str
     naprawa: str
+    numer_przemieszczenia: str | None = None
 
 
 def _zdanie_vat_ue(okres: str) -> str:
@@ -1172,6 +1175,178 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     )
                 )
     return tuple(pozycje)
+
+
+#: WDT z przemieszczenia wraz z dowodem wywozu i stawką krajową. Ta sama reguła co dla WDT z faktury
+#: (`wykazania`, art. 42 ust. 12 i 14 ustawy o VAT); JPK, skrzynka i odmowy czytają ją stąd.
+_SQL_WYWOZY_PRZEMIESZCZEN = """
+SELECT p.*, d.data_otrzymania AS data_dowodu
+FROM rejestr_vat_przemieszczenie p
+LEFT JOIN dowod_wywozu_przemieszczenia d ON d.przemieszczenie_id = p.id
+WHERE p.rodzaj = 'wdt' AND p.anulowany_powod IS NULL AND p.okres BETWEEN ? AND ?
+ORDER BY p.id
+"""
+
+#: Komenda, którą program podaje przy braku stawki krajowej dla przemieszczenia; `{numer}` to numer WEW.
+_KOMENDA_STAWKI_PRZEMIESZCZENIA = "rejestr-vat przemieszczenie-stawka --numer {numer} --stawka 23|8|5"
+
+
+def _wywozy_przemieszczen(conn: sqlite3.Connection, od: str, do: str) -> list[sqlite3.Row]:
+    # Kursor z własną fabryką wierszy: połączenie wołającego zostaje bez zmiany.
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    return kursor.execute(_SQL_WYWOZY_PRZEMIESZCZEN, (od, do)).fetchall()
+
+
+def _dowod_przemieszczenia(w: sqlite3.Row) -> date | None:
+    return None if w["data_dowodu"] is None else date.fromisoformat(w["data_dowodu"])
+
+
+def _wykazania_przemieszczenia(w: sqlite3.Row, *, kwartalny: bool) -> tuple[Wykazanie, ...]:
+    """Okres i stawka WDT z przemieszczenia. Przemieszczenie zapisane przed migracją 0424 bez dowodu i bez
+    stawki zostaje przy 0 %, jak było wykazane: zmianę stawki wpisuje człowiek (dowód albo stawka krajowa)."""
+    dowod = _dowod_przemieszczenia(w)
+    if dowod is None and w["zapisany_przed_0424"] == 1 and w["stawka_krajowa"] is None:
+        return (Wykazanie(okres=w["okres"], zerowa=True),)
+    return wykazania("WDT", w["okres"], kwartalny=kwartalny, dowod=dowod)
+
+
+def _kwoty_krajowe_przemieszczenia(stawka: str, wartosc: Decimal) -> dict[str, Decimal]:
+    """Podstawa i VAT ze stawką krajową dla przemieszczenia: podstawa to kwota z przemieszczenia, VAT liczy się raz."""
+    kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
+    return {kol_podstawa: wartosc, kol_podatek: _zaokr(wartosc * Decimal(stawka) / _STO)}
+
+
+def wywoz_przemieszczen_do_okresu(
+    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
+) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
+    """WDT z przemieszczeń wykazane w `okres`, z kwotami K, oraz odmowy pozycji bez stawki krajowej.
+
+    Dowód przed terminem daje 0 % w okresie obowiązku (`k_21` przemieszczenia). Bez dowodu, albo z dowodem po
+    terminie, dostawa wypada z okresu obowiązku i idzie do okresu z art. 42 ust. 12 ze stawką krajową, jak
+    WDT z faktury. Przemieszczenie sprzed migracji 0424 bez dowodu i stawki zostaje przy 0 %.
+    """
+    wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
+    odmowy: list[str] = []
+    for w in _wywozy_przemieszczen(conn, _przesun_okres(okres, -5), okres):
+        kwota = Decimal(w["k_21"])
+        for wyk in _wykazania_przemieszczenia(w, kwartalny=kwartalny):
+            if wyk.okres != okres:
+                continue
+            if wyk.zerowa:
+                kwoty = {"k_21": kwota}
+            elif w["stawka_krajowa"] is None:
+                numer = w["dowod_sprzedazy"]
+                odmowy.append(
+                    f"Przemieszczenie {numer} (WDT) idzie do JPK za {okres} ze stawką krajową, a stawki nie ma. "
+                    "Dostawa nie wchodzi do JPK, dopóki stawki nie wpiszesz: "
+                    f"{_KOMENDA_STAWKI_PRZEMIESZCZENIA.format(numer=numer)}."
+                )
+                continue
+            else:
+                kwoty = _kwoty_krajowe_przemieszczenia(w["stawka_krajowa"], kwota)
+            wiersze.append((w, kwoty))
+    return tuple(wiersze), tuple(odmowy)
+
+
+def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywozu, ...]:
+    """Dowód i stawka dla WDT z przemieszczeń: to samo co `brakujace_wywozu` dla faktury, z numerem WEW zamiast
+    faktury. Przemieszczenie sprzed migracji 0424 bez dowodu i stawki dostaje pozycję do uzupełnienia."""
+    pozycje: list[BrakWywozu] = []
+    for w in _wywozy_przemieszczen(conn, "0000-00", "9999-12"):
+        numer = w["dowod_sprzedazy"]
+        okres = w["okres"]
+        kwartalny = okres_kwartalny(conn, okres)
+        okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
+        dowod = _dowod_przemieszczenia(w)
+        wykazania_pozycji = _wykazania_przemieszczenia(w, kwartalny=kwartalny)
+        naprawa_dowodu = f"rejestr-vat przemieszczenie-dowod --numer {numer} --data-otrzymania RRRR-MM-DD --dokument NUMER"
+        if dowod is None:
+            if w["zapisany_przed_0424"] == 1 and w["stawka_krajowa"] is None:
+                pozycje.append(
+                    BrakWywozu(
+                        None,
+                        "brak_dowodu",
+                        None,
+                        f"Przemieszczenie {numer} ({okres}) zapisano przed migracją 0424 i nie ma dowodu wywozu ani "
+                        "stawki krajowej. JPK wykazuje je ze stawką 0 % tak jak dotąd, dopóki nie wpiszesz jednego z nich.",
+                        f"{naprawa_dowodu} albo {_KOMENDA_STAWKI_PRZEMIESZCZENIA.format(numer=numer)}",
+                        numer_przemieszczenia=numer,
+                    )
+                )
+                continue
+            okres_wykazania = wykazania_pozycji[0].okres
+            termin_pierwszy = termin_deklaracji(okres_terminu)
+            termin = termin_pierwszy if dzisiaj <= termin_pierwszy else termin_deklaracji(okres_wykazania)
+            if dzisiaj <= termin:
+                pozycje.append(
+                    BrakWywozu(
+                        None,
+                        "brak_dowodu",
+                        termin,
+                        f"Brak dowodu wywozu dla przemieszczenia {numer} ({okres}), a dowód przyjęty do terminu "
+                        f"{termin:%d.%m.%Y} daje stawkę 0 %.",
+                        naprawa_dowodu,
+                        numer_przemieszczenia=numer,
+                    )
+                )
+        elif dowod > termin_deklaracji(okres) and dowod <= termin_deklaracji(okres_terminu):
+            pozycje.append(
+                BrakWywozu(
+                    None,
+                    "korekta",
+                    None,
+                    f"Dowód wywozu dla przemieszczenia {numer} przyszedł po terminie pliku za {okres} "
+                    f"({termin_deklaracji(okres):%d.%m.%Y}), a przed terminem deklaracji za {okres_terminu}. "
+                    f"Wywóz jest w ewidencji za {okres} ze stawką 0 %, więc jeśli plik za {okres} już poszedł "
+                    "bez niego, trzeba go skorygować.",
+                    f"złóż korektę JPK za {okres}, jeśli plik już poszedł",
+                    numer_przemieszczenia=numer,
+                )
+            )
+        elif dowod > termin_deklaracji(okres_terminu):
+            pozycje.append(
+                BrakWywozu(
+                    None,
+                    "korekta",
+                    None,
+                    f"Dowód wywozu dla przemieszczenia {numer} przyszedł po terminie za {okres_terminu}, więc JPK za "
+                    f"{okres} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
+                    f"złóż korektę JPK za {okres}",
+                    numer_przemieszczenia=numer,
+                )
+            )
+        for wyk in wykazania_pozycji:
+            if wyk.zerowa:
+                continue
+            if w["stawka_krajowa"] is None:
+                pozycje.append(
+                    BrakWywozu(
+                        None,
+                        "brak_stawki",
+                        termin_deklaracji(wyk.okres),
+                        f"Przemieszczenie {numer} idzie do JPK za {wyk.okres} ze stawką krajową, a stawki nie ma. "
+                        "Dostawa nie wchodzi do JPK, dopóki stawki nie wpiszesz.",
+                        _KOMENDA_STAWKI_PRZEMIESZCZENIA.format(numer=numer),
+                        numer_przemieszczenia=numer,
+                    )
+                )
+    return tuple(pozycje)
+
+
+def wdt_przemieszczen_bez_wykazania(
+    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
+) -> tuple[tuple[str, Decimal], ...]:
+    """WDT z przemieszczenia, którego obowiązek przypada w `okres`, a w tym okresie nie wykazuje się ze stawką 0 %
+    (dowód nie przyszedł przed terminem, także gdy dostawę przeniesiono ze stawką krajową). Takie wiersze nie wchodzą
+    do informacji VAT-UE za ten okres, tak jak WDT z faktury bez dowodu. Zwraca numer WEW i kwotę podstawy."""
+    return tuple(
+        (w["dowod_sprzedazy"], Decimal(w["k_21"]))
+        for w in _wywozy_przemieszczen(conn, okres, okres)
+        if not any(
+            wyk.zerowa and wyk.okres == okres for wyk in _wykazania_przemieszczenia(w, kwartalny=kwartalny)
+        )
+    )
 
 
 def zapisz_stawke_krajowa(
