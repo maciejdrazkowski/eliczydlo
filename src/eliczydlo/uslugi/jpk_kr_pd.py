@@ -88,7 +88,6 @@ def podmiot_firmy(cfg: Konfiguracja) -> jpk_kr_pd.Podmiot:
             ulica=siedziba["ulica"],
             nr_lokalu=siedziba["nr_lokalu"],
         ),
-        osoba_odpowiedzialna=cfg.firma_osoba_odpowiedzialna,
     )
 
 
@@ -181,6 +180,7 @@ def generuj(
             okres=okres,
             podmiot=podmiot_firmy(cfg),
             sciezka_xsd=_sciezka_xsd(cfg),
+            osoba_domyslna=lambda: cfg.firma_osoba_odpowiedzialna,
             znacznik_est=_czy_estonski(conn, okres),
         )
 
@@ -246,7 +246,7 @@ def generuj(
                 "sha256": sha256,
                 "dekrety": len(dane.dzienniki),
                 "zapisy": sum(len(d.zapisy) for d in dane.dzienniki),
-                "osoba_odpowiedzialna": dane.podmiot.osoba_odpowiedzialna,
+                "osoby_odpowiedzialne": sorted({d.d_9 for d in dane.dzienniki}),
                 "potwierdzone_zera": sorted(potwierdzone & set(dane.zera)),
                 "ostrzezenia": list(dane.ostrzezenia),
             },

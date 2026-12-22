@@ -236,6 +236,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Błąd usługi VIES nie oznacza już braku rejestracji VAT UE kontrahenta.
 - Odpowiedź bramki JPK bez czytelnej treści kończy się jako „nie zgłoszono” zamiast błędem programu.
 - Biała lista VAT działa pod nowym adresem `wykazpodatnikowvat.mf.gov.pl`. Lista domen proxy idzie na nowy host.
+- JPK_KR_PD bierze D_9 z osoby odpowiedzialnej zapisanej na każdym dekrecie, a nie z jednej wartości `[firma] osoba_odpowiedzialna`: po zmianie osoby w ciągu roku plik wskazuje osobę z dnia zaksięgowania każdego zapisu. Dekret sprzed migracji 0182 bez osoby dostaje wartość z configu, a bez niej program odmawia.
 
 **Faktury i KSeF**
 

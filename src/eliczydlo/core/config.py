@@ -316,15 +316,16 @@ class Konfiguracja:
 
     @property
     def firma_osoba_odpowiedzialna(self) -> str:
-        """Osoba odpowiedzialna za treść zapisów (D_9 w JPK_KR_PD, art. 14
-        ust. 4 UoR). Jedna osoba dla wszystkich dekretów: program nie zna ich
-        autorów, więc wartość jest ustawieniem podmiotu. Po obcięciu spacji
-        niepusta i co najwyżej 256 znaków (TZnakowyJPK)."""
+        """Osoba odpowiedzialna za treść zapisów (art. 14 ust. 4 UoR), używana jako D_9
+        w JPK_KR_PD dla dekretów bez własnej osoby (zaksięgowanych przed migracją 0182).
+        Dekret z osobą niesie ją sam (`dekret.osoba_odpowiedzialna`), więc nowe dekrety
+        tej wartości nie czytają. Po obcięciu spacji niepusta i co najwyżej 256 znaków
+        (TZnakowyJPK)."""
         wartosc = str(self.dane_surowe.get("firma", {}).get("osoba_odpowiedzialna", "")).strip()
         if not wartosc:
             raise KonfiguracjaError(
-                "config.toml [firma] osoba_odpowiedzialna nie jest ustawiona. "
-                "Wymaga jej JPK_KR_PD (D_9): wpisz osobę odpowiedzialną za zapisy.",
+                "config.toml [firma] osoba_odpowiedzialna nie jest ustawiona, a w okresie jest dekret bez osoby "
+                "(sprzed migracji 0182). Jego D_9 w JPK_KR_PD wymaga tej wartości: wpisz osobę odpowiedzialną za te zapisy.",
                 kod="konfiguracja.firma_osoba_odpowiedzialna",
             )
         if len(wartosc) > 256:

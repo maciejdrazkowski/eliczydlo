@@ -172,8 +172,7 @@ def _podmiot() -> Podmiot:
         wojewodztwo="mazowieckie", powiat="Warszawa", gmina="Warszawa", miejscowosc="Warszawa",
         kod_pocztowy="00-001", nr_domu="1", ulica="Testowa", nr_lokalu=None,
     )
-    return Podmiot(nip="1234567890", nazwa="Testowa Sp. z o.o.", regon=None, siedziba=siedziba,
-                   osoba_odpowiedzialna="Jan Kowalski")
+    return Podmiot(nip="1234567890", nazwa="Testowa Sp. z o.o.", regon=None, siedziba=siedziba)
 
 
 def _dane(**zmiany) -> cit8e_xml.DaneCit8E:
