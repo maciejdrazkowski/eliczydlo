@@ -326,7 +326,7 @@ def _prog_z_rejestru(klucz: str, rok: int) -> tuple[Decimal | None, str | None]:
 def _suma_wplat_zamknietych(
     conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...]
 ) -> Decimal:
-    """Suma wpłat składki zdrowotnej, których DZIEŃ WPŁATY należy do zamkniętych
+    """Suma wpłat składki zdrowotnej liniowca, których DZIEŃ WPŁATY należy do zamkniętych
     miesięcy roku. Każdy miesiąc to różnica wpłat skumulowanych do niego i do
     poprzedniego miesiąca kalendarzowego, więc otwarty miesiąc w środku roku
     (luka) nie wchodzi do sumy, a sumę dzieli się przez liczbę zamkniętych."""
@@ -335,10 +335,10 @@ def _suma_wplat_zamknietych(
         rok_m, miesiac_m = int(okres[:4]), int(okres[5:7])
         poprzedni = f"{rok_m - 1:04d}-12" if miesiac_m == 1 else f"{rok_m:04d}-{miesiac_m - 1:02d}"
         do_teraz = wplaty.suma_zaplacona_do_miesiaca(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=okres
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=okres, forma="liniowy"
         )
         do_poprzedni = wplaty.suma_zaplacona_do_miesiaca(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=poprzedni
+            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=poprzedni, forma="liniowy"
         )
         suma += do_teraz - do_poprzedni
     return suma.quantize(_GROSZ)
@@ -774,22 +774,43 @@ def _pozycja_limit_zdrowotnej(
             powod=powod_progu or "—",
         )
     granica = _granica_wplat_zdrowotnych(rok, dzisiaj)
-    uzycie = (
-        wplaty.suma_zaplacona_do_miesiaca(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=granica
+    try:
+        uzycie = (
+            wplaty.suma_zaplacona_do_miesiaca(
+                conn,
+                rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+                rok=rok,
+                do_miesiaca=granica,
+                forma="liniowy",
+            )
+            if granica is not None
+            else _ZERO
         )
-        if granica is not None
-        else _ZERO
-    )
-    baza = _suma_wplat_zamknietych(conn, rok, zamkniete)
-    ostatni_wpisany = max(
-        _ostatni_numer(zamkniete),
-        wplaty.ostatni_miesiac_wplat(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=granica
+        baza = _suma_wplat_zamknietych(conn, rok, zamkniete)
+        ostatni_wpisany = max(
+            _ostatni_numer(zamkniete),
+            wplaty.ostatni_miesiac_wplat(
+                conn,
+                rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+                rok=rok,
+                do_miesiaca=granica,
+                forma="liniowy",
+            )
+            if granica is not None
+            else 0,
         )
-        if granica is not None
-        else 0,
-    )
+    except PodatkiError as blad:
+        # Wpłata za okres bez profilu nie wiadomo, czy należy do formy liniowej: pozycja jest nieznana.
+        if blad.kod != KOD_BRAK_PROFILU:
+            raise
+        return _pozycja_bez_liczb(
+            status=STATUS_NIEZNANY,
+            nazwa=nazwa,
+            klucz=klucz,
+            przepis=przepis,
+            miesiace=miesiace,
+            powod=str(blad),
+        )
     return _pozycja_z_prog(
         nazwa=nazwa,
         klucz=klucz,
@@ -831,14 +852,23 @@ def _odliczenie_zdrowotnej(
     if limit is None:
         return None, None, None, None, powod or "—"
     granica = _granica_wplat_zdrowotnych(rok, dzisiaj)
-    zaplacona_do_dnia = (
-        wplaty.suma_zaplacona_do_miesiaca(
-            conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok, do_miesiaca=granica
+    try:
+        zaplacona_do_dnia = (
+            wplaty.suma_zaplacona_do_miesiaca(
+                conn,
+                rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+                rok=rok,
+                do_miesiaca=granica,
+                forma="liniowy",
+            )
+            if granica is not None
+            else _ZERO
         )
-        if granica is not None
-        else _ZERO
-    )
-    zaplacona_zamknietych = _suma_wplat_zamknietych(conn, rok, zamkniete)
+        zaplacona_zamknietych = _suma_wplat_zamknietych(conn, rok, zamkniete)
+    except PodatkiError as blad:
+        if blad.kod != KOD_BRAK_PROFILU:
+            raise
+        return None, None, None, None, str(blad)
     odliczenie_zamknietych = obliczenia.odliczenie_skladki_zdrowotnej(
         zaplacona_zamknietych, limit_roczny=limit
     )

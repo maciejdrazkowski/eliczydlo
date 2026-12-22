@@ -1187,6 +1187,43 @@ def test_rok_zakonczony_z_wpisem_w_otwartym_grudniu_mowi_ze_wynik_to_zamkniete(t
     assert "2026-12" in (skala.prognoza_opis or "")
 
 
+def test_skladka_za_okres_na_innej_formie_nie_zuzywa_limitu_liniowca(tmp_path, conn):
+    # Skala w 2026, liniowy od 2027. Składka za grudzień 2026 (forma skali) zapłacona 20.01.2027 nie
+    # należy do odliczenia liniowca. Składka za styczeń 2027 (liniowy) zapłacona 25.01.2027 należy.
+    # Zużycie limitu 2027 to 400 zł, a nie 900 zł.
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    podatki_profil.zaplanuj_zmiane(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2027, 1, 20),
+        okres="2026-12",
+        kwota=Decimal("500.00"),
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2027, 1, 25),
+        okres="2027-01",
+        kwota=Decimal("400.00"),
+    )
+
+    dane = os_podatkow.os_podatkow(
+        _cfg(tmp_path, forma="liniowy"), conn, 2027, dzisiaj=date(2027, 2, 10)
+    )
+
+    assert _pozycja(dane, "zdrowotnej").uzycie == Decimal("400.00")
+
+
 def test_luka_w_zamknietych_nie_daje_miesiaca_juz_zamknietego(tmp_path, conn):
     # Zamknięte styczeń i marzec, po 5 000 zł składki zdrowotnej w każdym: wpisane 10 000.
     # Tempo 5 000 na kolejny miesiąc daje 15 000 > 14 100 w kwietniu. Marzec jest już zamknięty
