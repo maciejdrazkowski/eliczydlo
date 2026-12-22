@@ -2907,8 +2907,8 @@ def _procent(udzial: Decimal) -> str:
 def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Zapłata za fakturę zakupu, która podlegała MPP, a poszła zwykłym przelewem. Znacznik
     `zaplata_mpp = 0` ustawia zatwierdzenie dopasowania, więc pozycja nie powstaje z domysłu.
-    Od płatności z 1.01.2027 r. dodatkowe zobowiązanie to 30 % kwoty podatku z faktury (art. 108a
-    ust. 7 ustawy o VAT). Koszt wyłącza się według daty wystawienia faktury: dla faktur sprzed
+    Dodatkowe zobowiązanie to 30 % podatku od pozycji z załącznika nr 15 (art. 108a ust. 7 ustawy o VAT,
+    od płatności z 1.11.2019 r.). Program zna tylko podatek całej faktury, więc kwota jest najwyżej możliwa. Koszt wyłącza się według daty wystawienia faktury: dla faktur sprzed
     1.01.2027 r. dawny art. 22p ust. 1 pkt 3 PIT i art. 15d ust. 1 pkt 3 CIT. Program nie księguje
     korekty kosztu sam, więc pozycja mówi, ile zmniejszyć i w którym miesiącu."""
     pozycje: list[PozycjaSkrzynki] = []
@@ -2935,14 +2935,14 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
                     identyfikator=f"zaplata-poza-mpp-sankcja:{wiersz['id']}",
                     kategoria="Do decyzji",
                     waga="Wysoki",
-                    tytul=f"Zapłata poza MPP za fakturę {numer}: ryzyko sankcji {formatuj_kwote(sankcja)} zł",
+                    tytul=f"Zapłata poza MPP za fakturę {numer}: ryzyko sankcji do {formatuj_kwote(sankcja)} zł",
                     zdanie=(
                         f"Zapłata {formatuj_kwote(zaplata)} zł z dnia {platnosc.isoformat()} za fakturę {numer} "
                         "poszła zwykłym przelewem, a faktura podlega MPP (art. 108a ust. 1a ustawy o VAT). "
-                        f"Dodatkowe zobowiązanie to 30 % podatku z faktury: {formatuj_kwote(sankcja)} zł "
-                        "(art. 108a ust. 7). Wyłączenia z ust. 8 program nie widzi: gdy dostawca rozliczył "
-                        "cały podatek z tej faktury, sankcji nie ma. Przy fakturze z pozycjami spoza załącznika "
-                        "nr 15 podstawą jest tylko podatek od pozycji z załącznika."
+                        "Dodatkowe zobowiązanie to 30 % podatku od pozycji z załącznika nr 15, co najwyżej "
+                        f"{formatuj_kwote(sankcja)} zł (art. 108a ust. 7). Wyłączenia z ust. 8 program nie widzi: "
+                        "gdy dostawca rozliczył cały podatek z tej faktury, sankcji nie ma. Przy fakturze z pozycjami "
+                        "spoza załącznika nr 15 kwota jest niższa o podatek od tych pozycji."
                     ),
                     termin=None,
                     termin_tekst="",
