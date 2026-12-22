@@ -530,10 +530,27 @@ def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
         wplaty.RODZAJ_ZALICZKA_CIT,
         wplaty.RODZAJ_VAT,
     )
-    _zaplac_naleznosci(spolka.conn, platnosci, data_wplaty=date(2026, 9, 20))
+    cit, vat = platnosci.pozycje
+    assert cit.kwota is not None and vat.kwota is not None
 
-    stan = uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES)
-    assert stan.kroki[5].status == "Zakończone"
+    def krok_6() -> str:
+        return uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES).kroki[5].status
+
+    # C320#3: kontrola ujemna. Bez żadnej wpłaty i po samym VAT-cie krok 6 zostaje „Oczekuje”, a rodzaje wpłat
+    # są zapisane jawnie, nie przez stałą `RODZAJE_TORU_CIT`, której test nie mógłby zepsuć.
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        spolka.conn, rodzaj=wplaty.RODZAJ_VAT, okres=_OKRES, kwota=vat.kwota, data_wplaty=date(2026, 9, 20)
+    )
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        spolka.conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_CIT,
+        okres=_OKRES,
+        kwota=cit.kwota,
+        data_wplaty=date(2026, 9, 20),
+    )
+    assert krok_6() == "Zakończone"
 
 
 def test_wplata_z_nastepnego_roku_zamyka_krok_6_za_poprzedni_okres(spolka_kwartalna) -> None:
@@ -643,6 +660,36 @@ def test_kwartalnik_nie_dostaje_zobowiazania_cit_za_sierpien(spolka) -> None:
         wplaty.RODZAJ_VAT,
     ), [p.nazwa for p in wrzesien.pozycje]
     assert wrzesien.pozycje[0].termin == "2026-10-20"
+
+def test_krok_6_kwartalnika_w_sierpniu_domyka_sie_samym_vatem(spolka) -> None:
+    """C320#2: sierpień spółki na zaliczkach kwartalnych nie ma zobowiązania CIT (kalendarz zaliczek), więc krok 6
+    domyka się wpłatą samego VAT-u. Ręcznie: faktura 1000,00 zł netto + 23% = 230,00 zł VAT za sierpień, VAT
+    miesięczny, więc należne 230,00 zł. Przed poprawką krok 6 wymagał też zaliczki CIT i zostawał „Oczekuje”."""
+    uslugi_cit.ustal_profil(
+        spolka.conn,
+        kontekst=kontekst_testowy("kartoteka kwartalna"),
+        obowiazuje_od=date(2026, 2, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="kwartalna",
+        podstawa="uchwała ZW nr 2/2026 — zaliczki kwartalne",
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(spolka.conn, numer="FV/2026/8", data="2026-08-05")
+    rejestr_vat_model.zasilanie_sprzedaz(spolka.conn, faktura_id)
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka.cfg, spolka.conn, "2026-08", dzisiaj=date(2026, 9, 1)
+    )
+    assert tuple(p.rodzaj for p in platnosci.pozycje) == (wplaty.RODZAJ_VAT,)
+    assert platnosci.pozycje[0].kwota == Decimal("230.00")
+
+    def krok_6() -> str:
+        return uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, "2026-08").kroki[5].status
+
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        spolka.conn, rodzaj=wplaty.RODZAJ_VAT, okres="2026-08", kwota=Decimal("230.00"), data_wplaty=date(2026, 9, 20)
+    )
+    assert krok_6() == "Zakończone"
+
 
 def test_kwartalnik_spolki_w_sierpniu_bez_wiersza_vat_tylko_informacja(spolka_kwartalna) -> None:
     """Krok 6, metoda kwartalna: sierpień (miesiąc 2 kwartału) nie ma wiersza
