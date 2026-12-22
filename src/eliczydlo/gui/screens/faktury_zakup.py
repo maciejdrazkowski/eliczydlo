@@ -39,6 +39,8 @@ from eliczydlo.gui.dialogi_ksef import (
     DokumentWewnetrznyDialog,
     CallOffZdarzenieDialog,
     PrzemieszczenieDialog,
+    PrzemieszczenieDowodDialog,
+    PrzemieszczenieStawkaDialog,
     AdresDostawcyDialog,
     OdliczenieImportuDialog,
     PobierzZKSeFDialog,
@@ -88,6 +90,8 @@ _POL_ADRES_DOSTAWCY = "faktury_zakupu_adres_dostawcy"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_ANULUJ_WEWNETRZNY = "faktury_zakupu_anuluj_dokument_wewnetrzny"
 _POL_ANULUJ_PRZEMIESZCZENIE = "faktury_zakupu_anuluj_przemieszczenie"
+_POL_DOWOD_PRZEMIESZCZENIA = "faktury_zakupu_dowod_przemieszczenia"
+_POL_STAWKA_PRZEMIESZCZENIA = "faktury_zakupu_stawka_przemieszczenia"
 _POL_ANULUJ_CALL_OFF = "faktury_zakupu_anuluj_call_off"
 _POL_ANULUJ_ZDARZENIE_CALL_OFF = "faktury_zakupu_anuluj_zdarzenie_call_off"
 _POL_ZAMKNIJ_WYLACZENIE = "faktury_zakupu_zamknij_wylaczenie"
@@ -135,6 +139,8 @@ _POLECENIA_ZAJMUJACE = (
     _POL_WEWNETRZNY,
     _POL_ANULUJ_WEWNETRZNY,
     _POL_ANULUJ_PRZEMIESZCZENIE,
+    _POL_DOWOD_PRZEMIESZCZENIA,
+    _POL_STAWKA_PRZEMIESZCZENIA,
     _POL_ANULUJ_CALL_OFF,
     _POL_ANULUJ_ZDARZENIE_CALL_OFF,
     _POL_ZAMKNIJ_WYLACZENIE,
@@ -272,6 +278,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         self._przycisk_anuluj_wewnetrzny = QPushButton("Anuluj dokument wewnętrzny…")
         self._przycisk_anuluj_przemieszczenie = QPushButton("Anuluj przemieszczenie…")
+        self._przycisk_dowod_przemieszczenia = QPushButton("Dowód wywozu przemieszczenia…")
+        self._przycisk_stawka_przemieszczenia = QPushButton("Stawka krajowa przemieszczenia…")
         self._przycisk_anuluj_call_off = QPushButton("Anuluj wysyłkę call-off…")
         self._przycisk_anuluj_zdarzenie_call_off = QPushButton("Anuluj przejęcie albo powrót call-off…")
         self._przycisk_powrot_wylaczenia = QPushButton("Powrót towaru z wyłączenia…")
@@ -327,6 +335,8 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_przemieszczenie)
+        pasek.addWidget(self._przycisk_dowod_przemieszczenia)
+        pasek.addWidget(self._przycisk_stawka_przemieszczenia)
         pasek.addWidget(self._przycisk_anuluj_call_off)
         pasek.addWidget(self._przycisk_anuluj_zdarzenie_call_off)
         pasek.addWidget(self._przycisk_powrot_wylaczenia)
@@ -418,6 +428,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_anuluj_wewnetrzny.clicked.connect(self._anuluj_wewnetrzny)
         self._przycisk_anuluj_przemieszczenie.clicked.connect(self._anuluj_przemieszczenie)
+        self._przycisk_dowod_przemieszczenia.clicked.connect(self._dowod_przemieszczenia)
+        self._przycisk_stawka_przemieszczenia.clicked.connect(self._stawka_przemieszczenia)
         self._przycisk_anuluj_call_off.clicked.connect(self._anuluj_call_off)
         self._przycisk_anuluj_zdarzenie_call_off.clicked.connect(self._anuluj_zdarzenie_call_off)
         self._przycisk_powrot_wylaczenia.clicked.connect(self._powrot_wylaczenia)
@@ -938,6 +950,9 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_ANULUJ_WEWNETRZNY:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowano", str(wynik))
+        elif id_polecenia in (_POL_DOWOD_PRZEMIESZCZENIA, _POL_STAWKA_PRZEMIESZCZENIA):
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Przemieszczenie", str(wynik))
         elif id_polecenia in (_POL_ANULUJ_PRZEMIESZCZENIE, _POL_ANULUJ_CALL_OFF, _POL_ANULUJ_ZDARZENIE_CALL_OFF):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowanie", str(wynik))
@@ -1109,6 +1124,8 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_wewnetrzny.setEnabled(wolny)
         self._przycisk_anuluj_przemieszczenie.setEnabled(wolny)
+        self._przycisk_dowod_przemieszczenia.setEnabled(wolny)
+        self._przycisk_stawka_przemieszczenia.setEnabled(wolny)
         self._przycisk_anuluj_call_off.setEnabled(wolny)
         self._przycisk_anuluj_zdarzenie_call_off.setEnabled(wolny)
         self._przycisk_powrot_wylaczenia.setEnabled(wolny)
@@ -1965,6 +1982,32 @@ class EkranFakturyZakupu(QWidget):
             funkcja=polecenia.anuluj_przemieszczenie,
             argument="dowod",
             opis="przemieszczenie",
+        )
+
+    def _dowod_przemieszczenia(self) -> None:
+        dialog = PrzemieszczenieDowodDialog(parent=self)
+        if dialog.exec() != PrzemieszczenieDowodDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_DOWOD_PRZEMIESZCZENIA,
+            partial(polecenia.zapisz_dowod_przemieszczenia, **parametry),
+            opis=f"Dowód wywozu przemieszczenia {parametry['numer']}",
+        )
+
+    def _stawka_przemieszczenia(self) -> None:
+        dialog = PrzemieszczenieStawkaDialog(parent=self)
+        if dialog.exec() != PrzemieszczenieStawkaDialog.DialogCode.Accepted:
+            return
+        parametry = dialog.parametry()
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STAWKA_PRZEMIESZCZENIA,
+            partial(polecenia.zapisz_stawke_przemieszczenia, **parametry),
+            opis=f"Stawka krajowa przemieszczenia {parametry['numer']}",
         )
 
     def _anuluj_call_off(self) -> None:

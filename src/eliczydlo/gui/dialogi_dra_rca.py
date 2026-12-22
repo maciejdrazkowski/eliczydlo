@@ -53,6 +53,7 @@ from eliczydlo.uslugi.zus import PlikDraRcaKedu, WymogDraRca
 _POL_WYMOG = "dra_rca_wymog"
 _POL_PLIK = "dra_rca_plik"
 _POL_ODNOTUJ = "dra_rca_odnotuj"
+_POL_UJETO_RECZNIE = "dra_rca_ujeto_recznie"
 _POL_WPLATA = "dra_rca_wplata"
 _POL_NKUP = "dra_rca_nkup"
 _POL_QR = "dra_rca_qr"
@@ -65,6 +66,7 @@ _POLECENIA = (
     _POL_WYMOG,
     _POL_PLIK,
     _POL_ODNOTUJ,
+    _POL_UJETO_RECZNIE,
     _POL_WPLATA,
     _POL_NKUP,
     _POL_QR,
@@ -174,6 +176,17 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad_odnotowania.addWidget(self._pole_identyfikator)
         uklad_odnotowania.addWidget(self._przycisk_odnotuj)
         uklad_odnotowania.addStretch()
+
+        # Ujęcie ręczne nie zależy od pliku w tej sesji: wynagrodzenie z wcześniejszej sesji czeka w Skrzynce,
+        # a pasek odnotowania ukrywa się bez pliku, więc przycisk stoi poza nim.
+        self._przycisk_ujeto = QPushButton("Oznacz wynagrodzenie jako ujęte ręcznie")
+        self._przycisk_ujeto.setObjectName("dra_ujeto_recznie_przycisk")
+        self._wynik_ujeto = QLabel()
+        self._wynik_ujeto.setWordWrap(True)
+        uklad_ujeto = QHBoxLayout()
+        uklad_ujeto.addWidget(self._przycisk_ujeto)
+        uklad_ujeto.addWidget(self._wynik_ujeto)
+        uklad_ujeto.addStretch()
 
         # --- wpłata składek płatnika ---
         self._pole_data_wplaty = QLineEdit()
@@ -375,6 +388,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         uklad.addLayout(uklad_okresu)
         uklad.addWidget(self._wymog)
         uklad.addLayout(uklad_pliku)
+        uklad.addLayout(uklad_ujeto)
         uklad.addWidget(self._komunikat)
         uklad.addWidget(self._sciezka)
         uklad.addWidget(self._sha256)
@@ -405,6 +419,7 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._przycisk_wymogu.clicked.connect(self._sprawdz_wymog)
         self._przycisk.clicked.connect(self._zapisz_plik)
         self._przycisk_odnotuj.clicked.connect(self._odnotuj)
+        self._przycisk_ujeto.clicked.connect(self._ujmij_reczne)
         self._przycisk_wplaty.clicked.connect(self._zaplac)
         self._przycisk_plik_wplaty.clicked.connect(self._wybierz_plik_wplaty)
         self._przycisk_zasilku.clicked.connect(self._dopisz_zasilek)
@@ -425,6 +440,8 @@ class PanelDraRcaPlatnika(QGroupBox):
         self._wymog.clear()
         self._komunikat.setText(_ZDANIE_PUSTE)
         self._wynik_odnotowania.clear()
+        self._wynik_ujeto.clear()
+        self._przycisk_ujeto.setEnabled(True)
         self._wynik_wplaty.clear()
         self._wynik_zasilku.clear()
         self._wynik_wniosku.clear()
@@ -575,6 +592,16 @@ class PanelDraRcaPlatnika(QGroupBox):
             opis=f"Plik DRA i RCA płatnika za {okres}",
         )
 
+    def _ujmij_reczne(self) -> None:
+        self._przycisk_ujeto.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_UJETO_RECZNIE),
+            polecenia.oznacz_wynagrodzenie_ujete_recznie,
+            okres=self._okres(),
+            opis=f"Oznaczenie wynagrodzenia za {self._okres()} jako ujętego ręcznie",
+        )
+
     def _odnotuj(self) -> None:
         if self.ostatni_plik is None:
             return
@@ -719,6 +746,10 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_ODNOTUJ:
             assert isinstance(wynik, WynikZlozeniaDra)
             self._wynik_odnotowania.setText(wynik.zdanie)
+        elif pole == _POL_UJETO_RECZNIE:
+            assert isinstance(wynik, str)
+            self._przycisk_ujeto.setEnabled(True)
+            self._wynik_ujeto.setText(wynik)
         elif pole == _POL_WPLATA:
             assert isinstance(wynik, WynikWplatyPlatnika)
             self._przycisk_wplaty.setEnabled(True)
@@ -778,6 +809,9 @@ class PanelDraRcaPlatnika(QGroupBox):
         elif pole == _POL_ODNOTUJ:
             self._przycisk_odnotuj.setEnabled(self.ostatni_plik is not None)
             self._wynik_odnotowania.setText(f"Wpis nie powstał. {tekst}")
+        elif pole == _POL_UJETO_RECZNIE:
+            self._przycisk_ujeto.setEnabled(True)
+            self._wynik_ujeto.setText(f"Oznaczenie nie zapisane. {tekst}")
         elif pole == _POL_WPLATA:
             self._przycisk_wplaty.setEnabled(True)
             self._wynik_wplaty.setText(f"Wpłata nie zapisana. {tekst}")

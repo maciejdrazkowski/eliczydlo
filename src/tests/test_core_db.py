@@ -314,6 +314,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0356_korekty_strat_i_wpisow_vat",
         "0357_ulga_liczona_od",
         "0358_dokument_zaplaty_rr",
+        "0360_wspolnik_tytul_od_miesiaca_i_wynagrodzenie_reczne",
         "0367_zwolnienie_sme_daty",
         "0368_anulowanie_przemieszczen_call_off",
         "0369_kod_nfz_i_rezydencja_na_wyplacie",
@@ -331,8 +332,10 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0413_regula_zakupu_podstawa",
         "0414_uzupelnienie_dowodu_dekretu",
         "0417_call_off_nr_wlasny_nieobowiazkowy",
+        "0418_znacznik_podmiotu_chorobowa_wspolnika",
         "0419_podzial_korekty_zakupu",
         "0421_remanent_miesieczny",
+        "0424_dowod_wywozu_przemieszczenia",
         "0439_naleznosc_od_uczestnika_ppk",
         "0452_udzial_pojazdu_nabycia",
     ]
@@ -937,6 +940,8 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
         "wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id, utworzono_ts, entity_id "
         "FROM roznica_kursowa ORDER BY id"
     )
+    # Zapis KPiR ustawia `sqlite3.Row`, a `Row` nie równa się krotce: dalej czytamy zwykłe krotki.
+    conn.row_factory = None
     przed = conn.execute(kolumny_bez_kwoty).fetchall()
     assert [w[0] for w in przed] == [1, 2]
 
@@ -1133,6 +1138,46 @@ def test_migracja_0402_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
     db.migruj(conn)
 
     assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
+
+
+def test_migracja_0424_oznacza_przemieszczenie_sprzed_migracji_i_przyjmuje_jeden_dowod(tmp_path):
+    """0424 dokłada dowód wywozu i stawkę krajową przemieszczenia. Przemieszczenie zapisane przed nią dostaje
+    `zapisany_przed_0424 = 1`, żeby JPK nie zmienił jego stawki bez decyzji człowieka; nowe przemieszczenie ma 0.
+    Dowód jest jeden na przemieszczenie (UNIQUE), a pusty opis odrzuca CHECK."""
+    katalog = tmp_path / "przed0424"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem[:4] < "0424":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0424.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+    conn.execute(
+        "INSERT INTO rejestr_vat_przemieszczenie (okres, dowod_sprzedazy, data_przemieszczenia, rodzaj, podstawa, "
+        "kraj, nr_vat_ue, wartosc, k_21) VALUES ('2027-04', 'WEW/2027/0001', '2027-03-15', 'wdt', 'art. 13 ust. 3', "
+        "'DE', 'DE123456789', '10000.00', '10000.00')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT zapisany_przed_0424, stawka_krajowa FROM rejestr_vat_przemieszczenie").fetchall() == [
+        (1, None)
+    ]
+    conn.execute(
+        "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) "
+        "VALUES (1, '2027-05-10', 'CMR 1')"
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO dowod_wywozu_przemieszczenia (przemieszczenie_id, data_otrzymania, dokument) "
+            "VALUES (1, '2027-05-11', 'CMR 2')"
+        )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "UPDATE rejestr_vat_przemieszczenie SET stawka_krajowa = '7' WHERE id = 1"
+        )
+    assert conn.execute("SELECT entity_id FROM dowod_wywozu_przemieszczenia").fetchall() == [("1122003017",)]
 
 
 def _baza_przed_0356(tmp_path) -> sqlite3.Connection:

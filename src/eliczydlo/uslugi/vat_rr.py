@@ -250,8 +250,9 @@ def zmien_rolnika(
 
 
 def _wymagaj_vat_czynnego(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date) -> None:
-    """Fakturę VAT RR wystawia podatnik zarejestrowany jako VAT czynny (art. 116 ust. 1 ustawy o VAT).
-    Status na ten dzień bierze się z profilu, a bez profilu z configu. `utrata` i `nieustalony` też odmawiają:
+    """Fakturę VAT RR wystawia podatnik zarejestrowany jako VAT czynny nabywający produkty (art. 116 ust. 1
+    ustawy o VAT), więc status sprawdza się na dzień NABYCIA, a nie na dzień wystawienia. Status na ten dzień bierze
+    się z profilu, a bez profilu z configu. `utrata` i `nieustalony` też odmawiają:
     program nie zgaduje, że firma jest czynna."""
     status = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, dzien)
     if status != "czynny":
@@ -299,7 +300,7 @@ def wystaw_fakture(
             "Program nie zgaduje terminu wystawienia.",
             kod="rr.dostawa_ciagla_brak_wyboru",
         )
-    _wymagaj_vat_czynnego(cfg, conn, data_wystawienia)
+    _wymagaj_vat_czynnego(cfg, conn, data_nabycia)
     rolnik = _rolnik(conn, rolnik_id)
     if rolnik[5] == 1:
         raise NieprawidloweDaneError(

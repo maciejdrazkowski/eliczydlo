@@ -450,7 +450,9 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
+    "DRA i RCA płatnika": "podatki",
     "Korespondencja z urzędem": "korespondencja_urzedu",
+    "Rachunki bankowe": "rachunki_bankowe",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
@@ -482,14 +484,17 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Dziennik": "dziennik",
     "Księgi": "obroty_salda",
     "Podatek CIT": "cit",
+    "DRA i RCA płatnika": "dra_rca_platnika",
     "Podatki lokalne": None,
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
-#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG.
+#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG. DRA i RCA płatnika
+#: spółka ma na Płacach (`dra_rca_platnika`), a panel na Podatkach zostaje dla JDG.
 _CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
+    "DRA i RCA płatnika": "dra_rca_platnika",
 }
 
 
@@ -1667,8 +1672,8 @@ class OknoGlowne(QMainWindow):
         (`gui.przelaczanie.pozycje_podmiotow`). Nie okno komunikatu:
         program jest sprawny, tylko lista firm w nagłówku jest krótsza
         niż powinna, a modal na starcie kazałby to odklikać, zanim
-        cokolwiek widać."""
-        self._naglowek.status.blad(tekst)
+        cokolwiek widać. Ostrzeżenie jest przypięte: odpowiedzi „gotowe” z wątku go nie zasłaniają."""
+        self._naglowek.status.przypnij(tekst)
 
     def _podmiot_wybrany_w_naglowku(self, entity_id: str) -> None:
         """Użytkownik wskazał podmiot na liście w nagłówku.

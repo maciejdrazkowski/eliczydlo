@@ -300,6 +300,37 @@
 </section>
 
 <section>
+  <h2>Dowód wywozu i stawka krajowa przemieszczenia WDT</h2>
+  <p>Dowód wywozu z dnia, w którym przyszedł, przed terminem deklaracji daje 0 %, po terminie program wykazuje go korektą. Bez dowodu WDT idzie ze stawką krajową w okresie z art. 42 ust. 12, a stawkę wpisuje się tutaj.</p>
+  <form method="post" action="/faktury-zakup/przemieszczenie/dowod" hx-post="/faktury-zakup/przemieszczenie/dowod" hx-target="#wynik-dowod-przemieszczenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_dowod_przemieszczenia }}">
+    <label for="dp_numer">Numer przemieszczenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="dp_numer" name="numer" placeholder="WEW/2027/0001" required>
+    <label for="dp_data">Dzień otrzymania dowodu (RRRR-MM-DD)</label>
+    <input type="text" id="dp_data" name="data_otrzymania" required>
+    <label for="dp_dokument">Opis dowodu (np. numer CMR, MRN)</label>
+    <input type="text" id="dp_dokument" name="dokument" required>
+    <button type="submit">Zapisz dowód wywozu</button>
+  </form>
+  <form method="post" action="/faktury-zakup/przemieszczenie/stawka" hx-post="/faktury-zakup/przemieszczenie/stawka" hx-target="#wynik-dowod-przemieszczenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_stawka_przemieszczenia }}">
+    <label for="sp_numer">Numer przemieszczenia (WEW/RRRR/NNNN)</label>
+    <input type="text" id="sp_numer" name="numer" placeholder="WEW/2027/0001" required>
+    <label for="sp_stawka">Stawka krajowa</label>
+    <select id="sp_stawka" name="stawka_vat" required>
+      <option value="">— wybierz —</option>
+      <option value="23">23%</option>
+      <option value="8">8%</option>
+      <option value="5">5%</option>
+    </select>
+    <button type="submit">Zapisz stawkę krajową</button>
+  </form>
+  <div id="wynik-dowod-przemieszczenia" aria-live="polite"></div>
+</section>
+
+<section>
   <h2>Anulowanie przemieszczenia i magazynu call-off</h2>
   <p>Anulowany wpis zostaje z numerem i kwotami, ale nie wchodzi do JPK_V7M, VAT-UE ani do limitu zwolnienia. Cofnięcia nie ma: poprawny wpis wystaw od nowa. Wysyłkę anuluj dopiero po anulowaniu jej przejęć, powrotów i WDT.</p>
   <form method="post" action="/faktury-zakup/przemieszczenie/anuluj" hx-post="/faktury-zakup/przemieszczenie/anuluj" hx-target="#wynik-anulowanie-wysylki">

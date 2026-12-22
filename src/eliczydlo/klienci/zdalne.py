@@ -83,6 +83,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
         "dzien_obowiazku_importu",
+        # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
+        "pobierz_skrzynke_pracy_z_kopii",
         "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
@@ -170,6 +172,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_dane_kwartalu_v7k",
         "pobierz_dane_skladki_zdrowotnej",
         "pobierz_skladke_zdrowotnej_wspolnika",
+        "lista_okresow_wspolnika",
         "pobierz_dane_zaliczki",
         "pobierz_decyzje_propozycji_bankowe",
         "pobierz_do_zaplaty",
@@ -228,7 +231,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_roznice_cit",
         "zaliczki_cit_bez_okresu",
         "pobierz_rozjazdy_sald",
-        "pobierz_skrzynke_pracy",
         "pobierz_slowniki_historii",
         "pobierz_sprawozdanie",
         "pobierz_srodki_trwale",
@@ -269,6 +271,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pola_danych_pit36",
         "pola_podpisu_i_tekstow",
         "tekst_niezgodnosci_ciaglosci",
+        "kwota_zlego_dlugu_tekst",
         "pobierz_straty_na_rok",
         "wskazowka_strat",
         "wiersze_roznic_do_poprawy",
@@ -302,6 +305,10 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "zdarzenia_podmiotu_z_id",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
         "otwarte_proby_wysylki_jpk",
+        # Skrzynka czyta certyfikat KSeF z katalogu sekretów serwera; kopia laptopa sekretów nie ma,
+        # więc policzona lokalnie skrzynka ukrywałaby wygasający certyfikat zamiast go pokazać.
+        # Bez połączenia okno woła `pobierz_skrzynke_pracy_z_kopii`, który to źródło zgłasza jako niesprawdzone.
+        "pobierz_skrzynke_pracy",
     }
 )
 
@@ -399,6 +406,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "anuluj_przemieszczenie",
     "anuluj_call_off",
     "anuluj_zdarzenie_call_off",
+    "zapisz_dowod_przemieszczenia",
+    "zapisz_stawke_przemieszczenia",
     "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
@@ -538,13 +547,19 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_kod_qr_przelewu",
     "zapisz_okres_ubezpieczenia",
     "zamknij_okres_ubezpieczenia",
+    "dezaktywuj_osobe_ubezpieczenia",
+    "przywroc_osobe_ubezpieczenia",
     "popraw_podstawe_okresu",
     "zapisz_podstawe_mzp",
     "zapisz_okres_wspolnika",
     "zamknij_okres_wspolnika",
+    "popraw_okres_wspolnika",
+    "usun_okres_wspolnika",
+    "oznacz_wynagrodzenie_ujete_recznie",
     "ustaw_tytul_skladek_wspolnika",
     "ustaw_chorobowa_wspolnika",
     "zapisz_podstawe_etatu",
+    "zamknij_podstawe_etatu",
     "zapisz_wniosek_pit11",
     "zapisz_pit4r",
     "zapisz_pit8ar",
@@ -553,6 +568,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_profil_podatkowy",
     "zapisz_zawieszenie",
     "usun_zawieszenie",
+    "wznow_zawieszenie",
     "zapisz_postepowanie_podatkowe",
     "zakoncz_postepowanie_podatkowe",
     "zapisz_doreczenie_postepowania",

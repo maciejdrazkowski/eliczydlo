@@ -129,7 +129,8 @@ NARZEDZIA: tuple[NarzedzieOdczytu, ...] = (
     ),
     NarzedzieOdczytu(
         "skrzynka_pracy",
-        "pobierz_skrzynke_pracy",
+        # Kopia ksiąg, nie serwer: certyfikat KSeF leży w sekretach serwera, a MCP działa na tym komputerze.
+        "pobierz_skrzynke_pracy_z_kopii",
         "Skrzynka pracy: wszystko, co czeka na właściciela — kroki "
         "rozliczenia, zamknięcia, terminy z terminarza — za podany miesiąc. "
         "Pusty napis znaczy miesiąc bieżący.",

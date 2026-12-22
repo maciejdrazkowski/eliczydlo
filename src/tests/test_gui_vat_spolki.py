@@ -23,6 +23,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import inicjacja
+from PySide6.QtWidgets import QWidget
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
 
@@ -111,12 +112,20 @@ def test_zapis_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost
     assert dane.zrodlo == "Status VAT na dziś: czynny. Źródło: kartoteka statusu VAT spółki."
 
 
-def test_jdg_nie_pokazuje_panelu_i_nie_czyta_kartoteki(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+def test_jdg_nie_pokazuje_panelu_i_nie_czyta_kartoteki(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
     cfg, sciezka_bazy = _podmiot(tmp_path, "jdg")
     watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
-    panel = PanelKartotekiVatSpolki(cfg, watek)
-    qtbot.addWidget(panel)
+    # Konstruktor sam woła `odswiez()`, więc szpieg stoi PRZED konstrukcją panelu.
+    zlecenia = []
+    monkeypatch.setattr(watek, "wykonaj", lambda id_zadania, polecenie, *a, **k: zlecenia.append(id_zadania))
+    # Panel w pokazanym rodzicu: bez rodzica `isVisible()` byłoby fałszem niezależnie od flagi.
+    okno = QWidget()
+    qtbot.addWidget(okno)
+    panel = PanelKartotekiVatSpolki(cfg, watek, okno)
+    okno.show()
 
+    assert zlecenia == []
+    assert not panel.isVisible()
     assert panel.isHidden()
     assert panel._zrodlo.text() == ""
     assert panel._tabela.rowCount() == 0

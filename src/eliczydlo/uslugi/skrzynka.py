@@ -273,10 +273,18 @@ class Skrzynka:
     #: (kategoria, liczba) w kolejności `KATEGORIE`, poprzedzone parą
     #: ('Wszystkie', suma) — pięć kafli licznikowych.
     liczniki: tuple[tuple[str, int], ...]
-    #: (nazwa źródła, komunikat) dla źródeł, które padły. Puste, gdy
-    #: wszystkie policzyły się do końca. Ekran MUSI to pokazać: bez tego
-    #: pusta skrzynka po awarii wygląda jak spokojny dzień.
+    #: (nazwa źródła, komunikat) dla źródeł, które padły albo których nie policzono
+    #: (certyfikat KSeF na kopii bez połączenia). Puste, gdy wszystkie policzyły się do końca.
+    #: Ekran MUSI to pokazać: bez tego pusta skrzynka po awarii wygląda jak spokojny dzień.
     bledy_zrodel: tuple[tuple[str, str], ...]
+
+
+#: Powód w pasie źródeł i w `bledy_zrodel`, gdy skrzynka liczy się z kopii ksiąg (okno bez połączenia, MCP).
+#: Ten sam tekst w obu klientach, więc musi być prawdziwy w obu: obaj czytają kopię.
+POWOD_CERTYFIKAT_NIESPRAWDZONY = (
+    "nie został sprawdzony, bo ten odczyt idzie z kopii ksiąg, a certyfikat KSeF leży w sekretach serwera. "
+    "Sprawdza go skrzynka czytana z serwera, czyli okno połączone z serwerem."
+)
 
 
 def _termin_tekst(termin: date, dzisiaj: date) -> str:
@@ -5214,6 +5222,32 @@ def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrz
     )
 
 
+def _pozycje_wynagrodzenia_platnika_nieujetego(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
+    """Wynagrodzenie płatnika od zasiłków (V.02) za DRA, które nie weszło do ksiąg, bo miesiąc był zamknięty
+    albo działalność się skończyła (`przyczyna_braku`), a nikt go jeszcze nie oznaczył jako ujęte ręcznie.
+    Pozycja zamyka się ujęciem w księgach (`kpir_wpis_id` albo `dekret_id`) albo oznaczeniem
+    `zus dra-rca-kedu-ujeto-recznie`. Bez tego wiersz zostaje w bazie, a Skrzynka go nie pokazuje."""
+    wiersze = conn.execute(
+        "SELECT okres, kwota, przyczyna_braku FROM wynagrodzenie_platnika_dra "
+        "WHERE kpir_wpis_id IS NULL AND dekret_id IS NULL AND ujete_recznie_ts IS NULL ORDER BY okres"
+    ).fetchall()
+    return tuple(
+        PozycjaSkrzynki(
+            identyfikator=f"kontrola:wynagrodzenie-platnika:{okres}",
+            kategoria="Do decyzji",
+            waga="Wysoki",
+            tytul=f"Wynagrodzenie płatnika {Decimal(kwota):.2f} zł nie jest w księgach",
+            zdanie=f"{przyczyna}. Ujmij je ręcznie w księdze, a potem oznacz tę pozycję jako ujętą ręcznie.",
+            termin=None,
+            termin_tekst="",
+            zrodlo="Wynagrodzenie płatnika",
+            cel_nawigacji="DRA i RCA płatnika",
+            naprawa=f"python -m eliczydlo zus dra-rca-kedu-ujeto-recznie --okres {okres}",
+        )
+        for okres, kwota, przyczyna in wiersze
+    )
+
+
 def _pozycje_polityki_rowna_podatkowej(
     conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -5576,7 +5610,11 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
     """
     return tuple(
         PozycjaSkrzynki(
-            identyfikator=f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}",
+            identyfikator=(
+                f"wywoz:{b.faktura_sprzedazy_id}:{b.rodzaj_pozycji}"
+                if b.numer_przemieszczenia is None
+                else f"wywoz:{b.numer_przemieszczenia}:{b.rodzaj_pozycji}"
+            ),
             kategoria="Do zatwierdzenia",
             waga="Wysoki",
             tytul=_TYTUL_WYWOZU[b.rodzaj_pozycji],
@@ -5587,7 +5625,10 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
             cel_nawigacji="VAT i JPK",
             naprawa=b.naprawa,
         )
-        for b in rv_nabycie.brakujace_wywozu(conn, dzisiaj)
+        for b in (
+            *rv_nabycie.brakujace_wywozu(conn, dzisiaj),
+            *rv_nabycie.brakujace_wywozu_przemieszczen(conn, dzisiaj),
+        )
     )
 
 
@@ -6457,6 +6498,7 @@ def skrzynka_pracy(
     dzisiaj: date | None = None,
     okres: str | None = None,
     rok: int | None = None,
+    certyfikat_sprawdzony: bool = True,
 ) -> Skrzynka:
     """Wszystko, co czeka na — jedno wywołanie.
 
@@ -6469,6 +6511,10 @@ def skrzynka_pracy(
     umieć pokazać miesiąc inny niż
     bieżący, nie ruszając zegara systemowego.
 
+    `certyfikat_sprawdzony=False` to liczenie na kopii bez połączenia z serwerem: certyfikat KSeF
+    leży w sekretach serwera, więc źródło „Certyfikat KSeF” się nie liczy, a jego brak trafia do
+    `bledy_zrodel` z powodem. Nie ma wtedy ani pozycji certyfikatu, ani zapewnienia, że go nie ma.
+
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
     dzisiaj = dzisiaj or _dzis()
@@ -6479,6 +6525,11 @@ def skrzynka_pracy(
 
     pozycje: list[PozycjaSkrzynki] = []
     bledy: list[tuple[str, str]] = []
+    zrodla_certyfikatu: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
+    if certyfikat_sprawdzony:
+        zrodla_certyfikatu = (("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),)
+    else:
+        bledy.append(("Certyfikat KSeF", POWOD_CERTYFIKAT_NIESPRAWDZONY))
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
@@ -6491,7 +6542,7 @@ def skrzynka_pracy(
         ("Raty decyzji", lambda: _pozycje_rat_decyzji(conn, dzisiaj)),
         ("Nadpłaty", lambda: _pozycje_nadplat(conn, dzisiaj)),
         ("KSeF", lambda: _pozycje_ksef(conn)),
-        ("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),
+        *zrodla_certyfikatu,
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
@@ -6509,6 +6560,7 @@ def skrzynka_pracy(
         ("Zapłaty zakupów", lambda: _pozycje_zaplat_zakupow(conn, dzisiaj)),
         ("Kursy zakupu", lambda: _pozycje_kursow_zakupu(conn)),
         ("Środki trwałe", lambda: _pozycje_srodkow_do_przyjecia(conn)),
+        ("Wynagrodzenie płatnika", lambda: _pozycje_wynagrodzenia_platnika_nieujetego(conn)),
         ("Polityka rachunkowości", lambda: _pozycje_polityki_rowna_podatkowej(conn, dzisiaj)),
         ("VAT-UE", lambda: _pozycje_vat_ue(cfg, conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),

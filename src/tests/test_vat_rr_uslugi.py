@@ -27,6 +27,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.faktury import rr_pdf
 from eliczydlo.jpk import pkpir, v7m
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import vat_rr as dom
 from eliczydlo.uslugi import kontrahenci, vat_kasowy, vat_rr
@@ -592,6 +593,32 @@ def test_wystaw_odmawia_gdy_podmiot_nie_jest_vat_czynny(tmp_path, conn):
     rolnik_id = _rolnik(conn)
     with pytest.raises(NieprawidloweDaneError, match="wymaga VAT czynnego"):
         _wystaw(cfg_zwolniony, conn, rolnik_id)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
+
+
+def test_nabycie_sprzed_rejestracji_vat_odmawia_mimo_czynnego_dnia_wystawienia(cfg, conn):
+    # Art. 116 ust. 1 ustawy o VAT: status liczy się na dzień nabycia. Firma była niezarejestrowana do 14.04.2027
+    # i czynna od 15.04.2027. Nabycie 14.04, wystawienie 15.04 (w siódmym dniu od nabycia, termin 21.04): w dniu
+    # wystawienia firma jest czynna, ale w dniu nabycia nie, więc faktury RR nie ma.
+    for od, do, status in (
+        (date(2027, 1, 1), date(2027, 4, 14), "niezarejestrowany"),
+        (date(2027, 4, 15), None, "czynny"),
+    ):
+        podatki_profil.zapisz(
+            conn,
+            obowiazuje_od=od,
+            obowiazuje_do=do,
+            status_vat=status,
+            forma_opodatkowania="liniowy",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1471",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        )
+    rolnik_id = _rolnik(conn)
+    with pytest.raises(NieprawidloweDaneError, match="wymaga VAT czynnego") as blad:
+        _wystaw(cfg, conn, rolnik_id, data_nabycia=date(2027, 4, 14), data_wystawienia=date(2027, 4, 15))
+    assert blad.value.kod == "rr.status_vat_nie_czynny"
     assert conn.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
 
 
