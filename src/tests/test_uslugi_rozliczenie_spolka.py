@@ -831,6 +831,28 @@ def test_domkniecie_nie_dotyczy_toru_kpir(jdg) -> None:
         )
     assert "kpir zamknij" in str(blad.value)
 
+
+def test_miesiac_w_toku_nie_da_sie_zamknac_ani_mimo_ostrzezen(jdg, monkeypatch) -> None:
+    """Miesiąc, który jeszcze trwa, nie zamyka się ani przyciskiem, ani CLI, ani furtką `--mimo-ostrzezen`.
+
+    Zamknięcie KPiR pieczętuje księgę na stałe, więc odmowa musi zapaść przed pieczęcią. Dziś
+    15.08.2026, więc 2026-08 trwa. Po 31.08.2026 ta sama odmowa znika.
+    """
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: date(2026, 8, 15))
+
+    stan = uslugi_rozliczenie.stan_miesiaca(jdg.cfg, jdg.conn, "2026-08")
+    assert stan.mozna_zamknac is False
+    assert "jeszcze trwa" in stan.powod_odmowy_zamkniecia
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as blad:
+        uslugi_rozliczenie.waliduj_gotowosc_miesiaca(
+            jdg.cfg, jdg.conn, "2026-08", mimo_ostrzezen=True, uzasadnienie="sprawdziłem"
+        )
+    assert blad.value.kod == "rozliczenie.miesiac_trwa"
+
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: date(2026, 9, 1))
+    po_koncu = uslugi_rozliczenie.stan_miesiaca(jdg.cfg, jdg.conn, "2026-08")
+    assert "jeszcze trwa" not in po_koncu.powod_odmowy_zamkniecia
+
 # ---------------------------------------------------------------------
 # 7. Dekret roboczy blokuje wysyłkę JPK_V7M
 # ---------------------------------------------------------------------

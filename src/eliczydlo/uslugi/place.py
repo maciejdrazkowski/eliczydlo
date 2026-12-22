@@ -2559,6 +2559,7 @@ def dodaj_pozycje_listy_plac(
     )
     kwoty = {pole: getattr(wynik, pole) for pole in (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE)}
     podstawa = _podstawa_zaliczki(conn, umowa)
+    stan = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=_lata_listy(lista))
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = lista_plac.wstaw_pozycje(
@@ -2570,6 +2571,7 @@ def dodaj_pozycje_listy_plac(
                 godziny=godziny,
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
+                stan_zatwierdzonych=stan,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -3150,10 +3152,16 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 f"({istniejacy.okres_od.isoformat()}–{istniejacy.okres_do.isoformat()}).",
                 kod="place.okres",
             )
-    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
         raise NieprawidloweDaneError(
             f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na wynagrodzenie za czas choroby tej "
             "osoby na liście płac (art. 92 KP). Ten sam dzień nie może być płatny dwa razy: zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
+    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na zasiłek tej osoby z innej umowy "
+            "(art. 11 ustawy zasiłkowej). Ten sam dzień nie może być płatny dwa razy: zostaw jeden z wpisów.",
             kod="place.okres",
         )
     if kwota is not None and lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
@@ -4008,10 +4016,17 @@ def dodaj_nieobecnosc_listy_plac(
                 f"({istniejaca.okres_od.isoformat()}–{istniejaca.okres_do.isoformat()}).",
                 kod="place.okres",
             )
-    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
         raise NieprawidloweDaneError(
             f"Wynagrodzenie za czas choroby {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na zasiłek ZUS "
             "tej osoby (art. 92 KP i art. 11 ustawy zasiłkowej). Ten sam dzień nie może być płatny dwa razy: "
+            "zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
+    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie za czas choroby {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na inną "
+            "nieobecność tej osoby na liście płac (art. 92 KP). Ten sam dzień nie może być płatny dwa razy: "
             "zostaw jeden z wpisów.",
             kod="place.okres",
         )
@@ -4386,6 +4401,38 @@ def _sprawdz_skladki_studenta(umowa: kartoteka.UmowaPlacowa, pozycja: lista_plac
         )
 
 
+def _lata_listy(lista: lista_plac.ListaPlac) -> tuple[int, int]:
+    """Rok wypłaty i rok należności listy: z nich zależy, które zatwierdzone pozycje wchodzą do narastania."""
+    return lista.data_wyplaty.year, int(lista.miesiac_naleznosci[:4])
+
+
+def _sprawdz_stan_zatwierdzonych(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Pozycja liczy narastanie z zatwierdzonych list osoby w chwili dodania. Gdy od tej chwili zatwierdzono
+    inną listę tej osoby w tych latach, pozycja liczyła się na innym stanie, a zatwierdzenie jej nie przelicza.
+    Pozycja sprzed migracji 0339 nie ma zapisanego stanu, więc też odmowa: program nie zgaduje, na czym ją liczono."""
+    lata = _lata_listy(lista)
+    for pozycja in pozycje:
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        zapisany = lista_plac.stan_pozycji(conn, pozycja.id)
+        obecny = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=lata)
+        if zapisany != obecny:
+            przyczyna = (
+                "sprzed migracji 0339, która zapisuje stan przy dodaniu"
+                if zapisany is None
+                else "od jej dodania zatwierdzono inną listę tej osoby"
+            )
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja.id} (umowa nr {umowa.id}) jest policzona na innym stanie zatwierdzonych list "
+                f"tej osoby niż obecny: {przyczyna}. Zatwierdzenie nie przelicza pozycji, więc lista się nie zatwierdzi. "
+                "Usuń tę pozycję z roboczej listy (`place lista pozycja-usun`), dodaj ją ponownie i zatwierdź listę.",
+                kod="place.stan_listy",
+            )
+
+
 def _sprawdz_inna_robocza_tej_osoby(conn: sqlite3.Connection, lista: lista_plac.ListaPlac) -> None:
     """Sumy KUP i pomniejszenia liczono tylko z list zatwierdzonych i z tej listy. Gdy inna robocza lista tego
     miesiąca ma pozycję tej samej osoby, obie liczyły KUP bez siebie: zatwierdzenie obu dałoby podwójny KUP."""
@@ -4463,6 +4510,7 @@ def zatwierdz_liste_plac(
             _sprawdz_dzielo_na_rzecz_pracodawcy(umowa_pozycji)
             _sprawdz_skladki_studenta(umowa_pozycji, pozycja)
     _sprawdz_inna_robocza_tej_osoby(conn, lista)
+    _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)
 

@@ -117,7 +117,7 @@ def test_cit_zle_dlugi_kandydaci_w_pustych_ksiegach(spolka: Path, capsys) -> Non
 
 def test_cit_zle_dlugi_ujmij_nieistniejacego_rozrachunku_odmawia(spolka: Path, capsys) -> None:
     kod = main(["--config", str(spolka), "cit", "zle-dlugi", "ujmij",
-                "--rozrachunek", "999", "--potwierdzam", "--na-dzien", "2027-07-01"])
+                "--rozrachunek", "999", "--potwierdzam", "--na-dzien", "2026-07-01"])
 
     assert kod == 1
     assert "Traceback" not in capsys.readouterr().out
