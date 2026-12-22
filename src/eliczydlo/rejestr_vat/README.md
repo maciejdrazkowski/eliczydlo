@@ -423,7 +423,7 @@ przejęcia powstaje WDT z art. 13 ust. 3 dnia następnego po upływie terminu (a
 przez `call-off rozlicz`, którego dzień nie może być późniejszy niż dziś: WDT nie wpisuje się z wyprzedzeniem. Przejęcie może być częściowe (art. 13i), powrót (art. 13l ust. 2) i
 ustanie warunków przed terminem (art. 13k) mogą dotyczyć części wartości (`call-off powrot|ustanie --wartosc`, pusta kwota to cała pozostała wartość); reszta wysyłki zostaje otwarta i zamyka się dopiero, gdy pozostała wartość spadnie do zera. Bez rozliczenia JPK i VAT-UE za okres konwersji nie powstają
 (`sprawdz_zaleglosci`), a skrzynka pokazuje wysyłkę po terminie. Zastąpienie nabywcy (art. 13j) jest poza zakresem
-programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza programem, w tym w VAT-UE (P_Cc).
+programu: wysyłka nie zmienia nabywcy, a zmianę rozlicza użytkownik poza programem, w tym w VAT-UE (P_Cc). Numer VAT UE podatnika w kraju magazynu nie jest wymagany przy wysyłce (art. 13h ust. 2 go nie wymaga); WDT z ustania i rozliczenia go wymaga, gdy wysyłka go nie ma, i podaje się go wtedy w `call-off ustanie|rozlicz --nr-vat-wlasny`. Numery zdarzeń (przejęcie, powrót) podaje `call-off lista`, także dla wysyłek zamkniętych; są potrzebne do `call-off anuluj-zdarzenie`.
 
 Wysyłka do magazynu wchodzi do VAT-UE grupy 4 (schema VAT-UE(5) v2-0E) bez kwoty, z
 flagą 1 w miesiącu wysyłki. Powrót towaru to ta sama grupa z flagą 2 (P_Cd = 2) w miesiącu powrotu

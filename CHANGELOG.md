@@ -31,6 +31,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - DRA za miesiąc zawieszenia JDG w całości, gdy wspólnik ma tytuł składek wspólnika, nie odmawia i nie liczy zdrowotnej JDG: niesie samą składkę wspólnika, a przy tytule jdg odmawia z podaniem przyczyny.
 - ZUA wspólnika niesie wniosek o dobrowolne chorobowe (VIII), gdy w okresie wybrano chorobową; bez odpowiedzi o chorobową zgłoszenie odmawia. Wspólnik z tytułem jdg zgłasza się ZZA (sama zdrowotna), a ZUA bez żadnego ubezpieczenia społecznego odmawia.
 - DRA za kwiecień na ryczałcie nie powstaje bez rocznego rozliczenia składki zdrowotnej (blok XII): rok składkowy na ryczałcie odmawia z podaniem przyczyny, zamiast zbierać plik bez dopłaty.
+- Magazyn call-off: okno przekazuje adres magazynu, opis i ilość do zapisu wysyłki. Bez tego każda wysyłka z okna kończyła się błędem i nic nie było zapisywane.
+- Magazyn call-off: numer VAT UE podatnika w kraju magazynu nie jest wymagany przy wysyłce (art. 13h ust. 2 ustawy o VAT). Przy ustaniu warunków i rozliczeniu po terminie (WDT z art. 13 ust. 3) program go wymaga, gdy wysyłka go nie ma (migracja 0417).
+- Przemieszczenia: powrót z wyłączenia po 24 miesiącach nie prosi o wpisanie innego dnia powrotu, tylko wskazuje ustanie wyłączenia i WNT przy powrocie. Daty z przyszłości przy powrocie, przejęciu, powrocie i ustaniu wysyłki są odmową.
+- Magazyn call-off: numer zdarzenia (przejęcie, powrót) pokazuje się w oknie, na stronie i w `call-off lista`, także dla wysyłek zamkniętych, i jest potrzebny do anulowania.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.
 - Zaliczka CIT na ekranie Płatności i w kodzie QR liczy resztę po wpłatach: po wpłacie częściowej kod QR i kolumna „Kwota do zapłaty” pokazują pozostałą kwotę, a nie całą należność.

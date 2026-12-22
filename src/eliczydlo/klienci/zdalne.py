@@ -268,6 +268,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "tekst_niezgodnosci_ciaglosci",
         "pobierz_straty_na_rok",
         "wskazowka_strat",
+        "wiersze_roznic_do_poprawy",
         "przypadki_podwyzszenia_stawki",
     }
 )
@@ -321,6 +322,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_zwiazek_zakupu",
     "dezaktywuj_rachunek",
     "dodaj_wspolnika_spolki",
+    "popraw_kwote_roznicy",
     "popraw_wspolnika_spolki",
     "zakoncz_wspolnika_spolki",
     "usun_wspolnika_spolki",

@@ -666,32 +666,53 @@ def powrot_call_off(
 
 def ustanie_call_off(
     cfg: Konfiguracja,
-    conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, data: str, powod: str, wartosc: str = ""
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    data: str,
+    powod: str,
+    wartosc: str = "",
+    nr_vat_wlasny: str = "",
 ) -> tuple[int, str]:
     """Warunki call-off przestały być spełnione przed terminem dla części towaru (art. 13k): WDT dnia
-    zdarzenia za tę część. Zwraca (id przemieszczenia, numer WEW)."""
+    zdarzenia za tę część. Brak numeru VAT UE podatnika w kraju magazynu przy wysyłce wymaga go tutaj.
+    Zwraca (id przemieszczenia, numer WEW)."""
     dzien = _data_przemieszczenia(data, "Data zdarzenia")
     kwota = _kwota_czesci(wartosc)
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_czynnego_vat(cfg, conn, dzien, "WDT z art. 13 ust. 3 (ustanie warunków call-off)")
             return rv_przemieszczenia.ustanie_warunkow(
-                conn, call_off_id=call_off_id, data=dzien, powod=powod, wartosc=kwota
+                conn,
+                call_off_id=call_off_id,
+                data=dzien,
+                powod=powod,
+                wartosc=kwota,
+                nr_vat_wlasny=nr_vat_wlasny,
             )
 
 
 def rozlicz_call_off(
     cfg: Konfiguracja,
-    conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, na_dzien: str
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    call_off_id: int,
+    na_dzien: str,
+    nr_vat_wlasny: str = "",
 ) -> tuple[int, str]:
     """Po terminie bez przejęcia zapisuje WDT z art. 13 ust. 3 dnia następnego po terminie
-    (art. 13l). Zwraca (id przemieszczenia, numer WEW)."""
+    (art. 13l). Brak numeru VAT UE podatnika w kraju magazynu przy wysyłce wymaga go tutaj.
+    Zwraca (id przemieszczenia, numer WEW)."""
     dzien = _data_przemieszczenia(na_dzien, "Dzień rozliczenia")
     with operacja(conn, kontekst):
         with transakcja(conn):
             konwersja = rv_przemieszczenia.wiersz_call_off(conn, call_off_id).konwersja
             _wymagaj_czynnego_vat(cfg, conn, konwersja, "WDT z art. 13 ust. 3 (rozliczenie call-off)")
-            return rv_przemieszczenia.rozlicz(conn, call_off_id=call_off_id, na_dzien=dzien)
+            return rv_przemieszczenia.rozlicz(
+                conn, call_off_id=call_off_id, na_dzien=dzien, nr_vat_wlasny=nr_vat_wlasny
+            )
 
 
 def _komunikat_anulowania(tekst: str, jpk_zlozony: bool) -> str:

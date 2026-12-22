@@ -9669,6 +9669,55 @@ def _polecenie_bank_dopasuj(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_bank_roznica_lista(args: argparse.Namespace) -> int:
+    """Wiersze różnic z zapłat z rachunku w złotych: ta sama lista, co okno i strona."""
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    _cfg, conn = _otworz_baze(args)
+    wiersze = uslugi_bank.wiersze_roznic_do_poprawy(conn)
+    if not wiersze:
+        print("Brak zapłat z rachunku w złotych za faktury w walucie obcej.")
+    for w in wiersze:
+        uwaga = "" if w.poprawialny else " (nie jest ostatnim wierszem faktury, więc nie da się go poprawić)"
+        print(
+            f"wiersz {w.roznica_id}: pozycja {w.pozycja_id}, {w.typ} {w.numer_faktury}, "
+            f"{w.data_platnosci.isoformat()}, pokryte {w.kwota_waluty} {w.waluta} z {w.brutto} {w.waluta}{uwaga}"
+        )
+    conn.close()
+    return 0
+
+
+def _polecenie_bank_roznica_popraw(args: argparse.Namespace) -> int:
+    """Poprawia kwotę w walucie faktury wiersza różnicy (migracja 0280 wpisała brutto); odmowy z komunikatem."""
+    from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.uslugi import bank as uslugi_bank
+
+    cfg, conn = _otworz_baze(args)
+    powod = f"bank roznica-kursowa popraw --wiersz {args.wiersz}"
+    try:
+        wynik = uslugi_bank.popraw_kwote_roznicy(
+            cfg,
+            conn,
+            args.wiersz,
+            parsuj_kwote(args.kwota_waluty),
+            kontekst=_kontekst(cfg, powod),
+        )
+    except (BankError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    if not wynik.zmieniono:
+        print(
+            f"Wiersz {args.wiersz}: nie ma zmiany. Kwota w walucie faktury, część NBP i wartość płatności "
+            "są już takie; nic nie zapisano."
+        )
+    else:
+        print(f"Wiersz {args.wiersz}: kwota w walucie faktury ustawiona na {args.kwota_waluty}; KPiR przeliczony.")
+        _wypisz_eksport(wynik.eksport)
+    conn.close()
+    return 0
+
+
 def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
     """Rozstrzyga JEDNĄ niepewną pozycję z `bank dopasuj` —
     `bank dopasuj --help` mówił „niepewne zostają do ręcznego przejrzenia",
@@ -10007,6 +10056,7 @@ def _polecenie_rejestr_vat_call_off_rozlicz(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "rejestr-vat call-off rozlicz"),
             call_off_id=args.id,
             na_dzien=args.na_dzien or date.today().isoformat(),
+            nr_vat_wlasny=args.nr_vat_wlasny,
         )
         dzien = rv_przemieszczenia.wiersz_call_off(conn, args.id).konwersja.isoformat()
     except (NieprawidloweDaneError, PodatkiError) as e:
@@ -10064,6 +10114,7 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
             data=args.data,
             powod=args.powod,
             wartosc=args.wartosc,
+            nr_vat_wlasny=args.nr_vat_wlasny,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -10137,6 +10188,11 @@ def _polecenie_rejestr_vat_call_off_lista(args: argparse.Namespace) -> int:
         print(
             f"id={w.id} nabywca={w.nazwa_nabywcy} {w.nr_vat_nabywcy} wartosc={w.wartosc} "
             f"pozostalo={w.pozostalo} termin={w.termin.isoformat()} konwersja={w.konwersja.isoformat()}"
+        )
+    for z in polecenia.zdarzenia_call_off(cfg, conn, kontekst=_kontekst(cfg, "rejestr-vat call-off lista")):
+        print(
+            f"zdarzenie={z.id} wysylka={z.call_off_id} {z.rodzaj} data={z.data.isoformat()} "
+            f"wartosc={z.wartosc} (anuluj: call-off anuluj-zdarzenie --id {z.id})"
         )
     conn.close()
     return 0
@@ -18985,10 +19041,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     rachunek_obnizenie_dodaj.add_argument("--zobowiazanie", required=True, help="Z z deklaracji przed obniżeniem, w zł")
     rachunek_obnizenie_dodaj.add_argument("--data-zaplaty", required=True, help="RRRR-MM-DD, dzień obciążenia rachunku")
     rachunek_obnizenie_dodaj.add_argument(
-        "--stopa-procent", required=True, help="stopa referencyjna NBP w procentach, np. 5,75"
+        "--stopa-procent", required=True, help="stopa referencyjna NBP obowiązująca na dwa dni robocze przed dniem zapłaty, w procentach, np. 5,75"
     )
     rachunek_obnizenie_dodaj.add_argument(
-        "--zrodlo-stopy", required=True, help="skąd stopa, np. komunikat NBP z datą"
+        "--zrodlo-stopy", required=True, help="źródło stopy, np. komunikat NBP z datą obowiązywania stopy"
     )
     rachunek_obnizenie_dodaj.add_argument(
         "--w-calosci-z-rachunku-vat",
@@ -21092,6 +21148,28 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    bank_roznica_parser = bank_sub.add_parser(
+        "roznica-kursowa",
+        help="różnice kursowe z zapłat z rachunku w złotych: lista i poprawka kwoty w walucie faktury",
+    )
+    bank_roznica_sub = bank_roznica_parser.add_subparsers(dest="roznica_kursowa_polecenie", required=True)
+    bank_roznica_sub.add_parser(
+        "lista", help="zapłaty z rachunku w złotych: id wiersza, faktura, data, kwota w walucie faktury"
+    )
+    bank_roznica_popraw = bank_roznica_sub.add_parser(
+        "popraw",
+        help="ustawia, ile w walucie faktury pokrywa zapłata; tylko ostatni wiersz faktury, KPiR przeliczony stornem",
+    )
+    bank_roznica_popraw.add_argument(
+        "--wiersz", type=int, required=True, metavar="ID", help="id wiersza z `bank roznica-kursowa lista`"
+    )
+    bank_roznica_popraw.add_argument(
+        "--kwota-waluty",
+        required=True,
+        metavar="KWOTA",
+        help="ile w walucie faktury pokrywa ta zapłata (program nie zgaduje); większa od tego, co zostało z faktury, to odmowa",
+    )
+
     bank_sub.add_parser("eksportuj", help="zregeneruj dane/eksport/wyciagi-{rok}.csv")
 
     bank_rozrachunki_parser = bank_sub.add_parser(
@@ -21504,7 +21582,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--nr-vat-nabywcy", required=True, help="numer VAT UE nabywcy z prefiksem, np. DE123456789"
     )
     call_off_dodaj.add_argument(
-        "--nr-vat-wlasny", required=True, help="numer VAT UE podatnika w kraju magazynu, do WDT z art. 13l"
+        "--nr-vat-wlasny",
+        default="",
+        help="numer VAT UE podatnika w kraju magazynu: nieobowiązkowy przy wysyłce (art. 13h ust. 2), "
+        "potrzebny do WDT z art. 13 ust. 3 (ustanie, rozliczenie)",
     )
     call_off_dodaj.add_argument("--data-wysylki", required=True, metavar="YYYY-MM-DD")
     call_off_dodaj.add_argument(
@@ -21547,12 +21628,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["zbycie", "dalsza-wysylka", "utrata"],
         help="zbycie innemu podmiotowi (art. 13k ust. 2), dalsza wysyłka (ust. 3), utrata, kradzież, zniszczenie (ust. 4)",
     )
+    call_off_ustanie.add_argument(
+        "--nr-vat-wlasny",
+        default="",
+        help="numer VAT UE podatnika w kraju magazynu, gdy wysyłka go nie ma (WDT z art. 13 ust. 3)",
+    )
     call_off_rozlicz = call_off_sub.add_parser(
         "rozlicz", help="po terminie bez przejęcia: WDT z art. 13 ust. 3 dnia następnego po terminie (art. 13l)"
     )
     call_off_rozlicz.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
     call_off_rozlicz.add_argument(
         "--na-dzien", default=None, metavar="YYYY-MM-DD", help="dzień rozliczenia; domyślnie dziś"
+    )
+    call_off_rozlicz.add_argument(
+        "--nr-vat-wlasny",
+        default="",
+        help="numer VAT UE podatnika w kraju magazynu, gdy wysyłka go nie ma (WDT z art. 13 ust. 3)",
     )
     call_off_anuluj_parser = call_off_sub.add_parser(
         "anuluj",
@@ -24766,6 +24857,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_bank_dopasuj(args)
         if args.bank_polecenie == "rozstrzygnij":
             return _polecenie_bank_rozstrzygnij(args)
+        if args.bank_polecenie == "roznica-kursowa":
+            if args.roznica_kursowa_polecenie == "lista":
+                return _polecenie_bank_roznica_lista(args)
+            return _polecenie_bank_roznica_popraw(args)
         if args.bank_polecenie == "eksportuj":
             return _polecenie_bank_eksportuj(args)
         if args.bank_polecenie == "rozrachunki":
