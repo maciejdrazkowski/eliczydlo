@@ -110,11 +110,11 @@ zapisu. Termin przypadający na sobotę, niedzielę albo święto przechodzi na 
 roboczy (art. 12 § 5 Ordynacji podatkowej): za 11.2026 to 21.12.2026, bo 20.12.2026
 to niedziela.
 
-Ręczny przychód bez faktury (`kpir zaksieguj przychod --nip --nazwa --opis --kwota --data --rok --miesiac`, opcjonalnie `--dowod`) to ta sama usługa co okno i strona. Okno i strona wymagają numeru dowodu i nie podpowiadają żadnej wartości. Numer dowodu trafia do kolumny 4 KPiR i do pliku JPK_PKPIR.
+Ręczny przychód bez faktury (`kpir zaksieguj przychod --opis --kwota --data --rok --miesiac --dowod`; `--dowod` można pominąć tylko przy `--faktura-id`, a `--nip` i `--nazwa` są opcjonalne) to ta sama usługa co okno i strona. Okno i strona wymagają numeru dowodu i nie podpowiadają żadnej wartości. Numer dowodu trafia do kolumny 4 KPiR i do pliku JPK_PKPIR.
 
 Ta sama reguła działa przy wystawieniu faktury (`faktury wystaw`): wpis przychodu dostaje
 ostrzeżenie, gdy dzień zapisu jest po terminie. CLI wypisuje je jako `OSTRZEŻENIE`. Okno
-i strona wystawiania faktur tego zdania jeszcze nie pokazują.
+i strona wystawiania faktur pokazują je po wystawieniu: okno w osobnym oknie dialogowym, strona w podsumowaniu zadania.
 
 ## Korekta kosztu o VAT po utracie zwolnienia (art. 113 ust. 5 VAT, objaśnienie 15)
 
