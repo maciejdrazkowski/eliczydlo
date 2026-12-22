@@ -117,16 +117,17 @@ def test_oswiadczenia_zostaja_w_tabeli_i_w_dzienniku(klient, csrf_sesji, ustawie
 
 
 @SPOLKA
-def test_niespelniony_warunek_odmawia_i_nie_zostawia_zawiadomienia(
+def test_zatrudnienie_nie_w_roku_rozpoczecia_nie_blokuje_zawiadomienia(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
+    # Konfiguracja ma start 1.01.2026, a formularz wysyła okres od 2026-01-01: to rok rozpoczęcia, w którym
+    # warunek zatrudnienia nie dotyczy (art. 28j ust. 2 pkt 2). Odmowa dla tego roku byłaby błędem.
     _kartoteka_przed_ryczaltem(ustawienia, baza_ksiegowa)
     _zapisz_warunki(klient, csrf_sesji, odpowiedzi=dict(WARUNKI, zatrudnienie_lub_wydatki="nie"))
 
-    odp = _zloz_zawiadomienie(klient, csrf_sesji)
+    _zloz_zawiadomienie(klient, csrf_sesji)
 
-    assert "Warunek wejścia w ryczałt nie jest spełniony: zatrudnienie_lub_wydatki" in odp.text
-    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM estonski_zawiadomienie") == 1
 
 
 @SPOLKA

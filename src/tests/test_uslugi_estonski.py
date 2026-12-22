@@ -154,10 +154,14 @@ def test_zawiadomienie_po_przesunietym_terminie_nie_zmienia_kartoteki(conn):
 
 
 def test_niespelniony_warunek_odmawia_i_nic_nie_zapisuje(conn):
+    # Rok 2029 jest po roku rozpoczęcia (2026) i dwóch kolejnych latach, więc „nie” w zatrudnieniu odmawia.
     odpowiedzi = dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False)
 
     with pytest.raises(PodatkiError) as blad:
-        _zawiadomienie(conn, odpowiedzi=odpowiedzi)
+        _zawiadomienie(
+            conn, odpowiedzi=odpowiedzi, okres=date(2029, 1, 1), data_zlozenia=date(2029, 1, 20),
+            dzisiaj=date(2029, 1, 25),
+        )
 
     assert blad.value.kod == "podatki.estonski_warunek"
     assert "zatrudnienie_lub_wydatki" in str(blad.value)
@@ -190,13 +194,13 @@ def test_rozpoczynajacy_nadal_odmawia_przy_innym_niespelnionym_warunku(conn):
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
 
 
-def test_maly_z_nie_przy_zatrudnieniu_nadal_odmawia(conn):
-    # Mały podatnik odpowiada na warunek w wariancie z ust. 3 (1 osoba), więc „nie” zostaje odmową.
-    with pytest.raises(PodatkiError) as blad:
-        _zawiadomienie(conn, odpowiedzi=dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False), stawka="maly")
+def test_maly_w_roku_rozpoczecia_nie_odpowiada_na_zatrudnienie(conn):
+    # Art. 28j ust. 2 pkt 2 dotyczy każdego podatnika rozpoczynającego działalność, a nie tylko statusu
+    # „rozpoczynający”. Rok startu 2026 nie wymaga odpowiedzi „tak” na warunek zatrudnienia.
+    zaw = _zawiadomienie(conn, odpowiedzi=dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False), stawka="maly")
 
-    assert blad.value.kod == "podatki.estonski_warunek"
-    assert "zatrudnienie_lub_wydatki" in str(blad.value)
+    assert zaw.okres_od == _OKRES
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 1
 
 
 def test_brak_oswiadczenia_odmawia_zamiast_zgadywac_warunku(conn):
