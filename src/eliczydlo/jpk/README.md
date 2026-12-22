@@ -30,13 +30,13 @@ surowych wierszy trzech miesięcy i zaokrąglają RAZ (art. 63 §1
 Ordynacji podatkowej); P_39 czyta P_62 poprzedniej deklaracji V7K albo,
 przy przejściu z metody miesięcznej, V7M.
 
-W pliku V7M P_39 to P_62 najnowszej deklaracji przed okresem, z V7M albo z V7K
-za koniec kwartału (`jpk.dane._p62_poprzedniej_deklaracji`). Tak działa przejście
+W pliku V7M P_39 to P_62 deklaracji za okres bezpośrednio poprzedni, z V7M albo z V7K
+(`jpk.dane._p39_okresu`). Gdy tej deklaracji w programie nie ma, kwotę wpisujesz poleceniem `jpk nadwyzka-otwarcia --okres RRRR-MM --kwota KWOTA` (także 0). Bez wpisu program odmawia. Zero bez wpisu dostajesz tylko wtedy, gdy poprzedni okres jest sprzed działalności albo sprzed statusu czynnego. Tak działa przejście
 z kwartałów na miesiące (art. 99 ust. 4 ustawy o VAT) i powrót na miesiące (art. 99 ust. 3c–3e,
 5 i 6 ustawy o VAT: deklaracje miesięczne od pierwszego miesiąca kwartału, w którym zaszła
 przyczyna, albo następnego), bo ostatnia deklaracja przed okresem jest wtedy kwartalna.
 
-JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M. Gdy za rok poprzedni nie ma żadnego wpisu sprzedaży (rejestr sprzedaży ani raport kasy), a działalność trwa od wcześniej, zero jest pewne dopiero po potwierdzeniu zerowej sprzedaży poleceniem `maly-podatnik zerowa-sprzedaz potwierdz --rok RRRR`; `zerowa-sprzedaz cofnij --rok RRRR` je cofa. Potwierdzenie nie działa, gdy za ten rok pojawi się wpis sprzedaży: wtedy liczy się ewidencja.
+JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro (pośrednik albo agent: 45 000 euro, art. 2 pkt 25 lit. b). Odmawia też, gdy sprzedaż bieżącego roku do 2. miesiąca kwartału przekroczy limit (art. 99 ust. 5). Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M. Gdy za rok poprzedni nie ma żadnego wpisu sprzedaży (rejestr sprzedaży ani raport kasy), a działalność trwa od wcześniej, zero jest pewne dopiero po potwierdzeniu zerowej sprzedaży poleceniem `maly-podatnik zerowa-sprzedaz potwierdz --rok RRRR`; `zerowa-sprzedaz cofnij --rok RRRR` je cofa. Potwierdzenie nie działa, gdy za ten rok pojawi się wpis sprzedaży: wtedy liczy się ewidencja.
 
 P_67 (obniżenie zobowiązania z art. 108d ustawy o VAT) wpisuje się w JPK_V7M, gdy za okres zapisano zapłatę z rachunku VAT przed terminem (`obnizenie_zobowiazania_vat`, migracja 0246). Kwota S nie wchodzi do schemy: P_51 zostaje z Z, a zapłaca się pomniejszoną kwotę. `DaneOkresuJPK.vat_naliczony_zaplacony_mpp` to licznik udziału z art. 108c ust. 2 (faktury zakupu zapłacone w MPP), bez zmiany pliku.
 
@@ -95,6 +95,8 @@ adres` (`Konfiguracja.firma_adres`), puste pole = `KonfiguracjaError`.
 Model KPIR (`kpir_wpis`) sam w sobie nie jest zmieniany — adres istnieje
 wyłącznie w pamięci, na poziomie generowania XML.
 
+Dla rolnika RR, zagranicznego dostawcy spoza KSeF i nabywcy bez identyfikatora (BrakID) nazwę i adres (K_5A, K_5B) bierze się z faktury, a nie z danych firmy.
+
 ## JPK_ST(1) — `jpk.st`
 
 Ewidencja środków trwałych i WNiP. Ten sam wzorzec co `jpk.pkpir`
@@ -149,7 +151,7 @@ momentu twierdzenie, że program nie prowadzi ewidencji zbycia ani
 likwidacji środka trwałego, stało tu dłużej, niż powinno.
 `kpir.srodki_trwale.zbadz_skladnik` zapisuje `data_zbycia`/
 `przyczyna_zbycia`/`dokument_zbycia` w `srodek_trwaly`, a generator
-(`st.py:426-429`) wypełnia nimi trójkę G_18/G_19/G_20 dla środków, które
+(`jpk.st._wiersz`) wypełnia nimi trójkę G_18/G_19/G_20 dla środków zbytych najpóźniej 31.12 roku pliku, czyli takich, które
 mają wypełnione `data_zbycia` — sekwencja jest w schemie „wszystko albo
 nic", więc dla środków bez zbycia jest w XML-u nieobecna, nie pusta.
 Tylko `G_21` (numer KSeF dokumentu zbycia) zostaje pominięty świadomie:
@@ -169,8 +171,8 @@ zapisem (`core/schematy_xsd/JPK_EWP(4)_schemat.xsd`, kopia MF).
   (`czas_utc`), bo naiwny czas lokalny oznaczony `Z` przesunąłby plik o strefę.
 - K_9 to stawka zapisana w ewidencji w dniu uzyskania przychodu, w postaci,
   którą przyjmuje enumeracja XSD (17, 15, 14, 12.5, 12, 10, 8.5, 5.5, 3).
-- Punkty 1, 2, 2a, 2b, 3, 5, 6 i 7 są liczone. Punkt 1 lit. b (od 1.01.2027 r.),
-  4 i 8 są odmawiane z przepisem. Okres bez wpisów też jest odmową, bo
+- Przyjmowane są punkty 1, 1b (od 1.01.2027 r.), 2, 2a, 2b, 3, 4, 5, 6 i 7. Punkt 4 ma próg narastająco w roku, a wpis przekraczający próg trzeba podzielić.
+  Punkt 8 jest odmawiany z przepisem. Okres bez wpisów też jest odmową, bo
   `LiczbaWierszy` musi być większe od zera.
 - Ponowne wygenerowanie tego samego okresu nadpisuje plik. Każdy zapis ma
   wpis w dzienniku zdarzeń z SHA-256 pliku.
@@ -188,12 +190,9 @@ zapisem (`core/schematy_xsd/JPK_EWP(4)_schemat.xsd`, kopia MF).
   nie rozstrzyga, kiedy oceniać „obowiązany przesyłać” w trakcie roku (zmiana VAT albo
   częstotliwości w maju nie jest brana pod uwagę przed 31 grudnia).
 - Korekta (wiersz z kwotą ujemną) ma datę uzyskania, która może być w roku następnym.
-  Wtedy trafia do pliku roku tej daty, a plik roku wpisu jej nie zawiera. Po złożeniu
-  pliku za rok nie ma CelZlozenia 2 (korekta pliku), więc korekta zbyt późna dla pliku
-  już złożonego wymaga decyzji podatnika poza programem.
-- Pola K_5 (numer KSeF), K_6-K_7 (kraj i identyfikator kontrahenta) i K_10 (uwagi) są
-  opcjonalne w schemacie i nie są wypełniane: program ich nie prowadzi.
-- Plik nazywa się `JPK_EWP_<od>_<do>_cel<0|1>.xml`, więc plik z innym celem za ten sam
+  Wtedy trafia do pliku roku tej daty, a plik roku wpisu jej nie zawiera. Plik już złożony za rok poprawiasz flagą `--korekta` (CelZlozenia 2).
+- Pola K_5 (numer KSeF) i K_6-K_7 (kraj i identyfikator kontrahenta) wypełniają się z wpisu ewidencji, gdy są w nim podane. K_10 (uwagi) nie jest wypełniane.
+- Plik nazywa się `JPK_EWP_<od>_<do>_cel<0|1|2>.xml`, więc plik z innym celem za ten sam
   okres nie nadpisuje poprzedniego.
 
 ### Podgląd pliku i UPO — `jpk.podglad`
@@ -213,9 +212,9 @@ da się pokazać (kod `jpk.podglad_nie_upo`).
 
 Funkcje czytają plik z dysku (`przejrz_jpk(bytes)`) albo bajty; adaptery
 dla okna, strony i CLI (`uslugi.jpk.podglad_*`) sięgają po ścieżkę pliku
-WYŁĄCZNIE z wierszy `jpk_v7m_deklaracja`/`jpk_v7m_wysylka` (odmowa
-`jpk.brak_wygenerowanego`, gdy pliku nie ma) — nigdy z dysku
-użytkownika. Nic nie zapisuje.
+z wierszy `jpk_v7m_deklaracja` albo `jpk_v7k_deklaracja` i z wierszy wysyłek (odmowa
+`jpk.brak_wygenerowanego`, gdy pliku nie ma). Własny plik można wskazać (`--plik`, okno, strona).
+Nic nie zapisuje.
 
 ### Polecenia CLI (zarejestrowane w `__main__.py`)
 
@@ -264,11 +263,11 @@ python -m eliczydlo jpk v7k --okres 2026-12
     pliku. Pierwotne złożenie, które już poszło na bramkę produkcyjną bez przyjętego
     UPO (próba nierozstrzygnięta albo odrzucona), też nie jest nadpisywane: nowa
     generacja dostaje `_ponownie`, `_ponownie2`, ... Korekta z
-    nadpłatą (P_53) ponad próg z art. 81 § 2b Ordynacji wymaga
+    nadpłatą ponad próg z art. 81 § 2b Ordynacji wymaga
     `--uzasadnienie TEKST`, który trafia do `P_ORDZU` w pliku i do `uzasadnienie_korekty`;
     bez niego generator odmawia (kod `podatki.korekta_bez_uzasadnienia`).
-    Nadpłata to kwartalne P_53, a plik za miesiąc 1 lub 2 kwartału jej
-    nie niesie.
+    Nadpłata to P_51 ostatniego przyjętego pliku minus P_51 korekty (w V7K kwoty kwartału). Plik za miesiąc 1 lub 2 kwartału
+    nie ma deklaracji, więc progu nie liczy.
     Korekta za okres objęty trwającą kontrolą albo postępowaniem z rejestru
     (`podatki postepowanie`) odmawia z kodem `podatki.korekta_zawieszona_postepowaniem`
     (art. 81b § 1 pkt 1 Ordynacji podatkowej). Dotyczy też korekty zeznania PIT-36L.
@@ -297,16 +296,16 @@ python -m eliczydlo srodki-trwale uzupelnij --id 1 --rok-eksportu 2026 [--rodzaj
 python -m eliczydlo kpir zamknij-rok --rok 2026
     Woła kpir.zamkniecie_roku.zamknij_rok — wymaga uprzedniego zapisania
     remanentu końcowego (patrz niżej) i zamknięcia WSZYSTKICH miesięcy
-    roku (kpir zamknij-miesiac). Blokuje po fakcie: żadnych dalszych
+    roku (kpir zamknij --okres RRRR-MM). Blokuje po fakcie: żadnych dalszych
     zmian w miesiącach tego roku. Zwraca dochód roczny i sumę kontrolną.
 
-python -m eliczydlo kpir remanent-koncowy --rok 2026 --data 2026-12-31 --wartosc 800.00 [--dokument ŚCIEŻKA]
+python -m eliczydlo kpir remanent-koncowy --rok 2026 --data 2026-12-31 --wartosc 800.00 (--pozycja NAZWA:ILOSC:JM:CENA ... | --spis-pusty, wtedy --wartosc 0) [--dokument ŚCIEŻKA]
     Zapisuje remanent końcowy (spis z natury na 31.12) — wymagany przed
-    kpir zamknij-rok i jpk pkpir. Data musi być dokładnie 31.12 danego
-    roku (§ 20 ust. 1 rozporządzenia DU/2025/1299 — spis na koniec roku podatkowego).
+    kpir zamknij-rok i jpk pkpir. Data to 31.12 danego
+    roku (§ 20 ust. 1 rozporządzenia DU/2025/1299 — spis na koniec roku podatkowego). Gdy działalność skończyła się albo przekształciła w tym roku, datą jest dzień zakończenia (spis przez `dzialalnosc spis` albo `przeksztalcenie spis`), a remanent na 31.12 jest odmawiany.
 
 python -m eliczydlo podatki pit36l --rok 2026
-    Wypisuje (i zapisuje do 20_BIEZACE/2026/podatki/PIT-36L_2026.md)
+    Wypisuje (i zapisuje do 20_BIEZACE/2026/deklaracje/2026-pit36l.md)
     dane do ręcznego przepisania w PIT-36L + PIT/B: dochód roczny po
     korekcie remanentowej, składka zdrowotna zapłacona, zaliczki
     zapłacone narastająco, kwota do dopłaty/zwrotu
@@ -315,7 +314,7 @@ python -m eliczydlo podatki pit36l --rok 2026
 
 python -m eliczydlo jpk podglad --okres RRRR-MM | --plik ŚCIEŻKA
     Czytelny podgląd JPK_V7M i JPK_V7K z samego pliku (wygenerowanego za
-    okres V7M albo wskazanego przez użytkownika `--plik`): nagłówek,
+    okres (V7M albo V7K, według metody z profilu) albo wskazanego przez `--plik`): nagłówek,
     Podmiot1, pola P_ z nazwami,
     sumy kontrolne ewidencji i KONTROLA — rozbieżności pól P_ wobec sum
     kolumn K_ i sum kontrolnych wypisane per pole. NIC nie zapisuje; kod
@@ -327,7 +326,7 @@ python -m eliczydlo jpk podglad-upo --okres RRRR-MM | --plik ŚCIEŻKA
     referencyjny, data wpływu, skrót dokumentu i struktury. `--okres`
     bierze UPO ostatniej wysyłki za okres z tabeli `jpk_v7m_wysylka`,
     a gdy tam go nie ma, z `jpk_v7k_wysylka` (podatnik kwartalny)
-    (brak — komunikat i kod 1), `--plik` czyta wskazany plik.
+    (brak jakiegokolwiek UPO to komunikat i kod 1; gdy ostatnia wysyłka UPO nie ma, a wcześniejsza je ma, pokazuje wcześniejsze UPO z uwagą o statusie ostatniej), `--plik` czyta wskazany plik.
     `--okres` domyślnie bierze tylko wysyłkę produkcyjną (`--srodowisko prod`,
     jedyna, która jest złożeniem). UPO z bramki testowej MF wymaga jawnego
     `--srodowisko test` i wtedy ma pierwszy wiersz "Środowisko TEST, bez mocy
