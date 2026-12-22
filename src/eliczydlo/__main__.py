@@ -4092,7 +4092,7 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.klienci import polecenia
     from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
-    from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
+    from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania, zastrzezenie_po_wysylce
     from eliczydlo.uslugi.ksiegi_dokumenty import WynikWystawieniaIZadekretowania
 
     if (args.pozycja is None) == (args.kwota_zaplaty is None):
@@ -4197,15 +4197,18 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_terminu:
         print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
-    print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
+    # Odmowa KPiR albo niedokończony zapis po wysyłce to nie sukces: zdanie z usługi idzie na końcu,
+    # a pola, których zapis nie wytworzył, nie są drukowane jako wynik.
+    zastrzezenie = zastrzezenie_po_wysylce(wynik)
+    if zastrzezenie is None or wynik.sciezka_pdf is not None:
+        print(f"  PDF: {_tekst_pdf(wynik.sciezka_pdf)}")
     if isinstance(wynik, WynikWystawieniaIZaksiegowania):
         if wynik.kpir_wpis_id is not None:
             print(f"  zaksięgowano w KPIR: kpir_wpis id={wynik.kpir_wpis_id}")
-        if wynik.odmowa_kpir is not None:
-            print(f"  ODMOWA KPiR (faktura w KSeF, rejestr VAT zapisany): {wynik.odmowa_kpir}")
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE: {wynik.ostrzezenie_zapisu}")
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
     else:
         # Ksiegi spółki: każdy dekret korekty (storno i nowy) wypisany pozycja po pozycji.
@@ -4213,11 +4216,13 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
             print(f"  dekret {dekret_id}:")
             for pozycja in ksiegi_dziennik.pozycje_dekretu(conn, dekret_id):
                 print(f"    {pozycja.strona} {pozycja.konto_numer} {pozycja.kwota:.2f}")
-        print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
+        if wynik.rejestr_vat_id is not None:
+            print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
     conn.close()
-    # Odmowa KPiR albo niedokończony zapis po wysyłce to nie sukces: kod wyjścia musi to pokazać.
-    niedokonczone = wynik.nie_dokonczono is not None or getattr(wynik, "odmowa_kpir", None) is not None
-    return 1 if niedokonczone else 0
+    if zastrzezenie is not None:
+        for linia in zastrzezenie.splitlines():
+            print(f"  {linia}")
+    return 1 if zastrzezenie is not None else 0
 
 
 def _polecenie_jpk_v7m(args: argparse.Namespace) -> int:
