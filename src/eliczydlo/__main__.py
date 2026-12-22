@@ -2465,6 +2465,42 @@ def _polecenie_vat_spolki_ustal(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
+    """`vat-spolki popraw` — korekta statusu i podstawy wpisu kartoteki spiółki od wskazanego dnia.
+
+    `--powod` jest wymagany: korekta zostaje w dzienniku z wartością przed i po. Okres już
+    rozliczony w złożonym JPK odmawia z usługi, przed zapisem."""
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
+    from eliczydlo.uslugi import vat_spolki as uslugi_vat_spolki
+
+    try:
+        obowiazuje_od = date.fromisoformat(args.od)
+    except ValueError:
+        print(f"ODMOWA: data „{args.od}” nie ma postaci RRRR-MM-DD.")
+        return 1
+    cfg, conn = _otworz_baze(args)
+    try:
+        id_kartoteki = uslugi_vat_spolki.popraw(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"vat-spolki popraw {args.od}"),
+            obowiazuje_od=obowiazuje_od,
+            status_vat=args.status_vat,
+            podstawa=args.podstawa,
+            powod=args.powod,
+        )
+    except (KonfiguracjaError, NieprawidloweDaneError, PodatkiError) as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Kartoteka statusu VAT spółki {id_kartoteki}, okres od {args.od}: poprawiono na "
+        f"status {args.status_vat}. Zapisano w dzienniku z wartością przed i po."
+    )
+    return 0
+
+
 def _polecenie_vat_spolki_lista(args: argparse.Namespace) -> int:
     """`vat-spolki lista` — okresy kartoteki statusu VAT spółki i status na dziś.
 
@@ -17206,6 +17242,21 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
 
+    vat_spolki_popraw = vat_spolki_sub.add_parser(
+        "popraw", help="popraw status i podstawę wpisu kartoteki od wskazanego dnia (z powodem)"
+    )
+    vat_spolki_popraw.add_argument("--od", required=True, metavar="RRRR-MM-DD", help="dzień początku poprawianego okresu")
+    vat_spolki_popraw.add_argument(
+        "--status-vat", dest="status_vat", required=True, metavar="STATUS",
+        help="czynny, zwolniony albo niezarejestrowany",
+    )
+    vat_spolki_popraw.add_argument(
+        "--podstawa", required=True, help="skąd wiadomo, że status jest taki (VAT-R, art. 113)"
+    )
+    vat_spolki_popraw.add_argument(
+        "--powod", required=True, help="co było wpisane źle i dlaczego (ślad w dzienniku)"
+    )
+
     vat_spolki_lista = vat_spolki_sub.add_parser(
         "lista", help="kartoteka statusu VAT spółki, od najstarszego okresu"
     )
@@ -22845,6 +22896,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "vat-spolki":
         if args.vat_spolki_polecenie == "ustal":
             return _polecenie_vat_spolki_ustal(args)
+        if args.vat_spolki_polecenie == "popraw":
+            return _polecenie_vat_spolki_popraw(args)
         if args.vat_spolki_polecenie == "lista":
             return _polecenie_vat_spolki_lista(args)
 

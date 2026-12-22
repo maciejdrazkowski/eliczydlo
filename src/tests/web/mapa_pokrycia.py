@@ -260,6 +260,7 @@ MAPA: dict[str, Wpis] = {
     "wyslij_jpk_v7k": Wpis("vat_jpk", "4"),
     "wyslij_jpk_v7m": Wpis("vat_jpk", "4"),
     "ustal_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
+    "popraw_kartoteke_vat_spolki": Wpis("vat_jpk", "4"),
     "wpisz_pojazd_vat": Wpis("vat_jpk", "4"),
     "zmiana_przeznaczenia_vat": Wpis("vat_jpk", "4"),
     "zastosuj_ulge_zle_dlugi_vat": Wpis("vat_jpk", "4"),

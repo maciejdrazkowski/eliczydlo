@@ -3224,6 +3224,36 @@ def ustal_kartoteke_vat_spolki(
     )
 
 
+def popraw_kartoteke_vat_spolki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    obowiazuje_od_tekst: str,
+    status_vat: str,
+    podstawa: str,
+    powod: str,
+) -> int:
+    """„Popraw wpis” z okna i strony: ta sama usługa co CLI `vat-spolki popraw`. Wpis wskazuje
+    dzień początku okresu (RRRR-MM-DD) z formularza."""
+    try:
+        obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
+    except ValueError:
+        raise NieprawidloweDaneError(
+            "Data początku okresu musi mieć postać RRRR-MM-DD.",
+            kod="podatki.status_vat_spolki",
+        ) from None
+    return uslugi_vat_spolki.popraw(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=obowiazuje_od,
+        status_vat=status_vat,
+        podstawa=podstawa,
+        powod=powod,
+    )
+
+
 def pobierz_dane_profili_podatkowych(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
