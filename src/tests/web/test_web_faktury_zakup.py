@@ -2862,6 +2862,9 @@ def test_adres_dostawcy_po_odmowie_przyjmuje_poprawke(
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
     assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 200
+    # Dostawca z Irlandii bez adresu nie zapisze się przez formularz (`zakupy_zagraniczne`), więc scena zeruje adres
+    # w bazie: tak wygląda faktura zapisana bez adresu, którą uzupełnia dopiero ta usługa.
+    _zmien_baze(ustawienia, "UPDATE faktura_zakupu SET sprzedawca_adres = NULL WHERE id = 1")
     dane = {**_podstawa(csrf_sesji, "token-adres-dostawcy-0123456789"), "faktura_id": "1"}
 
     odmowa = klient.post("/faktury-zakup/zagraniczna-adres", data={**dane, "adres": " "})
