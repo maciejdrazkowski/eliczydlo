@@ -1058,6 +1058,7 @@ def test_rozliczenie_niesie_pozycje_wyciagu_jako_dowod(conn: sqlite3.Connection)
         rozrachunek_id=rid,
         zapis_id=_wplata(conn),
         wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
     )
 
     powiazania = rozr.rozliczenia(conn, rid)
@@ -1112,6 +1113,7 @@ def test_pozycje_wyciagu_bez_rozliczenia_pokazuja_robote_do_wykonania(
         rozrachunek_id=rid,
         zapis_id=_wplata(conn),
         wyciag_pozycja_id=dopasowana,
+        waluta_pozycji="PLN",
     )
 
     assert rozr.pozycje_wyciagu_bez_rozliczenia(conn) == []
@@ -1125,7 +1127,9 @@ def test_rozlicz_z_nieistniejaca_pozycja_wyciagu_odmawia_bez_bledu_bazy(
     rid = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn), termin=_TERMIN)
 
     with pytest.raises(KsiegiError) as blad:
-        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=999999)
+        rozr.rozlicz(
+            conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=999999, waluta_pozycji="PLN"
+        )
     assert blad.value.kod == "ksiegi.pozycja_nieznana"
     assert rozr.rozliczenia(conn, rid) == []
 
@@ -1148,7 +1152,9 @@ def test_rozlicz_pozycja_przypisana_do_innej_faktury_odmawia(conn: sqlite3.Conne
     )
 
     with pytest.raises(KsiegiError) as blad:
-        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id)
+        rozr.rozlicz(
+            conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id, waluta_pozycji="PLN"
+        )
     assert blad.value.kod == "ksiegi.pozycja_inna_faktura"
     assert rozr.rozliczenia(conn, rid) == []
 
@@ -1159,7 +1165,9 @@ def test_rozlicz_pozycja_zlego_kierunku_odmawia(conn: sqlite3.Connection):
     pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("-1230.00"))
 
     with pytest.raises(KsiegiError) as blad:
-        rozr.rozlicz(conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id)
+        rozr.rozlicz(
+            conn, rozrachunek_id=rid, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id, waluta_pozycji="PLN"
+        )
     assert blad.value.kod == "ksiegi.pozycja_zly_kierunek"
     assert rozr.rozliczenia(conn, rid) == []
 
@@ -1171,12 +1179,110 @@ def test_pozycja_bez_przypisania_nie_zdejmuje_wiecej_niz_wynosi(conn: sqlite3.Co
     pozycja_id = _pozycja_wyciagu(conn)
     rid_1 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 1"), termin=_TERMIN)
     rid_2 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 2"), termin=_TERMIN)
-    rozr.rozlicz(conn, rozrachunek_id=rid_1, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id)
+    rozr.rozlicz(
+        conn, rozrachunek_id=rid_1, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id, waluta_pozycji="PLN"
+    )
 
     with pytest.raises(KsiegiError) as blad:
-        rozr.rozlicz(conn, rozrachunek_id=rid_2, zapis_id=_wplata(conn, data=date(2027, 3, 21)), wyciag_pozycja_id=pozycja_id)
+        rozr.rozlicz(conn, rozrachunek_id=rid_2, zapis_id=_wplata(conn, data=date(2027, 3, 21)), wyciag_pozycja_id=pozycja_id, waluta_pozycji="PLN")
     assert blad.value.kod == "ksiegi.pozycja_wyciagu_wyczerpana"
     assert rozr.rozliczenia(conn, rid_2) == []
+
+
+def _zobowiazanie(conn: sqlite3.Connection, *, kwota: str, opis: str) -> int:
+    """Zobowiązanie wobec `_NIP_B` z zakupu: Wn 402, Ma 210.<NIP>. Zwraca ID zapisu rozrachunkowego."""
+    konto = _konto(conn, _NIP_B, syntetyczne="210")
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=_OPERACJA,
+        data_zaksiegowania=_OPERACJA,
+        opis=opis,
+        pozycje=[
+            PozycjaDekretu("402", "Wn", Decimal(kwota)),
+            PozycjaDekretu(konto, "Ma", Decimal(kwota)),
+        ],
+    )
+    return _zapis_konta(conn, dekret_id, konto)
+
+
+def _zaplata_zobowiazania(
+    conn: sqlite3.Connection, *, kwota: str, data: date = date(2027, 3, 20)
+) -> int:
+    """Zapłata zobowiązania wobec `_NIP_B`: Wn 210.<NIP> (zapis rozliczający), Ma 130 (bank)."""
+    konto = _konto(conn, _NIP_B, syntetyczne="210")
+    dekret_id = dziennik.zaksieguj(
+        conn,
+        data_operacji=data,
+        data_zaksiegowania=data,
+        opis="Zapłata dostawcy",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal(kwota)),
+            PozycjaDekretu("130", "Ma", Decimal(kwota)),
+        ],
+    )
+    return _zapis_konta(conn, dekret_id, konto)
+
+
+def test_pozycja_w_walucie_obcej_nie_jest_porownywana_z_kwota_w_zlotych(
+    conn: sqlite3.Connection,
+):
+    """Przelew 1000,00 EUR z rachunku walutowego i dwie należności po 1230,00 zł. Kwota pozycji jest w EUR,
+    a rozrachunek w złotych, więc porównanie kwot nie ma sensu. Pierwsze rozliczenie przechodzi (w całości,
+    1230,00 zł), drugi rozrachunek na tej samej pozycji odmawia, bo pozycja już zdjęła dług.
+    Przed poprawką pierwsze rozliczenie odmawiało: 1230,00 > 1000,00 (kwota EUR)."""
+    pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("1000.00"), opis="Przelew EUR")
+    rid_1 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 1"), termin=_TERMIN)
+    rid_2 = rozr.otworz_rozrachunek(conn, zapis_id=_sprzedaz(conn, opis="FV 2"), termin=_TERMIN)
+
+    rozr.rozlicz(
+        conn, rozrachunek_id=rid_1, zapis_id=_wplata(conn), wyciag_pozycja_id=pozycja_id, waluta_pozycji="EUR"
+    )
+    assert rozr.rozrachunek(conn, rid_1).rozliczony
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(
+            conn,
+            rozrachunek_id=rid_2,
+            zapis_id=_wplata(conn, data=date(2027, 3, 21)),
+            wyciag_pozycja_id=pozycja_id,
+            waluta_pozycji="EUR",
+        )
+    assert blad.value.kod == "ksiegi.pozycja_uzyta_gdzie_indziej"
+    assert rozr.rozliczenia(conn, rid_2) == []
+
+
+def test_roznica_kursowa_zmniejsza_limit_pozycji_zlotowej(conn: sqlite3.Connection):
+    """Zobowiązanie 4200,00 zł po kursie z dnia powstania, zapłata z rachunku w złotych 4300,00 zł. Różnica
+    100,00 zł (koszt na 755) jest osobnym dekretem, więc tylko 4300 − 100 = 4200,00 zł tej pozycji zdejmuje dług.
+    Pierwszy dług bierze 4200,00 zł. Drugi dług 100,00 zł z tej samej pozycji odmawia: nic z niej nie zostało.
+    Przed poprawką limit był 4300 − 4200 = 100 i drugi dług przechodził (część koszt liczyła się jako dług)."""
+    zobowiazanie_1 = _zobowiazanie(conn, kwota="4200.00", opis="FZ 1")
+    zobowiazanie_2 = _zobowiazanie(conn, kwota="100.00", opis="FZ 2")
+    rid_1 = rozr.otworz_rozrachunek(conn, zapis_id=zobowiazanie_1, termin=_TERMIN)
+    rid_2 = rozr.otworz_rozrachunek(conn, zapis_id=zobowiazanie_2, termin=_TERMIN)
+    pozycja_id = _pozycja_wyciagu(conn, kwota=Decimal("-4300.00"), opis="Zapłata dostawcy")
+
+    rozr.rozlicz(
+        conn,
+        rozrachunek_id=rid_1,
+        zapis_id=_zaplata_zobowiazania(conn, kwota="4200.00"),
+        wyciag_pozycja_id=pozycja_id,
+        roznica_kursowa=Decimal("100.00"),
+        waluta_pozycji="PLN",
+    )
+    assert rozr.rozrachunek(conn, rid_1).rozliczony
+
+    with pytest.raises(KsiegiError) as blad:
+        rozr.rozlicz(
+            conn,
+            rozrachunek_id=rid_2,
+            zapis_id=_zaplata_zobowiazania(conn, kwota="100.00", data=date(2027, 3, 21)),
+            wyciag_pozycja_id=pozycja_id,
+            waluta_pozycji="PLN",
+        )
+    assert blad.value.kod == "ksiegi.pozycja_wyciagu_wyczerpana"
+    assert rozr.rozliczenia(conn, rid_2) == []
+
 
 
 def test_ksiegi_rozrachunki_nie_pisza_do_tabel_banku(conn: sqlite3.Connection):

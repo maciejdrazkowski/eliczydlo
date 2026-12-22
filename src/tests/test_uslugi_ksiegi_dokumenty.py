@@ -3922,6 +3922,7 @@ def test_reczne_rozliczenie_wplaty_rozdzielonej_ksieguje_tylko_reszte(
         zapis_id=wplata.zapis_rozrachunkowy_id,
         kwota=Decimal("123.00"),
         wyciag_pozycja_id=pozycja_id,
+        waluta_pozycji="PLN",
     )
 
     wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
@@ -4107,6 +4108,7 @@ def test_rozliczenie_pozniejszej_pozycji_nie_zamyka_faktury_na_dzien_kontrolny(
         zapis_id=wplata.zapis_rozrachunkowy_id,
         kwota=Decimal("500.00"),
         wyciag_pozycja_id=pozycja_a,
+        waluta_pozycji="PLN",
     )
     ksiegi_rozrachunki.rozlicz(
         conn,
@@ -4114,6 +4116,7 @@ def test_rozliczenie_pozniejszej_pozycji_nie_zamyka_faktury_na_dzien_kontrolny(
         zapis_id=wplata.zapis_rozrachunkowy_id,
         kwota=Decimal("730.00"),
         wyciag_pozycja_id=pozycja_b,
+        waluta_pozycji="PLN",
     )
     conn.row_factory = sqlite3.Row
     faktura = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()

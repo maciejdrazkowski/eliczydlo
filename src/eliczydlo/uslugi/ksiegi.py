@@ -1101,12 +1101,18 @@ def rozlicz_rozrachunek(
     """Zdejmuje z rozrachunku część albo całość kwoty. `kwota=None` znaczy
     „ile się da" — mniejszą z dwóch pozostałych wielkości."""
     with operacja(conn, kontekst):
+        waluta_pozycji = (
+            None
+            if wyciag_pozycja_id is None
+            else uslugi_ksiegi_dokumenty.waluta_pozycji_wyciagu(conn, wyciag_pozycja_id)
+        )
         return ksiegi_rozrachunki.rozlicz(
             conn,
             rozrachunek_id=rozrachunek_id,
             zapis_id=zapis_id,
             kwota=kwota,
             wyciag_pozycja_id=wyciag_pozycja_id,
+            waluta_pozycji=waluta_pozycji,
         )
 
 
