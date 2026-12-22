@@ -879,3 +879,17 @@ def test_wplata_pit8ar_za_miesiac_bez_rodzaju_wchodzi_do_zaplaconych_wspolnego_w
     wspolny = _pozycja_platnika(_krok6(cfg, conn, date(2027, 1, 21)), podatki_wplaty.RODZAJ_ZALICZKA_PIT4)
     assert wspolny.kwota is None
     assert wspolny.zaplacono == Decimal("24")
+
+
+def test_umowa_o_prace_na_pozycji_z_ryczaltem_odmawia_wpisu_rodzaju(spolka):
+    # Zlecenie 200,00 zł idzie ryczałtem 12 % (PIT-8AR). Wpisanie etatu dałoby kwotę do PIT-4R i PIT-11, więc odmowa.
+    cfg, conn = spolka
+    _lista_ryczaltu(cfg, conn)
+    pozycja = conn.execute("SELECT id FROM pozycja_listy_plac WHERE ryczalt_zlecenia = 1").fetchone()[0]
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL WHERE id = ?", (pozycja,))
+    with pytest.raises(NieprawidloweDaneError, match="etatem") as blad:
+        uslugi_place.ustaw_rodzaj_pozycji_listy_plac(
+            cfg, conn, kontekst=kontekst_testowy("rodzaj"), pozycja_id=pozycja, rodzaj="umowa_o_prace"
+        )
+    assert blad.value.kod == "place.rodzaj"
+    assert conn.execute("SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone() == (None,)
