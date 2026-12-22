@@ -787,11 +787,13 @@ _RUD_BRAK_WZORU = (
     "albo wypełnia na eZUS, gdzie jest dostępny."
 )
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
-#: systemie ubezpieczeń społecznych). To termin ustawowy; przesunięcie z dnia wolnego na dzień roboczy
-#: (art. 123 u.s.u.s. w zw. z art. 57 § 4 KPA) robi wołający przez `terminarz.przesun_na_dzien_roboczy`.
+#: systemie ubezpieczeń społecznych). Ustawa nie ma własnej reguły na dzień wolny, więc działa KPA przez art. 123
+#: u.s.u.s.: koniec terminu przypadający na sobotę albo dzień wolny przechodzi na następny dzień roboczy
+#: (art. 57 § 4 KPA). Tu jest termin ustawowy; przesunięcie robi wołający (`terminarz.przesun_na_dzien_roboczy`
+#: albo `terminarz.najblizsze`), bo Skrzynka i zaległości zachowują obie daty.
 DNI_NA_ZGLOSZENIE = 7
 #: Termin zgłoszenia wyrejestrowania: 7 dni od zaistnienia faktu wygaśnięcia tytułu (art. 36 ust. 11
-#: ustawy o systemie ubezpieczeń społecznych).
+#: ustawy o systemie ubezpieczeń społecznych), z tym samym przesunięciem co zgłoszenie (art. 57 § 4 KPA).
 DNI_NA_WYREJESTROWANIE = 7
 
 
@@ -861,7 +863,9 @@ def termin_zgloszenia(data_powstania: date, opis: str) -> tuple[date, str]:
     """Ustawowy termin zgłoszenia ZUA i ZZA: 7 dni od daty powstania obowiązku ubezpieczenia. Bez przesunięcia.
 
     Zwraca parę `(data_ustawowa, opis)`. Wołający podaje ją jako termin przesuwalny (`terminy_jednorazowe`) albo
-    przesuwa sam przez `terminarz.przesun_na_dzien_roboczy`, żeby mieć datę efektywną. Opis podaje wołający.
+    przesuwa sam przez `terminarz.przesun_na_dzien_roboczy`, żeby mieć datę efektywną: z soboty albo dnia wolnego
+    na następny dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.). Opis podaje wołający, bo tu wiadomo tylko,
+    jaki to termin, a nie kogo dotyczy w skrzynce.
     """
     return data_powstania + timedelta(days=DNI_NA_ZGLOSZENIE), opis
 

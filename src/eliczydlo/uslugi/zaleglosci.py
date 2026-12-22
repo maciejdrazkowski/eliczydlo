@@ -110,7 +110,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import rejestr_regul, wplaty
+from eliczydlo.podatki import obliczenia, rejestr_regul, wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -204,11 +204,6 @@ class Zaleglosci:
 
 
 
-
-#: Próg wpłaty zaliczki: art. 44 ust. 15 ustawy o PIT (t.j. Dz.U. 2026 poz.
-#: 592) — różnica do 1000 zł włącznie nie musi
-#: być wpłacona, powyżej wpłacie podlega cała różnica.
-_PROG_ZALICZKI_PIT = Decimal("1000")
 
 #: Nazwa obowiązku składki zdrowotnej w `Zaleglosc.obowiazek`. Prognoza
 #: rozpoznaje po niej zaległą składkę: stoi poza sumą, z własną linią.
@@ -865,7 +860,7 @@ def zaleglosci(
                 conn, okres, termin_zaliczki.data
             )
             niewplacone = podatek_narastajaco - _wplacono_zaliczek_do_dnia(conn, okres, dzisiaj)
-            przekroczono = nalezne_w_terminie > _PROG_ZALICZKI_PIT
+            przekroczono = obliczenia.podlega_wplacie_zaliczki(nalezne_w_terminie)
             # Należność na ten termin (cała, gdy przekracza próg) i jej przyrost względem poprzedniego terminu.
             # Przyrost to transza, której odsetki liczą się od tego terminu, a nie od terminu pierwszego miesiąca.
             do_terminu = nalezne_w_terminie if przekroczono else Decimal("0")
@@ -1006,8 +1001,10 @@ def zaleglosci(
     # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
     for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
-        if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
-            # Zawieszenie w całości: ani płatnik, ani właściciel nie składa DRA ani nie płaci za ten miesiąc.
+        # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
+        if podatki_profil.zawieszony_caly_okres(
+            conn, *place_kartoteka.granice_miesiaca(okres)
+        ) and not place_kartoteka.czy_platnik_skladek(conn, okres):
             continue
         try:
             if uslugi_zus.dra_za_okres(cfg, conn, okres):

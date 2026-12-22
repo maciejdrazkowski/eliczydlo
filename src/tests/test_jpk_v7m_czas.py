@@ -13,6 +13,8 @@ from datetime import datetime
 import pytest
 from lxml import etree
 
+from decimal import Decimal
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core import zegar
@@ -53,12 +55,14 @@ def _wytworzenie_w_xml(xml_bytes: bytes) -> str:
 
 def test_zima_czas_podany_naiwnie_w_xml_to_utc(conn, cfg, strefa_warszawa):
     # 8:00 czasu warszawskiego w listopadzie (CET, UTC+1) to 7:00 w UTC.
+    _zapisz_nadwyzke_otwarcia_testu(conn, _OKRES, Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 11, 20, 8, 0, 0))
     assert _wytworzenie_w_xml(wynik.xml_bytes) == "2026-11-20T07:00:00Z"
 
 
 def test_lato_czas_podany_naiwnie_w_xml_to_utc(conn, cfg, strefa_warszawa):
     # 8:00 czasu warszawskiego w lipcu (CEST, UTC+2) to 6:00 w UTC.
+    _zapisz_nadwyzke_otwarcia_testu(conn, _OKRES, Decimal("0"))
     wynik = v7m.generuj(conn, cfg, _OKRES, data_wytworzenia=datetime(2026, 7, 20, 8, 0, 0))
     assert _wytworzenie_w_xml(wynik.xml_bytes) == "2026-07-20T06:00:00Z"
 
@@ -71,5 +75,6 @@ def test_zegar_programu_zasila_xml_w_utc_zima_i_lato(conn, cfg, strefa_warszawa,
         (datetime(2026, 7, 20, 8, 0, 0), "2026-07-20T06:00:00Z"),
     ):
         monkeypatch.setattr(zegar, "teraz", lambda czas=czas_zegara: czas)
+        _zapisz_nadwyzke_otwarcia_testu(conn, _OKRES, Decimal("0"))
         wynik = v7m.generuj(conn, cfg, _OKRES)
         assert _wytworzenie_w_xml(wynik.xml_bytes) == oczekiwane

@@ -238,7 +238,9 @@ def dosylka_offline(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    # Zakończona dosyłka oddaje nowy token: kolejne kliknięcie na tej stronie zleca nową dosyłkę,
+    # a nie pokazuje tę, która już się skończyła (parametry są te same, więc kolejka oddałaby ją).
+    return fragment_zadania(request, zadanie, odnow_token="tok-dosylka")
 
 
 @router.post("/faktury-sprzedaz/raport-kasy")

@@ -99,6 +99,11 @@ class EkranEstonski(QWidget):
         self._stawka.addItem("— wybierz stawkę —", userData="")
         for kod, nazwa in podatki_estonski.ETYKIETY_STATUSU.items():
             self._stawka.addItem(nazwa, userData=kod)
+        # Tylko spółka zaczynająca działalność bez kartoteki CIT przed ryczałtem podaje zaliczki; pusta pozycja to brak.
+        self._zaliczki = QComboBox()
+        self._zaliczki.addItem("— bez wyboru (tylko start działalności) —", userData="")
+        for kod, nazwa in (("miesieczna", "zaliczki miesięczne"), ("kwartalna", "zaliczki kwartalne")):
+            self._zaliczki.addItem(nazwa, userData=kod)
         self._przycisk_zaw = QPushButton("Złóż zawiadomienie ZAW-RD")
         # Bez domyślnego wyboru: pusta pozycja to brak stawki, a usługa odmawia z nazwą pola.
         self._status_roku = QComboBox()
@@ -168,6 +173,7 @@ class EkranEstonski(QWidget):
         uklad.addWidget(self._od_zaw)
         uklad.addWidget(self._data_zlozenia)
         uklad.addWidget(self._stawka)
+        uklad.addWidget(self._zaliczki)
         uklad.addWidget(self._przycisk_zaw)
         uklad.addWidget(QLabel("3. Podstawa ryczałtu i wpłaty"))
         uklad.addWidget(self._rodzaj)
@@ -254,7 +260,8 @@ class EkranEstonski(QWidget):
         self._kontekst.wyslij(
             self._watek, _POL_ZAW, polecenia.zloz_zawiadomienie_estonski,
             okres_od=okres_od, data_zlozenia=zlozenie, status_stawki=self._stawka.currentData(),
-            dzisiaj=date.today(), opis=f"ZAW-RD od {okres_od.isoformat()}",
+            dzisiaj=date.today(), czestotliwosc_zaliczek=self._zaliczki.currentData() or None,
+            opis=f"ZAW-RD od {okres_od.isoformat()}",
         )
 
     def _dodaj_podstawe(self) -> None:

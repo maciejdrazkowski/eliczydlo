@@ -1024,6 +1024,28 @@ def test_termin_zgloszenia_ustawowy_w_sobote_przesuwa_terminarz_na_poniedzialek(
     assert [(t.data, t.data_ustawowa, t.opis) for t in wynik] == [(date(2027, 1, 11), date(2027, 1, 9), "ZUA")]
 
 
+def test_termin_zgloszenia_z_dnia_wolnego_przesuwa_sie_za_swieta_i_weekend():
+    # 17.12.2026 + 7 dni = 24.12.2026 (czwartek, Wigilia wolna od 2025 r.). 25.12 piątek (święto), 26.12 sobota i
+    # święto, 27.12 niedziela: pierwszy dzień roboczy to poniedziałek 28.12.2026.
+    assert date(2026, 12, 24).weekday() == 3 and date(2026, 12, 28).weekday() == 0
+    wynik = najblizsze(
+        date(2026, 12, 17),
+        reguly_cykliczne=(),
+        terminy_jednorazowe=[kedu.termin_zgloszenia(date(2026, 12, 17), "ZUA")],
+    )
+    assert [(t.data, t.data_ustawowa) for t in wynik] == [(date(2026, 12, 28), date(2026, 12, 24))]
+
+
+def test_termin_wyrejestrowania_z_soboty_przesuwa_sie_na_poniedzialek():
+    # Ostatni dzień tytułu 2.01.2027 (sobota) + 7 dni = 9.01.2027, sobota: termin przechodzi na 11.01.2027.
+    wynik = najblizsze(
+        date(2027, 1, 3),
+        reguly_cykliczne=(),
+        terminy_jednorazowe=[kedu.termin_wyrejestrowania(date(2027, 1, 2), "ZWUA")],
+    )
+    assert [(t.data, t.data_ustawowa) for t in wynik] == [(date(2027, 1, 11), date(2027, 1, 9))]
+
+
 def test_termin_zgloszenia_7_dni_od_umowy_od_4_stycznia():
     # 4.01.2027 (poniedziałek) + 7 dni = 11.01.2027.
     termin = kedu.termin_zgloszenia(date(2027, 1, 4), "ZUA")

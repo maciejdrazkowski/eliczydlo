@@ -1963,7 +1963,8 @@ def zgloszenie_do_ubezpieczen(
     zakres: tuple[str, ...] | None = None,
 ) -> PlikZgloszeniaKedu:
     """Plik ZUA albo ZZA dla właściciela (bez `umowa_id`) albo osoby z umowy (`umowa_id`). Data powstania
-    obowiązku to początek okresu albo umowy; termin 7 dni przesuwa się na dzień roboczy (`kedu.termin_zgloszenia`).
+    obowiązku to początek okresu albo umowy; termin 7 dni (`kedu.termin_zgloszenia`) przesuwa się z soboty i dnia
+    wolnego na dzień roboczy.
     Podane `kod_tytulu` i `data` (razem) zastępują kartotekę tytułu. `klucz_pliku` zmienia tylko nazwę pliku,
     żeby tytuł wspólnika nie nadpisał ZUA właściciela z tej samej daty. Odmowa bez pliku: brak kodu tytułu,
     brak osoby, rodzaj spoza ZUA/ZZA, dane osoby albo kod poza wzorem."""
