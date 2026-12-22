@@ -2114,3 +2114,21 @@ def test_zawieszony_miesiac_ryczaltu_bez_zaliczki_miesiecznej(tmp_path, conn):
         ("2026-07", date(2026, 8, 20), Decimal("170")),
         ("2026-09", date(2026, 10, 20), Decimal("170")),
     ]
+
+
+def test_zawieszony_caly_kwartal_ryczaltu_bez_zaliczki_kwartalnej(tmp_path, conn):
+    # Art. 21 ust. 1d ustawy o ryczałcie: zaliczki kwartalnej nie ma przy zawieszeniu całego kwartału. Przychód 1 000 zł
+    # w lipcu, sierpniu i wrześniu 2026, cały III kwartał zawieszony. Zaliczka 3 × 170 zł = 510 zł (termin 20.10.2026)
+    # nie wchodzi: `_zaleglosci_ryczaltu` pomija zaliczkę kwartalną, gdy zawieszony jest cały kwartał.
+    _profil_ryczaltu(conn, "kwartalna")
+    _ewidencja(conn, range(7, 10))
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2026-07-01", "2026-09-30", "wniosek testowy"),
+    )
+    cfg = _cfg_od_startu(tmp_path, date(2026, 7, 1))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 10, 21))
+
+    zaliczka = terminarz_model.opis_formy("ryczalt").zaliczka
+    assert [p for p in wynik.pozycje if p.obowiazek == zaliczka] == []
