@@ -45,6 +45,15 @@ def okres_z_napisu(tekst: str | None, domyslny: str) -> str:
     return tekst
 
 
+def okres_id_z_napisu(tekst: str) -> int | None:
+    """Numer okresu obrotowego z formularza albo z adresu. Pusty napis znaczy ostatni okres, jak w usłudze."""
+    if not tekst.strip():
+        return None
+    if not tekst.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
+    return int(tekst)
+
+
 def poprzedni_miesiac(teraz: datetime) -> str:
     """Poprzedni miesiąc kalendarzowy względem `teraz` jako `RRRR-MM`
     (domyślny okres do wyświetlenia na ekranach miesiąca)."""

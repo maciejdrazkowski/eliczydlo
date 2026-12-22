@@ -30,7 +30,7 @@ w porządku" — bez furtki taki miesiąc byłby nie do zamknięcia na zawsze
 pokazuje się WYŁĄCZNIE wtedy, gdy WSZYSTKIE blokujące problemy są
 obchodzalne — ani jednej nieobchodzalnej (`Problem.obchodzalna is
 False`) obok. Uzasadnienie jest polem WYMAGANYM
-(`_ZamknijMimoOstrzezenDialog._sprobuj_zatwierdzic`, wzorem
+(`ZamknijMimoOstrzezenDialog._sprobuj_zatwierdzic`, wzorem
 `dialogi_proby_ksef.ZapiszStanRecznieDialog`) — furtka bez zapisanego
 powodu byłaby wyłączoną bramką, nie furtką.
 
@@ -186,7 +186,7 @@ class _PotwierdzZamkniecieOkresuDialog(OknoPotwierdzenia):
         )
 
 
-class _ZamknijMimoOstrzezenDialog(QDialog):
+class ZamknijMimoOstrzezenDialog(QDialog):
     """Furtka na blokady WYŁĄCZNIE obchodzalne (patrz docstring modułu).
     Uzasadnienie jest polem WYMAGANYM — `_sprobuj_zatwierdzic` odmawia
     zamknięcia dialogu przez OK, dopóki pole jest puste, wzorem
@@ -1242,7 +1242,7 @@ class EkranZamkniecia(QWidget):
         if not self._stan_zgodny_z_selektorem(stan):
             return
         blokujace = tuple(p for p in stan.problemy if p.blokuje_zamkniecie)
-        dialog = _ZamknijMimoOstrzezenDialog(stan.okres, blokujace, parent=self)
+        dialog = ZamknijMimoOstrzezenDialog(stan.okres, blokujace, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         uzasadnienie = dialog.uzasadnienie()

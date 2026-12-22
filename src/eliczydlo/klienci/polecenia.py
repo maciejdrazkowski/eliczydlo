@@ -98,6 +98,7 @@ from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiEr
 from eliczydlo import __version__
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import zegar
+from eliczydlo.core.pliki import zapisz_atomowo
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import (
     formatuj_kwote,
@@ -994,6 +995,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     zastepuje_fakture_id: int | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     http: httpx.Client | None = None,
@@ -1026,6 +1028,12 @@ def wystaw_zaliczke_lub_rozliczenie(
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        if potwierdzono_9a:
+            raise FakturyError(
+                "Potwierdzenie art. 9a nie dotyczy ksiąg rachunkowych: art. 9a ust. 3 ustawy o PIT chroni "
+                "prawo do podatku liniowego osoby fizycznej, a ten podmiot płaci CIT.",
+                kod="faktury.potwierdzenie_9a_nie_dotyczy",
+            )
         return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
             cfg,
             conn,
@@ -1051,6 +1059,7 @@ def wystaw_zaliczke_lub_rozliczenie(
         kontekst=kontekst,
         rok=rok,
         nabywca_nip=nabywca_nip,
+        potwierdzono_9a=potwierdzono_9a,
         tryb=tryb,
         srodowisko=srodowisko,
         gtu=gtu,
@@ -1148,6 +1157,7 @@ def wystaw_zaliczke_z_formularza(
     termin: str = "",
     gtu: str = "",
     tp: bool = False,
+    potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -1189,6 +1199,7 @@ def wystaw_zaliczke_z_formularza(
         termin=termin_dane,
         gtu=kody_gtu,
         tp=tp,
+        potwierdzono_9a=potwierdzono_9a,
         tryb=tryb,
         http=http,
     )
@@ -6409,9 +6420,9 @@ def zaplac_skladki_platnika_z_bajtow(
         raise NieprawidloweDaneError(f"Potwierdzenie przelewu „{czysta}” jest puste.", kod="place.wplata")
     katalog = cfg.sciezka("biezace") / "wplaty-platnika"
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
-    if not sciezka.exists():
-        katalog.mkdir(parents=True, exist_ok=True)
-        sciezka.write_bytes(zawartosc)
+    katalog.mkdir(parents=True, exist_ok=True)
+    # Zapis atomowy, zawsze: ucięty plik o tej samej nazwie nie może zostać uznany za kompletny.
+    zapisz_atomowo(sciezka, zawartosc)
     return zaplac_skladki_platnika(
         cfg,
         conn,
@@ -6792,9 +6803,9 @@ def odnotuj_pit4r_z_bajtow(
         raise ValueError(f"Plik PIT-4R „{czysta}” jest pusty.")
     katalog = cfg.sciezka("biezace") / str(rok) / "pit4r"
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
-    if not sciezka.exists():
-        katalog.mkdir(parents=True, exist_ok=True)
-        sciezka.write_bytes(zawartosc)
+    katalog.mkdir(parents=True, exist_ok=True)
+    # Zapis atomowy, zawsze: ucięty plik o tej samej nazwie nie może zostać uznany za kompletny.
+    zapisz_atomowo(sciezka, zawartosc)
     return odnotuj_pit4r(cfg, conn, kontekst=kontekst, rok=rok, plik=sciezka, zlozono=zlozono)
 
 
@@ -7774,6 +7785,8 @@ def domknij_miesiac(
     *,
     kontekst: Kontekst,
     okres: str,
+    mimo_ostrzezen: bool = False,
+    uzasadnienie: str | None = None,
 ) -> WynikDomknieciaMiesiaca:
     """WYJĄTEK 5 z pięciu od zasady „zero decyzji" tego pliku (lista
     w nagłówku modułu;, /).
@@ -7798,7 +7811,7 @@ def domknij_miesiac(
     wyjątkach i co w wierszu poleceń."""
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         obchodzone = uslugi_rozliczenie.domknij_miesiac(
-            cfg, conn, okres, kontekst=kontekst
+            cfg, conn, okres, kontekst=kontekst, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
         )
         komunikat = (
             f"Miesiąc {okres} został domknięty — dowodem jest wpis "
@@ -7815,7 +7828,9 @@ def domknij_miesiac(
         return WynikDomknieciaMiesiaca(
             okres=okres, nieodwracalne=False, komunikat=komunikat
         )
-    pliki = uslugi_kpir.zamknij_miesiac_i_eksportuj(cfg, conn, okres, kontekst=kontekst)
+    pliki = uslugi_kpir.zamknij_miesiac_i_eksportuj(
+        cfg, conn, okres, kontekst=kontekst, mimo_ostrzezen=mimo_ostrzezen, uzasadnienie=uzasadnienie
+    )
     return WynikDomknieciaMiesiaca(
         okres=okres,
         nieodwracalne=True,
@@ -8289,18 +8304,18 @@ def pobierz_dane_rozliczenia_rocznego(
 
 
 def zarejestruj_zalacznik_roczny(
-    cfg: Konfiguracja, conn: sqlite3.Connection, sciezka: str, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, sciezka: str, rok: int, *, kontekst: Kontekst
 ) -> uslugi_dokumenty.WynikRejestracji:
-    """Link `⊕ Dodaj załącznik` panelu „Załączniki roczne" (lista kontrolna roku).
+    """Link `⊕ Dodaj załącznik` w oknie: plik z dysku, ten sam komputer co program.
 
-    `rodzaj='inny'` nie jest wyborem tego adaptera — migracja `0019`
-    dopuszcza dokładnie pięć wartości (`faktura_sprzedazy`,
-    `faktura_zakupu`, `wyciag_bankowy`, `upo`, `inny`) i żadna z
-    czterech pierwszych nie opisuje zestawienia rocznego. Plik NIE jest
-    kopiowany — rejestr wskazuje na to, co leży na dysku
-    (`uslugi.dokumenty.zarejestruj_plik`)."""
-    return uslugi_dokumenty.zarejestruj_plik(
-        conn, Path(sciezka), rodzaj="inny", kontekst=kontekst, zrodlo="recznie"
+    Bajty idą tą samą drogą co na stronie i w zdalnym oknie
+    (`zarejestruj_zalacznik_roczny_z_bajtow`): plik trafia do
+    `20_BIEZACE/<rok>/zalaczniki-roczne/` i jest rejestrowany z datą roku,
+    więc panel „Załączniki roczne" go widzi. Plik oryginalny w dowolnym
+    katalogu nie jest już wskazywany w rejestrze."""
+    plik = Path(sciezka)
+    return zarejestruj_zalacznik_roczny_z_bajtow(
+        cfg, conn, rok, plik.name, plik.read_bytes(), kontekst=kontekst
     )
 
 
@@ -8618,12 +8633,23 @@ def zarejestruj_zalacznik_roczny_z_bajtow(
         raise ValueError(f"Załącznik roczny „{czysta}” nie wygląda na plik {rozszerzenie}: zła zawartość.")
     katalog = cfg.sciezka("biezace") / str(rok) / "zalaczniki-roczne"
     sciezka = katalog / f"{hashlib.sha256(zawartosc).hexdigest()[:12]}-{czysta}"
+    katalog.mkdir(parents=True, exist_ok=True)
+    # Plik, którego nie było, usuwa się po odmowie rejestracji. Istniejący (ta sama treść) zostaje,
+    # a ucięty zapisany wcześniej jest nadpisywany atomowo, zamiast uznawany za kompletny.
     utworzono = not sciezka.exists()
-    if utworzono:
-        katalog.mkdir(parents=True, exist_ok=True)
-        sciezka.write_bytes(zawartosc)
+    if utworzono or sciezka.read_bytes() != zawartosc:
+        zapisz_atomowo(sciezka, zawartosc)
     try:
-        return zarejestruj_zalacznik_roczny(cfg, conn, str(sciezka), kontekst=kontekst)
+        # Rok przypisuje dokument do panelu „Załączniki roczne" (`zalaczniki_roku` po `data_dokumentu`).
+        # Koniec roku to data zastępcza: zestawienie dotyczy całego roku, a nie jednego dnia.
+        return uslugi_dokumenty.zarejestruj_plik(
+            conn,
+            sciezka,
+            rodzaj="inny",
+            kontekst=kontekst,
+            zrodlo="recznie",
+            data_dokumentu=f"{rok}-12-31",
+        )
     except Exception:
         if utworzono:
             sciezka.unlink(missing_ok=True)
@@ -9087,10 +9113,11 @@ class DziennikOkresu:
 
 
 def pobierz_dziennik(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
 ) -> DziennikOkresu:
-    """Dziennik księgowań ostatniego okresu obrotowego."""
-    okres = _okres_ostatni(conn)
+    """Dziennik księgowań okresu wskazanego na ekranie (bez wskazania ostatniego). Okno i strona
+    podają `okres_id` z listy okresów, więc zapis z nowego roku nie chowa się przed starym."""
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         return DziennikOkresu("", "", "", ())
     wiersze = tuple(
@@ -9199,10 +9226,10 @@ def zapisz_ksiege_glowna_csv(
 
 
 def pobierz_obroty_i_salda(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
 ) -> ObrotyISalda:
-    """Zestawienie obrotów i sald ostatniego okresu obrotowego."""
-    okres = _okres_ostatni(conn)
+    """Zestawienie obrotów i sald okresu wskazanego na ekranie (bez wskazania ostatniego)."""
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         return ObrotyISalda("", "", (), None, True)
     zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id)
@@ -9371,11 +9398,12 @@ def ustal_osobe_odpowiedzialna(
     return f"Osoba odpowiedzialna za zapisy od {okres.data_od.isoformat()}: {nazwa.strip()}."
 
 
-def wydruk_dziennika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> Path:
-    """Wydruk dziennika ostatniego okresu obrotowego, z datą dzisiejszą jako
-    datą sporządzenia (art. 13 ust. 4 pkt 2). Ten sam plik co CLI
-    `ksiegi wydruk-dziennika`."""
-    okres = _okres_ostatni(conn)
+def wydruk_dziennika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
+) -> Path:
+    """Wydruk dziennika okresu wskazanego na ekranie, z datą dzisiejszą jako datą sporządzenia
+    (art. 13 ust. 4 pkt 2). Ten sam plik co CLI `ksiegi wydruk-dziennika`."""
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise RuntimeError(
             "Nie ma żadnego okresu obrotowego, więc nie ma czego drukować. "
@@ -9953,15 +9981,15 @@ def policz_zaliczke_cit(
     domyślnej: program nie zgaduje, za który miesiąc liczyć zobowiązanie
     idące do urzędu (reguła 5 AGENTS.md).
 
-    Okres obrotowy jest ROZWIĄZYWANY Z MIESIĄCA (`ksiegi.model
-    .okres_dla_daty` na pierwszym dniu), a nie brany jako „ostatni
+    Okres obrotowy jest ROZWIĄZYWANY Z MIESIĄCA (`uslugi.zamkniecie_okresu
+    .okres_obrotowy_miesiaca`, ta sama funkcja co w `uslugi.rozliczenie`), a nie brany jako „ostatni
     otwarty". Przedtem trzy powłoki dawały
     trzy różne odpowiedzi na to samo pytanie: okno brało `_okres_ostatni`
     (`max` po `data_od`), wiersz poleceń wymagał `--okres` jawnie, a
     `uslugi.rozliczenie` rozwiązywał okres z miesiąca. Zaliczka za
     styczeń policzona w okresie 2027, bo ten był „ostatni", jest kwotą
     z innego roku podatkowego niż ta, o którą właściciel pytał."""
-    okres = ksiegi_model.okres_dla_daty(conn, date.fromisoformat(f"{miesiac}-01"))
+    okres = uslugi_zamkniecie_okresu.okres_obrotowy_miesiaca(conn, miesiac)
     if okres is None:
         raise RuntimeError(
             f"Miesiąc {miesiac} nie należy do żadnego okresu obrotowego, więc "
@@ -10119,6 +10147,7 @@ class WierszPolityki:
     rachunek_przeplywow: str
     prog_rmk: str
     konto_emerytalne: str
+    metoda_wyceny: str
     uproszczenia: tuple[str, ...]
 
 
@@ -10170,6 +10199,7 @@ def _wiersz_polityki(p: uslugi_ksiegi.PolitykaRachunkowosci) -> WierszPolityki:
         rachunek_przeplywow=etykieta("rachunek_przeplywow", p.rachunek_przeplywow),
         prog_rmk=f"{formatuj_kwote(p.prog_istotnosci_rmk)} zł",
         konto_emerytalne=p.konto_emerytalne or "—",
+        metoda_wyceny=p.metoda_wyceny or "—",
         uproszczenia=p.uproszczenia,
     )
 

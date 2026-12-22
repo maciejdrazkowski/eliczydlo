@@ -4197,6 +4197,10 @@ class PodsumowanieZamkniecia:
     #: wartości nie ma, zostawia napis usługi — nieznane nie staje się zerem.
     kwoty_dec: tuple[Decimal | None, ...] = ()
     razem: Decimal | None = None
+    #: Furtka „Domknij mimo ostrzeżeń”: blokady są, a WSZYSTKIE są obchodzalne. Obliczona tutaj, bo
+    #: ekran nie sprawdza obchodzalności sam. `problemy_obchodzalne` to te blokady; pusta, gdy furtki nie ma.
+    furtka: bool = False
+    problemy_obchodzalne: tuple[Problem, ...] = ()
 
 
 def _katalog_konfiguracji(cfg: Konfiguracja, klucz: str) -> Path | None:
@@ -4591,6 +4595,16 @@ def podsumowanie_zamkniecia(
         pusty = okres not in kpir_widok.miesiace_dostepne(conn, rok)
         wersja_regul = rejestr_regul.wersja_regul(date(rok, miesiac, 1))
 
+    blokujace = tuple(p for p in stan.problemy if p.blokuje_zamkniecie)
+    furtka = (
+        bool(blokujace)
+        and not stan.mozna_zamknac
+        and not stan.zamkniety
+        and not stan.poza_zakresem_ksiegi
+        and not _miesiac_trwa(okres)
+        and all(p.obchodzalna for p in blokujace)
+    )
+
     return PodsumowanieZamkniecia(
         okres=okres,
         okres_obrotowy_id=None if okres_obrotowy is None else okres_obrotowy.id,
@@ -4610,6 +4624,8 @@ def podsumowanie_zamkniecia(
         ostrzezenie_regul=ostrzezenie_regul,
         kwoty_dec=kwoty_dec,
         razem=razem,
+        furtka=furtka,
+        problemy_obchodzalne=blokujace if furtka else (),
     )
 
 

@@ -4637,6 +4637,11 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
         metavar="YYYY-MM-DD",
         help="termin płatności rozrachunku: wymagany dla ROZ w księgach spółki, zabroniony dla ZAL",
     )
+    parser.add_argument(
+        "--potwierdz-9a",
+        action="store_true",
+        help="potwierdź świadomie, że kontrahent-pracodawca NIE odpowiada zakresowi etatu (art. 9a ust. 3 ustawy o PIT)",
+    )
     parser.add_argument("--sprzedawca-adres-l1", required=True)
     parser.add_argument("--sprzedawca-adres-l2", required=True)
     parser.add_argument("--nip", required=True, help="NIP nabywcy")
@@ -4766,6 +4771,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             termin=termin,
             gtu=kody_gtu,
             tp=args.tp,
+            potwierdzono_9a=args.potwierdz_9a,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
         )
@@ -4774,6 +4780,13 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
         print(f"  powód: {e.powod or 'nie podano'}")
         print("  Faktura NIE istnieje w KSeF i NIE została zaksięgowana.")
         print(f"  Popraw dane i powtórz polecenie z --zastepuje {e.numer}. Ten numer nie wraca do puli.")
+        conn.close()
+        return 1
+    except PodatkiError as e:
+        if e.kod != "podatki.ryzyko_utraty_liniowego":
+            raise
+        print(f"ZABLOKOWANE (art. 9a ust. 3 ustawy o PIT): {e}")
+        print("Jeśli zakres usług NIE pokrywa się z obowiązkami pracowniczymi, powtórz polecenie z --potwierdz-9a.")
         conn.close()
         return 1
     except FakturyError as e:
