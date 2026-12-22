@@ -11,6 +11,7 @@ import hashlib
 import json
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
@@ -199,12 +200,15 @@ def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, 
     ekran._pole_rok.setText("2026")
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
     monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    panel: list[list[str]] = []
+    monkeypatch.setattr(ekran._panel_pit11, "ustaw_pliki", lambda sciezki: panel.append([str(s) for s in sciezki]))
 
     ekran._wystaw_pit11()
     _czekaj(qtbot, ekran)
 
     pliki = list((cfg.sciezka("biezace") / "2026" / "pit11").glob("PIT-11_2026_*.xml"))
     assert len(pliki) == 1
+    assert [Path(p).name for p in panel[-1]] == [pliki[0].name]
     assert ekran._tabela_pit11.item(0, 4).text() == "tak"
 
 
@@ -241,6 +245,7 @@ def test_dywidenda_w_oknie_zapisuje_wplate_i_pokazuje_pit_i_termin(qtbot, watek,
     ekran._pole_rok.setText("2026")
     odpowiedzi = iter(
         [
+            ("2026", True),
             ("dywidenda", True),
             ("Wspólnik Pierwszy", True),
             ("2027-06-30", True),
@@ -267,6 +272,7 @@ def test_dywidenda_w_oknie_zapisuje_wplate_i_pokazuje_pit_i_termin(qtbot, watek,
 
 
 _ODPOWIEDZI_DYWIDENDY = [
+    ("2026", True),
     ("dywidenda", True),
     ("Wspólnik Pierwszy", True),
     ("2027-06-30", True),
@@ -366,6 +372,135 @@ def test_dywidenda_poza_ryczaltem_nie_pyta_o_podzial(qtbot, watek, monkeypatch):
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [(None, None)]
+
+
+def test_dywidenda_bierze_rok_obrotowy_z_pytania_a_nie_z_karty(qtbot, watek, monkeypatch):
+    # Karta roku pokazuje 2027 (rok wypłaty), a dywidenda jest za zysk 2026: zapis niesie 2026.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2027")
+    odpowiedzi = iter(
+        [
+            ("2026", True),
+            ("dywidenda", True),
+            ("Wspólnik Pierwszy", True),
+            ("2027-06-30", True),
+            ("2027-07-01", True),
+            ("10000", True),
+            ("2027-07-15", True),
+            ("", True),
+        ]
+    )
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    avisy: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: avisy.append(tekst))
+
+    ekran._dywidenda()
+    _czekaj(qtbot, ekran)
+
+    assert avisy == []
+    assert "za rok obrotowy 2026" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT rok_obrotowy, pit_grosze FROM dywidenda").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [(2026, 190000)]
+
+
+def test_dywidenda_bez_roku_obrotowego_odmawia_przed_zapisem(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter(
+        [
+            ("", True),
+            ("dywidenda", True),
+            ("Wspólnik Pierwszy", True),
+            ("2027-06-30", True),
+            ("2027-07-01", True),
+            ("10000", True),
+            ("2027-07-15", True),
+            ("", True),
+        ]
+    )
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    avisy: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: avisy.append(tekst))
+
+    ekran._dywidenda()
+
+    assert avisy == ["Rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."]
+    assert ekran._zajety is False
+    conn = db.polacz(sciezka_bazy)
+    try:
+        liczba = conn.execute("SELECT count(*) FROM dywidenda").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
+
+
+def test_ponowny_wpis_pit8ar_bez_zgody_zostawia_stara_kwote(qtbot, watek, monkeypatch):
+    # Pierwszy wpis 100 000 zł, drugi za ten sam wiersz i miesiąc: 50 000 zł. Okno pyta o zgodę ze starą
+    # i nową kwotą; odpowiedź „nie” zostawia 100 000 zł, bo ponowny wpis zastępuje kwotę po cichu.
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2025")
+    wpisy = iter([("17", True), ("3", True), ("100000", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(wpisy))
+    ekran._wpisz_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    wpisy = iter([("17", True), ("3", True), ("50000", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(wpisy))
+    pytania: list[str] = []
+
+    def nie(_rodzic, _tytul, tekst, *a, **k):
+        pytania.append(tekst)
+        return QMessageBox.StandardButton.No
+
+    monkeypatch.setattr(QMessageBox, "question", nie)
+    ekran._wpisz_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    assert len(pytania) == 1
+    assert "100000,00" in pytania[0]
+    assert "50000,00" in pytania[0]
+    assert "zostaje 100000,00 zł" in ekran._werdykt_pit8ar.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wpisy_bazy = conn.execute("SELECT wiersz, miesiac, kwota FROM pit8ar_przychod").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wpisy_bazy] == [(17, 3, "100000.00")]
+
+
+def test_ponowny_wpis_pit8ar_po_zgodzie_zastepuje_kwote_i_pokazuje_tabele(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2025")
+    wpisy = iter([("17", True), ("3", True), ("100000", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(wpisy))
+    ekran._wpisz_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    wpisy = iter([("17", True), ("3", True), ("50000", True)])
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(wpisy))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    ekran._wpisz_pit8ar()
+    _czekaj(qtbot, ekran)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wpisy_bazy = conn.execute("SELECT wiersz, miesiac, kwota FROM pit8ar_przychod").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wpisy_bazy] == [(17, 3, "50000.00")]
+    assert ekran._tabela_pit8ar.rowCount() == 1
+    assert [ekran._tabela_pit8ar.item(0, k).text() for k in range(3)] == ["17", "3", "50000,00"]
 
 
 def test_odsetki_wspolnika_w_oknie_zapisuja_19_procent(qtbot, watek, monkeypatch):
@@ -612,6 +747,8 @@ def test_zapis_pit4r_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monke
     ekran._pole_rok.setText("2026")
     # Zapis idzie z dzisiejszej daty w adapterze; rok 2026 jest wtedy zakończony.
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku)
+    panel: list[list[str]] = []
+    monkeypatch.setattr(ekran._panel_pit4r, "ustaw_pliki", lambda sciezki: panel.append([str(s) for s in sciezki]))
 
     ekran._zapisz_pit4r()
     _czekaj(qtbot, ekran)
@@ -619,6 +756,8 @@ def test_zapis_pit4r_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monke
     assert "Zapisano PIT-4R za 2026 r." in ekran._werdykt_wyniku.text()
     pliki = sorted((cfg.sciezka("biezace") / "2026" / "pit4r").glob("*-PIT-4R_2026.xml"))
     assert len(pliki) == 1
+    # Plik zapisany na serwerze trafia do panelu, żeby okno zdalne mogło go pobrać.
+    assert [Path(p).name for p in panel[-1]] == [pliki[0].name]
     xml = pliki[0].read_bytes()
     wynik = WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / pit4r.PLIK_XSD).waliduj(xml)
     assert wynik.ok, wynik.bledy
@@ -649,6 +788,8 @@ def test_zapis_pit8ar_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monk
     qtbot.addWidget(ekran)
     ekran._pole_rok.setText("2026")
     monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku)
+    panel: list[list[str]] = []
+    monkeypatch.setattr(ekran._panel_pit8ar, "ustaw_pliki", lambda sciezki: panel.append([str(s) for s in sciezki]))
 
     ekran._zapisz_pit8ar()
     _czekaj(qtbot, ekran)
@@ -656,6 +797,7 @@ def test_zapis_pit8ar_w_oknie_zapisuje_plik_za_zakonczony_rok(qtbot, watek, monk
     assert "Zapisano PIT-8AR za 2026 r." in ekran._werdykt_pit8ar.text()
     pliki = sorted((cfg.sciezka("biezace") / "2026" / "pit8ar").glob("*-PIT-8AR_2026.xml"))
     assert len(pliki) == 1
+    assert [Path(p).name for p in panel[-1]] == [pliki[0].name]
     xml = pliki[0].read_bytes()
     wynik = WalidatorXSD(SCHEMATY_XSD_DOMYSLNE / "PIT-8AR(14)_v1-0E_schemat.xsd").waliduj(xml)
     assert wynik.ok, wynik.bledy

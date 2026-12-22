@@ -11,6 +11,7 @@ płatnik sam, więc ekran nie wysyła niczego do urzędu.
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ from eliczydlo.core.kwoty import formatuj_kwote, kwota_groszy, parsuj_kwote, par
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     Karta,
     KafelekLiczby,
@@ -72,8 +74,10 @@ _POL_IFT = "deklaracje_place_zestawienie_ift"
 _POL_WPISZ_PIT8AR = "deklaracje_place_wpisz_pit8ar"
 _POL_ZAPISZ_PIT8AR = "deklaracje_place_zapisz_pit8ar"
 _POL_USUN_PIT8AR = "deklaracje_place_usun_pit8ar"
+_POL_PRZYCHODY_PIT8AR = "deklaracje_place_przychody_pit8ar"
 
 _KOLUMNY_PIT11 = ("Osoba", "PESEL", "Adres zamieszkania", "Urząd skarbowy", "Informacja wydana")
+_KOLUMNY_PIT8AR = ("Wiersz", "Miesiąc", "Kwota (zł)")
 
 _UWAGA_ROK = "Podaj rok podatkowy, np. 2026. Program nie wybiera roku za ciebie."
 
@@ -149,6 +153,10 @@ class EkranDeklaracjePlace(QWidget):
         self._zajety = False
         # Wypłata czekająca na odczyt kartoteki CIT i wybór podziału (tylko dla spółki na ryczałcie).
         self._wpis_dywidendy: dict[str, Any] | None = None
+        # Wpis PIT-8AR czeka na odczyt kwot za ten wiersz i miesiąc: przy istniejącej kwocie okno pyta, zanim ją zastąpi.
+        self._wpis_pit8ar: dict[str, Any] | None = None
+        # Rok, którego dotyczy tabela PIT-8AR i ostatni odczyt; ustawia go odczyt stanu albo wpis.
+        self._rok_pit8ar: int | None = None
 
         self._naglowek = naglowek_ekranu("Płace — PIT-4R i PIT-11")
 
@@ -207,6 +215,16 @@ class EkranDeklaracjePlace(QWidget):
         self._wydruk_pit8ar = QPlainTextEdit()
         self._wydruk_pit8ar.setReadOnly(True)
         self._wydruk_pit8ar.setPlaceholderText("Wydruk kontrolny PIT-8AR pojawi się po zapisie.")
+        self._podpis_pit8ar = QLabel()
+        self._podpis_pit8ar.setWordWrap(True)
+        self._tabela_pit8ar = QTableWidget(0, 3)
+        self._tabela_pit8ar.setHorizontalHeaderLabels(_KOLUMNY_PIT8AR)
+        zastosuj_wyglad_tabeli(self._tabela_pit8ar)
+        self._tabela_pit8ar.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        # Pliki, które zapis serwera wygenerował: w trybie zdalnym przycisk je pobiera, lokalnie panel się nie pokazuje.
+        self._panel_pit4r = PanelPlikowSerwera(watek, self, nazwa_rodzaju="PIT-4R")
+        self._panel_pit8ar = PanelPlikowSerwera(watek, self, nazwa_rodzaju="PIT-8AR")
+        self._panel_pit11 = PanelPlikowSerwera(watek, self, nazwa_rodzaju="PIT-11")
 
         pasek_pit4r = QHBoxLayout()
         pasek_pit4r.addWidget(self._przycisk_zapisz)
@@ -249,16 +267,21 @@ class EkranDeklaracjePlace(QWidget):
         karta_pit4r = Karta("PIT-4R (płatnik)")
         karta_pit4r.dodaj(_owin(pasek_pit4r))
         karta_pit4r.dodaj(self._werdykt_wyniku)
+        karta_pit4r.dodaj(self._panel_pit4r)
         karta_pit4r.dodaj(self._wydruk)
 
         karta_pit8ar = Karta("PIT-8AR (płatnik, wiersze 6 i 14–17)")
         karta_pit8ar.dodaj(_owin(pasek_pit8ar))
+        karta_pit8ar.dodaj(self._podpis_pit8ar)
+        karta_pit8ar.dodaj(self._tabela_pit8ar)
         karta_pit8ar.dodaj(self._werdykt_pit8ar)
+        karta_pit8ar.dodaj(self._panel_pit8ar)
         karta_pit8ar.dodaj(self._wydruk_pit8ar)
 
         karta_pit11 = Karta("PIT-11 (osoby z wypłatami)")
         karta_pit11.dodaj(self._tabela_pit11)
         karta_pit11.dodaj(_owin(pasek_pit11))
+        karta_pit11.dodaj(self._panel_pit11)
 
         pasek_wspolnika = QHBoxLayout()
         pasek_wspolnika.addWidget(self._przycisk_dywidenda)
@@ -312,6 +335,7 @@ class EkranDeklaracjePlace(QWidget):
             _POL_WPISZ_PIT8AR,
             _POL_USUN_PIT8AR,
             _POL_ZAPISZ_PIT8AR,
+            _POL_PRZYCHODY_PIT8AR,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -335,6 +359,7 @@ class EkranDeklaracjePlace(QWidget):
         rok = self._rok_albo_komunikat()
         if rok is None:
             return
+        self._rok_pit8ar = rok
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -355,8 +380,13 @@ class EkranDeklaracjePlace(QWidget):
     def _czysc_widoki(self) -> None:
         self._stan = ()
         self._tabela_pit11.setRowCount(0)
+        self._tabela_pit8ar.setRowCount(0)
+        self._podpis_pit8ar.setText("")
         self._werdykt_wyniku.setText("")
         self._wydruk.setPlainText("")
+        self._panel_pit4r.wyczysc()
+        self._panel_pit8ar.wyczysc()
+        self._panel_pit11.wyczysc()
         for kafelek in (self._kafelek_osoby, self._kafelek_bez_adresu, self._kafelek_wydane):
             kafelek.ustaw_nieznana()
 
@@ -368,6 +398,7 @@ class EkranDeklaracjePlace(QWidget):
         self._ustaw_zajety(False)
         if id_polecenia == _POL_STAN:
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
+            self._czytaj_przychody_pit8ar()
         elif id_polecenia == _POL_ZAPISZ:
             self._pokaz_zapis_pit4r(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ODNOTUJ:
@@ -392,12 +423,16 @@ class EkranDeklaracjePlace(QWidget):
             self._pokaz_rezydencje(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_IFT:
             self._pokaz_zestawienie_ift(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_PRZYCHODY_PIT8AR:
+            self._przychody_pit8ar_odczytane(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_WPISZ_PIT8AR:
             self._werdykt_pit8ar.setText("Przychód PIT-8AR zapisany. Zapisz PIT-8AR, gdy wpiszesz wszystkie kwoty za rok.")
+            self._czytaj_przychody_pit8ar()
         elif id_polecenia == _POL_USUN_PIT8AR:
             self._werdykt_pit8ar.setText(
                 "Ręczny wpis PIT-8AR usunięty. Zapisz PIT-8AR ponownie, gdy kwoty za rok są już kompletne."
             )
+            self._czytaj_przychody_pit8ar()
         elif id_polecenia == _POL_ZAPISZ_PIT8AR:
             self._pokaz_zapis_pit8ar(wynik)  # type: ignore[arg-type]
 
@@ -407,9 +442,12 @@ class EkranDeklaracjePlace(QWidget):
         )
 
     def _pokaz_dywidende(self, wynik: WynikDywidendy) -> None:
+        wpis = self._wpis_dywidendy
+        assert wpis is not None, "wynik dywidendy bez wpisu"
         ostrzezenia = "".join(f" UWAGA: {tekst}" for tekst in wynik.ostrzezenia)
         self._werdykt_wyniku.setText(
-            f"Zapisano wypłatę ({wynik.rodzaj}): podatek 19 % {wynik.pit} zł, wpłata do "
+            f"Zapisano wypłatę ({wynik.rodzaj}) za rok obrotowy {wpis['rok_obrotowy']}: "
+            f"podatek 19 % {wynik.pit} zł, wpłata do "
             f"{wynik.termin_wplaty.strftime('%d.%m.%Y')}, PIT-8AR do "
             f"{wynik.termin_pit8ar.strftime('%d.%m.%Y')}.{ostrzezenia}"
         )
@@ -460,26 +498,82 @@ class EkranDeklaracjePlace(QWidget):
         )
 
     def _pokaz_zapis_pit4r(self, plik: PlikPit4R) -> None:
+        tryb = self._watek.tryb_zdalny
         self._werdykt_wyniku.setText(
-            f"Zapisano PIT-4R za {plik.rok} r.: {plik.sciezka}\nSHA-256: {plik.sha256}"
+            f"Zapisano PIT-4R za {plik.rok} r.: {opis_pliku(plik.sciezka, tryb_zdalny=tryb)}\nSHA-256: {plik.sha256}"
         )
+        self._panel_pit4r.ustaw_pliki([plik.sciezka])
         self._wydruk.setPlainText(plik.wydruk)
 
     def _pokaz_zapis_pit8ar(self, plik: PlikPit8ar) -> None:
+        tryb = self._watek.tryb_zdalny
         self._werdykt_pit8ar.setText(
-            f"Zapisano PIT-8AR za {plik.rok} r.: {plik.sciezka}\nSHA-256: {plik.sha256}"
+            f"Zapisano PIT-8AR za {plik.rok} r.: {opis_pliku(plik.sciezka, tryb_zdalny=tryb)}\nSHA-256: {plik.sha256}"
         )
+        self._panel_pit8ar.ustaw_pliki([plik.sciezka])
         self._wydruk_pit8ar.setPlainText(plik.wydruk)
 
     def _pokaz_wystawione(self, wyniki: list[WynikPit11]) -> None:
+        tryb = self._watek.tryb_zdalny
         linie = [f"Wystawiono PIT-11: {len(wyniki)} plik(ów)."]
-        linie.extend(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wyniki)
+        linie.extend(
+            f"{opis_pliku(w.sciezka, tryb_zdalny=tryb)}, SHA-256 {w.sha256}" for w in wyniki
+        )
         linie.append("Informację wysyła płatnik do urzędu i podatnika; wysyłkę odnotuj ręcznie.")
         self._werdykt_wyniku.setText("\n".join(linie))
+        self._panel_pit11.ustaw_pliki([w.sciezka for w in wyniki])
+
+    def _przychody_pit8ar_odczytane(self, wpisy: dict[tuple[int, int], Decimal]) -> None:
+        rok = self._rok_pit8ar
+        assert rok is not None, "odczyt PIT-8AR bez roku"
+        self._podpis_pit8ar.setText(
+            f"Wpisane kwoty PIT-8AR za {rok} r." if wpisy else f"Brak wpisanych kwot PIT-8AR za {rok} r."
+        )
+        self._tabela_pit8ar.setRowCount(len(wpisy))
+        for i, ((wiersz, miesiac), kwota) in enumerate(wpisy.items()):
+            for kolumna, tekst in enumerate((str(wiersz), str(miesiac), formatuj_kwote(kwota))):
+                self._tabela_pit8ar.setItem(i, kolumna, QTableWidgetItem(tekst))
+        oczekuje = self._wpis_pit8ar
+        if oczekuje is None:
+            return
+        self._wpis_pit8ar = None
+        self._decyduj_o_wpisie_pit8ar(oczekuje, wpisy)
+
+    def _decyduj_o_wpisie_pit8ar(self, wpis: dict[str, Any], wpisy: dict[tuple[int, int], Decimal]) -> None:
+        """Zapis przychodu idzie dalej tylko przy braku kwoty za ten wiersz i miesiąc albo po zgodzie.
+
+        Ponowny wpis zastępuje kwotę w bazie bez śladu, więc okno pokazuje starą i nową kwotę i pyta."""
+        wiersz, miesiac, nowa = wpis["wiersz"], wpis["miesiac"], wpis["kwota"]
+        stara = wpisy.get((wiersz, miesiac))
+        if stara is not None and stara != nowa:
+            odpowiedz = QMessageBox.question(
+                self,
+                "Wpisz przychód PIT-8AR",
+                f"Za wiersz {wiersz} i miesiąc {miesiac} wpisano już {formatuj_kwote(stara)} zł. "
+                f"Zastąpić ją kwotą {formatuj_kwote(nowa)} zł?",
+            )
+            if odpowiedz != QMessageBox.StandardButton.Yes:
+                self._werdykt_pit8ar.setText(
+                    f"Wpis nie zmieniony: za wiersz {wiersz} i miesiąc {miesiac} zostaje "
+                    f"{formatuj_kwote(stara)} zł."
+                )
+                return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WPISZ_PIT8AR,
+            polecenia.wpisz_przychod_pit8ar,
+            opis=f"Przychód PIT-8AR za {wpis['rok']} r.",
+            rok=wpis["rok"],
+            wiersz=wiersz,
+            miesiac=miesiac,
+            kwota=nowa,
+        )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        self._wpis_pit8ar = None
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
 
@@ -551,16 +645,21 @@ class EkranDeklaracjePlace(QWidget):
         except NieprawidloweDaneError as blad:
             QMessageBox.warning(self, "Wpisz przychód PIT-8AR", str(blad))
             return
+        # Najpierw odczyt wpisanych kwot, bo ponowny wpis zastępuje poprzedni po cichu.
+        self._wpis_pit8ar = {"rok": rok, "wiersz": int(wiersz), "miesiac": int(miesiac), "kwota": kwota_zl}
+        self._rok_pit8ar = rok
+        self._czytaj_przychody_pit8ar()
+
+    def _czytaj_przychody_pit8ar(self) -> None:
+        rok = self._rok_pit8ar
+        assert rok is not None, "odczyt PIT-8AR bez roku"
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
-            _POL_WPISZ_PIT8AR,
-            polecenia.wpisz_przychod_pit8ar,
-            opis=f"Przychód PIT-8AR za {rok} r.",
+            _POL_PRZYCHODY_PIT8AR,
+            polecenia.przychody_pit8ar,
+            opis=f"Wpisane kwoty PIT-8AR za {rok} r.",
             rok=rok,
-            wiersz=int(wiersz),
-            miesiac=int(miesiac),
-            kwota=kwota_zl,
         )
 
     def _usun_pit8ar(self) -> None:
@@ -576,6 +675,7 @@ class EkranDeklaracjePlace(QWidget):
         if not (wiersz.strip().isdigit() and miesiac.strip().isdigit()):
             QMessageBox.warning(self, "Usuń wpis PIT-8AR", "Wiersz i miesiąc to liczby całkowite.")
             return
+        self._rok_pit8ar = rok
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -673,10 +773,9 @@ class EkranDeklaracjePlace(QWidget):
         )
 
     def _dywidenda(self) -> None:
-        rok = self._rok_albo_komunikat()
-        if rok is None:
-            return
+        # Rok obrotowy pyta samo okno: karta „Rok podatkowy” służy PIT-4R, PIT-8AR i PIT-11, a dywidendę wypłaca się w innym roku.
         pola = (
+            ("Rok obrotowy, za który zysk (RRRR):", "rok_obrotowy"),
             ("Rodzaj (dywidenda albo zaliczka):", "rodzaj"),
             ("Wspólnik:", "wspolnik"),
             ("Dzień uchwały (RRRR-MM-DD):", "uchwala"),
@@ -691,6 +790,12 @@ class EkranDeklaracjePlace(QWidget):
             if not ok:
                 return
             wpisane[klucz] = tekst
+        rok_obrotowy = wpisane["rok_obrotowy"].strip()
+        if not (rok_obrotowy.isdigit() and len(rok_obrotowy) == 4):
+            QMessageBox.warning(
+                self, "Dywidenda", "Rok obrotowy: podaj cztery cyfry, np. 2026. Program nie wybiera roku za ciebie."
+            )
+            return
         try:
             uchwala = date.fromisoformat(wpisane["uchwala"].strip())
             dzien = None if not wpisane["dzien"].strip() else date.fromisoformat(wpisane["dzien"].strip())
@@ -703,7 +808,7 @@ class EkranDeklaracjePlace(QWidget):
         self._wpis_dywidendy = {
             "rodzaj": wpisane["rodzaj"].strip(),
             "wspolnik": wpisane["wspolnik"],
-            "rok_obrotowy": rok,
+            "rok_obrotowy": int(rok_obrotowy),
             "uchwala": uchwala,
             "dzien_dywidendy": dzien,
             "kwota": kwota,
