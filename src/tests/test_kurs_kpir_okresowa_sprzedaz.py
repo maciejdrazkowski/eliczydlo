@@ -18,6 +18,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.faktury.model import DaneFaktury, KursNbp
+from eliczydlo.kursy import nbp
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import kursy as uslugi_kursy
 from eliczydlo.uslugi import skrzynka
@@ -108,7 +109,7 @@ def test_abonament_bez_kursu_kpir_po_koncu_okresu_to_odmowa():
 
 
 def test_kurs_pit_z_innej_tabeli_niz_dzien_przychodu_to_odmowa():
-    with pytest.raises(ValueError, match="30.12.2026"):
+    with pytest.raises(ValueError, match="z dnia 2026-12-30"):
         DaneFaktury(
             jst=False,
             gv=False,
@@ -140,7 +141,8 @@ def test_skrzynka_pokazuje_abonament_bez_kursu_kpir(conn):
     assert [p.identyfikator for p in pozycje] == [f"kurs:sprzedaz-bez-kursu:{fid}"]
 
 
-def test_uzupelnienie_kursu_zapisuje_kurs_i_netto_pln_bez_nadpisania(conn):
+def test_uzupelnienie_kursu_zapisuje_kurs_i_netto_pln_bez_nadpisania(conn, monkeypatch):
+    monkeypatch.setattr(nbp, "_dzis", lambda: date(2027, 1, 4))
     fid = _wstaw_abonament_bez_kursu(conn)
     klient = _klient_nbp(data_tabeli="2026-12-30", kurs=4.31)
 
@@ -167,7 +169,8 @@ def test_uzupelnienie_bez_z_nbp_to_odmowa_i_nic_nie_zapisuje(conn):
     assert conn.execute("SELECT kurs_pit_nbp FROM faktura_sprzedazy WHERE id = ?", (fid,)).fetchone()[0] is None
 
 
-def test_uzupelnienie_z_tabela_sprzed_dnia_przychodu_to_odmowa(conn):
+def test_uzupelnienie_z_tabela_sprzed_dnia_przychodu_to_odmowa(conn, monkeypatch):
+    monkeypatch.setattr(nbp, "_dzis", lambda: date(2027, 1, 4))
     fid = _wstaw_abonament_bez_kursu(conn)
     klient = _klient_nbp(data_tabeli="2026-12-29", kurs=4.30)
     with pytest.raises(NieprawidloweDaneError) as blad:
@@ -197,7 +200,15 @@ def _wstaw_abonament_bez_kursu(conn: sqlite3.Connection) -> int:
         "'Muster GmbH', 'DE', 'vat', '1000.00', '0.00', '1000.00', '1000.00', 'EUR', NULL, '4.2500', "
         "'171/A/NBP/2026', '2026-08-24', 1, '1234563218-20260825-ABCDEF654321-AB', 0)"
     )
-    return int(conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/9'").fetchone()[0])
+    faktura_id = int(conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/9'").fetchone()[0])
+    # Netto w złotych liczy się z pozycji faktury, więc bez niej wyszłoby zero.
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, "
+        "stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15) "
+        "VALUES (?, 1, 'Abonament', '1', 'szt', '1000.00', '1000.00', '0 WDT', '0.00', '1000.00', 0)",
+        (faktura_id,),
+    )
+    return faktura_id
 
 
 def _klient_nbp(*, data_tabeli: str, kurs: float):
