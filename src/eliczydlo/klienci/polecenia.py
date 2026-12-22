@@ -1744,10 +1744,6 @@ def wznow_plan_faktury(
     # Błąd PDF-u albo eksportu po zatwierdzeniu też jest niedokończonym księgowaniem: wznowienie go domyka.
     po_zatwierdzeniu = uslugi_faktury.faktura_do_domkniecia_po_zatwierdzeniu(cfg, conn, faktura_id) is not None
     if po_zatwierdzeniu or any(f.faktura_id == faktura_id for f in nieukonczone):
-        try:
-            kody_gtu = rv_model.kody_gtu(plan.gtu or "")
-        except ValueError as blad:
-            raise BladFormularzaFakturyError("GTU", str(blad)) from blad
         if ksiegi_handlowe:
             termin = (
                 uslugi_kartoteka.termin_z_planu(plan, data_wystawienia)
@@ -1770,8 +1766,6 @@ def wznow_plan_faktury(
                     faktura_id,
                     kontekst=kontekst,
                     termin=termin,
-                    gtu=frozenset(kody_gtu),
-                    tp=plan.tp,
                 )
             except KsiegiError as odmowa:
                 # Faktura JEST w KSeF, więc odmowa dekretacji nie cofa planu
@@ -1794,7 +1788,7 @@ def wznow_plan_faktury(
                 )
         else:
             wynik_domkniecia = uslugi_faktury.dokoncz_ksiegowanie(
-                cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
+                cfg, conn, faktura_id, kontekst=kontekst
             )
             if wynik_domkniecia.odmowa_kpir is not None:
                 # Faktura JEST w KSeF, więc odmowa KPiR nie cofa planu ani nie wysyła drugi raz.

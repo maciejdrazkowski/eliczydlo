@@ -565,6 +565,8 @@ def wystaw(
     koryguje_fakture_id: int | None = None,
     typ_korekty: int | None = None,
     zaliczki_ids: tuple[int, ...] = (),
+    gtu: frozenset[str] = frozenset(),
+    tp: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawienia:
     """Wystawia (i w trybie online — wysyła) fakturę sprzedaży.
@@ -792,6 +794,7 @@ def wystaw(
                 rachunek_bankowy_iban = ?, rachunek_bankowy_bank = ?,
                 koryguje_fakture_id = ?, typ_korekty = ?,
                 offline_przypadek = ?,
+                gtu = ?, tp = ?,
                 zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             WHERE id = ?
             """,
@@ -835,6 +838,8 @@ def wystaw(
                 # kolumn: wznowiony szkic może zmienić tryb między próbami,
                 # a kolumna ma opisywać TEN XML, nie pierwszą próbę.
                 offline_przypadek,
+                ",".join(sorted(gtu)),
+                1 if tp else 0,
                 szkic.id,
             ),
         )

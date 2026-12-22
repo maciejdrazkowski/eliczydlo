@@ -490,8 +490,6 @@ def dokoncz_ksiegowanie(
     faktura_id: int,
     *,
     kontekst: Kontekst,
-    gtu: frozenset[str] = frozenset(),
-    tp: bool = False,
 ) -> WynikDokonczenia:
     """Domknięcie trybu awarii nr 2 — BEZ ponownej wysyłki.
 
@@ -603,6 +601,7 @@ def dokoncz_ksiegowanie(
                     _zapisz_odmowe_kpir(conn, "faktura_dokonczenie_ksiegowania", faktura.faktura_id, odmowa_kpir)
 
             if faktura.brak_rejestru_vat:
+                gtu, tp = rv_model.gtu_i_tp_faktury(conn, faktura.faktura_id)
                 rejestr_vat_id = rv_model.zasilanie_sprzedaz(
                     conn, faktura.faktura_id, gtu=gtu, tp=tp
                 )
@@ -1118,6 +1117,8 @@ def wystaw_i_zaksieguj(
             zastepuje_fakture_id=zastepuje_fakture_id,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             seria=seria,
+            gtu=gtu,
+            tp=tp,
             zaliczki_ids=zaliczki_ids,
             http=http,
         )
