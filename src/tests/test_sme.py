@@ -1269,6 +1269,41 @@ def test_po_rozliczeniu_obrot_zaliczki_i_roz_to_200k_zl(cfg, conn, tmp_path):
     assert uslugi_sme.suma_roku(conn, 2026) == Decimal("47058.83")
 
 
+def test_storno_raportu_kasy_liczy_sie_w_dacie_raportu(cfg, conn):
+    """Raport kasy z 30.12.2026 na 500 000,00 zł netto zamiast 5 000,00 zł, storno w styczniu 2027 i poprawny raport 5 000,00 zł.
+    Storno zdejmuje 500 000,00 zł w dacie raportu (30.12.2026), a nie w styczniu. Ręcznie: 500 000,00 : 4,2500 = 117 647,06 euro
+    (zdjęte stornem), a 5 000,00 : 4,2500 = 1 176,47 euro zostaje w 2026 r. W 2027 r. nie ma obrotu z tego raportu.
+    Przed poprawką storno liczyło się w 2027 r. (ujemnie) i 2026 r. przekraczał limit przed zdjęciem."""
+    _kurs_roku(cfg, conn, 2026)
+    _raport_kasy(conn, dowod="RO/2026/1", data="2026-12-30", netto="500000.00", podatek="115000.00", brutto="615000.00")
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek, "
+        "koryguje_dowod) VALUES ('2027-01', 'RO/2027/1', '2027-01-08', '23', '-615000.00', '-500000.00', "
+        "'-115000.00', 'RO/2026/1')"
+    )
+    conn.commit()
+    _raport_kasy(conn, dowod="RO/2026/2", data="2026-12-30", netto="5000.00", podatek="1150.00", brutto="6150.00")
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("1176.47")
+    assert uslugi_sme.suma_roku(conn, 2027) == Decimal("0")
+    assert uslugi_sme.przekroczenie(conn, 2026) is None
+
+
+def test_storno_bez_raportu_odmawia(cfg, conn):
+    """Storno wskazuje raport RO/2026/99, którego nie ma. Nie wiadomo, którego dnia zdjąć kwotę, więc odmowa."""
+    _kurs_roku(cfg, conn, 2026)
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek, "
+        "koryguje_dowod) VALUES ('2027-01', 'RO/2027/1', '2027-01-08', '23', '-615.00', '-500.00', '-115.00', "
+        "'RO/2026/99')"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_sme.suma_roku(conn, 2026)
+    assert blad.value.kod == "sme.storno_bez_raportu"
+
+
 def test_zaliczka_bez_xml_odmawia_zamiast_liczyc_pozycji(cfg, conn, tmp_path):
     """Zaliczka bez XML nie ma kwot dokumentu. Program nie liczy wtedy całego zamówienia z pozycji."""
     _kurs_roku(cfg, conn, 2026)

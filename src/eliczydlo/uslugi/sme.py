@@ -840,13 +840,28 @@ def _sprzedaz_w_przedziale(
                     braki.append(opis)
                 continue
             wynik.append(SprzedazUE(faktura_id=faktura_id, numer=numer, dzien=dzien, kraj=panstwo, eur=eur))
-    for numer_raportu, dzien_tekst, netto in conn.execute(
-        "SELECT dowod_sprzedazy, data_raportu, netto FROM rejestr_vat_raport_kasy "
-        "WHERE data_raportu BETWEEN ? AND ? ORDER BY data_raportu, id",
+    osierocone = conn.execute(
+        "SELECT s.dowod_sprzedazy FROM rejestr_vat_raport_kasy AS s WHERE s.koryguje_dowod IS NOT NULL "
+        "AND NOT EXISTS (SELECT 1 FROM rejestr_vat_raport_kasy AS r WHERE r.dowod_sprzedazy = s.koryguje_dowod)",
+    ).fetchall()
+    if osierocone:
+        raise NieprawidloweDaneError(
+            f"Storno {', '.join(numer for (numer,) in osierocone)} wskazuje raport kasy, którego nie ma w rejestrze. "
+            "CO ZROBIĆ: sprawdź rejestr VAT raportów kasy: bez raportu nie wiadomo, którego dnia obrót zdjąć.",
+            kod="sme.storno_bez_raportu",
+        )
+    # Storno (`koryguje_dowod`) liczy się w dacie raportu, który równoważy, i zdejmuje jego kwotę od razu. Gdyby
+    # storno stało w dacie własnej, przekroczenie zostałoby po stornie: oryginał (500 000 zł) przekracza limit przed
+    # zdjęciem. Kwoty sumuje się w Pythonie, bo w SQLite dałyby float.
+    for numer_raportu, dzien_tekst, netto, netto_storna in conn.execute(
+        "SELECT r.dowod_sprzedazy, r.data_raportu, r.netto, s.netto FROM rejestr_vat_raport_kasy AS r "
+        "LEFT JOIN rejestr_vat_raport_kasy AS s ON s.koryguje_dowod = r.dowod_sprzedazy "
+        "WHERE r.koryguje_dowod IS NULL AND r.data_raportu BETWEEN ? AND ? ORDER BY r.data_raportu, r.id",
         (od.isoformat(), do.isoformat()),
     ).fetchall():
         dzien = date.fromisoformat(dzien_tekst)
-        eur = _eur(conn, numer=numer_raportu, dzien=dzien, waluta="PLN", netto=Decimal(netto))
+        kwota = Decimal(netto) if netto_storna is None else Decimal(netto) + Decimal(netto_storna)
+        eur = _eur(conn, numer=numer_raportu, dzien=dzien, waluta="PLN", netto=kwota)
         wynik.append(SprzedazUE(faktura_id=None, numer=numer_raportu, dzien=dzien, kraj="PL", eur=eur))
     # Sortowanie jest stabilne: faktury z danego dnia zostają przed raportem kasy z tego dnia.
     wynik.sort(key=lambda sprzedaz: sprzedaz.dzien)
