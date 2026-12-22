@@ -25,6 +25,8 @@ rozróżnia po `rodzaj_ksiegi`, tylko przez `ekrany.dostepny`.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -331,19 +333,29 @@ def pobierz_kurs_nbp(
             blad="Podaj datę wystawienia — kurs szukamy z ostatniego dnia roboczego przed tą datą.",
             status=400,
         )
+    parametry = {"waluta": kod, "na_dzien": dzien}
     with otworz(request, EKRAN) as kon:
         try:
             zadanie = kolejka.zlec(
                 kon.conn,
-                token,
+                _token_zlecenia_kursu(token, parametry),
                 "kurs_nbp_pobierz",
-                {"waluta": kod, "na_dzien": dzien},
+                parametry,
                 kontekst=kon.kontekst(f"strona: pobranie kursu NBP dla {kod} z dnia {dzien}"),
             )
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
     return fragment_zadania(request, zadanie)
+
+
+def _token_zlecenia_kursu(token: str, parametry: dict[str, str]) -> str:
+    """Token kolejki dla jednego zlecenia kursu. Przyciski PIT i VAT dzielą token formularza, a `kolejka.zlec`
+    odmawia tego samego tokenu z innymi parametrami (`kolejka.konflikt_tokenu`). Token wyliczony z
+    parametrów daje każdemu zleceniu własny klucz, a to samo kliknięcie z tymi samymi danymi trafia w to
+    samo zadanie, bo `UNIQUE(token_operacji)` nadal chroni przed podwójnym skutkiem."""
+    zapis = json.dumps(parametry, sort_keys=True, ensure_ascii=False)
+    return operacje.sprawdz_token(hashlib.sha256(f"{token}\n{zapis}".encode("utf-8")).hexdigest())
 
 
 @router.post("/faktury-zakup/{faktura_id}/kurs")
