@@ -360,6 +360,27 @@ def wymagaj_maly_podatnik_vat(
         )
 
 
+def wymagaj_sprzedazy_roku_w_limicie(conn: sqlite3.Connection, *, rok: int, do_miesiaca: int) -> None:
+    """Odmowa, gdy sprzedaż roku `rok` od stycznia do miesiąca `do_miesiaca` włącznie przekracza limit VAT.
+
+    Art. 99 ust. 5 ustawy o VAT: przekroczenie kwoty z art. 2 pkt 25 w pierwszym albo drugim miesiącu kwartału
+    przenosi ten kwartał na deklaracje miesięczne, a w trzecim dopiero następny kwartał. Dlatego podaje się miesiąc
+    drugi kwartału. Limit liczy się kursem roku (brak kursu to odmowa, nie zgadywanie), a przy zerowej sprzedaży kursu
+    nie trzeba: każdy dodatni limit ją mieści.
+    """
+    obrot = obrot_sprzedazy_vat_okresow(conn, od=f"{rok:04d}-01", do=f"{rok:04d}-{do_miesiaca:02d}")
+    if obrot == 0:
+        return
+    klucz = klucz_limitu_vat(conn, rok=rok)
+    if obrot > limit_zl(conn, klucz=klucz, rok=rok):
+        raise PodatkiError(
+            f"Sprzedaż z VAT w {rok} r. do {rok}-{do_miesiaca:02d} wynosi {obrot} zł, powyżej "
+            f"{_OPIS_LIMITU_VAT[klucz]} na {rok} r. (art. 99 ust. 5 ustawy o VAT), więc JPK_V7K za ten kwartał "
+            "nie zostaje wygenerowany. Rozlicz okresy miesięcznie (JPK_V7M).",
+            kod="jpk.v7k_sprzedaz_roku_powyzej_limitu",
+        )
+
+
 def obrot_roku_poprzedniego_pewny(
     conn: sqlite3.Connection, *, rok: int, od_dzialalnosci: date | None = None
 ) -> Decimal:
@@ -368,28 +389,47 @@ def obrot_roku_poprzedniego_pewny(
     Zero przyjmuje się tylko wtedy, gdy program prowadził ewidencję za `rok - 1` (wiersz w rejestrze
     sprzedaży albo w raporcie kasy). Działalność rozpoczęta przed `rok` bez ewidencji daje pusty rejestr,
     który nie odróżnia zerowej sprzedaży od brakujących danych, więc program nie zgaduje. Działalność
-    rozpoczęta w roku `rok` zero za `rok - 1` zna naturalnie. Start bierze się z konfiguracji albo z profilu."""
+    rozpoczęta w roku `rok` zero za `rok - 1` zna naturalnie. Start bierze się z konfiguracji albo z profilu.
+
+    Zero potwierdzone przez podatnika (`zerowa_sprzedaz_vat`) też wystarcza, ale tylko przy braku jakiegokolwiek wpisu
+    sprzedaży za `rok - 1`: gdy wpis się pojawi, liczy się ewidencja, a potwierdzenie przestaje działać."""
     obrot = obrot_sprzedazy_vat_roku(conn, rok - 1)
     if obrot != 0:
         return obrot
     start = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     if start >= date(rok, 1, 1):
         return obrot
-    wzor = f"{rok - 1:04d}-%"
-    ewidencja = conn.execute(
-        "SELECT EXISTS(SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?) "
-        "OR EXISTS(SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ?)",
-        (wzor, wzor),
-    ).fetchone()[0]
-    if not ewidencja:
-        raise PodatkiError(
-            f"Działalność zaczęła się przed {rok} r., a program nie ma ewidencji sprzedaży VAT za "
-            f"{rok - 1} r. Zerowy obrót nie jest tu pewny, więc nie wiadomo, czy limit małego podatnika "
-            f"jest dotrzymany. Wpisz sprzedaż za {rok - 1} r. w rejestrze sprzedaży VAT albo w raportach "
-            "kasy, a potem ponów polecenie.",
-            kod="podatki.maly_podatnik_brak_ewidencji",
-        )
-    return obrot
+    if ewidencja_sprzedazy_roku(conn, rok - 1):
+        return obrot
+    if zerowa_sprzedaz_potwierdzona(conn, rok - 1):
+        return obrot
+    raise PodatkiError(
+        f"Działalność zaczęła się przed {rok} r., a program nie ma ewidencji sprzedaży VAT za "
+        f"{rok - 1} r. Zerowy obrót nie jest tu pewny, więc nie wiadomo, czy limit małego podatnika "
+        f"jest dotrzymany. Wpisz sprzedaż za {rok - 1} r. w rejestrze sprzedaży VAT albo w raportach "
+        f"kasy, albo potwierdź zerową sprzedaż za {rok - 1} r. poleceniem `maly-podatnik zerowa-sprzedaz "
+        "potwierdz`, a potem ponów polecenie.",
+        kod="podatki.maly_podatnik_brak_ewidencji",
+    )
+
+
+def ewidencja_sprzedazy_roku(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy program ma jakikolwiek wpis sprzedaży VAT za `rok`: wiersz rejestru sprzedaży albo raportu kasy. Czysty odczyt."""
+    wzor = f"{rok:04d}-%"
+    return bool(
+        conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?) "
+            "OR EXISTS(SELECT 1 FROM rejestr_vat_raport_kasy WHERE okres LIKE ?)",
+            (wzor, wzor),
+        ).fetchone()[0]
+    )
+
+
+def zerowa_sprzedaz_potwierdzona(conn: sqlite3.Connection, rok: int) -> bool:
+    """Czy podatnik potwierdził, że sprzedaż VAT za `rok` była zerowa (migracja 0427). Czysty odczyt."""
+    return bool(
+        conn.execute("SELECT EXISTS(SELECT 1 FROM zerowa_sprzedaz_vat WHERE rok = ?)", (rok,)).fetchone()[0]
+    )
 
 
 def obrot_sprzedazy_vat_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
@@ -402,11 +442,14 @@ def obrot_sprzedazy_vat_okresow(conn: sqlite3.Connection, *, od: str, do: str) -
     włącznie (RRRR-MM). Sprzedaż z kasy nie ma faktury, więc stoi tylko w `rejestr_vat_raport_kasy`,
     a do wartości sprzedaży wchodzi tak samo (art. 2 pkt 25 ustawy o VAT).
 
+    Faktura do paragonu (typ FP) dokumentuje sprzedaż już ujętą w raporcie kasy, więc jej wiersza nie dolicza się
+    drugi raz (art. 109 ust. 3d ustawy o VAT; tak samo `DaneOkresuJPK._sprzedaz_w_deklaracji`).
+
     Suma w Decimal: kolumny są tekstem, a SQL `SUM` nad tekstem liczyłby na floatach."""
     kolumny = ", ".join(_KOLUMNY_SPRZEDAZY_BRUTTO)
     wiersze = conn.execute(
-        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ?",
-        (od, do),
+        f"SELECT {kolumny} FROM rejestr_vat_sprzedaz WHERE okres BETWEEN ? AND ? AND typ_dokumentu IS NOT ?",
+        (od, do, "FP"),
     ).fetchall()
     wiersze += conn.execute(
         "SELECT brutto FROM rejestr_vat_raport_kasy WHERE okres BETWEEN ? AND ?", (od, do)

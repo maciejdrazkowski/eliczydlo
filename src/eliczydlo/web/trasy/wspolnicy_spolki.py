@@ -9,6 +9,9 @@ udział przychodzi jako napis `L/M`, daty jako napisy, a zaliczki pokazuje to, c
 
 from __future__ import annotations
 
+import re
+from urllib.parse import urlencode
+
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
@@ -17,6 +20,7 @@ from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.web import formaty, operacje
 from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
+from eliczydlo.web.okres_miesiaca import odczyt_lub_odmowa
 
 router = APIRouter()
 EKRAN = Ekran(klucz="wspolnicy_spolki", sciezka="/wspolnicy-spolki")
@@ -43,31 +47,49 @@ def _wybrany(lista: tuple[uslugi_spolka.Wspolnik, ...], wybrany: str) -> uslugi_
     return lista[0]
 
 
+_MIESIAC = re.compile(r"[0-9]{4}-[0-9]{2}")
+
+
+def _odmowa_miesiaca(miesiac: str) -> str:
+    """Zły format miesiąca to komunikat na stronie. Usługa składek bierze rok z czterech pierwszych znaków,
+    więc bez tej kontroli `01-2027` kończyłoby się błędem roku."""
+    return "" if _MIESIAC.fullmatch(miesiac) else f"Miesiąc {miesiac!r} w formacie RRRR-MM, np. 2027-01."
+
+
+def _odswiez_miesiac(miesiac: str) -> str:
+    """Link po wyniku prowadzi na ekran z tym miesiącem, więc zaliczki za niego są widoczne po odświeżeniu."""
+    return f"{EKRAN.sciezka}?{urlencode({'miesiac': miesiac.strip()})}"
+
+
 @router.get(EKRAN.sciezka)
 def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> Response:
+    miesiac_tekst = miesiac.strip()
+    odmowa = _odmowa_miesiaca(miesiac_tekst) if miesiac_tekst else ""
     with otworz(request, EKRAN) as kon:
         lista = polecenia.wspolnicy_spolki(kon.cfg, kon.conn, kontekst=kon.kontekst("strona: wspólnicy spółki"))
         pokazany = _wybrany(lista, wybrany)
         zaliczki = (
             polecenia.zaliczki_wspolnikow(
-                kon.cfg, kon.conn, miesiac.strip(), kontekst=kon.kontekst("strona: zaliczki wspólników")
+                kon.cfg, kon.conn, miesiac_tekst, kontekst=kon.kontekst("strona: zaliczki wspólników")
             )
-            if miesiac.strip()
+            if miesiac_tekst and not odmowa
             else ()
         )
-        skladki = (
-            polecenia.skladki_wspolnika_spolki(
-                kon.cfg,
-                kon.conn,
-                kontekst=kon.kontekst("strona: składki wspólnika"),
-                wspolnik_id=pokazany.id,
-                rok=miesiac.strip()[:4],
+        skladki: tuple[uslugi_spolka.SkladkiWspolnika, ...] = ()
+        if pokazany is not None and miesiac_tekst and not odmowa:
+            wczytane, odmowa = odczyt_lub_odmowa(
+                lambda: polecenia.skladki_wspolnika_spolki(
+                    kon.cfg,
+                    kon.conn,
+                    kontekst=kon.kontekst("strona: składki wspólnika"),
+                    wspolnik_id=pokazany.id,
+                    rok=miesiac_tekst[:4],
+                )
             )
-            if pokazany is not None and miesiac.strip()
-            else ()
-        )
+            skladki = wczytane or ()
         widok = {
-            "miesiac": miesiac.strip(),
+            "miesiac": miesiac_tekst,
+            "odmowa": odmowa,
             "skladki": [
                 {
                     "miesiac": s.miesiac,
@@ -91,12 +113,13 @@ def wspolnicy_spolki(request: Request, miesiac: str = "", wybrany: str = "") -> 
             "poprawka": (
                 {
                     "id": pokazany.id,
+                    "nazwa": pokazany.nazwa,
                     "udzial": _udzial(pokazany),
                     "forma": pokazany.forma_opodatkowania,
                     "od": "" if pokazany.obowiazuje_od is None else pokazany.obowiazuje_od.isoformat(),
                 }
                 if pokazany is not None
-                else {"id": 0, "udzial": "", "forma": "", "od": ""}
+                else {"id": 0, "nazwa": "", "udzial": "", "forma": "", "od": ""}
             ),
             "zaliczki": [
                 {
@@ -152,6 +175,8 @@ def dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -186,6 +211,8 @@ def popraw(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -214,6 +241,8 @@ def zakoncz(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -240,6 +269,8 @@ def usun(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -277,6 +308,8 @@ def skladki_zapisz(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -301,7 +334,9 @@ def policz(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         tytul="Wspólnicy spółki cywilnej",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_miesiac(miesiac),
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-wspolnicy-policz",
     )
 
 
@@ -323,5 +358,7 @@ def cofnij(request: Request, token_operacji: str = Form(""), miesiac: str = Form
         tytul="Wspólnicy spółki cywilnej",
         token=token_operacji,
         wykonaj=wykonaj,
-        odswiez=EKRAN.sciezka,
+        odswiez=_odswiez_miesiac(miesiac),
+        odmowa_zwalnia_token=True,
+        odnow_token="tok-wynik-wspolnicy-cofnij",
     )

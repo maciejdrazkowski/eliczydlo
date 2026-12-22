@@ -30,6 +30,7 @@ from decimal import Decimal
 
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
@@ -39,6 +40,7 @@ from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
 from tests.conftest import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
+from tests.test_jpk_st import _dopisz_odpisy, _przyjmij_laptop
 from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -68,6 +70,20 @@ def _nadwyzka_zero(baza_ksiegowa, ustawienia, okresy=MIESIACE_2026) -> None:
     usługę jako zero, a nie domyślne zero. Bez wpisu odczyt P_39 odmawia (`jpk.brak_nadwyzki_otwarcia`)."""
     for okres in okresy:
         uslugi_jpk.ustaw_nadwyzke_otwarcia(baza_ksiegowa, okres, "0", kontekst=_kontekst(ustawienia))
+
+
+@pytest.fixture(autouse=True)
+def kurs_limitu_vat_2026(request):
+    """Limit VAT roku 2026 wymaga potwierdzonego kursu (art. 2 pkt 25 ustawy o VAT): 2 000 000 euro × 4,2000 = 8 400 000 zł.
+    Bez kursu generacja JPK_V7K z obrotem roku odmawia, więc testy z bazą przez fixture `baza_ksiegowa` mają kurs."""
+    if "baza_ksiegowa" not in request.fixturenames:
+        return
+    conn = request.getfixturevalue("baza_ksiegowa")
+    conn.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    conn.commit()
 
 
 @pytest.fixture
@@ -214,6 +230,24 @@ def test_uzgodnienie_to_raport_adaptera(klient, konto, zegar, ustawienia, baza_k
     assert html.escape(pierwsza_linia.strip()) in odp.text
 
 
+def test_uzgodnienie_z_odmowa_zbierz_pokazuje_tresc_zamiast_500(klient, konto, zegar, ustawienia, monkeypatch):
+    """Import usług bez wybranego prawa do odliczenia: `uzgodnij_kpir_jpk` odmawia (`NieprawidloweDaneError`).
+    Strona ma pokazać treść odmowy w komunikacie, a nie odpowiedzieć 500. Przed poprawką wyjątek przechodził do serwera."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+
+    zaloguj(klient, zegar)
+
+    def odmowa(*_a, **_k):
+        raise NieprawidloweDaneError(
+            "Import usługi bez wybranego prawa do odliczenia: wybierz prawo do odliczenia.", kod="test.bez_prawa"
+        )
+
+    monkeypatch.setattr(polecenia, "uzgodnij_kpir_jpk", odmowa)
+    odp = klient.get(f"/vat-jpk?okres={OKRES}&uzgodnij=1")
+    assert odp.status_code == 200
+    assert "wybierz prawo do odliczenia" in odp.text
+
+
 @pytest.mark.parametrize("zly", ["2026-13", "2026", "wrzesien", "2026-9", "1999-01"])
 def test_zly_okres_to_400(klient, konto, zegar, ustawienia, baza_ksiegowa, zly):
     csrf = zaloguj(klient, zegar)
@@ -268,6 +302,23 @@ def test_v7k_z_strony_to_bajty_adaptera(klient, konto, zegar, ustawienia, baza_k
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM jpk_v7k_deklaracja") == przed + 1
 
 
+def test_v7m_bez_pliku_na_dysku_to_odmowa_na_ekranie_a_nie_500(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
+):
+    """Wiersz `jpk_v7m_deklaracja` wskazuje plik, którego nie ma: ekran okresu ma się otworzyć i pokazać odmowę
+    z instrukcją ponownej generacji. Wcześniej `OSError` z odczytu pliku nie był odmową domenową i kończył się 500."""
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES)).status_code == 200
+    sciezka = baza_ksiegowa.execute(
+        "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (OKRES,)
+    ).fetchone()[0]
+    Path(sciezka).unlink()
+    odp = klient.get(f"/vat-jpk?okres={OKRES}")
+    assert odp.status_code == 200, odp.text[:300]
+    assert "nie jest na dysku" in odp.text
+    assert f"Wygeneruj JPK_V7M za {OKRES} ponownie" in odp.text
+
+
 @pytest.mark.parametrize(("od", "widac"), [(date(2026, 1, 1), True), (date(2025, 1, 1), False)])
 def test_strona_v7k_ostrzega_o_12_miesiacach_od_rejestracji(
     klient, konto, zegar, ustawienia, baza_ksiegowa, od, widac
@@ -292,8 +343,8 @@ def test_strona_v7k_ostrzega_o_12_miesiacach_od_rejestracji(
 
 
 def test_strona_v7k_pokazuje_wykluczenia_z_art_99_dla_kwartalnika(klient, konto, zegar, ustawienia, baza_ksiegowa):
-    """Wyłączeń z metody kwartalnej program nie sprawdzi (dostawy z załącznika 15,
-    importy art. 33a): ekran podatnika kwartalnego ma to powiedzieć, jak okno."""
+    """Wyłączeń z metody kwartalnej program nie sprawdzi (dostawy towarów z załącznika 15 powyżej 50 000 zł
+    w miesiącu, naruszenie art. 19a Prawa przedsiębiorców): ekran podatnika kwartalnego ma to powiedzieć, jak okno."""
     zaloguj(klient, zegar)
     podatki_profil.zapisz(
         baza_ksiegowa,
@@ -307,7 +358,7 @@ def test_strona_v7k_pokazuje_wykluczenia_z_art_99_dla_kwartalnika(klient, konto,
     )
     strona = klient.get(f"/vat-jpk?okres={OKRES}")
     assert strona.status_code == 200
-    assert "Metody kwartalnej NIE wolno stosować" in strona.text
+    assert "NIE sprawdza dostaw towarów z załącznika nr 15" in strona.text
 
 
 def test_strona_v7k_pokazuje_przed_wysylka_kwoty_kwartalu(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -524,6 +575,44 @@ def test_wysylka_v7k_czynnego_to_wiersz_w_kolejce(klient, konto, zegar, ustawien
     )
     assert inny.status_code == 409
     assert len(_zadania(baza_ksiegowa)) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_kwartalna_nie_dostaje_formularza_wysylki_v7k_z_danymi_osoby(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, forma_prawna
+):
+    """Spółka czynna w metodzie kwartalnej dostaje zdanie o podpisie zamiast formularza z danymi autoryzującymi
+    osoby fizycznej, jak przy V7M. Formularz dopytania i wysyłki nie stoją na stronie. Profil z `firma_czynna`
+    zmienia się na kwartalny przez zapis o tej samej dacie (UPDATE, nie drugi wiersz)."""
+    csrf = zaloguj(klient, zegar)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    kartoteka = klient.post(
+        "/vat-jpk/spolka/ustal",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "obowiazuje_od": "2026-01-01",
+            "status_vat": "czynny",
+            "podstawa": "VAT-R przyjęty 20.02.2027",
+        },
+    )
+    assert kartoteka.status_code == 200, kartoteka.text[:300]
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert 'action="/vat-jpk/wyslij-v7k"' not in strona.text
+    assert 'action="/vat-jpk/dopytaj-status"' not in strona.text
+    assert 'id="wysylka-v7k-bez-danych-autoryzujacych"' in strona.text
 
 
 def test_wysylka_v7k_nie_dotyczy_firmy_niebedacej_czynnym_podatnikiem(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_niezarejestrowana):
@@ -1353,6 +1442,7 @@ def test_odmowa_z_innego_miesiaca_kwartalu_nie_blokuje_pliku_bez_deklaracji(
                 miesiac=SimpleNamespace(odmowy_pozycji=()),
                 kwartal_dane=SimpleNamespace(odmowy_pozycji=(odmowa_sierpnia,)),
             ),
+            ostrzezenie_po_deklaracji="",
         ),
     )
     podatki_profil.zapisz(
@@ -1395,9 +1485,7 @@ def test_dopytanie_statusu_v7m_zleca_zadanie_z_okresem_i_bramka_z_jpk(
     assert odp.status_code == 200, odp.text[:300]
     (wiersz,) = _zadania(baza_ksiegowa)
     assert wiersz[0] == "jpk_dopytaj_status"
-    parametry = json.loads(wiersz[1])
-    assert parametry["okres"] == OKRES
-    assert parametry["srodowisko"] == srodowisko_wysylki_jpk(ustawienia.cfg)
+    assert json.loads(wiersz[1]) == {"okres": OKRES, "srodowisko": srodowisko_wysylki_jpk(ustawienia.cfg)}
 
 
 @pokrywa_mutacje("dopytaj_status_jpk")
@@ -1547,3 +1635,84 @@ def test_nadwyzka_otwarcia_ze_strony_zapisuje_wiersz_i_dziennik_a_zla_kwota_odma
     assert odmowa.status_code == 409, odmowa.text
     assert baza_ksiegowa.execute("SELECT okres, kwota FROM jpk_nadwyzka_otwarcia").fetchall() == [(OKRES, "1234.50")]
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_nadwyzka_otwarcia_ustawiona'") == przed + 1
+
+
+@pokrywa_mutacje("generuj_jpk_st")
+def test_st_luka_w_zamknietym_miesiacu_pokazuje_ostrzezenie_i_sciezke_zamiast_pobrania(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Laptop przyjęty 20.07.2026 (pierwsza rata planu za sierpień), remanent 2026 i zamknięty sierpień: odpisu za sierpień nie da się już
+    zaksięgować, więc plik powstaje bez niego. Strona nie oddaje go pobraniem, tylko pokazuje ostrzeżenie z
+    miesiącem i ścieżkę zapisu. Odpisy wrzesień–grudzień są zaksięgowane: 4 x 150,00 zł = 600,00 zł. Przed poprawką
+    strona oddawała ten plik jako załącznik, a ostrzeżenie z wyniku nie trafiało na ekran."""
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=ROK, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    srodek_id = _przyjmij_laptop(baza_ksiegowa)
+    _dopisz_odpisy(baza_ksiegowa, srodek_id, {f"2026-{m:02d}": "150.00" for m in range(9, 13)})
+    baza_ksiegowa.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-08')")
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/vat-jpk/generuj-st", data=_dane(csrf, rok=str(ROK)))
+
+    assert odp.status_code == 200
+    assert "Content-Disposition" not in odp.headers
+    assert "nie da się już zaksięgować" in odp.text
+    assert "2026-08" in odp.text
+    sciezka = ustawienia.cfg.sciezka("biezace") / str(ROK) / "jpk" / f"JPK_ST_{ROK}.xml"
+    assert str(sciezka) in odp.text
+    assert "rodzaj=JPK_ST" not in odp.text
+    assert sciezka.is_file()
+
+
+def test_ostrzezenie_po_deklaracji_pokazuje_strone_ze_sciezka_zamiast_pobrania(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Plik za październik został zapisany, a deklaracja za grudzień wymaga korekty (ostrzeżenie po deklaracji).
+    Strona pokazuje ścieżkę zapisu, ostrzeżenie i link do pliku, zamiast oddawać plik jako załącznik. Przed poprawką
+    ostrzeżenie z wyniku nie trafiało na stronę w ogóle (tylko do CLI i okna), a plik szedł pobraniem."""
+    from types import SimpleNamespace
+
+    from eliczydlo.jpk.dane import DaneKwartaluV7K
+    from eliczydlo.klienci import polecenia as polecenia_klienta
+
+    katalog = ustawienia.cfg.sciezka("biezace")
+    katalog.mkdir(parents=True, exist_ok=True)
+    plik = katalog / "JPK_V7K_2026-10_test.xml"
+    plik.write_bytes(b"<JPK_V7K/>")
+    uwaga = "UWAGA: deklaracja kwartalna za 2026-12 została już złożona z innymi kwotami."
+    monkeypatch.setattr(
+        polecenia_klienta,
+        "generuj_jpk_v7k",
+        lambda *_a, **_k: SimpleNamespace(
+            sciezka_xml=plik,
+            dane=DaneKwartaluV7K(
+                okres="2026-10",
+                kwartal=4,
+                z_deklaracja=False,
+                miesiac=SimpleNamespace(odmowy_pozycji=()),
+                kwartal_dane=SimpleNamespace(odmowy_pozycji=()),
+            ),
+            ostrzezenie=uwaga,
+            ostrzezenie_po_deklaracji=uwaga,
+        ),
+    )
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/vat-jpk/generuj-v7k", data=_dane(csrf, okres="2026-10"))
+
+    assert odp.status_code == 200
+    assert "Content-Disposition" not in odp.headers
+    assert uwaga in odp.text
+    assert str(plik) in odp.text
+    assert 'href="/vat-jpk/pobierz?okres=2026-10&amp;rodzaj=JPK_V7K"' in odp.text

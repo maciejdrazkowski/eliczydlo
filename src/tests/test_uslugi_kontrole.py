@@ -372,16 +372,54 @@ def test_rozrachunki_po_terminie_pomija_zamkniete_i_w_cczesci_liczy_reszte(
     ksiegi_rozrachunki.rozlicz(
         conn_ksiegi, rozrachunek_id=rid, zapis_id=int(zapis_wplaty["id"])
     )
+    # Rozrachunek zapłacony w całości, z tym samym dawnym terminem: bez `tylko_otwarte` wszedłby do pozycji.
+    # Ręcznie: 300,00 zł zapłacone 300,00 zł, zostaje 0,00 zł, a 10.01.2026 to 151 dni przed 10.06.2026.
+    rid_zamkniety = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(
+            conn_ksiegi, strona="Ma", kwota="300.00", data=date(2026, 1, 5)
+        ),
+        termin=date(2026, 1, 10),
+    )
+    dekret_zamkniety = dziennik.zaksieguj(
+        conn_ksiegi,
+        data_operacji=date(2026, 2, 1),
+        data_zaksiegowania=date(2026, 2, 1),
+        opis="Pełna wpłata",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal("300.00")),
+            PozycjaDekretu("130", "Ma", Decimal("300.00")),
+        ],
+    )
+    zapis_pelnej = conn_ksiegi.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (dekret_zamkniety, konto),
+    ).fetchone()
+    ksiegi_rozrachunki.rozlicz(
+        conn_ksiegi, rozrachunek_id=rid_zamkniety, zapis_id=int(zapis_pelnej["id"])
+    )
 
     wynik = kontrole.rozrachunki_po_terminie(conn_ksiegi, date(2026, 6, 10))
     assert len(wynik) == 1
     assert wynik[0].pozostalo == Decimal("100.00")
 
 
-def test_rozrachunki_po_terminie_puste_w_torze_kpir(conn: sqlite3.Connection):
-    """Tor KPiR nie ma rozrachunków, więc pusta lista jest PRAWDZĄ (brak
-    danych o terminie płatności), a program nie wymyśla 90 dni."""
-    assert kontrole.rozrachunki_po_terminie(conn, date(2026, 6, 10)) == []
+def test_rozrachunki_po_terminie_puste_w_torze_kpir(cfg_jdg: Konfiguracja, conn_ksiegi: sqlite3.Connection):
+    """Tor KPiR nie ma rozrachunków: JDG nie dostaje pozycji o długach, choć baza ksiąg ma przeterminowany
+    rozrachunek (ten sam, który daje pozycję spółce). Program nie wymyśla 90 dni z toru KPiR.
+    Bez strażnika toru pozycja by się pojawiła, bo dane są."""
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(conn_ksiegi, strona="Ma", data=date(2026, 1, 5)),
+        termin=date(2026, 1, 10),
+    )
+    assert [r.id for r in kontrole.rozrachunki_po_terminie(conn_ksiegi, date(2026, 6, 10))] == [rid]
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn_ksiegi, dzisiaj=date(2026, 6, 10))
+    # Ulga CIT (dluznik-90) i korekta VAT z tego samego rozrachunku (vat-dluznik-90) to dwie pozycje; obie odcina tor.
+    assert not any(
+        i.startswith(("kontrola:dluznik-90:", "kontrola:vat-dluznik-90:")) for i in _identyfikatory(wynik)
+    )
 
 
 # --- kontrola 14: próg skali --------------------------------------------------
@@ -463,6 +501,24 @@ def test_prog_skali_liczy_z_kpir_i_znajduje_miesiac_przekroczenia(
     assert prog.pozostalo == Decimal("0.00")
 
 
+def test_prog_skali_start_sprzed_kartoteki_przeglada_tylko_rok_docelowy(
+    conn_skala: sqlite3.Connection,
+):
+    """Działalność od 2019 r., kartoteka od 1.01.2026 (`conn_skala`). Dochód 2026: 115 000 zł do
+    czerwca, a po lipcu 115 000 + 15 000 = 130 000 zł, więc przekroczenie w 07.2026. Przegląd od 03.2019
+    wchodził w miesiące bez kartoteki (`brak_profilu`) i zamiast pozycji rzucał błąd."""
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="115000.00")
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-07", kwota="15000.00")
+
+    prog = kontrole.prog_skali(
+        conn_skala, dzisiaj=date(2026, 7, 20), miesiac_startowy="2019-03"
+    )
+
+    assert prog is not None
+    assert prog.miesiac_przekroczenia == "2026-07"
+    assert prog.dochod_po_stracie_narastajaco == Decimal("130000.00")
+
+
 def test_prog_skali_przy_kwartalnych_zaliczkach_bierze_date_startu(conn_skala: sqlite3.Connection):
     """Kwartalne zaliczki wymagają roku rozpoczęcia działalności. Kontrola dostaje datę z configu
     (`od_dzialalnosci`), więc nie odmawia. Dochód 130 000 zł narastająco, przekroczenie w lipcu, jak wyżej."""
@@ -481,6 +537,31 @@ def test_prog_skali_przy_kwartalnych_zaliczkach_bierze_date_startu(conn_skala: s
     assert prog is not None
     assert prog.miesiac_przekroczenia == "2026-07"
     assert prog.dochod_po_stracie_narastajaco == Decimal("130000.00")
+
+
+def test_prog_skali_liczy_od_podstawy_po_odliczeniu_straty(conn_skala: sqlite3.Connection):
+    """Dochód 2026 przed stratą: 130 000 zł. Strata z 2024 r. 100 000 zł, odliczona w 2026 r. 50 000 zł (50 % straty,
+    art. 9 ust. 3 pkt 1 ustawy o PIT). Ręcznie: podstawa 130 000 − 50 000 = 80 000 zł, czyli 40 000 zł poniżej progu
+    120 000 zł, więc przekroczenia nie ma. Bez odliczenia próg przekroczyłby się w czerwcu, bo 130 000 zł > 120 000 zł."""
+    _dodaj_wpis_dzialalnosci(conn_skala, miesiac="2026-06", kwota="130000.00")
+    strata_id = podatki_straty.wstaw_strate(
+        conn_skala,
+        rok_powstania=2024,
+        kwota=Decimal("100000.00"),
+        pochodzenie="reczne",
+        odliczono_przed_programem=Decimal("0.00"),
+        uwagi=None,
+    )
+    podatki_straty.wstaw_odliczenie(
+        conn_skala, strata_id=strata_id, rok=2026, kwota=Decimal("50000.00"), jednorazowe=False
+    )
+
+    prog = kontrole.prog_skali(conn_skala, dzisiaj=date(2026, 12, 20), miesiac_startowy="2026-01")
+
+    assert prog is not None
+    assert prog.dochod_po_stracie_narastajaco == Decimal("80000.00")
+    assert prog.pozostalo == Decimal("40000.00")
+    assert prog.miesiac_przekroczenia is None
 
 
 def test_prog_skali_nie_przekrojony_nie_zna_miesiaca(conn_skala: sqlite3.Connection):
@@ -586,6 +667,7 @@ def test_profil_cit_brak_daje_powod(conn: sqlite3.Connection):
 
 
 def test_profil_cit_pokrywajacy_rok_daje_prawde(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     podatki_cit.ustal_profil(
         conn,
         obowiazuje_od=date(2027, 1, 1),
@@ -604,6 +686,7 @@ def test_profil_cit_wygasajacy_w_pol_roku_daje_brak_pokrycia(conn: sqlite3.Conne
     """Kartoteka zamknięta w połowie roku (obowiazuje_do ustawione) i bez
     następcy — stan osiągalny ręcznie, więc kontrola go rozpoznaje i
     raportuje PIERWSZY miesiąc bez pokrycia."""
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     podatki_cit.ustal_profil(
         conn,
         obowiazuje_od=date(2027, 1, 1),
@@ -624,6 +707,116 @@ def test_profil_cit_wygasajacy_w_pol_roku_daje_brak_pokrycia(conn: sqlite3.Conne
 
 
 # --- przełożenie na pozycje skrzynki -----------------------------------------
+
+
+def test_status_malego_z_roku_poprzedniego_nie_pokrywa_roku_nastepnego(conn: sqlite3.Connection):
+    """Kartoteka od 2026-01-01 ze statusem małego podatnika jest kompletna, ale status nie jest
+    potwierdzony na 2027: program nie wie, czy spółka nadal mieści się w progu. Kontrola pokazuje
+    pierwszy dzień roku, w którym status z poprzedniego roku przestaje wystarczać."""
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
+
+    assert pokrywa is False
+    assert powod == "status „mały podatnik” z kartoteki od 2026-01-01 nie jest potwierdzony na rok 2027"
+
+
+def test_status_potwierdzony_nowa_kartoteka_na_rok_pokrywa_rok(conn: sqlite3.Connection):
+    """Ten sam status, ale zapisany od 2027-01-01: kartoteka z 2026 zamyka się dzień wcześniej,
+    a nowa potwierdza status na 2027, więc rok jest pokryty."""
+    ksiegi_model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_pozostaly_nie_wymaga_potwierdzenia_na_rok(conn: sqlite3.Connection):
+    """Status poza 9% (pozostały) nie zależy od roku, więc kartoteka z 2026 pokrywa 2027."""
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="społka poza progiem",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_status_pierwszego_roku_obrotowego_pokrywa_caly_rok_2027(conn: sqlite3.Connection):
+    """Pierwszy rok spółki to okres 1.09.2026–31.12.2027, a rok podatkowy to okres obrotowy, nie rok kalendarzowy.
+    Kartoteka od 1.09.2026 ze statusem małego podatnika potwierdza status na cały ten okres, więc 2027 jest pokryty."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 9, 1), data_do=date(2027, 12, 31))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 9, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_status_okresu_od_1_lipca_2026_nie_pokrywa_lipca_2027(conn: sqlite3.Connection):
+    """Okres 1.07.2026–30.06.2027 potwierdza status tylko do końca tego okresu. Od 1.07.2027 nowy rok podatkowy
+    potrzebuje własnej kartoteki, więc rok 2027 nie jest pokryty."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
+
+    assert pokrywa is False
+    assert powod == "status „mały podatnik” z kartoteki od 2026-07-01 nie jest potwierdzony na rok 2027"
+
+
+def test_status_okresu_od_1_lipca_2026_pokrywa_rok_gdy_kolejny_okres_ma_kartoteke(conn: sqlite3.Connection):
+    """Nowy okres od 1.07.2027 z własną kartoteką ze statusem małego podatnika potwierdza status na 2027.
+    Pierwsza połowa roku należy do poprzedniego okresu, druga do nowego."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    ksiegi_model.otworz_okres(conn, nazwa="2027/2028", data_od=date(2027, 7, 1), data_do=date(2028, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
 
 
 def _identyfikatory(wynik: skrzynka.Skrzynka) -> set[str]:
@@ -878,7 +1071,6 @@ def test_ulga_90_dni_tylko_dla_toru_ksieg(
     cfg_spolka: Konfiguracja,
     conn_ksiegi: sqlite3.Connection,
     cfg_jdg: Konfiguracja,
-    conn: sqlite3.Connection,
 ):
     rid = ksiegi_rozrachunki.otworz_rozrachunek(
         conn_ksiegi,
@@ -904,8 +1096,9 @@ def test_ulga_90_dni_tylko_dla_toru_ksieg(
     # Granica: decyzja i wyjątki po stronie człowieka, program nie każe.
     assert "po stronie właściciela" in d.zdanie
 
-    # Ten sam tor KPiR: pozycji nie ma (brak danych o terminie płatności).
-    wynik_kpir = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=date(2026, 6, 10))
+    # Ta sama baza ksiąg z przeterminowanym rozrachunkiem, ale JDG (tor KPiR): pozycji nie ma. Strażnik toru
+    # odcina ją przed danymi, a dla spółki ten sam rozrachunek daje pozycję (asercja wyżej).
+    wynik_kpir = skrzynka.skrzynka_pracy(cfg_jdg, conn_ksiegi, dzisiaj=date(2026, 6, 10))
     assert not any(
         i.startswith("kontrola:dluznik-90:") for i in _identyfikatory(wynik_kpir)
     )
@@ -1233,12 +1426,20 @@ def test_forma_opodatkowania_pierwszy_przychod_w_styczniu_daje_luty(
 
 
 def test_forma_opodatkowania_nie_dotyczy_toru_ksieg(
-    cfg_spolka: Konfiguracja, conn: sqlite3.Connection
+    cfg_spolka: Konfiguracja, cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):
     """Spółka nie ma pozycji o formie opodatkowania: jej decyzją na rok
-    następny jest kartoteka CIT, nie oświadczenie z art. 9a ustawy o PIT."""
-    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=GRUDZIEN_2026)
+    następny jest kartoteka CIT, nie oświadczenie z art. 9a ustawy o PIT.
 
+    Te same dane KPiR (przychód w listopadzie) daje JDG pozycję, więc brak pozycji dla spółki
+    to skutek strażnika toru, a nie pustej bazy."""
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-11", kwota="5000.00")
+
+    wynik_jdg = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+    assert "kontrola:forma-opodatkowania:2026" in _identyfikatory(wynik_jdg)
+
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=GRUDZIEN_2026)
     assert not any(
         i.startswith("kontrola:forma-opodatkowania:") for i in _identyfikatory(wynik)
     )
@@ -1352,16 +1553,33 @@ def test_profil_cit_nie_dotyczy_toru_kpir(
 
 
 def test_kontrole_nie_mutuja_bazy(
-    cfg_jdg: Konfiguracja, conn: sqlite3.Connection, conn_ksiegi: sqlite3.Connection
+    cfg_jdg: Konfiguracja,
+    cfg_spolka: Konfiguracja,
+    conn: sqlite3.Connection,
+    conn_ksiegi: sqlite3.Connection,
 ):
-    """Kontrolki są czystym odczytem: ani jednej zmiany w `total_changes`
-    bazy po pełnym wyliczeniu skrzynki, dwukrotnie, na obu torach
-    (kontrakt `skrzynka_pracy`: NIC nie mutuje)."""
-    for polaczenie in (conn, conn_ksiegi):
+    """Kontrolki są czystym odczytem: ani jednej zmiany w `total_changes` bazy po wyliczeniu skrzynki,
+    dwukrotnie, na obu torach (kontrakt `skrzynka_pracy`: NIC nie mutuje). Każdy tor dostaje dane, na których
+    kontrolka coś liczy (JDG: przychód KPiR, spółka: przeterminowany rozrachunek), a awaria źródła trafia do
+    `bledy_zrodel`, więc test widzi ją, zamiast ją połknąć."""
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-11", kwota="5000.00")
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(conn_ksiegi, strona="Ma", data=date(2026, 1, 5)),
+        termin=date(2026, 1, 10),
+    )
+
+    for cfg, polaczenie, pozycja in (
+        (cfg_jdg, conn, "kontrola:forma-opodatkowania:2026"),
+        (cfg_spolka, conn_ksiegi, f"kontrola:dluznik-90:{rid}"),
+    ):
         przed = polaczenie.total_changes
-        skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=GRUDZIEN_2026)
-        skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=LIPIEC_2026)
+        for dzisiaj in (GRUDZIEN_2026, LIPIEC_2026):
+            wynik = skrzynka.skrzynka_pracy(cfg, polaczenie, dzisiaj=dzisiaj)
+            assert wynik.bledy_zrodel == ()
         assert polaczenie.total_changes == przed
+        assert pozycja in _identyfikatory(skrzynka.skrzynka_pracy(cfg, polaczenie, dzisiaj=GRUDZIEN_2026))
 
 
 def _baza_bez_profilu(tmp_path: Path) -> sqlite3.Connection:
@@ -1428,3 +1646,141 @@ def test_skrzynka_bez_profilu_termin_formy_bez_nazwy_formy(
     assert pozycja.termin == date(2026, 12, 21)
     assert "Obecna forma" not in pozycja.zdanie
     polaczenie.close()
+
+
+# --- rok podatkowy dla dni bez okresu w kartotece CIT na rok następny ---------
+
+
+def test_rok_podatkowy_bez_okresow_to_rok_kalendarzowy(conn: sqlite3.Connection):
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 6, 15)) == (
+        date(2027, 1, 1),
+        date(2027, 12, 31),
+    )
+
+
+def test_rok_podatkowy_po_okresie_2026_to_kolejny_rok_kalendarzowy(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 3, 1)) == (
+        date(2027, 1, 1),
+        date(2027, 12, 31),
+    )
+
+
+def test_rok_podatkowy_po_okresie_od_lipca_to_dwanascie_miesiecy_od_lipca(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 6, 30)) == (
+        date(2026, 7, 1),
+        date(2027, 6, 30),
+    )
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 7, 1)) == (
+        date(2027, 7, 1),
+        date(2028, 6, 30),
+    )
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2028, 6, 30)) == (
+        date(2027, 7, 1),
+        date(2028, 6, 30),
+    )
+
+
+def test_rok_podatkowy_w_okresie_dluzszym_niz_dwanascie_miesiecy_to_caly_okres(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 9, 1), data_do=date(2027, 12, 31))
+
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 6, 1)) == (
+        date(2026, 9, 1),
+        date(2027, 12, 31),
+    )
+
+
+def test_rok_podatkowy_przed_pierwszym_okresem_nie_istnieje(conn: sqlite3.Connection):
+    ksiegi_model.otworz_okres(conn, nazwa="2027/2028", data_od=date(2027, 7, 1), data_do=date(2028, 6, 30))
+
+    assert podatki_cit.rok_podatkowy_dla_dnia(conn, date(2027, 1, 15)) is None
+
+
+def test_profil_cit_bez_okresow_kartoteka_od_1_stycznia_pokrywa_rok(conn: sqlite3.Connection):
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_profil_cit_okres_2026_kartoteka_od_1_stycznia_2027_zamyka_pozycje(conn: sqlite3.Connection):
+    """Okres 2026 otwarty, kartoteka od 1.01.2027: rok 2027 nie ma okresu, więc przewidywany rok zaczyna się
+    1.01.2027 i kartoteka go potwierdza."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_profil_cit_okres_1_lipca_kartoteka_od_1_lipca_2027_potwierdza_nastepny_rok(conn: sqlite3.Connection):
+    """Okres 1.07.2026–30.06.2027 bez otwartego następnego okresu: 1.07.2027 zaczyna przewidywany rok, a kartoteka
+    od tego dnia go potwierdza. Pierwsza połowa 2027 należy do okresu 2026/2027, z kartoteką od 1.07.2026."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2026, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2025 wg sprawozdania",
+    )
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 7, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
+
+
+def test_profil_cit_okres_1_lipca_kartoteka_od_1_stycznia_2027_nie_potwierdza_lipca(conn: sqlite3.Connection):
+    """Kartoteka od 1.01.2027 potwierdza tylko okres 2026/2027, w którym leży. Od 1.07.2027 przewidywany rok
+    potrzebuje kartoteki z tego dnia."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    pokrywa, powod = kontrole.profil_cit_pokrywa_rok(conn, rok=2027)
+
+    assert pokrywa is False
+    assert powod == "status „mały podatnik” z kartoteki od 2027-01-01 nie jest potwierdzony na rok 2027"
+
+
+def test_profil_cit_naprawa_podaje_poczatek_roku_podatkowego_z_brakiem(
+    cfg_spolka: Konfiguracja, conn: sqlite3.Connection
+):
+    """Ten sam przypadek co wyżej przez skrzynkę: pierwszy brakujący dzień to 1.07.2027, więc polecenie
+    zdjęcia pozycji ma `--od 2027-07-01`, a nie 1 stycznia (kartoteka od 1.01.2027 tu nie wystarcza)."""
+    ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=date(2026, 7, 1), data_do=date(2027, 6, 30))
+    podatki_cit.ustal_profil(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód 2026 wg sprawozdania",
+    )
+
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=GRUDZIEN_2026)
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == "kontrola:profil-cit:2027")
+
+    assert pozycja.naprawa.startswith("python -m eliczydlo cit profil ustal --od 2027-07-01 ")

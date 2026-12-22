@@ -115,6 +115,27 @@ PARAMETRY_FAKTURY = {
 }
 
 
+def test_zadekretuj_zakup_zaliczkowy_zlecenie_bez_konta_kosztu(conn):
+    """Faktura ZAL nie ma konta kosztu, więc zlecenie z samym kontem zaliczek przechodzi. Lista zaliczek
+    do rozliczenia wraca jako krotka, tak jak wchodzi do adaptera.
+
+    Dane fikcyjne: faktura 3, zaliczki id 7 i 9, konto zaliczek 221. Przed poprawką zlecenie odmawia
+    brakiem pola `konto_kosztu`."""
+    parametry = {
+        "faktura_zakupu_id": 3,
+        "termin": "2027-01-15",
+        "odliczenie": "pelne",
+        "srodek_trwaly": False,
+        "konto_zaliczek": "221",
+        "zaliczki": [7, 9],
+    }
+    zadanie = kolejka.zlec(conn, TOKEN, "faktura_zakup_zadekretuj", parametry, kontekst=kontekst_testowy())
+    wynik = kolejka.argumenty("faktura_zakup_zadekretuj", zadanie.parametry)
+    assert "konto_kosztu" not in wynik
+    assert wynik["konto_zaliczek"] == "221"
+    assert tuple(wynik["zaliczki"]) == (7, 9)
+
+
 def test_faktura_wystaw_przyjmuje_napisy_formularza_i_zwraca_je_bez_zmian(conn):
     zadanie = kolejka.zlec(conn, TOKEN, "faktura_wystaw", PARAMETRY_FAKTURY, kontekst=kontekst_testowy())
     assert zadanie.rodzaj == "faktura_wystaw" and zadanie.stan == "oczekuje"
@@ -203,6 +224,17 @@ def test_zakoncz_dwa_razy_to_odmowa(conn):
         kolejka.zakoncz(conn, zadanie.id, blad="drugi raz", kontekst=kontekst_testowy())
     stan = kolejka.stan(conn, TOKEN)
     assert stan is not None and stan.wynik == {"ok": True}
+
+
+def test_swieze_zadanie_w_toku_nie_jest_porzucane(conn):
+    # Ręcznie: limit 600 s. Zadanie wzięte przed chwilą ma wiek bliski 0 s, czyli jest młodsze niż limit. Zapytanie
+    # zwraca wtedy pustą krotkę, a zadanie zostaje w_toku. Bez warunku na rozpoczeto_ts zwróciłoby je.
+    kolejka.zlec(conn, TOKEN, "backup_pliki", {}, kontekst=kontekst_testowy())
+    zadanie = kolejka.pobierz_nastepne(conn, kontekst=kontekst_testowy())
+    assert zadanie is not None
+
+    assert kolejka.porzuc_przeterminowane(conn, limit_sekund=600, kontekst=kontekst_testowy()) == ()
+    assert conn.execute("SELECT stan FROM kolejka_zadan WHERE id = ?", (zadanie.id,)).fetchone() == ("w_toku",)
 
 
 def test_porzucone_wraca_jako_blad_bez_ponawiania(conn):
@@ -433,4 +465,10 @@ def test_worker_wysyla_fakture_email_smtp(cfg, conn, tmp_path, monkeypatch):
         "SELECT operacja FROM dziennik_zdarzen WHERE command_id = ? ORDER BY id",
         (zlecenie.command_id,),
     ).fetchall()
-    assert [w[0] for w in wpisy] == ["kolejka_zlecono", "faktura_email_wyslana", "kolejka_zakonczono"]
+    # Wpis próby jest zatwierdzony przed rozmową SMTP, więc idzie przed wpisem sukcesu.
+    assert [w[0] for w in wpisy] == [
+        "kolejka_zlecono",
+        "faktura_email_wyslana.proba",
+        "faktura_email_wyslana",
+        "kolejka_zakonczono",
+    ]

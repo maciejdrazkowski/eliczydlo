@@ -50,6 +50,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.core.kwoty import formatuj_kwote
 
+from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import obliczenia, rejestr_regul, straty, stawki, wplaty
 from eliczydlo.podatki import profil as podatki_profil
@@ -237,6 +238,59 @@ def _suma_kosztow_miesiaca(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     )
 
 
+def dochod_miesiaca(
+    conn: sqlite3.Connection, miesiac: str, *, odliczenie_spol_miesiac: Decimal
+) -> Decimal:
+    """Dochód ZA `miesiac` w definicji zaliczki: przychód kol. 11 minus koszty do dochodu, minus przyrost
+    składek społecznych ZAPŁACONYCH w tym miesiącu (`odliczenie_spol_miesiac`), plus korekta remanentowa
+    miesiąca (art. 44 ust. 2 ustawy o PIT). Jedyna definicja dochodu miesiąca: silnik zaliczki i oś
+    podatków wołają tę funkcję, nie własną kopię."""
+    przychod = _suma_przychodu_miesiaca(conn, miesiac)
+    koszty = _suma_kosztow_miesiaca(conn, miesiac)
+    return obliczenia.dochod(
+        przychod, koszty, Decimal("0"), Decimal("0"), odliczenie_spol_miesiac
+    ) + kpir_remanent_miesieczny.korekta_remanentowa_miesiaca(conn, miesiac)
+
+
+def dochod_zamknietych_miesiecy(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    zamkniete: tuple[str, ...],
+    data_zakonczenia: date | None,
+) -> Decimal:
+    """Suma `dochod_miesiaca` za `zamkniete` miesiące roku `rok`, liczona jak w `wylicz_narastajaco`.
+
+    Składki zapłacone liczą się narastająco od stycznia i każdy miesiąc bierze ich przyrost, więc
+    suma składek zgadza się z silnikiem. Miesiące otwarte między zamkniętymi nie wchodzą do sumy, ale
+    ich wpłaty są odjęte w swoim miesiącu. Odmowa trybu składek za zamknięty miesiąc przerywa liczenie,
+    tak jak w silniku."""
+    if not zamkniete:
+        return Decimal("0")
+    zamkniete_zbior = frozenset(zamkniete)
+    ostatni = int(max(zamkniete)[5:7])
+    suma = Decimal("0")
+    zaplacone_poprzednio = Decimal("0")
+    for numer in range(1, ostatni + 1):
+        miesiac = f"{rok:04d}-{numer:02d}"
+        if miesiac in zamkniete_zbior:
+            # Tryb składek za zamknięty miesiąc (zakres, brak okresu) odmawia tu jak w silniku; kwota
+            # należna nie wchodzi do dochodu, bo dochód odejmuje składkę zapłaconą.
+            podatki_skladki_spoleczne.odliczenie_miesiaca(
+                conn, miesiac, data_zakonczenia=data_zakonczenia
+            )
+        zaplacone = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
+            conn, rok=rok, do_miesiaca=miesiac, data_zakonczenia=data_zakonczenia
+        )
+        dochod = dochod_miesiaca(
+            conn, miesiac, odliczenie_spol_miesiac=zaplacone - zaplacone_poprzednio
+        )
+        zaplacone_poprzednio = zaplacone
+        if miesiac in zamkniete_zbior:
+            suma += dochod
+    return suma
+
+
 def sumy_wylaczone_ze_skladki(
     conn: sqlite3.Connection, miesiac: str
 ) -> tuple[Decimal, Decimal]:
@@ -283,11 +337,15 @@ def dochod_podstawy_skladki(
     przyrost wpłat zapisanych do jego końca (`odliczenie_zaplacone_do_miesiaca`), więc składka
     nieopłacona nie zmniejsza podstawy. Pkt 4 odejmuje dochody ustalone za miesiące poprzedzające.
     Miesiąc, którego wynik wychodzi ujemny, wnosi do sumy dochodów 0: strata nie jest odejmowana
-    drugi raz, bo już siedzi w sumie narastającej. Przed rozpoczęciem działalności wynik to 0."""
+    drugi raz, bo już siedzi w sumie narastającej. Przed rozpoczęciem działalności wynik to 0.
+
+    Wynik to kwota w groszach: wydruk i DRA pokazują ją z dwoma miejscami po przecinku, a suma
+    kwot z księgi bez kwantyzacji zostawiałaby miejsca dziesiętne zależne od tego, czy składki
+    były wpisane."""
     poczatek = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     start = start_w_roku_docelowym(f"{poczatek.year:04d}-{poczatek.month:02d}", miesiac)
     if start > miesiac:
-        return Decimal("0")
+        return Decimal("0.00")
     narastajaco = Decimal("0")
     suma_dochodow = Decimal("0")
     dochod = Decimal("0")
@@ -302,16 +360,19 @@ def dochod_podstawy_skladki(
         )
         skladki = zaplacone - zaplacone_poprzednio
         zaplacone_poprzednio = zaplacone
+        # Art. 81 ust. 2c pkt 5 ustawy o świadczeniach: do dochodu miesiąca wchodzi przyrost różnicy remanentowej
+        # z art. 24 ust. 2 ustawy o PIT, czyli `korekta_remanentowa_miesiaca`. Sumuje się ona do wartości narastającej
+        # tylko w miesiącach ze spisem (remanent na koniec miesiąca) i od miesiąca remanentu końcowego roku.
         narastajaco += obliczenia.dochod(
             _suma_przychodu_miesiaca(conn, m) - wylaczony_przychod,
             _suma_kosztow_miesiaca(conn, m) - wylaczony_koszt,
             Decimal("0"),
             Decimal("0"),
             skladki,
-        )
+        ) + kpir_remanent_miesieczny.korekta_remanentowa_miesiaca(conn, m)
         dochod = max(Decimal("0"), narastajaco - suma_dochodow)
         suma_dochodow += dochod
-    return dochod
+    return dochod.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def _zmiana_formy_od_stycznia(
@@ -619,6 +680,7 @@ def wylicz_narastajaco(
     *,
     rok: int | None = None,
     od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> WynikMiesiaca:
     """Przelicza narastająco od `miesiac_startowy` (miesiąc rozpoczęcia
     działalności) do `miesiac_docelowy` włącznie i zwraca wynik dla
@@ -658,6 +720,10 @@ def wylicz_narastajaco(
     nie wymagają profilu. Bez niej startem jest dzień najstarszego profilu w bazie
     (`podatki.profil.poczatek_dzialalnosci`). Luka w profilu po rozpoczęciu
     działalności dalej odmawia.
+
+    `data_zakonczenia` to koniec działalności z configu. Miesiąc po nim nie ma kartoteki ani składki zdrowotnej
+    (zero, jak w `sprawdz_okres_nie_po_zakonczeniu`), więc przebieg roczny przechodzi przez grudzień bez odmowy.
+    Zaliczka za taki miesiąc liczy się jak dotąd; składka i odliczenie składek nie.
 
     NAPRAWIONE: rozstrzyganie formy WYŁĄCZNIE na
     `miesiac_docelowy` (akapit wyżej) samo w sobie nie wykrywało, że
@@ -800,7 +866,7 @@ def wylicz_narastajaco(
         # liczy się z kartoteki, żeby jeden przebieg nie mógł mieszać
         # dwóch rozsądków odliczenia.
         tryb_miesiaca = podatki_skladki_spoleczne.odliczenie_miesiaca(
-            conn, miesiac
+            conn, miesiac, data_zakonczenia=data_zakonczenia
         )
         if miesiac == miesiac_docelowy and skladki_spoleczne_miesiac is not None:
             if skladki_spoleczne_miesiac != tryb_miesiaca.odliczenie_pit:
@@ -819,11 +885,14 @@ def wylicz_narastajaco(
         # zaliczka miesiąca odlicza przyrost sumy wpłat zapisanych do jego końca, a nie składkę należną za
         # miesiąc. Składka nieopłacona nie zmniejsza podstawy, a wpłata zmniejsza ją w miesiącu wpłaty.
         odliczenie_spol_narastajaco = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
-            conn, rok=rok_efektywny, do_miesiaca=miesiac
+            conn, rok=rok_efektywny, do_miesiaca=miesiac, data_zakonczenia=data_zakonczenia
         )
         odliczenie_spol_miesiac = odliczenie_spol_narastajaco - odliczenie_spol_poprzednie
-        dochod_miesiac = obliczenia.dochod(
-            przychod, koszty, Decimal("0"), Decimal("0"), odliczenie_spol_miesiac
+        # Art. 44 ust. 2 ustawy o PIT: przyrost różnicy remanentowej liczy się od poprzedniego miesiąca.
+        # Bez spisu na koniec miesiąca różnica narastająca wynosi zero (chyba że to miesiąc remanentu końcowego
+        # roku albo późniejszy), więc spis z poprzedniego miesiąca wychodzi z dochodu jako ujemny przyrost.
+        dochod_miesiac = dochod_miesiaca(
+            conn, miesiac, odliczenie_spol_miesiac=odliczenie_spol_miesiac
         )
         # Podstawa, stawka i minimum — jedną funkcją wspólną z rozliczeniem
         # rocznym składki, żeby ten sam miesiąc nie mógł mieć w programie
@@ -831,7 +900,7 @@ def wylicz_narastajaco(
         # (4,9% liniowy / 9% skala,) — `skladka_za_miesiac` samo
         # NIE wie nic o formie (patrz jej docstring), więc rozstrzyga to
         # wywołujący, czyli tutaj.
-        if zawieszony:
+        if zawieszony or podatki_skladki_spoleczne.po_zakonczeniu(miesiac, data_zakonczenia):
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = miesiac, Decimal("0"), Decimal("0")
         elif forma == "skala":
             miesiac_podstawy, dochod_podstawy, skladka_miesiac = skladka_za_miesiac_skala(

@@ -249,7 +249,7 @@ def dodaj_pozycje(
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"umowa": umowa_id, "brutto": brutto})
         lid = _id(lista_id, "lista płac")
-        polecenia.dodaj_pozycje_listy_plac(
+        wynik = polecenia.dodaj_pozycje_listy_plac(
             kon.cfg,
             kon.conn,
             kontekst=kon.kontekst(f"strona: pozycja listy płac nr {lid}"),
@@ -266,7 +266,7 @@ def dodaj_pozycje(
             autorskie_tekst=autorskie.strip(),
             potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk == "1",
         )
-        return f"Dodano pozycję do listy nr {lid}."
+        return " ".join([f"Dodano pozycję do listy nr {lid}.", *wynik.uwagi])
 
     return uruchom(
         request,
@@ -276,7 +276,6 @@ def dodaj_pozycje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -336,7 +335,6 @@ def dodaj_nieobecnosc(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -374,7 +372,6 @@ def zapisz_ewidencje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -412,7 +409,6 @@ def zapisz_ekwiwalent(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -443,7 +439,6 @@ def przekazanie_ppk_listy(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -472,7 +467,6 @@ def zatwierdz_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -501,7 +495,6 @@ def usun_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -530,7 +523,6 @@ def usun_pozycje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -559,5 +551,4 @@ def zaksieguj_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
     )

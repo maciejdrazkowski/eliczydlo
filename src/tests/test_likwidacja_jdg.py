@@ -412,17 +412,32 @@ def test_spis_pusty_wymaga_zgody_a_pozycje_bez_zgody_to_odmowa(tmp_path, conn: s
     assert kpir_model.czy_remanent_istnieje(conn, 2027, "koncowy")
 
 
-def test_pozycja_spisu_bez_stawki_vat_albo_z_przecinkiem_to_odmowa():
+def test_pozycja_spisu_zly_format_i_liczba_z_litera_to_odmowa():
     with pytest.raises(NieprawidloweDaneError) as zly_format:
         uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:1:szt:4000",))
     assert zly_format.value.kod == "zakonczenie.spis_zly_format"
 
-    with pytest.raises(NieprawidloweDaneError) as przecinek:
-        uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:2,5:kg:4:23:oba",))
-    assert przecinek.value.kod == "zakonczenie.spis_nieliczbowa"
+    with pytest.raises(NieprawidloweDaneError) as nieliczbowa:
+        uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:2,5x:kg:4:23:oba",))
+    assert nieliczbowa.value.kod == "zakonczenie.spis_nieliczbowa"
+
+    # Przecinek jak w formularzu remanentu (ta sama funkcja kwot): 2,5 kg × 4,50 zł = 11,25 zł.
+    (z_przecinkiem,) = uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:2,5:kg:4,50:23:oba",))
+    assert z_przecinkiem.ilosc == Decimal("2.5")
+    assert z_przecinkiem.wartosc == Decimal("11.25")
 
     pozycje = uslugi_zakonczenie.pozycje_spisu_z_wierszy(("A:1:szt:10:zw:oba", "B:3:m:2:0:oba"))
     assert [p.stawka_vat for p in pozycje] == ["zw", "0"]
+
+
+def test_liczba_niejednoznaczna_w_spisie_podaje_powod_odmowy():
+    # „1.500” to 1500 albo 1,5, więc kwoty odmawiają (test_core_kwoty). Odmowa spisu musi powiedzieć tę przyczynę,
+    # a nie tylko „muszą być liczbami”.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zakonczenie.pozycje_spisu_z_wierszy(("Towar:1.500:kg:4:23:oba",))
+    assert blad.value.kod == "zakonczenie.spis_nieliczbowa"
+    assert "można czytać na dwa sposoby" in str(blad.value)
+    assert "(„1500”)" in str(blad.value)
 
 
 def test_stan_zakonczenia_bez_daty_to_dzialalnosc_trwa(tmp_path):
@@ -724,7 +739,7 @@ def test_pit11_przy_zaprzestaniu_tnie_terminy_wedlug_przesunietej_daty(conn: sql
     def przy_pit11(koniec: date) -> list[date]:
         return [
             d
-            for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
+            for d, opis, _polecenie in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
             if opis.startswith("PIT-11 za 2026 r. przy zaprzestaniu")
         ]
 
@@ -752,7 +767,7 @@ def test_pit11_przy_zaprzestaniu_w_niedziele_nie_przepuszcza_terminu_przesuniete
     assert uslugi_skrzynka._terminy_pit11(conn, koniec) == []
     przy = [
         d
-        for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
+        for d, opis, _polecenie in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
         if opis.startswith("PIT-11 za 2025 r. przy zaprzestaniu")
     ]
     assert przy == [koniec]

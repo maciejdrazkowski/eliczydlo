@@ -915,6 +915,10 @@ class PanelSzczegolow(QWidget):
             )
 
             wartosc = QLabel(wartosc_tekst)
+            # Tekst ZWYKŁY, jawnie: wartości to dane z zewnątrz (nazwa kontrahenta,
+            # opis z KSeF). `AutoText` wzięłoby `<br>` albo `<span>` z treści za HTML
+            # i pokazało inny tekst niż ten w bazie.
+            wartosc.setTextFormat(Qt.TextFormat.PlainText)
             wartosc.setProperty("rola", "szczegol-wartosc")
             wartosc.setWordWrap(True)
             wartosc.setAlignment(
@@ -1735,6 +1739,7 @@ class StatusSynchronizacji(EtykietaElidowana):
         self._wygaszacz.setSingleShot(True)
         self._wygaszacz.timeout.connect(self.bezczynny)
 
+        self._przypiety: str | None = None
         self._stan = STAN_BEZCZYNNY
         self.bezczynny()
 
@@ -1746,13 +1751,26 @@ class StatusSynchronizacji(EtykietaElidowana):
     # --- przejścia ---
 
     def bezczynny(self) -> None:
-        """Stan spoczynku — NIE pusty napis, patrz `STATUS_BEZCZYNNY`."""
+        """Stan spoczynku — NIE pusty napis, patrz `STATUS_BEZCZYNNY`. Przypięte ostrzeżenie zostaje zamiast niego."""
+        if self._przypiety is not None:
+            self._ustaw(STAN_BLAD, self._przypiety)
+            return
         self._ustaw(STAN_BEZCZYNNY, STATUS_BEZCZYNNY)
+
+    def przypnij(self, tekst: str) -> None:
+        """Ostrzeżenie, które zostaje na pasku do końca życia okna: komunikaty „gotowe” i spoczynek go nie zasłaniają.
+        Praca (`pracuje`) i kolejny błąd (`blad`) mogą je zastąpić, ale spoczynek wraca do przypiętego."""
+        self._przypiety = tekst
+        self.blad(tekst)
 
     def pracuje(self, tekst: str) -> None:
         self._ustaw(STAN_PRACUJE, tekst)
 
     def gotowe(self, tekst: str, wygasnij_po_ms: int = WYGASNIECIE_GOTOWE_MS) -> None:
+        if self._przypiety is not None:
+            # Przypięte ostrzeżenie nie jest „gotowe”: sukces nie może go wymazać z paska.
+            self.blad(self._przypiety)
+            return
         self._ustaw(STAN_GOTOWE, tekst)
         if wygasnij_po_ms > 0:
             self._wygaszacz.start(wygasnij_po_ms)

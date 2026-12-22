@@ -103,7 +103,7 @@
       </select></p>
       {{ pole("czas_pracy", "Odpowiedzi o czas pracy", podpowiedz="RRRR-MM:tak:KWOTA;RRRR-MM:nie, " ~ miesiecy_podstawy ~ " miesięcy przed należnością") }}
       {{ pole("dni_u_innych", "Dni u innych płatników w roku", podpowiedz="ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku, 0 gdy żadnych") }}
-      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
+      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", wymagane=False, podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
     {% endcall %}
   </details>
 
@@ -155,7 +155,7 @@
   <details class="sekcja">
     <summary>Zatwierdź listę</summary>
     <p class="przytlumiony">Po zatwierdzeniu pozycje się nie zmieniają, a kod tytułu każdej umowy zostaje przybity z kartoteki na dzień zatwierdzenia.</p>
-    {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac_naleznosci) %}
+    {% call formularz("/lista-plac/zatwierdz", "wynik-zatwierdz", token_zatwierdz, "Zatwierdź listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
     {% endcall %}
   </details>
@@ -180,7 +180,7 @@
   <details class="sekcja">
     <summary>Zaksięgować listę</summary>
     <p class="przytlumiony">Księgowanie tworzy wpis KPiR albo dekret i nie da się go powtórzyć. Tor księgowy wybiera program.</p>
-    {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac_naleznosci) %}
+    {% call formularz("/lista-plac/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj listę nr " ~ (wybrana.numer or wybrana.id) ~ " za " ~ wybrana.miesiac) %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
     {% endcall %}
   </details>

@@ -69,6 +69,15 @@ def sposob_na_dzien(conn: sqlite3.Connection, dzien: date) -> str:
     return profil.zaliczki_sposob or SPOSOB_MIESIECZNE
 
 
+def sposob_za_okres(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date | None = None) -> str:
+    """Sposób zaliczek PIT zapisany w profilu za miesiąc `okres` (RRRR-MM), bez bramki art. 22k ust. 11: tylko flaga
+    dla prognozy. Kwoty i terminy bierz z `podatki.deklaracja.sposob_zaliczek_za_okres`. Sposób rozstrzyga ten sam dzień
+    co forma opodatkowania (`dzien_profilu_w_okresie`), więc miesiąc startu w połowie miesiąca bierze profil z dnia
+    startu."""
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    return sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(okres, od))
+
+
 def zaliczka_platna_za_okres(sposob: str, okres: str) -> bool:
     """Czy za miesiąc `okres` (RRRR-MM) płatna jest zaliczka PIT przy `sposob` już rozstrzygniętym przez
     `podatki.deklaracja.sposob_zaliczek_za_okres` (z bramką art. 22k ust. 11).

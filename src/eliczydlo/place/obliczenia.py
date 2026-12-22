@@ -349,8 +349,8 @@ class WynikPozycji:
     #: Pomniejszenie zaliczki z art. 31b ust. 1 wykorzystane w tej pozycji (najwyżej jej zaliczka i reszta
     #: miesięcznego pomniejszenia po poprzednich pozycjach tej osoby). Zapisywany przy pozycji.
     pomniejszenie_pit2: Decimal
-    #: Zlecenie albo dzieło idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a). Zapisywane przy pozycji, bo późniejsza
-    #: kartoteka nie może przenieść pobranego podatku z PIT-8AR do PIT-4R.
+    #: Zlecenie, dzieło albo powołanie idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a). Zapisywane przy pozycji, bo
+    #: późniejsza kartoteka nie może przenieść pobranego podatku z PIT-8AR do PIT-4R.
     ryczalt_zlecenia: bool
 
 
@@ -358,15 +358,32 @@ class WynikPozycji:
 #: stawkę 250 zł, pozostałe w 400 zł.
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
+#: Rodzaje umowy, których należność i przychód idą ryczałtem 12 % do progu: zlecenie, dzieło i powołanie członka
+#: organu (art. 30 ust. 1 pkt 5a w związku z art. 13 pkt 2 i 5–9 ustawy o PIT). Te same rodzaje mają w umowie
+#: kwotę należności albo odpowiedź „nieokreślona”.
+RODZAJE_RYCZALTU_ZLECEN: tuple[str, ...] = ("umowa_zlecenia", "umowa_o_dzielo", "powolanie")
 
-def czy_ryczalt_zlecenia(rodzaj: str, przychod: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
-    """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): zlecenie albo dzieło, którego
-    należność jest większa od zera i nie przekracza progu z rejestru, wypłacone osobie NIEBĘDĄCEJ pracownikiem płatnika.
-    Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem.
-    Osoba będąca pracownikiem płatnika (umowa o pracę u tego płatnika) ryczałtu nie dostaje: przepis to
-    wyłącza wprost, więc jej zlecenie idzie skalą. Tę regułę czyta liczenie pozycji i wiersz 6 PIT-8AR z
-    zapisanych kwot, więc zmiana progu i warunku działa w obu miejscach tak samo."""
-    return rodzaj in ("umowa_zlecenia", "umowa_o_dzielo") and ZERO < przychod <= prog and not pracownik_platnika
+
+def czy_ryczalt_zlecenia(
+    rodzaj: str,
+    brutto: Decimal,
+    naleznosc_umowy: Decimal | None,
+    prog: Decimal,
+    *,
+    pracownik_platnika: bool,
+) -> bool:
+    """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): zlecenie, dzieło albo powołanie, którego
+    kwota należności określona w UMOWIE nie przekracza progu z rejestru, wypłacone osobie NIEBĘDĄCEJ
+    pracownikiem płatnika. Próg bierze się z umowy, nie z pozycji: pozycja to jedna z rat.
+    `naleznosc_umowy` to `None`, gdy umowa nie określa kwoty (odpowiedź „nieokreślona”): warunku ustawowego
+    nie da się wtedy stwierdzić, więc pozycja idzie skalą. Brak odpowiedzi i kwotę mniejszą od wynagrodzenia
+    pozycji rozstrzyga wołający, nie ta funkcja. `brutto` to wynagrodzenie w gotówce, bez natury; 12 % liczy się
+    od całego przychodu pozycji z naturą (`wylicz`). Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo
+    sam przychód PPK), a nie zlecenie idące ryczałtem. Osoba będąca pracownikiem płatnika (umowa o pracę u tego
+    płatnika) ryczałtu nie dostaje: przepis to wyłącza wprost, więc jej zlecenie idzie skalą."""
+    if rodzaj not in RODZAJE_RYCZALTU_ZLECEN or pracownik_platnika:
+        return False
+    return ZERO < brutto and naleznosc_umowy is not None and naleznosc_umowy <= prog
 
 
 def natura_samochodu(
@@ -778,7 +795,12 @@ def wylicz(
                 dochod_narastajaco_przed=dochod_narastajaco_przed - podstawa_przed,
                 stawka_zdrowotnej=stawki.stawka_zdrowotnej,
             )
-            zdrowotna = min(zdrowotna, max(ZERO, limit_m - zdrowotna_przed))
+            # Składka zdrowotna jest miesięczna: art. 83 obniża ją do limitu za cały miesiąc, więc pozycja dostaje to,
+            # co zostaje z min(pełna składka miesiąca, limit) po wcześniejszych pozycjach. Własne 9 % pozycji nie jest
+            # tu granicą: wcześniejsza pozycja mogła wziąć mniej, a reszta miesiąca należy się tej.
+            if zakres:
+                pelna_m = _grosz(max(ZERO, brutto_m - spoleczne_m) * stawki.stawka_zdrowotnej)
+                zdrowotna = max(ZERO, min(pelna_m, limit_m) - zdrowotna_przed)
         # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
         # z art. 31b ust. 1 dotyczy zaliczek z art. 32 bez wyjątku, więc odejmuje się je także

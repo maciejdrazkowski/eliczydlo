@@ -48,6 +48,7 @@ _POL_ODBIOR = "korespondencja_odbior"
 _POL_MDR_SCHEMAT = "korespondencja_mdr_schemat"
 _POL_MDR_STOSOWANIE = "korespondencja_mdr_stosowanie"
 _POL_MDR_PRZEKAZ = "korespondencja_mdr_przekaz"
+_POL_MDR_OTRZYMANO = "korespondencja_mdr_otrzymano"
 _POL_DNI_WYLACZONE = "korespondencja_dni_wylaczone"
 _POL_ZAMKNIECIE_WNIOSKU = "korespondencja_zamkniecie_wniosku"
 _POL_WYDANIE_INTERPRETACJI = "korespondencja_wydanie_interpretacji"
@@ -59,7 +60,7 @@ _ODCZYTY = (_POL_PELNOMOCNICTWA, _POL_INTERPRETACJE, _POL_PISMA, _POL_MDR)
 _ZAPISY = (
     _POL_PELNOMOCNICTWO, _POL_ODWOLAJ_PELNOMOCNICTWO, _POL_INTERPRETACJA, _POL_DORECZENIE_INTERPRETACJI,
     _POL_ZMIANA_INTERPRETACJI, _POL_PISMO, _POL_ODPOWIEDZ, _POL_ODBIOR, _POL_MDR_SCHEMAT,
-    _POL_MDR_STOSOWANIE, _POL_MDR_PRZEKAZ, _POL_DNI_WYLACZONE, _POL_ZAMKNIECIE_WNIOSKU,
+    _POL_MDR_STOSOWANIE, _POL_MDR_PRZEKAZ, _POL_MDR_OTRZYMANO, _POL_DNI_WYLACZONE, _POL_ZAMKNIECIE_WNIOSKU,
     _POL_WYDANIE_INTERPRETACJI, _POL_DOWOD_OTRZYMANIA, _POL_UNIEWAZNIJ, _POL_ZALATW,
 )
 
@@ -242,6 +243,7 @@ class EkranKorespondencjiUrzedu(QWidget):
                 ("+ Schemat (MDR-1)", self._dodaj_schemat),
                 ("+ Stosowanie (MDR-3)", self._dodaj_stosowanie),
                 ("Wpisz przekazanie…", self._przekaz_mdr),
+                ("Wpisz datę otrzymania…", self._wpisz_otrzymano_mdr),
                 ("Unieważnij…", self._uniewaznij_mdr),
             ],
         ))
@@ -348,7 +350,8 @@ class EkranKorespondencjiUrzedu(QWidget):
     def _wiersz_mdr(m: podatki_ordynacja.Mdr) -> list[str]:
         return [
             str(m.id), "schemat (MDR-1)" if m.rodzaj == "schemat" else "stosowanie (MDR-3)",
-            dict(_ROLE)[m.rola] if m.rola else f"rok {m.rok}", m.nsp or "—", m.termin.isoformat(),
+            dict(_ROLE)[m.rola] if m.rola else f"rok {m.rok}", m.nsp or "—",
+            m.termin.isoformat() if m.termin is not None else "brak daty otrzymania",
             m.przekazano.isoformat() if m.przekazano else "nie",
             podatki_ordynacja.opis_uniewaznienia(m.uniewazniono, m.powod_uniewazniania),
         ]
@@ -661,12 +664,30 @@ class EkranKorespondencjiUrzedu(QWidget):
             ("rola", "Rola", _ROLE, ""),
             ("zdarzenie", "Najwcześniejsze zdarzenie (RRRR-MM-DD)", None, ""),
             ("podstawa", "Podstawa korzystającego (art. 86c § 1), tylko korzystający", _PODSTAWY, ""),
-        ], self))
+            ("otrzymano", "Data otrzymania informacji o obowiązku (RRRR-MM-DD), tylko przy poinformowaniu", None, ""),
+        ], self, opcjonalne=("otrzymano",)))
         if w is None:
             return
         self._wyslij(
             _POL_MDR_SCHEMAT, polecenia.zapisz_mdr_schemat, "Schemat podatkowy.",
             rola=w["rola"], data_zdarzenia=w["zdarzenie"], podstawa=w["podstawa"] or None,
+            data_otrzymania=w["otrzymano"] or None,
+        )
+
+    def _wpisz_otrzymano_mdr(self) -> None:
+        opcje = _opcje([(m.id, f"{m.id}: schemat bez daty otrzymania") for m in self._mdr if m.termin is None])
+        if not opcje:
+            self._brak("Nie ma informacji MDR bez daty otrzymania.")
+            return
+        w = self._potwierdz(_FormularzDialog("Data otrzymania informacji MDR", [
+            ("wpis_id", "Informacja", opcje, ""),
+            ("data_otrzymania", "Data otrzymania informacji o obowiązku (RRRR-MM-DD)", None, ""),
+        ], self))
+        if w is None:
+            return
+        self._wyslij(
+            _POL_MDR_OTRZYMANO, polecenia.zapisz_mdr_otrzymano, "Data otrzymania informacji MDR.",
+            wpis_id=int(w["wpis_id"]), data_otrzymania=w["data_otrzymania"],
         )
 
     def _dodaj_stosowanie(self) -> None:

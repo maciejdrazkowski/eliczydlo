@@ -29,12 +29,11 @@ def _token_likwidacji(klient) -> str:
     return token_formularza(strona.text, _AKCJA_LIKWIDACJA)
 
 
-@pytest.fixture
-def spolka_z_okresem(baza_ksiegowa: Any) -> Any:
-    """Spółka z okresem 2026 i polityką rachunkowości: zamknięcie okresu wymaga obu."""
+def _zaloz_okres_i_polityke(baza_ksiegowa: Any, nazwa: str, data_od: date, data_do: date) -> Any:
+    """Okres obrotowy i polityka rachunkowości od 1.01.2026: zamknięcie okresu wymaga obu."""
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     uslugi_ksiegi.otworz_okres_obrotowy(
-        baza_ksiegowa, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+        baza_ksiegowa, kontekst=kontekst, nazwa=nazwa, data_od=data_od, data_do=data_do
     )
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         baza_ksiegowa,
@@ -51,6 +50,18 @@ def spolka_z_okresem(baza_ksiegowa: Any) -> Any:
         rachunek_przeplywow="pominiety",
     )
     return baza_ksiegowa
+
+
+@pytest.fixture
+def spolka_z_okresem(baza_ksiegowa: Any) -> Any:
+    """Spółka z okresem 2026 i polityką rachunkowości: zamknięcie okresu wymaga obu."""
+    return _zaloz_okres_i_polityke(baza_ksiegowa, "2026", date(2026, 1, 1), date(2026, 12, 31))
+
+
+@pytest.fixture
+def spolka_z_okresem_od_kwietnia(baza_ksiegowa: Any) -> Any:
+    """Okres 1.04 do 30.09.2026: nie zaczyna się 1 stycznia i nie trwa dwanaście miesięcy, więc nie wskazuje końca roku."""
+    return _zaloz_okres_i_polityke(baza_ksiegowa, "2026/II", date(2026, 4, 1), date(2026, 9, 30))
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -295,3 +306,42 @@ def test_ogloszenie_bez_potwierdzenia_nie_zapisuje_daty(klient, csrf_sesji, usta
     assert "Bez potwierdzenia nic nie zapisano" in odp.text
     assert liczba_dziennika(ustawienia, "ogloszenie_likwidacji") == 0
     assert wiersze(ustawienia, "SELECT data_ogloszenia FROM likwidacja") == [(None,)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("otworz_likwidacje")
+def test_likwidacja_bez_konca_roku_odmawia_a_z_koncem_zapisuje(
+    klient, csrf_sesji, ustawienia, spolka_z_okresem_od_kwietnia
+):
+    """Okres 1.04 do 30.09.2026 nie wskazuje końca roku, więc otwarcie 1.10.2026 bez pola „Koniec przyjętego roku
+    obrotowego” to 409 z nazwą pola i zero zapisów. Z końcem 31.12.2026 zapisuje się likwidacja 1.10 do 31.12.2026,
+    a okres 2026/II zostaje bez zmian, bo kończy się dniem przed otwarciem."""
+    dane = {
+        "csrf": csrf_sesji,
+        "data": "2026-10-01",
+        "podstawa": "uchwała 2/2026",
+        "potwierdzenie": "OTWORZ LIKWIDACJE 2026-10-01",
+    }
+    odp = klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={**dane, "token_operacji": _token_likwidacji(klient)},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 409
+    assert "Koniec przyjętego roku obrotowego" in odp.text
+    assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 0
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM likwidacja") == [(0,)]
+
+    odp = klient.post(
+        _AKCJA_LIKWIDACJA,
+        data={**dane, "token_operacji": _token_likwidacji(klient), "koniec_roku": "2026-12-31"},
+        follow_redirects=False,
+    )
+
+    assert odp.status_code == 303
+    assert liczba_dziennika(ustawienia, "otwarcie_likwidacji") == 1
+    assert wiersze(ustawienia, "SELECT data_do FROM okres_obrotowy WHERE nazwa = '2026/II'") == [("2026-09-30",)]
+    assert wiersze(ustawienia, "SELECT data_od, data_do FROM okres_obrotowy WHERE data_od = '2026-10-01'") == [
+        ("2026-10-01", "2026-12-31")
+    ]

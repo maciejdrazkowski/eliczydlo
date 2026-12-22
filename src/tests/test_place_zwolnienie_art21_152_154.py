@@ -24,6 +24,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.place import kartoteka
 from eliczydlo.place import pit11 as place_pit11
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import place as uslugi_place
@@ -32,6 +33,10 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 PESEL_KOBIETA_1960 = "60030112320"  # 1960-03-01, kobieta: 67 lat w 2027 r., powyżej 60. roku życia
 PESEL_MEZCZYZNA_1990 = "90010112332"  # 1990-01-01, mężczyzna: 37 lat w 2027 r.
 PESEL_MLODA_2001 = "01231512333"  # 2001-03-15, mężczyzna: 25 lat do 15.03.2027, potem 26 lat
+PESEL_KOBIETA_1967_10_03 = "67031000029"  # 10.03.1967, kobieta: 60 lat w dniu 10.03.2027 r.
+PESEL_KOBIETA_1967_11_03 = "67031100026"  # 11.03.1967, kobieta: 59 lat w dniu 10.03.2027 r.
+PESEL_MEZCZYZNA_1962_10_03 = "62031000017"  # 10.03.1962, mężczyzna: 65 lat w dniu 10.03.2027 r.
+PESEL_MEZCZYZNA_1962_11_03 = "62031100014"  # 11.03.1962, mężczyzna: 64 lata w dniu 10.03.2027 r.
 
 _START = date(2027, 1, 1)
 
@@ -135,7 +140,7 @@ def _pozycja(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str) -> int:
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst=brutto,
-    )
+    ).id
 
 
 def _zatwierdz(cfg, conn, lista_id: int, dnia: date) -> None:
@@ -356,3 +361,78 @@ def test_pit11_punkt_154_zostaje_z_pozycji_po_skasowaniu_zwolnienia(jdg, rejestr
     assert sum(zw152 for _, zw152 in zwolnione) == Decimal("85528")
     punkty = [p.rodzaj_152_154 for p in place_pit11.pozycje_zatwierdzone_roku(conn, 2027)]
     assert punkty == ["emeryt_154"] * 10
+
+
+def test_pkt_154_mezczyzna_37_lat_nie_dostaje_zwolnienia(jdg, rejestr_2027):
+    """Mężczyzna z PESEL 1990 (37 lat) z oświadczeniem pkt 154 od 5.01.2027. Granica dla mężczyzny to 65 lat
+    (rejestr), więc żadna wypłata 2027 r. nie wchodzi w zwolnienie: dziesięć list po 9000 zł daje zero. Bez sprawdzenia
+    wieku w `_zwolnienie_152_154` te same listy zwalniałyby 9 × 9000 + 4528 = 85 528 zł, jak u kobiety 67 lat."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_MEZCZYZNA_1990)
+    _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
+    pozycje = _zaplac_miesiace_2027(cfg, conn, umowa, range(2, 12), "9000")
+
+    assert [_zwolnienia(conn, p) for p in pozycje] == [(Decimal("0"), Decimal("0"))] * 10
+
+
+def test_pkt_154_granica_wieku_liczona_na_dzien_wyplaty(jdg, rejestr_2027):
+    """Granica z rejestru: kobieta 60 lat, mężczyzna 65 lat (art. 21 ust. 1 pkt 154). Lista za luty 2027 r. ma wypłatę
+    10.03.2027 r. Kobieta urodzona 10.03.1967 r. kończy 60 lat tego dnia: zwolnione 9000 zł. Urodzona dzień później ma 59 lat:
+    0 zł. Mężczyzna urodzony 10.03.1962 r. kończy 65 lat: 9000 zł; urodzony dzień później ma 64 lata: 0 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowy = {}
+    for nazwa, pesel in (
+        ("k60", PESEL_KOBIETA_1967_10_03),
+        ("k59", PESEL_KOBIETA_1967_11_03),
+        ("m65", PESEL_MEZCZYZNA_1962_10_03),
+        ("m64", PESEL_MEZCZYZNA_1962_11_03),
+    ):
+        umowa = _umowa(cfg, conn, pesel=pesel)
+        _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
+        umowy[nazwa] = umowa
+    lista_id = _lista(cfg, conn, miesiac="2027-02", data_wyplaty="2027-03-10", numer="2/2027")
+    pozycje = {
+        nazwa: _pozycja(cfg, conn, lista_id=lista_id, umowa_id=umowa, brutto="9000")
+        for nazwa, umowa in umowy.items()
+    }
+    _zatwierdz(cfg, conn, lista_id, date(2027, 3, 10))
+
+    assert {nazwa: _zwolnienia(conn, p)[1] for nazwa, p in pozycje.items()} == {
+        "k60": Decimal("9000"),
+        "k59": Decimal("0"),
+        "m65": Decimal("9000"),
+        "m64": Decimal("0"),
+    }
+
+
+def test_pkt_154_odmawia_przy_umowie_bez_skladki_emerytalnej(jdg, rejestr_2027):
+    """Zlecenie ze zbiegiem z etatem ma w zakresie tylko zdrowotne (`zakres_skladek_dla`), więc pkt 154 wymaga
+    podlegania emerytalnemu: oświadczenie jest odmowane i nie zostaje zapisane w umowie."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("umowa"),
+        imie="Anna",
+        nazwisko="Testowa",
+        pesel=PESEL_MEZCZYZNA_1990,
+        rodzaj="umowa_zlecenia",
+        obowiazuje_od_tekst="2027-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu=None,
+        oswiadczenie="zbieg_z_etatem",
+        oswiadczenie_data_tekst="2027-01-01",
+    )
+    with pytest.raises(NieprawidloweDaneError, match="emerytalnemu") as blad:
+        _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
+    assert blad.value.kod == "place.zwolnienie"
+    assert kartoteka.pobierz_umowe(conn, umowa).zwolnienie_art21 is None

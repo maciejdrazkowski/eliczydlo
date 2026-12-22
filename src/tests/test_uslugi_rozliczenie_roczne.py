@@ -34,7 +34,14 @@ from eliczydlo.podatki import skladka_roczna, wplaty
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.conftest import (
+    NIP_TESTOWY,
+    kontekst_testowy,
+    oznacz_podmiot,
+    oznacz_profil_vat,
+    zasiej_pit11_bez_wyplat,
+    zasiej_zbieg_tytulow,
+)
 from tests.test_uslugi_ryczalt import _dodaj
 
 ROK = 2026
@@ -314,8 +321,8 @@ def test_rok_na_ryczalcie_bez_kpir_nie_jest_pusty_i_ma_pozycje_pit28(tmp_path, c
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
-    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(ROK, 3, 1))
     cfg = _cfg(tmp_path)
+    _dodaj(cfg, conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(ROK, 3, 1))
 
     dane = uslugi_podatki.dane_rozliczenia_rocznego(cfg, conn, ROK, dzis=date(2027, 3, 1))
 
@@ -590,11 +597,16 @@ def test_rok_na_skali_ma_pozycje_pit36_a_nie_pit36l(conn):
     """Lista kontrolna sprawdzała PIT-36L także dla roku na skali, a jego silnik dla formy innej niż
     liniowa rzuca `rok_o_formie_niejednolitej`, więc pozycja nigdy nie była gotowa. Rok w całości na skali
     ma pozycję PIT-36, liczoną silnikiem PIT-36 z tej samej księgi: przy kompletnym roku Gotowe.
-    Przychód 50 000 zł na skali, bez remanentów i odpisów, jest liczbą ręczną z testu podatku."""
+    Przychód 50 000 zł na skali, bez remanentów i odpisów, jest liczbą ręczną z testu podatku.
+
+    Fixtura `conn` zasiewa zbieg tytułów 05 10 (umowa o pracę obok działalności), a przy zbiegu skala wymaga
+    PIT-11 z tej umowy (`podatki.brak_pit11_umowa_o_prace`). Test nie bada zbiegu, więc dokument z zerami z
+    `zasiej_pit11_bez_wyplat` zamyka tę wymaganą część, a odmowa bez PIT-11 zostaje nietknięta."""
     from eliczydlo.core.transakcja import transakcja
     from eliczydlo.podatki import profil as podatki_profil
 
     rok = 2026
+    zasiej_pit11_bez_wyplat(conn, rok=rok)
     with transakcja(conn):
         podatki_profil.zapisz(
             conn,

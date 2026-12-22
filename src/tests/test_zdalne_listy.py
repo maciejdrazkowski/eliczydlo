@@ -53,6 +53,8 @@ ZAPISY_OKNA = frozenset(
         "cofnij_pominiecie_faktury_zakupu",
         "dezaktywuj_rachunek",
         "ujmij_koszt_samochodu",
+        # Ustanie wyłączenia zapisuje WDT w JPK_V7M i VAT-UE, więc jest w ZAPISY i w WYMAGAJA_POTWIERDZENIA.
+        "ustanie_wylaczenia",
         "ustaw_dane_samochodu",
         "dodaj_rachunek",
         "dodaj_strate",
@@ -123,6 +125,9 @@ ZAPISY_OKNA = frozenset(
         "zapisz_kod_qr_przelewu",
         "zapisz_okres_ubezpieczenia",
         "zamknij_okres_ubezpieczenia",
+        "dezaktywuj_osobe_ubezpieczenia",
+        "zamknij_podstawe_etatu",
+        "przywroc_osobe_ubezpieczenia",
         "popraw_podstawe_okresu",
         "zapisz_podstawe_mzp",
         "zapisz_profil_podatkowy",
@@ -159,6 +164,17 @@ ZAPISY_OKNA = frozenset(
         "usun_nieobecnosc_listy_plac",
         "usun_nieobecnosc_zus_rsa",
         "wylicz_strate_z_ksiag",
+        "rozlicz_korekte_rr",
+        "dodaj_rolnika_rr",
+        "zmien_rolnika_rr",
+        "pdf_faktury_rr",
+        "wystaw_fakture_rr",
+        "zaplac_fakture_rr",
+        "cofnij_zaplate_rr",
+        "skoryguj_fakture_rr",
+        "potwierdz_zerowa_sprzedaz_vat",
+        "cofnij_zerowa_sprzedaz_vat",
+        "uzupelnij_dowod_dekretu",
     }
 )
 
@@ -270,6 +286,8 @@ def test_odczyty_serwera_to_znany_zbior():
         "zdarzenia_podmiotu_z_id",
         # Nierozstrzygnięta próba wysyłki jest w bazie serwera, a kopia okna może jej jeszcze nie mieć.
         "otwarte_proby_wysylki_jpk",
+        # Skrzynka czyta certyfikat KSeF z sekretów serwera, których kopia laptopa nie ma.
+        "pobierz_skrzynke_pracy",
     }
 
 
@@ -279,6 +297,13 @@ def test_podsumowanie_zamkniecia_czyta_serwer():
     laptopa i pokazywał „Niedostępne” przy plikach, które istnieją na serwerze."""
     assert "pobierz_podsumowanie_zamkniecia" in ODCZYTY_SERWERA
     assert "pobierz_podsumowanie_zamkniecia" not in ODCZYTY_LOKALNE
+
+
+def test_skrzynka_pracy_czyta_serwer():
+    """Certyfikat KSeF wygasa w sekretach serwera, a kopia laptopa ich nie niesie: skrzynka liczona na kopii
+    nie pokazywałaby wygasającego certyfikatu. Dlatego `pobierz_skrzynke_pracy` stoi na ODCZYTY_SERWERA."""
+    assert "pobierz_skrzynke_pracy" in ODCZYTY_SERWERA
+    assert "pobierz_skrzynke_pracy" not in ODCZYTY_LOKALNE
 
 
 @pytest.mark.parametrize("funkcja", sorted(UZYCIA))
@@ -325,10 +350,19 @@ def test_zapisy_nie_obejmuja_funkcji_niemutujacych():
 
 def test_zapisy_okna_z_inwentarza_sa_zapisami_albo_maja_zastepce():
     # Zapisy z inwentarza okna i dopisane później; wszystkie są zapisami okna i trafiają na listę `ZAPISY`.
-    assert len(ZAPISY_OKNA) == 109
+    assert len(ZAPISY_OKNA) == 124
     assert ZAPISY_OKNA <= MUTUJACE
     assert ZAPISY_OKNA <= set(UZYCIA)
     assert not sorted(ZAPISY_OKNA - set(ZAPISY) - set(ZASTEPOWANE_ZDALNIE))
+
+
+def test_ustanie_wylaczenia_jest_zapisem_zdalnym_z_potwierdzeniem():
+    # Serwer przyjmuje zapis tylko z listy `ZAPISY`, a z potwierdzeniem tylko z `WYMAGAJA_POTWIERDZENIA`.
+    # Brak którejkolwiek oznaczałby odmowę serwera albo zapis bez zgody, więc sprawdzamy obie.
+    assert "ustanie_wylaczenia" in ZAPISY
+    assert "ustanie_wylaczenia" in zdalne.WYMAGAJA_POTWIERDZENIA
+    assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_SERWERA
+    assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_LOKALNE
 
 
 def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():
@@ -450,6 +484,7 @@ def test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli():
         ("pobierz_dane_pulpitu", "odczyt_lokalny"),
         ("wydruk_kontrolny_dra_kedu", "odczyt_lokalny"),
         ("pobierz_stan_kopii", "odczyt_serwera"),
+        ("dane_zgloszenia_osoby_stan", "odczyt_lokalny"),
         ("pobierz_dane_firmy", "odczyt_serwera"),
         ("zamknij_rok", "zapis"),
         ("wystaw_fakture_z_formularza", "zapis"),
@@ -498,6 +533,15 @@ def test_modul_zdalne_nie_importuje_programu():
     ] + [a.name for n in ast.walk(drzewo) if isinstance(n, ast.Import) for a in n.names]
     # wyjątkiem tylko liść `eliczydlo.bledy` (odmowa `okno.adapter_poza_listami`)
     assert not [i for i in importy if i.startswith("eliczydlo") and i != "eliczydlo.bledy"]
+
+
+def test_skrzynka_bez_sieci_ma_wariant_z_kopii():
+    """Bez połączenia okno liczy skrzynkę z kopii bez certyfikatu KSeF (ODCZYTY_LOKALNE). Wariant z serwerem
+    zostaje na ODCZYTY_SERWERA, bo tam jest certyfikat. Oba mają ten sam kształt argumentów."""
+    assert "pobierz_skrzynke_pracy_z_kopii" in ODCZYTY_LOKALNE
+    assert "pobierz_skrzynke_pracy_z_kopii" not in ODCZYTY_SERWERA
+    assert rodzaj_wywolania("pobierz_skrzynke_pracy_z_kopii") == "odczyt_lokalny"
+    assert rodzaj_wywolania("pobierz_skrzynke_pracy") == "odczyt_serwera"
 
 
 # --- klasyfikator: tryb "x" i prywatny pomocnik ------------------------------

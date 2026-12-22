@@ -23,11 +23,16 @@ pytestmark = pytest.mark.gui
 from datetime import date
 
 import pytest
-from PySide6.QtWidgets import QMessageBox, QWidget
+from PySide6.QtWidgets import QDialog, QMessageBox, QWidget
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
-from eliczydlo.gui.screens.rachunki_bankowe import _POL_LISTA, EkranRachunkiBankowe
+from eliczydlo.gui.screens.rachunki_bankowe import (
+    _POL_DODAJ,
+    _POL_LISTA,
+    EkranRachunkiBankowe,
+    _DodajRachunekDialog,
+)
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 NIP_A = "1111111111"
@@ -118,3 +123,29 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(ekran, okno_z_powlok
     ekran._blad(_POL_LISTA, RuntimeError("błąd z poprzedniego podmiotu"))
 
     assert okna == [], f"zaległy błąd pokazał komunikat: {okna}"
+
+
+def test_biezacy_blad_po_dodaniu_rachunku_pokazuje_okno_i_odblokowuje_ekran(
+    ekran, okna, monkeypatch
+):
+    """R073#3, kontrola dodatnia: błąd bieżącego zlecenia (bez zmiany podmiotu) daje DOKŁADNIE jedno okno,
+    zdejmuje zasłonę i włącza „+ Dodaj rachunek…”. Zlecenie idzie prawdziwą drogą `_dodaj_rachunek` do kolejki
+    rewizji; odpowiedź wątku (błąd IBAN-u) podaje test przez `_blad`, bo wątek tego modułu nie jest uruchomiony."""
+
+    def wypelnij_i_zaakceptuj(self):
+        self._nazwa.setText("Testowa Firma")
+        self._iban.setText("PL61109010140000071219812875")  # zła suma kontrolna
+        self._bank.setText("Bank Testowy")
+        self._waluta.setText("PLN")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_DodajRachunekDialog, "exec", wypelnij_i_zaakceptuj)
+    ekran._dodaj_rachunek()
+    assert not ekran._przycisk_dodaj.isEnabled()
+    assert not ekran._zaslona.isHidden()
+
+    ekran._blad(_POL_DODAJ, RuntimeError("IBAN ma błędną sumę kontrolną"))
+
+    assert len(okna) == 1
+    assert ekran._przycisk_dodaj.isEnabled()
+    assert ekran._zaslona.isHidden()

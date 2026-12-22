@@ -16,6 +16,7 @@ import sqlite3
 from datetime import date
 from typing import TYPE_CHECKING
 
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import osoba as ksiegi_osoba
 from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import polityka as ksiegi_polityka
@@ -38,6 +39,31 @@ _SPOSOB_PROWADZENIA = (
     "Wydruk dziennika ma numerowane strony oraz sumy ciągłe przez cały rok."
 )
 
+_BRAK_OKRESOW_SPRAWOZDAWCZYCH = (
+    "Brak wpisu: okresy sprawozdawcze wchodzące w skład roku obrotowego nie są zapisane w programie "
+    "(UoR art. 10 ust. 1 pkt 1)."
+)
+_BRAK_KLASYFIKACJI = (
+    "Brak wpisu: zasady klasyfikacji zdarzeń oraz zasady prowadzenia kont pomocniczych i ich powiązań z "
+    "kontami księgi głównej nie są zapisane w programie (UoR art. 10 ust. 1 pkt 3 lit. a)."
+)
+_BRAK_WYKAZU_KSIAG = (
+    "Brak wpisu: wykaz ksiąg rachunkowych oraz wykaz zbiorów danych z ich strukturą i powiązaniami nie są "
+    "zapisane w programie (UoR art. 10 ust. 1 pkt 3 lit. b)."
+)
+_BRAK_OPISU_SYSTEMU = (
+    "Brak wpisu: opis systemu przetwarzania danych, algorytmów i parametrów, zabezpieczeń dostępu, wersja "
+    "oprogramowania oraz data rozpoczęcia jego eksploatacji nie są zapisane w programie (UoR art. 10 ust. 1 pkt 3 lit. c)."
+)
+_BRAK_OCHRONY_DANYCH = (
+    "Brak wpisu: system ochrony danych i ich zbiorów, w tym dowodów księgowych i ksiąg, nie jest zapisany "
+    "w programie (UoR art. 10 ust. 1 pkt 4)."
+)
+_NIEKOMPLETNA = (
+    "Dokumentacja jest niekompletna: punkty oznaczone „Brak wpisu” trzeba uzupełnić w dokumencie "
+    "albo zapisać w programie."
+)
+
 
 def tekst(
     conn: sqlite3.Connection,
@@ -52,11 +78,13 @@ def tekst(
     polityka = ksiegi_polityka.obowiazujaca(conn, na_dzien)
     konta = ksiegi_plan_kont.konta(conn, na_dzien=na_dzien)
     osoba = ksiegi_osoba.obowiazujaca(conn, na_dzien)
+    okres = ksiegi_model.okres_dla_daty(conn, na_dzien)
     return "\n".join(
         _linie(
             polityka=polityka,
             konta=konta,
             osoba=osoba,
+            okres=okres,
             na_dzien=na_dzien,
             nazwa_jednostki=nazwa_jednostki,
             nazwa_programu=nazwa_programu,
@@ -69,11 +97,21 @@ def _linie(
     polityka: ksiegi_polityka.PolitykaRachunkowosci,
     konta: list[Konto],
     osoba: ksiegi_osoba.OsobaKsiag | None,
+    okres: ksiegi_model.OkresObrotowy | None,
     na_dzien: date,
     nazwa_jednostki: str,
     nazwa_programu: str,
 ) -> list[str]:
     do = "nadal" if polityka.obowiazuje_do is None else f"do {polityka.obowiazuje_do.isoformat()}"
+    if okres is None:
+        rok = (
+            f"Brak wpisu: rok obrotowy obejmujący {na_dzien.isoformat()} nie jest zapisany w programie "
+            "(UoR art. 10 ust. 1 pkt 1)."
+        )
+    else:
+        rok = (
+            f"Rok obrotowy „{okres.nazwa}”: od {okres.data_od.isoformat()} do {okres.data_do.isoformat()}."
+        )
     linie = [
         "Dokumentacja przyjętych zasad (polityki) rachunkowości",
         f"Jednostka: {nazwa_jednostki}",
@@ -84,6 +122,8 @@ def _linie(
         f"Uchwała z dnia {polityka.uchwala_data.isoformat()}: {polityka.uchwala_oznaczenie}.",
         f"Załącznik nr {polityka.zalacznik_sprawozdania} do ustawy o rachunkowości, "
         f"rachunek zysków i strat: wariant {polityka.wariant_rzis}.",
+        rok,
+        _BRAK_OKRESOW_SPRAWOZDAWCZYCH,
         "",
         "2. Zasady: uproszczenia",
     ]
@@ -99,6 +139,7 @@ def _linie(
         f"{k.numer} | {k.nazwa} | zespół {k.zespol} | {k.rodzaj} | saldo {k.typ_salda}"
         for k in konta
     ]
+    linie.append(_BRAK_KLASYFIKACJI)
     linie += [
         "",
         "5. Sposób prowadzenia ksiąg",
@@ -113,5 +154,16 @@ def _linie(
         linie.append(
             f"Osoba odpowiedzialna za zapisy od {osoba.od.isoformat()}: {osoba.nazwa}."
         )
-    linie += ["", "6. Program", nazwa_programu]
+    linie += [
+        _BRAK_WYKAZU_KSIAG,
+        _BRAK_OPISU_SYSTEMU,
+        "",
+        "6. Program",
+        nazwa_programu,
+        "",
+        "7. Ochrona danych",
+        _BRAK_OCHRONY_DANYCH,
+        "",
+        _NIEKOMPLETNA,
+    ]
     return linie

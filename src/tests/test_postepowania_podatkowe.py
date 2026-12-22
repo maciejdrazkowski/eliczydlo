@@ -23,9 +23,12 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7m
 from eliczydlo.podatki import postepowania as podatki_postepowania
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import postepowania as uslugi_postepowania
 from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.test_korekta_uzasadnienie import _zloz_pit36l_2026
 from tests.test_korekta_uzasadnienie import jdg  # noqa: F401  (fixtura: konfiguracja JDG i baza)
+from tests.test_pit36l_xml import _DZIS, _zbuduj_rok_2026
 from tests.test_uslugi_rozliczenie_procesy import _zasiej_podmiot
 from tests.conftest import oznacz_podmiot
 
@@ -357,17 +360,22 @@ def test_119g_decyzja_w_terminie_zamyka_korekte(podmiot):
 
 
 def test_119g_zakonczenie_bez_decyzji_po_terminie_daje_zwrot_prawa(podmiot):
-    """Postępowanie zakończone bez decyzji nie blokuje, tak jak każde inne postępowanie."""
+    """Doręczenie 10.03.2027 daje termin do 24.03.2027. Korekta 25.03.2027 jest po terminie, więc bez zakończenia
+    odmawia. Zakończenie 15.03.2027 bez decyzji zwraca prawo, więc ta sama data przechodzi."""
     _cfg, conn = podmiot
     numer = _wpisz_119g(conn)
+    with pytest.raises(PodatkiError):
+        _korekta_v7m(conn, date(2027, 3, 25))
     uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-03-15", decyzja=False)
-    _korekta_v7m(conn, date(2027, 3, 16))
+    _korekta_v7m(conn, date(2027, 3, 25))
 
 
 def test_119g_wpis_nie_blokuje_innego_okresu(podmiot):
+    """Korekta 25.03.2027 jest po terminie z art. 81b § 1a, więc wpis 119g trwa i blokuje tylko okres 09.2026.
+    Za 10.2026 korekta przechodzi, bo okresy się nie przecinają."""
     _cfg, conn = podmiot
     _wpisz_119g(conn)
-    _korekta_v7m(conn, date(2027, 3, 16), okres_od="2026-10", okres_do="2026-10")
+    _korekta_v7m(conn, date(2027, 3, 25), okres_od="2026-10", okres_do="2026-10")
 
 
 def test_zakonczenie_postepowania_119g_decyzja_jest_dozwolona(podmiot):
@@ -388,6 +396,38 @@ def test_doreczenie_zapisuje_date_raz_i_slad(podmiot):
     with pytest.raises(NieprawidloweDaneError) as drugi:
         uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=numer, data_doreczenia="2027-03-12")
     assert drugi.value.kod == "postepowanie.doreczenie_juz_jest"
+
+
+def test_anulowanie_omylkowej_decyzji_zdejmuje_blokade_na_stale(podmiot):
+    """Umorzone postępowanie zakończone omyłkowo decyzją blokuje korektę na stałe w zakresie decyzji.
+    Anulowanie cofa zakończenie: wpis znów trwa, a zakończenie bez decyzji puszcza korektę po 30.06.2027."""
+    _cfg, conn = podmiot
+    numer = _wpisz(conn, rodzaj="postepowanie")
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-06-30", decyzja=True)
+    assert _blokada(conn, dzien=date(2027, 8, 1)) is not None
+    uslugi_postepowania.anuluj_zakonczenie(conn, _kontekst(), wpis_id=numer, powod="umorzono, decyzji nie było")
+    assert _wiersze(conn) == [(numer, "postepowanie", None, 0)]
+    assert _blokada(conn, dzien=date(2027, 8, 1)) is not None
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-06-30", decyzja=False)
+    assert _blokada(conn, dzien=date(2027, 8, 1)) is None
+
+
+def test_anulowanie_zakonczenia_wymaga_zakonczenia_i_powodu_i_zapisuje_go_w_dzienniku(podmiot):
+    _cfg, conn = podmiot
+    numer = _wpisz(conn)
+    with pytest.raises(NieprawidloweDaneError) as bez_zakonczenia:
+        uslugi_postepowania.anuluj_zakonczenie(conn, _kontekst(), wpis_id=numer, powod="pomyłka")
+    assert bez_zakonczenia.value.kod == "postepowanie.nie_zakonczony"
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-04-30", decyzja=False)
+    with pytest.raises(NieprawidloweDaneError) as bez_powodu:
+        uslugi_postepowania.anuluj_zakonczenie(conn, _kontekst(), wpis_id=numer, powod="   ")
+    assert bez_powodu.value.kod == "postepowanie.brak_powodu"
+    assert _wiersze(conn) == [(numer, "kontrola", "2027-04-30", 0)]
+    uslugi_postepowania.anuluj_zakonczenie(conn, _kontekst(), wpis_id=numer, powod="zły dzień, miało być 2027-05-02")
+    wpis = dziennik.wpisy(conn, uslugi_postepowania.ENCJA)[-1]
+    assert wpis["operacja"] == "postepowanie_zakonczenie_anulowane"
+    assert '"data_zakonczenia": "2027-04-30"' in wpis["dane_przed"]
+    assert '"powod": "zły dzień, miało być 2027-05-02"' in wpis["dane_po"]
 
 
 def test_doreczenie_tylko_dla_119g(podmiot):
@@ -429,3 +469,24 @@ def test_doreczenie_nieistniejacego_wpisu_odmawia(podmiot):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_postepowania.zapisz_doreczenie(conn, _kontekst(), wpis_id=99, data_doreczenia="2027-03-10")
     assert blad.value.kod == "postepowanie.brak_wpisu"
+
+
+def test_zeznanie_pit36l_korekta_w_czasie_kontroli_odmawia_bez_pliku(jdg):
+    """Usługa PIT-36L wywołuje blokadę z art. 81b § 1 pkt 1 (`sprawdz_korekty`, uslugi/podatki.py).
+    Kontrola PIT za 2026 od 1.03.2027 trwa 15.03.2027 (dzień wytworzenia), więc korekta
+    CelZlozenia 2 ma dać odmowę przed zapisem pliku. Złożone zeznanie pierwotne jest w bazie,
+    więc odmowa nie idzie z braku złożenia."""
+    cfg, conn = jdg
+    _zbuduj_rok_2026(conn)
+    _zloz_pit36l_2026(conn)
+    conn.execute(
+        "INSERT INTO postepowanie_podatkowe (rodzaj, organ, podatek, okres_od, okres_do, data_wszczecia) "
+        "VALUES ('kontrola', 'Urząd Skarbowy testowy', 'PIT', '2026-01', '2026-12', '2027-03-01')"
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_podatki.zeznanie_pit36l_xml(
+            cfg, conn, 2026, dzis=_DZIS, cel_zlozenia=2, uzasadnienie="Pomyłka w poz. 47"
+        )
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l_korekta.xml").exists()

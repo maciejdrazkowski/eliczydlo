@@ -119,7 +119,7 @@ def _pozycja(
         umowa_id=umowa_id,
         brutto_tekst=brutto,
         potwierdz_naleznosc_ppk=potwierdz_naleznosc_ppk,
-    )
+    ).id
 
 
 def _zatwierdz(cfg, conn, lista_id: int, dnia: date) -> None:
@@ -188,6 +188,28 @@ def test_przychod_ppk_z_grudnia_wchodzi_do_listy_stycznia(jdg, rejestr_2027):
     assert stycznia[bez_ppk][1] == Decimal("0")
     assert stycznia[uczestnik][2] - stycznia[bez_ppk][2] == Decimal("150")
     assert stycznia[uczestnik][3] - stycznia[bez_ppk][3] == Decimal("18")
+
+
+def test_robocza_lista_nie_zeruje_przychodu_ppk_drugiej_listy(jdg, rejestr_2027):
+    """Dwie robocze listy stycznia tej samej osoby. Przychód 150 zł z grudniowej wpłaty stoi na pierwszej z nich, ale
+    ta lista jest robocza i może zniknąć, więc druga nie dostaje przychodu 0: zachowuje 150 zł i zatwierdza się z nim,
+    gdy pierwsza zostanie usunięta. Ręcznie: 1,5 % × 10 000 = 150 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+    stycznia_a = _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    assert _pozycje(conn, stycznia_a)[uczestnik][1] == Decimal("150")
+    stycznia_b = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1b/2027")
+    _pozycja(cfg, conn, lista_id=stycznia_b, umowa_id=uczestnik, brutto="10000")
+    _pozycja(cfg, conn, lista_id=stycznia_b, umowa_id=bez_ppk, brutto="10000")
+    assert _pozycje(conn, stycznia_b)[uczestnik][1] == Decimal("150")
+
+    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst_testowy("usuniecie"), lista_id=stycznia_a)
+    _zatwierdz(cfg, conn, stycznia_b, date(2027, 1, 29))
+    assert _pozycje(conn, stycznia_b)[uczestnik][1] == Decimal("150")
 
 
 def test_bez_daty_przekazania_przychod_idzie_do_miesiaca_po_wyplacie(jdg, rejestr_2027):
@@ -468,9 +490,9 @@ def test_rezygnacja_wraca_do_wplat_od_1_kwietnia_roku_cyklu(jdg, rejestr_2027):
     assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("90"), Decimal("120"))
 
 
-def test_rezygnacja_przed_1_kwietnia_bez_wplat_i_odmowa_55_lat_bez_wniosku(jdg, rejestr_2027):
-    """Marzec 2027 jest przed wznowieniem: bez wpłat, bez odmowy. Uczestnik, który kończy 55 lat w oknie,
-    wymaga wniosku (ust. 9), więc kwietniowa pozycja jest odrzucona z komunikatem."""
+def test_55_lat_w_oknie_bez_wniosku_lista_bez_wplat_bez_odmowy(jdg, rejestr_2027):
+    """Uczestnik, który kończy 55 lat w oknie, dostaje wpłaty tylko na wniosek (ust. 9). Bez wniosku, czyli bez
+    zmiany na uczestnictwo, kwietniowa pozycja nie niesie wpłat i nie jest odrzucana. Marzec jest przed wznowieniem."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa = _umowa_z_rezygnacja(cfg, conn, pesel=PESEL_55_W_OKNIE)
@@ -478,9 +500,61 @@ def test_rezygnacja_przed_1_kwietnia_bez_wplat_i_odmowa_55_lat_bez_wniosku(jdg, 
     _pozycja(cfg, conn, lista_id=marzec, umowa_id=umowa, brutto="6000")
     assert _wplaty_ppk(conn, marzec, umowa) == (Decimal("0"), Decimal("0"))
     kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
-    assert blad.value.kod == "place.ppk"
+    wynik = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja"),
+        lista_id=kwiecien,
+        umowa_id=umowa,
+        brutto_tekst="6000",
+    )
+    assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("0"), Decimal("0"))
+    # Zero bez wniosku ma być widoczne: uwaga w wyniku podaje art. 23 ust. 9 i to, że wniosek wpisuje się zmianą umowy.
+    assert len(wynik.uwagi) == 1
+    assert "art. 23 ust. 9" in wynik.uwagi[0] and "ppk uczestniczy" in wynik.uwagi[0]
+
+
+def _zlozenie_dra(conn, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('zus_dra', 'ZUS DRA', ?, '2027-04-10T10:00:00Z', 'wyslane', 'program')",
+        (okres,),
+    )
+
+
+def test_uczestnik_55_po_wniosku_wraca_do_wplat_mimo_zlozonej_dra(jdg, rejestr_2027):
+    """Wniosek z art. 23 ust. 9 wpisany zmianą umowy na uczestnictwo przechodzi mimo złożonej DRA za marzec,
+    bo wpłaty PPK nie wchodzą do DRA. Zatwierdzony marzec zostaje z zerem wpłat, bo wpłaty są zapisane
+    na jego pozycji. Kwiecień ręcznie: 1,5 % × 6000 = 90 zł wpłaty pracodawcy, 2 % × 6000 = 120 zł uczestnika."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa_z_rezygnacja(cfg, conn, pesel=PESEL_55_W_OKNIE)
+    marzec = _lista(cfg, conn, miesiac="2027-03", data_wyplaty="2027-03-29", numer="3/2027")
+    _pozycja(cfg, conn, lista_id=marzec, umowa_id=umowa, brutto="6000")
+    _zatwierdz(cfg, conn, marzec, date(2027, 3, 29))
+    _zlozenie_dra(conn, "2027-03")
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta"),
+        umowa_id=umowa,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+        pit2_platnikow=1,
+        wniosek_31c=False,
+    )
+    kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
+    _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
+    assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("90"), Decimal("120"))
+    assert _wplaty_ppk(conn, marzec, umowa) == (Decimal("0"), Decimal("0"))
 
 
 def test_uczestnik_70_lat_w_oknie_bez_wplat_w_kwietniu(jdg, rejestr_2027):
@@ -491,6 +565,65 @@ def test_uczestnik_70_lat_w_oknie_bez_wplat_w_kwietniu(jdg, rejestr_2027):
     kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
     _pozycja(cfg, conn, lista_id=kwiecien, umowa_id=umowa, brutto="6000")
     assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("0"), Decimal("0"))
+
+
+def test_przekazanie_z_literowka_w_roku_odmowa(jdg, rejestr_2027):
+    """Literówka 2036 zamiast 2027 przy wypłacie 31.12.2026: przekazanie wypada ponad rok po roku wypłaty, więc
+    odmowa, a data zostaje pusta. Przed poprawką przychód PPK (1,5 % × 10 000 zł = 150 zł) przeniósłby się na 2036."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przekaz(cfg, conn, grudzien, "2036-01-15")
+    assert blad.value.kod == "place.ppk"
+    assert conn.execute("SELECT data_przekazania_ppk FROM lista_plac WHERE id = ?", (grudzien,)).fetchone() == (None,)
+
+
+def test_wydruk_pokazuje_nature_i_wlacza_ja_do_sumy(jdg, rejestr_2027):
+    """Natura 300 zł na pozycji pracownika: wydruk ma wiersz „natura 300,00”, a ta kwota jest w SUMIE. Przed
+    poprawką wydruk tych składników nie pokazywał, więc suma nie zgadzała się z listą (netto i koszt je mają)."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, _bez_ppk = _umowy(cfg, conn)
+    lista = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pozycja"),
+        lista_id=lista,
+        umowa_id=uczestnik,
+        brutto_tekst="6000",
+        natura_tekst="300",
+    )
+    wydruk = uslugi_place.wydruk_listy_plac(cfg, conn, lista)
+    assert "\n  natura 300,00\n" in wydruk
+    assert ", natura 300,00" in wydruk.split("SUMA")[1]
+
+
+def test_pit11_odmawia_gdy_przychod_ppk_nie_ma_listy_w_miesiacu_przekazania(tmp_path, jdg, rejestr_2027):
+    """Grudniowa wpłata 150 zł (1,5 % × 10 000 zł) przekazana 10.01.2027, a lista stycznia nie powstała. Przychód
+    wchodzi tylko do pozycji listy z wypłatą w styczniu, więc PIT-11 za 2027 odmawia, zamiast go pominąć. Przed
+    poprawką PIT-11 nie sprawdzał tego i szedł dalej, a odmowa z kodem place.ppk nie padała."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, _bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=uczestnik, brutto="10000")
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+    luty = _lista(cfg, conn, miesiac="2027-02", data_wyplaty="2027-02-26", numer="2/2027")
+    _pozycja(cfg, conn, lista_id=luty, umowa_id=uczestnik, brutto="10000")
+    _zatwierdz(cfg, conn, luty, date(2027, 2, 26))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.wystaw_pit11(
+            cfg, conn, kontekst=kontekst_testowy("pit11"), rok=2027, katalog=tmp_path, dzis=date(2028, 2, 1)
+        )
+    assert blad.value.kod == "place.ppk"
+    assert "2027-01" in str(blad.value)
+    assert "Anna Testowa (PESEL 900101" in str(blad.value)
+    assert "dla tej osoby nie powstaje" in str(blad.value)
 
 
 def _liczba_wierszy(conn, lista_id: int, umowa_id: int | None = None) -> int:

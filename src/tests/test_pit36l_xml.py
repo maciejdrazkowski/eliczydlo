@@ -286,6 +286,7 @@ def _config(tmp_path: Path, *, bez: str | None = None) -> Path:
         + linie["adres_zamieszkania"]
         + "\n[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\nbiezace = "biezace"\n\n'
+        '[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n\n'
         "[jpk]\n" + linie["kod_urzedu_skarbowego"],
         encoding="utf-8",
     )

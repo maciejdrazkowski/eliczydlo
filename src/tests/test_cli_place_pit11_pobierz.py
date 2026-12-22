@@ -59,7 +59,7 @@ def _wystaw_pit11(tmp_path: Path, plik: Path) -> tuple[bytes, str]:
             katalog=cfg.sciezka("biezace") / "2026" / "pit11",
             pesel=PESEL_PRACOWNIK,
             dzis=_DZIS_PO_ROKU,
-        )[0]
+        ).wyniki[0]
     finally:
         conn.close()
     return wynik.sciezka.read_bytes(), wynik.sha256

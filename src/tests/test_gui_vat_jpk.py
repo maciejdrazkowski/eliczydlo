@@ -177,6 +177,12 @@ def _zbuduj_watek_gotowy(
     sciezka_bazy = tmp_path / "test.db"
     conn_setup = db.polacz(sciezka_bazy)
     db.migruj(conn_setup)
+    # Limit VAT roku 2026 wymaga potwierdzonego kursu (art. 2 pkt 25 ustawy o VAT): 2 000 000 euro × 4,2000 = 8 400 000 zł.
+    conn_setup.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    conn_setup.commit()
     if z_profilem:
         oznacz_profil_vat(conn_setup, czestotliwosc_jpk=czestotliwosc_jpk)
     conn_setup.close()
@@ -448,7 +454,7 @@ def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
 
 
 def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
-    qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch
+    qtbot, tmp_path, watek_z_profilem, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
     cfg, watek = watek_z_profilem
     _nadwyzka_zero(watek, cfg, "2026-10")
@@ -551,13 +557,25 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
 
 
 def _mock_handler_polaczenie_zerwane(request: httpx.Request) -> httpx.Response:
-    """Symuluje bramkę NIEODPOWIADAJĄCĄ — nie odpowiedź 4xx/5xx (to byłby
-    `jpk.bramka`, stan 5, rozstrzygnięty), tylko zerwane połączenie
-    zanim jakakolwiek odpowiedź wróciła. `httpx.MockTransport` przepuszcza
-    wyjątek podniesiony w handlerze tak samo, jak prawdziwy transport
-    podniósłby go przy realnym zerwaniu TCP."""
+    """Symuluje bramkę NIEODPOWIADAJĄCĄ już po FinishUpload: sesja jest domknięta, a wynik
+    nieznany (stan 6). Zerwanie na InitUpload albo Put Blob nie jest stanem nierozstrzygniętym,
+    bo deklaracja nie została zgłoszona, więc próba zamyka się sama (C033#4). `httpx.MockTransport`
+    przepuszcza wyjątek podniesiony w handlerze tak samo, jak prawdziwy transport przy zerwaniu TCP."""
     if request.url.path == "/api/Storage/InitUploadSigned":
+        return httpx.Response(
+            200,
+            json={
+                "ReferenceNumber": "REF-ZERWANE",
+                "RequestToUploadFileList": [
+                    {"BlobName": "blob-1", "FileName": "JPK.xml", "Url": "https://magazyn.test/blob-1",
+                     "Method": "PUT", "HeaderList": []}
+                ],
+            },
+        )
+    if request.url.path == "/api/Storage/FinishUpload":
         raise httpx.ConnectError("Connection refused", request=request)
+    if request.method == "PUT":
+        return httpx.Response(201)
     raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
 
 
@@ -566,8 +584,8 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
 ):
     """Stan 6: bramka JPK
     nie odpowiada. `uslugi.jpk.wyslij_v7m_i_zapisz` zostawia
-    `proba_wysylki_jpk` OTWARTĄ (`zakonczono_ts IS NULL`) i re-raise'uje
-    `httpx.ConnectError` bez zmiany typu — dokładnie ta ścieżka, którą
+    `proba_wysylki_jpk` OTWARTĄ (`zakonczono_ts IS NULL`) i oddaje
+    `VatJpkError` z kodem `KOD_WYNIK_NIEZNANY` — dokładnie ta ścieżka, którą
     `EkranVatJpk._blad` musi odróżnić od zwykłego błędu domenowego.
 
     Sprawdzone: (1) żadne modalne okno błędu się NIE pokazuje — trwałe
@@ -667,7 +685,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
 
     # `watek.conn` bezpośrednio: to kliknięcie kończy się `_blad` (bramka
     # nie odpowiedziała), a `_blad` dla `_POL_WYSLIJ` w `screens/vat_jpk.py`
-    # (gałąź `httpx.RequestError`) tylko ustawia trwałe zdanie na ekranie —
+    # (gałąź `KOD_WYNIK_NIEZNANY`) tylko ustawia trwałe zdanie na ekranie —
     # nie zleca żadnego kolejnego zadania. Patrz komentarz przy
     # analogicznym odczycie wyżej w tym pliku.
     watek.conn.row_factory = sqlite3.Row
@@ -1166,7 +1184,9 @@ def test_potwierdzenie_nazywa_korekte_po_celu_zlozenia(qtbot, cel_zlozenia, z_de
     assert ("To jest KOREKTA" in tresc) is korekta
 
 
-def test_kwartalna_generacja_i_wysylka_v7k_z_okna(qtbot, watek_kwartalny, pomost_zadan, monkeypatch):
+def test_kwartalna_generacja_i_wysylka_v7k_z_okna(
+    qtbot, watek_kwartalny, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
     """Okno kwartalnika za grudzień (ostatni miesiąc kwartału): przycisk „Generuj JPK_V7K” zapisuje plik, potwierdzenie
     pokazuje kwotę kwartału (P_51 = 230,00 zł), a wysyłka idzie adapterem `wyslij_jpk_v7k` do atrapy bramki i zapisuje
     wiersz `jpk_v7k_wysylka` ze statusem przetworzone i numerem z bramki. Sprzedaż 1000,00 zł netto + 230,00 zł VAT
@@ -1324,6 +1344,32 @@ def test_zamkniecie_probe_odpowiedz_nie_nie_wola_adaptera_i_zostawia_przycisk(qt
     assert not ekran._przycisk_zamknij_probe.isHidden()
 
 
+def test_nadwyzka_zapisuje_okres_z_formularza_a_nie_z_nierozstrzygnietej_proby(
+    qtbot, watek_gotowy, monkeypatch
+):
+    """P_39 zapisuje się za okres z pola okresu, tak jak na stronie i w CLI. Nierozstrzygnięta próba za październik
+    zostawia `_okres_stanu`, a zapis po zmianie pola na listopad nie może pójść za październik."""
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    ekran._pokaz_wysylke_nierozstrzygnieta(
+        RuntimeError("bramka nie odpowiedziała"), okres="2026-10", rodzaj="JPK_V7M"
+    )
+    ekran._pole_okres.setText("2026-11")
+    ekran._pole_nadwyzki.setText("250,00")
+
+    wyslane: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
+
+    ekran._zapisz_nadwyzke_otwarcia()
+
+    assert [k["okres"] for k in wyslane] == ["2026-11"]
+    assert wyslane[0]["kwota"] == "250,00"
+
+
 def test_blad_decyzji_o_zakupie_i_listy_zakupow_idzie_do_okna(qtbot, watek_z_profilem, monkeypatch):
     """Odmowa decyzji o zakupie (np. art. 91 ust. 7a przy środku trwałym) i błąd pobrania listy zakupów
     mają dojść do okna. Przed poprawką `_blad` nie miał gałęzi dla tych poleceń i kończył się `else: return`,
@@ -1427,7 +1473,7 @@ def test_zdanie_o_wiszacej_probie_nazywa_wyslany_okres_a_nie_wygenerowany(qtbot,
     monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
     ekran._blad(
         vat_modul._POL_WYSLIJ,
-        httpx.ConnectError("zerwane połączenie", request=httpx.Request("POST", "https://bramka.test")),
+        VatJpkError("Wynik wysyłki JPK za 2026-10 jest nieznany.", kod=uslugi_jpk.KOD_WYNIK_NIEZNANY),
     )
 
     assert ekran._okres_stanu == "2026-10"

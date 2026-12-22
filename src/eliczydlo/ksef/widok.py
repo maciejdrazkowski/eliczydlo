@@ -10,9 +10,24 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.rejestr_vat import model as rv_model
+
+
+def data_operacji_zakupu(data_wystawienia: date, data_wykonania: date | None) -> date:
+    """Dzień operacji zakupu: wcześniejszy z dnia wykonania i dnia wystawienia.
+
+    Bez dnia wykonania operacja datuje się dniem wystawienia. Koszt należy do okresu wykonania
+    (art. 6 ust. 1 ustawy o rachunkowości), ale dekret nie wyprzedza dowodu, więc wykonanie po
+    wystawieniu nie przesuwa operacji. Dekret zakupu i obie kontrole zamknięcia (okresu i miesiąca)
+    biorą datę stąd, żeby żadna nie wybierała faktur według innej daty.
+    """
+    if data_wykonania is None:
+        return data_wystawienia
+    return min(data_wystawienia, data_wykonania)
+
 
 #: (status_walidacji_xsd, status_ksiegowania) -> opis dla użytkownika.
 #: Kwarantanna (błąd XSD) ma pierwszeństwo w opisie — faktura zapisana z
@@ -101,6 +116,19 @@ class WierszFakturyZakupu:
     #: Czynny dekret w księgach handlowych (`ksiegi.dekretacja.dekret_dokumentu`). Dekretacja nie zmienia
     #: `status_ksiegowania` (to pole należy do KPiR), więc bez tej flagi ekran oferowałby zadekretowaną fakturę ponownie.
     ujeta_w_ksiegach: bool = False
+    #: Faktura spoza KSeF bez adresu dostawcy (K_5B). Przycisk „Adres dostawcy” ekranu jest aktywny tylko wtedy.
+    adres_dostawcy_brak: bool = False
+    #: Data wykonania z kolumny `data_wykonania` (ISO), `None` gdy brak. Z niej liczy się `data_operacji`.
+    data_wykonania: str | None = None
+
+    @property
+    def data_operacji(self) -> date:
+        """Dzień operacji zakupu, ta sama data, którą datuje dekret (`data_operacji_zakupu`)."""
+        wykonanie = self.data_wykonania
+        return data_operacji_zakupu(
+            date.fromisoformat(self.data_wystawienia[:10]),
+            date.fromisoformat(wykonanie[:10]) if wykonanie else None,
+        )
 
     @property
     def mozna_pominac(self) -> bool:
@@ -124,6 +152,15 @@ def _potrzebuje_kursu(w: sqlite3.Row) -> bool:
     if w["waluta"] == "PLN":
         return False
     return w["kurs_nbp"] is None or rv_model.kurs_vat_brakuje(w)
+
+
+def _kwoty_zakupu_widoku(conn: sqlite3.Connection, w: sqlite3.Row) -> tuple[Decimal, Decimal, Decimal]:
+    """Netto, VAT i brutto wiersza listy zakupów. Faktura VAT RR pokazuje stan po korektach bez korekt z własnym
+    wierszem VATRRK, bo tę różnicę lista ma w wierszu korekty (`rv_model.stan_rr_zakupu`). Suma listy jest wtedy raz."""
+    stan = rv_model.stan_rr_zakupu(conn, w["id"])
+    if stan is None:
+        return Decimal(w["netto"]), Decimal(w["vat"]), Decimal(w["brutto"])
+    return stan.netto, stan.zwrot, stan.brutto
 
 
 def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFakturyZakupu, ...]:
@@ -163,7 +200,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                f.netto, f.vat, f.brutto, f.status_walidacji_xsd,
                f.status_ksiegowania, f.sciezka_xml,
                f.zrodlo, f.waluta, f.kurs_nbp, f.kurs_vat, f.data_wykonania, f.data_zaplaty,
-               f.data_obowiazku, p.powod AS powod_pominiecia,
+               f.data_obowiazku, f.sprzedawca_adres, p.powod AS powod_pominiecia,
                EXISTS (
                    SELECT 1
                      FROM dokument AS dok
@@ -181,6 +218,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
         """,
         (str(rok),),
     ).fetchall()
+    kwoty = {w["id"]: _kwoty_zakupu_widoku(conn, w) for w in wiersze}
     return tuple(
         WierszFakturyZakupu(
             id=w["id"],
@@ -190,9 +228,9 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             sprzedawca_nazwa=w["sprzedawca_nazwa"],
             data_wystawienia=w["data_wystawienia"],
             data_trwalego_zapisu=w["data_trwalego_zapisu"],
-            netto=Decimal(w["netto"]),
-            vat=Decimal(w["vat"]),
-            brutto=Decimal(w["brutto"]),
+            netto=kwoty[w["id"]][0],
+            vat=kwoty[w["id"]][1],
+            brutto=kwoty[w["id"]][2],
             status_walidacji_xsd=w["status_walidacji_xsd"],
             status_ksiegowania=_status_ksiegowania(w),
             status_opis=_opis_statusu(
@@ -216,6 +254,8 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             kurs_nbp=w["kurs_nbp"],
             potrzebuje_kursu=_potrzebuje_kursu(w),
             ujeta_w_ksiegach=w["id"] in ujete,
+            adres_dostawcy_brak=w["zrodlo"] == "poza_ksef" and not (w["sprzedawca_adres"] or "").strip(),
+            data_wykonania=w["data_wykonania"],
         )
         for w in wiersze
     )
