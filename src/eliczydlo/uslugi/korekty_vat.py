@@ -1228,13 +1228,15 @@ def zastosuj_ulge_zle_dlugi(
     Odmowa, gdy: nie upłynęło 90 dni od terminu płatności (ust. 1a); faktura ma zapłatę w
     dopasowaniach bankowych; nie ma terminu w dokumencie (program nie zgaduje kredytu);
     minęły 3 lata od końca roku wystawienia (ust. 2 pkt 5); nabywca nie jest VAT czynny
-    według wykazu (ust. 2a wymaga orzeczenia albo rejestru długów, których program nie zna).
+    według wykazu (ust. 2a wymaga orzeczenia albo rejestru długów, których program nie zna);
+    faktura na metodzie kasowej (podatek należny nie był wykazany); faktura, która ma korektę
+    albo sama jest korektą (ulga liczy się od salda grupy, a program go nie liczy).
     Status nabywcy jest z chwili wystawienia faktury, nie z dnia złożenia deklaracji."""
     with operacja(conn, kontekst), transakcja(conn):
         conn.row_factory = sqlite3.Row
         faktura = conn.execute(
-            "SELECT id, data_wystawienia, nabywca_nip, nabywca_rodzaj_id, weryfikacja_bialej_listy "
-            "FROM faktura_sprzedazy WHERE id = ?",
+            "SELECT id, data_wystawienia, nabywca_nip, nabywca_rodzaj_id, weryfikacja_bialej_listy, "
+            "koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?",
             (faktura_sprzedazy_id,),
         ).fetchone()
         if faktura is None:
@@ -1250,6 +1252,23 @@ def zastosuj_ulge_zle_dlugi(
                 f"Faktura #{faktura_sprzedazy_id} nie ma wpisu w rejestrze VAT sprzedaży, więc "
                 "nie ma podatku należnego do skorygowania.",
                 kod="korekty.brak_rejestru_sprzedazy",
+            )
+        if rejestr["kasowa"]:
+            raise NieprawidloweDaneError(
+                f"Faktura #{faktura_sprzedazy_id} jest na metodzie kasowej: podatek należny z niej powstaje z "
+                "zapłaty, a bez zapłaty nie został wykazany, więc nie ma czego korygować (art. 89a ust. 1 "
+                "ustawy o VAT).",
+                kod="korekty.ulga_kasowa",
+            )
+        korekty_faktury = conn.execute(
+            "SELECT id FROM faktura_sprzedazy WHERE koryguje_fakture_id = ?", (faktura_sprzedazy_id,)
+        ).fetchall()
+        if korekty_faktury or faktura["koryguje_fakture_id"] is not None:
+            numery = [str(w[0]) for w in korekty_faktury] or [str(faktura["koryguje_fakture_id"])]
+            raise NieprawidloweDaneError(
+                f"Faktura #{faktura_sprzedazy_id} jest w grupie z korektą (faktury #{', #'.join(numery)}). Ulga "
+                "liczy się od salda faktury z korektami, a program tego nie liczy: rozlicz ją ręcznie.",
+                kod="korekty.ulga_grupa_z_korekta",
             )
         try:
             termin = faktury_odtworz.termin_platnosci_z_xml(conn, faktura_sprzedazy_id)

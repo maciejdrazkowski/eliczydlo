@@ -977,6 +977,59 @@ def _zlozenie_jpk(conn, okres, zlozono):
     conn.commit()
 
 
+def test_ulga_na_fakturze_kasowej_bez_zaplaty_to_odmowa(conn, monkeypatch):
+    # FV 1 000 + 230 = 1 230 zł na metodzie kasowej, bez zapłaty. Podatek należny z niej powstaje z zapłaty
+    # (art. 21 ust. 1), więc nie został wykazany i ulga -230 zł byłaby odliczeniem czegoś, czego nie było.
+    # Termin 2.02.2026, 90 dni do 3.05.2026, ulga 10.05.2026: wszystkie warunki czasu są spełnione.
+    faktura = _dodaj_fakture_sprzedazy(conn, data="2026-01-29")
+    rv.zasilanie_sprzedaz(conn, faktura)
+    conn.execute("UPDATE rejestr_vat_sprzedaz SET kasowa = 1 WHERE faktura_sprzedazy_id = ?", (faktura,))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', brutto = '1230.00', "
+        "weryfikacja_bialej_listy = '{\"status_vat\": \"Czynny\"}' WHERE id = ?",
+        (faktura,),
+    )
+    conn.commit()
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.zastosuj_ulge_zle_dlugi(
+            conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+        )
+
+    assert blad.value.kod == "korekty.ulga_kasowa"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
+
+
+def test_ulga_na_fakturze_z_korekta_w_grupie_to_odmowa(conn, monkeypatch):
+    # FV 1 000 + 230 = 1 230 zł, KOR (FK/2026/2) wskazuje tę fakturę. Ulga liczona od samej faktury pominęłaby
+    # korektę (art. 89a ust. 1 i 4 razem z korektą), więc program odmawia zamiast zapisać ulgę z pierwotnych kwot.
+    faktura = _dodaj_fakture_sprzedazy(conn, data="2026-01-29")
+    rv.zasilanie_sprzedaz(conn, faktura)
+    kor = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", nr_ksef=None, data="2026-03-10", pozycje=(("23", "500.00", "115.00"),)
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = 'FK', koryguje_fakture_id = ?, typ_korekty = 1 WHERE id = ?",
+        (faktura, kor),
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', brutto = '1230.00', "
+        "weryfikacja_bialej_listy = '{\"status_vat\": \"Czynny\"}' WHERE id = ?",
+        (faktura,),
+    )
+    conn.commit()
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.zastosuj_ulge_zle_dlugi(
+            conn, faktura_sprzedazy_id=faktura, dzisiaj=date(2026, 5, 10), kontekst=kontekst_testowy()
+        )
+
+    assert blad.value.kod == "korekty.ulga_grupa_z_korekta"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
+
+
 def test_ulga_zaplata_przed_zlozeniem_jpk_znosi_minus_w_obu_okresach(conn, monkeypatch):
     # Ulga w 05.2026, zapłata 20.05.2026, JPK za 05 złożony dopiero 25.06.2026. Zapłata do złożenia
     # znosi ulgę (art. 89a ust. 3), więc ani 05, ani 06 nie ma wiersza ulgi.
