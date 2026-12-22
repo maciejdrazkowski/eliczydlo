@@ -451,6 +451,33 @@ def _wymagaj_zbiegu_w_miesiacu(
     )
 
 
+def _odmow_chorobowej_przy_etacie(
+    conn: sqlite3.Connection, ubezpieczony_id: int, miesiac: str
+) -> None:
+    """Chorobowe z działalności jest dobrowolne i wymaga obowiązkowych emerytalnego i rentowego z tej
+    działalności (art. 11 ust. 2 u.s.u.s.). Podstawa z etatu co najmniej równa minimalnemu wynagrodzeniu
+    (art. 18 ust. 4 pkt 5a) wyłącza te składki z działalności (art. 9 ust. 1 i 1a u.s.u.s.), więc chorobowego
+    nie da się przyjąć. Brak etatu za miesiąc oznacza brak zbiegu, więc chorobowe zostaje."""
+    etat = podatki_ubezpieczenie.podstawa_etatu_miesiaca(
+        conn, ubezpieczony_id=ubezpieczony_id, miesiac=miesiac
+    )
+    if etat is None:
+        return
+    rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+    minimum = rejestr_regul.wartosc(
+        rejestr_regul.MINIMALNE_WYNAGRODZENIE, date(rok, mies, 1)
+    )
+    if etat >= minimum:
+        raise PodatkiError(
+            f"W miesiącu {miesiac} podstawa z etatu ({etat} zł) nie jest niższa od minimalnego "
+            f"wynagrodzenia ({minimum} zł), więc emerytalna i rentowa z działalności nie są obowiązkowe "
+            "(art. 9 ust. 1 i 1a u.s.u.s.). Dobrowolne chorobowe z działalności wymaga obowiązkowych "
+            "emerytalnej i rentowej (art. 11 ust. 2). Zawęź zakres składek okresu za ten miesiąc do "
+            "zdrowotnej (zbieg).",
+            kod="podatki.zakres_skladek_nieobslugiwany",
+        )
+
+
 def _ulga_nadajaca(
     conn: sqlite3.Connection, okres_id: int, rodzaj: str, poczatek: date, koniec: date
 ) -> podatki_ubezpieczenie.UlgaSkladkowa | None:
@@ -1338,6 +1365,8 @@ def _skladki_miesiaca_bez_limitu(conn: sqlite3.Connection, miesiac: str) -> Skla
             # ta sama przed zamknięciem i po nim.
             _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
             return _zlote_bez_skladki(okres.kod_tytulu)
+        if "chorobowe" in okres.zakres_skladek:
+            _odmow_chorobowej_przy_etacie(conn, wlasciciel, miesiac)
         if okres.podstawa_deklarowana is None:
             raise PodatkiError(
                 f"Okres ubezpieczenia w {miesiac} z kodem "

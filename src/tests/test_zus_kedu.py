@@ -185,6 +185,7 @@ def test_d2_dra_pelny_zus_bez_zbiegu_wrzesien_2026(
         data_urodzenia="1975-03-15",
         zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
         podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu=None,
     )
 
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
@@ -1577,3 +1578,39 @@ def test_cli_zlozenia_dodaj_nie_przyjmuje_zrodla_program(tmp_path: Path, capsys)
     conn = db.polacz(cfg.sciezka("baza_danych"))
     assert conn.execute("SELECT zrodlo FROM zlozenie").fetchall() == [("recznie",)]
     conn.close()
+
+
+def test_chorobowa_z_dzialalnosci_przy_etacie_od_minimum_odmawia(tmp_path: Path):
+    """Etat 4 806,00 zł równy minimum wynagrodzenia z 2026 r. wyłącza z działalności obowiązkowe
+    emerytalne i rentowe (art. 9 ust. 1 i 1a u.s.u.s.), więc dobrowolne chorobowe z działalności
+    (art. 11 ust. 2) nie ma podstawy: DRA za wrzesień 2026 nie powstaje."""
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu="4806.00",
+    )
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe") as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_chorobowa_z_dzialalnosci_przy_etacie_ponizej_minimum_zostaje(tmp_path: Path):
+    """Etat o grosz niższy od minimum (4 805,99 zł) nie wyłącza emerytalnej i rentowej z działalności
+    (art. 9 ust. 1a u.s.u.s.), więc dobrowolne chorobowe zostaje. Składka 5 652,00 zł × 2,45 % = 138,47 zł,
+    jak w teście bez etatu."""
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="5652.00",
+        podstawa_er_z_etatu="4805.99",
+    )
+    wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:IV/k:p19") == "138.47"
