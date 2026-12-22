@@ -8795,9 +8795,18 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
                 conn,
                 data_rejestracji=args.data_rejestracji,
                 data_zakonczenia=args.data_zakonczenia,
+                usun_zakonczenie=args.usun_zakonczenie,
                 kontekst=_kontekst(cfg, "oss korekta"),
             )
             print("OSS: data rejestracji i zakończenia poprawione.")
+        elif args.oss_polecenie == "przelicz-wiersze":
+            print(
+                polecenia.przelicz_wiersze_oss(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, "oss przelicz-wiersze"),
+                )
+            )
         elif args.oss_polecenie == "kurs-ebc":
             polecenia.ustaw_kurs_ebc_oss(
                 cfg,
@@ -21586,6 +21595,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     oss_korekta_parser.add_argument("--data-rejestracji", default=None, metavar="RRRR-MM-DD")
     oss_korekta_parser.add_argument("--data-zakonczenia", default=None, metavar="RRRR-MM-DD")
+    oss_korekta_parser.add_argument(
+        "--usun-zakonczenie", action="store_true", help="usuwa datę zakończenia: identyfikacja znów trwa"
+    )
+    oss_sub.add_parser(
+        "przelicz-wiersze",
+        help="przelicza wiersze rejestru VAT sprzedaży z flagą OSS po zmianie dat albo sprzed migracji 0343; wiersze w złożonym okresie zostają na liście",
+    )
     oss_kurs_parser = oss_sub.add_parser(
         "kurs-ebc", help="kurs EUR z EBC z ostatniego dnia kwartału albo IOSS z ostatniego dnia miesiąca; gdy EBC wtedy nie publikował, z pierwszego dnia publikacji po nim (art. 130c ust. 7, art. 138g ust. 7)"
     )

@@ -36,6 +36,16 @@
     <input type="text" id="korekta-rejestracja-oss" name="data_rejestracji" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}">
     <label for="korekta-zakonczenie-oss">Zakończenie identyfikacji (RRRR-MM-DD)</label>
     <input type="text" id="korekta-zakonczenie-oss" name="data_zakonczenia" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}">
+    <label for="korekta-usun-zakonczenie-oss"><input type="checkbox" id="korekta-usun-zakonczenie-oss" name="usun_zakonczenie" value="1"> Usuń datę zakończenia (identyfikacja znów trwa)</label>
+    <label for="potwierdzenie-korekty-oss">Potwierdzenie: wpisz dokładnie „POPRAW REJESTRACJE OSS”</label>
+    <input type="text" id="potwierdzenie-korekty-oss" name="potwierdzenie" required autocomplete="off">
+  {% endcall %}
+</section>
+
+<section aria-labelledby="naglowek-przelicz">
+  <div class="karta-naglowek"><h2 id="naglowek-przelicz">Wiersze rejestru VAT</h2></div>
+  <p class="podtytul">Przelicza wiersze rejestru VAT sprzedaży, których oznaczenie procedury OSS nie zgadza się z datami rejestracji (także wiersze sprzed migracji 0343). Wiersz w złożonym okresie zostaje na liście do korekty poza programem.</p>
+  {% call formularz("/oss/przelicz-wiersze", "wynik-oss-przelicz", token_przelicz, "Przelicz wiersze") %}
   {% endcall %}
 </section>
 

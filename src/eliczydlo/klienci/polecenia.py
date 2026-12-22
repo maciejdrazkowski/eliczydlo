@@ -11822,16 +11822,37 @@ def korekta_rejestracji_oss(
     *,
     data_rejestracji: str | None = None,
     data_zakonczenia: str | None = None,
+    usun_zakonczenie: bool = False,
     kontekst: Kontekst,
 ) -> None:
-    """Korekta daty rejestracji i daty zakończenia identyfikacji w OSS. Pusta data zostaje bez zmiany.
-    Ta sama funkcja co `oss korekta`."""
+    """Korekta daty rejestracji i daty zakończenia identyfikacji w OSS. Pusta data zostaje bez zmiany;
+    `usun_zakonczenie` kasuje datę zakończenia. Ta sama funkcja co `oss korekta`."""
     uslugi_oss.korekta_rejestracji(
         conn,
         kontekst=kontekst,
         data_rejestracji=_data_oss(data_rejestracji, "data_rejestracji") if (data_rejestracji or "").strip() else None,
         data_zakonczenia=_data_oss(data_zakonczenia, "data_zakonczenia") if (data_zakonczenia or "").strip() else None,
+        usun_zakonczenie=usun_zakonczenie,
     )
+
+
+def przelicz_wiersze_oss(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> str:
+    """Przelicza wiersze rejestru VAT sprzedaży, których flaga OSS nie zgadza się z datami rejestracji. Ta sama
+    funkcja co `oss przelicz-wiersze` i przycisk na oknie i stronie. Zwraca tekst: co przeliczono i co zostało
+    w złożonym okresie (korekta idzie poza programem)."""
+    przeliczone, pominiete = uslugi_oss.przelicz_wiersze(conn, kontekst=kontekst)
+    if not przeliczone and not pominiete:
+        return "Wiersze rejestru VAT zgadzają się z datami rejestracji OSS: nic do przeliczenia."
+    linie = [f"Przeliczono wierszy rejestru VAT: {len(przeliczone)}."]
+    for zmiana in przeliczone:
+        linie.append(
+            f"  {zmiana.numer}: OSS {'tak' if zmiana.oss_procedura_przed else 'nie'} -> "
+            f"{'tak' if zmiana.oss_procedura_po else 'nie'}"
+        )
+    if pominiete:
+        linie.append("Pominięte, bo okres jest złożony (korekta idzie poza programem):")
+        linie.extend(f"  {zmiana.numer} (okres {zmiana.okres}): {zmiana.zamkniety}" for zmiana in pominiete)
+    return "\n".join(linie)
 
 
 def ustaw_kurs_ebc_oss(

@@ -286,6 +286,7 @@ MAPA: dict[str, Wpis] = {
     # Procedura OSS (VIU-DO): okno, strona i CLI `oss` wołają te same funkcje; ekran „OSS” w etapie 4.
     "zarejestruj_oss": Wpis("oss", "4"),
     "korekta_rejestracji_oss": Wpis("oss", "4"),
+    "przelicz_wiersze_oss": Wpis("oss", "4"),
     "ustaw_kurs_ebc_oss": Wpis("oss", "4"),
     "zloz_viu_do": Wpis("oss", "4"),
     "zarejestruj_ioss": Wpis("oss", "4"),

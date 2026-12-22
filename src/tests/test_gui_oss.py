@@ -49,6 +49,8 @@ def watek_oss(qtbot, tmp_path, pomost_zadan):
 def _wsto_w_bazie(sciezka_bazy) -> None:
     """Faktura WSTO do konsumenta z DE w EUR, z pozycją `np I` i stawką państwa 19 % ze źródłem."""
     conn = db.polacz(sciezka_bazy)
+    # Deklaracja VIU-DO liczy tylko sprzedaż w okresie rejestracji OSS (art. 130b), więc rejestracja jest w bazie.
+    conn.execute("INSERT INTO oss_rejestracja (data_rejestracji) VALUES ('2026-12-01')")
     try:
         cur = conn.execute(
             """

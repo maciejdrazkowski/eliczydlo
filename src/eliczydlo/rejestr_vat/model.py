@@ -202,6 +202,19 @@ def _w_procedurze_oss(pozycja: sqlite3.Row, w_rejestracji: bool) -> bool:
     )
 
 
+def czy_oss_procedura(
+    conn: sqlite3.Connection,
+    data_sprzedazy: str | None,
+    data_wystawienia: str | None,
+    pozycje: list[sqlite3.Row],
+) -> bool:
+    """Czy cała faktura idzie w procedurze OSS: każda pozycja WSTO/TBE ze stawką państwa i dzień sprzedaży w okresie
+    rejestracji (`rejestracja_na`). Flaga `oss_procedura` wiersza i VIU-DO opierają się na tej regule, więc zmiana dat
+    rejestracji zmienia jej wynik i wiersze trzeba przeliczyć (`uslugi.oss.przelicz_wiersze`)."""
+    w_rejestracji = _w_rejestracji_oss(conn, data_sprzedazy, data_wystawienia)
+    return bool(pozycje) and all(_w_procedurze_oss(p, w_rejestracji) for p in pozycje)
+
+
 def sprzedaz_oss_w_procedurze(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> Decimal:
     """Netto w walucie faktury pozycji WSTO/TBE ze stawką państwa, których dzień sprzedaży leży w rejestracji OSS.
     `zasilanie_sprzedaz` ich nie wpisuje do K_xx, więc obrót do proporcji (art. 90) i uzgodnienie KPiR z JPK
@@ -299,7 +312,7 @@ def zasilanie_sprzedaz(
         # Flagi wiersza: `oss_procedura` gdy cała sprzedaż idzie w procedurze OSS (wiersz bez kwot K jest poza JPK),
         # `wsto_ee` gdy WSTO/TBE zostaje w ewidencji po polskiej stawce (oznaczenie procedury, § 10 ust. 4 pkt 2a).
         w_rejestracji = _w_rejestracji_oss(conn, faktura["data_sprzedazy"], faktura["data_wystawienia"])
-        oss_procedura = bool(pozycje) and all(_w_procedurze_oss(p, w_rejestracji) for p in pozycje)
+        oss_procedura = czy_oss_procedura(conn, faktura["data_sprzedazy"], faktura["data_wystawienia"], pozycje)
         wsto_ee = any(p["oss_rodzaj"] in _RODZAJE_OSS_WSTO_TBE and p["oss_stawka_panstwa"] is None for p in pozycje)
 
         # Rodzaj dokumentu, który niesie kwoty: dla korekty (seria FK) rodzaj korygowanej faktury.
@@ -875,6 +888,16 @@ def _wysylka_w_drodze_od(conn: sqlite3.Connection, okres: str) -> bool:
         (okres, _koniec_kwartalu(okres)),
     ).fetchone()
     return v7k is not None
+
+
+def powod_zamkniecia_okresu(conn: sqlite3.Connection, okres: str) -> str | None:
+    """Dlaczego wiersz za `okres` nie przelicza się sam: złożono JPK, który go niesie, albo wysyłka JPK nie ma wyniku.
+    `None`, gdy okres jest otwarty."""
+    if jpk_zlozony_od(conn, okres):
+        return f"za okres {okres} (albo jego kwartał) złożono już JPK"
+    if _wysylka_w_drodze_od(conn, okres):
+        return f"za okres {okres} (albo jego kwartał) wysyłka JPK na bramkę produkcyjną nie ma wyniku"
+    return None
 
 
 def _odmow_jesli_wiersz_zamkniety(conn: sqlite3.Connection, faktura: sqlite3.Row, okres: str) -> None:

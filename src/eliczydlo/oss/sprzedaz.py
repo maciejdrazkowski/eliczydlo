@@ -79,25 +79,36 @@ class Stan:
         return self.suma_poprzedni_rok > self.prog_pln or self.suma_biezacy_rok > self.prog_pln
 
 
+def okresy(conn: sqlite3.Connection) -> tuple[tuple[date, date | None], ...]:
+    """Okresy rejestracji w OSS od najstarszego: (rejestracja, zakończenie). Zakończenie `None` znaczy, że trwa.
+    Zakończenie to pierwszy dzień bez rejestracji: sprzedaż tego dnia i później nie idzie w procedurze."""
+    return tuple(
+        (date.fromisoformat(poczatek), None if koniec is None else date.fromisoformat(koniec))
+        for poczatek, koniec in conn.execute(
+            "SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja ORDER BY data_rejestracji"
+        ).fetchall()
+    )
+
+
 def rejestracja(conn: sqlite3.Connection) -> date | None:
-    wiersz = conn.execute("SELECT data_rejestracji FROM oss_rejestracja WHERE id = 1").fetchone()
-    return None if wiersz is None else date.fromisoformat(wiersz[0])
+    """Początek ostatniego okresu rejestracji (trwającego albo zakończonego); `None`, gdy nigdy nie było."""
+    wszystkie = okresy(conn)
+    return wszystkie[-1][0] if wszystkie else None
 
 
 def zakonczenie(conn: sqlite3.Connection) -> date | None:
-    """Pierwszy dzień bez rejestracji w OSS: sprzedaż tego dnia i później nie idzie w procedurze."""
-    wiersz = conn.execute("SELECT data_zakonczenia FROM oss_rejestracja WHERE id = 1").fetchone()
-    return None if wiersz is None or wiersz[0] is None else date.fromisoformat(wiersz[0])
+    """Zakończenie ostatniego okresu; `None`, gdy identyfikacja trwa albo nigdy nie było rejestracji."""
+    wszystkie = okresy(conn)
+    return wszystkie[-1][1] if wszystkie else None
 
 
 def rejestracja_na(conn: sqlite3.Connection, dzien: date) -> date | None:
-    """Data rejestracji, gdy podatnik jest zarejestrowany w OSS w `dzien` (od rejestracji, przed zakończeniem).
-    `None` znaczy: poza procedurą na ten dzień, więc próg decyduje sam."""
-    poczatek = rejestracja(conn)
-    if poczatek is None or dzien < poczatek:
-        return None
-    koniec = zakonczenie(conn)
-    return poczatek if koniec is None or dzien < koniec else None
+    """Początek okresu rejestracji, w którym podatnik jest zarejestrowany w OSS w `dzien` (od rejestracji, przed
+    zakończeniem). `None` znaczy: poza procedurą na ten dzień, więc próg decyduje sam."""
+    for poczatek, koniec in okresy(conn):
+        if poczatek <= dzien and (koniec is None or dzien < koniec):
+            return poczatek
+    return None
 
 
 def _pierwsza_dostawa_w_procedurze(conn: sqlite3.Connection) -> date | None:

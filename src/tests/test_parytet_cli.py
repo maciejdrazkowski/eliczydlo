@@ -671,6 +671,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
         (_MODUL_ADAPTERA, "zarejestruj_oss"),
         (_MODUL_ADAPTERA, "korekta_rejestracji_oss"),
+        (_MODUL_ADAPTERA, "przelicz_wiersze_oss"),
         (_MODUL_ADAPTERA, "ustaw_kurs_ebc_oss"),
         (_MODUL_ADAPTERA, "stornuj_odpis"),
         (_MODUL_ADAPTERA, "zloz_viu_do"),

@@ -53,4 +53,36 @@ UPDATE pozycja_listy_plac
           AND json_extract(d.dane_przed, '$.rodzaj') IS NOT json_extract(d.dane_po, '$.rodzaj')
    );
 
+-- Okresy rejestracji w OSS: po zakończeniu identyfikacji podatnik może zarejestrować się ponownie, jako osobny okres
+-- z własnymi datami. Dotychczasowy wiersz (`id = 1`) zostaje pierwszym okresem. Tabelę przebudowuję, bo jedyny
+-- wiersz wymuszał `id = 1`. Otwarty okres jest co najwyżej jeden: indeks częściowy po państwie, które jest zawsze PL.
+ALTER TABLE oss_rejestracja RENAME TO oss_rejestracja_0245;
+DROP TRIGGER IF EXISTS trg_oss_rejestracja_entity_id;
+
+CREATE TABLE oss_rejestracja (
+    id INTEGER PRIMARY KEY,
+    data_rejestracji TEXT NOT NULL CHECK (date(data_rejestracji) IS data_rejestracji),
+    data_zakonczenia TEXT CHECK (data_zakonczenia IS NULL OR date(data_zakonczenia) IS data_zakonczenia),
+    panstwo_identyfikacji TEXT NOT NULL DEFAULT 'PL' CHECK (panstwo_identyfikacji = 'PL'),
+    entity_id TEXT NOT NULL DEFAULT '',
+    CHECK (data_zakonczenia IS NULL OR data_zakonczenia > data_rejestracji)
+);
+
+INSERT INTO oss_rejestracja (id, data_rejestracji, data_zakonczenia, panstwo_identyfikacji, entity_id)
+SELECT id, data_rejestracji, data_zakonczenia, panstwo_identyfikacji, entity_id FROM oss_rejestracja_0245;
+
+DROP TABLE oss_rejestracja_0245;
+
+CREATE UNIQUE INDEX IF NOT EXISTS oss_rejestracja_jeden_otwarty
+    ON oss_rejestracja (panstwo_identyfikacji) WHERE data_zakonczenia IS NULL;
+
+CREATE TRIGGER IF NOT EXISTS trg_oss_rejestracja_entity_id
+AFTER INSERT ON oss_rejestracja
+WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
+BEGIN
+    UPDATE oss_rejestracja
+       SET entity_id = (SELECT entity_id FROM podmiot)
+     WHERE rowid = NEW.rowid;
+END;
+
 COMMIT;

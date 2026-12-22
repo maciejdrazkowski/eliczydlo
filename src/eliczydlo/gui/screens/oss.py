@@ -10,6 +10,7 @@ Ekran niczego nie liczy: stan, rejestracja, kurs, wydruk i złożenie idą przez
 from __future__ import annotations
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -29,6 +30,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 _POL_STAN = "oss_stan"
 _POL_REJESTRACJA = "oss_rejestracja"
 _POL_KOREKTA = "oss_korekta_rejestracji"
+_POL_PRZELICZ = "oss_przelicz_wiersze"
 _POL_KURS = "oss_kurs_ebc"
 _POL_DEKLARACJA = "oss_deklaracja"
 _POL_ZLOZENIE = "oss_zlozenie"
@@ -124,15 +126,23 @@ class EkranOss(QWidget):
         pasek_korekta.addWidget(QLabel("Rejestracja od"))
         pasek_korekta.addWidget(self._korekta_rejestracji)
         pasek_korekta.addWidget(QLabel("Zakończenie"))
+        self._korekta_usun_zakonczenie = QCheckBox("Usuń zakończenie")
         pasek_korekta.addWidget(self._korekta_zakonczenia)
+        pasek_korekta.addWidget(self._korekta_usun_zakonczenie)
         pasek_korekta.addWidget(self._przycisk_korekta)
         pasek_korekta.addStretch()
         self._karta_korekta = Karta("Korekta rejestracji")
         self._karta_korekta.dodaj(QLabel(
             "Poprawka daty rejestracji i daty zakończenia identyfikacji (pierwszy dzień bez rejestracji). "
-            "Zmiana idzie do dziennika zdarzeń."
+            "Zmiana idzie do dziennika zdarzeń i przelicza wiersze rejestru VAT."
         ))
         self._karta_korekta.dodaj(_kontener(pasek_korekta))
+        self._przycisk_przelicz = QPushButton("Przelicz wiersze rejestru VAT")
+        self._przycisk_przelicz.clicked.connect(self.przelicz_wiersze)
+        pasek_przelicz = QHBoxLayout()
+        pasek_przelicz.addWidget(self._przycisk_przelicz)
+        pasek_przelicz.addStretch()
+        self._karta_korekta.dodaj(_kontener(pasek_przelicz))
 
         # --- kurs EBC ---
         self._dzien_kursu = QLineEdit()
@@ -354,6 +364,7 @@ class EkranOss(QWidget):
             _POL_STAN,
             _POL_REJESTRACJA,
             _POL_KOREKTA,
+            _POL_PRZELICZ,
             _POL_KURS,
             _POL_DEKLARACJA,
             _POL_ZLOZENIE,
@@ -411,8 +422,21 @@ class EkranOss(QWidget):
     def popraw_rejestracje(self) -> None:
         rejestracja = self._korekta_rejestracji.text().strip()
         zakonczenie = self._korekta_zakonczenia.text().strip()
-        if not rejestracja and not zakonczenie:
-            self._wynik.setPlainText("Podaj datę rejestracji albo datę zakończenia do poprawy (RRRR-MM-DD).")
+        usun = self._korekta_usun_zakonczenie.isChecked()
+        if not rejestracja and not zakonczenie and not usun:
+            self._wynik.setPlainText(
+                "Podaj datę rejestracji, datę zakończenia albo zaznacz usunięcie zakończenia (RRRR-MM-DD)."
+            )
+            return
+        # Zmiana dat przelicza wiersze rejestru VAT, więc idzie do potwierdzenia przed zapisem (jak na stronie).
+        if not potwierdz_nieodwracalne(
+            self,
+            "Poprawić rejestrację w OSS?",
+            podtytul="Zmiana dat przelicza wiersze rejestru VAT sprzedaży.",
+            skutki=(
+                "Wiersz w okresie złożonego JPK albo VIU-DO się nie zmieni: program odmawia i poda listę takich faktur."
+            ),
+        ):
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -421,7 +445,17 @@ class EkranOss(QWidget):
             polecenia.korekta_rejestracji_oss,
             data_rejestracji=rejestracja,
             data_zakonczenia=zakonczenie,
+            usun_zakonczenie=usun,
             opis="Korekta rejestracji w OSS",
+        )
+
+    def przelicz_wiersze(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_PRZELICZ,
+            polecenia.przelicz_wiersze_oss,
+            opis="Przeliczenie wierszy rejestru VAT OSS",
         )
 
     def zapisz_kurs(self) -> None:
@@ -652,6 +686,8 @@ class EkranOss(QWidget):
             self._wynik.setPlainText(f"Rejestracja w OSS od {self._data_rejestracji_w_toku} zapisana.")
         elif id_polecenia == _POL_KOREKTA:
             self._wynik.setPlainText("Data rejestracji i zakończenia w OSS poprawiona.")
+        elif id_polecenia == _POL_PRZELICZ:
+            self._wynik.setPlainText(str(wynik))
         elif id_polecenia == _POL_KURS:
             self._wynik.setPlainText("Kurs EBC zapisany.")
         elif id_polecenia == _POL_ZLOZENIE:
@@ -675,6 +711,7 @@ class EkranOss(QWidget):
         self._przycisk_stan.setEnabled(not zajety)
         self._przycisk_rejestracja.setEnabled(not zajety)
         self._przycisk_korekta.setEnabled(not zajety)
+        self._przycisk_przelicz.setEnabled(not zajety)
         self._przycisk_kurs.setEnabled(not zajety)
         self._przycisk_deklaracja.setEnabled(not zajety)
         self._przycisk_zlozenie.setEnabled(not zajety)

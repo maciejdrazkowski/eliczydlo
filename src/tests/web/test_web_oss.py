@@ -160,6 +160,7 @@ def test_korekta_poprawia_date_rejestracji_i_zakonczenie(klient, konto, zegar, u
         data={
             "csrf": csrf, "token_operacji": "token-oss-korekta-0123456789",
             "data_rejestracji": "2027-01-01", "data_zakonczenia": "2027-07-01",
+            "potwierdzenie": "POPRAW REJESTRACJE OSS",
         },
     )
     assert "Data rejestracji i zakończenia w OSS poprawiona." in odp.text
@@ -344,6 +345,7 @@ def test_zlozenie_bez_rejestracji_odmawia_i_nic_nie_zapisuje(klient, konto, zega
 
 def test_deklaracja_pokazuje_kwoty_w_euro_z_faktury_wsto(klient, konto, zegar, ustawienia, baza_ksiegowa):
     zaloguj(klient, zegar)
+    _rejestracja_w_bazie(baza_ksiegowa)
     _wsto(baza_ksiegowa, 1)
     odp = klient.get("/oss?rok=2027&kwartal=1")
     assert odp.status_code == 200

@@ -1131,3 +1131,137 @@ def test_deklaracja_zaokragla_raz_na_grupe_panstwo_stawka(cfg_i_baza):
         ("DE", Decimal("19"), Decimal("470.59"), Decimal("89.41"))
     ]
     assert dekl.vat_ogolem == Decimal("89.41")
+
+
+def _sprzedaz_z_wierszem(conn, *, data: str = "2027-02-10") -> int:
+    """Faktura WSTO do DE na 1000,00 zł z wierszem rejestru VAT, zapisanym jak przy wystawieniu. GTU i TP są zapisane
+    (puste i nie), bo przeliczenie wiersza nie zgaduje oznaczeń, których nie ma na fakturze."""
+    faktura_id = _sprzedaz(conn, 1, data=data, netto="1000.00", kod="DE", stawka_panstwa="19", zrodlo="DE: 19 %")
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '', tp = 0 WHERE id = ?", (faktura_id,))
+    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+    return faktura_id
+
+
+def test_korekta_zakonczenia_bez_zamknietego_okresu_przelicza_wiersz_do_k_11(cfg_i_baza):
+    """Rejestracja od 1.01.2027, sprzedaż 10.02.2027 w procedurze (K_11 puste). Zakończenie 1.02.2027 wypycha ją
+    z procedury: wiersz zasila się od nowa jako `np I`, czyli K_11 = 1000,00 zł, bez flagi OSS. Okres nie był złożony."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz_z_wierszem(conn)
+    assert _wiersz_rejestru(conn, faktura_id)[4] == 1
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1))
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+    assert Decimal(k_11) == Decimal("1000.00")
+    assert oss == 0
+
+
+def test_korekta_zmieniajaca_procedure_w_zlozonym_viu_do_odmawia_z_lista(cfg_i_baza):
+    """VIU-DO za I kwartał już złożono. Zakończenie 1.02.2027 wypycha sprzedaż z 10.02.2027 z procedury, więc jej
+    wiersz musiałby się zmienić w złożonym okresie. Program odmawia z listą: data zakończenia zostaje pusta."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz_z_wierszem(conn)
+    uslugi_oss.zloz_deklaracje(
+        conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
+    )
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 2, 1))
+    assert blad.value.kod == "oss.wiersze_w_zamknietym_okresie"
+    assert "FV/2027/1" in str(blad.value)
+    assert conn.execute("SELECT data_zakonczenia FROM oss_rejestracja").fetchall() == [(None,)]
+    assert _wiersz_rejestru(conn, faktura_id)[4] == 1
+
+
+def test_stary_wiersz_bez_flagi_oss_przelicza_sie_do_procedury(cfg_i_baza):
+    """Wiersz zapisany przed migracją 0343 ma `oss_procedura` = 0 i 1000,00 zł w K_11, choć sprzedaż idzie w procedurze.
+    `oss przelicz-wiersze` zasila go od nowa: K_11 puste, flaga OSS 1, bez pominiętych (okres nie był złożony)."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz_z_wierszem(conn)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET oss_procedura = 0, k_11 = '1000.00' WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    przeliczone, pominiete = uslugi_oss.przelicz_wiersze(conn, kontekst=_kontekst())
+    assert [zmiana.numer for zmiana in przeliczone] == ["FV/2027/1"]
+    assert pominiete == ()
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+    assert Decimal(k_11 or "0") == 0
+    assert oss == 1
+
+
+def test_stary_wiersz_w_zlozonym_viu_do_zostaje_na_liscie(cfg_i_baza):
+    """Ten sam stary wiersz, ale VIU-DO za I kwartał złożono. Przeliczenie go nie rusza: zostaje z K_11 = 1000,00 zł
+    i trafia na listę do korekty poza programem."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 1, 1))
+    faktura_id = _sprzedaz_z_wierszem(conn)
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET oss_procedura = 0, k_11 = '1000.00' WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    )
+    uslugi_oss.zloz_deklaracje(
+        conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
+    )
+    przeliczone, pominiete = uslugi_oss.przelicz_wiersze(conn, kontekst=_kontekst())
+    assert przeliczone == ()
+    assert [zmiana.numer for zmiana in pominiete] == ["FV/2027/1"]
+    assert "VIU-DO" in pominiete[0].zamkniety
+    k_10, k_11, k_13, k_19, oss, wsto_ee = _wiersz_rejestru(conn, faktura_id)
+    assert (Decimal(k_11), oss) == (Decimal("1000.00"), 0)
+
+
+def test_zakonczenie_usuwa_sie_i_zostaje_w_dzienniku(cfg_i_baza):
+    """Zakończenie 1.03.2027 usuwa się poleceniem `usun_zakonczenie`: identyfikacja znów trwa. Oba kroki w dzienniku,
+    z datą zakończenia przed i po."""
+    import json
+
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 1))
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), usun_zakonczenie=True)
+    assert conn.execute("SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja").fetchall() == [
+        ("2026-12-01", None)
+    ]
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'oss_rejestracja_skorygowana' "
+        "ORDER BY rowid DESC LIMIT 1"
+    ).fetchone()
+    assert json.loads(przed)["data_zakonczenia"] == "2027-03-01"
+    assert json.loads(po)["data_zakonczenia"] is None
+
+
+def test_ponowna_rejestracja_to_osobny_okres_z_przerwa(cfg_i_baza):
+    """Po zakończeniu 1.03.2027 podatnik zarejestruje się od 1.06.2027. Sprzedaż z lutego idzie w procedurze z pierwszego
+    okresu, z kwietnia (przerwa) poza nią, z lipca z drugiego. Odmowy: otwarty okres i start przed końcem poprzedniego."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 12, 1))
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 6, 1))
+    assert blad.value.kod == "oss.juz_zarejestrowany"
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 3, 1))
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 2, 1))
+    assert blad.value.kod == "oss.rejestracja_przed_zakonczeniem"
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2027, 6, 1))
+    assert sprzedaz.okresy(conn) == ((date(2026, 12, 1), date(2027, 3, 1)), (date(2027, 6, 1), None))
+    assert sprzedaz.rejestracja_na(conn, date(2027, 2, 10)) == date(2026, 12, 1)
+    assert sprzedaz.rejestracja_na(conn, date(2027, 4, 1)) is None
+    assert sprzedaz.rejestracja_na(conn, date(2027, 7, 1)) == date(2027, 6, 1)
+
+
+def test_viu_do_za_kwartal_po_zakonczeniu_odmawia_a_kwartal_z_czescia_przechodzi(cfg_i_baza):
+    """Rejestracja 1.10.2026, zakończenie 1.01.2027. Kwartał od 1.01.2027 nie leży w okresie (VIU-DO odmowa), a IV
+    kwartał 2026 leży w nim (przechodzi)."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.zarejestruj(conn, kontekst=_kontekst(), data_rejestracji=date(2026, 10, 1))
+    uslugi_oss.korekta_rejestracji(conn, kontekst=_kontekst(), data_zakonczenia=date(2027, 1, 1))
+    with pytest.raises(OssError) as blad:
+        uslugi_oss.zloz_deklaracje(
+            conn, kontekst=_kontekst(), rok=2027, kwartal=1, zlozono=date(2027, 4, 20), dzisiaj=date(2027, 4, 25)
+        )
+    assert blad.value.kod == "oss.kwartal_po_zakonczeniu"
+    uslugi_oss.zloz_deklaracje(
+        conn, kontekst=_kontekst(), rok=2026, kwartal=4, zlozono=date(2027, 1, 20), dzisiaj=date(2027, 1, 25)
+    )
+    assert conn.execute("SELECT okres FROM zlozenie WHERE rodzaj = 'VIU-DO'").fetchall() == [("2026-12",)]

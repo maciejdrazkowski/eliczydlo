@@ -11,17 +11,20 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal, InvalidOperation
 
-from eliczydlo.bledy import NieprawidloweDaneError, OssError
+from eliczydlo.bledy import NieprawidloweDaneError, OssError, VatJpkError
 from eliczydlo.core import dziennik
+from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KRAJE_UE
 from eliczydlo.oss import sprzedaz
 from eliczydlo.oss.model import czy_numer_im, koniec_kwartalu, koniec_miesiaca, zaokr
 from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -40,25 +43,35 @@ def _zwolniony_z_vat(conn: sqlite3.Connection, dzien: date) -> bool:
 
 
 def zarejestruj(conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracji: date) -> None:
-    """Rejestracja w OSS od `data_rejestracji`. Jedna rejestracja na podmiot: druga to odmowa."""
+    """Rejestracja w OSS od `data_rejestracji`. Ponowna rejestracja po zakończeniu to osobny okres, od dnia nie
+    wcześniej niż zakończenie poprzedniego. Drugi otwarty okres to odmowa. Nowy okres przelicza wiersze rejestru VAT."""
     with operacja(conn, kontekst), transakcja(conn):
-        if sprzedaz.rejestracja(conn) is not None:
+        okresy = sprzedaz.okresy(conn)
+        if okresy and okresy[-1][1] is None:
             raise OssError(
-                "Podatnik jest już zarejestrowany w OSS. Zmiana państwa identyfikacji nie wchodzi "
-                "w tej wersji programu.",
+                f"Podatnik jest już zarejestrowany w OSS od {okresy[-1][0].isoformat()}. Kolejny okres można "
+                "zarejestrować dopiero po zakończeniu tego (`oss korekta`).",
                 kod="oss.juz_zarejestrowany",
             )
-        conn.execute(
-            "INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, ?)",
+        if okresy and data_rejestracji < okresy[-1][1]:
+            raise OssError(
+                f"Nowy okres rejestracji nie może zacząć się przed zakończeniem poprzedniego "
+                f"({okresy[-1][1].isoformat()}).",
+                kod="oss.rejestracja_przed_zakonczeniem",
+            )
+        cursor = conn.execute(
+            "INSERT INTO oss_rejestracja (data_rejestracji) VALUES (?)",
             (data_rejestracji.isoformat(),),
         )
+        id_okresu = wymagany_lastrowid(cursor)
         dziennik.zapisz(
             conn,
             operacja="oss_rejestracja_zapisana",
             encja="oss_rejestracja",
-            encja_id=1,
+            encja_id=id_okresu,
             dane_po={"data_rejestracji": data_rejestracji.isoformat()},
         )
+        _przelicz_po_zmianie_dat(conn)
 
 
 def korekta_rejestracji(
@@ -67,45 +80,183 @@ def korekta_rejestracji(
     kontekst: Kontekst,
     data_rejestracji: date | None = None,
     data_zakonczenia: date | None = None,
+    usun_zakonczenie: bool = False,
 ) -> None:
-    """Poprawia datę rejestracji w OSS i/lub datę zakończenia identyfikacji (pierwszy dzień bez rejestracji).
-    Podaje się co najmniej jedną datę; drugą zostawia jak była. Zmiana idzie do dziennika z wartościami przed
-    i po. Wpływa na próg (`oss.sprzedaz.rejestracja_na`) i na terminy VIU-DO w skrzynce."""
-    if data_rejestracji is None and data_zakonczenia is None:
+    """Poprawia daty ostatniego okresu rejestracji w OSS: datę rejestracji, datę zakończenia (pierwszy dzień bez
+    rejestracji) albo usuwa zakończenie, wtedy identyfikacja znowu trwa. Zmiana idzie do dziennika z wartościami przed
+    i po. Zmiana dat przelicza wiersze rejestru VAT; gdy któryś leży w złożonym okresie, korekta jest odmawiana z listą."""
+    if data_zakonczenia is not None and usun_zakonczenie:
         raise OssError(
-            "Podaj datę rejestracji albo datę zakończenia do poprawy.", kod="oss.korekta_pusta"
+            "Datę zakończenia podaje się albo usuwa, nie jedno i drugie.", kod="oss.korekta_sprzeczna"
+        )
+    if data_rejestracji is None and data_zakonczenia is None and not usun_zakonczenie:
+        raise OssError(
+            "Podaj datę rejestracji, datę zakończenia albo usunięcie zakończenia.", kod="oss.korekta_pusta"
         )
     with operacja(conn, kontekst), transakcja(conn):
-        wiersz = conn.execute(
-            "SELECT data_rejestracji, data_zakonczenia FROM oss_rejestracja WHERE id = 1"
-        ).fetchone()
-        if wiersz is None:
+        okresy = sprzedaz.okresy(conn)
+        if not okresy:
             raise OssError(
                 "Podatnik nie jest zarejestrowany w OSS, więc nie ma czego poprawiać. Najpierw `oss zarejestruj`.",
                 kod="oss.brak_rejestracji",
             )
-        przed = {"data_rejestracji": wiersz[0], "data_zakonczenia": wiersz[1]}
-        nowa_rejestracja = data_rejestracji.isoformat() if data_rejestracji is not None else wiersz[0]
-        nowe_zakonczenie = data_zakonczenia.isoformat() if data_zakonczenia is not None else wiersz[1]
-        # Daty w formacie RRRR-MM-DD porównują się tekstowo tak jak kalendarzowo.
-        if nowe_zakonczenie is not None and nowe_zakonczenie <= nowa_rejestracja:
+        poczatek, koniec = okresy[-1]
+        id_okresu = conn.execute(
+            "SELECT id FROM oss_rejestracja ORDER BY data_rejestracji DESC LIMIT 1"
+        ).fetchone()[0]
+        nowy_poczatek = data_rejestracji or poczatek
+        nowy_koniec = None if usun_zakonczenie else (data_zakonczenia or koniec)
+        if len(okresy) > 1 and nowy_poczatek < okresy[-2][1]:
             raise OssError(
-                f"Zakończenie identyfikacji ({nowe_zakonczenie}) musi być późniejsze niż rejestracja "
-                f"({nowa_rejestracja}).",
+                f"Rejestracja nie może zacząć się przed zakończeniem poprzedniego okresu ({okresy[-2][1].isoformat()}).",
+                kod="oss.rejestracja_przed_zakonczeniem",
+            )
+        if nowy_koniec is not None and nowy_koniec <= nowy_poczatek:
+            raise OssError(
+                f"Zakończenie identyfikacji ({nowy_koniec.isoformat()}) musi być późniejsze niż rejestracja "
+                f"({nowy_poczatek.isoformat()}).",
                 kod="oss.zakonczenie_przed_rejestracja",
             )
+        przed = {"data_rejestracji": poczatek.isoformat(), "data_zakonczenia": _iso_lub_brak(koniec)}
+        po = {"data_rejestracji": nowy_poczatek.isoformat(), "data_zakonczenia": _iso_lub_brak(nowy_koniec)}
         conn.execute(
-            "UPDATE oss_rejestracja SET data_rejestracji = ?, data_zakonczenia = ? WHERE id = 1",
-            (nowa_rejestracja, nowe_zakonczenie),
+            "UPDATE oss_rejestracja SET data_rejestracji = ?, data_zakonczenia = ? WHERE id = ?",
+            (po["data_rejestracji"], po["data_zakonczenia"], id_okresu),
         )
         dziennik.zapisz(
             conn,
             operacja="oss_rejestracja_skorygowana",
             encja="oss_rejestracja",
-            encja_id=1,
+            encja_id=id_okresu,
             dane_przed=przed,
-            dane_po={"data_rejestracji": nowa_rejestracja, "data_zakonczenia": nowe_zakonczenie},
+            dane_po=po,
         )
+        _przelicz_po_zmianie_dat(conn)
+
+
+def _iso_lub_brak(dzien: date | None) -> str | None:
+    return None if dzien is None else dzien.isoformat()
+
+
+@dataclass(frozen=True)
+class ZmianaWiersza:
+    """Wiersz rejestru VAT sprzedaży, którego flaga OSS nie zgadza się z datami rejestracji. `zamkniety` to powód,
+    dla którego program go nie rusza (złożony JPK albo VIU-DO, brak oznaczeń GTU i TP); `None` znaczy, że przeliczy."""
+
+    faktura_id: int
+    numer: str
+    okres: str
+    oss_procedura_przed: bool
+    oss_procedura_po: bool
+    zamkniety: str | None
+
+
+def _powod_viu_do(conn: sqlite3.Connection, okres: str) -> str | None:
+    """Czy VIU-DO za kwartał, do którego należy `okres` wiersza, jest już złożona. Jej kwoty idą z wierszy."""
+    rok, miesiac = (int(czesc) for czesc in okres.split("-"))
+    kwartal = (miesiac - 1) // 3 + 1
+    if uslugi_zlozenia.czy_zlozono(
+        conn, kanal="inny", rodzaj=RODZAJ_ZLOZENIA, okres=sprzedaz.okres_viu_do(rok, kwartal)
+    ):
+        return f"za {kwartal}. kwartał {rok} złożono VIU-DO"
+    return None
+
+
+def _powod_zamkniecia(conn: sqlite3.Connection, faktura_id: int, okres: str) -> str | None:
+    powod = rv_model.powod_zamkniecia_okresu(conn, okres) or _powod_viu_do(conn, okres)
+    if powod is not None:
+        return powod
+    try:
+        rv_model.gtu_i_tp_faktury(conn, faktura_id)
+    except VatJpkError:
+        return "brak zapisanych oznaczeń GTU i TP, których program nie zgaduje"
+    return None
+
+
+def plan_przeliczenia(conn: sqlite3.Connection) -> tuple[ZmianaWiersza, ...]:
+    """Wiersze rejestru VAT sprzedaży, których flaga `oss_procedura` nie zgadza się z regułą dla bieżących dat
+    rejestracji. Tylko odczyt."""
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    kandydaci = kursor.execute(
+        "SELECT r.faktura_sprzedazy_id, r.okres, r.oss_procedura, f.numer, f.data_sprzedazy, f.data_wystawienia "
+        "FROM rejestr_vat_sprzedaz AS r JOIN faktura_sprzedazy AS f ON f.id = r.faktura_sprzedazy_id "
+        "WHERE r.faktura_sprzedazy_id IN "
+        "(SELECT faktura_id FROM pozycja_faktury_sprzedazy WHERE oss_rodzaj IS NOT NULL) "
+        "ORDER BY r.faktura_sprzedazy_id"
+    ).fetchall()
+    zmiany: list[ZmianaWiersza] = []
+    for wiersz in kandydaci:
+        pozycje = kursor.execute(
+            "SELECT stawka_vat, wartosc_netto, kwota_vat, stan_przed, oss_rodzaj, oss_stawka_panstwa "
+            "FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? ORDER BY lp",
+            (wiersz["faktura_sprzedazy_id"],),
+        ).fetchall()
+        procedura = rv_model.czy_oss_procedura(conn, wiersz["data_sprzedazy"], wiersz["data_wystawienia"], pozycje)
+        przed = bool(wiersz["oss_procedura"])
+        if procedura == przed:
+            continue
+        faktura_id = wiersz["faktura_sprzedazy_id"]
+        zmiany.append(
+            ZmianaWiersza(
+                faktura_id=faktura_id,
+                numer=wiersz["numer"],
+                okres=wiersz["okres"],
+                oss_procedura_przed=przed,
+                oss_procedura_po=procedura,
+                zamkniety=_powod_zamkniecia(conn, faktura_id, wiersz["okres"]),
+            )
+        )
+    return tuple(zmiany)
+
+
+def _przelicz_wiersz(conn: sqlite3.Connection, zmiana: ZmianaWiersza) -> None:
+    """Wiersz rejestru VAT zasila się od nowa z faktury (ta sama funkcja co przy wystawieniu), a stary idzie do
+    dziennika z flagą przed i po."""
+    stary = conn.execute(
+        "SELECT id FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (zmiana.faktura_id,)
+    ).fetchone()
+    conn.execute("DELETE FROM rejestr_vat_sprzedaz WHERE id = ?", (stary[0],))
+    gtu, tp = rv_model.gtu_i_tp_faktury(conn, zmiana.faktura_id)
+    rv_model.zasilanie_sprzedaz(conn, zmiana.faktura_id, gtu=gtu, tp=tp)
+    dziennik.zapisz(
+        conn,
+        operacja="rejestr_vat_sprzedaz_przeliczona_oss",
+        encja="faktura_sprzedazy",
+        encja_id=zmiana.faktura_id,
+        dane_przed={"oss_procedura": zmiana.oss_procedura_przed},
+        dane_po={"oss_procedura": zmiana.oss_procedura_po, "numer": zmiana.numer},
+    )
+
+
+def _przelicz_po_zmianie_dat(conn: sqlite3.Connection) -> None:
+    """Po zmianie dat rejestracji: wszystkie wiersze do przeliczenia od razu, albo odmowa z listą, gdy któryś
+    leży w złożonym okresie. Sprzedaż nie może zniknąć z obu rozliczeń po cichu."""
+    plan = plan_przeliczenia(conn)
+    zamkniete = [zmiana for zmiana in plan if zmiana.zamkniety is not None]
+    if zamkniete:
+        opisy = "; ".join(f"{z.numer} ({z.zamkniety})" for z in zamkniete)
+        raise OssError(
+            f"Daty nie zmieniono: wiersze rejestru VAT w zamkniętych okresach nie przeliczą się same: {opisy}. "
+            "Korekta tych wierszy idzie poza programem.",
+            kod="oss.wiersze_w_zamknietym_okresie",
+        )
+    for zmiana in plan:
+        _przelicz_wiersz(conn, zmiana)
+
+
+def przelicz_wiersze(
+    conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[tuple[ZmianaWiersza, ...], tuple[ZmianaWiersza, ...]]:
+    """Przelicza wiersze rejestru VAT, których flaga OSS nie zgadza się z datami rejestracji (stare wiersze sprzed
+    migracji 0343 i wiersze po zmianie dat). Wiersze w okresach złożonych zostają: zwraca (przeliczone, pominięte)."""
+    with operacja(conn, kontekst), transakcja(conn):
+        plan = plan_przeliczenia(conn)
+        przeliczone = tuple(zmiana for zmiana in plan if zmiana.zamkniety is None)
+        pominiete = tuple(zmiana for zmiana in plan if zmiana.zamkniety is not None)
+        for zmiana in przeliczone:
+            _przelicz_wiersz(conn, zmiana)
+        return przeliczone, pominiete
 
 
 def ustaw_kurs_ebc(
@@ -170,17 +321,28 @@ def _sprawdz_zlozenie_viu_do(
 ) -> None:
     """VIU-DO odnotowuje się tylko po rejestracji, za kwartał, który nie kończy się przed nią, i po końcu tego
     kwartału (art. 130c ustawy o VAT). Program nie zgaduje, za który kwartał i kiedy składa się deklarację."""
-    poczatek = sprzedaz.rejestracja(conn)
-    if poczatek is None:
+    okresy = sprzedaz.okresy(conn)
+    if not okresy:
         raise OssError(
             "Podatnik nie jest zarejestrowany w OSS, więc nie ma VIU-DO do odnotowania. Najpierw `oss zarejestruj`.",
             kod="oss.brak_rejestracji",
         )
-    if koniec < poczatek:
+    if koniec < okresy[0][0]:
         raise OssError(
-            f"Kwartał kończy się {koniec.isoformat()}, przed rejestracją w OSS od {poczatek.isoformat()}. "
+            f"Kwartał kończy się {koniec.isoformat()}, przed rejestracją w OSS od {okresy[0][0].isoformat()}. "
             "Za taki kwartał nie ma VIU-DO.",
             kod="oss.kwartal_przed_rejestracja",
+        )
+    # Kwartał musi zacząć się przed końcem okresu rejestracji: pierwszy dzień kwartału równy zakończeniu to już
+    # dzień bez rejestracji, więc VIU-DO za taki kwartał nie istnieje.
+    pierwszy_dzien = date(koniec.year, koniec.month - 2, 1)
+    if not any(
+        poczatek <= koniec and (zakonczenie is None or pierwszy_dzien < zakonczenie) for poczatek, zakonczenie in okresy
+    ):
+        raise OssError(
+            f"Kwartał od {pierwszy_dzien.isoformat()} nie leży w okresie rejestracji w OSS: identyfikacja "
+            f"zakończyła się {okresy[-1][1].isoformat()}. Za taki kwartał nie ma VIU-DO.",
+            kod="oss.kwartal_po_zakonczeniu",
         )
     if zlozono <= koniec:
         raise OssError(
