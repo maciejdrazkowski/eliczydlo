@@ -734,7 +734,8 @@ def test_uszkodzony_rejestr_pokazuje_ostrzezenie_w_pasku_naglowka(
         przelacznik.zbuduj_okno()
         okno = przelacznik.okno
         assert okno is not None
-        assert okno._naglowek.status.text() == ostrzezenie
+        # `text()` zwraca napis przycięty do szerokości paska, a `pelny_tekst()` to ostrzeżenie w całości.
+        assert okno._naglowek.status.pelny_tekst() == ostrzezenie
         assert okno._naglowek.status.stan() == STAN_BLAD
     finally:
         if przelacznik.okno is not None:
