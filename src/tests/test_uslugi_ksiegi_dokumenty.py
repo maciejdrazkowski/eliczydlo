@@ -2581,9 +2581,10 @@ def test_zakup_w_zlotych_ma_date_operacji_z_wykonania(
 
 
 def _daty_dekretu(conn: sqlite3.Connection, dekret_id: int | None) -> tuple[str, str]:
-    return conn.execute(
+    wiersz = conn.execute(
         "SELECT data_operacji, data_zaksiegowania FROM dekret WHERE id = ?", (dekret_id,)
     ).fetchone()
+    return (wiersz[0], wiersz[1])
 
 
 def test_dekret_sprzedazy_datuje_operacje_data_sprzedazy(
