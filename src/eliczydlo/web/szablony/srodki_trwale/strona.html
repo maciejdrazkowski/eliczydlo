@@ -69,7 +69,7 @@
   {% else %}
   <form method="post" action="/srodki-trwale/zbycie" class="nieodwracalne">
     <h3>Zbycie jest NIEODWRACALNE</h3>
-    <p>Amortyzacja kończy się z miesiącem zbycia, a ewidencja nie zna cofania. Przychód wpisz tylko, gdy sprzedaż NIE jest już zaksięgowana fakturą z tego programu — w przeciwnym razie policzysz przychód podwójnie.</p>
+    <p>Amortyzacja kończy się z miesiącem zbycia, a ewidencja nie zna cofania. Jeśli sprzedaż jest już zaksięgowana fakturą z tego programu, wskaż tę fakturę z listy, żeby przychód nie został policzony podwójnie.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zbycia }}">
     <input type="hidden" name="id" value="{{ wybrany.id }}">
@@ -82,7 +82,12 @@
     </fieldset>
     <label for="dokument">Dokument zbycia</label>
     <input type="text" id="dokument" name="dokument" placeholder="np. Faktura sprzedaży nr 12/2026" required autocomplete="off">
-    <label for="przychod">Przychód ze zbycia</label>
+    <label for="wpis-kpir">Faktura z KPiR</label>
+    <select id="wpis-kpir" name="wpis_kpir">
+      <option value="">Sprzedaży nie ma jeszcze w KPiR (przychód wpisz niżej)</option>
+      {% for w in wpisy_faktur %}<option value="{{ w.id }}">{{ w.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="przychod">Przychód ze zbycia (przy fakturze z listy: część wpisu przypadająca na składnik, 0,00 = cały wpis)</label>
     <input type="text" id="przychod" name="przychod" value="0,00" inputmode="decimal" required autocomplete="off">
     <label for="potwierdzenie-zbycia">Aby potwierdzić, wpisz: <code>{{ wybrany.fraza_zbycia }}</code></label>
     <input type="text" id="potwierdzenie-zbycia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">

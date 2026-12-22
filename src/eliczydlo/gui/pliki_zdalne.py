@@ -76,22 +76,19 @@ class PobieraczPlikow(QObject):
         self,
         sciezka_serwera: str | Path,
         po_pobraniu: Callable[[Path], object],
-        *,
-        swiezo: bool = False,
     ) -> None:
         """Zleca pobranie; `po_pobraniu(lokalna)` woła się w wątku UI po
         udanym pobraniu. Porażka pokazuje odmowę domenową (połączenie, plik
         poza katalogami danych, brak pliku)."""
         token = ("pobranie-pliku", next(_LICZNIK))
         self._oczekujace[token] = po_pobraniu
-        self._watek.pobierz_plik(token, sciezka_serwera, swiezo=swiezo)
+        self._watek.pobierz_plik(token, sciezka_serwera)
 
-    def otworz(self, sciezka_serwera: str | Path, *, nazwa_rodzaju: str, swiezo: bool = False) -> None:
+    def otworz(self, sciezka_serwera: str | Path, *, nazwa_rodzaju: str) -> None:
         """Pobiera plik serwera i otwiera go programem systemu."""
         self.pobierz(
             sciezka_serwera,
             lambda lokalna: otworz_plik_lokalny(self._rodzic, lokalna, nazwa_rodzaju=nazwa_rodzaju),
-            swiezo=swiezo,
         )
 
     def _pobrany(self, token: object, lokalna: object) -> None:
@@ -127,8 +124,7 @@ class PrzyciskPlikuSerwera(QPushButton):
 
     def _otworz(self) -> None:
         if self._pobieracz is not None and self._sciezka is not None:
-            # Plik pod tą samą ścieżką bywa zapisany od nowa (kolejny zapis tego samego okresu).
-            self._pobieracz.otworz(self._sciezka, nazwa_rodzaju=self._nazwa_rodzaju, swiezo=True)
+            self._pobieracz.otworz(self._sciezka, nazwa_rodzaju=self._nazwa_rodzaju)
 
 
 class PanelPlikowSerwera(QWidget):
@@ -156,11 +152,8 @@ class PanelPlikowSerwera(QWidget):
             return
         for sciezka in sciezki:
             przycisk = QPushButton(f"Otwórz {Path(str(sciezka)).name} (pobierz z serwera)", self)
-            # Plik pod tą samą ścieżką bywa zapisany od nowa (kolejny zapis tego samego okresu).
             przycisk.clicked.connect(
-                lambda _=False, s=sciezka: self._pobieracz.otworz(
-                    s, nazwa_rodzaju=self._nazwa_rodzaju, swiezo=True
-                )
+                lambda _=False, s=sciezka: self._pobieracz.otworz(s, nazwa_rodzaju=self._nazwa_rodzaju)
             )
             self._uklad.addWidget(przycisk)
             self._przyciski.append(przycisk)

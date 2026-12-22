@@ -9,6 +9,7 @@ plik serwera musi leżeć w katalogach danych podmiotu. „Laptop” to katalog
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import date
 from pathlib import Path
@@ -157,9 +158,7 @@ def _nie_ma_sciezki_laptopa(okno: Any, laptop: Path) -> None:
 # --- otwieranie plików serwera ---------------------------------------------
 
 
-def test_pdf_faktury_jest_pobierany_raz_a_drugie_otwarcie_bierze_go_z_katalogu_podrecznego(
-    qtbot, okno, otwarte
-):
+def test_pdf_faktury_jest_pobierany_przy_kazdym_otwarciu(qtbot, okno, otwarte):
     pdf = _plik_serwera(okno, "2026", "faktury", "FV-1.pdf")
     ekran = EkranFakturySprzedazy(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
     qtbot.addWidget(ekran)
@@ -170,7 +169,7 @@ def test_pdf_faktury_jest_pobierany_raz_a_drugie_otwarcie_bierze_go_z_katalogu_p
     ekran._otworz_pdf()
     qtbot.waitUntil(lambda: len(otwarte) == 2, timeout=60000)
 
-    assert okno.lacze.pobrania_plikow == [str(pdf)]
+    assert okno.lacze.pobrania_plikow == [str(pdf)] * 2
     assert otwarte[0] == otwarte[1] != str(pdf)
     assert Path(otwarte[0]).is_relative_to(_katalog_podreczny(okno))
     assert Path(otwarte[0]).name == "FV-1.pdf" and Path(otwarte[0]).read_bytes() == PDF
@@ -220,21 +219,21 @@ def test_dwa_pliki_o_tej_samej_nazwie_z_roznych_katalogow_nie_nadpisuja_sie(qtbo
     assert Path(otwarte[0]).read_bytes().endswith(b" A") and Path(otwarte[1]).read_bytes().endswith(b" B")
 
 
-def test_swieze_pobranie_zastepuje_plik_wygenerowany_ponownie_pod_ta_sama_nazwa(qtbot, okno):
+def test_plik_wygenerowany_ponownie_pod_ta_sama_nazwa_jest_pobierany_od_nowa(qtbot, okno):
     eksport = _plik_serwera(okno, "2026", "eksport.csv", tresc=b"stary")
     wynik: list[Any] = []
     okno.watek.plik_pobrany.connect(lambda _t, plik: wynik.append(Path(plik)))
     okno.watek.pobierz_plik("p1", eksport)
     qtbot.waitUntil(lambda: len(wynik) == 1, timeout=60000)
+    assert wynik[0].read_bytes() == b"stary"
+
+    # Serwer generuje ten sam plik od nowa (np. QR po wpłacie): drugie pobranie
+    # ma być z nowej zawartości, a nie z kopii z pierwszego pobrania.
     eksport.write_bytes(b"nowy")
-
-    okno.watek.pobierz_plik("p2", eksport)  # z katalogu podręcznego
+    okno.watek.pobierz_plik("p2", eksport)
     qtbot.waitUntil(lambda: len(wynik) == 2, timeout=60000)
-    assert wynik[1].read_bytes() == b"stary" and okno.lacze.pobrania_plikow == [str(eksport)]
-
-    okno.watek.pobierz_plik("p3", eksport, swiezo=True)
-    qtbot.waitUntil(lambda: len(wynik) == 3, timeout=60000)
-    assert wynik[2].read_bytes() == b"nowy" and okno.lacze.pobrania_plikow == [str(eksport)] * 2
+    assert hashlib.sha256(wynik[1].read_bytes()).digest() == hashlib.sha256(b"nowy").digest()
+    assert okno.lacze.pobrania_plikow == [str(eksport)] * 2
 
 
 def test_plik_poza_katalogami_danych_jest_odmowa_i_nic_sie_nie_otwiera(qtbot, okno, laptop, otwarte, monkeypatch):

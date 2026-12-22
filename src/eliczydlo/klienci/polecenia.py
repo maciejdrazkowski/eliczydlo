@@ -2638,6 +2638,12 @@ def pobierz_srodki_trwale(
     return kpir_wszystkie_srodki_trwale(conn)
 
 
+def pobierz_wpisy_faktur_do_zbycia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[kpir_srodki_trwale.WpisFakturyDoZbycia, ...]:
+    return kpir_srodki_trwale.wpisy_faktur_do_zbycia(conn)
+
+
 def pobierz_plan_odpisow(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2837,6 +2843,7 @@ def zbadz_skladnik(
     przyczyna: str,
     dokument: str,
     przychod: Decimal,  # jak `wartosc_poczatkowa` wyżej
+    przychod_z_kpir_wpisu_id: int | None = None,
 ) -> uslugi_kpir.WynikZbyciaSkladnika:
     return uslugi_kpir.zbadz_skladnik_i_eksportuj(
         cfg,
@@ -2847,6 +2854,7 @@ def zbadz_skladnik(
         przyczyna=przyczyna,
         dokument=dokument,
         przychod=przychod,
+        przychod_z_kpir_wpisu_id=przychod_z_kpir_wpisu_id,
     )
 
 

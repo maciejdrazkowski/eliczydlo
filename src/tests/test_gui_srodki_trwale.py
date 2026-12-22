@@ -19,7 +19,7 @@ from decimal import Decimal
 
 import pytest
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import QDialog, QPushButton
+from PySide6.QtWidgets import QDialog, QLabel, QPushButton
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -445,6 +445,9 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
     def _exec_wypelniony(self):
         self._data_zbycia.setDate(QDate(2026, 8, 20))
         self._pole_dokument.setText("Faktura sprzedaży nr 1/2026")
+        # Sprzedaż bez faktury z programu musi mieć przychód: 0,00 bez wpisu KPiR
+        # to odmowa `kpir.zbycie_bez_przychodu`, a nie zapis zbycia.
+        self._pole_przychod.setText("3000,00")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
@@ -452,8 +455,14 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
         "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
     )
 
+    # Zbycie zleca trzy polecenia: odczyt wpisów faktur (krok przed dialogiem),
+    # samo zbycie i odświeżenie listy. Czekamy na komplet, nie na pierwszy wynik.
     with pomost_zadan.czekaj_na(
-        qtbot, ekran_modul._POL_ZBADZ, ekran_modul._POL_LISTA, timeout=5000
+        qtbot,
+        ekran_modul._POL_LISTA_WPISOW_ZBYCIA,
+        ekran_modul._POL_ZBADZ,
+        ekran_modul._POL_LISTA,
+        timeout=5000,
     ):
         ekran._przycisk_zbadz.click()
 
@@ -471,6 +480,130 @@ def test_zbadz_skladnik_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, mo
     srodek = _z_dysku(sciezka_bazy, _odczyt)
     assert srodek["data_zbycia"] == "2026-08-20"
     assert srodek["przyczyna_zbycia"] == "S"
+
+    def _odczyt_wylaczen(c):
+        c.row_factory = sqlite3.Row
+        return c.execute(
+            "SELECT przychod FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?",
+            (srodek_id,),
+        ).fetchall()
+
+    # Kwota z formularza wchodzi do wyłączenia z podstawy składki bez zmian.
+    wylaczenia = _z_dysku(sciezka_bazy, _odczyt_wylaczen)
+    assert [Decimal(w["przychod"]) for w in wylaczenia] == [Decimal("3000")]
+
+def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Sprzedaż z faktury z programu: okno pokazuje wpisy KPiR faktur sprzedaży,
+    wybrany wpis idzie do zbycia jako `przychod_z_kpir_wpisu_id` i jego przychód
+    wychodzi z podstawy składki. Kwoty: 3 000,00 z faktury na wpisie KPiR."""
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(watek.conn, srodek_id, "2026-08")
+    wpis_faktury = kpir_model.zaksieguj_przychod(
+        watek.conn,
+        rok=2026,
+        miesiac="2026-08",
+        data_zdarzenia=date(2026, 8, 20),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1234567890",
+        nazwa_kontrahenta="Nabywca sp. z o.o.",
+        opis="Faktura FV/2026/4",
+        kwota_netto=Decimal("3000"),
+        nip_pracodawcow=[],
+        zrodlo_id=4,
+    )
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+    ekran._tabela.selectRow(0)
+
+    pozycje_listy: list[int] = []
+
+    def _exec_wypelniony(self):
+        pozycje_listy.append(self._wpis_faktury.count())
+        self._wpis_faktury.setCurrentIndex(1)
+        self._data_zbycia.setDate(QDate(2026, 8, 20))
+        self._pole_dokument.setText("Faktura sprzedaży nr FV/2026/4")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+
+    # Zbycie zleca trzy polecenia: odczyt wpisów faktur (krok przed dialogiem),
+    # samo zbycie i odświeżenie listy. Czekamy na komplet, nie na pierwszy wynik.
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA_WPISOW_ZBYCIA,
+        ekran_modul._POL_ZBADZ,
+        ekran_modul._POL_LISTA,
+        timeout=5000,
+    ):
+        ekran._przycisk_zbadz.click()
+
+    # Pierwsza pozycja to „bez faktury z programu”, druga to jedyny wpis faktury.
+    assert pozycje_listy == [2]
+
+    def _odczyt(c):
+        zbycie = c.execute(
+            "SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()[0]
+        wylaczenie = c.execute(
+            "SELECT przychod, kpir_wpis_id FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?",
+            (srodek_id,),
+        ).fetchone()
+        return zbycie, wylaczenie
+
+    zbycie, wylaczenie = _z_dysku(sciezka_bazy, _odczyt)
+    assert zbycie == "2026-08-20"
+    przychod, wpis = wylaczenie
+    assert (Decimal(przychod), wpis) == (Decimal("3000"), wpis_faktury)
+
+
+def test_zbadz_dialog_mowi_co_znaczy_zero_i_kwota_czesci_i_skad_jest_wpis(qtbot):
+    """Okno mówi to samo co strona: przy wpisie z listy 0,00 to cały wpis, a kwota to część.
+    Pozycja ręczna na liście ma napis o pochodzeniu, żeby nie wyglądała jak faktura z programu."""
+    wiersz = WierszSrodkaTrwalego(
+        id=1,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia="2026-09-15",
+        wartosc_poczatkowa=Decimal("40000.00"),
+        metoda_amortyzacji="liniowa",
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        odpis_miesieczny=Decimal("666.67"),
+        dotychczasowe_odpisy=Decimal("0"),
+        wartosc_netto=Decimal("40000.00"),
+    )
+    reczny = srodki_trwale.WpisFakturyDoZbycia(
+        id=5,
+        miesiac="2026-09",
+        dowod="Dowód 3/2026",
+        opis="Sprzedaż prasy na umowę",
+        przychod=Decimal("20000"),
+        dostepny=Decimal("20000"),
+        reczny=True,
+    )
+    dialog = dialogi_modul.ZbadzSkladnikDialog(wiersz, (reczny,))
+    qtbot.addWidget(dialog)
+
+    napisy = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert any("0,00 znaczy cały wpis" in napis and "część" in napis for napis in napisy)
+    assert "wpis ręczny" in dialog._wpis_faktury.itemText(1)
+
 
 def test_bramka_zbadz_wylaczona_dla_juz_zbytego(qtbot, watek_gotowy):
     """Bramka widoczna PRZED kliknięciem (punkt 1 — ta sama

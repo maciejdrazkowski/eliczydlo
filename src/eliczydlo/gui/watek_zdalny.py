@@ -219,7 +219,6 @@ class _PobierzPlik:
 
     token: object
     sciezka: str
-    swiezo: bool
 
 
 @dataclass(frozen=True)
@@ -309,15 +308,14 @@ class WatekZdalny(WatekBazy):
         """Wołane z wątku UI: wkłada do kolejki pobranie kopii od nowa."""
         self._kolejka.put(_OdswiezKopie())
 
-    def pobierz_plik(self, token: object, sciezka_serwera: str | Path, *, swiezo: bool = False) -> None:
+    def pobierz_plik(self, token: object, sciezka_serwera: str | Path) -> None:
         """Wołane z wątku UI: wkłada do kolejki pobranie pliku serwera
         (z katalogów danych podmiotu) do katalogu podręcznego okna. Wynik
         wraca sygnałem `plik_pobrany(token, Path)` albo `plik_blad(token,
-        wyjątek)`. Plik już pobrany pod tą ścieżką serwera jest brany z
-        katalogu podręcznego (drugie otwarcie nie łączy się z serwerem),
-        chyba że `swiezo`: plik, który serwer właśnie wygenerował pod starą
-        nazwą (eksport), trzeba pobrać od nowa."""
-        self._kolejka.put(_PobierzPlik(token, str(sciezka_serwera), swiezo))
+        wyjątek)`. Plik jest pobierany za każdym razem od nowa: serwer
+        generuje pod tą samą nazwą nową zawartość (QR z kwotą po wpłacie,
+        PDF po dosłaniu), więc kopia z poprzedniego pobrania bywa nieaktualna."""
+        self._kolejka.put(_PobierzPlik(token, str(sciezka_serwera)))
 
     def sprawdz_stan_polecenia(self, token: object, command_id: str) -> None:
         """Wołane z wątku UI po `WynikNierozstrzygniety`: wkłada do kolejki
@@ -450,20 +448,15 @@ class WatekZdalny(WatekBazy):
 
     def _pobierz_plik_na_zadanie(self, zadanie: _PobierzPlik) -> None:
         try:
-            plik = self._pobierz_do_podrecznego(zadanie.sciezka, swiezo=zadanie.swiezo)
+            plik = self._pobierz_do_podrecznego(zadanie.sciezka)
         except Exception as blad:  # noqa: BLE001 — porażka pobrania wraca do ekranu, wątek żyje dalej
             self.plik_blad.emit(zadanie.token, blad)
         else:
             self.plik_pobrany.emit(zadanie.token, plik)
 
-    def _pobierz_do_podrecznego(self, sciezka_serwera: str, *, swiezo: bool) -> Path:
+    def _pobierz_do_podrecznego(self, sciezka_serwera: str) -> Path:
         assert self._lacze is not None
-        katalog = self.katalog_podreczny_pliku(sciezka_serwera)
-        if not swiezo and katalog.is_dir():
-            zapisane = [plik for plik in katalog.iterdir() if plik.is_file()]
-            if len(zapisane) == 1:
-                return zapisane[0]
-        return self._lacze.pobierz_plik(self._podmiot, sciezka_serwera, katalog)
+        return self._lacze.pobierz_plik(self._podmiot, sciezka_serwera, self.katalog_podreczny_pliku(sciezka_serwera))
 
     def _odswiez_na_zadanie(self) -> None:
         self._ustaw_stan(replace(self._stan_kopii, odswiezanie=True))

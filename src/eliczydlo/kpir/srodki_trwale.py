@@ -747,6 +747,110 @@ class WynikZbycia:
     koszt_pominiety_powod: str | None
 
 
+@dataclass(frozen=True)
+class WpisFakturyDoZbycia:
+    """Wpis KPiR przychodu, który można wskazać przy zbyciu składnika."""
+
+    id: int
+    miesiac: str
+    #: Numer dowodu (kol. 4); pusty, gdy wpis go nie ma.
+    dowod: str
+    opis: str
+    #: Kol. 11 wpisu.
+    przychod: Decimal
+    #: Kol. 11 pomniejszona o to, co już wyłączono z podstawy składki.
+    dostepny: Decimal
+    #: `True`: przychód wpisany ręcznie, bez faktury z programu (`zrodlo_id` NULL).
+    reczny: bool
+
+    @property
+    def zrodlo(self) -> str:
+        """Napis o pochodzeniu wpisu dla okna, strony i CLI."""
+        return "wpis ręczny" if self.reczny else "faktura z programu"
+
+
+#: Wpis korekty (`zrodlo_typ` faktura) i wpis faktury, którą koryguje, z tego samego miesiąca.
+#: Korekta z tego miesiąca ma kol. 11 już w przychodzie faktury pierwotnej, więc sama nie jest
+#: pozycją listy zbycia. Korekta korekty nie wchodzi tu: jej pierwotny to korekta, a ta nie ma
+#: własnej grupy, więc zostaje osobną pozycją.
+_SQL_KOREKTY_ZLOZONE = """
+    SELECT k.id, o.id
+      FROM kpir_wpis AS k
+      JOIN faktura_sprzedazy AS kf ON kf.id = k.zrodlo_id
+      JOIN faktura_sprzedazy AS f ON f.id = kf.koryguje_fakture_id
+      JOIN kpir_wpis AS o ON o.zrodlo_typ = 'faktura_sprzedazy' AND o.zrodlo_id = f.id
+     WHERE k.zrodlo_typ = 'faktura_sprzedazy'
+       AND o.miesiac = k.miesiac
+       AND f.koryguje_fakture_id IS NULL
+"""
+
+
+def _korekty_zlozone(conn: sqlite3.Connection) -> dict[int, int]:
+    """Wpis korekty -> wpis faktury pierwotnej, w tym samym miesiącu."""
+    return {korekta: pierwotna for korekta, pierwotna in conn.execute(_SQL_KOREKTY_ZLOZONE).fetchall()}
+
+
+def _grupa_wpisu(zlozone: dict[int, int], wpis_id: int) -> list[int]:
+    """Wpis faktury pierwotnej i wpisy jej korekt z tego miesiąca. Całość to jedna pozycja
+    listy zbycia: przychód i wyłączenia z podstawy liczą się na całą grupę."""
+    return [wpis_id, *(korekta for korekta, pierwotna in zlozone.items() if pierwotna == wpis_id)]
+
+
+def _suma_kol11(conn: sqlite3.Connection, wpisy: list[int]) -> Decimal:
+    return sum(
+        (
+            Decimal(conn.execute("SELECT kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (wpis,)).fetchone()[0])
+            for wpis in wpisy
+        ),
+        Decimal("0"),
+    )
+
+
+def _suma_wylaczen(conn: sqlite3.Connection, wpisy: list[int]) -> Decimal:
+    """Przychód już wyłączony z podstawy składki na wpisach grupy (także na korekcie wpisanej
+    przed tym, zanim korekta przestała być osobną pozycją)."""
+    return sum(
+        (
+            Decimal(w[0])
+            for wpis in wpisy
+            for w in conn.execute(
+                "SELECT przychod FROM wylaczenie_ze_skladki WHERE kpir_wpis_id = ?", (wpis,)
+            ).fetchall()
+        ),
+        Decimal("0"),
+    )
+
+
+def wpisy_faktur_do_zbycia(conn: sqlite3.Connection) -> tuple[WpisFakturyDoZbycia, ...]:
+    """Wpisy faktur sprzedaży z programu, z których coś jeszcze można wyłączyć z podstawy
+    składki, od najnowszego miesiąca. Na liście są też przychody wpisane ręcznie (`zrodlo_id`
+    NULL, `zrodlo_typ` ten sam co faktury). Okno, strona i CLI czytają tę samą funkcją."""
+    zlozone = _korekty_zlozone(conn)
+    wynik: list[WpisFakturyDoZbycia] = []
+    for wpis_id, miesiac, zrodlo_id, dowod, opis in conn.execute(
+        "SELECT id, miesiac, zrodlo_id, kol4_nr_dowodu, kol8_opis FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_sprzedazy' ORDER BY miesiac DESC, id DESC"
+    ).fetchall():
+        if wpis_id in zlozone:
+            continue
+        grupa = _grupa_wpisu(zlozone, wpis_id)
+        przychod = _suma_kol11(conn, grupa)
+        dostepny = przychod - _suma_wylaczen(conn, grupa)
+        if dostepny > 0:
+            wynik.append(
+                WpisFakturyDoZbycia(
+                    id=wpis_id,
+                    miesiac=miesiac,
+                    dowod=dowod or "",
+                    opis=opis or "",
+                    przychod=przychod,
+                    dostepny=dostepny,
+                    reczny=zrodlo_id is None,
+                )
+            )
+    return tuple(wynik)
+
+
 def zbadz_skladnik(
     conn: sqlite3.Connection,
     srodek_trwaly_id: int,
@@ -790,7 +894,8 @@ def zbadz_skladnik(
     Przy `przychod_z_kpir_wpisu_id` wolno podać RÓWNIEŻ `przychod` — jako
     część wpisu przypadającą na ten składnik. Faktura bywa i za sprzedany
     sprzęt, i za usługę; bywa też za dwa składniki naraz. Bez podania
-    kwoty wyłączana jest cała kolumna 11 wpisu, a suma wyłączeń
+    kwoty wyłączana jest cała kolumna 11 wpisu (po korektach tej faktury z tego
+    miesiąca), a suma wyłączeń
     przypisanych do jednego wpisu nigdy nie może jej przekroczyć."""
     if przyczyna not in PRZYCZYNY_ZBYCIA:
         opis = ", ".join(PRZYCZYNY_ZBYCIA)
@@ -799,6 +904,14 @@ def zbadz_skladnik(
         raise ValueError("Przychód ze zbycia nie może być ujemny.")
     if not dokument.strip():
         raise ValueError("Dokument zbycia jest wymagany — bez niego nie ma śladu.")
+    if przyczyna == PRZYCZYNA_ODPLATNE_ZBYCIE and przychod == 0 and przychod_z_kpir_wpisu_id is None:
+        # Bez tego sprzedaż zapisze koszt i zero przychodu: podstawa składki
+        # wyjdzie zawyżona o przychód, którego program nie wyłączył i nie zaksięgował.
+        raise KpirError(
+            "Odpłatne zbycie bez przychodu: podaj kwotę przychodu ze zbycia albo wskaż wpis KPiR, "
+            "który już zaksięgował tę sprzedaż (z faktury albo wpisany ręcznie).",
+            kod="kpir.zbycie_bez_przychodu",
+        )
 
     miesiac = f"{data_zbycia.year:04d}-{data_zbycia.month:02d}"
 
@@ -873,7 +986,7 @@ def zbadz_skladnik(
 
         if przychod_z_kpir_wpisu_id is not None:
             wpis_przychodu = conn.execute(
-                "SELECT miesiac, kol11_razem_przychod FROM kpir_wpis WHERE id = ?",
+                "SELECT miesiac FROM kpir_wpis WHERE id = ?",
                 (przychod_z_kpir_wpisu_id,),
             ).fetchone()
             if wpis_przychodu is None:
@@ -885,23 +998,23 @@ def zbadz_skladnik(
                     f"{wpis_przychodu['miesiac']}, a zbycie z {miesiac}. Wyłączenie "
                     "z podstawy składki musi trafić w ten sam miesiąc co przychód, "
                     "który wyłącza.", kod="kpir.zbycie_niemozliwe")
-            kol11 = Decimal(wpis_przychodu["kol11_razem_przychod"])
+            zlozone = _korekty_zlozone(conn)
+            if przychod_z_kpir_wpisu_id in zlozone:
+                raise KpirError(
+                    f"Wpis id={przychod_z_kpir_wpisu_id} to korekta faktury z tego samego miesiąca "
+                    f"(faktura pierwotna: wpis id={zlozone[przychod_z_kpir_wpisu_id]}). Jej przychód "
+                    "jest już we wpisie faktury pierwotnej, więc wskaż ten wpis.",
+                    kod="kpir.zbycie_niemozliwe",
+                )
+            grupa = _grupa_wpisu(zlozone, przychod_z_kpir_wpisu_id)
+            kol11 = _suma_kol11(conn, grupa)
             # Kwota wyłączana może być MNIEJSZA niż cały wpis: jedna faktura
             # bywa i za sprzedany sprzęt, i za usługę, a bywa też za dwa
             # składniki naraz. Bez tego rozróżnienia dwa zbycia z jednej
             # faktury dawały dwa pełne wyłączenia, czyli wyłączenie kwoty,
             # której w księdze nigdy nie było.
             przychod_zbycia = przychod if przychod > 0 else kol11
-            juz_wylaczone = sum(
-                (
-                    Decimal(w["przychod"])
-                    for w in conn.execute(
-                        "SELECT przychod FROM wylaczenie_ze_skladki WHERE kpir_wpis_id = ?",
-                        (przychod_z_kpir_wpisu_id,),
-                    ).fetchall()
-                ),
-                Decimal("0"),
-            )
+            juz_wylaczone = _suma_wylaczen(conn, grupa)
             if juz_wylaczone + przychod_zbycia > kol11:
                 raise KpirError(
                     f"Wpis id={przychod_z_kpir_wpisu_id} ma przychód {kol11} zł, "

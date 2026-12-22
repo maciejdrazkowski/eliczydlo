@@ -204,6 +204,66 @@ def test_zbycie_walidacja_i_jedno_zbycie(klient, konto, zegar, ustawienia, baza_
     assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly").fetchone()[0] is None
 
 
+@pokrywa_mutacje("zbadz_skladnik")
+def test_zbycie_sprzedazy_z_faktury_wskazuje_wpis_kpir_z_listy(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    wpis = kpir_model.zaksieguj_przychod(
+        baza_ksiegowa,
+        rok=ROK,
+        miesiac=f"{ROK}-02",
+        data_zdarzenia=date(ROK, 2, 20),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1234567890",
+        nazwa_kontrahenta="Nabywca sp. z o.o.",
+        opis="Faktura FV/2026/3",
+        kwota_netto=Decimal("1500"),
+        nip_pracodawcow=[],
+        zrodlo_id=3,
+    )
+    csrf = zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}")
+    assert f'<option value="{wpis}">' in strona.text
+    dane = _dane(
+        csrf,
+        id=str(srodek),
+        data_zbycia=f"{ROK}-02-28",
+        przyczyna="S",
+        dokument="Faktura FV/2026/3",
+        przychod="0,00",
+        wpis_kpir=str(wpis),
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+    odp = klient.post("/srodki-trwale/zbycie", data=dane)
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0] == f"{ROK}-02-28"
+    przychod, wpis_wylaczenia = baza_ksiegowa.execute(
+        "SELECT przychod, kpir_wpis_id FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?", (srodek,)
+    ).fetchone()
+    assert (Decimal(przychod), wpis_wylaczenia) == (Decimal("1500"), wpis)
+
+
+@pokrywa_mutacje("zbadz_skladnik")
+def test_zbycie_odplatne_bez_kwoty_i_bez_faktury_nic_nie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf,
+        id=str(srodek),
+        data_zbycia=f"{ROK}-02-28",
+        przyczyna="S",
+        dokument="Umowa sprzedaży",
+        przychod="0,00",
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+    klient.post("/srodki-trwale/zbycie", data=dane)
+    assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0] is None
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM wylaczenie_ze_skladki") == 0
+
+
 @pokrywa_mutacje("uzupelnij_dane_jpk_st")
 def test_metadane_jpk_st_zapisuja_wiersz_i_eksport(klient, konto, zegar, ustawienia, baza_ksiegowa):
     srodek = _przyjmij(ustawienia, baza_ksiegowa)

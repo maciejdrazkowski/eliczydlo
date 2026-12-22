@@ -944,3 +944,241 @@ def test_tak_faktura_zaliczkowa_odmawia_bo_jej_termin_ma_inna_regule(conn: sqlit
 
     assert blad.value.kod == "podatki.zawieszenie_kasowe_nieustalone"
     assert "faktura zaliczkowa" in str(blad.value)
+
+
+def test_zbycie_z_faktury_wybranej_z_listy_wylacza_przychod_i_koszt_z_podstawy(conn: sqlite3.Connection):
+    # Ręcznie, wrzesień 2026: przychód bez faktury z programu 20 000,00 (kol. 10), faktura sprzedaży
+    # środka 50 000,00 netto zaksięgowana wpisem faktury (kol. 11). Środek przyjęty 15.09.2026: pierwszy
+    # odpis za październik, więc do zbycia 20.09.2026 nie ma rat, a wartość niezamortyzowana to cała
+    # wartość początkowa 40 000,00.
+    # Zbycie z tą fakturą: −50 000,00 przychodu (wpis faktury), +40 000,00 kosztu, nic nowego w kol. 10.
+    # Podstawa = 20 000,00 + 50 000,00 − 50 000,00 − (40 000,00 − 40 000,00) = 20 000,00, czyli
+    # 4,9 % = 980,00 zł. Bez wskazania faktury przychód 0 zostawiał podstawę 70 000,00.
+    _przychod(conn, "2026-09", date(2026, 9, 10), "20000", "Usługi wrześniowe")
+    faktura = _sprzedaz_z_faktury(conn, date(2026, 9, 20), "50000", 7)
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia=date(2026, 9, 15),
+        wartosc_poczatkowa=Decimal("40000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    wynik = srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="S",
+        dokument="Faktura FV/2026/7",
+        przychod_z_kpir_wpisu_id=faktura,
+    )
+
+    assert wynik.wartosc_niezamortyzowana == Decimal("40000")
+    przychod, koszt, wpis = conn.execute(
+        "SELECT przychod, koszt, kpir_wpis_id FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?",
+        (srodek_id,),
+    ).fetchone()
+    assert (Decimal(przychod), Decimal(koszt), wpis) == (Decimal("50000"), Decimal("40000"), faktura)
+    kol10 = conn.execute("SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)).fetchone()[0]
+    assert Decimal(kol10) == 0
+    assert _domknij_rok_i_wylicz(conn).roczna_podstawa == Decimal("20000.00")
+
+
+def test_odplatne_zbycie_bez_kwoty_i_bez_faktury_odmawia(conn: sqlite3.Connection):
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia=date(2026, 9, 15),
+        wartosc_poczatkowa=Decimal("40000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    with pytest.raises(srodki_trwale.KpirError) as blad:
+        srodki_trwale.zbadz_skladnik(
+            conn,
+            srodek_id,
+            data_zbycia=date(2026, 9, 20),
+            przyczyna="S",
+            dokument="Umowa sprzedaży",
+            przychod=Decimal("0"),
+        )
+
+    assert blad.value.kod == "kpir.zbycie_bez_przychodu"
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
+    assert conn.execute("SELECT count(*) FROM wylaczenie_ze_skladki").fetchone()[0] == 0
+    # Inne przyczyny nie wyceniają przychodu ze zbycia, więc zero jest tam poprawne.
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="K",
+        dokument="Protokół kradzieży",
+        przychod=Decimal("0"),
+    )
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] == "2026-09-20"
+
+
+def test_lista_wpisow_zbycia_pomija_wylaczone_i_pokazuje_przychody_reczne(conn: sqlite3.Connection):
+    # Ręczny przychód (bez faktury z programu) jest na liście, bo sprzedaż zaksięgowaną ręcznie
+    # też trzeba wskazać, żeby nie zapisać jej drugi raz. Pełnie wyłączona faktura znika.
+    pelny = _sprzedaz_z_faktury(conn, date(2026, 9, 2), "20000", 8)
+    czesc = _sprzedaz_z_faktury(conn, date(2026, 8, 3), "30000", 9)
+    reczny = _przychod(conn, "2026-09", date(2026, 9, 5), "1000", "Sprzedaż prasy na umowę")
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia=date(2026, 9, 1),
+        wartosc_poczatkowa=Decimal("40000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 2),
+        przyczyna="S",
+        dokument="Faktura FV/2026/8",
+        przychod_z_kpir_wpisu_id=pelny,
+    )
+
+    wpisy = srodki_trwale.wpisy_faktur_do_zbycia(conn)
+
+    # Od najnowszego miesiąca: ręczny z września, potem faktura z sierpnia.
+    assert [(w.id, w.dostepny, w.reczny) for w in wpisy] == [
+        (reczny, Decimal("1000"), True),
+        (czesc, Decimal("30000"), False),
+    ]
+    assert wpisy[0].zrodlo == "wpis ręczny"
+    assert wpisy[1].zrodlo == "faktura z programu"
+
+
+def test_korekta_z_tego_miesiaca_pomniejsza_dostepny_i_straz_zbycia(conn: sqlite3.Connection):
+    # Faktura 50 000,00 netto września 2026 i jej korekta −5 000,00 w tym samym miesiącu (osobny
+    # wpis KPiR z ujemną kwotą). Do wyłączenia zostaje 50 000,00 − 5 000,00 = 45 000,00. Obok
+    # sprzedaż ręczna 20 000,00, której korekta nie dotyczy.
+    _faktura(conn, 10, data_wystawienia="2026-09-10", data_sprzedazy="2026-09-10")
+    faktura = _sprzedaz_z_faktury(conn, date(2026, 9, 10), "50000", 10)
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, "
+        "data_sprzedazy, usluga_budowlana, koryguje_fakture_id, typ_korekty) "
+        "VALUES (11, 'FK/2026/11', 2026, 11, 'FK', '2026-09-12', '2026-09-10', 0, 10, 2)"
+    )
+    _sprzedaz_z_faktury(conn, date(2026, 9, 12), "-5000", 11)
+    reczny = _przychod(conn, "2026-09", date(2026, 9, 5), "20000", "Usługi wrześniowe")
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia=date(2026, 9, 15),
+        wartosc_poczatkowa=Decimal("40000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    wpisy = srodki_trwale.wpisy_faktur_do_zbycia(conn)
+
+    # Korekta sama (−5 000,00) nie jest na liście: jest w przychodzie faktury pierwotnej.
+    assert {w.id: w.dostepny for w in wpisy} == {faktura: Decimal("45000"), reczny: Decimal("20000")}
+
+    # Ponad 45 000,00 odmawia: straż liczy przychód wpisu po korekcie, a nie 50 000,00.
+    with pytest.raises(srodki_trwale.KpirError) as blad:
+        srodki_trwale.zbadz_skladnik(
+            conn,
+            srodek_id,
+            data_zbycia=date(2026, 9, 20),
+            przyczyna="S",
+            dokument="Faktura FV/2026/10",
+            przychod=Decimal("50000"),
+            przychod_z_kpir_wpisu_id=faktura,
+        )
+    assert blad.value.kod == "kpir.zbycie_niemozliwe"
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
+
+    # Bez kwoty (0,00 = cały wpis) wyłączane jest to, co zostało po korekcie: 45 000,00.
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="S",
+        dokument="Faktura FV/2026/10",
+        przychod_z_kpir_wpisu_id=faktura,
+    )
+    przychod = conn.execute(
+        "SELECT przychod FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0]
+    assert Decimal(przychod) == Decimal("45000")
+
+
+def _korekta_w_tym_miesiacu(conn: sqlite3.Connection, faktura_id: int, korekta_id: int, kwota: str) -> int:
+    """Korekta FK/2026 wystawiona 12.09.2026 (typ 1: skutek w dacie ujęcia faktury), z osobnym
+    wpisem KPiR w tym samym miesiącu co faktura pierwotna."""
+    _faktura(conn, faktura_id, data_wystawienia="2026-09-10", data_sprzedazy="2026-09-10")
+    faktura = _sprzedaz_z_faktury(conn, date(2026, 9, 10), "50000", faktura_id)
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (id, numer, rok, nr_w_roku, seria, data_wystawienia, "
+        "data_sprzedazy, usluga_budowlana, koryguje_fakture_id, typ_korekty) "
+        "VALUES (?, ?, 2026, ?, 'FK', '2026-09-12', '2026-09-10', 0, ?, 1)",
+        (korekta_id, f"FK/2026/{korekta_id}", korekta_id, faktura_id),
+    )
+    _sprzedaz_z_faktury(conn, date(2026, 9, 12), kwota, korekta_id)
+    return faktura
+
+
+def test_korekta_w_gore_z_tego_miesiaca_nie_podwaja_przychodu(conn: sqlite3.Connection):
+    # Faktura 50 000,00 netto i korekta +5 000,00 we wrześniu 2026. Przychód faktury po korekcie to
+    # 55 000,00. Korekta nie jest osobną pozycją listy ani drugim źródłem dostępnej kwoty.
+    faktura = _korekta_w_tym_miesiacu(conn, 20, 21, "5000")
+    korekta = conn.execute("SELECT id FROM kpir_wpis WHERE zrodlo_id = 21").fetchone()[0]
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Prasa",
+        kst="465",
+        data_przyjecia=date(2026, 9, 15),
+        wartosc_poczatkowa=Decimal("40000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+
+    wpisy = srodki_trwale.wpisy_faktur_do_zbycia(conn)
+    assert [(w.id, w.przychod, w.dostepny) for w in wpisy] == [(faktura, Decimal("55000"), Decimal("55000"))]
+
+    # Wpis korekty nie jest do wskazania: jego przychód już jest we wpisie faktury.
+    with pytest.raises(srodki_trwale.KpirError) as blad:
+        srodki_trwale.zbadz_skladnik(
+            conn,
+            srodek_id,
+            data_zbycia=date(2026, 9, 20),
+            przyczyna="S",
+            dokument="Faktura FK/2026/21",
+            przychod_z_kpir_wpisu_id=korekta,
+        )
+    assert blad.value.kod == "kpir.zbycie_niemozliwe"
+
+    # Zbycie 50 000,00 z faktury wyłącza 50 000,00 z 55 000,00, zostaje 5 000,00 do wyłączenia.
+    srodki_trwale.zbadz_skladnik(
+        conn,
+        srodek_id,
+        data_zbycia=date(2026, 9, 20),
+        przyczyna="S",
+        dokument="Faktura FV/2026/20",
+        przychod=Decimal("50000"),
+        przychod_z_kpir_wpisu_id=faktura,
+    )
+    wpisy = srodki_trwale.wpisy_faktur_do_zbycia(conn)
+    assert [(w.id, w.dostepny) for w in wpisy] == [(faktura, Decimal("5000"))]
+
+
+def test_wylaczenie_zapisane_na_korekcie_pomniejsza_wpis_faktury(conn: sqlite3.Connection):
+    # Wyłączenie wpisane wprost na wpisie korekty (sprzed zmiany, gdy korekta była pozycją listy)
+    # liczy się przy fakturze: 50 000,00 + 5 000,00 − 5 000,00 wyłączone = 50 000,00 dostępne.
+    faktura = _korekta_w_tym_miesiacu(conn, 30, 31, "5000")
+    korekta = conn.execute("SELECT id FROM kpir_wpis WHERE zrodlo_id = 31").fetchone()[0]
+    conn.execute(
+        "INSERT INTO wylaczenie_ze_skladki (rok, miesiac, przychod, koszt, podstawa_prawna, opis, "
+        "kpir_wpis_id) VALUES (2026, '2026-09', '5000', '0', 'art. 81 ust. 2zd pkt 3 u.ś.o.z.', "
+        "'test', ?)",
+        (korekta,),
+    )
+
+    wpisy = srodki_trwale.wpisy_faktur_do_zbycia(conn)
+    assert [(w.id, w.przychod, w.dostepny) for w in wpisy] == [(faktura, Decimal("55000"), Decimal("50000"))]
