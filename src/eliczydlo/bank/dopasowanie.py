@@ -27,7 +27,9 @@ później. Dlatego `'pewne'` wymaga PODWÓJNEGO potwierdzenia jednocześnie
   właściciela.
 - **Zakup** (zapłata dostawcy, `kwota < 0`): numer faktury dostawcy
   (`faktura_zakupu.numer_faktury`, tekst dowolny — pole dostawcy, nie
-  nasza numeracja) **LUB** NIP dostawcy wystąpił w opisie operacji
+  nasza numeracja) **LUB** numer KSeF tej faktury wystąpił w opisie operacji
+  (sam NIP dostawcy to `'niepewne'`: abonament płaci tę samą kwotę co do każdej
+  jego faktury, więc NIP nie wskazuje, którą fakturę płacimy)
   **ORAZ** kwota operacji zgadza się co do grosza z `brutto` DOKŁADNIE
   JEDNEJ takiej faktury.
 
@@ -563,7 +565,10 @@ def _dopasuj_zakup(
         "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, "
         "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
         "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 AND waluta = ? "
-        "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL)",
+        "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL) "
+        # Faktura opłacona gotówką albo pominięta nie jest kandydatem: przelew za nią byłby drugą zapłatą.
+        "AND id NOT IN (SELECT faktura_zakupu_id FROM zaplata_bez_rachunku) "
+        "AND id NOT IN (SELECT faktura_zakupu_id FROM pominiecie_faktury_zakupu)",
         (float(kwota_abs), waluta),
     ).fetchall()
     kandydaci = [w for w in surowi if _zaokr(_dec(w["brutto"])) == _zaokr(kwota_abs)]
@@ -572,6 +577,7 @@ def _dopasuj_zakup(
 
     opis_fold = opis.casefold()
     silne: list[tuple[sqlite3.Row, bool, bool, bool]] = []
+    samo_nip: list[sqlite3.Row] = []
     for w in kandydaci:
         nip_ok = bool(w["sprzedawca_nip"]) and _caly_numer(w["sprzedawca_nip"], opis)
         # Krótki numer („5”, „12”) trafia w datę albo inny numer, więc sam niczego nie potwierdza.
@@ -584,8 +590,10 @@ def _dopasuj_zakup(
         # od 2027 r. właśnie on musi być w tytule przelewu za fakturę
         # ustrukturyzowaną (art. 108g ustawy o VAT).
         ksef_ok = bool(w["nr_ksef"]) and w["nr_ksef"].casefold() in opis_fold
-        if numer_ok or nip_ok or ksef_ok:
+        if numer_ok or ksef_ok:
             silne.append((w, numer_ok, nip_ok, ksef_ok))
+        elif nip_ok:
+            samo_nip.append(w)
 
     if len(silne) == 1:
         w, numer_ok, nip_ok, ksef_ok = silne[0]
@@ -637,6 +645,10 @@ def _dopasuj_zakup(
             ),
         )
 
+    # NIP dostawcy bez numeru faktury i bez numeru KSeF w opisie nie rozstrzyga, której faktury dotyczy płatność.
+    dopisek_nip = (
+        "; NIP dostawcy jest w opisie, ale sam NIP nie wystarcza do pewnego dopasowania" if samo_nip else ""
+    )
     if len(kandydaci) == 1:
         w = kandydaci[0]
         return Kandydat(
@@ -647,6 +659,7 @@ def _dopasuj_zakup(
             powod=(
                 f"jedyna faktura zakupu z pasującą kwotą {kwota_abs}, "
                 "brak potwierdzenia numerem/NIP w opisie"
+                + dopisek_nip
                 + _uwagi_zakupu(conn, w, opis, data_waluty)
             ),
         )
@@ -660,6 +673,7 @@ def _dopasuj_zakup(
         powod=(
             f"{len(kandydaci)} faktur zakupu pasuje kwotą {kwota_abs} — "
             "brak jednoznacznego potwierdzenia tekstowego"
+            + dopisek_nip
             + _uwagi_zakupu(conn, w, opis, data_waluty)
         ),
     )

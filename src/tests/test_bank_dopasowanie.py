@@ -404,15 +404,18 @@ def test_pewne_zakup_gdy_numer_faktury_dostawcy_w_opisie(conn):
     assert kandydat.faktura_id == faktura_id
 
 
-def test_pewne_zakup_gdy_nip_dostawcy_w_opisie(conn):
+def test_niepewne_zakup_gdy_sam_nip_dostawcy_w_opisie(conn):
+    """Dawniej sam NIP dawał 'pewne' (test utrwalał błąd, R015#1, C001#8). Bez numeru faktury i bez numeru KSeF
+    w opisie NIP dostawcy nie mówi, której z jego faktur płacimy, więc to tylko 'niepewne'."""
     faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Platnosc dla dostawcy NIP 1112223344")
 
     kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
     assert kandydat is not None
-    assert kandydat.pewnosc == "pewne"
+    assert kandydat.pewnosc == "niepewne"
     assert kandydat.typ == "zakup"
     assert kandydat.faktura_id == faktura_id
+    assert "sam NIP nie wystarcza" in kandydat.powod
 
 
 def test_niepewne_zakup_gdy_tylko_kwota_pasuje(conn):
@@ -978,3 +981,41 @@ def test_data_w_tytule_nie_czyta_sie_jako_numer_faktury(conn):
 
     assert raport.dopasowane_automatycznie == ()
     assert [w.kandydat.pewnosc for w in raport.do_przejrzenia] == ["niepewne"]
+
+
+def test_abonament_sam_nip_nie_daje_pewnego_drugiej_platnosci(conn):
+    """Abonament: FV 1 i FV 2 od jednego dostawcy, po 1230,00 zł (1000,00 + 230,00). FV 1 jest już
+    dopasowana. Drugi przelew 1230,00 zł z tytułem „FV 1 NIP 1112223344” (FV 1 zapłacona dwa razy) nie może
+    przypisać się do FV 2 jako „pewne”: tytuł wskazuje FV 1, a NIP jest wspólny dla obu faktur.
+    Przed poprawką automat przypisywał przelew do FV 2 (dopasowane_automatycznie == (druga,))."""
+    fv1 = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    fv2 = _dodaj_fakture_zakupu(conn, nr_ksef="9999999999-20260905-ABCDEF123456-B2", netto="1000.00", vat="230.00")
+    conn.execute("UPDATE faktura_zakupu SET numer_faktury = 'F/2' WHERE id = ?", (fv2,))
+    conn.commit()
+    pierwsza = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="FV 1 NIP 1112223344")
+    dop.zatwierdz_dopasowanie(conn, pierwsza, faktura_id=fv1, typ="zakup")
+    druga = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="FV 1 NIP 1112223344", data_waluty="2026-09-20")
+
+    raport = dop.dopasuj_wszystkie(conn)
+
+    assert raport.dopasowane_automatycznie == ()
+    assert [(w.pozycja_id, w.kandydat.faktura_id, w.kandydat.pewnosc) for w in raport.do_przejrzenia] == [
+        (druga, fv2, "niepewne")
+    ]
+
+
+def test_zakup_oplacony_gotowka_nie_jest_kandydatem_na_przelew_z_nip(conn):
+    """Faktura 1000,00 + 230,00 = 1230,00 zł opłacona kartą i zapisana jako zapłata bez rachunku. Przelew 1230,00 zł
+    z NIP dostawcy w tytule nie może jej zaklaimować: faktura ma już zapłatę. Przed poprawką kandydatem była ta
+    faktura jako „pewne” po samym NIP."""
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, '2026-09-06', '1230.00')",
+        (faktura,),
+    )
+    conn.commit()
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Platnosc dla dostawcy NIP 1112223344", data_waluty="2026-09-20"
+    )
+
+    assert dop.dopasuj_pozycje(conn, pozycja_id) is None
