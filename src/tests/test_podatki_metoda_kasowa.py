@@ -18,6 +18,7 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.podatki import profil
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.terminarz import model as terminarz_model
@@ -366,3 +367,24 @@ def test_zal15_miesiac_z_poprzednich_kwartalow_wylacza():
 
 def test_zal15_brak_dostaw_nie_wylacza():
     assert profil.kwartalne_wylaczone_dostawami_zal15({}) is False
+
+
+def test_wystawienie_kasowe_odmawia_gdy_wykaz_nie_pytal_o_dzien_dostawy(conn):
+    """Nabywca NIP 1234563218 był w wykazie 10.01.2026 jako czynny. Na dzień dostawy 1.06.2026 nikt nie pytał wykazu,
+    więc stary wpis w `kontrahenci_cache` nie jest dowodem (art. 21 ust. 1 pkt 1 i 2 ustawy o VAT): odmowa przed numerem.
+    Odpowiedź wykazu z dnia dostawy odblokowuje wystawienie."""
+    nip = "1234563218"
+    _profil(conn, czestotliwosc="kwartalna", metoda=True)
+    kontrahenci_cache.zapisz(
+        conn, nip=nip, adres="ul. Testowa 1, 00-001 Warszawa", na_dzien=date(2026, 1, 10), status_vat="Czynny"
+    )
+    probe = _probe(date(2026, 6, 1))
+    probe.nabywca = SimpleNamespace(rodzaj_id="nip", nip=nip)
+    with pytest.raises(FakturyError) as blad:
+        faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, probe)
+    assert blad.value.kod == "faktury.metoda_kasowa_nabywca"
+
+    kontrahenci_cache.zapisz_status_na_dzien(
+        conn, nip=nip, dzien=date(2026, 6, 1), status_vat="Czynny", request_id="REQ-TEST"
+    )
+    assert faktury_wystaw._sprawdz_metode_kasowa_faktury(conn, probe) is True

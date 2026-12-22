@@ -236,6 +236,13 @@ def faktury_wymagajace_sprawdzenia(
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
               )
+              -- Faktura VAT RR idzie do rolnika ryczałtowego, który nie jest podatnikiem VAT czynnym.
+              -- Art. 117ba § 1 ordynacji podatkowej odpowiada tylko za dostawcę VAT czynnego, więc
+              -- sprawdzenie rachunku białej listy jej nie dotyczy (jej tytuł przelewu jest w vat_rr).
+              AND NOT EXISTS (
+                    SELECT 1 FROM faktura_rr AS r
+                     WHERE r.faktura_zakupu_wystawienia_id = f.id
+              )
             ORDER BY f.data_wystawienia, f.id
             """
         ).fetchall()
