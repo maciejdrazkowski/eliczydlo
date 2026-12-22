@@ -806,7 +806,8 @@ def test_spolka_storno_dekretu_listy_odpina_liste_i_pozwala_zaksiegowac_ponownie
     pracownik = _umowa(cfg, conn, pesel=PESEL_PRACOWNIK, rodzaj="umowa_o_prace",
                        kod="011000", kup="podstawowe", pit2=True)
     zleceniobiorca = _umowa(cfg, conn, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                            kod="041100", kup="procent20", pit2=False)
+                            kod="041100", kup="procent20", pit2=False,
+                   naleznosc_umowy_tekst="3000,00")
     _stopa(cfg, conn)
     lista_id = _lista_zatwierdzona(
         cfg, conn, [(pracownik, "6000,00"), (zleceniobiorca, "3000,00")],
