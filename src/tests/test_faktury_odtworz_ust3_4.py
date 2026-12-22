@@ -1,8 +1,8 @@
 """Odtworzenie faktury z XML nie zamienia usługi z art. 19a ust. 3 i 4 w usługę z ust. 5 pkt 4 (I-4).
 
 Faktura ust. 3 i 4 niesie `OkresFa` tak samo jak ust. 5 pkt 4, więc sama obecność okresu nie rozstrzyga podstawy.
-Test buduje XML przez `buduj_fa3` (ten sam format co produkcja) i odtwarza go przez `dane_z_fa3` bez flagi
-ust. 5 pkt 4. Asercja: odtworzenie nie zapisuje ust. 5 pkt 4 tylko dlatego, że faktura ma `OkresFa`.
+Test buduje XML przez `buduj_fa3` (ten sam format co produkcja). Bez flagi odtworzenie przez `dane_z_fa3` odmawia,
+bo program nie zgaduje podstawy z samego `OkresFa`; z flagą z kolumny bazy wraca ta sama podstawa.
 
 Ręcznie: najem za I-III 2027, 1000,00 zł netto, 23% VAT, koniec okresu 31.03.2027.
 """
@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+
+import pytest
 
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
@@ -44,12 +46,10 @@ def _dane_ust3_4() -> DaneFaktury:
     )
 
 
-def test_odtworzenie_z_okresem_nie_wyprowadza_ust5_pkt4():
+def test_odtworzenie_okresu_bez_flagi_odmawia_zamiast_zgadywac_podstawe():
     xml = buduj_fa3(_dane_ust3_4(), data_wytworzenia=None)
-    odtworzone = dane_z_fa3(xml, zalacznik_15_wierszy=[False], usluga_budowlana=False)
-    assert odtworzone.usluga_art19a_5pkt4 is False
-    assert odtworzone.okres_od == date(2027, 1, 1)
-    assert odtworzone.okres_do == date(2027, 3, 31)
+    with pytest.raises(ValueError, match="dotyczy wyłącznie usługi z art. 19a ust. 3 i 4 albo ust. 5 pkt 4"):
+        dane_z_fa3(xml, zalacznik_15_wierszy=[False], usluga_budowlana=False)
 
 
 def test_odtworzenie_z_flaga_ust3_4_z_kolumny_zachowuje_flage():
@@ -60,3 +60,5 @@ def test_odtworzenie_z_flaga_ust3_4_z_kolumny_zachowuje_flage():
     )
     assert odtworzone.usluga_art19a_ust3_4 is True
     assert odtworzone.usluga_art19a_5pkt4 is False
+    assert odtworzone.okres_od == date(2027, 1, 1)
+    assert odtworzone.okres_do == date(2027, 3, 31)
