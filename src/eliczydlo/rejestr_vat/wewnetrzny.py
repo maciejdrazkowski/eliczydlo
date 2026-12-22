@@ -102,13 +102,13 @@ def _klucz_nazwy(nazwa: str) -> str:
 
 def _dokumenty_limitu_roku(
     conn: sqlite3.Connection, odbiorca: str, rok: int
-) -> list[tuple[str, Decimal, bool]]:
+) -> list[tuple[str, str, Decimal, bool]]:
     """Dokumenty tej osoby w roku, które liczą się do limitu z art. 7 ust. 4 pkt 1: nieanulowane prezenty
-    w ewidencji i przekazania, oba z prawem do odliczenia. Zwraca (numer WEW, wartość, czy zapisano bez VAT
+    w ewidencji i przekazania, oba z prawem do odliczenia. Zwraca (numer WEW, data zdarzenia, wartość, czy zapisano bez VAT
     z powodu limitu). Nazwy porównuje Python przez `_klucz_nazwy`, bo SQL porównuje napisy dokładnie.
     Kwoty są w TEXT, więc sumuje je Python."""
     wiersze = conn.execute(
-        "SELECT dowod_sprzedazy, nazwa_odbiorcy, wartosc, powod_braku_vat FROM rejestr_vat_wewnetrzny "
+        "SELECT dowod_sprzedazy, data_zdarzenia, nazwa_odbiorcy, wartosc, powod_braku_vat FROM rejestr_vat_wewnetrzny "
         "WHERE ((rodzaj = 'prezent' AND ewidencja = 1) OR rodzaj = 'przekazanie') "
         "AND prawo_do_odliczenia = 'pelne' AND okres LIKE ? AND anulowany_powod IS NULL "
         "ORDER BY dowod_sprzedazy",
@@ -116,27 +116,28 @@ def _dokumenty_limitu_roku(
     ).fetchall()
     klucz = _klucz_nazwy(odbiorca)
     return [
-        (dowod, Decimal(wartosc), powod is not None)
-        for dowod, nazwa, wartosc, powod in wiersze
+        (dowod, data, Decimal(wartosc), powod is not None)
+        for dowod, data, nazwa, wartosc, powod in wiersze
         if _klucz_nazwy(nazwa) == klucz
     ]
 
 
 def _odmowa_przekroczenia(
-    wczesniej: list[tuple[str, Decimal, bool]], razem: Decimal, limit: Decimal, *, dalej: str
+    wczesniej: list[tuple[str, str, Decimal, bool]], razem: Decimal, limit: Decimal, *, dalej: str
 ) -> NieprawidloweDaneError | None:
     """Odmowa, gdy suma osoby w roku przekracza limit, a wcześniejsze prezenty są zwolnione. Wskazuje tylko
     zwolnione: dokumenty z VAT nie wymagają korekty. `dalej` dopisuje wskazówkę dla bieżącego dokumentu."""
-    zwolnione = [(dowod, w) for dowod, w, bez_vat in wczesniej if bez_vat]
+    zwolnione = [(dowod, data, w) for dowod, data, w, bez_vat in wczesniej if bez_vat]
     if not zwolnione:
         return None
-    wypisane = ", ".join(f"{dowod} ({w} zł)" for dowod, w in zwolnione)
+    wypisane = ", ".join(f"{dowod} z {data} ({w} zł)" for dowod, data, w in zwolnione)
     return _odmowa(
         f"Wpisy dla tej osoby w roku razem dadzą {razem} zł, ponad {limit} zł bez podatku. "
         "Wtedy art. 7 ust. 4 pkt 1 ustawy o VAT nie wyłącza z opodatkowania żadnego z nich, a wcześniejsze "
         f"zostały zapisane bez VAT z powodu tego limitu: {wypisane}. Program ich nie koryguje w zamkniętych "
         "okresach. Anuluj je (`rejestr-vat dokument-wewnetrzny-anuluj`), wpisz ponownie jako przekazanie "
-        f"z prawem do odliczenia{dalej}."
+        f"z prawem do odliczenia z tą samą datą zdarzenia co anulowany dokument (art. 19a ust. 1 ustawy o VAT){dalej}. "
+        "Jeśli JPK za ten okres jest już złożony, złóż jego korektę."
     )
 
 
@@ -146,7 +147,7 @@ def _sprawdz_limit_przekazania(conn: sqlite3.Connection, odbiorca: str, dzien: d
     Poza tym przypadkiem przekazanie dostaje VAT i nic nie odmawia."""
     limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, dzien)
     wczesniej = _dokumenty_limitu_roku(conn, odbiorca, dzien.year)
-    razem = sum((w for _, w, _ in wczesniej), Decimal("0")) + wartosc
+    razem = sum((w for _, _, w, _ in wczesniej), Decimal("0")) + wartosc
     if razem <= limit:
         return
     odmowa = _odmowa_przekroczenia(wczesniej, razem, limit, dalej="")
@@ -166,7 +167,7 @@ def _powod_prezentu(
     if ewidencja:
         limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, dzien)
         wczesniej = _dokumenty_limitu_roku(conn, odbiorca, dzien.year)
-        razem = sum((w for _, w, _ in wczesniej), Decimal("0")) + wartosc
+        razem = sum((w for _, _, w, _ in wczesniej), Decimal("0")) + wartosc
         if razem <= limit:
             return (
                 f"Prezent w ewidencji, łącznie {razem} zł w roku, nie więcej niż {limit} zł "

@@ -159,10 +159,28 @@ def test_prezent_ponad_roczny_limit_odmawia_i_wskazuje_wczesniejsze(conn):
         _zapisz(conn, wartosc="1,00", **kw)
 
     komunikat = str(blad.value)
-    assert f"{pierwszy.dowod} (60.00 zł)" in komunikat
-    assert f"{drugi.dowod} (40.00 zł)" in komunikat
+    assert f"{pierwszy.dowod} z 2026-12-10 (60.00 zł)" in komunikat
+    assert f"{drugi.dowod} z 2026-12-10 (40.00 zł)" in komunikat
     assert "razem dadzą 101.00 zł" in komunikat
     assert _liczba_wierszy(conn) == 2
+
+
+def test_odmowa_limitu_podaje_daty_zdarzen_i_droge_z_korekta_jpk(conn):
+    """N3: odmowa pokazuje datę zdarzenia przy każdym wskazanym numerze, każe wpisać ponownie z tą samą datą zdarzenia
+    co anulowany dokument (art. 19a ust. 1 ustawy o VAT) i wskazuje korektę JPK za okres, który już złożono. Ręcznie:
+    60 zł z 10.12.2026 i 40 zł z 11.12.2026, razem 100 zł; kolejny 1 zł daje 101 zł, więc odmowa wskazuje oba."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pierwszy = _zapisz(conn, wartosc="60,00", **kw)
+    drugi = _zapisz(conn, wartosc="40,00", data_zdarzenia="2026-12-11", **kw)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, wartosc="1,00", **kw)
+
+    komunikat = str(blad.value)
+    assert f"{pierwszy.dowod} z 2026-12-10 (60.00 zł)" in komunikat
+    assert f"{drugi.dowod} z 2026-12-11 (40.00 zł)" in komunikat
+    assert "z tą samą datą zdarzenia co anulowany dokument (art. 19a ust. 1 ustawy o VAT)" in komunikat
+    assert "Jeśli JPK za ten okres jest już złożony, złóż jego korektę." in komunikat
 
 
 def test_nazwa_osoby_liczy_sie_bez_wzgledu_na_wielkosc_liter_i_odstepy(conn):
@@ -521,7 +539,7 @@ def test_przekazanie_ponad_limit_przy_zwolnionym_prezencie_jest_odmowa_z_lista(c
         _zapisz(conn, rodzaj="przekazanie", wartosc="50,00", stawka="23", odliczenie="tak")
 
     komunikat = str(blad.value)
-    assert f"{zwolniony.dowod} (60.00 zł)" in komunikat
+    assert f"{zwolniony.dowod} z 2026-12-10 (60.00 zł)" in komunikat
     assert "razem dadzą 110.00 zł" in komunikat
     assert _liczba_wierszy(conn) == 1
 
@@ -543,7 +561,7 @@ def test_przekazanie_z_vat_nie_wchodzi_do_odmowy_prezentu(conn):
         _zapisz(conn, wartosc="20,00", **kw)
 
     komunikat = str(blad.value)
-    assert f"{zwolniony.dowod} (60.00 zł)" in komunikat
+    assert f"{zwolniony.dowod} z 2026-12-10 (60.00 zł)" in komunikat
     assert przekazanie.dowod not in komunikat
     assert "razem dadzą 110.00 zł" in komunikat
     assert _liczba_wierszy(conn) == 2
