@@ -740,6 +740,24 @@ def _plan_spolki(conn: sqlite3.Connection, *, data: date) -> int:
     )
 
 
+def test_plan_kpir_z_przychodem_po_zakonczeniu_odmawia_przed_numerem(tmp_path, conn):
+    """Plan na KPiR z datą sprzedaży i wystawienia 1.10.2027 po zakończeniu działalności (30.09.2027)
+    odmawia PRZED numerem kodem `kpir.po_zakonczeniu`. Przychód to wcześniejsza z obu dat (1.10.2027),
+    więc bramka ma odmówić. Bez tej bramki predykat zatrzymałby się wcześniej na braku remanentu
+    roku 2027, a faktura z planu po wysyłce do KSeF dostałaby odmowę księgowania."""
+    from eliczydlo.bledy import KpirError
+
+    cfg = _cfg(
+        tmp_path,
+        dzialalnosc={"data_rozpoczecia": date(2026, 1, 1), "data_zakonczenia": date(2027, 9, 30)},
+    )
+    with pytest.raises(KpirError) as blad:
+        uslugi_kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem(
+            cfg, conn, data_sprzedazy=date(2027, 10, 1), data_wystawienia=date(2027, 10, 1)
+        )
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+
+
 def test_plan_na_ksiegach_handlowych_odmawia_w_zamknietym_okresie(spolka):
     """Zamknięty okres obrotowy spółki pyta na drodze planów TEN SAM predykat
     co reszta programu (`uslugi.zamkniecie_okresu.czy_miesiac_zamkniety`),
