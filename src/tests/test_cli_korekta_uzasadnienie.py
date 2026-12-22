@@ -25,8 +25,9 @@ from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.podatki import pit36l_roczny
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import oznacz_profil_vat
+from tests.conftest import kontekst_testowy, oznacz_profil_vat
 from tests.test_pit36l_xml import _config, _zbuduj_rok_2026
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
 
@@ -291,6 +292,8 @@ def test_cli_jpk_v7m_nadplata_ponad_prog_z_znanym_p51_bez_uzasadnienia_odmawia(t
     oznacz_profil_vat(conn)
     _zakup_ponad_prog(conn, "2026-10-10")
     _zloz(conn, "JPK_V7M", "2026-10")
+    # Za wrzesień nie ma deklaracji w programie, więc P_39 października to kwota wpisana przez człowieka (zero).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst_testowy())
     _wysylka_z_p51(conn, "jpk_v7m_wysylka", "2026-10", "10001")
     conn.close()
 
@@ -310,6 +313,7 @@ def test_cli_jpk_v7m_nadplata_rowna_progowi_przechodzi_bez_uzasadnienia(tmp_path
     oznacz_profil_vat(conn)
     _zakup_ponad_prog(conn, "2026-10-10")
     _zloz(conn, "JPK_V7M", "2026-10")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-10", "0", kontekst=kontekst_testowy())
     _wysylka_z_p51(conn, "jpk_v7m_wysylka", "2026-10", "10000")
     conn.close()
 
