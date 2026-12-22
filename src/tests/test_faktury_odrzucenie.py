@@ -458,6 +458,71 @@ def test_zastepcza_zdejmuje_ujecie_calego_lancucha_odrzuconych(conn, cfg, monkey
     rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
     assert rejestr == [trzecia.wystawienie.faktura_id]
 
+def _przerwana_zastepcza_jdg(conn, cfg, monkeypatch) -> tuple[int, int]:
+    """F1 offline ujęta w KPiR i odrzucona. F2 zastępuje F1, wysyłka przerwana, rozstrzygnięcie „nie doszła”:
+    F2 zostaje szkicem (status 'robocza') z zapisanym wskazaniem na F1. Zwraca (id F1, id F2)."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    druga_id = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane,
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="offline", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id,
+    ).faktura_id
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'robocza' WHERE id = ?", (druga_id,))
+    conn.commit()
+    return odrzucona_id, druga_id
+
+
+def _sprawdz_jedna_sprzedaz_jdg(conn, odrzucona_id: int, druga_id: int) -> None:
+    """100,00 zł netto w KPiR (storno F1 zdejmuje jej 100, zastępcza dodaje 100), jeden wiersz rejestru,
+    zapisane wskazanie zastępczej na F1."""
+    kol9 = [Decimal(str(r[0])) for r in conn.execute(
+        "SELECT kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall()]
+    assert sum(kol9) == Decimal("100.00")
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [druga_id]
+    assert conn.execute(
+        "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (druga_id,)
+    ).fetchone()[0] == odrzucona_id
+
+
+def test_wznowienie_przerwanej_zastepczej_z_flaga_przechodzi(conn, cfg, monkeypatch):
+    """Szkic zastępczej wznawiany z `--zastepuje` przechodzi. Wcześniej szkic liczył się jako druga zastępcza
+    i odmowa brzmiała „ma już fakturę zastępczą”. Wznowiony szkic dostaje to samo id.
+
+    MUTACJA-DOWOD: bez `id IS NOT ?` w `_sprawdz_zastepowana` wznowienie odmawia „ma już fakturę zastępczą”."""
+    odrzucona_id, druga_id = _przerwana_zastepcza_jdg(conn, cfg, monkeypatch)
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+
+    wznowiona = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wznowienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id,
+    )
+
+    assert wznowiona.wystawienie.faktura_id == druga_id
+    _sprawdz_jedna_sprzedaz_jdg(conn, odrzucona_id, druga_id)
+
+
+def test_wznowienie_bez_flagi_zachowuje_wskazanie_i_zdejmuje_ujecie(conn, cfg, monkeypatch):
+    """Wznowienie bez `--zastepuje` nie kasuje zapisanego wskazania, więc ujęcie F1 zdejmuje się tak samo
+    jak przy fladze: 100,00 zł netto, a nie 200,00 zł.
+
+    MUTACJA-DOWOD: bez `zastepowana_wystawienia` wskazanie zapisze się jako NULL, F1 zostaje w KPiR (200,00 zł)."""
+    odrzucona_id, druga_id = _przerwana_zastepcza_jdg(conn, cfg, monkeypatch)
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+
+    wznowiona = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wznowienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+    )
+
+    assert wznowiona.wystawienie.faktura_id == druga_id
+    _sprawdz_jedna_sprzedaz_jdg(conn, odrzucona_id, druga_id)
+
+
 def test_zastepcza_z_inna_data_sprzedazy_odmawia_przed_numerem(conn, cfg, monkeypatch):
     """Sprzedaż 25.08.2026, odrzucona offline. Zastępcza wystawiona 2.09.2026 z samą datą wystawienia
     (domyślna w CLI) przeniosłaby sprzedaż do września: odmowa przed numerem, bez nowej faktury i bez KSeF."""

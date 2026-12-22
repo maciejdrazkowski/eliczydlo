@@ -150,7 +150,7 @@ class WynikWystawienia:
     ostrzezenia_limitu_vat: list[str] = field(default_factory=list)
 
 
-def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:
+def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int, *, wznawiany_id: int | None) -> None:
     """Zastępować wolno WYŁĄCZNIE fakturę odrzuconą i tylko raz.
 
     Bez pierwszego warunku dałoby się „zastąpić" fakturę przyjętą przez
@@ -168,14 +168,39 @@ def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:
             f"Faktura {numer} ma status '{status}', nie 'odrzucona'. Zastępcza "
             "faktura jest wyjściem po odmowie KSeF — nie sposobem na "
             "poprawienie faktury, która w KSeF jest.", kod="faktury.wystaw_faktury")
+    # Wznawiany szkic sam wskazuje tę fakturę, więc nie liczy się jako druga zastępcza. `IS NOT` z NULL
+    # działa tu jak "nie wyklucza nic".
     juz = conn.execute(
-        "SELECT numer FROM faktura_sprzedazy WHERE zastepuje_fakture_id = ?",
-        (faktura_id,),
+        "SELECT numer FROM faktura_sprzedazy WHERE zastepuje_fakture_id = ? AND id IS NOT ?",
+        (faktura_id, wznawiany_id),
     ).fetchone()
     if juz is not None:
         raise FakturyError(
             f"Faktura {numer} ma już fakturę zastępczą ({juz[0]}). Druga "
             "oznaczałaby dwa przychody z jednej sprzedaży.", kod="faktury.wystaw_faktury")
+
+
+def zastepowana_wystawienia(
+    conn: sqlite3.Connection, rok: int, seria: numeracja.Seria, zastepuje_fakture_id: int | None
+) -> int | None:
+    """Faktura odrzucona, którą zastąpi to wystawienie. Wznowienie przerwanego szkicu bez flagi
+    `--zastepuje` bierze wskazanie zapisane w szkicu i go nie kasuje. Wskazanie innej faktury niż
+    zapisana odmawia, bo szkic nie może zastępować dwóch faktur. Funkcja jest wołana przed kontrolami
+    usług, żeby zdjęcie ujęcia i odmowy liczyły się z tym samym wskazaniem, które zapisze szkic."""
+    szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
+    if szkic is None:
+        return zastepuje_fakture_id
+    zapisane = conn.execute(
+        "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
+    ).fetchone()[0]
+    if zapisane is None:
+        return zastepuje_fakture_id
+    if zastepuje_fakture_id is None or zastepuje_fakture_id == zapisane:
+        return int(zapisane)
+    raise FakturyError(
+        f"Szkic {szkic.numer} zastępuje już fakturę id={zapisane}. Nie wznowię go jako zastępcy "
+        f"faktury id={zastepuje_fakture_id}: program nie zgaduje, którą sprzedaż zastępuje szkic.",
+        kod="faktury.wystaw_faktury")
 
 
 def lancuch_odrzuconych(conn: sqlite3.Connection, odrzucona_id: int) -> list[int]:
@@ -472,8 +497,14 @@ def wystaw(
     )
     rachunek_iban, rachunek_bank = _rachunek_wlasny_domyslny(conn)
 
+    # Wznowienie przerwanego szkicu bez flagi bierze jego zapisane wskazanie (`zastepowana_wystawienia`).
+    szkic_przed_numerem = numeracja.niedokonczony_szkic(conn, rok, seria)
+    zastepuje_fakture_id = zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
     if zastepuje_fakture_id is not None:
-        _sprawdz_zastepowana(conn, zastepuje_fakture_id)
+        _sprawdz_zastepowana(
+            conn, zastepuje_fakture_id,
+            wznawiany_id=None if szkic_przed_numerem is None else szkic_przed_numerem.id,
+        )
 
     # Walidacja przypadku PRZED rezerwacją numeru (reguła twarda 8):
     # oba warunki są znane bez numeru i bez budowy XML, więc złe użycie

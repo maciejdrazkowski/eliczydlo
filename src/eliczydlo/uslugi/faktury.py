@@ -863,6 +863,8 @@ def wystaw_i_zaksieguj(
     # a nie zostawić jej tam bez wizualizacji.
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     with operacja(conn, kontekst):
+        # Wznowienie przerwanego szkicu bez flagi idzie po jego zapisanym wskazaniu, tak jak w `faktury.wystaw`.
+        zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
         if zastepuje_fakture_id is not None:
             _sprawdz_zastapienie_przed_numerem(conn, zastepuje_fakture_id)
         wynik = faktury_wystaw.wystaw(

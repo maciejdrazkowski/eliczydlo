@@ -1479,6 +1479,84 @@ def test_zadekretuj_spolki_zdejmuje_ujecie_odrzuconej(
     _sprawdz_ujecie_po_zastepczej(conn, druga_id)
 
 
+def _przerwana_zastepcza_w_szkicu(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, int]:
+    """F1 odrzucona i zadekretowana (1000,00 zł). F2 zastępuje F1, wysyłka przerwana, rozstrzygnięcie
+    próby „nie doszła”: F2 zostaje szkicem (status 'robocza') z zapisanym wskazaniem na F1. Zwraca (id F1, id F2)."""
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    pierwsza_id = _wystaw_offline_fv(cfg, conn, numer="FV/2027/1").wystawienie.faktura_id
+    _odrzuc_w_bazie(conn, pierwsza_id)
+    druga_id = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane,
+        rok=2027, nabywca_nip=_NIP_ODBIORCY, tryb="offline", offline_przypadek="niedostepnosc",
+        srodowisko="test", zastepuje_fakture_id=pierwsza_id,
+    ).faktura_id
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'robocza' WHERE id = ?", (druga_id,))
+    conn.commit()
+    return pierwsza_id, druga_id
+
+
+def _zastepuje_w_bazie(conn: sqlite3.Connection, faktura_id: int) -> int | None:
+    return conn.execute(
+        "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()[0]
+
+
+def test_wznowienie_przerwanej_zastepczej_z_flaga_przechodzi(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Szkic zastępczej wznawiany z `--zastepuje` przechodzi. Wcześniej szkic liczył się jako druga
+    zastępcza i odmowa brzmiała „ma już fakturę zastępczą”. Wznowiony szkic dostaje to samo id, a F1 zdejmuje
+    się: przychód 700 = 1000,00 zł.
+
+    MUTACJA-DOWOD: bez `id IS NOT ?` w `_sprawdz_zastepowana` wznowienie odmawia „ma już fakturę zastępczą”."""
+    cfg, conn = spolka
+    pierwsza_id, druga_id = _przerwana_zastepcza_w_szkicu(cfg, conn)
+
+    wznowiona = _wystaw_offline_fv(cfg, conn, numer="FV/2027/2", zastepuje_fakture_id=pierwsza_id)
+
+    assert wznowiona.wystawienie.faktura_id == druga_id
+    assert _zastepuje_w_bazie(conn, druga_id) == pierwsza_id
+    assert _saldo_ma(conn, "700") == Decimal("1000.00")
+
+
+def test_wznowienie_bez_flagi_zachowuje_wskazanie_i_zdejmuje_ujecie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Wznowienie bez `--zastepuje` nie kasuje zapisanego wskazania. Wskazanie zostaje, więc ujęcie F1
+    zdejmuje się tak samo jak przy fladze: 700 = 1000,00 zł, a nie 2000,00 zł.
+
+    MUTACJA-DOWOD: bez `zastepowana_wystawienia` wskazanie zapisze się jako NULL, F1 zostaje i saldo wynosi 2000,00 zł."""
+    cfg, conn = spolka
+    pierwsza_id, druga_id = _przerwana_zastepcza_w_szkicu(cfg, conn)
+
+    wznowiona = _wystaw_offline_fv(cfg, conn, numer="FV/2027/2")
+
+    assert wznowiona.wystawienie.faktura_id == druga_id
+    assert _zastepuje_w_bazie(conn, druga_id) == pierwsza_id
+    assert _saldo_ma(conn, "700") == Decimal("1000.00")
+
+
+def test_wznowienie_szkicu_z_innym_wskazaniem_odmawia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Szkic zastępujący F1 nie wznowi się jako zastępca innej faktury: program nie zgaduje, którą
+    sprzedaż szkic zastępuje. Odmowa pada przed numerem, a wskazanie szkicu zostaje.
+
+    MUTACJA-DOWOD: bez `zastepowana_wystawienia` odmowa padnie inaczej (“nie ma faktury”) albo wskazanie
+    zostanie nadpisane."""
+    cfg, conn = spolka
+    pierwsza_id, druga_id = _przerwana_zastepcza_w_szkicu(cfg, conn)
+    obca_id = pierwsza_id + 100
+
+    with pytest.raises(FakturyError, match="zastępuje już fakturę"):
+        _wystaw_offline_fv(cfg, conn, numer="FV/2027/2", zastepuje_fakture_id=obca_id)
+
+    assert _zastepuje_w_bazie(conn, druga_id) == pierwsza_id
+
+
 def test_zastepcza_spolki_odmawia_przed_numerem_gdy_okres_odrzuconej_zamkniety(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
