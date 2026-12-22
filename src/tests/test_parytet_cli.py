@@ -633,6 +633,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        # `faktury dokoncz-ksiegowanie`: adapter rozgalęzia tor KPiR i księg, a odmowy GTU i TP są w usługach.
+        (_MODUL_ADAPTERA, "dokoncz_ksiegowanie"),
         (_MODUL_ADAPTERA, "zaplanuj_podobna"),
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),

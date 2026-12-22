@@ -1884,6 +1884,66 @@ def test_dokonczenie_zasila_rejestr_gtu_i_tp_zapisane_przy_wystawieniu(
     assert (wiersz["gtu_12"], wiersz["gtu_10"], wiersz["tp"]) == (1, 0, 1)
 
 
+def test_dokonczenie_z_podanymi_oznaczeniami_zapisuje_je_przy_fakturze_i_zasila_rejestr(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Faktura sprzed migracji 0316 dostaje GTU i TP podane przy dokończeniu: GTU_12 = 1, TP = 1. Oznaczenia
+    zostają przy fakturze (kolumny `gtu`, `tp`) i niesie je rejestr VAT, bez wartości domyślnych."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
+    monkeypatch.setattr("eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: None)
+
+    wynik = ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg,
+        conn,
+        faktura_id,
+        kontekst=kontekst_testowy("dokonczenie dekretacji"),
+        termin=date(2027, 4, 10),
+        gtu=frozenset({"12"}),
+        tp=True,
+    )
+
+    assert wynik.rejestr_vat_id is not None
+    conn.row_factory = sqlite3.Row
+    faktura = conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    assert (faktura["gtu"], faktura["tp"]) == ("12", 1)
+    wiersz = conn.execute(
+        "SELECT gtu_12, gtu_10, tp FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert (wiersz["gtu_12"], wiersz["gtu_10"], wiersz["tp"]) == (1, 0, 1)
+
+
+def test_dokonczenie_podane_sprzeczne_z_zapisanymi_odmawia_przed_dekretem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Zapisane przy wystawieniu GTU_12 i TP, a podane bez GTU i bez TP: odmowa kodem `rejestr_vat.oznaczenia_sprzeczne`
+    PRZED dekretem. Nic nie zapisane: ani dekret, ani wiersz rejestru, ani zmiana oznaczeń na fakturze."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '12', tp = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
+
+    with pytest.raises(VatJpkError) as blad:
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg,
+            conn,
+            faktura_id,
+            kontekst=kontekst_testowy("dokonczenie dekretacji"),
+            termin=date(2027, 4, 10),
+            gtu=frozenset(),
+            tp=False,
+        )
+
+    assert blad.value.kod == "rejestr_vat.oznaczenia_sprzeczne"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+    assert conn.execute("SELECT gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone() == ("12", 1)
+
+
 def test_dokonczenie_odmawia_gdy_gtu_i_tp_nie_zapisano_przy_wystawieniu(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
     monkeypatch: pytest.MonkeyPatch,

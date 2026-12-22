@@ -303,7 +303,7 @@ def _zaznacz(ekran: EkranFakturySprzedazy, faktura_id: int) -> None:
 
 
 class _AtrapaDialoguTerminu:
-    """Atrapa `TerminDokonczeniaDekretacjiDialog` — dialog jest modalny
+    """Atrapa `DokonczenieKsiegowaniaDialog` — dialog jest modalny
     (`exec`), więc w biegu bezekranowym nikt nie ma jak w niego
     kliknąć. Atrapa ZAPAMIĘTUJE, że okno o termin zapytało: to jest
     połowa dowodu, że program terminu nie zgaduje."""
@@ -313,7 +313,7 @@ class _AtrapaDialoguTerminu:
     otwarto: list[str] = []
     odpowiedz = DialogCode.Accepted
 
-    def __init__(self, numer_faktury: str, parent=None) -> None:
+    def __init__(self, numer_faktury: str, parent=None, *, termin: bool = True, oznaczenia: bool = False) -> None:
         type(self).otwarto.append(numer_faktury)
 
     def exec(self):
@@ -322,13 +322,19 @@ class _AtrapaDialoguTerminu:
     def termin(self) -> date:
         return _TERMIN
 
+    def gtu(self) -> frozenset[str]:
+        return frozenset()
+
+    def tp(self) -> bool:
+        return False
+
 
 @pytest.fixture
 def atrapa_dialogu_terminu(monkeypatch):
     _AtrapaDialoguTerminu.otwarto = []
     _AtrapaDialoguTerminu.odpowiedz = _AtrapaDialoguTerminu.DialogCode.Accepted
     monkeypatch.setattr(
-        ekran_faktur, "TerminDokonczeniaDekretacjiDialog", _AtrapaDialoguTerminu
+        ekran_faktur, "DokonczenieKsiegowaniaDialog", _AtrapaDialoguTerminu
     )
     return _AtrapaDialoguTerminu
 
