@@ -1407,6 +1407,12 @@ def _stan_kroku_wyliczen_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, okres
     dane, powod_pit = _dane_pit_lub_powod(cfg, conn, okres)
     if dane is None:
         return "Zablokowane", powod_pit
+    return _stan_kroku_wyliczen_vat(cfg, conn, okres)
+
+
+def _stan_kroku_wyliczen_vat(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Status, str]:
+    """Krok 4 bez PIT: sam VAT z `_kwoty_vat_wg_metody`. Spółka cywilna ma tylko ten składnik, bo PIT
+    i składkę płacą wspólnicy (art. 8 ust. 1 ustawy o PIT)."""
     kwota_vat, _, _, zastrzezenie = _kwoty_vat_wg_metody(conn, cfg, okres)
     if kwota_vat is None:
         return "Zablokowane", zastrzezenie
@@ -1514,6 +1520,9 @@ def stan_miesiaca(
     powod_4: str
     if ksiegi_handlowe:
         status_4, powod_4 = _stan_kroku_wyliczen_ksiegi(cfg, conn, okres, okres_obrotowy)
+    elif uslugi_spolka.jest_spolka_cywilna(cfg):
+        # Tak jak `_wyliczenia_miesiaca_spolki_cywilnej`: brak KPiR w miesiącu nie dotyczy VAT spółki.
+        status_4, powod_4 = _stan_kroku_wyliczen_vat(cfg, conn, okres)
     elif not stawki.czy_dostepne(rok):
         status_4 = "Zablokowane"
         powod_4 = (
