@@ -575,3 +575,52 @@ def test_zmiana_zaznaczenia_w_trakcie_wysylki_nie_odblokowuje_wznowienia(dialog)
 
     assert not dialog._przycisk_wznow.isEnabled()
     assert not dialog._przycisk_podglad.isEnabled()
+
+
+def _wynik_wystawienia_z_planu(**zmiany) -> SimpleNamespace:
+    """Wynik `wystaw_fakture_z_planu` bez ostrzeżeń: numer KSeF i ścieżka PDF jak po pełnym zapisie."""
+    dane = {
+        "wystawienie": SimpleNamespace(
+            numer="FV/4/2026",
+            status="przyjeta",
+            nr_ksef="KSEF-4",
+            ostrzezenia_limitu_vat=(),
+            ostrzezenia_bialej_listy=(),
+            ostrzezenia_vat_ue=(),
+            ostrzezenia_terminu=(),
+            ostrzezenia_bezpieczenstwa=(),
+            ostrzezenie_pliku_upo=None,
+        ),
+        "sciezka_pdf": Path("faktura.pdf"),
+    }
+    dane.update(zmiany)
+    return SimpleNamespace(**dane)
+
+
+def test_pelny_zapis_po_wysylce_z_planu_ma_tytul_zatwierdzenia_i_pdf(dialog, monkeypatch):
+    informacje: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _rodzic, tytul, tekst, *a, **k: informacje.append((tytul, tekst)))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+
+    dialog._pokaz_wynik_wystawienia(_wynik_wystawienia_z_planu())
+
+    tytul, tekst = informacje[0]
+    assert tytul == "Plan zatwierdzony"
+    assert "PDF: faktura.pdf" in tekst
+
+
+def test_niedokonczony_zapis_po_wysylce_z_planu_bez_tytulu_zatwierdzenia_i_bez_linii_pdf(dialog, monkeypatch):
+    informacje: list[tuple[str, str]] = []
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _rodzic, tytul, tekst, *a, **k: informacje.append((tytul, tekst)))
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+
+    dialog._pokaz_wynik_wystawienia(
+        _wynik_wystawienia_z_planu(sciezka_pdf=None, nie_dokonczono="Zapis PDF nie dokonczony po wysylce.")
+    )
+
+    tytul, tekst = informacje[0]
+    assert tytul == "Plan w KSeF"
+    assert "PDF:" not in tekst
+    assert "Wystawiono fakturę FV/4/2026" in tekst
+    assert ostrzezenia == ["Zapis PDF nie dokonczony po wysylce."]

@@ -461,8 +461,12 @@ class PlanyFakturDialog(QDialog):
         )
         if wystawienie.nr_ksef:
             zdanie += f"\nNumer KSeF: {wystawienie.nr_ksef}"
-        zdanie += f"\nPDF: {wynik.sciezka_pdf}"
-        QMessageBox.information(self, "Plan zatwierdzony", zdanie)
+        if wynik.sciezka_pdf is not None:
+            zdanie += f"\nPDF: {wynik.sciezka_pdf}"
+        # Tytuł „zatwierdzony” tylko, gdy zapis po wysyłce się dopełnił; przy zastrzeżeniu mówi o tym ostrzeżenie niżej.
+        zastrzezenie = zastrzezenie_po_wysylce(wynik)
+        tytul = "Plan zatwierdzony" if zastrzezenie is None else "Plan w KSeF"
+        QMessageBox.information(self, tytul, zdanie)
         ostrzezenia = [
             *wystawienie.ostrzezenia_limitu_vat,
             *wystawienie.ostrzezenia_bialej_listy,
@@ -479,7 +483,6 @@ class PlanyFakturDialog(QDialog):
         if ostrzezenia:
             QMessageBox.warning(self, "Faktura wystawiona: ostrzeżenia", "\n\n".join(ostrzezenia))
         # Faktura z planu jest już w KSeF: odmowa KPiR albo niedokończony zapis wraca tu, nie jako sukces.
-        zastrzezenie = zastrzezenie_po_wysylce(wynik)
         if zastrzezenie is not None:
             QMessageBox.warning(self, "Plan w KSeF: zapis niedokończony", zastrzezenie)
 
