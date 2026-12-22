@@ -327,6 +327,33 @@ def test_anulowanie_za_kwartal_z_przyjetym_jpk_v7k_przypomina_o_korekcie(conn):
     assert "14 dni" in _anuluj(conn, pomylka.dowod)
 
 
+def _zloz_v7k_z_programu(conn, okres: str) -> None:
+    """Wysyłka programu w `zlozenie`: kanał `jpk_v7k` (gałąź `v_zlozenie` dla wysyłek), nie wpis ręczny."""
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('jpk_v7k', 'JPK_V7K', ?, '2027-01-20', 'przyjete', 'program')",
+        (okres,),
+    )
+    conn.commit()
+
+
+def test_v7k_wyslany_przez_program_za_kwiecien_nie_oznacza_maja(conn):
+    _zloz_v7k_z_programu(conn, "2026-04")
+
+    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-04") is True
+    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-05") is False
+    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-06") is False
+
+
+def test_v7k_wyslany_przez_program_za_ostatni_miesiac_kwartalu_obejmuje_caly_kwartal(conn):
+    """Plik za czerwiec niesie deklarację kwartalną, więc obejmuje kwartał kwietniowy i majowy."""
+    _zloz_v7k_z_programu(conn, "2026-06")
+
+    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-04") is True
+    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-05") is True
+    assert uslugi_rejestr_vat.jpk_zlozony_za_okres(conn, "2026-07") is False
+
+
 def test_limit_roczny_liczy_tylko_te_osobe(conn):
     kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
     _zapisz(conn, wartosc="90,00", nazwa_odbiorcy="Anna Nowak", **kw)

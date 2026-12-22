@@ -294,14 +294,18 @@ def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
 
 
 def jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
-    """Czy urząd przyjął JPK_V7M za `miesiac` albo JPK_V7K za kwartał, w którym ten miesiąc leży.
-    Złożenie kwartalne bywa zapisane na dowolnym miesiącu kwartału, więc sprawdza się cały zakres."""
+    """Czy urząd przyjął JPK_V7M za `miesiac` albo JPK_V7K obejmujący ten miesiąc.
+    Wysyłka programu niesie ewidencję jednego miesiąca, więc obejmuje tylko swój miesiąc. Deklarację
+    kwartalną niesie plik za ostatni miesiąc kwartału, więc ten plik obejmuje cały kwartał. Wpis ręczny
+    (kanał inny) nie mówi, za który miesiąc jest, więc obejmuje cały kwartał."""
     pierwszy, ostatni = podatki_postepowania.okres_kwartalu(miesiac)
     wiersz = conn.execute(
         "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND ("
-        "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = ?) "
-        "OR ((kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K') AND okres BETWEEN ? AND ?)) LIMIT 1",
-        (miesiac, pierwszy, ostatni),
+        "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = :miesiac) "
+        "OR (kanal = 'jpk_v7k' AND okres = :miesiac) "
+        "OR (kanal = 'jpk_v7k' AND okres = :ostatni) "
+        "OR (kanal <> 'jpk_v7k' AND rodzaj = 'JPK_V7K' AND okres BETWEEN :pierwszy AND :ostatni)) LIMIT 1",
+        {"miesiac": miesiac, "pierwszy": pierwszy, "ostatni": ostatni},
     ).fetchone()
     return wiersz is not None
 
