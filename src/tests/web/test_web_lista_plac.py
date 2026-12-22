@@ -20,7 +20,7 @@ from tests.test_place_lista import _historia_12
 from tests.test_zus_kedu_platnika import _osoba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tabele
-from tests.web.pomocnicze_ekranow import TOKEN, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
 from tests.web.pomocnicze_miesiaca import uruchom_cli
 
 PESEL = "90010100009"
