@@ -209,6 +209,16 @@ class Zaleglosci:
 #: być wpłacona, powyżej wpłacie podlega cała różnica.
 _PROG_ZALICZKI_PIT = Decimal("1000")
 
+
+def _prog_zaliczki(conn: sqlite3.Connection, okres: str, od_dzialalnosci: date) -> Decimal:
+    """Próg z art. 44 ust. 15 dla zaliczki za `okres`. Dotyczy tylko zaliczek z ust. 3 i 3f–3h;
+    zaliczki uproszczone (ust. 6b–6j) progu nie mają, więc każda należna kwota jest zaległością (próg 0)."""
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
+    sposob = zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(okres, od))
+    if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE:
+        return Decimal("0")
+    return _PROG_ZALICZKI_PIT
+
 #: Nazwa obowiązku składki zdrowotnej w `Zaleglosc.obowiazek`. Prognoza
 #: rozpoznaje po niej zaległą składkę: stoi poza sumą, z własną linią.
 OBOWIAZEK_SKLADKA_ZDROWOTNA = "Składka zdrowotna"
@@ -814,7 +824,7 @@ def zaleglosci(
                 conn, okres, termin_zaliczki.data
             )
             niewplacone = podatek_narastajaco - _wplacono_zaliczek_do_dnia(conn, okres, dzisiaj)
-            przekroczono = nalezne_w_terminie > _PROG_ZALICZKI_PIT
+            przekroczono = nalezne_w_terminie > _prog_zaliczki(conn, okres, start)
             # Należność na ten termin (cała, gdy przekracza próg) i jej przyrost względem poprzedniego terminu.
             # Przyrost to transza, której odsetki liczą się od tego terminu, a nie od terminu pierwszego miesiąca.
             do_terminu = nalezne_w_terminie if przekroczono else Decimal("0")

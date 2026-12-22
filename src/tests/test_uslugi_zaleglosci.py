@@ -1627,3 +1627,31 @@ def test_jdg_bez_osob_zalega_skladki_spoleczne_wlasciciela_za_miesiac_bez_wplaty
     )
     wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 2, 23))
     assert skladki(wynik) == []
+
+
+def _profil_uproszczony(conn: sqlite3.Connection) -> None:
+    podatki_profil.zapisz(conn,
+        obowiazuje_od=date(2026, 7, 1),
+        status_vat="niezarejestrowany",
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        zaliczki_sposob="uproszczone",
+    )
+
+
+def test_zaliczka_uproszczona_nie_ma_progu_1000_zl(tmp_path, conn, monkeypatch):
+    # Art. 44 ust. 15 ustawy o PIT: próg 1000 zł tylko dla zaliczek z ust. 3 i 3f–3h. Zaliczki
+    # uproszczone (ust. 6b–6j) płaci się co miesiąc bez progu. Lipiec: 800 zł, termin 20.08.2026,
+    # niewpłacone 800 zł, więc jest zaległość 800 zł.
+    cfg = _cfg(tmp_path)
+    _profil_uproszczony(conn)
+    _nalezne_narastajaco(monkeypatch, {"2026-07": "800"})
+
+    pozycje = _pozycje_zaliczki(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 8, 21)))
+
+    assert [(z.okres, z.brakuje, z.termin) for z in pozycje] == [
+        ("2026-07", Decimal("800"), date(2026, 8, 20))
+    ]
