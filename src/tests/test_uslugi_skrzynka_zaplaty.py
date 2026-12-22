@@ -477,3 +477,43 @@ def test_xml_z_encja_wewnetrzna_nie_jest_rozwijany(conn, tmp_path):
     conn.commit()
     assert uslugi_kontrahenci.rachunki_faktury_zakupu(conn, identyfikator) == ()
 
+
+def test_najswiezsze_sprawdzenie_to_odmowa_z_pozniejsza_data_nawet_gdy_wstawiona_pierwsza(
+    conn, tmp_path
+):
+    """Dwa sprawdzenia tego samego rachunku: 1.12.2026 odmowne, 1.11.2026 dodatnie. Odmowne wstawione
+    pierwsze, więc sortowanie po id malejąco wskazałoby dodatnie. Najświeższe jest odmowne: karta."""
+    faktura = _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY,
+        przypisany=0, data_sprawdzenia="2026-12-01",
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY,
+        przypisany=1, data_sprawdzenia="2026-11-01",
+    )
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
+
+    assert [(o.rodzaj, o.faktura_zakupu_id) for o in ostrzezenia] == [("spoza_wykazu", faktura)]
+
+
+def test_najswiezsze_sprawdzenie_dodatnie_nie_daje_karty_nawet_gdy_odmowa_starsza(conn, tmp_path):
+    """Odmiana: 1.11.2026 odmowne, 1.12.2026 dodatnie. Najświeższe jest dodatnie, więc karty nie ma.
+    Sortowanie rosnąco po dacie dałoby kartę."""
+    _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_NOWY
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY,
+        przypisany=0, data_sprawdzenia="2026-11-01",
+    )
+    _dodaj_sprawdzenie(
+        conn, nip="7250001018", rachunek_znormalizowany=RACHUNEK_NOWY,
+        przypisany=1, data_sprawdzenia="2026-12-01",
+    )
+
+    assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
+
