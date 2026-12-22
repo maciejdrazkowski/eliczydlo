@@ -46,3 +46,68 @@ def test_web_wypisuje_ostrzezenie_z_wyniku_wystawienia():
     }
     linie = podsumowania_zadan._faktura_wystaw(wynik)
     assert "OSTRZEŻENIE (termin zapisu KPiR): Przychód za 2026-11 zapisano po terminie: do 21.12.2026." in linie
+
+
+def test_web_online_wyslana_bez_numeru_ksef_nie_mowi_o_trybie_offline():
+    """Online w statusie wyslana czeka na numer z sesji KSeF. Przed poprawką strona pisała „tryb offline”
+    i zachęcała do ponownego wysłania faktury."""
+    wynik = {
+        "wystawienie": {"numer": "FV/2026/2", "status": "wyslana", "tryb_wystawienia": "online", "nr_ksef": None}
+    }
+    assert podsumowania_zadan._faktura_wystaw(wynik)[0] == (
+        "Faktura FV/2026/2: status wyslana, numer KSeF: (brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)."
+    )
+
+
+def test_web_offline_bez_numeru_ksef_zostaje_trybem_offline():
+    wynik = {
+        "wystawienie": {"numer": "FV/2026/3", "status": "offline", "tryb_wystawienia": "offline", "nr_ksef": None}
+    }
+    assert podsumowania_zadan._faktura_wystaw(wynik)[0] == (
+        "Faktura FV/2026/3: status offline, numer KSeF: (brak — tryb offline)."
+    )
+
+
+def test_web_rozstrzygniecie_doszlej_bez_wpisu_kpir_mowi_co_dokonczyc():
+    wynik = {
+        "rozstrzygniecie": {"wynik": "doszla", "numer": "FV/2026/4", "nr_ksef": "KSEF-4", "powod": "w sesji"},
+        "kpir": {"brak_wpisu_kpir": True},
+    }
+    assert podsumowania_zadan.podsumuj("ksef_rozstrzygnij_probe", {"wynik": wynik}) == [
+        "Faktura FV/2026/4 JEST w KSeF — numer KSEF-4. w sesji",
+        "Próba zamknięta, faktura oznaczona jako przyjęta.",
+        podsumowania_zadan._DOKONCZ_KSIEGOWANIE,
+    ]
+
+
+def test_web_rozstrzygniecie_doszlej_z_wpisem_kpir_bez_uwagi():
+    wynik = {
+        "rozstrzygniecie": {"wynik": "doszla", "numer": "FV/2026/4", "nr_ksef": "KSEF-4", "powod": "w sesji"},
+        "kpir": {"brak_wpisu_kpir": False, "kpir_wpis_id": 9},
+    }
+    assert podsumowania_zadan.podsumuj("ksef_rozstrzygnij_probe", {"wynik": wynik}) == [
+        "Faktura FV/2026/4 JEST w KSeF — numer KSEF-4. w sesji",
+        "Próba zamknięta, faktura oznaczona jako przyjęta.",
+    ]
+
+
+def test_web_dosylka_pokazuje_brak_wpisu_kpir_i_nieudane_domkniecie():
+    wynik = [
+        {
+            "dosylka": {"faktura_id": 1, "numer": "FV/2026/5", "status": "przyjeta", "nr_ksef": "KSEF-5"},
+            "brak_wpisu_kpir": True,
+            "blad_domkniecia": None,
+        },
+        {
+            "dosylka": {"faktura_id": 2, "numer": "FV/2026/6", "status": "przyjeta", "nr_ksef": "KSEF-6"},
+            "brak_wpisu_kpir": False,
+            "blad_domkniecia": "ksef.zapis: zapis kolumny 3",
+        },
+    ]
+    assert podsumowania_zadan.podsumuj("ksef_dosylka", {"wynik": wynik}) == [
+        "Faktura FV/2026/5: status przyjeta, numer KSeF: KSEF-5.",
+        podsumowania_zadan._DOKONCZ_KSIEGOWANIE,
+        "Faktura FV/2026/6: status przyjeta, numer KSeF: KSEF-6.",
+        "NIE DOMKNIĘTO księgowania faktury FV/2026/6: ksef.zapis: zapis kolumny 3. "
+        "Ponowi się przy następnym biegu dosyłki.",
+    ]

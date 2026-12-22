@@ -1226,9 +1226,12 @@ class KreatorFakturyDialog(QDialog):
 
     @staticmethod
     def _tresc_wystawienia(numer: str, status: str, nr_ksef: object) -> str:
+        # Status `wyslana` to tryb online bez numeru jeszcze: sesja przyjęta, numer w drodze. Nie wolno
+        # wtedy pisać o trybie offline, bo użytkownik wystawiłby fakturę drugi raz.
+        brak = "(brak — wysłana, numeru jeszcze brak, nie wysyłaj ponownie)" if status == "wyslana" else "(brak — tryb offline)"
         return (
             f"Wystawiono fakturę {numer} — status: {status}.\n"
-            f"Numer KSeF: {nr_ksef or '(brak — tryb offline)'}"
+            f"Numer KSeF: {nr_ksef or brak}"
         )
 
     def _stan_polecenia_blad(self, token: object, wyjatek: object) -> None:
