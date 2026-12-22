@@ -84,8 +84,9 @@ class NarzedzieOdczytu:
 NARZEDZIA: tuple[NarzedzieOdczytu, ...] = (
     NarzedzieOdczytu(
         "pulpit",
-        "pobierz_dane_pulpitu",
-        "Ekran Pulpitu: stan księgi na rok, najbliższe terminy urzędowe, "
+        # Kopia ksiąg, nie serwer: zaległości VAT bez XML zakupu wracają z powodem, a nie kwotą.
+        "pobierz_dane_pulpitu_z_kopii",
+        "Ekran Pulpitu z kopii ksiąg na tym komputerze: stan księgi na rok, najbliższe terminy urzędowe, "
         "miesiące bez wpisów, blokady konfiguracji i zaległości.",
         (ArgumentNarzedzia("rok", "rok księgowy, np. 2026", int),),
     ),

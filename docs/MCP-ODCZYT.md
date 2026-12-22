@@ -118,7 +118,7 @@ samą parą `command` i `args`.
 
 | Nazwa | Dane | Argumenty |
 |---|---|---|
-| `pulpit` | stan księgi na rok, terminy, miesiące bez wpisów, zaległości | `rok` (liczba) |
+| `pulpit` | stan księgi na rok, terminy, miesiące bez wpisów, zaległości; liczy się z kopii ksiąg na tym komputerze, zaległości VAT bez XML zakupu wracają z powodem | `rok` (liczba) |
 | `kpir_wiersze` | wiersze KPiR za rok, sumy narastające (bez sum miesięcy); JDG i spółka cywilna | `rok` (liczba) |
 | `vat_sprzedaz` | faktury sprzedaży za rok z brutto, każdy status; to nie rejestr VAT | `rok` (liczba) |
 | `vat_zakup` | faktury zakupu za rok z KSeF, także kwarantanna; to nie rejestr VAT | `rok` (liczba) |
