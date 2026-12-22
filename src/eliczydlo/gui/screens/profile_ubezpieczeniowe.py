@@ -660,6 +660,8 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self, watek, cfg.firma_nip, self._podmiot_zmieniony
         )
         self._profile: tuple[ProfilUbezpieczonego, ...] = ()
+        # Zajętość dla przycisków osoby: zaznaczenie może przyjść z sygnału w trakcie zlecenia, więc stan trzyma ekran.
+        self._zajety = False
 
         self._naglowek = naglowek_ekranu("Kartoteki — Profile ubezpieczeniowe")
 
@@ -1041,6 +1043,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._tabela_osoby.clearSelection()
             self._przycisk_historia.setEnabled(False)
             self._wypelnij_okresy(None)
+        self._ustaw_przyciski_osoby()
 
     def _odswiez_kafelki(self, profile: tuple[ProfilUbezpieczonego, ...]) -> None:
         aktywni = sum(1 for o in profile if o.aktywny)
@@ -1104,6 +1107,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         osoba = self._zaznaczona_osoba()
         self._przycisk_historia.setEnabled(osoba is not None)
         self._przycisk_mzp.setEnabled(osoba is not None)
+        self._ustaw_przyciski_osoby()
         self._wypelnij_okresy(osoba)
 
     def _selekcja_okresu_zmieniona(self) -> None:
@@ -1247,36 +1251,46 @@ class EkranProfileUbezpieczeniowe(QWidget):
         # tutaj powoduje zniknięcie właśnie dodanej ulgi z tabeli mimo
         # poprawnego zapisu w bazie. Tu WYŁĄCZNIE stan przycisków,
         # nigdy zawartość ani zaznaczenie tabel.
+        self._zajety = zajety
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_na_dzien.setEnabled(not zajety)
         self._przycisk_dodaj_profil.setEnabled(not zajety)
         if zajety:
             self._przycisk_historia.setEnabled(False)
-            self._przycisk_dezaktywuj.setEnabled(False)
-            self._przycisk_przywroc.setEnabled(False)
             self._przycisk_dodaj_okres.setEnabled(False)
             self._przycisk_dodaj_ulge.setEnabled(False)
             self._przycisk_usun_ulge.setEnabled(False)
             self._przycisk_skladka_reczna.setEnabled(False)
             self._przycisk_dodaj_podstawe.setEnabled(False)
             self._przycisk_mzp.setEnabled(False)
-            self._przycisk_zamknij_podstawe.setEnabled(False)
             self._przycisk_zamknij_okres.setEnabled(False)
             self._przycisk_popraw_podstawe.setEnabled(False)
         else:
             osoba = self._zaznaczona_osoba()
             self._przycisk_historia.setEnabled(osoba is not None)
-            self._przycisk_dezaktywuj.setEnabled(osoba is not None and osoba.aktywny)
-            self._przycisk_przywroc.setEnabled(osoba is not None and not osoba.aktywny)
             self._przycisk_dodaj_okres.setEnabled(osoba is not None)
             self._przycisk_dodaj_ulge.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_usun_ulge.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_skladka_reczna.setEnabled(True)
             self._przycisk_dodaj_podstawe.setEnabled(osoba is not None)
-            self._przycisk_zamknij_podstawe.setEnabled(osoba is not None)
             self._przycisk_mzp.setEnabled(osoba is not None)
             self._przycisk_zamknij_okres.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_popraw_podstawe.setEnabled(self._zaznaczony_okres() is not None)
+        self._ustaw_przyciski_osoby()
+
+    def _ustaw_przyciski_osoby(self) -> None:
+        """Trzy przyciski zależne od zaznaczonej osoby: „Dezaktywuj osobę…” przy aktywnej, „Przywróć osobę…”
+        przy nieaktywnej, „Zamknij podstawę z etatu…” przy każdej. Bez zaznaczenia albo w trakcie zajętości wszystkie
+        wyłączone. Wołane po każdej zmianie zaznaczenia i po odtworzeniu tabeli, żeby nie został stan poprzedniej osoby."""
+        osoba = self._zaznaczona_osoba()
+        if osoba is None or self._zajety:
+            self._przycisk_dezaktywuj.setEnabled(False)
+            self._przycisk_przywroc.setEnabled(False)
+            self._przycisk_zamknij_podstawe.setEnabled(False)
+            return
+        self._przycisk_dezaktywuj.setEnabled(osoba.aktywny)
+        self._przycisk_przywroc.setEnabled(not osoba.aktywny)
+        self._przycisk_zamknij_podstawe.setEnabled(True)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._ustaw_stan_przyciskow(zajety)

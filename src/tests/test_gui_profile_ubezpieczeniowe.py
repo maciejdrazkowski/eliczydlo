@@ -1228,3 +1228,48 @@ def test_przywrocenie_osoby_z_okna_wraca_do_aktywnych(qtbot, watek_okna):
     qtbot.waitUntil(lambda: _wiersze_bazy(sciezka_bazy, "SELECT aktywny FROM ubezpieczony") == [(1,)], timeout=5000)
     qtbot.waitUntil(lambda: ekran._zaslona.isHidden(), timeout=5000)
     qtbot.waitUntil(lambda: not ekran._przycisk_przywroc.isEnabled(), timeout=5000)
+    qtbot.waitUntil(lambda: ekran._przycisk_dezaktywuj.isEnabled(), timeout=5000)
+
+
+def test_zaznaczenie_osoby_ustawia_jej_przyciski_i_zajetosc_je_wylacza(qtbot, watek_okna):
+    """Uwaga 1: sam wybór osoby ustawia trzy przyciski zależne od jej stanu. Aktywna: „Dezaktywuj osobę…” włączony,
+    „Przywróć osobę…” wyłączony. Nieaktywna: odwrotnie. „Zamknij podstawę z etatu…” włączony przy każdej osobie.
+    Zmiana zaznaczenia je przestawia, a w trakcie zajętości (zasłona „Wczytywanie danych…”) wszystkie trzy są wyłączone.
+
+    MUTACJA: usuń wołanie `_ustaw_przyciski_osoby()` z `_selekcja_osoby_zmieniona` w `gui/screens/profile_ubezpieczeniowe.py`
+    — ten test czerwienieje, bo wybór osoby nie zmienia przycisków."""
+    cfg, watek, sciezka_bazy = watek_okna
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _zapisz_osobe_wprost(conn, imie="Anna", nazwisko="Aktywna", rola="pracownik")
+        uspiona = _zapisz_osobe_wprost(
+            conn, imie="Piotr", nazwisko="Uspiony", pesel="75031500005", rola="pracownik"
+        )
+        conn.execute("UPDATE ubezpieczony SET aktywny = 0 WHERE id = ?", (uspiona,))
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranProfileUbezpieczeniowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    wiersz_aktywnej = next(i for i, o in enumerate(ekran._profile) if o.aktywny)
+    wiersz_uspionej = next(i for i, o in enumerate(ekran._profile) if not o.aktywny)
+    przyciski_osoby = (ekran._przycisk_dezaktywuj, ekran._przycisk_przywroc, ekran._przycisk_zamknij_podstawe)
+
+    ekran._tabela_osoby.selectRow(wiersz_aktywnej)
+    assert ekran._przycisk_dezaktywuj.isEnabled()
+    assert not ekran._przycisk_przywroc.isEnabled()
+    assert ekran._przycisk_zamknij_podstawe.isEnabled()
+
+    ekran._tabela_osoby.selectRow(wiersz_uspionej)
+    assert not ekran._przycisk_dezaktywuj.isEnabled()
+    assert ekran._przycisk_przywroc.isEnabled()
+    assert ekran._przycisk_zamknij_podstawe.isEnabled()
+
+    ekran._ustaw_zajety(True)
+    ekran._tabela_osoby.selectRow(wiersz_aktywnej)
+    assert not any(przycisk.isEnabled() for przycisk in przyciski_osoby)
+
+    ekran._ustaw_zajety(False)
+    assert ekran._przycisk_dezaktywuj.isEnabled()
+    assert not ekran._przycisk_przywroc.isEnabled()
