@@ -25,10 +25,22 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia as adaptery
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi.vat_rr import WierszRolnika
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
 
 RACHUNEK_ROLNIKA = "10203040506070809010111213"
+
+
+def test_jednostka_miary_na_fakturze_rr_zaczyna_sie_pusta(qtbot):
+    """C108#4: program nie zgaduje jednostki miary na fakturze VAT RR. Pole zaczyna się puste, a po wyborze rolnika
+    dialog nie wysyła jednostki „t”. Bez poprawki pole startowało z „t” i faktura dostawała ją bez pytania."""
+    dialog = WystawRRDialog([WierszRolnika(id=1, nazwa="Jan Rolnik", nip=None, pesel_podany=True)])
+    qtbot.addWidget(dialog)
+    dialog._rolnik.setCurrentIndex(0)
+    parametry = dialog.parametry()
+    assert parametry["rolnik_id"] == 1
+    assert parametry["jednostka"] == ""
 
 
 def _zapisz_config_z_adresem(tmp_path: Path) -> Path:
