@@ -313,7 +313,8 @@ def wiersz_pozycji(pozycja: PozycjaKartoteki, ilosc: str) -> dict[str, Any]:
         "nazwa": pozycja.nazwa,
         "ilosc": ilosc,
         "jm": pozycja.jm,
-        "cena_netto": str(pozycja.cena_netto),
+        # Przecinek, jak w formularzu: zapis z kropką (6.459) czytany jako tysiące odmawiałby szablonu.
+        "cena_netto": str(pozycja.cena_netto).replace(".", ","),
         "stawka_vat": pozycja.stawka_vat,
         "zalacznik_15": pozycja.zalacznik_15,
     }

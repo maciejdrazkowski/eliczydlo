@@ -15033,9 +15033,10 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
                 wiersze.append(
                     {
                         "nazwa": pozycja.nazwa,
-                        "ilosc": str(pozycja.ilosc),
+                        # Przecinek jak w formularzu: zapis z kropką (6.459) odmawiałby szablonu jako tysiące.
+                        "ilosc": str(pozycja.ilosc).replace(".", ","),
                         "jm": pozycja.jm,
-                        "cena_netto": str(pozycja.cena_netto),
+                        "cena_netto": str(pozycja.cena_netto).replace(".", ","),
                         "stawka_vat": pozycja.stawka_vat,
                         "zalacznik_15": pozycja.zalacznik_15,
                     }
