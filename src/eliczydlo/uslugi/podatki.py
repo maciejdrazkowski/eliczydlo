@@ -3182,6 +3182,31 @@ def zapisz_podstawe_etatu(
         return zapis.id
 
 
+def zamknij_podstawe_etatu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    ubezpieczony_id: int,
+    miesiac_do: str,
+) -> str:
+    """`Zamknij podstawę z etatu` (CLI `podatki podstawa-etatu-zamknij`, okno, strona): otwarte okno dostaje ostatni
+    miesiąc włącznie, bo program nie zgaduje końca. Dziennik ma stan przed i po. Zwraca komunikat dla użytkownika."""
+    with operacja(conn, kontekst), transakcja(conn):
+        okno, do = podatki_ubezpieczenie.zamknij_podstawe_etatu(
+            conn, ubezpieczony_id=ubezpieczony_id, miesiac_do=miesiac_do
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="podstawa_etatu_zamknieta",
+            encja="podstawa_etatu",
+            encja_id=okno.id,
+            dane_przed={"ubezpieczony_id": ubezpieczony_id, "miesiac_od": okno.miesiac_od, "miesiac_do": None},
+            dane_po={"ubezpieczony_id": ubezpieczony_id, "miesiac_od": okno.miesiac_od, "miesiac_do": do},
+        )
+    return f"Zamknięto podstawę z etatu od {okno.miesiac_od} na miesiącu {do} (okno nr {okno.id})."
+
+
 def lista_podstaw_etatu(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, ubezpieczony_id: int
 ) -> tuple[PodstawaEtatu, ...]:

@@ -91,6 +91,16 @@
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
       {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; nie niższa niż minimalne wynagrodzenie") }}
     {% endcall %}
+    </details>
+  {% endif %}
+  {% if osoby_do_wyboru %}
+  <details class="sekcja">
+    <summary>Zamknij podstawę z etatu</summary>
+    <p class="przytlumiony">Zamyka otwarte okno podstawy z etatu ostatnim miesiącem włącznie. Program nie zgaduje końca okna; bez otwartego okna odmawia.</p>
+    {% call formularz("/profile-ubezpieczeniowe/podstawa-etatu-zamknij", "wynik-podstawa-etatu-zamknij", token_podstawa_etatu_zamknij, "Zamknij podstawę z etatu") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="zamknij-etat-", pusta="wybierz") }}
+      {{ pole("miesiac_do", "Ostatni miesiąc okna", prefiks="zamknij-etat-", podpowiedz="RRRR-MM, np. 2026-12") }}
+    {% endcall %}
   </details>
   {% endif %}
   {% if okresy_do_ulg %}

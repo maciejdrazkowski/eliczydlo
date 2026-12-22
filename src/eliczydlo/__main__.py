@@ -280,7 +280,7 @@ def _pesel_z_wejscia() -> str:
 
 
 _PODATKI_POZA_BRAMA: frozenset[str] = frozenset(
-    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie", "podstawa-etatu", "postepowanie"}
+    {"reguly", "gotowosc", "wplata", "urzady", "ile-odlozyc", "qr-przelew", "zawieszenie", "podstawa-etatu", "podstawa-etatu-zamknij", "postepowanie"}
 )
 
 
@@ -12167,6 +12167,30 @@ def _polecenie_sme(args: argparse.Namespace) -> int:
         conn.close()
 
 
+def _polecenie_podatki_podstawa_etatu_zamknij(args: argparse.Namespace) -> int:
+    """`podatki podstawa-etatu-zamknij --ubezpieczony ID --do RRRR-MM`: zamyka otwarte okno podstawy z etatu
+    ostatnim miesiącem włącznie. Okno i strona wołają ten sam adapter."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.zamknij_podstawe_etatu(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, f"podatki podstawa-etatu-zamknij nr {args.ubezpieczony} do {args.do}"),
+            ubezpieczony_id=args.ubezpieczony,
+            miesiac_do=args.do,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(komunikat)
+    return 0
+
+
 def _polecenie_podatki_podstawa_etatu(args: argparse.Namespace) -> int:
     """`podatki podstawa-etatu`: podstawa z etatu osoby w czasie (okno profilu i
     strona przechodzą przez te same adaptery). `--lista` wypisuje okna, bez
@@ -22127,6 +22151,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "niż minimalne wynagrodzenie miesiąca (art. 9 ust. 1a u.s.u.s.)",
     )
 
+    podstawa_etatu_zamknij_parser = podatki_sub.add_parser(
+        "podstawa-etatu-zamknij",
+        help="zamknij otwarte okno podstawy z etatu ostatnim miesiącem włącznie (program nie zgaduje końca)",
+    )
+    podstawa_etatu_zamknij_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
+    podstawa_etatu_zamknij_parser.add_argument(
+        "--do", required=True, metavar="RRRR-MM", help="ostatni miesiąc okna, włącznie"
+    )
+
     wydruk_skladki_parser = podatki_sub.add_parser(
         "wydruk-skladki",
         help="zapisz podsumowanie składki zdrowotnej roku składkowego do pliku",
@@ -24517,6 +24550,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_podatki_skladka_reczna(args)
         if args.podatki_polecenie == "podstawa-etatu":
             return _polecenie_podatki_podstawa_etatu(args)
+        if args.podatki_polecenie == "podstawa-etatu-zamknij":
+            return _polecenie_podatki_podstawa_etatu_zamknij(args)
         if args.podatki_polecenie == "wydruk-skladki":
             return _polecenie_podatki_wydruk_skladki(args)
         if args.podatki_polecenie == "qr-przelew":

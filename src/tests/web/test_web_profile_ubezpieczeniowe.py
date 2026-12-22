@@ -712,3 +712,39 @@ def test_strona_pokazuje_ulge_i_usuwa_ja_z_bazy(klient, konto, csrf_sesji, ustaw
     assert wiersze(ustawienia, "SELECT id FROM ulga_skladkowa") == []
     assert liczba_dziennika(ustawienia, "ulga_skladkowa_usunieta") == 1
     assert f"nr {ulga}: ulga_na_start" not in klient.get(URL).text
+
+
+@pokrywa_mutacje("zamknij_podstawe_etatu")
+def test_zamknij_podstawe_etatu_zapisuje_koniec_okna_i_dziennik(klient, konto, csrf_sesji, ustawienia):
+    """Okno podstawy z etatu bez końca dostaje ostatni miesiąc 2026-06 z formularza strony: wiersz w bazie i
+    wpis w dzienniku. Drugie zamknięcie tego samego okna odmawia, bo nie ma już otwartego okna."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    klient.post(
+        f"{URL}/podstawa-etatu",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "p1", "ubezpieczony_id": str(osoba),
+            "miesiac_od": "2026-01", "kwota": "4806,00",
+        },
+    )
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "z1", "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2026-06",
+        },
+    )
+    assert "Zamknięto podstawę z etatu" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2026-06",)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1
+
+    drugi = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "z2", "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2026-07",
+        },
+    )
+    assert "nie ma otwartej podstawy" in drugi.text, drugi.text
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1

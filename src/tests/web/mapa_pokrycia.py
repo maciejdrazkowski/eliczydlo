@@ -344,6 +344,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_profil_ubezpieczonego": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
+    "zamknij_podstawe_etatu": Wpis("profile_ubezpieczeniowe", "5"),
     "zapisz_skladke_reczna": Wpis("profile_ubezpieczeniowe", "5"),
     "zamknij_okres_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),
     "dezaktywuj_osobe_ubezpieczenia": Wpis("profile_ubezpieczeniowe", "5"),

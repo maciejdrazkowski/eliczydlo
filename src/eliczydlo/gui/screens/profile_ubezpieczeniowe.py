@@ -64,6 +64,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -105,6 +106,7 @@ _POL_POPRAW_PODSTAWE = "profile_ubezpieczeniowe_popraw_podstawe_okresu"
 _POL_USUN_ULGE = "profile_ubezpieczeniowe_usun_ulge"
 _POL_MZP = "profile_ubezpieczeniowe_podstawa_mzp"
 _POL_DODAJ_PODSTAWE = "profile_ubezpieczeniowe_dodaj_podstawe_etatu"
+_POL_ZAMKNIJ_PODSTAWE_ETATU = "profile_ubezpieczeniowe_zamknij_podstawe_etatu"
 _POL_HISTORIA = "profile_ubezpieczeniowe_historia"
 _POL_DEZAKTYWUJ_OSOBE = "profile_ubezpieczeniowe_dezaktywuj_osobe"
 
@@ -738,6 +740,9 @@ class EkranProfileUbezpieczeniowe(QWidget):
         self._przycisk_dodaj_podstawe = QPushButton("+ Podstawa z etatu…")
         self._przycisk_dodaj_podstawe.setEnabled(False)
         self._przycisk_dodaj_podstawe.clicked.connect(self._dodaj_podstawe_etatu)
+        self._przycisk_zamknij_podstawe = QPushButton("Zamknij podstawę z etatu…")
+        self._przycisk_zamknij_podstawe.setEnabled(False)
+        self._przycisk_zamknij_podstawe.clicked.connect(self._zamknij_podstawe_etatu)
         self._werdykt_podstawy = QLabel()
         self._werdykt_podstawy.setWordWrap(True)
 
@@ -749,6 +754,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         pasek_podstawy = QHBoxLayout()
         pasek_podstawy.addWidget(self._przycisk_mzp)
         pasek_podstawy.addWidget(self._przycisk_dodaj_podstawe)
+        pasek_podstawy.addWidget(self._przycisk_zamknij_podstawe)
         pasek_podstawy.addStretch()
         karta_podstawy.dodaj(_owin(pasek_podstawy))
 
@@ -852,6 +858,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_MZP,
             _POL_USUN_ULGE,
             _POL_DEZAKTYWUJ_OSOBE,
+            _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_HISTORIA,
         ):
             router.zarejestruj(id_polecenia, self._blad)
@@ -931,6 +938,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             _POL_MZP,
             _POL_USUN_ULGE,
             _POL_DEZAKTYWUJ_OSOBE,
+            _POL_ZAMKNIJ_PODSTAWE_ETATU,
         ):
             # Wynik to komunikat z usługi: przy zmianie z korektą DRA wymienia miesiące do korekty.
             self._ustaw_zajety(False)
@@ -1244,6 +1252,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_skladka_reczna.setEnabled(False)
             self._przycisk_dodaj_podstawe.setEnabled(False)
             self._przycisk_mzp.setEnabled(False)
+            self._przycisk_zamknij_podstawe.setEnabled(False)
             self._przycisk_zamknij_okres.setEnabled(False)
             self._przycisk_popraw_podstawe.setEnabled(False)
         else:
@@ -1255,6 +1264,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
             self._przycisk_usun_ulge.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_skladka_reczna.setEnabled(True)
             self._przycisk_dodaj_podstawe.setEnabled(osoba is not None)
+            self._przycisk_zamknij_podstawe.setEnabled(osoba is not None)
             self._przycisk_mzp.setEnabled(osoba is not None)
             self._przycisk_zamknij_okres.setEnabled(self._zaznaczony_okres() is not None)
             self._przycisk_popraw_podstawe.setEnabled(self._zaznaczony_okres() is not None)
@@ -1462,6 +1472,31 @@ class EkranProfileUbezpieczeniowe(QWidget):
             polecenia.dezaktywuj_osobe_ubezpieczenia,
             opis=f"Dezaktywacja osoby {osoba.imie} {osoba.nazwisko}.",
             ubezpieczony_id=osoba.id,
+        )
+
+    def _zamknij_podstawe_etatu(self) -> None:
+        osoba = self._zaznaczona_osoba()
+        if osoba is None:
+            return
+        # Program nie zgaduje końca okna: ostatni miesiąc podaje właściciel.
+        miesiac, ok = QInputDialog.getText(
+            self,
+            "Zamknij podstawę z etatu",
+            "Ostatni miesiąc okna, włącznie (RRRR-MM):",
+        )
+        if not ok:
+            return
+        if not miesiac.strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj ostatni miesiąc okna (RRRR-MM).")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAMKNIJ_PODSTAWE_ETATU,
+            polecenia.zamknij_podstawe_etatu,
+            opis=f"Zamknięcie podstawy z etatu {osoba.imie} {osoba.nazwisko} na {miesiac.strip()}.",
+            ubezpieczony_id=osoba.id,
+            miesiac_do=miesiac.strip(),
         )
 
     def _pokaz_historie(self) -> None:

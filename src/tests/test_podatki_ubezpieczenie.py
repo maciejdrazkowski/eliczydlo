@@ -12,7 +12,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 import pytest
 
 from eliczydlo.core import db
-from eliczydlo.podatki import pit37
+from eliczydlo.podatki import pit37, wplaty
 from eliczydlo.podatki import ubezpieczenie as ub
 
 
@@ -500,3 +500,79 @@ def test_dezaktywacja_odmawia_przy_miesiacu_rozliczonym(conn, monkeypatch):
     with pytest.raises(NieprawidloweDaneError, match="rozliczony 2026-07"):
         ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
     assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 1
+
+
+def test_dezaktywacja_przy_otwartym_etacie_wskazuje_zamkniecie_okna_nie_okresu(conn):
+    """Uwaga 9: okres zamknięty 30.06.2026, a okno podstawy z etatu bez końca. Komunikat nie każe zamykać okresu
+    (`okres-zamknij` zamyka tylko okres), tylko podaje polecenie, które zamyka okno etatu."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30))
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+    assert "podstawa-etatu-zamknij" in str(blad.value)
+    assert "okres-zamknij" not in str(blad.value)
+    assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 1
+
+
+def test_zamkniecie_okna_etatu_otwiera_dezaktywacje(conn):
+    """Okno podstawy z etatu zamknięte ostatnim miesiącem 2026-06 przestaje trwać; okres też się kończy 30.06,
+    więc dezaktywacja przechodzi i osoba jest nieaktywna."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=date(2026, 6, 30))
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+
+    przed, koniec = ub.zamknij_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_do="2026-06")
+    assert przed.miesiac_do is None
+    assert koniec == "2026-06"
+    assert [w.miesiac_do for w in ub.lista_podstaw_etatu(conn, uid)] == ["2026-06"]
+
+    ub.dezaktywuj_osobe(conn, ubezpieczony_id=uid)
+    assert conn.execute("SELECT aktywny FROM ubezpieczony WHERE id = ?", (uid,)).fetchone()[0] == 0
+
+
+def test_zamkniecie_etatu_bez_otwartego_okna_odmawia(conn):
+    uid = _osoba(conn, rola="pracownik")
+
+    with pytest.raises(NieprawidloweDaneError, match="nie ma otwartej") as blad:
+        ub.zamknij_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_do="2026-06")
+    assert blad.value.kod == "podatki.podstawa_etatu"
+
+
+def test_zamkniecie_etatu_przed_poczatkiem_okna_odmawia(conn):
+    uid = _osoba(conn, rola="pracownik")
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="wcześniejszy"):
+        ub.zamknij_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_do="2026-06")
+    assert [w.miesiac_do for w in ub.lista_podstaw_etatu(conn, uid)] == [None]
+
+
+def test_zamkniecie_etatu_odmawia_przy_rozliczonym_miesiacu_po_koncu_okna(conn):
+    """Wpłata za sierpień 2026 wypada po końcu okna zamykanego na czerwcu: zmiana za ten miesiąc to korekta DRA,
+    której program nie składa, więc odmowa i okno zostaje otwarte."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None)
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("432.54"),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        ub.zamknij_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_do="2026-06")
+    assert blad.value.kod == "podatki.podstawa_etatu_rozliczona"
+    assert "2026-08" in str(blad.value)
+    assert [w.miesiac_do for w in ub.lista_podstaw_etatu(conn, uid)] == [None]

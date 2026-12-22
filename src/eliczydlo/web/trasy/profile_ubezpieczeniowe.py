@@ -186,6 +186,7 @@ def profile_ubezpieczeniowe(request: Request) -> Response:
             "token_ulga_usun": operacje.nowy_token(),
             "token_skladka_reczna": operacje.nowy_token(),
             "token_podstawa_etatu": operacje.nowy_token(),
+            "token_podstawa_etatu_zamknij": operacje.nowy_token(),
             "token_zamknij": operacje.nowy_token(),
             "token_okres_podstawa": operacje.nowy_token(),
             "token_mzp": operacje.nowy_token(),
@@ -407,6 +408,35 @@ def usun_ulge_skladkowa(
         operacja="ulga_skladkowa_usun",
         odnow_token="tok-wynik-ulga-usun",
         tytul="Usunięcie ulgi składkowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/podstawa-etatu-zamknij")
+def zamknij_podstawe_etatu(
+    request: Request,
+    token_operacji: str = Form(""),
+    ubezpieczony_id: int = Form(...),
+    miesiac_do: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"ostatni miesiąc okna": miesiac_do})
+        return polecenia.zamknij_podstawe_etatu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: zamknięcie podstawy z etatu osoby nr {ubezpieczony_id}"),
+            ubezpieczony_id=ubezpieczony_id,
+            miesiac_do=miesiac_do.strip(),
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="podstawa_etatu_zamknij",
+        odnow_token="tok-wynik-podstawa-etatu-zamknij",
+        tytul="Zamknięcie podstawy z etatu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

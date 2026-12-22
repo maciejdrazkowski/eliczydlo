@@ -434,15 +434,24 @@ def dezaktywuj_osobe(conn: sqlite3.Connection, *, ubezpieczony_id: int) -> None:
         raise NieprawidloweDaneError(
             f"Osoba nr {ubezpieczony_id} jest już nieaktywna.", kod="podatki.ubezpieczony"
         )
-    trwa = conn.execute(
-        "SELECT (SELECT COUNT(*) FROM okres_ubezpieczenia WHERE ubezpieczony_id = ? AND obowiazuje_do IS NULL) "
-        "+ (SELECT COUNT(*) FROM podstawa_etatu WHERE ubezpieczony_id = ? AND miesiac_do IS NULL)",
-        (ubezpieczony_id, ubezpieczony_id),
-    ).fetchone()[0]
-    if trwa:
+    okres_bez_konca = conn.execute(
+        "SELECT id FROM okres_ubezpieczenia WHERE ubezpieczony_id = ? AND obowiazuje_do IS NULL ORDER BY id",
+        (ubezpieczony_id,),
+    ).fetchall()
+    if okres_bez_konca:
         raise NieprawidloweDaneError(
-            f"Osoba nr {ubezpieczony_id} ma okres ubezpieczenia albo podstawę z etatu, które trwają. Najpierw "
-            "je zamknij (`podatki okres-zamknij`), bo program nie zgaduje daty końca.",
+            f"Okres ubezpieczenia nr {okres_bez_konca[0][0]} tej osoby nie ma daty końca. Najpierw go zamknij "
+            "(`podatki okres-zamknij --okres ID --do RRRR-MM-DD`), bo program nie zgaduje daty końca.",
+            kod="podatki.ubezpieczony_trwa",
+        )
+    etat_bez_konca = conn.execute(
+        "SELECT id FROM podstawa_etatu WHERE ubezpieczony_id = ? AND miesiac_do IS NULL ORDER BY id",
+        (ubezpieczony_id,),
+    ).fetchall()
+    if etat_bez_konca:
+        raise NieprawidloweDaneError(
+            f"Podstawa z etatu nr {etat_bez_konca[0][0]} tej osoby nie ma ostatniego miesiąca. Najpierw zamknij "
+            "okno (`podatki podstawa-etatu-zamknij --ubezpieczony ID --do RRRR-MM`), bo program nie zgaduje daty końca.",
             kod="podatki.ubezpieczony_trwa",
         )
     for (okres_id,) in conn.execute(
@@ -486,6 +495,12 @@ def _rozliczone_w_zakresie(conn: sqlite3.Connection, *, od: str, do: str | None)
         conn, zlozenia_model.WARUNEK_DRA, od=od, do=do
     )
     return tuple(sorted(zaplacone | zlozone))
+
+
+def _miesiac_nastepny(miesiac: str) -> str:
+    rok, mies = int(miesiac[:4]), int(miesiac[5:7])
+    rok, mies = (rok, mies + 1) if mies < 12 else (rok + 1, 1)
+    return f"{rok:04d}-{mies:02d}"
 
 
 def _pierwszy_dzien(miesiac: str) -> date:
@@ -1271,6 +1286,38 @@ def zapisz_podstawe_etatu(
     return ZapisPodstawyEtatu(
         id=id_nowy, przed=przed, po=lista_podstaw_etatu(conn, ubezpieczony_id)
     )
+
+
+def zamknij_podstawe_etatu(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac_do: str
+) -> tuple[PodstawaEtatu, str]:
+    """Zamyka otwarte okno podstawy z etatu osoby: `miesiac_do` to ostatni miesiąc okna, włącznie.
+    Zwraca (okno przed zamknięciem, miesiąc końca). Brak otwartego okna to odmowa, bo nie ma czego zamknąć.
+    Miesiąc rozliczony po końcu okna (wpłata składek albo złożona DRA) odmawia: zmiana za ten miesiąc to korekta
+    DRA, której program nie składa."""
+    do = _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
+    otwarte = [w for w in lista_podstaw_etatu(conn, ubezpieczony_id) if w.miesiac_do is None]
+    if not otwarte:
+        raise NieprawidloweDaneError(
+            f"Osoba nr {ubezpieczony_id} nie ma otwartej podstawy z etatu, więc nie ma czego zamknąć.",
+            kod="podatki.podstawa_etatu",
+        )
+    okno = otwarte[0]
+    if do < okno.miesiac_od:
+        raise NieprawidloweDaneError(
+            f"Miesiąc końca {do} jest wcześniejszy niż początek okna podstawy z etatu od {okno.miesiac_od}.",
+            kod="podatki.podstawa_etatu",
+        )
+    rozliczone = _rozliczone_osoby(conn, ubezpieczony_id=ubezpieczony_id, od=_miesiac_nastepny(do), do=None)
+    if rozliczone:
+        raise NieprawidloweDaneError(
+            f"Miesiąc rozliczony {rozliczone[0]} (wpłacona składka albo złożona DRA) przypada po końcu okna "
+            f"podstawy z etatu {do}. Zmiana za ten miesiąc to korekta DRA, której program nie składa.",
+            kod="podatki.podstawa_etatu_rozliczona",
+        )
+    with transakcja(conn):
+        conn.execute("UPDATE podstawa_etatu SET miesiac_do = ? WHERE id = ?", (do, okno.id))
+    return okno, do
 
 
 def ulgi_okresu(
