@@ -1662,6 +1662,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         roznica_id = uslugi_cit.ujmij_zly_dlug(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, f"cit zle-dlugi ujmij {args.rozrachunek}"),
             rozrachunek_id=args.rozrachunek,
