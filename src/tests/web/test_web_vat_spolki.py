@@ -139,6 +139,40 @@ def test_poprawa_na_stronie_zmienia_wiersz_jak_w_cli(klient, csrf_sesji, podmiot
     assert wyjscie[0] == "2026-01-01 — nadal: zwolniony"
 
 
+@pokrywa_mutacje("popraw_kartoteke_vat_spolki")
+def test_poprawa_po_odmowie_bez_powodu_poprawiony_wpis_z_tym_samym_tokenem_zmienia_wiersz(
+    klient, csrf_sesji, podmiot_web, capsys
+):
+    """Pusty powód to odmowa przed zapisem, więc ten sam token wykonuje poprawioną korektę. Ponowne wysłanie tych
+    samych danych nie zmienia wiersza jeszcze raz."""
+    _post(klient, csrf_sesji, status="czynny")
+    capsys.readouterr()
+    token = "token-vat-spolki-popraw-po-odmowie-0123"
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": token,
+        "obowiazuje_od": OD,
+        "status_vat": "zwolniony",
+        "podstawa": "zwolnienie z art. 113",
+    }
+
+    odmowa = klient.post("/vat-jpk/spolka/popraw", data={**dane, "powod": ""})
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    assert capsys.readouterr().out.strip().splitlines()[0] == "2026-01-01 — nadal: czynny"
+
+    poprawka = klient.post(
+        "/vat-jpk/spolka/popraw", data={**dane, "powod": "wpisano czynny zamiast zwolnionego"}
+    )
+    assert poprawka.status_code == 200 and "komunikat-blad" not in poprawka.text, poprawka.text
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    assert capsys.readouterr().out.strip().splitlines()[0] == "2026-01-01 — nadal: zwolniony"
+
+    klient.post("/vat-jpk/spolka/popraw", data={**dane, "powod": "wpisano czynny zamiast zwolnionego"})
+    assert _cli(podmiot_web, "vat-spolki", "lista") == 0
+    assert capsys.readouterr().out.strip().splitlines()[0] == "2026-01-01 — nadal: zwolniony"
+
+
 def test_cli_popraw_zmienia_wiersz_kartoteki(podmiot_web, capsys):
     assert _cli(podmiot_web, "vat-spolki", "ustal", "--od", OD, "--status-vat", "czynny", "--podstawa", "VAT-R") == 0
     capsys.readouterr()

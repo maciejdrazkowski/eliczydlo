@@ -551,4 +551,5 @@ def zaksieguj_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
+        odmowa_zwalnia_token=True,
     )

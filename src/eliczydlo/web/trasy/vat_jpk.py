@@ -812,6 +812,8 @@ def korekty_zmiana(
         )
         return f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {data_zmiany.strip()}. " + " ".join(zdania)
 
+    # Bez zwolnienia tokenu: zmiana zapisuje się w transakcji, a harmonogram czytany po jej zatwierdzeniu może
+    # jeszcze odmówić. Zwolnienie pozwoliłoby poprawionemu wysłaniu dopisać drugą zmianę do już zapisanej.
     return uruchom(
         request,
         EKRAN,
@@ -921,6 +923,7 @@ def popraw_kartoteke_spolki(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
     )
 
 

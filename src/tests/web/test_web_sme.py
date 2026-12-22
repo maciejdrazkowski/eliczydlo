@@ -189,6 +189,31 @@ def test_informacja_kwartalna_dwa_pobrania_tym_samym_tokenem_oddaja_wlasciwy_kwa
     assert drugie.content != pierwsze.content
 
 
+@pokrywa_mutacje("wydruk_informacji_sme")
+def test_informacja_po_odmowie_poprawiony_rok_z_tym_samym_tokenem_oddaje_plik(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Pusty rok to odmowa przed zapisem pliku, więc ten sam token wykonuje poprawione pobranie. Drugie wysłanie
+    tych samych danych oddaje ten sam plik i nie zostawia drugiego w katalogu eksportu."""
+    _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
+    token = TOKEN + "informacja-po-odmowie"
+    plik = ustawienia.cfg.sciezka("eksport") / "sme-informacja-2026-kw1.txt"
+
+    odmowa = _post(klient, csrf_sesji, f"{ADRES}/informacja", token, rok="", kwartal="1")
+    assert odmowa.status_code == 400 and "komunikat-blad" in odmowa.text, odmowa.text
+    assert not plik.exists()
+
+    poprawka = _post(klient, csrf_sesji, f"{ADRES}/informacja", token, rok="2026", kwartal="1")
+    assert poprawka.status_code == 200, poprawka.text
+    assert "sme-informacja-2026-kw1.txt" in poprawka.headers["content-disposition"]
+    assert poprawka.content == plik.read_bytes()
+
+    powtorka = _post(klient, csrf_sesji, f"{ADRES}/informacja", token, rok="2026", kwartal="1")
+    assert powtorka.status_code == 200
+    assert powtorka.content == plik.read_bytes()
+    assert [p.name for p in plik.parent.glob("sme-informacja-2026-kw1*")] == ["sme-informacja-2026-kw1.txt"]
+
+
 def test_strona_sme_oddaje_formularz_informacji_z_data_nowy_token(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     # Formularz SME z `data-nowy-token` (wydruk oddaje plik) dostaje nowy token po wysłaniu w `ui.js`.
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)

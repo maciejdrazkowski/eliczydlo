@@ -409,6 +409,32 @@ def test_stawka_krajowa_bez_numeru_faktury_to_odmowa(klient, konto, zegar, ustaw
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("zapisz_stawke_krajowa_ue")
+def test_stawka_krajowa_po_odmowie_poprawiona_faktura_z_tym_samym_tokenem_zapisuje_stawke(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Brak numeru faktury to odmowa przed zapisem, więc ten sam token wykonuje poprawione wysłanie. Ponowne
+    wysłanie tych samych danych nie zapisuje drugiego wiersza stawki ani drugiego wpisu dziennika."""
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    token = "token-vat-ue-stawka-po-odmowie-0123"
+    dane = {"csrf": csrf, "token_operacji": token, "stawka": "8"}
+
+    odmowa = klient.post("/vat-ue/stawka-krajowa", data={**dane, "faktura_id": ""})
+    assert "Podaj numer id faktury sprzedaży" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 0
+
+    poprawka = klient.post("/vat-ue/stawka-krajowa", data={**dane, "faktura_id": str(faktura_id)})
+    assert f"Stawka krajowa 8 zapisana dla faktury {faktura_id}." in poprawka.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 1
+
+    klient.post("/vat-ue/stawka-krajowa", data={**dane, "faktura_id": str(faktura_id)})
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM stawka_krajowa_pozycji").fetchone()[0] == 1
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat_stawka_krajowa'"
+    ).fetchone()[0] == 1
+
+
 @pokrywa_mutacje("ustaw_odliczenie_nabycia_ue")
 def test_odliczenie_nabycia_z_formularza_uzupelnia_wiersz_bez_prawa(
     klient, konto, zegar, ustawienia, baza_ksiegowa
