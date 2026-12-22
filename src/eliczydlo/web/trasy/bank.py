@@ -26,7 +26,9 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KolejkaError
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web import ekrany_gui, operacje
 from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.ekrany import (
@@ -50,6 +52,7 @@ from eliczydlo.web.okres_miesiaca import (
     okres_z_napisu,
     problemy_jako_wiersze,
 )
+from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wgrywanie import wczytaj_plik
 
 router = APIRouter()
@@ -451,11 +454,14 @@ def rozstrzygnij(
     kwota_waluty: str = Form(""),
     mpp: str = Form(""),
     data_zlecenia: str = Form(""),
+    potwierdz_srodek: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
     faktury) albo `brak`. Zły kształt pól to 400 przed zużyciem tokenu. Pole `kurs`
-    (kurs NBP przed zapłatą) idzie do usługi tylko przy rachunku w walucie faktury."""
+    (kurs NBP przed zapłatą) idzie do usługi tylko przy rachunku w walucie faktury.
+    Taka zapłata idzie do kolejki: strona nie ma sieci, a kurs pobiera worker tym samym adapterem co okno.
+    Pole `potwierdz_srodek` (`tak`) to zgoda na zapłatę za środek trwały przed jego przyjęciem."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     if wybor not in _TYPY_FAKTUR | {"brak"}:
@@ -467,6 +473,42 @@ def rozstrzygnij(
     if mpp.strip() not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
     pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+        if wybor != "brak" and polecenia.rozstrzygniecie_wymaga_kursu_nbp(
+            kon.cfg,
+            kon.conn,
+            pozycja,
+            typ=wybor,
+            faktura_id=int(faktura_id),
+            kontekst=kon.kontekst(f"strona: kurs NBP pozycji wyciągu #{pozycja}"),
+        ):
+            parametry: dict[str, Any] = {"pozycja_id": pozycja, "faktura_id": int(faktura_id), "typ": wybor}
+            for nazwa, wartosc in (
+                ("kurs_platnosci", kurs.strip()),
+                ("kwota_waluty", kwota_waluty.strip()),
+                ("data_zlecenia", data_zlecenia.strip()),
+            ):
+                if wartosc:
+                    parametry[nazwa] = wartosc
+            if mpp.strip():
+                parametry["zaplata_mpp"] = mpp.strip() == "tak"
+            if potwierdz_srodek.strip() == "tak":
+                parametry["potwierdz_srodek_trwaly"] = True
+            try:
+                zadanie = kolejka.zlec(
+                    kon.conn,
+                    operacje.sprawdz_token(token_operacji),
+                    "bank_rozstrzygnij",
+                    parametry,
+                    kontekst=kon.kontekst(
+                        f"strona: pozycja wyciągu #{pozycja} — dopasowanie do faktury {wybor} id={int(faktura_id)}"
+                    ),
+                )
+            except KolejkaError as blad:
+                status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+                return fragment_zadania(request, None, blad=str(blad), status=status)
+            return fragment_zadania(request, zadanie)
+
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
@@ -491,6 +533,7 @@ def rozstrzygnij(
                 zaplata_mpp=None if mpp.strip() == "" else mpp.strip() == "tak",
                 kwota_waluty=kwota_waluty.strip() or None,
                 data_zlecenia=data_zlecenia.strip() or None,
+                potwierdz_srodek_trwaly=potwierdz_srodek.strip() == "tak",
             )
             tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
             if rozstrzygniecie.uwagi:
@@ -597,11 +640,13 @@ def roznica_uzupelnij(
     pozycja_id: str = Form(""),
     kurs: str = Form(""),
     kwota_waluty: str = Form(""),
+    potwierdz_srodek: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Uzupełnienie różnicy kursowej dla pary z automatu (jak CLI `bank roznica-kursowa uzupelnij`): ta sama
     usługa co okno. Podaje się kurs (rachunek w walucie faktury) albo kwotę w walucie faktury (rachunek w złotych),
-    nigdy oba. Odmowa domeny nic nie zapisuje, więc token zostaje otwarty; druga próba po zapisie odmawia."""
+    nigdy oba. Odmowa domeny nic nie zapisuje, więc token zostaje otwarty; druga próba po zapisie odmawia.
+    Kurs NBP pobiera worker: zapis z kursem z tabeli idzie do kolejki (rodzaj `bank_roznica_uzupelnij`)."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     if kurs.strip() and kwota_waluty.strip():
@@ -609,6 +654,30 @@ def roznica_uzupelnij(
     if not kurs.strip() and not kwota_waluty.strip():
         raise HTTPException(status_code=400, detail="Podaj kurs NBP albo kwotę w walucie faktury.")
     pozycja = int(pozycja_id)
+    potwierdz = potwierdz_srodek.strip() == "tak"
+    with otworz(request, EKRAN) as kon:
+        if polecenia.uzupelnienie_wymaga_kursu_nbp(
+            kon.cfg, kon.conn, pozycja, kontekst=kon.kontekst(f"strona: kurs NBP pary pozycji wyciągu #{pozycja}")
+        ):
+            parametry: dict[str, Any] = {"pozycja_id": pozycja}
+            if kurs.strip():
+                parametry["kurs_platnosci"] = kurs.strip()
+            if kwota_waluty.strip():
+                parametry["kwota_waluty"] = kwota_waluty.strip()
+            if potwierdz:
+                parametry["potwierdz_srodek_trwaly"] = True
+            try:
+                zadanie = kolejka.zlec(
+                    kon.conn,
+                    operacje.sprawdz_token(token_operacji),
+                    "bank_roznica_uzupelnij",
+                    parametry,
+                    kontekst=kon.kontekst(f"strona: różnica kursowa pozycji wyciągu #{pozycja}"),
+                )
+            except KolejkaError as blad:
+                status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+                return fragment_zadania(request, None, blad=str(blad), status=status)
+            return fragment_zadania(request, zadanie)
 
     def wykonaj(kon: KontekstEkranu) -> str:
         polecenia.uzupelnij_roznice_kursowa(
@@ -618,6 +687,7 @@ def roznica_uzupelnij(
             kurs_platnosci=kurs.strip() or None,
             kwota_waluty=kwota_waluty.strip() or None,
             kontekst=kon.kontekst(f"strona: różnica kursowa pozycji wyciągu #{pozycja}"),
+            potwierdz_srodek_trwaly=potwierdz,
         )
         return f"Pozycja #{pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony."
 

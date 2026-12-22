@@ -62,6 +62,7 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -394,6 +395,9 @@ class _DialogRozstrzygniecia(QDialog):
         # Bez wstępnego zaznaczenia: odpowiedź o MPP to decyzja człowieka, nie domyślna wartość.
         self._rb_mpp_tak = QRadioButton("Tak, w MPP")
         self._rb_mpp_nie = QRadioButton("Nie, zwykłym przelewem")
+        self._pole_srodek = QCheckBox(
+            "Zapłata za środek trwały przed jego przyjęciem do używania: różnica koryguje cenę nabycia i nie idzie do KPiR"
+        )
         grupa_mpp = QButtonGroup(self)
         grupa_mpp.addButton(self._rb_mpp_tak)
         grupa_mpp.addButton(self._rb_mpp_nie)
@@ -458,6 +462,7 @@ class _DialogRozstrzygniecia(QDialog):
         uklad.addLayout(wiersz_kwota)
         uklad.addLayout(wiersz_zlecenie)
         uklad.addLayout(wiersz_mpp)
+        uklad.addWidget(self._pole_srodek)
         uklad.addWidget(self._rb_brak)
         uklad.addWidget(przyciski)
 
@@ -491,6 +496,7 @@ class _DialogRozstrzygniecia(QDialog):
             None if self._rb_brak.isChecked() else (self._pole_kwota_waluty.text().strip() or None)
         )
         self._data_zlecenia = None if self._rb_brak.isChecked() else (self._pole_data_zlecenia.text().strip() or None)
+        self._potwierdz_srodek = self._pole_srodek.isChecked()
         if self._wybor[0] == "zakup" and self._rb_mpp_tak.isChecked():
             self._mpp = True
         elif self._wybor[0] == "zakup" and self._rb_mpp_nie.isChecked():
@@ -505,6 +511,9 @@ class _DialogRozstrzygniecia(QDialog):
 
     def kurs(self) -> str | None:
         return self._kurs
+
+    def potwierdz_srodek(self) -> bool:
+        return self._potwierdz_srodek
 
     def kwota_waluty(self) -> str | None:
         return self._kwota_waluty
@@ -1650,6 +1659,15 @@ class EkranBank(QWidget):
             )
             return
         rachunek_w_zlotych = para.rachunek_waluta == "PLN"
+        # Zgoda na zapłatę za środek przed przyjęciem: pytanie, a nie domyślna odpowiedź. Domyślne Nie.
+        srodek = QMessageBox.question(
+            self,
+            "Zapłata za środek trwały",
+            "Czy ta zapłata była przed przyjęciem środka trwałego do używania? Jeśli tak, różnica koryguje cenę "
+            "nabycia i nie idzie do KPiR (art. 22g ust. 5 ustawy o PIT). Jeśli nie, wybierz Nie.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -1659,6 +1677,7 @@ class EkranBank(QWidget):
             opis=f"Uzupełnienie różnicy kursowej dla pozycji wyciągu #{para.pozycja_id}.",
             kurs_platnosci=None if rachunek_w_zlotych else wpisane,
             kwota_waluty=wpisane if rachunek_w_zlotych else None,
+            potwierdz_srodek_trwaly=srodek == QMessageBox.StandardButton.Yes,
         )
 
     def _zatwierdz(self) -> None:
@@ -2183,4 +2202,5 @@ class EkranBank(QWidget):
                 zaplata_mpp=dialog.mpp(),
                 kwota_waluty=dialog.kwota_waluty(),
                 data_zlecenia=dialog.data_zlecenia(),
+                potwierdz_srodek_trwaly=dialog.potwierdz_srodek(),
             )

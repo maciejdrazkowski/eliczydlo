@@ -50,6 +50,8 @@ ADAPTERY: dict[str, str] = {
     "podsumowanie_email": "wyslij_podsumowanie_email",
     "aktualizacja_sprawdz": "sprawdz_aktualizacje_programu",
     "srodek_przyjmij": "przyjmij_srodek_trwaly",
+    "bank_rozstrzygnij": "zatwierdz_dopasowanie",
+    "bank_roznica_uzupelnij": "uzupelnij_roznice_kursowa",
 }
 
 

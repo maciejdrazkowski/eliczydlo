@@ -9,6 +9,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Zapłata z rachunku w walucie faktury (rozstrzygnięcie pozycji i uzupełnienie różnicy) na stronie idzie przez kolejkę: kurs NBP pobiera worker, a strona nie próbuje sama wejść do sieci. Okno i wiersz poleceń bez zmian.
+- Środek trwały z faktury walutowej: przyjęcie odmawia, gdy zapłata do dnia przyjęcia już ma różnicę w KPiR. Zapłata za środek przed przyjęciem daje się zapisać po jawnej zgodzie (`--potwierdz-srodek`, pole w oknie i na stronie): różnica koryguje cenę nabycia, a wpisu KPiR nie ma.
+- Część netto wcześniejszych rat zapisuje się zawsze, także przy reprezentacji, więc druga rata nie bierze na siebie całego netto. Oznaczenia reprezentacji i pominięcia nie zmienia się przy fakturze z różnicą kursową. Istniejące wiersze zapisane przed tą poprawką nie są przeliczane.
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.

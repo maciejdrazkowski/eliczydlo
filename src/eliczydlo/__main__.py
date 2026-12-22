@@ -10709,6 +10709,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
             zaplata_mpp=None if args.mpp is None else args.mpp == "tak",
             kwota_waluty=None if args.kwota_waluty is None else parsuj_kwote(args.kwota_waluty),
             data_zlecenia=args.data_zlecenia,
+            potwierdz_srodek_trwaly=args.potwierdz_srodek,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -10818,6 +10819,7 @@ def _polecenie_bank_roznica_uzupelnij(args: argparse.Namespace) -> int:
             kurs_platnosci=args.kurs,
             kwota_waluty=args.kwota_waluty,
             kontekst=_kontekst(cfg, f"bank roznica-kursowa uzupelnij --pozycja {args.pozycja}"),
+            potwierdz_srodek_trwaly=args.potwierdz_srodek,
         )
     except (BankError, KpirError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
@@ -10825,6 +10827,8 @@ def _polecenie_bank_roznica_uzupelnij(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Pozycja {args.pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony.")
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
     _wypisz_eksport(wynik.eksport)
     conn.close()
     return 0
@@ -23560,6 +23564,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "rachunek w wykazie i status VAT dostawcy; nie może być późniejsza niż data waluty; bez wartości domyślnej"
         ),
     )
+    bank_rozstrzygnij_parser.add_argument(
+        "--potwierdz-srodek",
+        action="store_true",
+        help=(
+            "zgoda na zapłatę za środek trwały przed jego przyjęciem do używania: różnica kursowa koryguje "
+            "cenę nabycia (art. 22g ust. 5 ustawy o PIT) i wiersz powstaje bez wpisu KPiR; bez zgody różnica niezerowa to odmowa"
+        ),
+    )
 
     bank_rozdziel_parser = bank_sub.add_parser(
         "rozdziel",
@@ -23652,6 +23664,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     bank_roznica_uzupelnij.add_argument(
         "--pozycja", type=int, required=True, metavar="ID", help="id pozycji wyciągu z „bank roznica-kursowa pary”"
+    )
+    bank_roznica_uzupelnij.add_argument(
+        "--potwierdz-srodek",
+        action="store_true",
+        help="zgoda na zapłatę za środek trwały przed jego przyjęciem: różnica koryguje cenę nabycia, bez wpisu KPiR",
     )
     bank_roznica_uzupelnij.add_argument(
         "--kurs",

@@ -26,7 +26,10 @@ import pytest
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
+from eliczydlo.kursy import nbp
 from eliczydlo.podatki import mikrorachunek
+from eliczydlo.uslugi import kolejka
+from eliczydlo.worker import petla as worker_petla
 from eliczydlo.web.ekrany import LIMIT_MT940
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_108g_status import NIP_A, _zakup
@@ -161,6 +164,52 @@ def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_ses
     assert baza_ksiegowa.execute(
         "SELECT count(*) FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (bez_dopasowania,)
     ).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_z_rachunku_walutowego_zleca_kurs_workerowi(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Strona nie ma sieci: zapłata z rachunku w euro idzie do kolejki (`bank_rozstrzygnij`), a `nbp.pobierz` nie jest
+    wołany w procesie strony. Worker z atrapą NBP zapisuje przypisanie raz."""
+    _rachunek_wlasny(baza_ksiegowa, "PL1", "EUR")
+    faktura_id = _faktura_sprzedazy_zagraniczna(baza_ksiegowa)
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, rachunek_wlasny="PL1", kwota=Decimal("1000.00"), data_waluty="2026-09-20", opis="FV/2026/1"
+    )
+
+    def nie_w_procesie_strony(*_args, **_kwargs):
+        raise AssertionError("proces strony nie pyta NBP")
+
+    monkeypatch.setattr(nbp, "pobierz", nie_w_procesie_strony)
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": str(faktura_id),
+        },
+    )
+    assert odp.status_code == 200
+    zadanie = kolejka.stan(baza_ksiegowa, TOKEN)
+    assert zadanie is not None and zadanie.rodzaj == "bank_rozstrzygnij" and zadanie.stan == "oczekuje"
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    def atrapa_nbp(waluta: str, dzien: date, client=None) -> nbp.WynikKursu:
+        return nbp.WynikKursu(
+            waluta=waluta,
+            na_dzien=dzien,
+            kurs=Decimal("4.2500"),
+            tabela="200/A/NBP/2026",
+            data_publikacji=date(2026, 9, 18),
+        )
+
+    monkeypatch.setattr(nbp, "pobierz", atrapa_nbp)
+    worker_petla.wykonaj(ustawienia.cfg, baza_ksiegowa, zadanie)
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == faktura_id
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == 1
 
 
 _ADRES_BANKU = f"https://testserver/bank?okres={OKRES}"

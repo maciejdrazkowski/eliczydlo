@@ -34,6 +34,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kursy import nbp
@@ -135,14 +136,20 @@ def _kolumny_kpir(typ: str, roznica: Decimal) -> tuple[Decimal, Decimal]:
     return max(roznica, Decimal("0")), max(-roznica, Decimal("0"))
 
 
+def _srodek_przed_przyjeciem(typ: str, faktura: _Faktura, data_platnosci: date) -> bool:
+    """Zakup środka trwałego zapłacony do dnia jego przyjęcia do używania. Różnica naliczona do tego dnia koryguje
+    cenę nabycia (art. 22g ust. 5 ustawy o PIT), więc wpisu KPiR za nią nie ma."""
+    return typ == "zakup" and faktura.przyjecie_srodka is not None and data_platnosci <= faktura.przyjecie_srodka
+
+
 def _czesc_netto_i_roznica(
     faktura: _Faktura, pokryte_razem: Decimal, nbp_wczesniej: Decimal, wartosc_platnosci: Decimal
 ) -> tuple[Decimal, Decimal]:
     """Część netto po kursie NBP przypadająca na tę zapłatę i różnica kursowa. `pokryte_razem` to część brutto pokryta
-    wcześniejszymi zapłatami razem z tą, a `nbp_wczesniej` to netto już przypisane wcześniejszym. Reprezentacja
-    i pominięta faktura nie mają kosztu w KPiR, więc od ich części netto różnicy nie ma."""
-    if not faktura.koszt_w_kpir:
-        return Decimal("0"), Decimal("0")
+    wcześniejszymi zapłatami razem z tą, a `nbp_wczesniej` to netto już przypisane wcześniejszym.
+    Część netto liczy się zawsze, także przy reprezentacji albo pominięciu: czy różnica trafia do KPiR, to osobna
+    decyzja (`_ksieguj_roznice`). Gdyby reprezentację liczono jako zero, następna rata wzięłaby na siebie całe netto
+    z wcześniejszych rat, a różnica zamieniłaby się w przychód."""
     assert faktura.netto_pln is not None
     netto_pln_czesci = _zaokr(faktura.netto_pln * pokryte_razem / faktura.brutto) - nbp_wczesniej
     return netto_pln_czesci, wartosc_platnosci - netto_pln_czesci
@@ -184,7 +191,8 @@ def zaksieguj_pare(
     kurs_platnosci: Decimal | None,
     kwota_waluty: Decimal | None,
     wynik_nbp: nbp.WynikKursu | None,
-) -> None:
+    potwierdz_srodek_trwaly: bool = False,
+) -> tuple[str, ...]:
     """Liczy różnicę kursową dla pary i wpisuje ją do KPiR w miesiącu zapłaty albo
     wpływu. Faktura w złotych nie ma różnicy: wtedy nic się nie liczy i nic się nie
     zapisuje, a odmowy dotyczą wyłącznie faktur w walucie obcej.
@@ -198,11 +206,12 @@ def zaksieguj_pare(
     `kwota_waluty` to część faktury w jej walucie, jaką pokrywa przelew z rachunku
     w złotych. Wymagana przy takim rachunku, bo program nie zgaduje, czy przelew
     zamyka całą fakturę. Przy rachunku w walucie faktury podaje się ją zawsze pustą.
+    `potwierdz_srodek_trwaly` to jawna zgoda na zapłatę za środek trwały przed jego przyjęciem do używania.
+    Taka różnica koryguje cenę nabycia (art. 22g ust. 5 ustawy o PIT), więc wiersz powstaje bez wpisu KPiR.
+    Bez zgody różnica niezerowa to odmowa; zerowa przechodzi bez zgody.
 
-    Zakup, którego koszt nie wchodzi do KPiR (reprezentacja, faktura pominięta), nie ma różnicy: przypisanie
-    i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym odmawia tylko
-    przy zapłacie do dnia jego przyjęcia do używania: wcześniejsza różnica koryguje cenę nabycia, a tej korekty
-    program nie robi. Po przyjęciu różnica idzie do KPiR.
+    Zakup, którego koszt nie wchodzi do KPiR (reprezentacja, faktura pominięta), nie ma wpisu KPiR, ale jego
+    część netto po kursie NBP zapisuje się jak każda inna. Zwraca ostrzeżenia dla wołającego.
     """
     faktura = _wczytaj_fakture(conn, typ, faktura_id)
     if faktura.waluta == _PLN:
@@ -218,17 +227,8 @@ def zaksieguj_pare(
                 "złotych różnicy nie ma, a kwota nie jest nikomu potrzebna. Przypisanie nie zostało zapisane.",
                 kod="bank.roznica_kwota_waluty_zbedna",
             )
-        return
+        return ()
 
-    if typ == "zakup" and faktura.przyjecie_srodka is not None and data_platnosci <= faktura.przyjecie_srodka:
-        raise BankError(
-            f"Faktura {faktura.numer} dotyczy środka trwałego przyjętego do używania {faktura.przyjecie_srodka.isoformat()}, "
-            f"a zapłata jest z {data_platnosci.isoformat()}, czyli do dnia przyjęcia. Różnica kursowa naliczona do dnia "
-            "przekazania do używania koryguje cenę nabycia (art. 22g ust. 5 ustawy o PIT), a tej korekty program nie robi. "
-            "Co zrobić: ujmij tę różnicę w cenie nabycia środka poza programem; w KPiR jej nie będzie. "
-            "Przypisanie nie zostało zapisane.",
-            kod="bank.roznica_srodek_trwaly",
-        )
     if faktura.korekta:
         raise BankError(
             f"Faktura {faktura.numer} w walucie obcej jest korektą. Program nie liczy dla niej "
@@ -362,9 +362,34 @@ def zaksieguj_pare(
     # Część netto po kursie NBP za tę zapłatę: różnica między częścią pokrytą łącznie
     # a tym, co już zaksięgowano, więc po pełnym pokryciu suma części równa się netto_pln.
     netto_pln_czesci, roznica = _czesc_netto_i_roznica(faktura, pokryte + kwota_pokryta, nbp_wczesniej, wartosc_platnosci)
+    ostrzezenia: list[str] = []
+    if _srodek_przed_przyjeciem(typ, faktura, data_platnosci) and roznica != 0:
+        przyjecie = faktura.przyjecie_srodka
+        assert przyjecie is not None
+        if not potwierdz_srodek_trwaly:
+            raise BankError(
+                f"Faktura {faktura.numer} dotyczy środka trwałego przyjętego do używania {przyjecie.isoformat()}, "
+                f"a zapłata jest z {data_platnosci.isoformat()}, czyli do dnia przyjęcia. Różnica kursowa "
+                f"{formatuj_kwote(roznica)} zł naliczona do dnia przekazania do używania koryguje cenę nabycia "
+                "(art. 22g ust. 5 ustawy o PIT), a wpisu KPiR za nią nie ma. Potwierdź tę zapłatę jako środek "
+                "trwały przed przyjęciem (`--potwierdz-srodek`, pole w oknie albo na stronie), a program zapisze przypisanie "
+                "bez wpisu KPiR. Przypisanie nie zostało zapisane.",
+                kod="bank.roznica_srodek_trwaly",
+            )
+        ostrzezenia.append(
+            f"Zapłata za środek trwały {faktura.numer} była przed jego przyjęciem do używania ({przyjecie.isoformat()}). "
+            f"Różnica kursowa {formatuj_kwote(roznica)} zł nie idzie do KPiR. Do doliczenia do ceny nabycia środka: "
+            f"{formatuj_kwote(roznica)} zł (ujemna kwota oznacza odjęcie), art. 22g ust. 5 ustawy o PIT."
+        )
     # Wiersz zostaje nawet przy zerowej różnicy, bo jego kwota w walucie zajmuje część faktury,
-    # a bez niego kolejna zapłata nie widziałaby, ile już pokryto.
-    wpis_id = _ksieguj_roznice(conn, typ=typ, faktura=faktura, data_platnosci=data_platnosci, roznica=roznica)
+    # a bez niego kolejna zapłata nie widziałaby, ile już pokryto. Wpisu KPiR nie ma przy reprezentacji
+    # i pominięciu oraz za środek zapłacony przed przyjęciem (to koryguje cenę nabycia, nie koszt).
+    bez_wpisu_kpir = not faktura.koszt_w_kpir or _srodek_przed_przyjeciem(typ, faktura, data_platnosci)
+    wpis_id = (
+        None
+        if bez_wpisu_kpir
+        else _ksieguj_roznice(conn, typ=typ, faktura=faktura, data_platnosci=data_platnosci, roznica=roznica)
+    )
     conn.execute(
         "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, "
         "data_platnosci, kwota_waluty, wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
@@ -381,6 +406,7 @@ def zaksieguj_pare(
             wpis_id,
         ),
     )
+    return tuple(ostrzezenia)
 
 
 def kurs_nbp_do_zaplaty(
@@ -397,10 +423,16 @@ def kurs_nbp_do_zaplaty(
     tu, więc wołający pobiera go PRZED `BEGIN IMMEDIATE` (zasada z `uslugi.kursy.pobierz_kurs_nbp`): blokada
     pisarza nie czeka na NBP. Funkcja niczego nie zapisuje.
     """
-    faktura = _wczytaj_fakture(conn, typ, faktura_id)
-    if faktura.waluta == _PLN or waluta_rachunku != faktura.waluta:
+    if not kurs_nbp_potrzebny(conn, typ=typ, faktura_id=faktura_id, waluta_rachunku=waluta_rachunku):
         return None
-    return _nbp_przed_zaplata(faktura.waluta, data_platnosci)
+    return _nbp_przed_zaplata(_wczytaj_fakture(conn, typ, faktura_id).waluta, data_platnosci)
+
+
+def kurs_nbp_potrzebny(conn: sqlite3.Connection, *, typ: str, faktura_id: int, waluta_rachunku: str | None) -> bool:
+    """Czy zapłata z tego rachunku potrzebuje kursu NBP: faktura w walucie obcej i rachunek w tej samej walucie.
+    Strona nie ma sieci, więc o tym, czy pobrać kurs, rozstrzyga tu sama reguła, a nie wołający."""
+    faktura = _wczytaj_fakture(conn, typ, faktura_id)
+    return faktura.waluta != _PLN and waluta_rachunku == faktura.waluta
 
 
 def _nbp_przed_zaplata(waluta: str, data_platnosci: date) -> nbp.WynikKursu:
@@ -574,7 +606,11 @@ def popraw_kwote_waluty(conn: sqlite3.Connection, *, roznica_id: int, kwota_walu
 
         if kpir_wpis_id is not None:
             _storno_wpisu_roznicy(conn, kpir_wpis_id)
-        nowy_wpis_id = _ksieguj_roznice(conn, typ=typ, faktura=faktura, data_platnosci=data, roznica=roznica)
+        # Ta sama reguła co przy `zaksieguj_pare`: bez wpisu przy reprezentacji, pominięciu i środku zapłaconym przed przyjęciem.
+        bez_wpisu_kpir = not faktura.koszt_w_kpir or _srodek_przed_przyjeciem(typ, faktura, data)
+        nowy_wpis_id = (
+            None if bez_wpisu_kpir else _ksieguj_roznice(conn, typ=typ, faktura=faktura, data_platnosci=data, roznica=roznica)
+        )
 
         conn.execute(
             "UPDATE roznica_kursowa SET kwota_waluty = ?, wartosc_nbp_pln = ?, wartosc_platnosci_pln = ?, "

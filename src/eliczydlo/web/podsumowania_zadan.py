@@ -293,6 +293,20 @@ def _faktura_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
     return linie
 
 
+def _bank_rozstrzygnij(wynik: dict[str, Any]) -> list[str]:
+    linie = ["Pozycja wyciągu rozstrzygnięta: przypisanie zapisane."]
+    if wynik.get("uwagi"):
+        linie.append(tekst(wynik.get("uwagi")))
+    linie.extend(f"OSTRZEŻENIE: {tekst(o)}" for o in wynik.get("ostrzezenia") or [])
+    return linie
+
+
+def _bank_roznica_uzupelnij(wynik: dict[str, Any]) -> list[str]:
+    linie = ["Różnica kursowa zaksięgowana, KPiR przeliczony."]
+    linie.extend(f"OSTRZEŻENIE: {tekst(o)}" for o in wynik.get("ostrzezenia") or [])
+    return linie
+
+
 def _faktura_sprzedazy_kurs_uzupelnij(wynik: dict[str, Any]) -> list[str]:
     return [
         f"Uzupełniono kurs KPiR faktury sprzedaży {tekst(wynik.get('numer_faktury'))}: {tekst(wynik.get('kurs'))} "
@@ -445,6 +459,8 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "wycena_zobowiazan_walutowych": _wycena_zobowiazan_walutowych,
     "faktura_kurs_uzupelnij": _faktura_kurs_uzupelnij,
     "faktura_sprzedazy_kurs_uzupelnij": _faktura_sprzedazy_kurs_uzupelnij,
+    "bank_rozstrzygnij": _bank_rozstrzygnij,
+    "bank_roznica_uzupelnij": _bank_roznica_uzupelnij,
     "faktura_zakup_zadekretuj": _faktura_zakup_zadekretuj,
     "maly_podatnik_kurs": _maly_podatnik_kurs,
     "cit_stawka_potwierdz": _cit_stawka_potwierdz,

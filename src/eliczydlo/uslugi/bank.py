@@ -305,6 +305,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
     data_zlecenia: date | None = None,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -330,6 +331,7 @@ def zatwierdz_dopasowanie(
             kwota_waluty=kwota_waluty,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
             data_zlecenia=data_zlecenia,
+            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
         )
         uwagi = (
             bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
@@ -428,6 +430,27 @@ def zaplaty_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple["ZaplataBezZnac
     return bank_dopasowanie.zaplaty_bez_znacznika_mpp(conn)
 
 
+def rozstrzygniecie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, typ: str, faktura_id: int
+) -> bool:
+    """Czy `zatwierdz_dopasowanie` pobierze kurs NBP dla tej pary (tylko księgi KPiR, rachunek w walucie faktury).
+    Strona zleca wtedy zadanie workerowi, bo sama nie ma sieci. Czysty odczyt."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        return False
+    return bank_dopasowanie.rozstrzygniecie_wymaga_kursu_nbp(conn, pozycja_id, typ=typ, faktura_id=faktura_id)
+
+
+def uzupelnienie_wymaga_kursu_nbp(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int) -> bool:
+    """Czy `uzupelnij_roznice_kursowa` pobierze kurs NBP dla tej pary. Czysty odczyt, jak `rozstrzygniecie_wymaga_kursu_nbp`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        return False
+    return bank_dopasowanie.uzupelnienie_wymaga_kursu_nbp(conn, pozycja_id)
+
+
 def uzupelnij_roznice_kursowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -436,6 +459,7 @@ def uzupelnij_roznice_kursowa(
     kurs_platnosci: Decimal | None,
     kwota_waluty: Decimal | None,
     kontekst: Kontekst,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Księguje różnicę kursową dla pary z automatu, która jej nie ma (CLI `bank roznica-kursowa uzupelnij`,
     okno i strona). Ta sama funkcja liczy różnicę co przy ręcznym rozstrzygnięciu, a druga próba odmawia."""
@@ -447,10 +471,16 @@ def uzupelnij_roznice_kursowa(
             kod="bank.roznica_w_ksiegach",
         )
     with operacja(conn, kontekst):
-        bank_dopasowanie.uzupelnij_roznice_kursowa(
-            conn, pozycja_id, kurs_platnosci=kurs_platnosci, kwota_waluty=kwota_waluty
+        ostrzezenia = bank_dopasowanie.uzupelnij_roznice_kursowa(
+            conn,
+            pozycja_id,
+            kurs_platnosci=kurs_platnosci,
+            kwota_waluty=kwota_waluty,
+            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
         )
-        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=[])
+        return WynikRozstrzygniecia(
+            eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=list(ostrzezenia)
+        )
 
 
 def oznacz_bez_dopasowania(conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> None:

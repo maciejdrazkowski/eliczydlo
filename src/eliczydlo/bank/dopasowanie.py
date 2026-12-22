@@ -1261,6 +1261,7 @@ def zatwierdz_dopasowanie(
     kwota_waluty: Decimal | None = None,
     roznica_w_kpir: bool = True,
     data_zlecenia: date | None = None,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> tuple[str, ...]:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
@@ -1373,17 +1374,20 @@ def zatwierdz_dopasowanie(
         # Różnica kursowa z art. 24c liczy się w tej samej transakcji: gdy się nie da,
         # przypisanie też nie zostaje zapisane.
         if roznica_w_kpir:
-            roznice_kursowe.zaksieguj_pare(
-                conn,
-                pozycja_id=pozycja_id,
-                faktura_id=faktura_id,
-                typ=typ,
-                kwota=_dec(pozycja["kwota"]),
-                data_platnosci=date.fromisoformat(pozycja["data_waluty"]),
-                waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
-                kurs_platnosci=kurs_platnosci,
-                kwota_waluty=kwota_waluty,
-                wynik_nbp=wynik_nbp,
+            ostrzezenia.extend(
+                roznice_kursowe.zaksieguj_pare(
+                    conn,
+                    pozycja_id=pozycja_id,
+                    faktura_id=faktura_id,
+                    typ=typ,
+                    kwota=_dec(pozycja["kwota"]),
+                    data_platnosci=date.fromisoformat(pozycja["data_waluty"]),
+                    waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
+                    kurs_platnosci=kurs_platnosci,
+                    kwota_waluty=kwota_waluty,
+                    wynik_nbp=wynik_nbp,
+                    potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
+                )
             )
         elif kurs_platnosci is not None or kwota_waluty is not None:
             raise BankError(
@@ -1708,7 +1712,8 @@ def uzupelnij_roznice_kursowa(
     *,
     kurs_platnosci: Decimal | None = None,
     kwota_waluty: Decimal | None = None,
-) -> None:
+    potwierdz_srodek_trwaly: bool = False,
+) -> tuple[str, ...]:
     """Księguje różnicę kursową (art. 24c) dla pary już przypisanej do faktury w walucie obcej, która jej nie ma.
     Automat zapisuje przypisanie bez różnicy, a `zatwierdz_dopasowanie` odmawia pozycji już przypisanej, więc bez
     tej funkcji taka para zostaje w KPiR bez wpisu. Liczy ją ta sama funkcja co przy ręcznym rozstrzygnięciu
@@ -1758,7 +1763,7 @@ def uzupelnij_roznice_kursowa(
                 "Faktura w złotych nie ma różnicy kursowej, więc nie ma czego uzupełniać. Nic nie zmieniono.",
                 kod="bank.roznica_faktura_pln",
             )
-        roznice_kursowe.zaksieguj_pare(
+        ostrzezenia = roznice_kursowe.zaksieguj_pare(
             conn,
             pozycja_id=pozycja_id,
             faktura_id=faktura_id,
@@ -1769,6 +1774,7 @@ def uzupelnij_roznice_kursowa(
             kurs_platnosci=kurs_platnosci,
             kwota_waluty=kwota_waluty,
             wynik_nbp=wynik_nbp,
+            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
         )
         dziennik.zapisz(
             conn,
@@ -1783,6 +1789,38 @@ def uzupelnij_roznice_kursowa(
                 "kwota_waluty": None if kwota_waluty is None else str(kwota_waluty),
             },
         )
+    return ostrzezenia
+
+
+def rozstrzygniecie_wymaga_kursu_nbp(conn: sqlite3.Connection, pozycja_id: int, *, typ: str, faktura_id: int) -> bool:
+    """Czy rozstrzygnięcie tej pozycji do tej faktury idzie przez kurs NBP, czyli rachunek w walucie obcej faktury.
+    Strona nie ma sieci, więc taka zapłata idzie do kolejki workera, a reszta zapisuje się od razu. Czyta tylko."""
+    wiersz = conn.execute("SELECT rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    if wiersz is None:
+        return False
+    return roznice_kursowe.kurs_nbp_potrzebny(
+        conn, typ=typ, faktura_id=faktura_id, waluta_rachunku=waluta_wyciagu(conn, wiersz[0])
+    )
+
+
+def uzupelnienie_wymaga_kursu_nbp(conn: sqlite3.Connection, pozycja_id: int) -> bool:
+    """Czy uzupełnienie różnicy dla przypisanej pary idzie przez kurs NBP. Para bez przypisania albo z już zapisaną
+    różnicą odmawia bez sieci, więc tu też zwraca `False`. Czyta tylko."""
+    para = conn.execute(
+        "SELECT data_waluty, rachunek_wlasny, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja w "
+        "WHERE id = ? AND (faktura_sprzedazy_id IS NOT NULL OR faktura_zakupu_id IS NOT NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM roznica_kursowa r WHERE r.pozycja_id = w.id)",
+        (pozycja_id,),
+    ).fetchone()
+    if para is None:
+        return False
+    sprzedaz = para[2] is not None
+    return roznice_kursowe.kurs_nbp_potrzebny(
+        conn,
+        typ="sprzedaz" if sprzedaz else "zakup",
+        faktura_id=para[2] if sprzedaz else para[3],
+        waluta_rachunku=waluta_wyciagu(conn, para[1]),
+    )
 
 
 def _znacznik_mpp_z_opisu(conn: sqlite3.Connection, opis: str, faktura_id: int) -> int | None:
