@@ -91,7 +91,21 @@ def _zal() -> DaneFaktury:
     )
 
 
-def _roz(rozliczane: tuple[ZaliczkaRozliczana, ...] | None = None) -> DaneFaktury:
+# Zamówienie 3 x 10,02 zł netto przy 23 % (VAT 3 x 2,30 = 6,90, brutto 36,96) i 100,00 zł netto przy 8 %
+# (VAT 8,00, brutto 108,00). Zaliczka 36,96 zł w 23 %: K_P = 36,96 x 23 / 123 = 6,91, netto 30,05. Różnica
+# netto i VAT w 23 % to grosz, a brutto stawki wyczerpane: ROZ ma tylko 8 %.
+_ZAMOWIENIE_3_PO_10_02_I_8 = (
+    PozycjaFaktury(nazwa="Usługa A", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("10.02"), stawka_vat="23"),
+    PozycjaFaktury(nazwa="Usługa B", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("10.02"), stawka_vat="23"),
+    PozycjaFaktury(nazwa="Usługa C", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("10.02"), stawka_vat="23"),
+    PozycjaFaktury(nazwa="Usługa D", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("100.00"), stawka_vat="8"),
+)
+
+
+def _roz(
+    rozliczane: tuple[ZaliczkaRozliczana, ...] | None = None,
+    pozycje: tuple[PozycjaFaktury, ...] = _ZAMOWIENIE,
+) -> DaneFaktury:
     if rozliczane is None:
         rozliczane = (
             ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=_NR_KSEF_ZAL, zaliczka=_ZALICZKA),
@@ -104,7 +118,7 @@ def _roz(rozliczane: tuple[ZaliczkaRozliczana, ...] | None = None) -> DaneFaktur
         sprzedawca=_podmiot("1234563218", "Sprzedawca Testowy"),
         nabywca=_podmiot("5260250274", "Nabywca Testowy"),
         tryb_vat="vat",
-        pozycje=_ZAMOWIENIE,
+        pozycje=pozycje,
         rozliczone_zaliczki=rozliczane,
     )
 
@@ -169,6 +183,41 @@ def test_roz_odmawia_gdy_zaliczki_przekraczaja_zamowienie():
     )
     with pytest.raises(ValueError):
         _roz((nadmiar,))
+
+
+def test_roz_wyczerpana_stawka_23_nie_odmawia_przez_grosz_i_rozlicza_reszte_8():
+    """Brutto 23 % wyczerpane zaliczką 36,96 zł, a netto i VAT różnią się o grosz z zaokrągleń (30,06 zł netto
+    zamówienia wobec 30,05 zł zaliczki, 6,90 zł VAT wobec 6,91 zł). Bez poprawki odmowa, bo VAT wychodzi -0,01.
+    Po poprawce stawka 23 nie wchodzi do ROZ, a cała reszta to 8 %: netto 100,00, VAT 8,00, brutto 108,00."""
+    zaliczka = ZaliczkaRozliczana(
+        numer="ZAL/2026/1",
+        nr_ksef=_NR_KSEF_ZAL,
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("36.96"), stawka="23", data_otrzymania=date(2026, 3, 10)),
+    )
+    dane = _roz((zaliczka,), pozycje=_ZAMOWIENIE_3_PO_10_02_I_8)
+    assert dane.sumy_per_stawka() == {"8": (Decimal("100.00"), Decimal("8.00"))}
+    assert dane.netto == Decimal("100.00")
+    assert dane.vat == Decimal("8.00")
+    assert dane.brutto == Decimal("108.00")
+
+    xml = buduj_fa3(dane)
+    fa = etree.fromstring(xml).find("f:Fa", _NS)
+    assert fa.find("f:P_13_1", _NS) is None
+    assert fa.findtext("f:P_13_2", namespaces=_NS) == "100.00"
+    assert fa.findtext("f:P_14_2", namespaces=_NS) == "8.00"
+    assert fa.findtext("f:P_15", namespaces=_NS) == "108.00"
+    WalidatorXSD(_XSD).waliduj_lub_wyjatek(xml)
+
+
+def test_roz_prawdziwe_przekroczenie_brutto_stawki_nadal_odmawia():
+    """Zaliczka 36,97 zł przy zamówieniu 36,96 zł brutto w 23 %: brutto stawki przekroczone o grosz. Odmowa."""
+    nadmiar = ZaliczkaRozliczana(
+        numer="ZAL/2026/1",
+        nr_ksef=_NR_KSEF_ZAL,
+        zaliczka=DaneZaliczki(kwota_zaplaty=Decimal("36.97"), stawka="23", data_otrzymania=date(2026, 3, 10)),
+    )
+    with pytest.raises(ValueError, match=r"w stawce 23 są większe niż zamówienie w tej stawce \(brutto\)"):
+        _roz((nadmiar,), pozycje=_ZAMOWIENIE_3_PO_10_02_I_8)
 
 
 # --- baza: rejestr VAT, okres, powiązanie ZAL z ROZ ----------------------------

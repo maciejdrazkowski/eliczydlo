@@ -497,13 +497,21 @@ def _sumy_z_stawek(per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]]) -> S
 def podsumuj_rozliczenie(
     pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...], na_dzien: date
 ) -> Sumy:
-    """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3 ustawy o VAT). Suma wartości
-    zamówienia pomniejsza się o wartość otrzymanych części zapłaty, a kwota podatku o sumę
-    kwot podatku wykazanego w fakturach zaliczkowych. Ustawa mówi o sumach, ale każda zaliczka
-    ma jedną stawkę S_P, więc odejmuje się ją w tej stawce: netto zaliczki od netto stawki
-    zamówienia, VAT zaliczki od VAT tej samej stawki. Dzięki temu suma VAT ROZ i zaliczek daje
-    VAT zamówienia co do grosza, a każda stawka zamówienia niesie własny podatek. Program nie
-    przesuwa kwoty między stawkami: zaliczka większa niż zamówienie w swojej stawce to odmowa."""
+    """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3 ustawy o VAT): kwota pozostała do zapłaty.
+
+    Reguła odejmowania zaliczek liczy się w BRUTTO każdej stawki zamówienia:
+    1. `brutto_rem` stawki = brutto zamówienia w tej stawce minus brutto zaliczek w tej stawce.
+    2. `brutto_rem < 0`: zaliczki przekraczają zamówienie w tej stawce. To prawdziwe przekroczenie, odmowa.
+    3. `brutto_rem == 0`: stawka jest wyczerpana. Jej netto i VAT w ROZ są zerem. Różnica netto i VAT
+       między zamówieniem a zaliczkami wynika z zaokrągleń (K_P liczy się z brutto zaliczki, a VAT
+       zamówienia z każdej pozycji osobno), więc nie przechodzi do ROZ. Może być co najwyżej po
+       jednym groszu na każdą pozycję i zaliczkę tej stawki; większa różnica to odmowa.
+    4. `brutto_rem > 0`: netto i VAT zaliczek odejmuje się od netto i VAT zamówienia w tej stawce.
+       Gdy któraś z tych różnic wyjdzie ujemna, odmowa: resztka brutto nie rozdziela się na netto i VAT.
+
+    Tak P_15 ROZ równa się sumie brutto stawek z resztą, a P_13_x i P_14_x sumują się do P_15 co do grosza,
+    zgodnie z sumami dokumentu. Zaliczki nie przesuwają kwoty między stawkami: każda stawka rozlicza się
+    swoją zaliczką."""
     # Tylko kwota brutto zamówienia: P_18A tej sumy nie trafia do dokumentu, więc nabywca nie ma tu znaczenia.
     zamowienie = podsumuj_pozycje(pozycje, na_dzien, nabywca_podatnik=True)
     pozostalo = zamowienie.brutto - sum(
@@ -526,15 +534,34 @@ def podsumuj_rozliczenie(
     for stawka in sorted(set(zamowienie.per_stawka) | set(zaliczki_per_stawka)):
         netto_zam, vat_zam, brutto_zam = zamowienie.per_stawka.get(stawka, _ZERO3)
         netto_zal, vat_zal, brutto_zal = zaliczki_per_stawka.get(stawka, _ZERO3)
-        if netto_zam - netto_zal < 0 or vat_zam - vat_zal < 0:
+        brutto_rem = brutto_zam - brutto_zal
+        if brutto_rem < 0:
             raise ValueError(
-                f"Zaliczki w stawce {stawka} są większe niż zamówienie w tej stawce. Faktura "
-                "rozliczeniowa nie może mieć ujemnej kwoty netto ani VAT w stawce: wybierz zaliczki "
-                "z tej stawki, które mieszczą się w zamówieniu."
+                f"Zaliczki w stawce {stawka} są większe niż zamówienie w tej stawce (brutto): "
+                f"zamówienie {brutto_zam} zł, zaliczki {brutto_zal} zł. Faktura rozliczeniowa nie może "
+                "mieć ujemnej kwoty w stawce: wybierz zaliczki z tej stawki, które mieszczą się w zamówieniu."
             )
-        wynik = (netto_zam - netto_zal, vat_zam - vat_zal, brutto_zam - brutto_zal)
-        if any(wynik):
-            per_stawka[stawka] = wynik
+        if brutto_rem == 0:
+            # Stawka wyczerpana: groszowa różnica netto i VAT z zaokrągleń nie wchodzi do ROZ (patrz docstring, p. 3).
+            liczba_elementow = sum(1 for p in pozycje if p.stawka_vat == stawka) + sum(
+                1 for z in zaliczki if z.zaliczka.stawka == stawka
+            )
+            tolerancja = _GROSZ * liczba_elementow
+            if abs(netto_zam - netto_zal) > tolerancja or abs(vat_zam - vat_zal) > tolerancja:
+                raise ValueError(
+                    f"Zaliczki w stawce {stawka} wyczerpują zamówienie w brutto, ale netto albo VAT "
+                    f"różnią się o więcej niż zaokrąglenia (netto {netto_zam - netto_zal} zł, VAT "
+                    f"{vat_zam - vat_zal} zł). Sprawdź kwoty zaliczek i pozycji tej stawki."
+                )
+            continue
+        wynik = (netto_zam - netto_zal, vat_zam - vat_zal, brutto_rem)
+        if wynik[0] < 0 or wynik[1] < 0:
+            raise ValueError(
+                f"Zaliczki w stawce {stawka} są większe niż zamówienie w tej stawce: reszta "
+                f"{brutto_rem} zł brutto nie rozdziela się na netto {wynik[0]} zł i VAT {wynik[1]} zł. "
+                "Wybierz zaliczki z tej stawki, które mieszczą się w zamówieniu."
+            )
+        per_stawka[stawka] = wynik
     return _sumy_z_stawek(per_stawka)
 
 
