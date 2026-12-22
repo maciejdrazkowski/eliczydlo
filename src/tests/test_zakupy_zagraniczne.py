@@ -656,6 +656,33 @@ def test_import_uslugi_pelne_odliczenie_daje_naliczony_rowny_naleznemu(cfg, conn
     assert "do odliczenia 2300.00 zł (K_43)" in wynik.opis_vat
 
 
+def test_import_uslugi_zapisuje_date_sprzedazy_dla_jpk_gdy_wykonanie_przed_wystawieniem(cfg, conn):
+    # Usługa wykonana 30.09.2026, faktura z 5.10.2026, zapłata tego samego dnia co wystawienie. Obowiązek (art. 19a
+    # ust. 1) to dzień wykonania, więc okres VAT to wrzesień, a DataSprzedazy w JPK to 2026-09-30, nie data faktury.
+    # Kwota: 10 000 zł netto w PLN, 10 000 × 23 % = 2 300 zł.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj_z_datami(
+        cfg, conn, wystawienia="2026-10-05", wykonania="2026-09-30", zaplaty="2026-10-05",
+        numer="DA-SPRZ-1", waluta="PLN", netto="10000.00", odliczenie="pelne",
+    )
+    assert [tuple(w) for w in conn.execute(
+        "SELECT okres, data_wystawienia, data_sprzedazy, k_29, k_30 FROM rejestr_vat_import_uslug"
+    ).fetchall()] == [("2026-09", "2026-10-05", "2026-09-30", "10000.00", "2300.00")]
+
+
+def test_import_uslugi_zapisuje_zaplate_jako_date_sprzedazy_gdy_zaplata_przed_wykonaniem(cfg, conn):
+    # Zaliczka zapłacona 20.09.2026, usługa wykonana 30.09.2026, faktura z 5.10.2026: obowiązek powstaje z zapłatą
+    # (art. 19a ust. 8), więc okres to wrzesień, a DataSprzedazy to 2026-09-20, data otrzymania zapłaty.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _dodaj_z_datami(
+        cfg, conn, wystawienia="2026-10-05", wykonania="2026-09-30", zaplaty="2026-09-20",
+        numer="DA-SPRZ-2", waluta="PLN", netto="10000.00", odliczenie="pelne",
+    )
+    assert [tuple(w) for w in conn.execute(
+        "SELECT okres, data_sprzedazy FROM rejestr_vat_import_uslug"
+    ).fetchall()] == [("2026-09", "2026-09-20")]
+
+
 def test_import_uslugi_proporcja_40_proc_daje_920_naliczonego(cfg, conn, monkeypatch):
     # Proporcja z art. 90 ust. 4 (zaokrąglona w górę) podana jako 40 %. Naliczony z 2 300 zł:
     # 2 300 × 40 % = 920 zł (art. 90 ust. 2). K_42 zostaje w pełnej wysokości, 10 000 zł.

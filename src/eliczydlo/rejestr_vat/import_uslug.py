@@ -555,13 +555,15 @@ def zasilanie_import_uslug(
         vat_do_odliczenia = _vat_do_odliczenia(prawo, proporcja, Decimal(podatek))
         k_podstawa, k_podatek = ("k_29", "k_30") if dostawca.z_ue else ("k_27", "k_28")
 
+        # DataSprzedazy w JPK to data wykonania usługi albo otrzymania zapłaty, gdy jest inna niż wystawienie.
+        # Dzień obowiązku to właśnie ta z tych dat, która wypada wcześniej (art. 19a ust. 1 i 8).
         cur_sprzedaz = conn.execute(
             f"""
             INSERT INTO rejestr_vat_import_uslug (
                 okres, faktura_zakupu_id, kod_kraju_tin, nr_kontrahenta,
-                nazwa_kontrahenta, dowod_sprzedazy, data_wystawienia,
+                nazwa_kontrahenta, dowod_sprzedazy, data_wystawienia, data_sprzedazy,
                 kurs_vat, tabela_vat, {k_podstawa}, {k_podatek}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -571,6 +573,7 @@ def zasilanie_import_uslug(
                 f["sprzedawca_nazwa"],
                 f["numer_faktury"],
                 f["data_wystawienia"],
+                f["data_obowiazku"],
                 f["kurs_vat"],
                 f["tabela_vat"],
                 podstawa,
