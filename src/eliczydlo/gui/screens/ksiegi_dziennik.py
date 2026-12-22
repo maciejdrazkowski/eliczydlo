@@ -52,7 +52,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.formularz_zapisu import FormularzDekretu, FormularzZapisu, Pole
-from eliczydlo.gui.pliki_zdalne import opis_pliku
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.polecenia import DziennikOkresu, WierszDziennika, WierszRozrachunku, WierszZapisuDoRozliczenia
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
@@ -261,6 +261,10 @@ class EkranDziennik(QWidget):
         self._etykieta_stan.setProperty("rola", "podpis")
         self._etykieta_stan.setWordWrap(True)
 
+        # Wydruk zapisuje serwer (tryb zdalny): panel pobiera plik do katalogu podręcznego i otwiera go.
+        self._panel_wydruku = PanelPlikowSerwera(watek, self, nazwa_rodzaju="wydruk dziennika")
+        self._panel_wydruku.setObjectName("ksiegi_dziennik_wydruk_serwera")
+
         # Naprawa  — świadomie BEZ `rola="glowny"`, patrz
         # identyczny komentarz w `ksiegi_plan_kont.py`.
         self._przycisk_odswiez = QPushButton("Odśwież")
@@ -314,6 +318,7 @@ class EkranDziennik(QWidget):
         karta_tabeli.dodaj(self._etykieta_okres)
         karta_tabeli.dodaj(self._stos, 1)
         karta_tabeli.dodaj(self._etykieta_stan)
+        karta_tabeli.dodaj(self._panel_wydruku)
 
         self._szczegoly = PanelSzczegolow()
         self._szczegoly_pusto = QLabel(_SZCZEGOLY_PUSTO)
@@ -405,6 +410,7 @@ class EkranDziennik(QWidget):
         self._tabela.setRowCount(0)
         self._etykieta_okres.setText("Okres obrotowy: —")
         self._etykieta_stan.setText("")
+        self._panel_wydruku.ustaw_pliki([])
         self._przycisk_odswiez.setEnabled(True)
         self._zaslona.ukryj()
         self._stos.setCurrentWidget(self._tabela)
@@ -428,6 +434,7 @@ class EkranDziennik(QWidget):
             QMessageBox.information(self, "Rozrachunki", _tekst_rozrachunkow(wynik))  # type: ignore[arg-type]
         elif id_polecenia == _POL_WYDRUK:
             self._odblokuj_akcje()
+            self._panel_wydruku.ustaw_pliki([str(wynik)])
             plik = opis_pliku(str(wynik), tryb_zdalny=self._watek.tryb_zdalny)
             QMessageBox.information(self, "Wydruk dziennika", f"Zapisano {plik}.")
 
