@@ -9410,13 +9410,37 @@ def _polecenie_oss(args: argparse.Namespace) -> int:
             na_dzien = args.na_dzien or date.today().isoformat()
             print(polecenia.stan_oss(cfg, conn, na_dzien=na_dzien, kontekst=_kontekst(cfg, f"oss stan {na_dzien}")))
         elif args.oss_polecenie == "zarejestruj":
-            polecenia.zarejestruj_oss(
+            tekst = polecenia.zarejestruj_oss(
                 cfg,
                 conn,
                 data_rejestracji=args.data,
+                potwierdz_zamkniete=args.potwierdz_zamkniete,
                 kontekst=_kontekst(cfg, f"oss zarejestruj {args.data}"),
             )
             print(f"OSS: rejestracja od {args.data} zapisana.")
+            if tekst:
+                print(tekst)
+        elif args.oss_polecenie == "korekta":
+            tekst = polecenia.korekta_rejestracji_oss(
+                cfg,
+                conn,
+                data_rejestracji=args.data_rejestracji,
+                data_zakonczenia=args.data_zakonczenia,
+                usun_zakonczenie=args.usun_zakonczenie,
+                potwierdz_zamkniete=args.potwierdz_zamkniete,
+                kontekst=_kontekst(cfg, "oss korekta"),
+            )
+            print("OSS: data rejestracji i zakończenia poprawione.")
+            if tekst:
+                print(tekst)
+        elif args.oss_polecenie == "przelicz-wiersze":
+            print(
+                polecenia.przelicz_wiersze_oss(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, "oss przelicz-wiersze"),
+                )
+            )
         elif args.oss_polecenie == "kurs-ebc":
             polecenia.ustaw_kurs_ebc_oss(
                 cfg,
@@ -16732,6 +16756,27 @@ def _polecenie_place_lista_pozycja_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_lista_pozycja_rodzaj(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_place.ustaw_rodzaj_pozycji_listy_plac(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place lista pozycja-rodzaj"),
+            pozycja_id=args.id,
+            rodzaj=args.rodzaj,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Pozycji nr {args.id} wpisano rodzaj umowy {args.rodzaj}.")
+    return 0
+
+
 def _polecenie_place_lista_usun(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -23448,6 +23493,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zarejestruj", help="rejestracja w OSS od dnia (art. 130b ustawy o VAT)"
     )
     oss_zarejestruj_parser.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    oss_zarejestruj_parser.add_argument("--potwierdz-zamkniete", action="store_true", help="zgoda na zmianę dat, gdy wiersze rejestru VAT leżą w złożonym okresie: zostają bez zmian i są wypisane")
+    oss_korekta_parser = oss_sub.add_parser(
+        "korekta", help="poprawka daty rejestracji w OSS i/lub daty zakończenia identyfikacji (pierwszy dzień bez rejestracji); wpis w dzienniku"
+    )
+    oss_korekta_parser.add_argument("--data-rejestracji", default=None, metavar="RRRR-MM-DD")
+    oss_korekta_parser.add_argument("--data-zakonczenia", default=None, metavar="RRRR-MM-DD")
+    oss_korekta_parser.add_argument(
+        "--usun-zakonczenie", action="store_true", help="usuwa datę zakończenia: identyfikacja znów trwa"
+    )
+    oss_korekta_parser.add_argument("--potwierdz-zamkniete", action="store_true", help="zgoda na zmianę dat, gdy wiersze rejestru VAT leżą w złożonym okresie: zostają bez zmian i są wypisane")
+    oss_sub.add_parser(
+        "przelicz-wiersze",
+        help="przelicza wiersze rejestru VAT sprzedaży z flagą OSS po zmianie dat albo sprzed migracji 0343; wiersze w złożonym okresie zostają na liście",
+    )
     oss_kurs_parser = oss_sub.add_parser(
         "kurs-ebc", help="kurs EUR z EBC z ostatniego dnia kwartału albo IOSS z ostatniego dnia miesiąca; gdy EBC wtedy nie publikował, z pierwszego dnia publikacji po nim (art. 130c ust. 7, art. 138g ust. 7)"
     )
@@ -24999,6 +25058,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="usuń pozycję z roboczej listy; najpierw późniejsze pozycje tej osoby na tej liście",
     )
     place_lista_pozycja_usun.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
+    place_lista_pozycja_rodzaj = place_lista_sub.add_parser(
+        "pozycja-rodzaj",
+        help="wpisz rodzaj umowy pozycji sprzed migracji 0343, której dziennik nie pozwala uzupełnić z karty",
+    )
+    place_lista_pozycja_rodzaj.add_argument("--id", type=int, required=True, help="numer z `place lista pozycje`")
+    place_lista_pozycja_rodzaj.add_argument(
+        "--rodzaj",
+        required=True,
+        choices=("umowa_o_prace", "umowa_zlecenia", "powolanie", "umowa_o_dzielo"),
+        help="rodzaj umowy z dokumentów z chwili naliczenia; kwot pozycji nie zmienia",
+    )
     place_lista_usun = place_lista_sub.add_parser(
         "usun", help="usuń roboczą listę razem z jej pozycjami (bez nieobecności)"
     )
@@ -26856,6 +26926,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_lista_nieobecnosc_usun(args)
             if args.place_lista_polecenie == "pozycja-usun":
                 return _polecenie_place_lista_pozycja_usun(args)
+            if args.place_lista_polecenie == "pozycja-rodzaj":
+                return _polecenie_place_lista_pozycja_rodzaj(args)
             if args.place_lista_polecenie == "usun":
                 return _polecenie_place_lista_usun(args)
             if args.place_lista_polecenie == "zatwierdz":

@@ -130,6 +130,9 @@ class WierszSprzedazy:
     kwoty: dict[str, Decimal]  # {"k_19": Decimal, "k_20": Decimal, ...}
     #: Import usług (migracja 0050): `KodKrajuNadaniaTIN` usługodawcy z UE.
     kod_kraju_tin: str | None = None
+    #: Oznaczenie procedury WSTO_EE (§ 10 ust. 4 pkt 2a rozporządzenia): WSTO/TBE zostające w ewidencji
+    #: po polskiej stawce (`rejestr_vat.model`, kolumna `wsto_ee`).
+    wsto_ee: bool = False
     #: Znacznik dowodu bez numeru KSeF: OFF to faktura z art. 106nf, BFK faktura spoza KSeF,
     #: DI dowód inny niż faktura. `None` tylko przy numerze KSeF; bez znacznika i bez numeru
     #: generator odmawia, bo nie zgaduje.
@@ -913,7 +916,7 @@ def _zbierz(
             "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
             "f.offline_przypadek FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-            "WHERE w.okres = ? AND w.kasowa = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "WHERE w.okres = ? AND w.kasowa = 0 AND w.oss_procedura = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
             "ORDER BY w.faktura_sprzedazy_id",
             (okres,),
         ).fetchall()
@@ -939,6 +942,7 @@ def _zbierz(
                 typ_dokumentu=w["typ_dokumentu"],
                 gtu=gtu,
                 tp=bool(w["tp"]),
+                wsto_ee=bool(w["wsto_ee"]),
                 kwoty=kwoty,
                 kod_kraju_tin=_kod_kraju_tin_sprzedaz(
                     w["nabywca_rodzaj_id"], w["nabywca_kod_kraju"]

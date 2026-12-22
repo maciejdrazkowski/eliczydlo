@@ -88,7 +88,7 @@ Rola = Literal[
     "koszt",
     "vat_nalezny",
     "vat_naliczony",
-    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 225), nie polski VAT należny.
+    # Podatek państwa konsumenta z procedury OSS albo IOSS (konto 220), nie polski VAT należny.
     "vat_panstwa_konsumenta",
     "srodki_pieniezne",
     # `koszt` by tu nie wystarczył i to nie jest

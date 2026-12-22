@@ -561,7 +561,7 @@ def wystaw_pit11(
                 f"Wystawiono {'korektę PIT-11' if korekta else 'PIT-11'} za {rok_i} r.: {len(wystawienie.wyniki)} plik(ów).",
                 *(f"{w.sciezka.name}, SHA-256 {w.sha256}" for w in wystawienie.wyniki),
                 *(
-                    f"Pominięto {w.imie} {w.nazwisko} (PESEL {w.pesel_zamaskowany}): PIT-11 już wydany."
+                    f"Pominięto {w.imie} {w.nazwisko} (PESEL {w.pesel_zamaskowany}): informacja już wydana."
                     for w in wystawienie.pominiete
                 ),
                 *(
