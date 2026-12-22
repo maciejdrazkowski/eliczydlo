@@ -53,6 +53,7 @@ from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.kursy import nbp as kursy_nbp
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksef as uslugi_ksef
@@ -2316,6 +2317,35 @@ def test_zadekretowanego_zakupu_nie_da_sie_pominac(
             cfg, conn, faktura_id, powod="nie księguję", kontekst=kontekst_testowy("pominięcie")
         )
     assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
+
+
+def test_zadekretowany_zakup_spolki_nie_wisi_jako_niezaksiegowany(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#4: dekret zakupu spółki zamyka sprawę `zakup_niezaksiegowany`, a storno ją przywraca.
+
+    Dotąd `status_ksiegowania` zostawał `niezaksiegowana` (kolumna należy do KPiR, którego spółka nie
+    prowadzi), więc miesiąc nie mógł się zamknąć mimo zadekretowanej faktury. Liczby: netto 1000,00,
+    VAT 230,00, brutto 1230,00; przed dekretem faktura jest do zaksięgowania, po dekrecie nie, po storno znowu tak.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'ok' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    assert _wiersz_zakupu(conn, faktura_id).mozna_zaksiegowac is True
+
+    _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    po_dekrecie = _wiersz_zakupu(conn, faktura_id)
+    assert po_dekrecie.mozna_zaksiegowac is False
+    assert po_dekrecie.status_ksiegowania == "zaksiegowana"
+
+    _storno_zakupu(cfg, conn, faktura_id)
+    assert _wiersz_zakupu(conn, faktura_id).mozna_zaksiegowac is True
+
+
+def _wiersz_zakupu(conn: sqlite3.Connection, faktura_id: int) -> ksef_widok.WierszFakturyZakupu:
+    return next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == faktura_id)
 
 
 def _zadekretuj_zakup_pelny(
