@@ -360,3 +360,45 @@ def test_decyzja_odmawia_zakupu_po_dniu_utraty_i_drugiej_decyzji(cfg_conn):
     with pytest.raises(NieprawidloweDaneError):
         uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, z2, kontekst=kontekst)
     assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza").fetchone()[0] == 1
+
+
+def test_zaleglosc_vat_za_sierpien_po_utracie_zwolnienia_liczy_zakup_przed_utrata_jako_wylaczony(cfg_conn):
+    """Liczby ręcznie, te same co w `test_zakup_przed_utrata_nie_wchodzi_do_p48...`. Zaległość VAT (pozycja
+    „VAT”, wpłata do zapłacenia) za sierpień 2026, bez wpłaty: P_51 = 11 500 − 690 = 10 810,00 zł, bo Z1
+    (wpływ 03.08, VAT 920,00) jest wyłączony. Bez decyzji o Z1 zaległość to 10 810,00, a nie 9 890,00.
+
+    Zaległości liczą VAT przez `zbierz` z korektami zakupu, a nie przez atrapę, więc tu to sprawdzamy na
+    prawdziwym rejestrze. Profil: zwolnienie do 4.08, czynny od 5.08 (dzień utraty)."""
+    from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+    from eliczydlo.zlozenia import model as zlozenia_model
+
+    cfg, conn = cfg_conn
+    conn.execute("DELETE FROM profil_podatkowy")
+    conn.commit()
+    wspolne = dict(
+        forma_opodatkowania="liniowy",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy W Bolesławcu",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    podatki_profil.zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 4),
+                          status_vat="zwolniony", **wspolne)
+    podatki_profil.zapisz(conn, obowiazuje_od=date(2026, 8, 5), status_vat="czynny", **wspolne)
+
+    _sprzedaz(conn, numer="FV/2026/1", data="2026-08-01", stawka="zw", netto="200000.00", vat="0.00", tryb_zwolniony=True)
+    _sprzedaz(conn, numer="FV/2026/2", data="2026-08-05", stawka="23", netto="50000.00", vat="11500.00")
+    z1 = _zakup(conn, numer="F/Z1", wplyw="2026-08-03", netto="4000.00", vat="920.00")
+    _zakup(conn, numer="F/Z2", wplyw="2026-08-05", netto="2000.00", vat="460.00")
+    _zakup(conn, numer="F/Z3", wplyw="2026-08-10", netto="1000.00", vat="230.00")
+    zlozenia_model.zapisz(conn, kanal="zus_dra", rodzaj="ZUS DRA", zlozono="2026-08-28 10:00",
+                          status="przyjete", zrodlo="recznie", okres="2026-08")
+
+    def zaleglosc_vat() -> Decimal:
+        wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 9, 25))
+        return [z.brakuje for z in wynik.pozycje if z.obowiazek == "VAT" and z.okres == "2026-08"][0]
+
+    assert zaleglosc_vat() == Decimal("10810")
+
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z1, kontekst=kontekst_testowy("decyzja"))
+    assert zaleglosc_vat() == Decimal("9890")
