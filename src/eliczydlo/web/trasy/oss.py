@@ -199,7 +199,7 @@ def zloz(
     request: Request,
     token_operacji: str = Form(""),
     rok: str = Form(""),
-    kwartal: str = Form("1"),
+    kwartal: str = Form(""),
     zlozono: str = Form(""),
     identyfikator: str = Form(""),
 ) -> Response:
@@ -214,7 +214,9 @@ def zloz(
             identyfikator=identyfikator.strip() or None,
             kontekst=kon.kontekst("oss: złożenie VIU-DO"),
         )
-        return [f"Złożenie VIU-DO odnotowane: wpis rejestru złożeń id={wpis_id}."]
+        return [
+            f"Złożenie VIU-DO odnotowane za {kwartal_nr}. kwartał {rok_nr} r.: wpis rejestru złożeń id={wpis_id}."
+        ]
 
     return uruchom(
         request,

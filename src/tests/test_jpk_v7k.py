@@ -377,6 +377,34 @@ def test_podglad_ostatniego_miesiaca_pokazuje_kwartal(conn, cfg):
     assert "VAT-7K (17)" in podglad.tekst()
 
 
+def test_podglad_kwartalny_nie_porownuje_p_z_ewidencja_miesiaca(conn, cfg):
+    """Faktura z października: netto 1000,00 zł i VAT 230,00 zł (23%). Plik za
+    grudzień niesie deklarację za cały kwartał, więc ręcznie: P_19 = 1000,
+    P_20 = 230, P_37 = 1000, P_38 = 230. Ewidencja samego grudnia jest pusta,
+    więc porównanie P_19 z K_19 tego miesiąca dawałoby fałszywe rozbieżności
+    („daje 0 zł"). Bez poprawki P_19 i P_20 mają zgodne=False, test jest czerwony."""
+    f = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/10", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f)
+    wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+
+    podglad = jpk_podglad.przejrz_jpk(wynik.xml_bytes, nazwa_pliku="JPK_V7K_2026-12.xml")
+
+    assert podglad.zgodne is True, podglad.rozbieznosci
+    pola = {p.kod: p for p in podglad.deklaracja}
+    assert pola["P_19"].wartosc == "1000"
+    assert pola["P_19"].zgodne is None
+    assert pola["P_20"].wartosc == "230"
+    assert pola["P_20"].zgodne is None
+    assert pola["P_37"].wartosc == "1000"
+    assert pola["P_37"].zgodne is True
+    assert pola["P_38"].wartosc == "230"
+    assert pola["P_38"].zgodne is True
+    assert podglad.kontrola_kwartalna is not None
+    assert podglad.kontrola_kwartalna in podglad.tekst()
+
+
 def test_plik_bez_deklaracji_nie_v7k_zostaje_odmowa(conn, cfg):
     """Plik bez Deklaracji przechodzi tylko z kodem systemowym JPK_V7K (3)
     (miesiące 1 i 2 kwartału); ten sam kształt z kodem JPK_V7M (3) — odmowa

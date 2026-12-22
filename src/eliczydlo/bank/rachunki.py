@@ -65,6 +65,16 @@ def _tylko_alfanumeryczne_wielkimi(iban: str) -> str:
     return "".join(znak for znak in iban.upper() if znak.isalnum())
 
 
+def znormalizuj_rachunek_wlasny(tekst: str) -> str:
+    """Postać numeru rachunku własnego, którą wchodzi w klucz idempotencji wyciągu: bez spacji, kropek
+    i myślników, wielkimi literami, a numer NRB (26 cyfr) z prefiksem PL. Każdy import dostaje ten
+    sam zapis, więc plik z `61109...` i plik z `PL61 1090 ...` nie dają dwóch kompletów pozycji."""
+    znaki = re.sub(r"[\s.\-]", "", tekst).upper()
+    if re.fullmatch(r"[0-9]{26}", znaki):
+        return "PL" + znaki
+    return znaki
+
+
 def waliduj_iban(iban: str) -> None:
     """Sprawdza `iban` jako IBAN: format (2 litery kraju + 2 cyfry
     kontrolne + BBAN alfanumeryczny) i sumę kontrolną ISO 7064 MOD 97-10.
@@ -160,6 +170,10 @@ def wstaw_rachunek(
     założyć, że zwrócone `id` jest zawsze świeże z `AUTOINCREMENT`.
 
     Zwraca `id` wiersza (nowego albo reaktywowanego)."""
+    # Kod ISO 4217 sprawdza się tu, przed wstawieniem: inaczej CHECK migracji 0026 zwraca surowy
+    # `IntegrityError` zamiast komunikatu. Ten sam wzorzec co `ustaw_walute_rachunku`.
+    if not re.fullmatch(r"[A-Z]{3}", waluta):
+        raise BankError(f"Waluta {waluta!r} nie jest trzyliterowym kodem ISO 4217 wielkimi literami.", kod="bank.waluta")
     if wlasciciel_typ not in WLASCICIEL_TYPY:
         raise BankError(
             f"wlasciciel_typ={wlasciciel_typ!r} nie jest jednym z "

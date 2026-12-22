@@ -15,7 +15,10 @@ import pytest
 
 from eliczydlo.bledy import KsefError
 from eliczydlo.core import config, db
+from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import pull as ksef_pull
+from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from tests.conftest import oznacz_podmiot
 
 
 def _eksportuj_csv(cfg, conn):
@@ -775,3 +778,103 @@ def test_eksport_csv_dziala_przy_wzglednym_katalogu_glownym(tmp_path, monkeypatc
     tresc = sciezka_csv.read_text(encoding="utf-8")
     assert "20_BIEZACE/2026/koszty/WZGL-1.xml" in tresc
     assert str(tmp_path.resolve()) not in tresc
+
+
+KSEF_ZAKUPU = "1111111111-20260801-010080615740-A1"
+
+
+def _klient_z_faktura(xml_bytes: bytes, meta: dict, hwm: str) -> httpx.Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        odp = _auth_handlers(request)
+        if odp is not None:
+            return odp
+        if request.url.path.endswith("/invoices/query/metadata"):
+            return httpx.Response(
+                200,
+                json={"hasMore": False, "isTruncated": False, "permanentStorageHwmDate": hwm, "invoices": [meta]},
+            )
+        if request.url.path.endswith(f"/invoices/ksef/{meta['ksefNumber']}"):
+            hash_b64 = base64.b64encode(hashlib.sha256(xml_bytes).digest()).decode()
+            return httpx.Response(
+                200, content=xml_bytes, headers={"content-type": "application/xml", "x-ms-meta-hash": hash_b64}
+            )
+        raise AssertionError(f"nieoczekiwane wywołanie: {request.method} {request.url}")
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def _zarejestruj_recznie(cfg, xml_bytes: bytes, kontekst) -> int:
+    plik = cfg.katalog_glowny / "reczne" / "faktura.xml"
+    plik.parent.mkdir(parents=True, exist_ok=True)
+    plik.write_bytes(xml_bytes)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        oznacz_podmiot(conn)
+        return uslugi_dokumenty.zarejestruj_plik(conn, plik, rodzaj="faktura_zakupu", kontekst=kontekst).dokument_id
+    finally:
+        conn.close()
+
+
+def test_pull_wiaze_plik_zarejestrowany_recznie_bez_drugiego_wiersza(cfg, kontekst):
+    """Ręczna rejestracja tych samych bajtów (bez numeru KSeF) nie może wywracać pobierania: pull
+    dopisuje numer KSeF do istniejącego dokumentu i wiąże go z nowo wstawioną fakturą zakupu."""
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    dokument_id = _zarejestruj_recznie(cfg, xml_bytes, kontekst)
+
+    wynik = _pull(cfg, srodowisko="test", client=_klient_z_faktura(xml_bytes, meta, "2026-08-02T00:00:00+00:00"))
+
+    assert wynik.nowe == [KSEF_ZAKUPU]
+    assert wynik.konflikty_rejestru == []
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    conn.row_factory = sqlite3.Row
+    try:
+        faktura = conn.execute("SELECT id FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)).fetchone()
+        assert faktura is not None
+        ile_wierszy = conn.execute(
+            "SELECT count(*) FROM dokument WHERE hash_sha256 = ?",
+            (dokumenty_model.skrot(xml_bytes),),
+        ).fetchone()[0]
+        assert ile_wierszy == 1
+        dokument = dokumenty_model.po_id(conn, dokument_id)
+        assert dokument is not None
+        assert (dokument.nr_ksef, dokument.encja_typ, dokument.encja_id) == (
+            KSEF_ZAKUPU,
+            "faktura_zakupu",
+            faktura["id"],
+        )
+    finally:
+        conn.close()
+
+
+def test_pull_nie_wstawia_faktury_gdy_plik_powiazany_z_inna_encja(cfg, kontekst):
+    """Plik już powiązany z inną encją to ta sama faktura w rejestrze: pull nie wstawia drugiej faktury
+    zakupu, zgłasza konflikt i nie przesuwa punktu ciągłości za jej datę utrwalenia (2026-08-02), choć
+    KSeF podaje późniejszy HWM (2026-08-10)."""
+    xml_bytes = _fa3_xml("1111111111", "FV/1/08/2026")
+    meta = _meta(KSEF_ZAKUPU, "FV/1/08/2026", "1111111111", "2026-08-02T00:00:00+00:00")
+    dokument_id = _zarejestruj_recznie(cfg, xml_bytes, kontekst)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        dokumenty_model.powiaz_z_encja(conn, dokument_id, encja_typ="wyciag_bankowy", encja_id=7)
+        conn.commit()
+    finally:
+        conn.close()
+
+    wynik = _pull(cfg, srodowisko="test", client=_klient_z_faktura(xml_bytes, meta, "2026-08-10T00:00:00+00:00"))
+
+    assert wynik.nowe == []
+    assert len(wynik.konflikty_rejestru) == 1
+    assert KSEF_ZAKUPU in wynik.konflikty_rejestru[0]
+    assert not wynik.bez_zmian
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT count(*) FROM faktura_zakupu WHERE nr_ksef = ?", (KSEF_ZAKUPU,)).fetchone()[0] == 0
+        punkt = conn.execute(
+            "SELECT ostatnia_data_do FROM ksef_stan_pobierania WHERE srodowisko = 'test'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert punkt == "2026-08-02T00:00:00+00:00"

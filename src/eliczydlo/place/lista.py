@@ -516,11 +516,12 @@ def sumy_miesiaca_osoby(
 def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *, rok: int) -> Decimal:
     """Suma z zatwierdzonych list roku wypłaty, która zajmuje roczny limit art. 22 ust. 9a: KUP z ust. 9
     pkt 1–3 i przychód zwolniony ze stosunku pracy (ust. 9aa, pkt 148 lit. a i pkt 152–154 w części
-    ze stosunku pracy). KUP pracownika jest w kolumnie `kup` razem z częścią autorską, więc część
-    autorską liczy się tylko raz. Zlecenie i dzieło z KUP 20% (pkt 4) i powołanie (pkt 5) limitu nie
-    zajmują; zwolnienie z zlecenia (pkt 148 lit. b) też nie."""
+    ze stosunku pracy). Stały KUP pracownika z ust. 2 (250 zł albo 300 zł) nie jest w ust. 9 pkt 1–3,
+    więc do limitu wchodzi tylko część autorska: kolumna `kup_autorski`, a nie `kup`, która zawiera oba.
+    Zlecenie i dzieło z KUP 20% (pkt 4) i powołanie (pkt 5) limitu nie zajmują; zwolnienie z zlecenia
+    (pkt 148 lit. b) też nie, a ich część autorska już jest w `kup_autorski`."""
     wiersze = conn.execute(
-        "SELECT p.kup, p.kup_autorski, p.zwolniony_art21, p.zwolniony_152_154, u.rodzaj "
+        "SELECT p.kup_autorski, p.zwolniony_art21, p.zwolniony_152_154, u.rodzaj "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         "WHERE l.status = 'zatwierdzona' AND substr(l.data_wyplaty, 1, 4) = ? "
@@ -528,9 +529,9 @@ def obciazenie_limitu_kup_roku(conn: sqlite3.Connection, ubezpieczony_id: int, *
         (str(rok), ubezpieczony_id),
     ).fetchall()
     suma = Decimal(0)
-    for kup, kup_autorski, zwolniony, zwolniony_152, rodzaj in wiersze:
+    for kup_autorski, zwolniony, zwolniony_152, rodzaj in wiersze:
         if rodzaj == "umowa_o_prace":
-            suma += Decimal(kup) + Decimal(zwolniony) + Decimal(zwolniony_152)
+            suma += Decimal(kup_autorski) + Decimal(zwolniony) + Decimal(zwolniony_152)
         else:
             suma += Decimal(kup_autorski)
     return suma
@@ -824,6 +825,18 @@ def liczba_nieobecnosci_listy(conn: sqlite3.Connection, lista_id: int) -> int:
     ).fetchone()[0]
 
 
+def liczba_nieobecnosci_osoby_w_okresie(conn: sqlite3.Connection, ubezpieczony_id: int, od: date, do: date) -> int:
+    """Wpisy wynagrodzenia za czas choroby tej osoby na dowolnej umowie i liście, których okres nachodzi na [od, do]."""
+    return int(
+        conn.execute(
+            "SELECT COUNT(*) FROM nieobecnosc_listy_plac AS n "
+            "JOIN umowa_placowa AS u ON u.id = n.umowa_placowa_id "
+            "WHERE u.ubezpieczony_id = ? AND n.okres_od <= ? AND n.okres_do >= ?",
+            (ubezpieczony_id, do.isoformat(), od.isoformat()),
+        ).fetchone()[0]
+    )
+
+
 def usun_pozycje(conn: sqlite3.Connection, pozycja_id: int) -> int:
     """Usuwa pozycję tylko wtedy, gdy jej lista jest robocza. Zwraca liczbę usuniętych wierszy: 0 znaczy, że
     lista jest zatwierdzona (albo pozycji nie ma). Usługa zamienia 0 na odmowę w tej samej transakcji."""
@@ -1023,11 +1036,14 @@ def aktualizuj_ekwiwalent(
 
 
 def dni_chorobowe_w_roku(conn: sqlite3.Connection, umowa_id: int, rok: int) -> int:
-    """Dni wynagrodzenia za czas choroby, które płatnik wpisał na listach tej umowy w `rok` (art. 92 § 1 pkt 1).
-    Liczy się wpisy na wszystkich listach, także roboczych: limit obejmuje to, co już wpisano."""
+    """Dni wynagrodzenia za czas choroby, które płatnik wpisał na listach w `rok` dla osoby tej umowy
+    (art. 92 § 1 pkt 1 KP: 33 dni w roku kalendarzowym dla pracownika, nie dla umowy). Sumuje się po ubezpieczonym,
+    więc dni na poprzedniej umowie tej osoby też się liczą. Liczy się wpisy na wszystkich listach, także roboczych."""
     w = conn.execute(
-        "SELECT COALESCE(SUM(liczba_dni), 0) FROM nieobecnosc_listy_plac "
-        "WHERE umowa_placowa_id = ? AND kod_swiadczenia = ? AND substr(okres_od, 1, 4) = ?",
+        "SELECT COALESCE(SUM(n.liczba_dni), 0) FROM nieobecnosc_listy_plac AS n "
+        "JOIN umowa_placowa AS u ON u.id = n.umowa_placowa_id "
+        "WHERE u.ubezpieczony_id = (SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?) "
+        "AND n.kod_swiadczenia = ? AND substr(n.okres_od, 1, 4) = ?",
         (umowa_id, KOD_SWIADCZENIA_CHOROBA, f"{rok:04d}"),
     ).fetchone()
     return int(w[0])
