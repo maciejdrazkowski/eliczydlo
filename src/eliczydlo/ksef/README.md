@@ -54,7 +54,7 @@ Certyfikat offline czyta się z `ksef-offline-{środowisko}.p12` w katalogu sekr
 (tak zapisuje go `ksef certyfikat-wniosek --typ offline`). Brak pliku nie blokuje wystawienia,
 ale faktura offline bez numeru KSeF nie dostaje PDF-u (`faktury.wizualizacja.pdf_bez_kodu_ii`).
 Uszkodzony albo nieczytelny plik nie blokuje wystawienia: PDF nie powstaje. Przed dosyłką nie da się o ten PDF poprosić.
-Po `ksef dosylka` PDF powstaje, gdy plik certyfikatu da się wczytać; gdy nie, dosyłka pokaże przyczynę. Po naprawie pliku użyj `faktury dokoncz-ksiegowanie --faktura ID`.
+Przyczynę odmowy PDF-u pokazuje wynik `ksef dosylka` (`wizualizacja.powod_odmowy`).
 
 ## Dosyłka faktur offline24
 
@@ -158,7 +158,7 @@ Testy: `tests/test_ksef_rozstrzygnij.py`.
 
 `pull._zapytaj_metadane` i `rozstrzygnij._zapytaj_o_nasze_faktury` pytają KSeF stronami
 (`pageOffset`/`pageSize`) i idą po kolejne strony, dopóki odpowiedź niesie `hasMore: true`.
-Implementacja była poprawna od / ale bez testu ćwiczącego więcej niż jedną stronę — luka
+Implementacja była poprawna, ale bez testu ćwiczącego więcej niż jedną stronę — luka
 zamknięta testami `test_pull_scala_faktury_z_wielu_stron_odpowiedzi`
 (`tests/test_ksef_pull.py`) i `test_zapytaj_o_nasze_faktury_scala_wyniki_z_wielu_stron`
 (`tests/test_ksef_rozstrzygnij.py`): obie sprawdzają, że druga strona jest w ogóle poproszona i że
@@ -166,7 +166,7 @@ wynik ze WSZYSTKICH stron trafia do jednego, sklejonego rezultatu.
 
 ### Wiele otwartych prób na jedną fakturę
 
-Baza nie dopuszcza dwóch otwartych prób na jedną fakturę: unikalny indeks z migracji 0025 (`WHERE zakonczono_ts IS NULL`) odrzuca drugą. Przy normalnej pracy druga próba nie powstaje, bo `ksef.proba.odmow_gdy_otwarta` blokuje wysyłkę, dopóki pierwsza otwarta próba tej samej faktury nie zostanie zamknięta. Druga próba może powstać dopiero po zamknięciu pierwszej (np. ręcznym SQL-em). Wtedy `rozstrzygnij` mogłoby zapisać numer KSeF inny niż już zapisany w fakturze: punkt 1 poniżej odmawia takiego zapisu.
+Baza nie dopuszcza dwóch otwartych prób na jedną fakturę: unikalny indeks z migracji 0025 (`WHERE zakonczono_ts IS NULL`) odrzuca drugą. Przy normalnej pracy druga próba nie powstaje, bo `ksef.proba.odmow_gdy_otwarta` blokuje wysyłkę, dopóki pierwsza otwarta próba tej samej faktury nie zostanie zamknięta. Druga próba może powstać dopiero po zamknięciu pierwszej. Wtedy `rozstrzygnij` mogłoby zapisać numer KSeF inny niż już zapisany w fakturze: punkt 1 poniżej odmawia takiego zapisu.
 
 Dwie poprawki w `rozstrzygnij.py`, obie „program ma odmawiać, gdy nie wie, a nie zgadywać":
 
@@ -327,7 +327,6 @@ zadanie codziennie kończy się błędem, którego nikt nie ogląda.
 Po zarejestrowaniu zadania rozstrzyga `python -m eliczydlo harmonogram sprawdz`, nie
 `Get-ScheduledTaskInfo`. Zadanie, które codziennie wywala się na wygasłym tokenie, wygląda w
 Harmonogramie identycznie jak działające — milczy tylko `dziennik_zdarzen` (`ksef_pull_koniec`).
-Szczegóły: [].
 
 ### Środowisko testowe nie jest izolowane
 
