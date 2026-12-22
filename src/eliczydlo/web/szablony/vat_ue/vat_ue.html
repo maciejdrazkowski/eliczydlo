@@ -63,6 +63,8 @@
   {% call formularz("/vat-ue/nabycie-odliczenie", "vat-ue-odliczenie-wynik", token_odliczenie, "Zapisz prawo do odliczenia") %}
     <label for="odl-id">Id nabycia</label>
     <input type="text" id="odl-id" name="nabycie_id" inputmode="numeric" required>
+    <label for="odl-data-zaplaty">Data zapłaty (przy metodzie kasowej)</label>
+    <input type="date" id="odl-data-zaplaty" name="data_zaplaty">
     <label for="odl-srodek">Środek trwały</label>
     <select id="odl-srodek" name="srodek_trwaly" required>
       <option value="">wybierz</option>
@@ -157,6 +159,8 @@
     <input type="text" id="wnt-kurs" name="kurs" inputmode="decimal">
     <label for="wnt-tabela">Numer tabeli NBP (np. 173/A/NBP/2026)</label>
     <input type="text" id="wnt-tabela" name="tabela">
+    <label for="wnt-data-zaplaty">Data zapłaty (przy metodzie kasowej)</label>
+    <input type="date" id="wnt-data-zaplaty" name="data_zaplaty">
     <label><input type="checkbox" name="potwierdzam_korekte_jpk" value="tak"> Za okres złożono JPK: potwierdzam korektę ewidencji poza programem (art. 109 ust. 3e)</label>
   {% endcall %}
 </section>
@@ -173,6 +177,8 @@
     <input type="text" id="imp-data" name="data_dopuszczenia" required>
     <label for="imp-kwota">Podstawa w złotych z dokumentu celnego</label>
     <input type="text" id="imp-kwota" name="kwota" inputmode="decimal" required>
+    <label for="imp-data-zaplaty">Data zapłaty (przy metodzie kasowej)</label>
+    <input type="date" id="imp-data-zaplaty" name="data_zaplaty">
     <label for="imp-stawka">Stawka VAT</label>
     <select id="imp-stawka" name="stawka" required>
       <option value="">— wybierz —</option>

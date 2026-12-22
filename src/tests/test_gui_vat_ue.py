@@ -609,3 +609,119 @@ def test_potwierdzenie_korekty_jpk_zdejmuje_sie_po_zapisie_korekty(qtbot, tmp_pa
 
     assert "Korekta zapisana w okresie" in ekran._wynik.toPlainText()
     assert not ekran._korekta_nabycia.potwierdzenie.isChecked()
+
+
+def _wyzeruj_prawo_w_bazie(sciezka_bazy) -> None:
+    """Nabycie zapisane bez prawa do odliczenia (kolumny NULL, jak po migracji 0206), żeby zmiana prawa było czym zmienić."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute("UPDATE rejestr_vat_nabycie_towarow SET prawo_do_odliczenia = NULL, vat_do_odliczenia_pln = NULL")
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_wnt_z_okna_zapisuje_date_zaplaty_i_czysci_pole(qtbot, tmp_path, watek_gotowy, pomost_zadan):
+    """Data zapłaty z formularza WNT trafia do kolumny `data_zaplaty` wiersza. Po udanym zapisie pole jest puste."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _wypelnij_wnt(ekran)
+    ekran._wnt.pola["data_zaplaty"].setText("2026-09-30")
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_WNT, timeout=5000):
+        ekran.zapisz_wnt()
+
+    assert _wiersze(tmp_path / "test.db", "SELECT dowod, data_zaplaty FROM rejestr_vat_nabycie_towarow") == [
+        ("DE-FV/2026/9", "2026-09-30")
+    ]
+    assert ekran._wnt.pola["data_zaplaty"].text() == ""
+
+
+def test_wnt_z_okna_bez_daty_zapisuje_null(qtbot, tmp_path, watek_gotowy, pomost_zadan):
+    """Puste pole daty zapłaty to brak daty: kolumna dostaje NULL, a wiersz i tak powstaje."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _wypelnij_wnt(ekran)
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_WNT, timeout=5000):
+        ekran.zapisz_wnt()
+
+    assert _wiersze(tmp_path / "test.db", "SELECT dowod, data_zaplaty FROM rejestr_vat_nabycie_towarow") == [
+        ("DE-FV/2026/9", None)
+    ]
+
+
+def test_import_z_okna_zapisuje_date_zaplaty(qtbot, tmp_path, watek_gotowy, pomost_zadan):
+    """Import towarów z datą zapłaty w formularzu zapisuje ją w kolumnie `data_zaplaty` wiersza IMP."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    pola = ekran._import.pola
+    for nazwa, tekst in (
+        ("dowod", "23PL123456789012ABC"),
+        ("dostawca", "Shenzhen Parts Ltd"),
+        ("data_dopuszczenia", "2026-09-05"),
+        ("kwota", "4300"),
+        ("data_zaplaty", "2026-09-30"),
+    ):
+        pola[nazwa].setText(tekst)
+    ekran._import.stawka.setCurrentIndex(ekran._import.stawka.findText("23"))
+    ekran._import.odliczenie.setCurrentIndex(ekran._import.odliczenie.findData("pelne"))
+    ekran._import.srodek.setCurrentIndex(2)  # nie
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_IMPORT, timeout=5000):
+        ekran.zapisz_import()
+
+    assert _wiersze(tmp_path / "test.db", "SELECT rodzaj, data_zaplaty FROM rejestr_vat_nabycie_towarow") == [
+        ("IMP", "2026-09-30")
+    ]
+    assert ekran._import.pola["data_zaplaty"].text() == ""
+
+
+def test_zmiana_prawa_z_okna_dopisuje_date_zaplaty(qtbot, tmp_path, watek_gotowy, pomost_zadan):
+    """Zmiana prawa do odliczenia z datą zapłaty dopisuje ją do nabycia zapisanego bez prawa do odliczenia."""
+    cfg, watek = watek_gotowy
+    _wnt_w_bazie(tmp_path / "test.db")
+    _wyzeruj_prawo_w_bazie(tmp_path / "test.db")
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    odliczenie = ekran._odliczenie_nabycia
+    odliczenie.pola["nabycie"].setText("1")
+    odliczenie.odliczenie.setCurrentIndex(odliczenie.odliczenie.findData("pelne"))
+    odliczenie.srodek.setCurrentIndex(2)  # nie
+    odliczenie.pola["data_zaplaty"].setText("2026-09-30")
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_ODLICZENIE, timeout=5000):
+        ekran.ustaw_odliczenie()
+
+    assert _wiersze(
+        tmp_path / "test.db", "SELECT prawo_do_odliczenia, data_zaplaty FROM rejestr_vat_nabycie_towarow"
+    ) == [("pelne", "2026-09-30")]
+    assert odliczenie.pola["data_zaplaty"].text() == ""
+
+
+def test_zmiana_firmy_czysci_date_zaplaty_we_wszystkich_formularzach(qtbot, watek_gotowy):
+    """Data zapłaty należy do jednego podmiotu: po zmianie firmy nie zostaje w żadnym z trzech formularzy."""
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    formularze = (ekran._wnt, ekran._import, ekran._odliczenie_nabycia)
+    for formularz in formularze:
+        formularz.pola["data_zaplaty"].setText("2026-09-30")
+
+    ekran._podmiot_zmieniony("inny-podmiot")
+
+    assert [formularz.pola["data_zaplaty"].text() for formularz in formularze] == ["", "", ""]
+
+
+def test_pole_daty_zaplaty_ma_podpowiedz_i_dymek_z_warunkiem_kasowym(qtbot, watek_gotowy):
+    cfg, watek = watek_gotowy
+    ekran = EkranVatUe(cfg, watek)
+    qtbot.addWidget(ekran)
+    for formularz in (ekran._wnt, ekran._import, ekran._odliczenie_nabycia):
+        pole = formularz.pola["data_zaplaty"]
+        assert pole.placeholderText() == "RRRR-MM-DD"
+        assert "kwartale obowiązku albo wcześniej" in pole.toolTip()

@@ -69,6 +69,20 @@ _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
 _INDEKS_RODZAJ, _INDEKS_SHA, _INDEKS_ZLOZONO = range(3)
 
 
+#: Dymek pola daty zapłaty: od niej zależy okres odliczenia przy metodzie kasowej (art. 86 ust. 10e).
+_DYMEK_ZAPLATY = (
+    "Przy metodzie kasowej VAT program odlicza, gdy zapłata jest w kwartale obowiązku albo wcześniej "
+    "(art. 86 ust. 10e). Puste pole to brak daty zapłaty."
+)
+
+
+def _ustaw_pole_zaplaty(formularz: _Formularz) -> None:
+    """Podpowiedź i dymek nieobowiązkowej daty zapłaty w formularzu, który ją ma."""
+    pole = formularz.pola["data_zaplaty"]
+    pole.setPlaceholderText("RRRR-MM-DD")
+    pole.setToolTip(_DYMEK_ZAPLATY)
+
+
 def _odliczenia(dzis: date) -> tuple[tuple[str, str | None], ...]:
     """Wybór prawa do odliczenia: etykieta w oknie i wartość dla `uslugi.towary_ue`. Pusty wybór to odmowa zapisu.
     Udział pojazdu mieszanego z rejestru na dzień."""
@@ -271,12 +285,14 @@ class EkranVatUe(QWidget):
                 ("Netto w walucie faktury", "kwota"),
                 ("Kurs NBP (poza PLN)", "kurs"),
                 ("Numer tabeli NBP", "tabela"),
+                ("Data zapłaty (przy metodzie kasowej)", "data_zaplaty"),
             ),
             stawka=True,
             odliczenie=True,
             srodek=True,
             potwierdzenie_jpk=True,
         )
+        _ustaw_pole_zaplaty(self._wnt)
         self._przycisk_wnt = QPushButton("Zapisz WNT")
         self._przycisk_wnt.clicked.connect(self.zapisz_wnt)
         self._wnt.uklad.addRow(self._przycisk_wnt)
@@ -289,12 +305,14 @@ class EkranVatUe(QWidget):
                 ("Nazwa dostawcy spoza UE", "dostawca"),
                 ("Data dopuszczenia (RRRR-MM-DD)", "data_dopuszczenia"),
                 ("Podstawa w złotych z dokumentu celnego", "kwota"),
+                ("Data zapłaty (przy metodzie kasowej)", "data_zaplaty"),
             ),
             stawka=True,
             odliczenie=True,
             srodek=True,
             potwierdzenie_jpk=True,
         )
+        _ustaw_pole_zaplaty(self._import)
         self._przycisk_import = QPushButton("Zapisz import")
         self._przycisk_import.clicked.connect(self.zapisz_import)
         self._import.uklad.addRow(self._przycisk_import)
@@ -335,7 +353,12 @@ class EkranVatUe(QWidget):
         self._karta_stawka = Karta("Stawka krajowa (dostawa bez dowodu w terminie)")
         self._karta_stawka.dodaj(self._stawka_krajowa.widget)
 
-        self._odliczenie_nabycia = _formularz((("Id nabycia z komunikatu odmowy JPK", "nabycie"),), odliczenie=True, srodek=True)
+        self._odliczenie_nabycia = _formularz(
+            (("Id nabycia z komunikatu odmowy JPK", "nabycie"), ("Data zapłaty (przy metodzie kasowej)", "data_zaplaty")),
+            odliczenie=True,
+            srodek=True,
+        )
+        _ustaw_pole_zaplaty(self._odliczenie_nabycia)
         self._przycisk_odliczenie = QPushButton("Zapisz prawo do odliczenia")
         self._przycisk_odliczenie.clicked.connect(self.ustaw_odliczenie)
         self._odliczenie_nabycia.uklad.addRow(self._przycisk_odliczenie)
@@ -495,6 +518,7 @@ class EkranVatUe(QWidget):
             proporcja_szacunkowa=self._wnt.tekst_proporcji(),
             srodek_trwaly=self._wnt.srodek.currentData(),
             potwierdzono_korekte_jpk=self._wnt.potwierdzenie.isChecked(),
+            data_zaplaty=f["data_zaplaty"].text().strip() or None,
             opis="Nabycie WNT",
         )
 
@@ -514,6 +538,7 @@ class EkranVatUe(QWidget):
             proporcja_szacunkowa=self._import.tekst_proporcji(),
             srodek_trwaly=self._import.srodek.currentData(),
             potwierdzono_korekte_jpk=self._import.potwierdzenie.isChecked(),
+            data_zaplaty=f["data_zaplaty"].text().strip() or None,
             opis="Import towarów",
         )
 
@@ -585,6 +610,7 @@ class EkranVatUe(QWidget):
         elif id_polecenia == _POL_WNT:
             w = cast(WynikNabycia, wynik)
             self._wnt.potwierdzenie.setChecked(False)
+            self._wnt.pola["data_zaplaty"].clear()
             self._wynik.setPlainText(
                 f"WNT zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
                 f"{w.opis_odliczenia}. Id nabycia: {w.id}.{w.uwaga_jpk}"
@@ -592,6 +618,7 @@ class EkranVatUe(QWidget):
         elif id_polecenia == _POL_IMPORT:
             w = cast(WynikNabycia, wynik)
             self._import.potwierdzenie.setChecked(False)
+            self._import.pola["data_zaplaty"].clear()
             self._wynik.setPlainText(
                 f"Import zapisany w okresie {w.okres}: podstawa {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
                 f"{w.opis_odliczenia}. Id nabycia: {w.id}.{w.uwaga_jpk}"
@@ -603,6 +630,7 @@ class EkranVatUe(QWidget):
         elif id_polecenia == _POL_POZYCJE:
             self._wynik.setPlainText(cast(str, wynik))
         elif id_polecenia == _POL_ODLICZENIE:
+            self._odliczenie_nabycia.pola["data_zaplaty"].clear()
             self._wynik.setPlainText(f"Prawo do odliczenia zapisane.{cast(str, wynik)}")
         elif id_polecenia == _POL_KOREKTA_NABYCIA:
             w = cast(WynikNabycia, wynik)
@@ -642,6 +670,7 @@ class EkranVatUe(QWidget):
             self._odliczenie_nabycia.odliczenie.currentData(),
             proporcja_szacunkowa=self._odliczenie_nabycia.tekst_proporcji(),
             srodek_trwaly=self._odliczenie_nabycia.srodek.currentData(),
+            data_zaplaty=self._odliczenie_nabycia.pola["data_zaplaty"].text().strip() or None,
             opis="Prawo do odliczenia nabycia",
         )
 
@@ -739,6 +768,9 @@ class EkranVatUe(QWidget):
         self._oczekujace_id = None
         self._tabela.setRowCount(0)
         self._wynik.setPlainText("")
+        # Data zapłaty należy do jednego podmiotu: po zmianie firmy nie może trafić do jego zapisu.
+        for formularz in (self._wnt, self._import, self._odliczenie_nabycia):
+            formularz.pola["data_zaplaty"].clear()
 
     def _potwierdz(self, pytanie: str, id_zapisu: object) -> None:
         odpowiedz = QMessageBox.question(

@@ -14455,6 +14455,7 @@ def zapisz_wnt_ue(
     kontekst: Kontekst,
     proporcja_szacunkowa: str | None = None,
     potwierdzono_korekte_jpk: bool = False,
+    data_zaplaty: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43 wg prawa do odliczenia) i VAT-UE grupa 2."""
     return uslugi_towary_ue.zapisz_wnt(
@@ -14475,6 +14476,7 @@ def zapisz_wnt_ue(
         proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+        data_zaplaty=data_zaplaty,
     )
 
 
@@ -14492,6 +14494,7 @@ def zapisz_import_ue(
     kontekst: Kontekst,
     proporcja_szacunkowa: str | None = None,
     potwierdzono_korekte_jpk: bool = False,
+    data_zaplaty: str | None = None,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43 wg prawa do odliczenia)."""
     return uslugi_towary_ue.zapisz_import(
@@ -14506,6 +14509,7 @@ def zapisz_import_ue(
         proporcja_szacunkowa=proporcja_szacunkowa,
         srodek_trwaly=srodek_trwaly,
         potwierdzono_korekte_jpk=potwierdzono_korekte_jpk,
+        data_zaplaty=data_zaplaty,
     )
 
 
@@ -14518,6 +14522,7 @@ def ustaw_odliczenie_nabycia_ue(
     srodek_trwaly: str | None,
     kontekst: Kontekst,
     proporcja_szacunkowa: str | None = None,
+    data_zaplaty: str | None = None,
 ) -> str:
     """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
     Zwraca zdanie o złożonym JPK, który zmiana obejmuje, albo pusty tekst."""
@@ -14528,6 +14533,7 @@ def ustaw_odliczenie_nabycia_ue(
         odliczenie=odliczenie,
         srodek_trwaly=srodek_trwaly,
         proporcja_szacunkowa=proporcja_szacunkowa,
+        data_zaplaty=data_zaplaty,
     )
 
 
