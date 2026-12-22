@@ -215,6 +215,8 @@ def _plan_z_danych(
         "usluga_budowlana": dane.usluga_budowlana,
         "usluga_art19a_5pkt4": dane.usluga_art19a_5pkt4,
         "usluga_okresowa": dane.usluga_okresowa,
+        # Potwierdzenie wywozu idzie ze źródła: 0 EX do nabywcy z UE bez niego plan wystawiłby odmową.
+        "potwierdzenie_wywozu": dane.potwierdzenie_wywozu,
         # Waluta, kod kraju i rodzaj identyfikatora przechodzą ze źródła
         # jak reszta nagłówka: formularz przy zatwierdzeniu wymaga ich
         # jawnie (`_przygotuj_dane_z_formularza` odmawia bez nich), a

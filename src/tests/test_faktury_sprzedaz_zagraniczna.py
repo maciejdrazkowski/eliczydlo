@@ -94,6 +94,7 @@ def _faktura(
     data: date = date(2026, 8, 25),
     data_sprzedazy: date | None = None,
     nabywca_rozlicza: bool = False,
+    potwierdzenie_wywozu: bool = False,
 ) -> DaneFaktury:
     # Przy np I wskazanie, kto rozlicza podatek, jest obowiązkowe; test podaje je jawnie.
     np_i = any(p.stawka_vat == "np I" for p in pozycje)
@@ -110,6 +111,7 @@ def _faktura(
         kurs=kurs,
         kurs_pit=kurs_pit,
         nabywca_rozlicza_podatek=nabywca_rozlicza if np_i else None,
+        potwierdzenie_wywozu=potwierdzenie_wywozu,
     )
 
 
@@ -583,7 +585,7 @@ def test_eksport_do_nabywcy_z_ue_bez_potwierdzenia_wywozu_to_odmowa():
 
 def test_eksport_do_nabywcy_z_ue_z_potwierdzeniem_wywozu_przechodzi():
     """Z flagą ta sama faktura przechodzi: podstawa 0 EX to 1000,00 EUR (1 x 1000,00), VAT 0,00."""
-    dane = replace(_faktura(pozycje=(_poz("0 EX", "1000.00"),), nabywca=_NABYWCA_UE), potwierdzenie_wywozu=True)
+    dane = _faktura(pozycje=(_poz("0 EX", "1000.00"),), nabywca=_NABYWCA_UE, potwierdzenie_wywozu=True)
 
     assert dane.potwierdzenie_wywozu is True
     assert dane.sumy_per_stawka()["0 EX"] == (Decimal("1000.00"), Decimal("0.00"))
@@ -592,4 +594,4 @@ def test_eksport_do_nabywcy_z_ue_z_potwierdzeniem_wywozu_przechodzi():
 def test_potwierdzenie_wywozu_bez_stawki_0_ex_to_odmowa():
     """Flaga wywozu bez stawki 0 EX nie ma czego potwierdzać, więc zostaje odrzucona zamiast cicho ignorowana."""
     with pytest.raises(ValueError, match="tylko stawki 0 EX"):
-        replace(_faktura(pozycje=(_poz("0 WDT", "1000.00"),)), potwierdzenie_wywozu=True)
+        _faktura(pozycje=(_poz("0 WDT", "1000.00"),), potwierdzenie_wywozu=True)

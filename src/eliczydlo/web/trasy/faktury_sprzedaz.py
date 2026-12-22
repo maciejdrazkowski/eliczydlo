@@ -1058,6 +1058,7 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "usluga_budowlana": "nie",
         "usluga_art19a_5pkt4": "nie",
         "usluga_okresowa": "nie",
+        "potwierdzenie_wywozu": "nie",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
         "waluta": "PLN",
@@ -1103,6 +1104,7 @@ def kreator_formularz(request: Request) -> Response:
             pola["usluga_budowlana"] = "tak" if szkic.usluga_budowlana else "nie"
             pola["usluga_art19a_5pkt4"] = "tak" if szkic.usluga_art19a_5pkt4 else "nie"
             pola["usluga_okresowa"] = "tak" if szkic.usluga_okresowa else "nie"
+            pola["potwierdzenie_wywozu"] = "tak" if szkic.potwierdzenie_wywozu else "nie"
             pola["faktura_do_paragonu"] = "tak" if szkic.faktura_do_paragonu else ""
             if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
                 pola["vat_ue_posrednik"] = "tak" if szkic.vat_ue_posrednik else "nie"

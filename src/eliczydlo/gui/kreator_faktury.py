@@ -868,6 +868,8 @@ class KreatorFakturyDialog(QDialog):
         self._checkbox_usluga_budowlana.setChecked(szkic.usluga_budowlana)
         self._checkbox_art19a_5pkt4.setChecked(szkic.usluga_art19a_5pkt4)
         self._checkbox_okresowa.setChecked(szkic.usluga_okresowa)
+        # Zawsze z szkicu: bez tego wczytanie szkicu zostawia potwierdzenie z poprzedniej faktury.
+        self._checkbox_potwierdzenie_wywozu.setChecked(szkic.potwierdzenie_wywozu)
         self._checkbox_fp.setChecked(szkic.faktura_do_paragonu)
         self._pole_miejsce.setText(szkic.miejsce_wystawienia or "")
         if szkic.termin_platnosci:
