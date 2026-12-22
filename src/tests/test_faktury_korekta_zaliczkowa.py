@@ -207,6 +207,7 @@ def test_przygotuj_korekte_zaliczki_daje_kor_zal_z_roznica_i_przechodzi_xsd():
         typ_korekty=2,
         data_wystawienia=_DATA_KOR,
         termin_platnosci=None,
+        okres_obowiazku="2026-03",
     )
     dane = zbuduj("FK/2026/1")
     assert dane.korekta.rodzaj_korygowanej == "ZAL"
@@ -230,6 +231,7 @@ def test_przygotuj_korekte_zaliczki_odmawia_braku_zmiany_i_obnizenia_z_typem_1()
             typ_korekty=typ,
             data_wystawienia=_DATA_KOR,
             termin_platnosci=None,
+            okres_obowiazku="2026-03",
         )
 
     with pytest.raises(FakturyError, match="nie ma czego"):
@@ -253,6 +255,7 @@ def test_zwrot_calej_zaliczki_do_zera_jest_korekta_a_nie_odmowa():
         typ_korekty=2,
         data_wystawienia=_DATA_KOR,
         termin_platnosci=None,
+        okres_obowiazku="2026-03",
     )("FK/2026/3")
     assert dane.zaliczka.kwota_zaplaty == Decimal("0.00")
     assert dane.netto == Decimal("-10000.00")
@@ -278,6 +281,7 @@ def _podwyzka_zal(przyczyna_od_wystawienia, data_przyczyny=None):
         typ_korekty=2,
         data_wystawienia=_DATA_KOR,
         termin_platnosci=None,
+        okres_obowiazku="2026-03",
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         data_przyczyny=data_przyczyny,
     )
@@ -353,6 +357,7 @@ def test_podwyzka_FV_porownuje_z_obowiazkiem_sprzedazy_a_nie_z_wystawieniem():
             typ_korekty=2,
             data_wystawienia=date(2026, 4, 10),
             termin_platnosci=None,
+            okres_obowiazku="2026-03",
         )
     assert blad.value.kod == "faktury.korekta_niedozwolona"
 
@@ -368,6 +373,7 @@ def test_podwyzka_FV_przyczyna_w_miesiacu_korekty_idzie_korekta_typ_2():
         typ_korekty=2,
         data_wystawienia=date(2026, 4, 10),
         termin_platnosci=None,
+        okres_obowiazku="2026-03",
         przyczyna_od_wystawienia=False,
         data_przyczyny=date(2026, 4, 5),
     )
@@ -398,6 +404,7 @@ def test_cena_po_korekcie_ma_najkrotszy_zapis_zwykly(ilosc, cena_przed, netto_po
         typ_korekty=2,
         data_wystawienia=_DATA_KOR,
         termin_platnosci=None,
+        okres_obowiazku="2026-03",
     )
     dane = zbuduj("FK/2026/8")
     assert str(dane.pozycje[1].cena_netto) == cena_oczekiwana
@@ -413,6 +420,7 @@ def test_przygotuj_korekte_roz_daje_kor_roz_z_roznica_pozycji():
         typ_korekty=2,
         data_wystawienia=_DATA_KOR,
         termin_platnosci=None,
+        okres_obowiazku="2026-04",
     )
     dane = zbuduj("FK/2026/2")
     assert dane.korekta.rodzaj_korygowanej == "ROZ"
@@ -431,6 +439,7 @@ def test_przygotuj_korekte_zaliczki_odmawia_faktury_nie_zaliczkowej():
             typ_korekty=2,
             data_wystawienia=_DATA_KOR,
             termin_platnosci=None,
+            okres_obowiazku="2026-04",
         )
 
 
@@ -498,3 +507,78 @@ def test_odtworzenie_korekty_roz_wymaga_zaliczek_z_bazy_i_zachowuje_bajty():
     )
     assert odtworzona.korekta == dane.korekta
     sprawdz_odtworzenie(odtworzona, xml)
+
+
+def test_podwyzka_fv_obowiazek_z_rejestru_a_nie_z_p_6():
+    """F2, najem: FV wystawiona 25.03.2027, P_6 30.04.2027. Rejestr VAT ujął ją w marcu (wystawienie było przed
+    dostawą), więc korekta 08.04.2027 podwyższająca w innym miesiącu niż ten okres musi wskazać przyczynę.
+    Porównanie z P_6 (kwiecień = kwiecień) przepuściłoby ją bez pytania."""
+    fv = _fv_zamowienie(data_wystawienia=date(2027, 3, 25), data_sprzedazy=date(2027, 4, 30))
+    with pytest.raises(FakturyError, match="nie zgaduje") as blad:
+        faktury_korekta.przygotuj_korekte(
+            fv,
+            nr_ksef_korygowanej=_KSEF_ZAL,
+            nowe_netto={1: Decimal("1100.00")},
+            przyczyna="Zmiana ceny",
+            typ_korekty=2,
+            data_wystawienia=date(2027, 4, 8),
+            termin_platnosci=date(2027, 4, 10),
+            okres_obowiazku="2027-03",
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+
+
+def test_podwyzka_fv_gdy_rejestr_ujal_w_miesiacu_korekty_nie_pyta_o_przyczyne():
+    """Ta sama FV, ale rejestr ujął ją w kwietniu (miesiąc korekty): okres obowiązku równa się miesiącowi korekty,
+    więc program nie pyta o przyczynę i korekta TypKorekty=2 przechodzi."""
+    fv = _fv_zamowienie(data_wystawienia=date(2027, 3, 25), data_sprzedazy=date(2027, 4, 30))
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        fv,
+        nr_ksef_korygowanej=_KSEF_ZAL,
+        nowe_netto={1: Decimal("1100.00")},
+        przyczyna="Zmiana ceny",
+        typ_korekty=2,
+        data_wystawienia=date(2027, 4, 8),
+        termin_platnosci=date(2027, 4, 10),
+        okres_obowiazku="2027-04",
+    )
+    assert zbuduj("FK/2027/1").korekta.typ == 2
+
+
+def test_podwyzka_bez_wiersza_rejestru_odmawia_przed_numerem():
+    """Faktura korygowana bez wiersza rejestru VAT nie ma znanego okresu obowiązku. Podwyżka TypKorekty=2 od niego
+    zależy, więc program odmawia zamiast zgadywać z P_6."""
+    fv = _fv_zamowienie(data_wystawienia=date(2027, 3, 25), data_sprzedazy=date(2027, 4, 30))
+    with pytest.raises(FakturyError, match="nie ma wiersza rejestru VAT") as blad:
+        faktury_korekta.przygotuj_korekte(
+            fv,
+            nr_ksef_korygowanej=_KSEF_ZAL,
+            nowe_netto={1: Decimal("1100.00")},
+            przyczyna="Zmiana ceny",
+            typ_korekty=2,
+            data_wystawienia=date(2027, 4, 8),
+            termin_platnosci=date(2027, 4, 10),
+            okres_obowiazku=None,
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+
+
+def test_podwyzka_zal_przyczyna_w_innym_miesiacu_niz_obowiazek_i_korekta_wskazuje_jpk():
+    """F7: ZAL 10.03.2026 (obowiązek marzec), korekta podwyższająca 04.05.2026, przyczyna powstała 15.04.2026.
+    Kwiecień to miesiąc inny niż obowiązek i inny niż korekta, więc program nie wybiera okresu za użytkownika.
+    Komunikat wskazuje korektę JPK_V7 za kwiecień, bo to ta droga poza programem, a nie TypKorekty=1."""
+    korygowana = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL))
+    with pytest.raises(FakturyError, match="korekta JPK_V7 za 2026-04") as blad:
+        faktury_korekta.przygotuj_korekte_zaliczki(
+            korygowana,
+            nr_ksef_korygowanej=_KSEF_ZAL,
+            nowa_kwota_zaplaty=Decimal("2460.00"),
+            przyczyna="Zwiększenie zaliczki",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 5, 4),
+            termin_platnosci=None,
+            okres_obowiazku="2026-03",
+            przyczyna_od_wystawienia=False,
+            data_przyczyny=date(2026, 4, 15),
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"

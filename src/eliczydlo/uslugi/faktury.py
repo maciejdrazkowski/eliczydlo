@@ -1512,6 +1512,14 @@ class _PlanKorekty:
     ryczalt: bool
 
 
+def _okres_rejestru_sprzedazy(conn: sqlite3.Connection, faktura_id: int) -> str | None:
+    """Okres JPK, w którym rejestr VAT ujął sprzedaż faktury, albo `None`, gdy wiersza nie ma."""
+    wiersz = conn.execute(
+        "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura_id,)
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
+
+
 def _czy_korekta(conn: sqlite3.Connection, faktura_id: int) -> bool:
     wiersz = conn.execute(
         "SELECT seria FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -1789,6 +1797,9 @@ def _przygotuj_korekte(
     # Treść korekty (pozycje „przed” i „po”, typ, przyczyna, daty) sprawdza i
     # buduje `faktury.korekta` — reguła 19: dane faktury konstruuje
     # wyłącznie `faktury/**`.
+    # Miesiąc obowiązku korygowanej to okres, który rejestr VAT ujął dla jej sprzedaży. Nie zgaduje się go z P_6:
+    # faktura wystawiona przed dostawą ma obowiązek z wystawienia (`rejestr_vat.model`).
+    okres_obowiazku = _okres_rejestru_sprzedazy(conn, f["id"])
     if f["seria"] == "ZAL":
         assert nowa_kwota_zaplaty is not None
         zbuduj_dane = faktury_korekta.przygotuj_korekte_zaliczki(
@@ -1799,6 +1810,7 @@ def _przygotuj_korekte(
             typ_korekty=typ_korekty,
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
+            okres_obowiazku=okres_obowiazku,
             przyczyna_od_wystawienia=przyczyna_od_wystawienia,
             data_przyczyny=data_przyczyny,
         )
@@ -1812,6 +1824,7 @@ def _przygotuj_korekte(
             typ_korekty=typ_korekty,
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
+            okres_obowiazku=okres_obowiazku,
             przyczyna_od_wystawienia=przyczyna_od_wystawienia,
             data_przyczyny=data_przyczyny,
         )

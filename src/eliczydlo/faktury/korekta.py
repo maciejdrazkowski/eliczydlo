@@ -154,20 +154,27 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
     podwyzka: bool,
     przyczyna_od_wystawienia: bool | None,
     data_przyczyny: date | None,
+    okres_obowiazku: str | None,
 ) -> None:
     """Podwyższenie wartości w miesiącu innym niż obowiązek podatkowy faktury (TypKorekty=2) wymaga wskazania,
-    kiedy powstała przyczyna. Obowiązek to data sprzedaży (P_6); przy zaliczce to data otrzymania zapłaty.
+    kiedy powstała przyczyna. Obowiązek to okres, który rejestr VAT ujął dla korygowanej (`rejestr_vat_sprzedaz.okres`,
+    `None`, gdy wiersza nie ma). Nie jest to sam P_6: faktura wystawiona przed dostawą ma obowiązek z wystawienia.
     Przyczyna istniejąca od wystawienia należy do okresu obowiązku faktury pierwotnej (art. 29a ust. 17 ustawy
     o VAT), więc odmowa wskazuje TypKorekty=1. Przyczyna powstała później należy do okresu, w którym powstała:
     program nie zgaduje tego okresu, pyta o datę i odmawia, gdy to miesiąc inny niż korekty (reguła 5)."""
     if typ != 2 or not podwyzka:
         return
-    obowiazek = korygowana.data_sprzedazy
-    if (data_korekty.year, data_korekty.month) == (obowiazek.year, obowiazek.month):
+    if okres_obowiazku is None:
+        raise FakturyError(
+            "Faktura korygowana nie ma wiersza rejestru VAT, więc program nie zna okresu obowiązku podatkowego, "
+            "a podwyższenie TypKorekty=2 od niego zależy. Zasil rejestr VAT faktury korygowanej i powtórz korektę. "
+            "Nic nie zostało wysłane.",
+            kod="faktury.korekta_niedozwolona")
+    if f"{data_korekty:%Y-%m}" == okres_obowiazku:
         return
     if przyczyna_od_wystawienia is None:
         raise FakturyError(
-            f"Korekta podwyższa wartość w innym miesiącu niż obowiązek podatkowy faktury ({obowiazek:%Y-%m}). "
+            f"Korekta podwyższa wartość w innym miesiącu niż obowiązek podatkowy faktury ({okres_obowiazku}). "
             "Program nie zgaduje, kiedy powstała przyczyna: podaj, czy istniała już przy wystawieniu faktury, a jeśli "
             "nie, datę, w której powstała.",
             kod="faktury.korekta_niedozwolona")
@@ -187,7 +194,7 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
             f"({korygowana.data_wystawienia.isoformat()}) a wystawieniem korekty ({data_korekty.isoformat()}).",
             kod="faktury.korekta_niedozwolona")
     if (data_przyczyny.year, data_przyczyny.month) != (data_korekty.year, data_korekty.month):
-        if (data_przyczyny.year, data_przyczyny.month) == (obowiazek.year, obowiazek.month):
+        if f"{data_przyczyny:%Y-%m}" == okres_obowiazku:
             co = "przyczyna powstała w miesiącu obowiązku faktury, więc wystaw korektę z TypKorekty=1."
         else:
             co = (f"rozlicz podwyżkę w deklaracji za {data_przyczyny:%Y-%m} poza programem "
@@ -219,6 +226,7 @@ def przygotuj_korekte_zaliczki(
     typ_korekty: int,
     data_wystawienia: date,
     termin_platnosci: date | None,
+    okres_obowiazku: str | None,
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: date | None = None,
 ) -> Callable[[str], DaneFaktury]:
@@ -258,6 +266,7 @@ def przygotuj_korekte_zaliczki(
         podwyzka=nowa_kwota_zaplaty > przed.kwota_zaplaty,
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         data_przyczyny=data_przyczyny,
+        okres_obowiazku=okres_obowiazku,
     )
     zaliczka_po = replace(przed, kwota_zaplaty=nowa_kwota_zaplaty)
     korekta = _dane_korekty(
@@ -311,6 +320,7 @@ def przygotuj_korekte(
     typ_korekty: int,
     data_wystawienia: date,
     termin_platnosci: date | None,
+    okres_obowiazku: str | None,
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: date | None = None,
 ) -> Callable[[str], DaneFaktury]:
@@ -349,6 +359,7 @@ def przygotuj_korekte(
         podwyzka=any(nowe_netto[lp] > korygowana.pozycje[lp - 1].wartosc_netto for lp in nowe_netto),
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         data_przyczyny=data_przyczyny,
+        okres_obowiazku=okres_obowiazku,
     )
     korekta = _dane_korekty(
         korygowana,

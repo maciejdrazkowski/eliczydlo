@@ -346,6 +346,7 @@ def test_korekta_faktury_sme_niesie_p_19c_z_numerem_ex_i_panstwem():
         typ_korekty=2,
         data_wystawienia=date(2027, 3, 19),
         termin_platnosci=date(2027, 3, 23),
+        okres_obowiazku="2027-03",
     )
 
     korekta = zbuduj("FK/2027/1")
@@ -498,7 +499,7 @@ def test_korekta_pozycji_2_zmienia_tylko_pozycje_2_stawki_8_procent():
     )
     zbuduj = faktury_korekta.przygotuj_korekte(
         korygowana, nr_ksef_korygowanej=_KSEF_FV2, nowe_netto={2: Decimal("400.00")}, przyczyna=_PRZYCZYNA,
-        typ_korekty=2, data_wystawienia=date(2026, 10, 19), termin_platnosci=None,
+        typ_korekty=2, data_wystawienia=date(2026, 10, 19), termin_platnosci=None, okres_obowiazku="2026-10",
     )
     korekta = zbuduj("FK/2026/1")
     assert len(korekta.pozycje) == 2  # jedna zmieniona pozycja = wiersz przed i wiersz po
@@ -1215,6 +1216,7 @@ def test_cena_korekty_zaokraglona_do_8_miejsc_przechodzi_gdy_netto_zgadza_sie_do
         typ_korekty=2,
         data_wystawienia=date(2026, 10, 19),
         termin_platnosci=None,
+        okres_obowiazku="2026-10",
     )
     nowa = zbuduj("FK/2026/1").pozycje[1]
     assert nowa.cena_netto == Decimal("66.66666667")
