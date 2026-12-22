@@ -283,3 +283,12 @@ def test_odczyt_po_zapisie_pokazuje_rok_pytanie_i_nowa_odpowiedz(
         panel._zapisz_odpowiedz()
     qtbot.waitUntil(lambda: "Odpowiedzi CIT-8 za 2026:" in panel._odczyt.toPlainText(), timeout=10000)
     assert f"{etykieta}: nie" in panel._odczyt.toPlainText()
+
+
+def test_komunikat_odmowy_zawija_sie_i_daje_sie_zaznaczyc(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Pierwszy eksport bez odpowiedzi ma komunikat z listą 15 pól: 300 znaków w jednej linii rozpycha okno.
+    from PySide6.QtCore import Qt
+
+    _cfg, _watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    assert panel._komunikat.wordWrap() is True
+    assert panel._komunikat.textInteractionFlags() & Qt.TextInteractionFlag.TextSelectableByMouse

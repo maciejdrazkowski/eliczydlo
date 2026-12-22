@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from datetime import date
 from typing import TYPE_CHECKING
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -117,6 +118,9 @@ class PanelCit8(QGroupBox):
         self._tabela_strat.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
 
         self._komunikat = QLabel(_ZDANIE_PUSTE)
+        # Odmowa usługi ma kilkaset znaków: bez zawijania QLabel rozpycha okno, a tekst może się uciąć.
+        self._komunikat.setWordWrap(True)
+        self._komunikat.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         self._odczyt = QPlainTextEdit()
         self._odczyt.setReadOnly(True)
         self._wydruk = QPlainTextEdit()
