@@ -9,6 +9,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- KPiR, korekta z błędu rachunkowego przy zamkniętym miesiącu kosztu pierwotnego (migracja 0473): zmiana kosztu nie jest już tylko w opisie wpisu. Zapisuje się w `poprawa_kosztu_zakupu` i wchodzi do kosztów tego miesiąca w zaliczkach narastająco oraz do dochodu roku pierwotnego, dokładnie raz (PIT-36, PIT-36L, sumy zamknięcia roku, składka roczna, spółka cywilna). Zamkniętego miesiąca wpisy zostają bez zmian. Gdy zeznanie za rok pierwotny jest złożone, wynik mówi, że potrzebna jest korekta zeznania.
+- KPiR, korekta zakupu z limitem samochodu (art. 23 ust. 1 pkt 46, 46a, 47 ustawy o PIT) stosuje ten sam ułamek co faktura pierwotna, także do kwoty ujemnej. Rodzaj limitu bierze się z wpisu faktury pierwotnej (zapisywanego od migracji 0473); gdy go nie ma, program odmawia zamiast księgować pełny koszt. Zakup bez limitu ma rodzaj `bez_limitu` (CLI `--samochod bez_limitu`, okno i strona: „zakup, którego limit nie dotyczy”).
+- KPiR, zakup z podstawą pojazd_86a (art. 86a ustawy o VAT) bez wyboru rodzaju samochodu odmawia kodem `kpir.pojazd_86a_bez_rodzaju_samochodu`, zamiast księgować koszt bez limitu.
+- KPiR, faktury zakupu z flagą środka trwałego bez wiersza rejestru VAT sprzed migracji 0435 dostają flagę z dziennika księgowania (migracja 0474), więc skrzynka i przyjęcie środka je znajdują.
+- KPiR, opis korekty z błędu rachunkowego jest krótszy, a reprezentacja z VAT nieodliczonym nie podaje VAT jako kosztu, bo koszt wynosi zero.
 - Wspólnicy spółki cywilnej: odmowa cofnięcia zaliczek wraca do ekranu, zamiast zostawiać go zablokowanego. Odświeżenie listy zostawia wybranego wspólnika, a gdy wybrany zniknie, czyści składki i datę „Do”.
 - Krok 7 w księgach KPiR: furtka „Zamknij mimo ostrzeżeń…” (okno i strona) pokazuje to samo ostrzeżenie o nieodwracalności co zwykłe zamknięcie. Wcześniej nazywała się „Domknij”, jak odwracalne domknięcie spółki.
 - Sprawozdanie: zmiana okresu albo podmiotu czyści kurs EUR. Zmiana okresu czyści też tabele i wynik poprzedniego okresu, także gdy nowy okres odmówi.

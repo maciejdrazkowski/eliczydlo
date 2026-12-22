@@ -66,9 +66,10 @@ nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna
   (`kpir.korekta_bledu_pierwotna_nie_ksiegowana`), gdy XML nie wskazuje faktury
   (`kpir.korekta_bledu_bez_faktury_pierwotnej`) albo gdy korekta obejmuje faktury z różnych miesięcy
   (`kpir.korekta_bledu_rozne_miesiace`). Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
-  Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: odmowa kodem
-  `kpir.korekta_bledu_pierwotny_zamkniety` wskazuje miesiąc otrzymania, w którym korekta wchodzi z kosztem zero,
-  a zmiana kosztu wraca w opisie wpisu jako krótki ogon (miesiąc i kwota do poprawy w PIT) i w wyniku jako pełne zdanie. Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą, odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
+  Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: korekta wchodzi w miesiąc otrzymania z kosztem zero, a zmiana kosztu trafia do tabeli `poprawa_kosztu_zakupu` (migracja 0473),
+  przypisanej do miesiąca pierwotnego. Ta kwota wchodzi do kosztów miesiąca pierwotnego w zaliczkach narastająco i do dochodu
+  roku pierwotnego, dokładnie raz. Inny podany miesiąc to odmowa kodem `kpir.korekta_bledu_pierwotny_zamkniety`, która wskazuje
+  miesiąc otrzymania, w którym korekta wchodzi z kosztem zero. Opis wpisu dostaje krótki ogon (miesiąc i kwota do poprawy w PIT), a wynik pełne zdanie; przy złożonym zeznaniu za rok pierwotny mówi, że potrzebna jest korekta zeznania. Korekta zakupu z limitem samochodu (pkt 46, 46a, 47) bierze rodzaj limitu z wpisu faktury pierwotnej (`kpir_wpis.samochod_rodzaj`) i stosuje ten sam ułamek na jej miesiąc; wpis bez zapisanego rodzaju to odmowa `kpir.samochod_pierwotnej_nie_zapisany`. Podstawa pojazd_86a bez rodzaju samochodu to odmowa `kpir.pojazd_86a_bez_rodzaju_samochodu`, a `bez_limitu` to zakup, którego limit nie dotyczy. Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą, odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
   nie daje przychodu z art. 22 ust. 7d. Gdy zamknięte są oba miesiące, odmowa kodem `kpir.korekta_bledu_oba_zamkniete` mówi, że korekty nie da się zapisać, i nie wskazuje żadnego zamkniętego miesiąca.
 
 Zmniejszenie kosztu z art. 22 ust. 7c (przyczyna `pozostale`) nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
