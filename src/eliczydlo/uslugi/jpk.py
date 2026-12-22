@@ -571,9 +571,13 @@ def _skrot_pliku(xml_bytes: bytes) -> str:
 def _wymagaj_nowego_pliku(
     conn: sqlite3.Connection, okres: str, srodowisko: str, *, wysylka: str, skrot: str, rodzaj: str
 ) -> None:
-    """Plik o tym skrócie, który bramka już przyjęła na tym środowisku (`wyslane` albo `przetworzone`), nie
+    """Plik o tym skrócie, który bramka produkcyjna już przyjęła (`wyslane` albo `przetworzone`), nie
     idzie drugi raz: druga wysyłka tego samego pliku to druga deklaracja za ten sam okres w urzędzie (C098#8).
-    Odmowa stoi PRZED wierszem próby, więc nic nie wychodzi i nie zostaje ślad blokujący."""
+    Bramka testowa nie składa deklaracji (`UWAGA_SRODOWISKO_TEST`, widok `zlozenie` bierze tylko `prod`), więc
+    tam ponowna wysyłka tego samego pliku nie jest odmawiana. Odmowa stoi PRZED wierszem próby, więc nic nie
+    wychodzi i nie zostaje ślad blokujący."""
+    if srodowisko != "prod":
+        return
     wiersz = conn.execute(
         f"SELECT id FROM {wysylka} WHERE okres = ? AND srodowisko = ? AND skrot_pliku = ? "
         "AND status IN ('wyslane', 'przetworzone') LIMIT 1",
