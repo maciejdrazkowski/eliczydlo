@@ -488,3 +488,88 @@ def test_odpis_i_naleznosc_kapitalu_maja_wlasne_pozycje(tmp_path: Path) -> None:
     assert spr.suma_pasywow == Decimal("6000.00")
     spr.sprawdz()
     conn.close()
+
+
+def _wlasne_konto_o_numerze_wzorcowym(conn, numer: str, nazwa: str) -> None:
+    """Konto założone przez jednostkę pod numerem, który plan wzorcowy ma dla innego znaczenia. Migracja
+    (np. 0355) nie zastępuje istniejącego konta, więc ma ono własną nazwę. Symulacja: zmiana nazwy wiersza."""
+    conn.execute("UPDATE konto SET nazwa = ? WHERE numer = ?", (nazwa, numer))
+    conn.commit()
+
+
+def test_konto_wlasne_o_zajetym_numerze_bez_wskazania_odmawia(tmp_path: Path) -> None:
+    """Konto 246 „Pożyczki dla pracowników” z pożyczką 1 000 zł. Plik mapuje numer 246 na należne wpłaty na
+    kapitał (C aktywów). Bez wskazania program nie przejmuje konta po cichu: odmawia i podaje, jak je wskazać.
+    Bez poprawki pożyczka 1 000 zł weszłaby do C i sprawozdanie zgodziłoby się z błędną pozycją."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, "246", "Pożyczki dla pracowników")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Pożyczka pracownikowi", [
+        ("246", "Wn", "1000.00"), ("800", "Ma", "1000.00"),
+    ])
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    assert blad.value.kod == "ksiegi.numer_zajety"
+    assert "ksiegi konto sprawozdanie --numer 246 --jak <konto wzorcowe tej pozycji>" in str(blad.value)
+    assert "--jak 246" in str(blad.value)
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    "jak, pozycja, pozostala",
+    [("245", "B.II", "C"), ("246", "C", "B.II")],
+)
+def test_konto_wlasne_z_zajetym_numerem_idzie_tylko_na_wskazana_pozycje(
+    tmp_path: Path, jak: str, pozycja: str, pozostala: str
+) -> None:
+    """Konto 246 „Pożyczki dla pracowników” wskazane `jak 245` idzie do B.II (należności, Wn), a `jak 246` zostaje
+    w C, bo jednostka wskazuje, że to jej należna wpłata. Ręcznie: 130 Wn 5 000 (B.III); 246 Wn 1 000 i 800 Ma 1 000.
+    Aktywa = 5 000 + 1 000 = 6 000 = pasywa A.I 6 000. Numer 246 nie wchodzi do pozycji z pliku drugi raz.
+    Bez poprawki `przypisz_konto` odmawia, bo numer jest w pliku."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, "246", "Pożyczki dla pracowników")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Pożyczka pracownikowi", [
+        ("246", "Wn", "1000.00"), ("800", "Ma", "1000.00"),
+    ])
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="246", jak=jak)
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    aktywa = {w.pozycja: w.kwota for w in spr.aktywa}
+    assert aktywa[pozycja] == Decimal("1000.00")
+    assert aktywa.get(pozostala, Decimal("0")) == Decimal("0")
+    assert aktywa["B.III"] == Decimal("5000.00")
+    assert spr.suma_aktywow == Decimal("6000.00")
+    assert spr.suma_pasywow == Decimal("6000.00")
+    spr.sprawdz()
+    conn.close()
+
+
+def test_konto_wlasne_821_bez_wskazania_odmawia_a_ze_wskazaniem_jest_w_a_vii(tmp_path: Path) -> None:
+    """Konto 821 „Zaliczka własna” z wypłatą 500 zł. Bez wskazania odmowa. Ze wskazaniem `jak 821` ta sama
+    pozycja co konto wzorcowe: A.VII = −500, bilans 4 500 = 4 500 (A.I 5 000 − 500). Ręcznie: 130 Wn 5 000,
+    800 Ma 5 000, 821 Wn 500 i 130 Ma 500."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, "821", "Zaliczka własna")
+    _dekret(conn, kontekst, date(2026, 3, 5), "Wypłata zaliczki", [
+        ("821", "Wn", "500.00"), ("130", "Ma", "500.00"),
+    ])
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    assert blad.value.kod == "ksiegi.numer_zajety"
+
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="821", jak="821")
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    pasywa = {w.pozycja: w.kwota for w in spr.pasywa}
+    assert pasywa["A.VII"] == Decimal("-500.00")
+    assert pasywa["A.I"] == Decimal("5000.00")
+    assert spr.suma_aktywow == Decimal("4500.00")
+    assert spr.suma_pasywow == Decimal("4500.00")
+    spr.sprawdz()
+    conn.close()
+
+
+def test_wzorcowe_konto_nie_przenosi_sie_na_inna_pozycje(tmp_path: Path) -> None:
+    """Konto 246 z planu wzorcowego (ta sama nazwa) ma już pozycję C. Wskazanie go na B.II odmawia."""
+    conn, _kontekst, _okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=_kontekst, numer="246", jak="245")
+    assert blad.value.kod == "ksiegi.mapowanie_niepoprawne"
+    conn.close()

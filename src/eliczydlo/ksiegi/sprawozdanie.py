@@ -417,11 +417,24 @@ def wczytaj_mapowanie(sciezka: Path = MAPOWANIE_ZAL5) -> tuple[ReguleMapowania, 
     return tuple(reguly)
 
 
+def _nazwy_wzorcowe() -> dict[str, str]:
+    """Numer i nazwa konta z planu wzorcowego. Konto w księgach jest wzorcowe, gdy ma te samą nazwę."""
+    return {w["numer"]: w["nazwa"] for w in plan_kont.wczytaj_seed()}
+
+
+def _jest_wzorcowe(konto: plan_kont.Konto) -> bool:
+    """Konto o numerze z planu wzorcowego i jego nazwie. Numer z pliku mapowania wiąże się tylko z takim kontem;
+    konto własne o tym samym numerze (np. 246 „Pożyczki dla pracowników”) nie idzie tam po numerze."""
+    return _nazwy_wzorcowe().get(konto.numer) == konto.nazwa
+
+
 def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
     """Konto dodane przez jednostkę idzie w sprawozdaniu do tych samych pozycji co konto wzorcowe `jak`.
 
     Wskazuje się konto, a nie pozycję: konto dwustronne ma dwie pozycje, a stronę, znak i wpływ na wynik
-    niesie już mapowanie. Przypisanie dotyczy całej syntetyki, analityka idzie za nią."""
+    niesie już mapowanie. Przypisanie dotyczy całej syntetyki, analityka idzie za nią. Konto własne, którego
+    numer plik mapowania wiąże z innym kontem wzorcowym (np. 246), też dostaje to wskazanie; konto wzorcowe
+    zostaje na swojej pozycji."""
     reguly = wczytaj_mapowanie()
     znane = {konto for r in reguly for konto in r.konta}
     with transakcja(conn):
@@ -439,7 +452,7 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
                 f"Konto {numer} jest pozabilansowe, więc nie wchodzi do bilansu ani do RZiS.",
                 kod="ksiegi.mapowanie_niepoprawne",
             )
-        if numer in znane:
+        if numer in znane and _jest_wzorcowe(konto):
             raise KsiegiError(
                 f"Konto {numer} ma już pozycję w sprawozdaniu, bo należy do planu wzorcowego.",
                 kod="ksiegi.mapowanie_niepoprawne",
@@ -477,12 +490,40 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
 def _z_kontami_jednostki(
     conn: sqlite3.Connection, reguly: tuple[ReguleMapowania, ...]
 ) -> tuple[ReguleMapowania, ...]:
-    """Reguły z pliku poszerzone o konta, którym jednostka wskazała konto wzorcowe."""
-    jak = {k.numer: k.sprawozdanie_jak for k in plan_kont.konta(conn) if k.sprawozdanie_jak is not None}
-    return tuple(
-        replace(r, konta=r.konta + tuple(numer for numer, wzor in jak.items() if wzor in r.konta))
-        for r in reguly
-    )
+    """Reguły z pliku poszerzone o konta jednostki.
+
+    Konto ze wskazaniem `sprawozdanie_jak` idzie do pozycji konta wzorcowego `jak`. Gdy jego numer jest w pliku,
+    wychodzi z pozycji, do której plik wiąże numer, więc kwota nie wchodzi dwa razy. Konto bez wskazania, którego
+    numer plik wiąże z innym kontem wzorcowym, nie jest przejmowane po cichu: program odmawia i podaje, jak je
+    wskazać (`ksiegi konto sprawozdanie`)."""
+    znane = {konto for r in reguly for konto in r.konta}
+    wzorcowe = _nazwy_wzorcowe()
+    odebrane: set[str] = set()
+    dopisywane: dict[str, list[str]] = {}
+    for konto in plan_kont.konta(conn):
+        if konto.sprawozdanie_jak is not None:
+            if konto.numer in znane:
+                odebrane.add(konto.numer)
+            dopisywane.setdefault(konto.sprawozdanie_jak, []).append(konto.numer)
+        elif not konto.analityczne and konto.numer in znane and wzorcowe.get(konto.numer) != konto.nazwa:
+            raise KsiegiError(
+                f"Konto {konto.numer} („{konto.nazwa}”) ma numer, który plan mapuje na "
+                f"„{wzorcowe.get(konto.numer, '?')}” w zał. 5. Program nie przejmuje go po cichu. Wskaż pozycję: "
+                f"`ksiegi konto sprawozdanie --numer {konto.numer} --jak <konto wzorcowe tej pozycji>`. "
+                f"Gdy to konto ma być {wzorcowe.get(konto.numer, '?')}, wpisz `--jak {konto.numer}`.",
+                kod="ksiegi.numer_zajety",
+            )
+    wynik: list[ReguleMapowania] = []
+    for r in reguly:
+        konta = [k for k in r.konta if k not in odebrane]
+        for jak, numery in dopisywane.items():
+            if jak not in r.konta:
+                continue
+            for numer in numery:
+                if numer not in konta:
+                    konta.append(numer)
+        wynik.append(replace(r, konta=tuple(konta)))
+    return tuple(wynik)
 
 
 @dataclass(frozen=True)
