@@ -4212,8 +4212,11 @@ def usun_okres_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection, *, konteks
     return uslugi_podatki.usun_okres_wspolnika(cfg, conn, kontekst=kontekst, okres_id=okres_id)
 
 
-def lista_okresow_wspolnika(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[OkresWspolnika, ...]:
+def lista_okresow_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[OkresWspolnika, ...]:
     """Okno i strona: okresy wspólnika z numerami do wyboru przy poprawce i usunięciu. Czysty odczyt."""
+    del kontekst
     return uslugi_podatki.lista_okresow_wspolnika(cfg, conn)
 
 

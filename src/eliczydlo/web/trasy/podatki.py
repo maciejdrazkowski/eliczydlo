@@ -418,7 +418,9 @@ def _strona(
                 "od": o.obowiazuje_od.isoformat(),
                 "do": o.obowiazuje_do.isoformat() if o.obowiazuje_do is not None else "bez końca",
             }
-            for o in polecenia.lista_okresow_wspolnika(kon.cfg, kon.conn)
+            for o in polecenia.lista_okresow_wspolnika(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("Podatki: okresy wspólnika")
+            )
         ],
         "zdanie_importu_dra": polecenia.ZDANIE_IMPORT_DRA_KEDU,  # 
         "dra_rca": stan_panelu(kon, miesiac),
