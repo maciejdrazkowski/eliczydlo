@@ -555,7 +555,7 @@ def test_zawieszona_jdg_z_tytulem_wspolnika_buduje_dra_ze_skladkami_wspolnika(tm
     assert wynik.kod_tytulu == "054300"
     assert wynik.skladka == Decimal("0.00")
     assert wynik.skladka_wspolnika == Decimal("810.00")
-    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:X/k:p1") == "0543"
+    assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:X/k:p1/k:p1") == "0543"
     assert _pole(wynik.xml, "/k:KEDU/k:ZUSDRA/k:VI/k:p2") == "810.00"
     _sprawdz_xsd(wynik)
 
