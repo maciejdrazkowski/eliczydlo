@@ -41,6 +41,7 @@ zaksięgowanie faktury do KPIR przez warstwę `uslugi`.
 
 from __future__ import annotations
 
+import uuid
 from datetime import date
 from typing import TypedDict
 
@@ -120,6 +121,9 @@ _ODLICZENIA: tuple[tuple[str, str], ...] = (
     ("czesciowe", "częściowe (proporcja)"),
     ("brak", "brak prawa do odliczenia"),
 )
+#: Wartość pierwszej pozycji „— wybierz —” w zaksięgowaniu zakupu. Nie jest ani prawem, ani „z przepisu” (`None`).
+_BEZ_WYBORU_ODLICZENIA = "bez-wyboru"
+
 #: Księgowanie zakupu: pusty wybór to prawo z przepisu według dnia wpływu (`uslugi.kpir`), tak jak CLI i strona.
 _ODLICZENIA_ZAKUPU: tuple[tuple[str | None, str], ...] = (
     (None, "z przepisu (czynny: pełne, zwolniony: brak)"),
@@ -209,6 +213,13 @@ class RaportPullDialog(QDialog):
             etykieta.setWordWrap(True)
             uklad.addWidget(etykieta)
 
+        # Błędy sprawdzania identyfikatorów zbiorczych nie przerywają pobrania, ale bez tego raportu
+        # nikt nie wie, że krok się nie wykonał.
+        for blad in wynik.zbiorcze_bledy:
+            etykieta_zbiorcze = QLabel(f"OSTRZEŻENIE (identyfikatory zbiorcze): {blad}")
+            etykieta_zbiorcze.setWordWrap(True)
+            uklad.addWidget(etykieta_zbiorcze)
+
         if wynik.nowe or wynik.kwarantanna or wynik.konflikty_rejestru:
             lista = QListWidget()
             lista.setObjectName("pull_raport_lista")
@@ -245,13 +256,15 @@ class ZaksiegujZakupDialog(QDialog):
         self._combo_kolumna.setCurrentIndex(3)  # domyślnie '15' — pozostałe wydatki
 
         self._combo_odliczenie = QComboBox()
+        # Start bez wyboru: prawo do odliczenia zmienia księgę, więc bez decyzji Zaksięguj jest zablokowane.
+        # Kliknięcie bez zmian nie może zapisać 100 % VAT, np. przy paliwie z użytkiem mieszanym.
+        self._combo_odliczenie.addItem("— wybierz —", _BEZ_WYBORU_ODLICZENIA)
         for kod_prawa, etykieta in _ODLICZENIA_ZAKUPU:
             self._combo_odliczenie.addItem(etykieta, kod_prawa)
 
         self._pole_proporcja = QLineEdit()
         self._pole_proporcja.setPlaceholderText("np. 0,5 albo 50% — tylko dla odliczenia częściowego")
         self._pole_proporcja.setEnabled(False)
-        self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
 
         self._checkbox_srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
 
@@ -302,6 +315,9 @@ class ZaksiegujZakupDialog(QDialog):
         przycisk_zaksieguj = przyciski.button(QDialogButtonBox.StandardButton.Ok)
         przycisk_zaksieguj.setText("Zaksięguj")
         przycisk_zaksieguj.setProperty("rola", "glowny")
+        self._przycisk_zaksieguj = przycisk_zaksieguj
+        self._combo_odliczenie.currentIndexChanged.connect(self._odliczenie_zmienione)
+        self._odliczenie_zmienione(0)
         przyciski.button(QDialogButtonBox.StandardButton.Cancel).setText("Anuluj")
         przyciski.accepted.connect(self.accept)
         przyciski.rejected.connect(self.reject)
@@ -318,6 +334,7 @@ class ZaksiegujZakupDialog(QDialog):
 
     def _odliczenie_zmienione(self, indeks: int) -> None:
         self._pole_proporcja.setEnabled(self._combo_odliczenie.currentData() == "czesciowe")
+        self._przycisk_zaksieguj.setEnabled(self._combo_odliczenie.currentData() != _BEZ_WYBORU_ODLICZENIA)
 
     def _leasing_zmienione(self, zaznaczone: bool) -> None:
         for pole in (self._pole_leasing_wartosc, self._combo_leasing_kategoria, self._pole_leasing_czesc):
@@ -699,6 +716,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     towar_art17: bool
     stawka_vat: str | None
     oswiadczenie_art17: bool | None
+    potwierdzam_art_28b: bool
 
 
 def _odliczenia_importu(dzis: date) -> tuple[tuple[str, str], ...]:
@@ -1087,7 +1105,9 @@ class ZakupZagranicznyDialog(QDialog):
         # ten sam wzorzec co `KreatorFakturyDialog.__init__`; None
         # (domyślne, produkcyjne) oznacza prawdziwą sieć.
         self._client = client_testowy
-        self._id_kurs_nbp = "faktury_zakupu_kurs_nbp"
+        # Id jedności dialogu: zapytanie zlecone przez wcześniej zamknięty dialog wraca z tym samym
+        # id, więc wspólny id wpisałby jego kurs w pola tego dialogu. Odpowiedź cudza jest odrzucana.
+        self._id_kurs_nbp = f"faktury_zakupu_kurs_nbp:{uuid.uuid4().hex}"
         #: Który kurs wraca z pobrania: "pit" (koszt) albo "vat" (dzień obowiązku).
         self._cel_kursu = "pit"
         #: Powłoka okna — wiązana LENIWIE, przy pierwszym zleceniu
@@ -1135,6 +1155,7 @@ class ZakupZagranicznyDialog(QDialog):
         for wartosc, etykieta in _TAK_NIE_BEZ_WYBORU:
             self._zwolniona.addItem(etykieta, wartosc)
         self._przycisk_nbp = QPushButton("Pobierz z NBP")
+        self._potwierdz_art_28b = QCheckBox("Potwierdzam: usługa ma miejsce świadczenia w Polsce (art. 28b); bez tego program odmówi")
         self._przycisk_nbp.setToolTip(
             "Kurs kosztu PIT: średni NBP z ostatniego dnia roboczego przed datą wystawienia "
             "(art. 11a ust. 2 ustawy o PIT). Podstawia PROPOZYCJĘ do pól kursu i tabeli; "
@@ -1193,7 +1214,8 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
         formularz.addRow("", self._towar_art17)
-        formularz.addRow("Stawka VAT dostawy towaru (art. 17):", self._stawka)
+        formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
+        formularz.addRow("", self._potwierdz_art_28b)
         formularz.addRow("", self._oswiadczenie)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)
@@ -1253,6 +1275,7 @@ class ZakupZagranicznyDialog(QDialog):
             "stawka_vat": self._stawka.currentData(),
             # Brak zaznaczenia to brak oświadczenia, a nie odpowiedź „nie” (reguła 5).
             "oswiadczenie_art17": self._oswiadczenie.isChecked() if self._towar_art17.isChecked() else None,
+            "potwierdzam_art_28b": self._potwierdz_art_28b.isChecked(),
         }
 
     def kolumna_kosztu(self) -> str:

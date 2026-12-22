@@ -277,7 +277,7 @@ def dopasuj(request: Request, token_operacji: str = Form("")) -> Response:
             return {"tekst": f"{tekst} {przejrzenie}".strip()}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_dopasuj", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan)
+    return odpowiedz_wyniku(request, "Dopasowanie wyciągu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/rozstrzygnij")
@@ -331,8 +331,16 @@ def rozstrzygnij(
             )
             return {"tekst": f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"bank_rozstrzygnij:{pozycja}", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan)
+        # Odmowa domeny nic nie zapisuje (usługa jest w jednej transakcji), więc token zostaje otwarty:
+        # poprawione pole wysyła się tym samym tokenem, bo formularz HTMX nie dostaje nowego.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            f"bank_rozstrzygnij:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+        )
+    return odpowiedz_wyniku(request, "Rozstrzygnięcie pozycji", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/domknij-rozrachunki")
@@ -353,7 +361,7 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
             return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_domknij_rozrachunki", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan)
+    return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/mt940")
@@ -379,12 +387,13 @@ async def wgraj_mt940(
                 tresc,
                 kontekst=kon.kontekst(f"strona: import wyciągu MT940 {nazwa}"),
             )
-            return {
-                "tekst": (
-                    f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
-                    f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
-                )
-            }
+            tekst = (
+                f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
+                f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
+            )
+            if wynik.ostrzezenie_eksportu:
+                tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
+            return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_mt940", token_operacji, wykonaj)
         wynik_importu = {
@@ -421,12 +430,13 @@ async def wgraj_csv(
                 kontekst=kon.kontekst(f"strona: import wyciągu CSV {nazwa}"),
                 rachunek_wlasny=rachunek.strip() or None,
             )
-            return {
-                "tekst": (
-                    f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
-                    f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
-                )
-            }
+            tekst = (
+                f"Wyciąg {nazwa}: {wynik.liczba_pozycji} pozycji w pliku, "
+                f"zaimportowane {len(wynik.zaimportowane)}, pominięte duplikaty {wynik.pominiete_duplikaty}."
+            )
+            if wynik.ostrzezenie_eksportu:
+                tekst += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
+            return {"tekst": tekst}
 
         wynik, stan = operacje.jednorazowo(kon.ust, "bank_csv", token_operacji, wykonaj)
         wynik_importu = {
@@ -494,7 +504,7 @@ def zatwierdz_propozycje(
             wykonaj,
             odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan)
+    return odpowiedz_wyniku(request, "Zatwierdzenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/propozycja-odrzuc")
@@ -520,9 +530,13 @@ def odrzuc_propozycje(
             return {"tekst": f"pozycja #{pozycja}: propozycja odrzucona — nie wróci na listę."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"bank_propozycja_odrzuc:{pozycja}", token_operacji, wykonaj
+            kon.ust,
+            f"bank_propozycja_odrzuc:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan)
+    return odpowiedz_wyniku(request, "Odrzucenie propozycji wpisu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/propozycja-cofnij")
@@ -549,9 +563,13 @@ def cofnij_decyzje_propozycji(
             return {"tekst": f"pozycja #{pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"bank_propozycja_cofnij:{pozycja}", token_operacji, wykonaj
+            kon.ust,
+            f"bank_propozycja_cofnij:{pozycja}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan)
+    return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/cofnij-przypisanie")
@@ -607,9 +625,13 @@ def rozstrzygnij_salde(
             return {"tekst": f"wyciąg #{wyciag}: rozjazd rozstrzygnięty — pozycje nie zostały przepięte."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"bank_salda_rozstrzygnij:{wyciag}", token_operacji, wykonaj
+            kon.ust,
+            f"bank_salda_rozstrzygnij:{wyciag}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan)
+    return odpowiedz_wyniku(request, "Rozstrzygnięcie rozjazdu sald", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/regula-dodaj")
@@ -635,8 +657,10 @@ def dodaj_regule(
             )
             return {"tekst": f"Reguła #{regula_id} dodana."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "bank_regula_dodaj", token_operacji, wykonaj)
-    return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "bank_regula_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
+    return odpowiedz_wyniku(request, "Dodanie reguły tytułu", wynik, stan, odswiez_widok=True)
 
 
 @router.post("/bank/regula-usun")
@@ -662,6 +686,10 @@ def usun_regule(
             return {"tekst": f"Reguła #{identyfikator} usunięta."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"bank_regula_usun:{identyfikator}", token_operacji, wykonaj
+            kon.ust,
+            f"bank_regula_usun:{identyfikator}",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
         )
-    return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan)
+    return odpowiedz_wyniku(request, "Usunięcie reguły tytułu", wynik, stan, odswiez_widok=True)

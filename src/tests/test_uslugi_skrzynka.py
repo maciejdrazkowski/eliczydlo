@@ -27,6 +27,7 @@ import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -702,15 +703,53 @@ def test_offline24_niedoslana_po_terminie_daje_pozycje_z_data(cfg, conn):
     assert "art. 106nda" in pozycja.zdanie
     assert "ksef dosylka" in pozycja.naprawa
 
-    # Dzień graniczny sam w sobie jeszcze nie jest „po terminie":
-    # dosyłka w dniu terminu jest na czas, pozycja pojawia się dopiero
-    # gdy ten dzień mija.
+    # Dzień graniczny sam w sobie jeszcze nie jest „po terminie": dosyłka w dniu terminu jest na czas.
+    # Faktura wisi w Skrzynce z terminem (pozycja „w terminie”), a „po terminie” pojawia się dopiero po tym dniu.
     wynik_dnia_terminu = skrzynka.skrzynka_pracy(
         cfg, conn, dzisiaj=date(2026, 8, 25)
     )
     assert not any(
         i.startswith("ksef-dosylka-po-terminie:")
         for i in _identyfikatory(wynik_dnia_terminu)
+    )
+    assert sorted(
+        p.termin
+        for p in wynik_dnia_terminu.pozycje
+        if p.identyfikator.startswith("ksef-dosylka-w-terminie:")
+    ) == [date(2026, 8, 25), date(2026, 8, 31)]
+
+
+def test_offline24_przed_terminem_jest_w_skrzynce_z_terminem(cfg, conn):
+    """Faktura offline24 wystawiona w poniedziałek 24.08.2026 ma termin dosyłki we wtorek 25.08.2026
+    (art. 106nda ust. 2 ustawy o VAT). Od dnia wystawienia jest w Skrzynce z tym terminem, a tytuł
+    zmienia się na „po terminie” dopiero po 25.08.2026."""
+    faktura = _dodaj_fakture_offline(conn, numer="FV/2026/1", data_wystawienia="2026-08-24")
+
+    for dzien in (date(2026, 8, 24), date(2026, 8, 25)):
+        wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzien)
+        pozycje = [
+            p
+            for p in wynik.pozycje
+            if p.identyfikator == f"ksef-dosylka-w-terminie:{faktura}"
+        ]
+        assert len(pozycje) == 1, dzien
+        assert pozycje[0].kategoria == "Terminy"
+        assert pozycje[0].termin == date(2026, 8, 25)
+        assert "po terminie" not in pozycje[0].tytul
+        assert not any(
+            p.identyfikator == f"ksef-dosylka-po-terminie:{faktura}" for p in wynik.pozycje
+        )
+
+    wynik_po = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2026, 8, 26))
+    po = [
+        p
+        for p in wynik_po.pozycje
+        if p.identyfikator == f"ksef-dosylka-po-terminie:{faktura}"
+    ]
+    assert len(po) == 1
+    assert po[0].tytul == "Dosyłka faktury FV/2026/1 do KSeF po terminie"
+    assert not any(
+        p.identyfikator == f"ksef-dosylka-w-terminie:{faktura}" for p in wynik_po.pozycje
     )
 
 
@@ -951,3 +990,93 @@ def test_jdg_zakonczona_nie_zalega_za_miesiace_po_zakonczeniu(
     tytuly = [p.tytul for p in skrzynka._pozycje_zaleglosci(zakonczona, conn, dzisiaj)]
     assert any("ZUS DRA" in tytul and "za 2027-06" in tytul for tytul in tytuly), tytuly
     assert not any("za 2027-07" in tytul for tytul in tytuly), tytuly
+
+
+def test_rozliczenie_roczne_w_skrzynce_pyta_o_rok_zakonczony(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
+    """Braki rozliczenia rocznego dotyczą roku, który się skończył. Z 15.02.2027 to 2026 (PIT do 30.04.2027),
+    a nie 2027, którego remanent i grudzień są jeszcze przed nami. Z 29.08.2026 to 2025. Jawny rok
+    przeszły zostaje jak podano."""
+    wywolania: list[int] = []
+
+    def pozycje_roczne(_cfg, _conn, rok, _dzisiaj):
+        wywolania.append(rok)
+        return ()
+
+    monkeypatch.setattr(skrzynka, "_pozycje_roczne", pozycje_roczne)
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 2, 15))
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 2, 15), rok=2025)
+    assert wywolania == [2026, 2025, 2025]
+
+
+def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Atrapa wyniku `stan_miesiaca`: grudzień 2026 ma problem blokujący (np. faktura bez wpisu), styczeń nic.
+    Z 10.01.2027 bez wybranego okresu problem grudnia musi być na liście z miesiącem w tytule. Przy jawnie
+    wybranym stycznia już nie, bo ekran pokazuje wtedy tylko ten miesiąc. Problem w grudniu, już zamkniętym,
+    byłby pominięty; tu grudzień jest otwarty (brak wpisu w `zamkniecie_miesiaca`)."""
+
+    def problemy(_cfg, _conn, okres: str):
+        if okres != "2026-12":
+            return ()
+        return (
+            skrzynka.PozycjaSkrzynki(
+                identyfikator=f"problem:{okres}:faktura-bez-wpisu",
+                kategoria="Zablokowane",
+                waga="Wysoki",
+                tytul="Faktura bez wpisu",
+                zdanie="Faktura zakupu za grudzień nie jest zaksięgowana.",
+                termin=None,
+                termin_tekst="",
+                zrodlo="Rozliczenie miesiąca",
+                cel_nawigacji="Rozliczenie miesiąca",
+                naprawa="Zaksięguj fakture.",
+            ),
+        )
+
+    monkeypatch.setattr(skrzynka, "_pozycje_rozliczenia", problemy)
+    domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    widoczne = [p for p in domyslna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
+    assert len(widoczne) == 1
+    assert widoczne[0].tytul == "Faktura bez wpisu (2026-12)"
+    assert widoczne[0].kategoria == "Zablokowane"
+
+    jawna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2027-01")
+    assert not [p for p in jawna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
+
+
+def test_grudzien_gotowy_do_zamkniecia_zostaje_w_zatwierdzeniu_w_styczniu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch
+):
+    """Atrapy odczytu ksiąg: grudzień 2026 ma wpisy, przeszedł sprawdzenia i nie jest zamknięty.
+    Z 10.01.2027 ma być w „Do zatwierdzenia”, zarówno przy domyślnym okresie (rok 2027), jak przy
+    jawnie wybranym grudniu 2026. Bez poprawki rok 2027 nie niesie grudnia, a jawny grudzień odcina
+    sam siebie jako „bieżący” miesiąc."""
+
+    def dane_zamkniec(_cfg, _conn, rok: int):
+        return SimpleNamespace(
+            miesiace=[SimpleNamespace(okres=f"{rok}-{m:02d}", zamkniety=False) for m in range(1, 13)]
+        )
+
+    def wpisy(_conn, rok: int):
+        miesiace = [SimpleNamespace(miesiac="2026-12")] if rok == 2026 else []
+        return SimpleNamespace(miesiace=miesiace)
+
+    def stan(_cfg, _conn, okres: str):
+        return SimpleNamespace(
+            problemy=(),
+            braki_konfiguracji=(),
+            poza_zakresem_ksiegi=False,
+            mozna_zamknac=okres == "2026-12",
+        )
+
+    monkeypatch.setattr(skrzynka.uslugi_kpir, "dane_zamkniec", dane_zamkniec)
+    monkeypatch.setattr(skrzynka, "stan_ksiegi", wpisy)
+    monkeypatch.setattr(skrzynka.uslugi_rozliczenie, "stan_miesiaca", stan)
+
+    domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    assert "zamkniecie:2026-12" in [p.identyfikator for p in domyslna.pozycje]
+
+    grudniowa = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10), okres="2026-12", rok=2026)
+    assert "zamkniecie:2026-12" in [p.identyfikator for p in grudniowa.pozycje]

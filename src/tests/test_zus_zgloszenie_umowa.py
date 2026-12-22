@@ -273,6 +273,35 @@ def test_zwua_z_podanym_kodem_i_ostatnim_dniem_bez_kartoteki(tmp_path, conn):
     _zxsd_ok(cfg, wynik.sciezka)
 
 
+def _wlasciciel_z_tytulem_zakonczonym_i_nowym(conn):
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel'").fetchone()[0]
+    for kod, od, do in (("05 10 00", date(2026, 1, 1), date(2026, 12, 31)), ("05 70 00", date(2027, 1, 1), None)):
+        podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu=kod, obowiazuje_od=od, obowiazuje_do=do,
+            podstawa_zdrowotnej="dochod", zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+            podstawa_deklarowana="5652.00",
+        )
+    conn.commit()
+
+
+def test_zwua_wlasciciela_bez_tytulu_idzie_za_zakonczony_okres(tmp_path, conn):
+    """Zmiana tytułu 05 10 na 05 70 od 1.01.2027: ZWUA dotyczy zakończonego 05 10 (ostatni dzień 31.12.2026), a nie
+    otwartego 05 70. Ręcznie: wyrejestrowanie od 1.01.2027, termin 7.01.2027 (art. 36 ust. 11 u.s.u.s.)."""
+    cfg = _cfg(tmp_path)
+    _wlasciciel_z_tytulem_zakonczonym_i_nowym(conn)
+
+    wynik = uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 1, 1))
+
+    assert wynik.kod_tytulu.replace(" ", "") == "051000"
+    assert wynik.data == date(2027, 1, 1)
+    assert wynik.termin == date(2027, 1, 7)
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
 def _zlecenie_z_chorobowym(cfg, conn, kontekst) -> int:
     umowa_id = uslugi_place.zapisz_umowe_placowa(
         cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
@@ -380,13 +409,16 @@ def test_dane_osoby_odmawiaja_pustej_i_za_dlugiej_wartosci_bez_zapisu(tmp_path, 
         {"kod_zawodu": "21430"},
         {"kod_zawodu": "21430A"},
         {"kod_oddzialu_nfz": "1010"},
+        {"kod_oddzialu_nfz": "101"},
+        {"kod_oddzialu_nfz": "17R"},
+        {"kod_oddzialu_nfz": "7R"},
         {"zameldowanie_kod": "0001"},
         {"zameldowanie_dom": ""},
         {"zamieszkanie_miejscowosc": "Inne"},
     ],
 )
 def test_dane_osoby_odmawiaja_zlego_formatu_i_brakow_bez_zapisu(tmp_path, conn, kontekst, zmiana):
-    """Kod zawodu 6 cyfr, kod NFZ 3 cyfry, kod pocztowy 5 cyfr, wymagane pola adresu. Adres zamieszkania
+    """Kod zawodu 6 cyfr, kod NFZ 01R–16R, kod pocztowy 5 cyfr, wymagane pola adresu. Adres zamieszkania
     podany tylko po części to brak, nie adres: odmowa bez zapisu."""
     cfg = _cfg(tmp_path)
     _umowa(cfg, conn, kontekst, "2027-01-04")
@@ -407,7 +439,7 @@ def test_zua_pracownika_niesie_kod_zawodu_nfz_i_adres_zameldowania(tmp_path, con
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZUA/k:X/k:p1", namespaces=NS) == "214301"
-    assert root.findtext("k:ZUSZUA/k:VII/k:p2", namespaces=NS) == "101"
+    assert root.findtext("k:ZUSZUA/k:VII/k:p2", namespaces=NS) == "07R"
     assert root.findtext("k:ZUSZUA/k:XI/k:p1", namespaces=NS) == "00001"
     assert root.findtext("k:ZUSZUA/k:XI/k:p2", namespaces=NS) == "Testowo"
     assert root.findtext("k:ZUSZUA/k:XI/k:p3", namespaces=NS) == "Gmina Testowa"
@@ -427,13 +459,13 @@ def test_zza_niesie_kod_zawodu_nfz_i_adres_zameldowania_w_blokach_zza(tmp_path, 
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZZA/k:V/k:p2", namespaces=NS) == "214301"
-    assert root.findtext("k:ZUSZZA/k:VI/k:p2", namespaces=NS) == "101"
+    assert root.findtext("k:ZUSZZA/k:VI/k:p2", namespaces=NS) == "07R"
     assert root.findtext("k:ZUSZZA/k:VIII/k:p1", namespaces=NS) == "00001"
     assert root.find("k:ZUSZZA/k:IX", namespaces=NS) is None
     assert root.find("k:ZUSZZA/k:X", namespaces=NS) is None
 
 
-def test_zgloszenie_zus_odmawia_nieznanego_rodzaju_i_zlej_daty_zpa(tmp_path, conn, kontekst):
+def test_zgloszenie_zus_odmawia_nieznanego_rodzaju_i_zpa(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path)
 
     with pytest.raises(NieprawidloweDaneError, match="RUD"):
@@ -441,23 +473,27 @@ def test_zgloszenie_zus_odmawia_nieznanego_rodzaju_i_zlej_daty_zpa(tmp_path, con
             cfg, conn, kontekst=kontekst, rodzaj="RUD", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="",
             organ="", data_skladek_tekst="", dzis=date(2027, 1, 4),
         )
-    with pytest.raises(NieprawidloweDaneError, match="Data wpisu do KRS"):
+    with pytest.raises(NieprawidloweDaneError, match="NIP-8") as blad:
         uslugi_zus.zgloszenie_zus(
             cfg, conn, kontekst=kontekst, rodzaj="ZPA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="2027-13-01",
             organ="Sąd Rejonowy", data_skladek_tekst="2027-03-01", dzis=date(2027, 1, 4),
         )
+    assert blad.value.kod == "zus.zgloszenie_zpa_krs"
 
 
-def test_zpa_w_jdg_odmawia_przed_plikiem_i_wpisem_w_dzienniku(tmp_path, conn, kontekst):
-    """ZPA zgłasza płatnika z KRS: w JDG (`forma_prawna = jdg`) usługa odmawia, zanim powstanie plik i wpis."""
-    cfg = _cfg(tmp_path, forma="jdg")
+@pytest.mark.parametrize("forma", ["jdg", "sp_zoo"])
+def test_zpa_odmawia_w_kazdej_formie_przed_plikiem_i_wpisem(tmp_path, conn, kontekst, forma):
+    """Spółka z KRS nie składa ZPA do ZUS (art. 43 ust. 5c u.s.u.s.): usługa odmawia w każdej formie, zanim powstanie
+    plik i wpis, i wskazuje NIP-8. Przed poprawką spółka z KRS dostała plik ZPA."""
+    cfg = _cfg(tmp_path, forma=forma)
 
-    with pytest.raises(NieprawidloweDaneError, match="sp_zoo"):
+    with pytest.raises(NieprawidloweDaneError, match="NIP-8") as blad:
         uslugi_zus.zgloszenie_zus(
             cfg, conn, kontekst=kontekst, rodzaj="ZPA", umowa_id=None, kod_przyczyny="", data_wpisu_tekst="2027-03-01",
             organ="Sąd Rejonowy", data_skladek_tekst="2027-03-01", dzis=date(2027, 1, 4),
         )
 
+    assert blad.value.kod == "zus.zgloszenie_zpa_krs"
     assert not any(cfg.sciezka("eksport").glob("ZPA-*"))
     assert conn.execute(
         "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zgloszenie_zus_zapisane'"

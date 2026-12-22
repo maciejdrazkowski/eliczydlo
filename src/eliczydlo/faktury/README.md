@@ -10,13 +10,16 @@ Model faktury sprzedaży, numeracja ciągła, generator FA(3) XML, wizualizacja 
   `FV/{rok}/{nn}` — nie trzeba nią obejmować żadnej wcześniejszej, ręcznie wystawionej faktury.
 - Parametry `data_rozpoczecia` i `pierwsza_sprzedaz_wystawiona` są w `config.toml`
   (`[dzialalnosc]`), nie jako stałe w kodzie.
+- Gdy `pierwsza_sprzedaz_wystawiona = true`, wystawianie (każda seria, przed rezerwacją numeru) odmawia
+  z kodem `faktury.numeracja_przed_programem`: program nie zna ostatniego numeru faktury z poprzedniego
+  programu i numerowałby od 1, czyli powtórzyłby numery w KSeF.
 
 ## Adnotacje i wybory przy wystawieniu
 
 Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje. Pusty wybór to odmowa, nie „nie”:
 
 - **np I** (`P_18`, odwrotne obciążenie): wymagane „tak” albo „nie”, czy nabywca rozlicza podatek (art. 106e ust. 1 pkt 18). Przy np II zawsze tak; wskazanie poza np I to odmowa.
-- **WDT** (`P_23`): wymagane „tak”/„nie”, czy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej (art. 135 ust. 1 pkt 4 lit. b i c). Przy „tak” faktura niesie adnotację i stwierdzenie z art. 136 ust. 1 pkt 1 i 2 oraz numer VAT UE ostatniego w kolejności (pkt 4). Pierwszy nabywca musi mieć numer VAT UE; faktury pośrednika nie da się korygować tym programem. Flaga w `vat-ue posrednik` nie zmienia się po zapisaniu XML, bo P_23 jest już w dokumencie.
+- **WDT** (`P_23`): wymagane „tak”/„nie”, czy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej (art. 135 ust. 1 pkt 4 lit. b i c). Przy „tak” faktura niesie adnotację i stwierdzenie z art. 136 ust. 1 pkt 1 i 2 oraz numer VAT UE ostatniego w kolejności (pkt 4). Pierwszy nabywca musi mieć numer VAT UE; faktury pośrednika nie da się korygować tym programem. Flaga nie zmienia się po zapisaniu XML, bo P_23 jest już w dokumencie, a program nie oferuje jej zmiany na wystawionej fakturze.
 - **Zwolnienie** (`P_19A`): podstawa to art. 113 ust. 1, a w roku rozpoczęcia działalności (`[dzialalnosc].data_rozpoczecia`) art. 113 ust. 9 (art. 106e ust. 1 pkt 19 lit. a). Nabywca z numerem VAT UE przy zwolnieniu: faktura się wystawia z ostrzeżeniem „UWAGA VAT UE”, bo program nie odróżnia towaru od usługi. Usługa dla podatnika z UE ma miejsce świadczenia w kraju nabywcy (art. 28b ust. 1 ustawy o VAT), więc wtedy stawka to np, a nie zwolnienie; przy dostawie towaru zwolnienie jest poprawne.
 - **Zwolnienie SME** (`faktury wystaw --zwolnienie-sme KRAJ`, art. 113b ustawy o VAT): zamiast `P_19A` faktura niesie
   `P_19C` z numerem EX i państwem nabywcy. Przed rezerwacją numeru odmowa bez numeru EX, przy państwie spoza listy,
@@ -26,12 +29,13 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
   przelicza się kursem EBC tej waluty z pierwszego dnia roku (`sme kurs-waluty`). Bez niego odmawia się tylko tej faktury, a obrót roku pokazuje brak; kursu NBP z faktury nie używa się.
 - **Prefiks PL** przed NIP sprzedawcy przy WDT, np II i pośredniku (art. 97 ust. 10 pkt 2 i 3, art. 136 ust. 1 pkt 3).
 - **Kwota podatku w wierszu** (`P_11Vat`) przy stawkach z podatkiem, tak jak sumy `P_14`.
+- **Metoda kasowa** (art. 21 ust. 1 ustawy o VAT, P_16 = 1): program rozlicza na niej tylko stawki 23, 8, 5, 0 i zw. Faktura z np I, np II, WDT albo eksportem odmawia przed rezerwacją numeru, bo `podatki.vat_kasowy` nie rozkłada tych kwot na zapłaty.
 - **Termin wystawienia** (art. 106i ust. 1 i 3): 15. dzień miesiąca następnego po dostawie, a przy usłudze budowlanej 30 dni od wykonania. Po terminie faktura się wystawia, ale wynik niesie ostrzeżenie.
 
 ## Model sprzedaży: B2B/B2G i sprzedaż konsumentom
 
-Klienci to przede wszystkim firmy i instytucje publiczne (`config.toml`: `[dzialalnosc].model_sprzedazy
-= "B2B_B2G"`). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w ograniczonym zakresie:
+Klienci to przede wszystkim firmy i instytucje publiczne (model B2B/B2G; program nie ma osobnego ustawienia
+modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w ograniczonym zakresie:
 
 - **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
   w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.
@@ -136,7 +140,8 @@ Przed oznaczeniem planu jako `wystawiana` biegną wszystkie odmowy, które mogą
 - `uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_numerem`: zamknięty okres przychodu na OBU
   torach przez jeden predykat `uslugi.zamkniecie_okresu.czy_miesiac_zamkniety` (księgi handlowe pyta
   o miesiąc daty sprzedaży, bo dekretacja wybiera okres po niej; kod `kartoteka.plan_okres_zamkniety`),
-  a na torze KPiR dodatkowo brak remanentu początkowego roku przychodu (data przychodu z
+  a na torze KPiR dodatkowo data po zakończeniu działalności (`kpir.po_zakonczeniu`, bramka
+  `uslugi.kpir.wymagaj_przed_zakonczeniem`) i brak remanentu początkowego roku przychodu (data przychodu z
   `data_przychodu_pit`);
 - `uslugi.faktury.sprawdz_przed_numerem`: art. 9a, domyślny rachunek własny, wpis `[faktura]`
   w configu i otwarta próba KSeF na niedokończonym szkicu. Ten sam warunek `wystaw` sprawdza

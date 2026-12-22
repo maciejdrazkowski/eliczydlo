@@ -28,12 +28,14 @@ import pytest
 
 from decimal import Decimal
 
+from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
+from tests.conftest import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
 from tests.test_vat_utrata_cd import _scenariusz_utraty
 from tests.web.dane_ekranow import ROK, liczba, rok_gotowy_do_zamkniecia
@@ -579,6 +581,95 @@ def test_podglad_pliku_wymaga_csrf_i_tokenu(klient, konto, zegar, ustawienia, ba
     assert odp.status_code in (400, 409, 422)
 
 
+def _zasiej_sprzedaz_23(conn, nr_w_roku: int, data: str, netto: str, vat: str) -> None:
+    """Faktura sprzedaży 23 % do rejestru VAT (ta sama forma co `_zasiej_sprzedaz` w testach eksportu)."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef
+        ) VALUES (?, 2026, ?, ?, ?, ?, '1112223344', 'Odbiorca Testowy', 'ul. Testowa 1', 'vat', ?, ?, ?,
+                  'przyjeta', ?)
+        """,
+        (
+            f"FV/2026/{nr_w_roku}", nr_w_roku, data, data, NIP_TESTOWY, netto, vat,
+            str(Decimal(netto) + Decimal(vat)), f"1234567890-{data.replace('-', '')}-ABCDEF123456-A1",
+        ),
+    )
+    faktura_id = db.wymagany_lastrowid(cur)
+    conn.execute(
+        """
+        INSERT INTO pozycja_faktury_sprzedazy (
+            faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto,
+            stawka_vat, kwota_vat, wartosc_brutto
+        ) VALUES (?, 1, 'Usługa testowa', '1', 'szt', ?, ?, '23', ?, ?)
+        """,
+        (faktura_id, netto, netto, vat, str(Decimal(netto) + Decimal(vat))),
+    )
+    rejestr_vat.zasilanie_sprzedaz(conn, faktura_id)
+    conn.commit()
+
+
+def test_sumy_podatnika_kwartalnego_sa_za_miesiac_i_tak_sie_nazywaja(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Podatnik kwartalny ogląda wrzesień (miesiąc 3 kwartału). Sprzedaż VAT: lipiec 230,00 zł, sierpień
+    460,00 zł, wrzesień 690,00 zł. Sekcja sum pokazuje P_38 = 690,00 zł za sam wrzesień i mówi, że to nie kwota
+    za kwartał (ta byłaby 1 380,00 zł). Przed poprawką sekcja nie mówiła, czyja to kwota."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-07-10", "1000.00", "230.00")
+    _zasiej_sprzedaz_23(baza_ksiegowa, 2, "2026-08-10", "2000.00", "460.00")
+    _zasiej_sprzedaz_23(baza_ksiegowa, 3, "2026-09-10", "3000.00", "690.00")
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert "Sumy za miesiąc 2026-09 z rejestrów VAT" in strona.text
+    assert "nie za kwartał" in strona.text
+    p_38 = re.search(r'P_38 \(należny\)</div>\s*<div class="wartosc">([^<]*)</div>', strona.text)
+    assert p_38 is not None and "690,00" in p_38.group(1)
+
+
+def test_formularz_podgladu_wysyla_plik_pod_nazwa_z_trasy(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
+):
+    """Formularz „Podgląd JPK z pliku” na stronie wysyła plik pod nazwą, której czeka trasa (`plik`).
+    Nazwę pola bierzemy z wyrenderowanego formularza, nie z testu: stara nazwa `plik-podglad-jpk`
+    dawała 422 i martwy przycisk, a test z ręcznie podaną nazwą tego nie widział."""
+    csrf = zaloguj(klient, zegar)
+    strona = klient.get(f"/vat-jpk?okres={OKRES}").text
+    formularze = re.findall(r'<form method="post" action="/vat-jpk/podglad-plik".*?</form>', strona, re.S)
+    jpk = [f for f in formularze if 'value="jpk"' in f]
+    assert len(jpk) == 1
+    nazwy = re.findall(r'<input type="file" id="[^"]*" name="([^"]+)"', jpk[0])
+    assert len(nazwy) == 1
+    zly_plik = _jpk_reczny(
+        pola={**_pola_rekeczne(), "P_38": "9999"},
+        sprzedaz=[_SPRZEDAZ_23, _SPRZEDAZ_ZW],
+        zakup=[_ZAKUP],
+        podatek_nalezny="2300.00",
+        podatek_naliczony="230.00",
+    )
+    odp = klient.post(
+        "/vat-jpk/podglad-plik",
+        data=_dane(csrf, typ="jpk"),
+        files={nazwy[0]: ("cudzy.xml", zly_plik, "application/xml")},
+    )
+    assert odp.status_code == 200, odp.text[:300]
+    assert "ROZBIEŻNOŚCI" in odp.text
+
+
 def test_strona_ma_podglad_i_wgrywanie(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
     csrf = zaloguj(klient, zegar)
     odp = klient.get(f"/vat-jpk?okres={OKRES}")
@@ -680,7 +771,7 @@ def test_v7k_zwrot_z_formularza_strony_trafia_do_zapisanej_deklaracji(
     assert zapisany[0] == "rozliczeniowy-25"
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
@@ -694,7 +785,7 @@ def test_zamkniecie_probe_bez_pisemnego_potwierdzenia_nie_rusza_bazy(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'") == przed
 
 
-@pokrywa_mutacje("zamknij_probe_jpk_odrzucona")
+@pokrywa_mutacje("zamknij_probe_jpk")
 def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar, ustawienia, baza_ksiegowa):
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
@@ -709,3 +800,118 @@ def test_zamkniecie_bez_otwartej_proby_to_odmowa_z_powodem(klient, konto, zegar,
     assert odp.status_code == 409
     assert "nierozstrzygniętej próby" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM proba_wysylki_jpk") == 0
+
+
+@pokrywa_mutacje("zamknij_probe_jpk")
+def test_proba_v7k_zamykana_z_formularza_strony(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Nierozstrzygnięta próba JPK_V7K ma na stronie własny formularz zamknięcia. Jego POST zamyka
+    wiersz w `proba_wysylki_jpk_v7k` (tabela V7K), a nie w V7M. Bez formularza nie ma drogi wyjścia."""
+    from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
+
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    baza_ksiegowa.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-09', ?, 'dane_autoryzujace', 'ConnectError')",
+        (srodowisko_wysylki_jpk(ustawienia.cfg),),
+    )
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+
+    strona = klient.get("/vat-jpk?okres=2026-09")
+    assert 'action="/vat-jpk/zamknij-probe"' in strona.text
+
+    odp = klient.post(
+        "/vat-jpk/zamknij-probe",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres": "2026-09",
+            "potwierdzenie": "ZAMKNIJ PROBE JPK 2026-09",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text[:300]
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k"
+    ).fetchone()
+    assert tuple(wiersz) == ("odrzucone", 1)
+
+
+def test_wysylka_v7m_za_okres_czynny_nie_zalezy_od_dzisiejszego_statusu_vat(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, monkeypatch
+):
+    """Okres 2026-09 jest czynny (profil `firma_czynna`), a dzisiejszy status VAT podatnika to zwolniony.
+    Dzisiejszy status podmieniamy, bo `pobierz_status_vat_biezacy` bierze prawdziwą datę dnia i test byłby
+    zależny od kalendarza. Stan metody jest z okresu (art. 99 ust. 1 ustawy o VAT), więc zadanie wysyłki
+    powstaje (200). Przed poprawką trasa odmawiała 409 „VAT nie dotyczy” na podstawie dzisiejszego statusu."""
+    monkeypatch.setattr(polecenia, "pobierz_status_vat_biezacy", lambda *_, **__: "zwolniony")
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(csrf, okres=OKRES, potwierdzenie=f"WYSLIJ JPK {OKRES}", tryb="dane_autoryzujace")
+    odp = klient.post("/vat-jpk/wyslij", data=dane)
+    assert odp.status_code == 200, odp.text[:300]
+    (wiersz,) = _zadania(baza_ksiegowa)
+    assert wiersz[0] == "jpk_wyslij_v7m"
+    assert json.loads(wiersz[1])["okres"] == OKRES
+
+
+def test_zakupy_przed_utrata_na_stronie_biora_rok_okresu_a_nie_roku_z_zegara(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Scenariusz z `test_vat_utrata_cd`: utrata 05.08.2026, zakup Z1 (wpływ 03.08, VAT 920,00) sprzed utraty.
+    Strona za sierpień 2026, otwarta 15.01.2027 (zegar 1.10.2026 + 106 dni), ma w sekcji zakupów pokazać Z1,
+    bo korekta z art. 91 ust. 7d idzie w deklaracji za okres zmiany. Przed poprawką lista brała rok z zegara
+    (2027) i była pusta."""
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy W Bolęslawcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+    _scenariusz_utraty(baza_ksiegowa)
+    zegar.przesun(days=106)
+    zaloguj(klient, zegar)
+
+    strona = klient.get("/vat-jpk?okres=2026-08")
+
+    assert strona.status_code == 200
+    sekcja = re.search(r'id="zakupy-przed-utrata".*?</section>', strona.text, re.S)
+    assert sekcja is not None, "brak sekcji zakupów sprzed utraty"
+    assert "F/Z1" in sekcja.group(0)
+    assert "920,00 zł" in sekcja.group(0)
+
+
+def test_formularz_wysylki_pokazuje_date_i_sumy_zapisanego_pliku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, zamrozone_wytworzenie, firma_czynna
+):
+    """Sprzedaż za wrzesień 2026: 1000,00 zł netto i 230,00 zł VAT (23 %), bez zakupów. Plik za wrzesień
+    zapisany z zamrożonym zegarem (1.10.2026) niesie P_37 = 1000, P_38 = 230, P_48 = 0 i P_51 = 230 (do zapłaty:
+    należny 230 minus naliczony 0). Formularz wysyłki ma pokazać datę powstania pliku i te kwoty z pliku.
+    Przed poprawką sekcji nie było."""
+    _zasiej_sprzedaz_23(baza_ksiegowa, 1, "2026-09-10", "1000.00", "230.00")
+    csrf = zaloguj(klient, zegar)
+    assert klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES)).status_code == 200
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    sekcja = re.search(r'id="zapisany-plik-v7m".*?</section>', strona.text, re.S)
+    assert sekcja is not None, strona.text[:300]
+    assert "wygenerowano 2026-10-01" in sekcja.group(0)
+    assert "P_37: <strong>1000 zł</strong>" in sekcja.group(0)
+    assert "P_51: <strong>230 zł</strong>" in sekcja.group(0)

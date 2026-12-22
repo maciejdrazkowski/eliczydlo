@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
 from eliczydlo.bank.salda import RozjazdSalda
-from eliczydlo.bledy import BankError
+from eliczydlo.bledy import BankError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     # jest wciąż importowany leniwie wewnątrz funkcji (patrz
     # `dopasuj_i_eksportuj`) — ten warunek niczego w tym nie zmienia.
     from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia
+    from eliczydlo.bank.model import WyciagBankowy
 
 
 def _lata_w_wyciagach(conn: sqlite3.Connection) -> list[int]:
@@ -83,6 +84,58 @@ class WynikImportu:
     pominiete_duplikaty: int
     liczba_pozycji: int
     eksport: list[Path]
+    # Błąd eksportu po udanym imporcie: wyciąg jest w bazie, więc nie jest to wyjątek (patrz `_wynik_po_imporcie`).
+    ostrzezenie_eksportu: str | None = None
+
+
+def _wynik_po_imporcie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    zaimportowane: tuple[int, ...],
+    pominiete_duplikaty: int,
+    liczba_pozycji: int,
+) -> WynikImportu:
+    """Eksport wyciągów idzie PO commicie importu: pliku nie cofa razem z bazą (`core.transakcja`).
+    Jego błąd nie cofa importu i nie leci jako wyjątek. Wyciąg jest już w bazie, a wyjątek skąsowałby
+    kopię oryginału w adapterze, więc błąd wraca jako ostrzeżenie w wyniku udanego importu."""
+    try:
+        eksport = eksportuj_wyciagi(cfg, conn)
+    except Exception as blad:  # noqa: BLE001 — import jest zatwierdzony, błąd eksportu idzie do ostrzeżenia
+        return WynikImportu(
+            zaimportowane=zaimportowane,
+            pominiete_duplikaty=pominiete_duplikaty,
+            liczba_pozycji=liczba_pozycji,
+            eksport=[],
+            ostrzezenie_eksportu=(
+                f"wyciąg jest w bazie, ale pliki eksportu wyciągów nie powstały: {blad}. "
+                "Uruchom `bank eksportuj`, gdy problem zniknie."
+            ),
+        )
+    return WynikImportu(
+        zaimportowane=zaimportowane,
+        pominiete_duplikaty=pominiete_duplikaty,
+        liczba_pozycji=liczba_pozycji,
+        eksport=eksport,
+    )
+
+
+def sprawdz_walute_wyciagu(conn: sqlite3.Connection, wyciag: "WyciagBankowy") -> None:
+    """Waluta salda w pliku MT940 musi być walutą rachunku z kartoteki. Rachunek bez waluty
+    w kartotece nie daje porównania, bo program nie zgaduje PLN. Rozjazd odmawia importu
+    przed zapisem, zanim kwoty w euro trafią do dopasowania z fakturami w złotych."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if wyciag.waluta is None:
+        return
+    znana = bank_dopasowanie.waluta_wyciagu(conn, wyciag.rachunek_wlasny)
+    if znana is not None and znana != wyciag.waluta:
+        raise NieprawidloweDaneError(
+            f"Wyciąg w walucie {wyciag.waluta} dla rachunku {wyciag.rachunek_wlasny}, "
+            f"a w kartotece rachunek ma walutę {znana}. Plik nie został zaimportowany: "
+            "popraw walutę rachunku w kartotece albo wybierz właściwy wyciąg.",
+            kod="bank.waluta_rachunku",
+        )
 
 
 def importuj_mt940_i_eksportuj(
@@ -112,15 +165,18 @@ def importuj_mt940_i_eksportuj(
             wyciagi = mt940.parsuj_wyciagi(
                 sciezka_pliku.read_bytes(), zrodlo_pliku=sciezka_pliku.name
             )
+            for wyciag in wyciagi:
+                sprawdz_walute_wyciagu(conn, wyciag)
             pozycje = [p for wyciag in wyciagi for p in wyciag.pozycje]
             raport = bank_model.importuj(conn, pozycje)
             bank_model.zapisz_wyciagi(conn, wyciagi)
-            return WynikImportu(
-                zaimportowane=raport.zaimportowane,
-                pominiete_duplikaty=raport.pominiete_duplikaty,
-                liczba_pozycji=raport.liczba_pozycji,
-                eksport=eksportuj_wyciagi(cfg, conn),
-            )
+    return _wynik_po_imporcie(
+        cfg,
+        conn,
+        zaimportowane=raport.zaimportowane,
+        pominiete_duplikaty=raport.pominiete_duplikaty,
+        liczba_pozycji=raport.liczba_pozycji,
+    )
 
 
 def importuj_csv_i_eksportuj(
@@ -131,24 +187,31 @@ def importuj_csv_i_eksportuj(
     kontekst: Kontekst,
     rachunek_wlasny: str | None = None,
 ) -> WynikImportu:
-    """Jak wyżej, dla wyciągu w CSV. `rachunek_wlasny` uzupełnia numer
-    rachunku, gdy profil nie ma kolumny z nim — a nie ma jej żaden
-    znany dziś format eksportu z bankowości internetowej."""
-    from eliczydlo.bank import csv_import, model as bank_model
+    """Jak wyżej, dla wyciągu w CSV. Profil kolumn bierze się z `[bank_csv]` w config.toml,
+    a bez tej sekcji z profilu domyślnego; `rachunek_wlasny` uzupełnia numer rachunku, gdy
+    profil nie ma kolumny z nim."""
+    from eliczydlo.bank import csv_import, model as bank_model, rachunki
+
+    profil = csv_import.profil_z_sekcji(cfg.bank_csv_sekcja)
+    if rachunek_wlasny:
+        rachunek_wlasny = rachunki.znormalizuj_rachunek_wlasny(rachunek_wlasny)
+        rachunki.waliduj_iban(rachunek_wlasny)
 
     with operacja(conn, kontekst):
         pozycje = csv_import.parsuj(
             sciezka_pliku.read_bytes(),
             zrodlo_pliku=sciezka_pliku.name,
+            profil=profil,
             rachunek_wlasny_domyslny=rachunek_wlasny,
         )
         raport = bank_model.importuj(conn, pozycje)
-        return WynikImportu(
-            zaimportowane=raport.zaimportowane,
-            pominiete_duplikaty=raport.pominiete_duplikaty,
-            liczba_pozycji=raport.liczba_pozycji,
-            eksport=eksportuj_wyciagi(cfg, conn),
-        )
+    return _wynik_po_imporcie(
+        cfg,
+        conn,
+        zaimportowane=raport.zaimportowane,
+        pominiete_duplikaty=raport.pominiete_duplikaty,
+        liczba_pozycji=raport.liczba_pozycji,
+    )
 
 
 @dataclass(frozen=True)
@@ -270,7 +333,7 @@ def dodaj_rachunek(
     iban: str,
     wlasciciel_nip: str | None = None,
     nazwa_banku: str | None = None,
-    waluta: str = "PLN",
+    waluta: str,
     zrodlo: str = "recznie",
     domyslny: bool = False,
 ) -> int:
@@ -713,6 +776,19 @@ def _wplata_do_dowiazania(
     jest bliskością: stała składka zdrowotna ma tę samą kwotę co miesiąc, a
     każdy miesiąc to osobna wpłata. Druga wpłata za ten sam przelew to błąd
     uwagi 2, a wybór jednej z kilku to zgadywanie."""
+    # Wpłata już dowiązana do innej pozycji o tym samym rodzaju, okresie, kwocie i dacie to ten sam przelew
+    # zaimportowany drugi raz (np. z MT940 i z CSV, inny hash opisu). Druga wpłata podwoiłaby zaliczkę.
+    for w in conn.execute(
+        "SELECT id, data_wplaty, kwota FROM wplata WHERE wyciag_pozycja_id IS NOT NULL AND rodzaj = ? AND okres = ?",
+        (rodzaj, okres),
+    ).fetchall():
+        if Decimal(str(w["kwota"])) == kwota and str(w["data_wplaty"]) in daty:
+            raise BankError(
+                f"Wpłata id={w['id']} tego rodzaju, okresu, kwoty i daty jest już powiązana z inną pozycją "
+                "wyciągu. Druga wpłata za ten sam przelew to podwójne zaliczenie, więc program jej nie zapisze. "
+                "Jeśli to naprawdę drugi przelew, rozstrzygnij pozycję ręcznie.",
+                kod="bank.wplata_juz_powiazana",
+            )
     dokladne: list[int] = []
     bliskie: list[int] = []
     for w in conn.execute(
@@ -810,6 +886,7 @@ def zatwierdz_propozycje(
     nie zapisze wpłaty za pusty okres, bo wpłata bez okresu w
     rozliczeniu miesiąca nie ma gdzie się wpisać."""
     from eliczydlo.bank import reguly as bank_reguly
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.podatki import wplaty as podatki_wplaty
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
@@ -856,6 +933,16 @@ def zatwierdz_propozycje(
                 rodzaj_wplaty_koncowy = None
                 data_koncowa = propozycja.data_wplaty
             else:
+                # Kwota wpłaty to kwota przelewu w walucie rachunku własnego. Wpłata podatku i składki jest w złotych,
+                # a program nie przelicza kwot, więc przelew z innej waluty (albo z rachunku bez waluty) nie wchodzi.
+                waluta_rachunku = bank_dopasowanie.waluta_wyciagu(conn, str(wiersz["rachunek_wlasny"]))
+                if waluta_rachunku != "PLN":
+                    raise BankError(
+                        f"Przelew z rachunku w walucie {waluta_rachunku or 'nieznanej'} nie zapisze się jako "
+                        "wpłata w złotych: program nie przelicza kwot. Rozlicz go ręcznie w złotych "
+                        "albo odrzuć propozycję.",
+                        kod="bank.propozycja_waluta",
+                    )
                 if propozycja.rodzaj == "zus":
                     if korekta_rodzaju not in (None, "skladka_zdrowotna"):
                         raise BankError(

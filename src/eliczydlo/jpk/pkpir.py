@@ -135,6 +135,7 @@ from eliczydlo.jpk import do_bajtow
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
 
 #: targetNamespace `JPK_PKPiR(3).xsd` — INNY niż `JPK_V7M(3)_schemat.xsd`
 #: (v7m: "http://crd.gov.pl/wzor/2025/12/19/14090/"). Nie kopiować stałej
@@ -259,7 +260,7 @@ def _ustal_nazwe_kontrahenta(
     return rekord.nazwa
 
 
-def _kontrahent_zagraniczny(
+def _kontrahent_z_faktury(
     conn: sqlite3.Connection,
     *,
     lp: int,
@@ -267,8 +268,8 @@ def _kontrahent_zagraniczny(
     zrodlo_typ: str | None,
     zrodlo_id: int | None,
 ) -> tuple[str, str]:
-    """K_5A (nazwa) i K_5B (adres) kontrahenta spoza Polski, czyli wiersza, którego kol.5
-    niesie kod kraju inny niż PL.
+    """K_5A (nazwa) i K_5B (adres) kontrahenta, którego kol.5 niesie kod kraju bez numeru
+    (nabywca BrakID, także krajowy) albo numer spoza Polski.
 
     Cache `kontrahenci` zna wyłącznie NIP, więc dla numeru zagranicznego nie ma w nim
     adresu. Adres i nazwę bierze się z faktury, z której wiersz powstał
@@ -277,7 +278,7 @@ def _kontrahent_zagraniczny(
     zamiast wstawić cokolwiek zastępczego."""
     if zrodlo_typ != "faktura_sprzedazy" or zrodlo_id is None:
         raise VatJpkError(
-            f"Wiersz lp={lp} (rok {rok}): kontrahent zagraniczny bez faktury sprzedaży jako "
+            f"Wiersz lp={lp} (rok {rok}): kontrahent bez numeru identyfikacyjnego albo zagraniczny bez faktury sprzedaży jako "
             "źródła. Adres kontrahenta (K_5B) bierze się tylko z faktury, a program nie "
             "zgaduje adresu. Generowanie JPK_PKPiR PRZERWANE.",
             kod="jpk.brak_adresu_kontrahenta",
@@ -317,14 +318,67 @@ def _rolnik_rr(
     return rekord[0], rekord[1]
 
 
+def _zakup_poza_ksef(
+    conn: sqlite3.Connection,
+    *,
+    lp: int,
+    rok: int,
+    zrodlo_typ: str | None,
+    zrodlo_id: int | None,
+) -> tuple[str, str, str] | None:
+    """Kol. 5, nazwa i adres zagranicznego dostawcy z faktury spoza KSeF (import usług, zakup
+    zagraniczny). Kol. 5 to kod kraju i numer bez prefiksu UE, jak w K_4A/K_4B, a wyprowadza się ją
+    z `faktura_zakupu.kraj_dostawcy` i `dostawca_nr_vat`, nie z tego, co kiedyś zapisano w kol. 5:
+    numer spoza UE bez przedrostka (same cyfry) inaczej dzieliłby się na kod kraju z pierwszych dwóch cyfr.
+    Nazwa i adres idą z faktury, bo cache kontrahentów zna wyłącznie NIP. Brak adresu to odmowa,
+    nie pusty K_5B. Zwraca `None` dla wierszy spoza takiej faktury (KSeF, polski dostawca, RR)."""
+    if zrodlo_typ != "faktura_zakupu" or zrodlo_id is None:
+        return None
+    rekord = conn.execute(
+        "SELECT zrodlo, kraj_dostawcy, dostawca_nr_vat, sprzedawca_nazwa, sprzedawca_adres "
+        "FROM faktura_zakupu WHERE id = ?",
+        (zrodlo_id,),
+    ).fetchone()
+    if rekord is None or rekord[0] != "poza_ksef" or rekord[1] == "PL":
+        return None
+    # Usługodawca zapisany z wpisem BRAK nie ma numeru: kol. 5 to sam kod kraju, więc K_4A/K_4B się nie wypisują.
+    if rekord[2] == "BRAK":
+        kol5 = rekord[1]
+    else:
+        dostawca = klasyfikuj_dostawce(rekord[1], rekord[2])
+        kol5 = (dostawca.kod_kraju_tin or dostawca.kraj) + dostawca.nr_bez_kodu
+    if not rekord[4]:
+        raise VatJpkError(
+            f"Wiersz lp={lp} (rok {rok}): faktura spoza KSeF id={zrodlo_id} nie ma adresu dostawcy (K_5B). "
+            f"Program nie zgaduje adresu: uzupełnij go poleceniem `kpir zaksięguj adres-dostawcy --faktura "
+            f"{zrodlo_id} --adres ADRES`. Generowanie JPK_PKPiR PRZERWANE.",
+            kod="jpk.brak_adresu_kontrahenta",
+        )
+    return kol5, rekord[3] or "", rekord[4]
+
+
 def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -> WierszPKPIR:
     """Jeden wiersz KPiR z bazy do obiektu w pamięci (K_5A/K_5B ustalane tu, nie w bazie)."""
-    kraj, _ = _rozbij_identyfikator(w["kol5_id_podatkowy_kraj"])
+    kol5 = w["kol5_id_podatkowy_kraj"]
     rolnik = _rolnik_rr(conn, zrodlo_typ=w["zrodlo_typ"], zrodlo_id=w["zrodlo_id"])
+    zakup = None
+    if rolnik is None:
+        zakup = _zakup_poza_ksef(
+            conn, lp=w["lp"], rok=w["rok"], zrodlo_typ=w["zrodlo_typ"], zrodlo_id=w["zrodlo_id"]
+        )
+    if zakup is not None:
+        kol5 = zakup[0]
+    kraj, nr = _rozbij_identyfikator(kol5)
     if rolnik is not None:
         kol6_nazwa, kol7_adres = rolnik
-    elif kraj is not None and kraj != "PL":
-        kol6_nazwa, kol7_adres = _kontrahent_zagraniczny(
+    elif zakup is not None:
+        _, kol6_nazwa, kol7_adres = zakup
+    elif (kraj is not None and (kraj != "PL" or not nr)) or (
+        not kol5 and w["zrodlo_typ"] == "faktura_sprzedazy" and w["zrodlo_id"] is not None
+    ):
+        # Nabywca bez identyfikatora (BrakID), także krajowy, ma pustą kol. 5 (starsze wpisy: sam kod kraju):
+        # nazwę i adres bierze się z faktury, a nie z danych firmy.
+        kol6_nazwa, kol7_adres = _kontrahent_z_faktury(
             conn,
             lp=w["lp"],
             rok=w["rok"],
@@ -351,8 +405,8 @@ def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -
         rok=w["rok"],
         data_zdarzenia=w["data_zdarzenia"],
         kol3_nr_ksef=w["kol3_nr_ksef"],
-        kol4_nr_dowodu=w["kol4_nr_dowodu"],
-        kol5_id_podatkowy_kraj=w["kol5_id_podatkowy_kraj"],
+        kol4_nr_dowodu=_nr_dowodu_przychodu(conn, w),
+        kol5_id_podatkowy_kraj=kol5,
         kol6_nazwa=kol6_nazwa,
         kol7_adres=kol7_adres,
         kol8_opis=w["kol8_opis"],
@@ -480,6 +534,21 @@ def _pkpir_info(root: etree._Element, dane: DaneRokuPKPIR) -> None:
     _el(info, "P_4", str(dane.dochod))
 
 
+def _nr_dowodu_przychodu(conn: sqlite3.Connection, w: sqlite3.Row) -> str | None:
+    """Kol. 4 wpisu przychodu. Wpis z faktury sprzedaży, któremu zapisano pusty numer (sprzed poprawki
+    zapisu), dostaje numer tej faktury, a nie numer KPiR; wpis bez dokumentu zostaje bez zmian."""
+    if w["kol4_nr_dowodu"] or w["zrodlo_typ"] != "faktura_sprzedazy" or w["zrodlo_id"] is None:
+        return w["kol4_nr_dowodu"]
+    rekord = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (w["zrodlo_id"],)).fetchone()
+    if rekord is None:
+        raise VatJpkError(
+            f"Wiersz lp={w['lp']} (rok {w['rok']}): faktura sprzedaży id={w['zrodlo_id']} nie istnieje, "
+            "więc nie ma numeru dowodu do K_3A. Generowanie JPK_PKPiR PRZERWANE.",
+            kod="jpk.brak_numeru_dowodu",
+        )
+    return str(rekord[0])
+
+
 def _nr_dowodu(w: WierszPKPIR) -> str:
     """K_3A (Nr dowodu księgowego) — WYMAGANY przez schemę. USTALENIE:
     gdy kol.4 puste, używamy numeru KSeF (kol.3), a gdy i tego brak,
@@ -546,7 +615,8 @@ def _wiersz(parent: etree._Element, w: WierszPKPIR) -> None:
     if w.kol3_nr_ksef:
         _el(el, "K_3B", w.kol3_nr_ksef)
     kod_kraju, nr_id = _rozbij_identyfikator(w.kol5_id_podatkowy_kraj)
-    if kod_kraju:
+    # Kol. 5 z samym kodem kraju nie ma numeru identyfikacyjnego: K_4A i K_4B wtedy się nie wypisują, bo pusty element K_4B nie jest wartością tego pola.
+    if kod_kraju and nr_id:
         _el(el, "K_4A", kod_kraju)
         _el(el, "K_4B", nr_id)
     _el(el, "K_5A", _kontrahent_nazwa(w))

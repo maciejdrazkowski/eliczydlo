@@ -211,7 +211,7 @@ def test_rozstrzygniecie_zakupu_dopisuje_uwage_108g(conn):
 def repo(tmp_path: Path) -> Path:
     (tmp_path / "dane").mkdir()
     (tmp_path / "config.toml").write_text(
-        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\n'
+        f'[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
         "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
         '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
         'biezace = "biezace"\n',

@@ -94,12 +94,25 @@ def _sprzedaz_ue(
     netto: str,
     kraj: str = "DE",
     waluta: str = "EUR",
+    stawka: str = "zw",
 ) -> None:
-    """Wystawiona faktura sprzedaży z kwotą netto, krajem nabywcy i walutą (jak po wystawieniu)."""
-    faktura_id = _dodaj_fakture_sprzedazy(conn, numer=numer, data=dzien, nr_ksef=None, pozycje=(("zw", netto, "0.00"),))
+    """Wystawiona faktura sprzedaży z kwotą netto, krajem nabywcy, walutą i stawką pozycji (jak po wystawieniu)."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer=numer, data=dzien, nr_ksef=None, pozycje=((stawka, netto, "0.00"),)
+    )
     conn.execute(
         "UPDATE faktura_sprzedazy SET netto = ?, nabywca_kod_kraju = ?, waluta = ? WHERE id = ?",
         (netto, kraj, waluta, faktura_id),
+    )
+    conn.commit()
+
+
+def _raport_kasy(conn: sqlite3.Connection, *, dowod: str, data: str, netto: str, podatek: str, brutto: str) -> None:
+    """Raport kasy 23 % wpisany przez człowieka (migracja 0140): program liczy z niego netto w euro, więc kwoty są tu wprost."""
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek, "
+        "k_19, k_20) VALUES (?, ?, ?, '23', ?, ?, ?, ?, ?)",
+        (data[:7], dowod, data, brutto, netto, podatek, netto, podatek),
     )
     conn.commit()
 
@@ -299,16 +312,39 @@ def test_scenariusz_3_informacja_zawiera_obroty_per_panstwo_i_termin(cfg, conn):
 
     informacja = uslugi_sme.informacja_kwartalna(conn, rok=2027, kwartal=2)
 
-    # Kwartał II: 31.05 DE 45 000,00 i 20.04 PL 500,00. Marcowa sprzedaż NL to kwartał I.
+    # Kwartał II, limit przekroczony 31.05 (60 000 + 45 000 euro): okres do 31.05 włącznie. DE 45 000,00 i
+    # 20.04 PL 500,00. Marcowa sprzedaż NL to kwartał I. Termin 15 dni roboczych od 31.05.2027 to 21.06.2027.
     assert informacja.obroty == (("DE", Decimal("45000.00")), ("PL", Decimal("500.00")))
-    assert informacja.termin == date(2027, 8, 2)
+    assert informacja.okres_do == date(2027, 5, 31)
+    assert informacja.termin == date(2027, 6, 21)
     assert informacja.termin_nominalny == date(2027, 7, 31)
     tekst = informacja.tekst()
-    assert "Termin złożenia: 02.08.2027" in tekst
-    assert "ostatni dzień terminu 31.07.2027 przypada na dzień wolny" in tekst
+    assert "Okres: od 01.04.2027 do 31.05.2027" in tekst
+    assert "Termin złożenia: 21.06.2027" in tekst
+    assert "02.08.2027" not in tekst
+    assert "przypada na dzień wolny" not in tekst
     assert "  DE: 45000,00 euro" in tekst
     assert "  PL (sprzedaż na terytorium kraju): 500,00 euro" in tekst
     assert "NL" not in tekst
+
+
+def test_informacja_po_przekroczeniu_pomija_sprzedaz_pozniejsza(cfg, conn):
+    """Limit przekroczony 31.05.2027 (60 000 + 45 000 euro). Informacja za II kwartał obejmuje okres do 31.05
+    włącznie i termin 15 dni roboczych od 31.05 (art. 113b ust. 17): 21.06.2027. Sprzedaż z 10.06 (1 000 euro)
+    jest po przekroczeniu i odpada. Ręcznie: DE 45 000,00 euro, bez 1 000,00."""
+    _obrot_2027(cfg, conn)
+    _sprzedaz_ue(conn, numer="FV/2027/10", dzien="2027-06-10", netto="1000.00", kraj="DE")
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2027, kwartal=2)
+
+    assert informacja.obroty == (("DE", Decimal("45000.00")),)
+    assert informacja.okres_do == date(2027, 5, 31)
+    assert informacja.termin == date(2027, 6, 21)
+    tekst = informacja.tekst()
+    assert "Okres: od 01.04.2027 do 31.05.2027" in tekst
+    assert "Termin złożenia: 21.06.2027" in tekst
+    assert "  DE: 45000,00 euro" in tekst
+    assert "1000,00" not in tekst
 
 
 def test_scenariusz_3_skrzynka_i_wydruk_za_pierwszy_kwartal(tmp_path, conn):
@@ -691,6 +727,211 @@ def test_skrzynka_przekroczenie_z_grudnia_pokazuje_sie_w_styczniu(cfg, conn):
 
 
 # --- waluta inna niż PLN i EUR: odmowa z komunikatem, a nie przeliczenie kursem NBP -------------
+
+
+def test_skutecznosc_rezygnacji_wedlug_miesiaca_zgloszenia():
+    """Art. 113b ust. 10: zgłoszenie w 1. albo 2. miesiącu kwartału działa od 1. miesiąca następnego kwartału,
+    w ostatnim od 2. miesiąca. Ręcznie: maj to 2. miesiąc II kwartału, więc od 1.07; marzec to ostatni miesiąc I kwartału,
+    więc od 1.05; listopad to 2. miesiąc IV kwartału, więc od 1.01.2027; grudzień to ostatni, więc od 1.02.2027."""
+    assert uslugi_sme.skutecznosc_rezygnacji(date(2026, 5, 10)) == date(2026, 7, 1)
+    assert uslugi_sme.skutecznosc_rezygnacji(date(2026, 3, 31)) == date(2026, 5, 1)
+    assert uslugi_sme.skutecznosc_rezygnacji(date(2026, 11, 3)) == date(2027, 1, 1)
+    assert uslugi_sme.skutecznosc_rezygnacji(date(2026, 12, 15)) == date(2027, 2, 1)
+
+
+def test_rezygnacja_z_jednego_panstwa_konczy_je_i_odmawia_faktury_po_dniu_skutecznosci(cfg, conn):
+    """Zgłoszone 10.05.2026, skuteczne od 1.07.2026, więc DE działa do 30.06.2026 włącznie. CZ zostaje, numer EX
+    nie jest dezaktywowany. Faktura DE z 1.07 odmawia, a z 30.06 przechodzi."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    zw = uslugi_sme.rezygnuj_zwolnienie(
+        conn, panstwa=["DE"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+    )
+    assert zw.panstwa == ("CZ",)
+    assert zw.numer_do is None
+    assert zw.panstwo("DE").do == date(2026, 6, 30)
+    with pytest.raises(FakturyError, match="przestało obowiązywać 30.06.2026"):
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/7", dzien=date(2026, 7, 1), netto="1000.00"), "FV/2026/7"
+        )
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/8", dzien=date(2026, 6, 30), netto="1000.00"), "FV/2026/8"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+
+
+def test_rezygnacja_ze_wszystkich_panstw_dezaktywuje_numer_ex(cfg, conn):
+    """Zgłoszone 10.05.2026 w DE i CZ: numer EX dezaktywowany, ostatni dzień ważności 30.06.2026 (art. 113b ust. 11).
+    Ponowny zapis tego samego numeru odmawia: nowy numer nadaje naczelnik."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    zw = uslugi_sme.rezygnuj_zwolnienie(
+        conn, panstwa=["DE", "CZ"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+    )
+    assert zw.panstwa == ()
+    assert zw.numer_do == date(2026, 6, 30)
+    with pytest.raises(NieprawidloweDaneError, match="został dezaktywowany"):
+        uslugi_sme.zapisz_zwolnienie(
+            conn, numer_ex=NUMER_EX, panstwa=["DE"], od=date(2026, 7, 1), kontekst=kontekst_testowy("test")
+        )
+
+
+def test_dopisanie_panstwa_nie_przesuwa_dnia_czynnych_panstw(cfg, conn):
+    """Numer z DE i CZ od 1.01.2026. Dopisanie AT od 1.06.2026 zostawia DE i CZ z 1.01.2026, a numer EX ma nadal 1.01.2026.
+    Dotąd jedna data nadpisywała wszystkie państwa."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    zw = uslugi_sme.zapisz_zwolnienie(
+        conn, numer_ex=NUMER_EX, panstwa=["DE", "CZ", "AT"], od=date(2026, 6, 1), kontekst=kontekst_testowy("test")
+    )
+    assert {p.kod: p.od for p in zw.okresy} == {"AT": date(2026, 6, 1), "CZ": date(2026, 1, 1), "DE": date(2026, 1, 1)}
+    assert zw.od == date(2026, 1, 1)
+
+
+def test_ponowny_zapis_bez_czynnego_panstwa_odmawia(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    with pytest.raises(NieprawidloweDaneError, match="CZ mają czynne zwolnienie"):
+        uslugi_sme.zapisz_zwolnienie(
+            conn, numer_ex=NUMER_EX, panstwa=["DE"], od=date(2026, 6, 1), kontekst=kontekst_testowy("test")
+        )
+    assert uslugi_sme.zwolnienie(conn).panstwa == ("CZ", "DE")
+
+
+def test_rezygnacja_przed_startem_panstwa_odmawia(cfg, conn):
+    """Zwolnienie w DE od 1.08.2026. Zgłoszenie 10.05.2026 dałoby koniec 30.06.2026, czyli przed startem: odmowa."""
+    _zwolnienie(cfg, conn, od=date(2026, 8, 1), panstwa=("DE",))
+    with pytest.raises(NieprawidloweDaneError, match="przed dniem, od którego"):
+        uslugi_sme.rezygnuj_zwolnienie(
+            conn, panstwa=["DE"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+        )
+    assert uslugi_sme.zwolnienie(conn).panstwo("DE").do is None
+
+
+def test_eksport_do_panstwa_spoza_ue_liczy_sie_w_polsce(cfg, conn):
+    """Eksport 0 EX do USA: towar wysyłany z Polski jest opodatkowany w Polsce (art. 22 ust. 1 pkt 1 ustawy o VAT),
+    więc miejscem opodatkowania jest terytorium UE i sprzedaż wchodzi do obrotu (art. 113a ust. 1 pkt 1).
+    Ręcznie: 150 000,00 euro > 100 000 euro, przekroczenie tą sprzedażą."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(
+        conn, numer="FV/2026/1", dzien="2026-03-10", netto="150000.00", kraj="US", waluta="EUR", stawka="0 EX"
+    )
+
+    stan = uslugi_sme.stan_roku(conn, 2026)
+
+    assert stan.obrot == Decimal("150000.00")
+    assert stan.przekroczenie is not None
+    assert stan.przekroczenie.sprzedaz.numer == "FV/2026/1"
+
+
+def test_wdt_liczy_sie_w_polsce_a_usluga_w_kraju_nabywcy(cfg, conn):
+    """Informacja kwartalna (art. 113b ust. 15): WDT 30 000 euro do DE to sprzedaż na terytorium PL, a np I 5 000 euro
+    dla nabywcy z DE to obrót DE, bo usługa jest opodatkowana w kraju nabywcy. Ręcznie: DE 5 000,00 i PL 30 000,00."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(
+        conn, numer="FV/2026/1", dzien="2026-04-10", netto="30000.00", kraj="DE", waluta="EUR", stawka="0 WDT"
+    )
+    _sprzedaz_ue(
+        conn, numer="FV/2026/2", dzien="2026-05-10", netto="5000.00", kraj="DE", waluta="EUR", stawka="np I"
+    )
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+
+    assert informacja.obroty == (("DE", Decimal("5000.00")), ("PL", Decimal("30000.00")))
+
+
+def _raport_kasy_2026_czerwiec(conn) -> None:
+    """Raport kasy z 15.06.2026 na 382 500,00 zł netto. Ręcznie: 382 500,00 : 4,2500 = 90 000,00 euro."""
+    _raport_kasy(
+        conn,
+        dowod="RO/2026/0001",
+        data="2026-06-15",
+        netto="382500.00",
+        podatek="87975.00",
+        brutto="470475.00",
+    )
+
+
+def test_raport_kasy_wchodzi_do_obrotu_ue(cfg, conn):
+    """Kasa: 90 000 euro sprzedaży krajowej z raportu RO plus 20 000 euro faktury do DE z 1.07.2026. Razem 110 000 euro
+    przekracza limit tą fakturą. Ręcznie: 90 000,00 + 20 000,00 = 110 000,00 euro."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _raport_kasy_2026_czerwiec(conn)
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-07-01", netto="20000.00", kraj="DE", waluta="EUR")
+
+    stan = uslugi_sme.stan_roku(conn, 2026)
+
+    assert stan.obrot == Decimal("110000.00")
+    assert stan.przekroczenie is not None
+    assert stan.przekroczenie.sprzedaz.numer == "FV/2026/2"
+    assert stan.przekroczenie.suma == Decimal("110000.00")
+
+
+def test_faktura_do_paragonu_nie_liczy_sie_obok_raportu_kasy(cfg, conn):
+    """Faktura do paragonu jest już w raporcie kasy, więc nie wchodzi do obrotu drugi raz. Ręcznie: 90 000,00 euro z RO,
+    a 4 250,00 zł (1 000,00 euro) z faktury FP odpada: 90 000,00, nie 91 000,00."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _raport_kasy_2026_czerwiec(conn)
+    _sprzedaz_ue(conn, numer="FP/2026/1", dzien="2026-08-01", netto="4250.00", kraj="PL", waluta="PLN")
+    conn.execute("UPDATE faktura_sprzedazy SET faktura_do_paragonu = 1 WHERE numer = 'FP/2026/1'")
+    conn.commit()
+
+    assert uslugi_sme.stan_roku(conn, 2026).obrot == Decimal("90000.00")
+
+
+def test_kurs_euro_spoza_pierwszego_tygodnia_stycznia_odrzucony(cfg, conn):
+    """Kurs EBC roku to kurs z pierwszego dnia roku albo najbliższego dnia publikacji (art. 113a ust. 8 w zw. z art. 113b
+    ust. 21). 8.01.2026 jest poza oknem 1-7 stycznia, więc odmowa bez zapisu. 7.01.2026 przechodzi."""
+    with pytest.raises(NieprawidloweDaneError, match="nie jest kursem z początku roku 2026"):
+        polecenia.zapisz_kurs_euro_sme(
+            cfg,
+            conn,
+            rok=2026,
+            dzien_kursu_tekst="2026-01-08",
+            kurs_tekst="4,2500",
+            zrodlo="kurs EBC EUR/PLN z 8.01.2026",
+            kontekst=kontekst_testowy("kurs"),
+        )
+    assert uslugi_sme.kurs_euro(conn, 2026) is None
+
+    polecenia.zapisz_kurs_euro_sme(
+        cfg,
+        conn,
+        rok=2026,
+        dzien_kursu_tekst="2026-01-07",
+        kurs_tekst="4,2500",
+        zrodlo="kurs EBC EUR/PLN z 7.01.2026",
+        kontekst=kontekst_testowy("kurs"),
+    )
+    assert uslugi_sme.kurs_euro(conn, 2026) == Decimal("4.2500")
+
+
+def test_kurs_ebc_waluty_spoza_pierwszego_tygodnia_stycznia_odrzucony(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="nie jest kursem z początku roku 2026"):
+        _kurs_waluty(cfg, conn, "SEK", "11,0000", date(2026, 1, 8))
+    assert uslugi_sme.kurs_ebc_wpis(conn, 2026, "SEK") is None
+
+
+def test_korekta_kursu_ebc_przelicza_obrot_nowym_kursem_i_zwraca_faktury(cfg, conn):
+    # Wpis SEK 112,3450 zamiast 11,2345 (kurs z 2.01.2026). Ręcznie przed korektą: 5000,00 : 112,3450 = 44,5084, czyli 44,51 euro.
+    # Po korekcie: 5000,00 : 11,2345 = 445,0576, czyli 445,06 euro. Faktura z marca idzie do ostrzeżenia.
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-01", netto="5000.00", kraj="DE", waluta="SEK")
+    _kurs_waluty(cfg, conn, "SEK", "112,3450", date(2026, 1, 2))
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("44.51")
+    with pytest.raises(NieprawidloweDaneError, match="Podaj powód korekty"):
+        uslugi_sme.popraw_kurs_ebc(
+            conn, rok=2026, waluta="SEK", dzien_kursu=date(2026, 1, 2), kurs=Decimal("11.2345"),
+            zrodlo="kurs EBC SEK z 2.01.2026", powod=" ", kontekst=kontekst_testowy("test"),
+        )
+    faktury = uslugi_sme.popraw_kurs_ebc(
+        conn, rok=2026, waluta="SEK", dzien_kursu=date(2026, 1, 2), kurs=Decimal("11.2345"),
+        zrodlo="kurs EBC SEK z 2.01.2026", powod="literówka w kursie", kontekst=kontekst_testowy("test"),
+    )
+    assert faktury == ("FV/2026/1",)
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("445.06")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kurs_ebc_waluty_skorygowany'"
+    ).fetchone() == (1,)
 
 
 def test_faktura_sek_bez_kursu_ebc_nie_blokuje_reszty_obrotu(cfg, conn):

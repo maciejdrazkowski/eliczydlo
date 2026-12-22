@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import csv
 import sqlite3
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 _POLA_SPRZEDAZ: tuple[str, ...] = (
@@ -26,14 +27,15 @@ _POLA_ZAKUP: tuple[str, ...] = (
     "k_40", "k_41", "k_42", "k_43",
 )
 
+#: Kolumny K_xx, które raport kasy (RO) i dokument WEW wypełniają w rejestrze sprzedaży (jak w `jpk.dane`).
+_KOLUMNY_K_BEZ_FAKTURY: tuple[str, ...] = ("k_15", "k_16", "k_17", "k_18", "k_19", "k_20")
+
 
 def _pusty_gdy_none(wartosc: object) -> object:
     return "" if wartosc is None else wartosc
 
 
-def _eksportuj(
-    conn: sqlite3.Connection, wiersze: list[sqlite3.Row], pola: tuple[str, ...], sciezka: Path
-) -> Path:
+def _eksportuj(wiersze: Sequence[Mapping[str, object]], pola: tuple[str, ...], sciezka: Path) -> Path:
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
         writer = csv.writer(f, lineterminator="\n")
@@ -43,26 +45,77 @@ def _eksportuj(
     return sciezka
 
 
-def eksportuj_sprzedaz(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
+def _sprzedaz_bez_faktury(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    """Raporty kasy (RO) i dokumenty WEW, które JPK_V7 wykazuje w sprzedaży bez faktury (`jpk.dane`).
+    Ten sam zakres okresu co sprzedaż; WEW bez anulowanych i bez braku VAT, czyli tak jak w JPK.
+    Bez nich eksport audytowy podawał mniejszą sumę niż złożony JPK."""
     conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT * FROM rejestr_vat_sprzedaz WHERE okres LIKE ? "
-        "ORDER BY okres, faktura_sprzedazy_id",
-        (f"{rok}-%",),
-    ).fetchall()
-    return _eksportuj(conn, wiersze, _POLA_SPRZEDAZ, sciezka)
+    wiersze: list[dict[str, object]] = []
+    for w in conn.execute(
+        f"SELECT * FROM rejestr_vat_raport_kasy WHERE okres {warunek_okresu} ORDER BY id", (parametr,)
+    ).fetchall():
+        wiersze.append(
+            {pole: None for pole in _POLA_SPRZEDAZ}
+            | {
+                "okres": w["okres"],
+                "nr_kontrahenta": "BRAK",
+                "nazwa_kontrahenta": "BRAK",
+                "dowod_sprzedazy": w["dowod_sprzedazy"],
+                "data_wystawienia": w["data_raportu"],
+                "typ_dokumentu": "RO",
+                "tp": 0,
+            }
+            | {k: w[k] for k in _KOLUMNY_K_BEZ_FAKTURY}
+        )
+    for w in conn.execute(
+        f"SELECT * FROM rejestr_vat_wewnetrzny WHERE okres {warunek_okresu} "
+        "AND anulowany_powod IS NULL AND powod_braku_vat IS NULL ORDER BY id",
+        (parametr,),
+    ).fetchall():
+        wiersze.append(
+            {pole: None for pole in _POLA_SPRZEDAZ}
+            | {
+                "okres": w["okres"],
+                "nr_kontrahenta": "BRAK",
+                "nazwa_kontrahenta": w["nazwa_odbiorcy"],
+                "dowod_sprzedazy": w["dowod_sprzedazy"],
+                "data_wystawienia": w["data_zdarzenia"],
+                "typ_dokumentu": "WEW",
+                "tp": 0,
+            }
+            | {k: w[k] for k in _KOLUMNY_K_BEZ_FAKTURY}
+        )
+    return wiersze
+
+
+def _sprzedaz_z_faktur(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    conn.row_factory = sqlite3.Row
+    return [
+        dict(w)
+        for w in conn.execute(
+            f"SELECT * FROM rejestr_vat_sprzedaz WHERE okres {warunek_okresu} ORDER BY okres, faktura_sprzedazy_id",
+            (parametr,),
+        ).fetchall()
+    ]
+
+
+def _sprzedaz_razem(conn: sqlite3.Connection, warunek_okresu: str, parametr: str) -> list[dict[str, object]]:
+    """Faktury, potem RO i WEW tego samego okresu. Sortowanie po okresie jest stabilne, więc
+    dopisane wiersze stoją za fakturami miesiąca, a bez nich wynik jest jak dotąd."""
+    wiersze = _sprzedaz_z_faktur(conn, warunek_okresu, parametr) + _sprzedaz_bez_faktury(
+        conn, warunek_okresu, parametr
+    )
+    return sorted(wiersze, key=lambda w: str(w["okres"]))
+
+
+def eksportuj_sprzedaz(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
+    return _eksportuj(_sprzedaz_razem(conn, "LIKE ?", f"{rok}-%"), _POLA_SPRZEDAZ, sciezka)
 
 
 def eksportuj_sprzedaz_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -> Path:
     """Jeden miesiąc (`okres` = `RRRR-MM`) — teka dla księgowej.
     Kolumny i porządek identyczne jak w eksportzie rocznym."""
-    conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
-        "SELECT * FROM rejestr_vat_sprzedaz WHERE okres = ? "
-        "ORDER BY okres, faktura_sprzedazy_id",
-        (okres,),
-    ).fetchall()
-    return _eksportuj(conn, wiersze, _POLA_SPRZEDAZ, sciezka)
+    return _eksportuj(_sprzedaz_razem(conn, "= ?", okres), _POLA_SPRZEDAZ, sciezka)
 
 
 def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
@@ -72,7 +125,7 @@ def eksportuj_zakup(conn: sqlite3.Connection, rok: int, sciezka: Path) -> Path:
         "ORDER BY okres, faktura_zakupu_id",
         (f"{rok}-%",),
     ).fetchall()
-    return _eksportuj(conn, wiersze, _POLA_ZAKUP, sciezka)
+    return _eksportuj([dict(w) for w in wiersze], _POLA_ZAKUP, sciezka)
 
 
 def eksportuj_zakup_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -> Path:
@@ -83,7 +136,7 @@ def eksportuj_zakup_okres(conn: sqlite3.Connection, okres: str, sciezka: Path) -
         "ORDER BY okres, faktura_zakupu_id",
         (okres,),
     ).fetchall()
-    return _eksportuj(conn, wiersze, _POLA_ZAKUP, sciezka)
+    return _eksportuj([dict(w) for w in wiersze], _POLA_ZAKUP, sciezka)
 
 
 def eksportuj_wszystko(conn: sqlite3.Connection, katalog_eksport: Path, rok: int) -> list[Path]:

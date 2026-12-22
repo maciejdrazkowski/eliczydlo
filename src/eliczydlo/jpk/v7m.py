@@ -65,11 +65,11 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 
 #: Kolejność K_xx w `SprzedazWiersz` — wprost jak w schemie (K_10, K_11, K_12,
 #: K_13, K_15/16, K_17/18, K_19/20, K_21, K_22, K_23..K_26 (WNT i import art. 33a),
-#: potem K_27..K_30, a na koniec K_31/K_32 dostawy z art. 17 ust. 1 pkt 5). K_14 pominięte
+#: potem K_27..K_30, K_31/K_32 dostawy z art. 17 ust. 1 pkt 5, a na koniec K_33 spis z natury). K_14 pominięte
 #: — poza zakresem, patrz `jpk.dane`.
 _KOLEJNOSC_K_SPRZEDAZ = (
     "k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20",
-    "k_21", "k_22", "k_23", "k_24", "k_25", "k_26", "k_27", "k_28", "k_29", "k_30", "k_31", "k_32",
+    "k_21", "k_22", "k_23", "k_24", "k_25", "k_26", "k_27", "k_28", "k_29", "k_30", "k_31", "k_32", "k_33",
 )
 
 #: Kolumny korekt w `ZakupWiersz` po K_40 do K_43, w kolejności schemy.
@@ -261,8 +261,8 @@ def pozycje_szczegolowe(
         element(pozycje, "P_32", kwota_deklaracji(kwoty.k_32))
     # P_33 po P_32, przed P_37 (kolejność ze schemy). Pojawia się tylko w okresie zakończenia
     # działalności, gdy spis z natury niesie podatek należny (art. 14 ust. 5 ustawy o VAT).
-    if kwoty.p_33_spis_zaprzestania:
-        element(pozycje, "P_33", kwota_deklaracji(kwoty.p_33_spis_zaprzestania))
+    if kwoty.p_33:
+        element(pozycje, "P_33", kwota_deklaracji(kwoty.p_33))
     element(pozycje, "P_37", kwota_deklaracji(kwoty.p_37_suma_podstaw))
     element(pozycje, "P_38", kwota_deklaracji(kwoty.p_38_podatek_nalezny))
     if kwoty.p_39_nadwyzka_z_poprzedniej:
@@ -609,6 +609,32 @@ def sciezka_korekty(katalog: Path, rodzaj: str, okres: str) -> Path:
         numer += 1
 
 
+def wyslano_na_prod(conn: sqlite3.Connection, tabela_prob: str, okres: str) -> bool:
+    """Czy za `okres` była choć jedna próba wysyłki na bramkę produkcyjną (przyjęta, odrzucona albo nierozstrzygnięta).
+    `tabela_prob` to `proba_wysylki_jpk` (V7M) albo `proba_wysylki_jpk_v7k` (V7K) — nazwy ze stałych generatorów."""
+    return (
+        conn.execute(f"SELECT 1 FROM {tabela_prob} WHERE okres = ? AND srodowisko = 'prod' LIMIT 1", (okres,)).fetchone()
+        is not None
+    )
+
+
+def sciezka_pierwotnego(katalog: Path, rodzaj: str, okres: str, *, wyslany: bool) -> Path:
+    """Plik złożenia pierwotnego okresu. Dopóki nic z tego okresu nie poszło na bramkę produkcyjną, generacja
+    nadpisuje ten sam plik (podgląd i poprawki przed wysyłką). Gdy coś poszło, a złożenia nie ma (próba
+    nierozstrzygnięta albo odrzucona), plik wysłany jest dowodem, więc nowa generacja dostaje wolną nazwę
+    `_ponownie`, `_ponownie2`, ... i nie nadpisuje niczego."""
+    sciezka = katalog / f"{rodzaj}_{okres}.xml"
+    if not wyslany or not sciezka.exists():
+        return sciezka
+    numer = 1
+    while True:
+        sufiks = "_ponownie" if numer == 1 else f"_ponownie{numer}"
+        kandydat = katalog / f"{rodzaj}_{okres}{sufiks}.xml"
+        if not kandydat.exists():
+            return kandydat
+        numer += 1
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -623,13 +649,13 @@ def generuj(
     z rejestrów VAT (`jpk.dane.zbierz`, czysty
     konsument), buduje XML, waliduje wobec XSD (XML niewalidujący się
     nigdy nie wychodzi z programu —), wylicza plik w
-    `20_BIEZACE/{rok}/jpk/`, zapisuje go przez `core.plik_wyniku` i persystuje wiersz
+    zapisuje go przez `core.plik_wyniku` i persystuje wiersz
     `jpk_v7m_deklaracja`
     (ciągłość P_39 dla następnego okresu + dane dla uzgodnienia KPIR<->JPK,
     zadanie). Idempotentne na poziomie zapisu: wywołanie dla okresu
-    już wygenerowanego NADPISUJE poprzedni plik i wiersz — JPK nie jest
-    jeszcze wysłany (zasada storna dotyczy zaksięgowanych danych KPIR, nie
-    roboczego pliku deklaracji przed wysyłką).
+    już wygenerowanego NADPISUJE poprzedni plik i wiersz, dopóki nic z tego
+    okresu nie poszło na bramkę produkcyjną. Po wysyłce plik jest dowodem
+    (`sciezka_pierwotnego`, `sciezka_korekty`) i nie jest nadpisywany.
 
     Odczyt rejestrów, budowa XML, walidacja XSD i zapis wiersza są w
     JEDNEJ transakcji: plik i wiersz opisują TEN SAM snapshot rejestrów,
@@ -705,7 +731,9 @@ def generuj(
         sciezka_xml = (
             sciezka_korekty(katalog, "JPK_V7M", okres)
             if dane.cel_zlozenia == 2
-            else katalog / f"JPK_V7M_{okres}.xml"
+            else sciezka_pierwotnego(
+                katalog, "JPK_V7M", okres, wyslany=wyslano_na_prod(conn, "proba_wysylki_jpk", okres)
+            )
         )
 
         if tekst_uzasadnienia is not None:

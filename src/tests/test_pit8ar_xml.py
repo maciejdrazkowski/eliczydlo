@@ -481,6 +481,9 @@ def test_czy_ryczalt_zlecenia_granica_progu_i_rodzaj():
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.01"), prog, pracownik_platnika=False)
     assert obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("150"), prog, pracownik_platnika=False)
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_prace", Decimal("150"), prog, pracownik_platnika=False)
+    # Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo sam przychód PPK): nie idzie ryczałtem.
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("0"), prog, pracownik_platnika=False)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("0.00"), prog, pracownik_platnika=False)
 
 
 def test_czy_ryczalt_zlecenia_pracownik_platnika_dostaje_skale():
@@ -598,3 +601,41 @@ def test_usuniecie_bez_recznego_wpisu_odmawia_i_nic_nie_zapisuje(tmp_path, conn)
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pit8ar_przychod_usuniecie'"
     ).fetchone()[0] == 0
+
+
+def test_robocza_lista_roku_odmawia_pit8ar_zamiast_pominac_zlecenie(tmp_path, conn):
+    # Zlecenie 200 zł zatwierdzone 20.11.2026; lista z wypłatą 31.12.2026 zostaje robocza. Bez odmowy PIT-8AR
+    # wykazałby tylko zatwierdzone wypłaty, a deklaracji nie da się potem poprawić. Odmowa, bez pliku.
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="200,00", data_wyplaty="2026-11-20",
+                        numer="11/2026")
+    uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-12",
+        data_wyplaty_tekst="2026-12-31",
+        numer_tekst="12/2026",
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="jest robocza") as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "place.pit8ar"
+
+
+def test_wiersz_6_to_suma_pobranego_podatku_z_trzech_zlecen_nie_12_proc_z_sumy(tmp_path, conn):
+    # Trzy zlecenia po 45,00 zł w listopadzie, każde na osobnej zatwierdzonej liście. Podatek pobrany z każdej:
+    # 45 × 12 % = 5,40 → 5 zł, razem 15 zł. 12 % od sumy 135 zł dałoby 16,20 → 16 zł, czego nikt nie pobrał.
+    # Wiersz 6 ma być 15, czyli suma zaliczek z list (art. 63 § 1 OP zaokrągla każdy pobrany podatek).
+    cfg = _cfg(tmp_path)
+    kontekst = kontekst_testowy()
+    umowa_id = _zlecenie(cfg, conn, kontekst)
+    for litera in ("a", "b", "c"):
+        _zatwierdzona_lista(cfg, conn, kontekst, umowa_id, brutto="45,00", data_wyplaty="2026-11-20",
+                            numer=f"11/2026-{litera}", godziny="1")
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    assert _pola(xml)[podatki_pit8ar.pole_wiersza(6, 11)] == "15"

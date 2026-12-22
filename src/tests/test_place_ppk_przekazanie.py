@@ -239,6 +239,19 @@ def test_zatwierdzenie_grudnia_odmowa_gdy_lista_stycznia_juz_jest(jdg, rejestr_2
     assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (grudzien,)).fetchone()[0] == "roboczy"
 
 
+def test_zatwierdzenie_grudnia_nie_blokuje_pustej_roboczej_listy_stycznia(jdg, rejestr_2027):
+    """Pusta robocza lista stycznia nie ma pozycji uczestnika, więc nie liczyła jego przychodu PPK z grudnia.
+    Odmowa zatwierdzenia grudnia (przychód 150 zł w styczniu) była błędem: lista grudnia się zatwierdza,
+    a pozycja stycznia dostanie przychód, gdy ją policzy. Ręcznie: 1,5 % × 10 000 = 150 zł."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    uczestnik, bez_ppk = _umowy(cfg, conn)
+    grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
+    _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (grudzien,)).fetchone()[0] == "zatwierdzona"
+
+
 def test_przekazanie_w_miesiacu_z_istniejaca_lista_odmowa_chyba_ze_to_miesiac_domyslny(jdg, rejestr_2027):
     """Lista stycznia istnieje i ma przychód z domyślnego terminu: przekazanie w styczniu zostaje, ale
     przeniesienie na luty przenosiłoby przychód do listy, która go nie ma."""
@@ -255,18 +268,21 @@ def test_przekazanie_w_miesiacu_z_istniejaca_lista_odmowa_chyba_ze_to_miesiac_do
 
 
 def test_druga_lista_tego_samego_miesiaca_nie_dostaje_przychodu_ppk(jdg, rejestr_2027):
-    """Przychód z jednej wpłaty wchodzi do jednej listy: druga lista z wypłatą w styczniu nie może
-    dopisać tej samej umowy z przychodem grudnia."""
+    """Przychód z jednej wpłaty wchodzi do jednej listy: druga pozycja tej umowy z wypłatą w styczniu liczy się
+    z przychodem PPK 0 (przychod 150 zł zostaje na pierwszej liście). Przed poprawką odmawiała całej pozycji.
+    Druga wpłata pracodawcy: 1,5 % × 1 000 zł = 15 zł."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     uczestnik, bez_ppk = _umowy(cfg, conn)
     grudzien = _lista_grudnia(cfg, conn, uczestnik, bez_ppk)
     _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
-    _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
+    styczen = _lista_stycznia(cfg, conn, uczestnik, bez_ppk)
     druga = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-30", numer="1b/2027")
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _pozycja(cfg, conn, lista_id=druga, umowa_id=uczestnik, brutto="1000")
-    assert blad.value.kod == "place.ppk"
+    _pozycja(cfg, conn, lista_id=druga, umowa_id=uczestnik, brutto="1000")
+
+    assert _pozycje(conn, styczen)[uczestnik][1] == Decimal("150")
+    assert _pozycje(conn, druga)[uczestnik][1] == Decimal("0")
+    assert _pozycje(conn, druga)[uczestnik][0] == Decimal("15")
 
 
 def test_zatwierdzenie_stycznia_odmowa_gdy_uczestnik_nie_ma_pozycji(jdg, rejestr_2027):

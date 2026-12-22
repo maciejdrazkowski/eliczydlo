@@ -34,7 +34,7 @@ from eliczydlo.gui import aplikacja, ekran_awaryjny, logowanie
 from eliczydlo.gui.ekran_awaryjny import DialogNowegoPodmiotu, EkranAwaryjny
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 
-NIP_NOWY = "1132988884"
+NIP_NOWY = "1132988888"
 NAZWA = "Nowa Firma Jan Kowalski"
 DATA = "2026-04-01"
 
@@ -444,6 +444,45 @@ def test_ekran_awaryjny_ze_startu_zwraca_config_do_startu_okna(qtbot, tmp_path, 
     assert ekran.isVisible()  # type: ignore[attr-defined]
     ekran.config_wskazany.emit(tmp_path / "x" / "config.toml")  # type: ignore[attr-defined]
     assert wolania == [(ekran, tmp_path / "x" / "config.toml")]
+
+
+def test_formularz_podmiotu_oferuje_wszystkie_formy_z_configu(qtbot, tmp_path):
+    """Pozycje formularza idą z `FORMY_PRAWNE`. Bez spółki cywilnej wspólnik
+    zakładał podmiot jako JDG albo sp. z o.o., bo innej formy w oknie nie było."""
+    dialog = DialogNowegoPodmiotu(tmp_path / "nowy")
+    qtbot.addWidget(dialog)
+
+    formy = [dialog.forma.itemData(i) for i in range(dialog.forma.count())]
+    assert formy[1:] == list(core_config.FORMY_PRAWNE) == ["jdg", "sp_zoo", "sp_cywilna"]
+
+
+def test_formularz_zaklada_spolke_cywilna(qtbot, tmp_path, rejestr):
+    dialog = DialogNowegoPodmiotu(tmp_path / "dane-uzytkownika")
+    qtbot.addWidget(dialog)
+    _wypelnij(dialog, forma="sp_cywilna")
+
+    dialog.zaloz()
+
+    assert dialog.wynik is not None
+    assert dialog.wynik.forma_prawna == "sp_cywilna"
+
+
+def test_blad_zapisu_zostaje_w_formularzu_zamiast_zabic_okna(qtbot, tmp_path, rejestr, monkeypatch):
+    """Błąd systemu plików (np. brak miejsca) to odmowa do pokazania w oknie, nie
+    wyjątek wychodzący z przycisku „Załóż”."""
+
+    def padnij(*args, **kwargs):
+        raise OSError("brak miejsca na dysku")
+
+    monkeypatch.setattr(ekran_awaryjny.klienci_polecenia, "zaloz_podmiot", padnij)
+    dialog = DialogNowegoPodmiotu(tmp_path / "dane-uzytkownika")
+    qtbot.addWidget(dialog)
+    _wypelnij(dialog)
+
+    dialog.zaloz()
+
+    assert dialog.wynik is None
+    assert "brak miejsca na dysku" in dialog.komunikat.text()
 
 
 def test_zmienna_na_plik_o_innej_nazwie_niz_config_toml_nie_wyznacza_katalogu(

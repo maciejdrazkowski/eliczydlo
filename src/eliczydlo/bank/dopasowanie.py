@@ -59,6 +59,7 @@ from eliczydlo.bank.przelew_mpp import (
     kwota_vat_w_opisie,
     numer_ksef_w_komunikacie,
     obowiazek_mpp,
+    vat_pln_zakupu_lub_none,
 )
 from eliczydlo.bledy import BankError
 from eliczydlo.core import dziennik
@@ -67,6 +68,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kpir import roznice_kursowe
 from eliczydlo.podatki import status_vat as podatki_status_vat
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 
 _GROSZ = Decimal("0.01")
 _PLN = "PLN"
@@ -385,22 +387,32 @@ def obowiazek_108g(
     )
 
 
-def _uwaga_mpp_105a(wiersz: sqlite3.Row, opis: str, data_waluty: date) -> str:
-    """Dopisek, gdy zakup ma P_18A = 1 (załącznik nr 15 albo 16) i płatność
-    idzie od 1.01.2027 r. Odpowiedzialność solidarna nabywcy z art. 105a ust. 1
-    wygasa przy zapłacie w mechanizmie podzielonej płatności (art. 105a ust. 3
-    pkt 6), więc dopisek wskazuje tę drogę."""
+def _uwaga_mpp_105a(conn: sqlite3.Connection, wiersz: sqlite3.Row, data_waluty: date, opis: str) -> str:
+    """Dopisek o solidarnej odpowiedzialności nabywcy z art. 105a ust. 1 przy zapłacie od 1.01.2027 r.
+    poza mechanizmem podzielonej płatności. Wyłączenia z ust. 3, które program umie stwierdzić:
+    pkt 5 (towar z załącznika nr 15 ponad 15 000 zł, czyli P_18A = 1 przy progu MPP) oraz pkt 6
+    (zapłata w MPP, poznawana po podpolu /VAT/ w opisie wyciągu tej samej faktury).
+    Reszty program nie rozstrzyga: z dokumentu nie wynika, czy zakup to towar z załącznika 15
+    czy usługa z załącznika 16, a progi pkt 7 i przesłanka wiedzy wymagają danych, których nie ma.
+    Wtedy obowiązek jest nieustalony, nie wykluczony."""
     if not numer_ksef_w_komunikacie(data_waluty):
         return ""
-    if czy_mpp_z_dokumentu(wiersz["sciezka_xml"]) is not True:
+    try:
+        ponad_prog = obowiazek_mpp(conn, wiersz["id"], data_waluty)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        # Bez kursu nie wiadomo, czy próg przekroczono, więc wyłączenia z pkt 5 nie da się stwierdzić.
+        ponad_prog = None
+    if ponad_prog:
         return ""
-    if kwota_vat_w_opisie(opis) == _dec(wiersz["vat"]):
-        # Opis niesie /VAT/ z kwotą podatku tej faktury, więc zapłata poszła w MPP i nie ma czego ostrzegać.
+    kwota_z_opisu = kwota_vat_w_opisie(opis)
+    if kwota_z_opisu is not None and kwota_z_opisu == vat_pln_zakupu_lub_none(conn, wiersz["id"]):
         return ""
     return (
-        "; UWAGA: zakup z załącznika nr 15 albo 16 (P_18A = 1). Zapłata poza "
-        "mechanizmem podzielonej płatności rodzi solidarną odpowiedzialność "
-        "nabywcy za zaległości dostawcy (art. 105a ust. 1 i 3 pkt 6 ustawy o VAT)"
+        "; UWAGA: obowiązek z art. 105a ust. 1 ustawy o VAT jest nieustalony: program nie wie, czy "
+        "zakup to towar z załącznika nr 15 czy usługa z załącznika nr 16, nie liczy progów ust. 3 pkt 5 i 7 "
+        "ani przesłanki wiedzy nabywcy, a zapłata nie idzie w MPP"
     )
 
 
@@ -415,7 +427,7 @@ def uwagi_zakupu_przy_rozstrzygnieciu(conn: sqlite3.Connection, pozycja_id: int,
             "SELECT data_waluty, opis FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
         ).fetchone()
         faktura = conn.execute(
-            "SELECT id, numer_faktury, sprzedawca_nip, vat, "
+            "SELECT id, numer_faktury, sprzedawca_nip, "
             "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_zakupu_id,),
@@ -438,7 +450,7 @@ def _uwagi_zakupu(
         conn, nip=wiersz["sprzedawca_nip"], nr_ksef=wiersz["nr_ksef"], data_platnosci=data_waluty
     )
     return _uwaga_o_tytule(wiersz, opis, data_waluty, obowiazek) + _uwaga_mpp_105a(
-        wiersz, opis, data_waluty
+        conn, wiersz, data_waluty, opis
     )
 
 
@@ -544,7 +556,7 @@ def _dopasuj_zakup(
     # `_dopasuj_sprzedaz` (druga zapłata o tej samej kwocie/opisie ma
     # trafić do ręcznego przejrzenia, nie zaklaimować tę samą fakturę ponownie).
     surowi = conn.execute(
-        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, vat, "
+        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, "
         "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
         "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 AND waluta = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL)",
@@ -590,14 +602,16 @@ def _dopasuj_zakup(
                 conn, nip=w["sprzedawca_nip"], nr_ksef=w["nr_ksef"], data_platnosci=data_waluty
             ),
         )
-        # Dopisek 105a (zapłata poza MPP przy P_18A = 1) jest ostrzeżeniem o ryzyku, więc obniża pewność
-        # tak samo jak 108g. Sam w `powod` nikt by go w automacie nie zobaczył.
-        uwaga_105a = _uwaga_mpp_105a(w, opis, data_waluty)
+        # Dopisek 105a przy P_18A = 1 (zapłata poza MPP) jest ostrzeżeniem o ryzyku, więc obniża pewność
+        # tak samo jak 108g. Sam w `powod` nikt by go w automacie nie zobaczył. Bez P_18A = 1 obowiązek jest
+        # tylko nieustalony: dopisek zostaje w `powod`, a pewności nie obniża.
+        uwaga_105a = _uwaga_mpp_105a(conn, w, data_waluty, opis)
+        ryzyko_105a = bool(uwaga_105a) and czy_mpp_z_dokumentu(w["sciezka_xml"]) is True
         return Kandydat(
             faktura_id=w["id"],
             typ="zakup",
             numer=w["numer_faktury"] or f"id={w['id']}",
-            pewnosc="niepewne" if uwaga_108g or uwaga_105a else "pewne",
+            pewnosc="niepewne" if uwaga_108g or ryzyko_105a else "pewne",
             powod=(
                 " oraz ".join(powody)
                 + f"; kwota {kwota_abs} zgodna z brutto faktury"
@@ -846,6 +860,24 @@ def dopasuj_wszystkie(conn: sqlite3.Connection, *, roznica_w_kpir: bool = True) 
                     ),
                 )
             if kandydat is not None and kandydat.pewnosc == "pewne":
+                # Ta sama odmowa co w ręcznym zatwierdzeniu: nadpłata na metodzie kasowej blokuje JPK.
+                przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(
+                    conn, kandydat.typ, kandydat.faktura_id, abs(_dec(p["kwota"]))
+                )
+                if przekroczenie is not None:
+                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {przekroczenie}")
+            if kandydat is not None and kandydat.pewnosc == "pewne":
+                # Ta sama wpłata ręcznie i z wyciągu liczy się w JPK dwa razy: zostaje do przejrzenia.
+                duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+                    conn,
+                    kandydat.typ,
+                    kandydat.faktura_id,
+                    date.fromisoformat(p["data_waluty"]),
+                    abs(_dec(p["kwota"])),
+                )
+                if duplikat is not None:
+                    kandydat = replace(kandydat, pewnosc="niepewne", powod=f"{kandydat.powod}; {duplikat}")
+            if kandydat is not None and kandydat.pewnosc == "pewne":
                 kolumna = "faktura_sprzedazy_id" if kandydat.typ == "sprzedaz" else "faktura_zakupu_id"
                 if kandydat.typ == "zakup":
                     # Znacznik MPP idzie w tym samym zapisie co dopasowanie, inaczej licznik progu go nie widzi.
@@ -933,14 +965,15 @@ def _ustal_zaplate_mpp(
     przyjmuje odpowiedzi domyślnej: gdy faktura podlega MPP, brak i odpowiedzi, i opisu to odmowa.
     Opis z kwotą innej faktury nie świadczy o tej, więc się go nie bierze."""
     faktura = conn.execute(
-        "SELECT numer_faktury, brutto, vat, sciezka_xml FROM faktura_zakupu WHERE id = ?",
+        "SELECT numer_faktury FROM faktura_zakupu WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if faktura is None:
         raise BankError(f"Brak faktury zakupu id={faktura_id}", kod="bank.nieznana_faktura")
     data_platnosci = date.fromisoformat(pozycja["data_waluty"])
     kwota_z_opisu = kwota_vat_w_opisie(pozycja["opis"] or "")
-    if kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura["vat"]):
+    vat_pln = vat_pln_zakupu_lub_none(conn, faktura_id)
+    if kwota_z_opisu is not None and vat_pln is not None and kwota_z_opisu == vat_pln:
         if odpowiedz is False:
             raise BankError(
                 "Opis wyciągu niesie podpole /VAT/ z kwotą podatku tej faktury, czyli zapłatę w MPP, "
@@ -949,7 +982,17 @@ def _ustal_zaplate_mpp(
             )
         return 1
     if odpowiedz is None:
-        if obowiazek_mpp(_dec(faktura["brutto"]), faktura["sciezka_xml"], data_platnosci):
+        try:
+            podlega = obowiazek_mpp(conn, faktura_id, data_platnosci)
+        except BankError as blad:
+            if blad.kod != "bank.mpp_brak_kursu":
+                raise
+            raise BankError(
+                f"Faktura {faktura['numer_faktury'] or faktura_id} jest w walucie bez kursu, więc nie wiadomo, "
+                f"czy przekracza próg MPP. {blad} Bez tego wskaż: `--mpp tak` albo `--mpp nie`.",
+                kod="bank.mpp_brak_odpowiedzi",
+            ) from blad
+        if podlega:
             raise BankError(
                 f"Faktura {faktura['numer_faktury'] or faktura_id} podlega MPP (P_18A = 1, kwota "
                 "powyżej progu), a opis wyciągu nie mówi, jak zapłacono. Wskaż: `--mpp tak` albo `--mpp nie`.",
@@ -971,10 +1014,8 @@ def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura
         return True
     if znacznik is not None:
         return False
-    faktura = conn.execute(
-        "SELECT brutto, sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_id,)
-    ).fetchone()
-    return obowiazek_mpp(_dec(faktura[0]), faktura[1], date.fromisoformat(pozycja["data_waluty"])) is not False
+    # Brak kursu przy P_18A = 1 kończy się wyżej odmową `bank.mpp_brak_odpowiedzi`, więc tu kwota w złotych jest.
+    return obowiazek_mpp(conn, faktura_id, date.fromisoformat(pozycja["data_waluty"])) is not False
 
 
 def _sprawdz_fakture_dopasowania(
@@ -988,7 +1029,7 @@ def _sprawdz_fakture_dopasowania(
     """Faktura wskazana ręcznie: istnieje, jest wystawiona, a wpływ i wypłata zgadzają się z jej kierunkiem.
     Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę. Faktura w złotych
     nie zamyka się płatnością z rachunku w innej walucie (automat wymaga tej samej waluty) i nie
-    przyjmuje drugiej płatności: program uznaje taką fakturę za opłaconą, a nie sumuje wpłat."""
+    przyjmuje kolejną płatność tylko do wysokości reszty do zapłaty (wpłata częściowa), a nadpłatę odmawia."""
     if typ == "sprzedaz":
         faktura = conn.execute(
             "SELECT numer, brutto, status, waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -1025,11 +1066,35 @@ def _sprawdz_fakture_dopasowania(
         (faktura_id, pozycja_id),
     ).fetchone()
     if faktura["waluta"] == "PLN" and oplacona is not None:
-        raise BankError(
-            f"Faktura {faktura['numer']} w złotych ma już przypisaną pozycję wyciągu id={oplacona[0]}. "
-            "Druga płatność za nią nie jest modelowana, więc przypisanie nie zostało zapisane.",
-            kod="bank.faktura_juz_oplacona",
-        )
+        # Wpłata częściowa jest modelowana: rozrachunki odejmują każdą płatność od należności.
+        # Odmowa jest tam, gdzie reszty już nie ma, albo płatność by ją przekroczyła.
+        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id)
+        if reszta is None:
+            raise BankError(
+                f"Faktura {faktura['numer']} w złotych jest już opłacona (pozycja wyciągu id={oplacona[0]}). "
+                "Przypisanie nie zostało zapisane.",
+                kod="bank.faktura_juz_oplacona",
+            )
+        if abs(kwota) > reszta:
+            raise BankError(
+                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {reszta} zł za fakturę {faktura['numer']}. "
+                "Przypisanie nie zostało zapisane.",
+                kod="bank.nadplata_faktury",
+            )
+
+
+def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
+    """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
+    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup odejmuje wpłaty od brutto."""
+    if typ == "sprzedaz":
+        from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
+
+        wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+        return rozrachunki.reszta_do_zaplaty(conn, wiersz)
+    brutto = _dec(conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
+    wplacone = conn.execute("SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchall()
+    reszta = brutto - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
+    return reszta if reszta > 0 else None
 
 
 def zatwierdz_dopasowanie(
@@ -1077,6 +1142,14 @@ def zatwierdz_dopasowanie(
             pozycja_id,
             waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
         )
+        przekroczenie = podatki_vat_kasowy.przekroczenie_brutto(conn, typ, faktura_id, abs(_dec(pozycja["kwota"])))
+        if przekroczenie is not None:
+            raise BankError(przekroczenie, kod="bank.kasowa_przekroczenie_brutto")
+        duplikat = podatki_vat_kasowy.reczna_ta_sama_wplata(
+            conn, typ, faktura_id, date.fromisoformat(pozycja["data_waluty"]), abs(_dec(pozycja["kwota"]))
+        )
+        if duplikat is not None:
+            raise BankError(duplikat, kod="bank.kasowa_reczna_ta_sama_wplata")
         kolumna = "faktura_sprzedazy_id" if typ == "sprzedaz" else "faktura_zakupu_id"
         if typ == "zakup":
             znacznik_mpp = _ustal_zaplate_mpp(conn, pozycja, faktura_id, zaplata_mpp)
@@ -1130,9 +1203,8 @@ def zatwierdz_dopasowanie(
 def _znacznik_mpp_z_opisu(conn: sqlite3.Connection, opis: str, faktura_id: int) -> int | None:
     """Znacznik MPP wynikający z samego opisu: podpole /VAT/ z kwotą VAT tej faktury. Gdy opis nie rozstrzyga,
     zostaje NULL (nie wiadomo), a nie 0: program nie orzeka, że zapłata była zwykła."""
-    faktura = conn.execute("SELECT vat FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
     kwota_z_opisu = kwota_vat_w_opisie(opis)
-    if faktura is not None and kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura[0]):
+    if kwota_z_opisu is not None and kwota_z_opisu == vat_pln_zakupu_lub_none(conn, faktura_id):
         return 1
     return None
 

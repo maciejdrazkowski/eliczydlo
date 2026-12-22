@@ -56,7 +56,7 @@ import httpx
 
 from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.plik_wyniku import ZapisPoWysylce, zapisz_wpis_z_plikiem
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
@@ -150,6 +150,9 @@ class WynikWystawienia:
     #: o limicie leży w `uslugi`, a ta warstwa jej nie importuje. Puste, gdy
     #: sprzedaż nie jest zwolniona albo nie przekracza limitu.
     ostrzezenia_limitu_vat: list[str] = field(default_factory=list)
+    #: Błąd zapisu pliku UPO po wysłaniu do KSeF (`PlikWynikuError`, tekst). Wysyłka się dokonała, więc
+    #: wystawienie i księgowanie zostają; plik czeka w `plik_oczekujacy` na `eliczydlo plik ponow`.
+    ostrzezenie_pliku_upo: str | None = None
 
 
 #: Polecenie, którym wystawia się nową fakturę danej serii w miejsce odrzuconej.
@@ -373,6 +376,16 @@ def sprawdz_przed_numerem(
     sam warunek `odmow_gdy_otwarta` sprawdza `wystaw` w transakcji, po
     rezerwacji numeru, bo między tę odmową a rezerwacją mógł ktoś zapisać
     próbę."""
+    # Faktury przed programem nie mają numeru, który program zna, a numeruje od 1: wystawienie
+    # powtórzyłoby ich numery w KSeF, więc odmowa idzie przed rezerwacją numeru.
+    if cfg.dane_surowe.get("dzialalnosc", {}).get("pierwsza_sprzedaz_wystawiona") is True:
+        raise FakturyError(
+            "config.toml [dzialalnosc] pierwsza_sprzedaz_wystawiona = true: faktury sprzedaży wystawiono już "
+            "przed programem, a program nie zna ich ostatniego numeru i numeruje od 1. "
+            "CO ZROBIĆ: wystawianie jest wstrzymane, dopóki program nie obsłuży numeracji z poprzedniego programu "
+            "(patrz src/eliczydlo/faktury/README.md).",
+            kod="faktury.numeracja_przed_programem",
+        )
     stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
     if tryb != "offline":
         _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko or cfg.ksef_srodowisko_domyslne)
@@ -451,6 +464,37 @@ def _sprawdz_zaliczki_do_rozliczenia(
                 kod="faktury.wystaw_faktury")
 
 
+def sprawdz_tozsamosc_zaliczek(
+    conn: sqlite3.Connection,
+    zaliczki_ids: tuple[int, ...],
+    *,
+    rodzaj_id: str,
+    kod_kraju: str,
+    waluta: str,
+) -> None:
+    """Zaliczka pomniejsza fakturę rozliczeniową tylko u tego samego nabywcy i w tej samej walucie (art. 106f ust. 3
+    ustawy o VAT). NIP sprawdza `_sprawdz_zaliczki_do_rozliczenia`, ale nabywca zagraniczny bez numeru ma pusty NIP,
+    więc dwaj tacy nabywcy przeszliby tam jako ten sam. Tu porównuje się rodzaj identyfikatora i kraj. Kwot program
+    nie przelicza między walutami, więc waluta zaliczki musi być walutą faktury rozliczeniowej."""
+    for zaliczka_id in zaliczki_ids:
+        numer, zal_rodzaj, zal_kraj, zal_waluta = conn.execute(
+            "SELECT numer, nabywca_rodzaj_id, nabywca_kod_kraju, waluta FROM faktura_sprzedazy WHERE id = ?",
+            (zaliczka_id,),
+        ).fetchone()
+        if (zal_rodzaj, zal_kraj) != (rodzaj_id, kod_kraju):
+            raise FakturyError(
+                f"Zaliczka {numer} jest wystawiona innemu nabywcy niż faktura rozliczeniowa (inny rodzaj "
+                "identyfikatora albo kraj). Podaj zaliczkę tego nabywcy.",
+                kod="faktury.zaliczka_innego_nabywcy",
+            )
+        if zal_waluta != waluta:
+            raise FakturyError(
+                f"Zaliczka {numer} jest w walucie {zal_waluta}, a faktura rozliczeniowa w {waluta}. Program nie "
+                "przelicza kwot między walutami, więc zaliczka musi być w walucie rozliczenia.",
+                kod="faktury.zaliczka_inna_waluta",
+            )
+
+
 def _sprawdz_sprzedaz_poza_zawieszeniem(
     conn: sqlite3.Connection, seria: numeracja.Seria, data_sprzedazy: date
 ) -> None:
@@ -466,6 +510,16 @@ def _sprawdz_sprzedaz_poza_zawieszeniem(
             "wpisanym do CEIDG albo KRS. W okresie zawieszenia nie ma sprzedaży (art. 25 ust. 1 "
             "ustawy Prawo przedsiębiorców). Wybierz datę sprzedaży poza zawieszeniem.",
             kod="faktury.sprzedaz_w_zawieszeniu")
+
+
+def _sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
+    """Numer faktury niesie rok serii (FV/{rok}/N), a KSeF i katalog roku biorą go z numeru. Data wystawienia
+    w innym roku niż wybrany rok przeniosłaby fakturę do złego roku, więc odmowa idzie przed rezerwacją numeru."""
+    if dane.data_wystawienia.year != rok:
+        raise FakturyError(
+            f"Data wystawienia {dane.data_wystawienia.isoformat()} jest w innym roku niż wybrany rok serii ({rok}). "
+            "Numer faktury niesie rok serii, więc wybierz rok zgodny z datą wystawienia albo zmień datę.",
+            kod="faktury.wystaw_faktury")
 
 
 def _sprawdz_zgodnosc_serii(
@@ -503,6 +557,14 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
         if zdanie is not None:
             raise FakturyError(f"Faktury nie wystawiono. {zdanie}", kod="faktury.metoda_kasowa")
         return False
+    niekasowe = sorted({p.stawka_vat for p in probe.pozycje} - set(podatki_vat_kasowy.STAWKI_KASOWE))
+    if niekasowe:
+        raise FakturyError(
+            "Faktury nie wystawiono. Metoda kasowa rozlicza stawki 23, 8, 5, 0 i zw, a na fakturze jest "
+            f"{', '.join(niekasowe)}: program takiej faktury na metodzie kasowej nie rozlicza (art. 21 ust. 1 "
+            "ustawy o VAT), więc jej nie wystawia.",
+            kod="faktury.metoda_kasowa_stawka",
+        )
     try:
         podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dzien)
     except PodatkiError as blad:
@@ -530,6 +592,27 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
     return True
 
 
+def _sprawdz_szkic_nie_nalezy_do_planu(conn: sqlite3.Connection, rok: int, seria: numeracja.Seria) -> None:
+    """Szkic przypisany do planu w `wystawiana` należy do tego planu. Inne wystawienie podjęłoby go
+    z nową treścią (`wystaw` wznawia pierwszy niedokończony szkic roku i serii), a KSeF dostałby tę
+    fakturę pod numerem planu, którego treść już nie pasuje. Odmowa stoi przed każdym zapisem;
+    drogą naprawczą jest wznowienie planu."""
+    szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
+    if szkic is None:
+        return
+    plan = conn.execute(
+        "SELECT id FROM plan_faktury WHERE faktura_id = ? AND status = 'wystawiana'", (szkic.id,)
+    ).fetchone()
+    if plan is None:
+        return
+    raise FakturyError(
+        f"Szkic {szkic.numer} należy do planu nr {plan[0]}, który jest w wystawianiu. "
+        "Inne wystawienie przejęłoby ten szkic i zmieniło jego treść, a KSeF dostałby ją pod numerem planu. "
+        f"Wznów plan: `faktury plan wznow --id {plan[0]}` (pyta KSeF, nie wysyła ponownie).",
+        kod="faktury.szkic_planu",
+    )
+
+
 def wystaw(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -547,6 +630,8 @@ def wystaw(
     koryguje_fakture_id: int | None = None,
     typ_korekty: int | None = None,
     zaliczki_ids: tuple[int, ...] = (),
+    gtu: frozenset[str] = frozenset(),
+    tp: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawienia:
     """Wystawia (i w trybie online — wysyła) fakturę sprzedaży.
@@ -599,6 +684,7 @@ def wystaw(
         raise FakturyError(
             "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
             "serii FV nie może jej wskazywać.", kod="faktury.wystaw_faktury")
+    _sprawdz_szkic_nie_nalezy_do_planu(conn, rok, seria)
     sprawdz_przed_numerem(
         cfg,
         conn,
@@ -647,7 +733,13 @@ def wystaw(
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
+    if seria == "ROZ":
+        sprawdz_tozsamosc_zaliczek(
+            conn, zaliczki_ids,
+            rodzaj_id=probe.nabywca.rodzaj_id, kod_kraju=probe.nabywca.kod_kraju, waluta=probe.waluta,
+        )
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
+    _sprawdz_rok_serii(probe, rok)
     if zastepuje_fakture_id is not None:
         sprawdz_date_zastepczej(
             conn, zastepuje_fakture_id, probe.data_sprzedazy,
@@ -773,6 +865,9 @@ def wystaw(
                 rachunek_bankowy_iban = ?, rachunek_bankowy_bank = ?,
                 koryguje_fakture_id = ?, typ_korekty = ?,
                 offline_przypadek = ?,
+                miejsce_wystawienia = ?, termin_platnosci = ?, nabywca_rozlicza_podatek = ?,
+                vat_ue_ostatni = ?, zwolnienie_sme_kraj = ?,
+                gtu = ?, tp = ?,
                 zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             WHERE id = ?
             """,
@@ -816,6 +911,15 @@ def wystaw(
                 # kolumn: wznowiony szkic może zmienić tryb między próbami,
                 # a kolumna ma opisywać TEN XML, nie pierwszą próbę.
                 offline_przypadek,
+                dane.miejsce_wystawienia,
+                None if dane.termin_platnosci is None else dane.termin_platnosci.isoformat(),
+                None
+                if dane.nabywca_rozlicza_podatek is None
+                else ('tak' if dane.nabywca_rozlicza_podatek else 'nie'),
+                dane.vat_ue_ostatni,
+                dane.zwolnienie_sme_kraj,
+                ",".join(sorted(gtu)),
+                1 if tp else 0,
                 szkic.id,
             ),
         )
@@ -1051,7 +1155,7 @@ def wystaw(
     if wynik_wysylki.upo_xml is not None:
         sciezka_upo = katalog_xml / f"{szkic.numer.replace('/', '_')}-UPO.xml"
 
-    with transakcja(conn):
+    with ZapisPoWysylce() as zapis, transakcja(conn):
         conn.execute(
             """
             UPDATE faktura_sprzedazy SET
@@ -1114,7 +1218,8 @@ def wystaw(
         tryb_wystawienia="online",
         nr_ksef=wynik_wysylki.nr_ksef,
         sciezka_xml=sciezka_xml,
-        sciezka_upo=sciezka_upo,
+        sciezka_upo=None if zapis.blad is not None else sciezka_upo,
+        ostrzezenie_pliku_upo=None if zapis.blad is None else str(zapis.blad),
         ostrzezenia_bialej_listy=ostrzezenia_bialej,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
