@@ -1830,12 +1830,14 @@ def test_spolka_bez_odpowiedzi_o_metode_odmawia_i_wskazuje_kartoteke_spolki(
     _nadwyzka_zero(baza_ksiegowa, ustawienia)
     baza_ksiegowa.execute(
         "INSERT INTO profil_vat_spolki (obowiazuje_od, obowiazuje_do, status_vat, podstawa, czestotliwosc_jpk, metoda_kasowa) "
-        "VALUES ('2026-01-01', NULL, 'czynny', 'zgłoszenie VAT-R', 'miesieczna', NULL)"
+        "VALUES ('2026-01-01', NULL, 'czynny', 'zgłoszenie VAT-R', 'kwartalna', NULL)"
     )
     baza_ksiegowa.commit()
 
     odp = klient.post("/vat-jpk/generuj-v7m", data=_dane(csrf, okres=OKRES))
 
+    # Odpowiedź o metodę jest wymagana tylko przy kwartalnym JPK (art. 99 ust. 2 ustawy o VAT), więc
+    # brak odpowiedzi odmawia dopiero przy kwartalnej częstotliwości. Przy miesięcznej V7M powstaje bez niej.
     assert odp.status_code == 409, odp.text[:300]
     assert "kartoteka statusu VAT spółki" in odp.text
     assert "Profile podatkowe" not in odp.text
