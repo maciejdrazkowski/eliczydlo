@@ -677,7 +677,8 @@ class EkranFakturySprzedazy(QWidget):
             self,
             "Cofnięcie zapłaty kasowej",
             f"Usunięto zapłatę {wynik.kwota_brutto} zł z dnia {wynik.data_zaplaty} za fakturę "
-            f"{wynik.numer_faktury}. Ślad zostaje w dzienniku zdarzeń.",
+            f"{wynik.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
+            + (f"\n\n{wynik.uwaga}" if wynik.uwaga else ""),
         )
 
     def _dodaj_raport_kasy(self) -> None:

@@ -381,12 +381,22 @@ def zapisz_dywidende(
     zysk_spoza_ryczaltu: bool = False,
 ) -> WynikDywidendy:
     """Wpis dywidendy albo zaliczki wspólnikowi: podatek 19 % przy wypłacie, termin wpłaty i
-    wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy brakuje daty wypłaty, gdy wypłata
-    przypada w likwidacji (KSH art. 275 § 2), gdy dywidenda ma uchwałę przed końcem roku obrotowego (KSH art. 231) albo gdy wpis łamie KSH art. 193-195. Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19)
-    dostaje dywidenda z podziału zysku z okresu ryczałtu, także po wyjściu z ryczałtu. Wypłata z zysku spoza
-    ryczałtu idzie z `zysk_spoza_ryczaltu=True`, bez pomniejszenia."""
+    wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy wspólnik jest osobą prawną (jego dywidenda
+    idzie z CIT, art. 22 CIT, a nie z PIT), gdy brakuje daty wypłaty, gdy wypłata przypada w likwidacji
+    (KSH art. 275 § 2), gdy dywidenda ma uchwałę przed końcem roku obrotowego (KSH art. 231) albo gdy wpis
+    łamie KSH art. 193-195. Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19) dostaje dywidenda z podziału
+    zysku z okresu ryczałtu, także po wyjściu z ryczałtu. Wypłata z zysku spoza ryczałtu idzie z
+    `zysk_spoza_ryczaltu=True`, bez pomniejszenia."""
     wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
+    rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
+    if rezydencja is not None and rezydencja.osoba == "prawna":
+        raise NieprawidloweDaneError(
+            "Dywidenda wspólnika będącego osobą prawną nie podlega 19 % z PIT: ta stawka dotyczy osób fizycznych "
+            "(art. 30a ust. 1 pkt 1 PIT). Dla spółki podatek to CIT (art. 22 ust. 1 CIT), a zwolnienie z art. 22 ust. 4 "
+            "CIT zależy od udziału i okresu posiadania. Program tego nie liczy: rozlicz dywidendę poza programem.",
+            kod="dywidenda.osoba_prawna",
+        )
     kwota_g = _grosze(kwota)
     podstawa_g = None if podstawa_zaliczki is None else _grosze(podstawa_zaliczki)
     zaliczki_roku_g = 0
@@ -441,7 +451,6 @@ def zapisz_dywidende(
     termin = terminarz_model.termin_zryczaltowanego_podatku(dzien_wyplaty).data
     termin_8ar = _termin_pit8ar(dzien_wyplaty.year)
     ostrzezenia = _ostrzezenia_art233(conn, rok_obrotowy)
-    rezydencja = uslugi_rezydencja.dla_odbiorcy(conn, wspolnik_n)
     if rezydencja is not None:
         tekst = uslugi_rezydencja.ostrzezenie_certyfikatu(rezydencja, dzien_wyplaty)
         if tekst is not None:

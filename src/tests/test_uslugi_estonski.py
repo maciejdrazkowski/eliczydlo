@@ -23,6 +23,7 @@ from types import SimpleNamespace
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
@@ -154,10 +155,14 @@ def test_zawiadomienie_po_przesunietym_terminie_nie_zmienia_kartoteki(conn):
 
 
 def test_niespelniony_warunek_odmawia_i_nic_nie_zapisuje(conn):
+    # Rok 2029 jest po roku rozpoczęcia (2026) i dwóch kolejnych latach, więc „nie” w zatrudnieniu odmawia.
     odpowiedzi = dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False)
 
     with pytest.raises(PodatkiError) as blad:
-        _zawiadomienie(conn, odpowiedzi=odpowiedzi)
+        _zawiadomienie(
+            conn, odpowiedzi=odpowiedzi, okres=date(2029, 1, 1), data_zlozenia=date(2029, 1, 20),
+            dzisiaj=date(2029, 1, 25),
+        )
 
     assert blad.value.kod == "podatki.estonski_warunek"
     assert "zatrudnienie_lub_wydatki" in str(blad.value)
@@ -190,13 +195,13 @@ def test_rozpoczynajacy_nadal_odmawia_przy_innym_niespelnionym_warunku(conn):
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
 
 
-def test_maly_z_nie_przy_zatrudnieniu_nadal_odmawia(conn):
-    # Mały podatnik odpowiada na warunek w wariancie z ust. 3 (1 osoba), więc „nie” zostaje odmową.
-    with pytest.raises(PodatkiError) as blad:
-        _zawiadomienie(conn, odpowiedzi=dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False), stawka="maly")
+def test_maly_w_roku_rozpoczecia_nie_odpowiada_na_zatrudnienie(conn):
+    # Art. 28j ust. 2 pkt 2 dotyczy każdego podatnika rozpoczynającego działalność, a nie tylko statusu
+    # „rozpoczynający”. Rok startu 2026 nie wymaga odpowiedzi „tak” na warunek zatrudnienia.
+    zaw = _zawiadomienie(conn, odpowiedzi=dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False), stawka="maly")
 
-    assert blad.value.kod == "podatki.estonski_warunek"
-    assert "zatrudnienie_lub_wydatki" in str(blad.value)
+    assert zaw.okres_od == _OKRES
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 1
 
 
 def test_brak_oswiadczenia_odmawia_zamiast_zgadywac_warunku(conn):
@@ -419,6 +424,28 @@ def test_ta_sama_uchwala_drugi_raz_odmawia_bez_drugiego_wiersza(conn):
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
 
 
+def test_dwa_ukryte_zyski_tego_samego_dnia_z_innym_opisem_to_dwie_pozycje(conn):
+    # Dwóch wspólników, 1 000 zł każdy, tego samego dnia (5.03.2026), stawka 10 %. Pierwszy ryczałt 100 zł; drugi to
+    # przyrost od sumy 2 000 zł: 200 zł - 100 zł = 100 zł. Razem 200 zł (20 000 gr). Ten sam opis to już duplikat.
+    _ryczalt(conn)
+    for opis in ("Wypłata dla wspólnika A", "Wypłata dla wspólnika B"):
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2026, 3, 5),
+            kwota=Decimal("1000"), rok_zysku=None, opis=opis,
+        )
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 2
+    assert _liczba(conn, "SELECT SUM(ryczalt_grosze) FROM estonski_podstawa") == 20000
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2026, 3, 5),
+            kwota=Decimal("1000"), rok_zysku=None, opis="Wypłata dla wspólnika A",
+        )
+
+    assert blad.value.kod == "podatki.estonski_duplikat"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 2
+
+
 def test_suma_podzialow_roku_ogranicza_limit_zysku(conn, monkeypatch):
     # Zysk netto roku 2026 z księg (podmieniony w teście): 150 000 zł. Pierwszy podział 100 000 zł,
     # drugi 60 000 zł: razem 160 000 zł > 150 000 zł, więc odmowa. Sam drugi podział (60 000 zł)
@@ -549,8 +576,9 @@ def test_cofniecie_wiekszej_kwoty_niz_wplacono_odmawia(conn):
     assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 1000
 
 
-def test_cofniecie_wplaty_podzialu_z_dywidenda_odmawia(conn, cfg):
+def test_cofniecie_wplaty_podzialu_z_dywidenda_przechodzi_bez_zmiany_dywidendy(conn, cfg):
     # Podział 100 000 zł daje ryczałt 10 000 zł (1 000 000 gr), wpłacony w całości; dywidenda wskazuje podział.
+    # Dywidenda liczy pomniejszenie z `ryczalt_grosze`, więc cofnięcie wpłaty nie odmawia i nie rusza wiersza dywidendy.
     _ryczalt(conn)
     podzial = _podzial(conn)
     uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=podzial.id, kwota_zl=10000)
@@ -568,11 +596,10 @@ def test_cofniecie_wplaty_podzialu_z_dywidenda_odmawia(conn, cfg):
         udzial=Decimal("100"),
     )
 
-    with pytest.raises(PodatkiError) as blad:
-        uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=podzial.id, kwota_zl=10000)
+    uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=podzial.id, kwota_zl=10000)
 
-    assert blad.value.kod == "podatki.estonski_podstawa_dywidenda"
-    assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 1000000
+    assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 0
+    assert _liczba(conn, "SELECT pomniejszenie_grosze FROM dywidenda") == 900000
 
 
 def test_usuniecie_podzialu_z_dywidenda_odmawia(conn, cfg):
@@ -1130,8 +1157,8 @@ def test_ryczalt_miesiaca_liczony_od_sumy_zaokraglonej_do_zlotych(conn):
 
 
 def test_podzial_z_roku_niekalendarzowego_odmawia_przed_zapisem(conn):
-    # Rozpoczęcie 1.07.2027, rok ryczałtu od tego dnia. Termin podziału liczony jak dla roku kalendarzowego
-    # (31.03.2028) byłby błędny, więc program odmawia przed zapisem; ukryte zyski zostają dostępne.
+    # Ryczałt od 1.07.2027 bez okresu ksiąg: koniec roku podatkowego uchwały nie jest znany, więc program
+    # odmawia przed zapisem (nie zgaduje terminu 31.03.2028). Ukryte zyski zostają dostępne.
     uslugi_estonski.zapisz_oswiadczenia(
         conn, kontekst=kontekst_testowy("owiadczenia"), okres_od=date(2027, 7, 1), odpowiedzi=dict(_WSZYSTKIE_TAK),
     )
@@ -1150,5 +1177,60 @@ def test_podzial_z_roku_niekalendarzowego_odmawia_przed_zapisem(conn):
             conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 10, 10),
             kwota=Decimal("100000"), rok_zysku=2027, opis="Uchwała nr 1/2027",
         )
+    assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+def _ryczalt_od_startu_w_marcu_2027(conn):
+    # Start 15.03.2027: ryczałt od dnia rozpoczęcia, status rozpoczynający (art. 28o ust. 1 pkt 1 CIT).
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=date(2027, 3, 15), odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst_testowy("ZAW-RD"),
+        okres_od=date(2027, 3, 15),
+        data_zlozenia=date(2027, 3, 20),
+        status_stawki="rozpoczynajacy",
+        data_rozpoczecia=date(2027, 3, 15),
+        dzisiaj=date(2027, 3, 25),
+    )
+
+
+def test_podzial_spolki_od_startu_w_polowie_roku_ma_termin_z_roku_kalendarzowego(conn):
+    # Pierwszy rok od 15.03.2027 do 31.12.2027 (art. 8 ust. 2 CIT), późniejsze lata kalendarzowe. Uchwała 10.06.2029
+    # w okresie ksiąg 1.01–31.12.2029: rok kalendarzowy, więc termin do 31.03.2030. To niedziela, więc 1.04.2030
+    # (art. 12 § 5 OP). Ryczałt 20 % z 100 000 zł = 20 000 zł (stawka za 2029: pozostały).
+    _ryczalt_od_startu_w_marcu_2027(conn)
+    ksiegi_model.otworz_okres(conn, nazwa="2029", data_od=date(2029, 1, 1), data_do=date(2029, 12, 31))
+    uslugi_estonski.zapisz_status_roku(
+        conn,
+        kontekst=kontekst_testowy("status 2029"),
+        rok=2029,
+        status_stawki="pozostaly",
+        data_rozpoczecia=date(2027, 3, 15),
+    )
+
+    wynik = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2029, 6, 10),
+        kwota=Decimal("100000"), rok_zysku=2028, opis="Uchwała nr 1/2029",
+    )
+
+    assert wynik.podstawa.termin_wplaty == date(2030, 4, 1)
+    assert wynik.podstawa.ryczalt_grosze == 2_000_000
+
+
+def test_podzial_w_niekalendarzowym_roku_ksiag_odmawia_przed_zapisem(conn):
+    # Okres ksiąg 1.03.2029–28.02.2030 obejmuje uchwałę 10.06.2029 i kończy się 28.02, więc rok nie jest kalendarzowy:
+    # termin 31.03.2030 byłby błędny, a program go nie liczy.
+    _ryczalt_od_startu_w_marcu_2027(conn)
+    ksiegi_model.otworz_okres(conn, nazwa="2029/2030", data_od=date(2029, 3, 1), data_do=date(2030, 2, 28))
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2029, 6, 10),
+            kwota=Decimal("100000"), rok_zysku=2028, opis="Uchwała nr 1/2029",
+        )
+
     assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
