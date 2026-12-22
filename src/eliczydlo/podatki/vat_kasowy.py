@@ -134,7 +134,9 @@ def rozloz(
     return tuple(zdarzenia)
 
 
-def wymagaj_metody_kasowej(conn: sqlite3.Connection, *, dzien: date, jpk: str | None = None) -> None:
+def wymagaj_metody_kasowej(
+    conn: sqlite3.Connection, *, dzien: date, jpk: str | None = None, od_dzialalnosci: date | None = None
+) -> None:
     """Odmowa, gdy profil obowiązujący `dzien` nie pozwala na metodę kasową: profil musi być
     kwartalny (art. 99 ust. 2 ustawy o VAT), a podatnik mały (art. 2 pkt 25). `jpk` to nazwa pliku
     ("V7M" albo "V7K") przy generowaniu JPK; przy wystawianiu faktury `None`."""
@@ -147,15 +149,15 @@ def wymagaj_metody_kasowej(conn: sqlite3.Connection, *, dzien: date, jpk: str | 
             "deklaracje kwartalne (art. 99 ust. 2 ustawy o VAT), czyli JPK_V7K.",
             kod="jpk.v7m_metoda_kasowa",
         )
-    wymagaj_maly_podatnik_kasowa(conn, rok=dzien.year)
+    wymagaj_maly_podatnik_kasowa(conn, rok=dzien.year, od_dzialalnosci=od_dzialalnosci)
     wymagaj_nie_przekroczono_w_roku(conn, dzien=dzien)
 
 
-def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int) -> None:
+def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int, od_dzialalnosci: date | None = None) -> None:
     """Odmowa wyboru metody kasowej, gdy sprzedaż roku poprzedniego przekroczyła limit małego
     podatnika (art. 2 pkt 25 i art. 21 ust. 1 ustawy o VAT). Zerowa sprzedaż przechodzi bez kursu,
     każda inna wymaga potwierdzonego kursu euro (`maly-podatnik kurs zapisz`)."""
-    obrot = podatki_maly.obrot_roku_poprzedniego_pewny(conn, rok=rok)
+    obrot = podatki_maly.obrot_roku_poprzedniego_pewny(conn, rok=rok, od_dzialalnosci=od_dzialalnosci)
     if obrot == 0:
         return
     if not _maly_podatnik_w_limicie(conn, rok=rok, obrot=obrot):

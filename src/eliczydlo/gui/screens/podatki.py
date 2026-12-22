@@ -819,7 +819,10 @@ class EkranPodatki(QWidget):
 
         self._wyczysc_pola()
 
-    def _wyczysc_pola(self) -> None:
+    def _wyczysc_zaliczke(self) -> None:
+        """Etykiety wyniku zaliczki PIT i składek z `_pokaz_dane_zaliczki`. Wołane przed każdym
+        przeliczeniem, więc wynik poprzedniego miesiąca nie zostaje pod polem nowego, także gdy
+        program odmówi."""
         for etykieta in (
             self._etykieta_przychod,
             self._etykieta_koszty,
@@ -835,6 +838,13 @@ class EkranPodatki(QWidget):
             self._etykieta_skladki_spoleczne,
             self._etykieta_zastrzezenie_skladka,
             self._etykieta_zastrzezenie_zaliczki,
+        ):
+            etykieta.setText("—")
+
+    def _wyczysc_pit36l(self) -> None:
+        """Wynik PIT-36L za rok („Policz PIT-36L roczny"). Wołane przed każdym zleceniem, więc wynik
+        poprzedniego roku nie zostaje pod polem nowego, także gdy program odmówi."""
+        for etykieta in (
             self._etykieta_przychod_roczny,
             self._etykieta_koszty_roczne,
             self._etykieta_remanent_poczatkowy,
@@ -850,9 +860,23 @@ class EkranPodatki(QWidget):
             self._etykieta_zaliczki_zaplacone_rocznie,
             self._etykieta_skladka_roczna_zaplacona,
             self._etykieta_kwota_doplata,
-            self._etykieta_do_zaplaty_razem,
-            self._etykieta_po_terminie_razem,
-            self._etykieta_uzgodnione_w_banku,
+        ):
+            etykieta.setText("—")
+
+    def _wyczysc_platnosci(self) -> None:
+        """Wynik zakładki „Płatności". Wołane przed każdym pokazaniem zobowiązań, więc zobowiązania
+        poprzedniego miesiąca nie zostają pod polem nowego, także gdy program odmówi."""
+        self._etykieta_do_zaplaty_razem.setText("—")
+        self._etykieta_po_terminie_razem.setText("—")
+        self._etykieta_uzgodnione_w_banku.setText("—")
+        self._tabela_platnosci.setRowCount(0)
+        self._etykieta_platnosci_puste.setText(_ZDANIE_PLATNOSCI_NIEPOLICZONE)
+
+    def _wyczysc_skladke(self) -> None:
+        """Wynik składki zdrowotnej: karta z kwotą i terminem, tabela „Jak obliczono" i tabela miesięczna.
+        Wołane przed każdym przeliczeniem, więc wynik poprzedniego miesiąca nie zostaje pod polem nowego,
+        także gdy program odmówi."""
+        for etykieta in (
             self._etykieta_skladka_do_zaplaty,
             self._etykieta_skladka_termin,
             self._etykieta_skladka_status,
@@ -861,19 +885,26 @@ class EkranPodatki(QWidget):
         self._etykieta_dra_skladka.setText("")
         self._tabela_wyliczenie_skladki.setRowCount(0)
         # Stan 3 karty „Jak obliczono składkę?" — ta metoda jest JEDYNYM
-        # miejscem, które czyści tę tabelę (z `__init__` i z
-        # `_podmiot_zmieniony`/`_uniewaznij_wyliczenia`), więc zdanie
+        # miejscem, które czyści tę tabelę (z `__init__`, `_podmiot_zmieniony`,
+        # `_uniewaznij_wyliczenia` i przed każdym przeliczeniem), więc zdanie
         # stanu pustego należy tutaj, a nie w każdym z wołających osobno.
         self._etykieta_wyliczenie_skladki_puste.setText(_ZDANIE_WYLICZENIE_NIEPOLICZONE)
         self._wyliczenie_skladki = ()
         self._tabela_miesiace_skladki.setRowCount(0)
         self._etykieta_miesiace_skladki_puste.setVisible(False)
+
+    def _wyczysc_pola(self) -> None:
+        self._wyczysc_zaliczke()
+        self._wyczysc_pit36l()
+        self._wyczysc_platnosci()
+        self._wyczysc_skladke()
         self._wyczysc_os()
         self._etykieta_os_naglowek.setText(_ZDANIE_OS_NIEPOLICZONE)
 
     # --- akcje ---
 
     def _przelicz_zaliczke(self) -> None:
+        self._wyczysc_zaliczke()
         miesiac = self._pole_miesiac.text().strip()
         if not miesiac:
             QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
@@ -902,6 +933,7 @@ class EkranPodatki(QWidget):
         )
 
     def _pobierz_platnosci(self) -> None:
+        self._wyczysc_platnosci()
         miesiac = self._pole_miesiac_platnosci.text().strip()
         if not miesiac:
             QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
@@ -912,6 +944,7 @@ class EkranPodatki(QWidget):
         )
 
     def _przelicz_skladke(self) -> None:
+        self._wyczysc_skladke()
         miesiac = self._pole_miesiac_skladka.text().strip()
         if not miesiac:
             QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
@@ -1235,6 +1268,7 @@ class EkranPodatki(QWidget):
         )
 
     def _policz_pit36l(self) -> None:
+        self._wyczysc_pit36l()
         rok = self._selektor_rok_pit36l.value()
         if not czy_dostepne(rok):
             QMessageBox.warning(
@@ -1586,7 +1620,7 @@ class EkranPodatki(QWidget):
         self._etykieta_odliczenie.setText(f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł")
         self._etykieta_zaliczka_narastajaco.setText(f"{formatuj_kwote(w.zaliczka_narastajaco)} zł")
         self._etykieta_zaliczka_zaplacona.setText(f"{formatuj_kwote(w.zaliczki_nalezne_wczesniej)} zł")
-        self._etykieta_zaliczka_do_zaplaty.setText(f"<b>{formatuj_kwote(w.zaliczka_do_zaplaty)} zł</b>")
+        self._etykieta_zaliczka_do_zaplaty.setText(f"<b>{formatuj_kwote(w.zaliczka_biezaca)} zł</b>")
         self._etykieta_mikrorachunek.setText(
             "Wpłata: przelew na mikrorachunek podatkowy (generowany na podatki.gov.pl "
             f"z NIP {dane.mikrorachunek_nip}) — bez żadnej deklaracji (PIT-5/PIT-5L "

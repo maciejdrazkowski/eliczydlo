@@ -39,6 +39,7 @@ from eliczydlo.gui.dialogi_ksef import (
     DokumentWewnetrznyDialog,
     CallOffZdarzenieDialog,
     PrzemieszczenieDialog,
+    AdresDostawcyDialog,
     OdliczenieImportuDialog,
     PobierzZKSeFDialog,
     PominFaktureZakupuDialog,
@@ -82,6 +83,7 @@ _POL_POMIN = "faktury_zakupu_pomin"
 _POL_REPREZENTACJA = "faktury_zakupu_reprezentacja"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
 _POL_ODLICZENIE_IMPORTU = "faktury_zakupu_odliczenie_importu"
+_POL_ADRES_DOSTAWCY = "faktury_zakupu_adres_dostawcy"
 _POL_WEWNETRZNY = "faktury_zakupu_dokument_wewnetrzny"
 _POL_ANULUJ_WEWNETRZNY = "faktury_zakupu_anuluj_dokument_wewnetrzny"
 _POL_ANULUJ_PRZEMIESZCZENIE = "faktury_zakupu_anuluj_przemieszczenie"
@@ -123,6 +125,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_REPREZENTACJA,
     _POL_ZAGRANICZNY,
     _POL_ODLICZENIE_IMPORTU,
+    _POL_ADRES_DOSTAWCY,
     _POL_PODPOWIEDZ_REGULY,
     _POL_REGULA_DODAJ,
     _POL_REGULA_USUN,
@@ -260,6 +263,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
         self._przycisk_zagraniczny = QPushButton("Dodaj fakturę zagraniczną")
         self._przycisk_odliczenie_importu = QPushButton("Prawo do odliczenia importu")
+        self._przycisk_adres_dostawcy = QPushButton("Adres dostawcy…")
         self._przycisk_wewnetrzny = QPushButton("Dokument wewnętrzny (VAT)")
         self._przycisk_anuluj_wewnetrzny = QPushButton("Anuluj dokument wewnętrzny…")
         self._przycisk_anuluj_przemieszczenie = QPushButton("Anuluj przemieszczenie…")
@@ -313,6 +317,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_kurs)
         pasek.addWidget(self._przycisk_zagraniczny)
         pasek.addWidget(self._przycisk_odliczenie_importu)
+        pasek.addWidget(self._przycisk_adres_dostawcy)
         pasek.addWidget(self._przycisk_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_wewnetrzny)
         pasek.addWidget(self._przycisk_anuluj_przemieszczenie)
@@ -402,6 +407,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_kurs.clicked.connect(self._uzupelnij_kurs)
         self._przycisk_zagraniczny.clicked.connect(self._dodaj_zagraniczny)
         self._przycisk_odliczenie_importu.clicked.connect(self._ustaw_odliczenie_importu)
+        self._przycisk_adres_dostawcy.clicked.connect(self._uzupelnij_adres_dostawcy)
         self._przycisk_wewnetrzny.clicked.connect(self._dodaj_wewnetrzny)
         self._przycisk_anuluj_wewnetrzny.clicked.connect(self._anuluj_wewnetrzny)
         self._przycisk_anuluj_przemieszczenie.clicked.connect(self._anuluj_przemieszczenie)
@@ -845,6 +851,9 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_ODLICZENIE_IMPORTU:
             self._ustaw_zajety(False)
             self.odswiez()
+        elif id_polecenia == _POL_ADRES_DOSTAWCY:
+            self._ustaw_zajety(False)
+            self.odswiez()
         elif id_polecenia == _POL_ZAPLATA_KASOWA:
             self._ustaw_zajety(False)
             QMessageBox.information(
@@ -1067,6 +1076,10 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_zagraniczny.setEnabled(wolny)
         # Prawo do odliczenia dopisuje się tylko do faktury spoza KSeF (sprzed migracji 0216 go nie ma).
         self._przycisk_odliczenie_importu.setEnabled(
+            wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
+        )
+        # Adres K_5B wymaga JPK_PKPiR; bez niego program odmawia wiersza, więc okno pozwala go uzupełnić.
+        self._przycisk_adres_dostawcy.setEnabled(
             wolny and wiersz is not None and wiersz.zrodlo == "poza_ksef"
         )
         self._przycisk_wewnetrzny.setEnabled(wolny)
@@ -1380,6 +1393,25 @@ class EkranFakturyZakupu(QWidget):
             polecenia.cofnij_zaplate_rr,
             opis="Cofnięcie zapłaty faktury VAT RR",
             **dialog.parametry(),
+        )
+
+    def _uzupelnij_adres_dostawcy(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or wiersz.zrodlo != "poza_ksef":
+            return
+        dialog = AdresDostawcyDialog(wiersz.numer_faktury, parent=self)
+        if dialog.exec() != AdresDostawcyDialog.DialogCode.Accepted:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ADRES_DOSTAWCY,
+            partial(
+                polecenia.uzupelnij_adres_dostawcy_zakupu,
+                faktura_id=wiersz.id,
+                adres=dialog.adres(),
+            ),
+            opis=f"Adres dostawcy faktury {wiersz.numer_faktury}",
         )
 
     def _dodaj_zagraniczny(self) -> None:

@@ -611,30 +611,10 @@ def test_reszta_po_wplacie_czesciowej_niesie_kolumne_i_kod_qr(tmp_path):
             cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
         )
         assert wynik.kwota == Decimal("150.00")
+        # Kod niesie resztę, nie należność: pole kwoty w łańcuchu to 15000 groszy (zera wiodące do 6 cyfr).
+        assert "|015000|" in wynik.lancuch and "|023000|" not in wynik.lancuch
     finally:
         conn.close()
-
-
-def test_zaliczka_cit_reszta_nie_odejmuje_wplat_drugi_raz():
-    """Zaliczka CIT niesie w `kwota` już resztę (`do_zaplaty`): podatek narastająco 1000,00 zł, wpłacono
-    200,00 zł, zostaje 800,00 zł. Dawne `kwota - zaplacono` dawało 600,00 zł."""
-    from eliczydlo.uslugi.rozliczenie import ZobowiazanieDoZaplaty
-
-    pozycja = ZobowiazanieDoZaplaty(
-        rodzaj="zaliczka_cit",
-        nazwa="Zaliczka CIT",
-        kwota_tekst="800,00 zł",
-        termin="2026-09-20",
-        odbiorca="",
-        rachunek="",
-        tytul_przelewu="",
-        zaplacono_tekst="200,00 zł",
-        status="czesciowo",
-        kwota=Decimal("800.00"),
-        zaplacono=Decimal("200.00"),
-        reszta_po_wplatach=True,
-    )
-    assert pozycja.pozostalo == Decimal("800.00")
 
 
 def _uruchom(repo: Path, *argv: str) -> int:
@@ -662,6 +642,8 @@ def test_cli_qr_przelew_zapisuje_i_wypisuje_wynik(tmp_path, capsys):
     cfg, conn = _config(tmp_path)
     _zasiej_vat(cfg, conn)
     conn.close()
+    # Firma od 14.07.2026 nie ma w programie deklaracji za lipiec, więc P_39 sierpnia wpisuje człowiek (zero).
+    assert _uruchom(tmp_path, "jpk", "nadwyzka-otwarcia", "--okres", OKRES, "--kwota", "0") == 0
 
     kod = _uruchom(
         tmp_path, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "vat"

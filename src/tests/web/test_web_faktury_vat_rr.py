@@ -8,6 +8,8 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from reportlab.platypus import Paragraph, SimpleDocTemplate
+
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_faktur import TOKEN, liczba
@@ -205,14 +207,24 @@ def test_pdf_faktury_rr_z_tabeli_zapisuje_plik_i_oddaje_go(klient, csrf_sesji, u
     assert wydruk.startswith(b"%PDF")
 
 
-def test_drugi_wydruk_po_zaplacie_nie_oddaje_pliku_sprzed_zaplaty(klient, csrf_sesji, ustawienia):
-    """Wydruk przed zapłatą i po niej: drugi wydruk zapisuje plik od nowa. Dawniej powtórka z tym samym tokenem
-    oddawała wynik pierwszego wydruku, czyli plik bez zapłaty ("jeszcze nie dokonano")."""
+def test_drugi_wydruk_po_zaplacie_ma_zaplate_w_tresci(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Wydruk przed zapłatą i po niej: pierwszy mówi, że zapłaty nie ma, drugi niesie przelew z rachunkiem.
+    Porównanie bajtów nie wystarcza, bo dwa rendery różnią się znacznikiem czasu, a plik z tym samym
+    treścią mógłby przejść i bez zapłaty. Test czyta akapity, które reportlab dostaje do złożenia
+    (przechwycone przed budowaniem PDF-u)."""
+    akapity: list[str] = []
+    oryginal = SimpleDocTemplate.build
+
+    def przechwyc(self, story, *args, **kwargs):
+        akapity.extend(p.getPlainText() for p in story if isinstance(p, Paragraph))
+        return oryginal(self, story, *args, **kwargs)
+
+    monkeypatch.setattr(SimpleDocTemplate, "build", przechwyc)
     _wystaw_rr_2027(klient, csrf_sesji, ustawienia)
-    sciezka = ustawienia.cfg.sciezka("biezace") / "2027" / "vat-rr" / "RR_2027_0001.pdf"
     przed = klient.post("/faktury-zakup/rr/pdf", data={"csrf": csrf_sesji, "faktura_rr_id": "1"})
     assert przed.status_code == 200
-    wydruk_przed = sciezka.read_bytes()
+    assert any("Zapłata: jeszcze nie dokonano" in t for t in akapity)
+
     zaplata = klient.post(
         "/faktury-zakup/rr/zaplac",
         data={
@@ -226,10 +238,13 @@ def test_drugi_wydruk_po_zaplacie_nie_oddaje_pliku_sprzed_zaplaty(klient, csrf_s
     )
     assert zaplata.status_code == 200
 
+    od_po = len(akapity)
     po = klient.post("/faktury-zakup/rr/pdf", data={"csrf": csrf_sesji, "faktura_rr_id": "1"})
 
     assert po.status_code == 200
-    assert sciezka.read_bytes() != wydruk_przed
+    po_akapity = akapity[od_po:]
+    assert not any("jeszcze nie dokonano" in t for t in po_akapity)
+    assert any("Zapłata: przelewem dnia" in t and "10203040506070809010111213" in t for t in po_akapity)
 
 
 def test_zaplata_rr_gotowka_bez_tytulu_idzie_bez_odliczenia(klient, csrf_sesji, ustawienia):

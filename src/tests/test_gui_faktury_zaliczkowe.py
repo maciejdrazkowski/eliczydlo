@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
@@ -29,8 +30,9 @@ from eliczydlo.gui.screens import faktury_zaliczkowe as ekran_modul
 from eliczydlo.gui.screens.faktury_zaliczkowe import EkranFakturyZaliczkowej
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import wstaw_rachunek_wlasny_domyslny
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 # Suma kontrolna NIP-u jest poprawna (wagi 6,5,7,2,3,4,5,6,7: suma 45, reszta 1).
 _NABYWCA_NIP = "1111111111"
@@ -368,6 +370,39 @@ def test_zapis_zal_zawija_polecenie_w_potwierdzenie_z_dialogu(qtbot, watek_gotow
     assert owiniete == [(watek, atrapa)]
 
 
+def test_wykonanie_zestawu_zaliczek_idzie_jedna_krotka_i_wynik_pokazuje_wszystkie(qtbot, watek_gotowy, monkeypatch):
+    """Dwie zaliczki zaznaczone razem na liście trafiają do usługi jedną krotką id, tak jak w CLI i na stronie.
+    Wynik pokazuje numery obu zaliczek zestawu."""
+    from eliczydlo.uslugi.faktury import WykonanaZaliczka, WynikWykonaniaZaliczki
+
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._pokaz_zaliczki(
+        [SimpleNamespace(numer="ZAL/2026/1", faktura_id=11), SimpleNamespace(numer="ZAL/2026/2", faktura_id=12)]
+    )
+    ekran._wykonanie_zaliczka.selectAll()
+    ekran._wykonanie_data.setText("2026-04-20")
+    przekazane: list[tuple[object, object]] = []
+
+    def atrapa(cfg, conn, zaliczki_ids, *, data_wykonania, kontekst):
+        przekazane.append((zaliczki_ids, data_wykonania))
+        return WynikWykonaniaZaliczki(
+            zaliczki=(
+                WykonanaZaliczka(faktura_id=11, numer="ZAL/2026/1", kpir_wpis_id=1, netto=Decimal("500.00")),
+                WykonanaZaliczka(faktura_id=12, numer="ZAL/2026/2", kpir_wpis_id=2, netto=Decimal("500.00")),
+            ),
+            netto=Decimal("1000.00"),
+            eksport=[],
+        )
+
+    monkeypatch.setattr(polecenia, "zaksieguj_wykonanie_zaliczki", atrapa)
+    ekran._zapisz_wykonanie()
+
+    qtbot.waitUntil(lambda: "ZAL/2026/2" in ekran._komunikat_wykonania.text(), timeout=5000)
+    assert przekazane == [((11, 12), date(2026, 4, 20))]
+    assert "ZAL/2026/1, ZAL/2026/2" in ekran._komunikat_wykonania.text()
+
+
 def test_rozliczenie_niesie_termin_z_formularza_do_zlecenia(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
     """ROZ w księgach spółki: termin płatności z pola trafia do zlecenia, bo adapter bez niego odmawia
     (`ksiegi.termin_niewskazany`) przed numerem."""
@@ -387,3 +422,127 @@ def test_rozliczenie_niesie_termin_z_formularza_do_zlecenia(qtbot, watek_gotowy,
     qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
     assert ekran._zlecenie["rodzaj"] == "ROZ"
     assert ekran._zlecenie["termin"] == "2026-09-30"
+
+
+def test_rozliczenie_okresowe_niesie_flage_w_polach_zlecenia(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """Znacznik usługi okresowej z okna (art. 14 ust. 1e PIT) idzie w `pola` i podglądu, i zapisu ROZ, tak jak
+    w CLI i na stronie. Pusta data sprzedaży zostaje pusta: odmawia adapter, a okno nie podstawia wystawienia."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("ROZ"))
+    ekran._zaliczki.setText("ZAL/2026/1")
+    ekran._usluga_okresowa.setChecked(True)
+
+    def atrapa_podgladu(cfg, conn, **kwargs):
+        raise FakturyError("atrapa podglądu: zatrzymane przed oknem potwierdzenia")
+
+    monkeypatch.setattr(polecenia, "podsumuj_zaliczkowa_z_formularza", atrapa_podgladu)
+
+    ekran._wystaw()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert ekran._zlecenie["pola"]["usluga_okresowa"] is True
+    assert ekran._zlecenie["pola"]["data_sprzedazy"] == ""
+
+
+def _biala_lista(request: httpx.Request) -> httpx.Response:
+    """Mock białej listy dla nabywcy testowego. Inne zapytania (KSeF) nie mają prawa paść: tryb offline."""
+    if "/api/search/nip/" not in request.url.path:
+        raise AssertionError(f"Tryb offline nie miał prawa dotknąć KSeF: {request.method} {request.url.path}")
+    return httpx.Response(
+        200,
+        json={
+            "result": {
+                "requestId": "GUI-BL-1",
+                "requestDateTime": "2026-08-25T09:00:00",
+                "subject": {
+                    "name": "Nabywca Testowy",
+                    "statusVat": "Czynny",
+                    "workingAddress": "ul. Nabywcy 5, 00-002 Testowo",
+                    "accountNumbers": [],
+                },
+            }
+        },
+    )
+
+
+def _zaliczka_w_bazie(cfg, sciezka_bazy) -> None:
+    """ROZ potrzebuje zapisanej ZAL 123,00 zł brutto. Zapisuje ją adapter, ta sama droga co okno, na osobnym
+    połączeniu, bo wątek bazy trzyma swoje."""
+    conn = db.polacz(sciezka_bazy)
+    try:
+        with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient:
+            klienci_polecenia.wystaw_zaliczke_z_formularza(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("zaliczka w oknie"),
+                rodzaj="ZAL",
+                rok=2026,
+                nabywca_nip=_NABYWCA_NIP,
+                srodowisko="test",
+                pola={
+                    "data_wystawienia": "2026-08-25",
+                    "data_sprzedazy": "",
+                    "miejsce_wystawienia": "Warszawa",
+                    "sprzedawca_adres_l1": "ul. Testowa 1",
+                    "sprzedawca_adres_l2": "00-001 Testowo",
+                    "nabywca_nazwa": "Nabywca Testowy",
+                    "nabywca_adres_l1": "ul. Nabywcy 5",
+                    "nabywca_adres_l2": "00-002 Testowo",
+                    "tryb_vat": "vat",
+                    "usluga_budowlana": False,
+                },
+                pozycje=[
+                    {
+                        "nazwa": "Projekt",
+                        "ilosc": "1",
+                        "jm": "szt",
+                        "cena_netto": "1000,00",
+                        "stawka_vat": "23",
+                        "zalacznik_15": False,
+                    }
+                ],
+                kwota_zaplaty="123,00",
+                stawka="23",
+                data_otrzymania="2026-08-25",
+                tryb="offline",
+                http=klient,
+            )
+    finally:
+        conn.close()
+
+
+def test_rozliczenie_z_art19a_i_terminem_dochodzi_do_dialogu_potwierdzenia(
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch, tmp_path
+):
+    """Bez atrapy podglądu: ROZ z usługą z art. 19a i terminem płatności przechodzi przez prawdziwą usługę
+    podglądu i otwiera dialog z kwotami. Liczba ręcznie: zamówienie 1000,00 zł netto (VAT 230,00, brutto 1230,00)
+    minus ZAL 123,00 zł brutto (netto 100,00, VAT 23,00) daje netto 900,00, VAT 207,00, brutto 1107,00.
+    Bez zgody w dialogu nic nie powstaje i przycisk wraca. Bez przekazania terminu do podglądu okno kończy
+    się błędem zamiast dialogu."""
+    cfg, watek = watek_gotowy
+    _zaliczka_w_bazie(cfg, tmp_path / "test.db")
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("ROZ"))
+    ekran._tryb_vat.setCurrentText("vat")
+    ekran._pozycja_cena.setText("1000,00")
+    ekran._zaliczki.setText("ZAL/2026/1")
+    ekran._usluga_art19a_5pkt4.setChecked(True)
+    ekran._termin.setText("2026-09-30")
+    pokazane = _zgoda_w_dialogu(monkeypatch, zgoda=False)
+
+    ekran._przycisk_wystaw.click()
+
+    qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+    assert len(zapadka_okien_bledu) == 0
+    assert pokazane[0]["rodzaj"] == "faktury rozliczeniowej"
+    podglad = pokazane[0]["podglad"]
+    assert (podglad.netto, podglad.vat, podglad.brutto) == (
+        Decimal("900.00"),
+        Decimal("207.00"),
+        Decimal("1107.00"),
+    )
+    qtbot.waitUntil(lambda: ekran._przycisk_wystaw.isEnabled(), timeout=5000)
+    assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'").fetchone()[0] == 0

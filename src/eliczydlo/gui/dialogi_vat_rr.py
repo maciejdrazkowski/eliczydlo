@@ -89,7 +89,7 @@ class WystawRRDialog(QDialog):
         self._klasa_jakosc = QLineEdit()
         # Jednostka i związek z dostawą nie mają wartości startowej: faktura z nimi idzie do urzędu.
         self._jednostka = QLineEdit()
-        self._jednostka.setPlaceholderText("np. t albo kg")
+        self._jednostka.setPlaceholderText("np. t, kg, szt. (wpisujesz sam)")
         self._ilosc = QLineEdit()
         self._cena = QLineEdit()
         self._zwiazane = QComboBox()

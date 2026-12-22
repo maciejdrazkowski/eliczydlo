@@ -117,13 +117,18 @@ def test_najblizsze_od_niedzieli_20_09_2026_zwraca_przesuniety_termin():
     assert isinstance(termin_20, Termin)
 
 
-def test_najblizsze_posortowane_i_zawiera_oba_terminy_cykliczne():
-    terminy = najblizsze(date(2026, 8, 26))
-    daty = [t.data for t in terminy]
-    assert daty == sorted(daty)
-    # co najmniej dwie reguły cykliczne (20. i 25. dnia miesiąca) muszą
-    # być obecne.
-    assert len(terminy) >= 2
+def test_najblizsze_sortuje_jednorazowe_i_cykliczne_po_dacie_efektywnej():
+    """Od 26.08.2026 wystapienia cykliczne to DRA i zaliczka PIT 20.09 (niedziela, przesunięte na 21.09)
+    oraz JPK_V7 25.09 (piątek). Jednorazowy termin 1.09.2026 (wtorek) wypada przed nimi, więc idzie na początek.
+    Lista z zachowaną kolejnością reguł (bez sortowania) kończyłaby się na jednorazowym."""
+    jednorazowy = (date(2026, 9, 1), "Termin jednorazowy testowy")
+    terminy = najblizsze(date(2026, 8, 26), terminy_jednorazowe=[jednorazowy])
+    assert [(t.data, t.opis) for t in terminy] == [
+        (date(2026, 9, 1), "Termin jednorazowy testowy"),
+        (date(2026, 9, 21), terminarz_model.REGULA_DRA[1]),
+        (date(2026, 9, 21), terminarz_model.REGULA_ZALICZKA_PIT[1]),
+        (date(2026, 9, 25), terminarz_model.REGULA_JPK_VAT[1]),
+    ]
 
 
 def _jpk_roczne(od: date, jpk_za_rok: int | None) -> list:

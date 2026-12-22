@@ -213,3 +213,74 @@ def test_zbierz_testy_dodaje_marker_tylko_gdy_podany(monkeypatch: pytest.MonkeyP
     assert wywolania[0] == bazowe
     assert podziel_testy._zbierz_testy(tmp_path, "gui and not ksef_test") == ["tests/test_b.py::test_a"]
     assert wywolania[1] == [*bazowe, "-m", "gui and not ksef_test"]
+
+
+def test_czesc_z_odrzuc_wypisuje_deselect_reszty_i_zapisuje_tylko_swoje_testy(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    """Przepis ręczny: te same dwa pliki co w teście wyżej, test_b.py (4 testy) do części 1, test_c.py (1) do części 2.
+    Z `odrzuc=True` część 1 wypisuje `--deselect` dla pliku części 2 i zapisuje tylko własne cztery identyfikatory."""
+    identyfikatory = sorted([
+        "tests/test_b.py::test_zwykly",
+        "tests/test_b.py::test_param[1]",
+        "tests/test_b.py::test_param[2]",
+        "tests/test_b.py::TestKlasa::test_w_klasie",
+        "tests/test_c.py::test_c_1",
+    ])
+    lista = tmp_path / "czesc-1-testy.txt"
+    podziel_testy._czesc(identyfikatory, 2, 1, lista, True)
+    assert capsys.readouterr().out == "--deselect tests/test_c.py\n"
+    assert lista.read_text(encoding="utf-8") == (
+        "tests/test_b.py::TestKlasa::test_w_klasie\n"
+        "tests/test_b.py::test_param[1]\n"
+        "tests/test_b.py::test_param[2]\n"
+        "tests/test_b.py::test_zwykly\n"
+    )
+
+
+PELNY_ZBIOR_SPRAWDZ = ["tests/test_a.py::test_1", "tests/test_a.py::test_2", "tests/test_b.py::test_3"]
+
+
+def _listy_czesci(katalog: Path, czesci: dict[int, list[str]]) -> None:
+    for numer, wiersze in czesci.items():
+        (katalog / f"czesc-{numer}-testy.txt").write_text("\n".join(wiersze) + "\n", encoding="utf-8")
+
+
+def test_sprawdz_zgodny_podzial_daje_zero(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    monkeypatch.setattr(podziel_testy, "_zbierz_testy", lambda katalog, marker=None: list(PELNY_ZBIOR_SPRAWDZ))
+    _listy_czesci(tmp_path, {1: [PELNY_ZBIOR_SPRAWDZ[0], PELNY_ZBIOR_SPRAWDZ[1]], 2: [PELNY_ZBIOR_SPRAWDZ[2]]})
+    assert podziel_testy._sprawdz(tmp_path, tmp_path, None) == 0
+    assert "suma 2 części = pełny zbiór: 3 testów, bez powtórek" in capsys.readouterr().out
+
+
+def test_sprawdz_brakujacy_test_daje_jedynke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    """Test_3 nie trafił do żadnej części: czerwono, a nie zielona suma."""
+    monkeypatch.setattr(podziel_testy, "_zbierz_testy", lambda katalog, marker=None: list(PELNY_ZBIOR_SPRAWDZ))
+    _listy_czesci(tmp_path, {1: [PELNY_ZBIOR_SPRAWDZ[0], PELNY_ZBIOR_SPRAWDZ[1]]})
+    assert podziel_testy._sprawdz(tmp_path, tmp_path, None) == 1
+    wyjscie = capsys.readouterr().out
+    assert "testy poza wszystkimi częściami: 1" in wyjscie
+    assert "suma części 2 różni się od pełnego zbioru 3" in wyjscie
+
+
+def test_sprawdz_powtorka_daje_jedynke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    """test_2 biegnie w obu częściach: części nachodzą na siebie."""
+    monkeypatch.setattr(podziel_testy, "_zbierz_testy", lambda katalog, marker=None: list(PELNY_ZBIOR_SPRAWDZ))
+    _listy_czesci(tmp_path, {1: [PELNY_ZBIOR_SPRAWDZ[0], PELNY_ZBIOR_SPRAWDZ[1]], 2: [PELNY_ZBIOR_SPRAWDZ[1], PELNY_ZBIOR_SPRAWDZ[2]]})
+    assert podziel_testy._sprawdz(tmp_path, tmp_path, None) == 1
+    wyjscie = capsys.readouterr().out
+    assert "testy w więcej niż jednej części: 1" in wyjscie
+    assert "suma części 4 różni się od pełnego zbioru 3" in wyjscie
+
+
+def test_sprawdz_nadmiarowy_test_daje_jedynke(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]):
+    """Test, którego nie ma w pełnym zbiorze (usunięty plik), w części nie może przejść."""
+    monkeypatch.setattr(podziel_testy, "_zbierz_testy", lambda katalog, marker=None: list(PELNY_ZBIOR_SPRAWDZ))
+    _listy_czesci(tmp_path, {1: [PELNY_ZBIOR_SPRAWDZ[0], PELNY_ZBIOR_SPRAWDZ[1]], 2: [PELNY_ZBIOR_SPRAWDZ[2], "tests/test_c.py::test_x"]})
+    assert podziel_testy._sprawdz(tmp_path, tmp_path, None) == 1
+    wyjscie = capsys.readouterr().out
+    assert "testy w częściach, których nie ma w pełnym zbiorze: 1" in wyjscie
+
+
+def test_sprawdz_bez_list_to_odmowa(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(podziel_testy, "_zbierz_testy", lambda katalog, marker=None: list(PELNY_ZBIOR_SPRAWDZ))
+    with pytest.raises(SystemExit, match="nie ma żadnej listy"):
+        podziel_testy._sprawdz(tmp_path, tmp_path, None)

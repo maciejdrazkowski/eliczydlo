@@ -522,6 +522,25 @@ def _sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
             kod="faktury.wystaw_faktury")
 
 
+def _sprawdz_budowlana_nabywca(dane: DaneFaktury) -> None:
+    """Usługa budowlana przesuwa obowiązek VAT na dzień wystawienia tylko na rzecz podatnika albo osoby
+    prawnej (art. 19a ust. 5 pkt 3 w zw. z art. 106b ust. 1 pkt 1 ustawy o VAT). Nabywca bez identyfikatora
+    (BrakID) tego warunku nie spełnia, a program nie zgaduje, kim jest: odmowa idzie przed rezerwacją numeru.
+    Korekta nie podlega tej odmowie: korekta faktury zapisanej wcześniej dziedziczy flagę z korygowanej
+    (`faktury/korekta.py`), a art. 106j ust. 1 ustawy o VAT nakazuje ją wystawić. Faktury zapisane wcześniej
+    ta kontrola nie rusza."""
+    if dane.korekta is not None:
+        return
+    if dane.usluga_budowlana and dane.nabywca.rodzaj_id == "brak_id":
+        raise FakturyError(
+            "Faktury nie wystawiono. Usługa budowlana przesuwa obowiązek VAT na dzień wystawienia tylko dla "
+            "nabywcy będącego podatnikiem albo osobą prawną (art. 19a ust. 5 pkt 3 w zw. z art. 106b ust. 1 pkt 1 "
+            "ustawy o VAT). Nabywca bez identyfikatora (BrakID) ma zasadę ogólną: odznacz „usługa budowlana”, "
+            "a obowiązek powstanie z chwilą wykonania usługi.",
+            kod="faktury.budowlana_bez_identyfikatora",
+        )
+
+
 def _sprawdz_zgodnosc_serii(
     dane: DaneFaktury, seria: numeracja.Seria, typ_korekty: int | None
 ) -> None:
@@ -543,7 +562,9 @@ def _sprawdz_zgodnosc_serii(
             kod="faktury.wystaw_faktury")
 
 
-def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury) -> bool:
+def _sprawdz_metode_kasowa_faktury(
+    conn: sqlite3.Connection, probe: DaneFaktury, *, od_dzialalnosci: date | None = None
+) -> bool:
     """Czy faktura idzie na metodzie kasowej (art. 21 ust. 1 ustawy o VAT), zwraca P_16 = 1.
 
     Brak odpowiedzi w profilu to odmowa: program nie wie, czy podatnik rozlicza się kasowo.
@@ -566,7 +587,7 @@ def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury)
             kod="faktury.metoda_kasowa_stawka",
         )
     try:
-        podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dzien)
+        podatki_vat_kasowy.wymagaj_metody_kasowej(conn, dzien=dzien, od_dzialalnosci=od_dzialalnosci)
     except PodatkiError as blad:
         raise FakturyError(f"Faktury nie wystawiono. {blad}", kod="faktury.metoda_kasowa") from blad
     if probe.waluta != "PLN":
@@ -740,12 +761,13 @@ def wystaw(
         )
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
     _sprawdz_rok_serii(probe, rok)
+    _sprawdz_budowlana_nabywca(probe)
     if zastepuje_fakture_id is not None:
         sprawdz_date_zastepczej(
             conn, zastepuje_fakture_id, probe.data_sprzedazy,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         )
-    metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe)
+    metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe, od_dzialalnosci=cfg.data_rozpoczecia)
     if metoda_kasowa and seria in ("ZAL", "ROZ"):
         raise FakturyError(
             "Faktury nie wystawiono. Faktura zaliczkowa albo rozliczeniowa na metodzie kasowej nie jest "

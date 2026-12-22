@@ -35,7 +35,9 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _pracownik(cfg, conn, kontekst, nr: int, *, wymiar: str = "1/1", od: str = "2026-01-01") -> int:
+def _pracownik(
+    cfg, conn, kontekst, nr: int, *, wymiar: str = "1/1", od: str = "2026-01-01", do: str | None = None
+) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -46,7 +48,7 @@ def _pracownik(cfg, conn, kontekst, nr: int, *, wymiar: str = "1/1", od: str = "
             "pesel": _pesel_nr(nr),
             "rodzaj": "umowa_o_prace",
             "obowiazuje_od_tekst": od,
-            "obowiazuje_do_tekst": None,
+            "obowiazuje_do_tekst": do,
             "wynagradzany": True,
             "kod_tytulu": "011000",
             "kup": "podstawowe",
@@ -67,8 +69,9 @@ def _zatrudnij(cfg, conn, kontekst, liczba: int) -> None:
 
 
 def test_pfron_30_etatow_1_niepelnosprawny_wplata_za_0_8_etatu():
-    """30 x 6 % = 1,8 etatu; 1,8 - 1 = 0,8 brakującego etatu. 9317,01 x 40,65 % x 0,8 = 3029,89 zł
-    (9317,01 x 0,4065 = 3787,36; x 0,8 = 3029,89), po zaokrągleniu do pełnych złotych 3030."""
+    """30 x 6 % = 1,8 etatu; 1,8 - 1 = 0,8 brakującego etatu. 9317,01 x 40,65 % x 0,8 = 3029,89 zł, a wpłata
+    należna jest w pełnych złotych (art. 63 § 1 OP przez art. 49 ust. 1 ustawy o rehabilitacji): 3030 zł.
+    (9317,01 x 0,4065 = 3787,36; x 0,8 = 3029,89)."""
     wynik = place_pfron.oblicz(
         okres="2026-12",
         etaty_zatrudnienia=Decimal("30"),
@@ -78,6 +81,82 @@ def test_pfron_30_etatow_1_niepelnosprawny_wplata_za_0_8_etatu():
     assert wynik.obowiazek is True
     assert wynik.brakujace_etaty == Decimal("0.80")
     assert wynik.kwota == Decimal("3030")
+
+
+def test_pfron_etaty_z_ulamkiem_zaokraglone_do_dwoch_miejsc_i_zlotych():
+    """30 etatów i umowa 1/1 od 31.12 to przeciętnie 30 + 1/31 = 931/31 = 30,0322... etatu. DEK-I-0 wykazuje
+    etaty w dwóch miejscach po przecinku (30,03), więc brakuje 0,06 x 30,03 - 1 = 0,8018, czyli 0,80 etatu.
+    Wpłata 9317,01 x 0,4065 x 0,80 = 3029,89, po zaokrągleniu 3030 zł. Bez zaokrąglenia wychodzi 3037,22."""
+    wynik = place_pfron.oblicz(
+        okres="2026-12",
+        etaty_zatrudnienia=Decimal(931) / Decimal(31),
+        etaty_niepelnosprawnych=Decimal("1"),
+        dzien=DZIEN_GRUDNIA,
+    )
+    assert wynik.etaty_zatrudnienia == Decimal("30.03")
+    assert wynik.brakujace_etaty == Decimal("0.80")
+    assert wynik.kwota == Decimal("3030")
+
+
+def test_pfron_wplata_zawsze_niesie_zastrzezenie_o_obnizeniach():
+    """Program nie zna rodzaju jednostki ani certyfikatu. 30 etatów, 1 osoba z orzeczeniem: 0,8 etatu, wpłata 3030 zł
+    jak wyżej. Żłobek niepubliczny ma wskaźnik 2 % (art. 21 ust. 2b): 2 % z 30 to 0,6 etatu, więc jedna osoba
+    z orzeczeniem wystarcza i wpłaty nie ma. Kwota zostaje, ale z zastrzeżeniem o obniżeniach, których program nie uwzględnia."""
+    wynik = place_pfron.oblicz(
+        okres="2026-12",
+        etaty_zatrudnienia=Decimal("30"),
+        etaty_niepelnosprawnych=Decimal("1"),
+        dzien=DZIEN_GRUDNIA,
+    )
+    assert wynik.kwota == Decimal("3030")
+    assert "art. 21 ust. 2b" in wynik.zastrzezenie
+    assert "ust. 8" in wynik.zastrzezenie
+    assert "art. 22" in wynik.zastrzezenie
+
+
+def test_zfss_fundusz_z_mocy_prawa_ma_terminy_rat():
+    """50 etatów: fundusz z mocy prawa (art. 3 ust. 1), raty z art. 6 ust. 2 wiążą, bez zastrzeżenia.
+    7848,60 x 37,5 % x 50 = 147161,25 zł."""
+    odpis = place_zfss.odpis(
+        rok=2026,
+        etaty_przecietne=Decimal("50"),
+        etaty_na_1_stycznia=Decimal("50"),
+        obowiazkowy=True,
+        dobrowolny=False,
+    )
+    assert odpis.kwota == Decimal("147161.25")
+    assert odpis.terminy_ustawowe is True
+    assert odpis.zastrzezenie == ""
+
+
+def test_zfss_na_wniosek_pracodawcy_ponizej_20_etatow_bez_terminow():
+    """10 etatów, fundusz na wniosek pracodawcy: art. 3 ust. 3 i art. 6 ust. 2a wyłączają terminy rat.
+    7848,60 x 37,5 % x 10 = 29432,25 zł. Przy 10 etatach związek nie tworzy funduszu, więc bez zastrzeżenia."""
+    odpis = place_zfss.odpis(
+        rok=2026,
+        etaty_przecietne=Decimal("10"),
+        etaty_na_1_stycznia=Decimal("10"),
+        obowiazkowy=False,
+        dobrowolny=True,
+    )
+    assert odpis.kwota == Decimal("29432.25")
+    assert odpis.terminy_ustawowe is False
+    assert odpis.zastrzezenie == ""
+
+
+def test_zfss_na_wniosek_20_do_49_etatow_ostrzega_o_wniosku_zwiazku():
+    """30 etatów na wniosek pracodawcy: program nie wie, czy wniosek złożył związek (art. 3 ust. 1c), a wtedy
+    terminy z art. 6 ust. 2 wiążą. Kwota 7848,60 x 37,5 % x 30 = 88296,75 zł, bez pozycji terminowej."""
+    odpis = place_zfss.odpis(
+        rok=2026,
+        etaty_przecietne=Decimal("30"),
+        etaty_na_1_stycznia=Decimal("30"),
+        obowiazkowy=False,
+        dobrowolny=True,
+    )
+    assert odpis.kwota == Decimal("88296.75")
+    assert odpis.terminy_ustawowe is False
+    assert "art. 3 ust. 1c" in odpis.zastrzezenie
 
 
 def test_pfron_24_etaty_brak_obowiazku():
@@ -127,7 +206,7 @@ def test_zfss_odpis_2026_50_etatow_podstawa_z_polrocza():
     """Podstawa: wyższa z 7770,04 (rok 2025) i 7848,60 (II półrocze 2025). 37,5 % x 7848,60 = 2943,225 zł
     na etat, x 50 = 147161,25 zł. Pierwsza rata 75 %: 110370,94 zł (147161,25 x 0,75 = 110370,9375), reszta 36790,31 zł."""
     odpis = place_zfss.odpis(
-        rok=2026, etaty_przecietne=Decimal("50"), obowiazkowy=True, dobrowolny=False
+        rok=2026, etaty_przecietne=Decimal("50"), etaty_na_1_stycznia=Decimal("50"), obowiazkowy=True, dobrowolny=False
     )
     assert odpis.podstawa == Decimal("7848.60")
     assert odpis.kwota == Decimal("147161.25")
@@ -137,7 +216,7 @@ def test_zfss_odpis_2026_50_etatow_podstawa_z_polrocza():
 
 def test_zfss_49_etatow_bez_wyboru_brak_odpisu():
     odpis = place_zfss.odpis(
-        rok=2026, etaty_przecietne=Decimal("49"), obowiazkowy=False, dobrowolny=False
+        rok=2026, etaty_przecietne=Decimal("49"), etaty_na_1_stycznia=Decimal("49"), obowiazkowy=False, dobrowolny=False
     )
     assert odpis.kwota == Decimal("0.00")
     assert odpis.podstawa is None
@@ -146,7 +225,7 @@ def test_zfss_49_etatow_bez_wyboru_brak_odpisu():
 
 def test_zfss_49_etatow_na_wniosek_liczy_odpis():
     odpis = place_zfss.odpis(
-        rok=2026, etaty_przecietne=Decimal("49"), obowiazkowy=False, dobrowolny=True
+        rok=2026, etaty_przecietne=Decimal("49"), etaty_na_1_stycznia=Decimal("49"), obowiazkowy=False, dobrowolny=True
     )
     assert odpis.kwota == (Decimal("7848.60") * Decimal("0.375") * Decimal("49")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
@@ -154,7 +233,7 @@ def test_zfss_49_etatow_na_wniosek_liczy_odpis():
 def test_zfss_odpis_2027_bez_obwieszczenia_odmawia():
     """Przypadek 50 etatów na 1.01.2027: podstawa za 2026 r. dopiero z obwieszczenia GUS w 2027 r. Brak = odmowa."""
     with pytest.raises(PodatkiError):
-        place_zfss.odpis(rok=2027, etaty_przecietne=Decimal("50"), obowiazkowy=True, dobrowolny=False)
+        place_zfss.odpis(rok=2027, etaty_przecietne=Decimal("50"), etaty_na_1_stycznia=Decimal("50"), obowiazkowy=True, dobrowolny=False)
 
 
 # --- kartoteka: zestawienia z etatów i znacznika ----------------------------
@@ -559,7 +638,7 @@ def test_ift1r_jednoosobowa_dzialalnosc_odmawia_bez_pozycji(tmp_path, conn):
 def test_zfss_zero_etatow_z_wyborem_podaje_powod():
     """Przy zerowej przeciętnej liczbie etatów odpis wychodzi zero, ale z powodem, nie jako pusta kwota."""
     odpis = place_zfss.odpis(
-        rok=2026, etaty_przecietne=Decimal("0"), obowiazkowy=False, dobrowolny=True
+        rok=2026, etaty_przecietne=Decimal("0"), etaty_na_1_stycznia=Decimal("0"), obowiazkowy=False, dobrowolny=True
     )
     assert odpis.kwota == Decimal("0.00")
     assert "zero" in odpis.powod_braku
@@ -599,7 +678,7 @@ def test_pfron_umowa_od_31_grudnia_liczy_sie_jeden_dzien(tmp_path, conn, konteks
 
     wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0", etaty_wylaczone_z_orzeczeniem=None)
 
-    assert wynik.etaty_zatrudnienia == Decimal(745) / Decimal(31)  # 24 x 31 dni + 1 dzień, przez 31 dni
+    assert wynik.etaty_zatrudnienia == Decimal("24.03")  # 24 x 31 dni + 1 dzień, przez 31 dni: 24,032... zaokrąglone
     assert wynik.obowiazek is False
 
 
@@ -695,14 +774,138 @@ def test_zamkniecie_odmawia_gdy_koniec_przed_poczatkiem_albo_koniec_juz_jest(tmp
 def test_usuniecie_bledu_zostawia_slad_w_dzienniku(tmp_path, conn, kontekst):
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _pracownik(cfg, conn, kontekst, 1)
-    bledny = _znacznik(cfg, conn, kontekst, od="2026-01-01", stopien="lekki")
+    bledny = _znacznik(cfg, conn, kontekst, od="2026-01-01", stopien="umiarkowany")
+    assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == Decimal(1)
 
-    uslugi_place.usun_znacznik_niepelnosprawnosci(cfg, conn, kontekst=kontekst, znacznik_id=bledny)
+    uslugi_place.usun_znacznik_niepelnosprawnosci(
+        cfg, conn, kontekst=kontekst, znacznik_id=bledny, powod="wpisano orzeczenie innej osoby"
+    )
 
     assert conn.execute("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci").fetchone()[0] == 0
+    assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == Decimal(0)
     wpisy = conn.execute(
-        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_usuniety'"
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'znacznik_niepelnosprawnosci_usuniety'"
     ).fetchall()
-    assert len(wpisy) == 1 and '"stopien": "lekki"' in wpisy[0][0]
+    assert len(wpisy) == 1 and '"stopien": "umiarkowany"' in wpisy[0][0]
+    assert "wpisano orzeczenie innej osoby" in wpisy[0][1]
     with pytest.raises(NieprawidloweDaneError, match="Nie ma takiego znacznika"):
-        uslugi_place.usun_znacznik_niepelnosprawnosci(cfg, conn, kontekst=kontekst, znacznik_id=bledny)
+        uslugi_place.usun_znacznik_niepelnosprawnosci(
+            cfg, conn, kontekst=kontekst, znacznik_id=bledny, powod="drugi raz"
+        )
+
+
+def test_zfss_przy_znaczniku_fep_odmawia_kwoty(tmp_path, conn, kontekst):
+    """50 etatów w 2026 r., jedna osoba ze znacznikiem FEP. Dla niej odpis to 50 % podstawy (art. 5 ust. 3 ustawy
+    o ZFŚS), a 37,5 % dla wszystkich dałoby 7848,60 x 0,375 x 50 = 147161,25 zł. Program nie rozdziela etatów
+    na zwykłe i FEP, więc odmawia zamiast podać kwotę z jedną stopą."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+    conn.execute(
+        "INSERT INTO ubezpieczony_fep (ubezpieczony_id, od_dnia, podstawa) "
+        "VALUES ((SELECT MIN(id) FROM ubezpieczony), '2026-01-01', 'orzeczenie testowe')"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="FEP") as blad:
+        uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
+    assert blad.value.kod == "place.zfss_fep"
+
+
+def test_zfss_byly_pracownik_z_fep_bez_konca_nie_blokuje_odpisu(tmp_path, conn, kontekst):
+    """50 etatów w 2026 r. i były pracownik (nr 51) z umową tylko do 30.06.2025 oraz znacznikiem FEP od 2020 r. bez końca.
+    Znacznik przecina rok, ale umowy o pracę w 2026 r. ta osoba nie ma, więc do FEP się nie liczy. Odpis: 7848,60 x 37,5 % x 50 = 147161,25 zł."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+    _pracownik(cfg, conn, kontekst, 51, od="2024-01-01", do="2025-06-30")
+    conn.execute(
+        "INSERT INTO ubezpieczony_fep (ubezpieczony_id, od_dnia, podstawa) "
+        "VALUES ((SELECT MAX(id) FROM ubezpieczony), '2020-01-01', 'orzeczenie testowe')"
+    )
+
+    wynik = uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
+
+    assert wynik.etaty_na_1_stycznia == Decimal("50")
+    assert wynik.odpis.kwota == Decimal("147161.25")
+
+
+def test_zfss_firma_bez_funduszu_z_fep_dostaje_brak_odpisu(tmp_path, conn, kontekst):
+    """10 etatów, bez obowiązku ZFŚS i bez wyboru Funduszu na wniosek. Pracownik nr 1 ma znacznik FEP od 1.01.2026
+    i jest zatrudniony w 2026 r., ale odpisu nie ma z innego powodu: program pisze „brak odpisu”, a nie odmawia z powodu FEP."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 10)
+    conn.execute(
+        "INSERT INTO ubezpieczony_fep (ubezpieczony_id, od_dnia, podstawa) "
+        "VALUES ((SELECT MIN(id) FROM ubezpieczony), '2026-01-01', 'orzeczenie testowe')"
+    )
+
+    wynik = uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
+
+    assert wynik.odpis.kwota == Decimal("0.00")
+    assert "art. 3 ust. 1" in wynik.odpis.powod_braku
+
+
+def test_zfss_fundusz_na_wniosek_z_obecnym_fep_dalej_odmawia(tmp_path, conn, kontekst):
+    """30 etatów w 2026 r., pracodawca wybrał fundusz na wniosek, a pracownik nr 1 ma znacznik FEP od 1.01.2026.
+    Odpis powstaje, więc odmowa z powodu FEP zostaje."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 30)
+    uslugi_place.ustaw_zfss_dobrowolny(cfg, conn, kontekst=kontekst, wlaczony=True)
+    conn.execute(
+        "INSERT INTO ubezpieczony_fep (ubezpieczony_id, od_dnia, podstawa) "
+        "VALUES ((SELECT MIN(id) FROM ubezpieczony), '2026-01-01', 'orzeczenie testowe')"
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="FEP") as blad:
+        uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
+    assert blad.value.kod == "place.zfss_fep"
+
+
+def test_zestawienie_pfron_osoba_w_stopniu_znacznym_zastrzega_schorzenia(tmp_path, conn, kontekst):
+    """30 etatów, jedna osoba z orzeczeniem w stopniu znacznym. Kwota 3030 zł (0,8 etatu) zostaje, ale z zastrzeżeniem:
+    program nie zna schorzeń szczególnych, a DEK-I-0 (poz. 32) liczy taką osobę trzy razy, więc wpłata może być za wysoka."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 30)
+    uslugi_place.zapisz_znacznik_niepelnosprawnosci(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel_tekst=_pesel_nr(1),
+        stopien_tekst="znaczny",
+        od_tekst="2026-01-01",
+        do_tekst=None,
+        podstawa="orzeczenie testowe 1",
+    )
+    wynik = uslugi_place.zestawienie_pfron(conn, "2026-12", etaty_wylaczone="0", etaty_wylaczone_z_orzeczeniem=None)
+    assert wynik.kwota == Decimal("3030")
+    assert "schorzeń szczególnych" in wynik.zastrzezenie
+
+
+def test_zamkniecie_znacznika_ucina_okres_we_wskazniku(tmp_path, conn, kontekst):
+    """Orzeczenie bez terminu od 1.01.2026 zamknięte 30.06.2026: w czerwcu osoba liczy się we wskaźniku (1),
+    w lipcu już nie (0)."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    numer = _znacznik(cfg, conn, kontekst, od="2026-01-01", stopien="umiarkowany")
+    uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+        cfg, conn, kontekst=kontekst, znacznik_id=numer, do_tekst="2026-06-30"
+    )
+    assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(conn, date(2026, 6, 1), date(2026, 6, 30)) == Decimal(1)
+    assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(conn, date(2026, 7, 1), date(2026, 7, 31)) == Decimal(0)
+
+
+def test_zamkniecie_nieistniejacego_znacznika_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    with pytest.raises(NieprawidloweDaneError, match="Nie ma takiego znacznika"):
+        uslugi_place.zamknij_znacznik_niepelnosprawnosci(
+            cfg, conn, kontekst=kontekst, znacznik_id=1, do_tekst="2026-06-30"
+        )
+
+
+def test_usuniecie_bez_powodu_odmawia_bez_usuniecia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _pracownik(cfg, conn, kontekst, 1)
+    numer = _znacznik(cfg, conn, kontekst, od="2026-01-01")
+    with pytest.raises(NieprawidloweDaneError, match="powód"):
+        uslugi_place.usun_znacznik_niepelnosprawnosci(
+            cfg, conn, kontekst=kontekst, znacznik_id=numer, powod="   "
+        )
+    assert conn.execute("SELECT COUNT(*) FROM znacznik_niepelnosprawnosci").fetchone()[0] == 1
