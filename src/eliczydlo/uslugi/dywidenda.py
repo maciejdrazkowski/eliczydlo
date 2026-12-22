@@ -404,7 +404,11 @@ def cofnij_dywidende(
     podatek, pomniejszenie i udział w PIT-8AR i IFT-1R. Pełny stan wiersza zostaje w dzienniku.
 
     Odmowa, gdy wypłata weszła do złożonego PIT-8AR albo IFT-1R za rok wypłaty: program nie koryguje złożonej
-    deklaracji, a zmiana wiersza przepisałaby ją po fakcie. Złożenie za inny rok tej wypłaty nie dotyczy."""
+    deklaracji, a zmiana wiersza przepisałaby ją po fakcie. Złożenie za inny rok tej wypłaty nie dotyczy.
+
+    Odmowa, gdy z tego samego podziału są późniejsze wpisy: ich pomniejszenie liczy się z tego wpisu (limit
+    od całego podziału sumuje wszystkich wspólników), więc cofnięcie zostawiłoby je obcięte. Najpierw cofa się
+    późniejsze, od ostatniego."""
     wymagaj_spolki_wspolnika(cfg)
     with operacja(conn, kontekst), transakcja(conn):
         wiersz = conn.execute(
@@ -425,6 +429,23 @@ def cofnij_dywidende(
                     f"Dywidenda nr {dywidenda_id} weszła do złożonego {nazwa} za {rok_wyplaty} r. "
                     "Program nie koryguje złożonej deklaracji, więc wpisu nie cofa.",
                     kod="dywidenda.zlozona_deklaracja",
+                )
+        podzial_id = wiersz[10]
+        if podzial_id is not None:
+            pozniejsze = [
+                int(r[0])
+                for r in conn.execute(
+                    "SELECT id FROM dywidenda WHERE podzial_id = ? AND id > ? ORDER BY id DESC",
+                    (podzial_id, dywidenda_id),
+                ).fetchall()
+            ]
+            if pozniejsze:
+                numery = ", ".join(str(n) for n in pozniejsze)
+                raise NieprawidloweDaneError(
+                    f"Dywidenda nr {dywidenda_id} z podziału nr {podzial_id} ma późniejsze wpisy z tego podziału: "
+                    f"nr {numery}. Ich pomniejszenie PIT liczy się od tego wpisu, więc cofnięcie zostawiłoby je "
+                    f"obcięte. Najpierw cofnij wpisy nr {numery}, od ostatniego, a potem nr {dywidenda_id}.",
+                    kod="dywidenda.pozniejsza_rata",
                 )
         conn.execute("DELETE FROM dywidenda WHERE id = ?", (dywidenda_id,))
         dziennik.zapisz(

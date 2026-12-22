@@ -734,6 +734,48 @@ def test_dwie_raty_z_jednego_podzialu_nie_daja_pomniejszenia_dwa_razy(conn, cfg)
     assert _liczba(conn, "SELECT SUM(pomniejszenie_grosze) FROM dywidenda") == 900000
 
 
+def test_cofniecie_wczesniejszej_raty_odmawia_bo_pozniejsza_liczy_sie_z_niej(conn, cfg):
+    """Podział 100 000 zł, ryczałt 10 000 zł, udział 100 %: pomniejszenie 9 000 zł od całego podziału.
+    Pierwsza rata 50 000 zł: PIT 9 500 zł minus 9 000 zł = 500 zł. Druga: 9 500 zł, bo pomniejszenie wyczerpane.
+    Cofnięcie pierwszej zostawiłoby drugą na 9 500 zł, a po nim należałoby 500 zł: odmowa. W odwrotnej kolejności przechodzi."""
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+    pierwsza = _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000")
+    druga = _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000", data_wyplaty=date(2027, 8, 15))
+    assert pierwsza.pit == Decimal("500")
+    assert druga.pit == Decimal("9500")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.cofnij_dywidende(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), dywidenda_id=pierwsza.id)
+
+    assert blad.value.kod == "dywidenda.pozniejsza_rata"
+    assert f"Najpierw cofnij wpisy nr {druga.id}, od ostatniego, a potem nr {pierwsza.id}." in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 2
+    assert _liczba(conn, "SELECT pit_grosze FROM dywidenda WHERE id = ?", druga.id) == 950000
+
+    uslugi_dywidenda.cofnij_dywidende(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), dywidenda_id=druga.id)
+    uslugi_dywidenda.cofnij_dywidende(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), dywidenda_id=pierwsza.id)
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 0
+
+
+def test_cofniecie_odmawia_takze_dla_pozniejszej_raty_innego_wspolnika_z_tego_podzialu(conn, cfg):
+    """Limit od całego podziału sumuje wszystkich wspólników, więc późniejszy wpis drugiego wspólnika też liczy
+    się z pomniejszenia pierwszego. Dwaj wspólnicy po 50 %, po 50 000 zł: po 4 500 zł pomniejszenia. Cofnięcie
+    pierwszego odmawia, a wpis drugiego zostaje."""
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+    pierwszy = _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000", wspolnik="Wspólnik Pierwszy", udzial="50")
+    drugi = _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000", wspolnik="Wspólnik Drugi", udzial="50")
+    assert pierwszy.pomniejszenie == Decimal("4500")
+    assert drugi.pomniejszenie == Decimal("4500")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.cofnij_dywidende(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), dywidenda_id=pierwszy.id)
+
+    assert blad.value.kod == "dywidenda.pozniejsza_rata"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 2
+
+
 def test_pomniejszenie_wspolnika_z_podzialu_nie_przekracza_naleznego_przy_dwoch_wspolnikach(conn, cfg):
     """Dwóch wspólników po 50 % tego samego podziału: każdy z nich ma należne 4 500 zł pomniejszenia,
     a łącznie 9 000 zł, czyli tyle, ile od całego podziału 100 %."""
