@@ -298,6 +298,44 @@ def test_wydatki_nabycia_z_formularza_zapisuja_sie_w_kartotece(klient, konto, ze
     assert wiersze(ustawienia, "SELECT wydatki_nabycia FROM srodek_trwaly") == [("0.00",)]
 
 
+@pokrywa_mutacje("uzupelnij_dane_jpk_st")
+def test_potwierdzenie_placowki_ze_strony_zdejmuje_odmowe_odpisu_starego_wiersza(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Wiersz KST 110 bez potwierdzenia (sprzed migracji 0351): odpis dostaje odmowę z podaniem, jak potwierdzić.
+    # Ta sama strona składa potwierdzenie, po nim odpis wchodzi do KPiR.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, kst="491", wartosc="500000,00", stawka="2,5")
+    _remanent_poczatkowy(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE srodek_trwaly SET kst = '110' WHERE id = ?", (srodek,))
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+
+    odmowa = klient.post(
+        "/srodki-trwale/odpis",
+        data=_dane(csrf, id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02"),
+    )
+    assert odmowa.status_code == 409, odmowa.text
+    assert "--potwierdzam-placowke" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 0
+
+    odp = klient.post(
+        "/srodki-trwale/jpk-st-dane",
+        data=_dane(csrf, token=TOKEN + "p", id=str(srodek), potwierdzam_placowke="1"),
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT potwierdzenie_placowki FROM srodek_trwaly") == [(1,)]
+
+    ok = klient.post(
+        "/srodki-trwale/odpis",
+        data=_dane(csrf, token=TOKEN + "o", id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02"),
+    )
+    assert ok.status_code == 200, ok.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
+    # Ręcznie: 500 000 zł × 2,5 % / 12 = 1 041,67 zł.
+    kwoty = wiersze(ustawienia, "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'odpis_amortyzacyjny'")
+    assert [Decimal(kwota) for (kwota,) in kwoty] == [Decimal("1041.67")]
+
+
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     srodek = _przyjmij(ustawienia, baza_ksiegowa)

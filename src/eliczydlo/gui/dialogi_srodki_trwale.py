@@ -543,12 +543,18 @@ class UzupelnijDaneJpkStDialog(QDialog):
         self._pole_wydatki = QLineEdit()
         self._pole_wydatki.setPlaceholderText("np. 12 000,00; 0,00 dla darowizny")
 
+        self._placowka = QCheckBox(
+            "KST 110: potwierdzam, że budynek należy do placówki opiekuńczo-wychowawczej albo domu opieki "
+            "społecznej bez opieki medycznej (bez tego potwierdzenia odpis nie jest księgowany)"
+        )
+
         formularz = QFormLayout()
         formularz.addRow("Rodzaj składnika:", self._rodzaj)
         formularz.addRow("Sposób nabycia:", self._sposob)
         formularz.addRow("Data nabycia:", self._pole_data_nabycia)
         formularz.addRow("Dokument przyjęcia:", self._pole_dokument)
         formularz.addRow("Wydatki na nabycie (zł):", self._pole_wydatki)
+        formularz.addRow("", self._placowka)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -585,6 +591,10 @@ class UzupelnijDaneJpkStDialog(QDialog):
     def wydatki_nabycia_tekst(self) -> str:
         """Kwota z pola; zamianę na `Decimal` robi ekran przez `core.kwoty.parsuj_kwote`. Pusta = nie zmieniaj."""
         return self._pole_wydatki.text().strip()
+
+    def potwierdzam_placowke(self) -> bool:
+        """Odznaczone = nie zmieniaj; zaznaczone zapisuje potwierdzenie placówki dla KST 110."""
+        return self._placowka.isChecked()
 
 
 _POL_WYPOSAZENIE_LISTA = "wyposazenie_lista"

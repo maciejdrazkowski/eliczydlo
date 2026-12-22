@@ -593,6 +593,7 @@ def uzupelnij_dane_jpk_st(
     data_nabycia: str = Form(""),
     dokument_przyjecia: str = Form(""),
     wydatki_nabycia: str = Form(""),
+    potwierdzam_placowke: str = Form(""),
 ) -> Response:
     srodek = _id(id)
     if srodek is None:
@@ -606,7 +607,8 @@ def uzupelnij_dane_jpk_st(
     data = _data(data_nabycia, "Data nabycia") if data_nabycia.strip() else None
     dokument = dokument_przyjecia.strip() or None
     wydatki = _kwota(wydatki_nabycia, "Wydatki na nabycie") if wydatki_nabycia.strip() else None
-    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None and wydatki is None:
+    placowka = bool(potwierdzam_placowke)
+    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None and wydatki is None and not placowka:
         raise HTTPException(status_code=400, detail="Wypełnij choć jedno pole do uzupełnienia.")
     with otworz(request, EKRAN) as kon:
 
@@ -622,6 +624,7 @@ def uzupelnij_dane_jpk_st(
                 sposob_nabycia=sposob_nabycia,
                 dokument_przyjecia=dokument,
                 wydatki_nabycia=wydatki,
+                potwierdzam_placowke=placowka,
             )
             return {"tekst": f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."}
 
