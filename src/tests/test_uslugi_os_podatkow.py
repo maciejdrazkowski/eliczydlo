@@ -1164,6 +1164,29 @@ def test_rok_zakonczony_bez_rzutu_w_skali_skladce_i_daninie(
     assert "rok zakończony" in (pozycja.prognoza_opis or "")
 
 
+def test_rok_zakonczony_z_wpisem_w_otwartym_grudniu_mowi_ze_wynik_to_zamkniete(tmp_path, conn):
+    # Rok 2026 zakończony (odczyt 2027-02-10). Zamknięte 1–5 po 20 000 zł przychodu: dochód 100 000,
+    # pod progiem 120 000. Grudzień zostaje otwarty z 50 000 zł przychodu. Gdyby wszedł do wyniku,
+    # dochód wyniósłby 150 000 i przekroczyłby próg. Opis ma to powiedzieć i wskazać 2026-12.
+    _profil(conn, forma="skala", status_vat="zwolniony")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
+    )
+    for numer in range(1, 6):
+        _wpis(conn, miesiac=f"{ROK}-{numer:02d}", przychod="20000.00", koszty="0.00")
+    _wpis(conn, miesiac=f"{ROK}-12", przychod="50000.00", koszty="0.00")
+    _zamknij_trzy_miesiace(conn, ile=5)
+
+    dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=date(2027, 2, 10))
+    skala = _pozycja(dane, "skali")
+
+    assert skala.uzycie == Decimal("100000.00")
+    assert skala.status == os_podatkow.STATUS_PRZED_PROGIEM_WG_KSIEGI
+    assert skala.miesiac_przekroczenia is None
+    assert "tylko zamknięte miesiące" in (skala.prognoza_opis or "")
+    assert "2026-12" in (skala.prognoza_opis or "")
+
+
 def test_luka_w_zamknietych_nie_daje_miesiaca_juz_zamknietego(tmp_path, conn):
     # Zamknięte styczeń i marzec, po 5 000 zł składki zdrowotnej w każdym: wpisane 10 000.
     # Tempo 5 000 na kolejny miesiąc daje 15 000 > 14 100 w kwietniu. Marzec jest już zamknięty

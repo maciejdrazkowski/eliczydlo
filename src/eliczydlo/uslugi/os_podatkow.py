@@ -261,6 +261,33 @@ def _sumy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> tuple[Decimal, Dec
     return przychod, koszty
 
 
+def _otwarte_miesiace_z_wpisami(
+    conn: sqlite3.Connection, rok: int, zamkniete: tuple[str, ...]
+) -> tuple[str, ...]:
+    """Miesiące `rok` bez zamknięcia, w których są wpisy księgi. Ich dochód nie wchodzi do
+    dochodu z zamkniętych miesięcy, więc opis roku zakończonego ma je wskazać."""
+    otwarte: list[str] = []
+    for numer in range(1, 13):
+        okres = f"{rok}-{numer:02d}"
+        if okres in zamkniete:
+            continue
+        przychod, koszty = _sumy_miesiaca(conn, okres)
+        if przychod != _ZERO or koszty != _ZERO:
+            otwarte.append(okres)
+    return tuple(otwarte)
+
+
+def _dopisek_otwartych(otwarte: tuple[str, ...]) -> str:
+    """Zdanie do opisu roku zakończonego: kwota obejmuje tylko zamknięte miesiące."""
+    if not otwarte:
+        return ""
+    return (
+        "; kwota obejmuje tylko zamknięte miesiące, a w otwartych są wpisy: "
+        + ", ".join(otwarte)
+        + ". Ich dochód nie wchodzi do wyniku; zamknij te miesiące, żeby go uwzględnić"
+    )
+
+
 def _granica_wplat_zdrowotnych(rok: int, dzisiaj: date) -> str | None:
     """Miesiąc graniczny wpłat składki zdrowotnej do dnia odczytu: rok bieżący
     — bieżący miesiąc (ziarnisto, miesiącami), rok miniony — cały rok, rok
@@ -422,6 +449,7 @@ def _prognoza(
     dopelnienie_biezacego: Decimal = _ZERO,
     rok_zakonczony: bool = False,
     seria: _SeriaDaniny | None = None,
+    otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> tuple[Decimal | None, str | None, str | None]:
     """(prognoza_konca_roku, miesiac_przekroczenia, opis), zawsze spójne ze
     statusem. Bez zamkniętych miesięcy tempa nie ma, więc nie ma prognozy.
@@ -439,12 +467,13 @@ def _prognoza(
     if rok_zakonczony:
         # Rok miniony: nie ma czego prognozować. Wynik roku to zużycie, a miesiąc
         # przekroczenia (jeśli był) już minął, więc nie wskazuje się go jako przyszłego.
+        dopisek = _dopisek_otwartych(otwarte_z_wpisami)
         if status in _STATUSY_PO:
             return uzycie.quantize(_GROSZ), None, (
-                "próg przekroczony w roku, który się zakończył"
+                "próg przekroczony w roku, który się zakończył" + dopisek
             )
         return uzycie.quantize(_GROSZ), None, (
-            "rok zakończony: zużycie to wynik roku, bez prognozy"
+            "rok zakończony: zużycie to wynik roku, bez prognozy" + dopisek
         )
     if seria is not None:
         # Danina liniowa: kwota, miesiąc i tempo z jednej serii `_SeriaDaniny`.
@@ -559,6 +588,7 @@ def _pozycja_z_prog(
     dopelnienie_biezacego: Decimal = _ZERO,
     rok_zakonczony: bool = False,
     seria: _SeriaDaniny | None = None,
+    otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> PozycjaProgu:
     """Pozycja liczbowa: status z porównania PEŁNEGO zużycia z progiem, zapas i
     prognoza z tempa (`baza` z zamkniętych miesięcy).
@@ -599,6 +629,7 @@ def _pozycja_z_prog(
         dopelnienie_biezacego=dopelnienie_biezacego,
         rok_zakonczony=rok_zakonczony,
         seria=seria,
+        otwarte_z_wpisami=otwarte_z_wpisami,
     )
     return PozycjaProgu(
         nazwa=nazwa,
@@ -628,6 +659,7 @@ def _pozycja_prog_skaly(
     ostatni: int,
     rok: int,
     rok_zakonczony: bool,
+    otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> PozycjaProgu:
     nazwa = "Próg skali podatkowej"
     klucz = rejestr_regul.PIT_SKALA_PROG
@@ -690,6 +722,7 @@ def _pozycja_prog_skaly(
         z_ksiegi=True,
         zastrzezenie=_ZASTRZEZENIE_KSIEGA,
         rok_zakonczony=rok_zakonczony,
+        otwarte_z_wpisami=otwarte_z_wpisami,
     )
 
 
@@ -832,6 +865,7 @@ def _pozycja_danina(
     ostatni: int,
     rok: int,
     rok_zakonczony: bool,
+    otwarte_z_wpisami: tuple[str, ...] = (),
 ) -> PozycjaProgu:
     nazwa = "Danina solidarnościowa"
     klucz = rejestr_regul.PIT_DANINA_SOLIDARNOSCIOWA_PROG
@@ -947,6 +981,7 @@ def _pozycja_danina(
         ),
         rok_zakonczony=rok_zakonczony,
         seria=seria,
+        otwarte_z_wpisami=otwarte_z_wpisami,
     )
 
 
@@ -1138,6 +1173,7 @@ def os_podatkow(
     )
 
     rok_zakonczony = rok < dzisiaj.year
+    otwarte_z_wpisami = _otwarte_miesiace_z_wpisami(conn, rok, zamkniete) if rok_zakonczony else ()
     pozycje = (
         _pozycja_prog_skaly(
             forma=forma,
@@ -1147,6 +1183,7 @@ def os_podatkow(
             ostatni=ostatni,
             rok=rok,
             rok_zakonczony=rok_zakonczony,
+            otwarte_z_wpisami=otwarte_z_wpisami,
         ),
         _pozycja_limit_zdrowotnej(
             conn=conn, forma=forma, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete
@@ -1164,6 +1201,7 @@ def os_podatkow(
             ostatni=ostatni,
             rok=rok,
             rok_zakonczony=rok_zakonczony,
+            otwarte_z_wpisami=otwarte_z_wpisami,
         ),
         _pozycja_vat(conn=conn, cfg=cfg, rok=rok, dzisiaj=dzisiaj, zamkniete=zamkniete),
     )
