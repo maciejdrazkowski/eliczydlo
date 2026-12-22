@@ -177,9 +177,10 @@ def test_zwolniony_z_wylaczeniem_odmowa_z_komunikatem(klient, konto, csrf_sesji,
 
 def test_pole_wylaczen_jest_przy_zwolnieniu_i_listuje_kody(klient, konto, csrf_sesji):
     strona = klient.get("/profile-podatkowe")
-    for prefiks in ("dodaj", "zaplanuj"):
+    for prefiks in ("dodaj", "zaplanuj", "popraw"):
         assert f'id="{prefiks}-wylaczenia_art113" name="wylaczenia_art113"' in strona.text
-    assert strona.text.count('data-przy-statusie="zwolniony"') == 2
+    # Trzy formularze z polem wyłączeń (dodaj, zaplanuj, popraw) i każdy wiąże je ze zwolnieniem.
+    assert strona.text.count('data-przy-statusie="zwolniony"') == 3
     assert "<code>uslugi_prawnicze</code>" in strona.text
 
 
@@ -883,7 +884,8 @@ def test_odmowa_dodania_zwalnia_token_do_poprawionego_zapisu(klient, konto, csrf
 def test_sukces_dodania_przeladowuje_strone(klient, konto, csrf_sesji, ustawienia):
     """Po udanym zapisie strona się przeładowuje (HX-Refresh). Kolejne wysłanie z innymi danymi tym samym
     tokenem jest nowym zapisem (skrót danych w kluczu operacji)."""
-    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj")
+    # Nazwa z wykazu dla kodu 0202. Inna nazwa daje ostrzeżenie z zapisu, a ostrzeżenie wyłącza HX-Refresh.
+    odp = _post(klient, csrf_sesji, "/profile-podatkowe/dodaj", nazwa_urzedu="URZĄD SKARBOWY W BOLESŁAWCU")
     assert odp.status_code == 200 and odp.headers.get("HX-Refresh") == "true"
     assert wiersze(ustawienia, PROFILE) == [("2026-01-01", None, "liniowy")]
 

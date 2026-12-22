@@ -1662,6 +1662,14 @@ def zaleglosci(
 
     # Zaliczki PIT płatnika (PIT-4) są w obu torach: wypłata z zatwierdzonej listy
     # to zaliczka pobrana przez płatnika, niezależnie od rodzaju księgi (art. 42 ust. 1).
+    # Miesiąc z pozycją bez rodzaju umowy nie ma kwoty PIT-4 ani PIT-8AR: jeden wpis z poleceniem zamiast kwoty.
+    for okres, pozycje_bez_rodzaju in sorted(place_lista.okresy_bez_rodzaju(conn).items()):
+        termin = terminarz_model.termin_pit4(okres)
+        if termin.data > wczoraj:
+            continue
+        nie_sprawdzono.append(
+            Nieustalone(okres, "PIT-4 i PIT-8AR", place_lista.komunikat_bez_rodzaju(okres, pozycje_bez_rodzaju))
+        )
     for okres, sume in sorted(place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).items()):
         termin = terminarz_model.termin_pit4(okres)
         if termin.data > wczoraj:

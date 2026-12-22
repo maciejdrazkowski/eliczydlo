@@ -59,6 +59,7 @@ from eliczydlo.uslugi.place import (
     UmowaPlacowa,
     WplataPfron,
     ZestawienieZfss,
+    ZnacznikNiepelnosprawnosci,
     inne_zrodla_umowy,
     opcje_kup,
     opis_wymiaru,
@@ -89,6 +90,7 @@ _POL_IWA_CIAGLOSC = "kartoteka_placowa_iwa_ciaglosc"
 _POL_PODSTAWA_ETATU = "kartoteka_placowa_podstawa_etatu"
 _POL_ZAMKNIJ_PODSTAWE_ETATU = "kartoteka_placowa_zamknij_podstawe_etatu"
 _POL_PODSTAWY = "kartoteka_placowa_podstawy"
+_POL_ZNACZNIKI = "kartoteka_placowa_znaczniki"
 
 _KOLUMNY_UMOW = (
     "Osoba",
@@ -106,7 +108,9 @@ _KOLUMNY_UMOW = (
 )
 _KOLUMNY_STOP = ("Od", "Do", "Stopa", "Źródło")
 _KOLUMNY_PODSTAW = ("Miesiąc od", "Miesiąc do", "Kwota za miesiąc (zł)")
+_KOLUMNY_ZNACZNIKOW = ("Nr", "Osoba", "Stopień", "Od", "Do", "Podstawa")
 _ZDANIE_PODSTAWY_BEZ_OSOBY = "Zaznacz osobę w tabeli „Osoby i umowy”, żeby zobaczyć jej podstawę z etatu."
+_ZDANIE_ZNACZNIKOW_PUSTE = "W kartotece nie ma znacznika niepełnosprawności."
 _ZDANIE_PODSTAWY_PUSTE = (
     "Ta osoba nie ma jeszcze podstawy z etatu. Zbieg tytułów odmawia za każdy miesiąc bez niej."
 )
@@ -524,8 +528,8 @@ _STOPIEN_NIEPELNOSPRAWNOSCI: tuple[tuple[str, str], ...] = (
 
 class _ZnacznikZmianaDialog(QDialog):
     """Zamknięcie znacznika bez końca ostatnim dniem okna albo usunięcie błędnego wpisu z powodem, który idzie do
-    dziennika. Numer znacznika to numer z listy na stronie kartoteki albo z `place znacznik lista`; program nie
-    zgaduje, który wpis jest właściwy."""
+    dziennika. Numer znacznika to numer z tabeli „Znaczniki niepełnosprawności” na tym ekranie albo
+    z `place znacznik lista`; program nie zgaduje, który wpis jest właściwy."""
 
     def __init__(self, tytul: str, *, z_data: bool, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -636,25 +640,41 @@ class _ZnacznikDialog(QDialog):
 
 
 class _ZfssDialog(QDialog):
-    """ZFŚS na wniosek pracodawcy poniżej progu 50 etatów (art. 3 ust. 1 ustawy o ZFŚS)."""
+    """ZFŚS na wniosek pracodawcy poniżej progu 50 etatów (art. 3 ust. 1 ustawy o ZFŚS). Wybór „tak” albo „nie”
+    musi być jawny: włączenie i wyłączenie funduszu to decyzja pracodawcy, a odznaczone pole nie jest decyzją."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Fundusz socjalny na wniosek")
-        self._wlaczony = QCheckBox("Fundusz na wniosek pracodawcy (poniżej 50 etatów)")
+        self._wybor = _combo(
+            (
+                ("tak", "tak — fundusz na wniosek włączony"),
+                ("nie", "nie — fundusz na wniosek wyłączony"),
+            )
+        )
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        przyciski.accepted.connect(self.accept)
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
         przyciski.rejected.connect(self.reject)
 
-        uklad = QVBoxLayout(self)
-        uklad.addWidget(self._wlaczony)
-        uklad.addWidget(przyciski)
+        uklad = QFormLayout(self)
+        uklad.addRow("Fundusz na wniosek pracodawcy (poniżej 50 etatów):", self._wybor)
+        uklad.addRow(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if _wybrane(self._wybor) is None:
+            QMessageBox.warning(
+                self,
+                "Brak wyboru",
+                "Wybierz „tak” albo „nie”. Program nie zgaduje, czy fundusz na wniosek ma być włączony.",
+            )
+            return
+        self.accept()
 
     def dane(self) -> dict[str, object]:
-        return {"wlaczony": self._wlaczony.isChecked()}
+        return {"wlaczony": _wybrane(self._wybor) == "tak"}
 
 
 class _OkresDialog(QDialog):
@@ -727,6 +747,19 @@ class _PfronZestawienieDialog(QDialog):
 
     def z_orzeczeniem(self) -> str:
         return self._z_orzeczeniem.text().strip()
+
+
+def _potwierdzenie_zapisu(id_polecenia: object, wynik: object, dane: dict[str, object]) -> str:
+    """Tekst po zapisie znacznika albo ZFŚS. Numer znacznika jest w nim jawnie: po zamknięciu i usunięciu wpisu to
+    numer wskazuje wpis, a usługa nie zwraca nic poza zapisem w dzienniku."""
+    if id_polecenia == _POL_ZNACZNIK:
+        return f"Zapisano znacznik niepełnosprawności, numer {wynik}."
+    if id_polecenia == _POL_ZNACZNIK_ZAMKNIJ:
+        return f"Zamknięto znacznik nr {dane['znacznik_id']}. Nowy koniec jest w tabeli na ekranie."
+    if id_polecenia == _POL_ZNACZNIK_USUN:
+        return f"Usunięto znacznik nr {dane['znacznik_id']}. Ślad z powodem jest w dzienniku."
+    assert id_polecenia == _POL_ZFSS_DOBROWOLNY, "potwierdzenie zapisu tylko dla znaczników i ZFŚS"
+    return f"Fundusz na wniosek pracodawcy: {'włączony' if dane['wlaczony'] else 'wyłączony'}."
 
 
 def _opis_pfron(wplata: WplataPfron) -> str:
@@ -1099,6 +1132,16 @@ class EkranKartotekaPlacowa(QWidget):
         self._werdykt_podstaw.setWordWrap(True)
         self._osoba_podstaw: int | None = None
 
+        # Znaczniki z numerem: numer jest tym, którym zamyka się albo usuwa wpis, więc tabela pokazuje go w pierwszej
+        # kolumnie i po każdym zapisie czyta listę od nowa.
+        self._tabela_znacznikow = QTableWidget(0, len(_KOLUMNY_ZNACZNIKOW))
+        self._tabela_znacznikow.setHorizontalHeaderLabels(_KOLUMNY_ZNACZNIKOW)
+        zastosuj_wyglad_tabeli(self._tabela_znacznikow)
+        self._werdykt_znacznikow = QLabel()
+        self._werdykt_znacznikow.setWordWrap(True)
+        # Potwierdzenie zapisu zależy od tego, co użytkownik wpisał w formularzu, a wynik usługi bywa pusty.
+        self._dane_zapisu: dict[str, object] = {}
+
         # Zgłoszenia ZUS na tym samym ekranie co osoby: ZUA, ZZA, ZWUA dla każdej formy.
         self.panel_zgloszenia_zus = PanelZgloszeniaZus(cfg, watek)
 
@@ -1199,6 +1242,10 @@ class EkranKartotekaPlacowa(QWidget):
         karta_podstawy.dodaj(self._tabela_podstaw)
         karta_podstawy.dodaj(self._werdykt_podstaw)
 
+        karta_znacznikow = Karta("Znaczniki niepełnosprawności")
+        karta_znacznikow.dodaj(self._tabela_znacznikow)
+        karta_znacznikow.dodaj(self._werdykt_znacznikow)
+
         tresc = QWidget()
         uklad_tresci = QVBoxLayout(tresc)
         uklad_tresci.setSpacing(styl.ODSTEP_L)
@@ -1207,6 +1254,7 @@ class EkranKartotekaPlacowa(QWidget):
         uklad_tresci.addWidget(karta_umow)
         uklad_tresci.addWidget(karta_podstawy)
         uklad_tresci.addWidget(karta_stop)
+        uklad_tresci.addWidget(karta_znacznikow)
         uklad_tresci.addWidget(self.panel_zgloszenia_zus)
 
         # Obszar przewijania, jak w `rachunki_bankowe.py`: dwie karty z tabelami
@@ -1233,6 +1281,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZAKONCZ_STOPE,
             _POL_STATUS_OSOBY,
             _POL_DANE_OSOBY,
+            _POL_DANE_OSOBY_STAN,
             _POL_ZWOLNIENIE,
             _POL_IWA_CIAGLOSC,
             _POL_ZNACZNIK,
@@ -1244,6 +1293,7 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_PODSTAWA_ETATU,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_PODSTAWY,
+            _POL_ZNACZNIKI,
             _POL_FEP,
             _POL_FEP_ZAKONCZ,
         ):
@@ -1260,10 +1310,11 @@ class EkranKartotekaPlacowa(QWidget):
         self._pokaz()
 
     def _pokaz(self) -> None:
-        self._oczekiwane = {_POL_UMOWY, _POL_STOPY}
+        self._oczekiwane = {_POL_UMOWY, _POL_STOPY, _POL_ZNACZNIKI}
         self._ustaw_zajety(True)
         self._kontekst.wyslij(self._watek, _POL_UMOWY, polecenia.lista_umow_placowych)
         self._kontekst.wyslij(self._watek, _POL_STOPY, polecenia.stan_stop_wypadkowych)
+        self._kontekst.wyslij(self._watek, _POL_ZNACZNIKI, polecenia.lista_znacznikow_niepelnosprawnosci)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         # Zlecenie w locie z opuszczonego podmiotu nie wróci tutaj (`przyjmij`
@@ -1275,6 +1326,8 @@ class EkranKartotekaPlacowa(QWidget):
         self._stopy = ()
         self._tabela_umow.setRowCount(0)
         self._tabela_stop.setRowCount(0)
+        self._tabela_znacznikow.setRowCount(0)
+        self._werdykt_znacznikow.setText("")
         self._werdykt_umow.setText("")
         self._werdykt_stop.setText("")
         self._tabela_podstaw.setRowCount(0)
@@ -1312,6 +1365,10 @@ class EkranKartotekaPlacowa(QWidget):
         elif id_polecenia == _POL_STOPY:
             self._pokaz_stopy(wynik)  # type: ignore[arg-type]
             self._oczekiwane.discard(_POL_STOPY)
+        elif id_polecenia == _POL_ZNACZNIKI:
+            assert isinstance(wynik, list), "lista znaczników zwraca listę"
+            self._pokaz_znaczniki(wynik)
+            self._oczekiwane.discard(_POL_ZNACZNIKI)
         elif id_polecenia in (
             _POL_DODAJ_UMOWE,
             _POL_SKORYGUJ_UMOWE,
@@ -1327,9 +1384,17 @@ class EkranKartotekaPlacowa(QWidget):
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
             _POL_FEP,
             _POL_FEP_ZAKONCZ,
+            _POL_ZNACZNIK,
+            _POL_ZNACZNIK_ZAMKNIJ,
+            _POL_ZNACZNIK_USUN,
+            _POL_ZFSS_DOBROWOLNY,
         ):
             # Zapis przeładowuje oba odczyty; zasłona zdejmie się po nich.
             self._pokaz()
+            if id_polecenia in (_POL_ZNACZNIK, _POL_ZNACZNIK_ZAMKNIJ, _POL_ZNACZNIK_USUN, _POL_ZFSS_DOBROWOLNY):
+                QMessageBox.information(
+                    self, "Zapisano", _potwierdzenie_zapisu(id_polecenia, wynik, self._dane_zapisu)
+                )
             if id_polecenia in (_POL_PODSTAWA_ETATU, _POL_ZAMKNIJ_PODSTAWE_ETATU) and self._osoba_podstaw is not None:
                 self._wczytaj_podstawy(self._osoba_podstaw)
             if id_polecenia == _POL_ZAMKNIJ_PODSTAWE_ETATU:
@@ -1420,6 +1485,22 @@ class EkranKartotekaPlacowa(QWidget):
             for kolumna, tekst in enumerate(kolumny):
                 self._tabela_podstaw.setItem(i, kolumna, QTableWidgetItem(tekst))
         self._werdykt_podstaw.setText("" if podstawy else _ZDANIE_PODSTAWY_PUSTE)
+
+    def _pokaz_znaczniki(self, znaczniki: list[ZnacznikNiepelnosprawnosci]) -> None:
+        # PESEL w tabeli nie występuje, tak jak na stronie kartoteki.
+        self._tabela_znacznikow.setRowCount(len(znaczniki))
+        for i, z in enumerate(znaczniki):
+            kolumny = (
+                str(z.id),
+                f"{z.imie} {z.nazwisko}",
+                z.stopien,
+                z.od.isoformat(),
+                z.do.isoformat() if z.do else "bez końca",
+                z.podstawa,
+            )
+            for kolumna, tekst in enumerate(kolumny):
+                self._tabela_znacznikow.setItem(i, kolumna, QTableWidgetItem(tekst))
+        self._werdykt_znacznikow.setText("" if znaczniki else _ZDANIE_ZNACZNIKOW_PUSTE)
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
@@ -1700,6 +1781,7 @@ class EkranKartotekaPlacowa(QWidget):
         dialog = _ZnacznikZmianaDialog("Zamknij znacznik niepełnosprawności", z_data=True, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        self._dane_zapisu = dialog.dane()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -1713,6 +1795,7 @@ class EkranKartotekaPlacowa(QWidget):
         dialog = _ZnacznikZmianaDialog("Usuń błędny znacznik niepełnosprawności", z_data=False, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        self._dane_zapisu = dialog.dane()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -1726,6 +1809,7 @@ class EkranKartotekaPlacowa(QWidget):
         dialog = _ZfssDialog(parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        self._dane_zapisu = dialog.dane()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,

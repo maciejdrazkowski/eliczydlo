@@ -1019,7 +1019,7 @@ def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
     wybranym stycznia już nie, bo ekran pokazuje wtedy tylko ten miesiąc. Problem w grudniu, już zamkniętym,
     byłby pominięty; tu grudzień jest otwarty (brak wpisu w `zamkniecie_miesiaca`)."""
 
-    def problemy(_cfg, _conn, okres: str):
+    def problemy(_cfg, _conn, okres: str, *, z_brakami_konfiguracji: bool = True):
         if okres != "2026-12":
             return ()
         return (
@@ -1039,6 +1039,7 @@ def test_zablokowany_grudzien_widac_w_styczniu_bez_wybranego_okresu(
 
     monkeypatch.setattr(skrzynka, "_pozycje_rozliczenia", problemy)
     domyslna = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    assert domyslna.bledy_zrodel == ()
     widoczne = [p for p in domyslna.pozycje if p.identyfikator == "problem:2026-12:faktura-bez-wpisu"]
     assert len(widoczne) == 1
     assert widoczne[0].tytul == "Faktura bez wpisu (2026-12)"

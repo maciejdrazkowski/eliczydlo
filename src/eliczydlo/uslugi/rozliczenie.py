@@ -580,9 +580,6 @@ def _dekrety_miesiaca(
     ]
 
 
-_RODZAJE_WYMAGAJACE_KSIEGOWANIA = frozenset({"faktura_sprzedazy", "faktura_zakupu"})
-
-
 def _problemy_dokumenty(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, rok: int
 ) -> list[Problem]:
@@ -627,7 +624,7 @@ def _problemy_dokumenty(
     problemy: list[Problem] = []
 
     for dokument in uslugi_dokumenty.lezace_bez_ksiegowania(conn):
-        if dokument.rodzaj not in _RODZAJE_WYMAGAJACE_KSIEGOWANIA:
+        if dokument.rodzaj not in uslugi_dokumenty.RODZAJE_WYMAGAJACE_KSIEGOWANIA:
             continue
         if not _nalezy_do_okresu(dokument.data_dokumentu, okres):
             continue
@@ -685,10 +682,15 @@ def _problemy_dokumenty(
                 )
             )
 
-    # Spółka datuje zakup dniem operacji (ten sam co dekret, także wystawiony w roku następnym), więc
-    # przegląda rok następny. JDG (KPiR) zostaje przy dniu wystawienia, jak dotąd.
+    # Spółka liczy zakup dniem, którym dekret go datuje (`data_ksiegowa_zakupu`: dzień operacji, a gdy ten leży
+    # w zamkniętym okresie, dzień wystawienia), więc przegląda rok następny. JDG (KPiR) zostaje przy dniu
+    # wystawienia, jak dotąd.
     for faktura in (f for r in (rok, rok + 1) for f in ksef_widok.faktury_zakupu_roku(conn, r)):
-        miesiac_zakupu = faktura.data_operacji.strftime("%Y-%m") if ksiegi_handlowe else faktura.data_wystawienia[:7]
+        miesiac_zakupu = (
+            ksef_widok.data_ksiegowa_zakupu(conn, faktura).strftime("%Y-%m")
+            if ksiegi_handlowe
+            else faktura.data_wystawienia[:7]
+        )
         if miesiac_zakupu != okres or not faktura.mozna_zaksiegowac:
             continue
         problemy.append(
@@ -1063,8 +1065,9 @@ def _problemy_ksiag(
             )
         )
 
-    # Dwa konta rozrachunkowe: 200 (należności) i 210 (zobowiązania). Każde liczy się osobno,
-    # bo rozjazd na 210 nie zmienia salda 200 i bez tej pętli nikt by go nie zobaczył.
+    # Konta rozrachunkowe zespołu 2: 200 należności, 210 zobowiązania. Każde liczy się
+    # osobno: rozjazd na 210 (zakup stornowany, zapłata zaksięgowana ręcznie) nie zmienia
+    # salda 200 i przy sprawdzaniu samego 200 zamknięcie miesiąca przechodziło bez problemu.
     for konto in (ksiegi_rozrachunki.KONTO_ODBIORCY, ksiegi_rozrachunki.KONTO_DOSTAWCY):
         zgodnosc = uslugi_ksiegi.zgodnosc_rozrachunkow_z_ksiega(
             conn, na_dzien=na_dzien, konto_syntetyczne=konto
@@ -1902,13 +1905,29 @@ def waliduj_gotowosc_okresu_obrotowego(
     do KSeF albo JPK i faktura bez dekretu. Pieczęć jest nieodwracalna,
     a po niej wyzwalacze migracji 0036 nie wpuszczają już żadnego dekretu do okresu.
 
-    Wołana w `klienci.polecenia.zamknij_okres` w tej samej transakcji co pieczęć."""
+    Wołana w `zamknij_okres_obrotowy` w tej samej transakcji co pieczęć."""
     _odmow_gdy_miesiace_niegotowe(
         cfg,
         conn,
         _miesiace_okresu_obrotowego(okres_obrotowy),
         f"okresu obrotowego „{okres_obrotowy.nazwa}”",
     )
+
+
+def zamknij_okres_obrotowy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int, *, kontekst: Kontekst
+) -> uslugi_ksiegi.WynikZamknieciaOkresu:
+    """„Zamknij okres” (okno, strona, CLI): jedyna droga do pieczęci okresu obrotowego.
+
+    Bramka `waliduj_gotowosc_okresu_obrotowego` i pieczęć `uslugi.ksiegi.zamknij_okres` idą w JEDNEJ
+    transakcji, więc odmowa bramki nie zostawia częściowego zamknięcia. Bramka żyje w tej usłudze, a nie
+    w kliencie, żeby CLI, okno i strona odmawiały tak samo. Bramka siedzi tu, a nie w `uslugi.ksiegi`,
+    bo `rozliczenie` importuje `ksiegi` i odwrotny import dałby cykl.
+    """
+    with transakcja(conn):
+        okres = ksiegi_model.okres_po_id(conn, okres_id)
+        waliduj_gotowosc_okresu_obrotowego(cfg, conn, okres)
+        return uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
 
 
 def _odmow_gdy_miesiace_niegotowe(
@@ -3704,12 +3723,27 @@ def _zobowiazania_platnika(
     from eliczydlo.uslugi import zus as uslugi_zus
 
     pozycje: list[ZobowiazanieDoZaplaty] = []
-    zaliczka = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres)
-    if zaliczka is not None:
-        pozycje.append(_zobowiazanie_pit4(cfg, conn, okres, zaliczka, dzisiaj))
-    podatek_ryczaltu = uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).get(okres)
-    if podatek_ryczaltu is not None:
-        pozycje.append(_zobowiazanie_pit8ar(cfg, conn, okres, podatek_ryczaltu, dzisiaj))
+    bez_rodzaju = place_lista.okresy_bez_rodzaju(conn).get(okres)
+    if bez_rodzaju is not None:
+        # Pozycja bez rodzaju: PIT-4 i PIT-8AR tego miesiąca bez kwoty. Zero albo częściowa suma byłaby zaniżeniem.
+        zaplacono = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])).get(
+            okres, Decimal("0")
+        )
+        pozycje.append(
+            _zobowiazanie_bez_kwoty(
+                wplaty.RODZAJ_ZALICZKA_PIT4,
+                "Zaliczka PIT-4 i PIT-8AR",
+                place_lista.komunikat_bez_rodzaju(okres, bez_rodzaju),
+                zaplacono,
+            )
+        )
+    else:
+        zaliczka = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres)
+        if zaliczka is not None:
+            pozycje.append(_zobowiazanie_pit4(cfg, conn, okres, zaliczka, dzisiaj))
+        podatek_ryczaltu = uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).get(okres)
+        if podatek_ryczaltu is not None:
+            pozycje.append(_zobowiazanie_pit8ar(cfg, conn, okres, podatek_ryczaltu, dzisiaj))
     if uslugi_zus.dra_za_okres(cfg, conn, okres):
         pozycje.append(_zobowiazanie_dra(cfg, conn, okres, dzisiaj))
     return tuple(pozycje)

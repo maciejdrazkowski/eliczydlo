@@ -131,12 +131,45 @@ def oznacz(dane: bytes, drzewo: ast.Module) -> bytes:
     return nl.join(linie[:poz] + blok + linie[poz:])
 
 
+def _przypisania_pytestmark(drzewo: ast.Module) -> list[ast.Assign]:
+    """Modułowe przypisania `pytestmark` w kolejności z pliku. Pytest bierze pod uwagę ostatnie, więc tylko ono się liczy."""
+    return [
+        w
+        for w in drzewo.body
+        if isinstance(w, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in w.targets)
+    ]
+
+
+def _zawiera_marker_gui(wezel: ast.AST) -> bool:
+    return any(
+        isinstance(w, ast.Attribute)
+        and w.attr == "gui"
+        and isinstance(w.value, ast.Attribute)
+        and w.value.attr == "mark"
+        and isinstance(w.value.value, ast.Name)
+        and w.value.value.id == "pytest"
+        for w in ast.walk(wezel)
+    )
+
+
+def ma_znacznik_gui(drzewo: ast.Module) -> bool:
+    przypisania = _przypisania_pytestmark(drzewo)
+    return bool(przypisania) and _zawiera_marker_gui(przypisania[-1].value)
+
+
+def ma_inne_pytestmark(drzewo: ast.Module) -> bool:
+    """Plik ma `pytestmark` bez markera gui na końcu. Blok dopisany na górze zostałby nadpisany,
+    więc taki plik odmawia zamiast udawać, że jest oznaczony."""
+    return bool(_przypisania_pytestmark(drzewo)) and not ma_znacznik_gui(drzewo)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--sprawdz", action="store_true", help="tylko sprawdź, nic nie zapisuj")
     args = parser.parse_args(argv)
 
     brakujace: list[str] = []
+    konflikty: list[str] = []
     oznaczone: list[str] = []
     wszystkie_gui: list[str] = []
     for plik in sorted(KATALOG_TESTOW.rglob("test_*.py")):
@@ -145,7 +178,10 @@ def main(argv: list[str] | None = None) -> int:
         if not jest_testem_gui(drzewo):
             continue
         wszystkie_gui.append(plik.name)
-        if ZNACZNIK.encode("utf-8") in dane:
+        if ma_znacznik_gui(drzewo):
+            continue
+        if ma_inne_pytestmark(drzewo):
+            konflikty.append(plik.name)
             continue
         if args.sprawdz:
             brakujace.append(plik.name)
@@ -154,14 +190,16 @@ def main(argv: list[str] | None = None) -> int:
         oznaczone.append(plik.name)
 
     print(f"plików testów GUI: {len(wszystkie_gui)}")
+    for nazwa in konflikty:
+        print(f"KONFLIKT pytestmark bez markera gui (połącz ręcznie): {nazwa}")
     if args.sprawdz:
         for nazwa in brakujace:
             print(f"BRAK markera gui: {nazwa}")
-        return 1 if brakujace else 0
+        return 1 if brakujace or konflikty else 0
     print(f"oznaczono teraz: {len(oznaczone)}")
     for nazwa in oznaczone:
         print(f"  {nazwa}")
-    return 0
+    return 1 if konflikty else 0
 
 
 if __name__ == "__main__":

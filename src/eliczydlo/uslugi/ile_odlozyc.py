@@ -346,7 +346,9 @@ def _wplaty_klientow(
                w.faktura_zakupu_id, w.rachunek_wlasny,
                f.numer, f.vat, f.brutto, f.waluta,
                EXISTS (SELECT 1 FROM wyciag_pozycja_bez_dopasowania AS b
-                        WHERE b.pozycja_id = w.id) AS brak_dopasowania
+                        WHERE b.pozycja_id = w.id) AS brak_dopasowania,
+               EXISTS (SELECT 1 FROM wyciag_pozycja_przypisanie AS a
+                        WHERE a.pozycja_id = w.id) AS rozdzielona
           FROM wyciag_pozycja AS w
           LEFT JOIN faktura_sprzedazy AS f ON f.id = w.faktura_sprzedazy_id
          WHERE substr(w.data_waluty, 1, 7) = ?
@@ -371,8 +373,24 @@ def _wplaty_klientow(
     wiersze = [
         w
         for w in wiersze
-        if not w["brak_dopasowania"] and w["faktura_zakupu_id"] is None
+        if not w["brak_dopasowania"] and w["faktura_zakupu_id"] is None and not w["rozdzielona"]
     ]
+    # Wpłata rozdzielona na faktury (`bank.dopasowanie.rozdziel_wplate`) nie ma FK na pozycji, ale każdy przydział
+    # to wpłata konkretnej faktury: wchodzi jako wiersz tej faktury z kwotą przydziału, nie jako wpłata bez faktury.
+    przydzialy = conn.execute(
+        """
+        SELECT w.id, w.data_waluty, printf('%.2f', a.kwota_grosze / 100.0) AS kwota,
+               a.faktura_sprzedazy_id, f.numer, f.vat, f.brutto, f.waluta,
+               0 AS brak_dopasowania
+          FROM wyciag_pozycja_przypisanie AS a
+          JOIN wyciag_pozycja AS w ON w.id = a.pozycja_id
+          JOIN faktura_sprzedazy AS f ON f.id = a.faktura_sprzedazy_id
+         WHERE substr(w.data_waluty, 1, 7) = ?
+         ORDER BY w.data_waluty, w.id, a.id
+        """,
+        (okres,),
+    ).fetchall()
+    wiersze = [*wiersze, *przydzialy]
     po_fakturze: dict[int, list[sqlite3.Row]] = {}
     for w in wiersze:
         if w["faktura_sprzedazy_id"] is not None:

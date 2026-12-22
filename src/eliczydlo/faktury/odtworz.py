@@ -71,6 +71,7 @@ from eliczydlo.faktury.model import (
     _GRUPA_STAWKI,
     RodzajIdentyfikatora,
     KLUCZ_NR_VAT_UE_OSTATNIEGO,
+    KRAJE_UE,
     PODSTAWA_ZWOLNIENIA_SME,
     PODSTAWA_ZWOLNIENIA_UST_9,
     STAWKI_ZALICZKI,
@@ -87,7 +88,7 @@ from eliczydlo.faktury.model import (
     TypKorekty,
     ZaliczkaRozliczana,
 )
-from eliczydlo.oss.model import STAWKA_VAT_POZA_KRAJEM, OssPozycja
+from eliczydlo.oss.model import STAWKA_VAT_POZA_KRAJEM, OssPozycja, czy_konsument_z_ue
 
 _NS: dict[str, str] = {"f": _NS_MAIN}
 
@@ -156,22 +157,27 @@ def _zwolnienie_sme_z_fa(zwolnienie: etree._Element) -> tuple[str, str] | None:
     return dopasowanie.group("kraj"), dopasowanie.group("ex")
 
 
-def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
+def _podmiot(element: etree._Element, nip_opcjonalny: bool = False, konsument_oss: bool = False) -> Podmiot:
     """Strona dokumentu. `nip_opcjonalny` dotyczy wyłącznie nabywcy: w FA(3)
     nabywca bez NIP ma zamiast elementu `NIP` jeden z wyborów `BrakID`,
     `NrID` albo `KodUE`+`NrVatUE`, więc brak elementu oznacza pusty NIP,
     a nie uszkodzony dokument. Pusty element `<NIP/>` zostaje błędem.
-    Sprzedawca zawsze musi mieć NIP."""
+    Sprzedawca zawsze musi mieć NIP. `konsument_oss` mówi, że faktura niesie sprzedaż OSS, bo wtedy
+    konsument z UE dostaje `BrakID` i kod kraju inny niż PL."""
     dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "DaneIdentyfikacyjne")
     adres = _wymagany(element.find("f:Adres", _NS), "Adres")
     rodzaj_id: RodzajIdentyfikatora = "nip"
     if nip_opcjonalny and dane_id.find("f:NIP", _NS) is None:
-        # Nabywca bez NIP odtwarza się tylko jako krajowy BrakID. Numer VAT UE i NrID nie są
+        # Nabywca bez NIP odtwarza się jako krajowy BrakID albo jako konsument z UE przy sprzedaży OSS (ta
+        # sprzedaż wymaga oznaczenia OSS na każdej pozycji, `oss.sprzedaz`). Numer VAT UE i NrID nie są
         # odtwarzane: XML nie niesie waluty ani kursów, więc PDF byłby fałszywy, a nie tylko niepełny.
-        if dane_id.find("f:BrakID", _NS) is None or _tekst(adres, "f:KodKraju") != "PL":
+        kraj = _tekst(adres, "f:KodKraju")
+        if dane_id.find("f:BrakID", _NS) is None or not (
+            kraj == "PL" or (konsument_oss and czy_konsument_z_ue(kraj, "brak_id", KRAJE_UE))
+        ):
             raise ValueError(
-                "XML FA(3): nabywca bez NIP inny niż krajowy BrakID (numer VAT UE albo NrID). "
-                "Odtworzenie PDF takiej faktury nie jest obsługiwane."
+                "XML FA(3): nabywca bez NIP inny niż krajowy BrakID albo konsument z UE przy sprzedaży OSS "
+                "(numer VAT UE albo NrID). Odtworzenie PDF takiej faktury nie jest obsługiwane."
             )
         nip = ""
         rodzaj_id = "brak_id"
@@ -417,6 +423,15 @@ def dane_z_fa3(
     sme = _zwolnienie_sme_z_fa(zwolnienie)
     metoda_kasowa = _tekst(adnotacje, "f:P_16") == "1"
     podstawa = _tekst(zwolnienie, "f:P_19A") if tryb_vat == "zwolniony_113" and sme is None else None
+    # Sprzedaż OSS (oznaczona w bazie na pozycjach) dla konsumenta z UE: waluta i kurs nie są odtwarzane z XML,
+    # więc faktura walutowa to odmowa, a nie PDF bez kursu.
+    oss_sprzedaz = oss_wierszy is not None and any(oss is not None for oss in oss_wierszy)
+    nabywca = _podmiot(podmiot2, nip_opcjonalny=True, konsument_oss=oss_sprzedaz)
+    if oss_sprzedaz and fa.find("f:FaWiersz/f:KursWaluty", _NS) is not None:
+        raise ValueError(
+            "XML FA(3): sprzedaż OSS w walucie obcej (KursWaluty). Program nie odtwarza waluty ani kursu z XML, "
+            "więc takiej faktury nie odtwarza."
+        )
     return DaneFaktury(
         metoda_kasowa=metoda_kasowa,
         numer=_tekst(fa, "f:P_2"),
@@ -424,7 +439,7 @@ def dane_z_fa3(
         data_sprzedazy=data_sprzedazy,
         miejsce_wystawienia=_tekst(fa, "f:P_1M"),
         sprzedawca=_podmiot(podmiot1),
-        nabywca=_podmiot(podmiot2, nip_opcjonalny=True),
+        nabywca=nabywca,
         tryb_vat=tryb_vat,
         pozycje=pozycje,
         termin_platnosci=termin_platnosci,
@@ -471,6 +486,19 @@ def zaliczka_do_rozliczenia(conn: sqlite3.Connection, zaliczka_id: int) -> Zalic
     return ZaliczkaRozliczana(numer=wiersz[0], nr_ksef=wiersz[1], zaliczka=zaliczka)
 
 
+def zaliczki_rozliczenia_ids(conn: sqlite3.Connection, rozliczenie_id: int) -> tuple[int, ...]:
+    """Id zaliczek rozliczonych fakturą ROZ albo KOR_ROZ, w kolejności wstawienia (`rowid`). Ta kolejność
+    jest kolejnością `FakturaZaliczkowa` w XML tej faktury, z którego odtworzenie paruje wiersze. Korekta ROZ
+    kopiuje zaliczki z tej samej kolejności, bo inaczej jej pary przestawiłyby się względem XML."""
+    return tuple(
+        wiersz[0]
+        for wiersz in conn.execute(
+            "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY rowid",
+            (rozliczenie_id,),
+        ).fetchall()
+    )
+
+
 def _zaliczki_rozliczone(
     conn: sqlite3.Connection, faktura_id: int, root: etree._Element
 ) -> tuple[ZaliczkaRozliczana, ...]:
@@ -483,10 +511,7 @@ def _zaliczki_rozliczone(
     Pary wiążą się po kolejności wstawienia (`rowid`): `faktury.wystaw` zapisuje zaliczki
     w kolejności, w jakiej składa z nich `FakturaZaliczkowa`. Rozjazd liczby albo numeru
     to odmowa, nie zgadywanie."""
-    wiersze = conn.execute(
-        "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY rowid",
-        (faktura_id,),
-    ).fetchall()
+    wiersze = zaliczki_rozliczenia_ids(conn, faktura_id)
     elementy = root.findall("f:Fa/f:FakturaZaliczkowa", _NS)
     if len(wiersze) != len(elementy):
         raise ValueError(
@@ -494,8 +519,8 @@ def _zaliczki_rozliczone(
             f"{len(elementy)} FakturaZaliczkowa. Nie wiadomo, która zaliczka to która."
         )
     wynik: list[ZaliczkaRozliczana] = []
-    for wiersz, element in zip(wiersze, elementy):
-        bazowa = zaliczka_do_rozliczenia(conn, wiersz[0])
+    for zaliczka_id, element in zip(wiersze, elementy):
+        bazowa = zaliczka_do_rozliczenia(conn, zaliczka_id)
         nr_ksef = _tekst_opcjonalny(element, "f:NrKSeFFaZaliczkowej")
         if nr_ksef is None:
             if _tekst(element, "f:NrKSeFZN") != "1":

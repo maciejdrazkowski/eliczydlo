@@ -840,9 +840,7 @@ def test_uzgodnienie_pokazuje_raport_pozycja_po_pozycji(
     tekst = wywolania[0]
     assert "ROZBIEŻNOŚĆ" in tekst
     # Linia konkretnej pozycji, a nie sama kwota: kwotę 500 niesie też nagłówek sumy KPiR.
-    assert "kpir_wpis id=" in tekst
-    assert "(Faktura testowa): 500.00 zł, faktura_sprzedazy_id=" in tekst
-    assert "BRAK w rejestrze VAT" in tekst
+    assert f"kpir_wpis faktura_sprzedazy_id={faktura} (FV/2026/1): 500.00 zł — BRAK w rejestrze VAT" in tekst
 
 
 def test_generowanie_jpk_st_pisze_plik(qtbot, watek_gotowy, pomost_zadan):
@@ -1031,9 +1029,9 @@ def test_podglad_upo_z_pliku_uzytkownika(
     assert ekran._przycisk_podglad_upo_plik.isEnabled()
 
 
-def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomost_zadan, monkeypatch):
-    """WDT bez dowodu i bez stawki krajowej nie wchodzi do JPK za okres. Okno mówi o tym
-    w komunikacie po wygenerowaniu, zamiast pominąć pozycję po cichu."""
+def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomost_zadan, zapadka_okien_bledu):
+    """WDT bez dowodu i bez stawki krajowej wchodzi za okres ze stawką krajową: JPK za ten okres odmawia z numerem
+    dokumentu i poleceniem uzupełnienia, zamiast pominąć dostawę po cichu."""
     cfg, watek = watek_z_profilem
     _nadwyzka_zero(watek, cfg, "2026-12")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
@@ -1055,16 +1053,14 @@ def test_generowanie_v7m_pokazuje_pozycje_poza_jpk(qtbot, watek_z_profilem, pomo
 
     # Dostawa z października bez dowodu wypada w grudniu (art. 42 ust. 12 pkt 2): tam bez stawki.
     _pokaz_okres(qtbot, ekran, "2026-12")
-    komunikaty: list[str] = []
-    monkeypatch.setattr(
-        "eliczydlo.gui.screens.vat_jpk.QMessageBox.information",
-        lambda *a, **k: komunikaty.append(a[2]),
-    )
-    with pomost_zadan.czekaj_na(qtbot, "vat_jpk_generuj_v7m"):
+    # Odmowa okresu wraca sygnałem `blad`, a nie `wynik_gotowy`.
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
         ekran._przycisk_generuj_v7m.click()
 
+    # `pokaz_blad_domenowy` otwiera `QMessageBox.exec` na instancji, więc treść odmowy łapie fikstura okien błędu.
     assert any(
-        "Pozycje poza JPK" in tekst and "rejestr-vat stawka-krajowa" in tekst for tekst in komunikaty
+        "nie można złożyć JPK" in okno.tekst and "rejestr-vat stawka-krajowa" in okno.tekst
+        for okno in zapadka_okien_bledu
     )
 
 
@@ -1572,6 +1568,95 @@ def test_zmiana_okresu_czysci_zwrot_i_uzasadnienie(qtbot, watek_kwartalny):
 
     assert ekran._wybor_zwrotu.currentData() is None
     assert ekran._pole_uzasadnienia.text() == ""
+
+
+def test_zmiana_okresu_czysci_nadwyzke(qtbot, watek_kwartalny):
+    """Nadwyżka z P_39 dotyczy jednego miesiąca. Po zmianie okresu pole jest puste: inaczej zapis za maj
+    poszedłby z kwotą wpisaną w marcu, tak jak zwrot i uzasadnienie.
+
+    MUTACJA-DOWOD: usunięcie `self._pole_nadwyzki.clear()` z `_okres_zmieniony` czerwieni ostatnią asercję."""
+    cfg, watek = watek_kwartalny
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._pole_okres.setText("2026-03")
+    ekran._pole_nadwyzki.setText("500")
+
+    ekran._pole_okres.setText("2026-05")
+
+    assert ekran._pole_nadwyzki.text() == ""
+
+
+def test_zapis_nadwyzki_podaje_poprzednia_i_nowa_kwote_i_czysci_pole(
+    qtbot, watek_z_profilem, pomost_zadan, monkeypatch
+):
+    """Drugi zapis P_39 za ten sam miesiąc nadpisuje pierwszy. Komunikat ma podać okres, kwotę sprzed zmiany
+    (1200,00 zł) i nową (120 zł), jak CLI, a pole po zapisie wraca do pustego.
+
+    MUTACJA-DOWOD: przekazanie wyniku usługi bez `_nadwyzka_wyslana` albo zostawienie kwoty w polu po zapisie
+    czerwieni asercje o treści i polu."""
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._pole_okres.setText("2026-10")
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.vat_jpk.QMessageBox.information",
+        lambda *a, **k: komunikaty.append(a[2]),
+    )
+    ekran._pole_nadwyzki.setText("1200.00")
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_NADWYZKA_OTWARCIA, timeout=10000):
+        ekran._zapisz_nadwyzke_otwarcia()
+
+    ekran._pole_nadwyzki.setText("120")
+    with pomost_zadan.czekaj_na(qtbot, vat_modul._POL_NADWYZKA_OTWARCIA, timeout=10000):
+        ekran._zapisz_nadwyzke_otwarcia()
+
+    assert len(komunikaty) == 2
+    assert "Nadwyżka za 2026-10 była 1200" in komunikaty[1]
+    assert "została zmieniona na 120 zł" in komunikaty[1]
+    assert ekran._pole_nadwyzki.text() == ""
+
+
+def test_przyciski_jpk_wylaczone_bez_metody_rozliczenia(qtbot, watek_kwartalny):
+    """Po odczycie stanu albo podglądzie UPO odświeżenie przycisków nie włącza „Generuj JPK” ani „Podgląd JPK”, dopóki
+    profil nie rozstrzygnął metody. Klik bez metody pokazałby fałszywy powód odmowy.
+
+    MUTACJA-DOWOD: powrót do `setEnabled(True)` dla obu przycisków w `_ustaw_przyciski_generowania` czerwieni asercje."""
+    cfg, watek = watek_kwartalny
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    ekran._ustaw_metode(None)
+
+    ekran._ustaw_przyciski_generowania()
+
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+    assert not ekran._przycisk_podglad_jpk.isEnabled()
+    assert ekran._przycisk_uzgodnij.isEnabled()
+
+
+def test_blad_odczytu_stanu_nie_kasuje_bledu_wysylki(qtbot, watek_kwartalny, monkeypatch):
+    """Wysyłka padła, a zaraz potem odczyt stanu prób też. Pierwotny błąd wysyłki musi być pokazany, bo
+    bez niego użytkownik nie wie, co się z wysyłką stało. Kolejność: najpierw wysyłka, potem odczyt.
+
+    MUTACJA-DOWOD: usunięcie pokazania `blad_wysylki` z `_blad_stanu_prob` zostawia jeden komunikat i asercja czerwieni."""
+    cfg, watek = watek_kwartalny
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    bledy: list[str] = []
+    monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    ekran._blad_wysylki_oczekujacy = ValueError("Wysyłka nie doszła do bramki.")
+
+    ekran._blad_stanu_prob(vat_modul._POL_STAN_PROB, ValueError("Odczyt stanu prób nie powiódł się."))
+
+    assert bledy == ["Wysyłka nie doszła do bramki.", "Odczyt stanu prób nie powiódł się."]
+    assert ekran._blad_wysylki_oczekujacy is None
+    assert not ekran._przycisk_wyslij.isEnabled()
 
 
 def test_komunikat_po_generacji_pokazuje_p54_z_terminem(qtbot, watek_z_profilem, pomost_zadan, monkeypatch):

@@ -254,7 +254,10 @@ def test_roczna_na_ryczalcie_zatrzymuje_plik_a_kwota_zostaje_miesieczna(tmp_path
         naleznosc = uslugi_zus.naleznosc_skladek_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10))
     finally:
         conn.close()
-    assert naleznosc.kwota > Decimal("0")
+    # Scena to zbieg z etatem (`_baza`: zakres zdrowotny, etat 5000 zł), więc JDG nie ma składek społecznych, a jej
+    # składka zdrowotna ma własną pozycję płatności (`naleznosc_skladek_wlasciciela` odejmuje ją od IX.02). Kwota bez
+    # zdrowotnej to 0,00; dopłaty rocznej nie ma, bo rok na ryczałcie zatrzymuje plik i zostawia zdanie w uwadze.
+    assert naleznosc.kwota == Decimal("0.00")
     assert naleznosc.uwaga.startswith(
         "Dopłata roczna za rok składkowy 2026/2027 nie jest ujęta w tej kwocie: rok kalendarzowy 2026 był na ryczałcie"
     )

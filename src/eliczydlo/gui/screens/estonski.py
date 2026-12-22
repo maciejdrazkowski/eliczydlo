@@ -206,7 +206,7 @@ class EkranEstonski(QWidget):
         self._przycisk_cofnij.clicked.connect(self._cofnij_wplate)
         self._przycisk_usun.clicked.connect(self._usun_pozycje)
         self._przycisk_cit8e.clicked.connect(self._cit8e)
-        self._rok.valueChanged.connect(lambda _wartosc: self.odswiez_stan())
+        self._rok.valueChanged.connect(self._zmieniono_rok)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         router = self._watek.router_bledow
@@ -338,6 +338,10 @@ class EkranEstonski(QWidget):
             self._etykieta_cit8e.setText(f"Zapisano {plik}. Plik przeszedł schemat MF, ale nie został wysłany.")
             self._otworz_plik.ustaw_plik(wynik.sciezka)  # type: ignore[attr-defined]
         if id_polecenia in _ZAPISY:
+            # Ostrzeżenia dotyczą pozycji dopisanej przed tym zapisem. Po kolejnym zapisie (usunięciu, wpłacie,
+            # cofnięciu, CIT-8E) już nie opisują listy, więc znikają. Dodanie nowej pozycji je zastępuje.
+            if id_polecenia != _POL_PODSTAWA:
+                self._ostrzezenia = ()
             self._wyczysc_po_zapisie(id_polecenia)
             self.odswiez_stan()
 
@@ -385,11 +389,14 @@ class EkranEstonski(QWidget):
                 linie.append(f"  {kod}: {'tak' if spelnia else 'nie'}")
         for p in zestawienie.podstawy:
             rok = "" if p.rok_zysku is None else f", rok zysku {p.rok_zysku}"
+            # Opis odróżnia pozycje o tym samym dniu i kwocie, a numer w „Usuń” albo „Zapisz wpłatę” wybiera się po nim.
+            opis = f", {p.opis}" if p.opis else ""
             linie.append(
                 f"{p.id}: {podatki_estonski.ETYKIETY_RODZAJU[p.rodzaj]}, {p.data.isoformat()}{rok}, "
                 f"kwota {formatuj_kwote(kwota_groszy(p.kwota_grosze))}, "
                 f"ryczałt {formatuj_kwote(kwota_groszy(p.ryczalt_grosze))}, "
                 f"zapłacono {formatuj_kwote(kwota_groszy(p.zaplacono_grosze))}, wpłata do {p.termin_wplaty.isoformat()}"
+                f"{opis}"
             )
         linie.extend(f"UWAGA: {ostrzezenie}" for ostrzezenie in self._ostrzezenia)
         self._wynik.setPlainText("\n".join(linie))
@@ -406,6 +413,11 @@ class EkranEstonski(QWidget):
                 self._cit8e(nadpisz=True)
             return
         pokaz_blad_domenowy(self, wyjatek)
+
+    def _zmieniono_rok(self, _wartosc: int) -> None:
+        # Ostrzeżenie pozycji z innego roku zysku nie dotyczy zestawienia, które właśnie się pokazuje.
+        self._ostrzezenia = ()
+        self.odswiez_stan()
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         self._ostrzezenia = ()

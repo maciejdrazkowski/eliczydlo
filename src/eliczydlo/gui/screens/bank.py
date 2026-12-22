@@ -80,7 +80,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from eliczydlo.bank.dopasowanie import PozycjaNierozliczona, WierszDoPrzejrzenia, ZaplataBezDatyZlecenia
+from eliczydlo.bank.dopasowanie import (
+    ParaBezRoznicyKursowej,
+    PozycjaNierozliczona,
+    WierszDoPrzejrzenia,
+    ZaplataBezDatyZlecenia,
+    ZaplataBezZnacznikaMpp,
+)
 from eliczydlo.bank.reguly import (
     RODZAJE_WPLAT_ZATWIERDZANE,
     RODZAJE_WPLAT_ZUS,
@@ -119,8 +125,12 @@ _POL_STAN = "bank_stan"
 _POL_NIEROZLICZONE = "bank_nierozliczone"
 _POL_DOPASUJ = "bank_dopasuj"
 _POL_ROZSTRZYGNIJ = "bank_rozstrzygnij"
+_POL_ROZDZIEL = "bank_rozdziel"
+_POL_COFNIJ_PRZYPISANIE = "bank_cofnij_przypisanie"
 _POL_DOMKNIJ = "bank_domknij_rozrachunki"
 _POL_ZALICZKA = "bank_zaliczka_z_wyciagu"
+_POL_ROZLICZ = "bank_rozlicz_rozrachunek"
+_POL_COFNIJ_ROZLICZENIE = "bank_cofnij_rozliczenie"
 _POL_PROPOZYCJE = "bank_propozycje"
 _POL_ZATWIERDZ = "bank_zatwierdz_propozycje"
 _POL_ODRZUC = "bank_odrzucz_propozycje"
@@ -139,11 +149,17 @@ _POL_ZAPLATY_BEZ_DATY = "bank_zaplaty_bez_daty"
 _POL_DATA_ZLECENIA = "bank_data_zlecenia"
 _POL_ROZNICE = "bank_roznice"
 _POL_ROZNICA_POPRAW = "bank_roznica_popraw"
+_POL_ZNACZNIK_MPP = "bank_znacznik_mpp"
+_POL_ZAPLATY_BEZ_MPP = "bank_zaplaty_bez_mpp"
+_POL_PARY_BEZ_ROZNICY = "bank_pary_bez_roznicy"
+_POL_UZUPELNIJ_ROZNICE = "bank_uzupelnij_roznice"
 
 _KOLUMNY_PROBLEMOW = ("Priorytet", "Nr dokumentu", "Problem", "Działanie")
 _KOLUMNY_NIEROZLICZONE = ("Data waluty", "Kwota", "Opis")
 _KOLUMNY_BEZ_DATY = ("Data waluty", "Kwota", "Opis", "Faktura zakupu")
 _KOLUMNY_ROZNIC = ("Wiersz", "Faktura", "Data zapłaty", "Pokryte w walucie faktury")
+_KOLUMNY_BEZ_MPP = ("Data waluty", "Kwota", "Opis", "Faktura zakupu")
+_KOLUMNY_PARY_BEZ_ROZNICY = ("Pozycja", "Data waluty", "Kwota", "Faktura", "Waluta")
 _KOLUMNY_DO_PRZEJRZENIA = ("Kwota", "Opis", "Podpowiedź programu")
 _KOLUMNY_PROPOZYCJI = ("Data", "Kwota", "Opis", "Propozycja")
 _KOLUMNY_DECYZJI = ("Data", "Kwota", "Opis", "Decyzja", "Wpłata")
@@ -551,6 +567,8 @@ class EkranBank(QWidget):
         self._rozjazdy: tuple[RozjazdSalda, ...] = ()
         self._reguly: tuple[Regula, ...] = ()
         self._zaplaty_bez_daty: tuple[ZaplataBezDatyZlecenia, ...] = ()
+        self._zaplaty_bez_mpp: tuple[ZaplataBezZnacznikaMpp, ...] = ()
+        self._pary_bez_roznicy: tuple[ParaBezRoznicyKursowej, ...] = ()
 
         # `naglowek_ekranu` (rola `tytul-ekranu`) zamiast
         # gołego `QLabel` + `<h2>` — stopień/grubość/kolor mają brać się
@@ -620,6 +638,14 @@ class EkranBank(QWidget):
         self._przycisk_zaliczka = QPushButton("Zwrot lub dopłata zaliczki…")
         self._przycisk_zaliczka.clicked.connect(self._zaliczka_z_wyciagu)
         self._przycisk_zaliczka.setVisible(self._ksiegi_handlowe)
+        # Rozliczenie rozrachunku ZAPISEM i cofnięcie tego powiązania: te same polecenia co `ksiegi rozrachunki`
+        # i strona. Tor ksiąg handlowych, więc tylko dla spółki.
+        self._przycisk_rozlicz = QPushButton("Rozlicz rozrachunek…")
+        self._przycisk_rozlicz.clicked.connect(self._rozlicz_rozrachunek)
+        self._przycisk_rozlicz.setVisible(self._ksiegi_handlowe)
+        self._przycisk_cofnij_rozliczenie = QPushButton("Cofnij rozliczenie…")
+        self._przycisk_cofnij_rozliczenie.clicked.connect(self._cofnij_rozliczenie)
+        self._przycisk_cofnij_rozliczenie.setVisible(self._ksiegi_handlowe)
         self._przycisk_import_csv = QPushButton("Importuj wyciąg CSV…")
         self._przycisk_import_csv.clicked.connect(self._importuj_csv)
         self._przycisk_import_mt940 = QPushButton("Importuj wyciąg MT940…")
@@ -634,6 +660,8 @@ class EkranBank(QWidget):
         pasek_nierozliczone.addWidget(self._przycisk_dopasuj)
         pasek_nierozliczone.addWidget(self._przycisk_domknij)
         pasek_nierozliczone.addWidget(self._przycisk_zaliczka)
+        pasek_nierozliczone.addWidget(self._przycisk_rozlicz)
+        pasek_nierozliczone.addWidget(self._przycisk_cofnij_rozliczenie)
         pasek_nierozliczone.addWidget(self._przycisk_import_csv)
         pasek_nierozliczone.addWidget(self._przycisk_import_mt940)
         pasek_nierozliczone.addStretch()
@@ -654,6 +682,11 @@ class EkranBank(QWidget):
         self._przycisk_rozstrzygnij = QPushButton("Rozstrzygnij…")
         self._przycisk_rozstrzygnij.setEnabled(False)
         self._przycisk_rozstrzygnij.clicked.connect(self._rozstrzygnij)
+        self._przycisk_rozdziel = QPushButton("Rozdziel wpłatę…")
+        self._przycisk_rozdziel.setEnabled(False)
+        self._przycisk_rozdziel.clicked.connect(self._rozdziel)
+        self._przycisk_cofnij_przypisanie = QPushButton("Cofnij przypisanie…")
+        self._przycisk_cofnij_przypisanie.clicked.connect(self._cofnij_przypisanie)
 
         self._etykieta_do_przejrzenia = QLabel(
             "Uruchom „Dopasuj automatycznie” powyżej, żeby zobaczyć pozycje "
@@ -666,6 +699,8 @@ class EkranBank(QWidget):
         karta_do_przejrzenia.dodaj(self._tabela_do_przejrzenia)
         pasek_do_przejrzenia = QHBoxLayout()
         pasek_do_przejrzenia.addWidget(self._przycisk_rozstrzygnij)
+        pasek_do_przejrzenia.addWidget(self._przycisk_rozdziel)
+        pasek_do_przejrzenia.addWidget(self._przycisk_cofnij_przypisanie)
         pasek_do_przejrzenia.addStretch()
         karta_do_przejrzenia.uklad.addLayout(pasek_do_przejrzenia)
 
@@ -696,6 +731,59 @@ class EkranBank(QWidget):
         pasek_bez_daty.addWidget(self._przycisk_data_zlecenia)
         pasek_bez_daty.addStretch()
         karta_bez_daty.uklad.addLayout(pasek_bez_daty)
+
+        # ---: zapłaty za faktury zakupu bez znacznika MPP (JPK, art. 108c) ---
+        self._tabela_bez_mpp = QTableWidget(0, len(_KOLUMNY_BEZ_MPP))
+        self._tabela_bez_mpp.setHorizontalHeaderLabels(_KOLUMNY_BEZ_MPP)
+        zastosuj_wyglad_tabeli(self._tabela_bez_mpp)
+        self._tabela_bez_mpp.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._tabela_bez_mpp.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        naglowek_bez_mpp = self._tabela_bez_mpp.horizontalHeader()
+        naglowek_bez_mpp.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_bez_mpp.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_bez_mpp.setSectionResizeMode(2, QHeaderView.ResizeMode.Stretch)
+        naglowek_bez_mpp.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
+        self._tabela_bez_mpp.selectionModel().selectionChanged.connect(self._selekcja_bez_mpp_zmieniona)
+        self._przycisk_znacznik_mpp = QPushButton("Ustaw znacznik MPP…")
+        self._przycisk_znacznik_mpp.setEnabled(False)
+        self._przycisk_znacznik_mpp.clicked.connect(self._ustaw_znacznik_mpp)
+        self._etykieta_bez_mpp = QLabel()
+        self._etykieta_bez_mpp.setWordWrap(True)
+
+        karta_bez_mpp = Karta("Zapłaty za faktury zakupu bez znacznika MPP")
+        karta_bez_mpp.dodaj(self._etykieta_bez_mpp)
+        karta_bez_mpp.dodaj(self._tabela_bez_mpp)
+        pasek_bez_mpp = QHBoxLayout()
+        pasek_bez_mpp.addWidget(self._przycisk_znacznik_mpp)
+        pasek_bez_mpp.addStretch()
+        karta_bez_mpp.uklad.addLayout(pasek_bez_mpp)
+
+        # ---: pary z automatu w walucie obcej bez różnicy kursowej (art. 24c, tylko KPiR) ---
+        self._tabela_pary_bez_roznicy = QTableWidget(0, len(_KOLUMNY_PARY_BEZ_ROZNICY))
+        self._tabela_pary_bez_roznicy.setHorizontalHeaderLabels(_KOLUMNY_PARY_BEZ_ROZNICY)
+        zastosuj_wyglad_tabeli(self._tabela_pary_bez_roznicy)
+        self._tabela_pary_bez_roznicy.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self._tabela_pary_bez_roznicy.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        naglowek_pary = self._tabela_pary_bez_roznicy.horizontalHeader()
+        for kolumna in range(len(_KOLUMNY_PARY_BEZ_ROZNICY)):
+            naglowek_pary.setSectionResizeMode(kolumna, QHeaderView.ResizeMode.ResizeToContents)
+        naglowek_pary.setSectionResizeMode(3, QHeaderView.ResizeMode.Stretch)
+        self._tabela_pary_bez_roznicy.selectionModel().selectionChanged.connect(
+            self._selekcja_pary_bez_roznicy_zmieniona
+        )
+        self._przycisk_uzupelnij_roznice = QPushButton("Uzupełnij różnicę kursową…")
+        self._przycisk_uzupelnij_roznice.setEnabled(False)
+        self._przycisk_uzupelnij_roznice.clicked.connect(self._uzupelnij_roznice)
+        self._etykieta_pary_bez_roznicy = QLabel()
+        self._etykieta_pary_bez_roznicy.setWordWrap(True)
+
+        karta_pary = Karta("Pary z automatu bez różnicy kursowej")
+        karta_pary.dodaj(self._etykieta_pary_bez_roznicy)
+        karta_pary.dodaj(self._tabela_pary_bez_roznicy)
+        pasek_pary = QHBoxLayout()
+        pasek_pary.addWidget(self._przycisk_uzupelnij_roznice)
+        pasek_pary.addStretch()
+        karta_pary.uklad.addLayout(pasek_pary)
 
         # ---: propozycje wpisów (pozycje bez faktury, migracja 0059) ---
         self._tabela_propozycji = QTableWidget(0, len(_KOLUMNY_PROPOZYCJI))
@@ -852,6 +940,8 @@ class EkranBank(QWidget):
         uklad.addWidget(karta_nierozliczone)
         uklad.addWidget(karta_do_przejrzenia)
         uklad.addWidget(karta_bez_daty)
+        uklad.addWidget(karta_bez_mpp)
+        uklad.addWidget(karta_pary)
         uklad.addWidget(karta_propozycji)
         uklad.addWidget(karta_decyzji)
         uklad.addWidget(karta_regul)
@@ -870,9 +960,14 @@ class EkranBank(QWidget):
             _POL_NIEROZLICZONE,
             _POL_DOPASUJ,
             _POL_ROZSTRZYGNIJ,
+            _POL_ROZDZIEL,
+            _POL_COFNIJ_PRZYPISANIE,
             _POL_DOMKNIJ,
             _POL_ZALICZKA,
+            _POL_ROZLICZ,
+            _POL_COFNIJ_ROZLICZENIE,
             _POL_PROPOZYCJE,
+            _POL_POMINIETE,
             _POL_ZATWIERDZ,
             _POL_ODRZUC,
             _POL_DECYZJE,
@@ -888,6 +983,10 @@ class EkranBank(QWidget):
             _POL_IMPORT_MT940,
             _POL_ZAPLATY_BEZ_DATY,
             _POL_DATA_ZLECENIA,
+            _POL_ZAPLATY_BEZ_MPP,
+            _POL_ZNACZNIK_MPP,
+            _POL_PARY_BEZ_ROZNICY,
+            _POL_UZUPELNIJ_ROZNICE,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -896,6 +995,8 @@ class EkranBank(QWidget):
             karta_nierozliczone,
             karta_do_przejrzenia,
             karta_bez_daty,
+            karta_bez_mpp,
+            karta_pary,
             karta_propozycji,
             karta_decyzji,
             karta_regul,
@@ -928,6 +1029,8 @@ class EkranBank(QWidget):
         if okres is None:
             return
         self._pokazano_wyniki(True)
+        # Pominięte z poprzedniego okresu nie mogą dopisać się do etykiety nowego, zanim przyjdzie odczyt.
+        self._pominiete = ()
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek, _POL_STAN, polecenia.pobierz_stan_rozliczenia_miesiaca, okres
@@ -959,6 +1062,8 @@ class EkranBank(QWidget):
         self._kontekst.wyslij(self._watek, _POL_SALDA, polecenia.pobierz_rozjazdy_sald)
         self._kontekst.wyslij(self._watek, _POL_REGULY, polecenia.pobierz_reguly_bankowe)
         self._kontekst.wyslij(self._watek, _POL_ZAPLATY_BEZ_DATY, polecenia.pobierz_zaplaty_bez_daty_zlecenia)
+        self._kontekst.wyslij(self._watek, _POL_ZAPLATY_BEZ_MPP, polecenia.pobierz_zaplaty_bez_znacznika_mpp)
+        self._kontekst.wyslij(self._watek, _POL_PARY_BEZ_ROZNICY, polecenia.pobierz_pary_bez_roznicy_kursowej)
         self._kontekst.wyslij(self._watek, _POL_ROZNICE, polecenia.wiersze_roznic_do_poprawy)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
@@ -973,8 +1078,12 @@ class EkranBank(QWidget):
         self._tabela_roznic.setRowCount(0)
         self._reguly = ()
         self._zaplaty_bez_daty = ()
+        self._zaplaty_bez_mpp = ()
+        self._pary_bez_roznicy = ()
         self._tabela_problemow.setRowCount(0)
         self._tabela_bez_daty.setRowCount(0)
+        self._tabela_bez_mpp.setRowCount(0)
+        self._tabela_pary_bez_roznicy.setRowCount(0)
         self._tabela_nierozliczone.setRowCount(0)
         self._tabela_do_przejrzenia.setRowCount(0)
         self._tabela_propozycji.setRowCount(0)
@@ -1027,11 +1136,23 @@ class EkranBank(QWidget):
             self._ustaw_zajety(False)
             self._pokaz_wynik_dopasowania(wynik)  # type: ignore[arg-type]
             self._pokaz()
-        elif id_polecenia == _POL_ROZSTRZYGNIJ:
+        elif id_polecenia in (_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL, _POL_COFNIJ_PRZYPISANIE):
             self._ustaw_zajety(False)
+            if isinstance(wynik, WynikRozstrzygniecia) and wynik.ostrzezenia:
+                QMessageBox.warning(self, "Rozstrzygnięcie pozycji", " ".join(wynik.ostrzezenia))
             self._po_rozstrzygnieciu()
             if isinstance(wynik, WynikRozstrzygniecia) and wynik.uwagi:
                 QMessageBox.information(self, "Uwagi przy dopasowaniu", wynik.uwagi)
+        elif id_polecenia == _POL_ROZLICZ:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Rozliczenie rozrachunku", f"Rozliczenie #{wynik} zapisane.")
+            self._pokaz()
+        elif id_polecenia == _POL_COFNIJ_ROZLICZENIE:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self, "Cofnięcie rozliczenia", "Rozliczenie cofnięte; zapisy zostały bez zmian."
+            )
+            self._pokaz()
         elif id_polecenia == _POL_DOMKNIJ:
             self._ustaw_zajety(False)
             self._pokaz_wynik_domkniecia(wynik)  # type: ignore[arg-type]
@@ -1069,6 +1190,18 @@ class EkranBank(QWidget):
         elif id_polecenia == _POL_DATA_ZLECENIA:
             self._ustaw_zajety(False)
             self._pokaz()
+        elif id_polecenia == _POL_ZAPLATY_BEZ_MPP:
+            self._ustaw_zajety(False)
+            self._ustaw_zaplaty_bez_mpp(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_PARY_BEZ_ROZNICY:
+            self._ustaw_zajety(False)
+            self._ustaw_pary_bez_roznicy(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_ZNACZNIK_MPP:
+            self._ustaw_zajety(False)
+            self._pokaz()
+        elif id_polecenia == _POL_UZUPELNIJ_ROZNICE:
+            self._ustaw_zajety(False)
+            self._pokaz()
         elif id_polecenia == _POL_REGULY:
             self._ustaw_zajety(False)
             self._ustaw_reguly(wynik)  # type: ignore[arg-type]
@@ -1093,7 +1226,8 @@ class EkranBank(QWidget):
             self._po_decyzji_reguly("Reguła tytułu usunięta.")
         elif id_polecenia in (_POL_IMPORT_CSV, _POL_IMPORT_MT940):
             self._ustaw_zajety(False)
-            self._pokaz_wynik_importu(wynik)  # type: ignore[arg-type]
+            tytul = "Import wyciągu CSV" if id_polecenia == _POL_IMPORT_CSV else "Import wyciągu MT940"
+            self._pokaz_wynik_importu(wynik, tytul)  # type: ignore[arg-type]
             self._pokaz()
 
     def _pokaz_stan(self, stan: StanRozliczenia) -> None:
@@ -1193,6 +1327,9 @@ class EkranBank(QWidget):
         self._przycisk_rozstrzygnij.setEnabled(
             bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
         )
+        self._przycisk_rozdziel.setEnabled(
+            bool(indeksy) and indeksy[0].row() < len(self._do_przejrzenia)
+        )
 
 
     def _selekcja_propozycji_zmieniona(self) -> None:
@@ -1257,6 +1394,49 @@ class EkranBank(QWidget):
                 f"\nPominięta pozycja #{m.pozycja_id} z {m.data_waluty}, kwota {formatuj_kwote(m.kwota)}: {m.powod}."
             )
         self._etykieta_propozycji.setText(tekst)
+
+    def _ustaw_zaplaty_bez_mpp(self, zaplaty: tuple[ZaplataBezZnacznikaMpp, ...]) -> None:
+        self._zaplaty_bez_mpp = zaplaty
+        self._tabela_bez_mpp.setRowCount(len(zaplaty))
+        for w, z in enumerate(zaplaty):
+            self._tabela_bez_mpp.setItem(w, 0, QTableWidgetItem(z.data_waluty.isoformat()))
+            self._tabela_bez_mpp.setItem(w, 1, QTableWidgetItem(f"{formatuj_kwote(z.kwota)} zł"))
+            self._tabela_bez_mpp.setItem(w, 2, QTableWidgetItem(z.opis))
+            self._tabela_bez_mpp.setItem(w, 3, QTableWidgetItem(f"#{z.faktura_zakupu_id}"))
+        if zaplaty:
+            self._etykieta_bez_mpp.setText(
+                f"{len(zaplaty)} zapłat za faktury zakupu bez znacznika MPP. Bez znacznika JPK nie rozstrzyga progu 95 %. "
+                "Zaznacz zapłatę i kliknij „Ustaw znacznik MPP…”."
+            )
+        else:
+            self._etykieta_bez_mpp.setText("Wszystkie zapłaty za faktury zakupu mają znacznik MPP.")
+        self._selekcja_bez_mpp_zmieniona()
+
+    def _selekcja_bez_mpp_zmieniona(self) -> None:
+        indeksy = self._tabela_bez_mpp.selectionModel().selectedRows()
+        self._przycisk_znacznik_mpp.setEnabled(bool(indeksy) and indeksy[0].row() < len(self._zaplaty_bez_mpp))
+
+    def _ustaw_pary_bez_roznicy(self, pary: tuple[ParaBezRoznicyKursowej, ...]) -> None:
+        self._pary_bez_roznicy = pary
+        self._tabela_pary_bez_roznicy.setRowCount(len(pary))
+        for w, p in enumerate(pary):
+            self._tabela_pary_bez_roznicy.setItem(w, 0, QTableWidgetItem(f"#{p.pozycja_id}"))
+            self._tabela_pary_bez_roznicy.setItem(w, 1, QTableWidgetItem(p.data_waluty.isoformat()))
+            self._tabela_pary_bez_roznicy.setItem(w, 2, QTableWidgetItem(f"{formatuj_kwote(p.kwota)} {p.waluta_kwoty}"))
+            self._tabela_pary_bez_roznicy.setItem(w, 3, QTableWidgetItem(f"{p.typ} {p.numer}"))
+            self._tabela_pary_bez_roznicy.setItem(w, 4, QTableWidgetItem(p.waluta))
+        if pary:
+            self._etykieta_pary_bez_roznicy.setText(
+                f"{len(pary)} par z automatu w walucie obcej nie ma wpisu różnicy kursowej (art. 24c). "
+                "Zaznacz parę i kliknij „Uzupełnij różnicę kursową…”: kurs NBP albo kwota w walucie faktury."
+            )
+        else:
+            self._etykieta_pary_bez_roznicy.setText("Brak par z automatu bez różnicy kursowej.")
+        self._selekcja_pary_bez_roznicy_zmieniona()
+
+    def _selekcja_pary_bez_roznicy_zmieniona(self) -> None:
+        indeksy = self._tabela_pary_bez_roznicy.selectionModel().selectedRows()
+        self._przycisk_uzupelnij_roznice.setEnabled(bool(indeksy) and indeksy[0].row() < len(self._pary_bez_roznicy))
 
     def _ustaw_zaplaty_bez_daty(self, zaplaty: tuple[ZaplataBezDatyZlecenia, ...]) -> None:
         self._zaplaty_bez_daty = zaplaty
@@ -1412,6 +1592,72 @@ class EkranBank(QWidget):
             zaplata.pozycja_id,
             opis=f"Data zlecenia przelewu dla pozycji wyciągu #{zaplata.pozycja_id}.",
             data_zlecenia=tekst.strip(),
+        )
+
+    def _ustaw_znacznik_mpp(self) -> None:
+        indeksy = self._tabela_bez_mpp.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._zaplaty_bez_mpp):
+            return
+        zaplata = self._zaplaty_bez_mpp[indeksy[0].row()]
+        odpowiedz = QMessageBox.question(
+            self,
+            "Znacznik MPP",
+            f"Czy zapłacono za fakturę zakupu #{zaplata.faktura_zakupu_id} w mechanizmie podzielonej płatności "
+            f"(MPP)? Zapłata #{zaplata.pozycja_id} z {zaplata.data_waluty.isoformat()}, "
+            f"{formatuj_kwote(zaplata.kwota)} zł.\n\nTak: zapłacono w MPP. Nie: zwykłym przelewem. "
+            "Anuluj: znacznik zostaje pusty.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
+            # Zamknięcie okna klawiszem Esc to rezygnacja, a nie odpowiedź „nie”.
+            QMessageBox.StandardButton.Cancel,
+        )
+        if odpowiedz not in (QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No):
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZNACZNIK_MPP,
+            polecenia.ustaw_znacznik_mpp,
+            zaplata.pozycja_id,
+            opis=f"Znacznik MPP dla pozycji wyciągu #{zaplata.pozycja_id}.",
+            zaplata_mpp=odpowiedz == QMessageBox.StandardButton.Yes,
+        )
+
+    def _uzupelnij_roznice(self) -> None:
+        indeksy = self._tabela_pary_bez_roznicy.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._pary_bez_roznicy):
+            return
+        para = self._pary_bez_roznicy[indeksy[0].row()]
+        tekst, zatwierdzono = QInputDialog.getText(
+            self,
+            "Różnica kursowa",
+            f"Pozycja #{para.pozycja_id} ({para.typ} {para.numer}, {formatuj_kwote(para.kwota)} {para.waluta_kwoty}, "
+            f"{para.data_waluty.isoformat()}).\n\n"
+            "Przy rachunku w walucie faktury wpisz kurs NBP z ostatniego dnia roboczego przed zapłatą "
+            "(np. 4,2500). Przy rachunku w złotych wpisz kwotę w walucie faktury, którą przelew pokrywa "
+            "(np. 1000,00). Jedno pole: od tego, jaki jest rachunek, zależy, co program przyjmie.",
+        )
+        if not zatwierdzono or not tekst.strip():
+            return
+        wpisane = tekst.strip()
+        if para.rachunek_waluta is None:
+            # Bez waluty rachunku nie wiadomo, czy wpisana liczba to kurs, czy kwota w walucie faktury.
+            QMessageBox.warning(
+                self,
+                "Brak waluty rachunku",
+                "Rachunek tej pozycji nie ma waluty w kartotece, więc program nie wie, co znaczy wpisana liczba. "
+                "Ustaw walutę rachunku (`bank rachunek ustaw-walute`), a potem uzupełnij różnicę.",
+            )
+            return
+        rachunek_w_zlotych = para.rachunek_waluta == "PLN"
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_UZUPELNIJ_ROZNICE,
+            polecenia.uzupelnij_roznice_kursowa,
+            para.pozycja_id,
+            opis=f"Uzupełnienie różnicy kursowej dla pozycji wyciągu #{para.pozycja_id}.",
+            kurs_platnosci=None if rachunek_w_zlotych else wpisane,
+            kwota_waluty=wpisane if rachunek_w_zlotych else None,
         )
 
     def _zatwierdz(self) -> None:
@@ -1595,6 +1841,9 @@ class EkranBank(QWidget):
         # który nie jest już na ekranie.
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        # Odmowa nic nie zmienia w bazie, więc pozycja zostaje na liście. Zapadka „w trakcie” zostaje
+        # wyzerowana, bo inaczej następne udane polecenie zdjęłoby z listy pozycję, której nie dotyczyło.
+        self._pozycja_w_trakcie_rozstrzygania = None
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
 
@@ -1606,11 +1855,14 @@ class EkranBank(QWidget):
         self._przycisk_dopasuj.setEnabled(not zajety)
         self._przycisk_domknij.setEnabled(not zajety)
         self._przycisk_zaliczka.setEnabled(not zajety)
+        self._przycisk_rozlicz.setEnabled(not zajety)
+        self._przycisk_cofnij_rozliczenie.setEnabled(not zajety)
         self._przycisk_import_csv.setEnabled(not zajety)
         self._przycisk_import_mt940.setEnabled(not zajety)
         self._przycisk_dodaj_regule.setEnabled(not zajety)
         if zajety:
             self._przycisk_rozstrzygnij.setEnabled(False)
+            self._przycisk_rozdziel.setEnabled(False)
             self._przycisk_rozstrzygnij_salda.setEnabled(False)
             self._przycisk_zatwierdz.setEnabled(False)
             self._przycisk_odrzucz.setEnabled(False)
@@ -1720,14 +1972,14 @@ class EkranBank(QWidget):
             QMessageBox.warning(self, "Nie da się odczytać pliku", str(blad))
             return None
 
-    def _pokaz_wynik_importu(self, wynik: WynikImportu) -> None:
+    def _pokaz_wynik_importu(self, wynik: WynikImportu, tytul: str) -> None:
         tresc = (
             f"Pozycji w pliku: {wynik.liczba_pozycji}. Zaimportowane: {len(wynik.zaimportowane)}, "
             f"pominięte duplikaty: {wynik.pominiete_duplikaty}."
         )
         if wynik.ostrzezenie_eksportu:
             tresc += f" OSTRZEŻENIE: {wynik.ostrzezenie_eksportu}"
-        QMessageBox.information(self, "Import wyciągu CSV", tresc)
+        QMessageBox.information(self, tytul, tresc)
 
     def _domknij_rozrachunki(self) -> None:
         """Tor ksiąg handlowych: zamienia dopasowania bankowe na dekrety
@@ -1744,19 +1996,29 @@ class EkranBank(QWidget):
             opis="Domknięcie rozrachunków po dopasowaniu bankowym.",
         )
 
+    def _pytaj_o_id(self, pytanie: str) -> int | None:
+        """Numer wpisany przez człowieka. Pusty albo nie dodatni to odmowa, nie domyślne 1.
+        Anulowanie zwraca None bez komunikatu."""
+        tekst, ok = QInputDialog.getText(self, "Zwrot albo dopłata zaliczki", pytanie)
+        if not ok:
+            return None
+        czysty = tekst.strip()
+        if not czysty.isdecimal() or int(czysty) <= 0:
+            QMessageBox.warning(
+                self, "Zwrot albo dopłata zaliczki", "Podaj numer dodatni, np. 12. Program nie wybiera go za ciebie."
+            )
+            return None
+        return int(czysty)
+
     def _zaliczka_z_wyciagu(self) -> None:
         """Zwrot nadpłaty zaliczki albo dopłata do niej z pozycji wyciągu: ta sama usługa co
         `ksiegi rozrachunki zaliczka-z-wyciagu` i strona. Pozycja zwrotu nie ma dopasowania
         bankowego, więc lista nierozliczonych jej nie pokazuje; numery podaje się wprost."""
-        pozycja, ok = QInputDialog.getInt(
-            self, "Zwrot albo dopłata zaliczki", "Id pozycji wyciągu (kwota ujemna to zwrot):", 1, 1, 2147483647
-        )
-        if not ok:
+        pozycja = self._pytaj_o_id("Id pozycji wyciągu (kwota ujemna to zwrot):")
+        if pozycja is None:
             return
-        faktura, ok = QInputDialog.getInt(
-            self, "Zwrot albo dopłata zaliczki", "Id faktury zaliczkowej ZAL albo jej korekty:", 1, 1, 2147483647
-        )
-        if not ok:
+        faktura = self._pytaj_o_id("Id faktury zaliczkowej ZAL albo jej korekty:")
+        if faktura is None:
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1782,6 +2044,104 @@ class EkranBank(QWidget):
         for pominieta in wynik.pominiete:
             tresc += f"\nPozycja {pominieta.pozycja_id} pominięta: {pominieta.powod}"
         QMessageBox.information(self, "Domknięcie rozrachunków", tresc)
+
+    def _rozdziel(self) -> None:
+        """Rozdział wybranej wpłaty na kilka faktur sprzedaży w złotych. Kwoty wpisuje człowiek jako `ID:KWOTA;...`,
+        jak w `bank rozdziel` i na stronie. Sumę i resztę sprawdza usługa, okno tylko zbiera tekst."""
+        indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()
+        if not indeksy or indeksy[0].row() >= len(self._do_przejrzenia):
+            return
+        wiersz = self._do_przejrzenia[indeksy[0].row()]
+        tekst, ok = QInputDialog.getText(
+            self,
+            "Rozdziel wpłatę",
+            f"Faktury sprzedaży i kwoty z wpłaty #{wiersz.pozycja_id} ({wiersz.kwota} zł), np. 12:1230,00; 13:100,00:",
+        )
+        if not ok:
+            return
+        przydzialy: list[tuple[int, str]] = []
+        for para in (czesc.strip() for czesc in tekst.split(";") if czesc.strip()):
+            id_txt, dwukropek, kwota = para.partition(":")
+            if not dwukropek or not id_txt.strip().isdigit():
+                QMessageBox.warning(self, "Rozdziel wpłatę", f"Przydział {para!r} ma postać ID:KWOTA, np. 12:1230,00.")
+                return
+            przydzialy.append((int(id_txt), kwota.strip()))
+        if not przydzialy:
+            return
+        self._pozycja_w_trakcie_rozstrzygania = wiersz.pozycja_id
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROZDZIEL,
+            polecenia.rozdziel_wplate,
+            wiersz.pozycja_id,
+            opis=f"Rozdział wpłaty #{wiersz.pozycja_id} na {len(przydzialy)} faktur sprzedaży.",
+            przydzialy=przydzialy,
+        )
+
+    def _cofnij_przypisanie(self) -> None:
+        """Cofnięcie przypisania pozycji wyciągu do faktury: numer pozycji z okna, ta sama usługa co CLI i strona."""
+        pozycja, ok = QInputDialog.getInt(
+            self, "Cofnij przypisanie", "Id pozycji wyciągu, której przypisanie cofasz:", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        # Cofnięcie nie zdejmuje żadnej pozycji z listy „do przejrzenia”, więc nie może zostać zapadki
+        # po poprzedniej, odrzuconej operacji (`_po_rozstrzygnieciu` zdjąłby z listy tamtą pozycję).
+        self._pozycja_w_trakcie_rozstrzygania = None
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_PRZYPISANIE,
+            polecenia.cofnij_przypisanie,
+            pozycja,
+            opis=f"Cofnięcie przypisania pozycji wyciągu #{pozycja} do faktury.",
+        )
+
+    def _rozlicz_rozrachunek(self) -> None:
+        """Rozliczenie rozrachunku zapisem wpłaty, bez domykania z wyciągu. Numery podaje się wprost, tak jak w
+        `ksiegi rozrachunki rozlicz`; kwota pusta znaczy "ile się da", jak w usłudze."""
+        rozrachunek, ok = QInputDialog.getInt(
+            self, "Rozlicz rozrachunek", "Id rozrachunku (naleznosci albo zobowiazania):", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        zapis, ok = QInputDialog.getInt(
+            self, "Rozlicz rozrachunek", "Id zapisu rozliczającego (wpłata z księg):", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        kwota, ok = QInputDialog.getText(
+            self, "Rozlicz rozrachunek", "Kwota (puste: ile się da):"
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ROZLICZ,
+            polecenia.rozlicz_rozrachunek,
+            opis=f"Rozliczenie rozrachunku #{rozrachunek} zapisem #{zapis}.",
+            rozrachunek_id=rozrachunek,
+            zapis_id=zapis,
+            kwota=kwota.strip() or None,
+        )
+
+    def _cofnij_rozliczenie(self) -> None:
+        """Cofnięcie powiązania rozliczenia. Zapisy zostają (jak `ksiegi rozrachunki cofnij`)."""
+        rozliczenie, ok = QInputDialog.getInt(
+            self, "Cofnij rozliczenie", "Id rozliczenia, którego powiązanie cofasz:", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_ROZLICZENIE,
+            polecenia.cofnij_rozliczenie,
+            opis=f"Cofnięcie rozliczenia #{rozliczenie}.",
+            rozliczenie_id=rozliczenie,
+        )
 
     def _rozstrzygnij(self) -> None:
         indeksy = self._tabela_do_przejrzenia.selectionModel().selectedRows()

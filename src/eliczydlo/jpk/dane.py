@@ -130,6 +130,9 @@ class WierszSprzedazy:
     kwoty: dict[str, Decimal]  # {"k_19": Decimal, "k_20": Decimal, ...}
     #: Import usług (migracja 0050): `KodKrajuNadaniaTIN` usługodawcy z UE.
     kod_kraju_tin: str | None = None
+    #: Oznaczenie procedury WSTO_EE (§ 10 ust. 4 pkt 2a rozporządzenia): WSTO/TBE zostające w ewidencji
+    #: po polskiej stawce (`rejestr_vat.model`, kolumna `wsto_ee`).
+    wsto_ee: bool = False
     #: Znacznik dowodu bez numeru KSeF: OFF to faktura z art. 106nf, BFK faktura spoza KSeF,
     #: DI dowód inny niż faktura. `None` tylko przy numerze KSeF; bez znacznika i bez numeru
     #: generator odmawia, bo nie zgaduje.
@@ -180,9 +183,12 @@ class DaneOkresuJPK:
     #: Wybrany zwrot nadwyżki (klucz z `ZWROTY_NADWYZKI`) albo None: bez wyboru nadwyżka
     #: idzie do przeniesienia (P_62), a z wyborem cała nadwyżka z P_53 idzie do zwrotu (P_54).
     zwrot_termin: str | None = None
-    #: Dostawy WDT albo eksportu, których nie wykazano w tym okresie, z powodem dla człowieka.
-    #: Odmowa dotyczy tylko tych pozycji; reszta JPK powstaje.
+    #: Pozycje poza JPK: dostawy WDT albo eksportu, które wchodzą do tego okresu ze stawką krajową, a stawki nie ma
+    #: albo nie jest potwierdzona, z powodem i komendą naprawy.
     odmowy_pozycji: tuple[str, ...] = ()
+    #: Uwagi informacyjne o dostawach WDT z przemieszczenia: brak dowodu wywozu w miesiącu obowiązku, dowód po terminie
+    #: (korekta z art. 42 ust. 12a) albo dostawa, która z tego okresu wypada. Nie blokują pliku.
+    uwagi_pozycji: tuple[str, ...] = ()
     #: Faktury zakupu z zapłatą w mechanizmie podzielonej płatności (`wyciag_pozycja.zaplata_mpp = 1`),
     #: z VAT przelanym w MPP (podpole `/VAT/` opisu wyciągu). Z nich liczy się udział w podatku naliczonym
     #: (art. 108c ust. 2 ustawy o VAT).
@@ -848,6 +854,7 @@ def _import_bez_wiersza_przy_czynnym(conn: sqlite3.Connection, cfg: Konfiguracja
     ).fetchall()
     for fid, numer, data_obow in kandydaci:
         dzien = date.fromisoformat(data_obow)
+        status: str | None
         if cfg is not None:
             status = podatki_profil.status_vat_biezacy(cfg, conn, dzien)
         else:
@@ -913,13 +920,13 @@ def _zbierz(
             "SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.nr_ksef AS nr_ksef_faktury, "
             "f.offline_przypadek FROM rejestr_vat_sprzedaz w "
             "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-            "WHERE w.okres = ? AND w.kasowa = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
+            "WHERE w.okres = ? AND w.kasowa = 0 AND w.oss_procedura = 0 AND (w.k_21 IS NULL AND w.k_22 IS NULL OR f.koryguje_fakture_id IS NOT NULL) "
             "ORDER BY w.faktura_sprzedazy_id",
             (okres,),
         ).fetchall()
     ]
     kwartalny = rv_nabycie.okres_kwartalny(conn, okres)
-    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres, kwartalny=kwartalny)
+    wywoz, odmowy_pozycji = rv_nabycie.wywoz_do_okresu(conn, okres)
     wiersze_sprzedaz.extend(wywoz)
     # Metoda kasowa: faktura wchodzi do JPK częściami, w okresie zapłaty albo 180. dnia (art. 21 ust. 1).
     wiersze_sprzedaz.extend(vat_kasowy.wiersze_okresu(conn, okres))
@@ -939,6 +946,7 @@ def _zbierz(
                 typ_dokumentu=w["typ_dokumentu"],
                 gtu=gtu,
                 tp=bool(w["tp"]),
+                wsto_ee=bool(w["wsto_ee"]),
                 kwoty=kwoty,
                 kod_kraju_tin=_kod_kraju_tin_sprzedaz(
                     w["nabywca_rodzaj_id"], w["nabywca_kod_kraju"]
@@ -979,7 +987,7 @@ def _zbierz(
     # Dostawa towarów, dla której podatnikiem jest nabywca (art. 17 ust. 1 pkt 5 ustawy o VAT):
     # strona sprzedażowa to K_31/K_32 (P_31/P_32). Zakupowa jest w `rejestr_vat_zakup` jak każdy zakup.
     wiersze_art17 = conn.execute(
-        "SELECT * FROM rejestr_vat_dostawa_art17 WHERE okres = ? ORDER BY faktura_zakupu_id",
+        "SELECT * FROM rejestr_vat_dostawa_art17 WHERE okres = ? AND anulowany_powod IS NULL ORDER BY faktura_zakupu_id",
         (okres,),
     ).fetchall()
     for w in wiersze_art17:
@@ -1057,10 +1065,9 @@ def _zbierz(
     zakup_przemieszczen: list[WierszZakupu] = []
     # WDT z przemieszczenia wykazuje się jak WDT z faktury (art. 42 ust. 12 i 14 ustawy o VAT): ze stawką 0 % w okresie
     # obowiązku, albo ze stawką krajową w późniejszym okresie, albo wcale, gdy dowodu i stawki brak.
-    wdt_przemieszczen, odmowy_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(
-        conn, okres, kwartalny=kwartalny
-    )
+    wdt_przemieszczen, odmowy_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(conn, okres)
     odmowy_pozycji = (*odmowy_pozycji, *odmowy_przemieszczen)
+    uwagi_pozycji = rv_nabycie.uwagi_przemieszczen_do_okresu(conn, okres)
     wnt_przemieszczen = [
         (p, {"k_23": _dec(p["k_23"]), "k_24": _dec(p["k_24"])})
         for p in conn.execute(
@@ -1170,7 +1177,7 @@ def _zbierz(
     wiersze_zakup = conn.execute(
         "SELECT r.*, f.netto AS f_netto, f.vat AS f_vat, f.waluta AS f_waluta FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.okres = ? AND r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 "
+        "WHERE r.anulowany_powod IS NULL AND r.okres = ? AND r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 "
         "ORDER BY r.faktura_zakupu_id",
         (okres,),
     ).fetchall()
@@ -1179,7 +1186,7 @@ def _zbierz(
     wiersze_dopisane = conn.execute(
         "SELECT r.*, f.netto AS f_netto, f.vat AS f_vat, f.waluta AS f_waluta FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.faktura_zakupu_id IN (SELECT value FROM json_each(?)) AND r.kasowa = 0 "
+        "WHERE r.anulowany_powod IS NULL AND r.faktura_zakupu_id IN (SELECT value FROM json_each(?)) AND r.kasowa = 0 "
         "ORDER BY r.faktura_zakupu_id",
         (json.dumps(sorted(korekty.dopisane)),),
     ).fetchall()
@@ -1344,6 +1351,7 @@ def _zbierz(
         cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=odmowy_pozycji,
+        uwagi_pozycji=uwagi_pozycji,
         zaplacone_mpp=_zaplaty_mpp(conn),
         zakupy_bez_znacznika_mpp=_zakupy_bez_znacznika_mpp(conn),
         obnizenie_108d=_ma_obnizenie(conn, okres),
@@ -1542,6 +1550,11 @@ class DaneKwartaluV7K:
         więc odmowa z innego miesiąca kwartału do niego nie należy."""
         return self.kwartal_dane.odmowy_pozycji if self.z_deklaracja else self.miesiac.odmowy_pozycji
 
+    @property
+    def uwagi_pliku(self) -> tuple[str, ...]:
+        """Uwagi informacyjne z tego samego zakresu miesięcy co `odmowy_pliku`."""
+        return self.kwartal_dane.uwagi_pozycji if self.z_deklaracja else self.miesiac.uwagi_pozycji
+
 
 def zbierz_kwartal(
     conn: sqlite3.Connection,
@@ -1565,19 +1578,23 @@ def zbierz_kwartal(
     (CelZlozenia 2): za okres istnieje złożenie JPK_V7K przyjęte przez
     urząd (`v_zlozenie`: wysyłka produkcyjna programu albo złożenie
     odnotowane ręcznie, ten sam warunek na rodzaj co w `uslugi
-    .zaleglosci`)."""
+    .zaleglosci`). Plik za miesiąc 1 albo 2 nie ma deklaracji: zbiera tylko własny miesiąc, a jego `kwartal_dane`
+    nie jest sumą kwartału."""
     conn.row_factory = sqlite3.Row
 
     miesiace = _miesiace_kwartalu(okres)
     korekty_miesiecy = korekty or {}
-    dane_miesiecy = [
-        zbierz(conn, m, korekty=korekty_miesiecy.get(m, BRAK_KOREKT), z_nadwyzka=False) for m in miesiace
-    ]
-    miesiac_dane = dane_miesiecy[miesiace.index(okres)]
-
     rok, miesiac = (int(x) for x in okres.split("-"))
     kwartal = (miesiac - 1) // 3 + 1
     z_deklaracja = miesiac in _MIESIACE_DEKLARACJI
+    # Deklaracja (miesiąc 3) sumuje trzy miesiące, więc odmowa z każdego z nich jest odmową deklaracji. Plik za miesiąc 1
+    # albo 2 niesie tylko własną ewidencję (`DaneKwartaluV7K.odmowy_pliku`), więc odmowa miesiąca, którego ten plik nie
+    # niesie (np. dostawa wchodząca w miesiącu 3), nie może go odmówić.
+    miesiace_pliku: tuple[str, ...] = miesiace if z_deklaracja else (okres,)
+    dane_miesiecy = [
+        zbierz(conn, m, korekty=korekty_miesiecy.get(m, BRAK_KOREKT), z_nadwyzka=False) for m in miesiace_pliku
+    ]
+    miesiac_dane = dane_miesiecy[miesiace_pliku.index(okres)]
 
     # Deklaracja kwartalna niesie P_39 z poprzedniego kwartału (art. 99 ust. 3 i 4): z V7K z_deklaracja = 1,
     # a po przejściu z metody miesięcznej z V7M za ostatni miesiąc tego kwartału. Brak obu: wpis, a bez wpisu P_39
@@ -1602,6 +1619,8 @@ def zbierz_kwartal(
     )
 
     # Wiersz spisu z natury (K_33) każdego miesiąca wchodzi do ewidencji kwartału razem z pozostałymi wierszami.
+    # Bez deklaracji zostaje sam miesiąc `okres`, więc `kwartal_dane` nie jest sumą kwartału.
+    # Czytają ją tylko wywołania dla miesiąca 3 (deklaracja).
     kwartal_dane = DaneOkresuJPK(
         okres=okres,
         sprzedaz=tuple(w for d in dane_miesiecy for w in d.sprzedaz),
@@ -1611,6 +1630,7 @@ def zbierz_kwartal(
         cel_zlozenia=2 if zlozone else 1,
         zwrot_termin=zwrot_termin,
         odmowy_pozycji=tuple(o for d in dane_miesiecy for o in d.odmowy_pozycji),
+        uwagi_pozycji=tuple(u for d in dane_miesiecy for u in d.uwagi_pozycji),
         # Zakup dopisany po decyzji (art. 91 ust. 7d) trafia do kwartału jako wiersz zbiorczy bez faktury, więc jego
         # udział MPP idzie z tej listy, tak jak w miesięcznym pliku.
         korekty_vat_zakupu=tuple(p for d in dane_miesiecy for p in d.korekty_vat_zakupu),

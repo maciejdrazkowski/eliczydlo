@@ -405,8 +405,6 @@ class WierszWplaty:
     #: Okres obrotowy zaliczki CIT za miesiąc dzielący granicę okresów (napis dla ekranu);
     #: pusty, gdy wpis go nie dotyczy.
     okres_obrotowy: str = ""
-    #: Zaliczka CIT czeka na wskazanie okresu: program odmawia, dopóki go nie wskazano.
-    wymaga_okresu: bool = False
 
 
 @dataclass(frozen=True)
@@ -418,8 +416,6 @@ class DaneEwidencjiWplat:
     #: (kod, nazwa) do wypełnienia listy wyboru rodzaju — okno nie ma
     #: powielać słownika kodów technicznych własnym literałem.
     rodzaje: tuple[tuple[str, str], ...]
-    #: (numer, opis) okresów obrotowych do wyboru przy zaliczce CIT (migracja 0287).
-    okresy: tuple[tuple[int, str], ...] = ()
 
 
 def _placi_cit(conn: sqlite3.Connection, cfg: Konfiguracja) -> bool:
@@ -502,7 +498,7 @@ def dane_ewidencji_wplat(
 
     wiersze: list[WierszWplaty] = []
     for w in pozycje:
-        okres_opis, wymaga = _okres_zaliczki_cit_opis(conn, w)
+        okres_opis = _okres_zaliczki_cit_opis(conn, w)
         wiersze.append(
             WierszWplaty(
                 id=w.id,
@@ -517,7 +513,6 @@ def dane_ewidencji_wplat(
                     and _miesiac_na_ryczalcie(conn, w.okres, cfg.data_rozpoczecia)
                 ),
                 okres_obrotowy=okres_opis,
-                wymaga_okresu=wymaga,
             )
         )
 
@@ -530,7 +525,6 @@ def dane_ewidencji_wplat(
         # Podatek z zleceń (PIT-8AR) płaci się przy wypłacie listy z ryczałtem, więc jest w formularzu,
         # a nie w podsumowaniu roku, tak jak PIT-4. Okno i strona biorą tę samą listę z tej funkcji.
         # Zaliczka CIT jest w formularzu tylko dla podmiotu, który ją płaci (księgi handlowe, `uslugi.cit`).
-        # Pole „Okres obrotowy (zaliczka CIT)” ma wtedy rodzaj, do którego się odnosi, a JDG go nie widzi.
         rodzaje=tuple(
             (kod, wplaty.NAZWY_RODZAJOW[kod])
             for kod in (
@@ -540,27 +534,23 @@ def dane_ewidencji_wplat(
                 wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
             )
         ),
-        okresy=tuple(
-            (o.id, f"{o.nazwa} ({o.data_od.isoformat()}–{o.data_do.isoformat()})")
-            for o in ksiegi_model.okresy(conn)
-        ),
     )
 
 
-def _okres_zaliczki_cit_opis(conn: sqlite3.Connection, w: wplaty.Wplata) -> tuple[str, bool]:
-    """Opis okresu obrotowego zaliczki CIT dla ewidencji i to, czy czeka na wskazanie.
+def _okres_zaliczki_cit_opis(conn: sqlite3.Connection, w: wplaty.Wplata) -> str:
+    """Opis okresu obrotowego zaliczki CIT dla ewidencji.
 
     Pusty opis znaczy, że wpis nie dotyczy okresów: inny rodzaj albo miesiąc w jednym okresie,
     którego okres ustala program."""
     if w.rodzaj != wplaty.RODZAJ_ZALICZKA_CIT:
-        return "", False
+        return ""
     okresy = ksiegi_model.okresy_miesiaca(conn, w.okres)
     if len(okresy) < 2:
-        return "", False
+        return ""
     if w.okres_obrotowy_id is None:
-        return "nie wskazano — zaliczka CIT stoi, dopóki nie wskażesz okresu", True
+        return "nie wskazano — zaliczka CIT stoi, dopóki nie wskażesz okresu"
     nazwa = next((o.nazwa for o in okresy if o.id == w.okres_obrotowy_id), "")
-    return f"nr {w.okres_obrotowy_id}" + (f" („{nazwa}”)" if nazwa else ""), False
+    return f"nr {w.okres_obrotowy_id}" + (f" („{nazwa}”)" if nazwa else "")
 
 
 def zapisz_wiersz_wplaty(
@@ -1814,8 +1804,12 @@ def podatek_ryczaltu_zlecen_po_miesiacu(conn: sqlite3.Connection) -> dict[str, D
     podatkiem: 12 % z zleceń i dzieł (wiersz 6 PIT-8AR) i 20 % nierezydentów (wiersz 1). To suma podatku
     pobranego na listach (`place.lista`), czyli ta sama kwota co PIT-8AR, płatność i zaległość: nie stawka
     od sumy przychodu zaokrąglona raz. Oba wpłaca się do 20. dnia następnego miesiąca (art. 42 ust. 1)."""
+    bez_rodzaju = place_lista.okresy_bez_rodzaju(conn)
     sumy = place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn)
     for okres, kwota in place_lista.podatek_nierezydentow_po_miesiacu_wyplaty(conn).items():
+        if okres in bez_rodzaju:
+            # Miesiąc z pozycją bez rodzaju nie ma PIT-8AR wcale: sama część nierezydentów byłaby zaniżeniem.
+            continue
         sumy[okres] = sumy.get(okres, Decimal("0")) + kwota
     return sumy
 
@@ -1825,6 +1819,10 @@ def uwaga_nadplaty_pit4_przy_pit8ar(conn: sqlite3.Connection, okres: str) -> str
     list. Wpłata sprzed poprawki mogła zawierać zryczałtowany podatek z zleceń, którego PIT-4 nie wykazuje,
     a ta sama kwota stoi w PIT-8AR jako nieopłacona. Program niczego nie przeksięgowuje, tylko mówi, jak
     poprawić wpisy. Pusty napis, gdy nadpłaty na PIT-4 nie ma."""
+    if okres in place_lista.okresy_bez_rodzaju(conn):
+        # Zaliczka tego miesiąca nieznana (pozycja bez rodzaju): nadpłaty nie da się policzyć.
+        # Komunikat o tej pozycji mówi, co wpisać.
+        return ""
     nalezne_pit4 = place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).get(okres, Decimal("0"))
     wplacono_pit4 = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])
@@ -4309,7 +4307,7 @@ def _pozycja_skladka_roczna(
 
 
 def _pozycja_remanent_koncowy(
-    conn: sqlite3.Connection, rok: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, rok: int
 ) -> PozycjaListyKontrolnej:
     """`kpir.zamkniecie_roku.wartosc_remanentu(conn, rok, 'koncowy')` —
     JEDEN odczyt, nie dwa.
@@ -4321,14 +4319,14 @@ def _pozycja_remanent_koncowy(
     Zawołanie obu dałoby dwa niezależne odczyty tej samej rzeczy —
     jeden dla istnienia, drugi dla wartości — czyli dokładnie ten
     defekt, który zamknął w `dane_skladki_zdrowotnej`."""
-    opis = OPISY_POZYCJI[POZYCJA_REMANENT_KONCOWY]
+    opis = _opis_remanentu_koncowego(cfg, rok)
     wartosc = kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy")
     if wartosc is None:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_REMANENT_KONCOWY,
             opis=opis,
             status=STATUS_WYMAGA_UZUPELNIENIA,
-            powod=f"Nie dodano remanentu końcowego na 31.12.{rok}.",
+            powod=_brak_remanentu_koncowego(cfg, rok),
         )
     return PozycjaListyKontrolnej(
         nazwa=POZYCJA_REMANENT_KONCOWY,
@@ -4408,7 +4406,8 @@ def _pozycja_kompletnosc_dokumentow(
     zostaje KPiR-owa — to jest lista kontrolna rozliczenia rocznego PIT,
     poza zakresem.
 
-    Dopóki rok trwa, status jest „Niedostępne przed końcem roku” —
+    Dopóki rok trwa (a przy działalności zakończonej w tym roku — dopóki ona się
+    nie skończy), status jest „Niedostępne przed końcem roku” —
     grudniowe dokumenty jeszcze nie przyszły, więc każda odpowiedź o
     kompletności byłaby odpowiedzią na pytanie zadane za wcześnie
     (ekran pokazuje w tym miejscu tę plakietkę).
@@ -4423,13 +4422,23 @@ def _pozycja_kompletnosc_dokumentow(
     „Wymaga uzupełnienia” — twierdzenie węższe („rejestr nie jest
     czysty”) i prawdziwe, zamiast szerszego i niesprawdzonego."""
     opis = OPISY_POZYCJI[POZYCJA_KOMPLETNOSC_DOKUMENTOW]
-    if dzis <= date(rok, 12, 31):
+    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+    # Działalność zakończona tego dnia już się skończyła (tak jak w `uslugi.kpir.powod_trwania_roku`), więc w dniu
+    # zakończenia kompletność jest dostępna. Rok bez zakończenia trwa do 31.12 włącznie.
+    trwa = dzis <= koniec if zakonczenie is None else dzis < koniec
+    if trwa:
+        kiedy = (
+            f"zakończeniu roku {rok}"
+            if zakonczenie is None
+            else f"zakończeniu działalności {koniec.isoformat()}"
+        )
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_KOMPLETNOSC_DOKUMENTOW,
             opis=opis,
             status=STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU,
             powod=(
-                f"Pełna kompletność będzie dostępna po zakończeniu roku {rok} "
+                f"Pełna kompletność będzie dostępna po {kiedy} "
                 f"(dziś {dzis.isoformat()})."
             ),
         )
@@ -4441,7 +4450,13 @@ def _pozycja_kompletnosc_dokumentow(
         if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg)
         else uslugi_faktury.niezaksiegowane(cfg, conn)
     )
-    dokumenty_lezace = uslugi_dokumenty.lezace_bez_ksiegowania(conn)
+    # Ten sam warunek co krok 1 zamknięcia miesiąca: załącznik roczny (rodzaj `inny`) nie ma wpisu w księdze
+    # z definicji, więc nie jest brakiem; liczą się tylko dokumenty, które księga powinna była przyjąć.
+    dokumenty_lezace = [
+        dokument
+        for dokument in uslugi_dokumenty.lezace_bez_ksiegowania(conn)
+        if dokument.rodzaj in uslugi_dokumenty.RODZAJE_WYMAGAJACE_KSIEGOWANIA
+    ]
 
     braki: list[str] = []
     if otwarte:
@@ -4467,6 +4482,50 @@ def _pozycja_kompletnosc_dokumentow(
     )
 
 
+_MIESIACE_PELNE: tuple[str, ...] = (
+    "styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec",
+    "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień",
+)
+
+
+def _koniec_rozliczenia_rocznego(cfg: Konfiguracja, rok: int) -> date:
+    """Dzień, po którym czeka rozliczenie roczne roku `rok`: koniec działalności w tym roku z configu, a w pozostałych
+    latach 31.12. To ten sam warunek co `uslugi.kpir.powod_trwania_roku` i co miesiące, których domknięcia
+    `kpir.zamkniecie_roku.waliduj_kompletnosc_roku` żąda. Tabela nazw miesięcy jest własna, bo
+    `uslugi.podsumowanie` ciągnie `uslugi.rozliczenie`, a tego importu tu nie chcemy."""
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+    return zakonczenie if zakonczenie is not None else date(rok, 12, 31)
+
+
+def _dzien_zakonczenia_w_roku(cfg: Konfiguracja, rok: int) -> date | None:
+    """Dzień zakończenia działalności z configu, gdy wypada w roku `rok`. Wtedy spis z natury na ten dzień zastępuje
+    remanent na 31.12 (`kpir.zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12`), więc brak remanentu wskazuje tę drogę."""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and koniec.year == rok:
+        return koniec
+    return None
+
+
+def _brak_remanentu_koncowego(cfg: Konfiguracja, rok: int) -> str:
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+    if zakonczenie is None:
+        return f"Nie dodano remanentu końcowego na 31.12.{rok}."
+    return (
+        f"Nie dodano spisu z natury na dzień zakończenia działalności {zakonczenie:%d.%m.%Y} "
+        "(`dzialalnosc spis`)."
+    )
+
+
+def _opis_remanentu_koncowego(cfg: Konfiguracja, rok: int) -> str:
+    zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
+    if zakonczenie is None:
+        return OPISY_POZYCJI[POZYCJA_REMANENT_KONCOWY]
+    return (
+        f"Spis z natury na dzień zakończenia działalności {zakonczenie:%d.%m.%Y} — koryguje dochód roczny "
+        "(art. 24 ust. 2 ustawy o PIT)."
+    )
+
+
 def _brama_rozliczenia_rocznego(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4480,10 +4539,10 @@ def _brama_rozliczenia_rocznego(
     rozliczenia rocznego — pusty napis, gdy wolno.
 
     Kolejność sprawdzeń (brama „po zamknięciu grudnia” i stan 8 ekranu)
-    nie jest dowolna: rok już
-    zamknięty wyklucza wszystko inne, rok jeszcze trwający wyklucza
-    pytanie o grudzień, a `waliduj_kompletnosc_roku` ma sens dopiero
-    wtedy, gdy grudzień jest domknięty. Każde sprawdzenie to DOKŁADNIE
+    nie jest dowolna: rok już zamknięty wyklucza wszystko inne, rok jeszcze
+    trwający wyklucza pytanie o ostatni miesiąc roku, a `waliduj_kompletnosc_roku`
+    ma sens dopiero wtedy, gdy ten miesiąc jest domknięty (grudzień albo miesiąc
+    zakończenia działalności). Każde sprawdzenie to DOKŁADNIE
     ta bramka, którą i tak zawoła `uslugi.kpir.zamknij_rok_i_eksportuj`
     — ekran pokazuje ją wcześniej, nie wymyśla własnej."""
     if rok_zamkniety:
@@ -4493,15 +4552,13 @@ def _brama_rozliczenia_rocznego(
             "cofającej zamknięcie roku. Poprawka po zamknięciu wymaga storna, "
             "nie ponownego przygotowania rozliczenia."
         )
-    if dzis <= date(rok, 12, 31):
+    powod = uslugi_kpir.powod_trwania_roku(cfg, rok, dzis)
+    if powod:
+        return powod
+    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, koniec.strftime("%Y-%m")):
         return (
-            f"Rok {rok} jeszcze trwa (dziś {dzis.isoformat()}). Rozliczenie "
-            "roczne przygotowuje się po jego zakończeniu — wcześniej byłoby "
-            "liczbą wyglądającą na wynik, a nim niebędącą."
-        )
-    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, f"{rok}-12"):
-        return (
-            f"Dostępne po zaksięgowaniu wszystkich dokumentów za grudzień {rok} "
+            f"Dostępne po zaksięgowaniu wszystkich dokumentów za {_MIESIACE_PELNE[koniec.month - 1]} {koniec.year} "
             "oraz zamknięciu miesiąca."
         )
     try:
@@ -4522,20 +4579,25 @@ def _brakujace_elementy(
     właściciel może wykonać SAM, żeby zdjąć blokadę."""
     brakujace: list[BrakujacyElement] = []
     if kpir_zamkniecie_roku.wartosc_remanentu(conn, rok, "koncowy") is None:
+        zakonczenie = _dzien_zakonczenia_w_roku(cfg, rok)
         brakujace.append(
             BrakujacyElement(
                 tytul=POZYCJA_REMANENT_KONCOWY,
-                opis=f"Nie dodano remanentu końcowego na 31.12.{rok}.",
-                etykieta_akcji="Dodaj remanent końcowy",
+                opis=_brak_remanentu_koncowego(cfg, rok),
+                etykieta_akcji=(
+                    "Dodaj spis na dzień zakończenia" if zakonczenie is not None else "Dodaj remanent końcowy"
+                ),
             )
         )
-    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, f"{rok}-12"):
+    koniec = _koniec_rozliczenia_rocznego(cfg, rok)
+    nazwa = f"{_MIESIACE_PELNE[koniec.month - 1]} {koniec.year}"
+    if not zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, koniec.strftime("%Y-%m")):
         brakujace.append(
             BrakujacyElement(
-                tytul="Dokumenty grudniowe",
+                tytul=f"Dokumenty za {nazwa}",
                 opis=(
                     "Rozliczenie roczne będzie dostępne po zaksięgowaniu "
-                    f"wszystkich dokumentów za grudzień {rok} i zamknięciu "
+                    f"wszystkich dokumentów za {nazwa} i zamknięciu "
                     "tego miesiąca."
                 ),
                 etykieta_akcji="Przejdź do rozliczenia miesiąca",
@@ -4656,7 +4718,7 @@ def dane_rozliczenia_rocznego(
             _pozycja_skladka_roczna(
                 cfg, conn, rok, dzis=dzis, stawki_dostepne=stawki_dostepne
             ),
-            _pozycja_remanent_koncowy(conn, rok),
+            _pozycja_remanent_koncowy(cfg, conn, rok),
             _pozycja_srodki_trwale(conn),
             _pozycja_zaplacone_zaliczki(conn, rok),
             _pozycja_kompletnosc_dokumentow(cfg, conn, rok, dzis=dzis),
@@ -5372,6 +5434,13 @@ def _sprawdz_malzonka_osobno(osobno: pit36_xml.DochodMalzonkaOsobnoP36) -> None:
             )
 
 
+def _rozni_sie(tekst: str, zapisana: Decimal | None) -> bool:
+    """Pole formularza różni się od zapisanej kwoty. Pusty tekst to bez zmiany, więc się nie różni."""
+    if not tekst:
+        return False
+    return zapisana is None or parsuj_kwote(tekst) != zapisana
+
+
 def _rozliczenie_z_napisow(
     conn: sqlite3.Connection,
     rok: int,
@@ -5394,9 +5463,13 @@ def _rozliczenie_z_napisow(
     dochod_tekst = malzonek_osobno_dochod.strip()
     skladki_tekst = malzonek_osobno_skladki_spoleczne.strip()
     if usun_malzonka_osobno.strip():
-        if dochod_tekst or skladki_tekst:
+        # Okno i strona pokazują zapisane kwoty w polach, więc pole równe zapisanej kwocie nie jest nowym wpisem
+        # i nie odmawia. Zmieniona kwota razem z usunięciem to sprzeczność: zostaje odmowa.
+        dochod_zapisany = None if zapisany_osobno is None else zapisany_osobno.dochod
+        skladki_zapisane = None if zapisany_osobno is None else zapisany_osobno.skladki_spoleczne
+        if _rozni_sie(dochod_tekst, dochod_zapisany) or _rozni_sie(skladki_tekst, skladki_zapisane):
             raise NieprawidloweDaneError(
-                "Dochód małżonka osobno wpisano razem z jego usunięciem. Zostaw jedno.",
+                "Dochód małżonka osobno wpisano razem z jego usunięciem, a kwota różni się od zapisanej. Zostaw jedno.",
                 kod="podatki.pit36_malzonek_osobno_niepelny",
             )
         return stan, None
@@ -5415,6 +5488,44 @@ def _rozliczenie_z_napisow(
     return stan, osobno
 
 
+#: Pola zeznania PIT-36, których dziennik nie bierze: identyfikator (PESEL albo NIP), imię, nazwisko i datę
+#: urodzenia małżonka. Zasada jak w `_DANE_OSOB_W_ULGACH`: dane osób zostają w tabelach, dziennik ma adres i kwoty.
+_DANE_OSOB_W_PIT36 = frozenset(
+    {"malzonek_nip", "malzonek_imie", "malzonek_nazwisko", "malzonek_data_urodzenia"}
+)
+
+
+def _do_dziennika_pit36(pola: dict[str, str]) -> dict[str, str]:
+    """Pola zeznania do dziennika: bez danych osób (zob. `_DANE_OSOB_W_PIT36`). Znacznik `malzonek`
+    (`jest` albo `brak`) mówi, czy małżonek jest wpisany; pusty stan to pusty wpis."""
+    if not pola:
+        return {}
+    bez_osob = {k: v for k, v in pola.items() if k not in _DANE_OSOB_W_PIT36}
+    bez_osob["malzonek"] = "jest" if "malzonek_przychod" in pola else "brak"
+    return bez_osob
+
+
+def _zapisz_dziennik_pit36(
+    conn: sqlite3.Connection, rok: int, przed: dict[str, str], po: dict[str, str]
+) -> None:
+    """Ślad zmiany zeznania PIT-36 za `rok`. Wołane po obu zapisach w tej samej transakcji, więc w dzienniku
+    jest stan cywilny i kwoty małżonka osobno. `malzonek_zmieniony` (`tak`) w `dane_po` znaczy, że małżonek
+    był wpisany przed i po zmianie, a jego dane osobowe (bez wpisu do dziennika) się różnią."""
+    obecny = "malzonek_przychod" in przed and "malzonek_przychod" in po
+    zmieniony = obecny and any(przed.get(k) != po.get(k) for k in _DANE_OSOB_W_PIT36)
+    dane_po = _do_dziennika_pit36(po)
+    if zmieniony:
+        dane_po["malzonek_zmieniony"] = "tak"
+    dziennik.zapisz(
+        conn,
+        operacja="dane_pit36_zapisane",
+        encja="zeznanie_pit36_dane",
+        encja_id=rok,
+        dane_przed=_do_dziennika_pit36(przed) or None,
+        dane_po=dane_po or None,
+    )
+
+
 def zapisz_dane_pit36(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -5426,7 +5537,8 @@ def zapisz_dane_pit36(
     """Wpisuje adres i małżonka do zeznania za `rok` (migracja 0120). Kwoty
     małżonka w groszach, zaliczka pobrana w pełnych złotych; grosze w zaliczce to
     odmowa, bo pozycja wzoru jest w pełnych złotych. Dane są zeznania osoby fizycznej,
-    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`)."""
+    więc spółka dostaje odmowę przed zapisem (`wymagaj_kpir`). Ślad w dzienniku pisze
+    `zapisz_dane_pit36_z_napisow`, bo to ono zapisuje też stan cywilny i kwoty osobno."""
     uslugi_kpir.wymagaj_kpir(cfg)
     _sprawdz_dane_pit36(adres, malzonek)
     if malzonek is not None and malzonek.zaliczka_pobrana != malzonek.zaliczka_pobrana.quantize(Decimal("1")):
@@ -5561,8 +5673,10 @@ def zapisz_dane_pit36_z_napisow(
         usun_malzonka_osobno=usun_malzonka_osobno,
     )
     with transakcja(conn):
+        przed = _pola_zapisanych_pit36(conn, rok)
         zapisz_dane_pit36(cfg, conn, rok, adres=adres, malzonek=malzonek)
         pit36_dane.zapisz_rozliczenie(conn, rok, stan_cywilny=stan, malzonek_osobno=osobno)
+        _zapisz_dziennik_pit36(conn, rok, przed, _pola_zapisanych_pit36(conn, rok))
 
 
 def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str:
@@ -5595,8 +5709,13 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
 
 
 def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> dict[str, str]:
-    """Zapisane dane zeznania za `rok` pod nazwami pól `zapisz_dane_pit36_z_napisow`; bez wiersza pusto."""
+    """Zapisane dane zeznania za `rok` pod nazwami pól `zapisz_dane_pit36_z_napisow`; bez wiersza pusto.
+    Okno i strona otwierają formularz z tych wartości, więc zapis samego adresu nie kasuje małżonka."""
     uslugi_kpir.wymagaj_kpir(cfg)
+    return _pola_zapisanych_pit36(conn, rok)
+
+
+def _pola_zapisanych_pit36(conn: sqlite3.Connection, rok: int) -> dict[str, str]:
     if conn.execute("SELECT 1 FROM zeznanie_pit36_dane WHERE rok = ?", (rok,)).fetchone() is None:
         return {}
     dane = pit36_dane.wczytaj(conn, rok)

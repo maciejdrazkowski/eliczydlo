@@ -104,6 +104,7 @@ def _ksef_pull(wynik: dict[str, Any]) -> list[str]:
     linie += [f"KONFLIKT {opis}" for opis in konflikty]
     linie += [f"NAPRAWIONA {numer}" for numer in naprawione]
     linie += [f"SKRÓT {opis}" for opis in skrot_niezgodny]
+    linie += [f"NAPRAWA BŁĄD {opis}" for opis in _lista(wynik.get("naprawa_bledy"))]
     linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(wynik.get("ostrzezenia_bezpieczenstwa"))]
     linie += [f"OSTRZEŻENIE (identyfikatory zbiorcze): {o}" for o in _lista(wynik.get("zbiorcze_bledy"))]
     return linie
@@ -336,6 +337,26 @@ def _kurs_nbp_pobierz(wynik: dict[str, Any]) -> list[str]:
         "zwykłą drogą — program sam niczego nie wpisuje.",
     ]
 
+
+def _wycena_zobowiazan_walutowych(wynik: dict[str, Any]) -> list[str]:
+    wyceny = _lista(wynik.get("wyceny"))
+    linie = [
+        f"Wycena zobowiązań na dzień bilansowy {tekst(wynik.get('dzien'))}: wycenionych pozycji {len(wyceny)}."
+    ]
+    for w in wyceny:
+        linie.append(
+            f"Wycena {tekst(w.get('id'))} (rozrachunek {tekst(w.get('rozrachunek_id'))}): "
+            f"{tekst(w.get('kwota_waluty'))} {tekst(w.get('waluta'))} x kurs {tekst(w.get('kurs'))} "
+            f"(tabela {tekst(w.get('tabela_nbp'))}, z dnia {tekst(w.get('data_kursu'))}) = "
+            f"{tekst(w.get('wartosc_bilansowa'))} zł, w księdze {tekst(w.get('wartosc_ksiegi'))} zł; "
+            f"{tekst(w.get('kierunek_roznicy'))} {tekst(w.get('kwota_roznicy'))} zł, "
+            f"odwrócenie z dnia {tekst(w.get('odwrocenie_dzien'))}."
+        )
+    for rozrachunek_id in _lista(wynik.get("juz_wycenione")):
+        linie.append(f"Pominięto rozrachunek {tekst(rozrachunek_id)}: już wyceniony.")
+    return linie
+
+
 def _tak_nie(wartosc: object) -> str:
     return "tak" if wartosc is True else "nie" if wartosc is False else "—"
 
@@ -421,6 +442,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_status_test": _edeklaracje_status_test,
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
     "kurs_nbp_pobierz": _kurs_nbp_pobierz,
+    "wycena_zobowiazan_walutowych": _wycena_zobowiazan_walutowych,
     "faktura_kurs_uzupelnij": _faktura_kurs_uzupelnij,
     "faktura_sprzedazy_kurs_uzupelnij": _faktura_sprzedazy_kurs_uzupelnij,
     "faktura_zakup_zadekretuj": _faktura_zakup_zadekretuj,

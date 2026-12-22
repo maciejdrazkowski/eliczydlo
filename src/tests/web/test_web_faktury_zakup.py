@@ -282,6 +282,37 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
 
 
 @JDG
+def test_zaksiegowanie_z_nieznana_przyczyna_korekty_to_400_i_nic_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    odp = klient.post(
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, przyczyna_korekty="zla")
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+
+
+@JDG
+def test_zaksiegowanie_zwyklej_faktury_z_przyczyna_korekty_odmawia_bez_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    # Przyczyna korekty przy zwykłej fakturze to odmowa usługi (`kpir.przyczyna_bez_korekty`), nie cichy zapis.
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    klient.post(
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, przyczyna_korekty="pozostale")
+    )
+
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+    assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
+
+
+@JDG
 def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     """Faktura: VAT 230,00 zł, proporcja 86 %. Ręcznie: K_43 = 230,00 × 0,86 = 197,80 zł. VAT nieodliczony
     230,00 − 197,80 = 32,20 zł wchodzi do kosztu razem z netto 1000,00 zł: koszt w kol. 15 = 1032,20 zł."""
@@ -1414,6 +1445,16 @@ def _dane_kursu(csrf: str, **zmiany: str) -> dict[str, str]:
     return dane
 
 
+def test_strona_zakup_mowi_co_program_robi_bez_dowodu_wywozu(klient, csrf_sesji, baza_ksiegowa):
+    """Bez dowodu wywozu JPK za okres powstaje bez tej dostawy, a stawka krajowa idzie tylko do JPK (art. 42 ust. 12).
+    Stare zdanie, że bez dowodu JPK i VAT-UE nie wychodzą, nie wraca na stronę."""
+    tekst = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
+
+    assert "Bez dowodu w terminie JPK za okres powstaje bez tej dostawy" in tekst
+    assert "stawka krajowa idzie tylko do JPK" in tekst
+    assert "VAT-UE nie wychodzą" not in tekst
+
+
 def test_formularz_zagraniczny_ma_przycisk_kursu_nbp(klient, csrf_sesji, baza_ksiegowa):
     tekst = tekst_widoczny(klient.get("/faktury-zakup?rok=2026").text)
     assert "Pobierz kurs z NBP" in tekst
@@ -2045,6 +2086,30 @@ def test_anulowanie_przemieszczenia_na_stronie_zdejmuje_wpis_z_jpk(
 
 @pokrywa_mutacje("zapisz_dowod_przemieszczenia")
 @JDG
+def test_dowod_wywozu_na_stronie_z_pustym_dokumentem_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    # Dzień programu ustawiony, bo dowód z datą 10.05.2027 nie może wyprzedzać zegara maszyny.
+    monkeypatch.setattr(rv_przemieszczenia, "_dzisiaj", lambda: date(2027, 6, 1))
+    oznacz_profil_vat(baza_ksiegowa)
+    assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
+
+    # Pusty dokument to odmowa przed zapisem: dowodu nie ma.
+    odp = klient.post(
+        "/faktury-zakup/przemieszczenie/dowod",
+        data={
+            **_podstawa(csrf_sesji, "token-dowod-przemieszczenia-zle"),
+            "numer": "WEW/2027/0001",
+            "data_otrzymania": "2027-05-10",
+            "dokument": "  ",
+        },
+    )
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM dowod_wywozu_przemieszczenia") == 0
+
+
+@pokrywa_mutacje("zapisz_dowod_przemieszczenia")
+@JDG
 def test_dowod_wywozu_przemieszczenia_na_stronie_zapisuje_sie_i_odmawia_drugiego(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
@@ -2087,6 +2152,7 @@ def test_stawka_krajowa_przemieszczenia_na_stronie_zapisuje_sie(
 ):
     oznacz_profil_vat(baza_ksiegowa)
     assert klient.post("/faktury-zakup/przemieszczenie", data=_dane_przemieszczenia(csrf_sesji)).status_code == 200
+
 
     odp = klient.post(
         "/faktury-zakup/przemieszczenie/stawka",
@@ -2336,6 +2402,175 @@ def test_kazdy_cel_wyniku_na_ekranach_zakupu_ma_aria_live():
         assert cele, nazwa
         for cel in sorted(cele):
             assert re.search(rf'<[^>]*\bid="{cel}"[^>]*aria-live="polite"', szablon), (nazwa, cel)
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_art17_na_stronie_bez_dostawy_to_odmowa_bez_zapisu(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    oznacz_profil_vat(baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-zakup/dostawa-art17/wycofaj",
+        data={
+            **_podstawa(csrf_sesji, "token-wycofaj-dostawe-art17"),
+            "faktura_id": "999",
+            "data_storna": "2026-11-03",
+            "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ DOSTAWĘ ART17 999",
+        },
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "dostawą z art. 17" in odp.text
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_art17_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Formularz trzyma jeden token, a o nowym zapisie decyduje skrót danych. Odmowa niczego nie zapisuje, więc
+    poprawione id z tym samym tokenem wykonuje się, a nie powtarza pierwszej odmowy."""
+    oznacz_profil_vat(baza_ksiegowa)
+    dane = {
+        **_podstawa(csrf_sesji, "token-wycofaj-dostawe-art17-0002"),
+        "faktura_id": "999",
+        "data_storna": "2026-11-03",
+        "powod": "pomyłka",
+        "potwierdzenie": "ANULUJ DOSTAWĘ ART17 999",
+    }
+
+    pierwsza = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data=dane)
+    poprawione = {**dane, "faktura_id": "998", "potwierdzenie": "ANULUJ DOSTAWĘ ART17 998"}
+    druga = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data=poprawione)
+
+    assert pierwsza.status_code == 400, pierwsza.text
+    assert druga.status_code == 400, druga.text
+    assert "id=998" in druga.text
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa) -> None:
+    """Zakup z art. 17 od dostawcy z Niemiec, netto 10 000,00 zł, jako faktura id 1, z zasianym KPiR."""
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    dostawa = _dane_zagraniczne(
+        csrf_sesji,
+        numer_faktury="DE-0001",
+        nazwa_dostawcy="Dostawca Rhein GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_wystawienia="2026-10-05",
+        data_wykonania="2026-10-05",
+        data_zaplaty="2026-10-20",
+        waluta="PLN",
+        kwota_netto="10000,00",
+        kurs_nbp="",
+        tabela_nbp="",
+        kurs_vat="",
+        tabela_vat="",
+        towar_art17="tak",
+        stawka_vat="23",
+        oswiadczenie_art17="tak",
+    )
+    assert klient.post("/faktury-zakup/zagraniczna", data=dostawa).status_code == 200
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_art17_bez_potwierdzenia_nic_nie_zapisuje(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Brak albo zła fraza `ANULUJ DOSTAWĘ ART17 <id>` to odmowa przed zapisem: wiersz rejestru VAT i KPiR zostają
+    bez zmian, a token nie jest zużyty."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    for proba, potwierdzenie in enumerate(("", "ANULUJ DOSTAWĘ ART17 2", "ANULUJ 1"), start=1):
+        odp = klient.post(
+            "/faktury-zakup/dostawa-art17/wycofaj",
+            data={
+                **_podstawa(csrf_sesji, f"token-wycofaj-bez-potwierdzenia-{proba}"),
+                "faktura_id": "1",
+                "data_storna": "2026-11-03",
+                "powod": "pomyłka",
+                "potwierdzenie": potwierdzenie,
+            },
+        )
+        assert odp.status_code == 400, odp.text
+
+    assert wiersz(ustawienia, "SELECT anulowany_powod, anulowano_data FROM rejestr_vat_dostawa_art17") == (None, None)
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofanie_dostawy_art17_wyslane_dwa_razy_stornuje_raz(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Podwójne kliknięcie: drugie wysłanie tych samych danych z tym samym tokenem to powtórka wyniku pierwszego,
+    bez nowego zapisu. Zmiana danych to nowy klucz zapisu: ten sam token idzie do usługi, która odmawia, bo dostawa jest
+    już wycofana. Ile wpisów KPiR dokłada storno, liczymy przed wycofaniem, a nie z góry."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+    dane = {
+        **_podstawa(csrf_sesji, "token-wycofaj-dostawe-art17-0003"),
+        "faktura_id": "1",
+        "data_storna": "2026-11-03",
+        "powod": "pomyłka",
+        "potwierdzenie": "ANULUJ DOSTAWĘ ART17 1",
+    }
+
+    pierwsze = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data=dane)
+    drugie = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data=dane)
+    zmienione = klient.post("/faktury-zakup/dostawa-art17/wycofaj", data={**dane, "powod": "inny powód"})
+
+    assert pierwsze.status_code == 200, pierwsze.text
+    assert drugie.status_code == 200, drugie.text
+    assert "nic nie zapisano drugi raz" in drugie.text
+    assert "jest już wycofana" in zmienione.text, zmienione.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod, anulowano_data FROM rejestr_vat_dostawa_art17") == (
+        "pomyłka",
+        "2026-11-03",
+    )
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed + 1
+
+
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofana_dostawa_ma_znacznik_w_wierszu_listy_zakupow(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Po wycofaniu wiersz listy zakupów zostaje z numerem faktury, a w polu stanu stoi „wycofana”."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-zakup/dostawa-art17/wycofaj",
+        data={
+            **_podstawa(csrf_sesji, "token-wycofaj-dostawe-art17-lista"),
+            "faktura_id": "1",
+            "data_storna": "2026-11-03",
+            "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ DOSTAWĘ ART17 1",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+
+    strona = klient.get("/faktury-zakup?rok=2026").text
+    wiersze = [w for w in re.findall(r"<tr\b.*?</tr>", strona, re.S) if "DE-0001" in w]
+    assert len(wiersze) == 1 and "wycofana" in wiersze[0], wiersze
 
 
 # --- wyłączenie z art. 13 ust. 4: powrót i ustanie (ta sama droga co okno i CLI) ----------------

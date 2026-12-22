@@ -795,6 +795,30 @@ def test_dwie_wplaty_jednej_faktury_daja_vat_raz(tmp_path, conn):
     assert dane.razem.kwota == Decimal("852.54")
 
 
+def test_wplata_rozdzielona_na_fakture_wchodzi_jako_jej_przydzial(tmp_path, conn):
+    """Wpłata 1230,00 zł z wyciągu rozdzielona przydziałem 1230,00 zł na fakturę brutto 1230,00 zł (VAT 230,00 zł).
+    FK na pozycji jest NULL, więc bez przydziałów wpłata wyglądałaby na bez faktury i VAT byłby nieznany.
+    Przydział to wpłata tej faktury: VAT 230,00 zł, a razem 230,00 + 190,00 + 432,54 = 852,54 zł, jak przy
+    wpłacie bezpośrednio za tę samą kwotę (`test_rezerwa_miesiaca_z_wplata_vat_pit_liniowy_i_zdrowotna`)."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn)
+    zaksieguj_marzec(conn)
+    pozycja = wplata_klienta(conn, faktura_id=None, kwota="1230.00", data="2026-03-20")
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, 1, 123000)",
+        (pozycja,),
+    )
+    conn.commit()
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.status == "kwota" and dane.vat.kwota == Decimal("230.00")
+    assert len(dane.wplaty) == 1
+    assert dane.wplaty[0].kwota_tekst == "1230,00 zł"
+    assert dane.wplaty[0].faktura == "FV/2026/1"
+    assert dane.razem.kwota == Decimal("852.54")
+
+
 def test_wplata_czesciowa_faktury_to_vat_nieznana_z_kwota_brutto(tmp_path, conn):
     """Wpłata 600 zł za fakturę brutto 1230 zł: VAT nie jest pewny, bo faktura nie
     została opłacona w całości. Powód podaje obie kwoty; razem nie udaje sumy
@@ -1546,6 +1570,9 @@ def test_vat_kwartalny_z_koncem_28_02_liczy_caly_kwartal(tmp_path, conn):
     zestawienie dawało 0,00 zł, bo miesiące po końcu działalności nie były liczone."""
     cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
     zapisz_profil(conn, czestotliwosc_jpk="kwartalna")
+    # Deklaracji za poprzedni kwartał w programie nie ma, więc P_39 kwartału (okres `2026-03`)
+    # wpisuje człowiek jako zero, jak w `test_vat_kwartalny_z_koncem_31_05_liczy_kwartal_kwietniowy`.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-03", "0", kontekst=kontekst_testowy("nadwyżka P_39"))
     rv.zasilanie_sprzedaz(
         conn, faktura_z_vatem(conn, numer="FV/2026/1", data="2026-01-10", nr_w_roku=1)
     )
@@ -1837,8 +1864,8 @@ def test_platnosci_po_koncu_marzec_ryczalt_kwartalny_bez_pit_i_skladek(tmp_path,
         adres_urzedu="ul. Testowa 1",
         wplaty_ryczaltu="kwartalna",
     )
-    _wpis_ryczaltu(conn, date(2026, 1, 10), "1000", "FV/1")
-    _wpis_ryczaltu(conn, date(2026, 2, 10), "2000", "FV/2")
+    _wpis_ryczaltu(cfg, conn, date(2026, 1, 10), "1000", "FV/1")
+    _wpis_ryczaltu(cfg, conn, date(2026, 2, 10), "2000", "FV/2")
 
     pozycje = _pozycje_marca(cfg, conn)
 

@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.__main__ import main
+from tests.test_import_historii_fa3 import faktura_z_ratami_xml
 
 
 @pytest.fixture
@@ -32,3 +33,21 @@ def test_fa3_brak_pliku_daje_komunikat_i_kod_2(repo: Path, capsys: pytest.Captur
 
     assert kod == 2
     assert f"Pliku nie ma: {brak}" in capsys.readouterr().out
+
+
+def test_fa3_raty_wchodza_w_calosci_z_uwaga_w_podgladzie(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """Faktura na raty nie kończy partii odmową: podgląd pisze uwagę o ratach, a `--zatwierdz` zapisuje fakture
+    z pustym terminem płatności."""
+    plik = repo / "raty.xml"
+    plik.write_bytes(faktura_z_ratami_xml("FV/2025/9"))
+    argv = ["--config", str(repo / "config.toml"), "import-historii", "fa3", str(plik)]
+
+    assert main(argv) == 0
+    podglad = capsys.readouterr().out
+    assert "(uwaga: raty:" in podglad
+    assert "ODMOWA" not in podglad
+
+    assert main([*argv, "--zatwierdz"]) == 0
+    zapis = capsys.readouterr().out
+    assert "Zaimportowano: [" in zapis
+    assert "FV/2025/9" in zapis

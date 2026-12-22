@@ -94,6 +94,7 @@ _POL_DOWOD_PRZEMIESZCZENIA = "faktury_zakupu_dowod_przemieszczenia"
 _POL_STAWKA_PRZEMIESZCZENIA = "faktury_zakupu_stawka_przemieszczenia"
 _POL_ANULUJ_CALL_OFF = "faktury_zakupu_anuluj_call_off"
 _POL_ANULUJ_ZDARZENIE_CALL_OFF = "faktury_zakupu_anuluj_zdarzenie_call_off"
+_POL_WYCOFAJ_DOSTAWE_ART17 = "faktury_zakupu_wycofaj_dostawe_art17"
 _POL_ZAMKNIJ_WYLACZENIE = "faktury_zakupu_zamknij_wylaczenie"
 _POL_USTANIE_WYLACZENIA = "faktury_zakupu_ustanie_wylaczenia"
 _POL_OTWARTE_WYLACZENIA = "faktury_zakupu_otwarte_wylaczenia"
@@ -101,6 +102,7 @@ _POL_PRZEMIESZCZENIE = "faktury_zakupu_przemieszczenie"
 _POL_CALL_OFF = "faktury_zakupu_call_off"
 _POL_CALL_OFF_ZDARZENIE = "faktury_zakupu_call_off_zdarzenie"
 _POL_CALL_OFF_LISTA = "faktury_zakupu_call_off_lista"
+_POL_CALL_OFF_ZDARZENIA_LISTA = "faktury_zakupu_call_off_zdarzenia_lista"
 _POL_ZAPLATA_KASOWA = "faktury_zakupu_zaplata_kasowa"
 _POL_RR_ROLNIK = "faktury_zakupu_rr_rolnik"
 _POL_RR_ZMIEN_ROLNIKA = "faktury_zakupu_rr_zmien_rolnika"
@@ -141,6 +143,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_ANULUJ_PRZEMIESZCZENIE,
     _POL_DOWOD_PRZEMIESZCZENIA,
     _POL_STAWKA_PRZEMIESZCZENIA,
+    _POL_WYCOFAJ_DOSTAWE_ART17,
     _POL_ANULUJ_CALL_OFF,
     _POL_ANULUJ_ZDARZENIE_CALL_OFF,
     _POL_ZAMKNIJ_WYLACZENIE,
@@ -150,6 +153,7 @@ _POLECENIA_ZAJMUJACE = (
     _POL_CALL_OFF,
     _POL_CALL_OFF_ZDARZENIE,
     _POL_CALL_OFF_LISTA,
+    _POL_CALL_OFF_ZDARZENIA_LISTA,
     _POL_ZAPLATA_KASOWA,
     _POL_RR_ROLNIK,
     _POL_RR_ZMIEN_ROLNIKA,
@@ -281,6 +285,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_dowod_przemieszczenia = QPushButton("Dowód wywozu przemieszczenia…")
         self._przycisk_stawka_przemieszczenia = QPushButton("Stawka krajowa przemieszczenia…")
         self._przycisk_anuluj_call_off = QPushButton("Anuluj wysyłkę call-off…")
+        self._przycisk_wycofaj_dostawe_art17 = QPushButton("Wycofaj dostawę art. 17…")
         self._przycisk_anuluj_zdarzenie_call_off = QPushButton("Anuluj przejęcie albo powrót call-off…")
         self._przycisk_powrot_wylaczenia = QPushButton("Powrót towaru z wyłączenia…")
         self._przycisk_ustanie_wylaczenia = QPushButton("Ustanie wyłączenia (WDT)…")
@@ -289,6 +294,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off = QPushButton("Magazyn call-off (wysyłka)")
         self._przycisk_call_off_zdarzenie = QPushButton("Magazyn call-off (przejęcie, powrót, ustanie)")
         self._przycisk_call_off_lista = QPushButton("Otwarte wysyłki call-off")
+        self._przycisk_call_off_zdarzenia_lista = QPushButton("Zdarzenia call-off (numery)")
         # Zapłata spoza wyciągu za zakup na metodzie kasowej nabywcy (art. 86 ust. 10e ustawy o VAT).
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
@@ -338,6 +344,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_dowod_przemieszczenia)
         pasek.addWidget(self._przycisk_stawka_przemieszczenia)
         pasek.addWidget(self._przycisk_anuluj_call_off)
+        pasek.addWidget(self._przycisk_wycofaj_dostawe_art17)
         pasek.addWidget(self._przycisk_anuluj_zdarzenie_call_off)
         pasek.addWidget(self._przycisk_powrot_wylaczenia)
         pasek.addWidget(self._przycisk_ustanie_wylaczenia)
@@ -346,6 +353,7 @@ class EkranFakturyZakupu(QWidget):
         pasek.addWidget(self._przycisk_call_off)
         pasek.addWidget(self._przycisk_call_off_zdarzenie)
         pasek.addWidget(self._przycisk_call_off_lista)
+        pasek.addWidget(self._przycisk_call_off_zdarzenia_lista)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addWidget(self._przycisk_rr_rolnik)
         pasek.addWidget(self._przycisk_rr_zmien_rolnika)
@@ -431,6 +439,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_dowod_przemieszczenia.clicked.connect(self._dowod_przemieszczenia)
         self._przycisk_stawka_przemieszczenia.clicked.connect(self._stawka_przemieszczenia)
         self._przycisk_anuluj_call_off.clicked.connect(self._anuluj_call_off)
+        self._przycisk_wycofaj_dostawe_art17.clicked.connect(self._wycofaj_dostawe_art17)
         self._przycisk_anuluj_zdarzenie_call_off.clicked.connect(self._anuluj_zdarzenie_call_off)
         self._przycisk_powrot_wylaczenia.clicked.connect(self._powrot_wylaczenia)
         self._przycisk_ustanie_wylaczenia.clicked.connect(self._ustanie_wylaczenia)
@@ -439,6 +448,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off.clicked.connect(self._dodaj_call_off)
         self._przycisk_call_off_zdarzenie.clicked.connect(self._zdarzenie_call_off)
         self._przycisk_call_off_lista.clicked.connect(self._lista_call_off)
+        self._przycisk_call_off_zdarzenia_lista.clicked.connect(self._lista_zdarzen_call_off)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._przycisk_rr_rolnik.clicked.connect(self._dodaj_rolnika_rr)
         self._przycisk_rr_zmien_rolnika.clicked.connect(self._zmien_rolnika_rr)
@@ -920,14 +930,37 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_RR_ZAPLAC:
             self._ustaw_zajety(False)
             assert isinstance(wynik, WynikZaplatyRR)
-            QMessageBox.information(self, "Faktura VAT RR zapłacona", f"Zapłacono fakturę VAT RR {wynik.numer}.")
+            # Prawo do odliczenia i zwrot w KPiR zmieniają skutek zapłaty, więc okno podaje je wprost.
+            prawo = (
+                f"Prawo do odliczenia: tak, w okresie {wynik.okres_vat}."
+                if wynik.ma_prawo_odliczenia
+                else "Prawo do odliczenia: nie."
+            )
+            zwrot = (
+                f"Zwrot {wynik.zwrot_w_kpir} zł wpisany do KPiR w miesiącu wystawienia."
+                if wynik.zwrot_w_kpir is not None
+                else "Bez wpisu zwrotu w KPiR."
+            )
+            QMessageBox.information(
+                self,
+                "Faktura VAT RR zapłacona",
+                f"Zapłacono fakturę VAT RR {wynik.numer}.\n{prawo}\nPowód: {wynik.powod}.\n{zwrot}",
+            )
             self.odswiez()
         elif id_polecenia == _POL_RR_KOREKTA:
             self._ustaw_zajety(False)
             assert isinstance(wynik, WynikKorektyRR)
-            QMessageBox.information(
-                self, "Faktura VAT RR KOREKTA", f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer} do faktury pierwotnej."
-            )
+            linie = [
+                f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer} do faktury pierwotnej.",
+                f"Netto {wynik.netto_przed} zł → {wynik.netto_po} zł, zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł.",
+                f"KPiR: wpis {wynik.kpir_wpis_id} w miesiącu {wynik.kpir_miesiac}.",
+            ]
+            if wynik.do_rozliczenia:
+                linie.append(
+                    "Faktura zapłacona z odliczeniem: różnica zwrotu czeka na rozliczenie "
+                    "przyciskiem „Rozlicz korektę VAT RR”."
+                )
+            QMessageBox.information(self, "Faktura VAT RR KOREKTA", "\n".join(linie))
             self.odswiez()
         elif id_polecenia == _POL_RR_COFNIJ_ZAPLATE:
             self._ustaw_zajety(False)
@@ -952,10 +985,16 @@ class EkranFakturyZakupu(QWidget):
             QMessageBox.information(self, "Anulowano", str(wynik))
         elif id_polecenia in (_POL_DOWOD_PRZEMIESZCZENIA, _POL_STAWKA_PRZEMIESZCZENIA):
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Przemieszczenie", str(wynik))
+            tytul = "Dowód wywozu" if id_polecenia == _POL_DOWOD_PRZEMIESZCZENIA else "Stawka krajowa"
+            QMessageBox.information(self, tytul, str(wynik))
         elif id_polecenia in (_POL_ANULUJ_PRZEMIESZCZENIE, _POL_ANULUJ_CALL_OFF, _POL_ANULUJ_ZDARZENIE_CALL_OFF):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Anulowanie", str(wynik))
+        elif id_polecenia == _POL_WYCOFAJ_DOSTAWE_ART17:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Wycofanie dostawy z art. 17", str(wynik))
+            # Lista musi pokazać wiersz po wycofaniu, a nie stan sprzed niego.
+            self.odswiez()
         elif id_polecenia in (_POL_ZAMKNIJ_WYLACZENIE, _POL_USTANIE_WYLACZENIA, _POL_OTWARTE_WYLACZENIA):
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Wyłączenia z art. 13 ust. 4", str(wynik))
@@ -978,6 +1017,9 @@ class EkranFakturyZakupu(QWidget):
         elif id_polecenia == _POL_CALL_OFF_LISTA:
             self._ustaw_zajety(False)
             QMessageBox.information(self, "Otwarte wysyłki call-off", self._opis_otwartych(wynik))
+        elif id_polecenia == _POL_CALL_OFF_ZDARZENIA_LISTA:
+            self._ustaw_zajety(False)
+            QMessageBox.information(self, "Zdarzenia call-off", self._opis_zdarzen_call_off(wynik))
         elif id_polecenia == _POL_REPREZENTACJA:
             self._ustaw_zajety(False)
             self.odswiez()
@@ -1127,6 +1169,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_dowod_przemieszczenia.setEnabled(wolny)
         self._przycisk_stawka_przemieszczenia.setEnabled(wolny)
         self._przycisk_anuluj_call_off.setEnabled(wolny)
+        self._przycisk_wycofaj_dostawe_art17.setEnabled(wolny)
         self._przycisk_anuluj_zdarzenie_call_off.setEnabled(wolny)
         self._przycisk_powrot_wylaczenia.setEnabled(wolny)
         self._przycisk_ustanie_wylaczenia.setEnabled(wolny)
@@ -1135,6 +1178,7 @@ class EkranFakturyZakupu(QWidget):
         self._przycisk_call_off.setEnabled(wolny)
         self._przycisk_call_off_zdarzenie.setEnabled(wolny)
         self._przycisk_call_off_lista.setEnabled(wolny)
+        self._przycisk_call_off_zdarzenia_lista.setEnabled(wolny)
         self._przycisk_zaplata_kasowa.setEnabled(wolny and wiersz is not None)
         self._przycisk_odswiez.setEnabled(wolny)
         # Faktura spoza KSeF nie ma pliku XML.
@@ -1296,6 +1340,11 @@ class EkranFakturyZakupu(QWidget):
         except NieprawidloweDaneError as e:
             QMessageBox.warning(self, "Nieprawidłowy limit leasingu", str(e))
             return
+        try:
+            samochod_rodzaj, samochod_wartosc = dialog.samochod_zakupu()
+        except NieprawidloweDaneError as e:
+            QMessageBox.warning(self, "Nieprawidłowy limit samochodu", str(e))
+            return
 
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -1316,6 +1365,9 @@ class EkranFakturyZakupu(QWidget):
             leasing_wartosc_samochodu=leasing_wartosc,
             leasing_kategoria=leasing_kategoria,
             leasing_czesc_objeta_limitem=leasing_czesc,
+            samochod_rodzaj=samochod_rodzaj,
+            samochod_wartosc_ubezpieczenia=samochod_wartosc,
+            przyczyna_korekty=dialog.przyczyna_korekty(),
         )
 
     def _ustaw_odliczenie_importu(self) -> None:
@@ -1823,6 +1875,25 @@ class EkranFakturyZakupu(QWidget):
             opis=f"Zdarzenie wysyłki call-off ({p['rodzaj']})",
         )
 
+    def _lista_zdarzen_call_off(self) -> None:
+        """Przejęcia i powroty z numerami do anulowania, także z wysyłek zamkniętych: ta sama funkcja co CLI i strona."""
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_CALL_OFF_ZDARZENIA_LISTA,
+            polecenia.zdarzenia_call_off,
+            opis="Zdarzenia call-off",
+        )
+
+    @staticmethod
+    def _opis_zdarzen_call_off(zdarzenia) -> str:
+        if not zdarzenia:
+            return "Brak przejęć i powrotów call-off."
+        wiersze = [
+            f"nr {z.id}: {z.rodzaj} z {z.data.isoformat()}, wysyłka nr {z.call_off_id}" for z in zdarzenia
+        ]
+        return "\n".join(wiersze) + "\n\nNumer zdarzenia podajesz przy anulowaniu przejęcia albo powrotu."
+
     def _lista_call_off(self) -> None:
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -2038,6 +2109,52 @@ class EkranFakturyZakupu(QWidget):
                 stawka_vat=parametry["stawka_vat"],
             ),
             opis=f"Stawka krajowa przemieszczenia {parametry['numer']}",
+        )
+
+    def _wycofaj_dostawe_art17(self) -> None:
+        """Wycofanie dostawy z art. 17 zaznaczonej faktury zakupu: ta sama funkcja co `rejestr-vat
+        dostawa-art17-anuluj` i strona. Storno kosztu w KPiR wchodzi w miesiąc podanej daty, a zapłaty z wyciągu
+        się rozpinają (ich różnice kursowe stornują się w późniejszym z miesięcy: wycofania albo zapłaty)."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        tytul = "Wycofanie dostawy z art. 17"
+        tekst_daty, ok = QInputDialog.getText(
+            self,
+            tytul,
+            "Data wycofania (RRRR-MM-DD). Storno kosztu wchodzi w ten miesiąc, który musi być otwarty: koszty do ich "
+            "wysokości, nadwyżka do przychodu (kol. 10). Odmowa, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna "
+            "jest zamknięty. Zapłaty z wyciągu są rozpinane, a ich różnice kursowe stornują się w miesiącu późniejszej z dat: "
+            "wycofania albo zapłaty:",
+        )
+        if not ok or not tekst_daty.strip():
+            return
+        powod, ok = QInputDialog.getText(self, tytul, "Powód wycofania (trafi do rejestru VAT i dziennika):")
+        if not ok or not powod.strip():
+            return
+        # Wycofanie nie ma cofnięcia, więc pyta tak/nie z numerem faktury i datą, jak `_anuluj_wpis`.
+        odpowiedz = QMessageBox.question(
+            self,
+            tytul,
+            f"Wycofać dostawę z faktury {wiersz.numer_faktury} ze storno kosztu w miesiącu {tekst_daty.strip()}? "
+            "Oba wiersze rejestru VAT dostają znacznik anulowania i wypadają z JPK. Cofnięcia nie ma.",
+        )
+        if odpowiedz != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYCOFAJ_DOSTAWE_ART17,
+            potwierdzone_w_dialogu(
+                self._watek,
+                partial(
+                    polecenia.wycofaj_dostawe_art17,
+                    faktura_zakupu_id=wiersz.id,
+                    data_storna=tekst_daty.strip(),
+                    powod=powod.strip(),
+                ),
+            ),
+            opis=f"{tytul} (id {wiersz.id})",
         )
 
     def _anuluj_call_off(self) -> None:

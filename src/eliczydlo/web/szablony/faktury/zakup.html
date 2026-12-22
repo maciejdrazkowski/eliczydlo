@@ -326,13 +326,30 @@
     <label for="sp_stawka">Stawka krajowa</label>
     <select id="sp_stawka" name="stawka_vat" required>
       <option value="">— wybierz —</option>
-      <option value="23">23%</option>
-      <option value="8">8%</option>
-      <option value="5">5%</option>
+      {% for s in stawki_vat %}<option value="{{ s.wartosc }}">{{ s.procent }}%</option>{% endfor %}
     </select>
     <button type="submit">Zapisz stawkę krajową</button>
   </form>
   <div id="wynik-dowod-przemieszczenia" aria-live="polite"></div>
+</section>
+
+<section>
+  <h2>Wycofanie dostawy z art. 17</h2>
+  <p>Dostawa towaru z art. 17 wycofuje się po id faktury zakupu. Oba wiersze rejestru VAT dostają znacznik anulowania z powodem i datą. KPiR dostaje storno kosztu w miesiącu podanej daty (ten miesiąc musi być otwarty): zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Program odmawia, gdy miesiąc obowiązku VAT dostawy albo miesiąc storna jest zamknięty, i go nie otwiera. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty. Zapłaty gotówkowe bez rachunku zostają przy fakturze, a komunikat podaje je z datą i kwotą. Wierszy nie kasuje się; ta sama faktura da się potem wpisać ponownie.</p>
+  <form method="post" action="/faktury-zakup/dostawa-art17/wycofaj" hx-post="/faktury-zakup/dostawa-art17/wycofaj" hx-target="#wynik-wycofaj-dostawe-art17">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wycofaj_dostawe_art17 }}">
+    <label for="wd_faktura">Id faktury zakupu</label>
+    <input type="text" id="wd_faktura" name="faktura_id" required>
+    <label for="wd_data">Data wycofania (RRRR-MM-DD)</label>
+    <input type="text" id="wd_data" name="data_storna" placeholder="2027-05-10" required>
+    <label for="wd_powod">Powód wycofania</label>
+    <input type="text" id="wd_powod" name="powod" required>
+    <label for="wd_potwierdzenie">Potwierdzenie: wpisz ANULUJ DOSTAWĘ ART17 i id faktury, np. ANULUJ DOSTAWĘ ART17 12</label>
+    <input type="text" id="wd_potwierdzenie" name="potwierdzenie" required>
+    <button type="submit">Wycofaj dostawę</button>
+  </form>
+  <div id="wynik-wycofaj-dostawe-art17" aria-live="polite"></div>
 </section>
 
 <section>
@@ -588,8 +605,9 @@
     </select>
     <label for="rr_z_adres">Adres zamieszkania rolnika</label>
     <input type="text" id="rr_z_adres" name="adres" required>
-    <label for="rr_z_rachunek">Numer NRB rolnika (26 cyfr; pusty usuwa rachunek, wtedy zwrot nie wchodzi do odliczenia)</label>
+    <label for="rr_z_rachunek">Numer NRB rolnika (26 cyfr; pusty zostawia zapisany rachunek)</label>
     <input type="text" id="rr_z_rachunek" name="rachunek">
+    <label><input type="checkbox" name="usun_rachunek" value="tak"> Usuń zapisany rachunek (wtedy zwrot nie wchodzi do odliczenia)</label>
     <label for="rr_z_ksef">Rolnik wskazał nabywcę w KSeF</label>
     <select id="rr_z_ksef" name="wskazany_w_ksef" required>
       <option value="" selected>wybierz</option>

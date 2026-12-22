@@ -28,6 +28,9 @@ WDT bez dowodu wywozu za okres (poza pośrednikiem w trójstronnej) nie wchodzi 
 pozycji, ale nie znika po cichu: idzie do `wykluczone` z numerem i kwotą, a `generuj`
 wymienia ją w ostrzeżeniu; odmawia tylko wtedy, gdy poza takimi dostawami nie ma żadnej
 pozycji. Korekta do takiej faktury idzie tym samym tropem.
+WDT, która za okres wchodzi ze stawką krajową, a stawki nie ma, nie odmawia: VAT-UE nie niesie stawki krajowej,
+więc trafia tylko do `ostrzezenia` z numerem dokumentu. Uwagi o WDT z przemieszczenia (dowód po terminie,
+wypadnięcie z okresu) też idą do `ostrzezenia` i nie odmawiają ani informacji, ani korekty.
 
 Pozycja zaokrąglona do zera (suma niezerowa groszowo) NIE wchodzi do informacji
 i trafia do ostrzeżeń: nie znika po cichu, a pusta pozycja nie jest składana.
@@ -93,9 +96,9 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     sumy: dict[Klucz, Decimal] = {}
     # WDT wchodzi do informacji za miesiąc powstania obowiązku (art. 100 ust. 3 ustawy o VAT), także gdy
     # podatnik rozlicza się kwartalnie. Dowód wywozu decyduje tylko o stawce 0 %, nie o miesiącu.
-    wiersze_wywozu, _ = rv_nabycie.wywoz_do_okresu(
-        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
-    )
+    # Informacja VAT-UE nie niesie stawki krajowej, więc brak stawki nie odmawia tu okresu, a tylko zostawia uwagę.
+    wiersze_wywozu, ostrzezenia_wywozu = rv_nabycie.wywoz_do_okresu(conn, okres, dla_jpk=False)
+    pominiete: list[str] = list(ostrzezenia_wywozu)
     wdt_zerowe = {w["faktura_sprzedazy_id"] for w, kwoty in wiersze_wywozu if "k_21" in kwoty}
     # WDT z numerem VAT UE nabywcy bez dowodu wywozu za ten okres wypada z informacji. Wyjątek: pośrednik w
     # trójstronnej procedurze (art. 136 ust. 1-2 ustawy o VAT), którego towar nie wywozi się z Polski. Wypada
@@ -173,9 +176,8 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     # Przemieszczenia bez faktury: WDT (art. 13 ust. 3) grupa 1 z numerem VAT UE podatnika w tym kraju, tylko gdy
     # wykazano je w tym okresie ze stawką 0 % (ta sama reguła co dla WDT z faktury). WNT (art. 11 ust. 1) grupa 2.
     # Numer z prefiksem kraju; w kluczu bez prefiksu. Wiersze idą w kolejności id, jak wcześniej.
-    wdt_przemieszczen, _ = rv_nabycie.wywoz_przemieszczen_do_okresu(
-        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
-    )
+    wdt_przemieszczen, bez_stawki_przemieszczen = rv_nabycie.wywoz_przemieszczen_do_okresu(conn, okres, dla_jpk=False)
+    pominiete.extend(bez_stawki_przemieszczen)
     przemieszczenia: list[tuple[int, str, str, str, Decimal]] = [
         (w["id"], w["kraj"], w["nr_vat_ue"], GRUPA_WDT, kwoty["k_21"])
         for w, kwoty in wdt_przemieszczen
@@ -190,14 +192,15 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     for _id, kraj, nr_vat, grupa, kwota in sorted(przemieszczenia, key=lambda wiersz: wiersz[0]):
         _dodaj(sumy, (grupa, prefiks_vat_ue(kraj), nr_vat[2:], FLAGA_ZWYKLA), kwota)
     # WDT z przemieszczenia bez dowodu w terminie wypada z informacji za okres obowiązku, tak jak WDT z faktury.
-    for numer, kwota in rv_nabycie.wdt_przemieszczen_bez_wykazania(
-        conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
-    ):
+    for numer, kwota in rv_nabycie.wdt_przemieszczen_bez_wykazania(conn, okres):
         wykluczone.append(
             f"WDT z przemieszczenia {numer} ({kwota} zł) nie wchodzi do informacji VAT-UE za {okres}: brak "
-            "zapisanego dowodu wywozu w terminie. Wpisz dowód (rejestr-vat przemieszczenie-dowod) albo stawkę "
-            "krajową (rejestr-vat przemieszczenie-stawka)."
+            "zapisanego dowodu wywozu w terminie. Wpisz dowód (rejestr-vat przemieszczenie-dowod)."
         )
+    # Brak dowodu w miesiącu obowiązku jest już w `wykluczone`; tu idą dowód po terminie i wypadnięcie z okresu.
+    pominiete.extend(
+        rv_nabycie.uwagi_przemieszczen_do_okresu(conn, okres, bez_dowodu=False)
+    )
 
     # Wysyłka do magazynu call-off (art. 13h, grupa 4) nie ma kwoty: klucz niesie obecność (1), a druga
     # wysyłka tego samego nabywcy w tym miesiącu nie zmienia pozycji. Okres to miesiąc wysyłki.
@@ -218,7 +221,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     ).fetchall():
         _ustaw_obecnosc(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT))
 
-    ostrzezenia: list[str] = list(wykluczone)
+    ostrzezenia: list[str] = [*wykluczone, *pominiete]
     pozycje: dict[Klucz, int] = {}
     for klucz in sorted(sumy, key=klucz_sortowania):
         suma = sumy[klucz]

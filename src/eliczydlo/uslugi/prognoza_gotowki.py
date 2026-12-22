@@ -183,6 +183,9 @@ class NaleznoscPrognozy:
     termin: date | None
     okno: OknoTerminu
     powod_bez_terminu: str | None
+    #: Ustawione, gdy `brutto` to pełna należność, bo część wpłat nie daje się przeliczyć na walutę faktury.
+    #: Taka należność stoi poza sumą okna z tym powodem.
+    uwaga_pokrycia: str | None = None
 
 
 @dataclass(frozen=True)
@@ -905,6 +908,7 @@ def _naleznosci_prognozy(
                 termin=f.termin_platnosci,
                 okno=_okno_terminu(f.termin_platnosci, na_dzien),
                 powod_bez_terminu=f.powod_bez_terminu,
+                uwaga_pokrycia=f.uwaga_pokrycia,
             )
         )
     wynik.sort(key=lambda n: (n.termin or date.max, n.numer))
@@ -974,7 +978,7 @@ def _zakupy_prognozy(
     conn: sqlite3.Connection, na_dzien: date
 ) -> tuple[ZakupNieoplaccony, ...]:
     """Nieopłacone faktury zakupu: bez dopasowanej pozycji wyciągu i bez
-    pominięcia. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
+    pominięcia. Faktura wycofana (art. 17) nie jest zobowiązaniem i nie wchodzi do prognozy. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
     raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty.
     Korekta bez własnej płatności wchodzi w należność faktury, którą koryguje, tak jak w sprzedaży
     (`bank.rozrachunki`): jedna pozycja z kwotą brutto obu dokumentów i terminem pierwotnej. Korekta zerująca
@@ -984,7 +988,8 @@ def _zakupy_prognozy(
         """
         SELECT id, nr_ksef, numer_faktury, sprzedawca_nazwa, waluta
           FROM faktura_zakupu AS f
-         WHERE NOT EXISTS (
+         WHERE f.anulowany_powod IS NULL
+           AND NOT EXISTS (
                    SELECT 1 FROM wyciag_pozycja AS w
                     WHERE w.faktura_zakupu_id = f.id
                )
@@ -1125,6 +1130,9 @@ def _okno(
         naleznosci_okna = [n for n in naleznosci if n.okno in ("30", "90")]
         zakupy_sumy = ("30", "90")
         zakupy_obce = ("30", "90", "po terminie")
+    # Należność z uwagą o pokryciu nie wchodzi do sumy: program nie wie, ile wpłata pokryła.
+    z_uwaga = [n for n in naleznosci_okna if n.uwaga_pokrycia is not None]
+    naleznosci_okna = [n for n in naleznosci_okna if n.uwaga_pokrycia is None]
     # Zaległe według ksiąg stoją poza sumami obu okien: okno 90 jest
     # narastające i obejmuje 30, więc wyjątek nie może wypaść tylko z 30.
     zakupy_okna = [z for z in zakupy if z.waluta == "PLN" and z.okno in zakupy_sumy]
@@ -1189,6 +1197,12 @@ def _okno(
             f"należności w walucie obcej w oknie ({len(obce_nalezn)}, "
             f"{_kwoty_wg_walut((n.waluta, n.brutto) for n in obce_nalezn)}) "
             "poza sumą: program nie przelicza ich kursem"
+        )
+    if z_uwaga:
+        uzupelnienia.append(
+            f"należności z uwagą o pokryciu w oknie ({len(z_uwaga)}, "
+            f"{_kwoty_wg_walut((n.waluta, n.brutto) for n in z_uwaga)}) poza sumą: "
+            + "; ".join(f"{n.numer}: {n.uwaga_pokrycia}" for n in z_uwaga)
         )
     bez_terminu = [z for z in zakupy if z.okno == "bez terminu"]
     if bez_terminu:
