@@ -833,14 +833,22 @@ def test_okno_zadekretowania_w_walucie_pokazuje_kurs_i_zasilony_rejestr(monkeypa
         kurs=KursDekretu(
             waluta="EUR", kurs=Decimal("4.3100"), tabela="051/A/NBP/2026", data_kursu=date(2026, 3, 10), zrodlo="nbp"
         ),
+        informacja=None,
     )
-
-    EkranFakturyZakupu._pokaz_wynik_zadekretowania(None, wynik)
-
-    assert pokazane == [
+    zdanie = (
         "Zadekretowano: dekret 41.\n"
         "Kurs EUR 4,3100 (tabela 051/A/NBP/2026, dzień kursu 2026-03-10, z NBP dla dnia operacji).\n"
         "Zasilono rejestr VAT (zakup): id=7."
+    )
+
+    EkranFakturyZakupu._pokaz_wynik_zadekretowania(None, wynik)
+    # Okres VAT zakupu ma już złożony JPK: ostrzeżenie z usługi jest osobną linią pod tym samym wynikiem.
+    wynik.informacja = "Okres odliczenia zakupu to 2026-03, a JPK za ten okres jest już złożony."
+    EkranFakturyZakupu._pokaz_wynik_zadekretowania(None, wynik)
+
+    assert pokazane == [
+        zdanie,
+        zdanie + "\nOkres odliczenia zakupu to 2026-03, a JPK za ten okres jest już złożony.",
     ]
 
 
