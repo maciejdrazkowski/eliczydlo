@@ -363,6 +363,70 @@ def domknij_rozrachunki(request: Request, token_operacji: str = Form("")) -> Res
     return odpowiedz_wyniku(request, "Domknięcie rozrachunków", wynik, stan, odswiez_widok=True)
 
 
+@router.post("/bank/rozlicz-rozrachunek")
+def rozlicz_rozrachunek(
+    request: Request,
+    rozrachunek_id: str = Form(""),
+    zapis_id: str = Form(""),
+    kwota: str = Form(""),
+    pozycja_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Ręczne rozliczenie rozrachunku zapisem wpłaty, bez domknięcia z wyciągu (jak CLI
+    `ksiegi rozrachunki rozlicz`). Tor ksiąg handlowych: dla KPiR 404."""
+    if not rozrachunek_id.strip().isdigit() or not zapis_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator rozrachunku albo zapisu.")
+    if pozycja_id.strip() and not pozycja_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
+    rozrachunek = int(rozrachunek_id)
+    with otworz(request, EKRAN) as kon:
+        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+            raise HTTPException(status_code=404, detail="Rozliczenie rozrachunku dotyczy ksiąg handlowych.")
+
+        def wykonaj() -> dict[str, str]:
+            rozliczenie = polecenia.rozlicz_rozrachunek(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: ręczne rozliczenie rozrachunku #{rozrachunek}"),
+                rozrachunek_id=rozrachunek,
+                zapis_id=int(zapis_id),
+                kwota=kwota.strip() or None,
+                wyciag_pozycja_id=int(pozycja_id) if pozycja_id.strip() else None,
+            )
+            return {"tekst": f"Rozliczenie #{rozliczenie} zapisane: rozrachunek {rozrachunek}, zapis {zapis_id}."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "bank_rozlicz_rozrachunek", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Rozliczenie rozrachunku", wynik, stan, odswiez_widok=True)
+
+
+@router.post("/bank/cofnij-rozliczenie")
+def cofnij_rozliczenie(
+    request: Request,
+    rozliczenie_id: str = Form(""),
+    token_operacji: str = Form(""),
+) -> Response:
+    """Cofnięcie powiązania rozliczenia; zapisy zostają (jak CLI `ksiegi rozrachunki cofnij`).
+    Tor ksiąg handlowych: dla KPiR 404."""
+    if not rozliczenie_id.strip().isdigit():
+        raise HTTPException(status_code=400, detail="Zły identyfikator rozliczenia.")
+    rozliczenie = int(rozliczenie_id)
+    with otworz(request, EKRAN) as kon:
+        if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
+            raise HTTPException(status_code=404, detail="Cofnięcie rozliczenia dotyczy ksiąg handlowych.")
+
+        def wykonaj() -> dict[str, str]:
+            polecenia.cofnij_rozliczenie(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: cofnięcie rozliczenia #{rozliczenie}"),
+                rozliczenie_id=rozliczenie,
+            )
+            return {"tekst": f"Rozliczenie #{rozliczenie} cofnięte; zapisy bez zmian."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "bank_cofnij_rozliczenie", token_operacji, wykonaj)
+    return odpowiedz_wyniku(request, "Cofnięcie rozliczenia", wynik, stan, odswiez_widok=True)
+
+
 @router.post("/bank/zaliczka-z-wyciagu")
 def zaliczka_z_wyciagu(
     request: Request,

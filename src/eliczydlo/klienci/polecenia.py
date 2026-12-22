@@ -307,6 +307,7 @@ from eliczydlo.uslugi import historia as uslugi_historia
 from eliczydlo.uslugi import import_historii as uslugi_import_historii
 from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import vat_rr as uslugi_vat_rr
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import straty as uslugi_straty
@@ -5602,6 +5603,83 @@ def domknij_rozrachunki_z_wyciagu(
     return uslugi_ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
         cfg, conn, kontekst=kontekst, od=od, do=do
     )
+
+
+def rozrachunki_lista(
+    conn: sqlite3.Connection,
+    *,
+    na_dzien: date | None = None,
+    nip: str | None = None,
+    rodzaj: Literal["naleznosc", "zobowiazanie"] | None = None,
+    konto_syntetyczne: str | None = None,
+    tylko_otwarte: bool = False,
+) -> list[uslugi_ksiegi.Rozrachunek]:
+    """Rozrachunki ksiąg handlowych: `ksiegi rozrachunki lista`, okno i strona.
+    Czysty odczyt."""
+    return uslugi_ksiegi.rozrachunki(
+        conn,
+        na_dzien=na_dzien,
+        nip=nip,
+        rodzaj=rodzaj,
+        konto_syntetyczne=konto_syntetyczne,
+        tylko_otwarte=tylko_otwarte,
+    )
+
+
+def rozliczenia_rozrachunku(
+    conn: sqlite3.Connection, rozrachunek_id: int
+) -> list[uslugi_ksiegi.Rozliczenie]:
+    """Rozliczenia jednego rozrachunku: wskazują id, które podaje `cofnij`.
+    Czysty odczyt."""
+    return uslugi_ksiegi.rozliczenia_rozrachunku(conn, rozrachunek_id)
+
+
+def wiekowanie_rozrachunkow(
+    conn: sqlite3.Connection,
+    *,
+    na_dzien: date,
+    rodzaj: Literal["naleznosc", "zobowiazanie"],
+    konto_syntetyczne: str | None = None,
+) -> uslugi_ksiegi.Wiekowanie:
+    """Wiekowanie otwartych rozrachunków: `ksiegi rozrachunki wiekowanie`, okno i strona.
+    Czysty odczyt."""
+    return uslugi_ksiegi.wiekowanie(
+        conn, na_dzien=na_dzien, rodzaj=rodzaj, konto_syntetyczne=konto_syntetyczne
+    )
+
+
+def rozlicz_rozrachunek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rozrachunek_id: int,
+    zapis_id: int,
+    kwota: str | None = None,
+    wyciag_pozycja_id: int | None = None,
+) -> int:
+    """Ręczne rozliczenie rozrachunku zapisem (`ksiegi rozrachunki rozlicz`, okno i strona).
+    `kwota=None` znaczy „ile się da", jak w usłudze. Zwraca id rozliczenia."""
+    return uslugi_ksiegi.rozlicz_rozrachunek(
+        conn,
+        kontekst=kontekst,
+        rozrachunek_id=rozrachunek_id,
+        zapis_id=zapis_id,
+        kwota=None if kwota is None else parsuj_kwote(kwota),
+        wyciag_pozycja_id=wyciag_pozycja_id,
+    )
+
+
+def cofnij_rozliczenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rozliczenie_id: int,
+) -> None:
+    """Cofnięcie powiązania rozliczenia (`ksiegi rozrachunki cofnij`, okno i strona).
+    Nie rusza zapisów, tylko usuwa wskazane powiązanie."""
+    uslugi_ksiegi.cofnij_rozliczenie(conn, kontekst=kontekst, rozliczenie_id=rozliczenie_id)
 
 
 def ksieguj_ruch_zaliczki_z_wyciagu(

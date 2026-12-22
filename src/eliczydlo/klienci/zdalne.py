@@ -81,6 +81,9 @@ class OpisZapisu:
 
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
+        "rozrachunki_lista",
+        "rozliczenia_rozrachunku",
+        "wiekowanie_rozrachunkow",
         "dzien_dokumentacji_polityki",
         "dzien_obowiazku_importu",
         "podsumuj_zaliczkowa_z_formularza",
@@ -381,6 +384,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dokoncz_ksiegowanie",
     "domknij_miesiac",
     "domknij_rozrachunki_z_wyciagu",
+    "rozlicz_rozrachunek",
+    "cofnij_rozliczenie",
     "ksieguj_ruch_zaliczki_z_wyciagu",
     "dopasuj_wyciag_i_eksportuj",
     "importuj_csv_wyciagu_z_bajtow",

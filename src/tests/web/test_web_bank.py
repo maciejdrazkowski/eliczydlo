@@ -1040,3 +1040,66 @@ def test_rozstrzygniecie_zaplaty_z_rachunku_pln_bierze_kwote_waluty_z_formularza
     assert baza_ksiegowa.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "90.00"
     kol15 = baza_ksiegowa.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0]
     assert Decimal(kol15) == Decimal("3.60")
+
+@pokrywa_mutacje("cofnij_rozliczenie")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_cofnij_rozliczenie_zdejmuje_powiazanie_a_zapisy_zostaja(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Po domknięciu zapłaty 5350,00 zł cofnięcie rozliczenia otwiera rozrachunek z powrotem,
+    a dekrety (wpłaty i różnicy 48,70 zł) zostają w księgach bez zmian."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    faktura_id, rozrachunek_id = _zadekretowany_zakup_eur(ustawienia.cfg, baza_ksiegowa)
+    _wstaw_zaplate_eur(baza_ksiegowa, faktura_id=faktura_id, kwota="-5350.00")
+    odp = klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert odp.status_code == 200, odp.text
+    rozliczenie_id = ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)[0].id
+    dekrety_przed = baza_ksiegowa.execute("SELECT count(*) FROM dekret").fetchone()[0]
+
+    odp = klient.post(
+        "/bank/cofnij-rozliczenie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rozliczenie_id": str(rozliczenie_id)},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert not ksiegi_rozrachunki.rozrachunek(baza_ksiegowa, rozrachunek_id).rozliczony
+    assert ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id) == []
+    assert baza_ksiegowa.execute("SELECT count(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
+@pokrywa_mutacje("rozlicz_rozrachunek")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_rozlicz_rozrachunek_zapisem_wplaty_po_cofnieciu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Po cofnięciu rozliczenia ta sama wpłata zdejmuje rozrachunek ręcznie, bez wyciągu:
+    nowe rozliczenie wskazuje zapis wpłaty, a kwota rozrachunku jest w całości rozliczona."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    faktura_id, rozrachunek_id = _zadekretowany_zakup_eur(ustawienia.cfg, baza_ksiegowa)
+    _wstaw_zaplate_eur(baza_ksiegowa, faktura_id=faktura_id, kwota="-5350.00")
+    klient.post("/bank/domknij-rozrachunki", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    stare = ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)[0]
+    klient.post(
+        "/bank/cofnij-rozliczenie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "rozliczenie_id": str(stare.id)},
+    )
+
+    odp = klient.post(
+        "/bank/rozlicz-rozrachunek",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "rozrachunek_id": str(rozrachunek_id),
+            "zapis_id": str(stare.zapis_id),
+            "kwota": "",
+            "pozycja_id": "",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    nowe = ksiegi_rozrachunki.rozliczenia(baza_ksiegowa, rozrachunek_id)
+    assert [r.zapis_id for r in nowe] == [stare.zapis_id]
+    assert nowe[0].wyciag_pozycja_id is None
+    assert ksiegi_rozrachunki.rozrachunek(baza_ksiegowa, rozrachunek_id).rozliczony
