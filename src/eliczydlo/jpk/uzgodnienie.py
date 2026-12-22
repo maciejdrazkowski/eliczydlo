@@ -85,7 +85,7 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
         faktury_w_rejestrze[r["faktura_sprzedazy_id"]] = (
             podstawa, r["waluta"], _dec(r["netto_pln_kpir"]), bez_kwot,
         )
-    suma_jpk = sum((p for p, _, _ in faktury_w_rejestrze.values()), Decimal("0"))
+    suma_jpk = sum((p for p, _, _, _ in faktury_w_rejestrze.values()), Decimal("0"))
 
     wyjasnienia: list[str] = []
     suma_wyjasniona = Decimal("0")
@@ -121,7 +121,15 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
             )
             continue
         if bez_kwot:
+            # Wiersz bez kwot K wyjaśnia się tylko, gdy KPiR ma kwotę faktury (netto w złotych). Inna kwota
+            # w KPiR to błąd zapisu i zostaje niewyjaśniona, jak przy walucie.
             kpir = kpir_na_fakture[faktura_id]
+            if kpir != pit:
+                wyjasnienia.append(
+                    f"faktura_sprzedazy_id={faktura_id} (SME, bez kwot w JPK): KPiR {kpir} zł nie zgadza się "
+                    f"z kwotą faktury ({pit} zł) — różnica NIEWYJAŚNIONA."
+                )
+                continue
             suma_wyjasniona += kpir
             wyjasnienia.append(
                 f"faktura_sprzedazy_id={faktura_id}: KPiR {kpir} zł, bez kwot w JPK (zwolnienie SME poza "
