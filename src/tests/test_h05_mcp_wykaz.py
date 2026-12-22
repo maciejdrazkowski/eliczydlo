@@ -110,16 +110,16 @@ def test_kpir_dla_spolki_odmawia_zamiast_pustej_listy(tmp_path):
 # --- C261#1: wykaz na dzień zakończenia zawiera wyposażenie --------------------------------
 
 
-def _wyposazenie(conn, lp, nazwa, przyjecie, cena, likwidacja=None, przyczyna=None):
+def _wyposazenie(conn, lp, nazwa, przyjecie, cena, likwidacja=None, przyczyna=None, nabycie=None):
     conn.execute(
         "INSERT INTO wyposazenie (lp, data_nabycia, data_przyjecia, numer_dowodu_zakupu, nazwa, "
         "cena_nabycia, data_likwidacji, przyczyna_likwidacji) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (lp, przyjecie, przyjecie, f"FV/{lp}/2026", nazwa, cena, likwidacja, przyczyna),
+        (lp, nabycie or przyjecie, przyjecie, f"FV/{lp}/2026", nazwa, cena, likwidacja, przyczyna),
     )
 
 
 def test_wykaz_zawiera_wyposazenie_przyjete_i_nieskreslone(conn):
-    _wyposazenie(conn, 1, "Monitor", "2026-03-12", "899.00")
+    _wyposazenie(conn, 1, "Monitor", "2026-03-12", "899.00", nabycie="2026-03-05")
     _wyposazenie(conn, 2, "Biurko", "2026-04-02", "450.00", "2026-06-01", "zepsute")
     _wyposazenie(conn, 3, "Krzesło", "2027-01-06", "300.00")
 
@@ -127,8 +127,12 @@ def test_wykaz_zawiera_wyposazenie_przyjete_i_nieskreslone(conn):
 
     assert [(w.lp, w.nazwa) for w in wykaz] == [(1, "Monitor")]
     monitor = wykaz[0]
-    assert monitor.data_nabycia == date(2026, 3, 12)
+    # Data nabycia (5.03) różni się od przyjęcia (12.03): wykaz podaje nabycie, nie przyjęcie.
+    assert monitor.data_nabycia == date(2026, 3, 5)
     assert monitor.wydatki == Decimal("899.00")
+    # Wyposażenie idzie w koszty w całości, więc zaliczona część i wartość początkowa to cena.
+    assert monitor.zaliczone_do_kosztow == Decimal("899.00")
+    assert monitor.wartosc_poczatkowa == Decimal("899.00")
     assert monitor.suma_odpisow == Decimal("0")
     assert "bez odpisów" in monitor.metoda_amortyzacji
 

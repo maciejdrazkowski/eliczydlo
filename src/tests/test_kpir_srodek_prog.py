@@ -308,8 +308,10 @@ def test_wynik_powyzej_progu_niesie_zero_kosztu_i_wartosc_poczatkowa(conn, cfg):
 
 def test_polecenie_przyjecia_niesie_id_faktury_nie_wpisu(conn, cfg):
     """Polecenie przyjęcia zamyka pozycję skrzynki tylko z `--faktura-id` tej faktury. Id wpisu KPiR to inna liczba
-    (faktura #2, wpis #1), więc napis musi nieść id faktury, a nie wpisu."""
-    _faktura(conn, nr="W0", netto="100.00", vat="23.00")
+    (faktura #2, wpis #3: wpis #1 to remanent z fixtury, wpis #2 to zakup W0), więc napis musi nieść id faktury, a nie
+    wpisu. Bez zaksięgowania W0 wpis i faktura miałyby ten sam numer #2 i asercja nic by nie rozstrzygała."""
+    w0 = _faktura(conn, nr="W0", netto="100.00", vat="23.00")
+    _ksieguj(conn, cfg, w0)
     f = _faktura(conn, nr="W5", netto="12300.00", vat="2829.00")
     wynik = _ksieguj(conn, cfg, f, srodek=True)
     assert wynik.wpis_id != f

@@ -62,9 +62,21 @@ def test_blok_zagniezdzony_nie_zatwierdza_przedwczesnie(conn):
         with transakcja(conn):
             conn.execute("INSERT INTO t VALUES (2)")
         # Wewnętrzny blok się zamknął, ale zewnętrzny jeszcze trwa —
-        # z punktu widzenia innego połączenia nie ma tu jeszcze nic.
+        # Licznik wciąż 1: zatwierdzenie dopiero na wyjściu z bloku zewnętrznego (test nie otwiera drugiego połączenia).
         assert glebokosc(conn) == 1
     assert _ile(conn) == 2
+
+
+def test_udany_blok_wewnetrzny_znika_gdy_zewnetrzny_padnie(conn):
+    """Zapis z udanego bloku wewnętrznego ma wycofać się razem z blokiem zewnętrznym. Mutacja `conn.commit()`
+    zamiast `RELEASE` na wyjściu z bloku wewnętrznego zatwierdziłaby ten zapis od razu, a `rollback` zewnętrznego
+    by go nie cofnął. Ręcznie: jeden wiersz w bloku wewnętrznym, awaria po nim, w tabeli zero wierszy."""
+    with pytest.raises(RuntimeError):
+        with transakcja(conn):
+            with transakcja(conn):
+                conn.execute("INSERT INTO t VALUES (1)")
+            raise RuntimeError("awaria po bloku wewnętrznym")
+    assert _ile(conn) == 0
 
 
 def test_wyjatek_w_bloku_wewnetrznym_wycofuje_tylko_jego_czesc(conn):
