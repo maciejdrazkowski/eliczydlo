@@ -84,6 +84,29 @@ def znormalizuj_rachunek_wlasny(tekst: str) -> str:
     return znaki
 
 
+#: Polski numer rachunku (26 cyfr) z opcjonalnym PL, także ze spacjami.
+_RE_RACHUNEK_PL = re.compile(r"(?<![0-9A-Z])(?:PL)?\s*(\d{2}(?:\s?\d{4}){6})(?!\d)")
+
+#: Kształt obcego IBAN-u: kod kraju, dwie cyfry kontrolne i BBAN. Sufiks po ukośniku odcinamy wcześniej.
+_RE_IBAN_OBCY = re.compile(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}")
+
+
+def rachunek_z_pola_25(tresc: str) -> str | None:
+    """Rachunek własny z pola `:25:` MT940, w tej samej postaci co `znormalizuj_rachunek_wlasny` dla CSV
+    (`PL` + 26 cyfr dla polskiego numeru, obcy IBAN bez spacji i sufiksu). Banki dopisują ukośnik na początku,
+    walutę po ukośniku albo drugą linię z nazwą. Zapis, którego nie da się rozpoznać, wraca jako None,
+    a wołający go odrzuca z numerem linii. Klucz wyciągu liczy się z tej postaci, więc wyciąg zapisany
+    wcześniej surowym `:25:` rozpoznaje się przez to samo wyjście parsera (`model._wyciag_pod_starym_kluczem`)."""
+    pierwsza = (tresc.strip().splitlines() or [""])[0].strip()
+    trafienie = _RE_RACHUNEK_PL.search(pierwsza.upper())
+    if trafienie is not None:
+        return "PL" + "".join(trafienie.group(1).split())
+    kandydat = pierwsza.lstrip("/").split("/")[0].replace(" ", "").upper()
+    if not kandydat.startswith("PL") and _RE_IBAN_OBCY.fullmatch(kandydat):
+        return kandydat
+    return None
+
+
 def waliduj_iban(iban: str) -> None:
     """Sprawdza `iban` jako IBAN: format (2 litery kraju + 2 cyfry
     kontrolne + BBAN alfanumeryczny) i sumę kontrolną ISO 7064 MOD 97-10.

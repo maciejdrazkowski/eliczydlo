@@ -35,7 +35,9 @@ a składki za miesiąc idą do kolumny budżetu (art. 16 ust. 4a), nie do ubezpi
 * `05 43 00`: wspólnik jednoosobowej spółki z o.o. (art. 8 ust. 6 pkt 4 u.s.u.s.). Gdy okres wspólnika nachodzi
   na miesiąc z wybranym tytułem `wspolnik`, składki liczy się od najniższej podstawy pełnego ZUS (60 % prognozy),
   bez preferencji i bez Małego ZUS Plus; chorobowa nie jest opłacana. Zbieg z okresem JDG bez wyboru tytułu to odmowa
-  (`podatki.wspolnik_tytul_nieustalony`).
+  (`podatki.wspolnik_tytul_nieustalony`). Przy podstawie z etatu co najmniej minimalnej
+  składki społeczne wspólnika są dobrowolne (art. 9 ust. 1 u.s.u.s.), więc tytuł `wspolnik` to odmowa
+  (`podatki.wspolnik_dobrowolny_przy_etacie`).
 
 Okres, który zaczyna się w trakcie miesiąca, przy pełnym ZUS i składkach
 preferencyjnych liczy się od najniższej podstawy zmniejszonej proporcjonalnie
@@ -148,6 +150,18 @@ class SkladkiSpoleczne:
     budzet_rentowe: Decimal = Decimal("0.00")
     budzet_chorobowe: Decimal = Decimal("0.00")
     budzet_wypadkowe: Decimal = Decimal("0.00")
+    #: Podstawa E i R po rocznym limicie 30-krotności (art. 19 ust. 3 u.s.u.s.); `None`, gdy limit nie obciął miesiąca.
+    er_po_limicie: Decimal | None = None
+
+    @property
+    def podstawa_er(self) -> Decimal:
+        """Podstawa E i R wpisywana do III.B p4: po limicie, a bez limitu równa `podstawa`."""
+        return self.podstawa if self.er_po_limicie is None else self.er_po_limicie
+
+    @property
+    def przekroczenie_limitu(self) -> bool:
+        """Czy roczny limit 30-krotności obciął E i R w tym miesiącu (III.B p2 raportu, w którym jest ta składka)."""
+        return self.er_po_limicie is not None
 
     @property
     def budzet_suma(self) -> Decimal:
@@ -443,6 +457,33 @@ def wymagaj_zbiegu_art_9_ust_1a(podstawa_etatu: Decimal | None, miesiac: str) ->
             "składek nie liczy. Składki za ten miesiąc rozlicz w e-Płatniku albo "
             "w PUE ZUS.",
             kod="podatki.zakres_skladek_nieobslugiwany",
+        )
+
+
+def wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn: sqlite3.Connection, poczatek: date) -> None:
+    """Odmowa, gdy tytuł wspólnika (05 43 00) miałby objąć składki społeczne właściciela z etatem co najmniej
+    minimalnym za miesiąc `poczatek`.
+
+    Art. 9 ust. 1 u.s.u.s.: pracownik spełniający warunki do obowiązkowego objęcia z innych tytułów podlega
+    ubezpieczeniom tylko z tytułu stosunku pracy, a z innych może być objęty dobrowolnie, na swój wniosek.
+    Art. 9 ust. 1a przywraca obowiązek z innych tytułów dopiero, gdy podstawa z etatu jest niższa od minimalnego
+    wynagrodzenia (art. 18 ust. 4 pkt 5a). Brak podstawy z etatu za miesiąc oznacza brak etatu: wtedy wspólnik
+    podlega obowiązkowo (art. 6 ust. 1 pkt 5), więc odmowy nie ma. Program nie zgaduje etatu: odmowa idzie
+    tylko z zapisanej podstawy."""
+    miesiac = poczatek.strftime("%Y-%m")
+    etat = podatki_ubezpieczenie.podstawa_etatu_miesiaca(
+        conn, ubezpieczony_id=_id_wlasciciela(conn), miesiac=miesiac
+    )
+    if etat is None:
+        return
+    minimum = rejestr_regul.wartosc(rejestr_regul.MINIMALNE_WYNAGRODZENIE, poczatek)
+    if etat >= minimum:
+        raise PodatkiError(
+            f"Podstawa z etatu {etat} zł za miesiąc {miesiac} nie jest niższa niż minimalne wynagrodzenie "
+            f"{minimum} zł (art. 18 ust. 4 pkt 5a). Składki społeczne z tytułu wspólnika są wtedy dobrowolne, "
+            "na wniosek (art. 9 ust. 1 u.s.u.s.), a program ich nie liczy ani nie zgłasza do ZUS. "
+            "Wybierz tytuł składek `jdg`: CLI `podatki wspolnik-okres --tytul-skladek jdg`.",
+            kod=podatki_wspolnik.KOD_WSPOLNIK_DOBROWOLNY,
         )
 
 
@@ -1300,6 +1341,7 @@ def _przytnij_er_do_limitu(
         rentowe=rentowe,
         budzet_emerytalne=min(wynik.budzet_emerytalne, emerytalne),
         budzet_rentowe=min(wynik.budzet_rentowe, rentowe),
+        er_po_limicie=podstawa_er,
     )
 
 
@@ -1382,9 +1424,18 @@ def _skladki_miesiaca_bez_limitu(
     # Wspólnik z wybranym tytułem płaci składki z kodu 05 43 00, a nie z okresów JDG: tytuł
     # rozstrzyga zbieg (art. 9 ust. 3 u.s.u.s.), więc przed kartoteką JDG.
     wspolnik_w_miesiacu = podatki_wspolnik.okres_nachodzacy_na_miesiac(conn, poczatek)
-    if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK:
+    tytul_w_miesiacu = (
+        None
+        if wspolnik_w_miesiacu is None
+        else podatki_wspolnik.tytul_skladek_na_miesiac(conn, wspolnik_w_miesiacu.id, poczatek)
+    )
+    # Po zakończeniu JDG zbieg już nie istnieje, więc tytuł nie rozstrzyga: składki liczą się jak przy tytule
+    # wspólnik, a tytuł `jdg` albo brak tytułu nie daje zera ani odmowy. Przed zakończeniem wybór rozstrzyga jak dotychczas.
+    if wspolnik_w_miesiacu is not None and (
+        po_zakonczeniu(miesiac, data_zakonczenia) or tytul_w_miesiacu == podatki_wspolnik.TYTUL_WSPOLNIK
+    ):
         return _skladki_wspolnika(conn, poczatek, wspolnik_w_miesiacu)
-    if wspolnik_w_miesiacu is not None and wspolnik_w_miesiacu.tytul_skladek is None:
+    if wspolnik_w_miesiacu is not None and tytul_w_miesiacu is None:
         raise PodatkiError(
             f"W miesiącu {miesiac} nakłada się okres JDG i okres wspólnika jednoosobowej spółki z o.o., "
             "a nie wybrano tytułu składek. Składki z działalności albo składki wspólnika płaci się z jednego "
@@ -1706,8 +1757,10 @@ def _skladki_wspolnika(
     Małego ZUS Plus: art. 18a i 18c odnoszą się do osób z art. 8 ust. 6 pkt 1, a wspólnik to pkt 4.
     Chorobowa jest dobrowolna (art. 11 ust. 2 u.s.u.s.): odpowiedź właściciela w okresie decyduje o 2,45%.
     Brak odpowiedzi to odmowa, bo program nie zgaduje. Okres, który nie obejmuje całego miesiąca,
-    daje odmowę z `okres_obejmujacy_miesiac`."""
+    daje odmowę z `okres_obejmujacy_miesiac`. Przy etacie co najmniej minimalnym składki społeczne są
+    dobrowolne, więc odmowa z `wymagaj_wspolnika_bez_etatu_art_9_ust_1`."""
     podatki_wspolnik.okres_obejmujacy_miesiac(conn, poczatek)
+    wymagaj_wspolnika_bez_etatu_art_9_ust_1(conn, poczatek)
     chorobowa = podatki_wspolnik.chorobowa_w_miesiacu(conn, okres, poczatek)
     if chorobowa is None:
         raise PodatkiError(

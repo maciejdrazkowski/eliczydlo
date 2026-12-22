@@ -219,6 +219,22 @@ def test_skoryguj_naleznosc_nieokreslona_przez_cli_czysci_kwote(repo, monkeypatc
     assert [tuple(w) for w in _zapytaj(repo, sql)] == [(None, 1)]
 
 
+def test_umowa_skoryguj_nieokreslona_kasuje_stara_kwote_a_bez_flagi_ja_zostawia(repo, monkeypatch):
+    """Umowa zlecenia z kwotą 200,00. Flaga `--naleznosc-nieokreslona` mówi, że umowa kwoty nie ma, więc stara
+    kwota nie idzie dalej (inaczej usługa odmówiłaby: kwota i „nieokreślona” naraz). Bez flagi kwota zostaje."""
+    assert _dodaj_umowe(
+        repo, monkeypatch, PESEL_ANNA,
+        "--imie", "Anna", "--nazwisko", "Testowa", "--rodzaj", "umowa_zlecenia",
+        "--od", "2026-01-01", "--kod", "041100", "--kup", "procent20",
+        "--pit2", "nie", "--ppk", "nie_uczestniczy", "--naleznosc", "200,00",
+    ) == 0
+    sql = "SELECT naleznosc_umowy, naleznosc_nieokreslona, kup FROM umowa_placowa"
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--kup", "brak") == 0
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [("200.00", 0, "brak")]
+    assert _uruchom(repo, "place", "umowa", "skoryguj", "--id", "1", "--naleznosc-nieokreslona") == 0
+    assert [tuple(w) for w in _zapytaj(repo, sql)] == [(None, 1, "brak")]
+
+
 def test_stopa_dodaj_lista_zakoncz_skoryguj_przez_cli(repo, capsys):
     assert _uruchom(
         repo, "place", "stopa-wypadkowa", "dodaj",
@@ -532,7 +548,9 @@ def test_natura_samochod_i_autorskie_na_pozycji_przez_cli(repo, monkeypatch, cap
     ) == 0
     natura, autorskie = _zapytaj(repo, "SELECT natura, kup_autorski FROM pozycja_listy_plac")[0]
     assert natura == "383.33"
-    assert autorskie not in (None, "0", "0.00")
+    # Ręcznie: składki E + R + C od brutto 6000 = 6000 × (9,76 % + 1,5 % + 2,45 %) = 822,60. Część autorska 1000 niesie
+    # 822,60 × 1000 / 6000 = 137,10 składek, więc KUP twórcy 50 % z (1000 − 137,10) = 431,45. Od całego brutto byłoby 3000,00.
+    assert autorskie == "431.45"
 def test_zlecenie_ponizej_minimalnej_stawki_godzinowej_odmawia_przez_cli(repo, monkeypatch, capsys):
     # 3000 zł / 100 godz. = 30,00 zł < 31,40 zł (minimalna stawka godzinowa 2026, art. 8a ust. 1).
     assert _dodaj_umowe(
@@ -601,7 +619,7 @@ def test_status_osoby_przez_cli_zapisuje_karte(repo, monkeypatch, capsys):
     monkeypatch.setattr("sys.stdin", io.StringIO(PESEL_ANNA + "\n"))
     assert _uruchom(
         repo, "place", "osoba", "status",
-        "--prawo", "renta", "--stopien", "1",
+        "--prawo", "renta", "--stopien", "1", "--od", "2026-01-01",
     ) == 0
     assert "Zapisano status osoby" in capsys.readouterr().out
     assert _zapytaj(repo, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony")[0][:] == ("2", "1")

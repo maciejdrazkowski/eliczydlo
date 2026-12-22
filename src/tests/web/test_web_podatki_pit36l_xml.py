@@ -276,7 +276,8 @@ def _formularz_wysylki(odp) -> dict[str, str]:
     odpowiedzi strony; sam formularz, żeby nie złapać pól innych form."""
     poczatek = odp.text.index('action="/podatki/edeklaracje/wyslij"')
     formularz = odp.text[poczatek : odp.text.index("</form>", poczatek)]
-    return dict(re.findall(r'<input type="hidden" name="(\w+)" value="([^"]*)"', formularz))
+    # Pole tokenu ma `id` (podmiana przez hx-swap-oob), a `name` nie zawsze stoi zaraz po `type`.
+    return dict(re.findall(r'<input type="hidden"(?: id="[^"]*")? name="(\w+)" value="([^"]*)"', formularz))
 
 
 def test_po_wygenerowaniu_jest_przycisk_wysylki_testowej_z_plikiem_i_sha256_bez_kwoty(

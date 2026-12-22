@@ -169,6 +169,9 @@ class ZaplataRRDialog(QDialog):
         self._rachunek.setPlaceholderText("26 cyfr NRB, tylko przy przelewie")
         #: Tytuł zapisuje fakt zapłaty, więc pole zostaje puste. Numer i datę faktury pokazuje podpowiedź obok do przepisania.
         self._tytul = QLineEdit()
+        #: Identyfikator dokumentu zapłaty, gdy tytuł nie niesie numeru faktury: drukuje się na fakturze (pkt 3).
+        self._dokument = QLineEdit()
+        self._dokument.setPlaceholderText("np. numer przelewu z wyciągu, tylko przy przelewie")
         podpowiedz = faktura.tytul_przelewu_podpowiedz
         self._podpowiedz = QLabel(f"Do przepisania z wyciągu: {podpowiedz}" if podpowiedz else "")
         self._forma.currentIndexChanged.connect(self._odswiez_pola_formy)
@@ -183,6 +186,7 @@ class ZaplataRRDialog(QDialog):
         formularz.addRow("Rachunek, na który zapłacono:", self._rachunek)
         formularz.addRow("Podpowiedź tytułu:", self._podpowiedz)
         formularz.addRow("Tytuł przelewu (numer i data faktury RR):", self._tytul)
+        formularz.addRow("Identyfikator dokumentu zapłaty (na fakturze):", self._dokument)
         formularz.addRow("", self._ostrzezenie)
         przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         przyciski.accepted.connect(self.accept)
@@ -200,6 +204,7 @@ class ZaplataRRDialog(QDialog):
         przelew = str(self._forma.currentData()) == "przelew"
         self._rachunek.setEnabled(przelew)
         self._tytul.setEnabled(przelew)
+        self._dokument.setEnabled(przelew)
 
     def parametry(self) -> dict[str, object]:
         """Argumenty `klienci.polecenia.zaplac_fakture_rr` bez kontekstu."""
@@ -210,4 +215,194 @@ class ZaplataRRDialog(QDialog):
             "forma": str(self._forma.currentData()),
             "rachunek": (self._rachunek.text() or None) if przelew else None,
             "tytul_przelewu": (self._tytul.text() or None) if przelew else None,
+            "dokument_zaplaty": (self._dokument.text().strip() or None) if przelew else None,
+        }
+
+
+class KorektaRRDialog(QDialog):
+    """Faktura VAT RR KOREKTA do zaznaczonej faktury pierwotnej: dzień wystawienia korekty, nowa ilość i cena,
+    wybór oczywistej omyłki (wymagany, bo od niego zależy miesiąc w KPiR). Zwrot albo dopłatę różnicy po zapłacie
+    rozlicza osobny dialog. Nowe wartości i różnicę liczy usługa, nie dialog."""
+
+    def __init__(self, faktura: WierszRR, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Faktura VAT RR KOREKTA")
+        self._faktura_id = faktura.id
+        self._numer = QLabel(f"{faktura.numer} (id {faktura.id}), netto przed korektą {faktura.wartosc_netto} zł")
+        self._data_korekty = PoleDatyBezWartosciPoczatkowej()
+        self._ilosc = QLineEdit()
+        self._ilosc.setPlaceholderText("ilość po korekcie, np. 10")
+        self._cena = QLineEdit()
+        self._cena.setPlaceholderText("cena jednostkowa netto po korekcie, np. 100,00")
+        self._omylka = QComboBox()
+        self._omylka.addItem("tak: oczywista omyłka, różnica w miesiącu pierwotnego kosztu", "tak")
+        self._omylka.addItem("nie: różnica w miesiącu otrzymania korekty", "nie")
+        self._omylka.setCurrentIndex(-1)
+        self._przyczyna = QLineEdit()
+        formularz = QFormLayout()
+        formularz.addRow("Faktura pierwotna:", self._numer)
+        formularz.addRow("Dzień wystawienia korekty:", self._data_korekty)
+        formularz.addRow("Nowa ilość:", self._ilosc)
+        formularz.addRow("Nowa cena jednostkowa netto:", self._cena)
+        formularz.addRow("Oczywista omyłka:", self._omylka)
+        formularz.addRow("Przyczyna korekty (drukowana):", self._przyczyna)
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        # Usługa nie przyjmie korekty bez dnia, ilości, ceny i wyboru omyłki, więc OK czeka na te cztery pola.
+        self._ok.setEnabled(False)
+        self._data_korekty.dateChanged.connect(self._odswiez)
+        self._ilosc.textChanged.connect(self._odswiez)
+        self._cena.textChanged.connect(self._odswiez)
+        self._omylka.currentIndexChanged.connect(self._odswiez)
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def _odswiez(self, *_: object) -> None:
+        self._ok.setEnabled(
+            self._data_korekty.wybrano()
+            and bool(self._ilosc.text().strip())
+            and bool(self._cena.text().strip())
+            and self._omylka.currentIndex() >= 0
+        )
+
+    def parametry(self) -> dict[str, object]:
+        """Argumenty `klienci.polecenia.skoryguj_fakture_rr` bez kontekstu."""
+        return {
+            "faktura_rr_id": self._faktura_id,
+            "data_wystawienia_korekty": self._data_korekty.wartosc(),
+            "ilosc": self._ilosc.text(),
+            "cena": self._cena.text(),
+            "oczywista_omylka": None if self._omylka.currentIndex() < 0 else self._omylka.currentData() == "tak",
+            "przyczyna": self._przyczyna.text() or None,
+        }
+
+
+class RozliczenieKorektyRRDialog(QDialog):
+    """Zwrot albo dopłata różnicy zryczałtowanego zwrotu z korekty faktury zapłaconej z odliczeniem. Dzień przepływu,
+    rachunek i tytuł albo dokument to dane, których program nie zgaduje. Liczy i decyduje usługa `rozlicz_korekte`."""
+
+    def __init__(self, korekta: WierszRR, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Rozliczenie korekty VAT RR")
+        self._korekta_id = korekta.id
+        self._numer_korekty = korekta.numer
+        self._data_przeplywu = PoleDatyBezWartosciPoczatkowej()
+        self._data_przeplywu.setToolTip("Dzień, w którym rolnik zwrócił zwrot albo nabywca dopłacił różnicę.")
+        self._rachunek = QLineEdit()
+        self._rachunek.setPlaceholderText("NRB rolnika, na który poszła dopłata (bez tego dopłata nie daje odliczenia)")
+        self._tytul = QLineEdit()
+        self._tytul.setPlaceholderText("tytuł przelewu z numerem i datą korekty")
+        self._dokument = QLineEdit()
+        self._dokument.setPlaceholderText("albo identyfikator dokumentu zwrotu lub dopłaty")
+        self._dokument_ma_numer = QCheckBox(
+            "Dokument zapłaty zawiera numer i datę korekty (art. 116 ust. 6c ustawy o VAT)"
+        )
+        self._dokument_ma_numer.setChecked(False)
+        formularz = QFormLayout()
+        formularz.addRow("Korekta:", QLabel(f"{korekta.numer} z dnia {korekta.data_wystawienia}"))
+        formularz.addRow("Dzień zwrotu albo dopłaty:", self._data_przeplywu)
+        formularz.addRow("Rachunek rolnika (przy dopłacie):", self._rachunek)
+        formularz.addRow("Tytuł przelewu:", self._tytul)
+        formularz.addRow("Dokument zwrotu albo dopłaty:", self._dokument)
+        formularz.addRow(self._dokument_ma_numer)
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        # OK czeka tylko na dzień: zwrot gotówką bez tytułu jest dozwolony, a o odliczeniu dopłaty decyduje usługa.
+        self._ok.setEnabled(False)
+        self._data_przeplywu.dateChanged.connect(lambda _data: self._ok.setEnabled(self._data_przeplywu.wybrano()))
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, object]:
+        """Argumenty `klienci.polecenia.rozlicz_korekte_rr` bez kontekstu."""
+        return {
+            "korekta_id": self._korekta_id,
+            "data_przeplywu": self._data_przeplywu.wartosc(),
+            "rachunek": self._rachunek.text() or None,
+            "tytul_przelewu": self._tytul.text() or None,
+            "dokument_zaplaty": self._dokument.text() or None,
+            "dokument_ma_numer_korekty": self._dokument_ma_numer.isChecked(),
+        }
+
+
+class CofnijZaplateRRDialog(QDialog):
+    """Potwierdzenie cofnięcia zapłaty zaznaczonej faktury VAT RR. Jak przy zapłacie: OK wysyła zlecenie,
+    Anuluj nie zmienia nic. Usunięcie zapłaty i storno zwrotu robi usługa."""
+
+    def __init__(self, faktura: WierszRR, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Cofnięcie zapłaty faktury VAT RR")
+        self._faktura_id = faktura.id
+        opis = QLabel(f"Cofnąć zapłatę faktury {faktura.numer} z dnia {faktura.data_zaplaty}?")
+        ostrzezenie = QLabel(
+            "Zapłata zniknie z faktury i rejestru VAT zakupu, a zwrot wpisany w KPiR zostanie stornowany w miesiącu "
+            "wystawienia. Faktura wraca do stanu sprzed zapłaty, a ponowna zapłata przejdzie od nowa."
+        )
+        ostrzezenie.setWordWrap(True)
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(opis)
+        uklad.addWidget(ostrzezenie)
+        uklad.addWidget(przyciski)
+
+    def parametry(self) -> dict[str, object]:
+        """Argumenty `klienci.polecenia.cofnij_zaplate_rr` bez kontekstu."""
+        return {"faktura_rr_id": self._faktura_id}
+
+
+class ZmienRolnikaRRDialog(QDialog):
+    """Zmiana adresu, rachunku i wskazania KSeF wybranego rolnika. Nazwa i identyfikator zostają.
+    Żadne pole nie ma wartości startowej: program nie zgaduje, czy rolnik wskazał nabywcę w KSeF."""
+
+    def __init__(self, rolnicy, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zmiana rolnika VAT RR")
+        self._rolnik = QComboBox()
+        for rolnik in rolnicy:
+            self._rolnik.addItem(f"{rolnik.id}: {rolnik.nazwa}", rolnik.id)
+        self._rolnik.setCurrentIndex(-1)
+        self._adres = QLineEdit()
+        self._rachunek = QLineEdit()
+        self._rachunek.setPlaceholderText("26 cyfr NRB; pusty usuwa rachunek")
+        self._wskazany = QComboBox()
+        self._wskazany.addItem("tak", True)
+        self._wskazany.addItem("nie", False)
+        self._wskazany.setCurrentIndex(-1)
+        formularz = QFormLayout()
+        formularz.addRow("Rolnik:", self._rolnik)
+        formularz.addRow("Adres zamieszkania:", self._adres)
+        formularz.addRow("Rachunek NRB:", self._rachunek)
+        formularz.addRow("Rolnik wskazał nabywcę w KSeF:", self._wskazany)
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        przyciski.accepted.connect(self.accept)
+        przyciski.rejected.connect(self.reject)
+        self._ok = przyciski.button(QDialogButtonBox.StandardButton.Ok)
+        self._ok.setEnabled(False)
+        self._rolnik.currentIndexChanged.connect(self._odswiez)
+        self._wskazany.currentIndexChanged.connect(self._odswiez)
+        self._adres.textChanged.connect(self._odswiez)
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(formularz)
+        uklad.addWidget(przyciski)
+
+    def _odswiez(self, *_: object) -> None:
+        self._ok.setEnabled(
+            self._rolnik.currentIndex() >= 0 and self._wskazany.currentIndex() >= 0 and bool(self._adres.text().strip())
+        )
+
+    def parametry(self) -> dict[str, object]:
+        """Argumenty `klienci.polecenia.zmien_rolnika_rr` bez kontekstu i konfiguracji."""
+        return {
+            "rolnik_id": int(self._rolnik.currentData()),
+            "adres": self._adres.text(),
+            "rachunek": self._rachunek.text() or None,
+            "wskazany_w_ksef": bool(self._wskazany.currentData()),
         }

@@ -533,6 +533,36 @@ def test_312_limit_art_33_w_roku_odmawia_przekroczenia_i_wpuszcza_granice(tmp_pa
     assert _liczba_zasilkow(conn) == 3
 
 
+def test_312_limit_art_33_liczy_dni_po_osobie_a_nie_po_umowie(tmp_path, conn, kontekst):
+    # Art. 33 ust. 1 i 3: 60 dni w roku kalendarzowym na osobę. Marzec 30 dni na umowie A i lipiec 30 dni na
+    # drugiej umowie tej samej osoby to 60 dni, czyli wolno. Sierpień 1 dzień daje 61: odmowa. Na umowie B
+    # są tylko 31 dni, więc liczenie po umowie przepuściłoby ten zasiłek.
+    cfg = _cfg(tmp_path)
+    umowa_a = _opiekun(cfg, conn, kontekst)
+    osoba = conn.execute("SELECT ubezpieczony_id FROM umowa_placowa WHERE id = ?", (umowa_a,)).fetchone()[0]
+    umowa_b = conn.execute(
+        "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, kod_tytulu, kup, pit2, ppk) "
+        "VALUES (?, 'umowa_o_prace', '2026-07-01', '011000', 'podstawowe', 0, 'nie_uczestniczy')",
+        (osoba,),
+    ).lastrowid
+    kwargs = dict(kod_swiadczenia="312", rodzaj_opieki="dziecko_do_8", inni_czlonkowie_moga_opiekowac=False)
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_a, miesiac_naleznosci="2026-03",
+        okres_od_tekst="2026-03-01", okres_do_tekst="2026-03-30", **kwargs,
+    )
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_b, miesiac_naleznosci="2026-07",
+        okres_od_tekst="2026-07-01", okres_do_tekst="2026-07-30", **kwargs,
+    )
+    assert _liczba_zasilkow(conn) == 2
+    with pytest.raises(NieprawidloweDaneError, match="grupy A"):
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, umowa_id=umowa_b, miesiac_naleznosci="2026-08",
+            okres_od_tekst="2026-08-01", okres_do_tekst="2026-08-01", **kwargs,
+        )
+    assert _liczba_zasilkow(conn) == 2
+
+
 def test_312_limit_art_33_liczy_wszystkie_umowy_tej_osoby(tmp_path, conn, kontekst):
     # Art. 33 ust. 1: 60 dni w roku na ubezpieczonego, nie na umowę. Umowa A Jana do 28.02.2026: 30 dni stycznia i 28 dni
     # lutego to 58 dni grupy A. Umowa B tej samej osoby od 1.03.2026: 3 dni marca dają 58 + 3 = 61 > 60, odmowa.

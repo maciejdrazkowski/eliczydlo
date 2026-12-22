@@ -28,7 +28,7 @@
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-pojazd-") }}
       {{ pole("numer_pojazdu", "Numer rejestracyjny albo VIN", typ="text", podpowiedz="identyfikuje auto w terminarzu VAT-26", prefiks="korekty-pojazd-") }}
       {{ wybor("udzial", "Udział VAT do odliczenia", [("50", "50 % VAT"), ("100", "100 % VAT")], prefiks="korekty-pojazd-") }}
-      {{ pole("szacunek", "Szacunek proporcji (art. 90 ust. 8, tylko bez obrotu roku poprzedniego)", wymagane=False, podpowiedz="np. 0,8 albo 80%", prefiks="korekty-pojazd-") }}
+      {{ pole("szacunek", "Szacunek proporcji (art. 90 ust. 8, tylko gdy program nie zna proporcji: bez obrotu roku poprzedniego albo przy np I obok zwolnionej)", wymagane=False, podpowiedz="np. 0,8 albo 80%", prefiks="korekty-pojazd-") }}
       {{ wybor("rodzaj_wiersza", "Rodzaj wiersza", [("nabycie", "nabycie pojazdu (zmiana wykorzystania daje korektę art. 90b)"), ("wydatek", "wydatek na pojazd, np. paliwo (bez korekty)")], pusta="wybierz", radio_do=0, prefiks="korekty-pojazd-") }}
       {{ zaznaczane("przebieg", "Podstawa 100 % (tylko przy 100 %)", [("1", "ewidencja przebiegu, wyłączne użycie")]) }}
       {{ zaznaczane("przewoz", "Przewóz (tylko przy 100 %)", [("1", "co najmniej 10 osób łącznie z kierowcą")]) }}
@@ -62,9 +62,20 @@
     <div id="wynik-korekty-zrodlo-lista" aria-live="polite"></div>
     {% call formularz("/vat-jpk/korekty/zrodlo", "wynik-korekty-zrodlo", token_zrodlo, "Uzupełnij źródło") %}
       {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer z listy powyżej", prefiks="korekty-zrodlo-") }}
-      {{ wybor("podstawa", "Źródło proporcji", [("art90", "art. 90 ust. 4 (proporcja roku poprzedniego)"), ("szacunek_ust8", "szacunek z art. 90 ust. 8 (podaje podatnik)")], pusta="wybierz", radio_do=0, prefiks="korekty-zrodlo-") }}
+      {{ wybor("podstawa", "Źródło proporcji", zrodla_proporcji, pusta="wybierz", radio_do=0, prefiks="korekty-zrodlo-") }}
     {% endcall %}
     <div id="wynik-korekty-zrodlo" aria-live="polite"></div>
+  </details>
+  <details class="sekcja" id="korekty-dane">
+    <summary>Dane środka do korekty z proporcji (art. 91 ust. 1-3)</summary>
+    <p class="przytlumiony">Korekta roczna z proporcji środka trwałego z częściowym odliczeniem liczy się z roku oddania, rodzaju i (przy wartości do {{ przepisy_korekt.prog_korekty }} zł) miesiąca. Ewidencja środka podaje rok i miesiąc; rodzaju (nieruchomość czy nie) ewidencja nie zna, więc wpisz go tutaj. Rok wpisz tylko, gdy środka nie ma w ewidencji. Zapisane dane poprawisz, dopóki korekta tego środka nie weszła do złożonego JPK, a faktura nie ma zmiany przeznaczenia.</p>
+    {% call formularz("/vat-jpk/korekty/dane-srodka", "wynik-korekty-dane", token_dane, "Zapisz dane środka") %}
+      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-dane-") }}
+      {{ pole("rok_oddania", "Rok oddania do użytkowania (bez ewidencji środka)", wymagane=False, podpowiedz="np. 2024", prefiks="korekty-dane-") }}
+      {{ pole("miesiac_oddania", "Miesiąc oddania (bez ewidencji, tylko do " ~ przepisy_korekt.prog_korekty ~ " zł)", wymagane=False, podpowiedz="np. 3", prefiks="korekty-dane-") }}
+      {{ wybor("nieruchomosc", "Nieruchomość albo prawo wieczystego użytkowania gruntu (powyżej " ~ przepisy_korekt.prog_korekty ~ " zł)", [("tak", "tak, " ~ przepisy_korekt.lata_nieruchomosci ~ " lat"), ("nie", "nie, " ~ przepisy_korekt.lata_srodka ~ " lat")], pusta="wybierz", radio_do=0, wymagane=False, prefiks="korekty-dane-") }}
+    {% endcall %}
+    <div id="wynik-korekty-dane" aria-live="polite"></div>
   </details>
   <details class="sekcja" id="korekty-ulga">
     <summary>Ulga na złe długi sprzedawcy (art. 89a)</summary>

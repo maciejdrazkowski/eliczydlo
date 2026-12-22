@@ -541,9 +541,11 @@ def test_czy_ryczalt_zlecenia_granica_progu_po_naleznosci_umowy():
     prog = Decimal("200.00")
     assert obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), Decimal("200.00"), prog, pracownik_platnika=False)
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.00"), Decimal("200.01"), prog, pracownik_platnika=False)
+    assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.01"), Decimal("200.01"), prog, pracownik_platnika=False)
     assert obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("150"), Decimal("200"), prog, pracownik_platnika=False)
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200"), Decimal("600"), prog, pracownik_platnika=False)
     assert obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("150"), Decimal("150"), prog, pracownik_platnika=False)
+    assert obliczenia.czy_ryczalt_zlecenia("powolanie", Decimal("200"), Decimal("200"), prog, pracownik_platnika=False)
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_prace", Decimal("150"), Decimal("150"), prog, pracownik_platnika=False)
     # Brak kwoty z umowy (odpowiedź „nieokreślona”) nie wybiera ryczałtu: warunku nie da się stwierdzić.
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("150"), None, prog, pracownik_platnika=False)

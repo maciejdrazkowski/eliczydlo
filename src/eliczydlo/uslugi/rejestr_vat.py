@@ -35,10 +35,10 @@ from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote, parsuj_proporcje_
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki.momenty import okres_miesieczny
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from eliczydlo.uslugi import ksiegi_dokumenty
+from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi.wejscie import operacja
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
 
@@ -50,20 +50,36 @@ def _lata_w_rejestrze(conn: sqlite3.Connection, tabela: str) -> list[int]:
     return sorted(int(r[0]) for r in rows if r[0])
 
 
+def _lata_przemieszczen(conn: sqlite3.Connection, warunek: str) -> set[int]:
+    """Lata nieanulowanych przemieszczeń spełniających `warunek` (SQL po `rejestr_vat_przemieszczenie`)."""
+    rows = conn.execute(
+        f"SELECT DISTINCT substr(okres, 1, 4) FROM rejestr_vat_przemieszczenie WHERE {warunek} AND anulowany_powod IS NULL"
+    ).fetchall()
+    return {int(r[0]) for r in rows if r[0]}
+
+
 def _lata_sprzedazy(conn: sqlite3.Connection) -> list[int]:
-    """Lata eksportu sprzedazy: faktury, raporty kasy (RO) i dokumenty WEW, tak jak w JPK."""
-    return sorted(
-        {
-            rok
-            for tabela in ("rejestr_vat_sprzedaz", "rejestr_vat_raport_kasy", "rejestr_vat_wewnetrzny")
-            for rok in _lata_w_rejestrze(conn, tabela)
-        }
-    )
+    """Lata eksportu sprzedazy: faktury, raporty kasy (RO), dokumenty WEW, WNT z przemieszczeń i WDT z przemieszczeń
+    w okresie, w którym JPK je wykazuje (po stawce krajowej to okres późniejszy niż obowiązek)."""
+    lata = {
+        rok
+        for tabela in ("rejestr_vat_sprzedaz", "rejestr_vat_raport_kasy", "rejestr_vat_wewnetrzny")
+        for rok in _lata_w_rejestrze(conn, tabela)
+    }
+    from eliczydlo.rejestr_vat import eksport as rv_eksport
+
+    return sorted(lata | _lata_przemieszczen(conn, "rodzaj = 'wnt'") | rv_eksport.lata_wdt_przemieszczen(conn))
+
+
+def _lata_zakupu(conn: sqlite3.Connection) -> list[int]:
+    """Lata eksportu zakupu: faktury zakupu i WNT z przemieszczeń z prawem do odliczenia, tak jak w JPK."""
+    lata = set(_lata_w_rejestrze(conn, "rejestr_vat_zakup"))
+    return sorted(lata | _lata_przemieszczen(conn, "rodzaj = 'wnt' AND prawo_do_odliczenia IN ('pelne', 'czesciowe')"))
 
 
 def eksportuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
     """Regeneruje `dane/eksport/rejestr-vat-sprzedaz-{rok}.csv` dla każdego roku, w którym jest
-    sprzedaż: faktura, raport kasy albo dokument WEW. Nic nie drukuje — wołający decyduje, jak
+    sprzedaż: faktura, raport kasy, dokument WEW albo WDT/WNT z przemieszczenia. Nic nie drukuje — wołający decyduje, jak
     pokazać listę plików."""
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
@@ -75,15 +91,14 @@ def eksportuj_sprzedaz(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path
 
 
 def eksportuj_zakup(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[Path]:
-    """Regeneruje `dane/eksport/rejestr-vat-zakup-{rok}.csv` dla
-    każdego roku obecnego w `rejestr_vat_zakup`. Nic nie drukuje —
-    wołający decyduje, jak pokazać listę plików."""
+    """Regeneruje `dane/eksport/rejestr-vat-zakup-{rok}.csv` dla każdego roku, w którym jest zakup
+    albo WNT z przemieszczenia z prawem do odliczenia. Nic nie drukuje — wołający decyduje, jak pokazać listę plików."""
     from eliczydlo.rejestr_vat import eksport as rv_eksport
 
     eksport_dir = cfg.sciezka("eksport")
     return [
         rv_eksport.eksportuj_zakup(conn, rok, eksport_dir / f"rejestr-vat-zakup-{rok}.csv")
-        for rok in _lata_w_rejestrze(conn, "rejestr_vat_zakup")
+        for rok in _lata_zakupu(conn)
     ]
 
 
@@ -99,16 +114,20 @@ class WynikDokumentuWewnetrznego:
     kwoty: dict[str, Decimal]
     #: Dlaczego VAT nie powstaje; `None`, gdy powstaje.
     powod_braku_vat: str | None
+    #: Zdanie o korekcie za okres ze złożonym plikiem; `None`, gdy nie ma czego korygować.
+    uwaga: str | None
 
     @property
     def opis(self) -> str:
         """Jedno zdanie o wyniku dla wiersza poleceń, okna i strony (ten sam tekst wszędzie)."""
         if self.powod_braku_vat is not None:
-            return (
+            tekst = (
                 f"Zapisano {self.dowod} (okres {self.okres}): VAT należny nie powstaje. "
                 f"{self.powod_braku_vat}"
             )
-        return f"Zapisano {self.dowod} (okres {self.okres}): VAT należny {self.podatek} zł."
+        else:
+            tekst = f"Zapisano {self.dowod} (okres {self.okres}): VAT należny {self.podatek} zł."
+        return _dopisz_uwage(tekst, self.uwaga)
 
 
 def _wybor(tekst: str | None, pole: str, dozwolone: tuple[str, ...]) -> str | None:
@@ -213,8 +232,9 @@ def zapisz_raport_kasy(
     (to samo co skrzynka), bo zwolnienia z obowiązku kas na ten rok może nie być. Gdy JPK za miesiąc raportu jest
     już złożony, wynik niesie zdanie o korekcie ewidencji (art. 109 ust. 3e ustawy o VAT).
 
-    Raport z zamkniętego miesiąca to odmowa: zapis zmieniłby rozliczony rejestr VAT, a program nie
-    ma wpisu korekty dla RO (`rejestr_vat.raport_kasy_zamkniety`).
+    Raport z zamkniętego miesiąca to odmowa (`rejestr_vat.raport_kasy_zamkniety`), bo zapis zmieniłby rozliczony
+    rejestr VAT. Wyjątek: z tego dnia jest stornowany raport. Wtedy nowy raport zastępuje błędny, a bez niego JPK
+    miesiąca straciłby tę sprzedaż.
 
     Ta sama data, stawka i kwota co wcześniejszy raport to odmowa, chyba że `potwierdz_druga_kase`
     mówi, że to druga kasa z tą samą kwotą (wtedy wpis przechodzi jako kolejny RO).
@@ -235,7 +255,7 @@ def zapisz_raport_kasy(
     with operacja(conn, kontekst):
         with transakcja(conn):
             raport = raport_kasy.przygotuj(data_raportu=dzien, stawka=stawka.strip(), brutto=kwota)
-            if czy_miesiac_zamkniety(cfg, conn, raport.okres):
+            if czy_miesiac_zamkniety(cfg, conn, raport.okres) and not raport_kasy.ma_stornowany_raport(conn, dzien):
                 jpk_zamknietego = jpk_zlozony_za_okres(conn, raport.okres)
                 raise NieprawidloweDaneError(
                     f"Miesiąc {raport.okres} jest zamknięty, więc raport z {dzien.isoformat()} nie wchodzi do "
@@ -279,34 +299,44 @@ _KOREKTA_JPK = (
 
 
 def _zdanie_zamknietego_miesiaca(okres: str, jpk_zlozony: bool) -> str:
-    """Co zrobić ze sprzedażą z raportu kasy za zamknięty miesiąc. Program nie wpisuje jej do zamkniętego rejestru,
-    więc plik JPK z programu jej nie obejmie; korektę ewidencji wysyła się poza programem."""
+    """Co zrobić z raportem kasy za zamknięty miesiąc. Do zamkniętego rejestru wchodzi tylko raport zastępujący
+    stornowany; innej sprzedaży program nie wpisuje, więc plik JPK z programu jej nie obejmie i korektę ewidencji
+    wysyła się poza programem."""
     if jpk_zlozony:
-        return (
+        poza_programem = (
             f"JPK za {okres} jest już przyjęty, więc korektę ewidencji trzeba wysłać w ciągu 14 dni "
             "(art. 109 ust. 3e ustawy o VAT). Plik korekty z programu nie obejmie tej sprzedaży, bo zamknięty miesiąc "
             "nie przyjmuje raportu: dopisz ją w korekcie poza programem."
         )
+    else:
+        poza_programem = (
+            f"JPK za {okres} nie jest złożony. Plik JPK z programu nie obejmie tej sprzedaży, bo zamknięty miesiąc "
+            "nie przyjmuje raportu: dopisz ją do tego JPK poza programem, przed złożeniem."
+        )
     return (
-        f"JPK za {okres} nie jest złożony. Plik JPK z programu nie obejmie tej sprzedaży, bo zamknięty miesiąc "
-        "nie przyjmuje raportu: dopisz ją do tego JPK poza programem, przed złożeniem."
+        f"{poza_programem} Jeśli ten raport zastępuje błędny raport z tego samego dnia, najpierw stornuj błędny "
+        "(`rejestr-vat raport-kasy-storno`): po stornie program przyjmie raport z tego dnia także w zamkniętym miesiącu."
     )
 
 
 def jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
-    """Czy urząd przyjął JPK_V7M za `miesiac` albo JPK_V7K za kwartał, w którym ten miesiąc leży.
-    Złożenie kwartalne bywa zapisane na dowolnym miesiącu kwartału, więc sprawdza się cały zakres."""
+    """Czy urząd przyjął JPK obejmujący `miesiac`. Plik JPK_V7M obejmuje tylko swój miesiąc. Plik JPK_V7K
+    wysłany przez program niesie ewidencję tylko swojego miesiąca, a plik za ostatni miesiąc kwartału niesie też
+    deklarację kwartalną, więc obejmuje cały kwartał. Wpis ręczny (kanał inny) nie mówi, za który miesiąc jest,
+    więc obejmuje cały kwartał."""
     pierwszy, ostatni = podatki_postepowania.okres_kwartalu(miesiac)
     wiersz = conn.execute(
         "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND ("
-        "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = ?) "
-        "OR ((kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K') AND okres BETWEEN ? AND ?)) LIMIT 1",
-        (miesiac, pierwszy, ostatni),
+        "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = :miesiac) "
+        "OR (kanal = 'jpk_v7k' AND okres IN (:miesiac, :ostatni)) "
+        "OR (kanal <> 'jpk_v7k' AND rodzaj = 'JPK_V7K' AND okres BETWEEN :pierwszy AND :ostatni)) LIMIT 1",
+        {"miesiac": miesiac, "ostatni": ostatni, "pierwszy": pierwszy},
     ).fetchone()
     return wiersz is not None
 
 
 def anuluj_dokument_wewnetrzny(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -329,11 +359,9 @@ def anuluj_dokument_wewnetrzny(
             miesiac = conn.execute(
                 "SELECT okres FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy = ?", (numer,)
             ).fetchone()[0]
-            jpk_zlozony = jpk_zlozony_za_okres(conn, miesiac)
-    komunikat = f"Anulowano {numer}. Poprawny dokument wystaw od nowa."
-    if jpk_zlozony:
-        komunikat += f" {_KOREKTA_JPK}"
-    return komunikat
+            _wymagaj_otwartego_miesiaca(cfg, conn, miesiac, "Anulowanie dokumentu WEW", jpk=True, vat_ue=False)
+            uwaga = _uwaga_korekt(conn, miesiac, jpk=True, vat_ue=False)
+    return _dopisz_uwage(f"Anulowano {numer}. Poprawny dokument wystaw od nowa.", uwaga)
 
 
 def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str) -> str:
@@ -355,7 +383,7 @@ def usun_raport_kasy(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: K
                 raise NieprawidloweDaneError(
                     f"Raport {numer} należy do miesiąca {okres}, a ten jest zamknięty. Jego usunięcie "
                     "zmieniłoby rozliczony rejestr VAT, więc nic nie usunięto. Wpisz storno raportu "
-                    "(`rejestr-vat raport-kasy-storno`) z dnia w otwartym miesiącu.",
+                    "(`rejestr-vat raport-kasy-storno`), które wpisze się w miesiącu raportu.",
                     kod="rejestr_vat.raport_kasy_zamkniety",
                 )
             raport_kasy.usun(conn, numer)
@@ -370,13 +398,14 @@ def storno_raportu_kasy(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, data_storna: str
 ) -> str:
     """Storno raportu kasy (RO) po numerze `RO/RRRR/NNNN`: nowy wiersz z kwotami ze znakiem minus w miesiącu
-    `data_storna` (`raport_kasy.storno`). Działa też dla raportu z zamkniętego miesiąca, którego
-    usunąć nie wolno. Data storna musi być RRRR-MM-DD, nie wcześniejsza niż dzień raportu i nie może
-    wypaść w zamkniętym miesiącu. Zwraca komunikat z numerem storna; gdy JPK za miesiąc raportu jest
-    złożony, dopisuje zdanie o korekcie ewidencji, tak jak przy anulowaniu dokumentu WEW.
+    raportu (`raport_kasy.storno`), także gdy ten miesiąc jest zamknięty. To korekta ewidencji za okres
+    błędu (art. 109 ust. 3e ustawy o VAT), więc zamknięcie miesiąca jej nie blokuje. Data storna musi być
+    RRRR-MM-DD i nie wcześniejsza niż dzień raportu; trafia do dziennika. Zwraca komunikat z numerem storna; gdy
+    miesiąc raportu jest zamknięty, komunikat mówi, że poprawny raport za ten dzień można wpisać, a gdy JPK za ten
+    miesiąc jest złożony, dopisuje zdanie o korekcie ewidencji, tak jak przy anulowaniu dokumentu WEW.
 
     Odmowy: `rejestr_vat.raport_kasy` (brak raportu, storno storna, drugie storno), `NieprawidloweDaneError`
-    (brak numeru, data, zamknięty miesiąc storna)."""
+    (brak numeru, data)."""
     numer = dowod.strip()
     if not numer:
         raise NieprawidloweDaneError(
@@ -388,31 +417,28 @@ def storno_raportu_kasy(
         raise NieprawidloweDaneError(
             f"Data storna {data_storna!r} nie ma postaci RRRR-MM-DD.", kod="rejestr_vat.raport_kasy"
         ) from None
-    okres_storna = okres_miesieczny(dzien)
     with operacja(conn, kontekst):
         with transakcja(conn):
             okres_raportu = raport_kasy.okres_raportu(conn, numer)
-            if czy_miesiac_zamkniety(cfg, conn, okres_storna):
-                raise NieprawidloweDaneError(
-                    f"Miesiąc {okres_storna} jest zamknięty, więc storno nie może się w nim wpisać. "
-                    "Wpisz storno z dnia w otwartym miesiącu. Nic nie stornowano.",
-                    kod="rejestr_vat.raport_kasy_zamkniety",
-                )
             _, numer_storna = raport_kasy.storno(conn, numer, dzien)
+            zamkniety = czy_miesiac_zamkniety(cfg, conn, okres_raportu)
             jpk_zlozony = jpk_zlozony_za_okres(conn, okres_raportu)
     komunikat = (
-        f"Storno {numer_storna} raportu {numer} wpisane w okresie {okres_storna}. "
+        f"Storno {numer_storna} raportu {numer} wpisane w okresie {okres_raportu}. "
         f"Raport {numer} zostaje w rejestrze, a storno go równoważy."
     )
-    if jpk_zlozony:
+    if zamkniety:
         komunikat += (
-            f" Za okres {okres_raportu} JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
-            " (art. 109 ust. 3e ustawy o VAT)."
+            f" Miesiąc {okres_raportu} jest zamknięty, ale po tym stornie program przyjmie poprawny raport z tego samego "
+            "dnia (`rejestr-vat raport-kasy`, w oknie i na stronie „Raport kasy (RO)”)."
         )
+    if jpk_zlozony:
+        komunikat += f" {_KOREKTA_JPK}"
     return komunikat
 
 
 def zapisz_dokument_wewnetrzny(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
     kontekst: Kontekst,
@@ -431,8 +457,8 @@ def zapisz_dokument_wewnetrzny(
     jako napisy z formularza (puste pole to brak wyboru, nie domyślna wartość).
     `wartosc` to cena nabycia towaru albo koszt świadczenia, bez VAT, w złotych za
     całą pozycję. `data_zdarzenia` to RRRR-MM-DD i wyznacza okres JPK.
-    `odliczenie` to "tak", "nie" albo "czesciowe" (ta ostatnia wartość trafia do odmowy
-    w `przygotuj`); `ewidencja` to "tak" albo "nie"; `ilosc` to liczba sztuk.
+    `odliczenie` to "tak", "nie" albo "czesciowe" (częściowe daje VAT od całej ceny, jak pełne, art. 7 ust. 2);
+    `ewidencja` to "tak" albo "nie"; `ilosc` to liczba sztuk.
     Walidacja i zapis są w jednej transakcji: odmowa nie zostawia numeru.
 
     Odmowy: `rejestr_vat.dokument_wewnetrzny` (dane), `PodatkiError` (brak progu
@@ -470,7 +496,9 @@ def zapisz_dokument_wewnetrzny(
                 prawo_do_odliczenia=wybor_odliczenia,
                 ewidencja=wybor_ewidencji,
             )
+            _wymagaj_otwartego_miesiaca(cfg, conn, dokument.okres, "Zapis dokumentu WEW", jpk=True, vat_ue=False)
             rejestr_id, dowod = wewnetrzny.zapisz(conn, dokument)
+            uwaga = _uwaga_korekt(conn, dokument.okres, jpk=True, vat_ue=False)
 
     return WynikDokumentuWewnetrznego(
         rejestr_id=rejestr_id,
@@ -479,6 +507,7 @@ def zapisz_dokument_wewnetrzny(
         podatek=dokument.podatek,
         kwoty=dokument.kwoty,
         powod_braku_vat=dokument.powod_braku_vat,
+        uwaga=uwaga,
     )
 
 
@@ -494,13 +523,17 @@ class WynikPrzemieszczenia:
     podatek: Decimal
     kwoty: dict[str, Decimal]
     powod_braku_vat: str | None
+    #: Zdanie o korekcie za okres ze złożonym plikiem; `None`, gdy nie ma czego korygować.
+    uwaga: str | None
 
     @property
     def opis(self) -> str:
         if self.powod_braku_vat is not None:
-            return f"Zapisano {self.dowod} (okres {self.okres}): {self.powod_braku_vat}"
-        pola = ", ".join(f"{k.upper()} {v}" for k, v in self.kwoty.items())
-        return f"Zapisano {self.dowod} (okres {self.okres}, {self.podstawa}): {pola}."
+            tekst = f"Zapisano {self.dowod} (okres {self.okres}): {self.powod_braku_vat}"
+        else:
+            pola = ", ".join(f"{k.upper()} {v}" for k, v in self.kwoty.items())
+            tekst = f"Zapisano {self.dowod} (okres {self.okres}, {self.podstawa}): {pola}."
+        return _dopisz_uwage(tekst, self.uwaga)
 
 
 _PRAWO_WNT: dict[str, str] = {"tak": "pelne", "nie": "brak", "czesciowe": "czesciowe"}
@@ -587,9 +620,21 @@ def zapisz_przemieszczenie(
                 opis=opis.strip() or None,
                 ilosc=ilosc.strip() or None,
             )
-            if dokument.rodzaj in ("wdt", "wnt"):
+            wdt_lub_wnt = dokument.rodzaj in ("wdt", "wnt")
+            if wdt_lub_wnt:
                 _wymagaj_czynnego_vat(cfg, conn, dzien, f"Przemieszczenie {dokument.rodzaj.upper()}")
+            _wymagaj_otwartego_miesiaca(
+                cfg,
+                conn,
+                dokument.okres,
+                f"Zapis przemieszczenia {dokument.rodzaj.upper()}",
+                jpk=dokument.rodzaj != "wylaczenie",
+                vat_ue=wdt_lub_wnt,
+            )
             rejestr_id, dowod = rv_przemieszczenia.zapisz(conn, dokument)
+            uwaga = _uwaga_korekt(
+                conn, dokument.okres, jpk=dokument.rodzaj != "wylaczenie", vat_ue=wdt_lub_wnt
+            )
     return WynikPrzemieszczenia(
         rejestr_id=rejestr_id,
         dowod=dowod,
@@ -599,6 +644,7 @@ def zapisz_przemieszczenie(
         podatek=dokument.podatek,
         kwoty=dokument.kwoty,
         powod_braku_vat=dokument.powod_braku_vat,
+        uwaga=uwaga,
     )
 
 
@@ -683,7 +729,7 @@ def ustanie_call_off(
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_czynnego_vat(cfg, conn, dzien, "WDT z art. 13 ust. 3 (ustanie warunków call-off)")
-            return rv_przemieszczenia.ustanie_warunkow(
+            id_przem, numer = rv_przemieszczenia.ustanie_warunkow(
                 conn,
                 call_off_id=call_off_id,
                 data=dzien,
@@ -691,6 +737,8 @@ def ustanie_call_off(
                 wartosc=kwota,
                 nr_vat_wlasny=nr_vat_wlasny,
             )
+            _wymagaj_otwartego_wdt(cfg, conn, id_przem, f"WDT {numer} z ustania warunków call-off")
+            return id_przem, numer
 
 
 def rozlicz_call_off(
@@ -710,37 +758,125 @@ def rozlicz_call_off(
         with transakcja(conn):
             konwersja = rv_przemieszczenia.wiersz_call_off(conn, call_off_id).konwersja
             _wymagaj_czynnego_vat(cfg, conn, konwersja, "WDT z art. 13 ust. 3 (rozliczenie call-off)")
-            return rv_przemieszczenia.rozlicz(
+            id_przem, numer = rv_przemieszczenia.rozlicz(
                 conn, call_off_id=call_off_id, na_dzien=dzien, nr_vat_wlasny=nr_vat_wlasny
             )
+            _wymagaj_otwartego_wdt(cfg, conn, id_przem, f"WDT {numer} z rozliczenia call-off")
+            return id_przem, numer
 
 
-def _komunikat_anulowania(tekst: str, jpk_zlozony: bool) -> str:
-    if not jpk_zlozony:
-        return tekst
-    return tekst + (
-        " Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
-        " (art. 109 ust. 3e ustawy o VAT)."
+_KOREKTA_VAT_UE = (
+    "Za ten okres VAT-UE jest już złożony, więc korektę informacji podsumowującej trzeba wysłać niezwłocznie"
+    " (art. 101 ustawy o VAT). Program jej nie wysyła: złóż korektę VAT-UE poza programem."
+)
+
+
+def _uwaga_korekt(conn: sqlite3.Connection, okres: str, *, jpk: bool, vat_ue: bool) -> str | None:
+    """Zdania o korektach za `okres`, każde tylko wtedy, gdy dany plik jest złożony. `jpk` i `vat_ue` mówią,
+    czy zmieniony wpis wchodzi do tego pliku: JPK (ewidencja, art. 109 ust. 3e) albo VAT-UE (informacja, art. 101)."""
+    zdania: list[str] = []
+    if jpk and jpk_zlozony_za_okres(conn, okres):
+        zdania.append(_KOREKTA_JPK)
+    if vat_ue and uslugi_vat_ue.zlozona(conn, okres):
+        zdania.append(_KOREKTA_VAT_UE)
+    return " ".join(zdania) or None
+
+
+def _dopisz_uwage(tekst: str, uwaga: str | None) -> str:
+    return tekst if uwaga is None else f"{tekst} {uwaga}"
+
+
+def _wymagaj_otwartego_miesiaca(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, sprawa: str, *, jpk: bool, vat_ue: bool
+) -> None:
+    """Zapis albo anulowanie wpisu WEW lub przemieszczenia w zamkniętym miesiącu zmieniłoby rozliczony rejestr VAT,
+    więc program odmawia tak jak przy raporcie kasy i podaje drogę wyjścia. `sprawa` to opis po polsku. Odmowa
+    rzuca wyjątek w transakcji wywołała, więc wcześniejszy zapis tego samego wywołania się cofa."""
+    if not czy_miesiac_zamkniety(cfg, conn, okres):
+        return
+    droga: list[str] = []
+    if jpk:
+        if jpk_zlozony_za_okres(conn, okres):
+            droga.append(
+                f"JPK za {okres} jest już przyjęty, więc korektę ewidencji trzeba wysłać w ciągu 14 dni "
+                "(art. 109 ust. 3e ustawy o VAT). Plik korekty z programu nie obejmie tej sprawy, bo zamknięty miesiąc "
+                "nie przyjmuje zapisu: wpisz ją w korekcie poza programem."
+            )
+        else:
+            droga.append(
+                f"JPK za {okres} nie jest złożony. Plik JPK z programu nie obejmie tej sprawy, bo zamknięty miesiąc "
+                "nie przyjmuje zapisu: dopisz ją do tego JPK poza programem, przed złożeniem."
+            )
+    if vat_ue and uslugi_vat_ue.zlozona(conn, okres):
+        droga.append(
+            "Za ten okres VAT-UE jest złożony: korektę informacji podsumowującej wyślij niezwłocznie poza programem "
+            "(art. 101 ustawy o VAT)."
+        )
+    raise NieprawidloweDaneError(
+        f"{sprawa} wpisuje się w miesiąc {okres}, a ten jest zamknięty. Nic nie zmieniono: zmiana zmieniłaby "
+        "rozliczony rejestr VAT.\nCO ZROBIĆ: "
+        + (" ".join(droga) if droga else "wpisz tę sprawę w korekcie ewidencji poza programem."),
+        kod="rejestr_vat.zamkniety_miesiac",
     )
 
 
-def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, powod: str) -> str:
+def _wymagaj_otwartego_wdt(cfg: Konfiguracja, conn: sqlite3.Connection, przemieszczenie_id: int, sprawa: str) -> None:
+    """WDT z ustania albo rozliczenia powstaje w miesiącu swojego obowiązku, więc odmowa idzie według tego miesiąca."""
+    okres = conn.execute(
+        "SELECT okres FROM rejestr_vat_przemieszczenie WHERE id = ?", (przemieszczenie_id,)
+    ).fetchone()[0]
+    _wymagaj_otwartego_miesiaca(cfg, conn, okres, sprawa, jpk=True, vat_ue=True)
+
+
+def anuluj_przemieszczenie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, powod: str
+) -> str:
     """Anuluje przemieszczenie WDT, WNT albo wyłączenie po numerze `WEW/RRRR/NNNN`. Wysyłka call-off, z której
-    powstało WDT z art. 13 ust. 3, wraca do otwartych. Gdy za miesiąc JPK jest już złożony, komunikat mówi o korekcie.
+    powstało WDT z art. 13 ust. 3, wraca do otwartych. Gdy za miesiąc złożono JPK albo VAT-UE, komunikat mówi o korekcie tego pliku; wyłączenie nie wchodzi do żadnego z nich.
     Ta sama funkcja co `rejestr-vat przemieszczenie-anuluj`. Zwraca zdanie o anulowaniu z numerem
     `WEW/RRRR/NNNN` (CLI, okno i strona pokazują je wprost)."""
     with operacja(conn, kontekst):
         with transakcja(conn):
             numer = rv_przemieszczenia.anuluj_przemieszczenie(conn, dowod=dowod, powod=powod)
-            okres = conn.execute(
-                "SELECT okres FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
-            ).fetchone()[0]
-            jpk_zlozony = jpk_zlozony_za_okres(conn, okres)
-    return _komunikat_anulowania(f"Anulowano przemieszczenie {numer}.", jpk_zlozony)
+            okres, rodzaj = conn.execute(
+                "SELECT okres, rodzaj FROM rejestr_vat_przemieszczenie WHERE dowod_sprzedazy = ?", (numer,)
+            ).fetchone()
+            wdt_lub_wnt = rodzaj in ("wdt", "wnt")
+            _wymagaj_otwartego_miesiaca(
+                cfg, conn, okres, "Anulowanie przemieszczenia", jpk=rodzaj != "wylaczenie", vat_ue=wdt_lub_wnt
+            )
+            uwaga = _uwaga_korekt(conn, okres, jpk=rodzaj != "wylaczenie", vat_ue=wdt_lub_wnt)
+    return _dopisz_uwage(f"Anulowano przemieszczenie {numer}.", uwaga)
+
+
+def zapisz_dowod_przemieszczenia(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, data_otrzymania: str, dokument: str
+) -> str:
+    """Dowód wywozu WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT): dzień otrzymania i opis. Ta sama funkcja co
+    `rejestr-vat przemieszczenie-dowod`, okno i strona. Odmowa nic nie zapisuje."""
+    dzien = _data_przemieszczenia(data_otrzymania, "Data otrzymania dowodu")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.zapisz_dowod(conn, numer=numer, data_otrzymania=dzien, dokument=dokument)
+    return (
+        f"Zapisano dowód wywozu przemieszczenia {numer.strip()} z dnia {dzien.isoformat()}. Przed terminem "
+        "deklaracji daje 0 %; po terminie program wykazuje go korektą (art. 42 ust. 12a ustawy o VAT)."
+    )
+
+
+def zapisz_stawke_przemieszczenia(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, stawka_vat: str
+) -> str:
+    """Stawka krajowa dla WDT z przemieszczenia, gdy dowodu brak (art. 42 ust. 12 ustawy o VAT). Ta sama funkcja co
+    `rejestr-vat przemieszczenie-stawka`, okno i strona."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.zapisz_stawke(conn, numer=numer, stawka_vat=stawka_vat)
+    return f"Zapisano stawkę krajową {stawka_vat} % dla przemieszczenia {numer.strip()}."
 
 
 def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str) -> str:
-    """Anuluje wysyłkę call-off bez żywych przejęć, powrotów i WDT. Korekta dotyczy miesiąca wysyłki (VAT-UE, grupa 4).
+    """Anuluje wysyłkę call-off bez żywych przejęć, powrotów i WDT. Korekta dotyczy miesiąca wysyłki (VAT-UE, grupa 4), nie JPK.
     Ta sama funkcja co `rejestr-vat call-off anuluj`."""
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -748,8 +884,8 @@ def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id
             miesiac = conn.execute(
                 "SELECT substr(data_wysylki, 1, 7) FROM rejestr_vat_call_off WHERE id = ?", (call_off_id,)
             ).fetchone()[0]
-            jpk_zlozony = jpk_zlozony_za_okres(conn, miesiac)
-    return _komunikat_anulowania(f"Anulowano wysyłkę call-off {call_off_id}.", jpk_zlozony)
+            uwaga = _uwaga_korekt(conn, miesiac, jpk=False, vat_ue=True)
+    return _dopisz_uwage(f"Anulowano wysyłkę call-off {call_off_id}.", uwaga)
 
 
 def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, zdarzenie_id: int, powod: str) -> str:
@@ -761,8 +897,8 @@ def anuluj_zdarzenie_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, z
             rodzaj, data = conn.execute(
                 "SELECT rodzaj, data FROM rejestr_vat_call_off_zdarzenie WHERE id = ?", (zdarzenie_id,)
             ).fetchone()
-            jpk_zlozony = rodzaj == "powrot" and jpk_zlozony_za_okres(conn, data[:7])
-    return _komunikat_anulowania(f"Anulowano zdarzenie {zdarzenie_id} ({rodzaj}) wysyłki call-off.", jpk_zlozony)
+            uwaga = _uwaga_korekt(conn, data[:7], jpk=False, vat_ue=True) if rodzaj == "powrot" else None
+    return _dopisz_uwage(f"Anulowano zdarzenie {zdarzenie_id} ({rodzaj}) wysyłki call-off.", uwaga)
 
 
 def zamknij_wylaczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str, na_dzien: str) -> str:
@@ -784,7 +920,10 @@ def ustanie_wylaczenia(
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_czynnego_vat(cfg, conn, dzien, "WDT z ustania wyłączenia")
-            _, numer = rv_przemieszczenia.ustanie_wylaczenia(conn, dowod=dowod, data=dzien, nr_vat_ue=nr_vat_ue)
+            id_przem, numer = rv_przemieszczenia.ustanie_wylaczenia(
+                conn, dowod=dowod, data=dzien, nr_vat_ue=nr_vat_ue
+            )
+            _wymagaj_otwartego_wdt(cfg, conn, id_przem, f"WDT {numer} z ustania wyłączenia")
     return f"Ustanie wyłączenia {dowod.strip()}: WDT {numer} z dnia {dzien.isoformat()}, okres {dzien.strftime('%Y-%m')}."
 
 

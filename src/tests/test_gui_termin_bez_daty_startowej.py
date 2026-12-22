@@ -210,6 +210,40 @@ def test_dialog_dekretacji_zakupu_nie_zgaduje_odliczenia_ani_srodka(qapp):
     assert _ok(dialog)
 
 
+def test_dialog_dekretacji_zakupu_zaliczkowy_bez_konta_kosztu(qapp):
+    """ZAL nie ma konta kosztu: z samym kontem zaliczek przycisk jest czynny, puste konto kosztu wychodzi jako
+    `None`, a zaliczki do rozliczenia jako krotka id. Dane fikcyjne: konto zaliczek 221, zaliczki 7 i 9 („7, 9”).
+    Przed poprawką przycisk wymagał konta kosztu."""
+    wiersz = WierszFakturyZakupu(
+        id=1,
+        nr_ksef="KSEF-1",
+        numer_faktury="FZ 7/2027",
+        sprzedawca_nip="1111111111",
+        sprzedawca_nazwa="Dostawca sp. j.",
+        data_wystawienia=_START.isoformat(),
+        data_trwalego_zapisu=_START.isoformat(),
+        netto=Decimal("1000.00"),
+        vat=Decimal("230.00"),
+        brutto=Decimal("1230.00"),
+        status_walidacji_xsd="ok",
+        status_ksiegowania="niezaksiegowana",
+        status_opis="do zaksięgowania",
+        sciezka_xml="zakup.xml",
+        mozna_zaksiegowac=True,
+    )
+    dialog = ZadekretujFaktureZakupuDialog(wiersz)
+    dialog._pole_konto_zaliczek.setText("221")
+    dialog._combo_odliczenie.setCurrentIndex(1)
+    dialog._combo_srodek_trwaly.setCurrentIndex(2)
+    dialog._data_termin.setDate(QDate(ROK, 3, 24))
+
+    assert _ok(dialog)
+    assert dialog.konto_kosztu() is None
+    assert dialog.konto_zaliczek() == "221"
+    dialog._pole_zaliczki.setText("7, 9")
+    assert dialog.zaliczki() == (7, 9)
+
+
 def test_dialog_dokonczenia_dekretacji_startuje_bez_terminu(qapp):
     """Dialog: „Dokończ księgowanie" w
     torze ksiąg pyta o termin, zamiast go podstawić."""

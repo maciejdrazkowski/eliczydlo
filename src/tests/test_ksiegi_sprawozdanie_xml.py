@@ -18,6 +18,7 @@ from eliczydlo.bledy import KonfiguracjaError, KsiegiError, NieprawidloweDaneErr
 from eliczydlo.core import db
 from eliczydlo.core.config import wczytaj
 from eliczydlo.ksiegi import osoba
+from eliczydlo.ksiegi.sprawozdanie import DaneProgow
 from eliczydlo.ksiegi.sprawozdanie_xml import NS_MALA
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -233,6 +234,78 @@ def test_mikro_xml_przechodzi_schemat_i_aktywa_rowne_pasywom(tmp_path: Path) -> 
     assert _kwota(dokument, "Aktywa") == "642.00"
     assert _kwota(dokument, "Aktywa", "KwotaB") == "4172.00"
     assert _kwota(dokument, "Pasywa", "KwotaB") == "4172.00"
+    conn.close()
+
+
+def _wstrzyknij_rozmiary(monkeypatch: pytest.MonkeyPatch, dane_biezacy: DaneProgow, dane_poprzedni: DaneProgow) -> None:
+    """Wielkości jednostki (aktywa, przychody, etaty) dla roku 2027 i 2026 jako dane fikcyjne.
+
+    Sumy 2,5 mln zł wymagałyby dziesiątek dekretów, a te testy sprawdzają odmowę i wybór załącznika,
+    nie księgowanie. Reszta ścieżki (sprawozdanie, schemat, zapis pliku) pozostaje prawdziwa."""
+    rozmiary = {False: dane_biezacy, True: dane_poprzedni}
+
+    def dane_roku(conn, okres, sprawozdanie, *, poprzedni):
+        return rozmiary[poprzedni], "oswiadczenie"
+
+    monkeypatch.setattr(uslugi_ksiegi, "_dane_roku", dane_roku)
+
+
+#: Rozmiary z uwagi E089 (sumy 1,5 i 2,5 mln zł, przychody 3 i 5 mln zł, 8 etatów). Ręcznie względem
+#: progów mikro 2 mln / 4 mln / 10 i małej 33 mln / 66 mln / 50: rok 2027 przekracza dwa progi mikro (aktywa,
+#: przychody), a rok 2026 żadnego, więc mikro jest niepewne; mała nie przekracza żadnego progu w żadnym roku.
+_E089_BIEZACY = DaneProgow(Decimal("2500000"), Decimal("5000000"), Decimal("8"))
+_E089_POPRZEDNI = DaneProgow(Decimal("1500000"), Decimal("3000000"), Decimal("8"))
+
+
+def test_e089_mikro_niepewne_mala_pewna_zal5_daje_xml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    _wstrzyknij_rozmiary(monkeypatch, _E089_BIEZACY, _E089_POPRZEDNI)
+
+    wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+
+    assert wynik.rodzaj == "mala"
+    assert wynik.sciezka.name == "e-sprawozdanie-SFJMAZ-2027.xml"
+    assert wynik.sciezka.exists()
+    conn.close()
+
+
+def test_e089_mikro_niepewne_mala_pewna_zal4_odmawia_bez_pliku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "4")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    _wstrzyknij_rozmiary(monkeypatch, _E089_BIEZACY, _E089_POPRZEDNI)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+
+    assert blad.value.kod == "ksiegi.xml_status_nieustalony"
+    assert "mała jest pewna, mikro nie" in str(blad.value)
+    assert not list(cfg.sciezka("eksport").glob("e-sprawozdanie-*"))
+    conn.close()
+
+
+def test_mala_niepewna_zal5_nadal_odmawia_bez_pliku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Rok 2027: aktywa 40 mln zł (ponad 33 mln) i przychody 70 mln zł (ponad 66 mln), czyli dwa progi małej.
+    Rok 2026: 1 mln, 1 mln, 8 etatów, bez przekroczeń. Status małej jest niepewny, więc zał. 5 odmawia."""
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    _wstrzyknij_rozmiary(
+        monkeypatch,
+        DaneProgow(Decimal("40000000"), Decimal("70000000"), Decimal("10")),
+        DaneProgow(Decimal("1000000"), Decimal("1000000"), Decimal("8")),
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+
+    assert blad.value.kod == "ksiegi.xml_status_nieustalony"
+    assert not list(cfg.sciezka("eksport").glob("e-sprawozdanie-*"))
     conn.close()
 
 

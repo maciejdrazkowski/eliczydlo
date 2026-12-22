@@ -70,7 +70,8 @@ def test_bez_progu_zaliczka_liczy_sie_jak_dotad() -> None:
 
 
 def test_okno_progu_zaczyna_sie_od_wejscia_w_zycie_ustawy_z_2017() -> None:
-    # Art. 25 ust. 18 wszedł w życie 1.01.2018 (ustawa z 27.10.2017, Dz.U. 2017 poz. 2175).
+    # Art. 25 ust. 18 wszedł w życie 1.01.2018 (ustawa z 27.10.2017, Dz.U. 2017 poz. 2175, art. 15),
+    # więc przed tą datą progu nie ma.
     assert cit._prog_nie_wplacania(date(2017, 12, 31)) is None
     assert cit._prog_nie_wplacania(date(2018, 1, 1)) == Decimal("1000")
     # Zaliczka za styczeń 2026 r. (liczona na 31.01.2026) ma próg: okno nie zaczyna się od daty tekstu jednolitego.

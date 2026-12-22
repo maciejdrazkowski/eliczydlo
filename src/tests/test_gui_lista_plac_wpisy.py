@@ -15,7 +15,10 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QDialog, QMessageBox
 
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.screens import lista_plac as ekran_lista
+from eliczydlo.gui.watek_bazy import WatekBazy
+from tests.conftest import NIP_TESTOWY
 
 
 def _ostrzezenia(monkeypatch) -> list:
@@ -107,11 +110,25 @@ def test_dialog_ekwiwalentu_pusta_suma_nie_zamyka_sie(qtbot, monkeypatch):
     assert dialog.result() == 0
 
 
-def test_przycisk_nieobecnosci_wysyla_liste_i_chorobe_zgodnie_z_podpisem_polecenia(qtbot, monkeypatch):
+def test_przycisk_nieobecnosci_wysyla_liste_i_chorobe_zgodnie_z_podpisem_polecenia(qtbot, monkeypatch, tmp_path, pomost_zadan):
     """Okno dokłada do wpisu 331 `lista_id` i rodzaj choroby. Zaakceptowany dialog wysyła kwargi, które muszą
     pasować do podpisu `polecenia.dodaj_nieobecnosc_listy_plac`: zmiana podpisu albo brakujące pole daje błąd
     tutaj, a nie TypeError przy wpisywaniu wynagrodzenia chorobowego. `opis` to opis zlecenia dla powłoki, nie pole usługi."""
-    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), object())
+    # Ekran podłącza sygnały `wynik_gotowy` i `router_bledow` z wątku w konstruktorze, więc wątek to prawdziwy
+    # `WatekBazy` (jak w test_gui_lista_plac.py), a nie atrapa. Wysyłkę zastępuje lambda poniżej, więc baza nie jest czytana.
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "firma": {"nazwa": "Testowa Spółka", "nip": NIP_TESTOWY, "forma_prawna": "sp_zoo"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+        },
+    )
+    watek = WatekBazy(cfg, tmp_path / "test.db")
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    ekran = ekran_lista.EkranListaPlac(cfg, watek)
     qtbot.addWidget(ekran)
     lista = SimpleNamespace(id=7, numer="11/2026", status=ekran_lista.STATUS_ROBOCZY)
     ekran._zaznaczona_lista = lambda: lista
@@ -137,14 +154,18 @@ def test_przycisk_nieobecnosci_wysyla_liste_i_chorobe_zgodnie_z_podpisem_polecen
         lambda watek, nazwa, polecenie, **kwargi: wyslane.append((nazwa, polecenie, kwargi)),
     )
 
-    ekran._dodaj_nieobecnosc()
+    try:
+        ekran._dodaj_nieobecnosc()
 
-    assert len(wyslane) == 1
-    nazwa, polecenie, kwargi = wyslane[0]
-    assert nazwa == "lista_plac_dodaj_nieobecnosc"
-    assert polecenie is ekran_lista.polecenia.dodaj_nieobecnosc_listy_plac
-    assert kwargi["lista_id"] == 7
-    assert kwargi["rodzaj"] == ekran_lista.polecenia.RODZAJ_NIEOBECNOSCI_CHOROBA
-    assert kwargi["umowa_id"] == 3
-    polecenie_kwargi = {k: v for k, v in kwargi.items() if k != "opis"}
-    inspect.signature(polecenie).bind_partial(**polecenie_kwargi)
+        assert len(wyslane) == 1
+        nazwa, polecenie, kwargi = wyslane[0]
+        assert nazwa == "lista_plac_dodaj_nieobecnosc"
+        assert polecenie is ekran_lista.polecenia.dodaj_nieobecnosc_listy_plac
+        assert kwargi["lista_id"] == 7
+        assert kwargi["rodzaj"] == ekran_lista.polecenia.RODZAJ_NIEOBECNOSCI_CHOROBA
+        assert kwargi["umowa_id"] == 3
+        polecenie_kwargi = {k: v for k, v in kwargi.items() if k != "opis"}
+        inspect.signature(polecenie).bind_partial(**polecenie_kwargi)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()

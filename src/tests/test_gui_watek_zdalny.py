@@ -15,6 +15,7 @@ pytestmark = pytest.mark.gui
 
 import functools
 import sqlite3
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -29,8 +30,15 @@ from eliczydlo.gui import watek_zdalny as modul_watku_zdalnego
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.stan_kopii import StanKopii
 from eliczydlo.gui.watek_zdalny import WatekZdalny, _rozpakuj, potwierdzone, utworz_watek
+from eliczydlo.klienci import polecenia as klienci_polecenia
 from eliczydlo.klienci import zdalne
-from eliczydlo.klienci.wykonawca_zdalny import KOD_KOPIA_NIEAKTUALNA, znacznik_swiezosci
+from eliczydlo.klienci.wykonawca_zdalny import (
+    KOD_COMMAND_ID_ZREALIZOWANY,
+    KOD_KOPIA_NIEAKTUALNA,
+    KOD_PODMIOT,
+    znacznik_swiezosci,
+)
+from eliczydlo.klienci.zdalne_kodek import OdmowaZdalnaError
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from tests.udawane_lacze_zdalne import UdawaneLacze, config_laptopa
 from tests.conftest import kontekst_testowy
@@ -609,4 +617,98 @@ def test_wiek_kopii_z_pliku_jest_w_strefie_utc(stanowisko: Stanowisko):
     pobrano = watek.aktualny_stan_kopii.pobrano
     assert pobrano is not None and pobrano.utcoffset() is not None
     assert pobrano.utcoffset().total_seconds() == 0  # type: ignore[union-attr]
+
+
+# --- udawane łącze bez wątku: wyjątki, stan, podmiot, powtórzony command_id ---
+
+_NAZWA_ZAPISU = "zapisz_zmiane_danych_podmiotu"
+_OGOLNA_ODMOWA = "operacja nie powiodła się na serwerze, szczegóły w dzienniku serwera"
+
+
+@pytest.fixture
+def lacze_bez_watku(dwa_podmioty_jdg_i_spolka, tmp_path):
+    """Łącze udawanego serwera (jedna baza JDG) bez wątku okna: test woła `wykonaj`, `stan` i `pobierz_kopie` wprost."""
+    wynik = dwa_podmioty_jdg_i_spolka.jdg
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    return UdawaneLacze(cfg, wynik.sciezka_bazy, config_laptopa(cfg, tmp_path / "laptop-kopie"))
+
+
+def _wersja_kopii(lacze: UdawaneLacze) -> str:
+    conn = db.polacz(lacze.sciezka_bazy)
+    try:
+        return znacznik_swiezosci(conn)
+    finally:
+        conn.close()
+
+
+def _zapis_zmiany(lacze: UdawaneLacze, wersja: str, *, podmiot: str, command_id: str) -> Any:
+    return lacze.wykonaj(
+        podmiot,
+        _NAZWA_ZAPISU,
+        (),
+        {"data_zmiany": "2027-03-03"},
+        powod="test udawanego łącza",
+        wersja_kopii=wersja,
+        potwierdzenie=True,
+        command_id=command_id,
+    )
+
+
+def _awaria_zapisu(cfg: Any, conn: Any, data_zmiany: Any, *, kontekst: Any) -> None:
+    raise OSError("/srv/eliczydlo/eksport/tajny-eksport.csv: brak miejsca na dysku")
+
+
+def test_wyjatek_zapisu_na_serwerze_nie_niesie_sciezki_do_okna(lacze_bez_watku, monkeypatch):
+    """Błąd systemu na serwerze dochodzi do okna jak na serwerze: typ i ogólne zdanie, bez ścieżki z dysku."""
+    monkeypatch.setattr(klienci_polecenia, _NAZWA_ZAPISU, _awaria_zapisu)
+    lacze = lacze_bez_watku
+    with pytest.raises(OdmowaZdalnaError) as blad:
+        _zapis_zmiany(lacze, _wersja_kopii(lacze), podmiot=lacze.cfg.firma_nip, command_id=str(uuid.uuid4()))
+    assert str(blad.value) == f"OSError: {_OGOLNA_ODMOWA}"
+
+
+def test_stan_po_nieudanym_zapisie_jest_zakonczone_jak_na_serwerze(lacze_bez_watku, monkeypatch):
+    """Serwer zamyka polecenie wpisem zakończenia także po błędzie adaptera, więc stan to `zakonczone`."""
+    monkeypatch.setattr(klienci_polecenia, _NAZWA_ZAPISU, _awaria_zapisu)
+    lacze = lacze_bez_watku
+    cid = str(uuid.uuid4())
+    with pytest.raises(OdmowaZdalnaError):
+        _zapis_zmiany(lacze, _wersja_kopii(lacze), podmiot=lacze.cfg.firma_nip, command_id=cid)
+    stan = lacze.stan(lacze.cfg.firma_nip, cid)
+    assert stan["stan"] == "zakonczone"
+    assert [w["operacja"] for w in stan["wpisy"]] == ["zdalne.rezerwacja", "zdalne.zakonczenie"]
+
+
+def test_powtorzony_command_id_odmawia_kodem_zrealizowanego_polecenia(lacze_bez_watku, monkeypatch):
+    """Ponowienie z tym samym `command_id` i starą kopią: serwer odmawia za zrealizowane polecenie, nie za kopię."""
+    monkeypatch.setattr(klienci_polecenia, _NAZWA_ZAPISU, lambda cfg, conn, data_zmiany, *, kontekst: None)
+    lacze = lacze_bez_watku
+    cid = str(uuid.uuid4())
+    wersja = _wersja_kopii(lacze)
+    _zapis_zmiany(lacze, wersja, podmiot=lacze.cfg.firma_nip, command_id=cid)
+    with pytest.raises(OdmowaSerweraError) as blad:
+        _zapis_zmiany(lacze, wersja, podmiot=lacze.cfg.firma_nip, command_id=cid)
+    assert blad.value.kod == KOD_COMMAND_ID_ZREALIZOWANY
+
+
+def test_zlecenie_dla_innego_podmiotu_odmawia_zamiast_trafic_w_baze(lacze_bez_watku, monkeypatch, tmp_path):
+    """Udawany serwer ma jedną bazę: każdy inny podmiot w `wykonaj`, `stan`, `plik` i `pobierz_kopie` to odmowa."""
+    wywolania: list[str] = []
+    monkeypatch.setattr(
+        klienci_polecenia, _NAZWA_ZAPISU, lambda cfg, conn, data_zmiany, *, kontekst: wywolania.append("zapis")
+    )
+    lacze = lacze_bez_watku
+    obcy = "1111111111"
+    with pytest.raises(OdmowaSerweraError) as blad:
+        _zapis_zmiany(lacze, _wersja_kopii(lacze), podmiot=obcy, command_id=str(uuid.uuid4()))
+    assert blad.value.kod == KOD_PODMIOT and wywolania == []
+    with pytest.raises(OdmowaSerweraError) as blad:
+        lacze.stan(obcy, str(uuid.uuid4()))
+    assert blad.value.kod == KOD_PODMIOT
+    with pytest.raises(OdmowaSerweraError) as blad:
+        lacze.pobierz_plik(obcy, "/srv/eliczydlo/eksport/tajny.csv", tmp_path / "pliki")
+    assert blad.value.kod == KOD_PODMIOT
+    with pytest.raises(OdmowaSerweraError) as blad:
+        lacze.pobierz_kopie(obcy)
+    assert blad.value.kod == KOD_PODMIOT
 

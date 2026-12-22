@@ -1,9 +1,9 @@
 """Ekran „VAT-UE” na stronie: informacja podsumowująca i korekta VAT-UEK za
-miesiąc z rejestru sprzedaży, rejestr złożeń i flaga pośrednika na WDT.
+miesiąc z rejestru sprzedaży, rejestr złożeń, nabycia WNT i importu usług oraz dowody WDT.
 
 Ekran niczego nie liczy: stan i wydruk przychodzą z tych samych funkcji co
-okno i CLI `vat-ue` (`polecenia.*_vat_ue`). Trzy operacje zapisu (generowanie
-pliku, odnotowanie złożenia, flaga pośrednika) są lokalne: jednorazowy token i
+okno i CLI `vat-ue` (`polecenia.*_vat_ue`). Operacje zapisu (generowanie
+pliku, odnotowanie złożenia, nabycia, stawka krajowa, dowody WDT) są lokalne: jednorazowy token i
 `uruchom`, bez sieci i bez kolejki. Program niczego nie wysyła do urzędu; plik
 składa się w e-formularzu MF albo w e-Urzędzie Skarbowym.
 """
@@ -161,6 +161,7 @@ def nabycie_wnt(
     odliczenie: str = Form(""),
     kurs: str = Form(""),
     tabela: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -181,6 +182,7 @@ def nabycie_wnt(
             odliczenie or None,
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: WNT"),
+            proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
         return [
             f"WNT zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
@@ -208,6 +210,7 @@ def nabycie_import(
     kwota: str = Form(""),
     stawka: str = Form(""),
     odliczenie: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -222,6 +225,7 @@ def nabycie_import(
             odliczenie or None,
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: import art. 33a"),
+            proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
         return [
             f"Import zapisany w okresie {wynik.okres}: podstawa {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, "
@@ -386,6 +390,7 @@ def nabycie_odliczenie(
     token_operacji: str = Form(""),
     nabycie_id: str = Form(""),
     odliczenie: str = Form(""),
+    proporcja_szacunkowa: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
@@ -401,6 +406,7 @@ def nabycie_odliczenie(
             odliczenie or None,
             srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: prawo do odliczenia"),
+            proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
         return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}."]
 

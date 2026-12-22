@@ -97,7 +97,10 @@ def _dziennik_zgloszen(sciezka_bazy: Path) -> list[dict]:
 def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_peselu(
     qtbot, tmp_path, pomost_zadan, zamknij_watek
 ):
-    cfg, watek, _podatki, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    # Właściciel ze składkami społecznymi zgłasza się ZUA; sama zdrowotna dałaby ZZA.
+    cfg, watek, _podatki, sciezka_bazy = _ekran(
+        qtbot, tmp_path, pomost_zadan, zakres=("emerytalne", "rentowe", "wypadkowe", "zdrowotne")
+    )
     zamknij_watek.append(watek)
     ekran = EkranKartotekaPlacowa(cfg, watek)
     qtbot.addWidget(ekran)

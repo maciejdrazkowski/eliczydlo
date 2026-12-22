@@ -865,6 +865,8 @@ def test_zmiana_prawa_faktury_sprzed_poprawki_nie_zdejmuje_vat_z_kosztu(cfg, con
 def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg, conn, monkeypatch):
     # Zapis sprzed poprawki: koszt 10 000 zł bez VAT. Zmiana z "pojazd-50" na "brak" dopisuje do kosztu
     # cały VAT 2 300 zł (wynik 12 300 zł), a nie 2 300 - 1 150 = 1 150 zł: 1 150 zł nigdy nie weszło do kosztu.
+    # Proporcja art. 90 ustawiona na 100 %: udział 50 % daje połowę VAT, czyli 1 150 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
     oznacz_profil_vat(conn, status_vat="czynny")
     _zaksieguj_bez_vat_w_koszcie(monkeypatch)
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
@@ -880,6 +882,29 @@ def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg
 
     assert _koszty_kpir(conn, "2026-09") == Decimal("12300.00")
     assert _wpisy_korekty_kosztu(conn) == [(Decimal("0"), Decimal("2300"))]
+
+
+def test_zmiana_samej_proporcji_w_zamknietym_okresie_pyta_o_rodzaj(cfg, conn, monkeypatch):
+    # Import z 09.2026 zapisany z "pojazd-50" przy proporcji roku 100 %: K_43 liczy 50 % VAT, czyli proporcja 0,5. Ponowny
+    # wybór "proporcja-art90" przy proporcji 40 % nie zmienia prawa ("czesciowe" w obu), ale zmienia odliczenie w
+    # zamkniętym okresie: 2 300 × 0,4 = 920 zł zamiast 1 150 zł. Bez rodzaju zmiany program ma odmówić, jak przy zmianie prawa.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _zaksieguj_bez_vat_w_koszcie(monkeypatch)
+    wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("0.4")))
+
+    with pytest.raises(NieprawidloweDaneError):
+        zakupy_zagraniczne.ustaw_odliczenie(
+            conn,
+            kontekst=_kontekst(),
+            faktura_zakupu_id=wynik.faktura_zakupu_id,
+            odliczenie="proporcja-art90",
+        )
+    proporcja = conn.execute(
+        "SELECT proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (wynik.faktura_zakupu_id,)
+    ).fetchone()[0]
+    assert proporcja == "0.5"
 
 
 def test_zmiana_prawa_po_zaksiegowaniu_w_tej_galezi_zdejmuje_i_dopisuje_vat(cfg, conn):
@@ -1194,6 +1219,20 @@ def test_ue_usluga_bez_numeru_vat_wpisana_jako_brak_idzie_do_k_27_k_28(cfg, conn
     assert [tuple(w) for w in conn.execute(
         "SELECT dostawca_nr_vat, kraj_dostawcy FROM faktura_zakupu"
     ).fetchall()] == [("BRAK", "DE")]
+
+
+def test_dwoch_uslugodawcow_bez_numeru_z_ta_sama_faktura_nie_koliduje(cfg, conn):
+    # Wpis BRAK nie rozróżnia dostawców, więc technicznym numerem KSeF są kraj i nazwa po normalizacji. Dwie różne
+    # firmy z fakturą 1/2026 idą do rejestru, a ta sama firma z tą samą fakturą (inna pisownia nazwy) to duplikat.
+    # Dane fikcyjne: netto 10 000,00 zł, VAT 2 300,00 zł na każdy import.
+    oznacz_profil_vat(conn, status_vat="czynny")
+    _import_niemiec(cfg, conn, numer_faktury="1/2026", nazwa_dostawcy="Kleinunternehmer Alfa")
+    _import_niemiec(cfg, conn, numer_faktury="1/2026", nazwa_dostawcy="Kleinunternehmer Beta")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 2
+
+    with pytest.raises(NieprawidloweDaneError, match="jest już w programie"):
+        _import_niemiec(cfg, conn, numer_faktury="1/2026", nazwa_dostawcy="KLEINUNTERNEHMER alfa.")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_import_uslug").fetchone()[0] == 2
 
 
 def test_ue_usluga_bez_numeru_bez_wpisu_brak_to_odmowa_z_podpowiedzia(cfg, conn):
