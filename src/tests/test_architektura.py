@@ -1564,6 +1564,10 @@ _R8_KPIR_BEZ_BRAMY: dict[str, str] = {
     "dane_zamkniec": "odczyt dla ekranu i CLI",
     "sprawdz_ciaglosc_remanentow": "odczyt — kontrola spójności, nic nie zapisuje",
     "eksportuj_remanenty": "zrzut istniejących wierszy do dane/eksport/",
+    "dni_spisow_zakonczenia": (
+        "odczyt dni spisu zakończenia z configu i wpisu przekształcenia, nic nie zapisuje; blokada przycisku "
+        "remanentu na 31.12 czyta je przed zapisem, a sam zapis odmawia przez `wymagaj_ksiege_podatkowej`"
+    ),
     "eksportuj_srodki_trwale": (
         "zrzut EWIDENCJI ŚRODKÓW TRWAŁYCH, która jest jedna dla obu form "
         "prawnych (patrz `_PODPOLECENIA_SRODEK_TRWALY_POZA_BRAMA` w `__main__`)"
