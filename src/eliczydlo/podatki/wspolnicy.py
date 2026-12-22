@@ -31,6 +31,7 @@ from eliczydlo.core import dziennik
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.podatki import obliczenia, rejestr_regul
 
 ENCJA_WSPOLNIK = "wspolnik_spolki"
@@ -429,7 +430,8 @@ def usun_wspolnika(conn: sqlite3.Connection, *, wspolnik_id: int, kontekst: Kont
 
 def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal:
     """Dochód spółki od stycznia do `miesiac` włącznie z KPiR: przychód (kol. 11) minus
-    koszty (kol. 12, 13 i 16) tak jak w `podatki.obliczenia.dochod`. Składek społecznych
+    koszty (kol. 12, 13 i 16) tak jak w `podatki.obliczenia.dochod`, plus różnica remanentowa z
+    `kpir.remanent_miesieczny.roznica_narastajaco` (art. 44 ust. 2 ustawy o PIT). Składek społecznych
     spółka nie ma, bo płacą je wspólnicy ze swojej części."""
     rok = miesiac[:4]
     wiersze = conn.execute(
@@ -442,7 +444,9 @@ def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal
         dochod += obliczenia.dochod(
             Decimal(przychod), Decimal(k12), Decimal(k13), Decimal(k16)
         )
-    return dochod
+    # Ta sama funkcja co w zaliczce JDG: narastająco, za miesiąc ze spisem albo od miesiąca remanentu końcowego roku.
+    # Dochod spolki idzie do wspólników przez udziały raz, a zeznanie i składka czytają ten sam wynik.
+    return dochod + kpir_remanent_miesieczny.roznica_narastajaco(conn, miesiac)
 
 
 def _zaliczki_wspolnika_w_roku_przed(
@@ -491,6 +495,13 @@ def _skladki_narastajaco(conn: sqlite3.Connection, wspolnik_id: int, miesiac: st
     return spoleczne, zdrowotna, brak
 
 
+def _ponad_grosze(kwota: Decimal) -> bool:
+    """Czy liczba ma więcej miejsc po przecinku niż dwa. Wykładnik liczby skończonej to liczba całkowita;
+    dla NaN i Infinity Decimal podaje napis, więc napis także odmawia (bez porównania napisu z liczbą)."""
+    wykladnik = kwota.as_tuple().exponent
+    return not isinstance(wykladnik, int) or wykladnik < -2
+
+
 def zapisz_skladki(
     conn: sqlite3.Connection,
     *,
@@ -504,12 +515,17 @@ def zapisz_skladki(
     Odmawia, gdy zaliczka wspólnika za ten miesiąc albo późniejszy już została policzona: zaliczka zapisana raz
     odlicza te składki od dochodu narastająco, więc ich zmiana zmieniłaby zapisane liczenie."""
     wspolnik = _wspolnik_po_id(conn, wspolnik_id)
+    if not spoleczne.is_finite() or not zdrowotna.is_finite():
+        raise NieprawidloweDaneError(
+            "Składka musi być liczbą skończoną. Podaj kwotę w złotych i groszach, np. 1234,56.",
+            kod="spolka.skladki_nieskonczone",
+        )
     if spoleczne < 0 or zdrowotna < 0:
         raise NieprawidloweDaneError(
             "Składki nie mogą być ujemne. Pusta albo ujemna kwota to odmowa; zero wpisz jako 0.",
             kod="spolka.skladki_ujemne",
         )
-    if spoleczne.as_tuple().exponent < -2 or zdrowotna.as_tuple().exponent < -2:
+    if _ponad_grosze(spoleczne) or _ponad_grosze(zdrowotna):
         raise NieprawidloweDaneError(
             "Składka podana z większą liczbą groszy niż dwie. Podaj kwotę w złotych i groszach, np. 1234,56.",
             kod="spolka.skladki_grosze",

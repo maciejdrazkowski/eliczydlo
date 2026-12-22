@@ -60,6 +60,7 @@ from eliczydlo.uslugi.ryczalt import (
     ZeznaniePit28Xml,
     etykieta_najmu,
     punkty_do_wyboru,
+    tekst_korekty,
     tekst_pit28,
     tekst_zeznania_pit28,
 )
@@ -895,14 +896,9 @@ class EkranRyczalt(QWidget):
             )
             self.odswiez()
         elif id_polecenia == _POL_KORYGUJ:
-            korekta: PrzychodRyczaltu = wynik  # type: ignore[assignment]
+            korekty: tuple[PrzychodRyczaltu, ...] = wynik  # type: ignore[assignment]
             self._ustaw_zajety(False)
-            QMessageBox.information(
-                self,
-                "Zapisano korektę",
-                f"Korekta nr {korekta.id} wpisu nr {korekta.korygowany_id} na kwotę "
-                f"{formatuj_kwote(-korekta.kwota)}.",
-            )
+            QMessageBox.information(self, "Zapisano korektę", tekst_korekty(korekty))
             self.odswiez()
         elif id_polecenia == _POL_NAJEM:
             wpis_najem: PrzychodRyczaltu = wynik  # type: ignore[assignment]

@@ -139,7 +139,7 @@ def _godziny_zlecenia(conn, umowa_id: int, brutto_tekst: str) -> str | None:
     return str(int(Decimal(brutto_tekst.replace(",", ".")) // 40))
 
 
-def _umowy(cfg, conn, kontekst) -> dict[str, int]:
+def _umowy(cfg, conn, kontekst, *, kwota_zlecenia: str | None = None) -> dict[str, int]:
     """Stopa wypadkowa i trzy umowy: pracownik z PIT-2, zlecenie bez PIT-2, zarząd bez PIT-2."""
     uslugi_place.zapisz_stope_wypadkowa(
         cfg,
@@ -182,6 +182,7 @@ def _umowy(cfg, conn, kontekst) -> dict[str, int]:
         kup="procent20",
         zarzad_inny_platnik=None,
         pit2=False,
+        kwota_naleznosci_tekst=kwota_zlecenia,
         **wspolne,
     )
     zarzad = uslugi_place.zapisz_umowe_placowa(
@@ -519,7 +520,7 @@ _RYCZALT_OBOWIAZEK = "PIT-8AR (zlecenia 12 %)"
 
 def _lista_ryczaltu(cfg, conn) -> None:
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, kwota_zlecenia="200,00")
     _lista(cfg, conn, kontekst, umowy, miesiac="2026-11", wyplata="2026-12-10", pozycje=_RYCZALT_ZLECENIA)
 
 
@@ -553,6 +554,7 @@ def _zleceniobiorca_drugi(cfg, conn, kontekst) -> int:
         wynagradzany=True,
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
+        kwota_naleznosci_tekst="200,00",
     )
 
 
@@ -563,7 +565,7 @@ def _zleceniobiorca_drugi(cfg, conn, kontekst) -> int:
 def test_pit8ar_to_suma_podatku_pobranego_na_listach_nie_12_procent_od_sumy(spolka, brutto, pobrano):
     cfg, conn = spolka
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, kwota_zlecenia="200,00")
     umowy["zlecenie_drugi"] = _zleceniobiorca_drugi(cfg, conn, kontekst)
     _lista(
         cfg,
@@ -639,7 +641,7 @@ def test_zaleglosc_pit8ar_po_terminie_i_wplata_ja_zmniejsza(spolka):
 def _lista_z_pracownikiem_i_ryczaltem(cfg, conn) -> None:
     # PIT-4 pracownika 6000 zł to 291 zł; zlecenie 200 zł to ryczałt 24 zł, który nie wchodzi do PIT-4.
     kontekst = kontekst_testowy("lista")
-    umowy = _umowy(cfg, conn, kontekst)
+    umowy = _umowy(cfg, conn, kontekst, kwota_zlecenia="200,00")
     _lista(
         cfg,
         conn,

@@ -315,6 +315,7 @@ def _zlecenie(cfg, conn, kontekst) -> int:
         ppk="nie_uczestniczy",
         dobrowolne_chorobowe=False,
         wymiar_etatu=None,
+        kwota_naleznosci_tekst="200,00",
     )
 
 

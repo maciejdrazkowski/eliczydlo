@@ -132,10 +132,10 @@ def test_dokument_zaksiegowany_odmawia_zmiany_daty(conn, tmp_path, kontekst):
         INSERT INTO faktura_zakupu
             (id, nr_ksef, numer_faktury, data_wystawienia, data_przyjecia_ksef,
              data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto,
-             waluta, sciezka_xml)
+             waluta, sciezka_xml, status_walidacji_xsd)
         VALUES (1, 'NR-KSEF-USTAW-DATE-1', 'FZ/USTAW-DATE/1', '2026-08-01',
                 '2026-08-01', '2026-08-01', '2026-08-01', 100.0, 23.0, 123.0,
-                'PLN', 'zakup.xml')
+                'PLN', 'zakup.xml', 'ok')
         """
     )
     conn.commit()

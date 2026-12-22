@@ -130,10 +130,10 @@ def test_srodek_trwaly_nie_wchodzi_do_remanentu(conn: sqlite3.Connection):
     srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka",
-        kst="465",
+        kst="8",
         data_przyjecia=date(2026, 7, 20),
         wartosc_poczatkowa=Decimal("3000"),
-        stawka_amortyzacji_roczna=Decimal("0.30"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
     )
     liczba_remanentow = conn.execute("SELECT COUNT(*) FROM remanent").fetchone()[0]
     assert liczba_remanentow == 1  # tylko remanent początkowy z fixture
@@ -246,33 +246,35 @@ def test_odpis_po_ostatniej_racie_jest_odmowa(conn: sqlite3.Connection):
         srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2031-08")
 
 def test_ostatnia_rata_jest_reszta_a_nie_pelnym_odpisem(conn: sqlite3.Connection):
-    # 500 * 1.00 / 12 = 41,666... -> rata 41,67. Dwanaście pełnych rat
-    # dałoby 500,04 zł, czyli o 4 grosze więcej niż wartość początkowa.
-    # Plan musi zamknąć się dokładnie na 500,00, a `zaksieguj_odpis` musi
-    # zaksięgować RATĘ Z PLANU, nie ratę ze stawki.
+    # 500 * 20 % / 12 = 8,333... -> rata 8,33. Sześćdziesiąt pełnych rat daje 499,80 zł, zostaje 0,20 zł.
+    # Plan kończy się resztą 0,20 zł (61. rata), a nie pełną ratą 8,33 (61 pełnych rat dałoby 508,13 zł).
+    # Plan musi zamknąć się dokładnie na 500,00, a `zaksieguj_odpis` musi brać RATĘ Z PLANU.
+    # Stawka 20 % jest w Wykazie dla KŚT 8 (pełny wiersz), więc przyjęcie jej nie jest odmową.
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Drukarka",
-        kst="491",
+        kst="8",
         data_przyjecia=date(2026, 1, 20),
         wartosc_poczatkowa=Decimal("500"),
-        stawka_amortyzacji_roczna=Decimal("1.00"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
     )
     plan = srodki_trwale.plan_odpisow(conn, srodek_id)
+    assert len(plan) == 61
     assert plan[0].miesiac == "2026-02"
-    assert plan[-1].miesiac == "2027-01"
-    assert plan[-1].kwota == Decimal("41.63")
+    assert plan[-2].kwota == Decimal("8.33")
+    assert plan[-1].miesiac == "2031-02"
+    assert plan[-1].kwota == Decimal("0.20")
     assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("500.00")
 
-    # Ostatnia rata wypada w 2027 r., więc do jej zaksięgowania potrzeba
-    # remanentu tamtego roku — tu chodzi o kwotę, nie o kompletność ksiąg.
+    # Ostatnia rata (61., 2031-02) wypada w 2031 r., więc do jej zaksięgowania potrzeba
+    # remanentu tego roku — tu chodzi o kwotę, nie o kompletność ksiąg.
     kpir_model.zapisz_remanent_poczatkowy(
-        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+        conn, rok=2031, data_spisu=date(2031, 1, 1), wartosc=Decimal("0")
     )
-    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2027-01")
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2031-02")
     conn.row_factory = sqlite3.Row
     wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
-    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("41.63")
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("0.20")
 
 
 def test_wykaz_darowizny_podaje_zero_wydatkow_a_nie_wartosc_poczatkowa(conn: sqlite3.Connection):

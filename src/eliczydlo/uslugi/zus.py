@@ -645,10 +645,13 @@ def _dra_kedu_zapisz(
     deklaracji przepuszcza tylko plik zgodny z jej skrótem."""
     # Data wypełnienia (XIII p1) jest w bajtach DRA, więc skrót zapisu z dnia dzisiejszego zawsze różni się od
     # złożonego pliku z innego dnia. Porównanie idzie z datą złożonego pliku, a nie z `dzis`.
+    # Bez pliku złożonej deklaracji zwykłe generowanie bierze dzisiejszą datę wypełnienia: wynik i tak idzie do
+    # porównania z rejestrem, a jego odmowa niesie „już złożona” z podpowiedzią korekty. Korekta bez pliku nie może
+    # porównać danych z nią, więc tylko ona odmawia z powodem braku pliku.
     data_zlozonej = None
     if ostatnia is not None:
         data_zlozonej = _data_wypelnienia_zlozonej(conn, okres, sciezka_pliku(cfg, okres, ostatnia))
-        if data_zlozonej is None:
+        if data_zlozonej is None and korekta:
             raise NieprawidloweDaneError(
                 f"Nie ma na dysku pliku złożonej deklaracji nr {ostatnia:02d} za {okres} (jego SHA-256 nie zgadza "
                 "się z rejestrem), więc nie da się porównać danych z nią. Plik złożony zostaje bez zmian.",
@@ -1146,6 +1149,16 @@ def _roczne_rozliczenie_wlasciciela(
     rozliczenie = uslugi_podatki.rozliczenie_roczne_skladki(
         cfg, conn, rok_skladkowy=int(okres[:4]) - 1, dzis=dzis
     )
+    if rozliczenie.styczen_na_ryczalcie:
+        # Wydruk pokazuje ten wynik z zastrzeżeniem, a plik do ZUS zastrzeżenia nie niesie: przy minimum rocznym
+        # z 12 miesięcy i sumie z 11 wyszłaby dopłata, której przepis nie rozstrzyga.
+        raise NieprawidloweDaneError(
+            f"Rok składkowy {rozliczenie.rok_skladkowy} kończy się styczniem na ryczałcie. Przepisy nie mówią, w którym "
+            "rozliczeniu ująć składkę za ten styczeń, więc program nie wpisze rocznej składki do pliku. "
+            "CO ZROBIĆ: ustal kwotę z ZUS na podstawie wydruku `podatki skladka-roczna` i złóż rozliczenie w PUE ZUS. "
+            "Plik nie powstał.",
+            kod="zus.dra_roczne_zmiana_na_ryczalt",
+        )
     return kedu.RocznaSkladkaWlasciciela(
         rok=rozliczenie.rok_skladkowy,
         dochod=rozliczenie.roczna_podstawa,

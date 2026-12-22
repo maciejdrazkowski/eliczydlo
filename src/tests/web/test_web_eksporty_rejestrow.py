@@ -8,6 +8,7 @@ Każdy POST woła tę samą funkcję co CLI i okno. Dowód to bajty pliku na dys
 
 from __future__ import annotations
 
+import csv
 from datetime import date
 from decimal import Decimal
 
@@ -15,6 +16,7 @@ from eliczydlo.core import db
 from eliczydlo.core.kwoty import parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.kpir import zamkniecie
 from eliczydlo.rejestr_vat import model as rv_model
 from tests.conftest import NIP_TESTOWY
 from tests.test_bank_dopasowanie import _dodaj_pozycje
@@ -66,6 +68,28 @@ def test_eksport_zamkniec_bez_zamkniec_odmawia_bez_pliku(klient, konto, zegar, u
     assert odp.status_code == 400
     assert "Brak zamknięć" in odp.text
     assert not (ustawienia.cfg.sciezka("eksport") / "zamkniecia.csv").exists()
+
+
+@pokrywa_mutacje("eksportuj_zamkniecia")
+def test_eksport_zamkniec_po_zamknieciu_miesiaca_oddaje_csv_z_dysku(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Miesiąc 2026-08 zamknięty bez wpisów KPiR: suma kontrolna to zera (przychód 0, koszty 0), zaliczka
+    # i składka puste. Odpowiedź strony to bajty pliku `dane/eksport/zamkniecia.csv`: nagłówek i jeden wiersz.
+    zamkniecie.zamknij_miesiac(baza_ksiegowa, "2026-08")
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/ksiega/zamkniecia", data=_dane(csrf, token=TOKEN + "-zamkniecia-ok"))
+
+    assert odp.status_code == 200, odp.text
+    plik = ustawienia.cfg.sciezka("eksport") / "zamkniecia.csv"
+    assert odp.content == plik.read_bytes()
+    wiersze = list(csv.reader(plik.read_text(encoding="utf-8").splitlines()))
+    assert wiersze[0] == ["okres", "zamknieto_ts", "suma_kontrolna_kpir", "zaliczka_pit", "skladka_zdrowotna"]
+    assert len(wiersze) == 2
+    okres, zamknieto_ts, suma_kontrolna, zaliczka, skladka = wiersze[1]
+    assert okres == "2026-08"
+    assert zamknieto_ts  # czas z bazy, nie z tego testu
+    assert suma_kontrolna == "przychod=0;koszty=0"
+    assert (zaliczka, skladka) == ("", "")
 
 
 @pokrywa_mutacje("eksportuj_srodki_trwale")

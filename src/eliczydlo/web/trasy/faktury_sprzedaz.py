@@ -94,7 +94,7 @@ from eliczydlo.web.formularz_faktury import (
     FormularzFaktury,
     formularz_faktury,
 )
-from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy, tekst, waluta_do_napisu
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, WALUTA, kwota, opis_odmowy, oznaczenie_waluty, tekst
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
@@ -137,7 +137,7 @@ def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
         "data": tekst(w.data_wystawienia),
         "kontrahent": tekst(w.nabywca_nazwa),
         "nip": tekst(w.nabywca_nip),
-        "brutto": kwota(w.brutto),
+        "brutto": kwota(w.brutto, oznaczenie_waluty(w.waluta)),
         "status": plakietka_statusu_sprzedazy(w.status, w.status_opis),
         "nr_ksef": nr_ksef_html(w.nr_ksef) if w.nr_ksef else tekst(w.nr_ksef),
         "ksiegi": plakietka_ksiegowania(w.braki_ksiegowania),
@@ -634,10 +634,21 @@ def _zrodlo_planu(plan: Any) -> str:
     return f"podobna z {plan.numer_zrodlowy}"
 
 
+def _kurs_widoku(pola: dict[str, Any]) -> str:
+    """Kurs VAT faktury w walucie obcej z tabelą i dniem publikacji; dla PLN kurs nie dotyczy."""
+    if oznaczenie_waluty(pola.get("waluta")) == WALUTA:
+        return "nie dotyczy (PLN)"
+    return (
+        f"{pola.get('kurs_vat') or 'brak'}, tabela {pola.get('tabela_vat') or 'brak'}, "
+        f"publikacja {pola.get('data_publikacji_vat') or 'brak'}"
+    )
+
+
 def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
     """Wiersz sekcji planów: treść do podglądu i fraza potwierdzenia
     budowane po stronie serwera, nigdy z formularza."""
     plan = podglad.plan
+    waluta = oznaczenie_waluty(plan.pola.get("waluta"))
     srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
     return {
         "id": str(plan.id),
@@ -653,9 +664,11 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "gtu": plan.gtu or "brak",
         "tp": "tak" if plan.tp else "nie",
         "budowlana": "tak" if plan.usluga_budowlana else "nie",
+        "art19a": "tak" if plan.pola.get("usluga_art19a_5pkt4") else "nie",
+        "okresowa": "tak" if plan.pola.get("usluga_okresowa") else "nie",
         "suma": (
-            f"netto {kwota(podglad.netto)}, VAT {kwota(podglad.vat)}, "
-            f"brutto {kwota(podglad.brutto)}"
+            f"netto {kwota(podglad.netto, waluta)}, VAT {kwota(podglad.vat, waluta)}, "
+            f"brutto {kwota(podglad.brutto, waluta)}"
         ),
         "pozycje": [
             {
@@ -1278,8 +1291,12 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 blad=komunikat,
             )
             return strona_ekranu(request, kon, "faktury/kreator.html", kontekst, status=400)
-        waluta = waluta_do_napisu(f.pola.get("waluta", ""))
+        waluta = oznaczenie_waluty(f.pola.get("waluta"))
         widok = {
+            "waluta": waluta,
+            "kurs": _kurs_widoku(f.pola),
+            "data_wystawienia": f.pola.get("data_wystawienia", ""),
+            "data_sprzedazy": f.pola.get("data_sprzedazy", ""),
             "per_stawka": [
                 {"stawka": stawka, "netto": kwota(n, waluta), "vat": kwota(v, waluta), "brutto": kwota(b, waluta)}
                 for stawka, n, v, b in podsumowanie.per_stawka
@@ -1398,7 +1415,7 @@ def _strona_szczegolow(
         "data": tekst(w.data_wystawienia),
         "kontrahent": tekst(w.nabywca_nazwa),
         "nip": tekst(w.nabywca_nip),
-        "brutto": kwota(w.brutto),
+        "brutto": kwota(w.brutto, oznaczenie_waluty(w.waluta)),
         "status": w.status_opis,
         "nr_ksef": tekst(w.nr_ksef),
         "ksiegi": f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",
@@ -1456,6 +1473,7 @@ def przypadek_offline(
     token_operacji: str = Form(""),
     offline_przypadek: str = Form(""),
     zakonczono: str = Form(""),
+    poczatek: str = Form(""),
 ) -> Response:
     """Deklaracja przypadku trybu offline i daty zakończenia przyczyny (art. 106nha ustawy
     o VAT), ta sama funkcja co `ksef przypadek`. Pola wchodzą bez wartości domyślnych:
@@ -1467,6 +1485,9 @@ def przypadek_offline(
         data_zakonczenia = (
             date.fromisoformat(data_iso(zakonczono, "data zakończenia przyczyny")) if zakonczono.strip() else None
         )
+        data_poczatku = (
+            date.fromisoformat(data_iso(poczatek, "początek niedostępności")) if poczatek.strip() else None
+        )
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.zadeklaruj_przypadek_offline(
@@ -1475,6 +1496,7 @@ def przypadek_offline(
                 faktura_id=faktura_id,
                 offline_przypadek=przypadek,
                 zakonczono=data_zakonczenia,
+                poczatek=data_poczatku,
                 kontekst=kon.kontekst(f"strona: przypadek trybu offline faktury {w.numer}"),
             )
             return {"tekst": _opis_przypadku(wynik)}
@@ -1687,6 +1709,13 @@ def _opis_dokonczenia(wynik: Any) -> str:
     odmowa = getattr(wynik, "odmowa_kpir", None)
     if odmowa:
         tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
+    # Pełny zapis po zatwierdzeniu: błąd eksportu albo PDF-u musi być widoczny, bo inaczej wygląda jak sukces.
+    niedokonczone = getattr(wynik, "nie_dokonczono", None)
+    if niedokonczone:
+        tekst += f" UWAGA — NIE wszystko dokończone: {niedokonczone}"
+    wizualizacja = getattr(wynik, "wizualizacja", None)
+    if wizualizacja is not None and wizualizacja.powod_odmowy:
+        tekst += f" UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {wizualizacja.powod_odmowy}"
     return tekst
 
 
@@ -1987,6 +2016,8 @@ def dodaj_szablon_cykliczny(
     gtu: str = Form(""),
     tp: str = Form(""),
     usluga_budowlana: str = Form(""),
+    usluga_art19a_5pkt4: str = Form(""),
+    usluga_okresowa: str = Form(""),
     pozycja_nazwa: str = Form(""),
     pozycja_ilosc: str = Form(""),
     pozycja_jm: str = Form(""),
@@ -1996,14 +2027,16 @@ def dodaj_szablon_cykliczny(
 ) -> Response:
     """Nowy szablon faktury cyklicznej: ta sama usluga co `faktury cykliczne dodaj` i okno. Trasa
     zamienia tylko liczby, daty i wybory tak/nie z formularza; kazde pole bez wartosci domyslnej
-    waliduje usluga albo ta trasa. GTU jest opcjonalne (puste = bez GTU), TP i usluga budowlana
-    nie maja wartosci domyslnej. Odmowa zwalnia token, bo nic nie zostalo zapisane."""
+    waliduje usluga albo ta trasa. GTU jest opcjonalne (puste = bez GTU), TP i znaczniki uslugi
+    (budowlana, art. 19a ust. 5 pkt 4, okresowa) nie maja wartosci domyslnej. Odmowa zwalnia token, bo nic nie zostalo zapisane."""
     liczba_terminu = None if not termin_platnosci_dni.strip() else liczba_calkowita(termin_platnosci_dni, "termin")
     miesiace = liczba_calkowita(co_ile_miesiecy, "co ile miesięcy")
     dzien = liczba_calkowita(dzien_wystawienia, "dzień wystawienia")
     data_od = data_iso(od, "początek")
     tp_wybor = tak_nie(tp, "Nabywca jest podmiotem powiązanym (TP)")
     usluga_wybor = tak_nie(usluga_budowlana, "Usługa budowlana lub budowlano-montażowa")
+    art19a_wybor = tak_nie(usluga_art19a_5pkt4, "Usługa z art. 19a ust. 5 pkt 4")
+    okresowa_wybor = tak_nie(usluga_okresowa, "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
     pozycje = [
         {
             "nazwa": pozycja_nazwa.strip(),
@@ -2038,6 +2071,8 @@ def dodaj_szablon_cykliczny(
                 gtu=gtu.strip(),
                 tp=tp_wybor,
                 usluga_budowlana=usluga_wybor,
+                usluga_art19a_5pkt4=art19a_wybor,
+                usluga_okresowa=okresowa_wybor,
             )
             return {"wynik": f"Zapisano szablon cykliczny nr {szablon_id}: {nazwa.strip()}."}
 

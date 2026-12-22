@@ -45,10 +45,12 @@ import pytest
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
@@ -1024,3 +1026,26 @@ def test_stawka_obnizona_nie_siega_przed_2019(spolka) -> None:
         rejestr_regul.wartosc(
             rejestr_regul.CIT_STAWKA_OBNIZONA, date(2018, 12, 31)
         )
+
+
+def test_pozostaly_z_kwartalnym_wierszem_sprzed_zakazu_liczy_zaliczki_miesiecznie(spolka):
+    """Zakaz kwartalnych zaliczek dla „pozostałego” (art. 25 ust. 1b) działa na wiersz zapisany przed nim:
+    `ustal_profil` go już nie przepuści, ale wiersz w bazie zostaje. Rok 2027 ma 12 miesięcy, więc lista
+    zaliczek to 12 miesięcy, z 2027-01 (termin 20.02.2027). Kalendarz kwartalny zgubiłby styczeń. Wstecz
+    w skrzynce: zaliczka za 2027-01 po wykreśleniu 31.12.2026 nie powstaje, bo cofnięcie o dwa miesiące
+    dla kwartałów przesunęłoby ją do 2026-11, który wykreślenia nie przekracza."""
+    cfg, conn, okres_id, _ = spolka
+    conn.execute("DELETE FROM profil_cit")
+    conn.execute(
+        "INSERT INTO profil_cit (obowiazuje_od, status_podatnika, czestotliwosc_zaliczek, podstawa) "
+        "VALUES ('2027-01-01', 'pozostaly', 'kwartalna', 'test: wiersz sprzed zakazu')"
+    )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres_id) == tuple(
+        f"2027-{miesiac:02d}" for miesiac in range(1, 13)
+    )
+    assert uslugi_cit.czestotliwosc_zaliczek(conn, okres_id=okres_id) == "miesieczna"
+    termin, brak = skrzynka._termin_zaliczki_okresu(cfg, conn, okres, date(2027, 1, 10), None)
+    assert brak is None
+    assert termin == (date(2027, 2, 20), "Zaliczka CIT za 2027-01 (narastająco)")
+    assert skrzynka._termin_zaliczki_okresu(cfg, conn, okres, date(2027, 1, 10), date(2026, 12, 31)) == (None, None)

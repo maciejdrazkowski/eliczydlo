@@ -17,20 +17,33 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, skladka_roczna, stawki, wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
-from tests.conftest import oznacz_profil_vat, zasiej_zbieg_tytulow
+from eliczydlo.core.kwoty import formatuj_kwote
+from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import jpk as uslugi_jpk
+from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 
-def _cfg(tmp_path, *, kod_urzedu: str | None = None) -> Konfiguracja:
+def _cfg(
+    tmp_path,
+    *,
+    kod_urzedu: str | None = None,
+    data_zakonczenia: date | None = None,
+    data_rozpoczecia: date = date(2026, 7, 14),
+) -> Konfiguracja:
     jpk: dict[str, str] = {}
     if kod_urzedu is not None:
         jpk["kod_urzedu_skarbowego"] = kod_urzedu
+    dzialalnosc: dict[str, date] = {"data_rozpoczecia": data_rozpoczecia}
+    if data_zakonczenia is not None:
+        dzialalnosc["data_zakonczenia"] = data_zakonczenia
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+            "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": jpk,
         },
@@ -211,6 +224,77 @@ def test_dane_skladki_zdrowotnej_okres_przed_dzialalnoscia_odmawia(tmp_path, con
         uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-01")
 
 
+def test_dane_skladki_i_zaliczki_po_zakonczeniu_odmawiaja_zamiast_keyerror(tmp_path, conn):
+    # Działalność kończy się 30.09.2026: listopad nie ma składki ani zaliczki. Wcześniej składka
+    # kończyła się KeyError (500 strony), a zaliczka liczyła miesiąc bez tytułu.
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path, data_zakonczenia=date(2026, 9, 30))
+
+    with pytest.raises(KonfiguracjaError) as skladka:
+        uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-11")
+    assert skladka.value.kod == "konfiguracja.okres_po_zakonczeniu"
+    with pytest.raises(KonfiguracjaError) as zaliczka:
+        uslugi_podatki.dane_zaliczki(cfg, conn, "2026-11")
+    assert zaliczka.value.kod == "konfiguracja.okres_po_zakonczeniu"
+
+
+def test_dane_skladki_zdrowotnej_miesiac_zakonczenia_jeszcze_zostaje(tmp_path, conn):
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    cfg = _cfg(tmp_path, data_zakonczenia=date(2026, 9, 30))
+
+    dane = uslugi_podatki.dane_skladki_zdrowotnej(cfg, conn, "2026-09")
+
+    assert dane.miesiac == "2026-09"
+    assert "2026-10" not in [w.miesiac for w in dane.miesiace]
+
+
+def test_tytul_kwartalnej_zaliczki_za_miesiac_startu_w_miesiacu_kwartalnym(tmp_path, conn):
+    # Działalność rusza 14.09.2026 z zaliczkami kwartalnymi. Wrzesień kończy kwartał, więc tytuł to okres
+    # kwartału (26K03), a nie miesięczny (26M09). Sposób rozstrzyga dzień startu, nie 1.09, który jest przed startem.
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2026, 9, 14))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 9, 14),
+        forma_opodatkowania="liniowy",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        zaliczki_sposob="kwartalne",
+    )
+
+    tytul = uslugi_podatki.tytul_zaliczki_pit(cfg, conn, "2026-09", "1122003017")
+
+    assert "26K03" in tytul
+    assert "26M09" not in tytul
+
+
+def test_ewidencja_oznacza_zaliczke_za_miesiac_startu_na_ryczalcie(tmp_path, conn):
+    # Ryczałt od 14.07.2026, zaliczka PIT wpisana za lipiec. Lipiec startu bierze formę z dnia 14.07,
+    # więc zaliczka da się przeklasyfikować na ryczałtową. Bez tego predykat czytał 1.07, przed startem.
+    cfg = _cfg(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="ryczalt",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 8, 20), okres="2026-07", kwota=Decimal("100.00")
+    )
+
+    (wiersz,) = uslugi_podatki.dane_ewidencji_wplat(cfg, conn, 2026).pozycje
+
+    assert wiersz.przeklasyfikowalna is True
+
+
 def test_dane_skladki_zdrowotnej_brak_stawek_rzuca_blad_czytelny(tmp_path, conn):
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path)
@@ -306,6 +390,8 @@ def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
         nazwa_urzedu="Urząd Skarbowy Testowy",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
+    # Firma działa od 14.07.2026, więc lipiec nie był cały przed startem: nadwyżkę za sierpień wpisuje człowiek (zero).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 
     vat = dane.zobowiazania[2]
@@ -429,10 +515,6 @@ def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, con
     zarejestrowana wpłata VAT była niewidoczna na ekranie Płatności —
     `wplacono` zostawał zerem, status "Nieopłacone", a cała kwota VAT
     wchodziła do `do_zaplaty_razem` mimo faktycznej zapłaty."""
-    from eliczydlo.rejestr_vat import model as rv
-    from tests.conftest import kontekst_testowy, oznacz_podmiot
-    from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
-
     cfg = _cfg(tmp_path)
     oznacz_podmiot(conn)
     # Podatnik czynny, metoda MIESIĘCZNA (tri-stan `jpk_kwartalny` — bez
@@ -452,6 +534,8 @@ def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, con
         conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
     )
     rv.zasilanie_sprzedaz(conn, faktura_id)
+    # Lipiec nie był cały przed startem (14.07.2026), więc nadwyżkę za sierpień wpisuje człowiek (zero).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
 
     dane_przed = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
     assert dane_przed.liczba_uzgodnionych_w_banku == "brak wpłat za okres"
@@ -481,6 +565,84 @@ def test_dane_platnosci_wplata_vat_widoczna_i_zmniejsza_do_zaplaty(tmp_path, con
     do_zaplaty_przed = Decimal(dane_przed.do_zaplaty_razem.replace(" zł", "").replace(",", "."))
     do_zaplaty_po = Decimal(dane_po.do_zaplaty_razem.replace(" zł", "").replace(",", "."))
     assert do_zaplaty_przed - do_zaplaty_po == Decimal("230.00")
+
+
+def test_firma_od_lat_bez_deklaracji_i_wpisu_ma_pit_i_skladke_a_vat_bez_kwoty_z_powodem(tmp_path, conn):
+    """Jednoosobowa firma działa od 1.01.2020, profil czynny, metoda miesięczna. Za sierpień 2026 program nie ma
+    deklaracji za lipiec i nikt nie wpisał nadwyżki, więc P_39 jest nieznane: PIT i składka mają kwoty z `dane_zaliczki`,
+    a VAT nie ma kwoty i niesie powód z komendą `jpk nadwyzka-otwarcia`. Sprzedaż sierpnia 1000,00 zł netto z VAT
+    230,00 zł. Po wpisie zero VAT to P_51 = 230,00 − 0 = 230,00 zł (ręcznie)."""
+    oznacz_podmiot(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2020, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    pit, skladka, vat = dane.zobowiazania
+    wynik = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08").wynik
+    assert pit.kwota == formatuj_kwote(wynik.zaliczka_biezaca) + " zł"
+    assert skladka.kwota == formatuj_kwote(wynik.skladka_zdrowotna) + " zł"
+    assert vat.kwota_dec is None
+    assert vat.kwota == "—"
+    assert "jpk nadwyzka-otwarcia --okres 2026-08" in vat.instrukcja_rachunku
+
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+    assert dane.zobowiazania[2].kwota == "230,00 zł"
+
+
+def test_suma_platnosci_z_nieznanym_vat_jest_niepelna_a_nie_zerem(tmp_path, conn):
+    """Ta sama firma co wyżej: VAT za sierpień 2026 bez P_39, PIT i składka mają kwoty. Suma „Do zapłaty razem”
+    i „Po terminie” nie może wyglądać na pełną (ani na zero): ma być „—” z nazwą nieznanej kwoty, a liczby
+    `None`. Po wpisie P_39 = 0 VAT wynosi 230,00 zł (P_51 z faktury 1000,00 + 230,00), suma wraca do liczby."""
+    oznacz_podmiot(conn)
+    cfg = _cfg(tmp_path, data_rozpoczecia=date(2020, 1, 1))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2020, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+
+    assert dane.zobowiazania[2].kwota_dec is None
+    assert dane.zobowiazania[0].kwota_dec is not None
+    assert dane.do_zaplaty_razem == "— (suma niepełna, nieznana kwota: VAT)"
+    assert dane.po_terminie_razem == "— (suma niepełna, nieznana kwota: VAT)"
+    assert dane.do_zaplaty_razem_dec is None
+    assert dane.po_terminie_razem_dec is None
+
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
+
+    dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
+    pit, skladka, vat = dane.zobowiazania
+    assert vat.kwota_dec == Decimal("230.00")
+    assert dane.do_zaplaty_razem_dec == pit.do_zaplaty_dec + skladka.do_zaplaty_dec + vat.do_zaplaty_dec
 
 
 def test_status_z_flaga_dopisuje_dni_po_terminie_tylko_gdy_termin_minal(tmp_path, conn):

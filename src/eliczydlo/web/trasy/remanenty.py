@@ -55,6 +55,10 @@ _KOLUMNY_REMANENTOW = (
     Kolumna("pozycje", "Pozycje", liczba=True),
     Kolumna("wartosc", "Wartość", liczba=True),
 )
+_KOLUMNY_MIESIECZNE = (
+    Kolumna("miesiac", "Miesiąc"),
+    Kolumna("wartosc", "Wartość spisu", liczba=True),
+)
 _KOLUMNY_POZYCJI = (
     Kolumna("lp", "Lp", liczba=True),
     Kolumna("nazwa", "Towar"),
@@ -80,6 +84,7 @@ _FRAZA_ZAKONCZENIA = "ZAPISZ ZAKOŃCZENIE"
 _FRAZA_SPISU_ZAKONCZENIA = "ZAPISZ SPIS ZAKOŃCZENIA"
 _FRAZA_PRZEKSZTALCENIA = "ZAPISZ WPIS PRZEKSZTAŁCENIA"
 _FRAZA_SPISU_PRZEKSZTALCENIA = "ZAPISZ SPIS PRZEKSZTAŁCENIA"
+_FRAZA_KOREKTY_PRZEKSZTALCENIA = "KORYGUJ WPIS PRZEKSZTAŁCENIA"
 _WIERSZE_DOMYSLNIE = 10
 _WIERSZE_MAKS = 50
 
@@ -162,6 +167,8 @@ def _widok_przeksztalcenia(kon: KontekstEkranu, kontekst: Any) -> dict[str, Any]
         "token_spisu": operacje.nowy_token(),
         "fraza_przeksztalcenia": _FRAZA_PRZEKSZTALCENIA,
         "fraza_spisu": _FRAZA_SPISU_PRZEKSZTALCENIA,
+        "token_korekty": operacje.nowy_token(),
+        "fraza_korekty": _FRAZA_KOREKTY_PRZEKSZTALCENIA,
     }
 
 
@@ -223,6 +230,8 @@ def _widok(
         "kolumny_pozycji": _KOLUMNY_POZYCJI,
         "pozycje": pozycje,
         "brak_eksportu": dane.brak_eksportu,
+        "kolumny_miesieczne": _KOLUMNY_MIESIECZNE,
+        "miesieczne": [{"miesiac": m, "wartosc": f"{w} zł"} for m, w in dane.miesieczne],
         "token_eksportu": operacje.nowy_token(),
         "formularze": [
             {
@@ -424,6 +433,72 @@ def zapisz(
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, rok_i, wynik=opis), status=kod)
 
 
+@router.post("/remanenty/miesieczny")
+def zapisz_miesieczny(
+    request: Request,
+    rok: str = Form(""),
+    miesiac: str = Form(""),
+    wartosc: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Remanent na koniec miesiąca (art. 44 ust. 2 PIT): ta sama usługa co CLI i okno. Odmowy
+    domeny (zamknięty miesiąc, grudzień, brak początkowego, drugi zapis) wracają jako 400 z komunikatem."""
+    from eliczydlo.bledy import KpirError
+
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        sprawdz_potwierdzenie(potwierdzenie, "ZAPISZ REMANENT MIESIECZNY")
+        miesiac = miesiac.strip()
+        try:
+            polecenia.zapisz_remanent_miesieczny(
+                kon.cfg,
+                kon.conn,
+                miesiac,
+                wartosc,
+                kontekst=kon.kontekst(f"strona: remanent miesięczny {miesiac}"),
+            )
+        except (KpirError, NieprawidloweDaneError) as blad:
+            raise HTTPException(status_code=400, detail=str(blad)) from blad
+        return _strona(
+            request,
+            kon,
+            "remanenty/strona.html",
+            _widok(kon, rok_i, wynik=f"Remanent na koniec {miesiac} zapisany."),
+        )
+
+
+@router.post("/remanenty/miesieczny/wycofanie")
+def wycofaj_miesieczny(
+    request: Request,
+    rok: str = Form(""),
+    miesiac: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Wycofanie błędnie zapisanego remanentu miesięcznego: ta sama usługa co CLI i okno. Frazę
+    `WYCOFAJ REMANENT <RRRR-MM>` buduje trasa z miesiąca z formularza, więc potwierdzenie musi wskazywać ten sam miesiąc."""
+    from eliczydlo.bledy import KpirError
+
+    with otworz(request, EKRAN) as kon:
+        rok_i = rok_z_napisu(rok, kon.rok_biezacy)
+        miesiac = miesiac.strip()
+        sprawdz_potwierdzenie(potwierdzenie, f"WYCOFAJ REMANENT {miesiac}")
+        try:
+            polecenia.wycofaj_remanent_miesieczny(
+                kon.cfg,
+                kon.conn,
+                miesiac,
+                kontekst=kon.kontekst(f"strona: wycofanie remanentu miesięcznego {miesiac}"),
+            )
+        except KpirError as blad:
+            raise HTTPException(status_code=400, detail=str(blad)) from blad
+        return _strona(
+            request,
+            kon,
+            "remanenty/strona.html",
+            _widok(kon, rok_i, wynik=f"Remanent na koniec {miesiac} wycofany. Ślad zostaje w dzienniku zdarzeń."),
+        )
+
+
 @router.post("/remanenty/zakonczenie/data")
 def zakonczenie_data(
     request: Request,
@@ -479,6 +554,35 @@ def przeksztalcenie_data(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "przeksztalcenie_zapis", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, "Wpis przekształcenia")
+        return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
+
+
+@router.post("/remanenty/przeksztalcenie/korekta")
+def przeksztalcenie_korekta(
+    request: Request,
+    token_operacji: str = Form(""),
+    data: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Poprawa błędnie wpisanej daty wpisu: TA SAMA usługa co CLI (`przeksztalcenie korekta`) i okno
+    (`klienci.polecenia.korekta_przeksztalcenia`). Brak frazy albo zła data to 400 przed zmianą."""
+    with otworz(request, EKRAN) as kon:
+        sprawdz_potwierdzenie(potwierdzenie, _FRAZA_KOREKTY_PRZEKSZTALCENIA)
+        try:
+            nowa = date.fromisoformat(data.strip())
+        except ValueError as blad:
+            raise HTTPException(status_code=400, detail="Data wpisu do KRS w zapisie RRRR-MM-DD.") from blad
+
+        def wykonaj() -> dict[str, str]:
+            kontekst = kon.kontekst(f"strona: korekta wpisu przekształcenia na {nowa.isoformat()}")
+            wynik = polecenia.korekta_przeksztalcenia(kon.cfg, kon.conn, nowa, kontekst=kontekst)
+            return {
+                "tekst": f"Wpis przekształcenia poprawiony z {wynik.data_poprzednia.isoformat()} "
+                f"na {wynik.data_wpisu.isoformat()}. " + " ".join(wynik.konsekwencje)
+            }
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "przeksztalcenie_korekta", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, "Korekta wpisu przekształcenia")
         return _strona(request, kon, "remanenty/strona.html", _widok(kon, kon.rok_biezacy, wynik=opis), status=kod)
 
 

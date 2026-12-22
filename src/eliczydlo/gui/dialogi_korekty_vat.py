@@ -73,12 +73,12 @@ class PanelKorektVat(QGroupBox):
         # Pusta pozycja zamiast domyślnego rodzaju: program nie zgaduje, czy wiersz to nabycie czy wydatek.
         self._pojazd_rodzaj = QComboBox()
         self._pojazd_rodzaj.setObjectName("korekty_pojazd_rodzaj")
-        for wartosc, napis in (
+        for rodzaj, napis in (
             ("", "rodzaj wiersza: wybierz"),
             ("nabycie", "nabycie pojazdu (zmiana wykorzystania daje korektę art. 90b)"),
             ("wydatek", "wydatek na pojazd, np. paliwo (bez korekty)"),
         ):
-            self._pojazd_rodzaj.addItem(napis, wartosc)
+            self._pojazd_rodzaj.addItem(napis, rodzaj)
         self._pojazd_przebieg = QCheckBox("ewidencja przebiegu (wyłączne użycie)")
         self._pojazd_przebieg.setObjectName("korekty_pojazd_przebieg")
         self._pojazd_przewoz = QCheckBox("przewóz co najmniej 10 osób")
@@ -161,17 +161,20 @@ class PanelKorektVat(QGroupBox):
         self._wynik.setWordWrap(True)
 
         # Każdy wiersz mieści się w szerokości ekranu VAT i JPK (stos 928 px przy oknie 1180 px).
-        # Pojazd, zmiana przeznaczenia i odczyt K_44 dzielą się na dwa wiersze, bo w jednym
-        # ich minimalna szerokość przekraczała stos i ekran dostawał poziome przewijanie.
-        # Cechy pojazdu idą pionowo: pole wyboru nie zawija tekstu, więc w jednym rzędzie
-        # minimum to suma długich napisów (ok. 1640 px) zamiast najdłuższego z nich.
+        # Minimum wiersza to suma jego widżetów, a lista rozwijana liczy się z najdłuższym napisem,
+        # więc wiersz z dwiema takimi listami albo z listą i polami nie mieści się w stosie. Dlatego
+        # każda długa lista ma własny wiersz. Cechy pojazdu idą pionowo: pole wyboru nie zawija tekstu,
+        # więc w jednym rzędzie minimum to suma długich napisów (ok. 1640 px) zamiast najdłuższego z nich.
         uklad_pojazd = QHBoxLayout()
         uklad_pojazd.addWidget(QLabel("Pojazd, faktura zakupu:"))
         uklad_pojazd.addWidget(self._pojazd_faktura)
         uklad_pojazd.addWidget(self._pojazd_numer)
         uklad_pojazd.addWidget(self._pojazd_udzial)
-        uklad_pojazd.addWidget(self._pojazd_rodzaj)
         uklad_pojazd.addWidget(self._przycisk_pojazd)
+
+        uklad_pojazd_rodzaj = QHBoxLayout()
+        uklad_pojazd_rodzaj.addWidget(QLabel("Rodzaj wiersza pojazdu:"))
+        uklad_pojazd_rodzaj.addWidget(self._pojazd_rodzaj)
 
         uklad_pojazd_cechy = QVBoxLayout()
         uklad_pojazd_cechy.addWidget(self._pojazd_przebieg)
@@ -185,8 +188,14 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana.addWidget(self._zmiana_faktura)
         uklad_zmiana.addWidget(QLabel("od:"))
         uklad_zmiana.addWidget(self._zmiana_od)
-        uklad_zmiana.addWidget(self._zmiana_prawo)
-        uklad_zmiana.addWidget(self._zmiana_podstawa)
+
+        uklad_zmiana_prawo = QHBoxLayout()
+        uklad_zmiana_prawo.addWidget(QLabel("Prawo do odliczenia:"))
+        uklad_zmiana_prawo.addWidget(self._zmiana_prawo)
+
+        uklad_zmiana_podstawa = QHBoxLayout()
+        uklad_zmiana_podstawa.addWidget(QLabel("Podstawa pełnego odliczenia:"))
+        uklad_zmiana_podstawa.addWidget(self._zmiana_podstawa)
 
         uklad_zmiana_srodek = QHBoxLayout()
         uklad_zmiana_srodek.addWidget(QLabel("Rok oddania (bez ewidencji):"))
@@ -221,8 +230,11 @@ class PanelKorektVat(QGroupBox):
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_pojazd)
+        uklad.addLayout(uklad_pojazd_rodzaj)
         uklad.addLayout(uklad_pojazd_cechy)
         uklad.addLayout(uklad_zmiana)
+        uklad.addLayout(uklad_zmiana_prawo)
+        uklad.addLayout(uklad_zmiana_podstawa)
         uklad.addLayout(uklad_zmiana_srodek)
         uklad.addLayout(uklad_zmiana_miesiac)
         uklad.addLayout(uklad_zmiana_proporcja)
