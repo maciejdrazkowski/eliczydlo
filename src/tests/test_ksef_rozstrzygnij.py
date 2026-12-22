@@ -958,6 +958,24 @@ def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, 
     assert wynik.kpir.uzupelniono_teraz is False
     assert uslugi_ksef.otwarte_proby(conn) == []
 
+def test_opis_ksiegi_po_doszlej_mowi_co_zostalo_w_ksiedze():
+    """Okno i strona dostają ten sam opis stanu księgi po „doszła”.
+
+    Ręcznie: wpis KPiR bez kolumny 3 daje „NIE MA w KPiR”; brak dekretu daje „NIE MA w księgach”;
+    wpis z uzupełnioną kolumną 3 daje zdanie o uzupełnieniu bez „NIE MA”; stan pusty to napis pusty.
+    Bez tej funkcji nie ma wspólnego tekstu dla okna i strony (test czerwony)."""
+    from eliczydlo.uslugi.ksef import UzupelnienieKolumny3, opis_ksiegi_po_doszlej
+
+    assert "NIE MA w KPiR" in opis_ksiegi_po_doszlej(UzupelnienieKolumny3(brak_wpisu_kpir=True))
+    assert "NIE MA w księgach" in opis_ksiegi_po_doszlej(UzupelnienieKolumny3(brak_dekretu=True))
+    uzupelniona = opis_ksiegi_po_doszlej(
+        UzupelnienieKolumny3(kpir_wpis_id=7, uzupelniono_teraz=True)
+    )
+    assert "uzupełniona numerem KSeF" in uzupelniona
+    assert "NIE MA" not in uzupelniona
+    assert opis_ksiegi_po_doszlej(UzupelnienieKolumny3()) == ""
+
+
 def test_rozstrzygniecie_doszlej_faktury_w_spolce_wskazuje_brak_dekretu(cfg, conn, monkeypatch, kontekst):
     """Spółka nie prowadzi KPiR, więc brak wpisu KPiR nie jest jej brakiem: brakuje dekretu.
 

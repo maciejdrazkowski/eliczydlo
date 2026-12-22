@@ -59,6 +59,7 @@ from eliczydlo.faktury.model import (
 from eliczydlo.klienci import polecenia
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
+from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -483,6 +484,9 @@ def zapisz_stan_recznie(
                 + ("DOSZŁA do KSeF" if stan == "doszla" else "NIE DOSZŁA do KSeF")
                 + ". Próba zamknięta."
             )
+            opis_ksiegi = opis_ksiegi_po_doszlej(wynik.kpir) if stan == "doszla" else ""
+            if opis_ksiegi:
+                zdanie += " " + opis_ksiegi
             ostrzezenia = list(wynik.rozstrzygniecie.ostrzezenia_bezpieczenstwa)
             if ostrzezenia:
                 zdanie += " OSTRZEŻENIE o sekretach: " + "; ".join(ostrzezenia)

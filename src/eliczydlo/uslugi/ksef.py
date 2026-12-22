@@ -69,6 +69,33 @@ class UzupelnienieKolumny3:
     eksport: list[Path] = field(default_factory=list)
 
 
+def opis_ksiegi_po_doszlej(kpir: UzupelnienieKolumny3) -> str:
+    """Zdania o stanie księgi po rozstrzygnięciu „doszła”, wspólne dla okna i strony.
+
+    Faktura jest w KSeF, ale bez wpisu w księdze sprawa wygląda na załatwioną, choć przychód
+    i VAT nie są zapisane. CLI wypisuje to samo (`_wypisz_kolumne3`), więc okno i strona mają to
+    samo. Zwraca pusty napis, gdy nie ma nic do powiedzenia."""
+    if kpir.brak_wpisu_kpir:
+        return (
+            "UWAGA — faktury NIE MA w KPiR ani w rejestrze VAT, a kolumna 3 NIE została "
+            "uzupełniona. Księgowanie tej faktury nie zostało dokończone. Dopisz wpisy przyciskiem "
+            "„Dokończ księgowanie” na ekranie faktur sprzedaży albo poleceniem "
+            "`faktury dokoncz-ksiegowanie`. Dopiero wtedy sprawa jest załatwiona."
+        )
+    if kpir.brak_dekretu:
+        return (
+            "UWAGA — faktury NIE MA w księgach (brak dekretu i wpisu w rejestrze VAT). "
+            "Księgowanie tej faktury nie zostało dokończone. Dopisz dekret przyciskiem "
+            "„Dokończ księgowanie” na ekranie faktur sprzedaży albo poleceniem "
+            "`faktury dokoncz-ksiegowanie`. Dopiero wtedy sprawa jest załatwiona."
+        )
+    if kpir.uzupelniono_teraz:
+        return "Kolumna 3 KPiR uzupełniona numerem KSeF."
+    if kpir.kolumna_juz_wypelniona:
+        return f"Kolumna 3 KPiR była już uzupełniona ({kpir.kolumna_juz_wypelniona})."
+    return ""
+
+
 def _uzupelnij_kolumne3(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

@@ -104,7 +104,11 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
-from eliczydlo.uslugi.ksef import UzupelnienieKolumny3, WynikRozstrzygnieciaProby
+from eliczydlo.uslugi.ksef import (
+    UzupelnienieKolumny3,
+    WynikRozstrzygnieciaProby,
+    opis_ksiegi_po_doszlej,
+)
 
 _POL_LISTA = "proby_ksef_lista"
 _POL_ZAPYTAJ = "proby_ksef_zapytaj"
@@ -114,28 +118,9 @@ _NAGLOWKI = ("Faktura", "Środowisko", "Rozpoczęto", "Szczegóły błędu")
 
 
 def akapit_o_ksiedze(kpir: UzupelnienieKolumny3) -> str:
-    """Stan księgi po rozstrzygnięciu „doszła”. Faktura jest w KSeF, ale bez wpisu w księdze
-    sprawa wygląda na załatwioną, choć przychód i VAT nie są zapisane. CLI wypisuje to samo,
-    więc okno musi to powiedzieć."""
-    if kpir.brak_wpisu_kpir:
-        return (
-            "\n\nUWAGA — faktury NIE MA w KPiR ani w rejestrze VAT, a kolumna 3 NIE została "
-            "uzupełniona. Księgowanie tej faktury nie zostało dokończone. Dopisz wpisy przyciskiem "
-            "„Dokończ księgowanie” na ekranie faktur sprzedaży albo poleceniem "
-            "`faktury dokoncz-ksiegowanie`. Dopiero wtedy sprawa jest załatwiona."
-        )
-    if kpir.brak_dekretu:
-        return (
-            "\n\nUWAGA — faktury NIE MA w księgach (brak dekretu i wpisu w rejestrze VAT). "
-            "Księgowanie tej faktury nie zostało dokończone. Dopisz dekret przyciskiem "
-            "„Dokończ księgowanie” na ekranie faktur sprzedaży albo poleceniem "
-            "`faktury dokoncz-ksiegowanie`. Dopiero wtedy sprawa jest załatwiona."
-        )
-    if kpir.uzupelniono_teraz:
-        return "\n\nKolumna 3 KPiR uzupełniona numerem KSeF."
-    if kpir.kolumna_juz_wypelniona:
-        return f"\n\nKolumna 3 KPiR była już uzupełniona ({kpir.kolumna_juz_wypelniona})."
-    return ""
+    """Akapit okna po „doszła”: zdania z `opis_ksiegi_po_doszlej`, z odstępem."""
+    opis = opis_ksiegi_po_doszlej(kpir)
+    return f"\n\n{opis}" if opis else ""
 
 
 class ZapiszStanRecznieDialog(QDialog):
