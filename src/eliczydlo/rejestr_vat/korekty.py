@@ -116,7 +116,8 @@ def korekty_art91_ust7a(
     rok_zmiany: int,
 ) -> dict[str, Decimal]:
     """Korekty podatku naliczonego środka trwałego przy zmianie prawa do odliczenia
-    z zera na pełne (art. 91 ust. 2, 3 i 7a ustawy o VAT).
+    z zera na pełne (art. 91 ust. 7a) albo przy zmianie proporcji z art. 90, użytej w roku oddania
+    (art. 91 ust. 2 i 3 ustawy o VAT). Kwota do rozłożenia to VAT razy różnica odliczenia.
 
     `lata` to okres korekty z rejestru reguł: 5, a 10 dla nieruchomości. Okres liczy się od
     roku oddania do użytkowania, rok oddania jest pierwszym rokiem. Zmiana koryguje tylko lata

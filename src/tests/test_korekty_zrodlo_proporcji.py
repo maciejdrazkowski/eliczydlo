@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -293,3 +294,111 @@ def test_szacunek_zly_poza_zakresem_to_odmowa_bez_zapisu(conn):
 
     assert blad.value.kod == "korekty.szacunek_zly"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+# --- korekta z proporcji środka trwałego (K_44, art. 91 ust. 1–3 w związku z ust. 2) ---
+
+
+def _srodek_z_proporcja(conn, *, netto: str, vat: str, rok_oddania: int | None = 2026) -> int:
+    """Środek trwały z częściowym odliczeniem 60 % i źródłem art. 90 ust. 4. Dane oddania (rok, nieruchomość) wpisuje
+    test, gdy `rok_oddania` nie jest None; bez nich program ma pozycję do wyjaśnienia."""
+    faktura = _dodaj_fakture_zakupu(
+        conn, nr_ksef=_NR_KSEF_A, netto=netto, vat=vat, data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(
+        conn,
+        faktura,
+        prawo_do_odliczenia="czesciowe",
+        proporcja=Decimal("0.6"),
+        podstawa_czesciowego="art90",
+        srodek_trwaly=True,
+    )
+    if rok_oddania is not None:
+        conn.execute(
+            "INSERT INTO rejestr_vat_srodek_korekty (faktura_zakupu_id, rok_oddania, nieruchomosc) VALUES (?, ?, 0)",
+            (faktura, rok_oddania),
+        )
+    conn.commit()
+    return faktura
+
+
+def _sprzedaz_2026_proporcja_80(conn) -> None:
+    # Sprzedaż 2026: 80 000 zł netto z prawem (VAT 18 400 zł) i 20 000 zł zwolnione: proporcja roku 80 %.
+    faktura_op = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "80000.00", "18400.00"),), data="2026-06-10")
+    rv.zasilanie_sprzedaz(conn, faktura_op)
+    faktura_zw = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("zw", "20000.00", "0.00"),), data="2026-07-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+
+
+def _k44_w_okresie(conn, okres: str) -> list[Decimal]:
+    _, zakup = korekty_vat.wiersze_okresu(conn, okres)
+    return [w.kwoty["k_44"] for w in zakup if "k_44" in w.kwoty]
+
+
+def test_komputer_do_15000_korekta_z_proporcji_roku_raz_w_k44(conn):
+    # Komputer: 5 000 zł netto, VAT 1 150 zł, proporcja zakupu 60 %, rok oddania 2026 zakończony proporcją 80 %.
+    # Nieodliczony VAT: 1 150 × 0,4 = 460 zł przy 60 %, 1 150 × 0,2 = 230 zł przy 80 %. Korekta +460 − 230 = +230 zł.
+    # Wartość początkowa 5 000 + 460 = 5 460 zł nie przekracza 15 000 zł, więc jedna korekta w 01.2027.
+    oznacz_profil_vat(conn)
+    _srodek_z_proporcja(conn, netto="5000.00", vat="1150.00")
+    _sprzedaz_2026_proporcja_80(conn)
+
+    assert _k44_w_okresie(conn, "2027-01") == [Decimal("230.00")]
+    assert _k44_w_okresie(conn, "2027-02") == []
+    assert _k44_w_okresie(conn, "2028-01") == []
+
+
+def test_srodek_powyzej_15000_korekta_z_proporcji_rozlozona_na_piec_lat_po_460(conn):
+    # Środek 50 000 zł netto, VAT 11 500 zł. Wartość początkowa 50 000 + 4 600 = 54 600 zł > 15 000 zł.
+    # Nieodliczony VAT: 11 500 × 0,4 = 4 600 zł przy 60 %, 11 500 × 0,2 = 2 300 zł przy 80 %: korekta +2 300 zł.
+    # Nieruchomość nie: 5 lat od 2026, 2 300 / 5 = 460 zł w pierwszym okresie każdego roku 2027–2031.
+    oznacz_profil_vat(conn)
+    _srodek_z_proporcja(conn, netto="50000.00", vat="11500.00")
+    _sprzedaz_2026_proporcja_80(conn)
+
+    for rok in range(2027, 2032):
+        assert _k44_w_okresie(conn, f"{rok}-01") == [Decimal("460.00")]
+    assert _k44_w_okresie(conn, "2026-01") == []
+    assert _k44_w_okresie(conn, "2032-01") == []
+
+
+def test_srodek_bez_danych_oddania_to_pozycja_do_wyjasnien_a_nie_zero(conn):
+    oznacz_profil_vat(conn)
+    faktura = _srodek_z_proporcja(conn, netto="50000.00", vat="11500.00", rok_oddania=None)
+    _sprzedaz_2026_proporcja_80(conn)
+
+    assert _k44_w_okresie(conn, "2027-01") == []
+    wyjasnienia = list(korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
+    assert [(w.rodzaj, w.faktura_id, w.kwota) for w in wyjasnienia] == [
+        ("podstawa_nieznana", faktura, Decimal("11500.00"))
+    ]
+    assert "Brak danych środka" in wyjasnienia[0].powod
+
+
+def test_srodek_ze_zmiana_przeznaczenia_nie_dostaje_korekty_z_proporcji_drugi_raz(conn):
+    oznacz_profil_vat(conn)
+    faktura = _srodek_z_proporcja(conn, netto="50000.00", vat="11500.00", rok_oddania=None)
+    _sprzedaz_2026_proporcja_80(conn)
+    # Zmiana na pełne odliczenie od 1.03.2027 zapisuje dane oddania i wiersz zmiany. Korekty z proporcji nie wolno dodać
+    # obok korekty ze zmiany: w 01.2027 nie ma K_44, a w wyjaśnieniach jest pozycja, że trzeba rozliczyć ją ręcznie.
+    korekty_vat.zmiana_przeznaczenia(
+        conn,
+        faktura_zakupu_id=faktura,
+        data_zmiany=date(2027, 3, 1),
+        prawo_do_odliczenia="pelne",
+        proporcja=None,
+        rok_oddania=2026,
+        miesiac_oddania=None,
+        nieruchomosc=False,
+        podstawa_pelnego=None,
+        kontekst=kontekst_testowy(),
+    )
+
+    assert _k44_w_okresie(conn, "2027-01") == []
+    wyjasnienia = list(korekty_vat.wyjasnienia_okresu(conn, "2027-01"))
+    assert len(wyjasnienia) == 1 and "ze zmianą przeznaczenia" in wyjasnienia[0].powod
+    # K_44 w pozostałych okresach to dokładnie kwoty ze zmiany, bez dublowania z proporcji.
+    for okres, kwota in korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura).items():
+        assert _k44_w_okresie(conn, okres) == [kwota]
