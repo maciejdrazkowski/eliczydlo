@@ -123,6 +123,25 @@ def test_pobranie_schodzi_do_piatku_dla_poniedzialku(qtbot, watek_gotowy, pomost
     assert dialog._tabela.text() == "231/A/NBP/2026"
 
 
+def test_kurs_vat_trafia_tylko_do_pol_vat(qtbot, watek_gotowy, pomost_zadan):
+    """C105#3. Pobranie dla celu 'vat' idzie z dnia obowiązku (wcześniejsza z dat wykonania i zapłaty) i kończy
+    wyłącznie w polach VAT; pola kursu PIT zostają puste. Dane: wykonanie 30.11, wystawienie i zapłata 04.12.
+    Dzień obowiązku to 30.11, więc kurs z dnia przed nim to 27.11: 4,4673, tabela 231/A/NBP/2026."""
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wykonania.setDate(QDate(2026, 11, 30))
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 4))
+    dialog._data_zaplaty.setDate(QDate(2026, 12, 4))
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp("vat")
+
+    assert dialog._kurs_vat.text() == "4,4673"
+    assert dialog._tabela_vat.text() == "231/A/NBP/2026"
+    assert dialog._kurs.text() == ""
+    assert dialog._tabela.text() == ""
+
+
 def test_bez_waluty_nic_nie_zleca(qtbot, watek_gotowy, pomost_zadan):
     dialog, pomost = _dialog(qtbot, watek_gotowy, pomost_zadan)
     dialog._waluta.setText("")
