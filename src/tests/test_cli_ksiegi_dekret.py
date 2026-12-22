@@ -826,7 +826,7 @@ def test_dekret_zakup_zwyklej_faktury_wypisuje_rejestr_vat(
 def test_rozrachunki_lista_dla_zapisu_z_bilansu_otwarcia_pokazuje_dekret_myslnik(
     spolka: Path, capsys
 ) -> None:
-    """Bilans otwarcia nie ma numeru w dzienniku: lista pokazuje „dekret -”, a nie „None”."""
+    """Bilans otwarcia nie ma numeru w dzienniku: lista pisze „bilans otwarcia”, a nie „None” ani „dekret -”."""
     conn = db.polacz(_baza(spolka))
     try:
         kontekst = kontekst_testowy("bilans otwarcia")
@@ -857,5 +857,5 @@ def test_rozrachunki_lista_dla_zapisu_z_bilansu_otwarcia_pokazuje_dekret_myslnik
     assert main(["--config", str(spolka), "ksiegi", "rozrachunki", "lista"]) == 0
 
     wyjscie = capsys.readouterr().out
-    assert f"zapis {zapis_id}, dekret -, konto {konto}" in wyjscie
+    assert f"zapis {zapis_id}, bilans otwarcia, konto {konto}" in wyjscie
     assert "None" not in wyjscie

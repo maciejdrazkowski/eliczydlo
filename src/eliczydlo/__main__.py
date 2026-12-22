@@ -1667,19 +1667,22 @@ def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
 
     na_dzien = date.fromisoformat(args.na_dzien) if args.na_dzien else None
     cfg, conn = _otworz_baze(args)
+    kontekst = _kontekst(cfg, "ksiegi rozrachunki lista")
     try:
         wiersze = polecenia.rozrachunki_lista(
+            cfg,
             conn,
+            kontekst=kontekst,
             na_dzien=na_dzien,
             nip=args.nip,
             rodzaj=args.rodzaj,
             konto_syntetyczne=args.konto,
             tylko_otwarte=args.otwarte,
         )
-        rozliczenia = {r.id: polecenia.rozliczenia_rozrachunku(conn, r.id) for r in wiersze}
-        zapisy = polecenia.lista_zapisow_do_rozliczenia(
-            cfg, conn, kontekst=_kontekst(cfg, "ksiegi rozrachunki lista")
-        )
+        rozliczenia = {
+            r.id: polecenia.rozliczenia_rozrachunku(cfg, conn, r.id, kontekst=kontekst) for r in wiersze
+        }
+        zapisy = polecenia.lista_zapisow_do_rozliczenia(cfg, conn, kontekst=kontekst)
     finally:
         conn.close()
     if not wiersze:
@@ -1697,7 +1700,8 @@ def _polecenie_ksiegi_rozrachunki_lista(args: argparse.Namespace) -> int:
         )
     for r in wiersze:
         print(
-            f"rozrachunek {r.id}: zapis {r.zapis_id}, dekret {'-' if r.numer_dekretu is None else r.numer_dekretu}, "
+            f"rozrachunek {r.id}: zapis {r.zapis_id}, "
+            f"{'bilans otwarcia' if r.numer_dekretu is None else f'dekret {r.numer_dekretu}'}, "
             f"konto {r.konto_numer}, NIP {r.kontrahent_nip}, {r.rodzaj}, termin {r.termin.isoformat()}, "
             f"kwota {r.kwota} zł, rozliczono {r.rozliczono} zł, pozostało {r.pozostalo} zł"
         )
@@ -1717,9 +1721,14 @@ def _polecenie_ksiegi_rozrachunki_rozliczenia(args: argparse.Namespace) -> int:
     """`ksiegi rozrachunki rozliczenia` — rozliczenia jednego rozrachunku; ich id podaje `cofnij`."""
     from eliczydlo.klienci import polecenia
 
-    _cfg, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
-        wiersze = polecenia.rozliczenia_rozrachunku(conn, args.rozrachunek)
+        wiersze = polecenia.rozliczenia_rozrachunku(
+            cfg,
+            conn,
+            args.rozrachunek,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki rozliczenia"),
+        )
     finally:
         conn.close()
     if not wiersze:
@@ -1811,10 +1820,12 @@ def _polecenie_ksiegi_rozrachunki_wiekowanie(args: argparse.Namespace) -> int:
     """`ksiegi rozrachunki wiekowanie` — otwarte rozrachunki po przedziałach dni po terminie."""
     from eliczydlo.klienci import polecenia
 
-    _cfg, conn = _otworz_baze(args)
+    cfg, conn = _otworz_baze(args)
     try:
         wynik = polecenia.wiekowanie_rozrachunkow(
+            cfg,
             conn,
+            kontekst=_kontekst(cfg, "ksiegi rozrachunki wiekowanie"),
             na_dzien=date.fromisoformat(args.na_dzien),
             rodzaj=args.rodzaj,
             konto_syntetyczne=args.konto,
