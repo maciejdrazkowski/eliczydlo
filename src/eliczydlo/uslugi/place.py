@@ -732,6 +732,24 @@ def _sprawdz_zawieszenie_umowy(conn: sqlite3.Connection, od: date, do: date | No
     )
 
 
+def _nowo_objete_dni(
+    stary_od: date, stary_do: date | None, nowy_od: date, nowy_do: date | None
+) -> list[tuple[date, date | None]]:
+    """Części nowego okresu umowy, których stary okres nie obejmował: dni dopisane z przodu i z tyłu.
+    Skrócenie nie daje żadnej części, więc przy zawieszeniu nie ma tu czego sprawdzać."""
+    czesci: list[tuple[date, date | None]] = []
+    koniec_przodu = stary_od - timedelta(days=1)
+    if nowy_do is not None:
+        koniec_przodu = min(koniec_przodu, nowy_do)
+    if nowy_od <= koniec_przodu:
+        czesci.append((nowy_od, koniec_przodu))
+    if stary_do is not None:
+        poczatek_tylu = max(nowy_od, stary_do + timedelta(days=1))
+        if nowy_do is None or poczatek_tylu <= nowy_do:
+            czesci.append((poczatek_tylu, nowy_do))
+    return czesci
+
+
 def zapisz_umowe_placowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -884,7 +902,9 @@ def skoryguj_umowe_placowa(
     dzielo_na_rzecz_pracodawcy: bool | None = None,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
-    Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
+    Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem.
+    Zawieszenie (art. 22 ustawy Prawo przedsiębiorców) blokuje tylko dni, które umowa o pracę dopiero
+    obejmuje, a przy zmianie rodzaju na umowę o pracę cały okres."""
     stara = kartoteka.pobierz_umowe(conn, umowa_id)
     if stara is None:
         raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
@@ -910,6 +930,14 @@ def skoryguj_umowe_placowa(
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
+    if rodzaj == "umowa_o_prace":
+        nowe_dni = (
+            _nowo_objete_dni(stara.obowiazuje_od, stara.obowiazuje_do, pola.od, pola.do)
+            if stara.rodzaj == "umowa_o_prace"
+            else [(pola.od, pola.do)]
+        )
+        for czesc_od, czesc_do in nowe_dni:
+            _sprawdz_zawieszenie_umowy(conn, czesc_od, czesc_do)
     dane_przed = _slownik_umowy(
         ubezpieczony_id=stara.ubezpieczony_id,
         dzielo_na_rzecz_pracodawcy=stara.dzielo_na_rzecz_pracodawcy,
