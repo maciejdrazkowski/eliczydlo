@@ -14079,6 +14079,7 @@ def _polecenie_place_dywidenda(args: argparse.Namespace) -> int:
             podstawa_zaliczki=args.podstawa_zaliczki,
             podzial_id=args.podzial,
             udzial=args.udzial,
+            zysk_spoza_ryczaltu=args.zysk_spoza_ryczaltu,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -21920,6 +21921,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_dywidenda.add_argument(
         "--udzial", type=_procent, default=None, metavar="PROCENT",
         help="spółka na ryczałcie: udział wspólnika w zysku w procentach (art. 30a ust. 19 ustawy o PIT)",
+    )
+    place_dywidenda.add_argument(
+        "--zysk-spoza-ryczaltu", action="store_true",
+        help="wypłata z zysku sprzed ryczałtu: bez pomniejszenia z art. 30a ust. 19 i bez podziału; wymagane, gdy "
+        "spółka ma podziały z ryczałtu, a wypłata ich nie wskazuje",
     )
     place_odsetki = place_sub.add_parser(
         "odsetki-wspolnika",

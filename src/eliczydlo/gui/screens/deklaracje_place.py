@@ -728,7 +728,7 @@ class EkranDeklaracjePlace(QWidget):
         )
 
     def _pokaz_ryczalt_dywidendy(self, stan: StanRyczaltu) -> None:
-        if not stan.ryczalt:
+        if not stan.pola_podzialu:
             self._zapisz_dywidende(podzial_id=None, udzial=None)
             return
         podzial_id: int | None = None
@@ -745,6 +745,19 @@ class EkranDeklaracjePlace(QWidget):
             indeks = opisy.index(wybor)
             if indeks > 0:
                 podzial_id = stan.podzialy[indeks - 1].id
+        if podzial_id is None:
+            # Bez podziału program nie zgaduje, skąd jest zysk: pyta wprost, czy wypłata idzie z zysku sprzed ryczałtu.
+            odpowiedz = QMessageBox.question(
+                self,
+                "Dywidenda",
+                "Wypłata bez podziału zysku z ryczałtu. Czy idzie z zysku sprzed ryczałtu (spoza ryczałtu)?\n"
+                "Tak: bez pomniejszenia z art. 30a ust. 19 PIT. Nie: spółka na ryczałcie albo z podziałami z ryczałtu "
+                "musi wskazać podział, inaczej program odmówi.",
+            )
+            self._zapisz_dywidende(
+                podzial_id=None, udzial=None, zysk_spoza_ryczaltu=odpowiedz == QMessageBox.StandardButton.Yes
+            )
+            return
         udzial_tekst, ok = QInputDialog.getText(
             self, "Dywidenda", "Udział wspólnika w zysku z podziału (%, np. 100; pusty = brak):"
         )
@@ -757,7 +770,9 @@ class EkranDeklaracjePlace(QWidget):
             return
         self._zapisz_dywidende(podzial_id=podzial_id, udzial=udzial)
 
-    def _zapisz_dywidende(self, *, podzial_id: int | None, udzial: Any) -> None:
+    def _zapisz_dywidende(
+        self, *, podzial_id: int | None, udzial: Any, zysk_spoza_ryczaltu: bool = False
+    ) -> None:
         wpis = self._wpis_dywidendy
         assert wpis is not None, "dywidenda zapisywana bez wpisanej wypłaty"
         self._ustaw_zajety(True)
@@ -776,6 +791,7 @@ class EkranDeklaracjePlace(QWidget):
             podstawa_zaliczki=wpis["podstawa_zaliczki"],
             podzial_id=podzial_id,
             udzial=udzial,
+            zysk_spoza_ryczaltu=zysk_spoza_ryczaltu,
         )
 
     def _odsetki_wspolnika(self) -> None:

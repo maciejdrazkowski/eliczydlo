@@ -135,6 +135,14 @@ def _sprawdz_udzialy_w_podziale(conn: sqlite3.Connection, *, podzial_id: int, ws
         )
 
 
+def _sa_podzialy_ryczaltu(conn: sqlite3.Connection) -> bool:
+    """Czy w bazie jest chociaż jeden podział zysku z okresu ryczałtu (niezależnie od tego, czy spółka jest
+    na ryczałcie dziś). Od tego zależy, czy wypłata bez podziału wymaga oznaczenia zysku."""
+    return conn.execute(
+        "SELECT 1 FROM estonski_podstawa WHERE rodzaj = ? LIMIT 1", (podatki_estonski.RODZAJ_PODZIELONY_ZYSK,)
+    ).fetchone() is not None
+
+
 def _pomniejszenie_estonskie(
     conn: sqlite3.Connection,
     *,
@@ -145,36 +153,64 @@ def _pomniejszenie_estonskie(
     podzial_id: int | None,
     udzial: Decimal | None,
     wspolnik: str,
+    zysk_spoza_ryczaltu: bool,
 ) -> tuple[int, int | None, int | None]:
     """Limit pomniejszenia PIT z art. 30a ust. 19 w groszach, z numerem podziału i udziałem w bps.
 
-    Poza ryczałtem (kartoteka CIT na dzień wypłaty) podział i udział nie mają sensu, więc ich podanie to
-    odmowa. W ryczałcie dywidenda musi wskazywać podział z uchwały o tej samej dacie, a łączne wypłaty z tego
-    podziału nie mogą przekroczyć jego kwoty. Zaliczka na dywidendę w ryczałcie odmawia: art. 28p ust. 3.
+    Prawo do pomniejszenia zależy od tego, skąd jest zysk, a nie od formy spółki w dniu wypłaty: wypłata
+    z podziału zysku z okresu ryczałtu (`estonski_podstawa`, rodzaj podzielony_zysk) dostaje pomniejszenie
+    także po wyjściu z ryczałtu. Program nie zgaduje pochodzenia zysku. Gdy spółka ma podziały z ryczałtu,
+    a wypłata ich nie wskazuje, trzeba ją oznaczyć jako zysk spoza ryczałtu; bez tego odmowa. Zysk spoza
+    ryczałtu nie dostaje pomniejszenia i nie wymaga podziału. Zaliczka na dywidendę nie ma podziału, a na
+    ryczałcie odmawia: art. 28p ust. 3.
 
     Limit to należne pomniejszenie wspólnika od całego podziału (90 % albo 70 % iloczynu udziału i ryczałtu)
     minus to, co odjęły wcześniejsze raty tego wspólnika z tego podziału. Suma pomniejszeń wszystkich rat
     nie przekracza więc pomniejszenia od podziału. Przycięcie do PIT tej raty robi wołający."""
+    if rodzaj != podatki_dywidenda.RODZAJ_DYWIDENDA and (
+        podzial_id is not None or udzial is not None or zysk_spoza_ryczaltu
+    ):
+        raise NieprawidloweDaneError(
+            "Pomniejszenie z art. 30a ust. 19 PIT dotyczy wypłaty dywidendy z podziału zysku. Zaliczka na dywidendę "
+            "nie ma podziału ani oznaczenia zysku: podaj ją bez tych pól.",
+            kod="dywidenda.zaliczka_podzial",
+        )
+    if zysk_spoza_ryczaltu and (podzial_id is not None or udzial is not None):
+        raise NieprawidloweDaneError(
+            "Wypłata nie może jednocześnie wskazywać podziału zysku z ryczałtu i być zyskiem spoza ryczałtu.",
+            kod="dywidenda.zysk_i_podzial",
+        )
     profil = uslugi_cit.profil_lub_brak(conn, na_dzien=data_wyplaty)
-    if profil is None or profil.status_podatnika != "ryczalt":
-        if podzial_id is not None or udzial is not None:
-            raise NieprawidloweDaneError(
-                "Podział i udział podaje się tylko przy zysku z ryczałtu od dochodów spółek. Kartoteka CIT na dzień "
-                "wypłaty wskazuje inną formę.",
-                kod="dywidenda.podzial_bez_ryczaltu",
-            )
-        return 0, None, None
-    if rodzaj != podatki_dywidenda.RODZAJ_DYWIDENDA:
+    ryczalt = profil is not None and profil.status_podatnika == "ryczalt"
+    if ryczalt and rodzaj != podatki_dywidenda.RODZAJ_DYWIDENDA:
         raise NieprawidloweDaneError(
             "Zaliczka na dywidendę ze spółki na ryczałcie wymaga odliczenia ryczałtu z art. 28p ust. 3 ustawy o CIT, "
             "którego program nie liczy: rozlicza się ją poza programem.",
             kod="dywidenda.zaliczka_ryczalt",
         )
+    if zysk_spoza_ryczaltu:
+        return 0, None, None
+    if podzial_id is None and udzial is None:
+        if ryczalt:
+            raise NieprawidloweDaneError(
+                "Dywidenda z zysku na ryczałcie wymaga podziału (numer pozycji ryczałtu z uchwały, `estonski podstawa dodaj`) "
+                "i udziału wspólnika w zysku w procentach. Od nich zależy pomniejszenie PIT z art. 30a ust. 19. "
+                "Gdy wypłata idzie z zysku sprzed ryczałtu, oznacz ją jako zysk spoza ryczałtu.",
+                kod="dywidenda.ryczalt_brak_podzialu",
+            )
+        if _sa_podzialy_ryczaltu(conn):
+            raise NieprawidloweDaneError(
+                "Spółka ma podziały zysku z okresu ryczałtu, więc program nie wie, czy ta wypłata idzie z takiego zysku. "
+                "Podaj podział i udział wspólnika w zysku (art. 30a ust. 19 PIT), albo oznacz wypłatę jako zysk "
+                "spoza ryczałtu.",
+                kod="dywidenda.zysk_bez_wskazania",
+            )
+        return 0, None, None
     if podzial_id is None or udzial is None:
         raise NieprawidloweDaneError(
-            "Dywidenda z zysku na ryczałcie wymaga podziału (numer pozycji ryczałtu z uchwały, `estonski podstawa dodaj`) "
-            "i udziału wspólnika w zysku w procentach. Od nich zależy pomniejszenie PIT z art. 30a ust. 19.",
-            kod="dywidenda.ryczalt_brak_podzialu",
+            "Podział zysku i udział wspólnika podaje się razem: podział (`estonski podstawa dodaj`) bez udziału "
+            "albo udział bez podziału nie wyznaczają pomniejszenia.",
+            kod="dywidenda.podzial_udzial_razem",
         )
     wiersz = conn.execute(
         "SELECT rodzaj, data, kwota_grosze, ryczalt_grosze FROM estonski_podstawa WHERE id = ?", (podzial_id,)
@@ -247,9 +283,12 @@ def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[st
 
 @dataclass(frozen=True)
 class StanRyczaltu:
-    """Czy wypłata z dnia wypłaty idzie z ryczałtu i, gdy tak, jakie podziały zysku można wskazać."""
+    """Czy formularz pyta o podział zysku i udział wspólnika, i jakie podziały można wskazać.
 
-    ryczalt: bool
+    Pyta, gdy spółka jest na ryczałcie na dzień wypłaty albo ma w bazie podziały zysku z okresu ryczałtu: wtedy
+    wypłata z takiego zysku może być po wyjściu z ryczałtu."""
+
+    pola_podzialu: bool
     podzialy: tuple[uslugi_estonski.Podstawa, ...]
 
 
@@ -264,13 +303,14 @@ def podzialy_zysku_ryczaltu(
 
 
 def stan_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, *, na_dzien: date, rok: int) -> StanRyczaltu:
-    """Kartoteka CIT na dzień wypłaty. Przy ryczałcie dołącza podziały zysku za `rok`, żeby wpisujący
-    wybrał podział i udział. Czysty odczyt: nie odmawia wpisu, odmowę wydaje zapis."""
+    """Kartoteka CIT na dzień wypłaty. Gdy formularz pyta o podział, dołącza podziały zysku za `rok`, żeby
+    wpisujący wybrał podział i udział. Czysty odczyt: nie odmawia wpisu, odmowę wydaje zapis."""
     wymagaj_spolki_wspolnika(cfg)
     profil = uslugi_cit.profil_lub_brak(conn, na_dzien=na_dzien)
-    if profil is None or profil.status_podatnika != "ryczalt":
-        return StanRyczaltu(ryczalt=False, podzialy=())
-    return StanRyczaltu(ryczalt=True, podzialy=podzialy_zysku_ryczaltu(cfg, conn, rok=rok))
+    ryczalt = profil is not None and profil.status_podatnika == "ryczalt"
+    if not ryczalt and not _sa_podzialy_ryczaltu(conn):
+        return StanRyczaltu(pola_podzialu=False, podzialy=())
+    return StanRyczaltu(pola_podzialu=True, podzialy=podzialy_zysku_ryczaltu(cfg, conn, rok=rok))
 
 
 def _termin_pit8ar(rok_wyplaty: int) -> date:
@@ -296,11 +336,13 @@ def zapisz_dywidende(
     podstawa_zaliczki: Decimal | None = None,
     podzial_id: int | None = None,
     udzial: Decimal | None = None,
+    zysk_spoza_ryczaltu: bool = False,
 ) -> WynikDywidendy:
     """Wpis dywidendy albo zaliczki wspólnikowi: podatek 19 % przy wypłacie, termin wpłaty i
     wiersz PIT-8AR. Odmowa, gdy podmiot nie jest spółką z o.o., gdy brakuje daty wypłaty, gdy wypłata
-    przypada w likwidacji (KSH art. 275 § 2) albo gdy wpis łamie KSH art. 193-195. Na ryczałcie od dochodów spółek dywidenda pomniejsza PIT o ryczałt od swojego
-    podziału (art. 30a ust. 19)."""
+    przypada w likwidacji (KSH art. 275 § 2) albo gdy wpis łamie KSH art. 193-195. Pomniejszenie PIT o ryczałt z podziału (art. 30a ust. 19)
+    dostaje dywidenda z podziału zysku z okresu ryczałtu, także po wyjściu z ryczałtu. Wypłata z zysku spoza
+    ryczałtu idzie z `zysk_spoza_ryczaltu=True`, bez pomniejszenia."""
     wymagaj_spolki_wspolnika(cfg)
     wspolnik_n = _wspolnik(wspolnik)
     kwota_g = _grosze(kwota)
@@ -331,6 +373,7 @@ def zapisz_dywidende(
         podzial_id=podzial_id,
         udzial=udzial,
         wspolnik=wspolnik_n,
+        zysk_spoza_ryczaltu=zysk_spoza_ryczaltu,
     )
     stawka = rejestr_regul.wartosc(rejestr_regul.DYWIDENDA_PIT_STAWKA, dzien_wyplaty)
     # Podstawa w pełnych złotych przed stawką (art. 63 § 1 OP), potem podatek zaokrąglony do złotych.

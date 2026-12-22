@@ -72,6 +72,14 @@ def _data_wymagana(tekst: str, nazwa: str) -> date:
     return data
 
 
+def _zysk_spoza_ryczaltu(tekst: str) -> bool:
+    """Pole „Zysk spoza ryczałtu”: „tak” albo pusto (nie). Inny napis to odmowa, nie zgadywanie."""
+    wartosc = tekst.strip().lower()
+    if wartosc not in ("", "tak", "nie"):
+        raise ValueError("Pole „Zysk spoza ryczałtu”: wpisz tak albo zostaw puste.")
+    return wartosc == "tak"
+
+
 def _liczba_albo_brak(tekst: str, nazwa: str) -> int | None:
     """Liczba całkowita albo brak (pusty tekst); zły napis to odmowa z nazwą pola."""
     if not tekst.strip():
@@ -554,6 +562,7 @@ def zapisz_dywidende(
     podstawa_zaliczki: str = Form(""),
     podzial: str = Form(""),
     udzial: str = Form(""),
+    zysk_spoza_ryczaltu: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
@@ -580,6 +589,7 @@ def zapisz_dywidende(
             podstawa_zaliczki=None if not podstawa_zaliczki.strip() else parsuj_kwote(podstawa_zaliczki),
             podzial_id=_liczba_albo_brak(podzial, "podział zysku z ryczałtu"),
             udzial=None if not udzial.strip() else parsuj_udzial_procent(udzial),
+            zysk_spoza_ryczaltu=_zysk_spoza_ryczaltu(zysk_spoza_ryczaltu),
         )
         # Stawka na dzień wypłaty; bez daty wypłaty to dzisiaj.
         stawka = rejestr_regul.procent_tekst(rejestr_regul.DYWIDENDA_PIT_STAWKA, _data_albo_brak(wyplata, "wypłata") or kon.teraz.date())
