@@ -27,7 +27,6 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QGroupBox,
-    QHBoxLayout,
     QLabel,
     QLineEdit,
     QPlainTextEdit,
@@ -43,6 +42,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera, opis_pliku
 from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
@@ -105,7 +105,8 @@ class PanelXmlPit36l(QGroupBox):
         self._uzasadnienie.setObjectName("pit36l_xml_uzasadnienie")
         self._uzasadnienie.setPlaceholderText(_NAPIS_UZASADNIENIA_BEZ_PROGU)
 
-        self._uklad_akcji = QHBoxLayout()
+        # Rząd zawija elementy na wąskim oknie, zamiast rozpychać panel do sumy ich szerokości.
+        self._uklad_akcji = RzadZawijany()
         self._uklad_akcji.addWidget(QLabel("Rok:"))
         self._uklad_akcji.addWidget(self._selektor_rok)
         self._uklad_akcji.addWidget(self._korekta)
@@ -156,7 +157,7 @@ class PanelXmlPit36l(QGroupBox):
 
     def dodaj_akcje(self, widget: QWidget) -> None:
         """Kolejny przycisk obok „Plik XML PIT-36L za rok” (wysyłka testowa)."""
-        self._uklad_akcji.insertWidget(self._uklad_akcji.count() - 1, widget)
+        self._uklad_akcji.addWidget(widget)
 
     def odswiez(self) -> None:
         """Zleca odczyt progu z art. 81 § 2b OP, który wchodzi do napisu pola uzasadnienia.

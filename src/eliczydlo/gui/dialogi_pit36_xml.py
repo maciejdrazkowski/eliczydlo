@@ -40,6 +40,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.pliki_zdalne import PrzyciskPlikuSerwera
 from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 if TYPE_CHECKING:
@@ -359,7 +360,8 @@ class PanelXmlPit36(QGroupBox):
         self._uzasadnienie.setObjectName("pit36_xml_uzasadnienie")
         self._uzasadnienie.setPlaceholderText(_NAPIS_UZASADNIENIA_BEZ_PROGU)
 
-        uklad_akcji = QHBoxLayout()
+        # Rząd zawija elementy na wąskim oknie, zamiast rozpychać panel do sumy ich szerokości.
+        uklad_akcji = RzadZawijany()
         uklad_akcji.addWidget(QLabel("Rok:"))
         uklad_akcji.addWidget(self._selektor_rok)
         uklad_akcji.addWidget(self._przycisk_dane)
@@ -380,6 +382,8 @@ class PanelXmlPit36(QGroupBox):
         self._tabela_ulg.setObjectName("pit36_ulgi_tabela")
         self._tabela_ulg.setHorizontalHeaderLabels(["Rodzaj", "Nr", "Szczegóły"])
         self._tabela_ulg.horizontalHeader().setStretchLastSection(True)
+        # W przewijaniu ekranu tabela bez minimum ściska się do kilku pikseli, gdy okno jest niskie.
+        self._tabela_ulg.setMinimumHeight(200)
         self._tabela_ulg.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self._tabela_ulg.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self._tabela_ulg.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)

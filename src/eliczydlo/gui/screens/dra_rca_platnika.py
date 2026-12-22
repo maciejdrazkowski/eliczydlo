@@ -7,11 +7,12 @@ nie liczy. Odpowiednik na stronie: `web/trasy/dra_rca_platnika.py`.
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QWidget
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui.dialogi_dra_rca import PanelDraRcaPlatnika
 from eliczydlo.gui.powloka import naglowek_ekranu
+from eliczydlo.gui.uklady import uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 
@@ -20,18 +21,8 @@ class EkranDraRcaPlatnika(QWidget):
         super().__init__(parent)
         self.panel = PanelDraRcaPlatnika(cfg, watek, miejsce="place")
 
-        tresc = QWidget()
-        uklad_tresci = QVBoxLayout(tresc)
+        # Panel z wydrukiem bywa wyższy niż okno, więc treść przewija się w obszarze.
+        uklad_tresci = uklad_przewijany(self)
         uklad_tresci.addWidget(naglowek_ekranu("Płace — DRA i RCA płatnika"))
         uklad_tresci.addWidget(self.panel)
         uklad_tresci.addStretch()
-
-        # Panel z wydrukiem bywa wyższy niż okno, więc treść przewija się w obszarze.
-        przewijanie = QScrollArea()
-        przewijanie.setWidget(tresc)
-        przewijanie.setWidgetResizable(True)
-        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
-
-        uklad = QVBoxLayout(self)
-        uklad.setContentsMargins(0, 0, 0, 0)
-        uklad.addWidget(przewijanie)
