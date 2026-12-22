@@ -26,7 +26,8 @@ zamiast odpowiedzi z własnej kartoteki.
 from __future__ import annotations
 
 import sqlite3
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
 from typing import Any
 
@@ -84,6 +85,22 @@ def kartoteka_spolki(conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
     """Okresy kartoteki statusu VAT spółki, od najstarszego. Pusta krotka:
     spółka nie ma kartoteki."""
     return _czytaj(conn, _TABELA_SPOLKI)
+
+
+def z_kartoteki_spolki(conn: sqlite3.Connection) -> bool:
+    """Czy statusy VAT podmiotu idą z kartoteki spółki, a nie z profilu JDG. `okresy` odmawia, gdy obie tabele mają
+    wiersze naraz, więc wystarczy zajrzeć do tabeli spółki."""
+    return bool(kartoteka_spolki(conn))
+
+
+def podstawa_okresu_spolki(conn: sqlite3.Connection, obowiazuje_od: date) -> str | None:
+    """Podstawa wpisu kartoteki spółki, którego okres zaczyna się `obowiazuje_od`; `None`, gdy takiego wpisu nie ma.
+    `OkresVat` odczytu statusu podstawy nie niesie, a korekta ją porównuje, więc pyta o nią tutaj."""
+    wiersz = conn.execute(
+        f"SELECT podstawa FROM {_TABELA_SPOLKI} WHERE obowiazuje_od = ?",  # noqa: S608
+        (obowiazuje_od.isoformat(),),
+    ).fetchone()
+    return None if wiersz is None else str(wiersz[0])
 
 
 def okresy(conn: sqlite3.Connection) -> tuple[OkresVat, ...]:
@@ -145,6 +162,79 @@ def _sprawdz_status_i_podstawe(status_vat: str, podstawa: str) -> None:
         )
 
 
+def sprawdz_granice_zmiany_metody(
+    *,
+    poprzedni_status: str,
+    nowy_status: str,
+    poprzednia: str,
+    nowa: str,
+    poprzednia_kasowa: bool | None,
+    nowa_kasowa: bool | None,
+    obowiazuje_od: date,
+) -> None:
+    """Zmiana metody JPK (miesięczna ↔ kwartalna) albo metody kasowej między dwoma okresami czynnymi (profil JDG
+    albo kartoteka spółki) wchodzi tylko od pierwszego dnia kwartału. Art. 99 ust. 3 ustawy o VAT: przejście na
+    kwartalne składa się po zawiadomieniu do 25. dnia drugiego miesiąca kwartału, za który złożona będzie pierwsza
+    deklaracja kwartalna. Powrót na miesięczne od pierwszego miesiąca kwartału wynika z art. 99 ust. 3c–3e i ust. 4.
+    Start w środku kwartału dałby miesiąc z dniami obu metod, więc zmianę odrzucamy przy zapisie.
+    Okres zwolniony albo niezarejestrowany nie ma metody, więc rejestracja w środku kwartału przechodzi."""
+    if poprzedni_status != "czynny" or nowy_status != "czynny":
+        return
+    # Brak odpowiedzi (`None`) i „nie” to ta sama metoda zwykła: zmienia się dopiero „tak”.
+    zmiana_kasowej = bool(poprzednia_kasowa) != bool(nowa_kasowa)
+    if poprzednia == nowa and not zmiana_kasowej:
+        return
+    if obowiazuje_od.month not in (1, 4, 7, 10) or obowiazuje_od.day != 1:
+        co = f"metody JPK ({poprzednia} → {nowa})" if poprzednia != nowa else "metody kasowej"
+        raise NieprawidloweDaneError(
+            f"Zmiana {co} od {obowiazuje_od.isoformat()} "
+            "jest możliwa tylko od pierwszego dnia kwartału (1 stycznia, 1 kwietnia, "
+            "1 lipca albo 1 października), bo art. 99 ust. 3 ustawy o VAT zmienia metodę "
+            "od początku kwartału.", kod="podatki.profil"
+        )
+
+
+def _sprawdz_pare_okresow(poprzedni: OkresVat, nastepny: OkresVat) -> None:
+    """Granica jednej pary sąsiadów. Okres bez odpowiedzi (wiersz sprzed migracji 0480) nie blokuje: inaczej
+    zamknęłaby się jedyna droga jego uzupełnienia (`popraw`)."""
+    if any(
+        wartosc is None
+        for wartosc in (
+            poprzedni.czestotliwosc_jpk,
+            poprzedni.metoda_kasowa,
+            nastepny.czestotliwosc_jpk,
+            nastepny.metoda_kasowa,
+        )
+    ):
+        return
+    sprawdz_granice_zmiany_metody(
+        poprzedni_status=poprzedni.status_vat,
+        nowy_status=nastepny.status_vat,
+        poprzednia=str(poprzedni.czestotliwosc_jpk),
+        nowa=str(nastepny.czestotliwosc_jpk),
+        poprzednia_kasowa=poprzedni.metoda_kasowa,
+        nowa_kasowa=nastepny.metoda_kasowa,
+        obowiazuje_od=nastepny.obowiazuje_od,
+    )
+
+
+def sprawdz_granice_kartoteki_spolki(okresy: Sequence[OkresVat], zmieniony_od: date) -> None:
+    """Granica kwartału dla okresu kartoteki spółki, który zaczyna się `zmieniony_od`, z OBOMA sąsiadami, którzy do
+    niego przylegają: poprzedni kończy się dzień przed nim, następny zaczyna się dzień po jego końcu. `okresy` to
+    kartoteka PO zapisie, więc przyleganie nie zależy od kolejności zapisów. Sąsiad nieprzylegający (luka) nie jest
+    zmianą między okresami czynnymi, więc go nie sprawdza."""
+    indeks = next(n for n, okres in enumerate(okresy) if okres.obowiazuje_od == zmieniony_od)
+    zmieniony = okresy[indeks]
+    if indeks > 0 and okresy[indeks - 1].obowiazuje_do == zmieniony.obowiazuje_od - timedelta(days=1):
+        _sprawdz_pare_okresow(okresy[indeks - 1], zmieniony)
+    if (
+        indeks + 1 < len(okresy)
+        and zmieniony.obowiazuje_do is not None
+        and okresy[indeks + 1].obowiazuje_od == zmieniony.obowiazuje_do + timedelta(days=1)
+    ):
+        _sprawdz_pare_okresow(zmieniony, okresy[indeks + 1])
+
+
 def ustal_spolki(
     conn: sqlite3.Connection,
     *,
@@ -176,6 +266,20 @@ def ustal_spolki(
                     kod="podatki.status_vat_spolki",
                 )
             koniec = obowiazuje_od - timedelta(days=1)
+        okresy_po = list(kartoteka_spolki(conn))
+        if otwarty is not None:
+            okresy_po[-1] = replace(okresy_po[-1], obowiazuje_do=koniec)
+        okresy_po.append(
+            OkresVat(
+                obowiazuje_od=obowiazuje_od,
+                obowiazuje_do=None,
+                status_vat=status_vat,
+                czestotliwosc_jpk=czestotliwosc_jpk,
+                metoda_kasowa=metoda_kasowa,
+            )
+        )
+        sprawdz_granice_kartoteki_spolki(okresy_po, obowiazuje_od)
+        if otwarty is not None:
             conn.execute(
                 f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_do = ? WHERE id = ?",  # noqa: S608
                 (koniec.isoformat(), int(otwarty[0])),
@@ -260,7 +364,10 @@ def popraw_spolki(
             "metoda_kasowa": metoda_kasowa,
             "powod": powod.strip(),
         }
-        if nowy_od is not None and nowy_od != obowiazuje_od:
+        # Walidacje przesunięcia idą przed granicą i przed każdym UPDATE, żeby błąd danych nie był zgłoszony jako granica.
+        nowy_poczatek = nowy_od if nowy_od is not None and nowy_od != obowiazuje_od else None
+        poprzedni = okresy[-2] if nowy_poczatek is not None and len(okresy) > 1 else None
+        if nowy_poczatek is not None:
             if int(okresy[-1][0]) != kartoteka_id:
                 raise NieprawidloweDaneError(
                     "Początek okresu zmienia się tylko w ostatnim okresie kartoteki: wcześniejsze okresy "
@@ -268,36 +375,50 @@ def popraw_spolki(
                     kod="podatki.status_vat_spolki",
                 )
             dane_przed["obowiazuje_od"] = str(wiersz[1])
-            poprzedni = okresy[-2] if len(okresy) > 1 else None
-            koniec_poprzedniego = nowy_od - timedelta(days=1)
+            dane_po["obowiazuje_od"] = nowy_poczatek.isoformat()
             if poprzedni is not None:
                 poprzedni_od = date.fromisoformat(str(poprzedni[1]))
-                if nowy_od <= poprzedni_od:
+                if nowy_poczatek <= poprzedni_od:
                     raise NieprawidloweDaneError(
-                        f"Nowy początek {nowy_od.isoformat()} musi być po początku poprzedniego okresu "
+                        f"Nowy początek {nowy_poczatek.isoformat()} musi być po początku poprzedniego okresu "
                         f"({poprzedni_od.isoformat()}).",
                         kod="podatki.status_vat_spolki",
                     )
                 dane_przed["poprzedni_obowiazuje_do"] = str(poprzedni[2])
-                dane_po["poprzedni_obowiazuje_do"] = koniec_poprzedniego.isoformat()
-                # Kolejność ma znaczenie: wyzwalacz nakładania (0093) odrzuca UPDATE, który nakłada
-                # okres na sąsiada. Przy cofnięciu początku najpierw domykamy poprzedni, przy przesunięciu
-                # w prawo najpierw otwieramy bieżący.
-                if nowy_od < obowiazuje_od:
-                    conn.execute(
-                        f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_do = ? WHERE id = ?",  # noqa: S608
-                        (koniec_poprzedniego.isoformat(), int(poprzedni[0])),
-                    )
-            conn.execute(
-                f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_od = ? WHERE id = ?",  # noqa: S608
-                (nowy_od.isoformat(), kartoteka_id),
-            )
-            if poprzedni is not None and nowy_od > obowiazuje_od:
+                dane_po["poprzedni_obowiazuje_do"] = (nowy_poczatek - timedelta(days=1)).isoformat()
+        # Granica kwartału na kartotece PO zmianie: nowy początek, nowe wartości i domknięty poprzedni okres.
+        po_zmianie = list(kartoteka_spolki(conn))
+        indeks = next(n for n, okres in enumerate(po_zmianie) if okres.obowiazuje_od == obowiazuje_od)
+        if nowy_poczatek is not None and poprzedni is not None:
+            po_zmianie[indeks - 1] = replace(po_zmianie[indeks - 1], obowiazuje_do=nowy_poczatek - timedelta(days=1))
+        poczatek = nowy_poczatek if nowy_poczatek is not None else obowiazuje_od
+        po_zmianie[indeks] = replace(
+            po_zmianie[indeks],
+            obowiazuje_od=poczatek,
+            status_vat=status_vat,
+            czestotliwosc_jpk=czestotliwosc_jpk,
+            metoda_kasowa=metoda_kasowa,
+        )
+        sprawdz_granice_kartoteki_spolki(po_zmianie, poczatek)
+        if nowy_poczatek is not None:
+            koniec_poprzedniego = nowy_poczatek - timedelta(days=1)
+            # Kolejność ma znaczenie: wyzwalacz nakładania (0093) odrzuca UPDATE, który nakłada
+            # okres na sąsiada. Przy cofnięciu początku najpierw domykamy poprzedni, przy przesunięciu
+            # w prawo najpierw otwieramy bieżący.
+            if poprzedni is not None and nowy_poczatek < obowiazuje_od:
                 conn.execute(
                     f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_do = ? WHERE id = ?",  # noqa: S608
                     (koniec_poprzedniego.isoformat(), int(poprzedni[0])),
                 )
-            dane_po["obowiazuje_od"] = nowy_od.isoformat()
+            conn.execute(
+                f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_od = ? WHERE id = ?",  # noqa: S608
+                (nowy_poczatek.isoformat(), kartoteka_id),
+            )
+            if poprzedni is not None and nowy_poczatek > obowiazuje_od:
+                conn.execute(
+                    f"UPDATE {_TABELA_SPOLKI} SET obowiazuje_do = ? WHERE id = ?",  # noqa: S608
+                    (koniec_poprzedniego.isoformat(), int(poprzedni[0])),
+                )
         conn.execute(
             f"UPDATE {_TABELA_SPOLKI} SET status_vat = ?, podstawa = ?, czestotliwosc_jpk = ?, metoda_kasowa = ? "  # noqa: S608
             "WHERE id = ?",

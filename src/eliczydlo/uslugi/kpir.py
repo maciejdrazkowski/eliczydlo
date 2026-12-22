@@ -1627,21 +1627,18 @@ def _zapisz_obejscie_blokad(
     )
 
 
-def _odmow_gdy_okres_trwa(koniec: date, opis: str) -> None:
-    """Zamknięcia nie da się cofnąć, a zdarzenia z ostatnich dni okresu mogą jeszcze wejść do księgi,
-    więc okres zamyka się dopiero po swoim ostatnim dniu."""
-    if _dzis() <= koniec:
-        raise KpirError(
-            f"{opis} trwa do {koniec:%d.%m.%Y} włącznie, więc jeszcze nie można go zamknąć. "
-            "Zamknięcia nie da się cofnąć, a zdarzenia z ostatnich dni okresu mogą jeszcze wejść. "
-            "Zamknij po tym dniu.",
-            kod="kpir.okres_nie_minal",
-        )
+def koniec_dzialalnosci_w_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date | None:
+    """Dzień zakończenia działalności, gdy wypada w roku `rok`: z configu albo wpisu przekształcenia, najwcześniejszy
+    taki dzień. `None`, gdy działalność nie kończy się w tym roku. Jedno źródło dla zamknięcia roku, kompletności
+    dokumentów i remanentu końcowego, więc ekran i usługa nie liczą końca każdy po swojemu."""
+    return min((d for d in dni_spisow_zakonczenia(cfg, conn) if d.year == rok), default=None)
 
 
-def _koniec_roku_podatkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date:
-    """31.12 roku, a gdy działalność kończy się w tym roku (koniec z configu albo przekształcenie), najwcześniejszy taki dzień."""
-    return min((d for d in dni_spisow_zakonczenia(cfg, conn) if d.year == rok), default=date(rok, 12, 31))
+def koniec_roku_podatkowego(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> date:
+    """Ostatni dzień, po którym rok `rok` wolno zamknąć: dzień zakończenia działalności w tym roku, a w pozostałych
+    latach 31.12. Rok zamyka się dopiero PO tym dniu (granica jest w `powod_trwania_roku`)."""
+    koniec = koniec_dzialalnosci_w_roku(cfg, conn, rok)
+    return date(rok, 12, 31) if koniec is None else koniec
 
 
 def zamknij_miesiac_i_eksportuj(
@@ -2119,7 +2116,7 @@ class WynikZamknieciaRokuIEksportu:
     eksport: list[Path]
 
 
-def powod_trwania_roku(cfg: Konfiguracja, rok: int, dzis: date | None = None) -> str:
+def powod_trwania_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, dzis: date | None = None) -> str:
     """Zdanie z powodem, że rok `rok` jeszcze trwa, albo pusty napis, gdy zamknięcie roku wolno.
 
     Rok zamyka się po 31.12, chyba że działalność zakończyła się w tym samym roku: wtedy remanent
@@ -2127,10 +2124,8 @@ def powod_trwania_roku(cfg: Konfiguracja, rok: int, dzis: date | None = None) ->
     okno (`uslugi.podatki._brama_rozliczenia_rocznego`, `klienci.polecenia.pobierz_gotowosc_roku`),
     a `zamknij_rok_i_eksportuj` odmawia nim przed pieczęcią, więc żaden klient nie zgaduje."""
     dzien = dzis if dzis is not None else _dzis()
-    if dzien > date(rok, 12, 31):
-        return ""
-    koniec = cfg.data_zakonczenia
-    if koniec is not None and koniec.year == rok and koniec <= dzien:
+    # Granica jest jedna: rok wolno zamknąć dopiero PO dniu końca, także w dniu zakończenia działalności.
+    if dzien > koniec_roku_podatkowego(cfg, conn, rok):
         return ""
     return (
         f"Rok {rok} jeszcze trwa (dziś {dzien.isoformat()}). Rozliczenie roczne i zamknięcie roku "
@@ -2159,11 +2154,10 @@ def zamknij_rok_i_eksportuj(
     PO zamknięciu miesiąca przechodziłaby przez zamknięcie roku bez słowa,
     bo miesięcznej bramki nikt już wtedy nie woła."""
     wymagaj_ksiege_podatkowej(cfg)
-    _odmow_gdy_okres_trwa(_koniec_roku_podatkowego(cfg, conn, rok), f"Rok {rok}")
     from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
     with operacja(conn, kontekst):
-        powod = powod_trwania_roku(cfg, rok)
+        powod = powod_trwania_roku(cfg, conn, rok)
         if powod:
             raise KpirError(powod, kod="kpir.rok_trwa")
         with transakcja(conn):

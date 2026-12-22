@@ -2642,6 +2642,27 @@ def test_wdt_ze_stycznia_bez_dowodu_miesieczny_wchodzi_raz_w_marcu(cfg_i_baza):
     ]
 
 
+def test_wdt_bez_metody_za_miesiac_obowiazku_odmawia_z_numerem_dokumentu(cfg_i_baza):
+    # WDT 20 000 zł z 15.01.2027 bez dowodu. Kartoteka VAT zaczyna się dopiero 1.02.2027, więc metody za styczeń program
+    # nie zna i nie może jej zgadnąć. Stawka krajowa wypada w marcu 2027 przy metodzie miesięcznej (styczeń + 2 miesiące),
+    # a w czerwcu przy kwartalnej (koniec I kwartału + 3 miesiące), więc marzec jest możliwy i plik za marzec odmawia
+    # z numerem dokumentu. Za maj żadna metoda dostawy nie wpisuje, więc odmowy nie ma.
+    _cfg, conn = cfg_i_baza
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna", obowiazuje_od=date(2027, 2, 1))
+    faktura = _faktura(conn, 1, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "20000.00"),))
+    dowod = conn.execute(
+        "SELECT dowod_sprzedazy FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (faktura,)
+    ).fetchone()[0]
+
+    wiersze, odmowy = nabycie.wywoz_do_okresu(conn, "2027-03")
+
+    assert wiersze == ()
+    assert len(odmowy) == 1
+    assert dowod in odmowy[0]
+    assert "2027-01" in odmowy[0]
+    assert nabycie.wywoz_do_okresu(conn, "2027-05") == ((), ())
+
+
 def _dziennik_nabycia(conn, operacja: str) -> list[tuple[dict | None, dict | None]]:
     """Wpisy dziennika jednej operacji, od najstarszego: (dane_przed, dane_po) jako słowniki."""
     return [
