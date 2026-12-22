@@ -30,6 +30,7 @@ from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.uslugi import bank as uslugi_bank
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -221,6 +222,35 @@ def test_zamkniecie_roku_odmawia_przy_niezaplaconym_zobowiazaniu_w_walucie(spolk
 
     assert blad.value.kod == "ksiegi.zamkniecie_waluta"
     assert not ksiegi_zamkniecie.czy_zamkniety(conn, okres.id)
+
+
+def test_przypisanie_platnosci_w_spolce_zapisuje_fk_bez_wpisu_kpir(spolka) -> None:
+    """`bank rozstrzygnij` w spółce przypisuje płatność z rachunku w złotych bez wpisu KPiR: różnicę liczy
+    domknięcie rozrachunków, a wpisu KPiR nie ma (`roznica_w_kpir=False` w `uslugi.bank`)."""
+    cfg, conn = spolka
+    faktura_id, _rozrachunek_id = _zadekretuj(cfg, conn)
+    cur = conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji
+        ) VALUES (?, ?, '-5350.00', 'Zapłata FZ EUR/2027', 'wyciag.mt940', 'mt940', 'hash-rozstrzygniecie')
+        """,
+        (_IBAN, _ZAPLATA.isoformat()),
+    )
+    conn.commit()
+    pozycja_id = db.wymagany_lastrowid(cur)
+
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg,
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ="zakup",
+        kontekst=kontekst_testowy("rozstrzygnięcie płatności"),
+    )
+
+    assert conn.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == faktura_id
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny'").fetchone()[0] == 0
 
 
 def test_zaplata_po_dniu_bilansowym_nie_zamyka_zobowiazania_na_ten_dzien(spolka) -> None:

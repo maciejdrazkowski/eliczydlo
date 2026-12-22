@@ -14,6 +14,34 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - KPiR, zakup z podstawą pojazd_86a (art. 86a ustawy o VAT) bez wyboru rodzaju samochodu odmawia kodem `kpir.pojazd_86a_bez_rodzaju_samochodu`, zamiast księgować koszt bez limitu.
 - KPiR, faktury zakupu z flagą środka trwałego bez wiersza rejestru VAT sprzed migracji 0435 dostają flagę z dziennika księgowania (migracja 0474), więc skrzynka i przyjęcie środka je znajdują.
 - KPiR, opis korekty z błędu rachunkowego jest krótszy, a reprezentacja z VAT nieodliczonym nie podaje VAT jako kosztu, bo koszt wynosi zero.
+- Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
+- Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
+- VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
+- Strona VAT RR: zmiana rolnika działa jak w oknie. Pusty rachunek zostawia zapisany NRB, a jego usunięcie wymaga zaznaczenia. Wcześniej pusty rachunek kasował numer po cichu.
+- Zgłoszenia ZUS: zmiana firmy zeruje numer okresu ZWUA i kod przyczyny, więc nie wpisują się w zgłoszenie cudzej firmy.
+- Zwrot albo dopłata zaliczki w banku: numer pozycji i faktury trzeba wpisać. Pusty albo nieliczbowy numer odmawia zamiast brać 1. Wynik importu MT940 nosi tytuł MT940.
+- Bank: błąd odczytu pominiętych propozycji wraca do ekranu Banku, a lista pominiętych zeruje się przy zmianie okresu.
+- Selektor roku w pasku i w Ustawieniach zaczyna się od roku rozpoczęcia firmy. Firma od 2018 r. widzi lata 2018 i 2019.
+- Rezydencja odbiorcy wypłat: osoba nie ma domyślnej pozycji („(bez wyboru)”), a pusta lista mówi to samo co CLI.
+- Tabela PIT-11 w deklaracjach płacowych pozwala zaznaczyć osobę, dla której przycisk zapisu wystawia plik.
+- CIT: po zmianie firmy znikają pola art. 18f (rozrachunek, potwierdzenie, koszt, dzień zeznania). Odmowa kreatora nkupu samochodu zostaje pod przyciskiem.
+- Ryczałt od dochodów spółek (ekran estoński): lista pozycji pokazuje opis pozycji, tak jak `estonski zestawienie`, bo pozycje o tym samym dniu i kwocie różnią się tylko opisem. Ostrzeżenie dodanej pozycji znika po zmianie roku i po zapisie, który nie dopisuje pozycji. Wcześniej doklejało się do każdego zestawienia.
+- Korekta faktury: po korekcie z niepełnym zapisem „Wystaw korektę” wraca dopiero po wpisaniu numeru innej faktury, a nie po restarcie okna. Ponowna korekta tej samej faktury nadal jest zablokowana. Wynik nierozstrzygnięty w oknie zdalnym też zostawia przycisk wyłączony, jak w kreatorze faktury.
+- Faktury sprzedaży, środowisko offline: okno pokazuje przed wyborem środowisko zapisane przy fakturze albo „brak”. Wcześniej wybierało się w ciemno.
+- Faktura VAT RR w oknie i na stronie: po zapłacie komunikat podaje prawo do odliczenia, powód i zwrot wpisany do KPiR, jak CLI. Po korekcie podaje kwoty przed i po oraz, gdy faktura zapłacona z odliczeniem, zdanie, że różnica czeka na rozliczenie. Wcześniej komunikaty mówiły tylko numer faktury.
+- Faktura zaliczkowa, korekta i `faktury koryguj`: gdy faktura jest już w KSeF, a zapis pliku UPO na dysk nie wyszedł, okno i wydruk pokazują ostrzeżenie o UPO, tak jak przy wystawieniu faktury. Wcześniej zaliczka i korekta przyjmowały to bez słowa.
+- Faktura zaliczkowa: po wysyłce do KSeF z niepełnym zapisem przycisk „Wystaw dokument” zostaje wyłączony, także gdy błąd dotyczy listy zaliczek. Wynik nierozstrzygnięty w oknie zdalnym też go wyłącza, jak w kreatorze faktury. Wcześniej błąd listy go włączał, więc drugie kliknięcie wysyłało drugą fakturę z nowym numerem.
+- Dokończenie księgowania faktury sprzedaży na stronie przyjmuje „Faktura bez GTU” przy pustym polu kodów GTU. Wcześniej strona odmawiała, więc taką fakturę dało się domknąć tylko w oknie albo w CLI.
+- Wznowiony szkic przerwanej faktury offline24 otwiera kreator z trybem offline24 zaznaczonym. Wcześniej wracał jako online, więc „Dalej” i potwierdzenie wysłałyby fakturę do KSeF.
+- Zapis wpłaty podatku i wskazanie okresu obrotowego zaliczki CIT po odmowie przyjmują poprawione dane tym samym formularzem. Wcześniej poprawiony formularz dostawał starą odmowę i wpłaty nie zapisywał.
+- Składki wspólnika spółki cywilnej zapisują się za każdym razem, gdy zmienisz miesiąc albo kwotę w tym samym formularzu. Wynik zostaje na stronie z odsyłaczem do miesiąca. Miesiąc w adresie, np. `2027-13`, daje komunikat na stronie zamiast pustego odczytu.
+- Poprawa kartoteki statusu VAT spółki i zmiana przeznaczenia środka po odmowie przyjmują poprawione dane tym samym formularzem. Harmonogram K_44 po zapisanej zmianie pokazuje treść odmowy, a nie błąd strony.
+- Zmiana wpłaty PIT na zaliczkę ryczałtu w oknie Podatki: odmowa programu wraca do ekranu, a przyciski wpłat wracają do życia po zmianie podmiotu. Wcześniej błąd trafiał do domyślnego okna i przycisk zostawał wyłączony do restartu.
+- Miesiąc IOSS w oknie i na stronie nie ma wartości domyślnej. Bez wybrania miesiąca program odmawia z komunikatem o miesiącu, a brak roku ma własny komunikat.
+- Zgłoszenie IOSS pyta o potwierdzenie z numerem IM i datą, zanim zapisze. Zgłoszenia nie da się w programie zmienić ani powtórzyć. Strona wymaga wpisania frazy `ZGŁOS IOSS <numer IM> OD <dzień>` w polu potwierdzenia.
+- Podatki lokalne: zaznaczenie „Korekta” znika po zmianie roku, rodzaju podatku, dokumentu albo podmiotu. Zmiana podatku lub dokumentu od razu odświeża stan decyzji.
+- e-Deklaracja: status numeru w toku pokazuje i zapamiętuje plik oraz okres tego numeru, a nie ostatnio wysłanego zeznania. Wcześniej po wysyłce innego zeznania status starego numeru odpytywał bramkę o zły dokument.
+- Ekran CIT w oknie (zakładka Zaliczka) pokazuje zaliczki CIT czekające na okres obrotowy, z tą samą listą co strona, i wskazuje ich okres z listy okresów tej wpłaty. Wskazanie idzie tą samą funkcją co strona i `podatki wplata uzupelnij-okres`. Program nie wybiera okresu sam. Zmiana podmiotu czyści listę. Usunięto z ekranu Podatki i ze strony `/podatki` pole okresu obrotowego przy zapisie wpłaty oraz przycisk „Wskaż okres”, które przy JDG były martwe, bo lista okresów dla JDG jest pusta.
 - Wspólnicy spółki cywilnej: odmowa cofnięcia zaliczek wraca do ekranu, zamiast zostawiać go zablokowanego. Odświeżenie listy zostawia wybranego wspólnika, a gdy wybrany zniknie, czyści składki i datę „Do”.
 - Krok 7 w księgach KPiR: furtka „Zamknij mimo ostrzeżeń…” (okno i strona) pokazuje to samo ostrzeżenie o nieodwracalności co zwykłe zamknięcie. Wcześniej nazywała się „Domknij”, jak odwracalne domknięcie spółki.
 - Sprawozdanie: zmiana okresu albo podmiotu czyści kurs EUR. Zmiana okresu czyści też tabele i wynik poprzedniego okresu, także gdy nowy okres odmówi.

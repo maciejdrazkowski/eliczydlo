@@ -707,9 +707,13 @@ def test_strona_przekazuje_potwierdzenie_numeru_korekty_do_uslugi(klient, csrf_s
     assert przekazane == [False, True]
 
 
+_ZAPISANY_NRB = "10203040506070809010111213"
+_SELECT_ROLNIKA = "SELECT nazwa, adres, pesel, rachunek, wskazany_w_ksef FROM rolnik_ryczaltowy WHERE id = 1"
+
+
 @pokrywa_mutacje("zmien_rolnika_rr")
-def test_zmien_rolnika_zapisuje_adres_rachunek_i_wskazanie_w_bazie(klient, csrf_sesji, ustawienia):
-    """Adres, rachunek i wskazanie nabywcy w KSeF zmieniają się w wierszu rolnika. Nazwa i PESEL zostają."""
+def test_zmien_rolnika_pusty_rachunek_zostawia_zapisany_nrb(klient, csrf_sesji, ustawienia):
+    """Pusty rachunek nie kasuje zapisanego NRB: zmienia się adres i wskazanie, rachunek zostaje. Nazwa i PESEL zostają."""
     _rolnik_2027(ustawienia)
 
     odpowiedz = klient.post(
@@ -724,9 +728,65 @@ def test_zmien_rolnika_zapisuje_adres_rachunek_i_wskazanie_w_bazie(klient, csrf_
     )
 
     assert odpowiedz.status_code == 200
-    assert wiersz(
-        ustawienia, "SELECT nazwa, adres, pesel, rachunek, wskazany_w_ksef FROM rolnik_ryczaltowy WHERE id = 1"
-    ) == ("Jan Kowalski", "Wieś 7, 00-007 Wieś", "44051401458", None, 1)
+    # Wejście: pusty rachunek, zapisany NRB z fixture `_rolnik_2027` = 10203040506070809010111213.
+    assert wiersz(ustawienia, _SELECT_ROLNIKA) == ("Jan Kowalski", "Wieś 7, 00-007 Wieś", "44051401458", _ZAPISANY_NRB, 1)
+
+
+def test_zmien_rolnika_z_zaznaczonym_usunieciem_kasuje_rachunek(klient, csrf_sesji, ustawienia):
+    _rolnik_2027(ustawienia)
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/rolnik/zmien",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "u"),
+            "rolnik_id": "1",
+            "adres": "Wieś 7, 00-007 Wieś",
+            "rachunek": "",
+            "usun_rachunek": "tak",
+            "wskazany_w_ksef": "nie",
+        },
+    )
+
+    assert odpowiedz.status_code == 200
+    assert wiersz(ustawienia, _SELECT_ROLNIKA) == ("Jan Kowalski", "Wieś 7, 00-007 Wieś", "44051401458", None, 0)
+
+
+def test_zmien_rolnika_z_nowym_nrb_zapisuje_nowy_rachunek(klient, csrf_sesji, ustawienia):
+    _rolnik_2027(ustawienia)
+    nowy = "99000011112222333344445566"
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/rolnik/zmien",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "w"),
+            "rolnik_id": "1",
+            "adres": "Wieś 1",
+            "rachunek": nowy,
+            "wskazany_w_ksef": "tak",
+        },
+    )
+
+    assert odpowiedz.status_code == 200
+    assert wiersz(ustawienia, _SELECT_ROLNIKA) == ("Jan Kowalski", "Wieś 1", "44051401458", nowy, 1)
+
+
+def test_zmien_rolnika_z_niepoprawnym_znacznikiem_usuniecia_to_400(klient, csrf_sesji, ustawienia):
+    _rolnik_2027(ustawienia)
+
+    odpowiedz = klient.post(
+        "/faktury-zakup/rr/rolnik/zmien",
+        data={
+            **_podstawa(csrf_sesji, TOKEN + "x"),
+            "rolnik_id": "1",
+            "adres": "Wieś 7",
+            "rachunek": "",
+            "usun_rachunek": "nie",
+            "wskazany_w_ksef": "tak",
+        },
+    )
+
+    assert odpowiedz.status_code == 400
+    assert wiersz(ustawienia, _SELECT_ROLNIKA) == ("Jan Kowalski", "Wieś 1", "44051401458", _ZAPISANY_NRB, 0)
 
 
 def test_zmien_rolnika_z_zlym_numerem_to_400_i_nic_nie_zmienia(klient, csrf_sesji, ustawienia):

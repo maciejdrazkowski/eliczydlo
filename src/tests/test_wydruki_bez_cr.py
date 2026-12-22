@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import danina_solidarnosciowa, deklaracja, pit36_roczny
@@ -37,10 +38,14 @@ def _cfg(tmp_path: Path) -> Konfiguracja:
 
 
 def _zaliczka(cfg, monkeypatch):
+    # Wydruk zaliczki czyta z bazy datę końca działalności (przekształcenie), więc potrzebuje zmigrowanej bazy.
     monkeypatch.setattr(deklaracja, "generuj_wydruk", lambda *a, **k: TEKST)
-    return polecenia.zapisz_wydruk_zaliczki(
-        cfg, None, "2026-08", kontekst=kontekst_testowy()
-    )
+    conn = db.polacz(cfg.katalog_glowny / "test.db")
+    db.migruj(conn)
+    try:
+        return polecenia.zapisz_wydruk_zaliczki(cfg, conn, "2026-08", kontekst=kontekst_testowy())
+    finally:
+        conn.close()
 
 
 def _pit36l(cfg, monkeypatch):

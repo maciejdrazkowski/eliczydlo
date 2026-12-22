@@ -1855,7 +1855,7 @@ class ZadekretujFaktureZakupuDialog(QDialog):
         self._pole_zaliczki.setPlaceholderText("id zaliczek tego dostawcy, po przecinku (tylko faktura końcowa)")
         self._checkbox_nie_rozlicza = QCheckBox("Ta faktura nie rozlicza zaliczek tego dostawcy (dotyczy innej dostawy)")
         self._checkbox_w_biezacym_okresie = QCheckBox(
-            "Dzień wykonania leży w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym (tylko faktura w złotych)"
+            "Dzień wykonania leży w zamkniętym okresie: zaksięguj datą wystawienia w okresie bieżącym"
         )
 
         self._data_termin = PoleDatyBezWartosciPoczatkowej()

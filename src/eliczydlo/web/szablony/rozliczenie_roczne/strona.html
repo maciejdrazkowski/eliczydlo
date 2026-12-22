@@ -46,7 +46,7 @@
   <div class="karta-naglowek"><h2 id="naglowek-zalaczniki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#paczka"/></svg>Załączniki roczne</h2></div>
   {{ tabela(kolumny_zalacznikow, zalaczniki, "Nie dodano żadnego załącznika rocznego.", "zalaczniki") }}
   {% if mozna_dodac_zalacznik %}
-  {{ formularz_wgrywania("/rozliczenie-roczne/zalacznik", token_zalacznika, "plik", akceptuj, limit_tekst, "Dodaj załącznik", [("rok", rok)]) }}
+  {{ formularz_wgrywania("/rozliczenie-roczne/zalacznik", token_zalacznika, "plik", akceptuj, limit_tekst, "Dodaj załącznik", [("rok", rok)], pola_daty=[("data_dokumentu", "Data dokumentu (w roku " ~ rok ~ ")")]) }}
   {% endif %}
 </section>
 

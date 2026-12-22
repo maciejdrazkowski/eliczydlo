@@ -606,11 +606,15 @@ def test_dwa_zrodla_przy_tej_samej_proporcji_licza_sie_osobno(conn):
     _zaksieguj(
         conn, nr_ksef="P1", odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa="pojazd_86a"
     )
+    # Remis 2:2 między źródłami to brak propozycji: jedna propozycja na NIP, remis nie wybiera.
+    # Dwie decyzje 0,5 nie sumują się do 4, bo liczniki są osobne, więc propozycji nadal nie ma.
+    assert kpir_reguly.propozycje(conn, 2) == ()
+
+    _zaksieguj(
+        conn, nr_ksef="A2", odliczenie="czesciowe", proporcja=Decimal("0.5"), podstawa="art90"
+    )
     propozycje = kpir_reguly.propozycje(conn, 2)
-    assert sorted((p.podstawa_czesciowego, p.liczba_decyzji) for p in propozycje) == [
-        ("art90", 2),
-        ("pojazd_86a", 2),
-    ]
+    assert [(p.podstawa_czesciowego, p.liczba_decyzji) for p in propozycje] == [("art90", 3)]
 
 
 def test_odrzucenie_jednego_zrodla_nie_odrzuca_drugiego(conn):

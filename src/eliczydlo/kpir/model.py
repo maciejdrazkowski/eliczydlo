@@ -1210,6 +1210,112 @@ def zaksieguj_korekte_kosztu_vat(
     return WynikKorektyKosztuVat(wpis_id=wpis_id, redukcja=redukcja, przychod=przychod)
 
 
+def zaksieguj_storno_zakupu(conn: sqlite3.Connection, *, faktura_zakupu_id: int, data_zdarzenia: date) -> int:
+    """Storno kosztu wycofanego zakupu (np. dostawa z art. 17). Wpis idzie w miesiącu `data_zdarzenia`,
+    a pierwotny wpis zostaje w księdze. Wpis storna ma `zrodlo_typ = 'dowod_wewnetrzny'` i wskazuje fakturę
+    zakupu w `storno_faktury_zakupu_id`, więc nie wygląda na księgowanie zakupu.
+
+    Kwota storna to koszt pierwotnego wpisu. Zmniejsza koszty miesiąca `data_zdarzenia` najwyżej do ich
+    wysokości; nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d ustawy o PIT). Przykład: zakup
+    10 000 zł w marcu i storno w maju bez kosztów w maju daje kol. 10 = 10 000 zł. Kol. 4 i 5 biorą się
+    z pierwotnego wpisu. Zwraca id wpisu storna.
+
+    Odmowy: `KpirError` (brak wpisu zakupu, zamknięty miesiąc, brak remanentu, koszt w kilku kolumnach,
+    drugie storno tej samej faktury)."""
+    miesiac = data_zdarzenia.strftime("%Y-%m")
+    with transakcja(conn):
+        _ustaw_row_factory(conn)
+        pierwotny = conn.execute(
+            "SELECT * FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if pierwotny is None:
+            raise KpirError(
+                f"Faktura zakupu id={faktura_zakupu_id} nie ma wpisu w KPiR, więc nie ma czego stornować.",
+                kod="kpir.brak_wpisu_zakupu",
+            )
+        rok = data_zdarzenia.year
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
+        zero = Decimal("0")
+        # Koszt zakupu leży w jednej kolumnie kosztu, tak jak zapisał go `zaksieguj_fakture_zakupu`.
+        kolumny_kosztu = (
+            "kol12_zakup_towarow", "kol13_koszty_uboczne_zakupu", "kol14_wynagrodzenia", "kol15_pozostale_wydatki",
+        )
+        niezerowe = [k for k in kolumny_kosztu if _dec(pierwotny[k]) != zero]
+        if len(niezerowe) > 1:
+            raise KpirError(
+                f"Wpis zakupu id={pierwotny['id']} ma koszt w kilku kolumnach KPiR, a storno rozdziela kwotę "
+                "tylko w jednej. Program tego nie zgaduje.",
+                kod="kpir.storno_wiele_kolumn",
+            )
+        juz_stornowany = conn.execute(
+            "SELECT id FROM kpir_wpis WHERE storno_faktury_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        if juz_stornowany is not None:
+            raise KpirError(
+                f"Koszt faktury zakupu id={faktura_zakupu_id} jest już stornowany w KPiR (wpis id={juz_stornowany[0]}).",
+                kod="kpir.storno_juz_zaksiegowane",
+            )
+        koszt = sum((_dec(pierwotny[k]) for k in kolumny_kosztu), zero)
+        # Art. 22 ust. 7c i 7d: storno zmniejsza koszty miesiąca najwyżej do ich wysokości, nadwyżka to przychód.
+        koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+        redukcja = min(koszt, koszty_miesiaca)
+        przychod = koszt - redukcja
+        kol12 = zero - redukcja if "kol12_zakup_towarow" in niezerowe else zero
+        kol13 = zero - redukcja if "kol13_koszty_uboczne_zakupu" in niezerowe else zero
+        kol14 = zero - redukcja if "kol14_wynagrodzenia" in niezerowe else zero
+        kol15 = zero - redukcja if "kol15_pozostale_wydatki" in niezerowe else zero
+        kol16 = kol14 + kol15
+        kolumny.waliduj_razem_wydatki(kol14, kol15, kol16)
+        kolumny.waliduj_razem_przychod(zero, przychod, przychod)
+        lp = _nastepny_lp(conn, rok)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol5_id_podatkowy_kraj, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id, storno_faktury_zakupu_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dowod_wewnetrzny', NULL, ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_zdarzenia.isoformat(),
+                pierwotny["kol4_nr_dowodu"],
+                pierwotny["kol5_id_podatkowy_kraj"],
+                f"Storno wpisu {pierwotny['id']}: dostawa wycofana",
+                _fmt(zero),
+                _fmt(przychod),
+                _fmt(przychod),
+                _fmt(kol12),
+                _fmt(kol13),
+                _fmt(kol14),
+                _fmt(kol15),
+                _fmt(kol16),
+                _fmt(zero),
+                faktura_zakupu_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="storno_zakupu_kpir",
+            encja="kpir_wpis",
+            encja_id=wpis_id,
+            dane_po={
+                "storno_wpisu_id": pierwotny["id"],
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "redukcja_kosztu": _fmt(redukcja),
+                "przychod_z_storna": _fmt(przychod),
+            },
+        )
+    return wpis_id
+
+
 def _nr_dowodu_sprzedazy(conn: sqlite3.Connection, zrodlo_id: int | None, nr_dowodu: str | None) -> str | None:
     """Kol. 4 przychodu z faktury sprzedaży: podany numer, a bez niego numer tej faktury (K_3A). Numer
     wewnętrzny KPiR dostaje tylko wpis bez dokumentu, bo faktura bez numeru KSeF nie może mieć numeru KPiR."""
@@ -1533,6 +1639,36 @@ def zaksieguj_roznice_kursowa(
         zrodlo_id=None,
         operacja="ksiegowanie_roznicy_kursowej_kpir",
         dane_dziennika={"kol10": _fmt(kol10), "kol15": _fmt(kol15)},
+    )
+
+
+def zaksieguj_storno_roznicy_kursowej(
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer_dowodu: str,
+    opis: str,
+    kol10: Decimal,
+    koszt: Decimal,
+) -> int:
+    """Storno różnicy kursowej wycofanej dostawy. `kol10` (ze znakiem) stornuje przychód wpisu jak dotąd. `koszt` to
+    dodatnia kosztowa część różnicy, którą storno zdejmuje z kol. 15. Zmniejszenie kosztów miesiąca liczy się razem
+    z późniejszym stornem zakupu i nie schodzi poniżej zera: najwyżej do wysokości kosztów miesiąca, a nadwyżka idzie
+    do kol. 10 (art. 22 ust. 7c i 7d ustawy o PIT). Przykład: koszty miesiąca 0, storno różnicy 15 zł: kol. 15 = 0,
+    kol. 10 = 15 zł. Zwraca id wpisu storna."""
+    zero = Decimal("0")
+    redukcja = min(koszt, max(suma_kosztow_do_dochodu(conn, miesiac), zero))
+    return zaksieguj_roznice_kursowa(
+        conn,
+        rok=rok,
+        miesiac=miesiac,
+        data_zdarzenia=data_zdarzenia,
+        numer_dowodu=numer_dowodu,
+        opis=opis,
+        kol10=kol10 + (koszt - redukcja),
+        kol15=zero - redukcja,
     )
 
 

@@ -346,6 +346,7 @@ def zakupy_bez_przyjetego_srodka(conn: sqlite3.Connection) -> tuple[ZakupSrodkaD
           LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
           JOIN kpir_wpis k ON k.zrodlo_typ = 'faktura_zakupu' AND k.zrodlo_id = f.id
          WHERE COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
+           AND f.anulowany_powod IS NULL
            AND CAST(f.netto AS REAL) > 0
            AND CAST(k.kol12_zakup_towarow AS REAL) = 0
            AND CAST(k.kol13_koszty_uboczne_zakupu AS REAL) = 0
@@ -510,7 +511,7 @@ def zakupy_do_ksiegowania(conn: sqlite3.Connection) -> tuple[ZakupDoKsiegowania,
     okno i strona rysują z tego wybór faktury do oznaczenia."""
     wiersze = conn.execute(
         "SELECT id, numer_faktury, reprezentacja FROM faktura_zakupu "
-        "WHERE COALESCE(status_ksiegowania, '') != 'zaksiegowana' "
+        "WHERE COALESCE(status_ksiegowania, '') != 'zaksiegowana' AND anulowany_powod IS NULL "
         "ORDER BY data_wystawienia, id"
     ).fetchall()
     return tuple(
@@ -1076,10 +1077,18 @@ def zaksieguj_zakup_i_eksportuj(
             kod="kpir.samochod_z_leasingiem",
         )
     wiersz_faktury = conn.execute(
-        "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?",
+        "SELECT data_wystawienia, zrodlo, anulowany_powod FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz_faktury is not None:
+        # Wycofana dostawa z art. 17 nie wchodzi do KPiR ani nie zmienia prawa do odliczenia: odmowa przed zapisem,
+        # bo wpis KPiR i wiersz rejestru już nie mogą się zgadzać z tym, co wycofano.
+        if wiersz_faktury[2] is not None:
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} jest wycofana ({wiersz_faktury[2]}). Wycofanej dostawy z art. 17 "
+                "nie księguje się w KPiR i nie zmienia się jej prawa do odliczenia.",
+                kod="kpir.faktura_wycofana",
+            )
         # Faktura spoza KSeF ma VAT importu, którego ten tor nie zna: jego zapis idzie przez
         # import usług, który wpisuje też stronę zakupową rejestru.
         if wiersz_faktury[1] == "poza_ksef":
@@ -1945,6 +1954,8 @@ class WynikRemanentuKoncowego:
 
 
 def _dzis() -> date:
+    """Dzisiejsza data dla blokady remanentu końcowego i bramy roku. Osobna funkcja, żeby testy ustawiały zegar tak
+    jak `ksiegi._dzis`."""
     return zegar.teraz().date()
 
 
@@ -2104,6 +2115,26 @@ class WynikZamknieciaRokuIEksportu:
     eksport: list[Path]
 
 
+def powod_trwania_roku(cfg: Konfiguracja, rok: int, dzis: date | None = None) -> str:
+    """Zdanie z powodem, że rok `rok` jeszcze trwa, albo pusty napis, gdy zamknięcie roku wolno.
+
+    Rok zamyka się po 31.12, chyba że działalność zakończyła się w tym samym roku: wtedy remanent
+    końcowy jest na dzień zakończenia i rok może się zamknąć od razu. Ten sam predykat czyta strona i
+    okno (`uslugi.podatki._brama_rozliczenia_rocznego`, `klienci.polecenia.pobierz_gotowosc_roku`),
+    a `zamknij_rok_i_eksportuj` odmawia nim przed pieczęcią, więc żaden klient nie zgaduje."""
+    dzien = dzis if dzis is not None else _dzis()
+    if dzien > date(rok, 12, 31):
+        return ""
+    koniec = cfg.data_zakonczenia
+    if koniec is not None and koniec.year == rok and koniec <= dzien:
+        return ""
+    return (
+        f"Rok {rok} jeszcze trwa (dziś {dzien.isoformat()}). Rozliczenie roczne i zamknięcie roku "
+        "przygotowuje się po jego zakończeniu — wcześniej byłoby liczbą wyglądającą na wynik, a nim "
+        "niebędącą. Wyjątek to działalność zakończona w tym roku."
+    )
+
+
 def zamknij_rok_i_eksportuj(
     cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst
 ) -> WynikZamknieciaRokuIEksportu:
@@ -2128,6 +2159,9 @@ def zamknij_rok_i_eksportuj(
     from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 
     with operacja(conn, kontekst):
+        powod = powod_trwania_roku(cfg, rok)
+        if powod:
+            raise KpirError(powod, kod="kpir.rok_trwa")
         with transakcja(conn):
             uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, rok)
             wynik = kpir_zamkniecie_roku.zamknij_rok(conn, rok)
@@ -2164,6 +2198,7 @@ def wartosc_zakupu_jako_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int)
           FROM faktura_zakupu f
           LEFT JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = f.id
          WHERE f.id = ? AND COALESCE(r.srodek_trwaly, f.srodek_trwaly_bez_rejestru) = 1
+           AND f.anulowany_powod IS NULL
         """,
         (faktura_zakupu_id,),
     ).fetchone()

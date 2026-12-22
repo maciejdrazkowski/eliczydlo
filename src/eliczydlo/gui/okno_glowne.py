@@ -685,6 +685,7 @@ class OknoGlowne(QMainWindow):
             else ((cfg.firma_nip, f"NIP {cfg.firma_nip}"),),
             stan.ksef_srodowisko,
             stan.rok_podatkowy,
+            rok_rozpoczecia=cfg.data_rozpoczecia.year,
         )
         self._naglowek.podmiot_wybrany.connect(self._podmiot_wybrany_w_naglowku)
         self._naglowek.rok_zmieniony.connect(self._rok_z_naglowka)

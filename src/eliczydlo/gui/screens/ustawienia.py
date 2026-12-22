@@ -108,7 +108,7 @@ class EkranUstawienia(QWidget):
 
         self._selektor_roku = QSpinBox()
         rok_stanu = stan.rok_podatkowy
-        self._selektor_roku.setRange(dolna_granica_roku(rok_stanu), 2100)
+        self._selektor_roku.setRange(dolna_granica_roku(rok_stanu, cfg.data_rozpoczecia.year), 2100)
         self._selektor_roku.setValue(rok_stanu)
 
         self._status_stawek = QLabel()

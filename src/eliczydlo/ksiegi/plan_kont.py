@@ -64,7 +64,8 @@ class Konto:
     typ_salda: TypSalda
     numer_nadrzedny: str | None
     znacznik_jpk_kr: str | None
-    #: Konto wzorcowe, z którym to konto idzie do tych samych pozycji bilansu i RZiS.
+    #: Konto wzorcowe, z którym to konto idzie do tych samych pozycji bilansu i RZiS. Konto własne wskazane
+    #: jako wzorcowe o swoim numerze ma tu swój numer (znacznik `sprawozdanie_wzorcowe`, migracja 0355).
     sprawozdanie_jak: str | None
     obowiazuje_od: date
     obowiazuje_do: date | None
@@ -130,7 +131,8 @@ def _z_wiersza(wiersz: sqlite3.Row) -> Konto:
             None if wiersz["znacznik_jpk_kr"] is None else str(wiersz["znacznik_jpk_kr"])
         ),
         sprawozdanie_jak=(
-            None if wiersz["sprawozdanie_jak"] is None else str(wiersz["sprawozdanie_jak"])
+            str(wiersz["numer"]) if wiersz["sprawozdanie_wzorcowe"]
+            else None if wiersz["sprawozdanie_jak"] is None else str(wiersz["sprawozdanie_jak"])
         ),
         obowiazuje_od=date.fromisoformat(str(wiersz["obowiazuje_od"])),
         obowiazuje_do=(

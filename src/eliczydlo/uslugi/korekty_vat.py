@@ -131,15 +131,16 @@ def _waliduj_prawo(prawo: str, proporcja: Decimal | None) -> None:
 
 
 def _zakup_z_rejestru(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row:
+    """Aktywny wiersz rejestru zakupu. Wycofana dostawa (`anulowany_powod`) nie ma korekt: jej VAT nie wchodzi do JPK."""
     conn.row_factory = sqlite3.Row
     wiersz: sqlite3.Row | None = conn.execute(
-        "SELECT r.* FROM rejestr_vat_zakup r WHERE r.faktura_zakupu_id = ?",
+        "SELECT r.* FROM rejestr_vat_zakup r WHERE r.faktura_zakupu_id = ? AND r.anulowany_powod IS NULL",
         (faktura_zakupu_id,),
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(
-            f"Faktura zakupu #{faktura_zakupu_id} nie ma wpisu w rejestrze VAT: najpierw "
-            "zaksięguj ją, potem wpisuj korektę.",
+            f"Faktura zakupu #{faktura_zakupu_id} nie ma aktywnego wpisu w rejestrze VAT (brak wpisu albo "
+            "wycofana). Korektę wpisuje się tylko do aktywnego wpisu zakupu.",
             kod="korekty.brak_wpisu_zakupu",
         )
     return wiersz
@@ -427,7 +428,8 @@ def wskaz_fakture(conn: sqlite3.Connection, rodzaj: Literal["zakup", "sprzedaz"]
         return wskazanie
     tekst = wskazanie.strip()
     zapytanie = (
-        "SELECT id, numer_faktury, COALESCE(sprzedawca_nazwa, '') FROM faktura_zakupu WHERE numer_faktury = ? OR id = ?"
+        "SELECT id, numer_faktury, COALESCE(sprzedawca_nazwa, '') FROM faktura_zakupu "
+        "WHERE (numer_faktury = ? OR id = ?) AND anulowany_powod IS NULL"
         if rodzaj == "zakup"
         else "SELECT id, numer, COALESCE(nabywca_nazwa, '') FROM faktura_sprzedazy WHERE numer = ? OR id = ?"
     )
@@ -466,7 +468,8 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     for w in conn.execute(
         "SELECT p.faktura_zakupu_id, p.numer_pojazdu, r.data_zakupu, r.dowod_zakupu, r.okres "
         "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
-        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0"
+        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0 "
+        "AND r.anulowany_powod IS NULL"
     ).fetchall():
         dzien = date.fromisoformat(w["data_zakupu"])
         wyslano = _data_wyslania_jpk(conn, w["okres"])
@@ -484,7 +487,8 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
         "FROM rejestr_vat_zmiana_przeznaczenia z "
         "JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = z.faktura_zakupu_id "
         "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = z.faktura_zakupu_id "
-        "WHERE z.prawo_do_odliczenia = 'pelne' AND z.podstawa_pelnego = 'ewidencja'"
+        "WHERE z.prawo_do_odliczenia = 'pelne' AND z.podstawa_pelnego = 'ewidencja' "
+        "AND r.anulowany_powod IS NULL"
     ).fetchall():
         dzien = date.fromisoformat(w["data_zmiany"])
         zdarzenia.append(
@@ -566,7 +570,7 @@ def _vat_nieodliczony_roku(conn: sqlite3.Connection, rok: int) -> Decimal:
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.prawo_do_odliczenia, r.proporcja_odliczenia "
         "FROM rejestr_vat_zakup r "
-        "WHERE r.okres >= ? AND r.okres <= ?",
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.anulowany_powod IS NULL",
         (f"{rok:04d}-01", f"{rok:04d}-12"),
     ).fetchall()
     return sum(
@@ -1917,7 +1921,8 @@ def _korekty_do_15000(
 def _ma_wpis(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
     return (
         conn.execute(
-            "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+            "SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ? AND anulowany_powod IS NULL",
+            (faktura_zakupu_id,),
         ).fetchone()
         is not None
     )
@@ -2288,7 +2293,7 @@ def _zakup_zle_dlugi(
         "SELECT r.*, f.brutto AS brutto_faktury, f.data_wystawienia AS data_wystawienia_faktury, "
         "f.art17_dostawa, f.waluta AS waluta_faktury FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 "
+        "WHERE r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 AND r.anulowany_powod IS NULL "
         "AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
         (_koniec_miesiaca(okres).isoformat(),),
     ).fetchall()
@@ -2659,7 +2664,8 @@ def _korekty_zakupu_na_minus(
     kandydaci = conn.execute(
         "SELECT r.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.kasowa = 0 AND r.data_zakupu >= ? AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
+        "WHERE r.kasowa = 0 AND r.anulowany_powod IS NULL AND r.data_zakupu >= ? AND r.data_zakupu <= ? "
+        "ORDER BY r.faktura_zakupu_id",
         (poczatek.isoformat(), koniec.isoformat()),
     ).fetchall()
     for kor in kandydaci:
@@ -2757,7 +2763,7 @@ def _nieodliczony_przy_proporcji(vat: Decimal, proporcja: Decimal) -> Decimal:
 
 #: Źródła, które wpisuje się do zakupu sprzed migracji 0407: wszystkie kody z migracji. Zdanie po zapisie mówi, co
 #: program z danym źródłem robi: K_45 liczy art90 i szacunek_ust8, pojazd_86a wpisany tą drogą nie ma udziału pojazdu
-#: i nie wchodzi do korekty rocznej, a prewspółczynnik idzie do wyjaśnień w okresie korekty.
+#: i nie wchodzi do korekty rocznej (dla środka trwałego idzie do wyjaśnień K_44), a prewspółczynnik idzie do wyjaśnień w okresie korekty.
 ZRODLA_UZUPELNIANE: tuple[str, ...] = rv.PODSTAWY_CZESCIOWEGO
 ZDANIE_BRAKU_ZAKUPOW_BEZ_ZRODLA = "Nie ma zakupów z częściowym odliczeniem bez źródła proporcji."
 ZDANIE_WYBORU_ZRODLA = (
@@ -2787,7 +2793,7 @@ def zakupy_bez_zrodla(conn: sqlite3.Connection) -> tuple[ZakupBezZrodla, ...]:
     liczy się z udziału, a wiersz pojazdu ma źródło od wpisu. Czysty odczyt."""
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.data_zakupu, r.proporcja_odliczenia FROM rejestr_vat_zakup r "
-        "WHERE r.prawo_do_odliczenia = 'czesciowe' AND r.podstawa_czesciowego IS NULL "
+        "WHERE r.prawo_do_odliczenia = 'czesciowe' AND r.podstawa_czesciowego IS NULL AND r.anulowany_powod IS NULL "
         "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
         "ORDER BY r.data_zakupu, r.faktura_zakupu_id"
     ).fetchall()
@@ -2852,8 +2858,8 @@ def _zdanie_po_uzupelnieniu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
         f"{rv.OPISY_PODSTAW_CZESCIOWEGO[podstawa]}. Kwoty wiersza się nie zmieniły."
     )
     rok = int(data_zakupu[:4])
-    if podstawa == "pojazd_86a":
-        if nieznany_udzial and not srodek:
+    if podstawa == "pojazd_86a" and not srodek:
+        if nieznany_udzial:
             return zdanie + (
                 " Udziału pojazdu przy tym wierszu nie zapisano, więc korekta roczna art. 91 ust. 1 go nie liczy i "
                 "pokazuje w wyjaśnieniach w okresie korekty."
@@ -2861,6 +2867,11 @@ def _zdanie_po_uzupelnieniu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
         return zdanie + (
             " Korekty rocznej art. 91 ust. 1 program dla tego zakupu nie liczy: przy wierszu nie ma udziału pojazdu, "
             "więc nie wchodzi do K_45 ani do wyjaśnień. Przy sprzedaży zwolnionej sprawdź tę korektę ręcznie."
+        )
+    if podstawa == "pojazd_86a" and (nieznany_udzial or wiersz[3] is None):
+        return zdanie + (
+            " Dla środka trwałego bez zapisanego udziału pojazdu korekta z proporcji nie wchodzi do K_44: pozycja "
+            "idzie do wyjaśnień w pierwszym okresie roku po zakupie."
         )
     kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
     if podstawa == "prewspolczynnik_86_2a":
@@ -3014,7 +3025,7 @@ def korekty_roczne(conn: sqlite3.Connection, rok: int) -> KorektyRoczne:
     wiersze_zakupu = conn.execute(
         "SELECT r.faktura_zakupu_id, r.prawo_do_odliczenia, r.proporcja_odliczenia, r.udzial_pojazdu, p.udzial "
         "FROM rejestr_vat_zakup r LEFT JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = r.faktura_zakupu_id "
-        "WHERE r.okres >= ? AND r.okres <= ? AND r.srodek_trwaly = 0 "
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.srodek_trwaly = 0 AND r.anulowany_powod IS NULL "
         "AND (p.faktura_zakupu_id IS NOT NULL OR (r.prawo_do_odliczenia = 'czesciowe' "
         "AND (r.udzial_pojazdu IS NOT NULL OR r.podstawa_czesciowego IN ('art90', 'szacunek_ust8')))) "
         "ORDER BY r.faktura_zakupu_id",
@@ -3116,27 +3127,31 @@ def _pierwszy_okres_roku(conn: sqlite3.Connection, rok: int) -> str:
     return "03" if kwartalny else "01"
 
 
-def _roznica_proporcji_za_rok(conn: sqlite3.Connection, zakup: sqlite3.Row, rok: int) -> Decimal | None:
-    """Różnica odliczenia za rok `rok` (art. 91 ust. 1): odliczenie według proporcji tego roku minus odliczenie według
-    proporcji zakupu, z VAT z faktury, w groszach. Dodatnia to więcej podatku naliczonego do korekty. None, gdy za ten rok
-    nie ma obrotu i proporcji nie da się policzyć (art. 90 ust. 3)."""
+def _roznica_proporcji_za_rok(
+    conn: sqlite3.Connection, zakup: sqlite3.Row, udzial: Decimal, rok: int
+) -> Decimal | None:
+    """Różnica odliczenia za rok `rok` (art. 91 ust. 1) dla środka: odliczenie według proporcji tego roku minus
+    odliczenie według proporcji zakupu, z VAT z faktury, w groszach. `udzial` to udział pojazdu (art. 86a ust. 1), a 1
+    dla zwykłego środka. Proporcja zakupu ma go już wbudowaną, więc mnoży się tylko proporcję roku (`_roznica_roczna`).
+    Dodatnia to więcej podatku naliczonego do korekty. None, gdy za ten rok nie ma obrotu i proporcji nie da się policzyć
+    (art. 90 ust. 3)."""
     z_prawem, calkowity = _obroty_roku(conn, rok)
     if calkowity <= _ZERO:
         return None
     proporcja = rv_korekty.proporcja_art90(z_prawem, calkowity)
     vat = _vat_zakupu_pln(conn, zakup)
-    return _nieodliczony_przy_proporcji(vat, _dec(zakup["proporcja_odliczenia"])) - _nieodliczony_przy_proporcji(
-        vat, proporcja
+    return _roznica_roczna(
+        vat, _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"]), udzial, proporcja
     )
 
 
 def _czesc_korekty_za_rok(
-    conn: sqlite3.Connection, zakup: sqlite3.Row, rok_y: int, rok: int, lata: int
+    conn: sqlite3.Connection, zakup: sqlite3.Row, udzial: Decimal, rok_y: int, rok: int, lata: int
 ) -> Decimal | None:
     """Część K_44 za rok `rok` przy okresie `lata` od roku oddania `rok_y` (art. 91 ust. 2): 1/lata różnicy tego roku.
     Ostatni rok okresu dostaje też resztę zaokrągleń wcześniejszych części, więc przy stałej proporcji suma części
     równa się całej różnicy co do grosza. None, gdy za ten rok nie da się policzyć proporcji."""
-    roznica = _roznica_proporcji_za_rok(conn, zakup, rok)
+    roznica = _roznica_proporcji_za_rok(conn, zakup, udzial, rok)
     if roznica is None:
         return None
     czesc = roznica / lata
@@ -3144,11 +3159,37 @@ def _czesc_korekty_za_rok(
         return _zaokr(czesc)
     reszta = _ZERO
     for poprzedni in range(rok_y, rok):
-        roznica_poprzedniego = _roznica_proporcji_za_rok(conn, zakup, poprzedni)
+        roznica_poprzedniego = _roznica_proporcji_za_rok(conn, zakup, udzial, poprzedni)
         if roznica_poprzedniego is not None:
-            udzial = roznica_poprzedniego / lata
-            reszta += udzial - _zaokr(udzial)
+            czesc_poprzedniego = roznica_poprzedniego / lata
+            reszta += czesc_poprzedniego - _zaokr(czesc_poprzedniego)
     return _zaokr(czesc + reszta)
+
+
+_POWOD_UDZIALU_POJAZDU_BEZ_ZAPISU = (
+    "Środek z połową VAT z pojazdu (źródło pojazd_86a) bez zapisanego udziału: nie wiadomo, czy to pojazd-50 (udział 50 %), "
+    "więc korekty z proporcji (K_44) nie liczy się. Rozlicz ją ręcznie."
+)
+
+
+def _powod_nieznanego_udzialu(zakup: sqlite3.Row) -> str:
+    if zakup["podstawa_czesciowego"] == "pojazd_86a":
+        return _POWOD_UDZIALU_POJAZDU_BEZ_ZAPISU
+    return _POWOD_NIEZNANEGO_UDZIALU_SRODKA
+
+
+def _udzial_srodka(conn: sqlite3.Connection, zakup: sqlite3.Row) -> Decimal | str:
+    """Udział pojazdu (art. 86a ust. 1) przy środku z częściowym prawem: z wpisu pojazdu (`rejestr_vat_pojazd`), a bez
+    niego z wiersza zakupu. Połowa VAT z pojazdu (`pojazd_86a`) bez zapisanego udziału to `UDZIAL_NIEZNANY`: nie wiadomo,
+    czy to pojazd-50, więc nie zgadujemy. Zwykły środek bez udziału ma 1."""
+    wpis = conn.execute(
+        "SELECT udzial FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
+    ).fetchone()
+    if wpis is not None:
+        return Decimal(wpis[0])
+    if zakup["udzial_pojazdu"] is None and zakup["podstawa_czesciowego"] == "pojazd_86a":
+        return UDZIAL_NIEZNANY
+    return _udzial_wiersza(None, zakup["udzial_pojazdu"])
 
 
 def _korekta_srodka_w_roku(
@@ -3160,10 +3201,11 @@ def _korekta_srodka_w_roku(
     wyjaśnienie, bez kwoty i bez zera."""
     zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
     rok_zakupu = int(zakup["data_zakupu"][:4])
-    if zakup["udzial_pojazdu"] == UDZIAL_NIEZNANY:
+    udzial = _udzial_srodka(conn, zakup)
+    if isinstance(udzial, str):
         if rok != rok_zakupu + 1:
             return None
-        return _KorektaSrodkaZaRok(faktura_zakupu_id, None, _POWOD_NIEZNANEGO_UDZIALU_SRODKA, "udzial_nieznany")
+        return _KorektaSrodkaZaRok(faktura_zakupu_id, None, _powod_nieznanego_udzialu(zakup), "udzial_nieznany")
     try:
         dane = _dane_srodka(conn, faktura_zakupu_id)
     except NieprawidloweDaneError as blad:
@@ -3187,7 +3229,7 @@ def _korekta_srodka_w_roku(
     if wartosc <= prog:
         if rok_korygowany != rok_y:
             return None
-        roznica = _roznica_proporcji_za_rok(conn, zakup, rok_y)
+        roznica = _roznica_proporcji_za_rok(conn, zakup, udzial, rok_y)
         if roznica is None:
             return _KorektaSrodkaZaRok(faktura_zakupu_id, None, _powod_braku_obrotu(rok_y), "proporcja_roku_nieznana")
         return None if roznica == _ZERO else _KorektaSrodkaZaRok(faktura_zakupu_id, roznica, None)
@@ -3200,7 +3242,7 @@ def _korekta_srodka_w_roku(
         return _KorektaSrodkaZaRok(faktura_zakupu_id, None, f"Brak danych do korekty z proporcji: {blad}")
     if rok_korygowany > rok_y + lata - 1:
         return None
-    czesc = _czesc_korekty_za_rok(conn, zakup, rok_y, rok_korygowany, lata)
+    czesc = _czesc_korekty_za_rok(conn, zakup, udzial, rok_y, rok_korygowany, lata)
     if czesc is None:
         return _KorektaSrodkaZaRok(faktura_zakupu_id, None, _powod_braku_obrotu(rok_korygowany), "proporcja_roku_nieznana")
     return None if czesc == _ZERO else _KorektaSrodkaZaRok(faktura_zakupu_id, czesc, None)
@@ -3211,8 +3253,10 @@ def _korekty_proporcji_srodkow(
 ) -> list[tuple[int, Decimal]]:
     """K_44 z proporcji dla środków trwałych z częściowym odliczeniem ze źródłem art. 90 ust. 4 albo ust. 8, w okresie
     `okres` (pierwszy okres roku, art. 91 ust. 3). Zwraca pary (id faktury, kwota ze znakiem). Pozycje do wyjaśnień dla
-    tego samego roku dopisuje do `wyjasnienia`. Pojazd (art. 90b) i prewspółczynnik (art. 86 ust. 2a) nie wchodzą tu:
-    SQL bierze tylko źródła art90 i szacunek_ust8. Korekta roczna K_45 (`korekty_roczne`) bierze wyłącznie
+    tego samego roku dopisuje do `wyjasnienia`. Samochód używany także poza działalnością (art. 86a ust. 1) to środek z
+    korektą z proporcji z art. 91 ust. 1 i 2, a nie z art. 90b (ten dotyczy zmiany wykorzystania). Wchodzi tu, gdy ma źródło
+    art90, szacunek_ust8 albo pojazd_86a, albo wpis pojazdu z prawem częściowym lub pełnym. Prewspółczynnik (art. 86 ust. 2a)
+    nie wchodzi: idzie do wyjaśnień w `_podstawy_nieznane_k45`. Korekta roczna K_45 (`korekty_roczne`) bierze wyłącznie
     `srodek_trwaly = 0`, a ta funkcja wyłącznie `srodek_trwaly = 1`, więc jeden zakup nie wchodzi obiema drogami."""
     if okres[5:7] not in ("01", "03"):
         return []
@@ -3220,10 +3264,11 @@ def _korekty_proporcji_srodkow(
     kandydaci = [
         int(r[0])
         for r in conn.execute(
-            "SELECT r.faktura_zakupu_id FROM rejestr_vat_zakup r WHERE r.srodek_trwaly = 1 "
-            "AND r.prawo_do_odliczenia = 'czesciowe' "
-            "AND r.podstawa_czesciowego IN ('art90', 'szacunek_ust8') "
-            "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
+            "SELECT r.faktura_zakupu_id FROM rejestr_vat_zakup r "
+            "LEFT JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = r.faktura_zakupu_id "
+            "WHERE r.srodek_trwaly = 1 AND r.anulowany_powod IS NULL AND ("
+            "(r.prawo_do_odliczenia = 'czesciowe' AND r.podstawa_czesciowego IN ('art90', 'szacunek_ust8', 'pojazd_86a')) "
+            "OR (p.faktura_zakupu_id IS NOT NULL AND r.prawo_do_odliczenia IN ('czesciowe', 'pelne'))) "
             "ORDER BY r.faktura_zakupu_id"
         ).fetchall()
     ]
@@ -3343,11 +3388,12 @@ def _podstawy_nieznane_k45(conn: sqlite3.Connection, okres: str, wyjasnienia: li
     rok = int(okres[:4]) - 1
     wiersze = conn.execute(
         "SELECT r.faktura_zakupu_id, r.podstawa_czesciowego FROM rejestr_vat_zakup r "
-        "WHERE r.okres >= ? AND r.okres <= ? AND r.prawo_do_odliczenia = 'czesciowe' "
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.anulowany_powod IS NULL AND r.prawo_do_odliczenia = 'czesciowe' "
         "AND (r.podstawa_czesciowego IS NULL OR r.podstawa_czesciowego = 'prewspolczynnik_86_2a') "
         # Zakup bez środka trwałego z nieznanym udziałem pojazdu zgłasza już korekta roczna (`udzial_nieznany`).
         # Środków ona nie czyta, więc te zostają tutaj.
         "AND NOT (r.srodek_trwaly = 0 AND COALESCE(r.udzial_pojazdu, '') = 'nieznany') "
+        # Wpis pojazdu liczy się osobno: K_45 dla zakupu bez środka, K_44 dla środka (`_korekty_proporcji_srodkow`).
         "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
         "ORDER BY r.faktura_zakupu_id",
         (f"{rok:04d}-01", f"{rok:04d}-12"),

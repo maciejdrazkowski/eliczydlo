@@ -363,14 +363,18 @@ def _zakup_poza_ksef(
 
 
 def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -> WierszPKPIR:
-    """Jeden wiersz KPiR z bazy do obiektu w pamięci (K_5A/K_5B ustalane tu, nie w bazie)."""
+    """Jeden wiersz KPiR z bazy do obiektu w pamięci (K_5A/K_5B ustalane tu, nie w bazie).
+
+    Storno wycofanego zakupu nie ma źródła w `zrodlo_typ`, więc kontrahenta (K_5A/K_5B) bierze z faktury zakupu,
+    której storno dotyczy, tak samo jak wpis zakupu. Kol. 5 storna jest kopią z pierwotnego wpisu."""
     kol5 = w["kol5_id_podatkowy_kraj"]
-    rolnik = _rolnik_rr(conn, zrodlo_typ=w["zrodlo_typ"], zrodlo_id=w["zrodlo_id"])
+    zrodlo_typ, zrodlo_id = w["zrodlo_typ"], w["zrodlo_id"]
+    if w["storno_faktury_zakupu_id"] is not None:
+        zrodlo_typ, zrodlo_id = "faktura_zakupu", w["storno_faktury_zakupu_id"]
+    rolnik = _rolnik_rr(conn, zrodlo_typ=zrodlo_typ, zrodlo_id=zrodlo_id)
     zakup = None
     if rolnik is None:
-        zakup = _zakup_poza_ksef(
-            conn, lp=w["lp"], rok=w["rok"], zrodlo_typ=w["zrodlo_typ"], zrodlo_id=w["zrodlo_id"]
-        )
+        zakup = _zakup_poza_ksef(conn, lp=w["lp"], rok=w["rok"], zrodlo_typ=zrodlo_typ, zrodlo_id=zrodlo_id)
     if zakup is not None:
         kol5 = zakup[0]
     kraj, nr = _rozbij_identyfikator(kol5)
@@ -379,7 +383,7 @@ def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -
     elif zakup is not None:
         _, kol6_nazwa, kol7_adres = zakup
     elif (kraj is not None and (kraj != "PL" or not nr)) or (
-        not kol5 and w["zrodlo_typ"] == "faktura_sprzedazy" and w["zrodlo_id"] is not None
+        not kol5 and zrodlo_typ == "faktura_sprzedazy" and zrodlo_id is not None
     ):
         # Nabywca bez identyfikatora (BrakID), także krajowy, ma pustą kol. 5 (starsze wpisy: sam kod kraju):
         # nazwę i adres bierze się z faktury, a nie z danych firmy.
@@ -387,8 +391,8 @@ def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -
             conn,
             lp=w["lp"],
             rok=w["rok"],
-            zrodlo_typ=w["zrodlo_typ"],
-            zrodlo_id=w["zrodlo_id"],
+            zrodlo_typ=zrodlo_typ,
+            zrodlo_id=zrodlo_id,
         )
     else:
         kol6_nazwa = _ustal_nazwe_kontrahenta(
