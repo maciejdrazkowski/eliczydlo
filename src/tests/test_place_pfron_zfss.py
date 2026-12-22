@@ -68,7 +68,7 @@ def _zatrudnij(cfg, conn, kontekst, liczba: int) -> None:
 
 def test_pfron_30_etatow_1_niepelnosprawny_wplata_za_0_8_etatu():
     """30 x 6 % = 1,8 etatu; 1,8 - 1 = 0,8 brakującego etatu. 9317,01 x 40,65 % x 0,8 = 3029,89 zł
-    (9317,01 x 0,4065 = 3787,36; x 0,8 = 3029,89)."""
+    (9317,01 x 0,4065 = 3787,36; x 0,8 = 3029,89), po zaokrągleniu do pełnych złotych 3030."""
     wynik = place_pfron.oblicz(
         okres="2026-12",
         etaty_zatrudnienia=Decimal("30"),
@@ -77,7 +77,7 @@ def test_pfron_30_etatow_1_niepelnosprawny_wplata_za_0_8_etatu():
     )
     assert wynik.obowiazek is True
     assert wynik.brakujace_etaty == Decimal("0.80")
-    assert wynik.kwota == Decimal("3029.89")
+    assert wynik.kwota == Decimal("3030")
 
 
 def test_pfron_24_etaty_brak_obowiazku():
@@ -178,7 +178,7 @@ def test_zestawienie_pfron_30_etatow_z_kartoteki(tmp_path, conn, kontekst):
 
     assert wynik.etaty_zatrudnienia == Decimal("30")
     assert wynik.etaty_niepelnosprawnych == Decimal("1")
-    assert wynik.kwota == Decimal("3029.89")
+    assert wynik.kwota == Decimal("3030")
 
 
 def test_zestawienie_pfron_24_etaty_bez_obowiazku(tmp_path, conn, kontekst):
@@ -231,7 +231,7 @@ def test_pfron_osoby_z_orzeczeniem_wychodza_z_licznika_recznie(tmp_path, conn, k
     """31 etatów w grudniu; dwie osoby z orzeczeniem (nr 1 i 2). Za grudzień wyłączono 2 etaty: osobę z orzeczeniem
     na urlopie bezpłatnym przez cały miesiąc (1) i pełnosprawną na wychowawczym (1). Z wyłączonych z orzeczeniem: 1.
     Ręcznie: stan 31 - 2 = 29, do wskaźnika 29 x 6 % = 1,74; licznik niepełnosprawnych 2 - 1 = 1, brakuje 0,74;
-    wpłata 9317,01 x 40,65 % = 3787,364565, x 0,74 = 2802,649778, czyli 2802,65 zł. Gdyby obie osoby z orzeczeniem
+    wpłata 9317,01 x 40,65 % = 3787,364565, x 0,74 = 2802,649778, czyli 2802,65 zł, po zaokrągleniu do pełnych złotych 2803 zł. Gdyby obie osoby z orzeczeniem
     zostały w liczniku, 2 >= 1,74 i wpłaty by nie było: to właśnie ten przypadek, który podział naprawia."""
     cfg = _cfg(tmp_path, forma="sp_zoo")
     _zatrudnij(cfg, conn, kontekst, 31)
@@ -256,7 +256,7 @@ def test_pfron_osoby_z_orzeczeniem_wychodza_z_licznika_recznie(tmp_path, conn, k
     assert wynik.wylaczone_z_orzeczeniem == Decimal("1")
     assert wynik.obowiazek is True
     assert wynik.brakujace_etaty == Decimal("0.74")
-    assert wynik.kwota == Decimal("2802.65")
+    assert wynik.kwota == Decimal("2803")
 
 
 def test_pfron_wylaczenia_bez_liczby_osob_z_orzeczeniem_pytaja(tmp_path, conn, kontekst):
