@@ -36,6 +36,7 @@ from eliczydlo.bledy import KsefError
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.plik_wyniku import zalegly_zapis
 from eliczydlo.core.transakcja import wymagaj_aktywnej
+from eliczydlo.dokumenty import model as dokumenty_model
 
 #: Podpis kolizji z częściowym indeksem unikalnym `uq_proba_wysylki_ksef
 #: _otwarta` (migracja 0025): najwyżej jedna próba bez `zakonczono_ts` na
@@ -64,6 +65,10 @@ KOD_DUPLIKATU_W_KSEF = "ksef.duplikat_w_ksef"
 #: Odmowa, gdy wznowiony szkic ma inną treść niż ta, którą wysłano w próbie, która nie ma wyniku. Kod
 #: idzie przed każdą wysyłką, zapisem dokumentu i zapisem pliku XML, więc żadna z tych rzeczy się nie dzieje.
 KOD_INNA_TRESC = "ksef.inna_tresc_po_probie"
+
+#: Wynik próby zamkniętej jako „nie doszła” (`ksef.rozstrzygnij`, rozstrzygnięcie ręczne i z KSeF). CHECK z migracji
+#: 0014 dopuszcza ten zapis, a szkic z takim wynikiem można wysłać ponownie tą samą treścią.
+WYNIK_NIE_DOSZLA = "blad"
 
 #: Odmowa, gdy nie da się ustalić skrótu XML wysłanego w próbie (brak wpisu w dzienniku, brak pliku, plik
 #: nieczytelny albo z inną treścią niż wpis). Program nie zgaduje, którą treść wysłano.
@@ -255,12 +260,12 @@ def _ma_probe(conn: sqlite3.Connection, faktura_id: int) -> bool:
 
 
 def _zapisana_tresc(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Path]:
-    """SHA-256 (hex) i ścieżka XML OSTATNIEGO zapisu treści faktury, z dziennika zdarzeń.
+    """SHA-256 (hex) i ścieżka XML treści, która poszła w próbie tej faktury.
 
-    Źródłem jest wpis `faktura_zbudowana`, nie `dokument` ani plik. Wpis powstaje w tej samej transakcji co
-    każdy zapis treści i nigdy nie jest nadpisywany. Wiersz `dokument` jest kasowany i pisany od nowa przy
-    każdym wznowieniu szkicu, a plik XML trafia na dysk dopiero po commicie (`plik_oczekujacy`), więc w obu
-    może leżeć treść, której próba nigdy nie widziała. Brak wpisu to odmowa, nie zgadywanie."""
+    Źródłem jest wpis `faktura_zbudowana` z dziennika zdarzeń z plikiem wynikowym. Wpis powstaje w tej samej
+    transakcji co każdy zapis treści i nigdy nie jest nadpisywany. Szkic bez takiego wpisu (starszy niż wpis)
+    wznawia się tylko przez `_zapisana_tresc_z_dokumentu`, która sprawdza wiersz `dokument` i plik. Każde inne
+    rozstrzygnięcie to odmowa z instrukcją, nie zgadywanie."""
     wiersz = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen "
         "WHERE operacja = 'faktura_zbudowana' AND encja = 'faktura_sprzedazy' "
@@ -269,13 +274,43 @@ def _zapisana_tresc(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Pat
     ).fetchone()
     opis = None if wiersz is None else json.loads(wiersz[0]).get("plik_wynikowy")
     if not opis:
+        return _zapisana_tresc_z_dokumentu(conn, faktura_id)
+    return str(opis["sha256"]), Path(str(opis["sciezka"]))
+
+
+def _zapisana_tresc_z_dokumentu(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Path]:
+    """Skrót i ścieżka XML dla szkicu, którego dziennik nie niesie (zapis sprzed wpisu `faktura_zbudowana`).
+
+    Skrót bierze się z NAJNOWSZEGO wiersza `dokument` tej faktury i tylko wtedy, gdy plik pod `sciezka_xml`
+    ma ten sam skrót i nie czeka na nim zaległy zapis w `plik_oczekujacy`. Sam wiersz nie dowodzi, co poszło do KSeF:
+    jest pisany od nowa przy każdym wznowieniu, a plik trafia na dysk po commicie. Dopiero zgodność obu jest
+    dowodem. Każde inne rozstrzygnięcie to odmowa wskazująca, że plik trzeba przywrócić z własnej kopii."""
+    sciezka_wiersz = conn.execute(
+        "SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    sciezka = None if sciezka_wiersz is None or not sciezka_wiersz[0] else Path(str(sciezka_wiersz[0]))
+    sciezka_tekst = str(sciezka) if sciezka is not None else "(faktura nie ma zapisanej ścieżki XML)"
+    if sciezka is not None and zalegly_zapis(conn, sciezka):
         raise KsefError(
-            f"Nie ma w dzienniku zapisu treści faktury id={faktura_id}, więc nie da się ustalić, jaka "
-            "treść była wysłana w próbie. Program nie zgaduje: sprawdź fakturę w aplikacji KSeF i "
-            "rozstrzygnij próbę (`python -m eliczydlo ksef proby`).",
+            f"Plik XML faktury id={faktura_id} ({sciezka}) ma zapis czekający w `plik_oczekujacy`, a w dzienniku "
+            "nie ma zapisu treści, z którego dawałoby się ustalić, co poszło do KSeF. Najpierw "
+            "`python -m eliczydlo plik ponow`, potem ponów polecenie, które zgłosiło odmowę.",
             kod=KOD_BRAK_SKROTU_PROBY,
         )
-    return str(opis["sha256"]), Path(str(opis["sciezka"]))
+    dokumenty = dokumenty_model.po_encji(conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id)
+    if dokumenty and sciezka is not None and sciezka.is_file():
+        skrot_dokumentu = dokumenty[-1].hash_sha256
+        bajty = sciezka.read_bytes()
+        if skrot_dokumentu is not None and dokumenty_model.skrot(bajty) == skrot_dokumentu:
+            return hashlib.sha256(bajty).hexdigest(), sciezka
+    raise KsefError(
+        f"Nie ma w dzienniku zapisu treści faktury id={faktura_id}, a plik {sciezka_tekst} nie zgadza się ze "
+        "skrótem wiersza dokumentu (albo pliku, albo wiersza brakuje), więc nie wiadomo, która treść poszła "
+        "do KSeF. Program niczego nie wysyła i nie zgaduje.\n"
+        f"CO ZROBIĆ: przywróć plik XML z własnej kopii pod ścieżkę {sciezka_tekst}, a potem uruchom "
+        "ponownie polecenie, które zgłosiło odmowę.",
+        kod=KOD_BRAK_SKROTU_PROBY,
+    )
 
 
 def zapisany_xml(conn: sqlite3.Connection, faktura_id: int) -> bytes:
@@ -333,8 +368,10 @@ def komunikat_innej_tresci(numer: str, faktura_id: int) -> str:
         "pozycje, nabywca, rachunek albo inne pole, które trafia do XML). Program jej nie wysyła i niczego "
         "nie zapisuje. Ta sama numeracja z inną treścią mogłaby dać w KSeF dwie różne faktury o numerze "
         f"{numer}.\n"
-        "CO ZROBIĆ: wyślij zapisaną treść bez zmian:\n"
-        f"    python -m eliczydlo faktury ponow-wysylke --id {faktura_id}\n"
+        "CO ZROBIĆ: wyślij zapisaną treść bez zmian, tym samym przyciskiem w każdym kliencie:\n"
+        "    okno: Faktury sprzedaży, zaznacz tę fakturę, „Ponów wysyłkę”\n"
+        "    strona: szczegóły faktury, „Ponów wysyłkę”\n"
+        f"    wiersz poleceń: python -m eliczydlo faktury ponow-wysylke --id {faktura_id}\n"
         "Gdy KSeF ją przyjmie, zmianę zrobi korekta (`python -m eliczydlo faktury koryguj`). "
         f"Gdy ją odrzuci, zmianę zrobi faktura zastępcza (`python -m eliczydlo faktury wystaw ... --zastepuje {numer}`)."
     )

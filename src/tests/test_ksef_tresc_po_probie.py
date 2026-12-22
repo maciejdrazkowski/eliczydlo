@@ -261,20 +261,75 @@ def test_szkic_bez_zadnej_proby_przyjmuje_zmiane_tresci(cfg, conn, wysylki, monk
     assert b"600.00" in wysylki[0]
 
 
-def test_brak_skrotu_proby_odmawia_zamiast_zgadywac(cfg, conn, wysylki, monkeypatch):
-    _ustaw_zegar(monkeypatch, godzina=10)
-    faktura_id = _proba_niedoszla(cfg, conn)
-    # Wpis dziennika, z którego bierze się skrót wysłanej treści, znika: program nie wie, co poszło do KSeF.
+def _usun_wpis_dziennika_zbudowania(conn) -> None:
+    """Szkic starszy niż wpis `faktura_zbudowana`: program ma tylko wiersz `dokument` i plik XML."""
     conn.execute("DELETE FROM dziennik_zdarzen WHERE operacja = 'faktura_zbudowana'")
     conn.commit()
+
+
+def _sciezka_xml(conn, faktura_id: int) -> Path:
+    return Path(conn.execute("SELECT sciezka_xml FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0])
+
+
+def test_bez_wpisu_dziennika_wznawia_sie_z_ta_sama_trescia_gdy_dokument_i_plik_sie_zgadzaja(
+    cfg, conn, wysylki, monkeypatch
+):
+    _ustaw_zegar(monkeypatch, godzina=10)
+    faktura_id = _proba_niedoszla(cfg, conn)
+    _usun_wpis_dziennika_zbudowania(conn)
+
+    _ustaw_zegar(monkeypatch, godzina=14)
+    wynik = _wystaw(cfg, conn, "500.00")
+
+    assert wynik.faktura_id == faktura_id
+    assert len(wysylki) == 2
+    assert wysylki[1] == wysylki[0], "skrót z dokumentu i pliku zgadza się, więc ta sama treść może wyjść"
+
+
+def test_bez_wpisu_dziennika_odmawia_innej_tresci_bez_zadnego_zadania(cfg, conn, wysylki, monkeypatch):
+    _ustaw_zegar(monkeypatch, godzina=10)
+    faktura_id = _proba_niedoszla(cfg, conn)
+    _usun_wpis_dziennika_zbudowania(conn)
     przed = _stan(conn, faktura_id)
+
+    with pytest.raises(KsefError) as odmowa:
+        _wystaw(cfg, conn, "600.00")
+
+    assert odmowa.value.kod == ksef_proba.KOD_INNA_TRESC
+    assert len(wysylki) == 1
+    assert _stan(conn, faktura_id) == przed
+
+
+def test_bez_pliku_odmawia_i_podaje_sciezke_do_przywrocenia(cfg, conn, wysylki, monkeypatch):
+    _ustaw_zegar(monkeypatch, godzina=10)
+    faktura_id = _proba_niedoszla(cfg, conn)
+    _usun_wpis_dziennika_zbudowania(conn)
+    sciezka = _sciezka_xml(conn, faktura_id)
+    sciezka.unlink()
 
     with pytest.raises(KsefError) as odmowa:
         _wystaw(cfg, conn, "500.00")
 
     assert odmowa.value.kod == ksef_proba.KOD_BRAK_SKROTU_PROBY
+    assert str(sciezka) in str(odmowa.value)
+    assert "przywróć plik XML z własnej kopii" in str(odmowa.value)
     assert len(wysylki) == 1
-    assert _stan(conn, faktura_id) == przed
+    assert not sciezka.exists(), "odmowa nie może odtwarzać pliku pośrednio"
+
+
+def test_plik_z_innym_skrotem_niz_dokument_odmawia_i_podaje_sciezke(cfg, conn, wysylki, monkeypatch):
+    _ustaw_zegar(monkeypatch, godzina=10)
+    faktura_id = _proba_niedoszla(cfg, conn)
+    _usun_wpis_dziennika_zbudowania(conn)
+    sciezka = _sciezka_xml(conn, faktura_id)
+    sciezka.write_bytes(b"<?xml version='1.0'?><obca/>")
+
+    with pytest.raises(KsefError) as odmowa:
+        _wystaw(cfg, conn, "500.00")
+
+    assert odmowa.value.kod == ksef_proba.KOD_BRAK_SKROTU_PROBY
+    assert str(sciezka) in str(odmowa.value)
+    assert len(wysylki) == 1
 
 
 def test_ponow_wysylke_wysyla_zapisany_xml_bez_zmian(cfg, conn, wysylki, monkeypatch):
