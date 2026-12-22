@@ -91,6 +91,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._zalacznik_15 = QCheckBox("Towar albo usługa z załącznika nr 15")
         self._zalacznik_15.setToolTip("Powyżej 15 000 zł brutto taka faktura ma obowiązkową podzieloną płatność (P_18A).")
         self._usluga_budowlana = QCheckBox("Usługa budowlana lub budowlano-montażowa")
+        self._usluga_art19a_5pkt4 = QCheckBox("Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)")
         self._gtu = QLineEdit()
         self._gtu.setPlaceholderText("np. 12 albo 01,12 (puste: bez GTU)")
         self._tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
@@ -118,6 +119,7 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Tryb VAT", self._tryb_vat)
         formularz.addRow("", self._zalacznik_15)
         formularz.addRow("", self._usluga_budowlana)
+        formularz.addRow("", self._usluga_art19a_5pkt4)
         formularz.addRow("Kody GTU", self._gtu)
         formularz.addRow("", self._tp)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
@@ -233,6 +235,7 @@ class EkranFakturyZaliczkowej(QWidget):
             "nabywca_adres_l2": self._adres_l2.text(),
             "tryb_vat": self._tryb_vat.currentText(),
             "usluga_budowlana": self._usluga_budowlana.isChecked(),
+            "usluga_art19a_5pkt4": self._usluga_art19a_5pkt4.isChecked(),
         }
         kwota_zaplaty = self._kwota_zaplaty.text() or None
         stawka = self._stawka_zaliczki.text() or None
@@ -355,7 +358,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
         self._pozycja_jm.setText(_JM_Z_GORY)
         self._tryb_vat.setCurrentIndex(0)
-        for pole_wyboru in (self._zalacznik_15, self._usluga_budowlana, self._tp):
+        for pole_wyboru in (self._zalacznik_15, self._usluga_budowlana, self._usluga_art19a_5pkt4, self._tp):
             pole_wyboru.setChecked(False)
 
     def _pokaz_potwierdzenie(self, wynik: object) -> None:

@@ -292,3 +292,14 @@ def test_0067_odrzuca_zlamane_wskazanie_na_fakture_i_nie_zapisuje_migracji(tmp_p
 
     assert "0067_faktury_zaliczkowe" not in db.zastosowane_migracje(conn)
     conn.close()
+
+
+def test_zaliczka_z_art19a_5pkt4_odmawia_w_konstruktorze_faktury():
+    """ZAL nie niesie znacznika usługi z art. 19a ust. 5 pkt 4: zaliczka nie rodzi obowiązku dla tych
+    usług (ust. 8 pkt 2), a ZAL nie ma terminu płatności. Konstruktor odmawia przed numerem. Bez
+    tej reguły ZAL z flagą przechodzi, a konstruktor odmawia tylko brakiem terminu, z innym komunikatem."""
+    import dataclasses
+
+    zaliczka = DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+    with pytest.raises(ValueError, match="nie obsługuje znacznika art. 19a"):
+        dataclasses.replace(_faktura_zal(zaliczka), usluga_art19a_5pkt4=True)
