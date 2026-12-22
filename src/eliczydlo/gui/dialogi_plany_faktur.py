@@ -737,7 +737,7 @@ _POLA_ZNACZNIKOW_PODMIOTU = (
     Pole("jst", "Jednostka podrzędna JST (wymagane: tak albo nie)", wybory=_WYBORY_TAK_NIE),
     Pole("jst_nip", "NIP jednostki JST (przy tak; Podmiot3, rola 8)", "bez myślników", opcjonalne=True),
     Pole("jst_nazwa", "Nazwa jednostki JST (przy tak)", opcjonalne=True),
-    Pole("gv", "Członek grupy VAT (wymagane: tak albo nie)", wybory=_WYBORY_TAK_NIE),
+    Pole("gv", "Faktura dotyczy członka grupy VAT (wymagane: tak albo nie)", wybory=_WYBORY_TAK_NIE),
     Pole("gv_nip", "NIP członka grupy VAT (przy tak; Podmiot3, rola 10)", "bez myślników", opcjonalne=True),
     Pole("gv_nazwa", "Nazwa członka grupy VAT (przy tak)", opcjonalne=True),
 )

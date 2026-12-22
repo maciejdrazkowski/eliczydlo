@@ -136,7 +136,7 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Jednostka podrzędna JST (JST)", self._combo_jst)
         formularz.addRow("NIP jednostki JST (przy tak)", self._pole_jst_nip)
         formularz.addRow("Nazwa jednostki JST (przy tak)", self._pole_jst_nazwa)
-        formularz.addRow("Członek grupy VAT (GV)", self._combo_gv)
+        formularz.addRow("Faktura dotyczy członka grupy VAT (GV)", self._combo_gv)
         formularz.addRow("NIP członka grupy VAT (przy tak)", self._pole_gv_nip)
         formularz.addRow("Nazwa członka grupy VAT (przy tak)", self._pole_gv_nazwa)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)

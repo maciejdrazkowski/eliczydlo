@@ -252,7 +252,7 @@
     <input type="text" id="sz-jst-nip" name="jst_nip" inputmode="numeric" autocomplete="off">
     <label for="sz-jst-nazwa">Nazwa jednostki JST (przy tak)</label>
     <input type="text" id="sz-jst-nazwa" name="jst_nazwa" autocomplete="off">
-    <label for="sz-gv">Członek grupy VAT (wymagane: tak albo nie; program nie zgaduje)</label>
+    <label for="sz-gv">Faktura dotyczy członka grupy VAT (wymagane: tak albo nie; program nie zgaduje)</label>
     <select id="sz-gv" name="gv" required>
       <option value="">wybierz</option>
       <option value="tak">tak</option>
@@ -316,7 +316,7 @@
                 <input type="text" id="zn-jst-nip-{{ s.id }}" name="jst_nip" inputmode="numeric" autocomplete="off">
                 <label for="zn-jst-nazwa-{{ s.id }}">Nazwa jednostki JST (przy tak)</label>
                 <input type="text" id="zn-jst-nazwa-{{ s.id }}" name="jst_nazwa" autocomplete="off">
-                <label for="zn-gv-{{ s.id }}">Członek grupy VAT (wymagane: tak albo nie)</label>
+                <label for="zn-gv-{{ s.id }}">Faktura dotyczy członka grupy VAT (wymagane: tak albo nie)</label>
                 <select id="zn-gv-{{ s.id }}" name="gv" required>
                   <option value="">wybierz</option>
                   <option value="tak">tak</option>
