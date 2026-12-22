@@ -490,6 +490,16 @@ def _miesiac_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
     return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
 
 
+def _kwartal_zawieszony(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy cały kwartał, w którym leży `miesiac`, leży w zawieszeniu działalności. Zaliczka kwartalna
+    znika tylko przy zawieszeniu całego kwartału (art. 44 ust. 10 ustawy o PIT), a nie przy jednym miesiącu."""
+    rok, nr = int(miesiac[:4]), int(miesiac[5:7])
+    pierwszy_nr = (nr - 1) // 3 * 3 + 1
+    pierwszy, _ = podatki_profil.dni_okresu(f"{rok:04d}-{pierwszy_nr:02d}", date.min)
+    _, ostatni = podatki_profil.dni_okresu(f"{rok:04d}-{pierwszy_nr + 2:02d}", date.min)
+    return podatki_profil.zawieszony_caly_okres(conn, pierwszy, ostatni)
+
+
 def skladka_za_miesiac_wg_profilu(
     conn: sqlite3.Connection,
     miesiac: str,
@@ -767,8 +777,10 @@ def wylicz_narastajaco(
         if rok_startu >= rok_efektywny - 1:
             raise PodatkiError(
                 f"Zaliczki uproszczone nie przysługują podatnikowi, który podjął działalność w "
-                f"{rok_startu} (art. 44 ust. 6e ustawy o PIT). Ustaw zaliczki miesięczne "
-                "poleceniem `podatki profil popraw --zaliczki miesieczne`.",
+                f"{rok_startu} (art. 44 ust. 6e ustawy o PIT). Przejście na miesięczne od nowego roku: "
+                "`podatki profil zaplanuj-zmiane --od RRRR-01-01 --zaliczki miesieczne` z kompletem pól profilu "
+                "(forma, VAT, częstotliwość JPK, urząd). `podatki profil popraw --id N` służy tylko do błędnego "
+                "wpisu; N i pola bierze się z `podatki profil pokaz`.",
                 kod="podatki.zaliczki_uproszczone_niedozwolone",
             )
         dochod_uproszczony = zaliczki_sposob.dochod_podstawy_uproszczonej(conn, rok_efektywny)
@@ -921,10 +933,15 @@ def wylicz_narastajaco(
                 if not zaliczki_sposob.koniec_kwartalu(miesiac):
                     # Zaliczka kwartalna płatna jest po kwartale, nie w każdym miesiącu (art. 44 ust. 6).
                     zaliczka_biezaca = Decimal("0")
+                # Zawieszenie zeruje zaliczkę kwartalną tylko, gdy obejmuje cały kwartał (art. 44 ust. 10). Zawieszony
+                # sam ostatni miesiąc nie kasuje kwartału: jego zaliczka się należy, a jej zerowanie zostawiłoby kwotę
+                # poza sumą należnych, którą zaliczka następnego kwartału doliczyłaby drugi raz.
+                if _kwartal_zawieszony(conn, miesiac):
+                    zaliczka_biezaca = Decimal("0")
                 # Skala (art. 44 ust. 3g): obowiązek zaczyna się od kwartału, w którym dochód przekroczył kwotę
                 # wolną, a pierwsza zaliczka to podatek od tego dochodu, narastająco od początku roku. Podatek
                 # narastająco poniżej tej kwoty jest zerem, więc różnica narastająca daje to samo.
-            if zawieszony:
+            elif zawieszony:
                 zaliczka_biezaca = Decimal("0")
 
         if miesiac == miesiac_docelowy:

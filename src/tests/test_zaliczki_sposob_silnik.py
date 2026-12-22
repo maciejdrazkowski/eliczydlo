@@ -329,6 +329,9 @@ def test_uproszczone_w_roku_startu_odmawia(conn):
     with pytest.raises(PodatkiError) as blad:
         deklaracja.wylicz_narastajaco(conn, "2027-05", "2027-05", rok=2027, od_dzialalnosci=date(2027, 3, 1))
     assert blad.value.kod == "podatki.zaliczki_uproszczone_niedozwolone"
+    # Przejście na miesięczne idzie przez zaplanuj-zmiane od nowego roku; popraw tylko dla błędnego wpisu.
+    assert "podatki profil zaplanuj-zmiane --od RRRR-01-01 --zaliczki miesieczne" in str(blad.value)
+    assert "podatki profil popraw --id N" in str(blad.value)
 
 
 def test_uproszczone_w_roku_poprzedzajacym_start_odmawia(conn):
@@ -384,3 +387,43 @@ def test_kwartalne_2027_przysluguje_gdy_przychod_2026_w_kpir_pod_limitem(conn):
     _przychod(conn, "2026-06", "8000000", rok=2026)
     wynik = deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-03", rok=2027, od_dzialalnosci=date(2020, 1, 1))
     assert wynik.zaliczka_biezaca == Decimal("0")
+
+
+def _zawieszenie(conn: sqlite3.Connection, od: str, do: str) -> None:
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)", (od, do, "wniosek testowy")
+    )
+
+
+def _kwartalna_2027_z_dochodem_styczna(conn: sqlite3.Connection) -> None:
+    # Limit 2027 przy kursie 4,3770 to 8 754 000 zł, a przychód 2026 r. 8 000 000 zł mieści się w nim. Styczeń 2027: 10 000 zł,
+    # liniowo 19 % = 1 900,00 zł narastająco.
+    _kurs_2027(conn)
+    _profil(conn, zaliczki_sposob="kwartalne", status_vat="niezarejestrowany")
+    _remanent(conn, 2026)
+    _remanent(conn, 2027)
+    _przychod(conn, "2026-06", "8000000", rok=2026)
+    _przychod(conn, "2027-01", "10000", rok=2027)
+
+
+def test_kwartalne_zawieszony_sam_marzec_nie_kasuje_zaliczki_kwartalnej(conn):
+    # Art. 44 ust. 10 ustawy o PIT zwalnia z zaliczki za okres zawieszenia, a kwartalna zaliczka należy się za
+    # kwartał. Zawieszony sam marzec jej nie zeruje: za marzec 1 900 zł (koniec kwartału). W czerwcu narastająco
+    # także 1 900 zł, a należne wcześniej to już 1 900 zł, więc zaliczka za czerwiec to 0: nic nie dolicza się drugi raz.
+    _kwartalna_2027_z_dochodem_styczna(conn)
+    _zawieszenie(conn, "2027-03-01", "2027-03-31")
+    marzec = deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-03", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+    czerwiec = deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-06", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+    assert marzec.zaliczka_biezaca == Decimal("1900")
+    assert czerwiec.zaliczka_biezaca == Decimal("0")
+
+
+def test_kwartalne_caly_kwartal_zawieszony_zeruje_zaliczke_i_nadrabia_po_wznowieniu(conn):
+    # Zawieszenie obejmuje cały I kwartał 2027 (art. 44 ust. 10): zaliczka za marzec to 0, mimo 10 000 zł przychodu w
+    # styczniu. Po wznowieniu zaliczka za czerwiec nadrabia podatek narastająco: 1 900 zł (art. 44 ust. 13).
+    _kwartalna_2027_z_dochodem_styczna(conn)
+    _zawieszenie(conn, "2027-01-01", "2027-03-31")
+    marzec = deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-03", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+    czerwiec = deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-06", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+    assert marzec.zaliczka_biezaca == Decimal("0")
+    assert czerwiec.zaliczka_biezaca == Decimal("1900")
