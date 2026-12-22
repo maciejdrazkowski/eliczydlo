@@ -891,8 +891,10 @@ def test_zapis_nabycia_bez_jednoznacznego_prawa_odmawia(cfg_i_baza, prawo, propo
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
 
 
-def test_usluga_wnt_pojazd_50_mapuje_na_polowe_vat(cfg_i_baza):
+def test_usluga_wnt_pojazd_50_mnozy_polowe_przez_proporcje(cfg_i_baza):
+    # Obrót 2025: 70 000 zł z prawem i 30 000 zł zwolnione, proporcja 70 %. Pojazd 50 %: 23 000 zł VAT × 0,5 × 0,7 = 8 050 zł.
     _cfg, conn = cfg_i_baza
+    _faktura(conn, 10, data="2025-06-15", kod="PL", pozycje=(("23", "70000.00"), ("zw", "30000.00")))
     wynik = uslugi_towary_ue.zapisz_wnt(
         conn,
         kontekst=kontekst_testowy(),
@@ -908,12 +910,37 @@ def test_usluga_wnt_pojazd_50_mapuje_na_polowe_vat(cfg_i_baza):
         srodek_trwaly="nie",
         odliczenie="pojazd-50",
     )
-    assert wynik.vat_do_odliczenia_pln == Decimal("11500.00")
-    assert wynik.opis_odliczenia == "do odliczenia 11500.00 zł (K_43)"
+    assert wynik.vat_do_odliczenia_pln == Decimal("8050.00")
+    assert wynik.opis_odliczenia == "do odliczenia 8050.00 zł (K_43)"
     wiersz = conn.execute(
         "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_nabycie_towarow"
     ).fetchone()
-    assert tuple(wiersz) == ("czesciowe", "0.5")
+    assert wiersz[0] == "czesciowe"
+    assert Decimal(wiersz[1]) == Decimal("0.35")
+
+
+def test_pojazd_50_przy_proporcji_80_proc_daje_92_zl(cfg_i_baza):
+    # Ręcznie: obrót 2025 z prawem 80 000 zł z 100 000 zł, proporcja 80 %. WNT 1000 zł × 23 % = 230,00 zł VAT.
+    # Pojazd 50 %: 230,00 × 0,5 × 0,8 = 92,00 zł do odliczenia. Samo 50 % dawałoby 115,00 zł.
+    _cfg, conn = cfg_i_baza
+    _faktura(conn, 10, data="2025-06-15", kod="PL", pozycje=(("23", "80000.00"), ("zw", "20000.00")))
+    wynik = uslugi_towary_ue.zapisz_wnt(
+        conn,
+        kontekst=kontekst_testowy(),
+        dowod="DE-SAMOCHOD/2026/4",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy="2026-09-10",
+        data_wystawienia="2026-09-10",
+        waluta="PLN",
+        kwota="1000",
+        stawka_vat="23",
+        srodek_trwaly="nie",
+        odliczenie="pojazd-50",
+    )
+    assert wynik.vat_do_odliczenia_pln == Decimal("92.00")
+    assert wynik.opis_odliczenia == "do odliczenia 92.00 zł (K_43)"
 
 
 def test_usluga_proporcja_art90_bez_obrotu_roku_poprzedniego_odmawia(cfg_i_baza):

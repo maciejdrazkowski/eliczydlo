@@ -21108,7 +21108,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczenie",
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
-        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
+        help="prawo do odliczenia VAT: pelne; pojazd-50 (udział z rejestru, dziś połowa VAT, razy proporcja art. 90, art. 86a); "
         "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
     )
     nabycie_wnt_parser.add_argument(
@@ -21134,7 +21134,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczenie",
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
-        help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
+        help="prawo do odliczenia VAT: pelne; pojazd-50 (udział z rejestru, dziś połowa VAT, razy proporcja art. 90, art. 86a); "
         "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
     )
     nabycie_import_parser.add_argument(

@@ -171,6 +171,28 @@ def udzial_pojazdu_mieszanego(na_dzien: date) -> Decimal:
     return rejestr_regul.wartosc(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, na_dzien)
 
 
+def odliczenie_pojazdu(
+    conn: sqlite3.Connection, *, rok: int, udzial: Decimal, kod: str
+) -> tuple[Literal["pelne", "czesciowe", "brak"], Decimal | None]:
+    """Prawo i proporcja odliczenia z pojazdu: udział (50 % z rejestru albo 100 %) razy proporcja art. 90 roku
+    odliczenia (art. 86a ust. 1 i 3 w związku z art. 90). Wpis pojazdu i wybór „pojazd-50” w formularzach
+    idą tą samą funkcją, więc liczą tak samo. Bez proporcji odmowa z kodem `kod`: program nie zgaduje."""
+    proporcja_art90 = proporcja_roku(conn, rok).proporcja
+    if proporcja_art90 is None:
+        raise NieprawidloweDaneError(
+            f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest poniżej 30 000 zł albo go "
+            "nie ma, więc proporcję (prewspółczynnik szacunkowy z ust. 8) podaje podatnik. Program jej nie zgaduje: "
+            "pojazd z tego roku nie zostanie wpisany, dopóki proporcja nie jest znana.",
+            kod=kod,
+        )
+    odliczany = udzial * proporcja_art90
+    if odliczany == _JEDEN:
+        return "pelne", None
+    if odliczany == _ZERO:
+        return "brak", None
+    return "czesciowe", odliczany
+
+
 def wejscie_pojazdu(
     conn: sqlite3.Connection,
     *,
@@ -283,23 +305,7 @@ def wejscie_pojazdu(
         # Odliczenie z pojazdu to udział 50 albo 100 % razy proporcja art. 90 roku odliczenia (art. 86a ust. 1 i 3
         # w związku z art. 90). Bez proporcji nie wiadomo, ile VAT wolno odliczyć, więc program odmawia.
         rok = int(rv.okres_odliczenia_zakupu(conn, faktura_zakupu_id)[:4])
-        proporcja_art90 = proporcja_roku(conn, rok).proporcja
-        if proporcja_art90 is None:
-            raise NieprawidloweDaneError(
-                f"Za {rok} program nie ma proporcji z art. 90: obrót roku {rok - 1} jest poniżej 30 000 zł albo go "
-                "nie ma, więc proporcję (prewspółczynnik szacunkowy z ust. 8) podaje podatnik. Program jej nie zgaduje: "
-                "pojazd z tego roku nie zostanie wpisany, dopóki proporcja nie jest znana.",
-                kod="korekty.proporcja_brak",
-            )
-        odliczany = udzial * proporcja_art90
-        prawo: Literal["pelne", "czesciowe", "brak"]
-        proporcja: Decimal | None = None
-        if odliczany == _JEDEN:
-            prawo = "pelne"
-        elif odliczany == _ZERO:
-            prawo = "brak"
-        else:
-            prawo, proporcja = "czesciowe", odliczany
+        prawo, proporcja = odliczenie_pojazdu(conn, rok=rok, udzial=udzial, kod="korekty.proporcja_brak")
         rv.zasilanie_zakup(
             conn,
             faktura_zakupu_id,

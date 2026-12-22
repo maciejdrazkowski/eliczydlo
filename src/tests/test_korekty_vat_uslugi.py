@@ -2011,12 +2011,28 @@ def test_pojazd_50_zapisuje_udzial_z_rejestru_a_nie_stala(conn, monkeypatch):
 
 
 def test_wybor_pojazd_50_w_formularzu_idzie_z_rejestru(conn, monkeypatch):
-    # Wybór „pojazd-50” w formularzu zapisuje to samo co zapis pojazdu: 30 % z rejestru, nie 50 %.
+    # Wybór „pojazd-50” w formularzu liczy to samo co zapis pojazdu: udział z rejestru (30 %) razy proporcja art. 90
+    # roku 2027. Obrót 2026: 80 000 zł z prawem i 20 000 zł zwolnione, więc proporcja 80 %. Ręcznie: 0,3 × 0,8 = 0,24.
+    # Samo 0,3, bez proporcji, byłoby błędem.
     _udzial_z_rejestru(monkeypatch, Decimal("0.3"))
+    sprzedaz = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "80000.00", "18400.00"),), data="2026-06-10")
+    rv.zasilanie_sprzedaz(conn, sprzedaz)
+    zwolniona = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("zw", "20000.00", "0.00"),), data="2026-07-10"
+    )
+    rv.zasilanie_sprzedaz(conn, zwolniona)
+
     assert prawo_odliczenia.prawo_do_odliczenia(conn, "pojazd-50", 2027) == (
         "czesciowe",
-        Decimal("0.3"),
+        Decimal("0.24"),
     )
+
+
+def test_wybor_pojazd_50_bez_proporcji_odmawia(conn):
+    # Brak obrotu w 2026 to brak proporcji art. 90 na 2027 (ust. 8 daje ją podatnik). Program nie zgaduje i odmawia.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        prawo_odliczenia.prawo_do_odliczenia(conn, "pojazd-50", 2027)
+    assert blad.value.kod == "rejestr_vat.nabycie_proporcja"
 
 
 def test_zmiana_pojazdu_na_udzial_z_rejestru_nie_odmawia(conn, monkeypatch):

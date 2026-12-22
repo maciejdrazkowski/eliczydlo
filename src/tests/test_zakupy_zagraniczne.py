@@ -864,6 +864,8 @@ def test_zmiana_prawa_faktury_sprzed_poprawki_nie_zdejmuje_vat_z_kosztu(cfg, con
 def test_zmiana_pojazd_na_brak_dla_faktury_sprzed_poprawki_dopisuje_caly_vat(cfg, conn, monkeypatch):
     # Zapis sprzed poprawki: koszt 10 000 zł bez VAT. Zmiana z "pojazd-50" na "brak" dopisuje do kosztu
     # cały VAT 2 300 zł (wynik 12 300 zł), a nie 2 300 - 1 150 = 1 150 zł: 1 150 zł nigdy nie weszło do kosztu.
+    # Proporcja art. 90 ustawiona na 100 %: udział 50 % daje połowę VAT, czyli 1 150 zł.
+    monkeypatch.setattr(korekty_vat, "proporcja_roku", lambda _conn, _rok: SimpleNamespace(proporcja=Decimal("1")))
     oznacz_profil_vat(conn, status_vat="czynny")
     _zaksieguj_bez_vat_w_koszcie(monkeypatch)
     wynik = _dodaj(cfg, conn, _IMPORT_10000, odliczenie="pojazd-50")

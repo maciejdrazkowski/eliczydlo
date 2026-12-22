@@ -258,7 +258,7 @@ składek za siebie spółka nie płaci.
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1
 pkt 46a ustawy o PIT: 25% wydatków wyłączone, gdy samochód służy też do celów
 niezwiązanych z działalnością) jest po stronie użytkownika: program go nie modeluje,
-a do kosztu w 100% wchodzi także połowa VAT z art. 86a.
+a do kosztu w 100% wchodzi także VAT nieodliczony z art. 86a: połowa VAT przy proporcji 100 %, a przy niższej proporcji z art. 90 więcej.
 
 ## Samochód osobowy (KŚT 741)
 
@@ -280,8 +280,8 @@ Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje wła
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
 
 Wpis wydatku w KPiR nie ma pola użytku mieszanego, więc pkt 46a i 46 program stosuje na
-wywołanie funkcji, nie przy każdym zakupie. Do kosztu w 100% wchodzi też połowa VAT z
-art. 86a, jeśli odliczenie jest częściowe.
+wywołanie funkcji, nie przy każdym zakupie. Do kosztu w 100% wchodzi też VAT nieodliczony z
+art. 86a, jeśli odliczenie jest częściowe (przy proporcji 100 % to połowa VAT).
 
 ## Wykaz stawek i metody amortyzacji
 

@@ -22,15 +22,21 @@ def prawo_do_odliczenia(
 ) -> tuple[rv.PrawoDoOdliczenia, Decimal | None]:
     """Prawo i proporcja zapisywane w rejestrze według wyboru z formularza.
 
-    `pojazd-50` to udział z rejestru stawek (dziś połowa VAT, art. 86a ust. 1). `proporcja-art90` to współczynnik z obrotu roku
-    poprzedniego (`korekty_vat.proporcja_roku`). Gdy program go nie ma, odmawia: nie zgaduje.
+    `pojazd-50` to udział z rejestru stawek (dziś połowa VAT, art. 86a ust. 1) razy proporcja art. 90 roku odliczenia, tak
+    samo jak wpis pojazdu (`korekty_vat.odliczenie_pojazdu`). `proporcja-art90` to współczynnik z obrotu roku poprzedniego
+    (`korekty_vat.proporcja_roku`). Gdy program go nie ma, odmawia: nie zgaduje.
     """
     if wybor == "pelne":
         return "pelne", None
     if wybor == "brak":
         return "brak", None
     if wybor == "pojazd-50":
-        return "czesciowe", korekty_vat.udzial_pojazdu_mieszanego(date(rok, 1, 1))
+        return korekty_vat.odliczenie_pojazdu(
+            conn,
+            rok=rok,
+            udzial=korekty_vat.udzial_pojazdu_mieszanego(date(rok, 1, 1)),
+            kod="rejestr_vat.nabycie_proporcja",
+        )
     if wybor == "proporcja-art90":
         proporcja = korekty_vat.proporcja_roku(conn, rok).proporcja
         if proporcja is None:
