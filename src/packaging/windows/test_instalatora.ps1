@@ -222,7 +222,14 @@ switch ($Krok) {
         $wartoscUzytkownika = Join-Path $env:RUNNER_TEMP 'config-uzytkownika\config.toml'
         [Environment]::SetEnvironmentVariable($ZmiennaConfig, $wartoscUzytkownika, 'User')
 
+        # Obca migracja w katalogu programu znika po instalacji na wierzch ([InstallDelete] w
+        # instalator.iss). Zostawiona pozwalałaby starszemu programowi otworzyć nowszą bazę.
+        $obcaMigracja = Join-Path $katalogProgramu '_internal\eliczydlo\core\migrations\9999_obca.sql'
+        New-Item -ItemType Directory -Force -Path (Split-Path $obcaMigracja) | Out-Null
+        Set-Content -Path $obcaMigracja -Value '-- obca migracja'
+
         Uruchom-Instalator $Instalator 'nawierzch.log'
+        Wymagaj (-not (Test-Path $obcaMigracja)) "obca migracja zostaje po instalacji na wierzch: $obcaMigracja"
 
         Sprawdz-Pliki
         $wartoscPo = [Environment]::GetEnvironmentVariable($ZmiennaConfig, 'User')

@@ -548,3 +548,38 @@ def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_pa
             data_wystawienia=date(2026, 4, 2),
             termin_platnosci=None,
         )
+
+
+def test_odtworzenie_roz_bierze_identyfikacje_zaliczki_z_xml(conn, tmp_path):
+    """ZAL wystawiona bez numeru KSeF i rozliczona ROZ: XML niesie NrKSeFZN=1 i NrFaZaliczkowej.
+    Potem zaliczka dostaje numer KSeF (dosyłka). Odtworzenie ROZ z bazy ma dalej dawać NrKSeFZN,
+    bo ROZ wystawiono bez numeru: inaczej PDF i KOR_ROZ nie odtwarzają tego samego dokumentu.
+    Kwoty idą z zaliczki: 1230,00 zł brutto, K_P = 1230 × 23 / 123 = 230,00 zł."""
+    zal_id = _wystawiona_zaliczka(conn, tmp_path, data_otrzymania="2026-03-10", data_wystawienia="2026-03-10")
+    _zapisz_xml(conn, tmp_path, zal_id, _zal())
+    roz = zarezerwuj_numer(conn, 2026, "ROZ")
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'przyjeta' WHERE id = ?", (roz.id,))
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
+        "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed) "
+        "VALUES (?, 1, 'Projekt instalacji', '1', 'szt.', '3000.00', '3000.00', '23', '690.00', '3690.00', 0, 0)",
+        (roz.id,),
+    )
+    conn.execute(
+        "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)",
+        (roz.id, zal_id),
+    )
+    bez_ksef = ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=None, zaliczka=_ZALICZKA)
+    _zapisz_xml(conn, tmp_path, roz.id, _roz((bez_ksef,)))
+    # Dosyłka: zaliczka dostaje numer KSeF już po wystawieniu ROZ.
+    conn.execute("UPDATE faktura_sprzedazy SET nr_ksef = ? WHERE id = ?", (_NR_KSEF_ZAL, zal_id))
+
+    odtworzone = faktury_odtworz.odtworz_z_bazy(conn, roz.id)
+
+    (rozliczana,) = odtworzone.rozliczone_zaliczki
+    assert rozliczana.nr_ksef is None
+    assert rozliczana.numer == "ZAL/2026/1"
+    assert rozliczana.zaliczka.kwota_zaplaty == Decimal("1230.00")
+    zaliczka_xml = etree.fromstring(buduj_fa3(odtworzone)).find("f:Fa/f:FakturaZaliczkowa", _NS)
+    assert zaliczka_xml.findtext("f:NrKSeFZN", namespaces=_NS) == "1"
+    assert zaliczka_xml.find("f:NrKSeFFaZaliczkowej", _NS) is None

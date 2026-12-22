@@ -46,8 +46,9 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDateEdit, QDialogButtonBox
+from PySide6.QtCore import QDate, QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtWidgets import QApplication, QDateEdit, QDialogButtonBox
 
 from eliczydlo.core import config as core_config
 from eliczydlo.gui.dialogi_ksef import (
@@ -90,6 +91,37 @@ def test_pole_daty_startuje_puste_i_zwraca_none(qapp):
     pole.setDate(QDate(ROK, 3, 24))
     assert pole.wybrano() is True
     assert pole.wartosc() == _WYBRANY
+
+
+def test_puste_pole_nie_przesuwa_sie_strzalka_ani_kolkiem(qtbot):
+    """Krok z pustego pola dawał 02.01.1900, czyli `wybrano()` zwracało True, a usługa dostawała datę,
+    której właściciel nie podał. Ani klawisz, ani kółko nie mogą ruszyć pustego pola."""
+    pole = PoleDatyBezWartosciPoczatkowej()
+    qtbot.addWidget(pole)
+
+    qtbot.keyClick(pole, Qt.Key.Key_Up)
+    assert pole.wybrano() is False
+    assert pole.wartosc() is None
+
+    kolko = QWheelEvent(
+        QPointF(3, 3), QPointF(3, 3), QPoint(0, 0), QPoint(0, 120),
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+        Qt.ScrollPhase.NoScrollPhase, False,
+    )
+    QApplication.sendEvent(pole, kolko)
+    assert pole.wybrano() is False
+    assert pole.wartosc() is None
+
+
+def test_wybrana_data_dalej_reaguje_na_krok(qtbot):
+    """Blokada dotyczy tylko pustego pola: po wyborze krok nadal zmienia datę."""
+    pole = PoleDatyBezWartosciPoczatkowej()
+    qtbot.addWidget(pole)
+    pole.setDate(QDate(ROK, 3, 24))
+
+    qtbot.keyClick(pole, Qt.Key.Key_Up)
+    assert pole.wybrano() is True
+    assert pole.wartosc() != _WYBRANY
 
 
 # --- dialogi dekretacji ------------------------------------------------
