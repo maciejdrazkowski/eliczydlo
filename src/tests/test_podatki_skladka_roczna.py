@@ -676,3 +676,32 @@ def test_skladki_spoleczne_pomniejszaja_roczna_podstawe(tmp_path):
     assert r.roczna_podstawa == Decimal("78541.00")
     assert r.skladka_od_dochodu == Decimal("3848.51")
     assert r.skladka_roczna == Decimal("5190.48")
+
+
+def test_minimum_roczne_liczy_miesiace_do_zakonczenia_dzialalnosci(tmp_path):
+    """Okres w kartotece nie ma daty końca, a działalność kończy się 30.09.2026 (config). Minimum z art. 81
+    ust. 2b liczy miesiące podlegania do tej daty, tak jak składki miesięczne.
+
+    Ręcznie: przychód 12 000 zł w lipcu. Składki VII–IX: lipiec i wrzesień po 432,54 zł (minimum, podstawa
+    zerowa), sierpień 588,00 zł (4,9 % z lipcowego dochodu). Razem 1 453,08 zł.
+    Minimum: 3 × 4 806,00 × 9 % = 1 297,62 zł, większe od 4,9 % z 12 000 (588,00 zł), więc składka roczna = 1 297,62 zł.
+    Nadpłata 1 453,08 − 1 297,62 = 155,46 zł. Liczone do grudnia: 6 × 432,54 = 2 595,24 zł, fałszywa
+    dopłata 1 142,16 zł."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 7, 1))
+    _profil(conn, forma_opodatkowania="liniowy")
+    try:
+        _rok_2026_pelny(conn, {"2026-07": "12000"})
+        r = skladka_roczna.wylicz(
+            conn,
+            rok_skladkowy=2026,
+            miesiac_startowy="2026-07",
+            dzis=PO_KONCU_OKRESU,
+            data_zakonczenia=date(2026, 9, 30),
+        )
+    finally:
+        conn.close()
+
+    assert r.miesiecy_podlegania_w_roku_dochodu == 3
+    assert r.suma_skladek_naleznych == Decimal("1453.08")
+    assert r.skladka_roczna == Decimal("1297.62")
+    assert (r.kierunek, r.roznica) == ("nadpłata", Decimal("155.46"))

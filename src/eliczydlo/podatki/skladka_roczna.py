@@ -655,7 +655,9 @@ def wylicz(
     roczna_podstawa = roczna_podstawa - skladki_spoleczne_odliczone
     roczna_podstawa = max(roczna_podstawa, Decimal("0"))
 
-    miesiecy_w_roku_dochodu = skladki_spoleczne.miesiace_podlegania_w_roku(conn, rok_dochodu)
+    miesiecy_w_roku_dochodu = skladki_spoleczne.miesiace_podlegania_w_roku(
+        conn, rok_dochodu, data_zakonczenia=data_zakonczenia
+    )
     podstawa_minimalna_miesieczna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, okres_od
     )
