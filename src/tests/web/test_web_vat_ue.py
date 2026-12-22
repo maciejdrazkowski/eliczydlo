@@ -265,6 +265,7 @@ def test_wnt_z_formularza_zapisuje_wiersz_1000_eur_po_430(klient, konto, zegar, 
         data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()},
     )
     assert "WNT zapisany w okresie 2026-09" in odp.text
+    assert "Id nabycia: " in odp.text
     # 1000 EUR x 4,30 = 4300,00 zł; 23 % = 989,00 zł (K_23/K_24, K_42/K_43).
     wiersz = baza_ksiegowa.execute(
         "SELECT rodzaj, nr_kontrahenta, netto_pln, podatek_pln FROM rejestr_vat_nabycie_towarow"
@@ -312,6 +313,7 @@ def test_import_z_formularza_zapisuje_k25_k26(klient, konto, zegar, ustawienia, 
     )
     # Podstawa 7400,00 zł z dokumentu celnego; 23 % = 1702,00 zł.
     assert "Import zapisany w okresie 2026-09: podstawa 7400.00 zł, VAT 1702.00 zł, do odliczenia 1702.00 zł (K_43)." in odp.text
+    assert "Id nabycia: " in odp.text
     wiersz = baza_ksiegowa.execute(
         "SELECT rodzaj, netto_pln, podatek_pln FROM rejestr_vat_nabycie_towarow"
     ).fetchone()
