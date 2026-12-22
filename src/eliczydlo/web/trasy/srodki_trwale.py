@@ -325,6 +325,9 @@ def przyjmij(
                         "kategoria_samochodu": kategoria_samochodu or None,
                         "uzywany": bool(uzywany),
                         "uprawnienie_jednorazowe": bool(potwierdzam_uprawnienie_jednorazowe),
+                        "potwierdzam_niemieszkalny": bool(potwierdzam_niemieszkalny),
+                        "rodzaj_skladnika": rodzaj_skladnika_wybor,
+                        "rodzaj_wnip": rodzaj_wnip_wybor,
                     },
                     kontekst=kon.kontekst(f"strona: przyjęcie środka trwałego {nazwa}"),
                 )

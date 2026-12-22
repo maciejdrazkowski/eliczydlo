@@ -16,6 +16,7 @@ MUTACJA-DOWOD: w `web/trasy/srodki_trwale.py::zaksieguj_odpis`
 
 from __future__ import annotations
 
+import json
 from datetime import date
 from decimal import Decimal
 
@@ -624,6 +625,29 @@ def test_wnip_bez_rodzaju_wnip_to_odmowa_bez_wiersza(klient, konto, zegar, ustaw
     odp = klient.post("/srodki-trwale/przyjmij", data=dane)
     assert odp.status_code in (400, 409), odp.text[:200]
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+
+
+@pokrywa_mutacje("przyjmij_srodek_trwaly")
+def test_jednorazowy_odpis_zlecony_przez_kolejke_niesie_rodzaj_wnip(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Odpis jednorazowy idzie przez kolejkę. Rodzaj składnika i rodzaj WNiP z formularza muszą dojść do zadania,
+    # inaczej przyjęcie zapisze środek bez rodzaju WNiP.
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        **_dane(
+            csrf, token="token-jednorazowy-wnip-0123456789", nazwa="Licencja", kst="491",
+            data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="1000", stawka="", metoda="jednorazowa",
+            potwierdzam_uprawnienie_jednorazowe="1",
+        ),
+        "rodzaj_skladnika": "wnip",
+        "rodzaj_wnip": "licencja_program",
+    }
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code == 202, odp.text
+    parametry = json.loads(
+        baza_ksiegowa.execute("SELECT parametry FROM kolejka_zadan WHERE rodzaj = 'srodek_przyjmij'").fetchone()[0]
+    )
+    assert parametry["rodzaj_skladnika"] == "wnip"
+    assert parametry["rodzaj_wnip"] == "licencja_program"
 
 
 def test_strona_nie_pokazuje_napedu_samochodu_dla_srodka_spoza_741(klient, konto, zegar, ustawienia, baza_ksiegowa):
