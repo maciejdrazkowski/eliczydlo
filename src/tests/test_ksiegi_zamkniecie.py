@@ -602,3 +602,39 @@ def test_bilans_roku_bez_zamkniecia_poprzedniego_odmawia_a_po_zamknieciu_domyka_
     assert spr.suma_aktywow == Decimal("6322.00")
     assert spr.suma_pasywow == Decimal("6322.00")
     assert spr.zgadza_sie
+
+
+def test_pieczec_wiaze_skrot_z_trescia_kazdego_zamknietego_okresu(spolka) -> None:
+    """Pieczęć zamknięcia niesie skrót zestawienia tego okresu liczony PO przeksięgowaniu, nie stałą.
+
+    Dwa okresy zamykane kolejno: każda pieczęć równa się `hash_tresci_okresu` swojego okresu, a obie się różnią.
+    Poprzednie asercje przechodziłyby przy `sha256=0`, bo porównywały tylko dwie kopie tej samej wartości
+    i przedrostek."""
+    conn, okres_1, okres_2 = spolka
+    wynik_1 = uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2027"), okres_id=okres_1
+    )
+    okres_1_po = next(o for o in uslugi_ksiegi.okresy(conn) if o.id == okres_1)
+    pieczec_1 = uslugi_ksiegi.pieczec_okresu(conn, okres_1)["suma_kontrolna"]
+    assert pieczec_1 == wynik_1.suma_kontrolna
+    assert pieczec_1.startswith(f"sha256={ksiegi_zamkniecie.hash_tresci_okresu(conn, okres_1_po)};")
+
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaż 2028"),
+        data_operacji=date(2028, 2, 1),
+        data_zaksiegowania=date(2028, 2, 1),
+        opis="Faktura sprzedaży 1/2028",
+        pozycje=[
+            PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("100.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100.00")),
+        ],
+    )
+    wynik_2 = uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie 2028"), okres_id=okres_2
+    )
+    okres_2_po = next(o for o in uslugi_ksiegi.okresy(conn) if o.id == okres_2)
+    pieczec_2 = uslugi_ksiegi.pieczec_okresu(conn, okres_2)["suma_kontrolna"]
+    assert pieczec_2 == wynik_2.suma_kontrolna
+    assert pieczec_2.startswith(f"sha256={ksiegi_zamkniecie.hash_tresci_okresu(conn, okres_2_po)};")
+    assert pieczec_1 != pieczec_2
