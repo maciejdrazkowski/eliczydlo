@@ -5,6 +5,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Zwolnienie SME: ponowny zapis państwa po rezygnacji i nowy numer EX nie kasują już historii. Wcześniej rezygnacja zamknięta datami wypadała przy nowym numerze, a nowy okres państwa nadpisywał stary. Migracja 0432 przenosi istniejące wiersze bez zmiany znaczenia.
+- Zwolnienie SME: informacja kwartalna za kwartał przed nadaniem numeru EX (od daty uprzedniego powiadomienia, art. 113b ust. 16) jest dopuszczona i ma swój termin. Stary profil bez daty program o nią prosi.
+- Zwolnienie SME: dezaktywacja numeru EX postanowieniem naczelnika (art. 113b ust. 12) zamyka okresy z datą, a po niej można wpisać nowy numer. Korekta kursu euro EBC roku z powodem idzie do dziennika, z ostrzeżeniem o fakturach w złotych tak jak przy kursie waluty (`sme kurs-popraw`).
+- Informacja kwartalna SME odmawia, gdy brakuje kursu EBC waluty od 1 stycznia do końca kwartału. Przekroczenie liczy się od początku roku, więc bez tego kursu dzień przekroczenia i termin były zaniżone.
 - Faktura SME nie liczy własnego wiersza w obrocie UE drugi raz po wysyłce do KSeF. Wcześniej program odmawiał faktury, która już wyszła, i zostawiała ją bez wpisu w KPiR albo dekretu, bez rejestru VAT i bez PDF.
 - Korekta faktury SME odejmuje wartość sprzed korekty, a nie ją dodaje. Korekta 60 000 euro do 50 000 euro daje obrót 50 000 euro, a nie 170 000 euro.
 - Zaliczka i rozliczenie SME liczą kwoty z XML dokumentu, a nie z całego zamówienia. Zaliczka 30% zamówienia 200 000 zł daje 60 000 zł obrotu, a po rozliczeniu razem 200 000 zł.
