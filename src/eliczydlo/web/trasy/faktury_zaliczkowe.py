@@ -119,6 +119,7 @@ def wystaw(
     gtu: str = Form(""),
     tp: str = Form(""),
     zalacznik_15: str = Form(""),
+    towar_zal15: str = Form(""),
     usluga_budowlana: str = Form(""),
     potwierdzam_9a: str = Form(""),
 ) -> Response:
@@ -154,6 +155,7 @@ def wystaw(
                 "cena_netto": pozycja_cena_netto,
                 "stawka_vat": pozycja_stawka_vat,
                 "zalacznik_15": zalacznik_15 == "tak",
+                "towar_zal15": towar_zal15.strip() or None,
             }
         ]
         parametry: dict[str, Any] = {

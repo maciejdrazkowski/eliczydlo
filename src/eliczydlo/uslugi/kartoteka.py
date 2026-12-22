@@ -72,6 +72,7 @@ def dodaj_pozycje(
     stawka_vat: str,
     zalacznik_15: bool,
     kontekst: Kontekst,
+    towar_zal15: str | None = None,
 ) -> int:
     """Nowa definicja pozycji + wpis w dzienniku zdarzeń."""
     with operacja(conn, kontekst), transakcja(conn):
@@ -82,6 +83,7 @@ def dodaj_pozycje(
             cena_netto=cena_netto,
             stawka_vat=stawka_vat,
             zalacznik_15=zalacznik_15,
+            towar_zal15=towar_zal15,
         )
         dziennik.zapisz(
             conn,
@@ -94,6 +96,7 @@ def dodaj_pozycje(
                 "cena_netto": cena_netto,
                 "stawka_vat": stawka_vat,
                 "zalacznik_15": zalacznik_15,
+                "towar_zal15": towar_zal15,
             },
         )
     return pozycja_id

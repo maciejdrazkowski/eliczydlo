@@ -59,11 +59,10 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 
 _KOD_SYSTEMOWY = "JPK_V7K (3)"
 
-#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE SPRAWDZA:
-#: flaga załącznika nr 15 na pozycji faktury obejmuje też usługi, a program nie
-#: ma znacznika towaru, więc nie sumuje dostaw towarów z tego załącznika. Nie zna
-#: też stwierdzonych naruszeń obowiązku z art. 19a ustawy Prawo przedsiębiorców. Import towarów z art. 33a program ewidencjonuje w
-#: rejestrze nabyć, więc to zdanie go nie obejmuje. Pokazuje je ekran VAT i
+#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE SPRAWDZA: import
+#: towarów z art. 33a ustawy o VAT (program ewidencjonuje go w rejestrze nabyców, więc to zdanie go
+#: nie obejmuje) i stwierdzone naruszenia obowiązku z art. 19a ustawy Prawo przedsiębiorców.
+#: Próg z dostaw towarów z załącznika nr 15 bramka liczy sama, więc tego zdania nie dotyczy. Pokazuje je ekran VAT i
 #: JPK (okno i strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U.
 #: 2026 poz. 1263, art. 99 ust. 3a-3e.
 WYKLUCZENIA_KWARTALNE = (

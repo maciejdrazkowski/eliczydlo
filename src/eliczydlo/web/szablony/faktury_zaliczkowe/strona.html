@@ -35,6 +35,13 @@
     {{ pole("pozycja_cena_netto", "Cena netto zamówienia", tryb="decimal") }}
     {{ pole("pozycja_stawka_vat", "Stawka VAT") }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="zalacznik_15" value="tak"> Towar albo usługa z załącznika nr 15 (powyżej 15 000 zł brutto obowiązkowa podzielona płatność)</label></p>
+    <p class="pole"><label>Rodzaj z załącznika nr 15 (dla kwartalnego JPK_V7K)
+      <select name="towar_zal15">
+        <option value="">nie podano</option>
+        <option value="towar">towar</option>
+        <option value="usluga">usługa</option>
+      </select>
+    </label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_budowlana" value="tak"> Usługa budowlana lub budowlano-montażowa</label></p>
     {{ pole("gtu", "Kody GTU po przecinku, np. 12 (puste: bez GTU)", wymagane=False) }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="tp" value="tak"> Podmiot powiązany (oznaczenie TP)</label></p>

@@ -1892,6 +1892,7 @@ def dodaj_pozycje_kartoteki(
     cena_netto: str = Form(""),
     stawka_vat: str = Form(""),
     zalacznik_15: str = Form(""),
+    towar_zal15: str = Form(""),
 ) -> Response:
     """Definicja pozycji kartoteki: ta sama usluga co `pozycje dodaj` i okno. Pola bez wartosci
     domyslnych; odmowe z nazwa pola daje usluga, a odmowa zwalnia token."""
@@ -1906,6 +1907,7 @@ def dodaj_pozycje_kartoteki(
                 cena_netto=cena_netto.strip(),
                 stawka_vat=stawka_vat.strip(),
                 zalacznik_15=zalacznik_15 == "1",
+                towar_zal15=towar_zal15.strip() or None,
                 kontekst=kon.kontekst(f"strona: pozycja kartoteki {nazwa.strip()}"),
             )
             return {"wynik": f"Zapisano pozycję kartoteki nr {numer}: {nazwa.strip()}."}
@@ -1996,6 +1998,7 @@ def dodaj_szablon_cykliczny(
     pozycja_cena_netto: str = Form(""),
     pozycja_stawka_vat: str = Form(""),
     pozycja_zalacznik_15: str = Form(""),
+    pozycja_towar_zal15: str = Form(""),
 ) -> Response:
     """Nowy szablon faktury cyklicznej: ta sama usluga co `faktury cykliczne dodaj` i okno. Trasa
     zamienia tylko liczby, daty i wybory tak/nie z formularza; kazde pole bez wartosci domyslnej
@@ -2015,6 +2018,7 @@ def dodaj_szablon_cykliczny(
             "cena_netto": pozycja_cena_netto.strip(),
             "stawka_vat": pozycja_stawka_vat.strip(),
             "zalacznik_15": pozycja_zalacznik_15 == "1",
+            "towar_zal15": pozycja_towar_zal15.strip() or None,
         }
     ]
     with otworz(request, EKRAN) as kon:

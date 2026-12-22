@@ -66,4 +66,9 @@ END;
 ALTER TABLE pozycja_faktury_sprzedazy
     ADD COLUMN towar_zal15 INTEGER CHECK (towar_zal15 IS NULL OR towar_zal15 IN (0, 1));
 
+-- 4. Rodzaj pozycji z załącznika nr 15 w kartotece: ten sam znacznik co na pozycji faktury. Definicja
+--    przechodzi tą drogą do szablonu, planu i faktury; brak wartości (NULL) to „nie podano”, a nie domyślny towar.
+ALTER TABLE pozycja_kartoteki
+    ADD COLUMN towar_zal15 INTEGER CHECK (towar_zal15 IS NULL OR towar_zal15 IN (0, 1));
+
 COMMIT;

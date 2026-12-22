@@ -400,7 +400,8 @@ def _wymagaj_progu_towarow_zal15(conn: sqlite3.Connection, okres: str) -> None:
         f"{naruszenie.towary + naruszenie.nieznane} zł przekraczają próg {prog} zł (art. 99 ust. 3a pkt 2 ustawy "
         "o VAT, t.j. Dz.U. 2026 poz. 1263). Program nie zgaduje, które z nich są towarami.\n"
         "CO UZUPEŁNIĆ: w profilu podatkowym ustaw częstotliwość JPK „miesięczna” i składaj JPK_V7M za ten okres. "
-        "Oznaczenie towar/usługa podaje się przy wystawianiu faktury; wystawionych faktur program nie zmienia.",
+        "Oznaczenie towar/usługa podaje się przy wystawianiu faktury, w szablonie cyklicznym, planie, kartotece "
+        "i fakturze zaliczkowej; wystawionych faktur program nie zmienia.",
         kod="jpk.v7k_zal15_nieznany_rodzaj",
     )
 

@@ -4151,7 +4151,7 @@ def _polecenie_podatki_zaliczka(args: argparse.Namespace) -> int:
     return 0
 
 
-def _parsuj_pozycje(wpisy: list[str], *, z_rodzajem: bool):
+def _parsuj_pozycje(wpisy: list[str]):
     """Parsuje `--pozycja NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]`
     (jedno wystąpienie na pozycję, `action="append"` w argparse) na krotkę
     `PozycjaFaktury`. Rzeczywista faktura to zwykle rozbicie na kilka
@@ -4165,8 +4165,8 @@ def _parsuj_pozycje(wpisy: list[str], *, z_rodzajem: bool):
     ją zapamiętuje i wylicza z niej obowiązkowy MPP (P_18A).
 
     Siódmy człon (`towar` albo `usluga`) mówi, czy pozycja z załącznika nr 15 to towar, czy usługa.
-    Przyjmuje go tylko wystawienie faktury (`z_rodzajem=True`); w szablonie i fakturze zaliczkowej
-    odmawia, bo tam rodzaju nie zapisuje się. Bez członu rodzaj zostaje nieznany.
+    Ten sam zapis przyjmują wystawienie, szablon, plan, faktura zaliczkowa i rozliczeniowa. Bez członu
+    rodzaj zostaje nieznany, a rodzaj przy pozycji bez załącznika nr 15 odmawia konstruktor pozycji.
 
     Tu zostaje tylko rozbicie zapisu `--pozycja` na człony; konwersję na
     `PozycjaFaktury` (liczby, przycinanie, odmowy) robi
@@ -4182,11 +4182,6 @@ def _parsuj_pozycje(wpisy: list[str], *, z_rodzajem: bool):
                 f"--pozycja {wpis!r} ma zły format — oczekiwano "
                 "'NAZWA:ILOSC:JM:CENA_NETTO:STAWKA_VAT[:ZALACZNIK_15[:TOWAR]]' "
                 "(nazwa nie może zawierać ':')."
-            )
-        if len(czesci) == 7 and not z_rodzajem:
-            raise ValueError(
-                f"--pozycja {wpis!r}: rodzaj towar/usługa przyjmuje tylko wystawienie faktury; "
-                "usuń siódmy człon."
             )
         nazwa, ilosc, jm, cena_netto, stawka, *reszta = czesci
         wiersze.append(
@@ -4410,7 +4405,7 @@ def _polecenie_faktury_wystaw(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     try:
-        pozycje = _parsuj_pozycje(args.pozycja, z_rodzajem=True)
+        pozycje = _parsuj_pozycje(args.pozycja)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -4704,7 +4699,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import faktury as uslugi_faktury
 
     try:
-        pozycje = _parsuj_pozycje(args.pozycja, z_rodzajem=False)
+        pozycje = _parsuj_pozycje(args.pozycja)
     except ValueError as e:
         print(f"BŁĄD: {e}")
         return 1
@@ -13592,6 +13587,7 @@ def _polecenie_pozycje_dodaj(args: argparse.Namespace) -> int:
             cena_netto=args.cena,
             stawka_vat=args.stawka,
             zalacznik_15=args.zalacznik_15,
+            towar_zal15=args.towar_zal15,
             kontekst=_kontekst(cfg, "pozycje dodaj"),
         )
     except NieprawidloweDaneError as e:
@@ -13616,7 +13612,10 @@ def _polecenie_pozycje_lista(args: argparse.Namespace) -> int:
         return 0
     for p in pozycje:
         stan = "" if p.aktywna else "  [NIEAKTYWNA]"
-        zalacznik = ", załącznik 15" if p.zalacznik_15 else ""
+        zalacznik = ""
+        if p.zalacznik_15:
+            rodzaj = "" if p.towar_zal15 is None else f", {p.towar_zal15}"
+            zalacznik = f", załącznik 15{rodzaj}"
         print(
             f"{p.id:>4}  {p.nazwa} — {p.jm}, {p.cena_netto} netto, "
             f"VAT {p.stawka_vat}{zalacznik}{stan}"
@@ -13936,7 +13935,7 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
         )
     for wpis_kartoteki, wpis_pozycji in uzycia:
         if wpis_pozycji is not None:
-            for pozycja in _parsuj_pozycje([wpis_pozycji], z_rodzajem=False):
+            for pozycja in _parsuj_pozycje([wpis_pozycji]):
                 wiersze.append(
                     {
                         "nazwa": pozycja.nazwa,
@@ -13945,6 +13944,9 @@ def _wiersze_pozycji_szablonu(conn: sqlite3.Connection, args: argparse.Namespace
                         "cena_netto": str(pozycja.cena_netto),
                         "stawka_vat": pozycja.stawka_vat,
                         "zalacznik_15": pozycja.zalacznik_15,
+                        "towar_zal15": None
+                        if pozycja.towar_zal15 is None
+                        else ("towar" if pozycja.towar_zal15 else "usluga"),
                     }
                 )
             continue
@@ -21390,6 +21392,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "towar/usługa należy do załącznika nr 15 ustawy o VAT "
             "(obowiązkowy MPP powyżej 15 000 zł brutto faktury)"
         ),
+    )
+    pozycje_dodaj_parser.add_argument(
+        "--towar-zal15",
+        choices=["towar", "usluga"],
+        default=None,
+        help="z --zalacznik-15: rodzaj pozycji, towar albo usługa; bez tego program go nie zgaduje",
     )
 
     pozycje_lista_parser = pozycje_sub.add_parser("lista", help="definicje pozycji, od najnowszych")

@@ -832,6 +832,7 @@ _POLA_POZYCJI_FAKTURY = frozenset(
         "cena_netto",
         "stawka_vat",
         "zalacznik_15",
+        "towar_zal15",
         "oss_rodzaj",
         "oss_stawka_panstwa",
         "oss_zrodlo_stawki",
@@ -8621,6 +8622,7 @@ def dodaj_pozycje_kartoteki(
     cena_netto: str,
     stawka_vat: str,
     zalacznik_15: bool,
+    towar_zal15: str | None = None,
     kontekst: Kontekst,
 ) -> int:
     """`pozycje dodaj`: definicja pozycji kartoteki (nazwa, jm, cena netto, stawka VAT)."""
@@ -8632,6 +8634,7 @@ def dodaj_pozycje_kartoteki(
         cena_netto=cena_netto,
         stawka_vat=stawka_vat,
         zalacznik_15=zalacznik_15,
+        towar_zal15=towar_zal15,
         kontekst=kontekst,
     )
 
