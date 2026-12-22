@@ -51,6 +51,13 @@ def zarejestruj(conn: sqlite3.Connection, *, kontekst: Kontekst, data_rejestracj
             "INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, ?)",
             (data_rejestracji.isoformat(),),
         )
+        dziennik.zapisz(
+            conn,
+            operacja="oss_rejestracja_zapisana",
+            encja="oss_rejestracja",
+            encja_id=1,
+            dane_po={"data_rejestracji": data_rejestracji.isoformat()},
+        )
 
 
 def ustaw_kurs_ebc(
@@ -72,10 +79,23 @@ def ustaw_kurs_ebc(
     if not zrodlo.strip():
         raise OssError("Kurs EBC wymaga źródła (np. adres publikacji EBC).", kod="oss.kurs_ebc_zrodlo")
     with operacja(conn, kontekst), transakcja(conn):
+        stary = conn.execute(
+            "SELECT kurs_pln, zrodlo FROM oss_kurs_ebc WHERE dzien = ?", (dzien.isoformat(),)
+        ).fetchone()
         conn.execute(
             "INSERT INTO oss_kurs_ebc (dzien, kurs_pln, zrodlo) VALUES (?, ?, ?) "
             "ON CONFLICT(dzien) DO UPDATE SET kurs_pln = excluded.kurs_pln, zrodlo = excluded.zrodlo",
             (dzien.isoformat(), str(kurs_pln), zrodlo.strip()),
+        )
+        # Kurs z dnia wchodzi do złożonej VIU-DO, więc każda zmiana zostaje w dzienniku z wartością przed i po.
+        dziennik.zapisz(
+            conn,
+            operacja="oss_kurs_ebc_zapisany" if stary is None else "oss_kurs_ebc_skorygowany",
+            encja="oss_kurs_ebc",
+            dane_przed=None if stary is None else {
+                "dzien": dzien.isoformat(), "kurs_pln": stary[0], "zrodlo": stary[1],
+            },
+            dane_po={"dzien": dzien.isoformat(), "kurs_pln": str(kurs_pln), "zrodlo": zrodlo.strip()},
         )
 
 
