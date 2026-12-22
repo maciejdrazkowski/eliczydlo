@@ -22,6 +22,7 @@ from lxml import etree
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.faktury import numeracja
+from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
@@ -753,3 +754,100 @@ def test_korekta_roz_po_zerowej_zaliczce_bez_dekretu_pomocniczego(spolka, ksef) 
         "2027-04", Decimal("-100.00"), Decimal("-23.00"),
     )
     _sprawdz_bilans(conn)
+
+
+def _ustal_polityke(conn) -> None:
+    """Polityka rachunkowości potrzebna, by okres dało się zamknąć (te same wartości co w teście zamknięcia)."""
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=date(2027, 1, 1),
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+
+
+def test_korekta_zal_do_zera_nie_jest_niezaksiegowana_i_nie_blokuje_zamkniecia(spolka, ksef) -> None:
+    """F1: korekta ZAL do 0,00 nie ma dekretu z definicji, więc ani ona, ani zaliczka nie są brakiem dekretu.
+
+    ZAL 1230,00 zł z 10.03.2027, korekta do 0,00 z 10.04.2027. Dekret zaliczki stornowany, rejestr VAT korekty
+    niesie różnicę (netto −1000,00, VAT −230,00). Lista niezaksięgowanych jest pusta, więc zamknięcie roku,
+    które odmawia przy takim wpisie, przechodzi.
+    """
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    assert korekta.dekret_id is None
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == (
+        "2027-04", Decimal("-1000.00"), Decimal("-230.00"),
+    )
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
+
+    _ustal_polityke(conn)
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie"), okres_id=okres.id)
+    assert uslugi_ksiegi.okresy(conn)[0].status == "zamkniety"
+
+
+def test_reczne_dekretowanie_korekty_zaliczki_do_zera_odmawia_bez_zapisu(spolka, ksef) -> None:
+    """F1: `ksiegi dekret sprzedaz` na korekcie ZAL do 0,00 to odmowa przed zapisem. Dekret takiej FK
+    kwotowałby to samo drugi raz (storno zaliczki i wiersz rejestru już to ujmują)."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL do zera"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("0.00"),
+        przyczyna="odstąpienie od zamówienia",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        dzisiaj=_DATA_KOREKTY,
+        http=ksef,
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    zapisy_przed = conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("ręczne dekretowanie korekty"),
+            faktura_id=korekta.wystawienie.faktura_id,
+            termin=_TERMIN,
+        )
+
+    assert blad.value.kod == "ksiegi.korekta_zaliczki_do_zera"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert conn.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == zapisy_przed
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
+
+
+def test_zwykla_faktura_bez_dekretu_zostaje_na_liscie_niezaksiegowanych(spolka, ksef) -> None:
+    """F1, wyjątek jest wąski: zwykła FV bez dekretu i bez wiersza rejestru ma brak dekretu i brak rejestru,
+    więc dalej jest na liście i blokuje zamknięcie. Wystawiona samym `faktury_wystaw.wystaw`, bez kroku dekretacji."""
+    cfg, conn = spolka
+    fv = faktury_wystaw.wystaw(
+        cfg, conn, _fv_spolki, rok=2027, nabywca_nip=_NIP_ODBIORCY, http=ksef,
+    )
+    [brak] = [f for f in ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) if f.faktura_id == fv.faktura_id]
+    assert (brak.brak_kpir, brak.brak_rejestru_vat) == (True, True)

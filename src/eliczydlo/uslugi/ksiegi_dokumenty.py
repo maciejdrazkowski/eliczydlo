@@ -367,6 +367,20 @@ def _data(wartosc: object) -> date:
     return date.fromisoformat(str(wartosc)[:10])
 
 
+def _korekta_zaliczki_do_zera(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura jest FK do zaliczki ZAL z kwotą 0,00 (brutto korekty 0). Taka korekta nie ma dekretu."""
+    wiersz = conn.execute(
+        """
+        SELECT 1
+          FROM faktura_sprzedazy AS fk
+          JOIN faktura_sprzedazy AS zal ON zal.id = fk.koryguje_fakture_id
+         WHERE fk.id = ? AND fk.seria = 'FK' AND zal.seria = 'ZAL' AND CAST(fk.brutto AS REAL) = 0
+        """,
+        (faktura_id,),
+    ).fetchone()
+    return wiersz is not None
+
+
 def zadekretuj_fakture_sprzedazy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -399,6 +413,14 @@ def zadekretuj_fakture_sprzedazy(
                 f"Faktura {faktura['numer']} ma status {faktura['status']!r}: księgi przyjmują tylko "
                 "fakturę wysłaną, przyjętą albo offline. Nic nie zostało zaksięgowane.",
                 kod="ksiegi.faktura_nieprzyjeta",
+            )
+        # Korekta zaliczki do 0,00 nie ma dekretu z definicji: storno zaliczki i wiersz rejestru VAT ją ujmują.
+        # Dekret z tej FK kwotowałby ją drugi raz, więc odmowa pada przed zapisem.
+        if _korekta_zaliczki_do_zera(conn, faktura_id):
+            raise KsiegiError(
+                f"Faktura {faktura['numer']} koryguje zaliczkę do 0,00 i nie ma dekretu: storno dekretu zaliczki "
+                "i wiersz rejestru VAT korekty już ją ujmują. Nic nie zostało zaksięgowane.",
+                kod="ksiegi.korekta_zaliczki_do_zera",
             )
         dokument_id = _dowod_faktury(
             conn, encja_typ="faktura_sprzedazy", encja_id=faktura_id
@@ -452,7 +474,43 @@ def zadekretuj_fakture_sprzedazy(
 #: status `roboczy` albo `zatwierdzony`. `EXISTS` zamiast `LEFT JOIN`
 # przez `dekret`, bo faktura zastąpiona ma więcej niż jeden
 #: wiersz `dokument` — zwykły `LEFT JOIN` rozmnożyłby wiersz wyniku.
-_ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH = """
+#: Brak dekretu faktury w torze ksiąg. Jedyny wyjątek to korekta zaliczki do 0,00 i zaliczka, której dotyczy:
+#: zero nie ma zapisów, więc dekret z definicji nie powstaje, a storno dekretu zaliczki i wiersz rejestru VAT
+#: korekty już ujmują zaliczkę. Wyjątek jest wąski: wymaga wiersza rejestru VAT korekty i zdjętego dekretu
+#: zaliczki. Zwykła faktura bez dekretu i korekta bez dekretu dalej są na liście.
+_BRAK_DEKRETU_SQL = """(
+    NOT EXISTS (
+        SELECT 1
+          FROM dokument AS dok
+          JOIN dekret AS d ON d.dokument_id = dok.id
+         WHERE dok.encja_typ = 'faktura_sprzedazy'
+           AND dok.encja_id = f.id
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.status IN ('roboczy', 'zatwierdzony')
+    )
+    AND NOT EXISTS (
+        SELECT 1
+          FROM faktura_sprzedazy AS fk
+          JOIN rejestr_vat_sprzedaz AS rfk ON rfk.faktura_sprzedazy_id = fk.id
+          JOIN faktura_sprzedazy AS zal ON zal.id = fk.koryguje_fakture_id
+         WHERE fk.seria = 'FK'
+           AND fk.status IN ('wyslana', 'przyjeta', 'offline')
+           AND zal.seria = 'ZAL'
+           AND CAST(fk.brutto AS REAL) = 0
+           AND (fk.id = f.id OR zal.id = f.id)
+           AND NOT EXISTS (
+               SELECT 1
+                 FROM dokument AS dz
+                 JOIN dekret AS dd ON dd.dokument_id = dz.id
+                WHERE dz.encja_typ = 'faktura_sprzedazy'
+                  AND dz.encja_id = zal.id
+                  AND dd.storno_do_dekretu_id IS NULL
+                  AND dd.status IN ('roboczy', 'zatwierdzony')
+           )
+    )
+)"""
+
+_ZAPYTANIE_NIEZAKSIEGOWANE_W_KSIEGACH = f"""
 SELECT
     f.id                AS faktura_id,
     f.numer             AS numer,
@@ -466,32 +524,13 @@ SELECT
     f.nabywca_nazwa     AS nabywca_nazwa,
     f.nabywca_kod_kraju AS nabywca_kod_kraju,
     f.potwierdzono_9a   AS potwierdzono_9a,
-    NOT EXISTS (
-        SELECT 1
-          FROM dokument AS dok
-          JOIN dekret AS d ON d.dokument_id = dok.id
-         WHERE dok.encja_typ = 'faktura_sprzedazy'
-           AND dok.encja_id = f.id
-           AND d.storno_do_dekretu_id IS NULL
-           AND d.status IN ('roboczy', 'zatwierdzony')
-    )                   AS brak_dekretu,
+    {_BRAK_DEKRETU_SQL} AS brak_dekretu,
     (r.id IS NULL)      AS brak_rejestru_vat
 FROM faktura_sprzedazy AS f
 LEFT JOIN rejestr_vat_sprzedaz AS r
        ON r.faktura_sprzedazy_id = f.id
 WHERE f.status IN ('wyslana', 'przyjeta', 'offline')
-  AND (
-    NOT EXISTS (
-        SELECT 1
-          FROM dokument AS dok
-          JOIN dekret AS d ON d.dokument_id = dok.id
-         WHERE dok.encja_typ = 'faktura_sprzedazy'
-           AND dok.encja_id = f.id
-           AND d.storno_do_dekretu_id IS NULL
-           AND d.status IN ('roboczy', 'zatwierdzony')
-    )
-    OR r.id IS NULL
-  )
+  AND ({_BRAK_DEKRETU_SQL} OR r.id IS NULL)
 ORDER BY f.rok, f.nr_w_roku
 """
 
