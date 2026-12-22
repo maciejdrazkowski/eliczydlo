@@ -43,6 +43,7 @@ import pytest
 
 from eliczydlo.ksiegi import osoba
 from eliczydlo.core import db
+from eliczydlo.gui import okno_glowne as okno_glowne_modul
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.screens import cit as cit_modul
@@ -741,6 +742,53 @@ def test_warunki_stawki_wysylaja_adapter_z_trzema_odpowiedziami(
             "zyski_kapitalowe": False,
         }
         assert "Kurs EUR z dnia 2027-01-04: 4,2763" in ekran._etykieta_stawka.text()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_potwierdzenia_stawki_zdejmuje_zaslone(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Odmowa potwierdzenia warunków stawki 9% (tu brak kursu NBP) wraca na ekran CIT: błąd trafia do
+    `EkranCit._blad`, zasłona „Zapisywanie warunków stawki…” znika, a przycisk wraca. Bez rejestracji
+    `_POL_STAWKA` błąd trafiał do `OknoGlowne._blad`, które zasłony nie zdejmuje, i ekran zostawał zablokowany."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    bledy: list[str] = []
+    monkeypatch.setattr(
+        cit_modul,
+        "pokaz_blad_domenowy",
+        lambda _rodzic, wyjatek: bledy.append(str(wyjatek)),
+    )
+    monkeypatch.setattr(
+        okno_glowne_modul,
+        "pokaz_blad_domenowy",
+        lambda _rodzic, wyjatek: bledy.append(f"OknoGlowne: {wyjatek}"),
+    )
+
+    def adapter(cfg, conn, *, kontekst, okres_id, ust_1a, ust_1c, zyski_kapitalowe, client=None):
+        raise RuntimeError("Brak kursu NBP z pierwszego dnia roku: spróbuj ponownie później.")
+
+    monkeypatch.setattr(polecenia, "potwierdz_stawke_cit", adapter)
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_OKRESY, timeout=10000):
+            ekran.odswiez_okresy()
+        ekran._lista_okresow.setCurrentIndex(1)  # jedyny okres: pozycja 0 to „nie wybrano”
+        ekran._wybory_stawki["ust_1a"].setCurrentIndex(1)  # nie
+        ekran._wybory_stawki["ust_1c"].setCurrentIndex(2)  # tak
+        ekran._wybory_stawki["zyski_kapitalowe"].setCurrentIndex(1)  # nie
+        assert ekran._przycisk_stawka.isEnabled()
+
+        ekran._przycisk_stawka.click()
+        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=10000)
+
+        assert bledy == ["Brak kursu NBP z pierwszego dnia roku: spróbuj ponownie później."]
+        assert ekran._zaslona.isHidden()
+        assert ekran._przycisk_stawka.isEnabled()
     finally:
         watek.zatrzymaj()
         watek.wait()

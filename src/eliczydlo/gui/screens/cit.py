@@ -309,6 +309,7 @@ class EkranCit(QWidget):
             _POL_NKUP_SAMOCHODU,
             _POL_ZLE_DLUGI_LISTA,
             _POL_ZLE_DLUGI,
+            _POL_STAWKA,
         ):
             self._watek.router_bledow.zarejestruj(polecenie, self._blad)
 
