@@ -1165,3 +1165,26 @@ def test_ulga_na_dzieci_wieksza_od_podatku_przy_wspolnym_rozliczeniu_odmawia(con
         _xml_z_ulgami(conn, _malzonek(przychod="30000.00", koszty="0", skladki="0"), _ulgi(dzieci=(_dziecko(),)))
 
     assert blad.value.kod == "podatki.zeznanie_nieobslugiwane"
+
+
+def test_ikze_i_internet_zmniejszaja_dochod_i_wchodza_do_pit_o_i_xml(conn: sqlite3.Connection):
+    # Dochód 50 000 zł. Wpłata na IKZE 16 000 zł (limit 2026: 16 956 zł) i wydatki na internet 1 000 zł przy roku
+    # pierwszego odliczenia 2026: ulga 760 zł (limit roku). Odliczenia od dochodu 16 000 + 760 = 16 760 zł, więc
+    # dochód podatnika 50 000 − 16 760 = 33 240 zł. Podatek 0,12 × 33 240 − 3 600 = 388,80 zł, w XML 389 zł (P_306).
+    # Bez IKZE i internetu byłoby 0,12 × 50 000 − 3 600 = 2 400 zł, więc pominięcie odliczeń przewróci test.
+    _rok_z_przychodem(conn, "50000.00")
+    ulgi = pit36_ulgi.UlgiZeznania(
+        dzieci=(),
+        ikze=(pit36_ulgi.WplataIkze(id=1, data_wplaty=date(ROK, 3, 1), kwota=Decimal("16000.00")),),
+        darowizny=(),
+        internet=pit36_ulgi.UlgaInternet(wydatki=Decimal("1000.00"), rok_pierwszego_odliczenia=ROK),
+    )
+
+    xml = _xml_z_ulgami(conn, None, ulgi)
+
+    assert _pozycja(xml, "P_212") == "16760.00"
+    assert _pozycja(xml, "P_290") == "33240.00"
+    assert _pozycja(xml, "P_306") == "389"
+    assert _pit_o_pozycja(xml, "P_27") == "760.00"
+    assert _pit_o_pozycja(xml, "P_31") == "16000.00"
+    assert _pit_o_pozycja(xml, "P_42") == "16760.00"
