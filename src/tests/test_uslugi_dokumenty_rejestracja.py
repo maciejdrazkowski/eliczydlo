@@ -1,0 +1,80 @@
+"""`uslugi.dokumenty.zarejestruj_plik` — co trafia do rejestru przy ręcznej rejestracji.
+
+Ścieżka zapisywana w rejestrze ma być bezwzględna, bo reszta programu (okno, strona, `kopia_dla_wpisu`)
+czyta ją z dysku niezależnie od katalogu, z którego wywołano polecenie. Kwota brutto ma być liczbą,
+bo kolumna `kwota_brutto` jest tekstowa i zły zapis przeszedłby po cichu do zestawień."""
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from eliczydlo.core import db
+from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from tests.conftest import oznacz_podmiot
+
+
+@pytest.fixture
+def conn(tmp_path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+def _rejestruj(conn: sqlite3.Connection, plik: Path, kontekst, **dane) -> int:
+    wynik = uslugi_dokumenty.zarejestruj_plik(
+        conn, plik, rodzaj="faktura_zakupu", kontekst=kontekst, **dane
+    )
+    return wynik.dokument_id
+
+
+def _pole(conn: sqlite3.Connection, dokument_id: int, kolumna: str):
+    return conn.execute(f"SELECT {kolumna} FROM dokument WHERE id = ?", (dokument_id,)).fetchone()[0]
+
+
+def test_wzgledna_sciezka_zapisuje_sciezke_bezwzgledna(conn, tmp_path, kontekst, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "faktura.pdf").write_bytes(b"tresc-faktury-wzglednej")
+
+    dokument_id = _rejestruj(conn, Path("faktura.pdf"), kontekst)
+
+    assert _pole(conn, dokument_id, "sciezka") == str((tmp_path / "faktura.pdf").resolve())
+
+
+@pytest.mark.parametrize(
+    "wpisana, zapisana",
+    [("6000,00", "6000.00"), ("1 234,56", "1234.56"), ("1230.00", "1230.00")],
+)
+def test_kwota_brutto_zapisuje_sie_jako_liczba(conn, tmp_path, kontekst, wpisana, zapisana):
+    plik = tmp_path / "kwota.pdf"
+    plik.write_bytes(f"tresc-{wpisana}".encode())
+
+    dokument_id = _rejestruj(conn, plik, kontekst, kwota_brutto=wpisana)
+
+    assert _pole(conn, dokument_id, "kwota_brutto") == zapisana
+
+
+@pytest.mark.parametrize("zla_kwota", ["abc", "12,5,0", "kwota"])
+def test_kwota_brutto_nie_liczba_to_odmowa_bez_wpisu(conn, tmp_path, kontekst, zla_kwota):
+    plik = tmp_path / "zla-kwota.pdf"
+    plik.write_bytes(b"tresc-zla-kwota")
+
+    with pytest.raises(ValueError):
+        _rejestruj(conn, plik, kontekst, kwota_brutto=zla_kwota)
+
+    assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize("zla_data", ["09.10.2026", "2026-13-01"])
+def test_data_dokumentu_w_zlym_zapisie_to_odmowa_bez_wpisu(conn, tmp_path, kontekst, zla_data):
+    plik = tmp_path / "zla-data.pdf"
+    plik.write_bytes(b"tresc-zla-data")
+
+    with pytest.raises(ValueError):
+        _rejestruj(conn, plik, kontekst, data_dokumentu=zla_data)
+
+    assert conn.execute("SELECT count(*) FROM dokument").fetchone()[0] == 0
