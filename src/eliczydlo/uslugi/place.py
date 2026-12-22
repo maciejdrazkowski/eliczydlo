@@ -2100,10 +2100,11 @@ def _licz_pozycje(
 
     stopa: Decimal | None = None
     if "wypadkowe" in umowa.zakres:
-        # Stopa na cały miesiąc należności: do dziewięciu ubezpieczonych z rozporządzenia, od
-        # dziesięciu z kartoteki (art. 28 ust. 1 i 2 ustawy wypadkowej). Brak stopy to odmowa.
+        # Stopa za miesiąc wypłaty, czyli okres DRA, w którym składki idą (tak jak stopa właściciela JDG):
+        # do dziewięciu ubezpieczonych z rozporządzenia, od dziesięciu z kartoteki (art. 28 ust. 1 i 2 ustawy
+        # wypadkowej). Brak stopy to odmowa.
         stopa = podatki_skladki_spoleczne.stopa_wypadkowa_platnika(
-            conn, pierwszy, dolicz_wlasciciela=dolicz_wlasciciela
+            conn, data_wyplaty.replace(day=1), dolicz_wlasciciela=dolicz_wlasciciela
         )
 
     if wynagrodzenie_chorobowe > brutto:

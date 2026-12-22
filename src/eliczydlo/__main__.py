@@ -43,7 +43,6 @@ from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
     STATUSY as ZLOZENIA_STATUSY,
-    ZRODLA as ZLOZENIA_ZRODLA,
 )
 
 if TYPE_CHECKING:
@@ -6108,7 +6107,7 @@ def _polecenie_zlozenia_dodaj(args: argparse.Namespace) -> int:
             rodzaj=args.rodzaj,
             zlozono=args.zlozono,
             status=args.status,
-            zrodlo=args.zrodlo,
+            zrodlo="recznie",
             okres=args.okres,
             identyfikator=args.identyfikator,
             kwota=args.kwota,
@@ -21123,12 +21122,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     zlozenia_dodaj_parser.add_argument(
         "--status", default="wyslane", choices=list(ZLOZENIA_STATUSY)
-    )
-    zlozenia_dodaj_parser.add_argument(
-        "--zrodlo",
-        default="recznie",
-        choices=list(ZLOZENIA_ZRODLA),
-        help="kto złożył: 'recznie' (człowiek w portalu) czy 'program'",
     )
     zlozenia_dodaj_parser.add_argument(
         "--identyfikator", default=None, help="numer nadany przez urząd albo portal"

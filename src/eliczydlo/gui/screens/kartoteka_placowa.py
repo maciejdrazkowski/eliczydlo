@@ -1146,6 +1146,11 @@ class EkranKartotekaPlacowa(QWidget):
 
     # --- pobieranie danych ---
 
+    def odswiez(self) -> None:
+        """Czyta umowy i stopy od nowa. Okno woła to przy wejściu na ekran: umowy mogły się zmienić poza nim
+        (inny klient, kopia z serwera), a panel zgłoszeń czyta osoby z tej samej listy co tabela."""
+        self._pokaz()
+
     def _pokaz(self) -> None:
         self._oczekiwane = {_POL_UMOWY, _POL_STOPY}
         self._ustaw_zajety(True)
