@@ -44,6 +44,7 @@ from eliczydlo.faktury.wystaw import (
 from eliczydlo.core import zegar
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef.proba import odmow_gdy_otwarta
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.momenty import data_przychodu_pit, dzien_przychodu_faktury, okres_miesieczny
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.terminarz import model as terminarz_model
@@ -1044,6 +1045,20 @@ def _zdejmij_ujecie(
     rv_model.wycofaj_sprzedaz(conn, odrzucona["id"])
 
 
+def _wymagaj_nie_ryczalt(conn: sqlite3.Connection, dzien: date) -> None:
+    """Podatnik na ryczałcie nie prowadzi KPiR, a przychód jego faktury idzie do ewidencji przychodów ryczałtu.
+    Program nie zapisuje tam faktury, bo punkt art. 12 wybiera podatnik, a program go nie zgaduje. Odmowa przed
+    numerem i wysyłką, zamiast wpisu w KPiR, którego ryczałt nie uwzględnia (zaliczka i PIT-28 liczą z ewidencji)."""
+    profil = podatki_profil.na_dzien_albo_brak(conn, dzien)
+    if profil is not None and profil.forma_opodatkowania == "ryczalt":
+        raise FakturyError(
+            f"Program nie wystawia faktury podatnika na ryczałcie ({dzien.isoformat()}): jej przychód "
+            "trafiłby do KPiR, którego ryczałt nie prowadzi, a do ewidencji ryczałtu program nie zapisuje "
+            "faktury, bo punkt art. 12 wybiera podatnik. Nic nie zostało wysłane ani zarezerwowane.\n"
+            "CO ZROBIĆ: wpisz przychód w ewidencji `ryczalt przychod dodaj` (punkt i dowód podajesz sam).",
+            kod="faktury.forma_ryczalt")
+
+
 def _sprawdz_przychod_kpir_przed_numerem(cfg: Konfiguracja, conn: sqlite3.Connection, dane: DaneFaktury) -> None:
     """Odmowy zapisu przychodu w KPiR, które dotąd wypadały dopiero po wysyłce: zamknięty miesiąc
     przychodu, brak remanentu początkowego roku przychodu i data po końcu działalności. Ten sam predykat
@@ -1057,9 +1072,9 @@ def _sprawdz_przychod_kpir_przed_numerem(cfg: Konfiguracja, conn: sqlite3.Connec
         data_sprzedazy=dane.data_sprzedazy,
         data_wystawienia=dane.data_wystawienia,
     )
-    _wymagaj_przed_zakonczeniem(
-        cfg, conn, data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)
-    )
+    dzien_przychodu = data_przychodu_pit(dane.data_sprzedazy, dane.data_wystawienia)
+    _wymagaj_nie_ryczalt(conn, dzien_przychodu)
+    _wymagaj_przed_zakonczeniem(cfg, conn, dzien_przychodu)
 
 
 def wystaw_i_zaksieguj(
@@ -1588,6 +1603,7 @@ def _przygotuj_korekte(
         # Te same odmowy przed numerem co przy przychodzie faktury (`_sprawdz_przychod_kpir_przed_numerem`):
         # bez remanentu roku albo po końcu działalności `_zaksieguj_korekte_w_kpir` odmawiałaby już po wysyłce.
         kpir_model.wymagaj_remanent(conn, rok_kpir)
+        _wymagaj_nie_ryczalt(conn, data_zdarzenia)
         _wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
 
     rejestr = conn.execute(
@@ -1981,6 +1997,7 @@ def zaksieguj_wykonanie_zaliczki(
             kod="faktury.wykonanie_zaliczki",
         )
     netto = zaliczka.netto
+    _wymagaj_nie_ryczalt(conn, data_wykonania)
     _wymagaj_przed_zakonczeniem(cfg, conn, data_wykonania)
 
     with operacja(conn, kontekst):
