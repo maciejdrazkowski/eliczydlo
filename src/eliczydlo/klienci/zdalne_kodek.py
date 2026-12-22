@@ -342,6 +342,7 @@ _WYJATKI: tuple[tuple[str, str], ...] = (
     ("eliczydlo.bledy:KsiegiError", "atrybuty"),
     ("eliczydlo.bledy:KpirError", "atrybuty"),
     ("eliczydlo.bledy:NieprawidloweDaneError", "atrybuty"),
+    ("eliczydlo.uslugi.sme:BrakKursuEbcWaluty", "atrybuty"),
     ("eliczydlo.bledy:OdpytywanieUPOError", "atrybuty"),
     ("eliczydlo.bledy:OknoError", "atrybuty"),
     ("eliczydlo.bledy:VatJpkError", "atrybuty"),
