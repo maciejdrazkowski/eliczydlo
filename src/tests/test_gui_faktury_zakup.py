@@ -619,6 +619,8 @@ def test_odmowa_kazdego_polecenia_zajmujacego_ekran_zdejmuje_zaslone(
     assert len(zapadka_okien_bledu) == 1
     assert ekran._zajety is False
     assert ekran._zaslona.isHidden()
+    # Przyciski wracają: odświeżanie nie zależy od zaznaczenia, więc po odmowie jest włączone.
+    assert ekran._przycisk_odswiez.isEnabled() is True
 
 
 def test_reprezentacja_jest_ukryta_na_ksiegach_handlowych(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
