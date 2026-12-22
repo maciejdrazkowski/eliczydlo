@@ -128,6 +128,8 @@ def test_faktura_bez_nip_odmawia_sprawdzenia_rachunku_i_zaw_nr(conn):
     # Bez NIP sprzedawcy nie ma z czym porównać rachunku: sprawdzenie i ZAW-NR odmawiają wyjątkiem, a nie `TypeError`.
     _faktura_spoza_ksef(conn, numer="FV ODMOWA", brutto="20000.00")
     faktura = int(conn.execute("SELECT id FROM faktura_zakupu WHERE numer_faktury = 'FV ODMOWA'").fetchone()[0])
+    conn.execute("UPDATE faktura_zakupu SET sprzedawca_nip = NULL WHERE id = ?", (faktura,))
+    conn.commit()
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_kontrahenci._sprawdz_nip_sprzedawcy(conn, "1111111111", faktura)

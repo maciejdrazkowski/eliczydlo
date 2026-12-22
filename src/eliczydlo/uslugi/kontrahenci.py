@@ -351,7 +351,7 @@ def _faktury_zakupu(
     try:
         wiersze = conn.execute(
             "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, "
-            "f.brutto, f.waluta, f.data_wystawienia, "
+            "f.brutto, f.waluta, f.kurs_nbp, f.data_wystawienia, "
             "CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef "
             "FROM faktura_zakupu AS f " + warunek_sql + " ORDER BY f.data_wystawienia, f.id",
             parametry,

@@ -849,11 +849,13 @@ def test_faktura_w_euro_progi_liczy_sie_w_zlotych(conn):
 
 
 def test_komunikat_kosztu_faktury_w_euro_wylacza_koszt_w_zlotych(conn):
-    """Faktura 4 000,00 EUR (16 000,00 zł wg kursu 4,0000), zapłata 16 000 zł na rachunek spoza wykazu,
-    dostawca czynny, bez ZAW-NR: 16 000,00 zł wypada z kosztów w 12.2026."""
+    """Faktura 4 000,00 EUR (16 000,00 zł wg kursu 4,0000), zapłata 16 000 zł z rachunku w złotych na rachunek
+    spoza wykazu, dostawca czynny, bez ZAW-NR. Przelew pokrywa 4 000,00 EUR, więc wiersz różnicy niesie tę kwotę
+    w walucie faktury; 16 000,00 zł wypada z kosztów w 12.2026."""
     faktura = _faktura_w_euro(conn, "FZ/EUR-2", "4,0000")
     _zasiej_status_vat(conn, "2026-12-15")
-    _zasiej_zaplate_z_wyciagu(conn, faktura, "16000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-eur-2")
+    pozycja = _zasiej_zaplate_z_wyciagu(conn, faktura, "16000.00", "2026-12-15", _RACHUNEK_SPOZA, "h-eur-2")
+    _zasiej_roznice_kursowa(conn, pozycja, faktura, "4000.00")
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
     assert wynik.wylaczenia == ((2026, 12, Decimal("16000.00")),)
