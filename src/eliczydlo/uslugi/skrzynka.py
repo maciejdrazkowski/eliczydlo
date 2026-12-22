@@ -4906,7 +4906,7 @@ def _pozycje_srodkow_do_przyjecia(conn: sqlite3.Connection) -> tuple[PozycjaSkrz
             naprawa=(
                 "python -m eliczydlo kpir srodek-trwaly przyjmij --nazwa <nazwa> --kst <KST> "
                 f"--data <RRRR-MM-DD> --wartosc <wartość z dokumentów, nie mniej niż {z.wartosc:.2f}> "
-                f"--stawka <np. 20%> --faktura-id {z.faktura_zakupu_id}; "
+                f"--stawka <ułamek, np. 0.20> --faktura-id {z.faktura_zakupu_id}; "
                 f"albo, jeśli to nie środek: python -m eliczydlo kpir srodek-trwaly nie-srodek "
                 f"--faktura-id {z.faktura_zakupu_id} --uzasadnienie <powód>"
             ),
