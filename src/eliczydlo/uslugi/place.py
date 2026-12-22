@@ -5766,7 +5766,25 @@ def _zaplac_skladki_jdg(
             "w tym miesiącu: nie ma składek płatnika do ujęcia w KPiR.",
         )
 
-    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    try:
+        nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    except NieprawidloweDaneError as blad:
+        # Wpłata to fakt z banku: zapisujemy ją nawet wtedy, gdy DRA nie da się zestawi (np. ekwiwalent sprzed
+        # poprawki bez podstawy). Bez należności program nie wie, czy wpłata pokrywa całość, więc kol. 15 nie idzie.
+        return _zapisz_wplate_bez_wpisu(
+            cfg,
+            conn,
+            kontekst,
+            uwagi=uwagi,
+            plik=plik,
+            okres=okres,
+            data=data,
+            kwota=kwota,
+            przyczyna=(
+                f"należności DRA za {okres} nie da się policzyć ({blad}), więc program nie wie, czy wpłata pokrywa "
+                "całość. Ujęcie w KPiR to decyzja właściciela, po zestawieniu DRA"
+            ),
+        )
     termin = uslugi_zus.termin_dra(cfg, okres)
     wplaty = _wplaty_skladek(conn, okres)
     if any(kpir is not None for _, _, kpir in wplaty):
