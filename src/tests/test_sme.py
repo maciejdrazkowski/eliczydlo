@@ -1207,6 +1207,63 @@ def test_trzecia_faktura_liczy_dwie_poprzednie_raz(cfg, conn):
     assert blad.value.kod == "sme.limit_przekroczony"
 
 
+def _ioss(conn: sqlite3.Connection, *, rok: int, miesiac: int, kraj: str, netto: str, waluta: str, kurs_pln=None) -> None:
+    """Wpis zestawienia IOSS tak, jak zapisuje go `uslugi.oss` (stawka państwa 19%)."""
+    conn.execute(
+        "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta, kurs_pln) "
+        "VALUES (?, ?, ?, '19', ?, ?, ?)",
+        (rok, miesiac, kraj, netto, waluta, kurs_pln),
+    )
+    conn.commit()
+
+
+def test_zestawienie_ioss_wchodzi_do_obrotu_ue(cfg, conn):
+    """Sprzedaż SME 70 000,00 euro w marcu i IOSS 40 000,00 euro za czerwiec (DE). Obrót roku: 70 000,00 + 40 000,00 =
+    110 000,00 euro. Przekroczenie wypada na wpisie IOSS, dzień 30.06.2026 (ostatni dzień miesiąca), przy sumie 110 000,00.
+    Przed poprawką IOSS nie wchodziło do obrotu: 70 000,00 euro, bez przekroczenia."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-10", netto="70000.00", kraj="DE", waluta="EUR")
+    _ioss(conn, rok=2026, miesiac=6, kraj="DE", netto="40000.00", waluta="EUR")
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("110000.00")
+    przekroczenie = uslugi_sme.przekroczenie(conn, 2026)
+    assert przekroczenie is not None
+    assert przekroczenie.sprzedaz.numer == "IOSS 2026-06 DE"
+    assert przekroczenie.sprzedaz.dzien == date(2026, 6, 30)
+    assert przekroczenie.suma == Decimal("110000.00")
+
+
+def test_faktura_sme_po_ioss_ponad_limit_odmawia(cfg, conn):
+    """Po IOSS (110 000,00 euro) nowa faktura SME 1 000,00 euro przekroczy limit: odmowa przed numerem."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-10", netto="70000.00", kraj="DE", waluta="EUR")
+    _ioss(conn, rok=2026, miesiac=6, kraj="DE", netto="40000.00", waluta="EUR")
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/2", dzien=date(2026, 7, 1), netto="1000.00", waluta="EUR"), "FV/2026/2"
+        )
+    assert blad.value.kod == "sme.limit_przekroczony"
+
+
+def test_ioss_w_zlotych_przelicza_kursem_ebc_roku(cfg, conn):
+    """IOSS 4 250,00 zł za czerwiec przy kursie EBC 4,2500: 4 250,00 : 4,2500 = 1 000,00 euro."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _ioss(conn, rok=2026, miesiac=6, kraj="DE", netto="4250.00", waluta="PLN", kurs_pln="4.2500")
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("1000.00")
+
+
+def test_ioss_w_zlotych_bez_kursu_euro_odmawia(cfg, conn):
+    """Bez kursu EBC roku nie ma jak przeliczyć złotowego IOSS: obrót odmawia, tak jak przy fakturze bez kursu."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _ioss(conn, rok=2026, miesiac=6, kraj="DE", netto="4250.00", waluta="PLN", kurs_pln="4.2500")
+
+    with pytest.raises(NieprawidloweDaneError, match="Brak kursu euro EBC na rok 2026"):
+        uslugi_sme.suma_roku(conn, 2026)
+
+
 def _korygowana_sme(conn: sqlite3.Connection, *, netto_po: str) -> int:
     """Faktura FV/2026/1 60 000,00 euro do DE i korekta FK typu 2 do `netto_po` euro. Korekta ma dwa wiersze, jak
     zapisuje `faktury.wystaw`: stan przed (60 000,00, `stan_przed`) i stan po (`netto_po`). Zwraca id korekty."""

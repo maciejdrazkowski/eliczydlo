@@ -191,7 +191,7 @@ class StanRoku:
 @dataclass(frozen=True)
 class SprzedazUE:
     """Sprzedaż pozycji faktury albo raportu kasy wliczona do obrotu UE: wartość netto w euro.
-    Wiersz sprzed korekty (`stan_przed`) ma wartość ujemną. `faktura_id` to `None` dla raportu kasy (RO)."""
+    Wiersz sprzed korekty (`stan_przed`) ma wartość ujemną. `faktura_id` to `None` dla raportu kasy (RO) i zestawienia IOSS."""
 
     faktura_id: int | None
     numer: str
@@ -807,8 +807,8 @@ def _sprzedaz_w_przedziale(
     conn: sqlite3.Connection, od: date, do: date
 ) -> tuple[tuple[SprzedazUE, ...], tuple[str, ...]]:
     """Sprzedaż UE w przedziale dat, w kolejności dnia i numeru, w euro. Wchodzą pozycje faktur sprzedaży
-    (nie robocze, nie odrzucone, nie faktury do paragonu) i netto raportów kasy (RO). Każda pozycja liczy się do
-    państwa, które ją opodatkowuje (`_panstwo_opodatkowania`); pozycje poza UE nie wchodzą do wyniku.
+    (nie robocze, nie odrzucone, nie faktury do paragonu), netto raportów kasy (RO) i zestawienia IOSS. Każda pozycja
+    liczy się do państwa, które ją opodatkowuje (`_panstwo_opodatkowania`); pozycje poza UE nie wchodzą do wyniku.
 
     Raport kasy to sprzedaż w Polsce. Faktura do paragonu jest już w tym raporcie, więc się jej nie liczy.
 
@@ -885,6 +885,19 @@ def _sprzedaz_w_przedziale(
         kwota = Decimal(netto) if netto_storna is None else Decimal(netto) + Decimal(netto_storna)
         eur = _eur(conn, numer=numer_raportu, dzien=dzien, waluta="PLN", netto=kwota)
         wynik.append(SprzedazUE(faktura_id=None, numer=numer_raportu, dzien=dzien, kraj="PL", eur=eur))
+    # Sprzedaż IOSS wpisana jako zestawienie miesięczne nie ma faktury ani dnia sprzedaży. Jest opodatkowana w
+    # państwie konsumenta w UE, więc wchodzi do obrotu UE w ostatnim dniu swojego miesiąca, kiedy zna się jej pełny obrót.
+    for rok_wpisu, miesiac, kraj, netto, waluta in conn.execute(
+        "SELECT rok, miesiac, kraj, netto, waluta FROM ioss_zestawienie WHERE rok BETWEEN ? AND ? "
+        "ORDER BY rok, miesiac, id",
+        (od.year, do.year),
+    ).fetchall():
+        dzien = date(rok_wpisu, miesiac, calendar.monthrange(rok_wpisu, miesiac)[1])
+        if not (od <= dzien <= do) or kraj not in _KRAJE_OBROTU_UE:
+            continue
+        numer_zestawienia = f"IOSS {rok_wpisu}-{miesiac:02d} {kraj}"
+        eur = _eur(conn, numer=numer_zestawienia, dzien=dzien, waluta=waluta, netto=Decimal(netto))
+        wynik.append(SprzedazUE(faktura_id=None, numer=numer_zestawienia, dzien=dzien, kraj=kraj, eur=eur))
     # Sortowanie jest stabilne: faktury z danego dnia zostają przed raportem kasy z tego dnia.
     wynik.sort(key=lambda sprzedaz: sprzedaz.dzien)
     return tuple(wynik), tuple(braki)
