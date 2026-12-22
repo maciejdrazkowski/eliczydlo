@@ -39,6 +39,8 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
 
 - **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
   w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.
+  Konsument bez NIP nie jest podatnikiem, więc P_18A to zawsze „2” (MPP nieobowiązkowy), także
+  przy pozycji z załącznika 15 powyżej progu (art. 106e ust. 1 pkt 18a ustawy o VAT).
 - **Faktura do paragonu (FP)** wymaga NIP nabywcy (art. 106b ust. 5 ustawy o VAT); bez NIP to odmowa.
   FP nie wchodzi do sum deklaracji, bo sprzedaż jest już w raporcie kasy.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,

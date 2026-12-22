@@ -1832,7 +1832,7 @@ def test_dialog_potwierdzenia_pokazuje_walute_faktury(qtbot):
         ),
     )
     dialog = PotwierdzenieWysylkiDialog(
-        "Kontrahent Testowy", _NABYWCA_NIP, podsumuj_pozycje(pozycje, date(2026, 9, 1)), "test", waluta="EUR",
+        "Kontrahent Testowy", _NABYWCA_NIP, podsumuj_pozycje(pozycje, date(2026, 9, 1), nabywca_podatnik=True), "test", waluta="EUR",
         tryb="online",
     )
     qtbot.addWidget(dialog)

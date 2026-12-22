@@ -185,17 +185,24 @@ class PozycjaFaktury:
 
 
 def _czy_mpp_obowiazkowy(
-    pozycje: tuple["PozycjaFaktury", ...], brutto: Decimal, na_dzien: date, kurs: Decimal | None = None
+    pozycje: tuple["PozycjaFaktury", ...],
+    brutto: Decimal,
+    na_dzien: date,
+    *,
+    nabywca_podatnik: bool,
+    kurs: Decimal | None = None,
 ) -> bool:
     """Jedyne miejsce liczące regułę obowiązkowego MPP (art. 106e ust. 1
-    pkt 18a ustawy o VAT). Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
+    pkt 18a ustawy o VAT). P_18A dotyczy dostawy na rzecz podatnika, więc dla nabywcy bez
+    identyfikatora (konsumenta, `brak_id`) wynik to zawsze „nie”: `nabywca_podatnik=False`.
+    Próg z art. 108a ust. 1a ustawy o VAT czyta się z rejestru
     reguł na dzień P_6 — `DaneFaktury.czy_mpp_obowiazkowy` i `podsumuj_pozycje` wołają
     WYŁĄCZNIE tę funkcję („nie duplikuj reguły
     MPP"), żeby próg nie miał dwóch niezależnych implementacji. `kurs` przelicza brutto faktury w walucie
     obcej: próg 15 000 zł dotyczy też równowartości w walucie, liczonej jak podstawa opodatkowania."""
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, na_dzien)
     brutto_pln = brutto if kurs is None else przelicz_na_pln(brutto, kurs)
-    return any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
+    return nabywca_podatnik and any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
 
 
 @dataclass(frozen=True)
@@ -234,14 +241,20 @@ class PodgladZaliczki:
 
 
 def podsumuj_pozycje(
-    pozycje: tuple["PozycjaFaktury", ...], na_dzien: date, *, kurs: Decimal | None = None
+    pozycje: tuple["PozycjaFaktury", ...],
+    na_dzien: date,
+    *,
+    nabywca_podatnik: bool,
+    kurs: Decimal | None = None,
 ) -> Sumy:
     """Sumuje pozycje faktury per stawka VAT oraz łącznie, wraz z P_18A
     słownie. Przyjmuje SAME pozycje (bez reszty nagłówka
     faktury), bo w kreatorze GUI wywoływana jest PRZED zarezerwowaniem
     numeru przez `faktury.wystaw` (patrz `faktury/wystaw.py`), więc
     pełny `DaneFaktury` jeszcze nie istnieje. `na_dzien` to P_6: od niego
-    zależy procent stawki z rejestru. `kurs` (VAT) podaje się przy walucie obcej, tylko do progu MPP."""
+    zależy procent stawki z rejestru. `kurs` (VAT) podaje się przy walucie obcej, tylko do progu MPP.
+    `nabywca_podatnik` jest wymagany, nawet gdy wołający czyta tylko netto albo brutto: nie ma
+    wartości domyślnej, żeby żaden wołający nie zgadywał P_18A."""
     if not pozycje:
         raise ValueError("Nie można podsumować pustej listy pozycji faktury.")
 
@@ -268,7 +281,9 @@ def podsumuj_pozycje(
     vat_panstwa = sum((p.vat_panstwa for p in pozycje), Decimal("0.00"))
     brutto = netto + vat + vat_panstwa
 
-    mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs)
+    mpp_obowiazkowy = _czy_mpp_obowiazkowy(
+        pozycje, brutto, na_dzien, nabywca_podatnik=nabywca_podatnik, kurs=kurs
+    )
     mpp_obowiazkowy_opis = (
         "obowiązkowy mechanizm podzielonej płatności (MPP)"
         if mpp_obowiazkowy
@@ -449,7 +464,8 @@ def podsumuj_rozliczenie(
     zamówienia, VAT zaliczki od VAT tej samej stawki. Dzięki temu suma VAT ROZ i zaliczek daje
     VAT zamówienia co do grosza, a każda stawka zamówienia niesie własny podatek. Program nie
     przesuwa kwoty między stawkami: zaliczka większa niż zamówienie w swojej stawce to odmowa."""
-    zamowienie = podsumuj_pozycje(pozycje, na_dzien)
+    # Tylko kwota brutto zamówienia: P_18A tej sumy nie trafia do dokumentu, więc nabywca nie ma tu znaczenia.
+    zamowienie = podsumuj_pozycje(pozycje, na_dzien, nabywca_podatnik=True)
     pozostalo = zamowienie.brutto - sum(
         (z.zaliczka.kwota_zaplaty for z in zaliczki), Decimal("0.00")
     )
@@ -561,6 +577,12 @@ class Podmiot:
                 raise ValueError("Nabywca bez identyfikatora (BrakID) nie ma NIP. Wybierz rodzaj „nip” albo wyczyść pole.")
         elif self.kod_kraju == "PL" and self.rodzaj_id != "nip":
             raise ValueError("Podmiot krajowy (PL) ma NIP, nie zagraniczny identyfikator.")
+
+    @property
+    def czy_podatnik(self) -> bool:
+        """Czy nabywca może być podatnikiem VAT, czyli dostawa jest „na rzecz podatnika” (art. 106e
+        ust. 1 pkt 18a ustawy o VAT). Nabywca bez identyfikatora (`brak_id`) nie ma NIP ani numeru VAT UE."""
+        return self.rodzaj_id != "brak_id"
         if self.kod_kraju != "PL" and self.rodzaj_id == "nip":
             raise ValueError(
                 "Podmiot zagraniczny nie ma NIP: podaj numer VAT UE (nabywca z UE) "
@@ -1095,7 +1117,10 @@ class DaneFaktury:
         if self.zaliczka is not None:
             return podsumuj_zaliczke(self.zaliczka)
         return podsumuj_pozycje(
-            self.pozycje, self.data_sprzedazy, kurs=None if self.kurs is None else self.kurs.kurs
+            self.pozycje,
+            self.data_sprzedazy,
+            nabywca_podatnik=self.nabywca.czy_podatnik,
+            kurs=None if self.kurs is None else self.kurs.kurs,
         )
 
     @property
@@ -1109,7 +1134,9 @@ class DaneFaktury:
         wartość wykonanej usługi, czyli dla ROZ pełne netto zamówienia, a nie
         pozostała część z sum faktury (ta idzie do VAT)."""
         if self.rozliczone_zaliczki:
-            return podsumuj_pozycje(self.pozycje, self.data_sprzedazy).netto
+            return podsumuj_pozycje(
+                self.pozycje, self.data_sprzedazy, nabywca_podatnik=self.nabywca.czy_podatnik
+            ).netto
         return self.netto
 
     @property
