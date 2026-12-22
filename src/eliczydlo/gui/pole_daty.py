@@ -66,7 +66,7 @@ class PoleDatyBezWartosciPoczatkowej(QDateEdit):
         if self.wybrano():
             super().stepBy(steps)
 
-    def stepEnabled(self) -> QAbstractSpinBox.StepEnabled:
+    def stepEnabled(self) -> QAbstractSpinBox.StepEnabledFlag:
         if not self.wybrano():
             return QAbstractSpinBox.StepEnabledFlag.StepNone
         return super().stepEnabled()

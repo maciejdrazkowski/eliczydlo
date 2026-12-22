@@ -187,6 +187,27 @@ def test_domkniecie_rozrachunkow_zapisuje_dekret_wplaty(klient, csrf_sesji, usta
     assert baza_ksiegowa.execute("SELECT count(*) FROM rozliczenie_rozrachunku").fetchone()[0] == przed + 1
 
 
+@pokrywa_mutacje("ksieguj_ruch_zaliczki_z_wyciagu")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_zaliczka_z_wyciagu_odmawia_bez_pozycji_i_zapisu_nie_ma(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Strona zwrotu zaliczki woła tę samą usługę co CLI. Brak pozycji wyciągu to odmowa domeny przed
+    zapisem: komunikat na stronie, zero dekretów. Kształt pól (nie-liczba) to 400 przed tokenem."""
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    start, koniec = date(2027, 1, 1), date(2027, 12, 31)
+    uslugi_ksiegi.otworz_okres_obrotowy(baza_ksiegowa, kontekst=kontekst(), nazwa="2027", data_od=start, data_do=koniec)
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst(), obowiazuje_od=start)
+    dekrety_przed = baza_ksiegowa.execute("SELECT count(*) FROM dekret").fetchone()[0]
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "pozycja_id": "999", "faktura_id": "1"}
+
+    odp = klient.post("/bank/zaliczka-z-wyciagu", data=dane)
+
+    assert odp.status_code == 200
+    assert "pozycji wyciągu #999" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert klient.post("/bank/zaliczka-z-wyciagu", data={**dane, "pozycja_id": "x"}).status_code == 400
+
+
 # --- domknięcie zobowiązania w walucie obcej (art. 15a CIT) ------------------
 
 _IBAN_WLASNY = "PL61109010140000071219812874"
@@ -526,6 +547,8 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
 def test_zatwierdzenie_propozycji_tworzy_wplate_i_decyzje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     from eliczydlo.podatki import wplaty
 
+    # Program nie przelicza kwot, więc zatwierdzenie odmawia przelewu z rachunku nie w PLN. Rachunek PL0 jest w PLN.
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -738,6 +761,7 @@ def test_zatwierdzenie_propozycji_bez_okresu_to_komunikat_odmowy(klient, csrf_se
     """Tytuł bez okresu i bez korekty w formularzu: odmowa z komunikatem,
     wpłaty nie ma, propozycja zostaje na liście — program nie zapisuje
     wpłaty za pusty okres i nie zgaduje."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -770,6 +794,7 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     from eliczydlo.podatki import wplaty
 
     bank_reguly.wstaw_regule(baza_ksiegowa, wzorzec="skladka zdrowotna", rodzaj="zus", etykieta="")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-314.96"),
@@ -811,6 +836,7 @@ def test_cofniecie_zatwierdzenia_na_stronie_usuwa_wplate_i_wraca_pozycje(klient,
     a cofnięcie usuwa wpłatę utworzoną przez zatwierdzenie i zwraca pozycję do propozycji."""
     from eliczydlo.podatki import wplaty
 
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),

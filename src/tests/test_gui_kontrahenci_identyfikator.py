@@ -27,12 +27,12 @@ from eliczydlo.uslugi.kontrahenci import FakturaDoSprawdzenia, PlatnoscDoZaplaty
 def _platnosc(faktura_id: int, numer: str, nip: str) -> PlatnoscDoZaplaty:
     faktura = FakturaDoSprawdzenia(
         faktura_zakupu_id=faktura_id,
+        waluta="PLN",
         numer_faktury=numer,
         sprzedawca_nip=nip,
         sprzedawca_nazwa="Dostawca testowy",
         brutto=Decimal("24600.00"),
         data_wystawienia="2027-03-02",
-        waluta="PLN",
         brutto_pln=Decimal("24600.00"),
         nr_ksef=f"KSEF-{numer}",
     )

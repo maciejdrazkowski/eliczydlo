@@ -206,3 +206,30 @@ def test_sprawdzenie_z_faktura_podaje_komunikat_kosztu_przed_zaplata_spoza_wykaz
     assert kod == 1
     assert "w brzmieniu do 31.12.2026" in wyjscie
     assert "Koszt nie wymaga korekty" in wyjscie
+
+
+def test_zaplata_bez_rachunku_bez_daty_odmawia_i_nic_nie_zapisuje(repo, capsys):
+    """C168#6: dzień zapłaty gotówką wyznacza miesiąc wyłączenia kosztu, więc
+    program nie podstawia dzisiejszej daty. Bez `--data` parser odmawia (kod 2),
+    a wiersz zapłaty nie powstaje. Przed poprawką zapłata zapisywała się z dzisiejszą datą."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+
+    with pytest.raises(SystemExit) as blad:
+        _uruchom(
+            repo,
+            "kontrahenci",
+            "zaplata-bez-rachunku",
+            "--faktura",
+            str(id_faktury),
+            "--kwota",
+            "20000",
+        )
+
+    assert blad.value.code == 2
+    assert "--data" in capsys.readouterr().err
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        liczba = conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0

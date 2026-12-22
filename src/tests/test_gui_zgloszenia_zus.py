@@ -22,11 +22,12 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
+from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
 from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
-from tests.conftest import oznacz_podmiot
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_gui_kartoteka_placowa import _DANE_UMOWY_Z_REZYGNACJA, _monkeypatch_dialog
 from tests.test_gui_kartoteka_placowa import PESEL_PRACOWNIKA
 from tests.test_gui_kartoteka_placowa import _cfg as _cfg_kartoteki
@@ -104,8 +105,8 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     panel = ekran.panel_zgloszenia_zus
     qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
     assert panel._wybor_osoby.itemData(0) == "wlasciciel"
-    assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA tylko w spółce"
-    assert panel._wybor_przyczyny.isHidden() and not panel._pasek_zpa.isVisibleTo(panel)
+    assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA nie jest oferowane na tym ekranie"
+    assert panel._wybor_przyczyny.isHidden()
     _uzupelnij_dane_osoby(sciezka_bazy)
 
     # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
@@ -276,6 +277,48 @@ def test_umowa_dodana_na_zbudowanym_ekranie_trafia_do_listy_osob_panelu(
         dane=_DANE_UMOWY_Z_REZYGNACJA,
     )
     ekran._dodaj_umowe()
+
+    qtbot.waitUntil(lambda: any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel)), timeout=10000)
+    assert [t for t in _osoby_w_panelu(panel) if "Anna Testowa" in t] == [
+        f"Anna Testowa, umowa nr {ekran._umowy[0].id}, kod 011000"
+    ]
+
+
+def test_umowa_dopisana_poza_ekranem_trafia_do_panelu_po_wejsciu_na_ekran(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    """Umowa zapisana do bazy poza tym ekranem (inny klient, kopia z serwera) trafia do listy osób panelu
+    ZUS po wejściu na ekran, które woła `odswiez`. Bez tego lista zostaje z chwili budowy okna.
+    Umowę zapisuje usługa `zapisz_umowe_placowa` na osobnym połączeniu, a ekran nie dostaje żadnego sygnału."""
+    cfg, ekran, sciezka_bazy = _kartoteka_bez_umowy(qtbot, tmp_path, pomost_zadan, zamknij_watek, "jdg")
+    panel = ekran.panel_zgloszenia_zus
+    assert not any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel))
+
+    baza = db.polacz(sciezka_bazy)
+    try:
+        uslugi_place.zapisz_umowe_placowa(
+            cfg,
+            baza,
+            kontekst=kontekst_testowy(),
+            imie="Anna",
+            nazwisko="Testowa",
+            pesel=PESEL_PRACOWNIKA,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst=None,
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=True,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+        )
+    finally:
+        baza.close()
+    assert not any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel)), "ekran czyta dopiero po wejściu"
+
+    ekran.odswiez()
 
     qtbot.waitUntil(lambda: any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel)), timeout=10000)
     assert [t for t in _osoby_w_panelu(panel) if "Anna Testowa" in t] == [

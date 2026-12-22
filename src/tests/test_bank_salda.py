@@ -41,6 +41,7 @@ def _zaladuj_wyciag(
     rachunek: str = "PL61109010140000071219812874",
     numer: str | None = "STMT0001",
     data_zamkniecia: str | None = "2026-09-30",
+    waluta: str | None = None,
 ) -> tuple[int, int]:
     """Zapisuje jeden wyciąg z pozycjami tą samą drogą co import MT940:
     najpierw pozycje, potem `zapisz_wyciagi` z wiązaniem po hashu."""
@@ -65,6 +66,7 @@ def _zaladuj_wyciag(
         data_zamkniecia=data_zamkniecia,
         pozycje=pozycje,
         zrodlo_pliku="test.sta",
+        waluta=waluta,
     )
     return bank_model.zapisz_wyciagi(conn, [wyciag])[0], len(raport.zaimportowane)
 
@@ -246,3 +248,142 @@ def test_rozstrzygniecie_wyciagu_bez_rozjazdu_odmawia(conn):
         )
     assert wyjatek.value.kod == "bank.rozjazd_nieaktualny"
     assert conn.execute("SELECT COUNT(*) FROM bank_rozjazd_decyzja").fetchone()[0] == 0
+
+
+#: Drugi rachunek (ten sam format IBAN); sortuje się przed domyślnym `PL61...`, więc łańcuchy stoją obok siebie.
+RACHUNEK_DRUGI = "PL27114020040000300201355387"
+RACHUNEK_DOMYSLNY = "PL61109010140000071219812874"
+
+
+def test_dwa_rachunki_nie_porownuja_sald_miedzy_soba(conn):
+    """Sortowanie łańcucha idzie po rachunku, więc pierwszy wyciąg drugiego rachunku stoi tuż za ostatnim
+    wyciągiem pierwszego. Bez resetu na zmianie rachunku (`salda.rozjazdy`) otwarcie 5 000,00 zł porównane z
+    zamknięciem 870,00 zł dawałoby fałszywy rozjazd 4 130,00 zł. Rozjazd na właściwym rachunku zostaje."""
+    _zaladuj_wyciag(
+        conn,
+        numer="DRUGI1",
+        rachunek=RACHUNEK_DRUGI,
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("500.00"),
+        saldo_zamkniecia=Decimal("870.00"),
+        kwoty=(Decimal("370.00"),),
+    )
+    _zaladuj_wyciag(
+        conn,
+        numer="DOMYSLNY1",
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("5000.00"),
+        saldo_zamkniecia=Decimal("5050.00"),
+        kwoty=(Decimal("50.00"),),
+    )
+    assert bank_salda.rozjazdy(conn) == ()
+    wyciag_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="DOMYSLNY2",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("5100.00"),  # zgodne byłoby 5050,00
+        saldo_zamkniecia=Decimal("5150.00"),
+        kwoty=(Decimal("60.00"), Decimal("-10.00")),
+    )
+    rozjazdy = bank_salda.rozjazdy(conn)
+    assert [(r.wyciag_id, r.rachunek_wlasny, r.roznica) for r in rozjazdy] == [
+        (wyciag_id, RACHUNEK_DOMYSLNY, Decimal("50.00"))
+    ]
+
+
+def test_decyzja_dla_pary_nie_chowa_rozjazdu_wobec_wyciagu_wstawionego_miedzy(conn):
+    """Decyzja dotyczy pary (wyciąg, poprzednik). Po imporcie B między A i C poprzednikiem C jest B, więc
+    rozjazd C wobec B ma być widoczny, mimo że para (C, A) jest rozstrzygnięta."""
+    a_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT1",
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("500.00"),
+        saldo_zamkniecia=Decimal("870.00"),
+        kwoty=(Decimal("370.00"),),
+    )
+    c_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("920.00"),
+        saldo_zamkniecia=Decimal("950.00"),
+        kwoty=(Decimal("30.00"),),
+    )
+    assert [(r.wyciag_id, r.poprzedni_wyciag_id) for r in bank_salda.rozjazdy(conn)] == [(c_id, a_id)]
+    conn.execute(
+        "INSERT INTO bank_rozjazd_decyzja (wyciag_id, poprzedni_wyciag_id, uzasadnienie) VALUES (?, ?, ?)",
+        (c_id, a_id, "bank poprawi wyciąg w kolejnym dniu"),
+    )
+    assert bank_salda.rozjazdy(conn) == ()
+    b_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT2",
+        data_zamkniecia="2026-09-15",
+        saldo_otwarcia=Decimal("870.00"),
+        saldo_zamkniecia=Decimal("900.00"),
+        kwoty=(Decimal("10.00"), Decimal("20.00")),
+    )
+    rozjazdy = bank_salda.rozjazdy(conn)
+    assert [(r.wyciag_id, r.poprzedni_wyciag_id, r.roznica) for r in rozjazdy] == [(c_id, b_id, Decimal("20.00"))]
+
+
+def test_poprzednik_bez_salda_zamkniecia_to_pozycja_nie_do_sprawdzenia_a_nie_zgodnosc(conn):
+    """Plik B ucięty przed :62F: nie ma salda zamknięcia. Zgodności C wobec B nie da się sprawdzić, więc pusta lista
+    znaczyłaby „zgodne”. Pozycja bez kwoty pokazuje, który wyciąg pobrać w pełnej wersji."""
+    _zaladuj_wyciag(
+        conn,
+        numer="STMT1",
+        data_zamkniecia="2026-08-31",
+        saldo_otwarcia=Decimal("500.00"),
+        saldo_zamkniecia=Decimal("870.00"),
+        kwoty=(Decimal("370.00"),),
+    )
+    b_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT2",
+        data_zamkniecia="2026-09-15",
+        saldo_otwarcia=Decimal("870.00"),
+        saldo_zamkniecia=None,
+        kwoty=(Decimal("10.00"), Decimal("20.00")),
+    )
+    c_id, _ = _zaladuj_wyciag(
+        conn,
+        numer="STMT3",
+        data_zamkniecia="2026-09-30",
+        saldo_otwarcia=Decimal("920.00"),
+        saldo_zamkniecia=Decimal("950.00"),
+        kwoty=(Decimal("30.00"),),
+    )
+    rozjazdy = bank_salda.rozjazdy(conn)
+    assert len(rozjazdy) == 1
+    assert (rozjazdy[0].wyciag_id, rozjazdy[0].poprzedni_wyciag_id) == (c_id, b_id)
+    assert rozjazdy[0].roznica is None
+    assert rozjazdy[0].saldo_zamkniecia is None
+    assert "pełny plik" in rozjazdy[0].opis
+
+
+@pytest.mark.parametrize(
+    "waluta, tekst, zl_w_opisie",
+    [("EUR", "200,00 EUR", False), ("PLN", "200,00 zł", True), (None, "200,00 w nieznanej walucie", False)],
+)
+def test_rozjazd_pokazuje_walute_wyciagu_a_nie_zlote(conn, waluta, tekst, zl_w_opisie):
+    """Wyciągi z przerwą w łańcuchu: zamknięcie 1 000,00, następne otwarcie 1 200,00. Rozjazd 200,00 jednostek
+    waluty wyciągu. W euro to 200,00 EUR, a nie 200,00 zł; wyciąg bez zapisanej waluty to „w nieznanej walucie”."""
+    _zaladuj_wyciag(conn, saldo_otwarcia=Decimal("900.00"), saldo_zamkniecia=Decimal("1000.00"), waluta=waluta)
+    _zaladuj_wyciag(
+        conn,
+        saldo_otwarcia=Decimal("1200.00"),
+        saldo_zamkniecia=Decimal("1500.00"),
+        numer="STMT0002",
+        data_zamkniecia="2026-10-31",
+        waluta=waluta,
+    )
+
+    rozjazdy = uslugi_bank.rozjazdy_sald(conn)
+
+    assert len(rozjazdy) == 1
+    assert rozjazdy[0].roznica == Decimal("200.00")
+    assert rozjazdy[0].roznica_tekst == tekst
+    assert tekst in rozjazdy[0].opis
+    assert ("zł" in rozjazdy[0].opis) is zl_w_opisie

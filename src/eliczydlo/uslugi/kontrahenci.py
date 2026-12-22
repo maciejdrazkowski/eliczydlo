@@ -102,7 +102,7 @@ class FakturaDoSprawdzenia:
     #: Brutto w walucie faktury (`waluta`).
     brutto: Decimal
     data_wystawienia: str
-    #: Kod ISO waluty faktury; `PLN` dla faktury w złotych.
+    #: Kod ISO waluty faktury (`PLN` dla faktury w złotych): kwoty w tekstach idą w tej walucie.
     waluta: str
     #: Brutto w złotych wg kursu NBP zapisanego na fakturze (dla PLN równe `brutto`). `None`, gdy faktura w
     #: walucie obcej nie ma kursu: program nie wie wtedy, czy transakcja przekracza 15 000 zł, i nie podaje kwoty.
@@ -244,9 +244,24 @@ def faktury_wymagajace_sprawdzenia(
         prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date.today())
     bez_sprawdzenia = _faktury_zakupu(
         conn,
-        "WHERE NOT EXISTS ("
-        "SELECT 1 FROM weryfikacja_rachunku AS w "
-        "WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1)",
+        """
+        WHERE f.sprzedawca_nip IS NOT NULL
+          -- Lista dotyczy polskiego rachunku w wykazie MF: zagraniczny dostawca bez NIP nie ma czego
+          -- sprawdzić, a naprawa z `--nip None` nie dałaby się wykonać.
+          AND length(f.sprzedawca_nip) = 10
+          AND f.sprzedawca_nip NOT GLOB '*[^0-9]*'
+          AND NOT EXISTS (
+                SELECT 1 FROM weryfikacja_rachunku AS w
+                 WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
+          )
+          -- Faktura VAT RR idzie do rolnika ryczałtowego, który nie jest podatnikiem VAT czynnym.
+          -- Art. 117ba § 1 ordynacji podatkowej odpowiada tylko za dostawcę VAT czynnego, więc
+          -- sprawdzenie rachunku białej listy jej nie dotyczy (jej tytuł przelewu jest w vat_rr).
+          AND NOT EXISTS (
+                SELECT 1 FROM faktura_rr AS r
+                 WHERE r.faktura_zakupu_wystawienia_id = f.id
+          )
+        """,
         (),
     )
     return [f for f in bez_sprawdzenia if f.brutto_pln is None or f.brutto_pln > prog]
@@ -694,6 +709,7 @@ class OstrzezenieZaplaty:
     sprzedawca_nip: str
     sprzedawca_nazwa: str
     brutto: Decimal
+    waluta: str
     rachunek: str
     #: Tylko dla `inny_rachunek`: rachunek poprzedniej płatności.
     rachunek_poprzedni: str | None = None
@@ -822,7 +838,7 @@ def ostrzezenia_przed_zaplata_zakupow(
         # Ten sam predykat „nieopłacona" co `prognoza_gotowki._zakupy_prognozy`:
         # bez pozycji wyciągu i bez pominięcia.
         nieoplacone = conn.execute(
-            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto "
+            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto, f.waluta "
             "FROM faktura_zakupu AS f "
             "WHERE f.data_wystawienia >= ? "
             "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja AS w "
@@ -850,6 +866,7 @@ def ostrzezenia_przed_zaplata_zakupow(
                         sprzedawca_nip=f["sprzedawca_nip"],
                         sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
                         brutto=Decimal(str(f["brutto"])),
+                        waluta=f["waluta"],
                         rachunek=rachunek,
                     )
                 )
@@ -867,6 +884,7 @@ def ostrzezenia_przed_zaplata_zakupow(
                         sprzedawca_nip=nip,
                         sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
                         brutto=Decimal(str(f["brutto"])),
+                        waluta=f["waluta"],
                         rachunek=rachunek,
                         rachunek_poprzedni=", ".join(sorted(znane)),
                     )
@@ -1200,6 +1218,8 @@ def komunikat_kosztu_faktury(
     finally:
         conn.row_factory = poprzednie
 
+    # Próg 15 000 zł jest w złotych, więc brutto idzie po tym samym kursie co `koszt_pln` (udział kosztu w
+    # brutto). Bez kursu `None`: komunikat to brak, nie zgadnięta odpowiedź.
     return komunikat_kosztu(
         brutto=_brutto_pln(Decimal(str(faktura["brutto"])), faktura["waluta"], faktura["kurs_nbp"]),
         koszt=koszt_pln,

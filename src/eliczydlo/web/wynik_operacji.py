@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.web.formaty import tekst
-from eliczydlo.web.operacje import StanOperacji
+from eliczydlo.web.operacje import StanOperacji, nowy_token
 from eliczydlo.web.strony import SZABLONY
 
 _MIESIAC = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
@@ -73,11 +73,14 @@ def odpowiedz_operacji(
     *,
     klucz_tekstu: str = "wynik",
     odswiez_sam: bool = False,
+    odnow_token: str = "",
 ) -> Response:
     """Fragment `_wynik.html` z wyniku `operacje.jednorazowo`: odmowa
     operacji (`blad`) to 400, operacja z formularza jeszcze trwająca 409.
     `odswiez_sam` po udanym zapisie przeładowuje stronę (`HX-Refresh`), więc formularz dostaje
-    nowy token i kolejna rata to nowy zapis, a nie powtórka tego."""
+    nowy token i kolejna rata to nowy zapis, a nie powtórka tego. `odnow_token` (id ukrytego pola
+    `token_operacji` w formularzu) dostaje po każdej odpowiedzi, poza trwającą operacją, nowy token przez
+    `hx-swap-oob`: kolejny zapis z innymi danymi jest wtedy nowym zapisem, a nie powtórką."""
     blad = "blad" in wynik
     if stan == "w_toku":
         status = 409
@@ -91,6 +94,7 @@ def odpowiedz_operacji(
             "tekst": tekst(wynik["blad"] if blad else wynik.get(klucz_tekstu, "")),
             "blad": blad,
             "powtorka": stan == "powtorka",
+            "odnow": {"id": odnow_token, "token": nowy_token()} if odnow_token and stan != "w_toku" else None,
         },
         status_code=status,
     )
