@@ -1606,3 +1606,79 @@ def test_zaliczka_cit_kwartalna_szacuje_grudzien_z_konca_kwartalu(tmp_path):
         if w.nazwa == "Zaliczka CIT"
     ]
     assert zaliczki_cit == [("2026-12", "90", Decimal("1800.00"), True, "2026-09")]
+
+
+def _sprzedaz_zadekretowana(cfg, conn, *, numer: str, data: str, netto: str, vat: str, brutto: str, termin: date):
+    """Faktura sprzedaży spółki zadekretowana na termin, tak jak w `test_szacunek_cit_bierze_naleznosc_za_miesiac_nie_reszte_po_wplacie`."""
+    faktura_id = _faktura_sprzedazy_spolki(conn, numer=numer, data=data, netto=netto, vat=vat, brutto=brutto)
+    ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg, conn, faktura_id, kontekst=kontekst_testowy(f"dekretacja {numer}"), termin=termin
+    )
+
+
+def test_szacunek_kwartalnej_zaliczki_cit_liczy_caly_kwartal_z_rozlozonej_sprzedazy(tmp_path, monkeypatch):
+    """W49 uwaga 7: szacunek kwartalnej zaliczki CIT to należność za KWARTAŁ, nie za jego ostatni miesiąc.
+    Spółka na kwartalnych zaliczkach: sprzedaż lipca 10 000,00 zł, sierpnia 5 000,00 zł i września 5 000,00 zł netto
+    (VAT 23 %). Zamknięte są lipiec, sierpień i wrzesień, otwarty grudzień. Ręcznie: podatek narastająco do 30.09 =
+    20 000,00 zł × 9 % = 1 800,00 zł, do 30.06 zero, więc zaliczka za III kwartał i szacunek grudnia (źródło wrzesień)
+    to 1 800,00 zł. Przed poprawką szacunek brał różnicę do 31.08: 1 800,00 - 1 350,00 = 450,00 zł."""
+    cfg, conn = _zaloz_spolke(tmp_path, czestotliwosc_zaliczek="kwartalna")
+    oznacz_profil_vat(conn)
+    try:
+        for numer, data, netto, vat, brutto, termin in (
+            ("FV/2026/7", "2026-07-10", "10000.00", "2300.00", "12300.00", date(2026, 8, 10)),
+            ("FV/2026/8", "2026-08-10", "5000.00", "1150.00", "6150.00", date(2026, 9, 10)),
+            ("FV/2026/9", "2026-09-10", "5000.00", "1150.00", "6150.00", date(2026, 10, 10)),
+        ):
+            _sprzedaz_zadekretowana(
+                cfg, conn, numer=numer, data=data, netto=netto, vat=vat, brutto=brutto, termin=termin
+            )
+        monkeypatch.setattr(
+            uslugi_prognoza,
+            "_zamknietosc_okresu",
+            lambda cfg_, conn_, okres: okres in {"2026-07", "2026-08", "2026-09"},
+        )
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    finally:
+        conn.close()
+
+    zaliczki_cit = [
+        (w.okres, w.okno, w.kwota, w.szacunek, w.okres_zrodla)
+        for w in dane.wplaty
+        if w.nazwa == "Zaliczka CIT" and w.okres == "2026-12"
+    ]
+    assert zaliczki_cit == [("2026-12", "90", Decimal("1800.00"), True, "2026-09")]
+
+
+def test_szacunek_kwartalnej_zaliczki_cit_gdy_cala_sprzedaz_w_lipcu(tmp_path, monkeypatch):
+    """W49 uwaga 7: to samo, gdy cała sprzedaż 20 000,00 zł netto (VAT 4 600,00 zł) jest w lipcu. Ręcznie: podatek
+    narastająco do 30.09 = 1 800,00 zł, do 30.06 zero, więc szacunek grudnia (źródło wrzesień) to 1 800,00 zł. Przed
+    poprawką różnica do 31.08 wynosiła 1 800,00 - 1 800,00 = 0,00 zł, bo podatek narastający nie rósł w sierpniu ani we wrześniu."""
+    cfg, conn = _zaloz_spolke(tmp_path, czestotliwosc_zaliczek="kwartalna")
+    oznacz_profil_vat(conn)
+    try:
+        _sprzedaz_zadekretowana(
+            cfg,
+            conn,
+            numer="FV/2026/7",
+            data="2026-07-10",
+            netto="20000.00",
+            vat="4600.00",
+            brutto="24600.00",
+            termin=date(2026, 8, 10),
+        )
+        monkeypatch.setattr(
+            uslugi_prognoza,
+            "_zamknietosc_okresu",
+            lambda cfg_, conn_, okres: okres in {"2026-07", "2026-08", "2026-09"},
+        )
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+    finally:
+        conn.close()
+
+    zaliczki_cit = [
+        (w.okres, w.okno, w.kwota, w.szacunek, w.okres_zrodla)
+        for w in dane.wplaty
+        if w.nazwa == "Zaliczka CIT" and w.okres == "2026-12"
+    ]
+    assert zaliczki_cit == [("2026-12", "90", Decimal("1800.00"), True, "2026-09")]

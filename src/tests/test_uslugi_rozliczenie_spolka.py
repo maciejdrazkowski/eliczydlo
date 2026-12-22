@@ -1402,3 +1402,35 @@ def test_zaliczka_cit_kwartalna_niesie_flage_i_kwote_z_ksiag(spolka_kwartalna_ci
     assert cit.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT
     assert cit.kwartalna is True
     assert cit.kwota == Decimal("1800.00")
+
+
+def test_zaliczka_cit_kwartalna_naleznosc_za_kwartal_a_nie_za_wrzesien(spolka_kwartalna_cit) -> None:
+    """W49 uwaga 7: należność kwartalnej zaliczki CIT za III kwartał to podatek narastająco do 30.09 minus podatek
+    do 30.06, czyli za cały kwartał, nie za wrzesień. Sprzedaż lipca 10 000,00 zł, sierpnia 5 000,00 zł i września
+    5 000,00 zł netto, każda zadekretowana na gotówkę. Ręcznie: dochód narastająco do 30.09 = 20 000,00 zł, podatek 9 % =
+    1 800,00 zł; do 30.06 zero. Przed poprawką `kwota_za_miesiac` brał różnicę do 31.08: 1 800,00 - 1 350,00 = 450,00 zł.
+    Kwota do zapłaty za wrzesień (1 800,00 zł) nie zmienia się przez tę poprawkę."""
+    conn = spolka_kwartalna_cit.conn
+    for data, netto, brutto, opis in (
+        (date(2026, 7, 10), "10000.00", "12300.00", "FV/2026/7 za gotówkę"),
+        (date(2026, 8, 10), "5000.00", "6150.00", "FV/2026/8 za gotówkę"),
+        (date(2026, 9, 10), "5000.00", "6150.00", "FV/2026/9 za gotówkę"),
+    ):
+        uslugi_ksiegi.zaksieguj_dekret(
+            conn,
+            kontekst=kontekst_testowy(f"sprzedaż do ksiąg: {opis}"),
+            data_operacji=data,
+            data_zaksiegowania=data,
+            opis=opis,
+            pozycje=[
+                PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal(brutto)),
+                PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal(netto)),
+                PozycjaDekretu(konto_numer="221", strona="Ma", kwota=Decimal(brutto) - Decimal(netto)),
+            ],
+        )
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna_cit.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+    cit = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT)
+    assert cit.kwota == Decimal("1800.00")
+    assert cit.kwota_za_miesiac == Decimal("1800.00")

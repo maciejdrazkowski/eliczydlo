@@ -1700,8 +1700,8 @@ class Zaliczka:
     #: Tylko informacja dla człowieka: taki miesiąc nie zmienia dochodu, dopóki nie zostanie
     #: zaksięgowany.
     miesiace_do_zaksiegowania: tuple[str, ...] = ()
-    #: Podatek narastająco do końca miesiąca poprzedzającego `miesiac` w tym okresie, `0` w pierwszym
-    #: miesiącu okresu. Potrzebny tylko do `naleznosc_za_miesiac`.
+    #: Podatek narastająco do końca POPRZEDNIEJ zaliczki okresu, `0` przy pierwszej zaliczce okresu. Przy zaliczkach
+    #: kwartalnych to koniec poprzedniego kwartału, nie miesiąc wcześniej. Potrzebny tylko do `naleznosc_za_miesiac`.
     podatek_narastajaco_poprzedni: Decimal = Decimal("0")
 
     @property
@@ -1710,8 +1710,9 @@ class Zaliczka:
 
     @property
     def naleznosc_za_miesiac(self) -> Decimal:
-        """Zaliczka należna za sam `miesiac`, bez odjęcia wpłat: podatek narastająco za ten miesiąc minus
-        podatek narastająco do miesiąca poprzedniego, nie mniej niż zero. `do_zaplaty` odejmuje wpłaty, więc
+        """Zaliczka należna za okres tej zaliczki, bez odjęcia wpłat: podatek narastająco do `miesiac` minus
+        podatek narastająco do poprzedniej zaliczki okresu, nie mniej niż zero. Przy zaliczkach miesięcznych to
+        jeden miesiąc, przy kwartalnych cały kwartał (zaliczka za trzy miesiące). `do_zaplaty` odejmuje wpłaty, więc
         po zapłaceniu zaliczki wynosi zero; szacunek miesiąca otwartego potrzebuje kwoty należnej, nie reszty."""
         if self.zwolniona_z_zaliczek:
             return Decimal("0")
@@ -1781,16 +1782,25 @@ def _wymagaj_okresu_wplat_na_granicy(
         )
 
 
-def _podatek_narastajaco_przed_miesiacem(
-    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str, stawka: Decimal
+def _miesiac_poprzedniej_zaliczki(
+    okres: OkresObrotowy, miesiac: str, czestotliwosc: CzestotliwoscZaliczek
+) -> str | None:
+    """Ostatni miesiąc kalendarza zaliczek okresu przed `miesiac` albo `None`, gdy `miesiac` jest pierwszą zaliczką.
+    Przy zaliczkach kwartalnych poprzednia zaliczka to koniec poprzedniego kwartału, a nie miesiąc wcześniej: kwartał
+    płaci się jedną zaliczką za trzy miesiące, więc podatek narastająco do miesiąca środkowego nie jest granicą."""
+    poprzednie = [m for m in miesiace_zaliczek(okres, czestotliwosc) if m < miesiac]
+    return poprzednie[-1] if poprzednie else None
+
+
+def _podatek_narastajaco_do_miesiaca(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, miesiac: str | None, stawka: Decimal
 ) -> Decimal:
-    """Podatek narastająco do końca miesiąca poprzedzającego `miesiac` w tym samym okresie. W pierwszym
-    miesiącu okresu zero: narastanie zaczyna się od początku okresu, więc nie ma czego odejmować."""
-    if _rrrr_mm(okres.data_od) == miesiac:
+    """Podatek narastająco do końca `miesiac` w tym samym okresie. `None` (pierwsza zaliczka okresu) to zero:
+    narastanie zaczyna się od początku okresu, więc nie ma czego odejmować."""
+    if miesiac is None:
         return Decimal("0")
     rok, mies = int(miesiac[:4]), int(miesiac[5:7])
-    poprzedni = _ostatni_dzien_miesiaca(rok - 1, 12) if mies == 1 else _ostatni_dzien_miesiaca(rok, mies - 1)
-    dochod = dochod_podatkowy(conn, okres=okres, na_dzien=poprzedni)
+    dochod = dochod_podatkowy(conn, okres=okres, na_dzien=_ostatni_dzien_miesiaca(rok, mies))
     dochod.sprawdz()
     return podatek(podstawa_opodatkowania(dochod.dochod), stawka=stawka)
 
@@ -1832,6 +1842,9 @@ def zaliczka(
     )
     dochod = dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
     dochod.sprawdz()
+    # Kalendarz zaliczek bierze kartotekę obowiązującą na koniec okresu, tak jak `uslugi.cit.miesiace_zaliczek`.
+    czestotliwosc = profil(conn, okres.data_do).czestotliwosc_zaliczek
+    poprzedni_miesiac = _miesiac_poprzedniej_zaliczki(okres, miesiac, czestotliwosc)
 
     return Zaliczka(
         miesiac=miesiac,
@@ -1841,8 +1854,8 @@ def zaliczka(
         podatek_narastajaco=podatek(
             podstawa_opodatkowania(dochod.dochod), stawka=stawka
         ),
-        podatek_narastajaco_poprzedni=_podatek_narastajaco_przed_miesiacem(
-            conn, okres=okres, miesiac=miesiac, stawka=stawka
+        podatek_narastajaco_poprzedni=_podatek_narastajaco_do_miesiaca(
+            conn, okres=okres, miesiac=poprzedni_miesiac, stawka=stawka
         ),
         zaplacono=wplaty.suma_zaplacona_za_okresy_do(
             conn,
