@@ -3183,6 +3183,24 @@ def test_reczny_dekret_korekty_odmawia_zamiast_sprzedazy_na_pelne_kwoty(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
+def test_faktura_oss_zadekretowana_recznie_niesie_vat_panstwa_na_225(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura OSS: netto 100,00, VAT 0,00, brutto 123,00. Brutto = netto + vat + VAT państwa, więc VAT państwa
+    konsumenta to 23,00 (konto 225). Ręczne „Zadekretuj” ma go przekazać do dekretu: Wn 200 123,00, Ma 700 100,00,
+    Ma 225 23,00. Bez poprawki dekret nie zgadza się z brutto i odmawia, więc test jest czerwony."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn, netto="100.00", vat="0.00", brutto="123.00")
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy("OSS"), faktura_id=faktura_id, termin=_TERMIN
+    )
+    assert _sumy_dekretu(conn, wynik.dekret_id) == {
+        (_KONTO_ODBIORCY, "Wn"): 12300,
+        ("700", "Ma"): 10000,
+        ("225", "Ma"): 2300,
+    }
+
+
 def test_faktura_koncowa_bez_wskazania_zaliczki_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

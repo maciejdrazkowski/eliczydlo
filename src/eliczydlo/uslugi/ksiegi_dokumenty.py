@@ -442,6 +442,9 @@ def zadekretuj_fakture_sprzedazy(
                         netto=_dec(faktura["netto"]),
                         vat=_dec(faktura["vat"]),
                         brutto=_dec(faktura["brutto"]),
+                        # Faktura OSS/IOSS niesie VAT państwa poza netto i VAT z faktury (brutto = netto + vat + vat_panstwa).
+                        # Zwykła faktura ma tę różnicę zerową, więc jej dekret się nie zmienia.
+                        vat_panstwa=_dec(faktura["brutto"]) - _dec(faktura["netto"]) - _dec(faktura["vat"]),
                     ),
                     data_operacji=data_sprzedazy,
                     data_zaksiegowania=max(data_sprzedazy, data_wystawienia),
