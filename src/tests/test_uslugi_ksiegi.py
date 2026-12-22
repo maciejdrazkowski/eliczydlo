@@ -338,13 +338,14 @@ def test_cli_okres_dluzszy_niz_rok_jest_dopuszczalny(repo: Path, capsys):
             repo, "ksiegi", "okres", "otworz",
             "--nazwa", "pierwszy",
             "--od", "2026-07-14", "--do", "2027-12-31",
+            "--podstawa-dluzszego-okresu", "pierwszy okres spółki od 14.07.2026",
         )
         == 0
     )
     _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2026-07-14")
     wyjscie = capsys.readouterr().out
     assert "536 dni" in wyjscie
-    assert "dopuszczalny" in wyjscie
+    assert "Podstawa zapisana w dzienniku: pierwszy okres spółki od 14.07.2026" in wyjscie
 
 
 # ---------------------------------------------------------------------
