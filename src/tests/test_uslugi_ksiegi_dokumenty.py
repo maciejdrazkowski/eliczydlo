@@ -912,16 +912,23 @@ def _zapisz_kurs_faktury(
 
 
 def _klient_nbp(*, tabela: str, dzien: str, kurs: str) -> httpx.Client:
-    """Atrapa api.nbp.pl: tabela A istnieje tylko dla `dzien`, dla pozostałych dni 404."""
+    """Atrapa api.nbp.pl. Tabela A jest w każdym dniu roboczym: dla `dzien` podaje `kurs`, dla innych dni
+    roboczych inny kurs (9,9999), a w weekend 404 jak NBP. Zapytanie o złą datę daje więc inną kwotę,
+    a nie ciche trafienie w kurs z właściwego dnia."""
 
     def odpowiedz(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith(f"/{dzien}/"):
-            tresc = (
-                f'[{{"table": "A", "no": "{tabela}", "effectiveDate": "{dzien}", '
-                f'"rates": [{{"code": "EUR", "mid": {kurs}}}]}}]'
-            )
-            return httpx.Response(200, content=tresc, headers={"content-type": "application/json"})
-        return httpx.Response(404)
+        dzien_zapytania = date.fromisoformat(request.url.path.rstrip("/").rsplit("/", 1)[-1])
+        if dzien_zapytania.weekday() >= 5:
+            return httpx.Response(404)
+        if dzien_zapytania.isoformat() == dzien:
+            tabela_dnia, kurs_dnia = tabela, kurs
+        else:
+            tabela_dnia, kurs_dnia = "999/A/NBP/9999", "9.9999"
+        tresc = (
+            f'[{{"table": "A", "no": "{tabela_dnia}", "effectiveDate": "{dzien_zapytania.isoformat()}", '
+            f'"rates": [{{"code": "EUR", "mid": {kurs_dnia}}}]}}]'
+        )
+        return httpx.Response(200, content=tresc, headers={"content-type": "application/json"})
 
     return httpx.Client(transport=httpx.MockTransport(odpowiedz))
 
