@@ -2082,3 +2082,44 @@ def test_dwie_ulgi_preferencyjne_na_jednym_okresie_licza_od_pierwszej(tmp_path: 
     conn.close()
     assert grudzien.podstawa == Decimal("1441.80")
     assert styczen.value.kod == "podatki.preferencja_24_miesiace"
+
+
+def test_roczna_podstawa_ponad_limit_przycina_emerytalne_i_rentowe(tmp_path: Path):
+    """C064#10: podstawa 30 000 zł przez cały 2026 rok (05 10). Kwota ograniczenia rocznej podstawy 2026 to
+    282 600 zł (30 x 9 420 zł, rejestr reguł). Wrzesień: 9 x 30 000 = 270 000 zł, wszystko w limicie: E 5 856,00,
+    R 2 400,00. Październik: zostało 282 600 - 270 000 = 12 600 zł, więc E 12 600 x 19,52% = 2 459,52 i
+    R 12 600 x 8% = 1 008,00. Listopad i grudzień: limit wyczerpany, E i R zero. Wypadkowa idzie od pełnej
+    podstawy w każdym miesiącu (art. 19 ust. 1 i 3 u.s.u.s. obejmują tylko emerytalne i rentowe), więc jest taka sama w listopadzie i we wrześniu."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), podstawa="30000.00")
+
+    wrzesien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
+    pazdziernik = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    grudzien = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert (wrzesien.emerytalne, wrzesien.rentowe) == (Decimal("5856.00"), Decimal("2400.00"))
+    assert (pazdziernik.emerytalne, pazdziernik.rentowe) == (Decimal("2459.52"), Decimal("1008.00"))
+    assert (listopad.emerytalne, listopad.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+    assert (grudzien.emerytalne, grudzien.rentowe) == (Decimal("0.00"), Decimal("0.00"))
+    assert listopad.wypadkowe == wrzesien.wypadkowe > Decimal("0.00")
+
+
+def test_etat_z_kartoteki_wlicza_sie_do_rocznej_podstawy(tmp_path: Path):
+    """C064#10: w rocznej podstawie liczy się też etat z kartoteki podstaw z etatu (art. 19 ust. 1 u.s.u.s.,
+    osoba, nie płatnik). Jan-wrzesień po 30 000 zł = 270 000 zł. Październik to zbieg z etatem 12 600 zł: z
+    działalności zdrowotna, a etat wchodzi do sumy. Listopad 30 000 zł ma wtedy 282 600 - 282 600 = 0 zł
+    do limitu, więc emerytalne i rentowe zero. Bez etatu w sumie zostałoby 12 600 zł: E 2 459,52."""
+    conn, uid = _baza(tmp_path)
+    _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), do=date(2026, 9, 30), podstawa="30000.00")
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 10, 1), do=date(2026, 10, 31),
+        zakres=("zdrowotne",), podstawa_er_z_etatu="12600.00",
+    )
+    _okres(conn, uid, "05 10 00", od=date(2026, 11, 1), podstawa="30000.00")
+
+    zbieg = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-10")
+    listopad = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-11")
+    conn.close()
+    assert zbieg.emerytalne == Decimal("0.00")
+    assert (listopad.emerytalne, listopad.rentowe) == (Decimal("0.00"), Decimal("0.00"))
