@@ -257,7 +257,6 @@ def test_wycena_bez_okresu_odmawia_bez_zadania(klient, konto, zegar, ustawienia,
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-@pokrywa_mutacje("wyceny_zobowiazan")
 def test_lista_wycen_okresu_jest_na_stronie_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     """Wybór okresu na stronie pokazuje listę wycen (pustą, bo nic nie wyceniono) i nic nie zapisuje."""
     zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)

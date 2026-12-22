@@ -219,7 +219,7 @@ def test_kurs_ebc_odmowa_zwalnia_token_i_poprawiony_zapis_sie_wykonuje(
     klient, konto, zegar, ustawienia, baza_ksiegowa
 ):
     """Po odmowie (brak źródła) poprawiony formularz z tym samym tokenem zapisuje kurs, a nie zwraca starą
-    odmowę. Odpowiedź odnawia token w polu `tok-wynik-oss-kurs`."""
+    odmowę."""
     csrf = zaloguj(klient, zegar)
     odp = klient.post(
         "/oss/kurs-ebc",
@@ -237,7 +237,6 @@ def test_kurs_ebc_odmowa_zwalnia_token_i_poprawiony_zapis_sie_wykonuje(
         },
     )
     assert "Kurs EBC z 2027-03-31 zapisany." in odp.text
-    assert 'id="tok-wynik-oss-kurs"' in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM oss_kurs_ebc").fetchone()[0] == 1
 
 

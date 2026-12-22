@@ -118,8 +118,8 @@
         <input type="date" id="data_wystawienia" name="data_wystawienia" value="{{ p.data_wystawienia }}" required>
       </div>
       <div class="pole">
-        <label for="data_sprzedazy">Data sprzedaży</label>
-        <input type="date" id="data_sprzedazy" name="data_sprzedazy" value="{{ p.data_sprzedazy }}" required>
+        <label for="data_sprzedazy">Data sprzedaży (pusta = data wystawienia; usługa okresowa wymaga wpisania)</label>
+        <input type="date" id="data_sprzedazy" name="data_sprzedazy" value="{{ p.data_sprzedazy }}">
       </div>
       <div class="pole">
         <label for="waluta">Waluta faktury (kod ISO; PLN dla faktury krajowej)</label>

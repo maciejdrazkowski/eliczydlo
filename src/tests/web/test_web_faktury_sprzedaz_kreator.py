@@ -1082,3 +1082,16 @@ def test_podsumowanie_waluty_pokazuje_rownowartosc_w_zlotych_po_kursie_vat(klien
     assert odp.status_code == 200, odp.text
     assert 'id="rownowartosc-zl"' in odp.text
     assert "netto 4\u202f250,00 zł, VAT 0,00 zł, brutto 4\u202f250,00 zł" in odp.text
+
+
+@DWA_TORY
+def test_usluga_okresowa_bez_daty_sprzedazy_odmawia_na_podsumowaniu(klient, csrf_sesji, forma_prawna):
+    """Usługa okresowa bez jawnej daty sprzedaży: strona odmawia przed wysyłką tak jak CLI. Przychód idzie na
+    koniec okresu, więc dzisiejsza data nie może wejść za właściciela."""
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz(csrf_sesji, usluga_okresowa="tak", data_sprzedazy=""),
+    )
+
+    assert odp.status_code == 400, odp.text
+    assert "wymaga jawnej daty sprzedaży" in odp.text

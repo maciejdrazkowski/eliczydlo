@@ -176,7 +176,6 @@ def rejestracja(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-rejestracja",
     )
 
 
@@ -213,7 +212,6 @@ def korekta(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-korekta",
     )
 
 
@@ -232,7 +230,6 @@ def przelicz_wiersze(request: Request, token_operacji: str = Form("")) -> Respon
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-przelicz",
     )
 
 
@@ -264,7 +261,6 @@ def kurs_ebc(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-kurs",
     )
 
 
@@ -302,7 +298,6 @@ def zloz(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-zloz",
     )
 
 
@@ -340,7 +335,6 @@ def ioss_zgloszenie(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-ioss-zgloszenie",
     )
 
 
@@ -377,7 +371,6 @@ def ioss_brak_sprzedazy_cofnij(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-ioss-brak-sprzedazy-cofnij",
     )
 
 
@@ -414,7 +407,6 @@ def ioss_zloz(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-ioss-zloz",
     )
 
 
@@ -456,7 +448,6 @@ def ioss_zestawienie_dodaj(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-ioss-zestawienie-dodaj",
     )
 
 
@@ -486,7 +477,6 @@ def ioss_zestawienie_usun(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-ioss-zestawienie-usun",
     )
 
 
@@ -523,5 +513,4 @@ def ioss_brak_sprzedazy(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odmowa_zwalnia_token=True,
-        odnow_token="tok-wynik-oss-ioss-brak-sprzedazy",
     )

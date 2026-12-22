@@ -144,6 +144,32 @@ def test_przygotuj_buduje_dane_z_napisow() -> None:
     assert dane.nabywca.nip == "1111111111"
     assert dane.pozycje == pozycje
 
+def test_usluga_okresowa_bez_jawnej_daty_sprzedazy_odmawia_przed_numerem() -> None:
+    """Przychód w KPiR usługi okresowej powstaje na koniec okresu: pusta data to odmowa, a nie dzisiejsza data."""
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    for pusta in (None, "", "  "):
+        with pytest.raises(BladFormularzaFakturyError, match="wymaga jawnej daty sprzedaży"):
+            przygotuj_dane_faktury(
+                _pola(data_sprzedazy=pusta, usluga_okresowa=True), pozycje, rok_rozpoczecia_dzialalnosci=2027
+            )
+
+def test_zwykla_faktura_bez_daty_sprzedazy_ma_date_wystawienia() -> None:
+    """Zwykła faktura: pusta data sprzedaży to data wystawienia (jak w CLI), a nie odmowa."""
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    dane = przygotuj_dane_faktury(
+        _pola(data_sprzedazy=None), pozycje, rok_rozpoczecia_dzialalnosci=2027
+    )("FS/1/2027")
+    assert dane.data_sprzedazy == date(2027, 3, 10)
+    assert dane.usluga_okresowa is False
+
+def test_usluga_okresowa_z_jawna_data_sprzedazy_przechodzi() -> None:
+    pozycje = pozycje_z_wierszy([_WIERSZ])
+    dane = przygotuj_dane_faktury(
+        _pola(data_sprzedazy="2027-03-31", usluga_okresowa=True), pozycje, rok_rozpoczecia_dzialalnosci=2027
+    )("FS/2/2027")
+    assert dane.data_sprzedazy == date(2027, 3, 31)
+    assert dane.usluga_okresowa is True
+
 def test_termin_pusty_albo_brak_to_brak_terminu_a_nie_dzis() -> None:
     pozycje = pozycje_z_wierszy([_WIERSZ])
     for termin in (None, "", "  "):

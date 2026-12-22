@@ -1551,12 +1551,9 @@ def cofnij_wycene_zobowiazania(
         return ksiegi_wycena.cofnij(conn, wycena_id=wycena_id)
 
 
-def wyceny_zobowiazan(
-    conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int
-) -> list[ksiegi_wycena.Wycena]:
+def wyceny_zobowiazan(conn: sqlite3.Connection, *, okres_id: int) -> list[ksiegi_wycena.Wycena]:
     """Wyceny zapisane na dzień bilansowy okresu (odczyt dla CLI, okna i strony, bez zapisu)."""
-    with operacja(conn, kontekst):
-        return ksiegi_wycena.wyceny_na_dzien(conn, ksiegi_model.okres_po_id(conn, okres_id).data_do)
+    return ksiegi_wycena.wyceny_na_dzien(conn, ksiegi_model.okres_po_id(conn, okres_id).data_do)
 
 
 def rozlicz_wynik_finansowy(
