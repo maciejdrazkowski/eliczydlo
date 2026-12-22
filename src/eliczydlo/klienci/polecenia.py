@@ -9876,6 +9876,29 @@ def ustaw_konto_sprawozdania(
     )
 
 
+def ustaw_status_roku_poprzedniego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int | None,
+    kategoria: str,
+    osoba: str,
+    dzien: str,
+) -> None:
+    """Status jednostki w roku poprzedzającym okres, gdy księgi nie mają wszystkich lat od początku działalności.
+    Ten sam zapis co `ksiegi status-roku`: okno, strona i CLI wołają tę samą usługę."""
+    okres = _okres_jawny(conn, okres_id)
+    uslugi_ksiegi.ustaw_status_roku_poprzedniego(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres.id,
+        kategoria=_wymagany(kategoria, "status roku poprzedniego"),
+        osoba=_wymagany(osoba, "osoba ustalająca status"),
+        dzien=_data_z_napisu(dzien, "dzień ustalenia statusu"),
+    )
+
+
 def _liczba_ksiegi(tekst: str, pole: str) -> int:
     try:
         return int(tekst.strip())

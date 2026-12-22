@@ -88,6 +88,36 @@ def test_zatrudnienie_zapisuje_wiersz_przez_wspolna_usluge(
     assert zatrudnienie == [("12.5", "Testowy Kierownik")]
 
 
+@pokrywa_mutacje("ustaw_status_roku_poprzedniego")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_status_roku_poprzedniego_zapisuje_wiersz_przez_wspolna_usluge(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka_z_okresem,
+        kontekst=kontekst_testowy("okres 2027 do statusu"),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    odp = klient.post(
+        "/sprawozdanie/status-roku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_2027),
+            "kategoria": "mikro",
+            "osoba": "Testowa Osoba",
+            "dzien": "2027-12-31",
+        },
+    )
+    assert odp.status_code == 200
+    assert _wiersze(
+        spolka_z_okresem,
+        "SELECT okres_id, kategoria, osoba, dzien FROM status_poprzedniego_roku",
+    ) == [(okres_2027, "mikro", "Testowa Osoba", "2027-12-31")]
+
+
 @pokrywa_mutacje("zapisz_podpis")
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_podpis_wieloosobowego_zarzadu_zapisuje_czlonkow(

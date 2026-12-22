@@ -475,6 +475,7 @@ MAPA: dict[str, Wpis] = {
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
     "eksportuj_sprawozdanie_xml": Wpis("sprawozdanie", "5"),
     "zapisz_zatrudnienie": Wpis("sprawozdanie", "5"),
+    "ustaw_status_roku_poprzedniego": Wpis("sprawozdanie", "5"),
     "zapisz_podpis": Wpis("sprawozdanie", "5"),
     "zapisz_teksty_sprawozdania": Wpis("sprawozdanie", "5"),
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),

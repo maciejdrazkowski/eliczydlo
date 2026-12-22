@@ -1117,56 +1117,57 @@ def spelnienia(dane: DaneProgow, progi: Progi) -> int:
     )
 
 
-def _status_progu(lata: tuple[DaneProgow, ...], progi: Progi) -> Literal["spelnia", "traci", "mieszany"]:
-    """Status z progu. Utrzymany, gdy w każdym roku przekroczono najwyżej jedną wielkość;
-    utracony tylko wtedy, gdy w KAŻDYM roku przekroczono co najmniej dwie. Wynik mieszany
-    (w jednym roku tak, w drugim nie) nie mówi, czy status się utrzymał: zależy od roku
-    wcześniejszego, którego program nie ma w danych."""
-    przekroczone = [przekroczenia(d, progi) >= 2 for d in lata]
-    if not any(przekroczone):
-        return "spelnia"
-    if all(przekroczone):
-        return "traci"
-    return "mieszany"
+def _trzyma(lata: tuple[DaneProgow, ...], progi: Progi, trzyma_pierwszego: bool | None) -> bool:
+    """Czy status z progu `progi` trzyma się w ostatnim roku ciągu.
+
+    Status się traci, gdy w roku i w poprzedzającym przekroczono co najmniej dwie wielkości, a nabywa, gdy w obu
+    latach przekroczono najwyżej jedną. `trzyma_pierwszego` to stan najstarszego
+    roku ciągu, podany przez człowieka; `None` znaczy, że to pierwszy rok działalności, więc ocenia się go sam."""
+    pierwszy, *reszta = lata
+    przekroczyl = przekroczenia(pierwszy, progi) >= 2
+    trzyma = (not przekroczyl) if trzyma_pierwszego is None else trzyma_pierwszego
+    for dane in reszta:
+        przekroczyl_teraz = przekroczenia(dane, progi) >= 2
+        if trzyma:
+            trzyma = not (przekroczyl_teraz and przekroczyl)
+        else:
+            trzyma = not przekroczyl_teraz and not przekroczyl
+        przekroczyl = przekroczyl_teraz
+    return trzyma
 
 
 def kategoria_jednostki(
-    biezacy: DaneProgow,
-    poprzedni: DaneProgow | None,
+    lata: tuple[DaneProgow, ...],
     *,
     mikro: Progi,
     mala: Progi,
+    status_pierwszego: KategoriaJednostki | None,
 ) -> KategoriaJednostki:
-    """Status z art. 3 ust. 1 pkt 1a i 1b. Jednostka traci status mikro (odpowiednio małej),
-    gdy w roku bieżącym ORAZ w poprzedzającym przekroczyła co najmniej dwie z trzech wielkości.
-    Gdy tylko jeden z tych lat przekracza, wynik to „nieustalona”: program nie zna statusu
-    z roku wcześniejszego i nie zgaduje. Jednostka rozpoczynająca działalność (brak roku
-    poprzedniego) ocenia się tylko według roku, w którym ją rozpoczęła."""
-    lata = _lata(biezacy, poprzedni)
-    st_mikro = _status_progu(lata, mikro)
-    if st_mikro == "spelnia":
+    """Status z art. 3 ust. 1 pkt 1a i 1b ustawy o rachunkowości, liczony kolejno przez `lata` od najstarszego roku
+    do bieżącego. `status_pierwszego` to status najstarszego roku ciągu, podany przez człowieka, albo `None`,
+    gdy ciąg zaczyna się od początku działalności i jego pierwszy rok ocenia się sam. Wołający, który nie zna
+    statusu, nie woła tej funkcji."""
+    if not lata:
+        raise ValueError("Brak lat, na których liczy się status jednostki.")
+    trzyma_mikro: bool | None = None
+    trzyma_mala: bool | None = None
+    if status_pierwszego is not None:
+        trzyma_mikro = status_pierwszego == "mikro"
+        trzyma_mala = status_pierwszego in ("mikro", "mala")
+    if _trzyma(lata, mikro, trzyma_mikro):
         return "mikro"
-    if st_mikro == "mieszany":
-        return "nieustalona"
-    st_mala = _status_progu(lata, mala)
-    if st_mala == "spelnia":
+    if _trzyma(lata, mala, trzyma_mala):
         return "mala"
-    if st_mala == "mieszany":
-        return "nieustalona"
     return "inna"
 
 
 def pewnie_co_najmniej_mala(biezacy: DaneProgow, poprzedni: DaneProgow | None, *, mala: Progi) -> bool:
-    """Czy status małej jednostki jest pewny, czyli progów małej nie przekroczono w sposób, który go odbiera.
-
-    Przy kategorii „nieustalona” bywa tak, że mikro jest niepewne, a mała pewna (aktywa przekraczają próg
-    mikro w jednym roku, a mała nie przekracza nic). Wtedy jednostka jest mała albo mikro, więc zał. 5 jest
-    właściwy, a zał. 4 nie ma pewnej podstawy. Dla niepewnej małej wynik to `False`."""
-    return _status_progu(_lata(biezacy, poprzedni), mala) == "spelnia"
-
-
-def _lata(biezacy: DaneProgow, poprzedni: DaneProgow | None) -> tuple[DaneProgow, ...]:
-    return (biezacy,) if poprzedni is None else (biezacy, poprzedni)
+    """Czy jednostka jest co najmniej mała bez znajomości statusu roku poprzedniego: progów małej nie przekroczono
+    ani w tym roku, ani w poprzedzającym. Wtedy mała jednostka trzyma się albo nabywa status niezależnie od tego
+    statusu, więc zał. 5 jest właściwy, a zał. 4 nie ma pewnej podstawy."""
+    if przekroczenia(biezacy, mala) >= 2:
+        return False
+    return poprzedni is None or przekroczenia(poprzedni, mala) < 2
 
 
 def obowiazek_badania(poprzedni: DaneProgow | None, badanie: Progi) -> bool:

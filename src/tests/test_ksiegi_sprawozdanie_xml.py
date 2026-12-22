@@ -252,12 +252,13 @@ def _wstrzyknij_rozmiary(monkeypatch: pytest.MonkeyPatch, dane_biezacy: DaneProg
 
 #: Rozmiary z uwagi E089 (sumy 1,5 i 2,5 mln zł, przychody 3 i 5 mln zł, 8 etatów). Ręcznie względem
 #: progów mikro 2 mln / 4 mln / 10 i małej 33 mln / 66 mln / 50: rok 2027 przekracza dwa progi mikro (aktywa,
-#: przychody), a rok 2026 żadnego, więc mikro jest niepewne; mała nie przekracza żadnego progu w żadnym roku.
+#: przychody), a rok 2026 żadnego. Utrata mikro wymaga dwóch kolejnych lat, więc mikro zostaje; mała nie
+#: przekracza żadnego progu w żadnym roku.
 _E089_BIEZACY = DaneProgow(Decimal("2500000"), Decimal("5000000"), Decimal("8"))
 _E089_POPRZEDNI = DaneProgow(Decimal("1500000"), Decimal("3000000"), Decimal("8"))
 
 
-def test_e089_mikro_niepewne_mala_pewna_zal5_daje_xml(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_e089_zal5_daje_xml_bo_mikro_sie_trzyma(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
     _rok_2027(conn, kontekst, okres_2026, okres_2027)
     _teksty(conn, kontekst)
@@ -272,29 +273,33 @@ def test_e089_mikro_niepewne_mala_pewna_zal5_daje_xml(tmp_path: Path, monkeypatc
     conn.close()
 
 
-def test_e089_mikro_niepewne_mala_pewna_zal4_odmawia_bez_pliku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_e089_zal4_daje_xml_mikro(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "4")
     _rok_2027(conn, kontekst, okres_2026, okres_2027)
     _teksty(conn, kontekst)
     _podpis(conn, kontekst, okres_2027)
     _wstrzyknij_rozmiary(monkeypatch, _E089_BIEZACY, _E089_POPRZEDNI)
 
-    with pytest.raises(KsiegiError) as blad:
-        uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
 
-    assert blad.value.kod == "ksiegi.xml_status_nieustalony"
-    assert "mała jest pewna, mikro nie" in str(blad.value)
-    assert not list(cfg.sciezka("eksport").glob("e-sprawozdanie-*"))
+    assert wynik.rodzaj == "mikro"
+    assert wynik.wzor == "SFJMIZ(2)"
+    assert wynik.sciezka.exists()
     conn.close()
 
 
-def test_mala_niepewna_zal5_nadal_odmawia_bez_pliku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Rok 2027: aktywa 40 mln zł (ponad 33 mln) i przychody 70 mln zł (ponad 66 mln), czyli dwa progi małej.
-    Rok 2026: 1 mln, 1 mln, 8 etatów, bez przekroczeń. Status małej jest niepewny, więc zał. 5 odmawia."""
+def test_brak_statusu_roku_poprzedniego_odmawia_xml_bez_pliku(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Księgi nie mają roku, w którym społka zaczęła działać (poczatek 1.03.2025, a księgi od 1.01.2026), więc status
+    roku 2026 trzeba podać (`ksiegi status-roku`). Bez niego program nie zgaduje: zal. 5 odmawia.
+    Rok 2027: aktywa 40 mln zł (ponad 33 mln) i przychody 70 mln zł (ponad 66 mln), czyli dwa progi małej.
+    Rok 2026: 1 mln, 1 mln, 8 etatów, bez przekroczeń. Mała przekroczona w roku bieżącym, więc jej pewność to `False`."""
     conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(tmp_path, "5")
     _rok_2027(conn, kontekst, okres_2026, okres_2027)
     _teksty(conn, kontekst)
     _podpis(conn, kontekst, okres_2027)
+    monkeypatch.setattr(uslugi_ksiegi, "_poczatek_dzialalnosci", lambda cfg, conn: date(2025, 3, 1))
     _wstrzyknij_rozmiary(
         monkeypatch,
         DaneProgow(Decimal("40000000"), Decimal("70000000"), Decimal("10")),
