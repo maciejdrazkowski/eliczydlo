@@ -4240,7 +4240,7 @@ def test_regula_21_przepuszcza_odczyty():
         "from eliczydlo.core import config as core_config\n"
         "from eliczydlo.bledy import BladProgramuError\n\n\n"
         "def czytaj(nazwa):\n"
-        "    return polecenia.pobierz_dane_pulpitu, getattr(polecenia, nazwa)\n"
+        "    return polecenia.pobierz_dane_pulpitu_z_kopii, getattr(polecenia, nazwa)\n"
     )
     assert _naruszenia_importow_mcp(drzewo) == []
     assert _naruszenia_atrybutow_polecenia(drzewo, zdalne.ODCZYTY_LOKALNE) == []
