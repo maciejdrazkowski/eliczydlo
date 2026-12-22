@@ -372,16 +372,18 @@ class Konfiguracja:
         zaliczki PIT narastająco (podatki.deklaracja)."""
         wartosc = self.dane_surowe["dzialalnosc"]["data_rozpoczecia"]
         # Wzór serwera zostawia datę pustą do uzupełnienia: pusta albo nie-data to odmowa, nie data domyślna.
+        if isinstance(wartosc, date):
+            return wartosc
         if isinstance(wartosc, str):
             try:
                 return date.fromisoformat(wartosc.strip())
-            except ValueError as exc:
-                raise KonfiguracjaError(
-                    "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona albo nie jest datą RRRR-MM-DD. "
-                    "Wpisz datę rozpoczęcia działalności (z CEIDG albo KRS); program jej nie zgaduje.",
-                    kod="konfiguracja.data_rozpoczecia",
-                ) from exc
-        return wartosc
+            except ValueError:
+                pass
+        raise KonfiguracjaError(
+            "config.toml [dzialalnosc] data_rozpoczecia nie jest ustawiona albo nie jest datą RRRR-MM-DD. "
+            "Wpisz datę rozpoczęcia działalności (z CEIDG albo KRS); program jej nie zgaduje.",
+            kod="konfiguracja.data_rozpoczecia",
+        )
 
     @property
     def data_zakonczenia(self) -> date | None:
@@ -709,6 +711,12 @@ class Konfiguracja:
                 f"config.toml [jpk.bramka] base_url_{srodowisko} nie jest ustawiony.", kod="konfiguracja.jpk_bramka_base_url"
             )
         return wartosc
+
+    @property
+    def status_vat_do_uzupelnienia(self) -> bool:
+        """Czy właściciel nie podał jeszcze statusu VAT. Taki config zakłada program przy tworzeniu
+        firmy: pusty napis zamiast zgadniętej wartości."""
+        return self.dane_surowe.get("dzialalnosc", {}).get("status_vat") == ""
 
     @property
     def status_vat(self) -> str:

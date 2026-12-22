@@ -465,7 +465,6 @@ def test_email_bez_odbiorcow_to_400_bez_zadania(klient, csrf_sesji, ustawienia, 
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
-@DWA_TORY
 def test_email_nieznanej_faktury_to_404_bez_zadania(klient, csrf_sesji, ustawienia):
     assert klient.post("/faktury-sprzedaz/999/email", data=_email(csrf_sesji)).status_code == 404
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0

@@ -314,11 +314,10 @@ def test_odmowa_kpir_po_wysylce_wraca_wynikiem_a_rejestr_vat_zostaje(conn, cfg, 
     assert braki[0].brak_kpir is True and braki[0].brak_rejestru_vat is False
 
 
-def test_cli_dokonczenie_nie_przekazuje_gtu_i_tp_ktorych_usluga_nie_przyjmuje(monkeypatch, capsys):
-    """`faktury dokoncz-ksiegowanie` wołało usługę z `gtu=` i `tp=`, a ani `uslugi.faktury.dokoncz_ksiegowanie`, ani
-    `uslugi.ksiegi_dokumenty.dokoncz_dekretacje` tych argumentów nie przyjmują, więc każde dokończenie padało
-    na TypeError. GTU i TP usługa czyta z zapisanej faktury (`rejestr_vat.model.gtu_i_tp_faktury`), więc CLI ich nie
-    przekazuje. Przed poprawką test pada na wywołaniu z `gtu=`; po poprawce wypisuje domknięcie (stub ma sygnaturę usługi)."""
+def test_cli_dokonczenie_wola_usluge_zgodnie_z_jej_sygnatura(monkeypatch, capsys):
+    """Stub ma sygnaturę `uslugi.faktury.dokoncz_ksiegowanie`, więc argument spoza niej albo brakujący kończy się
+    TypeError. Bez `--gtu` i `--tp` CLI oddaje usłudze `None` (obowiązują oznaczenia zapisane przy fakturze) i
+    wypisuje domknięcie."""
     import argparse
     import sqlite3
     from types import SimpleNamespace
@@ -326,7 +325,8 @@ def test_cli_dokonczenie_nie_przekazuje_gtu_i_tp_ktorych_usluga_nie_przyjmuje(mo
     from eliczydlo import __main__ as cli
     from eliczydlo.uslugi import ksiegi_dokumenty
 
-    def usluga_kpir(cfg, conn, faktura_id, *, kontekst):
+    def usluga_kpir(cfg, conn, faktura_id, *, kontekst, gtu=None, tp=None):
+        assert (gtu, tp) == (None, None)
         return SimpleNamespace(
             faktura=SimpleNamespace(numer="FV/2026/7"),
             odmowa_kpir=None,
@@ -342,7 +342,7 @@ def test_cli_dokonczenie_nie_przekazuje_gtu_i_tp_ktorych_usluga_nie_przyjmuje(mo
     monkeypatch.setattr(cli, "_kontekst", lambda cfg, opis: None)
     monkeypatch.setattr(cli, "_wypisz_wizualizacje", lambda wizualizacja: None)
 
-    kod = cli._polecenie_faktury_dokoncz_ksiegowanie(argparse.Namespace(faktura=7, termin=None, gtu=None, tp=False))
+    kod = cli._polecenie_faktury_dokoncz_ksiegowanie(argparse.Namespace(faktura=7, termin=None, gtu=None, tp=None))
 
     assert kod == 0
     assert "Domknięto księgowanie faktury FV/2026/7." in capsys.readouterr().out

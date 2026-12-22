@@ -64,6 +64,9 @@ class WierszFaktury:
     braki_ksiegowania: str = ""
     #: Kod waluty faktury (`faktura_sprzedazy.waluta`). `brutto` jest w tej walucie.
     waluta: str = "PLN"
+    #: Czy przy fakturze nie zapisano GTU albo TP (NULL: wystawiona przed migracją 0316). Okno i strona
+    #: pytają o oznaczenia przy dokończeniu tylko wtedy, bez podsuwania wartości domyślnej.
+    oznaczenia_brak: bool = False
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -88,6 +91,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             nr_ksef=w["nr_ksef"],
             sciezka_pdf=w["sciezka_pdf"],
             waluta=w["waluta"],
+            oznaczenia_brak=w["gtu"] is None or w["tp"] is None,
         )
         for w in wiersze
     )

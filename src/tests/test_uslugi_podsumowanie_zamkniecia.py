@@ -201,7 +201,7 @@ def test_miesiac_poza_zakresem_ksiegi(tmp_path, conn):
     # pusty — dwa różne braki nie mogą dzielić jednego komunikatu.
     assert podsumowanie.ostrzezenie_regul == ""
 
-def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
+def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn, monkeypatch):
     """Stan 9 ekranu — najostrzejszy warunek tej sekcji: *„Podsumowanie
     kwot pokazuje »—«, nigdy zera"* i *„**nie** wyłącza przycisku"*.
 
@@ -220,6 +220,8 @@ def test_rok_bez_stawek_daje_myslniki_nie_zera_i_nie_blokuje(tmp_path, conn):
     oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     cfg = _cfg(tmp_path, data_rozpoczecia=date(ROK, 1, 1))
 
+    # Okres 2028-08 jest przyszły, a program nie zamyka miesiąca w toku: zegar testu stoi we wrześniu 2028.
+    monkeypatch.setattr(rozliczenie, "_dzis", lambda: date(2028, 9, 1))
     podsumowanie = rozliczenie.podsumowanie_zamkniecia(cfg, conn, OKRES_BEZ_STAWEK)
 
     assert [kwota for _, kwota in podsumowanie.kwoty] == ["—", "—", "—"]

@@ -600,6 +600,8 @@ def dokoncz_dekretacje(
     *,
     kontekst: Kontekst,
     termin: date,
+    gtu: frozenset[str] | None = None,
+    tp: bool | None = None,
 ) -> WynikDokonczeniaDekretacji:
     """Domknięcie trybu awarii nr 2 w torze ksiąg rachunkowych — BEZ
     ponownej wysyłki. Lustro `uslugi.faktury.dokoncz_ksiegowanie`, nad
@@ -628,6 +630,16 @@ def dokoncz_dekretacje(
                 "`faktury niezaksiegowane`.", kod="faktury.brak_niedokonczonej_dekretacji"
             )
         faktura = do_zrobienia[0]
+
+        # GTU i TP sprawdza się PRZED transakcją: odmowa nie może zostawić dekretu bez rejestru VAT.
+        # Przy fakturze zapisują się w transakcji tylko wtedy, gdy zasilamy rejestr VAT.
+        gtu_rejestru: frozenset[str] = frozenset()
+        tp_rejestru = False
+        if faktura.brak_rejestru_vat:
+            gtu_rejestru, tp_rejestru = rv_model.gtu_i_tp_faktury(conn, faktura_id, gtu=gtu, tp=tp)
+        elif gtu is not None or tp is not None:
+            # Rejestr VAT jest już zasilony: podane oznaczenia tylko się sprawdzają, niczego nie zapisują.
+            rv_model.gtu_i_tp_faktury(conn, faktura_id, gtu=gtu, tp=tp)
 
         dekret_id: int | None = None
         rejestr_vat_id: int | None = None
@@ -666,9 +678,9 @@ def dokoncz_dekretacje(
                 )
                 dekret_id = wynik_dekretacji.dekret_id
             if faktura.brak_rejestru_vat:
-                gtu, tp = rv_model.gtu_i_tp_faktury(conn, faktura_id)
+                rv_model.zapisz_gtu_i_tp(conn, faktura_id, gtu_rejestru, tp_rejestru)
                 rejestr_vat_id = rv_model.zasilanie_sprzedaz(
-                    conn, faktura_id, gtu=gtu, tp=tp
+                    conn, faktura_id, gtu=gtu_rejestru, tp=tp_rejestru
                 )
             core_dziennik.zapisz(
                 conn,
