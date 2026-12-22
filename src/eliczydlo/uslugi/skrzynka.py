@@ -2404,9 +2404,9 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
 
 
 def _lata_wyplat_ift(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, ...]:
-    """Lata, które mogą mieć wypłatę wchodzącą do IFT. Wypłata z roku Y to IFT-1R za Y, a IFT-2R okresu obrotowego, który
-    kończy się w Y albo Y+1, więc lata to Y i Y+1. Liczą się wypłaty, które zestawienie może zaliczyć do IFT: dywidendy
-    i odsetki bez rezydencji PL (tylko spółka) oraz zatwierdzone listy z umów nierezydentów. Rok bez takiej wypłaty nie jest
+    """Lata, które mogą mieć wypłatę wchodzącą do IFT: rok wypłaty (IFT-1R) i rok końca każdego okresu obrotowego,
+    który tę wypłatę obejmuje (IFT-2R). Liczą się wypłaty, które zestawienie może zaliczyć do IFT: dywidendy i odsetki
+    bez rezydencji PL (tylko spółka) oraz zatwierdzone listy z umów nierezydentów. Rok bez takiej wypłaty nie jest
     przeliczany ani zestawiany."""
     daty: list[str] = []
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
@@ -2429,8 +2429,14 @@ def _lata_wyplat_ift(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[int, 
             rodzaje,
         ).fetchall()
     ]
-    lata = {int(data[:4]) for data in daty}
-    return tuple(sorted(lata | {rok + 1 for rok in lata}))
+    lata_wyplat = {int(data[:4]) for data in daty}
+    # Okres obrotowy obejmujący wypłatę może kończyć się później niż w roku następnym (pierwszy okres po zmianie roku może trwać dłużej niż dwanaście miesięcy),
+    # więc bierze się rok końca każdego okresu, który wypłatę obejmuje.
+    lata = set(lata_wyplat)
+    for okres in ksiegi_model.okresy(conn):
+        if any(okres.data_od.year <= rok <= okres.data_do.year for rok in lata_wyplat):
+            lata.add(okres.data_do.year)
+    return tuple(sorted(lata))
 
 
 def _pozycje_ift1r_roku(
