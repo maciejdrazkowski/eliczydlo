@@ -163,7 +163,7 @@ def _przychod_2026(conn, kwota: Decimal) -> None:
 
 def test_art38ae_nie_dotyczy_roku_2026_niezaleznie_od_przychodu(spolka_2027):
     cfg, conn, okresy, _ = spolka_2027
-    _przychod_2026(conn, Decimal("60000000"))  # ponad próg, ale rok 2026 jest poza przepisem
+    _przychod_2026(conn, Decimal("250000000"))  # ponad próg 210 mln zł (50 mln euro × 4,2), ale rok 2026 jest poza przepisem
     zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2026], miesiac="2026-03")
     assert zaliczka.stawka == Decimal("0.19")
 
@@ -547,4 +547,21 @@ def test_ust_3_bez_podlegania_roku_krotkiego_nie_przenosi_stawki(tmp_path: Path)
     """Ta sama spółka z odpowiedzią „nie”: rok krotki nie podlega przepisowi, więc ust. 3 nie działa."""
     cfg, conn, okresy = _spolka_z_krotkim_rokiem(tmp_path, "nie")
     zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okresy["nastepny"], miesiac="2028-03")
+    assert zaliczka.stawka == Decimal("0.19")
+
+
+def test_zaliczka_2026_z_ksiegami_2025_ponad_prog_nie_pyta_o_art38ae(tmp_path: Path):
+    """Przychód 2025 wynosi 250 mln zł, czyli ponad próg 210 mln zł (50 mln euro × 4,2). Przepis
+    działa od roku rozpoczynającego się po 31.12.2026 (DU/2026/1584 art. 26), więc zaliczka za 2026
+    idzie stawką 19 % bez kursu i bez odpowiedzi. Bez bramki daty program brałby kurs z 31.12.2025,
+    którego nie ma, i odmawiałby z `podatki.cit_brak_kursu_art38ae`."""
+    cfg, conn = _zaloz_spolke(tmp_path, date(2025, 1, 1))
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    _pierwszy_okres(conn, kontekst, date(2025, 1, 1), date(2025, 12, 31), "2025")
+    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+    )
+    _dopisz_przychod(conn, date(2025, 6, 15), Decimal("250000000"))
+    _kartoteka_pozostala(conn, kontekst, date(2026, 1, 1))
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_2026, miesiac="2026-03")
     assert zaliczka.stawka == Decimal("0.19")
