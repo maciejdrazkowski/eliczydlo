@@ -244,8 +244,8 @@ class EkranOss(QWidget):
         self._przycisk_ioss_dodaj = QPushButton("Dodaj wpis")
         self._przycisk_ioss_dodaj.clicked.connect(self.dodaj_ioss_zestawienie)
         pasek_ioss_wpis = QHBoxLayout()
-        pole: QWidget
-        for etykieta, pole in (
+        kontrolka: QWidget
+        for etykieta, kontrolka in (
             ("Państwo", self._kraj_ioss),
             ("Stawka %", self._stawka_ioss),
             ("Netto", self._netto_ioss),
@@ -253,7 +253,7 @@ class EkranOss(QWidget):
             ("Kurs", self._kurs_ioss),
         ):
             pasek_ioss_wpis.addWidget(QLabel(etykieta))
-            pasek_ioss_wpis.addWidget(pole)
+            pasek_ioss_wpis.addWidget(kontrolka)
         pasek_ioss_wpis.addWidget(self._przycisk_ioss_dodaj)
         pasek_ioss_wpis.addStretch()
 
