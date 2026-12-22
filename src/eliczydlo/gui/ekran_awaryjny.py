@@ -43,7 +43,7 @@ from eliczydlo.bledy import (
     OknoError,
 )
 from eliczydlo.core import kontekst as core_kontekst
-from eliczydlo.core.config import ZMIENNA_SRODOWISKOWA_CONFIG
+from eliczydlo.core.config import FORMY_PRAWNE, ZMIENNA_SRODOWISKOWA_CONFIG
 from eliczydlo.gui import powloka
 from eliczydlo.gui.logowanie import LOGGER_NAZWA
 from eliczydlo.klienci import polecenia as klienci_polecenia
@@ -88,6 +88,15 @@ Co sprawdzić:
 5. Kopia zapisuje się w katalogu_kopii przy pierwszym udanym połączeniu;
    dopiero z nią okno startuje bez sieci, tylko do odczytu.
 """
+
+
+#: Opisy form w formularzu nowego podmiotu. Pozycje idzie z `FORMY_PRAWNE`,
+#: więc forma znana configowi nie znika z okna.
+_OPISY_FORM = {
+    "jdg": "jdg: jednoosobowa działalność (KPiR)",
+    "sp_zoo": "sp_zoo: spółka z o.o. (pełne księgi)",
+    "sp_cywilna": "sp_cywilna: spółka cywilna (KPiR, PIT płacą wspólnicy)",
+}
 
 
 def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
@@ -178,8 +187,8 @@ class DialogNowegoPodmiotu(QDialog):
 
         self.forma = QComboBox()
         self.forma.addItem("(wybierz formę prawną)", None)
-        self.forma.addItem("jdg: jednoosobowa działalność (KPiR)", "jdg")
-        self.forma.addItem("sp_zoo: spółka z o.o. (pełne księgi)", "sp_zoo")
+        for forma in FORMY_PRAWNE:
+            self.forma.addItem(_OPISY_FORM.get(forma, forma), forma)
         self.nip = QLineEdit()
         self.nazwa = QLineEdit()
         self.data_rozpoczecia = QLineEdit()

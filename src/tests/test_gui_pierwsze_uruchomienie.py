@@ -446,6 +446,27 @@ def test_ekran_awaryjny_ze_startu_zwraca_config_do_startu_okna(qtbot, tmp_path, 
     assert wolania == [(ekran, tmp_path / "x" / "config.toml")]
 
 
+def test_formularz_podmiotu_oferuje_wszystkie_formy_z_configu(qtbot, tmp_path):
+    """Pozycje formularza idą z `FORMY_PRAWNE`. Bez spółki cywilnej wspólnik
+    zakładał podmiot jako JDG albo sp. z o.o., bo innej formy w oknie nie było."""
+    dialog = DialogNowegoPodmiotu(tmp_path / "nowy")
+    qtbot.addWidget(dialog)
+
+    formy = [dialog.forma.itemData(i) for i in range(dialog.forma.count())]
+    assert formy[1:] == list(core_config.FORMY_PRAWNE) == ["jdg", "sp_zoo", "sp_cywilna"]
+
+
+def test_formularz_zaklada_spolke_cywilna(qtbot, tmp_path, rejestr):
+    dialog = DialogNowegoPodmiotu(tmp_path / "dane-uzytkownika")
+    qtbot.addWidget(dialog)
+    _wypelnij(dialog, forma="sp_cywilna")
+
+    dialog.zaloz()
+
+    assert dialog.wynik is not None
+    assert dialog.wynik.forma_prawna == "sp_cywilna"
+
+
 def test_blad_zapisu_zostaje_w_formularzu_zamiast_zabic_okna(qtbot, tmp_path, rejestr, monkeypatch):
     """Błąd systemu plików (np. brak miejsca) to odmowa do pokazania w oknie, nie
     wyjątek wychodzący z przycisku „Załóż”."""
