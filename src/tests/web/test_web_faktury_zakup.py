@@ -99,6 +99,18 @@ def test_nieznana_faktura_to_404(klient, csrf_sesji):
     assert klient.get("/faktury-zakup/999?rok=2026").status_code == 404
 
 
+@DWA_TORY
+def test_formularz_kpir_bez_reguly_nie_zaznacza_zadnego_wyboru(klient, csrf_sesji, baza_ksiegowa, forma_prawna):
+    """C250#10: bez reguły zakupu formularz KPiR nie zaznacza kolumny kosztu, prawa do odliczenia ani
+    'nie' przy środku trwałym. Dawniej: kolumna 15, pełne odliczenie i 'nie' były zaznaczone z góry, więc
+    klik bez czytania odliczał 100 % VAT."""
+    if forma_prawna != "jdg":
+        pytest.skip("formularz KPiR jest tylko w torze JDG")
+    _zasiej_zakup(baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    assert re.findall(r'name="(kolumna_kosztu|odliczenie|srodek_trwaly)" value="[^"]*" checked', html) == []
+
+
 @pokrywa_mutacje("wykonaj_ksef_pull")
 @DWA_TORY
 def test_pobranie_zleca_pull_ze_srodowiskiem_sesji_jeden_raz_na_token(
