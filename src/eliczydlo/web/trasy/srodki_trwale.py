@@ -26,7 +26,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
-from eliczydlo.kpir.srodki_trwale import PRZYCZYNY_ZBYCIA, RODZAJE_SKLADNIKA, SPOSOBY_NABYCIA
+from eliczydlo.kpir.srodki_trwale import POWODY_INNEGO_ZBYCIA, PRZYCZYNY_ZBYCIA, RODZAJE_SKLADNIKA, SPOSOBY_NABYCIA
 from eliczydlo.uslugi import kolejka
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
@@ -149,6 +149,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
             for w in polecenia.lista_wyposazenia(kon.cfg, kon.conn, kontekst=kontekst)
         ],
         "przyczyny": [{"kod": k, "opis": o} for k, o in PRZYCZYNY_ZBYCIA.items()],
+        "powody_innego": [{"kod": k, "opis": o} for k, o in POWODY_INNEGO_ZBYCIA.items()],
         "rodzaje": [{"kod": k, "opis": o} for k, o in RODZAJE_SKLADNIKA.items()],
         "sposoby": [{"kod": k, "opis": o} for k, o in SPOSOBY_NABYCIA.items()],
         "przypadki_stawki": [{"kod": p.kod, "opis": p.opis} for p in polecenia.przypadki_podwyzszenia_stawki()],
@@ -448,6 +449,7 @@ def zbadz_skladnik(
     dokument: str = Form(""),
     przychod: str = Form(""),
     wpis_kpir: str = Form(""),
+    powod_innego: str = Form(""),
     potwierdzenie: str = Form(""),
 ) -> Response:
     srodek = _id(id)
@@ -474,6 +476,7 @@ def zbadz_skladnik(
                 dokument=dokument.strip(),
                 przychod=kwota_przychodu,
                 przychod_z_kpir_wpisu_id=wpis_faktury,
+                powod_innego=powod_innego or None,
             )
             return {
                 "tekst": f"Zbycie zapisane (kpir_wpis id={wynik.zbycie.kpir_wpis_id}). "

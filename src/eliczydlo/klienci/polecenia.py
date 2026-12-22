@@ -2988,6 +2988,7 @@ def zbadz_skladnik(
     dokument: str,
     przychod: Decimal,  # jak `wartosc_poczatkowa` wyżej
     przychod_z_kpir_wpisu_id: int | None = None,
+    powod_innego: str | None = None,
 ) -> uslugi_kpir.WynikZbyciaSkladnika:
     return uslugi_kpir.zbadz_skladnik_i_eksportuj(
         cfg,
@@ -2999,6 +3000,7 @@ def zbadz_skladnik(
         dokument=dokument,
         przychod=przychod,
         przychod_z_kpir_wpisu_id=przychod_z_kpir_wpisu_id,
+        powod_innego=powod_innego,
     )
 
 

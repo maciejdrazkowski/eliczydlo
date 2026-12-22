@@ -1309,6 +1309,7 @@ def zbadz_skladnik_i_eksportuj(
     dokument: str,
     przychod: Decimal = Decimal("0"),
     przychod_z_kpir_wpisu_id: int | None = None,
+    powod_innego: str | None = None,
 ) -> WynikZbyciaSkladnika:
     """Zbycie składnika majątku razem z eksportem audytowym — ten sam
     wzorzec co `zaksieguj_odpis_i_eksportuj` wyżej. Zbycie dopisuje wiersz
@@ -1323,6 +1324,7 @@ def zbadz_skladnik_i_eksportuj(
             dokument=dokument,
             przychod=przychod,
             przychod_z_kpir_wpisu_id=przychod_z_kpir_wpisu_id,
+            powod_innego=powod_innego,
         )
         eksport = eksportuj_po_zmianie(cfg, conn, data_zbycia.year)
         return WynikZbyciaSkladnika(zbycie=wynik, eksport=eksport)

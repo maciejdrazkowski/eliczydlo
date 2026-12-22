@@ -52,6 +52,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir.srodki_trwale import (
 
+    POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
     RODZAJE_SKLADNIKA,
     SPOSOBY_NABYCIA,
@@ -398,6 +399,11 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         for kod, opis in PRZYCZYNY_ZBYCIA.items():
             self._przyczyna.addItem(opis, kod)
 
+        self._powod_innego = QComboBox()
+        self._powod_innego.addItem("nie dotyczy", None)
+        for kod, opis in POWODY_INNEGO_ZBYCIA.items():
+            self._powod_innego.addItem(opis, kod)
+
         self._pole_dokument = QLineEdit()
         self._pole_dokument.setPlaceholderText("np. Faktura sprzedaży nr 12/2026")
 
@@ -417,6 +423,7 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
         formularz = QFormLayout()
         formularz.addRow("Data zbycia:", self._data_zbycia)
         formularz.addRow("Przyczyna:", self._przyczyna)
+        formularz.addRow("Powód przy „inne”:", self._powod_innego)
         formularz.addRow("Dokument:", self._pole_dokument)
         formularz.addRow("Faktura z KPiR:", self._wpis_faktury)
         formularz.addRow("Przychód ze zbycia:", self._pole_przychod)
@@ -439,6 +446,10 @@ class ZbadzSkladnikDialog(OknoPotwierdzenia):
 
     def dokument(self) -> str:
         return self._pole_dokument.text().strip()
+
+    def powod_innego(self) -> str | None:
+        """Powód przy przyczynie „inne”; od niego zależy, czy niezamortyzowana wartość jest kosztem."""
+        return self._powod_innego.currentData()
 
     def wpis_kpir_id(self) -> int | None:
         """Id wpisu KPiR faktury z listy; `None` przy sprzedaży bez faktury z programu."""

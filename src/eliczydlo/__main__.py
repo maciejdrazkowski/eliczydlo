@@ -10540,6 +10540,7 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
             dokument=args.dokument,
             przychod=_Decimal(args.przychod) if args.przychod else _Decimal("0"),
             przychod_z_kpir_wpisu_id=args.przychod_z_wpisu,
+            powod_innego=args.powod,
         )
     except (
         ValueError,
@@ -10879,8 +10880,17 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
             + ", ".join(
                 f"{k} ({v})" for k, v in kpir_srodki_trwale.PRZYCZYNY_ZBYCIA.items()
             )
-            + ". Tylko przy S wartość niezamortyzowana idzie do księgi jako "
-            "koszt (art. 23 ust. 1 pkt 1 ustawy o PIT)"
+            + ". Wartość niezamortyzowana idzie do księgi jako koszt przy S "
+            "(art. 23 ust. 1 pkt 1 ustawy o PIT) i przy I z `--powod likwidacja`"
+        ),
+    )
+    srodek_zbycie.add_argument(
+        "--powod",
+        choices=sorted(kpir_srodki_trwale.POWODY_INNEGO_ZBYCIA),
+        default=None,
+        help=(
+            "powód przy przyczynie I, wymagany, gdy składnik nie jest w pełni zamortyzowany: "
+            + ", ".join(f"{k} ({v})" for k, v in kpir_srodki_trwale.POWODY_INNEGO_ZBYCIA.items())
         ),
     )
     srodek_zbycie.add_argument(

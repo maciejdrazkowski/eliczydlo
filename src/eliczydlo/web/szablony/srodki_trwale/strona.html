@@ -80,6 +80,11 @@
         {% for p in przyczyny %}<label><input type="radio" name="przyczyna" value="{{ p.kod }}"{% if loop.first %} checked{% endif %}><span>{{ p.opis }}</span></label>{% endfor %}
       </div>
     </fieldset>
+    <label for="powod-innego">Powód przy przyczynie „inne”</label>
+    <select id="powod-innego" name="powod_innego">
+      <option value="">nie dotyczy</option>
+      {% for p in powody_innego %}<option value="{{ p.kod }}">{{ p.opis }}</option>{% endfor %}
+    </select>
     <label for="dokument">Dokument zbycia</label>
     <input type="text" id="dokument" name="dokument" placeholder="np. Faktura sprzedaży nr 12/2026" required autocomplete="off">
     <label for="wpis-kpir">Faktura z KPiR</label>

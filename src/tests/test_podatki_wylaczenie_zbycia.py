@@ -233,7 +233,8 @@ def test_drugie_zbycie_tego_samego_skladnika_zablokowane(conn: sqlite3.Connectio
             przychod=Decimal("1"),
         )
 
-def test_likwidacja_nie_ksieguje_kosztu_i_mowi_dlaczego(conn: sqlite3.Connection):
+def _wiertarka(conn: sqlite3.Connection) -> int:
+    """Środek za 6000 zł z jednym odpisem 100 zł, czyli 5900 zł niezamortyzowanej wartości."""
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         nazwa="Wiertarka kolumnowa",
@@ -243,23 +244,51 @@ def test_likwidacja_nie_ksieguje_kosztu_i_mowi_dlaczego(conn: sqlite3.Connection
         stawka_amortyzacji_roczna=Decimal("0.20"),
     )
     srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+    return srodek_id
 
-    wynik = srodki_trwale.zbadz_skladnik(
+
+def _zlikwiduj(conn: sqlite3.Connection, srodek_id: int, powod: str | None) -> srodki_trwale.WynikZbycia:
+    return srodki_trwale.zbadz_skladnik(
         conn,
         srodek_id,
         data_zbycia=date(2026, 8, 30),
         przyczyna="I",
         dokument="Protokół likwidacji LT/1/2026",
+        powod_innego=powod,
     )
 
-    # Wartość niezamortyzowana jest kosztem z mocy art. 23 ust. 1 pkt 1
-    # WYŁĄCZNIE przy odpłatnym zbyciu. Przy likwidacji program nie
-    # księguje niczego i mówi wprost, dlaczego.
+
+def test_likwidacja_zuzytego_srodka_daje_koszt_bez_wylaczenia_ze_skladki(conn: sqlite3.Connection):
+    """Art. 23 ust. 1 pkt 5 ustawy o PIT wyłącza z kosztów tylko stratę z likwidacji wymuszonej zmianą
+    rodzaju działalności, więc przy zużyciu 5900 zł jest kosztem. To nie jest odpłatne zbycie, więc
+    wyłączenia z podstawy składki nie ma."""
+    wynik = _zlikwiduj(conn, _wiertarka(conn), "likwidacja")
+
     assert wynik.wartosc_niezamortyzowana == Decimal("5900.00")
+    koszt = conn.execute(
+        "SELECT kol15_pozostale_wydatki, kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)
+    ).fetchone()
+    assert (Decimal(koszt[0]), Decimal(koszt[1])) == (Decimal("5900.00"), Decimal("0"))
+    assert wynik.wylaczenie_id is None
+    assert wynik.koszt_pominiety_powod is None
+
+
+@pytest.mark.parametrize("powod", ["likwidacja_zmiana_dzialalnosci", "cele_osobiste"])
+def test_likwidacja_przez_zmiane_dzialalnosci_i_cele_osobiste_bez_kosztu(conn: sqlite3.Connection, powod: str):
+    wynik = _zlikwiduj(conn, _wiertarka(conn), powod)
+
     assert wynik.kpir_wpis_id is None
     assert wynik.wylaczenie_id is None
     assert wynik.koszt_pominiety_powod is not None
-    assert "art. 23 ust. 1 pkt 1" in wynik.koszt_pominiety_powod
+    assert "5900.00 zł" in wynik.koszt_pominiety_powod
+
+
+def test_inne_zbycie_bez_powodu_odmawia_bez_zapisu(conn: sqlite3.Connection):
+    srodek_id = _wiertarka(conn)
+    with pytest.raises(srodki_trwale.KpirError) as blad:
+        _zlikwiduj(conn, srodek_id, None)
+    assert blad.value.kod == "kpir.zbycie_bez_powodu"
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
 
 def test_przychod_z_faktury_musi_byc_z_tego_samego_miesiaca(conn: sqlite3.Connection):
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
