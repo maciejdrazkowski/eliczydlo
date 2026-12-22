@@ -891,7 +891,57 @@ def zapisz_zaplate_bez_rachunku(
     Taka zapłata nie przechodzi przez wyciąg, więc bez tego zapisu program
     liczyłby fakturę jako nieopłaconą. Kwota przychodzi jako napis, bo okno
     i strona nie importują `decimal`; zwraca zapisaną wartość, żeby wołający
-    pokazał ją bez ponownego parsowania."""
+    pokazał ją bez ponownego parsowania.
+
+    Faktury VAT RR nie przyjmują tu gotówki: jej zapis należy do zapłaty RR
+    (`rr zaplac --forma gotowka`), która rozstrzyga też odliczenie i zwrot.
+    Wpis z tej drogi zablokowałby potem tę zapłatę nadpłatą."""
+    rr_id = _id_faktury_rr(conn, faktura_zakupu_id)
+    if rr_id is not None:
+        raise NieprawidloweDaneError(
+            f"Faktura zakupu id={faktura_zakupu_id} to faktura VAT RR (rr id={rr_id}). Gotówkę za nią zapisuje "
+            f"`rr zaplac --id {rr_id} --data RRRR-MM-DD --forma gotowka`.",
+            kod="zaplata.faktura_rr",
+        )
+    return _zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_zakupu_id, data=data, kwota_tekst=kwota_tekst, kontekst=kontekst
+    )
+
+
+def zapisz_gotowke_rr(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    data: date,
+    kwota_tekst: str,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Gotówka za fakturę VAT RR, zapisywana przez `uslugi.vat_rr.zaplac_fakture` w jej transakcji.
+
+    To ta sama zapłata co `zapisz_zaplate_bez_rachunku`, tylko bez odmowy dla faktur RR: tu jest właściwy zapis."""
+    return _zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_zakupu_id, data=data, kwota_tekst=kwota_tekst, kontekst=kontekst
+    )
+
+
+def _id_faktury_rr(conn: sqlite3.Connection, faktura_zakupu_id: int) -> int | None:
+    """Id faktury VAT RR, do której należy faktura zakupu (przy wystawieniu albo przy zapłacie); `None` dla zwykłej."""
+    wiersz = conn.execute(
+        "SELECT id FROM faktura_rr WHERE faktura_zakupu_wystawienia_id = ? OR faktura_zakupu_id = ? LIMIT 1",
+        (faktura_zakupu_id, faktura_zakupu_id),
+    ).fetchone()
+    return None if wiersz is None else int(wiersz[0])
+
+
+def _zapisz_zaplate_bez_rachunku(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    data: date,
+    kwota_tekst: str,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Wspólny zapis gotówki: sprawdza fakturę i nadpłatę, wpisuje wiersz i ślad w dzienniku."""
     kwota = _kwota_zaplaty(kwota_tekst)
     with operacja(conn, kontekst):
         with transakcja(conn):

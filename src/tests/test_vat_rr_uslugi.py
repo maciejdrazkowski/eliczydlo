@@ -359,6 +359,33 @@ def test_zaplata_gotowka_z_tytulem_jest_odmowa(cfg, conn):
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
 
 
+def test_gotowka_wpisana_osobno_na_fakture_rr_odmawia_i_zaplata_rr_zapisuje_ja_raz(cfg, conn):
+    """Gotówka za fakturę VAT RR wpisana poleceniem `kontrahenci zaplata-bez-rachunku` zapisywała się i potem blokowała
+    `rr zaplac --forma gotowka`, bo druga gotówka to nadpłata. Teraz polecenie odmawia i wskazuje zapłatę RR, a ta zapisuje
+    gotówkę raz. Ręcznie: 10 000 zł netto + 700 zł zwrotu = 10 700 zł brutto."""
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id)
+    (fz_id,) = conn.execute(
+        "SELECT faktura_zakupu_wystawienia_id FROM faktura_rr WHERE id = ?", (wynik.id,)
+    ).fetchone()
+
+    with pytest.raises(NieprawidloweDaneError, match="rr zaplac") as blad:
+        kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=fz_id,
+            data=date(2027, 4, 20),
+            kwota_tekst="10700,00",
+            kontekst=_kontekst(),
+        )
+    assert blad.value.kod == "zaplata.faktura_rr"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 0
+
+    _zaplac(cfg, conn, wynik.id, forma="gotowka", rachunek=None, tytul_przelewu=None)
+
+    zapisane = conn.execute("SELECT kwota FROM zaplata_bez_rachunku").fetchall()
+    assert [Decimal(kwota) for (kwota,) in zapisane] == [Decimal("10700")]
+
+
 def test_rolnik_wskazany_w_ksef_blokuje_wystawienie_poza_ksef(cfg, conn):
     rolnik_id = _rolnik(conn, wskazany=True)
     with pytest.raises(NieprawidloweDaneError) as blad:
