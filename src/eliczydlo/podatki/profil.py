@@ -860,12 +860,21 @@ def zaplanuj_zmiane_z_wynikiem(
             dzien_domkniecia = obowiazuje_od - timedelta(days=1)
             poczatek_otwartego = date.fromisoformat(otwarty["obowiazuje_od"])
             if dzien_domkniecia < poczatek_otwartego:
+                if obowiazuje_od == poczatek_otwartego:
+                    rada = (
+                        "Zmiana od dnia początku tego profilu poprawia jego dane w miejscu: "
+                        f"{_JAK_POPRAWIC_PROFIL}, z podstawą przejścia, jeśli dotyczy."
+                    )
+                else:
+                    rada = (
+                        "Popraw nie zmienia początku profilu, tylko jego dane, więc błędnej daty "
+                        "nie naprawi: nowy profil zaplanuj od późniejszej daty."
+                    )
                 raise NieprawidloweDaneError(
                     f"Nowy profil od {obowiazuje_od.isoformat()} zaczynałby się przed "
                     f"albo w dniu rozpoczęcia bieżącego profilu "
                     f"({poczatek_otwartego.isoformat()}) — data początku nowego profilu "
-                    f"musi być późniejsza. Popraw nie zmienia początku profilu, tylko jego dane, więc błędnej daty "
-                    "nie naprawi: nowy profil zaplanuj od późniejszej daty.",
+                    f"musi być późniejsza. {rada}",
                     kod="podatki.profil",
                 )
             _sprawdz_zmiane_formy_pit(

@@ -900,6 +900,20 @@ def test_zaplanuj_zmiane_w_srodku_roku_odmawia_gdy_ogon_zlozony_bez_zapisu(conn)
     assert _wiersze(conn) == [(otwarty, "2026-01-01", None, "liniowy", "1435")]
 
 
+def test_zmiana_od_dnia_poczatku_otwartego_odmawia_i_radzi_popraw(conn):
+    # Profil kwartalny od 1.10.2026 (np. nowy urząd). Zmiana na miesięczną od tego samego dnia nie może założyć nowego
+    # profilu, bo ten dzień jest początkiem bieżącego. Odmowa wskazuje `popraw`, które zmienia dane od początku profilu.
+    _zapisz(conn, obowiazuje_od=date(2026, 10, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
+    stan = _wiersze(conn)
+
+    with pytest.raises(NieprawidloweDaneError, match="podatki profil popraw"):
+        profil.zaplanuj_zmiane(
+            conn, obowiazuje_od=date(2026, 10, 1), forma_opodatkowania="liniowy",
+            podstawa_przejscia="prog_zal15", **{**_ZMIANA, "czestotliwosc_jpk": "miesieczna"},
+        )
+    assert _wiersze(conn) == stan
+
+
 def test_przejscie_ze_skali_na_ryczalt_od_maja_odmawia_bez_zapisu(conn):
     # Art. 9 ust. 1 ustawy o zryczałtowanym podatku dochodowym: wybór ryczałtu obejmuje rok podatkowy, a oświadczenie
     # składa się do 20. dnia miesiąca po pierwszym przychodzie w roku. Przejście od 1.05 dałoby rok z dwiema formami.
