@@ -624,6 +624,7 @@ def wystaw(
     offline_przypadek: OfflinePrzypadek | None = None,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     zastepuje_fakture_id: int | None = None,
     potwierdzono_zmiane_daty: bool = False,
     seria: numeracja.Seria = "FV",
@@ -754,7 +755,7 @@ def wystaw(
         )
     probe = replace(probe, metoda_kasowa=metoda_kasowa)
     _sprawdz_sprzedaz_poza_zawieszeniem(conn, seria, probe.data_sprzedazy)
-    oss_sprzedaz.sprawdz_sprzedaz(conn, probe)
+    oss_sprzedaz.sprawdz_sprzedaz(conn, probe, potwierdzono_przesuniecie=potwierdzono_przesuniecie_progu_oss)
     WalidatorXSD(cfg.sciezka("xsd") / "schemat_FA(3)_v1-0E.xsd").waliduj_lub_wyjatek(
         buduj_fa3(probe)
     )
@@ -779,6 +780,13 @@ def wystaw(
             dziennik.zapisz(
                 conn,
                 operacja="faktura_potwierdzenie_9a",
+                encja="faktura_sprzedazy",
+                dane_po={"faktura_id": szkic.id, "nabywca_nip": nabywca_nip},
+            )
+        if potwierdzono_przesuniecie_progu_oss:
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_potwierdzenie_prog_oss",
                 encja="faktura_sprzedazy",
                 dane_po={"faktura_id": szkic.id, "nabywca_nip": nabywca_nip},
             )

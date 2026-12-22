@@ -316,6 +316,30 @@ def test_dostawa_z_wczesniejsza_data_nie_przesuwa_progu_po_cichu(cfg_i_baza):
     sprzedaz.sprawdz_sprzedaz(conn, mala)
 
 
+def test_prog_przesuniety_wymaga_potwierdzenia_i_po_nim_zapisuje_dostawe(cfg_i_baza):
+    """Krajowo 31.03 na 40 000 zł (pod progiem), potem dostawa z 1.03 na 5 000 zł: suma do 31.03 to 45 000 zł.
+    Bez potwierdzenia odmowa wymienia fakturę z 31.03. Po potwierdzeniu dostawa zapisuje się i zostaje krajowa;
+    sprzedaż z 1.04 za 1 000 zł widzi przekroczony próg: 40 000 + 5 000 + 1 000 = 46 000 zł (art. 22a ust. 2).
+    Bez poprawki odmowa nie wymienia faktury z 31.03 i nie ma potwierdzenia."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2027-03-31", netto="40000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    dostawa = _dane(pozycje=(_pozycja("23", oss=OssPozycja("wsto")),), nabywca_kod="DE",
+                    data=date(2027, 3, 1), cena=Decimal("5000"))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.prog_przesuniety"
+    assert "1 z 2027-03-31" in str(blad.value)
+    sprzedaz.sprawdz_sprzedaz(conn, dostawa, potwierdzono_przesuniecie=True)
+    _sprzedaz(conn, 2, data="2027-03-01", netto="5000.00", stawka_vat="23", oss_rodzaj="wsto",
+              stawka_panstwa=None, zrodlo=None)
+    _sprzedaz(conn, 3, data="2027-04-01", netto="1000.00", stawka_vat="np I", oss_rodzaj="wsto",
+              stawka_panstwa="19", zrodlo="test: DE 19 %")
+    stan = uslugi_oss.stan(conn, date(2027, 4, 1))
+    assert stan.suma_biezacy_rok == Decimal("46000")
+    assert stan.przekroczony
+
+
 def test_zaliczka_i_rozliczenie_licza_sie_raz_w_progu(cfg_i_baza):
     """Zamówienie 25 000 zł (WSTO, DE): ZAL na 10 000 zł i ROZ na 15 000 zł reszty. Próg liczy 25 000 zł.
     Ta sama dostawa nie wchodzi dwa razy, a pozycje zamówienia są na obu fakturach. Ręcznie: 10 000 + 15 000 = 25 000.

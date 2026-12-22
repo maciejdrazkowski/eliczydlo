@@ -192,10 +192,13 @@ def _suma_progowa_z_nowa(
     return suma
 
 
-def _sprawdz_przesuniecie_progu(conn: sqlite3.Connection, dzien: date, wartosc: Decimal) -> None:
+def _sprawdz_przesuniecie_progu(
+    conn: sqlite3.Connection, dzien: date, wartosc: Decimal, *, potwierdzono: bool
+) -> None:
     """Nowa dostawa z `dzien` może przesunąć próg na już wystawione późniejsze faktury krajowe (art. 22a ust. 2
     ustawy o VAT): sprzedaż zapisana jako krajowa, a po wcześniejszym wpisie dostawy o wcześniejszej dacie
-    suma przekracza próg. Program nie zmienia wystawionych faktur (KSeF), więc odmawia i wskazuje je.
+    suma przekracza próg. Program nie zmienia wystawionych faktur (KSeF), więc bez potwierdzenia użytkownika
+    odmawia i wymienia wszystkie takie faktury; po potwierdzeniu zapisuje dostawę, a korektę wystawia się poza programem.
     Odmowa tylko gdy nowa dostawa zmienia wynik; próg przekroczony wcześniej nie blokuje."""
     nowa = (dzien, zaokr(wartosc))
     znaki = ",".join("?" * len(RODZAJE_PROGOWE))
@@ -208,6 +211,7 @@ def _sprawdz_przesuniecie_progu(conn: sqlite3.Connection, dzien: date, wartosc: 
         [*RODZAJE_PROGOWE, STAWKA_VAT_POZA_KRAJEM, *STATUSY_WYSTAWIONE, dzien.isoformat()],
     ).fetchall()
     reg = rejestracja(conn)
+    przesuniete: list[str] = []
     for numer, data_txt in kandydaci:
         data = date.fromisoformat(data_txt)
         prog = prog_pln_na_dzien(data)
@@ -226,16 +230,19 @@ def _sprawdz_przesuniecie_progu(conn: sqlite3.Connection, dzien: date, wartosc: 
             data_sprzedazy=data,
         )
         if po and not przed:
-            raise OssError(
-                f"Dostawa z {dzien.isoformat()} przesuwa próg na wystawioną wcześniej fakturę {numer} z "
-                f"{data.isoformat()}: po niej suma przekracza próg, więc tamta sprzedaż idzie w kraju konsumenta, "
-                "a nie krajową stawką. Program nie zmienia wystawionej faktury. Popraw datę albo kwotę tej dostawy "
-                "albo rozlicz sprzedaż poza programem.",
-                kod="oss.prog_przesuniety",
-            )
+            przesuniete.append(f"{numer} z {data.isoformat()}")
+    if przesuniete and not potwierdzono:
+        raise OssError(
+            f"Dostawa z {dzien.isoformat()} przesuwa próg na wystawione wcześniej faktury: {'; '.join(przesuniete)}. "
+            "Po przekroczeniu progu ich sprzedaż idzie w kraju konsumenta (art. 22a ust. 2 ustawy o VAT), a wystawiono "
+            "je krajowo, więc po przekroczeniu wymagają korekty. Program nie zmienia wystawionych faktur (KSeF). "
+            "Aby zapisać tę dostawę mimo to, potwierdź wystawienie (`--potwierdzam-przesuniecie-progu-oss` w CLI, "
+            "zaznaczenie potwierdzenia w oknie i na stronie); korektę wystaw poza programem.",
+            kod="oss.prog_przesuniety",
+        )
 
 
-def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
+def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury, *, potwierdzono_przesuniecie: bool = False) -> None:
     """Odmowa przed rezerwacją numeru, zanim faktura wyjdzie do KSeF (AGENTS, reguła 8).
 
     Przepisy: art. 22a i 28k (próg i wybór), art. 130a-130b (procedura, rejestracja).
@@ -326,7 +333,7 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
     except ValueError as blad:
         raise OssError(str(blad), kod="oss.waluta") from blad
     dzien = dane.data_sprzedazy
-    _sprawdz_przesuniecie_progu(conn, dzien, wartosc)
+    _sprawdz_przesuniecie_progu(conn, dzien, wartosc, potwierdzono=potwierdzono_przesuniecie)
     zagraniczna = cel_zagraniczny(
         prog_pln=prog_pln_na_dzien(dzien),
         suma_poprzedni_rok=_suma_progowa_pln(conn, dzien.year - 1),
