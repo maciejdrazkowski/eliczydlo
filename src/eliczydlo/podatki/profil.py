@@ -384,8 +384,10 @@ def _sprawdz_zmiane_formy_pit(
     if obowiazuje_od.month != 1 or obowiazuje_od.day != 1:
         raise NieprawidloweDaneError(
             f"Zmiana formy {poprzednia} → {nowa} od {obowiazuje_od.isoformat()} jest możliwa tylko od "
-            "1 stycznia: wybór i rezygnacja z podatku liniowego działają od początku roku podatkowego "
-            "(art. 9a ustawy o PIT). Zaplanuj zmianę na 1 stycznia następnego roku.", kod="podatki.profil"
+            "1 stycznia. Wybór liniowego obejmuje cały rok, w którym przypada pierwszy przychód, a rezygnacja "
+            "działa od następnego roku (art. 9a ust. 2–2b ustawy o PIT). Utrata prawa do liniowego w roku z usług dla "
+            "byłego pracodawcy (art. 9a ust. 3) daje skalę od początku roku, czyli od 1 stycznia tego roku. "
+            "Program nie zmienia formy w trakcie roku: zaplanuj zmianę na 1 stycznia właściwego roku.", kod="podatki.profil"
         )
 
 

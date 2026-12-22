@@ -492,6 +492,27 @@ def test_podstawa_poza_powrotem_z_kwartalnych_odmawia(conn):
     assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["miesieczna"]
 
 
+def test_zmiana_formy_w_srodku_roku_wskazuje_art_9a_ust_3_i_1_stycznia(conn):
+    """Liniowy na skalę od 1.07.2026 jest odmawiany (art. 9a PIT). Komunikat ma wskazać wyjątek z ust. 3
+    (utrata prawa w roku daje skalę od początku roku) i to, że program nie zmienia formy w trakcie roku.
+    Profil zostaje bez zmian."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", czestotliwosc_jpk="miesieczna")
+
+    with pytest.raises(NieprawidloweDaneError, match="art. 9a ust. 3") as blad:
+        profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania="skala",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="1435",
+            nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+            adres_urzedu="ul. Marszałkowska 100/102",
+        )
+    assert "od 1 stycznia tego roku" in str(blad.value)
+    assert [p.forma_opodatkowania for p in profil.lista(conn)] == ["liniowy"]
+
+
 def test_nieznana_podstawa_przejscia_odmawia(conn):
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
 
