@@ -5425,6 +5425,34 @@ def _polecenie_jpk_zamknij_probe(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_jpk_dopytaj_status(args: argparse.Namespace) -> int:
+    """`jpk dopytaj-status` — dopytuje bramkę o status wysyłki, która przerwała się po otwarciu sesji,
+    tym numerem referencyjnym, który zapisała próba. Zapisuje wynik i UPO albo odrzucenie. Gdy bramka
+    wciąż przetwarza, próba zostaje otwarta i polecenie wolno powtórzyć. Ta sama funkcja co okno i strona."""
+    from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi import jpk as uslugi_jpk
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = polecenia.dopytaj_status_jpk(
+            cfg, conn, kontekst=_kontekst(cfg, "jpk dopytaj-status"), okres=args.okres, srodowisko=args.srodowisko
+        )
+    except (VatJpkError, TimeoutError) as e:
+        print(f"BŁĄD (JPK): {e}")
+        return 1
+    finally:
+        conn.close()
+    print(
+        f"Próba wysyłki za {args.okres} ({args.srodowisko}): status {wynik.status}, "
+        f"numer referencyjny {wynik.wynik.numer_referencyjny}."
+    )
+    if wynik.sciezka_upo is not None:
+        print(f"UPO: {wynik.sciezka_upo}")
+    if args.srodowisko == "test":
+        print(uslugi_jpk.UWAGA_SRODOWISKO_TEST)
+    return 0
+
+
 def _wypisz_termin_dosylki(conn: sqlite3.Connection, faktura_id: int) -> None:
     """Termin dosyłki faktury wystawionej w trybie offline24, gdy ją ma (art. 106nda ust. 2
     ustawy o VAT). Faktura online i faktura z przypadkiem awaryjnym terminu tu nie mają."""
@@ -19376,6 +19404,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="wymagane: sprawdziłeś w e-Urzędzie Skarbowym, że deklaracja nie jest zarejestrowana",
     )
 
+    jpk_dopytaj_status_parser = jpk_sub.add_parser(
+        "dopytaj-status",
+        help="dopytaj bramkę o status wysyłki przerwanej po otwarciu sesji (numer referencyjny z próby)",
+    )
+    jpk_dopytaj_status_parser.add_argument("--okres", required=True, metavar="YYYY-MM")
+    jpk_dopytaj_status_parser.add_argument("--srodowisko", choices=["test", "prod"], required=True)
+
     jpk_pkpir_parser = jpk_sub.add_parser(
         "pkpir", help="wygeneruj JPK_PKPiR(3) za rok podatkowy z tabeli kpir_wpis"
     )
@@ -23032,6 +23067,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_jpk_przenies_upo(args)
         if args.jpk_polecenie == "zamknij-probe":
             return _polecenie_jpk_zamknij_probe(args)
+        if args.jpk_polecenie == "dopytaj-status":
+            return _polecenie_jpk_dopytaj_status(args)
         if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "generuj":
             return _jpk_kr_pd_generuj(args)
         if args.jpk_polecenie == "kr-pd" and args.jpk_kr_pd_polecenie == "podglad":

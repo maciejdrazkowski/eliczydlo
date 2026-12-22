@@ -183,6 +183,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_ksiege_glowna_csv": Wpis("ksiegi_obroty_salda", "5"),
     # Zamknięcie próby JPK odrzuconej: okno i strona wołają tę samą funkcję co `jpk zamknij-probe`.
     "zamknij_probe_jpk_odrzucona": Wpis("vat_jpk", "4"),
+    # Dopytanie o status przerwanej wysyłki JPK: okno i strona wołają tę samą funkcję co `jpk dopytaj-status`.
+    "dopytaj_status_jpk": Wpis("vat_jpk", "4"),
     # Zestawienie roczne CIT: okno i strona wołają tę samą funkcję co `cit roczne --wydruk`.
     "zapisz_wydruk_ewidencji_rocznej_cit": Wpis("cit", "4"),
     "zapisz_wydruk_skladki": Wpis("podatki", "3"),

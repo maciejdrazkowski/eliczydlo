@@ -4322,6 +4322,23 @@ def zamknij_probe_jpk_odrzucona(
     return uslugi_jpk.zamknij_probe_odrzucona(conn, okres, srodowisko, kontekst=kontekst)
 
 
+def dopytaj_status_jpk(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    srodowisko: str,
+    client: httpx.Client | None = None,
+) -> WynikWysylkiIZapisu:
+    """Dopytanie bramki o status wysyłki JPK za `okres`, która przerwała się po otwarciu sesji:
+    ta sama funkcja co CLI `jpk dopytaj-status`, okno i strona (kolejka workera). Zapisuje wynik
+    i UPO albo zostawia próbę otwartą, gdy bramka wciąż przetwarza."""
+    return uslugi_jpk.dopytaj_status_wysylki(
+        cfg, conn, okres, kontekst=kontekst, srodowisko=srodowisko, client=client
+    )
+
+
 def ostrzezenie_jpk_v7k(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
     """Zdanie o art. 99 ust. 3a pkt 1 (12 miesięcy od rejestracji) dla JPK_V7K
     za `okres`, albo napis pusty. Strona pokazuje je na ekranie, bo plik idzie

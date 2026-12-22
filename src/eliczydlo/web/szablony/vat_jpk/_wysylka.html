@@ -25,5 +25,12 @@
   <label>Wpisz ZAMKNIJ PROBE JPK {{ okres }} <input name="potwierdzenie" required autocomplete="off"></label>
   <button type="submit" id="przycisk-zamknij-probe">Zamknij próbę jako odrzuconą</button>
 </form>
+{#- Wysyłka przerwana po otwarciu sesji: dopytanie bramki o status zapisuje wynik i UPO albo zostawia próbę otwartą. -#}
+<form method="post" action="/vat-jpk/dopytaj-status" hx-post="/vat-jpk/dopytaj-status" hx-target="#zadanie-wysylki">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token_dopytaj_status }}">
+  <input type="hidden" name="okres" value="{{ okres }}">
+  <button type="submit" id="przycisk-dopytaj-status">Dopytaj bramkę o status wysyłki</button>
+</form>
 <p><a class="przycisk" href="/vat-jpk/podglad?okres={{ okres }}&amp;typ=upo">Podgląd UPO z wysyłki</a></p>
 {{ formularz_wgrywania("/vat-jpk/podglad-plik", token_podgladu, "plik-podglad-upo", ".xml", "8 MiB", "Podgląd UPO z pliku", [("typ", "upo")]) }}

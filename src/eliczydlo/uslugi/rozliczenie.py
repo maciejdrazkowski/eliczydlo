@@ -1244,8 +1244,9 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
                 blokuje_wysylke=False,
                 obchodzalna=False,
                 rozwiazanie=(
-                    "sprawdź stan wysyłki po stronie urzędu i zapisz wynik, "
-                    f"zanim zamkniesz {okres}"
+                    "gdy bramka ma numer referencyjny: `python -m eliczydlo jpk dopytaj-status "
+                    f"--okres {okres} --srodowisko prod` (zapisuje wynik i UPO); "
+                    "gdy deklaracja nie jest zarejestrowana: `jpk zamknij-probe`"
                 ),
             )
         )

@@ -206,6 +206,7 @@ def _widok(
         ),
         "token_wysylki": operacje.nowy_token(),
         "token_zamknij_probe": operacje.nowy_token(),
+        "token_dopytaj_status": operacje.nowy_token(),
         "token_podgladu": operacje.nowy_token(),
     }
     if okres:
@@ -853,6 +854,34 @@ def zamknij_probe(
         except Exception as blad:  # noqa: BLE001 — odmowa domeny wraca na stronę, nie jest awarią
             return _strona(request, kon, napis, kon.rok_biezacy, blad=opis_odmowy(blad), status=409)
         return _strona(request, kon, napis, kon.rok_biezacy)
+
+
+@router.post("/vat-jpk/dopytaj-status")
+def dopytaj_status(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+) -> Response:
+    """Dopytanie bramki o status wysyłki JPK za okres, która przerwała się po otwarciu sesji.
+    Zadanie idzie do kolejki workera (sieci nie ma w procesie strony), ta sama funkcja co CLI
+    `jpk dopytaj-status`. Bez potwierdzenia: nic nie idzie do urzędu, bramka tylko odpowiada statusem."""
+    token = operacje.sprawdz_token(token_operacji)
+    napis = okres_z_napisu(okres)
+    with otworz(request, EKRAN) as kon:
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "jpk_dopytaj_status",
+                {"okres": napis, "srodowisko": srodowisko_wysylki_jpk(kon.cfg)},
+                kontekst=kon.kontekst(f"strona: dopytanie o status JPK za {napis}"),
+            )
+        except KolejkaError as blad:
+            if blad.kod == "kolejka.konflikt_tokenu":
+                return fragment_zadania(request, None, blad=str(blad), status=409)
+            return fragment_zadania(request, None, blad=str(blad), status=400)
+
+    return fragment_zadania(request, zadanie)
 
 
 @router.post("/vat-jpk/wyslij-v7k")
