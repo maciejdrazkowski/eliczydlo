@@ -5541,8 +5541,8 @@ def skoryguj_umowe_placowa(
     ppk_rezygnacja_tekst: str | None = None,
     zarzad_inny_platnik: bool | None = None,
     wymiar_etatu: str | None = None,
-    pit2_platnikow: int = 1,
-    wniosek_31c: bool = False,
+    pit2_platnikow: int,
+    wniosek_31c: bool,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
 ) -> None:
     """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
