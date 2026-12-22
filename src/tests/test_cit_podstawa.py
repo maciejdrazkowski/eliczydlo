@@ -444,6 +444,7 @@ def test_zaliczka_likwidacji_nie_bierze_wyniku_okresu_otwartego_przed_otwarciem(
     assert podatki_cit.wynik_rachunkowy(conn, okres=stary, na_dzien=stary.data_do) == wynik_oczekiwany
 
     likwidacja_id = uslugi_likwidacja.stan(conn).okres_id
+    _kartoteka_likwidacji(conn)
     _sprzedaz(conn, date(2027, 10, 5), Decimal("20000"))
     potwierdz_stawke_cit_testowo(conn, okres_id=likwidacja_id)
     # Zysk 100 000 zł z okresu 2027 jest dodatni, więc program chce kursu progu art. 38ae z 29.09.2027.
@@ -510,6 +511,19 @@ def test_zaliczki_roku_obrotowego_nie_licza_wplat_poprzedniego_roku(spolka_rok_o
     assert ewidencja.do_zaplaty == Decimal("5000")
 
 
+def _kartoteka_likwidacji(conn) -> None:
+    """Okres likwidacji zaczyna się 30.09.2027, więc status na ten rok potwierdza kartoteka od tego dnia.
+    Kartoteka od 1.01.2027 należy do innego okresu, a program nie przenosi statusu z poprzedniego okresu."""
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT likwidacji"),
+        obowiazuje_od=date(2027, 9, 30),
+        status_podatnika="maly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="przychód poniżej limitu, protokół ZW nr 3/2026 (okres likwidacji)",
+    )
+
+
 @pytest.fixture
 def spolka_likwidacja(tmp_path: Path):
     """Okres do 29.09.2027 i okres od 30.09.2027: granica wypada w połowie września."""
@@ -521,6 +535,7 @@ def spolka_likwidacja(tmp_path: Path):
             ("likwidacja", date(2027, 9, 30), _KONIEC_2027),
         ),
     )
+    _kartoteka_likwidacji(conn)
     # Okres przed likwidacją ma poprzedni rok dla progu art. 38ae, więc jego kurs NBP z 29.09.2027
     # (ostatni dzień roboczy) musi być zapisany, zanim stawka likwidacji się policzy.
     podatki_cit.zapisz_kurs_roku_art38ae(
