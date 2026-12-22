@@ -8,3 +8,4 @@
 {% else %}
 <div class="zadanie"><p class="blad">{{ blad }}</p></div>
 {% endif %}
+{% if nowy_token %}<input type="hidden" id="{{ nowy_token[0] }}" name="token_operacji" value="{{ nowy_token[1] }}" hx-swap-oob="true">{% endif %}

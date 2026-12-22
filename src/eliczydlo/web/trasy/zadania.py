@@ -30,12 +30,20 @@ router = APIRouter()
 
 
 def fragment_zadania(
-    request: Request, zadanie: kolejka.Zadanie | None, *, blad: str = "", status: int = 200
+    request: Request,
+    zadanie: kolejka.Zadanie | None,
+    *,
+    blad: str = "",
+    status: int = 200,
+    nowy_token: tuple[str, str] | None = None,
 ) -> Response:
     """Fragment HTMX stanu zadania kolejki (`_zadanie.html`): odpytuje sam
     siebie co 2 s do stanu końcowego. Wspólny dla wszystkich ekranów — trasa
     ekranu zleca `kolejka.zlec` i zwraca ten fragment; stan odpytuje
-    `GET /zadania/{token}` (dowolny rodzaj zadania)."""
+    `GET /zadania/{token}` (dowolny rodzaj zadania).
+
+    `nowy_token` (id pola, token) podmienia w formularzu pole tokenu operacji po zleceniu.
+    Bez tego po przyjęciu zadania ten sam token daje odmowę konfliktu przy poprawionych danych."""
     widok = None
     if zadanie is not None:
         widok = {
@@ -49,7 +57,10 @@ def fragment_zadania(
             "blad_zadania": (zadanie.wynik or {}).get("blad", "") if zadanie.stan == "blad" else "",
         }
     return SZABLONY.TemplateResponse(
-        request, "_zadanie.html", {"z": widok, "blad": blad}, status_code=status
+        request,
+        "_zadanie.html",
+        {"z": widok, "blad": blad, "nowy_token": nowy_token},
+        status_code=status,
     )
 
 

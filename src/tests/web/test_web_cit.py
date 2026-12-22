@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import date
 
 import pytest
@@ -438,11 +439,11 @@ def test_odpowiedz_art38ae_po_zapisie_odswieza_widok_z_nowym_tokenem(
 
 
 @SPOLKA
-def test_nkup_po_odmowie_wykonuje_poprawione_wysylanie_i_odswieza_widok(
+def test_nkup_po_odmowie_wykonuje_poprawione_wysylanie_i_wraca_na_okres(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
 ):
     """Odmowa nkupu nic nie zapisuje, więc zwalnia token: poprawione wysłanie z tym samym tokenem się wykonuje.
-    Sukces odsyła HX-Refresh, jak przy pozostałych formularzach z odmową (CIT, zespół formularzy różnic)."""
+    Sukces przenosi na ewidencję okresu wybranego w formularzu (HX-Redirect), a nie na odświeżenie adresu."""
     okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     wolania: list[str] = []
 
@@ -464,7 +465,7 @@ def test_nkup_po_odmowie_wykonuje_poprawione_wysylanie_i_odswieza_widok(
     sukces = klient.post("/cit/samochod/nkup", data={**dane, "kwota": "4000,00"})
     assert wolania == ["", "4000,00"]
     assert sukces.status_code == 200
-    assert sukces.headers.get("HX-Refresh") == "true"
+    assert sukces.headers.get("HX-Redirect") == f"/cit?okres_id={okres_id}"
 
 
 @SPOLKA
@@ -516,3 +517,102 @@ def test_wydruk_zestawienia_rocznego_zapisuje_plik_i_oddaje_go_do_pobrania(
     (plik,) = katalog.iterdir()
     assert plik.name in odp.headers["content-disposition"]
     assert odp.content == plik.read_bytes()
+
+
+_NOWY_TOKEN_STAWKI = re.compile(r'id="token-stawka" name="token_operacji" value="([^"]+)"')
+_NOWY_TOKEN_KURSU = re.compile(r'id="token-kurs-38ae" name="token_operacji" value="([^"]+)"')
+
+
+@SPOLKA
+def test_stawka_po_zleceniu_daje_nowy_token_i_poprawione_wysylanie_przechodzi(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Po przyjęciu zlecenia strona dostaje nowy token w tej samej odpowiedzi (OOB). Bez tego poprawione
+    wysyłanie z tym samym tokenem kończy się konfliktem, bo token jest już związany z pierwszymi danymi."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    pierwsze = klient.post(
+        "/cit/stawka/potwierdz",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_id),
+            "wylaczenie_1a": "nie", "wylaczenie_1c": "nie", "zyski_kapitalowe": "nie",
+        },
+    )
+    assert pierwsze.status_code == 200
+    nowy = _NOWY_TOKEN_STAWKI.search(pierwsze.text)
+    assert nowy is not None and nowy.group(1) != TOKEN
+    drugie = klient.post(
+        "/cit/stawka/potwierdz",
+        data={
+            "csrf": csrf_sesji, "token_operacji": nowy.group(1), "okres_id": str(okres_id),
+            "wylaczenie_1a": "tak", "wylaczenie_1c": "nie", "zyski_kapitalowe": "nie",
+        },
+    )
+    assert drugie.status_code == 200
+    zadania = baza_ksiegowa.execute("SELECT parametry FROM kolejka_zadan ORDER BY id").fetchall()
+    assert [json.loads(p)["ust_1a"] for (p,) in zadania] == [False, True]
+
+
+@SPOLKA
+def test_kurs_38ae_po_zleceniu_daje_nowy_token_i_drugi_okres_przechodzi(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zlecenie kursu z tym samym tokenem i innym okresem to konflikt. Po pierwszym zleceniu formularz
+    dostaje nowy token, więc drugi okres idzie do kolejki."""
+    okres_2026 = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    pierwsze = klient.post("/cit/art38ae/kurs", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_2026)})
+    assert pierwsze.status_code == 200
+    nowy = _NOWY_TOKEN_KURSU.search(pierwsze.text)
+    assert nowy is not None and nowy.group(1) != TOKEN
+    drugie = klient.post("/cit/art38ae/kurs", data={"csrf": csrf_sesji, "token_operacji": nowy.group(1), "okres_id": str(okres_2027)})
+    assert drugie.status_code == 200
+    zadania = baza_ksiegowa.execute("SELECT parametry FROM kolejka_zadan ORDER BY id").fetchall()
+    assert [json.loads(p)["okres_id"] for (p,) in zadania] == [okres_2026, okres_2027]
+
+
+@SPOLKA
+def test_korekta_do_innego_okresu_wraca_na_ewidencje_tego_okresu(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Wiersz dopisany do okresu wybranego w formularzu ma być widoczny po powrocie. Strona przenosi na
+    `/cit?okres_id=` tego okresu, a nie odświeża adres z poprzedniego okresu."""
+    okres_2026 = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    zaloguj(klient, zegar)
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(
+            okres_2026,
+            csrf=csrf_sesji,
+            rodzaj="przychod_niepodatkowy",
+            kwota="500,00",
+            opis="Dywidenda",
+            podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+        ),
+    )
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Redirect") == f"/cit?okres_id={okres_2026}"
+    assert "HX-Refresh" not in odp.headers
+    assert "Dywidenda" in html.unescape(klient.get(f"/cit?okres_id={okres_2026}").text)
+    assert "Dywidenda" not in klient.get(f"/cit?okres_id={okres_2027}").text
+
+    def szpieg(cfg, conn, *, kontekst, okres_obrotowy_id, **kwargs):
+        return 7
+
+    monkeypatch.setattr(polecenia, "ujmij_koszt_samochodu", szpieg)
+    odp = klient.post(
+        "/cit/samochod/nkup",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_2027), "data_ujecia": "2027-03-31",
+            "rodzaj": "leasing", "kwota": "4000,00", "opis": "Leasing", "naped": "elektryczny",
+            "emisja_co2": "", "wartosc": "", "czesc": "",
+        },
+    )
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Redirect") == f"/cit?okres_id={okres_2027}"
