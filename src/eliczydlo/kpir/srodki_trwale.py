@@ -235,7 +235,7 @@ def _sprawdz_potwierdzenie_placowki(kst: str, rodzaj_skladnika: str | None, potw
         return
     if stawka != Decimal("0.025"):
         raise KpirError(
-            f"KST {kst!r} to pozycja 110 Wykazu z roczną stawką 2,5 %. Podaj stawkę 0,025 wprost.",
+            f"KST {kst!r} to pozycja 110 Wykazu z roczną stawką 2,5 %. Podaj 2,5 % (w wierszu poleceń `--stawka 0.025`).",
             kod="kpir.placowka_stawka",
         )
     if not potwierdzam:

@@ -1070,6 +1070,8 @@ def test_placowka_110_ze_stawka_innej_niz_wykaz_jest_odmowa(conn: sqlite3.Connec
             potwierdzam_placowke=True,
         )
     assert blad.value.kod == "kpir.placowka_stawka"
+    # Komunikat podaje stawkę tak, jak ją przyjmują okno i strona (w procentach), a w wierszu poleceń 0.025.
+    assert "Podaj 2,5 % (w wierszu poleceń `--stawka 0.025`)" in str(blad.value)
     assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
 
 
