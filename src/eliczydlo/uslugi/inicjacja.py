@@ -525,21 +525,50 @@ def braki_konfiguracji(cfg: Konfiguracja) -> tuple[str, ...]:
     return tuple(braki)
 
 
+#: Wagi cyfry kontrolnej NIP-u dla dziewięciu pierwszych cyfr. Reszta z sumy
+#: iloczynów przez 11 to cyfra dziesiąta; reszta 10 oznacza, że takiego NIP-u nie ma.
+_WAGI_NIP = (6, 5, 7, 2, 3, 4, 5, 6, 7)
+_CYFRY = "0123456789"
+
+
 def normalizuj_nip(nip: str) -> str:
-    """NIP bez separatorów. Odmawia, gdy nie zostaje dokładnie dziesięć
-    cyfr — NIP jest tu identyfikatorem podmiotu w `entity_id`, segmentem
-    katalogu sekretów, segmentem ścieżki backupu i częścią nazwy zadania
-    Harmonogramu. Literówka w nim rozjeżdża wszystkie cztery naraz i
-    ujawnia się dopiero przy pierwszej wysyłce."""
-    cyfry = "".join(znak for znak in nip if znak.isdigit())
-    if len(cyfry) != 10:
+    """NIP bez separatorów, ze sprawdzeniem cyfry kontrolnej.
+
+    Dopuszczone są spacje, myślniki i przedrostek `PL`. Każdy inny znak
+    odmawia — także litera, która wcześniej była wyrzucana po cichu i
+    zamieniała napisany NIP w inny numer. NIP jest tu identyfikatorem
+    podmiotu w `entity_id`, segmentem katalogu sekretów, segmentem ścieżki
+    backupu i częścią nazwy zadania Harmonogramu. Literówka w nim rozjeżdża
+    wszystkie cztery naraz, a cyfra kontrolna wyłapuje ją przed mkdir."""
+    oczyszczony = nip.strip()
+    if oczyszczony[:2].upper() == "PL":
+        oczyszczony = oczyszczony[2:]
+    oczyszczony = oczyszczony.replace(" ", "").replace("-", "")
+    if len(oczyszczony) != 10 or any(znak not in _CYFRY for znak in oczyszczony):
         raise InicjacjaError(
-            f"NIP {nip!r} nie ma dziesięciu cyfr. Podaj NIP podmiotu — to on "
-            "jest identyfikatorem bazy (entity_id), segmentem katalogu "
-            "sekretów, segmentem ścieżki kopii zapasowych i częścią nazwy "
-            "zadania w Harmonogramie Windows.", kod="inicjacja.nip"
+            f"NIP {nip!r} nie ma dziesięciu cyfr. Dopuszczone są spacje, "
+            "myślniki i przedrostek PL; każdy inny znak (także litera) jest "
+            "odmową, a nie pomijaniem. Podaj NIP podmiotu — to on jest "
+            "identyfikatorem bazy (entity_id), segmentem katalogu sekretów, "
+            "segmentem ścieżki kopii zapasowych i częścią nazwy zadania w "
+            "Harmonogramie Windows.", kod="inicjacja.nip"
         )
-    return cyfry
+    reszta = sum(int(znak) * waga for znak, waga in zip(oczyszczony, _WAGI_NIP)) % 11
+    if reszta == 10:
+        raise InicjacjaError(
+            f"NIP {nip!r} nie istnieje: z jego dziewięciu pierwszych cyfr "
+            "nie da się wyliczyć cyfry kontrolnej. Sprawdź NIP w dokumencie "
+            "rejestrowym (KRS, CEIDG, zgłoszenie VAT-R).", kod="inicjacja.nip_cyfra_kontrolna"
+        )
+    if reszta != int(oczyszczony[9]):
+        raise InicjacjaError(
+            f"NIP {nip!r} nie przechodzi sprawdzenia cyfry kontrolnej: ostatnia "
+            f"cyfra to {oczyszczony[9]}, a z pozostałych wynika {reszta}. "
+            "Literówka w NIP-zie rozjechałaby bazę, katalog sekretów i zadanie "
+            "na stałe, więc program odmawia przed założeniem czegokolwiek. "
+            "Sprawdź NIP w dokumencie rejestrowym.", kod="inicjacja.nip_cyfra_kontrolna"
+        )
+    return oczyszczony
 
 
 def _jest_sladem_logu_okna(sciezka: Path) -> bool:

@@ -411,6 +411,48 @@ def test_nip_z_separatorami_jest_przyjmowany(tmp_path: Path, rejestr: Path) -> N
     assert wynik.entity_id == NIP_NOWY
 
 
+def test_nip_z_bledna_cyfra_kontrolna_konczy_sie_odmowa_przed_katalogiem(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Jedna przekręcona cyfra daje numer, który wygląda jak NIP i nie
+    istnieje. Dla 1132988884 suma ważona z wagami 6,5,7,2,3,4,5,6,7 to
+    6+5+21+4+27+32+40+48+56 = 239; 239 mod 11 = 8, a ostatnia cyfra to 4.
+
+    MUTACJA-DOWOD: bez sprawdzenia cyfry kontrolnej w `normalizuj_nip`
+    katalog powstaje, a test jest czerwony."""
+    katalog = tmp_path / "podmioty" / "nowa"
+
+    with pytest.raises(InicjacjaError, match="cyfry kontrolnej"):
+        _zaloz(tmp_path, rejestr, katalog=katalog, nip="1132988884")
+
+    assert not katalog.exists()
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
+
+
+def test_nip_z_litera_konczy_sie_odmowa_zamiast_cichego_wyrzucenia(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Litera wyrzucana po cichu zamieniała `1132988888A` w NIP 1132988888,
+    czyli zakładała podmiot pod numerem, którego nikt nie napisał.
+
+    MUTACJA-DOWOD: stare `isdigit()` przepuszcza ten napis i katalog powstaje."""
+    katalog = tmp_path / "podmioty" / "nowa"
+
+    with pytest.raises(InicjacjaError, match="dziesięciu cyfr"):
+        _zaloz(tmp_path, rejestr, katalog=katalog, nip="1132988888A")
+
+    assert not katalog.exists()
+
+
+@pytest.mark.parametrize("nip", ["PL 113-298-88-88", " 1132988888 "])
+def test_nip_z_przedrostkiem_pl_i_spacjami_jest_przyjmowany(
+    tmp_path: Path, rejestr: Path, nip: str
+) -> None:
+    wynik = _zaloz(tmp_path, rejestr, nip=nip)
+
+    assert wynik.entity_id == NIP_NOWY
+
+
 def test_koperta_w_imieniu_cudzego_podmiotu_konczy_sie_odmowa(
     tmp_path: Path, rejestr: Path
 ) -> None:
