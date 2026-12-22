@@ -1163,6 +1163,7 @@ def _polecenie_ksiegi_likwidacja_otworz(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"ksiegi likwidacja otworz {args.data}"),
             data_tekst=args.data,
             podstawa=args.podstawa,
+            koniec_roku_tekst=args.koniec_roku,
         )
     except (NieprawidloweDaneError, KsiegiError) as e:
         print(f"BŁĄD: {e}")
@@ -1369,8 +1370,9 @@ def _polecenie_ksiegi_dekret_lista(args: argparse.Namespace) -> int:
     if not dekrety:
         print(f"W okresie {args.okres} nie ma ani jednego dekretu.")
     for wiersz in dekrety:
+        nr_w_dzienniku = "-" if wiersz["nr_w_dzienniku"] is None else wiersz["nr_w_dzienniku"]
         print(
-            f"{wiersz['id']:>5}  nr {wiersz['numer']:<5} "
+            f"{wiersz['id']:>5}  nr {nr_w_dzienniku:<5} "
             f"{wiersz['data_operacji']}  {wiersz['status']:<13} {wiersz['opis']}"
         )
     conn.close()
@@ -2376,7 +2378,7 @@ def _polecenie_ksiegi_ksiega(args: argparse.Namespace) -> int:
         znacznik = "  STORNO" if w.storno else ""
         opis = w.opis_dekretu if w.opis_zapisu is None else f"{w.opis_dekretu} / {w.opis_zapisu}"
         print(
-            f"  {w.data_operacji.isoformat()}  nr {w.numer_dekretu:<5} "
+            f"  {w.data_operacji.isoformat()}  nr {'-' if w.numer_dekretu is None else w.numer_dekretu:<5} "
             f"{w.konto_numer:<20} {w.strona:<3} {formatuj_kwote(w.kwota):>15} "
             f"saldo {formatuj_kwote(w.saldo_narastajaco):>15}  {opis}{znacznik}"
         )
@@ -6242,6 +6244,8 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "kurs uzupelnij"),
             kurs=args.kurs,
             tabela=args.tabela,
+            kurs_vat=args.kurs_vat,
+            tabela_vat=args.tabela_vat,
             z_nbp=args.z_nbp,
         )
     except NieprawidloweDaneError as e:
@@ -6262,11 +6266,14 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
         print(f"Uzupełniono kurs faktury {wynik.numer_faktury}: {kurs} ({zrodlo}).")
     print(f"  netto w złotych dla KPiR: {wynik.netto_pln} zł")
     if wynik.kurs_vat is not None:
-        # Kurs VAT (art. 31a ustawy o VAT) zapisuje się tylko z NBP, gdy dzień tabeli VAT różni się od dnia PIT.
-        assert wynik.data_publikacji_vat is not None
+        # Kurs VAT (art. 31a ustawy o VAT) zapisuje się wtedy, gdy dzień tabeli VAT różni się od dnia PIT.
+        # Wpis ręczny nie ma dnia publikacji, kurs z NBP ma.
+        if wynik.data_publikacji_vat is not None:
+            zrodlo_vat = f"z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()}"
+        else:
+            zrodlo_vat = f"wpisany ręcznie, tabela {wynik.tabela_vat}"
         print(
-            f"  kurs VAT (art. 31a ustawy o VAT): {str(wynik.kurs_vat).replace('.', ',')} "
-            f"(z NBP, tabela {wynik.tabela_vat} z dnia {wynik.data_publikacji_vat.isoformat()})."
+            f"  kurs VAT (art. 31a ustawy o VAT): {str(wynik.kurs_vat).replace('.', ',')} ({zrodlo_vat})."
         )
     return 0
 
@@ -18079,6 +18086,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ksiegi_likwidacja_otworz.add_argument(
         "--podstawa", required=True, help="numer uchwały wspólników albo wpis do KRS"
     )
+    ksiegi_likwidacja_otworz.add_argument(
+        "--koniec-roku",
+        default=None,
+        metavar="RRRR-MM-DD",
+        help="ostatni dzień przyjętego roku obrotowego, w którym leży dzień otwarcia; podaj tylko wtedy, gdy "
+        "program odmawia, bo zapisy nie pokazują początku roku",
+    )
     ksiegi_likwidacja_ogloszenie = ksiegi_likwidacja_sub.add_parser(
         "ogloszenie", help="wpisz datę ogłoszenia o otwarciu likwidacji i wezwaniu wierzycieli (KSH art. 279)"
     )
@@ -22726,6 +22740,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     uzupelnij_parser.add_argument("--kurs", default=None, metavar="KURS", help="kurs wpisany z tab NBP, np. 4,3100")
     uzupelnij_parser.add_argument(
         "--tabela", default=None, metavar="TABELA", help="numer tabeli NBP, np. 173/A/NBP/2026"
+    )
+    uzupelnij_parser.add_argument(
+        "--kurs-vat",
+        default=None,
+        metavar="KURS",
+        help="kurs VAT wpisany z tab NBP z dnia przed powstaniem obowiązku, gdy waluta nie jest w tabeli A",
+    )
+    uzupelnij_parser.add_argument(
+        "--tabela-vat", default=None, metavar="TABELA", help="numer tabeli NBP dla kursu VAT, np. 173/B/NBP/2026"
     )
     nbp_parser = kurs_sub.add_parser(
         "nbp",

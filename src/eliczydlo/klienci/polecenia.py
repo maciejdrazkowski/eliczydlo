@@ -3028,12 +3028,15 @@ def uzupelnij_kurs_zakupu(
     kontekst: Kontekst,
     kurs: str | None = None,
     tabela: str | None = None,
+    kurs_vat: str | None = None,
+    tabela_vat: str | None = None,
     z_nbp: bool = False,
     client: "httpx.Client | None" = None,
 ) -> uslugi_kursy.WynikUzupelnieniaKursu:
     """Kurs idzie napisem z formularza albo z wiersza poleceń (`core.kwoty` czyta
     przecinek i kropkę), a odczyt z NBP idzie przez usługę. CLI `kurs uzupelnij`,
-    okno i strona (kolejka `faktura_kurs_uzupelnij`) wołają tę samą funkcję."""
+    okno i strona (kolejka `faktura_kurs_uzupelnij`) wołają tę samą funkcję. Kurs VAT wpisany
+    ręcznie (`kurs_vat`, `tabela_vat`) ma te same zasady co kurs PIT."""
     return uslugi_kursy.uzupelnij_kurs_zakupu(
         cfg,
         conn,
@@ -3041,6 +3044,8 @@ def uzupelnij_kurs_zakupu(
         kontekst=kontekst,
         kurs=None if kurs is None else parsuj_kwote(kurs),
         tabela=tabela,
+        kurs_vat_reczny=None if kurs_vat is None else parsuj_kwote(kurs_vat),
+        tabela_vat_reczna=tabela_vat,
         z_nbp=z_nbp,
         client=client,
     )
@@ -4024,12 +4029,20 @@ def wznow_zawieszenie(
 
 
 def otworz_likwidacje(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, data_tekst: str, podstawa: str
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    data_tekst: str,
+    podstawa: str,
+    koniec_roku_tekst: str | None = None,
 ) -> uslugi_likwidacja.WynikOtwarcia:
     """„Otwórz likwidację” (skrzynka, strona, okno): ta sama funkcja co CLI
     `ksiegi likwidacja otworz`, `uslugi.likwidacja.otworz`. Odmowa przychodzi jako wyjątek
     z komunikatem dla użytkownika, bez zapisu."""
-    return uslugi_likwidacja.otworz(cfg, conn, kontekst, data_tekst=data_tekst, podstawa=podstawa)
+    return uslugi_likwidacja.otworz(
+        cfg, conn, kontekst, data_tekst=data_tekst, podstawa=podstawa, koniec_roku_tekst=koniec_roku_tekst
+    )
 
 
 def wpisz_ogloszenie_likwidacji(
@@ -10000,7 +10013,7 @@ def pobierz_dziennik(
     wiersze = tuple(
         WierszDziennika(
             id=int(wiersz["id"]),
-            numer=str(wiersz["numer"]),
+            numer="-" if wiersz["nr_w_dzienniku"] is None else str(wiersz["nr_w_dzienniku"]),
             data_operacji=str(wiersz["data_operacji"]),
             data_zaksiegowania=str(wiersz["data_zaksiegowania"]),
             opis=str(wiersz["opis"]),
