@@ -471,3 +471,93 @@ def test_krok_4_spolki_cywilnej_pokazuje_vat_a_nie_pit_ani_skladke(conn, cfg):
     assert len(wynik.nie_dotyczy) == 2
     assert wynik.nie_dotyczy[0].startswith("PIT-36L")
     assert wynik.nie_dotyczy[1].startswith("Składka zdrowotna")
+
+
+def _koszt_zakupu(conn: sqlite3.Connection, *, nr: str, netto: float, kolumna: str, miesiac: str) -> None:
+    """Faktura zakupu zaksięgowana do KPiR w `miesiac`. Kolumna '12' i '13' idą wprost, '15' idzie też do
+    kol. 16 (razem wydatki), tak jak w `kpir.model.zaksieguj_fakture_zakupu`."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, ?, '1112223344', 'Dostawca Testowy', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml')
+        """,
+        (
+            nr,
+            f"FV/{nr}",
+            f"{miesiac}-10",
+            f"{miesiac}-10",
+            f"{miesiac}-10",
+            f"{miesiac}-10",
+            netto,
+            round(netto * 0.23, 2),
+            round(netto * 1.23, 2),
+        ),
+    )
+    conn.commit()
+    kpir_model.zaksieguj_fakture_zakupu(
+        conn, db.wymagany_lastrowid(cur), miesiac=miesiac, kolumna_kosztu=kolumna
+    )
+
+
+def test_spadek_dochodu_narastajacego_daje_zaliczke_zero_i_nie_zawyza_nastepnej(conn, cfg):
+    """Styczeń: przychód 20 000,00 zł, zaliczka 1 900,00 zł każdemu. Luty: koszty 8 000,00 zł, dochód narastająco
+    12 000,00 zł, udział 6 000,00 zł, zaliczka narastająco 19 % = 1 140,00 zł, minus 1 900,00 zł daje -760,00 zł,
+    więc zaliczka 0,00 zł. Marzec: przychód 10 000,00 zł, dochód narastająco 22 000,00 zł, udział 11 000,00 zł,
+    zaliczka narastająco 2 090,00 zł, minus 1 900,00 zł zapisane (styczeń 1 900,00 zł, luty 0,00 zł) daje 190,00 zł.
+    Gdyby ujemna zaliczka lutowa została zapisana, marcowa wyniosłaby 2 090,00 - 1 140,00 = 950,00 zł."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    _koszt_zakupu(conn, nr="K-luty", netto=8000.0, kolumna="15", miesiac="2027-02")
+
+    luty = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    assert [z.zaliczka_narastajaco for z in luty] == [Decimal("1140"), Decimal("1140")]
+    assert [z.zaliczka for z in luty] == [Decimal("0"), Decimal("0")]
+
+    _przychod(conn, "2027-03", "10000.00")
+    marzec = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+
+    assert [z.podstawa_narastajaco_zl for z in marzec] == [Decimal("11000"), Decimal("11000")]
+    assert [z.zaliczka for z in marzec] == [Decimal("190"), Decimal("190")]
+
+
+def test_strata_narastajaca_po_zysku_daje_podstawe_zero(conn, cfg):
+    """Styczeń: zaliczka 1 900,00 zł każdemu. Luty: koszty 25 000,00 zł, dochód narastająco 20 000,00 - 25 000,00 =
+    -5 000,00 zł, udział -2 500,00 zł. Podstawa 0 zł, nie -2 500 zł, zaliczka narastająco 0,00 zł i zaliczka 0,00 zł."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    _koszt_zakupu(conn, nr="K-strata", netto=25000.0, kolumna="15", miesiac="2027-02")
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("-2500.00"), Decimal("-2500.00")]
+    assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("0"), Decimal("0")]
+    assert [z.zaliczka_narastajaco for z in wynik] == [Decimal("0"), Decimal("0")]
+    assert [z.zaliczka for z in wynik] == [Decimal("0"), Decimal("0")]
+
+
+def test_podstawa_zaokragla_sie_do_zlotych_przed_podatkiem_przy_udzialach_trzecich(conn, cfg):
+    """Dochód spółki 10 114,20 zł. Udział 1/3 to 3 371,40 zł, podstawa 3 371 zł (art. 63 § 1 Ordynacji podatkowej),
+    zaliczka 19 % × 3 371 = 640,49 zł, czyli 640 zł. Bez zaokrąglenia podstawy 19 % × 3 371,40 = 640,566 zł, czyli 641 zł.
+    Udział 2/3 to 6 742,80 zł, podstawa 6 743 zł, zaliczka 19 % × 6 743 = 1 281,17 zł, czyli 1 281 zł."""
+    _przychod(conn, "2027-01", "10114.20")
+    uslugi_spolka.dodaj_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Jeden", udzial=Fraction(1, 3),
+        forma_opodatkowania="liniowy", obowiazuje_od=date(2027, 1, 1),
+    )
+    uslugi_spolka.dodaj_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Dwa", udzial=Fraction(2, 3),
+        forma_opodatkowania="liniowy", obowiazuje_od=date(2027, 1, 1),
+    )
+    _skladki_zero(cfg, conn, ("2027-01",))
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("3371.40"), Decimal("6742.80")]
+    assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("3371"), Decimal("6743")]
+    assert [z.zaliczka for z in wynik] == [Decimal("640"), Decimal("1281")]
