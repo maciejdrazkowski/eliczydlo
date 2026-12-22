@@ -151,7 +151,6 @@ from eliczydlo.faktury.widok import (
     szkic_do_wznowienia,
 )
 from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia, WynikPonowienia
-from eliczydlo.faktury.wystaw import ponow_wysylke_zapisanej as _ponow_wysylke_zapisanej
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneKwartaluV7K
@@ -763,8 +762,7 @@ def ponow_wysylke_zapisanej(
     """Wysyła szkic, którego próba nie miała wyniku, dokładnie tą treścią, którą wysłano wtedy
     (`faktury.wystaw.ponow_wysylke_zapisanej`). Ta sama funkcja dla wiersza poleceń, okna i strony; bez danych
     z formularza, więc nic po stronie wołającego nie zmienia treści."""
-    del kontekst  # Wysyłka zapisuje dziennik sama; kontekst operatora nie wpływa na treść ani na składanie.
-    return _ponow_wysylke_zapisanej(cfg, conn, faktura_id, http=http)
+    return uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst, http=http)
 
 
 def wystaw_fakture(
@@ -2130,6 +2128,20 @@ def wznow_plan_faktury(
     data_wystawienia = (
         date.fromisoformat(wiersz[3]) if wiersz[3] is not None else None
     )
+    if status == "robocza" and ksef_proba.ma_probe(conn, faktura_id):
+        # Próba wysyłki była (i jest zamknięta jako „nie doszła”), więc plan nie wraca do `czeka`: powrót
+        # czyściłby powiązanie z fakturą, a jej treść wolno wysłać ponownie. Plan zostaje `wystawiana`,
+        # domyka go ponowienie, a potem to wznowienie bez wysyłki.
+        return WynikWznowienia(
+            plan_id,
+            "wystawiana",
+            faktura_id,
+            numer,
+            f"Faktura {numer} ma próbę wysyłki bez wyniku, więc plan zostaje `wystawiana` i powiązany z tym "
+            "szkicem. Nie wraca do `czeka`: druga faktura z tego planu byłaby drugą sprzedażą.\n"
+            f"CO ZROBIĆ: ponów wysyłkę `python -m eliczydlo faktury ponow-wysylke --id {faktura_id}`, "
+            f"a potem wznów plan `python -m eliczydlo faktury plan wznow --id {plan_id}`.",
+        )
     if status == "robocza":
         # Szkic z tym numerem zostaje w bazie: numer jest przydzielony trwale, a
         # `wystaw` podejmie ten sam szkic, nie założy nowego numeru.
