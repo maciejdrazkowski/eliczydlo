@@ -51,7 +51,7 @@ Przykładowy katalog kopii to `gdrive:Firma/Eliczydlo-backup`.
 
 **Szyfrowanie po stronie klienta jest wymogiem i program go nie omija.**
 `core.backup.wyslij_do_celow()` odmawia wysyłki, dopóki remote rclone typu `crypt` (nazwa w
-`config.toml` → `[backup].rclone_remote_crypt`, domyślnie `gdrive-crypt`) nie istnieje w
+`config.toml` → `[backup].rclone_remote_crypt`, w przykładowym `config.toml` to `gdrive-crypt`; bez tego klucza program odmawia wysyłki) nie istnieje w
 `rclone listremotes`.
 
 ### Konfiguracja crypt — komenda do jednorazowego, ręcznego uruchomienia
@@ -71,8 +71,7 @@ Odpowiedzi w kreatorze:
 1. `e/n/d/r/c/s/q>` → **`n`** (New remote)
 2. `name>` → **`gdrive-crypt`** (musi dokładnie zgadzać się z `rclone_remote_crypt` w `config.toml`)
 3. `Storage>` → wpisz **`crypt`**
-4. `remote>` → **`gdrive:Firma/Eliczydlo-backup`** (dokładnie ta ścieżka — to jest
-   już istniejący, potwierdzony katalog docelowy na Google Drive)
+4. `remote>` → **`gdrive:Firma/Eliczydlo-backup`** (przykładowa ścieżka; wpisz własny katalog docelowy na Google Drive)
 5. `filename_encryption>` → zostaw domyślne **`standard`** (szyfruje też nazwy plików, nie tylko
    zawartość)
 6. `directory_name_encryption>` → zostaw domyślne **`true`**
