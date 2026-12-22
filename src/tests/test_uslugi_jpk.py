@@ -1819,3 +1819,59 @@ def test_podglad_upo_bez_nowszej_wysylki_nie_dodaje_uwagi(conn, tmp_path, monkey
     assert upo is not None
     assert upo.pola == (("Plik", "JPK_V7M_2026-08-UPO.xml"),)
     assert upo.uwaga is None
+
+
+def test_przenies_stare_upo_odmawia_gdy_plik_wskazuje_tez_wiersz_prod(tmp_path, conn, kontekst):
+    """C205#10: stare UPO testowe ma nazwę produkcyjną, a wiersz prod za ten sam okres też na nie
+    wskazuje. Przeniesienie zostawiłoby wiersz prod bez pliku, więc odmawia przed `replace`."""
+    cfg = _cfg(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    katalog.mkdir(parents=True)
+    wspolny = katalog / "JPK_V7M_2026-08-UPO.xml"
+    wspolny.write_bytes(b"<UPO>prod</UPO>")
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
+        (str(wspolny),),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'prod', 'przetworzone', ?)",
+        (str(wspolny),),
+    )
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.przenies_stare_upo_testowe(cfg, conn, kontekst=kontekst)
+
+    assert blad.value.kod == "jpk.upo_kolizja_srodowisk"
+    assert wspolny.read_bytes() == b"<UPO>prod</UPO>"
+    assert not (katalog / "JPK_V7M_2026-08-TEST-UPO.xml").exists()
+    wiersze = conn.execute("SELECT srodowisko, sciezka_upo FROM jpk_v7m_wysylka ORDER BY id").fetchall()
+    assert [(w[0], w[1]) for w in wiersze] == [("test", str(wspolny)), ("prod", str(wspolny))]
+
+
+def test_przenies_stare_upo_naprawia_wiersz_po_awarii_miedzy_replace_a_update(tmp_path, conn, kontekst):
+    """C205#10: awaria po `replace`, przed UPDATE. Plik jest już pod nazwą z `-TEST-`, wiersz nadal
+    wskazuje stary. Ponowne uruchomienie dopisuje ścieżkę do wiersza i nie odmawia."""
+    cfg = _cfg(tmp_path)
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    katalog.mkdir(parents=True)
+    stary = katalog / "JPK_V7M_2026-08-UPO.xml"
+    nowy = katalog / "JPK_V7M_2026-08-TEST-UPO.xml"
+    nowy.write_bytes(b"<UPO>testowe</UPO>")
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, sciezka_upo) "
+        "VALUES ('2026-08', 'dane_autoryzujace', 'test', 'przetworzone', ?)",
+        (str(stary),),
+    )
+    conn.commit()
+
+    wynik = uslugi_jpk.przenies_stare_upo_testowe(cfg, conn, kontekst=kontekst)
+
+    assert len(wynik.przeniesione) == 1
+    assert conn.execute("SELECT sciezka_upo FROM jpk_v7m_wysylka").fetchone()[0] == str(nowy)
+    assert nowy.read_bytes() == b"<UPO>testowe</UPO>"
+    assert uslugi_jpk.przenies_stare_upo_testowe(cfg, conn, kontekst=kontekst).juz_przeniesione == 1

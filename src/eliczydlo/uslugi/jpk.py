@@ -208,21 +208,37 @@ def przenies_stare_upo_testowe(cfg: Konfiguracja, conn: sqlite3.Connection, *, k
                 juz += 1
                 continue
             nowa = stara.with_name(nazwa_upo(wiersz["okres"], "test"))
-            if nowa.exists():
+            # Plik wskazany też przez wiersz bramki prod (stare UPO testowe miało nazwę produkcyjną)
+            # nie może się przenieść: zostawiłoby ten wiersz bez pliku.
+            cudzy = conn.execute(
+                "SELECT srodowisko FROM jpk_v7m_wysylka WHERE id <> ? AND srodowisko <> 'test' "
+                "AND (sciezka_upo = ? OR sciezka_upo LIKE '%/' || ?) LIMIT 1",
+                (wiersz["id"], str(stara), stara.name),
+            ).fetchone()
+            if cudzy is not None:
                 raise VatJpkError(
-                    f"Plik {nowa} już istnieje — przeniesienie UPO testowego za {wiersz['okres']} "
-                    "odmawia, żeby nie nadpisać cudzego potwierdzenia. Sprawdź oba pliki ręcznie.",
-                    kod="jpk.upo_przeniesienie_kolizja",
+                    f"Plik UPO {stara.name} wskazuje też wiersz bramki {cudzy[0]} za {wiersz['okres']}. "
+                    "Przeniesienie zostawiłoby ten wiersz bez pliku, więc odmawiam. Sprawdź wiersze "
+                    "jpk_v7m_wysylka i pliki UPO ręcznie.",
+                    kod="jpk.upo_kolizja_srodowisk",
                 )
-            if not stara.exists():
+            if stara.exists():
+                if nowa.exists():
+                    raise VatJpkError(
+                        f"Plik {nowa} już istnieje — przeniesienie UPO testowego za {wiersz['okres']} "
+                        "odmawia, żeby nie nadpisać cudzego potwierdzenia. Sprawdź oba pliki ręcznie.",
+                        kod="jpk.upo_przeniesienie_kolizja",
+                    )
+                # Plik dostaje nową nazwę przez przeniesienie (zachowuje bajty). Wiersz zmienia się dopiero
+                # potem, więc przerwanie w połowie zostawia plik pod nową nazwą i wiersz ze starą.
+                stara.replace(nowa)
+            elif not nowa.exists():
                 raise VatJpkError(
                     f"Brak pliku UPO testowego {stara} (wiersz jpk_v7m_wysylka id={wiersz['id']}).",
                     kod="jpk.upo_przeniesienie_brak_pliku",
                 )
-            # Plik dostaje nową nazwę przez przeniesienie (zachowuje bajty), a dopiero potem
-            # zmienia się wiersz, więc przerwanie w połowie zostawia wiersz wskazujący stary plik,
-            # który następne uruchomienie przeniesie.
-            stara.replace(nowa)
+            # Plik już pod nową nazwą: poprzednie uruchomienie przerwało się po `replace`, przed
+            # UPDATE. Wtedy tylko wiersz dostaje brakującą ścieżkę; odmowa wstrzymałaby całą naprawy.
             with transakcja(conn):
                 conn.execute(
                     "UPDATE jpk_v7m_wysylka SET sciezka_upo = ? WHERE id = ?",
