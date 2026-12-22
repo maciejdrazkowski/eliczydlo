@@ -138,6 +138,7 @@ MAPA: dict[str, Wpis] = {
     "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),
     # Ta sama zapłata po stronie zakupu (art. 86 ust. 10e): okno, strona i CLI wołają tę samą funkcję.
     "zaplac_zakup_kasowo": Wpis("faktury_zakup", "2"),
+    "podziel_korekte_zakupu_kasowo": Wpis("faktury_zakup", "2"),
     # Cofnięcie błędnej zapłaty kasowej (sprzedaż i zakup): lista na ekranie sprzedaży w oknie i na stronie, CLI `cofnij`.
     "cofnij_zaplate_kasowa": Wpis("faktury_sprzedaz", "2"),
     "pobierz_kurs_nbp": Wpis("faktury_zakup", "2"),
