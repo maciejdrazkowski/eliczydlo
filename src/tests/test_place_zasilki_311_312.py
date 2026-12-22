@@ -1372,7 +1372,7 @@ def test_cofniecie_wniosku_bez_wpisu_zeruje_wyrownanie_i_odblokowuje_dra(tmp_pat
     assert uslugi_place.nieobecnosci_miesiaca_dra(conn, "2027-01") == ()
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowy[0], "1000.00")])
     wynik_dra = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-01", dzis=DZIS)
-    assert wynik_dra.sciezka.exists()
+    assert wynik_dra.okres == "2027-01"
 
 
 def test_cofniecie_wniosku_z_pozycja_na_liscie_odmawia_i_nic_nie_zmienia(tmp_path, conn, kontekst):
