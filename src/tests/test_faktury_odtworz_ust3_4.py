@@ -50,3 +50,13 @@ def test_odtworzenie_z_okresem_nie_wyprowadza_ust5_pkt4():
     assert odtworzone.usluga_art19a_5pkt4 is False
     assert odtworzone.okres_od == date(2027, 1, 1)
     assert odtworzone.okres_do == date(2027, 3, 31)
+
+
+def test_odtworzenie_z_flaga_ust3_4_z_kolumny_zachowuje_flage():
+    # Flaga z kolumny `faktura_sprzedazy.usluga_art19a_ust3_4` wraca jako ust. 3 i 4, nie jako ust. 5 pkt 4.
+    xml = buduj_fa3(_dane_ust3_4(), data_wytworzenia=None)
+    odtworzone = dane_z_fa3(
+        xml, zalacznik_15_wierszy=[False], usluga_budowlana=False, usluga_art19a_ust3_4=True,
+    )
+    assert odtworzone.usluga_art19a_ust3_4 is True
+    assert odtworzone.usluga_art19a_5pkt4 is False
