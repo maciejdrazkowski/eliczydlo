@@ -47,6 +47,8 @@ from eliczydlo.place.kartoteka import StopaWypadkowa as StopaWypadkowa
 from eliczydlo.place.kartoteka import UmowaPlacowa as UmowaPlacowa
 from eliczydlo.place.lista import ListaPlac as ListaPlac
 from eliczydlo.place.lista import PozycjaListy as PozycjaListy
+from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
+from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import kody_tytulu
 from eliczydlo.podatki import pit4r
 from eliczydlo.podatki import pit8ar as podatki_pit8ar
@@ -5192,7 +5194,8 @@ def zaplac_skladki_platnika(
     wpłata. Zobowiązanie wobec ZUS zamyka się tym zapisem; koszt składek jest już w
     dekrecie listy (Wn 404, Wn 405) w miesiącu należności. Wpłata po terminie, która
     domyka należne, odwraca nkup tej DRA (jeśli został ujęty) w dniu wpłaty
-    (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT).
+    (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT). Wpłata w terminie, która domyka
+    należne, zdejmuje nkup ujęty wcześniej: składki zapłacone w terminie nie są nkup.
 
     JDG: wpłata trafia do rejestru wpłat. Kol. 15 ze składkami płatnika powstaje:
     - w miesiącu należności, gdy wpłaty do terminu DRA pokrywają całe należne
@@ -5254,12 +5257,15 @@ def zaplac_skladki_platnika(
         odwrocenie_id = _odwroc_nkup_po_wplacie(
             cfg, conn, kontekst=kontekst, okres=okres, data=data, kwota=kwota
         )
+        zdjecie_nkup = _zdejmij_nkup_zaplaconego_w_terminie(cfg, conn, okres=okres, data=data)
     komunikat = f"Wpłata {kwota} zł za DRA {okres} zapisana."
     if odwrocenie_id is not None:
         komunikat += (
             f" Nkup za DRA {okres} odwrócony w dniu wpłaty {data:%d.%m.%Y} "
             f"({PODSTAWA_ODWROCENIA_NKUP})."
         )
+    if zdjecie_nkup is not None:
+        komunikat += f" {zdjecie_nkup}"
     return WynikWplatyPlatnika(wplata_id, None, komunikat)
 
 
@@ -5297,6 +5303,46 @@ def _odwroc_nkup_po_wplacie(
     if not ((zaplacono - kwota) < nalezne <= zaplacono):
         return None
     return _zapisz_odwrocenie_nkup(conn, kontekst=kontekst, okres=okres, data=data, listy=listy)
+
+
+def _zdejmij_nkup_zaplaconego_w_terminie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, okres: str, data: date
+) -> str | None:
+    """Zdejmuje nkup DRA `okres`, gdy wpłata w terminie `data` domyka należne. Nkup ujmuje się
+    dopiero po terminie i tylko przy zerowej wpłacie do terminu (`_sprawdz_warunki_nkup_dra`),
+    więc wpłata w terminie wpisana później czyni go błędnym: art. 15 ust. 4h CIT liczy składki
+    w miesiącu należności, gdy są opłacone w terminie. Zdjęcie to usunięcie korekty z ewidencji
+    (`podatki.cit.usun_roznice`), jak przy błędnym wpisie. Gdy okres obrotowy nkup jest zamknięty,
+    korekta zostaje, a komunikat mówi, co zrobić poza programem. Zwraca zdanie do komunikatu albo
+    `None`, gdy nkup nie ma albo wpłaty w terminie nie domykają należnych."""
+    termin = uslugi_zus.termin_dra(cfg, okres)
+    if data > termin:
+        return None
+    nalezne = uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, okres, data)
+    if _zaplacono_do_terminu(_wplaty_skladek(conn, okres), termin) < nalezne:
+        return None
+    nkup = conn.execute(
+        "SELECT r.id, r.okres_id FROM nkup_dra AS n "
+        "JOIN roznica_podatkowa AS r ON r.id = n.roznica_id WHERE n.dra_okres = ?",
+        (okres,),
+    ).fetchone()
+    if nkup is None:
+        return None
+    roznica_id, okres_id = nkup
+    if conn.execute(
+        "SELECT 1 FROM odwrocenie_nkup WHERE nkup_roznica_id = ?", (roznica_id,)
+    ).fetchone() is not None:
+        return None
+    if ksiegi_zamkniecie.pieczec(conn, okres_id) is not None:
+        return (
+            f"Nkup nr {roznica_id} za DRA {okres} zostaje w CIT: jego okres obrotowy jest zamknięty, "
+            "a składki zapłacono w terminie. Korektę trzeba usunąć poza programem."
+        )
+    podatki_cit.usun_roznice(conn, roznica_id)
+    return (
+        f"Nkup nr {roznica_id} za DRA {okres} usunięty: składki zapłacone w terminie "
+        f"{termin:%d.%m.%Y} nie są nkup (art. 15 ust. 4h CIT)."
+    )
 
 
 def _zapisz_odwrocenie_nkup(

@@ -1441,3 +1441,28 @@ def test_spolka_wynagrodzenie_wyplacone_po_terminie_daje_nkup_i_koszt_w_dniu_wyp
         ("2026-11-30", "nkup", 600000),
         ("2026-12-18", "koszt_podatkowy_spoza_ksiag", 600000),
     ]
+
+
+def test_nkup_ujety_przed_wplata_w_terminie_zdejmowany_przy_wplacie(spolka_z_lista):
+    """Nkup 1769,70 ujęty 16.01.2027, zanim wpisano przelew 3815,67 z 15.01.2027 (termin). Składki zapłacone w terminie
+    nie są nkup (art. 15 ust. 4h CIT, zdanie pierwsze), więc wpłata w terminie zdejmuje nkup z ewidencji: zostaje 0
+    korekt nkup i 0 wiązań DRA, a komunikat mówi o usunięciu. Ręcznie: 1228,80 + 540,90 = 1769,70 zł."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    assert _roznice_nkup(conn) == 1
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
+    assert _roznice_nkup(conn) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+    assert _odwrocenia_nkup(conn) == []
+    assert "usunięty" in wynik.komunikat and "art. 15 ust. 4h CIT" in wynik.komunikat
+
+
+def test_nkup_ujety_przed_czesciowa_wplata_w_terminie_zostaje(spolka_z_lista):
+    """3000,00 w terminie nie domyka 3815,67: program nie wie, która część składek jest nieopłacona, więc nkup zostaje."""
+    cfg, conn = spolka_z_lista
+    _ujmij_nkup_2026_12(cfg, conn)
+    wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst="3000,00")
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+    assert "usunięty" not in wynik.komunikat
+
