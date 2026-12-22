@@ -161,6 +161,7 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
             "okres_do": "2026-11-10",
             "przyczyna": "brak",
             "czas_pracy": czas_pracy_tak("2026-11"),
+            "dni_u_innych": "0",
         },
     )
     assert "Dopisano nieobecność" in odp.text, odp.text
@@ -168,7 +169,7 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "place", "lista", "nieobecnosc", "--lista", str(lista_id), "--umowa", str(jan),
         "--rodzaj", "choroba", "--od", "2026-11-01", "--do", "2026-11-10", "--przyczyna", "brak",
-        "--czas-pracy", czas_pracy_tak("2026-11"),
+        "--czas-pracy", czas_pracy_tak("2026-11"), "--dni-u-innych", "0",
     )
     assert kod == 0, wyjscie
 

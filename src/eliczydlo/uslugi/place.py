@@ -3960,6 +3960,26 @@ def _dni_tekst(tekst: str, pole: str) -> int:
     return dni
 
 
+def _dni_u_innych_platnikow(tekst: str | None) -> int:
+    """Oświadczenie o dniach wynagrodzenia za czas choroby, które ta osoba wykorzystała u innych płatników w roku
+    (art. 92 § 1 pkt 1 Kodeksu pracy). Brak napisu to brak oświadczenia: program nie zakłada zera."""
+    if tekst is None or not tekst.strip():
+        raise NieprawidloweDaneError(
+            "Podaj, ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku "
+            "(0, gdy żadnych). Program tej liczby nie zakłada.",
+            kod="place.oswiadczenie",
+        )
+    try:
+        dni = int(tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            "Dni u innych płatników to liczba całkowita, np. 0 albo 12.", kod="place.oswiadczenie"
+        ) from blad
+    if dni < 0:
+        raise NieprawidloweDaneError("Dni u innych płatników nie mogą być ujemne.", kod="place.oswiadczenie")
+    return dni
+
+
 def dodaj_nieobecnosc_listy_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3972,17 +3992,20 @@ def dodaj_nieobecnosc_listy_plac(
     okres_do_tekst: str,
     przyczyna: str | None,
     czas_pracy_tekst: str | None,
+    dni_u_innych_platnikow_tekst: str | None,
     podstawa_przejeta_tekst: str | None = None,
 ) -> WynikNieobecnosci:
     """Wpisuje wynagrodzenie za czas choroby pracownika na roboczej liście „wystepuja”, przed pozycją umowy.
 
     Kwotę liczy program (art. 92 § 1 i § 2 Kodeksu pracy): podstawa wymiaru z 12 zatwierdzonych list (jak przy
     zasiłku, `_podstawa_zasilku`) razy dni, stopa 80 % albo 100 % wg przyczyny. Płatnik dostaje tylko dni do limitu
-    roku: 33 dni, a 14 dni po roku ukończenia 50 lat (§ 1 pkt 1 i § 5). Dni ponad limit to zasiłek ZUS, którego
+    roku: 33 dni, a 14 dni po roku ukończenia 50 lat (§ 1 pkt 1 i § 5). Limit liczy się na osobę, więc do dni
+    na listach dolicza się oświadczenie o dniach u innych płatników w tym roku, które trzeba wpisać przy każdej
+    nieobecności (0, gdy żadnych). Ostatnia deklaracja zostaje zapisana. Dni ponad limit to zasiłek ZUS, którego
     program nie wpisuje na listę. Lista bez ewidencji czasu pracy tej umowy to odmowa (art. 149 § 1).
     Odmowy: lista z „brak” albo zatwierdzona, umowa spoza umowy o pracę, nieznany rodzaj, okres poza miesiącem
-    albo umową, nakładanie, brak ewidencji, brak przyczyny, brak odpowiedzi o czas pracy, limit wyczerpany, pozycja
-    tej umowy już policzona.
+    albo umową, nakładanie, brak ewidencji, brak przyczyny, brak odpowiedzi o czas pracy, brak oświadczenia o dniach
+    u innych płatników, limit wyczerpany, pozycja tej umowy już policzona.
     """
     lista = _lista_robocza(conn, lista_id)
     if lista.nieobecnosci != lista_plac.NIEOBECNOSCI_WYSTEPUJA:
@@ -3999,6 +4022,7 @@ def dodaj_nieobecnosc_listy_plac(
             f"{', '.join(sorted(RODZAJE_NIEOBECNOSCI))}.",
             kod="place.nieobecnosci",
         )
+    oswiadczone = _dni_u_innych_platnikow(dni_u_innych_platnikow_tekst)
     okres_od = _data(okres_od_tekst, "Początek nieobecności")
     okres_do = _data(okres_do_tekst, "Koniec nieobecności")
     pierwszy, ostatni = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
@@ -4059,13 +4083,15 @@ def dodaj_nieobecnosc_listy_plac(
         zwykly=int(rejestr_regul.wartosc(rejestr_regul.CHOROBOWE_LIMIT_DNI, okres_od)),
         po_50=int(rejestr_regul.wartosc(rejestr_regul.CHOROBOWE_LIMIT_DNI_PO_50, okres_od)),
     )
-    wykorzystane = lista_plac.dni_chorobowe_w_roku(conn, umowa_id, okres_od.year)
+    na_listach = lista_plac.dni_chorobowe_w_roku(conn, umowa_id, okres_od.year)
+    wykorzystane = na_listach + oswiadczone
     dni_okresu = (okres_do - okres_od).days + 1
     dni_platnika = min(dni_okresu, max(limit - wykorzystane, 0))
     if dni_platnika == 0:
         raise NieprawidloweDaneError(
             f"Limit {limit} dni wynagrodzenia za czas choroby w {okres_od.year} r. jest wyczerpany "
-            f"({wykorzystane} dni na listach). Art. 92 § 4 Kodeksu pracy: te dni idą na zasiłek ZUS, nie na listę.",
+            f"({wykorzystane} dni: {na_listach} na listach płatnika i {oswiadczone} u innych). "
+            "Art. 92 § 4 Kodeksu pracy: te dni idą na zasiłek ZUS, nie na listę.",
             kod="place.nieobecnosci",
         )
     podstawa = _podstawa_nieobecnosci(
@@ -4074,6 +4100,12 @@ def dodaj_nieobecnosc_listy_plac(
     kwota = place_zasilki.kwota_zasilku(podstawa, dni_platnika, stopa, na_dzien=okres_od)
     okres_do_platnika = okres_od + timedelta(days=dni_platnika - 1)
     with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(
+            "INSERT INTO oswiadczenie_chorobowe_roku (ubezpieczony_id, rok, dni_u_innych_platnikow) "
+            "VALUES (?, ?, ?) ON CONFLICT (ubezpieczony_id, rok) DO UPDATE SET "
+            "dni_u_innych_platnikow = excluded.dni_u_innych_platnikow",
+            (umowa.ubezpieczony_id, okres_od.year, oswiadczone),
+        )
         id_nowy = lista_plac.wstaw_nieobecnosc(
             conn,
             lista_plac_id=lista_id,
@@ -4101,6 +4133,7 @@ def dodaj_nieobecnosc_listy_plac(
                 "przyczyna": przyczyna,
                 "podstawa": str(podstawa),
                 "kwota": str(kwota),
+                "dni_u_innych_platnikow": oswiadczone,
             },
         )
     return WynikNieobecnosci(

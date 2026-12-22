@@ -277,13 +277,23 @@ def dodaj_nieobecnosc(
     okres_do: str = Form(""),
     przyczyna: str = Form(""),
     czas_pracy: str = Form(""),
+    dni_u_innych: str = Form(""),
     podstawa_przejeta: str = Form(""),
 ) -> Response:
     """Wynagrodzenie za czas choroby na liście: ta sama funkcja co CLI `place lista nieobecnosc`. Kwotę i limit
     dni liczy usługa. Rodzaj stały, bo strona ma tylko chorobę; odmowa wraca jako komunikat."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"umowa": umowa_id, "od": okres_od, "do": okres_do, "przyczyna": przyczyna, "odpowiedzi o czas pracy": czas_pracy})
+        uzupelnij(
+            {
+                "umowa": umowa_id,
+                "od": okres_od,
+                "do": okres_do,
+                "przyczyna": przyczyna,
+                "odpowiedzi o czas pracy": czas_pracy,
+                "dni u innych płatników w roku": dni_u_innych,
+            }
+        )
         lid = _id(lista_id, "lista płac")
         wynik = polecenia.dodaj_nieobecnosc_listy_plac(
             kon.cfg,
@@ -296,6 +306,7 @@ def dodaj_nieobecnosc(
             okres_do_tekst=okres_do.strip(),
             przyczyna=przyczyna.strip() or None,
             czas_pracy_tekst=czas_pracy.strip() or None,
+            dni_u_innych_platnikow_tekst=dni_u_innych.strip(),
             podstawa_przejeta_tekst=podstawa_przejeta.strip() or None,
         )
         tekst = f"Dopisano nieobecność nr {wynik.id} do listy nr {lid}: płatnik płaci {wynik.dni_platnika} dni."
