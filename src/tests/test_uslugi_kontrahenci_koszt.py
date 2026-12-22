@@ -228,6 +228,74 @@ def test_komunikat_kosztu_nieistniejacej_faktury_to_odmowa(conn):
         uslugi_kontrahenci.komunikat_kosztu_faktury(conn, 999)
 
 
+def test_zaplata_mpp_nie_wyklucza_kosztu_ani_nie_ostrzega_przy_rachunku_spoza_wykazu(conn):
+    """Faktura 15.12.2026 na 23 000 zł zapłacona przelewem MPP na rachunek spoza wykazu.
+    Art. 22p ust. 4 pkt 3 PIT i art. 117ba § 3 pkt 4 OP wyłączają przepisy o rachunku, więc
+    koszt zostaje i nie ma ani wyłączenia, ani ostrzeżenia."""
+    faktura_id = _zasiej_fakture(conn, "23000.00", "2026-12-15", "FZ/8")
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "23000.00", "2026-12-15", _RACHUNEK_SPOZA, "h6")
+    conn.execute("UPDATE wyciag_pozycja SET zaplata_mpp = 1 WHERE faktura_zakupu_id = ?", (faktura_id,))
+    conn.commit()
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+
+
+def test_zaw_nr_przy_pierwszej_zaplacie_obejmuje_kolejna_zaplate_na_ten_rachunek(conn):
+    """Dwie faktury z 10.12.2026 po 20 000 zł na ten sam rachunek spoza wykazu. Pierwsza zapłata
+    16.12.2026, ZAW-NR złożony 18.12.2026 (2 dni od zlecenia, w terminie 7 dni). Druga zapłata
+    15.01.2027 nie ma własnego ZAW-NR, ale ten obejmuje ją jako zapłatę na ten sam rachunek:
+    koszt zostaje, bez ostrzeżenia."""
+    pierwsza = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/9")
+    druga = _zasiej_fakture(conn, "20000.00", "2026-12-10", "FZ/10")
+    for dzien in ("2026-12-16", "2027-01-15"):
+        _zasiej_status_vat(conn, dzien)
+    _zasiej_zaplate_z_wyciagu(conn, pierwsza, "20000.00", "2026-12-16", _RACHUNEK_SPOZA, "h7")
+    _zasiej_zaplate_z_wyciagu(conn, druga, "20000.00", "2027-01-15", _RACHUNEK_SPOZA, "h8")
+    uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
+        conn,
+        nip=_NIP_DOSTAWCY,
+        rachunek="PL 10 2030 4050 6070 8090 1011 1213",
+        data_zlozenia=date(2026, 12, 18),
+        kontekst=kontekst_testowy("zaw-nr pierwsza zaplata"),
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, druga)
+
+    assert wynik.wylaczenia == ()
+    assert wynik.ostrzezenia == ()
+
+
+def test_faktura_w_euro_liczy_prog_i_koszt_w_zlotych_po_kursie_nbp(conn):
+    """Faktura 15.12.2026 na 5 000 EUR, kurs NBP 4,2000 zł: to 21 000 zł, więc przekracza
+    15 000 zł. Zapłata 5 000 EUR na rachunek spoza wykazu wyłącza koszt w 12.2026 w równowartości
+    21 000 zł. Bez przeliczenia próg widziałby 5 000 i nie oceniałby nic."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/11")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "5000.00", "2026-12-15", _RACHUNEK_SPOZA, "h9")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("21000.00")),)
+    assert "nie przekracza" not in wynik.tekst
+
+
+def test_faktura_w_walucie_bez_kursu_nbp_to_odmowa_oceny(conn):
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/12")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert blad.value.kod == "zaplata.brak_kursu_nbp"
+
+
 def test_import_uslug_i_zwolniony_dostawca_nie_wykluczaja_kosztu(conn):
     """Faktura 1.12.2026 na 20 000 zł zapłacona na rachunek spoza wykazu. Przy dostawcy z zagranicy i przy
     dostawcy zwolnionym z VAT koszt zostaje; bez odpowiedzi wykazu komunikat mówi, że nie ustalono."""

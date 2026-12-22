@@ -192,10 +192,13 @@ class WynikRachunku:
             f"Rachunek {self.rachunek} NIE figuruje w wykazie MF dla NIP "
             f"{self.nip} na dzień {self.data_sprawdzenia.isoformat()}.\n"
             f"{ZDANIE_SKUTKU_SPOZA_WYKAZU}\n"
-            "CO ZROBIĆ — jedno z dwóch:\n"
+            "CO ZROBIĆ — jedno z trzech:\n"
             "  1. Zapłacić na rachunek, który JEST w wykazie (poproś "
             "kontrahenta o właściwy numer), albo\n"
-            "  2. zapłacić na ten rachunek i złożyć zawiadomienie ZAW-NR "
+            "  2. zapłacić przelewem z mechanizmem podzielonej płatności (MPP): wtedy "
+            "przepisy o rachunku spoza wykazu się nie stosują (art. 22p ust. 4 pkt 3 ustawy o PIT, "
+            "art. 117ba § 3 pkt 4 Ordynacji podatkowej), albo\n"
+            "  3. zapłacić na ten rachunek i złożyć zawiadomienie ZAW-NR "
             "(art. 117ba § 3 pkt 2 Ordynacji podatkowej) w ciągu 7 dni "
             "od dnia zlecenia przelewu — przy pierwszej "
             "zapłacie na ten rachunek — do naczelnika urzędu "
@@ -283,6 +286,14 @@ class Platnosc:
     #: (art. 22p ust. 1 pkt 2 ustawy o PIT, art. 117ba § 1 OP). `False` także dla dostawcy zagranicznego i dostaw
     #: rozliczanych przez nabywcę; `None`, gdy program tego nie wie.
     dostawca_czynny: bool | None = None
+    #: `True`: zapłata przelewem z mechanizmem podzielonej płatności (art. 108a). Ustawa wtedy nie stosuje
+    #: przepisów o rachunku spoza wykazu: nie wyłącza kosztu i nie rodzi ostrzeżenia (art. 22p ust. 4 pkt 3
+    #: PIT, art. 117ba § 3 pkt 4 OP).
+    mpp: bool = False
+    #: `True`: zawiadomienie ZAW-NR na ten rachunek złożono w terminie przy PIERWSZEJ zapłacie na ten rachunek,
+    #: więc obejmuje też tę zapłatę (art. 117ba § 3 pkt 2 OP, art. 22p ust. 4 pkt 1 PIT). Liczy to wołający,
+    #: bo pierwsza zapłata może leżeć poza tą fakturą.
+    objety_zawiadomieniem_pierwszej_zaplaty: bool = False
 
 
 @dataclass(frozen=True)
@@ -318,8 +329,8 @@ def komunikat_kosztu(
     odpowiedzialność solidarną (art. 117ba OP), więc dostaje ostrzeżenie.
 
     Wyłączenie liczy się w miesiącu płatności. Komunikat nie ocenia
-    płatności MPP (art. 22p ust. 1 pkt 3 w brzmieniu do 31.12.2026); to
-    osobna kontrola przelewu."""
+    rachunku spoza wykazu z płatnością MPP (`Platnosc.mpp`): ustawa tych przepisów wtedy nie stosuje.
+    Sam warunek MPP jako odrębny koszt (art. 22p ust. 1 pkt 3 w brzmieniu do 31.12.2026) nie jest tu oceniany."""
     prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, data_wystawienia)
     if brutto <= prog:
         return KomunikatKosztu(
@@ -349,10 +360,10 @@ def komunikat_kosztu(
             )
             continue
         dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, p.data))
-        zaw_nr_w_terminie = (
+        zaw_nr_w_terminie = p.objety_zawiadomieniem_pierwszej_zaplaty or (
             p.zaw_nr is not None and 0 <= (p.zaw_nr - p.data).days <= dni_zaw
         )
-        if p.w_wykazie:
+        if p.w_wykazie or p.mpp:
             continue
         if p.dostawca_czynny is False:
             bez_skutku += p.kwota
