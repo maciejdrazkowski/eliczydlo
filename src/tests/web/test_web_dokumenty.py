@@ -376,7 +376,7 @@ def test_lista_encji_z_bazy_i_wybor_zapisuje_powiazanie(klient, csrf_sesji, baza
     )
 
 
-def test_lista_encji_ucieta_mowi_ile_pozycji_widac(klient, baza_ksiegowa):
+def test_lista_encji_ucieta_mowi_ile_pozycji_widac(klient, csrf_sesji, baza_ksiegowa):
     """Lista ucięta do 500 pozycji mówi, ile widać i ile jest razem, a nie udaje pełnej listy."""
     dokument = _dokument(baza_ksiegowa, numer="FZ/41", data="2026-10-03")
     for numer in range(501):
@@ -431,28 +431,56 @@ def test_lista_encji_bez_ucienia_zaczyna_sie_od_wybierz(klient, csrf_sesji, baza
     assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (None, None)
 
 
-def test_odwiazanie_i_teka_odnawiaja_token(klient):
-    """G-3. Formularze odwiązania i teki niosą `data-nowy-token`, a `ui.js` po odpowiedzi htmx podstawia nowy token.
-    Bez tego drugie wysłanie szło tym samym tokenem, który kolejka już zapamiętała."""
-    from pathlib import Path
-
-    import eliczydlo.web as pakiet_web
-
+def test_odwiazanie_i_teka_nie_odnawiaja_tokenu_po_sukcesie(klient, csrf_sesji):
+    """Odwiązanie i teka idą przez `operacje.jednorazowo` z kluczem token + skrót danych, więc po sukcesie formularz
+    zostaje z tym samym tokenem i nie niesie `data-nowy-token`. Nowy token dałby nowy klucz i drugie wykonanie
+    odwiązania. Odnawia się token tylko w drodze z kolejki zadań, a te dwie operacje kolejki nie używają."""
     html = klient.get(f"/dokumenty?okres={OKRES}").text
     for akcja in ("/dokumenty/odwiaz", f"/dokumenty/teka?okres={OKRES}"):
         formularz = re.search(rf'<form[^>]*action="{re.escape(akcja)}"[^>]*>', html)
         assert formularz is not None, akcja
-        assert "data-nowy-token" in formularz.group(0), akcja
-    ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
-    assert 'hasAttribute("data-nowy-token")' in ui_js
+        assert "data-nowy-token" not in formularz.group(0), akcja
 
 
-def test_lista_encji_odmawia_rodzaju_spoza_wyboru(klient, baza_ksiegowa):
+def test_odwiazanie_tym_samym_tokenem_po_ponownym_powiazaniu_nie_odwiazuje_drugi_raz(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    """Po sukcesie odwiązania formularz zostaje z tym samym tokenem. Gdy dokument został ponownie powiązany, stary
+    formularz z tymi samymi danymi nie zdejmuje powiązania drugi raz: to powtórka wyniku pierwszego wysłania."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/44", data="2026-10-03")
+    srodek = srodki_trwale.przyjmij_srodek_trwaly(
+        baza_ksiegowa,
+        nazwa="Środek powtórki",
+        kst="491",
+        data_przyjecia=date(2026, 10, 1),
+        wartosc_poczatkowa=Decimal("1000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    powiazanie = {"csrf": csrf_sesji, "dokument_id": str(dokument), "encja_typ": "srodek_trwaly", "encja_id": str(srodek)}
+    assert klient.post("/dokumenty/powiaz", data={**powiazanie, "token_operacji": TOKEN + "p1"}).status_code == 200
+
+    odwiazanie = {"csrf": csrf_sesji, "token_operacji": TOKEN + "-o", "dokument_id": str(dokument)}
+    pierwsze = klient.post("/dokumenty/odwiaz", data=odwiazanie)
+    assert pierwsze.status_code == 200, pierwsze.text
+    assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (None, None)
+
+    assert klient.post("/dokumenty/powiaz", data={**powiazanie, "token_operacji": TOKEN + "p2"}).status_code == 200
+    powtorka = klient.post("/dokumenty/odwiaz", data=odwiazanie)
+    assert powtorka.status_code == 200, powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (
+        "srodek_trwaly",
+        srodek,
+    )
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_odwiazany'") == 1
+
+
+def test_lista_encji_odmawia_rodzaju_spoza_wyboru(klient, csrf_sesji, baza_ksiegowa):
     dokument = _dokument(baza_ksiegowa, numer="FZ/42", data="2026-10-03")
     assert klient.get(f"/dokumenty/encje?dokument_id={dokument}&encja_typ=wplata").status_code == 400
 
 
-def test_lista_encji_dla_nieistniejacego_dokumentu_to_404_z_komunikatem(klient, baza_ksiegowa):
+def test_lista_encji_dla_nieistniejacego_dokumentu_to_404_z_komunikatem(klient, csrf_sesji, baza_ksiegowa):
     # Brak dokumentu to odmowa usługi, a nie błąd programu: odpowiedź to 404 z komunikatem, a nie 500.
     odp = klient.get("/dokumenty/encje?dokument_id=999999&encja_typ=srodek_trwaly")
     assert odp.status_code == 404

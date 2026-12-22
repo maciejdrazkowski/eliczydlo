@@ -183,7 +183,7 @@
 <section aria-labelledby="naglowek-teka">
   <div class="karta-naglowek"><h2 id="naglowek-teka"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#archiwum"/></svg>Teka dla księgowej ({{ okres }})</h2></div>
   <p class="pusty-stan">ZIP miesiąca: faktury sprzedaży (PDF+XML), faktury zakupu (XML; brak pliku idzie na listę braków), rejestry VAT za okres i wygenerowany JPK_V7M albo JPK_V7K. Zbiera to, co już jest w programie, niczego nie generuje i niczego nie wysyła.</p>
-  <form method="post" action="/dokumenty/teka?okres={{ okres }}" hx-post="/dokumenty/teka?okres={{ okres }}" hx-target="#wynik-teka" data-nowy-token>
+  <form method="post" action="/dokumenty/teka?okres={{ okres }}" hx-post="/dokumenty/teka?okres={{ okres }}" hx-target="#wynik-teka">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_teka }}">
     <button type="submit" class="drugorzedny">Zbuduj tekę</button>
@@ -193,7 +193,7 @@
 <section aria-labelledby="odwiaz-tytul">
   <h2 id="odwiaz-tytul">Odwiąż dokument od encji</h2>
   <p>Zdejmuje błędne powiązanie. Odmowa tylko wtedy, gdy zapis w księgach stoi na tym dokumencie (jego dekret, dokument źródłowy faktury albo jedyny dokument encji); odmowa podaje, jakie polecenia najpierw wykonać. Skan dopięty do zaksięgowanej faktury odpina się bez storna.</p>
-  <form method="post" action="/dokumenty/odwiaz" hx-post="/dokumenty/odwiaz" hx-target="#wynik-odwiaz" data-nowy-token>
+  <form method="post" action="/dokumenty/odwiaz" hx-post="/dokumenty/odwiaz" hx-target="#wynik-odwiaz">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_odwiazania }}">
     <div class="pole"><label for="odwiaz-dokument">Id dokumentu</label>
