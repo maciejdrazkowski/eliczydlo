@@ -100,6 +100,50 @@ def rejestracja_na(conn: sqlite3.Connection, dzien: date) -> date | None:
     return poczatek if koniec is None or dzien < koniec else None
 
 
+def _pierwsza_dostawa_w_procedurze(conn: sqlite3.Connection) -> date | None:
+    """Dzień pierwszej dostawy, którą procedura przeniosła do kraju konsumenta. Od niej wybór miejsca wiąże
+    (art. 22a ust. 5 i art. 28k ust. 5 ustawy o VAT). Liczy się tylko dostawa z dnia w rejestracji OSS."""
+    wiersze = conn.execute(
+        "SELECT f.data_sprzedazy FROM pozycja_faktury_sprzedazy AS p "
+        "JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id "
+        f"WHERE p.oss_rodzaj IN ({','.join('?' * len(RODZAJE_PROGOWE))}) AND p.oss_stawka_panstwa IS NOT NULL "
+        f"AND f.status IN ({','.join('?' * len(STATUSY_WYSTAWIONE))}) AND f.data_sprzedazy IS NOT NULL "
+        "ORDER BY f.data_sprzedazy",
+        [*RODZAJE_PROGOWE, *STATUSY_WYSTAWIONE],
+    ).fetchall()
+    for (data,) in wiersze:
+        dzien = date.fromisoformat(data)
+        if rejestracja_na(conn, dzien) is not None:
+            return dzien
+    return None
+
+
+def _koniec_wiazania(poczatek: date) -> date:
+    """Pierwszy dzień bez wiązania: dwa lata od pierwszej dostawy (art. 22a ust. 5 ustawy o VAT). Wiązanie trwa
+    do dnia przed tą datą. 29 lutego przechodzi na 28 lutego, bo w roku docelowym go nie ma."""
+    try:
+        return poczatek.replace(year=poczatek.year + 2)
+    except ValueError:
+        return date(poczatek.year + 2, 2, 28)
+
+
+def _wybor_wiazacy(conn: sqlite3.Connection, dzien: date) -> date | None:
+    """Początek wyboru miejsca w kraju konsumenta, który w `dzien` jeszcze wiąże, gdy sprzedaż nie jest już
+    w rejestracji. Zakończenie rejestracji nie kasuje wyboru: przez dwa lata od pierwszej dostawy miejsca nie
+    zmienia się (art. 22a ust. 5, art. 28k ust. 5), więc sprzedaż w tym czasie idzie w kraju konsumenta, także
+    poniżej progu."""
+    poczatek = _pierwsza_dostawa_w_procedurze(conn)
+    if poczatek is None or not poczatek <= dzien < _koniec_wiazania(poczatek):
+        return None
+    return poczatek
+
+
+def _poczatek_procedury(conn: sqlite3.Connection, dzien: date) -> date | None:
+    """Początek rejestracji albo wiążesego wyboru, który w `dzien` każe liczyć miejsce w kraju konsumenta.
+    `None` znaczy: decyduje próg."""
+    return rejestracja_na(conn, dzien) or _wybor_wiazacy(conn, dzien)
+
+
 def _kurs_ebc_z_dnia(conn: sqlite3.Connection, dzien: date) -> Decimal | None:
     wiersz = conn.execute(
         "SELECT kurs_pln FROM oss_kurs_ebc WHERE dzien = ?", (dzien.isoformat(),)
@@ -246,11 +290,12 @@ def sprawdz_sprzedaz(conn: sqlite3.Connection, dane: DaneFaktury) -> None:
     except ValueError as blad:
         raise OssError(str(blad), kod="oss.waluta") from blad
     dzien = dane.data_sprzedazy
+    # `rejestracja` niesie też początek wiążesego wyboru po zakończeniu rejestracji (art. 22a ust. 5 ustawy o VAT).
     zagraniczna = cel_zagraniczny(
         prog_pln=prog_pln_na_dzien(dzien),
         suma_poprzedni_rok=_suma_progowa_pln(conn, dzien.year - 1),
         suma_biezacy_do_dostawy=_suma_progowa_pln(conn, dzien.year, do=dzien) + zaokr(wartosc),
-        rejestracja=rejestracja_na(conn, dzien),
+        rejestracja=_poczatek_procedury(conn, dzien),
         data_sprzedazy=dzien,
     )
     if not zagraniczna:
