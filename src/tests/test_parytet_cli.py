@@ -487,9 +487,37 @@ def _obiekt(klucz: Klucz) -> types.FunctionType:
 # ---------------------------------------------------------------------
 
 _SQL_MUTUJACY = ("INSERT", "UPDATE", "DELETE", "REPLACE")
+# Metody obiektów, które zmieniają plik albo katalog. `replace` celowo nie stoi tu na liście: `str.replace`
+# jest wszędzie i zrobiłby z funkcji tylko do odczytu mutującą. Podmianę pliku wykrywa `os.replace` niżej.
+_METODY_ZAPISU_PLIKU = ("write_bytes", "write_text", "unlink", "rename")
 
 
-def _znacznik_mutacji(drzewo: ast.AST) -> str | None:
+def _poczatek_sql(wyrazenie: ast.expr, globalne: dict[str, Any]) -> str:
+    """Początek zapytania przekazanego do `execute`: literał, stała modułowa wskazana nazwą albo stała
+    część f-stringa (`f"DELETE FROM {tabela}"` daje `DELETE FROM `). Reszta, np. parametr funkcji, jest
+    nieznana, więc zwraca tylko to, co udało się odczytać."""
+    if isinstance(wyrazenie, ast.Name) and isinstance(globalne.get(wyrazenie.id), str):
+        return globalne[wyrazenie.id]
+    if isinstance(wyrazenie, ast.Constant) and isinstance(wyrazenie.value, str):
+        return wyrazenie.value
+    if isinstance(wyrazenie, ast.JoinedStr):
+        czesci: list[str] = []
+        for czesc in wyrazenie.values:
+            if isinstance(czesc, ast.Constant) and isinstance(czesc.value, str):
+                czesci.append(czesc.value)
+            elif (
+                isinstance(czesc, ast.FormattedValue)
+                and isinstance(czesc.value, ast.Name)
+                and isinstance(globalne.get(czesc.value.id), str)
+            ):
+                czesci.append(globalne[czesc.value.id])
+            else:
+                break
+        return "".join(czesci)
+    return ""
+
+
+def _znacznik_mutacji(drzewo: ast.AST, globalne: dict[str, Any]) -> str | None:
     for wezel in ast.walk(drzewo):
         if isinstance(wezel, ast.With):
             for pozycja in wezel.items:
@@ -502,8 +530,15 @@ def _znacznik_mutacji(drzewo: ast.AST) -> str | None:
         if not isinstance(wezel, ast.Call):
             continue
         cel = wezel.func
-        if isinstance(cel, ast.Attribute) and cel.attr in ("write_bytes", "write_text"):
+        if isinstance(cel, ast.Attribute) and cel.attr in _METODY_ZAPISU_PLIKU:
             return cel.attr
+        if (
+            isinstance(cel, ast.Attribute)
+            and cel.attr == "replace"
+            and isinstance(cel.value, ast.Name)
+            and cel.value.id == "os"
+        ):
+            return "os.replace"
         nazwa = cel.attr if isinstance(cel, ast.Attribute) else getattr(cel, "id", "")
         if nazwa == "open":
             tryby = [a for a in wezel.args if isinstance(a, ast.Constant)]
@@ -516,10 +551,8 @@ def _znacznik_mutacji(drzewo: ast.AST) -> str | None:
                 ):
                     return f"open({tryb.value!r})"
         if nazwa in ("execute", "executemany", "executescript") and wezel.args:
-            pierwszy = wezel.args[0]
-            if isinstance(pierwszy, ast.Constant) and isinstance(pierwszy.value, str):
-                if pierwszy.value.lstrip().upper().startswith(_SQL_MUTUJACY):
-                    return "SQL mutujący"
+            if _poczatek_sql(wezel.args[0], globalne).lstrip().upper().startswith(_SQL_MUTUJACY):
+                return "SQL mutujący"
     return None
 
 
@@ -561,7 +594,7 @@ def _mutuje(klucz: Klucz) -> tuple[Klucz, ...] | None:
     while kolejka:
         biezacy = kolejka.pop(0)
         drzewo = _drzewo_funkcji(biezacy)
-        if drzewo is not None and _znacznik_mutacji(drzewo) is not None:
+        if drzewo is not None and _znacznik_mutacji(drzewo, _obiekt(biezacy).__globals__) is not None:
             sciezka = [biezacy]
             while (wstecz := poprzednik[sciezka[-1]]) is not None:
                 sciezka.append(wstecz)
@@ -852,6 +885,11 @@ def test_detektor_mutacji_rozroznia_zapis_od_odczytu():
     assert _mutuje(("eliczydlo.kpir.eksport", "eksportuj_kpir"))
     assert _mutuje(("eliczydlo.uslugi.diagnostyka", "stan_systemu")) is None
     assert _mutuje(("eliczydlo.kpir.widok", "wiersze_roku")) is None
+    # Zapis z f-stringa przez funkcję pomocniczą (`_usun` woła `DELETE FROM {tabela}`) i kasowanie wiersza.
+    # Bez poprawki detektor nie widział tych zapisów, więc każda z tych funkcji wyglądała na odczyt.
+    assert _mutuje(("eliczydlo.podatki.pit36_ulgi", "usun_dziecko"))
+    assert _mutuje(("eliczydlo.podatki.pit36_ulgi", "usun_wplate_ikze"))
+    assert _mutuje(("eliczydlo.podatki.pit36_ulgi", "usun_darowizne"))
 
 
 def test_pola_ustawien_firmy_cli_takie_same_jak_w_oknie():
