@@ -364,6 +364,76 @@ def test_udana_zaplata_rr_prawdziwym_dialogiem_zapisuje_dzien_zaplaty(
     assert [tuple(z) for z in zaplaty] == [("2026-04-20", "przelew")]
 
 
+@pytest.mark.parametrize(
+    ("tytul", "prawo", "zwrot"),
+    [
+        # Tytuł z numerem i datą faktury daje odliczenie, więc zwrotu nie ma w KPiR.
+        ("Zapłata faktury VAT RR/2026/0001 z 15.04.2026", "Prawo do odliczenia: tak", "Bez wpisu zwrotu w KPiR."),
+        # Tytuł bez numeru i daty: bez odliczenia. Zwrot 7 % z 10 t po 1000 zł netto, czyli 700 zł, idzie do KPiR.
+        ("Przelew za zboże", "Prawo do odliczenia: nie.", "Zwrot 700"),
+    ],
+)
+def test_zaplata_rr_pokazuje_prawo_do_odliczenia_powod_i_zwrot_w_kpir(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu, tytul, prawo, zwrot
+):
+    """E029: okno zapłaty VAT RR podaje prawo do odliczenia, powód i zwrot w KPiR, tak jak CLI, a nie samo
+    „Zapłacono fakturę”. Przed poprawką komunikat nie miał żadnej z tych trzech informacji."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela_rr.selectRow(0)
+
+    def _wypelnij_i_zatwierdz(self) -> QDialog.DialogCode:
+        self._data_zaplaty.setDate(QDate(2026, 4, 20))
+        self._forma.setCurrentIndex(0)
+        self._rachunek.setText(RACHUNEK_ROLNIKA)
+        self._tytul.setText(tytul)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ZaplataRRDialog, "exec", _wypelnij_i_zatwierdz)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_RR_ZAPLAC, timeout=10000):
+        ekran._przycisk_rr_zaplac.click()
+
+    okna = [w for w in zapadka_okien_bledu.statyczne if w.tytul == "Faktura VAT RR zapłacona"]
+    assert len(okna) == 1
+    assert prawo in okna[0].tekst
+    assert "Powód:" in okna[0].tekst
+    assert zwrot in okna[0].tekst
+
+
+@pytest.mark.parametrize("do_rozliczenia", [True, False])
+def test_korekta_rr_pokazuje_kwoty_przed_i_po_oraz_zdanie_o_rozliczeniu(
+    qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, do_rozliczenia
+):
+    """E029: korekta VAT RR pokazuje kwoty przed i po oraz, gdy faktura zapłacona z odliczeniem, zdanie o rozliczeniu
+    różnicy. Liczby ręcznie: 10 t po 1000 zł netto to 10000,00 i zwrot 700,00; korekta do 700 zł za tonę to 7000,00
+    i zwrot 490,00 (7 % z 7000). Przed poprawką okno mówiło tylko numer korekty."""
+    from eliczydlo.uslugi.vat_rr import WynikKorektyRR
+
+    cfg, watek, _sciezka_bazy = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    wynik = WynikKorektyRR(
+        id=2,
+        numer="RR/2026/0002",
+        netto_przed=Decimal("10000.00"),
+        netto_po=Decimal("7000.00"),
+        zwrot_przed=Decimal("700.00"),
+        zwrot_po=Decimal("490.00"),
+        kpir_wpis_id=7,
+        kpir_miesiac="2026-05",
+        do_rozliczenia=do_rozliczenia,
+        eksport=[],
+    )
+
+    watek.wynik_gotowy.emit(ekran_modul._POL_RR_KOREKTA, wynik)
+
+    okna = [w for w in zapadka_okien_bledu.statyczne if w.tytul == "Faktura VAT RR KOREKTA"]
+    assert len(okna) == 1
+    tekst = okna[0].tekst
+    assert "Netto 10000.00 zł → 7000.00 zł, zwrot 700.00 zł → 490.00 zł." in tekst
+    assert ("czeka na rozliczenie" in tekst) is do_rozliczenia
+
+
 def _zaznacz_wiersz(ekran, numer: str) -> None:
     for indeks in range(ekran._tabela_rr.rowCount()):
         if ekran._tabela_rr.item(indeks, 0).text() == numer:
