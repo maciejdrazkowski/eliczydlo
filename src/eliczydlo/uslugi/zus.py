@@ -2823,8 +2823,9 @@ def _sprawdz_koncowke_kodu(
     conn: sqlite3.Connection, osoba: podatki_ubezpieczenie.Ubezpieczony, kod: str, miesiac: str
 ) -> None:
     """Końcówka kodu tytułu (5. i 6. znak) inna niż 00 musi zgadzać się ze statusem osoby z `miesiac`.
-    Kod okresu właściciela i wspólnika wpisuje człowiek i może mieć dowolną końcówkę, a `kod_tytulu_dla_osoby`
-    zastępuje ją statusem, więc bez tego sprawdzenia rozjazd trafiałby do pliku bez ostrzeżenia. Odmowa idzie przed
+    Kod okresu właściciela wpisuje człowiek i może mieć dowolną końcówkę, a `kod_tytulu_dla_osoby`
+    zastępuje ją statusem, więc bez tego sprawdzenia rozjazd trafiałby do pliku bez ostrzeżenia. Kod wspólnika
+    (`054300`) ma stałą końcówkę 00, więc tu się nie odmawia. Odmowa idzie przed
     plikiem i wpisem. Końcówka 00 zostaje wypełniona statusem, jak dotąd. Kod umowy płacowej kończy się na 00,
     więc tej odmowy nie dotyczy."""
     koncowka = kod[4:]
