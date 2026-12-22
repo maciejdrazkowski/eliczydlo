@@ -90,10 +90,17 @@ def test_spolka_pozycza_wspolnikowi_komunikat_mowi_ze_podatek_placi_wspolnik(spo
 
 @pytest.mark.parametrize(
     ("kwota", "zwolniona"),
-    [(Decimal("500.00"), True), (Decimal("1000.00"), True), (Decimal("1000.01"), False)],
+    [
+        (Decimal("500.00"), True),
+        (Decimal("1000.00"), True),
+        # Kwota pożyczki to podstawa (art. 6 ust. 1 pkt 7), więc OP art. 63 § 1 zaokrągla ją: 1000,49 zł daje 1000 zł.
+        (Decimal("1000.49"), True),
+        # 1000,50 zł daje 1001 zł, a to już przekracza próg z art. 9 pkt 10 lit. d.
+        (Decimal("1000.50"), False),
+    ],
 )
 def test_spolka_pozycza_wspolnikowi_do_1000_zl_jest_zwolniona(spolka, kwota, zwolniona):
-    # Art. 9 pkt 10 lit. d ustawy o PCC: 1000,00 zł jeszcze się mieści (nie przekracza), 1000,01 zł już nie.
+    # Art. 9 pkt 10 lit. d ustawy o PCC: kwota pożyczki nie przekracza 1000 zł.
     cfg, conn = spolka
     wynik = _pozyczka(cfg, conn, kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA, kwota=kwota)
 

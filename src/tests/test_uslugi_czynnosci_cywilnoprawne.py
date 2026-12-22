@@ -156,19 +156,25 @@ def test_pozyczka_udzielona_przez_jdg_nie_ma_pozycji(jdg):
     assert _terminy_pcc(cfg, conn, date(2027, 3, 1)) == []
 
 
-def test_pozyczka_1000_zl_zwolniona_a_1000_01_zl_oplacana(jdg):
-    # Kwota 1000 zł nie przekracza 1000 zł: zwolnienie. 1000,01 zł * 0,5 % = 5,00005 zł, czyli 5 zł.
+def test_pozyczka_do_1000_zl_zwolniona_a_od_1000_50_zl_oplacana(jdg):
+    # Kwota pożyczki to podstawa opodatkowania (art. 6 ust. 1 pkt 7), więc OP art. 63 § 1 zaokrągla ją do złotych.
+    # 1000,49 zł daje 1000 zł: zwolnienie. 1000,50 zł daje 1001 zł, 1001 × 0,5 % = 5,005 zł, czyli 5 zł.
     cfg, conn = jdg
     rowna = _zapisz(
         cfg, conn, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10),
         wartosc="1000", pozyczkodawca="inny",
     )
+    ponizej_polowki = _zapisz(
+        cfg, conn, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10),
+        wartosc="1000,49", pozyczkodawca="inny",
+    )
     ponad = _zapisz(
         cfg, conn, rodzaj=pcc.POZYCZKA_ZACIAGNIETA, data=date(2027, 3, 10),
-        wartosc="1000,01", pozyczkodawca="inny",
+        wartosc="1000,50", pozyczkodawca="inny",
     )
 
     assert rowna.podatek_zl == 0
+    assert ponizej_polowki.podatek_zl == 0
     assert ponad.podatek_zl == 5
 
 
@@ -196,9 +202,10 @@ def test_zakup_liczy_stawke_od_podstawy_zaokraglonej_do_zlotych(jdg, wartosc, po
     [
         # 1099,99 zł zaokrągla się do 1100 zł: 1100 × 0,5 % = 5,50 zł, połówka w górę: 6 zł.
         ("1099,99", 6),
-        # Próg 1000 zł dotyczy kwoty pożyczki z groszami: 1000,40 zł go przekracza, więc płaci się
-        # od podstawy 1000 zł: 1000 × 0,5 % = 5 zł.
-        ("1000,40", 5),
+        # 1000,40 zł zaokrągla się do 1000 zł, próg 1000 zł nie jest przekroczony: zwolnienie, 0 zł.
+        ("1000,40", 0),
+        # 1000,50 zł zaokrągla się do 1001 zł: 1001 × 0,5 % = 5,005 zł, czyli 5 zł.
+        ("1000,50", 5),
     ],
 )
 def test_pozyczka_obca_liczy_stawke_od_podstawy_zaokraglonej_do_zlotych(jdg, wartosc, podatek):

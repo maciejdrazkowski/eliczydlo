@@ -76,7 +76,7 @@ def rozstrzygnij_pozyczke_wspolnika(
     nie zgaduje, kto pożycza."""
     if kierunek == POZYCZKA_DLA_WSPOLNIKA and wartosc_grosze is not None and na_dzien is not None:
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
-        if Decimal(wartosc_grosze) / Decimal(100) <= prog:
+        if _podstawa_zl(wartosc_grosze) <= prog:
             return RozstrzygniecieUmowyPozyczki(
                 zwolniona=True,
                 platnik=None,
@@ -160,8 +160,9 @@ def podatek_od_czynnosci(
     elif rodzaj == POZYCZKA_ZACIAGNIETA:
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
         stawka = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_STAWKA, na_dzien)
-        # Próg z art. 9 pkt 10 lit. d mówi o kwocie pożyczki, nie o podstawie, więc porównuje się kwotę z groszami.
-        porownanie_zl = Decimal(wartosc_grosze) / Decimal(100)
+        # Kwota pożyczki to podstawa opodatkowania (art. 6 ust. 1 pkt 7), więc OP art. 63 § 1 zaokrągla ją
+        # przed progiem z art. 9 pkt 10 lit. d: 1000,49 zł to 1000 zł (zwolnienie), 1000,50 zł to 1001 zł.
+        porownanie_zl = _podstawa_zl(wartosc_grosze)
     else:
         raise ValueError(f"nieznany rodzaj czynności PCC: {rodzaj!r}")
     if porownanie_zl <= prog:
