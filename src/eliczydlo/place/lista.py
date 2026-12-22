@@ -879,7 +879,7 @@ def lata_ryczaltu(conn: sqlite3.Connection) -> tuple[int, ...]:
     wiersze = conn.execute(
         "SELECT DISTINCT substr(l.data_wyplaty, 1, 4) FROM pozycja_listy_plac AS p "
         "JOIN lista_plac AS l ON l.id = p.lista_plac_id "
-        f"WHERE l.status = 'zatwierdzona' AND CAST(p.zaliczka AS REAL) > 0 "
+        "WHERE l.status = 'zatwierdzona' AND CAST(p.zaliczka AS REAL) > 0 "
         f"AND ({SQL_RYCZALT_ZLECENIA} OR {SQL_RYCZALT_NIEREZYDENTA})"
     ).fetchall()
     return tuple(sorted(int(rok) for (rok,) in wiersze))
