@@ -346,6 +346,42 @@ def test_dane_zeznania_otwieraja_sie_z_zapisanymi_i_zatwierdzone_bez_zmian_zosta
     assert _wczytaj_zeznanie(cfg) == zapisane
 
 
+def test_plik_xml_na_lokalnej_bazie_nie_pokazuje_przycisku_pobrania(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    """Na lokalnej bazie plik leży na tym komputerze, więc po zapisie XML (ustaw_plik, potem wynik) przycisk
+    „Otwórz plik (pobierz z serwera)” zostaje ukryty, a wydruk widoczny. Przed poprawką `_pokaz_wynik(True)`
+    wymuszał widoczność przycisku i klik nic nie robił."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+
+    panel._otworz_plik.ustaw_plik(tmp_path / "2026-pit36.xml")
+    panel._pokaz_wynik(True)
+
+    assert not panel._otworz_plik.isVisibleTo(panel)
+    assert panel._wydruk.isVisibleTo(panel)
+
+
+def test_przyciski_panelu_wysylaja_wlasciwe_polecenia(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    """Każdy główny przycisk panelu PIT-36 idzie do swojego polecenia: XML, wydruk i dane zeznania."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36
+    wyslane: list[object] = []
+    monkeypatch.setattr(
+        panel._kontekst,
+        "wyslij",
+        lambda _watek, _id, funkcja, *_args, **_kwargs: wyslane.append(funkcja),
+    )
+
+    panel._przycisk.click()
+    panel._przycisk_wydruk.click()
+    panel._przycisk_dane.click()
+
+    assert wyslane == [polecenia.zapisz_xml_pit36, polecenia.zapisz_wydruk_pit36, polecenia.pola_danych_pit36]
+
+
 def test_przycisk_xml_bez_danych_odmawia_i_nie_zapisuje_pliku(
     qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
 ):
