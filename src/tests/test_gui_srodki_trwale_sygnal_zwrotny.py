@@ -25,8 +25,23 @@ from PySide6.QtWidgets import QDialog, QMessageBox, QWidget
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import dialogi_srodki_trwale as dialogi_modul
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
-from eliczydlo.gui.screens.srodki_trwale import _POL_PRZYJMIJ, EkranSrodkiTrwale
+from eliczydlo.gui.screens.srodki_trwale import (
+    _POL_JPK_ST,
+    _POL_LISTA_DO_NIE_SRODEK,
+    _POL_LISTA_FAKTUR,
+    _POL_LISTA_WPISOW_ZBYCIA,
+    _POL_NIE_SRODEK,
+    _POL_PLAN,
+    _POL_PRZYJMIJ,
+    _POL_SAMOCHOD,
+    _POL_STORNUJ_ODPIS,
+    _POL_ZAKSIEGUJ_ODPIS,
+    _POL_ZBADZ,
+    _POL_ZMIEN_STAWKE,
+    EkranSrodkiTrwale,
+)
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi.kpir import WynikOdpisu
 
 NIP_A = "1111111111"
 NIP_B = "9999999999"
@@ -162,3 +177,51 @@ def test_zalegly_blad_po_zmianie_podmiotu_nie_pokazuje_okna(
     ekran._blad(_POL_PRZYJMIJ, RuntimeError("błąd z poprzedniego podmiotu"))
 
     assert okna == [], f"zaległy błąd pokazał komunikat: {okna}"
+
+
+#: Id, które ekran zajmuje (zasłona i wyłączone przyciski) przed zleceniem. Listy odczytu i eksportu
+#: nie zajmują ekranu, więc po ich błędzie nie ma czego zdejmować.
+_ZAJMUJACE_EKRAN = (
+    _POL_PLAN,
+    _POL_PRZYJMIJ,
+    _POL_ZAKSIEGUJ_ODPIS,
+    _POL_STORNUJ_ODPIS,
+    _POL_LISTA_FAKTUR,
+    _POL_NIE_SRODEK,
+    _POL_LISTA_DO_NIE_SRODEK,
+    _POL_LISTA_WPISOW_ZBYCIA,
+    _POL_ZBADZ,
+    _POL_JPK_ST,
+    _POL_ZMIEN_STAWKE,
+    _POL_SAMOCHOD,
+)
+
+
+@pytest.mark.parametrize("id_polecenia", _ZAJMUJACE_EKRAN)
+def test_blad_biezacego_podmiotu_odblokowuje_ekran(ekran, watek, okna, id_polecenia):
+    # Błąd zlecenia z bieżącego podmiotu musi dojść przez router do TEGO ekranu (nie do odbiorcy
+    # domyślnego), zdjąć zasłonę i włączyć „Przyjmij”. Bez tego ekran zostaje zablokowany do
+    # przełączenia podmiotu. Komunikat o błędzie pokazuje się dokładnie raz.
+    ekran._ustaw_zajety(True)
+    ekran._kontekst.wyslij(watek, id_polecenia, lambda *a, **k: None, opis="zlecenie w locie")
+    assert not ekran._zaslona.isHidden()
+    assert not ekran._przycisk_przyjmij.isEnabled()
+
+    watek.blad.emit(id_polecenia, RuntimeError("błąd bieżącego podmiotu"))
+
+    assert ekran._zaslona.isHidden()
+    assert ekran._przycisk_przyjmij.isEnabled() is True
+    assert len(okna) == 1, okna
+
+
+def test_storno_odpisu_po_sukcesie_zdejmuje_zaslone(ekran, watek, okna):
+    # Po sukcesie storna nie było odpowiedzi, która zdejmuje zasłonę: ekran zostawał zajęty do
+    # przełączenia podmiotu. Wynik niesie wpis KPiR storna (ujemny wpis, KPiR się nie kasuje).
+    ekran._ustaw_zajety(True)
+    ekran._kontekst.wyslij(watek, _POL_STORNUJ_ODPIS, lambda *a, **k: None, opis="storno w locie")
+
+    watek.wynik_gotowy.emit(_POL_STORNUJ_ODPIS, WynikOdpisu(kpir_wpis_id=17, eksport=[]))
+
+    assert ekran._zaslona.isHidden()
+    assert ekran._przycisk_przyjmij.isEnabled() is True
+    assert okna == [("information", "Storno odpisu zapisane: Storno zapisane. Wpis w księdze: kpir_wpis id=17.")]

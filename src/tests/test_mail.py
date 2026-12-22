@@ -358,7 +358,8 @@ def test_czesciowe_odrzucenie_podsumowania_zapisuje_wpis_przyjetych(
         )
     assert blad.value.kod == "mail.odbiorcy_odrzuceni"
     assert len(atrapa.wyslane) == 1
-    assert _wpisy_dziennika(conn) == ["podsumowanie_email_wyslane"]
+    # Ślad próby jest zatwierdzony przed siecią (f223a176d), wpis wysyłki po przyjęciu listu.
+    assert _wpisy_dziennika(conn) == ["podsumowanie_email_wyslane.proba", "podsumowanie_email_wyslane"]
 
 
 def test_awaria_transportu_zostawia_wpis_nieudana(

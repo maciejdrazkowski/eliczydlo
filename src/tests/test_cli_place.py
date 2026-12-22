@@ -787,7 +787,8 @@ def test_znacznik_bez_podstawy_przez_cli_odmawia(repo, monkeypatch, capsys):
 
 
 def test_pfron_zestawienie_przez_cli_30_etatow(repo, monkeypatch, capsys):
-    """30 etatów, jeden niepełnosprawny: brakuje 0,8 etatu, wpłata 9317,01 x 40,65 % x 0,8 = 3029,89 zł (grudzień 2026)."""
+    """30 etatów, jeden niepełnosprawny: brakuje 0,8 etatu, wpłata 9317,01 x 40,65 % x 0,8 = 3029,89 zł, zaokrąglona
+    do pełnych złotych jak w DEK-I-0 (art. 49 ust. 1 i art. 63 § 1 OP): 3030 zł (grudzień 2026)."""
     _pracownicy(repo, monkeypatch, 30)
     monkeypatch.setattr("sys.stdin", io.StringIO(_pesel_nr_pierwszego() + "\n"))
     assert _uruchom(
@@ -801,7 +802,8 @@ def test_pfron_zestawienie_przez_cli_30_etatow(repo, monkeypatch, capsys):
     ) == 0
     wyjscie = capsys.readouterr().out
     assert "Brakujące etaty do 6 %: 0.80" in wyjscie
-    assert "Kwota wpłaty (DEK-I-0): 3029.89 zł" in wyjscie
+    assert "Kwota wpłaty (DEK-I-0): 3030 zł" in wyjscie
+    assert "Zastrzeżenie: program liczy wskaźnik 6 %" in wyjscie
 
 
 def test_pfron_zestawienie_przez_cli_24_etaty_bez_obowiazku(repo, monkeypatch, capsys):
@@ -812,7 +814,8 @@ def test_pfron_zestawienie_przez_cli_24_etaty_bez_obowiazku(repo, monkeypatch, c
 
 def test_zfss_dobrowolny_i_odpis_przez_cli(repo, monkeypatch, capsys):
     """Fundusz na wniosek przy jednym etacie: odpis za 2026 r. to 7848,60 x 37,5 % = 2943,23 zł
-    (podstawa wyższa z II półrocza 2025), pierwsza rata 75 % = 2207,42 zł do 31 maja."""
+    (podstawa wyższa z II półrocza 2025). Fundusz na wniosek poniżej 50 etatów nie ma terminów rat (art. 6 ust. 2a),
+    więc program pokazuje kwotę bez dat do 31 maja i 30 września."""
     _pracownicy(repo, monkeypatch, 1)
     assert _uruchom(repo, "place", "zfss", "dobrowolny", "--wlacz") == 0
     assert "włączony" in capsys.readouterr().out
@@ -820,8 +823,8 @@ def test_zfss_dobrowolny_i_odpis_przez_cli(repo, monkeypatch, capsys):
     assert _uruchom(repo, "place", "zfss", "zestawienie", "--rok", "2026") == 0
     wyjscie = capsys.readouterr().out
     assert "Odpis razem: 2943.23 zł" in wyjscie
-    assert "Do 31 maja 2026: 2207.42 zł" in wyjscie
-    assert "Do 30 września 2026: 735.81 zł" in wyjscie
+    assert "Do 31 maja" not in wyjscie
+    assert "Raty bez terminów ustawowych" in wyjscie
 
 
 def test_zfss_bez_obowiazku_i_bez_wyboru_brak_odpisu_przez_cli(repo, monkeypatch, capsys):
@@ -902,6 +905,24 @@ def test_rezydencja_z_numerem_kartoteki_przez_cli(repo, monkeypatch, capsys):
     assert "powiązana z osobą nr 1" in capsys.readouterr().out
     assert _uruchom(repo, "place", "rezydencja", "lista") == 0
     assert "kartoteka nr 1" in capsys.readouterr().out
+
+
+def test_znacznik_zamknij_i_usun_przez_cli(repo, monkeypatch, capsys):
+    """`place znacznik zamknij` ucina okres (30.06.2026), a `place znacznik usun` usuwa wpis z powodem w dzienniku."""
+    _pracownicy(repo, monkeypatch, 1)
+    monkeypatch.setattr("sys.stdin", io.StringIO(_pesel_nr_pierwszego() + "\n"))
+    assert _uruchom(
+        repo, "place", "znacznik", "ustaw",
+        "--stopien", "umiarkowany", "--od", "2026-01-01", "--podstawa", "orzeczenie testowe nr 1",
+    ) == 0
+    capsys.readouterr()
+    assert _uruchom(repo, "place", "znacznik", "zamknij", "--id", "1", "--do", "2026-06-30") == 0
+    assert "Zamknięto znacznik niepełnosprawności nr 1 (do 2026-06-30)." in capsys.readouterr().out
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT do FROM znacznik_niepelnosprawnosci")] == [("2026-06-30",)]
+    assert _uruchom(repo, "place", "znacznik", "usun", "--id", "1", "--powod", "pomyłka w dacie") == 0
+    assert "Usunięto znacznik niepełnosprawności nr 1." in capsys.readouterr().out
+    assert _zapytaj(repo, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci")[0][0] == 0
+    assert len(_dziennik(repo, "znacznik_niepelnosprawnosci_usuniety")) == 1
 
 
 def test_umowa_dodaj_pit2_tak_bez_liczby_platnikow_odmawia_przed_zapisem(repo, monkeypatch, capsys):

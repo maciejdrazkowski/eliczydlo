@@ -35,6 +35,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
+from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksef import proba as ksef_proba
@@ -69,6 +70,30 @@ class UzupelnienieKolumny3:
     eksport: list[Path] = field(default_factory=list)
     #: Błąd domknięcia (zapis kolumny 3, eksport) jako tekst; `None`, gdy domknięcie się udało.
     blad: str | None = None
+
+
+def zloz_wniosek_certyfikatu(
+    cfg: Konfiguracja,
+    srodowisko: str,
+    typ: str,
+    nazwa: str = "",
+    *,
+    numer_referencyjny: str | None = None,
+    conn: sqlite3.Connection | None = None,
+    client: httpx.Client | None = None,
+) -> ksef_certyfikaty.WynikWniosku:
+    """Wniosek o certyfikat KSeF (`ksef.certyfikaty.zloz_i_zapisz`): okno, strona przez kolejkę i CLI
+    dostają ten sam wynik. Wniosek nie pisze dziennika zdarzeń: dowodem złożenia jest plik w sekretach
+    i stan zadania kolejki, nie wpis."""
+    return ksef_certyfikaty.zloz_i_zapisz(
+        cfg,
+        srodowisko,
+        typ,
+        nazwa,
+        numer_referencyjny=numer_referencyjny,
+        conn=conn,
+        client=client,
+    )
 
 
 def opis_ksiegi_po_doszlej(kpir: UzupelnienieKolumny3) -> str:
@@ -496,6 +521,7 @@ def zadeklaruj_przypadek_offline(
     faktura_id: int,
     offline_przypadek: str | None = None,
     zakonczono: date | None = None,
+    poczatek: date | None = None,
     dzisiaj: date,
 ) -> ZadeklarowanyPrzypadek:
     """Jedno wejście dla CLI, okna i strony (reguła twarda 4) do
@@ -517,7 +543,14 @@ def zadeklaruj_przypadek_offline(
     wystawienia, a 'komunikat' dosyłki nie ma, więc data dla nich jest
     bezprzedmiotowa i zostaje odmówiona, razem z datą z przyszłości
     (komunikat o zakończeniu podaje dzień miniony) i datą wcześniejszą
-    niż wystawienie."""
+    niż wystawienie.
+
+    Przejście faktury na 'niedostepnosc' wymaga daty początku niedostępności
+    (`poczatek`, z komunikatu MF). Art. 106nh ust. 1 i 2 przenoszą termin na
+    następny dzień roboczy po zakończeniu tylko dla faktury wystawionej W OKRESIE
+    niedostępności, a art. 106nha tej przenosiny nie przewiduje. Program nie
+    zgaduje, kiedy niedostępność się zaczęła, więc bez daty przejście odmawia, a
+    data początku późniejsza niż wystawienie zostawia fakturę na terminie offline24."""
     with operacja(conn, kontekst):
         if offline_przypadek is None and zakonczono is None:
             raise KsefError(
@@ -593,6 +626,48 @@ def zadeklaruj_przypadek_offline(
                     "usprawiedliwia. Sprawdź datę w komunikacie MF.",
                     kod="ksef.przypadek_offline",
                 )
+        if poczatek is not None and nowy_przypadek != "niedostepnosc":
+            raise KsefError(
+                "Początek niedostępności (--poczatek) podaje się wyłącznie z "
+                "przypadkiem 'niedostepnosc' (art. 106nh ustawy o VAT), a nie z "
+                f"przypadkiem {nowy_przypadek!r}.",
+                kod="ksef.przypadek_offline",
+            )
+        if offline_przypadek == "niedostepnosc" and wiersz["offline_przypadek"] != "niedostepnosc":
+            if poczatek is None:
+                raise KsefError(
+                    "Przejście faktury na 'niedostepnosc' wymaga daty początku "
+                    "niedostępności z komunikatu MF (--poczatek RRRR-MM-DD). "
+                    "Termin następnego dnia roboczego po zakończeniu (art. 106nh ust. 2) "
+                    "należy się tylko fakturze wystawionej w okresie niedostępności "
+                    "(art. 106nh ust. 1), a program nie zgaduje, kiedy niedostępność "
+                    "się zaczęła.",
+                    kod="ksef.przypadek_offline",
+                )
+        if poczatek is not None:
+            if data_wystawienia is None:
+                raise KsefError(
+                    "Faktura nie ma zapisanej daty wystawienia, więc nie da się "
+                    "sprawdzić, czy niedostępność trwała w dniu wystawienia — wpisz "
+                    "najpierw datę wystawienia.",
+                    kod="ksef.przypadek_offline",
+                )
+            if poczatek > data_wystawienia:
+                raise KsefError(
+                    f"Niedostępność zaczęła się {poczatek.isoformat()}, a faktura "
+                    f"jest z {data_wystawienia.isoformat()}: faktura nie powstała w "
+                    "okresie niedostępności (art. 106nh ust. 1), więc jej termin to "
+                    "następny dzień roboczy po wystawieniu (art. 106nda ust. 2), a art. "
+                    "106nha pozwala zmienić ją tylko na awarię albo komunikat.",
+                    kod="ksef.przypadek_offline",
+                )
+            if zakonczono is not None and poczatek > zakonczono:
+                raise KsefError(
+                    f"Początek niedostępności {poczatek.isoformat()} jest późniejszy "
+                    f"niż jej zakończenie {zakonczono.isoformat()}. Sprawdź daty w "
+                    "komunikacie MF.",
+                    kod="ksef.przypadek_offline",
+                )
 
         # Data ma sens tylko przy przypadkach z dosyłką liczoną od
         # zakończenia: zmiana na 'komunikat' albo 'offline24' (NULL) czyści
@@ -622,6 +697,7 @@ def zadeklaruj_przypadek_offline(
                     "faktura_id": faktura_id,
                     "offline_przypadek": nowy_przypadek,
                     "offline_przypadek_zakonczono": nowa_data.isoformat() if nowa_data else None,
+                    "niedostepnosc_od": poczatek.isoformat() if poczatek else None,
                 },
             )
 
