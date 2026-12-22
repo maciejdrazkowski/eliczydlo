@@ -111,6 +111,8 @@
       <div class="pole"><label for="zle-dlugi-rozrachunek">Numer rozrachunku</label>
       <input type="text" id="zle-dlugi-rozrachunek" name="rozrachunek" inputmode="numeric" required></div>
       <div class="pole"><label><input type="checkbox" name="potwierdzam" value="tak" required> Potwierdzam warunki z art. 18f ust. 9, 10 i 18 ustawy o CIT</label></div>
+      <div class="pole"><label for="zle-dlugi-koszt">Koszt z faktury zakupu w złotych, bez VAT odliczonego (faktura w walucie: po przeliczeniu kursem z dekretu)</label>
+      <input type="text" id="zle-dlugi-koszt" name="koszt" inputmode="decimal" placeholder="np. 1000,00"></div>
       <button type="submit">Ujmij korektę</button>
     </form>
     {% else %}

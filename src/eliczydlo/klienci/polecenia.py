@@ -5836,17 +5836,20 @@ def ujmij_zly_dlug(
     kontekst: Kontekst,
     rozrachunek_id: int,
     potwierdzam_warunki: bool,
+    koszt_tekst: str | None = None,
 ) -> int:
     """Wpis korekty z art. 18f CIT na dzisiejszy dzień: ta sama funkcja, co `cit zle-dlugi ujmij`.
 
-    Okno i strona przekazują tu tylko rozrachunek i potwierdzenie warunków; etap i kwotę ustala
-    `uslugi.cit.ujmij_zly_dlug`. Odmowa usługi nic nie zapisuje."""
+    Okno i strona przekazują tu rozrachunek, potwierdzenie warunków i kwotę kosztową wpisaną przez
+    człowieka (napis, pusty = brak); etap i kwotę ustala `uslugi.cit.ujmij_zly_dlug`. Odmowa usługi nic nie
+    zapisuje."""
     return uslugi_cit.ujmij_zly_dlug(
         conn,
         kontekst=kontekst,
         rozrachunek_id=rozrachunek_id,
         na_dzien=date.today(),
         potwierdzam_warunki=potwierdzam_warunki,
+        koszt_tekst=koszt_tekst,
     )
 
 
@@ -9872,6 +9875,20 @@ def odlicz_strate_cit8(
         rok=rok,
         kwota_tekst=kwota_tekst,
         jednorazowe=jednorazowe,
+    )
+
+
+def usun_odliczenie_straty_cit8(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_powstania: int,
+    rok: int,
+) -> None:
+    """Usunięcie odliczenia straty CIT za `rok` (okno, strona, CLI): ta sama funkcja, co `cit cit8 strata usun-odliczenie`."""
+    uslugi_cit8.usun_odliczenie_straty(
+        cfg, conn, kontekst=kontekst, rok_powstania=rok_powstania, rok=rok
     )
 
 

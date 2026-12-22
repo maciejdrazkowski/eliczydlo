@@ -86,7 +86,7 @@ def test_cli_jednorazowe_po_rocznym_przechodzi(spolka, capsys):
         "--jednorazowe",
     )
     assert kod == 0
-    assert "zapisane" in capsys.readouterr().out
+    assert "zapisane (jednorazowe)." in capsys.readouterr().out
     assert _wiersze(spolka, "SELECT rok, jednorazowe FROM cit_odliczenie_straty ORDER BY rok") == [(2027, 0), (2028, 1)]
 
 
@@ -133,3 +133,40 @@ def test_cli_odliczenie_w_roku_podaje_udzial_z_rejestru(spolka, capsys, monkeypa
         spolka, "cit", "cit8", "strata", "odlicz", "--rok-powstania", "2026", "--rok", "2027", "--kwota", "30000,00"
     ) == 0
     assert "zapisane (do 40% straty)." in capsys.readouterr().out
+
+
+def test_cli_usun_odliczenie_zdejmuje_tylko_wskazany_rok(spolka, capsys):
+    # Liczby ręcznie: strata 100 000 zł z 2026 r., odliczenia 50 000 zł za 2027 r. i 20 000 zł za 2028 r.
+    # Usunięcie za 2027 r. zostawia stratę 100 000 zł i odliczenie za 2028 r.
+    _uruchom(spolka, "cit", "cit8", "strata", "dodaj", "--rok-powstania", "2026", "--kwota", "100000,00")
+    _uruchom(
+        spolka, "cit", "cit8", "strata", "odlicz", "--rok-powstania", "2026", "--rok", "2027", "--kwota", "50000,00"
+    )
+    _uruchom(
+        spolka, "cit", "cit8", "strata", "odlicz", "--rok-powstania", "2026", "--rok", "2028", "--kwota", "20000,00"
+    )
+    capsys.readouterr()
+
+    kod = _uruchom(
+        spolka, "cit", "cit8", "strata", "usun-odliczenie", "--rok-powstania", "2026", "--rok", "2027"
+    )
+    assert kod == 0
+    assert "Odliczenie straty z 2026 za 2027 usunięte." in capsys.readouterr().out
+    assert _wiersze(spolka, "SELECT rok, kwota_grosze FROM cit_odliczenie_straty ORDER BY rok") == [(2028, 2000000)]
+    assert _wiersze(spolka, "SELECT rok_powstania, kwota_grosze FROM cit_strata") == [(2026, 10000000)]
+
+
+def test_cli_usun_odliczenie_bez_takiego_roku_odmowa_z_kodem_1(spolka, capsys):
+    # Zamiana `--rok` z `--rok-powstania` szukałaby straty za 2027 r., której nie ma: odmowa, nic nie znika.
+    _uruchom(spolka, "cit", "cit8", "strata", "dodaj", "--rok-powstania", "2026", "--kwota", "100000,00")
+    _uruchom(
+        spolka, "cit", "cit8", "strata", "odlicz", "--rok-powstania", "2026", "--rok", "2027", "--kwota", "50000,00"
+    )
+    capsys.readouterr()
+
+    kod = _uruchom(
+        spolka, "cit", "cit8", "strata", "usun-odliczenie", "--rok-powstania", "2027", "--rok", "2026"
+    )
+    assert kod == 1
+    assert "Brak straty za 2027." in capsys.readouterr().out
+    assert _wiersze(spolka, "SELECT rok, kwota_grosze FROM cit_odliczenie_straty") == [(2027, 5000000)]

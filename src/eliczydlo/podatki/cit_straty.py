@@ -5,7 +5,9 @@ albo zapisana po zamknięciu roku) i `cit_odliczenie_straty` (kwota odliczona w 
 Jedno odliczenie na rok i stratę.
 
 Limity z rejestru reguł (`CIT_STRATA_*`): w roku najwyżej 50% straty (pkt 1), a jednorazowo
-najwyżej 5 000 000 zł (pkt 2), i to raz dla danej straty. Obie drogi wolno łączyć w dowolnej
+najwyżej 5 000 000 zł (pkt 2), i to raz dla danej straty. Brzmienie obowiązuje dla strat z lat
+podatkowych rozpoczynających się po 31.12.2018 (art. 38 ust. 2 ustawy zmieniającej DU/2018/2244);
+straty starsze program odmawia, bo ich brzmienia nie ma w rejestrze. Obie drogi wolno łączyć w dowolnej
 kolejności lat okresu, a odliczenie jest możliwe w ciągu pięciu lat po roku powstania. Po
 jednorazowym nieodliczona reszta rozlicza się w kolejnych latach, w każdym najwyżej 50% straty,
 aż do wyczerpania. Suma odliczeń nie przekracza straty.
@@ -44,9 +46,18 @@ class Odliczenie:
     jednorazowe: bool
 
 
-def reguly(rok_odliczenia: int) -> tuple[Decimal, Decimal, int]:
-    """(udział w roku, limit jednorazowy, liczba lat) obowiązujące na koniec roku odliczenia."""
-    dzien = date(rok_odliczenia, 12, 31)
+def reguly(rok_powstania: int) -> tuple[Decimal, Decimal, int]:
+    """(udział w roku, limit jednorazowy, liczba lat) dla straty z `rok_powstania`.
+
+    Brzmienie art. 7 ust. 5 zależy od roku powstania straty, nie od roku odliczenia. Straty z lat
+    przed 2019 r. odmawiają: ich brzmienia program nie ma w rejestrze i nie zgaduje go."""
+    if rok_powstania < 2019:
+        raise PodatkiError(
+            f"Strata z {rok_powstania} r. powstała przed 1.01.2019 r. Program nie ma brzmienia art. 7 ust. 5 "
+            "dla tej straty (art. 38 ust. 2 ustawy zmieniającej DU/2018/2244), więc nie liczy jej odliczeń.",
+            kod="podatki.cit_strata_sprzed_2019",
+        )
+    dzien = date(rok_powstania, 12, 31)
     udzial = rejestr_regul.wartosc(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, dzien)
     limit = rejestr_regul.wartosc(rejestr_regul.CIT_STRATA_LIMIT_JEDNORAZOWY, dzien)
     lata = int(rejestr_regul.wartosc(rejestr_regul.CIT_STRATA_LATA, dzien))
@@ -98,7 +109,7 @@ def maks_odliczenie(strata: Strata, istniejace: Sequence[Odliczenie], rok: int, 
     """Najwyższa kwota, jaką wolno odliczyć za `rok` przy `istniejących` odliczeniach tej straty
     (innych lat). Zero, gdy nic nie wolno: rok poza oknem, strata wyczerpana, a jednorazowe, gdy
     ta strata ma już swoje jednorazowe odliczenie."""
-    udzial, limit, lata = reguly(rok)
+    udzial, limit, lata = reguly(strata.rok_powstania)
     if not strata.rok_powstania < rok <= strata.rok_powstania + lata:
         return _ZERO
     pozostalo = strata.kwota - sum((o.kwota for o in istniejace), _ZERO)
@@ -124,7 +135,7 @@ def sprawdz_odliczenie(
             f"Strata z {strata.rok_powstania} ma już odliczenie za {rok}. Jedno odliczenie na rok i stratę.",
             kod="podatki.cit_strata_duplikat",
         )
-    _, _, lata = reguly(rok)
+    _, _, lata = reguly(strata.rok_powstania)
     if not strata.rok_powstania < rok <= strata.rok_powstania + lata:
         raise PodatkiError(
             f"Strata z {strata.rok_powstania} nie może być odliczona za {rok}: art. 7 ust. 5 "
@@ -140,7 +151,7 @@ def sprawdz_odliczenie(
         )
     dopuszczalna = maks_odliczenie(strata, istniejace, rok, jednorazowe=jednorazowe)
     if kwota > dopuszczalna:
-        udzial, limit, _lata = reguly(rok)
+        udzial, limit, _lata = reguly(strata.rok_powstania)
         limit_tekst = f"{int(limit):,}".replace(",", " ")
         udzial_tekst = format((udzial * 100).normalize(), "f")
         podstawa = (

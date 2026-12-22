@@ -196,3 +196,27 @@ def test_kazde_pytanie_ma_wlasny_token(klient, konto, zegar, ustawienia, baza_ks
     assert klient.post("/cit/cit8/odpowiedz", data=dane).status_code == 200
     klient.post("/cit/cit8/odpowiedz", data=dane)
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit8_odpowiedz WHERE rok = 2026 AND pole = 'P_20'") == 1
+
+
+@SPOLKA
+@pokrywa_mutacje("usun_odliczenie_straty_cit8")
+def test_usuniecie_odliczenia_przez_strone_wymaga_napisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Usunięcie odliczenia CIT: bez pisemnego potwierdzenia odmowa (400), a z napisem usuwa wiersz."""
+    csrf = zaloguj(klient, zegar)
+    _post(klient, csrf, "/cit/cit8/strata", rok_powstania="2025", kwota="30000,00", rok="2026")
+    _post(klient, csrf, "/cit/cit8/odlicz", rok_powstania="2025", rok="2026", kwota="15000,00", jednorazowe="")
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 1
+
+    odp = _post(
+        klient, csrf, "/cit/cit8/usun-odliczenie", rok_powstania="2025", rok="2026", potwierdzenie="tak"
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 1
+
+    odp = _post(
+        klient, csrf, "/cit/cit8/usun-odliczenie", rok_powstania="2025", rok="2026",
+        potwierdzenie="USUŃ ODLICZENIE CIT ZA 2026",
+    )
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM cit_odliczenie_straty") == 0
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_strata_odliczenie_usuniete'") == 1

@@ -1493,6 +1493,7 @@ def _polecenie_cit_zle_dlugi_ujmij(args: argparse.Namespace) -> int:
             rozrachunek_id=args.rozrachunek,
             na_dzien=date.fromisoformat(args.na_dzien) if args.na_dzien else date.today(),
             potwierdzam_warunki=args.potwierdzam,
+            koszt_tekst=args.koszt,
         )
     except BladProgramuError as blad:
         print(blad)
@@ -2706,6 +2707,16 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
                     f"Odliczenie straty z {args.rok_powstania} za {args.rok} zapisane "
                     f"({'jednorazowe' if args.jednorazowe else 'do ' + rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, date(args.rok, 1, 1)) + '% straty'})."
                 )
+                return 0
+            if args.cit8_strata_polecenie == "usun-odliczenie":
+                polecenia.usun_odliczenie_straty_cit8(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, "cit8 strata usun-odliczenie"),
+                    rok_powstania=args.rok_powstania,
+                    rok=args.rok,
+                )
+                print(f"Odliczenie straty z {args.rok_powstania} za {args.rok} usunięte.")
                 return 0
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -15332,6 +15343,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--potwierdzam", action="store_true", required=True,
         help="potwierdzam warunki art. 18f ust. 9, 10 i 18 (niewypłacalność, handlowość, brak powiązań)",
     )
+    cit_zle_dlugi_ujmij.add_argument(
+        "--koszt", default=None, metavar="KWOTA",
+        help=(
+            "zobowiązanie: kwota w złotych z faktury zakupu zaliczona do kosztów (od 0,01 do bazy kosztowej "
+            "w złotych, czyli brutto minus VAT odliczony; faktura w walucie przelicza się kursem z dekretu); "
+            "wymagana dla dłużnika, zakazana dla należności i etapu rozliczenia"
+        ),
+    )
 
     cit_samochod_parser = cit_sub.add_parser(
         "samochod", help="koszt samochodu osobowego: nkup z limitu CIT (pkt 49a i 51)"
@@ -15408,6 +15427,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cit8_strata_odlicz.add_argument("--rok", type=int, required=True)
     cit8_strata_odlicz.add_argument("--kwota", required=True)
     cit8_strata_odlicz.add_argument("--jednorazowe", action="store_true")
+    cit8_strata_usun = cit8_strata_sub.add_parser(
+        "usun-odliczenie", help="usuwa odliczenie straty CIT za rok (błędne albo po poprawce ksiąg)"
+    )
+    cit8_strata_usun.add_argument("--rok-powstania", type=int, required=True)
+    cit8_strata_usun.add_argument("--rok", type=int, required=True)
 
     vat_spolki_parser = subparsers.add_parser(
         "vat-spolki",

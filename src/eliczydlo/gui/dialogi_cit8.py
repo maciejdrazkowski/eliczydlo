@@ -29,9 +29,10 @@ from PySide6.QtWidgets import (
 
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi import PowlokaEkranu
+from eliczydlo.gui.dialogi import PowlokaEkranu, potwierdz_nieodwracalne
 from eliczydlo.gui.pliki_zdalne import opis_pliku
 from eliczydlo.gui.powloka import zastosuj_wyglad_tabeli
+from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi.cit8 import Cit8Wynik
 
@@ -43,6 +44,7 @@ _POL_ODCZYT = "cit8_odczyt"
 _POL_PLIK = "cit8_plik"
 _POL_STRATA = "cit8_strata"
 _POL_ODLICZENIE = "cit8_odliczenie"
+_POL_USUNIECIE_ODLICZENIA = "cit8_usuniecie_odliczenia"
 _POL_STRATY_ODCZYT = "cit8_straty_odczyt"
 
 _KOLUMNY_STRAT = ("Rok powstania", "Kwota", "Źródło", "Odliczenia")
@@ -100,6 +102,7 @@ class PanelCit8(QGroupBox):
             f"(zamiast do {rejestr_regul.procent_tekst(rejestr_regul.CIT_STRATA_UDZIAL_ROCZNY, dzis)}% straty)"
         )
         self._przycisk_odliczenie = QPushButton("Zapisz odliczenie za rok zeznania")
+        self._przycisk_usun_odliczenie = QPushButton("Usuń odliczenie za rok zeznania")
 
         self._tabela_strat = QTableWidget(0, len(_KOLUMNY_STRAT))
         self._tabela_strat.setHorizontalHeaderLabels(_KOLUMNY_STRAT)
@@ -141,6 +144,7 @@ class PanelCit8(QGroupBox):
         uklad_odliczenie.addWidget(self._kwota_odliczenia, 1)
         uklad_odliczenie.addWidget(self._jednorazowe)
         uklad_odliczenie.addWidget(self._przycisk_odliczenie)
+        uklad_odliczenie.addWidget(self._przycisk_usun_odliczenie)
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_rok)
@@ -159,6 +163,7 @@ class PanelCit8(QGroupBox):
         self._przycisk_plik.clicked.connect(self._zapisz_plik)
         self._przycisk_strata.clicked.connect(self._zapisz_strate)
         self._przycisk_odliczenie.clicked.connect(self._zapisz_odliczenie)
+        self._przycisk_usun_odliczenie.clicked.connect(self._usun_odliczenie)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         for id_polecenia in (
             _POL_ODPOWIEDZ,
@@ -166,6 +171,7 @@ class PanelCit8(QGroupBox):
             _POL_PLIK,
             _POL_STRATA,
             _POL_ODLICZENIE,
+            _POL_USUNIECIE_ODLICZENIA,
             _POL_STRATY_ODCZYT,
         ):
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
@@ -262,8 +268,38 @@ class PanelCit8(QGroupBox):
             for kolumna, tekst in enumerate(strata):
                 self._tabela_strat.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
 
+    def _usun_odliczenie(self) -> None:
+        rok = self._rok_zeznania()
+        rok_powstania = _rok_z(self._strata_odliczenia)
+        if rok is None or rok_powstania is None:
+            self._komunikat.setText("Najpierw wybierz rok zeznania i rok powstania straty.")
+            return
+        if not potwierdz_nieodwracalne(
+            self,
+            f"Usunąć odliczenie straty z {rok_powstania} za {rok}?",
+            "Strata wraca do kwoty pozostałej do odliczenia. Zeznanie za ten rok trzeba wyeksportować ponownie.",
+            "Program usunie wpis odliczenia z bazy.",
+        ):
+            return
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUNIECIE_ODLICZENIA,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_odliczenie_straty_cit8),
+            rok_powstania=rok_powstania,
+            rok=rok,
+            opis=f"Usunięcie odliczenia straty CIT z {rok_powstania} za {rok}",
+        )
+
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
-        if id_polecenia not in (_POL_ODPOWIEDZ, _POL_ODCZYT, _POL_PLIK, _POL_STRATA, _POL_ODLICZENIE, _POL_STRATY_ODCZYT):
+        if id_polecenia not in (
+            _POL_ODPOWIEDZ,
+            _POL_ODCZYT,
+            _POL_PLIK,
+            _POL_STRATA,
+            _POL_ODLICZENIE,
+            _POL_USUNIECIE_ODLICZENIA,
+            _POL_STRATY_ODCZYT,
+        ):
             return
         if not self._kontekst.przyjmij(id_polecenia):
             return
@@ -283,6 +319,9 @@ class PanelCit8(QGroupBox):
             self._odswiez_straty()
         elif id_polecenia == _POL_ODLICZENIE:
             self._komunikat.setText("Odliczenie straty zapisane.")
+            self._odswiez_straty()
+        elif id_polecenia == _POL_USUNIECIE_ODLICZENIA:
+            self._komunikat.setText("Odliczenie straty usunięte.")
             self._odswiez_straty()
         else:
             assert isinstance(wynik, Cit8Wynik)

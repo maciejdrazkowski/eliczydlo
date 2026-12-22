@@ -179,6 +179,8 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/2004/1205": AktBazowy("ustawa o indywidualnych kontach emerytalnych oraz indywidualnych kontach zabezpieczenia emerytalnego"),
     # Składka na FEP (art. 36 ust. 1) z reguły `fep_stawka`.
     "DU/2008/1656": AktBazowy("ustawa o emeryturach pomostowych"),
+    # Przepis przejściowy art. 38 ust. 2 (od strat powstałych w roku po 31.12.2018) z reguły `CIT_STRATA_UDZIAL_ROCZNY`.
+    "DU/2018/2244": AktBazowy("ustawa o zmianie niektórych ustaw w celu wprowadzenia uproszczeń dla przedsiębiorców w prawie podatkowym i gospodarczym"),
 }
 
 #: Statusy w rejestrze ELI, przy których akt daje zgłoszenie; reszta (uchylony,

@@ -44,7 +44,7 @@ import csv
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 import httpx
@@ -52,6 +52,7 @@ import httpx
 from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
@@ -388,6 +389,142 @@ def _etapy_ujete(conn: sqlite3.Connection, rozrachunek_id: int) -> dict[str, int
     }
 
 
+_GROSZ = Decimal("0.01")
+
+
+def _baza_kosztowa_zobowiazania(conn: sqlite3.Connection, rozrachunek_id: int) -> tuple[Decimal, Decimal]:
+    """Brutto faktury zakupu rozrachunku i jego baza kosztowa w złotych: brutto minus VAT naliczony odliczony.
+
+    Zobowiązanie wchodzi do kosztów bez VAT naliczonego, który podatnik odliczył (art. 12 ust. 4 pkt 9
+    wyłącza go z przychodów i kosztów). Gdy VAT był kosztem, baza to brutto. Faktura spoza zakupów
+    albo brak wpisu w rejestrze VAT to odmowa. Faktura w walucie obcej przelicza się na złote jak dekret
+    (kurs z `dekret_kurs_waluty`, ta sama funkcja), więc baza zgadza się z księgami."""
+    wiersz = conn.execute(
+        """
+        SELECT f.waluta, f.netto, f.vat, f.brutto, rv.prawo_do_odliczenia, rv.proporcja_odliczenia,
+               k.kurs, k.netto_waluty, k.vat_waluty
+          FROM rozrachunek AS r
+          JOIN zapis AS z ON z.id = r.zapis_id
+          JOIN dekret AS d
+            ON d.id = z.dekret_id
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.status = 'zatwierdzony'
+          JOIN dokument AS dok ON dok.id = d.dokument_id AND dok.encja_typ = 'faktura_zakupu'
+          JOIN faktura_zakupu AS f ON f.id = dok.encja_id
+          LEFT JOIN rejestr_vat_zakup AS rv ON rv.faktura_zakupu_id = f.id
+          LEFT JOIN dekret_kurs_waluty AS k ON k.dekret_id = d.id
+         WHERE r.id = ?
+         ORDER BY d.id DESC
+         LIMIT 1
+        """,
+        (rozrachunek_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[4] is None:
+        raise NieprawidloweDaneError(
+            f"Nie da się ustalić, która część zobowiązania rozrachunku {rozrachunek_id} jest kosztem: "
+            "brak faktury zakupu z dekretem i wpisu w rejestrze VAT. Zadekretuj fakturę zakupu, a potem "
+            "wpisz ulgę.",
+            kod="cit.zly_dlug_koszt_brak",
+        )
+    if str(wiersz[0]) == "PLN":
+        vat = Decimal(str(wiersz[2]))
+        brutto = Decimal(str(wiersz[3]))
+    elif wiersz[6] is None:
+        raise NieprawidloweDaneError(
+            f"Faktura rozrachunku {rozrachunek_id} jest w walucie {wiersz[0]}, a dekret nie ma kursu, więc nie da "
+            "się przeliczyć jej na złote. Zadekretuj fakturę zakupu z kursem, a potem wpisz ulgę.",
+            kod="cit.zly_dlug_kurs_brak",
+        )
+    else:
+        kurs = Decimal(str(wiersz[6]))
+        vat = nbp.przelicz_na_zlote(Decimal(str(wiersz[8])), kurs)
+        brutto = nbp.przelicz_na_zlote(Decimal(str(wiersz[7])), kurs) + vat
+    if brutto <= 0:
+        raise NieprawidloweDaneError(
+            f"Faktura rozrachunku {rozrachunek_id} ma kwotę brutto {brutto}; nie ma od czego liczyć proporcji.",
+            kod="cit.zly_dlug_koszt_brutto",
+        )
+    prawo = str(wiersz[4])
+    if prawo == "pelne":
+        vat_odliczony = vat
+    elif prawo == "czesciowe":
+        vat_odliczony = vat * Decimal(str(wiersz[5]))
+    else:
+        vat_odliczony = Decimal(0)
+    return brutto, (brutto - vat_odliczony).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
+def _kwota_kosztowa_zle_dlugu(
+    conn: sqlite3.Connection, rozrachunek_id: int, pozostalo: Decimal, koszt_tekst: str | None
+) -> Decimal:
+    """Część niezapłaconego salda brutto, która jest kosztem zobowiązania (art. 18f ust. 1 pkt 2 CIT).
+
+    Część kosztową wpisuje człowiek w złotych: kwota z całej faktury zakupu zaliczona do kosztów, od 0,01
+    do bazy kosztowej w złotych. Program nie zgaduje udziału kosztowego: reprezentacja, 25 % wydatków na
+    auto i nadwyżka nad limit nie są kosztem, a nieodliczony VAT bywa. Proporcja to salda do brutto faktury
+    (w złotych), więc saldo złożone z kosztem 600,00 zł z faktury 1230,00 zł (baza 1000,00 zł) daje
+    615 × 600 / 1230 = 300,00 zł."""
+    brutto, baza = _baza_kosztowa_zobowiazania(conn, rozrachunek_id)
+    if koszt_tekst is None:
+        raise NieprawidloweDaneError(
+            f"Podaj w złotych, jaka część faktury zakupu rozrachunku {rozrachunek_id} jest kosztem uzyskania "
+            f"przychodów, od 0,01 do {baza} zł (brutto w złotych minus VAT odliczony). Gdy cała baza jest kosztem, "
+            f"wpisz {baza}.",
+            kod="cit.zly_dlug_koszt_nie_podano",
+        )
+    koszt = parsuj_kwote(koszt_tekst)
+    if koszt <= 0 or koszt > baza or koszt != koszt.quantize(_GROSZ):
+        raise NieprawidloweDaneError(
+            f"Kwota kosztowa {koszt} zł jest poza zakresem od 0,01 do {baza} zł z dokładnością do grosza. "
+            "Zerowy koszt to brak wpisu: ta część zobowiązania nie wchodzi do ulgi.",
+            kod="cit.zly_dlug_koszt_zakres",
+        )
+    kwota = (pozostalo * koszt / brutto).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    if kwota <= 0:
+        raise NieprawidloweDaneError(
+            f"Ulga z kosztu {koszt} zł przy saldzie {pozostalo} zł wynosi 0,00 zł; nie ma czego ujmować.",
+            kod="cit.zly_dlug_koszt_zero",
+        )
+    return kwota
+
+
+def _kwota_przychodowa_zle_dlugu(conn: sqlite3.Connection, rozrachunek_id: int, pozostalo: Decimal) -> Decimal:
+    """Część niezapłaconego salda brutto należności, która jest przychodem (art. 18f ust. 1 pkt 1 CIT).
+
+    VAT należny nie jest przychodem, więc przychodem jest netto faktury sprzedaży. Proporcja netto do
+    brutto z faktury stosuje się do salda. Bez faktury sprzedaży z dekretem odmowa: program nie zgaduje."""
+    wiersz = conn.execute(
+        """
+        SELECT f.netto, f.brutto
+          FROM rozrachunek AS r
+          JOIN zapis AS z ON z.id = r.zapis_id
+          JOIN dekret AS d
+            ON d.id = z.dekret_id
+           AND d.storno_do_dekretu_id IS NULL
+           AND d.status = 'zatwierdzony'
+          JOIN dokument AS dok ON dok.id = d.dokument_id AND dok.encja_typ = 'faktura_sprzedazy'
+          JOIN faktura_sprzedazy AS f ON f.id = dok.encja_id
+         WHERE r.id = ?
+         ORDER BY d.id DESC
+         LIMIT 1
+        """,
+        (rozrachunek_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None or wiersz[1] is None:
+        raise NieprawidloweDaneError(
+            f"Nie da się ustalić przychodu z należności rozrachunku {rozrachunek_id}: brak faktury sprzedaży "
+            "z dekretem. Zadekretuj fakturę sprzedaży, a potem wpisz ulgę.",
+            kod="cit.zly_dlug_przychod_brak",
+        )
+    netto, brutto = Decimal(wiersz[0]), Decimal(wiersz[1])
+    if brutto <= 0:
+        raise NieprawidloweDaneError(
+            f"Faktura sprzedaży rozrachunku {rozrachunek_id} ma kwotę brutto {brutto}; nie ma od czego liczyć proporcji.",
+            kod="cit.zly_dlug_koszt_brutto",
+        )
+    return (pozostalo * netto / brutto).quantize(_GROSZ, rounding=ROUND_HALF_UP)
+
+
 def _data_zaplaty(conn: sqlite3.Connection, rozrachunek_id: int) -> date | None:
     """Dzień ostatniej zapłaty rozrachunku: data operacji dekretu zapisu, który go zdjął."""
     wiersz = conn.execute(
@@ -448,16 +585,20 @@ def ujmij_zly_dlug(
     rozrachunek_id: int,
     na_dzien: date,
     potwierdzam_warunki: bool,
+    koszt_tekst: str | None = None,
 ) -> int:
     """Wpis korekty z art. 18f CIT dla jednego rozrachunku i zwraca id różnicy.
 
-    Pierwszy wpis ujmuje zwiększenie (dłużnik) albo zmniejszenie (wierzyciel) na 90. dzień od
-    terminu, o kwotę niezapłaconą. Drugi, po zapłacie, ujmuje korektę odwrotną w dniu zapłaty.
+    Pierwszy wpis ujmuje zwiększenie (dłużnik, część kosztową zobowiązania) albo zmniejszenie
+    (wierzyciel, netto faktury sprzedaży) na 90. dzień od terminu, o część niezapłaconą. Drugi, po zapłacie, ujmuje korektę odwrotną w dniu zapłaty.
     Program ustala etap sam, a człowiek potwierdza warunki, których sam nie sprawdzi.
 
     Odmowa bez zapisu: warunki niepotwierdzone, minęły 2 lata, 90 dni jeszcze nie minęło,
     zobowiązanie już zapłacone przed 90. dniem, okres zamknięty.
     """
+    # Pusty napis z okna albo strony to brak kwoty, nie kwota.
+    if koszt_tekst is not None and not koszt_tekst.strip():
+        koszt_tekst = None
     if not potwierdzam_warunki:
         raise NieprawidloweDaneError(
             "Ulgi z art. 18f CIT nie wpisuje się bez potwierdzenia warunków, których program nie sprawdzi "
@@ -491,7 +632,16 @@ def ujmij_zly_dlug(
                 )
             etap = "dzien_90"
             data_ujecia = _dzien_90(r)
-            kwota = r.pozostalo
+            if r.rodzaj == "naleznosc":
+                if koszt_tekst is not None:
+                    raise NieprawidloweDaneError(
+                        "Kwota kosztowa dotyczy tylko zobowiązania (dłużnika). Dla należności program liczy "
+                        "przychód z faktury sprzedaży, więc pole kosztu zostaw puste.",
+                        kod="cit.zly_dlug_koszt_nie_dotyczy",
+                    )
+                kwota = _kwota_przychodowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo)
+            else:
+                kwota = _kwota_kosztowa_zle_dlugu(conn, rozrachunek_id, r.pozostalo, koszt_tekst)
         elif "rozliczenie" not in ujete:
             if not r.rozliczony:
                 raise NieprawidloweDaneError(
@@ -503,6 +653,11 @@ def ujmij_zly_dlug(
             if zaplata is None:  # pragma: no cover — rozliczony rozrachunek ma zapłatę
                 raise NieprawidloweDaneError(
                     f"Nie znaleziono dnia zapłaty rozrachunku {r.id}.", kod="cit.zly_dlug_zaplata"
+                )
+            if koszt_tekst is not None:
+                raise NieprawidloweDaneError(
+                    "Etap rozliczenia kopiuje kwotę z pierwszego etapu, więc pole kosztu zostaw puste.",
+                    kod="cit.zly_dlug_koszt_nie_dotyczy",
                 )
             etap = "rozliczenie"
             data_ujecia = zaplata
