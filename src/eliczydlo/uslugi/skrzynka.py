@@ -2978,7 +2978,7 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
                 tytul=f"Odpis na ZFŚS za {rok} ({odpis.kwota} zł) jest planowany: skoryguj do końca roku",
                 zdanie=(
                     f"Odpis liczy się z przeciętnej {zestawienie.etaty_przecietne} etatu, w której miesiące "
-                    "jeszcze nie minęły, są wzięte ze stanu na dziś. Po zakończeniu roku zapisz faktyczną "
+                    "jeszcze nie minęły, są wzięte ze stanu na dziś. W końcu roku zapisz faktyczną "
                     "przeciętną liczbę etatów i skoryguj odpis (§ 3 ust. 1 rozporządzenia z 9.03.2009)."
                 ),
                 termin=date(rok, 12, 31),
