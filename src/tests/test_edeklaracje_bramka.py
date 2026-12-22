@@ -1032,12 +1032,14 @@ def test_cli_wyslij_test_zapisuje_upo_i_nie_wypisuje_danych_autoryzujacych(repo,
     conn = db.polacz(repo / "dane" / "k.db")
     try:
         assert conn.execute("SELECT COUNT(*) FROM zlozenie").fetchone()[0] == 0
-        powody = [r[0] for r in conn.execute("SELECT reason FROM dziennik_zdarzen").fetchall() if r[0]]
-    except Exception:
-        powody = []
+        wiersze = conn.execute("SELECT * FROM dziennik_zdarzen").fetchall()
     finally:
         conn.close()
-    assert all(_KWOTA not in p for p in powody)
+    assert wiersze, "wysyłka testowa zostawia ślad w dzienniku"
+    for wiersz in wiersze:
+        for pole in tuple(wiersz):
+            for wartosc in (_IMIE, _NAZWISKO, _KWOTA):
+                assert wartosc not in str(pole), (wartosc, tuple(wiersz))
 
 
 def test_cli_odrzucenie_bramki_to_kod_1(repo, capsys, monkeypatch):
