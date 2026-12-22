@@ -56,6 +56,7 @@ from eliczydlo.uslugi.kpir import (
     WynikZamknieciaRokuIEksportu,
     WynikZbyciaSkladnika,
 )
+from eliczydlo.uslugi.ksef import UzupelnienieKolumny3
 from eliczydlo.uslugi.rozliczenie import Artefakt
 from eliczydlo.zlozenia.model import Zlozenie
 from tests.test_gui_pliki_zdalne import (  # noqa: F401 — fikstury i pomocniki
@@ -71,6 +72,9 @@ _DANE_V7M = SimpleNamespace(
     p_38_podatek_nalezny=Decimal("230.00"),
     p_48_podatek_naliczony=Decimal("115.00"),
     p_51_do_zaplaty=Decimal("115.00"),
+    # Bez wyboru zwrotu nadwyżki (jak `DaneOkresuJPK.zwrot_termin = None`): P_54 wynosi zero.
+    zwrot_termin=None,
+    p_54_zwrot=Decimal("0"),
     odmowy_pozycji=(),
 )
 
@@ -386,13 +390,18 @@ def test_pdf_odswiezony_po_rozstrzygnieciu_proby_ma_przycisk_pobrania(qtbot, okn
     rozstrzygniecie = SimpleNamespace(numer="FV/1", wynik="doszla", nr_ksef="1234567890-20260301-AAAAAA-BB")
 
     dialog._pokaz_wynik_zapisu_recznego(
-        SimpleNamespace(rozstrzygniecie=rozstrzygniecie, wizualizacja=OdswiezenieWizualizacji(sciezka=pdf, zapisano=True))
+        SimpleNamespace(
+            rozstrzygniecie=rozstrzygniecie,
+            kpir=UzupelnienieKolumny3(),
+            wizualizacja=OdswiezenieWizualizacji(sciezka=pdf, zapisano=True),
+        )
     )
     _kliknij_i_sprawdz(qtbot, okno, otwarte, dialog._panel_pdf, pdf, b"%PDF-1.4 po KSeF")
 
     dialog._pokaz_wynik_zapisu_recznego(
         SimpleNamespace(
             rozstrzygniecie=SimpleNamespace(numer="FV/2", wynik="nie_doszla", nr_ksef=None),
+            kpir=UzupelnienieKolumny3(),
             wizualizacja=OdswiezenieWizualizacji(),
         )
     )

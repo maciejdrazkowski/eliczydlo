@@ -30,6 +30,14 @@ mimo to zapisywana (oryginał jest dowodem) i rejestrowana w bazie ze
 `status_walidacji_xsd='blad'` — pojedynczy zły dokument nie przerywa
 pull-a.
 
+Skrót: faktura, której bajty nie zgadzają się z `x-ms-meta-hash` z KSeF,
+NIE trafia do bazy i nie jest kwarantanną XSD. Bajty zostają na dysku jako
+dowód w `koszty/skrot-niezgodny/` (nazwa niesie skrót bajtów), faktura jest
+w `WynikPull.skrot_niezgodny`, a punkt ciągłości nie przeskakuje za nią, więc
+następny pull pobiera ją ponownie. Wiersz już w bazie z
+`hash_sha256_zgodny = 0` pull naprawia, gdy KSeF podaje zgodne bajty i wiersz
+nie jest zaksięgowany (`_napraw_niezgodne_skroty`).
+
 ## Granica transakcji a rozmowa z KSeF 
 
 Pull nie jest jedną transakcją i nie może nią być: między odczytem
@@ -53,7 +61,6 @@ KSeF blokowałoby pisarza na dziesiątki sekund. Układ jest więc taki:
 
 from __future__ import annotations
 
-import csv
 import io
 import sqlite3
 import time
@@ -72,6 +79,7 @@ from eliczydlo.bledy import KsefError, NieprawidloweDaneError
 from eliczydlo.core import dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
@@ -102,6 +110,12 @@ class WynikPull:
     okno_do: datetime
     nowe: list[str] = field(default_factory=list)
     kwarantanna: list[str] = field(default_factory=list)
+    #: Faktury, których bajty nie zgadzają się z `x-ms-meta-hash`. Nowa nie trafia do bazy i zostaje
+    #: na następny pull. Wiersz już w bazie zostaje bez zmian, gdy jest zaksięgowany albo gdy KSeF
+    #: nadal podaje inne bajty; opis mówi, które.
+    skrot_niezgodny: list[str] = field(default_factory=list)
+    #: Wiersze z niezgodnym skrótem, które ponowne pobranie naprawiło (zgodne bajty, nie zaksięgowane).
+    naprawione: list[str] = field(default_factory=list)
     juz_znane_pominiete: int = 0
     #: Faktury, których bajty już są w rejestrze dokumentów powiązane z inną encją niż ta
     #: faktura zakupu. Nie są wstawiane (druga kopia w księgach byłaby duplikatem), nie przerywają
@@ -118,7 +132,10 @@ class WynikPull:
 
     @property
     def bez_zmian(self) -> bool:
-        return not self.nowe and not self.kwarantanna and not self.konflikty_rejestru
+        return (
+            not self.nowe and not self.kwarantanna and not self.konflikty_rejestru
+            and not self.skrot_niezgodny and not self.naprawione
+        )
 
 
 def _z_retry_429(wywolaj, max_prob: int = _RETRY_429_MAX_PROB) -> httpx.Response:
@@ -342,6 +359,153 @@ def _waliduj_xsd(walidator: WalidatorXSD, xml_bytes: bytes) -> tuple[str, list[s
     return ("ok", []) if wynik.ok else ("blad", wynik.bledy)
 
 
+def _skrot_b64(xml_bytes: bytes) -> str:
+    return b64encode(sha256(xml_bytes).digest()).decode("ascii")
+
+
+def _sciezka_dowodu_skrotu(cfg: Konfiguracja, rok: str, nr_ksef: str, bajty: bytes) -> Path:
+    """Dowód bajtów, których skrót nie zgadza się z KSeF. Leży obok `koszty/`, bo nie jest fakturą
+    w bazie. Nazwa niesie skrót tych bajtów, więc kolejna próba z innymi bajtami zapisuje nowy plik
+    i nie nadpisuje poprzedniego dowodu."""
+    skrot_bajtow = sha256(bajty).hexdigest()[:16]
+    return cfg.sciezka("biezace") / rok / "koszty" / "skrot-niezgodny" / f"{nr_ksef}-{skrot_bajtow}.xml"
+
+
+def _zapisz_dowod_skrotu(
+    conn: sqlite3.Connection,
+    *,
+    sciezka: Path,
+    nr_ksef: str,
+    bajty: bytes,
+    skrot_ksef: str,
+    powod: str,
+) -> None:
+    """Bajty idą na dysk tak jak każdy plik pobrania: wpis w dzienniku, a plik po commicie."""
+    with transakcja(conn):
+        zapisz_wpis_z_plikiem(
+            conn, operacja="ksef_pull_skrot_niezgodny", encja="ksef_pull",
+            sciezka=sciezka, bajty=bajty,
+            dane_po={
+                "nr_ksef": nr_ksef,
+                "skrot_ksef": skrot_ksef,
+                "skrot_lokalny": _skrot_b64(bajty),
+                "powod": powod,
+            },
+        )
+
+
+def _zaksiegowana(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura ma już ślad w księgach albo w rejestrze VAT. Jej bajty nie są podmieniane,
+    bo to, co z nich wynika (KPiR, dekrety, wiersz VAT), zostałoby oparte na starym pliku."""
+    return bool(
+        conn.execute(
+            """
+            SELECT EXISTS (
+                       SELECT 1 FROM faktura_zakupu
+                        WHERE id = ? AND status_ksiegowania <> 'niezaksiegowana')
+                OR EXISTS (
+                       SELECT 1 FROM kpir_wpis
+                        WHERE zrodlo_typ = 'faktura_zakupu' AND zrodlo_id = ?)
+                OR EXISTS (SELECT 1 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?)
+                OR EXISTS (SELECT 1 FROM srodek_trwaly WHERE faktura_zakupu_id = ?)
+                OR EXISTS (
+                       SELECT 1 FROM dokument AS dk
+                         JOIN dekret AS d ON d.dokument_id = dk.id
+                        WHERE dk.encja_typ = 'faktura_zakupu' AND dk.encja_id = ?
+                          AND d.storno_do_dekretu_id IS NULL
+                          AND d.status IN ('roboczy', 'zatwierdzony'))
+            """,
+            (faktura_id,) * 5,
+        ).fetchone()[0]
+    )
+
+
+def _napraw_niezgodne_skroty(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    http: httpx.Client,
+    base_url: str,
+    srodowisko: str,
+    sesja: SesjaKSeF,
+    walidator: WalidatorXSD,
+    wynik: WynikPull,
+) -> SesjaKSeF:
+    """Ponowne pobranie wierszy z `hash_sha256_zgodny = 0` (wpisanych przez niezgodne pobranie).
+    Bajty w wierszu podmienia się tylko wtedy, gdy KSeF podaje zgodny skrót i wiersz nie jest
+    zaksięgowany. Poprzednie bajty trafiają do dowodu, nie giną. Pobranie po numerze KSeF nie
+    wymaga listy metadanych, więc działa też dla faktur spoza okna punktu ciągłości."""
+    wiersze = conn.execute(
+        "SELECT id, nr_ksef, data_wystawienia, sciezka_xml, hash_sha256_ksef, status_walidacji_xsd "
+        "FROM faktura_zakupu WHERE hash_sha256_zgodny = 0 ORDER BY id"
+    ).fetchall()
+    for faktura_id, nr_ksef, data_wystawienia, sciezka_txt, skrot_zapisany, status_przed in wiersze:
+        if _zaksiegowana(conn, faktura_id):
+            wynik.skrot_niezgodny.append(
+                f"{nr_ksef}: skrót nie zgadza się z KSeF; faktura jest zaksięgowana, wiersz zostaje bez zmian"
+            )
+            continue
+        sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
+        xml_bytes, hash_naglowek = _pobierz_fakture_xml(http, base_url, sesja, nr_ksef, conn)
+        skrot_ksef = hash_naglowek or skrot_zapisany or ""
+        skrot_lokalny = _skrot_b64(xml_bytes)
+        rok = data_wystawienia[:4]
+        if skrot_lokalny != skrot_ksef:
+            _zapisz_dowod_skrotu(
+                conn, sciezka=_sciezka_dowodu_skrotu(cfg, rok, nr_ksef, xml_bytes), nr_ksef=nr_ksef,
+                bajty=xml_bytes, skrot_ksef=skrot_ksef, powod="ponowne pobranie nadal niezgodne",
+            )
+            wynik.skrot_niezgodny.append(
+                f"{nr_ksef}: skrót nie zgadza się z KSeF; wiersz w bazie zostaje bez zmian, "
+                "następne pobranie spróbuje ponownie"
+            )
+            continue
+        istniejacy = dokumenty_model.po_hashu(conn, skrot_lokalny)
+        if istniejacy is not None and (istniejacy.encja_typ, istniejacy.encja_id) != ("faktura_zakupu", faktura_id):
+            wynik.konflikty_rejestru.append(
+                f"{nr_ksef}: zgodne bajty są już w rejestrze jako dokument #{istniejacy.id}, "
+                "wiersz zostaje bez zmian"
+            )
+            continue
+        sciezka = Path(sciezka_txt)
+        if sciezka.is_file():
+            stare_bajty = sciezka.read_bytes()
+            if stare_bajty != xml_bytes:
+                _zapisz_dowod_skrotu(
+                    conn, sciezka=_sciezka_dowodu_skrotu(cfg, rok, nr_ksef, stare_bajty), nr_ksef=nr_ksef,
+                    bajty=stare_bajty, skrot_ksef=skrot_zapisany or "", powod="zastąpiony zgodnymi bajtami z KSeF",
+                )
+        status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE faktura_zakupu SET hash_sha256_ksef = ?, hash_sha256_zgodny = 1, "
+                "status_walidacji_xsd = ?, bledy_walidacji_xsd = ? WHERE id = ?",
+                (skrot_ksef, status_xsd, "; ".join(bledy_xsd) if bledy_xsd else None, faktura_id),
+            )
+            for dokument in dokumenty_model.po_encji(conn, encja_typ="faktura_zakupu", encja_id=faktura_id):
+                dokumenty_model.wymien_bajty(conn, dokument.id, hash_sha256=skrot_lokalny, rozmiar_bajtow=len(xml_bytes))
+            zapisz_wpis_z_plikiem(
+                conn, operacja="ksef_pull_naprawa_skrotu", encja="faktura_zakupu", encja_id=faktura_id,
+                sciezka=sciezka, bajty=xml_bytes,
+                dane_przed={
+                    "status_walidacji_xsd": status_przed,
+                    "hash_sha256_ksef": skrot_zapisany,
+                    "hash_sha256_zgodny": 0,
+                },
+                dane_po={
+                    "nr_ksef": nr_ksef,
+                    "status_walidacji_xsd": status_xsd,
+                    "hash_sha256_ksef": skrot_ksef,
+                    "hash_sha256_zgodny": 1,
+                },
+            )
+        if status_xsd == "ok":
+            wynik.naprawione.append(nr_ksef)
+        else:
+            wynik.kwarantanna.append(nr_ksef)
+    return sesja
+
+
 def _wstaw_fakture(
     conn: sqlite3.Connection,
     meta: dict,
@@ -355,7 +519,7 @@ def _wstaw_fakture(
     kurs: nbp.WynikKursu | None,
     istniejacy_dokument_id: int | None,
 ) -> None:
-    hash_lokalny = b64encode(sha256(xml_bytes).digest()).decode("ascii")
+    hash_lokalny = _skrot_b64(xml_bytes)
     hash_zgodny = None if hash_naglowek is None else int(hash_lokalny == hash_naglowek)
 
     seller = meta.get("seller", {})
@@ -512,7 +676,7 @@ def csv_faktur_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> bytes:
     ).fetchall()
 
     with io.StringIO(newline="") as f:
-        pisarz = csv.writer(f)
+        pisarz = pisarz_csv(f)
         pisarz.writerow(
             [
                 "nr_ksef", "numer_faktury", "sprzedawca_nip", "sprzedawca_nazwa",
@@ -583,7 +747,12 @@ def pull(
                 dane_po={"srodowisko": srodowisko, "od": start.isoformat(), "do": teraz.isoformat()},
             )
 
-        najwczesniejszy_konflikt: datetime | None = None
+        sesja = _napraw_niezgodne_skroty(
+            cfg, conn, http=http, base_url=base_url, srodowisko=srodowisko,
+            sesja=sesja, walidator=walidator, wynik=wynik,
+        )
+
+        najwczesniejsza_wstrzymana: datetime | None = None
         for okno_od, okno_do in _oknuj(start, teraz):
             sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
             hwm_okna: str | None = None
@@ -605,14 +774,29 @@ def pull(
                     sesja = auth.zapewnij_swiezy_token(cfg, sesja, srodowisko=srodowisko, client=http, conn=conn)
                     xml_bytes, hash_naglowek = _pobierz_fakture_xml(http, base_url, sesja, nr_ksef, conn)
                     istniejacy = dokumenty_model.po_hashu(conn, dokumenty_model.skrot(xml_bytes))
+                    wstrzymana_od: datetime | None = None
                     if istniejacy is not None and istniejacy.encja_typ is not None:
                         wynik.konflikty_rejestru.append(
                             f"{nr_ksef}: ten plik jest w rejestrze jako dokument #{istniejacy.id}, "
                             f"powiązany z {istniejacy.encja_typ} #{istniejacy.encja_id}"
                         )
-                        data_zapisu = _data_trwalego_zapisu(meta)
-                        if najwczesniejszy_konflikt is None or data_zapisu < najwczesniejszy_konflikt:
-                            najwczesniejszy_konflikt = data_zapisu
+                        wstrzymana_od = _data_trwalego_zapisu(meta)
+                    elif hash_naglowek is not None and hash_naglowek != _skrot_b64(xml_bytes):
+                        # Bajty nie zgadzają się z własnym skrótem KSeF, więc nie wiadomo, czy to to, co przyjęto.
+                        # Nie wchodzą do bazy: dowód leży na dysku, faktura jest na liście, a punkt ciągłości stoi.
+                        _zapisz_dowod_skrotu(
+                            conn, sciezka=_sciezka_dowodu_skrotu(cfg, meta["issueDate"][:4], nr_ksef, xml_bytes),
+                            nr_ksef=nr_ksef, bajty=xml_bytes, skrot_ksef=hash_naglowek,
+                            powod="nowa faktura, nie wstawiono do bazy",
+                        )
+                        wynik.skrot_niezgodny.append(
+                            f"{nr_ksef}: skrót nie zgadza się z KSeF; faktura nie trafiła do bazy, "
+                            "następne pobranie spróbuje ponownie"
+                        )
+                        wstrzymana_od = _data_trwalego_zapisu(meta)
+                    if wstrzymana_od is not None:
+                        if najwczesniejsza_wstrzymana is None or wstrzymana_od < najwczesniejsza_wstrzymana:
+                            najwczesniejsza_wstrzymana = wstrzymana_od
                         continue
                     sciezka_xml = _sciezka_xml(cfg, meta)
                     status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
@@ -657,8 +841,8 @@ def pull(
                 if hwm.tzinfo is None:
                     hwm = hwm.replace(tzinfo=timezone.utc)
                 nowy_punkt = min(hwm, okno_do)
-            if najwczesniejszy_konflikt is not None:
-                nowy_punkt = min(nowy_punkt, najwczesniejszy_konflikt)
+            if najwczesniejsza_wstrzymana is not None:
+                nowy_punkt = min(nowy_punkt, najwczesniejsza_wstrzymana)
             if przesuwa_punkt:
                 _zapisz_stan(conn, srodowisko, nowy_punkt)
 
@@ -677,6 +861,8 @@ def pull(
                     "nowe": len(wynik.nowe),
                     "kwarantanna": len(wynik.kwarantanna),
                     "juz_znane_pominiete": wynik.juz_znane_pominiete,
+                    "skrot_niezgodny": len(wynik.skrot_niezgodny),
+                    "naprawione": len(wynik.naprawione),
                 },
             )
     finally:

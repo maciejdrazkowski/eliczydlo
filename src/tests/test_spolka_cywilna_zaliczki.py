@@ -4,7 +4,7 @@ ustawy o PIT). Spółka prowadzi KPiR, ale PIT płacą wspólnicy.
 Oczekiwane kwoty liczone ręcznie:
 - styczeń 2027: przychód 20 000,00 zł netto, koszty 0,00 zł. Dochód spółki 20 000,00 zł.
   Dwóch wspólników po 1/2: dochód udziału 10 000,00 zł, zaliczka liniowa 19 % × 10 000,00 zł =
-  1 900,00 zł każdemu (art. 30c ust. 1 PIT, bez odliczenia składki zdrowotnej wspólnika).
+  1 900,00 zł każdemu (art. 30c ust. 1 PIT; składki wspólnika wpisane zerem, więc nic nie odliczono).
 - luty 2027: przychód 1 000,00 zł netto. Dochód narastająco 21 000,00 zł, udział 10 500,00 zł,
   19 % = 1 995,00 zł narastająco, minus zaliczka za styczeń 1 900,00 zł = 95,00 zł.
 """
@@ -29,6 +29,7 @@ from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from tests.conftest import kontekst_testowy, oznacz_podmiot
 
 NIP_SPOLKI = "1132988888"
+MIESIACE_2027 = tuple(f"2027-{m:02d}" for m in range(1, 13))
 
 
 @pytest.fixture
@@ -76,7 +77,7 @@ def _przychod(conn: sqlite3.Connection, miesiac: str, netto: str) -> None:
     )
 
 
-def _dwoch_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
+def _dwoch_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection, *, skladki_zero: bool = True) -> None:
     for nazwa in ("Wspólnik A", "Wspólnik B"):
         uslugi_spolka.dodaj_wspolnika(
             cfg,
@@ -87,6 +88,23 @@ def _dwoch_wspolnikow(cfg: Konfiguracja, conn: sqlite3.Connection) -> None:
             forma_opodatkowania="liniowy",
             obowiazuje_od=date(2027, 1, 1),
         )
+    if skladki_zero:
+        _skladki_zero(cfg, conn, MIESIACE_2027)
+
+
+def _skladki_zero(cfg: Konfiguracja, conn: sqlite3.Connection, miesiace: tuple[str, ...]) -> None:
+    """Wpisuje zero składek każdemu wspólnikowi za podane miesiące (zero też trzeba wpisać)."""
+    for w in uslugi_spolka.wspolnicy(cfg, conn):
+        for miesiac in miesiace:
+            uslugi_spolka.zapisz_skladki_z_napisu(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("składki"),
+                wspolnik_id=w.id,
+                miesiac=miesiac,
+                spoleczne="0",
+                zdrowotna="0",
+            )
 
 
 def test_gotowe_dwa_wspolnicy_po_polowie_daja_1900_zl_zaliczki(conn, cfg):
@@ -144,18 +162,130 @@ def test_zaliczki_zapisane_w_bazie_i_czytane_z_niej(conn, cfg):
     assert [z.nazwa for z in zapisane] == ["Wspólnik A", "Wspólnik B"]
 
 
-def test_zaliczka_mowi_wprost_ze_nie_uwzglednia_skladek_wspolnika(conn, cfg):
-    # Program nie zna składek wspólnika, a art. 30c ust. 2 ustawy o PIT pozwala je odjąć: każda zaliczka niesie
-    # zastrzeżenie, które idzie na CLI, okno i stronę razem z kwotą, więc kwota nie wygląda na pełną.
+def test_skladki_wspolnika_pomniejszaja_podstawe_zaliczki(conn, cfg):
+    """Wspólnik A zapłacił za styczeń społeczne 1 000,00 zł i zdrowotną 400,00 zł. Dochód udziału 10 000,00 zł,
+    podstawa 10 000,00 - 1 000,00 - 400,00 = 8 600,00 zł, zaliczka 19 % = 1 634,00 zł. Wspólnik B nie wpisał
+    składek (zero), więc 1 900,00 zł jak wcześniej."""
     _przychod(conn, "2027-01", "20000.00")
     _dwoch_wspolnikow(cfg, conn)
-
-    wynik = uslugi_spolka.policz_zaliczki(
-        cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01"
+    uslugi_spolka.zapisz_skladki_z_napisu(
+        cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac="2027-01",
+        spoleczne="1000,00", zdrowotna="400,00",
     )
 
-    assert all("art. 30c ust. 2" in z.zastrzezenie for z in wynik)
-    assert all("składek" in z.zastrzezenie for z in uslugi_spolka.zaliczki(cfg, conn, "2027-01"))
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("8600"), Decimal("10000")]
+    assert [z.zaliczka for z in wynik] == [Decimal("1634.00"), Decimal("1900.00")]
+    assert [z.odliczona_spoleczne for z in wynik] == [Decimal("1000.00"), Decimal("0")]
+    assert [z.odliczona_zdrowotna for z in wynik] == [Decimal("400.00"), Decimal("0")]
+    zapisane = uslugi_spolka.zaliczki(cfg, conn, "2027-01")
+    assert [z.zaliczka for z in zapisane] == [Decimal("1634.00"), Decimal("1900.00")]
+    assert zapisane[0].opis_odliczen == (
+        "Od dochodu odliczono składki wspólnika: społeczne 1000,00 zł, zdrowotną 400,00 zł "
+        "(art. 30c ust. 2 ustawy o PIT)."
+    )
+
+
+def test_zdrowotna_odliczana_tylko_do_limitu_rocznego(conn, cfg):
+    """Przychód 100 000,00 zł, każdy wspólnik 50 000,00 zł. Wspólnik A zapłacił zdrowotną 16 000,00 zł, a limit
+    roczny na 2027 to 15 100,00 zł (rejestr, art. 30c ust. 2 pkt 2). Odliczone 15 100,00 zł, podstawa
+    50 000,00 - 15 100,00 = 34 900,00 zł, zaliczka 19 % = 6 631,00 zł. Bez limitu byłoby 6 460,00 zł.
+    Wspólnik B bez składek: 50 000,00 zł, zaliczka 9 500,00 zł."""
+    _przychod(conn, "2027-01", "100000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.zapisz_skladki_z_napisu(
+        cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac="2027-01",
+        spoleczne="0", zdrowotna="16000,00",
+    )
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert [z.odliczona_zdrowotna for z in wynik] == [Decimal("15100.00"), Decimal("0")]
+    assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("34900"), Decimal("50000")]
+    assert [z.zaliczka for z in wynik] == [Decimal("6631.00"), Decimal("9500.00")]
+
+
+def test_brak_wpisu_skladek_za_miesiac_odmawia_przed_zapisem(conn, cfg):
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn, skladki_zero=False)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert blad.value.kod == "spolka.skladki_brak"
+    assert "Wspólnik A" in str(blad.value) and "2027-01" in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
+
+
+def test_brak_wpisu_za_luty_odmawia_mimo_wpisu_stycznia(conn, cfg):
+    _dwoch_wspolnikow(cfg, conn, skladki_zero=False)
+    _skladki_zero(cfg, conn, ("2027-01",))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    assert blad.value.kod == "spolka.skladki_brak"
+    assert "2027-02" in str(blad.value) and "2027-01" not in str(blad.value)
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
+
+
+def test_skladki_za_miesiac_zamrozone_po_zaliczce_za_ten_miesiac_lub_pozniejszy(conn, cfg):
+    """Zaliczka za luty już odlicza składki za styczeń, więc ich zmiana zmieniłaby zapisane liczenie: odmowa."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn, skladki_zero=False)
+    _skladki_zero(cfg, conn, ("2027-01", "2027-02"))
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.zapisz_skladki_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac="2027-01",
+            spoleczne="10", zdrowotna="0",
+        )
+
+    assert blad.value.kod == "spolka.skladki_zamrozone"
+    assert conn.execute(
+        "SELECT spoleczne_grosze FROM skladki_wspolnika_spolki WHERE wspolnik_id = 1 AND miesiac = '2027-01'"
+    ).fetchone()[0] == 0
+
+
+def test_skladki_za_miesiac_po_ostatniej_zaliczce_sa_dozwolone(conn, cfg):
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn, skladki_zero=False)
+    _skladki_zero(cfg, conn, ("2027-01", "2027-02"))
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    wpis = uslugi_spolka.zapisz_skladki_z_napisu(
+        cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac="2027-03",
+        spoleczne="50", zdrowotna="20",
+    )
+
+    assert (wpis.miesiac, wpis.spoleczne, wpis.zdrowotna) == ("2027-03", Decimal("50"), Decimal("20"))
+
+
+def test_skladki_ujemne_albo_z_wieksza_liczba_groszy_odmawiaja(conn, cfg):
+    _dwoch_wspolnikow(cfg, conn, skladki_zero=False)
+
+    with pytest.raises(NieprawidloweDaneError) as ujemne:
+        uslugi_spolka.zapisz_skladki_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac="2027-01",
+            spoleczne="-1", zdrowotna="0",
+        )
+    with pytest.raises(NieprawidloweDaneError) as grosze:
+        uslugi_spolka.zapisz_skladki_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac="2027-01",
+            spoleczne="10,005", zdrowotna="0",
+        )
+    with pytest.raises(NieprawidloweDaneError) as pusta:
+        uslugi_spolka.zapisz_skladki_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac="2027-01",
+            spoleczne="", zdrowotna="0",
+        )
+
+    assert ujemne.value.kod == "spolka.skladki_ujemne"
+    assert grosze.value.kod == "spolka.skladki_grosze"
+    assert pusta.value.kod == "kwoty.nieprawidlowa_kwota"
+    assert conn.execute("SELECT COUNT(*) FROM skladki_wspolnika_spolki").fetchone()[0] == 0
 
 
 def test_ponowne_liczenie_tego_samego_miesiaca_odmawia_bez_drugiego_zapisu(conn, cfg):
@@ -302,6 +432,35 @@ def test_cofniecie_od_ostatniego_miesiaca_i_ponowne_liczenie(conn, cfg):
     assert [z.zaliczka for z in wynik] == [Decimal("2850.00"), Decimal("2850.00")]
 
 
+def test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki(cfg, conn, monkeypatch):
+    """Zaliczka za styczeń liczona 30 stycznia odmawia przed zapisem, bo dochód z KPiR nie jest pełny, a zapisana
+    zaliczka zostaje. Po końcu miesiąca ta sama operacja przechodzi: dwóch wspólników po 1/2, 1 900,00 zł każdemu."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    monkeypatch.setattr(uslugi_spolka, "_dzis", lambda: date(2027, 1, 30))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    assert blad.value.kod == "spolka.miesiac_trwa"
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
+
+    monkeypatch.setattr(uslugi_spolka, "_dzis", lambda: date(2027, 2, 1))
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    assert [z.zaliczka for z in wynik] == [Decimal("1900.00"), Decimal("1900.00")]
+
+
+def test_zdanie_zaliczki_mowi_ze_skladek_nie_odliczono(cfg, conn):
+    """Składki wpisane zerem: zdanie Płatności mówi wprost, że nic nie odliczono, a nie podaje kwoty jak należnej.
+    Ten sam tekst idzie na okno i stronę (`opis_odliczen`)."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    zdania = uslugi_spolka.zdania_zaliczek_wspolnikow(conn, "2027-01")
+    assert len(zdania) == 2
+    for zdanie in zdania:
+        assert "Od dochodu nie odliczono składek wspólnika." in zdanie
+
+
 def test_krok_4_spolki_cywilnej_pokazuje_vat_a_nie_pit_ani_skladke(conn, cfg):
     """Spółka cywilna nie płaci PIT ani składki (art. 8 ust. 1 ustawy o PIT): krok 4 ma mieć kartę VAT
     i dwa zdania „nie dotyczy”. Przed poprawką tor JDG rzucał `KonfiguracjaError` z `wymagaj_kpir`,
@@ -312,3 +471,111 @@ def test_krok_4_spolki_cywilnej_pokazuje_vat_a_nie_pit_ani_skladke(conn, cfg):
     assert len(wynik.nie_dotyczy) == 2
     assert wynik.nie_dotyczy[0].startswith("PIT-36L")
     assert wynik.nie_dotyczy[1].startswith("Składka zdrowotna")
+
+
+def _koszt_zakupu(conn: sqlite3.Connection, *, nr: str, netto: float, kolumna: str, miesiac: str) -> None:
+    """Faktura zakupu zaksięgowana do KPiR w `miesiac`. Kolumna '12' i '13' idą wprost, '15' idzie też do
+    kol. 16 (razem wydatki), tak jak w `kpir.model.zaksieguj_fakture_zakupu`."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES (?, ?, '1112223344', 'Dostawca Testowy', '1122003017', ?, ?, ?, ?, ?, ?, ?, 'PLN', 'x.xml')
+        """,
+        (
+            nr,
+            f"FV/{nr}",
+            f"{miesiac}-10",
+            f"{miesiac}-10",
+            f"{miesiac}-10",
+            f"{miesiac}-10",
+            netto,
+            round(netto * 0.23, 2),
+            round(netto * 1.23, 2),
+        ),
+    )
+    conn.commit()
+    kpir_model.zaksieguj_fakture_zakupu(
+        conn, db.wymagany_lastrowid(cur), miesiac=miesiac, kolumna_kosztu=kolumna
+    )
+
+
+def test_spadek_dochodu_narastajacego_daje_zaliczke_zero_i_nie_zawyza_nastepnej(conn, cfg):
+    """Styczeń: przychód 20 000,00 zł, zaliczka 1 900,00 zł każdemu. Luty: koszty 8 000,00 zł, dochód narastająco
+    12 000,00 zł, udział 6 000,00 zł, zaliczka narastająco 19 % = 1 140,00 zł, minus 1 900,00 zł daje -760,00 zł,
+    więc zaliczka 0,00 zł. Marzec: przychód 10 000,00 zł, dochód narastająco 22 000,00 zł, udział 11 000,00 zł,
+    zaliczka narastająco 2 090,00 zł, minus 1 900,00 zł zapisane (styczeń 1 900,00 zł, luty 0,00 zł) daje 190,00 zł.
+    Gdyby ujemna zaliczka lutowa została zapisana, marcowa wyniosłaby 2 090,00 - 1 140,00 = 950,00 zł."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    _koszt_zakupu(conn, nr="K-luty", netto=8000.0, kolumna="15", miesiac="2027-02")
+
+    luty = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    assert [z.zaliczka_narastajaco for z in luty] == [Decimal("1140"), Decimal("1140")]
+    assert [z.zaliczka for z in luty] == [Decimal("0"), Decimal("0")]
+
+    _przychod(conn, "2027-03", "10000.00")
+    marzec = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-03")
+
+    assert [z.podstawa_narastajaco_zl for z in marzec] == [Decimal("11000"), Decimal("11000")]
+    assert [z.zaliczka for z in marzec] == [Decimal("190"), Decimal("190")]
+
+
+def test_strata_narastajaca_po_zysku_daje_podstawe_zero(conn, cfg):
+    """Styczeń: zaliczka 1 900,00 zł każdemu. Luty: koszty 25 000,00 zł, dochód narastająco 20 000,00 - 25 000,00 =
+    -5 000,00 zł, udział -2 500,00 zł. Podstawa 0 zł, nie -2 500 zł, zaliczka narastająco 0,00 zł i zaliczka 0,00 zł."""
+    _przychod(conn, "2027-01", "20000.00")
+    _dwoch_wspolnikow(cfg, conn)
+    uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+    _koszt_zakupu(conn, nr="K-strata", netto=25000.0, kolumna="15", miesiac="2027-02")
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-02")
+
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("-2500.00"), Decimal("-2500.00")]
+    assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("0"), Decimal("0")]
+    assert [z.zaliczka_narastajaco for z in wynik] == [Decimal("0"), Decimal("0")]
+    assert [z.zaliczka for z in wynik] == [Decimal("0"), Decimal("0")]
+
+
+def test_podstawa_zaokragla_sie_do_zlotych_przed_podatkiem_przy_udzialach_trzecich(conn, cfg):
+    """Dochód spółki 10 114,20 zł. Udział 1/3 to 3 371,40 zł, podstawa 3 371 zł (art. 63 § 1 Ordynacji podatkowej),
+    zaliczka 19 % × 3 371 = 640,49 zł, czyli 640 zł. Bez zaokrąglenia podstawy 19 % × 3 371,40 = 640,566 zł, czyli 641 zł.
+    Udział 2/3 to 6 742,80 zł, podstawa 6 743 zł, zaliczka 19 % × 6 743 = 1 281,17 zł, czyli 1 281 zł."""
+    _przychod(conn, "2027-01", "10114.20")
+    uslugi_spolka.dodaj_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Jeden", udzial=Fraction(1, 3),
+        forma_opodatkowania="liniowy", obowiazuje_od=date(2027, 1, 1),
+    )
+    uslugi_spolka.dodaj_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("t"), nazwa="Dwa", udzial=Fraction(2, 3),
+        forma_opodatkowania="liniowy", obowiazuje_od=date(2027, 1, 1),
+    )
+    _skladki_zero(cfg, conn, ("2027-01",))
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("3371.40"), Decimal("6742.80")]
+    assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("3371"), Decimal("6743")]
+    assert [z.zaliczka for z in wynik] == [Decimal("640"), Decimal("1281")]
+
+
+def test_koszty_z_kpir_obnizaja_dochod_i_zaliczke_kazdego_wspolnika(conn, cfg):
+    """Przychód 20 000,00 zł, koszty 8 000,00 zł: towary 3 000,00 zł (kol. 12), koszty uboczne 1 000,00 zł
+    (kol. 13), pozostałe wydatki 4 000,00 zł (kol. 15, a w kol. 16). Dochód 12 000,00 zł, udział po 1/2 to 6 000,00 zł,
+    zaliczka 19 % = 1 140,00 zł każdemu. Bez kosztów byłoby 1 900,00 zł. Pominięcie którejkolwiek kolumny daje inną kwotę:
+    bez kol. 12 1 425,00 zł, bez kol. 13 1 235,00 zł, bez kol. 16 1 520,00 zł."""
+    _przychod(conn, "2027-01", "20000.00")
+    _koszt_zakupu(conn, nr="K-towar", netto=3000.0, kolumna="12", miesiac="2027-01")
+    _koszt_zakupu(conn, nr="K-uboczne", netto=1000.0, kolumna="13", miesiac="2027-01")
+    _koszt_zakupu(conn, nr="K-pozostale", netto=4000.0, kolumna="15", miesiac="2027-01")
+    _dwoch_wspolnikow(cfg, conn)
+
+    wynik = uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac="2027-01")
+
+    assert [z.dochod_udzialu for z in wynik] == [Decimal("6000.00"), Decimal("6000.00")]
+    assert [z.podstawa_narastajaco_zl for z in wynik] == [Decimal("6000"), Decimal("6000")]
+    assert [z.zaliczka for z in wynik] == [Decimal("1140"), Decimal("1140")]

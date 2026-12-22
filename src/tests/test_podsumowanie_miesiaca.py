@@ -570,7 +570,7 @@ def test_zamkniety_miesiac_zobowiazania_z_terminami_i_rachunkami(cfg_conn):
         "VAT: 0,00 zł, termin 2026-09-25. "
         f"Przelew na {MIKRO} (Urząd Skarbowy w Bolesławcu, ul. Testowa 1, "
         "00-001 Warszawa), "
-        f"tytuł: „JPK-V7M 26M08 / NIP {NIP_TESTOWY}”. Zapłacono: 0,00 zł."
+        f"tytuł: „JPK-V7M 26M08 / NIP {NIP_TESTOWY}”. Zapłacono: 0,00 zł — wpłaty pokrywają całość."
     ) in akapity
     assert dane.sumy == SumyZobowiazan(
         nalezne=razem, zaplacono=Decimal("0"), zostaje=razem, nadplata=Decimal("0")
@@ -1486,11 +1486,12 @@ def test_email_bez_hasla_nie_zostawia_pdf_ani_wpisu(cfg_mail, tmp_path, monkeypa
 
 def test_awaria_serwera_po_zapisie_pdf_zostawia_plik_i_wpis(cfg_mail):
     """Awaria SMTP przychodzi PO zapisie PDF-u: PDF jest dowodem, a wpis
-    `podsumowanie_pdf_zapisane` mówi, po co go zapisano. Błąd mówi „Nic nie
-    wysłano”, a plik i wpis zostają."""
+    `podsumowanie_pdf_zapisane` mówi, po co go zapisano. Serwer przerywa rozmowę w
+    `send_message`, więc program nie wie, czy list doszedł: błąd mówi „Nie wiadomo, czy
+    list dotarł”, a plik i wpis zostają."""
     cfg, conn = cfg_mail
     _wpis(conn, okres=LIPCIE, przychod="1000.00")
-    with pytest.raises(BladProgramuError, match="Nic nie wysłano"):
+    with pytest.raises(BladProgramuError, match="Nie wiadomo, czy list dotarł"):
         podsumowanie.wyslij_email(
             cfg,
             conn,

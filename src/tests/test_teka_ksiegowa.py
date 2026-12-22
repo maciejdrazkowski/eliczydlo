@@ -386,3 +386,22 @@ def test_brak_profilu_nie_zgaduje_czestotliwosci_jpk(conn: sqlite3.Connection) -
     assert len(braki) == 1
     assert "`jpk v7m --okres 2027-05`" in braki[0]
     assert "`jpk v7k --okres 2027-05`" in braki[0]
+
+
+def test_raport_kasy_w_okresie_wpada_do_brakow_teki(
+    conn: sqlite3.Connection, cfg: Konfiguracja, grudzien: dict[str, object]
+) -> None:
+    """Raport kasy (RO) z grudnia nie wchodzi do pliku rejestru, więc teka wymienia go na liście
+    braków z liczbą 1. Przed poprawką teka miała `braki == ()`, jakby rejestr był pełny."""
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, "
+        "brutto, netto, podatek, k_19, k_20) "
+        "VALUES ('2026-12', 'RO/2026/12/1', '2026-12-20', '23', '1230.00', '1000.00', '230.00', '1000.00', '230.00')"
+    )
+    conn.commit()
+    wynik = uslugi_teka.zbuduj_teke_ksiegowa(
+        cfg, conn, rok=2026, miesiac=12, kontekst=kontekst_testowy()
+    )
+    assert wynik.braki == (
+        "rejestr VAT za 2026-12, raporty kasowe: w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: 1).",
+    )

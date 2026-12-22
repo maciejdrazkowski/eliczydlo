@@ -35,6 +35,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.wystaw import PRZYPADKI_OFFLINE
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety
+from eliczydlo.ksef import certyfikaty as ksef_certyfikaty
 from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksef import proba as ksef_proba
@@ -71,6 +72,30 @@ class UzupelnienieKolumny3:
     blad: str | None = None
 
 
+def zloz_wniosek_certyfikatu(
+    cfg: Konfiguracja,
+    srodowisko: str,
+    typ: str,
+    nazwa: str = "",
+    *,
+    numer_referencyjny: str | None = None,
+    conn: sqlite3.Connection | None = None,
+    client: httpx.Client | None = None,
+) -> ksef_certyfikaty.WynikWniosku:
+    """Wniosek o certyfikat KSeF (`ksef.certyfikaty.zloz_i_zapisz`): okno, strona przez kolejkę i CLI
+    dostają ten sam wynik. Wniosek nie pisze dziennika zdarzeń: dowodem złożenia jest plik w sekretach
+    i stan zadania kolejki, nie wpis."""
+    return ksef_certyfikaty.zloz_i_zapisz(
+        cfg,
+        srodowisko,
+        typ,
+        nazwa,
+        numer_referencyjny=numer_referencyjny,
+        conn=conn,
+        client=client,
+    )
+
+
 def opis_ksiegi_po_doszlej(kpir: UzupelnienieKolumny3) -> str:
     """Zdania o stanie księgi po rozstrzygnięciu „doszła”, wspólne dla okna i strony.
 
@@ -103,7 +128,6 @@ def _uzupelnij_kolumne3(
     conn: sqlite3.Connection,
     *,
     faktura_id: int,
-    numer: str,
     nr_ksef: str | None,
 ) -> UzupelnienieKolumny3:
     """Wspólny dla dosyłki i rozstrzygania krok „faktura ma już numer
@@ -123,7 +147,7 @@ def _uzupelnij_kolumne3(
 
     conn.row_factory = sqlite3.Row
     wpis = conn.execute(
-        "SELECT id, kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' "
+        "SELECT id, rok, kol3_nr_ksef FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' "
         "AND zrodlo_id = ?",
         (faktura_id,),
     ).fetchone()
@@ -135,10 +159,12 @@ def _uzupelnij_kolumne3(
         )
 
     kpir_zamkniecie.uzupelnij_nr_ksef(conn, wpis["id"], nr_ksef)
+    # Eksport idzie za rokiem wpisu KPiR, nie za rokiem z numeru faktury: usługa z 31.12 i faktura z 4.01
+    # nosi numer następnego roku, a wpis KPiR leży w roku usługi (C218#4).
     return UzupelnienieKolumny3(
         kpir_wpis_id=wpis["id"],
         uzupelniono_teraz=True,
-        eksport=eksportuj_po_zmianie(cfg, conn, int(numer.split("/")[1])),
+        eksport=eksportuj_po_zmianie(cfg, conn, int(wpis["rok"])),
     )
 
 
@@ -147,7 +173,6 @@ def _domknij_po_numerze_ksef(
     conn: sqlite3.Connection,
     *,
     faktura_id: int,
-    numer: str,
     nr_ksef: str | None,
 ) -> tuple[UzupelnienieKolumny3, OdswiezenieWizualizacji]:
     """Domyka księgę (kolumnę 3 KPiR i eksport) oraz PDF faktury, która ma numer KSeF.
@@ -156,7 +181,7 @@ def _domknij_po_numerze_ksef(
     KSeF bez wyniku w pamięci wołającego. Nieudane domknięcie ponawia się przy następnym biegu
     (`_nadrob_kolumne3_przyjetych`) albo przy wznowieniu planu."""
     try:
-        kpir = _uzupelnij_kolumne3(cfg, conn, faktura_id=faktura_id, numer=numer, nr_ksef=nr_ksef)
+        kpir = _uzupelnij_kolumne3(cfg, conn, faktura_id=faktura_id, nr_ksef=nr_ksef)
         wizualizacja = (
             odswiez_wizualizacje(cfg, conn, faktura_id) if nr_ksef else OdswiezenieWizualizacji()
         )
@@ -217,7 +242,7 @@ def _nadrob_kolumne3_przyjetych(
     bledy: list[WynikDosylkiPozycji] = []
     for wiersz in wiersze:
         kpir, _ = _domknij_po_numerze_ksef(
-            cfg, conn, faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"]
+            cfg, conn, faktura_id=wiersz["id"], nr_ksef=wiersz["nr_ksef"]
         )
         if kpir.blad is not None:
             bledy.append(
@@ -271,7 +296,7 @@ def dosylka_i_eksportuj(
             # Po KAŻDEJ fakturze partii, a nie po całej: wynik przyjęty przed błędem kolejnej
             # nie może zostać bez kolumny 3 KPiR, eksportu i PDF.
             kpir, wizualizacja = _domknij_po_numerze_ksef(
-                cfg, conn, faktura_id=wynik.faktura_id, numer=wynik.numer, nr_ksef=wynik.nr_ksef
+                cfg, conn, faktura_id=wynik.faktura_id, nr_ksef=wynik.nr_ksef
             )
             pozycje.append(
                 WynikDosylkiPozycji(
@@ -354,7 +379,6 @@ def rozstrzygnij_probe(
                 cfg,
                 conn,
                 faktura_id=wynik.faktura_id,
-                numer=wynik.numer,
                 nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None,
             ),
             wizualizacja=(
@@ -394,12 +418,12 @@ def domknij_ksiegi_po_numerze(
     with operacja(conn, kontekst):
         conn.row_factory = sqlite3.Row
         wiersz = conn.execute(
-            "SELECT numer, nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+            "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
         ).fetchone()
         if wiersz is None:
             return UzupelnienieKolumny3()
         kpir, _ = _domknij_po_numerze_ksef(
-            cfg, conn, faktura_id=faktura_id, numer=wiersz["numer"], nr_ksef=wiersz["nr_ksef"]
+            cfg, conn, faktura_id=faktura_id, nr_ksef=wiersz["nr_ksef"]
         )
         return kpir
 
@@ -432,7 +456,6 @@ def rozstrzygnij_probe_recznie(
                 cfg,
                 conn,
                 faktura_id=wynik.faktura_id,
-                numer=wynik.numer,
                 nr_ksef=wynik.nr_ksef if wynik.wynik == "doszla" else None,
             ),
             wizualizacja=(
@@ -498,6 +521,7 @@ def zadeklaruj_przypadek_offline(
     faktura_id: int,
     offline_przypadek: str | None = None,
     zakonczono: date | None = None,
+    poczatek: date | None = None,
     dzisiaj: date,
 ) -> ZadeklarowanyPrzypadek:
     """Jedno wejście dla CLI, okna i strony (reguła twarda 4) do
@@ -519,7 +543,14 @@ def zadeklaruj_przypadek_offline(
     wystawienia, a 'komunikat' dosyłki nie ma, więc data dla nich jest
     bezprzedmiotowa i zostaje odmówiona, razem z datą z przyszłości
     (komunikat o zakończeniu podaje dzień miniony) i datą wcześniejszą
-    niż wystawienie."""
+    niż wystawienie.
+
+    Przejście faktury na 'niedostepnosc' wymaga daty początku niedostępności
+    (`poczatek`, z komunikatu MF). Art. 106nh ust. 1 i 2 przenoszą termin na
+    następny dzień roboczy po zakończeniu tylko dla faktury wystawionej W OKRESIE
+    niedostępności, a art. 106nha tej przenosiny nie przewiduje. Program nie
+    zgaduje, kiedy niedostępność się zaczęła, więc bez daty przejście odmawia, a
+    data początku późniejsza niż wystawienie zostawia fakturę na terminie offline24."""
     with operacja(conn, kontekst):
         if offline_przypadek is None and zakonczono is None:
             raise KsefError(
@@ -595,6 +626,48 @@ def zadeklaruj_przypadek_offline(
                     "usprawiedliwia. Sprawdź datę w komunikacie MF.",
                     kod="ksef.przypadek_offline",
                 )
+        if poczatek is not None and nowy_przypadek != "niedostepnosc":
+            raise KsefError(
+                "Początek niedostępności (--poczatek) podaje się wyłącznie z "
+                "przypadkiem 'niedostepnosc' (art. 106nh ustawy o VAT), a nie z "
+                f"przypadkiem {nowy_przypadek!r}.",
+                kod="ksef.przypadek_offline",
+            )
+        if offline_przypadek == "niedostepnosc" and wiersz["offline_przypadek"] != "niedostepnosc":
+            if poczatek is None:
+                raise KsefError(
+                    "Przejście faktury na 'niedostepnosc' wymaga daty początku "
+                    "niedostępności z komunikatu MF (--poczatek RRRR-MM-DD). "
+                    "Termin następnego dnia roboczego po zakończeniu (art. 106nh ust. 2) "
+                    "należy się tylko fakturze wystawionej w okresie niedostępności "
+                    "(art. 106nh ust. 1), a program nie zgaduje, kiedy niedostępność "
+                    "się zaczęła.",
+                    kod="ksef.przypadek_offline",
+                )
+        if poczatek is not None:
+            if data_wystawienia is None:
+                raise KsefError(
+                    "Faktura nie ma zapisanej daty wystawienia, więc nie da się "
+                    "sprawdzić, czy niedostępność trwała w dniu wystawienia — wpisz "
+                    "najpierw datę wystawienia.",
+                    kod="ksef.przypadek_offline",
+                )
+            if poczatek > data_wystawienia:
+                raise KsefError(
+                    f"Niedostępność zaczęła się {poczatek.isoformat()}, a faktura "
+                    f"jest z {data_wystawienia.isoformat()}: faktura nie powstała w "
+                    "okresie niedostępności (art. 106nh ust. 1), więc jej termin to "
+                    "następny dzień roboczy po wystawieniu (art. 106nda ust. 2), a art. "
+                    "106nha pozwala zmienić ją tylko na awarię albo komunikat.",
+                    kod="ksef.przypadek_offline",
+                )
+            if zakonczono is not None and poczatek > zakonczono:
+                raise KsefError(
+                    f"Początek niedostępności {poczatek.isoformat()} jest późniejszy "
+                    f"niż jej zakończenie {zakonczono.isoformat()}. Sprawdź daty w "
+                    "komunikacie MF.",
+                    kod="ksef.przypadek_offline",
+                )
 
         # Data ma sens tylko przy przypadkach z dosyłką liczoną od
         # zakończenia: zmiana na 'komunikat' albo 'offline24' (NULL) czyści
@@ -624,6 +697,7 @@ def zadeklaruj_przypadek_offline(
                     "faktura_id": faktura_id,
                     "offline_przypadek": nowy_przypadek,
                     "offline_przypadek_zakonczono": nowa_data.isoformat() if nowa_data else None,
+                    "niedostepnosc_od": poczatek.isoformat() if poczatek else None,
                 },
             )
 

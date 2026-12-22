@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -306,3 +307,147 @@ def test_csv_ma_kolumne_roku_poprzedniego(spolka, tmp_path: Path) -> None:
     assert wym[3:] == ["300.00", "0.00"]
     wynik = next(w for w in wiersze if w[0] == "rzis" and w[1] == "WYNIK")
     assert wynik[3:] == ["-3530.00", "-1550.00"]
+
+
+def _dekrety_wtym_2027(conn, kontekst) -> None:
+    """Dekrety 2027 dla wierszy „w tym" bilansu. Stan narastający na koniec 2027 (ręcznie):
+    130 Wn 550 (5 000 + 4 080 z 2026 − 3 530 z 2027), potem −1 000 −400 +800 +1 500 = 1 450;
+    010 Wn 1 000, 080 Wn 400, 070 Ma 200; 200 Wn 600; 201 Ma 800; 139 Ma 1 500;
+    210 Ma 792 (492 z 2026 + 300)."""
+    _dekret(conn, kontekst, date(2027, 8, 1), "Środki trwałe", [
+        ("010", "Wn", "1000.00"), ("130", "Ma", "1000.00"),
+    ])
+    _dekret(conn, kontekst, date(2027, 8, 2), "Środki trwałe w budowie", [
+        ("080", "Wn", "400.00"), ("130", "Ma", "400.00"),
+    ])
+    _dekret(conn, kontekst, date(2027, 8, 3), "Umorzenie", [
+        ("400", "Wn", "200.00"), ("070", "Ma", "200.00"),
+    ])
+    _dekret(conn, kontekst, date(2027, 8, 4), "Sprzedaż na należność", [
+        ("200", "Wn", "600.00"), ("700", "Ma", "600.00"),
+    ])
+    _dekret(conn, kontekst, date(2027, 8, 5), "Zaliczka odbiorcy", [
+        ("130", "Wn", "800.00"), ("201", "Ma", "800.00"),
+    ])
+    _dekret(conn, kontekst, date(2027, 8, 6), "Kredyt długoterminowy", [
+        ("130", "Wn", "1500.00"), ("139", "Ma", "1500.00"),
+    ])
+    _dekret(conn, kontekst, date(2027, 8, 7), "Usługa obca na fakturę", [
+        ("402", "Wn", "300.00"), ("210", "Ma", "300.00"),
+    ])
+
+
+def test_wiersze_wtym_bilansu_maja_kwoty_z_kont(spolka, tmp_path: Path) -> None:
+    """Załącznik nr 5 pyta o „w tym” przy środkach trwałych, należnościach i zobowiązaniach z dostaw,
+    środkach pieniężnych i kredytach. Ręcznie: A.II 1 000 − 200 + 400 = 1 200, w tym 800 (010 i 070)
+    i 400 (080); B.II 600 (200) + 92 (222, z 2026 nieruszane) = 692; B.III 1 450 (kasa i rachunki).
+    Pasywa B.II 1 500 (139). B.III 1 822 = 201 (800) + 210 (792) + 221 (230), w tym 792 dostawcy.
+    Aktywa razem 3 342 zł = 1 200 + 692 + 1 450."""
+    conn, _, okres_2027 = spolka
+    _dekrety_wtym_2027(conn, kontekst_testowy("wiersze w tym"))
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
+    aktywa = {w.pozycja: w.kwota for w in spr.aktywa}
+    pasywa = {w.pozycja: w.kwota for w in spr.pasywa}
+
+    assert aktywa["A.II"] == Decimal("1200.00")
+    assert aktywa["A.II.1 w tym"] == Decimal("800.00")
+    assert aktywa["A.II.2 w tym"] == Decimal("400.00")
+    assert aktywa["B.II.A w tym"] == Decimal("600.00")
+    assert aktywa["B.III.A w tym"] == Decimal("1450.00")
+    assert aktywa["B.III.A.1 w tym"] == Decimal("1450.00")
+    assert pasywa["B.II w tym"] == Decimal("1500.00")
+    assert pasywa["B.III"] == Decimal("1822.00")
+    assert pasywa["B.III.B w tym"] == Decimal("792.00")
+    # Wiersz „w tym" nie wchodzi drugi raz do sumy aktywów ani pasywów.
+    assert spr.suma_aktywow == Decimal("3342.00")
+    assert spr.suma_pasywow == Decimal("3342.00")
+    spr.sprawdz()
+
+
+def test_konto_201_zaliczki_ma_pozycje_w_pasywach(spolka, tmp_path: Path) -> None:
+    """Konto 201 (zaliczki otrzymane) ma saldo Ma 800 zł. Bez pozycji w mapowaniu sprawozdanie odmawia
+    (`ksiegi.sprawozdanie_niepelne`); z pozycją 201 wchodzi do B.III pasywów."""
+    conn, _, okres_2027 = spolka
+    _dekrety_wtym_2027(conn, kontekst_testowy("zaliczka"))
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
+    assert spr.zgadza_sie
+    assert any(w.pozycja == "B.III" and w.kwota == Decimal("1822.00") for w in spr.pasywa)
+
+
+def test_konto_wzorcowe_ma_pozycje_w_mapowaniu() -> None:
+    """Każde konto bilansowe i wynikowe z planu wzorcowego i z migracji (INSERT INTO konto) ma pozycję
+    w pliku mapowania (zał. 5), bo konto bez pozycji zatrzymuje sprawozdanie. Konta pozabilansowe
+    z tej kontroli są wyłączone."""
+    from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
+
+    plan = Path(__file__).parents[1] / "eliczydlo" / "ksiegi" / "plan_kont_wzorcowy.csv"
+    with plan.open(encoding="utf-8", newline="") as f:
+        rodzaj = {w["numer"]: w["rodzaj"] for w in csv.DictReader(f)}
+    # Migracja dopisuje konto jako `SELECT 'numer', 'nazwa', zespol, 'rodzaj', ...` (np. 0092: konto 201).
+    z_migracji: dict[str, str] = {}
+    for sql in (Path(__file__).parents[1] / "eliczydlo" / "core" / "migrations").glob("*.sql"):
+        tekst = sql.read_text(encoding="utf-8")
+        if "INSERT INTO konto" in tekst:
+            z_migracji.update(re.findall(r"SELECT '(\d+)', '[^']*', \d+, '(\w+)'", tekst))
+    assert z_migracji, "skaner nie znalazł kont w migracjach"
+    for numer, rodzaj_migracji in z_migracji.items():
+        rodzaj.setdefault(numer, rodzaj_migracji)
+    w_mapowaniu = {k for r in ksiegi_sprawozdanie.wczytaj_mapowanie() for k in r.konta}
+    brak = sorted(k for k, r in rodzaj.items() if r in ("bilansowe", "wynikowe") and k not in w_mapowaniu)
+    assert brak == []
+
+
+def test_wiersze_wtym_istnieja_tylko_z_kwota(spolka, tmp_path: Path) -> None:
+    """Konsystencja mapowania: wiersz „w tym" istnieje wtedy i tylko wtedy, gdy jego konto ma kwotę."""
+    conn, _, okres_2027 = spolka
+    _dekrety_wtym_2027(conn, kontekst_testowy("w tym"))
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
+    oznaczenia = {w.pozycja for w in spr.aktywa + spr.pasywa}
+    assert {"A.II.1 w tym", "A.II.2 w tym", "B.II.A w tym", "B.III.A w tym"} <= oznaczenia
+    # Dostawcy z 2026 i 2027 to 792, a 138 nie ma salda, więc wiersz kredytów krótkoterminowych znika.
+    assert "B.III w tym" not in oznaczenia
+
+
+def test_skladka_emerytalna_bez_analityki_to_odmowa_sprawozdania(tmp_path: Path) -> None:
+    """Polityka wskazuje 405.EMER, a składka 500 zł leży na 405 bez analityki. Wiersz „w tym: emerytalne"
+    musiałby wyjść zerowy przy B.V 500 zł, więc sprawozdanie odmawia."""
+    conn, kontekst, okres_2026, okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _ksieguj_2026(conn, kontekst)
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_2026)
+    _ksieguj_2027(conn, kontekst, z_emerytalnym=False)
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2027)
+    assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
+    assert "405.EMER" in str(blad.value)
+    conn.close()
+
+
+def test_dekret_listy_wysyla_skladke_emerytalna_na_analityke() -> None:
+    """Lista z brutto 1 000 zł: składka emerytalna płatnika 300 zł, pozostałe składki płatnika 67 zł
+    (rentowe 50, wypadkowe 10, FP 5, FGŚP 2), zdrowotna i składki ubezpieczonego zero, netto 1 000 zł.
+    Z analityką 405.EMER: Wn 404 1 000, Wn 405.EMER 300, Wn 405 67 = 1 367; Ma 230 1 000, Ma 225 367.
+    Bez analityki całe 367 zł na 405."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi import place
+
+    zero = Decimal("0")
+    pozycja = SimpleNamespace(
+        brutto=Decimal("1000"), netto=Decimal("1000"), emerytalne_platnika=Decimal("300"),
+        rentowe_platnika=Decimal("50"), wypadkowe_platnika=Decimal("10"), fp_fs=Decimal("5"),
+        fgsp=Decimal("2"), fep=zero, emerytalne_ubezpieczonego=zero, rentowe_ubezpieczonego=zero,
+        chorobowe_ubezpieczonego=zero, zdrowotna=zero, ppk_pracodawcy=zero, ppk_uczestnika=zero,
+        zasilek_platnika=zero, zaliczka=zero,
+    )
+
+    dekret = place._pozycje_dekretu([pozycja], konto_emerytalne="405.EMER")
+    kwoty = {(d.konto_numer, d.strona): d.kwota for d in dekret}
+    assert kwoty[("405.EMER", "Wn")] == Decimal("300")
+    assert kwoty[("405", "Wn")] == Decimal("67")
+    assert kwoty[("225", "Ma")] == Decimal("367")
+    assert sum(d.kwota for d in dekret if d.strona == "Wn") == sum(d.kwota for d in dekret if d.strona == "Ma")
+
+    bez = {(d.konto_numer, d.strona): d.kwota for d in place._pozycje_dekretu([pozycja])}
+    assert ("405.EMER", "Wn") not in bez
+    assert bez[("405", "Wn")] == Decimal("367")

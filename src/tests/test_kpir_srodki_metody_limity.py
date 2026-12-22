@@ -98,6 +98,7 @@ def test_kiosk_103_bez_stawki_odmawia_a_stawka_grupy_daje_odpis_1250(conn: sqlit
         date(2026, 7, 15),
         Decimal("600000"),
         stawka_amortyzacji_roczna=Decimal("0.025"),
+        potwierdzam_niemieszkalny=True,
     )
     stawka = conn.execute(
         "SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,)
@@ -447,23 +448,24 @@ def test_samochod_nie_moze_byc_degresywny(conn: sqlite3.Connection):
 
 
 def test_degresywna_pierwszy_rok_dwa_razy_stawka(conn: sqlite3.Connection):
-    # Ręcznie: 100 000 zł × 14 % × 2,0 = 28 000 zł w pierwszym roku. Przyjęcie w grudniu
-    # 2026, pierwszy odpis za styczeń 2027, pełny rok 2027 daje 28 000,00 zł.
+    # Stawka degresywna idzie od stawki z Wykazu (art. 22k ust. 1), dla 491 to 487 po 30 %, a nie 14 %.
+    # Ręcznie: 100 000 zł × 30 % × 2,0 = 60 000 zł w pierwszym roku. Przyjęcie w grudniu 2026,
+    # pierwszy odpis za styczeń 2027, pełny rok 2027 daje 60 000,00 zł, czyli 5 000,00 zł co miesiąc.
     srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
         conn,
         "Maszyna",
         "491",
         date(2026, 12, 15),
         Decimal("100000"),
-        Decimal("0.14"),
+        Decimal("0.30"),
         metoda="degresywna",
     )
     plan = srodki_trwale.plan_odpisow(conn, srodek_id)
     rok_2027 = [p for p in plan if p.miesiac.startswith("2027-")]
     assert len(rok_2027) == 12
-    assert sum((p.kwota for p in rok_2027), Decimal("0")) == Decimal("28000.00")
-    assert rok_2027[0].kwota == Decimal("2333.33")
-    assert rok_2027[-1].kwota == Decimal("2333.37")
+    assert sum((p.kwota for p in rok_2027), Decimal("0")) == Decimal("60000.00")
+    assert rok_2027[0].kwota == Decimal("5000.00")
+    assert rok_2027[-1].kwota == Decimal("5000.00")
 
 
 def test_degresywna_plan_sumuje_sie_do_wartosci_poczatkowej(conn: sqlite3.Connection):
@@ -473,27 +475,23 @@ def test_degresywna_plan_sumuje_sie_do_wartosci_poczatkowej(conn: sqlite3.Connec
         "491",
         date(2026, 12, 15),
         Decimal("100000"),
-        Decimal("0.14"),
+        Decimal("0.30"),
         metoda="degresywna",
     )
     plan = srodki_trwale.plan_odpisow(conn, srodek_id)
     assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("100000.00")
-    # Ręcznie, każdy rok od wartości pozostałej razy 14 % × 2,0, aż degresywna kwota spadnie
-    # poniżej liniowej 100 000 × 14 % = 14 000 zł:
-    #   2027: 100 000 × 0,28 = 28 000,00
-    #   2028: 72 000 × 0,28 = 20 160,00 (nadal powyżej 14 000)
-    #   2029: 51 840 × 0,28 = 14 515,20 (nadal powyżej 14 000)
-    #   2030: 37 324,80 × 0,28 = 10 450,94 < 14 000, więc liniowo 14 000,00
-    #   2031: 14 000,00
-    #   2032: reszta 100 000 − 28 000 − 20 160 − 14 515,20 − 14 000 − 14 000 = 9 324,80
+    # Ręcznie, stawka z Wykazu dla 487 (KŚT 491) to 30 %, współczynnik 2,0, czyli 60 % od wartości
+    # pozostałej. Liniowo to 100 000 × 30 % = 30 000 zł rocznie; gdy degresywna kwota spada poniżej
+    # liniowej, odpisy są liniowe do zrównania:
+    #   2027: 100 000 × 60 % = 60 000,00
+    #   2028: 40 000 × 60 % = 24 000,00 < 30 000, więc liniowo 30 000,00
+    #   2029: reszta 100 000 − 60 000 − 30 000 = 10 000,00 (mniej niż rata roczna 30 000)
     oczekiwane = {
-        "2027": Decimal("28000.00"),
-        "2028": Decimal("20160.00"),
-        "2029": Decimal("14515.20"),
-        "2030": Decimal("14000.00"),
-        "2031": Decimal("14000.00"),
-        "2032": Decimal("9324.80"),
+        "2027": Decimal("60000.00"),
+        "2028": Decimal("30000.00"),
+        "2029": Decimal("10000.00"),
     }
+    assert sorted({p.miesiac[:4] for p in plan}) == list(oczekiwane)
     for rok, kwota in oczekiwane.items():
         roczne = [p for p in plan if p.miesiac.startswith(f"{rok}-")]
         assert sum((p.kwota for p in roczne), Decimal("0")) == kwota, rok
@@ -580,10 +578,12 @@ def test_wykaz_pomija_zbyte_i_podaje_date_nabycia(conn: sqlite3.Connection):
         "UPDATE srodek_trwaly SET data_zbycia = '2027-03-15', przyczyna_zbycia = 'S' WHERE id = ?",
         (zbyty,),
     )
-    srodki_trwale.przyjmij_srodek_trwaly(
+    komputer = srodki_trwale.przyjmij_srodek_trwaly(
         conn, "Komputer", "491", date(2026, 1, 5), Decimal("6000"), Decimal("0.20"),
         data_nabycia=date(2025, 11, 28),
     )
+    # Wykaz wymaga wydatków na nabycie (migracja 0309): kupiony za 6 000 zł, bez innych kosztów.
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, komputer, wydatki_nabycia=Decimal("6000"))
 
     wykaz = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2027, 9, 30))
 
@@ -688,7 +688,8 @@ def test_uzywany_stawka_dopuszczalna(conn: sqlite3.Connection):
 def test_uzywany_budynek_nieobslugiwany(conn: sqlite3.Connection):
     with pytest.raises(KpirError) as blad:
         srodki_trwale.przyjmij_srodek_trwaly(
-            conn, "Budynek", "10", date(2026, 7, 15), Decimal("90000"), Decimal("0.025"), uzywany=True
+            conn, "Budynek", "10", date(2026, 7, 15), Decimal("90000"), Decimal("0.025"), uzywany=True,
+            potwierdzam_niemieszkalny=True,
         )
     assert blad.value.kod == "kpir.uzywany_nieobslugiwany"
 
@@ -716,6 +717,37 @@ def test_wnip_bez_stawki_jest_odmowa_a_nie_stawka_z_wykazu(conn: sqlite3.Connect
 
 
 # --- WNiP: okresy minimalne z art. 22m ust. 1 (rejestr reguł, z podstawą przy każdej) ---
+
+
+def test_grunt_nie_przyjmuje_sie_z_odpisami_nawet_ze_stawka(conn: sqlite3.Connection):
+    # Art. 22c pkt 1: grunty nie podlegają amortyzacji. Symbol 011 z grupy 0 nie ma pozycji w Wykazie,
+    # więc odmowa idzie też przy stawce podanej wprost. Plantacja 010 jest w Wykazie i przyjmuje się.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Działka", "011", date(2026, 7, 15), Decimal("90000"), Decimal("0.10")
+        )
+    assert blad.value.kod == "kpir.grunt_nieamortyzowany"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+    assert srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Plantacja wikliny", "010", date(2026, 7, 15), Decimal("9000"), Decimal("0.10")
+    ) > 0
+
+
+def test_karta_liniowej_pokazuje_plan_ze_zmiana_stawki_na_rok(conn: sqlite3.Connection):
+    # Ręcznie: 120 000 zł × 20 % / 12 = 2 000 zł miesięcznie; przyjęcie 15.07.2026, pierwszy odpis w sierpniu.
+    # 2026 (sierpień–grudzień): 5 × 2 000 = 10 000 zł. Zmiana na rok 2027 to 10 %: 120 000 × 10 % = 12 000 zł
+    # za rok, czyli 12 rat po 1 000 zł. Od 2028 wraca stawka bazowa 20 % (zmiana obowiązuje tylko w swoim roku):
+    # 120 000 − 10 000 − 12 000 = 98 000 zł, czyli 49 rat po 2 000 zł. Razem 5 + 12 + 49 = 66 rat, ostatnia w styczniu 2032.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", "491", date(2026, 7, 15), Decimal("120000"), Decimal("0.20")
+    )
+    conn.execute(
+        "INSERT INTO srodek_stawka_roku (srodek_trwaly_id, rok, stawka) VALUES (?, 2027, '0.10')", (srodek_id,)
+    )
+    karta = srodki_trwale.karta_skladnika(conn, srodek_id)
+    assert karta.okres_amortyzacji_rat == 66
+    assert karta.odpis_miesieczny_tekst == "2000.00"
+    assert karta.miesiac_ostatniego_odpisu == "2032-01"
 
 
 def _wnip(conn: sqlite3.Connection, stawka: str, rodzaj: str | None, *, uzywany: bool = False) -> int:
@@ -847,3 +879,100 @@ def test_leasing_nieznana_kategoria_odmowa():
         srodki_trwale.koszt_leasingu_samochodu(
             Decimal("4000"), leasing, DZIEN, srodki_trwale.KATEGORIE_SAMOCHODU
         )
+
+
+# --- przyjęcie: stawka, metoda WNiP, grupa 1 KŚT; uzupełnienie rodzaju ---
+
+
+def _nowy_srodek(
+    conn: sqlite3.Connection, kst: str, stawka: str | None, wartosc: str = "12000", **nadpisania
+) -> int:
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Składnik",
+        kst,
+        date(2026, 7, 15),
+        Decimal(wartosc),
+        None if stawka is None else Decimal(stawka),
+        **nadpisania,
+    )
+
+
+def test_wnip_degresywna_jest_odmowa_bo_art_22k_dotyczy_maszyn(conn: sqlite3.Connection):
+    # Art. 22k ust. 1 i 7 obejmują maszyny, urządzenia i środki transportu, a WNiP ma tylko
+    # odpisy liniowe (art. 22m). Odmowa przychodzi przed zapisem, więc w ewidencji nie ma wiersza.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn,
+            "Licencja",
+            "491",
+            date(2026, 7, 15),
+            Decimal("9000"),
+            Decimal("0.50"),
+            rodzaj_skladnika="wnip",
+            rodzaj_wnip="licencja_program",
+            metoda="degresywna",
+        )
+    assert blad.value.kod == "kpir.metoda_niedozwolona"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_stawka_wprost_wyzsza_niz_wykaz_jest_odmowa(conn: sqlite3.Connection):
+    # KŚT 491 to 487 w Wykazie po 30 % (art. 22i ust. 1). Podwyższenie wymaga przypadku z ust. 2,
+    # którego przy przyjęciu program nie wybiera. Ręcznie: 200 000 zł × 100 % to cały koszt w 12 miesięcy.
+    with pytest.raises(KpirError) as blad:
+        _nowy_srodek(conn, "491", "1", wartosc="200000")
+    assert blad.value.kod == "kpir.stawka_wyzsza_niz_wykaz"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_degresywna_od_stawki_spoza_wykazu_jest_odmowa(conn: sqlite3.Connection):
+    # Art. 22k ust. 1: odpis degresywny idzie od stawki z Wykazu (487: 30 %), a 14 % do niej nie należy.
+    with pytest.raises(KpirError) as blad:
+        _nowy_srodek(conn, "491", "0.14", metoda="degresywna")
+    assert blad.value.kod == "kpir.degresywna_nie_z_wykazu"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_budynek_grupy_1_bez_potwierdzenia_niemieszkalnego_jest_odmowa(conn: sqlite3.Connection):
+    # Symbol 122 nie mówi, czy lokal jest mieszkalny, a art. 22c pkt 2 wyłącza mieszkalne z amortyzacji.
+    # Stawka 2,5 % podana wprost nie zmienia tego, że program nie wie, czy wolno amortyzować.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Lokal", "122", date(2026, 7, 15), Decimal("300000"), Decimal("0.025")
+        )
+    assert blad.value.kod == "kpir.budynek_bez_potwierdzenia"
+    assert conn.execute("SELECT count(*) FROM srodek_trwaly").fetchone()[0] == 0
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        "Lokal",
+        "122",
+        date(2026, 7, 15),
+        Decimal("300000"),
+        Decimal("0.025"),
+        potwierdzam_niemieszkalny=True,
+    )
+    wiersz = conn.execute("SELECT stawka_amortyzacji_roczna FROM srodek_trwaly WHERE id = ?", (srodek_id,))
+    assert Decimal(wiersz.fetchone()[0]) == Decimal("0.025")
+
+
+def test_uzupelnienie_nie_ustawia_wnip_bez_przyjecia_z_okresem(conn: sqlite3.Connection):
+    # Środek 487 przyjęty bez rodzaju (12 000 zł, 30 % z Wykazu) nie staje się WNiP przez uzupełnienie:
+    # tam nie ma okresu z art. 22m ani kontroli metody.
+    srodek_id = _nowy_srodek(conn, "487", None)
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, rodzaj_skladnika="wnip")
+    assert blad.value.kod == "kpir.wnip_tylko_przy_przyjeciu"
+    rodzaj = conn.execute("SELECT rodzaj_skladnika FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0]
+    assert rodzaj is None
+
+
+def test_rodzaj_ustawiony_przy_przyjeciu_sie_nie_zmienia(conn: sqlite3.Connection):
+    # WNiP przyjęty z okresem (licencja: stawka 20 %, czyli 60 miesięcy, minimum 24 z art. 22m ust. 1 pkt 1)
+    # nie wraca na środek trwały, bo zmiana rodzaju omijałaby ten okres.
+    srodek_id = _wnip(conn, "0.20", "licencja_program")
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, rodzaj_skladnika="srodek_trwaly")
+    assert blad.value.kod == "kpir.rodzaj_skladnika_ustalony"
+    rodzaj = conn.execute("SELECT rodzaj_skladnika FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0]
+    assert rodzaj == "wnip"

@@ -387,8 +387,9 @@ def test_wydanie_w_terminie_zdejmuje_milczenie_ze_strony(klient, konto, csrf_ses
     assert wiersze(ustawienia, "SELECT data_wydania FROM interpretacja_indywidualna") == [("2027-04-10",)]
     strona = klient.get(EKRAN).text
     assert "2027-04-16" not in strona
-    # Data wydania jest w kolumnie „Wydana”, nie tylko w zdaniu o terminie.
-    assert "Wydana" in strona and "2027-04-10" in strona
+    # Skutek w komórkach wiersza: data wydania w kolumnie „Wydana”, a milczenie „nie dotyczy”, nie „nie ustalono”.
+    assert '<td data-label="Wydana">2027-04-10</td>' in strona
+    assert '<td data-label="Milcząca od (art. 14o)">nie dotyczy</td>' in strona
 
 
 @pokrywa_mutacje("zapisz_zmiane_interpretacji")
@@ -502,10 +503,11 @@ def test_uniewaznienie_pelnomocnictwa_zostaje_na_liscie_z_oznaczeniem(klient, ko
         f"{EKRAN}/pelnomocnictwo",
         data={
             "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rodzaj": "ksef",
-            "pelnomocnik": "Anna Testowa", "zakres": "KSeF", "data_od": "2027-01-01", "data_do": "",
+            "pelnomocnik": "Anna Testowa", "zakres": "KSeF", "data_od": "2026-01-01", "data_do": "",
             "numer_crpo": "",
         },
     )
+    assert '<td data-label="Działa dziś">tak</td>' in klient.get(EKRAN).text
     odp = klient.post(
         f"{EKRAN}/pelnomocnictwo/uniewaznij",
         data={
@@ -521,6 +523,7 @@ def test_uniewaznienie_pelnomocnictwa_zostaje_na_liscie_z_oznaczeniem(klient, ko
     # Wpis zostaje na liście z oznaczeniem i nie działa już dziś.
     strona = klient.get(EKRAN).text
     assert "Anna Testowa" in strona and "unieważniono 2027-02-01: zły pełnomocnik" in strona
+    assert '<td data-label="Działa dziś">nie</td>' in strona
     odp = klient.post(
         f"{EKRAN}/pelnomocnictwo/uniewaznij",
         data={
@@ -581,3 +584,144 @@ def test_uniewaznienie_informacji_mdr_zostaje_w_bazie(klient, konto, csrf_sesji,
     ]
     assert liczba_dziennika(ustawienia, "mdr_uniewazniono") == 1
     assert "unieważniono 2027-03-01: zły NSP" in klient.get(EKRAN).text
+
+
+@pokrywa_mutacje("zapisz_pismo_organu")
+def test_poprawione_pismo_tym_samym_tokenem_sie_zapisuje(klient, konto, csrf_sesji, ustawienia):
+    # Termin „7 dni” to odmowa (liczba terminu musi być liczbą całkowitą), bez wiersza. Poprawka „7” wysłana
+    # z tym samym tokenem zapisuje pismo: odmowa domeny zwalnia token, a nie zamyka go wynikiem.
+    token = operacje.nowy_token()
+    odp = klient.post(
+        f"{EKRAN}/pismo",
+        data={"csrf": csrf_sesji, "token_operacji": token, **{**_PISMO, "termin_liczba": "7 dni"}},
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pismo_organu") == [(0,)]
+
+    odp = klient.post(f"{EKRAN}/pismo", data={"csrf": csrf_sesji, "token_operacji": token, **_PISMO})
+    assert odp.status_code == 200 and "Zapisano pismo od organu nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT termin_rodzaj, termin_liczba FROM pismo_organu") == [("dni", 7)]
+
+
+@pokrywa_mutacje("zapisz_zmiane_interpretacji")
+def test_zmiana_przed_dniem_milczenia_po_zamknieciu_odmawia_a_w_dniu_milczenia_zapisuje(
+    klient, konto, csrf_sesji, ustawienia
+):
+    # Wniosek 15.01.2027 przyjęty jako milczący od 16.04.2027 (art. 14o § 1). Zmiana 15.04.2027 jest przed tym
+    # dniem i odmawia (`zmiana < milczaca`). Zmiana 16.04.2027 jest dniem milczenia, więc przechodzi.
+    _wniosek_15_01_2027(klient, csrf_sesji)
+    klient.post(
+        f"{EKRAN}/interpretacja/zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "zamkniecie": "przyjeta_milczaca", "data_zamkniecia": "2027-04-16",
+        },
+    )
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/zmiana",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_zmiany": "2027-04-15", "rozliczenie": "kwartalne",
+        },
+    )
+    assert odp.status_code == 200 and "komunikat-blad" in odp.text
+    assert "przed dniem, od którego obowiązuje milczenie (2027-04-16" in odp.text
+    assert wiersze(ustawienia, "SELECT data_zmiany FROM interpretacja_indywidualna") == [(None,)]
+
+    odp = klient.post(
+        f"{EKRAN}/interpretacja/zmiana",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1",
+            "data_zmiany": "2027-04-16", "rozliczenie": "kwartalne",
+        },
+    )
+    assert odp.status_code == 200 and "Zapisano zmianę interpretacji nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT data_zmiany, rozliczenie FROM interpretacja_indywidualna") == [
+        ("2027-04-16", "kwartalne")
+    ]
+
+
+@pokrywa_mutacje("zapisz_pismo_organu")
+def test_pismo_z_terminem_pokazuje_doreczenie_i_termin_na_stronie(klient, konto, csrf_sesji, ustawienia):
+    # Pismo bezpośrednio 10.03.2027, termin 7 dni: doręczone 10.03.2027, termin 17.03.2027 (środa, bez przesunięcia).
+    _wezwanie_z_terminem(klient, csrf_sesji)
+    assert wiersze(ustawienia, "SELECT sposob, data_zdarzenia FROM pismo_organu") == [("bezposrednio", "2027-03-10")]
+    strona = klient.get(EKRAN).text
+    assert '<td data-label="Doręczenie">2027-03-10</td>' in strona
+    assert '<td data-label="Termin">2027-03-17</td>' in strona
+
+
+@pokrywa_mutacje("zapisz_pismo_organu")
+def test_awizo_bez_odebrania_doreczenie_po_14_dniach_i_termin_od_niego(klient, konto, csrf_sesji, ustawienia):
+    # Awizo 01.02.2027 bez odebrania: doręczenie zastępcze z upływem 14 dni, czyli 15.02.2027 (poniedziałek).
+    # Termin 7 dni od doręczenia: 22.02.2027 (poniedziałek).
+    odp = klient.post(
+        f"{EKRAN}/pismo",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(),
+            **{**_PISMO, "sposob": "awizo", "zdarzenie": "2027-02-01"},
+        },
+    )
+    assert odp.status_code == 200 and "Zapisano pismo od organu nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT sposob, data_zdarzenia FROM pismo_organu") == [("awizo", "2027-02-01")]
+    strona = klient.get(EKRAN).text
+    assert '<td data-label="Doręczenie">2027-02-15</td>' in strona
+    assert '<td data-label="Termin">2027-02-22</td>' in strona
+
+
+@pokrywa_mutacje("zapisz_pismo_organu")
+def test_odpowiedz_nadana_w_ostatnim_dniu_terminu_pokazuje_tak(klient, konto, csrf_sesji, ustawienia):
+    # Termin z wezwania: 17.03.2027. Nadanie w placówce tego dnia zachowuje termin (art. 12 § 6 pkt 2).
+    _wezwanie_z_terminem(klient, csrf_sesji)
+    klient.post(
+        f"{EKRAN}/pismo/odpowiedz",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "odpowiedz_na": "1",
+            "organ": "Urząd", "znak": "nasz", "sposob": "placowka", "nadanie": "2027-03-17", "dowod": "",
+        },
+    )
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pismo_organu WHERE kierunek = 'do_organu'") == [(1,)]
+    strona = klient.get(EKRAN).text
+    assert '<td data-label="Termin zachowany">tak</td>' in strona
+    assert '<td data-label="Termin zachowany">nie</td>' not in strona
+
+
+@pokrywa_mutacje("zapisz_pismo_organu")
+def test_odpowiedz_nadana_po_terminie_pokazuje_nie(klient, konto, csrf_sesji, ustawienia):
+    # Termin z wezwania: 17.03.2027. Nadanie 18.03.2027 jest po terminie i zapisuje się z odpowiedzią „nie”.
+    _wezwanie_z_terminem(klient, csrf_sesji)
+    klient.post(
+        f"{EKRAN}/pismo/odpowiedz",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "odpowiedz_na": "1",
+            "organ": "Urząd", "znak": "nasz", "sposob": "placowka", "nadanie": "2027-03-18", "dowod": "",
+        },
+    )
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pismo_organu WHERE kierunek = 'do_organu'") == [(1,)]
+    strona = klient.get(EKRAN).text
+    assert '<td data-label="Termin zachowany">nie</td>' in strona
+    assert '<td data-label="Termin zachowany">tak</td>' not in strona
+
+
+@pokrywa_mutacje("zapisz_mdr_schemat")
+def test_mdr_pokazuje_terminy_schematu_i_stosowania(klient, konto, csrf_sesji, ustawienia):
+    # MDR-1 (art. 86c § 1): zdarzenie 01.09.2026, 30 dni od dnia następnego: 01.10.2026 (czwartek).
+    # MDR-3 (art. 86j § 1 pkt 2): koniec roku kalendarzowego 31.12.2026, czwarty miesiąc po nim: 30.04.2027 (piątek).
+    klient.post(
+        f"{EKRAN}/mdr/schemat",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "rola": "promotor",
+            "zdarzenie": "2026-09-01", "podstawa": "",
+        },
+    )
+    klient.post(
+        f"{EKRAN}/mdr/stosowanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "koniec_okresu": "2026-12-31",
+            "nsp": "NSP-1", "korzysc": "",
+        },
+    )
+    assert wiersze(ustawienia, "SELECT rodzaj FROM mdr_informacja ORDER BY id") == [("schemat",), ("stosowanie",)]
+    strona = klient.get(EKRAN).text
+    assert '<td data-label="Termin">2026-10-01</td>' in strona
+    assert '<td data-label="Termin">2027-04-30</td>' in strona

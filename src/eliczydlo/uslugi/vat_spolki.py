@@ -18,6 +18,7 @@ from datetime import date
 from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -105,7 +106,7 @@ def dane(cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date) -> DaneK
     status = uslugi_zwolnienie_vat.status_vat_na_dzien(cfg, conn, dzisiaj)
     if any(okres.obowiazuje(dzisiaj) for okres in okresy):
         zrodlo = f"Status VAT na dziś: {status}. Źródło: kartoteka statusu VAT spółki."
-    elif status == cfg.status_vat:
+    elif status == podatki_profil.status_vat_z_configu(cfg):
         zrodlo = (
             f"Status VAT na dziś: {status}. Kartoteki statusu VAT spółki na dziś nie ma, "
             "więc obowiązuje status z config.toml ([dzialalnosc] status_vat)."

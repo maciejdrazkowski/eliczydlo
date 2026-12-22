@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -179,6 +180,63 @@ def test_uszkodzony_szyfrogram_dpapi_jest_bledem_a_nie_cichym_zejsciem_na_jawne(
         sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
 
 
+_PREFIKS_ATRAPY = b"ATRAPA-DPAPI:"
+
+
+def _atrapa_dpapi(monkeypatch) -> None:
+    """Atrapa `core.dpapi` na każdym systemie. Szyfr to base64 z prefiksem, a odszyfrowanie bez prefiksu
+    podnosi `SekretyError` jak prawdziwe DPAPI przy uszkodzonym szyfrogramie. Dzięki temu droga DPAPI
+    biegnie w CI na Linuksie, a prawdziwy szyfr zostaje na laptopie (`pytest.mark.windows`)."""
+
+    def zaszyfruj(jawne: bytes) -> str:
+        return base64.b64encode(_PREFIKS_ATRAPY + jawne).decode("ascii")
+
+    def odszyfruj(szyfrogram_b64: str) -> bytes:
+        try:
+            surowe = base64.b64decode(szyfrogram_b64, validate=True)
+        except ValueError as blad:
+            raise SekretyError("atrapa: szyfrogram nie jest base64", kod="test.atrapa_dpapi") from blad
+        if not surowe.startswith(_PREFIKS_ATRAPY):
+            raise SekretyError("atrapa: szyfrogram nie pochodzi z zaszyfruj", kod="test.atrapa_dpapi")
+        return surowe[len(_PREFIKS_ATRAPY) :]
+
+    monkeypatch.setattr(sekrety.dpapi, "zaszyfruj", zaszyfruj)
+    monkeypatch.setattr(sekrety.dpapi, "odszyfruj", odszyfruj)
+
+
+def test_haslo_dpapi_okrezne_na_atrapie(cfg, monkeypatch):
+    """Zapis i odczyt hasla DPAPI na atrapie. Wpis DPAPI wygrywa z jawnym, który ma świadomie złe hasło:
+    gdyby program wybrał jawny, `.p12` by się nie otworzyło i test by padl."""
+    _atrapa_dpapi(monkeypatch)
+    (cfg.sekrety_katalog / "ksef-prod.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    wpis = sekrety.zaszyfruj_haslo_p12(cfg, "prod", "tajne-haslo")
+    assert wpis.startswith("haslo_p12_prod_dpapi = ")
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        f'[ksef]\n{wpis}\nhaslo_p12_prod = "zle-haslo-nie-powinno-zadzialac"\n',
+        encoding="utf-8",
+    )
+
+    wynik = sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
+
+    assert wynik is not None
+    assert "BEGIN CERTIFICATE" in wynik.cert_pem
+    assert wynik.ostrzezenie_bezpieczenstwa is None
+
+
+def test_uszkodzony_szyfrogram_dpapi_na_atrapie_jest_bledem(cfg, monkeypatch):
+    """Uszkodzony szyfrogram DPAPI przerywa odczyt nawet przy poprawnym haśle jawnym obok. Test z `windows`
+    nie biegnie na Linuksie, więc ta ścieżka jest sprawdzona przez atrapę, a nie przez brak DPAPI."""
+    _atrapa_dpapi(monkeypatch)
+    (cfg.sekrety_katalog / "ksef-prod.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    (cfg.sekrety_katalog / "secrets.toml").write_text(
+        '[ksef]\nhaslo_p12_prod_dpapi = "AAAAAAAAAAAAAAAA"\nhaslo_p12_prod = "tajne-haslo"\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(SekretyError, match="nie daje się odszyfrować"):
+        sekrety.wczytaj_certyfikat_ksef(cfg, "prod")
+
+
 def test_jawne_haslo_nadal_dziala_ale_ostrzega(cfg, capsys):
     """Pliku sekretów właściciela nie wolno unieruchomić zmianą w
     programie — stary wpis działa, ale głośno.
@@ -220,6 +278,18 @@ def _cert_der(klucz, serial: int) -> bytes:
 
 def test_offline_brak_pliku_zwraca_none(cfg):
     assert sekrety.wczytaj_certyfikat_offline_ksef(cfg, "test") is None
+
+
+def test_wazne_do_offline_czyta_date_z_certyfikatu_bez_hasla(cfg):
+    """Certyfikat z `_cert_der` wygasa za jeden dzień od teraz. Data wraca bez klucza, a brak pliku to `None`."""
+    klucz = ec.generate_private_key(ec.SECP256R1())
+    sekrety.zapisz_p12_ksef(cfg, "ksef-offline-test.p12", cert_der=_cert_der(klucz, 5), klucz=klucz)
+
+    wazne_do = sekrety.wazne_do_offline_ksef(cfg, "test")
+
+    assert wazne_do is not None
+    assert wazne_do.date() == (datetime.now(timezone.utc) + timedelta(days=1)).date()
+    assert sekrety.wazne_do_offline_ksef(cfg, "prod") is None
 
 
 @pytest.mark.parametrize(

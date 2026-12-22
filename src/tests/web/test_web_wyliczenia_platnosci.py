@@ -16,7 +16,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from eliczydlo.web.formaty import WALUTA, kwota_do_przelewu, kwota_lub_tekst
 from eliczydlo.web.trasy.platnosci_miesiaca import ETYKIETY_STATUSU
-from tests.conftest import kontekst_testowy, potwierdz_stawke_cit_testowo, zasiej_zbieg_tytulow
+from tests.conftest import kontekst_testowy, oznacz_profil_vat, potwierdz_stawke_cit_testowo, zasiej_zbieg_tytulow
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 from tests.web.pomocnicze_miesiaca import OKRES, kontekst, tekst_strony, uruchom_cli, zasiej_przychod
 
@@ -100,6 +100,8 @@ def test_wyliczenia_spolki_z_okresem_i_kartoteka_cit_nie_odmawiaja_kpir(
 
 
 def test_wyliczenia_jdg_pokazuja_zrodla_z_ksiegi(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Krok 4 bez profilu VAT stoi (program nie zgaduje metody JPK), a zrodla sa tylko przy policzonych wyliczeniach.
+    oznacz_profil_vat(baza_ksiegowa)
     zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
     tekst = tekst_strony(klient.get(f"/wyliczenia?okres={OKRES}"))
     assert "Usługa testowa" in tekst
@@ -116,8 +118,8 @@ def test_platnosci_zgodne_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksieg
     tekst = tekst_strony(odp)
     assert dane.pozycje
     for p in dane.pozycje:
-        # Kolumna „Kwota do zapłaty” idzie do przelewu: kwota bez separatora tysięcy.
-        plain = p.kwota_tekst if p.kwota is None else f"{kwota_do_przelewu(p.kwota)} {WALUTA}"
+        # Kolumna „Kwota do zapłaty” niesie resztę po wpłatach (jak kod QR), bez separatora tysięcy.
+        plain = p.kwota_tekst if p.pozostalo is None else f"{kwota_do_przelewu(p.pozostalo)} {WALUTA}"
         assert p.nazwa in tekst and plain in tekst
         assert ETYKIETY_STATUSU[p.status] in tekst
         if p.rachunek:

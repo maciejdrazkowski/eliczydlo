@@ -69,9 +69,11 @@ def _wstaw_fakture(
     data_wystawienia: str,
     data_przyjecia_ksef: str,
     rodzaj_faktury: str | None = None,
+    data_nadania: str | None = None,
 ) -> int:
     """Faktura zakupu z KSeF. VAT nie wchodzi do kosztu (prawo do odliczenia
-    pełne w domyślnym wywołaniu), więc koszt równa się `netto`."""
+    pełne w domyślnym wywołaniu), więc koszt równa się `netto`. Dzień nadania numeru KSeF
+    domyślnie równa się dacie wystawienia; od niego zależy miesiąc korekty."""
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -86,7 +88,7 @@ def _wstaw_fakture(
             f"FV/{nr_ksef}",
             data_wystawienia,
             data_przyjecia_ksef,
-            data_wystawienia,
+            data_nadania or data_wystawienia,
             data_wystawienia,
             netto,
             netto,
@@ -220,6 +222,7 @@ def test_korekta_w_zlym_miesiacu_odmowa_bez_wpisu(conn_uslugi: sqlite3.Connectio
     korekta = _wstaw_fakture(
         conn_uslugi, nr_ksef="KOR-ZLY", netto="-300.00", rodzaj_faktury="KOR",
         data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
     )
 
     with pytest.raises(KpirError) as blad:
@@ -248,6 +251,7 @@ def test_korekta_w_miesiacu_otrzymania_przez_usluge_pokazuje_przychod(
     korekta = _wstaw_fakture(
         conn_uslugi, nr_ksef="KOR-OK", netto="-300.00", rodzaj_faktury="KOR",
         data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
     )
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
@@ -287,12 +291,13 @@ def test_cli_korekta_w_zlym_miesiacu_konczy_sie_bledem_bez_wpisu(tmp_path, capsy
     korekta = _wstaw_fakture(
         conn, nr_ksef="KOR-CLI", netto="-300.00", rodzaj_faktury="KOR",
         data_wystawienia="2026-12-28", data_przyjecia_ksef="2027-03-10T08:00:00+00:00",
+        data_nadania="2027-03-10T08:00:00+00:00",
     )
     conn.close()
 
     kod = main(
         ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup",
-         "--faktura-id", str(korekta), "--miesiac", "2026-12"]
+         "--faktura-id", str(korekta), "--miesiac", "2026-12", "--kolumna", "15", "--odliczenie", "pelne"]
     )
 
     assert kod == 1
@@ -303,3 +308,35 @@ def test_cli_korekta_w_zlym_miesiacu_konczy_sie_bledem_bez_wpisu(tmp_path, capsy
     liczba = conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0]
     conn.close()
     assert liczba == 0
+
+
+def test_korekta_miesiac_liczy_sie_od_nadania_numeru_ksef_nie_od_przyjecia(
+    conn_uslugi: sqlite3.Connection, cfg, kontekst
+):
+    # Przyjęcie w KSeF 30.11.2026 (rano UTC), numer nadany 1.12.2026 (w nocy UTC, 1.12 w Polsce).
+    # Rejestr VAT bierze dzień nadania numeru (art. 106na ust. 3), więc korekta wchodzi w 12.2026,
+    # a 11.2026 jest odmową. Przed poprawką było odwrotnie: miesiąc liczył się z przyjęcia.
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2026, data_spisu=date(2026, 7, 14), wartosc=ZERO, kontekst=kontekst
+    )
+    korekta = _wstaw_fakture(
+        conn_uslugi, nr_ksef="KOR-GRA", netto="-300.00", rodzaj_faktury="KOR",
+        data_wystawienia="2026-11-20", data_przyjecia_ksef="2026-11-30T10:00:00+00:00",
+        data_nadania="2026-11-30T23:30:00+00:00",
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+            cfg, conn_uslugi, korekta, miesiac="2026-11", kolumna_kosztu="15", kontekst=kontekst
+        )
+    assert blad.value.kod == "kpir.korekta_poza_miesiacem_otrzymania"
+    assert "2026-12" in str(blad.value)
+
+    wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
+        cfg, conn_uslugi, korekta, miesiac="2026-12", kolumna_kosztu="15", odliczenie="pelne", kontekst=kontekst
+    )
+    assert wynik.wpis_id is not None
+    miesiac = conn_uslugi.execute(
+        "SELECT miesiac FROM kpir_wpis WHERE id = ?", (wynik.wpis_id,)
+    ).fetchone()[0]
+    assert miesiac == "2026-12"

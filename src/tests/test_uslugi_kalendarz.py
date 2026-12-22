@@ -34,7 +34,7 @@ import sqlite3
 import subprocess
 import sys
 import textwrap
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -210,27 +210,28 @@ def test_petla_konczy_prace_gdy_termin_jest_najblizszy_w_dniu_swojej_daty(
     assert wynik.stdout.strip() == "10"
 
 
-@pytest.mark.parametrize(
-    "dzien_pomiaru",
-    [date(2026, 9, 1), date(2026, 10, 21), date(2026, 12, 15)],
-    ids=["pierwszy-dzien-miesiaca", "dzien-21", "srodek-miesiaca"],
-)
 def test_kazdy_termin_skrzynki_z_okresu_jest_w_wyniku(
-    cfg: Konfiguracja, conn: sqlite3.Connection, dzien_pomiaru: date
+    cfg: Konfiguracja, conn: sqlite3.Connection
 ) -> None:
-    """Ten sam wynik co Skrzynka: dla dnia X każdy termin z
-    `terminy_podmiotu(cfg, conn, X)` o `data <= do` jest w
-    `terminy_w_okresie(X, do)`, także ten, który wypada dokładnie w X
-    albo na ostatni dzień okresu."""
-    oczekiwane = [
-        t
-        for t in uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzien_pomiaru)
-        if t.data <= _DO
-    ]
-    assert oczekiwane
-    wynik = uslugi_kalendarz.terminy_w_okresie(cfg, conn, dzien_pomiaru, _DO)
-    assert all(t in wynik for t in oczekiwane), [t for t in oczekiwane if t not in wynik]
-    assert all(dzien_pomiaru <= t.data <= _DO for t in wynik)
+    """Ten sam wynik co Skrzynka w każdym dniu okresu: kalendarz liczy
+    okres raz, od `_OD`, a dla każdego dnia X z okresu każdy termin
+    `terminy_podmiotu(cfg, conn, X)` o `data <= _DO` ma być w wyniku.
+
+    Poprzednia wersja brała jeden dzień startu X i liczyła okres od X.
+    Pierwsze wywołanie pętli to dokładnie `terminy_podmiotu(X)`, więc po
+    usunięciu pętli próbkującej test nadal przechodził. Termin widoczny
+    dopiero w grudniu (31.12.2026, koniec wyjątku faktur poza KSeF,
+    `_terminy_zmian_ksef`) musi wejść do wyniku liczonego od 1.09, a to
+    wymaga próbki z grudnia."""
+    wynik = uslugi_kalendarz.terminy_w_okresie(cfg, conn, _OD, _DO)
+    assert wynik
+    assert all(_OD <= t.data <= _DO for t in wynik)
+    dzien = _OD
+    while dzien <= _DO:
+        for termin in uslugi_skrzynka.terminy_podmiotu(cfg, conn, dzien):
+            if termin.data <= _DO:
+                assert termin in wynik, (dzien.isoformat(), termin)
+        dzien += timedelta(days=1)
 
 
 def test_zapisz_kalendarz_zapisuje_plik_i_liczy_skrot_z_jego_bajtow(
@@ -282,8 +283,10 @@ def test_zapisz_kalendarz_odmawia_bez_pliku(
 def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) -> None:
     """Spółka założona procedurą startu (jak w
     `test_uslugi_skrzynka_spolka.py`): bez okresu obrotowego i bez
-    kartoteki CIT. Config startu mówi „niezarejestrowany", więc VAT nie
-    dotyczy i reguły JPK nie ma; DRA i PIT-36L spółka nie ma z natury.
+    kartoteki CIT. Szablon startu zostawia status VAT pusty (do uzupełnienia,
+    `uslugi.inicjacja`), więc test ustawia w configu „niezarejestrowany”: dopiero
+    wtedy VAT nie dotyczy i reguły JPK nie ma. Pusty status to nieznany
+    obowiązek, a program go nie zgaduje (reguła JPK zostaje). DRA i PIT-36L spółka nie ma z natury.
     Reguła KSeF z 31.12 (`_terminy_zmian_ksef`) jest uwiązana na grudzień,
     więc pętla musi próbkować każdy miesiąc okresu, żeby ją zobaczyć.
 
@@ -299,7 +302,12 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
         data_rozpoczecia=date(2026, 1, 1),
         forma_prawna="sp_zoo",
     )
-    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    plik = wynik.plik_config
+    plik.write_text(
+        plik.read_text(encoding="utf-8").replace('status_vat = ""', 'status_vat = "niezarejestrowany"', 1),
+        encoding="utf-8",
+    )
+    cfg = core_config.wczytaj(sciezka_config=plik)
     assert cfg.rodzaj_ksiegi == "ksiegi_handlowe"
     conn = db.polacz(wynik.sciezka_bazy)
     try:

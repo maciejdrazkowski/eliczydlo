@@ -250,7 +250,7 @@ def migruj_z_zrzutem(
 
     Zwraca (połączenie, zastosowane migracje, ścieżka zrzutu albo None);
     wywołujący zamyka połączenie."""
-    from eliczydlo.core import backup
+    from eliczydlo.uslugi import backup as uslugi_backup
 
     adres = przeniesiono_na(cfg)
     if adres is not None:
@@ -261,13 +261,13 @@ def migruj_z_zrzutem(
     sciezka = cfg.sciezka("baza_danych")
     zrzut: Path | None = None
     if sciezka.is_file():
-        tylko_odczyt = sqlite3.connect(f"{sciezka.as_uri()}?mode=ro", uri=True)
+        tylko_odczyt = sqlite3.connect(f"{sciezka.resolve().as_uri()}?mode=ro", uri=True)
         try:
             oczekujace = db.oczekujace_migracje(tylko_odczyt)
         finally:
             tylko_odczyt.close()
         if oczekujace:
-            zrzut = backup.zrob_snapshot(cfg)
+            zrzut = uslugi_backup.zrzut_przed_migracja(cfg)
     else:
         oczekujace = [p.stem for p in db.dostepne_migracje()]
     conn = otworz_baze(cfg, zrodlo=zrodlo, tryb_migracji="migruj")

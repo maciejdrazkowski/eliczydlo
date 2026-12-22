@@ -8,11 +8,10 @@ człowiek, a odmowę (warunek niespełniony, termin, nadpłata, brak imienia) wy
 
 from __future__ import annotations
 
-import hashlib
-import re
 from datetime import date
+from pathlib import Path
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -20,13 +19,11 @@ from eliczydlo.core.kwoty import kwota_groszy, parsuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import estonski as podatki_estonski
 from eliczydlo.web import formaty, operacje
-from eliczydlo.web.akcje import Wynik, uruchom
+from eliczydlo.web.akcje import Wynik, plik_po_operacji, uruchom
 from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
-from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 
 router = APIRouter()
 EKRAN = Ekran(klucz="estonski", sciezka="/estonski")
-_SKROT_SHA256 = re.compile(r"[0-9a-f]{64}")
 _TYTUL = "Estoński CIT"
 _TOKENY = ("oswiadczenia", "zawiadomienie", "status", "podstawa", "podstawa_usun", "zaplata", "wplata_cofnij", "cit8e")
 
@@ -135,6 +132,7 @@ def zawiadomienie(
     od: str = Form(""),
     data_zlozenia: str = Form(""),
     stawka: str = Form(""),
+    zaliczki: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         okres_od = _data(od, "od")
@@ -142,6 +140,7 @@ def zawiadomienie(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, ZAW-RD"),
             okres_od=okres_od, data_zlozenia=_data(data_zlozenia, "data złożenia"),
             status_stawki=stawka.strip(), dzisiaj=kon.teraz.date(),
+            czestotliwosc_zaliczek=zaliczki.strip() or None,
         )
         return Wynik((f"Zawiadomienie ZAW-RD zapisane: ryczałt od {zaw.okres_od.isoformat()}.",))
 
@@ -248,38 +247,6 @@ def zaplata(
     )
 
 
-@router.post("/estonski/cit8e/pobierz")
-def cit8e_pobierz(
-    request: Request,
-    token_operacji: str = Form(""),
-    rok: str = Form(""),
-    imie: str = Form(""),
-    nazwisko: str = Form(""),
-    data_wypelnienia: str = Form(""),
-    sha256: str = Form(""),
-) -> Response:
-    """Oddaje plik CIT-8E zapisany tą samą funkcją co `/estonski/cit8e`. Plik powstaje od nowa; gdy
-    dane zmieniły się od wydruku (inny SHA-256), plik nie jest oddawany."""
-    if not _SKROT_SHA256.fullmatch(sha256):
-        raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")
-    operacje.sprawdz_token(token_operacji)
-    with otworz(request, EKRAN) as kon:
-        try:
-            wynik = polecenia.cit8e_estonski(
-                kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: estoński, CIT-8E za {rok} (pobranie)"),
-                rok=_liczba(rok, "rok"), imie=imie, nazwisko=nazwisko,
-                data_wypelnienia=_data(data_wypelnienia, "data wypełnienia"),
-            )
-        except NieprawidloweDaneError as blad:
-            raise HTTPException(status_code=409, detail=str(blad)) from blad
-        if hashlib.sha256(wynik.xml_bytes).hexdigest() != sha256:
-            raise HTTPException(
-                status_code=409,
-                detail="Dane zmieniły się od wydruku (inny SHA-256). Plik zapisano na nowo; sprawdź go i pobierz ponownie.",
-            )
-        return odpowiedz_plikiem(wynik.sciezka, korzenie=dozwolone_korzenie(kon.cfg))
-
-
 @router.post("/estonski/wplata/cofnij")
 def wplata_cofnij(
     request: Request,
@@ -294,7 +261,7 @@ def wplata_cofnij(
         )
         return Wynik((
             (
-                f"Wpłata cofnięta: pozycja nr {pozycja.id}, zapłacono "
+                f"Cofnięto wpłatę: pozycja nr {pozycja.id}, zapłacono "
                 f"{formaty.kwota(kwota_groszy(pozycja.zaplacono_grosze))} z {formaty.kwota(kwota_groszy(pozycja.ryczalt_grosze))}."
             ),
         ))
@@ -313,19 +280,18 @@ def cit8e(
     imie: str = Form(""),
     nazwisko: str = Form(""),
     data_wypelnienia: str = Form(""),
+    nadpisz: str = Form(""),
 ) -> Response:
-    def wykonaj(kon: KontekstEkranu) -> Wynik:
-        wynik = polecenia.cit8e_estonski(
+    """Plik CIT-8E oddaje się jako załącznik, jak PIT-8AR. Drugie pobranie za ten sam rok wymaga zaznaczonego
+    `nadpisz`: bez niego usługa odmawia, a strona pokazuje tę odmowę zamiast cicho zastąpić plik."""
+
+    def wykonaj(kon: KontekstEkranu) -> Path:
+        return polecenia.cit8e_estonski(
             kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: estoński, CIT-8E za {rok}"),
             rok=_liczba(rok, "rok"), imie=imie, nazwisko=nazwisko,
-            data_wypelnienia=_data(data_wypelnienia, "data wypełnienia"),
-        )
-        return Wynik((
-            f"CIT-8E za {wynik.rok} zapisany i zwalidowany schematem: {wynik.sciezka.name}.",
-            f"SHA-256: {hashlib.sha256(wynik.xml_bytes).hexdigest()}",
-        ))
+            data_wypelnienia=_data(data_wypelnienia, "data wypełnienia"), nadpisz=bool(nadpisz.strip()),
+        ).sciezka
 
-    return uruchom(
-        request, EKRAN, operacja="estonski_cit8e", tytul=_TYTUL, token=token_operacji,
-        wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+    return plik_po_operacji(
+        request, EKRAN, tytul="CIT-8E (XML)", token=token_operacji, wykonaj=wykonaj, wroc=EKRAN.sciezka,
     )

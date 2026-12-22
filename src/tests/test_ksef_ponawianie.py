@@ -427,6 +427,82 @@ def test_post_faktury_z_429_nie_jest_ponawiany_i_konczy_sie_wyjatkiem_wysylki(
 
 # --- rozstrzyganie -----------------------------------------------------------
 
+def test_wyslij_fakture_ponawia_429_na_kazdym_bezpiecznym_kroku(sesja, zegar_i_sen, conn):
+    """R104#2: 429 na otwarciu sesji, zamknięciu, statusie, liście faktur sesji i UPO jest czekane i ponawiane.
+    POST faktury idzie dokładnie raz i bez 429. Czekania w kolejności kroków: 3, 4, 5, 6, 7 s (razem 25 s,
+    poniżej limitu 120 s). Wpisy w dzienniku dostają kolejno ścieżki kroków z `ponawianie`."""
+    do_zablokowania = {
+        f"{_BASE}/sessions/online": "3",
+        f"{_BASE}/sessions/online/REF/close": "4",
+        f"{_BASE}/sessions/REF": "5",
+        f"{_BASE}/sessions/REF/invoices": "6",
+        f"{_BASE}/sessions/REF/upo/UPO-1": "7",
+    }
+    posty_faktury = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal posty_faktury
+        adres = str(request.url)
+        if adres.endswith("/security/public-key-certificates"):
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "usage": ["SymmetricKeyEncryption"],
+                        "validFrom": "2026-01-01T00:00:00Z",
+                        "certificate": _cert_mf_b64der(),
+                    }
+                ],
+            )
+        if adres in do_zablokowania:
+            return _429(do_zablokowania.pop(adres))
+        if request.method == "POST" and adres == f"{_BASE}/sessions/online":
+            return httpx.Response(200, json={"referenceNumber": "REF"})
+        if request.method == "POST" and adres == f"{_BASE}/sessions/online/REF/invoices":
+            posty_faktury += 1
+            return httpx.Response(200, json={"referenceNumber": "FAK-1"})
+        if request.method == "POST" and adres == f"{_BASE}/sessions/online/REF/close":
+            return httpx.Response(202)
+        if adres == f"{_BASE}/sessions/REF":
+            return httpx.Response(
+                200,
+                json={
+                    "status": {"code": 200, "description": "ok"},
+                    "upo": {"pages": [{"referenceNumber": "UPO-1"}]},
+                },
+            )
+        if adres == f"{_BASE}/sessions/REF/invoices":
+            return httpx.Response(
+                200,
+                json={
+                    "invoices": [
+                        {"ksefNumber": "1122003017-20260825-ABCDEF000000-11", "status": {"code": 200}}
+                    ]
+                },
+            )
+        if adres == f"{_BASE}/sessions/REF/upo/UPO-1":
+            return httpx.Response(200, content=b"<UPO/>")
+        raise AssertionError(f"Nieoczekiwane zapytanie: {request.method} {adres}")
+
+    with _klient(handler) as http:
+        wynik = ksef_wyslij.wyslij_fakture(_BASE, sesja, b"<Faktura/>", client=http, conn=conn)
+
+    assert posty_faktury == 1
+    assert do_zablokowania == {}
+    assert wynik.przyjeta is True
+    assert wynik.nr_ksef == "1122003017-20260825-ABCDEF000000-11"
+    assert wynik.upo_ref == "UPO-1"
+    assert wynik.upo_xml == b"<UPO/>"
+    assert zegar_i_sen == [3.0, 4.0, 5.0, 6.0, 7.0]
+    assert [w["sciezka"] for w in _wpisy_ponowien(conn)] == [
+        "/sessions/online",
+        "/sessions/online/{referenceNumber}/close",
+        "/sessions/{referenceNumber}",
+        "/sessions/{referenceNumber}/invoices",
+        "/sessions/{referenceNumber}/upo/{upoReferenceNumber}",
+    ]
+
+
 def test_zapytanie_o_nasze_faktury_czeka_na_429_przed_odpowiedzia(sesja, zegar_i_sen, conn):
     atrapa = _Atrapa(
         [_429("2"), httpx.Response(200, json={"invoices": [{"ksefNumber": "K-1"}], "hasMore": False})]

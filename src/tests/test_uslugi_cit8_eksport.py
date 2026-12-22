@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import json
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -173,6 +174,22 @@ def test_eksport_zapisuje_xml_z_liczbami_ksiag_i_zgodny_z_zestawieniem(spolka_20
     assert wpisy == 1
 
 
+def test_korzystanie_ze_zwolnienia_z_zaliczek_zapisuje_p_26_1(spolka_2026):
+    # Odpowiedź „korzysta” (art. 25 ust. 11–16) zapisuje P_26 = 1 w XML. Podatek ręcznie jak wyżej: 40 000 zł × 9 % = 3 600 zł.
+    conn, katalog = spolka_2026
+    uslugi_cit8.odpowiedz(
+        _cfg(katalog),
+        conn,
+        kontekst=kontekst_testowy("odpowiedź CIT-8"),
+        rok=2026,
+        pole="P_26_korzysta",
+        wartosc="1",
+    )
+    wynik = uslugi_cit8.eksport(_cfg(katalog), conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    assert _pozycja(wynik.sciezka.read_bytes(), "P_26") == "1"
+    assert wynik.podatek == Decimal("3600.00")
+
+
 def test_brak_odpowiedzi_odmawia_bez_pliku(spolka_2026):
     conn, katalog = spolka_2026
     conn.execute("DELETE FROM cit8_odpowiedz WHERE rok = 2026 AND pole = 'P_315'")
@@ -269,6 +286,88 @@ def test_eksport_po_koncu_roku_zapisuje_strate_w_tabeli_strat(spolka_2026, monke
     # `fetchall()` zwraca `sqlite3.Row`, które nie są równe krotkom: wiersze zamieniamy na krotki.
     wiersze = conn.execute("SELECT rok_powstania, kwota_grosze, zrodlo FROM cit_strata").fetchall()
     assert [tuple(w) for w in wiersze] == [(2026, 6000000, "zamkniety_rok")]
+
+
+def test_drugi_eksport_bez_nadpisz_odmawia_i_nie_rusza_pliku(spolka_2026):
+    # Podatek 3 600 zł jak w `test_eksport_zapisuje_xml...`. Plik za 2026 r. już jest, więc drugi eksport
+    # bez zgody ma odmówić i zostawić bajty z pierwszego zapisu.
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    pierwszy = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    bajty_przed = pierwszy.sciezka.read_bytes()
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+
+    assert blad.value.kod == "podatki.cit8_plik_istnieje"
+    assert pierwszy.sciezka.read_bytes() == bajty_przed
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'").fetchone()[0] == 1
+
+
+def test_eksport_z_nadpisz_zastepuje_plik_i_zaznacza_to_w_dzienniku(spolka_2026):
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+
+    drugi = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026, nadpisz=True)
+
+    assert hashlib.sha256(drugi.sciezka.read_bytes()).hexdigest() == drugi.sha256
+    wpisy = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport' ORDER BY id"
+    ).fetchall()
+    assert [json.loads(w[0])["nadpisano"] for w in wpisy] == [False, True]
+
+
+def test_pobranie_z_cudzym_skrotem_nie_zastepuje_pliku(spolka_2026):
+    # Dochód spada o 1 000 zł (100 000 − 60 000 − 1 000 = 39 000 zł), podatek 9% = 3 510 zł: treść XML się
+    # zmienia, więc skrót z wydruku sprzed zmiany nie pasuje. Plik na dysku ma zostać bez zmian.
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    pierwszy = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    bajty_przed = pierwszy.sciezka.read_bytes()
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("koszt dodatkowy"),
+        data_operacji=date(2026, 5, 5),
+        data_zaksiegowania=date(2026, 5, 5),
+        opis="Koszt usługi obcej netto 1 000 zł",
+        pozycje=[
+            PozycjaDekretu(konto_numer="402", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="210", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.eksport(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("eksport CIT-8"),
+            rok=2026,
+            nadpisz=True,
+            oczekiwany_sha256=pierwszy.sha256,
+        )
+
+    assert blad.value.kod == "podatki.cit8_dane_zmienione"
+    assert pierwszy.sciezka.read_bytes() == bajty_przed
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'cit8_eksport'").fetchone()[0] == 1
+
+
+def test_pobranie_z_pasujacym_skrotem_odtwarza_ten_sam_plik(spolka_2026):
+    conn, katalog = spolka_2026
+    cfg = _cfg(katalog)
+    pierwszy = uslugi_cit8.eksport(cfg, conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+
+    odtworzony = uslugi_cit8.eksport(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("pobranie CIT-8"),
+        rok=2026,
+        nadpisz=True,
+        oczekiwany_sha256=pierwszy.sha256,
+    )
+
+    assert odtworzony.sha256 == pierwszy.sha256
+    assert hashlib.sha256(odtworzony.sciezka.read_bytes()).hexdigest() == pierwszy.sha256
 
 
 def test_odliczenie_straty_wieksze_od_dochodu_odmawia_bez_pliku(spolka_2026):

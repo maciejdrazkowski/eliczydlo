@@ -10,6 +10,7 @@ Dwa rodzaje testów:
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import socket
 import ssl
@@ -114,6 +115,9 @@ class _Atrapa:
     def quit(self) -> tuple[int, bytes]:
         return (221, b"bye")
 
+    def close(self) -> None:
+        return None
+
 
 def _zamien_smtp(
     monkeypatch: pytest.MonkeyPatch,
@@ -200,12 +204,24 @@ def _linia(gniazdo: socket.socket) -> str:
     return bufor.decode("ascii", "replace").strip()
 
 
+def _naglowki(gniazdo: socket.socket) -> str:
+    bufor = b""
+    while not bufor.endswith(b"\r\n\r\n"):
+        porcja = gniazdo.recv(1)
+        if not porcja or len(bufor) > 8192:
+            break
+        bufor += porcja
+    return bufor.decode("ascii", "replace")
+
+
 class AtrapaSerwera:
     """Serwer SMTP-atrapa na 127.0.0.1. Nie przyjmuje poczty: liczy tylko, czy klient
     dokończył uzgadnianie TLS i jakie polecenia wysłał przed nim."""
 
-    def __init__(self, tryb: str, cert: Path, klucz: Path) -> None:
+    def __init__(self, tryb: str, cert: Path, klucz: Path, *, przez_proxy: bool = False) -> None:
         self._tryb = tryb
+        self._przez_proxy = przez_proxy
+        self.naglowki = ""
         self._kontekst = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         self._kontekst.load_cert_chain(cert, klucz)
         self._gniazdo = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -232,6 +248,9 @@ class AtrapaSerwera:
         with polaczenie:
             polaczenie.settimeout(5)
             try:
+                if self._przez_proxy:
+                    self.naglowki = _naglowki(polaczenie)
+                    polaczenie.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
                 if self._tryb == "ssl":
                     self._tls(polaczenie)
                 else:
@@ -284,6 +303,49 @@ def test_bledny_certyfikat_odmawia_przed_loginem(
     assert isinstance(blad.value.__cause__, ssl.SSLError)
     assert not atrapa.uzgodniono_tls
     assert not any(polecenie.upper().startswith(("AUTH", "MAIL")) for polecenie in atrapa.polecenia)
+
+
+@pytest.mark.parametrize("bezpieczenstwo", ["ssl", "starttls"])
+def test_wysylka_przez_proxy_tunelem_connect_odmawia_zlego_certyfikatu(
+    bezpieczenstwo: str, conn: sqlite3.Connection, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Przy `HTTPS_PROXY` `_polacz` wybiera klasę z tunelem CONNECT (`_SMTPPrzezProxy` albo
+    `_SMTPSSLPrzezProxy`), więc pierwsze, co idzie do proxy, to CONNECT z Proxy-Authorization.
+    Hasło w URL jest zakodowane procentowo (`ta%3Ajne%40has%2Flo` to `ta:jne@has/lo`) i musi
+    trafić do nagłówka odkodowane. Atrapa proxy odpowiada 200 i dalej jest serwerem z samopodpisanym
+    certyfikatem: klient ma go odrzucić przed AUTH. Czerwone bez wyboru klasy (wtedy pierwszym
+    poleceniem byłby EHLO wprost, bez CONNECT) i bez `unquote` w `_tunel` (nagłówek nie odkodowałby
+    się do `eliczydlo:ta:jne@has/lo`)."""
+    cert, klucz = _samopodpisany(tmp_path)
+    atrapa = AtrapaSerwera(bezpieczenstwo, cert, klucz, przez_proxy=True)
+    atrapa.start()
+    monkeypatch.setenv("HTTPS_PROXY", f"http://eliczydlo:ta%3Ajne%40has%2Flo@127.0.0.1:{atrapa.port}")
+    try:
+        cfg = _cfg(
+            tmp_path, monkeypatch, bezpieczenstwo=bezpieczenstwo, host="smtp.test.example", port=atrapa.port
+        )
+        id_faktury = _dodaj_fakture(conn, tmp_path)
+        with pytest.raises(FakturyError) as blad:
+            uslugi_mail.wyslij_fakture(
+                cfg,
+                conn,
+                faktura_id=id_faktury,
+                odbiorcy=("biuro@ksiegowa.example",),
+                kontekst=kontekst_testowy("test TLS przez proxy"),
+                timeout=5.0,
+            )
+    finally:
+        atrapa.zamknij()
+
+    assert isinstance(blad.value.__cause__, ssl.SSLError)
+    assert not atrapa.uzgodniono_tls
+    assert not any(polecenie.upper().startswith(("AUTH", "MAIL")) for polecenie in atrapa.polecenia)
+    linie = atrapa.naglowki.splitlines()
+    assert linie[0] == f"CONNECT smtp.test.example:{atrapa.port} HTTP/1.1"
+    autoryzacja = [linia for linia in linie if linia.startswith("Proxy-Authorization: Basic ")]
+    assert len(autoryzacja) == 1
+    zakodowane = autoryzacja[0].removeprefix("Proxy-Authorization: Basic ")
+    assert base64.b64decode(zakodowane) == b"eliczydlo:ta:jne@has/lo"
 
 
 @pytest.mark.parametrize(("status", "przechodzi"), [("200 OK", True), ("403 Forbidden", False)])

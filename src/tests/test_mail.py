@@ -13,6 +13,7 @@ import json
 import smtplib
 import sqlite3
 from email.message import EmailMessage
+from email.utils import getaddresses
 from pathlib import Path
 
 import pytest
@@ -54,6 +55,10 @@ class AtrapaSMTP:
     def send_message(self, msg: EmailMessage) -> dict[str, object]:
         if self._awaria is not None:
             raise self._awaria
+        adresaci = {adres for _, adres in getaddresses(msg.get_all("To", []))}
+        if adresaci and adresaci <= set(self._odrzuceni):
+            # Jak smtplib.sendmail: gdy nikt nie przyjęty, wyjątek zamiast słownika (smtplib.py:887-899).
+            raise smtplib.SMTPRecipientsRefused({a: self._odrzuceni[a] for a in adresaci})
         self.wyslane.append(msg)
         return dict(self._odrzuceni)
 
@@ -186,7 +191,7 @@ def test_wysyla_list_z_kompletem_i_zostawia_wpis(
     assert "62850123-20261207-01234567890123456" in tresc
 
     wpisy = _wpisy_dziennika(conn)
-    assert wpisy == ["faktura_email_wyslana"]
+    assert wpisy == ["faktura_email_wyslana.proba", "faktura_email_wyslana"]
     wiersz = conn.execute(
         "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen "
         "WHERE operacja = 'faktura_email_wyslana'"
@@ -299,8 +304,10 @@ def test_wszyscy_odrzuceni_sa_bledem_i_wpisem_nieudana(
             kontekst=kontekst_testowy(),
             klient=atrapa,
         )
-    assert blad.value.kod == "faktury.email_odbiorcy_odrzuceni"
-    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.nieudana"]
+    assert blad.value.kod == "faktury.email_smtp"
+    assert "Nic nie wysłano" in str(blad.value)
+    assert atrapa.wyslane == []
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana.nieudana"]
 
 
 def test_czesciowe_odrzucenie_zapisuje_wysylke_do_przyjetych(
@@ -322,7 +329,7 @@ def test_czesciowe_odrzucenie_zapisuje_wysylke_do_przyjetych(
     assert blad.value.kod == "faktury.email_odbiorcy_odrzuceni"
     assert "List doszedł do: dobry@test.example" in str(blad.value)
     assert len(atrapa.wyslane) == 1
-    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana"]
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana"]
     wiersz = conn.execute(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'faktura_email_wyslana'"
     ).fetchone()
@@ -351,7 +358,8 @@ def test_czesciowe_odrzucenie_podsumowania_zapisuje_wpis_przyjetych(
         )
     assert blad.value.kod == "mail.odbiorcy_odrzuceni"
     assert len(atrapa.wyslane) == 1
-    assert _wpisy_dziennika(conn) == ["podsumowanie_email_wyslane"]
+    # Ślad próby jest zatwierdzony przed siecią (f223a176d), wpis wysyłki po przyjęciu listu.
+    assert _wpisy_dziennika(conn) == ["podsumowanie_email_wyslane.proba", "podsumowanie_email_wyslane"]
 
 
 def test_awaria_transportu_zostawia_wpis_nieudana(
@@ -368,7 +376,54 @@ def test_awaria_transportu_zostawia_wpis_nieudana(
             kontekst=kontekst_testowy(),
             klient=atrapa,
         )
-    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.nieudana"]
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana.nieudana"]
+
+
+class AtrapaSMTPZBlokadaBazy(AtrapaSMTP):
+    """Podczas wysyłki drugie połączenie próbuje zapisać do bazy bez czekania (timeout 0). Ślad próby
+    ma być już zatwierdzony, a wysyłka nie może trzymać blokady pisarza."""
+
+    def __init__(self, sciezka: Path) -> None:
+        super().__init__()
+        self._sciezka = sciezka
+        self.proba_widoczna: int | None = None
+        self.zapis_w_trakcie: bool | None = None
+
+    def send_message(self, msg: EmailMessage) -> dict[str, object]:
+        obce = sqlite3.connect(self._sciezka, timeout=0, isolation_level=None)
+        try:
+            self.proba_widoczna = obce.execute(
+                "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_email_wyslana.proba'"
+            ).fetchone()[0]
+            obce.execute("BEGIN IMMEDIATE")
+            obce.execute("ROLLBACK")
+            self.zapis_w_trakcie = True
+        except sqlite3.OperationalError:
+            self.zapis_w_trakcie = False
+        finally:
+            obce.close()
+        return super().send_message(msg)
+
+
+def test_wysylka_nie_trzyma_blokady_bazy_a_slad_proby_jest_przed_siecia(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path
+) -> None:
+    """C196#14: przy wolnym serwerze poczty baza nie stoi w `BEGIN IMMEDIATE` przez całą rozmowę SMTP.
+    Bez poprawki drugie połączenie dostaje „database is locked”, a ślad próby nie jest widoczny przed wysyłką."""
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTPZBlokadaBazy(tmp_path / "test.db")
+    uslugi_mail.wyslij_fakture(
+        cfg,
+        conn,
+        faktura_id=id_faktury,
+        odbiorcy=("a@test.example",),
+        kontekst=kontekst_testowy(),
+        klient=atrapa,
+    )
+    assert atrapa.proba_widoczna == 1
+    assert atrapa.zapis_w_trakcie is True
+    assert len(atrapa.wyslane) == 1
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana"]
 
 
 def test_bez_hasla_odmawia(
@@ -472,3 +527,80 @@ def test_zle_bezpieczenstwo_odmawia(
             klient=atrapa,
         )
     assert atrapa.zalogowano is None
+
+
+class _SerwerZrywaPrzyQuit:
+    """Połączenie zastępcze SMTP: przyjmuje list bez odrzuceń, a QUIT zrywa połączenie."""
+
+    def __init__(self) -> None:
+        self.wyslane: list[EmailMessage] = []
+        self.zamkniete = False
+
+    def login(self, user: str, password: str) -> None:
+        return None
+
+    def send_message(self, msg: EmailMessage) -> dict[str, object]:
+        self.wyslane.append(msg)
+        return {}
+
+    def quit(self) -> tuple[int, bytes]:
+        raise smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+
+    def close(self) -> None:
+        self.zamkniete = True
+
+
+def test_zerwanie_przy_quit_po_przyjeciu_listu_nie_jest_bledem(
+    conn: sqlite3.Connection, cfg: Konfiguracja, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """C196#13, R113#2, C283#3: serwer przyjął list kodem 250 i zerwał połączenie przed odpowiedzią na QUIT.
+    Bez poprawki wyjątek z QUIT w `finally` zastępuje wynik, wysyłka kończy się „Nic nie wysłano”, wpis to
+    `.nieudana`, a ponowna próba wysłałaby drugi list. Z poprawką wysyłka jest udana, a gniazdo zamknięte."""
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    polaczenie = _SerwerZrywaPrzyQuit()
+    monkeypatch.setattr(uslugi_mail, "_polacz", lambda ust, timeout: polaczenie)
+    wynik = uslugi_mail.wyslij_fakture(
+        cfg,
+        conn,
+        faktura_id=id_faktury,
+        odbiorcy=("a@test.example",),
+        kontekst=kontekst_testowy(),
+    )
+    assert wynik.odbiorcy == ("a@test.example",)
+    assert len(polaczenie.wyslane) == 1
+    assert polaczenie.zamkniete is True
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana"]
+
+
+@pytest.mark.parametrize(
+    ("awaria", "stan_nieznany"),
+    [
+        (smtplib.SMTPServerDisconnected("Connection unexpectedly closed"), True),
+        (smtplib.SMTPRecipientsRefused({"a@test.example": (550, b"5.1.1 user unknown")}), False),
+    ],
+)
+def test_komunikat_mowi_czy_list_mogl_dojsc(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    tmp_path: Path,
+    awaria: Exception,
+    stan_nieznany: bool,
+) -> None:
+    """C196#13: zerwanie w trakcie `send_message` (po DATA, bez odpowiedzi) nie może mówić „Nic nie wysłano”,
+    bo list mógł dojść. Odmowa wszystkich odbiorców jest pewna: nic nie wyszło. Bez poprawki każdy komunikat
+    mówi „Nic nie wysłano”, więc przypadek z zerwaniem jest czerwony."""
+    id_faktury = _dodaj_fakture(conn, tmp_path)
+    atrapa = AtrapaSMTP(awaria=awaria)
+    with pytest.raises(FakturyError) as blad:
+        uslugi_mail.wyslij_fakture(
+            cfg,
+            conn,
+            faktura_id=id_faktury,
+            odbiorcy=("a@test.example",),
+            kontekst=kontekst_testowy(),
+            klient=atrapa,
+        )
+    komunikat = str(blad.value)
+    assert ("Nie wiadomo, czy list dotarł" in komunikat) is stan_nieznany
+    assert ("Nic nie wysłano" in komunikat) is (not stan_nieznany)
+    assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana.nieudana"]

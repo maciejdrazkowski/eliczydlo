@@ -103,10 +103,11 @@ def _dodaj(
     data_wpisu=None,
     dzisiaj=DZISIAJ,
     najem_prywatny: bool | None = None,
+    kontrahent: bool = True,
 ):
     # Domyślnie wpis tego samego dnia co uzyskanie: data wpisu nie może być
     # wcześniejsza niż data uzyskania (`ryczalt.data_uzyskania_po_wpisie`).
-    return uslugi_ryczalt.dodaj_przychod(
+    wpis = uslugi_ryczalt.dodaj_przychod(
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=data_uzyskania,
@@ -117,6 +118,12 @@ def _dodaj(
         dzisiaj=dzisiaj,
         najem_prywatny=najem_prywatny,
     )
+    # Wzór ewidencji od 1.01.2026 wymaga kolumn 5-7 (kontrahent PL z NIP-em testowym), chyba że test bada brak.
+    if kontrahent:
+        uslugi_ryczalt.ustaw_dane_kontrahenta(
+            conn, kontekst=kontekst_testowy(), id_wpisu=wpis.id, kraj="PL", identyfikator="5260000000",
+        )
+    return wpis
 
 
 def _zapisz(
@@ -170,6 +177,61 @@ def _cel_w_pliku(sciezka) -> str:
 
 def _liczba(conn, sql: str) -> int:
     return int(conn.execute(sql).fetchone()[0])
+
+
+def test_jpk_ewp_odmawia_wpisu_2026_bez_danych_kontrahenta(baza):
+    # Wpis z 1.03.2026 bez deklaracji kolumn 5-7 nie wchodzi do JPK_EWP: odmowa z numerem wpisu, bez pliku.
+    cfg, conn = baza
+    wpis = _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn)
+
+    assert blad.value.kod == "ryczalt.jpk_ewp_brak_kontrahenta"
+    assert f"wpisy nr {wpis.id}" in str(blad.value)
+
+
+def test_ustaw_dane_kontrahenta_wpisuje_kolumny_i_zamyka_odmowe_jpk(baza):
+    # Faktura w KSeF za 1 000 zł: numer KSeF, kraj PL i NIP nabywcy trafiają do wpisu, JPK przechodzi,
+    # a zmiana zostaje w dzienniku.
+    cfg, conn = baza
+    wpis = _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
+
+    uslugi_ryczalt.ustaw_dane_kontrahenta(
+        conn,
+        kontekst=kontekst_testowy(),
+        id_wpisu=wpis.id,
+        nr_ksef="5260000000-20260115-0123AB-456CDE-7F",
+        kraj="pl",
+        identyfikator="5260000000",
+    )
+
+    assert tuple(conn.execute(
+        "SELECT nr_ksef, kontrahent_kraj, kontrahent_id, bez_kontrahenta FROM ryczalt_przychod WHERE id = ?",
+        (wpis.id,),
+    ).fetchone()) == ("5260000000-20260115-0123AB-456CDE-7F", "PL", "5260000000", 0)
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_przychod_kontrahent'"
+    ) == 1
+    _zapisz(cfg, conn)
+
+
+def test_ustaw_dane_kontrahenta_odmawia_zlego_kraju_i_braku_danych(baza):
+    _cfg_, conn = baza
+    wpis = _dodaj(conn, kwota="1000", punkt="1", dowod="FV/1", kontrahent=False)
+
+    with pytest.raises(NieprawidloweDaneError) as zly_kraj:
+        uslugi_ryczalt.ustaw_dane_kontrahenta(
+            conn, kontekst=kontekst_testowy(), id_wpisu=wpis.id, kraj="P", identyfikator="5260000000",
+        )
+    assert zly_kraj.value.kod == "ryczalt.kontrahent_kraj"
+
+    with pytest.raises(NieprawidloweDaneError) as brak:
+        uslugi_ryczalt.ustaw_dane_kontrahenta(conn, kontekst=kontekst_testowy(), id_wpisu=wpis.id)
+    assert brak.value.kod == "ryczalt.kontrahent_brak"
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'ryczalt_przychod_kontrahent'"
+    ) == 0
 
 
 def test_wpis_zapisuje_stawke_z_dnia_uzyskania_i_dziennik(baza):
@@ -908,6 +970,36 @@ def test_grudzien_bez_przychodu_nie_traci_odliczenia_rocznego(baza):
     # bo tam kwoty idą z zapisu pliku, a nie z pomocnika.
 
 
+def test_rok_na_ryczalcie_ma_pozycje_pit28_a_nie_pit36l(tmp_path):
+    """Lista kontrolna dla roku w całości na ryczałcie nazywała pozycję PIT-36L, którego silnik odmawia dla formy
+    innej niż liniowa, więc pozycja nigdy nie była gotowa. Ten sam rok co test niżej (przychód grudnia 10 000 zł,
+    składki 2026, ryczałt 11 561 zł liczony ręcznie w tamtym teście) ma pozycję PIT-28 i Gotowe."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2025, 1, 1))
+    try:
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="ryczalt",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1",
+        )
+        zasiej_zus_wlasciciela(conn, rok=2026)
+        _przychod_2026(conn, grudzien="10000")
+        _skladki_2026(conn)
+        pozycja = uslugi_podatki._pozycja_pit36l(
+            conn, 2026, stawki_dostepne=True, od_dzialalnosci=cfg.data_rozpoczecia
+        )
+        assert pozycja.nazwa == "PIT-28"
+        assert pozycja.status == uslugi_podatki.STATUS_GOTOWE, pozycja.powod
+    finally:
+        conn.close()
+
+
 def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
     # Grudzień 2025 był na liniowym, więc 600 zł zapłacone 20.01.2026 nie wchodzi do ryczałtu 2026.
     # Z = 4 400 zł, połowa 2 200 zł. Składki społeczne 12 × 1 788,29 zł za 2026 r. (wszystkie miesiące na ryczałcie):
@@ -1137,6 +1229,7 @@ def test_wpis_punktu_4_sprzed_migracji_blokuje_liczenie_do_ustalenia_cechy(baza)
         korygowany_id=None,
         podmiot_powiazany=False,
         najem_prywatny=None,
+        dane_kontrahenta=uslugi_ryczalt.DaneKontrahenta(None, None, None, None),
     )
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac="2026-03")

@@ -161,6 +161,7 @@ def nabycie_wnt(
     odliczenie: str = Form(""),
     kurs: str = Form(""),
     tabela: str = Form(""),
+    srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         wynik = polecenia.zapisz_wnt_ue(
@@ -178,6 +179,7 @@ def nabycie_wnt(
             kurs or None,
             tabela or None,
             odliczenie or None,
+            srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: WNT"),
         )
         return [
@@ -206,6 +208,7 @@ def nabycie_import(
     kwota: str = Form(""),
     stawka: str = Form(""),
     odliczenie: str = Form(""),
+    srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         wynik = polecenia.zapisz_import_ue(
@@ -217,6 +220,7 @@ def nabycie_import(
             kwota,
             stawka,
             odliczenie or None,
+            srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: import art. 33a"),
         )
         return [
@@ -382,6 +386,7 @@ def nabycie_odliczenie(
     token_operacji: str = Form(""),
     nabycie_id: str = Form(""),
     odliczenie: str = Form(""),
+    srodek_trwaly: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         if not nabycie_id.strip().isdigit():
@@ -394,6 +399,7 @@ def nabycie_odliczenie(
             kon.conn,
             int(nabycie_id),
             odliczenie or None,
+            srodek_trwaly=srodek_trwaly or None,
             kontekst=kon.kontekst("vat-ue: prawo do odliczenia"),
         )
         return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}."]

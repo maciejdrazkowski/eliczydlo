@@ -562,6 +562,7 @@ def test_zatrzymanie_przed_podmiana_obejmuje_uslugi_podmiotow_i_zdalne_slice(tmp
     filtra timerów, a stara lista (same timery) nie widzi żadnej usługi.
 
     MUTACJA-DOWOD: powrót do zapytania o `eliczydlo-*.timer` czerwieni ten test."""
+    # `systemctl stop UNIT...`: atrapa zapisuje same jednostki, bez czasownika `stop` z pierwszego argumentu.
     stop = tmp_path / "stop.txt"
     skrypt = (
         f"source {shlex.quote(str(DEPLOY / 'instaluj.sh'))}\n"
@@ -570,7 +571,7 @@ def test_zatrzymanie_przed_podmiana_obejmuje_uslugi_podmiotow_i_zdalne_slice(tmp
         "\t\t*--state=active*) printf '%s\\n' eliczydlo-web.service eliczydlo-ksef-pull-1122003017.service "
         "eliczydlo-backup-1122003017.service eliczydlo-zdalne.slice ;;\n"
         "\t\tlist-units*) ;;\n"
-        f"\t\tstop*) printf '%s\\n' \"$@\" >{shlex.quote(str(stop))} ;;\n"
+        f"\t\tstop*) shift; printf '%s\\n' \"$@\" >{shlex.quote(str(stop))} ;;\n"
         "\tesac\n"
         "}\n"
         "zatrzymaj_aktywne\n"
@@ -1027,3 +1028,16 @@ def test_procedura_dostepu_okna_ma_odcisk_odbior_i_wycofanie():
         "INSTALACJA-SERWERA.md",
     ):
         assert fraza in windows, fraza
+
+
+def test_powrot_po_migracji_wraca_do_starszego_commita_i_instaluje_go():
+    """Krok 14 testu instalacji: po próbnej aktualizacji z migracją (tabela `proba_powrotu`, której starsza wersja nie
+    zna) wraca do poprzedniego commita, instaluje go ponownie i odtwarza bazę ze zrzutu sprzed migracji, który robi
+    `serwis migruj`. Sam przywrót bazy bez `git checkout` i `instaluj.sh` zostawiłby starą wersję na nowej bazie."""
+    tekst = TEST_INSTALACJI.read_text(encoding="utf-8")
+    krok = tekst.split('name: "14. ', 1)[1].split('name: "15. ', 1)[0]
+    assert 'git -C /usr/local/src/eliczydlo checkout -q "$poprzedni"' in krok
+    assert krok.index('checkout -q "$poprzedni"') < krok.index("instaluj.sh", krok.index('checkout -q "$poprzedni"'))
+    assert "eliczydlo serwis migruj" in krok
+    assert "proba_powrotu" in krok
+    assert krok.index("eliczydlo serwis migruj") < krok.index("install -o eliczydlo")

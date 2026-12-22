@@ -78,6 +78,8 @@ def _umowa(klient, csrf) -> None:
             "kod_tytulu": "011000",
             "kup": "podstawowe",
             "pit2": "tak",
+            "pit2_platnikow": "1",
+            "wniosek_31c": "nie",
             "ppk": "nie_uczestniczy",
             "obowiazuje_od": "2026-01-01",
             "obowiazuje_do": "",
@@ -221,7 +223,7 @@ def test_wystawienie_pit11_bez_zatwierdzonych_wyplat_nie_zapisuje_plikow(
 
 @pokrywa_mutacje("zapisz_wniosek_pit11")
 def test_wniosek_pit11_zapisuje_date_i_podaje_termin(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
-    # Wypłata za 2026 musi istnieć, inaczej wniosek to odmowa. Termin: 14 dni od 3.03.2027 = 17.03.2027.
+    # Wypłata za 2026 musi istnieć, inaczej wniosek to odmowa. Termin: 14 dni od 20.11.2026 = 04.12.2026.
     _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
 
     odp = _post(
@@ -230,13 +232,13 @@ def test_wniosek_pit11_zapisuje_date_i_podaje_termin(klient, konto, csrf_sesji, 
         "/pit11/wniosek",
         rok="2026",
         pesel=PESEL_PRACOWNIK,
-        data_wniosku="2027-03-03",
+        data_wniosku="2026-11-20",
     )
 
     assert odp.status_code == 200, odp.text
-    assert "Informacja do 17.03.2027" in tekst_widoczny(odp.text)
+    assert "Informacja do 04.12.2026" in tekst_widoczny(odp.text)
     assert "komunikat-blad" not in odp.text
-    assert wiersze(ustawienia, "SELECT rok, data_wniosku FROM wniosek_pit11") == [(2026, "2027-03-03")]
+    assert wiersze(ustawienia, "SELECT rok, data_wniosku FROM wniosek_pit11") == [(2026, "2026-11-20")]
 
 
 @pokrywa_mutacje("zapisz_wniosek_pit11")

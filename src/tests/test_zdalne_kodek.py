@@ -73,7 +73,7 @@ ADAPTERY_ZDALNE = (
     "dodaj_rachunek", "ustaw_rachunek_domyslny", "dezaktywuj_rachunek",
     "eksportuj_remanenty", "zapisz_remanent_poczatkowy", "zapisz_remanent_koncowy",
     "zamknij_rok", "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",
-    "eksportuj_sprawozdanie", "przyjmij_srodek_trwaly", "zaksieguj_odpis",
+    "eksportuj_sprawozdanie", "przyjmij_srodek_trwaly", "zaksieguj_odpis", "stornuj_odpis",
     "uzupelnij_dane_jpk_st", "zamknij_miesiac", "domknij_miesiac",
     "wystaw_wezwanie_do_zaplaty",
     "pobierz_stan_kopii", "pobierz_diagnostyke", "pobierz_opis_srodowiska",
@@ -205,6 +205,8 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     ("KursNbp", "waluta"): "EUR",
     ("KursNbp", "tabela"): "172/A/NBP/2026",
     ("DaneFaktury", "waluta"): "PLN",
+    # Usługa budowlana i usługa z art. 19a ust. 5 pkt 4 wykluczają się (`__post_init__`): fikcja ma jedną z nich.
+    ("DaneFaktury", "usluga_budowlana"): False,
     ("OssPozycja", "rodzaj"): "wsto",
     ("PozycjaRemanentu", "zbior"): "remanent",
     ("PozycjaRemanentu", "stawka_vat"): None,
@@ -245,6 +247,8 @@ def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str =
         if len(argumenty) == 2 and argumenty[1] is Ellipsis:
             return (_fikcyjna_wartosc(argumenty[0], modul, nazwa_pola),) * 2
         return tuple(_fikcyjna_wartosc(a, modul, nazwa_pola) for a in argumenty)
+    if pochodzenie is frozenset and argumenty == (str,):
+        return frozenset({"12", "01"})
     if pochodzenie is list:
         return [_fikcyjna_wartosc(argumenty[0], modul, nazwa_pola)] * 2
     if pochodzenie is dict:
@@ -428,6 +432,34 @@ def test_typy_wynikow_wszystkich_adapterow_z_list_zdalnych_sa_w_rejestrze():
     assert not brakujace, f"Typy z adnotacji adapterów z list zdalnych bez wpisu w _DANE: {brakujace}"
     assert float not in inne
 
+def _zbiory_w_adnotacjach(adnotacje: list[tuple[Any, types.ModuleType]]) -> list[Any]:
+    """Każda adnotacja `set`/`frozenset` osiągalna z adnotacji, w głąb pól dataclass."""
+    wynik: list[Any] = []
+    kolejka = list(adnotacje)
+    widziane: set[type] = set()
+    while kolejka:
+        adnotacja, modul = kolejka.pop()
+        adnotacja = _adnotacja(adnotacja, modul)
+        pochodzenie = typing.get_origin(adnotacja)
+        if pochodzenie is typing.Literal:
+            continue
+        if pochodzenie in (set, frozenset):
+            wynik.append(adnotacja)
+        if pochodzenie is not None or isinstance(adnotacja, types.UnionType):
+            kolejka.extend((a, modul) for a in typing.get_args(adnotacja))
+        elif dataclasses.is_dataclass(adnotacja) and adnotacja not in widziane:
+            widziane.add(adnotacja)
+            modul_klasy = sys.modules[adnotacja.__module__]
+            kolejka.extend((pole.type, modul_klasy) for pole in dataclasses.fields(adnotacja))
+    return wynik
+
+def test_zbiory_na_lacze_sa_zbiorami_napisow():
+    """Zbiór w argumencie albo wyniku adaptera (kody GTU) idzie łączem wyłącznie jako `frozenset[str]`."""
+    nazwy = tuple(sorted(set(zdalne.ZAPISY) | set(zdalne.ODCZYTY_SERWERA)))
+    zbiory = _zbiory_w_adnotacjach(_adnotacje_adapterow(nazwy))
+    assert zbiory, "dokoncz_ksiegowanie ma argument gtu: frozenset[str] | None"
+    assert all(typing.get_origin(z) is frozenset and typing.get_args(z) == (str,) for z in zbiory), zbiory
+
 def test_klasy_isinstance_z_wynikami_w_oknie_sa_w_rejestrze():
     """`isinstance(wynik, DaneOkresuJPK)` itp. w ekranach: klasa przechodzi łączem."""
     potrzebne = {}
@@ -542,9 +574,13 @@ def test_round_trip_argumentow_adapterow_z_listy():
 def test_wynik_zapisu_numeru_ex_przechodzi_lacze():
     """`zapisz_zwolnienie_sme` zapisuje wiersz na serwerze i oddaje `Zwolnienie`. Typ musi być w rejestrze,
     inaczej okno dostaje „wynik nieprzesyłalny” po udanym zapisie."""
-    from eliczydlo.uslugi.sme import Zwolnienie
+    from eliczydlo.uslugi.sme import PanstwoZwolnienia, Zwolnienie
 
-    zwolnienie = Zwolnienie(numer_ex="PL123456EX", panstwa=("CZ", "DE"), od=date(2026, 1, 1))
+    okresy = (
+        PanstwoZwolnienia(kod="CZ", od=date(2026, 1, 1), do=None),
+        PanstwoZwolnienia(kod="DE", od=date(2026, 1, 1), do=None),
+    )
+    zwolnienie = Zwolnienie(numer_ex="PL123456EX", od=date(2026, 1, 1), numer_do=None, okresy=okresy)
     assert _identyczne(zwolnienie, _wokol(zwolnienie))
     assert kodek.zakoduj(zwolnienie)["k"] == "eliczydlo.uslugi.sme.Zwolnienie"
 
@@ -752,11 +788,35 @@ class _ObcaKlasa:
     pass
 
 @pytest.mark.parametrize(
-    "wartosc", [_ObcaDataclassa(1), _ObcaKlasa(), {1, 2}, frozenset({1}), 3 + 4j, object(), range(3), timedelta(1)]
+    "wartosc",
+    [
+        _ObcaDataclassa(1), _ObcaKlasa(), {1, 2}, {"12"}, frozenset({1}), frozenset({"12", 1}),
+        frozenset({Decimal("1")}), frozenset({Path("x")}), 3 + 4j, object(), range(3), timedelta(1),
+    ],
 )
 def test_typ_spoza_rejestru_jest_odmowa_nadawcy(wartosc):
     with pytest.raises(KodekZdalnyError):
         zakoduj(wartosc)
+
+def test_zbior_napisow_idzie_jako_posortowana_lista_bez_powtorzen():
+    assert zakoduj(frozenset({"12", "01"})) == {"$t": "frozenset", "v": ["01", "12"]}
+    assert _identyczne(frozenset(), _wokol(frozenset()))
+    assert _identyczne(frozenset({"12", "01"}), _wokol(frozenset({"12", "01"})))
+    assert type(_wokol(frozenset({"12"}))) is frozenset
+
+@pytest.mark.parametrize(
+    "tekst",
+    [
+        '{"$t":"frozenset","v":"12"}',
+        '{"$t":"frozenset","v":[1]}',
+        '{"$t":"frozenset","v":["12","01"]}',
+        '{"$t":"frozenset","v":["01","01"]}',
+        '{"$t":"frozenset","v":[{"$t":"date","v":"2026-01-02"}]}',
+    ],
+)
+def test_zly_zbior_napisow_jest_odmowa_odbiorcy(tekst):
+    with pytest.raises(KodekZdalnyError):
+        z_json(tekst)
 
 def test_dataclassa_spoza_rejestru_w_wiadomosci_jest_odmowa_odbiorcy():
     obca = '{"$t":"dc","k":"os.system","v":{}}'

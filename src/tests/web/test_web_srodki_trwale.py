@@ -221,6 +221,7 @@ def test_zbycie_sprzedazy_z_faktury_wskazuje_wpis_kpir_z_listy(klient, konto, ze
         kwota_netto=Decimal("1500"),
         nip_pracodawcow=[],
         zrodlo_id=3,
+        nr_dowodu="FV/2026/3",
     )
     csrf = zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}")
@@ -259,7 +260,10 @@ def test_zbycie_odplatne_bez_kwoty_i_bez_faktury_nic_nie_zapisuje(klient, konto,
         przychod="0,00",
         potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
     )
-    klient.post("/srodki-trwale/zbycie", data=dane)
+    odp = klient.post("/srodki-trwale/zbycie", data=dane)
+    # Odmowa domeny to 409 z treścią, a nie cisza: trasa istnieje i odrzuciła żądanie tym powodem.
+    assert odp.status_code == 409, odp.text
+    assert "Odpłatne zbycie bez przychodu" in odp.text
     assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0] is None
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM wylaczenie_ze_skladki") == 0
 
@@ -282,6 +286,16 @@ def test_metadane_jpk_st_zapisuja_wiersz_i_eksport(klient, konto, zegar, ustawie
     assert klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, token=TOKEN + "p", id=str(srodek))).status_code == 400
     assert klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, token=TOKEN + "q", id=str(srodek), rodzaj="zly")).status_code == 400
     assert klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, token=TOKEN + "r", id=str(srodek), sposob="Z")).status_code == 400
+
+
+@pokrywa_mutacje("uzupelnij_dane_jpk_st")
+def test_wydatki_nabycia_z_formularza_zapisuja_sie_w_kartotece(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Darowizna: wydatki na nabycie 0,00 zł zapisują się jako 0.00, a nie jako wartość początkowa 6000.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, id=str(srodek), wydatki_nabycia="0,00"))
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT wydatki_nabycia FROM srodek_trwaly") == [("0.00",)]
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -402,16 +416,18 @@ def test_przyjecie_degresywne_bez_stawki_bierze_wykaz(klient, konto, zegar, usta
     assert Decimal(wiersz[1]) == Decimal("0.30")
 
 
-def test_przyjecie_jednorazowe_bez_potwierdzenia_nie_zapisuje_srodka(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def test_przyjecie_jednorazowe_bez_potwierdzenia_odmawia_przed_zleceniem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Brak potwierdzenia uprawnienia odmawia od razu, bez zadania w kolejce: worker zapisałby tylko błąd,
+    # którego strona nie pokazuje.
     csrf = zaloguj(klient, zegar)
     dane = _dane(
         csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00",
         stawka="", metoda="jednorazowa",
     )
     odp = klient.post("/srodki-trwale/przyjmij", data=dane)
-    assert odp.status_code == 202, odp.text
-    zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
-    assert zadanie is not None and zadanie.stan == "blad"
+    assert odp.status_code == 400, odp.text
+    assert "potwierdzenia uprawnienia" in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'srodek_przyjmij'") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
 
 
@@ -433,12 +449,16 @@ def test_przyjecie_jednorazowe_pobiera_kurs_i_pilnuje_limitu_50_000_euro(
     odp = klient.post("/srodki-trwale/przyjmij", data=odmowa)
     assert odp.status_code == 202, odp.text
     # Strona nie ma sieci: kurs i limit liczy worker z zadania, więc po POST środka jeszcze nie ma.
+    # Odpowiedź niesie fragment zadania, który odpytuje /zadania/{token} aż do stanu końcowego.
+    assert 'hx-get="/zadania/token-jednorazowy-odmowa-0123456789"' in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'srodek_przyjmij'") == 1
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
     zadanie = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
     assert zadanie is not None and zadanie.stan == "blad"
     assert "219000" in zadanie.wynik["blad"]
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+    stan = klient.get("/zadania/token-jednorazowy-odmowa-0123456789")
+    assert stan.status_code == 200 and "219000" in stan.text
 
     przyjecie = _dane(
         csrf, token="token-jednorazowy-przyjecie-0123456789", nazwa="Prasa", kst="487",
@@ -458,17 +478,39 @@ def _znacznik_przed(strona: str, znacznik: str) -> str:
     return strona[strona.rindex("<", 0, poczatek): strona.index(">", poczatek) + 1]
 
 
-def test_formularze_samochodu_i_wyposazenia_nie_sa_htmx(klient, konto, zegar, ustawienia, baza_ksiegowa):
+def _formularz_nie_jest_htmx(strona: str, akcja: str) -> None:
+    formularz = _znacznik_przed(strona, f'action="{akcja}"')
+    assert formularz.startswith("<form"), formularz
+    assert "hx-" not in formularz, formularz
+
+
+def test_formularz_wyposazenia_nie_jest_htmx(klient, konto, zegar, ustawienia, baza_ksiegowa):
     # Te formularze idą pełnym POST-em jak reszta ekranu: odmowa (400, 409) i sukces dają nową stronę
     # z nowymi tokenami. Z hx-post odmowa nie była widoczna, a sukces wklejał całą stronę do małego diva.
+    # Ewidencja wyposażenia jest tylko na księgach JDG (KPiR), więc test idzie na JDG.
     srodek = _przyjmij(ustawienia, baza_ksiegowa)
     zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}").text
-    for akcja in ("/srodki-trwale/samochod", "/srodki-trwale/wyposazenie"):
-        formularz = _znacznik_przed(strona, f'action="{akcja}"')
-        assert formularz.startswith("<form"), formularz
-        assert "hx-" not in formularz, formularz
+    _formularz_nie_jest_htmx(strona, "/srodki-trwale/wyposazenie")
 
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_formularz_samochodu_nie_jest_htmx(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Formularz samochodu osobowego (KŚT 741) pokazuje się tylko na księgach handlowych spółki.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód osobowy", kst="741")
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
+
+
+def test_pole_przychodu_nie_ma_wstepnej_kwoty(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Wstępne „0,00” zgadywało przychód: sprzedaż bez wpisu KPiR mogła pójść z zerem. Pole jest puste,
+    # a wpisanie 0,00 to świadoma decyzja (przy wpisie z listy: cały wpis).
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    pole = _znacznik_przed(strona, 'name="przychod"')
+    assert "value=" not in pole, pole
 
 @pokrywa_mutacje("dodaj_wyposazenie")
 def test_wyposazenie_zapisuje_pozycje_ewidencji(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -503,3 +545,179 @@ def test_wyposazenie_bez_daty_przyjecia_to_odmowa_bez_pozycji(klient, konto, csr
     odp = klient.post("/srodki-trwale/wyposazenie", data=dane)
     assert odp.status_code == 400, odp.text
     assert wiersze(ustawienia, "SELECT count(*) FROM wyposazenie") == [(0,)]
+
+
+def test_zbycie_bez_wpisu_kpir_pokazuje_ostrzezenie_o_koszcie(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Kradzież (przyczyna K) bez przychodu: kosztu nie ma, więc nie ma nowego wpisu KPiR. Wartość
+    # niezamortyzowana 6000,00 zł (bez zaksięgowanych odpisów) zostaje w ewidencji i nie idzie do księgi.
+    # Strona ma to powiedzieć, a nie pokazywać `id=None` jak przed poprawką.
+    # Zbycie w stycznia: pierwszy odpis przypada na luty, więc przed zbyciem nie ma rat do zaksięgowania.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf,
+        id=str(srodek),
+        data_zbycia=f"{ROK}-01-31",
+        przyczyna="K",
+        dokument="Zgłoszenie kradzieży",
+        przychod="0,00",
+        wpis_kpir="",
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+    odp = klient.post("/srodki-trwale/zbycie", data=dane)
+    assert odp.status_code == 200, odp.text
+    assert "Zbycie zapisane bez nowego wpisu w KPiR" in odp.text
+    assert "id=None" not in odp.text
+    assert "UWAGA: Przyczyna zbycia to" in odp.text
+    assert "Wartość niezamortyzowana 6000.00 zł" in odp.text
+    assert "nie trafiła do księgi" in odp.text
+
+
+def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Drugie wysłanie tego samego tokenu (powrót w przeglądarce) nie zapisuje nic. Strona ma to
+    # powiedzieć, zamiast pokazać zwykły sukces dla innej pozycji.
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "p",
+        "nazwa": "Monitor 27 cali",
+        "data_nabycia": "2027-03-02",
+        "data_przyjecia": "2027-03-03",
+        "dowod": "FV/2027/11",
+        "cena": "899.00",
+        "uwagi": "",
+    }
+    assert klient.post("/srodki-trwale/wyposazenie", data=dane).status_code == 200
+    odp = klient.post("/srodki-trwale/wyposazenie", data={**dane, "nazwa": "Drugi monitor"})
+    assert odp.status_code == 200, odp.text
+    assert "To wynik wcześniejszego wysłania tego samego formularza" in odp.text
+    assert wiersze(ustawienia, "SELECT count(*) FROM wyposazenie") == [(1,)]
+
+
+# --- C034#11: rodzaj i rodzaj WNiP przy przyjęciu w formularzu; C246#7 i C246#8: formularze strony ---
+
+
+@pokrywa_mutacje("przyjmij_srodek_trwaly")
+def test_wnip_przez_strone_zapisuje_rodzaj_i_rodzaj_wnip(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Licencja na program przyjmowana jako WNiP z formularza. Stawka 20 % z art. 22m ust. 1: okres 60 miesięcy,
+    # minimum dla licencji na program 24 miesiące, więc przechodzi. Raćta: 12 000 zł × 20 % / 12 = 200,00 zł.
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        **_dane(csrf, nazwa="Licencja", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="12000", stawka="20"),
+        "rodzaj_skladnika": "wnip",
+        "rodzaj_wnip": "licencja_program",
+    }
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code == 200, odp.text
+    wiersz_srodka = baza_ksiegowa.execute("SELECT rodzaj_skladnika, rodzaj_wnip FROM srodek_trwaly").fetchone()
+    assert tuple(wiersz_srodka) == ("wnip", "licencja_program")
+
+
+@pokrywa_mutacje("przyjmij_srodek_trwaly")
+def test_wnip_bez_rodzaju_wnip_to_odmowa_bez_wiersza(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Okres WNiP zależy od rodzaju (art. 22m), więc WNiP bez rodzaju odmawia i nic nie zapisuje.
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        **_dane(csrf, nazwa="Licencja", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="12000", stawka="20"),
+        "rodzaj_skladnika": "wnip",
+    }
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code in (400, 409), odp.text[:200]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+
+
+def test_strona_nie_pokazuje_napedu_samochodu_dla_srodka_spoza_741(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # KST 491 nie jest samochodem, więc sekcja napędu i CO2 nie ma się pokazywać (C246#8).
+    csrf = zaloguj(klient, zegar)
+    klient.post("/srodki-trwale/przyjmij", data=_dane(csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="100", stawka="20"))
+    sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
+    odp = klient.get(f"/srodki-trwale?id={sid}")
+    assert odp.status_code == 200, odp.text[:200]
+    assert "Rodzaj napędu" not in odp.text
+
+
+def test_formularz_zbycia_nie_zaznacza_domyslnie_przyczyny(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Nieodwracalne zbycie: żadna przyczyna nie jest zaznaczona z góry, a wybór jest wymagany (C246#7).
+    csrf = zaloguj(klient, zegar)
+    klient.post("/srodki-trwale/przyjmij", data=_dane(csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="100", stawka="20"))
+    sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
+    odp = klient.get(f"/srodki-trwale?id={sid}")
+    assert odp.status_code == 200, odp.text[:200]
+    assert 'name="przyczyna" value="S" checked' not in odp.text
+    assert 'name="przyczyna" value="S" required' in odp.text
+
+
+def test_linki_wyboru_skladnika_prowadza_na_ewidencje_takze_po_post(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Po POST strona jest renderowana pod adresem trasy POST. Względny `?id=` prowadziłby tam i kończył się 405.
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/srodki-trwale/przyjmij",
+        data=_dane(csrf, nazwa="Drukarka", kst="491", data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="3 000,00", stawka="20"),
+    )
+    assert odp.status_code == 200, odp.text
+    sid = baza_ksiegowa.execute("SELECT id FROM srodek_trwaly").fetchone()[0]
+    assert f'href="/srodki-trwale?id={sid}"' in odp.text
+    assert 'href="?id=' not in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odpis_spolki_pokazuje_kwote_bilansowa_nie_podatkowa(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Laptop 6 000 zł: stawka podatkowa 20 % daje ratę 100,00 zł, a bilansowa 10 % daje 50,00 zł. Przycisk
+    # księguje kwotę bilansową, więc ekran i plan muszą pokazać 50,00 zł, a nie 100,00 zł z KPiR.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=_kontekst(ustawienia), obowiazuje_od=date(ROK, 1, 1))
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), srodek_trwaly_id=srodek, stawka=Decimal("0.10")
+    )
+    plan = polecenia.pobierz_plan_odpisow(ustawienia.cfg, baza_ksiegowa, srodek, kontekst=_kontekst(ustawienia))
+    assert plan[0].kwota == Decimal("50.00")
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/srodki-trwale?id={srodek}")
+    assert odp.status_code == 200, odp.text
+    assert 'class="kwota-duza">50,00' in odp.text
+    assert 'class="kwota-duza">100,00' not in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_nie_widzi_ewidencji_wyposazenia_na_stronie(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Wyposażenie towarzyszy KPiR (kolumna 15). Spółka na księgach handlowych nie dostaje sekcji ani formularza.
+    zaloguj(klient, zegar)
+    odp = klient.get("/srodki-trwale")
+    assert odp.status_code == 200, odp.text
+    assert "naglowek-wyposazenie" not in odp.text
+    assert 'action="/srodki-trwale/wyposazenie"' not in odp.text
+
+
+def test_zbycie_bez_faktury_zapisuje_przychod_i_koszt_w_kpir_i_skladce(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Laptop 6 000 zł, stawka 20 %: odpis w lutym to 100,00 zł (6 000 × 20 % / 12). Zbycie 28.02 bez faktury z
+    # przychodem 1 500,00 zł. Koszt to wartość niezamortyzowana 6 000,00 − 100,00 = 5 900,00 zł; przychód trafia do
+    # kol. 10 wpisu KPiR i do wyłączenia ze składki zdrowotnej, a koszt do kol. 15.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf,
+        id=str(srodek),
+        data_zbycia=f"{ROK}-02-28",
+        przyczyna="S",
+        dokument="Faktura sprzedaży nr 12/2026",
+        przychod="1 500,00",
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+    odp = klient.post("/srodki-trwale/zbycie", data=dane)
+    assert odp.status_code == 200, odp.text
+    przychod, koszt = baza_ksiegowa.execute(
+        "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'dowod_wewnetrzny' AND zrodlo_id = ? ORDER BY id DESC LIMIT 1",
+        (srodek,),
+    ).fetchone()
+    assert (Decimal(przychod), Decimal(koszt)) == (Decimal("1500.00"), Decimal("5900.00"))
+    wylaczony_przychod, wylaczony_koszt = baza_ksiegowa.execute(
+        "SELECT przychod, koszt FROM wylaczenie_ze_skladki WHERE srodek_trwaly_id = ?", (srodek,)
+    ).fetchone()
+    assert (Decimal(wylaczony_przychod), Decimal(wylaczony_koszt)) == (Decimal("1500.00"), Decimal("5900.00"))

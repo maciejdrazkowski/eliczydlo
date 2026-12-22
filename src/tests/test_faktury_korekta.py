@@ -22,6 +22,7 @@ import httpx
 import pytest
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core import db
 from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, KsefError
 from eliczydlo.core.config import Konfiguracja
@@ -41,6 +42,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests import test_integracja_faktury_kpir as integracja
 from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_faktury_wizualizacja import _przechwyc_teksty
+from tests.test_cli_faktury_offline24 import jdg  # noqa: F401  (fixture JDG na KPiR z remanentem i rachunkiem)
 
 _NS = {"f": "http://crd.gov.pl/wzor/2025/06/25/13775/"}
 _XSD_FA3 = Path(db.__file__).parent / "schematy_xsd" / "schemat_FA(3)_v1-0E.xsd"
@@ -204,6 +206,33 @@ def fv2(cfg, conn, ksef):
     assert wynik.wystawienie.numer == "FV/2026/2"
     assert wynik.wystawienie.nr_ksef == _KSEF_FV2
     return wynik
+
+def _wystaw_fv_art19a(cfg, conn, client):
+    """FV/2026/1 dla kontrahenta spoza powiązań: 600,00 zł netto, usługa z art. 19a ust. 5 pkt 4, termin 2026-10-17.
+    Wysyłka idzie przez `client` (mock KSeF), więc numer KSeF to pierwszy numer z listy mocka."""
+    nabywca = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+    return uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        lambda numer: replace(
+            _fv(numer, nabywca=nabywca, netto="600.00", dzien=date(2026, 10, 10), termin=date(2026, 10, 17)),
+            usluga_art19a_5pkt4=True,
+        ),
+        kontekst=kontekst_testowy("FV z art. 19a"),
+        rok=2026,
+        nabywca_nip=nabywca.nip,
+        srodowisko="test",
+        tp=False,
+        http=client,
+    )
+
+@pytest.fixture
+def fv_art19a(cfg, conn):
+    """Przyjęta w KSeF FV/2026/1 z usługą z art. 19a ust. 5 pkt 4 (patrz `_wystaw_fv_art19a`)."""
+    with httpx.Client(transport=httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))) as client:
+        wynik = _wystaw_fv_art19a(cfg, conn, client)
+        assert wynik.wystawienie.numer == "FV/2026/1"
+        yield client
 
 def _koryguj(cfg, conn, client, **zmiany):
     argumenty = dict(
@@ -452,6 +481,7 @@ def test_korekta_fv_2026_2_pierwsze_uzycie(cfg, conn, ksef, fv2, monkeypatch):
 
 def test_jpk_v7m_z_korekta_przechodzi_xsd(cfg, conn, ksef, fv2):
     _koryguj(cfg, conn, ksef)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     wynik = v7m.generuj(conn, cfg, "2026-10")
     xml = wynik.sciezka_xml.read_bytes()
     WalidatorXSD(_XSD_JPK).waliduj_lub_wyjatek(xml)
@@ -558,6 +588,42 @@ def test_korekta_faktury_odrzuconej_przez_ksef_odmawia_przed_numerem(cfg, conn):
     assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
+def test_odrzucona_korekta_domykana_przez_nastepna_korekte_a_nie_zastepcza_fv(cfg, conn, monkeypatch):
+    """C202#7: korekta FK/2026/1 odrzucona przez KSeF (450) zostaje na liście `odrzucone` jako do załatwienia, dopóki nie
+    przyjdzie kolejna korekta tej samej faktury. Wtedy lista ma pokazać domknięcie, a zastępcza z serii FV jest odmawiana
+    z podpowiedzią `faktury koryguj`, a nie `--zastepuje`. Ręcznie: FV/2026/2 na 600,00 zł netto, korekta do 900,00 zł
+    netto (+300,00 zł netto, +69,00 zł VAT)."""
+    inny = Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo")
+    mock = _KSeFOdrzuca([_KSEF_FV1, _KSEF_FV2, _KSEF_FK1, "1122003017-20261020-0F0F0F000000-3B"], odrzucona_sesja=3)
+    with httpx.Client(transport=httpx.MockTransport(mock)) as client:
+        _wystaw_fv(cfg, conn, client, nabywca=inny, netto="100.00", dzien=date(2026, 10, 7),
+                   termin=date(2026, 10, 14), tp=False)
+        _wystaw_fv(cfg, conn, client, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 10),
+                   termin=date(2026, 10, 17), tp=True)
+        with pytest.raises(FakturaOdrzuconaError):
+            _koryguj(cfg, conn, client, nowe_netto={1: Decimal("900.00")})
+        odrzucona_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FK/2026/1'").fetchone()[0]
+        assert conn.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)).fetchone()[0] == "odrzucona"
+
+        lista = [f for f in uslugi_faktury.odrzucone(conn) if f.numer == "FK/2026/1"]
+        assert len(lista) == 1 and lista[0].seria == "FK" and lista[0].do_zalatwienia is True
+
+        _koryguj(cfg, conn, client, nowe_netto={1: Decimal("900.00")}, data_wystawienia=date(2026, 10, 20),
+                 termin_platnosci=date(2026, 10, 23))
+
+    po = [f for f in uslugi_faktury.odrzucone(conn) if f.numer == "FK/2026/1"]
+    assert po[0].zastapiona_przez == "FK/2026/2"
+    assert po[0].do_zalatwienia is False
+    with pytest.raises(FakturyError, match="faktury koryguj") as blad:
+        faktury_wystaw.wystaw(
+            cfg, conn, lambda numer: _fv(numer, nabywca=_POWIAZANY, netto="600.00", dzien=date(2026, 10, 20),
+                                         termin=date(2026, 10, 23)),
+            rok=2026, nabywca_nip=_POWIAZANY.nip, tryb="offline", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id,
+        )
+    assert blad.value.kod == "faktury.zastepcza_innej_serii"
+
+
 @pytest.mark.parametrize("kod_faktury", [440, 500, 550])
 def test_odmowa_bez_tresci_ksef_zostawia_probe_otwarta(cfg, conn, kod_faktury):
     """440 to duplikat (`originalKsefNumber`: faktura mogła już wejść), 500 i 550 to błąd
@@ -638,6 +704,7 @@ def test_odmowa_gdy_miesiac_korekty_zamkniety(cfg, conn, ksef, fv2):
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
 
 def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     v7m.generuj(conn, cfg, "2026-10")
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
@@ -648,6 +715,7 @@ def test_odmowa_gdy_jpk_okresu_wyslany(cfg, conn, ksef, fv2):
 
 def test_wysylka_jpk_na_bramke_testowa_nie_blokuje_korekty(cfg, conn, ksef, fv2):
     """Wysyłka testowa nie jest złożeniem (jak w `v_zlozenie`, migracja 0042)."""
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-10", Decimal("0"))
     v7m.generuj(conn, cfg, "2026-10")
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
@@ -889,6 +957,18 @@ def test_korekta_bez_odpowiedzi_ksef_nie_idzie_drugi_raz_po_zmianie_roku(cfg, co
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'").fetchone()[0] == 1
 
 
+def test_korekta_do_innego_srodowiska_niz_przyjecie_odmawia_przed_numerem(cfg, conn, ksef, fv2):
+    """C202#6: FV/2026/2 przyjęta w KSeF środowiska test. Korekta z `srodowisko="prod"` poszłaby pod numer KSeF,
+    którego produkcja nie zna, a wysłanej korekty nie cofnie się. Ręcznie: korekta 600,00 zł netto do 900,00 zł netto to
+    +300,00 zł netto i +69,00 zł VAT (23 %). Odmowa przed numerem: żadna FK nie powstaje i nic nie idzie do KSeF."""
+    przed = _liczba_faktur(conn)
+    with pytest.raises(FakturyError, match="środowiska 'test'") as blad:
+        _koryguj(cfg, conn, ksef, srodowisko="prod")
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert _liczba_faktur(conn) == przed
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
 def test_korekta_po_zakonczeniu_dzialalnosci_odmawia_przed_numerem_i_wysylka(cfg, conn, ksef, fv2, monkeypatch):
     """Ręcznie: działalność kończy się 15.12.2026. Korekta TypKorekty=2 z 21.12.2026 (zwrot części towaru)
     obniży FV/2026/2 z 600,00 zł do 450,00 zł netto, czyli -150,00 zł netto i -34,50 zł VAT (23 %). Przychodu po
@@ -963,3 +1043,101 @@ def test_ryczaltowiec_nie_koryguje_faktury_przed_numerem_i_wysylka(cfg, conn, ks
     assert blad.value.kod == "faktury.forma_ryczalt"
     assert _liczba_faktur(conn) == przed
     assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+# --- Korekta FV z usługą z art. 19a ust. 5 pkt 4 bez terminu (KPiR) ------
+
+def test_korekta_fv_art19a_bez_terminu_odmawia_przed_numerem(cfg, conn, fv_art19a):
+    """Korekta FV/2026/1 (usługa z art. 19a ust. 5 pkt 4) bez terminu na KPiR: odmowa `FakturyError` przed numerem,
+    a nie `ValueError` z treści faktury. Okno i strona wołają tę samą funkcję co CLI (`koryguj_fakture_z_formularza`)."""
+    from eliczydlo.klienci import polecenia
+
+    przed = _liczba_faktur(conn)
+    with pytest.raises(FakturyError, match="Termin płatności") as blad:
+        polecenia.koryguj_fakture_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta art. 19a bez terminu"),
+            numer_korygowanej="FV/2026/1",
+            pozycje=["1:900,00"],
+            przyczyna=_PRZYCZYNA,
+            typ_korekty=1,
+            data_wystawienia="2026-10-19",
+            termin="",
+            srodowisko="test",
+            http=fv_art19a,
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "--termin" in str(blad.value)
+    assert _liczba_faktur(conn) == przed
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy WHERE koryguje_fakture_id IS NOT NULL").fetchone()[0] == 0
+    assert numeracja.niedokonczony_szkic(conn, 2026, "FK") is None
+
+
+def test_korekta_fv_art19a_z_terminem_przechodzi(cfg, conn, fv_art19a):
+    """Ta sama korekta z terminem 2026-10-23 idzie do KSeF. Ręcznie: 900,00 − 600,00 = 300,00 zł netto,
+    VAT 23 %: 207,00 − 138,00 = 69,00 zł, brutto 1107,00 − 738,00 = 369,00 zł."""
+    from eliczydlo.klienci import polecenia
+
+    wynik = polecenia.koryguj_fakture_z_formularza(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta art. 19a z terminem"),
+        numer_korygowanej="FV/2026/1",
+        pozycje=["1:900,00"],
+        przyczyna=_PRZYCZYNA,
+        typ_korekty=1,
+        data_wystawienia="2026-10-19",
+        termin="2026-10-23",
+        srodowisko="test",
+        http=fv_art19a,
+    )
+    assert (wynik.wystawienie.numer, wynik.wystawienie.status, wynik.wystawienie.nr_ksef) == (
+        "FK/2026/1", "przyjeta", _KSEF_FK1
+    )
+    assert (wynik.dane.netto, wynik.dane.vat, wynik.dane.brutto) == (
+        Decimal("300.00"), Decimal("69.00"), Decimal("369.00")
+    )
+
+
+def test_cli_koryguj_fv_art19a_bez_terminu_odmawia_a_z_terminem_przechodzi(jdg, monkeypatch, capsys):
+    """`faktury koryguj` na KPiR (JDG) dla FV/2026/1 z usługą z art. 19a ust. 5 pkt 4: bez `--termin` CLI odmawia
+    komunikatem o terminie (kod 1, bez śladu stosu) i nie rezerwuje numeru FK. Z `--termin 2026-10-23` korekta przechodzi."""
+    from eliczydlo.__main__ import main
+    from eliczydlo.core import config as core_config
+
+    cfg = core_config.wczytaj(sciezka_config=jdg)
+    transport = httpx.MockTransport(_KSeF([_KSEF_FV1, _KSEF_FK1]))
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        with httpx.Client(transport=transport) as client:
+            _wystaw_fv_art19a(cfg, conn, client)
+    finally:
+        conn.close()
+
+    oryginalny = httpx.Client
+
+    def fabryka(*args, **kwargs):
+        kwargs["transport"] = transport
+        return oryginalny(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", fabryka)
+    argv = [
+        "--config", str(jdg), "faktury", "koryguj", "--faktura", "FV/2026/1", "--pozycja", "1:900.00",
+        "--przyczyna", _PRZYCZYNA, "--typ-korekty", "1", "--data", "2026-10-19",
+    ]
+    assert main(argv) == 1
+    wyjscie = capsys.readouterr().out
+    assert "ODMOWA" in wyjscie
+    assert "--termin" in wyjscie
+
+    conn = db.polacz(jdg.parent / "dane" / "k.db")
+    try:
+        assert conn.execute(
+            "SELECT count(*) FROM faktura_sprzedazy WHERE koryguje_fakture_id IS NOT NULL"
+        ).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+    assert main([*argv, "--termin", "2026-10-23"]) == 0
+    assert "Wystawiono fakturę korygującą FK/2026/1 do FV/2026/1" in capsys.readouterr().out

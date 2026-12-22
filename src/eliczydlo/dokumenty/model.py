@@ -241,14 +241,25 @@ def ustaw_nr_ksef(
     )
 
 
+def wymien_bajty(
+    conn: sqlite3.Connection, dokument_id: int, *, hash_sha256: str, rozmiar_bajtow: int
+) -> None:
+    """Podmienia skrót i rozmiar dokumentu, gdy ponowne pobranie z KSeF dało zgodne bajty w miejsce
+    niezgodnych zapisanych wcześniej. Ścieżka zostaje ta sama: pod nią leżą już nowe bajty."""
+    conn.execute(
+        "UPDATE dokument SET hash_sha256 = ?, rozmiar_bajtow = ? WHERE id = ?",
+        (hash_sha256, rozmiar_bajtow, dokument_id),
+    )
+
+
 def zapomnij_o_encji(
     conn: sqlite3.Connection, *, encja_typ: str, encja_id: int, na_dzien: date
 ) -> None:
     """Usuwa wpis rejestru dla WŁASNEGO dokumentu faktury sprzedaży.
 
-    Zgłoszenie robocze (szkic, który nie wyszedł z programu) usuwa się bez
-    ograniczeń: wznowienie przerwanego szkicu buduje XML na nowo i ma inne
-    bajty. Ten sam kompromis, co DELETE+INSERT na pozycjach faktury w
+    Szkic bez otwartej próby wysyłki usuwa się bez ograniczeń: wznowienie
+    przerwanego szkicu buduje XML na nowo i ma inne bajty. Szkic z otwartą
+    próbą mógł dojść do KSeF, więc bramka traktuje go jak wysłany. Ten sam kompromis, co DELETE+INSERT na pozycjach faktury w
     `faktury/wystaw.py`. Faktura, która ma już numer i weszła do ksiąg albo
     JPK, nie znika przed przedawnieniem zobowiązania: bramka
     `podatki.przechowywanie` odmawia z przepisem i datą, od której wolno.

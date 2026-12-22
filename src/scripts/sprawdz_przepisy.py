@@ -422,17 +422,15 @@ Dotkniecie = tuple[str, str, str | None]
 def dotkniete_akty(
     referencje: object,
     akty: Mapping[str, AktBazowy],
-    od: str,
     zapamietane: Mapping[str, StanAktu],
     eli_zmiany: str,
 ) -> list[Dotkniecie]:
     """Odnośniki metadanych ELI do aktów bazowych, których czujka jeszcze nie zapamiętała.
 
-    Odnośnik liczy się, gdy data wejścia w życie zmiany nie jest sprzed
-    początku okna `od`; odnośnik bez daty zostaje, bo nie da się udowodnić,
-    że jest stary. Porównanie po dziesięciu znakach porównuje same daty:
-    znacznik `od` ma godzinę, odnośnik ELI tylko dzień. Akt bazowy bez
-    zapamiętanego stanu jest pomijany, bo bez niego każdy odnośnik wyglądałby na nowy.
+    O nowości rozstrzyga wyłącznie pamięć odnośników: data wejścia w życie zmiany
+    nie decyduje. Nowelizacja z mocą wsteczną ma datę sprzed okna, a mimo to jest nowa,
+    gdy jej odnośnika nie ma w pamięci. Akt bazowy bez zapamiętanego stanu jest pomijany,
+    bo bez niego każdy odnośnik wyglądałby na nowy.
     """
     if not isinstance(referencje, dict):
         return []
@@ -448,8 +446,6 @@ def dotkniete_akty(
             if eli not in akty:
                 continue
             data = odnosnik.get("date")
-            if isinstance(data, str) and data[:10] < od[:10]:
-                continue
             stan = zapamietane.get(eli)
             if stan is None or eli_zmiany in stan.odnosniki:
                 continue
@@ -806,29 +802,67 @@ def _odnosniki_metadanych(metadane: Mapping[str, object]) -> frozenset[str]:
     return frozenset(odnosnik for klucz in KLUCZE_ZAPAMIETANE for odnosnik in _odnosniki(metadane, klucz))
 
 
-def zapisz_odnosniki_aktow(raport: Raport, pobierz: Pobieracz, *, akty: Mapping[str, AktBazowy] = AKTY_BAZOWE) -> None:
-    """Zapisuje bieżący stan odnośników każdego aktu bazowego: daty z ELI i odnośniki z metadanych.
+def zapisz_odnosniki_aktow(
+    raport: Raport, pobierz: Pobieracz, *, przyjete: frozenset[str] = frozenset(), akty: Mapping[str, AktBazowy] = AKTY_BAZOWE
+) -> None:
+    """Zapisuje stan odnośników każdego aktu bazowego: daty z ELI i odnośniki z metadanych.
+
+    Do pamięci trafiają tylko odnośniki `przyjete`, czyli te, które człowiek obejrzał w zgłoszeniu i podał
+    w poleceniu. Nowy odnośnik, którego nie podano, nie trafia do pliku: zapisany wyciszyłby zgłoszenie na zawsze.
+    Wtedy plik zostaje bez zmian, a raport wymienia nieprzyjęte odnośniki.
 
     Akt, którego metadanych nie da się odczytać, zostaje z dotychczasowym wpisem, żeby błąd źródła
     nie wyczyścił pamięci i nie wywołał fali zgłoszeń przy następnym biegu.
+
+    Akt spoza poprawnie wczytanego pliku dostaje wpis z całym bieżącym stanem odnośników, bez podawania ich
+    w poleceniu: bez wpisu każdy jego odnośnik byłby nowy i polecenie nie dałoby się wykonać. Brakujący albo
+    zepsuty plik nie daje takiej inicjacji.
     """
     try:
         stan = dict(wczytaj_odnosniki(PLIK_ODNOSNIKOW))
+        plik_wczytany = PLIK_ODNOSNIKOW.exists()
     except BladZrodla as blad:
-        raport.ostrzezenia.append(f"{blad}; plik odnośników zapisany od nowa")
+        raport.ostrzezenia.append(f"{blad}; odnośniki trzeba przyjąć od nowa")
         stan = {}
+        plik_wczytany = False
+    nowy = dict(stan)
+    nieprzyjete: set[str] = set()
+    zauwazone: set[str] = set()
+    zainicjowane: list[tuple[str, int]] = []
     for eli in akty:
+        zapamietany = stan.get(eli)
         try:
             metadane = _metadane(pobierz, eli)
         except (BladZrodla, ValueError) as blad:
             raport.ostrzezenia.append(f"{eli}: nie odczytano metadanych ({blad}), odnośniki bez zmian")
             continue
-        stan[eli] = StanAktu(
+        teraz = _odnosniki_metadanych(metadane)
+        zauwazone |= teraz
+        if zapamietany is None and plik_wczytany:
+            zapamietane = teraz
+            zainicjowane.append((eli, len(teraz)))
+        else:
+            zapamietane = zapamietany.odnosniki if zapamietany is not None else frozenset()
+        nieprzyjete |= teraz - zapamietane - przyjete
+        nowy[eli] = StanAktu(
             z_dnia=metadane.get("announcementDate") if isinstance(metadane.get("announcementDate"), str) else None,
             w_zyciu_od=metadane.get("entryIntoForce") if isinstance(metadane.get("entryIntoForce"), str) else None,
-            odnosniki=_odnosniki_metadanych(metadane),
+            odnosniki=zapamietane | (teraz & przyjete),
         )
-    zapisz_odnosniki(stan, PLIK_ODNOSNIKOW)
+    nieznane = przyjete - zauwazone
+    if nieznane:
+        raport.ostrzezenia.append(f"w metadanych aktów bazowych nie ma podanych odnośników: {', '.join(sorted(nieznane))}")
+    if nieprzyjete:
+        raport.ostrzezenia.append(
+            "nie zapisano odnośników: nowe, a nie podane w poleceniu: "
+            f"{', '.join(sorted(nieprzyjete))}. Obejrzyj ich zgłoszenia i uruchom `--zapisz-odnosniki` "
+            "z tymi, które przyjąłeś; plik zostaje bez zmian."
+        )
+    if nieznane or nieprzyjete:
+        return
+    zapisz_odnosniki(nowy, PLIK_ODNOSNIKOW)
+    for eli, ile in zainicjowane:
+        raport.sprawdzone.append(f"{eli}: zainicjowano wpis aktu w {PLIK_ODNOSNIKOW.name}, odnośników: {ile}")
     raport.sprawdzone.append(f"zapisano odnośniki {len(akty)} aktów bazowych do {PLIK_ODNOSNIKOW.name}")
 
 
@@ -899,7 +933,8 @@ def tresc_zmiany_eli(pozycja: dict, dotknie: list[str], jednostki: Sequence[str]
         "",
         "Co zrobić: porównać przepis z rejestrem reguł (`src/eliczydlo/podatki/rejestr_regul.py`) "
         "i modułami wskazanymi przy kluczach, uaktualnić wartości, jeśli akt je zmienia. Po przyjęciu "
-        "zmiany zamknąć zgłoszenie i uruchomić `--zapisz-odnosniki`, żeby odnośnik trafił do pamięci. "
+        f"zmiany zamknąć zgłoszenie i uruchomić `--zapisz-odnosniki {eli}`, żeby odnośnik trafił do pamięci. "
+        "Polecenie zapisze tylko podane odnośniki i odmówi, gdy są inne nowe odnośniki bez podania. "
         f"Do tego czasu zamknięte zgłoszenie może wrócić w oknie delty ({OKNO_DNI} dni).",
     ]
     return "\n".join(linie)
@@ -985,7 +1020,7 @@ def sprawdz_zmiany_eli(
             raport.sprawdzone.append(
                 f"metadane aktu bazowego {eli} w rejestrze zmian: bez zgłoszenia z tej pozycji, nowe odnośniki zgłasza pozycja ich aktu"
             )
-        dotkniete = dotkniete_akty(pozycja.get("references"), akty, od, zapamietane, eli)
+        dotkniete = dotkniete_akty(pozycja.get("references"), akty, zapamietane, eli)
         if not dotkniete:
             continue
         if status not in STATUSY_ZGLOSZENIA:
@@ -1394,16 +1429,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--zglos", action="store_true", help="tworzy zgłoszenia zmian bez otwartego zgłoszenia o tym tytule")
     parser.add_argument("--od", default=None, help="początek okna delty: zmiany ELI, pozycje RSS i wydania KSeF (domyślnie 9 dni wstecz)")
     parser.add_argument("--zapisz-skroty", action="store_true", help="zapisuje skróty brzmienia jednostek z podstawy (po obejrzeniu zmian), bez biegu czujki")
-    parser.add_argument("--zapisz-odnosniki", action="store_true", help="zapisuje odnośniki aktów bazowych (po obejrzeniu zgłoszeń), bez biegu czujki")
+    parser.add_argument(
+        "--zapisz-odnosniki", nargs="*", metavar="ODNOSNIK", default=None,
+        help="zapisuje podane odnośniki aktów bazowych (ELI z obejrzanego zgłoszenia, np. DU/2026/1713), bez biegu czujki; "
+        "bez podania odnośnika odmawia, gdy są nowe odnośniki",
+    )
     argumenty = parser.parse_args(argv)
     if argumenty.zapisz_skroty:
         raport = Raport()
         zapisz_skroty_aktow(raport, pobierz)
         wypisz(raport)
         return 1 if raport.ostrzezenia else 0
-    if argumenty.zapisz_odnosniki:
+    if argumenty.zapisz_odnosniki is not None:
         raport = Raport()
-        zapisz_odnosniki_aktow(raport, pobierz)
+        zapisz_odnosniki_aktow(raport, pobierz, przyjete=frozenset(argumenty.zapisz_odnosniki))
         wypisz(raport)
         return 1 if raport.ostrzezenia else 0
     # `pobierz` czytany z modułu w chwili wywołania, żeby testy mogły go podstawiać.
