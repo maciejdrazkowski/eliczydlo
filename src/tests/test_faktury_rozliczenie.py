@@ -874,6 +874,9 @@ def test_roz_starej_reguly_daje_sie_skorygowac(conn, tmp_path):
         typ_korekty=2,
         data_wystawienia=date(2026, 5, 4),
         termin_platnosci=None,
+        okres_obowiazku="2026-04",
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2026, 5, 4),
     )
     korekta = zbuduj("FK/2026/1")
     # Korekta podnosi 8 % o 100,00 zł netto i 8,00 zł VAT. Przed korektą do zapłaty zostało 1080,00 zł z XML.

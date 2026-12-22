@@ -1794,13 +1794,13 @@ def ustaw_zwolnienie_art21(
         if umowa.rodzaj == "umowa_o_dzielo":
             raise NieprawidloweDaneError(
                 "Umowa o dzieło nie korzysta z art. 21 ust. 1 pkt 152–154 ustawy o PIT: te punkty "
-                "wymieniają pracodawcę, pracę nakładczą, zlecenie z art. 13 pkt 8 i zasiłek "
+                "wymieniają stosunek pracy, pracę nakładczą, zlecenie z art. 13 pkt 8, pozarolniczą działalność i zasiłek "
                 "macierzyński, a dzieła nie. Oświadczenia nie zapisano.",
                 kod="place.zwolnienie",
             )
         if umowa.rodzaj == "powolanie":
             raise NieprawidloweDaneError(
-                "Zwolnienia z art. 21 ust. 1 pkt 152–154 dotyczą pracy, zlecenia i dzieła (art. 13 pkt 8), "
+                "Zwolnienia z art. 21 ust. 1 pkt 152–154 dotyczą pracy i zlecenia (art. 13 pkt 8), "
                 "nie członka zarządu.",
                 kod="place.zwolnienie",
             )

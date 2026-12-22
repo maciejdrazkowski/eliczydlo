@@ -789,6 +789,43 @@ def test_dwa_wpisy_z_tego_samego_dnia_z_roznymi_kwotami_daja_kwote_nieustalona(c
     assert "zlozenia dodaj" not in naprawa
 
 
+def test_dwie_wysylki_programu_z_tego_samego_dnia_bierze_ostatnia(conn):
+    # Program wysłał 10.02.2027 dwie korekty: o 10:00 z P_51 800 zł, o 11:00 z P_51 900 zł. Urząd dostał obie, ale kwotę
+    # do zwrotu niesie ostatnia według czasu wysłania. Wpłacono 2000 zł: nadpłata 2000 − 900 = 1100 zł, termin jak wyżej.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", "800,00")
+    _wysylka_jpk_v7m(conn, "2027-02-10T11:00:00.000Z", "900,00")
+    _wplata_vat(conn, "2000", okres="2026-12")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1100")
+    assert pozycja.kwota_sprzeczna is False
+    assert pozycja.termin == date(2027, 4, 12)
+
+
+def test_reczny_wpis_rozny_od_wysylki_programu_daje_konflikt(conn):
+    # Wysyłka programu 10.02.2027 niesie P_51 800 zł, a ręczny wpis z tego dnia 900 zł. Ręczny wpis z innej kwotą
+    # to konflikt: program nie wie, który z nich opisuje urząd, więc kwota i termin są nieustalone.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", "800,00")
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="900")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota is None
+    assert pozycja.termin is None
+    assert pozycja.kwota_sprzeczna
+
+
+def test_reczny_wpis_zgodny_z_wysylka_programu_nie_daje_konfliktu(conn):
+    # Ręczny wpis 800 zł z tego samego dnia co wysyłka programu 800 zł to ten sam dokument: kwota 800 zł.
+    # Wpłacono 2000 zł, więc nadpłata 2000 − 800 = 1200 zł.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    _wysylka_jpk_v7m(conn, "2027-02-10T10:00:00.000Z", "800,00")
+    _zloz_jpk(conn, "2026-12", "2027-02-10", kwota="800")
+    _wplata_vat(conn, "2000", okres="2026-12")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("1200")
+    assert pozycja.kwota_sprzeczna is False
+
+
 def test_odrzucone_zlozenie_z_ta_sama_data_nie_zmienia_kwoty(conn):
     # Wpis odrzucony z tego samego dnia (900 zł) się nie liczy: zostaje kwota 800 zł z przyjętego wpisu.
     # 2000 − 800 = 1200 zł.

@@ -210,32 +210,34 @@ def test_osoba_bez_umowy_odmawia(tmp_path, conn, kontekst):
     assert blad.value.kod == "place.osoba"
 
 
-def test_status_od_czerwca_2027_idzie_do_rca_od_tego_miesiaca(tmp_path, conn, kontekst):
-    # Anna z umową 011000 i statusem 0 0. Lista za marzec 2027 (wypłata 10.04.2027) zatwierdzona przed zmianą.
-    # Emerytura ze stopniem 3 obowiązuje od 1.06.2027, więc marzec zostaje przy 011000, a czerwiec (wypłata 10.07.2027)
+def test_status_od_czerwca_2026_idzie_do_rca_od_tego_miesiaca(tmp_path, conn, kontekst):
+    # Anna z umową 011000 i statusem 0 0. Lista za marzec 2026 (wypłata 10.04.2026) zatwierdzona przed zmianą.
+    # Emerytura ze stopniem 3 obowiązuje od 1.06.2026, więc marzec zostaje przy 011000, a czerwiec (wypłata 10.07.2026)
     # dostaje 011013: piąty znak 1 (emerytura), szósty 3 (znaczny). Okres DRA to miesiąc wypłaty, kody są w RCA.
+    # Rok 2026, bo stawki FP, FS i FGŚP są w rejestrze reguł; na 2027 program odmawia DRA z należnym FP do ogłoszenia
+    # ustawy budżetowej, a ten test sprawdza status, nie stawki.
     cfg = _cfg(tmp_path, forma="jdg")
     _profil_liniowy(conn)
     _wlasciciel_jdg(conn)
     _stopa(cfg, conn, kontekst)
     umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa")
     _lista_z_pozycjami(
-        cfg, conn, kontekst, miesiac="2027-03", wyplata="2027-04-10", numer="03/2027",
+        cfg, conn, kontekst, miesiac="2026-03", wyplata="2026-04-10", numer="03/2026",
         pozycje=((umowa_id, "6000.00"),),
     )
-    _ustaw(cfg, conn, kontekst, prawo="emerytura", stopien="3", od_dnia_tekst="2027-06-01")
+    _ustaw(cfg, conn, kontekst, prawo="emerytura", stopien="3", od_dnia_tekst="2026-06-01")
     _lista_z_pozycjami(
-        cfg, conn, kontekst, miesiac="2027-06", wyplata="2027-07-10", numer="06/2027",
+        cfg, conn, kontekst, miesiac="2026-06", wyplata="2026-07-10", numer="06/2026",
         pozycje=((umowa_id, "6000.00"),),
     )
 
-    marzec = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-04", dzis=date(2027, 4, 10))
+    marzec = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-04", dzis=date(2026, 4, 10))
     anna_marzec = _blok_rca(etree.fromstring(marzec.xml), PESEL_PRACOWNIK)
     assert _pole(anna_marzec, "k:B/k:p1/k:p1") == "0110"
     assert _pole(anna_marzec, "k:B/k:p1/k:p2") == "0"
     assert _pole(anna_marzec, "k:B/k:p1/k:p3") == "0"
 
-    czerwiec = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2027-07", dzis=date(2027, 7, 10))
+    czerwiec = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-07", dzis=date(2026, 7, 10))
     anna_czerwiec = _blok_rca(etree.fromstring(czerwiec.xml), PESEL_PRACOWNIK)
     assert _pole(anna_czerwiec, "k:B/k:p1/k:p1") == "0110"
     assert _pole(anna_czerwiec, "k:B/k:p1/k:p2") == "1"

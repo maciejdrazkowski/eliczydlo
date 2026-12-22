@@ -35,6 +35,7 @@ from tests.test_oss import _sprzedaz
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import oss as uslugi_oss
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
@@ -375,6 +376,9 @@ def _profil_v7m_od(conn: sqlite3.Connection, *, status_vat: str, czestotliwosc: 
         kod_urzedu_skarbowego="0202",
         nazwa_urzedu="Urząd Skarbowy w Bolesławcu",
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        # Zwolniony musi odpowiedzieć, czy działalność jest wyłączona z art. 113 ust. 13 (`wymagaj_odpowiedzi_art113`);
+        # pusta krotka to „brak wyłączeń”. Czynny nie ma tego pytania.
+        wylaczenia_art113=() if status_vat == "zwolniony" else None,
     )
 
 
@@ -394,7 +398,8 @@ def test_v7m_odmawia_przy_metodzie_z_okresu_bez_wiersza_proby(
     wysyłka V7M odmawiają przed wierszem próby, a plik nie idzie do urzędu."""
     cfg = _cfg(tmp_path)
     _profil_v7m_od(conn, status_vat=status_vat, czestotliwosc=czestotliwosc, od=date(2026, 7, 1))
-    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    # Bez wiersza deklaracji: generator V7M za ten okres nie powstaje (kwartalnik nie ma P_39 miesięcznego), a brama
+    # `_wymagaj_metody_miesiecznej` odmawia przed odczytem wiersza, więc odmowa nie zależy od jego istnienia.
 
     with pytest.raises(VatJpkError) as info:
         uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", kontekst=kontekst)
@@ -633,7 +638,7 @@ def test_v7m_przechodzi_gdy_odrzucona_ma_zastepstwo(tmp_path, conn, kontekst):
 
 
 def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
-    tmp_path, conn, kontekst
+    tmp_path, conn, kontekst, monkeypatch
 ):
     """Kwartalna do 14.08, miesięczna od 15.08 (obie czynne): sierpień ma dni
     obu metod, więc `jpk_kwartalny` daje `None` i generacja V7M odmawia. Komunikat
@@ -659,10 +664,14 @@ def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
         conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 8, 14),
         czestotliwosc_jpk="kwartalna", metoda_kasowa=False, **wspolne,
     )
+    # Stan ma być niespójny, więc zmiany metody od 15.08 nie wolno zapisać przez walidację (art. 99 ust. 3). Wiersze
+    # zakładam wprost: na czas zapisu wyłączam tylko granicę metody, reszta walidacji zostaje.
+    monkeypatch.setattr(podatki_profil, "_sprawdz_granice_zmiany_metody", lambda **_k: None)
     podatki_profil.zapisz(
         conn, obowiazuje_od=date(2026, 8, 15),
         czestotliwosc_jpk="miesieczna", **wspolne,
     )
+    monkeypatch.undo()
 
     with pytest.raises(VatJpkError) as info:
         uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
@@ -3225,6 +3234,57 @@ def test_jpk_odmawia_gdy_wiersz_oss_czeka_na_przeliczenie(tmp_path, conn, kontek
     assert jpk_dane.zbierz(conn, "2026-10", cfg=cfg).k_11 == Decimal("0")
     uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_wiersz_vat_miesiaca_po_przekroczeniu_progu_zal15_nie_pisze_bez_wplaty(tmp_path, conn):
+    """Art. 99 ust. 3c pkt 1 ustawy o VAT: 60 000,00 zł netto towarów z zał. 15 w styczniu 2027 zamyka kwartalną metodę
+    od I kwartału 2027, więc za styczeń VAT płaci się miesięcznie. Wiersz VAT nie może pisać „Bez wpłaty VAT w tym miesiącu”
+    (tak pisał, bo próg sprawdzała tylko bramka JPK_V7K). Zdanie podaje próg, miesiąc przekroczenia i kwartał zmiany."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2027/1", data="2027-01-10", netto="60000.00", towar=1)
+
+    zastrzezenie = uslugi_rozliczenie._kwoty_vat_wg_metody(conn, cfg, "2027-01")[3]
+
+    assert "Bez wpłaty VAT" not in zastrzezenie
+    assert "Próg 50 000 zł" in zastrzezenie
+    assert "Od 1. kwartału 2027 r. rozliczenie jest miesięczne" in zastrzezenie
+
+
+def test_prog_zal15_od_poczatku_serii_kwartalnej_a_nie_od_starego_przekroczenia(tmp_path, conn):
+    """Miesięczny profil w 2026, przekroczenie 60 000,00 zł netto towarów w kwietniu 2026 (II kwartał). Kwartalna seria
+    zaczyna się 1 stycznia 2027, więc rozliczenia miesięczne wrócą od jej pierwszego kwartału, a nie od 2. kwartału 2026.
+    Komunikat odmowy za styczeń 2027 podaje ten sam początek, który zobaczy wiersz VAT."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    cfg = _cfg(tmp_path)
+    podatki_profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", status_vat="czynny",
+        czestotliwosc_jpk="miesieczna", metoda_kasowa=False, kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu", adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    podatki_profil.zaplanuj_zmiane(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="liniowy", status_vat="czynny",
+        czestotliwosc_jpk="kwartalna", metoda_kasowa=False, kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy w Bolesławcu", adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+    _faktura_zal15(conn, numer="FV/2026/4", data="2026-04-10", netto="60000.00", towar=1)
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk._wymagaj_metody_kwartalnej(conn, cfg, "2027-01")
+    assert info.value.kod == "jpk.v7k_zal15_towary"
+    assert "od 1. kwartału 2027 r." in str(info.value)
+    assert "od 2. kwartału 2026 r." not in str(info.value)
+
+
+def test_zdanie_o_wykluczeniach_mowi_o_paliwach_z_poz_92():
+    """Art. 99 ust. 3b: dostawy z poz. 92 załącznika nr 15 na stacjach paliw nie są dostawami z załącznika. Program ich
+    z progu nie wyłącza, więc zdanie na ekranie ma to powiedzieć. Bez tego stacja LPG oznaczy tankowania i dostanie odmowę
+    bez wyjaśnienia. Test sprawdza treść zdania, nie zachowanie progu."""
+    from eliczydlo.jpk import v7k as jpk_v7k
+
+    assert "poz. 92" in jpk_v7k.WYKLUCZENIA_KWARTALNE
+    assert "ust. 3b" in jpk_v7k.WYKLUCZENIA_KWARTALNE
 
 
 def _nieprzeliczony_wiersz_oss(conn: sqlite3.Connection, kontekst, *, data: str, nr: int) -> int:

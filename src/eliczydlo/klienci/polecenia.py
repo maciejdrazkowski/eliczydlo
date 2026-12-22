@@ -151,7 +151,6 @@ from eliczydlo.faktury.widok import (
     szkic_do_wznowienia,
 )
 from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia, WynikPonowienia
-from eliczydlo.faktury.wystaw import ponow_wysylke_zapisanej as _ponow_wysylke_zapisanej
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneKwartaluV7K
@@ -763,8 +762,7 @@ def ponow_wysylke_zapisanej(
     """Wysyła szkic, którego próba nie miała wyniku, dokładnie tą treścią, którą wysłano wtedy
     (`faktury.wystaw.ponow_wysylke_zapisanej`). Ta sama funkcja dla wiersza poleceń, okna i strony; bez danych
     z formularza, więc nic po stronie wołającego nie zmienia treści."""
-    del kontekst  # Wysyłka zapisuje dziennik sama; kontekst operatora nie wpływa na treść ani na składanie.
-    return _ponow_wysylke_zapisanej(cfg, conn, faktura_id, http=http)
+    return uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst, http=http)
 
 
 def wystaw_fakture(
@@ -2130,6 +2128,20 @@ def wznow_plan_faktury(
     data_wystawienia = (
         date.fromisoformat(wiersz[3]) if wiersz[3] is not None else None
     )
+    if status == "robocza" and ksef_proba.ma_probe(conn, faktura_id):
+        # Próba wysyłki była (i jest zamknięta jako „nie doszła”), więc plan nie wraca do `czeka`: powrót
+        # czyściłby powiązanie z fakturą, a jej treść wolno wysłać ponownie. Plan zostaje `wystawiana`,
+        # domyka go ponowienie, a potem to wznowienie bez wysyłki.
+        return WynikWznowienia(
+            plan_id,
+            "wystawiana",
+            faktura_id,
+            numer,
+            f"Faktura {numer} ma próbę wysyłki bez wyniku, więc plan zostaje `wystawiana` i powiązany z tym "
+            "szkicem. Nie wraca do `czeka`: druga faktura z tego planu byłaby drugą sprzedażą.\n"
+            f"CO ZROBIĆ: ponów wysyłkę `python -m eliczydlo faktury ponow-wysylke --id {faktura_id}`, "
+            f"a potem wznów plan `python -m eliczydlo faktury plan wznow --id {plan_id}`.",
+        )
     if status == "robocza":
         # Szkic z tym numerem zostaje w bazie: numer jest przydzielony trwale, a
         # `wystaw` podejmie ten sam szkic, nie założy nowego numeru.
@@ -6822,6 +6834,7 @@ def zatwierdz_dopasowanie(
     kwota_waluty: str | None = None,
     data_zlecenia: str | None = None,
     zgoda_na_nadplate: bool = False,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
@@ -6848,7 +6861,17 @@ def zatwierdz_dopasowanie(
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         data_zlecenia=None if data_zlecenia is None else _data_zlecenia(data_zlecenia),
         zgoda_na_nadplate=zgoda_na_nadplate,
+        potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
     )
+
+
+def rozstrzygniecie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, typ: str, faktura_id: int, kontekst: Kontekst
+) -> bool:
+    """Czy `zatwierdz_dopasowanie` z tym typem i fakturą pobierze kurs NBP. Strona tak zleca zapis workerowi
+    (rodzaj `bank_rozstrzygnij`), a okno i CLI wołają `zatwierdz_dopasowanie` wprost. Czysty odczyt."""
+    del kontekst
+    return uslugi_bank.rozstrzygniecie_wymaga_kursu_nbp(cfg, conn, pozycja_id, typ=typ, faktura_id=faktura_id)
 
 
 def _data_zlecenia(tekst: str) -> date:
@@ -6907,6 +6930,15 @@ def pobierz_zaplaty_bez_znacznika_mpp(
     return uslugi_bank.zaplaty_bez_znacznika_mpp(conn)
 
 
+def uzupelnienie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
+) -> bool:
+    """Czy `uzupelnij_roznice_kursowa` dla tej pozycji pobierze kurs NBP. Strona zleca wtedy rodzajem
+    `bank_roznica_uzupelnij`. Czysty odczyt."""
+    del kontekst
+    return uslugi_bank.uzupelnienie_wymaga_kursu_nbp(cfg, conn, pozycja_id)
+
+
 def uzupelnij_roznice_kursowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -6915,6 +6947,7 @@ def uzupelnij_roznice_kursowa(
     kurs_platnosci: str | None = None,
     kwota_waluty: str | None = None,
     kontekst: Kontekst,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Księguje różnicę kursową dla pary z automatu bez wpisu: CLI `bank roznica-kursowa uzupelnij`, okno i
     strona wołają tę samą usługę `uslugi.bank.uzupelnij_roznice_kursowa`. Kurs i kwota w walucie przechodzą przez
@@ -6926,6 +6959,7 @@ def uzupelnij_roznice_kursowa(
         kurs_platnosci=None if kurs_platnosci is None else parsuj_kwote(kurs_platnosci),
         kwota_waluty=None if kwota_waluty is None else parsuj_kwote(kwota_waluty),
         kontekst=kontekst,
+        potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
     )
 
 

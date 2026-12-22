@@ -23,7 +23,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.sekrety import CertyfikatOffline
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury import wystaw as faktury_wystaw
-from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, PozycjaFaktury
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury
 from eliczydlo.faktury.wystaw import WynikWystawienia
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.klienci import polecenia
@@ -293,6 +293,100 @@ def test_fp_ze_stawka_0_zapisana_przed_regula_odtwarza_sie_i_daje_sie_skorygowac
     assert kor.kpir_wpis_id is None
     assert _liczba(conn, f"SELECT faktura_do_paragonu FROM faktura_sprzedazy WHERE id = {kor.wystawienie.faktura_id}") == 1
     assert kor.dane.pozycje[0].stawka_vat == "0"
+
+
+_NABYWCA_UE_DE = Podmiot(
+    nip="123456789", nazwa="Muster GmbH", adres_l1="Hauptstr. 1", adres_l2="10115 Berlin",
+    kod_kraju="DE", rodzaj_id="vat_ue",
+)
+
+
+def _zbuduj_dostawe_ue(numer: str, *, stawka: str, potwierdzenie_wywozu: bool) -> DaneFaktury:
+    """Dostawa towaru do nabywcy z UE w PLN: 1000,00 zł netto, stawka 0 WDT albo 0 EX z potwierdzeniem wywozu."""
+    return replace(
+        _zbuduj_dane(numer),
+        tryb_vat="vat",
+        nabywca=_NABYWCA_UE_DE,
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Towar", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat=stawka,
+            ),
+        ),
+        potwierdzenie_wywozu=potwierdzenie_wywozu,
+    )
+
+
+@pytest.mark.parametrize("stawka,potwierdzenie", [("0 WDT", False), ("0 EX", True)])
+def test_korekta_dostawy_do_nabywcy_z_ue_odtwarza_nabywce_z_xml(conn, cfg, kontekst, stawka, potwierdzenie):
+    """Faktura 0 WDT albo 0 EX (z potwierdzeniem wywozu) do nabywcy z UE. Odtworzenie z XML czyta `KodUE`+`NrVatUE`,
+    więc korekta TypKorekty=2 przechodzi przez usługę, a jej XML składa się bajt w bajt. Korekta dziedziczy
+    potwierdzenie wywozu. Ręcznie: 1000,00 zł netto obniżone do 800,00 zł, różnica −200,00 zł netto i 0,00 zł VAT."""
+    zbuduj = lambda numer: _zbuduj_dostawe_ue(numer, stawka=stawka, potwierdzenie_wywozu=potwierdzenie)  # noqa: E731
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wystawiona = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            zbuduj,
+            rok=2026,
+            nabywca_nip="123456789",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+        kor = uslugi_faktury.koryguj_i_zaksieguj(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            numer_korygowanej=wystawiona.dane.numer,
+            nowe_netto={1: Decimal("800.00")},
+            przyczyna="Zmniejszenie dostawy",
+            typ_korekty=2,
+            data_wystawienia=date(2026, 8, 25),
+            dzisiaj=date(2026, 8, 25),
+            srodowisko="test",
+            http=client,
+        )
+
+    assert (kor.dane.netto, kor.dane.vat) == (Decimal("-200.00"), Decimal("0.00"))
+    assert kor.dane.nabywca == _NABYWCA_UE_DE
+    assert kor.dane.potwierdzenie_wywozu == potwierdzenie
+    for faktura_id in (wystawiona.wystawienie.faktura_id, kor.wystawienie.faktura_id):
+        odtworzona = faktury_odtworz.odtworz_z_bazy(conn, faktura_id)
+        assert odtworzona.nabywca == _NABYWCA_UE_DE
+    faktury_odtworz.sprawdz_odtworzenie(
+        faktury_odtworz.odtworz_z_bazy(conn, kor.wystawienie.faktura_id),
+        Path(kor.wystawienie.sciezka_xml).read_bytes(),
+    )
+
+
+def test_korekta_faktury_w_walucie_obcej_odmawia_przed_numerem(conn, cfg, kontekst):
+    """Korekta nie niesie waluty ani kursu NBP faktury korygowanej, więc faktura w walucie obcej odmawia przed
+    rezerwacją numeru i wysyłką. Wiersz wstawiony wprost, bo wystawienie w walucie wymaga kursu z NBP."""
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, seria, status, nr_ksef, data_wystawienia, waluta, "
+        "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, usluga_budowlana, "
+        "nabywca_kod_kraju, nabywca_rodzaj_id) VALUES ('FV/2026/1', 2026, 1, 'FV', 'przyjeta', 'KSEF-TEST-1', "
+        "'2026-08-25', 'EUR', '1122003017', '123456789', 'Muster GmbH', 'Hauptstr. 1, 10115 Berlin', 'vat', 0, "
+        "'DE', 'vat_ue')"
+    )
+    conn.commit()
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        with pytest.raises(FakturyError, match="w walucie 'EUR' nie jest jeszcze obsługiwana"):
+            uslugi_faktury.koryguj_i_zaksieguj(
+                cfg,
+                conn,
+                kontekst=kontekst,
+                numer_korygowanej="FV/2026/1",
+                nowe_netto={1: Decimal("800.00")},
+                przyczyna="Zmniejszenie sprzedazy",
+                typ_korekty=2,
+                data_wystawienia=date(2026, 8, 25),
+                dzisiaj=date(2026, 8, 25),
+                srodowisko="test",
+                http=client,
+            )
+    assert _liczba(conn, "SELECT COUNT(*) FROM faktura_sprzedazy WHERE seria = 'FK'") == 0
 
 
 def test_korekta_bez_remanentu_roku_odmawia_przed_numerem_i_ksef(conn, cfg, kontekst):
@@ -1474,7 +1568,10 @@ def test_wykonanie_zaliczki_po_przejsciu_na_ryczalt_odmawia_bez_wpisu_kpir(conn,
             seria="ZAL",
         )
     zal_id = zal.wystawienie.faktura_id
-    podatki_profil.zaplanuj_zmiane(
+    # `zaplanuj_zmiane` odmawia ryczałtu w środku roku (art. 9 ust. 1 ustawy o zryczałtowanym podatku). Baza może mieć
+    # taki rok z wcześniejszej wersji programu, więc scena zakłada go wprost: domknięty liniowy i nowy wiersz.
+    conn.execute("UPDATE profil_podatkowy SET obowiazuje_do = '2026-03-31' WHERE obowiazuje_do IS NULL")
+    podatki_profil.zapisz(
         conn,
         obowiazuje_od=date(2026, 4, 1),
         forma_opodatkowania="ryczalt",
