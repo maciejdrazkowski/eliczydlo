@@ -691,11 +691,15 @@ class EkranOss(QWidget):
         elif id_polecenia == _POL_IOSS_BRAK_COFNIECIE:
             self._wynik.setPlainText("Potwierdzenie braku sprzedaży IOSS cofnięte.")
         elif id_polecenia == _POL_REJESTRACJA:
+            # Zgoda na zamknięty okres dotyczy jednego zapisu: po udanym zapisie pole się odznacza, więc następny zapis
+            # bez zgody dostaje odmowę z listą wierszy.
+            self._potwierdz_zamkniete_rejestracja.setChecked(False)
             # Tekst wymienia wiersze przeliczone i zostawione w zamkniętym okresie; pusty, gdy zmiana żadnego nie dotknęła.
             self._wynik.setPlainText(
                 f"Rejestracja w OSS od {self._data_rejestracji_w_toku} zapisana.\n{wynik}".rstrip()
             )
         elif id_polecenia == _POL_KOREKTA:
+            self._korekta_potwierdz_zamkniete.setChecked(False)
             self._wynik.setPlainText(f"Data rejestracji i zakończenia w OSS poprawiona.\n{wynik}".rstrip())
         elif id_polecenia == _POL_PRZELICZ:
             self._wynik.setPlainText(str(wynik))
