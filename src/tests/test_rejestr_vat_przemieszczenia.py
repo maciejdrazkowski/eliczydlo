@@ -602,6 +602,8 @@ def test_czesciowe_ustanie_daje_wdt_za_czesc_a_reszta_wraca(cfg_i_baza):
     )
 
     assert dowod == "WEW/2027/0001"
+    # Dowód wywozu przed terminem deklaracji za 2027-10: WDT wchodzi z 0 % w tym okresie.
+    _dowod(conn, "WEW/2027/0001")
     # WDT za utracone 1 000 zł, obowiązek 15.10.2027, więc okres 2027-10.
     assert dane.zbierz(conn, "2027-10").k_21 == Decimal("1000.00")
     wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
