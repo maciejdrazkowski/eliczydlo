@@ -10,6 +10,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Strona: lista encji dla nieistniejącego dokumentu daje 404 z komunikatem zamiast błędu 500. Komunikat o braku teki wskazuje przycisk „Zbuduj tekę”, tak jak jest na stronie.
 - Prognoza gotówki: faktura zakupu zapłacona dokładnie po potrąceniu korekty nie daje już pozycji (wcześniej 30 zł z terminem faktury i -30 zł za korektę). Zapłata większa od należności po korekcie daje jedną pozycję z ujemną różnicą (nadpłatą), a nie dwie kwoty.
 - Blokada duplikatu dokumentów, gdy oba wpisy są już w księdze: wskazówka podaje `dokumenty nie-duplikat` dla dwóch różnych faktur (nic nie trzeba stornoć) i `dokumenty duplikat` po stornie tej samej faktury. Dotychczas po stornie i wycofaniu VAT blokada zostawała, bo para bez werdyktu nadal była na liście.
 - Import usług od usługodawcy bez numeru VAT (wpis BRAK) znowu się zapisuje. Z UE odmawiał cały zapis, a spoza UE w KPiR trafiało „USBRAK”. Kol. 5 KPiR i JPK_PKPiR to teraz sam kod kraju (np. DE, US, GR). Kraj „EL” program odrzuca, bo Grecja ma kod GR.
