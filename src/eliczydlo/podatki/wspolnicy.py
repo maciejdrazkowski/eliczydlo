@@ -437,7 +437,9 @@ def policz_zaliczki(
             dochod_udzialu = (dochod_spolki * Decimal(w.udzial.numerator) / Decimal(w.udzial.denominator)).quantize(
                 _GROSZ, rounding=ROUND_HALF_UP
             )
-            podstawa_zl = dochod_udzialu.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+            # Strata narastająco daje podstawę zero, nie ujemną: baza nie przyjmuje ujemnej podstawy (CHECK w 0134),
+            # a nadpłatę rozlicza PIT-36L (jak w docstringu funkcji).
+            podstawa_zl = max(dochod_udzialu.quantize(Decimal("1"), rounding=ROUND_HALF_UP), _ZERO)
             zaliczka_narast = obliczenia.podatek_liniowy(podstawa_zl, stawka_pit=stawka)
             wczesniej = _zaliczki_wspolnika_w_roku_przed(conn, w.id, miesiac)
             zaliczka = max(zaliczka_narast - wczesniej, _ZERO)
