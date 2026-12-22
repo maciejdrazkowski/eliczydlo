@@ -42,7 +42,7 @@ Korekta liczy różnicę względem ostatnio ZŁOŻONEJ informacji: BYŁO zapisan
 w rejestrze złożeń (odnotowanie `vat-ue zloz` po skrócie sha256 pliku),
 JEST policzony z rejestru sprzedaży. Okres korekty to okres transakcji
 PIERWOTNEJ — korzeń łańcucha `koryguje_fakture_id` — nie miesiąc wystawienia
-korekty. Okresy sprzed programu wymagają ręcznego odnotowania BYŁO.
+korekty. Okresów sprzed programu nie da się skorygować w programie: nie ma ręcznego wpisu BYŁO (odnotować można tylko plik wygenerowany przez program). Taką korektę składa się poza programem.
 
 Odmowy (wyjątek `VatUeError`, nie cicha pozycja):
 
