@@ -6225,10 +6225,12 @@ def zamknij_znacznik_niepelnosprawnosci(
 
 
 def usun_znacznik_niepelnosprawnosci(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, znacznik_id: int, powod: str
 ) -> None:
-    """Usuwa błędny znacznik; ślad w dzienniku trzyma jego dane sprzed usunięcia."""
-    uslugi_place.usun_znacznik_niepelnosprawnosci(cfg, conn, kontekst=kontekst, znacznik_id=znacznik_id)
+    """Usuwa błędny znacznik; ślad w dzienniku trzyma jego dane sprzed usunięcia i powód. Bez powodu odmowa."""
+    uslugi_place.usun_znacznik_niepelnosprawnosci(
+        cfg, conn, kontekst=kontekst, znacznik_id=znacznik_id, powod=powod
+    )
 
 
 def ustaw_zfss_dobrowolny(

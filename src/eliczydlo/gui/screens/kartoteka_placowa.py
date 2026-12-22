@@ -512,8 +512,9 @@ _STOPIEN_NIEPELNOSPRAWNOSCI: tuple[tuple[str, str], ...] = (
 
 
 class _ZnacznikZmianaDialog(QDialog):
-    """Zamknięcie znacznika bez końca ostatnim dniem okna albo usunięcie błędnego wpisu. Numer znacznika to
-    numer z listy na stronie kartoteki albo z `place znacznik lista`; program nie zgaduje, który wpis jest właściwy."""
+    """Zamknięcie znacznika bez końca ostatnim dniem okna albo usunięcie błędnego wpisu z powodem, który idzie do
+    dziennika. Numer znacznika to numer z listy na stronie kartoteki albo z `place znacznik lista`; program nie
+    zgaduje, który wpis jest właściwy."""
 
     def __init__(self, tytul: str, *, z_data: bool, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -523,11 +524,15 @@ class _ZnacznikZmianaDialog(QDialog):
         self._numer.setPlaceholderText("numer z listy znaczników")
         self._do = QLineEdit()
         self._do.setPlaceholderText("RRRR-MM-DD")
+        self._powod = QLineEdit()
+        self._powod.setPlaceholderText("dlaczego wpis był błędny")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Numer znacznika:", self._numer)
         if z_data:
             uklad_formularza.addRow("Ostatni dzień okna:", self._do)
+        else:
+            uklad_formularza.addRow("Powód usunięcia:", self._powod)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -545,6 +550,8 @@ class _ZnacznikZmianaDialog(QDialog):
             brakujace.append("numer znacznika (liczba)")
         if self._z_data and not self._do.text().strip():
             brakujace.append("ostatni dzień okna")
+        if not self._z_data and not self._powod.text().strip():
+            brakujace.append("powód usunięcia")
         if brakujace:
             QMessageBox.warning(self, "Brak danych", "Uzupełnij: " + ", ".join(brakujace) + ".")
             return
@@ -554,6 +561,8 @@ class _ZnacznikZmianaDialog(QDialog):
         dane: dict[str, object] = {"znacznik_id": int(self._numer.text().strip())}
         if self._z_data:
             dane["do_tekst"] = self._do.text().strip()
+        else:
+            dane["powod"] = self._powod.text()
         return dane
 
 
@@ -719,6 +728,7 @@ def _opis_pfron(wplata: WplataPfron) -> str:
         f"(z nich z orzeczeniem: {wplata.wylaczone_z_orzeczeniem}), niepełnosprawnych: {wplata.etaty_niepelnosprawnych}, "
         f"brakujące do 6 %: {wplata.brakujace_etaty}\n"
         f"Przeciętne wynagrodzenie: {wplata.przecietne_wynagrodzenie} zł"
+        + (f"\nZastrzeżenie: {wplata.zastrzezenie}" if wplata.zastrzezenie else "")
     )
 
 
@@ -726,17 +736,19 @@ def _opis_zfss(zestawienie: ZestawienieZfss) -> str:
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
         return f"Brak odpisu: {odpis.powod_braku}"
-    planowana = (
-        "\nKwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
-        "Po końcu roku skoryguj do faktycznej przeciętnej."
-        if zestawienie.planowana
-        else ""
-    )
-    return (
-        f"Odpis za {zestawienie.rok}: {odpis.kwota} zł\n"
-        f"Do 31 maja: {odpis.pierwsza_rata} zł, do 30 września: {odpis.druga_rata} zł"
-        f"{planowana}"
-    )
+    wynik = f"Odpis za {zestawienie.rok}: {odpis.kwota} zł"
+    if odpis.terminy_ustawowe:
+        wynik += f"\nDo 31 maja: {odpis.pierwsza_rata} zł, do 30 września: {odpis.druga_rata} zł"
+    else:
+        wynik += "\nRaty bez terminów ustawowych (fundusz na wniosek pracodawcy, art. 6 ust. 2a)"
+    if odpis.zastrzezenie:
+        wynik += f"\nZastrzeżenie: {odpis.zastrzezenie}"
+    if zestawienie.planowana:
+        wynik += (
+            "\nKwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś. "
+            "Po końcu roku skoryguj do faktycznej przeciętnej."
+        )
+    return wynik
 
 
 class _StatusOsobyDialog(QDialog):

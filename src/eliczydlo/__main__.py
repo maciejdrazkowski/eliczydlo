@@ -15589,6 +15589,7 @@ def _polecenie_place_znacznik_usun(args: argparse.Namespace) -> int:
             conn,
             kontekst=_kontekst(cfg, "place znacznik usun"),
             znacznik_id=args.id,
+            powod=args.powod,
         )
     except NieprawidloweDaneError as blad:
         print(f"Nie usunięto znacznika: {blad}", file=sys.stderr)
@@ -15658,8 +15659,13 @@ def _polecenie_place_zfss_zestawienie(args: argparse.Namespace) -> int:
             "Kwota planowana: miesiące, które jeszcze nie minęły, liczą się ze stanu etatów na dziś; "
             "po końcu roku skoryguj do faktycznej przeciętnej"
         )
-    print(f"Do 31 maja {args.rok}: {odpis.pierwsza_rata} zł (co najmniej 75 %, art. 6 ust. 2)")
-    print(f"Do 30 września {args.rok}: {odpis.druga_rata} zł (reszta odpisu)")
+    if odpis.terminy_ustawowe:
+        print(f"Do 31 maja {args.rok}: {odpis.pierwsza_rata} zł (co najmniej 75 %, art. 6 ust. 2)")
+        print(f"Do 30 września {args.rok}: {odpis.druga_rata} zł (reszta odpisu)")
+    else:
+        print("Raty bez terminów ustawowych: fundusz na wniosek pracodawcy (art. 6 ust. 2a)")
+    if odpis.zastrzezenie:
+        print(f"Zastrzeżenie: {odpis.zastrzezenie}")
     return 0
 
 
@@ -15693,6 +15699,8 @@ def _polecenie_place_pfron_zestawienie(args: argparse.Namespace) -> int:
     print(f"Brakujące etaty do 6 %: {wplata.brakujace_etaty}")
     print(f"Przeciętne wynagrodzenie (kwartał, art. 2 pkt 4): {wplata.przecietne_wynagrodzenie} zł")
     print(f"Kwota wpłaty (DEK-I-0): {wplata.kwota} zł")
+    if wplata.zastrzezenie:
+        print(f"Zastrzeżenie: {wplata.zastrzezenie}")
     return 0
 
 
@@ -22563,6 +22571,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_znacznik_zamknij.add_argument("--do", required=True, metavar="RRRR-MM-DD")
     place_znacznik_usun = place_znacznik_sub.add_parser("usun", help="usuń błędny znacznik (zostaje ślad w dzienniku)")
     place_znacznik_usun.add_argument("--id", type=int, required=True, metavar="NUMER")
+    place_znacznik_usun.add_argument("--powod", required=True, help="dlaczego wpis był błędny (zostaje w dzienniku)")
     place_znacznik_sub.add_parser("lista", help="pokaż znaczniki wszystkich osób z numerami do zamknięcia albo usunięcia")
     place_zfss_parser = place_sub.add_parser(
         "zfss",
