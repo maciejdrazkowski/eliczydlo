@@ -269,6 +269,14 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     rok = int(miesiac_docelowy[:4])
     modul = stawki.pobierz_modul_stawek(rok)
     miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
+    if miesiac_docelowy < miesiac_startowy:
+        # Narastające liczenie idzie od startu do miesiąca docelowego; przed startem zakres jest odwrócony,
+        # a działalność nie ma wtedy dochodu, więc odmowa domenowa, a nie wyjątek programu.
+        raise PodatkiError(
+            f"Miesiąc {miesiac_docelowy} jest przed rozpoczęciem działalności ({miesiac_startowy}), "
+            "więc nie ma dla niego wyliczenia.",
+            kod="podatki.przed_rozpoczeciem",
+        )
     wynik = deklaracja.wylicz_narastajaco(
         conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
     )

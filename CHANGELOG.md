@@ -4,6 +4,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+### Poprawki
+
+- Miesiąc sprzed rozpoczęcia działalności nie przerywa już stanu miesiąca (kontrola, skrzynka, zamknięcie): krok 6 pokazuje „Oczekuje”, a wyliczenie płatności tego miesiąca odmawia z powodem zamiast wyjątku programu.
+
 ## 0.2.0 (2026-12-XX)
 
 ### Najważniejsze zmiany
