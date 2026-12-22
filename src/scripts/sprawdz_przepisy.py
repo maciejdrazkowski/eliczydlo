@@ -813,15 +813,22 @@ def zapisz_odnosniki_aktow(
 
     Akt, którego metadanych nie da się odczytać, zostaje z dotychczasowym wpisem, żeby błąd źródła
     nie wyczyścił pamięci i nie wywołał fali zgłoszeń przy następnym biegu.
+
+    Akt spoza poprawnie wczytanego pliku dostaje wpis z całym bieżącym stanem odnośników, bez podawania ich
+    w poleceniu: bez wpisu każdy jego odnośnik byłby nowy i polecenie nie dałoby się wykonać. Brakujący albo
+    zepsuty plik nie daje takiej inicjacji.
     """
     try:
         stan = dict(wczytaj_odnosniki(PLIK_ODNOSNIKOW))
+        plik_wczytany = PLIK_ODNOSNIKOW.exists()
     except BladZrodla as blad:
         raport.ostrzezenia.append(f"{blad}; odnośniki trzeba przyjąć od nowa")
         stan = {}
+        plik_wczytany = False
     nowy = dict(stan)
     nieprzyjete: set[str] = set()
     zauwazone: set[str] = set()
+    zainicjowane: list[tuple[str, int]] = []
     for eli in akty:
         zapamietany = stan.get(eli)
         try:
@@ -831,7 +838,11 @@ def zapisz_odnosniki_aktow(
             continue
         teraz = _odnosniki_metadanych(metadane)
         zauwazone |= teraz
-        zapamietane = zapamietany.odnosniki if zapamietany is not None else frozenset()
+        if zapamietany is None and plik_wczytany:
+            zapamietane = teraz
+            zainicjowane.append((eli, len(teraz)))
+        else:
+            zapamietane = zapamietany.odnosniki if zapamietany is not None else frozenset()
         nieprzyjete |= teraz - zapamietane - przyjete
         nowy[eli] = StanAktu(
             z_dnia=metadane.get("announcementDate") if isinstance(metadane.get("announcementDate"), str) else None,
@@ -850,6 +861,8 @@ def zapisz_odnosniki_aktow(
     if nieznane or nieprzyjete:
         return
     zapisz_odnosniki(nowy, PLIK_ODNOSNIKOW)
+    for eli, ile in zainicjowane:
+        raport.sprawdzone.append(f"{eli}: zainicjowano wpis aktu w {PLIK_ODNOSNIKOW.name}, odnośników: {ile}")
     raport.sprawdzone.append(f"zapisano odnośniki {len(akty)} aktów bazowych do {PLIK_ODNOSNIKOW.name}")
 
 

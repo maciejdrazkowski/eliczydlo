@@ -66,7 +66,9 @@ zgłoszenia etykietą `wzory-mf`, trzeci etykietą `przepisy`:
   metadanych aktu bazowego to wpis w logu. Plik odnośników zapisuje człowiek po obejrzeniu zgłoszeń:
   `python3 src/scripts/sprawdz_przepisy.py --zapisz-odnosniki ELI ...`, podając ELI obejrzanych zgłoszeń (np. `DU/2026/1713`),
   tak jak skróty brzmienia. Bez podanego ELI polecenie odmawia, gdy w odnośnikach są nowe, i plik zostaje bez zmian;
-  odnośnik zapisany bez obejrzenia wyciszyłby zgłoszenie na zawsze.
+  odnośnik zapisany bez obejrzenia wyciszyłby zgłoszenie na zawsze. Akt bazowy, którego jeszcze nie ma
+  w pliku, dostaje wpis ze wszystkimi swoimi odnośnikami bez podawania ich, o ile plik się wczytał;
+  brakujący albo zepsuty plik nie daje takiej inicjacji.
 
 Zgłoszenie znaczy zmianę wzoru albo API po stronie MF lub ZUS, nie błąd programu. Czujka niczego
 sama nie pobiera do repozytorium i nie zmienia programu; błąd sieci to ostrzeżenie w logu biegu,
