@@ -31,8 +31,12 @@ reżimy — ten pierwszy przetrwał zniesienie drugiego. Tabele `rejestr_vat_*`
 - Zakup (`TDowoduZakupu`): `MK`, `VAT_RR`, `WEW`.
 - Procedury sprzedaży w schemie: `WSTO_EE`, `IED`, `TP`, `TT_WNT`, `TT_D`,
   `MR_T`, `MR_UZ`, `I_42`, `I_63`, `B_SPV`, `B_SPV_DOSTAWA`, `B_MPV_PROWIZJA`.
-  Sprzedaż OSS (WSTO, TBE) w kraju konsumenta wpada do K_11 jak `np I` (dostawa poza
-  terytorium kraju); deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`.
+  `WSTO_EE` niesie wiersz z WSTO/TBE, który zostaje w ewidencji po polskiej stawce (§ 10 ust. 4 pkt 2a
+  rozporządzenia). Sprzedaż OSS (WSTO, TBE) w kraju konsumenta nie wchodzi do K_11 (§ 10 ust. 1 pkt 3
+  rozporządzenia, od 1.01.2022 z wyłączeniem procedur z działu XII rozdziału 6a): wiersz zostaje bez kwot K
+  (`oss_procedura`), a JPK go pomija. „W procedurze" znaczy WSTO/TBE ze stawką państwa z dnia sprzedaży
+  w rejestracji OSS (`oss.sprzedaz.rejestracja_na`); sprzedaż przed rejestracją albo po jej zakończeniu idzie do K_11
+  jak `np I`. Deklaracja VIU-DO jest poza rejestrem, w poleceniu `oss`. Wiersz niesie `oss_netto`: netto w złotych pozycji OSS wyjęte z K przy zasileniu (wiersze sprzed migracji 0343 mają 0). Uzgodnienie KPiR z JPK i proporcja art. 90 czytają ją z wiersza, a nie z dat rejestracji.
   Poza zakresem tej wersji (bez marży i bonów) jest tylko `TP` (powiązania,
   art. 32 ust. 2 pkt 1 ustawy o VAT) — kolumna `tp` istnieje, domyślnie `0`
   (nabywca będący podmiotem powiązanym ze sprzedawcą dostaje fakturę

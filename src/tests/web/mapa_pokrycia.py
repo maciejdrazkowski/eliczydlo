@@ -106,6 +106,8 @@ MAPA: dict[str, Wpis] = {
     # Zatrzymanie i wznowienie szablonu cyklicznego: strona planów i CLI wołają tę samą usługę.
     "zatrzymaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     "wznow_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
+    # Zdjęcie wskazania zastępowanej faktury ze szkicu: kreator na stronie, okno i `faktury odepnij-zastepowana`.
+    "odepnij_zastepowana_od_szkicu": Wpis("faktury_sprzedaz", "2"),
     "dodaj_szablon_cykliczny": Wpis("faktury_sprzedaz", "2"),
     # Kartoteka pozycji na stronie planów: dodanie, zmiana ceny, aktywacja (ta sama usługa co CLI `pozycje`).
     "dodaj_pozycje_kartoteki": Wpis("faktury_sprzedaz", "2"),
@@ -259,6 +261,8 @@ MAPA: dict[str, Wpis] = {
     "otworz_okres_obrotowy": Wpis("zamkniecia", "4"),
     "zamknij_okres": Wpis("zamkniecia", "4"),
     "rozlicz_wynik_finansowy": Wpis("zamkniecia", "4"),
+    "wycen_zobowiazania_walutowe": Wpis("zamkniecia", "4"),
+    "cofnij_wycene_zobowiazania": Wpis("zamkniecia", "4"),
     "zapisz_remanent_poczatkowy": Wpis("remanenty", "4"),
     "zapisz_remanent_koncowy": Wpis("remanenty", "4"),
     "zapisz_remanent_miesieczny": Wpis("remanenty", "4"),
@@ -305,6 +309,8 @@ MAPA: dict[str, Wpis] = {
     "zapisz_vat_ue": Wpis("vat_ue", "4"),
     # Procedura OSS (VIU-DO): okno, strona i CLI `oss` wołają te same funkcje; ekran „OSS” w etapie 4.
     "zarejestruj_oss": Wpis("oss", "4"),
+    "korekta_rejestracji_oss": Wpis("oss", "4"),
+    "przelicz_wiersze_oss": Wpis("oss", "4"),
     "ustaw_kurs_ebc_oss": Wpis("oss", "4"),
     "zloz_viu_do": Wpis("oss", "4"),
     "zarejestruj_ioss": Wpis("oss", "4"),
@@ -405,6 +411,8 @@ MAPA: dict[str, Wpis] = {
     "dodaj_pozycje_listy_plac": Wpis("lista_plac", "5b"),
     # Usunięcie pozycji i roboczej listy: okno, strona i CLI (`place lista pozycja-usun`, `place lista usun`) wołają te same usługi.
     "usun_pozycje_listy_plac": Wpis("lista_plac", "5b"),
+    # Wpis rodzaju umowy pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-rodzaj` wołają tę usługę).
+    "ustaw_rodzaj_pozycji_listy_plac": Wpis("lista_plac", "5b"),
     "usun_liste_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),
@@ -478,6 +486,7 @@ MAPA: dict[str, Wpis] = {
     "eksportuj_sprawozdanie": Wpis("sprawozdanie", "5"),
     "eksportuj_sprawozdanie_xml": Wpis("sprawozdanie", "5"),
     "zapisz_zatrudnienie": Wpis("sprawozdanie", "5"),
+    "ustaw_status_roku_poprzedniego": Wpis("sprawozdanie", "5"),
     "zapisz_podpis": Wpis("sprawozdanie", "5"),
     "zapisz_teksty_sprawozdania": Wpis("sprawozdanie", "5"),
     "wydruk_dokumentacji_polityki": Wpis("sprawozdanie", "5"),

@@ -82,6 +82,7 @@ class OpisZapisu:
 ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
+        "wyceny_zobowiazan",
         "dzien_obowiazku_importu",
         # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
         "pobierz_skrzynke_pracy_z_kopii",
@@ -133,6 +134,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pozycje_wywozu_ue",
         # Lista otwartych wysyłek czyta kopię bazy; okno i strona pokazują ją przed przejęciem, powrotem albo ustaniem.
         "otwarte_call_off",
+        # Przejęcia i powroty z numerami do anulowania: okno pokazuje je przed anulowaniem zdarzenia call-off.
+        "zdarzenia_call_off",
         # Lista wyłączeń bez powrotu i ustania tylko czyta rejestr.
         "otwarte_wylaczenia",
         # Odczyty OSS: stan progu i wydruk VIU-DO czytają kopię bazy, bez zapisu.
@@ -330,6 +333,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "cofnij_zerowa_sprzedaz_vat",
     "dodaj_konto",
     "ustaw_konto_sprawozdania",
+    "ustaw_status_roku_poprzedniego",
     "ustaw_znacznik_jpk_kr",
     "zamknij_konto",
     "cofnij_decyzje_propozycji_bankowa",
@@ -497,6 +501,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_regule_bankowa",
     "usun_nieobecnosc_listy_plac",
     "usun_pozycje_listy_plac",
+    "ustaw_rodzaj_pozycji_listy_plac",
     "usun_liste_plac",
     "usun_nieobecnosc_zus_rsa",
     "usun_regule_zakupu",
@@ -533,6 +538,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_szablon_cykliczny",
     "zatrzymaj_szablon_cykliczny",
     "wznow_szablon_cykliczny",
+    "odepnij_zastepowana_od_szkicu",
     "dodaj_wyposazenie",
     "dodaj_umowe",
     "dodaj_umowe_z_bajtow",
@@ -611,6 +617,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "otworz_okres_obrotowy",
     "rozlicz_wynik_finansowy",
     "zamknij_okres",
+    "wycen_zobowiazania_walutowe",
+    "cofnij_wycene_zobowiazania",
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
     "zapisz_remanent_miesieczny",
@@ -641,6 +649,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_wplate",
     "zapisz_vat_ue",
     "zarejestruj_oss",
+    "korekta_rejestracji_oss",
+    "przelicz_wiersze_oss",
     "ustaw_kurs_ebc_oss",
     "zloz_viu_do",
     "zarejestruj_ioss",
@@ -827,6 +837,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
+        "wycen_zobowiazania_walutowe",
+        "cofnij_wycene_zobowiazania",
         "rozstrzygnij_probe_ksef_recznie",
         "zamknij_probe_jpk",
         "wyslij_fakture_email",

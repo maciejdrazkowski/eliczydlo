@@ -63,6 +63,7 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_sprawozdanie import (
     PodpisDialog,
     TekstySprawozdaniaDialog,
+    StatusRokuDialog,
     ZatrudnienieDialog,
 )
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
@@ -90,6 +91,7 @@ _POL_EKSPORT = "ksiegi_sprawozdanie_eksport"
 _POL_DOKUMENTACJA = "ksiegi_sprawozdanie_dokumentacja_polityki"
 _POL_PROGI = "ksiegi_sprawozdanie_progi"
 _POL_ZATRUDNIENIE = "ksiegi_sprawozdanie_zatrudnienie"
+_POL_STATUS_ROKU = "ksiegi_sprawozdanie_status_roku"
 _POL_PODPIS = "ksiegi_sprawozdanie_podpis"
 _POL_XML = "ksiegi_sprawozdanie_xml"
 _POL_TEKSTY = "ksiegi_sprawozdanie_teksty"
@@ -226,6 +228,8 @@ class EkranSprawozdanie(QWidget):
         self._przycisk_progi.clicked.connect(self._ocen_progi)
         self._przycisk_zatrudnienie = QPushButton("Zatrudnienie…")
         self._przycisk_zatrudnienie.clicked.connect(self._wpisz_zatrudnienie)
+        self._przycisk_status_roku = QPushButton("Status roku poprzedniego…")
+        self._przycisk_status_roku.clicked.connect(self._wpisz_status_roku)
         self._przycisk_podpis = QPushButton("Podpis i badanie…")
         self._przycisk_podpis.clicked.connect(self._wpisz_podpis)
         self._etykieta_progi = QLabel("Kategoria jednostki: —")
@@ -277,6 +281,7 @@ class EkranSprawozdanie(QWidget):
         karta_progi.dodaj(self._etykieta_pozycje)
         pasek_wpisow = QHBoxLayout()
         pasek_wpisow.addWidget(self._przycisk_zatrudnienie)
+        pasek_wpisow.addWidget(self._przycisk_status_roku)
         pasek_wpisow.addWidget(self._przycisk_podpis)
         pasek_wpisow.addWidget(self._przycisk_teksty)
         pasek_wpisow.addStretch(1)
@@ -297,6 +302,7 @@ class EkranSprawozdanie(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_DOKUMENTACJA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PROGI, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZATRUDNIENIE, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_STATUS_ROKU, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PODPIS, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_XML, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_TEKSTY, self._blad)
@@ -372,6 +378,27 @@ class EkranSprawozdanie(QWidget):
             dzien=dzien,
             okres_id=self._okres_id(),
             opis="Zatrudnienie w etatach do sprawozdania.",
+        )
+
+    def _wpisz_status_roku(self) -> None:
+        self._pokaz_formularz_status_roku(None)
+
+    def _pokaz_formularz_status_roku(self, zapisane: dict[str, str] | None) -> None:
+        dialog = StatusRokuDialog(self, zapisane=zapisane)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        kategoria, osoba, dzien = dialog.wartosci()
+        self._wyslane[_POL_STATUS_ROKU] = {"kategoria": kategoria, "osoba": osoba, "dzien": dzien}
+        self._zaslona.pokaz("Zapisuję status roku poprzedniego…")
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STATUS_ROKU,
+            polecenia.ustaw_status_roku_poprzedniego,
+            kategoria=kategoria,
+            osoba=osoba,
+            dzien=dzien,
+            okres_id=self._okres_id(),
+            opis="Status jednostki w roku poprzedzającym okres.",
         )
 
     def _wpisz_podpis(self) -> None:
@@ -532,7 +559,7 @@ class EkranSprawozdanie(QWidget):
             self._przycisk_progi.setEnabled(True)
             self._zaslona.ukryj()
             self._pokaz_progi(wynik)  # type: ignore[arg-type]
-        elif id_polecenia in (_POL_ZATRUDNIENIE, _POL_PODPIS):
+        elif id_polecenia in (_POL_ZATRUDNIENIE, _POL_STATUS_ROKU, _POL_PODPIS):
             self._zaslona.ukryj()
             QMessageBox.information(self, "Zapisano", "Dane do sprawozdania zapisane.")
             self._ocen_progi()
@@ -621,6 +648,8 @@ class EkranSprawozdanie(QWidget):
             return
         if id_polecenia == _POL_ZATRUDNIENIE:
             self._pokaz_formularz_zatrudnienia(wartosci)
+        elif id_polecenia == _POL_STATUS_ROKU:
+            self._pokaz_formularz_status_roku(wartosci)
         elif id_polecenia == _POL_PODPIS:
             self._pokaz_formularz_podpisu(wartosci)
         elif id_polecenia == _POL_TEKSTY:

@@ -40,6 +40,7 @@ from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import pit36_dane
+from eliczydlo.podatki import pit36_ulgi
 from eliczydlo.podatki import pit36_xml
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
@@ -1516,6 +1517,7 @@ class Pit28Ryczaltu:
 KOD_PIT28_XML_NAJEM = "ryczalt.pit28_xml_najem"
 KOD_PIT28_XML_SPOSOB = "ryczalt.pit28_xml_sposob_mieszany"
 KOD_PIT28_XML_ADRES = "ryczalt.pit28_xml_brak_adresu"
+KOD_PIT28_XML_ULGI = "ryczalt.pit28_xml_ulgi_czesci_b"
 
 
 def _miesiace_ryczaltu(conn: sqlite3.Connection, rok: int) -> list[str]:
@@ -1689,6 +1691,14 @@ def _zeznanie_pit28_xml_zapisz(
             f"Wzór PIT-28(28) obowiązuje za {pit28_xml.ROK_WZORU} r., a zlecono rok {rok}. "
             "Brak wzoru dla tego roku, program nie zgaduje struktury.",
             kod=pit28_xml.KOD_BRAK_WZORU,
+        )
+    ulgi = pit36_ulgi.wczytaj(conn, rok)
+    if ulgi.ikze or ulgi.darowizny or ulgi.internet is not None:
+        raise PodatkiError(
+            f"W {rok} r. są wpisy ulg z części B PIT/O (wpłaty na IKZE, darowizny albo internet). PIT-28 XML nie "
+            "wpisuje ich do poz. 99 ani nie odlicza od ryczałtu, więc zeznanie z nimi byłoby zawyżone. "
+            "Zeznanie XML nie powstaje. Ulgi z części B trzeba rozliczyć poza tym programem.",
+            kod=KOD_PIT28_XML_ULGI,
         )
     dane = pit28_roczny(conn, rok=rok, data_zakonczenia=cfg.data_zakonczenia)
     if dane.przychod_pkt_4 != Decimal("0"):
