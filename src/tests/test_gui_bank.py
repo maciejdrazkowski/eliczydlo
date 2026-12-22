@@ -599,17 +599,93 @@ def test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu(tmp_path, con
     tresc_przed = plik.read_bytes()
     assert b"pewne" not in tresc_przed
 
-    pliki = polecenia.zatwierdz_dopasowanie(
+    wynik = polecenia.zatwierdz_dopasowanie(
         cfg, conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz", kontekst=kontekst
     )
 
-    assert plik in pliki
+    assert plik in wynik.pliki
     tresc_po = plik.read_bytes()
     assert tresc_po != tresc_przed
     assert b"pewne" in tresc_po
     # Pozycja rozstrzygnięta znika z nierozliczonych, bez powtórnego wołania:
     pozostale = polecenia.pobierz_nierozliczone_pozycje_wyciagu(cfg, conn, OKRES, kontekst=kontekst)
     assert pozostale == ()
+
+
+def test_rozdzial_z_okna_przekazuje_przydzialy_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Rozdziel wpłatę…”: tekst `ID:KWOTA; ID:KWOTA` z pola zamienia się na pary (id, tekst kwoty) i idzie do
+    `polecenia.rozdziel_wplate`. Sumę i resztę sprawdza usługa; atrapa tylko zapamiętuje argumenty."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1353.00"), opis="przelew za dwie faktury"
+        ),
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs)
+
+    monkeypatch.setattr(gui_polecenia, "rozdziel_wplate", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QInputDialog.getText",
+        lambda *a, **k: ("12:1230,00; 13:123,00", True),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozdziel()
+
+        qtbot.waitUntil(lambda: przekazane.get("przydzialy") == [(12, "1230,00"), (13, "123,00")], timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cofnij_przypisanie_z_okna_przekazuje_pozycje_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Cofnij przypisanie…”: numer pozycji z dialogu idzie do `polecenia.cofnij_przypisanie`, tą samą usługą
+    co CLI `bank cofnij-przypisanie` i strona."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1230.00"), opis="przelew"
+        ),
+    )
+    przekazane: list[int] = []
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.append(pozycja_id)
+
+    monkeypatch.setattr(gui_polecenia, "cofnij_przypisanie", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (7, True))
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._cofnij_przypisanie()
+
+        qtbot.waitUntil(lambda: przekazane == [7], timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 def test_oznacz_bez_dopasowania_z_adaptera_mutuje_bez_regeneracji_eksportu(

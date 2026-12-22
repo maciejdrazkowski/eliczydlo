@@ -219,6 +219,9 @@ MAPA: dict[str, Wpis] = {
     "importuj_csv_wyciagu": Wpis("bank", "3"),
     "importuj_csv_wyciagu_z_bajtow": Wpis("bank", "3"),
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
+    # Rozdział wpłaty na kilka faktur i cofnięcie przypisania: okno, strona i CLI wołają te same usługi.
+    "rozdziel_wplate": Wpis("bank", "3"),
+    "cofnij_przypisanie": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
     "rozlicz_rozrachunek": Wpis("bank", "3"),

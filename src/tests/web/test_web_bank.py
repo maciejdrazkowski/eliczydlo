@@ -792,6 +792,71 @@ def test_skladka_zus_na_stronie_wymaga_kwoty_zdrowotnej_i_zapisuje_tylko_ja(klie
     assert baza_ksiegowa.execute("SELECT count(*) FROM wplata").fetchone()[0] == 1
 
 
+@pokrywa_mutacje("rozdziel_wplate")
+def test_rozdzial_wplaty_na_strone_zapisuje_przydzialy_w_groszach_i_odmawia_zlej_sumy(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia
+):
+    """Strona: wpłata 1353,00 zł rozdzielona na faktury 1230,00 zł i 123,00 zł zapisuje dwa przydziały w groszach
+    (123000 i 12300). Suma różna od wpłaty to odmowa, która nie zostawia żadnego przydziału."""
+    from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+
+    fv1 = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    fv2 = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/2", pozycje=(("23", "100.00", "23.00"),))
+    wplata = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1353.00"), opis="przelew za dwie faktury")
+
+    zla_suma = klient.post(
+        "/bank/rozdziel",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(wplata),
+            "przydzialy": f"{fv1}:1230,00;{fv2}:100,00",
+            "token_operacji": TOKEN,
+        },
+    )
+    assert zla_suma.status_code == 200, zla_suma.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie").fetchone()[0] == 0
+
+    dobra = klient.post(
+        "/bank/rozdziel",
+        data={
+            "csrf": csrf_sesji,
+            "pozycja_id": str(wplata),
+            "przydzialy": f"{fv1}:1230,00;{fv2}:123,00",
+            "token_operacji": TOKEN,
+        },
+    )
+    assert dobra.status_code == 200, dobra.text
+    assert "wpłata rozdzielona na 2 faktur" in dobra.text
+    assert baza_ksiegowa.execute(
+        "SELECT faktura_sprzedazy_id, kwota_grosze FROM wyciag_pozycja_przypisanie "
+        "WHERE pozycja_id = ? ORDER BY faktura_sprzedazy_id",
+        (wplata,),
+    ).fetchall() == [(fv1, 123000), (fv2, 12300)]
+
+
+@pokrywa_mutacje("cofnij_przypisanie")
+def test_cofniecie_przypisania_na_stronie_zdejmuje_fk_i_przydzialy(klient, csrf_sesji, baza_ksiegowa):
+    """Strona: cofnięcie przypisania rozdzielonej wpłaty zdejmuje przydziały i powiązanie pozycji z fakturą,
+    a pozycja wraca do nierozliczonych."""
+    from eliczydlo.bank import dopasowanie as dop
+    from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje
+
+    fv1 = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/1", pozycje=(("23", "1000.00", "230.00"),))
+    fv2 = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/2", pozycje=(("23", "100.00", "23.00"),))
+    wplata = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1353.00"), opis="przelew za dwie faktury")
+    dop.rozdziel_wplate(baza_ksiegowa, wplata, przydzialy=[(fv1, Decimal("1230.00")), (fv2, Decimal("123.00"))])
+
+    odp = klient.post(
+        "/bank/cofnij-przypisanie",
+        data={"csrf": csrf_sesji, "pozycja_id": str(wplata), "token_operacji": TOKEN},
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "przypisanie cofnięte" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie WHERE pozycja_id = ?", (wplata,)).fetchone()[0] == 0
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (wplata,)).fetchone()[0] is None
+
+
 @pokrywa_mutacje("cofnij_decyzje_propozycji_bankowa")
 def test_cofniecie_zatwierdzenia_na_stronie_usuwa_wplate_i_wraca_pozycje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Strona: zatwierdzenie tworzy wpłatę, sekcja „Rozstrzygnięte propozycje wpisów” ja pokazuje,
@@ -891,11 +956,22 @@ def test_rozstrzygniecie_rozjazdu_sald_zapisuje_decyzje_bez_przepinania(klient, 
     assert bank_salda.rozjazdy(baza_ksiegowa) == ()
 
 
-def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_formularza(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Pole `kurs` formularza idzie do usługi: rachunek w walucie faktury bez kursu daje odmowę
-    z komunikatem i bez przypisania; z kursem 4,2500 przypisanie i wpis różnicy w KPiR."""
+def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_nbp(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """C038#8: program nie przyjmuje kursu spoza tabeli NBP. Kurs 4,3500 różny od tabeli (stub NBP: 4,2500) odmawia
+    bez przypisania; pole `kurs` puste bierze kurs NBP z dnia przed zapłatą i zapisuje wpis różnicy w KPiR."""
+    from types import SimpleNamespace
+
     from eliczydlo.bank import model as bank_model
     from eliczydlo.kpir import model as kpir_model
+
+    monkeypatch.setattr(
+        "eliczydlo.kursy.nbp.pobierz",
+        lambda waluta, dzien, *a, **k: SimpleNamespace(
+            kurs=Decimal("4.2500"), tabela="173/A/NBP/2026", data_publikacji=dzien, blad=None
+        ),
+    )
     from tests.test_bank_roznice_kursowe import _faktura_zakupu_zagraniczna
 
     baza_ksiegowa.execute(
@@ -923,13 +999,14 @@ def test_rozstrzygniecie_zagranicznej_zaplaty_bierze_kurs_z_formularza(klient, c
     ).zaimportowane[0]
     dane = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "wybor": "zakup", "faktura_id": str(faktura_id)}
 
-    bez_kursu = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "", "token_operacji": TOKEN + "k1"})
+    spoza_tabeli = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "4,3500", "token_operacji": TOKEN + "k1"})
 
-    assert "wymaga kursu" in bez_kursu.text
+    assert "Program nie przyjmuje kursu spoza tabeli NBP" in spoza_tabeli.text
     assert baza_ksiegowa.execute("SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
 
     # Ten sam token co odmowa: przeglądarka wysyła poprawione pole z formularza, który nie dostaje nowego tokenu.
-    z_kursem = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "4,2500", "token_operacji": TOKEN + "k1"})
+    # Pole puste: program bierze kurs NBP z dnia przed zapłatą.
+    z_kursem = klient.post("/bank/rozstrzygnij", data={**dane, "kurs": "", "token_operacji": TOKEN + "k1"})
 
     assert z_kursem.status_code == 200 and "dopasowana" in z_kursem.text
     assert baza_ksiegowa.execute("SELECT kurs_platnosci FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == "4.2500"
