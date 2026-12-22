@@ -53,6 +53,7 @@ KOD_TYTUL_NIEUSTALONY = "podatki.wspolnik_tytul_nieustalony"
 KOD_TYTUL_WARTOSC = "podatki.wspolnik_tytul_wartosc"
 KOD_CHOROBOWA_NIEUSTALONA = "podatki.wspolnik_chorobowa_nieustalona"
 KOD_CHOROBOWA_WARTOSC = "podatki.wspolnik_chorobowa_wartosc"
+KOD_CHOROBOWA_OD = "podatki.wspolnik_chorobowa_od"
 
 #: Tytuł składek właściciela w okresie wspólnika (art. 9 ust. 3 u.s.u.s.): składki z JDG albo składki wspólnika.
 TYTUL_JDG = "jdg"
@@ -75,7 +76,8 @@ class OkresWspolnika:
     #: Tytuł składek przy zbiegu z JDG: 'jdg', 'wspolnik' albo `None` (nie wybrano).
     tytul_skladek: str | None = None
     #: Dobrowolna chorobowa zgłoszona przez właściciela (art. 11 ust. 2 u.s.u.s.): `True`, `False`, albo `None`
-    #: (brak odpowiedzi). Przy `None` składki okresu odmawiają, bo program nie zgaduje.
+    #: (brak odpowiedzi). Przy `None` składki okresu odmawiają, bo program nie zgaduje. To odpowiedź od początku
+    #: okresu; zmiany w trakcie okresu czyta `chorobowa_w_miesiacu` z tabeli `okres_wspolnika_chorobowa`.
     chorobowa: bool | None = None
 
 
@@ -219,8 +221,9 @@ def ustaw_tytul_skladek(conn: sqlite3.Connection, *, tytul_skladek: str) -> int:
 
 
 def ustaw_chorobowa(conn: sqlite3.Connection, *, chorobowa: bool) -> int:
-    """Zapisuje odpowiedź o dobrowolną chorobową w najnowszym okresie wspólnika i zwraca jego id. Odpowiedź
-    zmienia podstawę i składkę 2,45% za każdy miesiąc tego okresu, więc przed nią program nie liczy składek."""
+    """Zapisuje odpowiedź o dobrowolną chorobową od początku najnowszego okresu wspólnika i zwraca jego id.
+    Odpowiedź zmienia podstawę i składkę 2,45% za każdy miesiąc tego okresu, więc przed nią program nie liczy
+    składek. Zmiana, która już działa, idzie przez `zapisz_zmiane_chorobowej`, bo ta nadpisuje cały okres."""
     najnowszy = okres_do_zgloszenia(conn)
     with transakcja(conn):
         conn.execute(
@@ -228,6 +231,44 @@ def ustaw_chorobowa(conn: sqlite3.Connection, *, chorobowa: bool) -> int:
             (int(chorobowa), najnowszy.id),
         )
     return najnowszy.id
+
+
+def zapisz_zmiane_chorobowej(conn: sqlite3.Connection, *, okres_id: int, od: date, chorobowa: bool) -> None:
+    """Zapisuje odpowiedź obowiązującą od pierwszego dnia miesiąca `od`. Miesiące wcześniejsze zostają przy
+    odpowiedzi, która była w mocy (`chorobowa_po_zmianach`). Zapis z tym samym dniem zastępuje poprzedni."""
+    conn.execute(
+        "INSERT INTO okres_wspolnika_chorobowa (okres_wspolnika_id, od, chorobowa) VALUES (?, ?, ?) "
+        "ON CONFLICT (okres_wspolnika_id, od) DO UPDATE SET chorobowa = excluded.chorobowa",
+        (okres_id, od.isoformat(), int(chorobowa)),
+    )
+
+
+def zmiany_chorobowej(conn: sqlite3.Connection, okres_id: int) -> tuple[tuple[date, bool], ...]:
+    """Zmiany odpowiedzi o chorobową w okresie: pary (pierwszy dzień miesiąca, odpowiedź), od najwcześniejszej."""
+    wiersze = conn.execute(
+        "SELECT od, chorobowa FROM okres_wspolnika_chorobowa WHERE okres_wspolnika_id = ? ORDER BY od",
+        (okres_id,),
+    ).fetchall()
+    return tuple((date.fromisoformat(w[0]), bool(w[1])) for w in wiersze)
+
+
+def chorobowa_po_zmianach(
+    odpowiedz_poczatkowa: bool | None, zmiany: tuple[tuple[date, bool], ...], miesiac: date
+) -> bool | None:
+    """Odpowiedź obowiązująca za `miesiac` (dowolny dzień miesiąca): ostatnia zmiana, której pierwszy dzień
+    przypada na ten miesiąc albo wcześniej, a przed nimi odpowiedź z początku okresu. `zmiany` muszą być
+    posortowane rosnąco po dniu."""
+    pierwszy = miesiac.replace(day=1)
+    wartosc = odpowiedz_poczatkowa
+    for od, odpowiedz in zmiany:
+        if od <= pierwszy:
+            wartosc = odpowiedz
+    return wartosc
+
+
+def chorobowa_w_miesiacu(conn: sqlite3.Connection, okres: OkresWspolnika, miesiac: date) -> bool | None:
+    """Odpowiedź o chorobową, którą liczy składka `miesiac` w okresie `okres`. `None` = brak odpowiedzi."""
+    return chorobowa_po_zmianach(okres.chorobowa, zmiany_chorobowej(conn, okres.id), miesiac)
 
 
 def zamknij_okres(conn: sqlite3.Connection, *, obowiazuje_do: date) -> int:

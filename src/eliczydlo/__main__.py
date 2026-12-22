@@ -11695,16 +11695,18 @@ def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
                 )
                 print(f"Ustawiono tytuł składek {args.tytul_skladek} w okresie wspólnika nr {id_okresu}.")
             if args.chorobowa is not None:
-                id_okresu = uslugi_podatki.ustaw_chorobowa_wspolnika(
+                komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
                     cfg,
                     conn,
                     kontekst=_kontekst(cfg, f"podatki wspolnik-okres --chorobowa {args.chorobowa}"),
                     chorobowa_tekst=args.chorobowa,
+                    od_miesiaca_tekst=args.chorobowa_od,
+                    potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
                 )
-                print(f"Ustawiono chorobową dobrowolną {args.chorobowa} w okresie wspólnika nr {id_okresu}.")
+                print(komunikat)
             return 0
-        if args.chorobowa is not None:
-            print("BŁĄD: --chorobowa ustawia odpowiedź w istniejącym okresie, więc podaj go bez --od.")
+        if args.chorobowa is not None or args.chorobowa_od is not None or args.potwierdzam_korekte_dra:
+            print("BŁĄD: --chorobowa, --chorobowa-od i --potwierdzam-korekte-dra ustawiają odpowiedź w istniejącym okresie, więc podaj je bez --od.")
             return 1
         nowy_id = uslugi_podatki.zapisz_okres_wspolnika(
             cfg,
@@ -22019,6 +22021,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
     wspolnik_okres_parser.add_argument(
         "--chorobowa", default=None, choices=("tak", "nie"),
         help="dobrowolna chorobowa wspólnika (art. 11 ust. 2 u.s.u.s.): tak (zgłoszona, 2,45%%) albo nie; bez --od ustawia ją w najnowszym okresie",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--chorobowa-od", default=None, metavar="RRRR-MM-DD",
+        help="pierwszy dzień miesiąca, od którego obowiązuje zmiana chorobowej, nie wcześniej niż dziś; "
+        "pierwsza odpowiedź w okresie tego nie przyjmuje",
+    )
+    wspolnik_okres_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące, które zmiana chorobowej przelicza; bez flagi taka zmiana odmawia",
     )
     wspolnik_okres_parser.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD",

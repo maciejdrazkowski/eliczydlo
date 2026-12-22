@@ -89,6 +89,7 @@ from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
@@ -402,6 +403,11 @@ class DaneEwidencjiWplat:
     okresy: tuple[tuple[int, str], ...] = ()
 
 
+def _placi_cit(conn: sqlite3.Connection, cfg: Konfiguracja) -> bool:
+    """Czy podmiot płaci CIT, czyli prowadzi księgi handlowe. Ten sam napis, co rozgałęzienie w `uslugi.cit`."""
+    return cfg.rodzaj_ksiegi == uslugi_cit.RODZAJ_KSIEGI_CIT
+
+
 def _ryczalt_ma_wpisy(conn: sqlite3.Connection, rok: int) -> bool:
     """Czy `rok` ma przychód w ewidencji ryczałtu. Rok na ryczałcie nie prowadzi KPiR, więc jego przychody
     są tylko tutaj i rok bez KPiR nie jest pusty, dopóki ta ewidencja ma wpis."""
@@ -504,10 +510,13 @@ def dane_ewidencji_wplat(
         # wchodzi do podsumowania miesiąca (wiersz z zerem pod ewidencją byłby mylący).
         # Podatek z zleceń (PIT-8AR) płaci się przy wypłacie listy z ryczałtem, więc jest w formularzu,
         # a nie w podsumowaniu roku, tak jak PIT-4. Okno i strona biorą tę samą listę z tej funkcji.
+        # Zaliczka CIT jest w formularzu tylko dla podmiotu, który ją płaci (księgi handlowe, `uslugi.cit`).
+        # Pole „Okres obrotowy (zaliczka CIT)” ma wtedy rodzaj, do którego się odnosi, a JDG go nie widzi.
         rodzaje=tuple(
             (kod, wplaty.NAZWY_RODZAJOW[kod])
             for kod in (
                 *rodzaje_do_podsumowania,
+                *((wplaty.RODZAJ_ZALICZKA_CIT,) if rodzaj is None and _placi_cit(conn, cfg) else ()),
                 *((wplaty.RODZAJ_ZALICZKA_PIT8AR,) if rodzaj is None else ()),
                 wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA,
             )
@@ -2807,9 +2816,20 @@ def ustaw_chorobowa_wspolnika(
     *,
     kontekst: Kontekst,
     chorobowa_tekst: str,
-) -> int:
-    """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową w najnowszym
-    okresie wspólnika (`tak` albo `nie`). Bez odpowiedzi składki wspólnika odmawiają."""
+    od_miesiaca_tekst: str | None = None,
+    potwierdzam_korekte_dra: bool = False,
+    dzisiaj: date | None = None,
+) -> str:
+    """`podatki wspolnik-okres --chorobowa`, okno i strona: odpowiedź o dobrowolną chorobową (`tak` albo `nie`)
+    w najnowszym okresie wspólnika.
+
+    Pierwsza odpowiedź obowiązuje od początku okresu i nie podaje się dla niej dnia. Zmiana odpowiedzi, która
+    już działa, obowiązuje od pierwszego dnia wskazanego miesiąca (`od_miesiaca_tekst`, RRRR-MM-DD) i nie
+    może być wcześniejsza niż dzień zmiany: zgłoszenie działa od dnia złożenia, a nie wstecz. Miesiące przed
+    tym dniem zachowują składkę, którą liczyła poprzednia odpowiedź. Zmiana przelicza rozliczone miesiące od
+    tego dnia (wpłacona składka albo złożona DRA) tylko z `potwierdzam_korekte_dra`; program nie składa korekty
+    DRA, więc zwraca miesiące do korekty. Poprawka odpowiedzi bez dnia jest możliwa tylko wtedy, gdy w okresie
+    nic jeszcze nie zaczęło działać: brak zmian i brak rozliczonych miesięcy."""
     uslugi_kpir.wymagaj_kpir(cfg)
     odpowiedz = chorobowa_tekst.strip().lower()
     if odpowiedz not in ("tak", "nie"):
@@ -2819,31 +2839,117 @@ def ustaw_chorobowa_wspolnika(
             kod=podatki_wspolnik.KOD_CHOROBOWA_WARTOSC,
         )
     chorobowa = odpowiedz == "tak"
+    dzis = dzisiaj or date.today()
+    od: date | None = None
+    if od_miesiaca_tekst is not None and od_miesiaca_tekst.strip():
+        od = _parsuj_date_pola(od_miesiaca_tekst, blad=NieprawidloweDaneError, nazwa_pola="zmiana obowiązuje od")
     with operacja(conn, kontekst), transakcja(conn):
-        przed = podatki_wspolnik.okres_do_zgloszenia(conn)
-        if przed.chorobowa is not None and przed.chorobowa != chorobowa:
-            # Odpowiedź zmienia składkę za każdy miesiąc okresu, także zapłacony albo zgłoszony w DRA. Program
-            # nie składa korekty DRA ani nie zapisuje zmiany od wybranego dnia, więc taką zmianę odmawia.
-            rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
-                conn, od=przed.obowiazuje_od, do=przed.obowiazuje_do
-            )
-            if rozliczone:
+        okres = podatki_wspolnik.okres_do_zgloszenia(conn)
+        if okres.chorobowa is None:
+            if od is not None:
                 raise NieprawidloweDaneError(
-                    f"Zmiana odpowiedzi o chorobową zmienia składkę za rozliczone miesiące {', '.join(rozliczone)} "
-                    "(wpłacona składka albo złożona DRA). Program nie składa korekty DRA, więc nic się nie zmienia; "
-                    "zmianę zrób korektą DRA poza programem.",
-                    kod="podatki.korekta_dra_bez_potwierdzenia",
+                    "Pierwsza odpowiedź o chorobową obowiązuje od początku okresu wspólnika, więc nie podaje się "
+                    "dla niej dnia. Dzień podaje się przy zmianie odpowiedzi, która już działa.",
+                    kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
                 )
-        id_okresu = podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+            podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+            dziennik.zapisz(
+                conn,
+                operacja="okres_wspolnika_chorobowa",
+                encja="okres_wspolnika",
+                encja_id=okres.id,
+                dane_przed={"chorobowa": None},
+                dane_po={"chorobowa": chorobowa},
+            )
+            return f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz} od początku okresu."
+
+        zmiany = podatki_wspolnik.zmiany_chorobowej(conn, okres.id)
+        if od is None:
+            rozliczone_okresu = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(
+                conn, od=okres.obowiazuje_od, do=okres.obowiazuje_do
+            )
+            if zmiany or rozliczone_okresu:
+                raise NieprawidloweDaneError(
+                    "Zmiana odpowiedzi o chorobową, która już zaczęła działać, wymaga dnia, od którego obowiązuje: "
+                    f"podaj pierwszy dzień miesiąca (RRRR-MM-DD), nie wcześniej niż {dzis.isoformat()}.",
+                    kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+                )
+            przed = okres.chorobowa
+            if przed == chorobowa:
+                return f"Odpowiedź o chorobową bez zmian w okresie wspólnika nr {okres.id}."
+            podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+            dziennik.zapisz(
+                conn,
+                operacja="okres_wspolnika_chorobowa",
+                encja="okres_wspolnika",
+                encja_id=okres.id,
+                dane_przed={"chorobowa": przed},
+                dane_po={"chorobowa": chorobowa},
+            )
+            return f"Poprawiono odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz}."
+
+        if od.day != 1:
+            raise NieprawidloweDaneError(
+                "Zmiana odpowiedzi o chorobową obowiązuje od pierwszego dnia miesiąca, np. 2027-01-01. Składka "
+                "liczy się za miesiąc, a program nie dzieli miesiąca.",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if od < dzis:
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową nie działa wstecz: {od.isoformat()} jest przed dniem zmiany "
+                f"{dzis.isoformat()}. Miesiące, które minęły, zostają przy poprzedniej odpowiedzi.",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if od <= okres.obowiazuje_od.replace(day=1):
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową nie może obowiązywać od pierwszego miesiąca okresu wspólnika "
+                f"({okres.obowiazuje_od.strftime('%Y-%m')}); tę odpowiedź ustawia się od początku okresu.",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+        if okres.obowiazuje_do is not None and od > okres.obowiazuje_do:
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową wypada po końcu okresu wspólnika ({okres.obowiazuje_do.isoformat()}).",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_OD,
+            )
+
+        po_zmianach = tuple(sorted({**dict(zmiany), od: chorobowa}.items()))
+        rozliczone = podatki_ubezpieczenie.miesiace_rozliczone_wspolnika(conn, od=od, do=okres.obowiazuje_do)
+        do_korekty = tuple(
+            miesiac
+            for miesiac in rozliczone
+            if podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, zmiany, _pierwszy_dzien_miesiaca(miesiac))
+            != podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, po_zmianach, _pierwszy_dzien_miesiaca(miesiac))
+        )
+        if do_korekty and not potwierdzam_korekte_dra:
+            raise NieprawidloweDaneError(
+                f"Zmiana odpowiedzi o chorobową od {od.isoformat()} zmienia składkę za rozliczone miesiące "
+                f"{', '.join(do_korekty)} (wpłacona składka albo złożona DRA). Program nie składa korekty DRA, "
+                "więc bez potwierdzenia nic się nie zmienia.\n"
+                "CO ZROBIĆ: potwierdź korektę DRA za te miesiące (`--potwierdzam-korekte-dra` w CLI; pole "
+                "potwierdzenia w oknie i na stronie).",
+                kod="podatki.korekta_dra_bez_potwierdzenia",
+            )
+        przed_od = podatki_wspolnik.chorobowa_po_zmianach(okres.chorobowa, zmiany, od)
+        podatki_wspolnik.zapisz_zmiane_chorobowej(conn, okres_id=okres.id, od=od, chorobowa=chorobowa)
         dziennik.zapisz(
             conn,
             operacja="okres_wspolnika_chorobowa",
             encja="okres_wspolnika",
-            encja_id=id_okresu,
-            dane_przed={"chorobowa": przed.chorobowa},
-            dane_po={"chorobowa": chorobowa},
+            encja_id=okres.id,
+            dane_przed={"chorobowa": przed_od, "od": od.isoformat()},
+            dane_po={
+                "chorobowa": chorobowa,
+                "od": od.isoformat(),
+                "miesiace_do_korekty_dra": list(do_korekty),
+            },
         )
-        return id_okresu
+    tekst = f"Zapisano odpowiedź o chorobową w okresie wspólnika nr {okres.id}: {odpowiedz} od {od.isoformat()}."
+    return _komunikat_korekty(tekst, do_korekty)
+
+
+def _pierwszy_dzien_miesiaca(miesiac: str) -> date:
+    """Pierwszy dzień miesiąca `RRRR-MM` (napis z rozliczeń)."""
+    return date.fromisoformat(f"{miesiac}-01")
 
 
 def zamknij_okres_wspolnika(
