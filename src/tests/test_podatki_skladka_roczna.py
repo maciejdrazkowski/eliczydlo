@@ -234,6 +234,30 @@ def test_rozliczenie_roczne_na_pelnym_scenariuszu(conn: sqlite3.Connection):
     assert r.rozbieznosc_interpretacyjna is False
 
 
+def test_skala_nie_ma_wariantu_z_art_79a(conn: sqlite3.Connection):
+    """Wariant z art. 79a ust. 1 pkt 2 dotyczy podatku liniowego. Na skali nie ma sporu o liczbę
+    miesięcy, więc wydruk nie pokazuje ani wariantu, ani rozstrzygnięcia dla właściciela.
+
+    Ręcznie: 2026 ma 6 miesięcy podlegania (VII–XII), minimalna roczna podstawa 6 × 4 806 = 28 836,00,
+    9% z niej to 2 595,24 zł. Dochód roczny 1 000 zł daje 9% = 90,00 zł, więc składka roczna 2 595,24 zł.
+    Składki miesięczne: siedem miesięcy roku składkowego po 432,54 zł (minimum), razem 3 027,78 zł.
+    Różnica 432,54 zł to nadpłata."""
+    _rok_2026_z_dochodami(conn, {"2026-12": "1000"}, forma_opodatkowania="skala")
+
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, data_rozpoczecia=date(2026, 7, 14), dzis=PO_KONCU_OKRESU
+    )
+
+    assert r.skladka_roczna == Decimal("2595.24")
+    assert r.suma_skladek_naleznych == Decimal("3027.78")
+    assert r.roznica == Decimal("432.54")
+    assert r.skladka_roczna_wariant_zus is None
+    assert r.rozbieznosc_interpretacyjna is False
+    tekst = skladka_roczna.formatuj_wydruk(r)
+    assert "Rozstrzygnięcie należące do właściciela" not in tekst
+    assert "## Składka roczna (art. 79 ust. 1)" in tekst
+
+
 def test_styczen_nastepnego_roku_wchodzi_do_sumy(conn: sqlite3.Connection):
     """Kto zsumuje tylko miesiące roku kalendarzowego, zaniży sumę składek
     i wyliczy dopłatę, której nie ma."""

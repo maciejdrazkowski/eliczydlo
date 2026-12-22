@@ -25,12 +25,13 @@ należy JESZCZE do rozliczanego roku składkowego i wchodzi do sumy. Kto
 zsumuje tylko luty–grudzień, zaniży sumę i wyliczy dopłatę, której nie ma.
 
 `wylicz` niżej — rozliczenie ROCZNE — liczy `max(stawka × podstawa; 9% × minimum)`.
-Stawka to 4,9% dla podatku liniowego (art. 79a ust. 1 pkt 2) i 9% dla skali
-(art. 79 ust. 1). Minimum z art. 81 ust. 2b jest takie samo dla obu form. Rok
-z formą mieszaną albo ryczałtem nadal odmawia.
+Stawka to 4,9% dla podatku liniowego (art. 79a ust. 1) i 9% dla skali
+(art. 79 ust. 1). Minimalna podstawa liczy miesiące z art. 81 ust. 2b (rok kalendarzowy
+dochodu) i jest liczona tak samo dla obu form. Rok z formą mieszaną albo ryczałtem
+nadal odmawia.
 
 **Składka roczna** — `max(4,9% × roczna podstawa; 9% × minimalna roczna
-podstawa)` (art. 79a ust. 1 pkt 2). Dwie różne stawki w jednym wzorze i to
+podstawa)` (art. 79a ust. 1 dla liniowego, art. 79 ust. 1 dla skali). Dwie różne stawki w jednym wzorze i to
 jest miejsce, w którym najłatwiej się pomylić: progu minimalnego NIE liczy
 się stawką 4,9%.
 
@@ -50,12 +51,12 @@ liczba miesięcy w minimum rocznym mogą się różnić. Działalność od
 14.07.2026 (przykład) daje SIEDEM składek w roku składkowym (VII.2026 – I.2027) i
 SZEŚć miesięcy podlegania w roku kalendarzowym 2026 (VII–XII). Ustawa mówi o tym
 dwa razy różnie: art. 81 ust. 2b liczy „miesiące podlegania ubezpieczeniu zdrowotnemu
-w roku kalendarzowym, za który ustalany był dochód", a art. 79a ust. 1 pkt 2, który program
-stosuje dla liniowego, liczy „miesiące w roku składkowym". Oba przepisy są w ustawie,
+w roku kalendarzowym, za który ustalany był dochód", a art. 79a ust. 1 pkt 2, który dotyczy
+podatku liniowego, liczy „miesiące w roku składkowym". Oba przepisy są w ustawie,
 więc żaden z wariantów nie jest tylko poradnikiem.
 
-Program liczy wg art. 81 ust. 2b i podaje wynik wariantu z art. 79a ust. 1 pkt 2 obok, ale
-tylko wtedy, gdy oba warianty faktycznie dają różną składkę roczną
+Program liczy wg art. 81 ust. 2b i dla liniowego podaje wynik wariantu z art. 79a ust. 1 pkt 2
+obok, ale tylko wtedy, gdy oba warianty faktycznie dają różną składkę roczną
 (minimum wiąże jedynie przy niskim dochodzie — przy wysokim obie drogi
 prowadzą do tej samej kwoty i wypisywanie „rozbieżności", która niczego
 nie zmienia, byłoby hałasem). Rozstrzygnięcie należy do właściciela;
@@ -172,17 +173,21 @@ class RozliczenieRoczneSkladki:
     #: NADPŁATA (art. 81 ust. 2i), ujemna to DOPŁATA (ust. 2j).
     roznica: Decimal
     #: Wariant sporny: minimum liczone z miesięcy roku SKŁADKOWEGO,
-    #: jak pisze art. 79a ust. 1 pkt 2 (liniowy). Patrz docstring modułu.
+    #: jak pisze art. 79a ust. 1 pkt 2. Ten przepis dotyczy podatku liniowego,
+    #: więc dla skali wariantu nie ma (`None`). Patrz docstring modułu.
     miesiecy_podlegania_w_roku_skladkowym: int
-    skladka_roczna_wariant_zus: Decimal
+    skladka_roczna_wariant_zus: Decimal | None
     wersja_regul: str
     #: Forma opodatkowania całego roku: 'skala' albo 'liniowy' (ryczałt i zmiana formy odmawiają wyżej).
     forma_roku: str
 
     @property
     def rozbieznosc_interpretacyjna(self) -> bool:
-        """Czy spór o liczbę miesięcy zmienia tu cokolwiek w pieniądzach."""
-        return self.skladka_roczna != self.skladka_roczna_wariant_zus
+        """Czy spór o liczbę miesięcy zmienia tu cokolwiek w pieniądzach. Wariantu nie ma dla skali."""
+        return (
+            self.skladka_roczna_wariant_zus is not None
+            and self.skladka_roczna != self.skladka_roczna_wariant_zus
+        )
 
     @property
     def kierunek(self) -> str:
@@ -686,13 +691,16 @@ def wylicz(
     liczba_miesiecy_podlegania = sum(
         1 for m in miesiace if not skladki_spoleczne.miesiac_zawieszony_caly(conn, m.miesiac)
     )
-    # Wariant sporny — minimum z miesięcy roku SKŁADKOWEGO (art. 79a ust. 1 pkt 2).
-    skladka_wariant_zus = max(
-        skladka_od_dochodu,
-        (podstawa_minimalna_miesieczna * liczba_miesiecy_podlegania * stawka_ogolna).quantize(
-            _GROSZE, rounding=ROUND_HALF_UP
-        ),
-    )
+    # Wariant sporny — minimum z miesięcy roku SKŁADKOWEGO (art. 79a ust. 1 pkt 2). Ten przepis
+    # odnosi się do podatku liniowego, więc dla skali wariantu nie liczy się wcale.
+    skladka_wariant_zus: Decimal | None = None
+    if forma_roku == "liniowy":
+        skladka_wariant_zus = max(
+            skladka_od_dochodu,
+            (podstawa_minimalna_miesieczna * liczba_miesiecy_podlegania * stawka_ogolna).quantize(
+                _GROSZE, rounding=ROUND_HALF_UP
+            ),
+        )
 
     suma_naleznych = sum((m.skladka for m in miesiace), Decimal("0"))
 
@@ -728,6 +736,7 @@ def formatuj_wydruk(r: RozliczenieRoczneSkladki) -> str:
     Program nie wysyła niczego do ZUS, więc to jest artefakt do ręcznego
     użycia, dokładnie jak wydruk miesięczny."""
     termin_wniosku = r.termin_wniosku
+    podstawa_stawki = "art. 79a ust. 1" if r.forma_roku == "liniowy" else "art. 79 ust. 1"
     if termin_wniosku is not None:
         akapit_zwrotu = (
             "Przy nadpłacie: zwrot **nie jest automatyczny**. ZUS wystawia wniosek RZS-R\n"
@@ -798,9 +807,10 @@ DRA albo w III.F ZUS RCA (art. 81 ust. 2ze): policz to poleceniem z opcją
 `--wlicz-zbycie-majatku`.
 """
 
+    wariant = r.skladka_roczna_wariant_zus
     sekcja_sporu = (
         ""
-        if not r.rozbieznosc_interpretacyjna
+        if wariant is None or not r.rozbieznosc_interpretacyjna
         else f"""
 ## Rozstrzygnięcie należące do właściciela
 
@@ -810,10 +820,10 @@ roku składkowego:
 | Podstawa | Miesięcy | Składka roczna |
 |---|---:|---:|
 | ustawa, art. 81 ust. 2b („w roku kalendarzowym”) | {r.miesiecy_podlegania_w_roku_dochodu} | {r.skladka_roczna} zł |
-| ustawa, art. 79a ust. 1 pkt 2 („w roku składkowym”) | {r.miesiecy_podlegania_w_roku_skladkowym} | {r.skladka_roczna_wariant_zus} zł |
+| ustawa, art. 79a ust. 1 pkt 2 („w roku składkowym”) | {r.miesiecy_podlegania_w_roku_skladkowym} | {wariant} zł |
 
 Program liczy wg art. 81 ust. 2b. Różnica w wyniku: \
-{abs(r.skladka_roczna - r.skladka_roczna_wariant_zus)} zł. Przed złożeniem
+{abs(r.skladka_roczna - wariant)} zł. Przed złożeniem
 dokumentu sprawdź kwotę kalkulatorem rocznej składki na zus.pl albo wystąp
 o interpretację indywidualną.
 """
@@ -835,7 +845,7 @@ w ZUS DRA (blok XII) albo w ZUS RCA (blok III.F, JDG z pracownikami, za kwiecie�
 Styczeń {r.okres_do.year} należy jeszcze do TEGO roku składkowego i wchodzi
 do sumy. Zapłacono według ewidencji wpłat: {r.suma_skladek_zaplaconych} zł.
 {sekcja_zaleglosci}
-## Składka roczna (art. 79a ust. 1 pkt 2)
+## Składka roczna ({podstawa_stawki})
 
 | Pozycja | Kwota |
 |---|---:|
