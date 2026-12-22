@@ -224,7 +224,7 @@ def utworz_liste(
         wykonaj=wykonaj,
         # Bez ?lista=: nowa lista ma najwyższe id, więc widok po odświeżeniu pokaże właśnie ją.
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-utworz",
+        skrot_danych=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -276,7 +276,6 @@ def dodaj_pozycje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -336,7 +335,6 @@ def dodaj_nieobecnosc(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -374,7 +372,6 @@ def zapisz_ewidencje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -412,7 +409,6 @@ def zapisz_ekwiwalent(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -443,7 +439,6 @@ def przekazanie_ppk_listy(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -472,7 +467,6 @@ def zatwierdz_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -501,7 +495,6 @@ def usun_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -530,7 +523,6 @@ def usun_pozycje(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
-        odswiez_sam=True,
         odmowa_zwalnia_token=True,
     )
 
@@ -559,5 +551,4 @@ def zaksieguj_liste(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=_odswiez_listy(lista_id),
-        odswiez_sam=True,
     )

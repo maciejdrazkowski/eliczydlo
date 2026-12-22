@@ -116,6 +116,7 @@ def test_przelew_bez_tytulu_z_numerem_i_data_odbiera_prawo_z_przepisem():
         rachunek_zaplaty=RACHUNEK_ROLNIKA,
         rachunek_rolnika=RACHUNEK_ROLNIKA,
         tytul_wskazuje_fakture=False,
+        dokument_zaplaty_podany=False,
     )
     assert not d.ma_prawo
     assert "pkt 3" in d.powod
@@ -195,3 +196,20 @@ def test_dostawa_ciagla_ma_termin_7_dnia_miesiaca_nastepnego():
     assert vat_rr.najpozniej_wystawiona(date(2027, 3, 1), dostawa_ciagla=True) == date(2027, 4, 7)
     assert vat_rr.najpozniej_wystawiona(date(2027, 3, 1), dostawa_ciagla=False) == date(2027, 3, 8)
     assert vat_rr.najpozniej_wystawiona(date(2026, 12, 3), dostawa_ciagla=True) == date(2027, 1, 7)
+
+
+def test_dokument_zaplaty_na_fakturze_daje_prawo_bez_tytulu():
+    """Art. 116 ust. 6 pkt 3, drugi wariant: tytuł przelewu bez numeru i daty faktury, ale na fakturze są dane
+    identyfikacyjne dokumentu zapłaty. Prawo wchodzi, a powód mówi, który wariant zadziałał."""
+    d = vat_rr.decyzja_odliczenia(
+        zwiazane_z_dostawa=True,
+        nabywca_vat_czynny=True,
+        forma="przelew",
+        rachunek_zaplaty=RACHUNEK_ROLNIKA,
+        rachunek_rolnika=RACHUNEK_ROLNIKA,
+        tytul_wskazuje_fakture=False,
+        dokument_zaplaty_podany=True,
+    )
+    assert d.ma_prawo
+    assert "dane identyfikacyjne dokumentu zapłaty na fakturze" in d.powod
+    assert "tytuł przelewu z numerem" not in d.powod

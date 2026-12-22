@@ -145,8 +145,11 @@ class Mdr:
     nsp: str | None
     korzysc: str | None
     przekazano: date | None
-    #: Koniec terminu przekazania informacji (art. 86b, 86c, 86j Ordynacji).
-    termin: date
+    #: Data otrzymania informacji o obowiązku (art. 86c § 1 pkt 3 i § 5); `None` poza tym przypadkiem.
+    otrzymano: date | None
+    #: Koniec terminu przekazania informacji (art. 86b, 86c, 86j Ordynacji). `None`, gdy korzystający
+    #: poinformowany po terminie nie ma jeszcze daty otrzymania: program jej nie zgaduje.
+    termin: date | None
     uniewazniono: date | None
     powod_uniewazniania: str | None
 
@@ -334,22 +337,39 @@ def doreczenie_pisma_od_organu(sposob: str, zdarzenie: date, odebranie: date | N
     return zdarzenie
 
 
+def termin_mdr(
+    rodzaj: str, podstawa: str | None, data_zdarzenia: date | None, koniec_okresu: date | None,
+    otrzymano: date | None,
+) -> date | None:
+    """Koniec terminu informacji MDR. Stosowanie od końca okresu (MDR-3). Schemat: 30 dni od zdarzenia (art. 86c
+    § 1). Korzystający poinformowany o obowiązku po upływie tego terminu (art. 86c § 5) ma 14 dni od otrzymania.
+    Gdy takiego wpisu nie ma daty otrzymania, zwraca `None`: program nie zgaduje terminu.
+    Termin z § 5 wchodzi tylko, gdy jest późniejszy niż z § 1 (informacja dotarła po jego upływie)."""
+    if rodzaj != "schemat":
+        assert koniec_okresu is not None, "stosowanie ma koniec okresu (CHECK migracji 0242)"
+        return reguly.termin_mdr_stosowania(koniec_okresu)
+    assert data_zdarzenia is not None, "schemat ma datę zdarzenia (CHECK migracji 0242)"
+    termin_pierwszy = reguly.termin_mdr_schemat(data_zdarzenia)
+    if podstawa != "poinformowany_o_obowiazku":
+        return termin_pierwszy
+    if otrzymano is None:
+        return None
+    return max(termin_pierwszy, reguly.termin_mdr_schemat_po_informacji(otrzymano))
+
+
 def lista_mdr(conn: sqlite3.Connection) -> list[Mdr]:
     wiersze = conn.execute(
         "SELECT id, rodzaj, rola, podstawa, data_zdarzenia, rok, koniec_okresu, nsp, korzysc, przekazano, "
-        "uniewazniono, powod_uniewazniania FROM mdr_informacja ORDER BY id"
+        "uniewazniono, powod_uniewazniania, otrzymano FROM mdr_informacja ORDER BY id"
     ).fetchall()
     wyniki: list[Mdr] = []
     for w in wiersze:
-        if w[1] == "schemat":
-            termin = reguly.termin_mdr_schemat(date.fromisoformat(w[4]))
-        else:
-            termin = reguly.termin_mdr_stosowania(date.fromisoformat(w[6]))
         wyniki.append(
             Mdr(
                 id=w[0], rodzaj=w[1], rola=w[2], podstawa=w[3], data_zdarzenia=_d(w[4]), rok=w[5],
-                koniec_okresu=_d(w[6]), nsp=w[7], korzysc=w[8], przekazano=_d(w[9]), termin=termin,
-                uniewazniono=_d(w[10]), powod_uniewazniania=w[11],
+                koniec_okresu=_d(w[6]), nsp=w[7], korzysc=w[8], przekazano=_d(w[9]),
+                uniewazniono=_d(w[10]), powod_uniewazniania=w[11], otrzymano=_d(w[12]),
+                termin=termin_mdr(w[1], w[3], _d(w[4]), _d(w[6]), _d(w[12])),
             )
         )
     return wyniki

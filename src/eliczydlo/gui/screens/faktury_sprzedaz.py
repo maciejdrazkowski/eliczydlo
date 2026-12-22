@@ -1036,6 +1036,7 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Zadekretowanie faktury sprzedaży (id {wiersz.id})",
             konto_przychodu=dialog.konto_przychodu(),
             termin=dialog.termin(),
+            forma_zaplaty=dialog.forma_zaplaty(),
         )
 
     def _pokaz_wynik_zadekretowania(self, wynik) -> None:

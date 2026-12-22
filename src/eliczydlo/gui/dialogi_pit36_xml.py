@@ -420,7 +420,7 @@ class PanelXmlPit36(QGroupBox):
         self._przycisk_dane.clicked.connect(self._zapisz_dane)
         self._przycisk_ulga_dodaj.clicked.connect(self._dodaj_ulge)
         self._przycisk_ulga_usun.clicked.connect(self._usun_ulge)
-        self._selektor_rok.valueChanged.connect(lambda _rok: self._odswiez_ulgi())
+        self._selektor_rok.valueChanged.connect(lambda _rok: self._zmieniono_rok())
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.wynik_gotowy.connect(self._wynik_progu)
         self._watek.router_bledow.zarejestruj(_POL_XML_PIT36, self._blad)
@@ -464,10 +464,21 @@ class PanelXmlPit36(QGroupBox):
         )
 
     def _pokaz_wynik(self, widoczny: bool) -> None:
+        # Przycisk pobrania nie idzie tutaj: jego widoczność ustawia tylko `ustaw_plik` (tryb zdalny, z plikiem).
         self._wydruk.setVisible(widoczny)
-        self._otworz_plik.setVisible(widoczny)
         if not widoczny:
             self._otworz_plik.ustaw_plik(None)
+
+    def _uniewaznij_wynik(self, komunikat: str) -> None:
+        """Zmiana danych, ulg albo roku czyni wydruk i plik XML nieaktualnymi: panel je czyści, żeby
+        stare kwoty nie wisiały pod aktualnym zeznaniem."""
+        self._wydruk.clear()
+        self._pokaz_wynik(False)
+        self._komunikat.setText(komunikat)
+
+    def _zmieniono_rok(self) -> None:
+        self._uniewaznij_wynik(_ZDANIE_PUSTE)
+        self._odswiez_ulgi()
 
     def _zapisz_plik(self) -> None:
         rok = self._selektor_rok.value()
@@ -528,16 +539,19 @@ class PanelXmlPit36(QGroupBox):
             if not self._kontekst.przyjmij(id_polecenia):
                 return
             self._przycisk_dane.setEnabled(True)
-            self._komunikat.setText("Dane zeznania PIT-36 zapisane. Teraz można zapisać plik XML za rok.")
+            self._uniewaznij_wynik(
+                "Dane zeznania PIT-36 zapisane. Plik XML i wydruk za rok trzeba zapisać od nowa."
+            )
             return
         if id_polecenia == _POL_WYDRUK_PIT36:
             if not self._kontekst.przyjmij(id_polecenia):
                 return
             self._przycisk_wydruk.setEnabled(True)
-            self._otworz_plik.ustaw_plik(None)
             self._wydruk.clear()
             self._komunikat.setText(f"Wydruk PIT-36 zapisany: {wynik}")
             self._pokaz_wynik(False)
+            # W trybie zdalnym wydruk leży na serwerze: przycisk go pobiera i otwiera (lokalnie się nie pojawia).
+            self._otworz_plik.ustaw_plik(wynik)  # type: ignore[arg-type]
             return
         if id_polecenia != _POL_XML_PIT36:
             return
@@ -639,6 +653,7 @@ class PanelXmlPit36(QGroupBox):
             self._komunikat_ulg.setText(f"Zapisano ulgę za {rok}.")
         else:
             self._komunikat_ulg.setText(f"Usunięto wpis ulgi za {rok}.")
+        self._uniewaznij_wynik(f"Zmieniono ulgi za {rok}: wydruk i plik XML są nieaktualne, zapisz plik od nowa.")
         self._odswiez_ulgi()
 
     def _pokaz_ulgi(self, ulgi: UlgiZeznania) -> None:

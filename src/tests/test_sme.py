@@ -12,7 +12,10 @@ Liczby liczone ręcznie:
 
 from __future__ import annotations
 
+import json
+import shutil
 import sqlite3
+from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -22,12 +25,15 @@ import pytest
 from eliczydlo.bledy import FakturyError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.faktury.model import DaneFaktury, KursNbp, Podmiot, PozycjaFaktury
+from eliczydlo.faktury.fa3 import _NS_MAIN, buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, KursNbp, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
+from eliczydlo.faktury.numeracja import zarezerwuj_numer
 from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi import sme as uslugi_sme
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zwolnienie_vat
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.test_faktury_rozliczenie import _wystawiona_zaliczka, _zapisz_xml
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy
 
 NUMER_EX = "PL123456EX"
@@ -63,12 +69,15 @@ def _cfg(tmp_path: Path) -> core_config.Konfiguracja:
 
 
 def _zwolnienie(cfg, conn: sqlite3.Connection, *, od: date, panstwa=("DE", "CZ")) -> None:
+    # Uprzednie powiadomienie tego samego dnia co nadanie: kwartał nadania nie leży przed nadaniem, więc
+    # informacje za kwartały przed nadaniem (art. 113b ust. 16) nie zmieniają pozycji Skrzynki w tych testach.
     polecenia.zapisz_zwolnienie_sme(
         cfg,
         conn,
         numer_ex=NUMER_EX,
         panstwa_tekst=",".join(panstwa),
         od_tekst=od.isoformat(),
+        uprzednie_tekst=od.isoformat(),
         kontekst=kontekst_testowy("test sme"),
     )
 
@@ -96,7 +105,8 @@ def _sprzedaz_ue(
     waluta: str = "EUR",
     stawka: str = "zw",
 ) -> None:
-    """Wystawiona faktura sprzedaży z kwotą netto, krajem nabywcy, walutą i stawką pozycji (jak po wystawieniu)."""
+    """Wystawiona faktura sprzedaży z kwotą netto, krajem nabywcy, walutą i stawką pozycji (jak po wystawieniu).
+    Zwolniona do kraju spoza PL dostaje XML z P_19C: obrót SME czyta z niego zwolnienie, a nie z samego kodu `zw`."""
     faktura_id = _dodaj_fakture_sprzedazy(
         conn, numer=numer, data=dzien, nr_ksef=None, pozycje=((stawka, netto, "0.00"),)
     )
@@ -105,6 +115,39 @@ def _sprzedaz_ue(
         (netto, kraj, waluta, faktura_id),
     )
     conn.commit()
+    if stawka == "zw" and kraj != "PL":
+        _zapisz_xml_sme(
+            conn, faktura_id, numer=numer, dzien=date.fromisoformat(dzien), kraj=kraj, netto=netto, waluta=waluta
+        )
+
+
+def _zapisz_plik_xml(conn: sqlite3.Connection, faktura_id: int, xml: bytes) -> None:
+    """Zapisuje XML obok bazy testu i wskazuje go na fakturze, jak `faktury.wystaw`."""
+    katalog = Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent
+    sciezka = katalog / f"sme-faktura-{faktura_id}.xml"
+    sciezka.write_bytes(xml)
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = ? WHERE id = ?", (str(sciezka), faktura_id))
+    conn.commit()
+
+
+def _zapisz_xml_sme(
+    conn: sqlite3.Connection, faktura_id: int, *, numer: str, dzien: date, kraj: str, netto: str, waluta: str
+) -> None:
+    """XML zwolnienia SME z P_19C (numer EX i państwo), ten sam, który buduje `faktury.fa3.buduj_fa3`."""
+    dane = replace(
+        _faktura_sme(numer, dzien=dzien, netto=netto, kraj=kraj, waluta=waluta), zwolnienie_sme_ex=NUMER_EX
+    )
+    _zapisz_plik_xml(conn, faktura_id, buduj_fa3(dane))
+
+
+def _zapisz_xml_bez_sme(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """XML zwykłego zwolnienia z VAT bez P_19C: sprzedaż krajowa, nie SME."""
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        f'<Faktura xmlns="{_NS_MAIN}"><Fa><Adnotacje><Zwolnienie><P_19N>1</P_19N></Zwolnienie></Adnotacje></Fa>'
+        "</Faktura>"
+    )
+    _zapisz_plik_xml(conn, faktura_id, xml.encode("utf-8"))
 
 
 def _raport_kasy(conn: sqlite3.Connection, *, dowod: str, data: str, netto: str, podatek: str, brutto: str) -> None:
@@ -1123,3 +1166,649 @@ def test_faktura_w_zlotych_ponad_limit_o_grosz_odmawia(cfg, conn):
     assert blad.value.kod == "sme.limit_przekroczony"
 
 
+def test_drugie_wywolanie_po_wysylce_nie_liczy_faktury_dwa_razy(cfg, conn):
+    """Faktura 25 000 euro jest już wysłana, więc jej wiersz stoi w bazie. Obrót przed nią: 60 000 euro (FV/2026/1).
+    Ręcznie: 60 000,00 + 25 000,00 = 85 000,00 euro, pod limitem 100 000,00. Przed poprawką wiersz własny dodawał
+    się drugi raz: 60 000 + 25 000 + 25 000 = 110 000 euro i faktura dostawała odmowę po wysyłce."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-01", netto="60000.00", kraj="DE", waluta="EUR")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-06-02", netto="25000.00", kraj="DE", waluta="EUR")
+
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/2", dzien=date(2026, 6, 2), netto="25000.00", waluta="EUR"), "FV/2026/2"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+
+
+def test_obrot_80k_i_faktura_25k_odmawia_przed_numerem(cfg, conn):
+    """Obrót 80 000 euro (FV/2026/1) i nowa faktura 25 000 euro: 80 000,00 + 25 000,00 = 105 000,00 euro, ponad
+    limit 100 000,00. Odmowa przed numerem, bez wiersza własnego w bazie (przed wysyłką)."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-01", netto="80000.00", kraj="DE", waluta="EUR")
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/2", dzien=date(2026, 6, 2), netto="25000.00", waluta="EUR"), "FV/2026/2"
+        )
+    assert blad.value.kod == "sme.limit_przekroczony"
+
+
+def test_trzecia_faktura_liczy_dwie_poprzednie_raz(cfg, conn):
+    """Obrót przed FV/2026/3: 60 000 + 25 000 = 85 000 euro (obie wysłane, każda liczy się raz).
+    15 000,00 euro daje 100 000,00, czyli równo z limitem, więc przechodzi. 15 000,01 daje 100 000,01: odmowa."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-01", netto="60000.00", kraj="DE", waluta="EUR")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-06-02", netto="25000.00", kraj="DE", waluta="EUR")
+
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/3", dzien=date(2026, 7, 1), netto="15000.00", waluta="EUR"), "FV/2026/3"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/3", dzien=date(2026, 7, 1), netto="15000.01", waluta="EUR"), "FV/2026/3"
+        )
+    assert blad.value.kod == "sme.limit_przekroczony"
+
+
+def _ioss(conn: sqlite3.Connection, *, rok: int, miesiac: int, kraj: str, netto: str, waluta: str, kurs_pln=None) -> None:
+    """Wpis zestawienia IOSS tak, jak zapisuje go `uslugi.oss` (stawka państwa 19%)."""
+    conn.execute(
+        "INSERT INTO ioss_zestawienie (rok, miesiac, kraj, stawka_panstwa, netto, waluta, kurs_pln) "
+        "VALUES (?, ?, ?, '19', ?, ?, ?)",
+        (rok, miesiac, kraj, netto, waluta, kurs_pln),
+    )
+    conn.commit()
+
+
+def test_zestawienie_ioss_wchodzi_do_obrotu_ue(cfg, conn):
+    """Sprzedaż SME 70 000,00 euro w marcu i IOSS 40 000,00 euro za czerwiec (DE). Obrót roku: 70 000,00 + 40 000,00 =
+    110 000,00 euro. Przekroczenie wypada na wpisie IOSS, dzień 30.06.2026 (ostatni dzień miesiąca), przy sumie 110 000,00.
+    Przed poprawką IOSS nie wchodziło do obrotu: 70 000,00 euro, bez przekroczenia."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-10", netto="70000.00", kraj="DE", waluta="EUR")
+    _ioss(conn, rok=2026, miesiac=6, kraj="DE", netto="40000.00", waluta="EUR")
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("110000.00")
+    przekroczenie = uslugi_sme.przekroczenie(conn, 2026)
+    assert przekroczenie is not None
+    assert przekroczenie.sprzedaz.numer == "IOSS 2026-06 DE"
+    assert przekroczenie.sprzedaz.dzien == date(2026, 6, 30)
+    assert przekroczenie.suma == Decimal("110000.00")
+
+
+def test_faktura_sme_po_ioss_ponad_limit_odmawia(cfg, conn):
+    """Po IOSS (110 000,00 euro) nowa faktura SME 1 000,00 euro przekroczy limit: odmowa przed numerem."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-10", netto="70000.00", kraj="DE", waluta="EUR")
+    _ioss(conn, rok=2026, miesiac=6, kraj="DE", netto="40000.00", waluta="EUR")
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/2", dzien=date(2026, 7, 1), netto="1000.00", waluta="EUR"), "FV/2026/2"
+        )
+    assert blad.value.kod == "sme.limit_przekroczony"
+
+
+def test_ioss_w_zlotych_przelicza_kursem_ebc_roku(cfg, conn):
+    """IOSS 4 250,00 zł za czerwiec przy kursie EBC 4,2500: 4 250,00 : 4,2500 = 1 000,00 euro."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _ioss(conn, rok=2026, miesiac=6, kraj="DE", netto="4250.00", waluta="PLN", kurs_pln="4.2500")
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("1000.00")
+
+
+def test_ioss_w_zlotych_bez_kursu_euro_odmawia(cfg, conn):
+    """Bez kursu EBC roku nie ma jak przeliczyć złotowego IOSS: obrót odmawia, tak jak przy fakturze bez kursu."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _ioss(conn, rok=2026, miesiac=6, kraj="DE", netto="4250.00", waluta="PLN", kurs_pln="4.2500")
+
+    with pytest.raises(NieprawidloweDaneError, match="Brak kursu euro EBC na rok 2026"):
+        uslugi_sme.suma_roku(conn, 2026)
+
+
+def _korygowana_sme(conn: sqlite3.Connection, *, netto_po: str) -> int:
+    """Faktura FV/2026/1 60 000,00 euro do DE i korekta FK typu 2 do `netto_po` euro. Korekta ma dwa wiersze, jak
+    zapisuje `faktury.wystaw`: stan przed (60 000,00, `stan_przed`) i stan po (`netto_po`). Zwraca id korekty."""
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-03-01", pozycje=(("zw", "60000.00", "0.00"),))
+    fk = _dodaj_fakture_sprzedazy(
+        conn,
+        numer="FK/2026/1",
+        data="2026-04-01",
+        pozycje=(("zw", "60000.00", "0.00"), ("zw", netto_po, "0.00")),
+        seria="FK",
+        koryguje_fakture_id=fv,
+        typ_korekty=2,
+    )
+    conn.execute("UPDATE pozycja_faktury_sprzedazy SET stan_przed = 1 WHERE faktura_id = ? AND lp = 1", (fk,))
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', waluta = 'EUR' WHERE id IN (?, ?)", (fv, fk)
+    )
+    conn.commit()
+    _zapisz_xml_sme(conn, fv, numer="FV/2026/1", dzien=date(2026, 3, 1), kraj="DE", netto="60000.00", waluta="EUR")
+    _zapisz_xml_sme(conn, fk, numer="FK/2026/1", dzien=date(2026, 4, 1), kraj="DE", netto=netto_po, waluta="EUR")
+    return fk
+
+
+# Zamówienie 200 000,00 zł netto przy 23% (dane fikcyjne). Zaliczka 30%: 73 800,00 zł brutto przy 23%, czyli
+# 73 800,00 : 1,23 = 60 000,00 zł netto. Pozycje ZAL i ROZ niosą całe zamówienie, kwoty są w XML dokumentu.
+_ZAMOWIENIE_200K = (
+    PozycjaFaktury(
+        nazwa="Realizacja", ilosc=Decimal("1"), jm="szt.", cena_netto=Decimal("200000.00"), stawka_vat="23"
+    ),
+)
+_ZAL_30_PROC = DaneZaliczki(kwota_zaplaty=Decimal("73800.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+
+
+def _zaliczka_sme(conn, tmp_path) -> int:
+    return _wystawiona_zaliczka(
+        conn,
+        tmp_path,
+        data_otrzymania="2026-03-10",
+        data_wystawienia="2026-03-10",
+        kwota="73800.00",
+        stawka="23",
+        pozycje=_ZAMOWIENIE_200K,
+    )
+
+
+def _rozliczenie_sme(conn, tmp_path, zal_id: int) -> int:
+    """ROZ przyjęta z pozycjami całego zamówienia i XML-em, który niesie zaliczkę 60 000,00 zł netto:
+    netto ROZ to 200 000,00 - 60 000,00 = 140 000,00 zł."""
+    roz = zarezerwuj_numer(conn, 2026, "ROZ")
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET status = 'przyjeta', data_wystawienia = '2026-04-30', "
+        "data_sprzedazy = '2026-04-30' WHERE id = ?",
+        (roz.id,),
+    )
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, wartosc_netto, "
+        "stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15, stan_przed) "
+        "VALUES (?, 1, 'Realizacja', '1', 'szt.', '200000.00', '200000.00', '23', '46000.00', '246000.00', 0, 0)",
+        (roz.id,),
+    )
+    conn.execute("INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz.id, zal_id))
+    _zapisz_xml(
+        conn,
+        tmp_path,
+        roz.id,
+        DaneFaktury(
+            numer=roz.numer,
+            data_wystawienia=date(2026, 4, 30),
+            data_sprzedazy=date(2026, 4, 30),
+            miejsce_wystawienia="Testowo",
+            sprzedawca=Podmiot(nip="1234563218", nazwa="Sprzedawca Testowy", adres_l1="ul. A 1", adres_l2="00-001 A"),
+            nabywca=Podmiot(nip="5260250274", nazwa="Nabywca Testowy", adres_l1="ul. B 2", adres_l2="00-002 B"),
+            tryb_vat="vat",
+            pozycje=_ZAMOWIENIE_200K,
+            rozliczone_zaliczki=(ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=None, zaliczka=_ZAL_30_PROC),),
+        ),
+    )
+    return roz.id
+
+
+def test_zaliczka_liczy_sie_kwota_z_xml_a_nie_cale_zamowienie(cfg, conn, tmp_path):
+    """Zaliczka 30% zamówienia 200 000,00 zł: 60 000,00 zł netto. Euro kursem 4,2500: 60 000,00 : 4,2500 = 14 117,647,
+    czyli 14 117,65 euro. Pozycje zaliczki niosą całe zamówienie, więc przed poprawką obrót wyniósłby 47 058,82 euro."""
+    _kurs_roku(cfg, conn, 2026)
+    _zaliczka_sme(conn, tmp_path)
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("14117.65")
+
+
+def test_po_rozliczeniu_obrot_zaliczki_i_roz_to_200k_zl(cfg, conn, tmp_path):
+    """Zaliczka 60 000,00 zł i rozliczenie 140 000,00 zł razem to 200 000,00 zł netto. W euro każdy dokument
+    przelicza się osobno, jak w rejestrze: 60 000,00 : 4,2500 = 14 117,65 i 140 000,00 : 4,2500 = 32 941,18,
+    razem 47 058,83 euro. Jedna konwersja 200 000 zł dałaby 47 058,82; grosz różnicy to zaokrąglenie dokumentów."""
+    _kurs_roku(cfg, conn, 2026)
+    zal = _zaliczka_sme(conn, tmp_path)
+    _rozliczenie_sme(conn, tmp_path, zal)
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("47058.83")
+
+
+def test_storno_raportu_kasy_liczy_sie_w_dacie_raportu(cfg, conn):
+    """Raport kasy z 30.12.2026 na 500 000,00 zł netto zamiast 5 000,00 zł, storno w styczniu 2027 i poprawny raport 5 000,00 zł.
+    Storno zdejmuje 500 000,00 zł w dacie raportu (30.12.2026), a nie w styczniu. Ręcznie: 500 000,00 : 4,2500 = 117 647,06 euro
+    (zdjęte stornem), a 5 000,00 : 4,2500 = 1 176,47 euro zostaje w 2026 r. W 2027 r. nie ma obrotu z tego raportu.
+    Przed poprawką storno liczyło się w 2027 r. (ujemnie) i 2026 r. przekraczał limit przed zdjęciem."""
+    _kurs_roku(cfg, conn, 2026)
+    _raport_kasy(conn, dowod="RO/2026/1", data="2026-12-30", netto="500000.00", podatek="115000.00", brutto="615000.00")
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek, "
+        "koryguje_dowod) VALUES ('2027-01', 'RO/2027/1', '2027-01-08', '23', '-615000.00', '-500000.00', "
+        "'-115000.00', 'RO/2026/1')"
+    )
+    conn.commit()
+    _raport_kasy(conn, dowod="RO/2026/2", data="2026-12-30", netto="5000.00", podatek="1150.00", brutto="6150.00")
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("1176.47")
+    assert uslugi_sme.suma_roku(conn, 2027) == Decimal("0")
+    assert uslugi_sme.przekroczenie(conn, 2026) is None
+
+
+def test_storno_bez_raportu_odmawia(cfg, conn):
+    """Storno wskazuje raport RO/2026/99, którego nie ma. Nie wiadomo, którego dnia zdjąć kwotę, więc odmowa."""
+    _kurs_roku(cfg, conn, 2026)
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, podatek, "
+        "koryguje_dowod) VALUES ('2027-01', 'RO/2027/1', '2027-01-08', '23', '-615.00', '-500.00', '-115.00', "
+        "'RO/2026/99')"
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_sme.suma_roku(conn, 2026)
+    assert blad.value.kod == "sme.storno_bez_raportu"
+
+
+def test_zwykle_zwolnienie_do_de_i_us_liczy_sie_w_polsce(cfg, conn):
+    """Zwykłe zwolnienie (`zw` bez P_19C) to sprzedaż krajowa, która w rejestrze VAT zostaje w K_10. Nabywca z DE
+    i nabywca z US (oba bez P_19C) liczą się w Polsce: 1 000,00 + 2 000,00 = 3 000,00 euro. Przed poprawką 1 000 euro
+    wypadało jako DE, a sprzedaż do US znikała z obrotu UE."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    de = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-05-10", pozycje=(("zw", "1000.00", "0.00"),))
+    us = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/2", data="2026-05-11", pozycje=(("zw", "2000.00", "0.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', waluta = 'EUR' WHERE id = ?", (de,))
+    conn.execute("UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'US', waluta = 'EUR' WHERE id = ?", (us,))
+    conn.commit()
+    _zapisz_xml_bez_sme(conn, de)
+    _zapisz_xml_bez_sme(conn, us)
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+
+    assert dict(informacja.obroty) == {"PL": Decimal("3000.00")}
+
+
+def test_zwolnienie_sme_liczy_sie_w_kraju_nabywcy(cfg, conn):
+    """Zwolnienie SME z P_19C do DE: 1 000,00 euro to obrót DE, a nie PL."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-05-10", netto="1000.00", kraj="DE", waluta="EUR")
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+
+    assert dict(informacja.obroty) == {"DE": Decimal("1000.00")}
+
+
+def test_zwolniona_sprzedaz_spoza_pl_bez_xml_odmawia(cfg, conn):
+    """Zwolniona sprzedaż do nabywcy spoza PL bez XML: nie wiadomo, czy to SME, więc obrót nie przypisuje jej do państwa."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    fv = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-05-10", pozycje=(("zw", "1000.00", "0.00"),))
+    conn.execute("UPDATE faktura_sprzedazy SET nabywca_kod_kraju = 'DE', waluta = 'EUR' WHERE id = ?", (fv,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_sme.suma_roku(conn, 2026)
+    assert blad.value.kod == "sme.zw_bez_xml"
+
+
+def test_zaliczka_bez_xml_odmawia_zamiast_liczyc_pozycji(cfg, conn, tmp_path):
+    """Zaliczka bez XML nie ma kwot dokumentu. Program nie liczy wtedy całego zamówienia z pozycji."""
+    _kurs_roku(cfg, conn, 2026)
+    zal = _zaliczka_sme(conn, tmp_path)
+    conn.execute("UPDATE faktura_sprzedazy SET sciezka_xml = NULL WHERE id = ?", (zal,))
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_sme.suma_roku(conn, 2026)
+    assert blad.value.kod == "sme.xml_zal_roz"
+
+
+def test_korekta_sme_odejmuje_wiersz_stan_przed(cfg, conn):
+    """Obrót roku z faktury 60 000,00 euro i korekty do 50 000,00 euro: 60 000,00 - 60 000,00 + 50 000,00 = 50 000,00.
+    Przed poprawką wiersz sprzed korekty dodawał się: 60 000 + 60 000 + 50 000 = 170 000 euro."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _korygowana_sme(conn, netto_po="50000.00")
+
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("50000.00")
+
+
+def test_po_korekcie_do_50k_kolejna_faktura_45k_przechodzi(cfg, conn):
+    """Po korekcie obrót to 50 000,00 euro, więc faktura 45 000,00 euro daje 95 000,00: pod limitem.
+    Przy błędnym obrocie 170 000 euro ta sama faktura byłaby odrzucona."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _korygowana_sme(conn, netto_po="50000.00")
+
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/2", dzien=date(2026, 7, 1), netto="45000.00", waluta="EUR"), "FV/2026/2"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+
+
+# --- uprzednie powiadomienie (art. 113b ust. 16 ustawy o VAT) -------------------------------------
+
+
+def _nadaj_numer(cfg, conn: sqlite3.Connection, *, od: str, uprzednie: str = "", panstwa: str = "DE,CZ") -> None:
+    polecenia.zapisz_zwolnienie_sme(
+        cfg,
+        conn,
+        numer_ex=NUMER_EX,
+        panstwa_tekst=panstwa,
+        od_tekst=od,
+        uprzednie_tekst=uprzednie,
+        kontekst=kontekst_testowy("test sme"),
+    )
+
+
+def test_uprzednie_w_kwartale_przed_nadaniem_daje_informacje_z_terminem_nadania(cfg, conn):
+    """Uprzednie powiadomienie 4.05.2026 (II kwartał), numer EX nadany 3.08.2026 (III kwartał). Informacja za II kwartał
+    jest dopuszczona i składa się razem z informacją za III kwartał, czyli do 31.10.2026 (art. 113b ust. 16).
+    WDT 30 000,00 euro do DE to sprzedaż opodatkowana w Polsce, więc obrót PL: 30 000,00 euro."""
+    _nadaj_numer(cfg, conn, od="2026-08-03", uprzednie="2026-05-04")
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-05-12", netto="30000.00", kraj="DE", stawka="0 WDT")
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+
+    assert informacja.przed_nadaniem is True
+    assert informacja.termin == date(2026, 10, 31)
+    assert informacja.numery_ex == (NUMER_EX,)
+    assert informacja.obroty == (("PL", Decimal("30000.00")),)
+    assert (informacja.okres_od, informacja.okres_do) == (date(2026, 4, 1), date(2026, 6, 30))
+
+
+def test_informacja_za_kwartal_przed_uprzednim_powiadomieniem_odmawia(cfg, conn):
+    """Uprzednie w II kwartale, więc I kwartał 2026 nie jest objęty: nie korzystano ze zwolnienia i informacji nie ma."""
+    _nadaj_numer(cfg, conn, od="2026-08-03", uprzednie="2026-05-04")
+
+    with pytest.raises(NieprawidloweDaneError, match="nie korzystano ze zwolnienia SME"):
+        uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=1)
+
+
+def test_stary_profil_bez_daty_uprzedniego_prosi_o_date(cfg, conn):
+    """Numer bez daty uprzedniego powiadomienia: program jej nie zgaduje. Informacja za II kwartał odmawia z prośbą o datę,
+    Skrzynka pokazuje tę prośbę, a po wpisaniu daty informacja się otwiera."""
+    _nadaj_numer(cfg, conn, od="2026-08-03")
+
+    with pytest.raises(NieprawidloweDaneError, match="sme uprzednie") as blad:
+        uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+    assert blad.value.kod == "sme.brak_daty_uprzedniego"
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 11, 10))
+    assert f"sme-uprzednie-brak:{NUMER_EX}" in [p.identyfikator for p in pozycje]
+    assert "sme-informacja:2026-K2" not in [p.identyfikator for p in pozycje]
+
+    uslugi_sme.ustaw_uprzednie_powiadomienie(conn, data=date(2026, 5, 4), kontekst=kontekst_testowy("test sme"))
+    assert uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2).przed_nadaniem is True
+
+
+def test_uprzednie_po_nadaniu_numeru_odmawia(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="po dacie numeru EX") as blad:
+        _nadaj_numer(cfg, conn, od="2026-08-03", uprzednie="2026-09-01")
+    assert blad.value.kod == "sme.uprzednie_po_numerze"
+    assert uslugi_sme.zwolnienie(conn) is None
+
+
+def test_skrzynka_pokazuje_kwartal_przed_nadaniem_z_terminem_nadania(cfg, conn):
+    """Dzisiaj 10.11.2026. Informacja za II kwartał (przed nadaniem) i za III kwartał (nadanie) mają wspólny termin
+    31.10.2026, który już minął, więc obie pozycje są wysokiej wagi. IV kwartał jeszcze nie minął, ale nie korzystano."""
+    _nadaj_numer(cfg, conn, od="2026-08-03", uprzednie="2026-05-04")
+
+    pozycje = uslugi_skrzynka._pozycje_sme(conn, 2026, date(2026, 11, 10))
+
+    assert [p.identyfikator for p in pozycje] == ["sme-informacja:2026-K2", "sme-informacja:2026-K3"]
+    przed, nadanie = pozycje
+    assert przed.termin == date(2026, 10, 31) and nadanie.termin == date(2026, 10, 31)
+    assert przed.waga == "Wysoki" and nadanie.waga == "Wysoki"
+    assert "przed nadaniem" in przed.tytul
+    assert "przed nadaniem" not in nadanie.tytul
+
+
+# --- kurs euro EBC: korekta z powodem (jak kurs waluty) -----------------------------------------
+
+
+def test_korekta_kursu_euro_przelicza_obrot_i_zapisuje_powod(cfg, conn):
+    """Kurs wpisany jako 42,5000 zamiast 4,2500. Sprzedaż 42 500,00 zł: przy 42,5000 to 1 000,00 euro, przy 4,2500 to
+    42 500,00 : 4,2500 = 10 000,00 euro. Korekta zwraca fakturę w złotych jako ostrzeżenie i zapisuje stary i nowy kurs."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    polecenia.zapisz_kurs_euro_sme(
+        cfg,
+        conn,
+        rok=2026,
+        dzien_kursu_tekst="2026-01-02",
+        kurs_tekst="42,5000",
+        zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+        kontekst=kontekst_testowy("kurs"),
+    )
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-03-10", netto="42500.00", kraj="DE", waluta="PLN", stawka="23")
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("1000.00")
+
+    faktury = uslugi_sme.popraw_kurs_euro(
+        conn,
+        rok=2026,
+        dzien_kursu=date(2026, 1, 2),
+        kurs=Decimal("4.2500"),
+        zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+        powod="literówka w kursie",
+        kontekst=kontekst_testowy("korekta"),
+    )
+
+    assert faktury == ("FV/2026/1",)
+    assert uslugi_sme.suma_roku(conn, 2026) == Decimal("10000.00")
+    assert uslugi_sme.kurs_euro(conn, 2026) == Decimal("4.2500")
+    przed, po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'kurs_euro_sme_skorygowany'"
+    ).fetchone()
+    assert json.loads(przed)["kurs"] == "42.5000"
+    assert json.loads(po) == {
+        "kurs": "4.2500", "dzien_kursu": "2026-01-02", "zrodlo": "kurs EBC EUR/PLN z 2.01.2026",
+        "rok": 2026, "powod": "literówka w kursie",
+    }
+
+
+def test_korekta_kursu_euro_bez_powodu_i_bez_kursu_odmawia(cfg, conn):
+    with pytest.raises(NieprawidloweDaneError, match="nie ma, więc nie ma czego korygować"):
+        uslugi_sme.popraw_kurs_euro(
+            conn,
+            rok=2026,
+            dzien_kursu=date(2026, 1, 2),
+            kurs=Decimal("4.2500"),
+            zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+            powod="kontrola",
+            kontekst=kontekst_testowy("korekta"),
+        )
+
+    _kurs_roku(cfg, conn, 2026)
+    with pytest.raises(NieprawidloweDaneError, match="powód") as blad:
+        uslugi_sme.popraw_kurs_euro(
+            conn,
+            rok=2026,
+            dzien_kursu=date(2026, 1, 2),
+            kurs=Decimal("4.2500"),
+            zrodlo="kurs EBC EUR/PLN z 2.01.2026",
+            powod="  ",
+            kontekst=kontekst_testowy("korekta"),
+        )
+    assert blad.value.kod == "sme.powod"
+    assert uslugi_sme.kurs_euro(conn, 2026) == Decimal("4.2500")
+
+
+# --- wiele okresów i numerów EX: nic nie kasuje historii ----------------------------------------
+
+
+def test_nowy_okres_panstwa_nie_kasuje_zamknietego(cfg, conn):
+    """DE zamknięte rezygnacją zgłoszoną 10.05.2026 (ostatni dzień 30.06.2026). Ponowne zgłoszenie DE od 1.08.2026
+    dopisuje nowy okres: stary zostaje. Sprzedaż w DE z 15.06.2026 ma zwolnienie, z 10.07.2026 nie ma (przerwa)."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    uslugi_sme.rezygnuj_zwolnienie(conn, panstwa=["DE"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test"))
+
+    polecenia.zapisz_zwolnienie_sme(
+        cfg,
+        conn,
+        numer_ex=NUMER_EX,
+        panstwa_tekst="DE,CZ",
+        od_tekst="2026-08-01",
+        kontekst=kontekst_testowy("test"),
+    )
+
+    okresy = [(p.kod, p.od, p.do) for p in uslugi_sme.zwolnienie(conn).okresy]
+    assert okresy == [
+        ("CZ", date(2026, 1, 1), None),
+        ("DE", date(2026, 1, 1), date(2026, 6, 30)),
+        ("DE", date(2026, 8, 1), None),
+    ]
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/7", dzien=date(2026, 6, 15), netto="1000.00"), "FV/2026/7"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/8", dzien=date(2026, 7, 10), netto="1000.00"), "FV/2026/8"
+        )
+    assert blad.value.kod == "sme.przed_panstwem"
+
+
+def test_nowy_numer_ex_nie_kasuje_historii(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    uslugi_sme.rezygnuj_zwolnienie(
+        conn, panstwa=["DE", "CZ"], zlozono=date(2026, 5, 10), kontekst=kontekst_testowy("test")
+    )
+
+    polecenia.zapisz_zwolnienie_sme(
+        cfg,
+        conn,
+        numer_ex="PL999999EX",
+        panstwa_tekst="DE",
+        od_tekst="2026-07-01",
+        kontekst=kontekst_testowy("test"),
+    )
+
+    numery = uslugi_sme.numery(conn)
+    assert [(n.numer_ex, n.numer_do) for n in numery] == [(NUMER_EX, date(2026, 6, 30)), ("PL999999EX", None)]
+    assert [(p.kod, p.do) for p in numery[0].okresy] == [("CZ", date(2026, 6, 30)), ("DE", date(2026, 6, 30))]
+    assert uslugi_sme.zwolnienie(conn).numer_ex == "PL999999EX"
+
+
+def test_migracja_0432_zachowuje_numer_i_dwa_panstwa_z_rezygnacja(tmp_path):
+    """Baza z numerem EX, DE zrezygnowanym 30.06.2026 i CZ czynnym, sprzed migracji 0432. Po niej nic nie znika:
+    numer, daty i oba państwa są w nowych tabelach, a stary profil nie ma daty uprzedniego powiadomienia."""
+    katalog = tmp_path / "przed0432"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem < "0432":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0432.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO zwolnienie_sme (id, numer_ex, numer_od, numer_do) VALUES (1, ?, '2026-01-01', NULL)", (NUMER_EX,)
+    )
+    conn.execute(
+        "INSERT INTO zwolnienie_sme_panstwo (panstwo, od, do) VALUES ('CZ', '2026-01-01', NULL), "
+        "('DE', '2026-01-01', '2026-06-30')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute(
+        "SELECT id, numer_ex, numer_od, numer_do, uprzednie_powiadomienie FROM zwolnienie_sme"
+    ).fetchall() == [(1, NUMER_EX, "2026-01-01", None, None)]
+    assert conn.execute(
+        "SELECT numer_id, panstwo, od, do FROM zwolnienie_sme_panstwo ORDER BY panstwo"
+    ).fetchall() == [(1, "CZ", "2026-01-01", None), (1, "DE", "2026-01-01", "2026-06-30")]
+    zw = uslugi_sme.zwolnienie(conn)
+    assert zw.panstwa == ("CZ",)
+    assert zw.panstwo("DE").do == date(2026, 6, 30)
+    assert zw.uprzednie_powiadomienie is None
+
+
+# --- dezaktywacja numeru EX z datą (art. 113b ust. 12) -------------------------------------------
+
+
+def test_dezaktywacja_zamyka_okresy_i_pozwala_wpisac_nowy_numer(cfg, conn):
+    """Postanowienie z 1.05.2026: okresy DE i CZ kończą się 30.04.2026 włącznie, numer dezaktywowany. Nowy numer
+    PL999999EX od 1.06.2026 da się wpisać. Sprzedaż 30.04.2026 idzie starym numerem, a 10.05.2026 nie ma zwolnienia."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+
+    zw = uslugi_sme.dezaktywuj_numer_ex(
+        conn, dzien=date(2026, 5, 1), podstawa="art. 113b ust. 12 pkt 1", kontekst=kontekst_testowy("test")
+    )
+
+    assert zw.numer_do == date(2026, 4, 30)
+    assert zw.panstwa == ()
+    assert [p.do for p in zw.okresy] == [date(2026, 4, 30), date(2026, 4, 30)]
+    polecenia.zapisz_zwolnienie_sme(
+        cfg, conn, numer_ex="PL999999EX", panstwa_tekst="DE", od_tekst="2026-06-01", kontekst=kontekst_testowy("test")
+    )
+    assert uslugi_sme.zwolnienie(conn).numer_ex == "PL999999EX"
+    dane = uslugi_sme.zastosuj_zwolnienie(
+        conn, _faktura_sme("FV/2026/9", dzien=date(2026, 4, 30), netto="1000.00"), "FV/2026/9"
+    )
+    assert dane.zwolnienie_sme_ex == NUMER_EX
+    with pytest.raises(FakturyError) as blad:
+        uslugi_sme.zastosuj_zwolnienie(
+            conn, _faktura_sme("FV/2026/10", dzien=date(2026, 5, 10), netto="1000.00"), "FV/2026/10"
+        )
+    assert blad.value.kod == "sme.przed_numerem_ex"
+
+
+def test_dezaktywacja_odmawia_przed_nadaniem_z_przyszlosci_i_bez_podstawy(cfg, conn):
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+
+    with pytest.raises(NieprawidloweDaneError, match="nie po nadaniu numeru"):
+        uslugi_sme.dezaktywuj_numer_ex(
+            conn, dzien=date(2026, 1, 1), podstawa="art. 113b ust. 12 pkt 1", kontekst=kontekst_testowy("test")
+        )
+    with pytest.raises(NieprawidloweDaneError, match="z przyszłości"):
+        uslugi_sme.dezaktywuj_numer_ex(
+            conn, dzien=date(2099, 1, 1), podstawa="art. 113b ust. 12 pkt 1", kontekst=kontekst_testowy("test")
+        )
+    with pytest.raises(NieprawidloweDaneError, match="Podaj podstawę dezaktywacji"):
+        uslugi_sme.dezaktywuj_numer_ex(conn, dzien=date(2026, 5, 1), podstawa=" ", kontekst=kontekst_testowy("test"))
+    assert uslugi_sme.zwolnienie(conn).numer_do is None
+
+
+def test_dezaktywacja_odmawia_gdy_okres_zaczyna_sie_po_dniu_dezaktywacji(cfg, conn):
+    """AT od 1.06.2026 nie zamknie się 30.04.2026: dezaktywacja z 1.05.2026 odmawia i nic nie zapisuje."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    polecenia.zapisz_zwolnienie_sme(
+        cfg, conn, numer_ex=NUMER_EX, panstwa_tekst="DE,CZ,AT", od_tekst="2026-06-01", kontekst=kontekst_testowy("test")
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="zaczyna się 01.06.2026") as blad:
+        uslugi_sme.dezaktywuj_numer_ex(
+            conn, dzien=date(2026, 5, 1), podstawa="art. 113b ust. 12 pkt 1", kontekst=kontekst_testowy("test")
+        )
+    assert blad.value.kod == "sme.okres_po_dezaktywacji"
+    assert uslugi_sme.zwolnienie(conn).numer_do is None
+
+
+# --- braki kursu EBC od 1 stycznia przed przekroczeniem (art. 113b ust. 17) ----------------------
+
+
+def test_informacja_odmawia_gdy_brakuje_kursu_waluty_od_poczatku_roku(cfg, conn):
+    """Faktura SEK 10.02.2026 bez kursu EBC SEK. Przekroczenie liczy się od 1 stycznia, więc bez tego kursu nie wiadomo,
+    kiedy limit przekroczono. Informacja za II kwartał odmawia zamiast wyjść z zaniżonym obrotem i zwykłym terminem."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-02-10", netto="5000.00", kraj="DE", waluta="SEK")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-05-05", netto="100000.00", kraj="DE")
+    _sprzedaz_ue(conn, numer="FV/2026/3", dzien="2026-05-20", netto="10.00", kraj="DE")
+
+    with pytest.raises(NieprawidloweDaneError, match="SEK") as blad:
+        uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+    assert blad.value.kod == "sme.brak_kursu_ebc_waluty"
+
+
+def test_informacja_po_wpisaniu_kursu_waluty_liczy_przekroczenie_z_historii(cfg, conn):
+    """Ten sam zestaw z kursem EBC SEK 11,0000 z 2.01.2026. Faktura SEK 5 000,00 to 5 000 : 11 = 454,545... euro, czyli
+    454,55 euro. Obrót od 1.01: 454,55 + 100 000,00 = 100 454,55 euro, więc limit przekroczono 5.05.2026 (wcześniej niż
+    bez SEK, gdzie to 20.05.2026). Informacja za II kwartał idzie do 5.05.2026 włącznie: 100 000,00 euro. Termin 15 dni
+    roboczych od 5.05.2026: 26.05.2026 (bez świąt w tym czasie)."""
+    _zwolnienie(cfg, conn, od=date(2026, 1, 1))
+    _kurs_roku(cfg, conn, 2026)
+    _kurs_waluty(cfg, conn, "SEK", "11,0000", date(2026, 1, 2))
+    _sprzedaz_ue(conn, numer="FV/2026/1", dzien="2026-02-10", netto="5000.00", kraj="DE", waluta="SEK")
+    _sprzedaz_ue(conn, numer="FV/2026/2", dzien="2026-05-05", netto="100000.00", kraj="DE")
+    _sprzedaz_ue(conn, numer="FV/2026/3", dzien="2026-05-20", netto="10.00", kraj="DE")
+
+    informacja = uslugi_sme.informacja_kwartalna(conn, rok=2026, kwartal=2)
+
+    assert uslugi_sme.przekroczenie(conn, 2026).sprzedaz.numer == "FV/2026/2"
+    assert informacja.po_przekroczeniu is True
+    assert informacja.okres_do == date(2026, 5, 5)
+    assert informacja.obroty == (("DE", Decimal("100000.00")),)
+    assert informacja.termin == date(2026, 5, 26)

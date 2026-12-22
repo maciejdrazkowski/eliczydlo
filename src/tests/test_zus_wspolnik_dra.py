@@ -12,7 +12,8 @@ Liczby policzone ręcznie (rok 2026, owner 05 10 00 od 14.07.2026, wrzesień 202
 * właściciel z PESEL-em testowym 44051401458 ma 82 lata, powyżej progu 60 lat (art. 261): FP i FS są zerem.
 * właściciel urodzony 1990-01-01 (PESEL 90010112349) ma 36 lat: FP 1,00 % + FS 1,45 % = 2,45 % × 5 652,00 zł
   = 138,474 zł, czyli 138,47 zł (ustawa budżetowa 2026, art. 259-261 ustawy o rynku pracy).
-* etat: fikstury bez etatu albo z 4 000,00 zł (poniżej minimum, art. 9 ust. 1a); etat 5 000,00 zł odmawia.
+* etat: fikstury bez etatu albo z 4 000,00 zł (poniżej minimum, art. 9 ust. 1a); przy etacie 5 000,00 zł
+  składki społeczne wspólnika są dobrowolne i program liczy zero.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
+from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.podatki.wplaty import RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, RODZAJ_SKLADKI_ZUS_PLATNIKA
@@ -35,9 +37,32 @@ from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
-from tests.conftest import XSD_DIR, kontekst_testowy
+from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot
 from tests.dane_zgloszenia import DANE_OSOBY
-from tests.test_zus_kedu import DZIS, PESEL_TESTOWY, _baza, _pole, _sciezka
+from tests.test_zus_kedu import DZIS, PESEL_TESTOWY, _pole, _sciezka
+from tests.test_zus_kedu import _baza as _baza_kedu
+
+
+def _baza(tmp_path, **dane):
+    """Baza z `test_zus_kedu` z zapisanym podmiotem: usługi zmieniające dane odmawiają pracy na bazie bez właściciela."""
+    plik, cfg, conn = _baza_kedu(tmp_path, **dane)
+    oznacz_podmiot(conn)
+    return plik, cfg, conn
+
+
+def _etat_przed_wspolnikiem(conn, od_wrzesnia: str | None = None) -> None:
+    """Etat 5 000,00 zł w lipcu i sierpniu 2026, czyli w miesiącach JDG z samą zdrowotną sprzed okresu wspólnika. Bez
+    niego zbieg tytułów nie jest potwierdzony (art. 9 ust. 1a u.s.u.s.) i dochód do składki zdrowotnej się nie liczy.
+    `od_wrzesnia` to podstawa z etatu od września, `None` to brak etatu."""
+    (wlasciciel,) = podatki_ubezpieczenie.lista_ubezpieczonych(conn, tylko_aktywni=True)
+    podatki_ubezpieczenie.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=wlasciciel.id, miesiac_od="2026-07", miesiac_do="2026-08", kwota=Decimal("5000.00")
+    )
+    if od_wrzesnia is not None:
+        podatki_ubezpieczenie.zapisz_podstawe_etatu(
+            conn, ubezpieczony_id=wlasciciel.id, miesiac_od="2026-09", miesiac_do=None, kwota=Decimal(od_wrzesnia)
+        )
+    conn.commit()
 
 
 def _wspolnik_od_wrzesnia(conn, tytul: str | None) -> None:
@@ -126,7 +151,8 @@ def test_wybor_wspolnika_skladki_z_kodem_0543_od_najnizszej_podstawy(tmp_path, p
     bez preferencji i bez chorobowej. JDG płaci tylko zdrowotną, a VI.02 to jej składka plus 810,00 zł.
     Bez etatu albo z etatem poniżej minimalnej (4 000,00 zł < 4 806,00 zł, art. 9 ust. 1a) składki wspólnika są obowiązkowe.
     Z etatem co najmniej minimalnym składki są zerem, `test_wspolnik_z_etatem_od_minimalnej_zeruje_skladki_i_daje_dra_z_kodem_0543`."""
-    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=etat)
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None)
+    _etat_przed_wspolnikiem(conn, etat)
     _wspolnik_od_wrzesnia(conn, "wspolnik")
 
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
@@ -159,6 +185,7 @@ def test_pozycja_zus_platnosci_rowna_ix02_bez_zdrowotnej_jdg(tmp_path, przecietn
     kwota idzie do kodu QR (`przelew_qr` czyta pozycję po rodzaju). Liczy się bez PIT, więc fixture nie potrzebuje
     pełnego roku dochodu."""
     _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None)
+    _etat_przed_wspolnikiem(conn)
     _wspolnik_od_wrzesnia(conn, "wspolnik")
 
     wynik = uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
@@ -335,7 +362,7 @@ def test_zmiana_chorobowej_od_dnia_zostawia_skladke_wczesniejszych_miesiecy(tmp_
 def test_zmiana_chorobowej_odmawia_bez_dnia_zlego_miesiaca_i_daty_bez_potwierdzenia(tmp_path, przecietne_2026):
     """Zmiana, która już działa, wymaga pierwszego dnia miesiąca z wniosku. Data w środku miesiąca i data
     spoza okresu odmawiają kodem okresu. Data przeszła bez potwierdzenia, że to dzień z wniosku, odmawia kodem daty.
-    Pierwsza odpowiedź nie przyjmuje dnia wcale."""
+    Poprawka od początku okresu bez dnia idzie przez kontrolę korekty DRA."""
     _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
     _zmiana_chorobowej_z_oplata_grudnia(conn)
 
@@ -351,10 +378,36 @@ def test_zmiana_chorobowej_odmawia_bez_dnia_zlego_miesiaca_i_daty_bez_potwierdze
             )
         return blad.value.kod
 
-    assert odmowa(None) == podatki_wspolnik.KOD_CHOROBOWA_OD
+    # Bez dnia poprawka od początku okresu idzie przez kontrolę korekty DRA, bo grudzień jest opłacony.
+    assert odmowa(None) == "podatki.korekta_dra_bez_potwierdzenia"
+    assert odmowa("2026-09-01") == "podatki.korekta_dra_bez_potwierdzenia"
     assert odmowa("2026-11-01") == podatki_wspolnik.KOD_CHOROBOWA_DATA_PRZESZLA
     assert odmowa("2026-12-15") == podatki_wspolnik.KOD_CHOROBOWA_OD
-    assert odmowa("2026-09-01") == podatki_wspolnik.KOD_CHOROBOWA_OD
+    conn.close()
+
+
+def test_poprawka_pierwszej_odpowiedzi_z_oplacona_skladka_odmawia_bez_korekty_dra(tmp_path, przecietne_2026):
+    """Pierwsza odpowiedź „tak” od 1.09 i wpłacona składka za grudzień. Poprawka na „nie” bez dnia zmienia składkę
+    grudnia (chorobowa 0,00 zł zamiast liczonej), więc bez potwierdzenia odmawia kodem korekty DRA i wymienia grudzień.
+    Nic nie zapisuje do okresu ani dziennika. Ręcznie: poprawka zmienia tylko grudzień, bo wrzesień bez wpłaty nie jest rozliczony."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _zmiana_chorobowej_z_oplata_grudnia(conn)
+    okres_id = podatki_wspolnik.okres_do_zgloszenia(conn).id
+    # Poprawka od początku okresu: `_zmiana_chorobowej_z_oplata_grudnia` ustawia odpowiedź „tak” od razu, bez zmian
+    # z dniem, więc poprawka idzie bez `od_miesiaca_tekst` i liczy rozliczone miesiące okresu.
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.ustaw_chorobowa_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("chorobowa"),
+            chorobowa_tekst="nie",
+            dzisiaj=date(2026, 11, 20),
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-12" in str(blad.value)
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ()
     conn.close()
 
 
@@ -455,9 +508,50 @@ def test_poprawka_pierwszej_odpowiedzi_bez_rozliczen_przechodzi_bez_dnia(tmp_pat
     conn.close()
 
 
+def test_poprawka_pierwszej_odpowiedzi_z_oplaconym_miesiacem_wymaga_korekty_dra(tmp_path, przecietne_2026):
+    """Pierwsza odpowiedź „tak” poprawiona na „nie” bez dnia zmienia składkę grudnia 2026, który jest już opłacony.
+    Bez potwierdzenia usługa odmawia, wymienia grudzień i nic nie zapisuje. Z `potwierdzam_korekte_dra` poprawka idzie,
+    a grudzień trafia do komunikatu i do dziennika jako miesiąc do korekty DRA."""
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu="5000.00")
+    _zmiana_chorobowej_z_oplata_grudnia(conn)
+    okres_id = podatki_wspolnik.okres_do_zgloszenia(conn).id
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.ustaw_chorobowa_wspolnika(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("chorobowa"),
+            chorobowa_tekst="nie",
+            dzisiaj=date(2026, 11, 20),
+        )
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
+    assert "2026-12" in str(blad.value)
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is True
+    assert podatki_wspolnik.zmiany_chorobowej(conn, okres_id) == ()
+
+    komunikat = uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("chorobowa"),
+        chorobowa_tekst="nie",
+        potwierdzam_korekte_dra=True,
+        dzisiaj=date(2026, 11, 20),
+    )
+    assert "Poprawiono" in komunikat
+    assert "2026-12" in komunikat
+    assert "korektę DRA" in komunikat
+    assert podatki_wspolnik.okres_do_zgloszenia(conn).chorobowa is False
+    dane_po = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'okres_wspolnika_chorobowa' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert "2026-12" in dane_po
+    conn.close()
+
+
 def test_niezaplacone_skladki_wspolnika_sa_zalegloscia(tmp_path, przecietne_2026):
     """Termin wpłaty za wrzesień 2026 to 20.10.2026. Dzień później brakuje całej kwoty z płatności miesiąca."""
     _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None)
+    _etat_przed_wspolnikiem(conn)
     _wspolnik_od_wrzesnia(conn, "wspolnik")
     dzien = date(2026, 10, 21)
 
@@ -629,7 +723,8 @@ def test_etat_rowny_minimalnemu_zeruje_a_o_grosz_nizszy_zostawia_skladki(tmp_pat
     z 05 43 00 i zdrowotną wspólnika: IX.02 = 432,54 + 810,00). Podstawa o grosz niższa ma skutek braku etatu: składki
     obowiązkowe z pełnymi kwotami (5 652,00 zł, emerytalna 1 103,27 zł, rentowa 452,16 zł, wypadkowa 94,39 zł, suma
     1 649,82 zł), IX.02 = 1 649,82 + 432,54 + 810,00 = 2 892,36 zł."""
-    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=etat)
+    _plik, cfg, conn = _baza(tmp_path, zakres=("zdrowotne",), podstawa_er_z_etatu=None)
+    _etat_przed_wspolnikiem(conn, etat)
     _wspolnik_od_wrzesnia(conn, "wspolnik")
 
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")
@@ -680,6 +775,7 @@ def test_wspolnik_ponizej_progu_wieku_placi_fp_i_fs(tmp_path, przecietne_2026):
         data_urodzenia="1990-01-01",
         podstawa_er_z_etatu=None,
     )
+    _etat_przed_wspolnikiem(conn)
     _wspolnik_od_wrzesnia(conn, "wspolnik")
 
     tryb = podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-09")

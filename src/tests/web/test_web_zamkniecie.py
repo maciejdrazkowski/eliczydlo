@@ -100,7 +100,7 @@ def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_
     drugi = _zamknij(klient, csrf_sesji, f"ZAMKNIJ {OKRES}")
     assert pierwszy.status_code == drugi.status_code == 200
     assert f"Miesiąc {OKRES} został zamknięty" in tekst_strony(pierwszy)
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     zamkniecia = wiersze(baza_ksiegowa, "SELECT okres, suma_kontrolna_kpir FROM zamkniecie_miesiaca")
     assert [z[0] for z in zamkniecia] == [OKRES] and "przychod=" in zamkniecia[0][1]
     eksport = (ustawienia.cfg.sciezka("eksport") / "zamkniecia.csv").read_text(encoding="utf-8")

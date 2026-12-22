@@ -214,9 +214,19 @@ def odnotuj_zlozenie(
             return {"tekst": f"Odnotowano złożenie {rodzaj.strip()} (wpis #{id_wpisu} w rejestrze złożeń)."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "wysylki_odnotuj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "wysylki_odnotuj",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odswiez_widok=True)
+    # Formularz zostaje przy tym samym tokenie: ten sam wpis to powtórka wyniku, a inne dane to nowe złożenie (skrót danych).
+    # Strona przeładowuje się po sukcesie (`odswiez_widok`).
+    # Odmowa `BazaError` i błąd programu zostawiają wynik z `niepewny`: formularz czeka na odświeżenie strony.
+    return odpowiedz_wyniku(
+        request, "Rejestr złożeń", wynik, stan, odswiez_widok=True,
+    )
 
 
 @router.post("/wysylki/status")
@@ -254,6 +264,16 @@ def zmien_status_zlozenia(
             return {"tekst": f"Zmieniono status złożenia #{numer} na {status}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "wysylki_zmien_status", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "wysylki_zmien_status",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Rejestr złożeń", wynik, stan, odswiez_widok=True)
+    # Ta sama reguła co przy odnotowaniu: ten sam wybór to powtórka wyniku, a inna zmiana to nowy wpis (skrót danych).
+    # Strona przeładowuje się (`odswiez_widok`).
+    # Odmowa `BazaError` i błąd programu zostawiają wynik z `niepewny`.
+    return odpowiedz_wyniku(
+        request, "Rejestr złożeń", wynik, stan, odswiez_widok=True,
+    )

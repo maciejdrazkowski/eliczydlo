@@ -103,7 +103,7 @@
       </select></p>
       {{ pole("czas_pracy", "Odpowiedzi o czas pracy", podpowiedz="RRRR-MM:tak:KWOTA;RRRR-MM:nie, " ~ miesiecy_podstawy ~ " miesięcy przed należnością") }}
       {{ pole("dni_u_innych", "Dni u innych płatników w roku", podpowiedz="ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku, 0 gdy żadnych") }}
-      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
+      {{ pole("podstawa_przejeta", "Podstawa przejęta od płatnika", wymagane=False, podpowiedz="tylko przy kontynuacji bez zapisanej podstawy, np. 5500,00") }}
     {% endcall %}
   </details>
 
@@ -124,7 +124,7 @@
 
   <details class="sekcja">
     <summary>Ekwiwalent za niewykorzystany urlop (art. 171 KP)</summary>
-    <p class="przytlumiony">Kwotę liczy program z rozporządzenia urlopowego (§ 18 i 19). Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do urlopu, plus średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16), plus średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17). Nie wpisuj sumy wypłat z kilku miesięcy. Nagrody i wynagrodzenia jednorazowe z § 6 wyłącza płatnik (§ 14), program ich nie odróżnia. Ekwiwalent wpisz przed pozycją tej umowy; wchodzi do jej brutto.</p>
+    <p class="przytlumiony">Kwotę liczy program z rozporządzenia urlopowego (§ 18 i 19). Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy), plus średnia miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16), plus średnia miesięczna składników za okresy dłuższe z 12 poprzednich miesięcy (§ 17). Nie wpisuj sumy wypłat z kilku miesięcy. Nagrody i wynagrodzenia jednorazowe z § 6 wyłącza płatnik (§ 14), program ich nie odróżnia. Ekwiwalent wpisz przed pozycją tej umowy; wchodzi do jej brutto.</p>
     {% call formularz("/lista-plac/ekwiwalent", "wynik-ekwiwalent", token_ekwiwalent, "Zapisz ekwiwalent") %}
       <input type="hidden" name="lista_id" value="{{ wybrana.id }}">
       <p class="pole"><label for="ekwiwalent-umowa">Pracownik i umowa</label>

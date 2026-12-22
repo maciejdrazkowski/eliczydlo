@@ -967,6 +967,92 @@ def zaksieguj_zwrot_rr_w_koszcie(
     return wpis_id
 
 
+def zaksieguj_korekte_kosztu_rr(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    rok: int,
+    miesiac: str,
+    data_zdarzenia: date,
+    numer: str,
+    nazwa_rolnika: str,
+    nip_rolnika: str | None,
+    kwota: Decimal,
+    prefiks: str,
+    ogon: str,
+) -> int:
+    """Zmiana kosztu faktury VAT RR wpisana ze znakiem: dodatnia kwota zwiększa koszt, ujemna go zmniejsza.
+
+    Używa jej korekta faktury RR (art. 22 ust. 7c ustawy o PIT: miesiąc otrzymania korekty, a przy oczywistej
+    omyłce miesiąc pierwotnego kosztu) i cofnięcie zapłaty (storno zwrotu w koszcie, błąd wpisu). Ujemna kwota
+    nie schodzi poniżej kosztów miesiąca: nadwyżka idzie do przychodu (art. 22 ust. 7d). Numer dowodu to numer
+    faktury RR, której dotyczy zmiana, bo KPiR nie ma osobnego numeru dla wpisu korygującego."""
+    if kwota == Decimal("0"):
+        raise ValueError("Zmiana kosztu RR nie może być zerowa.")
+    zero = Decimal("0")
+    kol5 = f"PL{nip_rolnika}" if nip_rolnika else None
+    kolumny.waliduj_regule_5_do_7(kol5, None, None)
+    opis = _opis_zakupu(prefiks, nazwa_rolnika, ogon)
+    with transakcja(conn):
+        wymagaj_remanent(conn, rok)
+        wymagaj_miesiac_otwarty(conn, miesiac)
+        kwota_kosztu = kwota
+        przychod = zero
+        if kwota < zero:
+            koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
+            redukcja = min(-kwota, koszty_miesiaca)
+            przychod = -kwota - redukcja
+            kwota_kosztu = zero - redukcja
+        kolumny.waliduj_razem_przychod(zero, przychod, przychod)
+        lp = _nastepny_lp(conn, rok)
+        cur = conn.execute(
+            """
+            INSERT INTO kpir_wpis (
+                rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol5_id_podatkowy_kraj, kol8_opis,
+                kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody,
+                kol11_razem_przychod, kol12_zakup_towarow,
+                kol13_koszty_uboczne_zakupu, kol14_wynagrodzenia,
+                kol15_pozostale_wydatki, kol16_razem_wydatki, kol18_koszty_br,
+                zrodlo_typ, zrodlo_id
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'faktura_zakupu', ?)
+            """,
+            (
+                rok,
+                lp,
+                miesiac,
+                data_zdarzenia.isoformat(),
+                numer,
+                kol5,
+                opis,
+                _fmt(zero),
+                _fmt(przychod),
+                _fmt(przychod),
+                _fmt(kwota_kosztu),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                _fmt(zero),
+                faktura_zakupu_id,
+            ),
+        )
+        wpis_id = db.wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="korekta_kosztu_rr_w_kpir",
+            encja="kpir_wpis",
+            encja_id=wpis_id,
+            dane_po={
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "miesiac": miesiac,
+                "kwota": _fmt(kwota),
+                "koszt_w_kpir": _fmt(kwota_kosztu),
+                "przychod_z_korekty": _fmt(przychod),
+            },
+        )
+    return wpis_id
+
+
 @dataclass(frozen=True)
 class WynikKorektyKosztuVat:
     wpis_id: int

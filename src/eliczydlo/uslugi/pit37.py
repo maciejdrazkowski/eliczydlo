@@ -74,6 +74,7 @@ def zapisz_informacje(
     skladki_tekst: str | None,
     uwagi: str | None = None,
     dzisiaj: date | None = None,
+    osobna_za_inny_okres: bool = False,
 ) -> int:
     """Zapisuje informację od płatnika i zwraca jej `id`; wpis w
     dzienniku zdarzeń powstaje w tej samej transakcji. `dzisiaj` wyznacza
@@ -101,6 +102,7 @@ def zapisz_informacje(
             skladki_spoleczne=skladki,
             dzisiaj=dzisiaj,
             uwagi=uwagi_oczyszczone,
+            osobna_za_inny_okres=osobna_za_inny_okres,
         )
         dziennik.zapisz(
             conn,

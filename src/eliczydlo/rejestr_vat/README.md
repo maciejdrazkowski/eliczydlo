@@ -106,12 +106,14 @@ wołający:
   jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
+  Wpis pojazdu (udział 50 albo 100 %) idzie jedną drogą: `uslugi.korekty_vat.wejscie_pojazdu`.
   Ten sam udział biorą wybór „pojazd-50” w formularzach i zmiana przeznaczenia (art. 90b),
   przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`. Wpis pojazdu i wybór „pojazd-50” liczą odliczenie
   jako udział razy proporcja art. 90 (`uslugi.korekty_vat.odliczenie_pojazdu`); wybór z formularza zapisuje
   źródło `pojazd_86a` i udział przy wierszu (`udzial_pojazdu`, migracja 0452), więc korekta roczna go liczy.
-  Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`), tylko gdy obrotu roku
-  poprzedniego nie ma albo jest poniżej 30 000 zł. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
+  Szacunek proporcji z art. 90 ust. 8 podaje człowiek (`korekty-vat pojazd --szacunek`, przy wyborze z formularza
+  `--proporcja-szacunkowa`), tylko gdy program proporcji nie zna: obrotu roku poprzedniego nie ma albo jest
+  poniżej 30 000 zł, albo w roku poprzednim jest „np I” obok zwolnionej. Zakup z częściowym odliczeniem sprzed migracji 0407 bez źródła
   dostaje je przez `korekty-vat zrodlo uzupelnij` (`uslugi.korekty_vat.uzupelnij_zrodlo_proporcji`), która zmienia
   pole źródła (i zdejmuje udział `nieznany`): kwoty, proporcja i prawo zostają, a zapis idzie do dziennika zdarzeń.
 - **Proporcja** (art. 90 ust. 3 i 4): `proporcja_art90` dzieli obrót z prawem
@@ -149,9 +151,20 @@ wołający:
   piąta (dziesiąta) VAT, każda w pierwszym okresie roku następnego, w K_44 (zmniejszenie
   prawa daje kwoty ze znakiem minus). Rok oddania bierze się z ewidencji środka
   (`data_przyjecia`); bez ewidencji podaje go człowiek (`--rok-oddania`). Rodzaju
-  środka (`--nieruchomosc tak|nie`) program nie zna, więc człowiek podaje go zawsze;
-  dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204), a kolejne zmiany
-  tej faktury muszą podać te same dane. Bez danych odmowa, nie wartość domyślna.
+  środka (`--nieruchomosc tak|nie`) ewidencja nie niesie, więc człowiek podaje go zawsze,
+  poleceniem `korekty-vat dane-srodka` (okno i strona mają ten sam zapis) albo przy zmianie
+  przeznaczenia. Dane zapisuje tabela `rejestr_vat_srodek_korekty` (migracja 0204). Zmiana
+  przeznaczenia z innymi danymi niż zapisane to odmowa, bo korekty liczą się z jednych danych. Bez danych odmowa,
+  nie wartość domyślna.
+  Korekta z proporcji (zakup z częściowym odliczeniem ze źródłem art. 90 ust. 4 albo 8, środek trwały; art. 91 ust. 1
+  i 3): za każdy rok k od roku oddania Y do Y+4 (do Y+9 dla nieruchomości) liczy się różnicę odliczenia tego roku, czyli
+  nieodliczony VAT przy proporcji roku k minus przy proporcji zakupu, a w pierwszym okresie roku k+1 wchodzi jej jedna
+  piąta (dziesiąta). Ostatni rok bierze resztę zaokrągleń, więc przy stałej proporcji suma części równa się całości co do
+  grosza. Rok bez obrotu nie ma proporcji: jego część to pozycja do wyjaśnień w okresie, w którym by weszła. Środek z udziałem
+  pojazdu `nieznany` (migracja 0452) nie dostaje kwoty, tylko pozycję do wyjaśnień w pierwszym okresie roku po zakupie.
+  Korekta roczna K_45 bierze wyłącznie zakupy bez środków trwałych, a ta wyłącznie środki trwałe. Poprawka
+  danych (`korekty-vat dane-srodka` przy wpisanych danych) przechodzi, dopóki JPK od tego okresu nie jest złożony, nie
+  ma wysyłki bez wyniku i faktura nie ma zmiany przeznaczenia; ślad w dzienniku ma dane przed i po.
   Środek o wartości początkowej do 15 000 zł (netto plus VAT nieodliczony) ma korektę
   jednorazową z ust. 7b i 7c, bez okresu wieloletniego. Liczy się tylko zmiana wyłączna:
   na czynności opodatkowane (`--prawo pelne`) albo na zwolnione lub niepodlegające
@@ -210,16 +223,27 @@ Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (
 - `pelne`: cały VAT do K_43.
 - `pojazd-50`: udział z rejestru stawek (dziś połowa VAT, bo pojazd przy użyciu mieszanym, art. 86a ust. 1) razy
   proporcja z art. 90 roku odliczenia. Liczy to ta sama funkcja co wpis pojazdu (`uslugi.korekty_vat.odliczenie_pojazdu`).
-  Przy proporcji 80 % i VAT 230,00 zł odliczone jest 92,00 zł. Bez proporcji, czyli przy sprzedaży zwolnionej
-  i braku obrotu w roku poprzednim, odmowa. Bez sprzedaży zwolnionej w obu latach proporcja to 100 %, więc
-  odlicza się sam udział: VAT 230,00 zł daje 115,00 zł.
+  Przy proporcji 80 % i VAT 230,00 zł odliczone jest 92,00 zł. Bez sprzedaży zwolnionej w obu latach proporcja to
+  100 %, więc odlicza się sam udział: VAT 230,00 zł daje 115,00 zł. Gdy program proporcji nie zna, czyli przy
+  sprzedaży zwolnionej i obrocie roku poprzedniego zerowym albo poniżej 30 000 zł, potrzebuje szacunku
+  (`--proporcja-szacunkowa`), bez niego odmawia.
   Udział zapisuje się przy wierszu (`udzial_pojazdu` w `rejestr_vat_zakup` i `rejestr_vat_nabycie_towarow`,
   migracja 0452), a korekta roczna art. 91 ust. 1 liczy od niego. Wiersz sprzed migracji z częściowym prawem bez
   zapisanego udziału dostaje `nieznany`: korekta go nie liczy, tylko pokazuje przy korekcie jako pozycję do wyjaśnienia.
-- `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy
-  obrotu nie ma albo jest poniżej 30 000 zł i nie ma danych na 100 %, proporcję wylicza się szacunkowo
-  (art. 90 ust. 8). Program jej nie zgaduje, więc odmawia i wskazuje `brak`. Profil podatkowy nie
-  przechowuje proporcji, więc jedyne źródło to ten obrót.
+  Źródło zapisu to `pojazd_86a`, także przy szacunku.
+- `proporcja-art90`: proporcja z art. 90 ust. 3 i 4, czyli obrót roku poprzedniego. Gdy obrotu nie ma albo jest
+  poniżej 30 000 zł i nie ma danych na 100 %, proporcję szacunkową (art. 90 ust. 8) podaje podatnik w
+  `--proporcja-szacunkowa`, np. 0,6 (źródło `szacunek_ust8`); bez niej program odmawia: nie zgaduje. Profil
+  podatkowy nie przechowuje proporcji, więc jedyne źródło to ten obrót.
+- Proporcja szacunkowa przy znanej proporcji odmawia (art. 90 ust. 9, obrót niereprezentatywny, program nie
+  obsługuje), a przy `pelne` i `brak` też.
+- Sprzedaż roku poprzedniego z „np I” obok zwolnionej: program nie zna proporcji i odmawia
+  (`korekty.np_bez_wskazania`). Odmowa mówi, co zrobić: poprawia się tylko faktura błędnie oznaczona
+  (usługa z art. 28b dla podatnika zidentyfikowanego do VAT UE, art. 100 ust. 1 pkt 4), a w pozostałych
+  przypadkach podaje się szacunek jako proporcję z obrotu roku poprzedniego, policzoną z art. 90 ust. 3,
+  z sprzedażą poza krajem w liczniku, jeżeli w kraju dawałaby prawo (art. 86 ust. 8 pkt 1). Ten szacunek
+  przyjmują `pojazd-50` i `proporcja-art90`. Bez szacunku odmowa trwa. Korekta roczna i odczyt
+  `korekty-vat proporcja` pokazują tę odmowę bez tej rady.
 - `brak`: nic do K_43 (art. 88).
 
 Netto idzie zawsze w pełnej wysokości, a do VAT naliczonego tylko odliczona część VAT, jak
@@ -377,9 +401,11 @@ Odmowy, bez wartości domyślnej: brak prawa do odliczenia tam, gdzie jest wymag
 bez wskazania ewidencji albo liczby sztuk; brak progu w rejestrze reguł.
 
 Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie pojazdu
-rozlicza się ręcznie; eksport CSV rejestru sprzedaży
-(`rejestr-vat eksportuj-sprzedaz`) nie zawiera dokumentów wewnętrznych; kwota
-dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
+rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży i zakupu
+(`rejestr-vat eksportuj-sprzedaz`, `eksportuj-zakup`) zawiera dokumenty wewnętrzne, WNT z przemieszczeń i WDT z
+przemieszczeń w okresie, w którym JPK je wykazuje (`rejestr_vat.nabycie.wywoz_przemieszczen_do_okresu`): K_21 przy
+dowodzie w terminie, K_15 do K_20 przy stawce krajowej w późniejszym okresie. Kwota dokumentów nie wchodzi do limitu
+zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
 
 ## Raport kasy (RO) i faktura do paragonu (FP)
 
@@ -475,6 +501,8 @@ Migracja 0243 przebudowuje `vat_ue_informacja_pozycja`, żeby CHECK przyjął gr
 a 0290 dopuszcza w niej flagę 2.
 
 Limit zwolnienia (art. 113 ust. 1a) liczy WDT z przemieszczenia od 1.01.2027 (`uslugi.zwolnienie_vat`).
+
+Dowód wywozu WDT z przemieszczenia (art. 13 ust. 3, art. 42 ust. 14 ustawy o VAT odsyła do ust. 12) wpisuje `rejestr-vat przemieszczenie-dowod --numer WEW/RRRR/NNNN --data-otrzymania RRRR-MM-DD --dokument TEKST` (migracja 0424, tabela `dowod_wywozu_przemieszczenia`, jeden dowód na przemieszczenie). To ta sama reguła co dla WDT z faktury (`nabycie.wykazania`): dowód przed terminem deklaracji daje 0 % w okresie obowiązku, dowód po terminie wykazuje się korektą (art. 42 ust. 12a), a bez dowodu WDT idzie ze stawką krajową w okresie z art. 42 ust. 12, czyli dwa okresy dalej dla miesięcznego rozliczenia. Stawkę krajową wpisuje `rejestr-vat przemieszczenie-stawka --numer WEW/RRRR/NNNN --stawka 23|8|5`; bez niej dostawa nie wchodzi do JPK. Informacja VAT-UE liczy taki WDT tylko w okresie, w którym wykazano go ze stawką 0 %; bez dowodu w terminie wypada z informacji i jest w wykluczeniach z podaniem komendy. Przemieszczenia zapisane przed migracją 0424 bez dowodu i stawki zostają przy 0 % (JPK nie zmienia ich po cichu), a skrzynka pokazuje je jako pozycję do uzupełnienia. Dowodu nie cofa się: błędny wpis wymaga anulowania przemieszczenia (`przemieszczenie-anuluj`) i wpisu od nowa. Lista pozycji bez dowodu jest w skrzynce (`brak_dowodu`, `brak_stawki`, `korekta`).
 
 Status VAT: WDT i WNT z przemieszczenia, wysyłka call-off oraz WDT z ustania i rozliczenia call-off wymagają statusu czynnego VAT na dzień zdarzenia (kartoteka `podatki.profil`). Dla podatnika zwolnionego z art. 113 program odmawia bez zapisu, także gdy WNT chce wpisać z prawem do odliczenia: progu WNT dla zwolnionego nie liczy. Wyłączenie z art. 13 ust. 4 nie jest WDT, więc status go nie blokuje.
 Dostawa towarów z art. 17 ust. 1 pkt 5 ma osobną ścieżkę (sekcja „Dostawa towaru od podatnika bez siedziby w Polsce”).

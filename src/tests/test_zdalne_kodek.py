@@ -66,6 +66,7 @@ ADAPTERY_ZDALNE = (
     "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l", "zapisz_kalendarz",
     "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie",
     "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki", "zapisz_zwolnienie_sme", "rezygnuj_zwolnienie_sme", "popraw_kurs_waluty_sme",
+    "popraw_kurs_euro_sme", "ustaw_uprzednie_powiadomienie_sme", "dezaktywuj_numer_ex_sme",
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",
     "wyslij_zeznanie_testowo_edeklaracje", "zapisz_plik_zeznania_z_bajtow",
     "zapisz_profil_podatkowy", "zaplanuj_zmiane_profilu_podatkowego",
@@ -394,8 +395,9 @@ def test_skan_okna_znajduje_klasy_wyjatkow_z_ekranow():
         "eliczydlo.bledy.FakturyError",
         "eliczydlo.bledy.DuplikatDokumentuError",
         "httpx.TransportError",
-        "httpx.RequestError",
     } <= nazwy
+    # `httpx.RequestError` okna nie sprawdzają od 8505baddd (łapią `TransportError`), więc nie ma jej w skanie.
+    # Rodzinę RequestError pilnuje `test_wszystkie_klasy_httpx_z_rodziny_request_error_sa_w_rejestrze`.
 
 def test_typy_wynikow_i_argumentow_adapterow_sa_w_rejestrze():
     dataclassy, inne = _osiagalne_typy(_adnotacje_adapterow(ADAPTERY_ZDALNE))
@@ -1098,5 +1100,40 @@ def test_skrot_rejestru_jest_krotki_szesnastkowy_i_zalezy_od_rejestru(monkeypatc
     monkeypatch.setattr(kodek, "_WYJATKI", (*wyjatki, ("builtins:KeyError", "atrybuty")))
     assert kodek.skrot_rejestru() != skrot
     monkeypatch.setattr(kodek, "_WYJATKI", wyjatki)
-    monkeypatch.setattr(kodek, "_DANE", (*dane, "eliczydlo.proba:Proba"))
+    _modul_z_klasa(monkeypatch, "eliczydlo_proba_rejestru", _KLASA_WYNIKU.format(pola="    pole: int = 0\n"))
+    monkeypatch.setattr(kodek, "_DANE", (*dane, "eliczydlo_proba_rejestru:Wynik"))
+    assert kodek.skrot_rejestru() != skrot
+
+
+_KLASA_WYNIKU = "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Wynik:\n{pola}"
+
+
+def _modul_z_klasa(monkeypatch, nazwa: str, zrodlo: str) -> None:
+    """Moduł z dataclassem do rejestru kodeka, podstawiony w `sys.modules` tylko na czas testu."""
+    modul = types.ModuleType(nazwa)
+    monkeypatch.setitem(sys.modules, nazwa, modul)
+    exec(compile(zrodlo, f"<{nazwa}>", "exec"), modul.__dict__)
+
+
+def test_skrot_rejestru_zmienia_sie_z_polem_wyniku(monkeypatch):
+    # Dopisane pole wyniku bez nowej klasy i bez nowej migracji to inna kompilacja: skrót ma to widzieć.
+    monkeypatch.setattr(kodek, "_DANE", (*kodek._DANE, "eliczydlo_proba_pola:Wynik"))
+    _modul_z_klasa(monkeypatch, "eliczydlo_proba_pola", _KLASA_WYNIKU.format(pola="    kwota: int = 0\n"))
+    skrot = kodek.skrot_rejestru()
+    _modul_z_klasa(
+        monkeypatch,
+        "eliczydlo_proba_pola",
+        _KLASA_WYNIKU.format(pola="    kwota: int = 0\n    dodatkowe: int = 0\n"),
+    )
+    assert kodek.skrot_rejestru() != skrot
+
+
+def test_skrot_rejestru_zmienia_sie_z_sygnatura_adaptera(monkeypatch):
+    # Wykonawca wiąże argumenty adaptera po jego sygnaturze, więc zmiana parametru to inny kodek.
+    skrot = kodek.skrot_rejestru()
+
+    def pobierz_skrzynke_pracy(cfg, conn, okres, *, kontekst, nowy=None):
+        return None
+
+    monkeypatch.setattr(polecenia, "pobierz_skrzynke_pracy", pobierz_skrzynke_pracy)
     assert kodek.skrot_rejestru() != skrot

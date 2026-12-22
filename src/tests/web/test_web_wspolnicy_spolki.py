@@ -66,6 +66,61 @@ def test_post_popraw_zmienia_udzial_i_zapisuje_dziennik(klient, csrf_sesji, usta
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_zly_format_miesiaca_pokazuje_komunikat_a_nie_500(klient, csrf_sesji):
+    """`01-2027` dawałoby rok `01-2` w składkach i błąd 500. Strona mamy pokazać odmowę o formacie miesiąca,
+    bez zaliczek i bez składek za ten napis."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+
+    odp = klient.get("/wspolnicy-spolki", params={"miesiac": "01-2027"})
+
+    assert odp.status_code == 200
+    assert "w formacie RRRR-MM, np. 2027-01." in odp.text
+    assert "Za 01-2027 nie ma zapisanych zaliczek" not in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_formularz_poprawki_zapisuje_wspolnika_pokazanego(klient, csrf_sesji, ustawienia):
+    """Dwóch wspólników o różnych danych. Formularz poprawki ma ukryte `wspolnik_id` tego, którego dane
+    strona pokazuje (`?wybrany=2`), a nie listy z pierwszym wspólnikiem. Zapis idzie do wspólnika 2, wspólnik 1 zostaje."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/3").status_code == 200
+    assert _dodaj(
+        klient, csrf_sesji, nazwa="Jan Testowy", udzial="2/3", forma="skala", token="token-wspolnik-2-0123456789abcdef"
+    ).status_code == 200
+
+    pokazany = klient.get("/wspolnicy-spolki", params={"wybrany": "2"})
+
+    assert pokazany.status_code == 200
+    assert re.findall(r'name="wspolnik_id" value="(\d+)"', pokazany.text) == ["2"]
+    assert 'id="popraw-wspolnik"' not in pokazany.text
+    assert "Wspólnik: <strong>Jan Testowy</strong>" in pokazany.text
+
+    odp = klient.post(
+        "/wspolnicy-spolki/popraw",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-popraw-2-0123456789abcdef",
+            "wspolnik_id": "2",
+            "udzial": "2/3",
+            "forma": "liniowy",
+            "obowiazuje_od": "2027-01-01",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Poprawiono wspólnika Jan Testowy: udział 2/3, liniowy." in odp.text
+    assert _liczba(
+        ustawienia,
+        "SELECT count(*) FROM wspolnik_spolki WHERE id = 2 AND udzial_licznik = 2 AND udzial_mianownik = 3 "
+        "AND forma_opodatkowania = 'liniowy'",
+    ) == 1
+    assert _liczba(
+        ustawienia,
+        "SELECT count(*) FROM wspolnik_spolki WHERE id = 1 AND udzial_licznik = 1 AND udzial_mianownik = 3 "
+        "AND forma_opodatkowania = 'liniowy'",
+    ) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 @pokrywa_mutacje("zakoncz_wspolnika_spolki")
 def test_post_zakoncz_ustawia_koniec_udzialu_i_zapisuje_dziennik(klient, csrf_sesji, ustawienia):
     assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
@@ -292,7 +347,7 @@ def test_odmowa_zwalnia_token_i_poprawiony_udzial_wykonuje_sie_tym_samym_formula
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
-def test_sukces_dopisania_odswieza_strone_zeby_nowy_wpis_dostal_nowy_token(klient, csrf_sesji, ustawienia):
+def test_sukces_dopisania_odswieza_strone(klient, csrf_sesji, ustawienia):
     odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2")
     assert odp.status_code == 200
     assert odp.headers.get("HX-Refresh") == "true"

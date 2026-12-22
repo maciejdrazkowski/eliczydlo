@@ -58,6 +58,24 @@
   </details>
   {% if osoby_do_wyboru %}
   <details class="sekcja">
+    <summary>Dezaktywuj osobę</summary>
+    <p class="przytlumiony">Zmienia tylko wskazanie „aktywny”, np. przy błędnie dodanym profilu. Dla właściciela zaliczka PIT, DRA i składki przestają go wybierać. Program odmawia, gdy jej okres, okno z etatu, okres wspólnika albo umowa płacowa trwa (najpierw zamknij je), i gdy ma rozliczone miesiące.</p>
+    {% call formularz("/profile-ubezpieczeniowe/osoba-dezaktywuj", "wynik-osoba-dezaktywuj", token_osoba_dezaktywuj, "Dezaktywuj osobę") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="dezaktywuj-", pusta="wybierz") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if osoby_nieaktywne %}
+  <details class="sekcja">
+    <summary>Przywróć osobę</summary>
+    <p class="przytlumiony">Wraca osoba dezaktywowana wcześniej. Program odmawia, gdy jest aktywna albo gdy druga osoba w roli właściciela jest już aktywna. Okresy, umowy i rozliczenia zostają bez zmian.</p>
+    {% call formularz("/profile-ubezpieczeniowe/osoba-przywroc", "wynik-osoba-przywroc", token_osoba_przywroc, "Przywróć osobę") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_nieaktywne, prefiks="przywroc-", pusta="wybierz") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+  {% if osoby_do_wyboru %}
+  <details class="sekcja">
     <summary>Dodaj okres ubezpieczenia</summary>
     <p class="przytlumiony">Zakłada okres dla istniejącej osoby; nie tworzy osoby przy okazji.</p>
     {% call formularz("/profile-ubezpieczeniowe/okres", "wynik-okres", token_okres, "Dodaj okres ubezpieczenia") %}
@@ -79,8 +97,19 @@
       {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="podstawa-", pusta="wybierz") }}
       {{ pole("miesiac_od", "Miesiąc od", podpowiedz="RRRR-MM, np. 2027-01") }}
       {{ pole("miesiac_do", "Miesiąc do", wymagane=False, podpowiedz="RRRR-MM, ostatni miesiąc włącznie") }}
-      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1" checked> Okno trwa (bez końca)</label></p>
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
       {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; rzeczywista podstawa z etatu za miesiąc; poniżej minimalnego wynagrodzenia program odmawia") }}
+    {% endcall %}
+    </details>
+  {% endif %}
+  {% if osoby_do_wyboru %}
+  <details class="sekcja">
+    <summary>Zamknij podstawę z etatu</summary>
+    <p class="przytlumiony">Zamyka otwarte okno podstawy z etatu ostatnim miesiącem włącznie. Program nie zgaduje końca okna; bez otwartego okna odmawia.</p>
+    {% call formularz("/profile-ubezpieczeniowe/podstawa-etatu-zamknij", "wynik-podstawa-etatu-zamknij", token_podstawa_etatu_zamknij, "Zamknij podstawę z etatu") %}
+      {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="zamknij-etat-", pusta="wybierz") }}
+      {{ pole("miesiac_do", "Ostatni miesiąc okna", prefiks="zamknij-etat-", podpowiedz="RRRR-MM, np. 2026-12") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące po końcu okna, które zamknięcie przelicza (bez zaznaczenia zamknięcie odmawia)</label></p>
     {% endcall %}
   </details>
   {% endif %}
@@ -129,11 +158,13 @@
       {{ pole("podstawa_prawna", "Podstawa prawna", podpowiedz="np. art. 18 ust. 1 ustawy — Prawo przedsiębiorców") }}
     {% endcall %}
   </details>
+  {% endif %}
+  {% if ulgi_do_usuniecia %}
   <details class="sekcja">
     <summary>Usuń błędnie zapisaną ulgę</summary>
     <p class="przytlumiony">Usuwa wpis ulgi składkowej, np. drugi miesiąc wakacji składkowych w roku. Numer ulgi jest na liście poniżej.</p>
     {% call formularz("/profile-ubezpieczeniowe/ulga-usun", "wynik-ulga-usun", token_ulga_usun, "Usuń ulgę") %}
-      {{ wybor("ulga_id", "Ulga", ulgi_do_usuniecia) }}
+      {{ wybor("ulga_id", "Ulga", ulgi_do_usuniecia, pusta="wybierz") }}
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące, które usunięcie przelicza (bez zaznaczenia usunięcie odmawia)</label></p>
     {% endcall %}
   </details>

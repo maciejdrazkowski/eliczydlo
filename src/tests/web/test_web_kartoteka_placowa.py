@@ -17,6 +17,7 @@ import pytest
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.place import pfron as place_pfron
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi.place import PODPOWIEDZ_ZRODLA_STOPY
 from eliczydlo.web.trasy import kartoteka_placowa as trasa
 
@@ -707,6 +708,7 @@ def test_status_osoby_ze_strony_zapisuje_karte_i_kod_w_dra(klient, konto, csrf_s
             "pesel": PESEL,
             "prawo_emerytury_renty": "emerytura",
             "stopien": "2",
+            "od_dnia": "2026-11-01",
         },
     )
     assert "Zapisano status osoby" in odp.text, odp.text
@@ -742,6 +744,7 @@ def test_status_osoby_ze_strony_zla_wartosc_odmawia_bez_zmiany(klient, konto, cs
             "pesel": PESEL,
             "prawo_emerytury_renty": "emerytura",
             "stopien": "7",
+            "od_dnia": "2026-11-01",
         },
     )
     assert "Stopień niepełnosprawności" in odp.text, odp.text
@@ -999,6 +1002,76 @@ def test_zestawienie_pfron_ze_strony_przekazuje_etaty_wylaczone(klient, konto, c
     assert "nie jest liczbą" in odp.text, odp.text
 
 
+def test_zestawienie_pfron_drugie_wyslanie_z_tym_samym_tokenem_liczy_od_nowa(klient, konto, csrf_sesji, ustawienia):
+    """Zestawienie to odczyt bez zapisu, więc drugie wysłanie z tym samym tokenem i innymi danymi nie oddaje
+    wyniku pierwszego. Pierwsze wysłanie: jedna osoba, bez obowiązku wpłaty. Drugie: liczba etatów wyłączonych
+    zła, więc odmowa z tego wysłania, a nie zapisany „Brak obowiązku wpłaty”."""
+    _umowa(klient, csrf_sesji)
+    token = TOKEN + "zestaw-pfron-dwa-razy"
+    pierwszy = klient.post(
+        f"{URL}/zestawienie-pfron",
+        data={"csrf": csrf_sesji, "token_operacji": token, "okres": "2026-12"},
+    )
+    assert "Brak obowiązku wpłaty" in pierwszy.text, pierwszy.text
+
+    drugi = klient.post(
+        f"{URL}/zestawienie-pfron",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": token,
+            "okres": "2026-12",
+            "wylaczone_etaty": "dwa",
+        },
+    )
+    assert "nie jest liczbą" in drugi.text, drugi.text
+    assert "wcześniejszego wysyłania" not in drugi.text
+
+
+def test_zestawienie_zfss_drugie_wyslanie_z_tym_samym_tokenem_liczy_od_nowa(klient, konto, csrf_sesji, ustawienia):
+    """Jak przy PFRON: ten sam token, rok 2026 daje odpis, a rok z literami daje odmowę z tego wysłania.
+    Dawniej druga odpowiedź to był zapisany odpis za 2026 z dopiskiem o powtórce."""
+    _umowa(klient, csrf_sesji)
+    klient.post(
+        f"{URL}/zfss-dobrowolny",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zfss-zestaw-tak", "wlaczony": "tak"},
+    )
+    token = TOKEN + "zestaw-zfss-dwa-razy"
+    pierwszy = klient.post(
+        f"{URL}/zestawienie-zfss",
+        data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2026"},
+    )
+    assert "Odpis za 2026: 2943.23 zł." in pierwszy.text, pierwszy.text
+
+    drugi = klient.post(
+        f"{URL}/zestawienie-zfss",
+        data={"csrf": csrf_sesji, "token_operacji": token, "rok": "dwa"},
+    )
+    assert "Rok to cztery cyfry." in drugi.text, drugi.text
+    assert "Odpis za 2026" not in drugi.text
+    assert "wcześniejszego wysyłania" not in drugi.text
+
+
+def test_wczytanie_danych_osoby_idzie_w_tresci_zadania_nie_w_adresie(klient, konto, csrf_sesji, ustawienia):
+    """Zapisane dane osoby wczytuje się POST-em, z PESEL w treści żądania, a nie w adresie strony: adres
+    trafia do historii przeglądarki. Stary adres z `?dane_pesel=` już nie wczytuje danych i nie pokazuje PESEL."""
+    _umowa(klient, csrf_sesji)
+    klient.post(
+        f"{URL}/dane-osoby",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "dane-wczytaj", "pesel": PESEL, **DANE_OSOBY},
+    )
+
+    odp = klient.post(f"{URL}/wczytaj-dane", data={"csrf": csrf_sesji, "dane_pesel": PESEL})
+
+    assert odp.status_code == 200, odp.text
+    assert PESEL not in str(odp.request.url)
+    assert 'name="nazwisko_rodowe" value="Testowa"' in odp.text
+
+    stary = klient.get(URL, params={"dane_pesel": PESEL})
+    assert stary.status_code == 200
+    assert 'name="nazwisko_rodowe" value="Testowa"' not in stary.text
+    assert PESEL not in stary.text
+
+
 def _id_osoby(ustawienia) -> int:
     return int(wiersze(ustawienia, "SELECT ubezpieczony_id FROM umowa_placowa")[0][0])
 
@@ -1053,6 +1126,15 @@ def test_podstawa_z_etatu_komunikat_podaje_zapisany_koniec_okna(klient, konto, c
     assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2027-03",)]
 
 
+def test_kartoteka_okno_podstawy_z_etatu_nie_zaznacza_trwa_z_gory(klient, konto, csrf_sesji, ustawienia):
+    """C252#1 w kartotece: „Okno trwa (bez końca)” nie jest zaznaczone z góry, tak jak w profilach. Zaznaczone
+    z góry zmusza do odznaczenia przy każdym wpisie miesiąca końca. Przed poprawką strona miała `checked`."""
+    _umowa(klient, csrf_sesji)
+    strona = klient.get(URL).text
+    assert "/kartoteka-placowa/podstawa-etatu" in strona, "formularz podstawy z etatu nie jest na stronie"
+    assert 'name="bez_konca" value="1" checked' not in strona
+
+
 @pokrywa_mutacje("zapisz_podstawe_etatu")
 def test_podstawa_z_etatu_bez_konca_bez_zaznaczenia_to_odmowa(klient, konto, csrf_sesji, ustawienia):
     _umowa(klient, csrf_sesji)
@@ -1084,6 +1166,79 @@ def test_literowka_w_pesel_zwalnia_token_i_poprawka_zapisuje_umowe(klient, konto
     assert "Zapisano umowę nr 1." in odp_druga.text, odp_druga.text
     assert "PESEL ma błędną" not in odp_druga.text
     assert wiersze(ustawienia, "SELECT id, ubezpieczony_id FROM umowa_placowa") == [(1, 1)]
+
+
+def _zrob_wlascicielem(ustawienia, osoba: int) -> None:
+    """Rozliczone miesiące liczą się tylko przy roli właściciela (`podatki.ubezpieczenie._rozliczone_osoby`),
+    a kartoteka zakłada osobę jako pracownika. Zamknięcie z korektą DRA testuje się więc na właścicielu."""
+    from eliczydlo.klienci import sesja as sesja_bazy
+
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        conn.execute("UPDATE ubezpieczony SET rola = 'wlasciciel' WHERE id = ?", (osoba,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _wplata_skladki_za(ustawienia, okres: str) -> None:
+    from eliczydlo.klienci import sesja as sesja_bazy
+
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        wplaty.zapisz(
+            conn,
+            rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+            data_wplaty=date(2027, 3, 10),
+            okres=okres,
+            kwota=Decimal("432.54"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pokrywa_mutacje("zamknij_podstawe_etatu")
+def test_zamknij_podstawe_etatu_ze_strony_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_zapisuje(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Osoba z kartoteki z oknem od 2027-01 i wpłaconym składką za 2027-03: zamknięcie na 2027-02 bez zaznaczonego
+    potwierdzenia korekty DRA odmawia i nic nie zapisuje. Z zaznaczeniem przechodzi, komunikat wymienia 2027-03,
+    a dziennik ma jeden wpis zamknięcia. Ta sama usługa co okno profilu i CLI. Poprawione wysłanie idzie z tym
+    samym tokenem co odmowa (formularz kartoteki nie dostaje nowego), więc bez `odmowa_zwalnia_token` byłoby czerwone."""
+    _umowa(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    _podstawa(klient, csrf_sesji, osoba, token=TOKEN + "z0")
+    _zrob_wlascicielem(ustawienia, osoba)
+    _wplata_skladki_za(ustawienia, "2027-03")
+
+    odmowa = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "z1",
+            "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2027-02",
+        },
+    )
+    assert "potwierdzenia korekty DRA" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [(None,)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 0
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "z1",
+            "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2027-02",
+            "potwierdzam_korekte_dra": "1",
+        },
+    )
+    assert "Zamknięto podstawę z etatu" in odp.text, odp.text
+    assert "Za miesiące 2027-03 trzeba złożyć korektę DRA" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2027-02",)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1
 
 
 def _znacznik_na_stronie(klient, csrf, token=TOKEN + "znacznik"):

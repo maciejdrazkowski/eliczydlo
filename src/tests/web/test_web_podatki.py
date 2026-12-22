@@ -261,7 +261,7 @@ def test_zapis_i_usuniecie_wplaty_zostawiaja_wiersz_i_wpis_w_dzienniku(klient, c
     pierwszy = klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
     drugi = klient.post("/podatki/wplata", data=_wplata(csrf_sesji))
     assert pierwszy.status_code == drugi.status_code == 200
-    assert "Zapisano wpłatę" in pierwszy.text and "nie została wykonana drugi raz" in drugi.text
+    assert "Zapisano wpłatę" in pierwszy.text and "nic nie zapisano drugi raz" in drugi.text
     zapisane = wiersze(baza_ksiegowa, "SELECT id, rodzaj, data_wplaty, okres, kwota, uwagi FROM wplata")
     assert len(zapisane) == 1
     id_wplaty, rodzaj, data_wplaty, okres, kwota_zapisana, uwagi = zapisane[0]
@@ -277,7 +277,7 @@ def test_zapis_i_usuniecie_wplaty_zostawiaja_wiersz_i_wpis_w_dzienniku(klient, c
     pierwsze = klient.post("/podatki/wplata/usun", data=usuniecie)
     drugie = klient.post("/podatki/wplata/usun", data=usuniecie)
     assert pierwsze.status_code == drugie.status_code == 200
-    assert "Usunięto wpłatę" in pierwsze.text and "nie została wykonana drugi raz" in drugie.text
+    assert "Usunięto wpłatę" in pierwsze.text and "nic nie zapisano drugi raz" in drugie.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM wplata") == [(0,)]
     assert liczba_dziennika(baza_ksiegowa, "wplata_usunieta") == 1
     assert "przelew testowy" not in klient.get(f"/podatki?okres={OKRES}&rok=2026").text

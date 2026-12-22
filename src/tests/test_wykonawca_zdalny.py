@@ -508,6 +508,8 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "sprawdz_kontrahenta",
         "pobierz_kurs_nbp",
         "rozstrzygnij_probe_ksef",
+        # Dopytanie o status wysyłki JPK tylko odczytuje stan z bramki i nic nie składa, więc bez potwierdzenia jak rozstrzyganie próby KSeF.
+        "dopytaj_status_jpk",
         # Wniosek o certyfikat KSeF nie wysyła dokumentu; czy ma wymagać potwierdzenia, decyduje właściciel.
         "wniosek_certyfikat_ksef",
         "wykonaj_ksef_pull",
@@ -535,6 +537,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "usun_strate_cit8",
         "usun_strate",
         "usun_raport_kasy",
+        "usun_pozyczke_wspolnika",
         "storno_raportu_kasy",
         "cofnij_zaplate_kasowa",
         "wycofaj_czynnosc_cywilnoprawna",

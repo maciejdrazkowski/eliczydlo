@@ -553,3 +553,88 @@ def test_podziel_korekte_zapisuje_podzial_zastepuje_poprzedni_i_zostawia_dzienni
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'podzial_korekty_zakupu'"
     ).fetchone()[0] == 2
+
+
+def test_korekta_bez_faktury_pierwotnej_odmawia_w_okresie_zaplaty_tego_dostawcy(conn, tmp_path):
+    # Uwaga R175#2: korekta czerwcowa bez NrKSeFFaKorygowanej, faktura pierwotna 1230,00 zł (netto 1000,00, VAT 230,00)
+    # zapłacona 10.07.2027. Czerwiec odmawia już wcześniej. Lipiec dawał K_42 1000,00 i K_43 230,00 bez zmniejszenia
+    # i bez komunikatu, a korekta (ręcznie: netto -500,00, VAT -115,00) znikała. Teraz lipiec odmawia.
+    zakup = _faktura(
+        conn, nr="C073-25", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-07-10', '1230.00')",
+        (zakup,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, zakup)
+    korekta = _faktura(
+        conn, nr="C073-26", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "C073-26.xml", None),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    with pytest.raises(NieprawidloweDaneError) as blad_czerwca:
+        vat_kasowy.zakupy_okresu(conn, "2027-06")
+    assert blad_czerwca.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
+    with pytest.raises(NieprawidloweDaneError) as blad_lipca:
+        vat_kasowy.zakupy_okresu(conn, "2027-07")
+    assert blad_lipca.value.kod == "podatki.vat_kasowy_korekta_bez_faktury"
+    assert "nie wskazuje faktury korygowanej" in str(blad_lipca.value)
+
+
+def test_korekta_z_faktura_spoza_bazy_nazywa_przyczyne_w_okresie_zaplaty(conn, tmp_path):
+    # Korekta czerwcowa wskazuje NrKSeF faktury, której nie ma w bazie. Lipcowa zapłata tego dostawcy odmawia, a komunikat
+    # mówi, czego brakuje (zero faktur o tym numerze), zamiast powtarzać, że korekta nie wskazuje faktury.
+    zakup = _faktura(
+        conn, nr="C073-35", data="2027-05-10", netto="1000.00", vat="230.00",
+        data_nadania="2027-05-10T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-07-10', '1230.00')",
+        (zakup,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, zakup)
+    korekta = _faktura(
+        conn, nr="C073-36", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "C073-36.xml", "NIEZNANY-KSEF-0001"),
+    )
+    _zakup_kasowy(conn, korekta)
+
+    with pytest.raises(NieprawidloweDaneError) as blad_lipca:
+        vat_kasowy.zakupy_okresu(conn, "2027-07")
+    assert "a takich faktur w bazie jest 0" in str(blad_lipca.value)
+    assert "nie wskazuje faktury" not in str(blad_lipca.value)
+
+
+def test_faktura_wystawiona_po_korekcie_nie_zatrzymuje_jpk_w_okresie_jej_zaplaty(conn, tmp_path):
+    # Korekta czerwcowa 15.06 bez wskazania faktury pierwotnej. Faktura tego dostawcy wystawiona 20.06, czyli po korekcie,
+    # zapłacona 10.07 na metodzie kasowej. Korekty nie może korygować faktury, która jeszcze nie istniała, więc ta zapłata
+    # nie należy do korekty. Przed poprawką lipiec odmawiał przez tę zapłatę. Teraz przechodzi, a jej zapłata wchodzi
+    # do lipca jako jedna pozycja. Faktura sprzed korekty w tym samym układzie nadal odmawia (test wyżej).
+    korekta = _faktura(
+        conn, nr="C073-30", data="2027-06-15", netto="-500.00", vat="-115.00",
+        data_nadania="2027-06-15T10:00:05+00:00",
+        sciezka_xml=_xml_korekty(tmp_path, "C073-30.xml", None),
+    )
+    _zakup_kasowy(conn, korekta)
+    po_korekcie = _faktura(
+        conn, nr="C073-31", data="2027-06-20", netto="1000.00", vat="230.00",
+        data_nadania="2027-06-20T10:00:05+00:00",
+    )
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-07-10', '1230.00')",
+        (po_korekcie,),
+    )
+    conn.commit()
+    _zakup_kasowy(conn, po_korekcie)
+
+    # Zapłacone w całości 1230,00 zł: netto 1000,00 i VAT 230,00 wchodzą do lipca jako jedna pozycja.
+    assert _kwoty_okresu(conn, "2027-07") == [{"k_42": Decimal("1000.00"), "k_43": Decimal("230.00")}]

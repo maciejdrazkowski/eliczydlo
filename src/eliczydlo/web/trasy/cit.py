@@ -422,6 +422,9 @@ def ujmij_zly_dlug(
     napisem; liczy ją usługa."""
     if not rozrachunek.strip().isdigit():
         raise HTTPException(status_code=400, detail="Wskaż numer rozrachunku.")
+    # Zła data to odmowa przed rezerwacją tokenu. Wyjątek wewnątrz `wykonaj` byłby błędem programu
+    # i zamykałby token.
+    zlozenie_zeznania = _data_zlozenia(zlozenie)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -433,7 +436,7 @@ def ujmij_zly_dlug(
                 rozrachunek_id=int(rozrachunek),
                 potwierdzam_warunki=potwierdzam == "tak",
                 koszt_tekst=koszt,
-                zlozenie_zeznania=_data_zlozenia(zlozenie),
+                zlozenie_zeznania=zlozenie_zeznania,
             )
             return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}
 
@@ -560,7 +563,7 @@ def potwierdz_stawke(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie, nowy_token=("token-stawka", operacje.nowy_token()))
+    return fragment_zadania(request, zadanie, odnow_token="tok-stawka")
 
 
 @router.post("/cit/art38ae/odpowiedz")
@@ -613,7 +616,7 @@ def kurs_art38ae(request: Request, token_operacji: str = Form(""), okres_id: str
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie, nowy_token=("token-kurs-38ae", operacje.nowy_token()))
+    return fragment_zadania(request, zadanie, odnow_token="tok-kurs-progu")
 
 
 @router.get(EKRAN.sciezka)

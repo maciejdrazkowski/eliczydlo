@@ -394,7 +394,7 @@ class DialogRachunekVat(QDialog):
         odpowiedz = QMessageBox.question(
             self,
             "Usunięcie wpisu obniżenia",
-            f"Usunąć wpis obniżenia nr {id_wpisu}? Plik JPK_V7M z P_67 trzeba wygenerować ponownie.",
+            f"Usunąć wpis obniżenia nr {id_wpisu}? Plik JPK z P_67 za ten okres trzeba wygenerować ponownie.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return

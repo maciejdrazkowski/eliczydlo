@@ -267,49 +267,46 @@ def test_przesylka_150_euro_przechodzi_prog_nawet_gdy_kurs_nbp_daje_powyzej_630_
     assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
-def test_przesylka_155_euro_odmowa_mimo_kursu_nbp_ponizej_progu_zlotych(cfg_i_baza):
+def test_przesylka_155_euro_faktura_ioss_odmowa_wskazuje_zestawienie(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
-    # 155 euro przy kursie NBP 4,05 to 627,75 zł <= 630 zł, ale 155 euro przekracza 150 euro (art. 138a pkt 2).
+    # Faktura IOSS, nawet przy kwocie pod progiem, nie wychodzi z programu: odmowa, a nie próg.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="155", kurs="4.05"))
-    assert blad.value.kod == "ioss.prog"
-    assert "150 euro" in str(blad.value)
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
-def test_faktura_w_zlotych_prog_630_zl_z_kursu_ebc_na_granicy(cfg_i_baza):
+def test_faktura_w_zlotych_630_zl_i_630_01_odmowa_bez_progu(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     _kurs_pazdziernika(conn)
-    # Kurs EBC 4,20: 150 euro = 630 zł. Faktura w złotych: 630,00 przechodzi, 630,01 odmowa.
+    # Kurs EBC 4,20: 150 euro = 630 zł. Ani 630,00, ani 630,01 nie przechodzi: faktura IOSS odmawia zawsze.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="630", waluta="PLN", kurs=None))
     assert blad.value.kod == "ioss.faktura_poza_programem"
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="630.01", waluta="PLN", kurs=None))
-    assert blad.value.kod == "ioss.prog"
-    assert "630" in str(blad.value)
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
-def test_przesylka_160_euro_odmowa_przed_numerem_z_komunikatem_progu(cfg_i_baza):
+def test_przesylka_160_euro_faktura_ioss_odmowa_przed_numerem(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     _kurs_pazdziernika(conn)
-    # 160 x 4,25 = 680 zł > 630 zł.
+    # Faktura IOSS odmawia przed numerem także przy kwocie powyżej progu.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="160"))
-    assert blad.value.kod == "ioss.prog"
-    assert "150 euro" in str(blad.value)
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
-def test_sprzedaz_przed_dniem_zgloszenia_odmowa_a_w_dniu_zgloszenia_przechodzi(cfg_i_baza):
+def test_faktura_ioss_odmawia_przed_dniem_zgloszenia_i_w_dniu_zgloszenia(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn, data=date(2027, 3, 1))
     # 28.02.2027 to dzień przed zgłoszeniem od 1.03.2027: numer IM jeszcze nie obowiązywał.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", data=date(2027, 2, 28)))
-    assert blad.value.kod == "ioss.przed_zgloszeniem"
-    # W dniu zgłoszenia (1.03.2027) sprzedaż już mieści się w procedurze.
+    assert blad.value.kod == "ioss.faktura_poza_programem"
+    # W dniu zgłoszenia (1.03.2027) faktura też odmawia: sprzedaż IOSS idzie do zestawienia, nie na fakturę.
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", data=date(2027, 3, 1)))
     assert blad.value.kod == "ioss.faktura_poza_programem"
@@ -329,16 +326,16 @@ def test_bez_zgloszenia_ioss_odmowa(cfg_i_baza):
     _kurs_pazdziernika(conn)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120"))
-    assert blad.value.kod == "ioss.brak_zgloszenia"
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
 def test_brak_kursu_1_pazdziernika_odmowa_a_nie_zgadywanie(cfg_i_baza):
-    # Próg w złotych (faktura w PLN) liczy się z kursu EBC: bez niego odmowa, a nie zgadywanie.
+    # Faktura IOSS w złotych też kończy się odmową; brak kursu EBC nie zmienia wyniku.
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", waluta="PLN", kurs=None))
-    assert blad.value.kod == "ioss.brak_kursu_progu"
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
 def test_ioss_bez_stawki_panstwa_odmowa(cfg_i_baza):
@@ -347,7 +344,7 @@ def test_ioss_bez_stawki_panstwa_odmowa(cfg_i_baza):
     _kurs_pazdziernika(conn)
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, _dane_ioss(cena="120", stawka=None, zrodlo=None))
-    assert blad.value.kod == "ioss.brak_stawki_panstwa"
+    assert blad.value.kod == "ioss.faktura_poza_programem"
 
 
 def test_ioss_nie_miesza_sie_z_wsto_na_jednej_fakturze(cfg_i_baza):
@@ -762,6 +759,44 @@ def test_zwolniony_z_vat_nie_wpisze_sprzedazy_ioss_od_stycznia_2027(cfg_i_baza):
     _zestawienie(conn, rok=2026, miesiac=12, netto="100.00")
 
 
+def _profil_niezarejestrowany(conn: sqlite3.Connection, od: date) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="skala",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="2213",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Testowo",
+    )
+
+
+def test_niezarejestrowany_nie_zglosi_ioss_z_data_1_lutego_2027(cfg_i_baza):
+    # Status „niezarejestrowany” to brak VAT-R przy zwolnieniu z art. 113 (program czyta go jak „zwolniony”,
+    # por. limit zwolnienia). Od 1.01.2027 art. 138b ust. 1a nie daje procedury importu, więc zgłoszenie
+    # datowane 1.02.2027 jest odmową i nie zapisuje rejestracji. Zgłoszenie za 2026 nadal przechodzi.
+    cfg, conn = cfg_i_baza
+    _profil_niezarejestrowany(conn, od=date(2026, 1, 1))
+    with pytest.raises(OssError) as blad:
+        _zgloszenie(conn, data=date(2027, 2, 1))
+    assert blad.value.kod == "ioss.zwolnienie_art_113"
+    assert conn.execute("SELECT COUNT(*) FROM ioss_rejestracja").fetchone()[0] == 0
+    _zgloszenie(conn, data=date(2026, 12, 1))
+    assert sprzedaz.zgloszenie_ioss(conn) is not None
+
+
+def test_niezarejestrowany_nie_wpisze_sprzedazy_ioss_od_stycznia_2027(cfg_i_baza):
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    _profil_niezarejestrowany(conn, od=date(2026, 1, 1))
+    with pytest.raises(OssError) as blad:
+        _zestawienie(conn, rok=2027, miesiac=1, netto="100.00")
+    assert blad.value.kod == "ioss.zwolnienie_art_113"
+    assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+    _zestawienie(conn, rok=2026, miesiac=12, netto="100.00")
+
+
 def test_od_2027_czynny_po_zwolnieniu_wpis_sprzedazy_dozwolony(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _zgloszenie(conn)
@@ -868,6 +903,21 @@ def test_usun_wpis_i_blokada_po_zlozeniu_viosdo(cfg_i_baza):
         uslugi_oss.usun_zestawienie_ioss(conn, kontekst=_kontekst(), id_wpisu=wpis_id)
     assert blad.value.kod == "ioss.okres_zlozony"
     assert len(uslugi_oss.zestawienia_ioss(conn, 2027, 3)) == 1
+
+
+def test_usuniety_wpis_zestawienia_zostawia_slad_z_pelnymi_danymi(cfg_i_baza):
+    # Wpis znika z zestawienia, więc dziennik musi zapamiętać kraj, stawkę, netto i walutę (ślad po sprzedaży).
+    cfg, conn = cfg_i_baza
+    _zgloszenie(conn)
+    wpis_id = _zestawienie(conn, kraj="DE", stawka="19", netto="3000.00")
+    uslugi_oss.usun_zestawienie_ioss(conn, kontekst=kontekst_testowy(), id_wpisu=wpis_id)
+    assert conn.execute("SELECT COUNT(*) FROM ioss_zestawienie").fetchone()[0] == 0
+    slady = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'ioss_zestawienie_usuniete' AND encja_id = ?",
+        (wpis_id,),
+    ).fetchall()
+    assert len(slady) == 1
+    assert "DE" in slady[0][0] and "3000.00" in slady[0][0] and "19" in slady[0][0]
 
 
 def test_wpis_i_potwierdzenie_braku_sprzedazy_wykluczaja_sie(cfg_i_baza):

@@ -448,6 +448,21 @@ def test_miesiac_jeszcze_trwajacy_nie_dostaje_zaliczki(cfg, conn, monkeypatch):
     assert [z.zaliczka for z in wynik] == [Decimal("1900.00"), Decimal("1900.00")]
 
 
+@pytest.mark.parametrize("miesiac", ["2027-13", "2027-00", "2027-1", "27-01", "2027/01"])
+def test_zly_miesiac_odmawia_z_kodem_zamiast_wyjatku_z_calendar(cfg, conn, miesiac):
+    """Miesiąc 13 i 00 nie może przejść do `calendar.monthrange`: program odmawia kodem `spolka.miesiac_zly_format`
+    przed zapisem, a ta sama odmowa idzie z liczenia i z zapisu składek."""
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.policz_zaliczki(cfg, conn, kontekst=kontekst_testowy("t"), miesiac=miesiac)
+    assert blad.value.kod == "spolka.miesiac_zly_format"
+    with pytest.raises(NieprawidloweDaneError) as blad_skladek:
+        uslugi_spolka.zapisz_skladki_z_napisu(
+            cfg, conn, kontekst=kontekst_testowy("t"), wspolnik_id=1, miesiac=miesiac, spoleczne="0", zdrowotna="0"
+        )
+    assert blad_skladek.value.kod == "spolka.miesiac_zly_format"
+    assert conn.execute("SELECT COUNT(*) FROM zaliczka_wspolnika").fetchone()[0] == 0
+
+
 def test_zdanie_zaliczki_mowi_ze_skladek_nie_odliczono(cfg, conn):
     """Składki wpisane zerem: zdanie Płatności mówi wprost, że nic nie odliczono, a nie podaje kwoty jak należnej.
     Ten sam tekst idzie na okno i stronę (`opis_odliczen`)."""
