@@ -106,6 +106,7 @@ wołający:
   jeden na numer pojazdu, od pierwszego wydatku: do 25. dnia miesiąca po nim, a gdy to sobota, niedziela albo
   święto, do najbliższego dnia roboczego (art. 115 Ordynacji); nie później niż
   przesłanie JPK za ten miesiąc. Terminy idą do skrzynki i do `korekty-vat vat26`.
+  Wpis pojazdu (udział 50 albo 100 %) idzie jedną drogą: `uslugi.korekty_vat.wejscie_pojazdu`.
   Ten sam udział biorą wybór „pojazd-50” w formularzach i zmiana przeznaczenia (art. 90b),
   przez `uslugi.korekty_vat.udzial_pojazdu_mieszanego`. Wpis pojazdu i wybór „pojazd-50” liczą odliczenie
   jako udział razy proporcja art. 90 (`uslugi.korekty_vat.odliczenie_pojazdu`); wybór z formularza zapisuje

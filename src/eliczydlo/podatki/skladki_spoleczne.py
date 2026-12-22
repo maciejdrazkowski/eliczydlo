@@ -150,6 +150,18 @@ class SkladkiSpoleczne:
     budzet_rentowe: Decimal = Decimal("0.00")
     budzet_chorobowe: Decimal = Decimal("0.00")
     budzet_wypadkowe: Decimal = Decimal("0.00")
+    #: Podstawa E i R po rocznym limicie 30-krotności (art. 19 ust. 3 u.s.u.s.); `None`, gdy limit nie obciął miesiąca.
+    er_po_limicie: Decimal | None = None
+
+    @property
+    def podstawa_er(self) -> Decimal:
+        """Podstawa E i R wpisywana do III.B p4: po limicie, a bez limitu równa `podstawa`."""
+        return self.podstawa if self.er_po_limicie is None else self.er_po_limicie
+
+    @property
+    def przekroczenie_limitu(self) -> bool:
+        """Czy roczny limit 30-krotności obciął E i R w tym miesiącu (III.B p2 raportu, w którym jest ta składka)."""
+        return self.er_po_limicie is not None
 
     @property
     def budzet_suma(self) -> Decimal:
@@ -1334,6 +1346,7 @@ def _przytnij_er_do_limitu(
         rentowe=rentowe,
         budzet_emerytalne=min(wynik.budzet_emerytalne, emerytalne),
         budzet_rentowe=min(wynik.budzet_rentowe, rentowe),
+        er_po_limicie=podstawa_er,
     )
 
 

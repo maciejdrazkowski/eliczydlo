@@ -50,14 +50,14 @@ tylko AGREGUJE (wzorzec: `uslugi.diagnostyka.stan_systemu`):
 | Salda wyciągów | `uslugi.bank.rozjazdy_sald` (`bank.salda`) | rozjazd łańcucha sald (migracje 0059 i 0060): saldo otwarcia wyciągu != saldo zamknięcia poprzednika tego rachunku, z kwotą różnicy; rozstrzygnięta para nie wraca |
 | Limit zwolnienia VAT | `uslugi.zwolnienie_vat.licznik` | zużycie rocznego limitu zwolnienia podmiotowego z VAT (art. 113): ostrzeżenie przy 80%, alarm przy 95%, odmowa stawek roku płynie do błędów źródeł |
 | KSeF od 2027 | `uslugi.kontrole` | grudzień 2026: koniec wyjątku faktur poza KSeF (liczby offline24; limitu 10 000 zł z art. 145m program nie liczy, bo przepis liczy tylko sprzedaż udokumentowaną fakturami poza KSeF, których program nie wystawia), numer KSeF w tytule przelewu (art. 108g) — każda każe sprawdzić Dz.U. przed 1.01.2027, bo program nowelizacji nie śledzi; grudzień 2027: stan prawny kar z art. 106ni od 1.01.2028 |
-| ZUS ZUA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); znika po odnotowaniu złożonego pliku ZUA tej umowy. Po upływie terminu pozycja przechodzi do `uslugi.zaleglosci.zaleglosci` jako „Po terminie” |
+| ZUS ZUA albo ZZA z umowy | `uslugi.zus.terminy_zgloszen_zus` | 7 dni od `obowiazuje_od` umowy z kodem tytułu, z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA); rodzaj wynika z zakresu umowy (ZZA, gdy tylko zdrowotna); znika po odnotowaniu złożenia tego rodzaju tej umowy. Po upływie terminu pozycja przechodzi do `uslugi.zaleglosci.zaleglosci` jako „Po terminie” |
 | Biała lista | `uslugi.kontrahenci.faktury_wymagajace_sprawdzenia` | faktury zakupu powyżej 15 000 zł bez potwierdzonego rachunku w wykazie MF |
 | Limit kas | `uslugi.skrzynka._pozycje_kasy_limitu` | sprzedaż konsumentów netto powyżej progu 20 000 zł (dla podatnika rozpoczętego w roku: w proporcji do dni): w roku następnym od 1 stycznia zwolnienie nie przysługuje; w roku narastająco powyżej progu zwolnienie traci moc po dwóch miesiącach od miesiąca przekroczenia (DU/2024/1902 § 3 ust. 1, § 5 ust. 1) |
 | Zapłata poza MPP | `uslugi.skrzynka._pozycje_zaplat_poza_mpp` | zapłata za fakturę zakupu z P_18A = 1 i kwotą powyżej progu, zatwierdzona jako poza MPP (`bank rozstrzygnij --mpp nie`): ryzyko do 30 % podatku od pozycji z załącznika nr 15 (płatności od 1.11.2019) i korekta kosztu wg daty wystawienia faktury |
 | Ulga 90 dni | `uslugi.kontrole.rozrachunki_po_terminie` | rozrachunki ksiąg niezapłacone 90 dni po terminie: dłużnik (zwiększenie przychodu, korekta odliczonego VAT) i wierzyciel (obniżenie przychodu albo podstawy opodatkowania, korekta podatku należnego) |
 | Próg skali | `uslugi.kontrole.prog_skali` | dochód narastająco wobec progu 120 000 zł (80 i 95 procent udziału); pozycja tylko przy formie wg skali; bez profilu podatkowego pozycja „Zablokowane” |
 | Forma opodatkowania | `uslugi.kontrole.termin_wyboru_formy_opodatkowania` | miesiąc pierwszego przychodu z ksiąg wyznacza termin oświadczenia o formie (art. 9a ust. 2 ustawy o PIT: 20. dzień miesiąca następnego, pierwszy przychód w grudniu — koniec roku) |
-| CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego |
+| CIT na nowy rok | `uslugi.kontrole.profil_cit_pokrywa_rok` | grudzień: kartoteka podatkowa spółki nie obejmuje roku następnego albo status małego podatnika lub rozpoczynającego nie jest potwierdzony na ten rok |
 | Kalendarz publikacji | `uslugi.monitoring.braki` | roczna publikacja przepisowa (minimalne wynagrodzenie, obwieszczenie o kwocie zdrowotnej) nie nadeszła, a rejestr reguł nie zna jej wartości: od 1 grudnia ostrzeżenie, po oknie brak; pozycja znika po regule w rejestrze albo po potwierdzeniu przeglądu, które działa do dnia odmowy; spółka dostaje tylko klucze czytane przez listę płac (rozstrzyga usługa `monitoring`) |
 
 Awaria JEDNEGO źródła nie gasi skrzynki — każde jest w osobnym
@@ -6338,6 +6338,23 @@ def _pozycja_oswiadczenia_ryczaltu(
     )
 
 
+def _naprawa_profilu_cit(conn: sqlite3.Connection, dzien: date) -> str:
+    """Polecenie zdjęcia pozycji: kartoteka od początku roku podatkowego, w którym leży pierwszy brakujący dzień.
+    Dzień poza okresami nie ma roku, więc najpierw trzeba założyć okres (program nie zgaduje jego granic)."""
+    rok_podatkowy = podatki_cit.rok_podatkowy_dla_dnia(conn, dzien)
+    if rok_podatkowy is None:
+        return (
+            f"najpierw załóż okres obrotowy obejmujący {dzien.isoformat()} "
+            "(`python -m eliczydlo ksiegi okres otworz`), potem kartotekę CIT"
+        )
+    od, _ = rok_podatkowy
+    return (
+        f"python -m eliczydlo cit profil ustal --od {od.isoformat()} "
+        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
+        "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
+    )
+
+
 def _pozycje_profilu_cit(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[PozycjaSkrzynki, ...]:
@@ -6347,15 +6364,17 @@ def _pozycje_profilu_cit(
     przyjmuje go od człowieka, bo próg z art. 4a pkt 10 ustawy o CIT
     jest w euro i przeliczany kursem NBP z października, którego program
     nie pobiera (ta sama decyzja, co brak limitu w rejestrze reguł).
-    Kontrola pyta więc tylko o kompletność kartoteki na rok następny."""
+    Kontrola pyta o kompletność kartoteki na rok następny i o potwierdzenie statusu na ten rok:
+    status z poprzedniego roku nie wystarcza (`uslugi.kontrole.profil_cit_pokrywa_rok`)."""
     if dzisiaj.month != 12:
         return ()
     if not uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return ()
     rok = dzisiaj.year + 1
-    pokrywa, powod = uslugi_kontrole.profil_cit_pokrywa_rok(conn, rok=rok)
-    if pokrywa or powod is None:
+    brak = uslugi_kontrole.pierwszy_brak_profilu_cit(conn, rok=rok)
+    if brak is None:
         return ()
+    dzien, powod = brak
     return (
         PozycjaSkrzynki(
             identyfikator=f"kontrola:profil-cit:{rok}",
@@ -6376,11 +6395,7 @@ def _pozycje_profilu_cit(
             termin_tekst="",
             zrodlo="CIT na nowy rok",
             cel_nawigacji="",
-            naprawa=(
-                f"python -m eliczydlo cit profil ustal --od {rok}-01-01 "
-                "--status <maly|rozpoczynajacy|pozostaly|ryczalt> "
-                "--zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
-            ),
+            naprawa=_naprawa_profilu_cit(conn, dzien),
         ),
     )
 

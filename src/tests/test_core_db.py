@@ -314,6 +314,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0354_waluta_wyciagu_skladki_wspolnika",
         "0356_korekty_strat_i_wpisow_vat",
         "0357_ulga_liczona_od",
+        "0358_dokument_zaplaty_rr",
         "0360_wspolnik_tytul_od_miesiaca_i_wynagrodzenie_reczne",
         "0367_zwolnienie_sme_daty",
         "0368_anulowanie_przemieszczen_call_off",

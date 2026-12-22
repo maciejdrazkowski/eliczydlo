@@ -258,10 +258,18 @@ _POLECENIE_ZLOZENIA_PLATNIKA = (
 )
 
 
-def _polecenie_zlozenia_dra(conn: sqlite3.Connection, okres: str) -> str:
-    """Płatnik składek za `okres` składa DRA przez `zus dra-rca-kedu-zlozenie`, bo zlozenia dodaj
-    odmawia, gdy płatnik ma osoby zgłoszone (`uslugi.zus.sprawdz_dra_wlasciciela`). Reszta to DRA właściciela."""
+def _polecenie_zlozenia_dra(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> str:
+    """DRA płatnika za `okres` składa się przez `zus dra-rca-kedu-zlozenie`, bo tylko ono sprawdza SHA-256 i ujmuje V.02.
+    Tak jest, gdy płatnik ma osoby zgłoszone (`zlozenia dodaj` odmawia, `uslugi.zus.sprawdz_dra_wlasciciela`) oraz w miesiącu
+    wakacji składkowych: tam plik DRA niesie dwa raporty RCA i jest plikiem płatnika. Reszta to DRA właściciela."""
     if place_kartoteka.czy_platnik_skladek(conn, okres):
+        return _POLECENIE_ZLOZENIA_PLATNIKA.format(okres=okres)
+    try:
+        wakacje = uslugi_zus.wakacje_wlasciciela(cfg, conn, okres)
+    except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+        # Bez ustalonego trybu składek nie wiadomo, którą drogą DRA idzie: pozycja niesie powód, zamiast zgadywać drogę.
+        return str(blad)
+    if wakacje:
         return _POLECENIE_ZLOZENIA_PLATNIKA.format(okres=okres)
     return _POLECENIE_ZLOZENIA_WLASCICIELA.format(okres=okres)
 
@@ -790,7 +798,7 @@ def _zalegle_dra_platnika(
                 okres,
                 termin,
                 dzisiaj,
-                _polecenie_zlozenia_dra(conn, okres),
+                _polecenie_zlozenia_dra(cfg, conn, okres),
             )
         )
     return pozycje
@@ -924,7 +932,7 @@ def zaleglosci(
                         okres,
                         termin,
                         dzisiaj,
-                        _polecenie_zlozenia_dra(conn, okres),
+                        _polecenie_zlozenia_dra(cfg, conn, okres),
                     )
                 )
             # Miesiąc zawieszony w całości nie daje składki zdrowotnej, a zaliczka odpada tylko wtedy, gdy cały okres,

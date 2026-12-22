@@ -33,10 +33,12 @@ PESEL_TESTOWY = "44051401458"
 OKRES = "2026-09"
 
 
-def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, kod_tytulu: str = "05 10 00"):
+def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, kod_tytulu: str = "05 10 00", zakres: tuple[str, ...] = ("zdrowotne",)):
     cfg = _cfg(tmp_path)
     # Data urodzenia zgodna z PESEL-em testowym (generator sprawdza je razem).
     cfg.dane_surowe["podatnik"]["data_urodzenia"] = date(1944, 5, 14)
+    # II.p6 DRA właściciela z configu; bez niej program odmawia (poradnik ZUS DRA).
+    cfg.dane_surowe.setdefault("zus", {})["nazwa_skrocona_platnika"] = "Testowa JDG"
     sciezka_bazy = tmp_path / "test.db"
     conn = db.polacz(sciezka_bazy)
     db.migruj(conn)
@@ -52,7 +54,7 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, kod_tytulu: str = "05 10 00")
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         podstawa_deklarowana=None,
-        zakres_skladek=("zdrowotne",),
+        zakres_skladek=zakres,
     )
     podatki_ubezpieczenie.zapisz_podstawe_etatu(
         conn, ubezpieczony_id=uid, miesiac_od="2026-07", miesiac_do=None, kwota=Decimal("5000.00")

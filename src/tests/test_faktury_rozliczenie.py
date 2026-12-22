@@ -469,6 +469,9 @@ def test_roz_odlicza_zaliczke_po_korekcie_kor_zal_z_xml(conn, tmp_path):
         typ_korekty=2,
         data_wystawienia=date(2026, 4, 2),
         termin_platnosci=None,
+        okres_obowiazku="2026-03",
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2026, 4, 2),
     )
     kor = zarezerwuj_numer(conn, 2026, "FK", koryguje_fakture_id=zal_id, typ_korekty=2)
     conn.execute(
@@ -546,6 +549,7 @@ def test_korekta_zaliczki_po_rozliczeniu_odmawia_i_wskazuje_kor_roz(conn, tmp_pa
             przyczyna="Zaniżona kwota zaliczki",
             typ_korekty=2,
             data_wystawienia=date(2026, 4, 2),
+            dzisiaj=date(2026, 4, 2),
             termin_platnosci=None,
         )
 
@@ -573,6 +577,7 @@ def test_korekta_zaliczki_odmawia_gdy_rozliczenie_ma_nierozstrzygnieta_wysylke(c
             przyczyna="Zaniżona kwota zaliczki",
             typ_korekty=2,
             data_wystawienia=date(2026, 4, 2),
+            dzisiaj=date(2026, 4, 2),
             termin_platnosci=None,
         )
     assert blad.value.kod == "ksef.nierozstrzygnieta_wysylka"

@@ -181,6 +181,35 @@ def test_cli_lista_pokazuja_fakture_i_podpowiedz_tytulu(sciezka, capsys):
     assert f"tytuł przelewu: {TYTUL_2027}" in wyjscie
 
 
+def test_cli_nabycie_niezwiazane_z_dostawa_daje_brak_i_zwrot_w_kpir(sciezka):
+    # R176#1, art. 116 ust. 6 pkt 1: flaga `--zwiazane-z-dostawa nie` dochodzi do usługi. Zapłata z poprawnym tytułem
+    # daje prawo „brak”, K_42 i K_43 puste, a zwrot 700,00 zł (10 000 zł x 7 %) idzie w koszt KPiR kwietnia 2027.
+    rolnik_id = _rolnik_cli(sciezka)
+    assert _cli(
+        sciezka, "rr", "wystaw", "--rolnik", str(rolnik_id), "--data-nabycia", "2027-04-15",
+        "--data-wystawienia", "2027-04-15", "--produkt", "Pszenica konsumpcyjna", "--klasa-jakosc", "klasa I",
+        "--jednostka", "t", "--ilosc", "10", "--cena", "1000,00", "--zwiazane-z-dostawa", "nie", "--dostawa-ciagla", "nie",
+    ) == 0
+    baza = _baza(sciezka)
+    try:
+        faktura_id = int(baza.execute("SELECT MAX(id) FROM faktura_rr").fetchone()[0])
+    finally:
+        baza.close()
+    assert _cli(
+        sciezka, "rr", "zaplac", "--id", str(faktura_id), "--data", "2027-04-20",
+        "--forma", "przelew", "--rachunek", RACHUNEK_ROLNIKA, "--tytul", TYTUL_2027,
+    ) == 0
+    assert _rejestr(sciezka, "RR/2027/0001") == [("2027-04", "VAT_RR", "brak", None, None)]
+    baza = _baza(sciezka)
+    try:
+        zwrot = [tuple(w) for w in baza.execute(
+            "SELECT kol12_zakup_towarow FROM kpir_wpis WHERE kol8_opis LIKE 'Zwrot zryczałtowany%'"
+        ).fetchall()]
+    finally:
+        baza.close()
+    assert zwrot == [("700.00",)]
+
+
 def test_adapter_zaplaty_jest_ta_sama_usluga_co_cli(sciezka):
     """Okno i strona wołają adaptery z `(cfg, conn, kontekst=...)`, tak jak CLI: wynik adaptera
     to wynik usługi, bez osobnej logiki."""
@@ -362,3 +391,54 @@ def test_rr_wystaw_bez_wyboru_zwiazku_z_dostawa_odmawia_zamiast_zgadywac(sciezka
         assert baza.execute("SELECT COUNT(*) FROM faktura_rr").fetchone()[0] == 0
     finally:
         baza.close()
+
+
+def test_cli_korekta_wpisuje_sie_na_liste_z_oznaczeniem_i_numerem_faktury_korygowanej(sciezka, capsys):
+    # Ręcznie: 10 t × 1000 zł = 10 000 zł netto, zwrot 700 zł. Korekta ceny do 100 zł: netto 1000 zł, zwrot 70 zł.
+    # Oczywista omyłka, więc różnica netto −9000 zł idzie w KPiR kwietnia. Lista pokazuje fakturze stan po korekcie.
+    rolnik_id = _rolnik_cli(sciezka)
+    faktura_id = _wystaw_cli(sciezka, rolnik_id)
+    capsys.readouterr()
+    assert _cli(
+        sciezka, "rr", "korekta", "--id", str(faktura_id), "--data", "2027-04-16",
+        "--ilosc", "10", "--cena", "100", "--oczywista-omylka", "tak", "--przyczyna", "zła cena",
+    ) == 0
+    wyjscie = capsys.readouterr().out
+    assert "Wystawiono fakturę VAT RR KOREKTA RR/2027/0002 do faktury" in wyjscie
+    assert "Netto 10000.00 zł → 1000.00 zł, zwrot 700.00 zł → 70.00 zł." in wyjscie
+
+    assert _cli(sciezka, "rr", "lista") == 0
+    linie = capsys.readouterr().out.splitlines()
+    pierwotna = next(linia for linia in linie if "\tRR/2027/0001\t" in linia)
+    korekta = next(linia for linia in linie if "\tRR/2027/0002\t" in linia)
+    assert pierwotna.split("\t")[4:7] == ["1000.00", "70.00", "1070.00"]
+    assert korekta.endswith("KOREKTA faktury RR/2027/0001")
+
+
+def test_cli_korekta_bez_wyboru_oczywistej_omylki_zatrzymuje_sie_z_komunikatem(sciezka, capsys):
+    rolnik_id = _rolnik_cli(sciezka)
+    faktura_id = _wystaw_cli(sciezka, rolnik_id)
+    capsys.readouterr()
+    assert _cli(
+        sciezka, "rr", "korekta", "--id", str(faktura_id), "--data", "2027-04-16", "--ilosc", "10", "--cena", "100",
+    ) == 1
+    assert "oczywistej omyłki" in capsys.readouterr().out
+    baza = _baza(sciezka)
+    try:
+        assert baza.execute("SELECT COUNT(*) FROM faktura_rr WHERE rodzaj = 'korekta'").fetchone()[0] == 0
+    finally:
+        baza.close()
+
+
+def test_cli_cofnij_zaplate_z_odliczeniem_zdejmuje_wiersz_rejestru(sciezka, capsys):
+    rolnik_id = _rolnik_cli(sciezka)
+    faktura_id = _wystaw_cli(sciezka, rolnik_id)
+    assert _cli(
+        sciezka, "rr", "zaplac", "--id", str(faktura_id), "--data", "2027-04-20",
+        "--forma", "przelew", "--rachunek", RACHUNEK_ROLNIKA, "--tytul", TYTUL_2027,
+    ) == 0
+    assert _rejestr(sciezka, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "10000.00", "700.00")]
+    capsys.readouterr()
+    assert _cli(sciezka, "rr", "cofnij-zaplate", "--id", str(faktura_id)) == 0
+    assert "Cofnięto zapłatę faktury VAT RR RR/2027/0001: zwrot nie był w koszcie KPiR." in capsys.readouterr().out
+    assert _rejestr(sciezka, "RR/2027/0001") == []
