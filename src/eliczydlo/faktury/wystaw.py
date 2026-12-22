@@ -373,6 +373,16 @@ def sprawdz_przed_numerem(
     sam warunek `odmow_gdy_otwarta` sprawdza `wystaw` w transakcji, po
     rezerwacji numeru, bo między tę odmową a rezerwacją mógł ktoś zapisać
     próbę."""
+    # Faktury przed programem nie mają numeru, który program zna, a numeruje od 1: wystawienie
+    # powtórzyłoby ich numery w KSeF, więc odmowa idzie przed rezerwacją numeru.
+    if cfg.dane_surowe.get("dzialalnosc", {}).get("pierwsza_sprzedaz_wystawiona") is True:
+        raise FakturyError(
+            "config.toml [dzialalnosc] pierwsza_sprzedaz_wystawiona = true: faktury sprzedaży wystawiono już "
+            "przed programem, a program nie zna ich ostatniego numeru i numeruje od 1. "
+            "CO ZROBIĆ: wystawianie jest wstrzymane, dopóki program nie obsłuży numeracji z poprzedniego programu "
+            "(patrz src/eliczydlo/faktury/README.md).",
+            kod="faktury.numeracja_przed_programem",
+        )
     stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
     if tryb != "offline":
         _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko or cfg.ksef_srodowisko_domyslne)
@@ -449,6 +459,37 @@ def _sprawdz_zaliczki_do_rozliczenia(
                 f"Zaliczka {numer} ma już przychód w KPiR (wpis id={wpis_kpir[0]}), ujęty przy wykonaniu "
                 "zamówienia. Faktura rozliczeniowa wniosłaby pełne netto zamówienia drugi raz.",
                 kod="faktury.wystaw_faktury")
+
+
+def sprawdz_tozsamosc_zaliczek(
+    conn: sqlite3.Connection,
+    zaliczki_ids: tuple[int, ...],
+    *,
+    rodzaj_id: str,
+    kod_kraju: str,
+    waluta: str,
+) -> None:
+    """Zaliczka pomniejsza fakturę rozliczeniową tylko u tego samego nabywcy i w tej samej walucie (art. 106f ust. 3
+    ustawy o VAT). NIP sprawdza `_sprawdz_zaliczki_do_rozliczenia`, ale nabywca zagraniczny bez numeru ma pusty NIP,
+    więc dwaj tacy nabywcy przeszliby tam jako ten sam. Tu porównuje się rodzaj identyfikatora i kraj. Kwot program
+    nie przelicza między walutami, więc waluta zaliczki musi być walutą faktury rozliczeniowej."""
+    for zaliczka_id in zaliczki_ids:
+        numer, zal_rodzaj, zal_kraj, zal_waluta = conn.execute(
+            "SELECT numer, nabywca_rodzaj_id, nabywca_kod_kraju, waluta FROM faktura_sprzedazy WHERE id = ?",
+            (zaliczka_id,),
+        ).fetchone()
+        if (zal_rodzaj, zal_kraj) != (rodzaj_id, kod_kraju):
+            raise FakturyError(
+                f"Zaliczka {numer} jest wystawiona innemu nabywcy niż faktura rozliczeniowa (inny rodzaj "
+                "identyfikatora albo kraj). Podaj zaliczkę tego nabywcy.",
+                kod="faktury.zaliczka_innego_nabywcy",
+            )
+        if zal_waluta != waluta:
+            raise FakturyError(
+                f"Zaliczka {numer} jest w walucie {zal_waluta}, a faktura rozliczeniowa w {waluta}. Program nie "
+                "przelicza kwot między walutami, więc zaliczka musi być w walucie rozliczenia.",
+                kod="faktury.zaliczka_inna_waluta",
+            )
 
 
 def _sprawdz_sprzedaz_poza_zawieszeniem(
@@ -565,6 +606,8 @@ def wystaw(
     koryguje_fakture_id: int | None = None,
     typ_korekty: int | None = None,
     zaliczki_ids: tuple[int, ...] = (),
+    gtu: frozenset[str] = frozenset(),
+    tp: bool = False,
     http: httpx.Client | None = None,
 ) -> WynikWystawienia:
     """Wystawia (i w trybie online — wysyła) fakturę sprzedaży.
@@ -665,6 +708,11 @@ def wystaw(
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
+    if seria == "ROZ":
+        sprawdz_tozsamosc_zaliczek(
+            conn, zaliczki_ids,
+            rodzaj_id=probe.nabywca.rodzaj_id, kod_kraju=probe.nabywca.kod_kraju, waluta=probe.waluta,
+        )
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
     _sprawdz_rok_serii(probe, rok)
     if zastepuje_fakture_id is not None:
@@ -792,6 +840,7 @@ def wystaw(
                 rachunek_bankowy_iban = ?, rachunek_bankowy_bank = ?,
                 koryguje_fakture_id = ?, typ_korekty = ?,
                 offline_przypadek = ?,
+                gtu = ?, tp = ?,
                 zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             WHERE id = ?
             """,
@@ -835,6 +884,8 @@ def wystaw(
                 # kolumn: wznowiony szkic może zmienić tryb między próbami,
                 # a kolumna ma opisywać TEN XML, nie pierwszą próbę.
                 offline_przypadek,
+                ",".join(sorted(gtu)),
+                1 if tp else 0,
                 szkic.id,
             ),
         )

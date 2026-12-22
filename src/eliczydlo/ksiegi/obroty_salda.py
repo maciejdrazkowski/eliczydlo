@@ -3,8 +3,9 @@ całego toru ksiąg.
 
 ## Co to jest i dlaczego ma podwójną kontrolę
 
-Zestawienie ma dla każdego konta cztery liczby: bilans otwarcia, obroty
-okresu Wn i Ma oraz saldo końcowe. Suma każdej z tych kolumn po
+Zestawienie ma dla każdego konta sześć liczb: bilans otwarcia, obroty Wn i Ma
+narastająco od początku roku, saldo końcowe oraz obroty samego miesiąca `na_dzien`
+(UoR art. 18 ust. 1 pkt 2 wymaga obu rodzajów obrotów). Suma każdej z tych kolumn po
 WSZYSTKICH kontach musi się domykać parami:
 
 * suma obrotów Wn = suma obrotów Ma,
@@ -97,6 +98,10 @@ class WierszZestawienia:
     obroty_ma: Decimal
     saldo_wn: Decimal
     saldo_ma: Decimal
+    #: Obroty samego okresu sprawozdawczego (od `ZestawienieObrotowISald.od_okresu_sprawozdawczego`
+    #: do dnia zestawienia), obok narastających od początku roku w `obroty_wn`/`obroty_ma`.
+    obroty_wn_okres: Decimal
+    obroty_ma_okres: Decimal
 
     @property
     def saldo(self) -> Decimal:
@@ -112,6 +117,9 @@ class ZestawienieObrotowISald:
     okres: OkresObrotowy
     od: date
     na_dzien: date
+    #: Początek okresu sprawozdawczego, za który są obroty miesiąca: pierwszy dzień miesiąca
+    #: `na_dzien`, a w pierwszym miesiącu roku obrotowego nie wcześniej niż jego początek.
+    od_okresu_sprawozdawczego: date
     #: Zapisy analityki doliczone do kont syntetycznych. Wybór, nie
     #: domyślne zachowanie — patrz `zestawienie`.
     syntetycznie: bool
@@ -137,6 +145,14 @@ class ZestawienieObrotowISald:
         return self._suma("obroty_ma")
 
     @property
+    def suma_obrotow_okres_wn(self) -> Decimal:
+        return self._suma("obroty_wn_okres")
+
+    @property
+    def suma_obrotow_okres_ma(self) -> Decimal:
+        return self._suma("obroty_ma_okres")
+
+    @property
     def suma_sald_wn(self) -> Decimal:
         return self._suma("saldo_wn")
 
@@ -152,6 +168,7 @@ class ZestawienieObrotowISald:
         return (
             self.suma_bo_wn == self.suma_bo_ma
             and self.suma_obrotow_wn == self.suma_obrotow_ma
+            and self.suma_obrotow_okres_wn == self.suma_obrotow_okres_ma
             and self.suma_sald_wn == self.suma_sald_ma
         )
 
@@ -174,6 +191,12 @@ class ZestawienieObrotowISald:
                 f"obroty okresu: Wn {self.suma_obrotow_wn} ≠ Ma "
                 f"{self.suma_obrotow_ma} "
                 f"(różnica {self.suma_obrotow_wn - self.suma_obrotow_ma})"
+            )
+        if self.suma_obrotow_okres_wn != self.suma_obrotow_okres_ma:
+            rozbiezne.append(
+                f"obroty okresu sprawozdawczego: Wn {self.suma_obrotow_okres_wn} ≠ Ma "
+                f"{self.suma_obrotow_okres_ma} "
+                f"(różnica {self.suma_obrotow_okres_wn - self.suma_obrotow_okres_ma})"
             )
         if self.suma_sald_wn != self.suma_sald_ma:
             rozbiezne.append(
@@ -223,6 +246,8 @@ def zestawienie(
             "co rozdziela bilans otwarcia od obrotów."
         )
 
+    od_sprawozdawczy = max(date(koniec.year, koniec.month, 1), okres.data_od)
+
     conn.row_factory = sqlite3.Row
     surowe = conn.execute(
         f"""
@@ -243,7 +268,15 @@ def zestawienie(
             COALESCE(SUM(CASE
                 WHEN d.data_operacji >= ? AND d.rodzaj <> 'bilans_otwarcia'
                      AND z.strona = 'Ma'
-                THEN z.kwota_grosze ELSE 0 END), 0) AS obroty_ma_g
+                THEN z.kwota_grosze ELSE 0 END), 0) AS obroty_ma_g,
+            COALESCE(SUM(CASE
+                WHEN d.data_operacji >= ? AND d.rodzaj <> 'bilans_otwarcia'
+                     AND z.strona = 'Wn'
+                THEN z.kwota_grosze ELSE 0 END), 0) AS okres_wn_g,
+            COALESCE(SUM(CASE
+                WHEN d.data_operacji >= ? AND d.rodzaj <> 'bilans_otwarcia'
+                     AND z.strona = 'Ma'
+                THEN z.kwota_grosze ELSE 0 END), 0) AS okres_ma_g
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
          WHERE d.status IN ({_STATUSY_SQL})
@@ -255,6 +288,8 @@ def zestawienie(
             okres.data_od.isoformat(),
             okres.data_od.isoformat(),
             okres.data_od.isoformat(),
+            od_sprawozdawczy.isoformat(),
+            od_sprawozdawczy.isoformat(),
             *STATUSY_W_KSIEGACH,
             koniec.isoformat(),
         ),
@@ -281,17 +316,19 @@ def zestawienie(
         obroty_wn_g = int(w["obroty_wn_g"])
         obroty_ma_g = int(w["obroty_ma_g"])
         saldo_g = bo_g + obroty_wn_g - obroty_ma_g
-        biezace = zebrane.setdefault(klucz, [0, 0, 0, 0, 0, 0])
+        biezace = zebrane.setdefault(klucz, [0, 0, 0, 0, 0, 0, 0, 0])
         biezace[0] += max(bo_g, 0)
         biezace[1] += max(-bo_g, 0)
         biezace[2] += obroty_wn_g
         biezace[3] += obroty_ma_g
         biezace[4] += max(saldo_g, 0)
         biezace[5] += max(-saldo_g, 0)
+        biezace[6] += int(w["okres_wn_g"])
+        biezace[7] += int(w["okres_ma_g"])
 
     wiersze: list[WierszZestawienia] = []
     for numer in sorted(zebrane):
-        bo_wn_g, bo_ma_g, obroty_wn_g, obroty_ma_g, saldo_wn_g, saldo_ma_g = zebrane[numer]
+        bo_wn_g, bo_ma_g, obroty_wn_g, obroty_ma_g, saldo_wn_g, saldo_ma_g, okres_wn_g, okres_ma_g = zebrane[numer]
         wiersze.append(
             WierszZestawienia(
                 konto_numer=numer,
@@ -302,6 +339,8 @@ def zestawienie(
                 obroty_ma=z_groszy(obroty_ma_g),
                 saldo_wn=z_groszy(saldo_wn_g),
                 saldo_ma=z_groszy(saldo_ma_g),
+                obroty_wn_okres=z_groszy(okres_wn_g),
+                obroty_ma_okres=z_groszy(okres_ma_g),
             )
         )
 
@@ -309,6 +348,7 @@ def zestawienie(
         okres=okres,
         od=okres.data_od,
         na_dzien=koniec,
+        od_okresu_sprawozdawczego=od_sprawozdawczy,
         syntetycznie=syntetycznie,
         wiersze=tuple(wiersze),
     )

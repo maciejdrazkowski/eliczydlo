@@ -828,7 +828,7 @@ def szczegoly(request: Request, faktura_id: int) -> Response:
             "ma_xml": w.zrodlo != "poza_ksef",
             # Pominąć wolno tylko fakturę niezaksięgowaną (reguła z okna);
             # cofnąć zawsze, gdy pominięcie istnieje. Usługa i tak odmówi.
-            "mozna_pominac": (not w.pominieta) and w.status_ksiegowania == "niezaksiegowana",
+            "mozna_pominac": w.mozna_pominac,
             "mozna_reprezentacja": (not w.pominieta) and w.status_ksiegowania == "niezaksiegowana",
             "reprezentacja": any(
                 z.faktura_zakupu_id == faktura_id and z.reprezentacja
@@ -1225,6 +1225,9 @@ def zadekretuj(
     proporcja: str = Form(""),
     srodek_trwaly: str = Form(""),
 ) -> Response:
+    """Dekretacja zlecana workerowi (rodzaj `faktura_zakup_zadekretuj`): kurs NBP dnia operacji idzie przez
+    sieć, a proces web jej nie ma. Trasa sprawdza pola formularza, reszta (kurs, dekret, rejestr VAT)
+    dzieje się w zadaniu, a fragment pokazuje jego stan."""
     konto = konto_kosztu.strip()
     if not konto:
         raise HTTPException(status_code=400, detail="Podaj konto kosztu.")
@@ -1232,32 +1235,32 @@ def zadekretuj(
         raise HTTPException(status_code=400, detail="Podaj termin płatności — dekret zakłada rozrachunek z dostawcą.")
     termin_iso = data_iso(termin, "termin płatności")
     prawo = _odliczenie(odliczenie)
-    ulamek = _proporcja(prawo, proporcja)
+    _proporcja(prawo, proporcja)  # zły zapis odmawia tutaj, zanim token zostanie zużyty
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
+    token = operacje.sprawdz_token(token_operacji)
+    parametry: dict[str, Any] = {
+        "faktura_zakupu_id": faktura_id,
+        "konto_kosztu": konto,
+        "termin": termin_iso,
+        "odliczenie": prawo,
+        "srodek_trwaly": trwaly,
+    }
+    if prawo == "czesciowe":
+        parametry["proporcja"] = proporcja.strip()
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KSIEGI_HANDLOWE, "Dekretacja")
-
-        def wykonaj() -> dict[str, Any]:
-            wynik = polecenia.zadekretuj_fakture_zakupu_z_formularza(
-                kon.cfg,
+        try:
+            zadanie = kolejka.zlec(
                 kon.conn,
-                faktura_zakupu_id=faktura_id,
+                token,
+                "faktura_zakup_zadekretuj",
+                parametry,
                 kontekst=kon.kontekst(f"strona: zadekretowanie faktury zakupu id {faktura_id}"),
-                konto_kosztu=konto,
-                termin=date.fromisoformat(termin_iso),
-                odliczenie=prawo,
-                proporcja=ulamek,
-                srodek_trwaly=trwaly,
             )
-            zdanie = f"Zadekretowano: dekret {wynik.dekret_id}."
-            if wynik.rejestr_vat_id is not None:
-                zdanie += f" Zasilono rejestr VAT (zakup): id={wynik.rejestr_vat_id}."
-            else:
-                zdanie += " Rejestr VAT NIE zasilony — sprzedawca testowy (api-test.ksef.mf.gov.pl)."
-            return {"wynik": zdanie}
-
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zadekretuj", token_operacji, wykonaj)
-    return odpowiedz_operacji(request, "Zadekretowanie faktury zakupu", wynik, stan)
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
 
 
 @router.post("/faktury-zakup/{faktura_id}/pomin")

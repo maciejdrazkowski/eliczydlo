@@ -288,6 +288,8 @@ def test_timery_maja_nazwy_ktore_czyta_program(cfg_serwera):
 POLA_UZUPELNIANE_NA_SERWERZE = frozenset(
     {
         ("firma", "adres"),
+        ("faktura", "logo"),
+        ("faktura", "znak_wodny"),
         ("podatnik", "data_urodzenia"),
         ("podatnik", "email"),
         ("podatnik", "adres_zamieszkania"),

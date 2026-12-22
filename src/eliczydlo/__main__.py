@@ -2148,7 +2148,10 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
     )
     print(
         _wiersz_zestawienia(
-            ["konto", "nazwa", "BO Wn", "BO Ma", "obroty Wn", "obroty Ma", "saldo Wn", "saldo Ma"]
+            [
+                "konto", "nazwa", "BO Wn", "BO Ma", "obroty Wn", "obroty Ma", "saldo Wn", "saldo Ma",
+                "obroty miesiąca Wn", "obroty miesiąca Ma",
+            ]
         )
     )
     if not zestawienie.wiersze:
@@ -2165,6 +2168,8 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
                     formatuj_kwote(w.obroty_ma),
                     formatuj_kwote(w.saldo_wn),
                     formatuj_kwote(w.saldo_ma),
+                    formatuj_kwote(w.obroty_wn_okres),
+                    formatuj_kwote(w.obroty_ma_okres),
                 ]
             )
         )
@@ -2179,6 +2184,8 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
                 formatuj_kwote(zestawienie.suma_obrotow_ma),
                 formatuj_kwote(zestawienie.suma_sald_wn),
                 formatuj_kwote(zestawienie.suma_sald_ma),
+                formatuj_kwote(zestawienie.suma_obrotow_okres_wn),
+                formatuj_kwote(zestawienie.suma_obrotow_okres_ma),
             ]
         )
     )
@@ -2186,6 +2193,11 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
     kontrole = (
         ("bilanse otwarcia", zestawienie.suma_bo_wn, zestawienie.suma_bo_ma),
         ("obroty okresu", zestawienie.suma_obrotow_wn, zestawienie.suma_obrotow_ma),
+        (
+            "obroty miesiąca",
+            zestawienie.suma_obrotow_okres_wn,
+            zestawienie.suma_obrotow_okres_ma,
+        ),
         ("salda", zestawienie.suma_sald_wn, zestawienie.suma_sald_ma),
     )
     for etykieta, lewa, prawa in kontrole:
@@ -2355,6 +2367,8 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 ewidencja_przebiegu=args.ewidencja_przebiegu,
                 przewoz_10_osob=args.przewoz_10_osob,
                 srodek_trwaly=args.srodek_trwaly,
+                konstrukcja_wyklucza_prywatne=args.konstrukcja_wyklucza_prywatne,
+                odprzedaz_najem_bez_ewidencji=args.odprzedaz_najem_bez_ewidencji,
                 kontekst=_kontekst(cfg, "korekty-vat pojazd"),
             )
             print(f"Pojazd z faktury zakupu #{args.faktura_zakup}: odliczenie {args.udzial} % VAT.")
@@ -2808,6 +2822,15 @@ def _polecenie_cit8(args: argparse.Namespace) -> int:
                     rok=args.rok,
                 )
                 print(f"Odliczenie straty z {args.rok_powstania} za {args.rok} usunięte.")
+                return 0
+            if args.cit8_strata_polecenie == "usun":
+                polecenia.usun_strate_cit8(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, "cit8 strata usun"),
+                    rok_powstania=args.rok_powstania,
+                )
+                print(f"Strata z {args.rok_powstania} usunięta.")
                 return 0
     except BladProgramuError as e:
         print(f"BŁĄD: {e}")
@@ -11128,25 +11151,40 @@ def _polecenie_podatki_profil_ubezpieczonego(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_wspolnik_okres(args: argparse.Namespace) -> int:
-    """`podatki wspolnik-okres --od RRRR-MM-DD [--do RRRR-MM-DD] [--tytul-skladek jdg|wspolnik]`: wpis do KRS jedynego
-    wspólnika w kartotece właściciela. Bez `--od` z `--tytul-skladek` wybiera tytuł składek w najnowszym okresie.
-    Ta sama usługa co okno i strona (`uslugi.podatki.zapisz_okres_wspolnika`, `ustaw_tytul_skladek_wspolnika`)."""
+    """`podatki wspolnik-okres --od RRRR-MM-DD [--do RRRR-MM-DD] [--tytul-skladek jdg|wspolnik] [--chorobowa tak|nie]`:
+    wpis do KRS jedynego wspólnika w kartotece właściciela. Bez `--od` z `--tytul-skladek` albo `--chorobowa` ustawia
+    tę odpowiedź w najnowszym okresie wspólnika. Ta sama usługa co okno i strona (`uslugi.podatki.zapisz_okres_wspolnika`,
+    `ustaw_tytul_skladek_wspolnika`, `ustaw_chorobowa_wspolnika`)."""
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = _otworz_baze(args)
     try:
         if args.od is None:
-            if args.tytul_skladek is None:
-                print("BŁĄD: podaj --od (wpis do KRS) albo --tytul-skladek (wybór w najnowszym okresie wspólnika).")
+            if args.tytul_skladek is None and args.chorobowa is None:
+                print(
+                    "BŁĄD: podaj --od (wpis do KRS) albo --tytul-skladek / --chorobowa (wybór w najnowszym okresie wspólnika)."
+                )
                 return 1
-            id_okresu = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
-                cfg,
-                conn,
-                kontekst=_kontekst(cfg, f"podatki wspolnik-okres --tytul-skladek {args.tytul_skladek}"),
-                tytul_skladek_tekst=args.tytul_skladek,
-            )
-            print(f"Ustawiono tytuł składek {args.tytul_skladek} w okresie wspólnika nr {id_okresu}.")
+            if args.tytul_skladek is not None:
+                id_okresu = uslugi_podatki.ustaw_tytul_skladek_wspolnika(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, f"podatki wspolnik-okres --tytul-skladek {args.tytul_skladek}"),
+                    tytul_skladek_tekst=args.tytul_skladek,
+                )
+                print(f"Ustawiono tytuł składek {args.tytul_skladek} w okresie wspólnika nr {id_okresu}.")
+            if args.chorobowa is not None:
+                id_okresu = uslugi_podatki.ustaw_chorobowa_wspolnika(
+                    cfg,
+                    conn,
+                    kontekst=_kontekst(cfg, f"podatki wspolnik-okres --chorobowa {args.chorobowa}"),
+                    chorobowa_tekst=args.chorobowa,
+                )
+                print(f"Ustawiono chorobową dobrowolną {args.chorobowa} w okresie wspólnika nr {id_okresu}.")
             return 0
+        if args.chorobowa is not None:
+            print("BŁĄD: --chorobowa ustawia odpowiedź w istniejącym okresie, więc podaj go bez --od.")
+            return 1
         nowy_id = uslugi_podatki.zapisz_okres_wspolnika(
             cfg,
             conn,
@@ -12336,6 +12374,18 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
                     f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
                 )
                 return 0
+            if args.estonski_podstawa_polecenie == "cofnij-wplate":
+                pozycja = uslugi_estonski.cofnij_wplate(
+                    conn,
+                    kontekst=_kontekst(cfg, "estonski: cofnięcie wpłaty ryczałtu"),
+                    podstawa_id=args.id,
+                    kwota_zl=args.kwota,
+                )
+                print(
+                    f"Wpłata cofnięta: pozycja nr {pozycja.id} ma zapłacone {pozycja.zaplacono_grosze / 100:.2f} zł "
+                    f"z {pozycja.ryczalt_grosze / 100:.2f} zł ryczałtu."
+                )
+                return 0
             if args.estonski_podstawa_polecenie == "usun":
                 pozycja = uslugi_estonski.usun_podstawe(
                     conn,
@@ -12771,7 +12821,7 @@ def _polecenie_ryczalt_pit28(args: argparse.Namespace) -> int:
     try:
         if args.xml:
             zeznanie = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=args.rok, dzis=date.today())
-            print(uslugi_ryczalt.tekst_zeznania_pit28(zeznanie))
+            print(uslugi_ryczalt.tekst_zeznania_pit28(zeznanie, miejsce=str(zeznanie.sciezka)))
             return 0
         wynik = uslugi_ryczalt.pit28_roczny(conn, rok=args.rok)
     except BladProgramuError as blad:
@@ -16034,8 +16084,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przychod_parser.add_argument("--rok", type=int, required=True)
     przychod_parser.add_argument("--miesiac", required=True, metavar="YYYY-MM")
     przychod_parser.add_argument("--data", required=True, metavar="YYYY-MM-DD")
-    przychod_parser.add_argument("--nip", required=True, help="NIP kontrahenta")
-    przychod_parser.add_argument("--nazwa", required=True, help="nazwa kontrahenta")
+    przychod_parser.add_argument("--nip", default="", help="NIP kontrahenta, 10 cyfr z poprawną sumą kontrolną; bez kontrahenta pomiń (np. raport kasy)")
+    przychod_parser.add_argument("--nazwa", default="", help="nazwa kontrahenta (opcjonalna; do KPiR nazwę daje kontrahenci_cache)")
     przychod_parser.add_argument("--opis", required=True)
     przychod_parser.add_argument("--kwota", required=True, help="kwota netto w zł")
     przychod_parser.add_argument("--nr-ksef", default=None)
@@ -17126,6 +17176,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     cit8_strata_usun.add_argument("--rok-powstania", type=int, required=True)
     cit8_strata_usun.add_argument("--rok", type=int, required=True)
+    cit8_strata_usun_strate = cit8_strata_sub.add_parser(
+        "usun", help="usuwa stratę CIT bez odliczeń (zły rok albo kwota); strata z odliczeniami najpierw traci odliczenia"
+    )
+    cit8_strata_usun_strate.add_argument("--rok-powstania", type=int, required=True)
 
     vat_spolki_parser = subparsers.add_parser(
         "vat-spolki",
@@ -17169,6 +17223,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_pojazd.add_argument("--udzial", type=int, choices=[50, 100], required=True, help="procent VAT")
     kv_pojazd.add_argument("--ewidencja-przebiegu", action="store_true")
     kv_pojazd.add_argument("--przewoz-10-osob", action="store_true")
+    kv_pojazd.add_argument(
+        "--konstrukcja-wyklucza-prywatne", action="store_true",
+        help="100 %%: konstrukcja wyklucza użycie prywatne (art. 86a ust. 4 pkt 2 i ust. 9; zaświadczenie z ust. 10)",
+    )
+    kv_pojazd.add_argument(
+        "--odprzedaz-najem-bez-ewidencji", action="store_true",
+        help="100 %%: przeznaczony wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu (art. 86a ust. 5 pkt 1)",
+    )
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
     kv_zmiana = korekty_vat_sub.add_parser(
         "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b)"
@@ -20805,6 +20867,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tytuł składek przy zbiegu z JDG: jdg (składki z działalności) albo wspolnik (składki wspólnika, 05 43 00)",
     )
     wspolnik_okres_parser.add_argument(
+        "--chorobowa", default=None, choices=("tak", "nie"),
+        help="dobrowolna chorobowa wspólnika (art. 11 ust. 2 u.s.u.s.): tak (zgłoszona, 2,45%%) albo nie; bez --od ustawia ją w najnowszym okresie",
+    )
+    wspolnik_okres_parser.add_argument(
         "--do", default=None, metavar="RRRR-MM-DD",
         help="dzień wykreślenia z KRS, włącznie; pusta, gdy spółka istnieje (wykreślenie wpisuje `wspolnik-zamknij`)",
     )
@@ -21308,7 +21374,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kod-zawodu", default="", metavar="KOD", help="6 cyfr, kod wykonywanego zawodu"
     )
     place_osoba_dane.add_argument(
-        "--kod-oddzialu-nfz", default="", metavar="KOD", help="3 cyfry, kod oddziału NFZ"
+        "--kod-oddzialu-nfz", default="", metavar="KOD", help="kod oddziału NFZ: 01R–16R, np. 07R"
     )
     place_osoba_dane.add_argument("--zameldowanie-kod", default="", metavar="TEKST", help="kod pocztowy, 5 cyfr albo 00-001")
     place_osoba_dane.add_argument("--zameldowanie-miejscowosc", default="", metavar="TEKST", help="do 26 znaków")
@@ -22002,6 +22068,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     est_zaplac = est_podstawa_sub.add_parser("zaplac", help="wpłata ryczałtu od pozycji, w pełnych złotych")
     est_zaplac.add_argument("--id", required=True, type=int)
     est_zaplac.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
+    est_cofnij = est_podstawa_sub.add_parser(
+        "cofnij-wplate", help="cofnięcie błędnie wpisanej wpłaty, w pełnych złotych"
+    )
+    est_cofnij.add_argument("--id", required=True, type=int)
+    est_cofnij.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
     est_usun = est_podstawa_sub.add_parser(
         "usun", help="usunięcie błędnie wpisanej pozycji (bez wpłaty i bez dywidendy)"
     )
@@ -23679,6 +23750,8 @@ def _polecenie_spolka_zaliczki_policz(args: argparse.Namespace) -> int:
             f"podstawa narastająco {z.podstawa_narastajaco_zl} zł, "
             f"zaliczka {formatuj_kwote(z.zaliczka)} zł (stawka {z.stawka * 100}%)"
         )
+    if wynik:
+        print(wynik[0].zastrzezenie)
     conn.close()
     return 0
 

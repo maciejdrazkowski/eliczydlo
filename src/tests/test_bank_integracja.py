@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import sqlite3
 
+import pytest
+
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import eksport as bank_eksport
 from eliczydlo.bank import model as bank_model
 from eliczydlo.bank import mt940
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.uslugi import bank as uslugi_bank
 from tests.conftest import REPO_ROOT
@@ -128,5 +131,33 @@ def test_nierozliczone_pozycje_z_warstwy_uslug_nie_mutuje_i_zgadza_sie_z_dopasow
 
         bezposrednio = dop.pozycje_nierozliczone(conn, okres="2026-09")
         assert {w.pozycja_id for w in z_warstwy_uslug} == {w.pozycja_id for w in bezposrednio}
+    finally:
+        conn.close()
+
+
+# Wyciąg w euro na rachunku w kartotece w złotych. Numer `:25:` jak rachunek z `_dodaj_wszystkie_faktury`.
+_WYCIAG_EUR = (
+    ":20:STMT0004\n"
+    ":25:PL61109010140000071219812874\n"
+    ":60F:C260901EUR10000,00\n"
+    ":61:2609020902C1230,00NTRFFV20261//12345\n"
+    ":86:Zaplata FV/2026/1\n"
+    ":62F:C260902EUR11230,00\n"
+    "-\n"
+)
+
+
+def test_wyciag_w_walucie_innej_niz_rachunek_w_kartotece_odmawia(tmp_path):
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    try:
+        _dodaj_wszystkie_faktury(conn)
+        wyciag_eur = mt940.parsuj_wyciagi(_WYCIAG_EUR, "eur.sta")[0]
+        with pytest.raises(NieprawidloweDaneError, match="EUR") as blad:
+            uslugi_bank.sprawdz_walute_wyciagu(conn, wyciag_eur)
+        assert blad.value.kod == "bank.waluta_rachunku"
+        # Wyciąg w tej samej walucie co rachunek (PLN z kartoteki) przechodzi.
+        wyciag_pln = mt940.parsuj_wyciagi(FIXTURE_20.read_bytes(), "wyciag_syntetyczny_20.sta")[0]
+        uslugi_bank.sprawdz_walute_wyciagu(conn, wyciag_pln)
     finally:
         conn.close()

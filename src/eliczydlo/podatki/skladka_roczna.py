@@ -63,8 +63,9 @@ kalkulator ZUS i interpretacja indywidualna to droga do niego.
 ## Czego ten moduł NIE robi
 
 Nie wysyła niczego do ZUS i nie zna stanu konta płatnika. Nie decyduje o
-zwrocie nadpłaty: zwrot nie jest automatyczny, wymaga wniosku RZS-R
-złożonego w terminie (art. 81 ust. 2m–2o), a zaległości składkowe
+zwrocie nadpłaty: zwrot za lata do 2026 wymaga wniosku RZS-R
+złożonego w terminie (art. 81 ust. 2m–2o). Od rozliczenia za 2027 zwrot
+idzie z urzędu (ustawa z 19.11.2026, Dz.U. 2026 poz. 1713), a zaległości składkowe
 pochłaniają go w pierwszej kolejności (ust. 2q).
 """
 
@@ -208,9 +209,13 @@ class RozliczenieRoczneSkladki:
         return przesun_na_dzien_roboczy(date(self.rok_dochodu + 1, 5, 20))
 
     @property
-    def termin_wniosku(self) -> date:
-        """Termin RZS-R o zwrot nadpłaty, gdy rozliczenie wyszło na plus."""
-        return termin_wniosku_o_zwrot_skladki_zdrowotnej(self.rok_dochodu)
+    def termin_wniosku(self) -> date | None:
+        """Termin RZS-R o zwrot nadpłaty, gdy rozliczenie wyszło na plus. `None`, gdy wniosku za ten rok
+        już nie ma: od 17.09.2027 zwrot idzie z urzędu (art. 81 ust. 2m). Brak reguły na ten dzień odmawia (`wartosc`)."""
+        termin = termin_wniosku_o_zwrot_skladki_zdrowotnej(self.rok_dochodu)
+        if rejestr_regul.wartosc(rejestr_regul.ZWROT_NADPLATY_SKLADKI_WNIOSEK_RZS_R, termin) != 1:
+            return None
+        return termin
 
 
 def granice_roku_skladkowego(rok_skladkowy: int) -> tuple[date, date]:
@@ -715,6 +720,29 @@ def formatuj_wydruk(r: RozliczenieRoczneSkladki) -> str:
 
     Program nie wysyła niczego do ZUS, więc to jest artefakt do ręcznego
     użycia, dokładnie jak wydruk miesięczny."""
+    termin_wniosku = r.termin_wniosku
+    if termin_wniosku is not None:
+        akapit_zwrotu = (
+            "Przy nadpłacie: zwrot **nie jest automatyczny**. ZUS wystawia wniosek RZS-R\n"
+            "na eZUS, trzeba go sprawdzić, podać rachunek, podpisać i odesłać do\n"
+            f"**{termin_wniosku.isoformat()}** (miesiąc od upływu terminu złożenia zeznania,\n"
+            "art. 81 ust. 2m–2o). Po terminie wniosek zostaje bez rozpoznania, a nadpłata zostaje na koncie\n"
+            "płatnika. Zaległości składkowe pochłaniają zwrot w pierwszej kolejności\n"
+            "(ust. 2q)."
+        )
+    else:
+        # Od 17.09.2027 zwrot idzie z urzędu (Dz.U. 2026 poz. 1713, art. 11 pkt 2). Próg to dziesięciokrotność
+        # kosztów upomnienia, której program nie zna, więc wydruk jej nie podaje.
+        zeznanie = przesun_na_dzien_roboczy(date(r.rok_dochodu + 1, 4, 30))
+        akapit_zwrotu = (
+            "Przy nadpłacie: zwrot **z urzędu**, bez wniosku. ZUS zwraca kwotę nadpłaty tylko wtedy, gdy\n"
+            "przekracza dziesięciokrotność kosztów upomnienia w postępowaniu egzekucyjnym w administracji, pod\n"
+            "warunkiem złożenia rozliczenia rocznego w terminie i braku zaległości (art. 81 ust. 2m i 2q).\n"
+            f"Zwrot następuje najpóźniej w terminie 3 miesięcy od upływu terminu złożenia zeznania za {r.rok_dochodu} r.\n"
+            f"(art. 81 ust. 2s); zeznanie za {r.rok_dochodu} r. wypada {zeznanie.isoformat()}.\n"
+            "Kwota nieprzekraczająca progu nie jest zwracana z urzędu. Zaległości składkowe pochłaniają zwrot\n"
+            "w pierwszej kolejności (ust. 2q)."
+        )
     wiersze_miesiecy = "\n".join(
         f"| {m.miesiac} | {m.miesiac_podstawy} | {m.dochod_podstawy} zł | {m.skladka} zł |"
         for m in r.miesiace
@@ -826,12 +854,7 @@ w związku z art. 47 ust. 1 pkt 4 u.s.u.s.) — nie w dokumencie za grudzień.
 
 Przy dopłacie: wpłacić razem ze składką za kwiecień, w tym samym terminie.
 
-Przy nadpłacie: zwrot **nie jest automatyczny**. ZUS wystawia wniosek RZS-R
-na eZUS, trzeba go sprawdzić, podać rachunek, podpisać i odesłać do
-**{r.termin_wniosku.isoformat()}** (miesiąc od upływu terminu złożenia zeznania,
-art. 81 ust. 2m–2o). Po terminie wniosek zostaje bez rozpoznania, a nadpłata zostaje na koncie
-płatnika. Zaległości składkowe pochłaniają zwrot w pierwszej kolejności
-(ust. 2q).
+{akapit_zwrotu}
 {sekcja_sporu}
 ## Zastrzeżenie
 

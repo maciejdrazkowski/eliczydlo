@@ -6,13 +6,6 @@
 {% block tresc %}
 <section id="pit36-wynik" aria-labelledby="naglowek-pit36-wynik">
   <div class="karta-naglowek"><h2 id="naglowek-pit36-wynik">PIT-36 za {{ rok }} (skala podatkowa)</h2></div>
-  {% if xml %}
-    {% if xml.blad %}
-      {{ komunikat("blad", xml.tekst) }}
-    {% else %}
-      <pre id="zeznanie-pit36-xml">{{ xml.tekst }}</pre>
-    {% endif %}
-  {% endif %}
   {% if dane %}
     {% if dane.blad %}
       {{ komunikat("blad", dane.tekst) }}
