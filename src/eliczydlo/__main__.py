@@ -1442,9 +1442,9 @@ def _polecenie_ksiegi_dekret_uzupelnij_dowod(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
     try:
-        data_dowodu = _data_z_argumentu("--data-dowodu", args.data_dowodu)
-    except ValueError as e:
-        print(f"BŁĄD: {e}")
+        data_dowodu = date.fromisoformat(args.data_dowodu)
+    except ValueError:
+        print(f"BŁĄD: --data-dowodu {args.data_dowodu!r} nie jest datą w zapisie RRRR-MM-DD.")
         return 1
     cfg, conn = _otworz_baze(args)
     eksport = uslugi_ksiegi.uzupelnij_dowod_dekretu_i_eksportuj(
