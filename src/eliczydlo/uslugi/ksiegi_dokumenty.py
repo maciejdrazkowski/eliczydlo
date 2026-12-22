@@ -2642,13 +2642,20 @@ def domknij_rozrachunki_z_wyciagu(
                         faktura_id=faktura_id,
                         pomin_zapis_id=int(powiazana["zapis_rozrachunkowy_id"]),
                     )
-                if przydzial is not None and przydzial - uznane_inne != int(powiazana["kwota_grosze"]):
+                # Porównujemy z kwotą ZAPISU wpłaty, a nie z rozliczoną: rozliczona bywa mniejsza, gdy rozrachunek był już
+                # częściowo zdjęty spoza tej pozycji, a to nie zmienia przydziału.
+                zapis_g = int(
+                    conn.execute(
+                        "SELECT kwota_grosze FROM zapis WHERE id = ?", (powiazana["zapis_rozrachunkowy_id"],)
+                    ).fetchone()[0]
+                )
+                if przydzial is not None and przydzial - uznane_inne != zapis_g:
                     pominiete.append(
                         PominietaPozycja(
                             pozycja_id=pozycja.pozycja_id,
                             powod=(
                                 f"Przydział tej pozycji dla faktury {encja_typ} #{faktura_id} ma {Decimal(przydzial) / 100} zł, "
-                                f"a wpłata zaksięgowana dekretem {int(powiazana['dekret_id'])} zdjęła {kwota_powiazana} zł. "
+                                f"a wpłata zaksięgowana dekretem {int(powiazana['dekret_id'])} ma {Decimal(zapis_g) / 100} zł. "
                                 f"Najpierw storno dekretu {int(powiazana['dekret_id'])}, potem domknięcie."
                             ),
                         )
