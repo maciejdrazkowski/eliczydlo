@@ -985,7 +985,8 @@ def _zakupy_prognozy(
     Korekta bez własnej płatności wchodzi w należność faktury, którą koryguje, tak jak w sprzedaży
     (`bank.rozrachunki`): jedna pozycja z kwotą obu dokumentów (po zapłatach pierwotnej) i terminem pierwotnej.
     Korekta zerująca należność niezapłaconej faktury znika z prognozy; korekta większa od faktury zostaje osobno,
-    jak nadpłata."""
+    jak nadpłata. Zapłata równa należności po korekcie znika z prognozy, a zapłata większa daje jedną pozycję z
+    ujemną różnicą."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
@@ -1011,13 +1012,21 @@ def _zakupy_prognozy(
         if not korekty:
             continue
         naleznosc = brutto_po_id[pierwotna_id] + sum((brutto_po_id[k] for k in korekty), Decimal("0"))
-        reszta = bank_rozrachunki.reszta_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
-        # `reszta` bez zapłat pierwotnej to sama należność. Gdy po zapłatach nie zostaje nic dodatniego, korekta
-        # zostaje osobną pozycją, żeby zwrot od sprzedawcy nie zniknął razem z zapłaconą fakturą.
-        if reszta == 0:
+        # Saldo liczy się z należności po korekcie, więc zapłata równa należności zeruje całą grupę. Bez zapłat
+        # saldo to sama należność, także ujemna, gdy korekta jest większa od faktury.
+        saldo, _uwaga = bank_rozrachunki.saldo_zakupu_do_zaplaty(conn, pierwotna_id, naleznosc, waluty[pierwotna_id])
+        if saldo is None:
+            # Zapłaty w walucie obcej nie odejmują się w prognozie: faktura i korekty zostają osobno.
+            continue
+        if saldo == 0:
             pominiete.update({pierwotna_id, *korekty})
-        elif reszta is not None and (reszta > 0) == (brutto_po_id[pierwotna_id] > 0):
-            wlaczone[pierwotna_id] = reszta
+        elif saldo > 0 and brutto_po_id[pierwotna_id] > 0:
+            wlaczone[pierwotna_id] = saldo
+            pominiete.update(korekty)
+        elif saldo < 0 and bank_rozrachunki.ma_zaplate_zakupu(conn, pierwotna_id):
+            # Nadpłata: zapłaty przekraczają należność po korekcie. Jedna pozycja z ujemną różnicą; sama faktura
+            # bez odjęcia zapłat pokazałaby kwotę do zapłaty, której nie ma.
+            wlaczone[pierwotna_id] = saldo
             pominiete.update(korekty)
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:

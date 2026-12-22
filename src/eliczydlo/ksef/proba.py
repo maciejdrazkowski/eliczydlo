@@ -249,7 +249,7 @@ def otworz_probe(
     return wymagany_lastrowid(kursor)
 
 
-def _ma_probe(conn: sqlite3.Connection, faktura_id: int) -> bool:
+def ma_probe(conn: sqlite3.Connection, faktura_id: int) -> bool:
     """Czy faktura kiedykolwiek wyszła do KSeF (otwarta albo zamknięta próba)."""
     return (
         conn.execute(
@@ -346,10 +346,10 @@ def data_wytworzenia_z_proby(conn: sqlite3.Connection, faktura_id: int) -> datet
 
     Bez tego pola ta sama treść zbudowana ponownie ma inny skrót (nagłówek bierze czas z zegara), więc
     wznowienie buduje XML z czasem z zapisanego dokumentu i porównanie skrótu zostaje dokładne."""
-    if not _ma_probe(conn, faktura_id):
+    if not ma_probe(conn, faktura_id):
         return None
     tekst = etree.fromstring(zapisany_xml(conn, faktura_id)).xpath(
-        "/*/*[local-name()='DataWytworzeniaFa']/text()"
+        "/*/*[local-name()='Naglowek']/*[local-name()='DataWytworzeniaFa']/text()"
     )
     if not tekst:
         raise KsefError(
@@ -384,7 +384,7 @@ def odmow_gdy_inna_tresc(
 
     Wołać PRZED zapisem dokumentu i pliku nowej treści, bo wtedy wpis dziennika wciąż opisuje treść wysłaną.
     Szkic bez żadnej próby nie ma tu nic do pilnowania i przyjmuje każdą zmianę, jak dotąd."""
-    if not _ma_probe(conn, faktura_id):
+    if not ma_probe(conn, faktura_id):
         return
     sha_wyslany, _ = _zapisana_tresc(conn, faktura_id)
     if hashlib.sha256(xml_bytes).hexdigest() != sha_wyslany:

@@ -401,6 +401,22 @@ def test_raport_pull_pokazuje_skrot_niezgodny_osobno_od_xsd(qtbot):
     assert any(p.startswith("SKRÓT") and "1111111111-A1" in p for p in pozycje)
 
 
+def test_raport_pull_pokazuje_bledy_naprawy_jak_cli(qtbot):
+    """Nieudana naprawa wiersza (np. KSeF odpowiedział 500) ma na raporcie etykietę z liczbą i pozycję na liście,
+    tak jak w CLI (`naprawa skrótu nieudana`) i na stronie. Wiersz zostaje bez zmian, więc nie wpada do skrótu
+    niezgodnego ani do kwarantanny. Ręcznie: jeden błąd naprawy, zero skrótów niezgodnych."""
+    wynik = _wynik_pull_stub()
+    wynik.naprawa_bledy = ["1111111111-B2: KSeF odpowiedział HTTP 500; wiersz bez zmian"]
+    dialog = dialogi_ksef_modul.RaportPullDialog(wynik)
+    qtbot.addWidget(dialog)
+
+    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel)]
+    assert "Naprawa skrótu nieudana (wiersz bez zmian, pobranie nie przerwane): 1" in etykiety
+    lista = dialog.findChild(QListWidget, "pull_raport_lista")
+    pozycje = [lista.item(i).text() for i in range(lista.count())]
+    assert "NAPRAWA BŁĄD 1111111111-B2: KSeF odpowiedział HTTP 500; wiersz bez zmian" in pozycje
+
+
 def test_pobierz_z_ksef_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Połowa druga: DOWÓD ODŚWIEŻENIA.
 

@@ -14,11 +14,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from cryptography.hazmat.primitives.asymmetric import ec
 
 from eliczydlo.bledy import FakturyError, KsiegiError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.sekrety import CertyfikatOffline
+from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
@@ -558,3 +561,52 @@ def test_zastepcza_zal_po_stornie_dosylki_nie_odmawia(spolka, monkeypatch):
     assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", odrzucona_id) == 0
     assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", zastepcza_id) == 1
     assert _salda_syntetyczne(conn) == {"130": 123000, "201": -100000, "221": -23000}
+
+
+def _spy_generuj_pdf(monkeypatch) -> list[dict]:
+    """Zapisuje argumenty każdego `generuj_pdf` i puszcza prawdziwą funkcję, więc PDF na dysku powstaje naprawdę."""
+    wywolania: list[dict] = []
+    oryginal = wizualizacja.generuj_pdf
+
+    def _spy(dane, xml_bytes, **kwargs):
+        wywolania.append(kwargs)
+        return oryginal(dane, xml_bytes, **kwargs)
+
+    monkeypatch.setattr(wizualizacja, "generuj_pdf", _spy)
+    return wywolania
+
+
+def test_pdf_offline_spolki_bez_certyfikatu_nie_powstaje_jak_w_jdg(spolka, monkeypatch):
+    """Faktura FV offline spółki bez numeru KSeF i bez certyfikatu KOD II: PDF nie powstaje z powodem `pdf_bez_kodu_ii`,
+    tak jak w torze JDG. Ręcznie: FV 1230,00 zł brutto (netto 1000,00, VAT 230,00). Przed poprawką `generuj_pdf`
+    nie dostawał `offline` ani `kod_ii`, więc powstawał plik bez KOD II i ten test jest czerwony."""
+    cfg, conn = spolka
+    monkeypatch.setattr(uslugi_faktury, "wczytaj_certyfikat_offline_ksef", lambda cfg, srodowisko: None)
+    wywolania = _spy_generuj_pdf(monkeypatch)
+
+    wynik = _wystaw_fv(cfg, conn)
+
+    assert wynik.wystawienie.nr_ksef is None
+    assert wywolania == []
+    assert wynik.sciezka_pdf is None
+    assert wynik.nie_dokonczono is None
+    assert conn.execute(
+        "SELECT sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (wynik.wystawienie.faktura_id,)
+    ).fetchone()[0] is None
+    assert list(cfg.katalog_glowny.rglob("*.pdf")) == []
+
+
+def test_pdf_offline_spolki_z_certyfikatem_idzie_z_kod_ii(spolka, monkeypatch):
+    """Ta sama FV offline 1230,00 zł brutto, ale z certyfikatem KOD II: PDF powstaje z `offline=True` i tym
+    certyfikatem, czyli z drugim kodem na dokumencie."""
+    cfg, conn = spolka
+    certyfikat = CertyfikatOffline(klucz=ec.generate_private_key(ec.SECP256R1()), numer_seryjny="5EF1A2B3")
+    monkeypatch.setattr(uslugi_faktury, "wczytaj_certyfikat_offline_ksef", lambda cfg, srodowisko: certyfikat)
+    wywolania = _spy_generuj_pdf(monkeypatch)
+
+    wynik = _wystaw_fv(cfg, conn)
+
+    assert len(wywolania) == 1
+    assert wywolania[0]["offline"] is True
+    assert wywolania[0]["kod_ii"] is certyfikat
+    assert wynik.sciezka_pdf is not None and wynik.sciezka_pdf.is_file()

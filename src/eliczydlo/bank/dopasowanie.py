@@ -1240,9 +1240,9 @@ def _przelew_mpp_rozdzialu(
 
 
 def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int) -> bool:
-    """Czy automat nie wie, czy zapłata poszła w MPP. Opis z /VAT/ to odpowiedź. Bez niej P_18A = 1
-    albo P_18A nieodczytany (`obowiazek_mpp` = None, brak XML) to brak odpowiedzi: program nie zgaduje,
-    więc para idzie do przejrzenia. Tylko P_18A = 0 albo brak obowiązku pozwala zapisać 'pewne'."""
+    """Czy automat nie wie, czy zapłata poszła w MPP. Opis z /VAT/ to odpowiedź. Bez niej P_18A = 1 albo P_18A
+    nieodczytany (`obowiazek_mpp` = None, brak XML) przy brutto powyżej progu to brak odpowiedzi: program nie zgaduje,
+    więc para idzie do przejrzenia. Tylko P_18A = 0, brak obowiązku albo brutto do progu pozwala zapisać 'pewne'."""
     try:
         znacznik = _ustal_zaplate_mpp(conn, pozycja, faktura_id, None)
     except BankError as blad:
@@ -1251,8 +1251,21 @@ def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura
         return True
     if znacznik is not None:
         return False
-    # Brak kursu przy P_18A = 1 kończy się wyżej odmową `bank.mpp_brak_odpowiedzi`, więc tu kwota w złotych jest.
-    return obowiazek_mpp(conn, faktura_id, date.fromisoformat(pozycja["data_waluty"])) is not False
+    data_platnosci = date.fromisoformat(pozycja["data_waluty"])
+    podlega = obowiazek_mpp(conn, faktura_id, data_platnosci)
+    if podlega is not None:
+        # Brak kursu przy P_18A = 1 kończy się wyżej odmową `bank.mpp_brak_odpowiedzi`, więc tu kwota w złotych jest.
+        return podlega is not False
+    # P_18A nieznane: obowiązek MPP może istnieć tylko przy kwocie ponad próg (art. 108a ust. 1a ustawy o VAT), więc
+    # najpierw sprawdzamy brutto w złotych. Brutto do progu znaczy brak obowiązku bez pytania. Bez kursu nie wiadomo,
+    # czy próg przekroczono, więc pytamy dalej.
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_id)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        return True
+    return brutto_pln > rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, data_platnosci)
 
 
 def _odpowiedz_mpp_dla_przydzialu(
@@ -2391,7 +2404,9 @@ def rozdziel_zaplate_zakupu(
 
 def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
     """Cofa rozdział zapłaty zakupu (`rozdziel_zaplate_zakupu`): kasuje przydziały i oddaje pozycję do przejrzenia.
-    Odmawia, gdy pozycja nie jest rozdzielona albo rozdział wszedł już do rozliczeń rozrachunków."""
+    Odmawia, gdy pozycja nie jest rozdzielona, gdy rozdział wszedł już do rozliczeń rozrachunków albo gdy pozycja ma
+    czynny dekret wpłaty (`bank.cofniecie_dekret_czynny`). Dekret czynny znaczy, że księgi już zdjęły dług tą wpłatą;
+    przydziały zdjęte teraz i ponowne domknięcie pod inną fakturą zaksięgowałyby ją drugi raz."""
     with transakcja(conn):
         przydzialy = conn.execute(
             "SELECT faktura_zakupu_id, kwota_grosze, zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup "
@@ -2411,6 +2426,20 @@ def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
                 f"Zapłata id={pozycja_id} jest już rozliczona w księgach (rozrachunek). Cofnięcie rozdziału nie "
                 "zdejmuje tego rozliczenia, więc nie zostało wykonane.",
                 kod="bank.cofniecie_rozliczone",
+            )
+        dekret = conn.execute(
+            "SELECT d.id FROM wyciag_pozycja_dekret_wplaty AS l "
+            "JOIN dekret AS d ON d.id IN (l.dekret_id, l.dekret_roznicy_id) "
+            "WHERE l.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL "
+            "ORDER BY d.id LIMIT 1",
+            (pozycja_id,),
+        ).fetchone()
+        if dekret is not None:
+            raise BankError(
+                f"Zapłata id={pozycja_id} ma czynny dekret wpłaty {dekret[0]}, więc księgi już zdjęły dług tą wpłatą "
+                "i rozdziału nie cofa się. Najpierw storno dekretu "
+                f"{dekret[0]} (`ksiegi dekret storno --dekret {dekret[0]} --data-ksiegowania RRRR-MM-DD`), potem cofnij rozdział.",
+                kod="bank.cofniecie_dekret_czynny",
             )
         conn.execute("DELETE FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,))
         dziennik.zapisz(
