@@ -636,25 +636,41 @@ class _ZnacznikDialog(QDialog):
 
 
 class _ZfssDialog(QDialog):
-    """ZFŚS na wniosek pracodawcy poniżej progu 50 etatów (art. 3 ust. 1 ustawy o ZFŚS)."""
+    """ZFŚS na wniosek pracodawcy poniżej progu 50 etatów (art. 3 ust. 1 ustawy o ZFŚS). Wybór „tak” albo „nie”
+    musi być jawny: włączenie i wyłączenie funduszu to decyzja pracodawcy, a odznaczone pole nie jest decyzją."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Fundusz socjalny na wniosek")
-        self._wlaczony = QCheckBox("Fundusz na wniosek pracodawcy (poniżej 50 etatów)")
+        self._wybor = _combo(
+            (
+                ("tak", "tak — fundusz na wniosek włączony"),
+                ("nie", "nie — fundusz na wniosek wyłączony"),
+            )
+        )
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        przyciski.accepted.connect(self.accept)
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
         przyciski.rejected.connect(self.reject)
 
-        uklad = QVBoxLayout(self)
-        uklad.addWidget(self._wlaczony)
-        uklad.addWidget(przyciski)
+        uklad = QFormLayout(self)
+        uklad.addRow("Fundusz na wniosek pracodawcy (poniżej 50 etatów):", self._wybor)
+        uklad.addRow(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if _wybrane(self._wybor) is None:
+            QMessageBox.warning(
+                self,
+                "Brak wyboru",
+                "Wybierz „tak” albo „nie”. Program nie zgaduje, czy fundusz na wniosek ma być włączony.",
+            )
+            return
+        self.accept()
 
     def dane(self) -> dict[str, object]:
-        return {"wlaczony": self._wlaczony.isChecked()}
+        return {"wlaczony": _wybrane(self._wybor) == "tak"}
 
 
 class _OkresDialog(QDialog):

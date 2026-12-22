@@ -1307,7 +1307,7 @@ def test_zfss_na_wniosek_z_okna_zapisuje_fundusz(qtbot, watek_z_umowa, monkeypat
     _czekaj_na_odczyt(qtbot, ekran)
 
     def wypelnij_i_zatwierdz(self):
-        self._wlaczony.setChecked(True)
+        self._wybor.setCurrentIndex(self._wybor.findData("tak"))
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(modul_ekranu._ZfssDialog, "exec", wypelnij_i_zatwierdz)
@@ -1322,6 +1322,32 @@ def test_zfss_na_wniosek_z_okna_zapisuje_fundusz(qtbot, watek_z_umowa, monkeypat
 
     qtbot.waitUntil(lambda: fundusz() == [(1,)], timeout=5000)
     assert _wpisy_dziennika(sciezka_bazy, "zfss_dobrowolny_ustawiony") == 1
+
+
+def test_zfss_bez_wyboru_nie_zamyka_okna(qtbot, monkeypatch):
+    """OK bez wyboru „tak” albo „nie” nie przechodzi dalej: okno ostrzega, a dialog zostaje otwarty. Program nie
+    zgaduje stanu funduszu z pustego pola."""
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a))
+    zaakceptowano: list[bool] = []
+    dialog = modul_ekranu._ZfssDialog()
+    qtbot.addWidget(dialog)
+    monkeypatch.setattr(dialog, "accept", lambda: zaakceptowano.append(True))
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert len(ostrzezenia) == 1
+    assert zaakceptowano == []
+
+
+def test_zfss_wybor_nie_daje_wylaczenie_jawnie(qtbot):
+    """Wybór „nie” idzie do usługi jako `wlaczony=False`, a „tak” jako True: dane dialogu zgadzają się z wyborem."""
+    dialog = modul_ekranu._ZfssDialog()
+    qtbot.addWidget(dialog)
+    dialog._wybor.setCurrentIndex(dialog._wybor.findData("nie"))
+    assert dialog.dane() == {"wlaczony": False}
+    dialog._wybor.setCurrentIndex(dialog._wybor.findData("tak"))
+    assert dialog.dane() == {"wlaczony": True}
 
 
 def test_zamknij_i_usun_znacznik_z_okna(qtbot, watek_z_umowa, monkeypatch):
