@@ -16,7 +16,8 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog, QDialogButtonBox
+from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QScrollArea
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -161,6 +162,27 @@ def test_dekret_z_wieloma_pozycjami_miesci_przyciski_w_oknie_600_px(qtbot):
     assert przyciski is not None
     assert dialog.height() <= 600
     assert przyciski.geometry().bottom() < dialog.height()
+
+
+def test_dekret_otwiera_sie_z_naglowkiem_i_pierwszymi_pozycjami_bez_resize(qtbot):
+    """„Nowy dekret” ma otworzyć się z widocznym obszarem przewijania, w którym mieszczą się pierwsze
+    pole nagłówka i dwie pierwsze pozycje. Bez własnego rozmiaru w konstruktorze przewijanie z polityką
+    `Ignored` dostaje wysokość 0 i cały formularz zwija się do przycisków. Test sam nie zmienia rozmiaru."""
+    dialog = FormularzDekretu("Nowy dekret", ekran_modul._POLA_DEKRET, z_opisem_pozycji=True)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    przewijanie = dialog.findChild(QScrollArea)
+    assert przewijanie is not None
+    obszar = przewijanie.viewport()
+    pierwsze_pole = dialog._widzety[ekran_modul._POLA_DEKRET[0].klucz]
+    for widzet in (pierwsze_pole, dialog._pozycje[0], dialog._pozycje[1]):
+        gora = widzet.mapTo(obszar, QPoint(0, 0)).y()
+        dol = widzet.mapTo(obszar, QPoint(0, widzet.height())).y()
+        assert gora >= 0 and dol <= obszar.height(), (
+            f"{type(widzet).__name__} poza widocznym obszarem: góra {gora}, dół {dol}, "
+            f"obszar {obszar.height()} px"
+        )
 
 
 # --- ekran: zapisy przez WatekBazy ---

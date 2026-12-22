@@ -140,6 +140,9 @@ class FormularzDekretu(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
+        # Przewijanie z polityką `Ignored` w pionie nie daje oknu żadnej wysokości z układu,
+        # więc bez własnego rozmiaru dekret otwierałby się zwinięty, bez nagłówka i pozycji.
+        self.resize(760, 640)
         self._naglowek = naglowek
         self._z_opisem = z_opisem_pozycji
         self._widzety: dict[str, QWidget] = {}
