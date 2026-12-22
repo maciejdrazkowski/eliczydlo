@@ -275,7 +275,8 @@ class PlanyFakturDialog(QDialog):
         plan = self._zaznaczony_plan()
         if plan is not None:
             self._pole_data_sprzedazy.setText(str(plan.pola["data_sprzedazy"]))
-        self._odswiez_przyciski()
+        # Zajętość okna (trwa zlecenie) nie zależy od zaznaczenia: bez niej wznowienie innego planu odblokowałoby się w trakcie wysyłki.
+        self._odswiez_przyciski(self._zajety)
 
     def _odswiez_przyciski(self, zajety: bool = False) -> None:
         """Przyciski zależą od stanu planu: wystawić i odrzucić można plan czekający,

@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Plany faktur: w trakcie wysyłki planu zmiana zaznaczenia na inny plan nie odblokowuje przycisków, więc wznowienie drugiego planu nie startuje przed końcem wysyłki.
 - Plany faktur: po wystawieniu z planu okno pokazuje ostrzeżenie o niezapisanym pliku UPO, tak jak kreator i CLI.
 - Kreator faktury: przy usłudze rozliczanej w okresach okno i strona odmawiają przed wysyłką, dopóki nie wpisano daty sprzedaży, tak jak CLI. Dzisiejsza data nie wchodzi już za właściciela. Na stronie pusta data sprzedaży to data wystawienia dla zwykłej faktury.
 - Kreator faktury: gdy KPiR odmówił wpisu po wysyłce do KSeF, a okno zdalne straciło odpowiedź, sprawdzenie stanu polecenia mówi, że faktury nie ma w KPiR, a nie pokazuje zwykłego sukcesu.

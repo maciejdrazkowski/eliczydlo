@@ -562,3 +562,16 @@ def test_niezapisany_plik_upo_po_wystawieniu_z_planu_jest_ostrzezeniem(dialog, m
     dialog._pokaz_wynik_wystawienia(wynik)
 
     assert ostrzezenia == ["Zapis pliku UPO nie powiodl sie: brak miejsca na dysku."]
+
+
+def test_zmiana_zaznaczenia_w_trakcie_wysylki_nie_odblokowuje_wznowienia(dialog):
+    """Wysyłka planu A trwa, a zaznaczenie przechodzi na plan B w stanie `wystawiana`: wznowienie B zostaje
+    zablokowane do końca wysyłki, bo zajętość okna trzyma się w `self._zajety`, a nie w domyślnym argumencie."""
+    dialog._zaznaczony_plan = lambda: _plan(status="wystawiana")
+    dialog._ustaw_zajety(True, "Wystawianie faktury z planu nr 1…")
+    assert not dialog._przycisk_wznow.isEnabled()
+
+    dialog._selekcja_zmieniona()
+
+    assert not dialog._przycisk_wznow.isEnabled()
+    assert not dialog._przycisk_podglad.isEnabled()
