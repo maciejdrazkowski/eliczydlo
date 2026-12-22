@@ -68,6 +68,8 @@ def _faktura(podpowiedz: str | None) -> WierszRR:
         tytul_przelewu_podpowiedz=podpowiedz,
         rodzaj="faktura",
         numer_korygowanej=None,
+        do_rozliczenia=False,
+        data_przeplywu=None,
     )
 
 
