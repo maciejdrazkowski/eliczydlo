@@ -386,21 +386,21 @@ def test_baner_pokazuje_status_czynny_gdy_skonfigurowany(qtbot, tmp_path):
     watek = WatekBazy(cfg, sciezka_bazy)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
+    try:
+        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        ekran = EkranVatJpk(cfg, watek, stan)
+        qtbot.addWidget(ekran)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
-    ekran = EkranVatJpk(cfg, watek, stan)
-    qtbot.addWidget(ekran)
-
-    qtbot.waitUntil(
-        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
-        timeout=5000,
-    )
-    tekst = ekran._etykieta_status_vat.text()
-    assert "NIE jest zarejestrowana" not in tekst
-    assert "czynny podatnik VAT" in tekst
-
-    watek.zatrzymaj()
-    watek.wait()
+        qtbot.waitUntil(
+            lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+            timeout=5000,
+        )
+        tekst = ekran._etykieta_status_vat.text()
+        assert "NIE jest zarejestrowana" not in tekst
+        assert "czynny podatnik VAT" in tekst
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
@@ -434,23 +434,23 @@ def test_baner_czyta_profil_gdy_istnieje_mimo_innej_wartosci_w_config_toml(
     watek = WatekBazy(cfg, sciezka_bazy)
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
+    try:
+        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        ekran = EkranVatJpk(cfg, watek, stan)
+        qtbot.addWidget(ekran)
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
-    ekran = EkranVatJpk(cfg, watek, stan)
-    qtbot.addWidget(ekran)
-
-    qtbot.waitUntil(
-        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
-        timeout=5000,
-    )
-    tekst = ekran._etykieta_status_vat.text()
-    # Profil ("zwolniony"), NIE config.toml ("niezarejestrowany"):
-    assert "zwolnienia podmiotowego" in tekst
-    assert "NIE jest zarejestrowana" not in tekst
-    assert "czynny podatnik VAT" not in tekst
-
-    watek.zatrzymaj()
-    watek.wait()
+        qtbot.waitUntil(
+            lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+            timeout=5000,
+        )
+        tekst = ekran._etykieta_status_vat.text()
+        # Profil ("zwolniony"), NIE config.toml ("niezarejestrowany"):
+        assert "zwolnienia podmiotowego" in tekst
+        assert "NIE jest zarejestrowana" not in tekst
+        assert "czynny podatnik VAT" not in tekst
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
@@ -769,31 +769,32 @@ srodowisko_domyslne = "test"
     with qtbot.waitSignal(watek.gotowy, timeout=5000):
         watek.start()
 
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
-    ekran = EkranVatJpk(cfg, watek, stan)
-    qtbot.addWidget(ekran)
-    qtbot.waitUntil(
-        lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
-        timeout=5000,
-    )
+    try:
+        stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+        ekran = EkranVatJpk(cfg, watek, stan)
+        qtbot.addWidget(ekran)
+        qtbot.waitUntil(
+            lambda: "Sprawdzanie statusu VAT" not in ekran._etykieta_status_vat.text(),
+            timeout=5000,
+        )
 
-    wywolania = []
-    monkeypatch.setattr(
-        QMessageBox, "exec", lambda self: wywolania.append(self.text()) or QMessageBox.StandardButton.Ok
-    )
+        wywolania = []
+        monkeypatch.setattr(
+            QMessageBox, "exec", lambda self: wywolania.append(self.text()) or QMessageBox.StandardButton.Ok
+        )
 
-    _nadwyzka_zero(watek, cfg, "2026-10")
-    _pokaz_okres(qtbot, ekran, "2026-10")
-    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
-        ekran._przycisk_generuj_v7m.click()
+        _nadwyzka_zero(watek, cfg, "2026-10")
+        _pokaz_okres(qtbot, ekran, "2026-10")
+        with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+            ekran._przycisk_generuj_v7m.click()
 
-    qtbot.wait(50)
-    assert len(wywolania) == 1
-    assert "data_urodzenia" in wywolania[0]
-    assert ekran._przycisk_generuj_v7m.isEnabled()
-
-    watek.zatrzymaj()
-    watek.wait()
+        qtbot.wait(50)
+        assert len(wywolania) == 1
+        assert "data_urodzenia" in wywolania[0]
+        assert ekran._przycisk_generuj_v7m.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 def test_uzgodnienie_pokazuje_raport_pozycja_po_pozycji(
