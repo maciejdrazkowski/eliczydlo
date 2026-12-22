@@ -1524,6 +1524,7 @@ class OdliczenieImportuDialog(QDialog):
     def vat_zaksiegowany(self) -> str | None:
         return self._vat_zaksiegowany.text().strip() or None
 
+
 class AdresDostawcyDialog(QDialog):
     """Adres dostawcy (K_5B w JPK_PKPiR) faktury spoza KSeF, która go nie ma. Zapis robi ekran wywołaniem
     `polecenia.uzupelnij_adres_dostawcy_zakupu` (ta sama usługa co `kpir zaksieguj adres-dostawcy` i strona).
