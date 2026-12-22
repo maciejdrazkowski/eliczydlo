@@ -3730,8 +3730,13 @@ def _zobowiazania_platnika(
     bez_rodzaju = place_lista.okresy_bez_rodzaju(conn).get(okres)
     if bez_rodzaju is not None:
         # Pozycja bez rodzaju: PIT-4 i PIT-8AR tego miesiąca bez kwoty. Zero albo częściowa suma byłaby zaniżeniem.
-        zaplacono = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT4, rok=int(okres[:4])).get(
-            okres, Decimal("0")
+        # Wspólny wiersz PIT-4 i PIT-8AR sumuje wpłaty obu rodzajów za miesiąc: bez tego wpłata PIT-8AR znika z zapłaconych.
+        zaplacono = sum(
+            (
+                wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=int(okres[:4])).get(okres, Decimal("0"))
+                for rodzaj in (wplaty.RODZAJ_ZALICZKA_PIT4, wplaty.RODZAJ_ZALICZKA_PIT8AR)
+            ),
+            Decimal("0"),
         )
         pozycje.append(
             _zobowiazanie_bez_kwoty(

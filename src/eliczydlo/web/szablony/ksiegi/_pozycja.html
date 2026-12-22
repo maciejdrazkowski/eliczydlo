@@ -1,0 +1,10 @@
+{#- Jedna pozycja dekretu albo bilansu otwarcia, dokładana przyciskiem „Dodaj pozycję”.
+    Numer jest w ukrytym polu, żeby kolejny przycisk liczył następny numer z formularza. -#}
+<fieldset class="pole">
+  <legend>Pozycja {{ numer }}</legend>
+  <input type="hidden" name="numer_pozycji" value="{{ numer }}">
+  <label>Konto <input type="text" name="konto" autocomplete="off"></label>
+  <label>Strona <select name="strona"><option value="">— wybierz —</option><option value="Wn">Wn</option><option value="Ma">Ma</option></select></label>
+  <label>Kwota <input type="text" name="kwota" inputmode="decimal" autocomplete="off"></label>
+  {% if z_opisem %}<label>Opis <input type="text" name="opis" autocomplete="off"></label>{% endif %}
+</fieldset>

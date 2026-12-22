@@ -85,6 +85,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "rozliczenia_rozrachunku",
         "wiekowanie_rozrachunkow",
         "dzien_dokumentacji_polityki",
+        # Okno „Rozrachunki…” czyta obie listy jednym odczytem: zdalnie wołany jest adapter, nie funkcja ekranu.
+        "rozrachunki_i_zapisy",
         "wyceny_zobowiazan",
         "dzien_obowiazku_importu",
         # Skrzynka bez połączenia z serwerem: te same pozycje z kopii, bez certyfikatu KSeF (leży na serwerze).
@@ -334,6 +336,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "stornuj_dekret",
     "uzupelnij_dowod_dekretu",
     "wprowadz_bilans_otwarcia",
+    "otworz_rozrachunek",
     "ustal_stawke_amortyzacji_bilansowej",
     "zasiej_plan_kont",
     "potwierdz_zerowa_sprzedaz_vat",
@@ -516,6 +519,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_nieobecnosc_listy_plac",
     "usun_pozycje_listy_plac",
     "ustaw_rodzaj_pozycji_listy_plac",
+    "ustaw_autorskie_pozycji_listy_plac",
     "usun_liste_plac",
     "usun_nieobecnosc_zus_rsa",
     "usun_regule_zakupu",
@@ -630,6 +634,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustal_osobe_odpowiedzialna",
     "ustal_polityke_rachunkowosci",
     "otworz_okres_obrotowy",
+    "popraw_okres_obrotowy",
+    "usun_okres_obrotowy",
     "rozlicz_wynik_finansowy",
     "zamknij_okres",
     "wycen_zobowiazania_walutowe",
@@ -836,7 +842,7 @@ ZAPISY: Mapping[str, OpisZapisu] = MappingProxyType(
 #: Zapisy o skutku nieodwracalnym albo wychodzącym poza księgę: wysyłka
 #: dokumentu do KSeF (wystawienie z wysyłką, dosyłka, korekta), wznowienie planu
 #: (księgi dokanczane po wysyłce), wysyłka JPK do
-#: bramki, zamknięcie miesiąca, roku i okresu obrotowego spółki, ręczne rozstrzygnięcie próby KSeF,
+#: bramki, zamknięcie miesiąca, roku i okresu obrotowego spółki, usunięcie okresu obrotowego, ręczne rozstrzygnięcie próby KSeF,
 #: wysyłka faktury e-mailem do kontrahenta i podsumowania miesiąca mailem.
 #: Potwierdzenia tych kroków żyją w dialogach okna, więc wykonawca przyjmie je
 #: tylko z jawnym potwierdzeniem w żądaniu.
@@ -854,6 +860,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_miesiac",
         "zamknij_rok",
         "zamknij_okres",
+        "usun_okres_obrotowy",
         "wycen_zobowiazania_walutowe",
         "cofnij_wycene_zobowiazania",
         "rozstrzygnij_probe_ksef_recznie",

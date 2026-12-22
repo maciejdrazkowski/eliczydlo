@@ -138,6 +138,7 @@ def dodaj(
         tytul="Dodanie rachunku",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
     )
 
@@ -160,6 +161,7 @@ def ustaw_domyslny(request: Request, token_operacji: str = Form(""), rachunek_id
         tytul="Rachunek domyślny",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
     )
 
@@ -189,6 +191,7 @@ def ustaw_walute(
         tytul="Waluta rachunku",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
     )
 
@@ -215,5 +218,6 @@ def dezaktywuj(
         tytul="Dezaktywacja rachunku",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
     )

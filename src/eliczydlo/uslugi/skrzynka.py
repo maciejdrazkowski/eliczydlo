@@ -1360,7 +1360,7 @@ def _terminy_pit11(conn: sqlite3.Connection, koniec: date | None = None) -> list
 def _lata_pit8ar(conn: sqlite3.Connection) -> list[int]:
     """Lata z podatkiem zryczałtowanym, za które płatnik składa roczny PIT-8AR: zlecenia i dzieła 12 %, nierezydenci
     z list płac oraz dywidendy i odsetki wspólnika z pobranym PIT. Rok bez takiego podatku nie ma deklaracji."""
-    lata = {int(okres[:4]) for okres in uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn)}
+    lata = set(place_lista.lata_ryczaltu(conn))
     return sorted(lata | uslugi_dywidenda.lata_z_pit(conn))
 
 

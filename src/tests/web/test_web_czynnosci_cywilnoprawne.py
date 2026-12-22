@@ -130,7 +130,7 @@ def test_odmowa_zwalnia_token_i_poprawka_idzie_tym_samym_tokenem(klient, csrf_se
 
     odp = _zapisz(klient, csrf_sesji, rodzaj="zakup_od_osoby_prywatnej", wartosc="3500")
     assert "PCC 70 zł, zapłata do 24.03.2027." in odp.text
-    assert "wcześniejszego wysyłania" not in odp.text
+    assert "nic nie zapisano drugi raz" not in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM czynnosc_cywilnoprawna") == przed + 1
 
 

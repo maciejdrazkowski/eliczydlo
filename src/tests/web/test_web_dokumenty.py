@@ -156,6 +156,100 @@ def test_powiaz_ustawia_encje_w_bazie(klient, csrf_sesji, baza_ksiegowa, ustawie
     assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_powiazany'") == 1
 
 
+@pokrywa_mutacje("ustaw_date_dokumentu")
+def test_ustaw_date_inna_data_tym_samym_tokenem_zapisuje_druga(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Ten sam formularz z tym samym tokenem i inną datą to nowy zapis, a nie wynik pierwszego: data idzie
+    do bazy, a dziennik ma dwa wpisy."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/12", data=None)
+    przed = _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_data_zmieniona'")
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_id": str(dokument)}
+
+    pierwszy = klient.post("/dokumenty/ustaw-date", data={**dane, "data_dokumentu": "2026-10-09"})
+    drugi = klient.post("/dokumenty/ustaw-date", data={**dane, "data_dokumentu": "2026-10-10"})
+
+    assert pierwszy.status_code == drugi.status_code == 200, drugi.text
+    assert _wiersz(ustawienia, "SELECT data_dokumentu FROM dokument WHERE id = ?", (dokument,)) == ("2026-10-10",)
+    assert _liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'dokument_data_zmieniona'") == przed + 2
+
+
+@pokrywa_mutacje("ustaw_date_dokumentu")
+def test_ustaw_date_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Odmowa (nie ma takiego dokumentu) nic nie zapisuje, więc ten sam token wykonuje poprawione wysłanie."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/13", data=None)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "data_dokumentu": "2026-10-09"}
+
+    klient.post("/dokumenty/ustaw-date", data={**dane, "dokument_id": "999999"})
+    assert _wiersz(ustawienia, "SELECT data_dokumentu FROM dokument WHERE id = ?", (dokument,)) == (None,)
+
+    poprawna = klient.post("/dokumenty/ustaw-date", data={**dane, "dokument_id": str(dokument)})
+    assert poprawna.status_code == 200, poprawna.text
+    assert _wiersz(ustawienia, "SELECT data_dokumentu FROM dokument WHERE id = ?", (dokument,)) == ("2026-10-09",)
+
+
+@pokrywa_mutacje("powiaz_dokument_z_encja")
+def test_powiaz_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Encja, której nie ma, to odmowa przed zapisem: poprawiony wybór tym samym tokenem wiąże dokument."""
+    dokument = _dokument(baza_ksiegowa, numer="FZ/23", data="2026-10-02")
+    srodek = srodki_trwale.przyjmij_srodek_trwaly(
+        baza_ksiegowa,
+        nazwa="Środek testowy",
+        kst="491",
+        data_przyjecia=date(2026, 10, 1),
+        wartosc_poczatkowa=Decimal("1000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "dokument_id": str(dokument),
+        "encja_typ": "srodek_trwaly",
+    }
+
+    klient.post("/dokumenty/powiaz", data={**dane, "encja_id": "999999"})
+    assert _wiersz(ustawienia, "SELECT encja_typ FROM dokument WHERE id = ?", (dokument,)) == (None,)
+
+    poprawna = klient.post("/dokumenty/powiaz", data={**dane, "encja_id": str(srodek)})
+    assert poprawna.status_code == 200, poprawna.text
+    assert _wiersz(ustawienia, "SELECT encja_typ, encja_id FROM dokument WHERE id = ?", (dokument,)) == (
+        "srodek_trwaly",
+        srodek,
+    )
+
+
+@pokrywa_mutacje("oznacz_dokument_duplikatem")
+def test_oznacz_duplikat_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Dokument, którego nie ma, to odmowa przed zapisem: poprawiona para tym samym tokenem zapisuje rozstrzygnięcie."""
+    a, b = _para_duplikatow(baza_ksiegowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_b": str(b)}
+
+    klient.post(
+        "/dokumenty/oznacz-duplikat",
+        data={**dane, "dokument_a": "999999", "potwierdzenie": f"DUPLIKAT 999999 {b}"},
+    )
+    assert _liczba(ustawienia, "SELECT count(*) FROM rozstrzygniecie_duplikatu") == 0
+
+    poprawna = klient.post(
+        "/dokumenty/oznacz-duplikat",
+        data={**dane, "dokument_a": str(a), "potwierdzenie": f"DUPLIKAT {a} {b}"},
+    )
+    assert poprawna.status_code == 200, poprawna.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM rozstrzygniecie_duplikatu") == 1
+
+
+@pokrywa_mutacje("oznacz_dokumenty_rozne")
+def test_oznacz_rozne_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Dokument, którego nie ma, to odmowa przed zapisem: poprawiona para tym samym tokenem zapisuje rozstrzygnięcie."""
+    a, b = _para_duplikatow(baza_ksiegowa)
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_b": str(b)}
+
+    klient.post("/dokumenty/oznacz-rozne", data={**dane, "dokument_a": "999999"})
+    assert _liczba(ustawienia, "SELECT count(*) FROM rozstrzygniecie_duplikatu") == 0
+
+    poprawna = klient.post("/dokumenty/oznacz-rozne", data={**dane, "dokument_a": str(a)})
+    assert poprawna.status_code == 200, poprawna.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM rozstrzygniecie_duplikatu") == 1
+
+
 def test_powiaz_nieznany_rodzaj_encji_i_zla_liczba_to_400(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     dokument = _dokument(baza_ksiegowa, numer="FZ/21", data="2026-10-02")
     baza = {"csrf": csrf_sesji, "token_operacji": TOKEN, "dokument_id": str(dokument)}

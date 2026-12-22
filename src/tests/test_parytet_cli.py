@@ -698,6 +698,14 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
+        (_MODUL_ADAPTERA, "rozrachunki_lista"),
+        (_MODUL_ADAPTERA, "rozliczenia_rozrachunku"),
+        (_MODUL_ADAPTERA, "wiekowanie_rozrachunkow"),
+        (_MODUL_ADAPTERA, "lista_zapisow_do_rozliczenia"),
+        (_MODUL_ADAPTERA, "otworz_rozrachunek"),
+        (_MODUL_ADAPTERA, "rozlicz_rozrachunek"),
+        (_MODUL_ADAPTERA, "cofnij_rozliczenie"),
         (_MODUL_ADAPTERA, "zarejestruj_oss"),
         (_MODUL_ADAPTERA, "korekta_rejestracji_oss"),
         (_MODUL_ADAPTERA, "przelicz_wiersze_oss"),

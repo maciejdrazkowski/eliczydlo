@@ -633,6 +633,45 @@ def test_zaliczka_na_czesc_zamowienia_nie_daje_przychodu_z_wykonania(
 
 @pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
 @JDG
+def test_odmowa_zestawu_zwalnia_token_i_ten_sam_zestaw_pod_tym_samym_tokenem_sie_zapisuje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Zaliczka w statusie roboczym odmawia przed zapisem, więc token zostaje zwolniony. Przyczynę usuwa się w bazie
+    # między wysyłkami (status wraca do pierwotnego), a ten sam zestaw pod tym samym tokenem ma zapisać przychód
+    # dwa razy po 500,00 zł netto, a nie oddać zapamiętaną odmowę.
+    pierwsza = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="615.00")
+    druga = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="615.00")
+    status_drugiej = baza_ksiegowa.execute("SELECT status FROM faktura_sprzedazy WHERE id = ?", (druga,)).fetchone()[0]
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET status = 'robocza' WHERE id = ?", (druga,))
+    baza_ksiegowa.commit()
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "zaliczka": [str(pierwsza), str(druga)],
+        "data_wykonania": "2026-09-10",
+    }
+
+    odmowa = klient.post("/faktury-zaliczkowe/wykonanie", data=dane)
+
+    assert "tylko dla zaliczki wysłanej do KSeF" in odmowa.text, odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
+
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET status = ? WHERE id = ?", (status_drugiej, druga))
+    baza_ksiegowa.commit()
+
+    poprawiona = klient.post("/faktury-zaliczkowe/wykonanie", data=dane)
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert "1000.00 zł netto" in poprawiona.text, poprawiona.text
+    wpisy = (
+        "SELECT zrodlo_id, miesiac, kol11_razem_przychod FROM kpir_wpis "
+        "WHERE zrodlo_typ = 'faktura_sprzedazy' ORDER BY zrodlo_id"
+    )
+    assert wiersze(ustawienia, wpisy) == [(pierwsza, "2026-09", "500.00"), (druga, "2026-09", "500.00")]
+
+
+@pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
+@JDG
 def test_zestaw_dwoch_zaliczek_jednego_zamowienia_daje_przychod_razem(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
