@@ -122,6 +122,38 @@ def _dokumenty_limitu_roku(
     ]
 
 
+def _odmowa_przekroczenia(
+    wczesniej: list[tuple[str, Decimal, bool]], razem: Decimal, limit: Decimal, *, dalej: str
+) -> NieprawidloweDaneError | None:
+    """Odmowa, gdy suma osoby w roku przekracza limit, a wcześniejsze prezenty są zwolnione. Wskazuje tylko
+    zwolnione: dokumenty z VAT nie wymagają korekty. `dalej` dopisuje wskazówkę dla bieżącego dokumentu."""
+    zwolnione = [(dowod, w) for dowod, w, bez_vat in wczesniej if bez_vat]
+    if not zwolnione:
+        return None
+    wypisane = ", ".join(f"{dowod} ({w} zł)" for dowod, w in zwolnione)
+    return _odmowa(
+        f"Wpisy dla tej osoby w roku razem dadzą {razem} zł, ponad {limit} zł bez podatku. "
+        "Wtedy art. 7 ust. 4 pkt 1 ustawy o VAT nie wyłącza z opodatkowania żadnego z nich, a wcześniejsze "
+        f"zostały zapisane bez VAT z powodu tego limitu: {wypisane}. Program ich nie koryguje w zamkniętych "
+        "okresach. Anuluj je (`rejestr-vat dokument-wewnetrzny-anuluj`), wpisz ponownie jako przekazanie "
+        f"z prawem do odliczenia{dalej}."
+    )
+
+
+def _sprawdz_limit_przekazania(conn: sqlite3.Connection, odbiorca: str, dzien: date, wartosc: Decimal) -> None:
+    """Przekazanie z pełnym odliczeniem nie jest zwolnieniem, ale wchodzi do sumy limitu osoby w roku. Gdy suma
+    przekracza próg, a wcześniejsze prezenty są zwolnione, przepis ich już nie wyłącza: odmowa jak przy prezencie.
+    Poza tym przypadkiem przekazanie dostaje VAT i nic nie odmawia."""
+    limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_ROCZNY_EWIDENCJA, dzien)
+    wczesniej = _dokumenty_limitu_roku(conn, odbiorca, dzien.year)
+    razem = sum((w for _, w, _ in wczesniej), Decimal("0")) + wartosc
+    if razem <= limit:
+        return
+    odmowa = _odmowa_przekroczenia(wczesniej, razem, limit, dalej="")
+    if odmowa is not None:
+        raise odmowa
+
+
 def _powod_prezentu(
     conn: sqlite3.Connection,
     odbiorca: str,
@@ -143,16 +175,14 @@ def _powod_prezentu(
         # Przekroczenie wyłącza z art. 7 ust. 4 pkt 1 zwolnienie z limitu także dla wcześniejszych prezentów
         # zapisanych bez VAT z tego powodu. Dokumenty już opodatkowane (z VAT) nie są zwolnione, więc nie są
         # w odmowie. Program ich nie koryguje, więc odmawia i wskazuje tylko te zwolnione.
-        zwolnione = [(dowod, w) for dowod, w, bez_vat in wczesniej if bez_vat]
-        if zwolnione:
-            wypisane = ", ".join(f"{dowod} ({w} zł)" for dowod, w in zwolnione)
-            raise _odmowa(
-                f"Prezenty dla tej osoby w roku razem dadzą {razem} zł, ponad {limit} zł bez podatku. "
-                "Wtedy art. 7 ust. 4 pkt 1 ustawy o VAT nie wyłącza z opodatkowania żadnego z nich, a wcześniejsze "
-                f"zostały zapisane bez VAT z powodu tego limitu: {wypisane}. Program ich nie koryguje w zamkniętych "
-                "okresach. Anuluj je (`rejestr-vat dokument-wewnetrzny-anuluj`), wpisz ponownie jako przekazanie "
-                "z prawem do odliczenia, a ten prezent też jako przekazanie z tą samą wartością i prawem do odliczenia."
-            )
+        odmowa = _odmowa_przekroczenia(
+            wczesniej,
+            razem,
+            limit,
+            dalej=", a ten prezent też jako przekazanie z tą samą wartością i prawem do odliczenia",
+        )
+        if odmowa is not None:
+            raise odmowa
         return None
     limit = rejestr_regul.wartosc(rejestr_regul.VAT_PREZENT_LIMIT_JEDNOSTKOWY, dzien)
     if wartosc <= limit * ilosc:
@@ -219,6 +249,9 @@ def przygotuj(
         )
     elif prawo_do_odliczenia not in PRAWA_DO_ODLICZENIA:
         raise _odmowa(f"Prawo do odliczenia {prawo_do_odliczenia!r} nie jest obsługiwane.")
+
+    if rodzaj == "przekazanie" and prawo_do_odliczenia == "pelne":
+        _sprawdz_limit_przekazania(conn, odbiorca, data_zdarzenia, wartosc)
 
     powod: str | None = None
     if rodzaj != "usluga" and prawo_do_odliczenia == "brak":

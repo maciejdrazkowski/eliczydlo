@@ -507,25 +507,52 @@ def test_cli_anuluj_dokument_wewnetrzny_zostawia_numer_i_wychodzi_z_jpk(repo, ca
     assert "ju\u017c anulowany" in capsys.readouterr().out
 
 
-def test_przekazanie_wchodzi_do_limitu_prezentow_i_odmowa_wskazuje_tylko_zwolnione(conn):
-    """A1: prezent 60 zł w ewidencji jest zwolniony (w limicie). Przekazanie 50 zł z VAT tej samej osoby liczy się
-    do limitu: 60 + 50 = 110 zł ponad 100 zł. Kolejny prezent 40 zł ma sumę 150 zł, więc odmowa. Wskazuje tylko
-    zwolnione 60 zł, nie przekazanie z VAT. Przed poprawką przekazanie nie liczyło się, więc 60 + 40 = 100 zł
-    przechodziło jako zwolnione."""
+def test_przekazanie_ponad_limit_przy_zwolnionym_prezencie_jest_odmowa_z_lista(conn):
+    """N2: prezent 60 zł w ewidencji jest zwolniony (w limicie). Przekazanie 50 zł z pełnym odliczeniem podnosi
+    sumę tej osoby do 110 zł ponad 100 zł, więc przepis nie wyłącza prezentu 60 zł. Program odmawia tak samo jak
+    przy prezencie: wskazuje 60 zł i niczego nie zapisuje. Przed poprawką przekazanie 50 zł przechodziło z VAT 11,50 zł,
+    a 60 zł zostawało bez VAT, czyli brakowało 13,80 zł (60 × 23 %). Droga z komunikatu działa do końca: po anulowaniu
+    prezentu i wpisaniu 60 zł jako przekazanie 50 zł ma już VAT 11,50 zł, bo zwolnionych nie ma."""
     kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
     zwolniony = _zapisz(conn, wartosc="60,00", **kw)
     assert zwolniony.powod_braku_vat is not None
-    przekazanie = _zapisz(conn, rodzaj="przekazanie", wartosc="50,00", stawka="23", odliczenie="tak")
-    assert przekazanie.kwoty == {"k_19": Decimal("50.00"), "k_20": Decimal("11.50")}
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _zapisz(conn, wartosc="40,00", **kw)
+        _zapisz(conn, rodzaj="przekazanie", wartosc="50,00", stawka="23", odliczenie="tak")
+
+    komunikat = str(blad.value)
+    assert f"{zwolniony.dowod} (60.00 zł)" in komunikat
+    assert "razem dadzą 110.00 zł" in komunikat
+    assert _liczba_wierszy(conn) == 1
+
+    _anuluj(conn, zwolniony.dowod)
+    _zapisz(conn, rodzaj="przekazanie", wartosc="60,00", stawka="23", odliczenie="tak")
+    po_rozliczeniu = _zapisz(conn, rodzaj="przekazanie", wartosc="50,00", stawka="23", odliczenie="tak")
+    assert po_rozliczeniu.kwoty == {"k_19": Decimal("50.00"), "k_20": Decimal("11.50")}
+
+
+def test_przekazanie_z_vat_nie_wchodzi_do_odmowy_prezentu(conn):
+    """Przekazanie 30 zł z VAT mieści się w sumie 90 zł, więc dostaje VAT 6,90 zł. Kolejny prezent 20 zł daje 110 zł:
+    odmowa wskazuje tylko zwolnione 60 zł, nie przekazanie z VAT."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    zwolniony = _zapisz(conn, wartosc="60,00", **kw)
+    przekazanie = _zapisz(conn, rodzaj="przekazanie", wartosc="30,00", stawka="23", odliczenie="tak")
+    assert przekazanie.kwoty == {"k_19": Decimal("30.00"), "k_20": Decimal("6.90")}
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(conn, wartosc="20,00", **kw)
 
     komunikat = str(blad.value)
     assert f"{zwolniony.dowod} (60.00 zł)" in komunikat
     assert przekazanie.dowod not in komunikat
-    assert "razem dadzą 150.00 zł" in komunikat
+    assert "razem dadzą 110.00 zł" in komunikat
     assert _liczba_wierszy(conn) == 2
+
+
+def test_przekazanie_ponad_limit_bez_zwolnionych_dostaje_vat(conn):
+    """Samo przekazanie 150 zł nie jest prezentem i nie ma zwolnień do cofnięcia: VAT 150 × 23 % = 34,50 zł, bez odmowy."""
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="150,00", stawka="23", odliczenie="tak")
+    assert wynik.kwoty == {"k_19": Decimal("150.00"), "k_20": Decimal("34.50")}
 
 
 def test_po_rozliczeniu_zwolnionych_kolejny_prezent_dostaje_vat(conn):
