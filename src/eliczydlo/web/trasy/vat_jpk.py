@@ -625,6 +625,7 @@ def korekty_zmiana(
     rok_oddania: str = Form(""),
     miesiac_oddania: str = Form(""),
     nieruchomosc: str = Form(""),
+    podstawa_pelnego: str = Form(""),
 ) -> Response:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Ta sama usługa co CLI."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
@@ -640,6 +641,7 @@ def korekty_zmiana(
             rok_oddania_tekst=rok_oddania,
             miesiac_oddania_tekst=miesiac_oddania,
             nieruchomosc_tekst=nieruchomosc,
+            podstawa_pelnego_tekst=podstawa_pelnego,
             kontekst=kon.kontekst(f"strona: zmiana przeznaczenia, faktura zakupu {faktura}"),
         )
         zdania = polecenia.zdania_harmonogramu_vat(

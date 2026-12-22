@@ -4339,6 +4339,7 @@ def zmiana_przeznaczenia_vat(
     rok_oddania_tekst: str,
     miesiac_oddania_tekst: str,
     nieruchomosc_tekst: str,
+    podstawa_pelnego_tekst: str = "",
     kontekst: Kontekst,
 ) -> int:
     """Zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b). Zwraca id wpisu zmiany.
@@ -4346,7 +4347,8 @@ def zmiana_przeznaczenia_vat(
     jest potrzebny tylko, gdy środka nie ma w ewidencji (pusty przy ewidencji). Miesiąc oddania (1-12)
     potrzebny jest przy wartości do 15 000 zł, a nieruchomość (`tak` albo `nie`) przy wyższej.
     Okno i strona podają napisy z formularza, a CLI `korekty-vat zmiana-przeznaczenia` te same
-    napisy; każdy z nich woła tę funkcję."""
+    napisy; każdy z nich woła tę funkcję. Podstawa pełnego odliczenia z pojazdu (`ewidencja`, `konstrukcja`,
+    `przewoz10`, `odprzedaz`) jest wymagana przy `pelne` dla pojazdu i nie dotyczy innych zmian."""
     miesiac_oddania: int | None = None
     if miesiac_oddania_tekst.strip():
         try:
@@ -4389,6 +4391,7 @@ def zmiana_przeznaczenia_vat(
         rok_oddania=rok_oddania,
         miesiac_oddania=miesiac_oddania,
         nieruchomosc=nieruchomosc,
+        podstawa_pelnego=podstawa_pelnego_tekst.strip() or None,
         kontekst=kontekst,
     )
 

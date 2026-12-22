@@ -2413,6 +2413,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 rok_oddania_tekst=args.rok_oddania or "",
                 miesiac_oddania_tekst=args.miesiac_oddania or "",
                 nieruchomosc_tekst=args.nieruchomosc or "",
+                podstawa_pelnego_tekst=args.podstawa_pelnego or "",
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             )
             print(f"Zmiana przeznaczenia zapisana (id {zmiana_id}) od {args.od}.")
@@ -17557,6 +17558,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "tak: nieruchomość albo prawo wieczystego użytkowania gruntu (10 lat), nie: 5 lat; "
             "tylko przy wartości powyżej 15 000 zł"
+        ),
+    )
+    kv_zmiana.add_argument(
+        "--podstawa-pelnego",
+        choices=["ewidencja", "konstrukcja", "przewoz10", "odprzedaz"],
+        default=None,
+        help=(
+            "przy --prawo pelne dla pojazdu, wymagane: ewidencja przebiegu, konstrukcja wykluczająca użytek prywatny, "
+            "przewóz co najmniej 10 osób albo odprzedaż lub najem bez ewidencji"
         ),
     )
     kv_zmiana.add_argument(

@@ -15,4 +15,9 @@ UPDATE rejestr_vat_pojazd
    SET numer_pojazdu = 'brak:' || faktura_zakupu_id
  WHERE numer_pojazdu = '';
 
+-- Podstawa pełnego odliczenia przy zmianie pojazdu z 50 % na 100 % (art. 86a ust. 4 pkt 1 i ust. 5 ustawy o VAT).
+-- NULL dotyczy zmian, które nie są pełnym odliczeniem z pojazdu (inne prawo, środki trwałe).
+ALTER TABLE rejestr_vat_zmiana_przeznaczenia ADD COLUMN podstawa_pelnego TEXT
+    CHECK (podstawa_pelnego IS NULL OR podstawa_pelnego IN ('ewidencja', 'konstrukcja', 'przewoz10', 'odprzedaz'));
+
 COMMIT;

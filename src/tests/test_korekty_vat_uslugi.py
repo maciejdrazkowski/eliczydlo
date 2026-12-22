@@ -43,6 +43,7 @@ def _zmien(
     nieruchomosc=False,
     miesiac_oddania=None,
     proporcja=None,
+    podstawa_pelnego=None,
 ):
     return korekty_vat.zmiana_przeznaczenia(
         conn,
@@ -53,6 +54,7 @@ def _zmien(
         rok_oddania=rok_oddania,
         miesiac_oddania=miesiac_oddania,
         nieruchomosc=nieruchomosc,
+        podstawa_pelnego=podstawa_pelnego,
         kontekst=kontekst_testowy(),
     )
 
@@ -967,8 +969,80 @@ def test_pojazd_zmiana_na_pelne_daje_jedna_korekte_90b_w_miesiacu_zmiany(conn):
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne")
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
 
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("8241.67")}
+
+
+def test_pojazd_zmiana_na_pelne_bez_podstawy_to_odmowa_bez_wpisu(conn):
+    # Pojazd 50 % (nabycie 01.2025, VAT 23 000 zł), zmiana 15.06.2026 na pełne bez ewidencji, konstrukcji, przewozu
+    # ani odprzedaży: program nie wie, czy pojazd jest wyłącznie firmowy, więc odmawia. Brak wpisu zmiany, brak K_44
+    # i brak terminu VAT-26 (art. 86a ust. 4 pkt 1 ustawy o VAT).
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001", udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        kontekst=kontekst_testowy(),
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne")
+
+    assert blad.value.kod == "korekty.pojazd_pelne_bez_podstawy"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+    assert korekty_vat.terminy_vat26(conn) == ()
+
+
+def test_pojazd_zmiana_na_pelne_z_ewidencja_ma_termin_vat26_do_konca_miesiaca_zmiany(conn):
+    # Ten sam pojazd 50 %, zmiana 15.06.2026 na pełne z ewidencją przebiegu. Informacja VAT-26 aktualizowana najpóźniej
+    # do końca miesiąca zmiany (art. 86a ust. 14 ustawy o VAT): termin 30.06.2026 za zakup tej faktury.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001", udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    (termin,) = korekty_vat.terminy_vat26(conn)
+    assert termin.faktura_zakupu_id == faktura
+    assert termin.termin == date(2026, 6, 30)
+
+
+def test_pojazd_zmiana_na_pelne_z_konstrukcja_daje_k44_bez_terminu_vat26(conn):
+    # Konstrukcja wykluczająca użytek prywatny (art. 86a ust. 4 pkt 2 i ust. 9) to podstawa pełnego odliczenia, ale
+    # obowiązek VAT-26 z ust. 12 dotyczy pojazdu z ewidencją, więc terminu nie ma. K_44 liczy się jak przy ewidencji:
+    # 11 500 * 43 / 60 = 8 241,67 zł w 2026-06.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="100000.00", vat="23000.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001", udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=True,
+        kontekst=kontekst_testowy(),
+    )
+
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="konstrukcja")
+
+    assert korekty_vat.terminy_vat26(conn) == ()
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("8241.67")}
 
 
@@ -995,7 +1069,7 @@ def test_pojazd_w_walucie_obcej_koryguje_vat_w_zlotych_nie_w_eur(conn):
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne")
+    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("1854.38")}
 
@@ -1017,7 +1091,7 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacach_daje_korekte_90b_ust6(conn
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2025, 12, 10), prawo="pelne")
+    _zmien(conn, faktura, data_zmiany=date(2025, 12, 10), prawo="pelne", podstawa_pelnego="ewidencja")
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2025-12": Decimal("939.17")}
 
@@ -1038,7 +1112,7 @@ def test_pojazd_do_15000_zl_zmieniony_po_12_miesiacach_nie_ma_korekty(conn):
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2026, 3, 10), prawo="pelne")
+    _zmien(conn, faktura, data_zmiany=date(2026, 3, 10), prawo="pelne", podstawa_pelnego="ewidencja")
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1

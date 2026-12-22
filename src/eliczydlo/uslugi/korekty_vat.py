@@ -38,6 +38,9 @@ from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
 _ZERO = Decimal("0")
 _JEDEN = Decimal("1")
+#: Podstawy pełnego odliczenia z pojazdu przy zmianie z 50 % (te same co przy wpisie, art. 86a ust. 3-5). Zapisują
+#: się w zmianie, bo ewidencja albo konstrukcja mogły powstać dopiero po wpisie pojazdu.
+PODSTAWY_POJAZDU_PELNE = ("ewidencja", "konstrukcja", "przewoz10", "odprzedaz")
 _GROSZ = Decimal("0.01")
 
 #: Wybór zwrotu nadwyżki z P_53 przy generowaniu JPK_V7M (art. 87 ustawy o VAT). `None` to
@@ -302,6 +305,12 @@ def wskaz_fakture(conn: sqlite3.Connection, rodzaj: Literal["zakup", "sprzedaz"]
     return int(wiersze[0][0])
 
 
+def _koniec_miesiaca(dzien: date) -> date:
+    """Ostatni dzień miesiąca, w którym dzień wypada."""
+    nastepny = (dzien.replace(day=28) + timedelta(days=4)).replace(day=1)
+    return nastepny - timedelta(days=1)
+
+
 def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     """Terminy VAT-26 dla pojazdów z obowiązkiem informacji: 25. dzień miesiąca po pierwszym wydatku,
     a nie później niż wysłanie JPK za ten miesiąc (`rv_korekty.termin_vat26`). Obowiązek ma tylko pojazd
@@ -310,30 +319,45 @@ def terminy_vat26(conn: sqlite3.Connection) -> tuple[TerminVat26, ...]:
     nie ma terminu.
 
     Termin jest jeden na pojazd, czyli na `numer_pojazdu`: liczy się od pierwszego wydatku na ten numer, a kolejne
-    faktury tego auta go nie mnożą (art. 86a ust. 12 dotyczy pojazdu)."""
+    faktury tego auta go nie mnożą (art. 86a ust. 12 dotyczy pojazdu).
+
+    Pojazd przechodzący na pełne odliczenie z ewidencją przy zmianie (art. 86a ust. 14) ma termin od zmiany:
+    aktualizację informacji składa się najpóźniej do końca miesiąca zmiany. Gdy pojazd ma już termin z wydatku,
+    zostaje ten wcześniejszy."""
     conn.row_factory = sqlite3.Row
-    wiersze = conn.execute(
+    zdarzenia: list[tuple[date, str, int, str, date]] = []
+    for w in conn.execute(
         "SELECT p.faktura_zakupu_id, p.numer_pojazdu, r.data_zakupu, r.dowod_zakupu, r.okres "
         "FROM rejestr_vat_pojazd p JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = p.faktura_zakupu_id "
-        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0 "
-        "ORDER BY r.data_zakupu, p.faktura_zakupu_id"
-    ).fetchall()
-    wynik: list[TerminVat26] = []
-    pojazdy_z_terminem: set[str] = set()
-    for w in wiersze:
-        if w["numer_pojazdu"] in pojazdy_z_terminem:
-            continue
-        pojazdy_z_terminem.add(w["numer_pojazdu"])
+        "WHERE p.udzial = '1' AND p.ewidencja_przebiegu = 1 AND p.przewoz_10_osob = 0"
+    ).fetchall():
+        dzien = date.fromisoformat(w["data_zakupu"])
         wyslano = _data_wyslania_jpk(conn, w["okres"])
-        wynik.append(
-            TerminVat26(
-                faktura_zakupu_id=w["faktura_zakupu_id"],
-                dowod=w["dowod_zakupu"],
-                termin=rv_korekty.termin_vat26(
-                    date.fromisoformat(w["data_zakupu"]), data_wyslania_jpk=wyslano
-                ),
+        zdarzenia.append(
+            (
+                dzien,
+                w["numer_pojazdu"],
+                w["faktura_zakupu_id"],
+                w["dowod_zakupu"],
+                rv_korekty.termin_vat26(dzien, data_wyslania_jpk=wyslano),
             )
         )
+    for w in conn.execute(
+        "SELECT z.data_zmiany, z.faktura_zakupu_id, p.numer_pojazdu, r.dowod_zakupu "
+        "FROM rejestr_vat_zmiana_przeznaczenia z "
+        "JOIN rejestr_vat_pojazd p ON p.faktura_zakupu_id = z.faktura_zakupu_id "
+        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = z.faktura_zakupu_id "
+        "WHERE z.prawo_do_odliczenia = 'pelne' AND z.podstawa_pelnego = 'ewidencja'"
+    ).fetchall():
+        dzien = date.fromisoformat(w["data_zmiany"])
+        zdarzenia.append((dzien, w["numer_pojazdu"], w["faktura_zakupu_id"], w["dowod_zakupu"], _koniec_miesiaca(dzien)))
+    wynik: list[TerminVat26] = []
+    pojazdy_z_terminem: set[str] = set()
+    for _, numer, faktura_id, dowod, termin in sorted(zdarzenia, key=lambda z: (z[0], z[2])):
+        if numer in pojazdy_z_terminem:
+            continue
+        pojazdy_z_terminem.add(numer)
+        wynik.append(TerminVat26(faktura_zakupu_id=faktura_id, dowod=dowod, termin=termin))
     return tuple(wynik)
 
 
@@ -789,6 +813,7 @@ def zmiana_przeznaczenia(
     rok_oddania: int | None,
     miesiac_oddania: int | None = None,
     nieruchomosc: bool | None,
+    podstawa_pelnego: str | None = None,
     kontekst: Kontekst,
 ) -> int:
     """Zapisuje zmianę prawa do odliczenia środka trwałego. Wartość początkowa powyżej 15 000 zł
@@ -801,7 +826,14 @@ def zmiana_przeznaczenia(
     with operacja(conn, kontekst), transakcja(conn):
         zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
         if _jest_pojazdem(conn, faktura_zakupu_id):
-            return _zapisz_zmiane_pojazdu(conn, zakup, data_zmiany, prawo_do_odliczenia, proporcja)
+            return _zapisz_zmiane_pojazdu(
+                conn, zakup, data_zmiany, prawo_do_odliczenia, proporcja, podstawa_pelnego
+            )
+        if podstawa_pelnego is not None:
+            raise NieprawidloweDaneError(
+                "Podstawa pełnego odliczenia dotyczy pojazdu. Środek trwały jej nie wymaga.",
+                kod="korekty.podstawa_nie_pojazd",
+            )
         if not zakup["srodek_trwaly"]:
             raise NieprawidloweDaneError(
                 "Zmiana przeznaczenia z art. 91 ust. 7a dotyczy środków trwałych. Korekta "
@@ -982,8 +1014,11 @@ def _zapisz_zmiane_pojazdu(
     data_zmiany: date,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None,
+    podstawa_pelnego: str | None,
 ) -> int:
-    """Zapisuje zmianę wykorzystania pojazdu (art. 90b ust. 1 pkt 1). Z pełnego odliczenia na 50 %
+    """Zapisuje zmianę wykorzystania pojazdu (art. 90b ust. 1 pkt 1). Zmiana na pełne wymaga podstawy
+    z `PODSTAWY_POJAZDU_PELNE` i zapisuje ją razem ze zmianą: bez podstawy program nie wie, czy pojazd jest
+    wyłącznie firmowy, więc odmawia (art. 86a ust. 4 pkt 1 i art. 86a ust. 13 ustawy o VAT). Z pełnego odliczenia na 50 %
     (użytek mieszany, art. 86a ust. 1) zmiana jest korektą w dół, którą liczy `_korekty_pojazdu`.
     Częściowe odliczenie inne niż 50 % wymagałoby proporcji z art. 90, której program dla pojazdu nie liczy,
     więc odmawia. Zwraca id wiersza zmiany."""
@@ -1015,16 +1050,37 @@ def _zapisz_zmiane_pojazdu(
             "korygować.",
             kod="korekty.zmiana_bez_zmiany",
         )
+    if prawo_do_odliczenia == "pelne":
+        if podstawa_pelnego is None:
+            raise NieprawidloweDaneError(
+                "Zmiana pojazdu na pełne odliczenie wymaga podstawy: ewidencja przebiegu (art. 86a ust. 4 pkt 1), "
+                "konstrukcja wykluczająca użytek prywatny (art. 86a ust. 4 pkt 2 i ust. 9), przewóz co najmniej 10 osób "
+                "(art. 86a ust. 3 pkt 1 lit. b) albo przeznaczenie wyłącznie do odprzedaży lub najmu bez ewidencji "
+                "(art. 86a ust. 5 pkt 1). Bez niej program nie zmienia odliczenia, bo nie wie, czy pojazd jest wyłącznie firmowy.",
+                kod="korekty.pojazd_pelne_bez_podstawy",
+            )
+        if podstawa_pelnego not in PODSTAWY_POJAZDU_PELNE:
+            raise NieprawidloweDaneError(
+                f"Podstawa {podstawa_pelnego!r} nie jest znana. Wybierz jedną z: "
+                f"{', '.join(PODSTAWY_POJAZDU_PELNE)}.",
+                kod="korekty.podstawa_zla",
+            )
+    elif podstawa_pelnego is not None:
+        raise NieprawidloweDaneError(
+            "Podstawa dotyczy tylko zmiany na pełne odliczenie. Przy innym prawie nie ma czego uzasadniać.",
+            kod="korekty.podstawa_zbedna",
+        )
     if prawo_do_odliczenia == "czesciowe":
         _wymagaj_zmiany_na_pol_na_pol(conn, zakup, data_zmiany, proporcja, obecny)
     cur = conn.execute(
         "INSERT INTO rejestr_vat_zmiana_przeznaczenia (faktura_zakupu_id, data_zmiany, "
-        "prawo_do_odliczenia, proporcja_odliczenia) VALUES (?, ?, ?, ?)",
+        "prawo_do_odliczenia, proporcja_odliczenia, podstawa_pelnego) VALUES (?, ?, ?, ?, ?)",
         (
             zakup["faktura_zakupu_id"],
             data_zmiany.isoformat(),
             prawo_do_odliczenia,
             str(proporcja) if proporcja is not None else None,
+            podstawa_pelnego,
         ),
     )
     return int(cur.lastrowid or 0)

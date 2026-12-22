@@ -94,6 +94,16 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_prawo.setObjectName("korekty_zmiana_prawo")
         for prawo, napis in _PRAWA:
             self._zmiana_prawo.addItem(napis, prawo)
+        self._zmiana_podstawa = QComboBox()
+        self._zmiana_podstawa.setObjectName("korekty_zmiana_podstawa")
+        self._zmiana_podstawa.addItem("podstawa pełnego (pojazd)", "")
+        for podstawa, napis in (
+            ("ewidencja", "ewidencja przebiegu"),
+            ("konstrukcja", "konstrukcja wykluczająca użytek prywatny"),
+            ("przewoz10", "przewóz co najmniej 10 osób"),
+            ("odprzedaz", "odprzedaż lub najem bez ewidencji"),
+        ):
+            self._zmiana_podstawa.addItem(napis, podstawa)
         self._zmiana_proporcja = QLineEdit()
         self._zmiana_proporcja.setObjectName("korekty_zmiana_proporcja")
         self._zmiana_proporcja.setPlaceholderText("tylko przy częściowym, np. 80 %")
@@ -165,6 +175,7 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana.addWidget(QLabel("od:"))
         uklad_zmiana.addWidget(self._zmiana_od)
         uklad_zmiana.addWidget(self._zmiana_prawo)
+        uklad_zmiana.addWidget(self._zmiana_podstawa)
 
         uklad_zmiana_srodek = QHBoxLayout()
         uklad_zmiana_srodek.addWidget(QLabel("Rok oddania (bez ewidencji):"))
@@ -261,6 +272,7 @@ class PanelKorektVat(QGroupBox):
             rok_oddania_tekst=self._zmiana_rok.text(),
             miesiac_oddania_tekst=self._zmiana_miesiac.text(),
             nieruchomosc_tekst=str(self._zmiana_nieruchomosc.currentData() or ""),
+            podstawa_pelnego_tekst=str(self._zmiana_podstawa.currentData() or ""),
             opis="Zmiana prawa do odliczenia środka trwałego",
         )
 
