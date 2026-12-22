@@ -111,6 +111,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
+from eliczydlo.podatki import skladki_spoleczne as podatki_skladki
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -129,6 +130,7 @@ from eliczydlo.zlozenia.model import (
     WARUNEK_PIT28,
     WARUNEK_PIT36,
     WARUNEK_PIT36L,
+    data_zlozenia_warunkiem,
     zlozono_warunkiem,
 )
 
@@ -169,6 +171,12 @@ class Zaleglosc:
     odsetki_odmowa: str | None = None
     #: Dzień, po którym zobowiązanie przedawnia się (art. 70 § 1 OP; składki art. 24 ust. 4 SUS).
     przedawnienie: date | None = None
+    #: Transze zaliczki PIT: (termin, kwota), od najstarszej. Odsetki każdej liczą się od jej własnego
+    #: terminu (art. 53 § 4 OP). Pusta: cała `brakuje` od `termin`.
+    transze: tuple[tuple[date, Decimal], ...] = ()
+    #: Dzień, do którego liczą się odsetki (art. 53a OP: złożenie zeznania albo ostatni dzień jego terminu).
+    #: `None`: do dnia obliczenia.
+    odsetki_do: date | None = None
 
 
 @dataclass(frozen=True)
@@ -342,6 +350,21 @@ def _suma_stawek_za_dni(termin: date, dzisiaj: date) -> Decimal:
     return suma
 
 
+def _zdejmij_najstarsze(
+    transze: tuple[tuple[date, Decimal], ...], wplacono: Decimal
+) -> tuple[tuple[date, Decimal], ...]:
+    """Wpłata zdejmuje najstarsze transze pierwsze. Zostają te, których nie pokryła; ich suma to
+    należność po wpłacie, a każda ma swój termin, od którego liczą się odsetki."""
+    zostaw: list[tuple[date, Decimal]] = []
+    do_zdjecia = wplacono
+    for termin, kwota in transze:
+        zdjete = min(kwota, do_zdjecia) if do_zdjecia > 0 else Decimal("0")
+        do_zdjecia -= zdjete
+        if kwota - zdjete > 0:
+            zostaw.append((termin, kwota - zdjete))
+    return tuple(zostaw)
+
+
 def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Decimal:
     """Odsetki za zwłokę od niewpłaconej kwoty do `dzisiaj`.
 
@@ -355,8 +378,12 @@ def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Decimal:
     """
     if zaleglosc.brakuje is None or zaleglosc.brakuje <= 0:
         return Decimal("0")
-    suma_stawek = _suma_stawek_za_dni(zaleglosc.termin, dzisiaj)
-    odsetki = (zaleglosc.brakuje * suma_stawek / Decimal(365)).quantize(
+    transze = zaleglosc.transze or ((zaleglosc.termin, zaleglosc.brakuje),)
+    suma = sum(
+        (kwota * _suma_stawek_za_dni(termin, dzisiaj) for termin, kwota in transze),
+        Decimal("0"),
+    )
+    odsetki = (suma / Decimal(365)).quantize(
         Decimal("1"), rounding=ROUND_HALF_UP
     )
     if zaleglosc.obowiazek in _OBOWIAZKI_SKLADKOWE:
@@ -372,8 +399,9 @@ def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
     tylko odsetek, więc odmowa idzie w zdaniu i w `odsetki_odmowa`."""
     if zaleglosc.brakuje is None:
         return zaleglosc
+    do_dnia = dzisiaj if zaleglosc.odsetki_do is None else min(zaleglosc.odsetki_do, dzisiaj)
     try:
-        odsetki = _odsetki(zaleglosc, dzisiaj)
+        odsetki = _odsetki(zaleglosc, do_dnia)
     except PodatkiError as blad:
         return replace(
             zaleglosc,
@@ -388,7 +416,7 @@ def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
         zaleglosc,
         odsetki=odsetki,
         zdanie=(
-            f"{zaleglosc.zdanie} Odsetki za zwłokę do {dzisiaj:%d.%m.%Y}: "
+            f"{zaleglosc.zdanie} Odsetki za zwłokę do {do_dnia:%d.%m.%Y}: "
             f"{formatuj_kwote(odsetki)} zł."
         ),
     )
@@ -520,6 +548,7 @@ def _reszta_po_decyzjach(
         replace(
             zaleglosc,
             brakuje=reszta,
+            transze=_zdejmij_najstarsze(zaleglosc.transze, objeta),
             dni_po_terminie=dni,
             odsetki=None,
             odsetki_odmowa=None,
@@ -685,6 +714,9 @@ def zaleglosci(
     ] = {}
     # Lata bez modułu stawek: powód jest jeden na rok, więc raz, nie co miesiąc.
     lata_bez_stawek: set[int] = set()
+    # Zaliczka PIT: transze roku (termin, przyrost należności na ten termin) i należność na poprzedni termin.
+    transze_zaliczek: dict[int, list[tuple[date, Decimal]]] = {}
+    d_poprzedni_zaliczki: dict[int, Decimal] = {}
 
     sp_cywilna = uslugi_spolka.jest_spolka_cywilna(cfg)
     if sp_cywilna:
@@ -768,13 +800,24 @@ def zaleglosci(
             # i 3f–3h; różnica do 1000 zł włącznie nie podlega wpłacie,
             # powyżej — cała różnica).
             rok = int(okres[:4])
-            termin_zaliczki = terminy_zaliczki[okres]
+            termin_zaliczki = terminy_zaliczki.get(okres)
+            if termin_zaliczki is None:
+                # Zaliczka za ten miesiąc nie jest płatna (kwartalne, miesiąc w środku kwartału, art. 44 ust. 3g-3h):
+                # nie ma czego wpłacać ani liczyć. Wcześniej `terminy_zaliczki[okres]` rzucało KeyError.
+                continue
             podatek_narastajaco = wynik.zaliczka_narastajaco
             nalezne_w_terminie = podatek_narastajaco - _wplacono_zaliczek_do_dnia(
                 conn, okres, termin_zaliczki.data
             )
             niewplacone = podatek_narastajaco - _wplacono_zaliczek_do_dnia(conn, okres, dzisiaj)
             przekroczono = nalezne_w_terminie > _PROG_ZALICZKI_PIT
+            # Należność na ten termin (cała, gdy przekracza próg) i jej przyrost względem poprzedniego terminu.
+            # Przyrost to transza, której odsetki liczą się od tego terminu, a nie od terminu pierwszego miesiąca.
+            do_terminu = nalezne_w_terminie if przekroczono else Decimal("0")
+            przyrost = do_terminu - d_poprzedni_zaliczki.get(rok, Decimal("0"))
+            d_poprzedni_zaliczki[rok] = do_terminu
+            if przyrost > 0:
+                transze_zaliczek.setdefault(rok, []).append((termin_zaliczki.data, przyrost))
             poprzedni = dlugi_zaliczki.get(rok)
             okres_start = poprzedni[0] if poprzedni else None
             termin_start = poprzedni[1] if poprzedni else None
@@ -788,26 +831,33 @@ def zaleglosci(
             if stan is None:
                 continue
             forma_roku = _forma_opodatkowania(conn, f"{rok_zaliczek}-01", start)
-            if (
-                forma_roku is not None
-                and zlozono_warunkiem(conn, _WARUNEK_ZEZNANIA[forma_roku], str(rok_zaliczek))
-                and conn.execute(
-                    "SELECT 1 FROM wplata WHERE rodzaj = ? AND substr(okres, 1, 4) = ? LIMIT 1",
-                    (wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA, str(rok_zaliczek)),
-                ).fetchone()
-                is not None
-            ):
-                # Zeznanie złożone, a podatek z niego dopłacony: zaliczek tego roku już się nie wpłaca. Zostają
-                # najwyżej odsetki za czas do złożenia zeznania (art. 53a Ordynacji podatkowej).
-                continue
+            # Art. 53a OP: odsetki od zaliczek liczy się na dzień złożenia zeznania, a bez zeznania na ostatni
+            # dzień jego terminu. Złożenie czyta się z rejestru po wzorze roku, tak jak zeznanie niżej.
+            termin_zeznania_roku = terminarz_model.przesun_na_dzien_roboczy(date(rok_zaliczek + 1, 4, 30))
+            zlozono_zeznanie = (
+                data_zlozenia_warunkiem(conn, _WARUNEK_ZEZNANIA[forma_roku], str(rok_zaliczek))
+                if forma_roku is not None
+                else None
+            )
+            odsetki_do = zlozono_zeznanie if zlozono_zeznanie is not None else (
+                termin_zeznania_roku if termin_zeznania_roku < dzisiaj else None
+            )
             okres_pozycji, termin_pozycji, przekroczono_prog, niewplacone = stan
+            # Dopłata z zeznania to różnica między podatkiem z zeznania a zaliczkami (art. 45 ust. 4 pkt 1
+            # ustawy o PIT). Pokrywa zaległe zaliczki, więc od tej kwoty zaliczka przestaje być zaległa.
+            doplata = _wplacono(conn, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA, f"{rok_zaliczek}-12")
+            principal = niewplacone - doplata
             if (
                 okres_pozycji is None
                 or termin_pozycji is None
                 or not przekroczono_prog
-                or niewplacone <= 0
+                or principal <= 0
             ):
                 continue
+            # Wpłaty już zrobione (Σ transz minus należność dziś) i dopłata zdejmują najstarsze transze.
+            przyrosty = transze_zaliczek.get(rok_zaliczek, [])
+            do_zdjecia = sum((kwota for _, kwota in przyrosty), Decimal("0")) - niewplacone + doplata
+            transze = _zdejmij_najstarsze(tuple(przyrosty), do_zdjecia)
             obowiazek = _nazwa_zaliczki(conn, okres_pozycji, start)
             pozycja = _pozycja(
                 obowiazek,
@@ -816,18 +866,23 @@ def zaleglosci(
                 termin_pozycji,
                 dzisiaj,
                 _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT, okres_pozycji),
-                brakuje=niewplacone,
+                brakuje=principal,
+            )
+            dopisek_doplaty = (
+                f" Dopłata z zeznania pokryła {formatuj_kwote(doplata)} zł." if doplata > 0 else ""
             )
             pozycje.append(
                 replace(
                     pozycja,
+                    transze=transze,
+                    odsetki_do=odsetki_do,
                     zdanie=(
                         f"{obowiazek} za {okres_pozycji}: na dzień terminu "
                         f"{termin_pozycji.data.strftime('%d.%m.%Y')} podatek należny od dochodu od "
                         "początku roku przewyższył wpłacone zaliczki o więcej niż "
                         "1 000 zł, więc wpłacie podlegała cała różnica (art. 44 ust. "
-                        f"15 ustawy o PIT); do dziś brakuje {formatuj_kwote(niewplacone)} "
-                        f"zł, termin minął {pozycja.dni_po_terminie} dni temu."
+                        f"15 ustawy o PIT); do dziś brakuje {formatuj_kwote(principal)} "
+                        f"zł, termin minał {pozycja.dni_po_terminie} dni temu.{dopisek_doplaty}"
                     ),
                 )
             )
@@ -926,6 +981,40 @@ def zaleglosci(
                 brakuje=brakuje,
             )
         )
+
+    # Właściciel JDG bez osób płaci składki społeczne za każdy miesiąc, także bez pracowników (art. 6 ust. 1 pkt 5
+    # ustawy o systemie ubezpieczeń społecznych). Miesiąc z osobami idzie w DRA płatnika wyżej, a miesiąc wspólnika
+    # w składkach wspólnika (zbieg), więc tu zostaje reszta. Należność i rodzaj wpłaty są te same, co w odliczeniu
+    # składek w zeznaniu rocznym (`skladki_spoleczne_wlasciciela`), więc zeznanie i zaległości liczą jedną kwotę.
+    if cfg.forma_prawna == "jdg":
+        for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+            if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
+                continue
+            if uslugi_zus.dra_za_okres(cfg, conn, okres) or uslugi_rozliczenie.okres_wspolnika_w_miesiacu(
+                conn, okres
+            ):
+                continue
+            try:
+                naleznosc = podatki_skladki.odliczenie_miesiaca(conn, okres).odliczenie_pit
+            except (NieprawidloweDaneError, KonfiguracjaError, PodatkiError) as blad:
+                nie_sprawdzono.append(
+                    Nieustalone(okres, "składki społeczne właściciela", f"składki społeczne właściciela: {blad}")
+                )
+                continue
+            brakuje = naleznosc - _wplacono(conn, wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres)
+            if naleznosc <= 0 or brakuje <= 0:
+                continue
+            pozycje.append(
+                _pozycja(
+                    "ZUS DRA",
+                    "wpłata",
+                    okres,
+                    termin,
+                    dzisiaj,
+                    _naprawa_wplaty(wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA, okres),
+                    brakuje=brakuje,
+                )
+            )
 
     # Zaliczki PIT płatnika (PIT-4) są w obu torach: wypłata z zatwierdzonej listy
     # to zaliczka pobrana przez płatnika, niezależnie od rodzaju księgi (art. 42 ust. 1).
