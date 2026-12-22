@@ -16348,7 +16348,7 @@ def _polecenie_faktury_cykliczne_znaczniki(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        szablon = klienci_polecenia.ustaw_znaczniki_szablonu_cyklicznego(
+        wynik = klienci_polecenia.ustaw_znaczniki_szablonu_cyklicznego(
             cfg,
             conn,
             args.id,
@@ -16360,18 +16360,12 @@ def _polecenie_faktury_cykliczne_znaczniki(args: argparse.Namespace) -> int:
         return 1
     finally:
         conn.close()
-    print(
-        f"Szablon nr {szablon.id} ({szablon.nazwa}): JST {_odpowiedz_znacznika_tekst(szablon.jst)}, "
-        f"GV {_odpowiedz_znacznika_tekst(szablon.gv)}."
-    )
+    print(klienci_polecenia.opis_zapisu_znacznikow(wynik))
     return 0
 
 
-def _odpowiedz_znacznika_tekst(odpowiedz: bool | None) -> str:
-    return "brak odpowiedzi" if odpowiedz is None else ("tak" if odpowiedz else "nie")
-
-
 def _polecenie_faktury_cykliczne_lista(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci.polecenia import opis_odpowiedzi
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 
     _cfg, conn = _otworz_baze(args)
@@ -16387,7 +16381,8 @@ def _polecenie_faktury_cykliczne_lista(args: argparse.Namespace) -> int:
         print(
             f"{s.id:>4}  {s.nazwa} — {s.nabywca_nazwa} (NIP {s.nabywca_nip}), "
             f"co {s.co_ile_miesiecy} mies., dzień {s.dzien_wystawienia}, "
-            f"od {s.od.isoformat()}, pozycji: {len(s.pozycje)}{stan}"
+            f"od {s.od.isoformat()}, pozycji: {len(s.pozycje)}, "
+            f"JST {opis_odpowiedzi(s.jst, s.jst_nip, s.jst_nazwa)}, GV {opis_odpowiedzi(s.gv, s.gv_nip, s.gv_nazwa)}{stan}"
         )
     return 0
 
@@ -16502,14 +16497,16 @@ def _polecenie_faktury_plan_lista(args: argparse.Namespace) -> int:
 
 
 def _polecenie_faktury_plan_podglad(args: argparse.Namespace) -> int:
+    from eliczydlo.klienci import polecenia as klienci_polecenia
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 
     cfg, conn = _otworz_baze(args)
     try:
-        plan = uslugi_kartoteka.plan_po_id(conn, args.id)
-        netto, vat, brutto = uslugi_kartoteka.suma_planu(
-            plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
+        podglad = klienci_polecenia.pobierz_plan_faktury(
+            cfg, conn, args.id, kontekst=_kontekst(cfg, "faktury plan podgląd")
         )
+        plan = podglad.plan
+        netto, vat, brutto = podglad.netto, podglad.vat, podglad.brutto
         termin = uslugi_kartoteka.termin_z_planu(
             plan, date.fromisoformat(str(plan.pola["data_wystawienia"]))
         )
@@ -16523,6 +16520,8 @@ def _polecenie_faktury_plan_podglad(args: argparse.Namespace) -> int:
     p = plan.pola
     print(f"  nabywca: {p['nabywca_nazwa']} (NIP {plan.nabywca_nip})")
     print(f"    adres: {p['nabywca_adres_l1']} / {p['nabywca_adres_l2']}")
+    print(f"  JST: {podglad.jst.opis()}")
+    print(f"  GV: {podglad.gv.opis()}")
     print(f"  data wystawienia: {p['data_wystawienia']}, data sprzedaży: {p['data_sprzedazy']}")
     if plan.termin_platnosci_dni is None:
         print("  termin płatności: faktura bez terminu")

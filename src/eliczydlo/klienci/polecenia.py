@@ -133,6 +133,8 @@ from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.edeklaracje.bramka import rok_kwoty_autoryzujacej
 from eliczydlo.faktury.model import (
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
     DaneFaktury,
     PodgladZaliczki,
     PozycjaFaktury,
@@ -1851,20 +1853,33 @@ def wystaw_fakture_z_planu(
     if data_sprzedazy_nadpisana is not None:
         pola["data_sprzedazy"] = data_sprzedazy_nadpisana.isoformat()
     if plan.szablon_id is not None:
-        # Plan cykliczny bierze odpowiedzi JST i GV z szablonu, gdy plan ich nie ma. Brak w obu miejscach to
-        # odmowa PRZED numerem, z miejscem, gdzie odpowiedź wpisać (szablon nie zgaduje, plan też nie).
+        # Plan cykliczny bierze odpowiedzi JST i GV z szablonu, gdy plan ich nie ma.
         pola = uslugi_kartoteka.znaczniki_planu(conn, plan.szablon_id, pola)
-        brak = [znacznik for znacznik in ("JST", "GV") if pola.get(znacznik.lower()) is None]
-        if brak:
-            raise BladFormularzaFakturyError(
-                "znaczniki JST i GV",
-                f"szablon cykliczny nr {plan.szablon_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, "
-                "a program tego nie zgaduje. Uzupełnij odpowiedzi w szablonie: `faktury cykliczne znaczniki "
-                f"--id {plan.szablon_id} --jst tak|nie --gv tak|nie` (dla „tak” podaj NIP i nazwę podmiotu: "
-                "--jst-nip, --jst-nazwa, --gv-nip, --gv-nazwa). W oknie: Szablony cykliczne, przycisk „Znaczniki JST i GV”. "
-                "Na stronie: szablon nr "
-                f"{plan.szablon_id}, „Znaczniki JST i GV”. Potem wystaw plan ponownie; plan nie zostaje zablokowany.",
-            )
+    brak = [znacznik for znacznik in ("JST", "GV") if pola.get(znacznik.lower()) is None]
+    if brak and plan.szablon_id is not None:
+        # Brak w obu miejscach to odmowa PRZED numerem, z miejscem, gdzie odpowiedź wpisać (szablon nie zgaduje).
+        raise BladFormularzaFakturyError(
+            "znaczniki JST i GV",
+            f"szablon cykliczny nr {plan.szablon_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, "
+            "a program tego nie zgaduje. Uzupełnij odpowiedzi w szablonie: `faktury cykliczne znaczniki "
+            f"--id {plan.szablon_id} --jst tak|nie --gv tak|nie` (dla „tak” podaj NIP i nazwę podmiotu: "
+            "--jst-nip, --jst-nazwa, --gv-nip, --gv-nazwa). W oknie: szablony cykliczne, przycisk „Znaczniki JST i GV…”. "
+            "Na stronie: szablon nr "
+            f"{plan.szablon_id}, „Znaczniki JST i GV”. Potem wystaw plan ponownie; plan nie zostaje zablokowany.",
+        )
+    if brak:
+        # Plan „podobna” nie ma szablonu, do którego dałoby się wrócić po odpowiedzi: brak JST albo GV w jego
+        # nagłówku (plan sprzed zapisu tych odpowiedzi) to odmowa z drogą naprawy: odrzucić i przygotować ponownie.
+        raise BladFormularzaFakturyError(
+            "znaczniki JST i GV",
+            f"plan „podobna” nr {plan_id} nie ma odpowiedzi na pytanie o {' i '.join(brak)}, a program tego nie "
+            "zgaduje. Plan nie ma formularza, w którym dałoby się je uzupełnić, więc go odrzuć: "
+            f"`faktury plan odrzuc --id {plan_id}`, a potem przygotuj „podobną” ponownie z odpowiedziami na JST "
+            f"i GV: `faktury podobna --faktura {plan.numer_zrodlowy} --jst tak|nie --gv tak|nie` (przy „tak” "
+            "także --jst-nip i --jst-nazwa albo --gv-nip i --gv-nazwa). W oknie: Plany faktur, „Odrzuć plan”, "
+            "potem „Przygotuj plan podobnej” z odpowiedziami JST i GV. Na stronie: Plany faktur, odrzucenie planu, "
+            "potem formularz „Przygotuj plan” z odpowiedziami JST i GV. Plan nie zostaje zablokowany.",
+        )
     termin = uslugi_kartoteka.termin_z_planu(plan, data_planu)
     try:
         kody_gtu = rv_model.kody_gtu(plan.gtu or "")
@@ -1963,16 +1978,45 @@ def wystaw_fakture_z_planu(
     return wynik
 
 
+def opis_odpowiedzi(tak: bool | None, nip: str | None, nazwa: str | None) -> str:
+    """Odpowiedź JST albo GV jednym zdaniem dla człowieka. Okno, strona i CLI biorą je stąd, więc listy
+    szablonów i podglądy planów mówią to samo."""
+    if tak is None:
+        return "brak odpowiedzi"
+    if not tak:
+        return "nie"
+    return f"tak (NIP {nip}, nazwa {nazwa})"
+
+
+@dataclass(frozen=True)
+class ZnacznikPlanu:
+    """Odpowiedź JST albo GV planu tak, jak pójdzie na fakturę: wybór i Podmiot3 wyznacza ta sama funkcja co
+    wystawienie (`formularze_faktury._znacznik_podmiotu`). `blad` to powód, dla którego ten plan nie da się wystawić."""
+
+    znacznik: str
+    tak: bool | None
+    nip: str | None = None
+    nazwa: str | None = None
+    blad: str | None = None
+
+    def opis(self) -> str:
+        if self.blad is not None:
+            return f"nie do wystawienia: {self.blad}"
+        return opis_odpowiedzi(self.tak, self.nip, self.nazwa)
+
+
 @dataclass(frozen=True)
 class PodgladPlanu:
     """Podgląd treści planu (`plan_faktury`) dla okna i strony: treść
-    planu plus sumy policzone tym samym licznikiem co XML faktury.
-    Czysty odczyt."""
+    planu plus sumy policzone tym samym licznikiem co XML faktury oraz odpowiedzi JST i GV
+    tak, jak pójdą na fakturę. Czysty odczyt."""
 
     plan: fak_kartoteka.PlanFaktury
     netto: Decimal
     vat: Decimal
     brutto: Decimal
+    jst: ZnacznikPlanu
+    gv: ZnacznikPlanu
     #: Ostrzeżenie art. 9a dla nabywcy z listy pracodawców; `None`, gdy go nie ma.
     ostrzezenie_9a: str | None = None
 
@@ -2308,13 +2352,64 @@ def pobierz_plan_faktury(
     netto, vat, brutto = uslugi_kartoteka.suma_planu(
         plan.pozycje, date.fromisoformat(str(plan.pola["data_sprzedazy"]))
     )
+    pola = plan.pola
+    if plan.szablon_id is not None:
+        # Te same odpowiedzi co przy wystawieniu: gdy plan ich nie niesie, biorą się z szablonu.
+        pola = uslugi_kartoteka.znaczniki_planu(conn, plan.szablon_id, pola)
 
     return PodgladPlanu(
         plan=plan,
         netto=netto,
         vat=vat,
         brutto=brutto,
+        jst=_znacznik_planu("JST", pola, ROLA_PODMIOT3_JST, "jednostki podrzędnej JST", plan.nabywca_nip),
+        gv=_znacznik_planu("GV", pola, ROLA_PODMIOT3_GV, "członka grupy VAT", plan.nabywca_nip),
         ostrzezenie_9a=_ostrzezenie_9a(cfg, plan.nabywca_nip),
+    )
+
+
+def _znacznik_planu(
+    znacznik: str, pola: dict[str, Any], rola: int, opis: str, nabywca_nip: str
+) -> ZnacznikPlanu:
+    """Odpowiedź z nagłówka planu przez taką samą regułę co wystawienie (`_przygotuj_dane_z_formularza` idzie
+    przez `formularze_faktury._znacznik_podmiotu`). Brak odpowiedzi albo podmiotu zapisuje się jako `blad`, nie jako „nie”."""
+    klucz = znacznik.lower()
+    try:
+        tak, podmioty = formularze_faktury._znacznik_podmiotu(
+            znacznik, pola.get(klucz), pola.get(f"{klucz}_nip"), pola.get(f"{klucz}_nazwa"), rola, opis
+        )
+    except BladFormularzaFakturyError as blad:
+        return ZnacznikPlanu(znacznik=znacznik, tak=None, blad=str(blad))
+    if not podmioty:
+        return ZnacznikPlanu(znacznik=znacznik, tak=False)
+    if rola == ROLA_PODMIOT3_GV and podmioty[0].nip == nabywca_nip:
+        # Ta sama reguła co `DaneFaktury`: przy GV nabywcą jest grupa VAT, więc jej członek nie ma NIP nabywcy.
+        return ZnacznikPlanu(
+            znacznik=znacznik,
+            tak=None,
+            blad="przy GV nabywcą jest grupa VAT, a członek nie może mieć NIP nabywcy.",
+        )
+    return ZnacznikPlanu(znacznik=znacznik, tak=True, nip=podmioty[0].nip, nazwa=podmioty[0].nazwa)
+
+
+def opis_zapisu_znacznikow(wynik: uslugi_kartoteka.WynikZnacznikow) -> str:
+    """Zdanie o zapisie odpowiedzi JST i GV szablonu z listą planów, które je dostały. CLI, okno i strona wypisują
+    to samo, a plany wystawione, w toku wystawiania i odrzucone wprost zostają bez zmian."""
+    szablon = wynik.szablon
+    zdanie = (
+        f"Zapisano odpowiedzi JST i GV szablonu nr {szablon.id} ({szablon.nazwa}): "
+        f"JST {opis_odpowiedzi(szablon.jst, szablon.jst_nip, szablon.jst_nazwa)}, "
+        f"GV {opis_odpowiedzi(szablon.gv, szablon.gv_nip, szablon.gv_nazwa)}."
+    )
+    if wynik.plany:
+        numery = ", ".join(str(plan_id) for plan_id in wynik.plany)
+        return (
+            f"{zdanie} Plany czekające z tego szablonu dostały te odpowiedzi: nr {numery}. "
+            "Plany w toku wystawiania, wystawione i odrzucone nie zmieniły się."
+        )
+    return (
+        f"{zdanie} Nie ma planu czekającego z tego szablonu; plany w toku wystawiania, wystawione "
+        "i odrzucone nie zmieniły się."
     )
 
 
@@ -10188,8 +10283,9 @@ def ustaw_znaczniki_szablonu_cyklicznego(
     gv: str | bool | None,
     gv_nip: str | None,
     gv_nazwa: str | None,
-) -> fak_kartoteka.SzablonCykliczny:
-    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu (CLI, okno i strona). Zakres i odmowy robi usluga."""
+) -> uslugi_kartoteka.WynikZnacznikow:
+    """`faktury cykliczne znaczniki`: odpowiedzi JST i GV szablonu (CLI, okno i strona) oraz plany czekające, które
+    je dostały. Zakres i odmowy robi usluga."""
     del cfg
     return uslugi_kartoteka.ustaw_znaczniki_szablonu(
         conn,

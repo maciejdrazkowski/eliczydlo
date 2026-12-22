@@ -72,7 +72,7 @@
   {% for p in plany %}
   <section id="plan-{{ p.id }}">
     <h3>Plan nr {{ p.id }} — {{ p.zrodlo }} (stan: {{ p.status }})</h3>
-    <p>{{ p.nabywca }}. Data wystawienia: {{ p.data_wystawienia }}, data
+    <p>{{ p.nabywca }}. JST: {{ p.jst }}. GV: {{ p.gv }}. Data wystawienia: {{ p.data_wystawienia }}, data
     sprzedaży: {{ p.data_sprzedazy }}, termin płatności: {{ p.termin }}.
     GTU: {{ p.gtu }}, TP: {{ p.tp }}, usługa budowlana: {{ p.budowlana }}, usługa z art. 19a ust. 5 pkt 4: {{ p.art19a }}, usługa z art. 19a ust. 3 i 4: {{ p.art19a34 }}, usługa okresowa: {{ p.okresowa }}.</p>
     <div class="tabela-przewijana">
@@ -328,7 +328,7 @@
           <td data-label="Stan">{{ s.stan }}</td>
           <td data-label="Akcja">
             <details>
-              <summary>Znaczniki JST i GV: JST {% if s.jst is none %}brak odpowiedzi{% elif s.jst %}tak{% else %}nie{% endif %}, GV {% if s.gv is none %}brak odpowiedzi{% elif s.gv %}tak{% else %}nie{% endif %}</summary>
+              <summary>Znaczniki JST i GV: JST {{ s.jst }}; GV {{ s.gv }}</summary>
               <form method="post" action="/faktury-sprzedaz/szablony/{{ s.id }}/znaczniki" hx-post="/faktury-sprzedaz/szablony/{{ s.id }}/znaczniki" hx-target="#szablon-wynik-{{ s.id }}">
                 <input type="hidden" name="csrf" value="{{ csrf }}">
                 <input type="hidden" name="token_operacji" value="{{ s.token_znaczniki }}">
