@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from lxml import etree
 
 from datetime import date
 from decimal import Decimal
@@ -53,6 +54,11 @@ def test_strona_pokazuje_formularze_i_progi(klient, konto, csrf_sesji, spolka_z_
     assert "Zatrudnienie w etatach" in tekst
     assert 'action="/sprawozdanie/podpis"' in strona.text
     assert 'name="czlonkowie_tekst"' in strona.text
+    # Dane zasiane w fixturze (rok 2026, bez roku poprzedniego, 5 etatów, przychody 1 000 zł) dają mikro
+    # i brak obowiązku badania. Wynik progów musi być na stronie, a nie tylko statyczny nagłówek.
+    assert "Kategoria jednostki: <strong>mikro</strong>." in strona.text
+    assert "Rok bieżący: aktywa " in strona.text
+    assert "Obowiązek badania: nie." in strona.text
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -316,3 +322,70 @@ def test_kazdy_formularz_post_strony_ma_csrf_z_sesji(klient, konto, csrf_sesji, 
     assert len(formularze) >= 3
     for formularz in formularze:
         assert f'<input type="hidden" name="csrf" value="{csrf_sesji}">' in formularz
+
+
+@pokrywa_mutacje("eksportuj_sprawozdanie_xml")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_xml_starszego_okresu_przy_otwartym_nowym_ma_rok_wybrany(
+    klient, konto, csrf_sesji, spolka_z_okresem, ustawienia, forma_prawna, monkeypatch
+):
+    """Wybrany 2026 i otwarty 2027: plik e-Sprawozdania niesie rok wybrany na stronie, a nie najnowszy okres,
+    i zapis zostawia wpis dziennika. Spółka wpisana do KRS 1.01.2026 powstała w pierwszym dniu okresu, więc
+    kolumna roku poprzedniego jest zerowa i usługa nie odmawia. Gdyby trasa wzięła najnowszy okres, plik byłby
+    za 2027 i odmówiłby (rok niezakończony), więc test wtedy jest czerwony."""
+    stary = _okres_id(spolka_z_okresem)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka_z_okresem,
+        kontekst=kontekst_testowy("nowy rok XML"),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    zdarzenia_podmiotu.zapisz_zdarzenie(
+        spolka_z_okresem,
+        rodzaj="wpis_krs",
+        data=date(2026, 1, 1),
+        kontekst=kontekst_testowy(reason="wpis KRS strony XML", nip=ustawienia.cfg.firma_nip),
+    )
+    monkeypatch.setattr("eliczydlo.uslugi.ksiegi._dzis", lambda: date(2027, 1, 10))
+    odp = klient.post(
+        "/sprawozdanie/podpis",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-operacji-xml-podpis-0123456789",
+            "podpisal": "Testowy Prezes",
+            "dzien": "2027-03-15",
+            "zarzad": "wieloosobowy",
+            "okres_id": str(stary),
+            "czlonkowie_tekst": "Anna Nowak: oswiadczenie\nPiotr Kowal: odmowa",
+        },
+    )
+    assert "Podpis sprawozdania zapisany." in odp.text
+    odp = klient.post(
+        "/sprawozdanie/teksty",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-operacji-xml-teksty-0123456789",
+            "okres_id": str(stary),
+            "uproszczenia": "Nie stosowano uproszczeń.",
+            "kontynuacja": "tak",
+            "zagrozenie": "nie",
+            "zagrozenie_opis": "",
+            "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym.",
+        },
+    )
+    assert "Teksty e-Sprawozdania zapisany." in odp.text
+    odp = klient.post(
+        "/sprawozdanie/xml",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-operacji-xml-plik-0123456789",
+            "okres_id": str(stary),
+            "kurs_eur": "4,3100",
+        },
+    )
+    assert odp.status_code == 200
+    dokument = etree.fromstring(odp.content)
+    assert dokument.xpath("//*[local-name()='OkresOd']/text()") == ["2026-01-01"]
+    assert dokument.xpath("//*[local-name()='OkresDo']/text()") == ["2026-12-31"]
+    assert liczba_dziennika(ustawienia, "sprawozdanie_xml") == 1
