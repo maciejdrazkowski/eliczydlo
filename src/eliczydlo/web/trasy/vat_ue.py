@@ -427,7 +427,7 @@ def nabycie_odliczenie(
                 "Podaj id nabycia (liczbę) z komunikatu odmowy przed zapisem prawa do odliczenia.",
                 kod="vat_ue.nabycie_id",
             )
-        polecenia.ustaw_odliczenie_nabycia_ue(
+        uwaga = polecenia.ustaw_odliczenie_nabycia_ue(
             kon.cfg,
             kon.conn,
             int(nabycie_id),
@@ -436,7 +436,7 @@ def nabycie_odliczenie(
             kontekst=kon.kontekst("vat-ue: prawo do odliczenia"),
             proporcja_szacunkowa=proporcja_szacunkowa or None,
         )
-        return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}."]
+        return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}.{uwaga}"]
 
     # Odmowa przed zmianą albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(

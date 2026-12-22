@@ -14097,9 +14097,10 @@ def ustaw_odliczenie_nabycia_ue(
     srodek_trwaly: str | None,
     kontekst: Kontekst,
     proporcja_szacunkowa: str | None = None,
-) -> None:
-    """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana."""
-    uslugi_towary_ue.ustaw_odliczenie(
+) -> str:
+    """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
+    Zwraca zdanie o złożonym JPK, który zmiana obejmuje, albo pusty tekst."""
+    return uslugi_towary_ue.ustaw_odliczenie(
         conn,
         kontekst=kontekst,
         nabycie_id=nabycie_id,

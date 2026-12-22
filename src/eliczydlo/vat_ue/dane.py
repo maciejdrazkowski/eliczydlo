@@ -21,7 +21,7 @@ Odmowy (wyjątek, nie cicha pozycja):
   * WDT bez numeru VAT UE nabywcy (`rodzaj_id != 'vat_ue'`);
   * ujemna suma pozycji po stronie kontrahenta: informacja niesie tylko dodatnie pozycje.
     Korekta zmniejszająca WNT idzie w JPK do okresu przyczyny (art. 30a ust. 1a), a w VAT-UE
-    korektą VAT-UEK za okres pierwotnego nabycia, poza programem. Gdy suma pozycji kontrahenta
+    do okresu pierwotnego nabycia, więc po złożeniu informacji zmienia ją VAT-UEK. Gdy suma pozycji kontrahenta
     w miesiącu jest ujemna, odmawiamy całej informacji za ten miesiąc, bez cichego pominięcia pozycji;
   * korekta, której korzeń nie ma wiersza w rejestrze (nie wiadomo, za który
     okres ją ująć).
@@ -159,7 +159,8 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
             _dodaj(sumy, (GRUPA_USL, prefiks_vat_ue(kod_kraju), nip, FLAGA_USLUGA), Decimal(k_12))
 
     # WNT z rejestru nabyć: kwota to podstawa w złotych po kursie (jak w JPK, K_23).
-    for nabycie in rv_nabycie.wiersze_okresu(conn, okres):
+    # Korekta należy do okresu nabycia pierwotnego, tak jak korekta WDT.
+    for nabycie in rv_nabycie.wiersze_okresu(conn, okres, dla_vat_ue=True):
         # Migracja 0167 wymusza kod kraju dla WNT, więc warunek nie gubi wierszy.
         if nabycie.rodzaj == "WNT" and nabycie.kod_kraju_tin is not None:
             # Numer spoza XSD (np. sprzed kontroli przy zapisie) blokuje cały plik, więc odmawiamy z id wiersza.
@@ -232,8 +233,8 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
         if suma < 0:
             raise VatUeError(
                 f"Suma pozycji {klucz[0]} dla kontrahenta {klucz[1]} {klucz[2]} za {okres} "
-                f"wynosi {suma} zł, czyli jest ujemna. Informacja VAT-UE nie niesie ujemnej pozycji: korektę "
-                "zmniejszającą składa się VAT-UEK za okres pierwotnego nabycia, poza programem. "
+                f"wynosi {suma} zł, czyli jest ujemna. Informacja VAT-UE nie niesie ujemnej pozycji. Sprawdź korekty tego "
+                "kontrahenta: zmniejszają więcej, niż wykazano. "
                 "Informacja za ten miesiąc nie powstanie.",
                 kod="vat_ue.ujemna_pozycja",
             )

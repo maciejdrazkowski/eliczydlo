@@ -286,6 +286,7 @@ Kilka stawek w jednym dokumencie (np. 23 % i 5 % na fakturze z UE): osobny wiers
 unikalny to rodzaj, kontrahent, dowód i stawka wśród wierszy niewycofanych (migracja 0476). Druga stawka musi mieć te same daty,
 walutę, kurs i prawo do odliczenia, inaczej odmowa (`rejestr_vat.nabycie_dokument`). JPK łączy wiersze
 jednego dokumentu w jeden wiersz z sumami (`nabycie.zgrupuj_dokumenty`); VAT-UE sumuje je po kontrahencie.
+Zmiana prawa do odliczenia obejmuje cały dokument, a znacznik środka trwałego tylko wskazany wiersz z jego korektami.
 Stawki będące środkiem trwałym i pozostałe mają w ewidencji zakupu osobne wiersze (K_40/K_41 i K_42/K_43).
 
 Korekta nabycia (`rejestr-vat nabycie-korekta --id N --dowod NOTA --data-wystawienia RRRR-MM-DD --kwota K
@@ -298,6 +299,7 @@ noty. Okres korekty wyznacza dzień powstania przyczyny obniżenia (art. 30a ust
 (art. 31b ust. 1). Limit liczy się w walucie nabycia (suma korekt w walucie nie przekracza kwoty nabycia), a nota,
 która zamyka tę kwotę do zera, dostaje netto i VAT równe pozostałym złotym, więc suma korekt zgadza się co do grosza.
 Nota wcześniejsza niż wystawienie nabycia pierwotnego albo z przyszłości odmawia (`rejestr_vat.nabycie_korekta_data_noty`).
+W VAT-UE korekta należy do okresu nabycia pierwotnego, więc po złożeniu informacji zmienia ją VAT-UEK.
 Korekta do okresu z złożonym JPK
 wymaga `--potwierdzam-korekte-jpk` (zob. niżej). Okres ze złożonym JPK, albo wysłany bez wyniku, odmawia wpisu
 wszelkiego nowego wiersza nabycia (WNT, import, korekta) z kodem `rejestr_vat.nabycie_okres_zlozony`. Potwierdzenie
@@ -352,9 +354,12 @@ K_19 = 600,00, K_20 = 138,00.
   KORZEN`). Wpis na korekcie odmawia. Stawkę krajową bierze się z pozycji korzenia: korekta z nową wartością pozycji
   dostaje stawkę tej pozycji, a jej pary przed i po muszą się dopasować do pozycji korzenia po treści (nazwa,
   ilość, jednostka, cena, netto, stawka). Brak dopasowania to odmowa z numerem korekty, bez zgadywania;
-- korekta typu 2 zwiększa podstawę w miesiącu swojego wystawienia M. Zwiększenie 0 % wykazuje się w M tylko przy
-  dowodzie przed terminem M i gdy korzeń ma dowód. Inaczej zwiększenie idzie ze stawką krajową w późniejszym z
-  okresów M i okresu, w którym korzeń wykazałby się bez dowodu (art. 29a ust. 17 i art. 42 ust. 12 ustawy o VAT).
+- korekta typu 2 zmienia podstawę w miesiącu swojego wystawienia M i ma stawkę dostawy. Gdy korzeń wychodzi z 0 %
+  (także po dowodzie otrzymanym po terminie, art. 42 ust. 12a), korekta też ma 0 %, w późniejszym z okresów M i okresu
+  wykazania korzenia. Bez 0 % idzie ze stawką krajową w późniejszym z okresów M i okresu, w którym korzeń wykazuje się bez
+  dowodu (art. 29a ust. 17 i art. 42 ust. 12 ustawy o VAT);
+- korekta, która jedną stawkę krajową podnosi, a drugą obniża, dzieli się według różnic pozycji po kursie faktury, także
+  gdy suma zmian wynosi 0. Z kilku jednakowych pozycji faktury bierze się dowolną, jeśli mają tę samą stawkę krajową.
   Ta reguła to wykładnia do potwierdzenia przez księgowego.
 
 WDT z dowodem przychodzącym po terminie okresu powstania obowiązku (art. 42 ust. 12a):

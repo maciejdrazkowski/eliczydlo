@@ -186,9 +186,9 @@ def ustaw_odliczenie(
     odliczenie: str | None,
     proporcja_szacunkowa: str | None = None,
     srodek_trwaly: str | None = None,
-) -> None:
+) -> str:
     """Prawo do odliczenia dla nabycia zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana.
-    Ta sama funkcja dla CLI, okna i strony."""
+    Zwraca zdanie o złożonym JPK, który zmiana obejmuje, albo pusty tekst. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         wybor = prawo_do_odliczenia(
             conn,
@@ -198,7 +198,7 @@ def ustaw_odliczenie(
         )
         # Wycofane nabycie odmawia przed wymogiem wyboru środka trwałego, więc użytkownik dostaje prawdziwy powód.
         rv_nabycie.sprawdz_aktywne(conn, nabycie_id=nabycie_id)
-        rv_nabycie.ustaw_odliczenie(
+        okresy = rv_nabycie.ustaw_odliczenie(
             conn,
             nabycie_id=nabycie_id,
             prawo_do_odliczenia=wybor.prawo,
@@ -206,6 +206,13 @@ def ustaw_odliczenie(
             udzial_pojazdu=wybor.udzial,
             srodek_trwaly=_wymagany_srodek(srodek_trwaly),
         )
+        zlozone = [okres for okres in okresy if rv_model.jpk_blokuje_wiersz(conn, okres)]
+    if not zlozone:
+        return ""
+    return (
+        f" JPK za {', '.join(zlozone)} jest już złożony albo wysłany: zmiana dotrze do niego dopiero korektą, którą składa "
+        "się ręcznie."
+    )
 
 
 def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: int) -> str:
@@ -227,9 +234,10 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
                 kod="rejestr_vat.wycofane_juz",
             )
         # VAT-UE obejmuje tylko WNT. Import (IMP) do informacji nie wchodzi, więc jego złożenie nie blokuje usunięcia.
-        if rodzaj == "WNT" and uslugi_vat_ue.zlozona(conn, okres):
+        okres_informacji = rv_nabycie.okres_vat_ue(conn, nabycie_id)
+        if rodzaj == "WNT" and uslugi_vat_ue.zlozona(conn, okres_informacji):
             raise NieprawidloweDaneError(
-                f"Informacja VAT-UE za {okres} jest już złożona, więc WNT {nabycie_id} nie da się usunąć. Wycofaj je "
+                f"Informacja VAT-UE za {okres_informacji} jest już złożona, więc WNT {nabycie_id} nie da się usunąć. Wycofaj je "
                 f"z uzasadnieniem (`rejestr-vat nabycie-wycofaj --id {nabycie_id} --uzasadnienie TEKST`, w oknie i na "
                 "stronie „Wycofaj nabycie”), a potem złóż korektę.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
@@ -264,11 +272,14 @@ def wycofaj_nabycie(
     korektę składa się ręcznie, bo nic nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         okres = rv_nabycie.wycofaj_nabycie(conn, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie)
-        zlozone = _zlozono(conn, okres)
+        # Korekta zmienia VAT-UE za okres nabycia pierwotnego, a JPK za swój okres.
+        zlozone = [
+            o for o in dict.fromkeys((okres, rv_nabycie.okres_vat_ue(conn, nabycie_id))) if _zlozono(conn, o)
+        ]
     tekst = f"Wycofano nabycie id={nabycie_id} za {okres}."
     if zlozone:
         tekst += (
-            f" Za {okres} złożono już VAT-UE albo JPK: wpis zniknie z pliku dopiero korektą, "
+            f" Za {', '.join(zlozone)} złożono już VAT-UE albo JPK: wpis zniknie z pliku dopiero korektą, "
             "którą składa się ręcznie; program jej nie wysyła."
         )
     return tekst
@@ -290,8 +301,15 @@ def wycofaj_dowod(
         rodzaj = rv_nabycie.wycofaj_dowod(
             conn, faktura_sprzedazy_id=faktura_sprzedazy_id, uzasadnienie=uzasadnienie
         )
+        inna = rv_nabycie.faktura_z_dowodem_lancucha(
+            conn, faktura_sprzedazy_id=faktura_sprzedazy_id, rodzaj=rodzaj
+        )
         zlozone = [okres for okres in okresy if _zlozono(conn, okres)]
     tekst = (
+        f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Ta sama dostawa ma jeszcze aktywny dowód na fakturze "
+        f"id={inna}, więc dalej liczy się według niego. Jeśli i on jest błędny, wycofaj go osobno."
+        if inna is not None
+        else
         f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Bez dowodu dostawa nie wejdzie jako 0 %, "
         "tylko ze stawką krajową (bez stawki program wskaże brak). Brak dowodu program pokazuje tylko do terminu "
         "deklaracji, w której dowód jeszcze daje 0 %; potem już go nie wskazuje."

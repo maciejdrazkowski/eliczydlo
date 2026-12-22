@@ -1452,6 +1452,123 @@ def test_korekta_typu_2_bez_dowodu_zwieksza_stawke_krajowa_w_pozniejszym_okresie
     assert sorted(w.dowod_sprzedazy for w in listopad.sprzedaz if "k_19" in w.kwoty) == ["FK/2026/2", "FV/2026/1"]
 
 
+def _dowod(conn, faktura: int, rodzaj: str, dzien: date) -> None:
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj=rodzaj, data_otrzymania=dzien, dokument="DOW/1/2026", dzisiaj=dzien,
+    )
+
+
+def test_obnizka_eksportu_z_dowodem_po_terminie_korekty_ma_zero_procent(cfg_i_baza):
+    # Eksport 15.09.2026 na 10 000,00 zł, zwrot 20.09.2026 na 4 000,00 zł (TypKorekty 2), dowód 10.11.2026: po terminie za
+    # wrzesień (26.10), przed terminem za październik (25.11). Dostawa wychodzi w październiku z 0 %, więc korekta też:
+    # K_22 = 10 000 - 4 000 = 6 000,00 zł, K_19 i K_20 = 0. We wrześniu nie ma nic.
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-09-15", kod="US", pozycje=(("0 EX", "10000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=korzen, stawka_vat="23", cena="netto")
+    _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 EX", "6000.00"),), typ=2,
+    )
+    _dowod(conn, korzen, "EKS", date(2026, 11, 10))
+
+    pazdziernik = jpk_dane.zbierz(conn, "2026-10")
+    assert (pazdziernik.k_22, pazdziernik.k_19, pazdziernik.k_20) == (Decimal("6000.00"), Decimal("0"), Decimal("0"))
+    assert jpk_dane.zbierz(conn, "2026-09").k_22 == Decimal("0")
+
+
+def test_obnizka_wdt_z_dowodem_po_terminie_ma_zero_procent_w_jpk_i_vat_ue(cfg_i_baza):
+    # WDT 15.09.2026 na 1 000,00 zł, rabat 05.10.2026 na 400,00 zł (TypKorekty 2), dowód 30.11.2026. Dostawa wraca do
+    # września z 0 % (art. 42 ust. 12a), korekta wchodzi w październiku: K_21 = 1 000,00 i -400,00 zł. Listopad bez stawki
+    # krajowej. VAT-UE za wrzesień 1 000 - 400 = 600 zł. Skrzynka wskazuje też plik za październik.
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-09-15", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=korzen, stawka_vat="23", cena="netto")
+    korekta = _korekta_pary(
+        conn, 2, data="2026-10-05", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 WDT", "600.00"),), typ=2,
+    )
+    _dowod(conn, korzen, "WDT", date(2026, 11, 30))
+
+    assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("1000.00")
+    assert jpk_dane.zbierz(conn, "2026-10").k_21 == Decimal("-400.00")
+    assert jpk_dane.zbierz(conn, "2026-11").k_19 == Decimal("0")
+    assert vat_dane.zbierz(conn, "2026-09").pozycje == {("WDT", "DE", "123456789", 1): 600}
+    braki = nabycie.brakujace_wywozu(conn, date(2026, 12, 1))
+    assert [b.naprawa for b in braki if b.faktura_sprzedazy_id == korekta] == [
+        "złóż korektę JPK za 2026-10, jeśli plik już poszedł"
+    ]
+
+
+def test_obnizka_wdt_bez_dowodu_zmniejsza_stawke_krajowa(cfg_i_baza):
+    # WDT 1 000,00 zł z września bez dowodu, rabat 400,00 zł z 20.09.2026 (TypKorekty 2). Listopad: K_19 = 600,00 zł,
+    # K_20 = 600 x 23 % = 138,00 zł.
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-09-15", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=korzen, stawka_vat="23", cena="netto")
+    _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 WDT", "600.00"),), typ=2,
+    )
+    listopad = jpk_dane.zbierz(conn, "2026-11")
+    assert (listopad.k_19, listopad.k_20) == (Decimal("600.00"), Decimal("138.00"))
+
+
+def test_korekta_o_sumie_zero_przenosi_vat_miedzy_stawkami_krajowymi(cfg_i_baza):
+    # WDT bez dowodu: A 600,00 zł (23 %), B 400,00 zł (8 %). Korekta: A na 700,00, B na 300,00, suma zmian 0.
+    # Listopad: K_19 = 700,00, K_20 = 161,00, K_17 = 300,00, K_18 = 24,00 zł.
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-09-15", pozycje=(("0 WDT", "600.00"), ("0 WDT", "400.00")))
+    a, b = _pozycje_id(conn, korzen)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=korzen, stawki_pozycji={a: "23", b: "8"}, cena="netto")
+    _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen, zmiany=((a, "0 WDT", "700.00"), (b, "0 WDT", "300.00")), typ=2,
+    )
+    listopad = jpk_dane.zbierz(conn, "2026-11")
+    assert (listopad.k_19, listopad.k_20) == (Decimal("700.00"), Decimal("161.00"))
+    assert (listopad.k_17, listopad.k_18) == (Decimal("300.00"), Decimal("24.00"))
+
+
+@pytest.mark.parametrize(("stawka_drugiej", "k_19", "k_20", "odmowa"), [("23", "900.00", "207.00", False), ("8", None, None, True)])
+def test_korekta_jednej_z_identycznych_pozycji(cfg_i_baza, stawka_drugiej, k_19, k_20, odmowa):
+    # Dwie takie same pozycje po 500,00 zł, korekta jednej na 400,00 zł, bez dowodu. Przy tej samej stawce 23 % nie ma
+    # znaczenia, która to pozycja: K_19 = 900,00 zł, K_20 = 207,00 zł. Przy 23 % i 8 % nie wiadomo, więc program odmawia.
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-09-15", pozycje=(("0 WDT", "500.00"), ("0 WDT", "500.00")))
+    conn.execute("UPDATE pozycja_faktury_sprzedazy SET nazwa = 'Towar' WHERE faktura_id = ?", (korzen,))
+    conn.commit()
+    a, b = _pozycje_id(conn, korzen)
+    nabycie.zapisz_stawke_krajowa(
+        conn, faktura_sprzedazy_id=korzen, stawki_pozycji={a: "23", b: stawka_drugiej}, cena="netto"
+    )
+    _korekta_pary(conn, 2, data="2026-09-20", korygowana=korzen, zmiany=((a, "0 WDT", "400.00"),), typ=2)
+
+    _wiersze, odmowy = nabycie.wywoz_do_okresu(conn, "2026-11")
+    assert bool(odmowy) is odmowa
+    if not odmowa:
+        listopad = jpk_dane.zbierz(conn, "2026-11")
+        assert (listopad.k_19, listopad.k_20) == (Decimal(k_19), Decimal(k_20))
+
+
+def test_wycofanie_jednego_z_dwoch_dowodow_mowi_o_drugim(cfg_i_baza):
+    # Dowód jest i na fakturze, i na jej korekcie. Po wycofaniu pierwszego dostawa dalej ma 0 % (K_21 za wrzesień 600 zł),
+    # więc komunikat wskazuje fakturę z drugim dowodem i nie mówi o stawce krajowej.
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-09-15", pozycje=(("0 WDT", "1000.00"),))
+    korekta = _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 WDT", "600.00"),), typ=2,
+    )
+    _dowod(conn, korzen, "WDT", date(2026, 10, 10))
+    _dowod(conn, korekta, "WDT", date(2026, 10, 12))
+
+    tekst = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=korzen, uzasadnienie="Dokument innej wysyłki"
+    )
+    assert f"id={korekta}" in tekst
+    assert "stawką krajową" not in tekst
+    assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("600.00")
+
+
 def _mieszana_eksport_i_usluga(conn) -> int:
     """Faktura PLN z 15.09.2026: eksport 0 EX 10 000,00 zł i usługa 23 % 1000,00 zł na jednym wierszu rejestru."""
     return _faktura(
@@ -2066,9 +2183,10 @@ def test_korekta_nabycia_daje_pozycje_vat_ue_po_korekcie(cfg_i_baza):
     assert vat_dane.zbierz(conn, _OKRES).pozycje == {("WNT", "DE", "123456789", 1): 3440}
 
 
-def test_korekta_z_przyczyna_w_miesiacu_bez_nabycia_nie_wchodzi_ujemna_pozycja_vat_ue(cfg_i_baza):
-    # Korekta z 3 października zmniejsza WNT z września. Październik nie ma nabycia tego kontrahenta, więc jego
-    # pozycja VAT-UE byłaby ujemna: informacja za październik odmawia z kodem, a wrześniowa zostaje 4 300 zł.
+def test_korekta_wnt_z_pozniejsza_przyczyna_zmienia_vat_ue_za_okres_nabycia(cfg_i_baza):
+    # WNT z września 4 300,00 zł, korekta 200 EUR x 4,30 = 860,00 zł z przyczyną 3 października i nowe WNT z października
+    # 500 EUR x 4,30 = 2 150,00 zł od tego samego dostawcy. VAT-UE: wrzesień 4 300 - 860 = 3 440 zł, październik 2 150 zł.
+    # W JPK korekta zostaje w październiku: podstawa WNT 2 150 - 860 = 1 290,00 zł.
     _cfg, conn = cfg_i_baza
     pierwotne = _wnt(conn)
     nabycie.zapisz_korekte(
@@ -2079,11 +2197,50 @@ def test_korekta_z_przyczyna_w_miesiacu_bez_nabycia_nie_wchodzi_ujemna_pozycja_v
         kwota=Decimal("200"),
         przyczyna_od_wystawienia=False,
         data_przyczyny=date(2026, 10, 3),
+        dzisiaj=date(2026, 10, 6),
     )
-    assert vat_dane.zbierz(conn, _OKRES).pozycje == {("WNT", "DE", "123456789", 1): 4300}
-    with pytest.raises(VatUeError) as blad:
-        vat_dane.zbierz(conn, "2026-10")
-    assert blad.value.kod == "vat_ue.ujemna_pozycja"
+    nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-FV/2026/20",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 10, 12),
+        data_wystawienia=date(2026, 10, 12),
+        waluta="EUR",
+        kwota=Decimal("500"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        kurs=Decimal("4.30"),
+        tabela_nbp="195/A/NBP/2026",
+        srodek_trwaly=False,
+    )
+
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {("WNT", "DE", "123456789", 1): 3440}
+    assert vat_dane.zbierz(conn, "2026-10").pozycje == {("WNT", "DE", "123456789", 1): 2150}
+    assert sum((w.netto_pln for w in nabycie.wiersze_okresu(conn, "2026-10")), Decimal(0)) == Decimal("1290.00")
+
+
+def test_korekta_wnt_nie_usuwa_sie_po_zlozeniu_vat_ue_za_okres_nabycia(cfg_i_baza):
+    # Korekta należy do października w JPK, ale zmienia VAT-UE za wrzesień. Złożona informacja za wrzesień blokuje usunięcie.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/2",
+        data_wystawienia=date(2026, 10, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2026, 10, 3),
+        dzisiaj=date(2026, 10, 6),
+    )
+    _zloz_vat_ue(conn, _OKRES)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=korekta.id)
+    assert blad.value.kod == "rejestr_vat.nabycie_po_zlozeniu"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 2
 
 
 def _zloz_jpk_v7m(conn, okres: str) -> None:
@@ -2215,6 +2372,42 @@ def test_ustaw_odliczenie_obejmuje_korekty_i_pozostale_stawki_dokumentu(cfg_i_ba
         (pierwsza.id, "brak", None),
         (druga.id, "brak", None),
         (korekta.id, "brak", None),
+    ]
+
+
+def test_srodek_trwaly_zmienia_tylko_wskazana_stawke_z_jej_korekta(cfg_i_baza):
+    # Jedna faktura: maszyna (23 %, środek trwały) i materiały (5 %, nie), korekta maszyny. Zmiana prawa na wierszu
+    # materiałów z odpowiedzią `nie` idzie na cały dokument, a maszyna i jej korekta zostają środkiem trwałym.
+    # Dziennik ma stan przed każdego zmienionego wiersza.
+    _cfg, conn = cfg_i_baza
+    maszyna = _wnt(conn)
+    materialy = _wnt_druga_stawka(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=maszyna.id,
+        dowod="DE-KOR/2026/1",
+        data_wystawienia=date(2026, 9, 20),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=True,
+    )
+    conn.execute("UPDATE rejestr_vat_nabycie_towarow SET srodek_trwaly = 1 WHERE id IN (?, ?)", (maszyna.id, korekta.id))
+    conn.commit()
+
+    okresy = nabycie.ustaw_odliczenie(
+        conn, nabycie_id=materialy.id, prawo_do_odliczenia="brak", proporcja=None, srodek_trwaly=False
+    )
+
+    assert okresy == (_OKRES,)
+    assert [
+        tuple(w)
+        for w in conn.execute(
+            "SELECT id, prawo_do_odliczenia, srodek_trwaly FROM rejestr_vat_nabycie_towarow ORDER BY id"
+        )
+    ] == [(maszyna.id, "brak", 1), (materialy.id, "brak", 0), (korekta.id, "brak", 1)]
+    przed, _po = _dziennik_nabycia(conn, "rejestr_vat_nabycie_odliczenie")[-1]
+    assert przed is not None
+    assert [(w["id"], w["prawo_do_odliczenia"], w["srodek_trwaly"]) for w in przed["objete"]] == [
+        (maszyna.id, "pelne", True), (materialy.id, "pelne", None), (korekta.id, "pelne", True)
     ]
 
 

@@ -11680,7 +11680,7 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_towary_ue.ustaw_odliczenie(
+        uwaga = uslugi_towary_ue.ustaw_odliczenie(
             conn,
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-odliczenie {args.id}"),
             nabycie_id=args.id,
@@ -11688,7 +11688,7 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
             proporcja_szacunkowa=args.proporcja_szacunkowa,
             srodek_trwaly=args.srodek_trwaly,
         )
-        print(f"Prawo do odliczenia zapisane dla nabycia id={args.id}: {args.odliczenie}.")
+        print(f"Prawo do odliczenia zapisane dla nabycia id={args.id}: {args.odliczenie}.{uwaga}")
     finally:
         conn.close()
     return 0

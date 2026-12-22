@@ -602,7 +602,7 @@ class EkranVatUe(QWidget):
         elif id_polecenia == _POL_POZYCJE:
             self._wynik.setPlainText(cast(str, wynik))
         elif id_polecenia == _POL_ODLICZENIE:
-            self._wynik.setPlainText("Prawo do odliczenia zapisane.")
+            self._wynik.setPlainText(f"Prawo do odliczenia zapisane.{cast(str, wynik)}")
         elif id_polecenia == _POL_KOREKTA_NABYCIA:
             w = cast(WynikNabycia, wynik)
             self._korekta_nabycia.potwierdzenie.setChecked(False)
