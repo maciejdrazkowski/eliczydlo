@@ -25,6 +25,7 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rejestr_vat_model
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
@@ -1071,6 +1072,8 @@ def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
     cfg, conn = baza
     zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(8,))
     _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/8", data_uzyskania=date(2026, 8, 1))
+    # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
     platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 10))
     pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
     assert pozycja.kwota == Decimal("1200")
@@ -1141,7 +1144,7 @@ def test_krok_6_kwartalnika_pokazuje_kwote_kwartalu_tylko_w_miesiacu_3(tmp_path)
             _dodaj(conn, kwota="1000", punkt="1", dowod=f"FV/{m}", data_uzyskania=date(2026, m, 10))
         styczen = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-01", dzisiaj=date(2026, 2, 1))
         assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU for p in styczen.pozycje)
-        assert any("miesięcu 3" in zdanie for zdanie in styczen.informacje)
+        assert any("miesiąca 3" in zdanie for zdanie in styczen.informacje)
 
         marzec = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
         pozycja = next(p for p in marzec.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
@@ -1233,6 +1236,8 @@ def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     cfg, conn = baza
     faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/8", data="2026-08-05")
     rejestr_vat_model.zasilanie_sprzedaz(conn, faktura_id)
+    # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39 sierpnia"))
 
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 1))
 
