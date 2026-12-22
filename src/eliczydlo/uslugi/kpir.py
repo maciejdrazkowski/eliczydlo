@@ -138,6 +138,19 @@ def wymagaj_ksiege_podatkowej(cfg: Konfiguracja) -> None:
     )
 
 
+def _koniec_kpir(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[date | None, bool]:
+    """Ostatni dzień, w którym KPiR przyjmuje wpis, i czy wyznacza go przekształcenie (a nie zakończenie z configu).
+    `None`, gdy działalność trwa."""
+    koniec = cfg.data_zakonczenia
+    przeksztalcenie = None
+    if cfg.rodzaj_ksiegi == "kpir":
+        wpis = podatki_cit.wpis_przeksztalcenia(conn)
+        if wpis is not None:
+            przeksztalcenie = wpis - timedelta(days=1)
+            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
+    return koniec, przeksztalcenie is not None and koniec == przeksztalcenie
+
+
 def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data: date) -> None:
     """Odmawia wpisu KPiR z datą po dniu zakończenia działalności.
 
@@ -149,19 +162,9 @@ def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data
     Koniec KPiR to dzień zakończenia z configu albo, w bazie JDG po wpisie przekształcenia w spółkę,
     dzień przed wpisem do KRS (wcześniejszy z tych dwóch). Baza spółki KPiR nie prowadzi, więc tam
     wpis przekształcenia tej bramki nie dotyczy."""
-    koniec = cfg.data_zakonczenia
-    przeksztalcenie = None
-    if cfg.rodzaj_ksiegi == "kpir":
-        wpis = podatki_cit.wpis_przeksztalcenia(conn)
-        if wpis is not None:
-            przeksztalcenie = wpis - timedelta(days=1)
-            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
+    koniec, z_przeksztalcenia = _koniec_kpir(cfg, conn)
     if koniec is not None and data > koniec:
-        zrodlo = (
-            "dnia przed wpisem przekształcenia w spółkę"
-            if przeksztalcenie is not None and koniec == przeksztalcenie
-            else "zakończenia działalności"
-        )
+        zrodlo = "dnia przed wpisem przekształcenia w spółkę" if z_przeksztalcenia else "zakończenia działalności"
         raise KpirError(
             f"Wpis KPiR z datą {data.isoformat()} jest po {zrodlo} ({koniec.isoformat()}). "
             "Po tym dniu nie dopisuje się wpisów do księgi; zostaje zeznanie i JPK_PKPiR za rok zakończenia.",
@@ -473,8 +476,21 @@ def zakupy_do_ksiegowania(conn: sqlite3.Connection) -> tuple[ZakupDoKsiegowania,
     )
 
 
+def _korekta_po_zakonczeniu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Korekta zakupu z KSeF otrzymana po zakończeniu działalności. Dla niej miesiąc wyznacza
+    `_wymagaj_miesiaca_korekty` (ostatni miesiąc działalności), a bramki daty wystawienia i miesiąca nie stosują się."""
+    wiersz = conn.execute(
+        "SELECT rodzaj_faktury, zrodlo, data_nadania_numeru FROM faktura_zakupu WHERE id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None or wiersz[1] != "ksef" or wiersz[0] not in kpir_model.RODZAJE_KOREKTY_ZAKUPU or not wiersz[2]:
+        return False
+    koniec, _ = _koniec_kpir(cfg, conn)
+    return koniec is not None and dzien_w_polsce(wiersz[2]) > koniec
+
+
 def _wymagaj_miesiaca_korekty(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, miesiac: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, faktura_zakupu_id: int, miesiac: str
 ) -> None:
     """Korekta zakupu z KSeF wchodzi do KPiR w miesiącu, w którym ją otrzymano
     (art. 22 ust. 7c ustawy o PIT), a nie w miesiącu zakupu. Okres otrzymania
@@ -494,7 +510,21 @@ def _wymagaj_miesiaca_korekty(
             "miesiąc otrzymania korekty. Bez tej daty korekta nie zostanie zaksięgowana.",
             kod="kpir.korekta_bez_daty_nadania",
         )
-    otrzymano = okres_miesieczny(dzien_w_polsce(wiersz[2]))
+    dzien_otrzymania = dzien_w_polsce(wiersz[2])
+    koniec, _ = _koniec_kpir(cfg, conn)
+    # Korekta otrzymana po zakończeniu idzie do ostatniego miesiąca działalności, tak jak ust. 7f nakazuje
+    # (zmniejszenie lub zwiększenie kosztów w ostatnim okresie przed likwidacją), a nie do miesiąca otrzymania.
+    if koniec is not None and dzien_otrzymania > koniec:
+        ostatni = okres_miesieczny(koniec)
+        if miesiac != ostatni:
+            raise KpirError(
+                f"Faktura korygująca {wiersz[3]} została otrzymana {dzien_otrzymania.isoformat()}, po zakończeniu "
+                f"działalności ({koniec.isoformat()}). Jej koszt wchodzi do KPiR w ostatnim miesiącu działalności "
+                f"(art. 22 ust. 7f ustawy o PIT): {ostatni}, a podano {miesiac}. Zaksięguj korektę w miesiącu {ostatni}.",
+                kod="kpir.korekta_poza_miesiacem_otrzymania",
+            )
+        return
+    otrzymano = okres_miesieczny(dzien_otrzymania)
     if miesiac != otrzymano:
         raise KpirError(
             f"Faktura korygująca {wiersz[3]} została otrzymana w {otrzymano}. Jej koszt "
@@ -676,12 +706,14 @@ def zaksieguj_zakup_i_eksportuj(
                 kod="kpir.zakup_spoza_ksef_inna_droga",
             )
         wymagaj_xsd_zakupu(conn, faktura_zakupu_id)
-        wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
+        if not _korekta_po_zakonczeniu(cfg, conn, faktura_zakupu_id):
+            wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(wiersz_faktury[0]))
     # Wpis z miesiącem po zakończeniu odmawia, nawet gdy faktura jest sprzed zakończenia.
-    wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
+    if not _korekta_po_zakonczeniu(cfg, conn, faktura_zakupu_id):
+        wymagaj_przed_zakonczeniem(cfg, conn, date.fromisoformat(f"{miesiac}-01"))
     with operacja(conn, kontekst):
         with transakcja(conn):
-            _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
+            _wymagaj_miesiaca_korekty(cfg, conn, faktura_zakupu_id, miesiac)
             odliczenie, proporcja = _prawo_zakupu(cfg, conn, faktura_zakupu_id, odliczenie, proporcja)
             vat_nieodliczony = _vat_nieodliczony_z_faktury(
                 conn,
@@ -1020,11 +1052,25 @@ def zaksieguj_przychod_i_eksportuj(
 
 
 def _sprawdz_fakture_przychodu(conn: sqlite3.Connection, faktura_id: int, nr_dowodu: str | None) -> str:
-    """Faktura, z którą wiąże się ręczny wpis: istnieje i nie ma jeszcze wpisu przychodu (drugi podwoiłby
-    podatek, a wpisu nie da się usunąć). Zwraca numer dowodu do kol. 4: podany, a bez niego numer faktury."""
-    faktura = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+    """Faktura, z którą wiąże się ręczny wpis: istnieje, nie ma jeszcze wpisu przychodu (drugi podwoiłby
+    podatek, a wpisu nie da się usunąć) i jest wysłana albo czeka na numer KSeF w trybie offline. Faktura
+    odrzucona przez KSeF nie istnieje w KSeF, a robocza jeszcze nie została wysłana, więc jej przychód nie wchodzi.
+    Zwraca numer dowodu do kol. 4: podany, a bez niego numer faktury."""
+    faktura = conn.execute("SELECT numer, status FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
     if faktura is None:
         raise KpirError(f"Nie ma faktury sprzedaży o id {faktura_id}.", kod="kpir.brak_faktury_sprzedazy")
+    if faktura[1] == "odrzucona":
+        raise KpirError(
+            f"Faktura {faktura[0]} została odrzucona przez KSeF, więc nie istnieje w KSeF i nie wchodzi do KPiR. "
+            "Wystaw fakturę zastępującą (`faktury wystaw --zastepuje-fakture-id`) i zaksięguj jej przychód.",
+            kod="kpir.faktura_sprzedazy_odrzucona",
+        )
+    if faktura[1] == "robocza":
+        raise KpirError(
+            f"Faktura {faktura[0]} jest robocza, jeszcze nie wysłana, więc nie ma numeru KSeF ani przychodu do zaksięgowania. "
+            "Wyślij ją do KSeF albo wystaw w trybie offline, a przychód zaksięguje się z tej faktury.",
+            kod="kpir.faktura_sprzedazy_robocza",
+        )
     wpis = conn.execute(
         "SELECT rok, lp FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ? ORDER BY id LIMIT 1",
         (faktura_id,),
@@ -1250,11 +1296,11 @@ def stornuj_odpis_i_eksportuj(
     *,
     kontekst: Kontekst,
 ) -> WynikOdpisu:
-    """Storno odpisu KPiR za `miesiac` z eksportem audytowym. Ta sama bramka daty zakończenia co przy
-    zapisie odpisu; blokadę zamkniętego miesiąca i zapis storna robi `kpir.srodki_trwale.stornuj_odpis`.
-    Bez storna odpis wprowadzony za przyszły miesiąc blokuje zbycie składnika na zawsze."""
+    """Storno odpisu KPiR za `miesiac` z eksportem audytowym. Bramki daty zakończenia tu nie ma: storno tylko
+    zdejmuje wpis, którego w księdze już być nie powinno (odpis za miesiąc po zakończeniu), a blokadę
+    zamkniętego miesiąca i zapis storna robi `kpir.srodki_trwale.stornuj_odpis`. Bez storna odpis wprowadzony
+    za przyszły miesiąc blokuje zbycie składnika na zawsze."""
     wymagaj_ksiege_podatkowej(cfg)
-    wymagaj_przed_zakonczeniem(cfg, conn, _pierwszy_dzien(miesiac))
     with operacja(conn, kontekst):
         wpis_id = kpir_srodki_trwale.stornuj_odpis(conn, srodek_trwaly_id, miesiac)
         eksport = eksportuj_po_zmianie(cfg, conn, int(miesiac[:4]))
@@ -1299,7 +1345,9 @@ def zmien_stawke_roku(
     from eliczydlo.uslugi.skrzynka import _termin_cit8
 
     dzien = dzis if dzis is not None else date.today()
-    with operacja(conn, kontekst):
+    # Odczyt odpisów i zapis stawki idą jednym blokiem: zapis `usun_zmiane`/`zapisz_zmiane` nie może zostać
+    # półzapisany, gdy którykolwiek krok padnie.
+    with operacja(conn, kontekst), transakcja(conn):
         conn.row_factory = sqlite3.Row
         srodek = conn.execute(
             "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
