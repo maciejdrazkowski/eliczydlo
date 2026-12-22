@@ -3801,6 +3801,24 @@ def zakoncz_postepowanie_podatkowe(
     )
 
 
+def anuluj_zakonczenie_postepowania(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+    powod: str,
+) -> None:
+    """„Anuluj zakończenie” (ekran profili podatkowych, strona): ta sama funkcja co CLI
+    `podatki postepowanie anuluj-zakonczenie`, `uslugi.postepowania.anuluj_zakonczenie`."""
+    uslugi_postepowania.anuluj_zakonczenie(
+        conn,
+        kontekst,
+        wpis_id=wpis_id,
+        powod=powod,
+    )
+
+
 def zapisz_doreczenie_postepowania(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

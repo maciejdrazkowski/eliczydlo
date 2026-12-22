@@ -3601,7 +3601,7 @@ def _polecenie_ordynacja(args: argparse.Namespace) -> int:
 
 
 def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
-    """`podatki postepowanie dodaj|zakoncz|doreczenie|lista`: rejestr kontroli i postępowań podatkowych
+    """`podatki postepowanie dodaj|zakoncz|anuluj-zakonczenie|doreczenie|lista`: rejestr kontroli i postępowań podatkowych
     (art. 81b Ordynacji). Wpisuje człowiek, bo program nie zna kontroli urzędu. Gdy wpis
     zawiesza prawo do korekty, generator JPK i zeznania odmawia z komunikatem przed plikiem.
     Ta sama usługa co okno i strona (`klienci.polecenia`)."""
@@ -3630,6 +3630,14 @@ def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
                 decyzja=args.decyzja == "tak",
             )
             print(f"Zakończono wpis nr {args.id} z dnia {args.data_zakonczenia}.")
+        elif args.postepowanie_polecenie == "anuluj-zakonczenie":
+            uslugi_postepowania.anuluj_zakonczenie(
+                conn,
+                _kontekst(cfg, f"podatki postepowanie anuluj-zakonczenie {args.id}"),
+                wpis_id=args.id,
+                powod=args.powod,
+            )
+            print(f"Anulowano zakończenie wpisu nr {args.id}. Wpis znów trwa.")
         elif args.postepowanie_polecenie == "doreczenie":
             uslugi_postepowania.zapisz_doreczenie(
                 conn,
@@ -18696,6 +18704,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     postepowanie_doreczenie.add_argument("--id", required=True, type=int)
     postepowanie_doreczenie.add_argument("--data", required=True, metavar="RRRR-MM-DD")
+    postepowanie_anuluj = postepowanie_sub.add_parser(
+        "anuluj-zakonczenie",
+        help="cofnij zakończenie wpisu (omyłkowa data albo omyłkowa decyzja); wpis znów trwa, a powód idzie do dziennika",
+    )
+    postepowanie_anuluj.add_argument("--id", required=True, type=int)
+    postepowanie_anuluj.add_argument("--powod", required=True, help="dlaczego zakończenie było błędne")
     postepowanie_sub.add_parser("lista", help="pokaż wpisane kontrole i postępowania")
     zawieszenie_parser = podatki_sub.add_parser(
         "zawieszenie",

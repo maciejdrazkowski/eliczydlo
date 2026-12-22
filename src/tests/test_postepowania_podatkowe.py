@@ -391,6 +391,38 @@ def test_doreczenie_zapisuje_date_raz_i_slad(podmiot):
     assert drugi.value.kod == "postepowanie.doreczenie_juz_jest"
 
 
+def test_anulowanie_omylkowej_decyzji_zdejmuje_blokade_na_stale(podmiot):
+    """Umorzone postępowanie zakończone omyłkowo decyzją blokuje korektę na stałe w zakresie decyzji.
+    Anulowanie cofa zakończenie: wpis znów trwa, a zakończenie bez decyzji puszcza korektę po 30.06.2027."""
+    _cfg, conn = podmiot
+    numer = _wpisz(conn, rodzaj="postepowanie")
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-06-30", decyzja=True)
+    assert _blokada(conn, dzien=date(2027, 8, 1)) is not None
+    uslugi_postepowania.anuluj_zakonczenie(conn, _kontekst(), wpis_id=numer, powod="umorzono, decyzji nie było")
+    assert _wiersze(conn) == [(numer, "postepowanie", None, 0)]
+    assert _blokada(conn, dzien=date(2027, 8, 1)) is not None
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-06-30", decyzja=False)
+    assert _blokada(conn, dzien=date(2027, 8, 1)) is None
+
+
+def test_anulowanie_zakonczenia_wymaga_zakonczenia_i_powodu_i_zapisuje_go_w_dzienniku(podmiot):
+    _cfg, conn = podmiot
+    numer = _wpisz(conn)
+    with pytest.raises(NieprawidloweDaneError) as bez_zakonczenia:
+        uslugi_postepowania.anuluj_zakonczenie(conn, _kontekst(), wpis_id=numer, powod="pomyłka")
+    assert bez_zakonczenia.value.kod == "postepowanie.nie_zakonczony"
+    uslugi_postepowania.zakoncz(conn, _kontekst(), wpis_id=numer, data_zakonczenia="2027-04-30", decyzja=False)
+    with pytest.raises(NieprawidloweDaneError) as bez_powodu:
+        uslugi_postepowania.anuluj_zakonczenie(conn, _kontekst(), wpis_id=numer, powod="   ")
+    assert bez_powodu.value.kod == "postepowanie.brak_powodu"
+    assert _wiersze(conn) == [(numer, "kontrola", "2027-04-30", 0)]
+    uslugi_postepowania.anuluj_zakonczenie(conn, _kontekst(), wpis_id=numer, powod="zły dzień, miało być 2027-05-02")
+    wpis = dziennik.wpisy(conn, uslugi_postepowania.ENCJA)[-1]
+    assert wpis["operacja"] == "postepowanie_zakonczenie_anulowane"
+    assert '"data_zakonczenia": "2027-04-30"' in wpis["dane_przed"]
+    assert '"powod": "zły dzień, miało być 2027-05-02"' in wpis["dane_po"]
+
+
 def test_doreczenie_tylko_dla_119g(podmiot):
     _cfg, conn = podmiot
     numer = _wpisz(conn)

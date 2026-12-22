@@ -547,6 +547,36 @@ def test_zakonczenie_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, u
     assert liczba_dziennika(ustawienia, "postepowanie_zakonczone") == 1
 
 
+@pokrywa_mutacje("anuluj_zakonczenie_postepowania")
+def test_anulowanie_zakonczenia_ze_strony_cofa_date_i_zapisuje_slad(klient, konto, csrf_sesji, ustawienia):
+    klient.post(
+        "/profile-podatkowe/postepowanie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
+    )
+    klient.post(
+        "/profile-podatkowe/postepowanie/zakoncz",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "wpis_id": "1",
+            "data_zakonczenia": "2027-04-30",
+            "decyzja": "tak",
+        },
+    )
+    odp = klient.post(
+        "/profile-podatkowe/postepowanie/anuluj-zakonczenie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "wpis_id": "1",
+            "powod": "zaznaczona decyzja, a postępowanie umorzono",
+        },
+    )
+    assert odp.status_code == 200 and "Anulowano zakończenie wpisu nr 1. Wpis znów trwa." in odp.text
+    assert wiersze(ustawienia, "SELECT data_zakonczenia, decyzja FROM postepowanie_podatkowe") == [(None, 0)]
+    assert liczba_dziennika(ustawienia, "postepowanie_zakonczenie_anulowane") == 1
+
+
 @pokrywa_mutacje("zakoncz_postepowanie_podatkowe")
 def test_zakonczenie_bez_odpowiedzi_o_decyzji_odmawia_bez_zmiany(klient, konto, csrf_sesji, ustawienia):
     klient.post(

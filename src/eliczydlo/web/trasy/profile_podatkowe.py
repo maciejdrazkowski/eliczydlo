@@ -159,6 +159,11 @@ def profile_podatkowe(request: Request) -> Response:
             for w in wpisy_postepowan
             if w.data_zakonczenia is None
         ]
+        opcje_zakonczonych = [
+            (str(w.id), f"{w.id}: {dict(PODATKI_POSTEPOWAN)[w.podatek]}, {w.okres_od} do {w.okres_do}, zakończenie {w.data_zakonczenia.isoformat()}")
+            for w in wpisy_postepowan
+            if w.data_zakonczenia is not None
+        ]
         opcje_doreczenia = [
             (str(w.id), f"{w.id}: {dict(PODATKI_POSTEPOWAN)[w.podatek]}, {w.okres_od} do {w.okres_do}")
             for w in wpisy_postepowan
@@ -205,12 +210,14 @@ def profile_podatkowe(request: Request) -> Response:
             "postepowania": postepowania,
             "opcje_postepowan": opcje_postepowan,
             "opcje_doreczenia": opcje_doreczenia,
+            "opcje_zakonczonych": opcje_zakonczonych,
             "rodzaje_postepowan": RODZAJE_POSTEPOWAN,
             "podatki_postepowan": PODATKI_POSTEPOWAN,
             "decyzje_postepowan": DECYZJE_POSTEPOWAN,
             "token_postepowanie": operacje.nowy_token(),
             "token_zakoncz_postepowanie": operacje.nowy_token(),
             "token_doreczenie_postepowania": operacje.nowy_token(),
+            "token_anuluj_zakonczenie": operacje.nowy_token(),
             "powiazanie_kontrahenta": POWIAZANIE_KONTRAHENTA,
             "token_kontrahent_powiazany": operacje.nowy_token(),
             "korekta_119g_dni": rejestr_regul.liczba_tekst(rejestr_regul.KOREKTA_119G_TERMIN_DNI, na_dzien),
@@ -621,6 +628,35 @@ def zakoncz_postepowanie(
         EKRAN,
         operacja="postepowanie_zakoncz",
         tytul="Zakończenie kontroli albo postępowania",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/postepowanie/anuluj-zakonczenie")
+def anuluj_zakonczenie_postepowania(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: int = Form(...),
+    powod: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"wpis": str(wpis_id), "powód": powod})
+        polecenia.anuluj_zakonczenie_postepowania(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: anulowanie zakończenia wpisu nr {wpis_id}"),
+            wpis_id=wpis_id,
+            powod=powod,
+        )
+        return f"Anulowano zakończenie wpisu nr {wpis_id}. Wpis znów trwa."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="postepowanie_anuluj_zakonczenie",
+        tytul="Anulowanie zakończenia kontroli albo postępowania",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

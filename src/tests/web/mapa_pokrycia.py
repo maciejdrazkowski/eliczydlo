@@ -322,6 +322,7 @@ MAPA: dict[str, Wpis] = {
     "ustaw_przychody_kasowe_zawieszenia": Wpis("profile_podatkowe", "5"),
     "zapisz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
     "zakoncz_postepowanie_podatkowe": Wpis("profile_podatkowe", "5"),
+    "anuluj_zakonczenie_postepowania": Wpis("profile_podatkowe", "5"),
     "zapisz_doreczenie_postepowania": Wpis("profile_podatkowe", "5"),
     # Korespondencja z urzędem (Ordynacja): strona i okno wołają te same funkcje co CLI `ordynacja`.
     "zapisz_pelnomocnictwo": Wpis("korespondencja_urzedu", "5"),
