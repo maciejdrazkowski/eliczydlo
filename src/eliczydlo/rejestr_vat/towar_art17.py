@@ -372,7 +372,13 @@ def zapisz_fakture(conn: sqlite3.Connection, zakup: ZakupTowaruArt17, *, nabywca
         return wymagany_lastrowid(cur)
 
 
-def zasilanie(conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly: bool) -> tuple[int, int]:
+def zasilanie(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    srodek_trwaly: bool,
+    podstawa_czesciowego: rv.PodstawaCzesciowego | None = None,
+) -> tuple[int, int]:
     """Wpisuje dostawę z faktury art. 17 po obu stronach rejestru VAT jednym zapisem:
     `rejestr_vat_dostawa_art17` (K_31/K_32) i `rejestr_vat_zakup` (K_42/K_43 albo, dla środka
     trwałego, K_40/K_41). Zwraca `(id wiersza sprzedaży, id wiersza zakupu)`.
@@ -392,6 +398,7 @@ def zasilanie(conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly
         podatek = str(_zaokr(Decimal(f["podatek_import_pln"])))
         prawo = f["prawo_do_odliczenia_importu"]
         proporcja = None if f["proporcja_odliczenia_importu"] is None else Decimal(f["proporcja_odliczenia_importu"])
+        rv.waliduj_podstawe(prawo, podstawa_czesciowego)
         vat_do_odliczenia = None if prawo == "brak" else Decimal(podatek) - rv.vat_nieodliczony(
             Decimal(podatek), prawo, proporcja
         )
@@ -423,9 +430,9 @@ def zasilanie(conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, kod_kraju_tin, nazwa_dostawcy,
                 dowod_zakupu, data_zakupu, nr_ksef, off, bfk, imp,
-                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, kurs_vat, tabela_vat,
-                {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?)
+                prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly, kurs_vat,
+                tabela_vat, {kol_netto}, {kol_vat}
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -437,6 +444,7 @@ def zasilanie(conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly
                 f["data_wystawienia"],
                 prawo,
                 None if proporcja is None else str(proporcja),
+                podstawa_czesciowego,
                 1 if srodek_trwaly else 0,
                 f["kurs_vat"],
                 f["tabela_vat"],

@@ -301,13 +301,16 @@ def _okresy_w_miesiacu(
     return tuple(okresy)
 
 
-class OdmowaPierwszegoMiesiaca(PodatkiError):
-    """Odmowa za pierwszy niepełny miesiąc okresu, którego program nie wylicza: Mały ZUS Plus,
-    a także pełny ZUS i składki preferencyjne z podstawą wyższą niż najniższa (art. 18 ust. 9 u.s.u.s.).
+class OdmowaMiesiacaRecznego(PodatkiError):
+    """Odmowa za miesiąc, którego składek program nie wylicza: pierwszy niepełny miesiąc okresu, którego
+    program nie wylicza (Mały ZUS Plus, a także pełny ZUS i składki preferencyjne z podstawą wyższą niż
+    najniższa, art. 18 ust. 9 u.s.u.s.), albo miesiąc, którego wynik limitu rocznej podstawy zależy od miesięcy
+    z nieznaną podstawą (art. 19 ust. 3 u.s.u.s.).
 
-    Jedyna odmowa, którą może zastąpić kwota składek wpisana ręcznie za
-    ten miesiąc (`odliczenie_miesiaca`). Niesie miesiąc i kod tytułu, żeby
-    wołający nie wyciągał ich z komunikatu."""
+    Jedyna odmowa, którą może zastąpić kwota składek wpisana ręcznie za ten miesiąc
+    (`odliczenie_miesiaca`, `zapisz_skladke_reczna`). Z tej sumy program podstawy nie wyznacza: suma czterech
+    składników po zaokrągleniu nie wskazuje jednej podstawy. Niesie miesiąc i kod tytułu, żeby wołający nie wyciągał
+    ich z komunikatu."""
 
     def __init__(self, *args: object, kod: str, miesiac: str, kod_tytulu: str) -> None:
         super().__init__(*args, kod=kod)
@@ -328,7 +331,7 @@ def _odmowa_niepelnego_miesiaca(
     rok poprzedni (art. 18c ust. 3–4), a program nie ustala jej części za miesiąc,
     więc odmowa. Pełna podstawa za cały miesiąc byłaby zgadywaniem."""
     if dni_podlegania < dni_miesiaca:
-        raise OdmowaPierwszegoMiesiaca(
+        raise OdmowaMiesiacaRecznego(
             f"Składki Małego ZUS Plus za {miesiac} liczą się za {dni_podlegania} z {dni_miesiaca} dni: "
             "okres zaczyna się w trakcie miesiąca albo w nim jest zawieszenie. "
             "Podstawę MZP program wyznacza "
@@ -367,7 +370,7 @@ def _podstawa_za_miesiac_startu(
     if dni_podlegania == dni_miesiaca:
         return zadeklarowana
     if zadeklarowana != najnizsza:
-        raise OdmowaPierwszegoMiesiaca(
+        raise OdmowaMiesiacaRecznego(
             f"W miesiącu {miesiac} składki liczą się za {dni_podlegania} z {dni_miesiaca} dni "
             f"(start okresu albo zawieszenie w trakcie miesiąca) z podstawą {zadeklarowana} zł, "
             f"wyższą niż najniższa "
@@ -1039,12 +1042,12 @@ def odliczenie_miesiaca(
     conn: sqlite3.Connection, miesiac: str, *, data_zakonczenia: date | None = None
 ) -> OdliczenieMiesiaca:
     """Odliczenie składek społecznych za `miesiac` dla zaliczki PIT i karty
-    składki zdrowotnej. Jedyne miejsce, które zamienia odmowę za pierwszy
-    niepełny miesiąc na kwotę wpisaną ręcznie. DRA czyta
+    składki zdrowotnej. Jedyne miejsce, które zamienia odmowę za miesiąc, którego składek program nie
+    wylicza, na kwotę wpisaną ręcznie. DRA czyta
     `tryb_skladek_w_miesiacu` wprost i za taki miesiąc odmawia jak dotąd."""
     try:
         tryb = tryb_skladek_w_miesiacu(conn, miesiac, data_zakonczenia=data_zakonczenia)
-    except OdmowaPierwszegoMiesiaca as odmowa:
+    except OdmowaMiesiacaRecznego as odmowa:
         kwota = podatki_ubezpieczenie.skladka_reczna(
             conn, ubezpieczony_id=_id_wlasciciela(conn), miesiac=miesiac
         )
@@ -1201,7 +1204,7 @@ def zapisz_skladke_reczna(
     wlasciciel = _id_wlasciciela(conn)
     try:
         tryb_skladek_w_miesiacu(conn, miesiac)
-    except OdmowaPierwszegoMiesiaca:
+    except OdmowaMiesiacaRecznego:
         pass
     else:
         raise NieprawidloweDaneError(
@@ -1315,12 +1318,15 @@ def tryb_skladek_w_miesiacu(
     if wynik.podstawa <= max(Decimal("0.00"), limit - gorna):
         return wynik
     if nieznane:
-        raise PodatkiError(
+        raise OdmowaMiesiacaRecznego(
             f"Program nie zna podstawy emerytalnej i rentowej za {', '.join(nieznane)}, bo tych miesięcy nie liczy. "
             f"Od niej zależy, ile z rocznego limitu {rejestr_regul.liczba_tekst(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(rok, 1, 1))} zł "
-            f"zostało na {miesiac}, a program tego nie zgaduje. Kwota składek wpisana ręcznie za te miesiące "
-            f"nie daje podstawy, więc składek za {miesiac} program nie policzy.",
+            f"zostało na {miesiac}, a program tego nie zgaduje. Suma składek wpisana ręcznie za te miesiące "
+            f"nie wskazuje jednej podstawy. Za {miesiac} wpisz sumę składek (`podatki skladka-reczna`): z niej "
+            "liczy się zaliczka PIT; DRA za ten miesiąc złóż w e-Płatniku albo PUE ZUS.",
             kod="podatki.zakres_skladek_nieobslugiwany",
+            miesiac=miesiac,
+            kod_tytulu=wynik.kod_tytulu,
         )
     pozostalo = max(Decimal("0.00"), limit - pewne)
     return _przytnij_er_do_limitu(wynik, pozostalo, date(rok, mies, 1))

@@ -137,6 +137,36 @@ def test_strona_listy_pokazuje_pozycje_z_kwotami_z_uslugi(klient, konto, csrf_se
     assert pozycje[0]["Koszt pracodawcy"] == kwota_do_przelewu(Decimal(koszt))
 
 
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_pozycja_zlecenia_bez_kwoty_naleznosci_to_odmowa_z_polem_do_uzupelnienia(
+    klient, konto, csrf_sesji, ustawienia
+):
+    # Zlecenie bez kwoty należności z umowy i bez odpowiedzi „nieokreślona”: pozycja odmawia i wskazuje,
+    # gdzie wpisać kwotę (Kartoteka płacowa, umowa), a wiersz nie powstaje. Ręcznie: brak kwoty, więc ryczałt 12 %
+    # i skala nie mają podstawy; program nie wybiera stawki.
+    odp = klient.post(
+        f"{KARTOTEKA}/umowa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "zl", "imie": "Anna", "nazwisko": "Testowa",
+            "pesel": PESEL, "rodzaj": "umowa_zlecenia", "odplatnosc": "tak", "kod_tytulu": "041100",
+            "kup": "procent20", "pit2": "nie", "ppk": "nie_uczestniczy",
+            "pit2_platnikow": "1", "wniosek_31c": "nie",
+            "obowiazuje_od": "2026-01-01", "obowiazuje_do": "",
+        },
+    )
+    assert "Zapisano umowę" in odp.text, odp.text
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "p", lista_id, _id_umowy(ustawienia), brutto="3000,00", godziny="90")
+
+    assert "komunikat-blad" in odp.text, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "nie ma kwoty należności" in tekst
+    assert "--naleznosc KWOTA" in tekst and "--naleznosc-nieokreslona" in tekst
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac") == [(0,)]
+
+
 @pokrywa_mutacje("utworz_liste_plac")
 def test_utworz_liste_zapisuje_robocza_liste(klient, konto, csrf_sesji, ustawienia):
     _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)

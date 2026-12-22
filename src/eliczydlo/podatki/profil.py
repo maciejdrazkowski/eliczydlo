@@ -389,12 +389,17 @@ def _sprawdz_granice_zmiany_metody(
 
 
 def _profil_obejmujacy(conn: sqlite3.Connection, dzien: date, wykluczony_id: int) -> ProfilPodatkowy | None:
+    # Połączenie należy do wołającego, który może czytać krotkami: `row_factory` wraca do jego wartości.
+    poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
-        "SELECT * FROM profil_podatkowy WHERE obowiazuje_od <= ? "
-        "AND COALESCE(obowiazuje_do, '9999-12-31') >= ? AND id != ? ORDER BY obowiazuje_od DESC LIMIT 1",
-        (dzien.isoformat(), dzien.isoformat(), wykluczony_id),
-    ).fetchone()
+    try:
+        wiersz = conn.execute(
+            "SELECT * FROM profil_podatkowy WHERE obowiazuje_od <= ? "
+            "AND COALESCE(obowiazuje_do, '9999-12-31') >= ? AND id != ? ORDER BY obowiazuje_od DESC LIMIT 1",
+            (dzien.isoformat(), dzien.isoformat(), wykluczony_id),
+        ).fetchone()
+    finally:
+        conn.row_factory = poprzednie
     return None if wiersz is None else _z_wiersza(wiersz)
 
 
@@ -425,11 +430,15 @@ def _sprawdz_granice_sasiadow(
         )
     if obowiazuje_do is None:
         return
+    poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
-        "SELECT * FROM profil_podatkowy WHERE obowiazuje_od = ? AND id != ?",
-        ((obowiazuje_do + timedelta(days=1)).isoformat(), wykluczony_id),
-    ).fetchone()
+    try:
+        wiersz = conn.execute(
+            "SELECT * FROM profil_podatkowy WHERE obowiazuje_od = ? AND id != ?",
+            ((obowiazuje_do + timedelta(days=1)).isoformat(), wykluczony_id),
+        ).fetchone()
+    finally:
+        conn.row_factory = poprzednie
     if wiersz is None:
         return
     nastepny = _z_wiersza(wiersz)
@@ -1250,7 +1259,7 @@ def _zdarzenie_vat_w_zawieszeniu(
     zapytania = (
         "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_dostawa_art17 WHERE okres BETWEEN ? AND ?",
-        "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE okres BETWEEN ? AND ? AND wycofane_dnia IS NULL",
         "SELECT 1 FROM rejestr_vat_przemieszczenie WHERE rodzaj IN ('wdt', 'wnt') AND anulowany_powod IS NULL AND okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_wewnetrzny WHERE okres BETWEEN ? AND ? "
         "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",

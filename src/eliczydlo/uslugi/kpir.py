@@ -149,14 +149,10 @@ def wymagaj_przed_zakonczeniem(cfg: Konfiguracja, conn: sqlite3.Connection, data
     Koniec KPiR to dzień zakończenia z configu albo, w bazie JDG po wpisie przekształcenia w spółkę,
     dzień przed wpisem do KRS (wcześniejszy z tych dwóch). Baza spółki KPiR nie prowadzi, więc tam
     wpis przekształcenia tej bramki nie dotyczy."""
-    koniec = cfg.data_zakonczenia
-    przeksztalcenie = None
-    if cfg.rodzaj_ksiegi == "kpir":
-        wpis = podatki_cit.wpis_przeksztalcenia(conn)
-        if wpis is not None:
-            przeksztalcenie = wpis - timedelta(days=1)
-            koniec = przeksztalcenie if koniec is None else min(koniec, przeksztalcenie)
+    koniec = podatki_cit.koniec_kpir(cfg, conn)
     if koniec is not None and data > koniec:
+        wpis = podatki_cit.wpis_przeksztalcenia(conn) if cfg.rodzaj_ksiegi == "kpir" else None
+        przeksztalcenie = None if wpis is None else wpis - timedelta(days=1)
         zrodlo = (
             "dnia przed wpisem przekształcenia w spółkę"
             if przeksztalcenie is not None and koniec == przeksztalcenie
@@ -541,28 +537,40 @@ def _prawo_zakupu(
     faktura_zakupu_id: int,
     odliczenie: PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
-) -> tuple[PrawoDoOdliczenia, Decimal | None]:
-    """Prawo i proporcja zakupu przy księgowaniu. Gdy rejestr VAT już niesie wpis tego zakupu
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None,
+) -> tuple[PrawoDoOdliczenia, Decimal | None, rv_model.PodstawaCzesciowego | None]:
+    """Prawo, proporcja i źródło proporcji zakupu przy księgowaniu. Gdy rejestr VAT już niesie wpis tego zakupu
     (pojazd z art. 86a wpisany przed księgowaniem), wpis jest źródłem prawa: brak wyboru bierze
-    prawo i proporcję z wpisu, a inny jawny wybór to odmowa, bo koszt KPiR i rejestr muszą się zgadzać."""
+    prawo, proporcję i źródło z wpisu, a inny jawny wybór to odmowa, bo koszt KPiR i rejestr muszą się zgadzać."""
     wpis = conn.execute(
-        "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego "
+        "FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
     if wpis is None:
         if odliczenie is None:
-            return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja
-        return odliczenie, proporcja
+            return _prawo_domyslne(cfg, conn, faktura_zakupu_id), proporcja, podstawa_czesciowego
+        return odliczenie, proporcja, podstawa_czesciowego
     prawo_wpisu: PrawoDoOdliczenia = wpis[0]
     proporcja_wpisu = Decimal(wpis[1]) if wpis[1] is not None else None
-    if odliczenie is not None and (odliczenie, proporcja) != (prawo_wpisu, proporcja_wpisu):
+    podstawa_wpisu: rv_model.PodstawaCzesciowego | None = wpis[2]
+    if odliczenie is not None:
+        if (odliczenie, proporcja, podstawa_czesciowego) != (prawo_wpisu, proporcja_wpisu, podstawa_wpisu):
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu id={faktura_zakupu_id} jest już w rejestrze VAT z prawem {prawo_wpisu}, "
+                f"proporcją {proporcja_wpisu} i źródłem {podstawa_wpisu}, a podano {odliczenie}, "
+                f"proporcję {proporcja} i źródło {podstawa_czesciowego}. Prawo ustala się przed księgowaniem, "
+                "a księgowanie go nie zmienia: zostaw wybór pusty albo podaj to samo prawo, proporcję i źródło. "
+                "Wiersz bez źródła (sprzed migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`.",
+                kod="kpir.prawo_rozni_sie_od_rejestru",
+            )
+    elif podstawa_czesciowego is not None and podstawa_czesciowego != podstawa_wpisu:
         raise NieprawidloweDaneError(
-            f"Faktura zakupu id={faktura_zakupu_id} jest już w rejestrze VAT z prawem {prawo_wpisu}, "
-            f"a podano {odliczenie}. Prawo ustala się przed księgowaniem, a księgowanie go nie zmienia: "
-            "zostaw wybór pusty albo podaj to samo prawo.",
+            f"Faktura zakupu id={faktura_zakupu_id} ma w rejestrze VAT źródło {podstawa_wpisu}, "
+            f"a podano {podstawa_czesciowego}. Źródła nie zmienia się po cichu.",
             kod="kpir.prawo_rozni_sie_od_rejestru",
         )
-    return prawo_wpisu, proporcja_wpisu
+    return prawo_wpisu, proporcja_wpisu, podstawa_wpisu
 
 
 def _vat_nieodliczony_z_faktury(
@@ -654,6 +662,7 @@ def zaksieguj_zakup_i_eksportuj(
     # także `pelne` od zwolnionego (zakup, od którego prawo powstaje po utracie zwolnienia).
     odliczenie: PrawoDoOdliczenia | None = None,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
     leasing_samochodu: kpir_srodki_trwale.LeasingSamochodu | None = None,
 ) -> WynikZaksiegowaniaZakupu:
@@ -682,7 +691,9 @@ def zaksieguj_zakup_i_eksportuj(
     with operacja(conn, kontekst):
         with transakcja(conn):
             _wymagaj_miesiaca_korekty(conn, faktura_zakupu_id, miesiac)
-            odliczenie, proporcja = _prawo_zakupu(cfg, conn, faktura_zakupu_id, odliczenie, proporcja)
+            odliczenie, proporcja, podstawa_czesciowego = _prawo_zakupu(
+                cfg, conn, faktura_zakupu_id, odliczenie, proporcja, podstawa_czesciowego
+            )
             vat_nieodliczony = _vat_nieodliczony_z_faktury(
                 conn,
                 faktura_zakupu_id,
@@ -720,6 +731,7 @@ def zaksieguj_zakup_i_eksportuj(
                     prawo_do_odliczenia=odliczenie,
                     proporcja=proporcja,
                     srodek_trwaly=srodek_trwaly,
+                    podstawa_czesciowego=podstawa_czesciowego,
                 )
             except ValueError as e:
                 raise NieprawidloweDaneError(str(e), kod="kpir.blad_rejestru_vat") from e
@@ -825,11 +837,12 @@ def dodaj_regule_zakupu(
     kolumna_kosztu: str,
     prawo_do_odliczenia: str,
     proporcja: Decimal | None = None,
+    podstawa_czesciowego: rv_model.PodstawaCzesciowego | None = None,
     srodek_trwaly: bool = False,
 ) -> int:
     """Dopisuje regułę księgowania zakupu (`regula_zakupu`) i zostawia
-    wpis w dzienniku. Walidacja NIP, kolumny, odliczenia i proporcji w
-    `kpir.reguly.wstaw_regule`, przed zapisem."""
+    wpis w dzienniku. Walidacja NIP, kolumny, odliczenia, proporcji i źródła
+    proporcji w `kpir.reguly.wstaw_regule`, przed zapisem."""
     wymagaj_ksiege_podatkowej(cfg)
     with operacja(conn, kontekst):
         with transakcja(conn):
@@ -839,6 +852,7 @@ def dodaj_regule_zakupu(
                 kolumna_kosztu=kolumna_kosztu,
                 prawo_do_odliczenia=prawo_do_odliczenia,
                 proporcja=proporcja,
+                podstawa_czesciowego=podstawa_czesciowego,
                 srodek_trwaly=srodek_trwaly,
             )
             dziennik.zapisz(
@@ -851,6 +865,7 @@ def dodaj_regule_zakupu(
                     "kolumna_kosztu": kolumna_kosztu,
                     "prawo_do_odliczenia": prawo_do_odliczenia,
                     "proporcja": str(proporcja) if proporcja is not None else None,
+                    "podstawa_czesciowego": podstawa_czesciowego,
                     "srodek_trwaly": srodek_trwaly,
                 },
             )
@@ -912,6 +927,7 @@ def odrzuc_propozycje_reguly(
                     "proporcja": (
                         str(propozycja.proporcja) if propozycja.proporcja is not None else None
                     ),
+                    "podstawa_czesciowego": propozycja.podstawa_czesciowego,
                     "srodek_trwaly": propozycja.srodek_trwaly,
                     "liczba_decyzji": propozycja.liczba_decyzji,
                 },

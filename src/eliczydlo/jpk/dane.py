@@ -838,7 +838,24 @@ def zbierz(
     `korekty` wyłącza z P_48 i ewidencji zakupy okresu i dopisuje zakupy z innych
     okresów (wylicza `uslugi.zwolnienie_vat.korekty_zakupu`). Wywołania spoza warstwy
     usług bez utraty zwolnienia zostawiają `BRAK_KOREKT`."""
+    # Połączenie jest wołającego (często czyta krotkami), więc `row_factory` wraca do jego wartości.
+    poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
+    try:
+        return _zbierz(conn, okres, korekty=korekty, zwrot_termin=zwrot_termin, cfg=cfg, z_nadwyzka=z_nadwyzka)
+    finally:
+        conn.row_factory = poprzednie
+
+
+def _zbierz(
+    conn: sqlite3.Connection,
+    okres: str,
+    *,
+    korekty: KorektyZakupu,
+    zwrot_termin: str | None,
+    cfg: Konfiguracja | None,
+    z_nadwyzka: bool,
+) -> DaneOkresuJPK:
     # Przemieszczenie bez rozliczonego call-off po terminie nie ma WDT w okresie, więc JPK
     # za ten okres nie powstaje, dopóki wysyłka nie zostanie rozliczona.
     rv_przemieszczenia.sprawdz_zaleglosci(conn, okres)

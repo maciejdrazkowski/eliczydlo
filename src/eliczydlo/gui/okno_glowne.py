@@ -1055,7 +1055,7 @@ class OknoGlowne(QMainWindow):
             self._watek.stan_kopii.connect(self._pasek_kopii.ustaw_stan)
             self._ekran_pulpit.ustaw_stan_kopii(self._watek.aktualny_stan_kopii)
             self._watek.stan_kopii.connect(self._ekran_pulpit.ustaw_stan_kopii)
-            self._watek.kopia_odswiezona.connect(self._odswiez_dane)
+            self._watek.kopia_odswiezona.connect(self._kopia_odswiezona)
             self._pasek_kopii.odswiez_zadano.connect(self._watek.odswiez_kopie)
         router = self._watek.router_bledow
         router.zarejestruj(_POL_PULPIT, self._blad)
@@ -1123,6 +1123,12 @@ class OknoGlowne(QMainWindow):
             self._ekran_korespondencja_urzedu.odswiez()
         elif ekran is self._ekran_kartoteka_placowa:
             self._ekran_kartoteka_placowa.odswiez()
+
+    def _kopia_odswiezona(self) -> None:
+        """Kopia z serwera zastąpiła dane tego samego podmiotu. Ekrany się nie czyścą; każdy, który ma co
+        czytać z kopii, robi to przez `PowlokaEkranu` (`na_odswiezenie_kopii`). Sygnał idzie przed odczytem pulpitu."""
+        self.kontekst_powloki.kopia_odswiezona.emit()
+        self._odswiez_dane()
 
     def _odswiez_dane(self) -> None:
         rok = self._stan.rok_podatkowy
@@ -1659,36 +1665,31 @@ class OknoGlowne(QMainWindow):
     def _podmiot_wybrany_w_naglowku(self, entity_id: str) -> None:
         """Użytkownik wskazał podmiot na liście w nagłówku.
 
-        Dwa kroki, w tej kolejności i nie odwrotnie:
-
-        1. `przelacz_podmiot` podbija rewizję powłoki, więc odpowiedzi
-           zlecone dla poprzedniej firmy przestają być przyjmowane JUŻ
-           TERAZ — zanim ktokolwiek zdąży otworzyć drugą bazę. Ekrany
-           czyszczą się w swoich slotach `podmiot_zmieniony` i przez
-           chwilę oczekiwania są puste, a nie cudze.
-        2. Dopiero potem leci prośba o wymianę kontekstu. `False` z kroku
-           1 znaczy „wskazano tę samą firmę" — wtedy nie ma czego
-           przełączać i drugi krok się nie odbywa.
+        Okno NIE zmienia kontekstu powłoki przed decyzją. Gdyby zmieniło,
+        wymiana kontekstu zlecałaby odczyty na starym wątku (`_podmiot_zmieniony`),
+        a licznik zleceń w toku odmawiałby potem własnego przełączenia. Decyzję
+        podejmuje `gui.przelaczanie.PrzelacznikPodmiotu`: przy zleceniu w toku
+        odmawia, przy zgodzie zamyka to okno i otwiera nowe. Wskazanie tej samej
+        firmy nie robi nic.
 
         Samego przełączenia okno NIE wykonuje: wymiana obejmuje to okno,
         więc musi ją prowadzić ktoś, kto przeżyje jego rozbiórkę
         (`gui.przelaczanie.PrzelacznikPodmiotu`)."""
-        if self.kontekst_powloki.przelacz_podmiot(entity_id):
-            self.zadano_przelaczenie_podmiotu.emit(entity_id)
+        if entity_id == self.kontekst_powloki.entity_id:
+            return
+        self.zadano_przelaczenie_podmiotu.emit(entity_id)
 
     def przywroc_podmiot(self, entity_id: str) -> None:
-        """Cofa nagłówek i kontekst powłoki do firmy, którą okno otworzyło.
+        """Przestawia listę w nagłówku z powrotem na firmę, którą okno otworzyło.
 
         Wołane przez `gui.przelaczanie.PrzelacznikPodmiotu`, gdy przełączenie
-        zostało odmówione. Bez tego kontekst został już podbity na nowy NIP
-        (patrz `_podmiot_wybrany_w_naglowku`), a zlecenia szły na bazę starej
-        firmy z pieczęcią nowej i były odrzucane jako niezgodny podmiot.
-        Powrót powłoki na otwartą firmę odświeża okno.
+        zostało odmówione. Kontekst powłoki przy odmowie się nie zmienia
+        (patrz `_podmiot_wybrany_w_naglowku`), więc cofa się tylko pozycja,
+        którą użytkownik wskazał.
 
         Lista w nagłówku przestawiana jest bez emisji `podmiot_wybrany`, bo
         inaczej cofnięcie uruchomiłoby ponowną próbę przełączenia."""
         self._naglowek.wybor_podmiotu.ustaw_podmiot(entity_id)
-        self.kontekst_powloki.przelacz_podmiot(entity_id)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
         """Wywoływane PO podbiciu rewizji przez `KontekstPowloki`, więc w

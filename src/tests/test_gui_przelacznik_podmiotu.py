@@ -480,10 +480,12 @@ def przelacznik_z_falszywym_wpisem(qtbot, tmp_path, dwa_podmioty, pomost_zadan):
 def test_odmowa_wyboru_z_naglowka_cofa_nip_i_kontekst_do_firmy_otwartej(
     qtbot, przelacznik_z_falszywym_wpisem
 ):
-    """Wybór pozycji w nagłówku podbija kontekst powłoki PRZED decyzją
-    przełącznika. Po odmowie lista w nagłówku i `entity_id` kontekstu mają
-    wrócić do firmy A, bo zlecenia idą z tym `entity_id` na bazę otwartą.
-    Bez cofnięcia okno pokazałoby NIP B nad księgami A."""
+    """Odmowa wyboru z nagłówka cofa listę do firmy A, a kontekst powłoki zostaje na A.
+
+    Wybór pozycji w nagłówku nie zmienia kontekstu przed decyzją przełącznika, więc
+    odmowa cofa tylko to, co lista pokazuje. Po odmowie lista w nagłówku i `entity_id`
+    kontekstu mają wskazywać firmę A, bo zlecenia idą z tym `entity_id` na bazę otwartą.
+    Bez cofnięcia lista pokazywałaby NIP B nad księgami A."""
     przelacznik = przelacznik_z_falszywym_wpisem
     okno = przelacznik.okno
     assert okno is not None
@@ -703,3 +705,68 @@ def test_przelaczenie_w_locie_odmawia_zamiast_gubic_wynik_zapisu(qtbot, przelacz
     zwolnij.set()
     qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=5000)
     assert przelacznik.watek is stary_watek
+
+
+def test_wybor_firmy_z_listy_naglowka_przelacza_podmiot(qtbot, dwa_podmioty, przelacznik_na_a, pomost_zadan):
+    """Wybór firmy B z listy w nagłówku przełącza program: nowe okno pokazuje B.
+
+    Ręcznie: lista ma A na indeksie 0 i B na indeksie 1. Okno zleca własne odczyty startu,
+    więc czekamy na pustą kolejkę, tak jak `_przelacz_i_poczekaj`. Ścieżka idzie przez
+    `setCurrentIndex`, czyli przez to samo podłączenie, którym działa kliknięcie w nagłówku.
+    Przy poprawnym rejestrze nie ma odmowy, więc przychodzi `okno_zbudowane`."""
+    przelacznik = przelacznik_na_a
+    lista = przelacznik.okno._naglowek.wybor_podmiotu._lista
+    indeks_b = lista.findData(NIP_B)
+    assert indeks_b >= 0
+    qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
+
+    with qtbot.waitSignal(przelacznik.okno_zbudowane, timeout=10000) as blok:
+        lista.setCurrentIndex(indeks_b)
+    nowe_okno = blok.args[0]
+    pomost_zadan.sledz(przelacznik.watek)
+
+    assert przelacznik.okno is nowe_okno
+    assert przelacznik.cfg.firma_nip == NIP_B
+    assert nowe_okno.kontekst_powloki.entity_id == NIP_B
+    assert nowe_okno._naglowek.wybor_podmiotu.entity_id() == NIP_B
+
+
+def test_wybor_z_naglowka_w_locie_odmawia_i_nie_gubi_wyniku_zapisu(qtbot, przelacznik_na_a, pomost_zadan):
+    """Wybór firmy B z listy w nagłówku, gdy zapis jest w toku: odmowa, okno i kontekst zostają na A,
+    a wynik zapisu wraca do wątku.
+
+    Zapis trwa, więc odmowa jest uczciwa. Rewizja kontekstu nie może się zmienić przy odmowie:
+    `przyjmij` odrzuca odpowiedź, jeśli jej rewizja różni się od bieżącej, więc podbita rewizja
+    gubiłaby wynik zlecenia w locie. Bez poprawki wybór podbijał kontekst na B i odmowa cofała go
+    na A, czyli rewizja rosła dwa razy."""
+    przelacznik = przelacznik_na_a
+    okno = przelacznik.okno
+    stary_watek = przelacznik.watek
+    lista = okno._naglowek.wybor_podmiotu._lista
+    zwolnij = threading.Event()
+    odmowy: list[BaseException] = []
+    przelacznik.przelaczenie_nieudane.connect(odmowy.append)
+
+    def _zapis(cfg, conn, kontekst):
+        zwolnij.wait(2)
+        return "zapisano"
+
+    qtbot.waitUntil(lambda: stary_watek.zadan_w_toku() == 0, timeout=10000)
+    rewizja_przed = okno.kontekst_powloki.rewizja
+    with pomost_zadan.czekaj_na(qtbot, "zapis-w-locie", timeout=5000):
+        okno.kontekst_powloki.wyslij(stary_watek, "zapis-w-locie", _zapis, opis="test zapisu")
+        assert stary_watek.zadan_w_toku() == 1
+        lista.setCurrentIndex(lista.findData(NIP_B))
+        assert okno.kontekst_powloki.rewizja == rewizja_przed
+        zwolnij.set()
+
+    assert len(odmowy) == 1
+    assert isinstance(odmowy[0], OknoError)
+    assert "w tle" in str(odmowy[0])
+    assert przelacznik.okno is okno
+    assert przelacznik.watek is stary_watek
+    assert przelacznik.cfg.firma_nip == NIP_A
+    assert okno.kontekst_powloki.entity_id == NIP_A
+    assert okno.kontekst_powloki.rewizja == rewizja_przed
+    assert lista.itemData(lista.currentIndex()) == NIP_A
+    assert ("zapis-w-locie", "zapisano") in pomost_zadan.wyniki

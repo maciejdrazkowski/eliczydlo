@@ -114,6 +114,18 @@ def test_formularz_jawnie_wznawia_przerwany_szkic_trescia_z_bazy(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    # Pola nagłówka niedomyślne jak w teście okna: data sprzedaży, EUR, kraj DE, rodzaj vat_ue, usługa
+    # budowlana, FP, pośrednik WDT (pozycja 0 WDT, bo okno i strona wypełniają pośrednika tylko przy WDT).
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET data_sprzedazy = '2026-08-18', waluta = 'EUR', nabywca_kod_kraju = 'DE', "
+        "nabywca_rodzaj_id = 'vat_ue', usluga_budowlana = 1, vat_ue_posrednik = 1, faktura_do_paragonu = 1 "
+        "WHERE status = 'robocza'"
+    )
+    baza_ksiegowa.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET stawka_vat = '0 WDT' WHERE faktura_id IN "
+        "(SELECT id FROM faktura_sprzedazy WHERE status = 'robocza')"
+    )
+    baza_ksiegowa.commit()
     szkic = polecenia.pobierz_szkic_do_wznowienia(
         ustawienia.cfg, baza_ksiegowa, 2026, kontekst=kontekst_testowy()
     )
@@ -126,6 +138,14 @@ def test_formularz_jawnie_wznawia_przerwany_szkic_trescia_z_bazy(
     assert "Laptop" in html
     # znacznik załącznika 15 z szkicu jest odtworzony, nie domyślny
     assert re.search(r'name="zal15_[^"]+" value="tak" checked', html) #: przełącznik zamiast <select>
+    # pola nagłówka wracają ze szkicu z wartościami innymi niż domyślne
+    assert 'name="data_sprzedazy" value="2026-08-18"' in html
+    assert 'name="waluta" maxlength="3" value="EUR"' in html
+    assert 'name="nabywca_kod_kraju" maxlength="2" value="DE"' in html
+    assert re.search(r'name="nabywca_rodzaj_id" value="vat_ue" checked', html)
+    assert re.search(r'name="usluga_budowlana" value="tak" checked', html)
+    assert re.search(r'name="faktura_do_paragonu" value="tak" checked', html)
+    assert re.search(r'name="vat_ue_posrednik">\s*<option value="">\(wybierz\)</option>\s*<option value="tak" selected>', html)
 
 
 @DWA_TORY

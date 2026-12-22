@@ -432,17 +432,21 @@ def dochod_spolki_narastajaco(conn: sqlite3.Connection, miesiac: str) -> Decimal
     """Dochód spółki od stycznia do `miesiac` włącznie z KPiR: przychód (kol. 11) minus
     koszty (kol. 12, 13 i 16) tak jak w `podatki.obliczenia.dochod`, plus różnica remanentowa z
     `kpir.remanent_miesieczny.roznica_narastajaco` (art. 44 ust. 2 ustawy o PIT). Składek społecznych
-    spółka nie ma, bo płacą je wspólnicy ze swojej części."""
+    spółka nie ma, bo płacą je wspólnicy ze swojej części. Wynagrodzenie w naturze (tabela
+    `wynagrodzenie_natura`) jest już w kol. 12, 13 albo 16, więc odejmuje się je z kosztów tak jak
+    w `kpir.kolumny.koszty_do_dochodu` (objaśnienie 22 pkt 2 lit. b)."""
     rok = miesiac[:4]
     wiersze = conn.execute(
-        "SELECT kol11_razem_przychod, kol12_zakup_towarow, kol13_koszty_uboczne_zakupu, "
-        "kol16_razem_wydatki FROM kpir_wpis WHERE miesiac >= ? AND miesiac <= ?",
+        "SELECT k.kol11_razem_przychod, k.kol12_zakup_towarow, k.kol13_koszty_uboczne_zakupu, "
+        "k.kol16_razem_wydatki, COALESCE(n.kwota, '0') "
+        "FROM kpir_wpis AS k LEFT JOIN wynagrodzenie_natura AS n ON n.kpir_wpis_id = k.id "
+        "WHERE k.miesiac >= ? AND k.miesiac <= ?",
         (f"{rok}-01", miesiac),
     ).fetchall()
     dochod = _ZERO
-    for przychod, k12, k13, k16 in wiersze:
+    for przychod, k12, k13, k16, natura in wiersze:
         dochod += obliczenia.dochod(
-            Decimal(przychod), Decimal(k12), Decimal(k13), Decimal(k16)
+            Decimal(przychod), Decimal(k12), Decimal(k13), Decimal(k16) - Decimal(natura)
         )
     # Ta sama funkcja co w zaliczce JDG: narastająco, za miesiąc ze spisem albo od miesiąca remanentu końcowego roku.
     # Dochod spolki idzie do wspólników przez udziały raz, a zeznanie i składka czytają ten sam wynik.
