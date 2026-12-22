@@ -2117,6 +2117,14 @@ def _licz_pozycje(
             ppk_uczestniczy=umowa.ppk == "uczestniczy",
         )
     )
+    if (ryczalt or nierezydent) and przychod_ppk:
+        # Ryczałt nie łączy się z przychodem PPK w tej samej pozycji. Bez tej odmowy `wylicz` rzuciłoby
+        # ValueError, którego lista nie łapie.
+        raise NieprawidloweDaneError(
+            f"Zlecenie z należnością {przychod} zł idzie ryczałtem, a w tej samej pozycji jest przychód PPK "
+            f"{przychod_ppk} zł. Ryczałt nie łączy się z PPK: program nie rozdzieli tej pozycji.",
+            kod="place.ryczalt",
+        )
     przychod_zwolnienia = przychod + przychod_ppk
     # Przychodu opodatkowanego ryczałtem 12 % i 20 % nie zwalnia się z pkt 148 ani 152–154 (art. 21 ust. 39
     # i art. 30 ust. 10 ustawy o PIT). Zero idzie też do limitu roku, więc ryczałt nie zabiera limitu następnym pozycjom tej osoby.
