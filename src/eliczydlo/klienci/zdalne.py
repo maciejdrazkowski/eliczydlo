@@ -151,6 +151,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "rozliczenie_zdrowotnej_ryczalt_roku",
         "pobierz_dane_profili_podatkowych",
         "lista_postepowan_podatkowych",
+        "lista_pozyczek_wspolnika",
         "lista_pelnomocnictw",
         "lista_interpretacji",
         "lista_pism",
@@ -329,6 +330,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_dywidende",
     "zapisz_odsetki_wspolnika",
     "zapisz_pozyczke_wspolnika",
+    "usun_pozyczke_wspolnika",
     "zapisz_rezydencje_odbiorcy",
     "zapisz_oswiadczenia_estonski",
     "zapisz_status_roku_estonski",
@@ -536,6 +538,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "usun_zawieszenie",
     "zapisz_postepowanie_podatkowe",
     "zakoncz_postepowanie_podatkowe",
+    "anuluj_zakonczenie_postepowania",
     "anuluj_zakonczenie_postepowania",
     "zapisz_doreczenie_postepowania",
     "zapisz_pelnomocnictwo",
@@ -786,6 +789,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         # Ustanie wyłączenia dodaje WDT do JPK_V7M i VAT-UE, a cofnięcia nie ma.
         "ustanie_wylaczenia",
         # Usunięcie raportu kasy zmienia rejestr VAT (RO wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
+        # Usunięcie pożyczki wspólnika znika z rejestru (dziennik trzyma tylko stan sprzed), a cofnięcia nie ma.
+        "usun_pozyczke_wspolnika",
         "usun_raport_kasy",
         # Storno wpisuje do rejestru VAT ujemny RO (wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
         "storno_raportu_kasy",

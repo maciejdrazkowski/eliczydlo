@@ -3638,6 +3638,14 @@ def _polecenie_podatki_postepowanie(args: argparse.Namespace) -> int:
                 powod=args.powod,
             )
             print(f"Anulowano zakończenie wpisu nr {args.id}. Wpis znów trwa.")
+        elif args.postepowanie_polecenie == "anuluj-zakonczenie":
+            uslugi_postepowania.anuluj_zakonczenie(
+                conn,
+                _kontekst(cfg, f"podatki postepowanie anuluj-zakonczenie {args.id}"),
+                wpis_id=args.id,
+                powod=args.powod,
+            )
+            print(f"Anulowano zakończenie wpisu nr {args.id}. Wpis znów trwa.")
         elif args.postepowanie_polecenie == "doreczenie":
             uslugi_postepowania.zapisz_doreczenie(
                 conn,
@@ -14762,14 +14770,35 @@ def _polecenie_place_odsetki_wspolnika(args: argparse.Namespace) -> int:
     print(
         f"Odsetki od pożyczki wspólnika zapisane (wpis {wynik.id}): {wynik.kwota:.2f} zł, "
         f"podatek 19 % {wynik.pit} zł, wpłata do {wynik.termin_wplaty.strftime('%d.%m.%Y')}, "
+    """`place pozyczka-wspolnika dodaj|lista|usun`: pożyczka między spółką a wspólnikiem (PCC). Ta sama usługa
+    co okno i strona (`klienci.polecenia`). Odmowa przychodzi przed zapisem."""
         f"PIT-8AR do {wynik.termin_pit8ar.strftime('%d.%m.%Y')}."
     )
     for ostrzezenie in wynik.ostrzezenia:
         print(f"OSTRZEŻENIE: {ostrzezenie}")
+        if args.pozyczka_polecenie == "lista":
+            for w in uslugi_pozyczka.lista(cfg, conn):
+                print(
+                    f"{w.id}: {w.kierunek}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, "
+                    f"{w.kwota:.2f} zł"
+                )
+            return 0
+        if args.pozyczka_polecenie == "usun":
+            uslugi_pozyczka.usun(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, f"place pozyczka-wspolnika usun {args.id}"),
+                wpis_id=args.id,
+            )
+            print(f"Usunięto pożyczkę nr {args.id}. Stan sprzed usunięcia zostaje w dzienniku zdarzeń.")
+            return 0
+        if args.pozyczka_polecenie != "dodaj":
+            print("BŁĄD: podaj dodaj, lista albo usun.")
+            return 1
     return 0
 
 
-def _polecenie_place_pozyczka_wspolnika(args: argparse.Namespace) -> int:
+            kontekst=_kontekst(cfg, "place pozyczka-wspolnika dodaj"),
     from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 
     cfg, conn = _otworz_baze(args)
@@ -18696,6 +18725,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tak: postępowanie zakończyła decyzja określająca zobowiązanie (art. 81b § 1 pkt 2 lit. b)",
     )
     postepowanie_doreczenie = postepowanie_sub.add_parser(
+    postepowanie_anuluj = postepowanie_sub.add_parser(
+        "anuluj-zakonczenie",
+        help="cofnij zakończenie wpisu (omyłkowa data albo omyłkowa decyzja); wpis znów trwa, a powód idzie do dziennika",
+    )
+    postepowanie_anuluj.add_argument("--id", required=True, type=int)
+    postepowanie_anuluj.add_argument("--powod", required=True, help="dlaczego zakończenie było błędne")
         "doreczenie",
         help=(
             "wpisz datę doręczenia zawiadomienia z art. 200 § 3 dla postępowania z art. 119g (termin korekty "
@@ -23018,13 +23053,22 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_odsetki = place_sub.add_parser(
         "odsetki-wspolnika",
-        help="odsetki od pożyczki udzielonej spółce przez wspólnika: 19 %% przy wypłacie (PIT art. 30a ust. 1 pkt 1)",
+    pozyczka_sub = place_pozyczka.add_subparsers(dest="pozyczka_polecenie")
+    pozyczka_dodaj = pozyczka_sub.add_parser("dodaj", help="zapisz pożyczkę z komunikatem PCC")
+    pozyczka_dodaj.add_argument(
     )
     place_odsetki.add_argument("--wspolnik", required=True, metavar="NAZWA")
     place_odsetki.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
-    place_odsetki.add_argument(
-        "--wyplata", type=date.fromisoformat, default=None, metavar="RRRR-MM-DD",
-        help="dzień wypłaty odsetek; bez niego program odmawia",
+    pozyczka_dodaj.add_argument("--wspolnik", required=True, metavar="NAZWA")
+    pozyczka_dodaj.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
+    pozyczka_dodaj.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    pozyczka_dodaj.add_argument(
+        "--oprocentowana", choices=["tak", "nie"], default=None,
+        help="dla_wspolnika: tak, gdy pożyczka jest oprocentowana (odpłatna); bez tego program odmawia",
+    )
+    pozyczka_sub.add_parser("lista", help="pokaż zapisane pożyczki z numerami")
+    pozyczka_usun = pozyczka_sub.add_parser("usun", help="usuń pomyłkowy wpis; zapis zostaje w dzienniku")
+    pozyczka_usun.add_argument("--id", required=True, type=int, help="numer z `pozyczka-wspolnika lista`")
     )
     from eliczydlo.uslugi import pozyczka_wspolnika as uslugi_pozyczka
 

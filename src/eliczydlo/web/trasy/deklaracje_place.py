@@ -127,6 +127,16 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
         rezydencje_linie = polecenia.lista_rezydencji_odbiorcow(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: lista rezydencji")
         )
+        pozyczki_linie = (
+            [
+                f"nr {w.id}: {w.kierunek}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, {w.kwota:.2f} zł"
+                for w in polecenia.lista_pozyczek_wspolnika(
+                    kon.cfg, kon.conn, kontekst=kon.kontekst("strona: lista pożyczek z wspólnikiem")
+                )
+            ]
+            if spolka
+            else []
+        )
         wiersze_pit11 = [
             {
                 "osoba": f"{w.imie} {w.nazwisko}",
@@ -190,6 +200,8 @@ def deklaracje_place(request: Request, rok: str = Query("")) -> Response:
             "token_odsetki": operacje.nowy_token(),
             "token_rezydencja": operacje.nowy_token(),
             "token_pozyczka": operacje.nowy_token(),
+            "token_pozyczka_usun": operacje.nowy_token(),
+            "pozyczki_linie": pozyczki_linie,
             "spolka": spolka,
             "ift_linie": ift_linie,
             "rezydencje_linie": rezydencje_linie,
@@ -645,6 +657,34 @@ def zapisz_pozyczke_wspolnika(
         EKRAN,
         operacja="deklaracje_pozyczka_wspolnika",
         tytul="Pożyczka z wspólnikiem",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/pozyczka/usun")
+def usun_pozyczke_wspolnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    wpis_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"numer pożyczki": wpis_id})
+        numer = _liczba(wpis_id, "numer pożyczki")
+        polecenia.usun_pozyczke_wspolnika(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: usunięcie pożyczki nr {numer}"),
+            wpis_id=numer,
+        )
+        return f"Usunięto pożyczkę nr {numer}. Stan sprzed usunięcia zostaje w dzienniku zdarzeń."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="deklaracje_pozyczka_usun",
+        tytul="Usunięcie pożyczki z wspólnikiem",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

@@ -124,3 +124,66 @@ def zapisz_pozyczke_wspolnika(
         rozstrzygniecie=rozstrzygniecie,
         komunikat=komunikat,
     )
+
+
+@dataclass(frozen=True)
+class WpisPozyczki:
+    """Zapisana pożyczka z rejestru, tak jak ją widzi okno, strona i CLI `place pozyczka-wspolnika lista`."""
+
+    id: int
+    kierunek: str
+    wspolnik: str
+    data: date
+    kwota: Decimal
+
+
+def lista(cfg: Konfiguracja, conn: sqlite3.Connection) -> list[WpisPozyczki]:
+    """Wszystkie pożyczki spółki z wspólnikami, od najstarszej. Spółka JDG nie prowadzi takiego rejestru, więc odmowa."""
+    wymagaj_spolki_wspolnika(cfg)
+    wiersze = conn.execute(
+        "SELECT id, kierunek, wspolnik, data, kwota_grosze FROM pozyczka_wspolnika ORDER BY id"
+    ).fetchall()
+    return [
+        WpisPozyczki(
+            id=int(w[0]),
+            kierunek=w[1],
+            wspolnik=w[2],
+            data=date.fromisoformat(w[3]),
+            kwota=(Decimal(w[4]) / 100).quantize(Decimal("0.01")),
+        )
+        for w in wiersze
+    ]
+
+
+def usun(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wpis_id: int,
+) -> None:
+    """Usuwa pomyłkowo wpisaną pożyczkę. Wiersz znika z rejestru, a dziennik zachowuje jego stan sprzed usunięcia."""
+    wymagaj_spolki_wspolnika(cfg)
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT kierunek, wspolnik, data, kwota_grosze FROM pozyczka_wspolnika WHERE id = ?",
+            (wpis_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma pożyczki z wspólnikiem nr {wpis_id}. Numery są na liście pożyczek.",
+                kod="pozyczka_wspolnika.brak_wpisu",
+            )
+        conn.execute("DELETE FROM pozyczka_wspolnika WHERE id = ?", (wpis_id,))
+        dziennik.zapisz(
+            conn,
+            operacja="pozyczka_wspolnika_usuniecie",
+            encja="pozyczka_wspolnika",
+            encja_id=wpis_id,
+            dane_przed={
+                "kierunek": wiersz[0],
+                "wspolnik": wiersz[1],
+                "data": wiersz[2],
+                "kwota_grosze": wiersz[3],
+            },
+        )

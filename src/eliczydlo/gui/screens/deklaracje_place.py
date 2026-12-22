@@ -51,7 +51,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.gui.watek_zdalny import PlikZLaptopa
+from eliczydlo.gui.watek_zdalny import PlikZLaptopa, potwierdzone_w_dialogu
 from eliczydlo.uslugi.dywidenda import StanRyczaltu, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
@@ -70,6 +70,8 @@ _POL_DYWIDENDA = "deklaracje_place_dywidenda"
 _POL_RYCZALT = "deklaracje_place_stan_ryczaltu_dywidendy"
 _POL_ODSETKI = "deklaracje_place_odsetki_wspolnika"
 _POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
+_POL_LISTA_POZYCZEK = "deklaracje_place_lista_pozyczek"
+_POL_USUN_POZYCZKE = "deklaracje_place_usun_pozyczke"
 _POL_REZYDENCJA = "deklaracje_place_rezydencja_odbiorcy"
 _POL_LISTA_REZYDENCJI = "deklaracje_place_lista_rezydencji"
 _POL_IFT = "deklaracje_place_zestawienie_ift"
@@ -200,6 +202,10 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_odsetki.clicked.connect(self._odsetki_wspolnika)
         self._przycisk_pozyczka = QPushButton("Pożyczka z wspólnikiem…")
         self._przycisk_pozyczka.clicked.connect(self._pozyczka_wspolnika)
+        self._przycisk_lista_pozyczek = QPushButton("Pożyczki z wspólnikiem: lista…")
+        self._przycisk_lista_pozyczek.clicked.connect(self._lista_pozyczek)
+        self._przycisk_usun_pozyczke = QPushButton("Usuń pożyczkę z wspólnikiem…")
+        self._przycisk_usun_pozyczke.clicked.connect(self._usun_pozyczke)
         self._przycisk_rezydencja = QPushButton("Rezydencja odbiorcy…")
         self._przycisk_rezydencja.clicked.connect(self._rezydencja_odbiorcy)
         self._przycisk_lista_rezydencji = QPushButton("Lista rezydencji…")
@@ -275,6 +281,8 @@ class EkranDeklaracjePlace(QWidget):
         pasek_wspolnika.addWidget(self._przycisk_dywidenda)
         pasek_wspolnika.addWidget(self._przycisk_odsetki)
         pasek_wspolnika.addWidget(self._przycisk_pozyczka)
+        pasek_wspolnika.addWidget(self._przycisk_lista_pozyczek)
+        pasek_wspolnika.addWidget(self._przycisk_usun_pozyczke)
         pasek_wspolnika.addWidget(self._przycisk_rezydencja)
         pasek_wspolnika.addWidget(self._przycisk_lista_rezydencji)
         pasek_wspolnika.addWidget(self._przycisk_ift)
@@ -319,6 +327,8 @@ class EkranDeklaracjePlace(QWidget):
             _POL_DYWIDENDA,
             _POL_ODSETKI,
             _POL_POZYCZKA,
+            _POL_LISTA_POZYCZEK,
+            _POL_USUN_POZYCZKE,
             _POL_REZYDENCJA,
             _POL_IFT,
             _POL_WPISZ_PIT8AR,
@@ -401,6 +411,12 @@ class EkranDeklaracjePlace(QWidget):
             self._pokaz_odsetki(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_POZYCZKA:
             self._pokaz_pozyczke(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_LISTA_POZYCZEK:
+            self._pokaz_liste_pozyczek(wynik)  # type: ignore[arg-type]
+        elif id_polecenia == _POL_USUN_POZYCZKE:
+            self._werdykt_wyniku.setText(
+                "Usunięto pożyczkę z wspólnikiem. Stan sprzed usunięcia zostaje w dzienniku zdarzeń."
+            )
         elif id_polecenia == _POL_REZYDENCJA:
             self._pokaz_rezydencje(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_LISTA_REZYDENCJI:
@@ -515,6 +531,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_dywidenda.setEnabled(wolne)
         self._przycisk_odsetki.setEnabled(wolne)
         self._przycisk_pozyczka.setEnabled(wolne)
+        self._przycisk_lista_pozyczek.setEnabled(wolne)
+        self._przycisk_usun_pozyczke.setEnabled(wolne)
         self._przycisk_rezydencja.setEnabled(wolne)
         self._przycisk_lista_rezydencji.setEnabled(wolne)
         self._przycisk_ift.setEnabled(wolne)
@@ -890,6 +908,52 @@ class EkranDeklaracjePlace(QWidget):
             wspolnik=wpisane["wspolnik"],
             data=data,
             kwota=kwota,
+            oprocentowana=oprocentowana,
+        )
+
+    def _lista_pozyczek(self) -> None:
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_LISTA_POZYCZEK,
+            polecenia.lista_pozyczek_wspolnika,
+            opis="Lista pożyczek z wspólnikiem",
+        )
+
+    def _pokaz_liste_pozyczek(self, wpisy: tuple) -> None:
+        if not wpisy:
+            QMessageBox.information(self, "Pożyczki z wspólnikiem", "Brak zapisanych pożyczek.")
+            return
+        QMessageBox.information(
+            self,
+            "Pożyczki z wspólnikiem",
+            "\n".join(
+                f"nr {w.id}: {w.kierunek}, wspólnik {w.wspolnik}, z {w.data.strftime('%d.%m.%Y')}, "
+                f"{w.kwota:.2f} zł"
+                for w in wpisy
+            ),
+        )
+
+    def _usun_pozyczke(self) -> None:
+        numer, ok = QInputDialog.getInt(
+            self, "Usunięcie pożyczki", "Numer pożyczki z listy:", 1, 1, 2147483647
+        )
+        if not ok:
+            return
+        pytanie = QMessageBox.question(
+            self,
+            "Usunięcie pożyczki",
+            f"Usunąć pożyczkę nr {numer}? Wiersz znika z rejestru, a dziennik zachowa jego stan sprzed usunięcia.",
+        )
+        if pytanie != QMessageBox.StandardButton.Yes:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_POZYCZKE,
+            potwierdzone_w_dialogu(self._watek, polecenia.usun_pozyczke_wspolnika),
+            opis=f"Usunięcie pożyczki nr {numer}.",
+            wpis_id=numer,
         )
 
     def _rezydencja_odbiorcy(self) -> None:
