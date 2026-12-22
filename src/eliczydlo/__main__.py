@@ -22849,8 +22849,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--rodzaj",
         choices=["poprawa-bledu", "zmiana-przeznaczenia"],
         default=None,
-        help="tylko gdy zmiana jest w innym miesiącu niż import: poprawa błędu (rejestr i KPiR w miesiącu "
-        "importu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
+        help="tylko gdy zmiana jest w innym miesiącu niż import: poprawa błędu (rejestr VAT w miesiącu "
+        "importu, KPiR w miesiącu kosztu) albo zmiana przeznaczenia (art. 91, program jej nie obsługuje i odmawia)",
     )
     import_uslug_odliczenie_parser.add_argument(
         "--vat-zaksiegowany",

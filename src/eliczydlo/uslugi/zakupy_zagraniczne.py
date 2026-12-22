@@ -331,7 +331,7 @@ def _rozstrzygnij_zmiane_w_innym_okresie(okres_importu: str, biezacy: str, rodza
     if rodzaj is None:
         raise NieprawidloweDaneError(
             f"Prawo do odliczenia zapisane na imporcie z {okres_importu} zmienia się w {biezacy}. Program nie "
-            "zgaduje, czym to jest: poprawa błędnego wyboru (rejestr VAT i korekta KPiR w miesiącu kosztu) czy zmiana "
+            "zgaduje, czym to jest: poprawa błędnego wyboru (rejestr VAT w miesiącu importu, korekta KPiR w miesiącu kosztu) czy zmiana "
             "przeznaczenia (art. 91 ust. 7c-7d ustawy o VAT). Podaj `--rodzaj poprawa-bledu` albo "
             "`--rodzaj zmiana-przeznaczenia`. Nic nie zapisano.",
             kod="rejestr_vat.rodzaj_zmiany_wymagany",

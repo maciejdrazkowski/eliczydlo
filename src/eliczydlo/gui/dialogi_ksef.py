@@ -1671,7 +1671,7 @@ class OdliczenieImportuDialog(QDialog):
         # odpowiedzi, a usługa wtedy pyta odmową.
         self._rodzaj = QComboBox()
         self._rodzaj.addItem("nie dotyczy (ten sam miesiąc)", None)
-        self._rodzaj.addItem("poprawa błędu (rejestr i KPiR w miesiącu importu)", "poprawa_bledu")
+        self._rodzaj.addItem("poprawa błędu (rejestr VAT w miesiącu importu, KPiR w miesiącu kosztu)", "poprawa_bledu")
         self._rodzaj.addItem("zmiana przeznaczenia (art. 91, program odmawia)", "zmiana_przeznaczenia")
         formularz.addRow("Rodzaj zmiany:", self._rodzaj)
         # VAT w koszcie KPiR przy księgowaniu: pole jest potrzebne tylko wtedy, gdy program o nie poprosi. Pusty
