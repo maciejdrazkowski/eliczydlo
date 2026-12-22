@@ -1676,6 +1676,37 @@ def test_preferencyjne_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
         obowiazuje_od=date(2026, 7, 14),
         obowiazuje_do=None,
         podstawa_prawna="art. 18a ustawy o systemie ubezpieczeń społecznych",
+        byly_pracodawca=False,
+    )
+    with pytest.raises(PodatkiError, match="nie są obowiązkowe") as blad:
+        uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+    assert not _sciezka(cfg, "2026-09").exists()
+
+
+def test_mzp_chorobowa_przy_etacie_od_minimum_odmawia(tmp_path: Path):
+    """Kod 05 90 00 (Mały ZUS Plus) z podstawą MZP na 2026 r., chorobowym i etatem 4 806,00 zł (minimum 2026).
+    Tak jak przy 05 70: etat od minimum wyłącza E i R z działalności (art. 9 ust. 1 i 1a), a dobrowolne chorobowe
+    tego wymaga (art. 11 ust. 2). Ulga `maly_zus_plus` jest zapisana, więc odmowa idzie z kontroli chorobowej, a nie z
+    brakującej ulgi. DRA za wrzesień 2026 nie powstaje. Ulga MZP nie przyjmuje odpowiedzi o byłego pracodawcę."""
+    _plik_config, cfg, conn = _baza(
+        tmp_path,
+        pesel="75031500005",
+        data_urodzenia="1975-03-15",
+        kod_tytulu="05 90 00",
+        zakres=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+        podstawa_deklarowana="3000.00",
+        podstawa_er_z_etatu="4806.00",
+    )
+    okres_id = conn.execute("SELECT id FROM okres_ubezpieczenia").fetchone()[0]
+    podatki_ubezpieczenie.zapisz_ulge(
+        conn,
+        okres_ubezpieczenia_id=okres_id,
+        rodzaj="maly_zus_plus",
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18c ustawy o systemie ubezpieczeń społecznych",
     )
     with pytest.raises(PodatkiError, match="nie są obowiązkowe") as blad:
         uslugi_zus.dra_kedu(cfg, conn, "2026-09", dzis=DZIS)
