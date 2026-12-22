@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import base64
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -100,6 +101,16 @@ KOD_ODRZUCENIE = "jpk.bramka.odrzucenie"
 #: rozjazd adresów uploadu, błąd Put Blob, Status bez kodu): nie wiadomo, czy deklaracja
 #: doszła, więc próba zostaje otwarta.
 KOD_BRAMKA = "jpk.bramka"
+#: Duplikat dokumentu, który urząd już przetworzył (InitUpload 170, Status 407 i 411).
+#: Identyczny plik jest w urzędzie, więc to NIE jest odrzucenie deklaracji: próba zostaje
+#: nierozstrzygnięta, a treść urzędu (numer referencyjny oryginału, jeśli podany) idzie do `szczegoly`.
+KOD_DUPLIKAT = "jpk.bramka.duplikat"
+_KODY_DUPLIKATU = frozenset({"170", "407", "411"})
+_WSKAZOWKA_DUPLIKATU = (
+    "Deklaracja jest już w urzędzie, więc próba nie jest zamykana jako odrzucona. "
+    "CO ZROBIĆ: sprawdź w e-Urzędzie Skarbowym, czy deklaracja za ten okres jest złożona, "
+    "i nie wysyłaj jej ponownie na ślepo."
+)
 
 
 @dataclass(frozen=True)
@@ -182,6 +193,7 @@ def wyslij(
     rok_skladania: int | None = None,
     proby_pollingu: int = _PROBY_POLLINGU,
     odstep_pollingu_s: float = _ODSTEP_POLLINGU_S,
+    po_init_upload: Callable[[str], None] | None = None,
 ) -> WynikWysylkiJPK:
     """Wysyła wygenerowany plik JPK na bramkę e-Dokumenty MF.
 
@@ -195,7 +207,11 @@ def wyslij(
 
     `rok_skladania` domyślnie rok bieżący; decyduje, z którego zeznania
     brana jest kwota autoryzująca (N-2). Parametry pollingu są tu dla
-    testów; program biegnie na domyślnych."""
+    testów; program biegnie na domyślnych.
+
+    `po_init_upload` dostaje numer referencyjny zaraz po InitUpload, zanim
+    cokolwiek pójdzie dalej: wołający zapisuje go w wierszu próby, więc
+    błąd transportu później nie gubi numeru, pod którym urząd przyjął dokument."""
     sprawdz_srodowisko(srodowisko)
     sprawdz_tryb_autoryzacji(cfg, tryb_autoryzacji)
     rok = rok_skladania if rok_skladania is not None else date.today().year
@@ -212,6 +228,8 @@ def wyslij(
     http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
     try:
         numer_referencyjny, instrukcje = _init_upload(http, base_url, init_upload)
+        if po_init_upload is not None:
+            po_init_upload(numer_referencyjny)
         _wyslij_czesci(http, paczka, instrukcje)
         _zakoncz(http, base_url, numer_referencyjny, instrukcje)
 
@@ -340,17 +358,23 @@ def _status(
     Zwraca (kod, opis, details, upo), gdy odpowiedź jest czytelnym
     statusem — kod siedzi w JSON niezależnie od HTTP 200/400. Zwraca
     ``None`` dla odpowiedzi 5xx i bez JSON-a (serwer, nie decyzja o
-    dokumencie): takie pytanie nie rozstrzyga i trafia w budżet prób.
-    Odpowiedź 4xx bez czytelnego statusu jest natomiast ostateczna —
-    adres albo kontrakt nie działa i odpytywanie nic nie zmieni."""
-    odpowiedz = _zadanie(
-        http,
-        "GET",
-        f"{base_url}/api/Storage/Status/{numer_referencyjny}",
-        kod_proxy=KOD_PROXY_NIEROZSTRZYGNIETE,
-        numer=numer_referencyjny,
-        headers={"Accept": "application/json"},
-    )
+    dokumencie) oraz dla błędu transportu (zerwane połączenie, timeout):
+    takie pytanie nie rozstrzyga i trafia w budżet prób. Odpowiedź 4xx bez
+    czytelnego statusu jest natomiast ostateczna — adres albo kontrakt nie
+    działa i odpytywanie nic nie zmieni."""
+    try:
+        odpowiedz = _zadanie(
+            http,
+            "GET",
+            f"{base_url}/api/Storage/Status/{numer_referencyjny}",
+            kod_proxy=KOD_PROXY_NIEROZSTRZYGNIETE,
+            numer=numer_referencyjny,
+            headers={"Accept": "application/json"},
+        )
+    except httpx.TransportError:
+        # Zerwanie po stronie klienta nie mówi, co bramka zdecydowała o dokumencie.
+        # Liczy się w budżet prób, a numer jest już zapisany w wierszu próby.
+        return None
     try:
         dane = odpowiedz.json()
     except ValueError:
@@ -382,8 +406,8 @@ def _czekaj_na_status(
     """Krok 4: polling do wyniku ostatecznego albo wyczerpania budżetu.
 
     Odmowa urzędu (kod 300 albo 4xx) to `VatJpkError` (kod `jpk.bramka.odrzucenie`)
-    z opisem i
-    szczegółami urzędu. Wyczerpany budżet to `TimeoutError`: wynik
+    z opisem i szczegółami urzędu. Duplikat (Status 407 i 411) to `KOD_DUPLIKAT`, nie odmowa.
+    Wyczerpany budżet to `TimeoutError`: wynik
     pozostaje NIEZNANY (deklaracja może być wciąż przetwarzana albo
     przyjęta), więc próba po stronie programu zostaje nierozstrzygnięta
     zamiast udawać odmowę — numer referencyjny pozwala dopytać ponownie."""
@@ -394,6 +418,13 @@ def _czekaj_na_status(
             kod, opis, details, upo = wynik
             if kod == _KOD_PRZYJETO:
                 return wynik
+            if str(kod) in _KODY_DUPLIKATU:
+                raise VatJpkError(
+                    f"Bramka e-Dokumenty uznała deklarację za duplikat (Status {kod}: {opis})."
+                    + (f" Szczegóły urzędu: {details}" if details else "")
+                    + f" {_WSKAZOWKA_DUPLIKATU}",
+                    kod=KOD_DUPLIKAT,
+                )
             if kod >= _KOD_NIEZNANY_NUMER or kod >= 400:
                 raise VatJpkError(
                     f"Bramka e-Dokumenty zakończyła przetwarzanie "
@@ -506,6 +537,13 @@ def _blad_odpowiedzi(odpowiedz: httpx.Response, krok: str, *, decyzja: bool) -> 
     if isinstance(dane, dict) and dane.get("Code") is not None:
         komunikat = dane.get("Message") or dane.get("Description") or ""
         zlecenie = dane.get("RequestId", "")
+        if str(dane.get("Code")) in _KODY_DUPLIKATU:
+            return VatJpkError(
+                f"{krok}: bramka e-Dokumenty odpowiedziała HTTP "
+                f"{odpowiedz.status_code} (Code={dane.get('Code')}): {komunikat}. "
+                f"{_WSKAZOWKA_DUPLIKATU}",
+                kod=KOD_DUPLIKAT,
+            )
         return VatJpkError(
             f"{krok}: bramka e-Dokumenty odpowiedziała HTTP "
             f"{odpowiedz.status_code} (Code={dane.get('Code')}): {komunikat}"

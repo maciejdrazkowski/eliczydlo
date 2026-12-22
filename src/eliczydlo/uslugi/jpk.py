@@ -541,6 +541,19 @@ _TABELE_V7M = _TabeleWysylki("proba_wysylki_jpk", "jpk_v7m_wysylka", "wysylka_jp
 _TABELE_V7K = _TabeleWysylki("proba_wysylki_jpk_v7k", "jpk_v7k_wysylka", "wysylka_jpk_v7k")
 
 
+def _zapisz_numer_proby(
+    conn: sqlite3.Connection, tabele: _TabeleWysylki, proba_id: int, numer: str
+) -> None:
+    """Numer referencyjny sesji zapisany w wierszu próby zaraz po InitUpload. Bez niego
+    błąd transportu przy odpytywaniu zostawia otwartą próbę bez numeru, pod którym
+    urząd przyjął dokument, a więc bez sposobu dopytania o wynik."""
+    with transakcja(conn):
+        conn.execute(
+            f"UPDATE {tabele.proba} SET numer_referencyjny = ? WHERE id = ?",
+            (numer, proba_id),
+        )
+
+
 def _zamknij_probe_po_bledzie(
     conn: sqlite3.Connection,
     blad: Exception,
@@ -556,6 +569,8 @@ def _zamknij_probe_po_bledzie(
       (`KOD_ODRZUCENIE`) zamykają próbę jako odrzuconą;
     - tylko jawne odrzucenie dostaje wiersz rejestru złożeń i wpis w dzienniku, bo
       bramka odpowiedziała decyzją;
+    - duplikat (`KOD_DUPLIKAT`) zostawia próbę OTWARTĄ: urząd już ma tę deklarację,
+      więc nie ma wiersza 'odrzucone', a treść urzędu idzie do `szczegoly`;
     - każdy inny błąd (`KOD_BRAMKA`, transport) zostawia próbę OTWARTĄ: deklaracja
       mogła dojść, więc nie wolno jej wysyłać na ślepo."""
     kod = blad.kod if isinstance(blad, VatJpkError) else None
@@ -738,6 +753,7 @@ def wyslij_v7m_i_zapisz(
                 # Bajty XML bierze bramka z `xml_bytes`; ścieżka niesie tylko nazwę w
                 # `FileName` i paczce, więc testowa wysyłka ma znacznik `-TEST-` bez kopii pliku.
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
+                po_init_upload=lambda numer: _zapisz_numer_proby(conn, _TABELE_V7M, proba_id, numer),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy transportu (zerwane połączenie, timeout) nie
@@ -934,6 +950,7 @@ def wyslij_v7k_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 client=client,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
+                po_init_upload=lambda numer: _zapisz_numer_proby(conn, _TABELE_V7K, proba_id, numer),
             )
         except Exception as blad_wysylki:
             # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do

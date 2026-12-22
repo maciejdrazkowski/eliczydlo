@@ -16,8 +16,11 @@ import httpx
 import pytest
 
 from eliczydlo.bledy import KonfiguracjaError, VatJpkError
+from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka, szyfrowanie
+from eliczydlo.uslugi import jpk as uslugi_jpk
+from tests.conftest import oznacz_podmiot
 
 _BASE_URL = "https://mock-bramka.test"
 _REF = "REF-JPK-0001"
@@ -461,6 +464,163 @@ def test_upo_bajty_base64_dekoduje_do_xml():
 
     zakodowane = modul_b64.b64encode(b"<UPO>a</UPO>").decode()
     assert bramka._upo_bajty(f"  {zakodowane}\n") == b"<UPO>a</UPO>"
+
+
+# --- duplikat dokumentu i błędy transportu przy odpytywaniu ------------------
+
+
+def test_duplikat_w_init_upload_nie_jest_odrzuceniem(tmp_path):
+    """Kod 170: identyczny dokument jest już przetworzony w urzędzie. To nie jest
+    odrzucenie deklaracji, więc błąd nie niesie kodu `jpk.bramka.odrzucenie`."""
+    atrapa = AtrapaBramki(
+        init=httpx.Response(
+            400,
+            json={
+                "Code": 170,
+                "Message": "Przesłano duplikat przetworzonego dokumentu. Numer referencyjny oryginału: ORYG-170",
+                "RequestId": "REQ-170",
+            },
+        )
+    )
+
+    with pytest.raises(VatJpkError) as blad:
+        _wyslij(tmp_path, atrapa)
+
+    assert blad.value.kod == bramka.KOD_DUPLIKAT
+    assert "ORYG-170" in str(blad.value)
+    assert atrapa.metody_i_sciezki() == [("POST", "/api/Storage/InitUploadSigned")]
+
+
+@pytest.mark.parametrize("kod_statusu", [407, 411])
+def test_status_duplikatu_nie_jest_odrzuceniem(tmp_path, kod_statusu):
+    """Kody 407 (duplikat z numerem oryginału) i 411 (identyczny dokument w systemie)
+    w Status znaczą, że plik już jest w urzędzie. Odpytywanie kończy się wtedy
+    po pierwszym pytaniu, bez odmowy ostatecznej."""
+    atrapa = AtrapaBramki(
+        statusy=[
+            httpx.Response(
+                200,
+                json={"Code": kod_statusu, "Description": "Duplikat dokumentu", "Details": "", "Upo": ""},
+            )
+        ]
+    )
+
+    with pytest.raises(VatJpkError) as blad:
+        _wyslij(tmp_path, atrapa)
+
+    assert blad.value.kod == bramka.KOD_DUPLIKAT
+    assert len(atrapa.metody_i_sciezki()) == 4  # 3 kroki + jedno pytanie o Status
+
+
+def test_blad_transportu_przy_status_liczy_sie_w_budzet_i_nie_przerywa_pollingu(tmp_path):
+    """Zerwane połączenie przy pierwszym Status nie kończy odpytywania: wlicza się
+    w budżet prób, a drugie pytanie przynosi przyjęcie z UPO."""
+    atrapa = AtrapaBramki(
+        statusy=[
+            httpx.Response(200, json={"Code": 200, "Description": "Przyjęto", "Details": "", "Upo": _UPO_XML.decode()})
+        ]
+    )
+    obsluga = atrapa.handler
+    zerwania: list[httpx.Request] = []
+
+    def zerwij_pierwszy_status(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/Storage/Status/") and not zerwania:
+            zerwania.append(request)
+            raise httpx.ReadTimeout("brak odpowiedzi", request=request)
+        return obsluga(request)
+
+    atrapa.handler = zerwij_pierwszy_status
+
+    wynik = _wyslij(tmp_path, atrapa, proby_pollingu=3)
+
+    assert len(zerwania) == 1
+    assert wynik.numer_referencyjny == _REF
+    assert wynik.przetworzone is True
+    # Zerwane pytanie nie trafia do listy atrapy: 3 kroki + udane pytanie o Status.
+    assert len(atrapa.metody_i_sciezki()) == 4
+
+
+def test_samo_zerwanie_pollingu_konczy_sie_timeoutem_z_numerem_oddanym_wczesniej(tmp_path):
+    """Trzy zerwane pytania o Status wyczerpują budżet 3 prób: wynik nieznany,
+    TimeoutError, a numer już oddany wołającemu zaraz po InitUpload."""
+    atrapa = AtrapaBramki(statusy=[httpx.Response(200, json={})])
+    obsluga = atrapa.handler
+    pytania: list[httpx.Request] = []
+
+    def zrywaj_status(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/Storage/Status/"):
+            pytania.append(request)
+            raise httpx.ConnectError("połączenie zerwane", request=request)
+        return obsluga(request)
+
+    atrapa.handler = zrywaj_status
+    oddane: list[str] = []
+
+    with pytest.raises(TimeoutError, match="czytelnego statusu"):
+        _wyslij(tmp_path, atrapa, proby_pollingu=3, po_init_upload=oddane.append)
+
+    assert len(pytania) == 3
+    assert oddane == [_REF]
+
+
+def test_numer_referencyjny_oddany_zaraz_po_init_upload(tmp_path):
+    """Callback `po_init_upload` dostaje numer przed FinishUpload i przed pollingiem,
+    więc wynik nierozstrzygnięty nadal niesie numer do zapisu w wierszu próby."""
+    atrapa = AtrapaBramki(
+        statusy=[httpx.Response(200, json={"Code": 120, "Description": "Weryfikacja", "Details": "", "Upo": ""})]
+    )
+    oddane: list[str] = []
+
+    with pytest.raises(TimeoutError, match=_REF):
+        _wyslij(tmp_path, atrapa, proby_pollingu=2, po_init_upload=oddane.append)
+
+    assert oddane == [_REF]
+
+
+def test_duplikat_zostawia_probe_otwarta_bez_wiersza_odrzucone_i_zapisuje_numer(tmp_path):
+    """Skutek w bazie: próba zostaje otwarta (bez `zakonczono_ts`, bez wyniku), treść
+    urzędu trafia do `szczegoly`, a rejestr złożeń nie dostaje wiersza 'odrzucone'."""
+    polaczenie = db.polacz(tmp_path / "k.db")
+    try:
+        db.migruj(polaczenie)
+        oznacz_podmiot(polaczenie)
+        polaczenie.execute(
+            "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+            "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+            "VALUES ('2026-08', 'JPK_V7M_2026-08.xml', '0', '0', '0', '0', '0', '0')"
+        )
+        proba_id = polaczenie.execute(
+            "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
+            "VALUES ('2026-08', 'test', 'dane_autoryzujace')"
+        ).lastrowid
+        polaczenie.commit()
+
+        uslugi_jpk._zapisz_numer_proby(polaczenie, uslugi_jpk._TABELE_V7M, proba_id, _REF)
+        blad = VatJpkError("duplikat", kod=bramka.KOD_DUPLIKAT)
+        uslugi_jpk._zamknij_probe_po_bledzie(
+            polaczenie,
+            blad,
+            proba_id=proba_id,
+            okres="2026-08",
+            srodowisko="test",
+            tryb_autoryzacji="dane_autoryzujace",
+            tabele=uslugi_jpk._TABELE_V7M,
+        )
+
+        proba = polaczenie.execute(
+            "SELECT numer_referencyjny, wynik, zakonczono_ts, szczegoly FROM proba_wysylki_jpk WHERE id = ?",
+            (proba_id,),
+        ).fetchone()
+        odrzucone = polaczenie.execute(
+            "SELECT count(*) FROM jpk_v7m_wysylka WHERE status = 'odrzucone'"
+        ).fetchone()[0]
+    finally:
+        polaczenie.close()
+
+    assert proba[0] == _REF
+    assert proba[1] is None and proba[2] is None
+    assert "jpk.bramka.duplikat" in proba[3]
+    assert odrzucone == 0
 
 
 def test_status_http_400_z_message_bez_kodu_to_odmowa_ostateczna(tmp_path):
