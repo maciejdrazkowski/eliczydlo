@@ -158,7 +158,7 @@ class PanelKartotekiVatSpolki(QGroupBox):
         )
 
     def _wybrany_status(self) -> str:
-        return str(self._wybor.currentData())
+        return str(self._wybor.currentData() or "")
 
     def _popraw(self) -> None:
         if not self._wybrany_status():
