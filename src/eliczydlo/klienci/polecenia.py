@@ -6930,8 +6930,10 @@ def zloz_zawiadomienie_estonski(
     data_zlozenia: date,
     status_stawki: str,
     dzisiaj: date,
+    czestotliwosc_zaliczek: str | None = None,
 ) -> uslugi_estonski.Zawiadomienie:
-    """Zawiadomienie ZAW-RD: wybór ryczałtu w kartotece CIT, z odmową po terminie."""
+    """Zawiadomienie ZAW-RD: wybór ryczałtu w kartotece CIT, z odmową po terminie. Częstotliwość zaliczek
+    podaje się tylko wtedy, gdy spółka zaczyna działalność i nie ma kartoteki CIT przed ryczałtem."""
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.zloz_zawiadomienie(
         conn,
@@ -6941,6 +6943,7 @@ def zloz_zawiadomienie_estonski(
         status_stawki=status_stawki,
         data_rozpoczecia=cfg.data_rozpoczecia,
         dzisiaj=dzisiaj,
+        czestotliwosc_zaliczek=czestotliwosc_zaliczek,
     )
 
 
