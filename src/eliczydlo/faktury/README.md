@@ -37,8 +37,8 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
 Klienci to przede wszystkim firmy i instytucje publiczne (model B2B/B2G; program nie ma osobnego ustawienia
 modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w ograniczonym zakresie:
 
-- **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
-  w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.
+- **Nabywca bez identyfikatora** (krajowy albo spoza UE) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
+  w rejestrze VAT numer kontrahenta BRAK. Nabywca spoza UE bez identyfikatora trafia tu, gdy użytkownik wybierze `brak_id` jawnie; pole NIP zostaje puste.
 - **Faktura do paragonu (FP)** wymaga NIP nabywcy (art. 106b ust. 5 ustawy o VAT); bez NIP to odmowa.
   FP nie wchodzi do sum deklaracji, bo sprzedaż jest już w raporcie kasy.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,

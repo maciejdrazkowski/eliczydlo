@@ -167,11 +167,11 @@ def _podmiot(element: etree._Element, nip_opcjonalny: bool = False) -> Podmiot:
     adres = _wymagany(element.find("f:Adres", _NS), "Adres")
     rodzaj_id: RodzajIdentyfikatora = "nip"
     if nip_opcjonalny and dane_id.find("f:NIP", _NS) is None:
-        # Nabywca bez NIP odtwarza się tylko jako krajowy BrakID. Numer VAT UE i NrID nie są
+        # Nabywca bez NIP odtwarza się jako BrakID, krajowy albo spoza UE. Numer VAT UE i NrID nie są
         # odtwarzane: XML nie niesie waluty ani kursów, więc PDF byłby fałszywy, a nie tylko niepełny.
-        if dane_id.find("f:BrakID", _NS) is None or _tekst(adres, "f:KodKraju") != "PL":
+        if dane_id.find("f:BrakID", _NS) is None:
             raise ValueError(
-                "XML FA(3): nabywca bez NIP inny niż krajowy BrakID (numer VAT UE albo NrID). "
+                "XML FA(3): nabywca bez NIP inny niż BrakID (numer VAT UE albo NrID). "
                 "Odtworzenie PDF takiej faktury nie jest obsługiwane."
             )
         nip = ""

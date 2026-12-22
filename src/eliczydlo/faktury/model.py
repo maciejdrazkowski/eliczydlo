@@ -26,7 +26,7 @@ TrybVAT = Literal["vat", "zwolniony_113"]
 #: Rodzaj identyfikatora nabywcy w `Podmiot2/DaneIdentyfikacyjne` FA(3):
 #: `nip` (krajowy NIP), `vat_ue` (`KodUE` + `NrVatUE`, nabywca z UE),
 #: `nr_id` (`KodKraju` + `NrID`, nabywca spoza UE albo bez numeru VAT UE),
-#: `brak_id` (`BrakID`, nabywca krajowy bez NIP, np. osoba fizyczna nieprowadząca działalności).
+#: `brak_id` (`BrakID`, nabywca bez identyfikatora, krajowy albo spoza UE, np. osoba fizyczna nieprowadząca działalności).
 RodzajIdentyfikatora = Literal["nip", "vat_ue", "nr_id", "brak_id"]
 RODZAJE_IDENTYFIKATORA: tuple[str, ...] = ("nip", "vat_ue", "nr_id", "brak_id")
 
@@ -581,13 +581,8 @@ class Podmiot:
         if self.rodzaj_id not in RODZAJE_IDENTYFIKATORA:
             raise ValueError(f"Nieznany rodzaj identyfikatora {self.rodzaj_id!r}.")
         if self.rodzaj_id == "brak_id":
-            # Konsument z państwa UE nie ma numeru VAT UE, a sprzedaż do niego w procedurze OSS
-            # niesie BrakID (art. 22a i 28k ustawy o VAT). Spoza UE identyfikator podaje się zawsze.
-            if self.kod_kraju not in KRAJE_UE:
-                raise ValueError(
-                    "Brak identyfikatora (BrakID) dotyczy nabywcy z Polski albo z państwa UE. "
-                    "Nabywca spoza UE podaje identyfikator podatkowy."
-                )
+            # Nabywca bez identyfikatora: z państwa UE (OSS, art. 22a i 28k ustawy o VAT) albo spoza UE, gdy
+            # użytkownik jawnie wybrał rodzaj „brak_id”. Program nie wpisuje wypełniacza w miejsce numeru.
             if self.nip:
                 raise ValueError("Nabywca bez identyfikatora (BrakID) nie ma NIP. Wybierz rodzaj „nip” albo wyczyść pole.")
         elif self.kod_kraju == "PL" and self.rodzaj_id != "nip":
