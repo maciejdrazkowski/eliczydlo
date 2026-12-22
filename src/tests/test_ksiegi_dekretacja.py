@@ -110,7 +110,7 @@ def test_schemat_sprzedazy_czyta_sie_jak_polecenie_ksiegowania():
         ("naleznosc", "200", "Wn", "brutto"),
         ("przychod", "700", "Ma", "netto"),
         ("vat_nalezny", "221", "Ma", "vat"),
-        ("vat_panstwa_konsumenta", "225", "Ma", "vat_panstwa"),
+        ("vat_panstwa_konsumenta", "220", "Ma", "vat_panstwa"),
     ]
 
 
