@@ -939,9 +939,13 @@ class KreatorFakturyDialog(QDialog):
 
         try:
             waluta = self._pole_waluta.text().strip().upper() or "PLN"
-            kurs = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)").kurs
+            dane_waluty = None if waluta == "PLN" else zbuduj_dane("(przed numeracją)")
+            kurs = None if dane_waluty is None else dane_waluty.kurs
             sumy = podsumuj_pozycje(
                 pozycje, _data_z_pola(self._data_sprzedazy), kurs=None if kurs is None else kurs.kurs
+            )
+            rownowartosc = (
+                None if dane_waluty is None else (dane_waluty.netto_pln, dane_waluty.vat_pln, dane_waluty.brutto_pln)
             )
         except (ValueError, PodatkiError) as e:
             QMessageBox.warning(self, "Błąd pozycji", str(e))
@@ -957,6 +961,7 @@ class KreatorFakturyDialog(QDialog):
             waluta=waluta,
             tryb_vat=self._combo_tryb_vat.currentText(),
             tryb=self._tryb_wystawienia(),
+            rownowartosc_zl=rownowartosc,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

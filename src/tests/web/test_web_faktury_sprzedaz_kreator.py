@@ -903,3 +903,29 @@ def test_sprawdzenie_nip_na_kreatorze_odswieza_token_po_odpowiedzi(klient, csrf_
     ui_js = (Path(pakiet_web.__file__).parent / "static" / "ui.js").read_text(encoding="utf-8")
     assert 'addEventListener("htmx:afterRequest"' in ui_js
 
+
+@DWA_TORY
+def test_podsumowanie_waluty_pokazuje_rownowartosc_w_zlotych_po_kursie_vat(klient, csrf_sesji, forma_prawna):
+    """C259#3: podsumowanie faktury w EUR podaje równowartość w zł po kursie VAT z formularza. Ręcznie: 2 szt. po
+    500,00 EUR to 1000,00 EUR netto przy stawce 0 % WDT, czyli VAT 0,00; kurs 4,2500 daje 4250,00 zł netto."""
+    dane = _formularz(
+        csrf_sesji,
+        waluta="EUR",
+        tryb_vat="vat",
+        poz_stawka_vat=["0 WDT", "zw"],
+        nabywca_kod_kraju="DE",
+        nabywca_rodzaj_id="vat_ue",
+        vat_ue_posrednik="nie",
+        nabywca_nip="123456789",
+        kurs_vat="4,2500",
+        tabela_vat="172/A/NBP/2026",
+        data_publikacji_vat="2026-09-30",
+        kurs_pit="4,2600",
+        tabela_pit="172/A/NBP/2026",
+        data_publikacji_pit="2026-09-30",
+    )
+    odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert 'id="rownowartosc-zl"' in odp.text
+    assert "netto 4\u202f250,00 zł, VAT 0,00 zł, brutto 4\u202f250,00 zł" in odp.text

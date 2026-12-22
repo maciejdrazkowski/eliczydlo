@@ -1126,6 +1126,14 @@ class DaneFaktury:
         return self._sumy.brutto
 
     @property
+    def brutto_pln(self) -> Decimal:
+        """Brutto w złotych po kursie VAT: podstawa i VAT jak w rejestrze, podatek państwa (OSS) tym samym kursem.
+        Dla PLN to kwota faktury."""
+        if self.kurs is None:
+            return self.brutto
+        return self.netto_pln + self.vat_pln + przelicz_na_pln(self.vat_panstwa, self.kurs.kurs)
+
+    @property
     def czy_mpp_obowiazkowy(self) -> bool:
         """P_18A = "1": jakakolwiek pozycja ma
         `zalacznik_15=True` ORAZ wartość BRUTTO CAŁEJ FAKTURY przekracza

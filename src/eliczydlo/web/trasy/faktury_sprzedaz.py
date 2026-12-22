@@ -1259,6 +1259,12 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
         }
         # Pola ukryte kroku 3: dokładnie to, co przyszło (strona nie zmienia ani znaku).
         ukryte = [("rok", str(rok)), ("nabywca_nip", f.nabywca_nip), ("termin", f.termin), ("tryb", f.tryb)]
+            "rownowartosc_zl": (
+                f"netto {kwota(podsumowanie.netto_pln)}, VAT {kwota(podsumowanie.vat_pln)}, "
+                f"brutto {kwota(podsumowanie.brutto_pln)}"
+                if podsumowanie.brutto_pln is not None
+                else ""
+            ),
         ukryte += [(k, v) for k, v in f.pola_widoku.items()]
         ukryte += [("tp", "tak" if f.tp else "nie")] + [("gtu", k) for k in f.gtu]
         for w in f.wiersze_widoku:
