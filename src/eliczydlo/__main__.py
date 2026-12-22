@@ -7189,7 +7189,7 @@ def _polecenie_faktury_niezaksiegowane(args: argparse.Namespace) -> int:
         print()
         print(f"  faktura {f.numer} (id={f.faktura_id}), status {f.status}")
         print(f"    numer KSeF:  {f.nr_ksef or '(brak — tryb offline24)'}")
-        print(f"    kwota netto: {f.netto}")
+        print(f"    kwota netto: {'brak kursu KPiR (kurs uzupelnij --sprzedaz)' if f.netto is None else f.netto}")
         # W torze ksiąg `czego_brakuje` mówi „wpisu w KPiR" nawet, gdy
         # naprawdę brakuje dekretu — pole jest współdzielone z torem
         # KPiR (`FakturaNiezaksiegowana`, ten sam kształt w obu torach).
