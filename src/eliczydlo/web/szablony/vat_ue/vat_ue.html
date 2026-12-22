@@ -97,6 +97,49 @@
     <button type="submit">Zapisz prawo do odliczenia</button>
   </form>
 </section>
+<section aria-labelledby="naglowek-korekta-nabycia">
+  <div class="karta-naglowek"><h2 id="naglowek-korekta-nabycia">Korekta nabycia z UE</h2></div>
+  <p class="podtytul">Zmniejszenie podstawy nabycia w tym samym okresie, co nabycie pierwotne. Korekta za inny okres idzie poza programem.</p>
+  <form method="post" action="/vat-ue/korekta-nabycia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_korekta }}">
+    <label for="kor-id">Id nabycia pierwotnego</label>
+    <input type="text" id="kor-id" name="nabycie_id" inputmode="numeric" required>
+    <label for="kor-dowod">Numer noty korygującej</label>
+    <input type="text" id="kor-dowod" name="dowod" required>
+    <label for="kor-data">Data noty (RRRR-MM-DD)</label>
+    <input type="text" id="kor-data" name="data_wystawienia" required>
+    <label for="kor-kwota">Kwota zmniejszenia netto w walucie nabycia</label>
+    <input type="text" id="kor-kwota" name="kwota" required>
+    <label for="kor-kurs">Kurs NBP (poza PLN)</label>
+    <input type="text" id="kor-kurs" name="kurs">
+    <label for="kor-tabela">Tabela NBP (poza PLN)</label>
+    <input type="text" id="kor-tabela" name="tabela">
+    <button type="submit">Zapisz korektę nabycia</button>
+  </form>
+</section>
+<section aria-labelledby="naglowek-usun-nabycie">
+  <div class="karta-naglowek"><h2 id="naglowek-usun-nabycie">Usunięcie nabycia z UE</h2></div>
+  <p class="podtytul">Działa, gdy okres nabycia nie ma złożonego JPK. Nabycie z korektami najpierw traci korekty. Pełny wiersz idzie do dziennika.</p>
+  <form method="post" action="/vat-ue/usun-nabycie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_usun_nabycie }}">
+    <label for="usn-id">Id nabycia</label>
+    <input type="text" id="usn-id" name="nabycie_id" inputmode="numeric" required>
+    <button type="submit">Usuń nabycie</button>
+  </form>
+</section>
+<section aria-labelledby="naglowek-usun-dowod">
+  <div class="karta-naglowek"><h2 id="naglowek-usun-dowod">Usunięcie dowodu wywozu</h2></div>
+  <p class="podtytul">Działa, gdy okres dostawy nie ma złożonego JPK. Zastąpienie to usunięcie i ponowne zapisanie dowodu wyżej.</p>
+  <form method="post" action="/vat-ue/usun-dowod">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_usun_dowod }}">
+    <label for="usd-id">Id faktury sprzedaży</label>
+    <input type="text" id="usd-id" name="faktura_id" inputmode="numeric" required>
+    <button type="submit">Usuń dowód wywozu</button>
+  </form>
+</section>
 <section aria-labelledby="naglowek-wnt">
   <div class="karta-naglowek"><h2 id="naglowek-wnt">Nabycie WNT z UE</h2></div>
   <p class="podtytul">Faktura dostawcy z państwa UE: podstawa i VAT trafiają do rejestru po obu stronach (K_23/K_24 i K_42/K_43) oraz do grupy 2 informacji VAT-UE. Kurs NBP i tabelę podajesz z dnia poprzedzającego obowiązek; dla PLN zostaw puste.</p>

@@ -11457,6 +11457,41 @@ def zapisz_dowod_wdt_ue(
     )
 
 
+def zapisz_korekte_nabycia_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    dowod: str,
+    data_wystawienia: str,
+    kwota: str,
+    kurs: str | None,
+    tabela_nbp: str | None,
+    *,
+    kontekst: Kontekst,
+) -> rv_nabycie.WynikNabycia:
+    """Korekta nabycia z UE: zmniejszenie podstawy w okresie nabycia pierwotnego."""
+    return uslugi_towary_ue.zapisz_korekte(
+        conn,
+        kontekst=kontekst,
+        nabycie_id=nabycie_id,
+        dowod=dowod,
+        data_wystawienia=data_wystawienia,
+        kwota=kwota,
+        kurs=kurs,
+        tabela_nbp=tabela_nbp,
+    )
+
+
+def usun_nabycie_ue(cfg: Konfiguracja, conn: sqlite3.Connection, nabycie_id: int, *, kontekst: Kontekst) -> None:
+    """Usuwa nabycie z UE, gdy jego okres nie ma złożonego JPK."""
+    uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst, nabycie_id=nabycie_id)
+
+
+def usun_dowod_wdt_ue(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, kontekst: Kontekst) -> None:
+    """Usuwa dowód wywozu faktury, gdy okres dostawy nie ma złożonego JPK; zastąpienie to ponowny zapis."""
+    uslugi_towary_ue.usun_dowod(conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id)
+
+
 def pozycje_wywozu_ue(
     cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int, *, kontekst: Kontekst
 ) -> str:

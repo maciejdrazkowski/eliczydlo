@@ -80,6 +80,9 @@ def vat_ue(request: Request, okres: str = "", faktura: str = "") -> Response:
             "token_import": operacje.nowy_token(),
             "token_dowod": operacje.nowy_token(),
             "token_stawka_krajowa": operacje.nowy_token(),
+            "token_korekta": operacje.nowy_token(),
+            "token_usun_nabycie": operacje.nowy_token(),
+            "token_usun_dowod": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date()),
         }
@@ -330,6 +333,109 @@ def nabycie_odliczenie(
         EKRAN,
         operacja="vat_ue_odliczenie",
         tytul="Prawo do odliczenia nabycia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/korekta-nabycia")
+def korekta_nabycia(
+    request: Request,
+    token_operacji: str = Form(""),
+    nabycie_id: str = Form(""),
+    dowod: str = Form(""),
+    data_wystawienia: str = Form(""),
+    kwota: str = Form(""),
+    kurs: str = Form(""),
+    tabela: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not nabycie_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id nabycia pierwotnego (liczbę) przed zapisem korekty.",
+                kod="vat_ue.nabycie_id",
+            )
+        wynik = polecenia.zapisz_korekte_nabycia_ue(
+            kon.cfg,
+            kon.conn,
+            int(nabycie_id),
+            dowod,
+            data_wystawienia,
+            kwota,
+            kurs or None,
+            tabela or None,
+            kontekst=kon.kontekst("vat-ue: korekta nabycia"),
+        )
+        return [f"Korekta zapisana w okresie {wynik.okres} (wiersz id {wynik.id})."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_korekta_nabycia",
+        tytul="Korekta nabycia z UE",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/usun-nabycie")
+def usun_nabycie(
+    request: Request,
+    token_operacji: str = Form(""),
+    nabycie_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not nabycie_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id nabycia (liczbę), które chcesz usunąć.",
+                kod="vat_ue.nabycie_id",
+            )
+        polecenia.usun_nabycie_ue(
+            kon.cfg,
+            kon.conn,
+            int(nabycie_id),
+            kontekst=kon.kontekst("vat-ue: usunięcie nabycia"),
+        )
+        return [f"Nabycie {nabycie_id.strip()} usunięte; pełny wiersz jest w dzienniku."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_usun_nabycie",
+        tytul="Usunięcie nabycia z UE",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/usun-dowod")
+def usun_dowod(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_id: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> list[str]:
+        if not faktura_id.strip().isdigit():
+            raise VatUeError(
+                "Podaj id faktury sprzedaży (liczbę), której dowód chcesz usunąć.",
+                kod="vat_ue.faktura_id",
+            )
+        polecenia.usun_dowod_wdt_ue(
+            kon.cfg,
+            kon.conn,
+            int(faktura_id),
+            kontekst=kon.kontekst("vat-ue: usunięcie dowodu wywozu"),
+        )
+        return [f"Dowód wywozu faktury {faktura_id.strip()} usunięty; pełny wiersz jest w dzienniku."]
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="vat_ue_usun_dowod",
+        tytul="Usunięcie dowodu wywozu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

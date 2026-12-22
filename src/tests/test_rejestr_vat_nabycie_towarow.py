@@ -1109,3 +1109,179 @@ def test_wdt_kwartalny_dowod_po_terminie_pliku_wymaga_korekty_pliku(cfg_i_baza):
         "złóż VAT-UE za 2026-01, a jeśli była już złożona, korektę VAT-UEK za 2026-01"
     )
     assert vat_dane.zbierz(conn, "2026-01").pozycje == {("WDT", "DE", "123456789", 1): 1000}
+
+
+def _wnt_druga_stawka(conn, *, stawka: str = "5", kurs: Decimal = Decimal("4.30"), kwota: str = "500"):
+    return nabycie.zapisz_wnt(
+        conn,
+        dowod="DE-FV/2026/9",
+        nazwa_dostawcy="Muster GmbH",
+        kraj_dostawcy="DE",
+        nr_vat_dostawcy="DE123456789",
+        data_dostawy=date(2026, 9, 10),
+        data_wystawienia=date(2026, 9, 10),
+        waluta="EUR",
+        kwota=Decimal(kwota),
+        stawka_vat=stawka,
+        prawo_do_odliczenia="pelne",
+        kurs=kurs,
+        tabela_nbp="173/A/NBP/2026",
+    )
+
+
+def test_dwie_stawki_jednego_dokumentu_wchodza_osobno_a_jpk_laczy_je(cfg_i_baza):
+    # WNT 1000 EUR x 4,30 = 4 300,00 zł, VAT 23 % = 989,00 zł. Ta sama faktura, 500 EUR x 4,30 = 2 150,00 zł,
+    # VAT 5 % = 107,50 zł. Razem netto 6 450,00 zł, VAT 1 096,50 zł (pełne prawo), jeden wiersz dokumentu.
+    _cfg, conn = cfg_i_baza
+    _wnt(conn)
+    druga = _wnt_druga_stawka(conn)
+    assert druga.netto_pln == Decimal("2150.00")
+    assert druga.podatek_pln == Decimal("107.50")
+    wiersze = nabycie.wiersze_okresu(conn, "2026-09")
+    assert len(wiersze) == 2
+    (dokument,) = nabycie.zgrupuj_dokumenty(wiersze)
+    assert dokument.netto_pln == Decimal("6450.00")
+    assert dokument.podatek_pln == Decimal("1096.50")
+    assert dokument.vat_do_odliczenia_pln == Decimal("1096.50")
+
+
+def test_druga_stawka_z_innym_kursem_odmawia(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    _wnt(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt_druga_stawka(conn, kurs=Decimal("4.40"))
+    assert blad.value.kod == "rejestr_vat.nabycie_dokument"
+
+
+def test_korekta_w_tym_samym_okresie_zmniejsza_netto_i_vat(cfg_i_baza):
+    # WNT 1000 EUR x 4,30 = 4 300,00 zł, VAT 989,00 zł. Zwrot 200 EUR x 4,30 = 860,00 zł, VAT 23 % = 197,80 zł,
+    # w tym samym wrześniu: wiersz korekty -860,00 / -197,80, a okres ma netto 3 440,00 zł.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/1",
+        data_wystawienia=date(2026, 9, 20),
+        kwota=Decimal("200"),
+        kurs=Decimal("4.30"),
+        tabela_nbp="173/A/NBP/2026",
+    )
+    assert korekta.okres == "2026-09"
+    assert korekta.netto_pln == Decimal("-860.00")
+    assert korekta.podatek_pln == Decimal("-197.80")
+    assert korekta.vat_do_odliczenia_pln == Decimal("-197.80")
+    netto_okresu = sum((w.netto_pln for w in nabycie.wiersze_okresu(conn, "2026-09")), Decimal(0))
+    assert netto_okresu == Decimal("3440.00")
+
+
+def test_korekta_w_innym_okresie_niz_nabycie_odmawia(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=pierwotne.id,
+            dowod="DE-KOR/2026/2",
+            data_wystawienia=date(2026, 10, 5),
+            kwota=Decimal("200"),
+            kurs=Decimal("4.30"),
+            tabela_nbp="173/A/NBP/2026",
+        )
+    assert blad.value.kod == "rejestr_vat.nabycie_korekta_okres"
+
+
+def test_korekta_ponad_podstawe_odmawia(cfg_i_baza):
+    # 1001 EUR x 4,30 = 4 304,30 zł > 4 300,00 zł nabycia.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=pierwotne.id,
+            dowod="DE-KOR/2026/3",
+            data_wystawienia=date(2026, 9, 20),
+            kwota=Decimal("1001"),
+            kurs=Decimal("4.30"),
+            tabela_nbp="173/A/NBP/2026",
+        )
+    assert blad.value.kod == "rejestr_vat.nabycie_korekta_kwota"
+
+
+def test_usun_nabycie_w_otwartym_okresie_zostawia_slad_w_dzienniku(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    nabycie.usun_nabycie(conn, nabycie_id=pierwotne.id)
+    assert nabycie.wiersze_okresu(conn, "2026-09") == ()
+    wpisy = conn.execute(
+        "SELECT operacja, encja_id FROM dziennik_zdarzen WHERE operacja = 'nabycie_usuniete'"
+    ).fetchall()
+    assert [tuple(w) for w in wpisy] == [("nabycie_usuniete", pierwotne.id)]
+
+
+def test_nabycie_z_korekta_nie_usuwa_sie_przed_korekta(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/1",
+        data_wystawienia=date(2026, 9, 20),
+        kwota=Decimal("200"),
+        kurs=Decimal("4.30"),
+        tabela_nbp="173/A/NBP/2026",
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.usun_nabycie(conn, nabycie_id=pierwotne.id)
+    assert blad.value.kod == "rejestr_vat.nabycie_korekty"
+
+
+def test_dowod_przed_dostawa_z_faktury_odmawia(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-01-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_dowod(
+            conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 1, 5), dokument="CMR 1/2026"
+        )
+    assert blad.value.kod == "rejestr_vat.dowod_data"
+
+
+def test_dowod_z_przyszlej_daty_odmawia_w_usludze(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-01-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.zapisz_dowod(
+            conn,
+            kontekst=kontekst_testowy(),
+            faktura_sprzedazy_id=faktura,
+            rodzaj="WDT",
+            data_otrzymania="2026-02-10",
+            dokument="CMR 1/2026",
+            dzisiaj=date(2026, 2, 9),
+        )
+    assert blad.value.kod == "rejestr_vat.dowod_data"
+    id_dowodu = uslugi_towary_ue.zapisz_dowod(
+        conn,
+        kontekst=kontekst_testowy(),
+        faktura_sprzedazy_id=faktura,
+        rodzaj="WDT",
+        data_otrzymania="2026-02-10",
+        dokument="CMR 1/2026",
+        dzisiaj=date(2026, 2, 10),
+    )
+    assert id_dowodu > 0
+
+
+def test_usun_dowod_i_zapisz_ponownie(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-01-10", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 2, 10), dokument="CMR 1/2026"
+    )
+    nabycie.usun_dowod(conn, faktura_sprzedazy_id=faktura)
+    liczba = "SELECT COUNT(*) FROM dowod_wdt_eksportu WHERE faktura_sprzedazy_id = ?"
+    assert conn.execute(liczba, (faktura,)).fetchone()[0] == 0
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 2, 12), dokument="CMR 1/2026 bis"
+    )
+    assert conn.execute(liczba, (faktura,)).fetchone()[0] == 1

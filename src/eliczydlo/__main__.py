@@ -9577,6 +9577,68 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_nabycie_korekta(args: argparse.Namespace) -> int:
+    """`rejestr-vat nabycie-korekta`: korekta nabycia z UE w okresie nabycia pierwotnego. Ta sama funkcja
+    co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_towary_ue.zapisz_korekte(
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat nabycie-korekta {args.id}"),
+            nabycie_id=args.id,
+            dowod=args.dowod,
+            data_wystawienia=args.data_wystawienia,
+            kwota=args.kwota,
+            kurs=args.kurs,
+            tabela_nbp=args.tabela,
+        )
+        print(
+            f"Korekta nabycia id={args.id} zapisana jako wiersz id={wynik.id} w okresie {wynik.okres}: "
+            f"netto {wynik.netto_pln} zł, VAT {wynik.podatek_pln} zł, {wynik.opis_odliczenia}."
+        )
+    finally:
+        conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
+    """`rejestr-vat nabycie-usun`: usuwa nabycie z UE, gdy jego okres nie ma złożonego JPK. Ta sama funkcja
+    co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_towary_ue.usun_nabycie(
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat nabycie-usun {args.id}"),
+            nabycie_id=args.id,
+        )
+        print(f"Nabycie id={args.id} usunięte; pełny wiersz jest w dzienniku.")
+    finally:
+        conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_dowod_usun(args: argparse.Namespace) -> int:
+    """`rejestr-vat dowod-usun`: usuwa dowód wywozu faktury, gdy okres dostawy nie ma złożonego JPK. Ta sama
+    funkcja co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        uslugi_towary_ue.usun_dowod(
+            conn,
+            kontekst=_kontekst(cfg, f"rejestr-vat dowod-usun faktura {args.faktura}"),
+            faktura_sprzedazy_id=args.faktura,
+        )
+        print(f"Dowód wywozu faktury id={args.faktura} usunięty; pełny wiersz jest w dzienniku.")
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat import-uslug-odliczenie`: prawo do odliczenia importu usług z faktury spoza KSeF
     zapisanej bez niego (sprzed migracji 0216). Ta sama funkcja co okno i strona (`uslugi.zakupy_zagraniczne`)."""
@@ -20077,6 +20139,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
     dowod_wdt_parser.add_argument("--rodzaj", required=True, choices=["WDT", "EKS"])
     dowod_wdt_parser.add_argument("--data-otrzymania", required=True, metavar="RRRR-MM-DD")
     dowod_wdt_parser.add_argument("--dokument", required=True, help="np. numer CMR, MRN, potwierdzenie")
+    nabycie_korekta_parser = rejestr_vat_sub.add_parser(
+        "nabycie-korekta",
+        help="korekta nabycia z UE (zmniejszenie podstawy) w okresie nabycia pierwotnego: wiersz z kwotami ujemnymi",
+    )
+    nabycie_korekta_parser.add_argument("--id", required=True, type=int, metavar="ID", help="id nabycia pierwotnego")
+    nabycie_korekta_parser.add_argument("--dowod", required=True, help="numer noty korygującej")
+    nabycie_korekta_parser.add_argument("--data-wystawienia", required=True, metavar="RRRR-MM-DD", help="data noty, w tym samym miesiącu co nabycie")
+    nabycie_korekta_parser.add_argument("--kwota", required=True, help="wielkość zmniejszenia netto w walucie nabycia (dodatnia)")
+    nabycie_korekta_parser.add_argument("--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)")
+    nabycie_korekta_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    nabycie_usun_parser = rejestr_vat_sub.add_parser(
+        "nabycie-usun",
+        help="usuwa nabycie z UE, gdy jego okres nie ma złożonego JPK; pełny wiersz idzie do dziennika",
+    )
+    nabycie_usun_parser.add_argument("--id", required=True, type=int, metavar="ID", help="id nabycia")
+    dowod_usun_parser = rejestr_vat_sub.add_parser(
+        "dowod-usun",
+        help="usuwa dowód wywozu faktury, gdy okres dostawy nie ma złożonego JPK; zastąpienie to ponowny zapis",
+    )
+    dowod_usun_parser.add_argument("--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży")
     stawka_krajowa_parser = rejestr_vat_sub.add_parser(
         "stawka-krajowa",
         help="stawka krajowa dla dostawy WDT albo eksportu wykazanej ze stawką krajową",
@@ -23136,6 +23218,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_import_uslug_odliczenie(args)
         if args.rejestr_vat_polecenie == "dowod-wdt":
             return _polecenie_rejestr_vat_dowod_wdt(args)
+        if args.rejestr_vat_polecenie == "nabycie-korekta":
+            return _polecenie_rejestr_vat_nabycie_korekta(args)
+        if args.rejestr_vat_polecenie == "nabycie-usun":
+            return _polecenie_rejestr_vat_nabycie_usun(args)
+        if args.rejestr_vat_polecenie == "dowod-usun":
+            return _polecenie_rejestr_vat_dowod_usun(args)
         if args.rejestr_vat_polecenie == "stawka-krajowa":
             return _polecenie_rejestr_vat_stawka_krajowa(args)
         if args.rejestr_vat_polecenie == "raport-kasy":

@@ -132,21 +132,66 @@ def zapisz_dowod(
     rodzaj: str,
     data_otrzymania: str,
     dokument: str,
+    dzisiaj: date | None = None,
 ) -> int:
-    """Dowód wywozu dla faktury WDT (`rodzaj='WDT'`) albo eksportu (`'EKS'`)."""
+    """Dowód wywozu dla faktury WDT (`rodzaj='WDT'`) albo eksportu (`'EKS'`). Data otrzymania nie może być
+    z przyszłości: `dzisiaj` to zegar wstrzykiwany do testów, bez niego wzięta jest dzisiejsza data."""
     if rodzaj not in ("WDT", "EKS"):
         raise NieprawidloweDaneError(
             f"Rodzaj dowodu {rodzaj!r}: wpisz WDT albo EKS.", kod="rejestr_vat.dowod_dane"
         )
     typ: rv_nabycie.RodzajDowodu = "WDT" if rodzaj == "WDT" else "EKS"
+    otrzymano = _data("Data otrzymania dowodu", data_otrzymania)
+    if otrzymano > (dzisiaj or date.today()):
+        raise NieprawidloweDaneError(
+            f"Data otrzymania dowodu {otrzymano:%d.%m.%Y} jest w przyszłości. Wpisz dzień, w którym dowód przyszedł.",
+            kod="rejestr_vat.dowod_data",
+        )
     with operacja(conn, kontekst):
         return rv_nabycie.zapisz_dowod(
             conn,
             faktura_sprzedazy_id=faktura_sprzedazy_id,
             rodzaj=typ,
-            data_otrzymania=_data("Data otrzymania dowodu", data_otrzymania),
+            data_otrzymania=otrzymano,
             dokument=dokument,
         )
+
+
+def zapisz_korekte(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nabycie_id: int,
+    dowod: str,
+    data_wystawienia: str,
+    kwota: str,
+    kurs: str | None = None,
+    tabela_nbp: str | None = None,
+) -> rv_nabycie.WynikNabycia:
+    """Korekta nabycia z UE (zmniejszenie podstawy) w okresie nabycia pierwotnego. Ta sama funkcja dla CLI, okna i strony."""
+    with operacja(conn, kontekst):
+        return rv_nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=nabycie_id,
+            dowod=dowod,
+            data_wystawienia=_data("Data wystawienia korekty", data_wystawienia),
+            kwota=parsuj_kwote(kwota),
+            kurs=_opcjonalna_kwota(kurs),
+            tabela_nbp=tabela_nbp or None,
+        )
+
+
+def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: int) -> None:
+    """Usuwa nabycie z UE, gdy jego okres nie ma złożonego JPK. Ta sama funkcja dla CLI, okna i strony."""
+    with operacja(conn, kontekst):
+        rv_nabycie.usun_nabycie(conn, nabycie_id=nabycie_id)
+
+
+def usun_dowod(conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_sprzedazy_id: int) -> None:
+    """Usuwa dowód wywozu faktury, gdy okres dostawy nie ma złożonego JPK. Zastąpienie to usunięcie i ponowny zapis.
+    Ta sama funkcja dla CLI, okna i strony."""
+    with operacja(conn, kontekst):
+        rv_nabycie.usun_dowod(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
 
 
 def lista_pozycji_wywozu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> str:

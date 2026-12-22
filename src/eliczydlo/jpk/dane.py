@@ -837,7 +837,7 @@ def zbierz(
     # WNT i import towarów (art. 33a): jeden wiersz nabycia to strona sprzedażowa
     # (K_23/K_24 WNT, K_25/K_26 import) i strona zakupowa (K_42/K_43 według prawa do odliczenia).
     # Numeracja wierszy jak przy importie usług: ciągła w każdej ewidencji.
-    nabycia = rv_nabycie.wiersze_okresu(conn, okres)
+    nabycia = rv_nabycie.zgrupuj_dokumenty(rv_nabycie.wiersze_okresu(conn, okres))
     for n in nabycia:
         if n.rodzaj == "WNT":
             kwoty_sprzedaz = {"k_23": n.netto_pln, "k_24": n.podatek_pln}

@@ -227,7 +227,23 @@ Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne
 stawki są odmową. Kurs i numer tabeli A podaje użytkownik (program nie ma dostępu
 do NBP); bez nich dla waluty innej niż PLN odmowa.
 
-Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_pozycji`, migracja
+Kilka stawek w jednym dokumencie (np. 23 % i 5 % na fakturze z UE): osobny wiersz na stawkę, bo klucz
+unikalny to rodzaj, kontrahent, dowód i stawka (migracja 0341). Druga stawka musi mieć te same daty,
+walutę, kurs i prawo do odliczenia, inaczej odmowa (`rejestr_vat.nabycie_dokument`). JPK łączy wiersze
+jednego dokumentu w jeden wiersz z sumami (`nabycie.zgrupuj_dokumenty`); VAT-UE sumuje je po kontrahencie.
+
+Korekta nabycia (`rejestr-vat nabycie-korekta --id N --dowod NOTA --data-wystawienia RRRR-MM-DD --kwota K`,
+to samo w oknie i na stronie): wiersz z kwotami ujemnymi tej samej stawki, kontrahenta i prawa do
+odliczenia co nabycie pierwotne, z numerem noty. Wpisuje się go tylko w okresie nabycia pierwotnego, który
+nie ma złożonego JPK, i tylko do wysokości netto nabycia. Korekta w innym okresie idzie poza programem
+(korekta JPK i VAT-UEK za okres pierwotny), więc program odmawia (`rejestr_vat.nabycie_korekta_okres`).
+Usunięcie nabycia (`rejestr-vat nabycie-usun --id N`) i dowodu wywozu (`rejestr-vat dowod-usun --faktura N`)
+działa tylko wtedy, gdy okres nie ma złożonego JPK ani wysyłki bez wyniku. Pełny wiersz idzie do dziennika
+(`nabycie_usuniete`, `dowod_wdt_usuniety`). Nabycie z korektami najpierw traci korekty. Zastąpienie to
+usunięcie i ponowny zapis.
+
+Data otrzymania dowodu nie może być z przyszłości (`uslugi.towary_ue`) ani wcześniejsza niż dostawa z faktury
+(`rejestr_vat.dowod_data`). Dowód wywozu (`dowod_wdt_eksportu`) i stawka krajowa (`stawka_krajowa_pozycji`, migracja
 0285; wcześniej jedna stawka na fakturę w `stawka_krajowa_wywozu`, migracja 0146). Dostawa WDT albo
 eksportu (`0 WDT`, `0 EX`) wykazuje się ze stawką 0 % w okresie,
 w którym dowód przyszedł przed terminem deklaracji za ten okres (`nabycie.termin_deklaracji`:
@@ -272,7 +288,8 @@ generuje sam; pokazuje ją w skrzynce pracy razem z brakiem dowodu (z terminem) 
 wykazano ją ze stawką 0 %.
 
 Wejście: `rejestr-vat nabycie-wnt`, `rejestr-vat nabycie-import`, `rejestr-vat nabycie-odliczenie`,
-`rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt` i `rejestr-vat stawka-krajowa` w CLI. W oknie i na stronie „VAT-UE” są
+`rejestr-vat import-uslug-odliczenie`, `rejestr-vat dowod-wdt`, `rejestr-vat stawka-krajowa`, `rejestr-vat nabycie-korekta`,
+`rejestr-vat nabycie-usun` i `rejestr-vat dowod-usun` w CLI. W oknie i na stronie „VAT-UE” są
 te same formularze, o tej samej funkcji (`uslugi.towary_ue`, reguła 4 `AGENTS.md`).
 ## Import usług spoza KSeF: dzień obowiązku i dwa kursy
 

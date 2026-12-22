@@ -55,6 +55,9 @@ _POL_DOWOD = "vat_ue_dowod"
 _POL_STAWKA = "vat_ue_stawka_krajowa"
 _POL_POZYCJE = "vat_ue_pozycje_wywozu"
 _POL_ODLICZENIE = "vat_ue_odliczenie_nabycia"
+_POL_KOREKTA_NABYCIA = "vat_ue_korekta_nabycia"
+_POL_USUN_NABYCIE = "vat_ue_usun_nabycie"
+_POL_USUN_DOWOD = "vat_ue_usun_dowod"
 
 RODZAJE = ("VAT-UE", "VAT-UEK")
 _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
@@ -296,6 +299,36 @@ class EkranVatUe(QWidget):
         self._karta_odliczenie = Karta("Prawo do odliczenia nabycia zapisanego bez niego")
         self._karta_odliczenie.dodaj(self._odliczenie_nabycia.widget)
 
+        self._korekta_nabycia = _formularz(
+            (
+                ("Id nabycia pierwotnego", "nabycie"),
+                ("Numer noty korygującej", "dowod"),
+                ("Data noty (RRRR-MM-DD)", "data"),
+                ("Kwota zmniejszenia netto w walucie", "kwota"),
+                ("Kurs NBP (poza PLN)", "kurs"),
+                ("Tabela NBP (poza PLN)", "tabela"),
+            )
+        )
+        self._przycisk_korekta = QPushButton("Zapisz korektę nabycia")
+        self._przycisk_korekta.clicked.connect(self.zapisz_korekte_nabycia)
+        self._korekta_nabycia.uklad.addRow(self._przycisk_korekta)
+        self._karta_korekta = Karta("Korekta nabycia z UE (zmniejszenie podstawy w tym samym okresie)")
+        self._karta_korekta.dodaj(self._korekta_nabycia.widget)
+
+        self._usun_nabycie = _formularz((("Id nabycia", "nabycie"),))
+        self._przycisk_usun_nabycie = QPushButton("Usuń nabycie")
+        self._przycisk_usun_nabycie.clicked.connect(self.usun_nabycie)
+        self._usun_nabycie.uklad.addRow(self._przycisk_usun_nabycie)
+        self._karta_usun_nabycie = Karta("Usuń nabycie z UE (okres bez złożonego JPK)")
+        self._karta_usun_nabycie.dodaj(self._usun_nabycie.widget)
+
+        self._usun_dowod = _formularz((("Id faktury sprzedaży", "faktura"),))
+        self._przycisk_usun_dowod = QPushButton("Usuń dowód wywozu")
+        self._przycisk_usun_dowod.clicked.connect(self.usun_dowod)
+        self._usun_dowod.uklad.addRow(self._przycisk_usun_dowod)
+        self._karta_usun_dowod = Karta("Usuń dowód wywozu (okres dostawy bez złożonego JPK)")
+        self._karta_usun_dowod.dodaj(self._usun_dowod.widget)
+
         # --- wynik ---
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
@@ -325,6 +358,9 @@ class EkranVatUe(QWidget):
         uklad.addWidget(self._karta_dowod)
         uklad.addWidget(self._karta_stawka)
         uklad.addWidget(self._karta_odliczenie)
+        uklad.addWidget(self._karta_korekta)
+        uklad.addWidget(self._karta_usun_nabycie)
+        uklad.addWidget(self._karta_usun_dowod)
         uklad.addWidget(self._karta_wynik, 1)
 
         self._zajetosc = NakladkaZajetosci(self)
@@ -514,6 +550,14 @@ class EkranVatUe(QWidget):
             self._wynik.setPlainText(cast(str, wynik))
         elif id_polecenia == _POL_ODLICZENIE:
             self._wynik.setPlainText("Prawo do odliczenia zapisane.")
+        elif id_polecenia == _POL_KOREKTA_NABYCIA:
+            w = cast(WynikNabycia, wynik)
+            self._wynik.setPlainText(
+                f"Korekta zapisana w okresie {w.okres}: netto {w.netto_pln} zł, VAT {w.podatek_pln} zł, "
+                f"{w.opis_odliczenia}."
+            )
+        elif id_polecenia in (_POL_USUN_NABYCIE, _POL_USUN_DOWOD):
+            self._wynik.setPlainText("Usunięte; pełny wiersz jest w dzienniku.")
 
     def ustaw_odliczenie(self) -> None:
         tekst = self._odliczenie_nabycia.pola["nabycie"].text().strip()
@@ -528,6 +572,54 @@ class EkranVatUe(QWidget):
             int(tekst),
             self._odliczenie_nabycia.odliczenie.currentData(),
             opis="Prawo do odliczenia nabycia",
+        )
+
+    def zapisz_korekte_nabycia(self) -> None:
+        f = self._korekta_nabycia.pola
+        tekst = f["nabycie"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj id nabycia pierwotnego (liczbę) przed zapisem korekty.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KOREKTA_NABYCIA,
+            polecenia.zapisz_korekte_nabycia_ue,
+            int(tekst),
+            f["dowod"].text().strip(),
+            f["data"].text().strip(),
+            f["kwota"].text().strip(),
+            f["kurs"].text().strip() or None,
+            f["tabela"].text().strip() or None,
+            opis="Korekta nabycia z UE",
+        )
+
+    def usun_nabycie(self) -> None:
+        tekst = self._usun_nabycie.pola["nabycie"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj id nabycia (liczbę), które chcesz usunąć.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_NABYCIE,
+            polecenia.usun_nabycie_ue,
+            int(tekst),
+            opis="Usunięcie nabycia z UE",
+        )
+
+    def usun_dowod(self) -> None:
+        tekst = self._usun_dowod.pola["faktura"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj id faktury sprzedaży (liczbę), której dowód chcesz usunąć.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_DOWOD,
+            polecenia.usun_dowod_wdt_ue,
+            int(tekst),
+            opis="Usunięcie dowodu wywozu",
         )
 
     def _pokaz_stan(self, wpisy: tuple[WpisInformacji, ...]) -> None:
