@@ -9,6 +9,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
+pytestmark = pytest.mark.gui
+
 from eliczydlo.gui import dialogi_dra_kedu as dra_modul
 from eliczydlo.gui.dialogi_dra_kedu import PanelDraKedu
 from eliczydlo.uslugi.zus import PlikDraKedu
