@@ -964,7 +964,14 @@ def terminy_skrzynki_do_pulpitu(skrzynka: str, dzis: date) -> set[date]:
     bloki = re.split(r"(?=^  \[)", skrzynka, flags=re.MULTILINE)
     dosylki = [b for b in bloki if "Dosyłka faktury" in b.split("\n")[0]]
     assert len(dosylki) == 1 and "czeka na wysłanie" in dosylki[0].split("\n")[0], dosylki
-    bloki = [b for b in bloki if b not in dosylki and "stawki podatkowe na" not in b.split("\n")[0]]
+    # Pozycja stawek na nowy rok niesie źródło „Stawki" (linia `źródło:  Stawki` w wydruku). Tytuł zależy
+    # od tego, czy rejestr ma moduł, a dla spółki brzmi „Niekompletne stawki na … dla spółki", więc filtr
+    # idzie po źródle, nie po tytule.
+    bloki = [
+        b
+        for b in bloki
+        if b not in dosylki and not re.search(r"^    źródło:  Stawki$", b, flags=re.MULTILINE)
+    ]
     return terminy_z_wydruku_skrzynki("\n".join(bloki), dzis)
 
 
