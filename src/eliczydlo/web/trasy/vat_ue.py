@@ -101,6 +101,8 @@ def generuj(
         )
         return polecenia.wydruk_kontrolny_vat_ue(wynik).splitlines()
 
+    # Bez `odmowa_zwalnia_token`: plik idzie na dysk po commicie wiersza informacji. Gdy zapis pliku padnie,
+    # wiersz już jest, więc poprawka z tym tokenem nie może zrobić drugiej informacji.
     return uruchom(
         request,
         EKRAN,
@@ -109,6 +111,7 @@ def generuj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",
+        skrot_danych=True,
     )
 
 
@@ -135,6 +138,7 @@ def odnotuj(
         )
         return [f"Odnotowano złożenie informacji za {napis} w rejestrze (wpis {wpis_id})."]
 
+    # Odmowa (zły skrót, brak informacji) nie zostawia wpisu: wszystko idzie w transakcji, która się cofa.
     return uruchom(
         request,
         EKRAN,
@@ -143,6 +147,8 @@ def odnotuj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?okres={napis}",
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -192,6 +198,7 @@ def nabycie_wnt(
             f"{wynik.opis_odliczenia}.{wynik.uwaga_jpk}"
         ]
 
+    # Odmowa przed wpisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -200,6 +207,8 @@ def nabycie_wnt(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -237,6 +246,7 @@ def nabycie_import(
             f"{wynik.opis_odliczenia}.{wynik.uwaga_jpk}"
         ]
 
+    # Odmowa przed wpisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -245,6 +255,8 @@ def nabycie_import(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -276,6 +288,7 @@ def stawka_krajowa(
             return [f"Stawki krajowe zapisane dla pozycji faktury {faktura_id.strip()}."]
         return [f"Stawka krajowa {stawka} zapisana dla faktury {faktura_id.strip()}."]
 
+    # Odmowa przed zapisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -284,6 +297,8 @@ def stawka_krajowa(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -420,6 +435,7 @@ def nabycie_odliczenie(
         )
         return [f"Prawo do odliczenia zapisane dla nabycia {nabycie_id.strip()}."]
 
+    # Odmowa przed zmianą albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -428,6 +444,8 @@ def nabycie_odliczenie(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
 
 
@@ -502,6 +520,7 @@ def dowod_wdt(
         )
         return [f"Dowód wywozu zapisany dla faktury {faktura_id.strip()}."]
 
+    # Odmowa przed wpisem albo w wycofanej transakcji: nic nie zostaje, więc poprawiony formularz wraca z tym tokenem.
     return uruchom(
         request,
         EKRAN,
@@ -510,4 +529,6 @@ def dowod_wdt(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+        skrot_danych=True,
     )
