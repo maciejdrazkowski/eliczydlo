@@ -109,6 +109,21 @@ def test_wplata_za_grudzien_zaplacona_w_styczniu_wchodzi_do_odliczenia_roku_wpla
     assert odliczenie == Decimal("1788.29")
 
 
+def test_odliczenie_2027_to_dwanascie_wplat_2027_plus_grudzien_2026(tmp_path: Path):
+    """Odliczenie za 2027 liczy wpłaty DATĄ wpłaty w 2027: składka za grudzień 2026 zapłacona 20.01.2027
+    (1 788,29 zł) i dwanaście składek za 2027 po 1 904,66 zł (podstawa 6 019,80 zł wg testu danina 2027 w tym
+    samym module, 31,64 %). Ręcznie: 12 × 1 904,66 = 22 855,92 zł; 22 855,92 + 1 788,29 = 24 644,21 zł.
+    Mutacja: filtr po roku okresu zamiast daty wpłaty zostawia 22 855,92 zł i test pada."""
+    skladka_2027 = Decimal("1904.66")
+    conn = _baza(tmp_path, rok=2027, podstawa="6019.80")
+    _zaplac(conn, "2026-12", SKLADKA_MIESIECZNA, date(2027, 1, 20))
+    for miesiac in range(1, 13):
+        _zaplac(conn, f"2027-{miesiac:02d}", skladka_2027, date(2027, miesiac, 10))
+    odliczenie = skladki_spoleczne.odliczenie_zaplacone_w_roku(conn, rok=2027, miesiac_startowy="2027-01")
+    conn.close()
+    assert odliczenie == Decimal("24644.21")
+
+
 def test_odmawia_gdy_wplata_za_miesiac_jest_niepelna(tmp_path: Path):
     """Składka nie jest odliczana w części: 1 000 zł za styczeń przy należnej 1 788,29 zł to odmowa."""
     conn = _baza(tmp_path)
