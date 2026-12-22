@@ -187,7 +187,9 @@ def test_roz_offline_jest_wysylana_po_zal(spolka, monkeypatch):
     """ROZ offline (z rozliczeniem zaliczki) idzie do KSeF razem z ZAL i dostaje 'przyjeta'.
     Bez poprawki ROZ z dekretem pomocniczym był pomijany z powodem."""
     cfg, conn = spolka
-    zal = _wystaw_zal(cfg, conn)
+    # Zaliczka 615,00 brutto zostawia resztę 615,00 do zapłaty. ROZ, który zaliczki kasują całość, program odmawia
+    # przed numerem (`podsumuj_rozliczenie`, reszta brutto musi być dodatnia), więc scena ma resztę.
+    zal = _wystaw_zal_na(cfg, conn, "615.00")
     zal_id = zal.wystawienie.faktura_id
 
     def zbuduj_roz(numer: str) -> DaneFaktury:
@@ -399,6 +401,14 @@ def test_jpk_wyslany_za_okres_odmawia_storna_i_zostawia_ujecie(spolka, monkeypat
     (okres,) = conn.execute(
         "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", (zal_id,)
     ).fetchone()
+    # Wysyłka JPK wskazuje deklarację swojego okresu (klucz obcy `jpk_v7m_wysylka.okres`, migracja 0006),
+    # więc deklaracja tego okresu powstaje pierwsza.
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'JPK_V7M.xml', '0', '0', '0', '0', '0', '0')",
+        (okres,),
+    )
     conn.execute(
         "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
         "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone')",
@@ -490,9 +500,10 @@ def test_fv_oplacona_przed_dosylka_idzie_do_ksef_z_numerem(spolka, monkeypatch):
 
 def test_roz_z_reszta_do_zaplaty_zdejmuje_rozliczenie_i_salda_wracaja(spolka, monkeypatch):
     """A-3 spółka: ZAL 615,00 zapłacona, ROZ 1230,00 z rozliczeniem zaliczki 500,00 netto, KSeF odrzuca ROZ.
-    Pomocniczy rozliczenie zdejmuje przed głównym, więc storno przechodzi i nic nie zostaje osierocone: 0 rozliczeń,
-    zgodność z księgą zero. Ręcznie przed ROZ: 130 Wn 615,00, 201 Ma 500,00 (615 wpłata minus 115 VAT), 221 Ma 115,00.
-    Bez poprawki główny stornuje się pierwszy i rozliczenie zostaje bez podstawy, więc test jest czerwony."""
+    Rozliczenie zaliczki zdejmuje się przed głównym, więc storno przechodzi i nic nie zostaje osierocone: zostaje
+    jeden wiersz, zapis storna głównego ROZ na jego własnym rozrachunku, a zgodność z księgą zero. Ręcznie przed ROZ:
+    130 Wn 615,00, 201 Ma 500,00 (615 wpłata minus 115 VAT), 221 Ma 115,00. Gdyby główny stornował się pierwszy,
+    rozliczenie zaliczki zostałoby bez podstawy."""
     cfg, conn = spolka
     zal_id = _wystaw_zal_na(cfg, conn, "615.00").wystawienie.faktura_id
     roz = _wystaw_roz(cfg, conn, (zal_id,))
@@ -507,7 +518,13 @@ def test_roz_z_reszta_do_zaplaty_zdejmuje_rozliczenie_i_salda_wracaja(spolka, mo
     assert statusy[roz_id].status == "odrzucona"
     assert statusy[roz_id].storno_nieudane is None
     assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 2
-    assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 0
+    # Rozliczenie zaliczki (netto 500,00 na ZAL) zdjęte przed stornem głównym. Zostaje jeden wiersz: zapis storna
+    # głównego ROZ domyka jego rozrachunek (`stornuj_dekret`), tak jak w KOR_ROZ w test_korekty_spolka.py.
+    rozliczenia = conn.execute(
+        "SELECT rr.rozrachunek_id, d.storno_do_dekretu_id FROM rozliczenie_rozrachunku AS rr "
+        "JOIN zapis AS z ON z.id = rr.zapis_id JOIN dekret AS d ON d.id = z.dekret_id"
+    ).fetchall()
+    assert [tuple(w) for w in rozliczenia] == [(roz.rozrachunek_id, roz.dekret_id)]
     assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", roz_id) == 0
     assert _salda_syntetyczne(conn) == {"130": 61500, "201": -50000, "221": -11500}
     zgodnosc = ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_DOSTAWA, konto_syntetyczne="200")
@@ -517,7 +534,11 @@ def test_roz_z_reszta_do_zaplaty_zdejmuje_rozliczenie_i_salda_wracaja(spolka, mo
 def test_roz_oplacona_reszta_odmawia_storna_przed_zapisem(spolka, monkeypatch):
     """A-3 spółka, druga połowa: ROZ, której resztę (615,00) zapłacono wpłatą, KSeF odrzuca. Rozrachunek jest
     rozliczony wpłatą spoza ROZ, więc storno odmawia przed zapisem: rozliczenia zaliczki i wpłaty zostają (2),
-    wiersz rejestru na miejscu. Ręcznie: 130 Wn 615,00 + 615,00 = 1230,00, 201 Ma 500,00, 221 Ma 115,00."""
+    wiersz rejestru na miejscu, a salda są takie jak przed stornem. Ręcznie, po ZAL, ROZ i wpłacie reszty:
+    130 Wn 615,00 + 615,00 = 1230,00; 201 Ma 615,00 (wpłata zaliczki) - 115,00 (VAT zaliczki) - 500,00
+    (rozliczenie zaliczki netto) = 0, więc konta nie ma w saldach; 221 Ma 115,00 (VAT zaliczki) - 115,00 (ten VAT
+    przeniesiony na ROZ) + 230,00 (VAT ROZ) = Ma 230,00; 700 Ma 1000,00; 200 Wn 1230,00 (ROZ) - 615,00 (wpłata
+    reszty) - 615,00 (zaliczka rozliczona w ROZ) = 0. Razem Wn 3190,00 równa się Ma 3190,00."""
     cfg, conn = spolka
     zal_id = _wystaw_zal_na(cfg, conn, "615.00").wystawienie.faktura_id
     roz = _wystaw_roz(cfg, conn, (zal_id,))
@@ -534,7 +555,7 @@ def test_roz_oplacona_reszta_odmawia_storna_przed_zapisem(spolka, monkeypatch):
     assert _scalar(conn, "SELECT COUNT(*) FROM dekret WHERE storno_do_dekretu_id IS NOT NULL") == 0
     assert _scalar(conn, "SELECT COUNT(*) FROM rozliczenie_rozrachunku") == 2
     assert _scalar(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", roz_id) == 1
-    assert _salda_syntetyczne(conn) == {"130": 123000, "201": -50000, "221": -11500}
+    assert _salda_syntetyczne(conn) == {"130": 123000, "221": -23000, "700": -100000}
 
 
 def test_zastepcza_fv_po_stornie_dosylki_nie_odmawia(spolka, monkeypatch):
