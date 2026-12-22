@@ -1,6 +1,6 @@
 """Testy `uslugi.import_historii` na prawdziwej bazie (migracja 0055):
 podgląd niczego nie zapisuje, zatwierdzenie zostawia wiersze, kopie plików
-i dziennik, duplikat po numerze i NIP jest pomijany, konflikt numeru z
+i dziennik, duplikat (ten sam plik) jest pomijany, konflikt numeru z
 innym NIPem odmawia zatwierdzenia (decyzja D4/D5 w WYNIK toru).
 
 Pliki FA(3) buduje `faktura_xml` z `test_import_historii_fa3` — te same
@@ -9,6 +9,7 @@ dokumenty schemat-pliki co testy parsera.
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -240,3 +241,64 @@ def test_fraza_potwierdzenia_jest_wspolna_dla_strony():
     więc fraza musi być jedna dla strony, okna i testów — zmiana tu bez
     strony zostawiałaby użytkownika z formularzem, który zawsze odmawia."""
     assert FRAZA_POTWIERDZENIA == "IMPORT"
+
+
+def test_ta_sama_faktura_z_inna_data_to_osobny_wiersz(srodowisko):
+    """Numeracja zaczyna się co roku od nowa: "1/03" w marcu 2024 i w marcu 2025 dla tego samego
+    nabywcy to dwie faktury. Kwoty ręcznie: 1000,00 + 200,00 netto, 230,00 + 16,00 VAT, 1446,00 brutto."""
+    cfg, conn = srodowisko
+    partia = _partia(
+        ("2024.xml", faktura_xml("1/03", data_wystawienia=date(2024, 3, 5))),
+        ("2025.xml", faktura_xml("1/03", data_wystawienia=date(2025, 3, 7))),
+    )
+
+    wynik = zatwierdz_faktury_fa3(cfg, conn, partia, kontekst=kontekst_testowy())
+
+    assert wynik.pominiete_duplikaty == ()
+    wiersze = wiersze_importu(conn)
+    assert [(w.numer, w.data_wystawienia) for w in wiersze] == [
+        ("1/03", date(2024, 3, 5)),
+        ("1/03", date(2025, 3, 7)),
+    ]
+    assert [w.brutto for w in wiersze] == [Decimal("1446.00"), Decimal("1446.00")]
+
+
+def test_ten_sam_numer_data_i_nabywca_z_inna_trescia_odmawia(srodowisko):
+    cfg, conn = srodowisko
+    zatwierdz_faktury_fa3(
+        cfg, conn, _partia(("a.xml", faktura_xml("FV/2025/1"))), kontekst=kontekst_testowy()
+    )
+    inna_tresc = faktura_xml("FV/2025/1", termin_platnosci=None)
+
+    podglad = podglad_faktur_fa3(cfg, conn, _partia(("b.xml", inna_tresc)))
+
+    assert podglad.wiersze[0].stan == "odmowa"
+    with pytest.raises(NieprawidloweDaneError, match="nieczytelne"):
+        zatwierdz_faktury_fa3(cfg, conn, _partia(("b.xml", inna_tresc)), kontekst=kontekst_testowy())
+    assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 1
+
+
+def test_nazwa_kopii_nie_zawiera_znakow_spoza_bezpiecznego_zbioru(srodowisko):
+    """Numer z obcego pliku nie wychodzi poza katalog kopii i nie daje nazwy, której system nie zapisze:
+    znaki spoza [A-Za-z0-9._-] (dwukropek, kreska pionowa, ukośniki) zamieniają się na `_`."""
+    cfg, conn = srodowisko
+    xml = faktura_xml("FS:1|2025\\..\\x")
+
+    wynik = zatwierdz_faktury_fa3(cfg, conn, _partia(("a.xml", xml)), kontekst=kontekst_testowy())
+
+    kopia = Path(wynik.importowane[0].sciezka_xml)
+    assert kopia.name == f"FS_1_2025_.._x-{hashlib.sha256(xml).hexdigest()[:8]}.xml"
+    assert kopia.parent == cfg.katalog_zalacznikow / KATALOG_KOPII
+    assert kopia.is_file()
+
+
+def test_bardzo_dlugi_numer_nie_przekracza_nazwy_pliku(srodowisko):
+    """Numer ma do 256 znaków, a nazwa pliku do 255 bajtów: nazwa kopii przycina numer do 80 znaków."""
+    cfg, conn = srodowisko
+    xml = faktura_xml("A" * 250)
+
+    wynik = zatwierdz_faktury_fa3(cfg, conn, _partia(("a.xml", xml)), kontekst=kontekst_testowy())
+
+    kopia = Path(wynik.importowane[0].sciezka_xml)
+    assert kopia.name == f"{'A' * 80}-{hashlib.sha256(xml).hexdigest()[:8]}.xml"
+    assert kopia.is_file()

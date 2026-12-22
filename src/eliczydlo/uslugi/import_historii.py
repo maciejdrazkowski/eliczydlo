@@ -8,15 +8,19 @@ po zatwierdzeniu). Zatwierdzenie odmawia całości, gdy choć jeden plik jest
 nieczytelny: użytkownik zatwierdza dokładnie to, co widział w podglądzie, więc
 partia wchodzi w całości albo wcale.
 
-Duplikaty: plik o numerze i NIP-ie nabywcy już obecnym w bazie (albo w tej
-samej partii) jest duplikatem i przy zatwierdzeniu go POMIJAMY, wypisując go
-w wyniku. Numer obecny w bazie z innym NIP-em nabywcy nie jest odmową (różne
-firmy mają prawo mieć równy numer faktury, a unikalność (numer, nabywca_nip) to
-rozstrzyga), ale podgląd go oznacza, żeby właściciel widział, co wchodzi.
+Duplikat to ten sam plik (ten sam skrót SHA-256) o tym samym numerze, nabywcy
+i dacie wystawienia, już obecny w bazie albo w tej samej partii: przy
+zatwierdzeniu go POMIJAMY, wypisując go w wyniku. Ten sam numer i nabywca z INNĄ
+datą to osobna faktura (numeracja zaczyna się co roku od nowa), więc wchodzi.
+Ten sam numer, nabywca i data z INNĄ treścią odmawiają: nie wiadomo, która
+wersja jest prawdziwa. Numer obecny w bazie z innym NIP-em nabywcy podglądu nie
+odmawia (różne firmy mają prawo mieć równy numer faktury), ale go oznacza, a
+zatwierdzenie odmawia całej partii.
 """
 
 from __future__ import annotations
 
+import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -113,10 +117,16 @@ def _sciezka_xsd(cfg: Konfiguracja) -> Path:
     return cfg.sciezka("xsd") / NAZWA_XSD
 
 
+#: Numer z obcego pliku idzie do nazwy kopii tylko jako bezpieczny podzbiór znaków
+#: (bez `/`, `\`, `:` i innych, które Windows odrzuca albo które tworzą podkatalogi).
+_ZNAKI_SPOZA_NAZWY = re.compile(r"[^A-Za-z0-9._-]")
+#: Numer może mieć do 256 znaków (token FA(3)), a nazwa pliku ma co najwyżej 255
+#: bajtów: przycięcie zostawia unikalność skrótowi sha256 w nazwie.
+_DLUGOSC_NUMERU_W_NAZWIE = 80
+
+
 def _sciezka_kopii(cfg: Konfiguracja, faktura: FakturaZImportu) -> Path:
-    # Numer może się powtórzyć dla dwóch różnych nabywców (unikalność (numer,
-    # nabywca_nip) na to pozwala), więc do nazwy idzie skrót sha256 pliku.
-    numer_pliku = faktura.numer.replace("/", "_")
+    numer_pliku = _ZNAKI_SPOZA_NAZWY.sub("_", faktura.numer)[:_DLUGOSC_NUMERU_W_NAZWIE]
     return cfg.katalog_zalacznikow / KATALOG_KOPII / f"{numer_pliku}-{faktura.plik_sha256[:8]}.xml"
 
 
@@ -137,22 +147,25 @@ def _wiersz_rejestru(id_wiersza: int, faktura: FakturaZImportu, sciezka_xml: Pat
 
 
 def _klucz(nip: str | None, identyfikator: str | None, nazwa: str) -> str:
-    """Nabywca jako jeden napis: NIP, a bez NIP-u identyfikator i nazwa. Ten klucz rozstrzyga
-    duplikat numeru tak jak w bazie: UNIQUE (numer, nabywca_nip) i indeks
-    `ux_faktura_import_bez_nip` (migracja 0278), bo NULL w UNIQUE nie dedupuje."""
+    """Nabywca jako jeden napis: NIP, a bez NIP-u identyfikator i nazwa. Ten klucz razem z
+    numerem i datą wystawienia rozstrzyga duplikat tak jak w bazie: UNIQUE (numer,
+    nabywca_nip, data_wystawienia) i indeks `ux_faktura_import_bez_nip` (migracja 0329),
+    bo NULL w UNIQUE nie dedupuje."""
     if nip is not None:
         return nip
     return f"{identyfikator}, {nazwa}"
 
 
-def _klucze_rejestru(conn: sqlite3.Connection) -> dict[str, set[str]]:
-    """Numer -> klucze nabywców już obecnych w `faktura_import`."""
-    klucze: dict[str, set[str]] = {}
-    for numer, nip, identyfikator, nazwa in conn.execute(
-        "SELECT numer, nabywca_nip, nabywca_identyfikator, nabywca_nazwa FROM faktura_import"
+def _stan_rejestru(conn: sqlite3.Connection) -> dict[str, dict[tuple[str, str], str]]:
+    """Numer -> {(klucz nabywcy, data wystawienia): plik_sha256} dla wierszy już w `faktura_import`."""
+    stan: dict[str, dict[tuple[str, str], str]] = {}
+    for numer, nip, identyfikator, nazwa, data, sha in conn.execute(
+        "SELECT numer, nabywca_nip, nabywca_identyfikator, nabywca_nazwa, data_wystawienia, "
+        "plik_sha256 FROM faktura_import"
     ).fetchall():
-        klucze.setdefault(str(numer), set()).add(_klucz(nip, identyfikator, str(nazwa)))
-    return klucze
+        klucz = _klucz(nip, identyfikator, str(nazwa))
+        stan.setdefault(str(numer), {})[(klucz, str(data))] = str(sha)
+    return stan
 
 
 def _przygotuj(
@@ -171,8 +184,7 @@ def _przygotuj(
             "zatwierdzenie nie jest możliwe.",
             kod="import_historii.powtorzona_nazwa",
         )
-    w_bazie = _klucze_rejestru(conn)
-    w_partii: dict[str, set[str]] = {}
+    stan = _stan_rejestru(conn)
     sciezka_xsd = _sciezka_xsd(cfg)
     sparsowane: dict[str, FakturaZImportu] = {}
     wiersze: list[WierszPodgladu] = []
@@ -194,22 +206,33 @@ def _przygotuj(
                 )
             )
             continue
-        sparsowane[nazwa] = faktura
         klucz = _klucz(faktura.nabywca_nip, faktura.nabywca_identyfikator, faktura.nabywca_nazwa)
-        znane = w_bazie.get(faktura.numer, set()) | w_partii.get(faktura.numer, set())
-        if klucz in znane:
-            stan, uwaga = STAN_DUPLIKAT, None
+        pozycja = (klucz, faktura.data_wystawienia.isoformat())
+        znane = stan.setdefault(faktura.numer, {})
+        if pozycja in znane:
+            if znane[pozycja] != faktura.plik_sha256:
+                wiersze.append(
+                    WierszPodgladu(
+                        nazwa_pliku=nazwa,
+                        stan=STAN_ODMOWA,
+                        powod=(
+                            f"numer {faktura.numer} z tą datą i tym nabywcą już jest w rejestrze "
+                            "albo w tej partii, a ten plik ma inną treść: nie wiadomo, która wersja jest właściwa."
+                        ),
+                    )
+                )
+                continue
+            stan_wiersza, uwaga = STAN_DUPLIKAT, None
         else:
-            stan = STAN_NOWA
-            uwaga = None
-            inne = sorted(znane)
-            if inne:
-                uwaga = f"numer już w rejestrze dla nabywcy {', '.join(inne)}"
-        w_partii.setdefault(faktura.numer, set()).add(klucz)
+            stan_wiersza = STAN_NOWA
+            inne = sorted({k for k, _ in znane} - {klucz})
+            uwaga = f"numer już w rejestrze dla nabywcy {', '.join(inne)}" if inne else None
+            znane[pozycja] = faktura.plik_sha256
+        sparsowane[nazwa] = faktura
         wiersze.append(
             WierszPodgladu(
                 nazwa_pliku=nazwa,
-                stan=stan,
+                stan=stan_wiersza,
                 numer=faktura.numer,
                 data_wystawienia=faktura.data_wystawienia,
                 nabywca_nip=faktura.nabywca_nip,
@@ -253,21 +276,20 @@ def zatwierdz_faktury_fa3(
     # obecny w rejestrze z INNYM NIP-em nabywcy to odmowa CAŁEGO
     # zatwierdzenia — plik opisuje inną fakturę niż ten sam numer w
     # rejestrze, więc ślepe wstawienie drugiego wiersza (na które pozwala
-    # unikalność (numer, nabywca_nip)) zaciążyłoby historię. Sprawdzenie idzie
+    # unikalność (numer, nabywca, data)) zaciążyłoby historię. Sprawdzenie idzie
     # po świeżym odczycie bazy i po partii, nie po uwagach podglądu.
-    w_rejestrze = _klucze_rejestru(conn)
+    w_rejestrze = _stan_rejestru(conn)
     konflikty: list[str] = []
-    w_partii: dict[str, set[str]] = {}
     for wiersz in podglad.wiersze:
         if wiersz.stan != STAN_NOWA:
             continue
         faktura = sparsowane[wiersz.nazwa_pliku]
         klucz = _klucz(faktura.nabywca_nip, faktura.nabywca_identyfikator, faktura.nabywca_nazwa)
-        znane = w_rejestrze.get(faktura.numer, set()) | w_partii.get(faktura.numer, set())
-        inne = sorted(k for k in znane if k != klucz)
+        znane = w_rejestrze.setdefault(faktura.numer, {})
+        inne = sorted({k for k, _ in znane} - {klucz})
         if inne:
             konflikty.append(f"{faktura.numer}: rejestr ma ten numer dla nabywcy {', '.join(inne)}")
-        w_partii.setdefault(faktura.numer, set()).add(klucz)
+        znane[(klucz, faktura.data_wystawienia.isoformat())] = faktura.plik_sha256
     if konflikty:
         raise NieprawidloweDaneError(
             "Zatwierdzenie odmówione, numer już w rejestrze dla innego nabywcy "
