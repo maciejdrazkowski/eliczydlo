@@ -591,8 +591,6 @@ def dokoncz_dekretacje(
     *,
     kontekst: Kontekst,
     termin: date,
-    gtu: frozenset[str] = frozenset(),
-    tp: bool = False,
 ) -> WynikDokonczeniaDekretacji:
     """Domknięcie trybu awarii nr 2 w torze ksiąg rachunkowych — BEZ
     ponownej wysyłki. Lustro `uslugi.faktury.dokoncz_ksiegowanie`, nad
@@ -659,6 +657,7 @@ def dokoncz_dekretacje(
                 )
                 dekret_id = wynik_dekretacji.dekret_id
             if faktura.brak_rejestru_vat:
+                gtu, tp = rv_model.gtu_i_tp_faktury(conn, faktura_id)
                 rejestr_vat_id = rv_model.zasilanie_sprzedaz(
                     conn, faktura_id, gtu=gtu, tp=tp
                 )
@@ -1491,6 +1490,8 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             zastepuje_fakture_id=zastepuje_fakture_id,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             seria=seria,
+            gtu=gtu,
+            tp=tp,
             zaliczki_ids=zaliczki_ids,
             http=http,
         )

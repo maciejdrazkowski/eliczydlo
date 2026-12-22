@@ -98,6 +98,25 @@ def kody_gtu(kody: str | Iterable[str]) -> frozenset[str]:
     return wynik
 
 
+def gtu_i_tp_faktury(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> tuple[frozenset[str], bool]:
+    """GTU i TP zapisane przy wystawieniu faktury. Dokończenie zasila rejestr właśnie nimi.
+
+    Odmowa, gdy ich nie zapisano (faktura sprzed migracji 0316): wartość domyślna zgadywałaby
+    oznaczenia, które trafiają do JPK_V7M."""
+    wiersz = conn.execute(
+        "SELECT numer, gtu, tp FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise VatJpkError(f"Brak faktury sprzedaży id={faktura_sprzedazy_id}", kod="rejestr_vat.faktura_nieznana")
+    if wiersz[1] is None or wiersz[2] is None:
+        raise VatJpkError(
+            f"Faktura {wiersz[0]} nie ma zapisanych GTU i TP: wystawiono ją przed zapisem tych pól. "
+            "Rejestr VAT nie przyjmie jej bez oznaczeń, a program ich nie zgaduje.",
+            kod="rejestr_vat.gtu_nieznane",
+        )
+    return kody_gtu(wiersz[1]), bool(wiersz[2])
+
+
 def _dec(wartosc: object) -> Decimal:
     return wartosc if isinstance(wartosc, Decimal) else Decimal(str(wartosc))
 

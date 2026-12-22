@@ -1779,6 +1779,73 @@ def test_termin_przed_sprzedaza_odmawia_dokonczenia_dekretacji(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
+def test_odrzucona_faktura_sprzedazy_nie_jest_dekretowana(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#7: faktura odrzucona przez KSeF nie istnieje w KSeF. Jej dekret dałby przychód, VAT i należność
+    bez dokumentu, a po zastępczej podwójnie. Odmowa przed dekretem, bez żadnego zapisu."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja odrzuconej"),
+            faktura_id=faktura_id,
+            termin=date(2027, 4, 10),
+        )
+
+    assert blad.value.kod == "ksiegi.faktura_nieprzyjeta"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_dokonczenie_zasila_rejestr_gtu_i_tp_zapisane_przy_wystawieniu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C195#12: GTU_12 i TP wybrane przy wystawieniu są zapisane przy fakturze. Dokończenie bez argumentów
+    zasila rejestr VAT tymi oznaczeniami, a nie wartościami domyślnymi: GTU_12 = 1, GTU_10 = 0, TP = 1."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '12', tp = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
+    monkeypatch.setattr("eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: None)
+
+    wynik = ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg, conn, faktura_id, kontekst=kontekst_testowy("dokonczenie dekretacji"), termin=date(2027, 4, 10)
+    )
+
+    assert wynik.rejestr_vat_id is not None
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT gtu_12, gtu_10, tp FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert (wiersz["gtu_12"], wiersz["gtu_10"], wiersz["tp"]) == (1, 0, 1)
+
+
+def test_dokonczenie_odmawia_gdy_gtu_i_tp_nie_zapisano_przy_wystawieniu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C195#12: faktura bez zapisanych GTU i TP (sprzed migracji 0316) nie dostaje cichych wartości domyślnych.
+    Rejestr VAT nie powstaje, a odmowa pada z kodem rejestru."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
+
+    with pytest.raises(VatJpkError) as blad:
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg, conn, faktura_id, kontekst=kontekst_testowy("dokonczenie dekretacji"), termin=date(2027, 4, 10)
+        )
+
+    assert blad.value.kod == "rejestr_vat.gtu_nieznane"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
+
+
 def test_zamkniety_okres_spolki_odmawia_przed_numerem(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
