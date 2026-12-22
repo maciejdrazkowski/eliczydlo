@@ -18,12 +18,13 @@ import json
 import re
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 
-
+import eliczydlo
 from eliczydlo.klienci import polecenia
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.kursy import nbp
@@ -1745,3 +1746,16 @@ def test_oba_przyciski_kursu_nbp_na_zakupie_odswiezaja_token(klient, csrf_sesji,
     przyciski = re.findall(r'<button[^>]*hx-post="/faktury-zakup/kurs-nbp"[^>]*>', html)
     assert len(przyciski) == 2, przyciski
     assert all("data-nowy-token-kurs" in przycisk for przycisk in przyciski)
+
+
+def test_kazdy_cel_wyniku_na_ekranach_zakupu_ma_aria_live():
+    """C233#1 i C250#3: odmowa 4xx trafia przez `ui.js` tylko do celu z `aria-live`, a inny cel zostaje bez śladu.
+    Każdy `hx-target` na obu ekranach zakupu musi być takim celem. Sprawdzamy szablony, nie stronę, bo część celów
+    siedzi za warunkami toru księgowego i stanu faktury, a strona w teście ich nie pokaże."""
+    katalog = Path(eliczydlo.__file__).parent / "web" / "szablony" / "faktury"
+    for nazwa in ("zakup.html", "zakup_szczegoly.html"):
+        szablon = (katalog / nazwa).read_text(encoding="utf-8")
+        cele = set(re.findall(r'hx-target="#([\w-]+)"', szablon))
+        assert cele, nazwa
+        for cel in sorted(cele):
+            assert re.search(rf'<[^>]*\bid="{cel}"[^>]*aria-live="polite"', szablon), (nazwa, cel)

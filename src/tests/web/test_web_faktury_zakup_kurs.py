@@ -121,3 +121,17 @@ def test_ponowne_klikniecie_tego_samego_kursu_nie_dopisuje_zadania(klient, csrf_
     assert klient.post("/faktury-zakup/kurs-nbp", data=dane).status_code == 200
     assert klient.post("/faktury-zakup/kurs-nbp", data=dane).status_code == 200
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 1
+
+
+def test_kurs_reczny_po_odmowie_przyjmuje_poprawke_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """C233#1: kurs równy zero to odmowa bez zapisu, więc token się zwalnia, a poprawka tym samym tokenem się wykonuje.
+    Ręcznie: 1000,00 EUR netto × kurs 4,31 = 4310,00 zł netto w KPiR."""
+    wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
+    dane = {**_podstawa(csrf_sesji), "tryb": "reczny", "tabela": "173/A/NBP/2026"}
+
+    odmowa = klient.post("/faktury-zakup/1/kurs", data={**dane, "kurs": "0"})
+    poprawka = klient.post("/faktury-zakup/1/kurs", data={**dane, "kurs": "4,31"})
+
+    assert odmowa.status_code == 400, odmowa.text
+    assert poprawka.status_code == 200, poprawka.text
+    assert wiersz(ustawienia, "SELECT kurs_nbp, netto_pln FROM faktura_zakupu WHERE id = 1") == ("4,31", "4310.00")

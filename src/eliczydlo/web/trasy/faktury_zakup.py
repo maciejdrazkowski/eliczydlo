@@ -406,7 +406,9 @@ def uzupelnij_kurs(
                 f"Netto w złotych dla KPiR: {wynik.netto_pln} zł."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, f"zakup_kurs:{faktura_id}", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, f"zakup_kurs:{faktura_id}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Uzupełnienie kursu", wynik, stan)
 
 
@@ -1061,7 +1063,9 @@ def zaksieguj(
             )
             return {"wynik": _opis_zaksiegowania(wynik)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zaksieguj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zaksieguj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zaksięgowanie faktury zakupu", wynik, stan)
 
 
@@ -1327,7 +1331,9 @@ def pomin(
             )
             return {"wynik": f"Faktura zakupu id {faktura_id} pominięta. Powód zapisany w dzienniku zdarzeń."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_pomin", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_pomin", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Pominięcie faktury zakupu", wynik, stan)
 
 
@@ -1344,7 +1350,9 @@ def cofnij_pominiecie(request: Request, faktura_id: int, token_operacji: str = F
             )
             return {"wynik": f"Pominięcie faktury zakupu id {faktura_id} cofnięte — faktura wraca do księgowania."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_cofnij_pominiecie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_cofnij_pominiecie", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Cofnięcie pominięcia", wynik, stan)
 
 
@@ -1366,7 +1374,9 @@ def reprezentacja(
                 return {"wynik": f"Faktura zakupu id {faktura_id}: cofnięto oznaczenie reprezentacji."}
             return {"wynik": f"Faktura zakupu id {faktura_id} oznaczona jako reprezentacja. Koszt w KPiR wyniesie zero."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_reprezentacja", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_reprezentacja", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Oznaczenie reprezentacji", wynik, stan)
 
 
@@ -1393,7 +1403,9 @@ def zaplata_kasowa(
             )
             return {"wynik": f"Zapisano zapłatę spoza wyciągu za zakup id {faktura_id}. Dowód: wpis w dzienniku zdarzeń."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zakup_zaplata_kasowa", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "zakup_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
+        )
     return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
 
 
