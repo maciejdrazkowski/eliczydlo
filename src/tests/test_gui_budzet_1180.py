@@ -5,7 +5,9 @@ ekrany z tego pliku (`ksiega.py`, `zamkniecia.py`,
 mają swój `minimumSizeHint` TRZYMAĆ się tego budżetu i mieć ZERO pikseli
 poziomego scrolla na własnych tabelach, bez chowania treści (`QScrollArea`
 wewnętrzna albo kompaktowanie kolumn — zawartość ma zostać osiągalna,
-tylko przez przewijanie zamiast urwania).
+tylko przez przewijanie zamiast urwania). Wyjątkiem jest tabela środków trwałych:
+jej kolumny stałej szerokości nie mieszczą się w budżecie, więc przewija się w poziomie,
+a nazwa, data i stawka pozostają czytelne (patrz jej test).
 
 KLUCZOWE (trzy pułapki zmierzone ręcznie przed napisaniem tych testów):
 1. Pomiar `minimumSizeHint` BEZ nałożonego arkusza stylów kłamie —
@@ -43,6 +45,8 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QScrollArea, QWidget
 
 from eliczydlo.core import db
@@ -50,6 +54,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import styl
 from eliczydlo.gui.screens import remanenty as remanenty_modul
 from eliczydlo.gui.screens import srodki_trwale as srodki_trwale_modul
+from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
+from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.screens.ksiega import EkranKsiega
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.screens.rozliczenie_roczne import EkranRozliczenieRoczne
@@ -218,7 +224,42 @@ def _zamkniety_w_ramce(qtbot, ekran: QWidget, szerokosc: int, wysokosc: int) -> 
     return ramka
 
 
-def test_srodki_trwale_tabela_bez_scrolla_poziomego(qtbot, watek_gotowy, pomost_zadan, arkusz):
+def test_faktury_sprzedazy_kontrahent_ma_czytelna_szerokosc(qtbot, watek_gotowy, arkusz):
+    """Kolumna Kontrahent przy realnej szerokości stosu nie może się ścisnąć
+    do kilkunastu pikseli, jak na zrzucie „Faktury sprzedaży”: nazwa
+    kontrahenta czyta się od 160 px, a tabela przewija się w poziomie."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranFakturySprzedazy(cfg, watek, _stan())
+    ramka = _zamkniety_w_ramce(qtbot, ekran, _SZEROKOSC_STOSU_EKRANOW, 700)
+
+    assert ekran._model.headerData(2, Qt.Orientation.Horizontal) == "Kontrahent"
+    szerokosc = ekran._tabela.horizontalHeader().sectionSize(2)
+    assert szerokosc >= 160, (
+        f"Kontrahent ma {szerokosc} px przy szerokości stosu {_SZEROKOSC_STOSU_EKRANOW} px, "
+        "nazwa kontrahenta się nie mieści"
+    )
+    del ramka
+
+
+def test_faktury_zakupu_sprzedawca_ma_czytelna_szerokosc(qtbot, watek_gotowy, arkusz):
+    """To samo dla „Sprzedawcy” na liście faktur zakupu: ta sama przyczyna, ta sama podłoga."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranFakturyZakupu(cfg, watek, _stan())
+    ramka = _zamkniety_w_ramce(qtbot, ekran, _SZEROKOSC_STOSU_EKRANOW, 700)
+
+    assert ekran._model.headerData(2, Qt.Orientation.Horizontal) == "Sprzedawca"
+    szerokosc = ekran._tabela.horizontalHeader().sectionSize(2)
+    assert szerokosc >= 160, (
+        f"Sprzedawca ma {szerokosc} px przy szerokości stosu {_SZEROKOSC_STOSU_EKRANOW} px, "
+        "nazwa sprzedawcy się nie mieści"
+    )
+    del ramka
+
+
+def test_srodki_trwale_nazwa_data_i_stawka_sa_czytelne(qtbot, watek_gotowy, pomost_zadan, arkusz):
+    """Na stosie 908 px nazwa składnika ma co najmniej 180 px, a data przyjęcia i stawka
+    mieszczą się całe. Tabela przewija się w poziomie, bo jej osiem kolumn stałej szerokości
+    przekracza budżet; obcinanie nazwy do „…” (zrzut ekran-16) jest gorsze niż przewinięcie."""
     cfg, watek, _ = watek_gotowy
     srodki_trwale.przyjmij_srodek_trwaly(
         watek.conn,
@@ -243,11 +284,22 @@ def test_srodki_trwale_tabela_bez_scrolla_poziomego(qtbot, watek_gotowy, pomost_
         ekran.odswiez()
     qtbot.wait(100)
 
-    sb = ekran._tabela.horizontalScrollBar()
-    assert sb.maximum() == 0, (
-        f"tabela środków trwałych ma scroll poziomy o {sb.maximum()} px "
-        f"przy realnej szerokości stosu ({_SZEROKOSC_TABELI_SRODKI_TRWALE} px)"
+    tabela = ekran._tabela
+    naglowek = tabela.horizontalHeader()
+    assert naglowek.sectionSize(0) >= 180, (
+        f"nazwa składnika ma {naglowek.sectionSize(0)} px przy szerokości stosu "
+        f"{_SZEROKOSC_TABELI_SRODKI_TRWALE} px, a ma się czytać od 180 px"
     )
+    # Data przyjęcia (2) i stawka (5) muszą mieścić się całe: co najmniej tyle, ile zajmuje
+    # ich tekst w czcionce tabeli, plus padding komórki z arkusza.
+    metryka = QFontMetrics(tabela.font())
+    for kolumna in (2, 5):
+        tekst = tabela.model().index(0, kolumna).data()
+        potrzebne = metryka.horizontalAdvance(tekst) + 2 * styl.ODSTEP_M
+        assert naglowek.sectionSize(kolumna) >= potrzebne, (
+            f"kolumna {kolumna} ({tekst!r}) ma {naglowek.sectionSize(kolumna)} px, "
+            f"a jej tekst potrzebuje {potrzebne} px"
+        )
     del ramka
 
 

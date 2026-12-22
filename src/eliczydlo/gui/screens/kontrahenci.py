@@ -161,10 +161,11 @@ _KOLUMNY_DO_ZAPLATY: tuple[str, ...] = (
     "Art. 108g",
 )
 
-#: Kolumna "Adres" (indeks 2) jest jedyną o nieprzewidywalnie długiej
-#: treści; reszta dopasowuje szerokość do zawartości (ten sam wzorzec
-#: naprawy nagłówków co pozostałe ekrany tabelaryczne).
-_KOLUMNA_ROZCIAGANA = 2
+#: Kolumna "Adres" (indeks 2) ma stałą szerokość, a nie resztę miejsca: adres jest najdłuższą
+#: treścią tabeli, a rozciągana kolumna przy pozostałych dopasowanych do treści ściskała się
+#: do kilkunastu pikseli. Tabela przewija się w poziomie (ten sam wzorzec co faktury).
+_KOLUMNA_ADRESU = 2
+_SZEROKOSC_ADRESU = 240
 
 _KOLUMNY_RACHUNKOW: tuple[str, ...] = (
     "NIP",
@@ -268,12 +269,11 @@ class EkranKontrahenci(QWidget):
         self._tabela.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         naglowek_tabeli = self._tabela.horizontalHeader()
         for kolumna in range(self._model.columnCount()):
-            naglowek_tabeli.setSectionResizeMode(
-                kolumna,
-                QHeaderView.ResizeMode.Stretch
-                if kolumna == _KOLUMNA_ROZCIAGANA
-                else QHeaderView.ResizeMode.ResizeToContents,
-            )
+            if kolumna == _KOLUMNA_ADRESU:
+                naglowek_tabeli.setSectionResizeMode(kolumna, QHeaderView.ResizeMode.Interactive)
+                naglowek_tabeli.resizeSection(kolumna, _SZEROKOSC_ADRESU)
+            else:
+                naglowek_tabeli.setSectionResizeMode(kolumna, QHeaderView.ResizeMode.ResizeToContents)
 
         self._pole_nip = QLineEdit()
         self._pole_nip.setPlaceholderText("NIP do sprawdzenia")

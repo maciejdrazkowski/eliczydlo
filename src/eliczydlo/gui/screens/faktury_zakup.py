@@ -181,10 +181,11 @@ _KOLUMNY_RR = ("Numer", "Wystawiona", "Rolnik", "Netto", "Zwrot", "Brutto", "Zap
 _ETYKIETA_COFNIJ = "Jednak księguję"
 
 #: Kolumna "Sprzedawca" (indeks 2 — patrz `ModelFakturZakupu._NAGLOWKI`)
-#: jest jedyną o nieprzewidywalnie długiej treści; reszta dopasowuje
-#: szerokość do zawartości (nagłówki nie mogą się ucinać w
-#: połowie słowa; ten sam wzorzec co `EkranFakturySprzedazy`).
-_KOLUMNA_ROZCIAGANA = 2
+#: ma stałą szerokość, a nie resztę miejsca: nazwa sprzedawcy jest najdłuższą
+#: treścią tabeli, a rozciągana kolumna przy pozostałych dopasowanych do treści
+#: ściskała się do kilkunastu pikseli (ten sam wzorzec co `EkranFakturySprzedazy`).
+_KOLUMNA_SPRZEDAWCY = 2
+_SZEROKOSC_SPRZEDAWCY = 200
 
 
 class EkranFakturyZakupu(QWidget):
@@ -258,12 +259,11 @@ class EkranFakturyZakupu(QWidget):
         zastosuj_wyglad_tabeli(self._tabela)
         naglowek_tabeli = self._tabela.horizontalHeader()
         for kolumna in range(self._model.columnCount()):
-            naglowek_tabeli.setSectionResizeMode(
-                kolumna,
-                QHeaderView.ResizeMode.Stretch
-                if kolumna == _KOLUMNA_ROZCIAGANA
-                else QHeaderView.ResizeMode.ResizeToContents,
-            )
+            if kolumna == _KOLUMNA_SPRZEDAWCY:
+                naglowek_tabeli.setSectionResizeMode(kolumna, QHeaderView.ResizeMode.Interactive)
+                naglowek_tabeli.resizeSection(kolumna, _SZEROKOSC_SPRZEDAWCY)
+            else:
+                naglowek_tabeli.setSectionResizeMode(kolumna, QHeaderView.ResizeMode.ResizeToContents)
 
         self._przycisk_pobierz = QPushButton("Pobierz z KSeF")
         self._przycisk_zaksieguj = QPushButton("Zaksięguj do KPIR")

@@ -122,7 +122,7 @@ def test_kod_0510_xx_od_srodka_miesiaca_liczy_zaliczke(tmp_path: Path, kod: str)
 
     assert dane.wynik.przychod_narastajaco == Decimal("10000.00")
     assert dane.skladki_spoleczne_miesiac == Decimal("0.00")
-    assert "odliczone przy dochodzie za 2026-08: 0.00 zł" in (
+    assert "odliczone przy dochodzie za 2026-08: 0,00 zł" in (
         dane.skladki_spoleczne_wyjasnienie
     )
     assert kod in dane.skladki_spoleczne_wyjasnienie

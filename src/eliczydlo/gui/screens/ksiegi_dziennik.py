@@ -206,7 +206,7 @@ _SZCZEGOLY_PUSTO = "Wybierz dekret w tabeli, aby zobaczyć jego szczegóły."
 #: geometrii 1180×820 — stąd „Opis”→„DE…” z re-weryfikacji.
 _SZEROKOSCI_KOLUMN: dict[int, int] = {
     0: 41,  # Nr
-    1: 104,  # Data operacji
+    1: 120,  # Data operacji (pełna data RRRR-MM-DD bez wielokropka; 104 px ucinało ją)
     2: 141,  # Data zaksięgowania
     4: 118,  # Status (najszersze: "zatwierdzony"; +16px zapasu nad
     # zmierzonym minimum — sam pomiar `horizontalAdvance` ciął "zatwierdz…"
