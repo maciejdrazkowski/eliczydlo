@@ -655,7 +655,9 @@ def test_eli_z_podstawy_regul_pokryte_akty_bazowe_albo_znane() -> None:
     np. DU/2024/1721 przy DU/2004/535, z której pochodzi limit SME od 1.01.2025).
     """
     znane = set().union(*(fraza.znane for fraza in sprawdz_przepisy.FRAZY_TYTULOW))
-    zapamietane = json.loads(sprawdz_przepisy.PLIK_ODNOSNIKOW.read_text(encoding="utf-8"))
+    # Prawdziwy plik z repozytorium: fixture `pamiec_odnosnikow` podmienia `PLIK_ODNOSNIKOW` na pusty.
+    plik = Path(sprawdz_przepisy.__file__).resolve().parent / "przepisy_odnosniki.json"
+    zapamietane = json.loads(plik.read_text(encoding="utf-8"))
     odnosniki = {
         odnosnik
         for eli, stan in zapamietane.items()
