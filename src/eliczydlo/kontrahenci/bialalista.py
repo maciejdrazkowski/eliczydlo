@@ -350,7 +350,8 @@ def komunikat_kosztu(
     plus VAT nieodliczony. Wyłączenia i nieustalone liczą się z tej części, proporcjonalnie do zapłaty:
     zapłata razy `koszt` przez `brutto_kosztu`, czyli brutto w złotych po tym samym kursie co koszt i zapłaty
     (domyślnie `brutto`; różni się od niego tylko przy walucie obcej). `koszt` równy `None` oznacza, że program
-    nie wie, jaki to koszt, więc nie podaje kwot.
+    nie wie, jaki to koszt, więc nie podaje kwot. `koszt` równy zero (np. reprezentacja) nie ma czego zmniejszyć,
+    więc nie daje wyłączeń, a ostrzeżenia z art. 117ba OP zostają.
 
     Transakcja nie przekraczająca 15 000 zł nie podlega art. 22p ani
     art. 117ba, więc nie ma w niej wyłączeń ani ostrzeżeń.
@@ -398,7 +399,7 @@ def komunikat_kosztu(
             nieustalone_kwoty.append(p)
             continue
         if p.bez_rachunku:
-            if koszt is not None:
+            if koszt:
                 wylaczone[(p.data.year, p.data.month)] = wylaczone.get((p.data.year, p.data.month), Decimal(0)) + (
                     _udzial_kosztu(p.kwota, koszt, brutto_kosztu)
                 )
@@ -430,7 +431,7 @@ def komunikat_kosztu(
                 f"{dni_zaw} dni od zlecenia przelewu: odpowiedzialność solidarna za podatek dostawcy "
                 "(art. 117ba § 1 Ordynacji podatkowej)."
             )
-            if przed_zmiana and koszt is not None:
+            if przed_zmiana and koszt:
                 zbior = wylaczone if p.dostawca_czynny else nieustalone
                 zbior[(p.zlecenie.year, p.zlecenie.month)] = zbior.get(
                     (p.zlecenie.year, p.zlecenie.month), Decimal(0)
@@ -498,7 +499,9 @@ def komunikat_kosztu(
             f"Zapłata {formatuj_kwote(bez_skutku)} zł nie zmienia kosztu: dostawca nie jest "
             "czynnym podatnikiem VAT albo podatek rozlicza nabywca."
         )
-    if koszt is not None and not wylaczenia and not do_ustalenia and not bez_daty and not nieustalone_kwoty:
+    if koszt == 0:
+        linie.append("Faktura nie weszła do kosztów (koszt 0,00 zł), więc zapłata ich nie zmienia.")
+    elif koszt is not None and not wylaczenia and not do_ustalenia and not bez_daty and not nieustalone_kwoty:
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(
