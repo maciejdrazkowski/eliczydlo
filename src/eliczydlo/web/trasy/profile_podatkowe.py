@@ -49,12 +49,13 @@ SPOSOBY_ZALICZEK = (
     ("uproszczone", "Uproszczone (1/12 z dochodu z zeznania)"),
 )
 TAK_NIE = (("tak", "Tak"), ("nie", "Nie"))
-#: Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–4 ustawy o VAT); kody jak w `podatki.profil`.
+#: Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–5 ustawy o VAT); kody jak w `podatki.profil`.
 PODSTAWY_PRZEJSCIA = (
     ("dobrowolny", "Dobrowolnie po 4 kwartałach (art. 99 ust. 4)"),
     ("prog_zal15", "Próg załącznika nr 15 (art. 99 ust. 3c)"),
     ("import_33a", "Import z art. 33a (art. 99 ust. 3d)"),
     ("brak_terminala", "Brak terminala płatniczego (art. 99 ust. 3e)"),
+    ("limit_sprzedazy", "Przekroczenie progu sprzedaży (art. 99 ust. 5 i 6 pkt 2)"),
 )
 
 

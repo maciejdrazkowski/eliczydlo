@@ -180,12 +180,13 @@ _SPOSOBY_ZALICZEK: tuple[tuple[str, str], ...] = (
     ("uproszczone", "Uproszczone (1/12 z dochodu z zeznania)"),
 )
 _TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
-# Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–4 ustawy o VAT); kody jak w `podatki.profil`.
+# Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–5 ustawy o VAT); kody jak w `podatki.profil`.
 _PODSTAWY_PRZEJSCIA: tuple[tuple[str, str], ...] = (
     ("dobrowolny", "Dobrowolnie po 4 kwartałach (art. 99 ust. 4)"),
     ("prog_zal15", "Próg załącznika nr 15 (art. 99 ust. 3c)"),
     ("import_33a", "Import z art. 33a (art. 99 ust. 3d)"),
     ("brak_terminala", "Brak terminala płatniczego (art. 99 ust. 3e)"),
+    ("limit_sprzedazy", "Przekroczenie progu sprzedaży (art. 99 ust. 5 i 6 pkt 2)"),
 )
 
 
@@ -245,7 +246,7 @@ class _ProfilDialog(QDialog):
         self._posrednik = QComboBox()
         _wypelnij_combo(self._posrednik, _TAK_NIE)
         self._posrednik.setCurrentIndex(-1)
-        # Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–4 ustawy o VAT). Pole ma sens tylko
+        # Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–5 ustawy o VAT). Pole ma sens tylko
         # przy zaplanowaniu zmiany; w „Dodaj profil” zostaje puste i nie trafia do zapisu.
         self._podstawa_przejscia = QComboBox()
         self._podstawa_przejscia.addItem("— nie podano —", userData=None)

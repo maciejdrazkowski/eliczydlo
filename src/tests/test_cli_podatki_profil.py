@@ -205,7 +205,7 @@ def test_powrot_po_dwoch_kwartalach_bez_podstawy_odmawia_i_wymienia_podstawy(rep
     assert kod == 1
     assert "BŁĄD" in wyjscie
     assert "najwcześniej od 2027-01-01" in wyjscie
-    for podstawa in ("prog_zal15", "import_33a", "brak_terminala"):
+    for podstawa in ("prog_zal15", "import_33a", "brak_terminala", "limit_sprzedazy"):
         assert podstawa in wyjscie
 
 
@@ -228,6 +228,27 @@ def test_powrot_po_dwoch_kwartalach_z_podstawa_progu_przechodzi_i_trafia_do_dzie
     finally:
         conn.close()
     assert json.loads(dane_po)["podstawa_przejscia"] == "prog_zal15"
+
+
+def test_powrot_po_dwoch_kwartalach_z_limitem_sprzedazy_przechodzi_i_trafia_do_dziennika(repo, capsys):
+    import json
+
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNA) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, *_zaplanuj_miesieczna_od_lipca("--podstawa-przejscia", "limit_sprzedazy"))
+
+    assert kod == 0
+    assert "Podstawa przejścia: limit_sprzedazy" in capsys.readouterr().out
+    cfg, conn = _polacz(repo)
+    try:
+        dane_po = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'profil_podatkowy_zmiana_zaplanowana' "
+            "ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert json.loads(dane_po)["podstawa_przejscia"] == "limit_sprzedazy"
 
 
 def test_powrot_po_dwoch_kwartalach_dobrowolnie_odmawia(repo, capsys):
@@ -353,9 +374,8 @@ def test_historia_pustego_profilu_nie_udaje_bledu(repo, capsys):
 # strony ODBIORCY: CLI drukuje wynik warstwy usług, nie sam fakt, że
 # funkcja liczy `ostrzezenia` wewnętrznie (dokładnie lekcja z — `print`
 # w warstwie usług nikt by nie zobaczył, więc `WynikZapisuProfilu.
-# ostrzezenia` musi trafić do CLI, a CLI musi je wypisać). WYKAZ obowiązuje
-# od daty wykazu (`podatki.urzedy._DATA_WYKAZU`), więc `--od` niżej jest
-# celowo we wrześniu, nie w styczniu jak `_ZAPISZ_LINIOWY` wyżej.
+# ostrzezenia` musi trafić do CLI, a CLI musi je wypisać). Wykaz sprawdzany jest na dzień
+# dzisiejszy, nie na datę `--od`, więc data profilu nie zmienia ostrzeżenia.
 
 
 def test_zapisz_kod_w_wykazie_nazwa_niezgodna_drukuje_ostrzezenie(repo, capsys):
@@ -421,7 +441,7 @@ def test_zaplanuj_zmiane_kod_w_wykazie_nazwa_niezgodna_drukuje_ostrzezenie(repo,
     kod = _uruchom(
         repo,
         "podatki", "profil", "zaplanuj-zmiane",
-        "--od", "2026-09-01",
+        "--od", "2027-01-01",
         "--forma-opodatkowania", "skala",
         "--status-vat", "czynny",
         "--czestotliwosc-jpk", "miesieczna",

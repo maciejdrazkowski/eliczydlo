@@ -18958,7 +18958,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "powrót z kwartalnych na miesięczne: dobrowolny (art. 99 ust. 4 ustawy o VAT, po 4 kwartałach "
             "z deklaracjami kwartalnymi) albo obowiązkowa: prog_zal15 (ust. 3c), import_33a (ust. 3d), "
-            "brak_terminala (ust. 3e); przed upływem 4 kwartałów wymagana obowiązkowa"
+            "brak_terminala (ust. 3e), limit_sprzedazy (ust. 5 i 6 pkt 2); przed upływem 4 kwartałów wymagana obowiązkowa"
         ),
     )
     profil_zaplanuj.add_argument(

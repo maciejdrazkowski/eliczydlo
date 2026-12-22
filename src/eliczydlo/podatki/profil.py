@@ -409,14 +409,19 @@ def _poczatek_serii_kwartalnej(conn: sqlite3.Connection, poczatek_otwartego: dat
         poczatek = date.fromisoformat(poprzedni[0])
 
 
-#: Podstawy powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–3e i ust. 4 ustawy o VAT). Podstawę
-#: podaje podatnik jawnie, a program jej nie weryfikuje: nie liczy progu załącznika nr 15 ani importu,
-#: nie wie o braku terminala. Kod zapisuje się w `dziennik_zdarzen`, nie w profilu.
+#: Podstawy powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–3e, 4 i 5 ustawy o VAT; ust. 6 pkt 2 odsyła
+#: do ust. 5 dla podatnika ryczałtu od dochodów spółek, gdy przekroczył kwotę z ust. 3 pkt 2).
+#: Podstawę podaje podatnik jawnie, a program jej nie weryfikuje: nie liczy progu załącznika nr 15,
+#: importu, braku terminala ani limitu sprzedaży. Kod zapisuje się w `dziennik_zdarzen`, nie w profilu.
 PODSTAWA_DOBROWOLNA = "dobrowolny"
 PODSTAWY_OBOWIAZKOWE: dict[str, str] = {
     "prog_zal15": "art. 99 ust. 3c: dostawy towarów z załącznika nr 15 przekroczyły 50 000 zł",
     "import_33a": "art. 99 ust. 3d: import towarów na zasadach art. 33a ust. 1",
     "brak_terminala": "art. 99 ust. 3e: brak zapłaty instrumentem płatniczym (art. 19a ustawy Prawo przedsiębiorców)",
+    "limit_sprzedazy": (
+        "art. 99 ust. 5 i 6 pkt 2: wartość sprzedaży przekroczyła kwotę z art. 2 pkt 25 (przy ryczałcie od dochodów spółek "
+        "kwotę z ust. 3 pkt 2)"
+    ),
 }
 PODSTAWY_POWROTU_NA_MIESIECZNE: tuple[str, ...] = (PODSTAWA_DOBROWOLNA, *PODSTAWY_OBOWIAZKOWE)
 
@@ -434,7 +439,7 @@ def _sprawdz_powrot_na_miesieczne(
     podstawa: str | None,
 ) -> None:
     """Powrót z kwartalnych na miesięczne. Podatnik z metodą kasową (art. 99 ust. 2) nie podlega
-    ust. 4, więc jego rezygnacja z kasowej nie czeka na 4 kwartały. Przejście obowiązkowe (ust. 3c–3e)
+    ust. 4, więc jego rezygnacja z kasowej nie czeka na 4 kwartały. Przejście obowiązkowe (ust. 3c–3e, 5)
     wchodzi od wskazanego kwartału bez względu na liczbę kwartałów. Dobrowolny powrót (ust. 4) wchodzi
     dopiero po upływie 4 kwartałów z deklaracjami kwartalnymi; przed tym terminem program odmawia bez
     podstawy albo z podstawą „dobrowolny”, podając podstawy obowiązkowe."""
@@ -516,7 +521,7 @@ def zaplanuj_zmiane(
         )
         if podstawa_przejscia is not None and not powrot:
             raise NieprawidloweDaneError(
-                "Podstawa przejścia dotyczy tylko powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–4 "
+                "Podstawa przejścia dotyczy tylko powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–5 "
                 "ustawy o VAT); ta zmiana jej nie ma.", kod="podatki.profil"
             )
         # Brak odpowiedzi to „bez zmian”: sposób wpłat obowiązuje cały rok (art. 44 ust. 6c PIT, art. 21 ust. 1b

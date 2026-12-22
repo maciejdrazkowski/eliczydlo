@@ -388,9 +388,9 @@ def test_powrot_po_dwoch_kwartalach_dobrowolnie_odmawia_z_wskazowka(conn):
     assert [p.czestotliwosc_jpk for p in profil.lista(conn)] == ["kwartalna"]
 
 
-@pytest.mark.parametrize("podstawa", ["prog_zal15", "import_33a", "brak_terminala"])
+@pytest.mark.parametrize("podstawa", ["prog_zal15", "import_33a", "brak_terminala", "limit_sprzedazy"])
 def test_powrot_po_dwoch_kwartalach_z_podstawa_obowiazkowa_przechodzi(conn, podstawa):
-    """Ten sam powrót od 1.07.2026 (2 kwartały) z podstawą obowiązkową wchodzi: ust. 3c–3e nakazują
+    """Ten sam powrót od 1.07.2026 (2 kwartały) z podstawą obowiązkową wchodzi: ust. 3c–3e i 5 nakazują
     przejście od pierwszego miesiąca wskazanego kwartału i nie zależy od liczby kwartałów. Lipiec 2026 ma
     profil miesięczny, czerwiec nadal kwartalny (zamknięty dniem 30.06)."""
     _zapisz(conn, obowiazuje_od=date(2026, 1, 1), czestotliwosc_jpk="kwartalna", metoda_kasowa=False)
