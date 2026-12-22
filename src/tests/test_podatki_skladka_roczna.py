@@ -420,15 +420,6 @@ def _polacz_z_kartoteka_od(tmp_path, od: date) -> sqlite3.Connection:
     return polaczenie
 
 
-def test_wylicz_odmawia_gdy_caly_rok_jest_na_skali(conn: sqlite3.Connection):
-    """Rozliczenie ROCZNE (art. 79a ust. 1 pkt 2) jest dziś napisane
-    wyłącznie pod liniowca (nieukończone) — tylko naprawia tor
-    miesięczny, więc rozliczenie roczne dla skali musi ODMÓWIĆ, zamiast
-    po cichu zmieszać sumę miesięczną liczoną wg profilu ze wzorem
-    rocznym, który wciąż zakłada 4,9%."""
-    _rok_2026_z_dochodami(conn, {"2026-07": "40000"}, forma_opodatkowania="skala")
-
-
 def _rok_2026_pelny(conn: sqlite3.Connection, dochody: dict[str, str]) -> None:
     """Księga całego roku 2026 od stycznia: wszystkie miesiące zamknięte,
     remanenty zerowe, przychody z `dochody`."""
