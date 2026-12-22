@@ -7,6 +7,7 @@ testu podmieniony na `httpx.MockTransport`, tak jak w
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import httpx
@@ -89,9 +90,9 @@ def _bez_sieci(monkeypatch, transport: httpx.MockTransport) -> None:
 
 
 def test_zaplata_bez_rachunku_zapisana_z_wiersza_polecen_wyklucza_koszt(repo, capsys):
-    """Gotówka 20 000 zł za fakturę z 20.08.2026 zapisana 20.12.2026 (dzień nie może być z przyszłości, więc
-    nie 2027): koszt wyłączony w 12.2026 (art. 22p ust. 1 pkt 1 PIT, płatność bez rachunku
-    wyklucza koszt niezależnie od daty faktury)."""
+    """Gotówka 18 450 zł za fakturę 18 450,00 zł (VAT 0, koszt = netto = brutto) z 20.08.2026, zapisana 20.12.2026
+    (dzień nie może być z przyszłości, więc nie 2027). Koszt wyłączony w 12.2026 (art. 22p ust. 1 pkt 1 PIT):
+    18 450 × 18 450 / 18 450 = 18 450,00 zł."""
     id_faktury = _zasiej_fakture_zakupu(repo)
 
     kod = _uruchom(
@@ -101,21 +102,21 @@ def test_zaplata_bez_rachunku_zapisana_z_wiersza_polecen_wyklucza_koszt(repo, ca
         "--faktura",
         str(id_faktury),
         "--kwota",
-        "20000",
+        "18450",
         "--data",
         "2026-12-20",
     )
 
     wyjscie = capsys.readouterr().out
     assert kod == 0
-    assert "Zmniejsz koszty w miesiącu 12.2026 o 20000,00 zł" in wyjscie
+    assert "Zmniejsz koszty w miesiącu 12.2026 o 18450,00 zł" in wyjscie
 
 
 def test_cofnij_zaplate_bez_rachunku_z_wiersza_polecen(repo, capsys):
-    """Gotówka 20 000 zł zapisana 20.12.2026 i cofnięta z powodem: wyjście 0, komunikat z kwotą i powodem."""
+    """Gotówka 18 450 zł zapisana 20.12.2026 i cofnięta z powodem: wyjście 0, komunikat z kwotą i powodem."""
     id_faktury = _zasiej_fakture_zakupu(repo)
     assert _uruchom(
-        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "20000", "--data", "2026-12-20"
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "18450", "--data", "2026-12-20"
     ) == 0
     capsys.readouterr()
 
@@ -124,7 +125,28 @@ def test_cofnij_zaplate_bez_rachunku_z_wiersza_polecen(repo, capsys):
     )
 
     assert kod == 0
-    assert "Cofnięto zapłatę bez rachunku 20000,00 zł" in capsys.readouterr().out
+    assert "Cofnięto zapłatę bez rachunku 18450,00 zł" in capsys.readouterr().out
+
+
+def test_zaplata_ponad_brutto_odmawia_i_nie_zapisuje_wiersza(repo, capsys):
+    """Faktura 18 450,00 zł: pierwsza gotówka 10 000,00 zł zapisana. Druga 10 000,00 zł dałaby 20 000,00 zł, czyli
+    ponad brutto o 1 550,00 zł. Odmowa, kod 1, i w `zaplata_bez_rachunku` zostaje tylko pierwszy wpis."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "10000", "--data", "2026-12-20"
+    ) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "10000", "--data", "2026-12-20"
+    )
+
+    assert kod == 1
+    assert "Zapłaty tej faktury wyniosłyby 20000,00 zł, a brutto to 18450,00 zł" in capsys.readouterr().out
+    conn = sqlite3.connect(repo / "dane" / "k.db")
+    liczba = conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    conn.close()
+    assert liczba == 1
 
 
 def test_zaw_nr_z_wiersza_polecen_zapisany_i_odrzucony_przy_zlym_rachunku(repo, capsys):
