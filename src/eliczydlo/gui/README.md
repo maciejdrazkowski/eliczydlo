@@ -245,8 +245,7 @@ najpierw pobiera nową kopię, a dopiero potem emituje `wynik_gotowy`, więc ekr
 zapisie widzi jego skutek. Gdy odświeżenie po zapisie się nie uda, wynik i tak idzie do ekranu, a
 pigułka mówi „Kopia mogła się zestarzeć, odśwież ją: …”, a powód („Zapis się udał, ale kopii nie udało się odświeżyć: …”) jest w jej podpowiedzi.
 
-**Potwierdzenia.** Zapisy z `zdalne.WYMAGAJA_POTWIERDZENIA` (m.in. wystawienie i korekta faktury z wysyłką do
-KSeF, wysyłka JPK_V7M i JPK_V7K, e-maile do kontrahenta, zamknięcia, anulowania, usunięcia i storna; pełna lista w
+**Potwierdzenia.** Zapisy z `zdalne.WYMAGAJA_POTWIERDZENIA` (m.in. wystawienie i korekta faktury, wysyłka JPK_V7M i JPK_V7K, e-maile do kontrahenta, zamknięcia, anulowania, usunięcia i storna; pełna lista w
 `klienci/zdalne.py`) wątek wysyła
 z `potwierdzenie: true` wyłącznie wtedy, gdy ekran owinął polecenie w `potwierdzone(...)` po
 odpowiedzi użytkownika w dialogu. Ekrany robią to przez `potwierdzone_w_dialogu(watek, polecenie)`,
