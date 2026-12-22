@@ -377,10 +377,19 @@ def test_rozrachunki_po_terminie_pomija_zamkniete_i_w_cczesci_liczy_reszte(
     assert wynik[0].pozostalo == Decimal("100.00")
 
 
-def test_rozrachunki_po_terminie_puste_w_torze_kpir(conn: sqlite3.Connection):
-    """Tor KPiR nie ma rozrachunków, więc pusta lista jest PRAWDZĄ (brak
-    danych o terminie płatności), a program nie wymyśla 90 dni."""
-    assert kontrole.rozrachunki_po_terminie(conn, date(2026, 6, 10)) == []
+def test_rozrachunki_po_terminie_puste_w_torze_kpir(cfg_jdg: Konfiguracja, conn_ksiegi: sqlite3.Connection):
+    """Tor KPiR nie ma rozrachunków: JDG nie dostaje pozycji o długach, choć baza ksiąg ma przeterminowany
+    rozrachunek (ten sam, który daje pozycję spółce). Program nie wymyśla 90 dni z toru KPiR.
+    Bez strażnika toru pozycja by się pojawiła, bo dane są."""
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(conn_ksiegi, strona="Ma", data=date(2026, 1, 5)),
+        termin=date(2026, 1, 10),
+    )
+    assert [r.id for r in kontrole.rozrachunki_po_terminie(conn_ksiegi, date(2026, 6, 10))] == [rid]
+
+    wynik = skrzynka.skrzynka_pracy(cfg_jdg, conn_ksiegi, dzisiaj=date(2026, 6, 10))
+    assert not any(i.startswith("kontrola:dluznik-90:") for i in _identyfikatory(wynik))
 
 
 # --- kontrola 14: próg skali --------------------------------------------------
@@ -927,7 +936,6 @@ def test_ulga_90_dni_tylko_dla_toru_ksieg(
     cfg_spolka: Konfiguracja,
     conn_ksiegi: sqlite3.Connection,
     cfg_jdg: Konfiguracja,
-    conn: sqlite3.Connection,
 ):
     rid = ksiegi_rozrachunki.otworz_rozrachunek(
         conn_ksiegi,
@@ -953,8 +961,9 @@ def test_ulga_90_dni_tylko_dla_toru_ksieg(
     # Granica: decyzja i wyjątki po stronie człowieka, program nie każe.
     assert "po stronie właściciela" in d.zdanie
 
-    # Ten sam tor KPiR: pozycji nie ma (brak danych o terminie płatności).
-    wynik_kpir = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=date(2026, 6, 10))
+    # Ta sama baza ksiąg z przeterminowanym rozrachunkiem, ale JDG (tor KPiR): pozycji nie ma. Strażnik toru
+    # odcina ją przed danymi, a dla spółki ten sam rozrachunek daje pozycję (asercja wyżej).
+    wynik_kpir = skrzynka.skrzynka_pracy(cfg_jdg, conn_ksiegi, dzisiaj=date(2026, 6, 10))
     assert not any(
         i.startswith("kontrola:dluznik-90:") for i in _identyfikatory(wynik_kpir)
     )
@@ -1282,12 +1291,20 @@ def test_forma_opodatkowania_pierwszy_przychod_w_styczniu_daje_luty(
 
 
 def test_forma_opodatkowania_nie_dotyczy_toru_ksieg(
-    cfg_spolka: Konfiguracja, conn: sqlite3.Connection
+    cfg_spolka: Konfiguracja, cfg_jdg: Konfiguracja, conn: sqlite3.Connection
 ):
     """Spółka nie ma pozycji o formie opodatkowania: jej decyzją na rok
-    następny jest kartoteka CIT, nie oświadczenie z art. 9a ustawy o PIT."""
-    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=GRUDZIEN_2026)
+    następny jest kartoteka CIT, nie oświadczenie z art. 9a ustawy o PIT.
 
+    Te same dane KPiR (przychód w listopadzie) daje JDG pozycję, więc brak pozycji dla spółki
+    to skutek strażnika toru, a nie pustej bazy."""
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-11", kwota="5000.00")
+
+    wynik_jdg = skrzynka.skrzynka_pracy(cfg_jdg, conn, dzisiaj=GRUDZIEN_2026)
+    assert "kontrola:forma-opodatkowania:2026" in _identyfikatory(wynik_jdg)
+
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn, dzisiaj=GRUDZIEN_2026)
     assert not any(
         i.startswith("kontrola:forma-opodatkowania:") for i in _identyfikatory(wynik)
     )
@@ -1401,16 +1418,33 @@ def test_profil_cit_nie_dotyczy_toru_kpir(
 
 
 def test_kontrole_nie_mutuja_bazy(
-    cfg_jdg: Konfiguracja, conn: sqlite3.Connection, conn_ksiegi: sqlite3.Connection
+    cfg_jdg: Konfiguracja,
+    cfg_spolka: Konfiguracja,
+    conn: sqlite3.Connection,
+    conn_ksiegi: sqlite3.Connection,
 ):
-    """Kontrolki są czystym odczytem: ani jednej zmiany w `total_changes`
-    bazy po pełnym wyliczeniu skrzynki, dwukrotnie, na obu torach
-    (kontrakt `skrzynka_pracy`: NIC nie mutuje)."""
-    for polaczenie in (conn, conn_ksiegi):
+    """Kontrolki są czystym odczytem: ani jednej zmiany w `total_changes` bazy po wyliczeniu skrzynki,
+    dwukrotnie, na obu torach (kontrakt `skrzynka_pracy`: NIC nie mutuje). Każdy tor dostaje dane, na których
+    kontrolka coś liczy (JDG: przychód KPiR, spółka: przeterminowany rozrachunek), a awaria źródła trafia do
+    `bledy_zrodel`, więc test widzi ją, zamiast ją połknąć."""
+    _zasiej_remanent(conn, 2026)
+    _dodaj_wpis_dzialalnosci(conn, miesiac="2026-11", kwota="5000.00")
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(conn_ksiegi, strona="Ma", data=date(2026, 1, 5)),
+        termin=date(2026, 1, 10),
+    )
+
+    for cfg, polaczenie, pozycja in (
+        (cfg_jdg, conn, "kontrola:forma-opodatkowania:2026"),
+        (cfg_spolka, conn_ksiegi, f"kontrola:dluznik-90:{rid}"),
+    ):
         przed = polaczenie.total_changes
-        skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=GRUDZIEN_2026)
-        skrzynka.skrzynka_pracy(cfg_jdg, polaczenie, dzisiaj=LIPIEC_2026)
+        for dzisiaj in (GRUDZIEN_2026, LIPIEC_2026):
+            wynik = skrzynka.skrzynka_pracy(cfg, polaczenie, dzisiaj=dzisiaj)
+            assert wynik.bledy_zrodel == ()
         assert polaczenie.total_changes == przed
+        assert pozycja in _identyfikatory(skrzynka.skrzynka_pracy(cfg, polaczenie, dzisiaj=GRUDZIEN_2026))
 
 
 def _baza_bez_profilu(tmp_path: Path) -> sqlite3.Connection:
