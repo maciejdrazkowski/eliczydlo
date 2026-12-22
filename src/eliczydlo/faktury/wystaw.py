@@ -721,6 +721,192 @@ def _sprawdz_szkic_nie_nalezy_do_planu(conn: sqlite3.Connection, rok: int, seria
     )
 
 
+@dataclass(frozen=True)
+class _WynikWysylkiSzkicu:
+    """Co po wysyłce szkicu zostaje dla wołającego: status, numer KSeF, UPO i ostrzeżenia sesji."""
+
+    status: str
+    nr_ksef: str | None
+    sciezka_upo: Path | None
+    ostrzezenie_pliku_upo: str | None
+    ostrzezenia_bezpieczenstwa: list[str]
+
+
+def _wyslij_szkic(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    szkic: numeracja.SzkicFaktury,
+    xml_bytes: bytes,
+    srodowisko: str,
+    http: httpx.Client | None,
+    wskazowka_po_bledzie_logowania: str,
+    ponowienie: bool = False,
+) -> _WynikWysylkiSzkicu:
+    """Wysyła GOTOWE bajty XML szkicu do KSeF i zapisuje wynik. Wspólna droga `wystaw` i `ponow_wysylke_zapisanej`,
+    więc obie zostawiają ten sam ślad: zamiar, odmowę, przyjęcie, UPO i wpis dziennika.
+
+    Kolejność jest wiążąca. Logowanie stoi przed zapisem zamiaru: gdy KSeF nie działa albo certyfikat jest zły,
+    nic nie wyszło, więc faktura nie czeka na rozstrzygnięcie. Zamiar zatwierdza się przed żądaniem HTTP, bo
+    wysyłki nie da się cofnąć. `ponowienie` dopisuje do dziennika ślad, że poszła zapisana treść bez formularza."""
+    # Logowanie stoi przed zapisem zamiaru, tak jak w dosyłce: gdy KSeF nie działa albo certyfikat jest zły,
+    # nic nie wyszło, więc faktura nie czeka na rozstrzygnięcie.
+    try:
+        sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
+    except httpx.HTTPError as blad_logowania:
+        # Osobny błąd od zerwania w trakcie wysyłki: tam nie wiadomo, czy faktura doszła, a tu na pewno nie wyszła.
+        raise KsefError(
+            f"Nie udało się zalogować do KSeF ({nazwa_bledu(blad_logowania)}). Faktura {szkic.numer} nie została "
+            f"wysłana i czeka jako szkic. {wskazowka_po_bledzie_logowania}",
+            kod="ksef.logowanie_bez_lacza",
+        ) from blad_logowania
+
+    # Zamiar wysyłki zatwierdzamy PRZED żądaniem HTTP, w osobnej krótkiej
+    # transakcji. Wysyłki do KSeF nie da się wycofać, więc program musi
+    # umieć odróżnić „nie wysłano" od „wysłano i nie wiadomo, co się
+    # stało". Bez tego wiersza proces zabity w trakcie żądania zostawiałby
+    # stan nieodróżnialny od faktury, która nigdy nie ruszyła — a wtedy
+    # wznowienie wysyłałoby ją drugi raz.
+    #
+    # `odmow_gdy_otwarta` wołane przez wołającego sprawdziło, że otwartej próby nie ma, ale
+    # od tamtego sprawdzenia minęła budowa XML i walidacja XSD — drugi
+    # pisarz (GUI, zadanie Harmonogramu) mógł w tym oknie przejść to samo
+    # sprawdzenie. Dlatego zapis idzie przez `otworz_probe`: kolizję
+    # wyłapuje indeks w bazie (migracja 0025), a nie sprawdzenie w kodzie.
+    with transakcja(conn):
+        _wymagaj_szkicu(conn, szkic, xml_bytes)
+        proba_id = otworz_probe(conn, szkic.id, szkic.numer, srodowisko)
+
+    try:
+        base_url = cfg.ksef_base_url(srodowisko)
+        wynik_wysylki = ksef_wyslij.wyslij_fakture(
+            base_url, sesja, xml_bytes, client=http, conn=conn
+        )
+    except Exception as blad_wysylki:
+        # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
+        # KSeF: timeout i zerwane połączenie wyglądają tak samo po stronie
+        # klienta niezależnie od tego, co zdążył zrobić serwer. Próba
+        # zostaje więc OTWARTA — zamknie ją dopiero sprawdzenie stanu po
+        # stronie KSeF. Zapisujemy tylko treść błędu, do diagnozy.
+        with transakcja(conn):
+            conn.execute(
+                "UPDATE proba_wysylki_ksef SET szczegoly = ? WHERE id = ?",
+                (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
+            )
+        raise
+
+    if wynik_wysylki.odrzucona:
+        # Twarde „nie" od KSeF. Zapis odmowy i zamknięcie próby idą w
+        # JEDNEJ transakcji, przed wyjątkiem — inaczej faktura zostałaby
+        # ze statusem nie do odróżnienia od czekającej, a przy następnym
+        # wystawieniu `odmow_gdy_otwarta` zablokowałby całą numerację.
+        with transakcja(conn):
+            conn.execute(
+                """
+                UPDATE faktura_sprzedazy SET
+                    status = 'odrzucona', powod_odrzucenia = ?,
+                    ksef_session_ref = ?,
+                    zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+                WHERE id = ?
+                """,
+                (wynik_wysylki.powod_odrzucenia, wynik_wysylki.session_ref, szkic.id),
+            )
+            conn.execute(
+                """
+                UPDATE proba_wysylki_ksef SET
+                    zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                    wynik = 'odrzucona', szczegoly = ?
+                WHERE id = ?
+                """,
+                (wynik_wysylki.powod_odrzucenia, proba_id),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_odrzucona_ksef",
+                encja="faktura_sprzedazy",
+                dane_po={
+                    "faktura_id": szkic.id,
+                    "numer": szkic.numer,
+                    "powod": wynik_wysylki.powod_odrzucenia,
+                },
+            )
+        raise FakturaOdrzuconaError.z_odmowy(
+            faktura_id=szkic.id, numer=szkic.numer, powod=wynik_wysylki.powod_odrzucenia
+        )
+
+    status_koncowy = "przyjeta" if wynik_wysylki.przyjeta else "wyslana"
+    katalog_xml = cfg.sciezka("biezace") / str(szkic.rok) / "sprzedaz"
+    sciezka_upo: Path | None = None
+    if wynik_wysylki.upo_xml is not None:
+        sciezka_upo = katalog_xml / f"{szkic.numer.replace('/', '_')}-UPO.xml"
+
+    with ZapisPoWysylce() as zapis, transakcja(conn):
+        conn.execute(
+            """
+            UPDATE faktura_sprzedazy SET
+                status = ?, nr_ksef = ?, ksef_session_ref = ?, upo_ref = ?,
+                sciezka_upo = ?, zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ?
+            """,
+            (
+                status_koncowy,
+                wynik_wysylki.nr_ksef,
+                wynik_wysylki.session_ref,
+                wynik_wysylki.upo_ref,
+                str(sciezka_upo) if sciezka_upo else None,
+                szkic.id,
+            ),
+        )
+        conn.execute(
+            """
+            UPDATE proba_wysylki_ksef SET
+                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                wynik = ?, nr_ksef = ?
+            WHERE id = ?
+            """,
+            (status_koncowy, wynik_wysylki.nr_ksef, proba_id),
+        )
+        dokumenty_model.ustaw_nr_ksef(
+            conn,
+            encja_typ="faktura_sprzedazy",
+            encja_id=szkic.id,
+            nr_ksef=wynik_wysylki.nr_ksef,
+        )
+        dane_po_wysylki = {
+            "faktura_id": szkic.id,
+            "numer": szkic.numer,
+            "nr_ksef": wynik_wysylki.nr_ksef,
+            "session_ref": wynik_wysylki.session_ref,
+            "status": status_koncowy,
+        }
+        if ponowienie:
+            dane_po_wysylki["ponowiono_zapisana_tresc"] = True
+        if sciezka_upo is not None and wynik_wysylki.upo_xml is not None:
+            zapisz_wpis_z_plikiem(
+                conn,
+                operacja="faktura_wyslana_ksef",
+                encja="faktura_sprzedazy",
+                sciezka=sciezka_upo,
+                bajty=wynik_wysylki.upo_xml,
+                dane_po=dane_po_wysylki,
+            )
+        else:
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_wyslana_ksef",
+                encja="faktura_sprzedazy",
+                dane_po=dane_po_wysylki,
+            )
+
+    return _WynikWysylkiSzkicu(
+        status=status_koncowy,
+        nr_ksef=wynik_wysylki.nr_ksef,
+        sciezka_upo=None if zapis.blad is not None else sciezka_upo,
+        ostrzezenie_pliku_upo=None if zapis.blad is None else str(zapis.blad),
+        ostrzezenia_bezpieczenstwa=list(sesja.ostrzezenia_bezpieczenstwa),
+    )
+
+
 def wystaw(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1190,167 +1376,29 @@ def wystaw(
         )
 
     srodowisko = srodowisko or cfg.ksef_srodowisko_domyslne
-
-    # Logowanie stoi przed zapisem zamiaru, tak jak w dosyłce: gdy KSeF nie działa albo certyfikat jest zły,
-    # nic nie wyszło, więc faktura nie czeka na rozstrzygnięcie i można ją od razu wystawić offline.
-    try:
-        sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
-    except httpx.HTTPError as blad_logowania:
-        # Osobny błąd od zerwania w trakcie wysyłki: tam nie wiadomo, czy faktura doszła, a tu na pewno nie wyszła.
-        raise KsefError(
-            f"Nie udało się zalogować do KSeF ({nazwa_bledu(blad_logowania)}). Faktura {szkic.numer} nie została "
-            "wysłana i czeka jako szkic. Ponów wystawienie albo wystaw ją w trybie offline.",
-            kod="ksef.logowanie_bez_lacza",
-        ) from blad_logowania
-
-    # Zamiar wysyłki zatwierdzamy PRZED żądaniem HTTP, w osobnej krótkiej
-    # transakcji. Wysyłki do KSeF nie da się wycofać, więc program musi
-    # umieć odróżnić „nie wysłano" od „wysłano i nie wiadomo, co się
-    # stało". Bez tego wiersza proces zabity w trakcie żądania zostawiałby
-    # stan nieodróżnialny od faktury, która nigdy nie ruszyła — a wtedy
-    # wznowienie wysyłałoby ją drugi raz.
-    #
-    # `odmow_gdy_otwarta` wyżej sprawdziło, że otwartej próby nie ma, ale
-    # od tamtego sprawdzenia minęła budowa XML i walidacja XSD — drugi
-    # pisarz (GUI, zadanie Harmonogramu) mógł w tym oknie przejść to samo
-    # sprawdzenie. Dlatego zapis idzie przez `otworz_probe`: kolizję
-    # wyłapuje indeks w bazie (migracja 0025), a nie sprawdzenie w kodzie.
-    with transakcja(conn):
-        _wymagaj_szkicu(conn, szkic, xml_bytes)
-        proba_id = otworz_probe(conn, szkic.id, szkic.numer, srodowisko)
-
-    try:
-        base_url = cfg.ksef_base_url(srodowisko)
-        wynik_wysylki = ksef_wyslij.wyslij_fakture(
-            base_url, sesja, xml_bytes, client=http, conn=conn
-        )
-    except Exception as blad_wysylki:
-        # Wyjątek z warstwy HTTP nie rozstrzyga, czy żądanie doszło do
-        # KSeF: timeout i zerwane połączenie wyglądają tak samo po stronie
-        # klienta niezależnie od tego, co zdążył zrobić serwer. Próba
-        # zostaje więc OTWARTA — zamknie ją dopiero sprawdzenie stanu po
-        # stronie KSeF. Zapisujemy tylko treść błędu, do diagnozy.
-        with transakcja(conn):
-            conn.execute(
-                "UPDATE proba_wysylki_ksef SET szczegoly = ? WHERE id = ?",
-                (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
-            )
-        raise
-
-    if wynik_wysylki.odrzucona:
-        # Twarde „nie" od KSeF. Zapis odmowy i zamknięcie próby idą w
-        # JEDNEJ transakcji, przed wyjątkiem — inaczej faktura zostałaby
-        # ze statusem nie do odróżnienia od czekającej, a przy następnym
-        # wystawieniu `odmow_gdy_otwarta` zablokowałby całą numerację.
-        with transakcja(conn):
-            conn.execute(
-                """
-                UPDATE faktura_sprzedazy SET
-                    status = 'odrzucona', powod_odrzucenia = ?,
-                    ksef_session_ref = ?,
-                    zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                WHERE id = ?
-                """,
-                (wynik_wysylki.powod_odrzucenia, wynik_wysylki.session_ref, szkic.id),
-            )
-            conn.execute(
-                """
-                UPDATE proba_wysylki_ksef SET
-                    zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                    wynik = 'odrzucona', szczegoly = ?
-                WHERE id = ?
-                """,
-                (wynik_wysylki.powod_odrzucenia, proba_id),
-            )
-            dziennik.zapisz(
-                conn,
-                operacja="faktura_odrzucona_ksef",
-                encja="faktura_sprzedazy",
-                dane_po={
-                    "faktura_id": szkic.id,
-                    "numer": szkic.numer,
-                    "powod": wynik_wysylki.powod_odrzucenia,
-                },
-            )
-        raise FakturaOdrzuconaError.z_odmowy(
-            faktura_id=szkic.id, numer=szkic.numer, powod=wynik_wysylki.powod_odrzucenia
-        )
-
-    status_koncowy = "przyjeta" if wynik_wysylki.przyjeta else "wyslana"
-
-    sciezka_upo: Path | None = None
-    if wynik_wysylki.upo_xml is not None:
-        sciezka_upo = katalog_xml / f"{szkic.numer.replace('/', '_')}-UPO.xml"
-
-    with ZapisPoWysylce() as zapis, transakcja(conn):
-        conn.execute(
-            """
-            UPDATE faktura_sprzedazy SET
-                status = ?, nr_ksef = ?, ksef_session_ref = ?, upo_ref = ?,
-                sciezka_upo = ?, zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-            WHERE id = ?
-            """,
-            (
-                status_koncowy,
-                wynik_wysylki.nr_ksef,
-                wynik_wysylki.session_ref,
-                wynik_wysylki.upo_ref,
-                str(sciezka_upo) if sciezka_upo else None,
-                szkic.id,
-            ),
-        )
-        conn.execute(
-            """
-            UPDATE proba_wysylki_ksef SET
-                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                wynik = ?, nr_ksef = ?
-            WHERE id = ?
-            """,
-            (status_koncowy, wynik_wysylki.nr_ksef, proba_id),
-        )
-        dokumenty_model.ustaw_nr_ksef(
-            conn,
-            encja_typ="faktura_sprzedazy",
-            encja_id=szkic.id,
-            nr_ksef=wynik_wysylki.nr_ksef,
-        )
-        dane_po_wysylki = {
-            "faktura_id": szkic.id,
-            "numer": szkic.numer,
-            "nr_ksef": wynik_wysylki.nr_ksef,
-            "session_ref": wynik_wysylki.session_ref,
-            "status": status_koncowy,
-        }
-        if sciezka_upo is not None and wynik_wysylki.upo_xml is not None:
-            zapisz_wpis_z_plikiem(
-                conn,
-                operacja="faktura_wyslana_ksef",
-                encja="faktura_sprzedazy",
-                sciezka=sciezka_upo,
-                bajty=wynik_wysylki.upo_xml,
-                dane_po=dane_po_wysylki,
-            )
-        else:
-            dziennik.zapisz(
-                conn,
-                operacja="faktura_wyslana_ksef",
-                encja="faktura_sprzedazy",
-                dane_po=dane_po_wysylki,
-            )
+    wynik = _wyslij_szkic(
+        cfg,
+        conn,
+        szkic=szkic,
+        xml_bytes=xml_bytes,
+        srodowisko=srodowisko,
+        http=http,
+        wskazowka_po_bledzie_logowania="Ponów wystawienie albo wystaw ją w trybie offline.",
+    )
 
     return WynikWystawienia(
         faktura_id=szkic.id,
         numer=szkic.numer,
-        status=status_koncowy,
+        status=wynik.status,
         tryb_wystawienia="online",
-        nr_ksef=wynik_wysylki.nr_ksef,
+        nr_ksef=wynik.nr_ksef,
         sciezka_xml=sciezka_xml,
-        sciezka_upo=None if zapis.blad is not None else sciezka_upo,
-        ostrzezenie_pliku_upo=None if zapis.blad is None else str(zapis.blad),
+        sciezka_upo=wynik.sciezka_upo,
+        ostrzezenie_pliku_upo=wynik.ostrzezenie_pliku_upo,
         ostrzezenia_bialej_listy=ostrzezenia_bialej,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
-        ostrzezenia_bezpieczenstwa=list(sesja.ostrzezenia_bezpieczenstwa),
+        ostrzezenia_bezpieczenstwa=wynik.ostrzezenia_bezpieczenstwa,
         ostrzezenia_vat_ue=list(dane.ostrzezenia_vat_ue),
         ostrzezenia_terminu=list(dane.ostrzezenia_terminu),
         metoda_kasowa=metoda_kasowa,
@@ -1406,139 +1454,25 @@ def ponow_wysylke_zapisanej(
     odmow_gdy_otwarta(conn, faktura_id, numer)
     xml_bytes = zapisany_xml(conn, faktura_id)
     srodowisko = proba[0]
-
-    try:
-        sesja = ksef_auth.uwierzytelnij(cfg, srodowisko=srodowisko, client=http, conn=conn)
-    except httpx.HTTPError as blad_logowania:
-        raise KsefError(
-            f"Nie udało się zalogować do KSeF ({nazwa_bledu(blad_logowania)}). Faktura {numer} nie została "
-            "wysłana i czeka jako szkic. Ponów polecenie, gdy połączenie wróci.",
-            kod="ksef.logowanie_bez_lacza",
-        ) from blad_logowania
-
     szkic = numeracja.SzkicFaktury(id=faktura_id, numer=numer, rok=rok, nr_w_roku=nr_w_roku)
-    katalog_xml = cfg.sciezka("biezace") / str(rok) / "sprzedaz"
-    with transakcja(conn):
-        _wymagaj_szkicu(conn, szkic, xml_bytes)
-        proba_id = otworz_probe(conn, faktura_id, numer, srodowisko)
-
-    try:
-        wynik_wysylki = ksef_wyslij.wyslij_fakture(
-            cfg.ksef_base_url(srodowisko), sesja, xml_bytes, client=http, conn=conn
-        )
-    except Exception as blad_wysylki:
-        # Jak przy `wystaw`: wyjątek nie rozstrzyga, czy żądanie doszło, więc próba zostaje otwarta.
-        with transakcja(conn):
-            conn.execute(
-                "UPDATE proba_wysylki_ksef SET szczegoly = ? WHERE id = ?",
-                (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
-            )
-        raise
-
-    if wynik_wysylki.odrzucona:
-        with transakcja(conn):
-            conn.execute(
-                """
-                UPDATE faktura_sprzedazy SET
-                    status = 'odrzucona', powod_odrzucenia = ?,
-                    ksef_session_ref = ?,
-                    zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-                WHERE id = ?
-                """,
-                (wynik_wysylki.powod_odrzucenia, wynik_wysylki.session_ref, faktura_id),
-            )
-            conn.execute(
-                """
-                UPDATE proba_wysylki_ksef SET
-                    zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                    wynik = 'odrzucona', szczegoly = ?
-                WHERE id = ?
-                """,
-                (wynik_wysylki.powod_odrzucenia, proba_id),
-            )
-            dziennik.zapisz(
-                conn,
-                operacja="faktura_odrzucona_ksef",
-                encja="faktura_sprzedazy",
-                dane_po={
-                    "faktura_id": faktura_id,
-                    "numer": numer,
-                    "powod": wynik_wysylki.powod_odrzucenia,
-                },
-            )
-        raise FakturaOdrzuconaError.z_odmowy(
-            faktura_id=faktura_id, numer=numer, powod=wynik_wysylki.powod_odrzucenia
-        )
-
-    status_koncowy = "przyjeta" if wynik_wysylki.przyjeta else "wyslana"
-    sciezka_upo: Path | None = None
-    if wynik_wysylki.upo_xml is not None:
-        sciezka_upo = katalog_xml / f"{numer.replace('/', '_')}-UPO.xml"
-
-    with ZapisPoWysylce() as zapis, transakcja(conn):
-        conn.execute(
-            """
-            UPDATE faktura_sprzedazy SET
-                status = ?, nr_ksef = ?, ksef_session_ref = ?, upo_ref = ?,
-                sciezka_upo = ?, zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
-            WHERE id = ?
-            """,
-            (
-                status_koncowy,
-                wynik_wysylki.nr_ksef,
-                wynik_wysylki.session_ref,
-                wynik_wysylki.upo_ref,
-                str(sciezka_upo) if sciezka_upo else None,
-                faktura_id,
-            ),
-        )
-        conn.execute(
-            """
-            UPDATE proba_wysylki_ksef SET
-                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
-                wynik = ?, nr_ksef = ?
-            WHERE id = ?
-            """,
-            (status_koncowy, wynik_wysylki.nr_ksef, proba_id),
-        )
-        dokumenty_model.ustaw_nr_ksef(
-            conn,
-            encja_typ="faktura_sprzedazy",
-            encja_id=faktura_id,
-            nr_ksef=wynik_wysylki.nr_ksef,
-        )
-        dane_po_wysylki = {
-            "faktura_id": faktura_id,
-            "numer": numer,
-            "nr_ksef": wynik_wysylki.nr_ksef,
-            "session_ref": wynik_wysylki.session_ref,
-            "status": status_koncowy,
-            "ponowiono_zapisana_tresc": True,
-        }
-        if sciezka_upo is not None and wynik_wysylki.upo_xml is not None:
-            zapisz_wpis_z_plikiem(
-                conn,
-                operacja="faktura_wyslana_ksef",
-                encja="faktura_sprzedazy",
-                sciezka=sciezka_upo,
-                bajty=wynik_wysylki.upo_xml,
-                dane_po=dane_po_wysylki,
-            )
-        else:
-            dziennik.zapisz(
-                conn,
-                operacja="faktura_wyslana_ksef",
-                encja="faktura_sprzedazy",
-                dane_po=dane_po_wysylki,
-            )
+    wynik = _wyslij_szkic(
+        cfg,
+        conn,
+        szkic=szkic,
+        xml_bytes=xml_bytes,
+        srodowisko=srodowisko,
+        http=http,
+        wskazowka_po_bledzie_logowania="Ponów polecenie, gdy połączenie wróci.",
+        ponowienie=True,
+    )
 
     return WynikPonowienia(
         faktura_id=faktura_id,
         numer=numer,
-        status=status_koncowy,
-        nr_ksef=wynik_wysylki.nr_ksef,
+        status=wynik.status,
+        nr_ksef=wynik.nr_ksef,
         sciezka_xml=Path(sciezka_xml),
-        sciezka_upo=None if zapis.blad is not None else sciezka_upo,
-        ostrzezenie_pliku_upo=None if zapis.blad is None else str(zapis.blad),
-        ostrzezenia_bezpieczenstwa=list(sesja.ostrzezenia_bezpieczenstwa),
+        sciezka_upo=wynik.sciezka_upo,
+        ostrzezenie_pliku_upo=wynik.ostrzezenie_pliku_upo,
+        ostrzezenia_bezpieczenstwa=wynik.ostrzezenia_bezpieczenstwa,
     )
