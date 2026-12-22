@@ -1193,7 +1193,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
         formularz.addRow("", self._towar_art17)
-        formularz.addRow("Stawka VAT dostawy towaru (art. 17):", self._stawka)
+        formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
         formularz.addRow("", self._oswiadczenie)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)

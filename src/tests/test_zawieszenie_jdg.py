@@ -611,6 +611,7 @@ def _import_uslug(cfg, conn: sqlite3.Connection, dzien: str, numer: str) -> None
         data_zaplaty=dzien,
         waluta="EUR",
         kwota_netto="1000.00",
+        stawka_vat="23",
         kurs_nbp="4,3000",
         tabela_nbp="233/A/NBP/2026",
         kurs_vat="4,2000",

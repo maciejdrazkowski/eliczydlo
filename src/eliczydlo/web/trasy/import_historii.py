@@ -151,7 +151,7 @@ def _strona(
             "wiersze": [_wiersz_podgladu(w) for w in podglad.wiersze],
             "nowe": str(podglad.liczba_nowych),
             "duplikaty": str(podglad.liczba_duplikatow),
-            "odmowy": str(podglad.liczba_odmow),
+            "odmowy": podglad.liczba_odmow,
         }
     if blad_podgladu is not None:
         kontekst["blad_podgladu"] = blad_podgladu
