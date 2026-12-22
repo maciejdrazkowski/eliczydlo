@@ -359,7 +359,9 @@ def test_uczestnik_odchodzacy_z_przychodem_ppk_bez_wynagrodzenia(jdg, rejestr_20
     assert "(150" in str(blad.value)  # przychód PPK z przekazania: 1,5 % × 10 000 zł = 150 zł
 
 
-def _umowa_zakonczona(cfg, conn, *, pesel: str, obowiazuje_do: str, wniosek_31c: bool = False) -> int:
+def _umowa_zakonczona(
+    cfg, conn, *, pesel: str, obowiazuje_do: str, wniosek_31c: bool = False, pit2: bool = False
+) -> int:
     return uslugi_place.zapisz_umowe_placowa(
         cfg,
         conn,
@@ -373,7 +375,7 @@ def _umowa_zakonczona(cfg, conn, *, pesel: str, obowiazuje_do: str, wniosek_31c:
         wynagradzany=True,
         kod_tytulu="011000",
         kup="podstawowe",
-        pit2=False,
+        pit2=pit2,
         ppk="uczestniczy",
         dobrowolne_chorobowe=False,
         wymiar_etatu="1/1",
@@ -406,6 +408,34 @@ def test_uczestnik_odchodzacy_z_wnioskiem_31c_przechodzi_bez_zaliczki(jdg, rejes
     stycznia = _pozycje(conn, styczen)
     assert stycznia[odchodzacy][1] == Decimal("150")  # przychód PPK z przekazania
     assert stycznia[odchodzacy][3] == Decimal("0")  # zaliczka: wniosek z art. 31c, 150 zł poniżej progu 30 000 zł
+
+
+def test_uczestnik_odchodzacy_z_pit2_bez_wniosku_zaliczka_zjeta_pomniejszeniem(jdg, rejestr_2027):
+    """Ten sam uczestnik z PIT-2, bez wniosku z art. 31c. Przychód PPK 150 zł daje zaliczkę 12 % × 150 = 18 zł.
+    Miesięczne pomniejszenie z art. 31b to 3600 zł / 12 = 300 zł, więc zjada tę zaliczkę do zera. Netto pozycji
+    z brutto 0 wynosi 0, pozycja przechodzi bez odmowy i lista stycznia się zatwierdza. Ta ścieżka nie wymaga
+    wniosku, bo pomniejszenie pokrywa zaliczkę w całości."""
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    odchodzacy = _umowa_zakonczona(
+        cfg, conn, pesel=PESEL_UCZESTNIK, obowiazuje_do="2026-12-31", pit2=True
+    )
+    bez_ppk = _umowa(cfg, conn, pesel=PESEL_BEZ_PPK, ppk="nie_uczestniczy")
+    grudzien = _lista(cfg, conn, miesiac="2026-12", data_wyplaty="2026-12-31", numer="12/2026")
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=odchodzacy, brutto="10000")
+    _pozycja(cfg, conn, lista_id=grudzien, umowa_id=bez_ppk, brutto="10000")
+    _zatwierdz(cfg, conn, grudzien, date(2026, 12, 31))
+    _przekaz(cfg, conn, grudzien, "2027-01-10")
+
+    styczen = _lista(cfg, conn, miesiac="2027-01", data_wyplaty="2027-01-29", numer="1/2027")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=bez_ppk, brutto="10000")
+    _pozycja(cfg, conn, lista_id=styczen, umowa_id=odchodzacy, brutto="0")
+    _zatwierdz(cfg, conn, styczen, date(2027, 1, 29))
+
+    stycznia = _pozycje(conn, styczen)
+    assert stycznia[odchodzacy][1] == Decimal("150")  # przychód PPK z przekazania
+    assert stycznia[odchodzacy][2] == Decimal("150")  # podstawa zaliczki: sam przychód PPK, bez KUP i składek
+    assert stycznia[odchodzacy][3] == Decimal("0")  # zaliczka: 18 zł zjęte pomniejszeniem PIT-2 z 300 zł
 
 
 # Rezygnacja z 30.06.2026 wraca do wpłat od 1.04.2027 (art. 23 ust. 6 ustawy o PPK). Okno od rezygnacji do 1.04.2027:
