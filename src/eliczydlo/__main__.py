@@ -6956,8 +6956,12 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     if wynik.odmowa_kpir is not None:
         print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte: KPiR odmówił.")
         print(f"  ODMOWA KPiR: {wynik.odmowa_kpir}")
+    elif wynik.nie_dokonczono is not None:
+        print(f"Księgowanie faktury {wynik.faktura.numer} NIE jest domknięte: zapis po wysyłce nie jest pełny.")
     else:
         print(f"Domknięto księgowanie faktury {wynik.faktura.numer}.")
+    if wynik.nie_dokonczono is not None:
+        print(f"  NIE DOKOŃCZONO po wysyłce do KSeF: {wynik.nie_dokonczono}")
     if wynik.kpir_wpis_id is not None:
         print(f"  wpis w KPiR:          id={wynik.kpir_wpis_id}")
     if wynik.rejestr_vat_id is not None:
@@ -6965,7 +6969,7 @@ def _polecenie_faktury_dokoncz_ksiegowanie(args: argparse.Namespace) -> int:
     _wypisz_wizualizacje(wynik.wizualizacja)
     for sciezka in wynik.eksport:
         print(f"  eksport: {sciezka}")
-    return 1 if wynik.odmowa_kpir is not None else 0
+    return 1 if wynik.odmowa_kpir is not None or wynik.nie_dokonczono is not None else 0
 
 
 def _polecenie_podatki_reguly(args: argparse.Namespace) -> int:
@@ -19820,7 +19824,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--usluga-budowlana",
         dest="usluga_budowlana",
         action="store_true",
-        help="pozycje są usługą budowlaną lub budowlano-montażową (obowiązek podatkowy z chwilą wystawienia faktury, art. 19a ust. 5 pkt 3 lit. a ustawy o VAT)",
+        help="pozycje są usługą budowlaną lub budowlano-montażową (obowiązek podatkowy z chwilą wystawienia faktury, art. 19a ust. 5 pkt 3 lit. a ustawy o VAT; tylko dla nabywcy z NIP albo numerem VAT UE, dla nabywcy BrakID faktury nie wystawi, art. 106b ust. 1 pkt 1)",
     )
     cykliczne_dodaj_parser.add_argument(
         "--usluga-art19a-5pkt4",

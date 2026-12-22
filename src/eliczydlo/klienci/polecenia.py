@@ -1903,18 +1903,19 @@ def wznow_plan_faktury(
             wynik_domkniecia = uslugi_faktury.dokoncz_ksiegowanie(
                 cfg, conn, faktura_id, kontekst=kontekst
             )
-            if wynik_domkniecia.odmowa_kpir is not None:
-                # Faktura JEST w KSeF, więc odmowa KPiR nie cofa planu ani nie wysyła drugi raz.
-                # Plan zostaje `wystawiana`, a wynik niesie komendę, którą księgowanie zrobi się
-                # po usunięciu przyczyny (reguła 6: wynik, nie wyjątek).
+            zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik_domkniecia)
+            if zastrzezenie is not None:
+                # Faktura JEST w KSeF, więc zapis niedokończony (odmowa KPiR albo błąd eksportu) nie cofa planu
+                # ani nie wysyła drugi raz. Plan zostaje `wystawiana`, a wynik niesie komendę, którą księgowanie
+                # zrobi się po usunięciu przyczyny (reguła 6: wynik, nie wyjątek).
                 return WynikWznowienia(
                     plan_id,
                     "wystawiana",
                     faktura_id,
                     numer,
-                    f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale wpisu w KPiR jeszcze nie ma. "
+                    f"Faktura {numer} jest w KSeF (numer {nr_ksef}), ale zapis nie jest pełny. "
                     "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie.\n"
-                    f"{wynik_domkniecia.odmowa_kpir}\n"
+                    f"{zastrzezenie}\n"
                     f"Gdy przyczyna zniknie, wznów plan poleceniem `faktury plan wznow --id {plan_id}`.",
                 )
     uslugi_kartoteka.oznacz_wystawiona(

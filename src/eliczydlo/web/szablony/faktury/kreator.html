@@ -154,7 +154,7 @@
           <label><input type="radio" name="usluga_budowlana" value="nie"{% if p.usluga_budowlana != "tak" %} checked{% endif %}><span>Nie</span></label>
           <label><input type="radio" name="usluga_budowlana" value="tak"{% if p.usluga_budowlana == "tak" %} checked{% endif %}><span>Tak</span></label>
         </div>
-        <details class="dlaczego"><summary>Dlaczego?</summary><p>Przy usłudze budowlanej lub budowlano-montażowej obowiązek podatkowy w VAT powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT). To NIE jest to samo co załącznik 15 przy pozycji.</p></details>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Przy usłudze budowlanej lub budowlano-montażowej obowiązek podatkowy w VAT powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT), ale tylko wobec nabywcy będącego podatnikiem albo osobą prawną (art. 106b ust. 1 pkt 1 tej ustawy). Nabywca bez identyfikatora (BrakID, np. osoba fizyczna nieprowadząca działalności) ma zasadę ogólną: zaznacz „Nie”, a obowiązek powstanie z chwilą wykonania usługi. Przy nabywcy bez identyfikatora z „Tak” program faktury nie wystawi. To NIE jest to samo co załącznik 15 przy pozycji.</p></details>
       </fieldset>
       <fieldset>
         <legend>Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa biurowa i podobne)</legend>
