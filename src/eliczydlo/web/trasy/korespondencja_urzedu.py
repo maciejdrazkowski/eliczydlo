@@ -256,7 +256,12 @@ def korespondencja_urzedu(request: Request) -> Response:
 def _uruchom_zapis(
     request: Request, token: str, operacja: str, tytul: str, wykonaj: Callable[[KontekstEkranu], str]
 ) -> Response:
-    return uruchom(request, EKRAN, operacja=operacja, tytul=tytul, token=token, wykonaj=wykonaj, odswiez=EKRAN.sciezka)
+    # Każdy zapis tej trasy to jedna transakcja usługi, a odmowa pada przed INSERT-em, więc odmowa zwalnia token:
+    # poprawiony formularz z tym samym tokenem wykonuje się, zamiast wracać ze starą odmową.
+    return uruchom(
+        request, EKRAN, operacja=operacja, tytul=tytul, token=token, wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
 
 
 @router.post(f"{EKRAN.sciezka}/pelnomocnictwo")

@@ -224,6 +224,35 @@ def test_przyczyna_przy_innym_kodzie_odmawia():
         z.stopa_zasilku("312", None, "ciaza", na_dzien=NA_DZIEN)
 
 
+def test_zlecenie_z_samym_zasilkiem_platnika_nie_wymaga_godzin():
+    """Zlecenie, w którym cały miesiąc jest zasiłkiem płatnika (brutto 0, zasiłek 4000 zł): pozycja przechodzi bez
+    godzin, a z godzinami też, bo stawka za godzinę dotyczy wynagrodzenia. Przed poprawką odmowa "wymaga liczby godzin"
+    albo `0 < minimum * godziny`, a zasiłek nie trafiał na listę."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi import place as uslugi_place
+
+    zlecenie = SimpleNamespace(id=7, rodzaj="umowa_zlecenia")
+    uslugi_place._sprawdz_stawke_godzinowa(
+        zlecenie, Decimal("0"), None, date(2026, 11, 1), zasilek_platnika=Decimal("4000")
+    )
+    uslugi_place._sprawdz_stawke_godzinowa(
+        zlecenie, Decimal("0"), Decimal("160"), date(2026, 11, 1), zasilek_platnika=Decimal("4000")
+    )
+
+
+def test_zlecenie_bez_zasilku_i_bez_godzin_nadal_odmawia():
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi import place as uslugi_place
+
+    zlecenie = SimpleNamespace(id=7, rodzaj="umowa_zlecenia")
+    with pytest.raises(NieprawidloweDaneError, match="wymaga liczby godzin"):
+        uslugi_place._sprawdz_stawke_godzinowa(
+            zlecenie, Decimal("0"), None, date(2026, 11, 1), zasilek_platnika=Decimal("0")
+        )
+
+
 def test_wynagrodzenie_platnika_v02_0_1_procent_zaokraglone_do_grosza_jak_w_dra():
     # § 1 rozporządzenia MPiPS z 14.12.1998 (Dz.U. 1998 nr 153 poz. 1005): 0,1 % kwoty prawidłowo wypłaconych
     # świadczeń. Ręcznie: 345,16 × 0,001 = 0,34516 → 0,35; 447,20 × 0,001 = 0,4472 → 0,45;

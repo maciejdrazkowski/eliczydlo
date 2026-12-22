@@ -40,7 +40,6 @@ pozostałe, a robi to samo.
 
 from __future__ import annotations
 
-import csv
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -53,6 +52,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
+from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.kursy import nbp
@@ -203,8 +203,11 @@ def zapisz_roznice(
     opis: str,
     podstawa_prawna: str,
     dekret_id: int | None = None,
+    charakter: str | None = None,
+    rok_ujecia_w_ksiegach: int | None = None,
 ) -> int:
-    """Zapisuje jedną korektę dochodu podatkowego i zwraca jej `id`."""
+    """Zapisuje jedną korektę dochodu podatkowego i zwraca jej `id`. Przychód niepodatkowy wymaga
+    `charakter`, a rok ujęcia w księgach dotyczy kosztu spoza ksiąg (`podatki.cit.zapisz_roznice`)."""
     with operacja(conn, kontekst):
         return podatki_cit.zapisz_roznice(
             conn,
@@ -215,6 +218,8 @@ def zapisz_roznice(
             opis=opis,
             podstawa_prawna=podstawa_prawna,
             dekret_id=dekret_id,
+            charakter=charakter,
+            rok_ujecia_w_ksiegach=rok_ujecia_w_ksiegach,
         )
 
 
@@ -360,6 +365,12 @@ def ujmij_nkup_samochodu(
 #: Korekty z art. 18f CIT według strony wierzytelności i etapu. Każdy etap to osobny wiersz
 #: `roznica_podatkowa`, a jego rodzaj niesie kierunek. Dłużnik zwiększa podstawę po 90 dniach i
 #: zmniejsza ją po zapłacie, wierzyciel robi odwrotnie.
+def _charakter_zle_dlugu(rodzaj: RodzajRoznicy) -> str | None:
+    """Przychód z ulgi na złe długi (art. 18f) wraca, gdy dłużnik zapłaci, więc jest przejściowy (K_2),
+    a nie trwały. Koszt nie ma charakteru: `podatki.cit` oznacza go tylko dla przychodu."""
+    return "przejsciowy" if rodzaj == "przychod_niepodatkowy" else None
+
+
 _ZLE_DLUGI_KOREKTY: dict[tuple[str, str], tuple[RodzajRoznicy, str]] = {
     ("zobowiazanie", "dzien_90"): (
         "nkup",
@@ -779,6 +790,7 @@ def ujmij_zly_dlug(
                 kwota=kwota,
                 opis=opis,
                 podstawa_prawna=podstawa,
+                charakter=_charakter_zle_dlugu(rodzaj),
             )
             granica = int(
                 conn.execute(
@@ -906,6 +918,7 @@ def _ujmij_korekty_odwrotne(
                 kwota=ksiegi_model.z_groszy(wplata.kwota_grosze),
                 opis=opis,
                 podstawa_prawna=podstawa,
+                charakter=_charakter_zle_dlugu(rodzaj),
             )
             conn.execute(
                 "INSERT INTO zly_dlug_cit (rozrachunek_id, etap, roznica_id, data_ujecia, entity_id, "
@@ -1107,6 +1120,13 @@ def miesiace_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> tuple[str, 
     return podatki_cit.miesiace_zaliczek(okres, karta.czestotliwosc_zaliczek)
 
 
+def czestotliwosc_zaliczek(conn: sqlite3.Connection, *, okres_id: int) -> str:
+    """`miesieczna` albo `kwartalna` z kartoteki podatkowej obowiązującej na koniec okresu, tej samej co
+    w `miesiace_zaliczek`. Odmawia, gdy kartoteki nie ma."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    return podatki_cit.profil(conn, okres.data_do).czestotliwosc_zaliczek
+
+
 def ewidencja_roczna(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_id: int
 ) -> EwidencjaRoczna:
@@ -1165,7 +1185,7 @@ def eksportuj_ewidencje_roczna(
     sciezka = katalog / nazwa
     sciezka.parent.mkdir(parents=True, exist_ok=True)
     with sciezka.open("w", encoding="utf-8", newline="") as f:
-        writer = csv.writer(f, lineterminator="\n")
+        writer = pisarz_csv(f, lineterminator="\n")
         writer.writerow(podatki_cit.POLA_EWIDENCJI)
         for wiersz in podatki_cit.wiersze_ewidencji(ewidencja):
             writer.writerow(wiersz)
