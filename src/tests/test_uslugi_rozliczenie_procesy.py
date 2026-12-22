@@ -353,11 +353,21 @@ def test_wysylki_ksef_otwarta_proba_innego_miesiaca_nie_blokuje_biezacego(cfg_co
     (`otwarte_proby(conn)` bez filtra) ten test by nie przeszedł."""
     cfg, conn = cfg_conn
     _wstaw_otwarta_probe_ksef(conn, numer="FV/2026/2", data_wystawienia="2026-07-15")
+    # Sierpień ma własną fakturę przyjętą przez KSeF, więc etapy liczą się ze stanu faktur tego miesiąca.
+    conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, "
+        "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, status) "
+        "VALUES ('FV/2026/3', 2026, 3, '2026-08-10', '2026-08-10', ?, '1112223344', "
+        "'Odbiorca Testowy', 'ul. Testowa 1', 'vat', '1000', '230', '1230', 'przyjeta')",
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
 
     wynik = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08")
     ksef = wynik.pozycje[1]
 
     assert ksef.mozna_wyslac is True
+    assert ksef.powod_odmowy == ""
     assert all(e.status == "zakonczony" for e in ksef.etapy)
 
 def test_wysylki_ksef_otwarta_proba_biezacego_miesiaca_blokuje(cfg_conn):
@@ -703,3 +713,67 @@ def test_wyliczenia_vat_z_zasiewu_ma_trzy_rozne_pola_z_recznie_policzonych_kwot(
     assert vat.podstawa_tekst == "1000,00 zł"
     assert vat.odliczenia_tekst == "230,00 zł"
     assert vat.kwota_tekst == "207,00 zł"
+
+
+def test_wyliczenia_razem_dodaje_vat_z_rejestru(cfg_conn):
+    """R170#1: `razem` kroku 4 musi dodawać VAT. Przy pustym rejestrze stałe 0 w sumie przechodzi, więc suma idzie
+    na zasiewie: PIT i składka z `dane_zaliczki`, VAT 207,00 (230,00 - 23,00, policzone ręcznie)."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = cfg_conn
+    _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+    dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
+
+    wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
+
+    razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + Decimal("207.00")
+    assert wynik.razem_tekst == formatuj_kwote(razem) + " zł"
+
+
+def test_platnosci_razem_dodaje_vat_z_rejestru(cfg_conn):
+    """R170#1, krok 6: `razem` (Razem do zapłaty) i kwota VAT z rejestru 207,00 (230,00 - 23,00, ręcznie).
+    Bez DRA i składek społecznych poza DRA suma to PIT + składka zdrowotna + VAT."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = cfg_conn
+    _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+    dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
+
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
+    pit, skladka, vat = wynik.pozycje
+
+    assert vat.kwota_tekst == "207,00 zł"
+    razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + Decimal("207.00")
+    assert wynik.razem_tekst == formatuj_kwote(razem) + " zł"
+
+
+def _ustaw_czasy_jpk(conn, *, wygenerowano: str, wyslano: str) -> None:
+    conn.execute("UPDATE jpk_v7m_deklaracja SET wygenerowano_ts = ? WHERE okres = '2026-08'", (wygenerowano,))
+    conn.execute("UPDATE jpk_v7m_wysylka SET wyslano_ts = ? WHERE okres = '2026-08'", (wyslano,))
+    conn.commit()
+
+
+def test_wysylki_jpk_po_odrzuceniu_prod_xml_sprzed_odrzucenia_blokuje(cfg_conn):
+    """R170#4: bramka odrzuciła JPK prod 20.08, a XML pochodzi sprzed odrzucenia (19.08). Plik po odrzuceniu
+    jeszcze nie powstał, więc panel blokuje wysyłkę i każe poprawić dane i wygenerować JPK ponownie."""
+    cfg, conn = cfg_conn
+    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
+    _ustaw_czasy_jpk(conn, wygenerowano="2026-08-19T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")
+
+    jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+
+    assert jpk.mozna_wyslac is False
+    assert jpk.powod_odmowy.startswith("Poprzednia wysyłka odrzucona")
+
+
+def test_wysylki_jpk_po_odrzuceniu_prod_nowszy_xml_pozwala_wyslac(cfg_conn):
+    """R170#4: po odrzuceniu 20.08 właściciel wygenerował JPK 21.08. Panel pokazuje ponowną wysyłkę
+    (`mozna_wyslac=True`). Przed poprawką w 619f84a08 gałąź „odrzucone” blokowała na stałe."""
+    cfg, conn = cfg_conn
+    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
+    _ustaw_czasy_jpk(conn, wygenerowano="2026-08-21T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")
+
+    jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+
+    assert jpk.mozna_wyslac is True
+    assert jpk.powod_odmowy == ""

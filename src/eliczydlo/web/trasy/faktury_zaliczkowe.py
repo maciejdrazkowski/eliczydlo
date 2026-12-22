@@ -120,7 +120,9 @@ def wystaw(
     tp: str = Form(""),
     zalacznik_15: str = Form(""),
     usluga_budowlana: str = Form(""),
-    potwierdz_9a: str = Form(""),
+    usluga_art19a_5pkt4: str = Form(""),
+    usluga_okresowa: str = Form(""),
+    potwierdzam_9a: str = Form(""),
 ) -> Response:
     """Krok 2 kreatora: zlecenie wystawienia ZAL albo ROZ workerowi. Odmowa rodzaju i potwierdzenia
     wychodzi PRZED kolejką i nie zużywa tokenu. Brak pola zaliczki albo zła data sprzedaży odmawia
@@ -145,6 +147,8 @@ def wystaw(
             "nabywca_adres_l2": nabywca_adres_l2,
             "tryb_vat": tryb_vat,
             "usluga_budowlana": usluga_budowlana == "tak",
+            "usluga_art19a_5pkt4": usluga_art19a_5pkt4 == "tak",
+            "usluga_okresowa": usluga_okresowa == "tak",
         }
         pozycje = [
             {
@@ -164,9 +168,9 @@ def wystaw(
             "pola": pola,
             "pozycje": pozycje,
             "tp": tp == "tak",
+            # Potwierdzenie art. 9a z formularza; bez zaznaczenia usługa odmawia dla pracodawcy przed numerem.
+            "potwierdzono_9a": potwierdzam_9a == "tak",
         }
-        if potwierdz_9a == "tak":
-            parametry["potwierdzono_9a"] = True
         if gtu.strip():
             parametry["gtu"] = gtu.strip()
         if rodzaj == "ZAL":
@@ -180,8 +184,8 @@ def wystaw(
             parametry.update({nazwa: wartosc for nazwa, wartosc in pola_zaliczki.items() if wartosc})
         else:
             parametry["zaliczki"] = zaliczki
-            # Termin płatności dotyczy tylko spółki (rozrachunek z odbiorcą). Pusty nie idzie do zadania:
-            # u JDG usługa go nie czyta, a u spółki sama odmawia bez terminu.
+            # Termin płatności idzie tylko z ROZ. Pusty nie idzie do zadania: spółka i ROZ z art. 19a
+            # odmawiają bez terminu same, a ROZ bez art. 19a wychodzi bez terminu w XML.
             if termin.strip():
                 parametry["termin"] = termin.strip()
         try:

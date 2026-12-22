@@ -329,12 +329,13 @@ def test_pusty_stan_i_usluga_niedostepna_roznia_sie_wszystkim(qapp, qtbot):
     assert len(stany) == 3, "trzy sytuacje muszą mieć trzy różne stany"
     assert len(naglowki) == 3, "trzy sytuacje muszą mieć trzy różne nagłówki"
 
-    # Ilustracje: różne bitmapy dają różne rozmiary albo różną zawartość;
-    # porównanie po kluczu cache jest tu wystarczające i tanie.
-    assert (
-        zasoby.ilustracja("usluga-niedostepna").cacheKey()
-        != zasoby.ilustracja("awaria-odzyskiwanie").cacheKey()
-    )
+    # Ilustracje porównujemy z widżetów, a nie z cache zasobów: cacheKey różni się także przy tej samej treści,
+    # więc taki test przechodziłby, gdyby ekran awarii pokazywał obraz usługi. Pusty QImage to błąd, nie równość.
+    obrazy = [stan._ilustracja.pixmap().toImage() for stan in (pusty, usluga, awaria)]
+    assert all(not obraz.isNull() for obraz in obrazy)
+    assert obrazy[0] != obrazy[1]
+    assert obrazy[1] != obrazy[2]
+    assert obrazy[0] != obrazy[2]
 
 
 def test_pusty_stan_bez_plakietki_chowa_ja(qapp, qtbot):

@@ -169,8 +169,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "termin": "str?",
         "gtu": "str?",
         "tp": "bool?",
-        "tryb": "str?",
         "potwierdzono_9a": "bool?",
+        "tryb": "str?",
     },
     # Korekta FV, ZAL i ROZ (`koryguj_fakture_z_formularza`): pozycje jako `LP:NETTO`, kwota
     # zapłaty ZAL jako napis, daty jako tekst ISO (adapter je zamienia przed rezerwacją numeru).

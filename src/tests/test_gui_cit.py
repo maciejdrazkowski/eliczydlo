@@ -259,6 +259,63 @@ def test_klikniecie_policz_zaliczke_wola_usluge_cit(
         watek.wait()
 
 
+def test_zaliczka_odmowa_po_udanym_miesiacu_czysci_panel(
+    qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan, monkeypatch
+):
+    """Styczeń 2027 mieści się w okresie obrotowym i liczy się (usługa podmieniona na stałą),
+    maj 2030 jest poza każdym okresem i odmawia. Po odmowie panel zaliczki nie może pokazywać
+    wierszy stycznia pod polem maja."""
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    bledy: list[str] = []
+    monkeypatch.setattr(
+        cit_modul,
+        "pokaz_blad_domenowy",
+        lambda _rodzic, wyjatek: bledy.append(str(wyjatek)),
+    )
+    try:
+        ekran = okno._ekran_cit
+        assert ekran is not None
+
+        falszywy_dochod = SimpleNamespace(
+            wynik_rachunkowy=Decimal("0.00"),
+            suma_korekt=Decimal("0.00"),
+            dochod=Decimal("0.00"),
+        )
+        falszywa_zaliczka = SimpleNamespace(
+            miesiac="2027-01",
+            dochod=falszywy_dochod,
+            stawka=Decimal("0.19"),
+            status_podatnika="pozostaly",
+            podatek_narastajaco=Decimal("0.00"),
+            zaplacono=Decimal("0.00"),
+            do_zaplaty=Decimal("0.00"),
+            podstawa=Decimal("0.00"),
+            wersja_regul="v-test",
+            miesiace_do_zaksiegowania=(),
+        )
+        monkeypatch.setattr(
+            polecenia.uslugi_cit, "zaliczka", lambda *_a, **_k: falszywa_zaliczka
+        )
+
+        ekran._pole_miesiac.setText("2027-01")
+        with pomost_zadan.czekaj_na(qtbot, cit_modul._POL_ZALICZKA, timeout=10000):
+            ekran._przycisk_zaliczka.click()
+        assert ekran._panel_zaliczka.liczba_wierszy() > 0
+
+        ekran._pole_miesiac.setText("2030-05")
+        ekran._policz_zaliczke()
+        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=10000)
+
+        assert "2030-05" in bledy[0]
+        assert ekran._panel_zaliczka.liczba_wierszy() == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 # --- okres obrotowy: rozwiązywany Z MIESIĄCA, nie „ostatni otwarty" ----
 #
 
@@ -367,6 +424,95 @@ def test_zaliczka_za_miesiac_poza_okresami_odmawia_z_powodem(
 
     assert "2030-05" in str(blad.value)
     assert "ksiegi okres otworz" in str(blad.value)
+
+
+def test_zaliczka_za_miesiac_z_okresem_zaczynajacym_sie_w_polowie_miesiaca_liczy_sie(
+    dwa_podmioty_jdg_i_spolka, monkeypatch
+):
+    """Okres 2026-03-15 do 2026-12-31 nie obejmuje 1 marca. Dawne rozwiązanie
+    okresu z pierwszego dnia miesiąca odmawiało zaliczki za marzec, choć CLI
+    i ekran wyliczeń liczą ją w tym okresie. Okres ma 10 miesięcy, więc mieści
+    się bez podstawy (limit bez podstawy to 12).
+
+    Oczekiwany `okres_id` to id jedynego okresu spółki; kwoty tu nie są
+    przedmiotem testu, bo usługa jest podmieniona.
+
+    MUTACJA-DOWOD: przywróć `okres = ksiegi_model.okres_dla_daty(conn,
+    date.fromisoformat(f"{miesiac}-01"))` w `klienci/polecenia.py::
+    policz_zaliczke_cit` — adapter rzuca `RuntimeError` przed wywołaniem usługi."""
+    from eliczydlo.core import config as core_config
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    cfg = core_config.wczytaj(sciezka_config=dwa.spolka.plik_config)
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy(reason="okres od połowy marca", nip=dwa.spolka.entity_id),
+            nazwa="2026 od 15.03",
+            data_od=date(2026, 3, 15),
+            data_do=date(2026, 12, 31),
+        )
+        okres_id = uslugi_ksiegi.okresy(conn)[0].id
+
+        wolania: list[tuple[int, str]] = []
+
+        def _spy_usluga(cfg, conn_, *, okres_id, miesiac):
+            wolania.append((okres_id, miesiac))
+            return SimpleNamespace(
+                miesiac=miesiac,
+                dochod=SimpleNamespace(
+                    wynik_rachunkowy=Decimal("0.00"),
+                    suma_korekt=Decimal("0.00"),
+                    dochod=Decimal("0.00"),
+                ),
+                stawka=Decimal("0.09"),
+                status_podatnika="maly",
+                podatek_narastajaco=Decimal("0.00"),
+                zaplacono=Decimal("0.00"),
+                do_zaplaty=Decimal("0.00"),
+                podstawa=Decimal("0.00"),
+                wersja_regul="v-test",
+                miesiace_do_zaksiegowania=(),
+            )
+
+        monkeypatch.setattr(polecenia.uslugi_cit, "zaliczka", _spy_usluga)
+
+        wynik = polecenia.policz_zaliczke_cit(
+            cfg, conn, kontekst=kontekst_testowy("zaliczka marzec"), miesiac="2026-03"
+        )
+    finally:
+        conn.close()
+
+    assert wolania == [(okres_id, "2026-03")]
+    assert wynik.miesiac == "2026-03"
+
+
+def test_dziennik_idzie_za_wskazanym_okresem_a_nie_ostatnim(dwa_podmioty_jdg_i_spolka):
+    """Dziennik księgowań pokazuje okres wybrany na ekranie. Dwa okresy: 2027 i 2028 (ostatni).
+    Wskazany `okres_id` 2027 musi dać dziennik 2027, a nie 2028, bo przy zamknięciu 2026 wpis z 2027 r.
+    trzeba można obejrzeć właśnie tam, gdzie go zaksięgowano.
+
+    MUTACJA-DOWOD: przywróć `okres = _okres_ostatni(conn)` w `klienci/polecenia.py::pobierz_dziennik`;
+    `okres_nazwa` wraca jako "2028" i asercja jest czerwona."""
+    from eliczydlo.core import config as core_config
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    cfg = core_config.wczytaj(sciezka_config=dwa.spolka.plik_config)
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        okresy = {o.nazwa: o.id for o in uslugi_ksiegi.okresy(conn)}
+        dziennik = polecenia.pobierz_dziennik(
+            cfg, conn, kontekst=kontekst_testowy("dziennik 2027"), okres_id=okresy["2027"]
+        )
+    finally:
+        conn.close()
+
+    assert dziennik.okres_nazwa == "2027"
+    assert dziennik.okres_id == okresy["2027"]
 
 
 # --- zestawienie roczne: lista okresów BEZ wartości początkowej --------
@@ -669,6 +815,9 @@ def test_przycisk_nkupu_przekazuje_napisy_do_adaptera(
             "opis": "nkup ręczny: składki płatnika",
             "podstawa_prawna": "art. 15 ust. 4h ustawy o CIT",
             "dra": "2027-01",
+            # Pola z formularza korekty (charakter przychodu, rok ujęcia K_6) bez wyboru są puste.
+            "charakter": None,
+            "rok_ujecia_w_ksiegach": None,
         }
         assert "nr 42" in ekran._etykieta_roznica_stan.text()
         assert ekran._pole_roznica_data.text() == ""

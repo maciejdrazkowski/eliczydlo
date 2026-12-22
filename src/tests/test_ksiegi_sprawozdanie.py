@@ -258,17 +258,18 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka, tmp_path: Path) -
     assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "015" in str(blad.value)
 
-    # Konto wskazane jako „tak jak 010” idzie do rzeczowych aktywów trwałych (A.II) z całą kwotą 10 zł.
-    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="015", jak="010")
+    # Konto wskazane jako „tak jak 020” idzie do wartości niematerialnych (A.I) z całą kwotą 10 zł. Konta 010,
+    # 070 i 080 nie wchodzą w tę drogę: mają wiersz „w tym”, więc przypisanie odmawia (patrz `_KONTA_Z_WTYM`).
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="015", jak="020")
     spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
-    assert _pozycja(spr.aktywa, "A.II") == Decimal("10.00")
+    assert _pozycja(spr.aktywa, "A.I") == Decimal("10.00")
     assert spr.zgadza_sie
 
 
 @pytest.mark.parametrize(
     "numer, rodzaj, jak, fragment",
     [
-        ("410", "wynikowe", "200", "tego samego rodzaju"),
+        ("410", "wynikowe", "020", "tego samego rodzaju"),
         ("410", "wynikowe", "999", "nie ma pozycji"),
         ("410", "wynikowe", "405", "analitykę"),
         ("092", "pozabilansowe", "010", "pozabilansowe"),
@@ -377,10 +378,19 @@ def test_mapowanie_z_bledem_odbija_sie_przy_wczytaniu(tmp_path: Path) -> None:
     assert "znak" in str(blad.value)
 
 
-def test_mapowanie_dostarczone_z_programem_jest_spojne() -> None:
+def test_mapowanie_dostarczone_z_programem_jest_spojne(spolka) -> None:
     """Plik `sprawozdanie_zal5.csv` wchodzi do koła (`pyproject.toml`) i
     jest jedynym mapowaniem, jakie program ma. Jego niespójność byłaby
-    awarią u właściciela, nie u dewelopera."""
+    awarią u właściciela, nie u dewelopera.
+
+    Konta idą z bazy po zasiewie planu i migracjach, a nie z listy wpisanej
+    ręcznie, więc konto dodane nową migracją przechodzi tę samą kontrolę bez
+    edycji testu. Dla każdego konta bilansowego (aktywa i pasywa) i wynikowego
+    (rzis) oraz dla każdego salda dopuszczalnego typem konta (Wn: +100 gr,
+    Ma: -100 gr) wymagana jest DOKŁADNIE jedna reguła. Zero reguł to konto,
+    którego sprawozdanie nie ma gdzie wpisać; dwie to kwota wpisana dwa razy.
+    """
+    conn, _ = spolka
     reguly = ksiegi_sprawozdanie.wczytaj_mapowanie()
     assert {r.czesc for r in reguly} == {"aktywa", "pasywa", "rzis"}
     for regula in reguly:
@@ -388,6 +398,20 @@ def test_mapowanie_dostarczone_z_programem_jest_spojne() -> None:
             assert regula.wplyw in ("przychod", "koszt")
         else:
             assert regula.wplyw is None
+
+    konta = conn.execute(
+        "SELECT numer, rodzaj, typ_salda FROM konto "
+        "WHERE rodzaj IN ('bilansowe', 'wynikowe') ORDER BY numer"
+    ).fetchall()
+    assert {rodzaj for _, rodzaj, _ in konta} == {"bilansowe", "wynikowe"}
+    for numer, rodzaj, typ_salda in konta:
+        czesci = ("rzis",) if rodzaj == "wynikowe" else ("aktywa", "pasywa")
+        salda = {"Wn": (100,), "Ma": (-100,), "dwustronne": (100, -100)}[typ_salda]
+        for saldo in salda:
+            pasujace = [r.pozycja for r in reguly if r.czesc in czesci and r.obejmuje(numer, saldo)]
+            assert len(pasujace) == 1, (
+                f"konto {numer} ({rodzaj}, saldo {saldo:+d} gr) ma {len(pasujace)} reguł: {pasujace}"
+            )
 
 
 def test_wydruk_sprawozdania_zostawia_slad_a_nadpisanie_jest_widoczne(

@@ -132,6 +132,7 @@ def zawiadomienie(
     od: str = Form(""),
     data_zlozenia: str = Form(""),
     stawka: str = Form(""),
+    zaliczki: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> Wynik:
         okres_od = _data(od, "od")
@@ -139,6 +140,7 @@ def zawiadomienie(
             kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, ZAW-RD"),
             okres_od=okres_od, data_zlozenia=_data(data_zlozenia, "data złożenia"),
             status_stawki=stawka.strip(), dzisiaj=kon.teraz.date(),
+            czestotliwosc_zaliczek=zaliczki.strip() or None,
         )
         return Wynik((f"Zawiadomienie ZAW-RD zapisane: ryczałt od {zaw.okres_od.isoformat()}.",))
 
@@ -241,6 +243,31 @@ def zaplata(
 
     return uruchom(
         request, EKRAN, operacja="estonski_zaplata", tytul=_TYTUL, token=token_operacji,
+        wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/estonski/wplata/cofnij")
+def wplata_cofnij(
+    request: Request,
+    token_operacji: str = Form(""),
+    podstawa_id: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        pozycja = polecenia.cofnij_wplate_estonski(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: estoński, cofnięcie wpłaty ryczałtu"),
+            podstawa_id=_liczba(podstawa_id, "pozycja"), kwota_zl=_liczba(kwota, "kwota"),
+        )
+        return Wynik((
+            (
+                f"Cofnięto wpłatę: pozycja nr {pozycja.id}, zapłacono "
+                f"{formaty.kwota(kwota_groszy(pozycja.zaplacono_grosze))} z {formaty.kwota(kwota_groszy(pozycja.ryczalt_grosze))}."
+            ),
+        ))
+
+    return uruchom(
+        request, EKRAN, operacja="estonski_wplata_cofnij", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
     )
 

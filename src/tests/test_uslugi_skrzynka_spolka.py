@@ -113,7 +113,7 @@ def _zaloz(
 
 
 def _ustal_kartoteke(
-    podmiot: Podmiot, czestotliwosc: str, *, obowiazuje_od: date = _START
+    podmiot: Podmiot, czestotliwosc: str, *, obowiazuje_od: date = _START, status_podatnika: str = "maly"
 ) -> None:
     """Kartoteka podatkowa spółki — od warunek konieczny
     tego, żeby program w ogóle znał termin zaliczki CIT."""
@@ -121,7 +121,7 @@ def _ustal_kartoteke(
         podmiot.conn,
         kontekst=kontekst_testowy("kartoteka CIT", nip=podmiot.nip),
         obowiazuje_od=obowiazuje_od,
-        status_podatnika="maly",
+        status_podatnika=status_podatnika,  # type: ignore[arg-type]
         czestotliwosc_zaliczek=czestotliwosc,  # type: ignore[arg-type]
         podstawa="przychód roku poprzedniego poniżej limitu — uchwała nr 1",
     )
@@ -151,12 +151,13 @@ def spolka(tmp_path: Path):
 def spolka_bez_okresu(tmp_path: Path):
     """Spółka BEZ okresu obrotowego — stan bazy tuż po `podmiot zaloz`."""
     podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-bez-okresu", NIP_TESTOWY_SPOLKA)
+    # Program nie zgaduje statusu VAT (config startu zostawia go pusty), więc profil mówi wprost: niezarejestrowana.
+    _profil_vat_spolki(podmiot, "miesieczna", status_vat="niezarejestrowany")
     yield podmiot
     podmiot.conn.close()
 
 
-@pytest.fixture
-def spolka_po_pierwszym_roku(tmp_path: Path):
+def _spolka_po_pierwszym_roku(tmp_path: Path, nazwa: str, status_podatnika: str):
     """Spółka w LUTYM 2026 z ZAKOŃCZONYM i ZAPIECZĘTOWANYM okresem 2025
     oraz otwartym 2026 — stan, w którym obowiązek złożenia CIT-8 i
     sporządzenia sprawozdania jest realny.
@@ -164,7 +165,10 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
     Ten podmiot istnieje przez: do terminy roczne
     liczyły się wyłącznie z okresu OTWARTEGO zawierającego dziś, więc
     znikały z ekranu dokładnie wtedy, gdy stawały się prawdziwe."""
-    podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-po-roku", NIP_TESTOWY_SPOLKA)
+    podmiot = _zaloz(tmp_path, "sp_zoo", nazwa, NIP_TESTOWY_SPOLKA)
+    _profil_vat_spolki(
+        podmiot, "miesieczna", status_vat="niezarejestrowany", obowiazuje_od=date(2025, 1, 1)
+    )
     kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2025, 1, 1)
@@ -196,9 +200,19 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
     osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
-    _ustal_kartoteke(podmiot, "miesieczna", obowiazuje_od=date(2025, 1, 1))
+    _ustal_kartoteke(podmiot, "miesieczna", obowiazuje_od=date(2025, 1, 1), status_podatnika=status_podatnika)
     yield podmiot
     podmiot.conn.close()
+
+
+@pytest.fixture
+def spolka_po_pierwszym_roku(tmp_path: Path):
+    yield from _spolka_po_pierwszym_roku(tmp_path, "spolka-po-roku", "maly")
+
+
+@pytest.fixture
+def spolka_ryczalt_po_roku(tmp_path: Path):
+    yield from _spolka_po_pierwszym_roku(tmp_path, "spolka-ryczalt-po-roku", "ryczalt")
 
 
 @pytest.fixture
@@ -247,6 +261,17 @@ def jdg(tmp_path: Path):
 
 def _skrzynka(podmiot: Podmiot) -> uslugi_skrzynka.Skrzynka:
     return _skrzynka_w_dniu(podmiot, _DZISIAJ)
+
+
+def test_ryczalt_nie_ma_cit8_ani_zaliczek_cit_w_skrzynce(spolka_ryczalt_po_roku: Podmiot) -> None:
+    """Spółka na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT) rozlicza CIT poza programem: nie ma
+    jej CIT-8 za 2025 (termin 31.03.2026) ani zaliczek CIT. Przed poprawką termin CIT-8 wisiał na liście, a zaliczka
+    dawała zdanie o braku kolejnej zaliczki. Zostaje jeden brak z powodem."""
+    tytuly = [p.tytul for p in _skrzynka_w_dniu(spolka_ryczalt_po_roku, date(2026, 2, 10)).pozycje]
+
+    assert not [t for t in tytuly if t.startswith("CIT-8 za okres obrotowy")], tytuly
+    assert not [t for t in tytuly if t.startswith("Brak kolejnej zaliczki CIT")], tytuly
+    assert [t for t in tytuly if t.startswith("Ryczałt od dochodów spółek")], tytuly
 
 
 def _skrzynka_w_dniu(podmiot: Podmiot, dzisiaj: date) -> uslugi_skrzynka.Skrzynka:
@@ -352,9 +377,8 @@ def test_termin_sprawozdania_nie_przesuwa_sie_na_dzien_roboczy() -> None:
     (czwartek), a dla roku kończącego się 30.11.2025 — 28.02.2026, czyli
     SOBOTA. Bierzemy ten drugi.
 
-    MUTACJA-DOWOD: przeniesienie sprawozdania z `terminy_
-    jednorazowe_nieprzesuwane` do `terminy_jednorazowe` czerwieni ten
-    test — data wskoczyłaby na poniedziałek 02.03.2026."""
+    Ten test pilnuje samej reguły `najblizsze`: sprawozdanie bez przesunięcia zostaje w sobocie. Pozycję
+    w `_terminy_spolki` pilnuje `test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu` na końcu pliku."""
     ustawowa = uslugi_skrzynka._termin_sprawozdania(date(2025, 11, 30))
     assert ustawowa == date(2026, 2, 28)
     assert ustawowa.weekday() == 5, "pomiar stracił sens — to już nie sobota"
@@ -374,7 +398,7 @@ def test_skrzynka_spolki_ma_termin_sprawozdania_bez_pozycji_jpk_kr_bez_daty(
     spolka_po_pierwszym_roku: Podmiot,
 ) -> None:
     """Sprawozdanie ma termin i zdanie, że program go nie wytwarza. JPK_KR_PD
-    nie wisi już jako pozycja bez daty: spolka bez profilu VAT (config: niezarejestrowana)
+    nie wisi już jako pozycja bez daty: spółka z profilem VAT niezarejestrowana
     nie ma obowiązku za 2026, a termin liczy `_terminy_jpk_kr_pd`."""
     pozycje = _skrzynka_w_dniu(spolka_po_pierwszym_roku, date(2026, 2, 10)).pozycje
     sprawozdanie = [p for p in pozycje if "Sprawozdanie finansowe" in p.tytul]
@@ -495,12 +519,14 @@ def test_zadna_naprawa_spolki_nie_wola_kpir_zamknij(spolka: Podmiot) -> None:
     assert winne == [], winne
 
 
-def _profil_vat_spolki(podmiot: Podmiot, czestotliwosc: str) -> None:
+def _profil_vat_spolki(
+    podmiot: Podmiot, czestotliwosc: str, *, status_vat: str = "czynny", obowiazuje_od: date = _START
+) -> None:
     podatki_profil.zapisz(
         podmiot.conn,
-        obowiazuje_od=_START,
+        obowiazuje_od=obowiazuje_od,
         forma_opodatkowania="liniowy",
-        status_vat="czynny",
+        status_vat=status_vat,
         czestotliwosc_jpk=czestotliwosc,
         metoda_kasowa=False,
         kod_urzedu_skarbowego="0202",
@@ -704,7 +730,7 @@ def test_bez_okresu_obrotowego_jedna_pozycja_ostrzegawcza(
     assert [p for p in pozycje if p.termin is not None and "CIT-8" in p.tytul] == []
     # Żadnej DATY zaliczki CIT — ani jednej pozycji z terminem.
     assert [p for p in pozycje if "Zaliczka CIT" in p.tytul and p.termin is not None] == []
-    # Żadnego terminu JPK_V7: config startu mówi „niezarejestrowany", więc
+    # Żadnego terminu JPK_V7: profil VAT od startu mówi „niezarejestrowany”, więc
     # VAT nie dotyczy i reguły z kalendarza nie ma (`_reguly_jpk`).
     assert not any("JPK_V7" in p.tytul for p in pozycje), [p.tytul for p in pozycje]
 
@@ -975,6 +1001,22 @@ def test_sprawozdanie_naprawa_nosi_rodzaj_i_okres(spolka_po_pierwszym_roku: Podm
     )
 
 
+def test_cit8_i_sprawozdanie_za_2025_podaja_polecenie_eksportu(spolka_po_pierwszym_roku: Podmiot) -> None:
+    """CIT-8 i e-Sprawozdanie za okres 1.01-31.12.2025 program wytwarza (`cit cit8 eksport --rok 2025`,
+    `ksiegi sprawozdanie xml --rok 2025`), więc zdanie pozycji podaje to polecenie, a nie to, że programu brak.
+    Przed poprawką oba zdania mówiły „Program nie wytwarza tego pliku”."""
+    cit8 = _pozycje_z_tytulem(spolka_po_pierwszym_roku, date(2026, 2, 10), "CIT-8 za okres obrotowy 2025")
+    sprawozdanie = _pozycje_z_tytulem(
+        spolka_po_pierwszym_roku, date(2026, 2, 10), "Sprawozdanie finansowe za okres obrotowy 2025"
+    )
+
+    assert len(cit8) == 1 and len(sprawozdanie) == 1
+    assert "`python -m eliczydlo cit cit8 eksport --rok 2025`" in cit8[0].zdanie
+    assert "Program nie wytwarza" not in cit8[0].zdanie
+    assert "`python -m eliczydlo ksiegi sprawozdanie xml --rok 2025`" in sprawozdanie[0].zdanie
+    assert "Program nie wytwarza" not in sprawozdanie[0].zdanie
+
+
 @pytest.mark.parametrize("rodzaj", ["Sprawozdanie finansowe", "e-Sprawozdanie KSH za 2025"])
 def test_zlozone_sprawozdanie_znika_z_skrzynki(spolka_po_pierwszym_roku: Podmiot, rodzaj: str) -> None:
     """Złożenie sprawozdania za 2025 zdejmuje termin 31.03.2026. Ręczny rodzaj i e-Sprawozdanie z eksportu
@@ -1024,10 +1066,15 @@ def test_spolka_dostaje_vat_r_i_zawiadomienie_kwartalne(spolka: Podmiot) -> None
     żadnego z nich, bo oba terminy były tylko w gałęzi JDG.
 
     MUTACJA-DOWOD: usunięcie `_terminy_vat_r` albo `_terminy_zawiadomienia_kwartalnego` z gałęzi spółki gubi tę datę."""
-    for od, status, czestotliwosc in ((date(2026, 6, 1), "zwolniony", "miesieczna"), (date(2027, 1, 1), "czynny", "kwartalna")):
+    # Pierwszy profil domyka się 31.12.2026: profil bez końca nachodziłby na drugi i baza by go odrzuciła.
+    for od, do, status, czestotliwosc in (
+        (date(2026, 6, 1), date(2026, 12, 31), "zwolniony", "miesieczna"),
+        (date(2027, 1, 1), None, "czynny", "kwartalna"),
+    ):
         podatki_profil.zapisz(
             spolka.conn,
             obowiazuje_od=od,
+            obowiazuje_do=do,
             forma_opodatkowania="liniowy",
             status_vat=status,
             czestotliwosc_jpk=czestotliwosc,
@@ -1070,3 +1117,35 @@ def test_drugi_identyczny_wpis_zdarzenia_odmawia_bez_zapisu(spolka: Podmiot) -> 
 
     uslugi_zdarzenia.zapisz_zdarzenie(spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 21), kontekst=kontekst)
     assert len(uslugi_zdarzenia.odczytaj(spolka.conn, "wykreslenie")) == 2
+
+
+@pytest.fixture
+def spolka_z_okresem_do_listopada(tmp_path: Path):
+    """Spółka z zakończonym okresem 01.12.2024–30.11.2025, bez kartoteki i bez zamknięcia okresu. Sprawozdanie
+    za ten okres ma ustawowy termin 28.02.2026, czyli sobotę."""
+    podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-listopadowa", NIP_TESTOWY_SPOLKA)
+    kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        podmiot.conn, kontekst=kontekst, nazwa="2025", data_od=date(2024, 12, 1), data_do=date(2025, 11, 30)
+    )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=date(2024, 12, 1))
+    uslugi_ksiegi.zasiej_plan_kont(podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2024, 12, 1))
+    yield podmiot
+    podmiot.conn.close()
+
+
+def test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu(spolka_z_okresem_do_listopada: Podmiot) -> None:
+    """Termin sprawozdania za okres 2025 (dzień bilansowy 30.11.2025) podaje `terminy_podmiotu`, czyli
+    `_terminy_spolki`, a nie sam `terminarz.najblizsze`. 28.02.2026 to sobota i zostaje na tym dniu: sprawozdanie
+    to obowiązek z ustawy o rachunkowości, a nie termin podatkowy z art. 12 Ordynacji podatkowej.
+
+    MUTACJA-DOWOD: przeniesienie sprawozdania z `terminy_jednorazowe_nieprzesuwane` do `terminy_jednorazowe`
+    w `_terminy_spolki` czerwieni ten test, bo data wskoczy na poniedziałek 02.03.2026."""
+    sprawozdanie = [
+        t
+        for t in _terminy(spolka_z_okresem_do_listopada, date(2026, 1, 10))
+        if t.opis.startswith("Sprawozdanie finansowe za okres obrotowy 2025")
+    ]
+
+    assert [t.data for t in sprawozdanie] == [date(2026, 2, 28)], sprawozdanie
+    assert sprawozdanie[0].data.weekday() == 5, "pomiar stracił sens: termin nie wypada w sobotę"

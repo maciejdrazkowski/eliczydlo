@@ -98,21 +98,30 @@ def test_kazde_srodowisko_ma_swoj_kolor_w_arkuszu():
     MUTACJA: usuń z `styl.qss` regułę `[srodowisko="prod"]` — test spada,
     bo pasek produkcyjny przestałby być czerwony, a to jest dokładnie ta
     usterka, przed którą ten pasek istnieje."""
-    from pathlib import Path
+    import re
 
-    from eliczydlo.gui import pasek_srodowiska
+    from eliczydlo.gui import pasek_srodowiska, styl
 
-    tresc = (
-        Path(pasek_srodowiska.__file__).with_name("styl.qss")
-    ).read_text(encoding="utf-8")
+    # Arkusz składany tak, jak go wczytuje program: tokeny podstawione,
+    # więc porównanie jest z konkretnym kolorem, a nie z nazwą tokenu.
+    arkusz = styl.arkusz()
 
-    assert 'QLabel[rola="pasek-srodowiska"]' in tresc
-    for srodowisko in (
-        pasek_srodowiska.SRODOWISKO_TEST,
-        pasek_srodowiska.SRODOWISKO_PROD,
+    assert 'QLabel[rola="pasek-srodowiska"]' in arkusz
+    for srodowisko, kolor in (
+        (pasek_srodowiska.SRODOWISKO_TEST, styl.SUKCES),
+        (pasek_srodowiska.SRODOWISKO_PROD, styl.BLAD),
     ):
-        assert f'[srodowisko="{srodowisko}"]' in tresc, (
-            f"styl.qss nie maluje środowiska {srodowisko!r}"
+        # Sprawdzana jest cała reguła tego selektora, nie sama jego obecność:
+        # zielony na prod albo zamienione kolory muszą paść.
+        wzorzec = (
+            r'QLabel\[rola="pasek-srodowiska"\]\[srodowisko="'
+            + re.escape(srodowisko)
+            + r'"\]\s*\{([^}]*)\}'
+        )
+        regula = re.search(wzorzec, arkusz)
+        assert regula is not None, f"styl.qss nie ma reguły dla środowiska {srodowisko!r}"
+        assert re.search(r"background-color:\s*" + re.escape(kolor) + r";", regula.group(1)), (
+            f"środowisko {srodowisko!r} nie ma tła {kolor} (reguła: {regula.group(1).strip()})"
         )
 
 

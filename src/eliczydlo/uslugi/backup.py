@@ -392,6 +392,13 @@ def zrob_kopie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Konteks
         return zrzut
 
 
+def zrzut_przed_migracja(cfg: Konfiguracja) -> Path:
+    """Zrzut bazy tuż przed migracją, zanim powstanie połączenie (`klienci.sesja.migruj_z_zrzutem`).
+    Nie ma wtedy ani `conn`, ani koperty kontekstu, więc wpis w dzienniku jest niemożliwy. Klient
+    nie może wołać `core.backup.zrob_snapshot` wprost (reguła 1), więc idzie przez tę funkcję."""
+    return core_backup.zrob_snapshot(cfg)
+
+
 def zastosuj_retencje(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
