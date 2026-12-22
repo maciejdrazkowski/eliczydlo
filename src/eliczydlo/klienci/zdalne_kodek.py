@@ -200,6 +200,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.aktualizacje:WynikSprawdzenia",
     "eliczydlo.uslugi.backup:StanKopii",
     "eliczydlo.uslugi.backup:ZrzutLokalny",
+    "eliczydlo.uslugi.bank:WplataZatwierdzenia",
     "eliczydlo.uslugi.bank:WynikDopasowania",
     "eliczydlo.uslugi.bank:WynikImportu",
     "eliczydlo.uslugi.bank:WynikPoprawyRoznicy",
