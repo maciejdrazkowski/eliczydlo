@@ -69,6 +69,20 @@ def test_widok_banku_zgodny_z_adapterem(klient, csrf_sesji, ustawienia, baza_ksi
     assert (odmowa.status_code == 404) == (forma_prawna == "jdg")
 
 
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_formularz_zaliczki_z_wyciagu_tylko_dla_ksiag_handlowych(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zwrot albo dopłata zaliczki na stronie ma pola jak w oknie. Tor ksiąg handlowych: formularz jest tylko dla
+    spółki, a dla KPiR trasa odmawia 404, tak jak przycisk w oknie."""
+    odp = klient.get(f"/bank?okres={OKRES}")
+    assert odp.status_code == 200
+    assert ('action="/bank/zaliczka-z-wyciagu"' in odp.text) == (forma_prawna == "sp_zoo")
+    if forma_prawna == "sp_zoo":
+        assert 'id="zal-pozycja_id"' in odp.text and 'id="zal-faktura_id"' in odp.text
+        assert 'id="wynik-zaliczki"' in odp.text
+
+
 @pokrywa_mutacje("dopasuj_wyciag_i_eksportuj")
 def test_dopasowanie_automatyczne_zapisuje_dopasowanie_i_eksport(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Rachunek własny "PL0" w PLN: dopasowanie porownuje kwoty tylko w walucie rachunku.

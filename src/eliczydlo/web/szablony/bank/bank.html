@@ -1,5 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import komunikat, formularz_operacji, formularz_wgrywania with context %}
+{% from "kartoteki/_pola.html" import pole %}
 {% from "rozliczenie/_wspolne.html" import wybor_okresu, kroki_procesu, tabela_problemow %}
 {% block tytul %}Bank{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/tabela_rozwijana.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/bank.css') }}">{% endblock %}
@@ -445,6 +446,16 @@
       <h3>Domknięcie rozrachunków</h3>
       <p>Zamienia dopasowania bankowe na dekrety wpłat i rozliczenia rozrachunków (księgi rachunkowe).</p>
       {{ formularz_operacji("/bank/domknij-rozrachunki", "wynik-rozrachunkow", token_domknij, "Domknij rozrachunki") }}
+      <h3>Zwrot albo dopłata zaliczki</h3>
+      <p class="przytlumiony">Pozycja wyciągu z kwotą ujemną to zwrot nadpłaty zaliczki, z dodatnią dopłata do zaliczki. Pozycja zwrotu nie ma dopasowania bankowego, więc lista nierozliczonych jej nie pokazuje; numery podaje się wprost. To ta sama usługa co w oknie Bank i w <code>ksiegi rozrachunki zaliczka-z-wyciagu</code>.</p>
+      <form method="post" action="/bank/zaliczka-z-wyciagu" hx-post="/bank/zaliczka-z-wyciagu" hx-target="#wynik-zaliczki" class="rozstrzygniecie">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_zaliczka }}">
+        {{ pole("pozycja_id", "Id pozycji wyciągu (kwota ujemna to zwrot)", prefiks="zal-", tryb="numeric") }}
+        {{ pole("faktura_id", "Id faktury zaliczkowej ZAL albo jej korekty", prefiks="zal-", tryb="numeric") }}
+        <button type="submit">Zwrot albo dopłata zaliczki</button>
+      </form>
+      <div id="wynik-zaliczki" aria-live="polite"></div>
     {% endif %}
   </section>
 </div>

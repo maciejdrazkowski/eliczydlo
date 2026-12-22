@@ -225,6 +225,7 @@ def _strona(
         "ksiegi_handlowe": dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg),
         "token_dopasuj": operacje.nowy_token(),
         "token_domknij": operacje.nowy_token(),
+        "token_zaliczka": operacje.nowy_token(),
         "token_mt940": operacje.nowy_token(),
         "token_csv": operacje.nowy_token(),
         "token_regula": operacje.nowy_token(),
