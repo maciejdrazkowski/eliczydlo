@@ -73,6 +73,12 @@ class ObnizenieVat:
     stopa_procent: Decimal
     zrodlo_stopy: str
     obnizenie: Decimal
+    #: P_51 deklaracji za okres, gdy jest w bazie. Po korekcie zmieniającej P_51 wpis przestaje pasować do Z.
+    p_51_deklaracji: Decimal | None
+
+    @property
+    def nieaktualne(self) -> bool:
+        return self.p_51_deklaracji is not None and self.p_51_deklaracji != self.zobowiazanie
 
 
 def _data(tekst: str, pole: str) -> date:
@@ -418,6 +424,7 @@ def obnizenia(conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
             stopa_procent=Decimal(stopa_procent),
             zrodlo_stopy=zrodlo_stopy,
             obnizenie=Decimal(obnizenie),
+            p_51_deklaracji=_p51_deklaracji(conn, okres, okres_kwartalny(conn, okres)),
         )
         for (id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie) in wiersze
     )

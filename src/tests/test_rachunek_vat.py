@@ -311,7 +311,9 @@ def test_naleznosc_po_obnizeniu_odejmuje_s_i_nie_schodzi_ponizej_zera(conn, cfg,
     _obnizenie(conn, cfg, kontekst, zobowiazanie="100000", data_zaplaty="2027-02-14")
     assert jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("100000")) == Decimal("99824")
     assert jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-02", Decimal("100000")) == Decimal("100000")
-    assert jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("50")) == Decimal("0")
+    # Z = 100 000 zł przy P_51 = 50 zł: wpis nie pasuje do bieżącego P_51, więc nie wolno go wziąć po cichu.
+    with pytest.raises(NieprawidloweDaneError, match="do przeliczenia"):
+        jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("50"))
 
 
 def test_kwartalnik_wpis_ma_koniec_kwartalu_i_termin_od_jego_konca(conn_czynny, cfg, kontekst):
@@ -951,3 +953,16 @@ def test_obnizenie_bez_potwierdzenia_calej_zaplaty_z_rachunku_odmawia(conn, cfg,
     with pytest.raises(NieprawidloweDaneError, match="gdy całe zobowiązanie zapłacono"):
         _obnizenie(conn, cfg, kontekst, w_calosci_z_rachunku_vat=False)
     assert ur.obnizenia(conn) == ()
+
+
+def test_zmiana_p51_po_korekcie_czyni_obnizenie_do_przeliczenia(conn, cfg, kontekst):
+    # Deklaracja za 01.2027 ma P_51 = 10 000 zł, zapłata 15.02.2027 z Z = 10 000 zł daje S = 16 zł (15,97 zł).
+    # Korekta zmienia P_51 na 12 000 zł. Należność nie może wyjść jako 12 000 - 16 = 11 984 zł po cichu.
+    _obnizenie(conn, cfg, kontekst)
+    conn.execute("UPDATE jpk_v7m_deklaracja SET p_51_do_zaplaty = '12000' WHERE okres = '2027-01'")
+    conn.commit()
+    [wpis] = ur.obnizenia(conn)
+    assert wpis.nieaktualne is True
+    assert wpis.p_51_deklaracji == Decimal("12000")
+    with pytest.raises(NieprawidloweDaneError, match="do przeliczenia"):
+        jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("12000"))

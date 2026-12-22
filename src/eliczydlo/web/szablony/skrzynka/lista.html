@@ -240,7 +240,7 @@
     <thead><tr><th>Okres</th><th>Zł zobowiązanie</th><th>Zapłata</th><th>Termin</th><th>n, dni</th><th>r, %</th><th>Źródło stopy</th><th>Obniżenie S</th><th>Akcja</th></tr></thead>
     <tbody>
     {% for o in obnizenia_vat %}
-    <tr><td>{{ o.okres }}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td>
+    <tr><td>{{ o.okres }}{% if o.nieaktualne %} <span class="plakietka plakietka-blad">do przeliczenia: P_51 deklaracji {{ o.p_51 }} zł</span>{% endif %}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td>
       <td>
         <details><summary>Usuń wpis obniżenia nr {{ o.id }}</summary>
         <form method="post" action="/skrzynka/rachunek/obnizenie/usun" class="w-wierszu">

@@ -308,7 +308,7 @@ class DialogRachunekVat(QDialog):
         self._obnizenia.setRowCount(len(obnizenia))
         for indeks, o in enumerate(obnizenia):
             wartosci = (
-                o.okres,
+                o.okres if not o.nieaktualne else f"{o.okres} (do przeliczenia: P_51 {o.p_51_deklaracji} zł)",
                 str(o.zobowiazanie),
                 o.data_zaplaty.isoformat(),
                 o.termin.isoformat(),
