@@ -190,7 +190,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 **Okno**
 
-- Okno mieści się na ekranie 1180 x 820 px. Przyciski przechodzą do następnej linii, długie zdania się zawijają, a wysokie ekrany przewijają się w pionie.
+- Okno mieści się na ekranie 1180 x 820 px. Przyciski przechodzą do następnej linii, długie zdania się zawijają, a wysokie ekrany przewijają się w pionie. Dotyczy to też okna pracującego na kopii z serwera, także bez połączenia.
 - KPiR, Skrzynka pracy oraz Obroty i salda: szczegóły wybranego wiersza są pod listą, a lista ma pełną szerokość.
 - Kreator faktury nie ucina komunikatów z prawej strony, a listy przy pozycjach pokazują cały wybór.
 - Okno „DRA i RCA płatnika”: wniosek o wyrównanie do 100 % ma własny miesiąc należności, pole zasiłku mówi o miesiącu choroby, a po dopisaniu albo usunięciu zasiłku przy złożonej DRA okno pisze, co sprawdzić lub skorygować w ePłatniku.
