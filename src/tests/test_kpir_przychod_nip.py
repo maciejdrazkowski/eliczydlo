@@ -99,6 +99,28 @@ def test_przychod_zapisuje_nip_znormalizowany_bez_kresek(conn, cfg, przed_termin
     assert wiersz.kol11_razem_przychod == Decimal("1234.56")
 
 
+def test_przychod_z_data_zdarzenia_z_innego_roku_odmawia_bez_wiersza(conn, cfg, przed_terminem):
+    # Rok 2026 w KPiR, a zdarzenie 5.12.2025 należy do roku 2025: odmowa przed zapisem, zostaje wiersz remanentu.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kpir.zaksieguj_przychod_i_eksportuj(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            rok=2026,
+            miesiac="2026-01",
+            data_zdarzenia=date(2025, 12, 5),
+            nip_kontrahenta="",
+            nazwa_kontrahenta="",
+            opis="Sprzedaż bez faktury",
+            kwota_netto=Decimal("1234.56"),
+            nip_pracodawcow=[],
+            nr_dowodu="PAR/2025/12",
+        )
+
+    assert blad.value.kod == "kpir.data_inny_rok"
+    assert len(kpir_widok.wiersze_roku(conn, 2026)) == 1
+
+
 def test_przychod_z_numerem_ksef_w_zlym_wzorcu_odmawia_bez_wiersza(conn, cfg, przed_terminem):
     """Numer `123` trafiłby do K_3B JPK_PKPiR i walidacja XSD odrzuciłaby cały plik za rok
     (R004#5). Odmowa przed zapisem: zostaje tylko wiersz remanentu, bez przychodu."""

@@ -105,6 +105,17 @@ def _dwoch_wspolnikow_i_zaliczki(cfg, conn) -> None:
             forma_opodatkowania="liniowy",
             obowiazuje_od=date(2026, 1, 1),
         )
+    for wspolnik in uslugi_spolka.wspolnicy(cfg, conn):
+        for miesiac in (f"2026-{m:02d}" for m in range(1, 10)):
+            uslugi_spolka.zapisz_skladki_z_napisu(
+                cfg,
+                conn,
+                kontekst=kontekst_testowy("test płatności spółki"),
+                wspolnik_id=wspolnik.id,
+                miesiac=miesiac,
+                spoleczne="0",
+                zdrowotna="0",
+            )
     uslugi_spolka.policz_zaliczki(
         cfg, conn, kontekst=kontekst_testowy("test płatności spółki"), miesiac=OKRES
     )

@@ -114,3 +114,20 @@ def test_tytul_przelewu_kwartal_to_rrkk_bez_znakow():
 def test_tytul_przelewu_wymaga_dokladnie_jednego_okresu(argumenty):
     with pytest.raises(ValueError, match="dokładnie jednego okresu"):
         mikrorachunek.tytul_przelewu("JPK-V7M", rok=2026, nip="1111111111", **argumenty)
+
+
+def test_tytul_zaliczki_kwartalnej_niesie_kwartal_za_koniec_kwartalu():
+    """Kwartalna zaliczka PIT za marzec (koniec I kwartału) ma tytuł `26K01`, za grudzień `26K04`.
+    Za miesiąc bez zaliczki kwartalnej tytuł zostaje miesięczny, a miesięczna zaliczka za marzec ma `26M03`."""
+    assert mikrorachunek.tytul_zaliczki("PPL", rok=2026, miesiac=3, kwartalna=True, nip="1111111111") == (
+        "PPL 26K01 / NIP 1111111111"
+    )
+    assert mikrorachunek.tytul_zaliczki("PIT", rok=2026, miesiac=12, kwartalna=True, nip="1111111111") == (
+        "PIT 26K04 / NIP 1111111111"
+    )
+    assert mikrorachunek.tytul_zaliczki("PPL", rok=2026, miesiac=2, kwartalna=True, nip="1111111111") == (
+        "PPL 26M02 / NIP 1111111111"
+    )
+    assert mikrorachunek.tytul_zaliczki("PPL", rok=2026, miesiac=3, kwartalna=False, nip="1111111111") == (
+        "PPL 26M03 / NIP 1111111111"
+    )

@@ -94,7 +94,7 @@ def test_powtorne_wyslanie_tego_samego_tokenu_nie_dopisuje_drugi_raz(klient, csr
 
 @pokrywa_mutacje("zapisz_jpk_ewp")
 def test_post_jpk_zapisuje_plik_i_dziennik(klient, csrf_sesji, baza_ksiegowa, ustawienia):
-    uslugi_ryczalt.dodaj_przychod(
+    wpis = uslugi_ryczalt.dodaj_przychod(
         baza_ksiegowa,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -103,6 +103,10 @@ def test_post_jpk_zapisuje_plik_i_dziennik(klient, csrf_sesji, baza_ksiegowa, us
         numer_dowodu="FV/2026/1",
         data_wpisu=date(2026, 3, 2),
         dzisiaj=date(2027, 1, 10),
+    )
+    # Wpis z 2026 r. bez kolumn 5-7 nie wchodzi do JPK_EWP, więc kontrahent jest wpisany przed plikiem.
+    uslugi_ryczalt.ustaw_dane_kontrahenta(
+        baza_ksiegowa, kontekst=kontekst_testowy(), id_wpisu=wpis.id, kraj="PL", identyfikator="5260000000",
     )
     odp = klient.post(
         "/ryczalt/jpk-ewp",
@@ -179,6 +183,36 @@ def test_korekta_ponad_wpis_odmawia_i_nie_zapisuje(klient, csrf_sesji, baza_ksie
     assert odp.status_code == 200
     assert "przekracza to, co zostało z wpisu" in odp.text
     assert _liczba(baza_ksiegowa, "SELECT count(*) FROM ryczalt_przychod") == 1
+
+
+@pokrywa_mutacje("ustaw_dane_kontrahenta_ryczalt")
+def test_dane_kontrahenta_wpisu_ustalane_na_stronie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    # Faktura w KSeF z 1.03.2026 (wpis nr 1): strona zapisuje numer KSeF, kraj PL i NIP nabywcy.
+    uslugi_ryczalt.dodaj_przychod(
+        baza_ksiegowa,
+        kontekst=kontekst_testowy(),
+        data_uzyskania=date(2026, 3, 1),
+        kwota=Decimal("1000"),
+        punkt="1",
+        numer_dowodu="FV/1",
+        data_wpisu=date(2026, 3, 2),
+        dzisiaj=date(2027, 1, 10),
+    )
+    odp = klient.post(
+        "/ryczalt/kontrahent",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "nr": "1",
+            "nr_ksef": "5260000000-20260115-0123AB-456CDE-7F", "kraj": "PL",
+            "identyfikator": "5260000000", "bez_kontrahenta": "",
+        },
+    )
+    assert odp.status_code == 200
+    assert "Zapisano dane wpisu nr 1: kontrahent PL 5260000000." in odp.text
+    assert _liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM ryczalt_przychod WHERE nr_ksef = '5260000000-20260115-0123AB-456CDE-7F' "
+        "AND kontrahent_kraj = 'PL' AND kontrahent_id = '5260000000' AND bez_kontrahenta = 0",
+    ) == 1
 
 
 @pokrywa_mutacje("ustaw_najem_prywatny_ryczalt")

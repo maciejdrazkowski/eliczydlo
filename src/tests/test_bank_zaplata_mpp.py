@@ -557,3 +557,57 @@ def test_sankcja_za_zaplate_poza_mpp_w_euro_liczy_30_procent_w_zlotych(conn, tmp
     assert len(sankcja) == 1
     assert "1159,20" in sankcja[0].tytul
     assert not _kwota_w_tekscie(sankcja[0].tytul, "276,00")
+
+
+def test_dwie_platnosci_poza_mpp_daja_jedna_sankcje_i_koszt_z_kazdej_czesci(conn, cfg, tmp_path):
+    """Faktura 24 600,00 zł brutto (VAT 4 600,00 zł, netto 20 000,00 zł), czynny z pełnym odliczeniem. Dwa przelewy
+    po 12 300,00 zł poza MPP. Sankcja z art. 108a ust. 7 jest od faktury: 30 % z 4 600,00 zł = 1 380,00 zł, jedna
+    pozycja, a nie dwie. Koszt wyłącza się z każdej płatności: 20 000 zł razy 12 300 / 24 600 = 10 000,00 zł, dwa razy."""
+    faktura = _zakup(conn, tmp_path, numer="FZ-2P", data="2026-12-20")
+    _ksieguj(conn, cfg, faktura, odliczenie="pelne")
+    pierwsza = _platnosc(conn, data="2027-01-05", kwota="-12300.00")
+    druga = _platnosc(conn, data="2027-01-06", kwota="-12300.00")
+    _rozstrzygnij(conn, pierwsza, faktura, zaplata_mpp=False)
+    _rozstrzygnij(conn, druga, faktura, zaplata_mpp=False)
+
+    pozycje = skrzynka._pozycje_zaplat_poza_mpp(conn)
+    sankcja = [p for p in pozycje if p.identyfikator.startswith("zaplata-poza-mpp-sankcja:")]
+    koszt = [p for p in pozycje if p.identyfikator.startswith("zaplata-poza-mpp-koszt:")]
+
+    assert [p.identyfikator for p in sankcja] == [f"zaplata-poza-mpp-sankcja:{pierwsza}"]
+    assert "1380,00" in sankcja[0].tytul
+    assert [p.identyfikator for p in koszt] == [f"zaplata-poza-mpp-koszt:{pierwsza}", f"zaplata-poza-mpp-koszt:{druga}"]
+    assert all("10000,00" in p.tytul for p in koszt)
+
+
+def test_platnosc_w_euro_ponad_brutto_nie_daje_kolejnej_sankcji_ani_kosztu(conn, tmp_path):
+    """Faktura 4 920,00 EUR brutto (VAT 920,00 EUR, kurs 4,2000), rachunek w euro. Trzy przelewy po 2 460,00 EUR poza
+    MPP. Sankcja raz od faktury: 30 % z 3 864,00 zł = 1 159,20 zł. Koszt z dwóch pierwszych przelewów wyczerpuje brutto
+    (2 460 + 2 460 = 4 920 EUR), więc trzeci nie ma pozycji kosztu. Bez limitu ponad brutto trzeci dałby 3 pozycje."""
+    _rachunek_wlasny(conn, "DE89370400440532013000", "EUR")
+    faktura = _zakup_w_euro(
+        conn, tmp_path, numer="FZ-E5", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
+    )
+    przelewy = [
+        _dodaj_pozycje(
+            conn,
+            rachunek_wlasny="DE89370400440532013000",
+            data_waluty=data,
+            kwota=Decimal("-2460.00"),
+            opis="PRZELEW ZA FV",
+        )
+        for data in ("2027-01-05", "2027-01-06", "2027-01-07")
+    ]
+    for pozycja in przelewy:
+        _rozstrzygnij_bez_roznicy(conn, pozycja, faktura, zaplata_mpp=False)
+
+    pozycje = skrzynka._pozycje_zaplat_poza_mpp(conn)
+    sankcja = [p for p in pozycje if p.identyfikator.startswith("zaplata-poza-mpp-sankcja:")]
+    koszt = [p for p in pozycje if p.identyfikator.startswith("zaplata-poza-mpp-koszt:")]
+
+    assert [p.identyfikator for p in sankcja] == [f"zaplata-poza-mpp-sankcja:{przelewy[0]}"]
+    assert "1159,20" in sankcja[0].tytul
+    assert [p.identyfikator for p in koszt] == [
+        f"zaplata-poza-mpp-koszt:{przelewy[0]}",
+        f"zaplata-poza-mpp-koszt:{przelewy[1]}",
+    ]

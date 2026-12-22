@@ -70,6 +70,10 @@ def _wystaw_sme(repo: Path, kraj: str = "DE") -> int:
         "zwolniony_113",
         "--zwolnienie-sme",
         kraj,
+        "--nabywca-kraj",
+        kraj,
+        "--nabywca-rodzaj-id",
+        "vat_ue",
         "--tryb",
         "offline",
     )
@@ -98,6 +102,14 @@ def _zasil_sprzedaz_ue(repo: Path, netto: str) -> None:
         conn.close()
 
 
+def _liczba_faktur_sprzedazy(repo: Path) -> int:
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        return conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+    finally:
+        conn.close()
+
+
 def test_cli_ustaw_pokaz_kurs_i_informacja_kwartalna(repo, capsys):
     assert _uruchom(repo, "sme", "ustaw", "--ex", "PL123456EX", "--panstwa", "DE,CZ", "--od", "2027-01-01") == 0
     assert _uruchom(repo, "sme", "pokaz") == 0
@@ -117,7 +129,8 @@ def test_cli_ustaw_pokaz_kurs_i_informacja_kwartalna(repo, capsys):
     assert _uruchom(repo, "sme", "informacja", "--rok", "2027", "--kwartal", "2") == 0
     sciezka = repo / "dane" / "eksport" / "sme-informacja-2027-kw2.txt"
     tekst = sciezka.read_text(encoding="utf-8")
-    assert "Termin złożenia: 02.08.2027" in tekst
+    # 31.07.2027 to sobota: termin upływa tego dnia, bez przesunięcia (art. 113b ust. 14 pkt 1).
+    assert "Termin złożenia: 31.07.2027" in tekst
     assert "Numer identyfikacyjny EX: PL123456EX" in tekst
 
 
@@ -175,6 +188,8 @@ def test_cli_faktura_sme_bez_numeru_ex_odmawia(repo, capsys):
     wydruk = capsys.readouterr().out
     assert "BŁĄD:" in wydruk and "sme ustaw" in wydruk
     assert "Wystawiono fakturę" not in wydruk
+    # Odmowa idzie przed zapisem faktury (tryb offline zapisuje ją od razu): w bazie nie ma żadnego wiersza.
+    assert _liczba_faktur_sprzedazy(repo) == 0
 
 
 def test_cli_faktura_sme_po_przekroczeniu_limitu_odmawia(repo, capsys):
@@ -193,3 +208,5 @@ def test_cli_faktura_sme_po_przekroczeniu_limitu_odmawia(repo, capsys):
     wydruk = capsys.readouterr().out
     assert "limit obrotu UE" in wydruk
     assert "Wystawiono fakturę" not in wydruk
+    # Zostaje tylko faktura z `_zasil_sprzedaz_ue`: odmowa nie dopisała wiersza ani nie zajęła numeru.
+    assert _liczba_faktur_sprzedazy(repo) == 1

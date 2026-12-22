@@ -14,7 +14,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from eliczydlo.bledy import KpirError, VatJpkError
+from eliczydlo.bledy import KpirError
 from eliczydlo.core import config, db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import pull as ksef_pull
@@ -341,8 +341,9 @@ def test_okres_to_pozniejszy_z_miesiaca_wplywu_i_wykonania(conn, wykonanie, okre
     ).fetchone()[0] == okres
 
 
-def test_wykonanie_ponad_trzy_okresy_po_wplywie_odmawia(conn):
-    # Wpływ 3.08, wykonanie 3.12: cztery okresy po wpływie, poza art. 86 ust. 11.
+def test_wykonanie_ponad_trzy_okresy_po_wplywie_wpisuje_w_okresie_wykonania(conn):
+    # Wpływ 3.08, wykonanie 3.12: prawo do odliczenia powstaje w grudniu (art. 86 ust. 10 i 10b pkt 1).
+    # Art. 86 ust. 11 dotyczy odliczenia spóźnionego, więc wiersz jest, bez odmowy.
     f = _faktura_zakupu(
         conn, nr="O4", netto="100.00",
         data_wystawienia="2026-08-03",
@@ -350,10 +351,9 @@ def test_wykonanie_ponad_trzy_okresy_po_wplywie_odmawia(conn):
         data_wykonania="2026-12-03",
     )
 
-    with pytest.raises(VatJpkError) as blad:
-        rv_model.zasilanie_zakup(conn, f)
+    rv_model.zasilanie_zakup(conn, f)
 
-    assert blad.value.kod == "rejestr_vat.okres_po_trzech_okresach"
-    assert conn.execute(
-        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (f,)
-    ).fetchone()[0] == 0
+    wiersz = conn.execute(
+        "SELECT okres, data_wplywu, k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (f,)
+    ).fetchone()
+    assert tuple(wiersz) == ("2026-12", "2026-08-03", "100.00", "0.00")

@@ -35,7 +35,9 @@ from tests.conftest import NIP_TESTOWY, oznacz_profil_vat, zasiej_zbieg_tytulow
 OKRES = "2026-08"
 
 
-def _cfg_conn(tmp_path: Path, *, kod_urzedu_skarbowego: str | None) -> tuple[core_config.Konfiguracja, sqlite3.Connection]:
+def _cfg_conn(
+    tmp_path: Path, *, kod_urzedu_skarbowego: str | None, z_profilem: bool = True
+) -> tuple[core_config.Konfiguracja, sqlite3.Connection]:
     """Ta sama konstrukcja co `test_uslugi_rozliczenie_procesy.py::cfg_conn`
     (config.toml prawdziwie wczytany przez `core.config.wczytaj`, nie
     obiekt sklejony ręcznie) — TU jako funkcja, nie fixture, bo każdy
@@ -63,8 +65,10 @@ def _cfg_conn(tmp_path: Path, *, kod_urzedu_skarbowego: str | None) -> tuple[cor
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
     zasiej_zbieg_tytulow(conn)
-    # Odbiorca urzędu bierze kod z profilu. Bez profilu PIT i VAT to odmowa bez odbiorcy.
-    if kod_urzedu_skarbowego is not None:
+    # Odbiorca urzędu bierze kod z profilu. Bez profilu PIT to odmowa bez odbiorcy, a VAT (kwota nieznana,
+    # bo metody nie ma) niesie odbiorcę z `config.toml`: nazwę z wykazu, komunikat o braku w wykazie albo
+    # komunikat o braku konfiguracji. `z_profilem=False` zostawia config bez profilu.
+    if kod_urzedu_skarbowego is not None and z_profilem:
         oznacz_profil_vat(conn, kod_urzedu_skarbowego=kod_urzedu_skarbowego)
     return cfg, conn
 
@@ -111,5 +115,46 @@ def test_kod_pusty_faktycznie_rzuca_konfiguracjaerror_z_wlasciwosci(tmp_path: Pa
     try:
         with pytest.raises(KonfiguracjaError):
             cfg.kod_urzedu_skarbowego
+    finally:
+        conn.close()
+
+
+def test_brak_profilu_kod_z_wykazu_w_configu_daje_vat_nazwe_urzedu(tmp_path: Path):
+    """Stan 1 bez profilu: kod 0202 z `config.toml` jest w wykazie MF (URZĄD SKARBOWY W BOLESŁAWCU), więc odbiorca
+    VAT to nazwa z wykazu, bez adresu. PIT jest odmową bez kwoty, więc nie ma odbiorcy. Kwota VAT jest nieznana."""
+    cfg, conn = _cfg_conn(tmp_path, kod_urzedu_skarbowego="0202", z_profilem=False)
+    try:
+        wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES)
+        pit, _skladka, vat = wynik.pozycje
+
+        assert pit.odbiorca == ""
+        assert vat.kwota_tekst == "—"
+        assert vat.odbiorca == "URZĄD SKARBOWY W BOLESŁAWCU"
+    finally:
+        conn.close()
+
+
+def test_brak_profilu_kod_spoza_wykazu_daje_vat_komunikat_o_wykazie(tmp_path: Path):
+    """Stan 2 bez profilu: kod 9999 nie ma wpisu w pakowanym wykazie, więc odbiorca VAT to komunikat „brak w wykazie”,
+    a nie pusty napis i nie nazwa."""
+    cfg, conn = _cfg_conn(tmp_path, kod_urzedu_skarbowego="9999", z_profilem=False)
+    try:
+        wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES)
+        _pit, _skladka, vat = wynik.pozycje
+
+        assert vat.odbiorca.startswith("kod 9999 — brak w wykazie z dnia ")
+    finally:
+        conn.close()
+
+
+def test_brak_profilu_i_pusty_kod_daje_vat_komunikat_o_konfiguracji(tmp_path: Path):
+    """Stan 3 bez profilu: `config.toml [jpk] kod_urzedu_skarbowego` jest puste, więc odbiorca VAT to komunikat
+    o BRAKU KONFIGURACJI, inny niż komunikat o braku w wykazie."""
+    cfg, conn = _cfg_conn(tmp_path, kod_urzedu_skarbowego=None, z_profilem=False)
+    try:
+        wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, OKRES)
+        _pit, _skladka, vat = wynik.pozycje
+
+        assert vat.odbiorca.startswith("brak konfiguracji: config.toml [jpk] kod_urzedu_skarbowego jest puste")
     finally:
         conn.close()
