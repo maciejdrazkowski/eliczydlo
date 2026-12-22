@@ -2148,7 +2148,10 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
     )
     print(
         _wiersz_zestawienia(
-            ["konto", "nazwa", "BO Wn", "BO Ma", "obroty Wn", "obroty Ma", "saldo Wn", "saldo Ma"]
+            [
+                "konto", "nazwa", "BO Wn", "BO Ma", "obroty Wn", "obroty Ma", "saldo Wn", "saldo Ma",
+                "obroty miesiąca Wn", "obroty miesiąca Ma",
+            ]
         )
     )
     if not zestawienie.wiersze:
@@ -2165,6 +2168,8 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
                     formatuj_kwote(w.obroty_ma),
                     formatuj_kwote(w.saldo_wn),
                     formatuj_kwote(w.saldo_ma),
+                    formatuj_kwote(w.obroty_wn_okres),
+                    formatuj_kwote(w.obroty_ma_okres),
                 ]
             )
         )
@@ -2179,6 +2184,8 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
                 formatuj_kwote(zestawienie.suma_obrotow_ma),
                 formatuj_kwote(zestawienie.suma_sald_wn),
                 formatuj_kwote(zestawienie.suma_sald_ma),
+                formatuj_kwote(zestawienie.suma_obrotow_okres_wn),
+                formatuj_kwote(zestawienie.suma_obrotow_okres_ma),
             ]
         )
     )
@@ -2186,6 +2193,11 @@ def _polecenie_ksiegi_obroty(args: argparse.Namespace) -> int:
     kontrole = (
         ("bilanse otwarcia", zestawienie.suma_bo_wn, zestawienie.suma_bo_ma),
         ("obroty okresu", zestawienie.suma_obrotow_wn, zestawienie.suma_obrotow_ma),
+        (
+            "obroty miesiąca",
+            zestawienie.suma_obrotow_okres_wn,
+            zestawienie.suma_obrotow_okres_ma,
+        ),
         ("salda", zestawienie.suma_sald_wn, zestawienie.suma_sald_ma),
     )
     for etykieta, lewa, prawa in kontrole:
