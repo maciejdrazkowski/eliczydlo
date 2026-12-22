@@ -434,6 +434,9 @@ def test_korekta_bledu_przy_zamknietym_miesiacu_pierwotnym_wchodzi_w_otrzymania_
     # zamkniętego 12.2026, więc wpis idzie w 2027-03 z kosztem zero, a wynik mówi, że koszt 12.2026 zmniejsza się
     # o 300,00 zł do poprawy w PIT. Wpis w 2026-12 jest odmową, nie cichą zmianą zamkniętego miesiąca.
     _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO, kontekst=kontekst
+    )
     kpir_zamkniecie.zamknij_miesiac(conn_uslugi, "2026-12")
     korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-BLAD", korygowana="ZAK-PIER")
 
@@ -464,7 +467,9 @@ def test_korekta_bledu_z_poprzedniego_roku_odswieza_eksport_roku_otrzymania(
     # Zakup 12.2026 zaksięgowany, korekta błędu -300 zł przyjęta 10.03.2027 i wpisana w 12.2026 (miesiąc otwarty).
     # Rejestr VAT korekty leży w 2027 (dzień otrzymania), więc eksport 2027 ma się odświeżyć razem z 2026.
     _pierwotna_w_kpir(conn_uslugi, cfg, kontekst)
-    kpir_model.zapisz_remanent_poczatkowy(conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO)
+    uslugi_kpir.zapisz_remanent_i_eksportuj(
+        cfg, conn_uslugi, rok=2027, data_spisu=date(2027, 1, 1), wartosc=ZERO, kontekst=kontekst
+    )
     korekta = _korekta_z_xml(conn_uslugi, tmp_path, nr_ksef="KOR-BLAD", korygowana="ZAK-PIER")
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
