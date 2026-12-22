@@ -27,7 +27,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
-from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
+from tests.conftest import NIP_TESTOWY, kontekst_testowy
 from tests.estonski_pomocnicze import konfiguracja, otworz_baze, plik_konfiguracji, spolka_pozostala_do_2025
 from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 
@@ -960,9 +960,11 @@ def test_status_stawki_za_kazdy_rok_rozpoczynajacy_tylko_w_roku_rozpoczecia(conn
         data_rozpoczecia=date(2027, 1, 1),
         dzisiaj=date(2027, 1, 25),
     )
+    # Zysk 2026 powstał przed startem ryczałtu (1.01.2027), więc podział go w ryczałcie odmawia (art. 28m ust. 1
+    # pkt 1). W roku startu pozycja to wypłata bez uchwały: stawka 10 % wynika ze statusu 2027 „rozpoczynający”.
     rozpoczynajacy = uslugi_estonski.dodaj_podstawe(
-        conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
-        kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027",
+        conn, kontekst=kontekst_testowy("podział"), rodzaj="ukryte_zyski", data=date(2027, 6, 30),
+        kwota=Decimal("100000"), rok_zysku=None, opis="Wypłata bez uchwały 2027",
     ).podstawa
     assert rozpoczynajacy.ryczalt_grosze == 1000000
 
@@ -1328,7 +1330,7 @@ def test_limit_z_prawdziwych_ksiag_sumuje_pokrycie_i_podzial_w_obu_kolejnosciach
     koszt 400 zł (konto 402) to 600 zł. Pokrycie 400 zł i podział 300 zł to razem 700 zł > 600 zł, więc drugi wpis
     odmawia, bez względu na to, który był pierwszy. Odmowa przed zapisem: pozycja nie powstaje."""
     _ryczalt(conn)
-    zasiej_ksiegi(conn, NIP_TESTOWY_SPOLKA, rok=2026)
+    zasiej_ksiegi(conn, NIP_TESTOWY, rok=2026)
     _uchwala(conn, pierwsza, "400")
 
     with pytest.raises(PodatkiError) as blad:
@@ -1342,7 +1344,7 @@ def test_limit_z_prawdziwych_ksiag_sumuje_pokrycie_i_podzial_w_obu_kolejnosciach
 def test_pokrycie_i_podzial_rowne_zyskowi_z_ksiag_przechodza(conn, pierwsza, druga):
     """400 zł i 200 zł to 600 zł, czyli dokładnie zysk z ksiąg 2026 (600 zł): w limicie w obu kolejnościach."""
     _ryczalt(conn)
-    zasiej_ksiegi(conn, NIP_TESTOWY_SPOLKA, rok=2026)
+    zasiej_ksiegi(conn, NIP_TESTOWY, rok=2026)
     _uchwala(conn, pierwsza, "400")
     _uchwala(conn, druga, "200")
 
