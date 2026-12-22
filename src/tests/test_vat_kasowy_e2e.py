@@ -26,6 +26,7 @@ from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _IBAN_WLASNY = "PL61109010140000071219812874"
 _NS = "{http://crd.gov.pl/wzor/2025/12/19/14089/}"
@@ -198,13 +199,16 @@ def test_korekta_zakupu_na_metodzie_kasowej_trafia_do_jpk_v7k_za_czerwiec(repo, 
     )
     conn = db.polacz(repo / "dane" / "k.db")
     try:
+        # Dostawca nie jest na metodzie kasowej (P_16 = 2), więc zakup z KSeF dostaje plik XML obok bazy.
+        sciezka_zakupu = plik_xml_zakupu(conn, "zakup-fv-zak-1", p16="2")
         zakup = conn.execute(
             "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip, "
             "data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, data_trwalego_zapisu, netto, vat, brutto, "
             "waluta, sciezka_xml, zrodlo, netto_pln, data_wykonania) "
             f"VALUES ('{_KSEF_ZAKUP}', 'FV/ZAK/1', '1112223344', 'Dostawca Testowy', '1122003017', '2027-05-10', "
             "'2027-05-10T10:00:05+00:00', '2027-05-10T10:00:05+00:00', '2027-05-10T10:00:05+00:00', "
-            "'1000.00', '230.00', '1230.00', 'PLN', 'zakup.xml', 'ksef', '1000.00', '2027-05-10')"
+            "'1000.00', '230.00', '1230.00', 'PLN', ?, 'ksef', '1000.00', '2027-05-10')",
+            (sciezka_zakupu,),
         ).lastrowid
         conn.execute(
             "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "

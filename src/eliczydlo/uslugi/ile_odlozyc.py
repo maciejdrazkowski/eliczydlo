@@ -52,6 +52,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import stawki as podatki_stawki
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -74,7 +75,22 @@ from eliczydlo.uslugi.okres_dzialalnosci import (
 #: odmowę przewidziała, i spaść, gdy nie.
 #: Odmowy nazywa kodami powodów (`eliczydlo.bledy`), nie klasami
 #: imiennymi — ten sam świat co reszta programu.
-_KODY_NIEZNANEJ: frozenset[str] = frozenset(
+#: Odmowy bramki zaliczek kwartalnych (`podatki.zaliczki_sposob.kwartalne_dopuszczone`): brak odpowiedzi
+#: o wcześniejszej działalności, brak prawa do kwartalnych, nieznany przychód albo kurs do limitu.
+#: PIT jest „nieznana”, a składka zdrowotna nie zależy od sposobu wpłat, więc liczy się osobno.
+_KODY_BRAMKI_KWARTALNEJ: frozenset[str] = frozenset(
+    {
+        "podatki.zaliczki_kwartalne_brak_odpowiedzi",
+        "podatki.zaliczki_kwartalne_niedozwolone",
+        "podatki.przychod_roku_nieznany",
+        # Przychód roku bez profilu na jego koniec: bramka nie wie, czy sprzedaż brutto, czy KPiR netto wchodzi do limitu.
+        "podatki.maly_podatnik_brak_profilu_roku",
+        "podatki.maly_podatnik_brak_kursu",
+    }
+)
+#: Odmowy stawek i danych (rok bez modułu stawek, brak reguły, okres ubezpieczenia, forma, MZP). Przy nich
+#: składki nie wolno wziąć z reguły innego roku: rejestr zna stawki bez daty końca, więc PIT i składka są „nieznana”.
+_KODY_NIEZNANEJ: frozenset[str] = _KODY_BRAMKI_KWARTALNEJ | frozenset(
     {
         "podatki.brak_stawek_dla_roku",
         "podatki.brak_reguly",
@@ -82,14 +98,6 @@ _KODY_NIEZNANEJ: frozenset[str] = frozenset(
         "podatki.brak_okresu_ubezpieczenia",
         "podatki.zakres_skladek_nieobslugiwany",
         "podatki.podstawa_mzp_brak",
-        # Odmowy bramki zaliczek kwartalnych (`podatki.zaliczki_sposob.kwartalne_dopuszczone`): brak odpowiedzi
-        # o wcześniejszej działalności, brak prawa do kwartalnych, nieznany przychód albo kurs do limitu.
-        "podatki.zaliczki_kwartalne_brak_odpowiedzi",
-        "podatki.zaliczki_kwartalne_niedozwolone",
-        "podatki.przychod_roku_nieznany",
-        # Przychód roku bez profilu na jego koniec: bramka nie wie, czy sprzedaż brutto, czy KPiR netto wchodzi do limitu.
-        "podatki.maly_podatnik_brak_profilu_roku",
-        "podatki.maly_podatnik_brak_kursu",
     }
 )
 #: Odmowy należnego VAT, które wiersz zestawienia pokazuje jako „nieznana” z powodem. Obniżenie art. 108d liczone
@@ -450,10 +458,13 @@ def _zaliczka_ryczaltu_kwartalu(cfg: Konfiguracja, conn: sqlite3.Connection, okr
 
 
 def _skladka_bez_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Skladnik:
-    """Składka zdrowotna za `okres`, gdy odmowa bramki zaliczki PIT jej nie zdejmuje. Liczy ją ta sama funkcja co
-    zaległości (`skladka_za_miesiac_wg_profilu`) od własnej podstawy, więc rezerwa i zaległości pokazują tę samą
-    kwotę. Odmowa składki wraca jako „nieznana” z powodem, a nie jako zero."""
+    """Składka zdrowotna za `okres`, wołana TYLKO przy odmowie bramki zaliczek kwartalnych (`_KODY_BRAMKI_KWARTALNEJ`).
+    Liczy ją ta sama funkcja co zaległości (`skladka_za_miesiac_wg_profilu`) od własnej podstawy, więc rezerwa i
+    zaległości pokazują tę samą kwotę. Rok bez modułu stawek to odmowa, nie kwota. Odmowa składki wraca jako
+    „nieznana” z powodem, a nie jako zero."""
     try:
+        # Rok bez modułu stawek nie ma składki: reguła rejestru bez daty końca dałaby kwotę z innego roku.
+        podatki_stawki.pobierz_modul_stawek(int(okres[:4]))
         skladka = podatki_deklaracja.skladka_za_miesiac_wg_profilu(
             conn, okres, od_dzialalnosci=cfg.data_rozpoczecia
         ).skladka
@@ -539,7 +550,9 @@ def _pit_i_zdrowotna_miesiaca(
     except (PodatkiError, NieprawidloweDaneError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ:
             raise
-        return Skladnik.nieznana(str(blad)), _skladka_bez_zaliczki(cfg, conn, okres), False
+        if blad.kod in _KODY_BRAMKI_KWARTALNEJ:
+            return Skladnik.nieznana(str(blad)), _skladka_bez_zaliczki(cfg, conn, okres), False
+        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad)), False
     # Sposób z dnia, którym rozstrzyga się profil okresu (jak forma), a nie z 1. dnia miesiąca:
     # start w połowie miesiąca nie ma profilu z 1. dnia i wtedy wyszłaby miesięczna stawka.
     sposob = zaliczki_sposob.sposob_na_dzien(
@@ -741,18 +754,18 @@ def _zaliczka_miesiaca(
 
 
 def _skladka_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> Decimal:
-    """Składka zdrowotna miesiąca zestawienia. Odmowa zaliczki PIT (np. bramka zaliczek kwartalnych) jej nie zdejmuje:
-    liczy się wtedy osobno, tak jak w rezerwie za miesiąc. Miesiąc bez profilu i rozjazd daty końca zostają odmową."""
+    """Składka zdrowotna miesiąca zestawienia. Odmowa bramki zaliczek kwartalnych jej nie zdejmuje: liczy się wtedy
+    osobno, tak jak w rezerwie za miesiąc. Pozostałe odmowy (rok bez stawek, brak danych) zostają odmową także dla składki."""
     try:
         return _zaliczka_miesiaca(cfg, conn, okres)[1]
     except _NieznanaMiesiaca as blad:
         if not isinstance(blad.__cause__, (PodatkiError, NieprawidloweDaneError)):
             raise
-        if blad.__cause__.kod == "podatki.brak_profilu":
-            raise
         if zakonczenie_przed_okresem(cfg, conn, okres) is not None:
             # Miesiąc 3 kwartału po końcu działalności: składki za niego nie ma.
             return Decimal("0")
+        if blad.__cause__.kod not in _KODY_BRAMKI_KWARTALNEJ:
+            raise
         skladka = _skladka_bez_zaliczki(cfg, conn, okres)
         if skladka.kwota is None:
             raise _NieznanaMiesiaca(skladka.powod) from blad

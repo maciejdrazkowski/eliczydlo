@@ -35,6 +35,8 @@ def _wystaw_eksport(plik: Path, *dodatkowe: str) -> int:
         "--tryb-vat", "vat",
         "--tryb", "offline",
         "--termin", "2026-10-15",
+        # Znaczniki JST i GV bez wartości domyślnej: brak odpowiedzi to odmowa przed numerem (reguła 5).
+        "--jst", "nie", "--gv", "nie",
         *dodatkowe,
     ])
 

@@ -82,6 +82,7 @@ from tests.conftest import (
     uzupelnij_braki_konfiguracji,
     wstaw_rachunek_wlasny_domyslny,
 )
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 # ---------------------------------------------------------------------
 # Podmiot odbioru — TRZECI NIP obok `NIP_TESTOWY` (JDG) i
@@ -186,7 +187,11 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
     Wstawiona wprost — z tego samego powodu, co w
     `test_uslugi_ksiegi_dokumenty._wstaw_fakture_sprzedazy`: pobieranie z
     KSeF ma własne testy i uderza w cudzą usługę, a przedmiotem tego
-    kroku odbioru jest DROGA FAKTURY ZAKUPU PRZEZ KSIĘGI."""
+    kroku odbioru jest DROGA FAKTURY ZAKUPU PRZEZ KSIĘGI.
+
+    Zakup z KSeF z prawem do odliczenia dostaje plik FA(3) obok bazy, bo
+    `zasilanie_zakup` bez pliku odmawia (P_16, metoda kasowa)."""
+    sciezka_xml = plik_xml_zakupu(conn, "zakup-odbior")
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -195,7 +200,7 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef, status_walidacji_xsd
         ) VALUES ('1111111111-20270115-A1B2C3-D4E5F6-A7', 'FZ 1/2027', ?, 'Dostawca Serwerów sp. j.', ?,
-                  ?, ?, ?, ?, ?, ?, ?, 'PLN', 'zakup-odbior.xml', 'hash-odbior', 'ok')
+                  ?, ?, ?, ?, ?, ?, ?, 'PLN', ?, 'hash-odbior', 'ok')
         """,
         (
             _NIP_DOSTAWCY,
@@ -207,6 +212,7 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
             str(_ZAKUP_NETTO),
             str(_ZAKUP_VAT),
             str(_ZAKUP_BRUTTO),
+            sciezka_xml,
         ),
     )
     faktura_id = int(cur.lastrowid or 0)
@@ -214,10 +220,10 @@ def _wstaw_fakture_zakupu(conn: sqlite3.Connection) -> int:
         """
         INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
                               encja_typ, encja_id)
-        VALUES ('faktura_zakupu', 'FZ 1/2027', 'zakup-odbior.xml', 'ksef',
+        VALUES ('faktura_zakupu', 'FZ 1/2027', ?, 'ksef',
                 'faktura_zakupu', ?)
         """,
-        (faktura_id,),
+        (sciezka_xml, faktura_id),
     )
     conn.commit()
     return faktura_id
@@ -1266,7 +1272,8 @@ def zbuduj_spolke_przez_wiersz_polecen(katalog: Path) -> PrzebiegCli:
 
 def _wstaw_fakture_zakupu_cli(conn: sqlite3.Connection) -> int:
     """Faktura zakupu przebiegu przez wiersz poleceń — kopia kształtu
-    `_wstaw_fakture_zakupu`, z datami tego przebiegu."""
+    `_wstaw_fakture_zakupu`, z datami tego przebiegu, i z plikiem FA(3) obok bazy."""
+    sciezka_xml = plik_xml_zakupu(conn, "zakup-odbior-cli")
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -1276,7 +1283,7 @@ def _wstaw_fakture_zakupu_cli(conn: sqlite3.Connection) -> int:
             hash_sha256_ksef, status_walidacji_xsd
         ) VALUES ('KSEF-ODB-CLI-1', 'FZ 1/CLI', ?, 'Dostawca Serwerów sp. j.', ?,
                   ?, ?, ?, ?, '12000.00', '2760.00', '14760.00', 'PLN',
-                  'zakup-odbior-cli.xml', 'hash-odbior-cli', 'ok')
+                  ?, 'hash-odbior-cli', 'ok')
         """,
         (
             _NIP_DOSTAWCY_CLI,
@@ -1285,6 +1292,7 @@ def _wstaw_fakture_zakupu_cli(conn: sqlite3.Connection) -> int:
             _ZAKUP_CLI.isoformat(),
             _ZAKUP_CLI.isoformat(),
             _ZAKUP_CLI.isoformat(),
+            sciezka_xml,
         ),
     )
     faktura_id = int(cur.lastrowid or 0)
@@ -1292,10 +1300,10 @@ def _wstaw_fakture_zakupu_cli(conn: sqlite3.Connection) -> int:
         """
         INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
                               encja_typ, encja_id)
-        VALUES ('faktura_zakupu', 'FZ 1/CLI', 'zakup-odbior-cli.xml', 'ksef',
+        VALUES ('faktura_zakupu', 'FZ 1/CLI', ?, 'ksef',
                 'faktura_zakupu', ?)
         """,
-        (faktura_id,),
+        (sciezka_xml, faktura_id),
     )
     conn.commit()
     return faktura_id
