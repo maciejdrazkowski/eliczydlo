@@ -26,6 +26,7 @@ import pytest
 
 import eliczydlo
 from eliczydlo.klienci import polecenia
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.rejestr_vat import przemieszczenia as rv_przemieszczenia
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.kursy import nbp
@@ -302,6 +303,63 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
         assert odp.status_code == 400, (zmiana, odp.text)
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
     assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
+
+
+def _zapisz_xml_korekty(ustawienia, baza, faktura_id: int, nr_ksef_oryginalu: str) -> None:
+    """Korekta z KSeF: `DaneFaKorygowanej` wskazuje oryginał, a `P_16` = 2 jak przy zwykłym zakupie. Bez tego pliku
+    program nie wie, którą fakturę korekta zmienia."""
+    katalog = ustawienia.cfg.sciezka("biezace") / "2026" / "koszty"
+    katalog.mkdir(parents=True, exist_ok=True)
+    sciezka = katalog / f"korekta-{faktura_id}.xml"
+    sciezka.write_text(
+        f'<?xml version="1.0" encoding="UTF-8"?>\n<Faktura xmlns="{_NAMESPACE_FA3}"><Fa>'
+        f"<DaneFaKorygowanej><NrKSeFFaKorygowanej>{nr_ksef_oryginalu}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+        "<Adnotacje><P_16>2</P_16></Adnotacje></Fa></Faktura>",
+        encoding="utf-8",
+    )
+    baza.execute(
+        "UPDATE faktura_zakupu SET sciezka_xml = ?, rodzaj_faktury = 'KOR' WHERE id = ?", (str(sciezka), faktura_id)
+    )
+    baza.commit()
+
+
+@JDG
+def test_korekta_tylko_vat_przy_zlozonym_jpk_pokazuje_zdanie_na_stronie(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Strona: korekta zmieniająca tylko VAT (oryginał z reprezentacji, bez wpisu KPiR) przy złożonym JPK za 2026-09
+    dostaje w odpowiedzi księgowania zdanie o tym okresie. Wcześniej opis wyniku gubił tę informację."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_zakupu SET reprezentacja = 1 WHERE id = 1")
+    baza_ksiegowa.commit()
+    rv_model.zasilanie_zakup(baza_ksiegowa, 1, prawo_do_odliczenia="pelne")
+    wstaw_fakture_zakupu(
+        baza_ksiegowa,
+        faktura_id=2,
+        nr_ksef="KSEF-ZAKUP-KOR",
+        numer="FV/KOR/1",
+        netto="-1000.00",
+        vat="-230.00",
+        brutto="-1230.00",
+        data_wystawienia="2026-09-05",
+    )
+    _zapisz_xml_korekty(ustawienia, baza_ksiegowa, 2, nr_ksef_oryginalu="KSEF-ZAKUP-1")
+    baza_ksiegowa.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')"
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/faktury-zakup/2/zaksieguj",
+        data=_dane_zaksiegowania(csrf_sesji, miesiac="2026-09", przyczyna_korekty="pozostale"),
+    )
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "Zaksięgowano korektę tylko w VAT" in tekst
+    assert "jpk v7m --okres 2026-09" in tekst
+    assert "jpk wyslij --okres 2026-09" in tekst
 
 
 @JDG

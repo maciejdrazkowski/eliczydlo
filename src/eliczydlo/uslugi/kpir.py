@@ -1507,6 +1507,10 @@ def zaksieguj_zakup_i_eksportuj(
                 wartosc_poczatkowa=None,
                 wartosc_powyzej_progu=False,
                 opis_kosztu=OPIS_KOREKTY_TYLKO_VAT,
+                # Korekta tylko VAT zmienia okres odliczenia jak zwykły zakup, więc zdanie o JPK idzie tą samą drogą.
+                informacja=rv_model.ostrzezenie_okresu_zakupu(
+                    conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
+                ),
             )
         # Gałąź z decyzją zwraca odmowę wyżej, gdy wpisu KPiR nie ma, więc tutaj wynik księgowania jest.
         assert ksiegowanie is not None
@@ -1531,7 +1535,10 @@ def zaksieguj_zakup_i_eksportuj(
         )
         # Data wykonania z XML wskazuje inny miesiąc odliczenia albo zamknięty JPK: użytkownik dostaje to zdanie,
         # bo program nie przenosi kosztu ani VAT sam (koszt idzie w dniu wystawienia, VAT w okresie wpływu lub wykonania).
-        ostrzezenie_vat = rv_model.ostrzezenie_okresu_zakupu(conn, faktura_zakupu_id)
+        # Bramka JPK wysyła z programu tylko za dane osoby fizycznej, czyli tam, gdzie PIT płaci osoba fizyczna.
+        ostrzezenie_vat = rv_model.ostrzezenie_okresu_zakupu(
+            conn, faktura_zakupu_id, wysylka_z_programu=placi_pit_osoby_fizycznej(cfg)
+        )
         if ostrzezenie_vat is not None:
             informacja = ostrzezenie_vat if informacja is None else f"{informacja} {ostrzezenie_vat}"
         # Propozycja reguły to czysty odczyt PO transakcji: licznik jednakowych

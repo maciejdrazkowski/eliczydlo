@@ -85,26 +85,45 @@ _NIP_ODBIORCY = "1111111111"
 _KONTO_ODBIORCY = f"200.{_NIP_ODBIORCY}"
 
 
-@pytest.fixture
-def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
-    """Spółka z o.o. założona procedurą startu, z otwartym okresem
-    obrotowym i zasianym planem kont."""
+def _zaloz_spolke(
+    katalog: Path, *, start: date, koniec: date, nazwa_okresu: str
+) -> tuple[Konfiguracja, sqlite3.Connection]:
+    """Spółka z o.o. założona procedurą startu, z otwartym okresem obrotowym od `start` do `koniec`
+    i zasianym planem kont."""
     wynik = inicjacja.zaloz_podmiot(
-        tmp_path / "spolka",
+        katalog,
         kontekst=kontekst_testowy("założenie spółki"),
         nip=NIP_TESTOWY,
         nazwa="Testowa sp. z o.o.",
-        data_rozpoczecia=_START,
+        data_rozpoczecia=start,
         forma_prawna="sp_zoo",
     )
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy("przygotowanie ksiąg")
     uslugi_ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa="2027", data_od=_START, data_do=_KONIEC
+        conn, kontekst=kontekst, nazwa=nazwa_okresu, data_od=start, data_do=koniec
     )
-    osoba.ustal(conn, nazwa="Anna Testowa", od=_START)
-    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=_START)
+    osoba.ustal(conn, nazwa="Anna Testowa", od=start)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=start)
+    return cfg, conn
+
+
+@pytest.fixture
+def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
+    """Spółka z o.o. założona procedurą startu, z otwartym okresem
+    obrotowym i zasianym planem kont."""
+    cfg, conn = _zaloz_spolke(tmp_path / "spolka", start=_START, koniec=_KONIEC, nazwa_okresu="2027")
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def spolka_2026(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
+    """Spółka z o.o. z okresem obrotowym 2026, dla zdarzeń z 2026 roku (zaliczka z KSeF z listopada 2026)."""
+    cfg, conn = _zaloz_spolke(
+        tmp_path / "spolka", start=date(2026, 1, 1), koniec=date(2026, 12, 31), nazwa_okresu="2026"
+    )
     yield cfg, conn
     conn.close()
 
@@ -3356,6 +3375,106 @@ def test_zaliczka_dostawcy_bez_konta_zaliczek_odmawia(
     assert blad.value.kod == "ksiegi.konto_zaliczek_niewskazane"
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def _zaliczka_z_ksef_2026(conn: sqlite3.Connection, *, sciezka_xml: Path) -> int:
+    """Zaliczka od dostawcy z KSeF bez daty wykonania: wystawiona i przyjęta 25.11.2026, netto 10 000,00 zł,
+    VAT 2 300,00 zł, brutto 12 300,00 zł. Plik XML podaje `sciezka_xml`."""
+    fv_id = _wstaw_fakture_zakupu(
+        conn, nr_ksef="KSEF-ZAL-2026", numer="FZ 1/2026", netto="10000.00", vat="2300.00", brutto="12300.00"
+    )
+    conn.execute(
+        "UPDATE faktura_zakupu SET rodzaj_faktury = 'ZAL', data_wystawienia = '2026-11-25', "
+        "data_przyjecia_ksef = '2026-11-25', data_nadania_numeru = '2026-11-25', data_wykonania = NULL, "
+        "sciezka_xml = ? WHERE id = ?",
+        (str(sciezka_xml), fv_id),
+    )
+    conn.commit()
+    return fv_id
+
+
+def test_zaliczka_z_p6_w_grudniu_liczy_okres_vat_z_wykonania(
+    spolka_2026: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
+) -> None:
+    """Zaliczka z KSeF z P_6 = 10.12.2026, wpływ 25.11.2026. Okres VAT to max(wpływ, wykonanie) = grudzień 2026.
+    Data wykonania utrwala się PRZED dekretem, więc rejestr dostaje 2026-12, a kolumna daty 2026-12-10. Bez poprawki
+    dekret zapisuje zakup, `utrwal` już nic nie robi, a okres liczy się z wystawienia: listopad. Test jest czerwony."""
+    cfg, conn = spolka_2026
+    fv_id = _zaliczka_z_ksef_2026(conn, sciezka_xml=_plik_p6(tmp_path, "2026-12-10"))
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zaliczka z KSeF"),
+        faktura_id=fv_id,
+        konto_kosztu=None,
+        konto_zaliczek=_KONTO_ZALICZEK,
+        termin=date(2026, 12, 24),
+        odliczenie="pelne",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+
+    assert wynik.dekret_id is not None
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (fv_id,)).fetchone()[0] == "2026-12-10"
+    assert conn.execute(
+        "SELECT okres FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)
+    ).fetchone()[0] == "2026-12"
+
+
+def test_zaliczka_z_prawem_bez_pliku_xml_odmawia_bez_dekretu_rejestru_i_daty(
+    spolka_2026: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
+) -> None:
+    """Ta sama zaliczka z prawem do odliczenia bez pliku XML: nie ma daty wykonania, więc odmowa przed dekretem.
+    Po odmowie w bazie nie ma ani dekretu, ani wiersza rejestru VAT, ani daty wykonania."""
+    cfg, conn = spolka_2026
+    fv_id = _zaliczka_z_ksef_2026(conn, sciezka_xml=tmp_path / "zniknal.xml")
+
+    with pytest.raises(VatJpkError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zaliczka bez XML"),
+            faktura_id=fv_id,
+            konto_kosztu=None,
+            konto_zaliczek=_KONTO_ZALICZEK,
+            termin=date(2026, 12, 24),
+            odliczenie="pelne",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+    assert blad.value.kod == "faktury.zakup_bez_xml"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (fv_id,)).fetchone()[0] is None
+
+
+def test_zaliczka_z_prawem_brak_bez_pliku_xml_przechodzi_bez_daty_wykonania(
+    spolka_2026: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
+) -> None:
+    """Zaliczka z KSeF z prawem `brak` bez pliku XML. Wiersz bez prawa do odliczenia nie wchodzi do JPK, więc brak pliku
+    nie zatrzymuje dekretu: dekret powstaje, a data wykonania zostaje pusta, bo z XML nie ma czego odczytać. Odmowa przy
+    prawie `pelne` to osobny test wyżej, bo tam plik jest potrzebny."""
+    cfg, conn = spolka_2026
+    fv_id = _zaliczka_z_ksef_2026(conn, sciezka_xml=tmp_path / "zniknal.xml")
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zaliczka bez XML przy prawie brak"),
+        faktura_id=fv_id,
+        konto_kosztu=None,
+        konto_zaliczek=_KONTO_ZALICZEK,
+        termin=date(2026, 12, 24),
+        odliczenie="brak",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+
+    assert wynik.dekret_id is not None
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
+    assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()[0] == "brak"
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (fv_id,)).fetchone()[0] is None
 
 
 def test_korekta_zaliczki_dostawcy_odmawia(

@@ -693,48 +693,81 @@ def zakupy_okresu(conn: sqlite3.Connection, okres: str) -> list[tuple[dict, dict
     części, w jakiej zapłaty faktury pierwotnej przekraczają należność po korekcie, w okresie, w którym to się stało
     (`_zmniejszenie_w_okresie`). Korekta z własnymi zapłatami to odmowa."""
     wynik: list[tuple[dict, dict]] = []
-    wiersze = _wiersze(
+    wiersze = wiersze_kasowe_zakupu(conn)
+    for wiersz in wiersze:
+        kwoty = kwoty_zakupu_w_okresie(conn, wiersz, wiersze, okres)
+        if kwoty:
+            wynik.append((wiersz, kwoty))
+    return wynik
+
+
+def wiersze_kasowe_zakupu(conn: sqlite3.Connection) -> list[dict]:
+    """Wiersze rejestru zakupu na metodzie kasowej (bez prawa `brak`) z brutto faktury. Tę listę czyta JPK
+    (`zakupy_okresu`) i ostrzeżenie o okresie w rejestrze VAT, bo korekta liczy zmniejszenie z wierszy innych faktur."""
+    return _wiersze(
         conn,
         "SELECT z.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup z "
         "JOIN faktura_zakupu f ON f.id = z.faktura_zakupu_id "
         "WHERE z.kasowa = 1 AND z.prawo_do_odliczenia != 'brak' ORDER BY z.faktura_zakupu_id",
     )
-    for wiersz in wiersze:
-        brutto = Decimal(wiersz["brutto_faktury"])
-        kolumna_netto, kolumna_vat = ("k_40", "k_41") if wiersz["srodek_trwaly"] else ("k_42", "k_43")
-        kwoty = {kolumna_netto: Decimal(wiersz[kolumna_netto]), kolumna_vat: Decimal(wiersz[kolumna_vat])}
-        zaplaty = zaplaty_zakupu(conn, wiersz["faktura_zakupu_id"])
-        if brutto < 0:
-            if zaplaty:
-                raise NieprawidloweDaneError(
-                    f"Korekta zakupu {wiersz['dowod_zakupu']} (faktura zakupu id={wiersz['faktura_zakupu_id']}) "
-                    "ma zapłaty, a metoda kasowa ich dla korekty nie rozkłada. Usuń zapłaty korekty "
-                    "albo zaksięguj ją bez metody kasowej.",
-                    kod="podatki.vat_kasowy_korekta_zaplata",
-                )
-            if not any(kwoty.values()):
-                continue
-            przed, po = _zmniejszenie_w_okresie(conn, wiersz, wiersze, okres)
-            kwoty_korekty = {
-                k: _czesc(v, po, -brutto) - _czesc(v, przed, -brutto) for k, v in kwoty.items()
-            }
-            kwoty_korekty = {k: v for k, v in kwoty_korekty.items() if v != 0}
-            if kwoty_korekty:
-                wynik.append((wiersz, kwoty_korekty))
-            continue
-        if sum((kwota for _, kwota in zaplaty), Decimal("0")) > brutto:
+
+
+def kwoty_zakupu_w_okresie(
+    conn: sqlite3.Connection, wiersz: dict, wiersze: Sequence[dict], okres: str
+) -> dict[str, Decimal]:
+    """Kwoty K części tego wiersza kasowego za `okres`; pusty słownik, gdy nic w tym okresie nie wchodzi.
+
+    To jedyne miejsce reguły JPK dla zakupu kasowego. `zakupy_okresu` i ostrzeżenie w rejestrze VAT wołają tę samą
+    funkcję, więc zdanie o zamkniętym okresie nie może rozjechać się z plikiem. Może rzucić `NieprawidloweDaneError`
+    dla tego wiersza."""
+    brutto = Decimal(wiersz["brutto_faktury"])
+    kolumna_netto, kolumna_vat = ("k_40", "k_41") if wiersz["srodek_trwaly"] else ("k_42", "k_43")
+    kwoty = {kolumna_netto: Decimal(wiersz[kolumna_netto]), kolumna_vat: Decimal(wiersz[kolumna_vat])}
+    zaplaty = zaplaty_zakupu(conn, wiersz["faktura_zakupu_id"])
+    if brutto < 0:
+        if zaplaty:
             raise NieprawidloweDaneError(
-                f"Zakup {wiersz['dowod_zakupu']} (faktura zakupu id={wiersz['faktura_zakupu_id']}): zapłaty "
-                f"przekraczają brutto {brutto} zł. Metoda kasowa nie wylicza nadpłaty: sprawdź wpisane zapłaty.",
-                kod="podatki.vat_kasowy_zakup_nadplata",
+                f"Korekta zakupu {wiersz['dowod_zakupu']} (faktura zakupu id={wiersz['faktura_zakupu_id']}) "
+                "ma zapłaty, a metoda kasowa ich dla korekty nie rozkłada. Usuń zapłaty korekty "
+                "albo zaksięguj ją bez metody kasowej.",
+                kod="podatki.vat_kasowy_korekta_zaplata",
             )
-        # Prawo do odliczenia nie powstaje przed otrzymaniem faktury (art. 86 ust. 10b pkt 1 ustawy o VAT),
-        # więc zapłata wcześniejsza niż okres wiersza rejestru wchodzi do okresu wiersza.
-        w_okresie: dict[str, Decimal] = {}
-        for zdarzenie in rozloz_zakup(kwoty, brutto, zaplaty):
-            if max(zdarzenie.okres, wiersz["okres"]) == okres:
-                for kolumna, kwota in dict(zdarzenie.kwoty).items():
-                    w_okresie[kolumna] = w_okresie.get(kolumna, Decimal("0")) + kwota
-        if w_okresie:
-            wynik.append((wiersz, w_okresie))
-    return wynik
+        if not any(kwoty.values()):
+            return {}
+        przed, po = _zmniejszenie_w_okresie(conn, wiersz, wiersze, okres)
+        kwoty_korekty = {k: _czesc(v, po, -brutto) - _czesc(v, przed, -brutto) for k, v in kwoty.items()}
+        return {k: v for k, v in kwoty_korekty.items() if v != 0}
+    if sum((kwota for _, kwota in zaplaty), Decimal("0")) > brutto:
+        raise NieprawidloweDaneError(
+            f"Zakup {wiersz['dowod_zakupu']} (faktura zakupu id={wiersz['faktura_zakupu_id']}): zapłaty "
+            f"przekraczają brutto {brutto} zł. Metoda kasowa nie wylicza nadpłaty: sprawdź wpisane zapłaty.",
+            kod="podatki.vat_kasowy_zakup_nadplata",
+        )
+    # Prawo do odliczenia nie powstaje przed otrzymaniem faktury (art. 86 ust. 10b pkt 1 ustawy o VAT),
+    # więc zapłata wcześniejsza niż okres wiersza rejestru wchodzi do okresu wiersza.
+    w_okresie: dict[str, Decimal] = {}
+    for zdarzenie in rozloz_zakup(kwoty, brutto, zaplaty):
+        if max(zdarzenie.okres, wiersz["okres"]) == okres:
+            for kolumna, kwota in dict(zdarzenie.kwoty).items():
+                w_okresie[kolumna] = w_okresie.get(kolumna, Decimal("0")) + kwota
+    return w_okresie
+
+
+def okresy_mozliwe_zakupu(conn: sqlite3.Connection, wiersz: dict) -> list[str]:
+    """Okresy JPK, w których wiersz kasowego zakupu może wejść. To tylko zawężenie, który okres sprawdzić: czy wiersz
+    tam jest, rozstrzyga `kwoty_zakupu_w_okresie`.
+
+    Zwykła faktura wchodzi w okresie zapłaty, nie wcześniej niż w okresie wiersza. Korekta z ujemnym brutto wchodzi
+    w swoim okresie i w okresach zapłat faktur pierwotnych, bo tam powstaje zmniejszenie. Gdy faktur pierwotnych nie
+    da się odczytać, zostaje okres korekty: błąd wyjdzie wtedy z `kwoty_zakupu_w_okresie` dla tego okresu."""
+    if Decimal(wiersz["brutto_faktury"]) >= 0:
+        return sorted({max(okres_miesieczny(data), wiersz["okres"]) for data, _ in zaplaty_zakupu(conn, wiersz["faktura_zakupu_id"])})
+    okresy = {wiersz["okres"]}
+    try:
+        pierwotne = _pierwotne_korekty(conn, wiersz)
+    except NieprawidloweDaneError:
+        return sorted(okresy)
+    for pierwotna_id, _, kasowa in pierwotne:
+        if kasowa:
+            okresy.update(okres_miesieczny(data) for data, _ in zaplaty_zakupu(conn, pierwotna_id))
+    return sorted(okresy)
