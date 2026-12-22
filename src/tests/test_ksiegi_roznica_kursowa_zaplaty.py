@@ -163,9 +163,10 @@ def test_zaplata_wyzsza_w_zlotych_to_koszt_finansowy_755(spolka) -> None:
         ("130", "Ma", Decimal("48.70")),
     ]
     # Dekret zapłaty zdejmuje zobowiązanie po kursie z dnia powstania: 1230,00 EUR x 4,3100 = 5301,30 zł,
-    # na koncie dostawcy 210 (KONTO_DOSTAWCY), a nie na kwocie z wyciągu 5350,00 zł.
+    # na podkoncie dostawcy 210.1111111111 (KONTO_DOSTAWCY z analityką po NIP-ie sprzedawcy 1111111111),
+    # a nie na kwocie z wyciągu 5350,00 zł.
     assert _dekret_zaplaty(conn) == [
-        ("210", "Wn", Decimal("5301.30")),
+        ("210.1111111111", "Wn", Decimal("5301.30")),
         ("130", "Ma", Decimal("5301.30")),
     ]
 
