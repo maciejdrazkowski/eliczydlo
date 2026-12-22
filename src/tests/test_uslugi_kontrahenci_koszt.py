@@ -24,6 +24,8 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 _NIP_DOSTAWCY = "1111111111"
 _RACHUNEK_WYKAZ = "61109010140000071219812874"
 _RACHUNEK_SPOZA = "10203040506070809010111213"
+# Konto własne w kartotece z walutą PLN: pozycje wyciągu w testach idą z niego, a waluta jest znana.
+_RACHUNEK_WLASNY_PLN = "PL27114020040000300201355387"
 
 
 @pytest.fixture
@@ -31,6 +33,7 @@ def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    _zasiej_rachunek(polaczenie, _RACHUNEK_WLASNY_PLN, "PLN")
     yield polaczenie
     polaczenie.close()
 
@@ -55,8 +58,17 @@ def _zasiej_fakture(conn, brutto: str, data_wystawienia: str, numer: str) -> int
     return int(kursor.lastrowid)
 
 
+def _zasiej_rachunek(conn, iban: str, waluta: str) -> None:
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, nazwa_banku, "
+        "waluta, zrodlo, aktywny, domyslny) VALUES ('wlasny', ?, 'Firma testowa', ?, NULL, ?, 'recznie', 1, 0)",
+        (NIP_TESTOWY, iban, waluta),
+    )
+    conn.commit()
+
+
 def _zasiej_zaplate_z_wyciagu(
-    conn, faktura_id: int, kwota: str, data_waluty: str, rachunek: str, hash_: str
+    conn, faktura_id: int, kwota: str, data_waluty: str, rachunek: str, hash_: str, rachunek_wlasny: str = _RACHUNEK_WLASNY_PLN
 ) -> None:
     conn.execute(
         """
@@ -64,10 +76,10 @@ def _zasiej_zaplate_z_wyciagu(
             (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
              typ_zrodla, hash_pozycji, kontrahent_rachunek, faktura_zakupu_id,
              pewnosc_dopasowania, data_zlecenia)
-        VALUES ('PL00', ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne', ?)
+        VALUES (?, ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne', ?)
         """,
         # Dzień zlecenia jawnie równy dacie waluty: bez niego program nie orzeka o zapłacie (zob. komunikat kosztu).
-        (data_waluty, f"-{kwota}", hash_, rachunek, faktura_id, data_waluty),
+        (rachunek_wlasny, data_waluty, f"-{kwota}", hash_, rachunek, faktura_id, data_waluty),
     )
     conn.commit()
 

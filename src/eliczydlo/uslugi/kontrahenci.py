@@ -978,7 +978,13 @@ def zapisz_zaplate_bez_rachunku(
                     "Faktura w walucie obcej bez kursu NBP: program nie wie, czy zapłata nie przekracza brutto.",
                     kod="zaplata.brak_kursu",
                 )
-            zaplacono = _zaplacono(conn, faktura_zakupu_id)
+            zaplacono = _zaplacono_pln(conn, faktura_zakupu_id)
+            if zaplacono is None:
+                raise NieprawidloweDaneError(
+                    "Zapłata z rachunku w walucie, której program nie przelicza na złote: nie wiadomo, ile zostało "
+                    "do zapłaty.",
+                    kod="zaplata.brak_kursu",
+                )
             if zaplacono + kwota > brutto:
                 raise NieprawidloweDaneError(
                     f"Zapłaty tej faktury wyniosłyby {formatuj_kwote(zaplacono + kwota)} zł, a brutto to "
@@ -1173,6 +1179,9 @@ def komunikat_kosztu_faktury(
     Zawiadomienie ZAW-NR wiąże się z zapłatą przez najwcześniejszą datę
     złożenia po dacie waluty; `komunikat_kosztu` sprawdza okno 7 dni. Rachunek spoza wykazu ma skutek tylko przy
     czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zapłaty."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    nieprzeliczona = False
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -1207,13 +1216,23 @@ def komunikat_kosztu_faktury(
         }
         platnosci: list[Platnosc] = []
         for w in conn.execute(
-            "SELECT data_waluty, data_zlecenia, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
+            "SELECT data_waluty, data_zlecenia, kwota, kontrahent_rachunek, zaplata_mpp, rachunek_wlasny FROM wyciag_pozycja "
             "WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
             (faktura_zakupu_id,),
         ).fetchall():
             kwota = Decimal(w["kwota"])
             if kwota >= 0:
                 continue
+            # Koszt i wykąz liczymy w złotych, więc zapłata w walucie rachunku idzie po kursie faktury.
+            kwota_pln = _kwota_zaplaty_w_pln(
+                -kwota,
+                bank_dopasowanie.waluta_wyciagu(conn, w["rachunek_wlasny"]),
+                faktura["waluta"],
+                faktura["kurs_nbp"],
+            )
+            if kwota_pln is None:
+                nieprzeliczona = True
+                break
             rachunek = _znormalizuj(w["kontrahent_rachunek"] or "")
             # Dzień zlecenia decyduje o wykazie, o miesiącu i o ZAW-NR. Bez niego program nie orzeka, a data
             # waluty służy tylko jako placeholder pola `data`, który przy nieznanym dniu nie jest czytany.
@@ -1236,7 +1255,7 @@ def komunikat_kosztu_faktury(
             platnosci.append(
                 Platnosc(
                     data=dzien,
-                    kwota=-kwota,
+                    kwota=kwota_pln,
                     w_wykazie=w_wykazie,
                     zaplata_mpp=bool(w["zaplata_mpp"]),
                     zaw_nr=zaw_nr,
@@ -1260,6 +1279,17 @@ def komunikat_kosztu_faktury(
             )
     finally:
         conn.row_factory = poprzednie
+
+    if nieprzeliczona:
+        return KomunikatKosztu(
+            wylaczenia=(),
+            nieustalone=(),
+            ostrzezenia=(),
+            tekst=(
+                "Zapłata z rachunku w walucie, której program nie przelicza na złote (brak kursu NBP w fakturze albo "
+                "inna waluta rachunku). Kwoty kosztu nie podaję, dopóki zapłaty nie da się zestawić z brutto w złotych."
+            ),
+        )
 
     # Próg 15 000 zł jest w złotych, więc brutto idzie po tym samym kursie co `koszt_pln` (udział kosztu w
     # brutto). Bez kursu `None`: komunikat to brak, nie zgadnięta odpowiedź.
@@ -1403,21 +1433,45 @@ def _ostatnie_pozytywne_sprawdzenie(conn: sqlite3.Connection, faktura_zakupu_id:
     return None if wiersz[0] is None else date.fromisoformat(wiersz[0])
 
 
-def _zaplacono(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal:
-    """Suma zapłat faktury zakupu: obciążenia z wyciągu i zapłaty bez rachunku. Suma w Pythonie na `Decimal`."""
-    kwoty = [
-        -Decimal(w[0])
-        for w in conn.execute(
-            "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
-        ).fetchall()
-    ]
-    kwoty += [
-        Decimal(w[0])
-        for w in conn.execute(
-            "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
-        ).fetchall()
-    ]
-    return sum(kwoty, Decimal(0))
+def _kwota_zaplaty_w_pln(
+    kwota: Decimal, waluta_rachunku: str | None, waluta: str, kurs_nbp: str | None
+) -> Decimal | None:
+    """Zapłata z rachunku w złotych, żeby dało się ją zestawić z brutto faktury w złotych. Waluta rachunku musi być znana
+    (dopasowanie wiąże z fakturą tylko pozycje z znaną walutą), bo program nie zgaduje. Złotowa idzie wprost, a w walucie
+    faktury przelicza się kursem z faktury, tym samym co brutto w złotych. Inna waluta albo brak kursu to `None`."""
+    if waluta_rachunku is None:
+        return None
+    if waluta_rachunku == "PLN":
+        return kwota
+    if waluta_rachunku == waluta:
+        return _brutto_pln(kwota, waluta, kurs_nbp)
+    return None
+
+
+def _zaplacono_pln(conn: sqlite3.Connection, faktura_zakupu_id: int) -> Decimal | None:
+    """Suma zapłat faktury zakupu w złotych: obciążenia z wyciągu (tylko ujemne pozycje) i zapłaty bez rachunku.
+    `None`, gdy któraś pozycja wyciągu nie daje się przeliczyć na złote."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    faktura = conn.execute("SELECT waluta, kurs_nbp FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    suma = Decimal(0)
+    for w in conn.execute(
+        "SELECT kwota, rachunek_wlasny FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchall():
+        kwota = Decimal(w[0])
+        if kwota >= 0:
+            continue
+        w_pln = _kwota_zaplaty_w_pln(
+            -kwota, bank_dopasowanie.waluta_wyciagu(conn, w[1]), faktura[0], faktura[1]
+        )
+        if w_pln is None:
+            return None
+        suma += w_pln
+    for g in conn.execute(
+        "SELECT kwota FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+    ).fetchall():
+        suma += Decimal(g[0])
+    return suma
 
 
 def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[PlatnoscDoZaplaty, ...]:
@@ -1435,8 +1489,10 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
     for faktura in faktury_do_zaplaty(conn):
         if faktura.faktura_zakupu_id in pominiete:
             continue
-        zaplacono = _zaplacono(conn, faktura.faktura_zakupu_id)
-        zaplacona = faktura.brutto_pln is not None and zaplacono >= faktura.brutto_pln
+        zaplacono = _zaplacono_pln(conn, faktura.faktura_zakupu_id)
+        zaplacona = (
+            zaplacono is not None and faktura.brutto_pln is not None and zaplacono >= faktura.brutto_pln
+        )
         sprawdzony_dnia = _ostatnie_pozytywne_sprawdzenie(conn, faktura.faktura_zakupu_id)
         powyzej_progu = faktura.brutto_pln is None or faktura.brutto_pln > prog
         # Zapłacona faktura wraca na listę tylko wtedy, gdy zapłata może mieć skutek w kosztach: powyżej progu
@@ -1458,6 +1514,11 @@ def do_zaplaty(conn: sqlite3.Connection, data_platnosci: date) -> tuple[Platnosc
             mpp: str | None
             if zaplacona:
                 mpp = "Faktura jest już zapłacona: nie rób drugiego przelewu."
+            elif zaplacono is None:
+                mpp = (
+                    "Zapłata z rachunku w walucie, której program nie przelicza na złote: nie wiadomo, "
+                    "ile zostało do zapłaty."
+                )
             elif faktura.brutto_pln is not None and zaplacono > 0:
                 # Komunikat MPP dotyczy całej faktury (VAT i brutto z faktury), więc przy częściowej zapłacie
                 # przelew z niego by nadpłacił. Program pokazuje, ile zapłacono i ile zostało, i nie podaje kwoty MPP.
