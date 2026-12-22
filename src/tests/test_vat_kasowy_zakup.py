@@ -26,6 +26,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.jpk import v7k
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
 from eliczydlo.rejestr_vat import model as rv
@@ -516,6 +517,7 @@ def test_nabywca_memorialowy_z_zakupem_p16_odlicza_z_zaplat(conn, cfg):
 def test_koszt_kpir_zakupu_p16_ksieguje_sie_od_razu_netto(conn, cfg):
     """Koszt w KPiR idzie od razu w miesiącu wpływu, netto 1000,00 zł. VAT wchodzi z zapłat (test wyżej). Odmowa
     z rejestru cofała księgowanie KPiR w tej samej transakcji, więc bez poprawki koszt nie był zapisany."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     faktura_id = _zakup_p16_memorialowy(conn)
 
     wynik = uslugi_kpir.zaksieguj_zakup_i_eksportuj(
