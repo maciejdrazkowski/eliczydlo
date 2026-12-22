@@ -16,6 +16,7 @@ w jednej transakcji), a wiersz JPK sprawdzają przez `jpk.dane.zbierz` i
 from __future__ import annotations
 
 import dataclasses
+import json
 from decimal import Decimal
 from pathlib import Path
 
@@ -141,6 +142,119 @@ def test_prezent_w_ewidencji_do_100_zl_w_roku_wyłaczony_a_ponad_opodatkowany(co
     assert drugi.powod_braku_vat is not None
     assert trzeci.powod_braku_vat is None
     assert trzeci.kwoty == {"k_19": Decimal("1.00"), "k_20": Decimal("0.23")}
+
+
+def _anuluj(conn, dowod: str, powod: str = "pomyłka przy wpisie") -> str:
+    return uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(
+        conn, kontekst=_kontekst(), dowod=dowod, powod=powod
+    )
+
+
+def test_anulowany_dokument_wypada_z_jpk_a_numer_sie_nie_zwalnia(conn):
+    """Towar 5000 zamiast 500: po anulowaniu JPK nie ma tego wiersza, a poprawny dokument
+    dostaje kolejny numer (WEW/2026/0002), bo numer anulowanego zostaje zajety. K_19 = 500,00."""
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    assert [w.dowod_sprzedazy for w in dane.zbierz(conn, _OKRES).sprzedaz if w.typ_dokumentu == "WEW"] == [
+        "WEW/2026/0001"
+    ]
+
+    assert _anuluj(conn, pomylka.dowod) == "Anulowano WEW/2026/0001. Poprawny dokument wystaw od nowa."
+
+    okres = dane.zbierz(conn, _OKRES)
+    assert [w.dowod_sprzedazy for w in okres.sprzedaz if w.typ_dokumentu == "WEW"] == []
+    assert okres.k_19 == Decimal("0")
+    poprawny = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+    assert poprawny.dowod == "WEW/2026/0002"
+    assert dane.zbierz(conn, _OKRES).k_19 == Decimal("500.00")
+    assert _liczba_wierszy(conn) == 2
+
+
+def test_anulowany_prezent_nie_zuzywa_limitu_rocznego(conn):
+    """Prezent 90 zł w ewidencji, anulowany: limit 100 zł jest znowu pusty. Wtedy 60 zł i 40 zł
+    mieszczą się w granicy z art. 7 ust. 4 pkt 1 (oba wyłączone). Bez filtra anulowany 90 zł
+    liczyłoby się w limit i 60 zł wychodziłoby ponad limit."""
+    kw = dict(rodzaj="prezent", stawka="23", ilosc="1", odliczenie="tak", ewidencja="tak")
+    pomylka = _zapisz(conn, wartosc="90,00", **kw)
+    _anuluj(conn, pomylka.dowod)
+
+    pierwszy = _zapisz(conn, wartosc="60,00", **kw)
+    drugi = _zapisz(conn, wartosc="40,00", **kw)
+
+    assert pierwszy.powod_braku_vat is not None
+    assert drugi.powod_braku_vat is not None
+
+
+def test_anulowanie_odmawia_bez_powodu_i_drugi_raz(conn):
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+    with pytest.raises(NieprawidloweDaneError, match="wymaga powodu"):
+        _anuluj(conn, wynik.dowod, powod="   ")
+    _anuluj(conn, wynik.dowod)
+    with pytest.raises(NieprawidloweDaneError, match="już anulowany"):
+        _anuluj(conn, wynik.dowod, powod="drugi raz")
+
+
+def test_anulowanie_po_nieistniejacym_numerze_odmawia_bez_zmian(conn):
+    _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+    with pytest.raises(NieprawidloweDaneError, match="Brak dokumentu wewnętrznego WEW/2026/0009"):
+        _anuluj(conn, "WEW/2026/0009")
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_wewnetrzny WHERE anulowany_powod IS NULL").fetchone()[0] == 1
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.dokument_wewnetrzny.anulowanie'"
+    ).fetchone()[0] == 0
+
+
+def test_anulowanie_zostawia_slad_w_dzienniku_z_kwotami_i_powodem(conn):
+    """Anulowanie wpisuje do dziennika dane przed (w tym kwoty K) i po (numer, powód) w tej samej
+    transakcji. Bez tego JPK traci wiersz i nie wiadomo, kiedy ani dlaczego."""
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+
+    _anuluj(conn, pomylka.dowod, powod="pomyłka: 5000 zamiast 500")
+
+    wpisy = conn.execute(
+        "SELECT encja, encja_id, dane_przed, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'rejestr_vat.dokument_wewnetrzny.anulowanie'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    encja, encja_id, przed, po = wpisy[0]
+    assert (encja, encja_id) == ("rejestr_vat_wewnetrzny", pomylka.rejestr_id)
+    przed = json.loads(przed)
+    assert przed["dowod_sprzedazy"] == "WEW/2026/0001"
+    assert przed["anulowany_powod"] is None
+    assert (przed["k_19"], przed["k_20"]) == ("5000.00", "1150.00")
+    assert json.loads(po) == {"dowod_sprzedazy": "WEW/2026/0001", "anulowany_powod": "pomyłka: 5000 zamiast 500"}
+
+
+def _zloz_jpk(conn, rodzaj: str, okres: str, status: str = "przyjete") -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', ?, ?, '2027-01-20', ?, 'recznie')",
+        (rodzaj, okres, status),
+    )
+    conn.commit()
+
+
+def test_anulowanie_bez_przyjetego_jpk_nie_przypomina_o_korekcie(conn):
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zloz_jpk(conn, "JPK_V7M", _OKRES, status="odrzucone")
+
+    assert _anuluj(conn, pomylka.dowod) == "Anulowano WEW/2026/0001. Poprawny dokument wystaw od nowa."
+
+
+def test_anulowanie_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(conn):
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zloz_jpk(conn, "JPK_V7M", _OKRES)
+
+    assert _anuluj(conn, pomylka.dowod).endswith(
+        "trzeba wysłać korektę ewidencji w ciągu 14 dni (art. 109 ust. 3e ustawy o VAT)."
+    )
+
+
+def test_anulowanie_za_kwartal_z_przyjetym_jpk_v7k_przypomina_o_korekcie(conn):
+    """Złożenie V7K zapisane na listopadzie obejmuje grudniowy dokument, bo kwartał to październik-grudzień."""
+    pomylka = _zapisz(conn, rodzaj="przekazanie", wartosc="5000,00", stawka="23", odliczenie="tak")
+    _zloz_jpk(conn, "JPK_V7K", "2026-11")
+
+    assert "14 dni" in _anuluj(conn, pomylka.dowod)
 
 
 def test_limit_roczny_liczy_tylko_te_osobe(conn):
@@ -317,3 +431,25 @@ def test_cli_prezent_bez_ewidencji_jest_odmowa_z_komunikatem(repo, capsys):
 
     assert kod == 1
     assert "BŁĄD" in capsys.readouterr().out
+
+
+def test_cli_anuluj_dokument_wewnetrzny_zostawia_numer_i_wychodzi_z_jpk(repo, capsys):
+    argv = ["--config", str(repo / "config.toml"), "rejestr-vat"]
+    assert main(argv + [
+        "dokument-wewnetrzny", "--rodzaj", "przekazanie", "--data", _DATA, "--odbiorca", "Anna Nowak",
+        "--wartosc", "5000,00", "--stawka", "23", "--odliczenie", "tak",
+    ]) == 0
+
+    assert main(argv + ["dokument-wewnetrzny-anuluj", "--numer", "WEW/2026/0001", "--powod", "pomy\u0142ka: 5000 zamiast 500"]) == 0
+    assert "Anulowano WEW/2026/0001" in capsys.readouterr().out
+
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_wewnetrzny WHERE id = 1").fetchone()[0] == (
+            "pomy\u0142ka: 5000 zamiast 500"
+        )
+    finally:
+        conn.close()
+
+    assert main(argv + ["dokument-wewnetrzny-anuluj", "--numer", "WEW/2026/0001", "--powod", "drugi raz"]) == 1
+    assert "ju\u017c anulowany" in capsys.readouterr().out

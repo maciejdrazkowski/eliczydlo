@@ -8,8 +8,8 @@ Materiał leży w katalogu PODMIOTU (`{[sekrety].katalog}/{NIP}/`), nie
 wprost w katalogu wspólnym: certyfikat KSeF jest wydawany na NIP, a nazwy
 plików są kluczowane samym środowiskiem, więc bez tego segmentu dwa
 podmioty wskazujące ten sam katalog dzieliłyby jeden `ksef-prod.p12`.
-Rozstrzyga to `sciezka_sekretu` niżej — razem z łagodną migracją starego,
-płaskiego układu jednopodmiotowego.
+Rozstrzyga to `sciezka_sekretu` niżej. Płaski układ sprzed podziału na
+podmioty nie jest czytany.
 
 Źródło sekretów wybiera wymagany klucz `[sekrety] zrodlo`:
 `dpapi` to opisany wyżej katalog na laptopie, a
@@ -31,7 +31,6 @@ Moduł pilnuje dwóch zasad:
 from __future__ import annotations
 
 import os
-import re
 import tomllib
 from dataclasses import dataclass
 from datetime import date
@@ -166,37 +165,6 @@ def _katalog_poswiadczen() -> Path:
     return Path(surowa)
 
 
-#: Nazwa katalogu, którą wolno uznać za segment podmiotu w katalogu
-#: sekretów. NIP jest dziesięciocyfrowy — katalog `stare-kopie` obok
-#: `1122003017` nie może udawać drugiego podmiotu.
-_KATALOG_PODMIOTU = re.compile(r"\d{10}")
-
-
-def _uklad_jednopodmiotowy_wolno_przyjac(cfg: Konfiguracja) -> bool:
-    """Czy płaski (przedpodmiotowy) układ katalogu sekretów wolno uznać
-    za należący do BIEŻĄCEGO podmiotu — patrz `sciezka_sekretu`.
-
-    Wolno dokładnie wtedy, gdy w katalogu wspólnym nie ma podkatalogu
-    INNEGO podmiotu. Dopóki go nie ma, instalacja jest jednopodmiotowa i
-    płaski materiał nie ma innego właściciela niż ten jeden. Gdy się
-    pojawi, materiał leżący płasko przestaje mieć jednoznacznego
-    właściciela i program NIE zgaduje, czyj jest — wtedy `sciezka_
-    sekretu` wskazuje już wyłącznie katalog własny podmiotu, a wołający
-    dostaje swoją zwykłą odmowę z instrukcją (`ksef.auth`, `jpk.bramka`),
-    zamiast po cichu podpisać fakturę cudzym certyfikatem."""
-    try:
-        wspolny = cfg.sekrety_katalog_wspolny
-        moj = cfg.firma_nip
-    except KeyError:
-        return False
-    if not wspolny.is_dir():
-        return False
-    return not any(
-        wpis.is_dir() and wpis.name != moj and _KATALOG_PODMIOTU.fullmatch(wpis.name)
-        for wpis in wspolny.iterdir()
-    )
-
-
 def sciezka_sekretu(cfg: Konfiguracja, nazwa: str) -> Path:
     """Gdzie leży plik sekretu `nazwa` dla podmiotu z `cfg`.
 
@@ -204,80 +172,50 @@ def sciezka_sekretu(cfg: Konfiguracja, nazwa: str) -> Path:
     modułu (i `uslugi.diagnostyka`) woła wyłącznie to, żeby odczyt i
     komunikat „wklej tutaj" nie rozjechały się na dwie różne ścieżki.
 
-    Kolejność, jawnie:
+    Źródło `dpapi`: `{[sekrety].katalog}/{NIP}/<nazwa>`. Płaski plik leżący
+    wprost w katalogu wspólnym (układ sprzed podziału na podmioty) NIE jest
+    czytany. Program nie zgaduje, czyj jest: gdy dwa podmioty dzielą katalog
+    wspólny, płaski plik nie ma jednoznacznego właściciela, a rejestr podmiotów
+    leży w `uslugi`, poza `core`, więc ta warstwa nie wie, ilu ich jest.
+    Materiał przenosi się ręcznie do katalogu podmiotu.
 
-    1. `cfg.sekrety_katalog` — katalog TEGO podmiotu (`{wspólny}/{NIP}`).
-       Docelowy układ; jeśli plik tam jest, nic więcej się nie dzieje.
-    2. `cfg.sekrety_katalog_wspolny` — płaski układ sprzed podziału na
-       podmioty, przyjmowany ZA WŁASNY, gdy plik tam leży, a katalog
-       wspólny nie zawiera podkatalogu żadnego innego podmiotu
-       (`_uklad_jednopodmiotowy_wolno_przyjac`).
-    3. inaczej: ścieżka z punktu 1, nieistniejąca — czyli zwykłe „nie ma
-       sekretu", które wołający już umie obsłużyć.
-
-    **Decyzja o migracji łagodnej.** Wariant przyjęty to
-    AUTOMATYCZNE PRZYJĘCIE STAREGO POŁOŻENIA dla bieżącego podmiotu, a
-    nie żądanie ręcznej przeprowadzki. Powód jest ten sam, który każe
-    temu modułowi nie zapisywać `secrets.toml` (patrz docstring modułu):
-    plik sekretów należy do właściciela, więc program nie ma prawa
-    unieruchomić mu konfiguracji jednostronną zmianą układu katalogu.
-    Program też niczego tu nie PRZENOSI — przeniesienie pliku z kluczem
-    prywatnym to operacja właściciela, nie skutek uboczny odczytu.
-
-    Cena tego wariantu jest nazwana wprost: dopóki instalacja jest
-    jednopodmiotowa, config wskazujący cudzy katalog wspólny przeczyta
-    leżący tam płasko materiał. Domknięcie tego przypadku wymagałoby
-    sprawdzenia NIP-u W CERTYFIKACIE, czyli hasła do `.p12` przy każdym
-    rozstrzyganiu ścieżki — a to jest droższe i bardziej awaryjne niż
-    problem, który rozwiązuje. Krok 2 gaśnie w momencie, w którym pojawia
-    się drugi podmiot, czyli dokładnie wtedy, gdy dwuznaczność zaczyna
-    być realna.
-
-    **Źródło `systemd-credentials`.** Gdy `[sekrety]
-    zrodlo` wskazuje poświadczenia systemd, powyższy układ nie
-    obowiązuje: plik to `$CREDENTIALS_DIRECTORY/<NIP>.<nazwa>`
-    (`nazwa_poswiadczenia`), bez kroku 2, bo na serwerze nie ma starego
-    układu do przyjęcia. Brak klucza `zrodlo` to odmowa
-    (`zrodlo_sekretow`)."""
+    Źródło `systemd-credentials`: `$CREDENTIALS_DIRECTORY/<NIP>.<nazwa>`
+    (`nazwa_poswiadczenia`). Brak klucza `zrodlo` to odmowa (`zrodlo_sekretow`)."""
     if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
         return _katalog_poswiadczen() / nazwa_poswiadczenia(cfg, nazwa)
-    wlasna = cfg.sekrety_katalog / nazwa
-    if wlasna.exists():
-        return wlasna
-    stara = cfg.sekrety_katalog_wspolny / nazwa
-    if stara.is_file() and _uklad_jednopodmiotowy_wolno_przyjac(cfg):
-        return stara
-    return wlasna
+    return cfg.sekrety_katalog / nazwa
 
 
-def ostrzezenie_ukladu_sekretow(cfg: Konfiguracja, *nazwy: str) -> str | None:
-    """Świadomy komunikat o tym, że któryś z `nazwy` został wzięty ze
-    STAREGO, płaskiego układu katalogu sekretów (krok 2 w
-    `sciezka_sekretu`). `None`, gdy wszystko idzie z katalogu podmiotu.
+def komunikat_ukladu_plaskiego(cfg: Konfiguracja, nazwa: str) -> str | None:
+    """Komunikat o pliku `nazwa`, który leży w starym, płaskim układzie
+    (wprost w `[sekrety] katalog`), a nie w katalogu podmiotu. `None`, gdy
+    plik jest w katalogu podmiotu albo nigdzie nie leży.
 
-    Płynie tą samą drogą co ostrzeżenie o jawnym haśle do `.p12`:
-    jako WARTOŚĆ w `CertyfikatKSeF.ostrzezenie_bezpieczenstwa`, nie jako
-    `print` — warstwa domenowa nie wie, czy woła ją CLI czy wątek
-    roboczy GUI. Milcząca migracja byłaby gorsza od żadnej: właściciel
-    dowiedziałby się o rozdzieleniu sekretów dopiero przy drugim
-    podmiocie, na komunikacie „nie ma certyfikatu".
-
-    Przy źródle `systemd-credentials` starego układu nie ma, więc nie ma
-    też czego zgłaszać."""
+    Plik NIE jest czytany, tylko sprawdzany pod kątem istnienia: program nie
+    wie, czyj jest, więc nie przyjmuje jego treści. Komunikat podaje pełną
+    ścieżkę źródłową i docelową, żeby właściciel przeniósł plik bez zgadywania.
+    Przy źródle `systemd-credentials` układu płaskiego nie ma, więc `None`."""
     if zrodlo_sekretow(cfg) == ZRODLO_SYSTEMD:
         return None
-    wspolny = cfg.sekrety_katalog_wspolny
-    przyjete = [n for n in nazwy if sciezka_sekretu(cfg, n).parent == wspolny]
-    if not przyjete:
+    stary = cfg.sekrety_katalog_wspolny / nazwa
+    if sciezka_sekretu(cfg, nazwa).is_file() or not stary.is_file():
         return None
+    nowy = sciezka_sekretu(cfg, nazwa)
     return (
-        f"sekrety {', '.join(sorted(przyjete))} leżą jeszcze w starym, "
-        f"wspólnym katalogu {wspolny} — program przyjął je za materiał "
-        f"podmiotu {cfg.firma_nip}. Przenieś je do {cfg.sekrety_katalog}, "
-        "zanim ta instalacja zacznie obsługiwać drugi podmiot: certyfikat "
-        "KSeF jest wydawany na NIP i dwa podmioty nie mogą dzielić jednej "
-        "nazwy pliku."
+        f"Plik {stary} leży w starym, wspólnym katalogu sekretów. Program czyta "
+        f"sekrety podmiotu NIP {cfg.firma_nip} tylko z jego katalogu, więc go "
+        f"nie użyje. Przenieś plik do {nowy} (utwórz katalog {nowy.parent}, "
+        "jeśli go nie ma). Sprawdź przy tym, czy plik należy do tego podmiotu."
     )
+
+
+def _odmow_przy_ukladzie_plaskim(cfg: Konfiguracja, nazwa: str) -> None:
+    """Odmowa, gdy `nazwa` brakuje w katalogu podmiotu, a leży w starym układzie.
+    Bez tego wołający dostałby `None` i wziąłby brak sekretu za brak konfiguracji
+    (produkcja: „brak certyfikatu”, test: po cichu self-signed)."""
+    komunikat = komunikat_ukladu_plaskiego(cfg, nazwa)
+    if komunikat is not None:
+        raise SekretyError(komunikat, kod="sekrety.uklad_plaski")
 
 
 def _haslo_p12(cfg: Konfiguracja, srodowisko: str) -> tuple[bytes | None, str | None]:
@@ -431,7 +369,9 @@ def _haslo_smtp_z_poswiadczenia(cfg: Konfiguracja) -> str | None:
 
 def wczytaj_haslo_smtp(cfg: Konfiguracja) -> str | None:
     """Hasło konta SMTP (`[mail] uzytkownik`) podmiotu z `cfg`. Zwraca
-    `None`, gdy sekretu nie ma — to NIE jest błąd tego modułu: wołający
+    `None`, gdy sekretu nie ma w katalogu podmiotu — to NIE jest błąd tego
+    modułu (chyba że `secrets.toml` leży w starym układzie płaskim, wtedy
+    odmowa z komunikatem o przeniesieniu). Wołający
     (`uslugi.mail`) decyduje, czy brak hasła ma zatrzymać wysyłkę z
     czytelnym `KonfiguracjaError` (tak, wysyłka bez hasła jest
     odmawiana, nie ponawiana).
@@ -452,6 +392,7 @@ def wczytaj_haslo_smtp(cfg: Konfiguracja) -> str | None:
         return _haslo_smtp_z_poswiadczenia(cfg)
     plik = sciezka_sekretu(cfg, "secrets.toml")
     if not plik.is_file():
+        _odmow_przy_ukladzie_plaskim(cfg, "secrets.toml")
         return None
     with plik.open("rb") as f:
         dane = tomllib.load(f)
@@ -469,10 +410,12 @@ def wczytaj_haslo_smtp(cfg: Konfiguracja) -> str | None:
 def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSeF | None:
     """Wczytuje `ksef-{srodowisko}.p12` z katalogu sekretów.
 
-    Zwraca `None`, jeśli pliku nie ma — to NIE jest błąd tego modułu:
-    wołający (`ksef.auth`) decyduje, czy brak certyfikatu produkcyjnego
-    ma zatrzymać program (środowisko prod) czy sięgnąć po fallback
-    (środowisko test).
+    Zwraca `None`, jeśli pliku nie ma w katalogu podmiotu — to NIE jest
+    błąd tego modułu: wołający (`ksef.auth`) decyduje, czy brak certyfikatu
+    produkcyjnego ma zatrzymać program (środowisko prod) czy sięgnąć po
+    fallback (środowisko test). Wyjątek: plik leży w starym układzie płaskim,
+    wtedy odmawia z komunikatem, dokąd go przenieść, bo fallback zmilczałby
+    prawdziwą przyczynę (`_odmow_przy_ukladzie_plaskim`).
     """
     nazwa_p12 = f"ksef-{srodowisko}.p12"
     plik = sciezka_sekretu(cfg, nazwa_p12)
@@ -484,7 +427,6 @@ def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSe
         tekst
         for tekst in (
             ostrzezenie_hasla,
-            ostrzezenie_ukladu_sekretow(cfg, nazwa_p12, "secrets.toml"),
         )
         if tekst
     ) or None
@@ -492,6 +434,9 @@ def wczytaj_certyfikat_ksef(cfg: Konfiguracja, srodowisko: str) -> CertyfikatKSe
     try:
         klucz, cert, _dodatkowe = pkcs12.load_key_and_certificates(dane, haslo)
     except Exception as exc:  # cryptography rzuca różne typy zależnie od wady pliku
+        if haslo is None:
+            # Zaszyfrowany plik bez hasła: najczęściej hasło zostało w starym `secrets.toml`.
+            _odmow_przy_ukladzie_plaskim(cfg, "secrets.toml")
         raise SekretyError(f"Nie udało się odczytać {plik}: {exc}", kod="sekrety.certyfikat_ksef_nieczytelny") from exc
 
     if klucz is None or cert is None:
@@ -519,6 +464,7 @@ def wczytaj_certyfikat_offline_ksef(cfg: Konfiguracja, srodowisko: str) -> Certy
     nazwa_p12 = f"ksef-offline-{srodowisko}.p12"
     plik = sciezka_sekretu(cfg, nazwa_p12)
     if not plik.is_file():
+        _odmow_przy_ukladzie_plaskim(cfg, nazwa_p12)
         return None
     try:
         klucz, cert, _dodatkowe = pkcs12.load_key_and_certificates(plik.read_bytes(), None)
@@ -553,6 +499,7 @@ def wczytaj_klucz_gus(cfg: Konfiguracja) -> str | None:
     idzie do środowiska testowego z kluczem publicznym."""
     plik = sciezka_sekretu(cfg, "klucz-gus.txt")
     if not plik.is_file():
+        _odmow_przy_ukladzie_plaskim(cfg, "klucz-gus.txt")
         return None
     klucz = plik.read_text(encoding="utf-8").strip()
     return klucz or None

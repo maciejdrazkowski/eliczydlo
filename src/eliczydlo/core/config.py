@@ -430,9 +430,10 @@ class Konfiguracja:
         zostaje bezwzględna i jest wtedy WSPÓLNA — stąd nazwa i stąd
         segment NIP-u w `sekrety_katalog` niżej.
 
-        Ta właściwość jest do zaglądania w układ katalogu (migracja
-        łagodna w `core.sekrety`), nie do czytania sekretów. Materiał
-        czyta się przez `core.sekrety.sciezka_sekretu`."""
+        Ta właściwość służy do wskazania starego, płaskiego układu w
+        komunikacie `core.sekrety` (plik wprost w katalogu wspólnym nie jest
+        czytany), nie do czytania sekretów. Materiał czyta się przez
+        `core.sekrety.sciezka_sekretu`."""
         surowa = Path(self.dane_surowe["sekrety"]["katalog"])
         if surowa.is_absolute():
             return surowa

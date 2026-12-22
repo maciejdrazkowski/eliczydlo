@@ -516,6 +516,48 @@ def test_dokument_wewnetrzny_dziala_tez_dla_spolki(klient, csrf_sesji, baza_ksie
     assert wiersz(ustawienia, "SELECT k_19, k_20 FROM rejestr_vat_wewnetrzny") == ("200.00", "46.00")
 
 
+@pokrywa_mutacje("anuluj_dokument_wewnetrzny")
+@JDG
+def test_anulowanie_wewnetrznego_po_numerze_z_potwierdzeniem_zostawia_slad(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    klient.post("/faktury-zakup/dokument-wewnetrzny", data=_dane_wewnetrzne(csrf_sesji))
+    dane = {
+        **_podstawa(csrf_sesji),
+        "dowod": "WEW/2026/0001",
+        "powod": "pomyłka przy wpisie",
+        "potwierdzenie": "ANULUJ WEW/2026/0001",
+    }
+
+    odp = klient.post("/faktury-zakup/dokument-wewnetrzny/anuluj", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    assert "Anulowano WEW/2026/0001" in odp.text
+    assert wiersz(ustawienia, "SELECT anulowany_powod FROM rejestr_vat_wewnetrzny") == ("pomyłka przy wpisie",)
+    assert liczba(
+        ustawienia,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.dokument_wewnetrzny.anulowanie'",
+    ) == 1
+
+
+@JDG
+def test_anulowanie_wewnetrznego_bez_potwierdzenia_nic_nie_zmienia(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    klient.post("/faktury-zakup/dokument-wewnetrzny", data=_dane_wewnetrzne(csrf_sesji))
+    dane = {
+        **_podstawa(csrf_sesji),
+        "dowod": "WEW/2026/0001",
+        "powod": "pomyłka przy wpisie",
+        "potwierdzenie": "WEW/2026/0001",
+    }
+
+    odp = klient.post("/faktury-zakup/dokument-wewnetrzny/anuluj", data=dane)
+
+    assert odp.status_code == 400, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM rejestr_vat_wewnetrzny WHERE anulowany_powod IS NULL") == 1
+
+
 # --- dekretacja (księgi handlowe) ---------------------------------------
 
 

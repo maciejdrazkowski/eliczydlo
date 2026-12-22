@@ -54,7 +54,7 @@ from typing import Callable, Literal
 
 import httpx
 
-from eliczydlo.core import dziennik
+from eliczydlo.core import dziennik, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
@@ -68,7 +68,7 @@ from eliczydlo.oss import sprzedaz as oss_sprzedaz
 from eliczydlo.kontrahenci import bialalista
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
-from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, PodatkiError, nazwa_bledu
+from eliczydlo.bledy import FakturaOdrzuconaError, FakturyError, PodatkiError, SekretyError, nazwa_bledu
 from eliczydlo.ksef.proba import odmow_gdy_otwarta, otworz_probe
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
@@ -305,6 +305,15 @@ def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None
     return wiersz[0], wiersz[1]
 
 
+def _odmow_przy_ukladzie_plaskim_certyfikatu(cfg: Konfiguracja, srodowisko: str) -> None:
+    """Certyfikat KSeF w starym, płaskim układzie katalogu sekretów odmawia przed rezerwacją
+    numeru (reguła twarda 8). Ta sama reguła co `ksef.auth`, która bez tego odmawiałaby dopiero
+    po otwarciu próby wysyłki i zostawiała ją otwartą, choć do KSeF nic nie wyszło."""
+    komunikat = sekrety.komunikat_ukladu_plaskiego(cfg, f"ksef-{srodowisko}.p12")
+    if komunikat is not None:
+        raise SekretyError(komunikat, kod="sekrety.uklad_plaski")
+
+
 def sprawdz_przed_numerem(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -313,10 +322,14 @@ def sprawdz_przed_numerem(
     seria: numeracja.Seria,
     nabywca_nip: str,
     potwierdzono_9a: bool,
+    tryb: TrybWystawienia,
+    srodowisko: str | None,
 ) -> None:
     """Odmowy, które `wystaw` zgłasza PRZED rezerwacją numeru i PRZED
     KSeF. Woła je też adapter planu przed oznaczeniem planu jako
     `wystawiana`, więc odmowa pada zanim cokolwiek zostanie zapisane.
+    Tryb online sprawdza też certyfikat KSeF środowiska (`srodowisko` albo domyślne z configu);
+    tryb offline nie łączy się z KSeF, więc go nie dotyczy.
 
     Otwarta próba KSeF sprawdza się tylko na NIEDOKOŃCZONYM szkicu: jeśli
     szkicu nie ma, nie ma też próby, którą trzeba by rozstrzygnąć. Ten
@@ -324,6 +337,8 @@ def sprawdz_przed_numerem(
     rezerwacji numeru, bo między tę odmową a rezerwacją mógł ktoś zapisać
     próbę."""
     stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
+    if tryb != "offline":
+        _odmow_przy_ukladzie_plaskim_certyfikatu(cfg, srodowisko or cfg.ksef_srodowisko_domyslne)
     _rachunek_wlasny_domyslny(conn)
     szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
     if szkic is not None:
@@ -523,7 +538,14 @@ def wystaw(
             "Faktura serii FK musi wskazywać fakturę korygowaną, a faktura "
             "serii FV nie może jej wskazywać.", kod="faktury.wystaw_faktury")
     sprawdz_przed_numerem(
-        cfg, conn, rok=rok, seria=seria, nabywca_nip=nabywca_nip, potwierdzono_9a=potwierdzono_9a
+        cfg,
+        conn,
+        rok=rok,
+        seria=seria,
+        nabywca_nip=nabywca_nip,
+        potwierdzono_9a=potwierdzono_9a,
+        tryb=tryb,
+        srodowisko=srodowisko,
     )
     rachunek_iban, rachunek_bank = _rachunek_wlasny_domyslny(conn)
 

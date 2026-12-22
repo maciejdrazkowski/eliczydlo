@@ -1447,6 +1447,8 @@ def wystaw_fakture_z_planu(
             rok=data_planu.year,
             nabywca_nip=plan.nabywca_nip,
             potwierdzono_9a=potwierdzono_9a,
+            tryb=tryb,
+            srodowisko=srodowisko,
         )
     else:
         uslugi_faktury.sprawdz_przed_numerem(
@@ -1455,6 +1457,8 @@ def wystaw_fakture_z_planu(
             rok=data_planu.year,
             nabywca_nip=plan.nabywca_nip,
             potwierdzono_9a=potwierdzono_9a,
+            tryb=tryb,
+            srodowisko=srodowisko,
         )
     def zbuduj_dane_planu(numer: str) -> DaneFaktury:
         # `wystaw` woła to PO rezerwacji numeru, a PRZED otwarciem próby KSeF:
@@ -2363,6 +2367,20 @@ def zapisz_dokument_wewnetrzny(
         odliczenie=odliczenie,
         ewidencja=ewidencja,
     )
+
+
+def anuluj_dokument_wewnetrzny(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dowod: str,
+    powod: str,
+) -> str:
+    """Anulowanie dokumentu wewnętrznego VAT po numerze `WEW/RRRR/NNNN`: ta sama funkcja co
+    `rejestr-vat dokument-wewnetrzny-anuluj`, okno i strona. `cfg` stoi pierwszy z tego samego powodu co
+    w `zapisz_dokument_wewnetrzny`. Odmowa (brak numeru, brak powodu, już anulowany) zostaje bez zmian w bazie."""
+    return uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(conn, kontekst=kontekst, dowod=dowod, powod=powod)
 
 
 def zapisz_raport_kasy(

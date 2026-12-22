@@ -11,7 +11,7 @@ partia wchodzi w całości albo wcale.
 Duplikaty: plik o numerze i NIP-ie nabywcy już obecnym w bazie (albo w tej
 samej partii) jest duplikatem i przy zatwierdzeniu go POMIJAMY, wypisując go
 w wyniku. Numer obecny w bazie z innym NIP-em nabywcy nie jest odmową (różne
-firmy mają prawo mieć równy numer faktury, a UNIQUE (numer, nabywca_nip) to
+firmy mają prawo mieć równy numer faktury, a unikalność (numer, nabywca_nip) to
 rozstrzyga), ale podgląd go oznacza, żeby właściciel widział, co wchodzi.
 """
 
@@ -114,7 +114,7 @@ def _sciezka_xsd(cfg: Konfiguracja) -> Path:
 
 
 def _sciezka_kopii(cfg: Konfiguracja, faktura: FakturaZImportu) -> Path:
-    # Numer może się powtórzyć dla dwóch różnych nabywców (UNIQUE (numer,
+    # Numer może się powtórzyć dla dwóch różnych nabywców (unikalność (numer,
     # nabywca_nip) na to pozwala), więc do nazwy idzie skrót sha256 pliku.
     numer_pliku = faktura.numer.replace("/", "_")
     return cfg.katalog_zalacznikow / KATALOG_KOPII / f"{numer_pliku}-{faktura.plik_sha256[:8]}.xml"
@@ -253,7 +253,7 @@ def zatwierdz_faktury_fa3(
     # obecny w rejestrze z INNYM NIP-em nabywcy to odmowa CAŁEGO
     # zatwierdzenia — plik opisuje inną fakturę niż ten sam numer w
     # rejestrze, więc ślepe wstawienie drugiego wiersza (na które pozwala
-    # UNIQUE (numer, nabywca_nip)) zaciążyłoby historię. Sprawdzenie idzie
+    # unikalność (numer, nabywca_nip)) zaciążyłoby historię. Sprawdzenie idzie
     # po świeżym odczycie bazy i po partii, nie po uwagach podglądu.
     w_rejestrze = _klucze_rejestru(conn)
     konflikty: list[str] = []

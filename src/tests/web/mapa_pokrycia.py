@@ -114,6 +114,7 @@ MAPA: dict[str, Wpis] = {
     "dodaj_zakup_zagraniczny": Wpis("faktury_zakup", "2"),
     "ustaw_odliczenie_zakupu_zagranicznego": Wpis("faktury_zakup", "2"),
     "zapisz_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
+    "anuluj_dokument_wewnetrzny": Wpis("faktury_zakup", "2"),
     "zapisz_raport_kasy": Wpis("faktury_sprzedaz", "2"),
     # Zapłata spoza wyciągu za fakturę sprzedaży na metodzie kasowej: okno, strona i CLI wołają tę samą funkcję.
     "zaplac_fakture_kasowo": Wpis("faktury_sprzedaz", "2"),

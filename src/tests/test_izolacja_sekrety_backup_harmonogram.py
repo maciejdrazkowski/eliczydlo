@@ -13,8 +13,7 @@ rzeczy nie leżą w katalogu podmiotu i dlatego nie chroni ich nic z powyższych
 
 Każdy z tych trzech dostaje tu parę: test IZOLACJI (dwa katalogi
 konfiguracyjne w `tmp_path`, asercja że ścieżki/nazwy się NIE pokrywają) i
-test REGRESJI układu jednopodmiotowego (istniejąca instalacja właściciela
-ma działać dalej bez ręcznej przeprowadzki).
+test, że płaski układ sprzed podziału na podmioty nie jest czytany.
 
 Czwarta sekcja domyka te trzy od strony odbiorcy: zamiast budować
 configi ręcznie, zakłada dwa podmioty PROCEDURĄ (`uslugi.inicjacja.
@@ -35,12 +34,12 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import BazaError
+from eliczydlo.bledy import BazaError, SekretyError
 from eliczydlo.core import backup, config, db, podmiot as core_podmiot, sekrety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.uslugi import backup as uslugi_backup
-from eliczydlo.uslugi import harmonogram, inicjacja
+from eliczydlo.uslugi import diagnostyka, harmonogram, inicjacja
 from eliczydlo.uslugi import podmiot as uslugi_podmiot
 from eliczydlo.uslugi import rejestr_podmiotow
 from tests.conftest import oznacz_podmiot
@@ -171,72 +170,111 @@ def test_wzgledny_katalog_sekretow_idzie_za_katalogiem_configu(tmp_path: Path) -
     assert a.sekrety_katalog_wspolny != b.sekrety_katalog_wspolny
 
 
-def test_stary_plaski_uklad_dziala_dalej_bez_przeprowadzki(
+def test_plaski_material_sprzed_podzialu_nie_jest_czytany(
     tmp_path: Path, wspolny_katalog_sekretow: Path
 ) -> None:
-    """REGRESJA układu jednopodmiotowego. Instalacja właściciela ma
-    `ksef-test.p12` i `secrets.toml` leżące wprost w katalogu sekretów,
-    bez segmentu NIP-u. Program przyjmuje je za materiał bieżącego
-    podmiotu i mówi o tym wprost — plik sekretów należy do właściciela i
-    zmiana układu w programie nie ma prawa unieruchomić mu konfiguracji."""
-    a = _podmiot(
-        tmp_path / "firma-a",
+    """Płaski układ katalogu sekretów (`ksef-test.p12` wprost w katalogu
+    wspólnym, bez segmentu NIP-u) NIE jest brany za materiał podmiotu,
+    nawet gdy drugi podmiot jeszcze nie ma podkatalogu. Plik nie ma
+    jednoznacznego właściciela, a program nie zgaduje: odczyt zwraca brak
+    certyfikatu, a plik zostaje tam, gdzie leżał, do ręcznego przeniesienia."""
+    jdg = _podmiot(
+        tmp_path / "firma-jdg",
         nip=NIP_A,
-        nazwa="A",
+        nazwa="JDG",
         sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
     )
-    (wspolny_katalog_sekretow / "ksef-test.p12").write_bytes(_wygeneruj_p12(None))
-
-    cert = sekrety.wczytaj_certyfikat_ksef(a, "test")
-
-    assert cert is not None, "stary układ ma działać dalej, bez ręcznej przeprowadzki"
-    assert cert.ostrzezenie_bezpieczenstwa is not None
-    assert "ksef-test.p12" in cert.ostrzezenie_bezpieczenstwa
-    assert NIP_A in cert.ostrzezenie_bezpieczenstwa, (
-        "komunikat ma powiedzieć, KTÓRY podmiot przyjął stary materiał za swój"
+    spolka = _podmiot(
+        tmp_path / "firma-spolka",
+        nip=NIP_B,
+        nazwa="Spółka",
+        sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
     )
+    plaski = wspolny_katalog_sekretow / "ksef-test.p12"
+    plaski.write_bytes(_wygeneruj_p12(None))
+
+    assert sekrety.wczytaj_certyfikat_ksef(jdg, "test") is None
+    assert sekrety.wczytaj_certyfikat_ksef(spolka, "test") is None
+    assert sekrety.sciezka_sekretu(jdg, "ksef-test.p12") == jdg.sekrety_katalog / "ksef-test.p12"
+    assert plaski.is_file()
 
 
-def test_plaski_material_gasnie_gdy_katalog_ma_juz_drugi_podmiot(
+def test_plaski_certyfikat_ma_komunikat_skad_dokad_bez_czytania_pliku(
     tmp_path: Path, wspolny_katalog_sekretow: Path
 ) -> None:
-    """Cena migracji łagodnej, zamknięta w jednym warunku. Dopóki
-    instalacja jest jednopodmiotowa, płaski materiał nie ma innego
-    właściciela niż ten jeden podmiot. Gdy w katalogu wspólnym pojawia
-    się podkatalog DRUGIEGO podmiotu, płaski materiał przestaje mieć
-    jednoznacznego właściciela — i wtedy program go NIE przyjmuje, tylko
-    schodzi na zwykłą odmowę z instrukcją."""
-    a = _podmiot(
-        tmp_path / "firma-a",
+    """Po aktualizacji program nie czyta płaskiego pliku, więc mówi wprost, co
+    przenieść i dokąd: pełna stara ścieżka, pełna nowa i katalog do utworzenia.
+    Treść pliku nie trafia do komunikatu, bo nie jest otwierana."""
+    jdg = _podmiot(
+        tmp_path / "firma-jdg",
         nip=NIP_A,
-        nazwa="A",
+        nazwa="JDG",
         sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
     )
-    (wspolny_katalog_sekretow / "ksef-test.p12").write_bytes(_wygeneruj_p12(None))
-    assert sekrety.wczytaj_certyfikat_ksef(a, "test") is not None
+    plaski = wspolny_katalog_sekretow / "ksef-test.p12"
+    plaski.write_bytes(b"TAJNA-TRESC-PLIKU")
 
-    (wspolny_katalog_sekretow / NIP_B).mkdir()
+    komunikat = sekrety.komunikat_ukladu_plaskiego(jdg, "ksef-test.p12")
 
-    assert sekrety.wczytaj_certyfikat_ksef(a, "test") is None
-    assert sekrety.sciezka_sekretu(a, "ksef-test.p12").parent == a.sekrety_katalog
+    assert komunikat is not None
+    assert str(plaski) in komunikat
+    assert str(jdg.sekrety_katalog / "ksef-test.p12") in komunikat
+    assert "TAJNA-TRESC-PLIKU" not in komunikat
+    assert sekrety.wczytaj_certyfikat_ksef(jdg, "test") is None
+
+    jdg.sekrety_katalog.mkdir(parents=True)
+    plaski.rename(jdg.sekrety_katalog / "ksef-test.p12")
+    assert sekrety.komunikat_ukladu_plaskiego(jdg, "ksef-test.p12") is None
 
 
-def test_katalog_nie_bedacy_nipem_nie_udaje_drugiego_podmiotu(
+def test_plaski_klucz_gus_i_haslo_smtp_odmawiaja_ze_sciezka(
     tmp_path: Path, wspolny_katalog_sekretow: Path
 ) -> None:
-    """Właściciel trzyma w katalogu sekretów także rzeczy niezwiązane z
-    tym programem (patrz docstring `core.sekrety`). Podkatalog `kopie` nie
-    ma prawa wyglądać jak drugi podmiot i wyłączać migracji łagodnej."""
-    a = _podmiot(
-        tmp_path / "firma-a",
+    """Sekrety, które program czyta wprost (klucz GUS, hasło SMTP), w starym
+    układzie płaskim dają odmowę z pełną ścieżką, a nie zwykłe `None`, bo
+    `None` wyglądałoby jak brak konfiguracji."""
+    jdg = _podmiot(
+        tmp_path / "firma-jdg",
         nip=NIP_A,
-        nazwa="A",
+        nazwa="JDG",
         sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
     )
-    (wspolny_katalog_sekretow / "ksef-test.p12").write_bytes(_wygeneruj_p12(None))
-    (wspolny_katalog_sekretow / "kopie").mkdir()
+    (wspolny_katalog_sekretow / "klucz-gus.txt").write_text("TAJNY-KLUCZ-GUS", encoding="utf-8")
+    (wspolny_katalog_sekretow / "secrets.toml").write_text(
+        '[mail]\nhaslo_smtp_dpapi = "TAJNE"\n', encoding="utf-8"
+    )
 
-    assert sekrety.wczytaj_certyfikat_ksef(a, "test") is not None
+    with pytest.raises(SekretyError) as gus:
+        sekrety.wczytaj_klucz_gus(jdg)
+    with pytest.raises(SekretyError) as smtp:
+        sekrety.wczytaj_haslo_smtp(jdg)
+
+    assert str(wspolny_katalog_sekretow / "klucz-gus.txt") in str(gus.value)
+    assert str(jdg.sekrety_katalog / "klucz-gus.txt") in str(gus.value)
+    assert "TAJNY-KLUCZ-GUS" not in str(gus.value)
+    assert str(wspolny_katalog_sekretow / "secrets.toml") in str(smtp.value)
+    assert str(jdg.sekrety_katalog / "secrets.toml") in str(smtp.value)
+
+
+def test_diagnostyka_pokazuje_plik_do_przeniesienia(
+    tmp_path: Path, wspolny_katalog_sekretow: Path
+) -> None:
+    """Ekran diagnostyki (Certyfikat) ma mówić o pliku do przeniesienia, a nie
+    tylko o braku certyfikatu."""
+    jdg = _podmiot(
+        tmp_path / "firma-jdg",
+        nip=NIP_A,
+        nazwa="JDG",
+        sekrety_katalog=wspolny_katalog_sekretow.as_posix(),
+    )
+    plaski = wspolny_katalog_sekretow / "ksef-test.p12"
+    plaski.write_bytes(b"TAJNA-TRESC-PLIKU")
+
+    stan = diagnostyka.stan_sekretow(jdg, "test")
+
+    assert stan.certyfikat_obecny is False
+    assert stan.przeniesienie_z_ukladu is not None
+    assert str(plaski) in stan.przeniesienie_z_ukladu
 
 
 # --------------------------------------------------------------------------

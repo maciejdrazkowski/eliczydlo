@@ -241,9 +241,10 @@ def cfg_z_jawnym_haslem_p12(tmp_path):
     sposób, żeby `pull` w ogóle dotarł do `core.sekrety.wczytaj_
     certyfikat_ksef` (bez pliku pada na fallback self-signed)."""
     sekrety_dir = tmp_path / "sekrety"
-    sekrety_dir.mkdir()
-    (sekrety_dir / "ksef-test.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
-    (sekrety_dir / "secrets.toml").write_text(
+    podmiot = sekrety_dir / "1122003017"
+    podmiot.mkdir(parents=True)
+    (podmiot / "ksef-test.p12").write_bytes(_wygeneruj_p12(b"tajne-haslo"))
+    (podmiot / "secrets.toml").write_text(
         '[ksef]\nhaslo_p12_test = "tajne-haslo"\n', encoding="utf-8"
     )
     toml = f"""

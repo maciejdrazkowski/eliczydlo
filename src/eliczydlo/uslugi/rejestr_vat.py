@@ -33,6 +33,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import postepowania as podatki_postepowania
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat import raport_kasy, wewnetrzny
 from eliczydlo.uslugi.wejscie import operacja
@@ -194,6 +195,52 @@ def zapisz_raport_kasy(
         podatek=raport.podatek,
         uwaga=uwaga,
     )
+
+
+def _jpk_zlozony_za_okres(conn: sqlite3.Connection, miesiac: str) -> bool:
+    """Czy urząd przyjął JPK_V7M za `miesiac` albo JPK_V7K za kwartał, w którym ten miesiąc leży.
+    Złożenie kwartalne bywa zapisane na dowolnym miesiącu kwartału, więc sprawdza się cały zakres."""
+    pierwszy, ostatni = podatki_postepowania.okres_kwartalu(miesiac)
+    wiersz = conn.execute(
+        "SELECT 1 FROM v_zlozenie WHERE status = 'przyjete' AND ("
+        "((kanal = 'jpk_v7m' OR rodzaj = 'JPK_V7M') AND okres = ?) "
+        "OR ((kanal = 'jpk_v7k' OR rodzaj = 'JPK_V7K') AND okres BETWEEN ? AND ?)) LIMIT 1",
+        (miesiac, pierwszy, ostatni),
+    ).fetchone()
+    return wiersz is not None
+
+
+def anuluj_dokument_wewnetrzny(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dowod: str,
+    powod: str,
+) -> str:
+    """Anuluje dokument wewnętrzny o numerze `dowod` (`WEW/RRRR/NNNN`, tak jak go program podał przy
+    zapisie) w jednej transakcji z wpisem w dzienniku. Zwraca komunikat z numerem; gdy za miesiąc albo
+    kwartał dokumentu JPK jest już złożony, dopisuje zdanie o korekcie ewidencji (art. 109 ust. 3e
+    ustawy o VAT), bo to on wymaga korekty, a nie samo anulowanie. Korekta to nowy dokument, nie
+    edycja starego: numer zostaje zajęty, a JPK i suma prezentów pomijają anulowany wiersz.
+
+    Identyfikatorem jest numer, a nie id wiersza: id jest wewnętrzne i nie pokazuje się użytkownikowi,
+    a numer jest unikalny w tabeli.
+
+    Odmowy: `NieprawidloweDaneError` (brak numeru, brak powodu, już anulowany)."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            numer = wewnetrzny.anuluj(conn, dowod, powod)
+            miesiac = conn.execute(
+                "SELECT okres FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy = ?", (numer,)
+            ).fetchone()[0]
+            jpk_zlozony = _jpk_zlozony_za_okres(conn, miesiac)
+    komunikat = f"Anulowano {numer}. Poprawny dokument wystaw od nowa."
+    if jpk_zlozony:
+        komunikat += (
+            " Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
+            " (art. 109 ust. 3e ustawy o VAT)."
+        )
+    return komunikat
 
 
 def zapisz_dokument_wewnetrzny(

@@ -335,6 +335,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "odpowiedz_cit8",
     "ustaw_dzialalnosc_art38ae_cit",
     "zapisz_dokument_wewnetrzny",
+    "anuluj_dokument_wewnetrzny",
     "zapisz_kontrahenta",
     "dodaj_pozycje_listy_plac",
     "dokoncz_ksiegowanie",
@@ -703,6 +704,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "usun_odliczenie_straty",
         "usun_odliczenie_straty_cit8",
         "usun_strate",
+        # Anulowanie WEW zostaje w rejestrze i wychodzi z JPK, a cofnięcia nie ma.
+        "anuluj_dokument_wewnetrzny",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.

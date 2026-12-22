@@ -38,6 +38,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.podatki import rejestr_regul
@@ -101,7 +102,8 @@ def _suma_ewidencji_roku(
     w Pythonie, bo kwoty są w TEXT, a SQLite sumuje je jako zmiennoprzecinkowe."""
     wiersze = conn.execute(
         "SELECT wartosc FROM rejestr_vat_wewnetrzny "
-        "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND nazwa_odbiorcy = ? AND okres LIKE ?",
+        "WHERE rodzaj = 'prezent' AND ewidencja = 1 AND nazwa_odbiorcy = ? AND okres LIKE ? "
+        "AND anulowany_powod IS NULL",
         (odbiorca, f"{rok:04d}-%"),
     ).fetchall()
     return sum((Decimal(w[0]) for w in wiersze), Decimal("0"))
@@ -266,3 +268,44 @@ def zapisz(conn: sqlite3.Connection, dokument: DokumentWewnetrzny) -> tuple[int,
             ),
         )
         return wymagany_lastrowid(cur), dowod
+
+
+#: Kolumny dokumentu WEW zapisywane w dzienniku przy anulowaniu (kwoty K zostają w śladzie).
+_KOLUMNY_ANULOWANIA: tuple[str, ...] = (
+    "id", "dowod_sprzedazy", "okres", "data_zdarzenia", "rodzaj", "nazwa_odbiorcy", "wartosc",
+    "ilosc", "stawka", "k_15", "k_16", "k_17", "k_18", "k_19", "k_20", "anulowany_powod",
+)
+
+
+def anuluj(conn: sqlite3.Connection, dowod: str, powod: str) -> str:
+    """Anuluje dokument WEW o numerze `dowod` (`WEW/RRRR/NNNN`, unikalny w tabeli): wiersz zostaje
+    z numerem (numer się nie zwalnia), ale JPK i suma prezentów go pomijają. Poprawny dokument
+    wystawia się od nowa. Wpis w dzienniku idzie w tej samej transakcji co zmiana: wołający
+    otwiera `operacja` i `transakcja`. Zwraca numer anulowanego dokumentu."""
+    numer = dowod.strip()
+    powod_tekst = powod.strip()
+    if not powod_tekst:
+        raise _odmowa("Anulowanie dokumentu wewnętrznego wymaga powodu.")
+    wiersz = conn.execute(
+        f"SELECT {', '.join(_KOLUMNY_ANULOWANIA)} FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy = ?",
+        (numer,),
+    ).fetchone()
+    if wiersz is None:
+        raise _odmowa(f"Brak dokumentu wewnętrznego {numer}. Numer ma postać WEW/RRRR/NNNN, jak przy zapisie.")
+    dane_przed = dict(zip(_KOLUMNY_ANULOWANIA, wiersz, strict=True))
+    if dane_przed["anulowany_powod"] is not None:
+        raise _odmowa(f"Dokument {numer} jest już anulowany.")
+    rejestr_id = dane_przed["id"]
+    conn.execute(
+        "UPDATE rejestr_vat_wewnetrzny SET anulowany_powod = ? WHERE id = ?",
+        (powod_tekst, rejestr_id),
+    )
+    dziennik.zapisz(
+        conn,
+        "rejestr_vat.dokument_wewnetrzny.anulowanie",
+        "rejestr_vat_wewnetrzny",
+        dane_przed=dane_przed,
+        dane_po={"dowod_sprzedazy": numer, "anulowany_powod": powod_tekst},
+        encja_id=rejestr_id,
+    )
+    return numer

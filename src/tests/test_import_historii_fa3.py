@@ -51,6 +51,7 @@ def faktura_xml(
     *,
     nabywca_nip: str = "1111111111",
     nabywca_nazwa: str = "Gmina Testowa",
+    nabywca_brak_id: bool = False,
     data_sprzedazy: date | None = None,
     data_wystawienia: date = date(2025, 3, 14),
     termin_platnosci: date | None = date(2025, 4, 14),
@@ -68,10 +69,11 @@ def faktura_xml(
         miejsce_wystawienia="Warszawa",
         sprzedawca=_SPRZEDAWCA,
         nabywca=Podmiot(
-            nip=nabywca_nip,
+            nip="" if nabywca_brak_id else nabywca_nip,
             nazwa=nabywca_nazwa,
             adres_l1="ul. Urzędowa 5",
             adres_l2="00-002 Testowo",
+            rodzaj_id="brak_id" if nabywca_brak_id else "nip",
         ),
         tryb_vat="vat",
         pozycje=(

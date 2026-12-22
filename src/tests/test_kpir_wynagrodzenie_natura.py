@@ -8,6 +8,7 @@ kolumnach 4 826,00 = 385 265,01 zł. Przychód (kol. 11) 455 600,75 zł minus to
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -143,11 +144,29 @@ def test_natura_wieksza_niz_kol14_odmawia(conn: sqlite3.Connection):
     assert wyjatek.value.kod == "kpir.natura_ponad_wynagrodzenie"
 
 
-def test_natura_zero_lub_ujemna_odmawia(conn: sqlite3.Connection):
+def test_natura_ujemna_odmawia(conn: sqlite3.Connection):
     wynagrodzenie = _rok_jak_w_objasnieniu_24(conn)
     with pytest.raises(KpirError) as wyjatek:
-        kpir_model.ustaw_wynagrodzenie_natura(conn, wynagrodzenie, Decimal("0"))
+        kpir_model.ustaw_wynagrodzenie_natura(conn, wynagrodzenie, Decimal("-1"))
     assert wyjatek.value.kod == "kpir.natura_kwota"
+
+
+def test_natura_zero_usuwa_wpis_i_zostawia_slad_w_dzienniku(conn: sqlite3.Connection):
+    """Pomyłkowe 3 000 zł w naturze da się cofnąć: zero zdejmuje wiersz, a dziennik pokazuje
+    kwotę przed i po (po = null)."""
+    wynagrodzenie = _rok_jak_w_objasnieniu_24(conn)
+    kpir_model.ustaw_wynagrodzenie_natura(conn, wynagrodzenie, Decimal("4826.00"))
+    assert conn.execute("SELECT COUNT(*) FROM wynagrodzenie_natura").fetchone()[0] == 1
+
+    kpir_model.ustaw_wynagrodzenie_natura(conn, wynagrodzenie, Decimal("0"))
+
+    assert conn.execute("SELECT COUNT(*) FROM wynagrodzenie_natura").fetchone()[0] == 0
+    dane_przed, dane_po = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'ustawienie_wynagrodzenia_natury' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert json.loads(dane_przed)["wynagrodzenie_natura"] == "4826.00"
+    assert json.loads(dane_po)["wynagrodzenie_natura"] is None
 
 
 def test_natura_na_wpisie_bez_wynagrodzenia_odmawia(conn: sqlite3.Connection):
@@ -214,4 +233,15 @@ def test_cli_kpir_natura_zapisuje_i_odmawia(tmp_path: Path, capsys):
     finally:
         polaczenie.close()
     assert kwota == "4826.00"
+
+    assert main(
+        ["--config", str(sciezka_config), "kpir", "natura", "--wpis", str(wynagrodzenie), "--kwota", "0"]
+    ) == 0
+    assert "usunięte" in capsys.readouterr().out
+    polaczenie = db.polacz(tmp_path / "dane" / "eliczydlo.db")
+    try:
+        zostalo = polaczenie.execute("SELECT COUNT(*) FROM wynagrodzenie_natura").fetchone()[0]
+    finally:
+        polaczenie.close()
+    assert zostalo == 0
 

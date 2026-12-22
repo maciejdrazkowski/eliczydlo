@@ -9,6 +9,7 @@ dokumenty schemat-pliki co testy parsera.
 
 from __future__ import annotations
 
+import sqlite3
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -109,6 +110,37 @@ def test_duplikat_po_numerze_i_nipie_jest_pomijany(srodowisko):
     assert drugi_raz.importowane == ()
     assert drugi_raz.pominiete_duplikaty == ("FV/2025/1",)
     assert conn.execute("SELECT count(*) FROM faktura_import").fetchone()[0] == 1
+
+
+def test_faktura_bez_nip_nabywcy_idzie_do_rejestru_i_ma_swojego_duplikata(srodowisko):
+    """BrakID (konsument albo firma z UE bez NIP) wchodzi do rejestru z pustym `nabywca_nip`
+    i nie blokuje partii. Druga faktura o tym numerze bez NIP jest duplikatem: NULL w UNIQUE
+    nie rozdzieli dwóch takich samych wierszy, więc strażą jest indeks po COALESCE."""
+    cfg, conn = srodowisko
+    partia = _partia(
+        ("a.xml", faktura_xml("FV/2025/1", nabywca_brak_id=True)),
+        ("b.xml", faktura_xml("FV/2025/2")),
+    )
+
+    wynik = zatwierdz_faktury_fa3(cfg, conn, partia, kontekst=kontekst_testowy())
+
+    assert [w.numer for w in wynik.importowane] == ["FV/2025/1", "FV/2025/2"]
+    assert [(w.numer, w.nabywca_nip) for w in wiersze_importu(conn)] == [
+        ("FV/2025/1", None),
+        ("FV/2025/2", "1111111111"),
+    ]
+
+    drugi_raz = zatwierdz_faktury_fa3(
+        cfg, conn, _partia(("c.xml", faktura_xml("FV/2025/1", nabywca_brak_id=True))), kontekst=kontekst_testowy()
+    )
+
+    assert drugi_raz.pominiete_duplikaty == ("FV/2025/1",)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO faktura_import (numer, nabywca_nip, rok, data_wystawienia, sprzedawca_nip, "
+            "nabywca_nazwa, netto, vat, brutto, sciezka_xml, plik_sha256) "
+            "VALUES ('FV/2025/1', NULL, 2025, '2025-03-14', '1122003017', 'X', '1', '0', '1', 'x', 'x')"
+        )
 
 
 def test_podglad_pokazuje_konflikt_numeru_jako_uwage_bez_odmowy(srodowisko):

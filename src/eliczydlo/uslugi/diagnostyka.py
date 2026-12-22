@@ -75,6 +75,9 @@ class StanSekretow:
     #: `haslo_p12_zaszyfrowane` zostaje dla okna laptopa, ale na serwerze
     #: samo `True` nie mówi, CZYM zaszyfrowano.
     haslo_p12_format: str
+    #: Komunikat, gdy certyfikat leży w starym, płaskim układzie katalogu sekretów
+    #: i trzeba go przenieść do katalogu podmiotu; `None`, gdy nic do przeniesienia.
+    przeniesienie_z_ukladu: str | None = None
 
 
 @dataclass(frozen=True)
@@ -178,6 +181,11 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
     # kończy życie tutaj: celowo NIE jest zwracany ani przypisany dalej.
     format_hasla = _format_hasla_p12(cfg, srodowisko)
 
+    przeniesienie = (
+        core_sekrety.komunikat_ukladu_plaskiego(cfg, f"ksef-{srodowisko}.p12")
+        if certyfikat is None
+        else None
+    )
     return StanSekretow(
         certyfikat_obecny=certyfikat is not None,
         certyfikat_srodowisko=srodowisko,
@@ -185,6 +193,7 @@ def stan_sekretow(cfg: Konfiguracja, srodowisko: str) -> StanSekretow:
         certyfikat_dni_do_wygasniecia=dni_do_wygasniecia,
         haslo_p12_zaszyfrowane=_haslo_p12_zaszyfrowane(format_hasla),
         haslo_p12_format=format_hasla,
+        przeniesienie_z_ukladu=przeniesienie,
     )
 
 
@@ -290,6 +299,7 @@ def _policz_pozycja_certyfikat(
             szczegoly=(
                 "Nie znaleziono certyfikatu KSeF dla środowiska "
                 f"{sekrety_stan.certyfikat_srodowisko}."
+                + (f" {sekrety_stan.przeniesienie_z_ukladu}" if sekrety_stan.przeniesienie_z_ukladu else "")
             ),
             sprawdzono_tekst=sprawdzono_tekst,
         )

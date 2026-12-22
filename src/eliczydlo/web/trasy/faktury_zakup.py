@@ -50,6 +50,7 @@ from eliczydlo.web.ekrany import (
     lata_do_wyboru,
     otworz,
     rok_z_napisu,
+    sprawdz_potwierdzenie,
     strona_ekranu,
 )
 from eliczydlo.web.ekrany_gui import TOR_KPIR, TOR_KSIEGI_HANDLOWE
@@ -215,6 +216,7 @@ def faktury_zakup(request: Request) -> Response:
             "token_odliczenie_importu": operacje.nowy_token(),
             "token_kurs_nbp": operacje.nowy_token(),
             "token_wewnetrzny": operacje.nowy_token(),
+            "token_anulowania_wewnetrznego": operacje.nowy_token(),
             "stawki_vat": stawki_vat_do_wyboru(kon.teraz.date()),
             "pojazd_udzial": rejestr_regul.procent_tekst(rejestr_regul.VAT_UDZIAL_POJAZDU_MIESZANEGO, kon.teraz.date()),
             "tor_kpir": dostepny(TOR_KPIR, kon.cfg),
@@ -530,6 +532,35 @@ def dodaj_dokument_wewnetrzny(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "dokument_wewnetrzny", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Dokument wewnętrzny (VAT bez faktury)", wynik, stan)
+
+
+@router.post("/faktury-zakup/dokument-wewnetrzny/anuluj")
+def anuluj_dokument_wewnetrzny(
+    request: Request,
+    token_operacji: str = Form(""),
+    dowod: str = Form(""),
+    powod: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Anulowanie dokumentu wewnętrznego po numerze `WEW/RRRR/NNNN`: ta sama funkcja co
+    `rejestr-vat dokument-wewnetrzny-anuluj` i okno. Anulowanie nie ma cofnięcia, więc
+    wymaga pisemnego potwierdzenia `ANULUJ <numer>`, które trasa sprawdza przed zapisem."""
+    with otworz(request, EKRAN) as kon:
+        numer = dowod.strip()
+        sprawdz_potwierdzenie(potwierdzenie, f"ANULUJ {numer}")
+
+        def wykonaj() -> dict[str, Any]:
+            komunikat = polecenia.anuluj_dokument_wewnetrzny(
+                kon.cfg,
+                kon.conn,
+                kontekst=kon.kontekst(f"strona: anulowanie dokumentu wewnętrznego {numer}"),
+                dowod=numer,
+                powod=powod,
+            )
+            return {"wynik": komunikat}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "anuluj_dokument_wewnetrzny", token_operacji, wykonaj)
+    return odpowiedz_operacji(request, "Anulowanie dokumentu wewnętrznego", wynik, stan)
 
 
 @router.get("/faktury-zakup/{faktura_id}")

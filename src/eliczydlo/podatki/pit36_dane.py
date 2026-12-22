@@ -29,8 +29,8 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> DanePitZeznania:
     """Dane za `rok`; brak wiersza odmawia z kodem, bez zgadywania adresu."""
     wiersz = conn.execute(
         "SELECT wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, ulica, nr_domu, nr_lokalu, "
-        "malzonek_nip, malzonek_imie, malzonek_nazwisko, malzonek_data_urodzenia, "
-        "malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl, "
+        "malzonek_identyfikator, malzonek_imie, malzonek_nazwisko, malzonek_data_urodzenia, "
+        "malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl, malzonek_rodzaj_identyfikatora, "
         "malzonek_skladki_spoleczne_grosze "
         "FROM zeznanie_pit36_dane WHERE rok = ?",
         (rok,),
@@ -53,8 +53,15 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> DanePitZeznania:
     )
     malzonek = None
     if wiersz[8] is not None:
+        if wiersz[15] not in ("nip", "pesel"):
+            raise PodatkiError(
+                f"Identyfikator małżonka w zeznaniu za {rok} nie ma rodzaju (NIP to 10 cyfr, PESEL 11). "
+                "Program nie zgaduje, który to jest: wpisz dane małżonka ponownie na ekranie Podatki (PIT-36).",
+                kod="podatki.pit36_malzonek_rodzaj",
+            )
         malzonek = DaneMalzonkaP36(
-            nip=wiersz[8],
+            identyfikator=wiersz[8],
+            rodzaj_identyfikatora=wiersz[15],
             imie=wiersz[9],
             nazwisko=wiersz[10],
             data_urodzenia=date.fromisoformat(wiersz[11]),
@@ -72,15 +79,16 @@ def zapisz(conn: sqlite3.Connection, rok: int, dane: DanePitZeznania) -> None:
     m = dane.malzonek
     conn.execute(
         "INSERT INTO zeznanie_pit36_dane (rok, wojewodztwo, powiat, gmina, miejscowosc, kod_pocztowy, "
-        "ulica, nr_domu, nr_lokalu, malzonek_nip, malzonek_imie, malzonek_nazwisko, "
+        "ulica, nr_domu, nr_lokalu, malzonek_identyfikator, malzonek_imie, malzonek_nazwisko, "
         "malzonek_data_urodzenia, malzonek_przychod_grosze, malzonek_koszty_grosze, malzonek_zaliczka_zl, "
-        "malzonek_skladki_spoleczne_grosze) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "malzonek_rodzaj_identyfikatora, malzonek_skladki_spoleczne_grosze) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
         "ON CONFLICT (rok) DO UPDATE SET "
         "wojewodztwo = excluded.wojewodztwo, powiat = excluded.powiat, gmina = excluded.gmina, "
         "miejscowosc = excluded.miejscowosc, kod_pocztowy = excluded.kod_pocztowy, "
         "ulica = excluded.ulica, nr_domu = excluded.nr_domu, nr_lokalu = excluded.nr_lokalu, "
-        "malzonek_nip = excluded.malzonek_nip, malzonek_imie = excluded.malzonek_imie, "
+        "malzonek_identyfikator = excluded.malzonek_identyfikator, malzonek_imie = excluded.malzonek_imie, "
+        "malzonek_rodzaj_identyfikatora = excluded.malzonek_rodzaj_identyfikatora, "
         "malzonek_nazwisko = excluded.malzonek_nazwisko, "
         "malzonek_data_urodzenia = excluded.malzonek_data_urodzenia, "
         "malzonek_przychod_grosze = excluded.malzonek_przychod_grosze, "
@@ -98,13 +106,14 @@ def zapisz(conn: sqlite3.Connection, rok: int, dane: DanePitZeznania) -> None:
             dane.adres.ulica,
             dane.adres.nr_domu,
             dane.adres.nr_lokalu,
-            m.nip if m else None,
+            m.identyfikator if m else None,
             m.imie if m else None,
             m.nazwisko if m else None,
             m.data_urodzenia.isoformat() if m else None,
             int((m.przychod / _GROSZ).to_integral_value()) if m else None,
             int((m.koszty / _GROSZ).to_integral_value()) if m else None,
             int(m.zaliczka_pobrana) if m else None,
+            m.rodzaj_identyfikatora if m else None,
             int((m.skladki_spoleczne / _GROSZ).to_integral_value())
             if m and m.skladki_spoleczne is not None
             else None,

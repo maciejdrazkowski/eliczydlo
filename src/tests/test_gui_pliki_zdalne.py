@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+from functools import partial
 from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +32,7 @@ from eliczydlo.gui import pliki_zdalne
 from eliczydlo.gui.screens import bank as bank_modul
 from eliczydlo.gui.screens.bank import EkranBank, _ImportCsvDialog
 from eliczydlo.gui.screens import centrum_backup as backup_modul
+from eliczydlo.gui.screens import faktury_zakup as zakup_modul
 from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens import dokumenty as dokumenty_modul
 from eliczydlo.gui.screens.centrum_backup import EkranCentrumBackup
@@ -46,7 +48,7 @@ from eliczydlo.klienci.wykonawca_zdalny import KOD_PLIK_POZA_KORZENIAMI
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.uslugi import edeklaracje as uslugi_edeklaracje
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
-from tests.conftest import NIP_TESTOWY
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 from tests.test_edeklaracje_bramka import _IMIE, _KWOTA, _NAZWISKO, _UPO, _XML_ZEZNANIA, Atrapa
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
@@ -573,6 +575,62 @@ def test_potwierdzone_w_dialogu_nie_zmienia_polecenia_w_trybie_lokalnym():
 
     lokalny = SimpleNamespace(tryb_zdalny=False)
     assert potwierdzone_w_dialogu(lokalny, polecenia.zamknij_rok) is polecenia.zamknij_rok  # type: ignore[arg-type]
+
+
+def test_anulowanie_wewnetrznego_z_okna_zdalnego_idzie_z_potwierdzeniem(qtbot, okno, monkeypatch):
+    """Przycisk „Anuluj dokument wewnętrzny…” w oknie zdalnym: użytkownik podaje numer i powód
+    i klika Tak, więc polecenie z listy potwierdzeń ma dojść do serwera z `potwierdzenie: true`.
+    Bez owinięcia w `potwierdzone_w_dialogu` wątek odmawia przed połączeniem, a dokument zostaje
+    w JPK. Asercja na stan bazy serwera: wpis w rejestrze ma powód anulowania."""
+    conn = db.polacz(okno.tmp / "test.db")
+    try:
+        oznacz_podmiot(conn)
+    finally:
+        conn.close()
+    rodzaj, wynik = _wyslij(
+        okno,
+        qtbot,
+        "zapis-wew",
+        partial(
+            polecenia.zapisz_dokument_wewnetrzny,
+            rodzaj="przekazanie",
+            data_zdarzenia="2026-12-10",
+            nazwa_odbiorcy="Anna Nowak",
+            wartosc="500,00",
+            stawka="23",
+            ilosc=None,
+            odliczenie="tak",
+            ewidencja=None,
+        ),
+    )
+    assert rodzaj == "wynik", wynik
+
+    ekran = EkranFakturyZakupu(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter(["WEW/2026/0001", "pomyłka przy wpisie"])
+    monkeypatch.setattr(
+        zakup_modul.QInputDialog, "getText", staticmethod(lambda *a, **k: (next(odpowiedzi), True))
+    )
+    monkeypatch.setattr(
+        zakup_modul.QMessageBox,
+        "question",
+        staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes),
+    )
+    with okno.pomost.czekaj_na(qtbot, zakup_modul._POL_ANULUJ_WEWNETRZNY, timeout=60000):
+        ekran._anuluj_wewnetrzny()
+
+    ostatnie = okno.lacze.wywolania[-1]
+    assert ostatnie[1] == "anuluj_dokument_wewnetrzny" and ostatnie[4] is True, ostatnie
+    assert ostatnie[3]["dowod"] == "WEW/2026/0001"
+
+    conn = db.polacz(okno.tmp / "test.db")
+    try:
+        powod = conn.execute(
+            "SELECT anulowany_powod FROM rejestr_vat_wewnetrzny WHERE dowod_sprzedazy = 'WEW/2026/0001'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert powod == "pomyłka przy wpisie"
 
 
 # --- ustawienia: środowisko KSeF (A.3.7) ------------------------------------------

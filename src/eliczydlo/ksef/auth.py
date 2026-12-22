@@ -26,7 +26,7 @@ from lxml import etree
 from signxml import SignatureConstructionMethod
 from signxml.xades import XAdESSigner
 
-from eliczydlo.bledy import KsefError
+from eliczydlo.bledy import KsefError, SekretyError
 
 from eliczydlo.core import sekrety
 from eliczydlo.core.config import Konfiguracja
@@ -112,6 +112,11 @@ def _pozyskaj_certyfikat(
     znaleziony = sekrety.wczytaj_certyfikat_ksef(cfg, srodowisko)
     if znaleziony is not None:
         return znaleziony.cert_pem, znaleziony.klucz, znaleziony.ostrzezenie_bezpieczenstwa
+    # Certyfikat w starym układzie płaskim to nie brak certyfikatu: na środowisku
+    # testowym fallback self-signed zmilczałby, że właściciel ma prawdziwy plik.
+    przeniesienie = sekrety.komunikat_ukladu_plaskiego(cfg, f"ksef-{srodowisko}.p12")
+    if przeniesienie is not None:
+        raise SekretyError(przeniesienie, kod="sekrety.uklad_plaski")
     if srodowisko != "test":
         raise KsefError(
             f"Brak certyfikatu KSeF dla środowiska '{srodowisko}' "

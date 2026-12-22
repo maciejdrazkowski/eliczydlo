@@ -18,12 +18,13 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
-from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE
+from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
 from eliczydlo.podatki import pit36_dane, pit36_ulgi, pit36_xml, pit36l_xml, profil as podatki_profil
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import zasiej_pit11_bez_wyplat, zasiej_zbieg_tytulow
 
 NIP_PODATNIKA = "1122003017"
@@ -130,7 +131,8 @@ def _malzonek(
     przychod: str = "0", koszty: str = "0", skladki: str | None = "0"
 ) -> pit36_xml.DaneMalzonkaP36:
     return pit36_xml.DaneMalzonkaP36(
-        nip=NIP_MALZONKA,
+        identyfikator=NIP_MALZONKA,
+        rodzaj_identyfikatora="nip",
         imie="Anna",
         nazwisko="Testowa",
         data_urodzenia=date(1982, 3, 4),
@@ -206,6 +208,13 @@ def test_adres_zapisany_w_bazie_wraca_bez_zmian(conn: sqlite3.Connection):
     assert wczytane.malzonek == malzonek
 
 
+def test_pesel_malzonka_wraca_z_baza_razem_z_rodzajem(conn: sqlite3.Connection):
+    malzonek = dataclasses.replace(_malzonek(), identyfikator=PESEL_MALZONKA, rodzaj_identyfikatora="pesel")
+    pit36_dane.zapisz(conn, ROK, pit36_dane.DanePitZeznania(adres=_podatnik().adres, malzonek=malzonek))
+
+    assert pit36_dane.wczytaj(conn, ROK).malzonek == malzonek
+
+
 def test_brak_danych_zeznania_odmawia_z_kodem(conn: sqlite3.Connection):
     with pytest.raises(PodatkiError) as blad:
         pit36_dane.wczytaj(conn, ROK)
@@ -243,6 +252,86 @@ def test_zaliczka_malzonka_z_groszami_odmawia(conn: sqlite3.Connection):
 
 def _malzonek_z_zaliczka(zaliczka: str) -> pit36_xml.DaneMalzonkaP36:
     return dataclasses.replace(_malzonek(), zaliczka_pobrana=Decimal(zaliczka))
+
+
+PESEL_MALZONKA = "80010100109"  # suma kontrolna: 8,0,0,1,0,1,0,0,1,0 z wagami 1,3,7,9 -> cyfra 9
+
+
+def test_malzonek_z_peselem_idzie_do_xml_jako_pesel(conn: sqlite3.Connection):
+    # Pracownik bez działalności ma PESEL, a XSD bierze NIP albo PESEL. Element NIP z jedenastoma
+    # cyframi odrzuca plik, więc PESEL idzie w elemencie PESEL, a NIP małżonka w XML nie ma wcale.
+    _rok_z_przychodem(conn, "200000.00")
+    malzonek = dataclasses.replace(_malzonek(), identyfikator=PESEL_MALZONKA, rodzaj_identyfikatora="pesel")
+
+    korzen = etree.fromstring(_xml(conn, malzonek))
+
+    wartosci = {etree.QName(e).localname: e.text for e in korzen.iter() if e.text in (PESEL_MALZONKA, NIP_MALZONKA)}
+    assert wartosci == {"PESEL": PESEL_MALZONKA}
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    """Podmiot JDG z danymi fikcyjnymi: zapis zeznania z napisów żąda KPiR, czyli formy JDG."""
+    dane = {
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Testowa Firma", "nip": NIP_PODATNIKA, "forma_prawna": "jdg"},
+        "podatnik": {"imie": "Jan", "nazwisko": "Testowy", "data_urodzenia": date(1980, 1, 1)},
+        "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 13)},
+        "sciezki": {"eksport": "eksport", "biezace": "biezace", "baza_danych": "test.db"},
+        "ksef": {"srodowisko_domyslne": "test"},
+        "podatki": {},
+        "jpk": {},
+    }
+    return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
+
+
+def test_pesel_malzonka_z_napisow_idzie_do_pit36_i_pit_o(tmp_path, conn: sqlite3.Connection):
+    """Droga zapisu z napisów (okno, strona i CLI wołają tę samą funkcję): PESEL małżonka zapisany w
+    zeznaniu wraca z bazą jako PESEL i trafia do XML jako PESEL, tak w PIT-36, jak w załączniku PIT/O.
+    PIT/O powstaje dopiero z ulgą na dzieci u małżonka. Bez PESEL-u w tym elemencie XSD odrzuca plik."""
+    _rok_z_przychodem(conn, "90000.00")
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        _cfg(tmp_path),
+        conn,
+        ROK,
+        wojewodztwo="mazowieckie",
+        powiat="Testowy",
+        gmina="Testowa",
+        miejscowosc="Testowo",
+        kod_pocztowy="00-001",
+        nr_domu="1",
+        malzonek_nip=PESEL_MALZONKA,
+        malzonek_imie="Anna",
+        malzonek_nazwisko="Testowa",
+        malzonek_data_urodzenia="1982-03-04",
+        malzonek_przychod="0",
+        malzonek_koszty="0",
+        malzonek_zaliczka="0",
+    )
+    malzonek = pit36_dane.wczytaj(conn, ROK).malzonek
+    assert malzonek.identyfikator == PESEL_MALZONKA and malzonek.rodzaj_identyfikatora == "pesel"
+
+    xml = _xml_z_ulgami(conn, malzonek, _ulgi(dzieci=(_dziecko(odlicza=pit36_ulgi.ODLICZA_MALZONEK),)))
+
+    korzen = etree.fromstring(xml)
+    pesele = [e.text for e in korzen.iter() if etree.QName(e).localname == "PESEL"]
+    nipy = [e.text for e in korzen.iter() if etree.QName(e).localname == "NIP"]
+    # Dwa elementy PESEL: małżonek w Podmiot2 zeznania PIT-36 i w Podmiot2 załącznika PIT/O.
+    assert pesele == [PESEL_MALZONKA, PESEL_MALZONKA]
+    assert PESEL_MALZONKA not in nipy
+    assert len(korzen.findall(f".//{NS_PIT_O}Zalacznik_PIT_O")) == 1
+    assert _pit_o_pozycja(xml, "P_51") == "1112.04"
+
+
+@pytest.mark.parametrize("tekst, rodzaj", [(PESEL_MALZONKA, "pesel"), ("1122003017", "nip")])
+def test_identyfikator_malzonka_przyjmuje_poprawne_numery(tekst, rodzaj):
+    assert uslugi_podatki._identyfikator_malzonka(tekst) == (tekst, rodzaj)
+
+
+@pytest.mark.parametrize("tekst", ["80010100108", "8001010010", "1122003018", "123", "80010100a09"])
+def test_identyfikator_malzonka_odrzuca_zla_dlugosc_i_sume(tekst):
+    with pytest.raises(NieprawidloweDaneError, match="NIP \\(10 cyfr\\) albo PESEL"):
+        uslugi_podatki._identyfikator_malzonka(tekst)
 
 
 def _ulgi(
