@@ -9,6 +9,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Listy płac, pozycje sprzed migracji 0343 z KUP twórcy: PIT-11 tej osoby nie powstaje, dopóki nie wpisze się brutto z praw autorskich poleceniem `place lista pozycja-autorskie --id N --kwota K` (okno „Brutto z praw autorskich…” i strona). Program nie wylicza tej kwoty z KUP. Umowa o dzieło z takim KUP też odmawia. Pozostałe osoby w partii wychodzą.
+- Listy płac, rodzaj umowy wpisany poleceniem `place lista pozycja-rodzaj` można poprawić, a zapis idzie do dziennika ze starą i nową wartością. Rodzaju z chwili naliczenia to polecenie nadal nie zmienia. Umowa o pracę nie dostaje pozycji z ryczałtem 12 % ani 20 %.
+- PIT-8AR: rok z podatkiem zryczałtowanym dostaje roczny termin, także gdy jego jedyny miesiąc ma pozycję bez rodzaju.
+- Rozliczenie miesiąca: wspólny wiersz „Zaliczka PIT-4 i PIT-8AR” sumuje wpłaty obu rodzajów.
 - Wspólnicy spółki cywilnej: odmowa cofnięcia zaliczek wraca do ekranu, zamiast zostawiać go zablokowanego. Odświeżenie listy zostawia wybranego wspólnika, a gdy wybrany zniknie, czyści składki i datę „Do”.
 - Krok 7 w księgach KPiR: furtka „Zamknij mimo ostrzeżeń…” (okno i strona) pokazuje to samo ostrzeżenie o nieodwracalności co zwykłe zamknięcie. Wcześniej nazywała się „Domknij”, jak odwracalne domknięcie spółki.
 - Sprawozdanie: zmiana okresu albo podmiotu czyści kurs EUR. Zmiana okresu czyści też tabele i wynik poprzedniego okresu, także gdy nowy okres odmówi.
