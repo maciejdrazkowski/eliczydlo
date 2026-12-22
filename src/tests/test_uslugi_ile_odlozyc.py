@@ -1034,3 +1034,20 @@ def test_cit_roku_kalendarzowego_spolki_bez_zmiany_wyniku(tmp_path):
         assert any("01.01.2027–31.12.2027" in uwaga for uwaga in dane.uwagi)
     finally:
         conn.close()
+
+
+def test_kwartalna_zaliczka_pit_nie_pokazuje_zera_w_miesiacu_bez_platnosci(tmp_path, conn):
+    """Profil z zaliczkami kwartalnymi (art. 44 ustawy o PIT). Zaliczka jest płatna dopiero w marcu za
+    cały kwartał, więc silnik daje w styczniu 0 zł. Przed poprawką rezerwa pokazywała PIT
+    „0,00 zł” i liczyła „razem” bez PIT. Teraz PIT w styczniu i lutym to „nieznana” z nazwą
+    miesiąca płatności, a razem też nie jest sumą. Marzec (koniec kwartału) zostaje kwotą."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn, zaliczki_sposob="kwartalne")
+
+    styczen = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-01", dzisiaj=_DZISIAJ)
+
+    assert styczen.pit.status == "nieznana"
+    assert "płatna w marcu" in styczen.pit.powod
+    assert styczen.razem.status == "nieznana"
+    marzec = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    assert marzec.pit.status == "kwota"

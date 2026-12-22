@@ -51,6 +51,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -101,8 +102,15 @@ _OKRES = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 _POWOD_BEZ_FAKTURY = "wpłata nie jest dopasowana do żadnej faktury sprzedaży"
 #: Spółka cywilna nie płaci PIT ani składki zdrowotnej: płaczą je wspólnicy według udziałów.
 _POWOD_PIT_WSPOLNIKOW = (
-    "spółka cywilna nie płaci PIT ani składki zdrowotnej — płaczą je wspólnicy według "
+    "spółka cywilna nie płaci PIT ani składki zdrowotnej — płaczy je wspólnicy według "
     "udziałów (art. 8 ust. 1 ustawy o PIT)"
+)
+#: Miesiące płatności zaliczki kwartalnej (art. 44 ustawy o PIT) w miejscowniku, tak jak wpisuje je
+#: zdanie o powodzie. Klucz to miesiąc końca kwartału.
+_MIESIAC_PLATNOSCI_KWARTALU = {3: "marcu", 6: "czerwcu", 9: "wrześniu", 12: "grudniu"}
+_POWOD_KWARTALNEJ_ZALICZKI_PIT = (
+    "zaliczka PIT jest kwartalna i płatna w {miesiac} za cały kwartał; ten miesiąc nie ma "
+    "zaliczki do wpłaty, a program nie rozbija kwartału na miesiące"
 )
 
 
@@ -359,16 +367,20 @@ def _pit_i_zdrowotna_miesiaca(
     *,
     prowadzi_ksiegi: bool,
     sp_cywilna: bool,
-) -> tuple[Skladnik, Skladnik]:
-    """`(zaliczka PIT, składka zdrowotna)` za miesiąc — kwoty z tego
+) -> tuple[Skladnik, Skladnik, bool]:
+    """`(zaliczka PIT, składka zdrowotna, zaliczka kwartalna?)` za miesiąc — kwoty z tego
     samego źródła co zakładka Płatności (`dane_zaliczki`). Przed
     liczeniem sprawdzany jest profil: silnik ma zachowany fallback
     „brak profilu → liniowy”, ale rezerwa ma odpowiedzieć „nieznana”
-    zamiast zgadywać stawkę podatnika."""
+    zamiast zgadywać stawkę podatnika.
+
+    Zaliczka kwartalna jest płatna tylko w miesiącu końca kwartału. W pozostałych
+    miesiącach silnik daje 0, a to nie jest rezerwa, więc PIT jest „nieznana” z powodem."""
     if sp_cywilna:
         return (
             Skladnik.nie_dotyczy(_POWOD_PIT_WSPOLNIKOW),
             Skladnik.nie_dotyczy(_POWOD_PIT_WSPOLNIKOW),
+            False,
         )
     if prowadzi_ksiegi:
         return (
@@ -380,6 +392,7 @@ def _pit_i_zdrowotna_miesiaca(
                 "składkę zdrowotną płaci osoba fizyczna prowadząca "
                 "działalność, nie spółka"
             ),
+            False,
         )
     try:
         podatki_profil.obowiazujacy(
@@ -388,17 +401,21 @@ def _pit_i_zdrowotna_miesiaca(
     except PodatkiError as blad:
         if blad.kod != "podatki.brak_profilu":
             raise
-        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad))
+        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad)), False
     try:
         wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
     except (PodatkiError, NieprawidloweDaneError) as blad:
         if blad.kod not in _KODY_NIEZNANEJ:
             raise
-        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad))
-    return (
-        Skladnik.kwota_z(wynik.zaliczka_biezaca),
-        Skladnik.kwota_z(wynik.skladka_zdrowotna),
-    )
+        return Skladnik.nieznana(str(blad)), Skladnik.nieznana(str(blad)), False
+    sposob = zaliczki_sposob.sposob_na_dzien(conn, _pierwszy_dzien(okres))
+    kwartalna = sposob == zaliczki_sposob.SPOSOB_KWARTALNE
+    if kwartalna and not zaliczki_sposob.koniec_kwartalu(okres):
+        miesiac_platnosci = _MIESIAC_PLATNOSCI_KWARTALU[((int(okres[5:7]) - 1) // 3 + 1) * 3]
+        pit = Skladnik.nieznana(_POWOD_KWARTALNEJ_ZALICZKI_PIT.format(miesiac=miesiac_platnosci))
+    else:
+        pit = Skladnik.kwota_z(wynik.zaliczka_biezaca)
+    return pit, Skladnik.kwota_z(wynik.skladka_zdrowotna), kwartalna
 
 
 def sprawdz_okres(okres: str) -> None:
@@ -435,7 +452,7 @@ def ile_odlozyc(
         sprawdz_okres_w_zakresie_dzialalnosci(cfg, okres)
 
     wplaty_klientow, vat, pominiete = _wplaty_klientow(conn, okres)
-    pit, zdrowotna = _pit_i_zdrowotna_miesiaca(
+    pit, zdrowotna, kwartalna = _pit_i_zdrowotna_miesiaca(
         cfg, conn, okres, prowadzi_ksiegi=prowadzi_ksiegi, sp_cywilna=sp_cywilna
     )
     razem = _zsumuj((vat, pit, zdrowotna))
@@ -454,6 +471,12 @@ def ile_odlozyc(
             "PIT i składka zdrowotna to kwoty ZA CAŁY miesiąc wyliczone "
             "przez program: przy kilku wpłatach w miesiącu nie sumuje "
             "się ich po wierszach."
+        )
+    if kwartalna:
+        uwagi.append(
+            "PIT przy zaliczkach kwartalnych: zaliczka jest płatna w marcu, czerwcu, wrześniu "
+            "i grudniu i wtedy obejmuje cały kwartał. W pozostałych miesiącach PIT jest "
+            "„nieznana”, a nie zero."
         )
     bez_pewnego_vat = [w for w in wplaty_klientow if w.powod_vat]
     if bez_pewnego_vat:
