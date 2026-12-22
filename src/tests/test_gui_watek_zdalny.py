@@ -728,16 +728,20 @@ def test_zlecenie_dla_innego_podmiotu_odmawia_zamiast_trafic_w_baze(lacze_bez_wa
 _WGRANIE_PLIKU = "zapisz_testowy_z_bajtami"
 _ZAPIS_Z_PLIKIEM = "zapis_testowy_z_plikiem"
 _WGRANIA: list[tuple[str, bytes]] = []
-_ZAPISY_Z_PLIKIEM: list[str] = []
+_ZAPISY_Z_PLIKIEM: list[Path] = []
 
 
-def zapisz_testowy_z_bajtami(cfg: Any, conn: Any, rok: int, nazwa: str, zawartosc: bytes, *, kontekst: Any) -> str:
+def zapisz_testowy_z_bajtami(cfg: Any, conn: Any, rok: int, nazwa: str, zawartosc: bytes, *, kontekst: Any) -> Path:
     """Zastępca wgrania: serwer zapisuje bajty i oddaje swoją ścieżkę. Zapis w dzienniku zmienia znacznik kopii."""
     _WGRANIA.append((nazwa, zawartosc))
-    return f"biezace/{rok}/{nazwa}"
+    # Jak `zapisz_plik_zeznania_z_bajtow`: plik istnieje w katalogu podmiotu, bo serwer odmawia ścieżki spoza niego.
+    sciezka = cfg.sciezka("biezace") / str(rok) / nazwa
+    sciezka.parent.mkdir(parents=True, exist_ok=True)
+    sciezka.write_bytes(zawartosc)
+    return sciezka
 
 
-def zapis_testowy_z_plikiem(cfg: Any, conn: Any, sciezka: str, *, kontekst: Any) -> str:
+def zapis_testowy_z_plikiem(cfg: Any, conn: Any, sciezka: Path, *, kontekst: Any) -> str:
     """Właściwy zapis: dostaje ścieżkę, którą zwrócił wgrany plik."""
     _ZAPISY_Z_PLIKIEM.append(sciezka)
     return "zapisano"
@@ -773,7 +777,8 @@ def test_zapis_z_plikiem_idzie_ze_znacznikiem_kopii_pobranej_po_wgraniu(stanowis
     assert rodzaj == "wynik", wynik
     assert wynik == "zapisano"
     assert _WGRANIA == [("wyciag.xml", b"<Faktura/>")]
-    assert _ZAPISY_Z_PLIKIEM == [f"biezace/{ROK}/wyciag.xml"]
+    na_serwerze = stanowisko.cfg_serwera.sciezka("biezace") / str(ROK) / "wyciag.xml"
+    assert _ZAPISY_Z_PLIKIEM == [na_serwerze.resolve()]
 
 
 def test_brak_odswiezenia_kopii_po_wgraniu_to_odmowa_bez_zapisu(stanowisko, zapis_z_plikiem, monkeypatch, tmp_path):

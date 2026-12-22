@@ -293,7 +293,7 @@ def test_odmowa_rodzaju_zal15_wraca_do_ekranu_i_odblokowuje_go(qtbot, watek_offl
     qtbot.addWidget(ekran)
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
         id=faktura_id, numer="FV/2026/1", status="offline", sciezka_pdf=None, braki_ksiegowania="",
-        potrzebuje_kursu=False, ponowienie_mozliwe=False))
+        potrzebuje_kursu=False, ponowienie_mozliwe=False, zamkniecie_mozliwe=False))
     monkeypatch.setattr(ekran_modul.QInputDialog, "getInt", lambda *a, **k: (1, True))
     monkeypatch.setattr(ekran_modul.QInputDialog, "getItem", lambda *a, **k: ("towar", True))
     okna: list[str] = []
@@ -330,7 +330,7 @@ def test_srodowisko_offline_dialog_pokazuje_zapisane_srodowisko(
     _odswiez(qtbot, pomost_zadan, ekran)
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
         id=faktura_id, numer="FV/2026/1", status="offline", srodowisko_offline=zapisane,
-        sciezka_pdf=None, braki_ksiegowania="", potrzebuje_kursu=False, ponowienie_mozliwe=False))
+        sciezka_pdf=None, braki_ksiegowania="", potrzebuje_kursu=False, ponowienie_mozliwe=False, zamkniecie_mozliwe=False))
     _wycisz_okna(monkeypatch)
 
     etykiety: list[str] = []
@@ -360,10 +360,11 @@ def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
     qtbot.addWidget(ekran)
     _odswiez(qtbot, pomost_zadan, ekran)
     # Przycisk jest wyłączony, aż `_selekcja_zmieniona` zobaczy fakturę offline. Atrapa wiersza niesie wszystko,
-    # co ta funkcja czyta (`sciezka_pdf`, `braki_ksiegowania`, `potrzebuje_kursu`, `ponowienie_mozliwe`, `status`).
+    # co ta funkcja czyta (`sciezka_pdf`, `braki_ksiegowania`, `potrzebuje_kursu`, `ponowienie_mozliwe`, `zamkniecie_mozliwe`,
+    # `status`).
     monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
         id=faktura_id, numer="FV/2026/1", status="offline", sciezka_pdf=None, braki_ksiegowania="",
-        potrzebuje_kursu=False, ponowienie_mozliwe=False))
+        potrzebuje_kursu=False, ponowienie_mozliwe=False, zamkniecie_mozliwe=False))
     ekran._selekcja_zmieniona()
     assert ekran._przycisk_przypadek.isEnabled() is True
 

@@ -655,7 +655,8 @@ def test_odmowa_po_starcie_wskazuje_zaplanuj_zmiane_od_nowego_roku(conn):
     assert blad.value.kod == "podatki.zaliczki_kwartalne_niedozwolone"
     komunikat = str(blad.value)
     assert "`podatki profil zaplanuj-zmiane --od 2026-01-01 --zaliczki miesieczne`" in komunikat
-    assert "--forma-opodatkowania, --status-vat, --czestotliwosc-jpk, --kod-urzedu-skarbowego" in komunikat
+    # Pominięte pola bierze zastępowany profil, więc komunikat nie wymaga kompletu pól.
+    assert "--forma-opodatkowania" not in komunikat
     assert "popraw --zaliczki" not in komunikat
 
 

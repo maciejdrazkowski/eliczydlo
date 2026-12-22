@@ -1197,6 +1197,7 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacach_daje_korekte_90b_ust6(conn
 def test_pojazd_do_15000_zl_zmieniony_po_12_miesiacach_nie_ma_korekty(conn):
     # Ten sam pojazd, zmiana w 03.2026, czyli 14 miesięcy od nabycia: art. 90b ust. 6 nie przewiduje
     # korekty. Zmiana zapisuje się w rejestrze, ale K_44 nie ma.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(
         conn, netto="10000.00", vat="2300.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )

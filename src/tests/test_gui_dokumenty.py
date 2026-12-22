@@ -748,6 +748,8 @@ def test_lista_encji_pokazuje_kwote_z_jej_waluty_pod_naglowkiem_kwota(qtbot):
     qtbot.addWidget(dialog)
     assert dialog._tabela.horizontalHeaderItem(4).text() == "Kwota"
 
+    # Lista innego rodzaju niż wybrany jest odrzucana, więc najpierw wybór rodzaju.
+    dialog._typ.setCurrentIndex(dialog._typ.findData("faktura_zakupu"))
     dialog.ustaw_encje(
         ListaEncjiDoPowiazania(
             encja_typ="faktura_zakupu",
