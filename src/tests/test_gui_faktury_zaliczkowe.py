@@ -387,3 +387,25 @@ def test_rozliczenie_niesie_termin_z_formularza_do_zlecenia(qtbot, watek_gotowy,
     qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
     assert ekran._zlecenie["rodzaj"] == "ROZ"
     assert ekran._zlecenie["termin"] == "2026-09-30"
+
+
+def test_rozliczenie_okresowe_niesie_flage_w_polach_zlecenia(qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch):
+    """Znacznik usługi okresowej z okna (art. 14 ust. 1e PIT) idzie w `pola` i podglądu, i zapisu ROZ, tak jak
+    w CLI i na stronie. Pusta data sprzedaży zostaje pusta: odmawia adapter, a okno nie podstawia wystawienia."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    ekran._rodzaj.setCurrentIndex(ekran._rodzaj.findData("ROZ"))
+    ekran._zaliczki.setText("ZAL/2026/1")
+    ekran._usluga_okresowa.setChecked(True)
+
+    def atrapa_podgladu(cfg, conn, **kwargs):
+        raise FakturyError("atrapa podglądu: zatrzymane przed oknem potwierdzenia")
+
+    monkeypatch.setattr(polecenia, "podsumuj_zaliczkowa_z_formularza", atrapa_podgladu)
+
+    ekran._wystaw()
+
+    qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
+    assert ekran._zlecenie["pola"]["usluga_okresowa"] is True
+    assert ekran._zlecenie["pola"]["data_sprzedazy"] == ""

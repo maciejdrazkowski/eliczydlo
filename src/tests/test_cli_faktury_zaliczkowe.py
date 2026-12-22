@@ -76,3 +76,12 @@ def test_zaliczka_offline_z_awaria_przekazuje_przypadek_do_uslugi(spolka, monkey
     assert len(wolania) == 1
     assert wolania[0]["tryb"] == "offline"
     assert wolania[0]["offline_przypadek"] == "komunikat"
+
+
+def test_rozliczenie_okresowe_bez_data_sprzedazy_odmawia_przed_numerem(spolka, capsys):
+    """Usługa okresowa na ROZ bez jawnej --data-sprzedazy to odmowa przed numerem: koniec okresu (art. 14 ust. 1e
+    PIT) nie jest data wystawienia, a program nie zgaduje jej. Bez poprawki argparse nie zna flagi (kod 2)."""
+    kod = main(["--config", str(spolka), "faktury", "rozliczenie", *_WSPOLNE, "--zaliczka", "ZAL/2027/1", "--usluga-okresowa"])
+    assert kod == 1
+    assert "jawnej --data-sprzedazy" in capsys.readouterr().out
+    assert _ile(spolka, "faktura_sprzedazy") == 0

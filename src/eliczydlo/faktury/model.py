@@ -766,6 +766,11 @@ class DaneFaktury:
                 "dla tych usług (art. 19a ust. 8 pkt 2), a ZAL nie ma terminu płatności, od którego program liczy "
                 "obowiązek przy wystawieniu faktury. Znacznik ustawia się na fakturze podstawowej albo ROZ."
             )
+        if self.zaliczka is not None and self.usluga_okresowa:
+            raise ValueError(
+                "Faktura zaliczkowa nie obsługuje usługi rozliczanej w okresach (art. 14 ust. 1e PIT): zaliczka nie "
+                "jest przychodem w KPiR (art. 14 ust. 3 pkt 1). Znacznik ustawia się na fakturze rozliczeniowej ROZ."
+            )
         if self.usluga_art19a_5pkt4 and self.termin_platnosci is None:
             raise ValueError(
                 "Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT, "

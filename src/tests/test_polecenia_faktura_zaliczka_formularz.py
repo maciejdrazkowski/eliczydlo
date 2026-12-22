@@ -309,3 +309,58 @@ def test_zaliczka_dla_pracodawcy_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_wy
         (wynik.wystawienie.faktura_id,),
     ).fetchone()
     assert tuple(wiersz) == ("ZAL", "100.00", "23.00", "123.00", 1)
+
+
+def _rozliczenie_z_formularza(cfg, conn, pola: dict, *, zaliczki: str):
+    with _klient_bez_sesji_ksef() as klient:
+        return polecenia.wystaw_zaliczke_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("rozliczenie z formularza, usluga okresowa"),
+            rodzaj="ROZ",
+            rok=2026,
+            nabywca_nip=NIP_NABYWCY,
+            srodowisko="test",
+            pola=pola,
+            pozycje=POZYCJE,
+            zaliczki=zaliczki,
+            tryb="offline",
+            http=klient,
+        )
+
+
+def test_rozliczenie_okresowe_bez_daty_sprzedazy_odmawia_przed_numeracja(cfg, conn):
+    """Usługa okresowa na ROZ bez jawnej daty sprzedaży to odmowa PRZED numerem. Pusta data nie dostaje
+    daty wystawienia: koniec okresu rozliczeniowego (art. 14 ust. 1e PIT) to inna data niż wystawienie.
+    Bez poprawki pusta data wpadała w wystawienie i ROZ powstawała bez błędu."""
+    zal = _wystaw_zal(cfg, conn, dict(POLA))
+    with pytest.raises(BladFormularzaFakturyError, match="jawnej daty sprzedaży"):
+        _rozliczenie_z_formularza(
+            cfg,
+            conn,
+            {**POLA, "usluga_okresowa": True, "data_sprzedazy": ""},
+            zaliczki=zal.wystawienie.numer,
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy WHERE seria = 'ROZ'").fetchone()[0] == 0
+
+
+def test_rozliczenie_okresowe_przychod_w_koncu_okresu_a_nie_w_dacie_wystawienia(cfg, conn):
+    """Czynsz za październik 2026: ROZ wystawiona 28.09.2026, data sprzedaży 31.10.2026 (koniec okresu).
+    Przychód jest 31.10 (art. 14 ust. 1e PIT), więc wpis KPiR ma miesiąc 2026-10 i kol. 9 = 1000,00.
+    Liczba ręcznie: netto zamówienia 1000,00 zł (VAT 23 % = 230,00 zł, brutto 1230,00 zł), zaliczka
+    brutto 123,00 zł nie jest przychodem, więc do KPiR wchodzi pełne netto 1000,00 zł.
+    Bez poprawki przychód liczy się z min(28.09, 31.10) = 28.09, czyli wpis w 2026-09 i test jest czerwony."""
+    zal = _wystaw_zal(cfg, conn, dict(POLA))
+    wynik = _rozliczenie_z_formularza(
+        cfg,
+        conn,
+        {**POLA, "data_wystawienia": "2026-09-28", "data_sprzedazy": "2026-10-31", "usluga_okresowa": True},
+        zaliczki=zal.wystawienie.numer,
+    )
+    wpis = conn.execute(
+        "SELECT miesiac, data_zdarzenia, kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE id = ?",
+        (wynik.kpir_wpis_id,),
+    ).fetchone()
+    assert wpis[0] == "2026-10"
+    assert wpis[1] == "2026-10-31"
+    assert Decimal(wpis[2]) == Decimal("1000.00")

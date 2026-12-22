@@ -1139,6 +1139,14 @@ def _zaliczka_lub_zaliczki_z_formularza(
         if id_zaliczki is None:
             raise BladFormularzaFakturyError("zaliczki", f"nie ma faktury zaliczkowej {numer}.")
         ids.append(id_zaliczki)
+    # Usługa okresowa (art. 14 ust. 1e PIT) ma przychód na koniec okresu, czyli w dacie sprzedaży. Pustej daty
+    # nie wolno zastąpić wystawieniem: to byłaby zgadywana data przychodu (reguła 5).
+    if not pola.get("data_sprzedazy") and _wartosc_logiczna("usluga_okresowa", pola.get("usluga_okresowa", False)):
+        raise BladFormularzaFakturyError(
+            "data_sprzedazy",
+            "rozliczenie usługi okresowej wymaga jawnej daty sprzedaży, czyli końca okresu rozliczeniowego; "
+            "program nie zgaduje tej daty.",
+        )
     # Puste pole sprzedaży w fakturze rozliczeniowej to data wystawienia, jak w FV.
     if not pola.get("data_sprzedazy"):
         pola = {**pola, "data_sprzedazy": pola.get("data_wystawienia", "")}

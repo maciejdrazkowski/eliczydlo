@@ -303,3 +303,14 @@ def test_zaliczka_z_art19a_5pkt4_odmawia_w_konstruktorze_faktury():
     zaliczka = DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
     with pytest.raises(ValueError, match="nie obsługuje znacznika art. 19a"):
         dataclasses.replace(_faktura_zal(zaliczka), usluga_art19a_5pkt4=True)
+
+
+def test_zaliczka_z_usluga_okresowa_odmawia_w_konstruktorze_faktury():
+    """ZAL nie niesie usługi okresowej (art. 14 ust. 1e PIT): zaliczka nie jest przychodem w KPiR (art. 14
+    ust. 3 pkt 1), więc flaga na ZAL nie ma dnia przychodu, do którego mogłaby coś przesunąć.
+    Bez tej reguły konstruktor przepuszcza ZAL z flagą. Liczba: zaliczka 123,00 zł brutto, bez KPiR."""
+    import dataclasses
+
+    zaliczka = DaneZaliczki(kwota_zaplaty=Decimal("123.00"), stawka="23", data_otrzymania=date(2026, 3, 10))
+    with pytest.raises(ValueError, match="nie obsługuje usługi rozliczanej w okresach"):
+        dataclasses.replace(_faktura_zal(zaliczka), usluga_okresowa=True)

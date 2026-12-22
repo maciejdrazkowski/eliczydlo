@@ -4726,6 +4726,13 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             data_sprzedazy = date.fromisoformat(args.data_otrzymania)
             zaliczka = uslugi_faktury.zaliczka_z_napisow(args.kwota_zaplaty, args.stawka, data_sprzedazy.isoformat())
         else:
+            # Puste to data wystawienia (jak w FV), ale usługa okresowa ma przychód na koniec okresu: bez jawnej daty odmowa.
+            if getattr(args, "usluga_okresowa", False) and args.data_sprzedazy is None:
+                raise FakturyError(
+                    "Usługa okresowa wymaga jawnej --data-sprzedazy (koniec okresu rozliczeniowego); program nie zgaduje tej daty.",
+                    kod="faktury.okresowa_bez_daty_sprzedazy",
+                )
+            data_sprzedazy = date.fromisoformat(args.data_sprzedazy) if args.data_sprzedazy else data_wystawienia
             ids: list[int] = []
             for numer in args.zaliczka:
                 id_zaliczki = uslugi_faktury.faktura_po_numerze(conn, numer)
@@ -4756,6 +4763,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 tryb_vat=args.tryb_vat,
                 usluga_budowlana=args.usluga_budowlana,
                 usluga_art19a_5pkt4=args.usluga_art19a_5pkt4,
+                usluga_okresowa=bool(getattr(args, "usluga_okresowa", False)),
                 termin_platnosci=termin,
             ),
             pozycje,
@@ -19916,6 +19924,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         metavar="NUMER",
         help="numer wystawionej faktury zaliczkowej, np. ZAL/2026/1; powtórz dla każdej",
+    )
+    rozliczenie_parser.add_argument(
+        "--data-sprzedazy",
+        default=None,
+        metavar="YYYY-MM-DD",
+        help="data sprzedaży ROZ; domyślnie data wystawienia, a przy --usluga-okresowa wymagana (koniec okresu)",
+    )
+    rozliczenie_parser.add_argument(
+        "--usluga-okresowa",
+        action="store_true",
+        help=(
+            "usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e ustawy o PIT): przychód na koniec okresu, "
+            "czyli w dacie sprzedaży; wymaga --data-sprzedazy"
+        ),
     )
 
     odrzucone_parser = faktury_sub.add_parser(
