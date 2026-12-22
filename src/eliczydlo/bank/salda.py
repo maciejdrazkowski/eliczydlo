@@ -8,6 +8,12 @@ zamknięcia, remis po id). Rozerwanie łańcucha (brakujący wyciąg, dwa
 nakładające się wyciągi „od początku roku", poprawiony plik banku obok
 starego) ujawnia się dokładnie w tym miejscu.
 
+Ciąg liczy się osobno dla każdej znanej waluty rachunku, więc wyciąg w PLN
+nie sąsiaduje z wyciągiem w EUR. Wyciąg bez waluty (sprzed migracji 0354)
+dołącza do jedynej znanej waluty swojego rachunku. Gdy rachunek ma kilka
+walut, nie wiadomo, do którego ciągu wyciąg należy: nie wchodzi do żadnego
+i jest pokazywany jako niesprawdzony.
+
 Zgodność „saldo otwarcia + suma pozycji = saldo zamknięcia" NIE jest tu
 liczona: parser MT940 odrzuca plik, w którym ona nie zachodzi, zanim
 cokolwiek trafi do bazy (`bank/mt940.py`). Suma pozycji po imporcie
@@ -40,7 +46,8 @@ class RozjazdSalda:
     ekranie Bank."""
 
     wyciag_id: int
-    poprzedni_wyciag_id: int
+    #: None: wyciąg bez waluty na rachunku z kilkoma walutami, więc nie ma jednoznacznego poprzednika.
+    poprzedni_wyciag_id: int | None
     rachunek_wlasny: str
     numer: str | None
     data_zamkniecia: str | None
@@ -92,9 +99,8 @@ def kwota_z_waluta(kwota: Decimal, waluta: str | None) -> str:
 
 
 def wyciagi(conn: sqlite3.Connection) -> tuple[WyciagZBazy, ...]:
-    """Wszystkie wyciągi z bazy w kolejności (rachunek, data zamknięcia, id)
-    — tej samej, którą liczy ciąg sald. Waluta NIE wchodzi do sortowania: wyciąg bez waluty (sprzed migracji 0354)
-    musi stać w dacie między wyciągami tego rachunku w złotych, inaczej ciąg zerwie się na każdej aktualizacji."""
+    """Wszystkie wyciągi z bazy w kolejności (rachunek, data zamknięcia, id).
+    Waluta nie wchodzi do sortowania: `_lancuchy` dzieli rachunek na ciągi po walucie już po tej kolejności."""
     rows = conn.execute(
         """
         SELECT id, rachunek_wlasny, numer, saldo_otwarcia, saldo_zamkniecia, data_zamkniecia, waluta
@@ -121,14 +127,6 @@ def _rozstrzygniete_pary(conn: sqlite3.Connection) -> frozenset[tuple[int, int]]
     return frozenset((int(r[0]), int(r[1])) for r in rows)
 
 
-def _rozdziela_lancuch(poprzedni: WyciagZBazy, wyciag: WyciagZBazy) -> bool:
-    """Łańcuch sald rozrywa się, gdy to inny rachunek albo obie waluty są ZNANE i różne. Wyciąg bez waluty
-    (sprzed migracji 0354) łączy się z wyciągiem tego rachunku w dowolnej walucie: program nie wie, że jest w innej."""
-    if poprzedni.rachunek_wlasny != wyciag.rachunek_wlasny:
-        return True
-    return poprzedni.waluta is not None and wyciag.waluta is not None and poprzedni.waluta != wyciag.waluta
-
-
 def _bez_uciete_z_pelnym_odpowiednikiem(wyciagi_: tuple[WyciagZBazy, ...]) -> tuple[WyciagZBazy, ...]:
     """Wyciąg ucięty przed :62F: nie jest ani poprzednikiem, ani rozjazdem, gdy w bazie jest pełny wyciąg tego
     samego rachunku, waluty, numeru i salda otwarcia. To ta sama operacja z dwóch importów, a ucięty wiersz
@@ -141,6 +139,21 @@ def _bez_uciete_z_pelnym_odpowiednikiem(wyciagi_: tuple[WyciagZBazy, ...]) -> tu
         for w in wyciagi_
         if w.saldo_zamkniecia is not None or (w.rachunek_wlasny, w.waluta, w.numer, w.saldo_otwarcia) not in pelne
     )
+
+
+def _lancuchy(wyciagi_: tuple[WyciagZBazy, ...]) -> tuple[tuple[WyciagZBazy, ...], ...]:
+    """Ciągi sald do sprawdzenia, każdy w kolejności dat. Rachunek z co najwyżej jedną znaną walutą daje jeden
+    ciąg, do którego trafiają też wyciągi bez waluty. Rachunek z kilkoma walutami daje osobny ciąg dla każdej
+    z nich; wyciągi bez waluty do żadnego nie wchodzą (patrz `_niesprawdzone_bez_waluty`)."""
+    ciagi: list[tuple[WyciagZBazy, ...]] = []
+    for rachunek in dict.fromkeys(w.rachunek_wlasny for w in wyciagi_):
+        na_rachunku = tuple(w for w in wyciagi_ if w.rachunek_wlasny == rachunek)
+        znane = sorted({w.waluta for w in na_rachunku if w.waluta is not None})
+        if len(znane) <= 1:
+            ciagi.append(na_rachunku)
+        else:
+            ciagi.extend(tuple(w for w in na_rachunku if w.waluta == waluta) for waluta in znane)
+    return tuple(ciagi)
 
 
 def _nie_do_sprawdzenia(wyciag: WyciagZBazy, poprzednik: WyciagZBazy) -> RozjazdSalda:
@@ -166,54 +179,95 @@ def _nie_do_sprawdzenia(wyciag: WyciagZBazy, poprzednik: WyciagZBazy) -> Rozjazd
     )
 
 
+def _niesprawdzone_bez_waluty(wyciagi_: tuple[WyciagZBazy, ...]) -> list[RozjazdSalda]:
+    """Wyciągi bez waluty na rachunkach z co najmniej dwiema znanymi walutami. Nie ma poprzednika, więc saldo
+    nie da się zestawić z żadnym wyciągiem. Pominięcie byłoby cichym „zgodne”, a dopięcie do jednej z walut
+    byłoby zgadywaniem, więc wpis mówi, że sprawdzenia nie ma."""
+    wynik: list[RozjazdSalda] = []
+    for wyciag in wyciagi_:
+        if wyciag.waluta is not None:
+            continue
+        znane = sorted(
+            {
+                w.waluta
+                for w in wyciagi_
+                if w.rachunek_wlasny == wyciag.rachunek_wlasny and w.waluta is not None
+            }
+        )
+        if len(znane) < 2:
+            continue
+        wynik.append(
+            RozjazdSalda(
+                wyciag_id=wyciag.wyciag_id,
+                poprzedni_wyciag_id=None,
+                rachunek_wlasny=wyciag.rachunek_wlasny,
+                numer=wyciag.numer,
+                data_zamkniecia=wyciag.data_zamkniecia,
+                saldo_otwarcia=wyciag.saldo_otwarcia,
+                saldo_zamkniecia=None,
+                roznica=None,
+                waluta=None,
+                roznica_tekst="nie sprawdzono",
+                opis=(
+                    f"Nie da się sprawdzić salda wyciągu {wyciag.etykieta}: plik nie niesie waluty (sprzed migracji "
+                    f"0354), a rachunek {wyciag.rachunek_wlasny} ma wyciągi w walutach {', '.join(znane)}, więc nie wiadomo, "
+                    "do którego ciągu wyciąg należy. Program go nie dopina i nie pomija."
+                ),
+            )
+        )
+    return wynik
+
+
+def _rozjazdy_lancucha(lancuch: tuple[WyciagZBazy, ...], rozstrzygniete: frozenset[tuple[int, int]]) -> list[RozjazdSalda]:
+    """Rozjazdy kolejnych par jednego ciągu, bez par rozstrzygniętych decyzją użytkownika."""
+    wynik: list[RozjazdSalda] = []
+    for poprzednik, wyciag in zip(lancuch, lancuch[1:]):
+        if (wyciag.wyciag_id, poprzednik.wyciag_id) in rozstrzygniete:
+            continue
+        if poprzednik.saldo_zamkniecia is None:
+            wynik.append(_nie_do_sprawdzenia(wyciag, poprzednik))
+            continue
+        roznica = wyciag.saldo_otwarcia - poprzednik.saldo_zamkniecia
+        if roznica == 0:
+            continue
+        wynik.append(
+            RozjazdSalda(
+                wyciag_id=wyciag.wyciag_id,
+                poprzedni_wyciag_id=poprzednik.wyciag_id,
+                rachunek_wlasny=wyciag.rachunek_wlasny,
+                numer=wyciag.numer,
+                data_zamkniecia=wyciag.data_zamkniecia,
+                saldo_otwarcia=wyciag.saldo_otwarcia,
+                saldo_zamkniecia=poprzednik.saldo_zamkniecia,
+                roznica=roznica,
+                waluta=wyciag.waluta,
+                roznica_tekst=kwota_z_waluta(roznica, wyciag.waluta),
+                opis=(
+                    f"Saldo otwarcia wyciągu {wyciag.etykieta} "
+                    f"({kwota_z_waluta(wyciag.saldo_otwarcia, wyciag.waluta)}) nie zgadza się z saldem "
+                    f"zamknięcia poprzedniego wyciągu {poprzednik.etykieta} "
+                    f"({kwota_z_waluta(poprzednik.saldo_zamkniecia, poprzednik.waluta)}) — różnica "
+                    f"{kwota_z_waluta(roznica, wyciag.waluta)}. Między tymi wyciągami brakuje wyciągu "
+                    "albo bank podał salda z dwóch wersji. Zaimportuj brakujący wyciąg; "
+                    "gdy rozjazd zostaje, rozstrzygnij go: "
+                    f"python -m eliczydlo bank salda rozstrzygnij --wyciag {wyciag.wyciag_id} "
+                    "--uzasadnienie \"...\"."
+                ),
+            )
+        )
+    return wynik
+
+
 def rozjazdy(conn: sqlite3.Connection) -> tuple[RozjazdSalda, ...]:
     """Aktualne (NIEROZSTRZYGNIĘTE) rozjazdy łańcucha sald w bazie. Para
     rozstrzygnięta decyzją użytkownika (`bank_rozjazd_decyzja`) znika z
     wyniku. Para, której poprzednik nie ma salda zamknięcia, daje pozycję bez kwoty (`roznica` None),
-    bo nie da się jej sprawdzić i nie wolno jej pominąć. Czysty odczyt — nic nie zapisuje."""
+    bo nie da się jej sprawdzić i nie wolno jej pominąć. Wyciąg bez waluty na rachunku z kilkoma walutami
+    daje pozycję niesprawdzoną bez poprzednika. Czysty odczyt — nic nie zapisuje."""
     rozstrzygniete = _rozstrzygniete_pary(conn)
+    wszystkie = _bez_uciete_z_pelnym_odpowiednikiem(wyciagi(conn))
     wynik: list[RozjazdSalda] = []
-    poprzednik: WyciagZBazy | None = None
-    for wyciag in _bez_uciete_z_pelnym_odpowiednikiem(wyciagi(conn)):
-        if poprzednik is not None and _rozdziela_lancuch(poprzednik, wyciag):
-            poprzednik = None
-        if (
-            poprzednik is not None
-            and poprzednik.saldo_zamkniecia is None
-            and (wyciag.wyciag_id, poprzednik.wyciag_id) not in rozstrzygniete
-        ):
-            wynik.append(_nie_do_sprawdzenia(wyciag, poprzednik))
-        elif (
-            poprzednik is not None
-            and poprzednik.saldo_zamkniecia is not None
-            and (wyciag.wyciag_id, poprzednik.wyciag_id) not in rozstrzygniete
-        ):
-            roznica = wyciag.saldo_otwarcia - poprzednik.saldo_zamkniecia
-            if roznica != 0:
-                wynik.append(
-                    RozjazdSalda(
-                        wyciag_id=wyciag.wyciag_id,
-                        poprzedni_wyciag_id=poprzednik.wyciag_id,
-                        rachunek_wlasny=wyciag.rachunek_wlasny,
-                        numer=wyciag.numer,
-                        data_zamkniecia=wyciag.data_zamkniecia,
-                        saldo_otwarcia=wyciag.saldo_otwarcia,
-                        saldo_zamkniecia=poprzednik.saldo_zamkniecia,
-                        roznica=roznica,
-                        waluta=wyciag.waluta,
-                        roznica_tekst=kwota_z_waluta(roznica, wyciag.waluta),
-                        opis=(
-                            f"Saldo otwarcia wyciągu {wyciag.etykieta} "
-                            f"({kwota_z_waluta(wyciag.saldo_otwarcia, wyciag.waluta)}) nie zgadza się z saldem "
-                            f"zamknięcia poprzedniego wyciągu {poprzednik.etykieta} "
-                            f"({kwota_z_waluta(poprzednik.saldo_zamkniecia, poprzednik.waluta)}) — różnica "
-                            f"{kwota_z_waluta(roznica, wyciag.waluta)}. Między tymi wyciągami brakuje wyciągu "
-                            "albo bank podał salda z dwóch wersji. Zaimportuj brakujący wyciąg; "
-                            "gdy rozjazd zostaje, rozstrzygnij go: "
-                            f"python -m eliczydlo bank salda rozstrzygnij --wyciag {wyciag.wyciag_id} "
-                            "--uzasadnienie \"...\"."
-                        ),
-                    )
-                )
-        poprzednik = wyciag
-    return tuple(wynik)
+    for lancuch in _lancuchy(wszystkie):
+        wynik.extend(_rozjazdy_lancucha(lancuch, rozstrzygniete))
+    wynik.extend(_niesprawdzone_bez_waluty(wszystkie))
+    return tuple(sorted(wynik, key=lambda r: r.wyciag_id))

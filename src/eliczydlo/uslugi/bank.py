@@ -1490,6 +1490,12 @@ def rozstrzygnij_rozjazd_salda(
                     f"Wyciąg id={wyciag_id} nie ma aktualnego rozjazdu sald — nic do rozstrzygnięcia.",
                     kod="bank.rozjazd_nieaktualny",
                 )
+            if rozjazd.poprzedni_wyciag_id is None:
+                raise BankError(
+                    f"Wyciąg id={wyciag_id} nie ma poprzednika: plik nie ma waluty, a rachunek ma kilka walut, "
+                    "więc nie wiadomo, do którego ciągu należy. Decyzja wymaga pary wyciągów, więc nic nie zapisano.",
+                    kod="bank.rozjazd_bez_poprzednika",
+                )
             conn.execute(
                 "INSERT INTO bank_rozjazd_decyzja (wyciag_id, poprzedni_wyciag_id, uzasadnienie) VALUES (?, ?, ?)",
                 (rozjazd.wyciag_id, rozjazd.poprzedni_wyciag_id, tekst),
