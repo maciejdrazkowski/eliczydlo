@@ -285,6 +285,8 @@ def test_lista_zaplat_pokazuje_zapisana_zaplate_i_cofa_wybrana(
 
     pokazane = _atrapa_listy_zaplat(monkeypatch, ("sprzedaz", zaplata_id))
     cofniecia = _szpieg(monkeypatch, "cofnij_zaplate_kasowa")
+    # Po zapłacie ekran sam odświeża listę i próby KSeF: przycisk jest wyłączony, dopóki wrócą.
+    qtbot.waitUntil(ekran._przycisk_zaplaty_kasowe.isEnabled, timeout=5000)
     with pomost_zadan.czekaj_na(qtbot, ekran_sprzedaz._POL_LISTA_ZAPLAT):
         ekran._przycisk_zaplaty_kasowe.click()
     qtbot.waitUntil(
