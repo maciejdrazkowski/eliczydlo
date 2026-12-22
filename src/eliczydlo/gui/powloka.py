@@ -96,6 +96,7 @@ from PySide6.QtWidgets import (
 )
 
 from eliczydlo.gui import ikony, styl, zasoby
+from eliczydlo.gui.stan_aplikacji import dolna_granica_roku
 from eliczydlo.gui.stan_kopii import StanKopii, napis_pigulki
 
 #: Cztery stany `StatusSynchronizacji`. Nazwy są jednocześnie wartościami
@@ -2177,12 +2178,13 @@ class NaglowekAplikacji(QWidget):
         # niezależnie od tego, czy rysuje przyciski. Znika cel do
         # KLIKNIĘCIA, nie sposób zmiany wartości.
         self.wybor_roku.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
-        # Ten sam zakres, co `EkranUstawienia._selektor_roku` — nie
-        # dlatego, że 2020-2100 jest ładne, tylko dlatego, że dwa
-        # selektory tej samej wartości z różnymi zakresami to pierwszy
-        # krok do roku, który da się ustawić w jednym miejscu, a w drugim
-        # już nie.
-        self.wybor_roku.setRange(2020, 2100)
+        # Dolna granica zależy od roku, który pasek ma pokazać: firma zaczęta
+        # przed 2020 musi móc wybrać własny rok (C090#1). Ten sam wzór ma
+        # `EkranUstawienia._selektor_roku` — dwa selektory tej samej wartości
+        # z różnymi zakresami to pierwszy krok do roku, który da się ustawić
+        # w jednym miejscu, a w drugim już nie.
+        rok_poczatkowy = rok if rok is not None else 2026
+        self.wybor_roku.setRange(dolna_granica_roku(rok_poczatkowy), 2100)
         # Przedrostek „Rok " ZDJĘTY — mierzony koszt 52 px, a
         # niesiona informacja zerowa: tuż obok, sklejona z tym polem przez
         # `_para`, stoi ikona kalendarza, która mówi dokładnie to samo.
@@ -2194,7 +2196,7 @@ class NaglowekAplikacji(QWidget):
         # dostępnościowej i podpowiedzi. Ubywa napisu, nie znaczenia.
         self.wybor_roku.setAccessibleName("Rok obrachunkowy")
         self.wybor_roku.setToolTip("Rok obrachunkowy")
-        self.wybor_roku.setValue(rok if rok is not None else 2026)
+        self.wybor_roku.setValue(rok_poczatkowy)
         self.wybor_roku.valueChanged.connect(self.rok_zmieniony)
 
         self._ikona_okresu = QLabel()
