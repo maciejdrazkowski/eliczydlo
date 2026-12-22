@@ -234,6 +234,7 @@ def _dane_zaksiegowania(csrf: str, **zmiany: str) -> dict[str, str]:
         "odliczenie": "pelne",
         "proporcja": "",
         "srodek_trwaly": "nie",
+        "korekta_bledu": "nie",
     }
     dane.update(zmiany)
     return dane
@@ -273,9 +274,41 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
         {"odliczenie": "czesciowe", "proporcja": ""},
         {"odliczenie": "czesciowe", "proporcja": "dużo"},
         {"srodek_trwaly": ""},
+        {"korekta_bledu": ""},
     ):
         odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, **zmiana))
         assert odp.status_code == 400, (zmiana, odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+    assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
+
+
+@JDG
+def test_formularz_zaksiegowania_ma_pole_korekty_bledu(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """cz4-1: `/zaksieguj` odmawia bez `korekta_bledu` (400), więc pole stoi w formularzu księgowania. Dawniej
+    stało w „Zadekretuj” i na stronie nie dało się zaksięgować żadnego zakupu do KPiR."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    (zaksieguj,) = re.findall(r'action="/faktury-zakup/1/zaksieguj".*?</form>', html, re.S)
+    assert 'name="korekta_bledu" value="nie"' in zaksieguj and 'name="korekta_bledu" value="tak"' in zaksieguj
+
+
+@SPOLKA
+def test_formularz_zadekretowania_nie_ma_pola_korekty_bledu(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Trasa `/zadekretuj` nie czyta `korekta_bledu`, więc pola nie ma w jej formularzu."""
+    _zasiej_zakup_z_dowodem(baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    (zadekretuj,) = re.findall(r'action="/faktury-zakup/1/zadekretuj".*?</form>', html, re.S)
+    assert 'name="korekta_bledu"' not in zadekretuj
+
+
+@JDG
+def test_korekta_bledu_na_zwyklym_zakupie_odmawia_bez_wpisu(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Flaga korekty błędu jest tylko dla korekty zakupu z KSeF (`kpir.korekta_bledu_nie_korekta`). Zwykła faktura
+    dostaje odmowę z komunikatem (400) i nic nie zapisuje."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+    odp = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, korekta_bledu="tak"))
+    assert odp.status_code == 400 and "Flaga korekty błędu dotyczy tylko korekty zakupu z KSeF" in odp.text, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
     assert wiersz(ustawienia, "SELECT status_ksiegowania FROM faktura_zakupu WHERE id = 1") == ("niezaksiegowana",)
 

@@ -53,6 +53,7 @@
     <label for="proporcja">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
     <input type="text" id="proporcja" name="proporcja" inputmode="decimal" placeholder="np. 0,86"{% if regula and regula.proporcja %} value="{{ regula.proporcja }}"{% endif %}>
     {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), ("tak" if regula.srodek_trwaly else "nie") if regula else "") }}
+    {{ wybor_segmentow("korekta_bledu", "Korekta poprawia błąd rachunkowy albo oczywistą omyłkę (koszt w okresie oryginału, art. 22 ust. 7c PIT)", (("nie", "Nie"), ("tak", "Tak"))) }}
     <h4>Opłata za samochód osobowy (art. 23 ust. 1 pkt 47a: leasing, najem, dzierżawa)</h4>
     <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>
     <label for="leasing_wartosc">Wartość samochodu (zł)</label>
@@ -84,7 +85,6 @@
     <label for="proporcja_d">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
     <input type="text" id="proporcja_d" name="proporcja" inputmode="decimal" placeholder="np. 0,86">
     {{ wybor_segmentow("srodek_trwaly", "Środek trwały", (("tak", "Tak"), ("nie", "Nie"))) }}
-    {{ wybor_segmentow("korekta_bledu", "Korekta poprawia błąd rachunkowy albo oczywistą omyłkę (koszt w okresie oryginału, art. 22 ust. 7c PIT)", (("nie", "Nie"), ("tak", "Tak")), "nie") }}
     <button type="submit">Zadekretuj</button>
   </form>
   <div id="wynik-zadekretuj" aria-live="polite"></div>
