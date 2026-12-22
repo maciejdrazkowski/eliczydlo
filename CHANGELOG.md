@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- ZUA wspólnika niesie wniosek o dobrowolne chorobowe (VIII), gdy w okresie wybrano chorobową; bez odpowiedzi o chorobową zgłoszenie odmawia. Wspólnik z tytułem jdg zgłasza się ZZA (sama zdrowotna), a ZUA bez żadnego ubezpieczenia społecznego odmawia.
 - DRA za kwiecień na ryczałcie nie powstaje bez rocznego rozliczenia składki zdrowotnej (blok XII): rok składkowy na ryczałcie odmawia z podaniem przyczyny, zamiast zbierać plik bez dopłaty.
 - Ryczałt z wpłatami kwartalnymi: krok 6 nie czekał na zaliczkę w miesiącach 1 i 2 kwartału, a w miesiącu 3 pokazuje kwotę, termin i tytuł kwartału; kod QR niesie tytuł kwartalny (PPE RRKk).
 - Krok 6 ryczałtu: „Razem”, „Pozostało” i „Zarejestrowano” liczyły wynik PIT-36L i wpłaty PIT, więc zapłacona zaliczka ryczałtu nie była widoczna jako zarejestrowana; teraz czytają pozycję ryczałtu.

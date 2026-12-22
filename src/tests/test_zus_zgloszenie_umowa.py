@@ -22,6 +22,7 @@ from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
+from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
@@ -518,3 +519,91 @@ def test_zlecenie_z_chorobowym_od_17_grudnia_termin_przesuniety_za_swieta(tmp_pa
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces=NS) == "true"
     assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces=NS) == "2026-12-17"
+
+
+# --- Wspólnik jednoosobowej spółki z o.o. (05 43 00): ZUA przy tytule wspólnika, ZZA przy tytule jdg ---
+#
+# Ręcznie: okres wspólnika od 1.09.2026 (wtorek). Termin 7 dni to 8.09.2026 (wtorek, dzień roboczy). Plik z 3.09.2026
+# jest w terminie, więc wniosek o chorobowe (VIII p6) to 1.09.2026, czyli dzień powstania obowiązku (art. 14 ust. 1a).
+
+PESEL_WLASCICIELA = "75031500005"
+
+
+def _wspolnik_z_wlascicielem(cfg, conn, kontekst, *, tytul: str, chorobowa: bool | None) -> None:
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA, rola="wlasciciel"
+    )
+    assert uid is not None
+    _dane_osoby(cfg, conn, kontekst, pesel=PESEL_WLASCICIELA)
+    podatki_wspolnik.zapisz_okres(
+        conn, obowiazuje_od=date(2026, 9, 1), obowiazuje_do=None, tytul_skladek=tytul
+    )
+    if chorobowa is not None:
+        podatki_wspolnik.ustaw_chorobowa(conn, chorobowa=chorobowa)
+    conn.commit()
+
+
+def test_wspolnik_zua_z_chorobowa_niesie_wniosek_w_viii(tmp_path, conn, kontekst):
+    """Odpowiedź „chorobowa tak” w okresie wspólnika idzie do ZUA jako wniosek o dobrowolne chorobowe. Bez poprawki
+    ZUA nie miało bloku VIII, a DRA liczyło składkę chorobową, której ZUS nie objął."""
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="wspolnik", chorobowa=True)
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+
+    assert wynik.rodzaj == "ZUA" and wynik.kod_tytulu == "054300"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces=NS) == "true"
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces=NS) == "2026-09-01"
+    # Chorobowe dobrowolne nie jest obowiązkowe, więc VI p4 pusta; emerytalne i rentowe są obowiązkowe.
+    assert root.findtext("k:ZUSZUA/k:VI/k:p4", namespaces=NS) is None
+    assert root.findtext("k:ZUSZUA/k:VI/k:p2", namespaces=NS) == "true"
+
+
+def test_wspolnik_zua_bez_chorobowa_nie_niesie_wniosku_w_viii(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="wspolnik", chorobowa=False)
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+
+    root = etree.fromstring(wynik.xml)
+    assert root.find("k:ZUSZUA/k:VIII", namespaces=NS) is None
+    assert root.findtext("k:ZUSZUA/k:VI/k:p2", namespaces=NS) == "true"
+
+
+def test_wspolnik_zua_bez_odpowiedzi_o_chorobowa_odmawia(tmp_path, conn, kontekst):
+    """Brak odpowiedzi o chorobową to odmowa tym samym kodem co składka DRA: program nie zgaduje, czy wniosek był."""
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="wspolnik", chorobowa=None)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert blad.value.kod == podatki_wspolnik.KOD_CHOROBOWA_NIEUSTALONA
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+
+
+def test_wspolnik_z_tytulem_jdg_zgloszenie_to_zza(tmp_path, conn, kontekst):
+    """Tytuł jdg: składki społeczne płaci JDG, więc wspólnik zgłasza się tylko do zdrowotnego. Bez poprawki ZZA
+    było odmawiane, a ZUA szło z pustym blokiem VI."""
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="jdg", chorobowa=None)
+
+    wynik = uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZZA", kod_przyczyny="", dzis=date(2026, 9, 3))
+
+    assert wynik.rodzaj == "ZZA" and wynik.kod_tytulu == "054300"
+    _zxsd_ok(cfg, wynik.sciezka)
+    root = etree.fromstring(wynik.xml)
+    assert root.findtext("k:ZUSZZA/k:VI/k:p1", namespaces=NS) == "2026-09-01"
+    assert root.find("k:ZUSZUA", namespaces=NS) is None
+
+
+def test_wspolnik_z_tytulem_jdg_zua_odmawia(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wspolnik_z_wlascicielem(cfg, conn, kontekst, tytul="jdg", chorobowa=None)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.zgloszenie_wspolnika(cfg, conn, rodzaj="ZUA", kod_przyczyny="", dzis=date(2026, 9, 3))
+    assert blad.value.kod == "zus.zgloszenie_dane"
+    assert "ZZA" in str(blad.value)
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))

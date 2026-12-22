@@ -1129,6 +1129,18 @@ def buduj_zgloszenie_xml(
         raise NieprawidloweDaneError(
             "Wniosek o dobrowolne chorobowe niesie tylko ZUA (blok VIII).", kod="zus.zgloszenie_dane"
         )
+    # ZUA bez żadnego ubezpieczenia społecznego to pomyłka rodzaju: sama zdrowotna idzie ZZA, którego blok VI nie niesie
+    # znaczników składek.
+    if (
+        rodzaj == "ZUA"
+        and dobrowolne_chorobowe_od is None
+        and not any(s in podlega for s in ("emerytalne", "rentowe", "chorobowe", "wypadkowe"))
+    ):
+        raise NieprawidloweDaneError(
+            "ZUA niesie co najmniej jedno ubezpieczenie społeczne albo wniosek o dobrowolne chorobowe. "
+            "Osobę zgłasza się samym ubezpieczeniem zdrowotnym na ZZA.",
+            kod="zus.zgloszenie_dane",
+        )
     _sprawdz_braki_danych(dane_osobowe, rodzaj=rodzaj, zdrowotne="zdrowotne" in podlega)
     root, dokument = _koperta_kedu(rodzaj, producent=producent, symbol=symbol, wersja=wersja)
     _el(_el(dokument, "I"), "p1", "true")

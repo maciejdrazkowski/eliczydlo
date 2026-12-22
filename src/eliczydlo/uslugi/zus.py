@@ -2132,28 +2132,54 @@ def zgloszenie_wspolnika(
 ) -> PlikZgloszeniaKedu:
     """ZUA od dnia wpisu do KRS albo ZWUA z ostatniego dnia wspólnika (dzień wykreślenia, włącznie) z kartoteki
     `okres_wspolnika` właściciela, z kodem 05 43 00. Termin 7 dni liczy ta sama funkcja co dla innych osób.
-    ZZA i ZPA nie dotyczą wspólnika; ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
-    if rodzaj not in ("ZUA", "ZWUA"):
+    Tytuł wspólnika niesie ZUA (składki społeczne i zdrowotna), tytuł jdg niesie ZZA (sama zdrowotna, bo składki
+    społeczne płaci JDG). ZWUA bez wykreślenia to odmowa, bo tytuł jeszcze trwa."""
+    if rodzaj not in ("ZUA", "ZZA", "ZWUA"):
         raise NieprawidloweDaneError(
-            f"Dla wspólnika jednoosobowej spółki z o.o. zgłasza się ZUA albo ZWUA, nie {rodzaj!r}.",
+            f"Dla wspólnika jednoosobowej spółki z o.o. zgłasza się ZUA (tytuł wspólnika), ZZA (tytuł jdg) albo ZWUA, "
+            f"nie {rodzaj!r}.",
             kod="zus.zgloszenie_dane",
         )
     okres = podatki_wspolnik.okres_do_zgloszenia(conn)
-    if rodzaj == "ZUA":
-        # Ten sam wybór co DRA (`skladki_spoleczne`): zbieg z JDG bez tytułu to odmowa, a przy `jdg` składki
-        # społeczne płaci JDG, więc wspólnik zgłasza tylko zdrowotną (README zus, `tytul_skladek = jdg`).
+    if rodzaj in ("ZUA", "ZZA"):
+        # Ten sam wybór co DRA (`skladki_spoleczne`): zbieg z JDG bez tytułu to odmowa.
         if okres.tytul_skladek is None:
             raise NieprawidloweDaneError(
                 "Okres wspólnika nakłada się na działalność z JDG, a nie wybrano tytułu składek. Bez niego program nie wie, "
                 "czy zgłosić składki społeczne z tytułu wspólnika. Wybierz: `podatki wspolnik-okres --tytul-skladek jdg|wspolnik`.",
                 kod=podatki_wspolnik.KOD_TYTUL_NIEUSTALONY,
             )
-        zakres = (
-            ZAKRES_WSPOLNIKA if okres.tytul_skladek == podatki_wspolnik.TYTUL_WSPOLNIK else ("zdrowotne",)
-        )
+    if rodzaj == "ZUA":
+        if okres.tytul_skladek != podatki_wspolnik.TYTUL_WSPOLNIK:
+            raise NieprawidloweDaneError(
+                "Przy tytule jdg składki społeczne płaci JDG, więc wspólnik zgłasza się tylko do ubezpieczenia "
+                "zdrowotnego: to ZZA, nie ZUA.",
+                kod="zus.zgloszenie_dane",
+            )
+        # Wniosek o dobrowolne chorobowe bierze odpowiedź z okresu, tę samą co składka DRA (`_skladki_wspolnika`).
+        # Brak odpowiedzi to odmowa, bo program nie zgaduje, czy wspólnik zgłosił chorobową.
+        if okres.chorobowa is None:
+            raise NieprawidloweDaneError(
+                f"Okres wspólnika od {okres.obowiazuje_od.isoformat()} nie ma odpowiedzi o dobrowolną chorobową "
+                "(art. 11 ust. 2 u.s.u.s.). Program nie zgaduje, czy została zgłoszona: wpisz ją poleceniem "
+                "`podatki wspolnik-okres --chorobowa tak|nie`.",
+                kod=podatki_wspolnik.KOD_CHOROBOWA_NIEUSTALONA,
+            )
+        zakres = (*ZAKRES_WSPOLNIKA, "chorobowe") if okres.chorobowa else ZAKRES_WSPOLNIKA
         return zgloszenie_do_ubezpieczen(
             cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=dzis,
             kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik", zakres=zakres,
+        )
+    if rodzaj == "ZZA":
+        if okres.tytul_skladek != podatki_wspolnik.TYTUL_JDG:
+            raise NieprawidloweDaneError(
+                "Przy tytule wspólnika zgłasza się ZUA (składki społeczne i zdrowotna), nie ZZA.",
+                kod="zus.zgloszenie_dane",
+            )
+        return zgloszenie_do_ubezpieczen(
+            cfg, conn, rodzaj="ZZA", umowa_id=None, dzis=dzis,
+            kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik",
+            zakres=("zdrowotne",),
         )
     if okres.obowiazuje_do is None:
         raise NieprawidloweDaneError(

@@ -1288,6 +1288,16 @@ def test_data_urodzenia_rozna_od_pesel_odmawia():
     assert blad.value.kod == "zus.zgloszenie_dane"
 
 
+def test_zua_tylko_ze_zdrowotna_odmawia_bo_to_zza():
+    # Sama zdrowotna nie ma składki społecznej ani wniosku o chorobowe: ZUA z pustym blokiem VI byłoby złym formularzem.
+    # Bez poprawki plik powstawał, a ZZA buduje się osobno.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zgloszenie(podlega=("zdrowotne",))
+    assert blad.value.kod == "zus.zgloszenie_dane"
+    assert "ZZA" in str(blad.value)
+    assert _zgloszenie("ZZA", podlega=("zdrowotne",))
+
+
 def test_kod_tytulu_bez_sześciu_cyfr_odmawia():
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zgloszenie(kod_tytulu="0110")
