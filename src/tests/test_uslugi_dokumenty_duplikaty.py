@@ -272,8 +272,9 @@ def test_dokument_odrzucony_w_jednej_parze_moze_byc_duplikatem_w_innej(conn, tmp
 
 
 def test_nierozstrzygniete_duplikaty_okresu_filtruje_obie_strony_werdyktu(conn, tmp_path):
-    """`'duplikat'` i `'nie_duplikat'` obie ZAMYKAJĄ sprawę pary — obie
-    mają zniknąć z `nierozstrzygniete_duplikaty_okresu`."""
+    """Dla dokumentów bez wpisu w księdze obie decyzje zamykają sprawę pary: `'duplikat'` i
+    `'nie_duplikat'` znikają z `nierozstrzygniete_duplikaty_okresu`. Wyjątek, gdy oba mają wpis
+    w księdze i werdykt to `'duplikat'`, pokrywa `test_uslugi_rozliczenie_duplikaty_bramka.py`."""
     a = _dokument(conn, tmp_path, "a.pdf", data_dokumentu="2026-08-05")
     b = _dokument(conn, tmp_path, "b.xml", data_dokumentu="2026-08-05")
     c = _dokument(conn, tmp_path, "c.pdf", data_dokumentu="2026-08-05")

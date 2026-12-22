@@ -1061,7 +1061,10 @@ def nierozstrzygniete_duplikaty_okresu(
     (`'duplikat'` albo `'nie_duplikat'`). Obie strony rozstrzygnięcia
     zamykają sprawę tej pary: `'duplikat'` bo już wiadomo, co to jest;
     `'nie_duplikat'` bo to świadome odrzucenie fałszywego tropu, a nie
-    brak decyzji.
+    brak decyzji. Wyjątek: `'duplikat'` przy dwóch dokumentach, które OBA
+    są już w księdze (`encja_typ` ustawione), zostaje na liście. Podwójny
+    wpis już tam jest i sam werdykt go nie cofa, więc blokada zostaje do
+    czasu storna jednego z nich.
 
     Ta funkcja, nie `mozliwe_duplikaty_okresu`, jest tym, co ma czytać
     bramka zamknięcia miesiąca (`uslugi.rozliczenie`) — inaczej
@@ -1069,11 +1072,18 @@ def nierozstrzygniete_duplikaty_okresu(
     zdjąć. Sama `mozliwe_duplikaty_okresu` zostaje bez zmian: istniejący
     kod (i ekran „Kontrola”, kafel „Duplikaty”) może celowo chcieć
     zobaczyć WSZYSTKICH kandydatów, także już obejrzanych."""
-    return [
-        (dokument_a, dokument_b)
-        for dokument_a, dokument_b in mozliwe_duplikaty_okresu(conn, okres=okres)
-        if rozstrzygniecie_pary(conn, dokument_a.id, dokument_b.id) is None
-    ]
+    wynik: list[tuple[Dokument, Dokument]] = []
+    for dokument_a, dokument_b in mozliwe_duplikaty_okresu(conn, okres=okres):
+        werdykt = rozstrzygniecie_pary(conn, dokument_a.id, dokument_b.id)
+        if werdykt is None:
+            wynik.append((dokument_a, dokument_b))
+        elif (
+            werdykt == "duplikat"
+            and dokument_a.encja_typ is not None
+            and dokument_b.encja_typ is not None
+        ):
+            wynik.append((dokument_a, dokument_b))
+    return wynik
 
 
 def zalaczniki_roku(

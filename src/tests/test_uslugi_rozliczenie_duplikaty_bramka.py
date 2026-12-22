@@ -208,3 +208,56 @@ def test_stan_miesiaca_odmawia_okresu_innego_niz_rrrr_mm(conn, okres):
     """C103#4: `2026-9` i `2026/09` dawały wynik dla września (albo pusty), a nie odmowę."""
     with pytest.raises(NieprawidloweDaneError, match="RRRR-MM"):
         rozliczenie.stan_miesiaca(_cfg(), conn, okres)
+
+
+def _dwie_zaksiegowane_z_kwota(conn: sqlite3.Connection, *, kwota: str) -> tuple[int, int]:
+    """Dwie faktury zakupu o jednym numerze i kontrahencie, OBIE już w księdze, z kwotą brutto `kwota`.
+    Kwota z dokumentu, nie z wyliczenia: 1000,00 zł netto + 230,00 zł VAT = 1230,00 zł brutto."""
+    identyfikatory: list[int] = []
+    for i in (1, 2):
+        kursor = conn.execute(
+            """
+            INSERT INTO dokument (rodzaj, numer_dokumentu, kontrahent_nip,
+                                  data_dokumentu, kwota_brutto, hash_sha256,
+                                  sciezka, zrodlo, encja_typ, encja_id)
+            VALUES ('faktura_zakupu', 'FZ/2026/0800', '6666666666', '2026-08-15', ?,
+                    ?, ?, 'recznie', 'faktura_zakupu', ?)
+            """,
+            (kwota, f"hash-podwojny-{i}", f"podwojny{i}.pdf", i),
+        )
+        identyfikatory.append(int(kursor.lastrowid or 0))
+    conn.commit()
+    return identyfikatory[0], identyfikatory[1]
+
+
+def test_werdykt_duplikat_dwoch_zaksiegowanych_nie_zdejmuje_blokady(conn):
+    """R156#1: werdykt `duplikat` nie cofa podwójnego wpisu. Dwie faktury po 1230,00 zł brutto (1000,00 zł
+    netto + 230,00 zł VAT), obie już w księdze: koszt jest policzony dwa razy. Przed poprawką
+    `nierozstrzygniete_duplikaty_okresu` odfiltrowywało parę przy każdym werdykcie, więc bramka przepuszczała
+    miesiąc bez ostrzeżenia. Po poprawce para zostaje, a blokada opisuje podwojony koszt 1230,00 zł."""
+    pierwszy, drugi = _dwie_zaksiegowane_z_kwota(conn, kwota="1230.00")
+    uslugi_dokumenty.oznacz_duplikat(
+        conn, pierwszy, drugi, kontekst=kontekst_testowy()
+    )
+
+    with pytest.raises(rozliczenie.RozliczenieError):
+        rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)
+    (problem,) = [
+        p
+        for p in rozliczenie.stan_miesiaca(_cfg(), conn, OKRES).problemy
+        if p.kod == "duplikat_dokumentu"
+    ]
+    assert problem.blokuje_zamkniecie is True
+    assert "koszt jest podwojony (kwota brutto 1230,00 zł)" in problem.opis
+    assert "wystornowany" in problem.opis
+
+
+def test_werdykt_nie_duplikat_dwoch_zaksiegowanych_zdejmuje_blokade(conn):
+    """Granica poprawki: `nie_duplikat` nadal zdejmuje parę także wobec dwóch wpisów w księdze (świadome
+    odrzucenie fałszywego tropu). Gdyby poprawka zabrała również tę gałąź, miesiąc nie dałby się zamknąć."""
+    pierwszy, drugi = _dwie_zaksiegowane_z_kwota(conn, kwota="1230.00")
+    uslugi_dokumenty.oznacz_nie_duplikat(
+        conn, pierwszy, drugi, kontekst=kontekst_testowy()
+    )
+
+    rozliczenie.waliduj_gotowosc_miesiaca(_cfg(), conn, OKRES)

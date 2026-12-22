@@ -102,6 +102,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k as jpk_v7k
@@ -799,6 +800,42 @@ def _pominiete_faktury_zakupu(conn: sqlite3.Connection, okres: str) -> list[Prob
     ]
 
 
+def _podwojony_wpis_duplikatu(pierwszy: Dokument, drugi: Dokument) -> str:
+    """Zdanie o podwójnym wpisie, gdy OBA dokumenty pary są już w księdze (werdykt `duplikat` ich nie cofa).
+    Puste, gdy któryś nie ma wpisu: wtedy werdykt zdejmuje blokadę (kopia nie trafia do księgi)."""
+    if pierwszy.encja_typ is None or drugi.encja_typ is None:
+        return ""
+    kwota = (
+        formatuj_kwote(Decimal(pierwszy.kwota_brutto))
+        if pierwszy.kwota_brutto is not None
+        else "nieznana"
+    )
+    return (
+        f" Oba są już w księdze, więc koszt jest podwojony (kwota brutto {kwota} zł). "
+        "Blokada zostaje, dopóki jeden wpis nie zostanie wystornowany."
+    )
+
+
+def _rozwiazanie_duplikatu(pierwszy: Dokument, drugi: Dokument) -> str:
+    """Wskazówka do blokady `duplikat_dokumentu`. Przy dwóch wpisach w księdze nie odsyła do wersji
+    (korekta by nie pomogła), tylko do decyzji właściciela."""
+    if pierwszy.encja_typ is not None and drugi.encja_typ is not None:
+        return (
+            "oba dokumenty mają wpis w księdze — jeden z nich trzeba wystornować "
+            "(`ksiegi dekret storno` w księgach rachunkowych; KPiR nie ma storna zakupu, "
+            "więc tam blokadę zdejmuje tylko świadome zamknięcie z `--mimo-ostrzezen` "
+            "i `--uzasadnienie`)"
+        )
+    return (
+        "obejrzyj łańcuch wersji obu:\n"
+        f"        python -m eliczydlo dokumenty wersje {pierwszy.id}\n"
+        f"        python -m eliczydlo dokumenty wersje {drugi.id}\n"
+        "    jeżeli jeden jest korektą drugiego, powiąż je jako wersje "
+        "— powiązane wersje przestają być duplikatem i blokada znika "
+        "sama"
+    )
+
+
 def _problemy_duplikatow(conn: sqlite3.Connection, okres: str) -> list[Problem]:
     """Miękkie duplikaty okresu — jedna z dwóch bramek, które
     wcześniej stały przed zamknięciem miesiąca osobno.
@@ -821,20 +858,14 @@ def _problemy_duplikatow(conn: sqlite3.Connection, okres: str) -> list[Problem]:
                 f"{pierwszy.kontrahent_nip} noszą dwa dokumenty "
                 f"(id: {pierwszy.id}, {drugi.id}) — mogą być jednym "
                 "zdarzeniem policzonym dwa razy."
+                + _podwojony_wpis_duplikatu(pierwszy, drugi)
             ),
             etykieta_akcji="Porównaj",
             cel_nawigacji="Dokumenty",
             blokuje_zamkniecie=True,
             blokuje_wysylke=False,
             obchodzalna=True,
-            rozwiazanie=(
-                "obejrzyj łańcuch wersji obu:\n"
-                f"        python -m eliczydlo dokumenty wersje {pierwszy.id}\n"
-                f"        python -m eliczydlo dokumenty wersje {drugi.id}\n"
-                "    jeżeli jeden jest korektą drugiego, powiąż je jako wersje "
-                "— powiązane wersje przestają być duplikatem i blokada znika "
-                "sama"
-            ),
+            rozwiazanie=_rozwiazanie_duplikatu(pierwszy, drugi),
         )
         for pierwszy, drugi in uslugi_dokumenty.nierozstrzygniete_duplikaty_okresu(
             conn, okres=okres
