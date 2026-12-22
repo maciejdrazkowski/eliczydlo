@@ -1373,6 +1373,9 @@ def zaksieguj_zakup_i_eksportuj(
             "(pkt 46, 46a, 47). Jeden zakup ma jeden limit, więc podaj jeden rodzaj.",
             kod="kpir.samochod_z_leasingiem",
         )
+    # Data wykonania starego zakupu z KSeF idzie z XML przed pierwszym zapisem: po wpisie KPiR zakup jest zapisany
+    # i kurs VAT z rejestru czytałby już datę wystawienia.
+    rv_model.utrwal_data_wykonania_zakupu(conn, faktura_zakupu_id)
     wiersz_faktury = conn.execute(
         "SELECT data_wystawienia, zrodlo, anulowany_powod FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),

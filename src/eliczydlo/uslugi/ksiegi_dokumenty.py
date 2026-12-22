@@ -1473,6 +1473,10 @@ def zadekretuj_fakture_zakupu(
     # Faktura z KSeF bez `ok` z walidacji XSD FA(3) jest w kwarantannie: dekret i rejestr VAT nie
     # mogą powstać z dokumentu o błędnej strukturze (ta sama odmowa co w KPiR, wpisie pojazdu i przyjęciu środka).
     wymagaj_xsd_zakupu(conn, faktura_id)
+    # Data wykonania starego zakupu z KSeF idzie z XML przed pierwszym zapisem dekretu i rejestru. Wiersz czyta się
+    # ponownie, bo dzień operacji dekretu i kurs biorą się z tej kolumny.
+    rv_model.utrwal_data_wykonania_zakupu(conn, faktura_id)
+    faktura = _wiersz_faktury(conn, tabela="faktura_zakupu", faktura_id=faktura_id)
     # Pominięta faktura nie wchodzi do ksiąg. Odmowa jak w KPiR, żeby decyzja o pominięciu nie dała się
     # obejść tym torem.
     if conn.execute(

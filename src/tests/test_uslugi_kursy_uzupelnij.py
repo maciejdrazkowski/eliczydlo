@@ -211,7 +211,7 @@ def test_reczny_kurs_vat_z_tabela_b_odblokowuje_zakup_w_walucie_spoza_tabeli_a(c
 
     conn.row_factory = sqlite3.Row
     zapisana = conn.execute("SELECT * FROM faktura_zakupu WHERE id = ?", (fid,)).fetchone()
-    assert rv_model.kurs_vat_brakuje(zapisana) is False
+    assert rv_model.kurs_vat_brakuje(conn, zapisana) is False
 
 
 def test_reczny_kurs_vat_bez_kursu_pit_w_fakturze_dopisuje_tylko_vat(conn):

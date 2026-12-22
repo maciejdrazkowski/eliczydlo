@@ -7020,6 +7020,7 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
     if args.sprzedaz:
         return _polecenie_kurs_uzupelnij_sprzedazy(args)
     from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.faktury.odtworz import ZakupXmlError
     from eliczydlo.klienci import polecenia
 
     cfg, conn = _otworz_baze(args)
@@ -7035,7 +7036,7 @@ def _polecenie_kurs_uzupelnij(args: argparse.Namespace) -> int:
             tabela_vat=args.tabela_vat,
             z_nbp=args.z_nbp,
         )
-    except NieprawidloweDaneError as e:
+    except (NieprawidloweDaneError, ZakupXmlError) as e:
         print(f"BŁĄD: {e}")
         return 1
     finally:

@@ -64,7 +64,6 @@ from __future__ import annotations
 import io
 import sqlite3
 import time
-import xml.etree.ElementTree as ET
 from base64 import b64encode
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -84,6 +83,7 @@ from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury.odtworz import data_wykonania_z_xml
 from eliczydlo.kursy import nbp
 from eliczydlo.ksef import auth, ponawianie
 from eliczydlo.ksef import zbiorcze as ksef_zbiorcze
@@ -302,34 +302,6 @@ def _kwota_z_json(wartosc: float) -> str:
     return str(Decimal(str(wartosc)).quantize(_GROSZ, rounding=ROUND_HALF_UP))
 
 
-def _dziecko(element: ET.Element, nazwa: str) -> ET.Element | None:
-    """Bezpośredni potomek po nazwie lokalnej, bez przestrzeni nazw FA(3)."""
-    return next((d for d in element if d.tag.rsplit("}", 1)[-1] == nazwa), None)
-
-
-def _data_wykonania(xml_bytes: bytes) -> str | None:
-    """Dzień dostawy albo wykonania z FA(3): P_6, a przy OkresFa jego koniec
-    (P_6_Do). Brak obu daje None. FA(3) wypełnia P_6 tylko wtedy, gdy data
-    różni się od daty wystawienia, więc None znaczy wykonanie w dniu wystawienia.
-    Zepsuty XML też daje None; taka faktura idzie do kwarantanny przez XSD."""
-    try:
-        korzen = ET.fromstring(xml_bytes)
-    except ET.ParseError:
-        return None
-    fa = _dziecko(korzen, "Fa")
-    if fa is None:
-        return None
-    p6 = _dziecko(fa, "P_6")
-    if p6 is not None and p6.text:
-        return p6.text.strip()
-    okres = _dziecko(fa, "OkresFa")
-    if okres is not None:
-        koniec = _dziecko(okres, "P_6_Do")
-        if koniec is not None and koniec.text:
-            return koniec.text.strip()
-    return None
-
-
 def _kurs_dla_faktury(meta: dict, kursy_client: httpx.Client | None) -> nbp.WynikKursu | None:
     """Kurs średni NBP z art. 11a ust. 2 PIT: z ostatniego dnia roboczego przed
     wystawieniem faktury, a dzień wybiera `nbp.pobierz`. Dla PLN kursu nie ma.
@@ -491,7 +463,7 @@ def _napraw_wiersz(
             )
     status_xsd, bledy_xsd = _waliduj_xsd(walidator, xml_bytes)
     # Bajty się zmieniają, więc data wykonania z FA(3) idzie z nowego XML, nie ze starego wiersza.
-    data_wykonania = _data_wykonania(xml_bytes)
+    data_wykonania = data_wykonania_z_xml(xml_bytes)
     with transakcja(conn):
         conn.execute(
             "UPDATE faktura_zakupu SET hash_sha256_ksef = ?, hash_sha256_zgodny = 1, "
@@ -832,7 +804,7 @@ def pull(
                         _wstaw_fakture(
                             conn, meta, cfg.firma_nip, sciezka_xml, xml_bytes,
                             hash_naglowek, status_xsd, bledy_xsd,
-                            _data_wykonania(xml_bytes), kurs,
+                            data_wykonania_z_xml(xml_bytes), kurs,
                             None if istniejacy is None else istniejacy.id,
                         )
                         if status_xsd == "ok":

@@ -14,6 +14,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.rejestr_vat import model as rv_model
 
 
@@ -184,11 +185,20 @@ def _status_ksiegowania(w: sqlite3.Row) -> str:
     return "zaksiegowana" if w["w_ksiegach"] else w["status_ksiegowania"]
 
 
-def _potrzebuje_kursu(w: sqlite3.Row) -> bool:
-    """Faktura w walucie obcej bez kursu PIT albo z brakującym kursem VAT (dzień tabeli VAT inny niż PIT)."""
+def _potrzebuje_kursu(conn: sqlite3.Connection, w: sqlite3.Row) -> bool:
+    """Faktura w walucie obcej bez kursu PIT albo z brakującym kursem VAT (dzień tabeli VAT inny niż PIT).
+
+    Brak albo zły XML, z którego zależy dzień kursu VAT, to „potrzebuje”: listy i zamknięcie miesiąca czytają
+    ten widok, więc jeden brakujący plik nie może ich przerwać. Kurs uzupełniany poleceniem odmawia z powodem,
+    a księgowanie odmawia przed zapisem."""
     if w["waluta"] == "PLN":
         return False
-    return w["kurs_nbp"] is None or rv_model.kurs_vat_brakuje(w)
+    if w["kurs_nbp"] is None:
+        return True
+    try:
+        return rv_model.kurs_vat_brakuje(conn, w)
+    except ZakupXmlError:
+        return True
 
 
 def _kwoty_zakupu_widoku(conn: sqlite3.Connection, w: sqlite3.Row) -> tuple[Decimal, Decimal, Decimal]:
@@ -292,7 +302,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             zrodlo=w["zrodlo"],
             waluta=w["waluta"],
             kurs_nbp=w["kurs_nbp"],
-            potrzebuje_kursu=_potrzebuje_kursu(w),
+            potrzebuje_kursu=_potrzebuje_kursu(conn, w),
             ujeta_w_ksiegach=w["id"] in ujete,
             adres_dostawcy_brak=w["zrodlo"] == "poza_ksef" and not (w["sprzedawca_adres"] or "").strip(),
             data_wykonania=w["data_wykonania"],
