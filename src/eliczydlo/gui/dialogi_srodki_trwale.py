@@ -101,6 +101,7 @@ class PrzyjmijSrodekDialog(QDialog):
             f"lit. c: CO2 od 50 g/km, {limit_c} zł (wprowadzony przed 1.01.2026: {limit_c_przed_2026} zł)",
             "c",
         )
+        self._kategoria.addItem("KŚT 745: samochód elektryczny inny niż osobowy", "nie_osobowy")
         self._uzywany = QCheckBox("Środek używany albo ulepszony przed wprowadzeniem do ewidencji (art. 22j)")
         self._uprawnienie = QCheckBox(
             "Potwierdzam uprawnienie do jednorazowego odpisu (art. 22k ust. 7)"

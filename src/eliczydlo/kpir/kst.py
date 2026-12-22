@@ -90,6 +90,10 @@ PRZEKODOWANIA_KST_2010: dict[str, str] = {"491": "487"}
 #: Rodzaj samochodu osobowego w grupie 7 Wykazu (pozycja 07/20).
 SYMBOL_SAMOCHOD_OSOBOWY = "741"
 
+#: Samochody o napędzie elektrycznym: pozycja „pozostałe” Wykazu (18 %) obejmuje także osobowe, więc sam symbol
+#: nie mówi, czy jest limit z art. 23 ust. 1 pkt 4 ustawy o PIT. Rozstrzyga kategoria podana przy przyjęciu.
+SYMBOL_SAMOCHOD_ELEKTRYCZNY = "745"
+
 
 def symbol_wykazu(kst: str) -> str:
     """Symbol, pod którym rodzaj figuruje w obowiązującym Wykazie stawek."""
@@ -97,9 +101,13 @@ def symbol_wykazu(kst: str) -> str:
     return PRZEKODOWANIA_KST_2010.get(oczyszczony, oczyszczony)
 
 
-def jest_samochod_osobowy(kst: str) -> bool:
-    """Czy symbol to samochód osobowy (art. 23 ust. 1 pkt 4 ustawy o PIT)."""
-    return symbol_wykazu(kst).startswith(SYMBOL_SAMOCHOD_OSOBOWY)
+def jest_samochod_osobowy(kst: str, kategoria_samochodu: str | None = None) -> bool:
+    """Czy składnik to samochód osobowy (art. 23 ust. 1 pkt 4 ustawy o PIT): rodzaj 741 zawsze, a rodzaj 745
+    wtedy, gdy przy przyjęciu podano kategorię samochodu osobowego."""
+    symbol = symbol_wykazu(kst)
+    if symbol.startswith(SYMBOL_SAMOCHOD_OSOBOWY):
+        return True
+    return symbol.startswith(SYMBOL_SAMOCHOD_ELEKTRYCZNY) and kategoria_samochodu is not None
 
 
 def _pasujace_wiersze(kst: str, na_dzien: date) -> list[rejestr_regul.WierszWykazu]:

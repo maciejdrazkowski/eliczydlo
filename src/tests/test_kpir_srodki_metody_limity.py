@@ -359,6 +359,28 @@ def test_limit_lit_c_zalezy_od_daty_przyjecia_do_ewidencji(
     assert Decimal(wpis["kol15_pozostale_wydatki"]) == koszt_w_kpir
 
 
+def test_elektryk_osobowy_pod_kst_745_ma_limit(conn: sqlite3.Connection):
+    """300 000 zł, 18 %: odpis 4500,00 zł miesięcznie. Limit lit. a to 225 000 zł, udział 0,75, więc w KPiR
+    3375,00 zł. Bez odpowiedzi, czy to samochód osobowy, środek się nie przyjmuje."""
+
+    def przyjmij(kategoria: str | None) -> int:
+        return srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Elektryk", "745", date(2026, 7, 15), Decimal("300000"), Decimal("0.18"),
+            kategoria_samochodu=kategoria,
+        )
+
+    def koszt(srodek_id: int) -> Decimal:
+        wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-08")
+        return Decimal(conn.execute("SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()[0])
+
+    with pytest.raises(KpirError) as blad:
+        przyjmij(None)
+    assert blad.value.kod == "kpir.samochod_elektryczny_bez_kategorii"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+    assert koszt(przyjmij("a")) == Decimal("3375.00")
+    assert koszt(przyjmij("nie_osobowy")) == Decimal("4500.00")
+
+
 def test_samochod_kategoria_tylko_dla_samochodu(conn: sqlite3.Connection):
     with pytest.raises(ValueError):
         srodki_trwale.przyjmij_srodek_trwaly(

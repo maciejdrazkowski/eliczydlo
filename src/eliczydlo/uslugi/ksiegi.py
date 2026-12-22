@@ -832,7 +832,7 @@ def _samochod_do_limitu(conn: sqlite3.Connection, srodek_trwaly_id: int) -> sqli
     wiersz: sqlite3.Row | None = conn.execute(
         "SELECT * FROM srodek_trwaly WHERE id = ?", (srodek_trwaly_id,)
     ).fetchone()
-    if wiersz is None or not kpir_kst.jest_samochod_osobowy(wiersz["kst"]):
+    if wiersz is None or not kpir_kst.jest_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"]):
         return None
     return wiersz
 
@@ -902,7 +902,7 @@ def ustaw_dane_samochodu(
             f"Nie ma składnika majątku o identyfikatorze {srodek_trwaly_id}.",
             kod="ksiegi.skladnik_nieznany",
         )
-    if not kpir_kst.jest_samochod_osobowy(wiersz["kst"]):
+    if not kpir_kst.jest_samochod_osobowy(wiersz["kst"], wiersz["kategoria_samochodu"]):
         raise NieprawidloweDaneError(
             f"Składnik {srodek_trwaly_id} nie jest samochodem osobowym (KŚT 741), więc rodzaj "
             "napędu i emisja CO2 nie mają tu znaczenia.",

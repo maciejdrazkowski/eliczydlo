@@ -42,6 +42,8 @@ RODZAJE_WNIP = {
 }
 
 #: Kategorie samochodu osobowego z art. 23 ust. 1 pkt 4 lit. a–c, z kluczem limitu w rejestrze.
+#: Odpowiedź „to nie jest samochód osobowy” przy KŚT 745. W ewidencji zostaje jako brak kategorii.
+SAMOCHOD_NIEOSOBOWY = "nie_osobowy"
 KATEGORIE_SAMOCHODU = {
     "a": rejestr_regul.SAMOCHOD_LIMIT_KAT_A,
     "b": rejestr_regul.SAMOCHOD_LIMIT_KAT_B,
@@ -170,15 +172,28 @@ def przyjmij_srodek_trwaly(
             )
     elif rodzaj_wnip is not None:
         raise ValueError("Rodzaj WNiP dotyczy wyłącznie wartości niematerialnej i prawnej.")
-    if kategoria_samochodu is not None and kategoria_samochodu not in KATEGORIE_SAMOCHODU:
+    if kategoria_samochodu not in (None, SAMOCHOD_NIEOSOBOWY) and kategoria_samochodu not in KATEGORIE_SAMOCHODU:
         raise ValueError(
             f"Nieznana kategoria samochodu {kategoria_samochodu!r}. Dozwolone: "
             f"{', '.join(KATEGORIE_SAMOCHODU)}."
         )
-    samochod = kst_slownik.jest_samochod_osobowy(kst)
+    elektryczny = kst_slownik.symbol_wykazu(kst).startswith(kst_slownik.SYMBOL_SAMOCHOD_ELEKTRYCZNY)
+    if elektryczny and kategoria_samochodu is None and stawka_amortyzacji_roczna != Decimal("0.14"):
+        # Stawka 14 % należy do trolejbusów i ciężarowych, więc tam pytania nie ma.
+        raise KpirError(
+            "KŚT 745 obejmuje także osobowe samochody elektryczne, a dla osobowego koszt odpisów ma limit "
+            "(art. 23 ust. 1 pkt 4 ustawy o PIT, art. 16 ust. 1 pkt 4 ustawy o CIT). Podaj kategorię samochodu "
+            f"osobowego albo „{SAMOCHOD_NIEOSOBOWY}”, gdy to nie jest samochód osobowy.",
+            kod="kpir.samochod_elektryczny_bez_kategorii",
+        )
+    if kategoria_samochodu == SAMOCHOD_NIEOSOBOWY:
+        if not elektryczny:
+            raise ValueError(f"„{SAMOCHOD_NIEOSOBOWY}” podaje się tylko dla KŚT 745.")
+        kategoria_samochodu = None
+    samochod = kst_slownik.jest_samochod_osobowy(kst, kategoria_samochodu)
     if kategoria_samochodu is not None and not samochod:
         raise ValueError(
-            "Kategoria z art. 23 ust. 1 pkt 4 dotyczy wyłącznie samochodu osobowego (KŚT 741)."
+            "Kategoria z art. 23 ust. 1 pkt 4 dotyczy wyłącznie samochodu osobowego (KŚT 741 albo elektryczny 745)."
         )
     if metoda == "jednorazowa":
         if stawka_amortyzacji_roczna not in (None, Decimal("1")):
@@ -483,7 +498,7 @@ def _koszt_odpisu(srodek: sqlite3.Row, kwota: Decimal, miesiac: str) -> Decimal:
     """Koszt odpisu w KPiR. Odpis w ewidencji zostaje pełny; z samochodu osobowego do KPiR
     idzie część w limicie (art. 23 ust. 1 pkt 4). Bez kategorii przy wartości powyżej
     najniższego limitu odpisu nie ma, bo nie wiadomo, który limit obowiązuje."""
-    if not kst_slownik.jest_samochod_osobowy(srodek["kst"]):
+    if not kst_slownik.jest_samochod_osobowy(srodek["kst"], srodek["kategoria_samochodu"]):
         return kwota
     wartosc = Decimal(srodek["wartosc_poczatkowa"])
     kategoria = srodek["kategoria_samochodu"]

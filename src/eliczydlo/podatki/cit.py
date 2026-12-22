@@ -712,7 +712,7 @@ def _koszt_podatkowy_raty(
     odpis w ogóle nie trafił do ksiąg. Limit liczy się od wartości samochodu i na ostatni
     dzień miesiąca, a klucz lit. c zależy od daty przyjęcia, tak samo jak
     `uslugi.ksiegi.zaksieguj_odpis_amortyzacyjny`."""
-    if rata.kwota_podatkowa == 0 or not kpir_kst.jest_samochod_osobowy(skladnik["kst"]):
+    if rata.kwota_podatkowa == 0 or not kpir_kst.jest_samochod_osobowy(skladnik["kst"], skladnik["kategoria_samochodu"]):
         return rata.kwota_podatkowa
     rok, miesiac = int(rata.miesiac[:4]), int(rata.miesiac[5:7])
     dzien = date(rok, miesiac, calendar.monthrange(rok, miesiac)[1])
