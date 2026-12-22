@@ -298,6 +298,42 @@ def test_katalog_pod_cudzym_configiem_konczy_sie_odmowa(
     assert not katalog.exists()
 
 
+def test_nazwa_z_cudzyslowem_i_ukosnikiem_trafia_do_configu_bez_zmian(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Brak: nazwa szła do szablonu bez ucieczki TOML, więc cudzysłów i ukośnik psuły
+    config.toml już po `mkdir`. Test sprawdza, że nazwa i katalog sekretów wracają
+    z pliku takie same, jakie były podane.
+
+    MUTACJA-DOWOD: bez `ucieczka_toml` w `zbuduj_config` `wczytaj` rzuca
+    `TOMLDecodeError` i test jest czerwony."""
+    nazwa = 'PPHU "Alfa" \\ sp. z o.o.'
+    sekrety = 'sekrety "wspolne"'
+
+    wynik = _zaloz(tmp_path, rejestr, nazwa=nazwa, sekrety_katalog=sekrety)
+
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    assert cfg.dane_surowe["firma"]["nazwa"] == nazwa
+    assert cfg.dane_surowe["sekrety"]["katalog"] == sekrety
+
+
+def test_nazwa_ze_znakiem_nowej_linii_odmowa_przed_katalogiem(
+    tmp_path: Path, rejestr: Path
+) -> None:
+    """Brak: znak nowej linii w nazwie dawał zepsuty config.toml po `mkdir`,
+    a ponowienie kończyło się odmową „katalog nie jest pusty”.
+
+    MUTACJA-DOWOD: bez sprawdzenia `tomllib.loads` przed `mkdir` katalog
+    powstaje, a test jest czerwony."""
+    katalog = tmp_path / "podmioty" / "nowa"
+
+    with pytest.raises(InicjacjaError, match="config.toml"):
+        _zaloz(tmp_path, rejestr, katalog=katalog, nazwa="Pierwsza\nDruga")
+
+    assert not katalog.exists()
+    assert rejestr_podmiotow.wczytaj(rejestr) == ()
+
+
 def test_nip_bez_dziesieciu_cyfr_konczy_sie_odmowa(
     tmp_path: Path, rejestr: Path
 ) -> None:

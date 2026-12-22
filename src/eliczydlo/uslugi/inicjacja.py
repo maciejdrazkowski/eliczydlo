@@ -26,6 +26,7 @@ wykonał, jest uczciwe; wykonanie połowy z nich po cichu nie jest.
 from __future__ import annotations
 
 import sys
+import tomllib
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
@@ -371,11 +372,11 @@ def zbuduj_config(
     if platforma is None:
         platforma = _platforma_biezaca()
     tekst = SZABLON_CONFIG.format(
-        nazwa=nazwa,
+        nazwa=core_config.ucieczka_toml(nazwa),
         nip=nip,
         forma_prawna=forma_prawna,
         data_rozpoczecia=data_rozpoczecia.isoformat(),
-        sekrety=sekrety_katalog.replace("\\", "\\\\"),
+        sekrety=core_config.ucieczka_toml(sekrety_katalog),
         **bloki,
         **_BLOKI_PLATFORMY["win32" if platforma == "win32" else "systemd"],
     )
@@ -771,6 +772,26 @@ def zaloz_podmiot(
             "sam NIP nie mówi człowiekowi, którą firmę właśnie otworzył.", kod="inicjacja.nazwa_pusta"
         )
 
+    # Tekst configu składa się i sprawdza parserem PRZED `mkdir`: nazwa albo
+    # katalog sekretów ze znakiem nowej linii nie daje poprawnego TOML, a takiego
+    # odkrycia po utworzeniu katalogu nie da się już cofnąć odmową.
+    tekst_configu = zbuduj_config(
+        forma_prawna=forma_prawna,
+        nazwa=nazwa,
+        nip=nip_znormalizowany,
+        data_rozpoczecia=data_rozpoczecia,
+        sekrety_katalog=sekrety_katalog,
+    )
+    try:
+        tomllib.loads(tekst_configu)
+    except tomllib.TOMLDecodeError as e:
+        raise InicjacjaError(
+            f"Nazwa albo katalog sekretów nie daje poprawnego config.toml ({e}). "
+            "Nazwa może mieć cudzysłów i ukośnik, nie może mieć znaku nowej linii.\n"
+            "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku.",
+            kod="inicjacja.config_zly_toml",
+        ) from e
+
     katalog = Path(katalog)
     for wpis in rejestr_podmiotow.wczytaj(rejestr):
         if wpis.entity_id == nip_znormalizowany:
@@ -786,17 +807,7 @@ def zaloz_podmiot(
 
     katalog.mkdir(parents=True, exist_ok=True)
     plik_config = katalog / "config.toml"
-    plik_config.write_text(
-        zbuduj_config(
-            forma_prawna=forma_prawna,
-            nazwa=nazwa,
-            nip=nip_znormalizowany,
-            data_rozpoczecia=data_rozpoczecia,
-            sekrety_katalog=sekrety_katalog,
-        ),
-        encoding="utf-8",
-        newline="\n",
-    )
+    plik_config.write_text(tekst_configu, encoding="utf-8", newline="\n")
 
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     sciezka_bazy = cfg.sciezka("baza_danych")
