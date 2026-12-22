@@ -2795,6 +2795,13 @@ def domknij_rozrachunki_z_wyciagu(
                     )
                     # Powiązanie zapisywane w tej samej transakcji co dekret: bez niego kolejne domknięcie po `cofnij`
                     # księgowałoby wpłatę drugi raz. Przy ponownym powstaniu po stornie wiersz zastępuje stary.
+                    # Kwota powiązania to kwota ROZLICZONA (z `rozliczenie_rozrachunku`), a nie kwota dekretu: rozrachunek może
+                    # mieć mniej do zdjęcia, a ponowne domknięcie rozlicza właśnie tę kwotę.
+                    rozliczona_g = int(
+                        conn.execute(
+                            "SELECT kwota_grosze FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)
+                        ).fetchone()[0]
+                    )
                     conn.execute(
                         """
                         INSERT INTO wyciag_pozycja_dekret_wplaty
@@ -2816,7 +2823,7 @@ def domknij_rozrachunki_z_wyciagu(
                             wplata.zapis_rozrachunkowy_id,
                             wplata.dekret_id,
                             roznica_dekret_id,
-                            int(kwota_zapisu * 100),
+                            rozliczona_g,
                         ),
                     )
             except KsiegiError as odmowa:

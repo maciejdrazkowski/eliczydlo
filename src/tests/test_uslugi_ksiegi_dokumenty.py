@@ -3274,3 +3274,53 @@ def test_reczne_rozliczenie_wplaty_rozdzielonej_ksieguje_tylko_reszte(
     assert _saldo_konta_grosze(conn, "130") == 123000
     assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).pozostalo == 0
     assert ksiegi_rozrachunki.pozycje_wyciagu_bez_rozliczenia(conn) == []
+
+
+def test_powiazanie_domkniecia_pamieta_kwote_rozliczona_nie_dekretu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Uwaga 13 recenzji W53. Rozrachunek faktury 1230,00 zł zdjęto wcześniej ręcznie 500,00 zł (rozliczenie bez
+    `wyciag_pozycja_id`), więc wpłata 1230,00 zł z wyciągu zdejmuje z niego tylko 730,00 zł. Powiązanie w
+    `wyciag_pozycja_dekret_wplaty` ma kwotę rozliczoną 730,00 zł, a nie kwotę dekretu 1230,00 zł. Bez poprawki
+    powiązanie zapisuje 1230,00 zł, czyli kwotę, której rozrachunek już nie ma do zdjęcia.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=faktura_id, termin=_TERMIN
+    )
+    rozrachunek_id = conn.execute(
+        """
+        SELECT r.id
+          FROM rozrachunek AS r
+          JOIN zapis AS z ON z.id = r.zapis_id
+          JOIN dekret AS d ON d.id = z.dekret_id
+          JOIN dokument AS dok ON dok.id = d.dokument_id
+         WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ?
+        """,
+        (faktura_id,),
+    ).fetchone()[0]
+    wplata_reczna = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(netto=Decimal("0.00"), vat=Decimal("0.00"), brutto=Decimal("500.00")),
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Wpłata ręczna 500,00 zł",
+        nip=_NIP_ODBIORCY,
+    )
+    ksiegi_rozrachunki.rozlicz(
+        conn, rozrachunek_id=rozrachunek_id, zapis_id=wplata_reczna.zapis_rozrachunkowy_id, kwota=Decimal("500.00")
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, faktura_id=faktura_id)
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(cfg, conn, kontekst=kontekst_testowy())
+
+    assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_id]
+    assert [d.rozliczenie_id for d in wynik.domkniete] == [
+        conn.execute("SELECT id FROM rozliczenie_rozrachunku WHERE wyciag_pozycja_id = ?", (pozycja_id,)).fetchone()[0]
+    ]
+    assert conn.execute(
+        "SELECT kwota_grosze FROM wyciag_pozycja_dekret_wplaty WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 73000
+    assert ksiegi_rozrachunki.rozrachunek(conn, rozrachunek_id).pozostalo == 0
