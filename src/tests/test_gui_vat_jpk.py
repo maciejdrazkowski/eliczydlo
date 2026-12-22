@@ -1400,7 +1400,7 @@ def test_komunikat_po_generacji_pokazuje_p54_z_terminem(qtbot, watek_z_profilem,
 def test_dwie_probe_za_okres_pytaja_o_rodzaj_i_przekazuja_go_do_zamkniecia(qtbot, watek_gotowy, monkeypatch):
     """Za okres wiszą próby V7M i V7K naraz. Program nie zgaduje, którą zamknąć: okno pyta o rodzaj przed
     potwierdzeniem i przekazuje wybór do adaptera. Ta sama funkcja co `jpk zamknij-probe --rodzaj`.
-    Przed poprawką okno nie miało pytania i zawsze zamykało V7M."""
+   """
     from eliczydlo.gui.screens import vat_jpk as vat_modul
 
     cfg, watek = watek_gotowy

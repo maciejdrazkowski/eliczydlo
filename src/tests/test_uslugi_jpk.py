@@ -2117,10 +2117,10 @@ def _ksieguj_i_zasil_sprzedaz(conn, numer: str, data: date, netto: str, vat: str
 
 
 def test_po_przyjeciu_bez_upo_generator_daje_korekte_i_wysylka_ja_przepuszcza(tmp_path, conn, kontekst):
-    """C205#3: przyj\u0119cie bez UPO (status 200, wiersz `wyslane`) to przyj\u0119cie. Nast\u0119pne generowanie daje
-    plik `_korekta` z CelZlozenia 2, a wysy\u0142ka go przepuszcza. Dawniej generator widzia\u0142 `wyslane` jako brak
-    z\u0142o\u017cenia, wi\u0119c plik szed\u0142 jako CelZlozenia 1, a odmowa `juz_przyjeta` kaza\u0142a wygenerowa\u0107 korekt\u0119,
-    kt\u00f3rej generator nie tworzy\u0142."""
+    """Przyjęcie bez UPO (status 200, wiersz `wyslane`) jest przyjęciem. Następne generowanie daje plik
+    `_korekta` z CelZlozenia 2, a wysyłka go przepuszcza. Generator musi czytać przyjęcie z próby, bo rejestr
+    złożeń pokazuje je jako `wyslane`, a bez tego wybierałby złożenie pierwotne i odmowa `juz_przyjeta`
+    kazałaby wysłać korektę, której generator nie tworzy."""
     from lxml import etree
 
     cfg = _cfg(tmp_path)
@@ -2143,7 +2143,7 @@ def test_po_przyjeciu_bez_upo_generator_daje_korekte_i_wysylka_ja_przepuszcza(tm
 def test_po_zamknieciu_probe_z_numerem_generator_daje_korekte_i_wysylka_ja_przepuszcza(
     tmp_path, conn, kontekst, monkeypatch
 ):
-    """C205#3: próba przerwana po otwarciu sesji zamknięta `zamknij_probe` z numerem jest przyjęciem. Następne
+    """Próba przerwana po otwarciu sesji zamknięta `zamknij_probe` z numerem jest przyjęciem. Następne
     generowanie daje `_korekta` z CelZlozenia 2, a wysyłka ją przyjmuje. Bez tego generator wybierał złożenie
     pierwotne i odmowa `juz_przyjeta` nie miała pliku, który by ją spełnił."""
     _bez_czekania_na_bramke(monkeypatch)
@@ -2164,7 +2164,7 @@ def test_po_zamknieciu_probe_z_numerem_generator_daje_korekte_i_wysylka_ja_przep
 
 
 def test_zamkniecie_dwoch_otwartych_prob_wymaga_rodzaju(tmp_path, conn, kontekst):
-    """C205#12: za okres i bramkę są dwie nierozstrzygnięte próby (V7M i V7K). Zamknięcie bez rodzaju odmawia
+    """Za okres i bramkę są dwie nierozstrzygnięte próby (V7M i V7K). Zamknięcie bez rodzaju odmawia
     i nic nie zamyka. Z rodzajem zamyka tylko wskazaną próbę, druga zostaje otwarta."""
     conn.execute(
         "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-08', 1, 'v7k.xml')"
@@ -2196,7 +2196,7 @@ def test_zamkniecie_dwoch_otwartych_prob_wymaga_rodzaju(tmp_path, conn, kontekst
 
 
 def test_rownolegle_zamkniecia_daja_jeden_wiersz_rejestru(tmp_path, conn, kontekst, monkeypatch):
-    """C205#9: dwa zamknięcia tej samej próby z numerem nie dają dwóch wierszy rejestru złożeń. Drugie czyta próbę
+    """Dwa zamknięcia tej samej próby z numerem nie dają dwóch wierszy rejestru złożeń. Drugie czyta próbę
     sprzed zamknięcia pierwszego (stan z drugiego procesu), więc jego UPDATE z warunkiem `zakonczono_ts IS NULL`
     nie trafia i odmawia, zanim doda wiersz. Bez warunku drugi wiersz powstałby za ten sam plik."""
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
@@ -2221,7 +2221,7 @@ def test_rownolegle_zamkniecia_daja_jeden_wiersz_rejestru(tmp_path, conn, kontek
 
 
 def test_dopytanie_po_zmianie_kwoty_zostawia_kwote_i_upo_wyslanego_pliku(tmp_path, conn, kontekst, monkeypatch):
-    """C205#2: między przerwaną wysyłką a dopytaniem deklaracja została wygenerowana od nowa z większą kwotą.
+    """Między przerwaną wysyłką a dopytaniem deklaracja została wygenerowana od nowa z większą kwotą.
     Sprzedaż 1000,00 zł netto i 230,00 zł VAT daje P_51 = 230,00 (bez zakupów, P_48 = 0). Po dopisaniu sprzedaży
     100,00 zł netto i 23,00 zł VAT bieżące P_51 to 253,00. Dopytanie zapisuje 230,00 z wysłanego pliku i nazwę UPO
     wysłanego pliku, a nie 253,00 z bieżącego wiersza."""
@@ -2246,7 +2246,7 @@ def test_dopytanie_po_zmianie_kwoty_zostawia_kwote_i_upo_wyslanego_pliku(tmp_pat
 
 
 def test_dopytanie_kilka_dni_po_wysylce_daje_date_wysylki(tmp_path, conn, kontekst, monkeypatch):
-    """C205#11: wiersz rejestru złożeń dostaje moment wysyłki (rozpoczęcie próby), a nie chwilę dopytania.
+    """Wiersz rejestru złożeń dostaje moment wysyłki (rozpoczęcie próby), a nie chwilę dopytania.
     Od tej daty liczy się termin złożenia i korekty. Dopytanie kilka dni po wysyłce zapisuje datę wysyłki."""
     cfg = _przygotuj_droge("v7m", tmp_path, conn, kontekst)
     _wyslij_przerwana("v7m", cfg, conn, kontekst, monkeypatch)
@@ -2260,7 +2260,7 @@ def test_dopytanie_kilka_dni_po_wysylce_daje_date_wysylki(tmp_path, conn, kontek
 
 
 def test_dopytanie_odrzucenia_zapisuje_dziennik_z_kontekstem_polecenia(tmp_path, conn, kontekst, monkeypatch):
-    """C205#5: odrzucenie przy dopytaniu zapisuje się w dzienniku w tym samym bloku operacji co wynik, więc
+    """Odrzucenie przy dopytaniu zapisuje się w dzienniku w tym samym bloku operacji co wynik, więc
     wpis niesie `command_id` i `source` polecenia. Bez bloku wpis miał puste pola."""
     cfg = _przygotuj_droge("v7m", tmp_path, conn, kontekst)
     _wyslij_przerwana("v7m", cfg, conn, kontekst, monkeypatch)
@@ -2277,7 +2277,7 @@ def test_dopytanie_odrzucenia_zapisuje_dziennik_z_kontekstem_polecenia(tmp_path,
 
 
 def test_dopytanie_proby_bez_zapisanego_sufiksu_odmawia_bez_zgadywania(tmp_path, conn, kontekst):
-    """C205#2: próba sprzed migracji 0331 nie ma zapisanego sufiksu pliku, więc nazwa UPO nie jest znana. Dopytanie
+    """Próba sprzed migracji 0331 nie ma zapisanego sufiksu pliku, więc nazwa UPO nie jest znana. Dopytanie
     odmawia przed siecią i nie zgaduje nazwy z bieżącej deklaracji. Wiersz próby zostaje otwarty."""
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     conn.execute(

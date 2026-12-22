@@ -1200,7 +1200,7 @@ def test_dopytanie_statusu_v7m_zleca_zadanie_z_okresem_i_bramka_z_jpk(
 ):
     """Przycisk „Dopytaj bramkę o status wysyłki” zleca `jpk_dopytaj_status` do kolejki workera z okresem
     i bramką z `[jpk]`. To ta sama usługa co `jpk dopytaj-status` i okno. Nic nie idzie do urzędu,
-    więc bez potwierdzenia. Przed poprawką trasa nie miała testu zapisu, a jej pokrycie było czerwone."""
+    więc bez potwierdzenia. Test zapisu pokrywa tę trasę w mapie pokrycia strony."""
     from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 
     csrf = zaloguj(klient, zegar)
@@ -1248,7 +1248,7 @@ def test_dopytanie_statusu_v7k_ma_formularz_na_stronie_i_zleca_to_samo_zadanie(
 
 def test_dopytanie_na_stronie_tylko_dla_osoby_fizycznej(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
     """Formularz dopytania stoi w bloku osoby fizycznej przy wysyłce. Spółka czynna nie wysyła z programu,
-    więc nie ma czego dopytywać i formularza nie dostaje. Przed poprawką formularz stał poza blokiem."""
+    więc nie ma czego dopytywać i formularza nie dostaje."""
     csrf = zaloguj(klient, zegar)
     assert 'id="przycisk-dopytaj-status"' in klient.get(f"/vat-jpk?okres={OKRES}").text
 

@@ -1,4 +1,4 @@
--- Dane pliku zapisane przy próbie wysyłki (C205#9, C205#2, C205#11). Po nich program rozpoznaje
+-- Dane pliku zapisane przy próbie wysyłki. Po nich program rozpoznaje
 -- ponowne wysłanie tego samego pliku na bramkę produkcyjną, zanim powstanie druga próba, a dopytanie
 -- i zamknięcie czytają kwotę i nazwę UPO z wysłanego pliku, nie z bieżącej deklaracji.
 --
