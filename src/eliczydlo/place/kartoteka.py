@@ -1081,6 +1081,16 @@ def zfss_dobrowolny(conn: sqlite3.Connection) -> bool:
     return wiersz is not None and int(wiersz[0]) == 1
 
 
+def fep_w_roku(conn: sqlite3.Connection, rok: int) -> int:
+    """Ile osób ma znacznik FEP (prace w szczególnych warunkach), którego okres przecina `rok`."""
+    return int(
+        conn.execute(
+            "SELECT COUNT(*) FROM ubezpieczony_fep WHERE od_dnia <= ? AND (do_dnia IS NULL OR do_dnia >= ?)",
+            (f"{rok}-12-31", f"{rok}-01-01"),
+        ).fetchone()[0]
+    )
+
+
 def ustaw_zfss_dobrowolny(conn: sqlite3.Connection, wlaczony: bool) -> None:
     conn.execute(
         "INSERT INTO zfss_fundusz (id, dobrowolny) VALUES (1, ?) "

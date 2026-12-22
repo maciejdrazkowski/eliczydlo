@@ -6800,7 +6800,16 @@ class ZestawienieZfss:
 def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> ZestawienieZfss:
     """Odpis na ZFŚS za `rok`: obowiązek z etatów na 1 stycznia, przeciętna liczba etatów z miesięcy,
     które już się zaczęły (średnia z etatów na pierwszy dzień każdego miesiąca), kwoty rat.
-    Brak obwieszczenia GUS dla roku poprzedniego to wyjątek z rejestru, nie zero."""
+    Brak obwieszczenia GUS dla roku poprzedniego to wyjątek z rejestru, nie zero.
+
+    Osoby ze znacznikiem FEP (prace w szczególnych warunkach) mają odpis 50 % podstawy (art. 5 ust. 3 ustawy o ZFŚS),
+    a program nie rozdziela etatów na zwykłe i FEP, więc przy takim znaczniku w roku odmawia kwoty."""
+    if kartoteka.fep_w_roku(conn, rok):
+        raise NieprawidloweDaneError(
+            f"Za {rok} są pracownicy ze znacznikiem FEP. Dla nich odpis to 50 % podstawy (art. 5 ust. 3 ustawy o ZFŚS), "
+            "a program nie rozdziela etatów na zwykłe i FEP, więc nie liczy odpisu. Wyliczenie trzeba zrobić z tym rozdziałem.",
+            kod="place.zfss_fep",
+        )
     styczen = date(rok, 1, 1)
     etaty_1 = kartoteka.etaty_w_okresie(conn, styczen, styczen)
     obowiazkowy = place_zfss.obowiazek(etaty_1, dzien=styczen)

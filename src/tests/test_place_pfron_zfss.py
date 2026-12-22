@@ -613,3 +613,18 @@ def test_pfron_znacznik_od_16_grudnia_liczy_16_dni(tmp_path, conn, kontekst):
     assert place_kartoteka.etaty_niepelnosprawnych_w_okresie(
         conn, date(2026, 12, 1), date(2026, 12, 31)
     ) == Decimal(16) / Decimal(31)
+
+
+def test_zfss_przy_znaczniku_fep_odmawia_kwoty(tmp_path, conn, kontekst):
+    """50 etatów w 2026 r., jedna osoba ze znacznikiem FEP. Dla niej odpis to 50 % podstawy (art. 5 ust. 3 ustawy
+    o ZFŚS), a 37,5 % dla wszystkich dałoby 7848,60 x 0,375 x 50 = 147161,25 zł. Program nie rozdziela etatów
+    na zwykłe i FEP, więc odmawia zamiast podać kwotę z jedną stopą."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zatrudnij(cfg, conn, kontekst, 50)
+    conn.execute(
+        "INSERT INTO ubezpieczony_fep (ubezpieczony_id, od_dnia, podstawa) "
+        "VALUES ((SELECT MIN(id) FROM ubezpieczony), '2026-01-01', 'orzeczenie testowe')"
+    )
+    with pytest.raises(NieprawidloweDaneError, match="FEP") as blad:
+        uslugi_place.zestawienie_zfss(conn, 2026, dzisiaj=date(2026, 3, 10))
+    assert blad.value.kod == "place.zfss_fep"
