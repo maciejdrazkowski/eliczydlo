@@ -272,9 +272,11 @@ def dra_kedu(
                     kod="zus.dra_wakacje_korekta",
                 )
             return dra_rca_kedu_platnika(cfg, conn, okres, dzis=dzis)
-        return _dra_kedu_zapisz(
+        wynik = _dra_kedu_zapisz(
             cfg, conn, okres, dzis, sciezka=sciezka, numer=numer, ostatnia=ostatnia, korekta=korekta
         )
+        _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=False)
+        return wynik
     except BaseException as e:
         _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
@@ -1697,6 +1699,7 @@ def dra_rca_kedu_platnika(
         skrot = hashlib.sha256(xml).hexdigest()
         _sprawdz_nie_zmienia_zlozonej(conn, okres, skrot, kod="zus.dra_rca_kedu")
         _zapisz_atomowo(sciezka, xml)
+        _przenies_druga_droge_nieaktualny(cfg, conn, okres, zapisano_platnika=True)
     except BaseException as e:
         _oznacz_nieaktualny(e, conn, okres, sciezka)
         raise
@@ -1828,6 +1831,30 @@ def _oznacz_nieaktualny(e: BaseException, conn: sqlite3.Connection, okres: str, 
                 f"Poprzedni plik DRA za {okres} dostał nazwę {nieaktualny} — nie "
                 "importuj go."
             )
+
+
+def _przenies_druga_droge_nieaktualny(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, zapisano_platnika: bool
+) -> None:
+    """Po udanym zapisie jedną drogą DRA za `okres` niezłożony plik drugiej drogi dostaje nazwę
+    `….nieaktualny`. Bez tego jego stare kwoty leżałyby pod nazwą bieżącej deklaracji i dałoby się je zaimportować.
+    Złożony plik zostaje nietknięty, tak jak w `_oznacz_nieaktualny`. Zmiana nazwy, która się nie uda, jest
+    błędem wyjściowym: nowy plik już leży na dysku, więc wołający nie może uznać zapisu za czysty."""
+    if zapisano_platnika:
+        kandydaci = sorted(sciezka_pliku(cfg, okres).parent.glob(f"{okres}-dra-[0-9][0-9]-kedu.xml"))
+    else:
+        kandydaci = [sciezka_pliku_platnika(cfg, okres)]
+    for sciezka in kandydaci:
+        if not sciezka.is_file() or _plik_jest_zlozony(conn, okres, sciezka):
+            continue
+        try:
+            oznacz_plik_nieaktualny(sciezka, nadpisz_poprzedni=False)
+        except OSError as blad:
+            raise NieprawidloweDaneError(
+                f"Zapisano nowy plik DRA za {okres}, ale nie dało się zmienić nazwy starego pliku {sciezka.name} "
+                f"({blad}). Nie importuj starego pliku.",
+                kod="zus.dra_druga_droga",
+            ) from blad
 
 
 # --- Zgłoszenia ZUS w KEDU 5.7: ZUA i ZZA, ZWUA ---
