@@ -5211,7 +5211,7 @@ def sprawdz_integralnosc_bazy(
 def testuj_odtworzenie_kopii(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
-    katalog_probny: Path,
+    katalog_probny: Path | None = None,
     *,
     kontekst: Kontekst,
 ) -> WynikProbnegoOdtworzenia:

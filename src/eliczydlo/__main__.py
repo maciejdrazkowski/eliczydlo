@@ -7537,7 +7537,6 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
     `backup sprawdz` może PODNIEŚĆ SCHEMAT bazy roboczej do najnowszej
     migracji. Kopię z uszkodzonej instalacji odtwarza się wtedy przez
     `--zrzut` na innej maszynie albo ręcznie."""
-    from datetime import datetime
     from pathlib import Path
 
     from eliczydlo.core import backup
@@ -7551,14 +7550,9 @@ def _polecenie_backup_sprawdz(args: argparse.Namespace) -> int:
             return 1
 
     cfg, conn = _otworz_baze(args)
-    # Bez `--katalog` ta sama lokalizacja co w oknie (`dane/probne-odtworzenie/<znacznik>`), w katalogu
-    # programu. Kopia w katalogu tymczasowym systemu zostawała po sprawdzeniu poza jakąkolwiek ścieżką, którą
-    # właściciel zna.
-    katalog = (
-        Path(args.katalog)
-        if args.katalog
-        else cfg.katalog_glowny / "dane" / "probne-odtworzenie" / datetime.now().strftime("%Y%m%dT%H%M%S")
-    )
+    # Bez `--katalog` usługa zakłada katalog sama i kasuje kopię po sprawdzeniu: kopia zawiera dane firmy.
+    # Z `--katalog` kopia zostaje w tym katalogu.
+    katalog = Path(args.katalog) if args.katalog else None
     try:
         try:
             wynik = uslugi_backup.testuj_odtworzenie(
@@ -19918,7 +19912,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--katalog",
         default=None,
         metavar="KATALOG",
-        help="pusty katalog na odtworzenie; domyślnie katalog tymczasowy",
+        help="pusty katalog na odtworzenie, w którym kopia zostaje po sprawdzeniu; domyślnie kopia jest usuwana",
     )
 
     # --- aktualizacja ---

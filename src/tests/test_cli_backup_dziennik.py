@@ -121,15 +121,27 @@ def test_sprawdz_nie_doklada_pliku_do_puli_retencji(repo: Path):
     assert len(probne) == 1
 
 
-def test_sprawdz_bez_katalogu_zostawia_kopie_w_katalogu_programu(repo: Path):
-    """C159#5: odtworzona kopia bez `--katalog` ląduje w `dane/probne-odtworzenie/<znacznik>`, tam gdzie
-    w oknie, a nie w katalogu tymczasowym systemu. Przed poprawką `backup sprawdz` pisał do tmp. Jedna
-    próba daje jeden plik `eliczydlo-odtworzona.db`. Kwota nie dotyczy."""
+def test_sprawdz_bez_katalogu_usuwa_kopie_a_zrzut_zrodlowy_zostaje(repo: Path):
+    """C159#5: bez `--katalog` odtworzona kopia (NIP, PESEL, płace, księgi) znika po sprawdzeniu, a dobry wynik
+    nie zostawia jej na dysku. Zrzut źródłowy w `dane/backup/probne/` istnieje po sprawdzeniu: to jego dowód,
+    nie kopia do usunięcia. Kwota nie dotyczy."""
     assert _uruchom(repo, "backup", "sprawdz") == 0
 
     katalog = _cfg(repo).katalog_glowny / "dane" / "probne-odtworzenie"
-    kopie = list(katalog.glob("*/eliczydlo-odtworzona.db"))
-    assert len(kopie) == 1
+    assert list(katalog.rglob("eliczydlo-odtworzona.db")) == []
+    zrzuty_zrodlowe = list(uslugi_backup.katalog_zrzutow_probnych(_cfg(repo)).glob("*.db"))
+    assert len(zrzuty_zrodlowe) == 1
+    assert zrzuty_zrodlowe[0].is_file()
+
+
+def test_sprawdz_z_katalogiem_zostawia_kopie_tam_gdzie_wskazano(repo: Path):
+    """C159#5: `--katalog` to wybór właściciela. Kopia zostaje w tym katalogu po sprawdzeniu, bo program jej nie
+    zakłada ani nie kasuje."""
+    wskazany = repo / "wskazany"
+
+    assert _uruchom(repo, "backup", "sprawdz", "--katalog", str(wskazany)) == 0
+
+    assert (wskazany / "eliczydlo-odtworzona.db").is_file()
 
 
 def test_retencja_z_konsoli_zostawia_co_najmniej_dziesiec_dni(repo: Path):
