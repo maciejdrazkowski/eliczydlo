@@ -159,7 +159,7 @@ def test_plik_jak_z_cli_i_wydruk_z_sumami_bez_peselu(
     tekst = tekst_strony(odp)
     assert sha in tekst and str(plik) in tekst
     assert "Składki społeczne (IV.37): 3686.69 zł" in tekst
-    assert "Do zapłaty (IX.02): 4876.67 zł" in tekst
+    assert "IX.02 w pliku KEDU: 4876.67 zł" in tekst
     assert PESEL_WLASCICIEL not in odp.text
 
     # Ten sam plik bajt w bajt co w wierszu poleceń.

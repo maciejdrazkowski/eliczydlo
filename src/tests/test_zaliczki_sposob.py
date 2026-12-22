@@ -167,7 +167,7 @@ def test_migracja_0253_czysci_stare_podstawy_i_odmawia_zaliczek(tmp_path):
     katalog = tmp_path / "przed0253"
     katalog.mkdir()
     for plik in db.dostepne_migracje():
-        if plik.stem != "0253_pit36_ulgi_zaliczki":
+        if plik.stem < "0253":
             shutil.copy(plik, katalog / plik.name)
     conn = db.polacz(tmp_path / "przed0253.db")
     db.migruj(conn, katalog=katalog)

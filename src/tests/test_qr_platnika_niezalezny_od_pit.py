@@ -175,11 +175,17 @@ def _pozycja(wynik, rodzaj: str):
     return znalezione[0]
 
 
-def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst):
+def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst, monkeypatch):
+    """Odmowa samego wyliczenia PIT (tu: brak stawek) nie zabiera kwot, które od niego nie zależą."""
     cfg, conn = jdg
     _profil(conn)
-    _wlasciciel(conn, od=date(2026, 7, 14))
+    _wlasciciel(conn, od=date(2026, 1, 1))
     _pracownica_zatwierdzona(cfg, conn, kontekst)
+
+    def odmowa(*_args, **_kwargs):
+        raise PodatkiError("Brak stawek PIT na ten rok.", kod="podatki.brak_reguly")
+
+    monkeypatch.setattr(uslugi_podatki, "dane_zaliczki", odmowa)
 
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=DZIS)
 
@@ -236,6 +242,23 @@ def test_odmowa_pit_nie_blokuje_qr_dra_ani_zaliczki_pit4(jdg, kontekst):
             dzisiaj=DZIS,
         )
     assert blad.value.kod == "przelew_qr.kwota_nieznana"
+
+
+def test_luka_w_ubezpieczeniu_wlasciciela_nie_blokuje_zaliczki_pit4(jdg, kontekst):
+    """Bez tytułu od stycznia do lipca nie da się policzyć narastającej podstawy składki zdrowotnej, więc DRA
+    ma nieznaną kwotę z powodem. Zaliczka od pracownicy od tego nie zależy i zostaje w płatnościach."""
+    cfg, conn = jdg
+    _profil(conn)
+    _wlasciciel(conn, od=date(2026, 7, 14))
+    _pracownica_zatwierdzona(cfg, conn, kontekst)
+
+    wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-12", dzisiaj=DZIS)
+
+    dra = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
+    assert dra.kwota is None
+    assert "nie obejmują całego miesiąca" in dra.nazwa
+    assert _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT4).kwota == Decimal("291")
+    assert wynik.razem is None
 
 
 def test_firma_bez_listy_nie_ma_pozycji_platnika_nawet_gdy_pit_odmawia(jdg, kontekst):

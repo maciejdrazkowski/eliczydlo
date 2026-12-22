@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 
 from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, zasiej_zus_wlasciciela
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -249,3 +250,30 @@ def test_zeznanie_pit28_xml_bez_adresu_odmawia_bez_pliku(klient, csrf_sesji, ust
     assert odp.status_code == 200
     assert "Wpisz go w danych zeznania PIT-36 za 2026 na ekranie Podatki" in odp.text
     assert not (ustawienia.cfg.sciezka("eksport") / "2026-pit28.xml").exists()
+
+
+@pokrywa_mutacje("przeklasyfikuj_zaliczke_na_ryczalt")
+def test_zaliczka_pit_za_miesiac_ryczaltu_zmienia_rodzaj_dopiero_po_potwierdzeniu(klient, csrf_sesji, baza_ksiegowa):
+    id_wplaty = wplaty.zapisz(
+        baza_ksiegowa,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("1000"),
+    )
+    baza_ksiegowa.commit()
+
+    def wyslij(token: str, **pola):
+        return klient.post(
+            "/podatki/wplata/przeklasyfikuj",
+            data={"csrf": csrf_sesji, "token_operacji": token, "id_wplaty": str(id_wplaty), **pola},
+        )
+
+    rodzaj = "SELECT rodzaj, kwota, okres FROM wplata"
+    assert "wymaga potwierdzenia" in wyslij(TOKEN).text
+    assert [tuple(w) for w in baza_ksiegowa.execute(rodzaj)] == [("zaliczka_pit", "1000", "2026-03")]
+
+    odp = wyslij(TOKEN_KOREKTY, potwierdzam="on")
+    assert odp.status_code == 200, odp.text
+    assert [tuple(w) for w in baza_ksiegowa.execute(rodzaj)] == [("zaliczka_ryczaltu", "1000", "2026-03")]
+    assert _liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'wplata_przeklasyfikowana'") == 1

@@ -307,6 +307,7 @@ def test_pesel_malzonka_z_napisow_idzie_do_pit36_i_pit_o(tmp_path, conn: sqlite3
         malzonek_przychod="0",
         malzonek_koszty="0",
         malzonek_zaliczka="0",
+        malzonek_skladki_spoleczne="0",
     )
     malzonek = pit36_dane.wczytaj(conn, ROK).malzonek
     assert malzonek.identyfikator == PESEL_MALZONKA and malzonek.rodzaj_identyfikatora == "pesel"

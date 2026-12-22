@@ -68,7 +68,7 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> DanePitZeznania:
             przychod=(Decimal(wiersz[12]) / 100).quantize(_GROSZ),
             koszty=(Decimal(wiersz[13]) / 100).quantize(_GROSZ),
             zaliczka_pobrana=Decimal(wiersz[14]),
-            skladki_spoleczne=None if wiersz[15] is None else (Decimal(wiersz[15]) / 100).quantize(_GROSZ),
+            skladki_spoleczne=None if wiersz[16] is None else (Decimal(wiersz[16]) / 100).quantize(_GROSZ),
         )
     return DanePitZeznania(adres=adres, malzonek=malzonek)
 

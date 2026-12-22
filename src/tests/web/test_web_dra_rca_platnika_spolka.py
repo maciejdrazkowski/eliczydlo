@@ -82,7 +82,7 @@ def test_spolka_zapisuje_plik_i_wydruk_z_suma(klient, csrf_sesji, ustawienia, ba
     tekst = tekst_strony(odp)
     assert sha in tekst and str(plik) in tekst
     assert "Składki społeczne (IV.37): 1898.40 zł" in tekst
-    assert "Do zapłaty (IX.02): 2517.37 zł" in tekst
+    assert "IX.02 w pliku KEDU: 2517.37 zł" in tekst
 
 
 def test_bez_osob_spolka_dostaje_powod_z_uslugi_i_odmowe_pliku(klient, csrf_sesji, ustawienia, baza_ksiegowa):

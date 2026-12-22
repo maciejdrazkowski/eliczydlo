@@ -1915,7 +1915,7 @@ def zaksieguj_wykonanie_zaliczki(
 
     Cenę zamówienia program bierze z pozycji zamówienia w XML zaliczki i odmawia, gdy zaliczka jej nie
     pokrywa (brutto równe). Dzień wykonania deklaruje właściciel. Odmowy padają przed zapisem: inna seria,
-    zaliczka nie wysłana, już rozliczona fakturą ROZ albo już ujtą w KPiR."""
+    zaliczka nie wysłana, już rozliczona fakturą ROZ albo już ujęta w KPiR."""
     _wymagaj_kpir(cfg)
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(

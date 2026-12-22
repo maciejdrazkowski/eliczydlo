@@ -217,9 +217,9 @@ def test_dzielo_nierezydenta_daje_wiersz_1_600_zl_w_czerwcu(tmp_path, conn):
     xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
 
     pola = _pola(xml)
-    assert pola[podatki_pit8ar.pole_wiersza(1, 6)] == "600"
-    assert pola[podatki_pit8ar.pole_wiersza(1, 5)] == "0"
-    assert pola[podatki_pit8ar.pole_wiersza(36, 6)] == "600"
+    assert pola[podatki_pit8ar.pole_wiersza(1, 6)] == "600.00"
+    assert pola[podatki_pit8ar.pole_wiersza(1, 5)] == "0.00"
+    assert pola[podatki_pit8ar.pole_wiersza(36, 6)] == "600.00"
 
 
 def test_wpis_odmawia_rok_przed_wzorem_14(conn):

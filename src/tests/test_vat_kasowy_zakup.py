@@ -173,7 +173,8 @@ def test_zakup_bez_profilu_kasowego_nie_dostaje_wiersza_kasowego(conn):
 def test_zakup_w_walucie_na_metodzie_kasowej_odmawia_wpisu(conn):
     _profil(conn, metoda_kasowa=True)
     faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-15", przyjecie_ksef="2027-03-15")
-    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    # Kurs jest zapisany, więc odmowa dotyczy metody kasowej, a nie braku kursu.
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2500' WHERE id = ?", (faktura_id,))
     with pytest.raises(VatJpkError) as blad:
         rv.zasilanie_zakup(conn, faktura_id)
     assert blad.value.kod == "rejestr_vat.kasowy_zakup_waluta"

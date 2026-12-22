@@ -47,4 +47,26 @@
   </form>
   <div id="zadanie-zaliczkowe" aria-live="polite"></div>
 </section>
+{% if tor_kpir %}
+<section aria-labelledby="naglowek-wykonanie">
+  <div class="karta-naglowek"><h2 id="naglowek-wykonanie">Zamówienie wykonane, zaliczka pokryła całość</h2></div>
+  <p class="przytlumiony">Gdy zaliczka objęła całą zapłatę, faktury rozliczeniowej się nie wystawia (art. 106f ust. 3 ustawy o VAT), a przychód powstaje w dniu wykonania zamówienia (art. 14 ust. 1c ustawy o PIT). Zaliczkę na część zamówienia rozlicza faktura ROZ.</p>
+  {% if zaliczki_bez_przychodu %}
+  <form method="post" action="/faktury-zaliczkowe/wykonanie" hx-post="/faktury-zaliczkowe/wykonanie" hx-target="#wynik-wykonanie">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wykonania }}">
+    <p class="pole"><label for="wykonanie_zaliczka">Faktura zaliczkowa</label>
+    <select id="wykonanie_zaliczka" name="zaliczka" required>
+      <option value="" selected>— wybierz —</option>
+      {% for z in zaliczki_bez_przychodu %}<option value="{{ z.faktura_id }}">{{ z.numer }}{% if z.data_wystawienia %} z {{ z.data_wystawienia }}{% endif %}</option>{% endfor %}
+    </select></p>
+    {{ pole("data_wykonania", "Dzień wykonania zamówienia", typ="date") }}
+    <button type="submit">Zapisz przychód w KPiR</button>
+  </form>
+  {% else %}
+  <p>Żadna wystawiona zaliczka nie czeka na przychód.</p>
+  {% endif %}
+  <div id="wynik-wykonanie" aria-live="polite"></div>
+</section>
+{% endif %}
 {% endblock %}

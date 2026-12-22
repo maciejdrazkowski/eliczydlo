@@ -12,13 +12,21 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import date
+from decimal import Decimal
 from typing import Any
 
+import httpx
 import pytest
 
+from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.worker import petla
+from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.test_web_faktury_sprzedaz_offline import _biala_lista
 
 DWA_TORY = pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 JDG = pytest.mark.parametrize("forma_prawna", ["jdg"])
@@ -129,3 +137,85 @@ def test_brak_pola_trybu_vat_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, ust
     assert odp.status_code == 200, odp.text
     zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
     assert json.loads(zadania[0][0])["pola"]["tryb_vat"] == ""
+
+
+def _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, *, zaplata: str) -> int:
+    """ZAL offline na zamówienie 1 000,00 zł netto, czyli 1 230,00 zł brutto."""
+    wstaw_rachunek_wlasny_domyslny(baza_ksiegowa)
+    if not kpir_model.czy_remanent_istnieje(baza_ksiegowa, 2026, "poczatkowy"):
+        kpir_model.zapisz_remanent_poczatkowy(
+            baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+        )
+
+    def dane(numer: str) -> DaneFaktury:
+        return DaneFaktury(
+            numer=numer,
+            data_wystawienia=date(2026, 8, 25),
+            data_sprzedazy=date(2026, 8, 25),
+            miejsce_wystawienia="Warszawa",
+            sprzedawca=Podmiot(
+                nip="1122003017", nazwa="kowalski.example", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"
+            ),
+            nabywca=Podmiot(nip=NIP, nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+            tryb_vat="vat",
+            pozycje=(
+                PozycjaFaktury(
+                    nazwa="Projekt", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat="23"
+                ),
+            ),
+            zaliczka=DaneZaliczki(kwota_zaplaty=Decimal(zaplata), stawka="23", data_otrzymania=date(2026, 8, 25)),
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            ustawienia.cfg,
+            baza_ksiegowa,
+            dane,
+            kontekst=kontekst_testowy(),
+            rok=2026,
+            nabywca_nip=NIP,
+            tryb="offline",
+            http=klient_bl,
+            seria="ZAL",
+        )
+    return int(wynik.wystawienie.faktura_id)
+
+
+@pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
+@JDG
+def test_wykonanie_zamowienia_oplaconego_w_calosci_daje_przychod_w_dniu_wykonania(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="1230.00")
+    assert f'<option value="{zaliczka}">ZAL/2026/' in klient.get("/faktury-zaliczkowe").text
+
+    odp = klient.post(
+        "/faktury-zaliczkowe/wykonanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "zaliczka": str(zaliczka), "data_wykonania": "2026-09-10",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "1000.00 zł netto" in odp.text, odp.text
+    wpisy = "SELECT miesiac, data_zdarzenia, kol11_razem_przychod FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    assert wiersze(ustawienia, wpisy) == [("2026-09", "2026-09-10", "1000.00")]
+    assert "Żadna wystawiona zaliczka nie czeka na przychód." in klient.get("/faktury-zaliczkowe").text
+
+
+@pokrywa_mutacje("zaksieguj_wykonanie_zaliczki")
+@JDG
+def test_zaliczka_na_czesc_zamowienia_nie_daje_przychodu_z_wykonania(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zaliczka = _wystaw_zaliczke_offline(baza_ksiegowa, ustawienia, zaplata="123.00")
+
+    odp = klient.post(
+        "/faktury-zaliczkowe/wykonanie",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "zaliczka": str(zaliczka), "data_wykonania": "2026-09-10",
+        },
+    )
+
+    assert "nie pokryła całości" in odp.text, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 0
