@@ -433,6 +433,31 @@ def test_zapis_po_dniu_przed_otwarciem_przechodzi_do_okresu_likwidacji(spolka):
         conn.execute("UPDATE dekret SET okres_id = ? WHERE numer = 1", (uslugi_likwidacja.stan(conn).okres_id,))
 
 
+def test_przeniesienie_przenosi_roznice_podatkowe_od_dnia_otwarcia(spolka):
+    """Różnica z 10.09.2027 (przed otwarciem 30.09.2027) zostaje w okresie 2027. Różnica z 5.10.2027 (po otwarciu)
+    przechodzi do okresu likwidacji. Kwoty bez zmian: 100,00 zł = 10000 gr, 250,00 zł = 25000 gr (dane fikcyjne)."""
+    cfg, conn = spolka
+    okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
+    with operacja(conn, _kontekst()):
+        for dzien, kwota, opis in (("2027-09-10", 10000, "przed otwarciem"), ("2027-10-05", 25000, "po otwarciu")):
+            conn.execute(
+                "INSERT INTO roznica_podatkowa (okres_id, data_ujecia, rodzaj, kwota_grosze, opis, podstawa_prawna) "
+                "VALUES (?, ?, 'przychod_niepodatkowy', ?, ?, 'test przeniesienia różnic')",
+                (okres_2027, dzien, kwota, opis),
+            )
+
+    _otworz(cfg, conn)
+
+    okres_likwidacji = uslugi_likwidacja.stan(conn).okres_id
+    roznice = conn.execute(
+        "SELECT data_ujecia, okres_id, kwota_grosze FROM roznica_podatkowa ORDER BY data_ujecia"
+    ).fetchall()
+    assert [tuple(r) for r in roznice] == [
+        ("2027-09-10", okres_2027, 10000),
+        ("2027-10-05", okres_likwidacji, 25000),
+    ]
+
+
 def test_dzien_bez_okresu_odmawia(spolka):
     """Dzień przed 1.06.2028 (31.05.2028) nie leży w żadnym okresie: program nie zakłada okresu."""
     cfg, conn = spolka
@@ -462,7 +487,11 @@ def _ogloszenie(cfg: Konfiguracja, conn: sqlite3.Connection, data: str, dzis: da
 
 
 def _pozycje_skrzynki(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date):
-    return uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj).pozycje
+    """Pozycje skrzynki. Skrzynka łapie wyjątek każdego źródła i zapisuje go w `bledy_zrodel`, więc asercja
+    przeczący (`== []`, `not in`) przechodziłaby także wtedy, gdy źródło się wywraca. Dlatego błędy są jawnie puste."""
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=dzisiaj)
+    assert not skrzynka.bledy_zrodel, skrzynka.bledy_zrodel
+    return skrzynka.pozycje
 
 
 def test_ogloszenie_15_10_2027_daje_podzial_16_04_2028(spolka):
@@ -698,3 +727,30 @@ def test_otwarcie_odmawia_gdy_okres_likwidacji_nachodzi_na_inny_okres(zaloz_spol
     assert "2028 do czerwca" in str(blad.value)
     assert _okresy(conn) == okresy_przed
     assert uslugi_likwidacja.stan(conn) is None
+
+
+def test_otwarcie_odmawia_gdy_dekret_lezy_po_koncu_okresu(spolka):
+    """Okres 2027 kończy się 31.12.2027 i ma dekret z 15.01.2028 (stan spoza jego granic, wpisany wprost SQL-em).
+    Otwarcie 30.09.2027 skróciłoby okres do 29.09 i przeniosłoby dekret do okresu likwidacji, który kończy się
+    31.12.2027, więc dekret zostałby poza każdym okresem. Program odmawia przed zapisem: kod
+    likwidacja.zapisy_po_dniu, okresy bez zmian, brak wiersza likwidacji, dekret dalej w okresie 2027."""
+    cfg, conn = spolka
+    okres_2027 = conn.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2027'").fetchone()[0]
+    with operacja(conn, _kontekst()):
+        conn.execute(
+            "INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania,"
+            " opis, status, zatwierdzono_ts, osoba_odpowiedzialna)"
+            " VALUES (?, 900, '2028-01-15', '2028-01-15', 'po końcu okresu', 'roboczy', NULL, 'Anna Testowa')",
+            (okres_2027,),
+        )
+    okresy_przed = _okresy(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _otworz(cfg, conn, data="2027-09-30")
+
+    assert blad.value.kod == "likwidacja.zapisy_po_dniu"
+    assert "2028-01-15" in str(blad.value)
+    assert "2027-12-31" in str(blad.value)
+    assert _okresy(conn) == okresy_przed
+    assert uslugi_likwidacja.stan(conn) is None
+    assert conn.execute("SELECT okres_id FROM dekret WHERE numer = 900").fetchone()[0] == okres_2027

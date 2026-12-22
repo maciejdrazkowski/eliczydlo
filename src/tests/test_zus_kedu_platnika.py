@@ -1381,6 +1381,49 @@ def test_usuniecie_zasilku_po_zlozeniu_dra_odmawia_bez_zmiany(tmp_path, conn, ko
     assert wynik.sciezka.exists()
 
 
+def test_dodanie_zasilku_po_wygenerowaniu_dra_oznacza_plik_nieaktualny(tmp_path, conn, kontekst):
+    # Plik DRA za grudzień niesie zasiłek Jana z listopada. Dopisanie zasiłku Anny za listopad zmienia treść tej DRA
+    # (ZUSRSA ma nową pozycję), więc plik na dysku dostaje nazwę `.nieaktualny`, jak przy usunięciu.
+    cfg = _cfg(tmp_path)
+    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    anna = _osoba(cfg, conn, kontekst, 2, imie="Anna", nazwisko="Zasilkowa", obowiazuje_od_tekst="2026-01-01")
+
+    uslugi_place.dodaj_nieobecnosc_zus_rsa(
+        cfg, conn, kontekst=kontekst, **_zasilek(anna, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
+    )
+
+    assert _liczba_zasilkow(conn) == 2
+    assert not wynik.sciezka.exists()
+    assert wynik.sciezka.with_name(wynik.sciezka.name + ".nieaktualny").exists()
+
+
+def test_dodanie_zasilku_po_zlozeniu_dra_odmawia_bez_wiersza(tmp_path, conn, kontekst):
+    # DRA za grudzień złożona 15.01.2027 niesie zasiłek za listopad. Nowy zasiłek Anny za listopad nie trafi do niej
+    # po cichu: odmowa z kodem `place.zasilek`, bez wiersza i z plikiem złożonej DRA bez zmian.
+    cfg = _cfg(tmp_path)
+    _jan_caly_listopad_na_zasilku(cfg, conn, kontekst)
+    wynik = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-12", dzis=DZIS)
+    polecenia.odnotuj_zlozenie_dra_rca_kedu(
+        cfg,
+        conn,
+        "2026-12",
+        kontekst=kontekst,
+        zlozono="2027-01-15",
+        identyfikator=None,
+        oczekiwany_sha256=wynik.sha256,
+    )
+    anna = _osoba(cfg, conn, kontekst, 2, imie="Anna", nazwisko="Zasilkowa", obowiazuje_od_tekst="2026-01-01")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg, conn, kontekst=kontekst, **_zasilek(anna, okres_od_tekst="2026-11-01", okres_do_tekst="2026-11-30")
+        )
+    assert blad.value.kod == "place.zasilek"
+    assert _liczba_zasilkow(conn) == 1
+    assert wynik.sciezka.exists()
+
+
 # --- płatnik ponad 20: kwota z podstawy z 12 list, blok V i IX.02 w DRA -----------------------
 
 

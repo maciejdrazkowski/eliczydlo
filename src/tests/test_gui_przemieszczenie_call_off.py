@@ -62,6 +62,9 @@ def watek_z_wysylka(qtbot, tmp_path, pomost_zadan):
         data_wysylki=date(2027, 1, 10),
         data_wprowadzenia=date(2027, 1, 10),
         wartosc=Decimal("15000"),
+        adres_magazynu="Lagerstrasse 1, 10115 Berlin",
+        opis="pompy hydrauliczne",
+        ilosc="120 sztuk",
     )
     rv_przemieszczenia.zapisz_call_off(conn_setup, wysylka)
     conn_setup.commit()

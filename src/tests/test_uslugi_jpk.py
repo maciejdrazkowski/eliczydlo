@@ -24,6 +24,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import bramka as jpk_bramka
 from eliczydlo.jpk import szyfrowanie as jpk_szyfrowanie
 from eliczydlo.jpk import v7m as jpk_v7m
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -99,6 +100,7 @@ def _wstaw_deklaracje(conn: sqlite3.Connection, tmp_path: Path, okres: str) -> P
     """Deklaracja powstaje tak jak w programie: `jpk.v7m.generuj` na pustych rejestrach.
     Wysyłka porównuje plik z bieżącymi danymi (C119#1), więc podstawiony przykład MF
     odmawiałby zgodności; walidację wobec schemy zapewnia generator."""
+    _zapisz_nadwyzke_otwarcia_testu(conn, okres, Decimal("0"))
     jpk_v7m.generuj(conn, _cfg(tmp_path), okres)
     wiersz = conn.execute(
         "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -1131,6 +1133,7 @@ def test_sprzedaz_dopisana_po_generowaniu_odmawia_przed_proba(tmp_path, conn, ko
     )
     _ksieguj_sprzedaz(conn, f1, data=date(2026, 8, 5), netto="1000.00")
     rv.zasilanie_sprzedaz(conn, f1)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
     jpk_v7m.generuj(conn, cfg, "2026-08")
     f2 = _dodaj_fakture_sprzedazy(
         conn, numer="FV/2026/2", data="2026-08-06", pozycje=(("23", "2000.00", "460.00"),)

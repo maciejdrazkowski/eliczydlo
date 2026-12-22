@@ -111,6 +111,7 @@ _POL_ZWIAZEK = "vat_jpk_zwiazek_zakupu"
 _POL_WYSLIJ = "vat_jpk_wyslij"
 _POL_ZAMKNIJ_PROBE = "vat_jpk_zamknij_probe"
 _POL_DOPYTAJ_STATUS = "vat_jpk_dopytaj_status"
+_POL_NADWYZKA_OTWARCIA = "vat_jpk_nadwyzka_otwarcia"
 _POL_PODGLAD_JPK = "vat_jpk_podglad_jpk"
 _POL_PODGLAD_JPK_PLIK = "vat_jpk_podglad_jpk_plik"
 _POL_PODGLAD_UPO = "vat_jpk_podglad_upo"
@@ -418,6 +419,16 @@ class EkranVatJpk(QWidget):
         self._przycisk_dopytaj_status.clicked.connect(self._dopytaj_status)
         self._watek.router_bledow.zarejestruj(_POL_DOPYTAJ_STATUS, self._blad_dopytania_status)
 
+        # Nadwyżka z poprzedniej deklaracji (P_39) z deklaracji złożonej poza programem. Bez niej JPK za miesiąc,
+        # którego poprzedni miesiąc nie jest w programie, nie powstaje (`ustaw_nadwyzke_otwarcia_jpk`).
+        self._pole_nadwyzki = QLineEdit()
+        self._pole_nadwyzki.setPlaceholderText("kwota w zł, także 0")
+        self._pole_nadwyzki.setObjectName("vat_jpk_nadwyzka_pole")
+        self._przycisk_nadwyzki = QPushButton("Zapisz nadwyżkę z poprzedniej deklaracji (P_39)")
+        self._przycisk_nadwyzki.setObjectName("vat_jpk_nadwyzka_przycisk")
+        self._przycisk_nadwyzki.clicked.connect(self._zapisz_nadwyzke_otwarcia)
+        self._watek.router_bledow.zarejestruj(_POL_NADWYZKA_OTWARCIA, self._blad_nadwyzki_otwarcia)
+
         self._etykieta_sumy = QLabel()
         self._etykieta_sumy.setWordWrap(True)
         self._etykieta_sumy.setObjectName("vat_jpk_sumy")
@@ -443,6 +454,11 @@ class EkranVatJpk(QWidget):
         pasek_uzasadnienia.addWidget(QLabel("Uzasadnienie korekty:"))
         pasek_uzasadnienia.addWidget(self._pole_uzasadnienia, 1)
         uklad_grupy_okres.addLayout(pasek_uzasadnienia)
+        pasek_nadwyzki = QHBoxLayout()
+        pasek_nadwyzki.addWidget(QLabel("Nadwyżka z poprzedniej deklaracji (zł):"))
+        pasek_nadwyzki.addWidget(self._pole_nadwyzki, 1)
+        pasek_nadwyzki.addWidget(self._przycisk_nadwyzki)
+        uklad_grupy_okres.addLayout(pasek_nadwyzki)
         uklad_grupy_okres.addWidget(self._etykieta_stan_wysylki)
         uklad_grupy_okres.addWidget(self._przycisk_zamknij_probe)
         uklad_grupy_okres.addWidget(self._przycisk_dopytaj_status)
@@ -1231,7 +1247,7 @@ class EkranVatJpk(QWidget):
                 # 12 miesięcy od rejestracji czynnej) idzie DO tego okna
                 # potwierdzenia, żeby było widziane przed wysyłką.
                 dodatek = f"\n\n{wynik.ostrzezenie}" if wynik.ostrzezenie else ""
-                dodatek += _tekst_odmow(wynik.dane.kwartal_dane.odmowy_pozycji)
+                dodatek += _tekst_odmow(wynik.dane.odmowy_pliku)
                 if wynik.z_deklaracja:
                     # Deklaracja (ostatni miesiąc kwartału): kwoty kwartału.
                     kwoty = wynik.dane.kwartal_dane
@@ -1316,6 +1332,11 @@ class EkranVatJpk(QWidget):
             if not isinstance(wynik, tuple):
                 return
             self._pokaz_stan_prob(wynik)
+        elif id_polecenia == _POL_NADWYZKA_OTWARCIA:
+            self._przycisk_nadwyzki.setEnabled(True)
+            QMessageBox.information(
+                self, "Zapisano", "Nadwyżka z poprzedniej deklaracji zapisana. Wygeneruj JPK za ten okres ponownie."
+            )
         elif id_polecenia == _POL_ZAMKNIJ_PROBE:
             self._przycisk_zamknij_probe.setEnabled(True)
             self._wyczysc_stan_wysylki()
@@ -1520,6 +1541,26 @@ class EkranVatJpk(QWidget):
             "(bramka nie odpowiedziała). Sprawdź w e-Urzędzie Skarbowym, czy "
             "deklaracja jest zarejestrowana, zanim spróbujesz ponownie."
         )
+
+    def _zapisz_nadwyzke_otwarcia(self) -> None:
+        """P_39 za pokazany okres z deklaracji złożonej poza programem: ta sama funkcja co `jpk nadwyzka-otwarcia`
+        i strona. Pusta albo zła kwota odmawia po stronie usługi, z komunikatem."""
+        okres = self._okres_stanu or self._ostatni_okres_wysylki()
+        self._przycisk_nadwyzki.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_NADWYZKA_OTWARCIA,
+            polecenia.ustaw_nadwyzke_otwarcia_jpk,
+            okres=okres,
+            kwota=self._pole_nadwyzki.text(),
+            opis=f"Nadwyżka z poprzedniej deklaracji za {okres}",
+        )
+
+    def _blad_nadwyzki_otwarcia(self, id_polecenia: object, wyjatek: BaseException) -> None:
+        if not self._kontekst.przyjmij(id_polecenia):
+            return
+        self._przycisk_nadwyzki.setEnabled(True)
+        pokaz_blad_domenowy(self, wyjatek)
 
     def _zamknij_probe(self) -> None:
         """Zamknięcie nierozstrzygniętej próby za okres z zdania stanu (ten, który poszł do bramki). Numer referencyjny

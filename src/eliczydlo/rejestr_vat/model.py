@@ -910,6 +910,23 @@ def _popraw_wiersz_po_stornie(
     )
 
 
+def dzien_i_okres_wplywu(faktura: sqlite3.Row) -> tuple[date, str]:
+    """Dzień wpływu zakupu i okres jego odliczenia (art. 86 ust. 10 i 10b pkt 1 ustawy o VAT). Jedna reguła dla
+    rejestru i dla wpisu pojazdu, bo proporcja art. 90 zależy od roku tego okresu."""
+    if faktura["zrodlo"] == "ksef":
+        dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
+        wykonanie = date.fromisoformat(faktura["data_wykonania"] or faktura["data_wystawienia"])
+        return dzien_wplywu, okres_miesieczny(max(dzien_wplywu, wykonanie))
+    dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])
+    return dzien_wplywu, okres_miesieczny(dzien_wplywu)
+
+
+def okres_odliczenia_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> str:
+    """Okres `RRRR-MM`, w którym zakup zostanie odliczony: ta sama reguła co w `zasilanie_zakup`."""
+    conn.row_factory = sqlite3.Row
+    return dzien_i_okres_wplywu(_faktura_zakupu(conn, faktura_zakupu_id))[1]
+
+
 def zasilanie_zakup(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -1005,13 +1022,7 @@ def zasilanie_zakup(
         # dotyczy odliczenia spóźnionego, po okresie z ust. 10, więc nie odmawia wpisu.
         # Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
         # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
-        if faktura["zrodlo"] == "ksef":
-            dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
-            wykonanie = date.fromisoformat(faktura["data_wykonania"] or faktura["data_wystawienia"])
-            okres = okres_miesieczny(max(dzien_wplywu, wykonanie))
-        else:
-            dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])
-            okres = okres_miesieczny(dzien_wplywu)
+        dzien_wplywu, okres = dzien_i_okres_wplywu(faktura)
 
         # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
         # Wiersz niesie kwoty faktury, a JPK bierze z niego części z zapłat (`podatki.vat_kasowy`).
