@@ -863,6 +863,15 @@ def test_cli_przejecie_wypisuje_polskie_slowo(repo, capsys):
 
     assert main(argumenty + ["przejecie", "--id", "1", "--data", "2027-06-30"]) == 0
     assert capsys.readouterr().out.startswith("Zapisano przejęcie wysyłki call-off id=1 z dnia 2027-06-30")
+    # Bez --wartosc przejęcie bierze całą pozostałą wartość 15 000,00 zł i zapisuje ją w zdarzeniu.
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        zdarzenia = conn.execute(
+            "SELECT rodzaj, wartosc FROM rejestr_vat_call_off_zdarzenie WHERE call_off_id = 1"
+        ).fetchall()
+        assert [(z[0], Decimal(z[1])) for z in zdarzenia] == [("przejecie", Decimal("15000.00"))]
+    finally:
+        conn.close()
 
 
 def test_cli_powrot_czesciowy_zostawia_wysylke_na_liscie(repo, capsys):
@@ -1332,3 +1341,92 @@ def test_cli_call_off_dodaj_bez_opisu_to_odmowa(repo, capsys):
                              "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
                              "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--ilosc", "120 sztuk"]) == 1
     assert "wymaga adresu magazynu, opisu i ilości towaru" in capsys.readouterr().out
+
+
+# --- R146#3: testy CLI sprawdzają wiersze w bazie, a nie tylko początek wydruku -------------------
+
+
+def _dodaj_wysylke_cli(argumenty: list[str]) -> None:
+    assert main(argumenty + ["dodaj", "--nabywca", "Muster GmbH", "--nr-vat-nabywcy", "DE987654321",
+                             "--nr-vat-wlasny", "DE123456789", "--data-wysylki", "2027-01-10",
+                             "--data-wprowadzenia", "2027-01-10", "--wartosc", "15000,00",
+                             "--adres-magazynu", "Lagerstrasse 1, 10115 Berlin", "--opis", "pompy hydrauliczne",
+                             "--ilosc", "120 sztuk"]) == 0
+
+
+def test_cli_przejecie_z_wartoscia_zapisuje_czesc_wysylki(repo):
+    """Przejęcie 6 000,00 zł z wysyłki 15 000,00 zł: zdarzenie niesie 6000.00, a nie całą wartość.
+    Liczba policzona ręcznie: 6 000,00 zł to część wartości, więc 15 000,00 − 6 000,00 = 9 000,00 zł zostaje."""
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
+    _dodaj_wysylke_cli(argumenty)
+    assert main(argumenty + ["przejecie", "--id", "1", "--data", "2027-06-30", "--wartosc", "6000,00"]) == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        zdarzenia = conn.execute(
+            "SELECT rodzaj, wartosc FROM rejestr_vat_call_off_zdarzenie WHERE call_off_id = 1"
+        ).fetchall()
+        assert [(z[0], Decimal(z[1])) for z in zdarzenia] == [("przejecie", Decimal("6000.00"))]
+    finally:
+        conn.close()
+
+
+def test_cli_call_off_ustanie_z_wartoscia_daje_wdt_za_czesc(repo):
+    """Ustanie 1 000,00 zł z wysyłki 15 000,00 zł daje WDT z art. 13 ust. 3 na 1 000,00 zł, a nie na całość.
+    Reszta 14 000,00 zł zostaje w wysyłce: drugie ustanie na 14 000,00 zł przechodzi i zamyka wysyłkę,
+    a kolejne na 1,00 zł to odmowa, bo nic już nie zostało."""
+    _profil_vat_w_repo(repo)
+    argumenty = ["--config", str(repo / "config.toml"), "rejestr-vat", "call-off"]
+    _dodaj_wysylke_cli(argumenty)
+    assert main(argumenty + ["ustanie", "--id", "1", "--data", "2027-06-30", "--wartosc", "1000,00",
+                             "--powod", "zbycie"]) == 0
+    assert main(argumenty + ["ustanie", "--id", "1", "--data", "2027-06-30", "--wartosc", "14000,00",
+                             "--powod", "zbycie"]) == 0
+    assert main(argumenty + ["ustanie", "--id", "1", "--data", "2027-06-30", "--wartosc", "1,00",
+                             "--powod", "zbycie"]) == 1
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wdt = conn.execute(
+            "SELECT k_21 FROM rejestr_vat_przemieszczenie WHERE rodzaj = 'wdt' AND call_off_id = 1 ORDER BY id"
+        ).fetchall()
+        assert [Decimal(w[0]) for w in wdt] == [Decimal("1000.00"), Decimal("14000.00")]
+    finally:
+        conn.close()
+
+
+def test_cli_wnt_pelne_zapisuje_k_23_k_24_k_42_k_43(repo):
+    """WNT 10 000,00 zł przy stawce 23 % i pełnym prawie do odliczenia: K_23 = 10 000,00, K_24 = 2 300,00,
+    K_42 = 10 000,00, K_43 = 2 300,00. Liczba ręczna: 10 000 × 23 % = 2 300. Okres 2027-05: obowiązek 15.05.2027."""
+    _profil_vat_w_repo(repo)
+    assert main(["--config", str(repo / "config.toml"), "rejestr-vat", "przemieszczenie", "--rodzaj", "wnt",
+                 "--data", "2027-04-20", "--kraj", "DE", "--nr-vat-ue", "DE123456789", "--wartosc", "10000,00",
+                 "--stawka", "23", "--odliczenie", "tak"]) == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersz = tuple(conn.execute(
+            "SELECT rodzaj, okres, k_21, k_23, k_24, k_42, k_43 FROM rejestr_vat_przemieszczenie"
+        ).fetchone())
+    finally:
+        conn.close()
+    assert wiersz[:2] == ("wnt", "2027-05")
+    assert wiersz[2] is None
+    assert [Decimal(v) for v in wiersz[3:]] == [
+        Decimal("10000.00"), Decimal("2300.00"), Decimal("10000.00"), Decimal("2300.00")
+    ]
+
+
+def test_cli_wylaczenie_zapisuje_wiersz_bez_kwot_i_bez_vat_ue(repo):
+    """Naprawa z art. 13 ust. 4 pkt 6 to wiersz WEW bez K_xx i bez numeru VAT UE, z okresem miesiąca ruchu 2027-02.
+    Kwota 5 000,00 zł zostaje tylko w wartości i nie wchodzi do żadnej kolumny JPK."""
+    _profil_vat_w_repo(repo)
+    assert main(["--config", str(repo / "config.toml"), "rejestr-vat", "przemieszczenie", "--rodzaj", "wylaczenie",
+                 "--data", "2027-02-10", "--kraj", "DE", "--wartosc", "5000,00", "--punkt", "6",
+                 "--opis", "Pompa hydrauliczna", "--ilosc", "1 szt."]) == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersz = tuple(conn.execute(
+            "SELECT rodzaj, okres, nr_vat_ue, k_21, k_23, k_24, k_42, k_43, wartosc FROM rejestr_vat_przemieszczenie"
+        ).fetchone())
+    finally:
+        conn.close()
+    assert wiersz == ("wylaczenie", "2027-02", None, None, None, None, None, None, "5000.00")
