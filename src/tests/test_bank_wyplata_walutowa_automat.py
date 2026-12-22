@@ -16,7 +16,8 @@ IBAN_EUR = "DE89370400440532013000"
 
 def test_automat_wyplata_walutowa_dostaje_ostrzezenie_w_raporcie(conn):
     _rachunek_wlasny(conn, IBAN_EUR, "EUR")
-    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    # Płatność z 2026-09-05 (data domyślna pozycji) musi być po wystawieniu, inaczej automat jej nie dopasuje.
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-09-01")
     conn.execute(
         "UPDATE faktura_zakupu SET waluta = 'EUR', numer_faktury = 'FAKT/9/2026' WHERE id = ?", (faktura_id,)
     )
@@ -35,7 +36,8 @@ def test_automat_wyplata_walutowa_dostaje_ostrzezenie_w_raporcie(conn):
 
 def test_automat_bez_wyplaty_walutowej_nie_daje_ostrzezenia(conn):
     # Wpływ z rachunku w złotych nie zmniejsza środków w walucie obcej: raport zostaje bez ostrzeżeń.
-    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    # Płatność z 2026-09-05 (data domyślna pozycji) musi być po wystawieniu, inaczej automat jej nie dopasuje.
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-09-01")
     conn.execute("UPDATE faktura_zakupu SET numer_faktury = 'FAKT/10/2026' WHERE id = ?", (faktura_id,))
     conn.commit()
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Platnosc za FAKT/10/2026")
