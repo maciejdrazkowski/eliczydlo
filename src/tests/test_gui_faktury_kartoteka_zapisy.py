@@ -276,6 +276,7 @@ _WARTOSCI_SZABLONU = {
     "tp": "nie",
     "usluga_budowlana": "nie",
     "usluga_art19a_5pkt4": "nie",
+    "usluga_art19a_ust3_4": "nie",
     "usluga_okresowa": "nie",
     "okres_regula": "",
 }
@@ -448,6 +449,25 @@ def test_szablon_zapisuje_znaczniki_art19a_i_okresowej_z_formularza(qtbot, przyg
     dialog._dodaj()
     qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
     assert _zapytanie(sciezka_bazy, "SELECT usluga_art19a_5pkt4, usluga_okresowa FROM szablon_cykliczny") == [(1, 1)]
+
+
+def test_szablon_zapisuje_flage_art19a_ust3_4_z_formularza(qtbot, przygotuj, monkeypatch):
+    """Flaga usługi z art. 19a ust. 3 i 4 z okna trafia do szablonu z regułą okresu, a ust. 5 pkt 4 zostaje 0."""
+    cfg, watek, sciezka_bazy = przygotuj()
+    dialog = dialogi_modul.SzablonyCykliczneDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    qtbot.waitUntil(lambda: dialog._tabela.rowCount() == 0, timeout=5000)
+    komunikaty = _przechwyc_komunikaty(monkeypatch)
+
+    _formularz_zaakceptowany(
+        monkeypatch,
+        {**_WARTOSCI_SZABLONU, "usluga_art19a_ust3_4": "tak", "okres_regula": "miesiac-sprzedazy"},
+    )
+    dialog._dodaj()
+    qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+    assert _zapytanie(
+        sciezka_bazy, "SELECT usluga_art19a_ust3_4, usluga_art19a_5pkt4, okres_regula FROM szablon_cykliczny"
+    ) == [(1, 0, "miesiac_sprzedazy")]
 
 
 def _otworz_ponownie(qtbot, klasa, cfg, watek) -> None:
