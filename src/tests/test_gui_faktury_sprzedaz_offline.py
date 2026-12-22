@@ -267,7 +267,60 @@ def test_srodowisko_offline_okno_nie_zaznacza_testu(qtbot, watek_offline, pomost
 
     wybor.append(("prod", True))
     ekran._srodowisko_offline()
+    # `_kontekst.wyslij(watek, id_polecenia, polecenie, **kw)`: sprawdzamy, co naprawdę idzie do usługi,
+    # a nie tylko ile zleceń poszło. Mutacja z `srodowisko=self._stan.ksef_srodowisko` (tu `test`) przechodzi
+    # poprzednią asercję na liczbie, a tu pada.
     assert len(zlecenia) == 1, "wybrane środowisko idzie do usługi"
+    (args, kwargs) = zlecenia[0]
+    assert args[1] == ekran_modul._POL_SRODOWISKO
+    assert args[2] is polecenia.ustaw_srodowisko_offline
+    assert kwargs["faktura_id"] == faktura_id
+    assert kwargs["srodowisko"] == "prod"
+
+
+def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
+    qtbot, watek_offline, pomost_zadan, monkeypatch
+):
+    """R056#3: nic wcześniej nie klikało `_przycisk_przypadek`. Tu dialog wypełnia test (przypadek `awaria`,
+    zakończenie 2026-08-20, dane fikcyjne), przycisk idzie przez prawdziwy kod okna, a zlecenie niesie oba pola.
+    Mutacja, która gubi `zakonczono` albo przekazuje zły przypadek, pada tutaj."""
+    cfg, watek, sciezka_bazy = watek_offline
+    faktura_id = _zasiej_fakture_offline(cfg, sciezka_bazy)
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturySprzedazy(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    _odswiez(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(
+        id=faktura_id, numer="FV/2026/1", status="offline"))
+
+    class _DialogWypelniony:
+        DialogCode = dialogi_ksef.PrzypadekOfflineDialog.DialogCode
+
+        def __init__(self, *a, **k):
+            pass
+
+        def exec(self):
+            return self.DialogCode.Accepted
+
+        def przypadek(self):
+            return "awaria"
+
+        def zakonczono(self):
+            return date(2026, 8, 20)
+
+    monkeypatch.setattr(ekran_modul, "PrzypadekOfflineDialog", _DialogWypelniony)
+    zlecenia: list[tuple[tuple, dict]] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append((a, k)))
+
+    ekran._przycisk_przypadek.click()
+
+    assert len(zlecenia) == 1, "zatwierdzony dialog zleca przypadek dokładnie raz"
+    (args, kwargs) = zlecenia[0]
+    assert args[1] == ekran_modul._POL_PRZYPADEK
+    assert args[2] is polecenia.zadeklaruj_przypadek_offline
+    assert kwargs["faktura_id"] == faktura_id
+    assert kwargs["offline_przypadek"] == "awaria"
+    assert kwargs["zakonczono"] == date(2026, 8, 20)
 
 
 def test_przypadek_offline_nie_ma_wartosci_domyslnych(qtbot, watek_offline, monkeypatch):
