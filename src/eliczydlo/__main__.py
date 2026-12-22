@@ -12348,6 +12348,8 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
             zestawienie = uslugi_estonski.zestawienie(conn, rok=args.rok)
             for zaw in zestawienie.zawiadomienia:
                 print(f"ZAW-RD od {zaw.okres_od.isoformat()}: złożone {zaw.data_zlozenia.isoformat()}.")
+                for kod, spelnia in sorted(zestawienie.oswiadczenia.get(zaw.okres_od.isoformat(), {}).items()):
+                    print(f"  {kod}: {'tak' if spelnia else 'nie'}")
             if not zestawienie.zawiadomienia:
                 print(f"Brak zawiadomienia ZAW-RD za {args.rok} rok.")
             if zestawienie.status_stawki is None:
