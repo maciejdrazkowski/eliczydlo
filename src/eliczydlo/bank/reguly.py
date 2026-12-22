@@ -65,7 +65,7 @@ RODZAJE = ("podatek", "zus", "prowizja")
 #: „podatek" — dokładnie te z `wplaty.RODZAJE`, które PŁACI osoba
 #: fizyczna na mikrorachunek. Składka zdrowotna (`zus`) ma rodzaj na
 #: stałe i go nie obejmuje.
-RODZAJE_WPLAT_PODATKU = ("zaliczka_pit", "vat", "zaliczka_cit")
+RODZAJE_WPLAT_PODATKU = ("zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu")
 
 _WSPACE = re.compile(r"\s+")
 
@@ -111,7 +111,7 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
     """Klasy wpłat podatku (`zaliczka_pit`, `zaliczka_cit`, `vat`) wskazane
     symbolami formularza w tytule. Symbol to CAŁY token: `PPL`, `PIT-36L`
     albo `PIT 36L`, `CIT-8` albo `CIT 8`, `JPK-V7M`, `JPK-V7K`, `VAT-7`,
-    `VAT-7K`. Symbole MF z wykazu rodzajów na mikrorachunek (Dz.U. 2025
+    `VAT-7K`, `PPE` (zaliczka ryczałtu z okresem miesięcznym). Symbole MF z wykazu rodzajów na mikrorachunek (Dz.U. 2025
     poz. 1305, od 1.01.2027 Dz.U. 2026 poz. 1510, te same symbole) i pola
     11 kodu QR programu; kwartalny JPK-V7K daje tę samą klasę wpłaty VAT co
     miesięczny JPK-V7M — program prowadzi jedną ewidencję wpłat rodzaju
@@ -137,6 +137,10 @@ def _klasy_symboli(tytul_znorm: str) -> set[str]:
             klasy.add("zaliczka_pit")
         elif token == "cit-8" or (token == "cit" and nastepny == "8"):
             klasy.add("zaliczka_cit")
+        elif token == "ppe" and _TOKEN_OKRES_MIESIECZNY.fullmatch(nastepny):
+            # Zaliczka ryczałtu (wykaz MF, część II, Lp. 21). Kwartalny okres `RRKk` nie daje
+            # rodzaju, bo zaliczka ryczałtu za kwartał nie jest zaliczką miesięczną (patrz `_z_tytulu`).
+            klasy.add("zaliczka_ryczaltu")
         elif token in ("jpk-v7m", "jpk-v7k") or (
             token == "jpk" and nastepny in ("v7m", "v7k")
         ):

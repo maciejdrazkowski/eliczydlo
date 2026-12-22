@@ -17454,7 +17454,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     bank_propozycje_zatwierdz_parser.add_argument(
         "--rodzaj",
         default=None,
-        choices=["zaliczka_pit", "vat", "zaliczka_cit", "skladka_zdrowotna"],
+        choices=["zaliczka_pit", "vat", "zaliczka_cit", "zaliczka_ryczaltu", "skladka_zdrowotna"],
         help="korekta rodzaju wpłaty, gdy tytuł go nie podaje jednoznacznie",
     )
     bank_propozycje_zatwierdz_parser.add_argument(
