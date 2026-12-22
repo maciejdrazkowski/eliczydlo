@@ -1359,17 +1359,22 @@ def test_reczna_suma_tylko_za_miesiac_odmowy(tmp_path: Path):
 
 
 def test_reczna_suma_walidacja_miesiaca_i_kwoty(tmp_path: Path):
+    """C295#1: walidacja miesiąca i kwoty ma być sprawdzana na miesiącu, który program odmawia
+    (Mły ZUS Plus od 13.07.2026). Na miesiącu liczonym z kartoteki odmowa "program liczy sam"
+    zasłoniąaby brak walidacji, bo test przechodziłby bez niej. Każdy przypadek ma sprawdzoną treść
+    błędu: format RRRR-MM dla złego miesiąca, a dla kwoty dodatnią i z groszami."""
     conn, uid = _baza(tmp_path)
-    _okres(conn, uid, "05 10 00", od=date(2026, 7, 13), podstawa="5652.00")
+    okres = _okres(conn, uid, "05 90 00", od=date(2026, 7, 13), podstawa="2465.76")
+    _ulga(conn, okres, "maly_zus_plus")
 
-    for miesiac, kwota in (
-        ("2026-7", Decimal("1234.56")),
-        ("2026-13", Decimal("1234.56")),
-        ("2026-07", Decimal("0")),
-        ("2026-07", Decimal("-10.00")),
-        ("2026-07", Decimal("1234.567")),
+    for miesiac, kwota, komunikat in (
+        ("2026-7", Decimal("1234.56"), "RRRR-MM"),
+        ("2026-13", Decimal("1234.56"), "RRRR-MM"),
+        ("2026-07", Decimal("0"), "dodatnia i podana z groszami"),
+        ("2026-07", Decimal("-10.00"), "dodatnia i podana z groszami"),
+        ("2026-07", Decimal("1234.567"), "dodatnia i podana z groszami"),
     ):
-        with pytest.raises(NieprawidloweDaneError):
+        with pytest.raises(NieprawidloweDaneError, match=komunikat):
             skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac=miesiac, kwota=kwota)
 
     wierszy = conn.execute("SELECT COUNT(*) FROM skladka_reczna_miesiaca").fetchone()[0]
