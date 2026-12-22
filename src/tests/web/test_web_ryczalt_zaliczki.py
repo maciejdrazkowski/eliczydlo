@@ -255,3 +255,46 @@ def test_wydruk_pit28_zla_liczba_pokazuje_odmowe_bez_500(klient, csrf_sesji):
     )
     assert odp.status_code == 200
     assert "musi być liczbą" in odp.text
+
+
+def test_zaliczka_kwartalna_na_stronie_pokazuje_kwote_termin_i_podstawe(klient, csrf_sesji, baza_ksiegowa):
+    # Profil kwartalny od 1.01.2026 zamyka miesięczny z fixture (art. 21 ust. 1a). Ręcznie, pkt 2b, 12 %:
+    # sty 10 000 zł = 1 200,00 zł, lut 2 500,50 zł = 300,06 zł, razem 1 500,06 zł, do pełnych złotych 1 500 zł
+    # (art. 63 § 1 Ordynacji). Termin 20.04.2026 (art. 21 ust. 1a). Rok 2026 to rok rozpoczęcia działalności w
+    # konfiguracji testowej, więc limit 200 000 euro nie dotyczy; kurs 4,2345 idzie formularzem.
+    podatki_profil.zapisz(
+        baza_ksiegowa,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+        wplaty_ryczaltu="kwartalna",
+    )
+    for dzien, kwota, dowod in ((date(2026, 1, 10), "10000", "FV/KW1"), (date(2026, 2, 10), "2500.50", "FV/KW2")):
+        uslugi_ryczalt.dodaj_przychod(
+            baza_ksiegowa,
+            kontekst=kontekst_testowy(),
+            data_uzyskania=dzien,
+            kwota=Decimal(kwota),
+            punkt="2b",
+            numer_dowodu=dowod,
+            data_wpisu=dzien,
+            dzisiaj=date(2027, 1, 10),
+        )
+    odp = klient.post(
+        "/ryczalt/zaliczka-kwartalna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_KWARTALNA,
+            "rok": "2026",
+            "kwartal": "1",
+            "kurs_euro": "4,2345",
+        },
+    )
+    assert odp.status_code == 200
+    assert "zaliczka 1\u202f500,00 zł, termin 2026-04-20" in odp.text
+    assert "rozpoczęcie działalności w 2026 r." in odp.text
+    assert "Tytuł przelewu: PPE" in odp.text
