@@ -11717,6 +11717,34 @@ def usun_nabycie_ue(
     return uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst, nabycie_id=nabycie_id)
 
 
+def wycofaj_nabycie_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    nabycie_id: int,
+    uzasadnienie: str,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Wycofuje nabycie zapisane z błędem, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
+    return uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie
+    )
+
+
+def wycofaj_dowod_ue(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    uzasadnienie: str,
+    *,
+    kontekst: Kontekst,
+) -> str:
+    """Wycofuje dowód wywozu faktury, z uzasadnieniem (CLI, okno i strona). Zwraca komunikat o wyniku."""
+    return uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst, faktura_sprzedazy_id=faktura_id, uzasadnienie=uzasadnienie
+    )
+
+
 def zapisz_dowod_wdt_ue(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

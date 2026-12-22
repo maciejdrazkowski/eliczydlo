@@ -132,28 +132,81 @@ def usun_nabycie(conn: sqlite3.Connection, *, kontekst: Kontekst, nabycie_id: in
     Zwraca okres, za który nabycie było."""
     with operacja(conn, kontekst):
         wiersz = conn.execute(
-            "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+            "SELECT okres, wycofane_dnia FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
         ).fetchone()
         if wiersz is None:
             raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
         okres = wiersz[0]
+        if wiersz[1] is not None:
+            raise NieprawidloweDaneError(
+                f"Nabycie {nabycie_id} jest wycofane z {wiersz[1]}; wpis ze śladem w dzienniku się nie usuwa.",
+                kod="rejestr_vat.wycofane_juz",
+            )
         if uslugi_vat_ue.zlozona(conn, okres):
             raise NieprawidloweDaneError(
                 f"Informacja VAT-UE za {okres} jest już złożona, więc nabycie {nabycie_id} nie może zniknąć "
                 "bez korekty. Zmiana idzie korektą VAT-UEK.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
-        zlozony_jpk = conn.execute(
-            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) AND okres = ? AND status = 'przyjete' LIMIT 1",
-            (okres,),
-        ).fetchone()
-        if zlozony_jpk is not None:
+        if _jpk_zlozony(conn, okres):
             raise NieprawidloweDaneError(
                 f"JPK za {okres} jest już złożony, więc nabycie {nabycie_id} nie może zniknąć bez korekty JPK.",
                 kod="rejestr_vat.nabycie_po_zlozeniu",
             )
         rv_nabycie.usun(conn, nabycie_id=nabycie_id)
         return okres
+
+
+def _jpk_zlozony(conn: sqlite3.Connection, okres: str) -> bool:
+    return (
+        conn.execute(
+            f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK}) AND okres = ? AND status = 'przyjete' LIMIT 1",
+            (okres,),
+        ).fetchone()
+        is not None
+    )
+
+
+def wycofaj_nabycie(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    nabycie_id: int,
+    uzasadnienie: str,
+) -> str:
+    """Wycofuje nabycie zapisane z błędem. Wpis zostaje w bazie z datą i uzasadnieniem, a z rejestru, VAT-UE i JPK
+    znika; ten sam numer dokumentu można wpisać od nowa. Działa też po złożeniu okresu: wtedy program mówi, że
+    korektę składa się ręcznie, bo nic nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
+    with operacja(conn, kontekst):
+        okres = rv_nabycie.wycofaj_nabycie(conn, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie)
+        zlozone = uslugi_vat_ue.zlozona(conn, okres) or _jpk_zlozony(conn, okres)
+    tekst = f"Wycofano nabycie id={nabycie_id} za {okres}."
+    if zlozone:
+        tekst += (
+            f" Za {okres} złożono już VAT-UE albo JPK: wpis zniknie z pliku dopiero korektą, "
+            "którą składa się ręcznie; program jej nie wysyła."
+        )
+    return tekst
+
+
+def wycofaj_dowod(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_sprzedazy_id: int,
+    uzasadnienie: str,
+) -> str:
+    """Wycofuje aktywny dowód wywozu faktury z uzasadnieniem i śladem w dzienniku. Faktura wraca do stanu bez
+    dowodu: program wskaże brak w rejestrze, a nowy dowód wpisuje się poleceniem `dowod-wdt`. Ta sama funkcja
+    dla CLI, okna i strony."""
+    with operacja(conn, kontekst):
+        rodzaj = rv_nabycie.wycofaj_dowod(
+            conn, faktura_sprzedazy_id=faktura_sprzedazy_id, uzasadnienie=uzasadnienie
+        )
+    return (
+        f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Bez dowodu program nie wykaże stawki 0 % "
+        "i wskaże brak w rejestrze, dopóki nie wpiszesz nowego dowodu."
+    )
 
 
 def zapisz_dowod(

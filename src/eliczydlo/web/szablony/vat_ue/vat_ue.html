@@ -184,6 +184,29 @@
   </form>
 </section>
 
+<section aria-labelledby="naglowek-wycofanie">
+  <div class="karta-naglowek"><h2 id="naglowek-wycofanie">Wycofanie wpisu z błędem</h2></div>
+  <p class="podtytul">Wpis z błędną kwotą, datą albo numerem dokumentu zostaje w rejestrze ze śladem w dzienniku i z uzasadnieniem, a z VAT-UE i JPK znika. Działa także po złożeniu okresu: wtedy korektę składasz ręcznie. Ten sam numer dokumentu można potem wpisać od nowa.</p>
+  <form method="post" action="/vat-ue/nabycie-wycofaj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wycofaj_nabycie }}">
+    <label for="wycofaj-nabycie-id">Id nabycia</label>
+    <input type="text" id="wycofaj-nabycie-id" name="nabycie_id" inputmode="numeric" required>
+    <label for="wycofaj-nabycie-uzasadnienie">Uzasadnienie</label>
+    <input type="text" id="wycofaj-nabycie-uzasadnienie" name="uzasadnienie" required>
+    <button type="submit">Wycofaj nabycie</button>
+  </form>
+  <form method="post" action="/vat-ue/dowod-wycofaj">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wycofaj_dowod }}">
+    <label for="wycofaj-dowod-faktura">Id faktury sprzedaży</label>
+    <input type="text" id="wycofaj-dowod-faktura" name="faktura_id" inputmode="numeric" required>
+    <label for="wycofaj-dowod-uzasadnienie">Uzasadnienie</label>
+    <input type="text" id="wycofaj-dowod-uzasadnienie" name="uzasadnienie" required>
+    <button type="submit">Wycofaj dowód</button>
+  </form>
+</section>
+
 <section aria-labelledby="naglowek-stawka-krajowa">
   <div class="karta-naglowek"><h2 id="naglowek-stawka-krajowa">Stawka krajowa (dostawa bez dowodu w terminie)</h2></div>
   <p class="podtytul">Gdy dowód wywozu nie przyszedł w terminie, dostawa idzie do JPK ze stawką krajową towaru. Program jej nie zna: wpisz stawkę dla każdej pozycji 0 WDT albo 0 EX, albo jedną dla całej faktury. Bez stawki dla każdej pozycji dostawa nie wejdzie do JPK.</p>

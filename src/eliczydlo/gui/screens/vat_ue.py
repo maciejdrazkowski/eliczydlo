@@ -53,6 +53,8 @@ _POL_DOWOD = "vat_ue_dowod"
 _POL_STAWKA = "vat_ue_stawka_krajowa"
 _POL_POZYCJE = "vat_ue_pozycje_wywozu"
 _POL_ODLICZENIE = "vat_ue_odliczenie_nabycia"
+_POL_WYCOFANIE_NABYCIA = "vat_ue_wycofanie_nabycia"
+_POL_WYCOFANIE_DOWODU = "vat_ue_wycofanie_dowodu"
 
 RODZAJE = ("VAT-UE", "VAT-UEK")
 _KOLUMNY_WPISOW = ("Rodzaj", "SHA-256", "Złożono")
@@ -280,6 +282,24 @@ class EkranVatUe(QWidget):
         self._karta_odliczenie = Karta("Prawo do odliczenia nabycia zapisanego bez niego")
         self._karta_odliczenie.dodaj(self._odliczenie_nabycia.widget)
 
+        self._wycofanie_nabycia = _formularz((
+            ("Id nabycia z komunikatu", "nabycie"),
+            ("Uzasadnienie (dlaczego wpis był błędny)", "uzasadnienie"),
+        ))
+        self._przycisk_wycofanie_nabycia = QPushButton("Wycofaj nabycie")
+        self._przycisk_wycofanie_nabycia.clicked.connect(self.wycofaj_nabycie)
+        self._wycofanie_nabycia.uklad.addRow(self._przycisk_wycofanie_nabycia)
+        self._wycofanie_dowodu = _formularz((
+            ("Id faktury sprzedaży", "faktura"),
+            ("Uzasadnienie (dlaczego dowód był błędny)", "uzasadnienie"),
+        ))
+        self._przycisk_wycofanie_dowodu = QPushButton("Wycofaj dowód")
+        self._przycisk_wycofanie_dowodu.clicked.connect(self.wycofaj_dowod)
+        self._wycofanie_dowodu.uklad.addRow(self._przycisk_wycofanie_dowodu)
+        self._karta_wycofanie = Karta("Wycofanie wpisu z błędem (zostaje ślad w dzienniku)")
+        self._karta_wycofanie.dodaj(self._wycofanie_nabycia.widget)
+        self._karta_wycofanie.dodaj(self._wycofanie_dowodu.widget)
+
         # --- wynik ---
         self._wynik = QPlainTextEdit()
         self._wynik.setReadOnly(True)
@@ -308,6 +328,7 @@ class EkranVatUe(QWidget):
         uklad.addWidget(self._karta_dowod)
         uklad.addWidget(self._karta_stawka)
         uklad.addWidget(self._karta_odliczenie)
+        uklad.addWidget(self._karta_wycofanie)
         uklad.addWidget(self._karta_wynik, 1)
 
         self._zajetosc = NakladkaZajetosci(self)
@@ -324,6 +345,8 @@ class EkranVatUe(QWidget):
             _POL_STAWKA,
             _POL_POZYCJE,
             _POL_ODLICZENIE,
+            _POL_WYCOFANIE_NABYCIA,
+            _POL_WYCOFANIE_DOWODU,
         ):
             router.zarejestruj(pol, self._blad)
 
@@ -479,6 +502,8 @@ class EkranVatUe(QWidget):
             self._wynik.setPlainText(cast(str, wynik))
         elif id_polecenia == _POL_ODLICZENIE:
             self._wynik.setPlainText("Prawo do odliczenia zapisane.")
+        elif id_polecenia in (_POL_WYCOFANIE_NABYCIA, _POL_WYCOFANIE_DOWODU):
+            self._wynik.setPlainText(cast(str, wynik))
 
     def ustaw_odliczenie(self) -> None:
         tekst = self._odliczenie_nabycia.pola["nabycie"].text().strip()
@@ -493,6 +518,38 @@ class EkranVatUe(QWidget):
             int(tekst),
             self._odliczenie_nabycia.odliczenie.currentData(),
             opis="Prawo do odliczenia nabycia",
+        )
+
+    def wycofaj_nabycie(self) -> None:
+        f = self._wycofanie_nabycia.pola
+        tekst = f["nabycie"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj id nabycia (liczbę) z komunikatu przed wycofaniem wpisu.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYCOFANIE_NABYCIA,
+            polecenia.wycofaj_nabycie_ue,
+            int(tekst),
+            f["uzasadnienie"].text().strip(),
+            opis="Wycofanie nabycia",
+        )
+
+    def wycofaj_dowod(self) -> None:
+        f = self._wycofanie_dowodu.pola
+        tekst = f["faktura"].text().strip()
+        if not tekst.isdigit():
+            self._wynik.setPlainText("Podaj id faktury sprzedaży (liczbę) przed wycofaniem dowodu wywozu.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WYCOFANIE_DOWODU,
+            polecenia.wycofaj_dowod_ue,
+            int(tekst),
+            f["uzasadnienie"].text().strip(),
+            opis="Wycofanie dowodu wywozu",
         )
 
     def _pokaz_stan(self, wpisy: tuple[WpisInformacji, ...]) -> None:

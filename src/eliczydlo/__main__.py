@@ -9717,6 +9717,46 @@ def _polecenie_rejestr_vat_nabycie_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_nabycie_wycofaj(args: argparse.Namespace) -> int:
+    """`rejestr-vat nabycie-wycofaj`: wycofuje nabycie z błędem z uzasadnieniem; wpis zostaje ze śladem. Ta sama
+    funkcja co okno i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        print(
+            uslugi_towary_ue.wycofaj_nabycie(
+                conn,
+                kontekst=_kontekst(cfg, f"rejestr-vat nabycie-wycofaj {args.id}"),
+                nabycie_id=args.id,
+                uzasadnienie=args.uzasadnienie,
+            )
+        )
+    finally:
+        conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_dowod_wycofaj(args: argparse.Namespace) -> int:
+    """`rejestr-vat dowod-wycofaj`: wycofuje aktywny dowód wywozu faktury z uzasadnieniem. Ta sama funkcja co okno
+    i strona (`uslugi.towary_ue`)."""
+    from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        print(
+            uslugi_towary_ue.wycofaj_dowod(
+                conn,
+                kontekst=_kontekst(cfg, f"rejestr-vat dowod-wycofaj faktura {args.faktura}"),
+                faktura_sprzedazy_id=args.faktura,
+                uzasadnienie=args.uzasadnienie,
+            )
+        )
+    finally:
+        conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_import_uslug_odliczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat import-uslug-odliczenie`: prawo do odliczenia importu usług z faktury spoza KSeF
     zapisanej bez niego (sprzed migracji 0216). Ta sama funkcja co okno i strona (`uslugi.zakupy_zagraniczne`)."""
@@ -20501,6 +20541,26 @@ def _uruchom(argv: list[str] | None = None) -> int:
     nabycie_usun_parser.add_argument(
         "--id", required=True, type=int, metavar="ID", help="id nabycia z komunikatu odmowy"
     )
+    nabycie_wycofaj_parser = rejestr_vat_sub.add_parser(
+        "nabycie-wycofaj",
+        help="wycofuje nabycie z błędem z uzasadnieniem: wpis zostaje ze śladem, z VAT-UE i JPK znika; działa też po złożeniu (korektę składa się ręcznie)",
+    )
+    nabycie_wycofaj_parser.add_argument(
+        "--id", required=True, type=int, metavar="ID", help="id nabycia z komunikatu"
+    )
+    nabycie_wycofaj_parser.add_argument(
+        "--uzasadnienie", required=True, metavar="TEKST", help="dlaczego wpis był błędny"
+    )
+    dowod_wycofaj_parser = rejestr_vat_sub.add_parser(
+        "dowod-wycofaj",
+        help="wycofuje aktywny dowód wywozu faktury z uzasadnieniem: stawka 0 % wraca do braku dowodu, nowy wpisuje się przez dowod-wdt",
+    )
+    dowod_wycofaj_parser.add_argument(
+        "--faktura", required=True, type=int, metavar="ID", help="id faktury sprzedaży z dowodem do wycofania"
+    )
+    dowod_wycofaj_parser.add_argument(
+        "--uzasadnienie", required=True, metavar="TEKST", help="dlaczego dowód był błędny"
+    )
     import_uslug_odliczenie_parser = rejestr_vat_sub.add_parser(
         "import-uslug-odliczenie",
         help="prawo do odliczenia importu usług z faktury spoza KSeF zapisanej bez niego: bez tego JPK za jej okres odmawia",
@@ -23623,6 +23683,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_nabycie_odliczenie(args)
         if args.rejestr_vat_polecenie == "nabycie-usun":
             return _polecenie_rejestr_vat_nabycie_usun(args)
+        if args.rejestr_vat_polecenie == "nabycie-wycofaj":
+            return _polecenie_rejestr_vat_nabycie_wycofaj(args)
+        if args.rejestr_vat_polecenie == "dowod-wycofaj":
+            return _polecenie_rejestr_vat_dowod_wycofaj(args)
         if args.rejestr_vat_polecenie == "import-uslug-odliczenie":
             return _polecenie_rejestr_vat_import_uslug_odliczenie(args)
         if args.rejestr_vat_polecenie == "dowod-wdt":

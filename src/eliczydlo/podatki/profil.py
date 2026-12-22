@@ -890,7 +890,7 @@ def _zdarzenie_vat_w_zawieszeniu(
     zapytania = (
         "SELECT 1 FROM rejestr_vat_import_uslug WHERE okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_dostawa_art17 WHERE okres BETWEEN ? AND ?",
-        "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE okres BETWEEN ? AND ?",
+        "SELECT 1 FROM rejestr_vat_nabycie_towarow WHERE okres BETWEEN ? AND ? AND wycofane_dnia IS NULL",
         "SELECT 1 FROM rejestr_vat_przemieszczenie WHERE rodzaj IN ('wdt', 'wnt') AND okres BETWEEN ? AND ?",
         "SELECT 1 FROM rejestr_vat_wewnetrzny WHERE okres BETWEEN ? AND ? "
         "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",

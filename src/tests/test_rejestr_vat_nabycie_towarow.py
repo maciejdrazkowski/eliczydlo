@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 
 import shutil
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -266,7 +266,8 @@ def test_wdt_50000_styczen_2027_dowod_10_03_korekta_w_styczniu_bez_marca(cfg_i_b
     assert nabycie.termin_deklaracji("2027-03") == date(2027, 4, 26)
     faktura = _faktura(conn, 2, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "50000.00"),))
     nabycie.zapisz_dowod(
-        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 3, 10), dokument="CMR 2/2027"
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 3, 10), dokument="CMR 2/2027",
+        dzisiaj=date(2027, 3, 10),
     )
     assert jpk_dane.zbierz(conn, "2027-01").k_21 == Decimal("50000.00")
     assert jpk_dane.zbierz(conn, "2027-03").k_21 == Decimal("0")
@@ -289,7 +290,8 @@ def test_wdt_50000_styczen_2027_dowod_po_marcu_korekta_stycznia_i_marca(cfg_i_ba
     assert jpk_dane.zbierz(conn, "2027-03").k_19 == Decimal("50000.00")
     assert jpk_dane.zbierz(conn, "2027-03").k_20 == Decimal("11500.00")
     nabycie.zapisz_dowod(
-        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 5, 10), dokument="CMR 3/2027"
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 5, 10), dokument="CMR 3/2027",
+        dzisiaj=date(2027, 5, 10),
     )
     assert jpk_dane.zbierz(conn, "2027-01").k_21 == Decimal("50000.00")
     assert jpk_dane.zbierz(conn, "2027-03").k_19 == Decimal("0")
@@ -312,7 +314,8 @@ def test_skrzynka_dowod_wdt_po_terminie_wskazuje_vat_ue_nie_tylko_korekte(cfg_i_
     _cfg, conn = cfg_i_baza
     faktura = _faktura(conn, 2, data="2027-01-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "50000.00"),))
     nabycie.zapisz_dowod(
-        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 5, 10), dokument="CMR 3/2027"
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 5, 10), dokument="CMR 3/2027",
+        dzisiaj=date(2027, 5, 10),
     )
     naprawy = [p.naprawa for p in uslugi_skrzynka._pozycje_wywozu(conn, date(2027, 5, 10))]
     assert naprawy == [
@@ -389,7 +392,8 @@ def test_wdt_dowod_po_terminie_daje_korekte_za_okres_powstania(cfg_i_baza):
     faktura = _wdt_wrzesien(conn)
     nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23")
     nabycie.zapisz_dowod(
-        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 1, 12), dokument="CMR 17/2026"
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2027, 1, 12), dokument="CMR 17/2026",
+        dzisiaj=date(2027, 1, 12),
     )
     korekty = [p for p in nabycie.brakujace_wywozu(conn, date(2027, 1, 12)) if p.rodzaj_pozycji == "korekta"]
     # Dwie korekty: 0 % za wrzesień (art. 42 ust. 12a) i usunięcie stawki krajowej z listopada.
@@ -1253,3 +1257,124 @@ def test_dowod_wywozu_zapisuje_wpis_dziennika(cfg_i_baza):
         "data_otrzymania": "2026-10-26",
         "dokument": "CMR 17/2026",
     }
+
+
+def test_wycofany_wnt_znika_z_vat_ue_i_zostaje_w_rejestrze_ze_sladem(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    wynik = _wnt(conn)
+    assert len(vat_dane.zbierz(conn, _OKRES).pozycje) == 1
+
+    komunikat = uslugi_towary_ue.wycofaj_nabycie(
+        conn,
+        kontekst=kontekst_testowy(),
+        nabycie_id=wynik.id,
+        uzasadnienie="zła kwota: 10000 EUR zamiast 1000 EUR",
+    )
+
+    assert komunikat == f"Wycofano nabycie id={wynik.id} za {_OKRES}."
+    assert vat_dane.zbierz(conn, _OKRES).pozycje == {}
+    assert nabycie.wiersze_okresu(conn, _OKRES) == ()
+    wiersz = conn.execute(
+        "SELECT wycofane_dnia, wycofane_uzasadnienie, netto_pln FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+        (wynik.id,),
+    ).fetchone()
+    assert tuple(wiersz) == (date.today().isoformat(), "zła kwota: 10000 EUR zamiast 1000 EUR", "4300.00")
+    # 1000 EUR x 4,30 = 4300,00 zł; VAT 23 % = 989,00 zł: ślad w dzienniku niesie to, co wiersz wnosił.
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_nabycie_wycofane")
+    assert len(wpisy) == 1
+    przed, po = wpisy[0]
+    assert Decimal(przed["podatek_pln"]) == Decimal("989.00")
+    assert po == {"wycofane_dnia": date.today().isoformat(), "uzasadnienie": "zła kwota: 10000 EUR zamiast 1000 EUR"}
+
+    # Wycofany wpis nie ustawia odliczenia, nie usuwa się i nie wycofuje się drugi raz.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.ustaw_odliczenie(
+            conn, kontekst=kontekst_testowy(), nabycie_id=wynik.id, odliczenie="pelne"
+        )
+    assert blad.value.kod == "rejestr_vat.wycofane_juz"
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.usun_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=wynik.id)
+    assert blad.value.kod == "rejestr_vat.wycofane_juz"
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.wycofaj_nabycie(
+            conn, kontekst=kontekst_testowy(), nabycie_id=wynik.id, uzasadnienie="ponownie"
+        )
+    assert blad.value.kod == "rejestr_vat.wycofane_juz"
+    assert len(_dziennik_nabycia(conn, "rejestr_vat_nabycie_wycofane")) == 1
+
+
+def test_wycofanie_bez_uzasadnienia_odmawia_bez_zmian(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    wynik = _wnt(conn)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.wycofaj_nabycie(conn, kontekst=kontekst_testowy(), nabycie_id=wynik.id, uzasadnienie="   ")
+    assert blad.value.kod == "rejestr_vat.wycofanie_uzasadnienie"
+    assert len(vat_dane.zbierz(conn, _OKRES).pozycje) == 1
+    assert conn.execute("SELECT wycofane_dnia FROM rejestr_vat_nabycie_towarow").fetchone()[0] is None
+
+
+def test_po_wycofaniu_ten_sam_dokument_wchodzi_ponownie_a_aktywny_duplikat_odmawia(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    pierwszy = _wnt(conn)
+    uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst_testowy(), nabycie_id=pierwszy.id, uzasadnienie="pomyłka w dacie"
+    )
+
+    ponowny = _wnt(conn)
+
+    assert ponowny.id != pierwszy.id
+    assert [w.id for w in nabycie.wiersze_okresu(conn, _OKRES)] == [ponowny.id]
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wnt(conn)
+    assert blad.value.kod == "rejestr_vat.nabycie_duplikat"
+
+
+def test_dowod_z_data_otrzymania_z_przyszlosci_odmawia_a_dzisiejsza_przechodzi(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_dowod(
+            conn,
+            faktura_sprzedazy_id=faktura,
+            rodzaj="WDT",
+            data_otrzymania=date.today() + timedelta(days=1),
+            dokument="CMR 1/2026",
+        )
+    assert blad.value.kod == "rejestr_vat.dowod_przyszla_data"
+    assert conn.execute("SELECT COUNT(*) FROM dowod_wdt_eksportu").fetchone()[0] == 0
+
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date.today(), dokument="CMR 1/2026"
+    )
+    assert conn.execute("SELECT COUNT(*) FROM dowod_wdt_eksportu").fetchone()[0] == 1
+
+
+def test_wycofany_dowod_wraca_do_brakow_a_nowy_dowod_zamyka_brak(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 1, data="2026-09-15", nabywca_nip="123456789", kod="DE", pozycje=(("0 WDT", "1000.00"),))
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 20), dokument="CMR 17/2026"
+    )
+    brak_dowodu = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "brak_dowodu"]
+    assert brak_dowodu == []
+
+    komunikat = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=faktura, uzasadnienie="CMR dotyczył innej faktury"
+    )
+
+    assert komunikat.startswith(f"Wycofano dowód WDT faktury id={faktura}.")
+    brak_dowodu = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "brak_dowodu"]
+    # Termin deklaracji za wrzesień: 26.10.2026 (jak w teście brakującego dowodu wyżej).
+    assert [p.termin for p in brak_dowodu] == [date(2026, 10, 26)]
+    wpisy = _dziennik_nabycia(conn, "rejestr_vat_dowod_wycofany")
+    assert len(wpisy) == 1
+    assert wpisy[0][1]["uzasadnienie"] == "CMR dotyczył innej faktury"
+
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=faktura, rodzaj="WDT", data_otrzymania=date(2026, 10, 21), dokument="CMR 18/2026"
+    )
+    assert [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "brak_dowodu"] == []
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.wycofaj_dowod(conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=999, uzasadnienie="x")
+    assert blad.value.kod == "rejestr_vat.dowod_brak"

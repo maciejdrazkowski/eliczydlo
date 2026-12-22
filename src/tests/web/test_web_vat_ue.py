@@ -111,6 +111,60 @@ def test_odnotuj_zapisuje_zlozenie_i_wiaze_je_z_informacja(
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zlozenie WHERE id = ?", (zlozenie_id,)).fetchone()[0] == 1
 
 
+@pokrywa_mutacje("wycofaj_nabycie_ue")
+def test_wycofanie_nabycia_ze_strony_zostawia_wpis_ze_sladem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    klient.post("/vat-ue/nabycie-wnt", data={"csrf": csrf, "token_operacji": TOKEN, **_pola_wnt()})
+    odp = klient.post(
+        "/vat-ue/nabycie-wycofaj",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-vat-ue-wycofanie-0123456789",
+            "nabycie_id": "1",
+            "uzasadnienie": "zły numer VAT UE",
+        },
+    )
+    assert "Wycofano nabycie id=1 za 2026-09." in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wycofane_dnia, wycofane_uzasadnienie FROM rejestr_vat_nabycie_towarow WHERE id = 1"
+    ).fetchone()
+    assert wiersz[0] is not None
+    assert wiersz[1] == "zły numer VAT UE"
+
+
+@pokrywa_mutacje("wycofaj_dowod_ue")
+def test_wycofanie_dowodu_ze_strony_zostawia_wpis_ze_sladem(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    faktura_id = _wdt(baza_ksiegowa, 1)
+    klient.post(
+        "/vat-ue/dowod-wdt",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "faktura_id": str(faktura_id),
+            "rodzaj": "WDT",
+            "data_otrzymania": "2026-10-20",
+            "dokument": "CMR 17/2026",
+        },
+    )
+    odp = klient.post(
+        "/vat-ue/dowod-wycofaj",
+        data={
+            "csrf": csrf,
+            "token_operacji": "token-vat-ue-dowod-wycofanie-0123456789",
+            "faktura_id": str(faktura_id),
+            "uzasadnienie": "CMR z innej dostawy",
+        },
+    )
+    assert f"Wycofano dowód WDT faktury id={faktura_id}." in odp.text
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wycofane_dnia, wycofane_uzasadnienie FROM dowod_wdt_eksportu WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz[0] is not None
+    assert wiersz[1] == "CMR z innej dostawy"
+
+
 def _pola_wnt(**zmiany: str) -> dict[str, str]:
     pola = {
         "dowod": "DE-FV/2026/9",
