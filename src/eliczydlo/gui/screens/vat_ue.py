@@ -628,6 +628,10 @@ class EkranVatUe(QWidget):
         self._przycisk_pozycje.setEnabled(not zajety)
         self._przycisk_odliczenie.setEnabled(not zajety)
         self._przycisk_usun_nabycie.setEnabled(not zajety)
+        # Wycofania wpisu z ostrzeżeniem o korekcie: drugie kliknięcie w trakcie pracy kończyłoby się odmową,
+        # która zastąpiłaby ostrzeżenie o korekcie.
+        self._przycisk_wycofanie_nabycia.setEnabled(not zajety)
+        self._przycisk_wycofanie_dowodu.setEnabled(not zajety)
         if zajety:
             self._zajetosc.pokaz("Przetwarzanie…")
         else:
