@@ -4803,6 +4803,94 @@ def ustaw_rodzaj_pozycji_listy_plac(
         )
 
 
+#: Wpis dziennika, którym polecenie `place lista podstawa-chorobowa` wpisało podstawy chorobowe pozycji sprzed migracji 0476.
+OPERACJA_PODSTAWA_CHOROBOWA = "pozycja_listy_plac_podstawa_chorobowa"
+
+
+def ustaw_podstawe_chorobowej_pozycji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    podstawa_tekst: str,
+) -> None:
+    """Wpisuje podstawę chorobową pozycji zatwierdzonej listy, która nie ma jej zapisanej (kolumna NULL, sprzed migracji
+    0476), gdy suma dobrowolnych podstaw osoby w miesiącu przekracza limit 250 %. Program nie zgaduje przycięcia, więc
+    płatnik podaje podstawę, którą policzył. Kwota musi mieścić się w podstawie społecznej pozycji i w limicie, a składka
+    z niej, do grosza, równać się składce zapisanej przy pozycji. Zmienia się tylko ta podstawa, kwoty listy zostają;
+    dziennik niesie wpis z limitem i składką, na podstawie których ją sprawdzono."""
+    podstawa = _kwota_grosze(podstawa_tekst, "Podstawa chorobowa")
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.podstawa_chorobowa, p.podstawa_spoeczna, "
+            "p.chorobowe_ubezpieczonego, l.status, l.miesiac_naleznosci, l.data_wyplaty "
+            "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id WHERE p.id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
+        lista_id, umowa_id, zapisana, podstawa_spoeczna, skladka, status, miesiac, wyplata = wiersz
+        if status != STATUS_ZATWIERDZONA:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} jest na roboczej liście. Jej podstawę chorobową liczy program przy dodaniu, "
+                "więc nie ma czego wpisywać.",
+                kod="place.podstawa_chorobowa",
+            )
+        if zapisana is not None:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} ma podstawę chorobową zapisaną przy liczeniu. Ta kwota nie zmienia się poleceniem.",
+                kod="place.podstawa_chorobowa",
+            )
+        umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+        if umowa is None or not obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} nie ma dobrowolnego chorobowego, więc nie ma limitu 250 %. DRA i RCA biorą "
+                "jej podstawę społeczną i nie czytają tego wpisu.",
+                kod="place.podstawa_chorobowa",
+            )
+        pierwszy = kartoteka.granice_miesiaca(miesiac)[0]
+        wyplata_data = date.fromisoformat(str(wyplata))
+        limit = obliczenia.limit_chorobowej_250(wyplata_data.replace(day=1))
+        wartosc_spoeczna = Decimal(str(podstawa_spoeczna))
+        if podstawa > min(wartosc_spoeczna, limit):
+            raise NieprawidloweDaneError(
+                f"Podstawa {podstawa} zł jest większa niż podstawa społeczna pozycji ({wartosc_spoeczna} zł) albo "
+                f"przekracza limit 250 % ({limit} zł). Program nie zapisze takiej podstawy.",
+                kod="place.podstawa_chorobowa",
+            )
+        zapisana_skladka = Decimal(str(skladka))
+        if not obliczenia.podstawa_chorobowa_zgodna_ze_skladka(podstawa, zapisana_skladka, pierwszy):
+            raise NieprawidloweDaneError(
+                f"Podstawa nie pasuje do składki: przy pozycji zapisano składkę chorobową {zapisana_skladka} zł, a z "
+                f"podstawy {podstawa} zł wychodzi inna kwota w miesiącu należności. Program nie zapisze tej podstawy. "
+                "Sprawdź kwotę podstawy z dokumentów płatnika.",
+                kod="place.podstawa_chorobowa",
+            )
+        if conn.execute(
+            "UPDATE pozycja_listy_plac SET podstawa_chorobowa = ? WHERE id = ? AND podstawa_chorobowa IS NULL",
+            (str(podstawa), pozycja_id),
+        ).rowcount != 1:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} zmieniła się w trakcie zapisu podstawy. Sprawdź ją i spróbuj ponownie.",
+                kod="place.podstawa_chorobowa",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_PODSTAWA_CHOROBOWA,
+            encja="pozycja_listy_plac",
+            encja_id=pozycja_id,
+            dane_przed={"podstawa_chorobowa": None},
+            dane_po={
+                "podstawa_chorobowa": str(podstawa),
+                "limit_chorobowej": str(limit),
+                "skladka_zapisana": str(zapisana_skladka),
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+            },
+        )
+
+
 #: Wpis dziennika, którym polecenie `place lista pozycja-autorskie` wpisało brutto z praw autorskich pozycji.
 OPERACJA_AUTORSKIE_POZYCJI = "pozycja_listy_plac_autorskie"
 

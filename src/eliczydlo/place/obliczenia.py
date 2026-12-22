@@ -59,8 +59,15 @@ def podstawa_chorobowa_po_limicie(podstawa: Decimal, skladka: Decimal, limit: De
     (250 % prognozy z miesiąca wypłaty, tak jak przy zapisie). Stawka idzie z miesiąca należności (`pierwszy`), tak jak
     składka. Zapisana składka musi się z niej zgadzać do grosza; inaczej None, bo policzono ją od innej kwoty."""
     przycieta = min(podstawa, limit)
+    return przycieta if podstawa_chorobowa_zgodna_ze_skladka(przycieta, skladka, pierwszy) else None
+
+
+def podstawa_chorobowa_zgodna_ze_skladka(podstawa: Decimal, skladka: Decimal, pierwszy: date) -> bool:
+    """Czy podstawa chorobowa daje zapisaną składkę do grosza. Stawka z miesiąca należności (`pierwszy`), tak jak przy
+    zapisie składki. Zgodność z groszem to jedyne sprawdzenie: kilka podstaw w tym samym groszu składki daje tę samą
+    kwotę, więc program między nimi nie rozstrzyga."""
     stawka = rejestr_regul.wartosc(rejestr_regul.ZUS_STAWKA_CHOROBOWA, pierwszy)
-    return przycieta if _grosz(przycieta * stawka) == skladka else None
+    return _grosz(podstawa * stawka) == skladka
 
 
 def zaliczka_ryczaltu_nierezydenta(przychod: Decimal, stawki: Stawki) -> Decimal:

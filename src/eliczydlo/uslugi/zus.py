@@ -1218,6 +1218,7 @@ def _zbierz_osoby(
         if place_obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
             dobrowolne[umowa.ubezpieczony_id] = dobrowolne.get(umowa.ubezpieczony_id, _ZERO) + pozycja.podstawa_spoeczna
     bez_podstawy: list[str] = []
+    bez_podstawy_ids: list[int] = []
     for lista, pozycja, umowa, kod_tytulu in wejscia:
         pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
         kod = place_kartoteka.kod_tytulu_dla_osoby(
@@ -1247,16 +1248,19 @@ def _zbierz_osoby(
             bez_podstawy.append(
                 f"{umowa.imie} {umowa.nazwisko}, lista nr {lista.numer or lista.id}, pozycja nr {pozycja.id}"
             )
+            bez_podstawy_ids.append(pozycja.id)
             continue
         _dodaj_pozycje(zbior, pozycja, umowa.zakres, podstawa_chorobowa)
         fp_fs += pozycja.fp_fs
         fgsp += pozycja.fgsp
     if bez_podstawy:
+        polecenia = "; ".join(f"`place lista podstawa-chorobowa --id {p} --podstawa KWOTA`" for p in bez_podstawy_ids)
         raise NieprawidloweDaneError(
             "Pozycje sprzed migracji 0476 nie mają zapisanej przyciętej podstawy chorobowej, a osoba przekracza "
-            "limit 250 % dobrowolnego chorobowego w miesiącu wypłaty, więc nie wiadomo, od czego policzono składkę: "
-            + "; ".join(bez_podstawy) + ". Zatwierdzonej listy program nie przelicza. Ustal z płatnikiem, jak ją "
-            "skorygować; do tego czasu DRA i RCA za ten miesiąc się nie przygotują.",
+            "limit 250 % dobrowolnego chorobowego w miesiącu wypłaty, więc program nie wie, od czego policzono składkę: "
+            + "; ".join(bez_podstawy) + ". Zatwierdzonej listy program nie przelicza. Wpisz podstawę, którą policzył płatnik, "
+            f"poleceniem {polecenia} (KWOTA w złotych; program sprawdzi ją ze składką zapisaną przy pozycji). "
+            "Do tego czasu DRA i RCA za ten miesiąc się nie przygotują.",
             kod="zus.dra_rca_podstawa_chorobowa",
         )
     if przed_0268:

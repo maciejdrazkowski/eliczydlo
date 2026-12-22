@@ -15,7 +15,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi import place as uslugi_place
@@ -783,6 +783,8 @@ def test_stare_dwie_pozycje_powyzej_limitu_odmawiaja_i_wskazuja_liste(tmp_path, 
     assert blad.value.kod == "zus.dra_rca_podstawa_chorobowa"
     assert "lista nr 8/2026-A" in str(blad.value)
     assert "lista nr 8/2026-B" in str(blad.value)
+    assert "`place lista podstawa-chorobowa --id 1 --podstawa KWOTA`" in str(blad.value)
+    assert "`place lista podstawa-chorobowa --id 2 --podstawa KWOTA`" in str(blad.value)
 
 
 @pytest.mark.parametrize("kolejnosc", [("2025-12", "2026-01"), ("2026-01", "2025-12")])
@@ -842,6 +844,74 @@ def test_pracownik_ponad_limit_ma_rca_bez_zmian(tmp_path, conn, kontekst):
 
     assert osoba.podstawa_chorobowa == Decimal("30000.00")
     assert osoba.chorobowe_ub == Decimal("735.00")
+
+
+def test_podstawa_chorobowa_wpisana_poleceniem_daje_rca_limit(tmp_path, conn, kontekst):
+    """Dwie stare pozycje tej osoby ponad limit (20 000 zł i 10 000 zł): RCA odmawia, a płatnik wpisuje podstawy poleceniem.
+    Ręcznie: 20 000 × 2,45 % = 490,00 zł; druga pozycja dostaje podstawę 3 550 zł, 3 550 × 2,45 % = 86,975, czyli 86,98 zł.
+    Razem podstawa 23 550,00 zł i składka 576,98 zł, jak przy liczeniu od limitu. Każdy wpis idzie do dziennika."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "20000")]
+    )
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-B", pozycje=[(umowa_id, "10000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+    pozycja_a, pozycja_b = [w[0] for w in conn.execute("SELECT id FROM pozycja_listy_plac ORDER BY id").fetchall()]
+
+    uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_a, podstawa_tekst="20000,00"
+    )
+    uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_b, podstawa_tekst="3550,00"
+    )
+
+    osoba = _rca_osoby(conn)
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
+    operacje = [w["operacja"] for w in dziennik.wpisy(conn, encja="pozycja_listy_plac")]
+    assert operacje.count(uslugi_place.OPERACJA_PODSTAWA_CHOROBOWA) == 2
+
+
+def test_podstawa_niezgodna_ze_skladka_odmawia_i_nic_nie_zapisuje(tmp_path, conn, kontekst):
+    """Pozycja 10 000 zł ze składką 245,00 zł (10 000 × 2,45 %). Podstawa 3 000 zł daje 3 000 × 2,45 % = 73,50 zł, więc
+    nie pasuje do składki: program nie zapisuje podstawy, pozycja zostaje bez niej i dziennik nie ma wpisu."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "10000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+    pozycja = conn.execute("SELECT id FROM pozycja_listy_plac").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError, match="Podstawa nie pasuje do składki") as blad:
+        uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+            cfg, conn, kontekst=kontekst, pozycja_id=pozycja, podstawa_tekst="3000,00"
+        )
+    assert blad.value.kod == "place.podstawa_chorobowa"
+    assert conn.execute("SELECT podstawa_chorobowa FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone() == (None,)
+    assert not [w for w in dziennik.wpisy(conn, encja="pozycja_listy_plac") if w["operacja"] == uslugi_place.OPERACJA_PODSTAWA_CHOROBOWA]
+
+
+def test_podstawa_ponad_limit_odmawia(tmp_path, conn, kontekst):
+    """Jedyna pozycja 30 000 zł. Podstawa 30 000 zł przekracza limit 250 % (23 550,00 zł), więc odmowa przed sprawdzeniem
+    składki, a pozycja zostaje bez podstawy."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "30000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+    pozycja = conn.execute("SELECT id FROM pozycja_listy_plac").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError, match="przekracza limit 250") as blad:
+        uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+            cfg, conn, kontekst=kontekst, pozycja_id=pozycja, podstawa_tekst="30000,00"
+        )
+    assert blad.value.kod == "place.podstawa_chorobowa"
+    assert conn.execute("SELECT podstawa_chorobowa FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone() == (None,)
 
 
 def _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None) -> int:
