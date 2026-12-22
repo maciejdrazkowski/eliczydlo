@@ -562,7 +562,9 @@ def _sprawdz_zgodnosc_serii(
             kod="faktury.wystaw_faktury")
 
 
-def _sprawdz_metode_kasowa_faktury(conn: sqlite3.Connection, probe: DaneFaktury, od_dzialalnosci: date) -> bool:
+def _sprawdz_metode_kasowa_faktury(
+    conn: sqlite3.Connection, probe: DaneFaktury, *, od_dzialalnosci: date | None = None
+) -> bool:
     """Czy faktura idzie na metodzie kasowej (art. 21 ust. 1 ustawy o VAT), zwraca P_16 = 1.
 
     Brak odpowiedzi w profilu to odmowa: program nie wie, czy podatnik rozlicza się kasowo.
@@ -765,7 +767,7 @@ def wystaw(
             conn, zastepuje_fakture_id, probe.data_sprzedazy,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
         )
-    metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe, cfg.data_rozpoczecia)
+    metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe, od_dzialalnosci=cfg.data_rozpoczecia)
     if metoda_kasowa and seria in ("ZAL", "ROZ"):
         raise FakturyError(
             "Faktury nie wystawiono. Faktura zaliczkowa albo rozliczeniowa na metodzie kasowej nie jest "
