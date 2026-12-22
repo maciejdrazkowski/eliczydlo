@@ -5,7 +5,8 @@ policzone ręcznie: faktura zakupu netto 10 000,00 zł, VAT 2 300,00 zł, brutto
 6 150,00 zł, czyli 50 %, daje:
 - VAT do odliczenia 2 300 × 6 150 / 12 300 = 1 150,00 zł (K_43; dla środka trwałego K_41),
 - netto w ewidencji 10 000 × 6 150 / 12 300 = 5 000,00 zł (K_42; dla środka trwałego K_40).
-Bez zapłaty nie ma odliczenia, a zakup z części zapłat idzie z oznaczeniem MK w DokumentZakupu.
+Bez zapłaty nie ma odliczenia. Zakup z części zapłat niesie DokumentZakupu MK tylko wtedy, gdy dostawca sam jest na
+metodzie kasowej (P_16 = 1); zakup nabywcy z fakturą od zwykłego dostawcy idzie częściami bez MK.
 """
 
 from __future__ import annotations
@@ -17,6 +18,9 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.faktury.fa3 import buduj_fa3
+from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.bledy import NieprawidloweDaneError, VatJpkError
 from eliczydlo.core import config as core_config
@@ -254,6 +258,170 @@ def test_cofniecie_zaplaty_gotowka_odmawia_w_zamknietym_miesiacu(conn, cfg):
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
+def _profil_miesieczny(conn) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=None,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def _xml_zakupu(tmp_path: Path, nazwa: str, *, metoda_kasowa: bool) -> Path:
+    """XML FA(3) faktury od dostawcy `Dostawca Sp. z o.o.`. `P_16` = 1, gdy dostawca rozlicza się metodą kasową."""
+    dane = DaneFaktury(
+        jst=False,
+        gv=False,
+        numer=nazwa,
+        data_wystawienia=date(2027, 11, 10),
+        data_sprzedazy=date(2027, 11, 10),
+        miejsce_wystawienia="Warszawa",
+        sprzedawca=Podmiot(nip="1112223344", nazwa="Dostawca Sp. z o.o.", adres_l1="ul. A 1", adres_l2="00-001 A"),
+        nabywca=Podmiot(nip="1122003017", nazwa="Testowa Spółka", adres_l1="ul. B 2", adres_l2="00-002 B"),
+        tryb_vat="vat",
+        metoda_kasowa=metoda_kasowa,
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat="23"
+            ),
+        ),
+    )
+    xml = tmp_path / f"{nazwa.replace('/', '_')}.xml"
+    xml.write_bytes(buduj_fa3(dane))
+    return xml
+
+
+def _zakup_od_dostawcy(conn, tmp_path: Path, *, dostawca_kasowy: bool) -> int:
+    """Zakup z 10.11.2027, netto 1000,00 zł, VAT 230,00 zł, z XML dostawcy pod `sciezka_xml`."""
+    faktura_id = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-11-10", przyjecie_ksef="2027-11-10"
+    )
+    xml = _xml_zakupu(tmp_path, f"ZAK-{faktura_id}", metoda_kasowa=dostawca_kasowy)
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(xml), faktura_id))
+    conn.commit()
+    return faktura_id
+
+
+def test_zakup_od_dostawcy_kasowego_niesie_mk_u_nabywcy_miesiecznego(conn, cfg, tmp_path):
+    """Nabywca miesięczny (V7M), faktura od dostawcy na metodzie kasowej (P_16 = 1), 1000,00 zł netto i 230,00 zł VAT,
+    wpływ w listopadzie 2027, zapłata 615,00 zł w grudniu. Ręcznie: 615 / 1230 = 1/2, więc grudzień daje
+    K_42 = 1000 × 1/2 = 500,00 zł i K_43 = 230 × 1/2 = 115,00 zł, z MK. Listopad nie ma wiersza zakupu."""
+    _profil_miesieczny(conn)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=True)
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    assert _krotki(conn, "SELECT okres, kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [("2027-11", 1, "MK")]
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-12-05', '615.00')",
+        (faktura_id,),
+    )
+    conn.commit()
+
+    listopad = jpk_dane.zbierz(conn, "2027-11", cfg=cfg)
+    grudzien = jpk_dane.zbierz(conn, "2027-12", cfg=cfg)
+
+    assert listopad.zakup == ()
+    assert [(w.dokument_zakupu, w.kwoty) for w in grudzien.zakup] == [
+        ("MK", {"k_42": Decimal("500.00"), "k_43": Decimal("115.00")})
+    ]
+
+
+def test_zakup_nabywcy_kasowego_z_faktura_zwyklego_dostawcy_idzie_bez_mk(conn, cfg, tmp_path):
+    """Nabywca na metodzie kasowej (kwartalny profil), dostawca zwykły (P_16 = 2). Zapłata 615,00 zł w grudniu daje
+    części 500,00 zł (K_42) i 115,00 zł (K_43) bez oznaczenia MK."""
+    _profil(conn, metoda_kasowa=True)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=False)
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    assert _krotki(conn, "SELECT kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [(1, None)]
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-12-05', '615.00')",
+        (faktura_id,),
+    )
+    conn.commit()
+
+    grudzien = jpk_dane.zbierz(conn, "2027-12", cfg=cfg)
+
+    assert [(w.dokument_zakupu, w.kwoty) for w in grudzien.zakup] == [
+        (None, {"k_42": Decimal("500.00"), "k_43": Decimal("115.00")})
+    ]
+
+
+def test_zwykla_faktura_nabywcy_miesiecznego_bez_kasowej_idzie_bez_mk(conn, cfg, tmp_path):
+    """Dostawca z P_16 = 2 i nabywca miesięczny: zwykły wiersz bez kasowej i bez MK, w okresie wpływu."""
+    _profil_miesieczny(conn)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=False)
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    assert _krotki(conn, "SELECT okres, kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [("2027-11", 0, None)]
+
+    listopad = jpk_dane.zbierz(conn, "2027-11", cfg=cfg)
+
+    assert [w.dokument_zakupu for w in listopad.zakup] == [None]
+    assert listopad.zakup[0].kwoty["k_43"] == Decimal("230.00")
+
+
+def test_stary_wiersz_z_p16_1_bez_mk_nie_przechodzi_po_cichu_do_jpk(conn, cfg, tmp_path):
+    """Wiersz zapisany przed tą regułą: faktura P_16 = 1, `kasowa = 0`, bez MK. JPK za jego okres odmawia, a ponowne
+    zasilenie tego wiersza też odmawia, zamiast zwrócić stary wiersz jako poprawny."""
+    _profil_miesieczny(conn)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=True)
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    conn.execute(
+        "UPDATE rejestr_vat_zakup SET kasowa = 0, dokument_zakupu = NULL WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        jpk_dane.zbierz(conn, "2027-11", cfg=cfg)
+    assert blad.value.kod == "jpk.zakup_bez_mk"
+    assert "F/1" in str(blad.value)
+    assert "2027-11" in str(blad.value)
+
+    with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu"):
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+
+def test_zakup_w_walucie_od_dostawcy_kasowego_odmawia_z_nazwa_dostawcy(conn, tmp_path):
+    """Faktura w EUR od dostawcy na metodzie kasowej: odmowa wskazuje dostawcę, a nie nabywcę. Brak wpisu."""
+    _profil_miesieczny(conn)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=True)
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    with pytest.raises(VatJpkError, match="dostawca rozlicza się w metodzie kasowej") as blad:
+        rv.zasilanie_zakup(
+            conn, faktura_id, prawo_do_odliczenia="pelne", kwoty_pln=(Decimal("1000.00"), Decimal("230.00"))
+        )
+    assert blad.value.kod == "rejestr_vat.kasowy_zakup_waluta"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0
+
+
+def test_mk_podany_dla_faktury_spoza_ksef_niesie_metode_kasowa_dostawcy(conn):
+    """Faktura spoza KSeF nie ma XML, więc dostawcę na metodzie kasowej wskazuje wołający `dokument_zakupu='MK'`.
+    Ręcznie: netto 1000,00 zł, VAT 230,00 zł, wpływ 10.11.2027. Wiersz dostaje `kasowa = 1` i MK."""
+    _profil_miesieczny(conn)
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10", przyjecie_ksef="2027-11-10")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", dokument_zakupu="MK")
+    assert _krotki(conn, "SELECT kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [(1, "MK")]
+
+
+def test_mk_podany_przy_p16_2_odmawia_bez_zapisu(conn, tmp_path):
+    """XML mówi `P_16` = 2 (dostawca nie na metodzie kasowej), a wołający podaje MK. Program nie wybiera, która
+    odpowiedź jest prawdziwa: odmowa przed zapisem."""
+    _profil_miesieczny(conn)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=False)
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne", dokument_zakupu="MK")
+    assert blad.value.kod == "rejestr_vat.mk_sprzeczne_z_xml"
+    assert _krotki(conn, "SELECT count(*) FROM rejestr_vat_zakup") == [(0,)]
+
+
 def _zakup_kasowy(conn) -> int:
     """Zakup z 15.03.2027 na metodzie kasowej nabywcy, zapisany w rejestrze zakupu."""
     _profil(conn, metoda_kasowa=True)
@@ -377,7 +545,7 @@ def _sprzedaz_2026_w_ewidencji(conn) -> None:
     )
 
 
-def test_jpk_v7k_wykazuje_zakup_w_okresie_zaplaty_z_oznaczeniem_mk(conn, cfg):
+def test_jpk_v7k_wykazuje_zakup_nabywcy_w_okresie_zaplaty_bez_mk(conn, cfg):
     faktura_id = _zakup_kasowy(conn)
     _sprzedaz_2026_w_ewidencji(conn)
     uslugi_vat_kasowy.zaplac_zakup(
@@ -395,7 +563,8 @@ def test_jpk_v7k_wykazuje_zakup_w_okresie_zaplaty_z_oznaczeniem_mk(conn, cfg):
     maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
     wiersze = list(maj.iter(f"{_NS}ZakupWiersz"))
     assert len(wiersze) == 1
-    assert wiersze[0].find(f"{_NS}DokumentZakupu").text == "MK"
+    # Dostawca `x.xml` nie jest na metodzie kasowej (XML nie daje P_16), więc zakup nabywcy idzie bez MK.
+    assert wiersze[0].find(f"{_NS}DokumentZakupu") is None
     assert wiersze[0].find(f"{_NS}K_43").text == "1150.00"
     assert wiersze[0].find(f"{_NS}K_42").text == "5000.00"
 
@@ -437,7 +606,7 @@ def test_zakup_srodka_trwalego_na_metodzie_kasowej_idzie_do_k_40_i_k_41(conn, cf
     _zapisz_nadwyzke_otwarcia_testu(conn, "2027-05", Decimal("0"))
     maj = etree.fromstring(v7k.generuj(conn, cfg, "2027-05", data_wytworzenia=_WYTWORZENIE).xml_bytes)
     (wiersz,) = list(maj.iter(f"{_NS}ZakupWiersz"))
-    assert wiersz.find(f"{_NS}DokumentZakupu").text == "MK"
+    assert wiersz.find(f"{_NS}DokumentZakupu") is None
     assert wiersz.find(f"{_NS}K_40").text == "5000.00"
     assert wiersz.find(f"{_NS}K_41").text == "1150.00"
     assert wiersz.find(f"{_NS}K_42") is None
