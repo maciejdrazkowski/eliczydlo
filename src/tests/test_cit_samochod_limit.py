@@ -428,3 +428,26 @@ def test_dochod_po_odpisie_ponad_limit_przy_roznych_stawkach(spolka) -> None:
     )
     dochod = uslugi_cit.dochod_podatkowy(conn, okres_id=okres_id, na_dzien=_KONIEC)
     assert dochod.dochod == Decimal("8333.33")
+
+
+def test_korekta_cit_745_bez_odpowiedzi_odmawia_zamiast_kosztu_pelnego(spolka) -> None:
+    """KŚT 745 bez kategorii i bez odpowiedzi o samochód osobowy: korekta CIT nie zgaduje kosztu podatkowego.
+
+    Ręcznie: składnik 300 000 zł, stawka 14 %, przyjęty 15.01.2027, bez odpisu zaksięgowanego w księgach. Rata
+    podatkowa 300 000 × 14 % / 12 = 3 500 zł miesięcznie. NULL w odpowiedzi nie jest „nieosobowy”, więc koszt
+    podatkowy nie może być pełny (3 500 zł) ani limitowany bez podstawy: korekta odmawia z kodem
+    `podatki.cit_samochod_bez_odpowiedzi`. Przed poprawką korekta po prostu zwracała pełny koszt.
+    """
+    conn, okres_id = spolka
+    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.14")
+    conn.execute(
+        "UPDATE srodek_trwaly SET kategoria_samochodu = NULL, samochod_osobowy = NULL WHERE id = ?", (srodek_id,)
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        podatki_cit.korekty_amortyzacji(
+            conn, okres=uslugi_cit.okres_po_id(conn, okres_id), na_dzien=_KONIEC
+        )
+    assert blad.value.kod == "podatki.cit_samochod_bez_odpowiedzi"
+    assert "kategoria-samochodu" in str(blad.value)
