@@ -304,6 +304,8 @@ def zasilanie_sprzedaz(
         # (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT). Do brany
         # był zawsze dzień sprzedaży — przy przełomie miesiąca faktura
         # trafiała do JPK_V7M o miesiąc za wcześnie.
+        # Regułę budowlaną (okres z wystawienia) stosuje się tylko do faktur z art. 106b ust. 1: nabywca to NIP
+        # albo VAT UE. Konsument i nabywca bez statusu podatnika wpadają w zasadę ogólną z art. 19a ust. 1.
         if faktura["data_wystawienia"] is None:
             raise VatJpkError(
                 f"Faktura {faktura['numer']} (id={faktura_sprzedazy_id}) nie ma "
@@ -348,7 +350,7 @@ def zasilanie_sprzedaz(
                 data_obowiazku_vat(
                     data_wykonania,
                     data_wystawienia,
-                    usluga_budowlana=bool(faktura["usluga_budowlana"]),
+                    usluga_budowlana=bool(faktura["usluga_budowlana"]) and faktura["nabywca_rodzaj_id"] in ("nip", "vat_ue"),
                     wewnatrzwspolnotowa_dostawa=wdt,
                     usluga_art19a_5pkt4=bool(faktura["usluga_art19a_5pkt4"]),
                     termin_platnosci=(
