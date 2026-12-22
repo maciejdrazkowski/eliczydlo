@@ -454,6 +454,62 @@ def test_brak_wlasnego_rachunku_daje_pozycje_przy_fakturze_z_zalacznikiem_15(con
     assert not [p for p in wynik.pozycje if p.identyfikator == f"rachunek-vat-108e:{faktura_id}"]
 
 
+def test_rachunek_bez_waluty_prosi_o_walute_zamiast_twierdzic_ze_brak(conn, cfg, kontekst):
+    # Aktywny rachunek własny bez waluty (wiersz z migracji 0026): program nie zgaduje, że to PLN, więc komunikat
+    # mówi, że trzeba uzupełnić walutę, a nie że rachunku nie ma.
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
+        "nazwa_banku, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', NULL, 'Testowa firma', ?, NULL, NULL, 'recznie', 1, 0)",
+        (RACHUNEK_ROZLICZENIOWY,),
+    )
+    cur = conn.execute(
+        "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, status) "
+        "VALUES ('FV/2027/2', 2027, 2, '2027-01-05', 'robocza')"
+    )
+    faktura_id = cur.lastrowid
+    conn.execute(
+        "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, cena_netto, "
+        "wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15) "
+        "VALUES (?, 1, 'Części', '1', 'szt', '1000.00', '1000.00', '23', '230.00', '1230.00', 1)",
+        (faktura_id,),
+    )
+    conn.commit()
+    assert ur.brak_wlasnego_rachunku(conn) is True
+    assert ur.wlasny_rachunek_bez_waluty(conn) is True
+
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 1, 10))
+    pozycja = next(p for p in wynik.pozycje if p.identyfikator == f"rachunek-vat-108e:{faktura_id}")
+    assert "uzupełnij walutę rachunku" in pozycja.zdanie
+    assert "Podmiot nie ma" not in pozycja.zdanie
+
+
+def test_drugi_zapis_postanowienia_po_sprawdzeniu_nie_nadpisuje_pierwszego(conn, cfg, kontekst, monkeypatch):
+    # Okno i strona zapisują postanowienie do tego samego wniosku. Drugi zapis przechodzi wstępne sprawdzenie,
+    # zanim pierwszy się zatwierdzi: tu symulowane przez zapis wykonany w chwili odczytu daty, czyli po sprawdzeniu.
+    # Warunek `wynik IS NULL` w UPDATE odmawia, a pierwszy wynik zostaje.
+    wid = _wniosek(conn, cfg, kontekst)
+    oryginalna_data = ur._data
+
+    def wyscig(tekst, pole):
+        conn.execute(
+            "UPDATE wniosek_rachunek_vat SET wynik = 'odmowa', data_postanowienia = '2027-03-01' WHERE id = ?",
+            (wid,),
+        )
+        conn.commit()
+        return oryginalna_data(tekst, pole)
+
+    monkeypatch.setattr(ur, "_data", wyscig)
+    with pytest.raises(NieprawidloweDaneError, match="ma już postanowienie"):
+        ur.zapisz_postanowienie(
+            cfg, conn, kontekst=kontekst, wniosek_id=wid, data_postanowienia="2027-03-02",
+            wynik="zgoda", kwota_przekazana="100",
+        )
+    [wniosek] = ur.wnioski(conn)
+    assert wniosek.wynik == "odmowa"
+    assert wniosek.kwota_przekazana is None
+
+
 def test_rachunek_w_walucie_obcej_nie_spelnia_art_108e(conn):
     # Art. 108e: rachunek rozliczeniowy prowadzony w walucie polskiej. Rachunek w EUR go nie zastępuje.
     conn.execute(

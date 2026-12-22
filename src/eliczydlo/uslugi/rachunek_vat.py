@@ -32,6 +32,7 @@ __all__ = [
     "ObnizenieVat",
     "WniosekRachunekVat",
     "brak_wlasnego_rachunku",
+    "wlasny_rachunek_bez_waluty",
     "dodaj_obnizenie",
     "dodaj_wniosek",
     "obnizenia",
@@ -214,8 +215,9 @@ def zapisz_postanowienie(
     elif kwota_przekazana is not None:
         raise NieprawidloweDaneError("Odmowa nie ma kwoty przekazania.", kod="rachunek_vat.kwota")
     with operacja(conn, kontekst), transakcja(conn):
-        conn.execute(
-            "UPDATE wniosek_rachunek_vat SET data_postanowienia = ?, wynik = ?, kwota_przekazana = ? WHERE id = ?",
+        cur = conn.execute(
+            "UPDATE wniosek_rachunek_vat SET data_postanowienia = ?, wynik = ?, kwota_przekazana = ? "
+            "WHERE id = ? AND wynik IS NULL",
             (
                 data_dec.isoformat(),
                 wynik,
@@ -223,6 +225,12 @@ def zapisz_postanowienie(
                 wniosek_id,
             ),
         )
+        if cur.rowcount == 0:
+            # Sprawdzenie wyżej stoi przed transakcją, więc drugi zapis mógł wejść między nimi. Wtedy
+            # pierwsze postanowienie zostaje, a ten zapis nic nie nadpisuje.
+            raise NieprawidloweDaneError(
+                f"Wniosek {wniosek_id} ma już postanowienie.", kod="rachunek_vat.wniosek_zamkniety"
+            )
         dziennik.zapisz(
             conn,
             operacja="wniosek_rachunek_vat_postanowienie",
@@ -617,6 +625,16 @@ def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
     else:
         wynik = "próg 95 % nie spełniony, wyłączenie z art. 56b Ordynacji podatkowej nie działa za ten okres"
     return f"{prefiks}: zapłaty MPP to {procent} % podatku naliczonego ({naliczony} zł), {wynik}."
+
+
+def wlasny_rachunek_bez_waluty(conn: sqlite3.Connection) -> bool:
+    """Czy w kartotece jest aktywny rachunek własny bez waluty (migracja 0026 zasiewa takie wiersze). Program nie
+    zgaduje, że to złotówkowy rachunek, więc o takim rachunku mówi komunikat z prośbą o uzupełnienie waluty."""
+    wiersz = conn.execute(
+        "SELECT 1 FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 "
+        "AND (waluta IS NULL OR waluta = '') LIMIT 1"
+    ).fetchone()
+    return wiersz is not None
 
 
 def brak_wlasnego_rachunku(conn: sqlite3.Connection) -> bool:
