@@ -29,11 +29,13 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import QDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.dokumenty import model
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens import dokumenty as ekran_modul
 from eliczydlo.gui.screens.dokumenty import EkranDokumenty
@@ -475,15 +477,17 @@ def test_porownaj_z_ekranu_pokazuje_okno_z_roznicami(
         ekran._tabela_duplikaty.selectRow(0)
         qtbot.waitUntil(lambda: ekran._przycisk_porownaj.isEnabled(), timeout=5000)
 
-        wolania = []
+        okna = []
         monkeypatch.setattr(
-            QMessageBox,
-            "information",
-            lambda *a, **k: wolania.append(a) or QMessageBox.StandardButton.Ok,
+            ekran_modul._PorownanieDialog,
+            "exec",
+            lambda self: okna.append(self) or 0,
         )
         ekran._porownaj()
-        qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
-        assert "kwota_brutto" in wolania[0][2]
+        qtbot.waitUntil(lambda: len(okna) == 1, timeout=5000)
+        tabela = okna[0]._tabela
+        wiersze = [tabela.item(w, 0).text() for w in range(tabela.rowCount())]
+        assert "Kwota brutto (zł)" in wiersze
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -771,3 +775,73 @@ def test_teka_zly_okres_odmawia_w_oknie_bez_zlecania(qtbot, watek_gotowy, monkey
 
     assert len(ostrzezenia) == 1
     assert "RRRR-MM" in ostrzezenia[0][2]
+
+
+def test_okno_ustaw_date_bez_daty_nie_podstawia_dzisiejszej(qtbot, tmp_path, conn, monkeypatch):
+    """C103#3: dokument bez daty otwiera okno z PUSTYM polem (reguła 5). Przed poprawką pole podstawiało
+    dzisiejszą datę, więc OK zapisywało ją bez wyboru właściciela. Po poprawce OK bez daty nic nie
+    zapisuje i ostrzega."""
+    dokument = model.po_id(conn, _dodaj_lezacy_dokument(conn, sciezka="h.pdf", data_dokumentu=None))
+    dialog = ekran_modul._UstawDateDialog(dokument)
+    qtbot.addWidget(dialog)
+
+    assert dialog.data_dokumentu() is None
+
+    ostrzezenia = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda *a, **k: ostrzezenia.append(a) or QMessageBox.StandardButton.Ok,
+    )
+    dialog._zatwierdz()
+    assert len(ostrzezenia) == 1
+    assert dialog.result() != QDialog.DialogCode.Accepted
+
+    dialog._data.setDate(QDate(2026, 9, 15))
+    assert dialog.data_dokumentu() == "2026-09-15"
+
+
+def test_okno_porownania_pokazuje_wartosci_obu_dokumentow(qtbot, tmp_path, conn, kontekst):
+    """C103#8: „Porównaj” ma pokazać wartości pól obu dokumentów, a nie same nazwy pól. Fixture: kwoty 100.00
+    i 150.00 (różnią się kwotą brutto), numer, NIP, data, rodzaj i źródło są zgodne."""
+    cfg = _cfg(tmp_path)
+    a_id, b_id = _dodaj_pare_duplikatu(conn, data_dokumentu=f"{OKRES}-05")
+    porownanie = polecenia.porownaj_duplikat_dokumentow(cfg, conn, a_id, b_id, kontekst=kontekst)
+
+    dialog = ekran_modul._PorownanieDialog(porownanie)
+    qtbot.addWidget(dialog)
+
+    tabela = dialog._tabela
+    wiersze = {
+        tabela.item(w, 0).text(): (
+            tabela.item(w, 1).text(),
+            tabela.item(w, 2).text(),
+            tabela.item(w, 3).text(),
+        )
+        for w in range(tabela.rowCount())
+    }
+    assert wiersze["Kwota brutto (zł)"] == ("100.00", "150.00", "nie")
+    assert wiersze["Numer dokumentu"] == ("FV/DUP/2026", "FV/DUP/2026", "tak")
+
+
+def test_pokaz_zlego_okresu_odmawia_bez_zlecania(qtbot, watek_gotowy, monkeypatch):
+    """C103#4: „Pokaż” z zapisem „2026-9” nie może dać wyniku „nie znalazł nieprawidłowości”. Okno pokazuje
+    odmowę usługi i nie zleca odczytów, więc pusta lista nie udaje czystego wyniku."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranDokumenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    odmowy = []
+    monkeypatch.setattr(
+        ekran_modul,
+        "pokaz_blad_domenowy",
+        lambda rodzic, wyjatek: odmowy.append(str(wyjatek)),
+    )
+
+    ekran._pole_okres.setText("2026-9")
+    ekran._pokaz()
+
+    assert len(odmowy) == 1
+    assert "2026-9" in odmowy[0]
+    assert ekran._tabela_problemow.rowCount() == 0
+    assert "nie znalazł" not in ekran._werdykt.text()

@@ -90,7 +90,6 @@ from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
-    QDateEdit,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
@@ -107,6 +106,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.dokumenty.model import Dokument
@@ -115,6 +115,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.formularz_zapisu import FormularzZapisu, Pole
 from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
+from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.powloka import (
     STAN_INFORMACJA,
     Karta,
@@ -125,7 +126,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import PlikZLaptopa
-from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, PorownanieDuplikatu
+from eliczydlo.uslugi.dokumenty import EncjaDoPowiazania, PorownanieDuplikatu, sprawdz_okres_miesiaca
 from eliczydlo.uslugi.rozliczenie import Problem, StanRozliczenia
 
 _POL_STAN = "dokumenty_stan"
@@ -195,22 +196,19 @@ def _stan_dokumentu_lezacego(dokument: Dokument) -> str:
 
 
 class _UstawDateDialog(QDialog):
-    """Data domyślna: obecna data dokumentu, gdy jest — inaczej dzisiaj.
-    `ustaw_date` samo odmawia dla dokumentu już zaksięgowanego i dla daty
-    (starej lub nowej) w miesiącu zamkniętym; ten dialog nie powtarza
-    tych warunków, tylko zbiera wartość i oddaje błąd domenowy w razie
-    odmowy — ten sam wzorzec co formularze remanentu."""
+    """Data dokumentu wybiera człowiek (reguła 5): pole startuje puste i nie podstawia dzisiejszej daty.
+    Dokument, który już ma datę, dostaje ją jako wartość początkową. `ustaw_date` samo odmawia dla
+    dokumentu już zaksięgowanego i dla daty (starej lub nowej) w miesiącu zamkniętym; ten dialog nie
+    powtarza tych warunków, tylko zbiera wartość i oddaje błąd domenowy w razie odmowy."""
 
     def __init__(self, dokument: Dokument, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"Ustaw datę — {_opis_dokumentu(dokument)}")
-        poczatkowa = (
-            QDate.fromString(dokument.data_dokumentu, "yyyy-MM-dd")
-            if dokument.data_dokumentu
-            else QDate(date.today().year, date.today().month, date.today().day)
-        )
-        self._data = QDateEdit(poczatkowa if poczatkowa.isValid() else QDate.currentDate())
-        self._data.setCalendarPopup(True)
+        self._data = PoleDatyBezWartosciPoczatkowej()
+        if dokument.data_dokumentu:
+            poczatkowa = QDate.fromString(dokument.data_dokumentu, "yyyy-MM-dd")
+            if poczatkowa.isValid():
+                self._data.setDate(poczatkowa)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Data dokumentu:", self._data)
@@ -218,15 +216,24 @@ class _UstawDateDialog(QDialog):
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
-        przyciski.accepted.connect(self.accept)
+        przyciski.accepted.connect(self._zatwierdz)
         przyciski.rejected.connect(self.reject)
 
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_formularza)
         uklad.addWidget(przyciski)
 
-    def data_dokumentu(self) -> str:
-        return self._data.date().toString("yyyy-MM-dd")
+    def _zatwierdz(self) -> None:
+        if self._data.wartosc() is None:
+            QMessageBox.warning(
+                self, "Brak daty", "Wybierz datę dokumentu. Program nie podstawia dzisiejszej daty."
+            )
+            return
+        self.accept()
+
+    def data_dokumentu(self) -> str | None:
+        wartosc = self._data.wartosc()
+        return None if wartosc is None else wartosc.isoformat()
 
 
 class _PowiazDialog(QDialog):
@@ -351,11 +358,10 @@ class _PotwierdzDuplikatDialog(QDialog):
 : ostrzeżenie widoczne cały czas w treści okna — nie drugie,
     zagnieżdżone „czy na pewno" — przycisk nazwany czynnością, domyślny
     fokus na Anuluj. `uslugi.dokumenty.oznacz_duplikat` NIE kasuje ani
-    nie zmienia żadnego z dwóch wierszy `dokument`, ale rozstrzygnięcie
-    relacji jest TRWAŁE (ten sam przymiotnik, którym własny docstring
-    `oznacz_nie_duplikat` nazywa swoją stronę tej samej decyzji) i
-    wyklucza dokument z księgowania na stałe — program nie ma ekranu
-    cofającego to rozstrzygnięcie."""
+    nie zmienia żadnego z dwóch wierszy `dokument`. Werdykt zdejmuje z
+    bramki kroku 1 kopię, której para jest zaksięgowana, ale NIE wyklucza
+    jej z księgowania, a okno nie ma ekranu, który by go cofał (cofa go
+    dopiero `dokumenty nie-duplikat` z CLI, bo zapis nadpisuje werdykt)."""
 
     def __init__(
         self, dokument_a: Dokument, dokument_b: Dokument, parent: QWidget | None = None
@@ -364,10 +370,12 @@ class _PotwierdzDuplikatDialog(QDialog):
         self.setWindowTitle("Oznacz jako duplikat")
 
         ostrzezenie = QLabel(
-            "<b>Oznaczenie jako duplikat jest TRWAŁE.</b><br>"
-            f"{_opis_dokumentu(dokument_a)} i {_opis_dokumentu(dokument_b)} zostaną "
-            "zapisane jako to samo zdarzenie gospodarcze policzone dwa razy. "
-            "Program nie ma dziś funkcji cofającej to rozstrzygnięcie."
+            "<b>Oznaczenie jako duplikat zostaje zapisane w dzienniku.</b><br>"
+            f"{_opis_dokumentu(dokument_a)} i {_opis_dokumentu(dokument_b)} to to samo zdarzenie "
+            "gospodarcze policzone dwa razy. Dokumenty się nie zmieniają. Jeżeli jeden z nich jest już "
+            "w księdze, drugi, leżący bez księgowania, przestaje blokować zamknięcie miesiąca, ale program "
+            "nie blokuje jego zaksięgowania: nie księguj go drugi raz. Okno nie cofa tego rozstrzygnięcia; "
+            "zmienić je może tylko polecenie `dokumenty nie-duplikat`."
         )
         ostrzezenie.setWordWrap(True)
 
@@ -383,6 +391,55 @@ class _PotwierdzDuplikatDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(ostrzezenie)
+        uklad.addWidget(przyciski)
+
+
+#: Etykiety pól porównania duplikatu. Klucze to nazwy z `uslugi.dokumenty._POLA_POROWNANIA_DUPLIKATU`.
+_ETYKIETY_POL_DUPLIKATU: dict[str, str] = {
+    "rodzaj": "Rodzaj",
+    "numer_dokumentu": "Numer dokumentu",
+    "nr_ksef": "Numer KSeF",
+    "kontrahent_nip": "NIP kontrahenta",
+    "data_dokumentu": "Data dokumentu",
+    "kwota_brutto": "Kwota brutto (zł)",
+    "zrodlo": "Źródło",
+}
+
+
+def _tekst_pola(wartosc: str | None) -> str:
+    return "—" if wartosc is None or wartosc == "" else wartosc
+
+
+class _PorownanieDialog(QDialog):
+    """Wartości każdego pola obu dokumentów obok siebie. Najpierw pola różne, potem zgodne: właściciel
+    rozstrzyga po tym, czym dokumenty się różnią, a nie po samych identyfikatorach."""
+
+    def __init__(self, porownanie: PorownanieDuplikatu, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Porównanie dokumentów")
+        pola = (*porownanie.roznice, *porownanie.zgodne_pola)
+
+        self._tabela = QTableWidget(len(pola), 4)
+        self._tabela.setHorizontalHeaderLabels(
+            ["Pole", _opis_dokumentu(porownanie.dokument_a), _opis_dokumentu(porownanie.dokument_b), "Zgodne"]
+        )
+        zastosuj_wyglad_tabeli(self._tabela)
+        self._tabela.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        for wiersz, pole in enumerate(pola):
+            wartosci = (
+                _ETYKIETY_POL_DUPLIKATU[pole],
+                _tekst_pola(getattr(porownanie.dokument_a, pole)),
+                _tekst_pola(getattr(porownanie.dokument_b, pole)),
+                "tak" if pole in porownanie.zgodne_pola else "nie",
+            )
+            for kolumna, tekst in enumerate(wartosci):
+                self._tabela.setItem(wiersz, kolumna, QTableWidgetItem(tekst))
+
+        przyciski = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(self._tabela)
         uklad.addWidget(przyciski)
 
 
@@ -642,6 +699,12 @@ class EkranDokumenty(QWidget):
         okres = self._okres()
         if okres is None:
             return
+        try:
+            sprawdz_okres_miesiaca(okres)
+        except NieprawidloweDaneError as blad:
+            # Zły zapis nie zakłada zasłony ani pustych wyników, które wyglądałyby jak brak nieprawidłowości.
+            pokaz_blad_domenowy(self, blad)
+            return
         self._pokazano_wyniki(True)
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -822,14 +885,7 @@ class EkranDokumenty(QWidget):
         self._selekcja_duplikaty_zmieniona()
 
     def _pokaz_porownanie(self, porownanie: PorownanieDuplikatu) -> None:
-        tresc = [
-            f"Dokument A: {_opis_dokumentu(porownanie.dokument_a)}",
-            f"Dokument B: {_opis_dokumentu(porownanie.dokument_b)}",
-            "",
-            "Zgodne pola: " + (", ".join(porownanie.zgodne_pola) or "brak"),
-            "Różne pola: " + (", ".join(porownanie.roznice) or "brak"),
-        ]
-        QMessageBox.information(self, "Porównanie dokumentów", "\n".join(tresc))
+        _PorownanieDialog(porownanie, parent=self).exec()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         #: `_wynik_gotowy` wyżej ma tę zapadkę, `_blad` jej nie
@@ -913,14 +969,17 @@ class EkranDokumenty(QWidget):
         dialog = _UstawDateDialog(dokument, parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        data = dialog.data_dokumentu()
+        if data is None:
+            return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_USTAW_DATE,
             polecenia.ustaw_date_dokumentu,
             dokument.id,
-            dialog.data_dokumentu(),
-            opis=f"Ustawienie daty dokumentu #{dokument.id} na {dialog.data_dokumentu()}.",
+            data,
+            opis=f"Ustawienie daty dokumentu #{dokument.id} na {data}.",
         )
 
     def _zadaj_encje_do_powiazania(self, encja_typ: str, rodzaj_dokumentu: str) -> None:
