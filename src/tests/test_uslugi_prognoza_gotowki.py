@@ -23,6 +23,7 @@ zarejestrowane w `podatki.wplaty`):
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -1116,6 +1117,84 @@ def test_korekta_czesciowa_zakupu_bez_terminu_pomniejsza_fakture_w_oknie(tmp_pat
 
     assert {z.numer: (z.brutto, z.okno) for z in dane.zakupy} == {"FZ/2026/C1": (Decimal("1107.00"), "30")}
     assert dane.okno_30.wydatki - bez.okno_30.wydatki == Decimal("1107.00")
+
+
+@dataclass(frozen=True)
+class _PozycjaPlatnosci:
+    """Pozycja `platnosci_miesiaca` w kształcie, którego czyta prognoza (bez silnika kwot)."""
+
+    rodzaj: str
+    nazwa: str
+    termin: str
+    kwota: Decimal | None
+    kwartalna: bool = False
+    kwota_za_miesiac: Decimal | None = None
+    zaplacono: Decimal | None = None
+    status: str = "nieoplacone"
+    odbiorca: str = ""
+    rachunek: str = ""
+    tytul_przelewu: str = ""
+
+
+@dataclass(frozen=True)
+class _PlatnosciFalszywe:
+    pozycje: tuple[_PozycjaPlatnosci, ...]
+
+
+def test_kwartalna_zaliczka_i_vat_szacuja_sie_z_konca_kwartalu(tmp_path, conn, monkeypatch):
+    """C206#3: JDG płaci zaliczkę PIT i VAT kwartalnie. Zamknięte są wrzesień i listopad, otwarty grudzień,
+    prognoza z 7.12.2026. Wrzesień (koniec III kwartału): zaliczka PIT 1 200,00 zł, VAT 500,00 zł. Listopad to
+    miesiąc bez zaliczki: jego pozycja PIT ma kwotę 0,00 zł i nie wchodzi do prognozy.
+    Szacunek grudnia bierze koniec kwartału, nie listopad: zaliczka 1 200,00 zł, VAT 500,00 zł (źródło wrzesień).
+    Przed poprawką grudniowa zaliczka brała 0,00 zł z listopada, VAT grudnia stał w „bez kwoty”, bo listopad
+    nie ma pozycji VAT, a listopadowe 0,00 zł wchodziło w okno 30."""
+    cfg = _cfg(tmp_path)
+    pozycje = {
+        "2026-09": (
+            _PozycjaPlatnosci(
+                rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, nazwa="PIT-36L", termin="2026-10-20",
+                kwota=Decimal("1200.00"), kwartalna=True,
+            ),
+            _PozycjaPlatnosci(
+                rodzaj=wplaty.RODZAJ_VAT, nazwa="VAT", termin="2026-10-25", kwota=Decimal("500.00"), kwartalna=True,
+            ),
+        ),
+        "2026-11": (
+            _PozycjaPlatnosci(
+                rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, nazwa="PIT-36L", termin="2026-12-20",
+                kwota=Decimal("0.00"), kwartalna=True,
+            ),
+        ),
+        "2026-12": (
+            _PozycjaPlatnosci(
+                rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, nazwa="PIT-36L", termin="2027-01-20",
+                kwota=Decimal("0.00"), kwartalna=True,
+            ),
+            _PozycjaPlatnosci(
+                rodzaj=wplaty.RODZAJ_VAT, nazwa="VAT", termin="2027-01-25", kwota=Decimal("0.00"), kwartalna=True,
+            ),
+        ),
+    }
+    monkeypatch.setattr(
+        uslugi_rozliczenie,
+        "platnosci_miesiaca",
+        lambda cfg_, conn_, okres, *, dzisiaj: _PlatnosciFalszywe(pozycje=pozycje.get(okres, ())),
+    )
+    monkeypatch.setattr(
+        uslugi_prognoza,
+        "_zamknietosc_okresu",
+        lambda cfg_, conn_, okres: okres in {"2026-09", "2026-11"},
+    )
+
+    wplaty_prognozy, bez_kwoty, powody = uslugi_prognoza._wplaty_prognozy(cfg, conn, date(2026, 12, 7))
+
+    assert powody == () and bez_kwoty == ()
+    assert not [w for w in wplaty_prognozy if w.okres == "2026-11"]
+    grudzien = {w.nazwa: w for w in wplaty_prognozy if w.okres == "2026-12"}
+    assert grudzien["PIT-36L"].kwota == Decimal("1200.00")
+    assert grudzien["PIT-36L"].okres_zrodla == "2026-09"
+    assert grudzien["VAT"].kwota == Decimal("500.00")
+    assert grudzien["VAT"].okres_zrodla == "2026-09"
 
 
 def test_granica_terminu_wplaty_w_dniu_terminu_wchodzi_do_okna_30(tmp_path, conn):

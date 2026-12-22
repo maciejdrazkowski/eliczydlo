@@ -76,6 +76,7 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury import odtworz as faktury_odtworz
+from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -160,6 +161,8 @@ class WplataPrognozy:
     #: Kwota z zatwierdzonej listy płac (zaliczka PIT-4, DRA), a nie szacunek: miesiąc
     #: otwarty jej nie podmienia kwotą z zamkniętego miesiąca.
     z_listy_plac: bool = False
+    #: Zaliczka PIT przy sposobie kwartalnym albo VAT kwartalny: szacunek bierze koniec kwartału.
+    kwartalna: bool = False
 
 
 @dataclass(frozen=True)
@@ -466,6 +469,21 @@ def _zrodlo_szacunku(
     return None
 
 
+def _zrodlo_szacunku_kwartalnego(
+    cfg: Konfiguracja, okres: str, zamkniety: Callable[[str], bool]
+) -> str | None:
+    """Ostatni zamknięty koniec kwartału (marzec, czerwiec, wrzesień, grudzień) przed `okres`, nie wcześniej niż
+    miesiąc rozpoczęcia księgi, albo `None`. Zaliczka kwartalna i VAT kwartalny płacone są tylko po końcu kwartału,
+    więc kwota z miesiąca środkowego to zero albo brak pozycji, a nie wzorzec."""
+    start = cfg.data_rozpoczecia.strftime("%Y-%m")
+    kandydat = _miesiac_poprzedni(okres)
+    while kandydat >= start:
+        if zaliczki_sposob.koniec_kwartalu(kandydat) and zamkniety(kandydat):
+            return kandydat
+        kandydat = _miesiac_poprzedni(kandydat)
+    return None
+
+
 def _wplaty_miesiaca(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -500,6 +518,10 @@ def _wplaty_miesiaca(
     wplaty: list[WplataPrognozy] = []
     bez_kwoty: list[PozycjaBezKwoty] = []
     for pozycja in platnosci.pozycje:
+        # Zaliczka kwartalna płatna jest tylko po końcu kwartału: w pozostałych miesiącach nie ma wpłaty,
+        # więc pozycji z kwotą 0 zł nie ma w oknie ani w szacunku.
+        if pozycja.kwartalna and not zaliczki_sposob.koniec_kwartalu(okres):
+            continue
         if tryb == "szacunek":
             # Wzór szacunku to kwota należna za miesiąc. Tam, gdzie `kwota` jest resztą po wpłatach (CIT),
             # po zapłaceniu byłaby zerem, więc bierze się `kwota_za_miesiac`.
@@ -570,6 +592,7 @@ def _wplaty_miesiaca(
                     f"{formatuj_kwote(pozostalo)} zł" if pozostalo is not None else ""
                 ),
                 z_listy_plac=pozycja.rodzaj in uslugi_rozliczenie.RODZAJE_PLATNIKA,
+                kwartalna=pozycja.kwartalna,
             )
         )
     return tuple(wplaty), tuple(bez_kwoty), ""
@@ -618,34 +641,37 @@ def _wplaty_prognozy(
         # miesiąc otwarty nie podmienia ich kwotą z zamkniętego miesiąca.
         wplaty.extend(p for p in wplaty_miesiaca if p.z_listy_plac)
         wplaty_miesiaca = tuple(p for p in wplaty_miesiaca if not p.z_listy_plac)
-        if not wplaty_miesiaca:
-            continue
-
-        zrodlo = _zrodlo_szacunku(cfg, okres, zamkniety)
-        if zrodlo is None:
-            # Brak zamkniętego miesiąca w księdze: nie ma z czego oszacować
-            # kwoty, a stała z miesiąca otwartego byłaby zgadywaniem.
-            for pozycja in wplaty_miesiaca:
+        for pozycja in wplaty_miesiaca:
+            # Zaliczka kwartalna i VAT kwartalny szacuje się z ostatniego zamkniętego końca kwartału, nie z
+            # miesiąca środkowego (tam kwoty nie ma). Pozostałe pozycje z ostatniego zamkniętego miesiąca.
+            if pozycja.kwartalna:
+                zrodlo = _zrodlo_szacunku_kwartalnego(cfg, okres, zamkniety)
+                opis_zrodla = "zamkniętego końca kwartału"
+            else:
+                zrodlo = _zrodlo_szacunku(cfg, okres, zamkniety)
+                opis_zrodla = "zamkniętego miesiąca"
+            if zrodlo is None:
+                # Brak zamkniętego miesiąca w księdze: nie ma z czego oszacować
+                # kwoty, a stała z miesiąca otwartego byłaby zgadywaniem.
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
                         opis=(
                             f"{pozycja.nazwa} za {okres} — miesiąc otwarty, a w "
-                            "księdze nie ma zamkniętego miesiąca, z którego dałoby "
+                            f"księdze nie ma {opis_zrodla}, z którego dałoby "
                             "się ją oszacować; zamknij miesiąc w kroku 7"
                         ),
                         termin=pozycja.termin,
                     )
                 )
-            continue
+                continue
 
-        if zrodlo not in wzorce:
-            wzorce[zrodlo] = _wplaty_miesiaca(cfg, conn, zrodlo, na_dzien, tryb="szacunek")
-        wplaty_zrodla, _, powod_zrodla = wzorce[zrodlo]
-        if powod_zrodla:
-            # Odmowa silnika w miesiącu źródłowym: pozycje zostają bez kwoty
-            # z tym powodem, bez cofania się do starszego miesiąca.
-            for pozycja in wplaty_miesiaca:
+            if zrodlo not in wzorce:
+                wzorce[zrodlo] = _wplaty_miesiaca(cfg, conn, zrodlo, na_dzien, tryb="szacunek")
+            wplaty_zrodla, _, powod_zrodla = wzorce[zrodlo]
+            if powod_zrodla:
+                # Odmowa silnika w miesiącu źródłowym: pozycja zostaje bez kwoty
+                # z tym powodem, bez cofania się do starszego miesiąca.
                 bez_kwoty.append(
                     PozycjaBezKwoty(
                         rodzaj="wpłata",
@@ -656,10 +682,10 @@ def _wplaty_prognozy(
                         termin=pozycja.termin,
                     )
                 )
-            continue
-        wzor_po_nazwie = {w.nazwa: w for w in wplaty_zrodla}
-        for pozycja in wplaty_miesiaca:
-            wzor = wzor_po_nazwie.get(pozycja.nazwa.split(" — ")[0])
+                continue
+            wzor = next(
+                (w for w in wplaty_zrodla if w.nazwa == pozycja.nazwa.split(" — ")[0]), None
+            )
             if wzor is None or wzor.kwota is None:
                 bez_kwoty.append(
                     PozycjaBezKwoty(

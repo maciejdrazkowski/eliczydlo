@@ -114,7 +114,7 @@ from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import rejestr_regul, stawki, wplaty
+from eliczydlo.podatki import rejestr_regul, stawki, wplaty, zaliczki_sposob
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import bank as uslugi_bank
@@ -2532,6 +2532,9 @@ class ZobowiazanieDoZaplaty:
     powod_braku_kwoty: str = ""
     #: Dopisek do nieopłaconej pozycji (np. nadpłata PIT-4 z wpłaty sprzed poprawki), `""`, gdy go nie ma.
     uwaga: str = ""
+    #: Zaliczka PIT przy sposobie kwartalnym albo VAT kwartalnika: płatne tylko po końcu kwartału. Prognoza
+    #: szacuje je z ostatniego zamkniętego końca kwartału, a w pozostałych miesiącach nie ma wpłaty.
+    kwartalna: bool = False
 
 
 @dataclass(frozen=True)
@@ -2859,6 +2862,7 @@ def _zobowiazanie_vat(
             zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
             status="nieoplacone",
             zaplacono=wplacono,
+            kwartalna=metoda is True,
         )
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_VAT,
@@ -2872,6 +2876,7 @@ def _zobowiazanie_vat(
         status=_status_zobowiazania(kwota, wplacono),
         kwota=kwota,
         zaplacono=wplacono,
+        kwartalna=metoda is True,
     )
 
 
@@ -3506,7 +3511,7 @@ def _dane_pit_lub_powod(
 
 
 def _zobowiazanie_bez_kwoty(
-    rodzaj: str, nazwa: str, powod: str, zaplacono: Decimal
+    rodzaj: str, nazwa: str, powod: str, zaplacono: Decimal, *, kwartalna: bool = False
 ) -> ZobowiazanieDoZaplaty:
     """Pozycja, której kwoty program nie umie policzyć: kwota „—”, bez terminu, odbiorcy
     i przelewu. Powód idzie do `nazwy` (ekran kroku 6) i do `powod_braku_kwoty` (kod QR).
@@ -3523,6 +3528,7 @@ def _zobowiazanie_bez_kwoty(
         status="nieoplacone",
         zaplacono=zaplacono,
         powod_braku_kwoty=powod,
+        kwartalna=kwartalna,
     )
 
 
@@ -3667,12 +3673,17 @@ def _platnosci_miesiaca_jdg(
     wplacono_pit = wplaty.sumy_po_okresach(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok).get(
         okres, Decimal("0")
     )
+    kwartalna_pit = (
+        zaliczki_sposob.sposob_za_okres(conn, okres, cfg.data_rozpoczecia) == zaliczki_sposob.SPOSOB_KWARTALNE
+    )
     if _forma_ryczalt_okresu(cfg, conn, okres):
         pit = _zaliczka_ryczaltu_kroku6(
             cfg, conn, okres, termin=termin_pit_zus, odbiorca=odbiorca_urzedu, rachunek=mikrorachunek
         )
     elif wynik is None:
-        pit = _zobowiazanie_bez_kwoty(wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod_pit, wplacono_pit)
+        pit = _zobowiazanie_bez_kwoty(
+            wplaty.RODZAJ_ZALICZKA_PIT, "PIT-36L", powod_pit, wplacono_pit, kwartalna=kwartalna_pit
+        )
     else:
         pit = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
@@ -3686,6 +3697,7 @@ def _platnosci_miesiaca_jdg(
             status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
             kwota=wynik.zaliczka_biezaca,
             zaplacono=wplacono_pit,
+            kwartalna=kwartalna_pit,
         )
 
     wplacono_skladka = wplaty.sumy_po_okresach(
