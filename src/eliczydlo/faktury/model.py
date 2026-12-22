@@ -1282,7 +1282,7 @@ class DaneFaktury:
             raise NieprawidloweDaneError(
                 f"Data sprzedaży {self.data_sprzedazy.isoformat()} jest {dni} dni po dacie wystawienia "
                 f"{self.data_wystawienia.isoformat()}. Faktury nie wystawia się wcześniej niż 60. dnia przed "
-                "dostawą albo otrzymaniem złapty (art. 106i ust. 7 ustawy o VAT). Sprawdź datę sprzedaży "
+                "dostawą albo otrzymaniem zapłaty (art. 106i ust. 7 ustawy o VAT). Sprawdź datę sprzedaży "
                 "albo datę wystawienia.",
                 kod="faktury.wyprzedzenie_wystawienia",
             )
