@@ -3266,3 +3266,13 @@ def test_prog_zal15_od_poczatku_serii_kwartalnej_a_nie_od_starego_przekroczenia(
     assert info.value.kod == "jpk.v7k_zal15_towary"
     assert "od 1. kwartału 2027 r." in str(info.value)
     assert "od 2. kwartału 2026 r." not in str(info.value)
+
+
+def test_zdanie_o_wykluczeniach_mowi_o_paliwach_z_poz_92():
+    """Art. 99 ust. 3b: dostawy z poz. 92 załącznika nr 15 na stacjach paliw nie są dostawami z załącznika. Program ich
+    z progu nie wyłącza, więc zdanie na ekranie ma to powiedzieć. Bez tego stacja LPG oznaczy tankowania i dostanie odmowę
+    bez wyjaśnienia. Test sprawdza treść zdania, nie zachowanie progu."""
+    from eliczydlo.jpk import v7k as jpk_v7k
+
+    assert "poz. 92" in jpk_v7k.WYKLUCZENIA_KWARTALNE
+    assert "ust. 3b" in jpk_v7k.WYKLUCZENIA_KWARTALNE

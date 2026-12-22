@@ -78,7 +78,9 @@ WYKLUCZENIA_KWARTALNE = (
     "pozycje faktur wystawionych w programie: sprzedaży z raportów kasy (RO) program nie zna jako dostaw z załącznika "
     "nr 15, więc do progu nie wchodzi i trzeba ją sprawdzić samemu. NIE sprawdza "
     "naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym (art. 99 ust. 3a pkt 4 i ust. 3e), o którym "
-    "program nie ma danych. Sprawdź to sam zanim złożysz deklaracje kwartalne."
+    "program nie ma danych. Dostaw z poz. 92 załącznika nr 15 (paliwa na stacjach i gaz sieciowy, art. 99 ust. 3b) program "
+    "nie wyłącza z progu: nie oznaczaj ich załącznikiem nr 15, bo wejdą do sumy. Sprawdź to sam zanim złożysz "
+    "deklaracje kwartalne."
 )
 
 #: Próg z art. 99 ust. 3a pkt 2 ustawy o VAT: dostawy towarów z załącznika nr 15 bez kwoty podatku
