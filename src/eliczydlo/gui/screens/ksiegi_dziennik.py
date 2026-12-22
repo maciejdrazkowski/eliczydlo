@@ -73,7 +73,7 @@ from eliczydlo.gui.powloka import (
     podtytul_ekranu,
     zastosuj_wyglad_tabeli,
 )
-from eliczydlo.gui.uklady import RzadZawijany
+from eliczydlo.gui.uklady import RzadZawijany, uklad_przewijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 
@@ -295,6 +295,7 @@ class EkranDziennik(QWidget):
         self._tabela = QTableWidget(0, len(_NAGLOWKI))
         self._tabela.setHorizontalHeaderLabels(_NAGLOWKI)
         zastosuj_wyglad_tabeli(self._tabela)
+        self._tabela.setMinimumHeight(200)
         # Opis dekretu jest jedynym polem o zmiennej, potencjalnie długiej
         # treści — reszta kolumn (numer, obie daty, status, dokument) ma
         # ustaloną, krótką szerokość.
@@ -415,7 +416,9 @@ class EkranDziennik(QWidget):
         srodek.addWidget(karta_tabeli, 1)
         srodek.addWidget(panel_szczegolow)
 
-        uklad = QVBoxLayout(self)
+        # Cztery linie przycisków i tabela nie mieszczą się na wysokość okna, więc ekran przewija się w pionie. Bez tego
+        # lista okresów zasłaniała ostatnią linię przycisków.
+        uklad = uklad_przewijany(self)
         uklad.setContentsMargins(
             styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL, styl.ODSTEP_XL
         )

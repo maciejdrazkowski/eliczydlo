@@ -17,6 +17,7 @@ from eliczydlo.core import config as core_config
 from eliczydlo.gui import styl
 from eliczydlo.gui.okno_glowne import OknoGlowne
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.uklady import RzadZawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 #: Miejsce na ekran w oknie 1180 x 820 px: 1180 - 252 px nawigacji i 820 px bez paska górnego, paska środowiska i stopki
@@ -68,6 +69,7 @@ def test_kazdy_ekran_miesci_sie_w_oknie(forma, qtbot, dwa_podmioty_jdg_i_spolka,
         qtbot.wait(500)
 
         za_duze = []
+        uciete = []
         for klucz, numer in okno._numer_ekranu.items():
             ekran = okno._stos_ekranow.widget(numer)
             minimum = ekran.minimumSizeHint().expandedTo(ekran.minimumSize())
@@ -83,10 +85,22 @@ def test_kazdy_ekran_miesci_sie_w_oknie(forma, qtbot, dwa_podmioty_jdg_i_spolka,
                     f"{klucz}: minimum {minimum.width()} x {minimum.height()} px, treść przewijana {tresc} px"
                 )
                 za_duze.extend(_za_szerokie(ekran))
+            # Ekran niższy niż jego treść ściska rząd zawijany, a następny widżet zasłania ostatnią linię przycisków.
+            okno._stos_ekranow.setCurrentIndex(numer)
+            qtbot.wait(20)
+            for rzad in ekran.findChildren(RzadZawijany):
+                rodzic = rzad.parentWidget()
+                if rodzic is None or not rodzic.isVisible():
+                    continue
+                miejsce = rzad.geometry()
+                potrzeba = rzad.heightForWidth(miejsce.width())
+                if miejsce.height() < potrzeba:
+                    uciete.append(f"{klucz}: rząd ma {miejsce.height()} px wysokości, potrzebuje {potrzeba} px")
         assert not za_duze, (
             f"ekrany większe niż {SZEROKOSC_EKRANU} x {WYSOKOSC_EKRANU} px, okno {okno.width()} x {okno.height()} px:\n"
             + "\n".join(za_duze)
         )
+        assert not uciete, "ucięte rzędy przycisków:\n" + "\n".join(uciete)
         assert (okno.width(), okno.height()) == (1180, 820)
     finally:
         watek.zatrzymaj()

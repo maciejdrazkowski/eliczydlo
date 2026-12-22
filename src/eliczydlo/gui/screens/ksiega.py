@@ -35,17 +35,12 @@ roku) — żadnej liczby wstawionej tylko dla układu.
 
 ## Szerokość w stanie 3
 
-Przy oknie 1180 px kolumna tekstu `PustyStan` dostawałaby ~120 px
-(karta z tabelą i karta „Szczegóły" dzielą `srodek` w
-proporcji 3:2, a `PustyStan` w środku dzieli SWOJĄ szerokość jeszcze raz
-z ilustracją), więc „Brak wpisów w KPIR za rok 2031." łamałoby się na
-cztery linie po 1-2 słowa, a pusty panel szczegółów obok
-(„Wybierz wiersz księgi…") zabierałby ~310 px bez żadnej treści.
+Karta „Szczegóły" stoi pod listą, więc lista i `PustyStan` mają pełną
+szerokość ekranu.
 
-Dlatego `self._karta_szczegolow` znika CAŁKIEM w stanie 3
+W stanie 3 `self._karta_szczegolow` znika CAŁKIEM
 (`_aktualizuj_widocznosc`) — nie ma czego pokazywać, skoro wiersza do
-wybrania nie ma wcale — więc `PustyStan` dostaje pełną szerokość
-`srodek`, nie 3/5. `PustyStan.ustaw` dostaje też `opis` (fakt z
+wybrania nie ma wcale. `PustyStan.ustaw` dostaje też `opis` (fakt z
 docstringu wyżej: TYLKO DO ODCZYTU, wiersze przychodzą z zaksięgowanych
 dokumentów) i przycisk „Przejdź do pierwszego kroku" — wzorem
 `screens/pulpit.py` (identyczny tekst przycisku, identyczna zasada:
@@ -72,7 +67,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPushButton,
-    QScrollArea,
     QStackedWidget,
     QTableView,
     QVBoxLayout,
@@ -91,7 +85,7 @@ from eliczydlo.gui.powloka import (
     zastosuj_wyglad_tabeli,
 )
 from eliczydlo.bledy import nazwa_bledu
-from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany
+from eliczydlo.gui.uklady import PoleWyboruZawijane, RzadZawijany, uklad_przewijany
 from eliczydlo.kpir.widok import WierszKpir
 
 _WSZYSTKIE_MIESIACE = "(wszystkie miesiące)"
@@ -339,52 +333,15 @@ class EkranKsiega(QWidget):
         pasek.addWidget(self._przycisk_eksport)
         self._pasek_akcji = pasek
 
-        # Szerokość (pomiar potwierdzony testem
-        # `test_ksiega_miesci_sie_w_budzecie_szerokosci`
-        # pod `QT_QPA_PLATFORM=offscreen` — czyli DOKŁADNIE tak, jak liczy
-        # cały pakiet testów GUI): `minimumSizeHint` ekranu urósł 804 -> 1000
-        # i aż do 1279 pod offscreen —
-        # winowajcy TRZEJ, nie jeden:
-        #   1. `PustyStan` ma STAŁĄ ilustrację (~390 px, `Fixed` w poziomie)
-        #      plus przycisk „Przejdź do pierwszego kroku” (tekst się nie
-        #      zawija);
-        #   2. `pasek_kafli` — trzy `_Kafel` (`QGroupBox`) z tytułami typu
-        #      „Przychód narastająco”: tytuł `QGroupBox` NIE daje się
-        #      eliptować ani zawinąć, więc jego naturalna szerokość (zależna
-        #      od metryk czcionki — pod offscreen inna niż na żywym oknie)
-        #      wchodzi wprost do `minimumSizeHint` w CAŁOŚCI;
-        #   3. `pasek` (filtr miesiąca + „Eksportuj do CSV”) — z tego samego
-        #      powodu, choć mniej dotkliwie.
-        # `QHBoxLayout`/`QVBoxLayout` liczą `minimumSizeHint` z SUMY (poziom)
-        # albo MAKSIMUM (pion) minimów WSZYSTKICH widocznych dzieci — wagi
-        # 3:2 `self._srodek` rządzą tylko podziałem miejsca PONAD te minima,
-        # węższa/schowana karta szczegółów nic tu nie daje.
-        #
-        # Naprawa: JEDNA `QScrollArea` (ten sam trik co 
-        # `podatki.py`) na WSZYSTKICH trzech elementach razem (`pasek_kafli`,
-        # `pasek`, `self._etykieta_stan`, `self._stos` — patrz `_tresc`
-        # niżej), nie tylko na stosie: samą ramkę ma minimum rzędu ramki
-        # przewijania, a `setWidgetResizable(True)` i tak daje treści PEŁNĄ
-        # dostępną szerokość w praktyce (realny budżet stosu, ~900 px, jest
-        # i tak większy niż naturalna treść) — poziomy scroll to WYŁĄCZNIE
-        # awaryjna siatka bezpieczeństwa na oknie węższym niż dziś ktokolwiek
-        # testuje, nie normalny widok.
-        _tresc = QWidget()
-        _uklad_tresci = QVBoxLayout(_tresc)
-        _uklad_tresci.setContentsMargins(0, 0, 0, 0)
-        _uklad_tresci.addLayout(pasek_kafli)
-        _uklad_tresci.addLayout(pasek)
-        _uklad_tresci.addWidget(self._etykieta_stan)
-        _uklad_tresci.addWidget(self._stos, 1)
-
-        self._przewijanie_stosu = QScrollArea()
-        self._przewijanie_stosu.setWidgetResizable(True)
-        self._przewijanie_stosu.setFrameShape(QScrollArea.Shape.NoFrame)
-        self._przewijanie_stosu.setWidget(_tresc)
-
+        # Lista i szczegóły stoją jedna pod drugą, a cały ekran przewija się w pionie. Obok siebie lista dostawała 3/5
+        # szerokości: kafel kosztów i część przycisków chowały się za poziomym paskiem przewijania.
+        self._tabela.setMinimumHeight(300)
         karta_ksiegi = Karta()
         karta_ksiegi.dodaj(self._etykieta_naglowek)
-        karta_ksiegi.dodaj(self._przewijanie_stosu, 1)
+        karta_ksiegi.uklad.addLayout(pasek_kafli)
+        karta_ksiegi.uklad.addLayout(pasek)
+        karta_ksiegi.dodaj(self._etykieta_stan)
+        karta_ksiegi.dodaj(self._stos, 1)
 
         self._szczegoly = PanelSzczegolow()
         self._szczegoly_pusto = QLabel(_SZCZEGOLY_PUSTO)
@@ -396,13 +353,10 @@ class EkranKsiega(QWidget):
         self._karta_szczegolow.dodaj(self._szczegoly)
         self._karta_szczegolow.uklad.addStretch(1)
 
-        self._srodek = QHBoxLayout()
-        self._srodek.setSpacing(styl.ODSTEP_L)
-        self._srodek.addWidget(karta_ksiegi, 3)
-        self._srodek.addWidget(self._karta_szczegolow, 2)
-
-        uklad = QVBoxLayout(self)
-        uklad.addLayout(self._srodek, 1)
+        uklad = uklad_przewijany(self)
+        uklad.setSpacing(styl.ODSTEP_L)
+        uklad.addWidget(karta_ksiegi, 1)
+        uklad.addWidget(self._karta_szczegolow)
 
         self._ustaw_szczegoly(None)
 
