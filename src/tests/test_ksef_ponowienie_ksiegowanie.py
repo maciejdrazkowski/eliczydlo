@@ -28,7 +28,9 @@ from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.uslugi import faktury as uslugi_faktury
+from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.test_uslugi_ksiegi_dokumenty import _TERMIN, spolka
 
 _NR_KSEF = "1122003017-260825-ABCDEF123456-01"
 
@@ -201,3 +203,52 @@ def test_plan_cykliczny_w_wystawianie_zglasza_wznowienie_i_wznowienie_nie_wysyla
     assert wznowienie.stan == "wystawiona"
     assert conn.execute("SELECT status FROM plan_faktury WHERE id = ?", (plan_id,)).fetchone()[0] == "wystawiona"
     assert len(wysylki) == 2, "wznowienie planu nie wysyła faktury ponownie"
+
+
+def test_spolka_po_ponowieniu_dekretacja_zasila_dekret_i_vat_bez_kpir(spolka, monkeypatch, wysylki):
+    """Tor spółki: spółka nie pisze do KPiR. Po ponowieniu domyka ją `dokoncz_dekretacje`: dekret i wiersz rejestru VAT."""
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(conn)
+    rzeczywisty = datetime
+
+    class _Zegar2027(type):
+        @classmethod
+        def now(cls, tz=None):
+            return rzeczywisty(2027, 3, 1, 10, 0, 0, tzinfo=timezone.utc)
+
+    monkeypatch.setattr(faktury_fa3, "datetime", _Zegar2027)
+
+    def _dane_spolka(numer: str) -> DaneFaktury:
+        return DaneFaktury(
+            numer=numer,
+            data_wystawienia=date(2027, 3, 1),
+            data_sprzedazy=date(2027, 3, 1),
+            miejsce_wystawienia="Warszawa",
+            sprzedawca=Podmiot(nip="1122003017", nazwa="Testowa sp. z o.o.", adres_l1="ul. Testowa 1", adres_l2="00-001 Warszawa"),
+            nabywca=Podmiot(nip="1111111111", nazwa="Gmina Testowa", adres_l1="ul. Urzędowa 5", adres_l2="00-002 Testowo"),
+            tryb_vat="zwolniony_113",
+            pozycje=(PozycjaFaktury(nazwa="Usługa", ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("500.00"), stawka_vat="zw"),),
+        )
+
+    with pytest.raises(_ProcesZabityWTrakcieZadania):
+        faktury_wystaw.wystaw(
+            cfg, conn, _dane_spolka, rok=2027, nabywca_nip="1111111111", tryb="online", srodowisko="test"
+        )
+    proba_id = conn.execute("SELECT id FROM proba_wysylki_ksef ORDER BY id DESC LIMIT 1").fetchone()[0]
+    ksef_rozstrzygnij.rozstrzygnij_recznie(
+        conn, proba_id, doszla=False, uzasadnienie="sprawdzono w aplikacji KSeF", potwierdzono=True
+    )
+    faktura_id = int(conn.execute("SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)).fetchone()[0])
+
+    faktury_wystaw.ponow_wysylke_zapisanej(cfg, conn, faktura_id)
+    assert len(wysylki) == 2 and wysylki[1] == wysylki[0]
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", faktura_id) == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == 0
+
+    wynik = ksiegi_dokumenty.dokoncz_dekretacje(cfg, conn, faktura_id, kontekst=kontekst_testowy(), termin=_TERMIN)
+    assert wynik.dekret_id is not None
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?", faktura_id) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?", faktura_id) == 0
+    assert ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn) == []
+    assert len(wysylki) == 2, "dekretacja nie wysyła faktury ponownie"
