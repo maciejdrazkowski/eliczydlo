@@ -12786,7 +12786,7 @@ def _polecenie_ryczalt_pit28(args: argparse.Namespace) -> int:
     try:
         if args.xml:
             zeznanie = uslugi_ryczalt.zeznanie_pit28_xml(cfg, conn, rok=args.rok, dzis=date.today())
-            print(uslugi_ryczalt.tekst_zeznania_pit28(zeznanie))
+            print(uslugi_ryczalt.tekst_zeznania_pit28(zeznanie, miejsce=str(zeznanie.sciezka)))
             return 0
         wynik = uslugi_ryczalt.pit28_roczny(conn, rok=args.rok)
     except BladProgramuError as blad:
