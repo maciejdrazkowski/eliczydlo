@@ -554,6 +554,7 @@ def test_po_zaksiegowaniu_w_biezacym_okresie_zamkniecie_2027_nie_odmawia(spolka,
     faktura_id = spolka.conn.execute(
         "SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", ("FZ/2027/11",)
     ).fetchone()[0]
+    _dowod_zakupu(spolka.conn, numer="FZ/2027/11", faktura_id=faktura_id)
     wynik = uslugi_ksiegi_dokumenty.zadekretuj_fakture_zakupu(
         spolka.cfg,
         spolka.conn,
