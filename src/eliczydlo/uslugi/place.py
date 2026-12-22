@@ -1525,6 +1525,30 @@ def _narastajaco(conn: sqlite3.Connection, umowa: UmowaPlacowa, *, rok_wyplaty: 
     return podstawa, dochod
 
 
+def _przed_miesiaca(
+    conn: sqlite3.Connection, umowa: UmowaPlacowa, *, miesiac_naleznosci: str, rok_wyplaty: int
+) -> obliczenia.PrzedMiesiacem | None:
+    """Wcześniejsze pozycje tej umowy za ten miesiąc z zatwierdzonych list (druga wypłata w miesiącu), albo
+    `None`, gdy takich nie ma. Sumy idą do limitu art. 83 jako jeden miesiąc, nie jako osobne pozycje."""
+    pozycje = lista_plac.pozycje_miesiaca_zatwierdzone(
+        conn, umowa.id, miesiac_naleznosci=miesiac_naleznosci, rok_wyplaty=rok_wyplaty
+    )
+    if not pozycje:
+        return None
+    return obliczenia.PrzedMiesiacem(
+        brutto=sum((p.brutto for p in pozycje), Decimal("0")),
+        # Składki E/R/C pozycji to brutto minus podstawa zdrowotnej (art. 81 ust. 6 u.ś.o.z.).
+        spoleczne=sum((p.brutto - p.podstawa_zdrowotnej for p in pozycje), Decimal("0")),
+        # Zwolnienie z wynagrodzenia pozycji nie idzie ponad jej brutto (jak w `obliczenia.wylicz`).
+        zwolniony=sum(
+            (min(p.zwolniony_art21 + p.zwolniony_152_154, p.brutto) for p in pozycje), Decimal("0")
+        ),
+        zdrowotna=sum((p.zdrowotna for p in pozycje), Decimal("0")),
+        podstawa_pit=sum((p.podstawa_pit for p in pozycje), Decimal("0")),
+        autorskie=sum((p.kup_autorski for p in pozycje), Decimal("0")),
+    )
+
+
 def _ograniczenie_roczne(data_wyplaty: date) -> Decimal:
     """Roczne ograniczenie podstawy E+R (30-krotność) z roku wypłaty, bo podstawa narasta według tego roku."""
     return rejestr_regul.wartosc(rejestr_regul.ZUS_KWOTA_OGRANICZENIA_ROCZNEJ, date(data_wyplaty.year, 1, 1))
@@ -1974,6 +1998,20 @@ def _licz_pozycje(
             kod="place.miesiac",
         )
 
+    obnizenie = umowa.rodzaj in ("umowa_o_prace", "umowa_zlecenia") and not ryczalt
+    przed_miesiaca = None
+    if obnizenie:
+        przed_miesiaca = _przed_miesiaca(
+            conn, umowa, miesiac_naleznosci=pierwszy.strftime("%Y-%m"), rok_wyplaty=data_wyplaty.year
+        )
+        if przed_miesiaca is not None and (autorskie or przed_miesiaca.autorskie):
+            raise NieprawidloweDaneError(
+                "Druga wypłata w miesiącu z KUP twórcy nie jest jeszcze liczona narastająco: limit "
+                "art. 83 nie obejmuje tego KUP w sumie miesiąca. Wpisz tę należność na listę tego miesiąca "
+                "bez udziału z praw autorskich albo przenieś KUP twórcy na inny miesiąc.",
+                kod="place.kup",
+            )
+
     def wylicz(*, pit2: bool, bez_zaliczki: bool) -> obliczenia.WynikPozycji:
         return obliczenia.wylicz(
             brutto=przychod,
@@ -2006,6 +2044,15 @@ def _licz_pozycje(
             pomniejszenie_przed=suma_miesiaca.pomniejszenie_pit2,
             fp_podstawa_przed=suma_miesiaca.podstawa,
             fp_przed=suma_miesiaca.fp_fs,
+            # Art. 83 ust. 1 obejmuje umowę o pracę i zlecenie (nie ryczałt, nie powołanie bez umowy o pracę).
+            # Zwolnienie z art. 21 ust. 1 pkt 148 i 152–154 nie wyłącza obniżenia: ust. 2a tego przepisu
+            # obniża składkę od części wolnej do zaliczki bez zwolnienia.
+            obnizenie_art_83=obnizenie,
+            # Zaliczka z art. 83 ust. 2b ma PIT-2 z oświadczenia tej umowy, także gdy wniosek z art. 31c
+            # wyłącza pomniejszenie w zaliczce PIT tej pozycji.
+            # Gdy inna umowa tej osoby zużyła już w miesiącu pomniejszenie, 1/12 nie odejmuje się drugi raz.
+            pit2_art_83=umowa.pit2 and (przed_miesiaca is not None or suma_miesiaca.pomniejszenie_pit2 == 0),
+            miesiac_przed=przed_miesiaca,
         )
 
     wynik = wylicz(pit2=umowa.pit2, bez_zaliczki=False)

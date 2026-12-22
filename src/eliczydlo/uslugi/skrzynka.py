@@ -3347,6 +3347,12 @@ _KLUCZE_WSPOLNE = frozenset(
         rejestr_regul.VAT_MIESIECY_KOREKTY_7C,
         # Wynagrodzenie płatnika z art. 28 § 1 Ordynacji podatkowej liczy PIT-4R i JDG, i spółki.
         rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA,
+        # Skala z 31.12.2021 liczy zaliczkę z art. 83 ust. 2b dla pracowników i zleceniobiorców obu form. Klucze
+        # są historyczne (ostatnia znana wartość z 2021), więc nie są brakiem na żaden rok po nim.
+        rejestr_regul.PIT2021_STAWKA_I,
+        rejestr_regul.PIT2021_STAWKA_II,
+        rejestr_regul.PIT2021_PROG,
+        rejestr_regul.PIT2021_KWOTA_ZMNIEJSZAJACA_ROCZNA,
         # Limit dni wynagrodzenia za czas choroby (art. 92 § 1 pkt 1 i § 5 Kodeksu pracy)
         # dotyczy każdego pracodawcy, więc listy płac JDG i spółki czytają go tak samo.
         rejestr_regul.CHOROBOWE_LIMIT_DNI,

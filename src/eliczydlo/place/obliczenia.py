@@ -67,6 +67,45 @@ def skladki_od_czesci_opodatkowanej(spoleczne: Decimal, *, brutto: Decimal, zwol
     return _grosz(spoleczne * udzial)
 
 
+#: Dzień, na który czyta się reguły PIT z 2021 r. (art. 83 ust. 2b ustawy o świadczeniach).
+DZIEN_PIT_2021 = date(2021, 12, 31)
+
+
+def zaliczka_art_83(
+    podstawa_pit: Decimal, *, art_41: bool, pit2: bool, dochod_narastajaco_przed: Decimal
+) -> Decimal:
+    """Zaliczka z art. 83 ust. 2b ustawy o świadczeniach: zaliczka PIT z 31.12.2021 od tej samej
+    podstawy, z której płatnik liczy zaliczkę dziś (`podstawa_pit`, po KUP i składkach społecznych).
+
+    Liczy ją ta jedna funkcja, z reguł PIT2021_* w rejestrze reguł (Dz.U. 2021 poz. 1128).
+    Zaliczka liczy się PRZED pomniejszeniem o składkę zdrowotną (art. 32 ust. 3b, art. 41 ust. 1a
+    ustawy o PIT w brzmieniu z 2021 r.). Tekst tego nie rozstrzyga wprost; wykładnia za tym wyborem:
+    odwrotna kolejność daje składkę zależną od niej samej i obniża ją także przy dochodach, przy których
+    zaliczka PIT jest wyższa niż składka. Wybór do potwierdzenia przez właściciela.
+
+    Pracownik (`art_41=False`, art. 32): 17 % do progu, nadwyżka 32 %. W miesiącach, w których zaliczka
+    idzie z pkt 1 i 2 ust. 1 (dochód narastająco przed miesiącem poniżej progu), odejmuje się 1/12 kwoty
+    zmniejszającej z art. 27 ust. 1b pkt 1, gdy pracownik złożył PIT-2 (art. 32 ust. 3). W pkt 3 nie.
+    Zlecenie (`art_41=True`, art. 41 ust. 1): najniższa stawka 17 % od całej podstawy, bez progu i bez 1/12,
+    bo art. 41 ust. 1b przywołuje z art. 32 tylko ust. 1f.
+    Wynik do grosza, nie do złotych: kwota z art. 83 ust. 2b to limit składki, a nie podatek do zapłaty,
+    więc składka obniżona tą kwotą zostaje w groszach. Podstawa (`podstawa_pit`) jest już w pełnych złotych.
+    """
+    if podstawa_pit <= ZERO:
+        return ZERO
+    stawka_pierwsza = rejestr_regul.wartosc(rejestr_regul.PIT2021_STAWKA_I, DZIEN_PIT_2021)
+    if art_41:
+        return _grosz(podstawa_pit * stawka_pierwsza)
+    stawka_druga = rejestr_regul.wartosc(rejestr_regul.PIT2021_STAWKA_II, DZIEN_PIT_2021)
+    prog = rejestr_regul.wartosc(rejestr_regul.PIT2021_PROG, DZIEN_PIT_2021)
+    kwota_roczna = rejestr_regul.wartosc(rejestr_regul.PIT2021_KWOTA_ZMNIEJSZAJACA_ROCZNA, DZIEN_PIT_2021)
+    w_pierwszym_przedziale = max(ZERO, min(podstawa_pit, prog - dochod_narastajaco_przed))
+    zaliczka = w_pierwszym_przedziale * stawka_pierwsza + (podstawa_pit - w_pierwszym_przedziale) * stawka_druga
+    if pit2 and dochod_narastajaco_przed < prog:
+        zaliczka -= _grosz(kwota_roczna / 12)
+    return max(ZERO, _grosz(zaliczka))
+
+
 def ppk_pracodawcy_kwota(
     stawki: Stawki,
     *,
@@ -334,6 +373,85 @@ def natura_samochodu(
     return max(ZERO, wartosc - odplatnosc)
 
 
+@dataclass(frozen=True)
+class PrzedMiesiacem:
+    """Sumy wcześniejszych pozycji tej samej umowy z ZATWIERDZONYCH list za ten sam miesiąc należności
+    i rok wypłaty. Druga wypłata w miesiącu liczy limit art. 83 z tych sum i z własnej pozycji.
+    `zwolniony` to suma złączonego zwolnienia z wynagrodzenia (art. 21 ust. 1 pkt 148 i 152–154) z każdej pozycji,
+    `zdrowotna` to składka zdrowotna już zapisana w tych pozycjach, `podstawa_pit` to ich podstawa zaliczki."""
+
+    brutto: Decimal
+    spoleczne: Decimal
+    zwolniony: Decimal
+    zdrowotna: Decimal
+    podstawa_pit: Decimal
+    autorskie: Decimal
+
+
+def _kup_reszty(
+    kup: str, reszta: Decimal, spoleczne_reszty: Decimal, stawki: Stawki, *, staly_przed: Decimal = ZERO
+) -> Decimal:
+    """KUP z przychodu bez części z praw autorskich (`reszta`), przy składkach tej części `spoleczne_reszty`.
+    `staly_przed` to stały KUP wykorzystany już w miesiącu przez wcześniejsze pozycje tego tytułu."""
+    if kup == "podstawowe" or kup == "podwyzszone":
+        stala = stawki.kup_podstawowe if kup == "podstawowe" else stawki.kup_podwyzszone
+        # Stały KUP nie idzie od samego udziału autorskiego: przy całym przychodzie z praw
+        # autorskich reszta jest zero i KUP reszty też.
+        # Stały KUP to koszt przychodu ze stosunku pracy: bez takiego przychodu (zasiłek bez wynagrodzenia)
+        # nie ma czego odliczać.
+        return max(ZERO, stala - staly_przed) if reszta > ZERO else ZERO
+    if kup == "procent20":
+        # Art. 22 ust. 9 pkt 4 ustawy o PIT: 20% przychodu POMNIESZONEGO
+        # o potrącone składki emerytalne, rentowe i chorobowe.
+        return _grosz((reszta - spoleczne_reszty) * stawki.kup_procent_zlecenia)
+    if kup == "brak":
+        return ZERO
+    raise ValueError(f"Nieznany rodzaj KUP: {kup!r}.")
+
+
+def limit_zdrowotnej_art_83(
+    *,
+    brutto: Decimal,
+    spoleczne: Decimal,
+    zwolniony: Decimal,
+    kup: Decimal,
+    art_41: bool,
+    pit2: bool,
+    dochod_narastajaco_przed: Decimal,
+    stawka_zdrowotnej: Decimal,
+) -> Decimal:
+    """Limit składki zdrowotnej za miesiąc z art. 83 ust. 1 i 2a ustawy o świadczeniach, z sum miesiąca:
+    `brutto` (cały przychód), `spoleczne` (składki E/R/C), `zwolniony` (zwolnienie z wynagrodzenia, najwyżej do
+    brutto) i `kup` (KUP całego miesiąca, stały raz).
+
+    Składka od części wolnej (Sw) i od części opodatkowanej (So) sumują się do pełnej składki. Zaliczka bez
+    zwolnienia to H, zaliczka od części opodatkowanej to Zo. Limit: `min(H, min(Sw, H) + min(So, Zo))`.
+    Bez zwolnienia Sw wynosi zero, So to cała składka, a Zo równa się H, więc wynik to `min(H, składka)`, jak sam ust. 1.
+    """
+    if brutto <= ZERO:
+        return ZERO
+    zwolniony = min(zwolniony, brutto)
+    pelna = _grosz((brutto - spoleczne) * stawka_zdrowotnej)
+    spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne, brutto=brutto, zwolniony=zwolniony)
+    sw = _grosz((zwolniony - (spoleczne - spoleczne_pit)) * stawka_zdrowotnej)
+    so = pelna - sw
+    udzial = (brutto - zwolniony) / brutto
+    kup_opodatkowany = _grosz(kup * udzial)
+    h = zaliczka_art_83(
+        _zlote(brutto - spoleczne - kup),
+        art_41=art_41,
+        pit2=pit2,
+        dochod_narastajaco_przed=dochod_narastajaco_przed,
+    )
+    zo = zaliczka_art_83(
+        _zlote(brutto - zwolniony - spoleczne_pit - kup_opodatkowany),
+        art_41=art_41,
+        pit2=pit2,
+        dochod_narastajaco_przed=dochod_narastajaco_przed,
+    )
+    return min(h, min(sw, h) + min(so, zo))
+
+
 def wylicz(
     *,
     brutto: Decimal,
@@ -366,6 +484,9 @@ def wylicz(
     pomniejszenie_przed: Decimal = ZERO,
     fp_podstawa_przed: Decimal = ZERO,
     fp_przed: Decimal = ZERO,
+    obnizenie_art_83: bool = False,
+    pit2_art_83: bool | None = None,
+    miesiac_przed: PrzedMiesiacem | None = None,
 ) -> WynikPozycji:
     """Kwoty jednej pozycji listy za PEŁNY miesiąc. Nieobecność wchodzi tylko przez
     `wynagrodzenie_chorobowe` (wynagrodzenie za czas choroby z listy), bez zmiany okresu.
@@ -396,6 +517,15 @@ def wylicz(
     `art_41` to zlecenie, dzieło albo powołanie (art. 41 ust. 1 ustawy o PIT): cała podstawa idzie najniższą
     stawką skali (12%), bez progu z art. 32 ust. 2 i bez `dochod_narastajaco_przed`. Art. 32 dotyczy tylko
     umów o pracę.
+
+    `obnizenie_art_83` to umowa o pracę albo zlecenie bez ryczałtu. Składka zdrowotna za miesiąc nie jest wyższa niż
+    zaliczka z `limit_zdrowotnej_art_83` (art. 83 ust. 1 ustawy o świadczeniach); część zwolniona z art. 21 ust. 1
+    pkt 148 albo 152–154 nie wyłącza tego limitu (ust. 2a). Powołanie i dzieło go nie mają: art. 83 ust. 1 i 2
+    obejmuje płatnika z art. 85 ust. 1–13, a powołanie bez umowy o pracę do niego nie należy.
+    `pit2_art_83` to PIT-2 dla zaliczki z art. 83 ust. 2b; bez niego (None) idzie `pit2`. Zaliczka z art. 83 ma swój
+    1/12 niezależnie od wniosku z art. 31c, więc wołający podaje go osobno.
+    `miesiac_przed` to wcześniejsze pozycje tego miesiąca z zatwierdzonych list; limit liczy się z ich sum i
+    odejmuje ich składkę zdrowotną (KUP i 1/12 raz w miesiącu). `None` znaczy, że to pierwsza pozycja.
 
     `brutto` to cały przychód pozycji, w tym `natura` (świadczenie w naturze: wchodzi do składek
     i zaliczki, nie do gotówki). `autorskie` to część brutto z praw autorskich (KUP 50%);
@@ -478,27 +608,15 @@ def wylicz(
         raise ValueError("Przychód z praw autorskich musi mieścić się w brutto.")
     if autorskie and ryczalt:
         raise ValueError("KUP twórcy nie łączy się z ryczałtem 12%.")
+    if obnizenie_art_83 and ryczalt:
+        raise ValueError("Ryczałt 12% nie podlega obniżeniu składki z art. 83 ustawy o świadczeniach.")
 
     # Składki i KUP dzielą się między część z praw autorskich a resztę według przychodu:
     # składki przypadające na część autorską to proporcja składek E/R/C pozycji.
     spoleczne_autorskie = _grosz(spoleczne_u * autorskie / brutto) if autorskie else ZERO
     spoleczne_reszty = spoleczne_u - spoleczne_autorskie
     reszta = brutto - autorskie
-    if kup == "podstawowe" or kup == "podwyzszone":
-        stala = stawki.kup_podstawowe if kup == "podstawowe" else stawki.kup_podwyzszone
-        # Stały KUP nie idzie od samego udziału autorskiego: przy całym przychodzie z praw
-        # autorskich reszta jest zero i KUP reszty też.
-        # Stały KUP to koszt przychodu ze stosunku pracy: bez takiego przychodu (zasiłek bez wynagrodzenia)
-        # nie ma czego odliczać.
-        kup_reszty = max(ZERO, stala - kup_staly_przed) if reszta > ZERO else ZERO
-    elif kup == "procent20":
-        # Art. 22 ust. 9 pkt 4 ustawy o PIT: 20% przychodu POMNIESZONEGO
-        # o potrącone składki emerytalne, rentowe i chorobowe.
-        kup_reszty = _grosz((reszta - spoleczne_reszty) * stawki.kup_procent_zlecenia)
-    elif kup == "brak":
-        kup_reszty = ZERO
-    else:
-        raise ValueError(f"Nieznany rodzaj KUP: {kup!r}.")
+    kup_reszty = _kup_reszty(kup, reszta, spoleczne_reszty, stawki, staly_przed=kup_staly_przed)
 
     # Art. 22 ust. 9 pkt 3 ustawy o PIT: 50% przychodu z praw autorskich, od przychodu pomniejszonego
     # o składki przypadające na tę część. Roczny limit (ust. 9a) przycina wołający.
@@ -547,6 +665,9 @@ def wylicz(
         # podstawy (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenia nie dotyczą
         # składek, których podstawę wymiaru stanowi przychód zwolniony). Część opodatkowaną
         # obciążają w proporcji przychodu opodatkowanego do brutto.
+        # Pełna kwota KUP, zanim część zwolniona ją zmniejszy: ust. 2a art. 83 liczy zaliczkę tak, jakby
+        # zwolnienia nie było.
+        kwota_kup_pelna = kwota_kup
         if zwolniony_z_wynagrodzenia:
             udzial = przychod_opodatkowany / brutto
             spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
@@ -563,6 +684,38 @@ def wylicz(
         podstawa_pit = _zlote(
             przychod_opodatkowany + zasilek_opodatkowany + ppk_opodatkowany - spoleczne_pit - kwota_kup
         )
+        if obnizenie_art_83:
+            # Art. 83 ust. 1 i 2a ustawy o świadczeniach liczy limit z całego miesiąca tej umowy, nie z jednej
+            # pozycji: KUP i 1/12 idą raz w miesiącu. Pozycja dostaje to, co zostaje z limitu miesiąca po
+            # składce zdrowotnej zapisanej już w wcześniejszych pozycjach tego miesiąca.
+            # Bez wcześniejszych pozycji miesiąc to ta pozycja, więc wynik jest jak dla samej pozycji.
+            if miesiac_przed is None:
+                brutto_m = brutto
+                spoleczne_m = spoleczne_u
+                zwolniony_m = min(zwolniony_razem, brutto)
+                kup_m = kwota_kup_pelna
+                zdrowotna_przed = ZERO
+                podstawa_przed = ZERO
+            else:
+                if autorskie or miesiac_przed.autorskie:
+                    raise ValueError("Narastanie miesiąca nie obejmuje KUP twórcy.")
+                brutto_m = brutto + miesiac_przed.brutto
+                spoleczne_m = spoleczne_u + miesiac_przed.spoleczne
+                zwolniony_m = min(zwolniony_razem, brutto) + miesiac_przed.zwolniony
+                kup_m = _kup_reszty(kup, brutto_m, spoleczne_m, stawki)
+                zdrowotna_przed = miesiac_przed.zdrowotna
+                podstawa_przed = miesiac_przed.podstawa_pit
+            limit_m = limit_zdrowotnej_art_83(
+                brutto=brutto_m,
+                spoleczne=spoleczne_m,
+                zwolniony=zwolniony_m,
+                kup=kup_m,
+                art_41=art_41,
+                pit2=pit2 if pit2_art_83 is None else pit2_art_83,
+                dochod_narastajaco_przed=dochod_narastajaco_przed - podstawa_przed,
+                stawka_zdrowotnej=stawki.stawka_zdrowotnej,
+            )
+            zdrowotna = min(zdrowotna, max(ZERO, limit_m - zdrowotna_przed))
         # Art. 32 ust. 2 pkt 1-3 ustawy o PIT: dochód narastająco do progu skali liczy się 12 %,
         # nadwyżka nad progiem w miesiącu przekroczenia i w kolejnych miesiącach 32 %. Pomniejszenie
         # z art. 31b ust. 1 dotyczy zaliczek z art. 32 bez wyjątku, więc odejmuje się je także
