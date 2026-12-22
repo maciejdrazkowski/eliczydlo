@@ -42,6 +42,7 @@ from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
@@ -191,6 +192,51 @@ def test_rezerwa_pit_liniowy_odlicza_zaplacona_skladke(tmp_path, conn):
     assert dane.pit.status == "kwota" and dane.pit.kwota == Decimal("108")
     assert dane.zdrowotna.kwota == Decimal("432.54")
     assert dane.razem.kwota == Decimal("770.54")
+
+
+@pytest.mark.parametrize(
+    ("wczesniejsza", "przychod_2025", "fragment_powodu"),
+    [
+        # Brak odpowiedzi o wcześniejszej działalności w roku startu 2026.
+        (None, None, "wymagają odpowiedzi na pytanie"),
+        # Prowadził wcześniej, a programu nie zna przychodu 2025.
+        (True, None, "wymagają przychodu za 2025"),
+        # Limit 2 000 000 euro × 4,2500 = 8 500 000 zł, przychód 10 000 000 zł go przekracza.
+        (True, Decimal("10000000"), "nie przysługują"),
+    ],
+)
+def test_rezerwa_przy_odmowie_zaliczek_kwartalnych_pokazuje_powod(
+    tmp_path, conn, wczesniejsza, przychod_2025, fragment_powodu
+):
+    """Zaliczki kwartalne, start 01.01.2026. Bramka art. 22k ust. 11 odmawia, więc PIT i składka są „nieznana”
+    z powodem z silnika, a VAT z faktury (1000 × 23 % = 230,00 zł) zostaje policzony. Razem nie udaje sumy."""
+    cfg = _cfg(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob="kwartalne",
+        wczesniejsza_dzialalnosc=wczesniejsza,
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
+    )
+    zaksieguj_marzec(conn)
+    wplata_klienta(conn, faktura_id=1)
+    if przychod_2025 is not None:
+        podatki_maly.zapisz_kurs(
+            conn, rok=2026, kurs=Decimal("4.2500"), tabela="193/A/NBP/2025", data_publikacji=date(2025, 10, 1)
+        )
+        podatki_maly.zapisz_przychod(conn, rok=2025, kwota=przychod_2025)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert dane.vat.kwota == Decimal("230.00")
+    assert dane.pit.status == "nieznana" and fragment_powodu in dane.pit.powod, dane.pit.powod
+    assert dane.zdrowotna.status == "nieznana"
+    assert dane.razem.status == "nieznana"
 
 
 def test_rezerwa_ryczalt_to_nieznana_z_powodem(tmp_path, conn):

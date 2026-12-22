@@ -79,6 +79,12 @@ _KODY_NIEZNANEJ: frozenset[str] = frozenset(
         "podatki.brak_okresu_ubezpieczenia",
         "podatki.zakres_skladek_nieobslugiwany",
         "podatki.podstawa_mzp_brak",
+        # Odmowy bramki zaliczek kwartalnych (`podatki.zaliczki_sposob.kwartalne_dopuszczone`): brak odpowiedzi
+        # o wcześniejszej działalności, brak prawa do kwartalnych, nieznany przychód albo kurs do limitu.
+        "podatki.zaliczki_kwartalne_brak_odpowiedzi",
+        "podatki.zaliczki_kwartalne_niedozwolone",
+        "podatki.przychod_roku_nieznany",
+        "podatki.maly_podatnik_brak_kursu",
     }
 )
 #: Odmowy należnego VAT, które wiersz zestawienia pokazuje jako „nieznana” z powodem. Obniżenie art. 108d liczone
