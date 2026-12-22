@@ -6,6 +6,8 @@ Mutacje dowodzą skutkiem: wiersz w `wspolnik_spolki` albo `zaliczka_wspolnika` 
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -174,6 +176,51 @@ def test_post_policzy_zaliczki_i_pokaze_je_za_miesiac(klient, csrf_sesji, ustawi
     )
     assert "Usunięto zaliczki wspólników za 2027-01: 2." in cofniete.text
     assert _liczba(ustawienia, "SELECT count(*) FROM zaliczka_wspolnika") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_policz_i_cofnij_zostaja_na_stronie_z_linkiem_do_miesiaca(klient, csrf_sesji, ustawienia):
+    """Wynik zostaje na stronie bez przeładowania (HX-Refresh gubi komunikat), z linkiem do ?miesiac= i z nowym
+    tokenem w formularzu, więc kolejne wysłanie nie wraca odpowiedzią poprzedniej operacji."""
+    assert _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2").status_code == 200
+    assert (
+        _dodaj(klient, csrf_sesji, nazwa="Jan Testowy", udzial="1/2", token="token-jan-0123456789abcdef").status_code
+        == 200
+    )
+    for wspolnik_id, token in (("1", "token-skladki-anna-0123456789abcdef"), ("2", "token-skladki-jan-0123456789abcdef")):
+        zero = klient.post(
+            "/wspolnicy-spolki/skladki",
+            data={
+                "csrf": csrf_sesji,
+                "token_operacji": token,
+                "wspolnik_id": wspolnik_id,
+                "miesiac": "2027-01",
+                "spoleczne": "0",
+                "zdrowotna": "0",
+            },
+        )
+        assert zero.status_code == 200
+
+    odp = klient.post(
+        "/wspolnicy-spolki/policz",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN_ZMIANY, "miesiac": "2027-01"},
+    )
+    assert odp.status_code == 200
+    assert "HX-Refresh" not in odp.headers
+    assert "Policzono zaliczki wspólników za 2027-01: 2." in odp.text
+    assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in odp.text
+    nowy = re.search(r'id="tok-wynik-wspolnicy-policz" name="token_operacji" value="([^"]+)" hx-swap-oob', odp.text)
+    assert nowy is not None and nowy.group(1) != TOKEN_ZMIANY
+
+    cofniete = klient.post(
+        "/wspolnicy-spolki/cofnij",
+        data={"csrf": csrf_sesji, "token_operacji": "token-cofnij-0123456789abcdef", "miesiac": "2027-01"},
+    )
+    assert cofniete.status_code == 200
+    assert "HX-Refresh" not in cofniete.headers
+    assert "Usunięto zaliczki wspólników za 2027-01: 2." in cofniete.text
+    assert 'href="/wspolnicy-spolki?miesiac=2027-01"' in cofniete.text
+    assert re.search(r'id="tok-wynik-wspolnicy-cofnij" name="token_operacji" value="([^"]+)" hx-swap-oob', cofniete.text)
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
