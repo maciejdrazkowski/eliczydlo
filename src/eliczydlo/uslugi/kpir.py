@@ -561,7 +561,9 @@ def _prawo_zakupu(
                 f"proporcją {proporcja_wpisu} i źródłem {podstawa_wpisu}, a podano {odliczenie}, "
                 f"proporcję {proporcja} i źródło {podstawa_czesciowego}. Prawo ustala się przed księgowaniem, "
                 "a księgowanie go nie zmienia: zostaw wybór pusty albo podaj to samo prawo, proporcję i źródło. "
-                "Wiersz bez źródła (sprzed migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`.",
+                f"Wiersz bez źródła (sprzed migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego` "
+                f"(komenda `korekty-vat zrodlo uzupelnij --faktura-zakup {faktura_zakupu_id} --podstawa ŹRÓDŁO`, "
+                "źródło: art90 albo szacunek_ust8).",
                 kod="kpir.prawo_rozni_sie_od_rejestru",
             )
     elif podstawa_czesciowego is not None and podstawa_czesciowego != podstawa_wpisu:
