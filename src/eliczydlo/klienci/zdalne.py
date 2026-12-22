@@ -139,7 +139,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_decyzji_organu",
         "lista_wnioskow_rachunek_vat",
         "lista_obnizen_zobowiazania_vat",
-        "podglad_jpk_kr_pd",
         "stan_zer_jpk_kr_pd",
         "pobierz_dane_platnosci",
         "pobierz_progi",
@@ -207,7 +206,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_platnosci_miesiaca",
         "pobierz_podpowiedz_reguly_zakupu",
         "pobierz_podsumowanie",
-        "pobierz_podsumowanie_zamkniecia",
         "pobierz_pozycje_remanentu",
         "pobierz_prog_uzasadnienia_korekty",
         "pobierz_prognoze_gotowki",
@@ -282,9 +280,17 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
         "pobierz_stan_kopii",
+        # Podglądy plików JPK czytają pliki zapisane na serwerze, nie na laptopie: JPK_KR_PD
+        # generuje serwer do `biezace/<rok>/jpk`, a kopia laptopa tego katalogu nie ma.
+        "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # Podsumowanie zamknięcia niesie artefakty (JPK, eksport KPiR), a `gotowy` sprawdza dysk serwera,
+        # gdzie te pliki leżą; kopia laptopa ich nie ma, więc odczyt idzie na serwer.
+        "pobierz_podsumowanie_zamkniecia",
+        # Lista dat zdarzeń z numerami wpisów do wycofania: numer ma być ten sam, który widzi serwer.
+        "zdarzenia_podmiotu_z_id",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
         "otwarte_proby_wysylki_jpk",
     }
@@ -420,6 +426,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_teksty_sprawozdania",
     "zapisz_zatrudnienie",
     "zapisz_zdarzenie_podmiotu",
+    "wycofaj_zdarzenie",
     "przyjmij_srodek_trwaly",
     "rozstrzygnij_probe_ksef_recznie",
     "zadeklaruj_przypadek_offline",

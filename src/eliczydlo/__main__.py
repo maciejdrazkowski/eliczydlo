@@ -12147,6 +12147,19 @@ def _polecenie_zdarzenia(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
+        if args.zdarzenia_polecenie == "lista":
+            wpisy = polecenia.zdarzenia_podmiotu_z_id(cfg, conn)
+            if not wpisy:
+                print("Brak zapisanych dat zdarzeń podmiotu.")
+            for wpis_id, zdarzenie in wpisy:
+                print(f"{wpis_id}\t{zdarzenie.rodzaj}\t{zdarzenie.data.isoformat()}")
+            return 0
+        if args.zdarzenia_polecenie == "wycofaj":
+            polecenia.wycofaj_zdarzenie(
+                cfg, conn, wpis_id=args.wpis, kontekst=_kontekst(cfg, "zdarzenia wycofaj")
+            )
+            print(f"Zdarzenie nr {args.wpis} wycofane (wpis w dzienniku zdarzeń).")
+            return 0
         if args.zdarzenia_polecenie == "pkd-potwierdz":
             potwierdzenie = polecenia.potwierdz_pkd(
                 cfg, conn, kontekst=_kontekst(cfg, "zdarzenia pkd-potwierdz")
@@ -17589,6 +17602,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="potwierdź, że firma ma kod PKD 2025 z konfiguracji (od 1.01.2027)",
     )
     zdarzenia_pkd_parser.set_defaults(zdarzenia_polecenie="pkd-potwierdz")
+    zdarzenia_lista_parser = zdarzenia_sub.add_parser(
+        "lista", help="zapisane daty zdarzeń z numerami wpisów (do wycofania)"
+    )
+    zdarzenia_lista_parser.set_defaults(zdarzenia_polecenie="lista")
+    zdarzenia_wycofaj_parser = zdarzenia_sub.add_parser(
+        "wycofaj", help="wycofaj zapisaną datę zdarzenia podmiotu (numer z `zdarzenia lista`)"
+    )
+    zdarzenia_wycofaj_parser.add_argument(
+        "--wpis", type=int, required=True, help="numer wpisu z `zdarzenia lista`"
+    )
+    zdarzenia_wycofaj_parser.set_defaults(zdarzenia_polecenie="wycofaj")
 
     spolka_parser = subparsers.add_parser(
         "spolka", help="spółka cywilna: wspólnicy, udziały i zaliczki PIT wspólników"
@@ -23614,6 +23638,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     if args.polecenie == "zdarzenia" and args.zdarzenia_polecenie == "dodaj":
         return _polecenie_zdarzenia(args)
     if args.polecenie == "zdarzenia" and args.zdarzenia_polecenie == "pkd-potwierdz":
+        return _polecenie_zdarzenia(args)
+    if args.polecenie == "zdarzenia" and args.zdarzenia_polecenie in ("lista", "wycofaj"):
         return _polecenie_zdarzenia(args)
     if args.polecenie == "diagnostyka" and args.diagnostyka_polecenie == "stan":
         return _polecenie_diagnostyka_stan(args)

@@ -677,6 +677,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
         (_MODUL_ADAPTERA, "potwierdz_pkd"),
         (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
+        (_MODUL_ADAPTERA, "wycofaj_zdarzenie"),
         (_MODUL_ADAPTERA, "wpisz_ogloszenie_likwidacji"),
         (_MODUL_ADAPTERA, "zapisz_umowe_placowa"),
         (_MODUL_ADAPTERA, "skoryguj_umowe_placowa"),

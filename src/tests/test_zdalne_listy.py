@@ -259,12 +259,24 @@ def test_odczyty_serwera_to_znany_zbior():
         # Podgląd JPK/UPO czyta pliki ZAPISANE NA SERWERZE (ścieżki z wierszy
         # `jpk_v7m_*`/`jpk_v7k_*`); podgląd pliku użytkownika idzie po
         # ODCZYTY_LOKALNE, bo plik czyta maszyna okna.
+        "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # Patrz klienci/zdalne.py: podsumowanie zamknięcia czyta artefakty z dysku serwera.
+        "pobierz_podsumowanie_zamkniecia",
+        "zdarzenia_podmiotu_z_id",
         # Nierozstrzygnięta próba wysyłki jest w bazie serwera, a kopia okna może jej jeszcze nie mieć.
         "otwarte_proby_wysylki_jpk",
     }
+
+
+def test_podsumowanie_zamkniecia_czyta_serwer():
+    """Okno kroku 7 pokazuje `Artefakt.gotowy` z dysku serwera, na którym leżą JPK i eksporty, więc
+    `pobierz_podsumowanie_zamkniecia` stoi na ODCZYTY_SERWERA. Na ODCZYTY_LOKALNE sprawdzałby dysk kopii
+    laptopa i pokazywał „Niedostępne” przy plikach, które istnieją na serwerze."""
+    assert "pobierz_podsumowanie_zamkniecia" in ODCZYTY_SERWERA
+    assert "pobierz_podsumowanie_zamkniecia" not in ODCZYTY_LOKALNE
 
 
 @pytest.mark.parametrize("funkcja", sorted(UZYCIA))
