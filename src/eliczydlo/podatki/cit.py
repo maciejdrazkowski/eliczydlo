@@ -1552,8 +1552,17 @@ def stawka_cit(
             "`cit stawka potwierdz` (albo w oknie i na stronie).",
             kod="podatki.cit_brak_potwierdzenia_stawki",
         )
-    if potwierdzenie.ust_1a or potwierdzenie.ust_1c or potwierdzenie.zyski_kapitalowe:
+    if potwierdzenie.ust_1a or potwierdzenie.ust_1c:
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    if potwierdzenie.zyski_kapitalowe:
+        raise PodatkiError(
+            f"Okres „{okres.nazwa}” ma zyski kapitałowe. Art. 19 ust. 1 pkt 2 stosuje 9 % tylko do przychodów "
+            "innych niż z zysków kapitałowych, a program nie rozdziela tych źródeł. Liczenie 19 % na całą "
+            "podstawę mogłoby zawyżyć podatek, więc program nie liczy zaliczki ani zeznania CIT-8. "
+            "CO ZROBIĆ: policz podatek poza programem albo, jeśli pomyłką było „tak”, popraw warunki "
+            "poleceniem `cit stawka potwierdz`.",
+            kod="podatki.cit_zyski_kapitalowe",
+        )
     dzien_wymagany = pierwszy_dzien_roboczy(okres.data_od)
     if potwierdzenie.dzien_kursu != dzien_wymagany:
         raise PodatkiError(

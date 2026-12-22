@@ -115,11 +115,20 @@ def test_wylaczenie_z_ust_1a_daje_19_procent(spolka):
     assert zaliczka.stawka == Decimal("0.19")
 
 
-def test_zyski_kapitalowe_daja_19_procent(spolka):
+def test_zyski_kapitalowe_odmawiaja_zaliczki_i_zeznania(spolka):
+    """Art. 19 ust. 1 pkt 2: 9 % dotyczy dochodów innych niż z zysków kapitałowych, więc przy zyskach
+    kapitałowych podatek dzieli się na dwa źródła. Program ich nie rozdziela i nie liczy 19 % na całość.
+    Przykład: dochód operacyjny 500 000 zł i zysk kapitałowy 1 000 zł. Poprawnie 9 % × 500 000 zł + 19 % × 1 000 zł
+    = 45 000 zł + 190 zł = 45 190 zł; 19 % na całość dawałoby 95 190 zł. Program odmawia, jak CIT-8.
+    """
     cfg, conn, okres_id, _ = spolka
     potwierdz_stawke_cit_testowo(conn, okres_id, zyski_kapitalowe=True)
-    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
-    assert zaliczka.stawka == Decimal("0.19")
+    with pytest.raises(PodatkiError) as blad_zaliczki:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
+    assert blad_zaliczki.value.kod == "podatki.cit_zyski_kapitalowe"
+    with pytest.raises(PodatkiError) as blad_zeznania:
+        uslugi_cit.ewidencja_roczna(cfg, conn, okres_id=okres_id)
+    assert blad_zeznania.value.kod == "podatki.cit_zyski_kapitalowe"
 
 
 def test_zaliczka_po_przekroczeniu_limitu_idzie_19_procent(spolka):
