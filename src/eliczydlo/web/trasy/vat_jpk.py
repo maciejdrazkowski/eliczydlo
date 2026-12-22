@@ -435,7 +435,11 @@ def eksport_rejestru_vat(
     rodzaj: str = Form(""),
     rok: str = Form(""),
 ) -> Response:
-    """Plik rejestru VAT sprzedaży albo zakupu za rok: ta sama usługa co `rejestr-vat eksportuj-*` i okno."""
+    """Plik rejestru VAT sprzedaży albo zakupu za rok: ta sama usługa co `rejestr-vat eksportuj-*` i okno.
+
+    Eksport nic nie zapisuje w bazie, więc nie idzie przez `operacje.jednorazowo`: token strony jest
+    jeden na cały widok, a zapamiętany wynik dostałby każdy kolejny rok z tym samym tokenem."""
+    operacje.sprawdz_token(token_operacji)
     if not rok.isdigit():
         raise HTTPException(status_code=400, detail="Podaj rok rejestru VAT.")
     rok_rejestru = int(rok)
@@ -453,8 +457,8 @@ def eksport_rejestru_vat(
                 return {"blad": f"Rejestr VAT {rodzaj} za {rok_rejestru} nie ma pozycji — nic do wyeksportowania."}
             return {"plik": str(sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "vat_rejestr_eksport", token_operacji, wykonaj)
-        return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport rejestru VAT", dozwolone_korzenie(kon.cfg))
+        wynik = operacje.wykonaj_bez_tokenu("vat_rejestr_eksport", wykonaj)
+        return odpowiedz_wyniku_pliku(request, wynik, "wykonano", "Eksport rejestru VAT", dozwolone_korzenie(kon.cfg))
 
 
 @router.post("/vat-jpk/generuj-v7m")
