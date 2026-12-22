@@ -412,7 +412,8 @@ def _wymagaj_metody_kwartalnej(
     dotyczy, powod_nieustalone = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
     if dotyczy is None:
         raise VatJpkError(
-            f"JPK_V7K za {okres} nie da się wygenerować: {powod_nieustalone}",
+            f"JPK_V7K za {okres} nie da się wygenerować: "
+            f"{powod_nieustalone or 'profil nie rozstrzyga statusu VAT tego okresu'}",
             kod="jpk.v7k_nieustalony",
         )
     if dotyczy is False:
@@ -461,7 +462,8 @@ def _wymagaj_metody_miesiecznej(
     dotyczy, powod_nieustalone = podatki_profil.jpk_dotyczy_okresu_z_powodem(cfg, conn, okres, cfg.data_rozpoczecia)
     if dotyczy is None:
         raise VatJpkError(
-            f"JPK_V7M za {okres} nie da się wygenerować: {powod_nieustalone}",
+            f"JPK_V7M za {okres} nie da się wygenerować: "
+            f"{powod_nieustalone or 'profil nie rozstrzyga statusu VAT tego okresu'}",
             kod="jpk.v7m_nieustalony",
         )
     if dotyczy is False:
