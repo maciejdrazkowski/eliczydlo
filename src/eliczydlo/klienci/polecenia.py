@@ -6756,8 +6756,10 @@ def domknij_rozrachunki_z_wyciagu(
 
 
 def rozrachunki_lista(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
+    kontekst: Kontekst,
     na_dzien: date | None = None,
     nip: str | None = None,
     rodzaj: Literal["naleznosc", "zobowiazanie"] | None = None,
@@ -6777,7 +6779,11 @@ def rozrachunki_lista(
 
 
 def rozliczenia_rozrachunku(
-    conn: sqlite3.Connection, rozrachunek_id: int
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    rozrachunek_id: int,
+    *,
+    kontekst: Kontekst,
 ) -> list[uslugi_ksiegi.Rozliczenie]:
     """Rozliczenia jednego rozrachunku: wskazują id, które podaje `cofnij`.
     Czysty odczyt."""
@@ -6785,8 +6791,10 @@ def rozliczenia_rozrachunku(
 
 
 def wiekowanie_rozrachunkow(
+    cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
+    kontekst: Kontekst,
     na_dzien: date,
     rodzaj: Literal["naleznosc", "zobowiazanie"],
     konto_syntetyczne: str | None = None,
@@ -10757,10 +10765,10 @@ def lista_rozrachunkow(
                     kwota=str(z.kwota),
                     wyciag_pozycja_id="" if z.wyciag_pozycja_id is None else str(z.wyciag_pozycja_id),
                 )
-                for z in rozliczenia_rozrachunku(conn, r.id)
+                for z in rozliczenia_rozrachunku(cfg, conn, r.id, kontekst=kontekst)
             ),
         )
-        for r in rozrachunki_lista(conn)
+        for r in rozrachunki_lista(cfg, conn, kontekst=kontekst)
     )
 
 

@@ -9,6 +9,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Rozrachunki w oknie dziennika: lista z rozliczeniami otwiera się w przewijanym oknie, więc zapisy do rozliczenia z jej dołu są widoczne i można przepisać ich id. Wcześniej okienko komunikatu obcinało listę za wysokością ekranu.
+- Podział wyniku finansowego: drugi podział z datą wcześniejszą niż poprzedni odmawia przed dekretem. Wcześniej zdejmował ten sam wynik z konta 860 drugi raz.
+- Korekta zaliczki od dostawcy (KOR_ZAL): komunikat podaje id dowodu tej faktury z rejestru dokumentów. Wcześniej odsyłał do listy dokumentów leżących, która tego dokumentu nie pokazuje.
+- Brutto z praw autorskich na liście płac: kwota mniejsza niż dwukrotność KUP twórcy jest odrzucana, a PIT-11 nie blokuje zlecenia z KUP bez tej kwoty. Okno obsługuje odmowę tego polecenia i odświeża listę po zapisie.
+- Księgi spółki: kontrahent z kropką albo literą w NIP-ie (np. `CHE-123.456.789`) dostaje konto `200.CHE123456789`, więc faktura przechodzi dekretację i rejestr VAT. Wpłata z wyciągu domyka rozrachunek na koncie, na którym ten rozrachunek powstał, także gdy konto założono przed zmianą (same cyfry); konta z dawnym kluczem nie są przenumerowywane. Pozabilansowe konto o numerze z pliku sprawozdania (np. 246) nie blokuje bilansu.
 - README zgodne z kodem: wysyłka JPK_V7M i JPK_V7K do bramki na środowisku testowym i produkcyjnym, zeznanie PIT-28 w XML, zakup w walucie obcej w księgach handlowych, zwolnienie SME, ulga na złe długi, zawieszenie VAT, prognoza spółki, konfiguracja serwera i formy prawne.
 - Okno zdalne: PIT-11, dane JPK (VAT i JPK, kwartalny V7K) i podgląd wezwania do zapłaty czytają pliki z serwera, więc idą przez serwer. Dotychczas PIT-11 odmawiał w oknie zdalnym, a korekta art. 89b znikała z JPK na kopii laptopa po cichu.
 - Korekta art. 89b: faktura zakupu, której XML wpisany w bazie nie istnieje, daje odmowę z podaniem pliku, a nie brak korekty. Skrzynka z kopii mówi, że tej korekty nie policzyła.

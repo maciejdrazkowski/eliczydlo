@@ -98,11 +98,11 @@ def _sprawdz_zapis_daty(data: str) -> None:
 
 
 def _nip_w_zapisie(nip: str | None) -> str | None:
-    """NIP bez spacji, myślników i przedrostka PL. Ten sam kontrahent z KSeF
+    """NIP bez spacji, myślników, kropek i przedrostka PL, ta sama postać co klucz konta rozrachunku (`ksiegi.rozrachunki._klucz_kontrahenta`). Ten sam kontrahent z KSeF
     (same cyfry) i z maila (z myślnikami) ma wpaść do jednego porównania duplikatu."""
     if nip is None:
         return None
-    czysty = re.sub(r"[\s-]", "", nip).upper()
+    czysty = re.sub(r"[^0-9A-Z]", "", nip.upper())
     if czysty.startswith("PL"):
         czysty = czysty[2:]
     return czysty or None
