@@ -27,8 +27,10 @@ def _zbieg_tytulow(baza_ksiegowa):
     zasiej_zbieg_tytulow(baza_ksiegowa)
 
 
-@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
-def test_wyliczenia_zgodne_z_adapterem_i_cli(klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys, forma_prawna):
+@pytest.mark.parametrize(("forma_prawna", "status"), [("jdg", "Zakończone"), ("sp_zoo", "Zablokowane")])
+def test_wyliczenia_zgodne_z_adapterem_i_cli(
+    klient, csrf_sesji, ustawienia, podmiot_web, baza_ksiegowa, capsys, forma_prawna, status
+):
     if forma_prawna == "jdg":
         zasiej_przychod(ustawienia.cfg, baza_ksiegowa)
     stan = polecenia.pobierz_stan_rozliczenia_miesiaca(ustawienia.cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
@@ -36,8 +38,12 @@ def test_wyliczenia_zgodne_z_adapterem_i_cli(klient, csrf_sesji, ustawienia, pod
     assert odp.status_code == 200
     tekst = tekst_strony(odp)
     krok = stan.kroki[3]
+    # Status przypięty do formy, zanim test rozgałęzi się po statusie: bez tego blokada JDG przeszłaby bez
+    # porównania kwot. JDG czyta PIT, składkę i VAT z przychodu KPiR z `zasiej_przychod`. Sp. z o.o. bez okresu
+    # obrotowego blokuje krok (`uslugi/rozliczenie.py`, tor ksiąg, `okres_obrotowy is None`).
+    assert krok.status == status
     _, wyjscie = uruchom_cli(podmiot_web, capsys, "rozliczenie", "status", "--okres", OKRES)
-    if krok.status == "Zablokowane":
+    if status == "Zablokowane":
         assert krok.powod_blokady in tekst
         assert "Wyliczenia (krok 4):" not in wyjscie
         return
@@ -95,7 +101,10 @@ def test_wyliczenia_spolki_z_okresem_i_kartoteka_cit_nie_odmawiaja_kpir(
     dane = polecenia.pobierz_wyliczenia_miesiaca(cfg, baza_ksiegowa, OKRES, kontekst=kontekst())
     assert dane.pozycje
     for pozycja in dane.pozycje:
-        assert pozycja.nazwa in tekst
+        assert pozycja.nazwa in tekst and kwota_lub_tekst(pozycja.kwota, pozycja.kwota_tekst) in tekst
+    # Zaliczka CIT za wrzesień: dochód narastająco 1 000,00 zł (700 Ma), stawka 9 % = 90,00 zł, zapłacono 0,00 zł.
+    cit = [pozycja for pozycja in dane.pozycje if pozycja.nazwa == "Zaliczka CIT"]
+    assert [pozycja.kwota_tekst for pozycja in cit] == ["90,00 zł"]
     assert f"Razem do zapłaty: {kwota_lub_tekst(dane.razem, dane.razem_tekst)}" in tekst
 
 
