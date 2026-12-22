@@ -1482,10 +1482,10 @@ def _dane_platnika(
     zbiory, fp_fs, fgsp = _osoby_do_rca(conn, miesiace, zatwierdzone)
     # Pusty zbiór RCA jest poprawny tylko wtedy, gdy są umowy z obowiązkiem (`_osoby_do_rca`
     # pilnuje, że każda z nich jest cała na zasiłku). Bez żadnej takiej umowy nie ma kogo zgłosić.
-    if zatwierdzone and not zbiory and not any(_umowy_z_obowiazkiem(conn, m) for m in miesiace):
-        # Zatwierdzona lista ma pozycje (pusta nie przechodzi zatwierdzenia), a `_zbierz_osoby` pomija tylko
-        # wypłaty bez kodu tytułu, więc zbiór pusty znaczy: same wypłaty bez tytułu. Bez zatwierdzonej listy
-        # pusty zbiór to JDG bez wypłat; jego blok dokłada `_platnik_jdg` niżej.
+    # Zatwierdzona lista ma pozycje (pusta nie przechodzi zatwierdzenia), a `_zbierz_osoby` pomija tylko
+    # wypłaty bez kodu tytułu, więc zbiór pusty znaczy: same wypłaty bez tytułu. U JDG właściciela dokłada
+    # blok `_platnik_jdg` niżej, więc DRA z samym jego blokiem powstaje: odmowa zostaje tylko dla spółki.
+    if zatwierdzone and not zbiory and not any(_umowy_z_obowiazkiem(conn, m) for m in miesiace) and cfg.forma_prawna != "jdg":
         raise NieprawidloweDaneError(
             f"Zatwierdzone listy z wypłatą w {okres} mają tylko wypłaty bez tytułu do ubezpieczeń "
             "(umowa o dzieło: art. 6 ust. 1, a zlecenie studenta do 26 lat: art. 6 ust. 4 ustawy o systemie ubezpieczeń społecznych), "
