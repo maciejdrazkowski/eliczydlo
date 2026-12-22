@@ -323,7 +323,8 @@ def test_zalacznik_cit8o_niesie_kazda_kolumne_straty_wlasna_kwota(spolka_2026):
 
     xml = wynik.sciezka.read_bytes()
     assert wynik.zalacznik_cit8o
-    assert etree.fromstring(xml).xpath("//c:Zalacznik_CIT-8_O", namespaces={"c": wzor_dla_roku(2026).przestrzen_nazw_cit8o})
+    ns = {"c": wzor_dla_roku(2026).przestrzen_nazw_cit8o}
+    assert etree.fromstring(xml).xpath("//c:Zalacznik_CIT-8_O", namespaces=ns)
     assert wynik.odliczenie_straty == Decimal("10000.00")
     assert wynik.podatek == Decimal("2700.00")
     assert _pozycja(xml, "P_109") == "10000.00"

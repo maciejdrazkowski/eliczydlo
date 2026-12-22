@@ -494,7 +494,8 @@ def test_dopasuj_i_eksportuj_regeneruje_plik_wyciagow(cfg, conn, tmp_path, konte
 
     zrodlo = REPO_ROOT / "src" / "tests" / "fixtures" / "wyciag_syntetyczny_20.sta"
     uslugi_bank.importuj_mt940_i_eksportuj(cfg, conn, zrodlo, kontekst=kontekst)
-    # Automat nie dopasuje bez waluty rachunku z kartoteki (NULL to nie PLN). Rachunek domyślny z fixture to ten sam IBAN, co w wyciągu.
+    # Automat nie dopasuje bez waluty rachunku z kartoteki (NULL to nie PLN).
+    # Rachunek domyślny z fixture ma ten sam IBAN, co wyciąg.
     conn.execute("UPDATE rachunek_bankowy SET waluta = 'PLN'")
     conn.commit()
     faktura_id = _dodaj_fakture_sprzedazy(
