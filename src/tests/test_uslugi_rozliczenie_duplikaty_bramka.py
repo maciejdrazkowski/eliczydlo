@@ -45,6 +45,7 @@ import pytest
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -52,11 +53,18 @@ from tests.test_uslugi_rozliczenie import zaksiegowana_faktura_zakupu
 
 OKRES = "2026-08"
 
+def _remanent_poczatkowy(conn: sqlite3.Connection) -> None:
+    """Remanent początkowy 2026 (pozycja nr 1 księgi): bez niego `zaksieguj_fakture_zakupu` odmawia, a każdy
+    scenariusz tego pliku zaczyna się od zaksięgowanych faktur."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+
+
 @pytest.fixture
 def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    _remanent_poczatkowy(polaczenie)
     yield polaczenie
     polaczenie.close()
 
@@ -198,8 +206,13 @@ def test_kopia_zaksiegowanej_faktury_nie_blokuje_zamkniecia(conn):
     """C103#7: „To duplikat” na parze (faktura już w księdze, jej kopia z maila bez wpisu) zdejmuje blokadę
     kopii. Przed poprawką bramka zgłasza kopię jako `dokument_niepowiazany` (blokada nieobchodzalna), mimo że
     werdykt `duplikat` już stoi, bo krok 1 nie czytał rozstrzygnięcia. Po poprawce kopia nie ma problemu."""
+    # Scena musi mieć prawdziwy wpis w księdze: `encja_id` bez faktury w tabeli nie jest zapisem, więc
+    # bramka słusznie uznałaby kopię za koszt bez wpisu.
+    faktura_id = zaksiegowana_faktura_zakupu(
+        conn, nr_ksef="9999999999-20260807-ABCDEF123456-C1", data="2026-08-15"
+    )
     zaksiegowana = _wstaw_dokument(
-        conn, nazwa="faktura.xml", numer="FZ/2026/0701", nip="5555555555", encja_id=1
+        conn, nazwa="faktura.xml", numer="FZ/2026/0701", nip="5555555555", encja_id=faktura_id
     )
     kopia = _wstaw_dokument(
         conn, nazwa="faktura.pdf", numer="FZ/2026/0701", nip="5555555555", encja_id=None
