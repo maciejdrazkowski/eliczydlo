@@ -15,6 +15,7 @@ from decimal import Decimal
 
 import pytest
 
+from eliczydlo.ksiegi import osoba
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import kontekst_testowy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -309,3 +310,42 @@ def test_bilans_otwarcia_jest_na_stronie_tylko_w_pierwszym_okresie(
     odp = klient.get(ADRES)
     assert f"{ADRES}/bilans-otwarcia" not in odp.text
     assert "tylko do pierwszego okresu spółki" in odp.text
+
+
+@pokrywa_mutacje("wprowadz_bilans_otwarcia")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_bilans_otwarcia_ze_strony_zapisuje_zapisy_i_wpis(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Udany POST bilansu w pierwszym okresie, który nie ma jeszcze bilansu: 130 Wn i 800 Ma po
+    5000,00 zł (500 000 groszy każda strona), jeden dekret i nowy wpis w dzienniku. Okres z id
+    trafia do formularza tak jak na stronie. Nie używa `zasiej_ksiegi`, bo ten zakłada bilans."""
+    kontekst = kontekst_testowy(reason="strona: okres bez bilansu", nip=ustawienia.cfg.firma_nip)
+    start, koniec = date(2026, 1, 1), date(2026, 12, 31)
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=kontekst, nazwa="2026", data_od=start, data_do=koniec
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=start)
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=kontekst, obowiazuje_od=start)
+    dekrety_przed = _dekrety(ustawienia)
+    zdarzenia_przed = int(wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen")[0][0])
+
+    odp = klient.post(
+        f"{ADRES}/bilans-otwarcia",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres": str(okres_id),
+            "opis_bilansu": "Bilans otwarcia testowy",
+            "konto": ["130", "800"],
+            "strona": ["Wn", "Ma"],
+            "kwota": ["5000,00", "5000,00"],
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Bilans otwarcia zaksięgowany" in odp.text
+    assert _dekrety(ustawienia) == dekrety_przed + 1
+    nowy_id = int(wiersze(ustawienia, "SELECT max(id) FROM dekret")[0][0])
+    assert _zapisy_dekretu(ustawienia, nowy_id) == [("130", "Wn", "5000.00"), ("800", "Ma", "5000.00")]
+    assert int(wiersze(ustawienia, "SELECT count(*) FROM dziennik_zdarzen")[0][0]) > zdarzenia_przed
