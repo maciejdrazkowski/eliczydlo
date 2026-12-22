@@ -109,8 +109,10 @@ def uruchom(
     jest nowym zapisem, a nie powtórką pierwszego. `odmowa_zwalnia_token` tylko dla tras, których odmowy
     padają przed pierwszym zapisem: poprawiony formularz z tym samym tokenem wtedy wykonuje się (bez
     przeładowania), a nie wraca stara odmowa. `odnow_token` (id ukrytego pola `token_operacji` w formularzu,
-    np. `tok-<cel>`) dostaje w odpowiedzi nowy token przez `hx-swap-oob`: po każdej odpowiedzi następne
-    wysłanie idzie nowym tokenem, a nie powtórką poprzedniego."""
+    np. `tok-<cel>`) dostaje w odpowiedzi nowy token przez `hx-swap-oob` po każdej odpowiedzi poza `w_toku`:
+    następne wysłanie idzie nowym tokenem, a nie powtórką poprzedniego. Przy `w_toku` (operacja jeszcze trwa
+    albo się przerwała) formularz zostaje przy tokenie, więc ponowne kliknięcie trafia w tę samą rezerwację
+    i nie wykonuje operacji drugi raz."""
     with otworz(request, ekran) as kon:
 
         def zrob() -> dict[str, object]:
@@ -132,7 +134,9 @@ def uruchom(
             "blad": wynik.get("blad", ""),
             "powtorka": stan == "powtorka",
             "odswiez": odswiez if "blad" not in wynik else "",
-            "odnow": {"id": odnow_token, "token": operacje.nowy_token()} if odnow_token else None,
+            "odnow": {"id": odnow_token, "token": operacje.nowy_token()}
+            if odnow_token and stan != "w_toku"
+            else None,
         },
         status_code=409 if stan == "w_toku" else 200,
     )
