@@ -439,8 +439,7 @@ def test_faktura_nadplacona_przydzialem_nie_stoi_na_liscie_z_ujemna_kwota(conn):
     wpłacie bezpośrednio), bo nie jest częścią należności przy nadpłacie."""
     fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
     _dodaj_fakture_sprzedazy(
-        conn, numer="FK/2026/1", data="2026-09-03", seria="FK", koryguje_fakture_id=fv1, typ_korekty=1,
-        pozycje=(("23", "-100.00", "-23.00"),),
+        conn, numer="FK/2026/1", data="2026-09-03", koryguje=fv1, pozycje=(("23", "-100.00", "-23.00"),)
     )
     wplata = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="zapłata rozdzielona")
     conn.execute(
