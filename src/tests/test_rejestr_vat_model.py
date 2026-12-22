@@ -756,6 +756,93 @@ def test_kasowy_zakup_bez_zaplaty_nie_ostrzega_o_okresie_wplywu(conn):
     assert rv.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=True) is None
 
 
+def _zakup_kasowy(
+    conn: sqlite3.Connection, *, nr_ksef: str, data: str, netto: str, vat: str, nr_korygowanej: str | None = None
+) -> int:
+    """Zakup od dostawcy na metodzie kasowej: `P_16` = 1 w XML, więc wiersz rejestru dostaje `kasowa = 1`. Korekta
+    wskazuje `nr_korygowanej` w `DaneFaKorygowanej`, tak jak zapisuje ją pobieranie z KSeF; zwykły zakup bierze
+    wspólny pomocnik `plik_xml_zakupu`."""
+    faktura_id = _dodaj_fakture_zakupu(conn, nr_ksef=nr_ksef, netto=netto, vat=vat, data=data, przyjecie_ksef=data)
+    if nr_korygowanej is None:
+        sciezka = plik_xml_zakupu(conn, f"kasowy-{nr_ksef}", p16="1")
+    else:
+        sciezka = str(Path(conn.execute("PRAGMA database_list").fetchone()[2]).parent / f"kasowy-{nr_ksef}.xml")
+        Path(sciezka).write_text(
+            f'<Faktura xmlns="{_NS["f"]}"><Fa><DaneFaKorygowanej>'
+            f"<NrKSeFFaKorygowanej>{nr_korygowanej}</NrKSeFFaKorygowanej></DaneFaKorygowanej>"
+            "<Adnotacje><P_16>1</P_16></Adnotacje></Fa></Faktura>",
+            encoding="utf-8",
+        )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (sciezka, faktura_id))
+    conn.commit()
+    return faktura_id
+
+
+def _korekta_kasowa_z_zaplata(conn: sqlite3.Connection) -> tuple[int, int]:
+    """Oryginał 1000,00 + 230,00 zł na metodzie kasowej, wpływ 10.02.2027, zapłacony w całości 10.02.2027 (1230,00 zł),
+    i korekta -100,00 + -23,00 zł (brutto -123,00 zł), wpływ 10.03.2027, okres wiersza 2027-03. Zwraca (oryginal, korekta)."""
+    oryginal = _zakup_kasowy(conn, nr_ksef="ORYG-KAS", data="2027-02-10", netto="1000.00", vat="230.00")
+    rv.zasilanie_zakup(conn, oryginal, prawo_do_odliczenia="pelne")
+    conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-02-10', '1230.00')",
+        (oryginal,),
+    )
+    conn.commit()
+    korekta = _zakup_kasowy(
+        conn, nr_ksef="KOR-KAS", data="2027-03-10", netto="-100.00", vat="-23.00", nr_korygowanej="ORYG-KAS"
+    )
+    rv.zasilanie_zakup(conn, korekta, prawo_do_odliczenia="pelne")
+    return oryginal, korekta
+
+
+def test_kasowa_korekta_ostrzega_okresem_zaplaty_faktury_pierwotnej(conn):
+    # Reęcznie: po korekcie do zapłaty zostaje 1230,00 - 123,00 = 1107,00 zł. Zapłacono 1230,00 zł, więc w marcu
+    # zmniejszenie to min(123,00; 1230,00 - 1107,00) = 123,00 zł. Korekta wchodzi do JPK za marzec, więc złożony marzec daje zdanie.
+    _, korekta = _korekta_kasowa_z_zaplata(conn)
+    assert tuple(
+        conn.execute("SELECT kasowa, okres FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (korekta,)).fetchone()
+    ) == (1, "2027-03")
+    assert rv.ostrzezenie_okresu_zakupu(conn, korekta, wysylka_z_programu=True) is None
+
+    _zloz_jpk_recznie(conn, "2027-03")
+
+    zdanie = rv.ostrzezenie_okresu_zakupu(conn, korekta, wysylka_z_programu=True)
+    assert zdanie is not None
+    assert "2027-03" in zdanie
+    assert "jpk v7m --okres 2027-03" in zdanie
+    assert "jpk wyslij --okres 2027-03" in zdanie
+
+
+def test_kasowa_korekta_nie_ostrzega_za_okres_przed_jej_wplywem(conn):
+    # Ten sam układ, ale złożony JPK tylko za luty (okres zapłaty oryginału). Korekta nie zmniejsza odliczenia w lutym,
+    # bo zmniejszenie zaczyna się od jej okresu, więc w lutym nie ma czego wskazać i zdanie nie powstaje.
+    _, korekta = _korekta_kasowa_z_zaplata(conn)
+    _zloz_jpk_recznie(conn, "2027-02")
+
+    assert rv.ostrzezenie_okresu_zakupu(conn, korekta, wysylka_z_programu=True) is None
+
+
+def test_kasowy_zakup_podaje_kazdy_zamkniety_okres_zaplaty(conn):
+    # Reęcznie: zakup 1000,00 + 230,00 zł (brutto 1230,00 zł), wpływ 10.02.2027 (okres 2027-02). Zapłaty po 615,00 zł:
+    # 10.03.2027 (marzec) i 10.04.2027 (kwiecień). Oba JPK złożone: zdanie wymienia oba okresy, każdy z własnymi poleceniami.
+    faktura_id = _zakup_kasowy(conn, nr_ksef="KAS-DWA", data="2027-02-10", netto="1000.00", vat="230.00")
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    for data in ("2027-03-10", "2027-04-10"):
+        conn.execute(
+            "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) VALUES (?, ?, '615.00')",
+            (faktura_id, data),
+        )
+    conn.commit()
+    _zloz_jpk_recznie(conn, "2027-03")
+    _zloz_jpk_recznie(conn, "2027-04")
+
+    zdanie = rv.ostrzezenie_okresu_zakupu(conn, faktura_id, wysylka_z_programu=True)
+    assert zdanie is not None
+    assert "jpk v7m --okres 2027-03" in zdanie and "jpk wyslij --okres 2027-03" in zdanie
+    assert "jpk v7m --okres 2027-04" in zdanie and "jpk wyslij --okres 2027-04" in zdanie
+
+
 def test_p6_w_otwartym_okresie_nie_dostaje_zdania(conn):
     # Ręcznie: wpływ 10.03.2027, wykonanie 5.03.2027, okres marzec 2027, żadnego złożenia nie ma: brak zdania.
     faktura_id = _dodaj_fakture_zakupu(conn, data="2027-03-10", przyjecie_ksef="2027-03-10")

@@ -3449,6 +3449,34 @@ def test_zaliczka_z_prawem_bez_pliku_xml_odmawia_bez_dekretu_rejestru_i_daty(
     assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (fv_id,)).fetchone()[0] is None
 
 
+def test_zaliczka_z_prawem_brak_bez_pliku_xml_przechodzi_bez_daty_wykonania(
+    spolka_2026: tuple[Konfiguracja, sqlite3.Connection], tmp_path: Path
+) -> None:
+    """Zaliczka z KSeF z prawem `brak` bez pliku XML. Wiersz bez prawa do odliczenia nie wchodzi do JPK, więc brak pliku
+    nie zatrzymuje dekretu: dekret powstaje, a data wykonania zostaje pusta, bo z XML nie ma czego odczytać. Odmowa przy
+    prawie `pelne` to osobny test wyżej, bo tam plik jest potrzebny."""
+    cfg, conn = spolka_2026
+    fv_id = _zaliczka_z_ksef_2026(conn, sciezka_xml=tmp_path / "zniknal.xml")
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zaliczka bez XML przy prawie brak"),
+        faktura_id=fv_id,
+        konto_kosztu=None,
+        konto_zaliczek=_KONTO_ZALICZEK,
+        termin=date(2026, 12, 24),
+        odliczenie="brak",
+        proporcja=None,
+        srodek_trwaly=False,
+    )
+
+    assert wynik.dekret_id is not None
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 1
+    assert conn.execute("SELECT prawo_do_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()[0] == "brak"
+    assert conn.execute("SELECT data_wykonania FROM faktura_zakupu WHERE id = ?", (fv_id,)).fetchone()[0] is None
+
+
 def test_korekta_zaliczki_dostawcy_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

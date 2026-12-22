@@ -705,6 +705,9 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
             "bez wpisu KPiR."
         )
         print(f"  {wynik.opis_kosztu}")
+        # Korekta tylko VAT zmienia okres odliczenia, więc zdanie o złożonym JPK jest tu tak samo potrzebne jak przy wpisie.
+        if wynik.informacja is not None:
+            print(wynik.informacja)
         conn.close()
         return 0
 

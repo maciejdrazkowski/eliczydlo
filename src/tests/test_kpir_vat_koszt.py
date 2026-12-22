@@ -643,3 +643,43 @@ def test_zdanie_korekty_tylko_vat_zalezy_od_formy_prawnej(conn, tmp_path, forma,
     assert ("jpk wyslij --okres 2027-03" in wynik.informacja) is wysyla
     assert ("poza programem" in wynik.informacja) is (not wysyla)
     assert "jpk v7m --okres 2027-03" in wynik.informacja
+
+
+def test_cli_korekta_tylko_vat_pokazuje_zdanie_o_zlozonym_jpk(tmp_path, capsys):
+    """CLI: korekta zmieniająca tylko VAT (oryginał z reprezentacji, bez wpisu KPiR) przy złożonym JPK za 2027-03 kończy
+    się zdaniem o tym okresie. Wcześniej polecenie kończyło się na koszcie i użytkownik nie wiedział, że trzeba skorygować JPK.
+    Jdg wysyła z programu, więc zdanie podaje `jpk wyslij`."""
+    from eliczydlo.__main__ import main
+
+    (tmp_path / "dane").mkdir()
+    (tmp_path / "config.toml").write_text(
+        '[baza]\nmigracja_przy_starcie = true\n\n[harmonogram]\nsystem = "schtasks"\n\n[firma]\nnip = "1122003017"\n'
+        'nazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        "[podatnik]\n"
+        'imie = "Jan"\nnazwisko = "Kowalski"\n'
+        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
+        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n"
+        '[sciezki]\nbaza_danych = "dane/k.db"\neksport = "dane/eksport"\n'
+        'biezace = "biezace"\n'
+        '[jpk]\nkod_urzedu_skarbowego = "0202"\n',
+        encoding="utf-8",
+    )
+    conn = db.polacz(tmp_path / "dane" / "k.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    _remanent_2027(conn)
+    korekta = _korekta_do_reprezentacji(conn, tmp_path, nr="CLI-KT")
+    _zloz_jpk_recznie(conn, "2027-03")
+    conn.close()
+
+    kod = main(
+        ["--config", str(tmp_path / "config.toml"), "kpir", "zaksieguj", "zakup", "--faktura-id", str(korekta),
+         "--miesiac", "2027-03", "--kolumna", "15", "--odliczenie", "pelne", "--przyczyna-korekty", "pozostale"]
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 0
+    assert "tylko w VAT" in wyjscie
+    assert "jpk v7m --okres 2027-03" in wyjscie
+    assert "jpk wyslij --okres 2027-03" in wyjscie
