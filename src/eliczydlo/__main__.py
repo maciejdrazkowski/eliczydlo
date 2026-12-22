@@ -17362,7 +17362,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     ord_int_doreczenie.add_argument("--id", required=True, type=int)
     ord_int_doreczenie.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD",
-        help="dzień doręczenia; przy e-doręczeniu dzień dowodu wysłania (art. 14d § 2)",
+        help="dzień doręczenia; przy e-doręczeniu dzień odebrania, a bez odebrania dzień po 14 dniach od wpłynięcia (art. 144a § 2)",
     )
     ord_int_wydanie = ord_int_sub.add_parser("wydanie", help="wpisz datę wydania interpretacji (art. 14d § 1)")
     ord_int_wydanie.add_argument("--id", required=True, type=int)

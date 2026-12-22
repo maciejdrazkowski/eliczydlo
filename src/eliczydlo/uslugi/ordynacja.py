@@ -319,7 +319,9 @@ def zapisz_wydanie_interpretacji(conn: sqlite3.Connection, kontekst: Kontekst, *
 def zapisz_doreczenie_interpretacji(
     conn: sqlite3.Connection, kontekst: Kontekst, *, wpis_id: int, data_doreczenia: str
 ) -> None:
-    """Wpisuje doręczenie interpretacji (dla doręczenia elektronicznego: dowód wysłania, art. 14d § 2).
+    """Wpisuje doręczenie interpretacji. Dla e-doręczenia to dzień odebrania (dowód otrzymania), a bez odebrania
+    dzień następujący po upływie 14 dni od wpłynięcia (art. 144a § 2 Ordynacji i art. 42 ustawy o doręczeniach
+    elektronicznych). Dowód wysłania nie jest doręczeniem: art. 14d § 2 dotyczy daty wydania w terminie.
     Data zapisuje się raz, bo od niej liczy się ochrona z art. 14k i 14m."""
     with operacja(conn, kontekst), transakcja(conn):
         _nie_uniewazniony(conn, "interpretacja_indywidualna", wpis_id, "Wniosek")
