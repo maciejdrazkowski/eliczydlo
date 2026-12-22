@@ -668,7 +668,7 @@ def csv_faktur_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> bytes:
                f.status_ksiegowania, f.sciezka_xml,
                CASE WHEN p.id IS NULL THEN 'nie' ELSE 'tak' END AS pominieta,
                COALESCE(p.powod, '') AS powod_pominiecia,
-               COALESCE(p.pominieto_ts, '') AS data_pominiecia
+               COALESCE(p.pominieto_ts, '') AS data_pominiecia, f.anulowany_powod
         FROM faktura_zakupu AS f
         LEFT JOIN pominiecie_faktury_zakupu AS p
                ON p.faktura_zakupu_id = f.id
@@ -690,6 +690,9 @@ def csv_faktur_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection) -> bytes:
         for w in wiersze:
             wiersz = dict(w)
             faktura_id = wiersz.pop("faktura_id")
+            # Wycofana dostawa (art. 17) ma znacznik w polu stanu księgowania, bez nowej kolumny; ten sam stan co lista.
+            if wiersz.pop("anulowany_powod") is not None:
+                wiersz["status_ksiegowania"] = "wycofana"
             wiersz["sciezka_xml"] = _sciezka_wzgledna(cfg, wiersz["sciezka_xml"])
             # Ta sama reguła co lista zakupów: wiersz VAT RR po korektach, bez korekt z własnym wierszem VATRRK.
             stan = rv_model.stan_rr_zakupu(conn, faktura_id)

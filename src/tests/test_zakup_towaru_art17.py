@@ -408,6 +408,33 @@ def _wycofaj(cfg, conn, faktura_id, *, data="2026-11-03", powod="błędna kwota 
     )
 
 
+def test_wycofana_dostawa_ma_znacznik_na_liscie_i_w_csv_bez_nowej_kolumny(cfg, conn):
+    """Wycofana dostawa ma „wycofana” w polu stanu: w liście zakupów i w CSV, w kolumnie `status_ksiegowania`,
+    bez nowej kolumny. Wpis w dzienniku i plik oczekujący idą w tej samej transakcji co wycofanie."""
+    import csv
+    import io
+
+    from eliczydlo.ksef import pull as ksef_pull
+    from eliczydlo.ksef.widok import faktury_zakupu_roku
+
+    wynik = _dodaj(cfg, conn)
+    (przed,) = [w for w in faktury_zakupu_roku(conn, 2026) if w.id == wynik.faktura_zakupu_id]
+    assert przed.status_opis != "wycofana" and not przed.wycofana
+
+    _wycofaj(cfg, conn, wynik.faktura_zakupu_id)
+
+    (po,) = [w for w in faktury_zakupu_roku(conn, 2026) if w.id == wynik.faktura_zakupu_id]
+    assert po.status_opis == "wycofana" and po.wycofana
+    wiersze = list(csv.DictReader(io.StringIO(ksef_pull.csv_faktur_zakupu(cfg, conn).decode("utf-8"))))
+    assert len(wiersze) == 1
+    assert wiersze[0]["status_ksiegowania"] == "wycofana"
+    assert "anulowany_powod" not in wiersze[0]
+    (wpis,) = conn.execute(
+        "SELECT id FROM dziennik_zdarzen WHERE operacja = 'faktura_zakupu_wycofana_art17'"
+    ).fetchall()
+    assert conn.execute("SELECT COUNT(*) FROM plik_oczekujacy WHERE wpis_id = ?", (wpis[0],)).fetchone()[0] == 1
+
+
 def test_wycofanie_dostawy_przyjetej_jako_srodek_to_odmowa_bez_zapisu(cfg, conn):
     """Zakup przyjęty jako środek trwały nie ma storna: program nie cofa odpisów amortyzacyjnych, więc odmawia
     i nic nie zapisuje. Liczby ręcznie: netto 10 000,00 zł, VAT 2 300,00 zł, środek 12 300,00 zł (netto + VAT nieodliczony)."""

@@ -1016,6 +1016,9 @@ def wycofaj_dostawe_art17(
     obowiązku VAT dostawy, faktura w ewidencji środków trwałych.
     Złożony JPK za okres dostawy nie blokuje wycofania: tak jak przy anulowaniu przemieszczenia komunikat mówi,
     że trzeba wysłać korektę ewidencji (art. 109 ust. 3e ustawy o VAT)."""
+    from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+    from eliczydlo.ksef import pull as ksef_pull
+
     powod_tekst = (powod or "").strip()
     if not powod_tekst:
         raise NieprawidloweDaneError(
@@ -1086,6 +1089,16 @@ def wycofaj_dostawe_art17(
             )
             kpir_model.zaksieguj_storno_zakupu(conn, faktura_zakupu_id=faktura_zakupu_id, data_zdarzenia=dzien)
             towar_art17.anuluj_dostawe(conn, faktura_zakupu_id=faktura_zakupu_id, powod=powod_tekst, data=dzien)
+            # Indeks faktur zakupu pokazuje wycofaną fakturę w polu stanu, więc idzie w tej samej transakcji.
+            zapisz_wpis_z_plikiem(
+                conn,
+                operacja="faktura_zakupu_wycofana_art17",
+                encja="faktura_zakupu",
+                encja_id=faktura_zakupu_id,
+                sciezka=ksef_pull.sciezka_csv(cfg),
+                bajty=ksef_pull.csv_faktur_zakupu(cfg, conn),
+                dane_po={"anulowany_powod": powod_tekst, "anulowano_data": dzien.isoformat()},
+            )
             okres_vat = obowiazek[:7]
             uwaga = _uwaga_korekt(conn, okres_vat, jpk=True, vat_ue=False)
         # Wycofany wiersz znika z eksportu zakupu (`anulowany_powod IS NULL`), więc plik za rok dostawy i za rok

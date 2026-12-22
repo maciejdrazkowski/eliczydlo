@@ -2518,6 +2518,30 @@ def test_wycofanie_dostawy_art17_wyslane_dwa_razy_stornuje_raz(
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed + 1
 
 
+@pokrywa_mutacje("wycofaj_dostawe_art17")
+@JDG
+def test_wycofana_dostawa_ma_znacznik_w_wierszu_listy_zakupow(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Po wycofaniu wiersz listy zakupów zostaje z numerem faktury, a w polu stanu stoi „wycofana”."""
+    _zapisz_dostawe_art17_zagraniczna(klient, csrf_sesji, ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-zakup/dostawa-art17/wycofaj",
+        data={
+            **_podstawa(csrf_sesji, "token-wycofaj-dostawe-art17-lista"),
+            "faktura_id": "1",
+            "data_storna": "2026-11-03",
+            "powod": "pomyłka",
+            "potwierdzenie": "ANULUJ DOSTAWĘ ART17 1",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+
+    strona = klient.get("/faktury-zakup?rok=2026").text
+    wiersze = [w for w in re.findall(r"<tr\b.*?</tr>", strona, re.S) if "DE-0001" in w]
+    assert len(wiersze) == 1 and "wycofana" in wiersze[0], wiersze
+
+
 # --- wyłączenie z art. 13 ust. 4: powrót i ustanie (ta sama droga co okno i CLI) ----------------
 
 
