@@ -5485,12 +5485,12 @@ def _pozycje_bialej_listy(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ..
                 kategoria="Do decyzji",
                 waga="Średni",
                 tytul=(
-                    f"Zapłata {_kwota_z_waluty(f.brutto, f.waluta)} — rachunek dostawcy "
+                    f"Zapłata {f.opis_brutto} — rachunek dostawcy "
                     "niesprawdzony na białej liście"
                 ),
                 zdanie=(
                     f"Faktura zakupu {f.numer_faktury} ({f.sprzedawca_nazwa}, "
-                    f"NIP {f.sprzedawca_nip}, {_kwota_z_waluty(f.brutto, f.waluta)} brutto, z "
+                    f"NIP {f.sprzedawca_nip}, {f.opis_brutto} brutto, z "
                     f"{f.data_wystawienia}) nie ma potwierdzenia rachunku w "
                     "wykazie MF. "
                     f"{ZDANIE_SKUTKU_SPOZA_WYKAZU} "

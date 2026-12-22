@@ -6612,7 +6612,8 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
             if args.faktura is not None
             else None
         )
-    except NieprawidloweDaneError as e:
+    except ValueError as e:
+        # `NieprawidloweDaneError` dziedziczy po `ValueError`, więc ta gałąź obejmuje też odmowy usługi.
         print(f"ODMOWA: {e}")
         return 1
     finally:
@@ -6625,8 +6626,8 @@ def _polecenie_kontrahenci_sprawdz_rachunek(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
-    """`kontrahenci do-zaplaty` — faktury zakupu powyżej 15 000 zł, dla których
-    nie ma jeszcze potwierdzenia rachunku w wykazie MF.
+    """`kontrahenci do-zaplaty` — faktury zakupu do zapłaty, każda z oznaczeniem progu 15 000 zł i stanu
+    sprawdzenia rachunku w wykazie MF.
 
     Przy każdej pozycji wypisana jest GOTOWA komenda sprawdzenia. Lista,
     która mówi wyłącznie „masz problem", zostawia właściciela ze składaniem
@@ -6634,7 +6635,6 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
     sprawdzenie zostaje odłożone „na później" i nie odbywa się wcale.
     Tytuł przelewu i komunikat MPP składa `uslugi.kontrahenci.do_zaplaty`
     (ta sama lista w oknie i na stronie)."""
-    from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     data_platnosci = date.fromisoformat(args.data) if args.data else date.today()
@@ -6645,25 +6645,26 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         conn.close()
 
     if not pozycje:
-        print(
-            "Żadna faktura zakupu powyżej 15 000 zł nie czeka na sprawdzenie "
-            "rachunku — nie ma dziś czego sprawdzać."
-        )
+        print("Żadna faktura zakupu nie czeka na zapłatę.")
         return 0
 
-    print(f"Faktury do zapłaty wymagające sprawdzenia rachunku: {len(pozycje)}")
+    print(f"Faktury zakupu do zapłaty: {len(pozycje)}")
     for pozycja in pozycje:
         faktura = pozycja.faktura
         print()
-        print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} (NIP {faktura.sprzedawca_nip})")
-        waluta_kwoty = "zł" if faktura.waluta == "PLN" else faktura.waluta
-        print(f"    brutto {formatuj_kwote(faktura.brutto)} {waluta_kwoty}, wystawiona {faktura.data_wystawienia}")
-        print(
-            "    kontrahenci sprawdz-rachunek "
-            f"--nip {faktura.sprzedawca_nip} "
-            f"--faktura {faktura.faktura_zakupu_id} "
-            f"--kwota {faktura.brutto} --rachunek NUMER_RACHUNKU_Z_FAKTURY"
-        )
+        nip_dostawcy = f"NIP {faktura.sprzedawca_nip}" if faktura.sprzedawca_nip else "bez NIP"
+        print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} ({nip_dostawcy})")
+        print(f"    brutto {faktura.opis_brutto}, wystawiona {faktura.data_wystawienia}")
+        print("    " + pozycja.oznaczenie_sprawdzenia)
+        # Bez NIP sprzedawcy (import usług, WNT) nie ma czego sprawdzić w wykazie MF, więc polecenia też nie ma.
+        if faktura.sprzedawca_nip:
+            kwota_polecenia = "" if faktura.brutto_pln is None else f"--kwota {faktura.brutto_pln} "
+            print(
+                "    kontrahenci sprawdz-rachunek "
+                f"--nip {faktura.sprzedawca_nip} "
+                f"--faktura {faktura.faktura_zakupu_id} "
+                f"{kwota_polecenia}--rachunek NUMER_RACHUNKU_Z_FAKTURY"
+            )
         if pozycja.tytul_przelewu is not None:
             print(f"    tytuł przelewu: {pozycja.tytul_przelewu}")
         elif pozycja.nieustalona is not None:
@@ -6742,6 +6743,42 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
         f"{dzien.isoformat()} za fakturę id={args.faktura}."
     )
     print(koszt.tekst)
+    return 0
+
+
+def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace) -> int:
+    """`kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --wpis ID --powod TEKST`: cofa zapłatę gotówką wpisu
+    `--wpis` tej faktury i zostawia w dzienniku jej dawny stan oraz powód. Bez `--wpis` niczego nie cofa, tylko
+    pokazuje ostatni wpis tej faktury z jego id. Okno i strona wołają tę samą usługę."""
+    from eliczydlo.core.kwoty import formatuj_kwote
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.wpis is None:
+            for pozycja in uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn):
+                if pozycja.faktura_zakupu_id == args.faktura:
+                    print(
+                        f"Ostatnia zapłata bez rachunku za fakturę {pozycja.numer_faktury}: wpis id={pozycja.wpis_id}, "
+                        f"{pozycja.data_ostatniej.isoformat()}, {formatuj_kwote(pozycja.kwota_ostatniej)} zł."
+                    )
+                    print(f"Nic nie cofnięto. Żeby ją cofnąć, podaj --wpis {pozycja.wpis_id}.")
+                    return 1
+            print(f"BŁĄD: Faktura zakupu o id={args.faktura} nie ma zapłaty bez rachunku do cofnięcia.")
+            return 1
+        kwota = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+            conn,
+            faktura_zakupu_id=args.faktura,
+            wpis_id=args.wpis,
+            powod=args.powod,
+            kontekst=_kontekst(cfg, "kontrahenci zaplata bez rachunku cofnij"),
+        )
+    except ValueError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Cofnięto zapłatę bez rachunku {formatuj_kwote(kwota)} zł za fakturę id={args.faktura}.")
     return 0
 
 
@@ -23512,7 +23549,6 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "i kwotą powyżej progu, chyba że opis wyciągu niesie podpole /VAT/; bez wartości domyślnej"
         ),
     )
-
     bank_rozstrzygnij_parser.add_argument(
         "--data-zlecenia",
         type=date.fromisoformat,
@@ -24397,6 +24433,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="YYYY-MM-DD",
         help="dzień zapłaty gotówką, WYMAGANY: od niego zależy miesiąc wyłączenia kosztu, program nie podstawia dzisiejszej daty",
     )
+
+    cofnij_zaplate_parser = kontrahenci_sub.add_parser(
+        "zaplata-bez-rachunku-cofnij",
+        help="cofnij zapłatę gotówką wskazanego wpisu tej faktury; powód zostaje w dzienniku",
+    )
+    cofnij_zaplate_parser.add_argument("--faktura", type=int, required=True, metavar="ID", help="id faktury zakupu")
+    cofnij_zaplate_parser.add_argument(
+        "--wpis",
+        type=int,
+        metavar="ID",
+        help="id wpisu zapłaty bez rachunku, który cofasz; musi być ostatnim wpisem tej faktury. "
+        "Bez tej opcji polecenie niczego nie cofa, tylko pokazuje ostatni wpis i jego id",
+    )
+    cofnij_zaplate_parser.add_argument("--powod", required=True, help="dlaczego cofasz zapłatę (zostaje w dzienniku)")
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
     kurs_parser = subparsers.add_parser(
@@ -27624,6 +27674,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku"
     ):
         return _polecenie_kontrahenci_zaplata_bez_rachunku(args)
+
+    if args.polecenie == "kontrahenci" and (
+        getattr(args, "kontrahenci_polecenie", None) == "zaplata-bez-rachunku-cofnij"
+    ):
+        return _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args)
 
     if args.polecenie == "kurs" and getattr(args, "kurs_polecenie", None) == "uzupelnij":
         return _polecenie_kurs_uzupelnij(args)

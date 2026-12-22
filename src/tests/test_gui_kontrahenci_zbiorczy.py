@@ -31,6 +31,7 @@ def _platnosc(numer: str, nr_ksef: str, zbiorczy: TytulZbiorczy | None) -> Platn
         sprzedawca_nazwa="Dostawca testowy",
         brutto=Decimal("24600.00"),
         data_wystawienia="2027-03-02",
+        brutto_pln=Decimal("24600.00"),
         nr_ksef=nr_ksef,
     )
     return PlatnoscDoZaplaty(

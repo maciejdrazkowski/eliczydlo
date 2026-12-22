@@ -3128,7 +3128,14 @@ def pobierz_do_zaplaty(
 def pobierz_faktury_do_sprawdzenia_rachunku(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> list[FakturaDoSprawdzenia]:
-    return uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+    return uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)
+
+
+def pobierz_faktury_z_zaplata_bez_rachunku(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_kontrahenci.FakturaZZaplataBezRachunku, ...]:
+    """Faktury z zapłatą bez rachunku, które można cofnąć: ta sama funkcja co CLI, okno i strona."""
+    return uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn)
 
 
 def sprawdz_rachunek_dostawcy(
@@ -3198,6 +3205,26 @@ def zapisz_zaplate_bez_rachunku(
         faktura_zakupu_id=faktura_zakupu_id,
         data=data,
         kwota_tekst=kwota_tekst,
+        kontekst=kontekst,
+    )
+
+
+def cofnij_zaplate_bez_rachunku(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    wpis_id: int,
+    powod: str,
+    *,
+    kontekst: Kontekst,
+) -> Decimal:
+    """Cofa zapłatę gotówką `wpis_id` tej faktury, pokazaną użytkownikowi; usługa odmawia, gdy nie jest to ostatni wpis
+    faktury. Powód zostaje w dzienniku. Zwraca cofniętą kwotę."""
+    return uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
+        conn,
+        faktura_zakupu_id=faktura_zakupu_id,
+        wpis_id=wpis_id,
+        powod=powod,
         kontekst=kontekst,
     )
 

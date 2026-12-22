@@ -187,6 +187,8 @@ MAPA: dict[str, Wpis] = {
     # ZAW-NR i zapłata gotówką z listy „Do zapłaty” (okno i strona, ta sama usługa co `kontrahenci zaw-nr` i `zaplata-bez-rachunku`).
     "zapisz_zawiadomienie_zaw_nr": Wpis("kontrahenci", "2"),
     "zapisz_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
+    # Cofnięcie ostatniej zapłaty gotówką (z powodem w dzienniku): okno, strona i CLI wołają tę samą usługę.
+    "cofnij_zaplate_bez_rachunku": Wpis("kontrahenci", "2"),
     "oznacz_dokument_duplikatem": Wpis("dokumenty", "2"),
     "oznacz_dokumenty_rozne": Wpis("dokumenty", "2"),
     "ustaw_date_dokumentu": Wpis("dokumenty", "2"),

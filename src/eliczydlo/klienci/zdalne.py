@@ -196,6 +196,8 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_ewidencje_ryczalt",
         "pobierz_ewidencje_wplat",
         "pobierz_faktury_do_sprawdzenia_rachunku",
+        # Lista zapłat bez rachunku do cofnięcia (okno i strona) czyta kopię bazy; cofnięcie to zapis w `ZAPISY`.
+        "pobierz_faktury_z_zaplata_bez_rachunku",
         "pobierz_faktury_sprzedazy",
         "pobierz_faktury_zakupu",
         "pobierz_gotowosc_roku",
@@ -681,6 +683,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "potwierdz_brak_sprzedazy_ioss",
     "cofnij_brak_sprzedazy_ioss",
     "zapisz_zaplate_bez_rachunku",
+    "cofnij_zaplate_bez_rachunku",
     "zapisz_zawiadomienie_zaw_nr",
     "zapisz_wnt_ue",
     "zapisz_import_ue",
@@ -888,6 +891,8 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "storno_raportu_kasy",
         # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.
         "cofnij_zaplate_kasowa",
+        # Cofnięcie zapłaty gotówką zmienia koszt w KPiR i zapis dziennika, więc potwierdza się je przed zapisem.
+        "cofnij_zaplate_bez_rachunku",
         # Wycofanie czynności PCC usuwa wpis z rejestru i pozycję w skrzynce, więc potwierdza się je przed zapisem.
         "wycofaj_czynnosc_cywilnoprawna",
         # Wycofanie remanentu miesięcznego usuwa stan z łańcucha różnic roku, więc potwierdza się je przed zapisem.

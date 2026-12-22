@@ -30,6 +30,7 @@ from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci, _DodajKontrahent
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.kontrahenci.gus import WynikGus
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 from tests.test_kontrahenci_gus import _SID_ATRAPA, _koperta, _mtom, _raport_podmiotu
 from tests.test_kontrahenci_vies import _odpowiedz_wazna
@@ -485,7 +486,7 @@ _RACHUNEK = "61 1090 1014 0000 0712 1981 2874"
 _REQUEST_ID = "MF-GUI-0001"
 
 
-def _zasiej_fakture_zakupu(conn, brutto: str = "18450.00", numer: str = "FZ/1") -> int:
+def _zasiej_fakture_zakupu(conn, brutto: str = "18450.00", numer: str = "FZ/1", nip: str = _NIP_DOSTAWCY) -> int:
     # Faktura datowana na DZIŚ, nie na zaszyty dzień sierpnia 2026.
     # `liczniki_bialej_listy` liczy WYŁĄCZNIE faktury z bieżącego
     # miesiąca (ekran wysyła `date.today` jako okres), więc stała data
@@ -508,7 +509,7 @@ def _zasiej_fakture_zakupu(conn, brutto: str = "18450.00", numer: str = "FZ/1") 
         (
             f"KSEF-{numer}",
             numer,
-            _NIP_DOSTAWCY,
+            nip,
             NIP_TESTOWY,
             data,
             f"{data}T10:00:00Z",
@@ -565,6 +566,7 @@ def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
         "kontrahenci_do_zaplaty",
         "kontrahenci_wiersze",
         "kontrahenci_liczniki_bialej_listy",
+        "kontrahenci_zaplaty_do_cofniecia",
     }
 
     def _wszystkie_dotarly(id_polecenia: str, _wynik: object) -> bool:
@@ -578,9 +580,10 @@ def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
         ekran.odswiez()
 
 
-def test_sekcja_do_zaplaty_pokazuje_fakture_od_progu(qtbot, watek_gotowy, pomost_zadan):
-    """Faktura powyżej 15 000 zł bez sprawdzonego rachunku ma być widoczna bez
-    szukania — pominięta kosztuje podatek, nie wygodę."""
+def test_sekcja_do_zaplaty_pokazuje_wszystkie_faktury_zakupu(qtbot, watek_gotowy, pomost_zadan):
+    """Lista „Do zapłaty” ma każdą fakturę zakupu, także poniżej progu: art. 108g nie ma progu, a próg 15 000 zł
+    tylko oznacza, kiedy sprawdzenie rachunku jest obowiązkowe. Faktura 9 000 zł nie jest pominięta, ma zdanie
+    „nieobowiązkowe”."""
     cfg, watek = watek_gotowy
     _zasiej_fakture_zakupu(watek.conn)
     _zasiej_fakture_zakupu(watek.conn, brutto="9000.00", numer="FZ/2")
@@ -589,11 +592,13 @@ def test_sekcja_do_zaplaty_pokazuje_fakture_od_progu(qtbot, watek_gotowy, pomost
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
-    assert ekran._tabela_do_zaplaty.rowCount() == 1
+    assert ekran._tabela_do_zaplaty.rowCount() == 2
     assert ekran._tabela_do_zaplaty.item(0, 0).text() == "FZ/1"
     assert ekran._tabela_do_zaplaty.item(0, 2).text() == _NIP_DOSTAWCY
     assert ekran._tabela_do_zaplaty.item(0, 3).text() == "18450,00 zł"
-    # niepusty stan ma PUSTE zdanie — inaczej „Brak faktur…"
+    assert ekran._tabela_do_zaplaty.item(1, 0).text() == "FZ/2"
+    assert "sprawdzenie rachunku nieobowiązkowe" in ekran._tabela_do_zaplaty.item(1, 7).text()
+    # niepusty stan ma PUSTE zdanie — inaczej „Żadna faktura…"
     # wisiałoby nad tabelą, która akurat pokazuje fakturę.
     assert ekran._werdykt_do_zaplaty.text() == ""
 
@@ -610,7 +615,7 @@ def test_sekcja_do_zaplaty_pusta_pokazuje_zdanie(qtbot, watek_gotowy, pomost_zad
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
     assert ekran._tabela_do_zaplaty.rowCount() == 0
-    assert "brak" in ekran._werdykt_do_zaplaty.text().lower()
+    assert "żadna faktura" in ekran._werdykt_do_zaplaty.text().lower()
 
 
 def test_sprawdzenie_bez_zaznaczonej_faktury_ostrzega(qtbot, watek_gotowy, monkeypatch):
@@ -681,7 +686,49 @@ def test_odmowa_pokazuje_caly_komunikat_i_nie_zdejmuje_faktury(
     )
 
 
-def test_potwierdzenie_zdejmuje_fakture_z_listy_do_zaplaty(
+def test_dowod_rachunku_trafia_do_zaznaczonej_faktury_a_nie_do_pierwszej(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Dwie faktury od progu: FZ/1 za 18 450,00 zł od 1111111111 (pierwszy wiersz) i FZ/2 za 21 000,00 zł od
+    2222222222 (drugi wiersz). Zaznaczona jest FZ/2, więc dowód ma nieść jej id i kwotę 21000.00, a obie faktury zostają na liście."""
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    _zasiej_fakture_zakupu(watek.conn, brutto="18450.00", numer="FZ/1")
+    id_drugiej = _zasiej_fakture_zakupu(watek.conn, brutto="21000.00", numer="FZ/2", nip="2222222222")
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    numery = [ekran._tabela_do_zaplaty.item(i, 0).text() for i in range(ekran._tabela_do_zaplaty.rowCount())]
+    # Warunek wstępny testu: zaznaczona faktura nie jest pierwszym wierszem, inaczej wybór „pierwszego” przechodzi.
+    assert numery == ["FZ/1", "FZ/2"]
+    monkeypatch.setattr("eliczydlo.gui.screens.kontrahenci.QMessageBox.information", lambda *a, **k: None)
+    ekran._tabela_do_zaplaty.selectRow(numery.index("FZ/2"))
+    with httpx.Client(transport=_transport_mf("TAK")) as mock_client:
+        _sprawdzenie_z_mockiem(monkeypatch, mock_client)
+        ekran._pole_rachunek.setText(_RACHUNEK)
+        with qtbot.waitSignal(
+            pomost_zadan.wynik_gotowy,
+            timeout=5000,
+            check_params_cb=lambda id_p, _w: id_p == "kontrahenci_do_zaplaty",
+        ):
+            ekran._przycisk_sprawdz_rachunek.click()
+
+    def _odczyt(c):
+        c.row_factory = None
+        return c.execute(
+            "SELECT faktura_zakupu_id, kwota_transakcji, request_id FROM weryfikacja_rachunku"
+        ).fetchone()
+
+    assert _z_dysku(sciezka_bazy, _odczyt) == (id_drugiej, "21000.00", _REQUEST_ID)
+    # Sprawdzenie nie zdejmuje faktury z listy: obie zostają, a FZ/2 niesie dzień ostatniego sprawdzenia.
+    assert ekran._tabela_do_zaplaty.rowCount() == 2
+    assert ekran._tabela_do_zaplaty.item(0, 0).text() == "FZ/1"
+    assert ekran._tabela_do_zaplaty.item(1, 0).text() == "FZ/2"
+    assert "ostatnie pozytywne sprawdzenie rachunku" in ekran._tabela_do_zaplaty.item(1, 7).text()
+
+
+def test_potwierdzenie_zostawia_fakture_na_liscie_z_dniem_sprawdzenia(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
@@ -709,7 +756,9 @@ def test_potwierdzenie_zdejmuje_fakture_z_listy_do_zaplaty(
         ):
             ekran._przycisk_sprawdz_rachunek.click()
 
-    assert ekran._tabela_do_zaplaty.rowCount() == 0
+    # Pozytywne sprawdzenie nie zdejmuje faktury: wiersz zostaje z dniem ostatniego sprawdzenia.
+    assert ekran._tabela_do_zaplaty.rowCount() == 1
+    assert "ostatnie pozytywne sprawdzenie rachunku" in ekran._tabela_do_zaplaty.item(0, 7).text()
 
     # `_z_dysku`, NIE `watek.conn`: `check_params_cb` wyżej czeka na
     # `kontrahenci_do_zaplaty`, DRUGIE z czterech zadań, które
@@ -954,6 +1003,10 @@ def test_historia_rachunku_pokazuje_wpisy_z_request_id_i_stanem(
         watek.conn, nip=_NIP_DOSTAWCY, rachunek=_RACHUNEK,
         data_sprawdzenia="2026-08-01", przypisany=1, request_id=_REQUEST_ID,
     )
+    _zapisz_weryfikacje(
+        watek.conn, nip=_NIP_DOSTAWCY, rachunek=_RACHUNEK,
+        data_sprawdzenia="2026-09-01", przypisany=None, blad="MF niedostępne",
+    )
 
     ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
@@ -973,12 +1026,12 @@ def test_historia_rachunku_pokazuje_wpisy_z_request_id_i_stanem(
         ekran._przycisk_historia_rachunku.click()
 
     assert len(komunikaty) == 1
-    tresc = komunikaty[0]
-    assert "2026-08-01" in tresc
-    assert "w wykazie (zweryfikowany)" in tresc
-    assert "2026-07-01" in tresc
-    assert "POZA wykazem" in tresc
-    assert _REQUEST_ID in tresc
+    linie = komunikaty[0].splitlines()
+    # Każdy wpis to cała linia (data, stan, powód), a nie podciąg: odwrócenie stanu albo gałąź błędu muszą być widoczne.
+    assert "2026-07-01  POZA wykazem" in linie
+    assert "2026-08-01  w wykazie (zweryfikowany)" in linie
+    assert "2026-09-01  BŁĄD zapytania: MF niedostępne" in linie
+    assert f"    request_id: {_REQUEST_ID}" in linie
 
 
 def test_pokaz_historie_rachunku_pusta_pokazuje_komunikat(qtbot, watek_gotowy, monkeypatch):
@@ -1131,26 +1184,38 @@ def _sprawdz_gus_z_mockiem(
 
 def test_dodaj_kontrahenta_z_ekranu_zapisuje_do_cache_i_dziennika(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
     """Okno woła `polecenia.zapisz_kontrahenta` przez prawdziwy `WatekBazy`: wiersz w cache
-    i wpis `kontrahent_zapisany_recznie`. Dialog podmieniony tylko w getterach pól."""
+    z nazwą i adresem z PRAWDZIWYCH pól dialogu oraz wpis `kontrahent_zapisany_recznie`."""
     cfg, watek = watek_gotowy
     ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     qtbot.waitUntil(lambda: ekran._model.rowCount() == 0 and not ekran._zaslona.isVisible(), timeout=5000)
 
-    monkeypatch.setattr(_DodajKontrahentaDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    monkeypatch.setattr(_DodajKontrahentaDialog, "nip", lambda self: "1112223344")
-    monkeypatch.setattr(_DodajKontrahentaDialog, "nazwa", lambda self: "Ręczny Kontrahent")
-    monkeypatch.setattr(_DodajKontrahentaDialog, "adres", lambda self: "ul. Ręczna 2")
+    def _wypelnij_i_zatwierdz(self):
+        # Teksty wpisane w prawdziwe pola dialogu: zamiana nazwy z adresem zmieni wynik testu.
+        self._nip.setText("1112223344")
+        self._nazwa.setText("Ręczny Kontrahent")
+        self._adres.setText("ul. Ręczna 2")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_DodajKontrahentaDialog, "exec", _wypelnij_i_zatwierdz)
     monkeypatch.setattr(QMessageBox, "information", lambda *a, **kw: None)
 
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DODAJ, timeout=5000):
         ekran._dodaj_kontrahenta()
 
+    sciezka_bazy = cfg.katalog_glowny / "test.db"
     wpisy = _z_dysku(
-        cfg.katalog_glowny / "test.db",
-        lambda c: c.execute("SELECT nip, nazwa FROM kontrahenci_cache WHERE nip = '1112223344'").fetchall(),
+        sciezka_bazy,
+        lambda c: c.execute("SELECT nip, nazwa, adres FROM kontrahenci_cache WHERE nip = '1112223344'").fetchall(),
     )
-    assert wpisy == [("1112223344", "Ręczny Kontrahent")]
+    assert wpisy == [("1112223344", "Ręczny Kontrahent", "ul. Ręczna 2")]
+    dziennik = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute(
+            "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kontrahent_zapisany_recznie'"
+        ).fetchone()[0],
+    )
+    assert dziennik == 1
 
 
 def test_przycisk_dodaj_kontrahenta_jest_w_ukladzie_ekranu(qtbot, watek_gotowy):
@@ -1228,6 +1293,37 @@ def test_sprawdz_gus_testowy_nie_zmienia_listy(qtbot, watek_gotowy, pomost_zadan
     assert ekran._model.rowCount() == 1
     nipy = {ekran._model.wiersz(i).nip for i in range(ekran._model.rowCount())}
     assert _NIP_GUS not in nipy
+
+
+def test_sprawdz_gus_wysyla_do_adaptera_srodowisko_wybrane_w_oknie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Combo GUS ma wpływ na zlecenie: po wyborze „prod” adapter dostaje `srodowisko="prod"`, a nie na sztywno
+    „test”. Adapter jest podmieniony stubem bez sieci i sekretów; zwraca wynik prod, więc okno pisze „Środowisko: prod.”."""
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    wywolania: list[str] = []
+
+    def _adapter(cfg_, conn, nip, *, srodowisko, kontekst, client=None):
+        wywolania.append(srodowisko)
+        return WynikGus(nip=nip, srodowisko=srodowisko, znaleziony=False)
+
+    komunikaty: list[str] = []
+    monkeypatch.setattr(polecenia, "sprawdz_kontrahenta_gus", _adapter)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.information",
+        lambda parent, tytul, tresc, *a, **k: komunikaty.append(tresc),
+    )
+    ekran._srodowisko_gus.setCurrentText("prod")
+    ekran._pole_nip_gus.setText(_NIP_GUS)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == "kontrahenci_sprawdz_gus",
+    ):
+        ekran._przycisk_sprawdz_gus.click()
+
+    assert wywolania == ["prod"]
+    assert komunikaty == ["Środowisko: prod.\nNIP 1111111111: NIEZNALEZIONY w rejestrze REGON (GUS)."]
 
 
 def test_sprawdz_vies_pokazuje_wynik_i_zostawia_dowod_w_dzienniku(
@@ -1324,6 +1420,8 @@ def test_zaw_nr_bez_zaznaczenia_albo_bez_daty_ostrzega_i_nic_nie_zapisuje(
     assert ostrzezenia == ["Nie wybrano faktury"]
 
     ekran._tabela_do_zaplaty.selectRow(0)
+    # Wybór faktury czyści pole rachunku i datę, więc rachunek wpisuje się po nim.
+    ekran._pole_rachunek.setText(_RACHUNEK)
     ekran._data_zaw_nr.setDate(ekran._data_zaw_nr.minimumDate())
     ekran._przycisk_zaw_nr.click()
     assert ostrzezenia == ["Nie wybrano faktury", "Brak daty"]
@@ -1366,6 +1464,33 @@ def test_zapis_zaw_nr_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
     assert _z_dysku(sciezka_bazy, _odczyt) == (_NIP_DOSTAWCY, "61109010140000071219812874", "2026-10-05")
 
 
+def test_faktura_bez_nip_sprzedawcy_ma_pusta_komorke_i_nie_zleca_sprawdzenia(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Faktura bez NIP sprzedawcy zostaje na liście z pustą komórką NIP. Sprawdzenie rachunku nic nie zleca
+    i pokazuje ostrzeżenie, bo wykaz nie ma o co zapytać."""
+    cfg, watek = watek_gotowy
+    _zasiej_fakture_zakupu(watek.conn, brutto="500.00", numer="FZ/BEZ-NIP", nip=None)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    assert ekran._tabela_do_zaplaty.item(0, 2).text() == ""
+
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.kontrahenci.QMessageBox.warning", lambda *a, **k: ostrzezenia.append(a)
+    )
+    wyslane: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._pole_rachunek.setText(_RACHUNEK)
+    ekran._sprawdz_rachunek()
+
+    assert len(ostrzezenia) == 1
+    assert "NIP sprzedawcy" in ostrzezenia[0][2]
+    assert wyslane == []
+
+
 def test_zaplata_gotowka_zapisuje_wiersz_i_pokazuje_zmniejszenie_kosztow(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -1388,7 +1513,11 @@ def test_zaplata_gotowka_zapisuje_wiersz_i_pokazuje_zmniejszenie_kosztow(
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAPLATA_BEZ_RACHUNKU, timeout=5000):
         ekran._przycisk_zaplata.click()
 
-    assert komunikaty == ["Zapisano zapłatę bez rachunku 18450,00 zł."]
+    # Potwierdzenie mówi, za którą fakturę poszła zapłata, i pola zapisu są puste, więc drugi klik nic nie dopisze.
+    numer = ekran._pozycje_do_zaplaty[0].numer_faktury
+    assert komunikaty == [f"Zapisano zapłatę bez rachunku 18450,00 zł za fakturę {numer}."]
+    assert ekran._pole_kwota_zaplaty.text() == ""
+    assert ekran._data_zaplaty.wartosc() is None
     qtbot.waitUntil(lambda: "o 18450,00 zł" in ekran._werdykt_kosztu.text(), timeout=5000)
 
     assert _z_dysku(
@@ -1397,13 +1526,32 @@ def test_zaplata_gotowka_zapisuje_wiersz_i_pokazuje_zmniejszenie_kosztow(
     ) == [(id_faktury, "18450.00")]
 
 
+def test_zmiana_zaznaczenia_czysci_pola_zapisu_zaplaty(qtbot, watek_gotowy, pomost_zadan):
+    """Kwota i data wpisane przy jednej fakturze nie przechodzą na inną po zmianie zaznaczenia: inaczej
+    zapłata 18 450,00 zł z 24.10 trafiłaby do faktury, której nikt nie wybrał."""
+    cfg, watek = watek_gotowy
+    _zaplata_wybrana_faktura(watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._pole_kwota_zaplaty.setText("18450,00")
+    ekran._data_zaplaty.setDate(QDate(2026, 10, 24))
+    ekran._tabela_do_zaplaty.clearSelection()
+
+    assert ekran._pole_kwota_zaplaty.text() == ""
+    assert ekran._data_zaplaty.wartosc() is None
+    assert ekran._zaznaczona_pozycja() is None
+
+
 def test_zaplata_gotowka_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """C038#9: po zapisie gotówki za fakturę w EUR okno pokazuje ostrzeżenie o różnicy kursowej, której program nie liczy."""
     cfg, watek = watek_gotowy
     id_faktury = _zaplata_wybrana_faktura(watek)
-    watek.conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (id_faktury,))
+    watek.conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.0000' WHERE id = ?", (id_faktury,))
     watek.conn.commit()
     ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
@@ -1420,7 +1568,7 @@ def test_zaplata_gotowka_za_fakture_w_walucie_obcej_pokazuje_ostrzezenie(
     with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAPLATA_BEZ_RACHUNKU, timeout=5000):
         ekran._przycisk_zaplata.click()
 
-    assert komunikaty == ["Zapisano zapłatę bez rachunku 18450,00 zł."]
+    assert komunikaty == ["Zapisano zapłatę bez rachunku 18450,00 zł za fakturę FZ/1."]
     qtbot.waitUntil(lambda: "w walucie EUR" in ekran._werdykt_kosztu.text(), timeout=5000)
     assert "program nie liczy różnicy kursowej" in ekran._werdykt_kosztu.text()
 
@@ -1486,4 +1634,53 @@ def test_opis_bramki_do_zaplaty_z_rejestru(qtbot, monkeypatch, watek_gotowy):
     monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
     ekran.odswiez()
     opisy = [k.get("opis") for k in wyslane]
-    assert "Faktury powyżej 20 000 zł czekające na sprawdzenie rachunku" in opisy
+    assert "Faktury zakupu do zapłaty, próg sprawdzenia rachunku 20 000 zł" in opisy
+
+
+def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_z_listy_do_cofniecia(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Faktura 14 999,99 zł poniżej progu, opłacona w całości przez pomyłkę: wypada z „Do zapłaty”, ale okno pokazuje ją
+    na liście do cofnięcia i cofnięcie zdejmuje wpis. Przed poprawką cofnięcie brało fakturę z „Do zapłaty”, więc tej
+    faktury nie dawało się cofnąć. Po cofnięciu lista „Do zapłaty” odświeża się i faktura wraca."""
+    cfg, watek = watek_gotowy
+    sciezka_bazy = tmp_path / "test.db"
+    _zasiej_fakture_zakupu(watek.conn, brutto="14999.99", numer="FZ/3")
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+    monkeypatch.setattr("eliczydlo.gui.screens.kontrahenci.QMessageBox.information", lambda *a, **k: None)
+
+    ekran._tabela_do_zaplaty.selectRow(0)
+    ekran._pole_kwota_zaplaty.setText("14999,99")
+    ekran._data_zaplaty.setDate(QDate.currentDate())
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_ZAPLATA_BEZ_RACHUNKU, timeout=5000):
+        ekran._przycisk_zaplata.click()
+    # Po pełnej zapłacie faktura poniżej progu znika z „Do zapłaty” i ma być na liście do cofnięcia.
+    qtbot.waitUntil(
+        lambda: ekran._tabela_do_zaplaty.rowCount() == 0 and ekran._combo_cofniecia.count() == 1, timeout=5000
+    )
+    assert "FZ/3" in ekran._combo_cofniecia.itemText(0)
+
+    pytania: list[tuple] = []
+
+    def pytaj(*a, **k):
+        pytania.append(a)
+        return ("pomyłka", True)
+
+    monkeypatch.setattr("eliczydlo.gui.screens.kontrahenci.QInputDialog.getText", pytaj)
+    ekran._combo_cofniecia.setCurrentIndex(0)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU, timeout=5000):
+        ekran._przycisk_cofnij_zaplate.click()
+
+    # Dialog podaje datę i kwotę cofanego wpisu, tak jak lista, z której okno wybrało pozycję.
+    dzien = QDate.currentDate().toString("yyyy-MM-dd")
+    assert f"z {dzien} w kwocie 14999,99 zł za fakturę FZ/3" in pytania[0][2]
+
+    # Cofnięcie zdejmuje wpis, a odswiez() przywraca fakture na listę „Do zapłaty” i czyści listę do cofnięcia.
+    qtbot.waitUntil(
+        lambda: ekran._tabela_do_zaplaty.rowCount() == 1 and ekran._combo_cofniecia.count() == 0, timeout=5000
+    )
+    assert _z_dysku(
+        sciezka_bazy, lambda c: c.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    ) == 0

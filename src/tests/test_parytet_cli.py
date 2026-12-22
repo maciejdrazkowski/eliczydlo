@@ -407,9 +407,13 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "zdanie art. 99 ust. 3a pkt 1 dla ekranu VAT i JPK (okno i strona); "
         "CLI wypisuje je przez `wynik.ostrzezenie` przy `jpk v7k`"
     ),
-    ("eliczydlo.uslugi.kontrahenci", "faktury_wymagajace_sprawdzenia"): (
-        "lista faktur zakupu powyżej progu bez pozytywnego sprawdzenia rachunku, tabela na stronie "
-        "kontrahentów; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
+    ("eliczydlo.uslugi.kontrahenci", "faktury_do_sprawdzenia_rachunku"): (
+        "lista faktur zakupu powyżej progu, z której strona bierze fakturę przy zleceniu sprawdzenia "
+        "rachunku; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
+    ),
+    ("eliczydlo.uslugi.kontrahenci", "faktury_z_zaplata_bez_rachunku"): (
+        "lista zapłat bez rachunku do cofnięcia na ekranie Kontrahenci (okno i strona); tylko odczyt. "
+        "CLI cofa wprost po id faktury i wpisu przez `kontrahenci zaplata-bez-rachunku-cofnij --faktura --wpis`"
     ),
     ("eliczydlo.uslugi.ksiegi", "historia_polityki"): (
         "historia wersji polityki rachunkowości na ekranie Polityka rachunkowości (okno i strona); "
