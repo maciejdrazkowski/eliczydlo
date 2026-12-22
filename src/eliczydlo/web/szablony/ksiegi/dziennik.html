@@ -59,6 +59,7 @@
     {% endcall %}
   </details>
 
+  {% if bilans_dostepny %}
   <details class="sekcja">
     <summary>Bilans otwarcia</summary>
     <p class="przytlumiony">Tylko w PIERWSZYM okresie spółki, jako pierwszy dekret: aktywa po Wn, pasywa po Ma. Suma musi się domykać, inaczej usługa odmawia. Puste wiersze są pomijane; „Dodaj pozycję” dokłada kolejną, gdy kont jest więcej niż sześć.</p>
@@ -73,6 +74,9 @@
       <button type="button" class="drugorzedny" hx-get="/ksiegi/dziennik/pozycja" hx-include="#pozycje-bilans [name='numer_pozycji']" hx-target="#pozycje-bilans" hx-swap="beforeend">Dodaj pozycję</button>
     {% endcall %}
   </details>
+  {% else %}
+  <p class="przytlumiony">Bilans otwarcia wpisuje się tylko do pierwszego okresu spółki. Ten okres nie jest pierwszy, a jego saldo otwarcia przenosi się z poprzedniego okresu.</p>
+  {% endif %}
   {% endif %}
 
   <details class="sekcja">

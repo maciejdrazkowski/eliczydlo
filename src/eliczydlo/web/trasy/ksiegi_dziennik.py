@@ -137,6 +137,7 @@ def dziennik(request: Request) -> Response:
             "wiersze": wiersze,
             "okres": okres,
             "okres_id": "" if dane.okres_id is None else str(dane.okres_id),
+            "bilans_dostepny": dane.okres_pierwszy,
             "token": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
             "token_storno": operacje.nowy_token(),
@@ -171,6 +172,7 @@ def osoba(request: Request, token_operacji: str = Form(""), nazwa: str = Form(""
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -331,6 +333,7 @@ def stawka(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
