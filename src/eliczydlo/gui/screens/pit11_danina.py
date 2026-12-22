@@ -41,6 +41,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
+from eliczydlo.gui.pliki_zdalne import PanelPlikowSerwera, opis_pliku
 from eliczydlo.gui.powloka import (
     Karta,
     NakladkaZajetosci,
@@ -54,6 +55,7 @@ from eliczydlo.uslugi.pit37 import InformacjaPit
 if TYPE_CHECKING:
     # Tylko adnotacje: reguła 3 zakazuje `decimal` w `gui/**` w czasie działania.
     from decimal import Decimal
+    from pathlib import Path
 
 _POL_LISTA = "pit11_danina_lista"
 _POL_DANINA = "pit11_danina_danina"
@@ -219,10 +221,13 @@ class EkranPit11Danina(QWidget):
         self._przycisk_wydruk = QPushButton("Zapisz wydruk daniny")
         self._przycisk_wydruk.setEnabled(False)
         self._przycisk_wydruk.clicked.connect(self._wydruk)
+        # W trybie zdalnym wydruk leży na serwerze: panel pobiera go przyciskiem obok komunikatu.
+        self._panel_wydruku = PanelPlikowSerwera(watek, self, nazwa_rodzaju="wydruk daniny")
 
         karta_danina = Karta("Danina solidarnościowa za rok")
         karta_danina.dodaj(self._danina_tresc)
         karta_danina.dodaj(self._przycisk_wydruk)
+        karta_danina.dodaj(self._panel_wydruku)
 
         wybor_roku = QHBoxLayout()
         wybor_roku.addWidget(QLabel("Rok:"))
@@ -276,6 +281,7 @@ class EkranPit11Danina(QWidget):
         rok = self._rok_wybrany()
         # Dane poprzedniego roku nie mogą zostać pod nowym: wydruk czyta `_danina`.
         self._danina = None
+        self._panel_wydruku.wyczysc()
         self._oczekuje = {_POL_LISTA, _POL_DANINA}
         self._kontekst.wyslij(self._watek, _POL_LISTA, polecenia.pobierz_informacje_pit11, rok)
         self._kontekst.wyslij(self._watek, _POL_DANINA, polecenia.pobierz_dane_danina_solidarnosciowa, rok)
@@ -316,7 +322,7 @@ class EkranPit11Danina(QWidget):
             self._pokaz()
         elif id_polecenia == _POL_WYDRUK:
             self._gotowe(id_polecenia)
-            QMessageBox.information(self, "Wydruk zapisany", f"Plik: {wynik}")
+            self._pokaz_wydruk(wynik)  # type: ignore[arg-type]
 
     def _pokaz_informacje(self, informacje: tuple[InformacjaPit, ...]) -> None:
         self._informacje = informacje
@@ -350,6 +356,12 @@ class EkranPit11Danina(QWidget):
         linie += ["", opis.rozstrzygniecie, "", "Czego ta liczba nie obejmuje:"]
         linie += [f"- {punkt}" for punkt in opis.zastrzezenia]
         self._danina_tresc.setText("\n".join(linie))
+
+    def _pokaz_wydruk(self, sciezka: Path) -> None:
+        # Plik wydruku leży na serwerze w trybie zdalnym: komunikat podaje nazwę, a panel ją pobiera.
+        self._panel_wydruku.ustaw_pliki([str(sciezka)])
+        plik = opis_pliku(sciezka, tryb_zdalny=self._watek.tryb_zdalny)
+        QMessageBox.information(self, "Wydruk zapisany", f"Plik: {plik}")
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
