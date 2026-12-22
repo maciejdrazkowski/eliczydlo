@@ -288,3 +288,47 @@ def test_kwartalne_w_roku_startu_bez_wczesniejszej_dzialalnosci_liczy_zaliczke(c
         _przychod(conn, miesiac, "10000")
     wynik = deklaracja.wylicz_narastajaco(conn, "2026-03", "2026-03", rok=2026, od_dzialalnosci=date(2026, 1, 1))
     assert wynik.zaliczka_biezaca == Decimal("5700")
+
+
+# --- art. 44 ust. 6e: zaliczki uproszczone nie przysługują, gdy działalność podjęto w roku podatkowym
+# albo w roku poprzedzającym. Granica w silniku: `rok_startu >= rok_efektywny - 1`. Dla zaliczek za 2027 r.
+# start w 2026 i 2025 odmawia, start w 2024 r. przysługuje.
+
+
+def test_uproszczone_w_roku_startu_odmawia(conn):
+    _profil(conn, zaliczki_sposob="uproszczone")
+    _remanent(conn, 2027)
+    zaliczki_sposob.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("120000"), dochod_r2=None)
+    with pytest.raises(PodatkiError) as blad:
+        deklaracja.wylicz_narastajaco(conn, "2027-05", "2027-05", rok=2027, od_dzialalnosci=date(2027, 3, 1))
+    assert blad.value.kod == "podatki.zaliczki_uproszczone_niedozwolone"
+
+
+def test_uproszczone_w_roku_poprzedzajacym_start_odmawia(conn):
+    # Start w 2026, zaliczki za 2027: rok poprzedzający rok podatkowy (art. 44 ust. 6e), więc odmowa.
+    _profil(conn, zaliczki_sposob="uproszczone")
+    _remanent(conn, 2027)
+    zaliczki_sposob.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("120000"), dochod_r2=None)
+    with pytest.raises(PodatkiError) as blad:
+        deklaracja.wylicz_narastajaco(conn, "2027-05", "2027-05", rok=2027, od_dzialalnosci=date(2026, 9, 1))
+    assert blad.value.kod == "podatki.zaliczki_uproszczone_niedozwolone"
+
+
+def test_uproszczone_dwa_lata_przed_rokiem_podatkowym_przysluguje(conn):
+    # Start w 2025, zaliczki za 2027: dwa lata przed rokiem podatkowym, art. 44 ust. 6e nie wyłącza. Liczy się.
+    _profil(conn, zaliczki_sposob="uproszczone")
+    _remanent(conn, 2027)
+    zaliczki_sposob.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("120000"), dochod_r2=None)
+    wynik = deklaracja.wylicz_narastajaco(
+        conn, "2027-05", "2027-05", rok=2027, od_dzialalnosci=date(2025, 6, 1)
+    )
+    assert wynik.zaliczka_biezaca == Decimal("1900")
+
+
+def test_sposob_inny_niz_miesieczny_bez_roku_startu_odmawia(conn):
+    # Kwartalne albo uproszczone bez daty rozpoczęcia działalności: program nie zgaduje roku startu.
+    _profil(conn, zaliczki_sposob="uproszczone")
+    _remanent(conn, 2027)
+    with pytest.raises(PodatkiError) as blad:
+        deklaracja.wylicz_narastajaco(conn, "2027-05", "2027-05", rok=2027)
+    assert blad.value.kod == "podatki.zaliczki_brak_roku_startu"

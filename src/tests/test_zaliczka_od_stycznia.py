@@ -223,7 +223,8 @@ def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
         conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
     )
 
-    roczne = pit36l_roczny.wylicz(conn, 2026)
+    # Roczne liczy od tego samego startu co usługa (`cfg.data_rozpoczecia`), bez tego liczyłoby od stycznia.
+    roczne = pit36l_roczny.wylicz(conn, 2026, od_dzialalnosci=date(2026, 7, 14))
     miesieczne = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-12").wynik
 
     # Podatek narastająco za grudzień: 950 bez straty, 380 ze stratą. Suma
@@ -232,7 +233,8 @@ def test_a2_zaliczka_narastajaco_grudnia_rowna_zaliczkom_naleznym_rocznie(
     assert miesieczne.zaliczka_narastajaco == Decimal("380" if ze_strata_w_srodku else "950")
     assert roczne.zaliczki_nalezne_rocznie == miesieczne.zaliczki_nalezne_narastajaco
     assert roczne.zaliczki_nalezne_rocznie == Decimal("950")
-    assert roczne.skladka_zdrowotna_roczna != miesieczne.skladka_zdrowotna_narastajaco
+    # Składka zdrowotna za ten sam rok z obu ścieżek (roczna i narastająca za grudzień) od tego samego startu.
+    assert roczne.skladka_zdrowotna_roczna == miesieczne.skladka_zdrowotna_narastajaco
 
 
 def test_a2_zaliczka_narastajaco_grudnia_2027_rowna_zaliczkom_naleznym_rocznie(
