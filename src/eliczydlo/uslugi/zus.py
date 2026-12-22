@@ -1948,7 +1948,10 @@ def _zapisz_zgloszenie(
     if sciezka.is_file() and sciezka.read_bytes() != xml:
         # Plik z rejestru złożeń jest dowodem tego, co poszło do ZUS. Nowe bajty by go zniszczyły.
         zapisany = hashlib.sha256(sciezka.read_bytes()).hexdigest()
-        if conn.execute("SELECT 1 FROM v_zlozenie WHERE sha256_pliku = ?", (zapisany,)).fetchone():
+        # Odrzucone zgłoszenie nie jest złożone, więc jego plik nie blokuje poprawionego (ten sam stan co `zgloszenie_zlozone`).
+        if conn.execute(
+            "SELECT 1 FROM v_zlozenie WHERE sha256_pliku = ? AND status <> 'odrzucone'", (zapisany,)
+        ).fetchone():
             raise NieprawidloweDaneError(
                 f"Zgłoszenie {rodzaj} z datą {data.isoformat()} jest już złożone (rejestr złożeń ma SHA-256 "
                 f"pliku {sciezka.name}), a z obecnych danych wychodzi inny plik. Złożony plik zostaje bez zmian.",

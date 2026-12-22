@@ -24,6 +24,7 @@ from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import wspolnik as podatki_wspolnik
 from eliczydlo.uslugi import place as uslugi_place
+from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus.kedu import PRZESTRZEN_NAZW
 from tests.conftest import oznacz_podmiot
@@ -324,6 +325,43 @@ def test_zwua_nie_wyrejestrowuje_przedluzonego_tytulu(tmp_path, conn):
         uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2026, 6, 1))
     assert blad.value.kod == "zus.zgloszenie_tytul_trwa"
     assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_odrzucone_zgloszenie_nie_blokuje_poprawionego_pliku(tmp_path, conn, kontekst):
+    """ZUA odnotowane i odrzucone przez ZUS (status `odrzucone`). Poprawiona ulica zameldowania zmienia bajty pliku o tej
+    samej nazwie (rodzaj, klucz, data). Blokada nadpisania liczyła też odrzucone wpisy, więc zapis odmawia
+    `zus.zgloszenie_zlozone`, a rejestr nie pozwala usunąć wpisu. Bez poprawki ten test jest czerwony."""
+    cfg = _cfg(tmp_path)
+    umowa_id, pierwszy = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-04", dzis=date(2027, 1, 4))
+    uslugi_zlozenia.odnotuj(
+        conn,
+        kontekst=kontekst,
+        kanal="inny",
+        rodzaj="ZUA",
+        zlozono="2027-01-05 10:00",
+        status="odrzucone",
+        plik_zlozony=pierwszy.sciezka,
+    )
+    conn.commit()
+    uslugi_place.zapisz_dane_zgloszenia_osoby(
+        cfg, conn, kontekst=kontekst, pesel_tekst=PESEL_PRACOWNIK, **{**DANE_OSOBY, "zameldowanie_ulica": "Inna"}
+    )
+
+    poprawiony = uslugi_zus.zgloszenie_zus(
+        cfg,
+        conn, kontekst=kontekst,
+        rodzaj="ZUA",
+        umowa_id=umowa_id,
+        kod_przyczyny="",
+        data_wpisu_tekst="",
+        organ="",
+        data_skladek_tekst="",
+        dzis=date(2027, 1, 4),
+    )
+
+    assert poprawiony.sha256 != pierwszy.sha256
+    assert poprawiony.sciezka.read_bytes() == poprawiony.xml
+    _zxsd_ok(cfg, poprawiony.sciezka)
 
 
 def _zlecenie_z_chorobowym(cfg, conn, kontekst, od: str = "2027-01-04") -> int:
