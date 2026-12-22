@@ -1294,6 +1294,12 @@ class EkranCit(QWidget):
         self._przycisk_odswiez_profil.setEnabled(True)
         self._przycisk_odswiez_roznice.setEnabled(True)
         self._ustaw_stan_przyciskow_zaliczki()
+        # Pola ulgi z art. 18f należą do podmiotu: numer rozrachunku, potwierdzenie, koszt i dzień zeznania
+        # nie mogą trafić do korekty cudzej spółki.
+        self._pole_zle_dlugi.clear()
+        self._potwierdzenie_zle_dlugi.setChecked(False)
+        self._pole_koszt_zle_dlugi.clear()
+        self._pole_zlozenie_zle_dlugi.clear()
         self._zaslona.ukryj()
 
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
@@ -1370,6 +1376,7 @@ class EkranCit(QWidget):
             self._pole_zle_dlugi.clear()
             self._potwierdzenie_zle_dlugi.setChecked(False)
             self._pole_koszt_zle_dlugi.clear()
+            self._pole_zlozenie_zle_dlugi.clear()
             # Ujęta korekta jest już w ewidencji różnic, więc przy wybranym okresie ta ewidencja czyta się od nowa.
             # `odswiez_roznice` odświeża też karty z art. 18f; bez okresu zostaje samo odświeżenie tych kart.
             if self._okres_roznice_id is not None:
@@ -1392,7 +1399,7 @@ class EkranCit(QWidget):
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
-        if id_polecenia in (_POL_PROFIL_USTAL, _POL_ROZNICA_DODAJ, _POL_ROZNICA_USUN):
+        if id_polecenia in (_POL_PROFIL_USTAL, _POL_ROZNICA_DODAJ, _POL_ROZNICA_USUN, _POL_NKUP_SAMOCHODU):
             self._odmowa_pod_przyciskiem(id_polecenia, wyjatek)
             return
         if id_polecenia == _POL_ZLE_DLUGI:
