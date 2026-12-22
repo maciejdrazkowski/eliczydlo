@@ -11885,6 +11885,9 @@ def _polecenie_kpir_srodek_trwaly_zbycie(args: argparse.Namespace) -> int:
             przychod=parsuj_kwote(args.przychod) if args.przychod else _Decimal("0"),
             przychod_z_kpir_wpisu_id=args.przychod_z_wpisu,
             powod_innego=args.powod,
+            ubezpieczony_dobrowolnie=(
+                None if args.ubezpieczony_dobrowolnie is None else args.ubezpieczony_dobrowolnie == "tak"
+            ),
         )
     except (
         ValueError,
@@ -12289,6 +12292,15 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_zbycie.add_argument(
         "--dokument", required=True, help="numer/opis dokumentu zbycia"
+    )
+    srodek_zbycie.add_argument(
+        "--ubezpieczony-dobrowolnie",
+        choices=["tak", "nie"],
+        default=None,
+        help=(
+            "wymagane przy likwidacji samochodu (--powod likwidacja): czy samochód był objęty ubezpieczeniem "
+            "dobrowolnym (art. 23 ust. 1 pkt 48 ustawy o PIT). Przy „nie” koszt wynosi 0"
+        ),
     )
     srodek_zbycie.add_argument(
         "--przychod",

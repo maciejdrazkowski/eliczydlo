@@ -761,6 +761,7 @@ class EkranSrodkiTrwale(QWidget):
             przychod=przychod,
             przychod_z_kpir_wpisu_id=dialog.wpis_kpir_id(),
             powod_innego=dialog.powod_innego(),
+            ubezpieczony_dobrowolnie=dialog.ubezpieczony_dobrowolnie(),
             opis=f"Zbycie składnika majątku (id {wiersz.id}): {wiersz.nazwa}.",
         )
 
