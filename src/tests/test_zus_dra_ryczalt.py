@@ -24,7 +24,7 @@ from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zus import kedu
 from tests.conftest import XSD_DIR
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
-from tests.test_zus_kedu import DZIS, _baza, _dane_dra, _pole
+from tests.test_zus_kedu import DZIS, _baza, _dane_dra, _pole, _profil
 
 
 def test_skladka_ryczaltu_w_dra_liczy_sie_z_ewidencji(tmp_path):
@@ -190,6 +190,35 @@ def test_kwiecien_po_zmianie_na_ryczalt_od_stycznia_ma_wlasna_odmowe(tmp_path, m
     finally:
         conn.close()
     assert blad.value.kod == "zus.dra_roczne_zmiana_na_ryczalt"
+
+
+def test_ryczalt_od_1_stycznia_nie_ma_rocznego_i_dra_za_kwiecien_powstaje(tmp_path):
+    # Ryczałt od 1.01.2027. Rok składkowy 2026/2027 ma tylko styczeń 2027, a rok kalendarzowy 2026 był poza działalnością,
+    # więc nie ma rocznego rozliczenia (art. 81 ust. 2e ustawy o świadczeniach). DRA za kwiecień 2027 powstaje bez bloku XII,
+    # z dopłatą roczną 0,00 zł.
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None, od=date(2027, 1, 1))
+    try:
+        _profil(conn, "ryczalt", od=date(2027, 1, 1))
+        assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {"2027-01": "ryczalt"}
+        assert uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10)) is None
+        wynik = uslugi_zus.dra_kedu(cfg, conn, "2027-04", dzis=date(2027, 5, 10))
+    finally:
+        conn.close()
+    assert wynik.forma == "ryczalt"
+    assert wynik.doplata_roczna == Decimal("0.00")
+    assert wynik.zwrot_roczny == Decimal("0.00")
+
+
+def test_ryczalt_od_polowy_stycznia_nie_ma_rocznego(tmp_path):
+    # Ta sama reguła przy starcie 14.01.2027: dzień profilu w miesiącu startu to dzień startu, więc styczeń jest na ryczałcie,
+    # a rok składkowy nie ma innego miesiąca.
+    _plik_config, cfg, conn = _baza(tmp_path, forma_profilu=None, od=date(2027, 1, 14))
+    try:
+        _profil(conn, "ryczalt", od=date(2027, 1, 14))
+        assert uslugi_zus._formy_roku_skladkowego(cfg, conn, 2026) == {"2027-01": "ryczalt"}
+        assert uslugi_zus._roczne_rozliczenie_wlasciciela(cfg, conn, "2027-04", date(2027, 5, 10)) is None
+    finally:
+        conn.close()
 
 
 def test_dra_kedu_wlasciciela_na_ryczalcie_powyzej_60_tys_niesie_plik_z_kwotami(tmp_path):

@@ -1198,7 +1198,12 @@ def _roczne_rozliczenie_wlasciciela(
     formy = _formy_roku_skladkowego(cfg, conn, int(okres[:4]) - 1)
     # Sam styczeń na ryczałcie (zmiana formy od nowego roku) nie czyni roku ryczałtowym: ma niżej własną odmowę.
     styczen = f"{okres[:4]}-01"
-    if formy is not None and "ryczalt" in ({f for m, f in formy.items() if m != styczen} or set(formy.values())):
+    # Działalność tylko od stycznia na ryczałcie (start 1.01 albo w połowie stycznia): za rok kalendarzowy, którego
+    # dotyczy rozliczenie roczne, nie było ryczałtu ani dnia (art. 81 ust. 2e ustawy o świadczeniach), więc nie ma
+    # czego rozliczać i DRA idzie bez bloku XII.
+    if formy is not None and not {f for m, f in formy.items() if m != styczen} and formy.get(styczen) == "ryczalt":
+        return None
+    if formy is not None and "ryczalt" in {f for m, f in formy.items() if m != styczen}:
         raise NieprawidloweDaneError(
             f"DRA za {okres} nie powstaje: rok składkowy {int(okres[:4]) - 1}/{int(okres[:4])} był na ryczałcie, a "
             "jego roczne rozliczenie składki zdrowotnej (art. 81 ust. 2e, 2j i 2ka ustawy o świadczeniach) ma "
