@@ -61,8 +61,8 @@ zgłoszeniem:
 Plik przechodzi walidację `kedu_5_7.xsd` przed zwróceniem. Niezgodny plik nie powstaje i funkcja
 zgłasza błąd z kodem `zus.zgloszenie_niezgodne_z_schematem`.
 
-Stopień niepełnosprawności i prawo do emerytury lub renty idą z karty osoby do kodu tytułu (V p1 p2 i p3,
-`place.kartoteka.kod_tytulu_dla_osoby`). Adresy, kod wykonywanego zawodu i kod oddziału NFZ idą z karty osoby do bloków wymienionych wyżej.
+Stopień niepełnosprawności i prawo do emerytury lub renty idą z historii statusu osoby do kodu tytułu (V p1 p2 i p3,
+`place.kartoteka.kod_tytulu_dla_osoby`), ze statusem z miesiąca, którego dotyczy pozycja, a nie z bieżącej karty. Adresy, kod wykonywanego zawodu i kod oddziału NFZ idą z karty osoby do bloków wymienionych wyżej.
 `opis_zgloszenia` (konsola, okno, strona) przy każdym ZUA i ZZA mówi tylko o drugim imieniu, którego
 kartoteka nie ma.
 
