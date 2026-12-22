@@ -280,11 +280,11 @@ def test_czesciowo_rozliczone_zobowiazanie_w_walucie_zostaje_pominiete(spolka) -
         data_zaksiegowania=_ZAPLATA,
         opis="Częściowa zapłata ręczna",
         pozycje=[
-            ksiegi_dziennik.PozycjaDekretu("210", "Wn", Decimal("1000.00")),
+            ksiegi_dziennik.PozycjaDekretu("210.1111111111", "Wn", Decimal("1000.00")),
             ksiegi_dziennik.PozycjaDekretu("130", "Ma", Decimal("1000.00")),
         ],
     )
-    zapis_id = next(z["id"] for z in ksiegi_dziennik.zapisy(conn, reczna) if z["konto_numer"] == "210")
+    zapis_id = next(z["id"] for z in ksiegi_dziennik.zapisy(conn, reczna) if z["konto_numer"] == "210.1111111111")
     ksiegi_rozrachunki.rozlicz(conn, rozrachunek_id=rozrachunek_id, zapis_id=zapis_id, kwota=Decimal("1000.00"))
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
 
