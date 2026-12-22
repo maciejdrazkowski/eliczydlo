@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 pytest.importorskip("pytestqt")
+pytestmark = pytest.mark.gui
 
 from PySide6.QtWidgets import QDialog  # noqa: E402
 
