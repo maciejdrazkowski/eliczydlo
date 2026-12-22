@@ -32,6 +32,7 @@ from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki.vat_kasowy import zaplaty_zakupu
 from eliczydlo.kontrahenci.bialalista import (
     KomunikatKosztu,
     Platnosc,
@@ -903,6 +904,19 @@ def zapisz_zaplate_bez_rachunku(
                 raise NieprawidloweDaneError(
                     f"Nie ma faktury zakupu o id={faktura_zakupu_id}.",
                     kod="zaplata.brak_faktury",
+                )
+            # Gotówka wpisana drugi raz nie może zrobić z zakupu nadpłaty: metoda kasowa jej nie wylicza,
+            # więc taki wpis zablokowałby JPK bez drogi wyjścia. Brutto liczy się w złotych jak przy progu MPP.
+            try:
+                _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+            except BankError as blad:
+                raise NieprawidloweDaneError(str(blad), kod=blad.kod) from blad
+            zaplacone = sum((kwota_z for _, kwota_z in zaplaty_zakupu(conn, faktura_zakupu_id)), Decimal("0"))
+            if zaplacone + kwota > brutto_pln:
+                raise NieprawidloweDaneError(
+                    f"Zapłaty za fakturę id={faktura_zakupu_id} wynoszą już {zaplacone} zł, a ta kwota {kwota} zł "
+                    f"przekroczyłaby brutto {brutto_pln} zł. Program nie wpisuje nadpłaty; sprawdź wpisane zapłaty.",
+                    kod="zaplata.nadplata",
                 )
             cursor = conn.execute(
                 "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) "

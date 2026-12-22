@@ -5872,14 +5872,14 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kontrahenci_zaw_nr(args: argparse.Namespace) -> int:
-    """`kontrahenci zaw-nr --nip --rachunek [--data]`: zapisuje, że złożono
+    """`kontrahenci zaw-nr --nip --rachunek --data`: zapisuje, że złożono
     zawiadomienie ZAW-NR dla rachunku. Bez tego zapisu program wykluczałby
     koszt z zapłaty, którą zawiadomienie przywraca (faktura sprzed 1.01.2027)."""
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     cfg, conn = _otworz_baze(args)
     try:
-        dzien = date.fromisoformat(args.data) if args.data else date.today()
+        dzien = date.fromisoformat(args.data)
         uslugi_kontrahenci.zapisz_zawiadomienie_zaw_nr(
             conn,
             nip=args.nip,
@@ -20898,9 +20898,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zaw_nr_parser.add_argument("--rachunek", required=True, metavar="NRB", help="rachunek, na który zapłacono")
     zaw_nr_parser.add_argument(
         "--data",
-        default=None,
+        required=True,
         metavar="YYYY-MM-DD",
-        help="dzień złożenia zawiadomienia (domyślnie dziś)",
+        help="dzień złożenia zawiadomienia (wymagany: data złożenia to fakt, program jej nie zgaduje)",
     )
 
     zaplata_parser = kontrahenci_sub.add_parser(

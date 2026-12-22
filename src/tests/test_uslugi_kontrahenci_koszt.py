@@ -236,6 +236,29 @@ def test_sprawdzenie_rachunku_odmawia_nip_innego_niz_sprzedawca_faktury(conn, tm
     assert [f.faktura_zakupu_id for f in lista] == [faktura_id]
 
 
+def test_zaplata_bez_rachunku_odmawia_nadplaty(conn):
+    """C158#5: gotówka wpisana drugi raz nie przekracza brutto. Faktura 2 000,00 zł brutto, 1 500,00 zł już
+    zapisane. Dokładne domknięcie 500,00 zł (suma 2 000,00 zł) przechodzi, a 600,00 zł (suma 2 100,00 zł)
+    jest odmową bez nowego wiersza. Przed poprawką drugi wpis powstawał i metoda kasowa rzucała
+    `vat_kasowy_zakup_nadplata` bez drogi wyjścia."""
+    faktura_id = _zasiej_fakture(conn, "2000.00", "2027-02-20", "FZ/8")
+    kontekst = kontekst_testowy("kontrahenci zaplata bez rachunku")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 1), kwota_tekst="1500,00", kontekst=kontekst
+    )
+
+    with pytest.raises(NieprawidloweDaneError, match="nadpłaty"):
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 2), kwota_tekst="600,00", kontekst=kontekst
+        )
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 2), kwota_tekst="500,00", kontekst=kontekst
+    )
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 2
+
+
 def test_zaplata_bez_rachunku_zwraca_kwote_z_napisu_z_formularza(conn):
     """Napis z przecinkiem i spacją tysięcy (zapis z okna) daje tę samą kwotę
     co `1234.56`; zwrot to kwota zapisana w bazie."""
