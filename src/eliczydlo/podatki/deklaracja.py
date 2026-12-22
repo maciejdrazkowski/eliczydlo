@@ -672,6 +672,7 @@ def sposob_zaliczek_za_okres(conn: sqlite3.Connection, okres: str, od_dzialalnos
                 rok_startu=od_dzialalnosci.year,
                 przychod_roku_poprzedniego=_przychod_roku_do_progu(conn, rok - 1),
                 wczesniejsza_dzialalnosc=wczesniejsza,
+                profil=podatki_profil.na_dzien_albo_brak(conn, dzien),
             )
     return sposob
 
@@ -836,10 +837,9 @@ def wylicz_narastajaco(
         if rok_startu >= rok_efektywny - 1:
             raise PodatkiError(
                 f"Zaliczki uproszczone nie przysługują podatnikowi, który podjął działalność w "
-                f"{rok_startu} (art. 44 ust. 6e ustawy o PIT). Przejście na miesięczne od nowego roku: "
-                "`podatki profil zaplanuj-zmiane --od RRRR-01-01 --zaliczki miesieczne` z kompletem pól profilu "
-                "(forma, VAT, częstotliwość JPK, urząd). `podatki profil popraw --id N` służy tylko do błędnego "
-                "wpisu; N i pola bierze się z `podatki profil pokaz`.",
+                f"{rok_startu} (art. 44 ust. 6e ustawy o PIT). Za rok {rok_efektywny} wybór poprawia "
+                "`podatki profil popraw --id N --zaliczki miesieczne` (N z `podatki profil pokaz`). "
+                "`podatki profil zaplanuj-zmiane --od RRRR-01-01 --zaliczki miesieczne` dotyczy dopiero następnego roku.",
                 kod="podatki.zaliczki_uproszczone_niedozwolone",
             )
         dochod_uproszczony = zaliczki_sposob.dochod_podstawy_uproszczonej(conn, rok_efektywny)

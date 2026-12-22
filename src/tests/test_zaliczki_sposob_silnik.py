@@ -354,9 +354,11 @@ def test_uproszczone_w_roku_startu_odmawia(conn):
     with pytest.raises(PodatkiError) as blad:
         deklaracja.wylicz_narastajaco(conn, "2027-05", "2027-05", rok=2027, od_dzialalnosci=date(2027, 3, 1))
     assert blad.value.kod == "podatki.zaliczki_uproszczone_niedozwolone"
-    # Przejście na miesięczne idzie przez zaplanuj-zmiane od nowego roku; popraw tylko dla błędnego wpisu.
-    assert "podatki profil zaplanuj-zmiane --od RRRR-01-01 --zaliczki miesieczne" in str(blad.value)
-    assert "podatki profil popraw --id N" in str(blad.value)
+    # Za bieżący rok (2027) wybór poprawia profil w miejscu (`popraw`), a `zaplanuj-zmiane` dotyczy następnego roku.
+    tresc = str(blad.value)
+    assert "Za rok 2027 wybór poprawia" in tresc
+    assert "podatki profil popraw --id N --zaliczki miesieczne" in tresc
+    assert "podatki profil zaplanuj-zmiane --od RRRR-01-01 --zaliczki miesieczne dotyczy dopiero następnego roku" in tresc
 
 
 def test_uproszczone_w_roku_poprzedzajacym_start_odmawia(conn):
