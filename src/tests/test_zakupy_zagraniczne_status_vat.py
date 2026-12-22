@@ -319,6 +319,7 @@ def test_korekta_po_poprawie_idzie_do_miesiaca_kosztu_a_nie_obowiazku_vat(cfg, c
         nazwa_dostawcy=_DOSTAWCA_A[0],
         kraj_dostawcy=_DOSTAWCA_A[1],
         nr_vat_dostawcy=_DOSTAWCA_A[2],
+        adres_dostawcy="Testowa 1, Dublin",
         data_wystawienia="2026-04-05",
         data_wykonania="2026-03-31",
         data_zaplaty="2026-04-05",
