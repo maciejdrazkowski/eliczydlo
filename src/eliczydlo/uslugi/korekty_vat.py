@@ -713,6 +713,7 @@ class WyjasnienieKorekty:
         "srodek_pojazd",
         "srodek_nabycia",
         "pojazd_86a_bez_wiersza",
+        "zbycie_w_okresie_korekty",
     ]
     strona: Literal["sprzedaz", "zakup", "nabycie"]
     faktura_id: int
@@ -3288,6 +3289,7 @@ def _korekty_okresu(
         zakup.append(_wiersz_zakupu(r, {"k_44": kwota}))
     _podstawy_nieznane_k45(conn, okres, wyjasnienia)
     _srodki_bez_korekty_k44(conn, okres, wyjasnienia)
+    _zbycia_srodkow_w_okresie(conn, okres, wyjasnienia)
     sprzedaz = _sprzedaz_zle_dlugi(conn, okres, wyjasnienia)
     return tuple(sprzedaz), tuple(zakup), wyjasnienia
 
@@ -3378,6 +3380,42 @@ _POWOD_SRODKA_NABYCIA = (
     "korekty z proporcji (art. 91 ust. 1 i 2) program nie liczy i nie zgaduje kwoty. Rozlicz ją ręcznie w K_44 za każdy "
     "rok okresu korekty."
 )
+
+
+_POWOD_ZBYCIA_W_OKRESIE_KOREKTY = (
+    "Środek trwały zbyty albo sprzedany w okresie korekty (art. 91 ust. 4 i 5 ustawy o VAT): od zbycia korekta jest jednorazowa "
+    "za pozostały okres korekty, w deklaracji za okres zbycia. Program zna datę zbycia z ewidencji, ale tej korekty nie liczy: "
+    "rozlicz ją ręcznie."
+)
+
+
+def _zbycia_srodkow_w_okresie(conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]) -> None:
+    """Środki trwałe z częściowym odliczeniem zbyte w tym okresie, gdy zbycie wypada w oknie korekty (art. 91 ust. 4 i 5).
+    Ewidencja (`srodek_trwaly.data_zbycia`) zna datę zbycia, ale korekty jednorazowej program nie liczy, więc zbycie idzie
+    do wyjaśnień w miesiącu zbycia, bez kwoty. Dotyczy zakupu, który ma wpis środka (`faktura_zakupu_id`)."""
+    wiersze = conn.execute(
+        "SELECT s.faktura_zakupu_id, s.data_przyjecia, s.data_zbycia FROM srodek_trwaly s "
+        "JOIN rejestr_vat_zakup r ON r.faktura_zakupu_id = s.faktura_zakupu_id "
+        "WHERE s.data_zbycia IS NOT NULL AND substr(s.data_zbycia, 1, 7) = ? "
+        "AND r.prawo_do_odliczenia = 'czesciowe' ORDER BY s.faktura_zakupu_id",
+        (okres,),
+    ).fetchall()
+    for faktura_id, data_przyjecia, data_zbycia in wiersze:
+        faktura_id = int(faktura_id)
+        # Zbycie przed rokiem przyjęcia nie wchodzi w okres korekty tego środka (art. 91 ust. 2).
+        if date.fromisoformat(str(data_zbycia)[:10]) < date.fromisoformat(str(data_przyjecia)[:10]):
+            continue
+        wyjasnienia.append(
+            WyjasnienieKorekty(
+                okres=okres,
+                rodzaj="zbycie_w_okresie_korekty",
+                strona="zakup",
+                faktura_id=faktura_id,
+                dowod=_dowod(conn, "zakup", faktura_id),
+                kwota=rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1],
+                powod=_POWOD_ZBYCIA_W_OKRESIE_KOREKTY,
+            )
+        )
 
 
 def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: list[WyjasnienieKorekty]) -> None:

@@ -3078,6 +3078,31 @@ def test_nierozstrzygniety_okres_zawieszenia_odmawia_generatora_i_nie_przepada_w
     assert any(n.okres == "2027-04" for n in zaleglosci.nie_sprawdzono)
 
 
+def test_zbycie_srodka_w_okresie_korekty_idzie_do_wyjasnien_bez_kwoty(conn):
+    # Komputer: zakup 1000 zł netto + VAT 230 zł z proporcją 60 % (odliczenie 0,6), przyjęty 2026-06. Od 2026 do 2031
+    # okres korekty (art. 91 ust. 2, wartość 1 230 zł ≤ 15 000 zł zatem pozycja jest mała). Zbycie 2028-03-15 wypada w okresie
+    # korekty. Program zna datę zbycia z ewidencji, ale nie liczy jednorazowej korekty (art. 91 ust. 4 i 5), więc zbycie idzie
+    # do wyjaśnień w 03.2028 bez kwoty K_44. Korekta roczna K_45 tego zakupu nie zawiera: to zakup z środkiem trwałym.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.6"), podstawa_czesciowego="art90", srodek_trwaly=True)
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Komputer", "340", date(2026, 6, 4), Decimal("1230.00"), faktura_zakupu_id=faktura,
+        sposob_nabycia="D", dokument_przyjecia="FV/1",
+    )
+    # Zbycie ustawiam wprost na wierszu, bo pełna ścieżka zbycia (`zbadz_skladnik`) księguje też skutki PIT, których ten test nie
+    # sprawdza. Kod przyczyny `S` (sprzedaż) jest ze słownika `PRZYCZYNY_ZBYCIA`.
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = ?, przyczyna_zbycia = 'S' WHERE id = ?",
+        ("2028-03-15", srodek_id),
+    )
+
+    pozycje = korekty_vat.wyjasnienia_okresu(conn, "2028-03")
+    assert [(p.rodzaj, p.faktura_id, p.kwota) for p in pozycje] == [("zbycie_w_okresie_korekty", faktura, Decimal("230.00"))]
+    assert korekty_vat.wyjasnienia_okresu(conn, "2028-04") == ()
+    assert korekty_vat.korekty_roczne(conn, 2027).zakup == {}
+
+
 def test_zakup_pojazd_86a_bez_wiersza_pojazdu_idzie_do_wyjasnien_a_nie_cicho(conn):
     # Zakup 1000 zł netto, VAT 230 zł, odliczenie częściowe ze źródłem pojazd_86a (połowa VAT, art. 86a ust. 1), bez wiersza
     # pojazdu i bez środka trwałego. Program nie zna udziału pojazdu, więc K_45 i K_44 nie mają kwoty. Zamiast ciszy zakup
