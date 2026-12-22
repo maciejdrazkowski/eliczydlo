@@ -12834,6 +12834,7 @@ def _polecenie_ryczalt_zaliczka(args: argparse.Namespace) -> int:
     )
     print(f"Odliczenie {udzial} % składki zdrowotnej (art. 11 ust. 1a): {formatuj_kwote(wynik.odliczenie_zdrowotnej)} zł")
     print(f"Zaliczka ryczałtu (art. 21 ust. 1): {formatuj_kwote(wynik.zaliczka)} zł")
+    print(uslugi_ryczalt.TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE)
     return 0
 
 
@@ -12844,6 +12845,7 @@ def _polecenie_ryczalt_zaliczka_kwartalna(args: argparse.Namespace) -> int:
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.klienci import polecenia
+    from eliczydlo.uslugi.ryczalt import TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE
 
     cfg, conn = _otworz_baze(args)
     try:
@@ -12866,6 +12868,7 @@ def _polecenie_ryczalt_zaliczka_kwartalna(args: argparse.Namespace) -> int:
     print(f"Podstawa wpłat kwartalnych (art. 21 ust. 1b): {wynik.podstawa}")
     print(f"Termin wpłaty: {wynik.termin.isoformat()}")
     print(f"Tytuł przelewu: {wynik.tytul_przelewu}")
+    print(TEKST_SKLADKI_SPOLECZNE_W_ZALICZCE)
     return 0
 
 
