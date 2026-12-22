@@ -1061,8 +1061,8 @@ def test_zza_blok_iv_tak_samo_jak_zua():
             "adres zameldowania: kod pocztowy",
         ),
         (
-            replace(DANE_OSOBOWE, adres_zameldowania=replace(DANE_OSOBOWE.adres_zameldowania, ulica=" ")),
-            "adres zameldowania: ulica",
+            replace(DANE_OSOBOWE, adres_zameldowania=replace(DANE_OSOBOWE.adres_zameldowania, numer_domu=" ")),
+            "adres zameldowania: numer domu",
         ),
         (
             replace(
@@ -1091,6 +1091,13 @@ def test_zua_bez_danych_osobowych_odmawia_z_nazwa_pola(dane, nazwa_pola):
         _zgloszenie("ZUA", dane_osobowe=dane)
     assert blad.value.kod == "zus.zgloszenie_brak_danych"
     assert nazwa_pola in str(blad.value)
+
+
+def test_zua_z_adresem_w_miejscowosci_bez_ulic_powstaje_bez_pola_ulicy():
+    adres = replace(DANE_OSOBOWE.adres_zameldowania, ulica=None)
+    root = etree.fromstring(_zgloszenie("ZUA", dane_osobowe=replace(DANE_OSOBOWE, adres_zameldowania=adres)))
+    assert root.find("k:ZUSZUA/k:XI/k:p4", NS) is None
+    assert root.findtext("k:ZUSZUA/k:XI/k:p5", namespaces=NS) == "1"
 
 
 #: Adresy zamieszkania i do korespondencji, różne od zameldowania, do testów bloków XII, XIII, IX i X.

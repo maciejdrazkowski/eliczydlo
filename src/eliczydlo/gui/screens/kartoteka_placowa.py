@@ -606,7 +606,6 @@ class _DaneZgloszeniaOsobyDialog(QDialog):
         for klucz, nazwa in (
             ("zameldowanie_kod", "kod pocztowy zameldowania"),
             ("zameldowanie_miejscowosc", "miejscowość zameldowania"),
-            ("zameldowanie_ulica", "ulica zameldowania"),
             ("zameldowanie_dom", "numer domu zameldowania"),
         ):
             if not self._pola_adresu[klucz].text().strip():

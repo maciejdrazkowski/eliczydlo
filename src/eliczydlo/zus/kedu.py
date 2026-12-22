@@ -774,8 +774,6 @@ _RUD_BRAK_WZORU = (
     "Według zus.pl formularz RUD („Zgłoszenie umowy o dzieło”) wypełnia się i drukuje z PDF "
     "albo wypełnia na eZUS, gdzie jest dostępny."
 )
-#: ZUA z dobrowolnym chorobowym (blok VIII, `t_DOBU`) odmawia: pola p1–p6 nie mają w schemacie opisu,
-#: więc nie wiadomo, która para to wniosek o chorobowe (art. 14 ust. 1a i 1b, art. 36 ust. 14 u.s.u.s.).
 #: Termin zgłoszenia do ubezpieczeń: 7 dni od daty powstania obowiązku (art. 36 ust. 4 ustawy o
 #: systemie ubezpieczeń społecznych). Termin ustawowy nie podlega przesunięciu na dzień roboczy,
 #: więc idzie przez `terminy_jednorazowe_nieprzesuwane`, a nie przez zasadę art. 12 Ordynacji.
@@ -924,13 +922,13 @@ def _zapisz_platnika_i_osobe(dokument: etree._Element, nip_platnika: str, osoba:
 
 
 def _braki_adresu(
-    etykieta: str, kod: str | None, miejscowosc: str | None, ulica: str | None, numer_domu: str | None
+    etykieta: str, kod: str | None, miejscowosc: str | None, numer_domu: str | None
 ) -> list[str]:
-    """Nazwy pól adresu, których brakuje. Adres bez kodu, miejscowości, ulicy albo numeru domu nie jest adresem."""
+    """Nazwy pól adresu, których brakuje. Adres bez kodu, miejscowości albo numeru domu nie jest adresem. Ulicy nie
+    ma na liście, bo miejscowość może nie mieć ulic."""
     pola = (
         ("kod pocztowy", kod),
         ("miejscowość", miejscowosc),
-        ("ulica", ulica),
         ("numer domu", numer_domu),
     )
     return [f"{etykieta}: {nazwa}" for nazwa, wartosc in pola if not (wartosc or "").strip()]
@@ -953,20 +951,18 @@ def _sprawdz_braki_danych(dane: DaneZgloszenia, *, rodzaj: str, zdrowotne: bool)
         braki.append("kod oddziału NFZ")
     zameldowanie = dane.adres_zameldowania
     braki += _braki_adresu(
-        "adres zameldowania", zameldowanie.kod_pocztowy, zameldowanie.miejscowosc, zameldowanie.ulica,
-        zameldowanie.numer_domu,
+        "adres zameldowania", zameldowanie.kod_pocztowy, zameldowanie.miejscowosc, zameldowanie.numer_domu,
     )
     if dane.adres_zamieszkania is not None:
         zamieszkanie = dane.adres_zamieszkania
         braki += _braki_adresu(
-            "adres zamieszkania", zamieszkanie.kod_pocztowy, zamieszkanie.miejscowosc, zamieszkanie.ulica,
-            zamieszkanie.numer_domu,
+            "adres zamieszkania", zamieszkanie.kod_pocztowy, zamieszkanie.miejscowosc, zamieszkanie.numer_domu,
         )
     if dane.adres_korespondencyjny is not None:
         korespondencja = dane.adres_korespondencyjny
         braki += _braki_adresu(
             "adres do korespondencji", korespondencja.kod_pocztowy, korespondencja.miejscowosc,
-            korespondencja.ulica, korespondencja.numer_domu,
+            korespondencja.numer_domu,
         )
     if braki:
         raise NieprawidloweDaneError(
@@ -1042,7 +1038,7 @@ def _zapisz_ubezpieczenia_zua(
     """Bloki VI, VII i VIII ZUA. VI: data powstania obowiązku i znaczniki obowiązkowych ubezpieczeń (w formularzu
     X w polu, w XML `true`; pola bez X są puste). VII: data powstania obowiązku zdrowotnego i kod oddziału NFZ.
     VIII: wniosek o dobrowolne chorobowe, p5 i od dnia p6 (art. 14 ust. 1 i 1a ustawy o systemie ubezpieczeń
-    społecznych); `dobrowolne_chorobowe_od` to już dzień nie wcześniejszy niż złożenie."""
+    społecznych); `dobrowolne_chorobowe_od` wybiera wołający według terminu zgłoszenia."""
     blok_vi = _el(dokument, "VI")
     _el(blok_vi, "p1", data_powstania.isoformat())
     for pole, skladka in (
@@ -1101,8 +1097,8 @@ def buduj_zgloszenie_xml(
     VI p2–p5 zaznaczają emerytalne, rentowe, chorobowe i wypadkowe. Dobrowolne chorobowe nie jest w `podlega`.
 
     `dobrowolne_chorobowe_od` to wniosek o dobrowolne chorobowe (ZUA, blok VIII p5 i p6): dzień od którego ma
-    obowiązywać (art. 14 ust. 1 i 1a ustawy o systemie ubezpieczeń społecznych). Wołający podaje dzień nie
-    wcześniejszy niż złożenie zgłoszenia. `None` to brak wniosku, bo ZZA go nie niesie, a pracownik nie składa go
+    obowiązywać (art. 14 ust. 1 i 1a ustawy o systemie ubezpieczeń społecznych). Wołający podaje dzień
+    powstania obowiązku przy zgłoszeniu w terminie, a dzień złożenia po terminie. `None` to brak wniosku, bo ZZA go nie niesie, a pracownik nie składa go
     dobrowolnie. Adresy, kod zawodu i kod NFZ idą z `dane_osobowe`; bloku bez tych danych w pliku nie ma.
 
     Wyrejestrowanie buduje `buduj_wyrejestrowanie_xml`, zgłoszenie płatnika `buduj_zgloszenie_platnika_xml`.

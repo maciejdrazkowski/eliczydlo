@@ -56,9 +56,8 @@ zgłoszeniem:
   ZUA zaznacza nimi VI p2–p5 (emerytalne, rentowe, chorobowe, wypadkowe); chorobowe pracownika jest
   obowiązkowe, zleceniobiorcy, właściciela i wspólnika już nie (dobrowolne).
 - `dobrowolne_chorobowe_od`: wniosek o dobrowolne chorobowe. ZUA zaznacza VIII p5 i wpisuje od dnia w p6.
-  Wołający podaje dzień nie wcześniejszy niż złożenie zgłoszenia (art. 14 ust. 1 u.s.u.s.); `uslugi.zus`
-  przyjmuje `max(data powstania, dzień wytworzenia pliku)`, bo złożenie następuje w dniu pliku. Po terminie
-  (art. 14 ust. 1a) ta sama reguła daje dzień pliku. ZZA wniosku nie niesie: podanie daty to odmowa.
+  `uslugi.zus` podaje dzień powstania obowiązku, gdy zgłoszenie jest w terminie (art. 14 ust. 1a u.s.u.s.), a po
+  terminie dzień pliku, bo wtedy chorobowe nie zaczyna się przed złożeniem (ust. 1). ZZA wniosku nie niesie: podanie daty to odmowa.
 
 Plik przechodzi walidację `kedu_5_7.xsd` przed zwróceniem. Niezgodny plik nie powstaje i funkcja
 zgłasza błąd z kodem `zus.zgloszenie_niezgodne_z_schematem`.

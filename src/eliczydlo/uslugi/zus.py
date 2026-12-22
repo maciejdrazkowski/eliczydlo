@@ -1753,9 +1753,13 @@ def zgloszenie_do_ubezpieczen(
             f"Rodzaj zgłoszenia {rodzaj!r} to nie ZUA ani ZZA.", kod="zus.zgloszenie_dane"
         )
     zg = _zgloszona_osoba(conn, umowa_id, kod_tytulu, data)
-    # Wniosek o dobrowolne chorobowe idzie tylko do ZUA. Dzień od którego ma obowiązywać to nie wcześniej niż
-    # dzień złożenia (art. 14 ust. 1 u.s.u.s.), a plik powstaje dziś, więc za dzień złożenia bierze się dziś.
-    chorobowe_od = max(zg.od, dzis) if rodzaj == "ZUA" and zg.dobrowolne_chorobowe else None
+    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj)
+    # Wniosek o dobrowolne chorobowe idzie tylko do ZUA. Zgłoszenie w terminie obejmuje chorobowym od dnia wskazanego
+    # we wniosku, także wcześniejszego niż złożenie (art. 14 ust. 1a u.s.u.s.), więc od powstania obowiązku. Po terminie
+    # nie wcześniej niż od dnia złożenia (ust. 1); plik powstaje dziś, więc za dzień złożenia bierze się dziś.
+    chorobowe_od = None
+    if rodzaj == "ZUA" and zg.dobrowolne_chorobowe:
+        chorobowe_od = zg.od if dzis <= termin else dzis
     xml = kedu.buduj_zgloszenie_xml(
         rodzaj,
         _dane_osoby_zgloszenia(zg.osoba),
@@ -1770,7 +1774,6 @@ def zgloszenie_do_ubezpieczen(
         wersja=__version__,
         katalog_xsd=cfg.sciezka("xsd"),
     )
-    termin, _opis = kedu.termin_zgloszenia(zg.od, rodzaj)
     return _zapisz_zgloszenie(
         cfg, rodzaj=rodzaj, klucz=klucz_pliku or zg.klucz, xml=xml, kod_tytulu=zg.kod, data=zg.od, termin=termin,
         dzis=dzis,

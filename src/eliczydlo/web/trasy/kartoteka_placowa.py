@@ -639,7 +639,6 @@ def zapisz_dane_osoby_strona(
                 "kod oddziału NFZ": kod_oddzialu_nfz,
                 "kod pocztowy zameldowania": zameldowanie_kod,
                 "miejscowość zameldowania": zameldowanie_miejscowosc,
-                "ulica zameldowania": zameldowanie_ulica,
                 "numer domu zameldowania": zameldowanie_dom,
             }
         )

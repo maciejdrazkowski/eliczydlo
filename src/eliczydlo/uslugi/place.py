@@ -1090,8 +1090,8 @@ _NAJWIECEJ_ZNAKOW_ADRESU: dict[str, int] = {
     "lokal": 7,
     "telefon": 12,
 }
-#: Pola, bez których adres nie jest adresem. Gmina, lokal i telefon są w schemacie opcjonalne.
-_WYMAGANE_W_ADRESIE: tuple[str, ...] = ("kod", "miejscowosc", "ulica", "dom")
+#: Pola, bez których adres nie jest adresem. Ulica nie jest wymagana, bo miejscowość może nie mieć ulic.
+_WYMAGANE_W_ADRESIE: tuple[str, ...] = ("kod", "miejscowosc", "dom")
 
 
 def _cyfry(nazwa: str, wartosc: str, ile: int) -> str:

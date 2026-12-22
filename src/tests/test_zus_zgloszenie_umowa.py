@@ -183,9 +183,9 @@ def test_kod_i_data_podane_zastepuja_kartoteke_wlasciciela(tmp_path, conn, konte
 
 
 def test_wlasciciel_z_dobrowolnym_chorobowym_niesie_wniosek_w_viii(tmp_path, conn, kontekst):
-    """Właściciel JDG z chorobowym w zakresie okresu: VIII p5 zaznaczone, a p6 to dzień złożenia, bo ten jest
-    późniejszy niż data powstania (art. 14 ust. 1 u.s.u.s.: nie wcześniej niż dzień złożenia). Chorobowe
-    właściciela nie jest obowiązkowe, więc VI p4 jest pusta."""
+    """Właściciel JDG z chorobowym w zakresie okresu: VIII p5 zaznaczone, a p6 to dzień powstania obowiązku
+    14.07, choć plik powstaje 20.07: termin mija 21.07, więc zgłoszenie jest w terminie (art. 14 ust. 1a u.s.u.s.).
+    Chorobowe właściciela nie jest obowiązkowe, więc VI p4 jest pusta."""
     cfg = _cfg(tmp_path)
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
@@ -214,7 +214,7 @@ def test_wlasciciel_z_dobrowolnym_chorobowym_niesie_wniosek_w_viii(tmp_path, con
     assert root.findtext("k:ZUSZUA/k:VI/k:p2", namespaces=NS) == "true"
     assert root.find("k:ZUSZUA/k:VI/k:p4", NS) is None
     assert root.findtext("k:ZUSZUA/k:VIII/k:p5", namespaces=NS) == "true"
-    assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces=NS) == "2026-07-20"
+    assert root.findtext("k:ZUSZUA/k:VIII/k:p6", namespaces=NS) == "2026-07-14"
     assert root.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0510"
 
 
@@ -332,7 +332,7 @@ def test_zlecenie_z_chorobowym_daje_zza_bez_wniosku(tmp_path, conn, kontekst):
     root = etree.fromstring(wynik.sciezka.read_bytes())
     assert root.findtext("k:ZUSZZA/k:I/k:p1", namespaces=NS) == "true"
     assert root.findtext("k:ZUSZZA/k:VI/k:p1", namespaces=NS) == "2027-01-04"
-    assert root.findtext("k:ZUSZZA/k:VIII/k:p1", namespaces=NS) == DANE_OSOBY["zameldowanie_kod"]
+    assert root.findtext("k:ZUSZZA/k:VIII/k:p1", namespaces=NS) == "00001"
 
 
 def test_status_osoby_z_karty_idzie_do_kodu_tytulu(tmp_path, conn, kontekst):
@@ -381,7 +381,7 @@ def test_dane_osoby_odmawiaja_pustej_i_za_dlugiej_wartosci_bez_zapisu(tmp_path, 
         {"kod_zawodu": "21430A"},
         {"kod_oddzialu_nfz": "1010"},
         {"zameldowanie_kod": "0001"},
-        {"zameldowanie_ulica": ""},
+        {"zameldowanie_dom": ""},
         {"zamieszkanie_miejscowosc": "Inne"},
     ],
 )

@@ -177,7 +177,7 @@
       {{ pole("zameldowanie_kod", "Kod pocztowy", podpowiedz="5 cyfr, np. 00-001", prefiks="dane-") }}
       {{ pole("zameldowanie_miejscowosc", "Miejscowość", podpowiedz="do 26 znaków", prefiks="dane-") }}
       {{ pole("zameldowanie_gmina", "Gmina / dzielnica", wymagane=False, podpowiedz="do 26 znaków", prefiks="dane-") }}
-      {{ pole("zameldowanie_ulica", "Ulica", podpowiedz="do 30 znaków", prefiks="dane-") }}
+      {{ pole("zameldowanie_ulica", "Ulica", wymagane=False, podpowiedz="do 30 znaków, pusta, gdy miejscowość nie ma ulic", prefiks="dane-") }}
       {{ pole("zameldowanie_dom", "Numer domu", podpowiedz="do 7 znaków", prefiks="dane-") }}
       {{ pole("zameldowanie_lokal", "Numer lokalu", wymagane=False, podpowiedz="do 7 znaków", prefiks="dane-") }}
       {{ pole("zameldowanie_telefon", "Telefon", wymagane=False, podpowiedz="do 12 znaków: cyfry, spacje, + i -", prefiks="dane-") }}
