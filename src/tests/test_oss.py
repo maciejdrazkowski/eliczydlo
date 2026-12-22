@@ -5,7 +5,7 @@ kursy w testach są fikcyjne (test nie zna prawdziwego kursu EBC)."""
 from __future__ import annotations
 
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -13,6 +13,7 @@ import pytest
 from eliczydlo.bledy import OssError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.core import zegar
 from eliczydlo.faktury.model import DaneFaktury, DaneKorekty, DaneZaliczki, KursNbp, Podmiot, PozycjaFaktury
 from eliczydlo.klienci import polecenia
 from eliczydlo.oss import model as oss_model
@@ -443,7 +444,10 @@ def test_skrzynka_oss_bez_zgloszenia_nie_ma_pozycji_vat_ue_oss(cfg_i_baza):
     assert uslugi_skrzynka._pozycje_oss(conn, date(2027, 1, 15)) == ()
 
 
-def test_polecenia_adaptery_oss_zapisuja_i_czytaja(cfg_i_baza):
+def test_polecenia_adaptery_oss_zapisuja_i_czytaja(cfg_i_baza, monkeypatch):
+    # Składane 20.04.2027 za I kwartał 2027: adapter bierze dzisiaj z zegara, a test ustawia go na 25.04.2027,
+    # więc złożenie nie jest z przyszłości. Podane `dzisiaj=` ma ten sam skutek, niezależnie od źródła zegara.
+    monkeypatch.setattr(zegar, "teraz", lambda: datetime(2027, 4, 25, 9, 0))
     cfg, conn = cfg_i_baza
     polecenia.zarejestruj_oss(cfg, conn, data_rejestracji="2026-12-01", kontekst=_kontekst())
     polecenia.ustaw_kurs_ebc_oss(
@@ -456,7 +460,8 @@ def test_polecenia_adaptery_oss_zapisuja_i_czytaja(cfg_i_baza):
     assert "Rejestracja OSS: 2026-12-01" in stan
     assert "Próg przekroczony: nie" in stan
     polecenia.zloz_viu_do(
-        cfg, conn, rok=2027, kwartal=1, zlozono="2027-04-20", identyfikator=None, kontekst=_kontekst()
+        cfg, conn, rok=2027, kwartal=1, zlozono="2027-04-20", identyfikator=None, kontekst=_kontekst(),
+        dzisiaj=date(2027, 4, 25),
     )
     assert not [p for p in uslugi_skrzynka._pozycje_oss(conn, date(2027, 5, 10)) if p.identyfikator == "viu-do:2027-K1"]
 
