@@ -471,7 +471,7 @@ def _sprawdz_wspolczynnik_degresywny(data_przyjecia: date) -> None:
         raise KpirError(
             f"Odpis degresywny za {rok} rok wymaga współczynnika z art. 22k ust. 1 ustawy o PIT, "
             f"a program zna go od {rejestr_regul.poczatek(klucz).isoformat()}, więc za ten rok nie zgaduje go. "
-            "Wybierz metodę liniową albo podaj datę przyjęcia od tego roku.",
+            "Przy tej dacie przyjęcia wybierz metodę liniową.",
             kod="kpir.degresywna_brak_wspolczynnika",
         ) from blad
 
