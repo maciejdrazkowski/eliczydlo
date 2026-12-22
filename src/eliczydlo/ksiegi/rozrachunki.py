@@ -860,9 +860,9 @@ def wycena_na_koncie(
         (*STATUSY_W_KSIEGACH, na_dzien.isoformat(), konto_syntetyczne, f"{konto_syntetyczne}.%"),
     ).fetchall()
     suma = Decimal("0")
-    for w in wiersze:
-        grosze = int(w["kwota_grosze"])
-        suma += z_groszy(grosze if w["strona"] == "Wn" else -grosze)
+    for strona, kwota_grosze in wiersze:
+        grosze = int(kwota_grosze)
+        suma += z_groszy(grosze if strona == "Wn" else -grosze)
     return suma
 
 
