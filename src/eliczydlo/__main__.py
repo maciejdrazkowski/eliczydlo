@@ -9531,6 +9531,31 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_rejestr_vat_przemieszczenie_anuluj(args: argparse.Namespace) -> int:
+    """`rejestr-vat przemieszczenie-anuluj`: anuluje przemieszczenie WDT, WNT albo wyłączenie po numerze WEW.
+    Ta sama funkcja co okno i strona (`klienci.polecenia.anuluj_przemieszczenie`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.anuluj_przemieszczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat przemieszczenie-anuluj"),
+            dowod=args.dowod,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
 def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
     """`rejestr-vat przemieszczenie`: własny towar przemieszczony do/z innego państwa UE bez faktury.
     Ta sama funkcja co okno i strona (`uslugi.rejestr_vat.zapisz_przemieszczenie`)."""
@@ -9550,8 +9575,11 @@ def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
             nr_vat_ue=args.nr_vat_ue,
             stawka=args.stawka,
             odliczenie=args.odliczenie,
+            proporcja=args.proporcja,
             punkt=args.punkt,
             data_powrotu=args.data_powrotu,
+            opis=args.opis,
+            ilosc=args.ilosc,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -9559,6 +9587,68 @@ def _polecenie_rejestr_vat_przemieszczenie(args: argparse.Namespace) -> int:
         return 1
 
     print(wynik.opis)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_wylaczenie_powrot(args: argparse.Namespace) -> int:
+    """`rejestr-vat wylaczenie powrot`: dzień powrotu towaru z wyłączenia, gdy nie był znany przy wpisie. Ta sama
+    funkcja co okno i strona (`klienci.polecenia.zamknij_wylaczenie`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.zamknij_wylaczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat wylaczenie powrot"),
+            dowod=args.dowod,
+            na_dzien=args.data,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_wylaczenie_ustanie(args: argparse.Namespace) -> int:
+    """`rejestr-vat wylaczenie ustanie`: ustanie warunków wyłączenia, WDT z obowiązkiem w dniu ustania. Ta sama
+    funkcja co okno i strona (`klienci.polecenia.ustanie_wylaczenia`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.ustanie_wylaczenia(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat wylaczenie ustanie"),
+            dowod=args.dowod,
+            na_dzien=args.data,
+            nr_vat_ue=args.nr_vat_ue,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_wylaczenie_otwarte(args: argparse.Namespace) -> int:
+    """`rejestr-vat wylaczenie otwarte`: wyłączenia bez powrotu i bez ustania. Ta sama funkcja co okno i strona
+    (`klienci.polecenia.otwarte_wylaczenia`)."""
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    print(polecenia.otwarte_wylaczenia(cfg, conn, kontekst=_kontekst(cfg, "rejestr-vat wylaczenie otwarte")))
     conn.close()
     return 0
 
@@ -9582,6 +9672,9 @@ def _polecenie_rejestr_vat_call_off_dodaj(args: argparse.Namespace) -> int:
             data_wysylki=args.data_wysylki,
             data_wprowadzenia=args.data_wprowadzenia,
             wartosc=args.wartosc,
+            adres_magazynu=args.adres_magazynu,
+            opis=args.opis,
+            ilosc=args.ilosc,
         )
         wysylka = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
     except (NieprawidloweDaneError, PodatkiError) as e:
@@ -9605,7 +9698,7 @@ def _polecenie_rejestr_vat_call_off_przejecie(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_rejestr_vat.przejecie_call_off(
+        zdarzenie = uslugi_rejestr_vat.przejecie_call_off(
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off przejecie"),
             call_off_id=args.id,
@@ -9617,7 +9710,10 @@ def _polecenie_rejestr_vat_call_off_przejecie(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    print(f"Zapisano przejęcie wysyłki call-off id={args.id} z dnia {args.data} (WDT z art. 13 ust. 1).")
+    print(
+        f"Zapisano przejęcie wysyłki call-off id={args.id} z dnia {args.data} (WDT z art. 13 ust. 1). "
+        f"Numer zdarzenia {zdarzenie} (do anulowania: `call-off anuluj-zdarzenie --id {zdarzenie}`)."
+    )
     conn.close()
     return 0
 
@@ -9660,7 +9756,7 @@ def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        uslugi_rejestr_vat.powrot_call_off(
+        zdarzenie = uslugi_rejestr_vat.powrot_call_off(
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat call-off powrot"),
             call_off_id=args.id,
@@ -9672,7 +9768,10 @@ def _polecenie_rejestr_vat_call_off_powrot(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    print(f"Zapisano powrót towaru z wysyłki call-off id={args.id} z dnia {args.data}: bez WDT (art. 13l ust. 2).")
+    print(
+        f"Zapisano powrót towaru z wysyłki call-off id={args.id} z dnia {args.data}: bez WDT (art. 13l ust. 2). "
+        f"Numer zdarzenia {zdarzenie} (do anulowania: `call-off anuluj-zdarzenie --id {zdarzenie}`)."
+    )
     conn.close()
     return 0
 
@@ -9699,6 +9798,56 @@ def _polecenie_rejestr_vat_call_off_ustanie(args: argparse.Namespace) -> int:
         return 1
 
     print(f"Zapisano ustanie warunków wysyłki call-off id={args.id} z dnia {args.data}: WDT z art. 13 ust. 3 jako {dowod}.")
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_anuluj(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off anuluj`: anuluje wysyłkę bez żywych przejęć, powrotów i WDT. Ta sama funkcja co
+    okno i strona (`klienci.polecenia.anuluj_call_off`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.anuluj_call_off(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off anuluj"),
+            call_off_id=args.id,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
+    conn.close()
+    return 0
+
+
+def _polecenie_rejestr_vat_call_off_anuluj_zdarzenie(args: argparse.Namespace) -> int:
+    """`rejestr-vat call-off anuluj-zdarzenie`: anuluje przejęcie albo powrót z wysyłki call-off. Ta sama funkcja co
+    okno i strona (`klienci.polecenia.anuluj_zdarzenie_call_off`)."""
+    from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        komunikat = polecenia.anuluj_zdarzenie_call_off(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "rejestr-vat call-off anuluj-zdarzenie"),
+            zdarzenie_id=args.id,
+            powod=args.powod,
+        )
+    except (NieprawidloweDaneError, PodatkiError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(komunikat)
     conn.close()
     return 0
 
@@ -20773,6 +20922,15 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="numer dokumentu z komunikatu dokument-wewnetrzny, np. WEW/2026/0001",
     )
     anuluj_wewnetrzny_parser.add_argument("--powod", required=True, help="dlaczego dokument jest błędny")
+    przemieszczenie_anuluj_parser = rejestr_vat_sub.add_parser(
+        "przemieszczenie-anuluj",
+        help="anuluje przemieszczenie WDT, WNT albo wyłączenie: zostaje z numerem, wypada z JPK i VAT-UE",
+    )
+    przemieszczenie_anuluj_parser.add_argument(
+        "--numer", dest="dowod", required=True, metavar="WEW/RRRR/NNNN",
+        help="numer przemieszczenia z komunikatu `rejestr-vat przemieszczenie`, np. WEW/2027/0001",
+    )
+    przemieszczenie_anuluj_parser.add_argument("--powod", required=True, help="dlaczego przemieszczenie jest błędne")
     przemieszczenie_parser = rejestr_vat_sub.add_parser(
         "przemieszczenie",
         help="własny towar przemieszczony do/z UE bez faktury: WDT (art. 13 ust. 3), WNT (art. 11 ust. 1) "
@@ -20806,8 +20964,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przemieszczenie_parser.add_argument(
         "--odliczenie",
         default="",
-        choices=["tak", "nie"],
-        help="wnt: czy przysługuje pełne prawo do odliczenia VAT z tego nabycia",
+        choices=["tak", "nie", "czesciowe"],
+        help="wnt: prawo do odliczenia VAT z tego nabycia: tak (pełne), nie (brak), czesciowe (wymaga --proporcja)",
+    )
+    przemieszczenie_parser.add_argument(
+        "--proporcja", default="", help="wnt z --odliczenie czesciowe: proporcja art. 90, np. 0,6 albo 60%%"
     )
     przemieszczenie_parser.add_argument(
         "--punkt",
@@ -20818,6 +20979,30 @@ def _uruchom(argv: list[str] | None = None) -> int:
     przemieszczenie_parser.add_argument(
         "--data-powrotu", default="", metavar="YYYY-MM-DD", help="wylaczenie: dzień powrotu towaru do Polski"
     )
+    przemieszczenie_parser.add_argument(
+        "--opis", default="", help="wylaczenie: opis towaru (wymagany, art. 109 ust. 9 ustawy o VAT)"
+    )
+    przemieszczenie_parser.add_argument(
+        "--ilosc", default="", help="wylaczenie: ilość towaru, np. '2 szt.' (wymagana)"
+    )
+
+    wylaczenie_parser = rejestr_vat_sub.add_parser(
+        "wylaczenie",
+        help="wyłączenie z art. 13 ust. 4 (pkt 6-8): powrót towaru, ustanie warunków i lista otwartych",
+    )
+    wylaczenie_sub = wylaczenie_parser.add_subparsers(dest="wylaczenie_polecenie", required=True)
+    wylaczenie_powrot = wylaczenie_sub.add_parser("powrot", help="zapisuje dzień powrotu towaru z wyłączenia")
+    wylaczenie_powrot.add_argument("--dowod", required=True, metavar="WEW/RRRR/NNNN", help="numer wyłączenia z WEW")
+    wylaczenie_powrot.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień powrotu towaru do Polski")
+    wylaczenie_ustanie = wylaczenie_sub.add_parser(
+        "ustanie", help="ustanie warunków wyłączenia: WDT z obowiązkiem w dniu ustania (art. 13 ust. 5)"
+    )
+    wylaczenie_ustanie.add_argument("--dowod", required=True, metavar="WEW/RRRR/NNNN", help="numer wyłączenia z WEW")
+    wylaczenie_ustanie.add_argument("--data", required=True, metavar="YYYY-MM-DD", help="dzień ustania warunków")
+    wylaczenie_ustanie.add_argument(
+        "--nr-vat-ue", required=True, metavar="NR", help="numer VAT UE podatnika w kraju wyłączenia"
+    )
+    wylaczenie_sub.add_parser("otwarte", help="lista wyłączeń bez powrotu i bez ustania")
 
     call_off_parser = rejestr_vat_sub.add_parser(
         "call-off",
@@ -20839,6 +21024,11 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data-wprowadzenia", required=True, metavar="YYYY-MM-DD", help="dzień wprowadzenia do magazynu (start terminu)"
     )
     call_off_dodaj.add_argument("--wartosc", required=True, metavar="KWOTA", help="cena nabycia albo koszt wytworzenia")
+    call_off_dodaj.add_argument(
+        "--adres-magazynu", default="", help="adres magazynu, do którego towar trafia (ewidencja art. 109 ust. 11c)"
+    )
+    call_off_dodaj.add_argument("--opis", default="", help="opis towaru wysyłanego do magazynu")
+    call_off_dodaj.add_argument("--ilosc", default="", help="ilość towaru wysyłanego do magazynu")
     call_off_przejecie = call_off_sub.add_parser(
         "przejecie",
         help="nabywca przejął towar z magazynu, całość albo część (WDT z art. 13 ust. 1 wykazuje się fakturą)",
@@ -20877,6 +21067,20 @@ def _uruchom(argv: list[str] | None = None) -> int:
     call_off_rozlicz.add_argument(
         "--na-dzien", default=None, metavar="YYYY-MM-DD", help="dzień rozliczenia; domyślnie dziś"
     )
+    call_off_anuluj_parser = call_off_sub.add_parser(
+        "anuluj",
+        help="anuluje wysyłkę bez żywych przejęć, powrotów i WDT: wypada z listy otwartych, skrzynki i VAT-UE",
+    )
+    call_off_anuluj_parser.add_argument("--id", required=True, type=int, help="numer wysyłki z `call-off dodaj`")
+    call_off_anuluj_parser.add_argument("--powod", required=True, help="dlaczego wysyłka jest błędna")
+    call_off_anuluj_zdarzenie_parser = call_off_sub.add_parser(
+        "anuluj-zdarzenie",
+        help="anuluje przejęcie albo powrót: pozostała wartość wysyłki wraca o tę kwotę",
+    )
+    call_off_anuluj_zdarzenie_parser.add_argument(
+        "--id", required=True, type=int, help="numer zdarzenia podany przy zapisie przejęcia albo powrotu"
+    )
+    call_off_anuluj_zdarzenie_parser.add_argument("--powod", required=True, help="dlaczego zdarzenie jest błędne")
     call_off_sub.add_parser("lista", help="wysyłki otwarte: bez zamknięcia, z pozostałą wartością i numerami zdarzeń")
 
     nabycie_wnt_parser = rejestr_vat_sub.add_parser(
@@ -24083,6 +24287,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_rejestr_vat_dokument_wewnetrzny(args)
         if args.rejestr_vat_polecenie == "dokument-wewnetrzny-anuluj":
             return _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args)
+        if args.rejestr_vat_polecenie == "przemieszczenie-anuluj":
+            return _polecenie_rejestr_vat_przemieszczenie_anuluj(args)
         if args.rejestr_vat_polecenie == "przemieszczenie":
             return _polecenie_rejestr_vat_przemieszczenie(args)
         if args.rejestr_vat_polecenie == "call-off":
@@ -24096,8 +24302,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_rejestr_vat_call_off_powrot(args)
             if args.call_off_polecenie == "ustanie":
                 return _polecenie_rejestr_vat_call_off_ustanie(args)
+            if args.call_off_polecenie == "anuluj":
+                return _polecenie_rejestr_vat_call_off_anuluj(args)
+            if args.call_off_polecenie == "anuluj-zdarzenie":
+                return _polecenie_rejestr_vat_call_off_anuluj_zdarzenie(args)
             if args.call_off_polecenie == "lista":
                 return _polecenie_rejestr_vat_call_off_lista(args)
+        if args.rejestr_vat_polecenie == "wylaczenie":
+            if args.wylaczenie_polecenie == "powrot":
+                return _polecenie_rejestr_vat_wylaczenie_powrot(args)
+            if args.wylaczenie_polecenie == "ustanie":
+                return _polecenie_rejestr_vat_wylaczenie_ustanie(args)
+            if args.wylaczenie_polecenie == "otwarte":
+                return _polecenie_rejestr_vat_wylaczenie_otwarte(args)
         if args.rejestr_vat_polecenie == "nabycie-wnt":
             return _polecenie_rejestr_vat_nabycie_wnt(args)
         if args.rejestr_vat_polecenie == "nabycie-import":
