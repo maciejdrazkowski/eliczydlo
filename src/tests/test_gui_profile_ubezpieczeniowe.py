@@ -94,7 +94,7 @@ def _zapisz_osobe_wprost(
     *,
     imie: str = "Anna",
     nazwisko: str = "Testowa",
-    pesel: str = "87010112345",
+    pesel: str = "87010112349",
     rola: str = "wlasciciel",
 ) -> int:
     return podatki_ubezpieczenie.zapisz_ubezpieczonego(
@@ -173,7 +173,7 @@ def test_adapter_zapisz_profil_ubezpieczonego_mutuje(watek_gotowy):
     conn = db.polacz(sciezka_bazy)
     id_osoby = polecenia.zapisz_profil_ubezpieczonego(
         cfg, conn, kontekst=kontekst_testowy(), imie="Anna", nazwisko="Testowa",
-        pesel="87010112345", rola="wlasciciel",
+        pesel="87010112349", rola="wlasciciel",
     )
     assert id_osoby > 0
 
@@ -192,12 +192,12 @@ def test_adapter_zapisz_profil_ubezpieczonego_pesel_zduplikowany_przechodzi_prze
 ):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
-    _zapisz_osobe_wprost(conn, pesel="87010112345")
+    _zapisz_osobe_wprost(conn, pesel="87010112349")
 
     with pytest.raises(PodatkiError):
         polecenia.zapisz_profil_ubezpieczonego(
             cfg, conn, kontekst=kontekst_testowy(), imie="Inna", nazwisko="Osoba",
-            pesel="87010112345", rola="pracownik",
+            pesel="87010112349", rola="pracownik",
         )
     conn.close()
 
@@ -299,7 +299,7 @@ def test_adapter_pobierz_historie_ubezpieczenia(watek_gotowy):
     conn = db.polacz(sciezka_bazy)
     id_osoby = polecenia.zapisz_profil_ubezpieczonego(
         cfg, conn, kontekst=kontekst_testowy(), imie="Anna", nazwisko="Testowa",
-        pesel="87010112345", rola="wlasciciel",
+        pesel="87010112349", rola="wlasciciel",
     )
 
     historia = polecenia.pobierz_historie_ubezpieczenia(
@@ -352,7 +352,7 @@ def test_hierarchia_trzech_akcji_z_ekranu_mutuje_i_odswieza_na_kazdym_poziomie(
     _monkeypatch_dialog(
         monkeypatch, _ProfilUbezpieczonegoDialog,
         wynik=QDialog.DialogCode.Accepted,
-        imie="Anna", nazwisko="Testowa", pesel="87010112345", rola="wlasciciel",
+        imie="Anna", nazwisko="Testowa", pesel="87010112349", rola="wlasciciel",
     )
     ekran._dodaj_profil()
     qtbot.waitUntil(lambda: ekran._tabela_osoby.rowCount() == 1, timeout=5000)

@@ -1054,7 +1054,7 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
 def _osoba_r8(conn: sqlite3.Connection) -> int:
     """Osoba w kartotece spółki, bo kartoteka podstaw odmawia zapisu dla nieistniejącego id."""
     return podatki_ubezpieczenie.zapisz_ubezpieczonego(
-        conn, imie="Ewa", nazwisko="Testowa", pesel="87010112345", rola="pracownik"
+        conn, imie="Ewa", nazwisko="Testowa", pesel="87010112349", rola="pracownik"
     )
 
 
