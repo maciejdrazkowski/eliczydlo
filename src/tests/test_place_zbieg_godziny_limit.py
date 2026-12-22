@@ -427,8 +427,9 @@ def test_stopa_wypadkowa_wedlug_sredniej_z_poprzedniego_roku(tmp_path, conn, kon
     liczba = place_kartoteka.liczba_ubezpieczonych_do_stopy
     assert liczba(conn, date(2028, 4, 1), dolicz_wlasciciela=False) == 10
     assert liczba(conn, date(2028, 1, 1), dolicz_wlasciciela=False) == 10
-    # Od kwietnia 2029 r. decyduje 2028 r., w którym nikogo nie zgłoszono.
-    assert place_kartoteka.liczba_zgloszonych_do_wypadkowego(conn, date(2028, 4, 1), date(2028, 4, 30)) == 0
+    # Od kwietnia 2029 r. decyduje 2028 r., w którym nikogo nie zgłoszono: wtedy liczy się pierwszy miesiąc zgłoszenia
+    # (styczeń 2027, 10 osób). Rok bez zgłoszeń sprawdza ta asercja, a nie liczba zgłoszonych w kwietniu 2028 r.
+    assert liczba(conn, date(2029, 4, 1), dolicz_wlasciciela=False) == 10
 
 
 def test_srednia_do_stopy_liczy_miesiace_zgloszenia(tmp_path, conn, kontekst):
@@ -439,3 +440,18 @@ def test_srednia_do_stopy_liczy_miesiace_zgloszenia(tmp_path, conn, kontekst):
     assert place_kartoteka.liczba_ubezpieczonych_do_stopy(
         conn, date(2028, 5, 1), dolicz_wlasciciela=False
     ) == 2
+
+
+def test_granica_roku_skladkowego_w_kwietniu_2029_zmienia_rok_sredniej(tmp_path, conn, kontekst):
+    # 12 osób przez cały 2027 r. i 2 osoby przez cały 2028 r.: średnie to 12 (2027) i 2 (2028). Dla 31.03.2029 r.
+    # rok składkowy to 1.04.2028-31.03.2029, czyli średnia z 2027 r.; od 1.04.2029 r. średnia z 2028 r. Błędna granica
+    # roku (`dzien.year - 1`) dałaby dla 31.03.2029 r. wynik z 2028 r. (2) zamiast 12.
+    cfg = _cfg(tmp_path)
+    _umowy_wypadkowe(cfg, conn, kontekst, 12)
+    for nr in (101, 102):
+        _umowa(cfg, conn, kontekst, pesel=_pesel_z_numerem(nr), od="2028-01-01", do="2028-12-31")
+    liczba = place_kartoteka.liczba_ubezpieczonych_do_stopy
+    assert liczba(conn, date(2029, 3, 31), dolicz_wlasciciela=False) == 12
+    assert liczba(conn, date(2029, 4, 1), dolicz_wlasciciela=False) == 2
+    # Rok 2029 bez zgłoszeń: liczy się pierwszy miesiąc zgłoszenia (styczeń 2027, 12 osób), zgodnie z art. 28 ust. 4.
+    assert liczba(conn, date(2030, 4, 1), dolicz_wlasciciela=False) == 12
