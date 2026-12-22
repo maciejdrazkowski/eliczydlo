@@ -557,11 +557,22 @@ _KOLUMNY_ZAKUP_K = ("k_40", "k_41", "k_42", "k_43")
 _GTU_POLA = tuple(f"gtu_{i:02d}" for i in range(1, 14))
 
 
-def _poprzedni_okres(okres: str) -> str:
-    rok, miesiac = (int(x) for x in okres.split("-"))
-    if miesiac == 1:
-        return f"{rok - 1}-12"
-    return f"{rok}-{miesiac - 1:02d}"
+def _p62_poprzedniej_deklaracji(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """P_39 miesiąca `okres`: P_62 najnowszej deklaracji przed `okres`, z JPK_V7M albo z deklaracji kwartalnej
+    (JPK_V7K, z_deklaracja = 1). Po przejściu z metody kwartalnej na miesięczną poprzedni miesiąc nie ma wiersza
+    V7M, a nadwyżkę niesie deklaracja kwartalna (art. 99 ust. 4 ustawy o VAT). Po powrocie w trakcie kwartału
+    (art. 99 ust. 5) poprzednia deklaracja to ta sprzed tego kwartału. Brak deklaracji w programie to 0."""
+    wiersz = conn.execute(
+        "SELECT okres, p_62 FROM ("
+        "SELECT okres, p_62_do_przeniesienia AS p_62 FROM jpk_v7m_deklaracja "
+        "WHERE okres < ? AND p_62_do_przeniesienia IS NOT NULL "
+        "UNION ALL "
+        "SELECT okres, p_62_do_przeniesienia AS p_62 FROM jpk_v7k_deklaracja "
+        "WHERE okres < ? AND z_deklaracja = 1 AND p_62_do_przeniesienia IS NOT NULL"
+        ") ORDER BY okres DESC LIMIT 1",
+        (okres, okres),
+    ).fetchone()
+    return _dec(wiersz[1]) if wiersz is not None else _ZERO
 
 
 def _kod_kraju_tin_sprzedaz(rodzaj_id: str, kod_kraju: str) -> str | None:
@@ -1042,11 +1053,7 @@ def zbierz(
             )
         )
 
-    poprzedni = conn.execute(
-        "SELECT p_62_do_przeniesienia FROM jpk_v7m_deklaracja WHERE okres = ?",
-        (_poprzedni_okres(okres),),
-    ).fetchone()
-    p_39 = _dec(poprzedni["p_62_do_przeniesienia"]) if poprzedni is not None else _ZERO
+    p_39 = _p62_poprzedniej_deklaracji(conn, okres)
 
     # Korekta (CelZlozenia 2): za okres istnieje złożenie JPK_V7M przyjęte przez
     # urząd (UPO) — z toru programu (`jpk_v7m_wysylka`, środowisko prod) albo
