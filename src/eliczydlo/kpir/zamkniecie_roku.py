@@ -329,8 +329,8 @@ _GROSZ = Decimal("0.01")
 #: Kolumny `kpir_wpis` wchodzące do pieczęci zamknięcia roku, w STAŁEJ
 # kolejności.
 #: Celowo BEZ `id` (autoincrement, techniczny) i `utworzono_ts`
-#: (znacznik zapisu, nie treść zdarzenia gospodarczego) — pieczęć ma
-#: wykrywać zmianę TREŚCI wpisu, nie artefaktów przechowywania.
+#: (znacznik zapisu, nie treść zdarzenia gospodarczego) — pieczęć utrwala
+#: TREŚĆ wpisu w chwili zamknięcia, nie artefakty przechowywania.
 _KOLUMNY_KPIR_DO_PIECZECI: tuple[str, ...] = (
     "rok", "lp", "miesiac", "data_zdarzenia",
     "kol3_nr_ksef", "kol4_nr_dowodu", "kol5_id_podatkowy_kraj",
@@ -499,7 +499,12 @@ def hash_tresci_roku(conn: sqlite3.Connection, rok: int) -> str:
     opisu, przesunięcie kwoty między kolumnami, ALBO dopisanie jednego
     wpisu i odjęcie innego o identycznej kwocie (przypadek, który starą
     sumę kontrolną zostawiał bez zmian, bo dochód wychodził ten sam) —
-    każde z tych zmienia ten skrót."""
+    każde z tych zmienia ten skrót.
+
+    Program nie porównuje tego skrótu z pieczęcią przy późniejszych odczytach:
+    `uzupelnij_nr_ksef` legalnie wpisuje kolumnę 3 w zamkniętym miesiącu, więc
+    zgodność z pieczęcią nie dowodzi, że treść się nie zmieniła, a niezgodność
+    nie dowodzi, że ją zmieniono. Pieczęć jest odciskiem chwili zamknięcia."""
     tresc = tresc_ksiegi_do_hashowania(conn, rok)
     return hashlib.sha256(tresc.encode("utf-8")).hexdigest()
 
@@ -541,7 +546,7 @@ def zamknij_rok(conn: sqlite3.Connection, rok: int) -> WynikZamknieciaRoku:
         skrot = hash_tresci_roku(conn, rok)
         # Pieczęcią jest `sha256=...` (patrz `hash_tresci_roku`) — dochód i
         # remanenty dopisane obok WYŁĄCZNIE jako czytelny kontekst dla
-        # człowieka, nie jako część mechanizmu wykrywania zmian.
+        # człowieka, nie jako część skrótu.
         suma_kontrolna = (
             f"sha256={skrot};dochod={dochod};remanent_poczatkowy={remanent_poczatkowy};"
             f"remanent_koncowy={remanent_koncowy}"
