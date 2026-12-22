@@ -21,6 +21,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - JPK_V7M: WNT z częściowym prawem do odliczenia trafia do ewidencji zakupu, a kod kraju Grecji w JPK to EL.
 - Płatności kwartalnika: drugi i trzeci miesiąc kwartału nie wymagają nadwyżki z poprzedniej deklaracji, więc status i zakładka Płatności nie kończą się wyjątkiem.
 - Zaległości: odmowa obniżenia w kwartale zostaje w pozycji „nie sprawdzono” dla tego okresu, zamiast przerywać całą listę.
+- JPK_KR_PD: dekret bez dokumentu z numerem dowodu wpisanym przy księgowaniu niesie ten numer, rodzaj z typu dowodu i datę dowodu, a nie „DW-<numer>”. Wcześniej taki dekret odmawiał całego pliku za rok.
+- JPK_KR_PD: konto, którego zapisy w roku znoszą się storno czerwonym, wchodzi do zestawienia obrotów i sald (ZOiS). Wcześniej plik miał zapis dziennika na konto, którego nie było w ZOiS.
+- JPK_KR_PD: zapłata z wyciągu bez referencji banku (zaślepka NONREF z MT940) nie trafia do pliku jako numer dowodu. Program odmawia i wskazuje dokument wyciągu z numerem przypisany do dekretu.
+- JPK_PKPiR: faktura spoza KSeF od usługodawcy z Grecji ma w K_4A kod kraju GR, a nie prefiks VAT UE EL. Wcześniej jedna taka faktura odrzucała cały roczny plik na XSD.
+- Uzgodnienie KPiR z JPK: faktura do paragonu (FP) nie jest już liczona drugi raz obok raportu kasy RO i nie pokazuje się jako brak wpisu w KPiR. Wcześniej `jpk uzgodnij` zgłaszało rozbieżność tam, gdzie kwoty się zgadzały.
+- Okno: faktura zagraniczna spoza KSeF ma pole adresu dostawcy (K_5B w JPK_PKPiR), a faktura zapisana bez adresu dostaje przycisk „Adres dostawcy…”. Wcześniej bez adresu JPK_PKPiR odmawiał wiersza, a okno nie dawało sposobu, żeby go uzupełnić.
 
 ## 0.2.0 (2026-12-XX)
 

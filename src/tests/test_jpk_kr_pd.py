@@ -358,6 +358,81 @@ def test_sprzedaz_z_grudnia_zaksiegowana_w_styczniu_nie_blokuje_pliku(spolka_jpk
     assert [d["D_11"] for d in dzienniki] == ["1000.00", "1000.00"]
 
 
+def test_konto_z_samym_dekretem_i_stornem_trafia_do_zois_i_dziennika(spolka_jpk):
+    # Ręcznie: 123,00 zł na konto 400 (Wn) i storno czerwone tego dekretu. Obroty 400 to 123,00 + (-123,00) = 0,00,
+    # więc samo zestawienie go nie pokazuje. Dziennik ma zapisy na 400 i 100, a każdy Z_3 musi być w S_1 ZOiS.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    dekret_id = ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="Zakup pomyłkowy",
+        pozycje=[
+            PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="100", strona="Ma", kwota=Decimal("123.00")),
+        ],
+    )
+    ksiegi.stornuj_dekret(
+        conn, kontekst=kontekst, dekret_id=dekret_id, data_zaksiegowania=date(_ROK, 3, 11),
+        opis="Storno pomyłkowego zakupu",
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    konta_zapisow = {el.text for el in etree.fromstring(wynik.xml_bytes).iter() if etree.QName(el).localname == "Z_3"}
+    assert "400" in konta_zapisow
+    assert konta_zapisow <= set(_wiersze_zois(wynik.xml_bytes))
+
+
+def test_numer_dowodu_z_dekretu_bez_dokumentu_idzie_do_pliku(spolka_jpk):
+    # Zakup 123,00 z dowodem FZ/77 z 8.03.2026 (typ zewnętrzny obcy, data operacji 10.03.2026) i sprzedaż 1000,00
+    # bez dokumentu. Ręcznie: D_4 zakupu = FZ/77, D_5 = "Dowód zewnętrzny obcy", D_7 = 2026-03-08.
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 3, 10),
+        data_zaksiegowania=date(_ROK, 3, 10),
+        opis="Zakup usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="400", strona="Wn", kwota=Decimal("123.00")),
+            PozycjaDekretu(konto_numer="100", strona="Ma", kwota=Decimal("123.00")),
+        ],
+        typ_dowodu="zewnetrzny_obcy",
+        numer_dowodu="FZ/77",
+        data_dowodu=date(_ROK, 3, 8),
+    )
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(_ROK, 4, 5),
+        data_zaksiegowania=date(_ROK, 4, 5),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    zakup = _dziennik_z_pliku(wynik.sciezka_xml.read_bytes())[0]
+    assert (zakup["D_4"], zakup["D_5"], zakup["D_7"]) == ("FZ/77", "Dowód zewnętrzny obcy", "2026-03-08")
+
+
 def test_sciezka_z_baza_generuje_plik_zgodny_z_xsd_i_podgladem(spolka_jpk):
     cfg, conn, okres_id = spolka_jpk
     _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
@@ -1221,6 +1296,7 @@ def test_okres_po_zmianie_roku_odmawia_poza_granicami_12_i_23_miesiecy(spolka_jp
 _KOLUMNY_DEKRETU: dict[str, object] = {
     "dekret_id": 1, "numer": 17, "data_operacji": "2026-03-12", "data_zaksiegowania": "2026-03-12",
     "dekret_opis": "Zapłata od odbiorcy", "dokument_id": None, "typ_dowodu": None,
+    "numer_dowodu": None, "data_dowodu": None,
     "dok_rodzaj": None, "numer_dokumentu": None, "data_dokumentu": None, "nr_ksef": None,
     "kontrahent_nip": None, "zrodlo": None, "wyciag_id": None, "wyciagi_n": 0,
     "wyciag_nr_ref": None, "wyciag_data": None,
@@ -1276,6 +1352,13 @@ def test_zaplata_z_wyciagu_bez_numeru_referencyjnego_odmawia():
     assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
 
 
+def test_zaplata_z_wyciagu_z_zaslepka_nonref_odmawia_jak_bez_numeru():
+    # Ręcznie: pozycja `:61:...NTRFNONREF//0001` nie ma referencji banku, więc "NONREF" nie może być D_4.
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(_zaplata_z_wyciagu(wyciag_nr_ref="NONREF"))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
+
+
 def test_zaplata_wiazaca_wiele_pozycji_wyciagu_odmawia():
     with pytest.raises(KsiegiError) as blad:
         _dekret(_zaplata_z_wyciagu(wyciagi_n=2))
@@ -1290,6 +1373,29 @@ def test_dekret_z_zewnetrznym_typem_dowodu_bez_numeru_odmawia_zamiast_dw():
     with pytest.raises(KsiegiError) as blad:
         _dekret(wiersze)
     assert blad.value.kod == "ksiegi.jpk_kr_pd_dowod_bez_numeru"
+
+
+def test_dekret_z_numerem_dowodu_niesie_numer_typ_i_date_dowodu():
+    # Ręcznie: FV/77 z 8.03.2026 to zewnętrzny obcy dowód, więc D_4 = FV/77, D_5 = "Dowód zewnętrzny obcy",
+    # D_7 = 8.03.2026 (data dowodu, a nie data operacji 12.03.2026). Bez poprawki to odmowa dla całego roku.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300, "typ_dowodu": "zewnetrzny_obcy",
+         "numer_dowodu": "FV/77", "data_dowodu": "2026-03-08"},
+        {"lp": 2, "konto_numer": "700", "strona": "Ma", "kwota_grosze": 12300, "typ_dowodu": "zewnetrzny_obcy",
+         "numer_dowodu": "FV/77", "data_dowodu": "2026-03-08"},
+    )
+    dekret = _dekret(wiersze)
+    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("FV/77", "Dowód zewnętrzny obcy", date(2026, 3, 8))
+
+
+def test_dekret_z_numerem_dowodu_bez_typu_nie_dostaje_numeru_dw():
+    # Ręcznie: numer FV/77 bez typu i bez daty dowodu. D_4 = FV/77, a nie "DW-17"; D_7 = data operacji 12.03.2026.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300, "numer_dowodu": "FV/77"},
+        {"lp": 2, "konto_numer": "700", "strona": "Ma", "kwota_grosze": 12300, "numer_dowodu": "FV/77"},
+    )
+    dekret = _dekret(wiersze)
+    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("FV/77", "Dowód wewnętrzny", date(2026, 3, 12))
 
 
 def test_dekret_bez_dokumentu_i_bez_wyciagu_zostaje_dowodem_wewnetrznym():
