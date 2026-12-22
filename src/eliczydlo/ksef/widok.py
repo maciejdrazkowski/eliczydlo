@@ -12,7 +12,6 @@ import sqlite3
 from dataclasses import dataclass
 from decimal import Decimal
 
-from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.rejestr_vat import model as rv_model
 
 #: (status_walidacji_xsd, status_ksiegowania) -> opis dla użytkownika.
@@ -73,7 +72,7 @@ class WierszFakturyZakupu:
     status_opis: str
     sciezka_xml: str
     #: `True` wyłącznie, gdy faktura przeszła XSD, nie jest jeszcze
-    #: zaksięgowana, nie ma czynnego dekretu I nie jest pominięta — jedyny stan, w którym przycisk
+    #: zaksięgowana I nie jest pominięta — jedyny stan, w którym przycisk
     #: "Zaksięguj" ekranu ma sens kliknąć (kwarantanna wymaga decyzji
     #: człowieka poza tym ekranem, już zaksięgowana nie może być
     #: zaksięgowana drugi raz, pominięta czeka na `ksef cofnij-pominiecie`).
@@ -110,16 +109,14 @@ class WierszFakturyZakupu:
         return not self.pominieta and self.status_ksiegowania == "niezaksiegowana" and not self.ujeta_w_ksiegach
 
 
-def _status_ksiegowania(conn: sqlite3.Connection, w: sqlite3.Row) -> str:
+def _status_ksiegowania(w: sqlite3.Row) -> str:
     """Czy faktura zakupu jest ujęta w księgach.
 
     Spółka dekretuje zakup w dzienniku (`uslugi.ksiegi_dokumenty`), a kolumna `status_ksiegowania`
     należy do KPiR, który spółka nie prowadzi. Dlatego liczy się czynny dekret. Stan jest czytany
     przy każdym odczycie, a nie zapisywany: storno dekretu, także poleceniem `ksiegi dekret storno`,
     cofa go bez żadnego dodatkowego zapisu."""
-    if ksiegi_dekretacja.faktura_zakupu_ma_dekret(conn, w["id"]):
-        return "zaksiegowana"
-    return w["status_ksiegowania"]
+    return "zaksiegowana" if w["w_ksiegach"] else w["status_ksiegowania"]
 
 
 def _potrzebuje_kursu(w: sqlite3.Row) -> bool:
@@ -166,7 +163,16 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                f.netto, f.vat, f.brutto, f.status_walidacji_xsd,
                f.status_ksiegowania, f.sciezka_xml,
                f.zrodlo, f.waluta, f.kurs_nbp, f.kurs_vat, f.data_wykonania, f.data_zaplaty,
-               f.data_obowiazku, p.powod AS powod_pominiecia
+               f.data_obowiazku, p.powod AS powod_pominiecia,
+               EXISTS (
+                   SELECT 1
+                     FROM dokument AS dok
+                     JOIN dekret AS d ON d.dokument_id = dok.id
+                    WHERE dok.encja_typ = 'faktura_zakupu'
+                      AND dok.encja_id = f.id
+                      AND d.storno_do_dekretu_id IS NULL
+                      AND d.status IN ('roboczy', 'zatwierdzony')
+               ) AS w_ksiegach
           FROM faktura_zakupu AS f
           LEFT JOIN pominiecie_faktury_zakupu AS p
                  ON p.faktura_zakupu_id = f.id
@@ -175,7 +181,6 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
         """,
         (str(rok),),
     ).fetchall()
-    statusy = {w["id"]: _status_ksiegowania(conn, w) for w in wiersze}
     return tuple(
         WierszFakturyZakupu(
             id=w["id"],
@@ -189,17 +194,18 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             vat=Decimal(w["vat"]),
             brutto=Decimal(w["brutto"]),
             status_walidacji_xsd=w["status_walidacji_xsd"],
-            status_ksiegowania=statusy[w["id"]],
+            status_ksiegowania=_status_ksiegowania(w),
             status_opis=_opis_statusu(
                 w["status_walidacji_xsd"],
-                statusy[w["id"]],
+                _status_ksiegowania(w),
                 w["powod_pominiecia"] or "",
                 w["zrodlo"],
             ),
             sciezka_xml=w["sciezka_xml"],
             mozna_zaksiegowac=(
                 w["status_walidacji_xsd"] == "ok"
-                and statusy[w["id"]] == "niezaksiegowana"
+                and _status_ksiegowania(w) == "niezaksiegowana"
+                and not w["w_ksiegach"]
                 and not w["powod_pominiecia"]
                 and w["id"] not in ujete
             ),
