@@ -540,10 +540,12 @@ def dodaj_zagraniczna(
                 )
             }
 
-        # Bez `odmowa_zwalnia_token`: eksport idzie już po zatwierdzeniu zapisu, więc odmowa z eksportu zostawia
-        # fakturę w bazie, a zwolniony token zapisałby ją drugi raz.
+        # Odmowa przed zatwierdzeniem zapisu zwalnia token, więc poprawka idzie tym samym formularzem. Odmowa
+        # eksportu po zatwierdzeniu wychodzi jako `BazaError`, a ten nie zwalnia tokenu: faktura nie zostaje zapisana
+        # drugi raz.
         wynik, stan = operacje.jednorazowo(
             kon.ust, "zakup_zagraniczny", token_operacji, wykonaj,
+            odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(
@@ -1389,13 +1391,15 @@ def zaksieguj(
             )
             return {"wynik": _opis_zaksiegowania(wynik)}
 
-        # Bez `odmowa_zwalnia_token`: eksport idzie już po zatwierdzeniu księgowania, więc odmowa z eksportu zostawia
-        # wpis w KPiR, a zwolniony token zaksięgowałby fakturę drugi raz.
+        # Odmowa przed zatwierdzeniem księgowania zwalnia token, więc poprawka idzie tym samym formularzem. Odmowa
+        # eksportu po zatwierdzeniu wychodzi jako `BazaError`, a ten nie zwalnia tokenu: wpis w KPiR nie zostaje
+        # zaksięgowany drugi raz.
         wynik, stan = operacje.jednorazowo(
             kon.ust,
             "zakup_zaksieguj",
             token_operacji,
             wykonaj,
+            odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Zaksięgowanie faktury zakupu", wynik, stan)

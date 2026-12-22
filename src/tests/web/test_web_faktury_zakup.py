@@ -370,6 +370,25 @@ def test_ponowne_zaksiegowanie_tej_samej_faktury_to_odmowa_uslugi(
     assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == po_pierwszym
 
 
+@JDG
+def test_zaksiegowanie_po_odmowie_miesiaca_przyjmuje_poprawke_tym_samym_tokenem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Miesiąc przed wystawieniem (5.08.2026) to odmowa usługi w transakcji, przed zapisem wpisu KPiR. Odmowa zwalnia
+    token, więc poprawiony miesiąc tym samym formularzem księguje fakturę raz."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    przed = liczba(ustawienia, "SELECT count(*) FROM kpir_wpis")
+
+    odmowa = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, miesiac="2026-07"))
+    poprawka = klient.post("/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji))
+
+    assert odmowa.status_code == 400, odmowa.text
+    assert "nie może wejść do KPiR przed wystawieniem" in odmowa.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis") == przed
+    assert poprawka.status_code == 200, poprawka.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'") == 1
+
+
 @SPOLKA
 def test_spolka_nie_ma_ksiegowania_do_kpir(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     _zasiej_zakup(baza_ksiegowa)
@@ -2066,28 +2085,21 @@ def test_anulowanie_powrotu_i_wysylki_na_stronie_zostaje_w_bazie(
 
 
 @JDG
-def test_faktura_zagraniczna_po_odmowie_bez_kursu_blokuje_poprawke_tym_samym_tokenem(
+def test_faktura_zagraniczna_po_odmowie_bez_kursu_przyjmuje_poprawke_tym_samym_tokenem(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
-    """Odmowa usługi (EUR bez kursu NBP) nie zwalnia tokenu, bo eksport po zapisie idzie już po zatwierdzeniu: poprawka
-    tym samym tokenem trafia w zablokowaną próbę (409) i nic nie zapisuje. Nowy token zapisuje fakturę.
-    Ręcznie: 180,00 EUR × 4,3100 = 775,80 zł koszt, VAT 23 % = 178,43 zł."""
+    """Odmowa usługi (EUR bez kursu NBP) pada przed zapisem faktury, więc zwalnia token: poprawka tym samym
+    tokenem zapisuje fakturę raz. Ręcznie: 180,00 EUR × 4,3100 = 775,80 zł koszt, VAT 23 % = 178,43 zł."""
     dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
     oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
 
     odmowa = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji, kurs_nbp="", tabela_nbp=""))
-    zablokowana = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
-    nowy = klient.post(
-        "/faktury-zakup/zagraniczna",
-        data=_dane_zagraniczne(csrf_sesji, token_operacji="token-zagraniczna-po-odswiezeniu"),
-    )
+    poprawka = klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji))
 
     assert odmowa.status_code == 400, odmowa.text
-    assert zablokowana.status_code == 409, zablokowana.text
-    assert "Odśwież stronę" in zablokowana.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
-    assert nowy.status_code == 200, nowy.text
-    assert "Koszt w KPiR: 775.80 zł." in nowy.text
+    assert poprawka.status_code == 200, poprawka.text
+    assert "Koszt w KPiR: 775.80 zł." in poprawka.text
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 1
     assert wiersz(ustawienia, "SELECT k_29, k_30 FROM rejestr_vat_import_uslug") == ("775.80", "178.43")
 
