@@ -352,9 +352,9 @@ def test_uzupelnienie_dowodu_wypelnia_puste_pola_bez_zmiany_dekretu(conn, okres)
 
     wiersz = dziennik.dekret(conn, dekret_id)
     assert (wiersz["numer_dowodu"], wiersz["data_dowodu"], wiersz["typ_dowodu"]) == (None, None, None)
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT numer_dowodu, data_dowodu, typ_dowodu FROM dekret_dowod WHERE dekret_id = ?", (dekret_id,)
-    ).fetchone() == ("FZ/77", "2027-02-27", "zewnetrzny_obcy")
+    ).fetchone()) == ("FZ/77", "2027-02-27", "zewnetrzny_obcy")
     assert [(z["konto_numer"], z["kwota_grosze"]) for z in dziennik.zapisy(conn, dekret_id)] == [
         ("200", 10000), ("700", 10000),
     ]
@@ -375,12 +375,12 @@ def test_uzupelnienie_dopelnia_tylko_brakujace_pole_zgodne_z_dekretem(conn, okre
         conn, dekret_id, numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27), typ_dowodu="wewnetrzny",
     )
 
-    assert conn.execute(
+    assert tuple(conn.execute(
         "SELECT numer_dowodu, data_dowodu, typ_dowodu FROM dekret_dowod WHERE dekret_id = ?", (dekret_id,)
-    ).fetchone() == ("KP 12/2027", "2027-02-27", "wewnetrzny")
-    assert conn.execute(
+    ).fetchone()) == ("KP 12/2027", "2027-02-27", "wewnetrzny")
+    assert tuple(conn.execute(
         "SELECT numer_dowodu, data_dowodu FROM dekret WHERE id = ?", (dekret_id,)
-    ).fetchone() == ("KP 12/2027", None)
+    ).fetchone()) == ("KP 12/2027", None)
 
 
 def test_uzupelnienie_nie_zmienia_wypelnionego_pola(conn, okres):
