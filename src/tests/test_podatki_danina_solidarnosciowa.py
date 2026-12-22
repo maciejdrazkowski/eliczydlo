@@ -367,6 +367,24 @@ def test_suma_zaokraglana_raz_polowka_w_gore(
     assert dane.podstawa_zrodlowa == podstawa
 
 
+def test_liniowa_suma_zaokraglana_raz_grosze_w_obu_skladnikach(conn: sqlite3.Connection):
+    """Na liniowym grosze są w obu składnikach naraz: z działalności (1 000 000,50)
+    i z PIT-11 (1 000,70 - 0,20 = 1 000,50). Podstawę zaokrągla się RAZ, z sumy.
+    Ręcznie: 1 000 000,50 + 1 000,50 = 1 001 001,00, więc 1 001 001. Zaokrąglenie
+    składników osobno dałoby 1 000 001 + 1 001 = 1 001 002 (ROUND_HALF_UP na każdym).
+    Forma liniowa, bo tylko na niej program liczy sumę z dwóch zaokrągleń osobno
+    (na skali podstawę PIT-36 zaokrągla już wcześniej, z sumy)."""
+    rok = 2026
+    _rok_dzialalnosci(conn, rok, forma="liniowy", przychod="1000000.50")
+    _umowa_pit11(conn, rok, dochod="1000.70", skladki="0.20")
+
+    dane = danina_solidarnosciowa.wylicz(conn, rok)
+
+    assert dane.podstawa_dzialalnosci == Decimal("1000000.50")
+    assert dane.podstawa_pit11 == Decimal("1000.50")
+    assert dane.podstawa_zrodlowa == Decimal("1001001")
+
+
 @pytest.mark.parametrize(
     ("nadwyzka", "danina"),
     [
