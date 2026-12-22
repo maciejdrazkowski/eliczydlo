@@ -1064,12 +1064,17 @@ class DaneFaktury:
             if self.kurs is not None or self.kurs_pit is not None:
                 raise ValueError("Faktura w PLN nie ma kursów NBP.")
             return
-        if self.kurs is None or self.kurs_pit is None:
+        # Kurs KPiR usługi okresowej (art. 14 ust. 1e PIT) bierze się z tabeli dnia przed końcem okresu. Gdy ta
+        # tabela jeszcze nie istnieje w dniu wystawienia, faktura idzie bez kursu KPiR, a kurs dopisuje się przy księgowaniu
+        # po końcu okresu (`kurs uzupelnij --sprzedaz`). Kurs VAT zostaje wymagany zawsze.
+        oczekiwany_pit = dzien_kursu_pit(self.data_sprzedazy, self.data_wystawienia, okresowa=self.usluga_okresowa)
+        kurs_pit_odlozony = self.usluga_okresowa and oczekiwany_pit > self.data_wystawienia
+        if self.kurs is None or (self.kurs_pit is None and not kurs_pit_odlozony):
             raise ValueError(
                 f"Faktura w walucie {self.waluta} wymaga dwóch kursów NBP: do VAT "
                 "(art. 31a ustawy o VAT) i do KPiR (art. 11a ustawy o PIT)."
             )
-        for kurs in (self.kurs, self.kurs_pit):
+        for kurs in (k for k in (self.kurs, self.kurs_pit) if k is not None):
             if kurs.waluta != self.waluta:
                 raise ValueError(
                     f"Kurs dotyczy waluty {kurs.waluta}, a faktura jest w {self.waluta}."
@@ -1102,10 +1107,7 @@ class DaneFaktury:
             )
         # Kurs KPiR: tabela z ostatniego dnia roboczego przed dniem uzyskania
         # przychodu (art. 11a ust. 1 ustawy o PIT).
-        oczekiwany_pit = dzien_kursu_pit(
-            self.data_sprzedazy, self.data_wystawienia, okresowa=self.usluga_okresowa
-        )
-        if self.kurs_pit.data_publikacji != oczekiwany_pit:
+        if self.kurs_pit is not None and self.kurs_pit.data_publikacji != oczekiwany_pit:
             raise ValueError(
                 f"Kurs KPiR musi pochodzić z tabeli NBP z dnia {oczekiwany_pit.isoformat()} "
                 "(ostatni dzień roboczy przed dniem uzyskania przychodu, art. 11a ust. 1 "
@@ -1184,14 +1186,19 @@ class DaneFaktury:
         return sum(self.vat_pln_per_stawka().values(), Decimal("0.00"))
 
     @property
-    def netto_pln_kpir(self) -> Decimal:
+    def netto_pln_kpir(self) -> Decimal | None:
         """Przychód do KPiR w złotych, po kursie KPiR (art. 11a ustawy o PIT).
         Dla ROZ to pełne netto zamówienia, nie pozostała część z sum faktury:
         zaliczka nie jest przychodem (art. 14 ust. 3 pkt 1 ustawy o PIT), a
         przychód powstaje przy wykonaniu usługi — suma faktury ROZ jest już
-        pomniejszona o zaliczki i ta idzie do VAT (art. 106f ust. 3)."""
+        pomniejszona o zaliczki i ta idzie do VAT (art. 106f ust. 3).
+
+        `None`, gdy faktura w walucie nie ma jeszcze kursu KPiR (usługa okresowa wystawiona przed końcem okresu):
+        netto w walucie obcej nie jest kwotą KPiR, więc nie wolno go tu zwracać."""
         if self.rozliczone_zaliczki:
             return self.netto_do_przychodu
+        if self.kurs_pit is None and self.waluta != "PLN":
+            return None
         return sum(self._netto_w_zlotych(self.kurs_pit).values(), Decimal("0.00"))
 
     @property
