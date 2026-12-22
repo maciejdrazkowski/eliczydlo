@@ -444,16 +444,21 @@ def buduj_xml(
     *,
     katalog_xsd: Path,
     cel_zlozenia: int = 1,
+    uzasadnienie: str | None = None,
 ) -> bytes:
     """XML zeznania, zwalidowany XSD wzoru PRZED zwróceniem (AGENTS.md, reguła
     twarda 8). `cel_zlozenia` 1 to złożenie, 2 to korekta złożonego zeznania
-    (P_6 w schemacie). Uzasadnienie korekty i jego próg sprawdza
-    `podatki.korekta` przed wywołaniem, nie tutaj.
+    (P_6 w schemacie). Próg uzasadnienia sprawdza `podatki.korekta` przed
+    wywołaniem, nie tutaj. Podane uzasadnienie idzie do załącznika
+    `Zalacznik_ORD-ZU` (P_13), bo urząd dostaje je w pliku, a nie tylko w bazie.
+    Bez uzasadnienia załącznika nie ma.
     Deterministyczny: brak daty wytworzenia w schemacie, kolejność
     elementów stała — dwa wywołania z tymi samymi danymi dają te same
     bajty."""
     if cel_zlozenia not in (1, 2):
         raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez zeznanie PIT-36L")
+    if uzasadnienie is not None and cel_zlozenia != 2:
+        raise ValueError("Uzasadnienie przyczyn korekty dotyczy tylko CelZlozenia 2")
     ns = wzor.przestrzen_nazw
     nsb = wzor.pitb_przestrzen_nazw
 
@@ -510,6 +515,21 @@ def buduj_xml(
     szczegoly_b = el(pitb, "PozycjeSzczegolowe", przestrzen=nsb)
     for p in poz.pitb:
         el(szczegoly_b, p.poz, _tekst(p.poz, p.kwota, pelne_zlote=frozenset()), przestrzen=nsb)
+    if uzasadnienie is not None:
+        nsz = wzor.ordzu_przestrzen_nazw
+        zalacznik_z = etree.SubElement(zalaczniki, f"{{{nsz}}}Zalacznik_ORD-ZU", nsmap={"zzu": nsz})
+        naglowek_z = el(zalacznik_z, "Naglowek", przestrzen=nsz)
+        el(
+            naglowek_z,
+            "KodFormularza",
+            "ORD-ZU",
+            przestrzen=nsz,
+            kodSystemowy="ORD-ZU (3)",
+            wersjaSchemy=wzor.ordzu_wersja_schemy,
+        )
+        el(naglowek_z, "WariantFormularza", "3", przestrzen=nsz)
+        szczegoly_z = el(zalacznik_z, "PozycjeSzczegolowe", przestrzen=nsz)
+        el(szczegoly_z, "P_13", uzasadnienie, przestrzen=nsz)
 
     # Pouczenia: schemat dopuszcza wyłącznie wartość 1 („potwierdzenie
     # zapoznania się z treścią i akceptację poniższych pouczeń”) — bez tego

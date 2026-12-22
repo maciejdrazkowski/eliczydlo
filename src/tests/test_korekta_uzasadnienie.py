@@ -91,6 +91,58 @@ def test_xml_korekty_ma_cel_2_przechodzi_xsd_i_zly_cel_odmowa():
         )
 
 
+@pytest.mark.parametrize(
+    ("rok", "przestrzen_ordzu", "wersja_ordzu"),
+    [
+        (2026, "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/28/eD/ORDZU/", "12-0E"),
+        (2025, "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/ORDZU/", "10-0E"),
+    ],
+)
+def test_uzasadnienie_korekty_trafia_do_zalacznika_ord_zu_w_xml(
+    rok: int, przestrzen_ordzu: str, wersja_ordzu: str
+):
+    """Urząd dostaje uzasadnienie w pliku: `Zalacznik_ORD-ZU/PozycjeSzczegolowe/P_13` (TTekstowy1,
+    1-2000 znaków). Schemat ORD-ZU jest inny dla 2025 (v10) i 2026 (v12); XML walidowany XSD."""
+    poz = pit36l_xml.pozycje(_dane(rok), _zaliczki(), stawka_pit=Decimal("0.19"), sposob_zaliczek="miesieczne")
+    xml = pit36l_xml.buduj_xml(
+        poz,
+        _PODATNIK,
+        wzor_dla_roku(rok),
+        katalog_xsd=SCHEMATY_XSD_DOMYSLNE,
+        cel_zlozenia=2,
+        uzasadnienie="Pomyłka w poz. 47",
+    )
+    korzen = etree.fromstring(xml)
+    zalacznik = korzen.find("{*}Zalaczniki/{*}Zalacznik_ORD-ZU")
+    assert zalacznik is not None
+    assert etree.QName(zalacznik).namespace == przestrzen_ordzu
+    assert zalacznik.find("{*}Naglowek/{*}KodFormularza").attrib["wersjaSchemy"] == wersja_ordzu
+    assert zalacznik.find("{*}PozycjeSzczegolowe/{*}P_13").text == "Pomyłka w poz. 47"
+    # Zalacznik PIT/B stoi przed ORD-ZU w sekwencji Zalaczniki (wzor 2026 i 2025).
+    assert [etree.QName(e).localname for e in korzen.find("{*}Zalaczniki")] == [
+        "Zalacznik_PIT_B",
+        "Zalacznik_ORD-ZU",
+    ]
+
+
+def test_xml_bez_uzasadnienia_nie_ma_zalacznika_ord_zu_i_uzasadnienie_przy_cel_1_odmowa():
+    poz = pit36l_xml.pozycje(_dane(2026), _zaliczki(), stawka_pit=Decimal("0.19"), sposob_zaliczek="miesieczne")
+    xml = pit36l_xml.buduj_xml(
+        poz, _PODATNIK, wzor_dla_roku(2026), katalog_xsd=SCHEMATY_XSD_DOMYSLNE, cel_zlozenia=2
+    )
+    assert etree.fromstring(xml).find("{*}Zalaczniki/{*}Zalacznik_ORD-ZU") is None
+    assert b"ORD-ZU" not in xml
+    with pytest.raises(ValueError, match="tylko CelZlozenia 2"):
+        pit36l_xml.buduj_xml(
+            poz,
+            _PODATNIK,
+            wzor_dla_roku(2026),
+            katalog_xsd=SCHEMATY_XSD_DOMYSLNE,
+            cel_zlozenia=1,
+            uzasadnienie="x",
+        )
+
+
 def test_prog_jest_z_rejestru_z_podstawa_art_81_par_2b():
     dzien = date(2026, 10, 1)
     assert rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, dzien) == Decimal("10000")
@@ -248,6 +300,11 @@ def test_zeznanie_korekta_z_uzasadnieniem_pisze_obok_zlozonego_i_zapisuje_wiersz
     katalog = cfg.sciezka("biezace") / "2026" / "deklaracje"
     assert wynik.sciezka == katalog / "2026-pit36l_korekta.xml"
     assert wynik.sciezka.read_bytes() == wynik.xml
+    # Uzasadnienie musi być w pliku, który idzie do urzędu (przycięte spacje), nie tylko w bazie.
+    p13 = etree.fromstring(wynik.sciezka.read_bytes()).find(
+        "{*}Zalaczniki/{*}Zalacznik_ORD-ZU/{*}PozycjeSzczegolowe/{*}P_13"
+    )
+    assert p13.text == "Pomyłka w poz. 47"
     assert not (katalog / "2026-pit36l.xml").exists()
     assert [(r[0], r[1], r[3]) for r in _wiersze_uzasadnien(conn)] == [
         ("PIT-36L", "2026", "Pomyłka w poz. 47")

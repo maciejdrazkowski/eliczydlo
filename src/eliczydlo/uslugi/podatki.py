@@ -3979,7 +3979,12 @@ def _zeznanie_pit36l_xml_zapisz(
         kod_urzedu=kod_urzedu,
     )
     xml = pit36l_xml.buduj_xml(
-        pozycje, podatnik, wzor, katalog_xsd=cfg.sciezka("xsd"), cel_zlozenia=cel_zlozenia
+        pozycje,
+        podatnik,
+        wzor,
+        katalog_xsd=cfg.sciezka("xsd"),
+        cel_zlozenia=cel_zlozenia,
+        uzasadnienie=tekst_uzasadnienia,
     )
 
     sciezka_pliku.parent.mkdir(parents=True, exist_ok=True)

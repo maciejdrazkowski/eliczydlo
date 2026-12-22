@@ -6,8 +6,8 @@ Jedna reguła dla każdej deklaracji, którą program koryguje: zeznania PIT-36L
 podaje tylko własną kwotę nadpłaty.
 
 Próg i jego podstawę trzyma `podatki/rejestr_regul.py`. Moduł nie liczy
-deklaracji i nie decyduje o zwrocie. Zapisuje tylko wiersz
-`uzasadnienie_korekty`, bo samo uzasadnienie nie trafia do pliku XML.
+deklaracji i nie decyduje o zwrocie. Tekst trafia do pliku korekty (P_ORDZU w JPK,
+Zalacznik_ORD-ZU w PIT-36L) i jest zapisany w wierszu `uzasadnienie_korekty` jako ślad w bazie.
 """
 
 from __future__ import annotations

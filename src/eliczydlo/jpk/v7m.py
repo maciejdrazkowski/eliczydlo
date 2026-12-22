@@ -127,8 +127,8 @@ def naglowek_jpk(
     element(naglowek, "DataWytworzeniaJPK", zegar.czas_xsd_utc(wytworzenie))
     element(naglowek, "NazwaSystemu", "Eliczydlo")
     # 1 = złożenie pierwotne, 2 = korekta okresu, za który istnieje złożenie
-    # przyjęte przez urząd (`jpk.dane.zbierz`). Schema nie wymaga przy korekcie
-    # żadnego innego elementu (`P_ORDZU` jest opcjonalne).
+    # przyjęte przez urząd (`jpk.dane.zbierz`). Schema nie wymaga przy korekcie żadnego innego elementu,
+    # ale program wymaga `P_ORDZU` (uzasadnienia) przy nadpłacie ponad próg z art. 81 § 2b OP (`podatki.korekta.sprawdz`).
     element(naglowek, "CelZlozenia", str(dane.cel_zlozenia), poz="P_7")
     element(naglowek, "KodUrzedu", kod_urzedu)
     element(naglowek, "Rok", str(rok))
