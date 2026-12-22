@@ -1390,6 +1390,12 @@ def _dane_platnika(
     )
 
 
+def skladki_spoleczne_jdg_do_zaplaty(conn: sqlite3.Connection, okres: str) -> Decimal:
+    """Składki społeczne właściciela JDG za `okres` poza DRA: kwota z `tryb_skladek_w_miesiacu` bez częścią z budżetu,
+    plus FP i FS (`suma_do_zaplaty`). To ta sama kwota, co składki właściciela w IX.02 DRA. Odmowa kartoteki wychodzi wyjątkiem."""
+    return podatki_skladki_spoleczne.tryb_skladek_w_miesiacu(conn, okres).suma_do_zaplaty
+
+
 def kwota_dra_do_zaplaty(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date) -> Decimal:
     """Kwota DRA płatnika do wpłaty za `okres`: IX.02 z tych samych danych co plik KEDU, bez składki
     zdrowotnej właściciela JDG. Ta składka ma własną pozycję w płatnościach i własną wpłatę, więc
