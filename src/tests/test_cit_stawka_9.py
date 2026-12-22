@@ -332,3 +332,37 @@ def test_zaliczka_limit_nie_skaluje_sie_do_dlugosci_okresu(spolka):
         zaliczka=False,
     )
     assert stawka_roczna == Decimal("0.19")
+
+
+def test_rozpoczynajacy_odmawia_w_roku_po_rozpoczeciu(spolka):
+    """Art. 19 ust. 1e: warunek małego podatnika nie dotyczy rozpoczynających tylko w roku rozpoczęcia.
+    Kartoteka „rozpoczynający” od 1.01.2027 nie daje 9% w 2028, bo program nie wie, czy sprzedaż 2027 mieściła się
+    w limicie. Dotąd 9% obowiązywało przez cały czas, dopóki kartoteka była otwarta.
+    """
+    cfg, conn, okres_id, _ = spolka
+    conn.execute("DELETE FROM profil_cit")
+    conn.commit()
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("kartoteka CIT rozpoczęcie"),
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="rozpoczynajacy",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="rozpoczęcie działalności w 2027 — art. 19 ust. 1e ustawy o CIT",
+    )
+    okres_2028 = dataclasses.replace(
+        ksiegi_model.okres_po_id(conn, okres_id),
+        data_od=date(2028, 1, 1),
+        data_do=date(2028, 12, 31),
+    )
+    karta = podatki_cit.profil(conn, date(2028, 3, 31))
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.stawka_cit(
+            conn,
+            okres=okres_2028,
+            karta=karta,
+            na_dzien=date(2028, 3, 31),
+            poczatek_dzialalnosci=date(2027, 1, 1),
+            zaliczka=True,
+        )
+    assert blad.value.kod == "podatki.cit_rozpoczynajacy_poza_rokiem"

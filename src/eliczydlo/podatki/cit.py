@@ -1534,6 +1534,17 @@ def stawka_cit(
             "„Estoński CIT” (`estonski`).",
             kod="podatki.cit_forma_ryczalt",
         )
+    if karta.status_podatnika == "rozpoczynajacy" and not (
+        poczatek_dzialalnosci is not None
+        and okres.data_od <= poczatek_dzialalnosci <= okres.data_do
+    ):
+        raise PodatkiError(
+            f"Kartoteka „rozpoczynający” obowiązuje tylko w roku rozpoczęcia działalności (art. 19 ust. 1e "
+            f"ustawy o CIT). Okres „{okres.nazwa}” tym rokiem nie jest albo program nie zna daty rozpoczęcia "
+            "spółki. CO ZROBIĆ: ustal kartotekę ze statusem „maly” albo „pozostaly” poleceniem "
+            "`cit profil ustal`, zgodnie z przychodem roku poprzedniego.",
+            kod="podatki.cit_rozpoczynajacy_poza_rokiem",
+        )
     ocena = _ocena_art38ae(
         conn, okres=okres, karta=karta, poczatek_dzialalnosci=poczatek_dzialalnosci
     )
