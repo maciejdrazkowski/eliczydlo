@@ -92,6 +92,8 @@ ROK = 2026
 #: co drugi podmiot rejestru na zrzutach `zrzuty_gui.py`.
 NIP_SPOLKA = _zrzuty_dane.NIP_SPOLKI
 NAZWA_SPOLKA = _zrzuty_dane.NAZWA_SPOLKI
+#: Fikcyjna osoba odpowiedzialna za księgi (UoR art. 14 ust. 4). Bez niej program odmawia każdego dekretu.
+OSOBA_ODPOWIEDZIALNA = "Ewa Przykładowa"
 
 #: Dekrety na zrzutach: `(data, opis, [(konto, strona, kwota), ...])`.
 #: Konta z wzorcowego planu kont, kwoty zmyślone, każdy dekret się bilansuje.
@@ -152,6 +154,11 @@ try:
         nazwa=f"Rok obrotowy {ROK}",
         data_od=date(ROK, 1, 1),
         data_do=date(ROK, 12, 31),
+    )
+    # Ta sama usługa, którą woła `ksiegi osoba ustal`, z dniem początku okresu obrotowego, czyli przed pierwszym
+    # dekretem (2 stycznia).
+    uslugi_ksiegi.ustal_osobe_ksiag(
+        conn, kontekst=kontekst_zasiewu, nazwa=OSOBA_ODPOWIEDZIALNA, od=date(ROK, 1, 1)
     )
     uslugi_ksiegi.zasiej_plan_kont(
         conn, kontekst=kontekst_zasiewu, obowiazuje_od=date(ROK, 1, 1)
