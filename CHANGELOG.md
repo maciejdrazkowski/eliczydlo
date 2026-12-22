@@ -211,6 +211,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Wpłata zaliczki CIT za miesiąc dzielący dwa okresy obrotowe nie liczy się do obu. Dawną wpłatę uzupełnisz `podatki wplata uzupelnij-okres`.
 - Korekta CIT z amortyzacji bierze zaksięgowany odpis, a koszt po końcu planu bilansowego trafia do korekty.
 - Strata CIT sprzed 1.01.2019 jest odmawiana, a straty z 2024 i 2025 r. liczą limity z roku powstania.
+- Wyjaśnienie składek społecznych na ekranie Podatki podaje kwotę z przecinkiem i nie pokazuje nazw funkcji z kodu.
 
 **VAT i JPK**
 

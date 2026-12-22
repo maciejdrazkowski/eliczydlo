@@ -111,7 +111,9 @@ def test_dane_zaliczki_wyjasniaja_zerowe_skladki_spoleczne(tmp_path, conn):
     dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
 
     assert dane.skladki_spoleczne_miesiac == Decimal("0.00")
-    assert "0.00 zł" in dane.skladki_spoleczne_wyjasnienie
+    # Kwota w zapisie polskim, a w tekście dla człowieka nie ma nazw funkcji z kodu (grawisów).
+    assert "0,00 zł" in dane.skladki_spoleczne_wyjasnienie
+    assert "`" not in dane.skladki_spoleczne_wyjasnienie
     assert "05 10 00" in dane.skladki_spoleczne_wyjasnienie
     assert "05 10" in dane.kod_tytulu_ubezpieczenia_dra
 
