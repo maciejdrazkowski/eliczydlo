@@ -163,7 +163,9 @@ def test_pozycja_w_progu_bez_naleznosci_umowy_odmawia(jdg):
     cfg, conn = jdg
     umowa = _zlecenie(cfg, conn, kwota=None)
     with pytest.raises(NieprawidloweDaneError) as blad:
-        kartoteka.pozycja_idzie_ryczaltem(conn, umowa_id=umowa, miesiac_naleznosci="2027-03", brutto=Decimal("150"))
+        kartoteka.pozycja_idzie_ryczaltem(
+            conn, umowa_id=umowa, miesiac_naleznosci="2027-03", przychod=Decimal("150"), gotowka=Decimal("150")
+        )
     assert blad.value.kod == "place.naleznosc"
 
 
@@ -172,6 +174,6 @@ def test_naleznosc_z_umowy_decyduje_o_ryczalcie_w_listach(jdg):
     umowa = _zlecenie(cfg, conn, kwota="1200,00")
     # Rata 150 zł z umowy 1200 zł: skala, mimo że wypłata mieści się w progu.
     assert not kartoteka.pozycja_idzie_ryczaltem(
-        conn, umowa_id=umowa, miesiac_naleznosci="2027-03", brutto=Decimal("150")
+        conn, umowa_id=umowa, miesiac_naleznosci="2027-03", przychod=Decimal("150"), gotowka=Decimal("150")
     )
     assert kartoteka.pobierz_umowe(conn, umowa).naleznosc_umowy == Decimal("1200.00")

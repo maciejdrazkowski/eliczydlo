@@ -455,7 +455,7 @@ def test_zaliczka_ksiegowana_w_dniu_zaplaty_a_zaksiegowana_po_wystawieniu(
     """Art. 19a ust. 8 ustawy o VAT: obowiązek powstaje z chwilą otrzymania zapłaty, więc data operacji dekretu
     zaliczki to dzień zapłaty, a nie dzień wystawienia faktury ZAL.
 
-    ZAL wystawiona 10.02.2027 z zapłatą 20.01.2027 (inny miesiąc). Dekrety zaliczki (wpłata 130/201 i faktura
+    ZAL wystawiona 10.02.2027 z zapłatą 20.01.2027 (inny miesiąc), data sprzedaży (P_6) to dzień zapłaty. Dekrety zaliczki (wpłata 130/201 i faktura
     ZAL 201/221) maja `data_operacji` = 20.01.2027, a `data_zaksiegowania` = max(20.01, 10.02) = 10.02.2027.
     Gdyby data operacji szła z wystawienia, wpływ i VAT wpadłby w inny miesiąc niż wpływ gotówki."""
     cfg, conn = spolka
@@ -466,7 +466,7 @@ def test_zaliczka_ksiegowana_w_dniu_zaplaty_a_zaksiegowana_po_wystawieniu(
         return DaneFaktury(
             numer=numer,
             data_wystawienia=wystawienie,
-            data_sprzedazy=wystawienie,
+            data_sprzedazy=zaplata,
             miejsce_wystawienia="Warszawa",
             sprzedawca=_SPRZEDAWCA,
             nabywca=_NABYWCA,
