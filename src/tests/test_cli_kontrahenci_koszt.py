@@ -111,6 +111,46 @@ def test_zaplata_bez_rachunku_zapisana_z_wiersza_polecen_wyklucza_koszt(repo, ca
     assert "Zmniejsz koszty w miesiącu 03.2027 o 20000,00 zł" in wyjscie
 
 
+def test_zaplata_bez_rachunku_odmawia_gdy_ta_sama_zaplata_jest_juz_reczna_na_metodzie_kasowej(repo, capsys):
+    """Ręczna zapłata kasowa 20 000 zł z 1.03.2027 już stoi (wpis zapisany jako 20000.00). Gotówka 20000 tego dnia to
+    ta sama zapłata: odmowa z numerem wpisu, kodem 1 i komunikatem BŁĄD, a nie wyjątkiem. Wiersza gotówki nie ma."""
+    id_faktury = _zasiej_fakture_zakupu(repo, brutto="20000.00")
+    conn = db.polacz(repo / "dane" / "k.db")
+    kursor = conn.execute(
+        "INSERT INTO vat_kasowy_zaplata_zakup (faktura_zakupu_id, data_zaplaty, kwota_brutto) "
+        "VALUES (?, '2027-03-01', '20000.00')",
+        (id_faktury,),
+    )
+    conn.commit()
+    id_wpisu = int(kursor.lastrowid)
+    conn.close()
+
+    kod = _uruchom(
+        repo,
+        "kontrahenci",
+        "zaplata-bez-rachunku",
+        "--faktura",
+        str(id_faktury),
+        "--kwota",
+        "20000",
+        "--data",
+        "2027-03-01",
+    )
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD: Zapłata" in wyjscie
+    assert "z 2027-03-01 za fakturę" in wyjscie
+    assert f"wpis nr {id_wpisu}" in wyjscie
+    assert f"podatki vat-kasowy cofnij --rodzaj zakup --id {id_wpisu}" in wyjscie
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        liczba = conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0]
+    finally:
+        conn.close()
+    assert liczba == 0
+
+
 def test_zaw_nr_z_wiersza_polecen_zapisany_i_odrzucony_przy_zlym_rachunku(repo, capsys):
     assert _uruchom(
         repo,
