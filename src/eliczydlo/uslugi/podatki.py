@@ -53,6 +53,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.dokumenty.model import Dokument
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.kpir import stan as kpir_stan
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
@@ -2063,6 +2064,15 @@ def dane_platnosci(
     kwota_vat: Decimal | None
     symbol_vat: str
     instrukcja_vat: str
+    # Próg z załącznika nr 15 zamyka kwartalną metodę od miesiąca przekroczenia: ten miesiąc płaci VAT miesięcznie.
+    naruszenie_zal15 = None
+    powod_zal15: str | None = None
+    if metoda:
+        try:
+            naruszenie_zal15 = jpk_v7k.naruszenie_progu_dla_okresu(conn, okres)
+        except BladProgramuError as blad:
+            # Brak kursu faktury w walucie obcej: próg nie da się policzyć, więc kwota VAT jest nieznana z powodem.
+            powod_zal15 = str(blad)
     if dotyczy is False:
         # VAT nie dotyczy: kwota ZNANE zero (nie „—”), wiersz niesie zdanie,
         # że wpłaty nie ma. `_pozycja_kwotowa` pokaże status „Nie dotyczy”.
@@ -2079,7 +2089,13 @@ def dane_platnosci(
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT). Uzupełnij profil w kartoteki (ekran „Profile podatkowe”)."
         )
-    elif metoda:
+    elif powod_zal15 is not None or (naruszenie_zal15 is not None and not naruszenie_zal15.pewne):
+        kwota_vat = None
+        symbol_vat = "—"
+        instrukcja_vat = (
+            str(powod_zal15) if naruszenie_zal15 is None else jpk_v7k.opis_naruszenia_zal15(naruszenie_zal15, okres)
+        )
+    elif metoda and naruszenie_zal15 is None:
         # Kwartalnik: miesiące 1 i 2 kwartału wpłaty NIE mają (art. 103
         # ust. 2 ustawy o VAT), więc kwota jest ZNANĄ zerem, nie „—” — i
         # `_pozycja_kwotowa` pokaże status „Nie dotyczy”. Miesiąc 3 kwartału
@@ -2125,6 +2141,8 @@ def dane_platnosci(
         )
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
         instrukcja_vat = powod_vat or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
+        if naruszenie_zal15 is not None:
+            instrukcja_vat = f"{jpk_v7k.opis_naruszenia_zal15(naruszenie_zal15, okres)} {instrukcja_vat}"
 
     nazwa_pit, symbol_pit = nazwa_i_symbol_zaliczki_pit(cfg, conn, okres, sp_cywilna=sp_cywilna)
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(

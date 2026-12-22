@@ -2310,6 +2310,9 @@ def _kwoty_vat_wg_metody(
       DEKLARACJI KWARTALNEJ (`jpk.dane.zbierz_kwartal`) — ta sama
       wielkość, którą plik JPK_V7K wysyła do urzędu, plus zastrzeżenie
       o wpłacie kwartalnej;
+    - kwartalna, a próg z załącznika nr 15 przekroczony od miesiąca tego
+      okresu: miesiąc rozliczany miesięcznie (kwota z P_51 miesiąca), z
+      zastrzeżeniem o progu; przy pozycji bez rodzaju kwota nieznana z powodem;
     - `None` (metody nie wolno wybrać): kwota `None` z powodem, co
       uzupełnić — nigdy miesięczna liczba wpisana kwartalnikowi."""
     utrata = _vat_utracony_w_miesiacu(cfg, conn, okres)
@@ -2335,7 +2338,18 @@ def _kwoty_vat_wg_metody(
                 "„Profile podatkowe”). " + podatki_profil.ZDANIE_O_ZMIANIE_METODY
             ),
         )
-    if metoda:
+    # Przekroczenie progu z załącznika nr 15 zamyka kwartalną metodę od miesiąca `od_miesiaca`, więc ten miesiąc
+    # rozlicza się miesięcznie, nawet gdy profil mówi „kwartalna”. Pozycja bez rodzaju nie daje pewnej kwoty.
+    naruszenie = jpk_v7k.naruszenie_progu_dla_okresu(conn, okres) if metoda else None
+    if naruszenie is not None and not naruszenie.pewne:
+        dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
+        return (
+            None,
+            dane_miesiaca.p_37_suma_podstaw,
+            dane_miesiaca.p_38_podatek_nalezny,
+            jpk_v7k.opis_naruszenia_zal15(naruszenie, okres),
+        )
+    if metoda and naruszenie is None:
         kwartal = jpk_dane.zbierz_kwartal(
             conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         )
@@ -2371,11 +2385,12 @@ def _kwoty_vat_wg_metody(
     kwota, powod = jpk_dane.odczyt_lub_powod(
         lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_miesiaca.p_51_do_zaplaty)
     )
+    zdanie_progu = "" if naruszenie is None else jpk_v7k.opis_naruszenia_zal15(naruszenie, okres)
     return (
         kwota,
         dane_miesiaca.p_37_suma_podstaw,
         dane_miesiaca.p_38_podatek_nalezny,
-        powod,
+        " ".join(zdanie for zdanie in (zdanie_progu, powod) if zdanie),
     )
 
 

@@ -34,6 +34,7 @@ from tests.test_oss import _sprzedaz
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import oss as uslugi_oss
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 
 _BASE_URL = "https://mock-bramka.test"
@@ -3224,3 +3225,18 @@ def test_jpk_odmawia_gdy_wiersz_oss_czeka_na_przeliczenie(tmp_path, conn, kontek
     assert jpk_dane.zbierz(conn, "2026-10", cfg=cfg).k_11 == Decimal("0")
     uslugi_jpk.generuj_v7m(cfg, conn, "2026-10", kontekst=kontekst)
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
+def test_wiersz_vat_miesiaca_po_przekroczeniu_progu_zal15_nie_pisze_bez_wplaty(tmp_path, conn):
+    """Art. 99 ust. 3c pkt 1 ustawy o VAT: 60 000,00 zł netto towarów z zał. 15 w styczniu 2027 zamyka kwartalną metodę
+    od I kwartału 2027, więc za styczeń VAT płaci się miesięcznie. Wiersz VAT nie może pisać „Bez wpłaty VAT w tym miesiącu”
+    (tak pisał, bo próg sprawdzała tylko bramka JPK_V7K). Zdanie podaje próg, miesiąc przekroczenia i kwartał zmiany."""
+    cfg = _cfg(tmp_path)
+    _profil_v7k(conn, czestotliwosc="kwartalna")
+    _faktura_zal15(conn, numer="FV/2027/1", data="2027-01-10", netto="60000.00", towar=1)
+
+    zastrzezenie = uslugi_rozliczenie._kwoty_vat_wg_metody(conn, cfg, "2027-01")[3]
+
+    assert "Bez wpłaty VAT" not in zastrzezenie
+    assert "Próg 50 000 zł" in zastrzezenie
+    assert "Od 1. kwartału 2027 r. rozliczenie jest miesięczne" in zastrzezenie
