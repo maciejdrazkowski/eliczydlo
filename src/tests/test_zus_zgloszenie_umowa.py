@@ -385,6 +385,22 @@ def test_zmiana_kodu_0110_na_0411_otwiera_zua_na_nowo(tmp_path, conn, kontekst):
     assert [p.termin for p in _zaleglosc_zua_umowy(cfg, conn, umowa_id, date(2027, 1, 20))] == [date(2027, 1, 11)]
 
 
+def test_instrukcja_dla_pliku_z_programu_niesie_identyfikator_i_plik(tmp_path, conn, kontekst):
+    """Plik z programu odnotowany samym identyfikatorem nie jest chroniony przed nadpisaniem: ochroną jest skrót pliku
+    zapisany w rejestrze (`_zapisz_zgloszenie`). Instrukcja po zapisie i instrukcja terminu mają więc `--identyfikator`
+    razem z `--plik-zlozony`; sam identyfikator zostaje dla zgłoszenia złożonego poza programem."""
+    cfg = _cfg(tmp_path)
+    umowa_id, wynik = _zgloszenie_z_umowy(cfg, conn, kontekst, "2027-01-04", dzis=date(2027, 1, 4))
+    ident = f"umowa-{umowa_id}-2027-01-04-011000"
+
+    assert wynik.identyfikator == ident
+    assert f"--identyfikator {ident} --zlozono <data> --plik-zlozony {wynik.sciezka}" in uslugi_zus.opis_zgloszenia(wynik)
+
+    opisy = [o for _data, o in uslugi_zus.terminy_zgloszen_zus(cfg, conn) if f"umowa nr {umowa_id} " in o]
+    assert len(opisy) == 1
+    assert f"--identyfikator {ident} --plik-zlozony <ścieżka z dane/eksport/> --zlozono <data>" in opisy[0]
+
+
 def _zlecenie_z_chorobowym(cfg, conn, kontekst, od: str = "2027-01-04") -> int:
     umowa_id = uslugi_place.zapisz_umowe_placowa(
         cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
