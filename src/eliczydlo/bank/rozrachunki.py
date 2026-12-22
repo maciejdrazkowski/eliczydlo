@@ -123,12 +123,14 @@ def _naleznosc_faktury(
     naleznosc = brutto + sum((_dec(k["brutto"]) for k in korekty), Decimal("0"))
     pokryte = Decimal("0")
     # Przydziały rozdzielonej wpłaty (`bank.dopasowanie.rozdziel_wplate`) są w złotych jak faktura, więc liczą się wprost.
+    przydzialy = 0
     for przydzial in conn.execute(
         "SELECT a.kwota_grosze FROM wyciag_pozycja_przypisanie a JOIN wyciag_pozycja p ON p.id = a.pozycja_id "
         "WHERE a.faktura_sprzedazy_id = ? AND p.data_waluty <= ?",
         (faktura["id"], granica),
     ):
         pokryte += Decimal(przydzial[0]).scaleb(-2)
+        przydzialy += 1
     for w in wplaty:
         waluta_rachunku = waluta_wyciagu(conn, w["rachunek_wlasny"]) or waluta
         if waluta_rachunku == waluta:
@@ -138,6 +140,10 @@ def _naleznosc_faktury(
         if waluta_rachunku == "PLN" and wiersz is not None:
             pokryte += _dec(wiersz["kwota_waluty"])
             continue
+        if waluta_rachunku == "PLN" and _rozliczona_w_ksiegach(conn, faktura["id"], w["id"]):
+            # Księgi handlowe zamykają rozrachunek kwotą w złotych, a różnicę kursową liczą przy domknięciu.
+            # Rozrachunek zamknięty w całości to dowód zapłaty tej faktury, nie kwota, której bank nie zna.
+            return None, True, None
         if waluta_rachunku == "PLN":
             uwaga = (
                 f"zapłata z rachunku w złotych (pozycja {w['id']}) bez kwoty w walucie faktury: "
@@ -152,10 +158,30 @@ def _naleznosc_faktury(
     reszta = naleznosc - pokryte
     if reszta == 0:
         return None, True, None
-    if wplaty and (reszta > 0) != (brutto > 0):
+    if (wplaty or przydzialy) and (reszta > 0) != (brutto > 0):
         # Nadpłata: korekta zostaje osobno, bo jest zwrotem, a nie częścią należności.
         return None, False, None
     return reszta, True, None
+
+
+def _rozliczona_w_ksiegach(conn: sqlite3.Connection, faktura_id: int, pozycja_id: int) -> bool:
+    """Czy pozycja wyciągu zamknęła w księgach CAŁY rozrachunek tej faktury. Rozliczenie w księgach ma kwotę
+    w złotych (kwota zapisu), więc bank nie zna jej w walucie faktury. Rozrachunek zamknięty w pełni dowodzi
+    zapłaty; rozrachunek zamknięty częściowo to nadal należność z resztą.
+
+    Przykład: faktura EUR, rozrachunek 4 000,00 zł (zapis), rozliczenie 4 000,00 zł tą pozycją => True.
+    Rozliczenie 1 500,00 zł => False."""
+    return conn.execute(
+        "SELECT 1 FROM rozliczenie_rozrachunku AS rr "
+        "JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id "
+        "JOIN zapis AS z ON z.id = r.zapis_id "
+        "JOIN dekret AS d ON d.id = z.dekret_id "
+        "JOIN dokument AS dok ON dok.id = d.dokument_id "
+        "WHERE rr.wyciag_pozycja_id = ? AND dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ? "
+        "AND (SELECT COALESCE(SUM(x.kwota_grosze), 0) FROM rozliczenie_rozrachunku AS x "
+        "     WHERE x.rozrachunek_id = r.id) = ABS(z.kwota_grosze)",
+        (pozycja_id, faktura_id),
+    ).fetchone() is not None
 
 
 def _korekta_w_naleznosci(

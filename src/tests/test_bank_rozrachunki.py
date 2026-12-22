@@ -429,3 +429,26 @@ def test_cofniecie_rozdzielonej_wplaty_przywraca_obie_faktury(conn):
         ("FV/2026/2", Decimal("100.00")),
     ]
     assert [(w.pozycja_id, w.kwota) for w in raport.wplaty_bez_faktury] == [(wplata, Decimal("1330.00"))]
+
+
+def test_faktura_nadplacona_przydzialem_nie_stoi_na_liscie_z_ujemna_kwota(conn):
+    """FV/2026/1 brutto 1230,00 zł, korekta FK/2026/1 brutto -123,00 zł, wpłata 1230,00 zł rozdzielona
+    przydziałem 1230,00 zł na FV/2026/1, bez żadnej wpłaty bezpośrednio z wyciągu.
+    Należność po korekcie: 1230,00 - 123,00 = 1107,00 zł. Pokryte: 1230,00 zł. Reszta: 1107,00 - 1230,00 = -123,00 zł,
+    to nadpłata, więc FV/2026/1 nie stoi na liście nieopłaconych. Korekta zostaje osobno jako zwrot (jak przy
+    wpłacie bezpośrednio), bo nie jest częścią należności przy nadpłacie."""
+    fv1 = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/1", data="2026-09-01", pozycje=(("23", "1000.00", "230.00"),))
+    _dodaj_fakture_sprzedazy(
+        conn, numer="FK/2026/1", data="2026-09-03", seria="FK", koryguje_fakture_id=fv1, typ_korekty=1,
+        pozycje=(("23", "-100.00", "-23.00"),),
+    )
+    wplata = _dodaj_pozycje(conn, kwota=Decimal("1230.00"), opis="zapłata rozdzielona")
+    conn.execute(
+        "INSERT INTO wyciag_pozycja_przypisanie (pozycja_id, faktura_sprzedazy_id, kwota_grosze) VALUES (?, ?, 123000)",
+        (wplata, fv1),
+    )
+    conn.commit()
+
+    raport = rozrachunki.zbuduj_raport(conn, date(2026, 9, 30))
+
+    assert [(f.numer, f.do_zaplaty) for f in raport.nieoplacone_faktury] == [("FK/2026/1", Decimal("-123.00"))]
