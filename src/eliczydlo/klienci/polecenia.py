@@ -6470,11 +6470,10 @@ def dodaj_pozycje_listy_plac(
     samochod_odplatnosc_tekst: str = "",
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
-    uwagi: list[str] | None = None,
-) -> int:
+) -> uslugi_place.WynikPozycjiListy:
     """„Dodaj pozycję listy”: liczy kwoty usługi (bez arytmetyki w kliencie)
     i zapisuje je. Odmowy liczenia (umowa, ryczałt zlecenia, stopy, progi)
-    idą z komunikatem do wołającego, a uwagi bez odmowy do `uwagi`."""
+    idą z komunikatem do wołającego; uwagi bez odmowy wracają w wyniku."""
     return uslugi_place.dodaj_pozycje_listy_plac(
         cfg,
         conn,
@@ -6490,7 +6489,6 @@ def dodaj_pozycje_listy_plac(
         samochod_dni_tekst=samochod_dni_tekst,
         samochod_odplatnosc_tekst=samochod_odplatnosc_tekst,
         autorskie_tekst=autorskie_tekst,
-        uwagi=uwagi,
     )
 
 

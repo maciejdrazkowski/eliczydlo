@@ -115,7 +115,7 @@ def _pozycja(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str) -> int:
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst=brutto,
-    )
+    ).id
 
 
 def _zatwierdz(cfg, conn, lista_id: int, dnia: date) -> None:
@@ -465,20 +465,18 @@ def test_55_lat_w_oknie_bez_wniosku_lista_bez_wplat_bez_odmowy(jdg, rejestr_2027
     _pozycja(cfg, conn, lista_id=marzec, umowa_id=umowa, brutto="6000")
     assert _wplaty_ppk(conn, marzec, umowa) == (Decimal("0"), Decimal("0"))
     kwiecien = _lista(cfg, conn, miesiac="2027-04", data_wyplaty="2027-04-29", numer="4/2027")
-    uwagi: list[str] = []
-    uslugi_place.dodaj_pozycje_listy_plac(
+    wynik = uslugi_place.dodaj_pozycje_listy_plac(
         cfg,
         conn,
         kontekst=kontekst_testowy("pozycja"),
         lista_id=kwiecien,
         umowa_id=umowa,
         brutto_tekst="6000",
-        uwagi=uwagi,
     )
     assert _wplaty_ppk(conn, kwiecien, umowa) == (Decimal("0"), Decimal("0"))
-    # Zero bez wniosku ma być widoczne: uwaga podaje art. 23 ust. 9 i to, że wniosek wpisuje się zmianą umowy.
-    assert len(uwagi) == 1
-    assert "art. 23 ust. 9" in uwagi[0] and "ppk uczestniczy" in uwagi[0]
+    # Zero bez wniosku ma być widoczne: uwaga w wyniku podaje art. 23 ust. 9 i to, że wniosek wpisuje się zmianą umowy.
+    assert len(wynik.uwagi) == 1
+    assert "art. 23 ust. 9" in wynik.uwagi[0] and "ppk uczestniczy" in wynik.uwagi[0]
 
 
 def _zlozenie_dra(conn, okres: str) -> None:

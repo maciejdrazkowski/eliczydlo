@@ -12,7 +12,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Płatności, krok 6 na ryczałcie: składka zdrowotna JDG pokazuje kwotę z ewidencji ryczałtu (art. 81 ust. 2f), a nie odmowę PIT-36L. Krok 6 staje się „Zakończone” po zapłaceniu zaliczki ryczałtu i składki, a zaliczka PIT wpisana za miesiąc na ryczałcie go nie zamyka.
 - Wznowienie planu faktury spółki, której dekretacja odmówiła w zamkniętym okresie, nie podpowiada już polecenia z `--termin`. Wynik mówi, że dokończenie odmówi także z terminem, a plan zostaje `wystawiana`.
 - Korekta umowy, w której zmienia się tylko data końca, nie jest już odrzucana przez złożoną DRA za miesiące, których ta zmiana nie dotyczy.
-- Uczestnik PPK, który po rezygnacji skończył 55 lat, a nie złożył wniosku, dostaje listę bez wpłat zamiast odmowy całej listy (art. 23 ust. 9 ustawy o PPK).
+- Uczestnik PPK, który po rezygnacji skończył 55 lat, a nie złożył wniosku, dostaje listę bez wpłat zamiast odmowy całej listy (art. 23 ust. 9 ustawy o PPK). Program pokazuje wtedy uwagę, że wniosek wpisuje się zmianą umowy na uczestnictwo.
 - Dane osoby do zgłoszenia ZUA i ZZA: zapis bez pola zostawia zapisaną wartość (CLI pomija nie podane pola, `--lokal ""` czyści jawnie). Okno i strona wczytują zapisane dane przed zmianą, więc pusty formularz nie kasuje adresów.
 - Stopa wypadkowa: właściciel JDG wchodzi do liczby ubezpieczonych tylko w miesiącach, w których podlega ubezpieczeniu wypadkowemu, i tylko raz (nie stałe +1 w każdym roku).
 - Lista: druga wypłata w miesiącu, gdy art. 83 obniża składkę zdrowotną za cały miesiąc, dostaje resztę miesiąca, a nie własne 9 %; składka miesięczna nie jest już za niska.

@@ -2606,6 +2606,15 @@ def utworz_liste_plac(
         return id_nowy
 
 
+@dataclass(frozen=True)
+class WynikPozycjiListy:
+    """Dopisana pozycja i uwagi, które nie są odmową, a zmieniają skutek pozycji (np. zero wpłat PPK z wieku).
+    Uwagi wracają w wyniku, więc okno, strona i CLI pokazują je tak samo."""
+
+    id: int
+    uwagi: tuple[str, ...]
+
+
 def dodaj_pozycje_listy_plac(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2622,10 +2631,9 @@ def dodaj_pozycje_listy_plac(
     samochod_odplatnosc_tekst: str = "",
     autorskie_tekst: str = "",
     dni_przepracowane_tekst: str | None = None,
-    uwagi: list[str] | None = None,
-) -> int:
-    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Uwagi, które nie są odmową, a zmieniają skutek
-    pozycji (np. zero wpłat PPK z wieku), dopisuje do `uwagi`, jeśli wołający je poda. `brutto_tekst` to wynagrodzenie
+) -> WynikPozycjiListy:
+    """Liczy pozycję dla umowy i dopisuje ją do roboczej listy. Wynik niesie `id` pozycji i uwagi bez odmowy
+    (np. zero wpłat PPK z wieku 55+ bez wniosku). `brutto_tekst` to wynagrodzenie
     w gotówce (0 tylko przy zasiłku płatnika w tym miesiącu); `natura_tekst` to świadczenie w naturze bez samochodu, `samochod` to silnik
     samochodu służbowego (`SILNIKI_SAMOCHODU`), `samochod_dni_tekst` to dni prywatnego użycia
     w części miesiąca (pusto = cały miesiąc), `autorskie_tekst` to część gotówki z praw autorskich.
@@ -2757,8 +2765,7 @@ def dodaj_pozycje_listy_plac(
     kwoty = {pole: getattr(wynik, pole) for pole in (*lista_plac.KWOTY_POZYCJI, *lista_plac.KWOTY_MIESIECZNE)}
     podstawa = _podstawa_zaliczki(conn, umowa)
     stan = lista_plac.stan_zatwierdzonych_osoby(conn, umowa.ubezpieczony_id, lata=_lata_listy(lista))
-    if uwagi is not None and uwaga_ppk is not None:
-        uwagi.append(uwaga_ppk)
+    uwagi: tuple[str, ...] = () if uwaga_ppk is None else (uwaga_ppk,)
     with operacja(conn, kontekst), transakcja(conn):
         try:
             id_nowy = lista_plac.wstaw_pozycje(
@@ -2796,7 +2803,7 @@ def dodaj_pozycje_listy_plac(
                 "uwaga_ppk": uwaga_ppk,
             },
         )
-        return id_nowy
+        return WynikPozycjiListy(id=id_nowy, uwagi=uwagi)
 
 
 #: Rodzaje nieobecności z listy, które program liczy i zgłasza w RSA: nazwa z CLI

@@ -103,7 +103,7 @@ def _pozycja(cfg, conn, kontekst, lista_id, umowa_id, brutto, **kw) -> int:
         umowa_id=umowa_id,
         brutto_tekst=brutto,
         **kw,
-    )
+    ).id
 
 
 def _fp_fs_i_podstawa(conn, pozycja_id: int) -> tuple[Decimal, Decimal]:

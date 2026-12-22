@@ -304,7 +304,7 @@ def _zdrowotna_pozycji(cfg, conn, *, umowa_id: int, brutto: str) -> Decimal:
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst=brutto,
-    )
+    ).id
     (zdrowotna,) = conn.execute("SELECT zdrowotna FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()
     return Decimal(zdrowotna)
 
@@ -361,7 +361,7 @@ def _zdrowotna_w_liscie(cfg, conn, *, lista_id: int, umowa_id: int, brutto: str)
         lista_id=lista_id,
         umowa_id=umowa_id,
         brutto_tekst=brutto,
-    )
+    ).id
     (zdrowotna,) = conn.execute("SELECT zdrowotna FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)).fetchone()
     return Decimal(zdrowotna)
 
