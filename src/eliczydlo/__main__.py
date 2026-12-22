@@ -505,14 +505,10 @@ def _wypisz_ciaglosc_remanentow(ciaglosc) -> None:
     nie miał jak się dowiedzieć o niezgodności inaczej niż czytając
     dziennik zdarzeń wprost. `'pierwszy_rok'` milczy celowo — nie ma
     poprzednika, nie ma o czym mówić."""
+    from eliczydlo.kpir import model as kpir_model
+
     if ciaglosc.stan == "niezgodne":
-        print(
-            f"  UWAGA: remanent początkowy {ciaglosc.rok} "
-            f"({ciaglosc.remanent_poczatkowy} zł) NIE zgadza się z remanentem "
-            f"końcowym {ciaglosc.rok_poprzedni} "
-            f"({ciaglosc.remanent_koncowy_poprzedni} zł) — różnica "
-            f"{ciaglosc.roznica} zł."
-        )
+        print(f"  UWAGA: {kpir_model.tekst_niezgodnosci_ciaglosci(ciaglosc)}")
     elif ciaglosc.stan == "zgodne":
         print(
             f"  ciągłość remanentów {ciaglosc.rok_poprzedni}->{ciaglosc.rok}: zgodna."

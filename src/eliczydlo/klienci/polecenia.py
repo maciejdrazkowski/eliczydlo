@@ -7744,6 +7744,12 @@ def pobierz_wykaz_przeksztalcenia(
     return uslugi_przeksztalcenie.wykaz(cfg, conn)
 
 
+def tekst_niezgodnosci_ciaglosci(ciaglosc: kpir_model.CiaglaoscRemanentow) -> str:
+    """Zdanie o remanencie początkowym niezgodnym z końcowym roku poprzedniego: okno pokazuje ten sam tekst co
+    wiersz poleceń (`kpir.model.tekst_niezgodnosci_ciaglosci`), z obiema kwotami i różnicą."""
+    return kpir_model.tekst_niezgodnosci_ciaglosci(ciaglosc)
+
+
 def zapisz_remanent_koncowy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -7890,6 +7896,11 @@ def pobierz_remanenty_roku(
             )
         if "koncowy" in obecne:
             blokada_koncowy = f"Remanent końcowy dla roku {rok} już istnieje."
+        else:
+            # Ta sama odmowa co w domenie, żeby przycisk gasł z powodem przed kliknięciem.
+            blokada_koncowy = kpir_zamkniecie_roku.odmowa_remanentu_koncowego_na_31_12(
+                rok, uslugi_kpir.dni_spisow_zakonczenia(cfg, conn)
+            ) or ""
 
     try:
         cfg.sciezka("eksport")

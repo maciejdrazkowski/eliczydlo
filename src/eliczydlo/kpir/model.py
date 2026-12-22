@@ -137,6 +137,16 @@ class CiaglaoscRemanentow:
     roznica: Decimal | None
 
 
+def tekst_niezgodnosci_ciaglosci(ciaglosc: CiaglaoscRemanentow) -> str:
+    """Zdanie o remanencie początkowym, który nie zgadza się z końcowym roku poprzedniego. Ten sam tekst
+    czyta wiersz poleceń i okno, żeby oba pokazywały obie kwoty i różnicę, a nie tylko stan."""
+    return (
+        f"remanent początkowy {ciaglosc.rok} ({ciaglosc.remanent_poczatkowy} zł) NIE zgadza się z remanentem "
+        f"końcowym {ciaglosc.rok_poprzedni} ({ciaglosc.remanent_koncowy_poprzedni} zł) — różnica "
+        f"{ciaglosc.roznica} zł."
+    )
+
+
 def sprawdz_ciaglosc_remanentow(
     conn: sqlite3.Connection, rok: int, *, pierwszy_rok_dzialalnosci: int
 ) -> CiaglaoscRemanentow:

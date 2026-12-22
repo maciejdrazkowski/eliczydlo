@@ -27,6 +27,7 @@ pytestmark = pytest.mark.gui
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from PySide6.QtCore import QDate
@@ -39,6 +40,7 @@ from eliczydlo.gui.screens import remanenty as ekran_remanenty
 from eliczydlo.gui.screens import zamkniecia as ekran_zamkniecia
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 ROK = 2026
@@ -539,3 +541,79 @@ def test_podmiot_zmieniony_czysci_widok(qtbot, tmp_path, pomost_zadan):
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+# --- ciągłość remanentów po zapisie -------------------------------------
+
+
+def test_niezgodny_remanent_poczatkowy_ostrzega_obiema_kwotami(qtbot, watek_gotowy, monkeypatch):
+    """Koniec 2025 to remanent 45 000,00 zł, a początkowy 2026 wpisany na 4 500,00 zł. Różnica to
+    4 500,00 − 45 000,00 = −40 500,00 zł (dochód roczny zależy od tej różnicy, art. 24 ust. 2 ustawy o PIT).
+    Okno ma to pokazać po zapisie tym samym tekstem co wiersz poleceń, a nie tylko napisać „zapisany”.
+
+    MUTACJA-DOWOD: usunięcie wywołania `_ostrzez_o_niezgodnosci` po zapisie — ostrzeżenie nie pada.
+    """
+    cfg, watek, _ = watek_gotowy
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(
+        ekran_remanenty.QMessageBox,
+        "warning",
+        lambda *args: ostrzezenia.append(args),
+    )
+    ciaglosc = kpir_model.CiaglaoscRemanentow(
+        stan="niezgodne",
+        rok=ROK,
+        rok_poprzedni=ROK - 1,
+        remanent_poczatkowy=Decimal("4500.00"),
+        remanent_koncowy_poprzedni=Decimal("45000.00"),
+        roznica=Decimal("-40500.00"),
+    )
+
+    ekran._ostrzez_o_niezgodnosci(ciaglosc)
+
+    assert len(ostrzezenia) == 1
+    tekst = ostrzezenia[0][2]
+    assert "4500.00" in tekst and "45000.00" in tekst and "-40500.00" in tekst, tekst
+    assert "NIE zgadza się" in tekst
+
+
+def test_zgodny_remanent_nie_ostrzega(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, _ = watek_gotowy
+    ekran = _zbuduj_ekran(qtbot, cfg, watek)
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(ekran_remanenty.QMessageBox, "warning", lambda *args: ostrzezenia.append(args))
+    ciaglosc = kpir_model.CiaglaoscRemanentow(
+        stan="zgodne",
+        rok=ROK,
+        rok_poprzedni=ROK - 1,
+        remanent_poczatkowy=Decimal("45000.00"),
+        remanent_koncowy_poprzedni=Decimal("45000.00"),
+        roznica=Decimal("0.00"),
+    )
+
+    ekran._ostrzez_o_niezgodnosci(ciaglosc)
+
+    assert ostrzezenia == []
+
+
+# --- rok ekranu z nagłówka programu ------------------------------------
+
+
+def test_rok_ekranu_idzie_z_naglowka_nie_z_zegara(qtbot, watek_gotowy):
+    """Nagłówek programu na 2025, a zegar w chwili budowy okna może być inny. Ekran ma pokazać rok z nagłówka
+    (`ustaw_rok`), a pole nie może być zmienione ręcznie, bo wtedy ekran pokazałby inny rok niż reszta okna.
+    Ręcznie: nagłówek 2025 daje `_rok() == 2025`; sam zegar dawałby rok bieżący, czyli inny.
+
+    MUTACJA-DOWOD: `_pole_rok` z `date.today().year` bez `ustaw_rok` — rok ekranu zostaje z zegara.
+    """
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranRemanenty(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    ekran.ustaw_rok(2025)
+    assert ekran._rok() == 2025
+    assert not ekran._pole_rok.isEnabled()
+
+    ekran._ustaw_stan_przyciskow(False)
+    assert not ekran._pole_rok.isEnabled(), "odblokowanie po odświeżeniu pozwoliłoby zmienić rok ręcznie"

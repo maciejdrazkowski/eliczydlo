@@ -1128,6 +1128,10 @@ class OknoGlowne(QMainWindow):
                 self._watek, _POL_KSIEGA, polecenia.pobierz_wiersze_ksiegi, rok
             )
         self._ekran_zamkniecia.odswiez()
+        # Rok remanentów bierze się z nagłówka, nie z zegara: ekran dostaje go przy każdym odświeżeniu.
+        if self._ekran_remanenty is not None:
+            self._ekran_remanenty.ustaw_rok(rok)
+            self._ekran_remanenty.odswiez()
         self._ekran_faktury.odswiez()
         self._ekran_faktury_zakupu.odswiez()
         self._ekran_kontrahenci.odswiez()
