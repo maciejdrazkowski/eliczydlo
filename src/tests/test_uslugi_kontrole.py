@@ -371,6 +371,32 @@ def test_rozrachunki_po_terminie_pomija_zamkniete_i_w_cczesci_liczy_reszte(
     ksiegi_rozrachunki.rozlicz(
         conn_ksiegi, rozrachunek_id=rid, zapis_id=int(zapis_wplaty["id"])
     )
+    # Rozrachunek zapłacony w całości, z tym samym dawnym terminem: bez `tylko_otwarte` wszedłby do pozycji.
+    # Ręcznie: 300,00 zł zapłacone 300,00 zł, zostaje 0,00 zł, a 10.01.2026 to 151 dni przed 10.06.2026.
+    rid_zamkniety = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(
+            conn_ksiegi, strona="Ma", kwota="300.00", data=date(2026, 1, 5)
+        ),
+        termin=date(2026, 1, 10),
+    )
+    dekret_zamkniety = dziennik.zaksieguj(
+        conn_ksiegi,
+        data_operacji=date(2026, 2, 1),
+        data_zaksiegowania=date(2026, 2, 1),
+        opis="Pełna wpłata",
+        pozycje=[
+            PozycjaDekretu(konto, "Wn", Decimal("300.00")),
+            PozycjaDekretu("130", "Ma", Decimal("300.00")),
+        ],
+    )
+    zapis_pelnej = conn_ksiegi.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (dekret_zamkniety, konto),
+    ).fetchone()
+    ksiegi_rozrachunki.rozlicz(
+        conn_ksiegi, rozrachunek_id=rid_zamkniety, zapis_id=int(zapis_pelnej["id"])
+    )
 
     wynik = kontrole.rozrachunki_po_terminie(conn_ksiegi, date(2026, 6, 10))
     assert len(wynik) == 1
