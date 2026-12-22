@@ -88,6 +88,12 @@ _CONFIG = (
     '[jpk]\nkod_urzedu_skarbowego = "0202"\n'
 )
 
+#: Ten sam config, ale działalność od 2025 r. Przy starcie 14.07.2026 limit roku
+#: byłby proporcjonalny (240 000 × 171/365 = 112 438,36 zł, art. 113 ust. 9) i
+#: przekroczenie wypadłoby przed miesiącem testu. Testy utraty zwolnienia liczą
+#: pełny limit 240 000 zł, a profil „zwolniony” od 1.01.2026 pasuje do tego startu.
+_CONFIG_OD_2025 = _CONFIG.replace("data_rozpoczecia = 2026-07-14", "data_rozpoczecia = 2025-01-01")
+
 
 def _ustaw_config(tmp_path: Path, *, tresc: str = _CONFIG) -> None:
     (tmp_path / "dane").mkdir()
@@ -875,8 +881,10 @@ def test_utrata_zwolnienia_w_roku_zostawia_pozycje_vat(tmp_path: Path):
     ust. 5): „Jeżeli wartość sprzedaży zwolnionej od podatku na podstawie
     ust. 1 przekroczy kwotę, o której mowa w ust. 1, zwolnienie traci moc
     począwszy od czynności, którą przekroczono tę kwotę." — od tego dnia
-    sprzedaż podlega VAT, więc krok 6 nie może pisać „nie dotyczy"."""
-    _ustaw_config(tmp_path)
+    sprzedaż podlega VAT, więc krok 6 nie może pisać „nie dotyczy".
+
+    Pozycja VAT okresu = 2 000 × 23 % = 460 zł (sprzedaż 20.07 jest w lipcu)."""
+    _ustaw_config(tmp_path, tresc=_CONFIG_OD_2025)
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
@@ -904,6 +912,8 @@ def test_utrata_zwolnienia_w_roku_zostawia_pozycje_vat(tmp_path: Path):
         u.startswith(("VAT nie dotyczy", "Pozycji VAT nie podano", "Zwolnienie z VAT straciło moc"))
         for u in dane.uwagi
     )
+    pozycje = [p for p in dane.zobowiazania if p.nazwa == "VAT"]
+    assert [p.kwota for p in pozycje] == [Decimal("460")]
 
 
 def _faktura_pozycja(
@@ -920,7 +930,7 @@ def _faktura_pozycja(
 def _podsumuj_utrate_sierpnia(tmp_path: Path, faktury: tuple[tuple[str, str, str, str, str], ...]):
     """Profil zwolniony od 1.01.2026 (limit 240 000 zł), faktury sierpnia z rejestru,
     zwraca pozycję VAT okresu (`ZobowiazanieDoZaplaty` z nazwą „VAT”)."""
-    _ustaw_config(tmp_path)
+    _ustaw_config(tmp_path, tresc=_CONFIG_OD_2025)
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
@@ -996,7 +1006,7 @@ def test_nieustalony_status_konca_okresu_daje_zdanie_niepewnosci_i_zostawia_vat(
     limit 5 sierpnia: program nie wie, czym firma była 31 sierpnia, więc
     dostaje zdanie niepewności, a pozycja VAT zostaje (dejmowanie jej byłoby
     zgadywaniem, że VAT nie obowiązuje)."""
-    _ustaw_config(tmp_path)
+    _ustaw_config(tmp_path, tresc=_CONFIG_OD_2025)
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     try:
