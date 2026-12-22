@@ -20305,7 +20305,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--odliczenie",
         choices=["tak", "nie", "czesciowe"],
         default=None,
-        help="czy przysługiwało pełne prawo do odliczenia VAT z nabycia (czesciowe odmawia); wymagane poza usługą",
+        help="czy przysługiwało prawo do odliczenia VAT z nabycia (czesciowe: VAT od całej ceny, jak pełne); wymagane poza usługą",
     )
     wewnetrzny_parser.add_argument(
         "--ewidencja",

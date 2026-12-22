@@ -21,10 +21,10 @@ Rodzaje i podstawa opodatkowania:
   Nie wymaga prawa do odliczenia.
 
 Art. 7 ust. 2 i art. 8 ust. 2 pkt 1 wymagają, żeby podatnikowi przysługiwało
-prawo do odliczenia VAT z nabycia. Bez tego prawa nie ma VAT należnego.
-Częściowe prawo odmawia: podstawa w tej części wymaga wyliczenia, którego ta
-wersja programu nie robi. Brak pewności co do prawa to odmowa, nie wartość
-domyślna.
+w całości albo w części prawo do odliczenia VAT z nabycia. Bez tego prawa nie ma
+VAT należnego. Częściowe prawo traktuje się jak pełne: podstawa to cała cena nabycia
+albo koszt (art. 29a ust. 2 i 5), bez proporcji. Brak pewności co do prawa to
+odmowa, nie wartość domyślna.
 
 Progi prezentów (art. 7 ust. 4) czytane są z `podatki.rejestr_regul`. Brak
 wartości w rejestrze to odmowa `PodatkiError`, nie domyślny próg.
@@ -218,11 +218,9 @@ def przygotuj(
             "czy przekazanie rodzi VAT należny (art. 7 ust. 2 i art. 8 ust. 2 pkt 1 ustawy o VAT)."
         )
     elif prawo_do_odliczenia == "czesciowe":
-        raise _odmowa(
-            "Częściowe prawo do odliczenia: podstawy w tej części nie wylicza ta wersja "
-            "programu. Wpis z pełnym prawem albo bez prawa jest jedyną obsługiwaną "
-            "drogą."
-        )
+        # Art. 7 ust. 2: prawo "w całości lub w części" daje VAT od całej ceny nabycia. Migracja 0169 nie zna
+        # wartości częściowej (CHECK: pelne, brak), więc zapisujemy ją jak pełne.
+        prawo_do_odliczenia = "pelne"
     elif prawo_do_odliczenia not in PRAWA_DO_ODLICZENIA:
         raise _odmowa(f"Prawo do odliczenia {prawo_do_odliczenia!r} nie jest obsługiwane.")
 

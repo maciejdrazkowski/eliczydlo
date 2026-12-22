@@ -357,8 +357,8 @@ def zapisz_dokument_wewnetrzny(
     jako napisy z formularza (puste pole to brak wyboru, nie domyślna wartość).
     `wartosc` to cena nabycia towaru albo koszt świadczenia, bez VAT, w złotych za
     całą pozycję. `data_zdarzenia` to RRRR-MM-DD i wyznacza okres JPK.
-    `odliczenie` to "tak", "nie" albo "czesciowe" (ta ostatnia wartość trafia do odmowy
-    w `przygotuj`); `ewidencja` to "tak" albo "nie"; `ilosc` to liczba sztuk.
+    `odliczenie` to "tak", "nie" albo "czesciowe" (częściowe daje VAT od całej ceny, jak pełne, art. 7 ust. 2);
+    `ewidencja` to "tak" albo "nie"; `ilosc` to liczba sztuk.
     Walidacja i zapis są w jednej transakcji: odmowa nie zostawia numeru.
 
     Odmowy: `rejestr_vat.dokument_wewnetrzny` (dane), `PodatkiError` (brak progu

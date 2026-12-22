@@ -369,10 +369,18 @@ def test_przekazanie_bez_prawa_do_odliczenia_jest_odmowa(conn):
     assert _liczba_wierszy(conn) == 0
 
 
-def test_czesciowe_prawo_do_odliczenia_jest_odmowa(conn):
-    with pytest.raises(NieprawidloweDaneError, match="Częściowe prawo"):
-        _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="czesciowe")
-    assert _liczba_wierszy(conn) == 0
+def test_czesciowe_prawo_do_odliczenia_daje_vat_od_calej_ceny(conn):
+    """Art. 7 ust. 2: prawo przysługujące "w całości lub w części" wyłącza przekazanie z odliczenia, więc VAT
+    należy się od całej ceny nabycia (art. 29a ust. 2), bez proporcji. Ręcznie: 500,00 zł × 23 % = 115,00 zł."""
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="czesciowe")
+
+    assert wynik.kwoty == {"k_19": Decimal("500.00"), "k_20": Decimal("115.00")}
+    assert wynik.powod_braku_vat is None
+    # Migracja 0169 zna tylko `pelne` i `brak` (CHECK), więc częściowe zapisuje się jako `pelne`.
+    prawo = conn.execute(
+        "SELECT prawo_do_odliczenia FROM rejestr_vat_wewnetrzny WHERE id = ?", (wynik.rejestr_id,)
+    ).fetchone()[0]
+    assert prawo == "pelne"
 
 
 def test_prezent_bez_ewidencji_jest_odmowa(conn):
