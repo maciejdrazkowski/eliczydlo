@@ -442,6 +442,8 @@ MAPA: dict[str, Wpis] = {
     "ustaw_rodzaj_pozycji_listy_plac": Wpis("lista_plac", "5b"),
     # Brutto z praw autorskich pozycji sprzed migracji 0343 (okno, strona i CLI `place lista pozycja-autorskie`).
     "ustaw_autorskie_pozycji_listy_plac": Wpis("lista_plac", "5b"),
+    # Podstawa chorobowa pozycji sprzed migracji 0476 (okno, strona i CLI `place lista podstawa-chorobowa` wołają tę usługę).
+    "ustaw_podstawe_chorobowej_pozycji": Wpis("lista_plac", "5b"),
     "usun_liste_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),

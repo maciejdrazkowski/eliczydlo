@@ -7457,10 +7457,10 @@ def skoryguj_umowe_placowa(
     naleznosc_nieokreslona: bool = False,
     zwolnienie_fp: str | None = None,
     zwolnienie_fp_data: str | None = None,
-) -> None:
-    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa,
-    gdy zmiana dotyka okresu rozliczonego w DRA."""
-    uslugi_place.skoryguj_umowe_placowa(
+) -> uslugi_place.WynikKorektyUmowy:
+    """„Skoryguj umowę”: pola umowy z tymi samymi odmowami co przy zapisie. Odmowa, gdy zmiana dotyka
+    okresu rozliczonego w DRA; zmiana zwolnienia z FP i FGŚP takiej odmowy nie ma, a miesiące z DRA wraca w `uwagi`."""
+    return uslugi_place.skoryguj_umowe_placowa(
         cfg,
         conn,
         kontekst=kontekst,
@@ -7979,6 +7979,20 @@ def ustaw_autorskie_pozycji_listy_plac(
     """Wpisuje brutto z praw autorskich pozycji: ta sama funkcja co CLI `place lista pozycja-autorskie`, okno i strona."""
     uslugi_place.ustaw_autorskie_pozycji_listy_plac(
         cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, kwota_tekst=kwota_tekst
+    )
+
+
+def ustaw_podstawe_chorobowej_pozycji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    podstawa_tekst: str,
+) -> None:
+    """Podstawa chorobowa pozycji sprzed migracji 0476: ta sama funkcja co CLI `place lista podstawa-chorobowa`, okno i strona."""
+    uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id, podstawa_tekst=podstawa_tekst
     )
 
 

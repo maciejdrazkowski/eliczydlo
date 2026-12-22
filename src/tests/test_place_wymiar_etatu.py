@@ -15,7 +15,7 @@ import pytest
 from lxml import etree
 
 from eliczydlo.bledy import NieprawidloweDaneError
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi import place as uslugi_place
@@ -282,7 +282,7 @@ def _umowa_bez_wymiaru_z_zlozona_dra(cfg, conn, kontekst, *, wymiar_w_dra: str) 
     return umowa_id
 
 
-def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> None:
+def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> uslugi_place.WynikKorektyUmowy:
     dane = {
         "rodzaj": "umowa_o_prace",
         "obowiazuje_od_tekst": "2025-01-01",
@@ -298,7 +298,7 @@ def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> None:
         "wymiar_etatu": "1/1",
     }
     dane.update(zmiany)
-    uslugi_place.skoryguj_umowe_placowa(cfg, conn, kontekst=kontekst, umowa_id=umowa_id, **dane)
+    return uslugi_place.skoryguj_umowe_placowa(cfg, conn, kontekst=kontekst, umowa_id=umowa_id, **dane)
 
 
 def test_koniec_umowy_w_styczniu_przy_dra_za_luty_odmawia(tmp_path, conn, kontekst):
@@ -587,23 +587,42 @@ def test_zwolnienie_fp_przy_zlozonej_dra_za_miesiac_przed_zmiana_przechodzi(tmp_
     )
 
 
-def test_zwolnienie_fp_przy_zlozonej_dra_z_miesiacem_zmiany_odmawia(tmp_path, conn, kontekst):
-    """Ta sama umowa, ale złożona DRA za lipiec 2026, czyli pierwszy miesiąc działania zwolnienia. Zmiana dotyka tej
-    deklaracji, więc korekta odmawia z nazwanym okresem, a zwolnienie w wierszu zostaje puste."""
+def test_zwolnienie_fp_przy_zlozonej_dra_za_miesiac_zmiany_przechodzi_i_zostawia_dra_i_pozycje(
+    tmp_path, conn, kontekst
+):
+    """Ta sama umowa, złożona DRA za wypłatę sierpnia 2026, czyli za listę lipca 2026, która jest pierwszym miesiącem
+    działania zwolnienia. Zwolnienie działa od pierwszego miesiąca bez złożonej DRA, więc korekta przechodzi: zapisuje
+    rodzaj i datę zdarzenia, a złożenie DRA i zatwierdzona pozycja zostają bez zmian. Wynik wymienia lipiec w `uwagi`,
+    bo ma za niego zatwierdzoną listę z złożoną DRA.
+    Ręcznie: pozycja 5000,00 zł, składka FP 5000 × 2,45 % = 122,50 zł; zatwierdzonej listy korekta nie przelicza, więc składka zostaje."""
     cfg = _cfg(tmp_path)
     _stopa_od_2025(cfg, conn, kontekst)
     umowa_id = _osoba(cfg, conn, kontekst, 1, obowiazuje_od_tekst="2026-01-01")
-    uslugi_zlozenia.odnotuj(
-        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-07", zlozono="2026-07-20"
+    lista = uslugi_place.utworz_liste_plac(
+        cfg, conn, kontekst=kontekst, miesiac_tekst="2026-07", data_wyplaty_tekst="2026-08-10", numer_tekst="7/2026"
     )
-    with pytest.raises(NieprawidloweDaneError, match="rozliczony w DRA") as blad:
-        _skoryguj(
-            cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
-            zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
-        )
-    assert blad.value.kod == "place.dra"
-    assert "2026-07" in str(blad.value)
-    assert conn.execute("SELECT zwolnienie_fp FROM umowa_placowa").fetchone() == (None,)
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista, umowa_id=umowa_id, brutto_tekst="5000,00"
+    )
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="zus_dra", rodzaj="ZUS DRA", okres="2026-08", zlozono="2026-08-20"
+    )
+    zlozenia_przed = conn.execute("SELECT * FROM zlozenie ORDER BY id").fetchall()
+    pozycje_przed = conn.execute("SELECT * FROM pozycja_listy_plac ORDER BY id").fetchall()
+
+    wynik = _skoryguj(
+        cfg, conn, kontekst, umowa_id, obowiazuje_od_tekst="2026-01-01",
+        zwolnienie_fp="powrot_z_urlopu", zwolnienie_fp_data="2026-06-10",
+    )
+
+    assert conn.execute("SELECT zwolnienie_fp, zwolnienie_fp_data FROM umowa_placowa").fetchone() == (
+        "powrot_z_urlopu", "2026-06-10",
+    )
+    assert conn.execute("SELECT * FROM zlozenie ORDER BY id").fetchall() == zlozenia_przed
+    assert conn.execute("SELECT * FROM pozycja_listy_plac ORDER BY id").fetchall() == pozycje_przed
+    assert len(wynik.uwagi) == 1
+    assert "2026-07" in wynik.uwagi[0] and "DRA" in wynik.uwagi[0]
 
 
 def test_zmiana_daty_zwolnienia_przesuwajacej_start_przed_zlozona_dra_przechodzi(tmp_path, conn, kontekst):
@@ -783,6 +802,8 @@ def test_stare_dwie_pozycje_powyzej_limitu_odmawiaja_i_wskazuja_liste(tmp_path, 
     assert blad.value.kod == "zus.dra_rca_podstawa_chorobowa"
     assert "lista nr 8/2026-A" in str(blad.value)
     assert "lista nr 8/2026-B" in str(blad.value)
+    assert "`place lista podstawa-chorobowa --id 1 --podstawa KWOTA`" in str(blad.value)
+    assert "`place lista podstawa-chorobowa --id 2 --podstawa KWOTA`" in str(blad.value)
 
 
 @pytest.mark.parametrize("kolejnosc", [("2025-12", "2026-01"), ("2026-01", "2025-12")])
@@ -842,6 +863,74 @@ def test_pracownik_ponad_limit_ma_rca_bez_zmian(tmp_path, conn, kontekst):
 
     assert osoba.podstawa_chorobowa == Decimal("30000.00")
     assert osoba.chorobowe_ub == Decimal("735.00")
+
+
+def test_podstawa_chorobowa_wpisana_poleceniem_daje_rca_limit(tmp_path, conn, kontekst):
+    """Dwie stare pozycje tej osoby ponad limit (20 000 zł i 10 000 zł): RCA odmawia, a płatnik wpisuje podstawy poleceniem.
+    Ręcznie: 20 000 × 2,45 % = 490,00 zł; druga pozycja dostaje podstawę 3 550 zł, 3 550 × 2,45 % = 86,975, czyli 86,98 zł.
+    Razem podstawa 23 550,00 zł i składka 576,98 zł, jak przy liczeniu od limitu. Każdy wpis idzie do dziennika."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "20000")]
+    )
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-B", pozycje=[(umowa_id, "10000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+    pozycja_a, pozycja_b = [w[0] for w in conn.execute("SELECT id FROM pozycja_listy_plac ORDER BY id").fetchall()]
+
+    uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_a, podstawa_tekst="20000,00"
+    )
+    uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+        cfg, conn, kontekst=kontekst, pozycja_id=pozycja_b, podstawa_tekst="3550,00"
+    )
+
+    osoba = _rca_osoby(conn)
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
+    operacje = [w["operacja"] for w in dziennik.wpisy(conn, encja="pozycja_listy_plac")]
+    assert operacje.count(uslugi_place.OPERACJA_PODSTAWA_CHOROBOWA) == 2
+
+
+def test_podstawa_niezgodna_ze_skladka_odmawia_i_nic_nie_zapisuje(tmp_path, conn, kontekst):
+    """Pozycja 10 000 zł ze składką 245,00 zł (10 000 × 2,45 %). Podstawa 3 000 zł daje 3 000 × 2,45 % = 73,50 zł, więc
+    nie pasuje do składki: program nie zapisuje podstawy, pozycja zostaje bez niej i dziennik nie ma wpisu."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "10000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+    pozycja = conn.execute("SELECT id FROM pozycja_listy_plac").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError, match="Podstawa nie pasuje do składki") as blad:
+        uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+            cfg, conn, kontekst=kontekst, pozycja_id=pozycja, podstawa_tekst="3000,00"
+        )
+    assert blad.value.kod == "place.podstawa_chorobowa"
+    assert conn.execute("SELECT podstawa_chorobowa FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone() == (None,)
+    assert not [w for w in dziennik.wpisy(conn, encja="pozycja_listy_plac") if w["operacja"] == uslugi_place.OPERACJA_PODSTAWA_CHOROBOWA]
+
+
+def test_podstawa_ponad_limit_odmawia(tmp_path, conn, kontekst):
+    """Jedyna pozycja 30 000 zł. Podstawa 30 000 zł przekracza limit 250 % (23 550,00 zł), więc odmowa przed sprawdzeniem
+    składki, a pozycja zostaje bez podstawy."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "30000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+    pozycja = conn.execute("SELECT id FROM pozycja_listy_plac").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError, match="przekracza limit 250") as blad:
+        uslugi_place.ustaw_podstawe_chorobowej_pozycji(
+            cfg, conn, kontekst=kontekst, pozycja_id=pozycja, podstawa_tekst="30000,00"
+        )
+    assert blad.value.kod == "place.podstawa_chorobowa"
+    assert conn.execute("SELECT podstawa_chorobowa FROM pozycja_listy_plac WHERE id = ?", (pozycja,)).fetchone() == (None,)
 
 
 def _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None) -> int:

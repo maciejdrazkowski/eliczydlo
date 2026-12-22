@@ -321,6 +321,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.dokumenty.umowy:Umowa",
     "eliczydlo.uslugi.umowy:WynikDodania",
     "eliczydlo.uslugi.place:WynikPozycjiListy",
+    "eliczydlo.uslugi.place:WynikKorektyUmowy",
     "eliczydlo.uslugi.zakonczenie:WynikZakonczenia",
     "eliczydlo.uslugi.zdarzenia_podmiotu:PotwierdzeniePkd",
     "eliczydlo.uslugi.zdarzenia_podmiotu:Zdarzenie",

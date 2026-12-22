@@ -138,6 +138,22 @@ def test_odnotowanie_zlozenia_zostawia_wiersz_i_wpis_w_dzienniku_i_jest_jednoraz
     assert "432,54 zł" in strona
 
 
+def test_stara_nieczytelna_kwota_zlozenia_idzie_na_ekran_jako_tekst(klient, csrf_sesji, baza_ksiegowa):
+    # Złożenie zapisane przed poprawką kwot, z kwotą, której nie da się odczytać („około 500 zł”). Ekran się nie przerywa,
+    # kwota pokazuje się jako zapisany tekst, a wiersz z resztą danych zostaje na liście.
+    baza_ksiegowa.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+        "VALUES ('zus_dra', 'ZUS DRA', ?, '2026-10-05 11:03', 'przyjete', 'recznie', 'około 500 zł')",
+        (OKRES,),
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.get(f"/wysylki?okres={OKRES}")
+
+    assert odp.status_code == 200
+    assert "około 500 zł" in tekst_strony(odp)
+
+
 def test_formularz_odnotowania_nie_zaznacza_kanalu_ani_statusu(klient, csrf_sesji, baza_ksiegowa):
     # Złożenie wybiera człowiek: żaden kanał ani status nie jest z góry zaznaczony (C245#7).
     tekst = klient.get(f"/wysylki?okres={OKRES}").text
