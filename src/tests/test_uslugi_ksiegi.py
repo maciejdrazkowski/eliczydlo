@@ -332,19 +332,22 @@ def test_cli_konto_lista_pokazuje_zasiany_plan(repo: Path, capsys):
     assert "Przychody ze sprzedaży usług" in wyjscie
 
 
-def test_cli_okres_dluzszy_niz_rok_jest_dopuszczalny(repo: Path, capsys):
+def test_cli_okres_dluzszy_niz_rok_z_podstawa_jest_dopuszczalny(repo: Path, capsys):
+    """Okres ponad 12 miesięcy przechodzi tylko z podstawą (art. 3 ust. 1 pkt 9 UoR, odmowa bez niej
+    w `test_ksiegi_okres.py`). Podstawa idzie do dziennika, a program jej nie sprawdza."""
     assert (
         _uruchom(
             repo, "ksiegi", "okres", "otworz",
             "--nazwa", "pierwszy",
             "--od", "2026-07-14", "--do", "2027-12-31",
+            "--podstawa-dluzszego-okresu", "pierwszy okres spółki od 1.07.2026",
         )
         == 0
     )
     _uruchom(repo, "ksiegi", "osoba", "ustal", "--nazwa", "Anna Testowa", "--od", "2026-07-14")
     wyjscie = capsys.readouterr().out
     assert "536 dni" in wyjscie
-    assert "dopuszczalny" in wyjscie
+    assert "Podstawa zapisana w dzienniku: pierwszy okres spółki od 1.07.2026" in wyjscie
 
 
 # ---------------------------------------------------------------------

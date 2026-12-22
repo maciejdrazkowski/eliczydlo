@@ -350,6 +350,12 @@ def zasilanie_sprzedaz(
                     data_wystawienia,
                     usluga_budowlana=bool(faktura["usluga_budowlana"]),
                     wewnatrzwspolnotowa_dostawa=wdt,
+                    usluga_art19a_5pkt4=bool(faktura["usluga_art19a_5pkt4"]),
+                    termin_platnosci=(
+                        date.fromisoformat(faktura["termin_platnosci"])
+                        if faktura["termin_platnosci"]
+                        else None
+                    ),
                 )
             )
         if faktura["seria"] == "FK":
@@ -530,10 +536,6 @@ def vat_nieodliczony(
         return kwota
     assert proporcja is not None
     return kwota - _zaokr(kwota * proporcja)
-
-
-def _miesiace_miedzy(poczatek: date, koniec: date) -> int:
-    return (koniec.year - poczatek.year) * 12 + koniec.month - poczatek.month
 
 
 @dataclass(frozen=True)
@@ -992,21 +994,13 @@ def zasilanie_zakup(
         # Zakup z KSeF: dzień wpływu to dzień przydzielenia numeru KSeF
         # (data_nadania_numeru, art. 106na ust. 3 ustawy o VAT), a nie moment
         # przyjęcia faktury do systemu. Okres odliczenia to późniejszy z miesiąca
-        # wpływu i miesiąca wykonania (art. 86 ust. 10 i 10b pkt 1); wykonanie
-        # więcej niż trzy okresy po wpływie wychodzi poza art. 86 ust. 11, więc
-        # odmowa. Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
+        # wpływu i miesiąca wykonania (art. 86 ust. 10 i 10b pkt 1). Art. 86 ust. 11
+        # dotyczy odliczenia spóźnionego, po okresie z ust. 10, więc nie odmawia wpisu.
+        # Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
         # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
         if faktura["zrodlo"] == "ksef":
             dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
             wykonanie = date.fromisoformat(faktura["data_wykonania"] or faktura["data_wystawienia"])
-            if _miesiace_miedzy(dzien_wplywu, wykonanie) > 3:
-                raise VatJpkError(
-                    f"Wykonanie {wykonanie.isoformat()} jest więcej niż trzy okresy po wpływie "
-                    f"faktury {faktura['numer_faktury']} ({dzien_wplywu.isoformat()}). Art. 86 ust. 11 "
-                    "ustawy o VAT daje na późniejsze odliczenie najwyżej trzy okresy, więc program "
-                    "nie wpisuje tego zakupu do rejestru.",
-                    kod="rejestr_vat.okres_po_trzech_okresach",
-                )
             okres = okres_miesieczny(max(dzien_wplywu, wykonanie))
         else:
             dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])

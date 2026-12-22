@@ -111,8 +111,14 @@ _DOCHOD_ROK_PO_ODPISACH = Decimal("5800.00")
 
 
 def _zaksieguj_odpisy_do_zamkniecia(conn: sqlite3.Connection, srodek_id: int) -> None:
-    """Brakujące odpisy bilansowe przed zamknięciem: bez nich pieczęć się nie zapisze."""
+    """Brakujące odpisy bilansowe przed zamknięciem: bez nich pieczęć się nie zapisze.
+
+    Tylko raty miesięcy okresu: raty po jego końcu (plan ciągnie się na lata) należą do
+    następnego okresu i ich księgowanie odmawia, bo okresu jeszcze nie ma."""
+    koniec = _KONIEC.strftime("%Y-%m")
     for rata in uslugi_ksiegi.plan_amortyzacji(conn, srodek_id):
+        if rata.miesiac > koniec:
+            continue
         if rata.kwota_bilansowa > 0 and not rata.zaksiegowany:
             uslugi_ksiegi.zaksieguj_odpis_amortyzacyjny(
                 conn,
@@ -289,6 +295,7 @@ def _wpisz_roznice(conn: sqlite3.Connection, okres_id: int) -> tuple[int, int]:
         kwota=_PRZYCHOD_NIEPODATKOWY,
         opis="Umorzona pożyczka od wspólnika",
         podstawa_prawna="art. 12 ust. 4 ustawy o CIT",
+        charakter="przejsciowy",
     )
     return nkup_id, przychod_id
 

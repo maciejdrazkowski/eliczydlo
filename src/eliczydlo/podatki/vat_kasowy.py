@@ -155,7 +155,7 @@ def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int) -> None:
     """Odmowa wyboru metody kasowej, gdy sprzedaż roku poprzedniego przekroczyła limit małego
     podatnika (art. 2 pkt 25 i art. 21 ust. 1 ustawy o VAT). Zerowa sprzedaż przechodzi bez kursu,
     każda inna wymaga potwierdzonego kursu euro (`maly-podatnik kurs zapisz`)."""
-    obrot = podatki_maly.obrot_sprzedazy_vat_roku(conn, rok - 1)
+    obrot = podatki_maly.obrot_roku_poprzedniego_pewny(conn, rok=rok)
     if obrot == 0:
         return
     if not _maly_podatnik_w_limicie(conn, rok=rok, obrot=obrot):

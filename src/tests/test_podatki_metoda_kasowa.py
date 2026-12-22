@@ -322,6 +322,27 @@ def test_terminarz_pokazuje_zawiadomienie_dla_kwartalnego_bez_kasowej(conn):
     assert skrzynka._terminy_zawiadomienia_kwartalnego(conn, date(2027, 1, 1)) == []
 
 
+def test_zmiana_adresu_w_tym_samym_kwartalnym_rezimie_nie_rodzi_drugiego_zawiadomienia(conn):
+    """Kwartalny profil bez kasowej od 1.01.2027, potem zmiana adresu urzędu od 1.07.2027 w tym samym rejimie.
+    Zawiadomienie idzie za wejście w rejim: 25.02.2027 (drugi miesiąc I kwartału 2027, czwartek). Przed poprawką
+    pętla emitowała drugi termin za 1.07.2027, czyli 25.08.2027.
+
+    MUTACJA-DOWOD: usunięcie warunku na poprzedni profil w `_terminy_zawiadomienia_kwartalnego` daje dwa terminy."""
+    _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 1, 1))
+    _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 7, 1))
+    terminy = skrzynka._terminy_zawiadomienia_kwartalnego(conn, date(2027, 1, 1))
+    assert [t.data for t in terminy] == [date(2027, 2, 25)]
+
+
+def test_pierwsze_wejscie_w_kwartalne_z_miesiecznego_rodzi_zawiadomienie(conn):
+    """Miesięczny profil do 31.03.2027, kwartalny bez kasowej od 1.04.2027: zawiadomienie za II kwartał 2027
+    wypada 25.05.2027 (wtorek, drugi miesiąc kwartału to maj). Zmiana rejimu musi dalej rodzić termin."""
+    _profil(conn, czestotliwosc="miesieczna", metoda=False, od=date(2027, 1, 1))
+    _profil(conn, czestotliwosc="kwartalna", metoda=False, od=date(2027, 4, 1))
+    terminy = skrzynka._terminy_zawiadomienia_kwartalnego(conn, date(2027, 1, 1))
+    assert [t.data for t in terminy] == [date(2027, 5, 25)]
+
+
 # --- R2-046: dostawy z załącznika nr 15 (art. 99 ust. 3a pkt 2) ---
 
 

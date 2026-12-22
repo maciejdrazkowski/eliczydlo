@@ -99,6 +99,8 @@ class FakturaDoSprawdzenia:
     sprzedawca_nip: str
     sprzedawca_nazwa: str
     brutto: Decimal
+    #: Waluta faktury: kwoty w tekstach idą w tej walucie, nie w złotych.
+    waluta: str
     data_wystawienia: str
     #: Numer KSeF faktury albo None dla faktury spoza KSeF (np. import
     #: usług). Tytuł przelewu z art. 108g ustawy o VAT składa się tylko
@@ -225,7 +227,12 @@ def faktury_wymagajace_sprawdzenia(
                    f.brutto, f.waluta, f.data_wystawienia,
                    CASE WHEN f.zrodlo = 'ksef' THEN f.nr_ksef END AS nr_ksef
             FROM faktura_zakupu AS f
-            WHERE NOT EXISTS (
+            WHERE f.sprzedawca_nip IS NOT NULL
+              -- Lista dotyczy polskiego rachunku w wykazie MF: zagraniczny dostawca bez NIP nie ma czego
+              -- sprawdzić, a naprawa z `--nip None` nie dałaby się wykonać.
+              AND length(f.sprzedawca_nip) = 10
+              AND f.sprzedawca_nip NOT GLOB '*[^0-9]*'
+              AND NOT EXISTS (
                     SELECT 1 FROM weryfikacja_rachunku AS w
                      WHERE w.faktura_zakupu_id = f.id AND w.przypisany = 1
               )
@@ -249,6 +256,7 @@ def faktury_wymagajace_sprawdzenia(
             sprzedawca_nip=w["sprzedawca_nip"],
             sprzedawca_nazwa=w["sprzedawca_nazwa"] or "",
             brutto=Decimal(w["brutto"]),
+            waluta=w["waluta"],
             data_wystawienia=w["data_wystawienia"],
             nr_ksef=w["nr_ksef"],
         )
@@ -632,6 +640,7 @@ class OstrzezenieZaplaty:
     sprzedawca_nip: str
     sprzedawca_nazwa: str
     brutto: Decimal
+    waluta: str
     rachunek: str
     #: Tylko dla `inny_rachunek`: rachunek poprzedniej płatności.
     rachunek_poprzedni: str | None = None
@@ -753,7 +762,7 @@ def ostrzezenia_przed_zaplata_zakupow(
         # Ten sam predykat „nieopłacona" co `prognoza_gotowki._zakupy_prognozy`:
         # bez pozycji wyciągu i bez pominięcia.
         nieoplacone = conn.execute(
-            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto "
+            "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto, f.waluta "
             "FROM faktura_zakupu AS f "
             "WHERE f.data_wystawienia >= ? "
             "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja AS w "
@@ -781,6 +790,7 @@ def ostrzezenia_przed_zaplata_zakupow(
                         sprzedawca_nip=f["sprzedawca_nip"],
                         sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
                         brutto=Decimal(str(f["brutto"])),
+                        waluta=f["waluta"],
                         rachunek=rachunek,
                     )
                 )
@@ -798,6 +808,7 @@ def ostrzezenia_przed_zaplata_zakupow(
                         sprzedawca_nip=nip,
                         sprzedawca_nazwa=f["sprzedawca_nazwa"] or "",
                         brutto=Decimal(str(f["brutto"])),
+                        waluta=f["waluta"],
                         rachunek=rachunek,
                         rachunek_poprzedni=", ".join(sorted(znane)),
                     )
@@ -1002,8 +1013,24 @@ def komunikat_kosztu_faktury(
     finally:
         conn.row_factory = poprzednie
 
+    # Próg 15 000 zł jest w złotych, więc brutto idzie po kursie VAT (`kwoty_pln_zakupu`), a nie w walucie
+    # faktury. Bez kursu nie wiadomo, czy próg przekroczono: komunikat to brak, nie zgadnięta odpowiedź.
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_zakupu_id)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        return KomunikatKosztu(
+            wylaczenia=(),
+            nieustalone=(),
+            ostrzezenia=(),
+            tekst=(
+                "Nie ustalono kosztu: faktura jest w walucie obcej bez kursu VAT, więc nie wiadomo, "
+                f"czy transakcja przekracza 15 000 zł. {blad}"
+            ),
+        )
     return komunikat_kosztu(
-        brutto=Decimal(faktura["brutto"]),
+        brutto=brutto_pln,
         data_wystawienia=date.fromisoformat(faktura["data_wystawienia"]),
         platnosci=platnosci,
     )
