@@ -2739,6 +2739,8 @@ def dodaj_pozycje_listy_plac(
                 stan_zatwierdzonych=stan,
                 # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
                 rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
+                # Ryczałt 12 % ustalony przy liczeniu; kartoteka później go nie zmienia (migracja 0404).
+                ryczalt_zlecenia=wynik.ryczalt_zlecenia,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -2755,6 +2757,7 @@ def dodaj_pozycje_listy_plac(
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
                 "podstawa_zaliczki": podstawa,
+                "ryczalt_zlecenia": str(int(wynik.ryczalt_zlecenia)),
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),
                 "podstawa_etatu": None if podstawa_etatu is None else str(podstawa_etatu),
                 "godziny": None if godziny is None else str(godziny),
@@ -6011,14 +6014,9 @@ def zbuduj_pit4r(
                 # na pozycji, więc późniejsza zmiana rezydencji nie przenosi tej kwoty do PIT-4R.
                 continue
             elif pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_REZYDENT:
-                if kartoteka.pozycja_idzie_ryczaltem(
-                    conn,
-                    ubezpieczony_id=umowa.ubezpieczony_id,
-                    rodzaj=umowa.rodzaj,
-                    miesiac_naleznosci=lista.miesiac_naleznosci,
-                    przychod=pozycja.brutto,
-                ):
-                    # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R.
+                if pozycja.ryczalt_zlecenia:
+                    # Zlecenie z ryczałtem 12 % wykazuje się w PIT-8AR (art. 42 ust. 1a), nie w PIT-4R. Flaga jest
+                    # zapisana przy liczeniu, więc umowa o pracę dopisana później nie przenosi tej kwoty.
                     continue
                 zlecenia[miesiac] += pozycja.zaliczka
             else:
@@ -6710,20 +6708,13 @@ def _sciezka_wzgledem_katalogu_glownego(cfg: Konfiguracja, sciezka: Path) -> str
 
 
 def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
-    """Przychód z ryczałtu 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT) z zatwierdzonych list za `rok`,
-    według miesiąca wypłaty. Pozycja idzie ryczałtem według tej samej reguły co przy liczeniu listy,
-    a próg bierze się z rejestru na dzień miesiąca należności, jak przy zapisie pozycji."""
+    """Przychód z ryczałtu 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT) z zatwierdzonych list za `rok`, według
+    miesiąca wypłaty. Pozycja idzie ryczałtem według flagi zapisanej przy liczeniu listy, a nie według bieżącej
+    kartoteki: późniejsza umowa o pracę nie przenosi wtedy pobranego podatku do PIT-4R."""
     sumy: dict[int, Decimal] = {}
-    for poz in place_pit8ar.pozycje_zatwierdzone_roku(conn, rok):
-        if kartoteka.pozycja_idzie_ryczaltem(
-            conn,
-            ubezpieczony_id=poz.ubezpieczony_id,
-            rodzaj=poz.rodzaj,
-            miesiac_naleznosci=poz.miesiac_naleznosci,
-            przychod=poz.brutto,
-        ):
-            miesiac = poz.data_wyplaty.month
-            sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
+    for poz in place_pit8ar.pozycje_ryczaltu_zlecen_roku(conn, rok):
+        miesiac = poz.data_wyplaty.month
+        sumy[miesiac] = sumy.get(miesiac, Decimal(0)) + poz.brutto
     return sumy
 
 
