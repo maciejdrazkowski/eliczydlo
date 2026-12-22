@@ -232,7 +232,7 @@ def test_zakup_proporcja_z_przecinkiem_to_polowa_odliczenia(spolka: Path) -> Non
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-        "--proporcja", "0,5", "--srodek-trwaly", "nie",
+        "--proporcja", "0,5", "--podstawa-czesciowego", "art90", "--srodek-trwaly", "nie",
     ]) == 0
 
     conn = db.polacz(_baza(spolka))
