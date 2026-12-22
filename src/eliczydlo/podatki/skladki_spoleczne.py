@@ -8,10 +8,10 @@ migracja 0056); kwoty pochodzą z `podatki.rejestr_regul`.
 ## Tryby (cztery pierwsze cyfry kodu, wykaz kodów tytułu ZUS)
 
 Wakacje składkowe (zapis ulgi `wakacje_skladkowe` na cały miesiąc, art. 17a
-u.s.u.s.) zmieniają tylko kwoty tych trybów: 05 10/05 12 i 05 90/05 92 (art. 18d).
-Podstawą jest wtedy najniższa obowiązująca podstawa (60% prognozy dla pełnego ZUS,
-albo podstawa Małego ZUS Plus), a składki za miesiąc idą do kolumny budżetu
-(art. 16 ust. 4a), nie do ubezpieczonego.
+u.s.u.s.) zmieniają kwoty trybów 05 10/05 12, 05 70/05 72 i 05 90/05 92 (art. 18d).
+Podstawą jest wtedy najniższa obowiązująca podstawa tego trybu (60% prognozy dla
+pełnego ZUS, 30% minimalnego dla składek preferencyjnych, podstawa Małego ZUS Plus),
+a składki za miesiąc idą do kolumny budżetu (art. 16 ust. 4a), nie do ubezpieczonego.
 
 * `05 10` / `05 12` — działalność ze składkami standardowymi
   (podstawa zadeklarowana, nie niższa niż 60% prognozowanego przeciętnego
@@ -89,7 +89,6 @@ from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from typing import NamedTuple
 
-from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
@@ -1172,11 +1171,10 @@ def tryb_skladek_w_miesiacu(conn: sqlite3.Connection, miesiac: str) -> SkladkiSp
                     "--podstawa-deklarowana`) albo zawęź zakres do "
                     "zdrowotnej, jeśli społeczne idą z innego tytułu.", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
-            # Miesiąc zamknięty w KPiR zostaje taki, jaki był: jego składki już
-            # wyszły, a wynik nie zmienia się po fakcie. W miesiącu otwartym
-            # zbieg wymaga podstawy z etatu.
-            if not kpir_model.czy_miesiac_zamkniety(conn, miesiac):
-                _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
+            # Zbieg wymaga podstawy z etatu także w miesiącu zamkniętym w KPiR:
+            # zamknięcie nie potwierdza zbiegu, więc odmowa za ten miesiąc jest
+            # ta sama przed zamknięciem i po nim.
+            _wymagaj_zbiegu_w_miesiacu(conn, wlasciciel, miesiac)
             return _zlote_bez_skladki(okres.kod_tytulu)
         if okres.podstawa_deklarowana is None:
             raise PodatkiError(

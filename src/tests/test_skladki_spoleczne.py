@@ -577,11 +577,46 @@ def test_zbieg_bez_podstawy_z_etatu_w_miesiacu_otwartym_odmawia(tmp_path: Path):
     assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
 
 
-def test_zbieg_zamkniety_miesiac_bez_podstawy_zostaje_bez_zmian(tmp_path: Path):
-    """Miesiąc zamknięty w KPiR już wyszedł: zbieg bez podstawy z etatu daje zero,
-    bez odmowy, jak przed wprowadzeniem warunku."""
+def test_zbieg_zamkniety_miesiac_bez_podstawy_odmawia_jak_otwarty(tmp_path: Path):
+    """Zamknięcie miesiąca w KPiR nie potwierdza zbiegu. Grudzień 2026 zamknięty, zbieg, brak
+    podstawy z etatu: odmowa, tak jak w miesiącu otwartym. Zbiegu bez podstawy nie wolno przyjąć
+    za pokrycie, więc zero zł za ten miesiąc (dawne zachowanie) było błędem."""
     conn, uid = _baza(tmp_path)
     _okres(conn, uid, "05 10 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA)
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-12')")
+    conn.commit()
+
+    with pytest.raises(PodatkiError, match="podstawy emerytalnej i rentowej z etatu") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_zbieg_zamkniety_miesiac_z_podstawa_ponizej_minimum_odmawia(tmp_path: Path):
+    """Grudzień 2026 zamknięty, zbieg, podstawa z etatu 2 403,00 zł to połowa minimum 2026 (4 806,00 zł).
+    Zbieg nie zachodzi, bo osoba podlega też emerytalnemu z działalności: odmowa, zero nie."""
+    conn, uid = _baza(tmp_path)
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA,
+        podstawa_er_z_etatu="2403.00",
+    )
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-12')")
+    conn.commit()
+
+    with pytest.raises(PodatkiError, match="niższa niż minimalne wynagrodzenie 4806") as blad:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2026-12")
+    conn.close()
+    assert blad.value.kod == "podatki.zakres_skladek_nieobslugiwany"
+
+
+def test_zbieg_zamkniety_miesiac_z_podstawa_rowna_minimum_potwierdza_zbieg(tmp_path: Path):
+    """Grudzień 2026 zamknięty, podstawa z etatu 4 806,00 zł (równa minimum 2026) potwierdza zbieg:
+    składki z działalności zero, bez odmowy."""
+    conn, uid = _baza(tmp_path)
+    _okres(
+        conn, uid, "05 10 00", od=date(2026, 1, 1), zakres=ZBIEG_ZDROWOTNA,
+        podstawa_er_z_etatu="4806.00",
+    )
     conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-12')")
     conn.commit()
 
