@@ -1564,3 +1564,83 @@ def test_roznice_kursowe_z_watku_bazy_pokazuja_wiersz_i_poprawka_przelicza_kpir(
     finally:
         watek.zatrzymaj()
         watek.wait()
+
+
+def _zaplata_zakupu_bez_mpp(conn: sqlite3.Connection) -> int:
+    """Zapłata 24 600,00 zł dopasowana do faktury zakupu bez znacznika MPP, jak zostawia dopasowanie automatyczne
+    (`zaplata_mpp` NULL). Zwraca id pozycji wyciągu."""
+    from tests.test_bank_108g_status import NIP_A, _zakup
+    from tests.test_bank_dopasowanie import _rachunek_wlasny
+
+    _rachunek_wlasny(conn, "PL00", "PLN")
+    faktura_id = _zakup(conn, nr_ksef="KSEF-BEZ-MPP", numer="FZ/BEZ-MPP", nip=NIP_A)
+    pozycja_id = _dodaj_pozycje_wyciagu(conn, data_waluty="2027-01-05", kwota="-24600.00", opis="Przelew za FZ/BEZ-MPP")
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    conn.commit()
+    return pozycja_id
+
+
+def test_znacznik_mpp_z_ekranu_zapisuje_tak_i_zdejmuje_zaplate_z_listy(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno: zapłata bez znacznika MPP jest na liście, a odpowiedź „tak” w pytaniu woła `polecenia.ustaw_znacznik_mpp`
+    z id pozycji i `zaplata_mpp=True`. Po zapisie lista jest pusta, a w bazie stoi `zaplata_mpp = 1`."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_mpp)
+    monkeypatch.setattr(ekran_bank, "QMessageBox", _MessageBoxTak)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_mpp.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_bez_mpp.selectRow(0)
+        ekran._ustaw_znacznik_mpp()
+        qtbot.waitUntil(lambda: ekran._tabela_bez_mpp.rowCount() == 0, timeout=5000)
+
+        conn = db.polacz(sciezka_bazy)
+        try:
+            zapisany = conn.execute(
+                "SELECT zaplata_mpp FROM wyciag_pozycja WHERE opis = 'Przelew za FZ/BEZ-MPP'"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert zapisany == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_znacznik_mpp_odmowa_odblokowuje_przycisk(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno: odmowa domeny (zapłata bez faktury zakupu) zostawia zapłatę na liście i odblokowuje przycisk, bo router
+    błędów wywołuje `_blad` i zwalnia zajętość. Bez tego przycisk zostałby wyłączony na stałe."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_mpp)
+    monkeypatch.setattr(ekran_bank, "QMessageBox", _MessageBoxTak)
+
+    def _odmowa(*_args, **_kwargs):
+        raise BankError("Odmowa testowa.", kod="bank.mpp_nie_dotyczy")
+
+    monkeypatch.setattr(gui_polecenia, "ustaw_znacznik_mpp", _odmowa)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_mpp.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_bez_mpp.selectRow(0)
+        ekran._ustaw_znacznik_mpp()
+        qtbot.waitUntil(lambda: ekran._przycisk_znacznik_mpp.isEnabled(), timeout=5000)
+
+        assert ekran._tabela_bez_mpp.rowCount() == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+class _MessageBoxTak:
+    """Zastępca `QMessageBox.question`: zawsze odpowiada „Tak”, bo okno porównuje z `QMessageBox.StandardButton.Yes`."""
+
+    @staticmethod
+    def question(*_args, **_kwargs):
+        return QMessageBox.StandardButton.Yes
