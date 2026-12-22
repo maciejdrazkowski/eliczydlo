@@ -377,9 +377,8 @@ def test_termin_sprawozdania_nie_przesuwa_sie_na_dzien_roboczy() -> None:
     (czwartek), a dla roku kończącego się 30.11.2025 — 28.02.2026, czyli
     SOBOTA. Bierzemy ten drugi.
 
-    MUTACJA-DOWOD: przeniesienie sprawozdania z `terminy_
-    jednorazowe_nieprzesuwane` do `terminy_jednorazowe` czerwieni ten
-    test — data wskoczyłaby na poniedziałek 02.03.2026."""
+    Ten test pilnuje samej reguły `najblizsze`: sprawozdanie bez przesunięcia zostaje w sobocie. Pozycję
+    w `_terminy_spolki` pilnuje `test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu` na końcu pliku."""
     ustawowa = uslugi_skrzynka._termin_sprawozdania(date(2025, 11, 30))
     assert ustawowa == date(2026, 2, 28)
     assert ustawowa.weekday() == 5, "pomiar stracił sens — to już nie sobota"
@@ -1118,3 +1117,35 @@ def test_drugi_identyczny_wpis_zdarzenia_odmawia_bez_zapisu(spolka: Podmiot) -> 
 
     uslugi_zdarzenia.zapisz_zdarzenie(spolka.conn, rodzaj="wykreslenie", data=date(2028, 3, 21), kontekst=kontekst)
     assert len(uslugi_zdarzenia.odczytaj(spolka.conn, "wykreslenie")) == 2
+
+
+@pytest.fixture
+def spolka_z_okresem_do_listopada(tmp_path: Path):
+    """Spółka z zakończonym okresem 01.12.2024–30.11.2025, bez kartoteki i bez zamknięcia okresu. Sprawozdanie
+    za ten okres ma ustawowy termin 28.02.2026, czyli sobotę."""
+    podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-listopadowa", NIP_TESTOWY_SPOLKA)
+    kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        podmiot.conn, kontekst=kontekst, nazwa="2025", data_od=date(2024, 12, 1), data_do=date(2025, 11, 30)
+    )
+    osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=date(2024, 12, 1))
+    uslugi_ksiegi.zasiej_plan_kont(podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2024, 12, 1))
+    yield podmiot
+    podmiot.conn.close()
+
+
+def test_sprawozdanie_spolki_nie_przesuwa_sie_w_terminach_podmiotu(spolka_z_okresem_do_listopada: Podmiot) -> None:
+    """Termin sprawozdania za okres 2025 (dzień bilansowy 30.11.2025) podaje `terminy_podmiotu`, czyli
+    `_terminy_spolki`, a nie sam `terminarz.najblizsze`. 28.02.2026 to sobota i zostaje na tym dniu: sprawozdanie
+    to obowiązek z ustawy o rachunkowości, a nie termin podatkowy z art. 12 Ordynacji podatkowej.
+
+    MUTACJA-DOWOD: przeniesienie sprawozdania z `terminy_jednorazowe_nieprzesuwane` do `terminy_jednorazowe`
+    w `_terminy_spolki` czerwieni ten test, bo data wskoczy na poniedziałek 02.03.2026."""
+    sprawozdanie = [
+        t
+        for t in _terminy(spolka_z_okresem_do_listopada, date(2026, 1, 10))
+        if t.opis.startswith("Sprawozdanie finansowe za okres obrotowy 2025")
+    ]
+
+    assert [t.data for t in sprawozdanie] == [date(2026, 2, 28)], sprawozdanie
+    assert sprawozdanie[0].data.weekday() == 5, "pomiar stracił sens: termin nie wypada w sobotę"
