@@ -1,8 +1,8 @@
 """Uzasadnienie korekty deklaracji przy nadpłacie (art. 81 § 2b Ordynacji).
 
 Jedna reguła dla każdej deklaracji, którą program koryguje: zeznania PIT-36L
-(`uslugi.podatki.zeznanie_pit36l_xml`) i JPK_V7M oraz JPK_V7K (`jpk.v7m.generuj`,
-`jpk.v7k.generuj`). Przepis jest jeden, więc funkcja jest jedna; każdy wołający
+(`uslugi.podatki.zeznanie_pit36l_xml`), zeznania PIT-36 (`zeznanie_pit36_xml`) i JPK_V7M
+oraz JPK_V7K (`jpk.v7m.generuj`, `jpk.v7k.generuj`). Przepis jest jeden, więc funkcja jest jedna; każdy wołający
 podaje tylko własną kwotę nadpłaty.
 
 Próg i jego podstawę trzyma `podatki/rejestr_regul.py`. Moduł nie liczy
@@ -20,8 +20,8 @@ from eliczydlo.bledy import PodatkiError
 from eliczydlo.podatki import rejestr_regul
 
 #: Rodzaje deklaracji, przy których program zapisuje uzasadnienie. Zgodne z
-#: kolumną `rodzaj` z migracji 0128.
-RODZAJE = ("PIT-36L", "JPK_V7M", "JPK_V7K")
+#: kolumną `rodzaj` z migracji 0128 i 0305 (PIT-36).
+RODZAJE = ("PIT-36L", "PIT-36", "JPK_V7M", "JPK_V7K")
 
 
 def sprawdz(
@@ -57,7 +57,7 @@ def sprawdz(
     prog = rejestr_regul.wartosc(rejestr_regul.KOREKTA_PROG_UZASADNIENIA, na_dzien)
     if nadplata is None and not tekst:
         raise PodatkiError(
-            "Program nie zna kwoty zobowiązania (P_51) z pliku złożonego za ten okres, więc nie policzy nadpłaty "
+            "Program nie zna kwoty zobowiązania z pliku złożonego za ten okres, więc nie policzy nadpłaty "
             f"z korekty. Korektę z nadpłatą ponad {prog} zł składa się z pisemnym uzasadnieniem (art. 81 § 2b "
             "Ordynacji podatkowej). Podaj przyczyny korekty (--uzasadnienie).",
             kod="podatki.korekta_bez_uzasadnienia",

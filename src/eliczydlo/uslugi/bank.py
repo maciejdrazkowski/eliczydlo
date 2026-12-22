@@ -875,6 +875,7 @@ def zatwierdz_propozycje(
     nie zapisze wpłaty za pusty okres, bo wpłata bez okresu w
     rozliczeniu miesiąca nie ma gdzie się wpisać."""
     from eliczydlo.bank import reguly as bank_reguly
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
     from eliczydlo.podatki import wplaty as podatki_wplaty
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
@@ -921,6 +922,16 @@ def zatwierdz_propozycje(
                 rodzaj_wplaty_koncowy = None
                 data_koncowa = propozycja.data_wplaty
             else:
+                # Kwota wpłaty to kwota przelewu w walucie rachunku własnego. Wpłata podatku i składki jest w złotych,
+                # a program nie przelicza kwot, więc przelew z innej waluty (albo z rachunku bez waluty) nie wchodzi.
+                waluta_rachunku = bank_dopasowanie.waluta_wyciagu(conn, str(wiersz["rachunek_wlasny"]))
+                if waluta_rachunku != "PLN":
+                    raise BankError(
+                        f"Przelew z rachunku w walucie {waluta_rachunku or 'nieznanej'} nie zapisze się jako "
+                        "wpłata w złotych: program nie przelicza kwot. Rozlicz go ręcznie w złotych "
+                        "albo odrzuć propozycję.",
+                        kod="bank.propozycja_waluta",
+                    )
                 if propozycja.rodzaj == "zus":
                     if korekta_rodzaju not in (None, "skladka_zdrowotna"):
                         raise BankError(

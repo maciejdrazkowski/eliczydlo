@@ -267,8 +267,9 @@ class EkranPrognozaGotowki(QWidget):
             "Złożenia i terminy obowiązków bez kwoty nie wchodzą do sum."
         )
 
-    def _podmiot_zmieniony(self, entity_id: str) -> None:
-        self._dane = None
+    def _wyczysc_wyniki(self) -> None:
+        """Stary odczyt nie zostaje na ekranie jako aktualny: tabele, kwoty w karcie
+        podsumowania i opis pod trzecią tabelą wracają do stanu sprzed odczytu."""
         self._tabela_wplat.setRowCount(0)
         self._tabela_naleznosci.setRowCount(0)
         self._tabela_bez_kwoty.setRowCount(0)
@@ -277,6 +278,10 @@ class EkranPrognozaGotowki(QWidget):
         self._etykieta_90.setText("Prognoza na 90 dni: —")
         self._etykieta_uwagi.setText("")
         self._etykieta_bez_kwoty.setText("")
+
+    def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._dane = None
+        self._wyczysc_wyniki()
         self._baner.setText(
             f"Podmiot: {entity_id}. Kliknij „Odśwież”, żeby policzyć prognozę."
         )
@@ -287,9 +292,7 @@ class EkranPrognozaGotowki(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._dane = None
-        self._tabela_wplat.setRowCount(0)
-        self._tabela_naleznosci.setRowCount(0)
-        self._tabela_bez_kwoty.setRowCount(0)
+        self._wyczysc_wyniki()
         self._etykieta_uwagi.setText("NIE WIADOMO — błąd wczytywania prognozy.")
         self._ustaw_zajety(False)
         pokaz_blad_domenowy(self, wyjatek)
