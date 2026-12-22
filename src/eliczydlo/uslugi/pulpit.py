@@ -35,6 +35,11 @@ from eliczydlo.uslugi.rozliczenie import _blokady_uzytkownika, _miesiace_okresu_
 _KSIEGI_HANDLOWE = RODZAJ_KSIEGI["sp_zoo"]
 _KPIR = RODZAJ_KSIEGI["jdg"]
 
+#: Napisy dla roku innego niż bieżący: luk i kompletności program nie liczy. Okno i strona biorą je stąd,
+#: więc nie rozjadą się w zdaniu, które mówi „nie wiadomo”.
+NAPIS_KOMPLETNOSCI_NIE_LICZONEJ = "Kompletność liczona jest tylko dla roku bieżącego."
+NAPIS_LUK_NIE_LICZONYCH = "NIE WIADOMO — luki liczone są tylko dla roku bieżącego."
+
 
 @dataclass(frozen=True)
 class DanePulpitu:
@@ -88,6 +93,9 @@ class DanePulpitu:
     #: GUI liczy z nich kompletność, bo `stan` dla spółki jest pusty. Dla KPiR i dla innych lat zero.
     miesiace_w_zakresie: int = 0
     miesiace_z_dekretami: int = 0
+    #: `False`, gdy `rok` nie jest bieżącym rokiem kalendarzowym. Wtedy pusta `miesiace_bez_wpisow` NIE znaczy
+    #: „brak luk”, tylko „nie liczono”, więc ekrany pokazują NIE WIADOMO zamiast „Brak luk do dziś.” i „2 z 2”.
+    miesiace_liczone: bool = True
 
     @property
     def do_sprawdzenia(self) -> int:
@@ -324,7 +332,7 @@ def dane_pulpitu(
                 frozenset(m.miesiac for m in stan.miesiace), od_miesiaca, do_miesiaca
             )
 
-    blokady = _blokady_uzytkownika(cfg)
+    blokady = _blokady_uzytkownika(cfg, conn, dzisiaj)
 
     return DanePulpitu(
         rok=rok,
@@ -339,4 +347,5 @@ def dane_pulpitu(
         nowy_podmiot=_nowy_podmiot(conn),
         miesiace_w_zakresie=miesiace_w_zakresie,
         miesiace_z_dekretami=miesiace_z_dekretami,
+        miesiace_liczone=rok == dzisiaj.year,
     )

@@ -239,7 +239,9 @@ def test_status_roku_z_ekranu_zapisuje_stawke_za_wybrany_rok(qtbot, dwa_podmioty
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
-        ekran._rok.setValue(2028)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN):
+            ekran._rok.setValue(2028)
+            ekran.odswiez_stan()
         ekran._status_roku.setCurrentIndex(ekran._status_roku.findData("pozostaly"))
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STATUS, timeout=10000):
             ekran._przycisk_status.click()
@@ -324,7 +326,9 @@ def test_cofniecie_wplaty_z_ekranu_zeruje_zaplacono_pozycji(qtbot, dwa_podmioty_
         ekran._kwota_wplaty.setText("10000")
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_ZAPLATA, timeout=10000):
             ekran._przycisk_zaplata.click()
-        # Po zapisie wpłaty ekran czyści pola, więc cofnięcie wpisuje je ponownie.
+        # Po zapisie wpłaty ekran czyści pola, więc cofnięcie wpisuje je ponownie. Zapis od razu czyta stan
+        # roku, a zasłona tego odczytu blokuje przyciski, dopóki nie wróci.
+        qtbot.waitUntil(ekran._przycisk_cofnij.isEnabled, timeout=10000)
         ekran._nr_pozycji.setText(str(pozycja_id))
         ekran._kwota_wplaty.setText("10000")
         with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_COFNIJ, timeout=10000):
@@ -350,7 +354,9 @@ def test_cit8e_z_ekranu_zapisuje_plik_i_wpis_w_dzienniku(qtbot, dwa_podmioty_jdg
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:
         ekran = okno._ekran_estonski
-        ekran._rok.setValue(2027)
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STAN):
+            ekran._rok.setValue(2027)
+            ekran.odswiez_stan()
         ekran._imie.setText("Jan")
         ekran._nazwisko.setText("Kowalski")
         ekran._data_wypelnienia.setText("2028-01-10")

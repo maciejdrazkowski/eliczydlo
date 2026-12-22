@@ -2,7 +2,7 @@
 
 Prawdziwy `WatekBazy` i prawdziwa usługa `zgloszenie_zus`. JDG: ZUA właściciela zapisuje plik z okresu ubezpieczenia,
 ZWUA bez daty końca tytułu to odmowa pod przyciskiem. Spółka i JDG: ZUA pracownika z umowy zapisuje plik KEDU i wpis
-w dzienniku zdarzeń. ZPA jest tylko w spółce i zapisuje plik płatnika z KRS. PESEL jest zmyślony (dane testowe ZUS).
+w dzienniku zdarzeń. ZPA nie jest oferowane: spółka z KRS zgłasza dane do US (NIP-8). PESEL jest zmyślony (dane testowe ZUS).
 """
 
 from __future__ import annotations
@@ -104,10 +104,12 @@ def test_zua_wlasciciela_zapisuje_plik_i_pokazuje_sciezke_sha256_i_wydruk_bez_pe
     panel = ekran.panel_zgloszenia_zus
     qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
     assert panel._wybor_osoby.itemData(0) == "wlasciciel"
-    assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA tylko w spółce"
-    assert panel._wybor_przyczyny.isHidden() and not panel._pasek_zpa.isVisibleTo(panel)
+    assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA nie jest oferowane na tym ekranie"
+    assert panel._wybor_przyczyny.isHidden()
     _uzupelnij_dane_osoby(sciezka_bazy)
 
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
@@ -146,6 +148,8 @@ def test_zwua_bez_daty_konca_tytulu_pokazuje_odmowe_bez_pliku(
     assert not panel._wybor_przyczyny.isHidden()
     panel._wybor_przyczyny.setCurrentIndex(panel._wybor_przyczyny.findData("100"))
 
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: "nie powstało" in panel._komunikat.text(), timeout=10000)
 
@@ -191,6 +195,8 @@ def test_zua_pracownika_zapisuje_plik_i_wpis_dziennika_w_obu_formach(
     qtbot.waitUntil(lambda: panel._wybor_osoby.findData(umowa_id) != -1, timeout=10000)
 
     panel._wybor_osoby.setCurrentIndex(panel._wybor_osoby.findData(umowa_id))
+    # Zasłona wczytywania wyłącza całą kartotekę: klik wcześniej nic nie zleca.
+    qtbot.waitUntil(panel._przycisk.isEnabled, timeout=10000)
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
 
@@ -220,23 +226,13 @@ def test_zpa_w_jdg_nie_jest_na_liscie(qtbot, tmp_path, pomost_zadan, zamknij_wat
     assert panel._wybor_rodzaju.findData("ZPA") == -1, "ZPA tylko w spółce"
 
 
-def test_zpa_w_spolce_zapisuje_plik_platnika_i_wpis_dziennika(qtbot, tmp_path, pomost_zadan, zamknij_watek):
-    cfg, ekran, sciezka_bazy = _kartoteka_z_umowa(qtbot, tmp_path, pomost_zadan, zamknij_watek, "sp_zoo")
+def test_zpa_w_spolce_z_krs_nie_jest_na_liscie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Spółka z KRS zgłasza dane do US (NIP-8), a nie ZPA do ZUS: panel nie oferuje rodzaju ZPA.
+    _cfg, ekran, _sciezka = _kartoteka_z_umowa(qtbot, tmp_path, pomost_zadan, zamknij_watek, "sp_zoo")
     panel = ekran.panel_zgloszenia_zus
-    qtbot.waitUntil(lambda: panel._wybor_rodzaju.findData("ZPA") != -1, timeout=10000)
+    qtbot.waitUntil(lambda: panel._wybor_osoby.count() >= 1, timeout=10000)
 
-    panel._wybor_rodzaju.setCurrentIndex(panel._wybor_rodzaju.findData("ZPA"))
-    assert not panel._pasek_zpa.isHidden()
-    panel._pole_data_wpisu.setText("2027-03-01")
-    panel._pole_organ.setText("Sąd Rejonowy w Testowie")
-    panel._pole_data_skladek.setText("2027-03-01")
-    panel._przycisk.click()
-    qtbot.waitUntil(lambda: panel.ostatni_plik is not None, timeout=10000)
-
-    plik = cfg.sciezka("eksport") / "ZPA-spolka-2027-03-01.xml"
-    assert panel.ostatni_plik.sciezka == plik
-    assert panel.ostatni_plik.sha256 == hashlib.sha256(plik.read_bytes()).hexdigest()
-    assert [wpis["rodzaj"] for wpis in _dziennik_zgloszen(sciezka_bazy)] == ["ZPA"]
+    assert panel._wybor_rodzaju.findData("ZPA") == -1
 
 
 def _kartoteka_bez_umowy(qtbot, tmp_path: Path, pomost_zadan, zamknij_watek, forma: str):

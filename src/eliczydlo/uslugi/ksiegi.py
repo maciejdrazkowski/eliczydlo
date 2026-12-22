@@ -35,6 +35,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import bilans_otwarcia as ksiegi_bilans_otwarcia
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
@@ -83,6 +84,7 @@ from eliczydlo.ksiegi.rozrachunki import (
     Wiekowanie,
     ZgodnoscZKsiega,
 )
+from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi.wejscie import operacja
 
 __all__ = [
@@ -166,6 +168,10 @@ __all__ = [
 #: (art. 3 ust. 1 pkt 9) nie podaje górnej granicy, a dłuższy okres bywa literówką w dacie (np. 2028 zamiast 2026).
 _NAJDLUZEJ_OKRES_MIESIECY = 23
 
+#: Okres dłuższy niż 12 miesięcy przechodzi tylko z podstawą wpisaną przez człowieka. Program nie sprawdza sam
+#: warunków z art. 3 ust. 1 pkt 9 UoR, więc bez podstawy nie zakłada takiego okresu.
+_NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY = 12
+
 
 def _miesiace_kalendarzowe(data_od: date, data_do: date) -> int:
     """Liczba miesięcy kalendarzowych objętych okresem; częściowy miesiąc liczy się jako pełny."""
@@ -179,12 +185,15 @@ def otworz_okres_obrotowy(
     nazwa: str,
     data_od: date,
     data_do: date,
+    podstawa: str | None = None,
 ) -> int:
     """Zakłada okres obrotowy jako parę dat.
 
-    Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres 13–23
-    miesięcy przechodzi: pierwszy okres spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem
-    następnym. Warunku z art. 3 ust. 1 pkt 9 UoR program nie sprawdza, sprawdza tylko długość."""
+    Okres obejmujący więcej niż `_NAJDLUZEJ_OKRES_MIESIECY` miesięcy odmawia przed zapisem. Okres dłuższy niż
+    12 miesięcy wymaga `podstawa` (niepustego opisu, np. „pierwszy okres spółki od 1.07.2026”): pierwszy okres
+    spółki rozpoczętej w drugiej połowie roku wolno połączyć z rokiem następnym, a pierwszy okres po zmianie roku
+    obrotowego bywa dłuższy (art. 3 ust. 1 pkt 9 UoR). Tego warunku program nie sprawdza, więc podstawa idzie
+    do dziennika zdarzeń jako deklaracja człowieka."""
     miesiace = _miesiace_kalendarzowe(data_od, data_do)
     if miesiace > _NAJDLUZEJ_OKRES_MIESIECY:
         raise NieprawidloweDaneError(
@@ -193,9 +202,18 @@ def otworz_okres_obrotowy(
             "przyczyna. Rok obrotowy trwa 12 pełnych miesięcy (art. 3 ust. 1 pkt 9 UoR).",
             kod="ksiegi.okres_za_dlugi",
         )
+    podstawa_tekst = podstawa.strip() if podstawa is not None else None
+    if miesiace > _NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY and not podstawa_tekst:
+        raise NieprawidloweDaneError(
+            f"Okres „{nazwa}” ({data_od.isoformat()}–{data_do.isoformat()}) obejmuje {miesiace} miesięcy, czyli "
+            f"więcej niż {_NAJDLUZEJ_OKRES_BEZ_PODSTAWY_MIESIECY}. Art. 3 ust. 1 pkt 9 UoR dopuszcza taki okres "
+            "tylko przy warunkach, których program nie sprawdzi sam. Podaj podstawę (--podstawa-dluzszego-okresu, "
+            "w oknie i na stronie pole Podstawa), np. „pierwszy okres spółki od 1.07.2026”.",
+            kod="ksiegi.okres_dlugi_bez_podstawy",
+        )
     with operacja(conn, kontekst):
         return ksiegi_model.otworz_okres(
-            conn, nazwa=nazwa, data_od=data_od, data_do=data_do
+            conn, nazwa=nazwa, data_od=data_od, data_do=data_do, podstawa=podstawa_tekst or None
         )
 
 
@@ -1006,8 +1024,9 @@ def ustal_polityke_rachunkowosci(
     konto_emerytalne: str | None = None,
     metoda_wyceny: str | None = None,
 ) -> int:
-    """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia
-    Poprzednia zostaje domknięta, nie nadpisana."""
+    """Zapisuje politykę rachunkowości obowiązującą od wskazanego dnia.
+    Poprzednia zostaje domknięta, nie nadpisana; wiersz startujący w tym samym dniu co
+    niezamknięty okres zostaje zastąpiony. Zamknięte okresy blokują zmianę swoich dni."""
     with operacja(conn, kontekst):
         return ksiegi_polityka.ustal(
             conn,
@@ -1105,7 +1124,77 @@ def zamknij_okres(
                 "kończący rok obrotowy (art. 12 ust. 2 ustawy o rachunkowości), a zamknięcia nie da się cofnąć.",
                 kod="ksiegi.okres_trwa",
             )
+        _wymagaj_kompletnych_ksiag(conn, okres)
         return ksiegi_zamkniecie.zamknij_okres(conn, okres_id=okres_id)
+
+
+def _wymagaj_kompletnych_ksiag(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
+    """Odmowa przed pieczęć, gdy w okresie zostały faktury bez dekretu albo raty bez odpisu.
+
+    Pieczęć jest nieodwracalna, a po niej nie wejdzie już żaden dekret do okresu (wyzwalacze
+    migracji 0036). Faktura sprzedaży bez dekretu, także wysłana do KSeF, albo rata bilansowa
+    bez odpisu zostałaby poza księgami na zawsze, więc okres się nie zamyka, dopóki tego nie ma.
+    Faktura bez daty wystawienia nie należy do żadnego okresu, więc też blokuje: zamknięcie nie może
+    jej po cichu pominąć.
+    """
+    niezaksiegowane = [
+        f
+        for f in uslugi_ksiegi_dokumenty.niezaksiegowane_w_ksiegach(conn)
+        if f.brak_kpir
+        and (f.data_wystawienia is None or okres.data_od <= f.data_wystawienia <= okres.data_do)
+    ]
+    if niezaksiegowane:
+        numery = ", ".join(f.numer for f in niezaksiegowane)
+        raise KsiegiError(
+            f"W okresie „{okres.nazwa}” zostały faktury bez dekretu w księgach: {numery}. "
+            "Po zamknięciu nie da się ich zaksięgować w tym okresie, a przychód albo koszt "
+            "znikniełby z bilansu i CIT. Zadekretuj je przed zamknięciem.",
+            kod="ksiegi.okres_faktury_niezaksiegowane",
+        )
+
+    zakupy = [
+        z
+        for rok in range(okres.data_od.year, okres.data_do.year + 1)
+        for z in ksef_widok.faktury_zakupu_roku(conn, rok)
+        if z.mozna_zaksiegowac
+        and okres.data_od.isoformat() <= z.data_wystawienia <= okres.data_do.isoformat()
+    ]
+    if zakupy:
+        numery = ", ".join(z.numer_faktury for z in zakupy)
+        raise KsiegiError(
+            f"W okresie „{okres.nazwa}” zostały faktury zakupu pobrane z KSeF, jeszcze niezaksięgowane: "
+            f"{numery}. Po zamknięciu koszt nie wejdzie do ksiąg tego okresu. Zadekretuj je przed zamknięciem.",
+            kod="ksiegi.okres_faktury_zakupu_niezaksiegowane",
+        )
+
+    miesiac_od = okres.data_od.strftime("%Y-%m")
+    miesiac_do = okres.data_do.strftime("%Y-%m")
+    skladniki = conn.execute(
+        "SELECT id, nazwa, stawka_amortyzacji_bilansowa FROM srodek_trwaly ORDER BY id"
+    ).fetchall()
+    for srodek_id, nazwa, stawka_bilansowa in skladniki:
+        w_okresie = [
+            r
+            for r in ksiegi_amortyzacja.plan_amortyzacji(conn, int(srodek_id))
+            if miesiac_od <= r.miesiac <= miesiac_do
+        ]
+        if stawka_bilansowa is None:
+            if any(r.kwota_podatkowa > 0 for r in w_okresie):
+                raise KsiegiError(
+                    f"Składnik {srodek_id} („{nazwa}”) nie ma stawki bilansowej, a w okresie „{okres.nazwa}” "
+                    "ma ratę amortyzacji. Bez stawki nie ma odpisu do zaksięgowania, więc okres się nie "
+                    "zamyka. Wpisz stawkę bilansową (`ksiegi amortyzacja stawka`).",
+                    kod="ksiegi.okres_stawka_bilansowa_brak",
+                )
+            continue
+        brakujace = [r.miesiac for r in w_okresie if r.kwota_bilansowa > 0 and not r.zaksiegowany]
+        if brakujace:
+            raise KsiegiError(
+                f"Składnik {srodek_id} („{nazwa}”) nie ma odpisu bilansowego za miesiące: "
+                f"{', '.join(brakujace)}. Okres „{okres.nazwa}” nie zamknie się, dopóki raty nie zostaną "
+                "zaksięgowane (`srodki-trwale odpis`); po pieczęci nie da się ich już wpisać.",
+                kod="ksiegi.okres_brak_raty_amortyzacji",
+            )
 
 
 def rozlicz_wynik_finansowy(
@@ -1495,6 +1584,15 @@ def zapisz_podpis_i_badanie(
     # Obecność członków sama mówi, że zarząd jest wieloosobowy.
     zarzad: int | None = 0 if czlonkowie else (None if zarzad_jednoosobowy is None else int(zarzad_jednoosobowy))
     okres = ksiegi_model.okres_po_id(conn, okres_id)
+    # Podpis składa się po dniu bilansowym: sprawozdanie za rok kończący się danego dnia nie może
+    # być podpisane tego dnia ani wcześniej, bo zapisy tego dnia mogą jeszcze wpłynąć.
+    if data_podpisu <= okres.data_do:
+        raise NieprawidloweDaneError(
+            f"Data podpisu {data_podpisu.isoformat()} nie jest późniejsza niż dzień bilansowy "
+            f"okresu „{okres.nazwa}” ({okres.data_do.isoformat()}). Podpis składa się po tym dniu; "
+            "popraw datę, bo trafi do e-Sprawozdania jako data sporządzenia.",
+            kod="ksiegi.podpis_przed_bilansem",
+        )
     with operacja(conn, kontekst):
         conn.execute(
             "INSERT INTO sprawozdanie_podpis "

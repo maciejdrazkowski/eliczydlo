@@ -129,7 +129,9 @@ def test_zrob_snapshot_tworzy_plik_z_danymi(cfg):
     assert "dziennik_zdarzen" in tabele
 
 
-def test_wyslij_do_celow_nieaktywny_cel_nic_nie_robi(cfg, tmp_path, monkeypatch):
+def test_wyslij_do_celow_nieaktywny_cel_odmawia_przed_rclone(cfg, tmp_path, monkeypatch):
+    """Brak aktywnego celu to odmowa z kodem, nie pusta lista: pusta lista
+    byłaby przyjęta przez wołającego jako udana wysyłka."""
     wywolania = []
     monkeypatch.setattr(
         subprocess, "run", lambda *a, **k: wywolania.append(a) or None
@@ -137,9 +139,10 @@ def test_wyslij_do_celow_nieaktywny_cel_nic_nie_robi(cfg, tmp_path, monkeypatch)
     zrzut = tmp_path / "falszywy.db"
     zrzut.write_bytes(b"")
 
-    wynik = backup.wyslij_do_celow(cfg, zrzut)
+    with pytest.raises(BackupError) as blad:
+        backup.wyslij_do_celow(cfg, zrzut)
 
-    assert wynik == []
+    assert blad.value.kod == "backup.brak_aktywnego_celu"
     assert wywolania == []  # cel nieaktywny -> rclone w ogóle nie jest wołany
 
 
@@ -264,7 +267,7 @@ def test_wyslij_do_celow_rclone_niedostepny_daje_czytelny_blad(cfg, tmp_path, mo
 
 
 def test_wyslij_do_celow_szczesliwa_sciezka_kopiuje_i_weryfikuje(cfg, tmp_path, monkeypatch):
-    """Remote crypt istnieje, `rclone copy` i `rclone check` obie
+    """Remote crypt istnieje, `rclone copy` i `rclone cryptcheck` obie
     zwracają sukces -> wysyłka przechodzi i zwraca zdalną ścieżkę."""
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
 
@@ -276,7 +279,7 @@ def test_wyslij_do_celow_szczesliwa_sciezka_kopiuje_i_weryfikuje(cfg, tmp_path, 
             return subprocess.CompletedProcess(
                 argumenty, 0, stdout="gdrive: drive\ngdrive-crypt: crypt\n", stderr=""
             )
-        if argumenty[1] in ("copy", "check"):
+        if argumenty[1] in ("copy", "cryptcheck"):
             return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
         raise AssertionError(f"nieoczekiwane wywołanie rclone: {argumenty}")
 
@@ -295,7 +298,7 @@ def test_wyslij_do_celow_szczesliwa_sciezka_kopiuje_i_weryfikuje(cfg, tmp_path, 
     # `[[backup.cele]] sciezka` kopiuje się razem z resztą config.toml.
     assert wyslane == [f"gdrive-crypt:/{cfg.firma_nip}/db/{zrzut.name}"]
     polecenia = [a[1] for a in wywolania]
-    assert polecenia == ["listremotes", "copy", "check"]
+    assert polecenia == ["listremotes", "copy", "cryptcheck"]
 
 
 def test_wyslij_do_celow_check_wykrywa_niezgodnosc(cfg, tmp_path, monkeypatch):
@@ -308,7 +311,7 @@ def test_wyslij_do_celow_check_wykrywa_niezgodnosc(cfg, tmp_path, monkeypatch):
             )
         if argumenty[1] == "copy":
             return subprocess.CompletedProcess(argumenty, 0, stdout="", stderr="")
-        if argumenty[1] == "check":
+        if argumenty[1] == "cryptcheck":
             return subprocess.CompletedProcess(
                 argumenty, 1, stdout="", stderr="1 differences found"
             )
@@ -416,8 +419,10 @@ def test_kod_5_przy_copy_to_awaria_przejsciowa(cfg, tmp_path, monkeypatch):
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
     monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(5, gdzie="copy"))
 
-    with pytest.raises(BackupError):
+    with pytest.raises(BackupError) as exc:
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
+    # Kod 5 w copy to awaria przejściowa: ekran pokazuje „cel nieosiągalny”, nie zwykły błąd.
+    assert exc.value.kod == "backup.cel_niedostepny"
 
 
 def test_kod_trwalego_bledu_przy_copy_zostaje_zwyklym_backup_error(cfg, tmp_path, monkeypatch):
@@ -433,13 +438,13 @@ def test_kod_trwalego_bledu_przy_copy_zostaje_zwyklym_backup_error(cfg, tmp_path
 
 
 def test_check_kod_5_nie_twierdzi_ze_wykryl_niezgodnosc(cfg, tmp_path, monkeypatch):
-    """Najostrzejszy przypadek z tej trójki. `rclone check` kodem 5 mówi
+    """Najostrzejszy przypadek z tej trójki. `rclone cryptcheck` kodem 5 mówi
     „nie dało się sprawdzić", a kodem 1 — „są różnice". Napisanie
     właścicielowi „wykrył niezgodność", gdy prawdą jest „nie doszło do
     sprawdzenia", każe mu podejrzewać kopię, która może być całkiem
     dobra."""
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
-    monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(5, gdzie="check"))
+    monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(5, gdzie="cryptcheck"))
 
     with pytest.raises(BackupError) as exc:
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
@@ -452,7 +457,7 @@ def test_check_kod_1_nadal_mowi_o_niezgodnosci(cfg, tmp_path, monkeypatch):
     """Druga strona tej samej granicy: prawdziwa niezgodność ma dalej
     brzmieć jak niezgodność i NIE być stanem 6."""
     cfg.dane_surowe["backup"]["cele"][0]["aktywny"] = True
-    monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(1, gdzie="check"))
+    monkeypatch.setattr(subprocess, "run", _rclone_z_kodem(1, gdzie="cryptcheck"))
 
     with pytest.raises(BackupError) as exc:
         backup.wyslij_do_celow(cfg, _zrzut_do_wyslania(tmp_path))
@@ -463,7 +468,7 @@ def test_check_kod_1_nadal_mowi_o_niezgodnosci(cfg, tmp_path, monkeypatch):
 def test_check_jest_jednokierunkowy_zeby_kopia_zatrzymala_plik_usuniety_lokalnie(
     cfg, tmp_path, monkeypatch
 ):
-    """`rclone check --one-way`:
+    """`rclone cryptcheck --one-way`:
     plik skasowany lokalnie zostaje w celu i NIE jest różnicą.
     Bez flagi `backup pliki` czerwieniłby się na zawsze po pierwszym
     usuniętym skanie z `20_BIEZACE`."""
@@ -483,7 +488,7 @@ def test_check_jest_jednokierunkowy_zeby_kopia_zatrzymala_plik_usuniety_lokalnie
 
     backup.wyslij_do_celow(cfg, zrzut, katalog_eksportu=tmp_path / "brak")
 
-    sprawdzenia = [a for a in wywolania if a[1] == "check"]
+    sprawdzenia = [a for a in wywolania if a[1] == "cryptcheck"]
     assert sprawdzenia and all(a[2] == "--one-way" for a in sprawdzenia)
     kopie = [a for a in wywolania if a[1] == "copy"]
     assert all("--one-way" not in a for a in kopie)

@@ -193,3 +193,50 @@ def test_numer_vat_ue_nie_jest_porownywany_z_nip_pracodawcow(conn):
     )
 
     assert wpis_id > 0
+
+
+def _przychod_bez_nr_ksef(conn: sqlite3.Connection, faktura_id: int | None) -> int:
+    """Przychód 4260,00 zł (1000 EUR x 4,2600) bez numeru KSeF, jak faktura offline. Dane syntetyczne."""
+    return kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-10",
+        data_zdarzenia=date(2026, 10, 5),
+        kraj_kontrahenta="DE",
+        nip_kontrahenta="123456789",
+        nazwa_kontrahenta="Muster GmbH",
+        opis="Faktura FV/2026/1",
+        kwota_netto=Decimal("4260.00"),
+        nip_pracodawcow=[],
+        nr_ksef=None,
+        zrodlo_id=faktura_id,
+    )
+
+
+def test_k3a_przychodu_z_faktury_bez_numeru_ksef_to_numer_faktury(conn):
+    # Faktura FV/2026/1 bez numeru KSeF: K_3A to jej numer, a nie wymyślony KPIR/2026/lp (objasnienie 4 PKPiR).
+    faktura_id = _faktura_wdt_w_eur(conn)
+    wpis_id = _przychod_bez_nr_ksef(conn, faktura_id)
+
+    assert _wiersz_jpk(conn, wpis_id).findtext("K_3A") == "FV/2026/1"
+
+
+def test_k3a_wpisu_sprzed_poprawki_dostaje_numer_faktury_przy_generowaniu(conn):
+    # Wpis zapisany z pustą kol. 4 (dawny zapis): generowanie bierze numer faktury z faktura_sprzedazy.
+    faktura_id = _faktura_wdt_w_eur(conn)
+    wpis_id = _przychod_bez_nr_ksef(conn, faktura_id)
+    conn.execute("UPDATE kpir_wpis SET kol4_nr_dowodu = NULL WHERE id = ?", (wpis_id,))
+    conn.commit()
+
+    assert _wiersz_jpk(conn, wpis_id).findtext("K_3A") == "FV/2026/1"
+
+
+def test_k3a_przychodu_zagranicznego_bez_faktury_odmawia_zamiast_numeru_kpir(conn):
+    # Wpis bez faktury nie ma dowodu i nie ma adresu do K_5B: kontrahent spoza Polski bierze adres tylko
+    # z faktury (`_kontrahent_z_faktury`). Generowanie przerywa się przed K_3A, więc program nie wstawia
+    # zastępczego numeru KPIR/rok/lp ani adresu.
+    wpis_id = _przychod_bez_nr_ksef(conn, None)
+
+    with pytest.raises(VatJpkError) as blad:
+        _wiersz_jpk(conn, wpis_id)
+    assert blad.value.kod == "jpk.brak_adresu_kontrahenta"

@@ -159,7 +159,12 @@
     {{ pole("cert_data", "Certyfikat: data wystawienia", podpowiedz="RRRR-MM-DD, tylko kraj inny niż PL", wymagane=False, prefiks="rez-") }}
     {{ pole("cert_wazny_do", "Certyfikat: ważny do", podpowiedz="RRRR-MM-DD, tylko kraj inny niż PL", wymagane=False, prefiks="rez-") }}
     {{ pole("ubezpieczony", "Numer osoby z kartoteki płacowej", podpowiedz="tylko gdy wypłaty idą z umowy zlecenia albo dzieła", wymagane=False, prefiks="rez-") }}
+    {{ pole("odlacz", "Zdjąć powiązanie z kartoteką", podpowiedz="wpisz tak, pusty = zostaw", wymagane=False, prefiks="rez-") }}
   {% endcall %}
+  {% if rezydencje_linie %}
+  <h4>Rezydencje odbiorców</h4>
+  <ul>{% for linia in rezydencje_linie %}<li>{{ linia }}</li>{% endfor %}</ul>
+  {% endif %}
   {% if ift_linie %}
   <h4>Zestawienie IFT za {{ rok }} r.</h4>
   <ul>{% for linia in ift_linie %}<li>{{ linia }}</li>{% endfor %}</ul>

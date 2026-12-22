@@ -459,6 +459,8 @@ def test_bez_kartoteki_zaden_termin_zaliczki_tylko_powod(
     assert len(braki) == 1, [p.identyfikator for p in pozycje]
     assert braki[0].termin is None, braki[0]
     assert "cit profil ustal" in braki[0].naprawa, braki[0].naprawa
+    # Ręcznie: brak kartoteki CIT prowadzi na ekran Podatek CIT (klucz `cit`), nie na VAT i JPK.
+    assert braki[0].cel_nawigacji == "Podatek CIT", braki[0].cel_nawigacji
 
 
 def test_zadne_zrodlo_skrzynki_nie_odmawia_spolce(spolka: Podmiot) -> None:
@@ -641,6 +643,20 @@ def test_miesiac_spolki_z_dekretem_odsyla_do_rozliczenie_domknij(
         spolka.cfg, spolka.conn, dzisiaj=_DZISIAJ, okres=_OKRES, rok=2026
     )
     assert [p for p in po.pozycje if p.identyfikator.startswith("domkniecie:")] == []
+
+
+def test_domkniecie_miesiaca_poprzedniego_okresu_zostaje_po_zmianie_roku(
+    spolka: Podmiot,
+) -> None:
+    """Dekret z lipca 2026 w okresie obrotowym 2026, a skrzynka z 10.01.2027 bez jawnego okresu. Lipiec
+    jest gotowy i niedomknięty, więc ma stać w „Do zatwierdzenia”, mimo że bieżący miesiąc nie leży
+    już w tym okresie. Bez poprawki gałąź brała tylko okres z 1. dniem bieżącego miesiąca i lipiec znikał."""
+    _zaksieguj_dekret(spolka, date(2026, 7, 10))
+    skrzynka = uslugi_skrzynka.skrzynka_pracy(spolka.cfg, spolka.conn, dzisiaj=date(2027, 1, 10))
+    assert "domkniecie:2026-07" in [p.identyfikator for p in skrzynka.pozycje], (
+        [p.identyfikator for p in skrzynka.pozycje],
+        skrzynka.bledy_zrodel,
+    )
 
 
 def _zaksieguj_dekret(podmiot: Podmiot, dzien: date) -> None:

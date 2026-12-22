@@ -489,6 +489,18 @@ def ma_stornowany_dekret(conn: sqlite3.Connection, dokument_id: int) -> bool:
     )
 
 
+def faktura_zakupu_ma_dekret(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura zakupu ma czynny dekret. Dekretacja nie zmienia `status_ksiegowania`, który
+    należy do KPiR, więc w spółce sam status niczego nie mówi. Czyta ją stąd pominięcie faktury; widok
+    listy faktur (`ksef.widok.faktury_zakupu_roku`) liczy ten sam warunek zapytaniem na całą listę."""
+    return any(
+        dekret_dokumentu(conn, int(w[0])) is not None
+        for w in conn.execute(
+            "SELECT id FROM dokument WHERE encja_typ = 'faktura_zakupu' AND encja_id = ?", (faktura_id,)
+        ).fetchall()
+    )
+
+
 def dekret_dokumentu(conn: sqlite3.Connection, dokument_id: int) -> sqlite3.Row | None:
     """Czynny dekret tego dokumentu — albo `None`.
 
@@ -691,16 +703,10 @@ def stornuj_dokument(
     data_zaksiegowania: date,
     opis: str,
 ) -> int:
-    """Storno czerwone dekretu tego dokumentu wraz z domknięciem
-    rozrachunków, które ten dekret otworzył.
+    """Storno czerwone dekretu tego dokumentu razem z jego skutkami w
+    rozrachunkach.
 
-    Zwraca identyfikator dekretu storna.
-
-    Domknięcie rozrachunku jest tu CZĘŚCIĄ storna, a nie osobną
-    uprzejmością: bez niego rozrachunek zostaje otwarty na kwotę, której
-    na koncie już nie ma, i `rozrachunki.zgodnosc_z_ksiega` — jedyna
-    kontrola rozrachunków — zaczyna pokazywać różnicę bez błędu w
-    księgach.
+    Zwraca identyfikator dekretu storna. Skutki w rozrachunkach: `stornuj_dekret`.
     """
     with transakcja(conn):
         pierwotny = dekret_dokumentu(conn, dokument_id)
@@ -733,19 +739,35 @@ def stornuj_dekret(
     w rozrachunkach. Obejmuje też dekrety bez `dokument_id`: wpłatę z wyciągu i
     listę płac.
 
-    1. Rozliczenia dotyczące dekretu są cofane: te, których zapisem jest ten dekret
-       (wpłata zdjęła dług z cudzego rozrachunku), i te, których rozrachunkiem jest
-       ten dekret (faktura opłacona w części albo w całości, ROZ z rozliczoną
-       zaliczką). Wpłata wraca do nierozliczonych, a pozycja wyciągu do dopasowania.
-       Rozliczenie to tylko powiązanie, więc cofnięcie nie rusza zapisów.
-    2. Storno czerwone zdejmuje kwoty z kont (`dziennik.stornuj_czerwonym`).
-    3. Rozrachunki otwarte tym dekretem domykają się zapisem storna na pełną kwotę.
+    1. Cofane są rozliczenia, których zapisem jest ten dekret (wpłata zdjęła dług z cudzego
+       rozrachunku, ROZ z rozrachunku zaliczki), więc faktura albo zaliczka wraca do otwartych.
+    2. Rozrachunek otwarty tym dekretem i rozliczony w całości zapisem spoza niego (wpłatą
+       albo zapłatą) nie ma gdzie wrócić: program nie przenosi wpłat i nie zgaduje alokacji,
+       więc storno odmawia (`ksiegi.rozrachunek_rozliczony`) i cała operacja się cofa.
+    3. Częściowe rozliczenia takiego rozrachunku zapisami spoza dekretu są cofane: wpłata wraca
+       do nierozliczonych, a pozycja wyciągu do dopasowania, zamiast zostać przy zamkniętym
+       rozrachunku. Rozliczenie to tylko powiązanie, więc cofnięcie nie rusza zapisów.
+    4. Storno czerwone zdejmuje kwoty z kont (`dziennik.stornuj_czerwonym`).
+    5. Rozrachunki otwarte tym dekretem domykają się zapisem storna na pełną kwotę.
        Bez tego rozrachunek zostałby otwarty na kwotę, której na koncie nie ma, i po
        ponownym zadekretowaniu byłyby dwie należności.
+
+    Zwraca identyfikator dekretu storna.
     """
     with transakcja(conn):
         otwarte = _rozrachunki_dekretu(conn, dekret_id)
-        rozliczenia = _rozliczenia_dekretu(conn, dekret_id)
+        for rozliczenie_id in _rozliczenia_zapisow_dekretu(conn, dekret_id):
+            rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
+        for rozrachunek_id, _konto_numer in otwarte:
+            if rozrachunki.rozrachunek(conn, rozrachunek_id).rozliczony:
+                raise KsiegiError(
+                    f"Rozrachunek {rozrachunek_id} z dekretu {dekret_id} jest już rozliczony wpłatą albo "
+                    "zapłatą, więc storno nie ma jak go domknąć i zostawiłoby rozbieżność z kontem. "
+                    "Zdejmij rozliczenie przed stornem. Program nie zgaduje alokacji wpłat.",
+                    kod="ksiegi.rozrachunek_rozliczony",
+                )
+            for rozliczenie in rozrachunki.rozliczenia(conn, rozrachunek_id):
+                rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie.id)
 
         storno_id = dziennik.stornuj_czerwonym(
             conn,
@@ -753,9 +775,6 @@ def stornuj_dekret(
             data_zaksiegowania=data_zaksiegowania,
             opis=opis,
         )
-
-        for rozliczenie_id in rozliczenia:
-            rozrachunki.cofnij_rozliczenie(conn, rozliczenie_id=rozliczenie_id)
 
         for rozrachunek_id, konto_numer in otwarte:
             zapis_storna = _zapis_konta(conn, storno_id, konto_numer)
@@ -767,24 +786,23 @@ def stornuj_dekret(
     return storno_id
 
 
-def _rozliczenia_dekretu(conn: sqlite3.Connection, dekret_id: int) -> list[int]:
-    """Rozliczenia, których zapisem albo rozrachunkiem jest zapis tego dekretu."""
+def _rozliczenia_zapisow_dekretu(conn: sqlite3.Connection, dekret_id: int) -> list[int]:
+    """Identyfikatory rozliczeń, których zapisem jest zapis tego dekretu.
+
+    Wpłata zdejmuje rozrachunek swoim zapisem; po stornie wpłaty to powiązanie
+    nie ma już podstawy i zostaje usunięte w tej samej transakcji."""
+    conn.row_factory = sqlite3.Row
     return [
-        int(w[0])
+        int(w["id"])
         for w in conn.execute(
             """
             SELECT rr.id
               FROM rozliczenie_rozrachunku AS rr
-             WHERE rr.zapis_id IN (SELECT id FROM zapis WHERE dekret_id = ?)
-                OR rr.rozrachunek_id IN (
-                    SELECT r.id
-                      FROM rozrachunek AS r
-                      JOIN zapis AS z ON z.id = r.zapis_id
-                     WHERE z.dekret_id = ?
-                )
+              JOIN zapis AS z ON z.id = rr.zapis_id
+             WHERE z.dekret_id = ?
              ORDER BY rr.id
             """,
-            (dekret_id, dekret_id),
+            (dekret_id,),
         ).fetchall()
     ]
 
