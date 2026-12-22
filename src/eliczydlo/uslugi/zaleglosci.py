@@ -330,20 +330,49 @@ def _naprawa_wplaty(rodzaj: str, okres: str) -> str:
     )
 
 
-def _suma_stawek_za_dni(termin: date, dzisiaj: date) -> Decimal:
-    """Suma stawek za każdy dzień od dnia po `termin` do `dzisiaj` włącznie.
+def _okna_za_dni(termin: date, dzisiaj: date) -> list[tuple[rejestr_regul.Regula, int]]:
+    """Okna stawki przecięte przez dni od dnia po `termin` do `dzisiaj` włącznie, z liczbą dni w każdym.
 
-    Stawka jest stała w oknie reguły, więc sumuje się okna, nie dni: rejestr czyta się
+    Stawka jest stała w oknie reguły, więc liczy się okna, nie dni: rejestr czyta się
     kilka razy na pozycję, a nie raz na dzień. Dzień bez reguły to odmowa z
     `obowiazujaca` (brak okna w rejestrze), nie zero."""
-    suma = Decimal("0")
+    okna: list[tuple[rejestr_regul.Regula, int]] = []
     dzien = termin + timedelta(days=1)
     while dzien <= dzisiaj:
         regula = rejestr_regul.obowiazujaca(rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA, dzien)
         koniec = dzisiaj if regula.obowiazuje_do is None else min(regula.obowiazuje_do, dzisiaj)
-        suma += regula.wartosc * ((koniec - dzien).days + 1)
+        okna.append((regula, (koniec - dzien).days + 1))
         dzien = koniec + timedelta(days=1)
-    return suma
+    return okna
+
+
+def _suma_stawek_za_dni(termin: date, dzisiaj: date) -> Decimal:
+    """Suma stawka razy dni po każdym oknie od dnia po `termin` do `dzisiaj` włącznie. Naliczanie
+    przechodzące przez zmianę stopy dostaje dni z obu okien, każde po swojej stawce."""
+    return sum((regula.wartosc * dni for regula, dni in _okna_za_dni(termin, dzisiaj)), Decimal("0"))
+
+
+def _okna_naliczania(zaleglosc: Zaleglosc, dzisiaj: date) -> list[rejestr_regul.Regula]:
+    """Okna stawki, które naliczanie przecina we wszystkich transzach, od najstarszego wejścia."""
+    terminy = [termin for termin, _kwota in zaleglosc.transze] if zaleglosc.transze else [zaleglosc.termin]
+    okna: dict[date, rejestr_regul.Regula] = {}
+    for termin in terminy:
+        for regula, _dni in _okna_za_dni(termin, dzisiaj):
+            okna.setdefault(regula.obowiazuje_od, regula)
+    return [okna[dzien] for dzien in sorted(okna)]
+
+
+def _stawka_tekst(regula: rejestr_regul.Regula) -> str:
+    return f"{regula.wartosc * 100:.2f}".replace(".", ",")
+
+
+def _opis_stawek(okna: list[rejestr_regul.Regula]) -> str:
+    """Stawki, przez które przechodzi naliczanie, z dniem wejścia każdej. Jedno okno to zdanie z obwieszczenia;
+    przejście przez zmianę wymienia wszystkie, bo kwota liczy się z każdego okna osobno."""
+    if len(okna) == 1:
+        return f"Stawka {_stawka_tekst(okna[0])} % od {okna[0].obowiazuje_od:%d.%m.%Y} (obwieszczenie MF)."
+    czesci = "; ".join(f"{_stawka_tekst(r)} % od {r.obowiazuje_od:%d.%m.%Y}" for r in okna)
+    return f"Stawki za kolejne okresy (obwieszczenia MF): {czesci}."
 
 
 def _zdejmij_najstarsze(
@@ -408,16 +437,15 @@ def _z_odsetkami(zaleglosc: Zaleglosc, dzisiaj: date) -> Zaleglosc:
         )
     if odsetki == 0:
         return replace(zaleglosc, odsetki=odsetki)
-    # Stawka, z której liczy się kwota, i dzień, od którego obowiązuje: zmiana stopy lombardowej NBP działa
-    # od dnia zmiany (art. 56c OP), a program zna stawkę tylko z ostatniego obwieszczenia, więc przy kwocie to mówi.
-    regula = rejestr_regul.obowiazujaca(rejestr_regul.ODSETKI_ZA_ZWLOKE_STAWKA, do_dnia)
-    stawka = f"{regula.wartosc * 100:.2f}".replace(".", ",")
+    # Każde okno stawki, przez które przechodzi naliczanie, z dniem wejścia: zmiana stopy lombardowej NBP działa
+    # od dnia zmiany (art. 56c OP), a kwota jest sumą dni z każdego okna, więc komunikat wymienia wszystkie okna.
+    okna = _okna_naliczania(zaleglosc, do_dnia)
     return replace(
         zaleglosc,
         odsetki=odsetki,
         zdanie=(
-            f"{zaleglosc.zdanie} Stawka {stawka} % od {regula.obowiazuje_od:%d.%m.%Y} "
-            "(obwieszczenie MF). Stopa lombardowa NBP zmienia stawkę od dnia swojej zmiany; "
+            f"{zaleglosc.zdanie} {_opis_stawek(okna)} "
+            "Stopa lombardowa NBP zmienia stawkę od dnia swojej zmiany; "
             "program jej nie zna, dopóki nie ma nowego obwieszczenia. "
             f"Odsetki za zwłokę do {do_dnia:%d.%m.%Y}: {formatuj_kwote(odsetki)} zł."
         ),

@@ -4853,6 +4853,121 @@ REGULY: tuple[Regula, ...] = (
     ),
     Regula(
         klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.135"),
+        obowiazuje_od=date(2025, 5, 8),
+        obowiazuje_do=date(2025, 7, 2),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 9.05.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 457, ogłoszone 16.05.2025), pkt 1: 13,50 % kwoty "
+            "zaległości w stosunku rocznym. Stawka zmienia się od dnia zmiany stopy lombardowej NBP "
+            "(art. 56c OP): stopa lombardowa 5,75 % obowiązuje od 8.05.2025 (archiwum stóp NBP, pozycja "
+            "„lom”, obowiazuje_od=2025-05-08), więc okno zaczyna się 8.05.2025, a nie w dniu ogłoszenia. "
+            "Okno kończy się 2.07.2025, dzień przed zmianą stopy lombardowej (3.07.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/457", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.13"),
+        obowiazuje_od=date(2025, 7, 3),
+        obowiazuje_do=date(2025, 9, 3),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 10.07.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 647, ogłoszone 16.07.2025), pkt 1: 13 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 5,50 % obowiązuje od 3.07.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-07-03), więc okno zaczyna się 3.07.2025 (art. 56c OP). "
+            "Okno kończy się 3.09.2025, dzień przed zmianą stopy lombardowej (4.09.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/647", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.125"),
+        obowiazuje_od=date(2025, 9, 4),
+        obowiazuje_do=date(2025, 10, 8),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 6.09.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 950, ogłoszone 12.09.2025), pkt 1: 12,50 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 5,25 % obowiązuje od 4.09.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-09-04), więc okno zaczyna się 4.09.2025 (art. 56c OP). "
+            "Okno kończy się 8.10.2025, dzień przed zmianą stopy lombardowej (9.10.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/950", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.12"),
+        obowiazuje_od=date(2025, 10, 9),
+        obowiazuje_do=date(2025, 11, 5),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 16.10.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 1105, ogłoszone 22.10.2025), pkt 1: 12 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 5,00 % obowiązuje od 9.10.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-10-09), więc okno zaczyna się 9.10.2025 (art. 56c OP). "
+            "Okno kończy się 5.11.2025, dzień przed zmianą stopy lombardowej (6.11.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/1105", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.115"),
+        obowiazuje_od=date(2025, 11, 6),
+        obowiazuje_do=date(2025, 12, 3),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 22.11.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 1208, ogłoszone 26.11.2025), pkt 1: 11,50 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 4,75 % obowiązuje od 6.11.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-11-06), więc okno zaczyna się 6.11.2025 (art. 56c OP). "
+            "Okno kończy się 3.12.2025, dzień przed zmianą stopy lombardowej (4.12.2025)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/1208", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
+        wartosc=Decimal("0.11"),
+        obowiazuje_od=date(2025, 12, 4),
+        obowiazuje_do=date(2026, 3, 4),
+        zrodlo=(
+            "obwieszczenie Ministra Finansów z 12.12.2025 r. w sprawie stawki odsetek za zwłokę od "
+            "zaległości podatkowych (M.P. 2025 poz. 1252, ogłoszone 15.12.2025), pkt 1: 11 % kwoty "
+            "zaległości w stosunku rocznym. Stopa lombardowa NBP 4,50 % obowiązuje od 4.12.2025 (archiwum "
+            "stóp NBP, pozycja „lom”, obowiazuje_od=2025-12-04), więc okno zaczyna się 4.12.2025 (art. 56c OP), "
+            "a nie w dniu obwieszczenia. Okno kończy się 4.03.2026, dzień przed zmianą stopy lombardowej (5.03.2026)"
+        ),
+        zakres=ZAKRES_WEZWANIA,
+        podstawy=(
+            Podstawa("DU/1997/926", "art. 56 § 1"),
+            Podstawa("DU/1997/926", "art. 56c"),
+            Podstawa("MP/2025/1252", "pkt 1"),
+        ),
+    ),
+    Regula(
+        klucz=ODSETKI_ZA_ZWLOKE_STAWKA,
         wartosc=Decimal("0.105"),
         obowiazuje_od=date(2026, 3, 5),
         obowiazuje_do=None,
@@ -4863,7 +4978,7 @@ REGULY: tuple[Regula, ...] = (
             "Stawka zmienia się od dnia zmiany stopy lombardowej NBP (art. 56c Ordynacji podatkowej): "
             "stopa lombardowa 4,25 % obowiązuje od 5.03.2026 (NBP, static.nbp.pl/dane/stopy/stopy_procentowe.xml, "
             "pozycja „lom”, obowiazuje_od=2026-03-05), więc dzień wejścia to 5.03.2026. Poprzednia stawka 11 % "
-            "(M.P. 2025 poz. 1252) nie ma w źródłach daty wejścia, więc dni przed 5.03.2026 program odmawia. "
+            "(M.P. 2025 poz. 1252) obowiązywała od 4.12.2025 do 4.03.2026 (okno wyżej). "
             "Stawka obowiązuje do ogłoszenia następnego obwieszczenia (art. 56d). Tekst z API ELI "
             "(api.sejm.gov.pl/eli/acts/MP/2026/269)"
         ),
@@ -6281,12 +6396,9 @@ GDZIE_SZUKAC: dict[str, str] = {
         "termin płatności wynosi 14 dni od dnia doręczenia decyzji"
     ),
     ODSETKI_ZA_ZWLOKE_STAWKA: (
-        "obwieszczenie Ministra Finansów w sprawie stawki odsetek za zwłokę od "
-        "zaległości podatkowych (M.P., na podstawie art. 56d Ordynacji podatkowej), "
-        "pkt 1; obowiązuje do ogłoszenia następnego obwieszczenia. Dni przed 5.03.2026 wymagają "
-        "daty, od której obowiązywała poprzednia stawka 11 % (obwieszczenie MF z 12.12.2025, "
-        "M.P. 2025 poz. 1252, bez daty wejścia). Tej daty nie ma w źródłach programu "
-        "i trzeba ją dopisać jako osobną regułę z początkiem od tego dnia"
+        "obwieszczenie MF obowiązujące do 7.05.2025 (wydane przed M.P. 2025 poz. 457, którego nie ma "
+        "w rejestrze) oraz stopa lombardowa NBP sprzed 8.05.2025 (art. 56c OP). Pierwsze okno programu "
+        "zaczyna się 8.05.2025 (M.P. 2025 poz. 457), więc dni wcześniej to odmowa, a nie zero"
     ),
     OPLATA_ZA_POLECENIE: (
         "cennik usług powszechnych operatora wyznaczonego (Poczta Polska), przypis do "

@@ -113,18 +113,17 @@ def test_skladka_1000_zl_10_dni_w_2027_bez_odsetek():
     assert wynik.odsetki == Decimal("0")
 
 
-def test_stawka_przed_obwieszczeniem_z_2026_to_odmowa():
-    # Stawka 10,50 % działa od 5.03.2026 (art. 56c OP); wcześniejszej stawki program nie zna, więc
-    # pierwszy dzień bez stawki to 21.02.2026 i odsetki to odmowa, a nie zero. Zaległość zostaje.
-    termin = date(2026, 2, 20)
-    wynik = _odsetki(_zaleglosc("VAT", "500", termin), date(2026, 3, 20))
+def test_przed_pierwszym_oknem_8_05_2025_to_odmowa():
+    # Pierwsze okno stawki zaczyna się 8.05.2025 (stopa lombardowa NBP 5,75 %, M.P. 2025 poz. 457). Dzień 7.05.2025
+    # nie ma stawki w rejestrze: odsetki to odmowa, a nie zero, i komunikat mówi, skąd wziąć stawkę. Zaległość zostaje.
+    termin = date(2025, 5, 6)
+    wynik = _odsetki(_zaleglosc("VAT", "500", termin), date(2025, 5, 20))
 
     assert wynik.odsetki is None
     assert wynik.brakuje == Decimal("500")
     assert "odsetki_za_zwloke_stawka" in wynik.odsetki_odmowa
-    assert "2026-02-21" in wynik.odsetki_odmowa
-    # C059#3: komunikat mówi, czego brakuje: data wejścia poprzedniej stawki 11 % (MP 2025 poz. 1252 jej nie podaje).
-    assert "M.P. 2025 poz. 1252" in wynik.odsetki_odmowa
+    assert "2025-05-07" in wynik.odsetki_odmowa
+    assert "M.P. 2025 poz. 457" in wynik.odsetki_odmowa
     assert "Odsetek za zwłokę program nie liczy" in wynik.zdanie
 
 
@@ -151,13 +150,27 @@ def test_okno_10_50_zaczyna_sie_5_03_2026_i_liczy_od_pierwszego_dnia():
     assert "Stawka 10,50 % od 05.03.2026" in wynik.zdanie
 
 
-def test_dzien_przed_5_03_2026_nadal_odmowa():
-    # Termin 3.03.2026: pierwszy dzień naliczania to 4.03, dla którego program nie ma stawki (11 % bez daty wejścia).
-    termin = date(2026, 3, 3)
+def test_zaleglosc_przechodzaca_przez_5_03_2026_sumuje_oba_okna():
+    # Termin 20.02.2026: naliczanie od 21.02 do 14.03. Od 21.02 do 4.03 to 12 dni po 11 % (8 dni w lutym, 4 w marcu),
+    # od 5.03 do 14.03 to 10 dni po 10,50 %. 10 000 × (0,11 × 12 + 0,105 × 10) / 365 = 10 000 × 2,37 / 365 = 64,93 zł,
+    # po zaokrągleniu 65 zł. Samo 10,50 % dałoby 63 zł, samo 11 % dałoby 66 zł, więc 65 zł dowodzi obu okien.
+    termin = date(2026, 2, 20)
     wynik = _odsetki(_zaleglosc("VAT", "10000", termin), date(2026, 3, 14))
 
-    assert wynik.odsetki is None
-    assert "2026-03-04" in wynik.odsetki_odmowa
+    assert wynik.odsetki == Decimal("65")
+    assert wynik.odsetki_odmowa is None
+    assert "11,00 % od 04.12.2025; 10,50 % od 05.03.2026" in wynik.zdanie
+
+
+def test_zaleglosc_cala_w_oknie_11_proc_od_4_12_2025():
+    # Termin 3.12.2025: naliczanie od 4.12.2025, pierwszego dnia okna 11 %, do 9.01.2026: 28 dni w grudniu i 9 w styczniu,
+    # razem 37. 10 000 × 11 % × 37 / 365 = 111,51 zł, po zaokrągleniu 112 zł.
+    termin = date(2025, 12, 3)
+    wynik = _odsetki(_zaleglosc("VAT", "10000", termin), date(2026, 1, 9))
+
+    assert wynik.odsetki == Decimal("112")
+    assert wynik.odsetki_odmowa is None
+    assert "Stawka 11,00 % od 04.12.2025 (obwieszczenie MF)." in wynik.zdanie
 
 
 def test_brak_oplaty_za_polecenie_to_odmowa(monkeypatch):
@@ -215,13 +228,14 @@ def _cfg(tmp_path, rok: int) -> Konfiguracja:
     )
 
 
-def test_zaliczka_w_zaleglosciach_ma_okres_pierwszego_miesiaca_i_odmowe_przed_stawka(
+def test_zaliczka_w_zaleglosciach_ma_okres_pierwszego_miesiaca_i_odsetki_przez_zmiane_stawki(
     tmp_path, conn
 ):
     # Dochód stycznia 50 000 zł: podatek narastająco 19 % = 9 500 zł, każdy kolejny
     # miesiąc ma ten sam podatek. Próg przekroczony od stycznia, więc okres i termin
-    # to styczeń (termin 20.02.2026). Odsetki od 21.02.2026 mają stawkę dopiero od
-    # 10.03.2026, więc program odmawia zamiast liczyć stawkę z niewiadomego okresu.
+    # to styczeń (termin 20.02.2026). Naliczanie od 21.02.2026 do 30.04.2026 przechodzi przez 5.03.2026:
+    # 12 dni po 11 % (21.02-4.03) i 57 dni po 10,50 % (5.03-30.04). 9 500 × (0,11 × 12 + 0,105 × 57) / 365 =
+    # 9 500 × 7,305 / 365 = 190,13 zł, po zaokrągleniu 190 zł.
     _zaliczka_liniowca(conn, 2026, "50000")
 
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path, 2026), conn, dzisiaj=date(2026, 4, 30))
@@ -230,8 +244,9 @@ def test_zaliczka_w_zaleglosciach_ma_okres_pierwszego_miesiaca_i_odmowe_przed_st
     assert [(p.okres, p.termin, p.brakuje) for p in zaliczki] == [
         ("2026-01", date(2026, 2, 20), Decimal("9500"))
     ]
-    assert zaliczki[0].odsetki is None
-    assert "2026-02-21" in zaliczki[0].odsetki_odmowa
+    assert zaliczki[0].odsetki == Decimal("190")
+    assert zaliczki[0].odsetki_odmowa is None
+    assert "11,00 % od 04.12.2025; 10,50 % od 05.03.2026" in zaliczki[0].zdanie
     assert not [n for n in wynik.nie_sprawdzono if n.obowiazek.startswith("odsetki")]
 
 
