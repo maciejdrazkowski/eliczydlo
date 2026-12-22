@@ -1804,9 +1804,15 @@ def _przygotuj_korekte(
     # i (na torze KPiR) nie jest zamknięty. Od tego zależy, czy komunikat może go wskazać (`faktury.korekta`).
     from eliczydlo.uslugi import zamkniecie_okresu
 
+    # Ryczałt nie prowadzi KPiR, więc jego faktura nie ma miesiąca KPiR do sprawdzenia (jak niżej).
+    ryczalt = kpir and f["seria"] != "ZAL" and not f["faktura_do_paragonu"] and _forma_ryczalt_dnia(conn, data_wystawienia)
     typ_1_mozliwy = False
     if okres_obowiazku is not None and not rv_model.okres_zamkniety_jpk(conn, okres_obowiazku):
-        typ_1_mozliwy = not (kpir and zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, okres_obowiazku))
+        kpir_zamkniety = (
+            kpir and f["seria"] != "ZAL" and not f["faktura_do_paragonu"] and not ryczalt
+            and zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, okres_obowiazku)
+        )
+        typ_1_mozliwy = not kpir_zamkniety
     if f["seria"] == "ZAL":
         assert nowa_kwota_zaplaty is not None
         zbuduj_dane = faktury_korekta.przygotuj_korekte_zaliczki(
@@ -1839,7 +1845,6 @@ def _przygotuj_korekte(
         )
 
     # Ryczałt nie prowadzi KPiR: korekta jego faktury nie ma wpisu do odtworzenia ani miesiąca do sprawdzenia.
-    ryczalt = kpir and f["seria"] != "ZAL" and not f["faktura_do_paragonu"] and _forma_ryczalt_dnia(conn, data_wystawienia)
     if not kpir or f["seria"] == "ZAL" or f["faktura_do_paragonu"] or ryczalt:
         # Zaliczka nie jest w KPiR (art. 14 ust. 3 pkt 1 PIT), więc zamknięty miesiąc KPiR jej nie blokuje.
         # Księgi spółki (`kpir=False`) nie mają miesiąca KPiR; datę dekretów niesie korekta.
