@@ -247,3 +247,22 @@ def test_minionego_terminu_nie_ma_na_liscie():
         date(2027, 12, 1), reguly_cykliczne=(), terminy_jednorazowe=tpr_jdg([2026])
     )
     assert terminy == []
+
+
+def test_usluga_okresowa_rok_z_konca_okresu_a_nie_z_wystawienia(conn):
+    # Faktura wystawiona 15.12.2026 za okres kończący się 31.12.2027 (art. 14 ust. 1e PIT): przychód
+    # jest w 2027, więc terminem jest 30.11.2028 (czwartek). Z wystawienia wyszłoby 30.11.2027.
+    fid = _wstaw(conn, "2026-12", 1)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET usluga_okresowa = 1 WHERE id = ?",
+        (fid,),
+    )
+    conn.execute(
+        "UPDATE rejestr_vat_sprzedaz SET data_wystawienia = '2026-12-15', data_sprzedazy = '2027-12-31' "
+        "WHERE faktura_sprzedazy_id = ?",
+        (fid,),
+    )
+    assert uslugi_tpr.lata_ze_znacznikiem_tp(conn) == [2027]
+    daty = [d for d, _ in uslugi_tpr.terminy_tpr(_cfg("jdg"), conn)]
+    assert daty == [date(2028, 11, 30)]
+    assert date(2028, 11, 30).weekday() == 3
