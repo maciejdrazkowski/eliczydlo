@@ -652,8 +652,8 @@ def test_dekret_faktury_oss_ksieguje_podatek_panstwa_na_osobnym_koncie():
         ),
         nip="5260250274",
     )
-    # Ręcznie: brutto 150,00 + 22,50 (19 % z 100,00 = 19,00 i 7 % z 50,00 = 3,50) = 172,50 po stronie Wn na 200.
+    # Ręcznie: brutto 150,00 + 22,50 (19 % z 100,00 = 19,00 i 7 % z 50,00 = 3,50) = 172,50 po stronie Wn na 200.5260250274 (analityka po NIP-ie 5260250274).
     # Podatek państwa konsumenta 22,50 idzie na 220 (rozrachunki publicznoprawne), nie na 225 (ZUS).
     assert [(p.konto_numer, p.strona, p.kwota) for p in pozycje] == [
-        ("200", "Wn", Decimal("172.50")), ("700", "Ma", Decimal("150.00")), ("220", "Ma", Decimal("22.50")),
+        ("200.5260250274", "Wn", Decimal("172.50")), ("700", "Ma", Decimal("150.00")), ("220", "Ma", Decimal("22.50")),
     ]
