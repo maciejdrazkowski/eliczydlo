@@ -354,9 +354,31 @@ def test_zapisz_ulge_skladkowa_w_granicy_widoczna_w_odczycie(tmp_path, conn, kon
 # (2) i (3) dają ten sam pusty wynik z zupełnie różnego powodu — dlatego
 # są tu jako dwa odrębne testy, nie jeden.
 #
-# WYKAZ obowiązuje od daty z `podatki.urzedy._DATA_WYKAZU`) — daty
-# `obowiazuje_od_tekst` poniżej muszą leżeć na/po tej dacie, inaczej
-# `znajdz` nie znajdzie wpisu niezależnie od kodu.
+# Wpis wykazu nie ma daty początku względem profilu: data pobrania pliku nie jest początkiem urzędu,
+# więc profil od wcześniejszej daty (np. 1.01.2026) dostaje ostrzeżenie tak samo jak późniejszy.
+
+
+def test_profil_od_1_stycznia_2026_z_nazwa_niezgodna_ma_ostrzezenie(tmp_path, conn, kontekst):
+    """Kod 1435 w wykazie to Warszawa-Śródmieście. Profil od 1.01.2026 z nazwą „US w Bolesławcu” musi mieć
+    ostrzeżenie. Przed poprawką `znajdz` sprawdzał wpis na 1.01.2026, a pakowany wykaz zaczyna się 26.08.2026,
+    więc ostrzeżenie było puste."""
+    cfg = _cfg(tmp_path)
+
+    wynik = uslugi_podatki.zapisz_profil_podatkowy(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US w Bolesławcu",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+    assert len(wynik.ostrzezenia) == 1
+    assert "PIERWSZY URZĄD SKARBOWY WARSZAWA-ŚRÓDMIEŚCIE" in wynik.ostrzezenia[0]
 
 
 def test_zapisz_profil_kod_w_wykazie_nazwa_niezgodna_ma_ostrzezenie(tmp_path, conn, kontekst):
