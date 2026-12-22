@@ -9168,7 +9168,7 @@ def _okres_jawny(conn: sqlite3.Connection, okres_id: int | None) -> OkresObrotow
     """Zapisy i wydruki sprawozdania idą tylko do okresu, który wskazał właściciel. Bez wyboru odmowa:
     obok otwartego okresu roku bieżącego może być już otwarty okres następnego roku i zapis trafiłby
     w jego sprawozdanie."""
-    if okres_id is None:
+    if okres_id is None and _okres_ostatni(conn) is not None:
         raise KsiegiError(
             "Wybierz okres obrotowy, którego ma dotyczyć zapis. Program nie wybiera go za ciebie.",
             kod="sprawozdanie.brak_wyboru_okresu",
