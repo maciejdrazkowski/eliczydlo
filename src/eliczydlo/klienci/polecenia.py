@@ -9007,10 +9007,11 @@ class DziennikOkresu:
 
 
 def pobierz_dziennik(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
 ) -> DziennikOkresu:
-    """Dziennik księgowań ostatniego okresu obrotowego."""
-    okres = _okres_ostatni(conn)
+    """Dziennik księgowań okresu wskazanego na ekranie (bez wskazania ostatniego). Okno i strona
+    podają `okres_id` z listy okresów, więc zapis z nowego roku nie chowa się przed starym."""
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         return DziennikOkresu("", "", "", ())
     wiersze = tuple(
@@ -9119,10 +9120,10 @@ def zapisz_ksiege_glowna_csv(
 
 
 def pobierz_obroty_i_salda(
-    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
 ) -> ObrotyISalda:
-    """Zestawienie obrotów i sald ostatniego okresu obrotowego."""
-    okres = _okres_ostatni(conn)
+    """Zestawienie obrotów i sald okresu wskazanego na ekranie (bez wskazania ostatniego)."""
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         return ObrotyISalda("", "", (), None, True)
     zestawienie = uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id)
@@ -9291,11 +9292,12 @@ def ustal_osobe_odpowiedzialna(
     return f"Osoba odpowiedzialna za zapisy od {okres.data_od.isoformat()}: {nazwa.strip()}."
 
 
-def wydruk_dziennika(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> Path:
-    """Wydruk dziennika ostatniego okresu obrotowego, z datą dzisiejszą jako
-    datą sporządzenia (art. 13 ust. 4 pkt 2). Ten sam plik co CLI
-    `ksiegi wydruk-dziennika`."""
-    okres = _okres_ostatni(conn)
+def wydruk_dziennika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, okres_id: int | None = None
+) -> Path:
+    """Wydruk dziennika okresu wskazanego na ekranie, z datą dzisiejszą jako datą sporządzenia
+    (art. 13 ust. 4 pkt 2). Ten sam plik co CLI `ksiegi wydruk-dziennika`."""
+    okres = _okres_wybrany(conn, okres_id)
     if okres is None:
         raise RuntimeError(
             "Nie ma żadnego okresu obrotowego, więc nie ma czego drukować. "

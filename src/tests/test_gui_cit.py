@@ -431,6 +431,33 @@ def test_zaliczka_za_miesiac_z_okresem_zaczynajacym_sie_w_polowie_miesiaca_liczy
     assert wynik.miesiac == "2026-03"
 
 
+def test_dziennik_idzie_za_wskazanym_okresem_a_nie_ostatnim(dwa_podmioty_jdg_i_spolka):
+    """Dziennik księgowań pokazuje okres wybrany na ekranie. Dwa okresy: 2027 i 2028 (ostatni).
+    Wskazany `okres_id` 2027 musi dać dziennik 2027, a nie 2028, bo przy zamknięciu 2026 wpis z 2027 r.
+    trzeba można obejrzeć właśnie tam, gdzie go zaksięgowano.
+
+    MUTACJA-DOWOD: przywróć `okres = _okres_ostatni(conn)` w `klienci/polecenia.py::pobierz_dziennik`;
+    `okres_nazwa` wraca jako "2028" i asercja jest czerwona."""
+    from eliczydlo.core import config as core_config
+
+    dwa = dwa_podmioty_jdg_i_spolka
+    _otworz_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+    _otworz_drugi_okres(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id)
+
+    cfg = core_config.wczytaj(sciezka_config=dwa.spolka.plik_config)
+    conn = db.polacz(dwa.spolka.sciezka_bazy)
+    try:
+        okresy = {o.nazwa: o.id for o in uslugi_ksiegi.okresy(conn)}
+        dziennik = polecenia.pobierz_dziennik(
+            cfg, conn, kontekst=kontekst_testowy("dziennik 2027"), okres_id=okresy["2027"]
+        )
+    finally:
+        conn.close()
+
+    assert dziennik.okres_nazwa == "2027"
+    assert dziennik.okres_id == okresy["2027"]
+
+
 # --- zestawienie roczne: lista okresów BEZ wartości początkowej --------
 
 
