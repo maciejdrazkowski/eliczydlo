@@ -773,6 +773,8 @@ def wystaw(
                 rachunek_bankowy_iban = ?, rachunek_bankowy_bank = ?,
                 koryguje_fakture_id = ?, typ_korekty = ?,
                 offline_przypadek = ?,
+                miejsce_wystawienia = ?, termin_platnosci = ?, nabywca_rozlicza_podatek = ?,
+                vat_ue_ostatni = ?, zwolnienie_sme_kraj = ?,
                 zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
             WHERE id = ?
             """,
@@ -816,6 +818,13 @@ def wystaw(
                 # kolumn: wznowiony szkic może zmienić tryb między próbami,
                 # a kolumna ma opisywać TEN XML, nie pierwszą próbę.
                 offline_przypadek,
+                dane.miejsce_wystawienia,
+                None if dane.termin_platnosci is None else dane.termin_platnosci.isoformat(),
+                None
+                if dane.nabywca_rozlicza_podatek is None
+                else ('tak' if dane.nabywca_rozlicza_podatek else 'nie'),
+                dane.vat_ue_ostatni,
+                dane.zwolnienie_sme_kraj,
                 szkic.id,
             ),
         )

@@ -951,6 +951,10 @@ def kreator_formularz(request: Request) -> Response:
             pola["faktura_do_paragonu"] = "tak" if szkic.faktura_do_paragonu else ""
             if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
                 pola["vat_ue_posrednik"] = "tak" if szkic.vat_ue_posrednik else "nie"
+            pola["miejsce_wystawienia"] = szkic.miejsce_wystawienia or ""
+            pola["nabywca_rozlicza_podatek"] = szkic.nabywca_rozlicza_podatek or ""
+            pola["vat_ue_ostatni"] = szkic.vat_ue_ostatni or ""
+            pola["zwolnienie_sme_kraj"] = szkic.zwolnienie_sme_kraj or ""
             wiersze = [
                 {
                     "nazwa": p.nazwa,
@@ -974,6 +978,8 @@ def kreator_formularz(request: Request) -> Response:
                 "„Zał. 15”, które nigdy nie są domyślne."
             )
         termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
+        if szkic is not None and szkic.termin_platnosci:
+            termin = szkic.termin_platnosci
         kontekst = _ctx_kreatora(
             kon,
             rok=rok,

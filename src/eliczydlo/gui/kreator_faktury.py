@@ -816,6 +816,12 @@ class KreatorFakturyDialog(QDialog):
             "fakturę teraz. Dane poniżej wypełniono treścią przerwanego szkicu — sprawdź "
             "je przed wysyłką, w szczególności znaczniki „Zał. 15”, które nigdy nie są "
             "domyślne."
+            + (
+                " Szkic sprzed zapisu tych pól: miejsce wystawienia, termin płatności, rozliczenie VAT UE, "
+                "VAT UE ostatni i zwolnienie SME trzeba wpisać ponownie."
+                if szkic.miejsce_wystawienia is None
+                else ""
+            )
         )
         self._banner_wznowienie.setVisible(True)
 
@@ -837,6 +843,17 @@ class KreatorFakturyDialog(QDialog):
             self._combo_rodzaj_id.setCurrentText(szkic.nabywca_rodzaj_id)
         self._checkbox_usluga_budowlana.setChecked(szkic.usluga_budowlana)
         self._checkbox_fp.setChecked(szkic.faktura_do_paragonu)
+        self._pole_miejsce.setText(szkic.miejsce_wystawienia or "")
+        if szkic.termin_platnosci:
+            self._termin_platnosci.setDate(QDate.fromString(szkic.termin_platnosci, "yyyy-MM-dd"))
+        if szkic.nabywca_rozlicza_podatek:
+            self._combo_rozlicza_podatek.setCurrentText(szkic.nabywca_rozlicza_podatek)
+        self._pole_vat_ue_ostatni.setText(szkic.vat_ue_ostatni or "")
+        self._pole_zwolnienie_sme.setText(szkic.zwolnienie_sme_kraj or "")
+        if szkic.tryb_wystawienia:
+            indeks_trybu = self._combo_tryb_wystawienia.findData(szkic.tryb_wystawienia)
+            if indeks_trybu >= 0:
+                self._combo_tryb_wystawienia.setCurrentIndex(indeks_trybu)
         if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
             self._combo_posrednik.setCurrentText("tak" if szkic.vat_ue_posrednik else "nie")
 
