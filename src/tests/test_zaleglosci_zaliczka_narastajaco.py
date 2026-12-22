@@ -25,6 +25,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.podatki import zeznanie_plik
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import zasiej_koszt_kpir, zasiej_zbieg_tytulow
@@ -55,11 +56,43 @@ def _cfg(tmp_path) -> Konfiguracja:
     )
 
 
+def _cfg_z_zakonczeniem(tmp_path, koniec: date) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": NIP, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2027, 1, 1), "data_zakonczenia": koniec},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def _zeznanie_zlozone(conn: sqlite3.Connection, podatek: str, zlozono: str) -> None:
+    # Plik PIT-36L zapisuje program z podatkiem należnym (migracja 0305), a złożenie niesie jego skrót.
+    zeznanie_plik.zapisz(
+        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256="b" * 64, zobowiazanie=Decimal(podatek)
+    )
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono=zlozono,
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2027",
+        sha256_pliku="b" * 64,
+    )
+
+
 def _przygotuj_rok(
     conn: sqlite3.Connection,
     koszt_lutego: int | None = 2000,
     zaliczki_sposob: str | None = None,
     wczesniejsza_dzialalnosc: bool | None = None,
+    przychod_stycznia: str = "10000",
 ) -> None:
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
@@ -86,7 +119,7 @@ def _przygotuj_rok(
         nip_kontrahenta="9990001122",
         nazwa_kontrahenta="Kontrahent",
         opis="Faktura",
-        kwota_netto=Decimal("10000"),
+        kwota_netto=Decimal(przychod_stycznia),
         nip_pracodawcow=[],
     )
     if koszt_lutego is not None:
@@ -174,10 +207,13 @@ def test_odsetki_zaliczki_licza_sie_od_terminu_kazdej_transzy(tmp_path, conn):
 
 
 def test_odsetki_zaliczki_stoja_do_zlozenia_zeznania_a_doplata_zdejmuje_najstarsze(tmp_path, conn):
-    # Zaliczki jak wyżej (transze 1 900 zł od 22.02.2027 i 17 100 zł od 20.12.2027). Zeznanie PIT-36L za 2027
-    # złożone 10.04.2028, dopłata z zeznania 5 000 zł. Dopłata zdejmuje najstarszą transzę (1 900 zł) i 3 100 zł
-    # z późniejszej: zostaje 14 000 zł od 20.12.2027. Odsetki od 20.12.2027 do 10.04.2028 włącznie: 112 dni
-    # (11 + 31 + 29 + 31 + 10). Odsetki: 14 000 × 10,50 % × 112 / 365 = 451,07 zł, czyli 451 zł.
+    # Zaliczki jak wyżej (transze 1 900 zł od 22.02.2027 i 17 100 zł od 20.12.2027), bez wpłat zaliczek. Zeznanie
+    # PIT-36L za 2027 złożone 10.04.2028. Podatek roczny 19 000 zł (100 000 zł × 19 %), dopłata 5 000 zł nie zdejmuje
+    # odsetek od zaliczek: art. 53a § 1 OP liczy je od pełnych niezapłaconych transz do dnia złożenia.
+    # Pozycja odsetek: 1 900 × 413 dni (22.02.2027 do 10.04.2028) + 17 100 × 112 dni (20.12.2027 do 10.04.2028),
+    # (784 700 + 1 915 200) × 10,50 % / 365 = 776,67 zł, czyli 777 zł.
+    # Należność: 19 000 − 5 000 = 14 000 zł, termin 02.05.2028 (30.04 to niedziela, 1.05 to święto). Od 02.05.2028
+    # do 01.06.2028: 30 dni, 14 000 × 10,50 % × 30 / 365 = 120,82 zł, czyli 121 zł.
     _przygotuj_rok(conn, koszt_lutego=None)
     _zaksieguj_listopad(conn, "90000")
     zlozenia_model.zapisz(
@@ -194,7 +230,8 @@ def test_odsetki_zaliczki_stoja_do_zlozenia_zeznania_a_doplata_zdejmuje_najstars
     wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
 
     assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
-        ("2027-01", Decimal("14000"), Decimal("451"))
+        ("2027-01", Decimal("0"), Decimal("777")),
+        ("2027-01", Decimal("14000"), Decimal("121")),
     ]
 
 
@@ -211,3 +248,81 @@ def test_odsetki_zaliczki_bez_zeznania_stoja_na_ostatnim_dniu_terminu_zeznania(t
     assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
         ("2027-01", Decimal("19000"), Decimal("897"))
     ]
+
+
+def test_naleznosc_po_zeznaniu_to_podatek_z_pliku_minus_wplaty_a_odsetki_stoja_do_zlozenia(tmp_path, conn):
+    # Art. 53a § 1 OP, art. 45 ust. 4 pkt 1 ustawy o PIT. Przychód stycznia 100 000 zł, liniowy 19 %: zaliczka 19 000 zł,
+    # termin 22.02.2027. Wpłacone 1 000 zł na 10.02.2027 (w terminie). Zeznanie złożone 02.05.2028 (30.04 to niedziela,
+    # 1.05 święto) z podatkiem należnym 25 000 zł z zapisanego pliku.
+    # Odsetki od niezapłaconej zaliczki (18 000 zł od 22.02.2027, bez wpłaty z 10.02) do 02.05.2028: 435 dni,
+    # 18 000 × 10,50 % × 435 / 365 = 2 252,47 zł, czyli 2 252 zł.
+    # Należność: 25 000 − 1 000 = 24 000 zł, termin 02.05.2028, odsetki od 02.05.2028 do 01.06.2028 (30 dni):
+    # 24 000 × 10,50 % × 30 / 365 = 207,12 zł, czyli 207 zł. Ta sama zaliczka nie jest liczona w należności dwa razy.
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2027, 2, 10),
+        okres="2027-01",
+        kwota=Decimal("1000"),
+    )
+    _zeznanie_zlozone(conn, "25000", "2028-05-02 10:00")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2028, 6, 1))
+
+    assert [(p.czego_brak, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
+        ("odsetki", Decimal("0"), Decimal("2252")),
+        ("wpłata", Decimal("24000"), Decimal("207")),
+    ]
+    naleznosc = _zaliczki(wynik)[1]
+    assert naleznosc.termin == date(2028, 5, 2)
+    # Zaliczkowa część (18 000 zł) ma odsetki do dnia złożenia w pozycji odsetek, a tu liczy się od 02.05.2028, nie od
+    # 22.02.2027. Transze: 6 000 zł (reszta podatku) i 18 000 zł (zaliczkowa), obie od 02.05.2028, razem 24 000 zł.
+    assert {termin for termin, _ in naleznosc.transze} == {date(2028, 5, 2)}
+    assert sum((kwota for _, kwota in naleznosc.transze), Decimal("0")) == Decimal("24000")
+
+
+def test_zawieszony_miesiac_bez_zaliczki_a_przychod_wchodzi_po_wznowieniu(tmp_path, conn):
+    # Art. 44 ust. 10 i 13 ustawy o PIT. Styczeń: przychód 10 000 zł, zaliczka 1 900 zł, termin 22.02.2027.
+    # Luty w całości zawieszony, przychód 30 000 zł w lutym (wchodzi do podstawy narastająco). Podatek narastająco
+    # na koniec lutego 40 000 × 19 % = 7 600 zł, ale za luty zaliczki nie ma: termin 22.03.2027 nie daje pozycji.
+    # Marzec bez przychodu: zaliczka 7 600 − 1 900 = 5 700 zł, termin 20.04.2027. Dzisiaj 23.03.2027 zostaje styczeń
+    # na 1 900 zł (luty nie jest zaległy), a dzisiaj 23.04.2027 jedna pozycja stycznia na 7 600 zł.
+    _przygotuj_rok(conn, koszt_lutego=None)
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2027,
+        miesiac="2027-02",
+        data_zdarzenia=date(2027, 2, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="9990001122",
+        nazwa_kontrahenta="Kontrahent",
+        opis="Faktura",
+        kwota_netto=Decimal("30000"),
+        nip_pracodawcow=[],
+    )
+    conn.execute(
+        "INSERT INTO okres_zawieszenia (od, do, podstawa) VALUES (?, ?, ?)",
+        ("2027-02-01", "2027-02-28", "wniosek testowy"),
+    )
+    cfg = _cfg(tmp_path)
+
+    przed = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 3, 23))
+    assert [(p.okres, p.brakuje) for p in _zaliczki(przed)] == [("2027-01", Decimal("1900"))]
+
+    po = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 4, 23))
+    assert [(p.okres, p.brakuje) for p in _zaliczki(po)] == [("2027-01", Decimal("7600"))]
+    assert [termin for termin, _ in _zaliczki(po)[0].transze] == [date(2027, 2, 22), date(2027, 4, 20)]
+
+
+def test_okres_po_zakonczeniu_nie_zdejmuje_zaliczki_roku(tmp_path, conn):
+    # Art. 51 § 2 OP. Działalność od 01.01.2027 do 30.09.2027. Przychód stycznia 10 000 zł: zaliczka 1 900 zł, termin
+    # 22.02.2027, niezapłacona. Dzisiaj 25.11.2027: miesiące po 30.09 nie wchodzą do wyliczeń, więc żadna odmowa za nie
+    # nie zdejmuje zaliczki za styczeń (wcześniej odmowa za jeden miesiąc po końcu wyrzucała cały rok).
+    _przygotuj_rok(conn, koszt_lutego=None)
+    cfg = _cfg_z_zakonczeniem(tmp_path, date(2027, 9, 30))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 11, 25))
+
+    assert [(p.okres, p.brakuje) for p in _zaliczki(wynik)] == [("2027-01", Decimal("1900"))]
+    assert [n for n in wynik.nie_sprawdzono if n.okres > "2027-09"] == []

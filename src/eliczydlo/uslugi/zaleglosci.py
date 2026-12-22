@@ -53,6 +53,10 @@ Każdy przyrost wymagalnej kwoty ma termin swojego miesiąca i od tego terminu l
 zdejmują najstarsze transze.
 Pozycja istnieje, gdy jakiś miesiąc przekroczył próg i została kwota do zapłaty. Jej okres i termin to
 pierwszy miesiąc roku, w którym próg przekroczono: stabilny identyfikator w Skrzynce.
+Po złożeniu zeznania (art. 53a OP) są dwie osobne pozycje: odsetki od zaliczek niezapłaconych w terminie, liczone do dnia
+złożenia (kwota 0, transze z terminami), oraz należność z zeznania (podatek roczny z pliku złożonego zeznania albo z
+wyliczenia rocznego, minus wpłaty zaliczek i dopłata) z terminem 30.04 roku następnego i odsetkami od następnego dnia.
+Za miesiąc zawieszony w całości zaliczki PIT i ryczałtu nie ma; okresy po `cfg.data_zakonczenia` nie wchodzą do żadnej pętli.
 Zaliczka za okres w roku późniejszym niż rok rozpoczęcia działalności
 liczy się jak w pierwszym roku: `dane_zaliczki` przycina start do
 stycznia roku okresu (art. 44 ust. 3f ustawy o PIT), więc narastająco
@@ -120,6 +124,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import pit36_roczny, pit36l_roczny, zeznanie_plik
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import zaliczki_sposob
@@ -248,6 +253,44 @@ def _wplacono(conn: sqlite3.Connection, rodzaj: str, okres: str) -> Decimal:
     return wplaty.sumy_po_okresach(conn, rodzaj=rodzaj, rok=int(okres[:4])).get(
         okres, Decimal("0")
     )
+
+
+def _okres_po_koncu(okres: str, koniec: date | None) -> bool:
+    """Czy miesiąc `RRRR-MM` zaczyna się po dniu zakończenia działalności (`cfg.data_zakonczenia`).
+    Miesiąc, w którym podmiot jeszcze istniał (także ostatni, niepełny), po koniec nie wypada."""
+    return koniec is not None and okres > f"{koniec:%Y-%m}"
+
+
+def _wystapienia_do_zakonczenia(
+    od: date, do: date, regula: tuple[str, str], koniec: date | None
+) -> list[tuple[str, terminarz_model.Termin]]:
+    """`terminarz_model.wystapienia` bez okresów po zakończeniu działalności: ich termin nie wchodzi do pętli."""
+    return [
+        (okres, termin)
+        for okres, termin in terminarz_model.wystapienia(od, do, regula)
+        if not _okres_po_koncu(okres, koniec)
+    ]
+
+
+def _podatek_nalezny_roczny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, forma: str | None) -> Decimal:
+    """Podatek należny za `rok`, z którego liczy się należność po złożeniu zeznania. Najpierw kwota z pliku złożonego
+    zeznania (zapisana przy wygenerowaniu, migracja 0305). Gdy jej program nie zapisał, wyliczenie roczne PIT-36L albo
+    PIT-36 właściwe dla formy. Ryczałt (PIT-28) nie ma tu wyliczenia podatku należnego: odmowa, nie zero."""
+    if forma == "liniowy":
+        rodzaj = "PIT-36L"
+    elif forma == "skala":
+        rodzaj = "PIT-36"
+    else:
+        raise PodatkiError(
+            f"za {rok} nie ma wyliczenia podatku należnego dla formy {forma!r}",
+            kod="podatki.brak_wyliczenia_zeznania",
+        )
+    zlozony = zeznanie_plik.zobowiazanie_zlozonego(conn, rodzaj=rodzaj, rok=rok)
+    if zlozony is not None:
+        return zlozony
+    if rodzaj == "PIT-36L":
+        return pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia).podatek_nalezny_roczny
+    return pit36_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia).podatek_nalezny_roczny
 
 
 #: Polecenie pod pozycją „ZUS DRA / złożenie” za DRA właściciela bez płatnika.
@@ -391,9 +434,13 @@ def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Decimal:
     trójkrotności opłaty za polecenie (art. 54 § 1 pkt 5 OP). Brak stawki albo
     progu to `PodatkiError`, czyli odmowa, nie zero.
     """
-    if zaleglosc.brakuje is None or zaleglosc.brakuje <= 0:
+    # Pozycja odsetkowa (zaliczki do dnia złożenia zeznania) ma `brakuje` 0 i własne transze; zwykła ma kwotę z terminem.
+    if zaleglosc.transze:
+        transze = zaleglosc.transze
+    elif zaleglosc.brakuje is not None and zaleglosc.brakuje > 0:
+        transze = ((zaleglosc.termin, zaleglosc.brakuje),)
+    else:
         return Decimal("0")
-    transze = zaleglosc.transze or ((zaleglosc.termin, zaleglosc.brakuje),)
     suma = sum(
         (kwota * _suma_stawek_za_dni(termin, dzisiaj) for termin, kwota in transze),
         Decimal("0"),
@@ -637,7 +684,11 @@ def _zalegle_zaliczki_cit(
     nie_sprawdzono: list[Nieustalone] = []
     wczoraj = dzisiaj - timedelta(days=1)
     for okres in ksiegi_model.okresy(conn):
-        terminy = dict(terminarz_model.wystapienia(okres.data_od, wczoraj, terminarz_model.REGULA_ZALICZKA_CIT))
+        terminy = dict(
+            _wystapienia_do_zakonczenia(
+                okres.data_od, wczoraj, terminarz_model.REGULA_ZALICZKA_CIT, cfg.data_zakonczenia
+            )
+        )
         if not terminy or zlozono_warunkiem(conn, WARUNEK_CIT8, str(okres.data_od.year)):
             continue
         pierwszy = f"{okres.data_od:%Y-%m}"
@@ -692,7 +743,9 @@ def _zalegle_dra_platnika(
     """Złożenie DRA płatnika za miesiące, w których kartoteka płacowa ma kogoś do zgłoszenia.
     Płatnik bez osób nie składa DRA (art. 4 pkt 2 u.s.u.s.), więc miesiąc bez nich nie ma pozycji."""
     pozycje: list[Zaleglosc] = []
-    for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+    for okres, termin in _wystapienia_do_zakonczenia(
+        start, wczoraj, uslugi_zus.regula_dra_terminu(cfg), cfg.data_zakonczenia
+    ):
         if not place_kartoteka.czy_platnik_skladek(conn, okres):
             continue
         if zlozono_warunkiem(conn, WARUNEK_DRA, okres):
@@ -831,6 +884,9 @@ def _zaleglosci_ryczaltu(
                 Decimal("0"),
             )
         else:
+            if zawieszony:
+                # Art. 21 ust. 1d ustawy o ryczałcie: za miesiąc zawieszenia w całości zaliczki miesięcznej nie ma.
+                return
             naleznosc = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=okres).zaliczka
             wplacono = _wplacono(conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, okres)
     except (PodatkiError, NieprawidloweDaneError, KonfiguracjaError) as blad:
@@ -861,6 +917,8 @@ def zaleglosci(
     termin efektywny jest wcześniejszy niż `dzisiaj`."""
     dzisiaj = dzisiaj or date.today()
     start = cfg.data_rozpoczecia
+    # Okresy po zakończeniu działalności nie wchodzą do żadnej pętli: ich odmowa wyliczenia nie zdejmuje roku.
+    koniec = cfg.data_zakonczenia
     wczoraj = dzisiaj - timedelta(days=1)
     pozycje: list[Zaleglosc] = []
     nie_sprawdzono: list[Nieustalone] = []
@@ -887,7 +945,9 @@ def zaleglosci(
         # Termin zaliczki PIT ma własną regułę (nie DRA), choć dziś oba to 20.
         terminy_zaliczki: dict[str, terminarz_model.Termin] = {}
         okresy_uproszczone: set[str] = set()
-        for okres, termin in terminarz_model.wystapienia(start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT):
+        for okres, termin in _wystapienia_do_zakonczenia(
+            start, wczoraj, terminarz_model.REGULA_ZALICZKA_PIT, koniec
+        ):
             try:
                 sposob = podatki_deklaracja.sposob_zaliczek_za_okres(conn, okres, start)
             except PodatkiError:
@@ -898,8 +958,8 @@ def zaleglosci(
                 terminy_zaliczki[okres] = termin
                 if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE:
                     okresy_uproszczone.add(okres)
-        for okres, termin in terminarz_model.wystapienia(
-            start, wczoraj, terminarz_model.REGULA_DRA
+        for okres, termin in _wystapienia_do_zakonczenia(
+            start, wczoraj, terminarz_model.REGULA_DRA, koniec
         ):
             # Art. 36a ust. 3 u.s.u.s.: za miesiąc zawieszenia w całości płatnik za siebie DRA nie składa. Zawieszenie
             # zdejmuje tylko DRA: zaliczki i składka liczą się dalej (składka za zawieszony miesiąc wychodzi zerem,
@@ -970,6 +1030,10 @@ def zaleglosci(
             # próg co dla innych miesięcy: art. 44 ust. 15 (zaliczki z ust. 3
             # i 3f–3h; różnica do 1000 zł włącznie nie podlega wpłacie,
             # powyżej — cała różnica).
+            if zawieszony:
+                # Art. 44 ust. 10 ustawy o PIT: za miesiąc zawieszenia w całości zaliczki nie ma. Jego przychód wchodzi
+                # do narastającej podstawy, więc zaliczka nadrabia go w pierwszym miesiącu po wznowieniu (art. 44 ust. 13).
+                continue
             rok = int(okres[:4])
             termin_zaliczki = terminy_zaliczki.get(okres)
             if termin_zaliczki is None:
@@ -1005,90 +1069,141 @@ def zaleglosci(
                 if forma_roku is not None
                 else None
             )
-            odsetki_do = zlozono_zeznanie if zlozono_zeznanie is not None else (
-                termin_zeznania_roku if termin_zeznania_roku < dzisiaj else None
-            )
-            # Dopłata z zeznania to różnica między podatkiem z zeznania a zaliczkami (art. 45 ust. 4 pkt 1
-            # ustawy o PIT). Pokrywa zaległe zaliczki, więc od tej kwoty zaliczka przestaje być zaległa.
+            # Dopłata z zeznania to różnica między podatkiem z zeznania a wpłatami (art. 45 ust. 4 pkt 1
+            # ustawy o PIT). Wpłaty zaliczek roku do dziś i dopłata zdejmują najstarsze transze; reszta to zaległość.
             doplata = _wplacono(conn, wplaty.RODZAJ_DOPLATA_Z_ZEZNANIA, f"{rok_zaliczek}-12")
-            # Wpłaty zaliczek roku do dziś i dopłata zdejmują najstarsze transze; reszta to zaległość.
             przyrosty = transze_zaliczek.get(rok_zaliczek, [])
-            do_zdjecia = _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", dzisiaj) + doplata
-            suma_przyrostow = sum((kwota for _, kwota in przyrosty), Decimal("0"))
             obowiazek = _nazwa_zaliczki(conn, okres_pozycji, start)
             if zlozono_zeznanie is None:
-                principal = suma_przyrostow - do_zdjecia
-            else:
-                # Po złożeniu zeznania (art. 53a OP) należność główna to podatek roczny minus wpłaty
-                # i dopłata, a nie suma zaliczek należnych po terminach. Podatek roczny to podatek narastająco
-                # z grudnia. Odmowa jego wyliczenia zostaje w `nie_sprawdzono`, bez kwoty zastępczej.
-                try:
-                    podatek_roczny = uslugi_podatki.dane_zaliczki(
-                        cfg, conn, f"{rok_zaliczek}-12"
-                    ).wynik.zaliczka_narastajaco
-                except Exception as blad:  # noqa: BLE001 — jak wyliczenie miesiąca wyżej
-                    nie_sprawdzono.append(
-                        Nieustalone(
-                            f"{rok_zaliczek}-12",
-                            obowiazek,
-                            f"{obowiazek}: podatek roczny za {rok_zaliczek} nieustalony: "
-                            f"{nazwa_bledu(blad)}: {blad}",
-                        )
-                    )
+                # Bez zeznania odsetki od zaliczek stoją na ostatnim dniu jego terminu (art. 53a § 1 OP), jeżeli ten minął.
+                odsetki_do = termin_zeznania_roku if termin_zeznania_roku < dzisiaj else None
+                do_zdjecia = _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", dzisiaj) + doplata
+                principal = sum((kwota for _, kwota in przyrosty), Decimal("0")) - do_zdjecia
+                if principal <= 0:
                     continue
-                principal = max(podatek_roczny - do_zdjecia, Decimal("0"))
-            if principal <= 0:
+                transze = _zdejmij_najstarsze(tuple(przyrosty), do_zdjecia)
+                pozycja = _pozycja(
+                    obowiazek,
+                    "wpłata",
+                    okres_pozycji,
+                    termin_pozycji,
+                    dzisiaj,
+                    _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT, okres_pozycji),
+                    brakuje=principal,
+                )
+                dopisek_doplaty = (
+                    f" Dopłata z zeznania pokryła {formatuj_kwote(doplata)} zł." if doplata > 0 else ""
+                )
+                termin_tekst = termin_pozycji.data.strftime("%d.%m.%Y")
+                if okres_pozycji in okresy_uproszczone:
+                    # Zaliczka uproszczona (art. 44 ust. 6b) to 1/12 podatku obliczonego od dochodu z wcześniejszego
+                    # zeznania, bez progu kwotowego i bez podatku narastająco od początku roku: inne zdanie niż dla progowej.
+                    opis = (
+                        f"{obowiazek} za {okres_pozycji}: na dzień terminu {termin_tekst} wpłacona zaliczka "
+                        "była niższa niż należna zaliczka uproszczona (art. 44 ust. 6b ustawy o PIT, 1/12 podatku "
+                        "obliczonego od dochodu z wcześniejszego zeznania), a bez progu wpłacie podlega cała różnica"
+                    )
+                else:
+                    opis = (
+                        f"{obowiazek} za {okres_pozycji}: na dzień terminu {termin_tekst} podatek należny od dochodu "
+                        "od początku roku przewyższył wpłacone zaliczki o więcej niż 1 000 zł, więc "
+                        "wpłacie podlegała cała różnica (art. 44 ust. 15 ustawy o PIT)"
+                    )
+                pozycje.append(
+                    replace(
+                        pozycja,
+                        transze=transze,
+                        odsetki_do=odsetki_do,
+                        zdanie=(
+                            f"{opis}; do dziś brakuje {formatuj_kwote(principal)} zł, termin minął "
+                            f"{pozycja.dni_po_terminie} dni temu.{dopisek_doplaty}"
+                        ),
+                    )
+                )
                 continue
-            if principal > suma_przyrostow:
-                # Podatek roczny ponad sumę transz (zaliczka poniżej progu, a rok rozliczony w zeznaniu):
-                # nadwyżka płatna z zeznania, z jego terminem.
-                przyrosty = [*przyrosty, (termin_zeznania_roku, principal - suma_przyrostow)]
-            suma_transz = sum((kwota for _, kwota in przyrosty), Decimal("0"))
-            transze = _zdejmij_najstarsze(tuple(przyrosty), suma_transz - principal)
+            # Po złożeniu zeznania (art. 53a § 1 OP) odsetki od niezapłaconych w terminie zaliczek liczą się do dnia
+            # złożenia, a należność z zeznania (podatek roczny minus wpłaty i dopłata) ma własny termin 30.04 i własne
+            # odsetki od następnego dnia. Ta sama kwota nie idzie dwa razy: zaliczkowa część należności liczy się od
+            # dnia złożenia, a nie od 30.04, więc dni między nimi nie nakładają się na tę samą kwotę.
+            zeznanie = zlozono_zeznanie
+            niezaplacone_w_zeznaniu = _zdejmij_najstarsze(
+                tuple(przyrosty), _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", zeznanie)
+            )
+            if niezaplacone_w_zeznaniu:
+                pozycje.append(
+                    Zaleglosc(
+                        obowiazek=obowiazek,
+                        czego_brak="odsetki",
+                        okres=okres_pozycji,
+                        termin=termin_pozycji.data,
+                        termin_ustawowy=termin_pozycji.data_ustawowa,
+                        dni_po_terminie=(dzisiaj - termin_pozycji.data).days,
+                        brakuje=Decimal("0"),
+                        zdanie=(
+                            f"{obowiazek} za {okres_pozycji}: odsetki od zaliczek niezapłaconych w terminie, liczone "
+                            f"do dnia złożenia zeznania {zeznanie:%d.%m.%Y} (art. 53a § 1 OP)."
+                        ),
+                        naprawa=_naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT, okres_pozycji),
+                        transze=niezaplacone_w_zeznaniu,
+                        odsetki_do=zeznanie,
+                    )
+                )
+            try:
+                podatek_roczny = _podatek_nalezny_roczny(cfg, conn, rok_zaliczek, forma_roku)
+            except Exception as blad:  # noqa: BLE001 — odmowa wyliczenia nie zdejmuje odsetek z zaliczek
+                nie_sprawdzono.append(
+                    Nieustalone(
+                        f"{rok_zaliczek}-12",
+                        obowiazek,
+                        f"{obowiazek}: podatek roczny za {rok_zaliczek} nieustalony: {nazwa_bledu(blad)}: {blad}",
+                    )
+                )
+                continue
+            wplacono_zaliczek = _wplacono_zaliczek_do_dnia(conn, f"{rok_zaliczek}-12", dzisiaj)
+            naleznosc = max(podatek_roczny - wplacono_zaliczek - doplata, Decimal("0"))
+            if naleznosc <= 0 or termin_zeznania_roku > wczoraj:
+                continue
+            termin_naleznosci = terminarz_model.Termin(
+                data=termin_zeznania_roku,
+                opis=f"Zeznanie roczne za {rok_zaliczek}",
+                data_ustawowa=date(rok_zaliczek + 1, 4, 30),
+            )
+            # Część należności, która jest niezapłaconą zaliczką, liczy odsetki od dnia złożenia (tak jak wyżej),
+            # a reszta od terminu zeznania. Kwota zaliczkowa nie dostaje w ten sposób drugiego naliczenia.
+            zaliczkowa = min(naleznosc, sum((kwota for _, kwota in niezaplacone_w_zeznaniu), Decimal("0")))
+            transze_naleznosci = tuple(
+                sorted(
+                    transza
+                    for transza in (
+                        (termin_zeznania_roku, naleznosc - zaliczkowa),
+                        (max(zeznanie, termin_zeznania_roku), zaliczkowa),
+                    )
+                    if transza[1] > 0
+                )
+            )
             pozycja = _pozycja(
                 obowiazek,
                 "wpłata",
                 okres_pozycji,
-                termin_pozycji,
+                termin_naleznosci,
                 dzisiaj,
                 _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_PIT, okres_pozycji),
-                brakuje=principal,
+                brakuje=naleznosc,
             )
-            dopisek_doplaty = (
-                f" Dopłata z zeznania pokryła {formatuj_kwote(doplata)} zł." if doplata > 0 else ""
-            )
-            dopisek_zeznania = (
-                f" Zeznanie złożone {zlozono_zeznanie:%d.%m.%Y}: należność to podatek roczny minus wpłaty, "
-                "odsetki od transz do dnia złożenia."
-                if zlozono_zeznanie is not None
-                else ""
-            )
-            termin_tekst = termin_pozycji.data.strftime("%d.%m.%Y")
-            if okres_pozycji in okresy_uproszczone:
-                # Zaliczka uproszczona (art. 44 ust. 6b) to 1/12 dochodu z wcześniejszego zeznania, bez progu
-                # kwotowego i bez podatku narastająco od początku roku: inne zdanie niż dla progowej.
-                opis = (
-                    f"{obowiazek} za {okres_pozycji}: na dzień terminu {termin_tekst} wpłacona zaliczka "
-                    "była niższa niż należna zaliczka uproszczona (art. 44 ust. 6b ustawy o PIT, 1/12 dochodu "
-                    "z wcześniejszego zeznania), a bez progu wpłacie podlega cała różnica"
-                )
-            else:
-                opis = (
-                    f"{obowiazek} za {okres_pozycji}: na dzień terminu {termin_tekst} podatek należny od dochodu "
-                    "od początku roku przewyższył wpłacone zaliczki o więcej niż 1 000 zł, więc "
-                    "wpłacie podlegała cała różnica (art. 44 ust. 15 ustawy o PIT)"
-                )
             pozycje.append(
                 replace(
                     pozycja,
-                    transze=transze,
-                    odsetki_do=odsetki_do,
+                    transze=transze_naleznosci,
                     zdanie=(
-                        f"{opis}; do dziś brakuje {formatuj_kwote(principal)} zł, termin minał "
-                        f"{pozycja.dni_po_terminie} dni temu.{dopisek_doplaty}{dopisek_zeznania}"
+                        f"{obowiazek} za {okres_pozycji}: należność z zeznania złożonego {zeznanie:%d.%m.%Y}: "
+                        f"podatek roczny {formatuj_kwote(podatek_roczny)} zł minus wpłacone zaliczki "
+                        f"{formatuj_kwote(wplacono_zaliczek)} zł i dopłata {formatuj_kwote(doplata)} zł, do zapłaty "
+                        f"{formatuj_kwote(naleznosc)} zł, termin {termin_zeznania_roku:%d.%m.%Y} minął "
+                        f"{pozycja.dni_po_terminie} dni temu."
                     ),
                 )
             )
+            continue
 
         # Zeznanie roczne za rok R: do 30.04 roku R+1 (art. 45 ust. 1 ustawy o PIT,
         # art. 21 ust. 2 pkt 2 ustawy o ryczałcie), tylko dla lat od 2026. Wzór zeznania
@@ -1153,7 +1268,9 @@ def zaleglosci(
 
     # Wpłata DRA jest w obu torach: składki z zatwierdzonych list płac, a bez nich składki właściciela JDG
     # za miesiąc, w którym jest też wspólnikiem jednoosobowej spółki. Kwoty jak w płatnościach miesiąca.
-    for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+    for okres, termin in _wystapienia_do_zakonczenia(
+        start, wczoraj, uslugi_zus.regula_dra_terminu(cfg), koniec
+    ):
         # Zawieszenie w całości zdejmuje składki właściciela, nie płatnika: miesiąc z osobami zgłoszonymi ma DRA do zapłaty.
         if podatki_profil.zawieszony_caly_okres(
             conn, *place_kartoteka.granice_miesiaca(okres)
@@ -1189,7 +1306,9 @@ def zaleglosci(
 
     # Składki społeczne właściciela JDG poza DRA: stoją na rachunku składkowym, bez listy płac. Ta sama reguła
     # i kwota co w płatnościach miesiąca (`uslugi.rozliczenie._zobowiazanie_skladek_spolecznych_jdg`).
-    for okres, termin in terminarz_model.wystapienia(start, wczoraj, uslugi_zus.regula_dra_terminu(cfg)):
+    for okres, termin in _wystapienia_do_zakonczenia(
+        start, wczoraj, uslugi_zus.regula_dra_terminu(cfg), koniec
+    ):
         if podatki_profil.zawieszony_caly_okres(conn, *place_kartoteka.granice_miesiaca(okres)):
             # Zawieszenie w całości: właściciel nie płaci składek społecznych za ten miesiąc.
             continue
@@ -1220,7 +1339,7 @@ def zaleglosci(
     # to zaliczka pobrana przez płatnika, niezależnie od rodzaju księgi (art. 42 ust. 1).
     for okres, sume in sorted(place_lista.zaliczki_pit4_po_miesiacu_wyplaty(conn).items()):
         termin = terminarz_model.termin_pit4(okres)
-        if termin.data > wczoraj:
+        if termin.data > wczoraj or _okres_po_koncu(okres, koniec):
             continue
         brakuje = sume - _wplacono(conn, wplaty.RODZAJ_ZALICZKA_PIT4, okres)
         if brakuje <= 0:
@@ -1241,7 +1360,7 @@ def zaleglosci(
     # (art. 42 ust. 1 ustawy o PIT). Bez tej pętli nieopłacony ryczałt nie zostawiałby śladu w zaległościach.
     for okres, podatek in sorted(uslugi_podatki.podatek_ryczaltu_zlecen_po_miesiacu(conn).items()):
         termin = terminarz_model.termin_pit8ar_zlecen(okres)
-        if termin.data > wczoraj:
+        if termin.data > wczoraj or _okres_po_koncu(okres, koniec):
             continue
         brakuje = podatek - _wplacono(conn, wplaty.RODZAJ_ZALICZKA_PIT8AR, okres)
         if brakuje <= 0:
@@ -1259,8 +1378,8 @@ def zaleglosci(
             )
         )
 
-    for okres, termin in terminarz_model.wystapienia(
-        start, wczoraj, terminarz_model.REGULA_JPK_VAT
+    for okres, termin in _wystapienia_do_zakonczenia(
+        start, wczoraj, terminarz_model.REGULA_JPK_VAT, koniec
     ):
         dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, start)
         if dotyczy is None:
@@ -1398,6 +1517,8 @@ def zaleglosci(
             )
 
     pozycje = [_z_odsetkami(z, dzisiaj) for z in pozycje]
+    # Pozycja samych odsetek bez kwoty (zaliczki do dnia złożenia) zostaje tylko z odsetkami albo z odmową.
+    pozycje = [z for z in pozycje if z.czego_brak != "odsetki" or z.odsetki or z.odsetki_odmowa]
     pozycje = _przez_decyzje_organu(conn, pozycje, dzisiaj)
     pozycje = [_z_przedawnieniem(z, dzisiaj) for z in pozycje]
     pozycje.sort(key=lambda z: (z.termin, z.obowiazek, z.okres))

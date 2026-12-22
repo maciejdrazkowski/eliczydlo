@@ -19,6 +19,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import wplaty
+from eliczydlo.podatki import zeznanie_plik
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
@@ -1702,6 +1703,9 @@ def test_zaliczka_uproszczona_nie_ma_progu_1000_zl(tmp_path, conn, monkeypatch):
     assert "art. 44 ust. 6b" in pozycje[0].zdanie
     assert "1 000 zł" not in pozycje[0].zdanie
     assert "podatek należny od dochodu" not in pozycje[0].zdanie
+    # Art. 44 ust. 6b: podstawa to 1/12 podatku obliczonego od dochodu z zeznania, nie 1/12 dochodu.
+    assert "1/12 podatku obliczonego od dochodu z wcześniejszego zeznania" in pozycje[0].zdanie
+    assert "1/12 dochodu" not in pozycje[0].zdanie
 
 
 def _zeznania_pit36(wynik: uslugi_zaleglosci.Zaleglosci) -> list[uslugi_zaleglosci.Zaleglosc]:
@@ -1911,42 +1915,59 @@ def _cfg_od_startu(tmp_path, start: date) -> Konfiguracja:
     )
 
 
+def _zeznanie_zlozone_z_podatkiem(conn: sqlite3.Connection, podatek: str, zlozono: str) -> None:
+    # Plik PIT-36L zapisuje program z podatkiem należnym (migracja 0305), a złożenie niesie skrót tego pliku.
+    zeznanie_plik.zapisz(
+        conn, rodzaj="PIT-36L", rok=2027, cel_zlozenia=1, sha256="c" * 64, zobowiazanie=Decimal(podatek)
+    )
+    zlozenia_model.zapisz(
+        conn,
+        kanal="inny",
+        rodzaj="PIT-36L",
+        zlozono=zlozono,
+        status="przyjete",
+        zrodlo="recznie",
+        okres="2027",
+        sha256_pliku="c" * 64,
+    )
+
+
 def test_po_zlozeniu_zeznania_naleznosc_to_podatek_roczny_minus_wplaty(tmp_path, conn, monkeypatch):
-    # Art. 53a OP. Zaliczka za styczeń 2027: podatek narastająco 1 900 zł (dochód 10 000 zł × 19 %), termin 22.02.2027
-    # (20.02 to sobota). Dalej straty: podatek roczny 950 zł (dochód roczny 5 000 zł × 19 %), bez wpłat.
-    # Przed złożeniem zeznania należność to 1 900 zł. Po złożeniu PIT-36L za 2027 (02.05.2028) należność to podatek
-    # roczny minus wpłaty i dopłata: 950 zł. Transza 1 900 zł zostaje zmniejszona o 950 zł, reszta ma termin 22.02.2027.
+    # Art. 53a OP. Zaliczka za styczeń 2027: podatek narastająco 1 900 zł (dochód 10 000 zł × 19 %), termin 22.02.2027.
+    # Podatek roczny 950 zł z zapisanego pliku PIT-36L (bez wpłat). Zeznanie złożone 02.05.2028. Przed złożeniem zaliczka 1 900 zł.
+    # Po złożeniu: odsetki od zaliczki do 02.05.2028: 1 900 × 10,50 % × 435 / 365 = 237,76 zł, czyli 238 zł (pozycja odsetek).
+    # Należność: 950 zł z terminem 02.05.2028, bo 950 zł to podatek roczny minus wpłaty i dopłata.
     _profile_vat_od_wrzesnia(conn)
-    _nalezne_narastajaco(monkeypatch, {"2027-01": "1900", "2027-12": "950"})
+    _nalezne_narastajaco(monkeypatch, {"2027-01": "1900"})
     cfg = _cfg(tmp_path)
 
     przed = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 8, 1)))
     assert [(z.okres, z.brakuje) for z in przed] == [("2027-01", Decimal("1900"))]
 
-    zlozenia_model.zapisz(
-        conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-05-02 10:00", status="przyjete", zrodlo="recznie",
-        okres="2027",
-    )
+    _zeznanie_zlozone_z_podatkiem(conn, "950", "2028-05-02 10:00")
     po = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 6, 1)))
-    assert [(z.okres, z.brakuje, z.termin) for z in po] == [("2027-01", Decimal("950"), date(2027, 2, 22))]
-    assert [(termin, kwota) for termin, kwota in po[0].transze] == [(date(2027, 2, 22), Decimal("950"))]
+    assert [(z.czego_brak, z.brakuje, z.termin) for z in po] == [
+        ("odsetki", Decimal("0"), date(2027, 2, 22)),
+        ("wpłata", Decimal("950"), date(2028, 5, 2)),
+    ]
+    assert po[0].odsetki == Decimal("238")
+    assert po[1].transze == ((date(2028, 5, 2), Decimal("950")),)
 
 
-def test_po_zlozeniu_zeznania_bez_podatku_rocznego_zaliczka_z_straty_nie_jest_zalegla(tmp_path, conn, monkeypatch):
-    # Dochód 10 000 zł w styczniu 2027, zaliczka 1 900 zł niezapłacona, dalej straty: podatek roczny 0, PIT-36L za 2027
-    # złożony. Po złożeniu nie ma czego dopłacać, więc zaliczka za styczeń nie jest zaległa (art. 53a OP, art. 45 ust. 4).
+def test_po_zlozeniu_zeznania_bez_podatku_rocznego_odsetki_od_zaliczki_zostaja(tmp_path, conn, monkeypatch):
+    # Dochód 10 000 zł w styczniu 2027, zaliczka 1 900 zł niezapłacona, dalej straty: podatek roczny 0 z pliku PIT-36L
+    # złożonego 02.05.2028. Należność to 0, więc pozycji do zapłaty nie ma, ale odsetki od zaliczki do dnia złożenia zostają
+    # (art. 53a § 1 OP): 1 900 × 10,50 % × 435 / 365 = 237,76 zł, czyli 238 zł. Wcześniej pozycja znikała razem z odsetkami.
     _profile_vat_od_wrzesnia(conn)
-    _nalezne_narastajaco(monkeypatch, {"2027-01": "1900", "2027-12": "0"})
+    _nalezne_narastajaco(monkeypatch, {"2027-01": "1900"})
     cfg = _cfg(tmp_path)
 
     przed = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2027, 8, 1)))
     assert [(z.okres, z.brakuje) for z in przed] == [("2027-01", Decimal("1900"))]
 
-    zlozenia_model.zapisz(
-        conn, kanal="inny", rodzaj="PIT-36L", zlozono="2028-05-02 10:00", status="przyjete", zrodlo="recznie",
-        okres="2027",
-    )
-    assert _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 6, 1))) == []
+    _zeznanie_zlozone_z_podatkiem(conn, "0", "2028-05-02 10:00")
+    po = _pozycje_zaliczki_wszystkie(uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 6, 1)))
+    assert [(z.czego_brak, z.brakuje, z.odsetki) for z in po] == [("odsetki", Decimal("0"), Decimal("238"))]
 
 
 def test_zawieszony_koniec_kwartalu_nie_zdejmuje_zaliczki_kwartalnej(tmp_path, conn):
@@ -2025,3 +2046,34 @@ def test_odmowa_zaliczki_kwartalnej_nie_ukrywa_zaleglej_skladki(tmp_path, conn, 
     assert [n.okres for n in wynik.nie_sprawdzono if n.obowiazek.startswith("Zaliczka PIT")] == ["2027-01"]
     assert [(z.okres, z.brakuje) for z in wynik.pozycje if z.obowiazek == uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA
             and z.okres == "2027-01"] == [("2027-01", Decimal("300"))]
+
+
+def test_okresy_po_zakonczeniu_nie_daja_skladki_ani_zaliczki(tmp_path, conn):
+    # Działalność od 14.07.2026 do 30.09.2026 (config). Ryczałt miesięczny, przychód 1 000 zł w lipcu, sierpniu i wrześniu.
+    # Dzisiaj 25.11.2026: październik i później są po zakończeniu, więc nie ma dla nich składki ani zaliczki (U4). Lipiec–wrzesień
+    # zostają: zaliczka 170 zł za każdy miesiąc (art. 21 ust. 1), termin każdej po 20. dniu następnego miesiąca.
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(conn, range(7, 10))
+    cfg = _cfg_od_do(tmp_path, date(2026, 7, 14), date(2026, 9, 30))
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2026, 11, 25))
+
+    assert [z for z in wynik.pozycje if z.okres >= "2026-10"] == []
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == [
+        ("2026-07", ZALICZKA_1000),
+        ("2026-08", ZALICZKA_1000),
+        ("2026-09", ZALICZKA_1000),
+    ]
+
+
+def _cfg_od_do(tmp_path, start: date, koniec: date) -> Konfiguracja:
+    return Konfiguracja(katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": start, "data_zakonczenia": koniec, "status_vat": "niezarejestrowany"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
