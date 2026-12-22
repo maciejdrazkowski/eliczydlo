@@ -23,11 +23,17 @@ from eliczydlo.jpk import v7k, v7m
 from eliczydlo.jpk.podglad import PodgladJPK
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rachunek_vat as pr
+from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
+from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.uslugi import rachunek_vat as ur
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.test_decyzje_organu import _nadplata_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
@@ -978,3 +984,56 @@ def test_zmiana_p51_po_korekcie_czyni_obnizenie_do_przeliczenia(conn, cfg, konte
     assert wpis.p_51_deklaracji == Decimal("12000")
     with pytest.raises(NieprawidloweDaneError, match="do przeliczenia"):
         jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("12000"))
+
+
+def test_obnizenie_zmniejsza_zaleglosc_i_zobowiazanie_do_zaplaty(conn_czynny, cfg, kontekst):
+    # Sprzedaż 100 000 zł netto, VAT 23 000 zł; zakup 1000 zł netto, VAT 230 zł zapłacony przelewem: P_51 = 22 770 zł.
+    # S = 22 770 x 5,75 % x 10 / 360 = 36,37 zł, czyli 36 zł (zapłata 15.02.2027, termin 25.02.2027, n = 10).
+    # Do zapłaty za 01.2027 zostaje 22 770 - 36 = 22 734 zł: tyle wynosi zaległość po terminie i tyle płatności miesiąca.
+    # Gdyby zaległość liczyła gołe P_51, wyszłoby 22 770 zł.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "100000.00", "23000.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
+
+    (zaleglosc,) = [
+        z
+        for z in uslugi_zaleglosci.zaleglosci(cfg, conn_czynny, dzisiaj=date(2027, 3, 10)).pozycje
+        if z.obowiazek == "VAT" and z.czego_brak == "wpłata"
+    ]
+    assert zaleglosc.okres == "2027-01"
+    assert zaleglosc.brakuje == Decimal("22734")
+
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn_czynny, "2027-01", dzisiaj=date(2027, 3, 10))
+    (vat,) = [p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_VAT]
+    assert vat.kwota == Decimal("22734")
+
+
+def test_obnizenie_zmniejsza_nadplate_z_korekty(conn, cfg, kontekst):
+    # Deklaracja po korekcie ma P_51 = 10 000 zł, wpłacono 10 000 zł. Obniżenie za zapłatę 15.02.2027 z Z = 10 000 zł
+    # daje S = 16 zł (15,97 zł). Należność to 10 000 - 16 = 9 984 zł, więc nadpłata 10 000 - 9 984 = 16 zł.
+    # Bez S nadpłaty nie byłoby wcale (10 000 - 10 000 = 0), więc kwota 16 zł dowodzi, że S wchodzi do należności.
+    _nadplata_vat(
+        conn, pierwotna="2027-01-25", korekta="2027-02-10", wplacono="10000", nalezne="10000", okres="2027-01"
+    )
+    _obnizenie(conn, cfg, kontekst, zobowiazanie="10000")
+
+    (pozycja,) = uslugi_nadplaty.pozycje(conn)
+    assert pozycja.okres == "2027-01"
+    assert pozycja.kwota == Decimal("16")
+
+
+def test_obnizenie_wchodzi_do_zestawienia_ile_odlozyc(conn_czynny, cfg, kontekst):
+    # Ten sam scenariusz co wyżej: należny VAT za 2027 do marca to P_51 za styczeń po obniżeniu, czyli 22 734 zł.
+    # Luty i marzec bez rejestrów to zero należnego.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "100000.00", "23000.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn_czynny, 2027, dzisiaj=date(2027, 3, 25))
+    assert dane.wiersze[0].nalezne.kwota == Decimal("22734")
