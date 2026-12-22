@@ -787,6 +787,44 @@ def test_np_i_przy_zwolnieniach_w_roku_odmawia_proporcji(conn):
     assert blad.value.kod == "korekty.np_bez_wskazania"
 
 
+def _zakup_90_proc_i_sprzedaz_roku_50_proc(conn):
+    # Zakup w 2026: netto 1 000 zł, VAT 230 zł, proporcja przy zakupie 90 %: odliczone 207 zł, nieodliczone 23 zł.
+    # Sprzedaż 2026: opodatkowana 50 zł netto (z prawem) i zwolniona 50 zł: proporcja roku 50 %.
+    # Odliczenie z proporcji roku to 115 zł, więc korekta roczna art. 91 ust. 1 to 115 − 207 = −92 zł.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2026-06-04", przyjecie_ksef="2026-06-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.9"))
+    faktura_op = _dodaj_fakture_sprzedazy(conn, pozycje=(("23", "50.00", "11.50"),), data="2026-06-10")
+    rv.zasilanie_sprzedaz(conn, faktura_op)
+    faktura_zw = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", pozycje=(("zw", "50.00", "0.00"),), data="2026-07-10"
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_zw)
+    return faktura
+
+
+def test_korekta_roczna_art91_ust1_idzie_do_k45_w_styczniu(conn):
+    oznacz_profil_vat(conn)
+    faktura = _zakup_90_proc_i_sprzedaz_roku_50_proc(conn)
+
+    assert korekty_vat.korekty_roczne_zakupu(conn, 2026) == {faktura: Decimal("-92.00")}
+    _, zakup_styczen = korekty_vat.wiersze_okresu(conn, "2027-01")
+    assert [w.kwoty for w in zakup_styczen] == [{"k_45": Decimal("-92.00")}]
+    _, zakup_luty = korekty_vat.wiersze_okresu(conn, "2027-02")
+    assert zakup_luty == ()
+
+
+def test_korekta_roczna_przy_jpk_kwartalnym_idzie_w_marcu(conn):
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _zakup_90_proc_i_sprzedaz_roku_50_proc(conn)
+
+    _, zakup_styczen = korekty_vat.wiersze_okresu(conn, "2027-01")
+    _, zakup_marzec = korekty_vat.wiersze_okresu(conn, "2027-03")
+    assert zakup_styczen == ()
+    assert [w.kwoty for w in zakup_marzec] == [{"k_45": Decimal("-92.00")}]
+
+
 def test_np_i_bez_zwolnien_w_roku_wlicza_sie_z_prawem(conn):
     # Bez sprzedaży zwolnionej w roku każda czynność w kraju dałaby prawo, więc np I (100 000 zł)
     # to 100 % obrotu z prawem (art. 86 ust. 8 pkt 1 w zestawieniu z art. 90 ust. 3).

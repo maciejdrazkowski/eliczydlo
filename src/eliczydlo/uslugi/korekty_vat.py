@@ -909,7 +909,7 @@ def zmiana_przeznaczenia(
                 raise NieprawidloweDaneError(
                     "Przy wartości do 15 000 zł korekta jednorazowa dotyczy zmiany wyłącznie na czynności "
                     "opodatkowane albo wyłącznie na czynności zwolnione lub niepodlegające (art. 91 ust. 7c). "
-                    "Częściowe odliczenie liczy się rocznie z ust. 1 i ust. 2 zdanie trzecie, a program tej "
+                    "Częściowe odliczenie środka liczy się rocznie z ust. 2 zdanie trzecie, a program tej "
                     "korekty nie liczy.",
                     kod="korekty.maly_czesciowe",
                 )
@@ -1810,11 +1810,81 @@ def wyjasnienia_okresu(conn: sqlite3.Connection, okres: str) -> tuple[Wyjasnieni
     return tuple(wyjasnienia)
 
 
+def _nieodliczony_przy_proporcji(vat: Decimal, proporcja: Decimal) -> Decimal:
+    """VAT nieodliczony przy proporcji z art. 90. Zero to brak prawa, 1 to pełne odliczenie (`vat_nieodliczony`
+    nie przyjmuje ich jako 'czesciowe')."""
+    if proporcja == _ZERO:
+        return rv.vat_nieodliczony(vat, "brak")
+    if proporcja == _JEDEN:
+        return rv.vat_nieodliczony(vat, "pelne")
+    return rv.vat_nieodliczony(vat, "czesciowe", proporcja)
+
+
+def korekty_roczne_zakupu(conn: sqlite3.Connection, rok: int) -> dict[int, Decimal]:
+    """Korekta roczna art. 91 ust. 1 ustawy o VAT za `rok`, z proporcji zakończonego roku (art. 90 ust. 2–6).
+
+    Obejmuje zakupy z częściowym odliczeniem, które nie są środkami trwałymi (korekta ust. 2) i nie są pojazdami
+    (udział 50 % z art. 86a, bez proporcji z art. 90). Wynik: id faktury zakupu → różnica odliczenia ze znakiem
+    (dodatnia: więcej odliczenia, ujemna: mniej). Zakup bez różnicy nie wchodzi. Brak obrotu w roku przy takim
+    zakupie to odmowa, bo proporcji nie da się policzyć. Program nie stosuje ust. 1a (pominięcie korekty przy
+    różnicy do 2 punktów): to wybór podatnika, a pełna korekta zawsze wystarcza."""
+    wiersze = conn.execute(
+        "SELECT r.faktura_zakupu_id, r.proporcja_odliczenia FROM rejestr_vat_zakup r "
+        "WHERE r.okres >= ? AND r.okres <= ? AND r.prawo_do_odliczenia = 'czesciowe' "
+        "AND r.srodek_trwaly = 0 AND r.proporcja_odliczenia IS NOT NULL "
+        "AND r.faktura_zakupu_id NOT IN (SELECT faktura_zakupu_id FROM rejestr_vat_pojazd) "
+        "ORDER BY r.faktura_zakupu_id",
+        (f"{rok:04d}-01", f"{rok:04d}-12"),
+    ).fetchall()
+    if not wiersze:
+        return {}
+    z_prawem, calkowity = _obroty_roku(conn, rok)
+    if calkowity <= _ZERO:
+        raise NieprawidloweDaneError(
+            f"Za {rok} rok nie ma obrotu ogółem, a zakupy z częściowym odliczeniem wymagają proporcji roku "
+            "do korekty rocznej (art. 91 ust. 1 ustawy o VAT). Program nie zgaduje proporcji.",
+            kod="korekty.brak_obrotu_roku",
+        )
+    proporcja_roku_zakonczonego = rv_korekty.proporcja_art90(z_prawem, calkowity)
+    wynik: dict[int, Decimal] = {}
+    for faktura_id, proporcja_zakupu in wiersze:
+        vat = rv.netto_i_vat_zakupu_pln(conn, faktura_id)[1]
+        roznica = _nieodliczony_przy_proporcji(vat, _dec(proporcja_zakupu)) - _nieodliczony_przy_proporcji(
+            vat, proporcja_roku_zakonczonego
+        )
+        if roznica != _ZERO:
+            wynik[int(faktura_id)] = roznica
+    return wynik
+
+
+def _korekty_roczne_okresu(conn: sqlite3.Connection, okres: str) -> dict[int, Decimal]:
+    """Korekty roczne (K_45) wchodzące w `okres`: pierwszy okres roku następnego (art. 91 ust. 3). Podatnik
+    miesięczny składa go w styczniu, kwartalny w deklaracji za pierwszy kwartał (marzec). Bez metody JPK z profilu
+    przy niezerowej korekcie odmowa, bo program nie wie, który okres wybrać."""
+    if okres[5:7] not in ("01", "03"):
+        return {}
+    rok = int(okres[:4]) - 1
+    kwoty = korekty_roczne_zakupu(conn, rok)
+    if not kwoty:
+        return {}
+    kwartalny = podatki_profil.jpk_kwartalny(conn, f"{rok + 1:04d}-01", date.min)
+    if kwartalny is None:
+        raise NieprawidloweDaneError(
+            f"Za {rok + 1} program nie ustala z profilu, czy podatnik składa JPK miesięcznie czy kwartalnie. "
+            "Od tego zależy, w którym okresie wchodzi korekta roczna art. 91 ust. 1 (K_45), więc uzupełnij profil "
+            "podatkowy.",
+            kod="korekty.brak_metody_jpk",
+        )
+    pierwszy = "03" if kwartalny else "01"
+    return kwoty if okres[5:7] == pierwszy else {}
+
+
 def _korekty_okresu(
     conn: sqlite3.Connection, okres: str
 ) -> tuple[tuple[WierszSprzedazy, ...], tuple[WierszZakupu, ...], list[WyjasnienieKorekty]]:
     wyjasnienia: list[WyjasnienieKorekty] = []
     zakup: list[WierszZakupu] = _zakup_zle_dlugi(conn, okres, wyjasnienia)
+    conn.row_factory = sqlite3.Row
     for faktura_zakupu_id in _faktury_ze_zmianami(conn):
         for okres_k44, kwota in korekty_zmiany_przeznaczenia(conn, faktura_zakupu_id).items():
             if okres_k44 == okres:
@@ -1823,6 +1893,11 @@ def _korekty_okresu(
                     (faktura_zakupu_id,),
                 ).fetchone()
                 zakup.append(_wiersz_zakupu(r, {"k_44": kwota}))
+    for faktura_zakupu_id, kwota in _korekty_roczne_okresu(conn, okres).items():
+        r = conn.execute(
+            "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_zakupu_id,)
+        ).fetchone()
+        zakup.append(_wiersz_zakupu(r, {"k_45": kwota}))
     sprzedaz = _sprzedaz_zle_dlugi(conn, okres, wyjasnienia)
     return tuple(sprzedaz), tuple(zakup), wyjasnienia
 
