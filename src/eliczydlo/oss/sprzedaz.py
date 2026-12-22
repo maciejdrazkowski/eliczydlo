@@ -563,7 +563,8 @@ def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> Deklara
             "(`oss ioss-brak-sprzedazy`). Program nie składa deklaracji zerowej bez jednego z nich.",
             kod="ioss.brak_zestawienia",
         )
-    # Faktura w złotych nie niesie kursu wpisu: jej kurs to kurs EBC, sprawdzany w `_kurs_miesiaca`.
+    # Faktura w złotych nie niesie kursu wpisu: jej kurs to kurs EBC z `_kurs_miesiaca`. Ten kurs trafia do
+    # każdej pozycji przed przeliczeniem, bo `w_euro` dla złotych wymaga kursu.
     pozycje: list[tuple[str, str, str, str, Decimal | None]] = [
         (waluta, kraj, stawka, netto, None) for waluta, kraj, stawka, netto in faktury
     ]
@@ -572,6 +573,7 @@ def deklaracja_ioss(conn: sqlite3.Connection, rok: int, miesiac: int) -> Deklara
         for wpis in zestawienie
     ]
     kurs = _kurs_miesiaca(conn, koniec, pozycje)
+    pozycje = [(waluta, kraj, stawka, netto, kurs) for waluta, kraj, stawka, netto, _ in pozycje]
     wiersze = _wiersze_w_euro(pozycje)
     return DeklaracjaIoss(
         rok=rok,

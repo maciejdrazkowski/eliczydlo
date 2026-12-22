@@ -407,7 +407,9 @@ def test_deklaracja_ioss_pln_wymaga_kursu_ebc_z_konca_miesiaca(cfg_i_baza):
     uslugi_oss.ustaw_kurs_ebc(conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln="4,25", zrodlo="test: EBC")
     dekl = uslugi_oss.deklaracja_ioss(conn, 2027, 3)
     # 1000 zł / 4,25 = 235,294117… euro, VAT 19 % = 44,705882… euro; zaokrąglenie raz na grupę.
+    assert dekl.kurs_pln == Decimal("4.25")
     assert dekl.wiersze == (sprzedaz.WierszDeklaracji("DE", Decimal("19"), Decimal("235.29"), Decimal("44.71")),)
+    assert dekl.vat_ogolem == Decimal("44.71")
 
 
 def test_wydruk_ioss_termin_i_kwoty_do_przepisania(cfg_i_baza):
