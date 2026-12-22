@@ -1258,6 +1258,33 @@ def test_jdg_zlozenie_po_zakonczeniu_dzialalnosci_zapisuje_przyczyne_zamiast_odm
     assert "DRA 2026-12" in przyczyna
 
 
+def test_zamkniety_miesiac_pozycja_skrzynki_znika_po_oznaczeniu_recznym(jdg_z_pracownica):
+    """Złożenie w zamkniętym 2027-01 bez wpisu: pozycja Skrzynki „Wynagrodzenie płatnika 0,35 zł” czeka.
+    Po oznaczeniu ujecia ręcznie pozycja znika, a drugie oznaczenie odmawia (kwota 0,35 zł jak wyżej)."""
+    from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+
+    cfg, conn = jdg_z_pracownica
+    _remanent_2027(conn)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2027-01")
+    _zloz_dra(cfg, conn)
+    pozycje = uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(conn)
+    assert [p.identyfikator for p in pozycje] == ["kontrola:wynagrodzenie-platnika:2026-12"]
+    assert pozycje[0].tytul == "Wynagrodzenie płatnika 0.35 zł nie jest w księgach"
+
+    zdanie = uslugi_wynagrodzenie.oznacz_ujete_recznie(
+        conn, kontekst=kontekst_testowy("oznaczenie ujecia"), okres="2026-12"
+    )
+    assert "0.35" in zdanie and "2026-12" in zdanie
+    assert uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(conn) == ()
+    assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wynagrodzenie_platnika_ujeto_recznie'") == 1
+
+    with pytest.raises(NieprawidloweDaneError) as ponownie:
+        uslugi_wynagrodzenie.oznacz_ujete_recznie(
+            conn, kontekst=kontekst_testowy("drugie oznaczenie"), okres="2026-12"
+        )
+    assert ponownie.value.kod == "place.wynagrodzenie_juz_oznaczone"
+
+
 def test_reczny_wpis_zus_dra_odmawia_przy_pliku_platnika(spolka):
     """Okno, strona i `zlozenia dodaj` mają jedną regułę: ręczne „ZUS DRA” za okres z plikiem płatnika
     to odmowa bez wpisu. Bez pliku ten sam wpis przechodzi, bo to DRA właściciela bez płatnika."""
