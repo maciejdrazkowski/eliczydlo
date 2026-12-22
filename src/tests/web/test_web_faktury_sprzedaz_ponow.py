@@ -18,6 +18,7 @@ import pytest
 from eliczydlo.bledy import KsefError
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import rozstrzygnij as ksef_rozstrzygnij
 from eliczydlo.ksef import wyslij as ksef_wyslij
@@ -119,6 +120,9 @@ def _szkic_bez_proby(conn, cfg, monkeypatch) -> int:
 def _szkic_z_zamknieta_proba(conn, cfg, wysylki, monkeypatch) -> int:
     """Pierwsza wysyłka pada bez wyniku, człowiek zamyka próbę jako nie doszła. Zwraca id faktury."""
     wstaw_rachunek_wlasny_domyslny(conn)
+    # JDG: KPiR wymaga remanentu początkowego roku. Zwykłe wystawienie odmawia bez niego przed numerem, a ponowienie
+    # sprawdza to samo przed wysyłką, więc scena ma remanent tak jak prawdziwy użytkownik.
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     with httpx.Client(transport=httpx.MockTransport(_biala_lista)) as klient_bl:
         with pytest.raises(_ProcesZabityWTrakcieZadania):
             faktury_wystaw.wystaw(
