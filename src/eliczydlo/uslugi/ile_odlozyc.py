@@ -570,19 +570,42 @@ def _miesiace_zakresu(cfg: Konfiguracja, rok: int, do_m: int) -> list[str]:
 
 
 def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Decimal:
-    """Suma P_51 miesięcy styczeń..`do_m` — ta sama wielkość, którą
-    pokazuje zakładka Płatności i krok 4/6. Puste rejestry miesiąca to
-    prawdziwe zero należnego."""
+    """Suma należnego VAT za miesiące styczeń..`do_m`, liczona metodą podatnika tak jak
+    Płatności (`uslugi.rozliczenie._kwoty_vat_wg_metody`):
+
+    - miesięczna: P_51 każdego miesiąca;
+    - kwartalna: P_51 deklaracji kwartalnej za każdy kwartał kończący się do `do_m`
+      (art. 103 ust. 2 ustawy o VAT). Miesiące 1-2 kwartału nie mają wpłaty, więc
+      nadwyżka zakupów kompensuje się w tym samym kwartale, a nie przepada w miesiącu;
+    - metoda nieznana (brak profilu): odmowa z powodem, nie miesięczna liczba.
+
+    Miesiące sprzed rozpoczęcia działalności nie mają VAT-u i są pomijane. Puste
+    rejestry miesiąca to prawdziwe zero należnego."""
     suma = Decimal("0")
     for m in range(1, do_m + 1):
         okres = f"{rok}-{m:02d}"
-        suma += jpk_dane.nalezny_vat_po_obnizeniu(
-            conn,
-            okres,
-            jpk_dane.zbierz(
+        if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
+            continue
+        metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+        if metoda is None:
+            raise PodatkiError(
+                f"Brak profilu podatkowego obejmującego okres {okres} — program nie może "
+                "rozstrzygnąć, czy VAT jest miesięczny, czy kwartalny (art. 99 ust. 2 i 3 "
+                "ustawy o VAT). Uzupełnij profil w kartotece („Profile podatkowe”).",
+                kod="ile_odlozyc.metoda_vat_nieustalona",
+            )
+        if metoda and m % 3 != 0:
+            continue
+        if metoda:
+            kwartal = jpk_dane.zbierz_kwartal(
+                conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+            )
+            p_51 = kwartal.kwartal_dane.p_51_do_zaplaty
+        else:
+            p_51 = jpk_dane.zbierz(
                 conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
-            ).p_51_do_zaplaty,
-        )
+            ).p_51_do_zaplaty
+        suma += jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, p_51)
     return suma
 
 

@@ -43,6 +43,7 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import wplaty
+from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -335,6 +336,40 @@ def test_vat_nalezny_zgadza_sie_z_p51_rejestru(tmp_path, conn):
     p_51_marzec = jpk_dane.zbierz(conn, "2026-03").p_51_do_zaplaty
     assert p_51_marzec == Decimal("230.00")
     assert dane.wiersze[0].nalezne.kwota == p_51_marzec
+
+
+def _zakup_styczniowy_vat_230(conn) -> None:
+    """Zakup z KSeF z 15.01.2026: netto 1000 zł + VAT 230 zł, wpisany do rejestru zakupu."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml
+        ) VALUES ('KSEF-ZAKUP-STY', 'FZ/STY/2026', '1112223344', 'Dostawca Testowy', '1122003017',
+                  '2026-01-15', '2026-01-15', '2026-01-15', '2026-01-15', '1000.00', '230.00',
+                  '1230.00', 'PLN', 'x.xml')
+        """
+    )
+    conn.commit()
+    rv.zasilanie_zakup(conn, int(cur.lastrowid))
+
+
+def test_zestawienie_kwartalnika_liczy_vat_z_deklaracji_kwartalnej(tmp_path, conn):
+    """Kwartalnik (art. 99 ust. 2 i 3, art. 103 ust. 2 ustawy o VAT): w styczniu zakup z VAT 230 zł,
+    w marcu sprzedaż z VAT 230 zł. Deklaracja za I kwartał: 230 − 230 = 0 zł, należne 0,00 zł
+    („wyrównane”). Liczenie miesięczne dawało 0 + 230 = 230,00 zł, bo nadwyżka stycznia przepadała."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna")
+    zaksieguj_marzec(conn)
+    _zakup_styczniowy_vat_230(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert dane.do_miesiaca == "2026-03"
+    vat = dane.wiersze[0]
+    assert vat.nalezne.kwota == Decimal("0.00")
+    assert vat.roznica_tekst == "wyrównane"
 
 
 # --- wiele wpłat, wpływy, odmowy i spółka z kartoteką CIT -------------------

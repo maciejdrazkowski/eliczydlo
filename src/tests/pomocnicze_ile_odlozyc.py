@@ -35,6 +35,7 @@ def zapisz_profil(
     forma: str = "liniowy",
     od: date = date(2026, 1, 1),
     do: date | None = None,
+    czestotliwosc_jpk: str = "miesieczna",
 ) -> None:
     podatki_profil.zapisz(
         conn,
@@ -42,7 +43,7 @@ def zapisz_profil(
         obowiazuje_do=do,
         forma_opodatkowania=forma,
         status_vat="czynny",
-        czestotliwosc_jpk="miesieczna",
+        czestotliwosc_jpk=czestotliwosc_jpk,
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
         adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
