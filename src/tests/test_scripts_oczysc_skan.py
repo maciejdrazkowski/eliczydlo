@@ -29,17 +29,22 @@ oczysc_skan = _zaladuj("oczysc_skan")
 
 
 def test_duze_szare_pole_zostaje_atramentem_a_napis_w_nim_bialy():
-    # Strona 1000 x 1000 px w bieli. Pole 300 x 300 px w szarości 80, w nim biały napis 100 x 60 px
-    # (220:280, 200:300). Pole jest większe od jądra zamknięcia (25 px w skali 1/8, czyli 200 px
-    # na pełnej stronie), więc bez poprawki tło w polu równa się 80 i pole wybiela się na 255.
-    # Z poprawką tło w polu = 0,75 * 255 = 191,25. Norma 80 / 191,25 * 255 = 106,67, potem
-    # podział przez punkt bieli 0,92: 106,67 / 255 / 0,92 * 255 = 115,94, obcięte do 115.
-    bgr = np.full((1000, 1000, 3), 255, dtype=np.uint8)
-    bgr[100:400, 100:400] = 80
-    bgr[220:280, 200:300] = 255
+    # Strona 1600 x 1600 px w bieli. Pole 1200 x 1200 px (200:1400) w szarości 80, w nim biały napis
+    # 200 x 80 px (700:900 w poziomie, 760:840 w pionie). Pole ma 150 px w skali 1/8, więc jest większe
+    # od jądra zamknięcia (25 px). Bez poprawki tło w polu równa się 80 i pole wybiela się na 255.
+    # Próbka (400, 400) leży 200 px od krawędzi pola, czyli 25 px w skali 1/8. Zamknięcie i rozmycie
+    # (sigma 6 px) dają tam dokładnie 80.
+    # Papier: 95. percentyl kanału w skali 1/8 to 255, bo poniżej 255 leży 56 % pikseli (pole).
+    # Podłoga tła: 0,75 * 255 = 191,25 > 80, więc tło w próbce = 191,25.
+    # Norma: 80 / 191,25 * 255 = 106,67. Punkt bieli 0,92: 106,67 / 0,92 = 115,94, obcięte do 115.
+    bgr = np.full((1600, 1600, 3), 255, dtype=np.uint8)
+    bgr[200:1400, 200:1400] = 80
+    bgr[760:840, 700:900] = 255
 
     wynik, _ = oczysc_skan.oczysc_strone(bgr, oczysc_skan.Parametry())
 
-    assert int(wynik[150, 150, 0]) == 115
-    assert int(wynik[250, 250, 0]) == 255
+    assert int(wynik[400, 400, 0]) == 115
+    # Napis: biel 255 daje normę co najmniej 255 (po przycięciu 255), poza maską atramentu, więc zostaje biały.
+    assert int(wynik[800, 800, 0]) == 255
+    # Papier poza polem: tło 255, poza maską.
     assert int(wynik[50, 50, 0]) == 255
