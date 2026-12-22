@@ -8,7 +8,7 @@ odmowa domenowa, którą pokazuje pod przyciskiem i w oknie błędu."""
 
 from __future__ import annotations
 
-from typing import cast
+from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -26,7 +26,6 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.watek_bazy import WatekBazy
-from eliczydlo.podatki.wspolnik import OkresWspolnika
 
 _POL_OKRES = "wspolnik_zapisz_okres"
 _POL_ZAMKNIJ = "wspolnik_zamknij_okres"
@@ -262,9 +261,9 @@ class PanelWspolnika(QGroupBox):
             opis="Usunięcie okresu wspólnika",
         )
 
-    def _wypelnij_okresy(self, okresy: object) -> None:
+    def _wypelnij_okresy(self, okresy: Any) -> None:
         self._wybor_okresu.clear()
-        lista = cast(tuple[OkresWspolnika, ...], okresy)
+        lista = tuple(okresy)
         for okres in lista:
             do = okres.obowiazuje_do.isoformat() if okres.obowiazuje_do is not None else "bez końca"
             self._wybor_okresu.addItem(
