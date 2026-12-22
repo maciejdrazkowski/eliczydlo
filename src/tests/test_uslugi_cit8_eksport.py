@@ -174,6 +174,22 @@ def test_eksport_zapisuje_xml_z_liczbami_ksiag_i_zgodny_z_zestawieniem(spolka_20
     assert wpisy == 1
 
 
+def test_korzystanie_ze_zwolnienia_z_zaliczek_zapisuje_p_26_1(spolka_2026):
+    # Odpowiedź „korzysta” (art. 25 ust. 11–16) zapisuje P_26 = 1 w XML. Podatek ręcznie jak wyżej: 40 000 zł × 9 % = 3 600 zł.
+    conn, katalog = spolka_2026
+    uslugi_cit8.odpowiedz(
+        _cfg(katalog),
+        conn,
+        kontekst=kontekst_testowy("odpowiedź CIT-8"),
+        rok=2026,
+        pole="P_26_korzysta",
+        wartosc="1",
+    )
+    wynik = uslugi_cit8.eksport(_cfg(katalog), conn, kontekst=kontekst_testowy("eksport CIT-8"), rok=2026)
+    assert _pozycja(wynik.sciezka.read_bytes(), "P_26") == "1"
+    assert wynik.podatek == Decimal("3600.00")
+
+
 def test_brak_odpowiedzi_odmawia_bez_pliku(spolka_2026):
     conn, katalog = spolka_2026
     conn.execute("DELETE FROM cit8_odpowiedz WHERE rok = 2026 AND pole = 'P_315'")
