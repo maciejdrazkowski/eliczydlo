@@ -301,8 +301,21 @@ def test_wynik_powyzej_progu_niesie_zero_kosztu_i_wartosc_poczatkowa(conn, cfg):
     assert wynik.opis_kosztu == (
         "Koszt w KPiR: 0.00 zł. Wartość początkowa środka 12300.00 zł przekracza 10000 zł "
         "(art. 22d ust. 1 ustawy o PIT): koszt powstanie odpisami, gdy środek zostanie "
-        "przyjęty w ewidencji środków trwałych (kpir srodek-trwaly przyjmij --wartosc 12300.00). "
+        f"przyjęty w ewidencji środków trwałych (kpir srodek-trwaly przyjmij --wartosc 12300.00 --faktura-id {f}). "
         "Do tego czasu pozycja zostaje w skrzynce pracy."
+    )
+
+
+def test_polecenie_przyjecia_niesie_id_faktury_nie_wpisu(conn, cfg):
+    """Polecenie przyjęcia zamyka pozycję skrzynki tylko z `--faktura-id` tej faktury. Id wpisu KPiR to inna liczba
+    (faktura #2, wpis #1), więc napis musi nieść id faktury, a nie wpisu."""
+    _faktura(conn, nr="W0", netto="100.00", vat="23.00")
+    f = _faktura(conn, nr="W5", netto="12300.00", vat="2829.00")
+    wynik = _ksieguj(conn, cfg, f, srodek=True)
+    assert wynik.wpis_id != f
+    assert wynik.faktura_zakupu_id == f
+    assert wynik.opis_kosztu.endswith(
+        f"(kpir srodek-trwaly przyjmij --wartosc 12300.00 --faktura-id {f}). Do tego czasu pozycja zostaje w skrzynce pracy."
     )
 
 
@@ -655,3 +668,13 @@ def test_opis_zakupu_z_jednym_wolnym_znakiem_skraca_do_wielokropka():
     opis = kpir_model._opis_zakupu(prefiks, "Dostawca", ogon)
     assert opis == prefiks + "\u2026" + ogon
     assert len(opis) == kpir_model.MAKS_OPIS_KPIR
+
+
+def test_naprawa_srodka_podaje_stawke_jako_ulamek_ktory_program_przyjmuje(conn, cfg):
+    # Program odrzuca stawkę spoza (0, 1]: `20%` nie jest liczbą, a `20` wypada poza przedział.
+    # Podpowiedź musi podawać ułamek, a nie procent.
+    f = _faktura(conn, nr="SK13", netto="12300.00", vat="2829.00")
+    _ksieguj(conn, cfg, f, srodek=True)
+    (pozycja,) = skrzynka._pozycje_srodkow_do_przyjecia(conn)
+    assert "--stawka <ułamek, np. 0.20>" in pozycja.naprawa
+    assert "20%" not in pozycja.naprawa

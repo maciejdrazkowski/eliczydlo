@@ -154,23 +154,28 @@ def test_tytul_jpk_v7k_bez_okresu_kwartalu_daje_rodzaj_bez_okresu():
     )
 
 
-def test_tytul_kwartalny_bez_symbolu_vat_nie_wnosi_rodzaju_ni_okresu():
-    """Okres kwartału przy zaliczce miesięcznej (PIT, CIT) to ten sam błąd
-    zapisu, co `26K1`: kwartalna dopłata zapisana jako zaliczka miesięczna
-    nie dostaje ani rodzaju, ani okresu — postać dwucyfrowa `26K03` (wzór MF
-    z objaśnień) zatrzymuje odczyt tak samo jak skrócona `26K1`. Kwartalna
-    wpłata istnieje tylko po stronie VAT (Dz.U. 2026 poz. 1263, art. 103
-    ust. 2 — cytat w test_tytul_jpk_v7k_kwartalny_daje_vat_i_miesiac_
-    trzeciego_kwartalu), a zaliczki PIT i CIT płaci się miesięcznie."""
+def test_tytul_kwartalny_cit_nie_daje_rodzaju_ni_okresu():
+    """Program nie liczy kwartalnych zaliczek CIT (`podatki/cit.py` nie zna sposobu wpłacania), więc tytuł CIT
+    z okresem kwartału nie daje ani rodzaju, ani okresu: zatrzymuje odczyt tak samo jak skrócona postać `26K1`."""
     assert bank_reguly._z_tytulu("Zaliczka CIT 26K03", podatek=True)[:2] == (None, None)
-    assert bank_reguly._z_tytulu("Zaliczka PPL 26K03 / NIP 1122003017", podatek=True)[:2] == (
-        None,
-        None,
-    )
     assert bank_reguly._z_tytulu("Zaliczka CIT za I kwartał 26K1", podatek=True)[:2] == (
         None,
         None,
     )
+
+
+def test_tytul_kwartalnej_zaliczki_pit_daje_okres_konca_kwartalu():
+    """Kwartalna zaliczka PIT (art. 44 ust. 6 ustawy o PIT) jest płatna za ostatni miesiąc kwartału. Tytuł
+    `PPL 26K03` (III kwartał) daje rodzaj `zaliczka_pit` i okres 2026-09 (3 × 3), a `PIT 26K01` (skala) daje 2026-03."""
+    assert bank_reguly._z_tytulu("Zaliczka PPL 26K03 / NIP 1122003017", podatek=True)[:2] == (
+        "zaliczka_pit",
+        "2026-09",
+    )
+    assert bank_reguly._z_tytulu("PIT 26K01 / NIP 1122003017", podatek=True)[:2] == (
+        "zaliczka_pit",
+        "2026-03",
+    )
+    assert bank_reguly._z_tytulu("PPL 26K1", podatek=True)[:2] == ("zaliczka_pit", "2026-03")
 
 
 def test_tytul_niejednoznaczny_nie_daje_niczego():
@@ -936,7 +941,7 @@ def test_tytul_z_okresem_rocznym_lub_kwartalnym_nie_daje_rodzaju_wplaty():
     """Uwaga 13: dopłata roczna albo kwartalna nie jest zaliczką miesięczną."""
     assert bank_reguly._z_tytulu("PIT-36L 26R", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("CIT-8 26R", podatek=True)[0] is None
-    assert bank_reguly._z_tytulu("PPL 26K1", podatek=True)[0] is None
+    assert bank_reguly._z_tytulu("CIT 26K1", podatek=True)[0] is None
     assert bank_reguly._z_tytulu("PIT-36L 26M11", podatek=True)[:2] == (None, "2026-11")
 
 

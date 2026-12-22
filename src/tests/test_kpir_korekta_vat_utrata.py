@@ -293,3 +293,27 @@ def test_zakup_z_miesiaca_utraty_z_wyborem_pelne_nie_wchodzi_do_p48_po_decyzji(c
     assert korekty.dopisane == frozenset()
     assert uslugi_zwolnienie_vat.korekta_kosztow_vat(cfg, conn, rok=2026) is None
     assert jpk_dane.zbierz(conn, "2026-08", korekty=korekty).p_48_podatek_naliczony == Decimal("1610")
+
+
+def test_decyzja_po_zaksiegowaniu_korekty_odmawia_w_obu_kierunkach(scenariusz):
+    """Z0 (VAT 115,00 zł, marzec) ustalony, korekta kosztu za wrzesień już zaksięgowana. Drugi zakup z marca
+    Z2 (VAT 230,00 zł): ustalenie o 230,00 zł zmieniłoby P_48 bez korekty kosztu, więc odmowa przed zmianą.
+    Cofnięcie Z0 też odmawia, a wpis korekty zostaje jeden."""
+    cfg, conn = scenariusz
+    z0 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
+    uslugi_kpir.zaksieguj_korekte_vat_po_utracie_i_eksportuj(
+        cfg, conn, kontekst=kontekst_testowy("korekta VAT"), rok=2026
+    )
+    z2 = _zaksieguj_zakup_zwolniony(cfg, conn, numer="F/Z2", wplyw="2026-03-20", netto="1000.00", vat="230.00")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z2, kontekst=kontekst_testowy("zakup z marca"))
+    assert blad.value.kod == "zwiazek.korekta_juz_zaksiegowana"
+    assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza WHERE faktura_zakupu_id = ?", (z2,)).fetchone()[0] == 0
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zwolnienie_vat.cofnij_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
+    assert blad.value.kod == "zwiazek.korekta_juz_zaksiegowana"
+    assert conn.execute("SELECT COUNT(*) FROM zakup_zwiazany_ze_sprzedaza WHERE faktura_zakupu_id = ?", (z0,)).fetchone()[0] == 1
+    assert len(_wpisy_korekty(conn, "2026-09")) == 1
