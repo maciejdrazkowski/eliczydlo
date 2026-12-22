@@ -164,10 +164,13 @@ def test_kwarantanna_xsd_konczy_sie_bledem_i_nie_ksieguje_do_kpir(repo, capsys):
     conn.close()
     capsys.readouterr()
 
-    kod = _uruchom(repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", _OKRES)
+    kod = _uruchom(
+        repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", _OKRES,
+        "--kolumna", "15", "--odliczenie", "pelne",
+    )
     wyjscie = capsys.readouterr().out
     assert kod == 1
-    assert wyjscie.startswith("BŁĄD:") and "walidacji XSD" in wyjscie
+    assert wyjscie.startswith("BŁĄD (rejestr VAT):") and "walidacji XSD" in wyjscie
 
     conn = _polaczenie(repo)
     zaksiegowane = conn.execute(
