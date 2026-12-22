@@ -19,6 +19,7 @@ import json
 import re
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -810,3 +811,24 @@ def test_roznica_ten_sam_token_nowe_dane_to_kolejny_wpis_a_te_same_powtorka(
     drugi = klient.post("/cit/roznica/dodaj", data={**dane, "kwota": kwota, "opis": opis})
     assert drugi.status_code == 200, drugi.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == wpisow
+
+
+@SPOLKA
+def test_zaliczka_bez_okresu_nie_ma_domyslnego_okresu_na_stronie(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Pole okresu przy zaliczce zapisanej przed podziałem okresów jest wymagane, więc bez pustej opcji przeglądarka
+    sama zaznacza pierwszy okres i wysyła go jako wybór użytkownika. Strona ma pusty „wybierz” jak okno.
+    Dane atrapowe: jedna wpłata 10 000,00 zł za wrzesień i dwa okresy do wyboru."""
+    _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    zaliczka = SimpleNamespace(
+        id=7,
+        data_wplaty="2027-09-20",
+        okres="2027-09",
+        kwota="10000,00",
+        okresy=((1, "2026/2027"), (2, "2027/2028")),
+    )
+    monkeypatch.setattr(polecenia, "zaliczki_cit_bez_okresu", lambda cfg, conn, *, kontekst: [zaliczka])
+    tekst = klient.get("/cit").text
+    assert 'name="okres_obrotowy" required>' in tekst
+    assert '<option value="" selected>— wybierz okres —</option><option value="1">nr 1: 2026/2027</option>' in tekst
