@@ -34,7 +34,14 @@ from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury import korekta as faktury_korekta
 from eliczydlo.core.kwoty import parsuj_kwote
-from eliczydlo.faktury.model import STAWKI_ZALICZKI, DaneFaktury, DaneZaliczki, ZaliczkaRozliczana, podsumuj_pozycje
+from eliczydlo.faktury.model import (
+    STAWKI_ZALICZKI,
+    DaneFaktury,
+    DaneZaliczki,
+    PozycjaFaktury,
+    ZaliczkaRozliczana,
+    podsumuj_pozycje,
+)
 from eliczydlo.faktury.numeracja import Seria
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
@@ -2278,6 +2285,15 @@ def _wiersz_zaliczki_do_wykonania(conn: sqlite3.Connection, zaliczka_id: int) ->
     return wiersz
 
 
+PozycjeZamowienia = tuple[tuple[str, Decimal, str, Decimal, str, bool], ...]
+
+
+def _pozycje_zamowienia(pozycje: tuple[PozycjaFaktury, ...]) -> PozycjeZamowienia:
+    """Pozycje zamówienia do porównania zestawu zaliczek: nazwa, ilość, jednostka, cena netto, stawka VAT i
+    załącznik 15. Kolejność odpada, bo o zamówieniu decyduje zestaw pozycji, a nie kolejność na wydruku."""
+    return tuple(sorted((p.nazwa, p.ilosc, p.jm, p.cena_netto, p.stawka_vat, p.zalacznik_15) for p in pozycje))
+
+
 def zaksieguj_wykonanie_zaliczki(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2292,7 +2308,8 @@ def zaksieguj_wykonanie_zaliczki(
 
     Jedna zaliczka może pokryć zamówienie w całości, ale tak samo kilka zaliczek tego samego nabywcy, z których
     każda niesie w XML pełne zamówienie. Suma brutto zestawu musi równać się brutto zamówienia; cena zamówienia
-    bierze się z pozycji XML zaliczek, a nie z wpisu właściciela. Odmowy padają przed zapisem."""
+    bierze się z pozycji XML zaliczek, a nie z wpisu właściciela. Pozycje każdej zaliczki muszą być te same, bo
+    zaliczki o tym samym brutto mogą należeć do różnych zamówień. Odmowy padają przed zapisem."""
     _wymagaj_kpir(cfg)
     if not zaliczki_ids:
         raise FakturyError("Podaj co najmniej jedną zaliczkę zamówienia.", kod="faktury.wykonanie_zaliczki")
@@ -2302,6 +2319,7 @@ def zaksieguj_wykonanie_zaliczki(
     wiersze = [_wiersz_zaliczki_do_wykonania(conn, zaliczka_id) for zaliczka_id in zaliczki_ids]
     pierwszy = wiersze[0]
     zamowienie_brutto: Decimal | None = None
+    pozycje_zamowienia: PozycjeZamowienia | None = None
     zaliczki: list[DaneZaliczki] = []
     for wiersz in wiersze:
         zamowienie = faktury_odtworz.odtworz_z_bazy(conn, wiersz["id"])
@@ -2310,12 +2328,21 @@ def zaksieguj_wykonanie_zaliczki(
             zamowienie.data_wystawienia,
             nabywca_podatnik=zamowienie.nabywca.czy_podatnik,
         ).brutto
+        pozycje = _pozycje_zamowienia(zamowienie.pozycje)
         if zamowienie_brutto is None:
             zamowienie_brutto = brutto
+            pozycje_zamowienia = pozycje
         elif brutto != zamowienie_brutto:
             raise FakturyError(
                 f"Zaliczka {wiersz['numer']} niesie zamówienie {brutto} zł brutto, a {pierwszy['numer']} "
                 f"{zamowienie_brutto} zł brutto: to nie jest jedno zamówienie.",
+                kod="faktury.wykonanie_zaliczki",
+            )
+        elif pozycje != pozycje_zamowienia:
+            raise FakturyError(
+                f"Zaliczka {wiersz['numer']} niesie inne pozycje zamówienia niż {pierwszy['numer']} (nazwa, ilość, "
+                "cena, stawka VAT albo załącznik 15): to nie jest jedno zamówienie. Zaliczki o tym samym brutto "
+                "mogą należeć do różnych zamówień, więc program nie łączy ich w jedno wykonanie.",
                 kod="faktury.wykonanie_zaliczki",
             )
         if wiersz["nabywca_nip"] != pierwszy["nabywca_nip"]:

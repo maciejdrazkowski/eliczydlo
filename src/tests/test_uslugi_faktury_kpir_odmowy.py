@@ -848,6 +848,53 @@ def test_wykonanie_zaliczki_odmawia_gdy_roz_ma_otwarta_probe(conn, cfg, kontekst
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed
 
 
+def _zaliczka_na_zamowienie(conn, cfg, kontekst, *, nazwa: str, kwota: str) -> int:
+    """ZAL offline na zamówienie z jedną pozycją: 1000,00 zł netto, VAT 23 %, czyli 1230,00 zł brutto.
+    Offline nie zużywa numeru KSeF, więc kilka zaliczek w jednym teście się nie zderza."""
+
+    def zbuduj(numer: str) -> DaneFaktury:
+        return replace(
+            _zbuduj_zaliczke(numer),
+            pozycje=(
+                PozycjaFaktury(
+                    nazwa=nazwa, ilosc=Decimal("1"), jm="szt", cena_netto=Decimal("1000.00"), stawka_vat="23"
+                ),
+            ),
+            zaliczka=DaneZaliczki(kwota_zaplaty=Decimal(kwota), stawka="23", data_otrzymania=date(2026, 8, 25)),
+        )
+
+    wynik = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg,
+        conn,
+        zbuduj,
+        rok=2026,
+        nabywca_nip="1111111111",
+        tryb="offline",
+        srodowisko="test",
+        kontekst=kontekst,
+        seria="ZAL",
+    )
+    return wynik.wystawienie.faktura_id
+
+
+def test_wykonanie_zestawu_zaliczek_odmawia_gdy_pozycje_zamowien_sa_rozne(conn, cfg, kontekst):
+    """Dwie zaliczki po 615,00 zł brutto, każda na inne zamówienie („Strona” i „Audyt”), ale obie po 1000,00 zł netto
+    i 1230,00 zł brutto. Brutto zamówień i nabywca się zgadzają, a 615 + 615 = 1230, więc sama suma przechodziła:
+    w KPiR powstałby przychód 1000,00 zł za dwa zamówienia, żadne nie opłacone w całości. Odmowa ma paś
+    przed zapisem: KPiR nie dostaje wpisu."""
+    zal_strona = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Strona", kwota="615.00")
+    zal_audyt = _zaliczka_na_zamowienie(conn, cfg, kontekst, nazwa="Audyt", kwota="615.00")
+    przed = _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'")
+
+    with pytest.raises(FakturyError) as blad:
+        uslugi_faktury.zaksieguj_wykonanie_zaliczki(
+            cfg, conn, (zal_strona, zal_audyt), data_wykonania=date(2026, 9, 10), kontekst=kontekst
+        )
+    assert blad.value.kod == "faktury.wykonanie_zaliczki"
+    assert "inne pozycje zamówienia" in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == przed
+
+
 # --- Wiersz poleceń `faktury zaliczka`: wynik po wysyłce ----------------------
 #
 # Polecenie nie niesie `http`, więc KSeF nie da się podstawić tak jak w usłudze. Test podmienia
