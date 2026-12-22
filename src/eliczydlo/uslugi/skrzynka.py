@@ -1055,6 +1055,31 @@ _BRAK_KARTOTEKI_CIT = _BrakTerminu(
 )
 
 
+#: Spółka na ryczałcie od dochodów spółek nie podlega CIT na zasadach art. 19 (art. 28h ust. 1 ustawy o CIT),
+#: więc jej zaliczek CIT i CIT-8 program nie liczy. To powód, nie termin: pozycja nie wpisuje żadnej daty.
+_BRAK_RYCZALT_CIT = _BrakTerminu(
+    identyfikator="termin:cit-ryczalt-poza-programem",
+    tytul="Ryczałt od dochodów spółek: zaliczki CIT i CIT-8 poza programem",
+    zdanie=(
+        "Spółka jest na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT), więc nie podlega "
+        "opodatkowaniu na zasadach art. 19. Program nie liczy jej zaliczek CIT ani CIT-8: rozlicza je poza programem."
+    ),
+    cel_nawigacji="Podatek CIT",
+    naprawa=(
+        "Nic do zrobienia w programie. Jeśli status w kartotece jest zły, popraw go: "
+        "python -m eliczydlo cit profil ustal --od <RRRR-MM-DD> "
+        "--status <maly|rozpoczynajacy|pozostaly|ryczalt> --zaliczki <miesieczna|kwartalna> --podstawa '<skąd wiadomo>'"
+    ),
+)
+
+
+def _spolka_ryczalt(conn: sqlite3.Connection, dzisiaj: date) -> bool:
+    """Kartoteka CIT obowiązująca dziś to ryczałt od dochodów spółek. Bez kartoteki odpowiedź brzmi nie;
+    brak kartoteki zgłasza zaliczka (`_BRAK_KARTOTEKI_CIT`)."""
+    profil = uslugi_cit.profil_lub_brak(conn, na_dzien=dzisiaj)
+    return profil is not None and profil.status_podatnika == "ryczalt"
+
+
 def _brak_okresu_na_dzis(dzisiaj: date) -> _BrakTerminu:
     """Okresy w bazie SĄ, ale dzisiejszy dzień do żadnego nie należy —
     luka między okresami albo dzień sprzed pierwszego z nich. Zaliczka
@@ -1101,6 +1126,8 @@ def _termin_zaliczki_cit(
     Zaliczka za ostatni miesiąc albo kwartał roku podatkowego ma termin już w następnym roku, więc
     najpierw liczą się miesiące okresu, który skończył się przed `dzisiaj`. Odpada on, gdy odnotowano
     złożenie CIT-8 za ten okres: zaliczki za ostatni miesiąc wtedy się nie wpłaca (art. 25 ust. 1a ustawy o CIT)."""
+    if _spolka_ryczalt(conn, dzisiaj):
+        return None, _BRAK_RYCZALT_CIT
     zakonczone = [o for o in ksiegi_model.okresy(conn) if o.data_do < dzisiaj]
     if zakonczone:
         poprzedni = max(zakonczone, key=lambda o: o.data_do)
@@ -1441,8 +1468,11 @@ def _terminy_spolki(
         if o.data_do < dzisiaj and (o == zakonczony or _termin_cit8(o.data_do) >= dzisiaj)
     ]:
         # Złożenie nieodrzucone za rok okresu zdejmuje termin; naprawa podaje rodzaj i rok wprost.
+        # CIT-8 spółki na ryczałcie jest poza programem (`_BRAK_RYCZALT_CIT`), więc termin się nie wpisuje.
         rok = str(zamkniety.data_od.year)
-        if not zlozenia_model.zlozono_warunkiem(conn, zlozenia_model.WARUNEK_CIT8, rok):
+        if not _spolka_ryczalt(conn, dzisiaj) and not zlozenia_model.zlozono_warunkiem(
+            conn, zlozenia_model.WARUNEK_CIT8, rok
+        ):
             przesuwane.append(
                 (
                     _termin_cit8(zamkniety.data_do),

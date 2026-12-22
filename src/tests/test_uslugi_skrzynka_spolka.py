@@ -113,7 +113,7 @@ def _zaloz(
 
 
 def _ustal_kartoteke(
-    podmiot: Podmiot, czestotliwosc: str, *, obowiazuje_od: date = _START
+    podmiot: Podmiot, czestotliwosc: str, *, obowiazuje_od: date = _START, status_podatnika: str = "maly"
 ) -> None:
     """Kartoteka podatkowa spółki — od warunek konieczny
     tego, żeby program w ogóle znał termin zaliczki CIT."""
@@ -121,7 +121,7 @@ def _ustal_kartoteke(
         podmiot.conn,
         kontekst=kontekst_testowy("kartoteka CIT", nip=podmiot.nip),
         obowiazuje_od=obowiazuje_od,
-        status_podatnika="maly",
+        status_podatnika=status_podatnika,  # type: ignore[arg-type]
         czestotliwosc_zaliczek=czestotliwosc,  # type: ignore[arg-type]
         podstawa="przychód roku poprzedniego poniżej limitu — uchwała nr 1",
     )
@@ -155,8 +155,7 @@ def spolka_bez_okresu(tmp_path: Path):
     podmiot.conn.close()
 
 
-@pytest.fixture
-def spolka_po_pierwszym_roku(tmp_path: Path):
+def _spolka_po_pierwszym_roku(tmp_path: Path, nazwa: str, status_podatnika: str):
     """Spółka w LUTYM 2026 z ZAKOŃCZONYM i ZAPIECZĘTOWANYM okresem 2025
     oraz otwartym 2026 — stan, w którym obowiązek złożenia CIT-8 i
     sporządzenia sprawozdania jest realny.
@@ -164,7 +163,7 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
     Ten podmiot istnieje przez: do terminy roczne
     liczyły się wyłącznie z okresu OTWARTEGO zawierającego dziś, więc
     znikały z ekranu dokładnie wtedy, gdy stawały się prawdziwe."""
-    podmiot = _zaloz(tmp_path, "sp_zoo", "spolka-po-roku", NIP_TESTOWY_SPOLKA)
+    podmiot = _zaloz(tmp_path, "sp_zoo", nazwa, NIP_TESTOWY_SPOLKA)
     kontekst = kontekst_testowy("przygotowanie ksiąg", nip=NIP_TESTOWY_SPOLKA)
     uslugi_ksiegi.zasiej_plan_kont(
         podmiot.conn, kontekst=kontekst, obowiazuje_od=date(2025, 1, 1)
@@ -196,9 +195,19 @@ def spolka_po_pierwszym_roku(tmp_path: Path):
         podmiot.conn, kontekst=kontekst, nazwa="2026", data_od=_START, data_do=_KONIEC
     )
     osoba.ustal(podmiot.conn, nazwa="Anna Testowa", od=_START)
-    _ustal_kartoteke(podmiot, "miesieczna", obowiazuje_od=date(2025, 1, 1))
+    _ustal_kartoteke(podmiot, "miesieczna", obowiazuje_od=date(2025, 1, 1), status_podatnika=status_podatnika)
     yield podmiot
     podmiot.conn.close()
+
+
+@pytest.fixture
+def spolka_po_pierwszym_roku(tmp_path: Path):
+    yield from _spolka_po_pierwszym_roku(tmp_path, "spolka-po-roku", "maly")
+
+
+@pytest.fixture
+def spolka_ryczalt_po_roku(tmp_path: Path):
+    yield from _spolka_po_pierwszym_roku(tmp_path, "spolka-ryczalt-po-roku", "ryczalt")
 
 
 @pytest.fixture
@@ -247,6 +256,17 @@ def jdg(tmp_path: Path):
 
 def _skrzynka(podmiot: Podmiot) -> uslugi_skrzynka.Skrzynka:
     return _skrzynka_w_dniu(podmiot, _DZISIAJ)
+
+
+def test_ryczalt_nie_ma_cit8_ani_zaliczek_cit_w_skrzynce(spolka_ryczalt_po_roku: Podmiot) -> None:
+    """Spółka na ryczałcie od dochodów spółek (art. 28h ust. 1 ustawy o CIT) rozlicza CIT poza programem: nie ma
+    jej CIT-8 za 2025 (termin 31.03.2026) ani zaliczek CIT. Przed poprawką termin CIT-8 wisiał na liście, a zaliczka
+    dawała zdanie o braku kolejnej zaliczki. Zostaje jeden brak z powodem."""
+    tytuly = [p.tytul for p in _skrzynka_w_dniu(spolka_ryczalt_po_roku, date(2026, 2, 10)).pozycje]
+
+    assert not [t for t in tytuly if t.startswith("CIT-8 za okres obrotowy")], tytuly
+    assert not [t for t in tytuly if t.startswith("Brak kolejnej zaliczki CIT")], tytuly
+    assert [t for t in tytuly if t.startswith("Ryczałt od dochodów spółek")], tytuly
 
 
 def _skrzynka_w_dniu(podmiot: Podmiot, dzisiaj: date) -> uslugi_skrzynka.Skrzynka:
