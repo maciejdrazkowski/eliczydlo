@@ -13,6 +13,7 @@ import json
 import smtplib
 import sqlite3
 from email.message import EmailMessage
+from email.utils import getaddresses
 from pathlib import Path
 
 import pytest
@@ -54,6 +55,10 @@ class AtrapaSMTP:
     def send_message(self, msg: EmailMessage) -> dict[str, object]:
         if self._awaria is not None:
             raise self._awaria
+        adresaci = {adres for _, adres in getaddresses(msg.get_all("To", []))}
+        if adresaci and adresaci <= set(self._odrzuceni):
+            # Jak smtplib.sendmail: gdy nikt nie przyjęty, wyjątek zamiast słownika (smtplib.py:887-899).
+            raise smtplib.SMTPRecipientsRefused({a: self._odrzuceni[a] for a in adresaci})
         self.wyslane.append(msg)
         return dict(self._odrzuceni)
 
@@ -299,7 +304,9 @@ def test_wszyscy_odrzuceni_sa_bledem_i_wpisem_nieudana(
             kontekst=kontekst_testowy(),
             klient=atrapa,
         )
-    assert blad.value.kod == "faktury.email_odbiorcy_odrzuceni"
+    assert blad.value.kod == "faktury.email_smtp"
+    assert "Nic nie wysłano" in str(blad.value)
+    assert atrapa.wyslane == []
     assert _wpisy_dziennika(conn) == ["faktura_email_wyslana.proba", "faktura_email_wyslana.nieudana"]
 
 
