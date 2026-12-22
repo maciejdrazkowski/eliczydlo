@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- DRA za miesiąc po wyczerpaniu rocznego limitu 30-krotności podstawy liczy emerytalne i rentowe od przyciętej podstawy, czyli zero, i nie odmawia zerowych składek; X.02 niesie tę podstawę, a wypadkowa i X.04 idą od pełnej podstawy.
 - Kreator faktury, okno i strona: „Sprawdź NIP” sprawdza kontrahenta na datę sprzedaży z pola „Data sprzedaży”, a nie na dzisiaj, więc status potrzebny przy metodzie kasowej trafia pod właściwy dzień. Dla daty z przyszłości program nie pyta wykazu i mówi, w którym dniu sprawdzić.
 - Okres ubezpieczenia: zamknięty okres z błędną datą końca można poprawić (okno, strona, CLI). Zmiana przelicza tylko miesiące w poprawianym zakresie, a rozliczony miesiąc wymaga potwierdzenia korekty DRA, tak jak przy zamknięciu.
 - Okres ubezpieczenia: zamknięcie okresu z DRA za rozliczone miesiące wymaga potwierdzenia korekty DRA, a nie odmawia bezwarunkowo; program nie cofa złożonej DRA.
