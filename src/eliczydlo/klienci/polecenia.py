@@ -11782,6 +11782,27 @@ def usun_nieobecnosc_zus_rsa(
     )
 
 
+def zloz_wniosek_wyrownania_macierzynskiego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    miesiac_naleznosci: str,
+    data_porodu_tekst: str,
+) -> int:
+    """Wniosek o wyrównanie do 100 % (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311: ta sama funkcja co CLI
+    `place zasilek-zus wniosek-wyrownania`. Okno i strona przekazują napisy z formularza. Zwraca numer wniosku."""
+    return uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        miesiac_naleznosci=miesiac_naleznosci,
+        data_porodu_tekst=data_porodu_tekst,
+    )
+
+
 def nieobecnosci_miesiaca_dra(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> tuple[uslugi_place.WpisNieobecnosci, ...]:

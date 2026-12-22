@@ -15800,6 +15800,28 @@ def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_place_zasilek_zus_wniosek_wyrownania(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wniosek_id = uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place zasilek-zus wniosek-wyrownania"),
+            umowa_id=args.umowa,
+            miesiac_naleznosci=args.miesiac,
+            data_porodu_tekst=args.data_porodu,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Złożono wniosek o wyrównanie do 100 % nr {wniosek_id} na listę za {args.miesiac}.")
+    return 0
+
+
 def _polecenie_place_nieobecnosci(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import place as uslugi_place
 
@@ -23327,6 +23349,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
     )
     place_zasilek_usun.add_argument("--id", type=int, required=True, help="numer z `place nieobecnosci`")
+    place_zasilek_wniosek = place_zasilek_sub.add_parser(
+        "wniosek-wyrownania",
+        help="wniosek o jednorazowe wyrównanie do 100 %% za urlop macierzyński (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311",
+    )
+    place_zasilek_wniosek.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_zasilek_wniosek.add_argument(
+        "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc należności, na którego listę wchodzi wyrównanie"
+    )
+    place_zasilek_wniosek.add_argument(
+        "--data-porodu", required=True, metavar="RRRR-MM-DD", help="data porodu; od niej liczy się pierwszy rok życia dziecka"
+    )
     place_nieobecnosci_parser = place_sub.add_parser(
         "nieobecnosci", help="nieobecności, które DRA płatnika za miesiąc wypłaty niesie (331 i zasiłki ZUS)"
     )
@@ -25143,6 +25176,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_zasilek_zus(args)
             if args.place_zasilek_polecenie == "usun":
                 return _polecenie_place_zasilek_zus_usun(args)
+            if args.place_zasilek_polecenie == "wniosek-wyrownania":
+                return _polecenie_place_zasilek_zus_wniosek_wyrownania(args)
         if args.place_polecenie == "nieobecnosci":
             return _polecenie_place_nieobecnosci(args)
         if args.place_polecenie == "nkup":

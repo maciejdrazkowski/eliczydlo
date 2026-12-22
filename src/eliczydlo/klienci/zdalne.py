@@ -344,6 +344,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zloz_zawiadomienie_estonski",
     "dodaj_nieobecnosc_listy_plac",
     "dodaj_nieobecnosc_zus_rsa",
+    "zloz_wniosek_wyrownania_macierzynskiego",
     "dodaj_przychod_ryczalt",
     "zaksieguj_przychod",
     "drukuj_ksiege",

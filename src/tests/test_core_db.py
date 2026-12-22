@@ -316,6 +316,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0374_pit36_stan_cywilny",
         "0401_proba_skrot_pliku",
         "0402_znacznik_podmiotu_nadwyzka_chorobowa",
+        "0403_wyrownanie_macierzynskiego_miesiac",
         "0404_pozycja_ryczalt_zlecenia",
         "0406_chorobowa_wspolnika_zmiana",
         "0410_ryczalt_korekta_zdjecie_z_wiersza",
