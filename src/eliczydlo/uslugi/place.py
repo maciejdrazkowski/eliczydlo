@@ -3152,10 +3152,16 @@ z kodem 311, 319 i 327. Gdy to podwyższenie wychodzi (kwota dodatnia, płatnik 
                 f"({istniejacy.okres_od.isoformat()}–{istniejacy.okres_do.isoformat()}).",
                 kod="place.okres",
             )
-    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
         raise NieprawidloweDaneError(
             f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na wynagrodzenie za czas choroby tej "
             "osoby na liście płac (art. 92 KP). Ten sam dzień nie może być płatny dwa razy: zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
+    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Zasiłek {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na zasiłek tej osoby z innej umowy "
+            "(art. 11 ustawy zasiłkowej). Ten sam dzień nie może być płatny dwa razy: zostaw jeden z wpisów.",
             kod="place.okres",
         )
     if kwota is not None and lista_plac.umowa_ma_pozycje_w_miesiacu(conn, umowa_id, miesiac_naleznosci):
@@ -4010,10 +4016,17 @@ def dodaj_nieobecnosc_listy_plac(
                 f"({istniejaca.okres_od.isoformat()}–{istniejaca.okres_do.isoformat()}).",
                 kod="place.okres",
             )
-    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+    if place_zasilek_zus.liczba_w_okresie_osoby(conn, umowa.ubezpieczony_id, okres_od, okres_do):
         raise NieprawidloweDaneError(
             f"Wynagrodzenie za czas choroby {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na zasiłek ZUS "
             "tej osoby (art. 92 KP i art. 11 ustawy zasiłkowej). Ten sam dzień nie może być płatny dwa razy: "
+            "zostaw jeden z wpisów.",
+            kod="place.okres",
+        )
+    if lista_plac.liczba_nieobecnosci_osoby_w_okresie(conn, umowa.ubezpieczony_id, okres_od, okres_do):
+        raise NieprawidloweDaneError(
+            f"Wynagrodzenie za czas choroby {okres_od.isoformat()}–{okres_do.isoformat()} nachodzi na inną "
+            "nieobecność tej osoby na liście płac (art. 92 KP). Ten sam dzień nie może być płatny dwa razy: "
             "zostaw jeden z wpisów.",
             kod="place.okres",
         )
