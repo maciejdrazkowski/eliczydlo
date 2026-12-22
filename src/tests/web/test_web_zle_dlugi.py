@@ -108,5 +108,6 @@ def test_wpis_nieistniejacego_rozrachunku_odmawia_bez_zapisu(
         },
     )
     assert odp.status_code == 200
+    assert "Nie ma rozrachunku o identyfikatorze 999" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rodzaj IN ('nkup', 'przychod_niepodatkowy')") == 0
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM zly_dlug_cit") == 0
