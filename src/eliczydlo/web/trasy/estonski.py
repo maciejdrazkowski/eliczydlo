@@ -272,9 +272,11 @@ def wplata_cofnij(
             ),
         ))
 
+    # Cofnięcie nie niesie ostrzeżeń: wynik to potwierdzenie, więc widok przeładowuje się i pokazuje nowe kwoty.
     return uruchom(
         request, EKRAN, operacja="estonski_wplata_cofnij", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
         odnow_token="tok-wynik-estonski-wplata-cofnij",
     )
 
