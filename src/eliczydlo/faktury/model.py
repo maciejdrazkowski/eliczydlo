@@ -198,6 +198,15 @@ def _czy_mpp_obowiazkowy(
     return any(p.zalacznik_15 for p in pozycje) and brutto_pln > prog
 
 
+def _opis_mpp(obowiazkowy: bool) -> str:
+    """Tekst P_18A dla okna potwierdzenia i PDF (ten sam dla wszystkich rodzajów faktur)."""
+    return (
+        "obowiązkowy mechanizm podzielonej płatności (MPP)"
+        if obowiazkowy
+        else "mechanizm podzielonej płatności nieobowiązkowy"
+    )
+
+
 @dataclass(frozen=True)
 class Sumy:
     """Podsumowanie pozycji faktury per stawka VAT oraz łącznie, szew „przygotuj / wyślij". Dialog potwierdzenia
@@ -269,11 +278,7 @@ def podsumuj_pozycje(
     brutto = netto + vat + vat_panstwa
 
     mpp_obowiazkowy = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs)
-    mpp_obowiazkowy_opis = (
-        "obowiązkowy mechanizm podzielonej płatności (MPP)"
-        if mpp_obowiazkowy
-        else "mechanizm podzielonej płatności nieobowiązkowy"
-    )
+    mpp_obowiazkowy_opis = _opis_mpp(mpp_obowiazkowy)
 
     return Sumy(
         per_stawka=per_stawka,
@@ -432,8 +437,11 @@ def _rozbij_brutto(stawka: str, brutto: Decimal, na_dzien: date) -> tuple[Decima
 _ZERO3: tuple[Decimal, Decimal, Decimal] = (Decimal("0.00"),) * 3
 
 
-def _sumy_z_stawek(per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]]) -> Sumy:
-    """Sumy dokumentu z gotowych kwot per stawka (netto, VAT, brutto)."""
+def _sumy_z_stawek(
+    per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]], *, mpp_obowiazkowy: bool = False
+) -> Sumy:
+    """Sumy dokumentu z gotowych kwot per stawka (netto, VAT, brutto). `mpp_obowiazkowy` podaje
+    wołający, bo to on zna kwotę należności tego dokumentu (zaliczka, pozostało do zapłaty)."""
     netto = sum((n for n, _v, _b in per_stawka.values()), Decimal("0.00"))
     vat = sum((v for _n, v, _b in per_stawka.values()), Decimal("0.00"))
     return Sumy(
@@ -441,13 +449,17 @@ def _sumy_z_stawek(per_stawka: dict[str, tuple[Decimal, Decimal, Decimal]]) -> S
         netto=netto,
         vat=vat,
         brutto=netto + vat,
-        mpp_obowiazkowy=False,
-        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+        mpp_obowiazkowy=mpp_obowiazkowy,
+        mpp_obowiazkowy_opis=_opis_mpp(mpp_obowiazkowy),
     )
 
 
 def podsumuj_rozliczenie(
-    pozycje: tuple["PozycjaFaktury", ...], zaliczki: tuple[ZaliczkaRozliczana, ...], na_dzien: date
+    pozycje: tuple["PozycjaFaktury", ...],
+    zaliczki: tuple[ZaliczkaRozliczana, ...],
+    na_dzien: date,
+    *,
+    kurs: Decimal | None = None,
 ) -> Sumy:
     """Sumy faktury rozliczeniowej (ROZ, art. 106f ust. 3): kwota pozostała do zapłaty, czyli
     brutto CAŁEGO zamówienia minus brutto zaliczek, rozdzielona na stawki PROPORCJĄ brutto
@@ -475,7 +487,10 @@ def podsumuj_rozliczenie(
         per_stawka[stawka] = _rozbij_brutto(stawka, brutto, na_dzien)
     ostatnia = stawki[-1]
     per_stawka[ostatnia] = _rozbij_brutto(ostatnia, pozostalo - rozdzielone, na_dzien)
-    return _sumy_z_stawek(per_stawka)
+    # MPP liczy się od należności TEJ faktury (art. 106e ust. 1 pkt 18a: kwota należności ogółem
+    # wynikająca z faktury), czyli od pozostało do zapłaty, a nie od zamówienia.
+    mpp = _czy_mpp_obowiazkowy(pozycje, pozostalo, na_dzien, kurs)
+    return _sumy_z_stawek(per_stawka, mpp_obowiazkowy=mpp)
 
 
 def podsumuj_roznice_rozliczenia(po: Sumy, przed: Sumy) -> Sumy:
@@ -489,17 +504,25 @@ def podsumuj_roznice_rozliczenia(po: Sumy, przed: Sumy) -> Sumy:
         roznica = (n1 - n0, v1 - v0, b1 - b0)
         if any(roznica):
             per_stawka[stawka] = roznica
-    return _sumy_z_stawek(per_stawka)
+    # Kwota należności ROZ po korekcie (nie różnica) decyduje o MPP, więc flaga idzie z `po`.
+    return _sumy_z_stawek(per_stawka, mpp_obowiazkowy=po.mpp_obowiazkowy)
 
 
-def podsumuj_korekte_zaliczki(po: DaneZaliczki, przed: DaneZaliczki) -> Sumy:
+def podsumuj_korekte_zaliczki(
+    po: DaneZaliczki,
+    przed: DaneZaliczki,
+    pozycje: tuple["PozycjaFaktury", ...],
+    na_dzien: date,
+    *,
+    kurs: Decimal | None = None,
+) -> Sumy:
     """Sumy korekty zaliczki (KOR_ZAL): różnica sum zaliczki po i przed korektą. Każda strona
     liczy K_P ze wzoru na już zaokrąglonych kwotach, więc P_13 + P_14 = P_15 dokładnie, a VAT po
     korekcie zgadza się z tym, co trafia do rejestru."""
     if po.stawka != przed.stawka:
         raise ValueError(f"Korekta zaliczki nie może zmienić stawki ({przed.stawka!r} na {po.stawka!r}).")
-    s_po = podsumuj_zaliczke(po)
-    s_przed = podsumuj_zaliczke(przed)
+    s_po = podsumuj_zaliczke(po, pozycje, na_dzien, kurs=kurs)
+    s_przed = podsumuj_zaliczke(przed, pozycje, na_dzien, kurs=kurs)
     netto = s_po.netto - s_przed.netto
     vat = s_po.vat - s_przed.vat
     brutto = s_po.brutto - s_przed.brutto
@@ -508,25 +531,33 @@ def podsumuj_korekte_zaliczki(po: DaneZaliczki, przed: DaneZaliczki) -> Sumy:
         netto=netto,
         vat=vat,
         brutto=brutto,
-        mpp_obowiazkowy=False,
-        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+        mpp_obowiazkowy=s_po.mpp_obowiazkowy,
+        mpp_obowiazkowy_opis=s_po.mpp_obowiazkowy_opis,
     )
 
 
-def podsumuj_zaliczke(zaliczka: DaneZaliczki) -> Sumy:
+def podsumuj_zaliczke(
+    zaliczka: DaneZaliczki,
+    pozycje: tuple["PozycjaFaktury", ...],
+    na_dzien: date,
+    *,
+    kurs: Decimal | None = None,
+) -> Sumy:
     """Sumy faktury zaliczkowej: kwoty ZALICZKI, nie zamówienia. Netto to
     Z_B minus K_P, podatek to K_P, brutto to Z_B. Pozycje zamówienia są
-    tylko opisem (art. 106f ust. 1 pkt 4) i do sum nie wchodzą."""
+    tylko opisem (art. 106f ust. 1 pkt 4) i do sum nie wchodzą, ale złączone z
+    zaliczką decydują o MPP: próg liczy się od Z_B tej zaliczki, nie od zamówienia."""
     netto = zaliczka.netto
     vat = zaliczka.kwota_podatku
     brutto = zaliczka.kwota_zaplaty
+    mpp = _czy_mpp_obowiazkowy(pozycje, brutto, na_dzien, kurs)
     return Sumy(
         per_stawka={zaliczka.stawka: (netto, vat, brutto)},
         netto=netto,
         vat=vat,
         brutto=brutto,
-        mpp_obowiazkowy=False,
-        mpp_obowiazkowy_opis="mechanizm podzielonej płatności nieobowiązkowy",
+        mpp_obowiazkowy=mpp,
+        mpp_obowiazkowy_opis=_opis_mpp(mpp),
     )
 
 
@@ -724,11 +755,6 @@ class DaneFaktury:
                 raise ValueError("Faktura rozliczeniowa wymaga trybu VAT (nie zwolnienia art. 113).")
             if not kor_roz and any(p.stan_przed for p in self.pozycje):
                 raise ValueError("Faktura rozliczeniowa nie ma wierszy stanu przed korektą.")
-            if any(p.zalacznik_15 for p in self.pozycje):
-                raise ValueError(
-                    "Faktura rozliczeniowa z pozycją z załącznika nr 15 wymaga obsługi MPP, "
-                    "której program jeszcze nie prowadzi."
-                )
             # Odmowa (zaliczki przekraczają zamówienie, nic nie zostaje) pada tu,
             # a nie przy pierwszym odczycie sum. Dla KOR_ROZ liczy się stan PO korekcie.
             if kor_roz:
@@ -736,6 +762,7 @@ class DaneFaktury:
                     tuple(p for p in self.pozycje if not p.stan_przed),
                     self.rozliczone_zaliczki,
                     self.data_sprzedazy,
+                    kurs=None if self.kurs is None else self.kurs.kurs,
                 )
             else:
                 _ = self._sumy
@@ -1076,20 +1103,27 @@ class DaneFaktury:
         liczące sumy i regułę MPP, żeby ścieżka `wystaw`/`fa3` (poniższe
         właściwości) i szew „przygotuj / wyślij" w GUI nie miały dwóch
         niezależnych implementacji tej samej arytmetyki."""
+        # Kurs VAT przelicza brutto z waluty na złote tylko do progu MPP. Waluta obca bez kursu
+        # odrzucana jest w `_sprawdz_walute`, więc tu `kurs` bywa `None` tylko dla PLN.
+        kurs = None if self.kurs is None else self.kurs.kurs
         if self.korekta is not None and self.korekta.rodzaj_korygowanej == "ZAL":
             assert self.zaliczka is not None and self.korekta.zaliczka_przed is not None
-            return podsumuj_korekte_zaliczki(self.zaliczka, self.korekta.zaliczka_przed)
+            return podsumuj_korekte_zaliczki(
+                self.zaliczka, self.korekta.zaliczka_przed, self.pozycje, self.data_sprzedazy, kurs=kurs
+            )
         if self.rozliczone_zaliczki:
             if self.korekta is not None:
                 # KOR_ROZ: zaliczki są takie same przed i po, więc sumy to różnica dwóch rozliczeń.
                 po, przed = self._pozycje_kor_roz()
                 return podsumuj_roznice_rozliczenia(
-                    podsumuj_rozliczenie(po, self.rozliczone_zaliczki, self.data_sprzedazy),
-                    podsumuj_rozliczenie(przed, self.rozliczone_zaliczki, self.data_sprzedazy),
+                    podsumuj_rozliczenie(po, self.rozliczone_zaliczki, self.data_sprzedazy, kurs=kurs),
+                    podsumuj_rozliczenie(przed, self.rozliczone_zaliczki, self.data_sprzedazy, kurs=kurs),
                 )
-            return podsumuj_rozliczenie(self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy)
+            return podsumuj_rozliczenie(
+                self.pozycje, self.rozliczone_zaliczki, self.data_sprzedazy, kurs=kurs
+            )
         if self.zaliczka is not None:
-            return podsumuj_zaliczke(self.zaliczka)
+            return podsumuj_zaliczke(self.zaliczka, self.pozycje, self.data_sprzedazy, kurs=kurs)
         return podsumuj_pozycje(
             self.pozycje, self.data_sprzedazy, kurs=None if self.kurs is None else self.kurs.kurs
         )

@@ -149,7 +149,7 @@ def test_podsumuj_korekte_zaliczki_odmawia_zmiany_stawki():
     przed = DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL)
     po = DaneZaliczki(kwota_zaplaty=Decimal("615.00"), stawka="8", data_otrzymania=_DATA_ZAL)
     with pytest.raises(ValueError, match="stawki"):
-        podsumuj_korekte_zaliczki(po, przed)
+        podsumuj_korekte_zaliczki(po, przed, (_zamowienie_netto("1000.00"),), _DATA_ZAL)
 
 
 def test_korekta_roz_sumy_sa_roznica_pozycji_a_zaliczka_zostaje():

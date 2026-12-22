@@ -1188,7 +1188,9 @@ def podsumuj_zaliczkowa_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
     )
     if zaliczka is not None:
-        sumy = podsumuj_zaliczke(zaliczka)
+        sumy = podsumuj_zaliczke(
+            zaliczka, pozycje_faktury, date.fromisoformat(str(pola["data_sprzedazy"]))
+        )
     else:
         sumy = podsumuj_rozliczenie(
             pozycje_faktury,
