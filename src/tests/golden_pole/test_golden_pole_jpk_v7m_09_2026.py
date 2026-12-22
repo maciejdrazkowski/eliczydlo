@@ -36,6 +36,7 @@ from decimal import Decimal
 
 from lxml import etree
 
+from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.golden_pole.przypadki_pola import DANE, XSD_JPK_V7M
@@ -53,6 +54,7 @@ _ZERO = Decimal("0")
 def test_jpk_v7m_2026_09_zerowa_deklaracja_jak_ta_przyjeta_przez_klienta_jpk_web(
     cfg_pole, baza, kontekst
 ) -> None:
+    _zapisz_nadwyzke_otwarcia_testu(baza, "2026-09", Decimal("0"))
     wynik = uslugi_jpk.generuj_v7m(cfg_pole, baza, "2026-09", kontekst=kontekst, data_wytworzenia=_WYTWORZONO)
 
     # Klient JPK_WEB MF odrzuca deklarację XML w apostrofach.

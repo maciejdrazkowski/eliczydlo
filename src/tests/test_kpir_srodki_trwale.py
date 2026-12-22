@@ -4,15 +4,18 @@ ewidencja osobna od remanentu."""
 from __future__ import annotations
 
 import sqlite3
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 import pytest
 
-from eliczydlo.core import db
+from eliczydlo.core import db, zegar
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.bledy import KpirError
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
+from eliczydlo.uslugi import kpir as uslugi_kpir
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 @pytest.fixture
 def conn(tmp_path):
@@ -270,3 +273,186 @@ def test_ostatnia_rata_jest_reszta_a_nie_pelnym_odpisem(conn: sqlite3.Connection
     conn.row_factory = sqlite3.Row
     wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
     assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("41.63")
+
+
+def test_wykaz_darowizny_podaje_zero_wydatkow_a_nie_wartosc_poczatkowa(conn: sqlite3.Connection):
+    # Ręcznie: darowizna składnika o wartości początkowej (rynkowej) 40 000 zł, wydatki na nabycie 0 zł.
+    # Wykaz ma podać wydatki 0, a nie 40 000: wartość początkowa nie jest wydatkiem (art. 24 ust. 3a PIT).
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Darowany ciągnik", "491", date(2026, 3, 1), Decimal("40000"), Decimal("0.20"),
+        data_nabycia=date(2026, 2, 20), sposob_nabycia="D",
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, wydatki_nabycia=Decimal("0"))
+
+    wykaz = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+
+    assert [(w.nazwa, w.wydatki, w.wartosc_poczatkowa) for w in wykaz] == [
+        ("Darowany ciągnik", Decimal("0"), Decimal("40000")),
+    ]
+
+
+def test_wykaz_bez_wydatkow_nabycia_odmawia_zamiast_podstawiac_wartosc(conn: sqlite3.Connection):
+    # Składnik bez wpisanych wydatków: program nie wie, czy był kupiony, więc nie zgaduje z wartości początkowej.
+    srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop", "491", date(2026, 3, 1), Decimal("12000"), Decimal("0.20"),
+        data_nabycia=date(2026, 2, 20),
+    )
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+    assert blad.value.kod == "kpir.wykaz_brak_wydatkow_nabycia"
+    assert "'Laptop'" in str(blad.value)
+
+
+def test_uzupelnienie_wydatkow_odblokowuje_wykaz(conn: sqlite3.Connection):
+    # Ręcznie: zakup za 12 000 zł plus 300 zł transportu, wydatki na nabycie 12 300 zł.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Laptop", "491", date(2026, 3, 1), Decimal("12300"), Decimal("0.20"),
+        data_nabycia=date(2026, 2, 20),
+    )
+    srodki_trwale.uzupelnij_dane_jpk_st(conn, srodek_id, wydatki_nabycia=Decimal("12300"))
+
+    wykaz = srodki_trwale.wykaz_skladnikow_na_dzien(conn, date(2026, 12, 31))
+
+    assert [w.wydatki for w in wykaz] == [Decimal("12300")]
+    wpis = conn.execute(
+        "SELECT wydatki_nabycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+    ).fetchone()
+    assert wpis[0] == "12300"
+
+
+# --- usługi KPiR: data zakończenia, odpis za przyszły miesiąc, storno odpisu ---
+
+
+def _cfg(tmp_path, zakonczenie: date | None = None) -> Konfiguracja:
+    dzialalnosc = {"data_rozpoczecia": date(2026, 1, 1)}
+    if zakonczenie is not None:
+        dzialalnosc["data_zakonczenia"] = zakonczenie
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa", "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Kowalski", "data_urodzenia": "1990-01-01", "email": "t@example.com"},
+            "dzialalnosc": dzialalnosc,
+            "sciezki": {"biezace": "biezace", "eksport": "eksport"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
+            "ksef": {
+                "srodowisko_domyslne": "test",
+                "srodowiska": {"test": {"base_url": "https://mock-ksef.test/api/v2"}},
+            },
+            "podatki": {"nip_pracodawcow": []},
+            "jpk": {"kod_urzedu_skarbowego": "0202", "kwota_przychodu_2024": "50000.00"},
+        },
+    )
+
+
+def _ustaw_zegar(monkeypatch, dzien: datetime) -> None:
+    monkeypatch.setattr(zegar, "teraz", lambda: dzien)
+
+
+def test_odpis_za_miesiac_po_zakonczeniu_dzialalnosci_jest_odmowa(conn, tmp_path, monkeypatch):
+    # Ręcznie: 12 000 zł × 20 % / 12 = 200,00 zł miesięcznie. Działalność kończy się 30.09.2027, odpis za
+    # listopad 2027 wszedłby do KPiR po zakończeniu. Zegar stoi na 1.12.2027, więc o odmowie decyduje data zakończenia.
+    _ustaw_zegar(monkeypatch, datetime(2027, 12, 1, 12, 0, tzinfo=timezone.utc))
+    cfg = _cfg(tmp_path, zakonczenie=date(2027, 9, 30))
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2026, 12, 31), wartosc=Decimal("0"))
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Licencja", "491", date(2027, 3, 10), Decimal("12000"), Decimal("0.20")
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_odpis_i_eksportuj(
+            cfg, conn, srodek_id, "2027-11", kontekst=kontekst_testowy("odpis po zakończeniu")
+        )
+
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+
+
+def test_zbycie_po_zakonczeniu_dzialalnosci_jest_odmowa(conn, tmp_path, monkeypatch):
+    # Ręcznie: zbycie 15.11.2027 po zakończeniu 30.09.2027 musi odmówić, zanim cokolwiek zapisze.
+    _ustaw_zegar(monkeypatch, datetime(2027, 12, 1, 12, 0, tzinfo=timezone.utc))
+    cfg = _cfg(tmp_path, zakonczenie=date(2027, 9, 30))
+    oznacz_podmiot(conn)
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2026, 12, 31), wartosc=Decimal("0"))
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Licencja", "491", date(2027, 3, 10), Decimal("12000"), Decimal("0.20")
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zbadz_skladnik_i_eksportuj(
+            cfg,
+            conn,
+            srodek_id,
+            kontekst=kontekst_testowy("zbycie po zakończeniu"),
+            data_zbycia=date(2027, 11, 15),
+            przyczyna="S",
+            dokument="FV 1/2027",
+            przychod=Decimal("500"),
+        )
+
+    assert blad.value.kod == "kpir.po_zakonczeniu"
+    assert conn.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek_id,)).fetchone()[0] is None
+
+
+def test_odpis_za_przyszly_miesiac_jest_odmowa(conn, tmp_path, monkeypatch):
+    # Ręcznie: 12 000 zł × 20 % / 12 = 200,00 zł. Dziś 15.03.2026, więc odpis za grudzień 2026 jest z przyszłości.
+    _ustaw_zegar(monkeypatch, datetime(2026, 3, 15, 12, 0, tzinfo=timezone.utc))
+    cfg = _cfg(tmp_path)
+    oznacz_podmiot(conn)
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Licencja", "491", date(2026, 2, 10), Decimal("12000"), Decimal("0.20")
+    )
+
+    with pytest.raises(KpirError) as blad:
+        uslugi_kpir.zaksieguj_odpis_i_eksportuj(
+            cfg, conn, srodek_id, "2026-12", kontekst=kontekst_testowy("odpis z przyszłości")
+        )
+
+    assert blad.value.kod == "kpir.odpis_przyszly_miesiac"
+    assert conn.execute("SELECT COUNT(*) FROM odpis_amortyzacyjny").fetchone()[0] == 0
+
+
+def test_storno_odpisu_za_przyszly_miesiac_zwalnia_plan_i_odblokowuje_zbycie(conn, tmp_path, monkeypatch):
+    # Ręcznie: 12 000 zł × 20 % / 12 = 200,00 zł za miesiąc. Odpis za marzec 2026 zostaje. Odpis za grudzień 2026,
+    # wpisany przed poprawką, ma storno: kol. 15 za grudzień dają 200,00 − 200,00 = 0,00 zł. Zbycie 31.03.2026
+    # ma wartość niezamortyzowaną 12 000 − 200 = 11 800 zł i nie trafia na odpis za grudzień.
+    _ustaw_zegar(monkeypatch, datetime(2026, 3, 15, 12, 0, tzinfo=timezone.utc))
+    cfg = _cfg(tmp_path)
+    oznacz_podmiot(conn)
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Licencja", "491", date(2026, 2, 10), Decimal("12000"), Decimal("0.20")
+    )
+    uslugi_kpir.zaksieguj_odpis_i_eksportuj(
+        cfg, conn, srodek_id, "2026-03", kontekst=kontekst_testowy("odpis marzec")
+    )
+    srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2026-12")
+
+    uslugi_kpir.stornuj_odpis_i_eksportuj(
+        cfg, conn, srodek_id, "2026-12", kontekst=kontekst_testowy("storno odpisu za grudzień")
+    )
+
+    miesiace = [r[0] for r in conn.execute(
+        "SELECT miesiac FROM odpis_amortyzacyjny WHERE srodek_trwaly_id = ? ORDER BY miesiac", (srodek_id,)
+    )]
+    assert miesiace == ["2026-03"]
+    kol15_grudzien = [
+        Decimal(r[0]) for r in conn.execute(
+            "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE miesiac = '2026-12' AND zrodlo_typ = 'odpis_amortyzacyjny'"
+        )
+    ]
+    assert sum(kol15_grudzien, Decimal("0")) == Decimal("0")
+
+    wynik = uslugi_kpir.zbadz_skladnik_i_eksportuj(
+        cfg,
+        conn,
+        srodek_id,
+        kontekst=kontekst_testowy("zbycie po storno"),
+        data_zbycia=date(2026, 3, 31),
+        przyczyna="S",
+        dokument="FV 2/2026",
+        przychod=Decimal("500"),
+    )
+    assert wynik.zbycie.wartosc_niezamortyzowana == Decimal("11800")
