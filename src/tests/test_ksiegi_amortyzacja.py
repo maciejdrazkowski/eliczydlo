@@ -409,10 +409,16 @@ def test_odpis_w_obu_ksiegach_naraz_odbija_sie_od_bazy(spolka) -> None:
         srodek_trwaly_id=srodek_id,
         miesiac=_PIERWSZY_MIESIAC,
     )
-    with pytest.raises(sqlite3.IntegrityError):
+    cur = conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ) "
+        "VALUES (2027, 1, '2027-02', '2027-02-28', 'Odpis amortyzacyjny', 'odpis_amortyzacyjny')"
+    )
+    kpir_id = int(cur.lastrowid or 0)
+    # Wpis KPiR istnieje, więc klucz obcy przechodzi i jedyną odmową jest CHECK.
+    with pytest.raises(sqlite3.IntegrityError, match="CHECK constraint failed"):
         conn.execute(
-            "UPDATE odpis_amortyzacyjny SET kpir_wpis_id = 1 WHERE id = ?",
-            (wynik.odpis_id,),
+            "UPDATE odpis_amortyzacyjny SET kpir_wpis_id = ? WHERE id = ?",
+            (kpir_id, wynik.odpis_id),
         )
     conn.rollback()
 
@@ -482,8 +488,12 @@ def test_zmiana_stawki_nie_rusza_rat_juz_zaksiegowanych(spolka) -> None:
     assert Decimal(str(odpis["kwota"])) == _RATA
 
     plan = uslugi_ksiegi.plan_amortyzacji(conn, srodek_id)
+    # Rata zaksięgowana zostaje w planie kwotą z ksiąg (200 zł), a nie nową stawką (100 zł).
     assert plan[0].zaksiegowany is True
+    assert plan[0].kwota_bilansowa == _RATA
+    # Reszta 12 000 − 200 = 11 800 zł po 100 zł: 118 rat od 2027-03, razem z zaksięgowaną 12 000 zł.
     assert plan[1].kwota_bilansowa == Decimal("100.00")
+    assert sum((r.kwota_bilansowa for r in plan), Decimal("0")) == _WARTOSC
 
 def test_bilans_otwarcia_i_odpisy_razem_domykaja_zestawienie(spolka) -> None:
     """Całość jednym biegiem: bilans otwarcia w kolumnie BO,

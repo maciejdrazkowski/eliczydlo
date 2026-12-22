@@ -389,14 +389,18 @@ def zloz_zawiadomienie(
     podatki_estonski.sprawdz_termin_zawiadomienia(okres_od, data_zlozenia)
 
     odpowiedzi = oswiadczenia(conn, okres_od=okres_od)
-    brak = [o.kod for o in podatki_estonski.oswiadczenia_dla_statusu(status_stawki) if o.kod not in odpowiedzi]
+    brak = [
+        o.kod
+        for o in podatki_estonski.oswiadczenia_dla_okresu(okres_od, data_rozpoczecia)
+        if o.kod not in odpowiedzi
+    ]
     if brak:
         raise PodatkiError(
             "Brak oświadczenia o warunkach wejścia: " + ", ".join(brak) + ". Program nie zgaduje warunku: "
             "wpisz odpowiedź (`estonski oswiadczenia`).",
             kod="podatki.estonski_brak_oswiadczenia",
         )
-    nie = podatki_estonski.niespelnione(odpowiedzi, status_stawki)
+    nie = podatki_estonski.niespelnione(odpowiedzi, okres_od=okres_od, data_rozpoczecia=data_rozpoczecia)
     if nie:
         opisy = "; ".join(f"{o.kod} ({o.podstawa})" for o in nie)
         raise PodatkiError(
@@ -455,9 +459,48 @@ def zloz_zawiadomienie(
     return Zawiadomienie(id=id_zaw, okres_od=okres_od, data_zlozenia=data_zlozenia)
 
 
+def _okres_roku_zysku(conn: sqlite3.Connection, rok_zysku: int) -> ksiegi_model.OkresObrotowy | None:
+    """Okres obrotowy, który kończy się w roku `rok_zysku` (najpóźniejszy, gdy takich jest kilka). `None`, gdy
+    ksiąg za ten rok nie ma. Rok obrotowy inny niż kalendarzowy (np. kończący się 31.03) zna się tylko z ksiąg."""
+    konce = [o for o in ksiegi_model.okresy(conn) if o.data_do.year == rok_zysku]
+    return max(konce, key=lambda o: o.data_do, default=None)
+
+
+def _koniec_roku_zysku(conn: sqlite3.Connection, rok_zysku: int) -> date:
+    """Koniec roku obrotowego, którego zysk dzieli uchwała (art. 28m ust. 1 pkt 1). Koniec bierze się z ksiąg.
+    Bez ksiąg program przyjmuje 31.12 roku zysku, bo innego końca nie zna."""
+    okres = _okres_roku_zysku(conn, rok_zysku)
+    return date(rok_zysku, 12, 31) if okres is None else okres.data_do
+
+
+def _wymagaj_roku_uchwaly_kalendarzowego(conn: sqlite3.Connection, zaw: Zawiadomienie, data: date) -> None:
+    """Termin podziału liczy się od końca roku podatkowego uchwały (art. 28t ust. 1 pkt 1), a `termin_podzialu`
+    zna tylko 31 grudnia. Koniec roku bierze się z okresu ksiąg obejmującego dzień uchwały, a nie z dnia startu
+    ryczałtu: spółka rozpoczynająca w połowie roku ma pierwszy rok do 31 grudnia, a późniejsze lata są kalendarzowe.
+    Okres kończący się w innym dniu to rok niekalendarzowy: odmowa. Bez okresu program zna koniec roku tylko, gdy
+    ryczałt zaczyna się 1 stycznia (art. 8 ust. 1 CIT); w pozostałych przypadkach nie zgaduje."""
+    okres = ksiegi_model.okres_dla_daty(conn, data)
+    if okres is not None:
+        if okres.data_do == date(data.year, 12, 31):
+            return
+        raise PodatkiError(
+            f"Okres ksiąg {okres.nazwa} kończy się {okres.data_do.isoformat()}, a nie 31 grudnia {data.year}: rok "
+            "podatkowy uchwały jest niekalendarzowy. Termin podziału nie jest liczony przez program, więc pozycja "
+            "nie jest zapisywana (art. 28t ust. 1 pkt 1 ustawy o CIT). Ukryte zyski i wydatki zapisuje się bez zmian.",
+            kod="podatki.estonski_rok_niekalendarzowy",
+        )
+    if (zaw.okres_od.month, zaw.okres_od.day) == (1, 1):
+        return
+    raise PodatkiError(
+        f"Nie ma okresu ksiąg za {data.isoformat()}, więc koniec roku podatkowego uchwały nie jest znany, a ryczałt "
+        f"zaczyna się {zaw.okres_od.isoformat()}. Wpisz okres ksiąg za ten rok (`ksiegi okres`), a potem zapisz podział.",
+        kod="podatki.estonski_rok_niekalendarzowy",
+    )
+
+
 def _ostrzezenie_zysku(conn: sqlite3.Connection, rok_zysku: int, kwota_grosze: int) -> tuple[str, ...]:
     """Zysk netto podziału z bilansu roku zysku (art. 28m ust. 1 pkt 1). Brak ksiąg to ostrzeżenie, nie zgoda."""
-    okres = ksiegi_model.okres_dla_daty(conn, date(rok_zysku, 12, 31))
+    okres = _okres_roku_zysku(conn, rok_zysku) or ksiegi_model.okres_dla_daty(conn, date(rok_zysku, 12, 31))
     if okres is None:
         return (
             f"Brak ksiąg za rok {rok_zysku}: zysku netto nie sprawdzono z bilansu. Kwota przyjęta z uchwały.",
@@ -549,22 +592,24 @@ def dodaj_podstawe(
             kod="podatki.estonski_opis",
         )
     zaw = _wymagaj_ryczalt(conn, data)
-    if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA and (zaw.okres_od.month, zaw.okres_od.day) != (1, 1):
-        # Termin podziału liczy się od końca roku podatkowego (art. 28t ust. 1 pkt 1). Program zna ten koniec tylko
-        # dla roku kalendarzowego, więc rok od innego dnia nie dostaje terminu, tylko odmowę przed zapisem.
-        raise PodatkiError(
-            f"Podział zysku i pokrycie straty z roku ryczałtu od {zaw.okres_od.isoformat()} nie są zapisywane: "
-            "program liczy termin wpłaty do końca trzeciego miesiąca roku podatkowego następującego po uchwale "
-            "(art. 28t ust. 1 pkt 1 ustawy o CIT), a granic roku obrotowego nie zna. Ukryte zyski i wydatki "
-            "zapisuje się bez zmian.",
-            kod="podatki.estonski_rok_niekalendarzowy",
-        )
+    if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
+        _wymagaj_roku_uchwaly_kalendarzowego(conn, zaw, data)
     ostrzezenia: tuple[str, ...] = ()
     if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
         if rok_zysku is None:
             raise NieprawidloweDaneError(
                 f"Rodzaj {rodzaj} wymaga roku zysku (art. 28m ust. 1 pkt 1 ustawy o CIT).",
                 kod="podatki.estonski_brak_roku_zysku",
+            )
+        koniec = _koniec_roku_zysku(conn, rok_zysku)
+        if data < koniec:
+            # Uchwała przed końcem roku obrotowego dzieli zysk, którego jeszcze nie ma w bilansie, więc limitu
+            # z ksiąg nie da się sprawdzić. Porównanie idzie z datą końca, a nie z rokiem: rok od 1.04 do 31.03
+            # zamknięty w czerwcu tego samego roku kalendarzowego to uchwała po końcu roku obrotowego.
+            raise NieprawidloweDaneError(
+                f"Uchwała z {data.isoformat()} nie może dzielić zysku roku {rok_zysku}: zysk tego roku obrotowego "
+                f"jest w bilansie dopiero od {koniec.isoformat()}, a uchwała jest wcześniej. Podaj rok zysku z bilansu.",
+                kod="podatki.estonski_rok_zysku_nie_wczesniejszy",
             )
         if not _wymagaj_ryczalt_opcjonalnie(conn, date(rok_zysku, 12, 31)):
             raise PodatkiError(
@@ -590,14 +635,19 @@ def dodaj_podstawe(
         if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA and rok_zysku is not None:
             ostrzezenia = _ostrzezenie_zysku(conn, rok_zysku, kwota_grosze)
         # Ta sama uchwała wpisana drugi raz to podwójna podstawa, a nie druga pozycja (ryczałt liczy się podwójnie).
+        # Ukryte zyski i wydatki nie mają uchwały: dwa różne zdarzenia tego samego dnia i w tej samej kwocie
+        # rozróżnia opis, więc o duplikacie decyduje też opis.
+        z_uchwala = rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA
+        warunek_opisu, parametry_opisu = ("", ()) if z_uchwala else (" AND opis = ?", (opis_czysty,))
         duplikat = conn.execute(
-            "SELECT id FROM estonski_podstawa WHERE rodzaj = ? AND data = ? AND rok_zysku IS ? AND kwota_grosze = ?",
-            (rodzaj, _data_iso(data), rok_zysku, kwota_grosze),
+            "SELECT id FROM estonski_podstawa WHERE rodzaj = ? AND data = ? AND rok_zysku IS ? AND kwota_grosze = ?"
+            + warunek_opisu,
+            (rodzaj, _data_iso(data), rok_zysku, kwota_grosze, *parametry_opisu),
         ).fetchone()
         if duplikat is not None:
             raise PodatkiError(
-                f"Pozycja {rodzaj} z datą {_data_iso(data)} i tą kwotą już jest w ryczałcie (nr {duplikat[0]}). "
-                "Drugi wpis tej samej uchwały podwoiłby podstawę; jeśli to błąd, usuń pozycję poleceniem `estonski podstawa usun`.",
+                f"Pozycja {rodzaj} z datą {_data_iso(data)} i tą kwotą{'' if z_uchwala else ' i tym opisem'} już jest w ryczałcie (nr {duplikat[0]}). "
+                "Drugi taki wpis podwoiłby podstawę; jeśli to błąd, usuń pozycję poleceniem `estonski podstawa usun`.",
                 kod="podatki.estonski_duplikat",
             )
         # Ryczałt pozycji to przyrost podatku od sumy okresu: podatek całego okresu zaokrąglony do złotych minus to,
@@ -682,8 +732,8 @@ def cofnij_wplate(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
     """Cofa błędnie zapisaną wpłatę ryczałtu od pozycji, w pełnych złotych.
 
     Wpłata wpisana na złą pozycję albo w złej kwocie blokuje usunięcie pozycji, a bez tej drogi zostaje
-    tylko nadpłata w CIT-8E. Odmowa, gdy kwota nie jest dodatnia, przekracza wpłacone albo pozycja jest
-    podstawą dywidendy (dywidenda liczy podział kwotą uchwały, więc najpierw cofa się dywidendę)."""
+    tylko nadpłata w CIT-8E. Odmowa, gdy kwota nie jest dodatnia albo przekracza wpłacone. Dywidenda z tej pozycji
+    liczy pomniejszenie z ryczałtu pozycji (`ryczalt_grosze`), a nie z wpłat, więc cofnięcie wpłaty jej nie zmienia."""
     if kwota_zl <= 0:
         raise NieprawidloweDaneError("Cofnięcie wpłaty musi być dodatnie.", kod="podatki.estonski_cofniecie_kwota")
     conn.row_factory = sqlite3.Row
@@ -696,14 +746,7 @@ def cofnij_wplate(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
                 f"Nie ma pozycji ryczałtu nr {podstawa_id}.", kod="podatki.estonski_brak_pozycji"
             )
         pozycja = _podstawa_z_wiersza(wiersz)
-        dywidendy = conn.execute("SELECT id FROM dywidenda WHERE podzial_id = ?", (podstawa_id,)).fetchall()
-        if dywidendy:
-            numery = ", ".join(str(w[0]) for w in dywidendy)
-            raise PodatkiError(
-                f"Pozycja nr {podstawa_id} jest podstawą wypłaconej dywidendy (nr {numery}). "
-                "Cofnięcie wpłaty zmieniłoby rozliczenie dywidendy; najpierw cofnij dywidendę.",
-                kod="podatki.estonski_podstawa_dywidenda",
-            )
+
         cofniecie = kwota_zl * 100
         if cofniecie > pozycja.zaplacono_grosze:
             raise PodatkiError(
@@ -757,7 +800,9 @@ def usun_podstawe(conn: sqlite3.Connection, *, kontekst: Kontekst, podstawa_id: 
             numery = ", ".join(str(w[0]) for w in dywidendy)
             raise PodatkiError(
                 f"Pozycja nr {podstawa_id} jest podstawą wypłaconej dywidendy (nr {numery}). "
-                "Usunięcie zmieniłoby limit podziału; najpierw cofnij dywidendę.",
+                "Usunięcie zmieniłoby limit podziału. Najpierw cofnij każdą dywidendę poleceniem "
+                "`place cofnij-dywidende --nr N` (N z listy), a potem pozycję. Po złożonym PIT-8AR albo IFT-1R za rok "
+                "wypłaty i gdy miesiąc wypłaty jest zamknięty, cofnięcie dywidendy odmawia i wtedy pozycja też zostaje.",
                 kod="podatki.estonski_podstawa_dywidenda",
             )
         # Usunięcie zmienia podatek od sumy okresu, więc udziały pozostałych pozycji przelicza się od nowa.
@@ -810,6 +855,16 @@ def pozycje(conn: sqlite3.Connection, *, rok: int) -> tuple[Podstawa, ...]:
     wiersze = conn.execute(
         f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE substr(data, 1, 4) = ? ORDER BY data, id",
         (f"{rok:04d}",),
+    ).fetchall()
+    return tuple(_podstawa_z_wiersza(w) for w in wiersze)
+
+
+def niezaplacone(conn: sqlite3.Connection) -> tuple[Podstawa, ...]:
+    """Pozycje podstawy, od których wpłacono mniej niż należny ryczałt, według terminu wpłaty. Czysty odczyt."""
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        f"SELECT {_KOLUMNY_PODSTAWY} FROM estonski_podstawa WHERE zaplacono_grosze < ryczalt_grosze "
+        "ORDER BY termin_wplaty, id",
     ).fetchall()
     return tuple(_podstawa_z_wiersza(w) for w in wiersze)
 

@@ -5,7 +5,7 @@ Ta warstwa zapisuje i odczytuje okresy oraz odmawia zapisu, gdy program
 wie, że zawieszenie byłoby nieważne: krótsze niż 30 dni (art. 23 ust. 1
 ustawy Prawo przedsiębiorców; wyjątek dla pełnego lutego z art. 23 ust. 3),
 nakładające się na inny okres, albo w czasie, gdy przedsiębiorca ma pracownika
-w umowie placowej (art. 22 tej ustawy).
+w umowie placowej bez potwierdzonego urlopu z art. 22 ust. 2 tej ustawy.
 Skutki zawieszenia (JPK, składki, zaliczki, faktury, odpis) liczą moduły
 domenowe przez `podatki.profil.czy_zawieszona` i `zawieszony_caly_okres`.
 """
@@ -53,6 +53,27 @@ MAKSYMALNY_OKRES_KRS_MIESIECY = 24
 
 REJESTR_CEIDG = "ceidg"
 REJESTR_KRS = "krs"
+
+#: Urlopy z art. 22 ust. 2 ustawy Prawo przedsiębiorców, po których przedsiębiorca zatrudniający
+#: wyłącznie pracowników na takim urlopie może zawiesić działalność. Klucz wpisuje się w CLI i w oknie.
+URLOPY_ART_22 = {
+    "macierzynski": "urlop macierzyński",
+    "na_warunkach_macierzynskiego": "urlop na warunkach urlopu macierzyńskiego",
+    "uzupelniajacy_macierzynski": "uzupełniający urlop macierzyński",
+    "wychowawczy": "urlop wychowawczy",
+    "opiekunczy": "urlop opiekuńczy",
+    "rodzicielski": "urlop rodzicielski, gdy pracownik nie łączy go z pracą u tego pracodawcy",
+}
+
+#: Warunek z art. 22 ust. 2 ustawy Prawo przedsiębiorców w jednym miejscu: pomoc CLI, odmowa, okno i strona
+#: biorą tekst stąd. Rodzaj `rodzicielski` to oświadczenie, a zasiłek 319 z wymiarem pracy powyżej 0 blokuje.
+WARUNEK_ART_22 = (
+    "Przedsiębiorca zatrudniający wyłącznie pracowników na urlopie może zawiesić działalność, gdy żaden z nich "
+    "nie łączy urlopu rodzicielskiego z pracą u tego pracodawcy. Dla każdego pracownika w okresie podaj numer "
+    "umowy i rodzaj urlopu. Rodzaj „rodzicielski” to oświadczenie, że pracownik nie łączy go z pracą u tego "
+    "pracodawcy; program zapisze je w dzienniku. Zasiłek 319 (urlop rodzicielski) z wymiarem pracy powyżej 0, "
+    "obejmujący początek zawieszenia, blokuje zawieszenie."
+)
 
 
 @dataclass(frozen=True)
@@ -109,6 +130,20 @@ def _nakladajace(
     return [_z_wiersza(w) for w in wiersze]
 
 
+def nachodzace_na_okres(
+    conn: sqlite3.Connection, od: date, do: date | None
+) -> Zawieszenie | None:
+    """Pierwsze zawieszenie nachodzące na okres od `od` do `do` (`None` = bezterminowo) albo `None`."""
+    nakladajace = _nakladajace(conn, od, do)
+    return nakladajace[0] if nakladajace else None
+
+
+def opis_zakresu(zawieszenie: Zawieszenie) -> str:
+    """„od 1.03.2027 do 31.03.2027” albo „bezterminowo”, do komunikatów odmowy."""
+    koniec = f"do {zawieszenie.do.isoformat()}" if zawieszenie.do else "bezterminowo"
+    return f"od {zawieszenie.od.isoformat()} {koniec}"
+
+
 def _pracownicy_w_okresie(
     conn: sqlite3.Connection, od: date, do: date | None
 ) -> list[place_kartoteka.UmowaPlacowa]:
@@ -144,7 +179,12 @@ def _wymagaj_rejestru(cfg: Konfiguracja) -> str:
 
 
 def sprawdz(
-    conn: sqlite3.Connection, od: date, do: date | None, podstawa: str, rejestr: str = REJESTR_CEIDG
+    conn: sqlite3.Connection,
+    od: date,
+    do: date | None,
+    podstawa: str,
+    rejestr: str = REJESTR_CEIDG,
+    urlopy: dict[int, str] | None = None,
 ) -> None:
     """Odmowy przed wpisem. Każda nazywa przyczynę i to, co zrobić.
 
@@ -178,7 +218,7 @@ def sprawdz(
     if rejestr == REJESTR_KRS:
         if do is None:
             raise NieprawidloweDaneError(
-                "Zawieszenie spółki w KRS ma koniec: podaj datę wznowienia, najdalej "
+                "Zawieszenie spółki w KRS ma koniec: podaj ostatni dzień zawieszenia (dzień przed wznowieniem), najdalej "
                 f"{MAKSYMALNY_OKRES_KRS_MIESIECY} miesięcy od początku (art. 23 ust. 2 "
                 "ustawy Prawo przedsiębiorców). Bezterminowe zawieszenie spółki nie istnieje."
             )
@@ -187,7 +227,7 @@ def sprawdz(
             raise NieprawidloweDaneError(
                 f"Zawieszenie spółki w KRS trwa najdłużej {MAKSYMALNY_OKRES_KRS_MIESIECY} miesięcy "
                 f"(art. 23 ust. 2 ustawy Prawo przedsiębiorców). Koniec {do.isoformat()} jest po "
-                f"{najdalej.isoformat()}. Wpisz wcześniejszą datę wznowienia."
+                f"{najdalej.isoformat()}. Wpisz wcześniejszy ostatni dzień zawieszenia."
             )
     nakladajace = _nakladajace(conn, od, do)
     if nakladajace:
@@ -200,19 +240,78 @@ def sprawdz(
             "Okresy zawieszenia nie mogą się nakładać."
         )
     umowy = _pracownicy_w_okresie(conn, od, do)
-    if umowy:
-        u = umowy[0]
+    potwierdzone = urlopy or {}
+    nieznane = [id_umowy for id_umowy in potwierdzone if id_umowy not in {u.id for u in umowy}]
+    if nieznane:
         raise NieprawidloweDaneError(
-            f"W tym okresie jest zatrudniony pracownik ({u.imie} {u.nazwisko}, umowa "
-            f"od {u.obowiazuje_od.isoformat()}). Przedsiębiorca zatrudniający "
-            "pracowników nie może zawiesić działalności (art. 22 ustawy Prawo "
-            "przedsiębiorców). Zakończ umowę w kartotece placowej albo wybierz "
-            "okres, w którym nikogo nie ma w umowie."
+            f"Potwierdzono urlop dla umowy nr {nieznane[0]}, a w tym okresie nie ma takiej umowy o pracę. "
+            "Wpisz numer umowy z listy pracowników z komunikatu albo usuń to potwierdzenie."
         )
+    bez_potwierdzenia = [u for u in umowy if u.id not in potwierdzone]
+    if bez_potwierdzenia:
+        opis = ", ".join(
+            f"nr {u.id} {u.imie} {u.nazwisko} (umowa od {u.obowiazuje_od.isoformat()})"
+            for u in bez_potwierdzenia
+        )
+        raise NieprawidloweDaneError(
+            f"W tym okresie są zatrudnieni pracownicy: {opis}. {WARUNEK_ART_22} Przykład: 3=wychowawczy "
+            f"(rodzaje: {', '.join(URLOPY_ART_22)}). Pracownik bez takiego urlopu blokuje zawieszenie: "
+            "wtedy zakończ umowę w kartotece placowej albo wybierz okres bez zatrudnienia."
+        )
+    for umowa in umowy:
+        zasilek = _zasilek_319_z_praca(conn, umowa.id, od)
+        if zasilek is not None:
+            okres_od, okres_do, wymiar = zasilek
+            raise NieprawidloweDaneError(
+                f"Pracownik nr {umowa.id} {umowa.imie} {umowa.nazwisko} ma zasiłek 319 (urlop rodzicielski) "
+                f"z wymiarem pracy {wymiar} za okres od {okres_od} do {okres_do}, a ten okres obejmuje początek "
+                f"zawieszenia. Pracownik, który łączy urlop rodzicielski z pracą u tego pracodawcy, nie "
+                "daje podstawy do zawieszenia (art. 22 ust. 2 ustawy Prawo przedsiębiorców). Wybierz okres poza "
+                "tym zasiłkiem albo popraw zasiłek w kartotece (wymiar 0, gdy pracownik nie pracuje)."
+            )
+
+
+def _zasilek_319_z_praca(
+    conn: sqlite3.Connection, umowa_id: int, od: date
+) -> tuple[str, str, str] | None:
+    """Zasiłek 319 z wymiarem pracy powyżej 0, który obejmuje początek zawieszenia (`od`): `(okres_od,
+    okres_do, wymiar)`. Taki zasiłek znaczy, że pracownik łączy urlop rodzicielski z pracą u tego pracodawcy,
+    więc art. 22 ust. 2 nie pozwala zawiesić działalności."""
+    wiersz = conn.execute(
+        "SELECT okres_od, okres_do, wymiar_pracy FROM nieobecnosc_zus_rsa "
+        "WHERE umowa_placowa_id = ? AND kod_swiadczenia = '319' "
+        "AND CAST(COALESCE(wymiar_pracy, '0') AS REAL) > 0 "
+        "AND okres_od <= ? AND okres_do >= ? ORDER BY okres_od LIMIT 1",
+        (umowa_id, od.isoformat(), od.isoformat()),
+    ).fetchone()
+    return None if wiersz is None else (wiersz[0], wiersz[1], wiersz[2])
 
 
 def _nazwa_rejestru(rejestr: str) -> str:
     return "KRS" if rejestr == REJESTR_KRS else "CEIDG"
+
+
+def parsuj_urlopy(tekst: str) -> dict[int, str]:
+    """Potwierdzenia urlopów z art. 22 ust. 2: `numer umowy=rodzaj`, rozdzielone przecinkami,
+    np. `3=wychowawczy,4=rodzicielski`. Pusty tekst to brak potwierdzeń."""
+    wynik: dict[int, str] = {}
+    for czesc in tekst.split(","):
+        czesc = czesc.strip()
+        if not czesc:
+            continue
+        numer, znak, rodzaj = czesc.partition("=")
+        numer = numer.strip()
+        rodzaj = rodzaj.strip()
+        if not znak or not numer.isdigit() or rodzaj not in URLOPY_ART_22:
+            raise NieprawidloweDaneError(
+                f"„{czesc}” nie jest potwierdzeniem urlopu. Wpisz numer umowy, znak = i rodzaj "
+                f"urlopu, np. 3=wychowawczy. Rodzaje: {', '.join(URLOPY_ART_22)}."
+            )
+        id_umowy = int(numer)
+        if id_umowy in wynik:
+            raise NieprawidloweDaneError(f"Umowa nr {id_umowy} jest potwierdzona dwa razy.")
+        wynik[id_umowy] = rodzaj
+    return wynik
 
 
 def dodaj(
@@ -223,20 +322,27 @@ def dodaj(
     od_tekst: str,
     do_tekst: str | None,
     podstawa: str,
+    urlopy_tekst: str = "",
 ) -> int:
-    """Wpisuje zawieszenie do CEIDG albo KRS i zwraca jego id. `do_tekst` pusty
-    znaczy zawieszenie bezterminowe (tylko JDG; spółka musi podać koniec)."""
+    """Wpisuje zawieszenie do CEIDG albo KRS i zwraca jego id. `do_tekst` to ostatni
+    dzień zawieszenia, włącznie; dzień wznowienia do niego się nie wlicza. Pusty `do_tekst`
+    znaczy zawieszenie bezterminowe (tylko JDG; spółka musi podać koniec). `urlopy_tekst`
+    to potwierdzenia urlopów pracowników (`parsuj_urlopy`); bez nich zatrudnienie blokuje zawieszenie."""
     rejestr = _wymagaj_rejestru(cfg)
     od = _parsuj_date(od_tekst, "Od")
     do = _parsuj_date(do_tekst, "Do") if do_tekst and do_tekst.strip() else None
+    urlopy = parsuj_urlopy(urlopy_tekst)
     with operacja(conn, kontekst), transakcja(conn):
-        sprawdz(conn, od, do, podstawa, rejestr)
+        sprawdz(conn, od, do, podstawa, rejestr, urlopy)
         id_nowy = wymagany_lastrowid(
             conn.execute(
                 "INSERT INTO okres_zawieszenia (od, do, podstawa, rejestr) VALUES (?, ?, ?, ?)",
                 (od.isoformat(), do.isoformat() if do else None, podstawa.strip(), rejestr),
             )
         )
+        # Rodzaj `rodzicielski` to oświadczenie, że pracownik nie łączy urlopu z pracą u tego pracodawcy.
+        # Zapisujemy je osobno, żeby z dziennika widać było, kto je złożył i na jakiej podstawie.
+        nie_laczy = sorted(id_umowy for id_umowy, rodzaj in urlopy.items() if rodzaj == "rodzicielski")
         dziennik.zapisz(
             conn,
             operacja="zawieszenie_zapisane",
@@ -247,6 +353,9 @@ def dodaj(
                 "do": do.isoformat() if do else None,
                 "podstawa": podstawa.strip(),
                 "rejestr": rejestr,
+                # Potwierdzenie z art. 22 ust. 2 zapisane wprost: kto i na jakim urlopie.
+                "urlopy": {str(id_umowy): rodzaj for id_umowy, rodzaj in urlopy.items()},
+                "oswiadczenie_nie_laczy_z_praca": nie_laczy,
             },
         )
     return id_nowy
@@ -271,6 +380,61 @@ def usun(
             encja="okres_zawieszenia",
             encja_id=zawieszenie_id,
             dane_przed={"od": wiersz[0], "do": wiersz[1], "podstawa": wiersz[2], "rejestr": wiersz[3]},
+        )
+
+
+def wznow(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    kontekst: Kontekst,
+    zawieszenie_id: int,
+    *,
+    data_wznowienia_tekst: str,
+) -> None:
+    """Wznowienie wykonywania działalności w zawieszeniu wpisanym do rejestru (art. 24 ust. 2-3
+    ustawy Prawo przedsiębiorców). Dzień wznowienia do okresu się nie wlicza, więc `do` staje się
+    dniem przed nim. Zawieszenie bezterminowe dostaje koniec, a okres tylko się skraca. Zmiana trafia
+    do dziennika z wartością poprzednią; przychody kasowe zostają bez zmian."""
+    _wymagaj_rejestru(cfg)
+    wznowienie = _parsuj_date(data_wznowienia_tekst, "Data wznowienia")
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT od, do, rejestr FROM okres_zawieszenia WHERE id = ?", (zawieszenie_id,)
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma okresu zawieszenia nr {zawieszenie_id}.")
+        od = date.fromisoformat(wiersz[0])
+        stary_do = date.fromisoformat(wiersz[1]) if wiersz[1] else None
+        nowy_do = wznowienie - timedelta(days=1)
+        if nowy_do < od:
+            raise NieprawidloweDaneError(
+                f"Wznowienie {wznowienie.isoformat()} nie może być w dniu początku zawieszenia "
+                f"{od.isoformat()} ani przed nim. Wpisz dzień po {od.isoformat()}."
+            )
+        if stary_do is not None and nowy_do > stary_do:
+            raise NieprawidloweDaneError(
+                f"Wznowienie {wznowienie.isoformat()} jest po końcu zawieszenia nr {zawieszenie_id} "
+                f"({stary_do.isoformat()}). Wznowienie tylko skraca zawieszenie."
+            )
+        dni = (nowy_do - od).days + 1
+        minimum = minimalny_okres_dni(od)
+        if dni < minimum and not _pelny_luty(od, nowy_do):
+            podstawa_ustawy = "art. 23 ust. 2" if wiersz[2] == REJESTR_KRS else "art. 23 ust. 1"
+            raise NieprawidloweDaneError(
+                f"Zawieszenie od {od.isoformat()} do wznowienia trwałoby {dni} dni, a najkrótsze "
+                f"to {minimum} dni ({podstawa_ustawy} ustawy Prawo przedsiębiorców). Najwcześniejsze "
+                f"wznowienie: {(od + timedelta(days=minimum)).isoformat()}."
+            )
+        conn.execute(
+            "UPDATE okres_zawieszenia SET do = ? WHERE id = ?", (nowy_do.isoformat(), zawieszenie_id)
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="zawieszenie_wznowione",
+            encja="okres_zawieszenia",
+            encja_id=zawieszenie_id,
+            dane_przed={"do": wiersz[1]},
+            dane_po={"do": nowy_do.isoformat(), "wznowienie": wznowienie.isoformat()},
         )
 
 

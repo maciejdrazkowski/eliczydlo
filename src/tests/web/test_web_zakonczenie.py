@@ -7,11 +7,14 @@ sprawdza tekst bloku, a nie zmianę pliku. Przypadki z datą w configu są w
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
 from eliczydlo.core import config as core_config
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.web.ustawienia import UstawieniaWeb, ustawienia_kont
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import KLUCZ_SESJI, KLUCZ_TOTP, zaloguj
@@ -87,7 +90,15 @@ def test_zapis_zakonczenia_zla_data_to_400(klient, konto, zegar, ustawienia, baz
     assert _liczba_dziennika(baza_ksiegowa, "dzialalnosc_zakonczenie") == 0
 
 
+def _zasiej_poczatkowy(baza) -> None:
+    """Remanent początkowy 2026 jest na miejscu, więc odmowa spisu ma wynikać tylko z braku daty zakończenia."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        baza, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"), pozycje=[]
+    )
+
+
 def test_spis_bez_daty_zakonczenia_nie_zapisuje_remanentu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    _zasiej_poczatkowy(baza_ksiegowa)
     csrf = zaloguj(klient, zegar)
 
     odp = klient.post(
@@ -100,5 +111,32 @@ def test_spis_bez_daty_zakonczenia_nie_zapisuje_remanentu(klient, konto, zegar, 
         },
     )
 
-    assert odp.status_code != 200
+    assert odp.status_code == 409
+    assert "Brak [dzialalnosc] data_zakonczenia" in odp.text
     assert baza_ksiegowa.execute("SELECT count(*) FROM remanent WHERE typ = 'koncowy'").fetchone()[0] == 0
+
+
+def test_odmowa_daty_przed_startem_zwalnia_token_i_poprawiona_data_zapisuje_zakonczenie(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Data przed rozpoczęciem działalności odmawia przed zapisem, więc poprawiona data pod tym samym tokenem ma się zapisać.
+    csrf = zaloguj(klient, zegar)
+    przed = _liczba_dziennika(baza_ksiegowa, "dzialalnosc_zakonczenie")
+
+    odmowa = klient.post(
+        "/remanenty/zakonczenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2025-12-31", "potwierdzenie": FRAZA},
+    )
+
+    assert odmowa.status_code == 409
+    assert "przed rozpoczęciem działalności" in odmowa.text
+    assert _liczba_dziennika(baza_ksiegowa, "dzialalnosc_zakonczenie") == przed
+
+    poprawiona = klient.post(
+        "/remanenty/zakonczenie/data",
+        data={"csrf": csrf, "token_operacji": TOKEN, "data": "2026-12-31", "potwierdzenie": FRAZA},
+    )
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert "data_zakonczenia = " in poprawiona.text and "2026-12-31" in poprawiona.text
+    assert _liczba_dziennika(baza_ksiegowa, "dzialalnosc_zakonczenie") == przed + 1

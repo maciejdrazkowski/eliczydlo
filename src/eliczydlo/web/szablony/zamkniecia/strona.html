@@ -22,13 +22,18 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_otworz }}">
     <label for="okres-nazwa">Nazwa okresu</label>
-    <input type="text" id="okres-nazwa" name="nazwa" required maxlength="40" autocomplete="off">
+    <input type="text" id="okres-nazwa" name="nazwa" required autocomplete="off">
     <label for="okres-od">Początek okresu</label>
     <input type="date" id="okres-od" name="od" required>
     <label for="okres-do">Koniec okresu</label>
     <input type="date" id="okres-do" name="do" required>
     <label for="okres-podstawa">Podstawa (wymagana, gdy okres ma ponad 12 miesięcy)</label>
     <input type="text" id="okres-podstawa" name="podstawa" maxlength="200" autocomplete="off" placeholder="np. pierwszy okres spółki od 1.07.2026">
+    <label for="okres-podstawa-zamkniecia">Podstawa zamknięcia ksiąg (wymagana, gdy okres kończy się w połowie miesiąca)</label>
+    <select id="okres-podstawa-zamkniecia" name="podstawa_zamkniecia">
+      <option value="">— brak (koniec ostatniego dnia miesiąca) —</option>
+      {% for p in podstawy_zamkniecia %}<option value="{{ p.kod }}">{{ p.opis }}</option>{% endfor %}
+    </select>
     <label><input type="checkbox" name="pierwszy_po_zmianie_roku" value="1"> Pierwszy okres po zmianie roku obrotowego (dłuższy niż 12 miesięcy, najwyżej 23; wymaga podstawy)</label>
     <label for="okres-poczatek">Początek przyjętego roku obrotowego (gdy nie 1 stycznia)</label>
     <input type="date" id="okres-poczatek" name="poczatek_roku_obrotowego">
@@ -48,6 +53,112 @@
     <label for="okres-potwierdz">Aby potwierdzić, wpisz: <code>ZAMKNIJ OKRES</code> i numer wybranego okresu, podany przy nim na liście</label>
     <input type="text" id="okres-potwierdz" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Zamknij okres</button>
+  </form>
+
+  <form method="post" action="/zamkniecia/okres-popraw" class="formularz">
+    <h3>Popraw okres obrotowy</h3>
+    <p>Zmienia nazwę, daty i pola roku obrotowego okresu bez dekretów i powiązań; pole ustawione na „bez zmiany” zostaje, jak było. Okres zamknięty, z dekretami albo taki, którego zmiana nałożyłaby się na inny lub zostawiła dziurę, program odmawia z komunikatem. Stan przed i po idzie do dziennika zdarzeń.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_popraw_okres }}">
+    <label for="okres-poprawa">Okres do poprawy</label>
+    <select id="okres-poprawa" name="okres_id" required>
+      <option value="">— wybierz okres —</option>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="okres-poprawa-nazwa">Nazwa okresu po poprawie</label>
+    <input type="text" id="okres-poprawa-nazwa" name="nazwa" required autocomplete="off">
+    <label for="okres-poprawa-od">Nowy początek okresu</label>
+    <input type="date" id="okres-poprawa-od" name="od" required>
+    <label for="okres-poprawa-do">Nowy koniec okresu</label>
+    <input type="date" id="okres-poprawa-do" name="do" required>
+    <label for="okres-poprawa-podstawa">Podstawa (wymagana, gdy okres ma ponad 12 miesięcy)</label>
+    <input type="text" id="okres-poprawa-podstawa" name="podstawa" maxlength="200" autocomplete="off">
+    <label for="okres-poprawa-zamkniecie">Podstawa zamknięcia ksiąg (bez zmiany: zostaje zapisana)</label>
+    <select id="okres-poprawa-zamkniecie" name="podstawa_zamkniecia">
+      <option value="">bez zmiany</option>
+      {% for p in podstawy_zamkniecia %}<option value="{{ p.kod }}">{{ p.opis }}</option>{% endfor %}
+    </select>
+    <label><input type="checkbox" name="bez_podstawy_zamkniecia" value="1"> Zdejmij podstawę zamknięcia ksiąg</label>
+    <label for="okres-poprawa-flaga">Pierwszy okres po zmianie roku obrotowego</label>
+    <select id="okres-poprawa-flaga" name="pierwszy_po_zmianie_roku">
+      <option value="">bez zmiany</option>
+      <option value="1">tak</option>
+      <option value="0">nie</option>
+    </select>
+    <label for="okres-poprawa-poczatek">Nowy początek przyjętego roku obrotowego (puste: bez zmiany)</label>
+    <input type="date" id="okres-poprawa-poczatek" name="poczatek_roku_obrotowego">
+    <label><input type="checkbox" name="bez_poczatku_roku_obrotowego" value="1"> Zdejmij początek roku obrotowego (wraca 1 stycznia)</label>
+    <button type="submit">Popraw okres</button>
+  </form>
+
+  <form method="post" action="/zamkniecia/okres-usun" class="nieodwracalne">
+    <h3>Usuń okres obrotowy</h3>
+    <p>Usuwa okres bez dekretów i powiązań. Okres zamknięty, z dekretami albo leżący między dwoma okresami program odmawia. Stan przed usunięciem idzie do dziennika zdarzeń.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_usun_okres }}">
+    <label for="okres-usun-wybor">Okres do usunięcia</label>
+    <select id="okres-usun-wybor" name="okres_id" required>
+      <option value="">— wybierz okres —</option>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <label for="okres-usun-potwierdz">Aby potwierdzić, wpisz: <code>USUN OKRES</code> i numer wybranego okresu, podany przy nim na liście</label>
+    <input type="text" id="okres-usun-potwierdz" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button type="submit" class="nieodwracalny">Usuń okres</button>
+  </form>
+
+  <form method="post" action="/zamkniecia/wycena" class="formularz" hx-post="/zamkniecia/wycena" hx-target="#wynik-wycena">
+    <h3>Wycena zobowiązań w walucie</h3>
+    <p>Wycenia zobowiązania w walucie obcej otwarte na dzień bilansowy okresu kursem średnim NBP z tego dnia. Zapisuje dekret różnicy i dekret odwracający pierwszego dnia następnego okresu. Kursy pobiera worker, więc wynik pojawi się po chwili. Zamknięcie roku odmawia, dopóki takie zobowiązania nie mają wyceny.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" id="token-wycena" name="token_operacji" value="{{ token_wycena }}">
+    <label for="okres-wycena">Okres (dzień bilansowy)</label>
+    <select id="okres-wycena" name="okres_id" required>
+      <option value="">— wybierz okres —</option>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <button type="submit">Wyceń zobowiązania</button>
+  </form>
+  <div id="wynik-wycena" aria-live="polite"></div>
+
+  <form method="get" action="/zamkniecia" class="formularz">
+    <h3>Wyceny okresu</h3>
+    <label for="okres-wycen-lista">Okres obrotowy</label>
+    <select id="okres-wycen-lista" name="okres_wycen" required>
+      <option value="">— wybierz okres —</option>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <button type="submit">Pokaż wyceny</button>
+  </form>
+  {% if blad_wycen %}<p class="blad">{{ blad_wycen }}</p>{% endif %}
+  {% if okres_wycen %}
+    {% if wyceny %}
+    <table>
+      <thead>
+        <tr><th>Wycena</th><th>Rozrachunek</th><th>Waluta i kwota</th><th>Kurs NBP</th><th>Tabela</th><th>W księdze</th><th>Po kursie bilansowym</th><th>Różnica</th><th>Odwrócenie</th></tr>
+      </thead>
+      <tbody>
+        {% for w in wyceny %}
+        <tr><td>{{ w.id }}</td><td>{{ w.rozrachunek }}</td><td>{{ w.waluta }} {{ w.kwota_waluty }}</td><td>{{ w.kurs }}</td><td>{{ w.tabela }} z dnia {{ w.data_kursu }}</td><td>{{ w.wartosc_ksiegi }} zł</td><td>{{ w.wartosc_bilansowa }} zł</td><td>{{ w.kierunek }} {{ w.roznica }} zł</td><td>{{ w.odwrocenie }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>Brak wycen na dzień bilansowy tego okresu.</p>
+    {% endif %}
+  {% endif %}
+
+  <form method="post" action="/zamkniecia/wycena-cofnij" class="formularz">
+    <h3>Cofnij wycenę</h3>
+    <p>Storno wyceny razem z dekretem odwracającym i ewidencją CIT. Pozycja wraca do stanu niewycenionego. Wybierz wycenę z listy okresu powyżej.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_cofnij_wycene }}">
+    {% if wyceny %}
+    <label for="wycena-wybor">Wycena do cofnięcia</label>
+    <select id="wycena-wybor" name="wycena_id" required>
+      {% for w in wyceny %}<option value="{{ w.id }}">{{ w.etykieta }}</option>{% endfor %}
+    </select>
+    <button type="submit">Cofnij wycenę</button>
+    {% endif %}
   </form>
 
   <form method="post" action="/zamkniecia/wynik-rozlicz" class="formularz">

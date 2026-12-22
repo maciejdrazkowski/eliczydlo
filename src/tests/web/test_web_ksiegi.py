@@ -15,6 +15,9 @@ zastąpione zwrotem `Path("brak.csv")` → czerwone
 
 from __future__ import annotations
 
+import csv
+import io
+
 import pytest
 
 from datetime import date
@@ -180,6 +183,28 @@ def test_ksiega_konta_csv_bez_numeru_i_z_nieistniejacym_kontem_nie_zapisuje_plik
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ksiega_konta_csv_zapisuje_zapisy_konta(klient, csrf_sesji, konto, ustawienia, baza_ksiegowa, forma_prawna):
+    """Udane pobranie księgi konta 130 z zasiewu: bilans otwarcia 5000,00 Wn i wpłata 1230,00 Wn z 20.05.2026.
+    Saldo narastające ręcznie: 5000,00 + 1230,00 = 6230,00. Plik ma kropkę dziesiętną i dwa miejsca po przecinku
+    (`ksiegi/eksport.py::_kwota`), więc liczby w nim są w tej postaci."""
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+
+    odp = klient.post(
+        "/ksiegi/obroty-salda/ksiega-csv",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "konto": "130"},
+    )
+
+    assert odp.status_code == 200, odp.text
+    wiersze = list(csv.reader(io.StringIO(odp.content.decode("utf-8"))))
+    # Cztery wiersze nagłówka pliku i wiersz nazw kolumn, potem zapisy: data, konto, strona, kwota, saldo, opis.
+    zapisy = [[w[0], w[3], w[4], w[5], w[6], w[8]] for w in wiersze[5:]]
+    assert zapisy == [
+        ["2026-01-01", "130", "", "", "5000.00", "bilans otwarcia"],
+        ["2026-05-20", "130", "Wn", "1230.00", "6230.00", "Wpłata odbiorcy"],
+    ]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_dziennik_i_obroty_pokazuja_okres_z_zapytania(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna):
     """Dziennik i obroty pokazują okres wybrany w adresie (`okres_id`), a nie ostatni.
 
@@ -188,7 +213,7 @@ def test_dziennik_i_obroty_pokazuja_okres_z_zapytania(klient, konto, csrf_sesji,
 
     MUTACJA-DOWOD: w `web/trasy/ksiegi_dziennik.py::dziennik` zastąp `okres_id=okres_id_z_napisu(okres_id)`
     przez brak argumentu — asercja o dekretach 2027 jest czerwona."""
-    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip)
+    zasiej_ksiegi(baza_ksiegowa, ustawienia.cfg.firma_nip, rok=2027)
     kontekst = _kontekst(ustawienia)
     uslugi_ksiegi.otworz_okres_obrotowy(
         baza_ksiegowa,

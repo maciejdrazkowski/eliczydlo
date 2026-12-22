@@ -132,6 +132,7 @@ def kopia_przed_aktualizacja(
         tytul="Kopia przed aktualizacją",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -160,11 +161,12 @@ def zmien_srodowisko(
         request,
         EKRAN,
         operacja="ksef_srodowisko_zmien",
-        odmowa_zwalnia_token=True,
         tytul="Środowisko KSeF",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 

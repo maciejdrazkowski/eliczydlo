@@ -22,17 +22,19 @@ from pathlib import Path
 from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core import db
+from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import wplaty as podatki_wplaty
-from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
+from tests.conftest import czas_pracy_tak, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_gui_podatki_pit36l_xml import _cfg
 from tests.test_place_lista import wpis_choroby_na_liscie
 from tests.test_zus_kedu_platnika import (
     _anna_zatwierdzona,
+    _platnik_21_osob_z_dwunastoma_listami,
     _umowa,
     _wlasciciel_jdg,
     przygotuj_mzp_styczen_2027,
@@ -48,7 +50,7 @@ WIERSZ_CZ2 = (
 )
 
 
-def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True, mzp: bool = False):
+def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True, mzp: bool = False, platnik_21: bool = False):
     cfg = _cfg(tmp_path)
     # Dane osoby fizycznej z `[podatnik]` (DRA bierze je z configu), data zgodna z PESEL-em.
     cfg.dane_surowe["podatnik"].update(imie="Jan", nazwisko="Testowy", data_urodzenia=date(1975, 3, 15))
@@ -63,6 +65,9 @@ def _ekran(qtbot, tmp_path: Path, pomost_zadan, *, z_osobami: bool = True, mzp: 
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
     if mzp:
         przygotuj_mzp_styczen_2027(cfg, conn, kontekst)
+    elif platnik_21:
+        # Ponad 20 ubezpieczonych: płatnik wypłaca zasiłki, więc wniosek o wyrównanie ma gdzie wejść.
+        _platnik_21_osob_z_dwunastoma_listami(cfg, conn, kontekst)
     else:
         _wlasciciel_jdg(conn)
         if z_osobami:
@@ -350,6 +355,72 @@ def test_usuniecie_zasilku_w_oknie_z_listy_nieobecnosci_dra(qtbot, tmp_path, pom
     assert liczba == 0
 
 
+def test_wniosek_bez_311_w_oknie_zlozenie_odmowa_i_cofniecie(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Okno składa wniosek o wyrównanie bez wpisu 311 tą samą usługą co CLI i strona. Komunikat mówi, że DRA za wypłatę
+    # nie powstanie. Wniosek jest w nieobecnościach DRA za 2027-01 z kwotą 266,06 (4314,50 × 10 × 0,185 / 30).
+    # 311 dopisany po wniosku w tym samym pierwszym roku odmawia z drogą, a „Cofnij” zdejmuje wyrównanie z zasiłku.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan, platnik_21=True)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+    panel._pole_okres.setText("2027-01")
+    # Pierwsza umowa z `_platnik_21_osob_z_dwunastoma_listami` to ta, która ma wynagrodzenie w 12 miesiącach przed listopadem.
+    conn = db.polacz(sciezka_bazy)
+    try:
+        pierwsza_umowa = conn.execute("SELECT MIN(id) FROM umowa_placowa").fetchone()[0]
+    finally:
+        conn.close()
+    panel._zasilek_umowa.setCurrentIndex(panel._zasilek_umowa.findData(pierwsza_umowa))
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_kod.setCurrentIndex(panel._zasilek_kod.findData("311"))
+    panel._zasilek_wariant.setCurrentIndex(panel._zasilek_wariant.findData("art_30a"))
+    # Zasiłek z podstawy wymaga odpowiedzi za 12 miesięcy przed 2026-11 (commit a209aae56): bez nich odmowa.
+    panel._zasilek_czas_pracy.setText(czas_pracy_tak("2026-11"))
+    panel._zasilek_od.setText("2026-11-01")
+    panel._zasilek_do.setText("2026-11-10")
+    panel._zasilek_porod.setText("2025-11-20")
+    panel._zasilek_wniosek30a.setText("2025-11-25")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != "", timeout=10000)
+    assert panel._wynik_zasilku.text() == "Dopisano zasiłek ZUS nr 1."
+
+    panel._zasilek_miesiac.setText("2026-12")
+    panel._wniosek_porod.setText("2025-11-20")
+    panel._przycisk_wniosku.click()
+    qtbot.waitUntil(lambda: panel._wynik_wniosku.text() != "", timeout=10000)
+    assert "Złożono wniosek o wyrównanie do 100 % nr 1 na listę za 2026-12." in panel._wynik_wniosku.text()
+    assert "Pliku DRA za miesiąc wypłaty tej listy program nie zbuduje" in panel._wynik_wniosku.text()
+    qtbot.waitUntil(lambda: panel._tabela_nieobecnosci.rowCount() == 1, timeout=10000)
+    assert "wniosek nr 1" in panel._tabela_nieobecnosci.item(0, 3).text()
+    assert "266,06 zł" in panel._tabela_nieobecnosci.item(0, 3).text()
+
+    # 311 za 15–16.11.2026, dopisany po wniosku: odmowa z drogą, wiersza nie ma.
+    panel._zasilek_miesiac.setText("2026-11")
+    panel._zasilek_od.setText("2026-11-15")
+    panel._zasilek_do.setText("2026-11-16")
+    przed = panel._wynik_zasilku.text()
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text() != przed, timeout=10000)
+    assert "cofnij wniosek nr 1" in panel._wynik_zasilku.text()
+
+    panel._tabela_nieobecnosci.selectRow(0)
+    assert panel._przycisk_usun_nieobecnosc.isEnabled()
+    panel._przycisk_usun_nieobecnosc.click()
+    qtbot.waitUntil(lambda: panel._wynik_nieobecnosci.text() != "", timeout=10000)
+    assert panel._wynik_nieobecnosci.text().startswith("Cofnięto wniosek: ")
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wnioski = conn.execute("SELECT COUNT(*) FROM wniosek_wyrownania_macierzynskiego").fetchone()[0]
+        zasilki = conn.execute(
+            "SELECT COUNT(*), MAX(wyrownanie_macierzynskiego) FROM nieobecnosc_zus_rsa WHERE okres_od = '2026-11-01'"
+        ).fetchone()
+    finally:
+        conn.close()
+    assert wnioski == 0
+    assert zasilki == (1, None)
+
+
 def test_zasilek_319_pola_art_31_w_oknie_przez_usluge(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     # Okno dla 319 bez pól art. 31 ust. 3f-4a odmawia bez wiersza; z dniami w części drugiego rodzica, wymiarem pracy
     # i odpowiedzią o brak wykorzystania urlopu zapisuje wiersz. Wszystko przez `dodaj_nieobecnosc_zus_rsa`.
@@ -408,10 +479,19 @@ def test_zasilek_w_oknie_odswieza_liste_bez_sprawdz_wymog(qtbot, tmp_path, pomos
 
 
 def test_331_dodana_na_liscie_widna_w_panelu_po_pokazaniu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
-    # 331 wpisuje ekran listy płac (inna usługa, inny widok). Po ponownym pokazaniu panelu DRA lista
-    # czyta się od nowa: wpis jest bez klikania „Sprawdź wymóg”.
+    # 331 wpisuje ekran listy płac (inna usługa, inny widok). Test pokazuje panel z pustą listą i czeka
+    # na jej wczytanie z wątku bazy, dopiero potem ukrywa panel i dopisuje 331. Po ponownym pokazaniu panelu
+    # DRA lista czyta się od nowa: wpis jest bez klikania „Sprawdź wymóg”. Gdyby odczyt przy pokazaniu
+    # został jednorazowy, wiersz by nie pojawił się i test by padł.
     cfg, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan, z_osobami=False)
     zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    panel._pole_okres.setText(OKRES)
+    with pomost_zadan.czekaj_na(qtbot, panel._id("dra_rca_nieobecnosci"), timeout=10000):
+        ekran.show()
+    assert panel._tabela_nieobecnosci.rowCount() == 0
+    panel.hide()
+
     kontekst = kontekst_testowy("DRA: 331 na liście, okno")
     conn = db.polacz(sciezka_bazy)
     try:
@@ -420,10 +500,6 @@ def test_331_dodana_na_liscie_widna_w_panelu_po_pokazaniu(qtbot, tmp_path, pomos
         conn.commit()
     finally:
         conn.close()
-    panel = ekran.panel_dra_rca
-    panel._pole_okres.setText(OKRES)
-    ekran.show()
-    panel.hide()
 
     panel.show()
 
@@ -473,6 +549,62 @@ def test_jdg_mzp_styczen_2027_okno_pokazuje_wiersz_rca_cz2(qtbot, tmp_path, pomo
     assert PESEL_WLASCICIEL not in wydruk
 
 
+def test_ujecie_reczne_widac_na_swiezym_panelu_i_zapisuje_znacznik(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Wynagrodzenie z wcześniejszej sesji czeka w Skrzynce, a w tej sesji pliku DRA nie ma. Przycisk ujęcia
+    # ręcznego ma być widoczny na świeżym panelu i zapisać znacznik `ujete_recznie_ts`.
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    conn = db.polacz(sciezka_bazy)
+    try:
+        conn.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+            "VALUES ('zus_dra', 'ZUS DRA', ?, '2027-01-15', 'przyjete', 'recznie')",
+            (OKRES,),
+        )
+        zlozenie_id = conn.execute("SELECT id FROM zlozenie").fetchone()[0]
+        conn.execute(
+            "INSERT INTO wynagrodzenie_platnika_dra (okres, zlozenie_id, kwota, data_zdarzenia, przyczyna_braku) "
+            "VALUES (?, ?, '0.35', '2027-01-15', 'miesiąc zamknięty')",
+            (OKRES, zlozenie_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert panel._przycisk_ujeto.isVisibleTo(panel)
+    panel._pole_okres.setText(OKRES)
+    panel._przycisk_ujeto.click()
+    qtbot.waitUntil(lambda: panel._wynik_ujeto.text() != "", timeout=10000)
+
+    assert "oznaczone jako ujęte ręcznie" in panel._wynik_ujeto.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        ujeto = conn.execute("SELECT ujete_recznie_ts FROM wynagrodzenie_platnika_dra").fetchone()[0]
+        dziennik = conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'wynagrodzenie_platnika_ujeto_recznie'"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert ujeto is not None and dziennik == 1
+
+
+def test_wyczysc_zdejmuje_wynik_ujecia_i_wlacza_przycisk(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    # Po przejściu na inny podmiot komunikat ujęcia poprzedniej firmy nie zostaje na panelu.
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    panel._przycisk_ujeto.setEnabled(False)
+    panel._wynik_ujeto.setText("Wynagrodzenie firmy A oznaczone jako ujęte ręcznie")
+
+    panel.wyczysc()
+
+    assert panel._wynik_ujeto.text() == ""
+    assert panel._przycisk_ujeto.isEnabled()
+
+
 def _podmien_regule(monkeypatch, klucz: str, wartosc: Decimal) -> None:
     nowe = tuple(replace(r, wartosc=wartosc) if r.klucz == klucz else r for r in rejestr_regul.REGULY)
     monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
@@ -489,3 +621,74 @@ def test_zasilek_30a_i_miesiace_podstawy_w_panelu_z_rejestru(
     indeks_30a = panel._zasilek_wariant.findData("art_30a")
     assert panel._zasilek_wariant.itemText(indeks_30a) == "wniosek art. 30a: 80 %"
     assert panel._zasilek_czas_pracy.placeholderText().startswith("6 miesięcy:")
+
+
+def test_data_wplaty_zaczyna_pusta_a_nie_dzisiejsza(qtbot, tmp_path, pomost_zadan, zamknij_watek):
+    """Przed poprawką pole daty wpłaty wpisywało `date.today()` przy budowie okna. Przelew z 20.01 wpisany
+    bez poprawienia daty dawałby spóźnienie i zły miesiąc kol. 15, więc pole zaczyna puste."""
+    _cfg_, watek, ekran, _sciezka = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    assert ekran.panel_dra_rca._pole_data_wplaty.text() == ""
+
+
+def test_po_udanej_wplacie_kwota_znika_i_drugi_klik_jest_odmowa(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, bez_okien
+):
+    """Wpłata 4876,67 zł zapisana raz. Kwota znika z pola, więc drugi klik bez wpisanej kwoty to odmowa
+    (`parsuj_kwote` odrzuca puste pole). Ręcznie: jeden wiersz wpłaty o kwocie 4876,67, zero drugiego."""
+    _cfg_, watek, ekran, sciezka_bazy = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    panel._pole_okres.setText(OKRES)
+    panel._pole_data_wplaty.setText("2027-01-20")
+    panel._pole_kwota_wplaty.setText("4876,67")
+
+    panel._przycisk_wplaty.click()
+    qtbot.waitUntil(lambda: panel._wynik_wplaty.text() != "", timeout=10000)
+    assert "nie zapisana" not in panel._wynik_wplaty.text()
+    assert panel._pole_kwota_wplaty.text() == ""
+
+    panel._przycisk_wplaty.click()
+    qtbot.waitUntil(lambda: "nie zapisana" in panel._wynik_wplaty.text(), timeout=10000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        kwoty = conn.execute(
+            "SELECT kwota FROM wplata WHERE rodzaj = ?",
+            (podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,),
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [Decimal(k[0]) for k in kwoty] == [Decimal("4876.67")]
+
+
+def test_podstawa_przejeta_znika_po_dopisaniu_i_po_zmianie_pracownika(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch
+):
+    """Podstawa przejęta od płatnika (art. 31 kontynuacja bez zapisanej podstawy) dotyczy jednej niezdolności jednej
+    osoby. Po dopisaniu zasiłku i po wyborze innego pracownika pole jest puste, więc kolejny zasiłek nie dostaje cudzej
+    kwoty. Dopisanie idzie na atrapie usługi: test sprawdza pole okna i argument, a nie wyliczenie zasiłku."""
+    _cfg_, watek, ekran, _ = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_dra_rca
+    qtbot.waitUntil(lambda: panel._zasilek_umowa.count() > 1, timeout=10000)
+
+    przekazane: list[str | None] = []
+
+    def dopisz_zasilek(cfg, conn, *, kontekst, **argumenty):
+        przekazane.append(argumenty["podstawa_przejeta_tekst"])
+        return 7
+
+    monkeypatch.setattr(polecenia, "dodaj_nieobecnosc_zus_rsa", dopisz_zasilek)
+
+    panel._zasilek_umowa.setCurrentIndex(1)
+    panel._zasilek_miesiac.setText("2026-12")
+    panel._zasilek_podstawa_przejeta.setText("5500,00")
+    panel._przycisk_zasilku.click()
+    qtbot.waitUntil(lambda: panel._wynik_zasilku.text().startswith("Dopisano"), timeout=10000)
+    assert przekazane == ["5500,00"]
+    assert panel._zasilek_podstawa_przejeta.text() == ""
+
+    panel._zasilek_podstawa_przejeta.setText("4000,00")
+    panel._zasilek_umowa.setCurrentIndex(0)
+    assert panel._zasilek_podstawa_przejeta.text() == ""

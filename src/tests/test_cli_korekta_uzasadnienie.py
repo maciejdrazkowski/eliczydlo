@@ -5,9 +5,11 @@ Odmowa bez uzasadnienia przy nadpłacie ponad próg z rejestru daje kod 1 i nie
 zostawia pliku ani wiersza w bazie. Z uzasadnieniem plik korekty powstaje obok
 pierwotnego, a wiersz `uzasadnienie_korekty` niesie tekst po przycięciu spacji.
 
-Nadpłata w JPK jest z rejestrów VAT: zakup 50 000,00 zł netto z VAT 11 500,00 zł
-i brak sprzedaży, czyli naliczony 11 500 zł przy należnym 0 zł, nadwyżka P_53
-11 500 zł, ponad próg 10 000 zł. W PIT-36L nadpłatę ustawia `pit36l_roczny.wylicz`
+Nadwyżka naliczonego (P_53) nie jest nadpłatą: zakup 50 000,00 zł netto z VAT 11 500,00 zł
+i brak sprzedaży daje P_53 równe 11 500 zł przy P_51 0 zł.
+Nadpłatę z korekty liczy P_51 złożonego pliku minus P_51 korekty. Bez pliku wysłanego przez program jest
+nieznana, a z plikiem o znanym P_51 próg 10 000 zł pilnują testy `_wysylka_z_p51`. W PIT-36L nadpłatę ustawia
+`pit36l_roczny.wylicz`
 w teście odmowy, bo rok z zaliczkami nie daje się ułożyć do nadpłaty ponad próg
 bez zmiany wszystkich pozycji zeznania."""
 
@@ -70,6 +72,12 @@ def _zloz(conn, rodzaj: str, okres: str) -> None:
     )
 
 
+def _nadwyzka_zero(plik: Path, okres: str) -> None:
+    """P_39 za `okres` wpisuje człowiek z deklaracji złożonej poza programem. Program nie zgaduje tej kwoty,
+    a deklaracji za poprzedni okres w programie nie ma, więc test wpisuje zero jawnie."""
+    assert main(["--config", str(plik), "jpk", "nadwyzka-otwarcia", "--okres", okres, "--kwota", "0"]) == 0
+
+
 # --- PIT-36L -----------------------------------------------------------------
 
 
@@ -82,6 +90,7 @@ def test_cli_jpk_v7k_zwrot_wypisuje_p_54(tmp_path, capsys):
     fz = _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-12-10")
     rv.zasilanie_zakup(conn, fz, prawo_do_odliczenia="pelne")
     conn.close()
+    _nadwyzka_zero(plik, "2026-12")
 
     kod = main(
         ["--config", str(plik), "jpk", "v7k", "--okres", "2026-12", "--zwrot", "rozliczeniowy-25"]
@@ -103,8 +112,8 @@ def test_cli_pit36l_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_path
     monkeypatch.setattr(
         pit36l_roczny,
         "wylicz",
-        lambda c, rok, *, od_dzialalnosci: dataclasses.replace(
-            prawdziwe(c, rok, od_dzialalnosci=od_dzialalnosci), kwota_do_doplaty=Decimal("-10000.01")
+        lambda c, rok, **k: dataclasses.replace(
+            prawdziwe(c, rok, **k), kwota_do_doplaty=Decimal("-10000.01")
         ),
     )
 
@@ -159,13 +168,14 @@ def test_cli_pit36l_uzasadnienie_bez_korekty_kod_1_bez_wiersza(tmp_path, capsys)
 # --- JPK_V7M -----------------------------------------------------------------
 
 
-def test_cli_jpk_v7m_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_path, capsys):
+def test_cli_jpk_v7m_nadplata_nieustalona_bez_uzasadnienia_kod_1_bez_pliku(tmp_path, capsys):
     plik, cfg = _konfiguracja(tmp_path)
     conn = _baza(cfg)
     oznacz_profil_vat(conn)
     _zakup_ponad_prog(conn, "2026-10-10")
     _zloz(conn, "JPK_V7M", "2026-10")
     conn.close()
+    _nadwyzka_zero(plik, "2026-10")
 
     kod = main(["--config", str(plik), "jpk", "v7m", "--okres", "2026-10"])
 
@@ -182,6 +192,7 @@ def test_cli_jpk_v7m_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsy
     _zakup_ponad_prog(conn, "2026-10-10")
     _zloz(conn, "JPK_V7M", "2026-10")
     conn.close()
+    _nadwyzka_zero(plik, "2026-10")
 
     kod = main(
         [
@@ -205,7 +216,7 @@ def test_cli_jpk_v7m_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsy
 # --- JPK_V7K -----------------------------------------------------------------
 
 
-def test_cli_jpk_v7k_korekta_ponad_prog_bez_uzasadnienia_kod_1_bez_pliku(tmp_path, capsys):
+def test_cli_jpk_v7k_nadplata_nieustalona_bez_uzasadnienia_kod_1_bez_pliku(tmp_path, capsys):
     plik, cfg = _konfiguracja(tmp_path)
     conn = _baza(cfg)
     oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
@@ -243,6 +254,106 @@ def test_cli_jpk_v7k_korekta_z_uzasadnieniem_pisze_plik_i_wiersz(tmp_path, capsy
     assert [(rodzaj, okres, tekst) for rodzaj, okres, _nadplata, tekst in wiersze] == [
         ("JPK_V7K", "2026-09", "Zawyżony podatek naliczony")
     ]
+
+
+def _wysylka_z_p51(conn, tabela: str, okres: str, p51: str) -> None:
+    """Przyjęty plik wysłany przez program z P_51 = `p51`. Wpis `_zloz` jest z 20.11, a wysyłka z 25.11, więc złożenie
+    poza programem nie jest po wysyłce i nadpłata jest znana. Korekta ma P_51 0 zł (zakup daje naliczony)."""
+    # Wysyłka idzie po wygenerowaniu deklaracji, więc `okres` wskazuje na jej wiersz (klucz obcy). Program kopiuje
+    # P_51 deklaracji do wysyłki, a korekta i tak nadpisuje deklarację (UPSERT), więc reszta kwot tu nie wchodzi.
+    if tabela == "jpk_v7m_wysylka":
+        conn.execute(
+            "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+            "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+            "VALUES (?, 'JPK_V7M.xml', '0.00', '0.00', '0.00', ?, '0.00', '0.00')",
+            (okres, p51),
+        )
+    else:
+        conn.execute(
+            "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_37_suma_podstaw, "
+            "p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, "
+            "p_62_do_przeniesienia) "
+            "VALUES (?, 1, 'JPK_V7K.xml', '0.00', '0.00', '0.00', ?, '0.00', '0.00')",
+            (okres, p51),
+        )
+    conn.execute(
+        f"INSERT INTO {tabela} (okres, tryb_autoryzacji, srodowisko, status, p_51_do_zaplaty, wyslano_ts) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', 'przetworzone', ?, '2026-11-25 10:00:00')",
+        (okres, p51),
+    )
+    conn.commit()
+
+
+def test_cli_jpk_v7m_nadplata_ponad_prog_z_znanym_p51_bez_uzasadnienia_odmawia(tmp_path, capsys):
+    # Nadpłata 10 001 zł - P_51 korekty 0 zł = 10 001 zł, czyli ponad próg 10 000 zł: odmowa, bez pliku i wiersza.
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn)
+    _zakup_ponad_prog(conn, "2026-10-10")
+    _zloz(conn, "JPK_V7M", "2026-10")
+    _wysylka_z_p51(conn, "jpk_v7m_wysylka", "2026-10", "10001")
+    conn.close()
+
+    kod = main(["--config", str(plik), "jpk", "v7m", "--okres", "2026-10"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ponad próg" in wyjscie
+    assert not (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-10_korekta.xml").exists()
+    assert _uzasadnienia(cfg) == []
+
+
+def test_cli_jpk_v7m_nadplata_rowna_progowi_przechodzi_bez_uzasadnienia(tmp_path, capsys):
+    # Nadpłata 10 000 zł nie jest ponad próg (art. 81 § 2b mówi o kwocie większej niż 10 000 zł): plik powstaje.
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn)
+    _zakup_ponad_prog(conn, "2026-10-10")
+    _zloz(conn, "JPK_V7M", "2026-10")
+    _wysylka_z_p51(conn, "jpk_v7m_wysylka", "2026-10", "10000")
+    conn.close()
+
+    kod = main(["--config", str(plik), "jpk", "v7m", "--okres", "2026-10"])
+
+    assert kod == 0, capsys.readouterr().out
+    assert (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-10_korekta.xml").exists()
+    assert _uzasadnienia(cfg) == []
+
+
+def test_cli_jpk_v7k_nadplata_ponad_prog_z_znanym_p51_bez_uzasadnienia_odmawia(tmp_path, capsys):
+    # Nadpłata 10 001 zł - P_51 korekty 0 zł = 10 001 zł, czyli ponad próg 10 000 zł (deklaracja kwartalna): odmowa.
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _zakup_ponad_prog(conn, "2026-09-10")
+    _zloz(conn, "JPK_V7K", "2026-09")
+    _wysylka_z_p51(conn, "jpk_v7k_wysylka", "2026-09", "10001")
+    conn.close()
+
+    kod = main(["--config", str(plik), "jpk", "v7k", "--okres", "2026-09"])
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1, wyjscie
+    assert "ponad próg" in wyjscie
+    assert not (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7K_2026-09_korekta.xml").exists()
+    assert _uzasadnienia(cfg) == []
+
+
+def test_cli_jpk_v7k_nadplata_rowna_progowi_przechodzi_bez_uzasadnienia(tmp_path, capsys):
+    # Nadpłata 10 000 zł nie jest ponad próg: plik powstaje bez uzasadnienia.
+    plik, cfg = _konfiguracja(tmp_path)
+    conn = _baza(cfg)
+    oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _zakup_ponad_prog(conn, "2026-09-10")
+    _zloz(conn, "JPK_V7K", "2026-09")
+    _wysylka_z_p51(conn, "jpk_v7k_wysylka", "2026-09", "10000")
+    conn.close()
+
+    kod = main(["--config", str(plik), "jpk", "v7k", "--okres", "2026-09"])
+
+    assert kod == 0, capsys.readouterr().out
+    assert (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7K_2026-09_korekta.xml").exists()
+    assert _uzasadnienia(cfg) == []
 
 
 def test_cli_jpk_v7k_uzasadnienie_w_miesiacu_bez_deklaracji_kod_1_bez_pliku(tmp_path, capsys):

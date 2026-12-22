@@ -27,6 +27,7 @@ from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 
 _START = date(2027, 1, 1)
@@ -198,13 +199,34 @@ def test_zakup_bez_srodka_trwalego_konczy_sie_bledem_argparse(
     assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
 
 
+def test_zakup_bez_odliczenia_konczy_sie_bledem_argparse(
+    spolka: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Bliźniak testu o `--srodek-trwaly`: bez `--odliczenie` argparse odmawia przed zapisem i
+    nazywa brakującą opcję. Domyślnik `default="pelne"` puściłby zakup bez wyboru odliczenia
+    (np. samochodu osobowego ze 100 % VAT naliczonego), a testy z jawnym `--odliczenie` tego nie łapią."""
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    with pytest.raises(SystemExit) as exc:
+        main([
+            "--config", str(spolka), "ksiegi", "dekret", "zakup",
+            "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+            "--termin", _TERMIN.isoformat(), "--srodek-trwaly", "nie",
+        ])
+    assert exc.value.code != 0
+    assert "--odliczenie" in capsys.readouterr().err
+
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
+    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
+
+
 # ---------------------------------------------------------------------
 # MUTACJA-DOWOD 2: proporcja obowiązkowa przy odliczeniu częściowym
 # ---------------------------------------------------------------------
 
 
 def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
-    spolka: Path,
+    spolka: Path, capsys
 ) -> None:
     """`rejestr_vat.model.zasilanie_zakup` waliduje `proporcja` PRZED
     swoją własną transakcją (dokumentacja funkcji) — awaria propaguje się
@@ -212,13 +234,13 @@ def test_zakup_odliczenie_czesciowe_bez_proporcji_odmawia_przed_zapisem(
     więc wycofuje też już utworzony dekret. Zero wierszy w obu tabelach."""
     faktura_id = _wstaw_fakture_zakupu(spolka)
 
-    with pytest.raises(ValueError):
-        main([
-            "--config", str(spolka), "ksiegi", "dekret", "zakup",
-            "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
-            "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-            "--srodek-trwaly", "nie",
-        ])
+    assert main([
+        "--config", str(spolka), "ksiegi", "dekret", "zakup",
+        "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+        "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
+        "--podstawa-czesciowego", "art90", "--srodek-trwaly", "nie",
+    ]) == 1
+    assert "BŁĄD: prawo_do_odliczenia='czesciowe' wymaga 'proporcja'" in capsys.readouterr().out
 
     assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
     assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
@@ -232,7 +254,7 @@ def test_zakup_proporcja_z_przecinkiem_to_polowa_odliczenia(spolka: Path) -> Non
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-        "--proporcja", "0,5", "--srodek-trwaly", "nie",
+        "--proporcja", "0,5", "--podstawa-czesciowego", "art90", "--srodek-trwaly", "nie",
     ]) == 0
 
     conn = db.polacz(_baza(spolka))
@@ -255,7 +277,7 @@ def test_zakup_proporcja_50_bez_procent_to_odmowa_bez_sladu_stosu(spolka: Path, 
         "--config", str(spolka), "ksiegi", "dekret", "zakup",
         "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
         "--termin", _TERMIN.isoformat(), "--odliczenie", "czesciowe",
-        "--proporcja", "50", "--srodek-trwaly", "nie",
+        "--podstawa-czesciowego", "art90", "--proporcja", "50", "--srodek-trwaly", "nie",
     ]) == 1
 
     assert "BŁĄD" in capsys.readouterr().out
@@ -799,3 +821,41 @@ def test_dekret_zakup_zwyklej_faktury_wypisuje_rejestr_vat(
     assert "zasilono rejestr VAT (zakup)" in wyjscie
     assert "NIE zasilony" not in wyjscie
     assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 1
+
+
+def test_rozrachunki_lista_dla_zapisu_z_bilansu_otwarcia_pokazuje_dekret_myslnik(
+    spolka: Path, capsys
+) -> None:
+    """Bilans otwarcia nie ma numeru w dzienniku: lista pokazuje „dekret -”, a nie „None”."""
+    conn = db.polacz(_baza(spolka))
+    try:
+        kontekst = kontekst_testowy("bilans otwarcia")
+        konto = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+            conn, kontekst=kontekst, nip=_NIP_ODBIORCY, obowiazuje_od=_START
+        )
+        okres_id = conn.execute("SELECT id FROM okres_obrotowy").fetchone()[0]
+        dekret_id = uslugi_ksiegi.wprowadz_bilans_otwarcia(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_id,
+            pozycje=[
+                uslugi_ksiegi.PozycjaBilansuOtwarcia(konto_numer=konto, strona="Wn", kwota=Decimal("1230.00")),
+                uslugi_ksiegi.PozycjaBilansuOtwarcia(konto_numer="800", strona="Ma", kwota=Decimal("1230.00")),
+            ],
+        )
+        zapis_id = conn.execute(
+            "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (dekret_id, konto)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert main([
+        "--config", str(spolka), "ksiegi", "rozrachunki", "otworz",
+        "--zapis", str(zapis_id), "--termin", _TERMIN.isoformat(),
+    ]) == 0
+    capsys.readouterr()
+
+    assert main(["--config", str(spolka), "ksiegi", "rozrachunki", "lista"]) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert f"zapis {zapis_id}, dekret -, konto {konto}" in wyjscie
+    assert "None" not in wyjscie

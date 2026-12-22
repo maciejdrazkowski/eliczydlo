@@ -680,7 +680,7 @@ def _zapewnij_brak_configu_nadrzednego(katalog: Path) -> None:
     )
 
 
-def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, str]:
+def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, ...]:
     """Czynności o certyfikacie KSeF i o hasłe do .p12, w formie, którą przyjmuje
     `[sekrety] zrodlo` tego podmiotu. DPAPI (Windows) dostaje plik w katalogu
     sekretów i polecenie programu. `systemd-credentials` (serwer) dostaje
@@ -708,7 +708,15 @@ def _czynnosci_sekretow(cfg: Konfiguracja, plik: Path) -> tuple[str, str]:
             f"/etc/eliczydlo/creds/{haslo}.cred. Ta droga nie używa `sekrety "
             "zaszyfruj-haslo-p12`: na tym źródle program odmawia wpisu DPAPI."
         )
-        return certyfikat, wpis_hasla
+        # Zaszyfrowany plik nie jest widoczny dla jednostki, dopóki drop-in z LoadCredentialEncrypted nie powstanie.
+        # Drop-in powstaje dopiero przy wgraniu poświadczeń, a restart workera ładuje go do jednostki.
+        wgranie = (
+            "Po zaszyfrowaniu certyfikatu i hasła wgraj poświadczenia do usługi: "
+            "bash /usr/local/src/eliczydlo/deploy/instaluj.sh poswiadczenia, a potem "
+            "systemctl restart eliczydlo-worker. Bez tego żadna linia LoadCredentialEncrypted dla tego NIP-u "
+            "nie powstaje i wysyłka do KSeF nie znajdzie certyfikatu."
+        )
+        return certyfikat, wpis_hasla, wgranie
     certyfikat = (
         f"Złóż wniosek o certyfikat KSeF na NIP {nip} i połóż plik "
         f"jako {cfg.sekrety_katalog / 'ksef-prod.p12'} "
@@ -766,7 +774,7 @@ def _czynnosci_wlasciciela(
     if cfg.forma_prawna == "sp_cywilna":
         czynnosci.append(
             f'Wpisz wspólników i ich udziały: eliczydlo --config "{plik}" '
-            "spolka wspolnik dodaj --nazwa <nazwa> --udzial L/M --forma liniowy albo skala "
+            'spolka wspolnik dodaj --nazwa "<nazwa>" --udzial L/M --forma liniowy albo skala '
             "--od-dnia RRRR-MM-DD (pierwszy dzień udziału). PIT płaci każdy wspólnik od swojego udziału, "
             "więc zaliczki liczy `spolka zaliczki policz` dopiero z listą wspólników."
         )
@@ -794,8 +802,13 @@ def _czynnosci_wlasciciela(
         )
         czynnosci.append(
             f'Załóż pierwszy okres obrotowy: eliczydlo --config "{plik}" ksiegi okres otworz '
-            f"--nazwa <nazwa> --od {cfg.data_rozpoczecia.isoformat()} --do <koniec>. "
+            f'--nazwa "<nazwa>" --od {cfg.data_rozpoczecia.isoformat()} --do <koniec>. '
             "Koniec to ta sama data, którą wpisujesz w [rok_obrotowy] koniec."
+        )
+        czynnosci.append(
+            f'Wskaż osobę odpowiedzialną za zapisy: eliczydlo --config "{plik}" ksiegi osoba ustal '
+            f'--nazwa "<imię i nazwisko>" --od {cfg.data_rozpoczecia.isoformat()}. '
+            "Program nie zgaduje tej osoby; bez niej dziennik nie przyjmuje zapisów."
         )
         czynnosci.append(
             f'Załóż plan kont: eliczydlo --config "{plik}" ksiegi konto zasiej '
@@ -938,6 +951,15 @@ def zaloz_podmiot(
                 f"config.toml to {wpis.plik_config}.\n"
                 "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. "
                 "Jeden NIP to jedna baza.", kod="inicjacja.podmiot_juz_w_rejestrze"
+            )
+        # Config na dysku to żywy podmiot, a nie ślad po usuniętym katalogu: wpisu nie wolno radzić usunąć.
+        if wpis.plik_config == plik_config_nowy and plik_config_nowy.is_file():
+            raise InicjacjaError(
+                f"Katalog {katalog} ma już config.toml podmiotu {wpis.entity_id} ({wpis.nazwa}) zapisany "
+                f"w rejestrze {plik_rejestru}. Ten katalog należy do tego podmiotu.\n"
+                "ZAŁOŻENIE ODMÓWIONE, zanim cokolwiek powstało na dysku. Wskaż inny, pusty katalog; "
+                "wpis tego podmiotu zostaje w rejestrze.",
+                kod="inicjacja.config_juz_w_rejestrze",
             )
         if wpis.plik_config == plik_config_nowy:
             raise InicjacjaError(

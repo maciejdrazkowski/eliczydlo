@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
 from eliczydlo.ksiegi import amortyzacja as ksiegi_amortyzacja
 from eliczydlo.ksiegi import osoba
@@ -269,3 +270,45 @@ def test_storno_odpisu_samochodu_zdejmuje_nkup_a_ponowne_ksiegowanie_daje_jeden(
     ponownie = _odpis(conn, srodek_id, _LUTY)
     assert _nkupy_z_limitu(conn) == [(ponownie.dekret_id, 125000)]
     assert _liczba(conn, "SELECT COUNT(*) FROM odpis_amortyzacyjny WHERE miesiac = ?", _LUTY) == 1
+
+
+def test_storno_storna_odpisu_odmawia_i_ponowne_ksiegowanie_daje_jeden_koszt(spolka) -> None:
+    """Storno storna odpisu odmawia przed zapisem (R111#6).
+
+    Liczby ręczne: rata 12 000 × 0,20 / 12 = 200,00 zł (20 000 groszy). Koszt konta 400 po dekretach
+    niebędących roboczymi: +20 000 (odpis), −20 000 (storno), +20 000 (ponowny odpis) = 20 000 groszy, czyli 200,00 zł.
+    Bez odmowy storno storna dałoby +20 000 więcej i ponowny odpis zrobiłby 400,00 zł kosztu."""
+    conn = spolka
+    srodek_id = _srodek(conn)
+    pierwszy = _odpis(conn, srodek_id, _LUTY)
+    storno = uslugi_ksiegi.stornuj_dekret(
+        conn,
+        kontekst=kontekst_testowy("storno odpisu lutego"),
+        dekret_id=pierwszy.dekret_id,
+        data_zaksiegowania=date(2027, 3, 1),
+        opis="storno odpisu lutego",
+    )
+    dekrety_przed = _liczba(conn, "SELECT COUNT(*) FROM dekret")
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.stornuj_dekret(
+            conn,
+            kontekst=kontekst_testowy("storno storna odpisu"),
+            dekret_id=storno,
+            data_zaksiegowania=date(2027, 3, 2),
+            opis="storno storna odpisu",
+        )
+    assert blad.value.kod == "ksiegi.storno_storna_odpisu"
+    # Odmowa przed zapisem: nie ma nowego dekretu, storno zostaje zatwierdzone, wiersza odpisu nie ma.
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret") == dekrety_przed
+    assert _liczba(conn, "SELECT COUNT(*) FROM dekret WHERE id = ? AND status = 'zatwierdzony'", storno) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM odpis_amortyzacyjny") == 0
+
+    ponowny = _odpis(conn, srodek_id, _LUTY)
+    assert ponowny.kwota == _KWOTA_RATY
+    assert _liczba(conn, "SELECT COUNT(*) FROM odpis_amortyzacyjny WHERE miesiac = ?", _LUTY) == 1
+    assert _liczba(
+        conn,
+        "SELECT COALESCE(SUM(z.kwota_grosze), 0) FROM zapis AS z JOIN dekret AS d ON d.id = z.dekret_id "
+        "WHERE z.konto_numer = '400' AND d.status <> 'roboczy'",
+    ) == 20000

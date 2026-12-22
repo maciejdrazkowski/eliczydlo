@@ -17,8 +17,9 @@ from reportlab.pdfgen import canvas as reportlab_canvas
 
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.faktury import wizualizacja
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, Podmiot, PozycjaFaktury, ZaliczkaRozliczana
-from eliczydlo.faktury.wizualizacja import Marka, generuj_pdf, kod_i_url, marka_z_konfiguracji
+from eliczydlo.faktury.wizualizacja import Marka, _DOL_TRESCI, generuj_pdf, kod_i_url, marka_z_konfiguracji
 
 _SPRZEDAWCA = Podmiot(
     nip="1122003017",
@@ -33,6 +34,7 @@ _NABYWCA = Podmiot(
 
 def _dane() -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer="FV/2026/1",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -102,15 +104,33 @@ def test_generuj_pdf_osadza_czcionke_z_polskimi_literami_nie_helvetice(tmp_path)
         assert all(ord(litera) in mapa for litera in "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ„”"), nazwa
 
 
-def test_generuj_pdf_z_numerem_ksef(tmp_path):
-    dane = _dane()
-    xml_bytes = b"<Faktura>inna-tresc</Faktura>"
+def test_generuj_pdf_z_numerem_ksef_drukuje_numer_zamiast_offline(tmp_path, monkeypatch):
+    """Faktura przyjęta w KSeF niesie swój numer pod kodem QR, bez etykiety OFFLINE ani „nadawany po przesłaniu”.
+    Asercja na istnienie pliku nie wykrywa, że numer zginął z wydruku."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    nr_ksef = "1234567890-20260825-ABCDEF123456-A1"
     sciezka = tmp_path / "FV_2026_2.pdf"
 
-    generuj_pdf(dane, xml_bytes, srodowisko="test", nr_ksef="1234567890-20260825-ABCDEF123456-A1", sciezka_wyjsciowa=sciezka)
+    generuj_pdf(_dane(), b"<Faktura>inna-tresc</Faktura>", srodowisko="test", nr_ksef=nr_ksef,
+                sciezka_wyjsciowa=sciezka)
 
-    assert sciezka.is_file()
-    assert sciezka.stat().st_size > 1000
+    assert sciezka.read_bytes()[:5] == b"%PDF-"
+    assert nr_ksef in teksty
+    assert "OFFLINE" not in teksty
+    assert "nadawany po przesłaniu (tryb offline)" not in teksty
+
+
+def test_pdf_z_numerem_vat_ue_nabywcy_drukuje_prefiks_kraju(tmp_path, monkeypatch):
+    """Nabywca z UE: NR VAT UE to prefiks kraju i numer bez spacji (DE123456789), jak KodUE i NrVatUE w FA(3)."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    nabywca = Podmiot(nip="123456789", nazwa="Kunde GmbH", adres_l1="Hauptstr. 1", adres_l2="10115 Berlin",
+                      kod_kraju="DE", rodzaj_id="vat_ue")
+
+    generuj_pdf(replace(_dane(), nabywca=nabywca), b"<Faktura/>", srodowisko="test", nr_ksef=None,
+                sciezka_wyjsciowa=tmp_path / "ue.pdf")
+
+    assert "NR VAT UE" in teksty
+    assert "DE123456789" in teksty
 
 
 def _przechwyc_teksty(monkeypatch) -> list[str]:
@@ -136,8 +156,41 @@ def _obrazy_marki(katalog):
     return logo, znak
 
 
-def test_pdf_z_marka_ma_logo_znak_wodny_kontakt_i_regon(tmp_path, monkeypatch):
+def _przechwyc_rysunki_obrazow(monkeypatch) -> list[object]:
+    """Skąd pochodzi każdy obraz przekazany do `drawImage`: ścieżka logo albo znaku wodnego, a dla kodu QR adres,
+    który zakodował. Logo i znak są RGBA z maską, więc PDF ma po dwa obiekty /Image; liczy się rysunek, nie obiekt."""
+    zrodla: dict[int, object] = {}
+    trzymane: list[object] = []  # trzyma obiekty, żeby ich id nie wróciło do innego obrazu
+    rysunki: list[object] = []
+    czytnik = wizualizacja.ImageReader
+    qr_prawdziwy = wizualizacja._qr_reader
+
+    def zapamietaj(obraz, zrodlo):
+        trzymane.append(obraz)
+        zrodla[id(obraz)] = zrodlo
+        return obraz
+
+    def czytnik_z_zrodlem(zrodlo, *a, **kw):
+        return zapamietaj(czytnik(zrodlo, *a, **kw), zrodlo)
+
+    def qr_z_adresem(url):
+        return zapamietaj(qr_prawdziwy(url), url)
+
+    oryginalne_rysowanie = reportlab_canvas.Canvas.drawImage
+
+    def rysuj(self, obraz, *a, **kw):
+        rysunki.append(zrodla.get(id(obraz)))
+        return oryginalne_rysowanie(self, obraz, *a, **kw)
+
+    monkeypatch.setattr(wizualizacja, "ImageReader", czytnik_z_zrodlem)
+    monkeypatch.setattr(wizualizacja, "_qr_reader", qr_z_adresem)
+    monkeypatch.setattr(reportlab_canvas.Canvas, "drawImage", rysuj)
+    return rysunki
+
+
+def test_pdf_z_marka_rysuje_logo_znak_wodny_i_qr_kod_i(tmp_path, monkeypatch):
     teksty = _przechwyc_teksty(monkeypatch)
+    rysunki = _przechwyc_rysunki_obrazow(monkeypatch)
     logo, znak = _obrazy_marki(tmp_path)
     marka = Marka(logo=logo, znak_wodny=znak, kolory=("#1F4E79", "#2E86C1"),
                   kontakt=("tel. 500 100 200", "www.kowalski.example"), regon="112200301")
@@ -146,18 +199,44 @@ def test_pdf_z_marka_ma_logo_znak_wodny_kontakt_i_regon(tmp_path, monkeypatch):
     generuj_pdf(_dane(), b"<Faktura/>", srodowisko="test", nr_ksef=None,
                 sciezka_wyjsciowa=sciezka, marka=marka)
 
-    surowe = sciezka.read_bytes()
-    assert surowe.count(b"/Subtype /Image") >= 3  # logo, znak wodny, QR
-    assert b"Helvetica" not in surowe
+    kod_i = kod_i_url("test", "1122003017", date(2026, 8, 25), b"<Faktura/>")
+    assert set(rysunki) == {str(logo), str(znak), kod_i}
+    assert b"Helvetica" not in sciezka.read_bytes()
     assert "tel. 500 100 200" in teksty
     assert any("REGON 112200301" in t for t in teksty)
+
+
+def _przechwyc_polozenia(monkeypatch) -> list[tuple[int, int, str, float]]:
+    """Każdy napis z `drawString`/`drawRightString` jako (płótno, strona na tym płótnie, tekst, y w pt).
+    Płótna trzymane są przy życiu, żeby id nie wróciło do innego płótna; `generuj_pdf` rysuje dwa przebiegi."""
+    polozenia: list[tuple[int, int, str, float]] = []
+    strony: dict[int, int] = {}
+    trzymane: list[object] = []
+    oryginalna_strona = reportlab_canvas.Canvas.showPage
+
+    def nowa_strona(self, *a, **kw):
+        strony[id(self)] = strony.get(id(self), 1) + 1
+        return oryginalna_strona(self, *a, **kw)
+
+    monkeypatch.setattr(reportlab_canvas.Canvas, "showPage", nowa_strona)
+    for nazwa in ("drawString", "drawRightString"):
+        oryginal = getattr(reportlab_canvas.Canvas, nazwa)
+
+        def przechwyc(self, x, y, tekst, *a, _oryginal=oryginal, **kw):
+            trzymane.append(self)
+            polozenia.append((id(self), strony.get(id(self), 1), tekst, y))
+            return _oryginal(self, x, y, tekst, *a, **kw)
+
+        monkeypatch.setattr(reportlab_canvas.Canvas, nazwa, przechwyc)
+    return polozenia
 
 
 def test_dluga_nazwa_nie_jest_obcinana_a_faktura_lamie_strony_z_numeracja(tmp_path, monkeypatch):
     """Stara wizualizacja obcinała nazwę do 38 znaków i rysowała pozycje
     za dolną krawędzią kartki. Nazwa ma się złamać w wiersze, tabela —
-    przejść na kolejną stronę, a stopka powiedzieć, która to strona."""
-    teksty = _przechwyc_teksty(monkeypatch)
+    przejść na kolejną stronę, a stopka powiedzieć, która to strona. Każdy wiersz pozycji ma stanąć
+    nad dolną granicą treści, a nagłówek tabeli wraca na drugiej stronie."""
+    polozenia = _przechwyc_polozenia(monkeypatch)
     nazwa = ("Wdrożenie systemu ewidencji przesyłek — moduł magazynowy z integracją "
              "czytników kodów i migracją danych z arkuszy")
     pozycje = tuple(
@@ -168,6 +247,8 @@ def test_dluga_nazwa_nie_jest_obcinana_a_faktura_lamie_strony_z_numeracja(tmp_pa
 
     generuj_pdf(replace(_dane(), pozycje=pozycje), b"<Faktura/>", srodowisko="test",
                 nr_ksef=None, sciezka_wyjsciowa=sciezka)
+    # Lista powstaje po rysowaniu: `_przechwyc_polozenia` wypełnia się podczas `generuj_pdf`.
+    teksty = [t for _, _, t, _ in polozenia]
 
     stron = len(re.findall(rb"/Type /Page\b(?!s)", sciezka.read_bytes()))
     assert stron > 1
@@ -175,6 +256,11 @@ def test_dluga_nazwa_nie_jest_obcinana_a_faktura_lamie_strony_z_numeracja(tmp_pa
     assert "40" in teksty
     narysowane = " ".join(teksty)
     assert all(slowo in narysowane for slowo in nazwa.split())
+    # Numer LP stoi na linii bazowej wiersza, a wiersz nie schodzi pod dolną granicę treści (tabela łamie stronę).
+    lp_wierszy = [y for _, _, t, y in polozenia if t in {str(i) for i in range(1, 41)}]
+    assert len(lp_wierszy) >= 40
+    assert min(lp_wierszy) >= _DOL_TRESCI
+    assert any(strona == 2 and t == "NAZWA TOWARU LUB USŁUGI" for _, strona, t, _ in polozenia)
 
 
 def test_slownie_termin_w_dniach_i_stawki_w_kolejnosci_ustawowej(tmp_path, monkeypatch):
@@ -281,6 +367,9 @@ def test_zaliczka_potwierdza_zaplate_i_nie_wzywa_do_przelewu(tmp_path, monkeypat
         data_wystawienia=date(2026, 3, 12),
         data_sprzedazy=date(2026, 3, 10),
         tryb_vat="vat",
+        # Faktura wystawiona z rachunkiem i terminem: po zapłacie PDF nie ma ich drukować (wezwanie do przelewu).
+        rachunek_iban="PL61109010140000071219812874",
+        termin_platnosci=date(2026, 4, 9),
         pozycje=(
             PozycjaFaktury(
                 nazwa="Projekt instalacji",
@@ -299,6 +388,8 @@ def test_zaliczka_potwierdza_zaplate_i_nie_wzywa_do_przelewu(tmp_path, monkeypat
     assert "OTRZYMANA ZAPŁATA" in teksty and "Data otrzymania zapłaty" in teksty
     assert "DO ZAPŁATY" not in teksty
     assert "Numer rachunku" not in teksty and "przelew" not in teksty
+    assert "PL61 1090 1014 0000 0712 1981 2874" not in teksty
+    assert "Termin płatności" not in teksty
     assert "kwota podatku 690,00 PLN" in laczny
     assert re.search(r"netto 3 ?000,00, podatek 690,00, brutto 3 ?690,00 PLN", laczny), laczny
 
@@ -332,6 +423,38 @@ def test_faktura_do_paragonu_nie_wzywa_do_zaplaty_bo_zaplacono_przy_kasie(tmp_pa
     assert "Termin płatności" not in teksty
 
 
+def test_faktura_do_paragonu_z_terminem_pokazuje_platnosc_jak_xml(tmp_path, monkeypatch):
+    """Sprzedaż 100,00 zł netto, VAT 23 %, brutto 123,00 zł, faktura do paragonu z terminem 14 dni po wystawieniu
+    (25.08.2026, termin 08.09.2026) i rachunkiem. XML niesie `Platnosc` z terminem i rachunkiem, więc PDF ma pokazać
+    to samo i „DO ZAPŁATY”, a nie „ZAPŁACONO”. Liczby policzone ręcznie: 25.08 + 14 dni = 08.09."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    dane = replace(
+        _dane(),
+        faktura_do_paragonu=True,
+        rachunek_iban="PL61109010140000071219812874",
+        termin_platnosci=date(2026, 9, 8),
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("100.00"),
+                stawka_vat="23",
+            ),
+        ),
+        tryb_vat="vat",
+    )
+
+    generuj_pdf(dane, b"<Faktura/>", srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=tmp_path / "fp-termin.pdf")
+
+    laczny = " ".join(teksty).replace("\u00a0", " ").replace("\u202f", " ")
+    assert "ZAPŁACONO" not in teksty and "Zapłata" not in teksty
+    assert "DO ZAPŁATY" in teksty
+    assert "Termin płatności" in teksty and "08.09.2026 (14 dni)" in teksty
+    assert "Numer rachunku" in teksty and "PL61 1090 1014 0000 0712 1981 2874" in teksty
+    assert "123,00" in laczny
+
+
 def test_rozliczenie_ma_tytul_i_liste_odliczonych_zaliczek(tmp_path, monkeypatch):
     """ROZ (art. 106f ust. 3): tytuł i wykaz zaliczek, z których wynikają sumy pozostałe.
     Zaliczka 1230,00 brutto przy 23%: netto 1000,00, VAT 230,00."""
@@ -362,6 +485,15 @@ def test_rozliczenie_ma_tytul_i_liste_odliczonych_zaliczek(tmp_path, monkeypatch
     assert "FAKTURA ROZLICZENIOWA" in teksty
     assert "ODLICZONE ZALICZKI" in teksty
     assert any(t.startswith("ZAL/2026/1 z dnia") for t in teksty)
+    # Zamówienie 3000,00 netto + VAT 690,00 = 3690,00; zaliczka 1230,00 brutto (VAT 230,00).
+    # Do zapłaty 3690,00 - 1230,00 = 2460,00: netto 3000,00 - 1000,00 = 2000,00, VAT 690,00 - 230,00 = 460,00.
+    # Bez odliczenia kafel pokazałby 3 690,00 zamiast 2 460,00, a zaliczka zniknęłaby z wydruku.
+    tekst = [t.replace("\u202f", " ") for t in teksty]
+    kafel = tekst.index("DO ZAPŁATY")
+    assert "2 460,00" in tekst[kafel:kafel + 3]
+    assert "2 000,00" in tekst
+    assert "460,00" in tekst
+    assert "1 230,00 PLN" in tekst
 
 
 def test_rozliczenie_podaje_numer_ksef_zaliczki_pod_jej_wierszem(tmp_path, monkeypatch):

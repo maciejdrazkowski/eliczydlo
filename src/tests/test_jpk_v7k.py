@@ -9,6 +9,8 @@ liczone są RĘCZNIE w komentarzach, niezależnie od `jpk.dane`."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import sqlite3
 from datetime import date, datetime
 from decimal import Decimal
@@ -17,8 +19,8 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import KonfiguracjaError, PodatkiError, VatJpkError
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
-from eliczydlo.bledy import KonfiguracjaError, VatJpkError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.xsd import WalidatorXSD
@@ -104,6 +106,13 @@ def cfg(tmp_path):
 def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
+    # Limit VAT roku 2026 liczy się potwierdzonym kursem (art. 2 pkt 25 ustawy o VAT); bez niego generacja z obrotem
+    # odmawia. Kurs 4,2000 z 1.10.2025: 2 000 000 euro × 4,2000 = 8 400 000 zł.
+    polaczenie.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    polaczenie.commit()
     yield polaczenie
     polaczenie.close()
 
@@ -360,6 +369,114 @@ def test_korekta_po_przyjetym_jpk_v7k(conn, cfg, walidator):
     assert _dziecko(root, "Naglowek").findtext(f"{_NS}CelZlozenia") == "2"
 
 
+def test_plik_za_miesiac_1_po_zlozonej_deklaracji_ostrzega_o_korekcie_miesiaca_3(conn, cfg, walidator):
+    """Deklaracja IV kwartału (2026-12) złożona z P_38 = 230,00 zl (sama faktura z listopada 1000,00 zl + 23 %).
+    Potem dopisano fakturę z października 1000,00 zl i generuje się plik za 2026-10: kwartał ma P_38 = 460,00 zl.
+    Różnica 230,00 zl wobec zapisanej deklaracji musi dać ostrzeżenie o korekcie pliku za 2026-12. Przed poprawką
+    plik za miesiąc 1 szedł bez słowa, więc test jest czerwony."""
+    f_listopad = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/11", data="2026-11-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f_listopad)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+    conn.execute(
+        """
+        INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo)
+        VALUES ('inny', 'JPK_V7K', '2026-12', '2026-12-20', 'przyjete', 'program')
+        """
+    )
+    f_pazdziernik = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/10", data="2026-10-05", nr_ksef=None, pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f_pazdziernik)
+
+    wynik = v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE)
+
+    assert wynik.z_deklaracja is False
+    assert "za 2026-12" in wynik.ostrzezenie
+    assert "skoryguj też plik za 2026-12" in wynik.ostrzezenie
+
+
+def test_plik_za_miesiac_1_z_p39_bez_ostrzezenia_gdy_deklaracja_sie_zgadza(conn, cfg, walidator):
+    """Ręcznie: deklaracja za wrzesień 2026 niesie P_62 = 100,00 zł, więc za grudzień P_39 = 100,00 zł. Sprzedaż
+    października 1000,00 zł netto, VAT 230,00 zł, bez zakupów. Deklaracja za grudzień: P_38 = 230, P_48 = 100 (P_39),
+    P_51 = 230 − 100 = 130, P_53 = 0. Plik za październik nie niesie P_39, więc bez poprawki liczy P_51 = 230 i fałszywie
+    wzywa do korekty. Z poprawką porównanie idzie z kwartałem za grudzień z P_39 wrześniowej deklaracji: brak ostrzeżenia."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml, p_62_do_przeniesienia) "
+        "VALUES ('2026-09', 1, 'x.xml', '100.00')"
+    )
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+    assert Decimal(_wiersz(conn, "2026-12")["p_51_do_zaplaty"]) == Decimal("130")
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7K', '2026-12', '2026-12-20', 'przyjete', 'program')"
+    )
+    conn.commit()
+
+    wynik = v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE)
+
+    assert wynik.z_deklaracja is False
+    assert "skoryguj też plik za 2026-12" not in wynik.ostrzezenie
+
+
+def test_wysylka_z_programu_wlacza_ostrzezenie_o_korekcie_miesiaca_3(conn, cfg, walidator):
+    """Ręcznie: deklaracja za grudzień zapisana z P_37 = 1000,00 zł (sprzedaż października 1000,00 zł netto).
+    Plik za grudzień został wysłany z programu: wiersz `jpk_v7k_wysylka` o statusie przetworzone (v_zlozenie: przyjęte).
+    Potem dopisano sprzedaż listopadową 500,00 zł netto. Plik za październik liczy P_37 = 1500,00 zł i P_38 = 345,00 zł,
+    więc zapisana deklaracja jest do skorygowania. Przed poprawką tabela `zlozenie` była pusta i ostrzeżenia nie było."""
+    f1 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f1)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+
+    conn.execute(
+        "INSERT INTO jpk_v7k_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES ('2026-12', 'dane_autoryzujace', 'prod', 'przetworzone')"
+    )
+    f2 = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", data="2026-11-05", pozycje=(("23", "500.00", "115.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f2)
+    conn.commit()
+
+    wynik = v7k.generuj(conn, cfg, "2026-10", data_wytworzenia=_WYTWORZENIE)
+
+    assert wynik.z_deklaracja is False
+    assert "skoryguj też plik za 2026-12" in wynik.ostrzezenie
+
+
+def test_generacja_v7k_zapisuje_plik_przez_dziennik(conn, cfg, walidator):
+    """Plik JPK_V7K idzie jak V7M przez `core.plik_wyniku`: wpis `generacja_jpk_v7k` z SHA-256 i rozmiarem
+    bajtów, a plik na dysku to dokładnie te bajty. Przed poprawką plik szedł przez zwykłe `write_bytes`
+    i w dzienniku nie było po nim śladu, więc ten test jest czerwony bez poprawki (zero wierszy zamiast jednego)."""
+    f = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f)
+
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+
+    wiersze = conn.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'generacja_jpk_v7k'"
+    ).fetchall()
+    assert len(wiersze) == 1
+    plik = json.loads(wiersze[0][0])["plik_wynikowy"]
+    assert plik["sha256"] == hashlib.sha256(wynik.xml_bytes).hexdigest()
+    assert plik["bajtow"] == len(wynik.xml_bytes)
+    assert wynik.sciezka_xml.read_bytes() == wynik.xml_bytes
+
+
 # --- podgląd plików V7K ---
 
 
@@ -400,10 +517,12 @@ def test_miesiac_kwartalnika_nie_zadaje_nadwyzki_z_poprzedniej_deklaracji(conn):
     rv.zasilanie_sprzedaz(conn, f)
 
     maj = jpk_dane.zbierz(conn, "2026-05")
-    assert maj.p_39_nadwyzka_z_poprzedniej == Decimal("0")
+    assert maj.p_39_nadwyzka_z_poprzedniej is None
+    assert maj.p_39_powod != ""
     assert len(maj.sprzedaz) == 1
     czerwiec = jpk_dane.zbierz(conn, "2026-06")
-    assert czerwiec.p_39_nadwyzka_z_poprzedniej == Decimal("0")
+    assert czerwiec.p_39_nadwyzka_z_poprzedniej is None
+    assert czerwiec.p_39_powod != ""
 
 
 def test_podglad_kwartalny_nie_porownuje_p_z_ewidencja_miesiaca(conn, cfg):
@@ -508,6 +627,61 @@ def test_generacja_v7k_bez_profilu_obejmujacego_okres_odmawia(conn, cfg):
 # --- ostrzeżenie 12 miesięcy (art. 99 ust. 3a pkt 1) -----------------------
 
 
+# --- przesłanki odmowy kwartalnego JPK_V7K (art. 99 ust. 3a pkt 3 i ust. 5 ustawy o VAT) ----------------
+
+
+def _zal15_w_fakturze(conn, *, numer: str, data: str, netto: str) -> None:
+    """Faktura sprzedaży jednej pozycji z załącznikiem nr 15 o podanej wartości netto w PLN, zapisana w rejestrze."""
+    fid = _dodaj_fakture_sprzedazy(
+        conn, numer=numer, data=data, pozycje=(("23", netto, str(Decimal(netto) * Decimal("0.23"))),)
+    )
+    conn.execute("UPDATE pozycja_faktury_sprzedazy SET zalacznik_15 = 1 WHERE faktura_id = ?", (fid,))
+    rv.zasilanie_sprzedaz(conn, fid)
+    conn.commit()
+
+
+def test_usluga_zal15_60000_w_listopadzie_nie_wylacza_kwartalu(conn, cfg, walidator):
+    """Ręcznie: usługa z zał. 15 za 60 000,00 zł netto w listopadzie 2026, czyli w drugim miesiącu kwartału
+    październik–grudzień. Art. 99 ust. 3a pkt 2 dotyczy dostaw towarów, nie usług, więc zał. 15 nie wyłącza tu
+    kwartału: generacja za grudzień idzie jako deklaracja kwartalna, P_37 = 60 000, P_38 = 60 000 × 23 % = 13 800.
+    Przed poprawką generacja padała na nieistniejącej funkcji `kwartalne_wylaczone_dostawami_zal15`."""
+    _zal15_w_fakturze(conn, numer="FV/2026/2", data="2026-11-05", netto="60000.00")
+
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+    wynik = v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE)
+
+    assert walidator.waliduj(wynik.xml_bytes).ok is True
+    assert wynik.z_deklaracja is True
+    pozycje = _dziecko(_dziecko(etree.fromstring(wynik.xml_bytes), "Deklaracja"), "PozycjeSzczegolowe")
+    assert pozycje.findtext(f"{_NS}P_37") == "60000"
+    assert pozycje.findtext(f"{_NS}P_38") == "13800"
+    assert _wiersz(conn, "2026-12")["z_deklaracja"] == 1
+
+
+def test_import_33a_w_oknie_kwartalu_odmawia_a_starszy_nie(conn):
+    """Import z art. 33a w sierpniu 2026 (drugi kwartał lipiec–wrzesień, pierwszy miesiąc kwartału ten sam rok)
+    wyłącza kwartał październik–grudzień 2026 (art. 99 ust. 3d, 4a). Import we wrześniu 2025 nie: 12 miesięcy po
+    kwartale wrzesień 2025 kończy się we wrześniu 2026, więc październik 2026 jest już kwartalny."""
+    from eliczydlo.bledy import PodatkiError
+
+    def wpisz_import(okres: str, dowod: str) -> None:
+        conn.execute(
+            "INSERT INTO rejestr_vat_nabycie_towarow (okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, "
+            "dowod, data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp, netto_pln, "
+            "stawka_vat, podatek_pln) VALUES (?, 'IMP', NULL, 'BRAK', 'Urząd Celny', ?, ?, ?, 'PLN', '1000.00', "
+            "NULL, NULL, '1000.00', '23', '230.00')",
+            (okres, dowod, f"{okres}-10", f"{okres}-10"),
+        )
+        conn.commit()
+
+    wpisz_import("2025-09", "MRN-STARY")
+    assert v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10") is None
+    wpisz_import("2026-08", "MRN-NOWY")
+    with pytest.raises(PodatkiError) as blad:
+        v7k._wymagaj_miesiecznego_nie_kwartalnego(conn, "2026-10")
+    assert blad.value.kod == "jpk.v7k_import_33a"
+
+
 def _profil_od(conn, *, obowiazuje_od: date, status_vat: str = "czynny") -> None:
     """Kwartalny profil od `obowiazuje_od`; do ostrzeżenia wystarczy wiersz profilu."""
     from tests.conftest import oznacz_podmiot
@@ -553,3 +727,89 @@ def test_ostrzezenie_przy_profilu_nieczynnym_nie_zwraca_pustego_napisu(conn):
 def test_ostrzezenie_bez_profilu_mowi_o_profilu(conn):
     tekst = v7k.ostrzezenie_kwartalne(conn, "2026-10", date(2025, 1, 1))
     assert "żaden profil" in tekst
+
+
+def test_korekta_v7k_w_czasie_kontroli_odmawia_bez_pliku(conn, cfg):
+    """Generator JPK_V7K wywołuje blokadę z art. 81b § 1 pkt 1 (`sprawdz_korekty`, jpk/v7k.py).
+    Kwartał 10–12.2026, kontrola VAT od 1.12.2026 trwa 27.12.2026, więc korekta (CelZlozenia 2)
+    ma dać odmowę i nie zostawić pliku. Konfiguracja jak w `test_korekta_po_przyjetym_jpk_v7k`,
+    z jednym wpisem kontroli."""
+    f = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-12-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, f)
+    conn.execute(
+        """
+        INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo)
+        VALUES ('inny', 'JPK_V7K', '2026-12', '2026-12-20', 'przyjete', 'program')
+        """
+    )
+    conn.execute(
+        "INSERT INTO postepowanie_podatkowe (rodzaj, organ, podatek, okres_od, okres_do, data_wszczecia) "
+        "VALUES ('kontrola', 'Urząd Skarbowy testowy', 'VAT', '2026-10', '2026-12', '2026-12-01')"
+    )
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-12", Decimal("0"))
+
+    with pytest.raises(PodatkiError) as blad:
+        v7k.generuj(conn, cfg, "2026-12", data_wytworzenia=_WYTWORZENIE, uzasadnienie="Pominięta faktura")
+    assert blad.value.kod == "podatki.korekta_zawieszona_postepowaniem"
+    katalog = cfg.sciezka("biezace") / "2026" / "jpk"
+    assert not (katalog / "JPK_V7K_2026-12_korekta.xml").exists()
+
+
+def _sprzedaz_w_miesiacu(conn, *, numer: str, data: str, brutto: str, netto: str) -> None:
+    """Faktura sprzedaży z jedną pozycją 23 %: brutto (netto + VAT) wchodzi do limitu roku."""
+    vat = str(Decimal(brutto) - Decimal(netto))
+    fid = _dodaj_fakture_sprzedazy(conn, numer=numer, data=data, pozycje=(("23", netto, vat),))
+    rv.zasilanie_sprzedaz(conn, fid)
+
+
+def test_sprzedaz_roku_powyzej_limitu_w_drugim_miesiacu_kwartalu_odmawia_v7k(conn, cfg):
+    """Ręcznie: sprzedaż z VAT od stycznia do listopada 2026 to 9 000 000,00 zł, a limit to 2 000 000 euro × 4,2000
+    = 8 400 000 zł. 9 000 000 > 8 400 000, więc kwartał październik–grudzień jest miesięczny (art. 99 ust. 5 pkt 1).
+    Przed poprawką generacja sz ła dalej, bo odmowa sprawdzała tylko rok poprzedni."""
+    _sprzedaz_w_miesiacu(conn, numer="FV/2026/1", data="2026-11-05", brutto="9000000.00", netto="7317073.17")
+    with pytest.raises(PodatkiError) as blad:
+        v7k.generuj(conn, cfg, "2026-10")
+    assert blad.value.kod == "jpk.v7k_sprzedaz_roku_powyzej_limitu"
+    assert _wiersz(conn, "2026-10") is None
+
+
+def test_sprzedaz_roku_rowna_limitowi_nie_odmawia(conn):
+    """Ręcznie: 8 400 000,00 zł brutto do końca listopada 2026 to dokładnie limit 8 400 000 zł. Przepis mówi
+    „nie przekroczyła”, więc kwartał zostaje kwartalny."""
+    _sprzedaz_w_miesiacu(conn, numer="FV/2026/2", data="2026-11-05", brutto="8400000.00", netto="6829268.29")
+    v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-10")
+
+
+def test_przekroczenie_w_trzecim_miesiacu_kwartalu_przenosi_zmiane_na_nastepny(conn):
+    """Ręcznie: 9 000 000,00 zł we wrześniu 2026 (trzeci miesiąc lipiec–wrzesień). Ust. 5 pkt 2: deklaracje miesięczne
+    zaczynają się od kwartału po przekroczeniu, czyli od października. Lipiec–wrzesień zostaje kwartalny (suma do sierpnia
+    0 zł), a październik–grudzień odmawia (suma do listopada 9 000 000 zł)."""
+    _sprzedaz_w_miesiacu(conn, numer="FV/2026/3", data="2026-09-05", brutto="9000000.00", netto="7317073.17")
+    v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-07")
+    with pytest.raises(PodatkiError) as blad:
+        v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-10")
+    assert blad.value.kod == "jpk.v7k_sprzedaz_roku_powyzej_limitu"
+
+
+def test_sprzedaz_roku_bez_potwierdzonego_kursu_odmawia_nie_zgaduje(conn):
+    """Bez kursu roku 2026 program nie wie, czy 9 000 000 zł przekracza limit, więc odmawia z komunikatem o kursie."""
+    _sprzedaz_w_miesiacu(conn, numer="FV/2026/4", data="2026-11-05", brutto="9000000.00", netto="7317073.17")
+    conn.execute("DELETE FROM maly_podatnik_kurs WHERE rok = 2026")
+    with pytest.raises(PodatkiError) as blad:
+        v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-10")
+    assert blad.value.kod == "podatki.maly_podatnik_brak_kursu"
+
+
+def test_zerowa_sprzedaz_roku_nie_wymaga_kursu(conn):
+    conn.execute("DELETE FROM maly_podatnik_kurs WHERE rok = 2026")
+    v7k._wymagaj_sprzedazy_roku_w_limicie(conn, "2026-10")
+
+
+def test_wykluczenie_instrumentem_platniczym_cytuje_ust_3a_pkt_4_i_3e():
+    """Naruszenie obowiązku z art. 19a Prawa przedsiębiorców to wyłączenie z art. 99 ust. 3a pkt 4 i ust. 3e VAT.
+    Ust. 4b to odwrotność: po naruszeniu wolno wrócić do kwartału po 6 miesiącach. Przed poprawką zdanie
+    o wyłączeniach cytowało ust. 4b."""
+    assert "art. 99 ust. 3a pkt 4 i ust. 3e" in v7k.WYKLUCZENIA_KWARTALNE
+    assert "ust. 4b" not in v7k.WYKLUCZENIA_KWARTALNE

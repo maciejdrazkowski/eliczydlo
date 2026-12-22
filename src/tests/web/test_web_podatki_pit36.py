@@ -81,6 +81,56 @@ def test_dane_pit36_zapisuja_wiersz_i_pokazuja_potwierdzenie(klient, csrf_sesji,
 
 
 @pokrywa_mutacje("zapisz_dane_pit36")
+def test_formularz_strony_otwiera_sie_z_zapisanym_malzonkiem(klient, csrf_sesji, baza_ksiegowa):
+    # Po zapisie strona pokazuje formularz z zapisanymi danymi, więc poprawka adresu nie wyśle między pustymi polami.
+    odp = _dane(
+        klient, csrf_sesji, token="pit36-dane-prefill",
+        malzonek_nip="80010100109", malzonek_imie="Anna", malzonek_nazwisko="Testowa",
+        malzonek_data_urodzenia="1982-03-04", malzonek_przychod="12000,00", malzonek_koszty="500,00",
+        malzonek_zaliczka="1500", malzonek_skladki_spoleczne="1645,20",
+    )
+    assert odp.status_code == 200
+    assert 'name="malzonek_imie" value="Anna"' in odp.text
+    assert 'name="malzonek_skladki_spoleczne" value="1645,20"' in odp.text
+    assert 'name="nr_domu" value="1"' in odp.text
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_strona_wypelnia_stan_osobno_i_sposob_zaliczek(klient, csrf_sesji, baza_ksiegowa):
+    """Strona wypełnia stan cywilny, kwoty małżonka osobno i sposób zaliczek zapisane za rok, tak jak okno.
+    Zaznaczone usunięcie przy polach równych zapisanym przechodzi i kasuje dochód osobno."""
+    malzonek = {
+        "malzonek_nip": "5260250274",
+        "malzonek_imie": "Anna",
+        "malzonek_nazwisko": "Testowa",
+        "malzonek_data_urodzenia": "1982-03-04",
+        "malzonek_przychod": "0",
+        "malzonek_koszty": "0",
+        "malzonek_zaliczka": "0",
+        "malzonek_skladki_spoleczne": "0",
+    }
+    odp = _dane(
+        klient, csrf_sesji, token="pit36-dane-wypelnia", stan_cywilny="malzenstwo_caly_rok",
+        malzonek_osobno_dochod="62000,00", malzonek_osobno_skladki_spoleczne="0,00",
+        malzonek_sposob_zaliczek="kwartalne", **malzonek,
+    )
+    assert odp.status_code == 200, odp.text
+    assert 'value="malzenstwo_caly_rok" selected' in odp.text
+    assert 'value="kwartalne" selected' in odp.text
+    assert 'name="malzonek_osobno_dochod" value="62000,00"' in odp.text
+    assert 'name="malzonek_osobno_skladki_spoleczne" value="0,00"' in odp.text
+
+    odp = _dane(
+        klient, csrf_sesji, token="pit36-dane-usun-rowne", stan_cywilny="malzenstwo_caly_rok",
+        malzonek_osobno_dochod="62000,00", malzonek_osobno_skladki_spoleczne="0,00",
+        usun_malzonka_osobno="tak", **malzonek,
+    )
+    assert odp.status_code == 200, odp.text
+    assert 'name="malzonek_osobno_dochod" value=""' in odp.text
+    assert 'value="malzenstwo_caly_rok" selected' in odp.text
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
 def test_sposob_zaliczek_malzonka_z_formularza_idzie_do_wiersza(klient, csrf_sesji, baza_ksiegowa):
     # Małżonek z pełnym zestawem pól i wybranym sposobem: P_53 idzie z wartości "kwartalne".
     malzonek = {
@@ -114,16 +164,53 @@ def test_malzonek_w_polowie_odmawia_bez_zapisu(klient, csrf_sesji, baza_ksiegowa
 
 
 @pokrywa_mutacje("zapisz_dane_pit36")
-def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, csrf_sesji, baza_ksiegowa):
-    token = "pit36-dane-powtorka-0001"
+def test_inne_dane_z_tym_samym_tokenem_to_nowy_zapis(klient, csrf_sesji, baza_ksiegowa):
+    # Skrót danych w kluczu operacji: ten sam token z innym województwem to drugi zapis, a nie odtworzenie pierwszego.
+    token = "pit36-dane-inne-0001"
     _dane(klient, csrf_sesji, token=token)
 
     odp = _dane(klient, csrf_sesji, token=token, wojewodztwo="łódzkie")
 
     assert odp.status_code == 200
+    assert "Dane zeznania PIT-36 za 2026 zapisane." in tekst_strony(odp)
     assert baza_ksiegowa.execute("SELECT wojewodztwo FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (
-        "mazowieckie",
+        "łódzkie",
     )
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_ten_sam_formularz_z_tym_samym_tokenem_to_powtorka(klient, csrf_sesji, baza_ksiegowa):
+    token = "pit36-dane-powtorka-0001"
+    _dane(klient, csrf_sesji, token=token)
+
+    odp = _dane(klient, csrf_sesji, token=token)
+
+    assert odp.status_code == 200
+    assert "nic nie zapisano drugi raz" in odp.text
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (1,)
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_odmowa_malzonka_zwalnia_token_i_poprawiony_zapis_sie_wykonuje(klient, csrf_sesji, baza_ksiegowa):
+    token = "pit36-dane-zwolnienie-0001"
+    odmowa = _dane(klient, csrf_sesji, token=token, malzonek_nip="1112223334")
+    assert "Dane małżonka są w komplecie" in tekst_strony(odmowa)
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (0,)
+
+    pelny = {
+        "malzonek_nip": "5260250274",
+        "malzonek_imie": "Anna",
+        "malzonek_nazwisko": "Testowa",
+        "malzonek_data_urodzenia": "1982-03-04",
+        "malzonek_przychod": "0",
+        "malzonek_koszty": "0",
+        "malzonek_zaliczka": "0",
+        "malzonek_skladki_spoleczne": "0",
+        "malzonek_sposob_zaliczek": "kwartalne",
+    }
+    poprawka = _dane(klient, csrf_sesji, token=token, **pelny)
+    assert "Dane zeznania PIT-36 za 2026 zapisane." in tekst_strony(poprawka)
+    assert baza_ksiegowa.execute("SELECT count(*) FROM zeznanie_pit36_dane WHERE rok = 2026").fetchone() == (1,)
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -146,6 +233,14 @@ def test_stan_cywilny_z_formularza_idzie_do_wiersza_i_pole_bez_wyboru_zostawia_g
     odp = _dane(klient, csrf_sesji, token="pit36-dane-stan-0002")
     assert odp.status_code == 200, odp.text
     assert baza_ksiegowa.execute(stan).fetchone() == ("inny",)
+
+
+@pokrywa_mutacje("zapisz_dane_pit36")
+def test_stan_slub_w_trakcie_roku_z_formularza_zapisuje_sie(klient, csrf_sesji, baza_ksiegowa):
+    stan = "SELECT stan_cywilny FROM zeznanie_pit36_dane WHERE rok = 2026"
+    odp = _dane(klient, csrf_sesji, token="pit36-dane-slub-0001", stan_cywilny="slub_w_trakcie_roku")
+    assert odp.status_code == 200, odp.text
+    assert baza_ksiegowa.execute(stan).fetchone() == ("slub_w_trakcie_roku",)
 
 
 @pokrywa_mutacje("zapisz_xml_pit36")

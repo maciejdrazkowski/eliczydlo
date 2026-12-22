@@ -264,14 +264,18 @@ def test_rozdzial_odmawia_gdy_rachunek_albo_faktura_nie_sa_w_zlotych(conn):
     z_rachunku_pln = _wydatek(conn, kwota="-1230.00")
 
     proby = (
-        (z_rachunku_eur, [(faktura_pln, Decimal("1000.00"))]),
-        (z_rachunku_nieznanego, [(faktura_pln, Decimal("1000.00"))]),
-        (z_rachunku_pln, [(faktura_pln, Decimal("1000.00")), (faktura_eur, Decimal("230.00"))]),
+        (z_rachunku_eur, [(faktura_pln, Decimal("1000.00"))], "bank.rozdzial_waluta_rachunku"),
+        (z_rachunku_nieznanego, [(faktura_pln, Decimal("1000.00"))], "bank.rozdzial_waluta_rachunku"),
+        (
+            z_rachunku_pln,
+            [(faktura_pln, Decimal("1000.00")), (faktura_eur, Decimal("230.00"))],
+            "bank.rozdzial_waluta_faktury",
+        ),
     )
-    for pozycja, przydzialy in proby:
+    for pozycja, przydzialy, kod in proby:
         with pytest.raises(BankError) as blad:
             dop.rozdziel_zaplate_zakupu(conn, pozycja, przydzialy=przydzialy)
-        assert blad.value.kod == "bank.rozdzial_waluta_faktury"
+        assert blad.value.kod == kod
     assert _liczba_przydzialow(conn) == 0
 
 

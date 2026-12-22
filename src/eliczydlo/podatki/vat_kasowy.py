@@ -24,6 +24,7 @@ from eliczydlo.faktury.odtworz import nr_ksef_korygowanych_zakupu
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.podatki import status_vat as kartoteka_vat
 from eliczydlo.podatki.momenty import okres_miesieczny
 
 _GROSZ = Decimal("0.01")
@@ -134,12 +135,22 @@ def rozloz(
     return tuple(zdarzenia)
 
 
-def wymagaj_metody_kasowej(conn: sqlite3.Connection, *, dzien: date, jpk: str | None = None) -> None:
+def wymagaj_metody_kasowej(
+    conn: sqlite3.Connection, *, dzien: date, jpk: str | None = None, od_dzialalnosci: date | None = None
+) -> None:
     """Odmowa, gdy profil obowiązujący `dzien` nie pozwala na metodę kasową: profil musi być
     kwartalny (art. 99 ust. 2 ustawy o VAT), a podatnik mały (art. 2 pkt 25). `jpk` to nazwa pliku
     ("V7M" albo "V7K") przy generowaniu JPK; przy wystawianiu faktury `None`."""
-    profil = podatki_profil.obowiazujacy(conn, dzien)
-    if profil.czestotliwosc_jpk != "kwartalna":
+    kartoteka = kartoteka_vat.wymagaj_na_dzien(conn, dzien)
+    if kartoteka.czestotliwosc_jpk is None:
+        # Stary wiersz spółki bez częstotliwości: program nie wie, czy metoda kasowa jest dopuszczalna.
+        raise PodatkiError(
+            f"Kartoteka VAT na dzień {dzien.isoformat()} nie ma częstotliwości JPK, więc program nie "
+            "rozstrzyga, czy metoda kasowa jest dopuszczalna. Uzupełnij kartotekę statusu VAT spółki "
+            "(`vat-spolki popraw`).",
+            kod="podatki.profil",
+        )
+    if kartoteka.czestotliwosc_jpk != "kwartalna":
         raise PodatkiError(podatki_profil.TEKST_METODA_KASOWA_TAK, kod="podatki.profil")
     if jpk == "V7M":
         raise PodatkiError(
@@ -147,15 +158,15 @@ def wymagaj_metody_kasowej(conn: sqlite3.Connection, *, dzien: date, jpk: str | 
             "deklaracje kwartalne (art. 99 ust. 2 ustawy o VAT), czyli JPK_V7K.",
             kod="jpk.v7m_metoda_kasowa",
         )
-    wymagaj_maly_podatnik_kasowa(conn, rok=dzien.year)
+    wymagaj_maly_podatnik_kasowa(conn, rok=dzien.year, od_dzialalnosci=od_dzialalnosci)
     wymagaj_nie_przekroczono_w_roku(conn, dzien=dzien)
 
 
-def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int) -> None:
+def wymagaj_maly_podatnik_kasowa(conn: sqlite3.Connection, *, rok: int, od_dzialalnosci: date | None = None) -> None:
     """Odmowa wyboru metody kasowej, gdy sprzedaż roku poprzedniego przekroczyła limit małego
     podatnika (art. 2 pkt 25 i art. 21 ust. 1 ustawy o VAT). Zerowa sprzedaż przechodzi bez kursu,
     każda inna wymaga potwierdzonego kursu euro (`maly-podatnik kurs zapisz`)."""
-    obrot = podatki_maly.obrot_roku_poprzedniego_pewny(conn, rok=rok)
+    obrot = podatki_maly.obrot_roku_poprzedniego_pewny(conn, rok=rok, od_dzialalnosci=od_dzialalnosci)
     if obrot == 0:
         return
     if not _maly_podatnik_w_limicie(conn, rok=rok, obrot=obrot):
@@ -300,6 +311,13 @@ def zaplaty_sprzedazy(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> li
     ):
         if Decimal(kwota) > 0:
             zaplaty.append((date.fromisoformat(data_waluty), Decimal(kwota)))
+    # Przydziały rozdzielonej wpłaty (`bank.dopasowanie.rozdziel_wplate`) to zapłaty tej faktury z datą wpłaty.
+    for data_waluty, kwota_grosze in conn.execute(
+        "SELECT p.data_waluty, a.kwota_grosze FROM wyciag_pozycja_przypisanie a "
+        "JOIN wyciag_pozycja p ON p.id = a.pozycja_id WHERE a.faktura_sprzedazy_id = ?",
+        (faktura_sprzedazy_id,),
+    ):
+        zaplaty.append((date.fromisoformat(data_waluty), Decimal(kwota_grosze).scaleb(-2)))
     for data_zaplaty, kwota in conn.execute(
         "SELECT data_zaplaty, kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?",
         (faktura_sprzedazy_id,),
@@ -358,6 +376,16 @@ def przekroczenie_brutto(conn: sqlite3.Connection, typ: str, faktura_id: int, kw
     if wiersz is None or wiersz[0] != 1:
         return None
     brutto = Decimal(wiersz[1])
+    if brutto < 0:
+        # Korekta z ujemnym brutto dostaje zwrot, nie zapłatę: wpływ przy zakupie, wypływ przy sprzedaży.
+        # Zwrot mierzy się z wartością korekty, a nie z zapłatami zwykłej faktury (tam zwrot ma przeciwny znak).
+        zwrocone = _zwroty_korekty(conn, typ, faktura_id)
+        if zwrocone + abs(kwota) <= -brutto:
+            return None
+        return (
+            f"Korekta {wiersz[2]}: wartość {-brutto} zł, zwrócone już {zwrocone} zł. Zwrot {abs(kwota)} zł "
+            "przekroczy wartość korekty. Cofnij błędny zwrot (`podatki vat-kasowy cofnij`) albo sprawdź dopasowanie."
+        )
     if zaplacone + kwota <= brutto:
         return None
     return (
@@ -365,6 +393,28 @@ def przekroczenie_brutto(conn: sqlite3.Connection, typ: str, faktura_id: int, kw
         "brutto, a na metodzie kasowej nadpłata nie daje obowiązku podatkowego. Cofnij błędną zapłatę "
         "(`podatki vat-kasowy cofnij`) albo sprawdź dopasowanie."
     )
+
+
+def _zwroty_korekty(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal:
+    """Zwroty za korektę z ujemnym brutto, jako wielkość dodatnia. Z wyciągu zwrot ma kierunek przeciwny do
+    zapłaty za zwykłą fakturę: przy zakupie to wpływ (kwota dodatnia), przy sprzedaży wypływ (ujemna).
+    Ręczny zwrot to zapłata z ujemną kwotą, jak korekta w `vat_kasowy_zaplata` i `vat_kasowy_zaplata_zakup`."""
+    if typ == "sprzedaz":
+        zapytanie_wyciagu = "SELECT kwota FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?"
+        zapytanie_reczne = "SELECT kwota_brutto FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ?"
+        znak_zwrotu_z_wyciagu = Decimal("-1")
+    else:
+        zapytanie_wyciagu = "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?"
+        zapytanie_reczne = "SELECT kwota_brutto FROM vat_kasowy_zaplata_zakup WHERE faktura_zakupu_id = ?"
+        znak_zwrotu_z_wyciagu = Decimal("1")
+    suma = Decimal("0")
+    for (kwota,) in conn.execute(zapytanie_wyciagu, (faktura_id,)).fetchall():
+        if Decimal(kwota) * znak_zwrotu_z_wyciagu > 0:
+            suma += abs(Decimal(kwota))
+    for (kwota,) in conn.execute(zapytanie_reczne, (faktura_id,)).fetchall():
+        if Decimal(kwota) < 0:
+            suma += -Decimal(kwota)
+    return suma
 
 
 def reczna_ta_sama_wplata(
@@ -468,6 +518,92 @@ def _wczesniejsze_korekty(conn: sqlite3.Connection, korekta: dict, pierwotna_id:
     return suma
 
 
+def _wymagaj_braku_zaplaty_nierozpoznanej_korekty(
+    conn: sqlite3.Connection, korekta: dict, okres: str, przyczyna: str
+) -> None:
+    """Korekta, której faktury pierwotnej program nie zna, nie ma zmniejszenia w żadnym okresie. Gdy w `okres`
+    zapłacono fakturę kasowego zakupu tego samego dostawcy, ta zapłata może należeć do korekty, więc program odmawia
+    zamiast po cichu odliczyć pełny VAT bez zmniejszenia. Bez takiej zapłaty okres przechodzi bez zmian. `przyczyna` to
+    powód z `_pierwotne_korekty`, który odrzucił tę korektę, więc komunikat mówi, czego brakuje."""
+    dostawca = conn.execute(
+        "SELECT sprzedawca_nip, data_wystawienia FROM faktura_zakupu WHERE id = ?", (korekta["faktura_zakupu_id"],)
+    ).fetchone()
+    if dostawca is None or dostawca[0] is None:
+        return
+    # Korekta koryguje tylko faktury wystawione wcześniej (albo tego samego dnia), więc faktura wystawiona po
+    # korekcie nie jest kandydatem na jej zapłatę, nawet gdy jest tego samego dostawcy.
+    kandydaci = conn.execute(
+        "SELECT f.id, f.numer_faktury, f.brutto FROM faktura_zakupu f "
+        "JOIN rejestr_vat_zakup z ON z.faktura_zakupu_id = f.id "
+        "WHERE z.kasowa = 1 AND z.prawo_do_odliczenia != 'brak' AND f.sprzedawca_nip = ? AND f.id != ? "
+        "AND f.data_wystawienia <= ?",
+        (dostawca[0], korekta["faktura_zakupu_id"], dostawca[1]),
+    ).fetchall()
+    for id_, numer, brutto in kandydaci:
+        if Decimal(str(brutto)) <= 0:
+            continue
+        if any(okres_miesieczny(data) == okres for data, _ in zaplaty_zakupu(conn, id_)):
+            raise NieprawidloweDaneError(
+                f"{przyczyna} W {okres} zapłacono fakturę {numer} tego dostawcy na metodzie kasowej, a ta zapłata "
+                "może należeć do korekty, więc program nie zgaduje. Jeśli faktury pierwotnej nie ma w bazie, pobierz ją z KSeF "
+                "poleceniem `ksef pull`. Dopóki program nie zna faktury pierwotnej, ten okres nie przejdzie.",
+                kod="podatki.vat_kasowy_korekta_bez_faktury",
+            )
+
+
+def pierwotne_korekty_zakupu(conn: sqlite3.Connection, korekta_id: int) -> list[tuple[int, Decimal, bool]]:
+    """Faktury pierwotne korekty zakupu `korekta_id` jako (id, brutto, czy kasowa): te same, które liczy JPK. Usługa
+    podziału kwoty korekty sprawdza na nich części, zanim je zapisze."""
+    numer = conn.execute("SELECT numer_faktury FROM faktura_zakupu WHERE id = ?", (korekta_id,)).fetchone()
+    if numer is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma faktury zakupu id={korekta_id}.", kod="podatki.vat_kasowy_zakup_brak"
+        )
+    return _pierwotne_korekty(conn, {"dowod_zakupu": numer[0], "faktura_zakupu_id": korekta_id})
+
+
+def _podzial_korekty(conn: sqlite3.Connection, korekta_id: int) -> dict[int, Decimal]:
+    """Wpisany podział kwoty zbiorczej korekty zakupu między faktury pierwotne (`uslugi.vat_kasowy.podziel_korekte_zakupu`):
+    kwoty brutto bez znaku po id faktury pierwotnej. Pusty słownik, gdy podziału nie wpisano."""
+    return {
+        id_: Decimal(kwota)
+        for id_, kwota in conn.execute(
+            "SELECT faktura_zakupu_id, kwota_brutto FROM podzial_korekty_zakupu WHERE korekta_faktura_zakupu_id = ?",
+            (korekta_id,),
+        ).fetchall()
+    }
+
+
+def _zmniejszenie_z_podzialu(
+    conn: sqlite3.Connection,
+    korekta: dict,
+    wiersze: Sequence[dict],
+    pierwotne: list[tuple[int, Decimal, bool]],
+    zaplaty: dict[int, list[tuple[date, Decimal]]],
+    podzial: dict[int, Decimal],
+    poprzedni: str,
+    okres: str,
+) -> tuple[Decimal, Decimal]:
+    """Zmniejszenie z wpisanego podziału kwoty zbiorczej korekty: każda faktura pierwotna liczy się osobno, z własnym
+    udziałem, własną należnością (po wcześniejszych korektach tej faktury) i własnymi zapłatami. Suma to zmniejszenie
+    w miesiącu. Dla jednej faktury podział daje ten sam wynik co liczenie bez niego, więc nie jest tu potrzebny."""
+    k = korekta["okres"]
+
+    def zmniejszenie(miesiac: str) -> Decimal:
+        suma = Decimal("0")
+        for id_, brutto, kasowa in pierwotne:
+            udzial = podzial.get(id_, Decimal("0"))
+            if udzial == 0:
+                continue
+            naleznosc = brutto - udzial - _wczesniejsze_korekty(conn, korekta, id_, wiersze)
+            zaplacono = _zaplacono_do(zaplaty[id_], miesiac) if kasowa else brutto
+            suma += min(udzial, max(Decimal("0"), zaplacono - naleznosc))
+        return suma
+
+    przed = zmniejszenie(poprzedni) if poprzedni >= k else Decimal("0")
+    return przed, zmniejszenie(okres)
+
+
 def _zmniejszenie_w_okresie(
     conn: sqlite3.Connection, korekta: dict, wiersze: Sequence[dict], okres: str
 ) -> tuple[Decimal, Decimal]:
@@ -490,12 +626,17 @@ def _zmniejszenie_w_okresie(
     poprzedni = okres_miesieczny(date.fromisoformat(f"{okres}-01") - timedelta(days=1))
     try:
         pierwotne = _pierwotne_korekty(conn, korekta)
-    except NieprawidloweDaneError:
-        # Nieznana faktura pierwotna zatrzymuje JPK za okres korekty, a nie każdy następny.
+    except NieprawidloweDaneError as blad:
+        # Nieznana faktura pierwotna zatrzymuje JPK za okres korekty. W następnych okresach program nie wie, czyja
+        # jest zapłata, więc odmawia tylko tam, gdzie zapłata tego dostawcy mogłaby należeć do korekty.
         if okres == k:
             raise
+        _wymagaj_braku_zaplaty_nierozpoznanej_korekty(conn, korekta, okres, str(blad))
         return Decimal("0"), Decimal("0")
     zaplaty = {id_: zaplaty_zakupu(conn, id_) for id_, _, kasowa in pierwotne if kasowa}
+    podzial = _podzial_korekty(conn, korekta["faktura_zakupu_id"]) if len(pierwotne) > 1 else {}
+    if podzial:
+        return _zmniejszenie_z_podzialu(conn, korekta, wiersze, pierwotne, zaplaty, podzial, poprzedni, okres)
 
     def zaplacono(miesiac: str) -> Decimal:
         return sum(
@@ -518,7 +659,9 @@ def _zmniejszenie_w_okresie(
                     f"Korekta zakupu {korekta['dowod_zakupu']} (faktura zakupu id={korekta['faktura_zakupu_id']}) "
                     f"koryguje {len(pierwotne)} faktury, a zapłacono tylko część należności z nich ({miesiac}). XML nie "
                     "dzieli kwoty korekty między faktury, więc program nie wie, ile odliczonego VAT korekta zmniejsza. "
-                    f"Odliczenie z tej korekty za {okres} rozlicz ręcznie.",
+                    f"Wpisz podział kwoty korekty (`podatki vat-kasowy podziel-korekte --korekta {korekta['faktura_zakupu_id']} "
+                    f"--czesci ID=KWOTA;ID=KWOTA`), bo do tego czasu nie liczy jej odliczenia za {okres} "
+                    "i JPK za ten okres nie powstaje.",
                     kod="podatki.vat_kasowy_korekta_zbiorcza_niezaplacona",
                 )
     return przed, zmniejszenie(okres)

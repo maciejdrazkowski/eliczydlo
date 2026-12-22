@@ -8,15 +8,20 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 
 from eliczydlo.bank import przelew_mpp
 from eliczydlo.bledy import PodatkiError
+from eliczydlo.core import db
+from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.kontrahenci.bialalista import Platnosc, komunikat_kosztu
 from eliczydlo.podatki import momenty
 from eliczydlo.podatki import rejestr_regul as rr
 from eliczydlo.rejestr_vat import korekty as rv_korekty
+from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
 @pytest.mark.parametrize(
@@ -109,25 +114,123 @@ def test_nowe_klucze_nie_wchodza_do_stempla_miesiaca(klucz: str):
     assert rr.ZAKRES_MIESIECZNY not in zakresy
 
 
-def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie():
+def test_zaw_nr_siodmy_dzien_w_komunikacie_kosztu():
     """Pozycja zapłacona 10.12.2026 bez rachunku w wykazie: ZAW-NR 17.12 (7 dni) zdejmuje
     wyłączenie kosztu, ZAW-NR 18.12 (8 dni) go nie zdejmuje."""
     faktura = date(2026, 12, 1)
     zaplata = date(2026, 12, 10)
     w_terminie = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=faktura,
-        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 17))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, zlecenie=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 17))],
     )
     assert w_terminie.wylaczenia == ()
     assert w_terminie.ostrzezenia == ()
 
     po_terminie = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=faktura,
-        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 18))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, zlecenie=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 18))],
     )
     assert po_terminie.wylaczenia == ((2026, 12, Decimal("8000")),)
+
+
+def test_zaw_nr_termin_przesuniety_z_dnia_wolnego_na_nastepny_roboczy():
+    """Zlecenie przelewu 18.12.2026 (piątek), od niego biegnie 7-dniowy termin ZAW-NR. Siódmy dzień to 25.12 (święto), potem 26.12 (sobota, też święto) i 27.12
+    (niedziela). Art. 12 § 5 OP: koniec terminu to 28.12.2026 (poniedziałek), więc ZAW-NR z 28.12 jest w terminie
+    i wyłączenia 8000 zł nie ma. ZAW-NR z 29.12 jest po terminie, więc 8000 zł wyłączone."""
+    faktura = date(2026, 12, 1)
+    zaplata = date(2026, 12, 18)
+    w_terminie = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
+        data_wystawienia=faktura,
+        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, zlecenie=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 28))],
+    )
+    assert w_terminie.wylaczenia == ()
+    assert w_terminie.ostrzezenia == ()
+
+    po_terminie = komunikat_kosztu(
+        brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
+        data_wystawienia=faktura,
+        platnosci=[Platnosc(dostawca_czynny=True, data=zaplata, zlecenie=zaplata, kwota=Decimal("8000"), zaw_nr=date(2026, 12, 29))],
+    )
+    assert po_terminie.wylaczenia == ((2026, 12, Decimal("8000")),)
+
+
+_NIP_DOSTAWCY = "1112223332"
+_RACHUNEK_SPOZA = "10203040506070809010111213"
+# Konto własne z walutą PLN w kartotece: bez niego program nie wie, w jakiej walucie był wyciąg.
+_RACHUNEK_WLASNY_PLN = "PL27114020040000300201355387"
+
+
+@pytest.fixture
+def conn(tmp_path: Path):
+    polaczenie = db.polacz(tmp_path / "test.db")
+    db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
+    yield polaczenie
+    polaczenie.close()
+
+
+@pytest.mark.parametrize(("zlozenie", "w_terminie"), [("2026-12-17", True), ("2026-12-18", False)])
+def test_zaw_nr_siodmy_dzien_w_terminie_a_osmy_nie(conn, zlozenie, w_terminie):
+    """Faktura z 2026 na 20 000 zł, zapłata zlecona 10.12.2026 na rachunek spoza wykazu (dostawca czynny). ZAW-NR
+    17.12 to 7 dni od zlecenia: przywraca koszt i nie ma ostrzeżenia. ZAW-NR 18.12 to 8 dni: koszt 20 000 zł wypada
+    w 12.2026 i jest ostrzeżenie (art. 22p ust. 4 pkt 1 PIT i art. 117ba § 3 pkt 2 OP w brzmieniu do 31.12.2026).
+    Wartości liczone ręcznie: 10.12 + 7 dni = 17.12, 10.12 + 8 dni = 18.12."""
+    faktura_id = conn.execute(
+        """
+        INSERT INTO faktura_zakupu
+            (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa,
+             nabywca_nip, data_wystawienia, data_przyjecia_ksef,
+             data_nadania_numeru, data_trwalego_zapisu, waluta,
+             netto, vat, brutto,
+             sciezka_xml, hash_sha256_ksef, status_walidacji_xsd)
+        VALUES (?, ?, ?, 'Dostawca sp. z o.o.', ?, '2026-12-01',
+                '2026-12-01T10:00:00Z', '2026-12-01T10:00:00Z',
+                '2026-12-01T10:00:00Z', 'PLN', '20000.00', '0.00', '20000.00',
+                'x.xml', 'hash', 'ok')
+        """,
+        ("KSEF-FZ-1", "FZ/1", _NIP_DOSTAWCY, NIP_TESTOWY),
+    ).lastrowid
+    kontrahenci_cache.zapisz_status_na_dzien(
+        conn, nip=_NIP_DOSTAWCY, dzien=date(2026, 12, 10), status_vat="Czynny", request_id="MF-TEST-ZAW-NR"
+    )
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nazwa, iban, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', 'Testowa firma', ?, 'PLN', 'recznie', 1, 0)",
+        (_RACHUNEK_WLASNY_PLN,),
+    )
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja
+            (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+             typ_zrodla, hash_pozycji, kontrahent_rachunek, faktura_zakupu_id,
+             pewnosc_dopasowania, data_zlecenia)
+        VALUES (?, '2026-12-10', '-20000.00', 'Zapłata FZ', 'wyciag.csv', 'csv',
+                'h-zaw-nr-1', ?, ?, 'pewne', '2026-12-10')
+        """,
+        (_RACHUNEK_WLASNY_PLN, _RACHUNEK_SPOZA, faktura_id),
+    )
+    conn.execute(
+        "INSERT INTO zawiadomienie_zaw_nr (nip, rachunek_znormalizowany, data_zlozenia) VALUES (?, ?, ?)",
+        (_NIP_DOSTAWCY, _RACHUNEK_SPOZA, zlozenie),
+    )
+    conn.commit()
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id, rodzaj_ksiegi="kpir")
+
+    if w_terminie:
+        assert wynik.wylaczenia == ()
+        assert wynik.ostrzezenia == ()
+        assert "Koszt nie wymaga korekty" in wynik.tekst
+    else:
+        assert wynik.wylaczenia == ((2026, 12, Decimal("20000.00")),)
+        assert len(wynik.ostrzezenia) == 1
 
 
 def test_progu_15000_nie_przekracza_dokladnie_15000():
@@ -135,16 +238,18 @@ def test_progu_15000_nie_przekracza_dokladnie_15000():
     15 000 zł nie wywołuje żadnego wyłączenia ani ostrzeżenia."""
     na_granicy = komunikat_kosztu(
         brutto=Decimal("15000"),
+        koszt=Decimal("15000"),
         data_wystawienia=date(2026, 12, 1),
-        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), kwota=Decimal("15000"))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), zlecenie=date(2026, 12, 10), kwota=Decimal("15000"))],
     )
     assert na_granicy.wylaczenia == ()
     assert na_granicy.ostrzezenia == ()
 
     ponad = komunikat_kosztu(
         brutto=Decimal("15000.01"),
+        koszt=Decimal("15000.01"),
         data_wystawienia=date(2026, 12, 1),
-        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), kwota=Decimal("15000.01"))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 10), zlecenie=date(2026, 12, 10), kwota=Decimal("15000.01"))],
     )
     assert ponad.wylaczenia == ((2026, 12, Decimal("15000.01")),)
 
@@ -154,15 +259,17 @@ def test_zaplata_spoza_wykazu_wyklucza_koszt_tylko_dla_faktur_sprzed_2027():
     rodzi ostrzeżenie (DU/2026/1371 art. 3 ust. 2 liczy się z daty wystawienia)."""
     przed = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=date(2026, 12, 31),
-        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 20), kwota=Decimal("8000"))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=date(2026, 12, 20), zlecenie=date(2026, 12, 20), kwota=Decimal("8000"))],
     )
     assert przed.wylaczenia == ((2026, 12, Decimal("8000")),)
 
     od_2027 = komunikat_kosztu(
         brutto=Decimal("20000"),
+        koszt=Decimal("20000"),
         data_wystawienia=date(2027, 1, 4),
-        platnosci=[Platnosc(dostawca_czynny=True, data=date(2027, 1, 10), kwota=Decimal("8000"))],
+        platnosci=[Platnosc(dostawca_czynny=True, data=date(2027, 1, 10), zlecenie=date(2027, 1, 10), kwota=Decimal("8000"))],
     )
     assert od_2027.wylaczenia == ()
     assert len(od_2027.ostrzezenia) == 1
@@ -175,12 +282,7 @@ def test_numer_ksef_w_komunikacie_mpp_od_1_stycznia_2027():
 
 def test_udzial_pojazdu_i_proporcja_odmawiaja_przed_wejsciem_ustawy():
     with pytest.raises(PodatkiError):
-        rv_korekty.udzial_pojazdu_art86a(
-            przewoz_10_osob=False,
-            wylacznie_dzialalnosc=False,
-            ewidencja_przebiegu=False,
-            na_dzien=date(2004, 4, 30),
-        )
+        rr.wartosc(rr.VAT_UDZIAL_POJAZDU_MIESZANEGO, date(2004, 4, 30))
     with pytest.raises(PodatkiError):
         rv_korekty.korekta_proporcji_ust10(
             Decimal("0.99"), Decimal("100"), na_dzien=date(2004, 4, 30)

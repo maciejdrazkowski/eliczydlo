@@ -143,13 +143,20 @@ class FormularzFaktury:
     #: Znacznik TP (art. 32 ust. 2 pkt 1 ustawy o VAT) i kody GTU — decyzje
     #: księgowe dla rejestru VAT, nie pola faktury, więc poza `pola`.
     tp: bool = False
+    #: Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu (art. 25 ust. 2 pkt 3): jawna flaga.
+    zbycie_srodka_trwalego: bool = False
     gtu: tuple[str, ...] = ()
     #: `online` albo `offline` (offline24 bez przypadku, art. 106nda ust. 1 ustawy o VAT).
     tryb: str = "online"
 
     @property
     def znaczniki_widoku(self) -> dict[str, Any]:
-        return {"tp": "tak" if self.tp else "nie", "gtu": self.gtu, "tryb": self.tryb}
+        return {
+            "tp": "tak" if self.tp else "nie",
+            "zbycie_srodka_trwalego": "tak" if self.zbycie_srodka_trwalego else "nie",
+            "gtu": self.gtu,
+            "tryb": self.tryb,
+        }
 
     @property
     def wiersze_widoku(self) -> list[dict[str, str]]:
@@ -217,6 +224,7 @@ async def formularz_faktury(
     usluga_art19a_5pkt4: str = Form("nie"),
     usluga_okresowa: str = Form("nie"),
     tp: str = Form("nie"),
+    zbycie_srodka_trwalego: str = Form("nie"),
     gtu: list[str] = Form([]),
     tryb: str = Form(""),
     sprzedawca_adres_l1: str = Form(""),
@@ -227,6 +235,12 @@ async def formularz_faktury(
     nabywca_rozlicza_podatek: str = Form(""),
     vat_ue_posrednik: str = Form(""),
     vat_ue_ostatni: str = Form(""),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     faktura_do_paragonu: str = Form("nie"),
     zwolnienie_sme_kraj: str = Form(""),
     kurs_vat: str = Form(""),
@@ -287,6 +301,12 @@ async def formularz_faktury(
         "nabywca_rozlicza_podatek": nabywca_rozlicza_podatek.strip(),
         "vat_ue_posrednik": vat_ue_posrednik.strip(),
         "vat_ue_ostatni": vat_ue_ostatni.strip(),
+        "jst": jst.strip(),
+        "jst_nip": jst_nip.strip(),
+        "jst_nazwa": jst_nazwa.strip(),
+        "gv": gv.strip(),
+        "gv_nip": gv_nip.strip(),
+        "gv_nazwa": gv_nazwa.strip(),
         "faktura_do_paragonu": _tak_nie(faktura_do_paragonu.strip(), "faktura do paragonu"),
         "zwolnienie_sme_kraj": zwolnienie_sme_kraj.strip(),
         "kurs_vat": kurs_vat,
@@ -329,6 +349,7 @@ async def formularz_faktury(
         pola=pola,
         pozycje=pozycje,
         tp=_tak_nie(tp, "podmiot powiązany (TP)"),
+        zbycie_srodka_trwalego=_tak_nie(zbycie_srodka_trwalego, "zbycie własnego środka trwałego w zawieszeniu"),
         gtu=_kody_gtu(gtu),
         tryb=_tryb_wystawienia(tryb),
     )

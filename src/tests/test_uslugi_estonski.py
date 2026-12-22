@@ -23,11 +23,13 @@ from types import SimpleNamespace
 import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import estonski as uslugi_estonski
-from tests.conftest import kontekst_testowy
+from tests.conftest import NIP_TESTOWY_SPOLKA, kontekst_testowy
 from tests.estonski_pomocnicze import konfiguracja, otworz_baze, plik_konfiguracji, spolka_pozostala_do_2025
+from tests.web.pomocnicze_ekranow import zasiej_ksiegi
 
 _OKRES = date(2026, 1, 1)
 _WSZYSTKIE_TAK = {o: True for o in ("przychody_pasywne_ponizej_50", "zatrudnienie_lub_wydatki",
@@ -154,10 +156,14 @@ def test_zawiadomienie_po_przesunietym_terminie_nie_zmienia_kartoteki(conn):
 
 
 def test_niespelniony_warunek_odmawia_i_nic_nie_zapisuje(conn):
+    # Rok 2029 jest po roku rozpoczęcia (2026) i dwóch kolejnych latach, więc „nie” w zatrudnieniu odmawia.
     odpowiedzi = dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False)
 
     with pytest.raises(PodatkiError) as blad:
-        _zawiadomienie(conn, odpowiedzi=odpowiedzi)
+        _zawiadomienie(
+            conn, odpowiedzi=odpowiedzi, okres=date(2029, 1, 1), data_zlozenia=date(2029, 1, 20),
+            dzisiaj=date(2029, 1, 25),
+        )
 
     assert blad.value.kod == "podatki.estonski_warunek"
     assert "zatrudnienie_lub_wydatki" in str(blad.value)
@@ -190,13 +196,13 @@ def test_rozpoczynajacy_nadal_odmawia_przy_innym_niespelnionym_warunku(conn):
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
 
 
-def test_maly_z_nie_przy_zatrudnieniu_nadal_odmawia(conn):
-    # Mały podatnik odpowiada na warunek w wariancie z ust. 3 (1 osoba), więc „nie” zostaje odmową.
-    with pytest.raises(PodatkiError) as blad:
-        _zawiadomienie(conn, odpowiedzi=dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False), stawka="maly")
+def test_maly_w_roku_rozpoczecia_nie_odpowiada_na_zatrudnienie(conn):
+    # Art. 28j ust. 2 pkt 2 dotyczy każdego podatnika rozpoczynającego działalność, a nie tylko statusu
+    # „rozpoczynający”. Rok startu 2026 nie wymaga odpowiedzi „tak” na warunek zatrudnienia.
+    zaw = _zawiadomienie(conn, odpowiedzi=dict(_WSZYSTKIE_TAK, zatrudnienie_lub_wydatki=False), stawka="maly")
 
-    assert blad.value.kod == "podatki.estonski_warunek"
-    assert "zatrudnienie_lub_wydatki" in str(blad.value)
+    assert zaw.okres_od == _OKRES
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 1
 
 
 def test_brak_oswiadczenia_odmawia_zamiast_zgadywac_warunku(conn):
@@ -401,6 +407,12 @@ def test_dywidenda_na_ryczalcie_pomniejsza_pit_o_90_procent_ryczaltu(conn, cfg):
     assert _liczba(conn, "SELECT pomniejszenie_grosze FROM dywidenda") == 900000
 
 
+def _okres_roku(_conn, dzien: date) -> SimpleNamespace:
+    """Atrapa okresu ksiąg kalendarzowego roku dnia. `_wymagaj_roku_uchwaly_kalendarzowego` czyta `data_do`,
+    więc okres bez niego nie przechodzi, a 31 grudnia to koniec roku, jak w scenie z ryczałtem od 1 stycznia."""
+    return SimpleNamespace(id=1, nazwa=str(dzien.year), data_do=date(dzien.year, 12, 31))
+
+
 def _podzial(conn, *, data=date(2027, 6, 30), kwota=Decimal("100000"), opis="Uchwała nr 1/2027"):
     return uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=data,
@@ -419,13 +431,35 @@ def test_ta_sama_uchwala_drugi_raz_odmawia_bez_drugiego_wiersza(conn):
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
 
 
+def test_dwa_ukryte_zyski_tego_samego_dnia_z_innym_opisem_to_dwie_pozycje(conn):
+    # Dwóch wspólników, 1 000 zł każdy, tego samego dnia (5.03.2026), stawka 10 %. Pierwszy ryczałt 100 zł; drugi to
+    # przyrost od sumy 2 000 zł: 200 zł - 100 zł = 100 zł. Razem 200 zł (20 000 gr). Ten sam opis to już duplikat.
+    _ryczalt(conn)
+    for opis in ("Wypłata dla wspólnika A", "Wypłata dla wspólnika B"):
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2026, 3, 5),
+            kwota=Decimal("1000"), rok_zysku=None, opis=opis,
+        )
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 2
+    assert _liczba(conn, "SELECT SUM(ryczalt_grosze) FROM estonski_podstawa") == 20000
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2026, 3, 5),
+            kwota=Decimal("1000"), rok_zysku=None, opis="Wypłata dla wspólnika A",
+        )
+
+    assert blad.value.kod == "podatki.estonski_duplikat"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 2
+
+
 def test_suma_podzialow_roku_ogranicza_limit_zysku(conn, monkeypatch):
     # Zysk netto roku 2026 z księg (podmieniony w teście): 150 000 zł. Pierwszy podział 100 000 zł,
     # drugi 60 000 zł: razem 160 000 zł > 150 000 zł, więc odmowa. Sam drugi podział (60 000 zł)
     # byłby w limicie, ale limit dotyczy sumy podziałów roku zysku.
     _ryczalt(conn)
     monkeypatch.setattr(
-        uslugi_estonski.ksiegi_model, "okres_dla_daty", lambda _conn, _dzien: SimpleNamespace(id=1)
+        uslugi_estonski.ksiegi_model, "okres_dla_daty", _okres_roku
     )
     monkeypatch.setattr(
         uslugi_estonski.ksiegi_sprawozdanie, "sporzadz",
@@ -442,7 +476,7 @@ def test_suma_podzialow_roku_ogranicza_limit_zysku(conn, monkeypatch):
 
 def _ksiegi_z_wynikiem(monkeypatch, wynik: str) -> None:
     monkeypatch.setattr(
-        uslugi_estonski.ksiegi_model, "okres_dla_daty", lambda _conn, _dzien: SimpleNamespace(id=1)
+        uslugi_estonski.ksiegi_model, "okres_dla_daty", _okres_roku
     )
     monkeypatch.setattr(
         uslugi_estonski.ksiegi_sprawozdanie, "sporzadz",
@@ -549,12 +583,13 @@ def test_cofniecie_wiekszej_kwoty_niz_wplacono_odmawia(conn):
     assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 1000
 
 
-def test_cofniecie_wplaty_podzialu_z_dywidenda_odmawia(conn, cfg):
+def test_cofniecie_wplaty_podzialu_z_dywidenda_przechodzi_bez_zmiany_dywidendy(conn, cfg):
     # Podział 100 000 zł daje ryczałt 10 000 zł (1 000 000 gr), wpłacony w całości; dywidenda wskazuje podział.
+    # Dywidenda liczy pomniejszenie z `ryczalt_grosze`, więc cofnięcie wpłaty nie odmawia i nie rusza wiersza dywidendy.
     _ryczalt(conn)
     podzial = _podzial(conn)
     uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=podzial.id, kwota_zl=10000)
-    uslugi_dywidenda.zapisz_dywidende(
+    wynik = uslugi_dywidenda.zapisz_dywidende(
         cfg, conn,
         kontekst=kontekst_testowy("dywidenda"),
         rodzaj="dywidenda",
@@ -568,17 +603,16 @@ def test_cofniecie_wplaty_podzialu_z_dywidenda_odmawia(conn, cfg):
         udzial=Decimal("100"),
     )
 
-    with pytest.raises(PodatkiError) as blad:
-        uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=podzial.id, kwota_zl=10000)
+    uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst_testowy("cofnięcie"), podstawa_id=podzial.id, kwota_zl=10000)
 
-    assert blad.value.kod == "podatki.estonski_podstawa_dywidenda"
-    assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 1000000
+    assert _liczba(conn, "SELECT zaplacono_grosze FROM estonski_podstawa") == 0
+    assert _liczba(conn, "SELECT pomniejszenie_grosze FROM dywidenda") == 900000
 
 
 def test_usuniecie_podzialu_z_dywidenda_odmawia(conn, cfg):
     _ryczalt(conn)
     podzial = _podzial(conn)
-    uslugi_dywidenda.zapisz_dywidende(
+    wynik = uslugi_dywidenda.zapisz_dywidende(
         cfg, conn,
         kontekst=kontekst_testowy("dywidenda"),
         rodzaj="dywidenda",
@@ -596,6 +630,9 @@ def test_usuniecie_podzialu_z_dywidenda_odmawia(conn, cfg):
         uslugi_estonski.usun_podstawe(conn, kontekst=kontekst_testowy("usunięcie"), podstawa_id=podzial.id)
 
     assert blad.value.kod == "podatki.estonski_podstawa_dywidenda"
+    assert f"(nr {wynik.id})" in str(blad.value)
+    assert "`place cofnij-dywidende --nr N`" in str(blad.value)
+    assert "PIT-8AR albo IFT-1R" in str(blad.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
 
 
@@ -663,15 +700,110 @@ def test_dywidenda_z_udzialem_poza_setnymi_odmawia(conn, cfg):
     assert blad.value.kod == "dywidenda.udzial"
 
 
-def test_podzial_bez_ryczaltu_w_dywidendzie_odmawia(conn, cfg):
-    """Przed ryczałtem (kartoteka: spółka pozostała) podział nie ma sensu: odmowa, zamiast cichego zignorowania."""
+def _wyjscie_z_ryczaltu(conn, *, od=date(2027, 8, 1)):
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst_testowy("wyjście z ryczałtu"),
+        obowiazuje_od=od,
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="Testowa podstawa: spółka wyszła z ryczałtu",
+    )
+
+
+def test_wyplata_z_podzialu_ryczaltu_dostaje_pomniejszenie_po_wyjsciu_z_ryczaltu(conn, cfg):
+    """Spółka wyszła z ryczałtu 1.08.2027, a podział 100 000 zł pochodzi z roku, w którym była na ryczałcie.
+    Ryczałt 10 % = 10 000 zł, pomniejszenie 90 % = 9 000 zł. Wypłata 15.09.2027 z 90 000 zł: PIT 19 % = 17 100 zł,
+    minus 9 000 zł = 8 100 zł. Pomniejszenie zależy od pochodzenia zysku (art. 30a ust. 19 PIT), nie od formy w dniu wypłaty."""
+    _ryczalt(conn)
+    podzial = _podzial(conn)
+    _wyjscie_z_ryczaltu(conn)
+
+    wynik = uslugi_dywidenda.zapisz_dywidende(
+        cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
+        kwota=Decimal("90000"), data_wyplaty=date(2027, 9, 15), podzial_id=podzial.id, udzial=Decimal("100"),
+    )
+
+    assert wynik.pit == Decimal("8100")
+    assert wynik.pomniejszenie == Decimal("9000")
+
+
+def test_wyplata_bez_podzialu_po_podzialach_ryczaltu_odmawia_bez_oznaczenia(conn, cfg):
+    """Spółka jest już poza ryczałtem, ale ma podział z ryczałtu. Wypłata bez podziału i bez oznaczenia zysku:
+    program nie zgaduje, skąd jest zysk, więc odmawia i nie zapisuje wiersza."""
+    _ryczalt(conn)
+    _podzial(conn)
+    _wyjscie_z_ryczaltu(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.zapisz_dywidende(
+            cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
+            rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
+            kwota=Decimal("90000"), data_wyplaty=date(2027, 9, 15),
+        )
+
+    assert blad.value.kod == "dywidenda.zysk_bez_wskazania"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 0
+
+
+def test_zysk_spoza_ryczaltu_na_ryczalcie_idzie_bez_pomniejszenia_i_podzialu(conn, cfg):
+    """Ryczałt od 1.01.2026, wypłata 15.07.2027 z zysku sprzed ryczałtu: 100 000 zł × 19 % = 19 000 zł,
+    bez pomniejszenia i bez podziału (zysk spoza ryczałtu)."""
+    _ryczalt(conn)
+
+    wynik = uslugi_dywidenda.zapisz_dywidende(
+        cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
+        rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
+        kwota=Decimal("100000"), data_wyplaty=date(2027, 7, 15), zysk_spoza_ryczaltu=True,
+    )
+
+    assert wynik.pit == Decimal("19000")
+    assert wynik.pomniejszenie == Decimal("0")
+    assert _liczba(conn, "SELECT pomniejszenie_grosze FROM dywidenda") == 0
+
+
+def test_zysk_spoza_ryczaltu_razem_z_podzialem_odmawia(conn, cfg):
+    _ryczalt(conn)
+    podzial = _podzial(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.zapisz_dywidende(
+            cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
+            rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
+            kwota=Decimal("90000"), data_wyplaty=date(2027, 7, 15), podzial_id=podzial.id, udzial=Decimal("100"),
+            zysk_spoza_ryczaltu=True,
+        )
+
+    assert blad.value.kod == "dywidenda.zysk_i_podzial"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 0
+
+
+def test_zaliczka_z_oznaczeniem_zysku_odmawia_przed_zapisem(conn, cfg):
+    _ryczalt(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.zapisz_dywidende(
+            cfg, conn, kontekst=kontekst_testowy("zaliczka"), rodzaj="zaliczka", wspolnik="Wspólnik",
+            rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=None,
+            kwota=Decimal("10000"), data_wyplaty=date(2027, 7, 15), podstawa_zaliczki=Decimal("20000"),
+            zysk_spoza_ryczaltu=True,
+        )
+
+    assert blad.value.kod == "dywidenda.zaliczka_podzial"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 0
+
+
+def test_podzial_ktorego_nie_ma_odmawia_bez_zapisu(conn, cfg):
+    """Przed ryczałtem, bez żadnego podziału w bazie: numer 1 nie istnieje, więc odmowa bez wiersza."""
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_dywidenda.zapisz_dywidende(
             cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik",
             rok_obrotowy=2024, uchwala=date(2025, 6, 30), dzien_dywidendy=date(2025, 7, 1),
             kwota=Decimal("100"), data_wyplaty=date(2025, 7, 15), podzial_id=1, udzial=Decimal("100"),
         )
-    assert blad.value.kod == "dywidenda.podzial_bez_ryczaltu"
+    assert blad.value.kod == "dywidenda.podzial"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 0
 
 
 def test_zestawienie_pokazuje_zawiadomienie_i_pozycje(conn):
@@ -700,10 +832,10 @@ def test_zawiadomienie_obowiazuje_w_latach_ryczałtu_i_przedluzeniu(conn):
 
 
 def _podzial_2027(conn):
-    """Podział 100 000 zł uchwalony 30.06.2027 za zysk 2027, w ryczałcie od 1.01.2026."""
+    """Podział 100 000 zł uchwalony 30.06.2027 za zysk 2026, w ryczałcie od 1.01.2026."""
     return uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
-        kwota=Decimal("100000"), rok_zysku=2027, opis="Uchwała nr 1/2027",
+        kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027",
     ).podstawa
 
 
@@ -731,6 +863,48 @@ def test_dwie_raty_z_jednego_podzialu_nie_daja_pomniejszenia_dwa_razy(conn, cfg)
     assert druga.pit == Decimal("9500")
     assert pierwsza.pit + druga.pit == Decimal("10000")
     assert _liczba(conn, "SELECT SUM(pomniejszenie_grosze) FROM dywidenda") == 900000
+
+
+def test_cofniecie_wczesniejszej_raty_odmawia_bo_pozniejsza_liczy_sie_z_niej(conn, cfg):
+    """Podział 100 000 zł, ryczałt 10 000 zł, udział 100 %: pomniejszenie 9 000 zł od całego podziału.
+    Pierwsza rata 50 000 zł: PIT 9 500 zł minus 9 000 zł = 500 zł. Druga: 9 500 zł, bo pomniejszenie wyczerpane.
+    Cofnięcie pierwszej zostawiłoby drugą na 9 500 zł, a po nim należałoby 500 zł: odmowa. W odwrotnej kolejności przechodzi."""
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+    pierwsza = _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000")
+    druga = _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000", data_wyplaty=date(2027, 8, 15))
+    assert pierwsza.pit == Decimal("500")
+    assert druga.pit == Decimal("9500")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.usun_wpis(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), tabela="dywidenda", wpis_id=pierwsza.id)
+
+    assert blad.value.kod == "dywidenda.podzial_uzyty"
+    assert f"Najpierw cofnij wpisy nr {druga.id}, od ostatniego, a potem nr {pierwsza.id}." in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 2
+    assert _liczba(conn, "SELECT pit_grosze FROM dywidenda WHERE id = ?", druga.id) == 950000
+
+    uslugi_dywidenda.usun_wpis(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), tabela="dywidenda", wpis_id=druga.id)
+    uslugi_dywidenda.usun_wpis(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), tabela="dywidenda", wpis_id=pierwsza.id)
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 0
+
+
+def test_cofniecie_odmawia_takze_dla_pozniejszej_raty_innego_wspolnika_z_tego_podzialu(conn, cfg):
+    """Limit od całego podziału sumuje wszystkich wspólników, więc późniejszy wpis drugiego wspólnika też liczy
+    się z pomniejszenia pierwszego. Dwaj wspólnicy po 50 %, po 50 000 zł: po 4 500 zł pomniejszenia. Cofnięcie
+    pierwszego odmawia, a wpis drugiego zostaje."""
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+    pierwszy = _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000", wspolnik="Wspólnik Pierwszy", udzial="50")
+    drugi = _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000", wspolnik="Wspólnik Drugi", udzial="50")
+    assert pierwszy.pomniejszenie == Decimal("4500")
+    assert drugi.pomniejszenie == Decimal("4500")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.usun_wpis(cfg, conn, kontekst=kontekst_testowy("cofnięcie"), tabela="dywidenda", wpis_id=pierwszy.id)
+
+    assert blad.value.kod == "dywidenda.podzial_uzyty"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 2
 
 
 def test_pomniejszenie_wspolnika_z_podzialu_nie_przekracza_naleznego_przy_dwoch_wspolnikach(conn, cfg):
@@ -765,7 +939,7 @@ def test_wspolnik_ma_jeden_udzial_w_podziale(conn, cfg):
     _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="20000", udzial="50")
 
     with pytest.raises(NieprawidloweDaneError) as blad:
-        _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="20000", udzial="60")
+        _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="30000", udzial="60")
 
     assert blad.value.kod == "dywidenda.udzial_wspolnika"
 
@@ -788,7 +962,7 @@ def test_status_stawki_za_kazdy_rok_rozpoczynajacy_tylko_w_roku_rozpoczecia(conn
     )
     rozpoczynajacy = uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
-        kwota=Decimal("100000"), rok_zysku=2027, opis="Uchwała nr 1/2027",
+        kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027",
     ).podstawa
     assert rozpoczynajacy.ryczalt_grosze == 1000000
 
@@ -924,7 +1098,7 @@ def test_zaokraglenia_udzialow_nie_przekrocza_pomniejszenia_od_calego_podzialu(c
     _ryczalt(conn)
     podzial = uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
-        kwota=Decimal("100"), rok_zysku=2027, opis="Uchwała nr 2/2027",
+        kwota=Decimal("100"), rok_zysku=2026, opis="Uchwała nr 2/2027",
     ).podstawa
     assert podzial.ryczalt_grosze == 1000
 
@@ -934,6 +1108,38 @@ def test_zaokraglenia_udzialow_nie_przekrocza_pomniejszenia_od_calego_podzialu(c
     assert pierwszy.pomniejszenie == Decimal("5")
     assert drugi.pomniejszenie == Decimal("4")
     assert _liczba(conn, "SELECT SUM(pomniejszenie_grosze) FROM dywidenda") == 900
+
+
+def test_usuniecie_wczesniejszego_wpisu_z_podzialu_odmawia_gdy_sa_pozniejsze(conn, cfg):
+    """Podział 100 000 zł, ryczałt 10 000 zł (stawka 10 %). Dwóch wspólników po 50 % wypłaca po 50 000 zł.
+    Pomniejszenie każdego: 90 % × 50 % × 10 000 zł = 4 500 zł, a PIT 9 500 zł - 4 500 zł = 5 000 zł. Późniejszy wpis
+    liczy limit od wcześniejszego, więc wcześniejszego nie wolno usunąć, dopóki późniejszy istnieje."""
+    _ryczalt(conn)
+    podzial = _podzial(conn)
+    wspolnicy = []
+    for wspolnik in ("Wspólnik Pierwszy", "Wspólnik Drugi"):
+        wspolnicy.append(
+            uslugi_dywidenda.zapisz_dywidende(
+                cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik=wspolnik,
+                rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
+                kwota=Decimal("50000"), data_wyplaty=date(2027, 7, 15), podzial_id=podzial.id, udzial=Decimal("50"),
+            )
+        )
+    wczesniejszy, pozniejszy = wspolnicy
+    assert wczesniejszy.pit == Decimal("5000")
+    assert pozniejszy.pit == Decimal("5000")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.usun_wpis(
+            cfg, conn, kontekst=kontekst_testowy("usunięcie"), tabela="dywidenda", wpis_id=wczesniejszy.id,
+        )
+    assert blad.value.kod == "dywidenda.podzial_uzyty"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 2
+
+    uslugi_dywidenda.usun_wpis(
+        cfg, conn, kontekst=kontekst_testowy("usunięcie"), tabela="dywidenda", wpis_id=pozniejszy.id,
+    )
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 1
 
 
 def test_p31_liczy_ryczalt_z_sumy_dochodu_nie_z_zaokraglonych_pozycji(conn, cfg):
@@ -1003,8 +1209,8 @@ def test_ryczalt_miesiaca_liczony_od_sumy_zaokraglonej_do_zlotych(conn):
 
 
 def test_podzial_z_roku_niekalendarzowego_odmawia_przed_zapisem(conn):
-    # Rozpoczęcie 1.07.2027, rok ryczałtu od tego dnia. Termin podziału liczony jak dla roku kalendarzowego
-    # (31.03.2028) byłby błędny, więc program odmawia przed zapisem; ukryte zyski zostają dostępne.
+    # Ryczałt od 1.07.2027 bez okresu ksiąg: koniec roku podatkowego uchwały nie jest znany, więc program
+    # odmawia przed zapisem (nie zgaduje terminu 31.03.2028). Ukryte zyski zostają dostępne.
     uslugi_estonski.zapisz_oswiadczenia(
         conn, kontekst=kontekst_testowy("owiadczenia"), okres_od=date(2027, 7, 1), odpowiedzi=dict(_WSZYSTKIE_TAK),
     )
@@ -1021,7 +1227,273 @@ def test_podzial_z_roku_niekalendarzowego_odmawia_przed_zapisem(conn):
     with pytest.raises(PodatkiError) as blad:
         uslugi_estonski.dodaj_podstawe(
             conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 10, 10),
-            kwota=Decimal("100000"), rok_zysku=2027, opis="Uchwała nr 1/2027",
+            kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027",
         )
+    assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+def test_cit8e_podzial_i_czesciowa_wplata_ida_do_pol_p27_p31_p37_p38(conn, cfg):
+    # Podział 100 000 zł za 2027 (uchwała 30.06.2027), ryczałt 10 % = 10 000 zł, wpłacone 4 000 zł.
+    # Pola podziału: P_27 podstawa 100000.00, P_31 ryczałt 10000, P_37 wpłacono 4000, P_38 do zapłaty 6000.
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+    uslugi_estonski.zaplac(conn, kontekst=kontekst_testowy("wpłata"), podstawa_id=podzial.id, kwota_zl=4000)
+
+    wynik = uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 10),
+    )
+
+    assert b"<P_27>100000.00</P_27>" in wynik.xml_bytes
+    assert b"<P_31>10000</P_31>" in wynik.xml_bytes
+    assert b"<P_37>4000</P_37>" in wynik.xml_bytes
+    assert b"<P_38>6000</P_38>" in wynik.xml_bytes
+    assert b"<P_39>" not in wynik.xml_bytes
+
+
+def test_cit8e_z_zaliczka_na_dywidende_w_roku_odmawia(conn, cfg):
+    # Zaliczki na dywidendę ze spółki na ryczałcie usługa nie zapisuje (`dywidenda.zaliczka_ryczalt`), więc
+    # wiersz zaliczki powstaje tu przez zmianę rodzaju wpisu dywidendy z 15.07.2027. CIT-8E za 2027 odmawia.
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+    _dywidenda_z_podzialu(cfg, conn, podzial.id, kwota="50000")
+    conn.execute(
+        "UPDATE dywidenda SET rodzaj = 'zaliczka', dzien_dywidendy = NULL, podstawa_zaliczki_grosze = 5000000"
+    )
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.cit8e(
+            cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+            data_wypelnienia=date(2028, 1, 10),
+        )
+
+    assert blad.value.kod == "podatki.cit8e_zaliczka"
+    assert not (cfg.sciezka("biezace") / "2027" / "cit" / "CIT-8E_2027.xml").exists()
+
+
+def test_cit8e_data_wypelnienia_przed_koncem_roku_odmawia(conn, cfg):
+    _ryczalt(conn)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.cit8e(
+            cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+            data_wypelnienia=date(2027, 12, 31),
+        )
+    assert blad.value.kod == "podatki.cit8e_data_wypelnienia"
+
+
+def test_cit8e_z_nadpisz_zastepuje_plik_i_zapisuje_slad(conn, cfg):
+    _ryczalt(conn)
+    uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 10),
+    )
+
+    poprawny = uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 11), nadpisz=True,
+    )
+
+    assert poprawny.nadpisano is True
+    assert poprawny.sciezka.read_bytes() == poprawny.xml_bytes
+    assert b"<P_226>2028-01-11</P_226>" in poprawny.xml_bytes
+    assert _liczba(
+        conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", "estonski.cit8e.nadpisanie"
+    ) == 1
+
+
+def test_zawiadomienie_z_data_zlozenia_z_przyszlosci_odmawia(conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zawiadomienie(conn, data_zlozenia=date(2026, 1, 26), dzisiaj=date(2026, 1, 25))
+    assert blad.value.kod == "podatki.estonski_zaw_przyszlosc"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_zawiadomienie") == 0
+
+
+def _uchwala(conn, rodzaj, kwota, data=date(2027, 6, 30)):
+    return uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy(f"uchwała {rodzaj}"), rodzaj=rodzaj, data=data,
+        kwota=Decimal(kwota), rok_zysku=2026, opis=f"Uchwała {rodzaj} za 2026",
+    )
+
+
+_KOLEJNOSCI = [
+    ("pokrycie_strat", "podzielony_zysk"),
+    ("podzielony_zysk", "pokrycie_strat"),
+]
+
+
+@pytest.mark.parametrize(("pierwsza", "druga"), _KOLEJNOSCI)
+def test_limit_z_prawdziwych_ksiag_sumuje_pokrycie_i_podzial_w_obu_kolejnosciach(conn, pierwsza, druga):
+    """Zysk netto 2026 z ksiąg `zasiej_ksiegi`, policzony ręcznie z dekretów: przychód 1000 zł (konto 700) minus
+    koszt 400 zł (konto 402) to 600 zł. Pokrycie 400 zł i podział 300 zł to razem 700 zł > 600 zł, więc drugi wpis
+    odmawia, bez względu na to, który był pierwszy. Odmowa przed zapisem: pozycja nie powstaje."""
+    _ryczalt(conn)
+    zasiej_ksiegi(conn, NIP_TESTOWY_SPOLKA, rok=2026)
+    _uchwala(conn, pierwsza, "400")
+
+    with pytest.raises(PodatkiError) as blad:
+        _uchwala(conn, druga, "300")
+
+    assert blad.value.kod == "podatki.estonski_ponad_zysk"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa WHERE rodzaj = ?", druga) == 0
+
+
+@pytest.mark.parametrize(("pierwsza", "druga"), _KOLEJNOSCI)
+def test_pokrycie_i_podzial_rowne_zyskowi_z_ksiag_przechodza(conn, pierwsza, druga):
+    """400 zł i 200 zł to 600 zł, czyli dokładnie zysk z ksiąg 2026 (600 zł): w limicie w obu kolejnościach."""
+    _ryczalt(conn)
+    zasiej_ksiegi(conn, NIP_TESTOWY_SPOLKA, rok=2026)
+    _uchwala(conn, pierwsza, "400")
+    _uchwala(conn, druga, "200")
+
+    assert _liczba(conn, "SELECT SUM(kwota_grosze) FROM estonski_podstawa WHERE rok_zysku = 2026") == 60000
+
+
+def _ksiegi_konczace_sie_31_03_2026(monkeypatch, wynik: str) -> None:
+    monkeypatch.setattr(
+        uslugi_estonski.ksiegi_model, "okresy",
+        lambda _conn: [SimpleNamespace(id=1, data_do=date(2026, 3, 31))],
+    )
+    monkeypatch.setattr(
+        uslugi_estonski.ksiegi_sprawozdanie, "sporzadz",
+        lambda _conn, *, okres: SimpleNamespace(wynik_netto=Decimal(wynik)),
+    )
+
+
+def test_rok_obrotowy_konczacy_sie_31_03_uchwala_w_czerwcu_tego_roku_przechodzi(conn, monkeypatch):
+    """Rok obrotowy 1.04.2025-31.03.2026, zysk 150 000 zł z ksiąg (podmienionych w teście). Uchwała z 30.06.2026
+    jest po końcu tego roku, więc przechodzi. Stary warunek „rok zysku wcześniejszy niż rok uchwały” odmawiałby,
+    bo 2026 = 2026, a art. 28m tego nie wymaga."""
+    _ryczalt(conn)
+    _ksiegi_konczace_sie_31_03_2026(monkeypatch, "150000")
+
+    wynik = _uchwala(conn, "podzielony_zysk", "100000", data=date(2026, 6, 30))
+
+    assert wynik.podstawa.kwota_grosze == 10000000
+
+
+def test_uchwala_przed_koncem_roku_obrotowego_z_ksiag_odmawia(conn, monkeypatch):
+    """Ten sam rok obrotowy do 31.03.2026, uchwała z 30.03.2026 jest przed jego końcem: odmowa przed zapisem."""
+    _ryczalt(conn)
+    _ksiegi_konczace_sie_31_03_2026(monkeypatch, "150000")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _uchwala(conn, "podzielony_zysk", "100000", data=date(2026, 3, 30))
+
+    assert blad.value.kod == "podatki.estonski_rok_zysku_nie_wczesniejszy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+def test_bez_ksiag_rok_kalendarzowy_konczy_sie_31_12(conn):
+    """Bez ksiąg koniec roku zysku 2026 to 31.12.2026 (rok kalendarzowy). Uchwała z 30.06.2026 jest przed nim: odmowa."""
+    _ryczalt(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _uchwala(conn, "podzielony_zysk", "100000", data=date(2026, 6, 30))
+
+    assert blad.value.kod == "podatki.estonski_rok_zysku_nie_wczesniejszy"
+
+
+def test_podzial_przed_pokryciem_straty_wlicza_sie_do_limitu_zysku(conn, monkeypatch):
+    # Kolejność odwrotna niż w `test_pokrycie_straty_wlicza_sie_do_limitu_zysku`: najpierw podział 100 000 zł,
+    # potem pokrycie straty 60 000 zł. Zysk netto 150 000 zł, razem 160 000 zł > 150 000 zł, więc odmowa.
+    _ryczalt(conn)
+    _ksiegi_z_wynikiem(monkeypatch, "150000")
+    _podzial(conn, kwota=Decimal("100000"))
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("pokrycie"), rodzaj="pokrycie_strat", data=date(2027, 7, 30),
+            kwota=Decimal("60000"), rok_zysku=2026, opis="Uchwała nr 2/2027 o pokryciu straty",
+        )
+
+    assert blad.value.kod == "podatki.estonski_ponad_zysk"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
+
+
+@pytest.mark.parametrize("rok_zysku", [2027, 2030])
+def test_podzial_zysku_z_roku_uchwaly_albo_pozniejszego_odmawia(conn, rok_zysku):
+    """Uchwała z 30.06.2027 dzieli zysk roku 2026. Zysk 2027 nie jest jeszcze w bilansie w dniu uchwały,
+    a zysk 2030 leży w przyszłości, więc limitu z ksiąg nie da się sprawdzić. Odmowa przed zapisem."""
+    _ryczalt(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
+            kwota=Decimal("100000"), rok_zysku=rok_zysku, opis="Uchwała nr 1/2027",
+        )
+
+    assert blad.value.kod == "podatki.estonski_rok_zysku_nie_wczesniejszy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+def test_dywidenda_z_innego_roku_obrotowego_niz_zysk_podzialu_odmawia(conn, cfg):
+    """Podział 100 000 zł dzieli zysk 2026. Dywidenda za rok obrotowy 2025 nie może z niego wypłacać.
+    Odmowa przed zapisem, więc PIT-8AR i limit pomniejszenia zostają bez zmian."""
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.zapisz_dywidende(
+            cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik Pierwszy",
+            rok_obrotowy=2025, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
+            kwota=Decimal("50000"), data_wyplaty=date(2027, 7, 15), podzial_id=podzial.id, udzial=Decimal("100"),
+        )
+
+    assert blad.value.kod == "dywidenda.podzial_rok"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 0
+
+
+def _ryczalt_od_startu_w_marcu_2027(conn):
+    # Start 15.03.2027: ryczałt od dnia rozpoczęcia, status rozpoczynający (art. 28o ust. 1 pkt 1 CIT).
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=date(2027, 3, 15), odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst_testowy("ZAW-RD"),
+        okres_od=date(2027, 3, 15),
+        data_zlozenia=date(2027, 3, 20),
+        status_stawki="rozpoczynajacy",
+        data_rozpoczecia=date(2027, 3, 15),
+        dzisiaj=date(2027, 3, 25),
+    )
+
+
+def test_podzial_spolki_od_startu_w_polowie_roku_ma_termin_z_roku_kalendarzowego(conn):
+    # Pierwszy rok od 15.03.2027 do 31.12.2027 (art. 8 ust. 2 CIT), późniejsze lata kalendarzowe. Uchwała 10.06.2029
+    # w okresie ksiąg 1.01–31.12.2029: rok kalendarzowy, więc termin do 31.03.2030. To niedziela, więc 1.04.2030
+    # (art. 12 § 5 OP). Ryczałt 20 % z 100 000 zł = 20 000 zł (stawka za 2029: pozostały).
+    _ryczalt_od_startu_w_marcu_2027(conn)
+    ksiegi_model.otworz_okres(conn, nazwa="2029", data_od=date(2029, 1, 1), data_do=date(2029, 12, 31))
+    uslugi_estonski.zapisz_status_roku(
+        conn,
+        kontekst=kontekst_testowy("status 2029"),
+        rok=2029,
+        status_stawki="pozostaly",
+        data_rozpoczecia=date(2027, 3, 15),
+    )
+
+    wynik = uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2029, 6, 10),
+        kwota=Decimal("100000"), rok_zysku=2028, opis="Uchwała nr 1/2029",
+    )
+
+    assert wynik.podstawa.termin_wplaty == date(2030, 4, 1)
+    assert wynik.podstawa.ryczalt_grosze == 2_000_000
+
+
+def test_podzial_w_niekalendarzowym_roku_ksiag_odmawia_przed_zapisem(conn):
+    # Okres ksiąg 1.03.2029–28.02.2030 obejmuje uchwałę 10.06.2029 i kończy się 28.02, więc rok nie jest kalendarzowy:
+    # termin 31.03.2030 byłby błędny, a program go nie liczy.
+    _ryczalt_od_startu_w_marcu_2027(conn)
+    ksiegi_model.otworz_okres(conn, nazwa="2029/2030", data_od=date(2029, 3, 1), data_do=date(2030, 2, 28))
+
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2029, 6, 10),
+            kwota=Decimal("100000"), rok_zysku=2028, opis="Uchwała nr 1/2029",
+        )
+
     assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0

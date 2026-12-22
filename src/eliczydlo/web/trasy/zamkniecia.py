@@ -29,8 +29,10 @@ from urllib.parse import urlencode
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
+from eliczydlo.bledy import KolejkaError, KsiegiError
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web import ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
     Ekran,
@@ -45,6 +47,7 @@ from eliczydlo.web.ekrany import (
 from eliczydlo.web.formaty import tekst
 from eliczydlo.web.okres import okres_z_napisu
 from eliczydlo.web.okres_miesiaca import etykieta_miesiaca, nazwa_miesiaca
+from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wynik_strony import widok_wyniku
 
 router = APIRouter()
@@ -71,8 +74,55 @@ def _data(napis: str, pole: str) -> date:
         raise HTTPException(status_code=400, detail=f"{pole}: oczekiwano RRRR-MM-DD, jest {napis!r}.") from blad
 
 
+def _okres_wycen(napis: str | None) -> int | None:
+    """Okres obrotowy z parametru `okres_wycen` albo `None`, gdy go nie ma. Liczbę bierze tylko z cyfr."""
+    if napis is None or not napis.strip().isdigit():
+        return None
+    return int(napis)
+
+
+def _wiersz_wyceny(w: Any) -> dict[str, str]:
+    """Jeden wiersz listy wycen z obiektu domeny. Kwoty już sformatowane, bo szablon nie liczy."""
+    return {
+        "id": str(w.id),
+        "etykieta": (
+            f"wycena {w.id}, rozrachunek {w.rozrachunek_id}, {w.waluta} {w.kwota_waluty}: "
+            f"{w.kierunek_roznicy} {formatuj_kwote(w.kwota_roznicy)} zł"
+        ),
+        "rozrachunek": str(w.rozrachunek_id),
+        "waluta": str(w.waluta),
+        "kwota_waluty": str(w.kwota_waluty),
+        "kurs": str(w.kurs).replace(".", ","),
+        "tabela": str(w.tabela_nbp),
+        "data_kursu": w.data_kursu.isoformat(),
+        "wartosc_ksiegi": formatuj_kwote(w.wartosc_ksiegi),
+        "wartosc_bilansowa": formatuj_kwote(w.wartosc_bilansowa),
+        "kierunek": str(w.kierunek_roznicy),
+        "roznica": formatuj_kwote(w.kwota_roznicy),
+        "odwrocenie": w.odwrocenie_dzien.isoformat(),
+    }
+
+
+def _dodaj_wyceny(kon: KontekstEkranu, widok: dict[str, Any], okres_id: int) -> None:
+    """Lista wycen wybranego okresu przez TĘ SAMĄ funkcję co okno i CLI (`wyceny_zobowiazan`)."""
+    widok["okres_wycen"] = str(okres_id)
+    try:
+        wyceny = polecenia.wyceny_zobowiazan(
+            kon.cfg, kon.conn, okres_id, kontekst=kon.kontekst("zamknięcia: odczyt wycen")
+        )
+    except KsiegiError as blad:
+        widok["blad_wycen"] = str(blad)
+        return
+    widok["wyceny"] = [_wiersz_wyceny(w) for w in wyceny]
+
+
 def _widok(
-    kon: KontekstEkranu, rok: int, okres_zapytania: str | None, *, wynik: dict[str, str] | None = None
+    kon: KontekstEkranu,
+    rok: int,
+    okres_zapytania: str | None,
+    *,
+    wynik: dict[str, str] | None = None,
+    okres_wycen: int | None = None,
 ) -> dict[str, Any]:
     kpir = dostepny(ekrany_gui.TOR_KPIR, kon.cfg)
     ksiegi = dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg)
@@ -103,9 +153,17 @@ def _widok(
         "kolumny_okresow": _KOLUMNY_OKRESOW,
         "okresy": [],
         "konta_podzialu": _KONTA_PODZIALU,
+        "podstawy_zamkniecia": [{"kod": kod, "opis": opis} for kod, opis in polecenia.PODSTAWY_ZAMKNIECIA_OKRESU.items()],
         "token_otworz": operacje.nowy_token(),
         "token_zamknij_okres": operacje.nowy_token(),
+        "token_wycena": operacje.nowy_token(),
+        "token_cofnij_wycene": operacje.nowy_token(),
+        "wyceny": [],
+        "okres_wycen": "",
+        "blad_wycen": "",
         "token_rozlicz": operacje.nowy_token(),
+        "token_popraw_okres": operacje.nowy_token(),
+        "token_usun_okres": operacje.nowy_token(),
     }
     if not kpir:
         if ksiegi:
@@ -120,6 +178,8 @@ def _widok(
                     kon.cfg, kon.conn, kontekst=kon.kontekst("zamknięcia: odczyt okresów")
                 )
             ]
+            if okres_wycen is not None:
+                _dodaj_wyceny(kon, widok, okres_wycen)
         return widok
     kontekst = kon.kontekst("zamknięcia: odczyt")
     miesiace = polecenia.pobierz_miesiace_roku(kon.cfg, kon.conn, rok, kontekst=kontekst)
@@ -199,8 +259,15 @@ def _strona(
     *,
     wynik: dict[str, str] | None = None,
     status: int = 200,
+    okres_wycen: int | None = None,
 ) -> Response:
-    return strona_ekranu(request, kon, "zamkniecia/strona.html", _widok(kon, rok, okres, wynik=wynik), status=status)
+    return strona_ekranu(
+        request,
+        kon,
+        "zamkniecia/strona.html",
+        _widok(kon, rok, okres, wynik=wynik, okres_wycen=okres_wycen),
+        status=status,
+    )
 
 
 def _tylko_kpir(kon: KontekstEkranu) -> None:
@@ -217,9 +284,18 @@ def _tylko_ksiegi_handlowe(kon: KontekstEkranu) -> None:
 def zamkniecia(request: Request) -> Response:
     with otworz(request, EKRAN) as kon:
         rok = rok_z_napisu(request.query_params.get("rok"), kon.rok_biezacy)
-        return _strona(request, kon, rok, request.query_params.get("okres"))
+        return _strona(
+            request,
+            kon,
+            rok,
+            request.query_params.get("okres"),
+            okres_wycen=_okres_wycen(request.query_params.get("okres_wycen")),
+        )
 
 
+# Zamknięcia miesiąca, roku i okresu są nieodwracalne, a skrót danych zostaje w kluczu operacji: cel jest już we
+# frazie potwierdzenia, a ponowne zamknięcie tego samego celu odmawia usługa. Skrót oddziela inny cel pod tym samym
+# tokenem od powtórki poprzedniego wyniku, więc każdy z tych celów to osobna operacja.
 @router.post("/zamkniecia/miesiac")
 def zamknij_miesiac(
     request: Request,
@@ -240,7 +316,14 @@ def zamknij_miesiac(
             )
             return {"tekst": f"Miesiąc {okres} zamknięty. Eksporty: {_nazwy(pliki)}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_miesiac", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "zamknij_miesiac",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie miesiąca {okres}")
         return _strona(request, kon, rok_i, okres, wynik=opis, status=kod)
 
@@ -274,7 +357,14 @@ def zamknij_miesiac_mimo(
             )
             return {"tekst": f"Miesiąc {okres} zamknięty mimo ostrzeżeń. Eksporty: {_nazwy(pliki)}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_miesiac_mimo", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "zamknij_miesiac_mimo",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie miesiąca {okres} mimo ostrzeżeń")
         return _strona(request, kon, rok_i, okres, wynik=opis, status=kod)
 
@@ -297,7 +387,14 @@ def zamknij_rok(
             )
             return {"tekst": f"Rok {wynik.rok} zamknięty, suma kontrolna {wynik.suma_kontrolna}. Eksporty: {_nazwy(wynik.eksport)}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_rok", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "zamknij_rok",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie roku {rok_i}")
         return _strona(request, kon, rok_i, None, wynik=opis, status=kod)
 
@@ -312,6 +409,7 @@ def otworz_okres(
     podstawa: str = Form(""),
     pierwszy_po_zmianie_roku: str = Form(""),
     poczatek_roku_obrotowego: str = Form(""),
+    podstawa_zamkniecia: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         _tylko_ksiegi_handlowe(kon)
@@ -337,12 +435,111 @@ def otworz_okres(
                 podstawa=podstawa.strip() or None,
                 pierwszy_po_zmianie_roku=pierwszy_po_zmianie_roku == "1",
                 poczatek_roku_obrotowego=poczatek_roku,
+                podstawa_zamkniecia=podstawa_zamkniecia.strip() or None,
             )
             return {"tekst": f"Okres „{nazwa_okresu}” (id {okres_id}) otwarty od {data_od.isoformat()} do {data_do.isoformat()}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "otworz_okres_obrotowy", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "otworz_okres_obrotowy",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Otwarcie okresu „{nazwa_okresu}”")
         return _strona(request, kon, data_od.year, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/okres-popraw")
+def popraw_okres(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+    nazwa: str = Form(""),
+    od: str = Form(""),
+    do: str = Form(""),
+    podstawa: str = Form(""),
+    pierwszy_po_zmianie_roku: str = Form(""),
+    poczatek_roku_obrotowego: str = Form(""),
+    bez_poczatku_roku_obrotowego: str = Form(""),
+    podstawa_zamkniecia: str = Form(""),
+    bez_podstawy_zamkniecia: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        if not okres_id.strip().isdigit():
+            raise HTTPException(status_code=400, detail="Wybierz okres z listy.")
+        id_okresu = int(okres_id)
+        nazwa_okresu = nazwa.strip()
+        if not nazwa_okresu:
+            raise HTTPException(status_code=400, detail="Nazwa okresu jest wymagana.")
+        data_od = _data(od, "Początek okresu")
+        data_do = _data(do, "Koniec okresu")
+        if pierwszy_po_zmianie_roku not in ("", "0", "1"):
+            raise HTTPException(status_code=400, detail="Pole pierwszego okresu po zmianie roku: bez zmiany, tak albo nie.")
+        # Pusty wybór to „bez zmiany”: zapisana wartość zostaje (reguła z usługi).
+        flaga = None if pierwszy_po_zmianie_roku == "" else pierwszy_po_zmianie_roku == "1"
+        poczatek_roku = (
+            _data(poczatek_roku_obrotowego, "Nowy początek przyjętego roku obrotowego")
+            if poczatek_roku_obrotowego.strip()
+            else None
+        )
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.popraw_okres_obrotowy(
+                kon.cfg,
+                kon.conn,
+                id_okresu,
+                nazwa_okresu,
+                data_od,
+                data_do,
+                kontekst=kon.kontekst(f"strona: poprawa okresu {id_okresu}"),
+                podstawa=podstawa.strip() or None,
+                pierwszy_po_zmianie_roku=flaga,
+                poczatek_roku_obrotowego=poczatek_roku,
+                bez_poczatku_roku_obrotowego=bez_poczatku_roku_obrotowego == "1",
+                podstawa_zamkniecia=podstawa_zamkniecia.strip() or None,
+                bez_podstawy_zamkniecia=bez_podstawy_zamkniecia == "1",
+            )
+            return {"tekst": f"Okres {id_okresu} poprawiony: „{nazwa_okresu}”, od {data_od.isoformat()} do {data_do.isoformat()}."}
+
+        # Usługa odmawia przed zapisem i pisze w jednej transakcji, więc odmowa zwalnia token.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "popraw_okres_obrotowy", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+        opis, kod = widok_wyniku(wynik, stan, f"Poprawa okresu {id_okresu}")
+        return _strona(request, kon, data_od.year, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/okres-usun")
+def usun_okres(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        if not okres_id.strip().isdigit():
+            raise HTTPException(status_code=400, detail="Wybierz okres z listy.")
+        id_okresu = int(okres_id)
+        sprawdz_potwierdzenie(potwierdzenie, f"USUN OKRES {id_okresu}")
+
+        def wykonaj() -> dict[str, Any]:
+            polecenia.usun_okres_obrotowy(
+                kon.cfg, kon.conn, id_okresu, kontekst=kon.kontekst(f"strona: usunięcie okresu {id_okresu}")
+            )
+            return {"tekst": f"Okres {id_okresu} usunięty. Stan przed usunięciem jest w dzienniku zdarzeń."}
+
+        # Usługa odmawia przed zapisem i pisze w jednej transakcji, więc odmowa zwalnia token.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "usun_okres_obrotowy", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+        opis, kod = widok_wyniku(wynik, stan, f"Usunięcie okresu {id_okresu}")
+        return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
 
 
 @router.post("/zamkniecia/okres-zamknij")
@@ -374,8 +571,88 @@ def zamknij_okres(
                 )
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "zamknij_okres", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "zamknij_okres",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zamknięcie okresu {id_okresu}")
+        return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
+
+
+@router.post("/zamkniecia/wycena")
+def wycen_zobowiazania(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres_id: str = Form(""),
+) -> Response:
+    """Wycena zobowiązań w walucie: ZLECENIE workerowi, bo kursy NBP idą przez sieć, a strona sieci nie ma.
+
+    Ta sama funkcja co CLI i okno (`wycen_zobowiazania_walutowe`) działa w zadaniu kolejki. Odmowa domeny
+    (np. brak kursu NBP) i wynik wracają jako stan zadania w fragmencie HTMX. Trasa niczego nie liczy.
+    """
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        if not okres_id.strip().isdigit():
+            return fragment_zadania(request, None, blad="Wybierz okres z listy.", status=400)
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "wycena_zobowiazan_walutowych",
+                {"okres_id": int(okres_id)},
+                kontekst=kon.kontekst(f"strona: wycena zobowiązań okres {okres_id}"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie, odnow_token="token-wycena")
+
+
+@router.post("/zamkniecia/wycena-cofnij")
+def cofnij_wycene(
+    request: Request,
+    token_operacji: str = Form(""),
+    wycena_id: str = Form(""),
+) -> Response:
+    """Cofnięcie wyceny: lokalne (bez sieci), ta sama funkcja co CLI `ksiegi wycena cofnij` i okno.
+
+    Numer wyceny wybiera się z listy wycen okresu, a nie wpisuje. Odmowa domeny zwalnia token, bo nic
+    nie zostało zapisane i poprawione wysłanie ma się wykonać.
+    """
+    with otworz(request, EKRAN) as kon:
+        _tylko_ksiegi_handlowe(kon)
+        if not wycena_id.strip().isdigit():
+            raise HTTPException(status_code=400, detail="Wybierz wycenę z listy.")
+        id_wyceny = int(wycena_id)
+
+        def wykonaj() -> dict[str, Any]:
+            cofnieta = polecenia.cofnij_wycene_zobowiazania(
+                kon.cfg,
+                kon.conn,
+                id_wyceny,
+                kontekst=kon.kontekst(f"strona: cofnięcie wyceny {id_wyceny}"),
+            )
+            return {
+                "tekst": (
+                    f"Wycena {cofnieta.id} (rozrachunek {cofnieta.rozrachunek_id}) cofnięta stornem; "
+                    "pozycja jest znowu niewyceniona."
+                )
+            }
+
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "cofnij_wycene",
+            token_operacji,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
+        opis, kod = widok_wyniku(wynik, stan, f"Cofnięcie wyceny {id_wyceny}")
         return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
 
 
@@ -416,6 +693,13 @@ def rozlicz_wynik(
                 )
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rozlicz_wynik", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "rozlicz_wynik",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis_wyniku, kod = widok_wyniku(wynik, stan, "Rozliczenie wyniku finansowego")
         return _strona(request, kon, data_uchwaly.year, None, wynik=opis_wyniku, status=kod)

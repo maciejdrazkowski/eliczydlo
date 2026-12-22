@@ -21,6 +21,7 @@ from eliczydlo.core import config as core_config, db
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.rejestr_vat import model as rejestr_vat
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
@@ -131,6 +132,10 @@ def test_wyliczenia_vat_czyta_prawdziwa_kwote_z_jpk_dane_nie_zmyslona(cfg_conn):
     from eliczydlo.jpk import dane as jpk_dane
 
     cfg, conn = cfg_conn
+    # Sierpień nie ma deklaracji za lipiec w programie, więc P_39 wpisuje się jawnie (zero: brak nadwyżki).
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2026-08", "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
+    )
     wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
     vat = wynik.pozycje[2]
 
@@ -148,6 +153,9 @@ def test_wyliczenia_razem_tekst_sumuje_trzy_pozycje(cfg_conn):
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = cfg_conn
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2026-08", "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
+    )
     dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
     wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
 
@@ -558,6 +566,9 @@ def test_platnosci_vat_prawdziwa_kwota_i_prawdziwe_zero_wplacono(cfg_conn):
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     cfg, conn = cfg_conn
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2026-08", "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
+    )
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
     vat = wynik.pozycje[2]
 
@@ -610,6 +621,9 @@ def test_platnosci_wplata_vat_widoczna_i_zmniejsza_pozostalo(cfg_conn):
         conn, numer="FV/2026/1", data="2026-08-05", pozycje=(("23", "1000.00", "230.00"),)
     )
     rv.zasilanie_sprzedaz(conn, faktura_id)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2026-08", "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
+    )
 
     wynik_przed = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")
     vat_przed = wynik_przed.pozycje[2]
@@ -686,6 +700,32 @@ def test_oznacz_kontrole_z_problemami_odmawia_i_nie_pisze(cfg_conn):
     assert liczba == 0
 
 
+@pytest.mark.parametrize("okres", ["2026-3", "2026.03", "2026-13", "2026-00", "26-03"])
+def test_okres_bez_postaci_rrrr_mm_odmawia_przed_liczeniem_stanu(cfg_conn, okres):
+    """`2026-3` nie jest miesiącem: filtry porównują napisy, więc bez odmowy kontrola
+    pokazała by „nie znalazła nieprawidłowości” dla okresu, którego nie ma."""
+    cfg, conn = cfg_conn
+    oznacz_podmiot(conn)
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError) as wyjatek:
+        uslugi_rozliczenie.stan_miesiaca(cfg, conn, okres)
+
+    assert wyjatek.value.kod == "rozliczenie.okres_zly"
+
+
+def test_zakonczenie_kontroli_dla_zlego_okresu_nie_pisze_dziennika(cfg_conn):
+    cfg, conn = cfg_conn
+    oznacz_podmiot(conn)
+
+    with pytest.raises(uslugi_rozliczenie.RozliczenieError):
+        uslugi_rozliczenie.oznacz_kontrole_zakonczona(cfg, conn, "2026-3", kontekst=kontekst_testowy())
+
+    liczba = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'kontrola_miesiaca.zakonczona'"
+    ).fetchone()[0]
+    assert liczba == 0
+
+
 def _zasiej_sprzedaz_i_zakup_sierpnia(conn) -> None:
     """Sprzedaż 1000,00 netto + 230,00 VAT (23%) i zakup 100,00 netto + 23,00 VAT, oba w sierpniu 2026.
     Ręcznie policzone kwoty VAT za sierpień: P_37 (podstawa) 1000,00; P_38 (należny) 230,00;
@@ -705,6 +745,9 @@ def test_wyliczenia_vat_z_zasiewu_ma_trzy_rozne_pola_z_recznie_policzonych_kwot(
     do zapłaty 207,00. Test na samych zerach przechodziłby przy zamienionych P_37 i P_38 albo przy stałym zerze."""
     cfg, conn = cfg_conn
     _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2026-08", "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
+    )
 
     wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
     vat = wynik.pozycje[2]
@@ -722,6 +765,9 @@ def test_wyliczenia_razem_dodaje_vat_z_rejestru(cfg_conn):
 
     cfg, conn = cfg_conn
     _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2026-08", "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
+    )
     dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
 
     wynik = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, conn, "2026-08")
@@ -737,6 +783,9 @@ def test_platnosci_razem_dodaje_vat_z_rejestru(cfg_conn):
 
     cfg, conn = cfg_conn
     _zasiej_sprzedaz_i_zakup_sierpnia(conn)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2026-08", "0", kontekst=kontekst_testowy("P_39 sierpnia: zero z deklaracji poza programem")
+    )
     dane = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-08")
 
     wynik = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08")

@@ -56,7 +56,7 @@ def test_dodaj_informacje_zapisuje_wiersz_i_wpis_dziennika(klient, konto, csrf_s
 def test_powtorka_dodania_z_tym_samym_tokenem_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, ustawienia):
     _dodaj(klient, csrf_sesji)
     powtorka = _dodaj(klient, csrf_sesji)
-    assert "nie została wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert len(wiersze(ustawienia, INFORMACJE)) == 1
     assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 1
 
@@ -66,6 +66,27 @@ def test_pusta_kwota_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawienia
     assert "Uzupełnij" in odp.text and "składki społeczne" in odp.text
     assert wiersze(ustawienia, INFORMACJE) == []
     assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 0
+
+
+@pokrywa_mutacje("zapisz_informacje_pit11")
+def test_dodaj_po_odmowie_poprawione_dane_z_tym_samym_tokenem_zapisuja_wiersz(klient, konto, csrf_sesji, ustawienia):
+    """Pusta składka to odmowa przed zapisem, więc ten sam token wykonuje poprawione dodanie. Ponowne wysłanie
+    tych samych danych nie zapisuje drugiego wiersza ani drugiego wpisu dziennika."""
+    token = "token-pit11-dodaj-po-odmowie-0123"
+    odmowa = _dodaj(klient, csrf_sesji, token=token, skladki="")
+    assert "Uzupełnij" in odmowa.text and "składki społeczne" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, INFORMACJE) == []
+
+    poprawka = _dodaj(klient, csrf_sesji, token=token, skladki="0,00")
+    assert "Zapisano informację od płatnika" in poprawka.text, poprawka.text
+    assert wiersze(ustawienia, INFORMACJE) == [
+        (2026, "PIT-11", "Firma Testowa Sp. z o.o.", NIP_PLATNIKA, "stosunek_pracy")
+    ]
+
+    powtorka = _dodaj(klient, csrf_sesji, token=token, skladki="0,00")
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert len(wiersze(ustawienia, INFORMACJE)) == 1
+    assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 1
 
 
 @pokrywa_mutacje("usun_informacje_pit11")
@@ -147,3 +168,28 @@ def test_przyszly_rok_daje_odmowe_pod_lista_nie_strone_bledu(klient, konto, csrf
     assert "Rok 2100 jest późniejszy niż bieżący" in strona.text
     assert "Danina nie została policzona." in strona.text
     assert "Danina należna" not in strona.text
+
+
+@pokrywa_mutacje("zapisz_informacje_pit11")
+def test_druga_informacja_tego_samego_platnika_bez_potwierdzenia_odmawia_z_obiema_drogami(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Drugi PIT-11 od tego samego płatnika i rodzaju bez potwierdzenia nie zapisuje się i odmowa
+    wymienia obie drogi: korektę (usuń starą informację) albo osobną informację za inny okres."""
+    assert _dodaj(klient, csrf_sesji, token=TOKEN + "a").status_code == 200
+    odmowa = _dodaj(klient, csrf_sesji, token=TOKEN + "b")
+    assert "Jeśli to korekta" in odmowa.text
+    assert "osobna informacja za inny okres" in odmowa.text
+    assert len(wiersze(ustawienia, INFORMACJE)) == 1
+    assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 1
+
+
+@pokrywa_mutacje("zapisz_informacje_pit11")
+def test_druga_informacja_tego_samego_platnika_z_potwierdzeniem_zapisuje_sie(
+    klient, konto, csrf_sesji, ustawienia
+):
+    _dodaj(klient, csrf_sesji, token=TOKEN + "a")
+    odp = _dodaj(klient, csrf_sesji, token=TOKEN + "b", osobna_za_inny_okres="tak")
+    assert odp.status_code == 200 and "Zapisano informację od płatnika" in odp.text
+    assert len(wiersze(ustawienia, INFORMACJE)) == 2
+    assert liczba_dziennika(ustawienia, "informacja_pit_zapisana") == 2

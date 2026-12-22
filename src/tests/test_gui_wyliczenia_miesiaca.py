@@ -17,6 +17,7 @@ pytestmark = pytest.mark.gui
 
 import sqlite3
 from datetime import date
+from decimal import Decimal
 
 import pytest
 from PySide6.QtWidgets import QMessageBox
@@ -24,9 +25,11 @@ from PySide6.QtWidgets import QMessageBox
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 ROK = 2026
@@ -76,9 +79,31 @@ def _wpis_kosztowy(conn: sqlite3.Connection, *, rok: int, miesiac: str, opis: st
             kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
             zrodlo_typ, miesiac_zamkniety
         ) VALUES (?, ?, ?, ?, 'RECZNY/1', 'Dostawca', 'ul. Testowa 1', ?,
-                  0, 0, 0, 100, 0, 0, 0, 100, 0, 0, '', 'dowod_wewnetrzny', 0)
+                  0, 0, 0, 100, 0, 0, 0, 0, 0, 0, '', 'dowod_wewnetrzny', 0)
         """,
         (rok, nastepny_lp, miesiac, f"{miesiac}-15", opis),
+    )
+    conn.commit()
+
+
+def _wpis_przychodowy(conn: sqlite3.Connection, *, rok: int, miesiac: str, przychod: str) -> None:
+    nastepny_lp = conn.execute(
+        "SELECT COALESCE(MAX(lp), 0) + 1 FROM kpir_wpis WHERE rok = ?", (rok,)
+    ).fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO kpir_wpis (
+            rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa,
+            kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow,
+            kol10_pozostale_przychody, kol11_razem_przychod,
+            kol12_zakup_towarow, kol13_koszty_uboczne_zakupu,
+            kol14_wynagrodzenia, kol15_pozostale_wydatki,
+            kol16_razem_wydatki, kol17_wolna, kol18_koszty_br, kol19_uwagi,
+            zrodlo_typ, miesiac_zamkniety
+        ) VALUES (?, ?, ?, ?, 'RECZNY/2', 'Odbiorca', 'ul. Testowa 1', 'sprzedaz testowa',
+                  0, ?, ?, 0, 0, 0, 0, 0, 0, 0, '', 'dowod_wewnetrzny', 0)
+        """,
+        (rok, nastepny_lp, miesiac, f"{miesiac}-15", przychod, przychod),
     )
     conn.commit()
 
@@ -108,6 +133,8 @@ def test_pobierz_wyliczenia_miesiaca_ma_trzy_pozycje_w_kolejnosci(tmp_path, conn
 
     assert [p.nazwa for p in wyliczenia.pozycje] == ["PIT-36L", "Składka zdrowotna", "VAT"]
     assert wyliczenia.policzono_ts == ""
+    # JDG prowadzi KPiR, więc źródła są wpisami KPiR i przycisk „Pokaż źródła” ma działać.
+    assert wyliczenia.zrodla_kpir is True
 
 
 # --- Ekran (przez wątek roboczy) ----------------------------------------
@@ -159,16 +186,27 @@ def test_pusta_ksiega_pokazuje_realne_zera_nie_kreske(qtbot, tmp_path, pomost_za
         watek.wait()
 
 
-def test_miesiac_poza_zakresem_nie_wola_wyliczenia(qtbot, tmp_path, pomost_zadan):
+def test_miesiac_poza_zakresem_nie_wola_wyliczenia(qtbot, tmp_path, pomost_zadan, monkeypatch):
     cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
+        wolania = []
+
+        def _licz(cfg, conn, okres, *, kontekst):
+            wolania.append(okres)
+            raise RuntimeError("wyliczenie nie powinno być zlecone poza zakresem")
+
+        monkeypatch.setattr(polecenia, "pobierz_wyliczenia_miesiaca", _licz)
         ekran = EkranWyliczeniaMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
 
         # data_rozpoczecia = 2026-07-14, więc styczeń tego samego roku
         # jest poza zakresem księgi.
         _pokaz_i_czekaj(qtbot, ekran, okres=f"{ROK}-01")
+        # Zlecenie wyliczenia (jeśli by poszło) jest już w kolejce wątku w chwili
+        # ustawienia `_stan`; czekamy, aż kolejka się opróżni, zanim spojrzymy na licznik.
+        qtbot.waitUntil(lambda: watek.zadan_w_toku() == 0, timeout=5000)
 
+        assert wolania == []
         assert ekran._wyliczenia is None
         assert "poza zakresem" in ekran._baner.text().lower()
         assert ekran._karta_pit._kwota.text() == "—"
@@ -179,7 +217,7 @@ def test_miesiac_poza_zakresem_nie_wola_wyliczenia(qtbot, tmp_path, pomost_zadan
         watek.wait()
 
 
-def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_zadan):
+def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_zadan, monkeypatch):
     """Stan 9 ekranu: rok bez zakodowanego modułu stawek — karty „—",
     NIGDY `0,00 zł`, przyciski wyłączone."""
     cfg, watek, _ = _uruchom_watek(
@@ -189,8 +227,17 @@ def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_z
         ekran = EkranWyliczeniaMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
 
-        _pokaz_i_czekaj(qtbot, ekran, okres="2099-01")
+        wolania = []
 
+        def _licz(cfg, conn, okres, *, kontekst):
+            wolania.append(okres)
+            raise RuntimeError("wyliczenie nie powinno być zlecone bez stawek")
+
+        monkeypatch.setattr(polecenia, "pobierz_wyliczenia_miesiaca", _licz)
+        _pokaz_i_czekaj(qtbot, ekran, okres="2099-01")
+        qtbot.waitUntil(lambda: watek.zadan_w_toku() == 0, timeout=5000)
+
+        assert wolania == []
         assert ekran._wyliczenia is None
         assert "brak zakodowanych stawek" in ekran._baner.text().lower()
         assert ekran._karta_pit._kwota.text() == "—"
@@ -202,13 +249,20 @@ def test_brak_stawek_dla_roku_pokazuje_kreske_nie_zero(qtbot, tmp_path, pomost_z
         watek.wait()
 
 
+def _nadwyzka_zero_na_okres(conn: sqlite3.Connection) -> None:
+    """Działalność startuje 14.07, a w programie nie ma deklaracji za lipiec, więc P_39 za sierpień
+    program bierze tylko z wpisu człowieka (`jpk.brak_nadwyzki_otwarcia`, bez zgadywania). Scena nie ma
+    faktur VAT, więc wpisuje jawne zero; ta sama funkcja co `jpk nadwyzka-otwarcia`."""
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
+
+
 def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zadan):
     """Dowód mutacyjny na poziomie ekranu, ale przez zmianę stanu bazy
     MIĘDZY dwoma kliknięciami (nie przez samą akcję ekranu, bo `Przelicz
     ponownie` jest czystym odczytem — kontrakt: „etykieta sugeruje
     mutację, a operacja nią nie jest"). Fixture RÓŻNICUJE: pierwsze
     „Pokaż" widzi pustą księgę (razem 0,00 zł), po dopisaniu wpisu
-    kosztowego drugie „Przelicz ponownie" ma zobaczyć inną liczbę."""
+    przychodowego drugie „Przelicz ponownie" ma zobaczyć inną liczbę."""
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
     try:
         ekran = EkranWyliczeniaMiesiaca(cfg, watek)
@@ -217,21 +271,20 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
         _pokaz_i_czekaj(qtbot, ekran)
         qtbot.waitUntil(lambda: ekran._wyliczenia is not None, timeout=5000)
         razem_przed = ekran._etykieta_razem.text()
+        assert ekran._karta_pit._kwota.text() == "0,00 zł"
 
         conn = db.polacz(sciezka_bazy)
-        _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES, opis="wpis testowy")
+        _nadwyzka_zero_na_okres(conn)
+        _wpis_przychodowy(conn, rok=ROK, miesiac=OKRES, przychod="6000.00")
         conn.close()
 
         ekran._przycisk_przelicz.click()
-        qtbot.waitUntil(
-            lambda: ekran._wyliczenia is not None
-            and "Brak wpisów KPiR" not in ekran._baner.text(),
-            timeout=5000,
-        )
-        # Koszt nie zmienia PIT/składki/VAT w tym module (kolumna 16 to
-        # koszt, nie przychód), więc `razem_tekst` może zostać takie samo
-        # — to, co MA się zmienić, to baner: z „pusta księga" na
-        # „zakończone", bo miesiąc przestał być pusty.
+        # Rachunek ręczny: przychód 6000,00 zł, bez kosztów, bez wpłat zaliczek i składki,
+        # więc dochód narastająco to 6000,00 zł, a PIT liniowy to 19% z 6000 = 1140,00 zł.
+        # Zaliczka miesięczna jest płatna w całości, silnik miesięczny nie stosuje progu z art. 44 ust. 15.
+        oczekiwana_kwota = f"{formatuj_kwote(Decimal('1140.00'))} zł"
+        qtbot.waitUntil(lambda: ekran._karta_pit._kwota.text() == oczekiwana_kwota, timeout=5000)
+        assert ekran._etykieta_razem.text() != razem_przed
         assert "Wyliczenia zakończone" in ekran._baner.text()
     finally:
         watek.zatrzymaj()
@@ -239,14 +292,13 @@ def test_przelicz_ponownie_odswieza_po_nowym_wpisie(qtbot, tmp_path, pomost_zada
 
 
 def test_pokaz_zrodla_wypisuje_wpis_kpir(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    cfg, watek, _ = _uruchom_watek(
-        qtbot,
-        pomost_zadan,
-        tmp_path,
-        przygotuj=lambda conn: _wpis_kosztowy(
-            conn, rok=ROK, miesiac=OKRES, opis="zakup materiałów biurowych"
-        ),
-    )
+    def _przygotuj(conn):
+        _nadwyzka_zero_na_okres(conn)
+        _wpis_kosztowy(conn, rok=ROK, miesiac=OKRES, opis="zakup materiałów biurowych")
+        # Wpis z innego miesiąca: źródła sierpnia nie mogą go pokazać.
+        _wpis_kosztowy(conn, rok=ROK, miesiac=f"{ROK}-07", opis="wpis lipcowy")
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, przygotuj=_przygotuj)
     try:
         ekran = EkranWyliczeniaMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
@@ -262,7 +314,14 @@ def test_pokaz_zrodla_wypisuje_wpis_kpir(qtbot, tmp_path, pomost_zadan, monkeypa
         )
         ekran._pokaz_zrodla()
         qtbot.waitUntil(lambda: len(wolania) == 1, timeout=5000)
-        assert "zakup materiałów biurowych" in wolania[0][2]
+        tekst = wolania[0][2]
+        assert "zakup materiałów biurowych" in tekst
+        # Kol. 12 = 100 zł (towary), kol. 13, 14, 15 i 16 = 0: linia ma pokazać 100,00 zł raz i bez wydatków.
+        assert "przychód 0,00 zł, towary 100,00 zł" in tekst
+        assert "koszty uboczne" not in tekst
+        assert "wydatki" not in tekst
+        assert tekst.count("100,00 zł") == 1
+        assert "wpis lipcowy" not in tekst
     finally:
         watek.zatrzymaj()
         watek.wait()

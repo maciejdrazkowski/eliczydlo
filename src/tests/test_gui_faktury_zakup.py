@@ -705,7 +705,9 @@ def test_odmowa_kazdego_polecenia_zajmujacego_ekran_zdejmuje_zaslone(
     ekran._ustaw_zajety(True)
     assert not ekran._zaslona.isHidden()
 
-    def _odmowa():
+    def _odmowa(cfg, conn, *, kontekst):
+        # `WatekBazy` woła polecenie jako `polecenie(cfg, conn, kontekst=...)`. Odmowa ma więc przyjąć te same
+        # argumenty i rzucić ten sam wyjątek co usługa, a nie `TypeError` z niedopasowanej sygnatury.
         raise NieprawidloweDaneError("Odmowa testowa: usługa nie przyjmuje tego zapisu.", kod="test.odmowa")
 
     with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
@@ -737,3 +739,137 @@ def test_reprezentacja_jest_widoczna_w_jdg(qtbot, watek_gotowy, pomost_zadan):
     qtbot.addWidget(ekran)
     assert not ekran._przycisk_reprezentacja.isHidden()
     assert not ekran._przycisk_cofnij_reprezentacje.isHidden()
+
+
+def test_wycofanie_dostawy_zwalnia_ekran_i_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Po udanym wycofaniu dostawy z art. 17 ekran jest odblokowany, pokazuje komunikat z usługi i przeładowuje
+    listę. Przed poprawką polecenie nie było w `_POLECENIA_ZAJMUJACE` ani w `_wynik_gotowy`, więc zasłona
+    „Wczytywanie danych…” zostawała do restartu."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda _rodzic, tytul, tresc: komunikaty.append((tytul, tresc))
+    )
+    odswiezenia: list[bool] = []
+    monkeypatch.setattr(ekran, "odswiez", lambda: odswiezenia.append(True))
+    tresc = "Wycofano dostawę z faktury DE-0001: wiersze rejestru VAT za 2026-10 oznaczone, storno kosztu w KPiR w 2026-11."
+    ekran._ustaw_zajety(True)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17):
+        ekran._kontekst.wyslij(
+            watek, ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17, lambda *_args, **_kwargs: tresc, opis="wycofanie testowe"
+        )
+
+    qtbot.waitUntil(lambda: ekran._zajety is False, timeout=5000)
+    assert ekran._zaslona.isHidden()
+    assert komunikaty == [("Wycofanie dostawy z art. 17", tresc)]
+    assert odswiezenia == [True]
+
+
+@pytest.mark.parametrize(
+    "id_polecenia, tytul",
+    [(ekran_modul._POL_DOWOD_PRZEMIESZCZENIA, "Dowód wywozu"), (ekran_modul._POL_STAWKA_PRZEMIESZCZENIA, "Stawka krajowa")],
+)
+def test_zapis_dowodu_i_stawki_przemieszczenia_nie_mowi_o_anulowaniu(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, id_polecenia, tytul
+):
+    """Zapis dowodu wywozu i stawki krajowej WDT z przemieszczenia pokazuje komunikat zapisu. Przed poprawką oba
+    szły pod tytułem „Anulowanie”."""
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    komunikaty: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul.QMessageBox, "information", lambda _rodzic, tytul_okna, tresc: komunikaty.append((tytul_okna, tresc))
+    )
+    ekran._ustaw_zajety(True)
+
+    with pomost_zadan.czekaj_na(qtbot, id_polecenia):
+        ekran._kontekst.wyslij(
+            watek, id_polecenia, lambda *_args, **_kwargs: "WEW/2027/0001", opis="zapis testowy"
+        )
+
+    qtbot.waitUntil(lambda: ekran._zajety is False, timeout=5000)
+    assert [tytul_okna for tytul_okna, _ in komunikaty] == [tytul]
+    assert "anuluj" not in komunikaty[0][1].lower()
+    assert "WEW/2027/0001" in komunikaty[0][1]
+
+
+def test_okno_zadekretowania_w_walucie_pokazuje_kurs_i_zasilony_rejestr(monkeypatch):
+    """Okno po zadekretowaniu faktury w EUR pokazuje kurs z tabelą i dniem, jak CLI, oraz zasilony rejestr VAT.
+    Dawna gałąź „NIE zasilony” była martwa. Ręcznie: kurs 4,3100 z tabeli A z dnia 10.03.2026; dekret 41, rejestr 7."""
+    from types import SimpleNamespace
+
+    from eliczydlo.uslugi.ksiegi_dokumenty import KursDekretu
+
+    pokazane: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.faktury_zakup.QMessageBox.information",
+        lambda _rodzic, _tytul, tresc: pokazane.append(tresc),
+    )
+    wynik = SimpleNamespace(
+        dekret_id=41,
+        rejestr_vat_id=7,
+        kurs=KursDekretu(
+            waluta="EUR", kurs=Decimal("4.3100"), tabela="051/A/NBP/2026", data_kursu=date(2026, 3, 10), zrodlo="nbp"
+        ),
+    )
+
+    EkranFakturyZakupu._pokaz_wynik_zadekretowania(None, wynik)
+
+    assert pokazane == [
+        "Zadekretowano: dekret 41.\n"
+        "Kurs EUR 4,3100 (tabela 051/A/NBP/2026, dzień kursu 2026-03-10, z NBP dla dnia operacji).\n"
+        "Zasilono rejestr VAT (zakup): id=7."
+    ]
+
+
+def _ekran_z_wycofaniem(qtbot, watek_gotowy, monkeypatch, odpowiedz_tak_nie):
+    """Zaznaczona faktura DE-0001, data storna i powód podane w dialogach; pytanie tak/nie dostaje `odpowiedz_tak_nie`.
+    Zwraca teksty pytań i id poleceń, które ekran zlecił."""
+    from types import SimpleNamespace
+
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranFakturyZakupu(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    monkeypatch.setattr(ekran, "_zaznaczony_wiersz", lambda: SimpleNamespace(id=7, numer_faktury="DE-0001"))
+    odpowiedzi_tekstowe = iter(["2026-11-03", "pomyłka"])
+    monkeypatch.setattr(ekran_modul.QInputDialog, "getText", lambda *_args: (next(odpowiedzi_tekstowe), True))
+    pytania: list[str] = []
+
+    def _pytanie(_rodzic, _tytul, tresc, *_reszta):
+        pytania.append(tresc)
+        return odpowiedz_tak_nie
+
+    monkeypatch.setattr(ekran_modul.QMessageBox, "question", _pytanie)
+    wyslane: list[str] = []
+    monkeypatch.setattr(
+        ekran._kontekst, "wyslij", lambda _watek, id_polecenia, *_args, **_kwargs: wyslane.append(id_polecenia)
+    )
+    ekran._wycofaj_dostawe_art17()
+    return pytania, wyslane
+
+
+def test_wycofanie_dostawy_w_oknie_nie_zleca_polecenia_bez_tak(qtbot, watek_gotowy, monkeypatch):
+    """Okno pyta tak/nie z numerem faktury i datą storna, jak `_anuluj_wpis`. Odpowiedź „nie” nie zleca niczego."""
+    pytania, wyslane = _ekran_z_wycofaniem(
+        qtbot, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.No
+    )
+
+    assert len(pytania) == 1
+    assert "DE-0001" in pytania[0] and "2026-11-03" in pytania[0]
+    assert wyslane == []
+
+
+def test_wycofanie_dostawy_w_oknie_po_tak_zleca_polecenie(qtbot, watek_gotowy, monkeypatch):
+    pytania, wyslane = _ekran_z_wycofaniem(
+        qtbot, watek_gotowy, monkeypatch, ekran_modul.QMessageBox.StandardButton.Yes
+    )
+
+    assert len(pytania) == 1
+    assert wyslane == [ekran_modul._POL_WYCOFAJ_DOSTAWE_ART17]

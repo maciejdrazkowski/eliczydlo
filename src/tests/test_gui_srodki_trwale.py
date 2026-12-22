@@ -683,6 +683,77 @@ def test_zbadz_skladnik_likwidacja_zapisuje_przyczyne_i_koszt_z_ekranu(
     )
 
 
+def test_zbadz_skladnik_likwidacja_samochodu_z_ekranu_przekazuje_odpowiedz_o_ubezpieczeniu(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    # Ciężarówka 60 000 zł, KŚT 742, 20 %: rata 1 000,00 zł, odpis za sierpień zaksięgowany. Likwidacja 20.08 z okna
+    # z odpowiedzią „tak” (był objęty ubezpieczeniem dobrowolnym): koszt to 60 000 − 1 000 = 59 000,00 zł w kol. 15, a odpowiedź
+    # trafia do ewidencji. Okno tylko przekazuje odpowiedź do usługi, nie ocenia jej.
+    import sqlite3
+
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Ciężarówka",
+        kst="742",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("60000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(watek.conn, srodek_id, "2026-08")
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_zbadz.isEnabled()
+
+    def _exec_wypelniony(self):
+        self._data_zbycia.setDate(QDate(2026, 8, 20))
+        self._przyczyna.setCurrentIndex(self._przyczyna.findData("I"))
+        self._powod_innego.setCurrentIndex(self._powod_innego.findData("likwidacja"))
+        self._ubezpieczony.setCurrentIndex(self._ubezpieczony.findData(True))
+        self._pole_dokument.setText("Protokół likwidacji nr 3/2026")
+        self._pole_przychod.setText("0,00")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA_WPISOW_ZBYCIA,
+        ekran_modul._POL_ZBADZ,
+        ekran_modul._POL_LISTA,
+        timeout=5000,
+    ):
+        ekran._przycisk_zbadz.click()
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        srodek = c.execute(
+            "SELECT przyczyna_zbycia, ubezpieczony_przy_zbyciu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()
+        wpis = c.execute(
+            "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+            "WHERE zrodlo_typ = 'dowod_wewnetrzny' AND zrodlo_id = ? ORDER BY id DESC LIMIT 1",
+            (srodek_id,),
+        ).fetchone()
+        return srodek, wpis
+
+    srodek, wpis = _z_dysku(sciezka_bazy, _odczyt)
+    assert srodek["przyczyna_zbycia"] == "I"
+    assert srodek["ubezpieczony_przy_zbyciu"] == 1
+    assert (Decimal(wpis["kol10_pozostale_przychody"]), Decimal(wpis["kol15_pozostale_wydatki"])) == (
+        Decimal("0"),
+        Decimal("59000"),
+    )
+
+
 def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -892,6 +963,52 @@ def test_uzupelnij_metadane_jpk_st_z_ekranu(qtbot, tmp_path, watek_gotowy, pomos
     assert srodek["sposob_nabycia"] == "D"
     assert srodek["data_nabycia"] == "2026-07-01"
 
+
+def test_uzupelnij_potwierdzenie_placowki_z_ekranu(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
+    # Wiersz KST 110 bez potwierdzenia (sprzed migracji 0351): sam znacznik w formularzu zapisuje potwierdzenie
+    # tym samym poleceniem co CLI i strona, a potem odpis z ekranu przestaje odmawiać.
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Placówka",
+        kst="491",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("500000"),
+        stawka_amortyzacji_roczna=Decimal("0.025"),
+    )
+    watek.conn.execute("UPDATE srodek_trwaly SET kst = '110' WHERE id = ?", (srodek_id,))
+    watek.conn.commit()
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+
+    def _exec_z_potwierdzeniem(self):
+        self._placowka.setChecked(True)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.UzupelnijDaneJpkStDialog, "exec", _exec_z_potwierdzeniem)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_JPK_ST, ekran_modul._POL_LISTA, timeout=5000
+    ):
+        ekran._przycisk_jpk_st.click()
+
+    def _odczyt(c):
+        return c.execute(
+            "SELECT potwierdzenie_placowki FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()
+
+    assert _z_dysku(sciezka_bazy, _odczyt)[0] == 1
+
+
 def test_uzupelnij_metadane_jpk_st_odmawia_pustego_formularza(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -1050,6 +1167,39 @@ def test_dane_samochodu_nie_wisza_w_kpir(qtbot, watek_gotowy):
     ekran = EkranSrodkiTrwale(cfg, watek)
     qtbot.addWidget(ekran)
     assert ekran._przycisk_samochod.isHidden()
+
+
+def test_storno_odpisu_nie_wisi_na_ksiegach_handlowych(qtbot, tmp_path):
+    """Spółka na księgach handlowych nie widzi „Storno odpisu…”: storno odpisu to tor KPiR, a usługa na spółce
+    zawsze odmawia. Storno dekretu robi ekran Dziennika. Przyciski, które są tylko w spółce, zostają widoczne.
+
+    MUTACJA-DOWOD: usunięcie `setVisible(not prowadzi_ksiegi_handlowe(...))` przy `_przycisk_storno` zostawia
+    przycisk widoczny i asercja o `isHidden` czerwieni się."""
+    from eliczydlo.core import config as core_config
+    from eliczydlo.uslugi import inicjacja
+    from tests.conftest import NIP_TESTOWY, kontekst_testowy
+
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie spółki dla ekranu"),
+        nip=NIP_TESTOWY,
+        nazwa="Okno sp. z o.o.",
+        data_rozpoczecia=date(2027, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    watek = WatekBazy(cfg, cfg.sciezka("baza_danych"))
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    try:
+        ekran = EkranSrodkiTrwale(cfg, watek)
+        qtbot.addWidget(ekran)
+        assert ekran._przycisk_storno.isHidden()
+        assert not ekran._przycisk_samochod.isHidden()
+        assert ekran._przycisk_wyposazenie.isHidden()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
 
 
 def test_model_pokazuje_kolumne_zbycia_z_data_i_przyczyna(qtbot):

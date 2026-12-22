@@ -470,12 +470,23 @@ def _zamkniecie_okresu_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def _remanent_koncowy_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Remanent końcowy na 31.12 roku z testu to spis z przyszłości dla zegara CI, który jeszcze nie minął.
-    Odmowę daty przyszłej sprawdza `test_zapisz_remanent_koncowy_odmawia_daty_przyszlej` w test_kpir_zamkniecie_roku."""
+def _remanent_koncowy_i_zamkniecie_roku_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remanent końcowy na 31.12 roku z testu to spis z przyszłości dla zegara CI, który jeszcze nie minął, a bramka
+    roku (`uslugi.kpir.powod_trwania_roku`) odmawia zamknięcia roku przed 31.12. Zegar `uslugi.kpir` stoi po końcu
+    roku. Odmowy sprawdzają `test_zapisz_remanent_koncowy_odmawia_daty_przyszlej` w test_kpir_zamkniecie_roku,
+    `test_rok_trwa_do_31_12_chyba_ze_dzialalnosc_sie_skonczyla` i `test_zamkniecie_roku_w_trakcie_roku_odmawia_i_nie_zapisuje`."""
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
     monkeypatch.setattr(uslugi_kpir, "_dzis", lambda: date.max)
+
+
+@pytest.fixture(autouse=True)
+def _zapis_zaplaty_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zapisy zapłat bez rachunku w testach idą z datami 2027 r., a zegar CI stoi w 2026 r. Odmowę daty z przyszłości
+    sprawdza `test_zaplata_gotowka_z_przyszlosci_odmowa`, który podmienia zegar sam."""
+    from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
+
+    monkeypatch.setattr(uslugi_kontrahenci, "_dzis", lambda: date.max)
 
 
 @pytest.fixture(autouse=True)
@@ -485,6 +496,16 @@ def _miesiac_zaliczek_zamkniety_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> N
     from eliczydlo.uslugi import spolka_cywilna
 
     monkeypatch.setattr(spolka_cywilna, "_dzis", lambda: date.max)
+
+
+@pytest.fixture(autouse=True)
+def _dzisiaj_czynnosci_bez_zegara(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Czynności cywilnoprawne z datami 2027 r. nie są z przyszłości dla zegara CI, który stoi w 2026 r.
+    Adaptery biorą dzień z `uslugi_czynnosci.dzisiaj()`, więc testy zamrażają go na koniec 2027 r.
+    Odmowę daty z przyszłości sprawdzają testy usługi i adaptera przez jawne `dzisiaj`."""
+    from eliczydlo.uslugi import czynnosci_cywilnoprawne
+
+    monkeypatch.setattr(czynnosci_cywilnoprawne, "dzisiaj", lambda: date(2027, 12, 31))
 
 @pytest.fixture(autouse=True)
 def _rejestr_podmiotow_pod_tmp(tmp_path_factory, monkeypatch: pytest.MonkeyPatch) -> Path:

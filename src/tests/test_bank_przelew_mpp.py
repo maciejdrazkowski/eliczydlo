@@ -417,19 +417,22 @@ def test_komunikat_kosztu_w_euro_liczy_prog_w_zlotych(conn, tmp_path):
         conn, tmp_path, numer="FZ/E6", netto="4000.00", vat="920.00", brutto="4920.00", kurs="4,2000"
     )
 
-    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
 
     assert "nie przekracza" not in komunikat.tekst
-    assert komunikat.tekst.startswith("Faktura wystawiona przed 1.01.2027")
+    # Brak wpisu w rejestrze VAT: próg jest przekroczony, ale części kosztowej program nie zna.
+    assert "Faktura wystawiona przed 1.01.2027" in komunikat.tekst
+    assert "Nie wiadomo, jaka część faktury wchodzi do kosztów" in komunikat.tekst
 
 
 def test_komunikat_kosztu_w_euro_bez_kursu_zglasza_brak(conn, tmp_path):
-    # Bez kursu VAT nie wiadomo, czy 4 920 EUR przekracza 15 000 zł: komunikat zgłasza brak, bez wyłączenia.
+    # Bez kursu NBP nie wiadomo, czy 4 920 EUR przekracza 15 000 zł: komunikat zgłasza brak, bez wyłączenia.
     faktura = _zakup_w_euro(
         conn, tmp_path, numer="FZ/E7", netto="4000.00", vat="920.00", brutto="4920.00", kurs=None
     )
 
-    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura)
+    komunikat = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura, rodzaj_ksiegi="kpir")
 
     assert komunikat.tekst.startswith("Nie ustalono kosztu")
+    assert "bez kursu NBP" in komunikat.tekst
     assert komunikat.wylaczenia == ()

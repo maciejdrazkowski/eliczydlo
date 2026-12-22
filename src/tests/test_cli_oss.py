@@ -5,7 +5,7 @@ które policzono ręcznie w `test_oss.py` (kurs EBC 4,25 zł/EUR z 31.03.2027, f
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -32,7 +32,9 @@ def _oss(plik: Path, *argv: str) -> int:
     return main(["--config", str(plik), "oss", *argv])
 
 
-def test_oss_zarejestruj_kurs_deklaracja_zloz_przez_cli(plik_config: Path, capsys):
+def test_oss_zarejestruj_kurs_deklaracja_zloz_przez_cli(plik_config: Path, capsys, monkeypatch):
+    # Zegar programu 25.04.2027: po końcu I kwartału i po złożeniu z 20.04.2027 (`zloz` bierze dzień z zegara).
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 4, 25, 10, 0, tzinfo=timezone.utc))
     assert _oss(plik_config, "zarejestruj", "--data", "2026-12-01") == 0
     assert "rejestracja od 2026-12-01 zapisana" in capsys.readouterr().out
 

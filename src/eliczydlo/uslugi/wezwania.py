@@ -185,9 +185,12 @@ def _propozycja(
             "offline, czyli takiej, która wyszła do dłużnika.",
             kod="wezwanie.status",
         )
+    # Wpłata rozdzielona na kilka faktur (`wyciag_pozycja_przypisanie`) też jest zapłatą tej faktury,
+    # choć FK na pozycji wyciągu zostaje NULL.
     wplata = conn.execute(
-        "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? LIMIT 1",
-        (faktura_id,),
+        "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? "
+        "UNION ALL SELECT 1 FROM wyciag_pozycja_przypisanie WHERE faktura_sprzedazy_id = ? LIMIT 1",
+        (faktura_id, faktura_id),
     ).fetchone()
     if wplata is not None:
         raise FakturyError(
@@ -197,13 +200,20 @@ def _propozycja(
             "rozrachunków, nie wezwania.",
             kod="wezwanie.oplacona",
         )
-    # Zapłata poza wyciągiem: gotówka przy metodzie kasowej albo rozliczenie rozrachunku (gotówka, kompensata).
+    # Zapłata poza wyciągiem: gotówka przy metodzie kasowej albo rozliczenie rozrachunku zapisem spoza
+    # faktury (gotówka, kompensata). Nie liczą się: rozliczenie zaliczek ROZ (część faktury, a nie zapłata),
+    # storno (zdejmuje rozrachunek bez wpłaty) i rozrachunek dekretu stornowanego (jego zapisy są już
+    # odwrócone, a ponowny dekret otwiera nowy rozrachunek).
     poza_wyciagiem = conn.execute(
         "SELECT 1 FROM vat_kasowy_zaplata WHERE faktura_sprzedazy_id = ? "
         "UNION ALL SELECT 1 FROM rozliczenie_rozrachunku AS rr "
         "JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id JOIN zapis AS z ON z.id = r.zapis_id "
         "JOIN dekret AS d ON d.id = z.dekret_id JOIN dokument AS dok ON dok.id = d.dokument_id "
-        "WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ? LIMIT 1",
+        "JOIN zapis AS zr ON zr.id = rr.zapis_id JOIN dekret AS dr ON dr.id = zr.dekret_id "
+        "WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ? "
+        "AND d.status <> 'stornowany' AND dr.storno_do_dekretu_id IS NULL "
+        "AND dr.id NOT IN (SELECT dekret_id FROM dekret_pomocniczy_faktury "
+        "WHERE rola = 'rozliczenie_zaliczek') LIMIT 1",
         (faktura_id, faktura_id),
     ).fetchone()
     if poza_wyciagiem is not None:

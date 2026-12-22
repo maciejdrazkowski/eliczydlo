@@ -84,16 +84,17 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.oss.sprzedaz", "sprawdz_sprzedaz"): (
+        "sprawdzenie progu OSS tylko czyta (SELECT, bez transakcji i zapisu). Podsumowanie kreatora woła je "
+        "przez `_ostrzezenie_przesuniecia_oss` przed numerem. CLI dochodzi do niej przez `faktury.wystaw.wystaw` "
+        "(`faktury wystaw`, ZAL i ROZ), a nie wprost z adaptera, więc wynik i odmowa są te same co w oknie"
+    ),
     ("eliczydlo.uslugi.kpir", "blokada_remanentu_koncowego"): (
         "odczyt powodu blokady przycisku remanentu końcowego; tylko odczyt. "
         "CLI dostaje tę samą odmowę przy zapisie remanentu."
     ),
     ("eliczydlo.uslugi.zamkniecie_okresu", "okres_obrotowy_miesiaca"): (
         "odczyt okresu obrotowego, z którego adapter liczy zaliczkę CIT; tylko odczyt"
-    ),
-    ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
-        "lista wpłat zaliczki CIT do wskazania okresu na stronie; tylko odczyt. "
-        "CLI wskazuje okres po numerze wpłaty tą samą usługą `ustal_okres_wplaty_cit`."
     ),
     ("eliczydlo.uslugi.ksiegi", "miesiace_okresu"): (
         "liczba miesięcy okresu w potwierdzeniu okna; rachunek na dwóch datach, bez bazy"
@@ -105,6 +106,11 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
         "odczyt wpłat zaliczki CIT czekających na wskazanie okresu (SELECT). Okno i strona czytają ją przed "
         "`ustal_okres_wplaty_cit`; CLI tej listy nie ma, więc ten wpis to jawny brak, a nie cicha dziura."
+    ),
+    ("eliczydlo.uslugi.place", "dane_zgloszenia_osoby_stan"): (
+        "odczyt zapisanych danych osoby do zgłoszenia jako tekstów formularza (SELECT); okno i strona wczytują je "
+        "przed zmianą, żeby pusty formularz nie skasował adresów. CLI `place osoba dane` zapisuje podane pola i nie "
+        "ma formularza do wczytania"
     ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
@@ -177,19 +183,38 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "plikiem); tylko odczyt. CLI `zus dra-rca-kedu` dostaje ten sam powód jako odmowę "
         "`dra_rca_kedu_platnika`, bo ta funkcja sprawdza wymóg pierwsza."
     ),
+    ("eliczydlo.uslugi.zus", "wakacje_wlasciciela"): (
+        "predykat „właściciel ma wakacje składkowe za okres” (art. 17a); tylko odczyt. Okno wybiera nim drogę "
+        "odnotowania DRA płatnika (`odnotuj_zlozenie_dra_kedu`). CLI nie woła go wprost: `zlozenia dodaj` dostaje "
+        "ten sam wybór przez `uslugi.zus.sprawdz_reczne_zlozenie`, które odmawia z poleceniem "
+        "`zus dra-rca-kedu-zlozenie`."
+    ),
     ("eliczydlo.uslugi.zakupy_zagraniczne", "dzien_obowiazku"): (
         "dzień obowiązku podatkowego importu usług (tylko odczyt daty); okno i strona liczą z niego "
         "dzień kursu VAT przed pobraniem kursu. CLI nie potrzebuje tej funkcji: zakup zagraniczny "
         "odmawia bez kursu VAT i podaje w komunikacie ten sam dzień, a `kurs nbp --data` przyjmuje go od użytkownika."
     ),
+    ("eliczydlo.uslugi.place", "plik_pit11"): (
+        "ścieżka ostatniego wystawionego PIT-11 do pobrania w oknie i na stronie; tylko odczyt, bez zapisu. "
+        "CLI `place pit11-pobierz` kopiuje ten sam plik przez `zapisz_plik_pit11`, który sprawdza ten sam skrót."
+    ),
     ("eliczydlo.uslugi.place", "wiersze_pit11"): (
         "stan PIT-11 za rok na osobę (tabela na oknie i na stronie); tylko SELECT, bez zapisu. "
         "Wystawienie PIT-11 w CLI (`place pit11`) pokazuje ten sam stan, gdy odmawia partii."
+    ),
+    ("eliczydlo.uslugi.faktury", "sprawdz_zaliczki_przed_numerem"): (
+        "odmowy ZAL i ROZ z formularza przed kolejką; tylko odczyt, bez numeru. Okno i strona wołają to przed "
+        "zleceniem, żeby odmowa wróciła do formularza. CLI `faktury zaliczka` i `faktury rozliczenie` dostają te same "
+        "odmowy w `wystaw`, przed rezerwacją numeru (`sprawdz_zaliczki_do_rozliczenia`, `sprawdz_tozsamosc_zaliczek`)"
     ),
     ("eliczydlo.uslugi.faktury", "zaliczki_do_rozliczenia"): (
         "odczyt zaliczek do ROZ (SELECT i odtworzenie, bez zapisu); wołane przez "
         "`wystaw_zaliczke_lub_rozliczenie`, które CLI woła z `zaliczki_ids`; "
         "`faktury rozliczenie` podaje numery, adapter rozwiązuje je sam"
+    ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "wymagaj_terminu_roz"): (
+        "odmowa ROZ bez terminu przed kolejką na stronie (bez bazy i bez zapisu); CLI wystawia od razu przez "
+        "`wystaw_zaliczke_lub_rozliczenie`, którego usługa woła tę samą funkcję"
     ),
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
     ("eliczydlo.uslugi.zwolnienie_vat", "korekty_kwartalu"): (
@@ -382,9 +407,13 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "zdanie art. 99 ust. 3a pkt 1 dla ekranu VAT i JPK (okno i strona); "
         "CLI wypisuje je przez `wynik.ostrzezenie` przy `jpk v7k`"
     ),
-    ("eliczydlo.uslugi.kontrahenci", "faktury_wymagajace_sprawdzenia"): (
-        "lista faktur zakupu powyżej progu bez pozytywnego sprawdzenia rachunku, tabela na stronie "
-        "kontrahentów; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
+    ("eliczydlo.uslugi.kontrahenci", "faktury_do_sprawdzenia_rachunku"): (
+        "lista faktur zakupu powyżej progu, z której strona bierze fakturę przy zleceniu sprawdzenia "
+        "rachunku; tylko odczyt. Sprawdzenie jednego rachunku CLI robi przez `kontrahenci sprawdz-rachunek`"
+    ),
+    ("eliczydlo.uslugi.kontrahenci", "faktury_z_zaplata_bez_rachunku"): (
+        "lista zapłat bez rachunku do cofnięcia na ekranie Kontrahenci (okno i strona); tylko odczyt. "
+        "CLI cofa wprost po id faktury i wpisu przez `kontrahenci zaplata-bez-rachunku-cofnij --faktura --wpis`"
     ),
     ("eliczydlo.uslugi.ksiegi", "historia_polityki"): (
         "historia wersji polityki rachunkowości na ekranie Polityka rachunkowości (okno i strona); "
@@ -401,6 +430,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
     ("eliczydlo.uslugi.dywidenda", "podzialy_zysku_ryczaltu"): (
         "podziały zysku z ryczałtu za rok do wyboru przy dywidendzie na stronie; tylko odczyt, "
         "zapis dywidendy z numerem podziału idzie przez `place dywidenda --podzial`"
+    ),
+    ("eliczydlo.uslugi.dywidenda", "wpis_dywidendy"): (
+        "wspólnik, kwota i data wpisu do pytania o potwierdzenie przed cofnięciem dywidendy w oknie; "
+        "tylko odczyt, cofnięcie idzie przez `place cofnij-dywidende`"
     ),
 }
 
@@ -512,9 +545,37 @@ def _obiekt(klucz: Klucz) -> types.FunctionType:
 # ---------------------------------------------------------------------
 
 _SQL_MUTUJACY = ("INSERT", "UPDATE", "DELETE", "REPLACE")
+# Metody obiektów, które zmieniają plik albo katalog. `replace` celowo nie stoi tu na liście: `str.replace`
+# jest wszędzie i zrobiłby z funkcji tylko do odczytu mutującą. Podmianę pliku wykrywa `os.replace` niżej.
+_METODY_ZAPISU_PLIKU = ("write_bytes", "write_text", "unlink", "rename")
 
 
-def _znacznik_mutacji(drzewo: ast.AST) -> str | None:
+def _poczatek_sql(wyrazenie: ast.expr, globalne: dict[str, Any]) -> str:
+    """Początek zapytania przekazanego do `execute`: literał, stała modułowa wskazana nazwą albo stała
+    część f-stringa (`f"DELETE FROM {tabela}"` daje `DELETE FROM `). Reszta, np. parametr funkcji, jest
+    nieznana, więc zwraca tylko to, co udało się odczytać."""
+    if isinstance(wyrazenie, ast.Name) and isinstance(globalne.get(wyrazenie.id), str):
+        return globalne[wyrazenie.id]
+    if isinstance(wyrazenie, ast.Constant) and isinstance(wyrazenie.value, str):
+        return wyrazenie.value
+    if isinstance(wyrazenie, ast.JoinedStr):
+        czesci: list[str] = []
+        for czesc in wyrazenie.values:
+            if isinstance(czesc, ast.Constant) and isinstance(czesc.value, str):
+                czesci.append(czesc.value)
+            elif (
+                isinstance(czesc, ast.FormattedValue)
+                and isinstance(czesc.value, ast.Name)
+                and isinstance(globalne.get(czesc.value.id), str)
+            ):
+                czesci.append(globalne[czesc.value.id])
+            else:
+                break
+        return "".join(czesci)
+    return ""
+
+
+def _znacznik_mutacji(drzewo: ast.AST, globalne: dict[str, Any]) -> str | None:
     for wezel in ast.walk(drzewo):
         if isinstance(wezel, ast.With):
             for pozycja in wezel.items:
@@ -527,8 +588,15 @@ def _znacznik_mutacji(drzewo: ast.AST) -> str | None:
         if not isinstance(wezel, ast.Call):
             continue
         cel = wezel.func
-        if isinstance(cel, ast.Attribute) and cel.attr in ("write_bytes", "write_text"):
+        if isinstance(cel, ast.Attribute) and cel.attr in _METODY_ZAPISU_PLIKU:
             return cel.attr
+        if (
+            isinstance(cel, ast.Attribute)
+            and cel.attr == "replace"
+            and isinstance(cel.value, ast.Name)
+            and cel.value.id == "os"
+        ):
+            return "os.replace"
         nazwa = cel.attr if isinstance(cel, ast.Attribute) else getattr(cel, "id", "")
         if nazwa == "open":
             tryby = [a for a in wezel.args if isinstance(a, ast.Constant)]
@@ -541,10 +609,8 @@ def _znacznik_mutacji(drzewo: ast.AST) -> str | None:
                 ):
                     return f"open({tryb.value!r})"
         if nazwa in ("execute", "executemany", "executescript") and wezel.args:
-            pierwszy = wezel.args[0]
-            if isinstance(pierwszy, ast.Constant) and isinstance(pierwszy.value, str):
-                if pierwszy.value.lstrip().upper().startswith(_SQL_MUTUJACY):
-                    return "SQL mutujący"
+            if _poczatek_sql(wezel.args[0], globalne).lstrip().upper().startswith(_SQL_MUTUJACY):
+                return "SQL mutujący"
     return None
 
 
@@ -586,7 +652,7 @@ def _mutuje(klucz: Klucz) -> tuple[Klucz, ...] | None:
     while kolejka:
         biezacy = kolejka.pop(0)
         drzewo = _drzewo_funkcji(biezacy)
-        if drzewo is not None and _znacznik_mutacji(drzewo) is not None:
+        if drzewo is not None and _znacznik_mutacji(drzewo, _obiekt(biezacy).__globals__) is not None:
             sciezka = [biezacy]
             while (wstecz := poprzednik[sciezka[-1]]) is not None:
                 sciezka.append(wstecz)
@@ -636,7 +702,17 @@ _MODUL_ADAPTERA = "eliczydlo.klienci.polecenia"
 _ADAPTERY_Z_DROGA_CLI = frozenset(
     {
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
+        # `ksiegi rozrachunki`: CLI woła te adaptery wprost, a same idą jedną usługą.
+        (_MODUL_ADAPTERA, "rozrachunki_lista"),
+        (_MODUL_ADAPTERA, "rozliczenia_rozrachunku"),
+        (_MODUL_ADAPTERA, "wiekowanie_rozrachunkow"),
+        (_MODUL_ADAPTERA, "lista_zapisow_do_rozliczenia"),
+        (_MODUL_ADAPTERA, "otworz_rozrachunek"),
+        (_MODUL_ADAPTERA, "rozlicz_rozrachunek"),
+        (_MODUL_ADAPTERA, "cofnij_rozliczenie"),
         (_MODUL_ADAPTERA, "zarejestruj_oss"),
+        (_MODUL_ADAPTERA, "korekta_rejestracji_oss"),
+        (_MODUL_ADAPTERA, "przelicz_wiersze_oss"),
         (_MODUL_ADAPTERA, "ustaw_kurs_ebc_oss"),
         (_MODUL_ADAPTERA, "stornuj_odpis"),
         (_MODUL_ADAPTERA, "zloz_viu_do"),
@@ -654,30 +730,44 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_zestawienia_ioss"),
         (_MODUL_ADAPTERA, "wystaw_fakture_z_planu"),
         (_MODUL_ADAPTERA, "wznow_plan_faktury"),
+        (_MODUL_ADAPTERA, "cofnij_dywidende"),
         # `faktury dokoncz-ksiegowanie`: adapter rozgalęzia tor KPiR i księg, a odmowy GTU i TP są w usługach.
         (_MODUL_ADAPTERA, "dokoncz_ksiegowanie"),
         (_MODUL_ADAPTERA, "zaplanuj_podobna"),
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
         (_MODUL_ADAPTERA, "otwarte_call_off"),
+        (_MODUL_ADAPTERA, "zdarzenia_call_off"),
         (_MODUL_ADAPTERA, "otwarte_wylaczenia"),
         (_MODUL_ADAPTERA, "anuluj_przemieszczenie"),
+        (_MODUL_ADAPTERA, "zapisz_dowod_przemieszczenia"),
+        (_MODUL_ADAPTERA, "zapisz_stawke_przemieszczenia"),
         (_MODUL_ADAPTERA, "anuluj_call_off"),
         (_MODUL_ADAPTERA, "anuluj_zdarzenie_call_off"),
+        (_MODUL_ADAPTERA, "wycofaj_dostawe_art17"),
         (_MODUL_ADAPTERA, "zamknij_wylaczenie"),
         (_MODUL_ADAPTERA, "ustanie_wylaczenia"),
         (_MODUL_ADAPTERA, "koryguj_fakture"),
         (_MODUL_ADAPTERA, "zaksieguj_wykonanie_zaliczki"),
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
         (_MODUL_ADAPTERA, "wpisz_pojazd_vat"),
+        (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
+        # `korekty-vat dane-srodka` woła adapter wprost; odmowy rodzaju i roku są w usłudze, przed zapisem.
+        (_MODUL_ADAPTERA, "zapisz_dane_srodka_vat"),
+        (_MODUL_ADAPTERA, "zdania_zakupow_bez_zrodla_vat"),
         (_MODUL_ADAPTERA, "zmiana_przeznaczenia_vat"),
+        (_MODUL_ADAPTERA, "popraw_oddanie_korekty_vat"),
         (_MODUL_ADAPTERA, "zastosuj_ulge_zle_dlugi_vat"),
         (_MODUL_ADAPTERA, "zdania_harmonogramu_vat"),
         (_MODUL_ADAPTERA, "zdania_proporcji_vat"),
         (_MODUL_ADAPTERA, "terminy_vat26_pojazdow"),
         (_MODUL_ADAPTERA, "lista_faktur_rr"),
         (_MODUL_ADAPTERA, "lista_rolnikow_rr"),
+        (_MODUL_ADAPTERA, "zmien_rolnika_rr"),
         (_MODUL_ADAPTERA, "pdf_faktury_rr"),
+        (_MODUL_ADAPTERA, "cofnij_zaplate_rr"),
+        (_MODUL_ADAPTERA, "skoryguj_fakture_rr"),
+        (_MODUL_ADAPTERA, "rozlicz_korekte_rr"),
         # `bank import-mt940` idzie przez adapter z dysku, tak jak `import-csv`.
         (_MODUL_ADAPTERA, "importuj_mt940_wyciagu"),
         (_MODUL_ADAPTERA, "wpisz_przychod_pit8ar"),
@@ -695,8 +785,14 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_zestawienie_obrotow_csv"),
         (_MODUL_ADAPTERA, "zapisz_ksiege_glowna_csv"),
         (_MODUL_ADAPTERA, "zamknij_probe_jpk"),
+        (_MODUL_ADAPTERA, "dopytaj_status_jpk"),
         (_MODUL_ADAPTERA, "ustaw_nadwyzke_otwarcia_jpk"),
         (_MODUL_ADAPTERA, "zamknij_okres"),
+        (_MODUL_ADAPTERA, "wycen_zobowiazania_walutowe"),
+        (_MODUL_ADAPTERA, "wyceny_zobowiazan"),
+        (_MODUL_ADAPTERA, "cofnij_wycene_zobowiazania"),
+        # `podatki podstawa-etatu-zamknij` woła adapter wprost; odmowa bez potwierdzenia korekty DRA jest w usłudze, przed zapisem.
+        (_MODUL_ADAPTERA, "zamknij_podstawe_etatu"),
         # `zdarzenia lista`: CLI czyta daty z id wpisu przez ten adapter, a on woła `odczytaj_z_id`.
         (_MODUL_ADAPTERA, "zdarzenia_podmiotu_z_id"),
         (_MODUL_ADAPTERA, "zapisz_xml_cit8"),
@@ -710,6 +806,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaliczka_kwartalna_ryczalt"),
         (_MODUL_ADAPTERA, "otworz_likwidacje"),
         (_MODUL_ADAPTERA, "uzupelnij_kurs_zakupu"),
+        # `kurs uzupelnij --sprzedaz`: odmowy (waluta, status, brak tabeli) są w usłudze.
+        (_MODUL_ADAPTERA, "uzupelnij_kurs_sprzedazy"),
         (_MODUL_ADAPTERA, "potwierdz_pkd"),
         (_MODUL_ADAPTERA, "zapisz_zdarzenie_podmiotu"),
         (_MODUL_ADAPTERA, "wycofaj_zdarzenie"),
@@ -720,11 +818,23 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "lista_podstaw_etatu"),
         (_MODUL_ADAPTERA, "ustaw_dzialalnosc_art38ae_cit"),
         (_MODUL_ADAPTERA, "zapisz_kurs_roku_art38ae_cit"),
+        # `faktury odepnij-zastepowana`: odmowy (brak szkicu, otwarta próba KSeF) są w usłudze przed zapisem.
+        (_MODUL_ADAPTERA, "odepnij_zastepowana_od_szkicu"),
         # `ksef srodowisko-offline`: adapter woła usługę bez odmowy przed wywołaniem domenowym.
         (_MODUL_ADAPTERA, "ustaw_srodowisko_offline"),
         # `bank import-csv` i `bank rachunek ustaw-walute`: bez odmowy przed wywołaniem domenowym.
         (_MODUL_ADAPTERA, "importuj_csv_wyciagu"),
         (_MODUL_ADAPTERA, "ustaw_walute_rachunku"),
+        # `bank zlecenie`: data zlecenia dopasowanej zapłaty, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "ustaw_date_zlecenia"),
+        # `bank bez-daty-zlecenia`: lista z tego samego adaptera co okno i strona, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_daty_zlecenia"),
+        # `bank mpp` i `bank bez-znacznika-mpp`: znacznik MPP zapłaty za fakturę zakupu, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "ustaw_znacznik_mpp"),
+        (_MODUL_ADAPTERA, "pobierz_zaplaty_bez_znacznika_mpp"),
+        # `bank roznica-kursowa pary` i `uzupelnij`: pary z automatu i księgowanie ich różnicy, bez odmowy przed usługą.
+        (_MODUL_ADAPTERA, "pobierz_pary_bez_roznicy_kursowej"),
+        (_MODUL_ADAPTERA, "uzupelnij_roznice_kursowa"),
         # `ryczalt przychod najem-ustaw`: `__main__.py` woła adapter wprost, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_najem_prywatny_ryczalt"),
         (_MODUL_ADAPTERA, "ustaw_dane_kontrahenta_ryczalt"),
@@ -737,6 +847,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zatrzymaj_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "wznow_szablon_cykliczny"),
         (_MODUL_ADAPTERA, "dodaj_szablon_cykliczny"),
+        (_MODUL_ADAPTERA, "ustaw_znaczniki_szablonu_cyklicznego"),
         (_MODUL_ADAPTERA, "dodaj_wyposazenie"),
         (_MODUL_ADAPTERA, "ustal_profil_cit"),
         (_MODUL_ADAPTERA, "dodaj_roznice_cit"),
@@ -750,8 +861,17 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_kurs_euro_sme"),
         (_MODUL_ADAPTERA, "zapisz_kurs_waluty_sme"),
         (_MODUL_ADAPTERA, "popraw_kurs_waluty_sme"),
+        (_MODUL_ADAPTERA, "popraw_kurs_euro_sme"),
+        (_MODUL_ADAPTERA, "ustaw_uprzednie_powiadomienie_sme"),
+        (_MODUL_ADAPTERA, "dezaktywuj_numer_ex_sme"),
         (_MODUL_ADAPTERA, "wydruk_informacji_sme"),
         (_MODUL_ADAPTERA, "zapisz_zlozenie_informacji_sme"),
+        # `place wyplata-lista` i `place wyplata-usun`: `__main__.py` woła adaptery wprost, a usługa dywidendy
+        # odmawia przed zapisem albo kasowaniem (ten sam predykat co w oknie).
+        (_MODUL_ADAPTERA, "wpisy_wspolnikow"),
+        (_MODUL_ADAPTERA, "usun_wpis_wspolnika"),
+        # `faktury zaliczkowa`: `__main__.py` woła adapter wprost; adapter czyta konta schematu wpłaty zaliczki.
+        (_MODUL_ADAPTERA, "wystaw_zaliczke_lub_rozliczenie"),
     }
 )
 
@@ -891,6 +1011,11 @@ def test_detektor_mutacji_rozroznia_zapis_od_odczytu():
     assert _mutuje(("eliczydlo.kpir.eksport", "eksportuj_kpir"))
     assert _mutuje(("eliczydlo.uslugi.diagnostyka", "stan_systemu")) is None
     assert _mutuje(("eliczydlo.kpir.widok", "wiersze_roku")) is None
+    # Zapis z f-stringa przez funkcję pomocniczą (`_usun` woła `DELETE FROM {tabela}`) i kasowanie wiersza.
+    # Bez poprawki detektor nie widział tych zapisów, więc każda z tych funkcji wyglądała na odczyt.
+    assert _mutuje(("eliczydlo.podatki.pit36_ulgi", "usun_dziecko"))
+    assert _mutuje(("eliczydlo.podatki.pit36_ulgi", "usun_wplate_ikze"))
+    assert _mutuje(("eliczydlo.podatki.pit36_ulgi", "usun_darowizne"))
 
 
 def test_pola_ustawien_firmy_cli_takie_same_jak_w_oknie():
@@ -898,6 +1023,7 @@ def test_pola_ustawien_firmy_cli_takie_same_jak_w_oknie():
     bierze wartość „przed” z tego samego pola `DaneFirmy`. Ekran czytany
     przez AST, bo import `gui/**` wymaga PySide6, którego serwer nie ma."""
     from eliczydlo.__main__ import _POLA_USTAWIEN_FIRMY
+    from eliczydlo.uslugi.ustawienia import klucz_emaila
 
     ekran = PACKAGE_ROOT / "gui" / "screens" / "centrum_ustawienia_firmy.py"
     drzewo = ast.parse(ekran.read_bytes().decode("utf-8"))
@@ -912,4 +1038,11 @@ def test_pola_ustawien_firmy_cli_takie_same_jak_w_oknie():
             krotka = ast.literal_eval(wezel.value)
             pola = {klucz: atrybut for _etykieta, klucz, atrybut in krotka}
     assert pola is not None, "nie znaleziono `_POLA` w ekranie Ustawienia firmy"
-    assert _POLA_USTAWIEN_FIRMY == pola
+    # E-mail ma w CLI dwa klucze, bo zapis zależy od formy prawnej: `podatnik.email` dla JDG, `spolka.email` dla spółki.
+    # Okno zapisuje jeden z nich przez `klucz_emaila`, więc w `_POLA` jest tylko `podatnik.email`. Reszta słowników ma być równa.
+    assert _POLA_USTAWIEN_FIRMY["spolka.email"] == "email"
+    assert pola["podatnik.email"] == "email"
+    assert klucz_emaila(types.SimpleNamespace(forma_prawna="jdg")) == "podatnik.email"
+    assert klucz_emaila(types.SimpleNamespace(forma_prawna="sp_zoo")) == "spolka.email"
+    bez_spolki = {klucz: atrybut for klucz, atrybut in _POLA_USTAWIEN_FIRMY.items() if klucz != "spolka.email"}
+    assert bez_spolki == pola

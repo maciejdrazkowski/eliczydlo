@@ -18,6 +18,7 @@ from datetime import date
 
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
@@ -58,8 +59,8 @@ from eliczydlo.uslugi.place import (
     PozycjaListy,
     UmowaPlacowa,
     WynikEkwiwalentu,
+    STAN_NIE_ZAKSIEGOWANA,
     WynikNieobecnosci,
-    czy_zaksiegowana,
 )
 
 _POL_LISTY = "lista_plac_listy"
@@ -76,6 +77,8 @@ _POL_PRZEKAZANIE_PPK = "lista_plac_przekazanie_ppk"
 _POL_ZAKSIEGUJ = "lista_plac_zaksieguj"
 _POL_USUN_LISTE = "lista_plac_usun_liste"
 _POL_USUN_POZYCJE = "lista_plac_usun_pozycje"
+_POL_RODZAJ_POZYCJI = "lista_plac_rodzaj_pozycji"
+_POL_AUTORSKIE_POZYCJI = "lista_plac_autorskie_pozycji"
 
 _KOLUMNY_LIST = (
     "Numer",
@@ -86,6 +89,7 @@ _KOLUMNY_LIST = (
     "Księgowanie",
 )
 _KOLUMNY_POZYCJI = (
+    "Nr",
     "Osoba",
     "Rodzaj",
     "Kod tytułu",
@@ -93,6 +97,7 @@ _KOLUMNY_POZYCJI = (
     "Zdrowotna",
     "Zaliczka",
     "Netto",
+    "Należność od uczestnika",
     "Koszt pracodawcy",
     "Data rachunku",
 )
@@ -117,12 +122,6 @@ def _data_tekst(dzien: date | None) -> str:
 
 def _status_tekst(lista: ListaPlac) -> str:
     return "robocza" if lista.status == STATUS_ROBOCZY else "zatwierdzona"
-
-
-def _ksiegowanie_tekst(lista: ListaPlac) -> str:
-    if czy_zaksiegowana(lista):
-        return "KPiR" if lista.dekret_id is None else "księgi (dekret)"
-    return "nie zaksięgowana" if lista.status == STATUS_ZATWIERDZONA else "—"
 
 
 def _opis_listy(lista: ListaPlac) -> str:
@@ -229,6 +228,9 @@ class _DodajPozycjeDialog(QDialog):
         self._samochod_odplatnosc.setPlaceholderText("odpłatność pracownika za prywatny użytek, np. 150,00")
         self._autorskie = QLineEdit()
         self._autorskie.setPlaceholderText("część z praw autorskich (tylko KUP twórcy)")
+        self._potwierdz_naleznosc = QCheckBox(
+            "Płatnik wpłaca zaliczkę z własnych środków (PPK po ustaniu umowy: należność od uczestnika)"
+        )
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
@@ -241,6 +243,7 @@ class _DodajPozycjeDialog(QDialog):
         uklad_formularza.addRow("Dni prywatnego użytku:", self._samochod_dni)
         uklad_formularza.addRow("Odpłatność za samochód (zł):", self._samochod_odplatnosc)
         uklad_formularza.addRow("Część z praw autorskich (zł):", self._autorskie)
+        uklad_formularza.addRow("", self._potwierdz_naleznosc)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
         )
@@ -274,6 +277,7 @@ class _DodajPozycjeDialog(QDialog):
             "samochod_dni_tekst": self._samochod_dni.text().strip(),
             "samochod_odplatnosc_tekst": self._samochod_odplatnosc.text().strip(),
             "autorskie_tekst": self._autorskie.text().strip(),
+            "potwierdz_naleznosc_ppk": self._potwierdz_naleznosc.isChecked(),
         }
 
 
@@ -412,7 +416,7 @@ class _DodajEkwiwalentDialog(QDialog):
         self._podstawa = QLineEdit()
         self._podstawa.setPlaceholderText("np. 6000,00")
         self._podpowiedz = QLabel(
-            "Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do urlopu, plus średnia "
+            "Podstawa to kwota za jeden miesiąc: stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy), plus średnia "
             "miesięczna składników zmiennych z 3 poprzednich miesięcy (§ 16), plus średnia miesięczna składników za "
             "okresy dłuższe z 12 poprzednich miesięcy (§ 17). Nie wpisuj sumy wypłat z kilku miesięcy. Nagrody i "
             "wynagrodzenia jednorazowe z § 6 wyłącza płatnik (§ 14), program ich nie odróżnia."
@@ -467,6 +471,18 @@ def _lista_umow(umowy: tuple[UmowaPlacowa, ...]) -> QComboBox:
     return combo
 
 
+#: Pierwsza pozycja listy wyboru rodzaju pozycji bez rodzaju. Wybrana, a nie domyślna, odmawia zapisu.
+_WYBIERZ_RODZAJ = "— wybierz —"
+
+
+def _rodzaj_pozycji_tekst(pozycja: PozycjaListy) -> str:
+    """Rodzaj z karty pozycji (z chwili naliczenia). Pozycja bez rodzaju (sprzed migracji 0343) pokazuje numer, żeby
+    wiadomo było, którą pozycję wpisać poleceniem `place lista pozycja-rodzaj`."""
+    if pozycja.rodzaj_umowy is None:
+        return f"brak (wpisz), pozycja nr {pozycja.id}"
+    return _RODZAJE[pozycja.rodzaj_umowy]
+
+
 def _brakujace_pola(pola: tuple[tuple[str, bool], ...]) -> list[str]:
     return [etykieta for etykieta, pusty in pola if pusty]
 
@@ -502,8 +518,12 @@ class EkranListaPlac(QWidget):
         super().__init__(parent)
         self._cfg = cfg
         self._watek = watek
-        self._kontekst = PowlokaEkranu(self, watek, cfg.firma_nip, self._podmiot_zmieniony)
+        self._kontekst = PowlokaEkranu(
+            self, watek, cfg.firma_nip, self._podmiot_zmieniony, na_odswiezenie_kopii=self._pokaz
+        )
         self._listy: tuple[ListaPlac, ...] = ()
+        # Tekst stanu księgowania każdej listy z usługi (`listy_ze_stanem_ksiegowania`), po id listy.
+        self._stany: dict[int, str] = {}
         self._pozycje: tuple[PozycjaListy, ...] = ()
         self._umowy: tuple[UmowaPlacowa, ...] = ()
         #: Odczyty, na które ekran jeszcze czeka. Zasłona znika dopiero, gdy przyjdą
@@ -534,8 +554,11 @@ class EkranListaPlac(QWidget):
         self._tabela_pozycji = QTableWidget(0, len(_KOLUMNY_POZYCJI))
         self._tabela_pozycji.setHorizontalHeaderLabels(_KOLUMNY_POZYCJI)
         zastosuj_wyglad_tabeli(self._tabela_pozycji)
+        # Jedna pozycja naraz: usunięcie bierze zaznaczony wiersz, a nie bieżący, który przy Ctrl+klik bywa inny.
+        self._tabela_pozycji.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self._tabela_pozycji.selectionModel().selectionChanged.connect(self._odswiez_przyciski)
         self._tabela_pozycji.horizontalHeader().setSectionResizeMode(
-            0, QHeaderView.ResizeMode.Stretch
+            1, QHeaderView.ResizeMode.Stretch
         )
 
         self._werdykt_list = QLabel()
@@ -568,6 +591,10 @@ class EkranListaPlac(QWidget):
         self._przycisk_usun_liste.clicked.connect(self._usun_liste)
         self._przycisk_usun_pozycje = QPushButton("Usuń pozycję…")
         self._przycisk_usun_pozycje.clicked.connect(self._usun_pozycje)
+        self._przycisk_rodzaj_pozycji = QPushButton("Rodzaj umowy pozycji…")
+        self._przycisk_rodzaj_pozycji.clicked.connect(self._rodzaj_pozycji)
+        self._przycisk_autorskie_pozycji = QPushButton("Brutto z praw autorskich…")
+        self._przycisk_autorskie_pozycji.clicked.connect(self._autorskie_pozycji)
 
         pasek_list = QHBoxLayout()
         pasek_list.addWidget(self._przycisk_nowa)
@@ -581,6 +608,8 @@ class EkranListaPlac(QWidget):
         pasek_pozycji.addWidget(self._przycisk_pozycja)
         pasek_pozycji.addWidget(self._przycisk_ewidencja)
         pasek_pozycji.addWidget(self._przycisk_usun_pozycje)
+        pasek_pozycji.addWidget(self._przycisk_rodzaj_pozycji)
+        pasek_pozycji.addWidget(self._przycisk_autorskie_pozycji)
         pasek_pozycji.addWidget(self._przycisk_nieobecnosc)
         pasek_pozycji.addWidget(self._przycisk_ekwiwalent)
         pasek_pozycji.addStretch()
@@ -639,6 +668,7 @@ class EkranListaPlac(QWidget):
             _POL_ZAKSIEGUJ,
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
+            _POL_RODZAJ_POZYCJI,
         ):
             router.zarejestruj(id_polecenia, self._blad)
 
@@ -656,15 +686,17 @@ class EkranListaPlac(QWidget):
     def _pokaz(self) -> None:
         self._oczekiwane = {_POL_LISTY, _POL_UMOWY}
         self._ustaw_zajety(True)
-        self._kontekst.wyslij(self._watek, _POL_LISTY, polecenia.lista_list_plac)
+        self._kontekst.wyslij(self._watek, _POL_LISTY, polecenia.lista_list_plac_ze_stanem)
         self._kontekst.wyslij(self._watek, _POL_UMOWY, polecenia.lista_umow_placowych)
 
     def _czytaj_wybrana(self) -> None:
         """Pozycje i wydruk wybranej listy. Bez wybranej listy tabele są puste."""
+        # Pozycje poprzedniej listy znikają od razu: zaznaczenie wskazuje wiersz w `_pozycje`, a odczyt nowej listy
+        # może jeszcze nie wrócić. Stara pozycja nie może wtedy trafić do usunięcia.
+        self._pozycje = ()
+        self._tabela_pozycji.setRowCount(0)
         lista = self._zaznaczona_lista()
         if lista is None:
-            self._pozycje = ()
-            self._tabela_pozycji.setRowCount(0)
             self._werdykt_pozycji.setText("")
             self._wydruk.setPlainText("")
             return
@@ -683,6 +715,7 @@ class EkranListaPlac(QWidget):
         self._zaslona.ukryj()
         self._oczekiwane.clear()
         self._listy = ()
+        self._stany = {}
         self._pozycje = ()
         self._umowy = ()
         self._wyczysc_widoki()
@@ -733,8 +766,14 @@ class EkranListaPlac(QWidget):
             _POL_ZAKSIEGUJ,
             _POL_USUN_LISTE,
             _POL_USUN_POZYCJE,
+            _POL_RODZAJ_POZYCJI,
         ):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
+            if id_polecenia == _POL_DODAJ_POZYCJE:
+                # Uwagi bez odmowy (np. zero wpłat PPK 55+ bez wniosku) wracają w wyniku, więc okno je pokazuje.
+                uwagi: tuple[str, ...] = wynik.uwagi  # type: ignore[attr-defined]
+                if uwagi:
+                    QMessageBox.information(self, "Pozycja listy płac", "\n".join(uwagi))
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
             if id_polecenia == _POL_DODAJ_EKWIWALENT:
@@ -752,7 +791,9 @@ class EkranListaPlac(QWidget):
         if not self._oczekiwane:
             self._ustaw_zajety(False)
 
-    def _pokaz_listy(self, listy: tuple[ListaPlac, ...]) -> None:
+    def _pokaz_listy(self, pary: list[tuple[ListaPlac, str]]) -> None:
+        listy = tuple(lista for lista, _stan in pary)
+        self._stany = {lista.id: stan for lista, stan in pary}
         poprzednia = self._zaznaczona_lista()
         zaznacz_id = self._zaznacz_po_utworzeniu if self._zaznacz_po_utworzeniu is not None else (
             None if poprzednia is None else poprzednia.id
@@ -769,7 +810,7 @@ class EkranListaPlac(QWidget):
                 lista.data_wyplaty.isoformat(),
                 _status_tekst(lista),
                 _data_tekst(lista.zatwierdzono_dnia),
-                _ksiegowanie_tekst(lista),
+                self._stany.get(lista.id, "—"),
             )
             for kolumna, tekst in enumerate(kolumny):
                 self._tabela_list.setItem(i, kolumna, QTableWidgetItem(tekst))
@@ -794,6 +835,10 @@ class EkranListaPlac(QWidget):
         )
         self._odswiez_przyciski()
 
+    def _osoba_pozycji(self, pozycja: PozycjaListy) -> str:
+        umowa = next((u for u in self._umowy if u.id == pozycja.umowa_id), None)
+        return f"{umowa.imie} {umowa.nazwisko}" if umowa is not None else f"umowa nr {pozycja.umowa_id}"
+
     def _pokaz_pozycje(self) -> None:
         """Tabela pozycji wybranej listy. Woła się po odczycie pozycji i po odczycie umów,
         bo nazwisko osoby bierze się z umów: kolejność wyników nie jest gwarantowana."""
@@ -803,13 +848,15 @@ class EkranListaPlac(QWidget):
         for i, p in enumerate(pozycje):
             umowa = umowy.get(p.umowa_id)
             kolumny = (
-                f"{umowa.imie} {umowa.nazwisko}" if umowa is not None else f"umowa nr {p.umowa_id}",
-                _RODZAJE.get(umowa.rodzaj, "—") if umowa is not None else "—",
+                str(p.id),
+                self._osoba_pozycji(p),
+                _rodzaj_pozycji_tekst(p),
                 p.kod_tytulu or "—",
                 formatuj_kwote(p.brutto),
                 formatuj_kwote(p.zdrowotna),
                 formatuj_kwote(p.zaliczka),
                 formatuj_kwote(p.netto),
+                formatuj_kwote(p.naleznosc_od_uczestnika),
                 formatuj_kwote(p.koszt_pracodawcy),
                 _data_tekst(p.data_rachunku),
             )
@@ -838,6 +885,19 @@ class EkranListaPlac(QWidget):
         wiersz = indeksy[0].row()
         return self._listy[wiersz] if wiersz < len(self._listy) else None
 
+    def _zaznaczona_pozycja(self) -> PozycjaListy | None:
+        """Pozycja zaznaczona w tabeli. Liczy się tylko wtedy, gdy należy do zaznaczonej listy: pozycje poprzedniej
+        listy mogą wisieć w `_pozycje`, dopóki odczyt nowej nie wróci."""
+        lista = self._zaznaczona_lista()
+        indeksy = self._tabela_pozycji.selectionModel().selectedRows()
+        if lista is None or not indeksy:
+            return None
+        wiersz = indeksy[0].row()
+        if wiersz >= len(self._pozycje):
+            return None
+        pozycja = self._pozycje[wiersz]
+        return pozycja if pozycja.lista_plac_id == lista.id else None
+
     def _selekcja_zmieniona(self) -> None:
         self._odswiez_przyciski()
         self._czytaj_wybrana()
@@ -854,11 +914,14 @@ class EkranListaPlac(QWidget):
         self._przycisk_ekwiwalent.setEnabled(wolne and robocza)
         self._przycisk_zatwierdz.setEnabled(wolne and robocza)
         self._przycisk_usun_liste.setEnabled(wolne and robocza)
-        self._przycisk_usun_pozycje.setEnabled(wolne and robocza)
+        pozycja = self._zaznaczona_pozycja()
+        self._przycisk_usun_pozycje.setEnabled(wolne and robocza and pozycja is not None)
+        self._przycisk_rodzaj_pozycji.setEnabled(wolne and pozycja is not None)
+        self._przycisk_autorskie_pozycji.setEnabled(wolne and pozycja is not None)
         self._przycisk_przekazanie_ppk.setEnabled(wolne and zatwierdzona and lista is not None)
         # „Zaksięguj” tylko dla zatwierdzonej listy bez wpisu: drugie księgowanie jest odmową.
         self._przycisk_zaksieguj.setEnabled(
-            wolne and zatwierdzona and lista is not None and not czy_zaksiegowana(lista)
+            wolne and zatwierdzona and lista is not None and self._stany.get(lista.id) == STAN_NIE_ZAKSIEGOWANA
         )
 
     def _ustaw_zajety(self, zajety: bool) -> None:
@@ -999,15 +1062,16 @@ class EkranListaPlac(QWidget):
 
     def _usun_pozycje(self) -> None:
         lista = self._zaznaczona_lista()
-        wiersz = self._tabela_pozycji.currentRow()
-        if lista is None or lista.status != STATUS_ROBOCZY or not 0 <= wiersz < len(self._pozycje):
+        pozycja = self._zaznaczona_pozycja()
+        if lista is None or lista.status != STATUS_ROBOCZY or pozycja is None:
             return
-        pozycja = self._pozycje[wiersz]
         odpowiedz = QMessageBox.question(
             self,
             "Usunięcie pozycji",
-            f"Usunąć pozycję nr {pozycja.id} z listy nr {lista.numer or lista.id}? Późniejsza pozycja tej osoby "
-            "na tej liście musi zniknąć pierwsza, bo jej KUP i pomniejszenie liczono z tej pozycji.",
+            f"Usunąć pozycję nr {pozycja.id} ({self._osoba_pozycji(pozycja)}, "
+            f"brutto {formatuj_kwote(pozycja.brutto)} zł) z listy nr {lista.numer or lista.id}? "
+            "Późniejsza pozycja tej osoby na tej liście musi zniknąć pierwsza, bo jej KUP i pomniejszenie "
+            "liczono z tej pozycji.",
         )
         if odpowiedz != QMessageBox.StandardButton.Yes:
             return
@@ -1018,6 +1082,64 @@ class EkranListaPlac(QWidget):
             polecenia.usun_pozycje_listy_plac,
             opis=f"Usunięcie pozycji nr {pozycja.id} z listy płac nr {lista.numer or lista.id}.",
             pozycja_id=pozycja.id,
+        )
+
+    def _rodzaj_pozycji(self) -> None:
+        """Wpisuje albo poprawia rodzaj umowy pozycji. Odmowę (rodzaj z chwili naliczenia, ryczałt) mówi usługa, ta sama co CLI i strona."""
+        lista = self._zaznaczona_lista()
+        pozycja = self._zaznaczona_pozycja()
+        if lista is None or pozycja is None:
+            return
+        etykiety = {etykieta: kod for kod, etykieta in _RODZAJE.items()}
+        wybor, zatwierdzono = QInputDialog.getItem(
+            self,
+            "Rodzaj umowy pozycji",
+            f"Rodzaj umowy pozycji nr {pozycja.id} z dokumentów z chwili naliczenia. Kwot pozycji to nie zmienia.",
+            [_WYBIERZ_RODZAJ, *etykiety],
+            0,
+            False,
+        )
+        if not zatwierdzono:
+            return
+        if wybor == _WYBIERZ_RODZAJ:
+            QMessageBox.warning(
+                self,
+                "Rodzaj umowy pozycji",
+                f"Wybierz rodzaj umowy pozycji nr {pozycja.id}. Bez wyboru program nic nie zapisuje.",
+            )
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_RODZAJ_POZYCJI,
+            polecenia.ustaw_rodzaj_pozycji_listy_plac,
+            opis=f"Rodzaj umowy pozycji nr {pozycja.id} na liście płac nr {lista.numer or lista.id}.",
+            pozycja_id=pozycja.id,
+            rodzaj=etykiety[wybor],
+        )
+
+    def _autorskie_pozycji(self) -> None:
+        """Wpisuje brutto z praw autorskich pozycji z KUP bez tej kwoty (pozycja sprzed migracji 0343). Ta sama usługa co CLI i strona."""
+        lista = self._zaznaczona_lista()
+        pozycja = self._zaznaczona_pozycja()
+        if lista is None or pozycja is None:
+            return
+        kwota, zatwierdzono = QInputDialog.getText(
+            self,
+            "Brutto z praw autorskich",
+            f"Brutto z praw autorskich pozycji nr {pozycja.id} z dokumentów (zł, z groszami). Kwot wynagrodzenia "
+            "pozycji to nie zmienia; nie może być większe od brutto pozycji.",
+        )
+        if not zatwierdzono:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_AUTORSKIE_POZYCJI,
+            polecenia.ustaw_autorskie_pozycji_listy_plac,
+            opis=f"Brutto z praw autorskich pozycji nr {pozycja.id} na liście płac nr {lista.numer or lista.id}.",
+            pozycja_id=pozycja.id,
+            kwota_tekst=kwota,
         )
 
     def _przekazanie_ppk(self) -> None:
@@ -1044,7 +1166,7 @@ class EkranListaPlac(QWidget):
 
     def _zaksieguj(self) -> None:
         lista = self._zaznaczona_lista()
-        if lista is None or lista.status != STATUS_ZATWIERDZONA or czy_zaksiegowana(lista):
+        if lista is None or lista.status != STATUS_ZATWIERDZONA or self._stany.get(lista.id) != STAN_NIE_ZAKSIEGOWANA:
             return
         odpowiedz = QMessageBox.question(
             self,

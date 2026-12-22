@@ -50,7 +50,7 @@ def test_fep_od_8000_zl_jest_120_zl_na_liscie_i_do_przepisania_do_dra(tmp_path, 
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     assert _fep_pozycji(conn, pozycja_id) == "120.00"
 
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
@@ -135,7 +135,7 @@ def test_pracownik_bez_znacznika_nie_ma_fep_ani_na_liscie_ani_w_dra(tmp_path, co
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     assert _fep_pozycji(conn, pozycja_id) == "0.00"
 
     uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
@@ -156,7 +156,7 @@ def test_znacznik_od_dnia_po_liscie_nie_liczy_fep_w_tym_miesiacu(tmp_path, conn,
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     assert _fep_pozycji(conn, pozycja_id) == "0.00"
 
 
@@ -288,7 +288,7 @@ def _fep_listopad(cfg, conn, kontekst, umowa_id: int) -> str:
     lista_id = _lista(cfg, conn, kontekst)
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
-    )
+    ).id
     return _fep_pozycji(conn, pozycja_id)
 
 
@@ -412,3 +412,56 @@ def test_zlecenie_tej_samej_osoby_co_pracownik_odmawia_bez_zapisu(tmp_path, conn
         _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20")
     assert blad.value.kod == "place.nakladanie"
     assert conn.execute("SELECT COUNT(*) FROM umowa_placowa WHERE rodzaj = 'umowa_zlecenia'").fetchone() == (0,)
+
+
+def test_znacznik_wpisany_po_pozycji_roboczej_odmawia_zatwierdzenia_i_przelicza_sie_po_ponownym_dodaniu(tmp_path, conn, kontekst):
+    # Pozycja za listopad dodana bez znacznika: składka FEP 0. Znacznik od 1.11.2026 wpisany potem. Zatwierdzenie
+    # odmawia, bo składka 120,00 zł (8000 × 1,5 %) nie stoi w pozycji. Po usunięciu i ponownym dodaniu pozycja liczy się
+    # z FEP i lista się zatwierdza.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
+    ).id
+    assert _fep_pozycji(conn, pozycja_id) == "0.00"
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, od_dnia_tekst="2026-11-01", podstawa="pod ziemią"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    assert blad.value.kod == "place.fep"
+    assert conn.execute("SELECT status FROM lista_plac WHERE id = ?", (lista_id,)).fetchone()[0] == "roboczy"
+
+    uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja_id)
+    nowa_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
+    ).id
+    assert _fep_pozycji(conn, nowa_id) == "120.00"
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+
+
+def test_zakonczenie_znacznika_po_pozycji_roboczej_odmawia_zatwierdzenia(tmp_path, conn, kontekst):
+    # Znacznik od 1.10.2026 bez końca: pozycja za listopad ma FEP 120,00 zł. Potem znacznik zakończony 31.10.2026, więc
+    # listopad już nie ma obowiązku. Pozycja niesie starą składkę, zatwierdzenie odmawia.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    umowa_id = _umowa(cfg, conn, kontekst)
+    uslugi_place.ustaw_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, od_dnia_tekst="2026-10-01", podstawa="pod ziemią"
+    )
+    lista_id = _lista(cfg, conn, kontekst)
+    pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id, brutto_tekst="8000,00"
+    ).id
+    assert _fep_pozycji(conn, pozycja_id) == "120.00"
+    uslugi_place.zakoncz_znacznik_fep(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, do_dnia_tekst="2026-10-31"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+    assert blad.value.kod == "place.fep"
+    assert "pozycja-usun" in str(blad.value)

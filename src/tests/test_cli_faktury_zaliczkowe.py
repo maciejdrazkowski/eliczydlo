@@ -28,6 +28,7 @@ _WSPOLNE = (
     "--adres-l1", "ul. Nabywcy 5",
     "--adres-l2", "00-002 Testowo",
     "--pozycja", "Projekt:1:szt:3000.00:23",
+    "--jst", "nie", "--gv", "nie",
     "--tryb-vat", "vat",
 )
 
@@ -56,6 +57,20 @@ def test_zaliczka_bez_daty_otrzymania_odmawia_przed_numerem(spolka, capsys):
     assert _ile(spolka, "faktura_sprzedazy") == 0
 
 
+def test_zaliczka_z_kwota_zero_odmawia_bez_sladu_stosu(spolka, capsys):
+    """Nowa zaliczka z kwotą 0,00 to odmowa `BŁĄD:` przed numerem: zero niesie tylko korekta KOR_ZAL. Przed
+    poprawką `DaneFaktury` rzucał ValueError dopiero przy budowie treści, czyli jako ślad stosu."""
+    kod = main([
+        "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
+        "--kwota-zaplaty", "0", "--stawka", "23", "--data-otrzymania", "2027-03-10",
+    ])
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD:" in wyjscie
+    assert "musi być dodatnia" in wyjscie
+    assert _ile(spolka, "faktura_sprzedazy") == 0
+
+
 def test_zaliczka_offline_z_awaria_przekazuje_przypadek_do_uslugi(spolka, monkeypatch):
     """`--tryb offline --awaria komunikat` nie może zostać zwykłym offline24: przy komunikacie o awarii
     faktury nie przesyła się do KSeF (art. 106nha pkt 2). Test sprawdza przekazanie przypadek do usługi:
@@ -78,6 +93,40 @@ def test_zaliczka_offline_z_awaria_przekazuje_przypadek_do_uslugi(spolka, monkey
     assert len(wolania) == 1
     assert wolania[0]["tryb"] == "offline"
     assert wolania[0]["offline_przypadek"] == "komunikat"
+
+
+@pytest.mark.parametrize("flaga, oczekiwane", [([], False), (["--potwierdz-9a"], True)], ids=["bez-flagi", "z-flaga"])
+def test_zaliczka_przekazuje_potwierdzenie_9a_do_adaptera(spolka, monkeypatch, flaga, oczekiwane):
+    """Art. 9a ust. 3 PIT: `--potwierdz-9a` idzie do adaptera jako `potwierdzono_9a=True`, bez flagi jako False.
+    Szpieg kończy wołanie wyjątkiem, bo do zapisu w tym teście nie dochodzi."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    wolania: list[dict] = []
+
+    def szpieg(*_args, **kwargs):
+        wolania.append(kwargs)
+        raise RuntimeError("szpieg")
+
+    monkeypatch.setattr(klienci_polecenia, "wystaw_zaliczke_lub_rozliczenie", szpieg)
+    with pytest.raises(RuntimeError, match="szpieg"):
+        main([
+            "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
+            "--kwota-zaplaty", "1230.00", "--stawka", "23", "--data-otrzymania", "2027-03-10",
+            *flaga,
+        ])
+    assert wolania[0]["potwierdzono_9a"] is oczekiwane
+
+
+def test_zaliczka_z_potwierdzeniem_9a_na_spolce_odmawia_przed_numerem(spolka, capsys):
+    """Potwierdzenie art. 9a dotyczy JDG. Spółka dostaje odmowę z adaptera, zanim powstanie numer faktury."""
+    kod = main([
+        "--config", str(spolka), "faktury", "zaliczka", *_WSPOLNE,
+        "--kwota-zaplaty", "1230.00", "--stawka", "23", "--data-otrzymania", "2027-03-10",
+        "--forma-zaplaty", "rachunek", "--potwierdz-9a",
+    ])
+    assert kod == 1
+    assert "Potwierdzenie art. 9a ust. 3 ustawy o PIT dotyczy JDG" in capsys.readouterr().out
+    assert _ile(spolka, "faktura_sprzedazy") == 0
 
 
 def test_rozliczenie_okresowe_bez_data_sprzedazy_odmawia_przed_numerem(spolka, capsys):
@@ -105,6 +154,7 @@ def test_zaliczka_z_usluga_art19a_odmawia_przed_numerem(spolka, capsys, termin):
 
 
 _JDG_WSPOLNE = (
+    "--jst", "nie", "--gv", "nie",
     "--nip", "1111111111",
     "--nazwa", "Nabywca Testowy",
     "--adres-l1", "ul. Nabywcy 5",

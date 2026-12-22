@@ -9,6 +9,7 @@ sprawdza ten sam widżet bez stanu kopii."""
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,7 @@ from eliczydlo.gui.stan_kopii import StanKopii
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.kpir.stan import StanKsiegi
 from eliczydlo.uslugi.pulpit import DanePulpitu
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot, oznacz_profil_vat
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
 ROK = 2026
@@ -199,6 +200,19 @@ def test_okno_zdalne_pokazuje_w_stopce_pulpitu_kopie_z_serwera_jak_pasek(serwer:
     assert ", bez połączenia, tylko do odczytu, rok 2026." in etykieta.text()
 
 
+def test_stopka_okna_zdalnego_datuje_dane_chwila_kopii_a_nie_odczytu(serwer: Serwer):
+    """Pulpit w oknie zdalnym czyta kopię ksiąg (`odczyt_lokalny`), więc stopka „Dane na dzień”
+    ma mówić o chwili pobrania kopii. Kopia z 10.12.2026 12:00 czasu lokalnego daje stopkę
+    „Dane na dzień 10.12.2026, 12:00”. Bez poprawki pokazałaby dzisiejszą datę (C090#5).
+    """
+    watek = serwer.uruchom()
+    watek._stan_kopii = StanKopii(pobrano=_TERAZ_PULPITU.astimezone(UTC))
+    okno = serwer.okno(watek)
+    etykieta = okno._ekran_pulpit._etykieta_zrodla
+    serwer.qtbot.waitUntil(lambda: "rok 2026" in etykieta.text(), timeout=60000)
+    assert okno._stopka.tekst() == "Dane na dzień 10.12.2026, 12:00"
+
+
 def test_okno_zdalne_bez_sieci_mowi_w_stopce_o_trybie_tylko_do_odczytu(serwer: Serwer):
     serwer.zatrzymaj(serwer.uruchom())
     watek = serwer.uruchom(rozlaczone=True)
@@ -349,10 +363,11 @@ def test_inna_odmowa_odczytu_serwera_zostaje_oknem_bledu(serwer: Serwer, zapadka
     assert podmioty._banner_polaczenia.isHidden()
 
 
-def test_odmowa_roku_niekompletnego_z_serwera_jest_odmowa_daniny_bez_okna_bledu(serwer: Serwer, zapadka_okien_bledu):
-    """Rok bez remanentu: serwer odmawia daniny kodem `kpir.rok_niekompletny`
-    (`KpirError`). Odmowa wraca przez kodek jako ta sama klasa co lokalnie, więc
-    ekran PIT-11 pokazuje ją pod wynikiem daniny, bez okna błędu. Ekran czyta dane
+def test_odmowa_roku_niekompletnego_liczona_z_kopii_pokazuje_sie_pod_danina_bez_okna_bledu(serwer: Serwer, zapadka_okien_bledu):
+    """Rok bez remanentu: danina i PIT-11 czytają kopię laptopa (`klienci/zdalne.py`, ODCZYTY_LOKALNE,
+    wiersze 115 i 188), więc odmowa `kpir.rok_niekompletny` (`KpirError`) powstaje lokalnie, bez
+    łącza i kodeka. Test sprawdza, że ekran PIT-11 pokazuje tę odmowę pod wynikiem daniny
+    i nie zgłasza jej oknem błędu. Przejście klasy przez kodek nie jest tu sprawdzane. Ekran czyta dane
     przy pokazaniu, nie przy starcie okna, więc sam start nie zgłasza tej odmowy."""
     watek = serwer.uruchom()
     okno = serwer.okno(watek)
@@ -362,4 +377,45 @@ def test_odmowa_roku_niekompletnego_z_serwera_jest_odmowa_daniny_bez_okna_bledu(
     ekran = okno._ekran_pit11_danina
     serwer.qtbot.waitUntil(lambda: "Danina nie została policzona" in ekran._danina_tresc.text(), timeout=60000)
     assert f"Brak remanentu początkowego dla roku {ROK}." in ekran._danina_tresc.text()
+    assert list(zapadka_okien_bledu) == []
+
+
+def test_skrzynka_bez_sieci_liczy_sie_z_kopii_i_mowi_ze_certyfikat_niesprawdzony(serwer: Serwer, zapadka_okien_bledu):
+    """Skrzynka bez połączenia: certyfikat KSeF leży na serwerze, więc pozycje idą z kopii, a pas źródeł
+    mówi wprost, że certyfikat nie został sprawdzony. Bez okna błędu i bez stanu 5. Po odzyskaniu połączenia
+    („Odśwież kopię”) okno czyta skrzynkę z serwera, więc pas znika.
+
+    Pas znika tylko wtedy, gdy na serwerze liczy się KAŻDE źródło, więc serwer tego testu ma pełny config
+    i profil VAT (jak w `test_uslugi_skrzynka.py`). Bez sekcji [sekrety] źródło „Certyfikat KSeF” odmawia
+    także po odzyskaniu połączenia i pas zostaje."""
+    dane = serwer.cfg.dane_surowe
+    serwer.cfg = replace(
+        serwer.cfg,
+        dane_surowe={
+            **dane,
+            "podatnik": {**dane["podatnik"], "data_urodzenia": date(1980, 1, 1), "email": "jan@testowy.pl"},
+            "podatki": {"kod_urzedu_skarbowego": "2213", "nip_pracodawcow": ["9999999999"]},
+            "jpk": {"kwota_przychodu_2024": "1000"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": "sekrety"},
+        },
+    )
+    conn = db.polacz(serwer.sciezka_bazy)
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    conn.close()
+    serwer.zatrzymaj(serwer.uruchom())
+    watek = serwer.uruchom(rozlaczone=True)
+    okno = serwer.okno(watek)
+    skrzynka = okno._ekran_skrzynka
+    serwer.qtbot.waitUntil(lambda: skrzynka._skrzynka is not None and not skrzynka._zajety, timeout=60000)
+    assert not skrzynka._pas_zrodel.isHidden()
+    assert "Certyfikat KSeF: nie został sprawdzony" in skrzynka._pas_zrodel.text()
+    assert list(zapadka_okien_bledu) == []
+
+    watek.lacze.rozlaczone = False
+    okno._pasek_kopii.przycisk_odswiez.click()
+    serwer.qtbot.waitUntil(
+        lambda: any(w[1] == "pobierz_skrzynke_pracy" for w in watek.lacze.wywolania) and not skrzynka._zajety,
+        timeout=60000,
+    )
+    assert skrzynka._pas_zrodel.isHidden(), skrzynka._pas_zrodel.text()
     assert list(zapadka_okien_bledu) == []

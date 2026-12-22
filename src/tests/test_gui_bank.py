@@ -28,10 +28,13 @@ from datetime import date
 from pathlib import Path
 
 import pytest
-from PySide6.QtWidgets import QDialog, QFileDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
 
 from decimal import Decimal
 
+from eliczydlo.bank.dopasowanie import WierszDoPrzejrzenia
+from eliczydlo.bank.reguly import PropozycjaWpisu, Regula
+from eliczydlo.bank.salda import RozjazdSalda
 from eliczydlo.bledy import BankError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -39,8 +42,12 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.bank import EkranBank, _DialogRozstrzygniecia, _ImportCsvDialog
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir.roznice_kursowe import WierszDoPoprawy
+from eliczydlo.uslugi.bank import DecyzjaPropozycji
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
+from tests.test_bank_roznice_kursowe import _rachunek, _stan_sprzed_poprawki
 
 ROK = 2026
 OKRES = f"{ROK}-01"
@@ -239,6 +246,85 @@ def test_import_mt940_z_ekranu_mutuje_i_pokazuje_wynik(qtbot, watek_gotowy, monk
     conn = db.polacz(sciezka_bazy)
     assert conn.execute("SELECT count(*) FROM wyciag_pozycja WHERE typ_zrodla = 'mt940'").fetchone()[0] == 20
     conn.close()
+
+
+def test_import_mt940_pokazuje_tytul_mt940(qtbot, watek_gotowy, monkeypatch):
+    # Wynik importu MT940 nosi tytuł MT940: okno z tytułem CSV myliło, który import się wykonał.
+    cfg, watek, _ = watek_gotowy
+    tytuly: list[str] = []
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileName",
+        lambda *args, **kwargs: (str(FIXTURE_MT940), "Wyciąg MT940 (*.mt940 *.sta)"),
+    )
+    monkeypatch.setattr(QMessageBox, "information", lambda parent, tytul, tekst, *a, **kw: tytuly.append(tytul))
+
+    ekran = EkranBank(cfg, watek)
+    ekran._importuj_mt940()
+    qtbot.waitUntil(lambda: bool(tytuly), timeout=5000)
+    assert tytuly == ["Import wyciągu MT940"]
+
+
+def test_zwrot_zaliczki_bez_wpisanego_id_odmawia_i_nic_nie_wysyla(qtbot, watek_gotowy, monkeypatch):
+    # Pusty numer nie jest cichą jedynką: okno odmawia i nic nie idzie do usługi.
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    zlecenia: list[dict] = []
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("", True))
+    monkeypatch.setattr(QMessageBox, "warning", lambda parent, tytul, tekst, *a, **kw: ostrzezenia.append(tekst))
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append(k))
+
+    ekran._zaliczka_z_wyciagu()
+
+    assert zlecenia == []
+    assert len(ostrzezenia) == 1
+
+
+def test_zwrot_zaliczki_wysyla_wpisane_numery(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    odpowiedzi = iter([("12", True), ("7", True)])
+    zlecenia: list[dict] = []
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append(k))
+
+    ekran._zaliczka_z_wyciagu()
+
+    assert [(z["pozycja_id"], z["faktura_id"]) for z in zlecenia] == [(12, 7)]
+
+
+def test_blad_pominietych_propozycji_wraca_do_ekranu_banku(qtbot, watek_gotowy, monkeypatch):
+    # Bez rejestracji błąd odczytu pominiętych szedł do domyślnego odbiorcy, a ekran zostawał zasłonięty.
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    pokazane: list[str] = []
+    monkeypatch.setattr(ekran_bank, "pokaz_blad_domenowy", lambda _ekran, wyjatek: pokazane.append(str(wyjatek)))
+    ekran._ustaw_zajety(True)
+
+    watek.router_bledow.obsluz(ekran_bank._POL_POMINIETE, RuntimeError("odczyt pominiętych"))
+
+    assert pokazane == ["odczyt pominiętych"]
+    assert not ekran._zaslona.isVisibleTo(ekran)
+
+
+def test_pokaz_zeruje_pominiete_z_poprzedniego_okresu(qtbot, watek_gotowy, monkeypatch):
+    # Pominięte propozycje poprzedniego okresu nie mogą dopisać się do etykiety nowego, zanim przyjdzie odczyt.
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    ekran._pominiete = (object(),)
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: None)
+    ekran._pole_okres.setText(OKRES)
+
+    ekran._pokaz()
+
+    assert ekran._pominiete == ()
 
 
 def test_bramka_krok2_pusta_gdy_brak_nierozliczonych(qtbot, watek_gotowy, pomost_zadan):
@@ -612,6 +698,83 @@ def test_zatwierdz_dopasowanie_z_adaptera_regeneruje_plik_eksportu(tmp_path, con
     assert pozostale == ()
 
 
+def test_rozdzial_z_okna_przekazuje_przydzialy_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Rozdziel wpłatę…”: tekst `ID:KWOTA; ID:KWOTA` z pola zamienia się na pary (id, tekst kwoty) i idzie do
+    `polecenia.rozdziel_wplate`. Sumę i resztę sprawdza usługa; atrapa tylko zapamiętuje argumenty."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1353.00"), opis="przelew za dwie faktury"
+        ),
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs)
+
+    monkeypatch.setattr(gui_polecenia, "rozdziel_wplate", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QInputDialog.getText",
+        lambda *a, **k: ("12:1230,00; 13:123,00", True),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozdziel()
+
+        qtbot.waitUntil(lambda: przekazane.get("przydzialy") == [(12, "1230,00"), (13, "123,00")], timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cofnij_przypisanie_z_okna_przekazuje_pozycje_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Cofnij przypisanie…”: numer pozycji z dialogu idzie do `polecenia.cofnij_przypisanie`, tą samą usługą
+    co CLI `bank cofnij-przypisanie` i strona."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("1230.00"), opis="przelew"
+        ),
+    )
+    przekazane: list[int] = []
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.append(pozycja_id)
+
+    monkeypatch.setattr(gui_polecenia, "cofnij_przypisanie", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (7, True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._cofnij_przypisanie()
+
+        qtbot.waitUntil(lambda: przekazane == [7], timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_oznacz_bez_dopasowania_z_adaptera_mutuje_bez_regeneracji_eksportu(
     tmp_path, conn, kontekst
 ):
@@ -696,8 +859,8 @@ def test_okres_nie_w_formacie_rrrr_mm_odmawia_przed_zapytaniem(qtbot, watek_goto
 
 
 def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path, pomost_zadan, monkeypatch):
-    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o rodzaj składki i jej kwotę i przekazuje je do usługi.
-    Przelew 200,00 zł na rachunek składkowy z rodzajem składki zdrowotnej daje wpłatę 200,00 zł."""
+    """Uwaga 6: dialog zatwierdzenia przelewu ZUS pyta o podział składek i przekazuje go do usługi.
+    Przelew 200,00 zł na rachunek składkowy z podziałem na składkę zdrowotną 200,00 zł daje wpłatę 200,00 zł."""
     from eliczydlo.gui.screens import bank as ekran_bank
     from eliczydlo.podatki import wplaty
 
@@ -717,8 +880,7 @@ def test_zatwierdzenie_zus_z_ekranu_przekazuje_kwote_zdrowotnej(qtbot, tmp_path,
 
     def _wypelnij_i_zaakceptuj(self) -> QDialog.DialogCode:
         self._okres.setText("2026-11")
-        self._rodzaj.setCurrentText("skladka_zdrowotna")
-        self._kwota_zdrowotnej.setText("200,00")
+        self._pola_podzialu["skladka_zdrowotna"].setText("200,00")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(ekran_bank._DialogZatwierdzeniaPropozycji, "exec", _wypelnij_i_zaakceptuj)
@@ -786,7 +948,7 @@ def test_cofniecie_decyzji_z_ekranu_usuwa_wplate_utworzona(qtbot, tmp_path, pomo
         qtbot.addWidget(ekran)
         _pokaz_i_czekaj(qtbot, ekran)
         qtbot.waitUntil(lambda: ekran._tabela_decyzji.rowCount() == 1, timeout=5000)
-        assert ekran._decyzje[0].wplata_utworzona is True
+        assert ekran._decyzje[0].wplaty[0].utworzona is True
         ekran._tabela_decyzji.selectRow(0)
         assert ekran._przycisk_cofnij.isEnabled()
         ekran._cofnij()
@@ -1111,6 +1273,7 @@ def test_propozycje_wpisow_widoczne_na_ekranie_i_niczego_nie_ksieguja_sam(
     from eliczydlo.podatki import mikrorachunek
 
     def przygotuj(conn: sqlite3.Connection) -> None:
+        _rachunek_wlasny(conn, "PL0", "PLN")
         _dodaj_pozycje(
             conn,
             kwota=Decimal("-1073.00"),
@@ -1464,6 +1627,631 @@ def test_odmowa_cofnij_brak_odblokowuje_ekran_i_pokazuje_powod(qtbot, tmp_path, 
         assert not ekran._zaslona.isVisibleTo(ekran)
         assert ekran._przycisk_dopasuj.isEnabled()
         assert ekran._przycisk_rozdziel_zakupu.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_nie_zostawia_zapadki_i_cofniecie_nie_zdejmuje_cudzej_pozycji(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Uwaga 15 recenzji W53. Odmowa rozdziału zostawiała w oknie numer pozycji „w trakcie”, a udane cofnięcie
+    przypisania zdejmowało z listy tę pozycję, a nie swoją. Scenariusz: rozdział pozycji 7 odmawia (`_blad`), potem
+    cofnięcie przypisania pozycji 9 idzie OK. Pozycja 7 musi zostać na liście, zapadka wyzerowana w obu drogach.
+    Bez poprawki zapadka wskazuje pozycję 7 i zdejmuje ją z listy po udanym cofnięciu.
+    """
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    cfg, watek, _sciezka = _uruchom_watek(qtbot, pomost_zadan, tmp_path, lambda conn: None)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        monkeypatch.setattr(ekran_bank, "pokaz_blad_domenowy", lambda *_a, **_k: None)
+        wyslane: list[str] = []
+        monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+        monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _w, pol, *_a, **_k: wyslane.append(pol))
+        monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *_a, **_k: (9, True))
+        monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+
+        ekran._pozycja_w_trakcie_rozstrzygania = 7
+        ekran._blad("rozdzial-7", RuntimeError("odmowa rozdziału"))
+        assert ekran._pozycja_w_trakcie_rozstrzygania is None
+
+        ekran._pozycja_w_trakcie_rozstrzygania = 7
+        ekran._cofnij_przypisanie()
+        assert ekran._pozycja_w_trakcie_rozstrzygania is None
+        assert wyslane == [ekran_bank._POL_COFNIJ_PRZYPISANIE]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _rozliczenia_w_bazie(sciezka_bazy) -> list[tuple]:
+    polaczenie = db.polacz(sciezka_bazy)
+    try:
+        wiersze = polaczenie.execute(
+            "SELECT id, rozrachunek_id, zapis_id, wyciag_pozycja_id FROM rozliczenie_rozrachunku ORDER BY id"
+        )
+        return [tuple(w) for w in wiersze.fetchall()]
+    finally:
+        polaczenie.close()
+
+
+def test_rozlicz_rozrachunek_z_okna_zapisuje_wiersz_po_cofnieciu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Sukces „Rozlicz rozrachunek…” z okna. Po domknięciu i cofnięciu rozliczenia wpłata 5350,00 zł wraca do
+    ksiąg jako zapis rozliczający, a okno zapisuje rozliczenie na całą kwotę zobowiązania: wiersz w bazie się pojawia,
+    rozrachunek jest zamknięty, a powiązanie z pozycją wyciągu zostaje puste (rozliczenie ręczne, bez wyciągu)."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    cfg_spolki = _cfg(tmp_path, "sp_zoo")
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _zobowiazanie_eur_w_spolce(cfg_spolki, conn, "-5350.00"),
+        forma_prawna="sp_zoo",
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        komunikaty = _nie_pokazuj_okien(monkeypatch)
+
+        ekran._domknij_rozrachunki()
+        qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+        _, rozrachunek_id, zapis_id, _ = _rozliczenia_w_bazie(sciezka_bazy)[0]
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            ksiegi_rozrachunki.cofnij_rozliczenie(polaczenie, rozliczenie_id=_rozliczenia_w_bazie(sciezka_bazy)[0][0])
+            polaczenie.commit()
+        finally:
+            polaczenie.close()
+        assert _rozliczenia_w_bazie(sciezka_bazy) == []
+
+        odpowiedzi = iter([(rozrachunek_id, True), (zapis_id, True)])
+        monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: next(odpowiedzi))
+        monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("", True))
+        ekran._rozlicz_rozrachunek()
+        qtbot.waitUntil(lambda: len(komunikaty) == 2, timeout=5000)
+
+        assert komunikaty[-1].endswith("zapisane.")
+        assert [w[1:] for w in _rozliczenia_w_bazie(sciezka_bazy)] == [(rozrachunek_id, zapis_id, None)]
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            assert ksiegi_rozrachunki.rozrachunek(polaczenie, rozrachunek_id).rozliczony
+        finally:
+            polaczenie.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cofniecie_rozliczenia_z_okna_zdejmuje_wiersz(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Sukces „Cofnij rozliczenie…” z okna. Po domknięciu z wyciągu wiersz `rozliczenie_rozrachunku` istnieje;
+    po cofnięciu znika, rozrachunek wraca do otwartych, a zapisy w księgach zostają (ich liczba bez zmian)."""
+    from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
+
+    cfg_spolki = _cfg(tmp_path, "sp_zoo")
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _zobowiazanie_eur_w_spolce(cfg_spolki, conn, "-5350.00"),
+        forma_prawna="sp_zoo",
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        komunikaty = _nie_pokazuj_okien(monkeypatch)
+
+        ekran._domknij_rozrachunki()
+        qtbot.waitUntil(lambda: len(komunikaty) == 1, timeout=5000)
+        rozliczenie_id, rozrachunek_id, _, _ = _rozliczenia_w_bazie(sciezka_bazy)[0]
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            dekrety_przed = polaczenie.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+        finally:
+            polaczenie.close()
+
+        monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: (rozliczenie_id, True))
+        ekran._cofnij_rozliczenie()
+        qtbot.waitUntil(lambda: len(komunikaty) == 2, timeout=5000)
+
+        assert komunikaty[-1] == "Rozliczenie cofnięte; zapisy zostały bez zmian."
+        assert _rozliczenia_w_bazie(sciezka_bazy) == []
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            assert not ksiegi_rozrachunki.rozrachunek(polaczenie, rozrachunek_id).rozliczony
+            assert polaczenie.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+        finally:
+            polaczenie.close()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_rozliczenia_z_okna_odblokowuje_przyciski(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Odmowa „Rozlicz rozrachunek…” i „Cofnij rozliczenie…” dla nieistniejących numerów: okno pokazuje komunikat
+    z programu i zostawia przyciski czynne. Przed poprawką odmowy tych poleceń nie było w routerze błędów, więc
+    ekran zostawał zablokowany na „Wczytywanie danych…” i nie pokazywał żadnego powodu."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    cfg_spolki = _cfg(tmp_path, "sp_zoo")
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _zobowiazanie_eur_w_spolce(cfg_spolki, conn, "-5350.00"),
+        forma_prawna="sp_zoo",
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        komunikaty = _nie_pokazuj_okien(monkeypatch)
+        bledy: list[str] = []
+        monkeypatch.setattr(ekran_bank, "pokaz_blad_domenowy", lambda _okno, wyjatek: bledy.append(str(wyjatek)))
+        polaczenie = db.polacz(sciezka_bazy)
+        try:
+            rozrachunek_id = int(polaczenie.execute("SELECT id FROM rozrachunek").fetchone()[0])
+        finally:
+            polaczenie.close()
+
+        odpowiedzi = iter([(rozrachunek_id, True), (999999, True)])
+        monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: next(odpowiedzi))
+        monkeypatch.setattr(QInputDialog, "getText", lambda *_a, **_k: ("", True))
+        ekran._rozlicz_rozrachunek()
+        qtbot.waitUntil(lambda: len(bledy) == 1, timeout=5000)
+        assert "999999" in bledy[0]
+        assert ekran._przycisk_rozlicz.isEnabled()
+        assert ekran._przycisk_cofnij_rozliczenie.isEnabled()
+
+        monkeypatch.setattr(QInputDialog, "getInt", lambda *_a, **_k: (999999, True))
+        ekran._cofnij_rozliczenie()
+        qtbot.waitUntil(lambda: len(bledy) == 2, timeout=5000)
+        assert "999999" in bledy[1]
+        assert ekran._przycisk_rozlicz.isEnabled()
+        assert ekran._przycisk_cofnij_rozliczenie.isEnabled()
+        assert komunikaty == []
+        assert _rozliczenia_w_bazie(sciezka_bazy) == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _zaplata_zakupu_bez_daty(conn: sqlite3.Connection) -> None:
+    """Zapłata 24 600,00 zł dopasowana do faktury zakupu bez daty zlecenia przelewu, jak zostawia dopasowanie."""
+    from tests.test_bank_108g_status import NIP_A, _zakup
+    from tests.test_bank_dopasowanie import _rachunek_wlasny
+
+    _rachunek_wlasny(conn, "PL00", "PLN")
+    faktura_id = _zakup(conn, nr_ksef="KSEF-BEZ-ZL", numer="FZ/BEZ-ZL", nip=NIP_A)
+    pozycja_id = _dodaj_pozycje_wyciagu(
+        conn, data_waluty="2027-01-05", kwota="-24600.00", opis="Przelew za FZ/BEZ-ZL"
+    )
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    conn.commit()
+
+
+def test_ustaw_date_zlecenia_z_ekranu_wola_polecenie_z_pozycja_i_data(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Ekran pokazuje zapłatę za fakturę zakupu bez daty zlecenia. Przycisk „Ustaw datę zlecenia…” jest
+    wyłączony bez zaznaczenia i w trakcie zlecenia, a po wpisaniu daty woła `polecenia.ustaw_date_zlecenia` z tą
+    pozycją i tą datą."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs)
+        przekazane["pozycja_id"] = pozycja_id
+        return None
+
+    class _DataZlecenia:
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return ("2027-01-04", True)
+
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_daty)
+    monkeypatch.setattr(polecenia, "ustaw_date_zlecenia", _zapamietaj)
+    monkeypatch.setattr(ekran_bank, "QInputDialog", _DataZlecenia)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_daty.rowCount() == 1, timeout=5000)
+        assert ekran._tabela_bez_daty.item(0, 2).text() == "Przelew za FZ/BEZ-ZL"
+        assert not ekran._przycisk_data_zlecenia.isEnabled()
+
+        ekran._tabela_bez_daty.selectRow(0)
+        assert ekran._przycisk_data_zlecenia.isEnabled()
+        ekran._ustaw_zajety(True)
+        assert not ekran._przycisk_data_zlecenia.isEnabled()
+        ekran._ustaw_zajety(False)
+        assert ekran._przycisk_data_zlecenia.isEnabled()
+
+        pozycja_id = ekran._zaplaty_bez_daty[0].pozycja_id
+        ekran._ustaw_date_zlecenia()
+        qtbot.waitUntil(lambda: przekazane.get("data_zlecenia") == "2027-01-04", timeout=5000)
+        assert przekazane["pozycja_id"] == pozycja_id
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _okno_rozstrzygniecia_bez_kandydata(qtbot, monkeypatch, *, rodzaj, id_faktury="", mpp=None, kurs=""):
+    """Okno rozstrzygnięcia pozycji bez podpowiedzi, z odpowiedziami zaznaczonymi jak u właściciela.
+    `rodzaj` to zaznaczony radiobutton („sprzedaz”, „zakup”, „brak” albo None), `mpp` to „tak”, „nie” albo None.
+    Modalnego `exec` nikt nie woła: testuje się `_sprobuj_zaakceptowac` i jego wyniki. Zwraca okno i listę
+    tytułów ostrzeżeń."""
+    okno = _DialogRozstrzygniecia(
+        WierszDoPrzejrzenia(pozycja_id=7, kwota=Decimal("-500.00"), opis="przelew za fakture", kandydat=None)
+    )
+    qtbot.addWidget(okno)
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[1]) or QMessageBox.StandardButton.Ok
+    )
+    radiobuttony = {"sprzedaz": okno._rb_sprzedaz, "zakup": okno._rb_zakup, "brak": okno._rb_brak}
+    if rodzaj is not None:
+        radiobuttony[rodzaj].setChecked(True)
+    if rodzaj == "sprzedaz":
+        okno._pole_sprzedaz.setText(id_faktury)
+    if rodzaj == "zakup":
+        okno._pole_zakup.setText(id_faktury)
+    if mpp is not None:
+        (okno._rb_mpp_tak if mpp == "tak" else okno._rb_mpp_nie).setChecked(True)
+    okno._pole_kurs.setText(kurs)
+    return okno, ostrzezenia
+
+
+@pytest.mark.parametrize(
+    ("rodzaj", "id_faktury", "mpp", "kurs", "wybor", "mpp_oczekiwane", "kurs_oczekiwany"),
+    [
+        # Zakup z odpowiedzią o MPP i kursem: odpowiedź „tak” idzie jako True, kurs bez zmian.
+        ("zakup", "1", "tak", "4,2500", ("zakup", 1), True, "4,2500"),
+        ("zakup", "1", "nie", "", ("zakup", 1), False, None),
+        # Brak zaznaczonej odpowiedzi o MPP to None, nie domyślne False.
+        ("zakup", "1", None, "", ("zakup", 1), None, None),
+        # MPP dotyczy tylko zakupu: przy sprzedaży zaznaczone „tak” nie daje odpowiedzi.
+        ("sprzedaz", "2", "tak", "", ("sprzedaz", 2), None, None),
+        # Przy braku dopasowania kurs z pola nie trafia do wyniku.
+        ("brak", "", "tak", "4,2500", ("brak", None), None, None),
+    ],
+)
+def test_rozstrzygniecie_oddaje_wybor_mpp_i_kurs_z_zaznaczonego_okna(
+    qtbot, monkeypatch, rodzaj, id_faktury, mpp, kurs, wybor, mpp_oczekiwane, kurs_oczekiwany
+):
+    okno, ostrzezenia = _okno_rozstrzygniecia_bez_kandydata(
+        qtbot, monkeypatch, rodzaj=rodzaj, id_faktury=id_faktury, mpp=mpp, kurs=kurs
+    )
+    with qtbot.waitSignal(okno.accepted, timeout=1000):
+        okno._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == []
+    assert okno.wybor() == wybor
+    assert okno.mpp() is mpp_oczekiwane
+    assert okno.kurs() == kurs_oczekiwany
+
+
+def test_rozstrzygniecie_bez_zaznaczonego_wyboru_nie_zamyka_okna(qtbot, monkeypatch):
+    okno, ostrzezenia = _okno_rozstrzygniecia_bez_kandydata(qtbot, monkeypatch, rodzaj=None)
+    with qtbot.assertNotEmitted(okno.accepted):
+        okno._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == ["Brak wyboru"]
+
+
+def test_rozstrzygniecie_zakupu_z_nieliczbowym_id_nie_zamyka_okna(qtbot, monkeypatch):
+    okno, ostrzezenia = _okno_rozstrzygniecia_bez_kandydata(
+        qtbot, monkeypatch, rodzaj="zakup", id_faktury="faktura", mpp="tak"
+    )
+    with qtbot.assertNotEmitted(okno.accepted):
+        okno._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == ["Nieprawidłowy id"]
+
+
+def test_podmiot_zmieniony_czysci_wszystkie_listy_ekranu(qtbot, tmp_path, pomost_zadan):
+    """Przełączenie podmiotu zabiera każdą listę, z której przyciski biorą `pozycja_id` albo id wiersza do zapisu:
+    do przejrzenia, propozycje, decyzje, reguły, rozjazdy sald i różnice kursowe. Listy wypełnia sam ekran jego
+    własnymi `_ustaw_*` (te same, które wstawiają dane z odczytu), więc test nie zależy od łańcucha usług.
+    Bez czyszczenia w `_podmiot_zmieniony` któraś asercja poniżej jest czerwona."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        ekran._ustaw_do_przejrzenia(
+            (WierszDoPrzejrzenia(pozycja_id=1, kwota=Decimal("-500.00"), opis="przelew za fakture", kandydat=None),)
+        )
+        ekran._ustaw_propozycje(
+            (
+                PropozycjaWpisu(
+                    pozycja_id=2,
+                    rodzaj="podatek",
+                    rodzaj_wplaty=None,
+                    okres="2026-11",
+                    kwota=Decimal("100.00"),
+                    data_wplaty="2026-12-10",
+                    opis="PODATEK",
+                    uzasadnienie="mikrorachunek",
+                ),
+            )
+        )
+        ekran._ustaw_decyzje(
+            (
+                DecyzjaPropozycji(
+                    pozycja_id=3,
+                    data="2026-12-10",
+                    kwota=Decimal("100.00"),
+                    opis="ZUS",
+                    decyzja="odrzucona",
+                    rodzaj=None,
+                    okres=None,
+                    wplaty=(),
+                ),
+            )
+        )
+        ekran._ustaw_reguly(
+            (Regula(regula_id=1, wzorzec="prowizja", rodzaj="prowizja", etykieta="Prowizja", aktywna=True),)
+        )
+        ekran._ustaw_salda(
+            (
+                RozjazdSalda(
+                    wyciag_id=4,
+                    poprzedni_wyciag_id=5,
+                    rachunek_wlasny=RACHUNEK_WLASNY_CSV,
+                    numer="2",
+                    data_zamkniecia="2026-11-30",
+                    saldo_otwarcia=Decimal("10.00"),
+                    saldo_zamkniecia=Decimal("9.00"),
+                    roznica=Decimal("1.00"),
+                    opis="Otwarcie różni się od zamknięcia poprzedniego wyciągu o 1,00 zł.",
+                    waluta="PLN",
+                    roznica_tekst="1,00 PLN",
+                ),
+            )
+        )
+        ekran._ustaw_roznice(
+            (
+                WierszDoPoprawy(
+                    roznica_id=6,
+                    pozycja_id=7,
+                    typ="zakup",
+                    numer_faktury="FV/1/2026",
+                    waluta="EUR",
+                    brutto=Decimal("1000.00"),
+                    data_platnosci=date(2026, 12, 10),
+                    kwota_waluty=Decimal("1000.00"),
+                    poprawialny=True,
+                ),
+            )
+        )
+
+        listy = (
+            ekran._do_przejrzenia,
+            ekran._propozycje,
+            ekran._decyzje,
+            ekran._reguly,
+            ekran._rozjazdy,
+            ekran._wiersze_roznic,
+        )
+        tabele = (
+            ekran._tabela_do_przejrzenia,
+            ekran._tabela_propozycji,
+            ekran._tabela_decyzji,
+            ekran._tabela_regul,
+            ekran._tabela_sald,
+            ekran._tabela_roznic,
+        )
+        assert all(len(lista) == 1 for lista in listy)
+        assert all(tabela.rowCount() == 1 for tabela in tabele)
+
+        ekran._podmiot_zmieniony(NIP_TESTOWY)
+
+        # `listy` to krotka wartości sprzed zmiany (tuple są niezmienne), więc czyta się atrybuty na nowo.
+        po_zmianie = (
+            ekran._do_przejrzenia,
+            ekran._propozycje,
+            ekran._decyzje,
+            ekran._reguly,
+            ekran._rozjazdy,
+            ekran._wiersze_roznic,
+        )
+        assert all(lista == () for lista in po_zmianie)
+        assert all(tabela.rowCount() == 0 for tabela in tabele)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_ustaw_date_zlecenia_z_ekranu_zapisuje_date_i_odswieza_liste(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno zapisuje datę tą samą usługą co CLI: pozycja dostaje `data_zlecenia`, a po zapisie lista jest pusta."""
+    from eliczydlo.gui.screens import bank as ekran_bank
+
+    class _DataZlecenia:
+        @staticmethod
+        def getText(*_args, **_kwargs):
+            return ("2027-01-04", True)
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_daty)
+    monkeypatch.setattr(ekran_bank, "QInputDialog", _DataZlecenia)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_daty.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_bez_daty.selectRow(0)
+        ekran._ustaw_date_zlecenia()
+        qtbot.waitUntil(lambda: ekran._tabela_bez_daty.rowCount() == 0, timeout=5000)
+
+        conn = db.polacz(sciezka_bazy)
+        try:
+            zapisana = conn.execute(
+                "SELECT data_zlecenia FROM wyciag_pozycja WHERE opis = 'Przelew za FZ/BEZ-ZL'"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert zapisana == "2027-01-04"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _stan_roznic_jak_w_testach_roznic(conn: sqlite3.Connection) -> None:
+    """Remanent początkowy i rachunek w złotych jak w `conn` z test_bank_roznice_kursowe, potem stan po migracji 0280."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    _rachunek(conn, "PL0", "PLN")
+    _stan_sprzed_poprawki(conn)
+
+
+def test_roznice_kursowe_z_watku_bazy_pokazuja_wiersz_i_poprawka_przelicza_kpir(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Ekran Bank czyta różnice kursowe przez wątek bazy, tak jak strona i CLI. Stan po migracji 0280: faktura
+    zakupu 1000,00 EUR (netto po kursie NBP 4310,00 zł) i zapłata 2100,00 zł z konta w złotych z kwotą w walucie
+    1000,00 EUR. Wiersz ma się pokazać bez okna błędu, a „Popraw kwotę…” ma się włączyć.
+    Poprawka na 500,00 EUR: część NBP 4310,00 x 500 / 1000 = 2155,00 zł, różnica 2100,00 - 2155,00 = -55,00 zł,
+    czyli przychód 55,00 zł w kol. 10. Stary wpis 2210,00 zł idzie w storno: kol. 10 to 2210 - 2210 + 55 = 55,00 zł."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, przygotuj=_stan_roznic_jak_w_testach_roznic
+    )
+    bledy: list[BaseException] = []
+    okna: list[str] = []
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.pokaz_blad_domenowy", lambda rodzic, wyjatek: bledy.append(wyjatek)
+    )
+    for metoda in ("warning", "critical", "information"):
+        monkeypatch.setattr(QMessageBox, metoda, lambda *a, _m=metoda, **k: okna.append(_m))
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: okna.append("exec") or 0)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._pole_okres.setText(OKRES)
+        ekran._pokaz()
+        qtbot.waitUntil(lambda: ekran._tabela_roznic.rowCount() == 1, timeout=5000)
+        assert ekran._tabela_roznic.item(0, 3).text() == "1000.00 EUR"
+
+        ekran._tabela_roznic.selectRow(0)
+        assert ekran._przycisk_popraw_roznice.isEnabled()
+
+        monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("500.00", True))
+        ekran._popraw_roznice()
+        qtbot.waitUntil(lambda: ekran._tabela_roznic.item(0, 3).text() == "500.00 EUR", timeout=5000)
+
+        conn = db.polacz(sciezka_bazy)
+        try:
+            roznice = conn.execute(
+                "SELECT kwota_waluty, wartosc_nbp_pln, wartosc_platnosci_pln FROM roznica_kursowa"
+            ).fetchall()
+            kol10 = [
+                Decimal(k)
+                for (k,) in conn.execute(
+                    "SELECT kol10_pozostale_przychody FROM kpir_wpis WHERE zrodlo_typ = 'dowod_wewnetrzny' ORDER BY id"
+                )
+            ]
+        finally:
+            conn.close()
+        assert [tuple(r) for r in roznice] == [("500.00", "2155.00", "2100.00")]
+        assert kol10 == [Decimal("2210"), Decimal("-2210"), Decimal("55")]
+        assert bledy == []
+        assert okna == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _zaplata_zakupu_bez_mpp(conn: sqlite3.Connection) -> int:
+    """Zapłata 24 600,00 zł dopasowana do faktury zakupu bez znacznika MPP, jak zostawia dopasowanie automatyczne
+    (`zaplata_mpp` NULL). Zwraca id pozycji wyciągu."""
+    from tests.test_bank_108g_status import NIP_A, _zakup
+    from tests.test_bank_dopasowanie import _rachunek_wlasny
+
+    _rachunek_wlasny(conn, "PL00", "PLN")
+    faktura_id = _zakup(conn, nr_ksef="KSEF-BEZ-MPP", numer="FZ/BEZ-MPP", nip=NIP_A)
+    pozycja_id = _dodaj_pozycje_wyciagu(conn, data_waluty="2027-01-05", kwota="-24600.00", opis="Przelew za FZ/BEZ-MPP")
+    conn.execute("UPDATE wyciag_pozycja SET faktura_zakupu_id = ? WHERE id = ?", (faktura_id, pozycja_id))
+    conn.commit()
+    return pozycja_id
+
+
+def test_znacznik_mpp_z_ekranu_zapisuje_tak_i_zdejmuje_zaplate_z_listy(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno: zapłata bez znacznika MPP jest na liście, a odpowiedź „tak” w pytaniu woła `polecenia.ustaw_znacznik_mpp`
+    z id pozycji i `zaplata_mpp=True`. Po zapisie lista jest pusta, a w bazie stoi `zaplata_mpp = 1`."""
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_mpp)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_mpp.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_bez_mpp.selectRow(0)
+        ekran._ustaw_znacznik_mpp()
+        qtbot.waitUntil(lambda: ekran._tabela_bez_mpp.rowCount() == 0, timeout=5000)
+
+        conn = db.polacz(sciezka_bazy)
+        try:
+            zapisany = conn.execute(
+                "SELECT zaplata_mpp FROM wyciag_pozycja WHERE opis = 'Przelew za FZ/BEZ-MPP'"
+            ).fetchone()[0]
+        finally:
+            conn.close()
+        assert zapisany == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_znacznik_mpp_odmowa_odblokowuje_przycisk(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno: odmowa domeny (zapłata bez faktury zakupu) zostawia zapłatę na liście i odblokowuje przycisk, bo router
+    błędów wywołuje `_blad` i zwalnia zajętość. Bez tego przycisk zostałby wyłączony na stałe."""
+    cfg, watek, _sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_mpp)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    okna_bledu: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "exec", lambda self: okna_bledu.append(self.text()) or QMessageBox.StandardButton.Ok
+    )
+
+    def _odmowa(*_args, **_kwargs):
+        raise BankError("Odmowa testowa.", kod="bank.mpp_nie_dotyczy")
+
+    monkeypatch.setattr(polecenia, "ustaw_znacznik_mpp", _odmowa)
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_mpp.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_bez_mpp.selectRow(0)
+        ekran._ustaw_znacznik_mpp()
+        qtbot.waitUntil(lambda: len(okna_bledu) == 1, timeout=5000)
+        qtbot.waitUntil(lambda: ekran._przycisk_znacznik_mpp.isEnabled(), timeout=5000)
+
+        assert ekran._tabela_bez_mpp.rowCount() == 1
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_znacznik_mpp_anulowanie_pytania_nic_nie_zapisuje(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno zamknięte bez odpowiedzi (Esc albo „Anuluj”) nie może zapisać „nie”: polecenie w ogóle nie idzie."""
+    cfg, watek, _sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, _zaplata_zakupu_bez_mpp)
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Cancel)
+    wyslane: list[object] = []
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+        qtbot.waitUntil(lambda: ekran._tabela_bez_mpp.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_bez_mpp.selectRow(0)
+        monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(a))
+        ekran._ustaw_znacznik_mpp()
+
+        assert wyslane == []
     finally:
         watek.zatrzymaj()
         watek.wait()

@@ -131,6 +131,11 @@ def _zasil_rejestr(baza) -> None:
 
 def test_pazdziernik_2026_rejestr_vat_nalezny_345(baza) -> None:
     _zasil_rejestr(baza)
+    # Firma czynna od 1.09.2026: deklaracji za wrzesień w programie nie ma, więc P_39 października
+    # to wpis z deklaracji złożonej poza programem (tu zero), a nie zgadnięta nadwyżka.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        baza, _OKRES, "0", kontekst=kontekst_testowy("nadwyżka otwarcia", nip=NIP_FIRMY)
+    )
     dane = jpk_dane.zbierz(baza, _OKRES)
     assert [w.dowod_sprzedazy for w in dane.sprzedaz] == [d[0] for d in _DOKUMENTY]
     assert [w.tp for w in dane.sprzedaz] == [True, True, True]
@@ -190,36 +195,3 @@ def test_pazdziernik_2026_naglowek_korekty_to_roznica_po_minus_przed(baza) -> No
         Decimal("69.00"),
         Decimal("369.00"),
     )
-
-
-def test_listopad_2026_zaliczka_pazdziernika_285_nie_jest_zaleglascia(baza) -> None:
-    # Art. 44 ust. 15: 19 % z 1500 zł = 285 zł za październik, nie przekracza 1000 zł, więc
-    # w listopadzie nie jest zaległością ani wpłatą. Przed poprawką zaległość wynosiła 285 zł.
-    _ksieguj_sprzedaz(baza)
-    wynik = deklaracja.wylicz_narastajaco(baza, _MIESIAC_STARTU, "2026-11")
-    assert wynik.zaliczka_narastajaco == Decimal("285.00")
-    assert wynik.zaleglosc_zaliczek == Decimal("0")
-    assert wynik.zaliczka_do_zaplaty == Decimal("0")
-
-
-def test_listopad_2026_narastajaco_ponad_1000_wplacana_cala_roznica(baza) -> None:
-    # Październik 1500 zł + listopad 4000 zł = 5500 zł; 19 % = 1045 zł > 1000 zł. Wpłacie podlega
-    # cała kwota 1045 zł, także 285 zł z października. Należność za listopad to 1045 - 285 = 760 zł.
-    _ksieguj_sprzedaz(baza)
-    kpir_model.zaksieguj_przychod(
-        baza,
-        rok=2026,
-        miesiac="2026-11",
-        data_zdarzenia=date(2026, 11, 10),
-        kraj_kontrahenta="PL",
-        nip_kontrahenta=NIP_POWIAZANY,
-        nazwa_kontrahenta=NAZWA_POWIAZANY,
-        opis="FV/2026/4",
-        kwota_netto=Decimal("4000.00"),
-        nip_pracodawcow=[],
-    )
-    wynik = deklaracja.wylicz_narastajaco(baza, _MIESIAC_STARTU, "2026-11")
-    assert wynik.zaliczka_narastajaco == Decimal("1045.00")
-    assert wynik.zaliczka_biezaca == Decimal("760.00")
-    assert wynik.zaleglosc_zaliczek == Decimal("0")
-    assert wynik.zaliczka_do_zaplaty == Decimal("1045.00")

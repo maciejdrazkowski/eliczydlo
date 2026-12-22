@@ -1,5 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import komunikat, formularz_operacji, formularz_wgrywania with context %}
+{% from "kartoteki/_pola.html" import pole %}
 {% from "rozliczenie/_wspolne.html" import wybor_okresu, kroki_procesu, tabela_problemow %}
 {% block tytul %}Bank{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/tabela_rozwijana.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/bank.css') }}">{% endblock %}
@@ -74,10 +75,14 @@
                     <label><input type="radio" id="m-nie-{{ p.id }}" name="mpp" value="nie"><span>Nie, zwykłym przelewem</span></label>
                   </div>
                 </fieldset>
+                <div class="pole">
+                  <label for="dz-{{ p.id }}">Przy fakturze zakupu: data zlecenia przelewu (dzień z potwierdzenia banku; puste, gdy nieznana). Bez niej program nie ocenia rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu</label>
+                  <input type="date" id="dz-{{ p.id }}" name="data_zlecenia">
+                </div>
                 <button type="submit">Rozstrzygnij</button>
               </form>
               <p class="przypis">„Brak dopasowania” znaczy: żadna faktura nie pasuje do tej pozycji.</p>
-              <div id="wynik-pozycji-{{ p.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-pozycji-{{ p.id }}" aria-live="polite"></div>
             </td>
           </tr>
         </tbody>
@@ -91,6 +96,141 @@
   {% endif %}
 </section>
 
+<section aria-labelledby="naglowek-bez-daty">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-bez-daty"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Zapłaty za faktury zakupu bez daty zlecenia</h2>
+    {% if zaplaty_bez_daty is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif zaplaty_bez_daty %}<span class="plakietka plakietka-uwaga">{{ zaplaty_bez_daty|length }} bez daty</span>{% else %}<span class="plakietka plakietka-ok">wszystkie z datą</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Zapłata za fakturę zakupu powyżej 15 000 zł, bez MPP i bez rozliczenia przez nabywcę, nie jest oceniana bez daty zlecenia przelewu: program nie zgaduje rachunku w wykazie ani statusu VAT dostawcy i nie wylicza kosztu. Datę wpisz z potwierdzenia banku.</p>
+  {% if odmowy.bez_daty %}{{ komunikat("blad", "Nie udało się odczytać zapłat bez daty zlecenia: " ~ odmowy.bez_daty) }}{% endif %}
+  {% if zaplaty_bez_daty %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="zaplaty-bez-daty">
+        <thead><tr><th scope="col">Data waluty</th><th scope="col">Opis</th><th scope="col" class="liczba">Kwota</th><th scope="col">Faktura zakupu</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for z in zaplaty_bez_daty %}
+          <tr>
+            <td data-label="Data waluty">{{ z.data }}</td>
+            <td data-label="Opis">{{ z.opis }}</td>
+            <td data-label="Kwota" class="liczba">{{ z.kwota }} zł</td>
+            <td data-label="Faktura zakupu">#{{ z.faktura }}</td>
+            <td class="kolumna-akcji">
+              <form method="post" action="/bank/data-zlecenia" hx-post="/bank/data-zlecenia" hx-target="#wynik-zlecenia-{{ z.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ z.token }}">
+                <input type="hidden" name="pozycja_id" value="{{ z.id }}">
+                <div class="pole">
+                  <label for="dz-zaplata-{{ z.id }}">Data zlecenia przelewu (RRRR-MM-DD)</label>
+                  <input type="date" id="dz-zaplata-{{ z.id }}" name="data_zlecenia" required>
+                </div>
+                <button type="submit">Ustaw datę zlecenia</button>
+              </form>
+              <div id="wynik-zlecenia-{{ z.id }}" aria-live="polite"></div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif zaplaty_bez_daty is none %}
+    <p class="pusty-stan">Nie udało się odczytać zapłat bez daty zlecenia, więc nie wiadomo, czy któraś czeka na datę.</p>
+  {% else %}
+    <p class="pusty-stan">Wszystkie zapłaty za faktury zakupu mają datę zlecenia przelewu.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-bez-mpp">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-bez-mpp"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Zapłaty za faktury zakupu bez znacznika MPP</h2>
+    {% if zaplaty_bez_mpp is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif zaplaty_bez_mpp %}<span class="plakietka plakietka-uwaga">{{ zaplaty_bez_mpp|length }} bez znacznika</span>{% else %}<span class="plakietka plakietka-ok">wszystkie oznaczone</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Dopasowanie automatyczne zostawia znacznik MPP pusty, gdy opis nie mówi o MPP. Bez znacznika JPK nie rozstrzyga progu 95 %. Ustaw go tu: tak, jeśli zapłacono w mechanizmie podzielonej płatności, nie, jeśli zwykłym przelewem.</p>
+  {% if odmowy.bez_mpp %}{{ komunikat("blad", "Nie udało się odczytać zapłat bez znacznika MPP: " ~ odmowy.bez_mpp) }}{% endif %}
+  {% if zaplaty_bez_mpp %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="zaplaty-bez-mpp">
+        <thead><tr><th scope="col">Data waluty</th><th scope="col">Opis</th><th scope="col" class="liczba">Kwota</th><th scope="col">Faktura zakupu</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for z in zaplaty_bez_mpp %}
+          <tr>
+            <td>{{ z.data }}</td>
+            <td>{{ z.opis }}</td>
+            <td class="liczba">{{ z.kwota }} zł</td>
+            <td>#{{ z.faktura }}</td>
+            <td>
+              <form method="post" action="/bank/znacznik-mpp" hx-post="/bank/znacznik-mpp" hx-target="#wynik-mpp-{{ z.id }}-{{ z.faktura }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ z.token }}">
+                <input type="hidden" name="pozycja_id" value="{{ z.id }}">
+                <input type="hidden" name="faktura_id" value="{{ z.faktura }}">
+                <fieldset>
+                  <legend>Zapłacono w MPP?</legend>
+                  <label><input type="radio" name="zaplata_mpp" value="tak" required> tak</label>
+                  <label><input type="radio" name="zaplata_mpp" value="nie"> nie</label>
+                </fieldset>
+                <button type="submit">Ustaw znacznik</button>
+              </form>
+              <div id="wynik-mpp-{{ z.id }}-{{ z.faktura }}" aria-live="polite"></div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif zaplaty_bez_mpp is none %}
+    <p class="pusty-stan">Nie udało się odczytać zapłat bez znacznika MPP, więc nie wiadomo, czy któraś czeka na znacznik.</p>
+  {% else %}
+    <p class="pusty-stan">Wszystkie zapłaty za faktury zakupu mają znacznik MPP.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-pary-bez-roznicy">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-pary-bez-roznicy"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Pary z automatu bez różnicy kursowej</h2>
+    {% if pary_bez_roznicy is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif pary_bez_roznicy %}<span class="plakietka plakietka-uwaga">{{ pary_bez_roznicy|length }} bez różnicy</span>{% else %}<span class="plakietka plakietka-ok">brak</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Automat zapisuje parę z faktury w walucie obcej bez wpisu różnicy kursowej (art. 24c). Różnicę uzupełnia się tutaj: kurs NBP przy rachunku w walucie faktury albo kwota w walucie faktury przy rachunku w złotych.</p>
+  {% if odmowy.pary_bez_roznicy %}{{ komunikat("blad", "Nie udało się odczytać par bez różnicy kursowej: " ~ odmowy.pary_bez_roznicy) }}{% endif %}
+  {% if pary_bez_roznicy %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="pary-bez-roznicy">
+        <thead><tr><th scope="col">Pozycja</th><th scope="col">Data waluty</th><th scope="col" class="liczba">Kwota</th><th scope="col">Faktura</th><th scope="col"><span class="wizualnie-ukryty">Działanie</span></th></tr></thead>
+        <tbody>
+        {% for p in pary_bez_roznicy %}
+          <tr>
+            <td>#{{ p.id }}</td>
+            <td>{{ p.data }}</td>
+            <td class="liczba">{{ p.kwota }} {{ p.waluta }}</td>
+            <td>{{ p.faktura }}</td>
+            <td>
+              <form method="post" action="/bank/roznica-uzupelnij" hx-post="/bank/roznica-uzupelnij" hx-target="#wynik-pary-{{ p.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ p.token }}">
+                <input type="hidden" name="pozycja_id" value="{{ p.id }}">
+                <div class="pole">
+                  <label for="ur-kurs-{{ p.id }}">Kurs NBP (rachunek w walucie faktury)</label>
+                  <input type="text" id="ur-kurs-{{ p.id }}" name="kurs" inputmode="decimal" placeholder="np. 4,2500">
+                </div>
+                <div class="pole">
+                  <label for="ur-kwota-{{ p.id }}">Kwota w walucie faktury (rachunek w złotych)</label>
+                  <input type="text" id="ur-kwota-{{ p.id }}" name="kwota_waluty" inputmode="decimal" placeholder="np. 1000,00">
+                </div>
+                <button type="submit">Uzupełnij różnicę</button>
+              </form>
+              <div id="wynik-pary-{{ p.id }}" aria-live="polite"></div>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif pary_bez_roznicy is none %}
+    <p class="pusty-stan">Nie udało się odczytać par bez różnicy kursowej, więc nie wiadomo, czy któraś czeka na uzupełnienie.</p>
+  {% else %}
+    <p class="pusty-stan">Brak par z automatu bez różnicy kursowej.</p>
+  {% endif %}
+</section>
+
 <section aria-labelledby="naglowek-propozycji">
   <div class="karta-naglowek">
     <h2 id="naglowek-propozycji"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Propozycje wpisów — pozycje bez faktury</h2>
@@ -98,6 +238,7 @@
   </div>
   <p class="przytlumiony">Pozycje bez dopasowanej faktury rozpoznane po twardych cechach: mikrorachunek podatkowy z NIP, rachunek składkowy ZUS albo reguła tytułu. Program niczego tu nie księguje — zatwierdzenie tworzy wpłatę w ewidencji wpłat (dla prowizji samą klasyfikację), odrzucenie zdejmuje pozycję z listy.</p>
   {% if odmowy.propozycje %}{{ komunikat("blad", "Nie udało się odczytać propozycji wpisów: " ~ odmowy.propozycje) }}{% endif %}
+  {% if odmowy.pominiete %}{{ komunikat("blad", "Nie udało się odczytać pominiętych propozycji: " ~ odmowy.pominiete) }}{% endif %}
   {% if propozycje %}
     <div class="tabela-przewijana">
       <table class="tabela tabela-rozwijana" id="propozycje-wpisow">
@@ -119,12 +260,14 @@
                 <input type="hidden" name="token_operacji" value="{{ p.token }}">
                 <input type="hidden" name="pozycja_id" value="{{ p.id }}">
                 {% if p.rodzaj != "prowizja" %}
+                {% if p.rodzaj == "podatek" %}
                 <div class="pole">
                   <label for="rw-{{ p.id }}">Rodzaj wpłaty (puste = z propozycji)</label>
                   <select id="rw-{{ p.id }}" name="rodzaj_wplaty">
                     {% for r in rodzaje_wplat %}<option value="{{ r }}">{{ r or "z propozycji" }}</option>{% endfor %}
                   </select>
                 </div>
+                {% endif %}
                 <div class="pole">
                   <label for="ok-{{ p.id }}">{% if p.okres == "nieznany" %}Okres wpłaty RRRR-MM (wymagany: propozycja go nie podaje){% else %}Okres wpłaty RRRR-MM (puste = z propozycji, dziś: {{ p.okres }}){% endif %}</label>
                   <input type="text" id="ok-{{ p.id }}" name="okres" placeholder="RRRR-MM"{% if p.okres == "nieznany" %} required{% endif %}>
@@ -135,9 +278,18 @@
                 </div>
                 {% endif %}
                 {% if p.rodzaj == "zus" %}
+                <p class="przypis">Podział przelewu na składki: wpisz kwotę każdego rodzaju, który jest w przelewie. Suma musi równać się całemu przelewowi; puste pole znaczy, że tej składki nie ma.</p>
                 <div class="pole">
-                  <label for="kz-{{ p.id }}">Kwota składki wybranego rodzaju (wymagana; musi być równa całemu przelewowi)</label>
-                  <input type="text" id="kz-{{ p.id }}" name="kwota_zdrowotnej" inputmode="decimal" placeholder="np. 314,96" required>
+                  <label for="ks-{{ p.id }}">Składki społeczne właściciela</label>
+                  <input type="text" id="ks-{{ p.id }}" name="kwota_skladki_spoleczne" inputmode="decimal" placeholder="np. 1500,00">
+                </div>
+                <div class="pole">
+                  <label for="kz-{{ p.id }}">Składka zdrowotna</label>
+                  <input type="text" id="kz-{{ p.id }}" name="kwota_skladka_zdrowotna" inputmode="decimal" placeholder="np. 314,96">
+                </div>
+                <div class="pole">
+                  <label for="kp-{{ p.id }}">Składki płatnika (DRA) i pracowników</label>
+                  <input type="text" id="kp-{{ p.id }}" name="kwota_skladki_zus_platnika" inputmode="decimal" placeholder="np. 1234,56">
                 </div>
                 {% endif %}
                 <button type="submit">Zatwierdź</button>
@@ -152,7 +304,7 @@
                   <button type="submit">Potwierdź odrzucenie</button>
                 </form>
               </details>
-              <div id="wynik-propozycji-{{ p.id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-propozycji-{{ p.id }}" aria-live="polite"></div>
             </td>
           </tr>
         </tbody>
@@ -163,6 +315,14 @@
     <p class="pusty-stan">Nie udało się odczytać propozycji wpisów, więc nie wiadomo, czy jakieś są.</p>
   {% else %}
     <p class="pusty-stan">Brak propozycji: pozycje bez faktury nie pasują do mikrorachunku podatkowego, rachunku składkowego ani żadnej reguły tytułu.</p>
+  {% endif %}
+  {% if pominiete %}
+    <h3>Pominięte, bo rachunek własny nie daje złotych ({{ pominiete|length }})</h3>
+    <ul id="pominiete-propozycje">
+      {% for m in pominiete %}
+      <li>pozycja #{{ m.id }} z {{ m.data }}, kwota {{ m.kwota }}: {{ m.opis }}. Powód: {{ m.powod }}</li>
+      {% endfor %}
+    </ul>
   {% endif %}
 </section>
 
@@ -183,7 +343,7 @@
             <td data-label="Data">{{ d.data }}</td>
             <td data-label="Kwota" class="liczba">{{ d.kwota }} zł</td>
             <td data-label="Opis">{{ d.opis }}</td>
-            <td data-label="Decyzja">{{ d.decyzja }}{% if d.decyzja == "zatwierdzona" %}: {{ d.rodzaj_wplaty }}, okres {{ d.okres }}{% endif %}</td>
+            <td data-label="Decyzja">{{ d.decyzja }}{% if d.decyzja == "zatwierdzona" %}: {{ d.rodzaje }}, okres {{ d.okres }}{% endif %}</td>
             <td data-label="Wpłata">{{ d.wplata }}</td>
             <td class="kolumna-akcji">
               <details class="potwierdzenie">
@@ -195,7 +355,7 @@
                   <p class="przypis">{{ d.skutek }}</p>
                   <button type="submit">Potwierdź cofnięcie</button>
                 </form>
-                <div id="wynik-decyzji-{{ d.id }}" aria-live="polite" data-pokaz-odmowe></div>
+                <div id="wynik-decyzji-{{ d.id }}" aria-live="polite"></div>
               </details>
             </td>
           </tr>
@@ -263,7 +423,7 @@
     </div>
     <button type="submit">Dodaj regułę</button>
   </form>
-  <div id="wynik-regul" aria-live="polite" data-pokaz-odmowe></div>
+  <div id="wynik-regul" aria-live="polite"></div>
 </section>
 
 <section aria-labelledby="naglowek-sald">
@@ -297,7 +457,7 @@
                 </div>
                 <button type="submit">Rozstrzygnij rozjazd</button>
               </form>
-              <div id="wynik-salda-{{ r.wyciag_id }}" aria-live="polite" data-pokaz-odmowe></div>
+              <div id="wynik-salda-{{ r.wyciag_id }}" aria-live="polite"></div>
             </td>
           </tr>
         {% endfor %}
@@ -308,6 +468,55 @@
     <p class="pusty-stan">Nie udało się odczytać sald wyciągów, więc nie wiadomo, czy łańcuch jest spójny.</p>
   {% else %}
     <p class="pusty-stan">Łańcuch sald wyciągów jest spójny. Wyciągi CSV nie mają sald i nie biorą udziału w tej kontroli.</p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="naglowek-roznic">
+  <div class="karta-naglowek">
+    <h2 id="naglowek-roznic"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#bank"/></svg>Różnice kursowe: kwota w walucie faktury</h2>
+    {% if roznice is none %}<span class="plakietka plakietka-uwaga">stan nieznany</span>{% elif roznice %}<span class="plakietka plakietka-uwaga">{{ roznice|length }} zapłat do sprawdzenia</span>{% else %}<span class="plakietka plakietka-ok">brak</span>{% endif %}
+  </div>
+  <p class="przytlumiony">Zapłaty z rachunku w złotych za faktury w walucie obcej. Wiersze sprzed migracji 0280 mają w tej kolumnie całe brutto faktury, więc trzeba je sprawdzić i wpisać kwotę z przelewu. Poprawka działa tylko na ostatnią zapłatę faktury; KPiR dostaje storno starego wpisu i nowy wpis.</p>
+  {% if odmowy.roznice %}{{ komunikat("blad", "Nie udało się odczytać różnic kursowych: " ~ odmowy.roznice) }}{% endif %}
+  {% if roznice %}
+    <div class="tabela-przewijana">
+      <table class="tabela" id="roznice-kursowe">
+        <thead><tr><th scope="col">Wiersz</th><th scope="col">Faktura</th><th scope="col">Data</th><th scope="col" class="liczba">Pokryte w walucie</th></tr></thead>
+        <tbody>
+        {% for w in roznice %}
+          <tr>
+            <td data-label="Wiersz">#{{ w.id }}</td>
+            <td data-label="Faktura">Faktura {{ w.typ }} {{ w.faktura }}, brutto {{ w.brutto }}</td>
+            <td data-label="Data">{{ w.data }}</td>
+            <td data-label="Pokryte w walucie" class="liczba">{{ w.kwota_waluty }}</td>
+          </tr>
+          {% if w.poprawialny %}
+          <tr>
+            <td colspan="4">
+              <form method="post" action="/bank/roznica/popraw" hx-post="/bank/roznica/popraw" hx-target="#wynik-roznica-{{ w.id }}" class="rozstrzygniecie">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <input type="hidden" name="token_operacji" value="{{ w.token }}">
+                <input type="hidden" name="roznica_id" value="{{ w.id }}">
+                <div class="pole">
+                  <label for="kr-{{ w.id }}">Kwota w walucie faktury, którą pokrywa ta zapłata z rachunku w złotych (nie więcej niż zostało z faktury)</label>
+                  <input type="text" id="kr-{{ w.id }}" name="kwota_waluty" inputmode="decimal" placeholder="np. 500,00" required>
+                </div>
+                <button type="submit">Popraw kwotę</button>
+              </form>
+              <div id="wynik-roznica-{{ w.id }}" aria-live="polite"></div>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4"><p class="przypis">Nie jest ostatnią zapłatą tej faktury, więc program nie poprawi tego wiersza.</p></td></tr>
+          {% endif %}
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% elif roznice is none %}
+    <p class="pusty-stan">Nie udało się odczytać różnic kursowych.</p>
+  {% else %}
+    <p class="pusty-stan">Brak zapłat z rachunku w złotych za faktury w walucie obcej.</p>
   {% endif %}
 </section>
 
@@ -349,19 +558,67 @@
       <h3>Domknięcie rozrachunków</h3>
       <p>Zamienia dopasowania bankowe na dekrety wpłat i rozliczenia rozrachunków (księgi rachunkowe).</p>
       {{ formularz_operacji("/bank/domknij-rozrachunki", "wynik-rozrachunkow", token_domknij, "Domknij rozrachunki") }}
+      <h3>Zwrot albo dopłata zaliczki</h3>
+      <p class="przytlumiony">Kwota ujemna na pozycji wyciągu to zwrot nadpłaty zaliczki, dodatnia to dopłata do zaliczki. Pozycja zwrotu nie ma dopasowania bankowego, więc lista nierozliczonych jej nie pokazuje; numery podaje się wprost. To ta sama usługa co w oknie Bank i w <code>ksiegi rozrachunki zaliczka-z-wyciagu</code>.</p>
+      <form method="post" action="/bank/zaliczka-z-wyciagu" hx-post="/bank/zaliczka-z-wyciagu" hx-target="#wynik-zaliczki" class="rozstrzygniecie">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_zaliczka }}">
+        {{ pole("pozycja_id", "Id pozycji wyciągu (kwota ujemna to zwrot)", prefiks="zal-", tryb="numeric") }}
+        {{ pole("faktura_id", "Id faktury zaliczkowej ZAL albo jej korekty", prefiks="zal-", tryb="numeric") }}
+        <button type="submit">Zwrot albo dopłata zaliczki</button>
+      </form>
+      <div id="wynik-zaliczki" aria-live="polite"></div>
     {% endif %}
-    <h3>Cofnięcie przypisania</h3>
-    <p>Cofa przypisanie pozycji wyciągu do faktury, jak <code>bank cofnij</code>: pozycja wraca do przejrzenia, a różnica kursowa z KPiR dostaje storno. Odmawia, gdy faktura ma inną zapłatę albo pozycja jest już rozliczona w księgach.</p>
+  </section>
+
+  <section aria-labelledby="naglowek-przypisan">
+    <div class="karta-naglowek"><h2 id="naglowek-przypisan">Rozdział i cofnięcie przypisania</h2></div>
+    <p>Rozdział jednej wpłaty z wyciągu na kilka faktur sprzedaży w złotych. Przydziały to pary ID:KWOTA oddzielone średnikiem; ich suma musi równać się kwocie pozycji.</p>
+    <form method="post" action="/bank/rozdziel" hx-post="/bank/rozdziel" hx-target="#wynik-rozdzialu">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="token_operacji" value="{{ token_rozdziel }}">
+      <label for="rozdziel-pozycja">Id pozycji wyciągu</label>
+      <input type="text" id="rozdziel-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off" required>
+      <label for="rozdziel-przydzialy">Przydziały (ID:KWOTA;…), np. 12:1230,00; 13:100,00</label>
+      <input type="text" id="rozdziel-przydzialy" name="przydzialy" autocomplete="off" required>
+      <button type="submit">Rozdziel wpłatę</button>
+    </form>
+    <div id="wynik-rozdzialu" aria-live="polite"></div>
+    <p>Cofnięcie przypisania, jak <code>bank cofnij-przypisanie</code>: pozycja traci fakturę albo przydziały wpłaty i wraca do przejrzenia, a różnica kursowa z KPiR dostaje storno w miesiącu pierwotnego wpisu. Odmawia, gdy pozycja jest rozliczona w księgach, miesiąc wpisu jest zamknięty albo po zapłacie z różnicą kursową faktura ma późniejszą.</p>
     <form method="post" action="/bank/cofnij-przypisanie" hx-post="/bank/cofnij-przypisanie" hx-target="#wynik-cofniecia-przypisania">
       <input type="hidden" name="csrf" value="{{ csrf }}">
-      <input type="hidden" name="token_operacji" value="{{ token_cofnij }}">
-      <div class="pole">
-        <label for="cofnij-pozycja">Id pozycji wyciągu</label>
-        <input type="number" id="cofnij-pozycja" name="pozycja_id" min="1" required>
-      </div>
+      <input type="hidden" name="token_operacji" value="{{ token_cofnij_przypisanie }}">
+      <label for="cofnij-przypisanie-pozycja">Id pozycji wyciągu, której przypisanie cofasz</label>
+      <input type="text" id="cofnij-przypisanie-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off" required>
       <button type="submit">Cofnij przypisanie</button>
     </form>
     <div id="wynik-cofniecia-przypisania" aria-live="polite"></div>
+    {% if ksiegi_handlowe %}
+      <h3>Rozliczenie rozrachunku</h3>
+      <p>Zdejmuje rozrachunek zapisem wpłaty z ksiąg (jak <code>ksiegi rozrachunki rozlicz</code>). Pusta kwota znaczy „ile się da”.</p>
+      <form method="post" action="/bank/rozlicz-rozrachunek" hx-post="/bank/rozlicz-rozrachunek" hx-target="#wynik-rozliczenia">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_rozlicz }}">
+        <label for="rozlicz-rozrachunek">Id rozrachunku</label>
+        <input type="text" id="rozlicz-rozrachunek" name="rozrachunek_id" inputmode="numeric" autocomplete="off" required>
+        <label for="rozlicz-zapis">Id zapisu wpłaty z ksiąg</label>
+        <input type="text" id="rozlicz-zapis" name="zapis_id" inputmode="numeric" autocomplete="off" required>
+        <label for="rozlicz-kwota">Kwota (puste: ile się da)</label>
+        <input type="text" id="rozlicz-kwota" name="kwota" autocomplete="off">
+        <label for="rozlicz-pozycja">Id pozycji wyciągu, jeśli wpłata z wyciągu (puste: brak)</label>
+        <input type="text" id="rozlicz-pozycja" name="pozycja_id" inputmode="numeric" autocomplete="off">
+        <button type="submit">Rozlicz rozrachunek</button>
+      </form>
+      <div id="wynik-rozliczenia" aria-live="polite"></div>
+      <form method="post" action="/bank/cofnij-rozliczenie" hx-post="/bank/cofnij-rozliczenie" hx-target="#wynik-cofniecia-rozliczenia">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="token_operacji" value="{{ token_cofnij_rozliczenie }}">
+        <label for="cofnij-rozliczenie-id">Id rozliczenia, którego powiązanie cofasz (zapisy zostają)</label>
+        <input type="text" id="cofnij-rozliczenie-id" name="rozliczenie_id" inputmode="numeric" autocomplete="off" required>
+        <button type="submit">Cofnij rozliczenie</button>
+      </form>
+      <div id="wynik-cofniecia-rozliczenia" aria-live="polite"></div>
+    {% endif %}
     <h3>Cofnięcie „brak dopasowania”</h3>
     <p>Cofa rozstrzygnięcie „brak dopasowania”, jak <code>bank cofnij-brak</code>: pozycja wyciągu wraca do przejrzenia i znów może dostać kandydata. Odmawia, gdy pozycja takiego rozstrzygnięcia nie ma.</p>
     <form method="post" action="/bank/cofnij-brak" hx-post="/bank/cofnij-brak" hx-target="#wynik-cofniecia-brak">

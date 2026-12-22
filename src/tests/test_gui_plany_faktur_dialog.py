@@ -537,3 +537,143 @@ def test_blad_domenowy_wznowienia_odswieza_liste_i_pokazuje_komunikat(dialog, zl
     assert bledy_domenowe == [odmowa]
     assert emitowane == [1]
     assert [z[0] for z in zlecenia] == ["plany_faktur_lista"]
+
+
+def _formularz_znacznikow(monkeypatch, *, zgoda: bool, wartosci: dict[str, str]) -> None:
+    """Formularz JST i GV (te same pola co przy szablonie) zwraca zgodę albo anulowanie bez okna."""
+    from PySide6.QtWidgets import QDialog
+
+    from eliczydlo.gui.formularz_zapisu import FormularzZapisu
+
+    wynik = QDialog.DialogCode.Accepted if zgoda else QDialog.DialogCode.Rejected
+    monkeypatch.setattr(FormularzZapisu, "exec", lambda self: wynik)
+    monkeypatch.setattr(FormularzZapisu, "wartosci", lambda self: dict(wartosci))
+
+
+def test_podobna_pyta_o_jst_i_gv_i_zleca_z_odpowiedziami(dialog, zlecenia, monkeypatch):
+    """„Przygotuj plan podobnej” pyta o JST i GV jak szablon cykliczny; odpowiedzi idą do zlecenia,
+    a nie są przepisywane ze starej faktury."""
+    _formularz_znacznikow(
+        monkeypatch,
+        zgoda=True,
+        wartosci={
+            "jst": "tak", "jst_nip": "1234563218", "jst_nazwa": "Gmina Testowa",
+            "gv": "nie", "gv_nip": "", "gv_nazwa": "",
+        },
+    )
+    dialog._pole_numer.setText("FV/2026/1")
+
+    dialog._przycisk_podobna.click()
+
+    assert [z[0] for z in zlecenia] == ["plany_faktur_podobna"]
+    kwargs = zlecenia[0][3]
+    assert (kwargs["jst"], kwargs["jst_nip"], kwargs["jst_nazwa"]) == ("tak", "1234563218", "Gmina Testowa")
+    assert (kwargs["gv"], kwargs["gv_nip"], kwargs["gv_nazwa"]) == ("nie", "", "")
+
+
+def test_podobna_bez_zgody_na_znaczniki_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    _formularz_znacznikow(monkeypatch, zgoda=False, wartosci={})
+    dialog._pole_numer.setText("FV/2026/1")
+
+    dialog._przycisk_podobna.click()
+
+    assert zlecenia == []
+
+
+def test_niezapisany_plik_upo_po_wystawieniu_z_planu_jest_ostrzezeniem(dialog, monkeypatch):
+    """Zapis UPO po wysyłce z planu nie uda się (np. brak miejsca): okno ma to powiedzieć, tak jak kreator i CLI."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: ostrzezenia.append(a[2]))
+    wynik = SimpleNamespace(
+        wystawienie=SimpleNamespace(
+            numer="FV/3/2026",
+            status="przyjeta",
+            nr_ksef="KSEF-3",
+            ostrzezenia_limitu_vat=(),
+            ostrzezenia_bialej_listy=(),
+            ostrzezenia_vat_ue=(),
+            ostrzezenia_terminu=(),
+            ostrzezenia_bezpieczenstwa=(),
+            ostrzezenie_pliku_upo="Zapis pliku UPO nie powiodl sie: brak miejsca na dysku.",
+        ),
+        sciezka_pdf=Path("faktura.pdf"),
+    )
+
+    dialog._pokaz_wynik_wystawienia(wynik)
+
+    assert ostrzezenia == ["Zapis pliku UPO nie powiodl sie: brak miejsca na dysku."]
+
+
+def test_zmiana_zaznaczenia_w_trakcie_wysylki_nie_odblokowuje_wznowienia(dialog):
+    """Wysyłka planu A trwa, a zaznaczenie przechodzi na plan B w stanie `wystawiana`: wznowienie B zostaje
+    zablokowane do końca wysyłki, bo zajętość okna trzyma się w `self._zajety`, a nie w domyślnym argumencie."""
+    dialog._zaznaczony_plan = lambda: _plan(status="wystawiana")
+    dialog._ustaw_zajety(True, "Wystawianie faktury z planu nr 1…")
+    assert not dialog._przycisk_wznow.isEnabled()
+
+    dialog._selekcja_zmieniona()
+
+    assert not dialog._przycisk_wznow.isEnabled()
+    assert not dialog._przycisk_podglad.isEnabled()
+
+
+def _wynik_wystawienia_z_planu(**zmiany) -> SimpleNamespace:
+    """Wynik `wystaw_fakture_z_planu` bez ostrzeżeń: numer KSeF i ścieżka PDF jak po pełnym zapisie."""
+    dane = {
+        "wystawienie": SimpleNamespace(
+            numer="FV/4/2026",
+            status="przyjeta",
+            nr_ksef="KSEF-4",
+            ostrzezenia_limitu_vat=(),
+            ostrzezenia_bialej_listy=(),
+            ostrzezenia_vat_ue=(),
+            ostrzezenia_terminu=(),
+            ostrzezenia_bezpieczenstwa=(),
+            ostrzezenie_pliku_upo=None,
+        ),
+        "sciezka_pdf": Path("faktura.pdf"),
+    }
+    dane.update(zmiany)
+    return SimpleNamespace(**dane)
+
+
+def test_pelny_zapis_po_wysylce_z_planu_ma_tytul_zatwierdzenia_i_pdf(dialog, monkeypatch):
+    informacje: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _rodzic, tytul, tekst, *a, **k: informacje.append((tytul, tekst)))
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: None)
+
+    dialog._pokaz_wynik_wystawienia(_wynik_wystawienia_z_planu())
+
+    tytul, tekst = informacje[0]
+    assert tytul == "Plan zatwierdzony"
+    assert "PDF: faktura.pdf" in tekst
+
+
+def test_niedokonczony_zapis_po_wysylce_z_planu_bez_tytulu_zatwierdzenia_i_bez_linii_pdf(dialog, monkeypatch):
+    informacje: list[tuple[str, str]] = []
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _rodzic, tytul, tekst, *a, **k: informacje.append((tytul, tekst)))
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+
+    dialog._pokaz_wynik_wystawienia(
+        _wynik_wystawienia_z_planu(sciezka_pdf=None, nie_dokonczono="Zapis PDF nie dokonczony po wysylce.")
+    )
+
+    tytul, tekst = informacje[0]
+    assert tytul == "Plan w KSeF"
+    assert "PDF:" not in tekst
+    assert "Wystawiono fakturę FV/4/2026" in tekst
+    assert ostrzezenia == ["Zapis PDF nie dokonczony po wysylce."]
+
+
+def test_odrzucony_plan_pokazuje_zdanie_a_nie_obiekt(dialog, monkeypatch):
+    """Po odrzuceniu okno mówi zdaniem, który plan odrzucono, a nie pokazuje `repr` obiektu `PlanFaktury`."""
+    informacje: list[tuple[str, str]] = []
+    monkeypatch.setattr(QMessageBox, "information", lambda _rodzic, tytul, tekst, *a, **k: informacje.append((tytul, tekst)))
+    monkeypatch.setattr(dialog, "odswiez", lambda: None)
+    monkeypatch.setattr(dialog._kontekst, "przyjmij", lambda _id: True)
+
+    dialog._wynik_gotowy(okno_planow._POL_ODRZUC, SimpleNamespace(id=7))
+
+    assert informacje == [("Plan odrzucony", "Plan nr 7 odrzucony. Treść zostaje w bazie do wglądu.")]

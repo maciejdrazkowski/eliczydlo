@@ -47,6 +47,8 @@ def _pozycja(stawka: str = "23") -> PozycjaFaktury:
 
 def _dane(nabywca: Podmiot, **nadpisania: Any) -> DaneFaktury:
     domyslne: dict[str, Any] = dict(
+        jst=False,
+        gv=False,
         numer="FV/2026/5",
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -157,7 +159,7 @@ def _pola(**nadpisania: Any) -> PolaFaktury:
         tryb_vat="vat",
         nabywca_rodzaj_id="brak_id",
     )
-    return PolaFaktury(**(domyslne | nadpisania))
+    return PolaFaktury(jst="nie", gv="nie", **(domyslne | nadpisania))
 
 
 def _pozycje():
@@ -165,7 +167,7 @@ def _pozycje():
 
 
 def test_formularz_brak_id_z_pustym_nip_przechodzi_do_nabywcy_bez_id():
-    zbuduj = przygotuj_dane_faktury(_pola(), _pozycje(), rok_rozpoczecia_dzialalnosci=2026)
+    zbuduj = przygotuj_dane_faktury(_pola(), _pozycje(), rok_rozpoczecia_dzialalnosci=lambda: 2026)
 
     dane = zbuduj("FV/2026/1")
 
@@ -175,19 +177,19 @@ def test_formularz_brak_id_z_pustym_nip_przechodzi_do_nabywcy_bez_id():
 
 def test_formularz_brak_id_z_wpisanym_nip_to_odmowa():
     with pytest.raises(BladFormularzaFakturyError, match="NIP nabywcy"):
-        przygotuj_dane_faktury(_pola(nabywca_nip="1111111111"), _pozycje(), rok_rozpoczecia_dzialalnosci=2026)
+        przygotuj_dane_faktury(_pola(nabywca_nip="1111111111"), _pozycje(), rok_rozpoczecia_dzialalnosci=lambda: 2026)
 
 
 def test_formularz_nip_bez_wartosci_to_odmowa():
     with pytest.raises(BladFormularzaFakturyError, match="NIP nabywcy"):
         przygotuj_dane_faktury(
-            _pola(nabywca_rodzaj_id="nip", nabywca_nip=""), _pozycje(), rok_rozpoczecia_dzialalnosci=2026
+            _pola(nabywca_rodzaj_id="nip", nabywca_nip=""), _pozycje(), rok_rozpoczecia_dzialalnosci=lambda: 2026
         )
 
 
 def test_formularz_fp_dla_konsumenta_przechodzi():
     zbuduj = przygotuj_dane_faktury(
-        _pola(faktura_do_paragonu=True), _pozycje(), rok_rozpoczecia_dzialalnosci=2026
+        _pola(faktura_do_paragonu=True), _pozycje(), rok_rozpoczecia_dzialalnosci=lambda: 2026
     )
 
     assert zbuduj("FV/2026/2").faktura_do_paragonu is True
@@ -197,7 +199,7 @@ def test_formularz_fp_z_nip_przechodzi():
     zbuduj = przygotuj_dane_faktury(
         _pola(nabywca_rodzaj_id="nip", nabywca_nip="1111111111", faktura_do_paragonu=True),
         _pozycje(),
-        rok_rozpoczecia_dzialalnosci=2026,
+        rok_rozpoczecia_dzialalnosci=lambda: 2026,
     )
 
     assert zbuduj("FV/2026/2").faktura_do_paragonu is True
@@ -207,7 +209,7 @@ def test_formularz_fp_dla_nabywcy_z_numerem_vat_ue_przechodzi():
     zbuduj = przygotuj_dane_faktury(
         _pola(nabywca_rodzaj_id="vat_ue", nabywca_nip="123456789", nabywca_kod_kraju="DE", faktura_do_paragonu=True),
         _pozycje(),
-        rok_rozpoczecia_dzialalnosci=2026,
+        rok_rozpoczecia_dzialalnosci=lambda: 2026,
     )
 
     dane = zbuduj("FV/2026/3")
@@ -221,7 +223,7 @@ def test_formularz_fp_jako_napis_to_odmowa():
         przygotuj_dane_faktury(
             _pola(nabywca_rodzaj_id="nip", nabywca_nip="1111111111", faktura_do_paragonu="tak"),
             _pozycje(),
-            rok_rozpoczecia_dzialalnosci=2026,
+            rok_rozpoczecia_dzialalnosci=lambda: 2026,
         )
 
 
@@ -251,14 +253,14 @@ def test_faktura_do_paragonu_z_stawka_spoza_raportu_kasy_to_odmowa(stawka, nabyw
     kontrole nabywcy przechodziły, więc odmowa idzie z reguły FP."""
     with pytest.raises(BladFormularzaFakturyError, match="raport kasy nie niesie takiej sprzedaży"):
         przygotuj_dane_faktury(
-            _pola(faktura_do_paragonu=True, **nabywca), _pozycje_ze_stawka(stawka), rok_rozpoczecia_dzialalnosci=2026
+            _pola(faktura_do_paragonu=True, **nabywca), _pozycje_ze_stawka(stawka), rok_rozpoczecia_dzialalnosci=lambda: 2026
         )
 
 
 def test_odmowa_fp_mowi_ze_sprzedazy_nie_wpisuje_sie_drugi_raz_do_kpir():
     with pytest.raises(BladFormularzaFakturyError) as blad:
         przygotuj_dane_faktury(
-            _pola(faktura_do_paragonu=True, **_NABYWCA_NIP), _pozycje_ze_stawka("0"), rok_rozpoczecia_dzialalnosci=2026
+            _pola(faktura_do_paragonu=True, **_NABYWCA_NIP), _pozycje_ze_stawka("0"), rok_rozpoczecia_dzialalnosci=lambda: 2026
         )
 
     assert blad.value.pole == "faktura do paragonu"
@@ -272,7 +274,7 @@ def test_formularz_fp_ze_zw_w_zwolnieniu_przechodzi():
     zbuduj = przygotuj_dane_faktury(
         _pola(tryb_vat="zwolniony_113", faktura_do_paragonu=True),
         _pozycje_ze_stawka("zw"),
-        rok_rozpoczecia_dzialalnosci=2025,
+        rok_rozpoczecia_dzialalnosci=lambda: 2025,
     )
 
     dane = zbuduj("FV/2026/6")
@@ -292,14 +294,14 @@ def test_formularz_fp_z_wdt_to_odmowa_przed_numerem():
 
     # Odmowa pada już w `przygotuj_dane_faktury`, więc nie powstaje funkcja, która dostałaby numer.
     with pytest.raises(BladFormularzaFakturyError, match="raport kasy nie niesie takiej sprzedaży"):
-        przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=2026)
+        przygotuj_dane_faktury(pola, pozycje, rok_rozpoczecia_dzialalnosci=lambda: 2026)
 
 
 def test_formularz_fp_dla_nabywcy_spoza_ue_z_identyfikatorem_przechodzi():
     zbuduj = przygotuj_dane_faktury(
         _pola(nabywca_rodzaj_id="nr_id", nabywca_nip="123456789", nabywca_kod_kraju="US", faktura_do_paragonu=True),
         _pozycje(),
-        rok_rozpoczecia_dzialalnosci=2026,
+        rok_rozpoczecia_dzialalnosci=lambda: 2026,
     )
 
     assert zbuduj("FV/2026/2").faktura_do_paragonu is True

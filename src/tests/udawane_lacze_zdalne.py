@@ -45,14 +45,17 @@ from eliczydlo.klienci import zdalne_kodek as kodek
 from eliczydlo.klienci.polecenia import PodmiotRejestru
 from eliczydlo.klienci.korzenie_plikow import dozwolone_korzenie
 from eliczydlo.klienci.wykonawca_zdalny import (
-
     KOD_BRAK_POTWIERDZENIA,
+    KOD_COMMAND_ID_ZREALIZOWANY,
     KOD_KOPIA_NIEAKTUALNA,
+    KOD_PODMIOT,
     OdmowaWykonawcyError,
     _wewnatrz_korzeni,
+    _wyjatek_dla_okna,
     _zakoncz,
     _zarezerwuj,
     _zwiaz_argumenty,
+    stan_polecenia,
     znacznik_swiezosci,
 )
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
@@ -120,6 +123,8 @@ class UdawaneLacze:
         self.sciezka_bazy = sciezka_bazy
         self.rozlaczone = False
         self.wywolania: list[tuple[str, str, tuple[Any, ...], Mapping[str, Any], bool]] = []
+        #: `powod` każdego wywołania, w tej samej kolejności co `wywolania` (ślad w `Kontekst.reason`).
+        self.powody: list[str] = []
         self.pobrania_kopii = 0
         #: Klient HTTP testu (atrapa KSeF, bramki, białej listy), którego serwer
         #: testowy używa za klienta z poświadczeniami serwera; ustawiany przez
@@ -130,9 +135,8 @@ class UdawaneLacze:
         #: `"wykonane"` albo `"niewykonane"`: kolejny zapis kończy się jak zerwane łącze po wysłaniu
         #: (`WynikNierozstrzygniety`), a serwer zapis wykonał albo nie. Zużywa się po jednym zapisie.
         self.nierozstrzygnij: str | None = None
-        self.wykonane_polecenia: set[str] = set()
         self.zapytania_o_stan: list[str] = []
-        #: Gdy ustawione, `stan` odpowiada tym (np. `"w_toku"`) zamiast wynikiem z `wykonane_polecenia`.
+        #: Gdy ustawione, `stan` odpowiada tym (np. `"w_toku"`) zamiast stanem z dziennika.
         self.stan_wymuszony: str | None = None
         self.przed_zapisem: Callable[[], None] | None = None
         self._lista_z_rejestru = lista_z_rejestru
@@ -141,6 +145,15 @@ class UdawaneLacze:
     def _wymagaj_sieci(self) -> None:
         if self.rozlaczone:
             raise OknoError("Nie połączono z serwerem: udawane łącze jest rozłączone.")
+
+    def _wymagaj_podmiotu(self, podmiot: str) -> None:
+        """Udawany serwer ma jedną bazę, czyli jeden podmiot. Inny podmiot odmawia, jak `_cfg_podmiotu`
+        na serwerze, zamiast po cichu trafić w bazę tego podmiotu."""
+        if podmiot != self.cfg.firma_nip:
+            raise OdmowaSerweraError(
+                KOD_PODMIOT,
+                f"Udawany serwer ma jedną bazę (podmiot {self.cfg.firma_nip}), a zlecenie dotyczy podmiotu {podmiot}.",
+            )
 
     def _otworz_serwer(self) -> sqlite3.Connection:
         return sesja.otworz_baze(
@@ -181,6 +194,7 @@ class UdawaneLacze:
         if rodzaj == "odczyt_lokalny":
             raise OknoError(f"Adapter „{nazwa}” okno liczy lokalnie.")
         self._wymagaj_sieci()
+        self._wymagaj_podmiotu(podmiot)
         # Argumenty przechodzą przez kodek jak przez prawdziwe łącze: coś, czego
         # kodek nie przeniesie (np. plik z laptopa), kończy się błędem tu.
         argumenty, nazwane = (
@@ -189,6 +203,7 @@ class UdawaneLacze:
         )
         argumenty = tuple(argumenty)
         self.wywolania.append((podmiot, nazwa, argumenty, nazwane, potwierdzenie))
+        self.powody.append(powod)
         command_id = command_id or str(uuid.uuid4())
         nierozstrzygnij = self.nierozstrzygnij if rodzaj == "zapis" else None
         self.nierozstrzygnij = None if rodzaj == "zapis" else self.nierozstrzygnij
@@ -199,6 +214,15 @@ class UdawaneLacze:
             if rodzaj == "zapis":
                 if self.przed_zapisem is not None:
                     self.przed_zapisem()
+                # Serwer sprawdza zrealizowane polecenie przed znacznikiem kopii (`_sprawdz_swiezosc`).
+                zrealizowane = conn.execute(
+                    "SELECT 1 FROM dziennik_zdarzen WHERE command_id = ? LIMIT 1", (command_id,)
+                ).fetchone()
+                if zrealizowane is not None:
+                    raise OdmowaSerweraError(
+                        KOD_COMMAND_ID_ZREALIZOWANY,
+                        "Operacja już wykonana, w toku albo częściowo wykonana, odśwież kopię.",
+                    )
                 if wersja_kopii != znacznik_swiezosci(conn):
                     raise OdmowaSerweraError(KOD_KOPIA_NIEAKTUALNA, "Kopia nieaktualna: odśwież kopię.")
                 if nazwa in zdalne.WYMAGAJA_POTWIERDZENIA and not potwierdzenie:
@@ -244,26 +268,28 @@ class UdawaneLacze:
                         _zakoncz(conn, kontekst, nazwa, None)
             except OdmowaSerweraError:
                 raise
+            except OdmowaWykonawcyError as odmowa:
+                # Odmowa wykonawcy dochodzi do okna jak na serwerze: `OdmowaSerweraError` z kodem.
+                raise OdmowaSerweraError(odmowa.kod, str(odmowa)) from None
             except Exception as blad:
                 if nierozstrzygnij == "wykonane":
                     # Serwer skończył polecenie odmową domenową (np. KSeF odrzucił fakturę),
                     # a odpowiedź zginęła po drodze.
-                    self.wykonane_polecenia.add(command_id)
                     raise WynikNierozstrzygniety(
                         "Zerwane łącze po wysłaniu zapisu.", command_id=command_id, podmiot=podmiot, nazwa=nazwa
                     ) from None
-                raise kodek.odkoduj_wyjatek(kodek.zakoduj_wyjatek(blad)) from None
+                # Ten sam filtr co `_naglowek_odmowy` na serwerze: błąd systemu idzie na laptop jako ogólna odmowa.
+                raise kodek.odkoduj_wyjatek(kodek.zakoduj_wyjatek(_wyjatek_dla_okna(blad))) from None
         finally:
             conn.close()
-        if rodzaj == "zapis":
-            self.wykonane_polecenia.add(command_id)
         if nierozstrzygnij == "wykonane":
             raise WynikNierozstrzygniety("Zerwane łącze po wysłaniu zapisu.", command_id=command_id, podmiot=podmiot, nazwa=nazwa)
         return kodek.z_json(kodek.do_json({"wynik": wynik}))["wynik"]
 
     def stan(self, podmiot: str, command_id: str) -> dict[str, Any]:
-        """Stan polecenia jak `KlientZdalny.stan`."""
+        """Stan polecenia jak `KlientZdalny.stan`: z dziennika, tą samą regułą co serwer."""
         self._wymagaj_sieci()
+        self._wymagaj_podmiotu(podmiot)
         self.zapytania_o_stan.append(command_id)
         conn = self._otworz_serwer()
         try:
@@ -280,11 +306,12 @@ class UdawaneLacze:
             conn.close()
         if self.stan_wymuszony is not None:
             return {"stan": self.stan_wymuszony, "wpisy": wpisy}
-        return {"stan": "zakonczone" if command_id in self.wykonane_polecenia else "brak", "wpisy": wpisy}
+        return {"stan": stan_polecenia(wpisy), "wpisy": wpisy}
 
     def pobierz_plik(self, podmiot: str, sciezka_serwera: str, katalog: Path) -> Path:
         """Operacja `plik`: bajty pliku z katalogów danych podmiotu do `katalog`."""
         self._wymagaj_sieci()
+        self._wymagaj_podmiotu(podmiot)
         try:
             plik = _wewnatrz_korzeni(Path(sciezka_serwera), dozwolone_korzenie(self.cfg))
         except OdmowaWykonawcyError as odmowa:
@@ -297,6 +324,7 @@ class UdawaneLacze:
 
     def pobierz_kopie(self, podmiot: str, *, check_same_thread: bool = True) -> sesja.KopiaDoOdczytu:
         self._wymagaj_sieci()
+        self._wymagaj_podmiotu(podmiot)
         self.pobrania_kopii += 1
         conn = self._otworz_serwer()
         with tempfile.TemporaryDirectory(prefix="udawana-kopia-") as katalog:

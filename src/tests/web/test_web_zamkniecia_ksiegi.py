@@ -62,8 +62,77 @@ def test_otwarcie_okresu_zapisuje_wiersz_raz(klient, konto, zegar, ustawienia, b
     powtorka = klient.post("/zamkniecia/okres-otworz", data=dane)
     assert powtorka.status_code == 200
     assert f"Okres „{ROK + 1}” (id 2) otwarty" in powtorka.text
-    assert "wykonana drugi raz" in powtorka.text
+    assert "nic nie zapisano drugi raz" in powtorka.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy") == 2
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_za_dlugiego_okresu_bez_podstawy_zwalnia_token_i_poprawiony_okres_sie_otwiera(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Okres dłuższy niż 12 miesięcy bez podstawy odmawia przed zapisem, więc poprawiony okres z tym samym tokenem ma się otworzyć.
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    zly = {"csrf": csrf, "token_operacji": TOKEN_2, "nazwa": "2030", "od": "2030-01-01", "do": "2031-06-30"}
+
+    odmowa = klient.post("/zamkniecia/okres-otworz", data=zly)
+
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2030'") == 0
+
+    poprawiony = klient.post("/zamkniecia/okres-otworz", data={**zly, "do": "2030-12-31"})
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa = '2030'") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odmowa_zamkniecia_przed_koncem_okresu_zwalnia_token_i_zamkniecie_po_koncu_sie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    # Okres 2026 jeszcze trwa, więc zamknięcie odmawia przed zapisem i zwalnia token. Po dniu bilansowym ten sam
+    # token ma zamknąć okres, a nie oddać zapamiętaną odmowę. Konftest zamraża `_dzis` na przyszłość; tu przywracam
+    # dzień przed końcem okresu tylko na czas tego testu.
+    from datetime import date as _data
+
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi_modul
+
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = baza_ksiegowa.execute("SELECT id FROM okres_obrotowy WHERE nazwa = '2026'").fetchone()[0]
+    csrf = zaloguj(klient, zegar)
+    dane = {"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "potwierdzenie": f"ZAMKNIJ OKRES {okres_id}"}
+
+    monkeypatch.setattr(uslugi_ksiegi_modul, "_dzis", lambda: _data(2026, 6, 30))
+    odmowa = klient.post("/zamkniecia/okres-zamknij", data=dane)
+
+    assert odmowa.status_code == 409, odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 0
+
+    monkeypatch.setattr(uslugi_ksiegi_modul, "_dzis", lambda: _data(2027, 1, 15))
+    poprawiony = klient.post("/zamkniecia/okres-zamknij", data=dane)
+
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM zamkniecie_okresu") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ten_sam_token_z_innymi_datami_otwiera_kolejny_okres(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Skrót danych wiąże wynik z formularzem: inne daty pod tym samym tokenem to kolejny okres, a nie powtórka.
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+
+    pierwszy = klient.post(
+        "/zamkniecia/okres-otworz",
+        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2030", "od": "2030-01-01", "do": "2030-12-31"},
+    )
+    drugi = klient.post(
+        "/zamkniecia/okres-otworz",
+        data={"csrf": csrf, "token_operacji": TOKEN, "nazwa": "2031", "od": "2031-01-01", "do": "2031-12-31"},
+    )
+
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert drugi.status_code == 200, drugi.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE nazwa IN ('2030', '2031')") == 2
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -225,3 +294,406 @@ def test_zamkniecie_okresu_bierze_numer_potwierdzenia_z_tresci_strony(klient, ko
     )
     assert odp.status_code == 200
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND status = 'zamkniety'", okres_id) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("popraw_okres_obrotowy")
+def test_poprawa_okresu_bez_powiazan_zmienia_wiersz_i_zostawia_slad_w_dzienniku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    kontekst = _kontekst()
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 1, 12, 31), kontekst=kontekst
+    )
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/zamkniecia/okres-popraw",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "nazwa": str(ROK + 1),
+            "od": f"{ROK + 1}-01-01",
+            "do": f"{ROK + 1}-06-30",
+        },
+    )
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND data_do = ?", okres_id, f"{ROK + 1}-06-30") == 1
+    # Dziennik niesie stan przed (koniec 31.12) i po (koniec 30.06).
+    (dane_przed, dane_po) = baza_ksiegowa.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen WHERE operacja = 'poprawa_okresu_obrotowego'"
+    ).fetchone()
+    assert f'"data_do": "{ROK + 1}-12-31"' in dane_przed
+    assert f'"data_do": "{ROK + 1}-06-30"' in dane_po
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_poprawa_strony_zdejmuje_bledna_flage_razem_z_koncem(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Okres 1.01.2027–30.06.2028 z flagą po zmianie roku (18 miesięcy) wraca do 31.12.2027 bez flagi."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    kontekst = _kontekst()
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 2, 6, 30),
+        kontekst=kontekst, podstawa="zmiana roku obrotowego (test)", pierwszy_po_zmianie_roku=True,
+    )
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/zamkniecia/okres-popraw",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "nazwa": str(ROK + 1),
+            "od": f"{ROK + 1}-01-01",
+            "do": f"{ROK + 1}-12-31",
+            "pierwszy_po_zmianie_roku": "0",
+        },
+    )
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND data_do = ? AND pierwszy_po_zmianie_roku = 0",
+        okres_id,
+        f"{ROK + 1}-12-31",
+    ) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("usun_okres_obrotowy")
+def test_usuniecie_okresu_bez_powiazan_wymaga_potwierdzenia_i_zapisuje_dziennik(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    kontekst = _kontekst()
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 1, 12, 31), kontekst=kontekst
+    )
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    csrf = zaloguj(klient, zegar)
+
+    # Bez frazy z numerem okresu nic nie znika.
+    odp = klient.post(
+        "/zamkniecia/okres-usun",
+        data={"csrf": csrf, "token_operacji": TOKEN_2, "okres_id": str(okres_id), "potwierdzenie": "USUN OKRES"},
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ?", okres_id) == 1
+
+    odp = klient.post(
+        "/zamkniecia/okres-usun",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "potwierdzenie": f"USUN OKRES {okres_id}"},
+    )
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ?", okres_id) == 0
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_okresu_obrotowego'"
+    ) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_okres_do_polowy_miesiaca_z_podstawa_zapisuje_ja_w_bazie_i_dzienniku(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    nazwa = f"{ROK + 1} do przekształcenia"
+    odp = klient.post(
+        "/zamkniecia/okres-otworz",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "nazwa": nazwa,
+            "od": f"{ROK + 1}-01-01", "do": f"{ROK + 1}-06-14", "podstawa_zamkniecia": "przeksztalcenie",
+        },
+    )
+    assert odp.status_code == 200
+    okres_id = _id_okresu(baza_ksiegowa, nazwa)
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND data_do = ? AND podstawa_zamkniecia = 'przeksztalcenie'",
+        okres_id,
+        f"{ROK + 1}-06-14",
+    ) == 1
+    dane_po = baza_ksiegowa.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'otwarcie_okresu_obrotowego' ORDER BY id DESC LIMIT 1"
+    ).fetchone()[0]
+    assert '"podstawa_zamkniecia": "przeksztalcenie"' in dane_po
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_okres_do_polowy_miesiaca_bez_podstawy_i_z_nieznana_odmawia_409_bez_zapisu(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    okresy_przed = liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy")
+    dane = {"csrf": csrf, "nazwa": f"{ROK + 1} do połowy", "od": f"{ROK + 1}-01-01", "do": f"{ROK + 1}-06-14"}
+
+    odp = klient.post("/zamkniecia/okres-otworz", data={**dane, "token_operacji": TOKEN})
+    assert odp.status_code == 409
+    odp = klient.post(
+        "/zamkniecia/okres-otworz",
+        data={**dane, "token_operacji": TOKEN_2, "podstawa_zamkniecia": "fuzja_z_wiatrem"},
+    )
+    assert odp.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy") == okresy_przed
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_poprawa_strony_ustawia_i_zdejmuje_podstawe_zamkniecia(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 1, 12, 31),
+        kontekst=_kontekst(),
+    )
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/zamkniecia/okres-popraw",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "nazwa": str(ROK + 1),
+            "od": f"{ROK + 1}-01-01", "do": f"{ROK + 1}-06-14", "podstawa_zamkniecia": "przeksztalcenie",
+        },
+    )
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND podstawa_zamkniecia = 'przeksztalcenie'",
+        okres_id,
+    ) == 1
+    odp = klient.post(
+        "/zamkniecia/okres-popraw",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN_2, "okres_id": str(okres_id), "nazwa": str(ROK + 1),
+            "od": f"{ROK + 1}-01-01", "do": f"{ROK + 1}-12-31", "bez_podstawy_zamkniecia": "1",
+        },
+    )
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND data_do = ? AND podstawa_zamkniecia IS NULL",
+        okres_id,
+        f"{ROK + 1}-12-31",
+    ) == 1
+
+
+# 41 znaków: strona nie może ucinać nazwy okresu do 40 (okno też nie ucina).
+NAZWA_41_STRONA = "Okres obrotowy 2027 spolki testowej dlugi"
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_nie_ucina_nazwy_okresu_do_40_znakow(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    assert len(NAZWA_41_STRONA) == 41
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        NAZWA_41_STRONA,
+        date(ROK + 1, 1, 1),
+        date(ROK + 1, 6, 30),
+        kontekst=_kontekst(),
+    )
+    okres_id = _id_okresu(baza_ksiegowa, NAZWA_41_STRONA)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.get(f"/zamkniecia?rok={ROK}")
+    assert odp.status_code == 200
+    assert 'maxlength="40"' not in odp.text
+    odp = klient.post(
+        "/zamkniecia/okres-popraw",
+        data={
+            "csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id), "nazwa": NAZWA_41_STRONA,
+            "od": f"{ROK + 1}-01-01", "do": f"{ROK + 1}-07-31",
+        },
+    )
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND nazwa = ? AND data_do = ?",
+        okres_id,
+        NAZWA_41_STRONA,
+        f"{ROK + 1}-07-31",
+    ) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_strona_pokazuje_podstawe_zamkniecia_w_tabeli_okresow(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    nazwa = f"{ROK + 1} do przeksztalcenia"
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        nazwa,
+        date(ROK + 1, 1, 1),
+        date(ROK + 1, 6, 14),
+        kontekst=_kontekst(),
+        podstawa_zamkniecia="przeksztalcenie",
+    )
+    okres_id = _id_okresu(baza_ksiegowa, nazwa)
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/zamkniecia?rok={ROK}")
+    assert odp.status_code == 200
+    # Etykieta okresu w tabeli niesie krótką nazwę podstawy zaraz przed numerem, po którym idzie potwierdzenie.
+    assert f"zamknięcie: przekształcenie), numer {okres_id}" in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_poprawa_okresu_po_odmowie_zapisuje_poprawione_dane_a_powtorka_nie_zapisuje_drugi_raz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 1, 12, 31), kontekst=_kontekst()
+    )
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        "csrf": csrf,
+        "token_operacji": TOKEN,
+        "okres_id": str(okres_id),
+        "nazwa": str(ROK + 1),
+        "od": f"{ROK + 1}-01-01",
+        "do": f"{ROK + 1}-06-15",
+    }
+    slady = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'poprawa_okresu_obrotowego'"
+
+    # Koniec w połowie miesiąca bez przyczyny zamknięcia: odmowa bez zapisu.
+    odmowa = klient.post("/zamkniecia/okres-popraw", data=dane)
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, slady) == 0
+
+    poprawione = {**dane, "do": f"{ROK + 1}-06-30"}
+    odp = klient.post("/zamkniecia/okres-popraw", data=poprawione)
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND data_do = ?", okres_id, f"{ROK + 1}-06-30"
+    ) == 1
+
+    powtorka = klient.post("/zamkniecia/okres-popraw", data=poprawione)
+    assert powtorka.status_code == 200
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert liczba(baza_ksiegowa, slady) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_usuniecie_okresu_po_odmowie_usuwa_poprawnie_wybrany_a_powtorka_nie_usuwa_drugi_raz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    for rok in (ROK + 1, ROK + 2):
+        polecenia.otworz_okres_obrotowy(
+            ustawienia.cfg, baza_ksiegowa, str(rok), date(rok, 1, 1), date(rok, 12, 31), kontekst=_kontekst()
+        )
+    srodkowy = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    ostatni = _id_okresu(baza_ksiegowa, str(ROK + 2))
+    csrf = zaloguj(klient, zegar)
+    slady = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_okresu_obrotowego'"
+
+    def dane(okres_id: int) -> dict[str, str]:
+        return {
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "potwierdzenie": f"USUN OKRES {okres_id}",
+        }
+
+    # Okres między dwoma innymi: odmowa bez zapisu.
+    odmowa = klient.post("/zamkniecia/okres-usun", data=dane(srodkowy))
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, slady) == 0
+
+    odp = klient.post("/zamkniecia/okres-usun", data=dane(ostatni))
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ?", ostatni) == 0
+
+    powtorka = klient.post("/zamkniecia/okres-usun", data=dane(ostatni))
+    assert powtorka.status_code == 200
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert liczba(baza_ksiegowa, slady) == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ?", srodkowy) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("wycen_zobowiazania_walutowe")
+def test_wycena_zleca_zadanie_kolejki_z_numerem_okresu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Strona nie ma sieci: wycena idzie zadaniem `wycena_zobowiazan_walutowych` z numerem okresu, a nie wołaniem adaptera."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK))
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post(
+        "/zamkniecia/wycena",
+        data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": str(okres_id)},
+    )
+    assert odp.status_code == 200, odp.text
+    zadania = baza_ksiegowa.execute("SELECT rodzaj, parametry FROM kolejka_zadan").fetchall()
+    assert [(r, p) for r, p in zadania] == [("wycena_zobowiazan_walutowych", f'{{"okres_id": {okres_id}}}')]
+    # Zadanie niczego jeszcze nie zapisało: wycena to zapis dopiero w workerze.
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM wycena_zobowiazania") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("wycen_zobowiazania_walutowe")
+def test_wycena_bez_okresu_odmawia_bez_zadania(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post("/zamkniecia/wycena", data={"csrf": csrf, "token_operacji": TOKEN, "okres_id": ""})
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_lista_wycen_okresu_jest_na_stronie_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Wybór okresu na stronie pokazuje listę wycen (pustą, bo nic nie wyceniono) i nic nie zapisuje."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK))
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/zamkniecia?rok={ROK}&okres_wycen={okres_id}")
+    assert odp.status_code == 200
+    assert "Brak wycen na dzień bilansowy tego okresu." in odp.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM wycena_zobowiazania") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("cofnij_wycene_zobowiazania")
+def test_cofniecie_wyceny_bez_numeru_odmawia_bez_zapisu(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Cofnięcie bierze numer wyceny z listy: pusty numer nie przechodzi, a odmowa domeny nie zostawia śladu."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/zamkniecia/wycena-cofnij",
+        data={"csrf": csrf, "token_operacji": TOKEN_2, "wycena_id": ""},
+    )
+    assert odp.status_code == 400
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM wycena_zobowiazania") == 0
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("cofnij_wycene_zobowiazania")
+def test_cofniecie_nieistniejacej_wyceny_daje_odmowe_domeny_i_zwalnia_token(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Odmowa domeny (brak wyceny o tym numerze) zwalnia token: poprawione wysłanie tym samym tokenem się wykona."""
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    csrf = zaloguj(klient, zegar)
+    odp = klient.post(
+        "/zamkniecia/wycena-cofnij",
+        data={"csrf": csrf, "token_operacji": TOKEN_2, "wycena_id": "999"},
+    )
+    assert odp.status_code == 200
+    assert "Nie ma wyceny o numerze 999" in odp.text
+    # Token zwolniony: ten sam token z tym samym numerem nie trafia w „wynik zakończony”, tylko znów odmawia domeny.
+    ponownie = klient.post(
+        "/zamkniecia/wycena-cofnij",
+        data={"csrf": csrf, "token_operacji": TOKEN_2, "wycena_id": "999"},
+    )
+    assert "Nie ma wyceny o numerze 999" in ponownie.text
+    assert "nic nie zapisano drugi raz" not in ponownie.text

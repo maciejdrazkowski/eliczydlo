@@ -127,6 +127,35 @@ def test_kafel_hasla_mowi_czym_zaszyfrowano_jak_strona(
     assert ekran._kafel_haslo.text() == f"Format zapisu hasła .p12: zaszyfrowane ({format_hasla})."
 
 
+def test_kafel_certyfikatu_w_poswiadczeniach_systemd_mowi_tylko_to_co_wiadomo(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Certyfikat w poświadczeniach systemd nie jest widoczny w tym procesie. Kafel pisze, że nie sprawdzono,
+    i nie twierdzi, że certyfikat leży w poświadczeniach workera (tego program nie sprawdził)."""
+    cfg, watek = watek_gotowy
+    stan = uslugi_diagnostyka.StanSekretow(
+        certyfikat_obecny=False,
+        certyfikat_srodowisko="test",
+        certyfikat_wygasa_tekst="",
+        certyfikat_dni_do_wygasniecia=None,
+        haslo_p12_zaszyfrowane=True,
+        haslo_p12_format="systemd-credentials",
+        niesprawdzono_w_procesie=True,
+    )
+    monkeypatch.setattr(uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
+    ekran = EkranCentrumDiagnostyka(cfg, watek)
+    qtbot.addWidget(ekran)
+
+    with pomost_zadan.czekaj_na(qtbot, diagnostyka_modul._POL_STAN, timeout=20000):
+        ekran._przycisk_test.click()
+
+    assert ekran._kafel_certyfikat.text() == (
+        "Certyfikat KSeF (test): nie sprawdzono w tym procesie, "
+        "bo źródłem sekretów są poświadczenia systemd, a certyfikatu nie widać w tym procesie."
+    )
+    assert "workera" not in ekran._kafel_certyfikat.text()
+
+
 def test_awaria_sprawdzenia_sekretow_nie_udaje_ze_nic_nie_znaleziono(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
@@ -169,7 +198,7 @@ def test_awaria_sprawdzenia_automatu_nie_udaje_zmyslonej_diagnozy(
     powodu)."""
     cfg, watek = watek_gotowy
 
-    def _automat_padnij(conn, *, teraz, nazwa_zadania_podmiotu, zapytaj_system=None):
+    def _automat_padnij(conn, *, teraz, nazwa_zadania_podmiotu, zapytaj_system=None, **_kwargs):
         raise RuntimeError("dziennik_zdarzen nieczytelny (symulacja testu)")
 
     monkeypatch.setattr(harmonogram, "stan_automatu", _automat_padnij)
@@ -342,6 +371,9 @@ def test_tabela_wynikow_przed_uruchomieniem_testu_ma_zdanie_nie_gola_ramke(
     qtbot.addWidget(ekran)
 
     assert ekran._tabela_wyniki.rowCount() == 0, "kontrola pozytywna: tabela ma być pusta"
+    # Stos pokazuje pustą ramkę z wyjaśnieniem, nie gołą tabelę (MUTACJA: brak
+    # `setCurrentWidget(_pusty_wyniki)` w `__init__` daje tabelę bez zdania).
+    assert ekran._stos_wyniki.currentWidget() is ekran._pusty_wyniki
     tekst = ekran._etykieta_wyniki_puste.text()
     assert tekst == _ZDANIE_WYNIKI_NIEURUCHOMIONE
     assert tekst != ""
@@ -370,9 +402,19 @@ def test_zdanie_stanu_3_znika_po_biegu_i_wraca_po_zmianie_podmiotu(
         ekran._przycisk_test.click()
 
     assert ekran._tabela_wyniki.rowCount() == 5
+    assert ekran._stos_wyniki.currentWidget() is ekran._tabela_wyniki
     assert ekran._etykieta_wyniki_puste.text() == "", "zdanie stanu 3 zostało nad pełną tabelą"
+    assert ekran._lista_incydentow.count() == 1
 
     ekran._podmiot_zmieniony("inny-podmiot")
 
+    # Wynik poprzedniego podmiotu znika z każdego obszaru: stos, tabela,
+    # lista incydentów i cztery kafle wracają do „—”.
+    assert ekran._stos_wyniki.currentWidget() is ekran._pusty_wyniki
     assert ekran._tabela_wyniki.rowCount() == 0
     assert ekran._etykieta_wyniki_puste.text() == _ZDANIE_WYNIKI_NIEURUCHOMIONE
+    assert ekran._lista_incydentow.count() == 0
+    assert ekran._kafel_automat.text() == "Automat pobierania KSeF: —"
+    assert ekran._kafel_certyfikat.text() == "Certyfikat KSeF: —"
+    assert ekran._kafel_haslo.text() == "Format zapisu hasła .p12: —"
+    assert ekran._kafel_audyt.text() == "Zdarzenia (24h): —"

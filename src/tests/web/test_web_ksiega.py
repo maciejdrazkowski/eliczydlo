@@ -68,6 +68,9 @@ def test_ksiega_filtr_miesiaca(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     # Stopka tabeli: przychód i koszty miesiąca z gotowego stanu księgi (bez liczenia w szablonie).
     stopka = next(w for w in tabela[1:] if w[0].startswith("Razem"))
     assert "wrzesień 2026" in stopka[0]
+    # Kwoty stopki z zasiewu: we wrześniu jedna faktura 500,50 zł netto i żadnego kosztu. Komórki: etykieta, przychód, koszty.
+    assert stopka[1] == "500,50 zł"
+    assert stopka[2] == "0,00 zł"
     assert klient.get("/ksiega?miesiac=wrzesien").status_code == 400
     assert klient.get("/ksiega?rok=abc").status_code == 400
 

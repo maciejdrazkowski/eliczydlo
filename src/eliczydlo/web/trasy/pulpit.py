@@ -121,14 +121,16 @@ def widok_pulpitu(dane: Any, *, handlowe: bool, dzisiaj: date) -> dict[str, Any]
         "nie_ustalono": list(dane.zaleglosci_nie_ustalono),
         "naglowek_luk": "Miesiące bez dekretów" if handlowe else "Miesiące bez wpisów",
         "luki": list(dane.miesiace_bez_wpisow),
-        "luki_napis": "Brak luk do dziś." if dane.miesiace_liczone else NAPIS_LUK_NIE_LICZONYCH,
+        "luki_napis": (
+            "Brak luk do dziś." if dane.miesiace_liczone else (dane.powod_nieliczenia or NAPIS_LUK_NIE_LICZONYCH)
+        ),
         "blokady": list(dane.blokady),
         "kafle": {
             "przychod": kwota(ostatni.przychod) if ostatni is not None else "",
             "koszty": kwota(ostatni.koszty) if ostatni is not None else "",
             "miesiac_kwot": ostatni.miesiac if ostatni is not None else "",
             "liczone": dane.miesiace_liczone,
-            "napis_nieliczone": NAPIS_KOMPLETNOSCI_NIE_LICZONEJ,
+            "napis_nieliczone": dane.powod_nieliczenia or NAPIS_KOMPLETNOSCI_NIE_LICZONEJ,
             "z_wpisami": str(z_wpisami),
             "wszystkie": str(z_wpisami + bez_wpisow),
             "bez_wpisow": str(bez_wpisow),
@@ -181,7 +183,11 @@ def sprawdz_integralnosc(request: Request, token_operacji: str = Form("")) -> Re
             )
             return {"wynik": wynik}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "integralnosc", token_operacji, wykonaj)
+        # Bez zwolnienia tokenu: formularz nie ma pól, więc poprawionych danych z tym tokenem nie ma. Odmowa zostaje
+        # wynikiem tokenu, a ponowne sprawdzenie idzie z nowym tokenem strony.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "integralnosc", token_operacji, wykonaj, skrot_danych=request.state.skrot_danych,
+        )
     return SZABLONY.TemplateResponse(
         request,
         "_wynik.html",

@@ -135,6 +135,7 @@ def dodaj(
     zaliczka: str = Form(""),
     skladki: str = Form(""),
     uwagi: str = Form(""),
+    osobna_za_inny_okres: str = Form(""),
 ) -> Response:
     rok_i = rok_z_napisu(rok, date.today().year)
 
@@ -167,6 +168,7 @@ def dodaj(
             zaliczka_tekst=zaliczka.strip(),
             skladki_tekst=skladki.strip(),
             uwagi=uwagi.strip() or None,
+            osobna_za_inny_okres=bool(osobna_za_inny_okres),
         )
         return f"Zapisano informację od płatnika nr {id_nowy} za {rok_i}."
 
@@ -178,6 +180,7 @@ def dodaj(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?rok={rok_i}",
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -207,6 +210,7 @@ def usun(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=f"{EKRAN.sciezka}?rok={rok_i}",
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -227,4 +231,5 @@ def wydruk(request: Request, token_operacji: str = Form(""), rok: str = Form("")
         tytul="Wydruk daniny solidarnościowej",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
     )

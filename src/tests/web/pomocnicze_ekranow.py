@@ -43,6 +43,13 @@ def tekst_widoczny(html: str) -> str:
     return re.sub(r"[^\S\u202f]+", " ", re.sub(r"<[^>]+>", " ", html))
 
 
+def bez_nowego_tokenu(html: str) -> None:
+    """Odpowiedź operacji lokalnej nie oddaje nowego tokenu: formularz zostaje przy tym samym tokenie, a o kolejnym
+    zapisie decyduje składnik skrótu danych w kluczu operacji (`web.operacje.jednorazowo`). Pole `token_operacji`
+    w odpowiedzi byłoby odnowieniem."""
+    assert 'name="token_operacji"' not in html, html
+
+
 def zasiej_ksiegi(conn: Any, nip: str, rok: int = 2026) -> None:
     """Okres obrotowy, plan kont, polityka, bilans otwarcia i trzy dekrety
     (ten sam scenariusz co `test_gui_sprawozdanie._zasiej_sprawozdanie`:

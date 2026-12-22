@@ -16,7 +16,9 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import date
+from decimal import Decimal
 
 import pytest
 
@@ -26,6 +28,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web import operacje
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import potwierdz_stawke_cit_testowo
 from tests.web.dane_ekranow import ROK, liczba
@@ -66,14 +69,19 @@ def test_jdg_nie_ma_ekranu_cit(klient, konto, zegar, ustawienia, baza_ksiegowa):
 
 @SPOLKA
 def test_bez_kartoteki_nie_liczy_tylko_komunikat(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    okres_id = _okres_bez_kartoteki(ustawienia, baza_ksiegowa)
     zaloguj(klient, zegar)
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
     odp = klient.get("/cit")
     assert odp.status_code == 200
     assert polecenia.pobierz_profil_cit(ustawienia.cfg, baza_ksiegowa, kontekst=_kontekst(ustawienia)) is None
     assert "nie ma jeszcze zapisanej kartoteki podatkowej" in odp.text
-    assert klient.get("/cit?miesiac=2026-09").status_code == 409
-    assert klient.get("/cit?okres_id=1").status_code == 409
+    # Okres istnieje, więc bez bramki kartoteki usługa odmówiłaby własnym tekstem (`podatki.cit.profil`).
+    for zapytanie in ("/cit?miesiac=2026-09", f"/cit?okres_id={okres_id}"):
+        odp = klient.get(zapytanie)
+        assert odp.status_code == 409
+        assert "Spółka nie ma jeszcze zapisanej kartoteki podatkowej" in odp.text
+        assert "nie wybiera stawki za spółkę" not in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") == przed
 
 
@@ -86,8 +94,13 @@ def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, us
     assert profil is not None
     odp = klient.get("/cit")
     assert odp.status_code == 200
+    # Karta kartoteki to część przed formularzem „Ustal kartotekę”, bo jego opcje zawierają te same wartości.
+    karta = odp.text.split('aria-labelledby="naglowek-kartoteka"', 1)[1].split("<h3>Ustal kartotekę", 1)[0]
+    historia = odp.text.split('id="historia-kartotek"', 1)[1].split("</table>", 1)[0]
     for napis in (profil.status_podatnika, profil.czestotliwosc_zaliczek, profil.podstawa, profil.obowiazuje_od):
-        assert html.escape(napis) in odp.text
+        assert html.escape(napis) in karta
+    for napis in (profil.status_podatnika, profil.czestotliwosc_zaliczek, profil.podstawa):
+        assert html.escape(napis) in historia
     # Bez wybranego okresu strona nie czyta ewidencji sama: prosi o wybór, a nie pokazuje okresu ostatniego.
     assert "Wybierz okres obrotowy, żeby zobaczyć jego ewidencję różnic" in odp.text
     odp = klient.get(f"/cit?okres_id={okres_id}")
@@ -97,22 +110,97 @@ def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, us
     assert "Ewidencja różnic tego okresu jest pusta" in odp.text
 
 
+def _okres_bez_kartoteki(ustawienia, conn) -> int:
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    return uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+
+
+def _zasiej_dochod_i_zaliczke(ustawienia, conn, okres_id: int) -> None:
+    """Przychód 100 000,00 zł w marcu (konto 700 Ma, 200 Wn) i zaliczka 2 000,00 zł za sierpień.
+
+    Ręcznie: dochód 100 000,00 zł; limit roku 2 000 000 euro × 4,2763 = 8 553 000 zł, więc 9 %;
+    podatek narastająco 9 % × 100 000 = 9 000,00 zł; zaliczki zapłacone 2 000,00 zł; dopłata
+    9 000 − 2 000 = 7 000,00 zł (różnica ponad próg art. 25 ust. 18, czyli 1000 zł, idzie w całości).
+    Te cztery liczby są różne, więc pomylenie pola z innym widać na stronie.
+    """
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(ROK, 3, 10),
+        data_zaksiegowania=date(ROK, 3, 10),
+        opis="Sprzedaż testowa",
+        pozycje=[
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="200", strona="Wn", kwota=Decimal("100000")),
+            uslugi_ksiegi.PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("100000")),
+        ],
+    )
+    polecenia.zapisz_wplate(
+        ustawienia.cfg,
+        conn,
+        "zaliczka_cit",
+        f"{ROK}-09-20",
+        f"{ROK}-08",
+        "2000,00",
+        "sierpień",
+        kontekst=kontekst,
+        okres_obrotowy_id=okres_id,
+    )
+
+
+def _wartosc_pary(tekst: str, etykieta: str) -> str:
+    """Wartość z pary `<dt>etykieta</dt><dd>wartość</dd>`. Pary nie ma albo jest więcej niż jedna: wyjątek."""
+    pary = re.findall(rf"<dt>{re.escape(etykieta)}</dt><dd>([^<]*)</dd>", tekst)
+    assert len(pary) == 1, (etykieta, pary)
+    return pary[0]
+
+
 @SPOLKA
 def test_zaliczka_i_zestawienie_roczne_to_wynik_adaptera(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    _zasiej_dochod_i_zaliczke(ustawienia, baza_ksiegowa, okres_id)
     zaloguj(klient, zegar)
     kontekst = _kontekst(ustawienia)
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
     z = polecenia.policz_zaliczke_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, miesiac="2026-09")
+    assert (z.dochod, z.podatek_narastajaco, z.zaplacono, z.do_zaplaty) == (
+        "100000,00",
+        "9000,00",
+        "2000,00",
+        "7000,00",
+    )
     odp = klient.get("/cit?miesiac=2026-09")
     assert odp.status_code == 200
-    for napis in (z.stawka, z.dochod, z.podatek_narastajaco, z.do_zaplaty, z.wersja_regul):
-        assert html.escape(napis) in odp.text
+    tekst = html.unescape(odp.text)
+    assert _wartosc_pary(tekst, "Dochód podatkowy") == z.dochod
+    assert _wartosc_pary(tekst, "Podatek narastająco") == z.podatek_narastajaco
+    assert _wartosc_pary(tekst, "Zaliczki zapłacone") == z.zaplacono
+    assert _wartosc_pary(tekst, "DO ZAPŁATY") == z.do_zaplaty
+    assert _wartosc_pary(tekst, "Stawka") == z.stawka
+    assert _wartosc_pary(tekst, "Wersja reguł CIT") == z.wersja_regul
     e = polecenia.pobierz_ewidencje_roczna_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, okres_id=okres_id)
+    assert (e.dochod, e.podatek_nalezny, e.zaliczki_zaplacone, e.do_zaplaty, e.nadplata) == (
+        "100000,00",
+        "9000,00",
+        "2000,00",
+        "7000,00",
+        "0,00",
+    )
     odp = klient.get(f"/cit?okres_id={okres_id}")
     assert odp.status_code == 200
-    for napis in (e.okres_nazwa, e.stawka, e.podatek_nalezny, e.do_zaplaty, e.nadplata):
-        assert html.escape(napis) in odp.text
+    tekst = html.unescape(odp.text)
+    assert html.escape(e.okres_nazwa) in odp.text
+    assert _wartosc_pary(tekst, "Dochód podatkowy") == e.dochod
+    assert _wartosc_pary(tekst, "Podatek należny") == e.podatek_nalezny
+    assert _wartosc_pary(tekst, "Zaliczki zapłacone") == e.zaliczki_zaplacone
+    assert _wartosc_pary(tekst, "Dopłata") == e.do_zaplaty
+    assert _wartosc_pary(tekst, "Nadpłata") == e.nadplata
+    assert _wartosc_pary(tekst, "Stawka") == e.stawka
+    assert _wartosc_pary(tekst, "Wersja reguł CIT") == e.wersja_regul
     for w in e.wiersze:
         assert html.escape(w.tytul) in odp.text
     # Ekran tylko do odczytu: dziennik rośnie wyłącznie o odczyty wykonane przez sam test (adapter nie dopisuje).
@@ -466,24 +554,29 @@ def test_odpowiedz_art38ae_spoza_zbioru_to_400_i_nic_nie_zapisuje(
 def test_odpowiedz_art38ae_po_zapisie_odswieza_widok_z_nowym_tokenem(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    """Sukces odsyła HX-Refresh, więc formularz dostaje nowy token; bez tego kolejne wysłanie z innymi danymi
-    dostaje zapisany wynik pierwszego i nic nie zapisuje."""
+    """Sukces odsyła HX-Refresh, a formularz zostaje przy tym samym tokenie. Skrót danych wiąże wynik z danymi
+    formularza: to samo wysłanie to powtórka bez nowego zapisu, a inna odpowiedź z tym tokenem to nowy zapis."""
     _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     profil_id = baza_ksiegowa.execute("SELECT id FROM profil_cit").fetchone()[0]
-    odp = klient.post(
-        "/cit/art38ae/odpowiedz",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "profil_id": str(profil_id), "odpowiedz": "tak"},
-    )
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "profil_id": str(profil_id)}
+    odp = klient.post("/cit/art38ae/odpowiedz", data={**dane, "odpowiedz": "tak"})
     assert odp.status_code == 200
     assert odp.headers.get("HX-Refresh") == "true"
+    powtorka = klient.post("/cit/art38ae/odpowiedz", data={**dane, "odpowiedz": "tak"})
+    assert powtorka.status_code == 200
+    assert "wcześniejszego zapisu tych samych danych" in powtorka.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_art38ae_odpowiedz'") == 1
+    zmiana = klient.post("/cit/art38ae/odpowiedz", data={**dane, "odpowiedz": "nie"})
+    assert zmiana.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'cit_art38ae_odpowiedz'") == 2
 
 
 @SPOLKA
-def test_nkup_po_odmowie_wykonuje_poprawione_wysylanie_i_odswieza_widok(
+def test_nkup_po_odmowie_wykonuje_poprawione_wysylanie_i_wraca_na_okres(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
 ):
     """Odmowa nkupu nic nie zapisuje, więc zwalnia token: poprawione wysłanie z tym samym tokenem się wykonuje.
-    Sukces odsyła HX-Refresh, jak przy pozostałych formularzach z odmową (CIT, zespół formularzy różnic)."""
+    Sukces przenosi na ewidencję okresu wybranego w formularzu (HX-Redirect), a nie na odświeżenie adresu."""
     okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
     wolania: list[str] = []
 
@@ -505,7 +598,7 @@ def test_nkup_po_odmowie_wykonuje_poprawione_wysylanie_i_odswieza_widok(
     sukces = klient.post("/cit/samochod/nkup", data={**dane, "kwota": "4000,00"})
     assert wolania == ["", "4000,00"]
     assert sukces.status_code == 200
-    assert sukces.headers.get("HX-Refresh") == "true"
+    assert sukces.headers.get("HX-Redirect") == f"/cit?okres_id={okres_id}"
 
 
 @SPOLKA
@@ -571,3 +664,149 @@ def test_wydruk_zestawienia_rocznego_zapisuje_plik_i_oddaje_go_do_pobrania(
     (plik,) = katalog.iterdir()
     assert plik.name in odp.headers["content-disposition"]
     assert odp.content == plik.read_bytes()
+
+
+_ODNOWIONY_TOKEN_STAWKI = re.compile(r'id="tok-stawka" name="token_operacji" value="([^"]+)"')
+_ODNOWIONY_TOKEN_KURSU = re.compile(r'id="tok-kurs-progu" name="token_operacji" value="([^"]+)"')
+
+
+@SPOLKA
+def test_stawka_w_toku_nie_odnawia_tokenu_a_drugi_klik_to_to_samo_zadanie(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zadanie w toku: odpowiedź nie niesie nowego tokenu, więc drugi klik z tym samym tokenem i danymi trafia
+    w to samo zadanie kolejki (`UNIQUE(token_operacji)`), a nie zleca drugie. Po `zakonczone` stan zadania odnawia
+    token pod id `tok-stawka`, które jest na stronie."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    dane = {
+        "csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_id),
+        "wylaczenie_1a": "nie", "wylaczenie_1c": "nie", "zyski_kapitalowe": "nie",
+    }
+    pierwsze = klient.post("/cit/stawka/potwierdz", data=dane)
+    drugie = klient.post("/cit/stawka/potwierdz", data=dane)
+
+    assert pierwsze.status_code == 200 and drugie.status_code == 200
+    assert _ODNOWIONY_TOKEN_STAWKI.search(pierwsze.text) is None
+    assert _ODNOWIONY_TOKEN_STAWKI.search(drugie.text) is None
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'cit_stawka_potwierdz'") == 1
+    assert 'id="tok-stawka"' in klient.get(f"/cit?okres_id={okres_id}").text
+
+    (token_zadania,) = baza_ksiegowa.execute(
+        "SELECT token_operacji FROM kolejka_zadan WHERE rodzaj = 'cit_stawka_potwierdz'"
+    ).fetchone()
+    zadanie = kolejka.pobierz_nastepne(baza_ksiegowa, kontekst=_kontekst(ustawienia))
+    kolejka.zakoncz(baza_ksiegowa, zadanie.id, wynik={"tekst": "warunki zapisane"}, kontekst=_kontekst(ustawienia))
+    nowy = _ODNOWIONY_TOKEN_STAWKI.search(klient.get(f"/zadania/{token_zadania}?odnow=tok-stawka").text)
+    assert nowy is not None and nowy.group(1) != TOKEN
+
+    trzecie = klient.post("/cit/stawka/potwierdz", data={**dane, "token_operacji": nowy.group(1), "wylaczenie_1a": "tak"})
+    assert trzecie.status_code == 200
+    zadania = baza_ksiegowa.execute("SELECT parametry FROM kolejka_zadan ORDER BY id").fetchall()
+    assert [json.loads(p)["ust_1a"] for (p,) in zadania] == [False, True]
+
+
+@SPOLKA
+def test_kurs_38ae_w_toku_nie_odnawia_tokenu_a_drugi_klik_to_to_samo_zadanie(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Zadanie w toku: drugi klik z tym samym tokenem i okresem trafia w to samo zadanie kolejki. Po `zakonczone`
+    stan zadania odnawia token pod id `tok-kurs-progu`. Nowy token z innym okresem zleca drugie zadanie."""
+    okres_2026 = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_2026)}
+    pierwsze = klient.post("/cit/art38ae/kurs", data=dane)
+    drugie = klient.post("/cit/art38ae/kurs", data=dane)
+
+    assert pierwsze.status_code == 200 and drugie.status_code == 200
+    assert _ODNOWIONY_TOKEN_KURSU.search(pierwsze.text) is None
+    assert _ODNOWIONY_TOKEN_KURSU.search(drugie.text) is None
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM kolejka_zadan WHERE rodzaj = 'cit_kurs_art38ae'") == 1
+    assert 'id="tok-kurs-progu"' in klient.get(f"/cit?okres_id={okres_2026}").text
+
+    (token_zadania,) = baza_ksiegowa.execute(
+        "SELECT token_operacji FROM kolejka_zadan WHERE rodzaj = 'cit_kurs_art38ae'"
+    ).fetchone()
+    zadanie = kolejka.pobierz_nastepne(baza_ksiegowa, kontekst=_kontekst(ustawienia))
+    kolejka.zakoncz(baza_ksiegowa, zadanie.id, wynik={"tekst": "kurs zapisany"}, kontekst=_kontekst(ustawienia))
+    nowy = _ODNOWIONY_TOKEN_KURSU.search(klient.get(f"/zadania/{token_zadania}?odnow=tok-kurs-progu").text)
+    assert nowy is not None and nowy.group(1) != TOKEN
+
+    trzecie = klient.post(
+        "/cit/art38ae/kurs", data={**dane, "token_operacji": nowy.group(1), "okres_id": str(okres_2027)}
+    )
+    assert trzecie.status_code == 200
+    zadania = baza_ksiegowa.execute("SELECT parametry FROM kolejka_zadan ORDER BY id").fetchall()
+    assert [json.loads(p)["okres_id"] for (p,) in zadania] == [okres_2026, okres_2027]
+
+
+@SPOLKA
+def test_korekta_do_innego_okresu_wraca_na_ewidencje_tego_okresu(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, monkeypatch
+):
+    """Wiersz dopisany do okresu wybranego w formularzu ma być widoczny po powrocie. Strona przenosi na
+    `/cit?okres_id=` tego okresu, a nie odświeża adres z poprzedniego okresu."""
+    okres_2026 = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa="2027",
+        data_od=date(2027, 1, 1), data_do=date(2027, 12, 31),
+    )
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(
+            okres_2026,
+            csrf=csrf_sesji,
+            rodzaj="przychod_niepodatkowy",
+            charakter="przejsciowy",
+            kwota="500,00",
+            opis="Dywidenda",
+            podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+        ),
+    )
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Redirect") == f"/cit?okres_id={okres_2026}"
+    assert "HX-Refresh" not in odp.headers
+    assert "Dywidenda" in html.unescape(klient.get(f"/cit?okres_id={okres_2026}").text)
+    assert "Dywidenda" not in klient.get(f"/cit?okres_id={okres_2027}").text
+
+    def szpieg(cfg, conn, *, kontekst, okres_obrotowy_id, **kwargs):
+        return 7
+
+    monkeypatch.setattr(polecenia, "ujmij_koszt_samochodu", szpieg)
+    odp = klient.post(
+        "/cit/samochod/nkup",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_2027), "data_ujecia": "2027-03-31",
+            "rodzaj": "leasing", "kwota": "4000,00", "opis": "Leasing", "naped": "elektryczny",
+            "emisja_co2": "", "wartosc": "", "czesc": "",
+        },
+    )
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Redirect") == f"/cit?okres_id={okres_2027}"
+
+
+@SPOLKA
+@pytest.mark.parametrize(
+    ("kwota", "opis", "wpisow"),
+    [("700,00", "Dywidenda druga", 2), ("500,00", "Dywidenda", 1)],
+)
+def test_roznica_ten_sam_token_nowe_dane_to_kolejny_wpis_a_te_same_powtorka(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna, kwota, opis, wpisow
+):
+    """Ten sam token z inną kwotą i opisem dopisuje drugą korektę, a te same dane to powtórka bez nowego wiersza."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    dane = _dane_roznicy(
+        okres_id,
+        csrf=csrf_sesji,
+        rodzaj="przychod_niepodatkowy",
+        charakter="przejsciowy",
+        kwota="500,00",
+        opis="Dywidenda",
+        podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+    )
+    assert klient.post("/cit/roznica/dodaj", data=dane).status_code == 200
+    drugi = klient.post("/cit/roznica/dodaj", data={**dane, "kwota": kwota, "opis": opis})
+    assert drugi.status_code == 200, drugi.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa") == wpisow

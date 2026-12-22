@@ -58,10 +58,10 @@ do `kontrahenci_cache` tylko dla `prod` (dane z GUS testowego się tam nie zapis
 więc po jego wyniku ekran odświeża listę; VIES zostawia dowód sprawdzenia
 w dzienniku zdarzeń i niczego na ekranie nie zmienia.
 
-Zapłata faktury zakupu z zaznaczonego wiersza „Do zapłaty” ma trzy akcje, a każda
+Zapłata faktury zakupu z zaznaczonego wiersza „Do zapłaty” ma cztery akcje, a każda
 woła adapter `polecenia` (ta sama funkcja co CLI): zawiadomienie ZAW-NR dla rachunku
 z pola nad nią, zapis zapłaty gotówką bez rachunku (kwota idzie napisem, bo okno nie
-importuje `decimal`) i komunikat kosztu, który liczy `uslugi.kontrahenci`, okno tylko
+importuje `decimal`), cofnięcie ostatniej zapłaty gotówką z powodem (w dzienniku) i komunikat kosztu, który liczy `uslugi.kontrahenci`, okno tylko
 go pokazuje. Daty startują puste, bo dzień zdarzenia podaje właściciel."""
 
 from __future__ import annotations
@@ -77,6 +77,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QInputDialog,
     QLineEdit,
     QMessageBox,
     QPushButton,
@@ -113,7 +114,7 @@ from eliczydlo.kontrahenci.bialalista import KomunikatKosztu, WynikWeryfikacji
 from eliczydlo.kontrahenci.gus import SRODOWISKA, SRODOWISKO_TEST, WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.uslugi.kontrahenci import WierszKontrahenta, WpisWeryfikacji
+from eliczydlo.uslugi.kontrahenci import FakturaZZaplataBezRachunku, WierszKontrahenta, WpisWeryfikacji
 
 #: Etykieta, nazwa ikony i token koloru dla każdego z czterech kafelków
 #: KPI na górze ekranu — te same liczby, które program już liczy
@@ -143,6 +144,8 @@ _POL_SPRAWDZ_GUS = "kontrahenci_sprawdz_gus"
 _POL_SPRAWDZ_VIES = "kontrahenci_sprawdz_vies"
 _POL_ZAW_NR = "kontrahenci_zaw_nr"
 _POL_ZAPLATA_BEZ_RACHUNKU = "kontrahenci_zaplata_bez_rachunku"
+_POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU = "kontrahenci_cofnij_zaplate_bez_rachunku"
+_POL_ZAPLATY_DO_COFNIECIA = "kontrahenci_zaplaty_do_cofniecia"
 _POL_IDENTYFIKATOR_ZBIORCZY = "kontrahenci_identyfikator_zbiorczy"
 _POL_KOMUNIKAT_KOSZTU = "kontrahenci_komunikat_kosztu"
 _POL_DODAJ = "kontrahenci_dodaj"
@@ -311,6 +314,13 @@ class EkranKontrahenci(QWidget):
         #: co wiersze — zaznaczenie wiersza musi dać dostęp do NIP-u i id
         #: faktury, a tych nie wolno odczytywać z powrotem z komórek.
         self._pozycje_do_zaplaty: list = []
+        #: Numer faktury, za którą poszedł zapis zapłaty gotówką: potwierdzenie pokazuje ją, a nie zaznaczenie.
+        self._faktura_zapisu_zaplaty = ""
+        #: Id faktury, za którą poszedł zapis albo cofnięcie zapłaty. Komunikat kosztu idzie po nim, nie po zaznaczeniu,
+        #: bo po odświeżeniu listy zaznaczenie znika.
+        self._id_zapisu_zaplaty = 0
+        #: Faktury z zapłatą bez rachunku do cofnięcia; pozycja `_combo_cofniecia` ma ten sam indeks.
+        self._faktury_do_cofniecia: list[FakturaZZaplataBezRachunku] = []
 
         self._tabela_do_zaplaty = QTableWidget(0, len(_KOLUMNY_DO_ZAPLATY))
         self._tabela_do_zaplaty.setHorizontalHeaderLabels(_KOLUMNY_DO_ZAPLATY)
@@ -319,6 +329,8 @@ class EkranKontrahenci(QWidget):
         self._tabela_do_zaplaty.setSelectionMode(
             QAbstractItemView.SelectionMode.ExtendedSelection
         )
+        # Zmiana zaznaczenia zmienia fakturę, za którą poszedłby zapis: pola z poprzedniej zostają puste.
+        self._tabela_do_zaplaty.itemSelectionChanged.connect(self._wyczysc_pola_faktury)
         self._tabela_do_zaplaty.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
@@ -352,6 +364,7 @@ class EkranKontrahenci(QWidget):
         self._pole_kwota_zaplaty.setPlaceholderText("Kwota zapłaty gotówką, zł")
         self._data_zaplaty = PoleDatyBezWartosciPoczatkowej()
         self._przycisk_zaplata = QPushButton("Zapisz zapłatę bez rachunku")
+        self._przycisk_cofnij_zaplate = QPushButton("Cofnij ostatnią zapłatę bez rachunku…")
         self._przycisk_komunikat_kosztu = QPushButton("Komunikat kosztu")
         self._przycisk_identyfikator = QPushButton("Identyfikator zbiorczy KSeF…")
         pasek_zaplaty = QHBoxLayout()
@@ -361,6 +374,13 @@ class EkranKontrahenci(QWidget):
         pasek_zaplaty.addWidget(self._przycisk_zaplata)
         pasek_zaplaty.addWidget(self._przycisk_komunikat_kosztu)
         pasek_zaplaty.addStretch()
+        # Cofnięcie bierze fakturę z osobnej listy: pomyłkowa zapłata na pełną kwotę wypada z „Do zapłaty”.
+        self._combo_cofniecia = QComboBox()
+        pasek_cofniecia = QHBoxLayout()
+        pasek_cofniecia.addWidget(QLabel("Zapłata bez rachunku do cofnięcia:"))
+        pasek_cofniecia.addWidget(self._combo_cofniecia)
+        pasek_cofniecia.addWidget(self._przycisk_cofnij_zaplate)
+        pasek_cofniecia.addStretch()
         self._werdykt_kosztu = QLabel()
         self._werdykt_kosztu.setWordWrap(True)
 
@@ -436,6 +456,7 @@ class EkranKontrahenci(QWidget):
         karta_do_zaplaty.dodaj(_owin(pasek_rachunku))
         karta_do_zaplaty.dodaj(_owin(pasek_zaw_nr))
         karta_do_zaplaty.dodaj(_owin(pasek_zaplaty))
+        karta_do_zaplaty.dodaj(_owin(pasek_cofniecia))
         pasek_identyfikator = QHBoxLayout()
         pasek_identyfikator.addWidget(self._przycisk_identyfikator)
         pasek_identyfikator.addStretch()
@@ -478,6 +499,7 @@ class EkranKontrahenci(QWidget):
         self._przycisk_sprawdz_rachunek.clicked.connect(self._sprawdz_rachunek)
         self._przycisk_zaw_nr.clicked.connect(self._zapisz_zaw_nr)
         self._przycisk_zaplata.clicked.connect(self._zapisz_zaplate)
+        self._przycisk_cofnij_zaplate.clicked.connect(self._cofnij_zaplate)
         self._przycisk_komunikat_kosztu.clicked.connect(self._komunikat_kosztu)
         self._przycisk_identyfikator.clicked.connect(self._generuj_identyfikator)
         self._przycisk_historia_rachunku.clicked.connect(self._historia_rachunku)
@@ -492,11 +514,13 @@ class EkranKontrahenci(QWidget):
         router.zarejestruj(_POL_SPRAWDZ_RACHUNEK, self._blad)
         router.zarejestruj(_POL_ZAW_NR, self._blad)
         router.zarejestruj(_POL_ZAPLATA_BEZ_RACHUNKU, self._blad)
+        router.zarejestruj(_POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU, self._blad)
         router.zarejestruj(_POL_IDENTYFIKATOR_ZBIORCZY, self._blad)
         router.zarejestruj(_POL_KOMUNIKAT_KOSZTU, self._blad)
         router.zarejestruj(_POL_WIERSZE_KONTRAHENTOW, self._blad)
         router.zarejestruj(_POL_HISTORIA_RACHUNKU, self._blad)
         router.zarejestruj(_POL_LICZNIKI, self._blad)
+        router.zarejestruj(_POL_ZAPLATY_DO_COFNIECIA, self._blad)
         router.zarejestruj(_POL_DODAJ, self._blad)
 
         router.zarejestruj(_POL_SPRAWDZ_GUS, self._blad)
@@ -510,10 +534,16 @@ class EkranKontrahenci(QWidget):
             _POL_DO_ZAPLATY,
             polecenia.pobierz_do_zaplaty,
             data_platnosci=date.today(),
-            opis=f"Faktury powyżej {prog} zł czekające na sprawdzenie rachunku",
+            opis=f"Faktury zakupu do zapłaty, próg sprawdzenia rachunku {prog} zł",
         )
         self._kontekst.wyslij(
             self._watek, _POL_WIERSZE_KONTRAHENTOW, polecenia.pobierz_wiersze_kontrahentow
+        )
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_ZAPLATY_DO_COFNIECIA,
+            polecenia.pobierz_faktury_z_zaplata_bez_rachunku,
+            opis="Zapłaty bez rachunku do cofnięcia",
         )
         self._kontekst.wyslij(
             self._watek,
@@ -543,6 +573,7 @@ class EkranKontrahenci(QWidget):
         ekran jeszcze nic nie sprawdzał dla niego."""
         self._model.ustaw_wiersze(())
         self._ustaw_do_zaplaty(())
+        self._ustaw_zaplaty_do_cofniecia(())
         self._werdykt_do_zaplaty.setText("")
         self._werdykt_kosztu.setText("")
         self._ustaw_rachunki(())
@@ -610,15 +641,31 @@ class EkranKontrahenci(QWidget):
                 "Zawiadomienie ZAW-NR",
                 "Zapisano złożenie ZAW-NR dla rachunku dostawcy.",
             )
+            self._wyczysc_pola_faktury()
             self._komunikat_kosztu()
         elif id_polecenia == _POL_ZAPLATA_BEZ_RACHUNKU:
             self._ustaw_zajety(False)
             QMessageBox.information(
                 self,
                 "Zapłata bez rachunku",
-                f"Zapisano zapłatę bez rachunku {formatuj_kwote(wynik)} zł.",  # type: ignore[arg-type]
+                f"Zapisano zapłatę bez rachunku {formatuj_kwote(wynik)} zł za fakturę "  # type: ignore[arg-type]
+                f"{self._faktura_zapisu_zaplaty}.",
             )
-            self._komunikat_kosztu()
+            self._wyczysc_pola_faktury()
+            self.odswiez()
+            self._pokaz_komunikat_kosztu_faktury(self._id_zapisu_zaplaty, self._faktura_zapisu_zaplaty)
+        elif id_polecenia == _POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU:
+            self._ustaw_zajety(False)
+            QMessageBox.information(
+                self,
+                "Cofnięcie zapłaty bez rachunku",
+                f"Cofnięto zapłatę bez rachunku {formatuj_kwote(wynik)} zł za fakturę "  # type: ignore[arg-type]
+                f"{self._faktura_zapisu_zaplaty}. Powód został w dzienniku.",
+            )
+            self.odswiez()
+            self._pokaz_komunikat_kosztu_faktury(self._id_zapisu_zaplaty, self._faktura_zapisu_zaplaty)
+        elif id_polecenia == _POL_ZAPLATY_DO_COFNIECIA:
+            self._ustaw_zaplaty_do_cofniecia(wynik)
         elif id_polecenia == _POL_IDENTYFIKATOR_ZBIORCZY:
             self._ustaw_zajety(False)
             self._pokaz_wynik_identyfikatora(wynik)  # type: ignore[arg-type]
@@ -652,6 +699,7 @@ class EkranKontrahenci(QWidget):
             _POL_SPRAWDZ_RACHUNEK,
             _POL_ZAW_NR,
             _POL_ZAPLATA_BEZ_RACHUNKU,
+            _POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU,
             _POL_HISTORIA_RACHUNKU,
             _POL_IDENTYFIKATOR_ZBIORCZY,
             _POL_SPRAWDZ_GUS,
@@ -667,6 +715,7 @@ class EkranKontrahenci(QWidget):
         self._przycisk_sprawdz_rachunek.setEnabled(not zajety)
         self._przycisk_zaw_nr.setEnabled(not zajety)
         self._przycisk_zaplata.setEnabled(not zajety)
+        self._przycisk_cofnij_zaplate.setEnabled(not zajety)
         self._przycisk_komunikat_kosztu.setEnabled(not zajety)
         self._przycisk_identyfikator.setEnabled(not zajety)
         self._przycisk_sprawdz_gus.setEnabled(not zajety)
@@ -781,6 +830,10 @@ class EkranKontrahenci(QWidget):
             )
         else:
             tresc = f"NIP {wynik.nip}: NIEZNALEZIONY w rejestrze REGON (GUS)."
+        if wynik.zakonczona_dnia:
+            tresc += (
+                f"\nDziałalność zakończona {wynik.zakonczona_dnia}: nic nie zapisano do cache kontrahentów."
+            )
         if wynik.srodowisko == SRODOWISKO_TEST:
             tresc += "\nDane testowe: nic nie zapisano do cache kontrahentów."
         QMessageBox.information(
@@ -841,35 +894,53 @@ class EkranKontrahenci(QWidget):
                 )
         self._etykieta_zbiorcze.setText("\n".join(zbiorcze.values()))
         self._tabela_do_zaplaty.setRowCount(len(self._pozycje_do_zaplaty))
+        # Po przebudowie listy stare zaznaczenie wskazywałoby inną fakturę na tym samym numerze wiersza.
+        self._tabela_do_zaplaty.clearSelection()
         for nr, platnosc in enumerate(self._platnosci_do_zaplaty):
             pozycja = platnosc.faktura
             komorki = (
                 pozycja.numer_faktury,
                 pozycja.sprzedawca_nazwa,
-                pozycja.sprzedawca_nip,
-                f"{formatuj_kwote(pozycja.brutto)} zł",
+                # Faktura bez NIP sprzedawcy (import usług, WNT) zostaje na liście z pustą komórką.
+                pozycja.sprzedawca_nip or "",
+                pozycja.opis_brutto,
                 pozycja.data_wystawienia,
-                platnosc.tytul_przelewu
-                or ("zapłacona" if platnosc.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
+                platnosc.tekst_tytulu,
                 platnosc.komunikat_mpp or "",
-                platnosc.obowiazek_108g.zdanie,
+                f"{platnosc.obowiazek_108g.zdanie} {platnosc.oznaczenie_sprawdzenia}",
             )
             for kolumna, tekst in enumerate(komorki):
                 self._tabela_do_zaplaty.setItem(nr, kolumna, QTableWidgetItem(tekst))
         if not self._pozycje_do_zaplaty:
             self._werdykt_do_zaplaty.setText(
-                "Brak faktur czekających na sprawdzenie rachunku."
+                "Żadna faktura zakupu nie czeka na zapłatę."
             )
         else:
             self._werdykt_do_zaplaty.setText("")
 
+    def _ustaw_zaplaty_do_cofniecia(self, faktury) -> None:
+        self._faktury_do_cofniecia = list(faktury)
+        self._combo_cofniecia.clear()
+        for faktura in self._faktury_do_cofniecia:
+            self._combo_cofniecia.addItem(
+                f"{faktura.numer_faktury}, {faktura.sprzedawca_nazwa}, zapłata {faktura.data_ostatniej.isoformat()} "
+                f"{formatuj_kwote(faktura.kwota_ostatniej)} zł"
+            )
+
     def _sprawdz_rachunek(self) -> None:
-        wiersz = self._tabela_do_zaplaty.currentRow()
-        if wiersz < 0 or wiersz >= len(self._pozycje_do_zaplaty):
+        pozycja = self._zaznaczona_pozycja()
+        if pozycja is None:
             QMessageBox.warning(
                 self,
                 "Nie wybrano faktury",
                 "Zaznacz fakturę z listy do zapłaty, zanim sprawdzisz rachunek.",
+            )
+            return
+        if not pozycja.sprzedawca_nip:
+            QMessageBox.warning(
+                self,
+                "Brak NIP sprzedawcy",
+                "Faktura nie ma NIP sprzedawcy, więc jej rachunku nie sprawdza się w wykazie.",
             )
             return
         rachunek = self._pole_rachunek.text().strip()
@@ -882,7 +953,6 @@ class EkranKontrahenci(QWidget):
             )
             return
 
-        pozycja = self._pozycje_do_zaplaty[wiersz]
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -891,7 +961,7 @@ class EkranKontrahenci(QWidget):
             pozycja.sprzedawca_nip,
             rachunek,
             faktura_zakupu_id=pozycja.faktura_zakupu_id,
-            kwota=pozycja.brutto,
+            kwota=pozycja.brutto_pln,
             opis=(
                 "Sprawdzenie rachunku dostawcy przed zapłatą faktury "
                 f"{pozycja.numer_faktury}"
@@ -899,10 +969,22 @@ class EkranKontrahenci(QWidget):
         )
 
     def _zaznaczona_pozycja(self):
-        wiersz = self._tabela_do_zaplaty.currentRow()
-        if wiersz < 0 or wiersz >= len(self._pozycje_do_zaplaty):
+        """Jedyna zaznaczona faktura z listy „Do zapłaty”, albo `None`. Bieżący wiersz to nie zaznaczenie, a przy
+        kilku zaznaczonych nie wiadomo, o którą fakturę chodzi, więc program nie wybiera za użytkownika."""
+        wiersze = {indeks.row() for indeks in self._tabela_do_zaplaty.selectionModel().selectedRows()}
+        if len(wiersze) != 1:
+            return None
+        (wiersz,) = wiersze
+        if wiersz >= len(self._pozycje_do_zaplaty):
             return None
         return self._pozycje_do_zaplaty[wiersz]
+
+    def _wyczysc_pola_faktury(self) -> None:
+        """Pola zapisów dotyczą jednej faktury: po zapisie albo zmianie zaznaczenia nie mogą przejść na inną."""
+        self._pole_rachunek.clear()
+        self._data_zaw_nr.wyczysc_wybor()
+        self._pole_kwota_zaplaty.clear()
+        self._data_zaplaty.wyczysc_wybor()
 
     def _zapisz_zaw_nr(self) -> None:
         pozycja = self._zaznaczona_pozycja()
@@ -950,6 +1032,8 @@ class EkranKontrahenci(QWidget):
         if dzien is None:
             QMessageBox.warning(self, "Brak daty", "Wybierz datę zapłaty gotówką.")
             return
+        self._faktura_zapisu_zaplaty = pozycja.numer_faktury
+        self._id_zapisu_zaplaty = pozycja.faktura_zakupu_id
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -959,6 +1043,39 @@ class EkranKontrahenci(QWidget):
             dzien,
             self._pole_kwota_zaplaty.text().strip(),
             opis=f"Zapis zapłaty gotówką za fakturę {pozycja.numer_faktury}",
+        )
+
+    def _cofnij_zaplate(self) -> None:
+        indeks = self._combo_cofniecia.currentIndex()
+        if indeks < 0:
+            QMessageBox.warning(
+                self,
+                "Nie ma czego cofnąć",
+                "Nie ma faktury z zapłatą bez rachunku do cofnięcia.",
+            )
+            return
+        pozycja = self._faktury_do_cofniecia[indeks]
+        # Cofnięcie usuwa wpis z ewidencji, więc powód pada w tym samym oknie, zanim cokolwiek pojedzie do usługi.
+        powod, ok = QInputDialog.getText(
+            self,
+            "Cofnij zapłatę bez rachunku",
+            f"Cofniesz zapłatę gotówką z {pozycja.data_ostatniej.isoformat()} w kwocie "
+            f"{formatuj_kwote(pozycja.kwota_ostatniej)} zł za fakturę {pozycja.numer_faktury}. Wpis znika z ewidencji; "
+            "w dzienniku zostaje jego dawny stan i powód. Powód:",
+        )
+        if not ok or not powod.strip():
+            return
+        self._faktura_zapisu_zaplaty = pozycja.numer_faktury
+        self._id_zapisu_zaplaty = pozycja.faktura_zakupu_id
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_ZAPLATE_BEZ_RACHUNKU,
+            potwierdzone_w_dialogu(self._watek, polecenia.cofnij_zaplate_bez_rachunku),
+            pozycja.faktura_zakupu_id,
+            pozycja.wpis_id,
+            powod.strip(),
+            opis=f"Cofnięcie zapłaty gotówką za fakturę {pozycja.numer_faktury}",
         )
 
     def _pokaz_wynik_identyfikatora(self, wynik: WygenerowanyIdentyfikator) -> None:
@@ -1017,12 +1134,16 @@ class EkranKontrahenci(QWidget):
                 "Zaznacz fakturę z listy do zapłaty, zanim poprosisz o komunikat kosztu.",
             )
             return
+        self._pokaz_komunikat_kosztu_faktury(pozycja.faktura_zakupu_id, pozycja.numer_faktury)
+
+    def _pokaz_komunikat_kosztu_faktury(self, faktura_zakupu_id: int, numer: str) -> None:
+        """Komunikat kosztu dla faktury z podanym id, nie dla zaznaczenia: po odświeżeniu listy zaznaczenia już nie ma."""
         self._kontekst.wyslij(
             self._watek,
             _POL_KOMUNIKAT_KOSZTU,
             polecenia.komunikat_kosztu_faktury,
-            pozycja.faktura_zakupu_id,
-            opis=f"Komunikat kosztu faktury {pozycja.numer_faktury}",
+            faktura_zakupu_id,
+            opis=f"Komunikat kosztu faktury {numer}",
         )
 
     def _pokaz_komunikat_kosztu(self, wynik: KomunikatKosztu) -> None:

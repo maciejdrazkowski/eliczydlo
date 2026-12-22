@@ -50,13 +50,28 @@ razem z netto. Korekta oznaczona jako środek trwały jest odmawiana przed zapis
 
 ## Korekta kosztu zakupu z KSeF (art. 22 ust. 7c i 7d ustawy o PIT)
 
-Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wchodzi do KPiR
-w miesiącu, w którym ją otrzymano: dzień nadania numeru KSeF, liczony w dniu polskim,
-to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na ust. 3 ustawy o VAT). Inny miesiąc
-jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`. Wpis korekty ma rok
-miesiąca otrzymania, nie rok jej wystawienia.
+Faktura korygująca z KSeF (`RodzajFaktury` KOR, KOR_ZAL, KOR_ROZ) wymaga przyczyny korekty, którą
+wybiera człowiek: `--przyczyna-korekty` w CLI, pole w oknie i na stronie. Bez niej odmowa kodem
+`kpir.korekta_bez_przyczyny`; program nie zgaduje przyczyny. Przyczyna `pozostale` wchodzi w miesiąc
+otrzymania, a `blad_rachunkowy` w miesiąc kosztu faktury pierwotnej (art. 22 ust. 7c ustawy o PIT tego
+nie obejmuje). Zwykła faktura z przyczyną jest odmawiana kodem `kpir.przyczyna_bez_korekty`.
 
-Zmniejszenie kosztu nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
+- `pozostale`: korekta wchodzi do KPiR w miesiącu, w którym ją otrzymano. Dzień nadania numeru KSeF,
+  liczony w dniu polskim, to ten sam okres, który rejestr VAT bierze do prawa do odliczenia (art. 106na
+  ust. 3 ustawy o VAT). Inny miesiąc jest odmawiany kodem `kpir.korekta_poza_miesiacem_otrzymania`.
+  Wpis korekty ma rok miesiąca otrzymania, nie rok jej wystawienia.
+- `blad_rachunkowy`: błąd rachunkowy albo oczywista omyłka. Program czyta numer KSeF faktury korygowanej
+  z XML korekty i miesiąc z wpisu KPiR tej faktury. Inny miesiąc jest odmawiany kodem
+  `kpir.korekta_bledu_poza_miesiacem_pierwotnym`. Odmowa też, gdy faktura pierwotna nie jest w KPiR
+  (`kpir.korekta_bledu_pierwotna_nie_ksiegowana`), gdy XML nie wskazuje faktury
+  (`kpir.korekta_bledu_bez_faktury_pierwotnej`) albo gdy korekta obejmuje faktury z różnych miesięcy
+  (`kpir.korekta_bledu_rozne_miesiace`). Rejestr VAT zostaje przy dniu otrzymania, bo to odrębny podatek.
+  Gdy miesiąc kosztu pierwotnego jest zamknięty, program go nie zmienia: odmowa kodem
+  `kpir.korekta_bledu_pierwotny_zamkniety` wskazuje miesiąc otrzymania, w którym korekta wchodzi z kosztem zero,
+  a zmiana kosztu wraca w opisie wpisu jako krótki ogon (miesiąc i kwota do poprawy w PIT) i w wyniku jako pełne zdanie. Opis wpisu nie przekracza 256 znaków (`MAKS_OPIS_KPIR`, limit pola K_6); gdy same dopiski się nie mieszczą, odmowa kodem `kpir.opis_za_dlugi` przed zapisem. Korekta błędu
+  nie daje przychodu z art. 22 ust. 7d. Gdy zamknięte są oba miesiące, odmowa kodem `kpir.korekta_bledu_oba_zamkniete` mówi, że korekty nie da się zapisać, i nie wskazuje żadnego zamkniętego miesiąca.
+
+Zmniejszenie kosztu z art. 22 ust. 7c (przyczyna `pozostale`) nie schodzi poniżej zera: to, czego nie da się odjąć od kosztów
 miesiąca (kol. 12, 13 i 16 wpisów już zapisanych w chwili księgowania), idzie do
 przychodu w kol. 10 (art. 22 ust. 7d). Część, którą koszty miesiąca pokrywają, odejmuje się
 od kolumny kosztu wybranej przy księgowaniu korekty. Późniejszy zakup w tym
@@ -72,7 +87,9 @@ VAT powstają wyłącznie z decyzji użytkownika.
 Propozycja zapisania reguły pojawia się po N jednakowych decyzjach dla tego
 samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
 domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
-nie sprzedawcy.
+nie sprzedawcy. Jedna propozycja na NIP: gdy sprzedawca ma dwie decyzje powyżej progu,
+wygrywa częstsza, a remis nie daje propozycji. Odrzucenie zdejmuje tę jedną; druga
+staje się propozycją dopiero wtedy.
 
 ## Reprezentacja (art. 23 ust. 1 pkt 23 ustawy o PIT)
 
@@ -203,6 +220,10 @@ zapłata częściowa z rachunku w walucie faktury i taka zapłata po zapłatach 
 odmawiane przed zapisem. Zapłata z rachunku w złotych wymaga kwoty w walucie faktury
 (`kwota_waluty`); różnica liczy się z tej części (netto i netto_pln w tej samej proporcji),
 a bez kwoty program odmawia.
+Zakup, którego koszt nie wchodzi do KPiR (reprezentacja, faktura pominięta w księgach), nie ma różnicy:
+przypisanie i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym odmawia
+z `bank.roznica_srodek_trwaly` przy zapłacie do dnia jego przyjęcia do używania: różnica naliczona do tego dnia koryguje cenę
+nabycia (art. 22g ust. 5 ustawy o PIT), a tej korekty program nie robi. Późniejsza zapłata idzie do kol. 10 albo 15 zależnie od znaku różnicy, jak przy każdym zakupie.
 
 Kolejne zapłaty z rachunku w złotych tej samej faktury liczą się tak samo, każda we własnym
 wierszu, dopóki ich kwoty nie dojdą do brutto; większa kwota niż to, co zostało, jest odmową.
@@ -214,6 +235,16 @@ Automat `bank dopasuj` różnic nie liczy, a zapisuje parę bez wiersza `roznica
 w walucie nie jest znana. Przypisanie kolejnej zapłaty tej faktury, gdy inna pozycja tej faktury nie ma
 wiersza, jest odmową (`bank.roznica_inna_pozycja_bez_wiersza`). Tak samo przy parze sprzed tej zmiany,
 której różnica wyszła zero.
+
+## Zapłata z rachunku walutowego, cofnięcie i ostrzeżenia (art. 24c ust. 4 PIT)
+
+Kurs przy zapłacie z rachunku w walucie faktury to kurs NBP z ostatniego dnia roboczego przed dniem zapłaty. Program bierze go z tabeli NBP (`kursy/nbp.py`). Podany kurs (`bank rozstrzygnij --kurs`) musi być równy tabeli, inaczej przypisanie odmawia. Brak tabeli też jest odmową: program nie zgaduje kursu.
+
+`bank cofnij-przypisanie --pozycja N` (okno i strona wołają tę samą usługę) zdejmuje przypisanie, przydziały rozdzielonej wpłaty i różnicę kursową. Wpis KPiR tej różnicy zostaje skorygowany stornem w miesiącu zapłaty: ta sama kolumna (10 albo 15) dostaje kwotę ujemną, więc jej suma wraca do stanu sprzed zapłaty. Cofnięcie odmawia przed zapisem, gdy faktura ma inną płatność z wyciągu (`bank.cofniecie_inna_zaplata`, najpierw cofnij późniejszą), gdy pozycja jest już rozliczona w księgach handlowych (`bank.cofniecie_rozliczone`, najpierw `ksiegi rozrachunki cofnij` i storno wpłaty w księgach), gdy pozycja ma czynny dekret wpłaty (`bank.cofniecie_dekret_czynny`, najpierw storno tego dekretu), albo gdy miesiąc zapłaty jest zamknięty. Odmowa nic nie zapisuje. Pozycja wraca jako „niepewna” i cofnięta para zostaje zapamiętana: automat nie przypnie tej samej pary ponownie jako pewnej, tylko zostawi ją do przejrzenia.
+
+Ostrzeżenie: wypłata z rachunku w walucie obcej zmniejsza środki własne w tej walucie. Program nie liczy różnicy od tych środków (art. 24c ust. 3 pkt 3 oraz ust. 2 pkt 3 ustawy o PIT), więc przypisanie zwraca ostrzeżenie, które CLI, okno i strona pokazują. Tę różnicę trzeba rozliczyć poza programem.
+
+Zapłata bez rachunku (gotówka) za fakturę w walucie obcej nie idzie przez rachunek ani wyciąg, więc program nie liczy od niej różnicy kursowej. Komunikat kosztu tej faktury (`uslugi.kontrahenci.komunikat_kosztu_faktury`) dopisuje wtedy ostrzeżenie, a CLI, okno i strona pokazują ten komunikat zaraz po zapisie zapłaty. Tę różnicę trzeba rozliczyć poza programem: dzień zapłaty to dzień uregulowania zobowiązania w jakiejkolwiek formie (art. 24c ust. 7 PIT).
 
 ## Spółka cywilna (`forma_prawna = "sp_cywilna"`, art. 24a i art. 8 ust. 1 ustawy o PIT)
 
@@ -263,7 +294,7 @@ składek za siebie spółka nie płaci.
 Limit 75% kosztów używania samochodu osobowego w użytku mieszanym (art. 23 ust. 1
 pkt 46a ustawy o PIT: 25% wydatków wyłączone, gdy samochód służy też do celów
 niezwiązanych z działalnością) jest po stronie użytkownika: program go nie modeluje,
-a do kosztu w 100% wchodzi także połowa VAT z art. 86a.
+a do kosztu w 100% wchodzi także VAT nieodliczony z art. 86a: połowa VAT przy proporcji 100 %, a przy niższej proporcji z art. 90 więcej.
 
 ## Samochód osobowy (KŚT 741)
 
@@ -280,13 +311,13 @@ przyjęcia z ewidencji, nie po miesiącu odpisu.
 Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje własne klucze):
 
 - `udzial_limitu_samochodu` i `koszt_samochodu`: limit z pkt 4, 47 i 47a,
-- `koszt_leasingu_samochodu` (pkt 47a, leasing, najem, dzierżawa): część opłaty objęta limitem razy (1 − udział) nie wchodzi do kosztu. Program nie zna harmonogramu leasingu ani czasu najmu, więc spłatę wartości samochodu (leasing, ust. 5c) albo całą opłatę (najem) i wartość samochodu podaje człowiek: `kpir zaksieguj zakup --leasing-wartosc-samochodu --leasing-kategoria --leasing-czesc-objeta-limitem` (wszystkie trzy albo żadne), okno księgowania faktury zakupu i strona faktury;
+- `koszt_leasingu_samochodu` (pkt 47a, leasing, najem, dzierżawa): część opłaty objęta limitem razy (1 − udział) nie wchodzi do kosztu. Program nie zna harmonogramu leasingu ani czasu najmu, więc spłatę wartości samochodu (leasing, ust. 5c) albo całą opłatę (najem) i wartość samochodu podaje człowiek: `kpir zaksieguj zakup --leasing-wartosc-samochodu --leasing-kategoria --leasing-czesc-objeta-limitem` (wszystkie trzy albo żadne), okno księgowania faktury zakupu i strona faktury. Obie kwoty wpisuje się razem z VAT nieodliczonym (art. 23 ust. 5a): ten VAT wchodzi do wartości samochodu i do części objętej limitem;
 - `koszt_uzywania_samochodu_mieszany`: pkt 46a, 25 % wyłączone, koszt 75 %,
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
+- `koszt_samochodu_zakupu` (pkt 46, 46a i 47 przy zakupie): rodzaj wybiera człowiek w `kpir zaksieguj zakup --samochod` (`ubezpieczenie` z `--wartosc-samochodu-ubezpieczenia`, `uzywanie_mieszane`, `poza_majatkiem`), w oknie księgowania faktury zakupu i na stronie. Program nie wie z faktury, czy samochód jest w majątku firmy i czy służy też prywatnie, więc bez wyboru koszt idzie w całości. Jeden zakup ma jeden limit: z leasingiem (pkt 47a) odmowa.
 
-Wpis wydatku w KPiR nie ma pola użytku mieszanego, więc pkt 46a i 46 program stosuje na
-wywołanie funkcji, nie przy każdym zakupie. Do kosztu w 100% wchodzi też połowa VAT z
-art. 86a, jeśli odliczenie jest częściowe.
+Do kosztu w 100% wchodzi też VAT nieodliczony z art. 86a, jeśli odliczenie jest częściowe (przy proporcji 100 % to
+połowa VAT).
 
 ## Wykaz stawek i metody amortyzacji
 

@@ -19,6 +19,7 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kontrahenci.bialalista import sprawdz_rachunek
@@ -32,11 +33,17 @@ _RACHUNEK_CYFRY = "61109010140000071219812874"
 _REQUEST_ID = "MF-ZAPYTANIE-0001"
 
 
-def _mock(odpowiedz: str):
+def _mock(odpowiedz: str, zapytania: list[httpx.Request] | None = None):
     def handler(request: httpx.Request) -> httpx.Response:
-        assert _RACHUNEK_CYFRY in request.url.path, (
-            "numer rachunku ma iść do API bez spacji i bez przedrostka PL"
+        if zapytania is not None:
+            zapytania.append(request)
+        # Cała ścieżka, nie podciąg: same cyfry rachunku są podciągiem numeru z przedrostkiem PL, więc
+        # `in` przepuściłoby wysyłkę z NIP-em albo z przedrostkiem.
+        assert request.url.path == f"/api/check/nip/{_NIP_DOSTAWCY}/bank-account/{_RACHUNEK_CYFRY}", (
+            "numer rachunku ma iść do API bez spacji i bez przedrostka PL, pod NIP dostawcy"
         )
+        # Data z parametru zapytania: dzień zlecenia przelewu (27.08.2026), nie `date.today()`.
+        assert request.url.params["date"] == "2026-08-27", "wykaz ma być pytany na dzień zlecenia przelewu"
         return httpx.Response(
             200,
             json={
@@ -85,6 +92,18 @@ def test_prog_to_15000_zlotych():
     """Wartość z ustawy, nie z wyczucia — gdyby ktoś ją kiedyś zmienił
     „na okrągło", ten test o tym powie."""
     assert rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, date(2026, 12, 15)) == Decimal("15000")
+
+
+def test_sprawdzenie_rachunku_idzie_na_dzien_wystawienia_w_parametrze_date():
+    # Ręcznie: dzień 27.08.2026. Ścieżka to /api/check/nip/<nip>/bank-account/<26 cyfr rachunku> z parametrem
+    # date=2026-08-27. Zgubiony albo podmieniony parametr daje błąd w tym teście, nie tylko w ścieżce.
+    zapytania: list[httpx.Request] = []
+    with httpx.Client(transport=_mock("TAK", zapytania)) as client:
+        sprawdz_rachunek(_NIP_DOSTAWCY, _RACHUNEK, date(2026, 8, 27), client=client)
+    assert [r.url.path for r in zapytania] == [
+        f"/api/check/nip/{_NIP_DOSTAWCY}/bank-account/{_RACHUNEK_CYFRY}"
+    ]
+    assert zapytania[0].url.params["date"] == "2026-08-27"
 
 
 def test_rachunek_w_wykazie_pozwala_zaplacic():
@@ -250,6 +269,69 @@ def test_pozytywne_sprawdzenie_zdejmuje_fakture_z_listy(conn, cfg):
     assert uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn) == []
 
 
+def test_pozytywne_sprawdzenie_z_innego_dnia_nie_zdejmuje_faktury_z_do_zaplaty(conn, cfg):
+    """Sprawdzenie w 27.08.2026, przelew w 28.08.2026: faktura 18 450 zł zostaje na liście „Do zapłaty”
+    i w liście do sprawdzenia rachunku (ponowne sprawdzenie w dniu zlecenia). Faktura 14 999,99 zł też
+    jest na liście, bez oznaczenia progu, bo art. 108g ustawy o VAT progu nie ma."""
+    duza = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/1")
+    mala = _zasiej_fakture_zakupu(conn, "14999.99", "FZ/2")
+
+    with httpx.Client(transport=_mock("TAK")) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 27), faktura_zakupu_id=duza,
+            client=client, kontekst=kontekst_testowy("sprawdzenie"),
+        )
+
+    pozycje = uslugi_kontrahenci.do_zaplaty(conn, date(2026, 8, 28))
+    assert [p.faktura.faktura_zakupu_id for p in pozycje] == [duza, mala]
+    assert pozycje[0].powyzej_progu is True
+    assert pozycje[0].sprawdzony_dnia == date(2026, 8, 27)
+    assert pozycje[1].powyzej_progu is False
+    assert pozycje[1].sprawdzony_dnia is None
+    assert [
+        f.faktura_zakupu_id
+        for f in uslugi_kontrahenci.faktury_do_sprawdzenia_rachunku(conn)
+    ] == [duza]
+
+
+def test_rachunek_innego_nip_niz_sprzedawca_nie_zapisuje_dowodu(conn, cfg):
+    """Faktura 18 450,00 zł od NIP 1111111111. Sprawdzenie z NIP 2222222222 przy tej fakturze odmawia przed
+    zapytaniem do wykazu: zero zapytań, zero wierszy w `weryfikacja_rachunku`, faktura zostaje na liście.
+    Bez poprawki wykaz odpowiadałby TAK, a dowód zdejmowałby fakturę z listy (R027#2)."""
+    faktura_id = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/1")
+    zapytania: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "accountAssigned": "TAK",
+                    "requestId": _REQUEST_ID,
+                    "requestDateTime": "27-08-2026 09:15:00",
+                }
+            },
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+                cfg, conn, "2222222222", _RACHUNEK,
+                na_dzien=date(2026, 8, 27), faktura_zakupu_id=faktura_id,
+                client=client, kontekst=kontekst_testowy("sprawdzenie"),
+            )
+
+    assert blad.value.kod == "rachunek.nip_nie_sprzedawcy"
+    assert zapytania == []
+    assert conn.execute("SELECT COUNT(*) FROM weryfikacja_rachunku").fetchone()[0] == 0
+    assert [
+        f.faktura_zakupu_id
+        for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
+    ] == [faktura_id]
+
+
 def test_odmowa_nie_zdejmuje_faktury_z_listy(conn, cfg):
     """Sprawdzenie zakończone „nie ma go w wykazie" jest powodem, żeby o
     fakturze pamiętać — nie żeby ją odhaczyć."""
@@ -266,6 +348,77 @@ def test_odmowa_nie_zdejmuje_faktury_z_listy(conn, cfg):
         f.faktura_zakupu_id
         for f in uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
     ] == [faktura_id]
+
+
+def test_awaria_po_odmowie_nie_zdejmuje_ostrzezenia_spoza_wykazu(conn, cfg, tmp_path):
+    """Odmowa 27.08.2026, potem awaria 28.08.2026 na ten sam rachunek. Wpis z awarii nie mówi nic o rachunku,
+    więc przed przelewem (1.09.2026) ostrzeżenie o rachunku spoza wykazu na fakturę 18 450,00 zł zostaje."""
+    faktura_id = _zasiej_fakture_zakupu(conn, "18450.00", "FZ/1")
+    xml = tmp_path / "faktura.xml"
+    xml.write_text(
+        f"<Faktura><Platnosc><RachunekBankowy><NrRB>{_RACHUNEK_CYFRY}</NrRB></RachunekBankowy></Platnosc></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(xml), faktura_id))
+    conn.commit()
+
+    with httpx.Client(transport=_mock("NIE")) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 27), faktura_zakupu_id=faktura_id,
+            client=client, kontekst=kontekst_testowy("odmowa"),
+        )
+    with httpx.Client(transport=_mock_awaria()) as client:
+        uslugi_kontrahenci.sprawdz_rachunek_i_zapisz(
+            cfg, conn, _NIP_DOSTAWCY, _RACHUNEK,
+            na_dzien=date(2026, 8, 28), faktura_zakupu_id=faktura_id,
+            client=client, kontekst=kontekst_testowy("awaria"),
+        )
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 9, 1))
+    assert [(o.rodzaj, o.faktura_zakupu_id, o.brutto) for o in ostrzezenia] == [
+        ("spoza_wykazu", faktura_id, Decimal("18450.00"))
+    ]
+
+
+_RACHUNEK_B_CYFRY = "10249010140000071219812876"
+
+
+def _zasiej_platnosc_z_wyciagu(conn, faktura_id: int, rachunek: str, data_waluty: str, kwota: str) -> None:
+    conn.execute(
+        """
+        INSERT INTO wyciag_pozycja
+            (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
+             typ_zrodla, hash_pozycji, kontrahent_rachunek, faktura_zakupu_id,
+             pewnosc_dopasowania, data_zlecenia)
+        VALUES ('PL00', ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne', ?)
+        """,
+        (data_waluty, f"-{kwota}", f"hash-{faktura_id}", rachunek, faktura_id, data_waluty),
+    )
+    conn.commit()
+
+
+def test_inny_rachunek_porownuje_z_rachunkami_wszystkich_oplaconych_faktur(conn, tmp_path):
+    """Ostatnia opłacona faktura dostawcy nie ma NrRB w dokumencie, więc wzorzec z dokumentu był pusty, a
+    wcześniejsze przelewy poszły na rachunek A z wyciągu. Nowa nieopłacona faktura 2000,00 zł z rachunkiem B
+    musi dostać ostrzeżenie `inny_rachunek` z rachunkiem A jako poprzednim."""
+    zaplacona_a = _zasiej_fakture_zakupu(conn, "1000.00", "FZ/PLA")
+    _zasiej_platnosc_z_wyciagu(conn, zaplacona_a, _RACHUNEK_CYFRY, "2026-08-25", "1000.00")
+    ostatnia_bez_nrrb = _zasiej_fakture_zakupu(conn, "300.00", "FZ/BEZ-NRRB")
+    _zasiej_platnosc_z_wyciagu(conn, ostatnia_bez_nrrb, _RACHUNEK_CYFRY, "2026-09-02", "300.00")
+    nowa = _zasiej_fakture_zakupu(conn, "2000.00", "FZ/NOWA")
+    xml = tmp_path / "nowa.xml"
+    xml.write_text(
+        f"<Faktura><Platnosc><RachunekBankowy><NrRB>{_RACHUNEK_B_CYFRY}</NrRB></RachunekBankowy></Platnosc></Faktura>",
+        encoding="utf-8",
+    )
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(xml), nowa))
+    conn.commit()
+
+    ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 9, 1))
+    assert [
+        (o.rodzaj, o.faktura_zakupu_id, o.rachunek, o.rachunek_poprzedni, o.brutto) for o in ostrzezenia
+    ] == [("inny_rachunek", nowa, _RACHUNEK_B_CYFRY, _RACHUNEK_CYFRY, Decimal("2000.00"))]
 
 
 def _zasiej_zakup_walutowy(conn, *, nip: str | None, brutto: str, numer: str) -> None:
@@ -306,4 +459,7 @@ def test_pozycja_bialej_listy_podaje_walute_faktury_nie_zlote(conn):
     (faktura,) = uslugi_kontrahenci.faktury_wymagajace_sprawdzenia(conn)
     assert faktura.waluta == "EUR"
     (pozycja,) = skrzynka._pozycje_bialej_listy(conn)
-    assert pozycja.tytul == "Zapłata 10000,00 EUR — rachunek dostawcy niesprawdzony na białej liście"
+    assert pozycja.tytul == (
+        "Zapłata 10000,00 EUR (brak kursu NBP, kwoty w złotych nie ma) — rachunek dostawcy "
+        "niesprawdzony na białej liście"
+    )

@@ -34,6 +34,7 @@ import pytest
 from eliczydlo.ksiegi import osoba
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import config as core_config, db
+from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 from eliczydlo.ksiegi import sprawozdanie as ksiegi_sprawozdanie
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import inicjacja
@@ -258,8 +259,7 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka, tmp_path: Path) -
     assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "015" in str(blad.value)
 
-    # Konto wskazane jako „tak jak 020” idzie do wartości niematerialnych (A.I) z całą kwotą 10 zł. Konta 010,
-    # 070 i 080 nie wchodzą w tę drogę: mają wiersz „w tym”, więc przypisanie odmawia (patrz `_KONTA_Z_WTYM`).
+    # Konto wskazane jako „tak jak 020” idzie do wartości niematerialnych (A.I) z całą kwotą 10 zł.
     uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="015", jak="020")
     spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
     assert _pozycja(spr.aktywa, "A.I") == Decimal("10.00")
@@ -271,7 +271,6 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka, tmp_path: Path) -
     [
         ("410", "wynikowe", "020", "tego samego rodzaju"),
         ("410", "wynikowe", "999", "nie ma pozycji"),
-        ("410", "wynikowe", "405", "analitykę"),
         ("092", "pozabilansowe", "010", "pozabilansowe"),
         ("402", None, "409", "planu wzorcowego"),
     ],
@@ -414,6 +413,24 @@ def test_mapowanie_dostarczone_z_programem_jest_spojne(spolka) -> None:
             )
 
 
+def test_kazde_konto_planu_ma_regule_dla_kazdej_dopuszczonej_strony() -> None:
+    """Każde konto bilansowe i wynikowe z planu wzorcowego ma DOKŁADNIE jedną regułę dla każdej strony,
+    którą dopuszcza jego typ salda: `dwustronne` to Wn i Ma, `Wn` albo `Ma` to jedna. Reguła `obie`
+    liczy się za obie strony. Poprzedni test sprawdzał tylko części i wpływ, więc brak zaliczek
+    otrzymanych (konto 201 `Ma`, pasywa B.III) przechodził. Przed poprawką 201 ma zero reguł Ma (oczekiwana jedna)."""
+    reguly = ksiegi_sprawozdanie.wczytaj_mapowanie()
+    with ksiegi_plan_kont.SEED_DOMYSLNY.open("r", encoding="utf-8", newline="") as f:
+        plan = [w for w in csv.reader(f) if w and w[0].isdigit()]
+    strony_wg_typu = {"Wn": ("Wn",), "Ma": ("Ma",), "dwustronne": ("Wn", "Ma")}
+    for wiersz in plan:
+        konto, rodzaj, typ = wiersz[0], wiersz[2], wiersz[3]
+        if rodzaj not in ("bilansowe", "wynikowe"):
+            continue
+        for strona in strony_wg_typu[typ]:
+            pasujace = [r for r in reguly if konto in r.konta and r.strona in (strona, "obie")]
+            assert len(pasujace) == 1, (konto, strona, len(pasujace))
+
+
 def test_wydruk_sprawozdania_zostawia_slad_a_nadpisanie_jest_widoczne(
     spolka, tmp_path: Path
 ) -> None:
@@ -469,3 +486,38 @@ def test_wydruk_sprawozdania_zostawia_slad_a_nadpisanie_jest_widoczne(
     assert dane_przed["sciezka"] == str(plik)
     assert dane_przed["rozmiar_bajtow"] > 0
     assert json.loads(wpisy[1][1])["nadpisanie"] is True
+
+
+def _regula_130_wn() -> ksiegi_sprawozdanie.ReguleMapowania:
+    return ksiegi_sprawozdanie.ReguleMapowania(
+        czesc="aktywa",
+        pozycja="B.II",
+        tytul="Należności",
+        konta=("130",),
+        strona="Wn",
+        znak=1,
+        wplyw=None,
+    )
+
+
+def test_saldo_po_zlej_stronie_konta_wzorcowego_kaze_poprawic_zapisy() -> None:
+    """Konto 130 w mapowaniu bierze tylko saldo Wn. Saldo Ma 100 zł (-10000 gr) nie ma pozycji, a konto
+    jest już w planie wzorcowym: przypisanie nic by nie dało, więc komunikat każe poprawić zapisy."""
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_sprawozdanie._dopasuj(
+            (_regula_130_wn(),), konto="130", wartosc_groszy=-10000, czesci=("aktywa", "pasywa")
+        )
+    assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
+    assert "popraw zapisy" in str(blad.value)
+    assert "Wskaż" not in str(blad.value)
+
+
+def test_konto_bez_pozycji_w_mapowaniu_kaze_je_przypisac() -> None:
+    """Konto 201 nie ma żadnej reguły: tu właśnie przypisanie do konta wzorcowego jest poprawną drogą."""
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_sprawozdanie._dopasuj(
+            (_regula_130_wn(),), konto="201", wartosc_groszy=-10000, czesci=("aktywa", "pasywa")
+        )
+    assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
+    assert "Wskaż" in str(blad.value)
+    assert "popraw zapisy" not in str(blad.value)

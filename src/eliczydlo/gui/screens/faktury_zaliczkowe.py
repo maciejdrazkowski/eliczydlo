@@ -8,13 +8,17 @@ Odmowa dla spółki pada w adapterze, PRZED numeracją.
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -26,7 +30,7 @@ from typing import Any
 
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import NieprawidloweDaneError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import PodgladZaliczki
 from eliczydlo.gui import polecenia
@@ -83,9 +87,20 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_stawka = QLineEdit()
         # Bez wartości z góry: stawka i tryb VAT decydują o JPK, więc program nie wybiera ich za użytkownika.
         self._tryb_vat = QComboBox()
+        # Znaczniki JST i GV bez domyślnej wartości: pusty wybór odmawia przed numeracją (klienci.formularze_faktury).
+        self._combo_jst = QComboBox()
+        self._combo_jst.addItems(["", "tak", "nie"])
+        self._pole_jst_nip = QLineEdit()
+        self._pole_jst_nazwa = QLineEdit()
+        self._combo_gv = QComboBox()
+        self._combo_gv.addItems(["", "tak", "nie"])
+        self._pole_gv_nip = QLineEdit()
+        self._pole_gv_nazwa = QLineEdit()
         self._tryb_vat.addItems(["", "zwolniony_113", "vat"])
         self._kwota_zaplaty = QLineEdit()
         self._stawka_zaliczki = QLineEdit()
+        self._forma_zaplaty = QComboBox()
+        self._forma_zaplaty.addItems(["", "rachunek", "kasa", "mpp"])
         self._data_otrzymania = QLineEdit()
         self._data_otrzymania.setPlaceholderText("RRRR-MM-DD")
         self._zalacznik_15 = QCheckBox("Towar albo usługa z załącznika nr 15")
@@ -124,8 +139,15 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("", self._usluga_okresowa)
         formularz.addRow("Kody GTU", self._gtu)
         formularz.addRow("", self._tp)
+        formularz.addRow("Jednostka podrzędna JST (JST)", self._combo_jst)
+        formularz.addRow("NIP jednostki JST (przy tak)", self._pole_jst_nip)
+        formularz.addRow("Nazwa jednostki JST (przy tak)", self._pole_jst_nazwa)
+        formularz.addRow("Faktura dotyczy członka grupy VAT (GV)", self._combo_gv)
+        formularz.addRow("NIP członka grupy VAT (przy tak)", self._pole_gv_nip)
+        formularz.addRow("Nazwa członka grupy VAT (przy tak)", self._pole_gv_nazwa)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
+        formularz.addRow("Forma zapłaty zaliczki (ZAL w spółce)", self._forma_zaplaty)
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
         formularz.addRow("Termin płatności (ROZ; przy art. 19a wymagany też w JDG)", self._termin)
@@ -155,7 +177,10 @@ class EkranFakturyZaliczkowej(QWidget):
     def _sekcja_wykonania(self) -> QGroupBox:
         """Zaliczka na całość zamówienia nie ma faktury ROZ; przychód powstaje w dniu wykonania. Tylko KPiR."""
         self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(self._cfg)
-        self._wykonanie_zaliczka = QComboBox()
+        # Zaliczki jednego zamówienia zaznacza się razem; wybór kilku trafia do usługi jedną krotką, jak w CLI.
+        self._wykonanie_zaliczka = QListWidget()
+        self._wykonanie_zaliczka.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        self._wykonanie_zaliczka.setMaximumHeight(120)
         self._wykonanie_data = QLineEdit()
         self._wykonanie_data.setPlaceholderText("RRRR-MM-DD")
         self._przycisk_wykonanie = QPushButton("Zapisz przychód w KPiR")
@@ -164,7 +189,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._komunikat_wykonania.setWordWrap(True)
         sekcja = QGroupBox("Zamówienie wykonane, zaliczka pokryła całość")
         pola = QFormLayout(sekcja)
-        pola.addRow("Faktura zaliczkowa", self._wykonanie_zaliczka)
+        pola.addRow("Faktury zaliczkowe (zaznacz jedną albo kilka tego samego zamówienia)", self._wykonanie_zaliczka)
         pola.addRow("Dzień wykonania zamówienia", self._wykonanie_data)
         pola.addRow(self._przycisk_wykonanie)
         pola.addRow(self._komunikat_wykonania)
@@ -181,14 +206,22 @@ class EkranFakturyZaliczkowej(QWidget):
 
     def _pokaz_zaliczki(self, zaliczki) -> None:
         self._wykonanie_zaliczka.clear()
-        self._wykonanie_zaliczka.addItem("wybierz", None)
         for zaliczka in zaliczki:
-            self._wykonanie_zaliczka.addItem(zaliczka.numer, zaliczka.faktura_id)
+            pozycja = QListWidgetItem(zaliczka.numer)
+            pozycja.setData(Qt.ItemDataRole.UserRole, zaliczka.faktura_id)
+            self._wykonanie_zaliczka.addItem(pozycja)
 
     def _zapisz_wykonanie(self) -> None:
-        faktura_id = self._wykonanie_zaliczka.currentData()
-        if faktura_id is None:
-            pokaz_blad_domenowy(self, NieprawidloweDaneError("Wybierz fakturę zaliczkową.", kod="faktury.wykonanie_zaliczki"))
+        zaznaczone = tuple(
+            int(pozycja.data(Qt.ItemDataRole.UserRole))
+            for pozycja in (self._wykonanie_zaliczka.item(i) for i in range(self._wykonanie_zaliczka.count()))
+            if pozycja.isSelected()
+        )
+        if not zaznaczone:
+            pokaz_blad_domenowy(
+                self,
+                NieprawidloweDaneError("Wybierz co najmniej jedną fakturę zaliczkową.", kod="faktury.wykonanie_zaliczki"),
+            )
             return
         try:
             dzien = date.fromisoformat(self._wykonanie_data.text().strip())
@@ -205,7 +238,7 @@ class EkranFakturyZaliczkowej(QWidget):
             self._watek,
             _POL_WYKONANIE,
             polecenia.zaksieguj_wykonanie_zaliczki,
-            zaliczka_id=faktura_id,
+            zaliczki_ids=zaznaczone,
             data_wykonania=dzien,
             opis="Przychód z zaliczki w dniu wykonania zamówienia.",
         )
@@ -239,6 +272,12 @@ class EkranFakturyZaliczkowej(QWidget):
             "usluga_budowlana": self._usluga_budowlana.isChecked(),
             "usluga_art19a_5pkt4": self._usluga_art19a_5pkt4.isChecked(),
             "usluga_okresowa": self._usluga_okresowa.isChecked(),
+            "jst": self._combo_jst.currentText(),
+            "jst_nip": self._pole_jst_nip.text(),
+            "jst_nazwa": self._pole_jst_nazwa.text(),
+            "gv": self._combo_gv.currentText(),
+            "gv_nip": self._pole_gv_nip.text(),
+            "gv_nazwa": self._pole_gv_nazwa.text(),
         }
         kwota_zaplaty = self._kwota_zaplaty.text() or None
         stawka = self._stawka_zaliczki.text() or None
@@ -260,6 +299,7 @@ class EkranFakturyZaliczkowej(QWidget):
             "termin": termin,
             "gtu": self._gtu.text().strip(),
             "tp": self._tp.isChecked(),
+            "forma_zaplaty": self._forma_zaplaty.currentText(),
         }
         # Najpierw kwoty z usługi, potem dialog. Zapis idzie dopiero po zgodzie (C136#1).
         self._przycisk_wystaw.setEnabled(False)
@@ -299,10 +339,13 @@ class EkranFakturyZaliczkowej(QWidget):
             return
         if id_polecenia == _POL_WYKONANIE:
             self._przycisk_wykonanie.setEnabled(True)
-            self._komunikat_wykonania.setText(f"Przychód z zaliczki {wynik.numer} zapisany w KPiR.")  # type: ignore[attr-defined]
+            numery = ", ".join(zaliczka.numer for zaliczka in wynik.zaliczki)  # type: ignore[attr-defined]
+            self._komunikat_wykonania.setText(f"Przychód z zaliczek {numery} zapisany w KPiR.")
             self._odswiez_zaliczki()
             return
         self._pokaz_wystawienie(wynik)
+        # Wystawiona zaliczka jest już w bazie, więc lista zaliczek bez przychodu czyta się od nowa.
+        self._odswiez_zaliczki()
         zastrzezenie = zastrzezenie_po_wysylce(wynik)
         if zastrzezenie is None:
             self._wyczysc_dane()
@@ -329,6 +372,9 @@ class EkranFakturyZaliczkowej(QWidget):
             *wystawienie.ostrzezenia_limitu_vat,
             *wystawienie.ostrzezenia_terminu,
         ]
+        # Faktura jest już w KSeF, a zapis UPO padł: okno mówi to samo co kreator i CLI.
+        if wystawienie.ostrzezenie_pliku_upo is not None:
+            ostrzezenia.append(f"Plik UPO nie zapisany (wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
         # Termin zapisu w KPiR pilnuje tylko wynik z wpisem KPiR; bez wpisu pole jest puste (`uslugi.faktury`).
         ostrzezenie_zapisu = getattr(wynik, "ostrzezenie_zapisu", None)
         if ostrzezenie_zapisu:
@@ -363,6 +409,13 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
         self._pozycja_jm.setText(_JM_Z_GORY)
         self._tryb_vat.setCurrentIndex(0)
+        self._combo_jst.setCurrentIndex(0)
+        self._pole_jst_nip.clear()
+        self._pole_jst_nazwa.clear()
+        self._combo_gv.setCurrentIndex(0)
+        self._pole_gv_nip.clear()
+        self._pole_gv_nazwa.clear()
+        self._forma_zaplaty.setCurrentIndex(0)
         for pole_wyboru in (
             self._zalacznik_15,
             self._usluga_budowlana,
@@ -415,6 +468,20 @@ class EkranFakturyZaliczkowej(QWidget):
         )
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
-        self._przycisk_wystaw.setEnabled(True)
-        self._przycisk_wykonanie.setEnabled(True)
+        # Przycisk wystawienia wraca tylko po błędzie podglądu albo samego wystawienia. Błąd innego polecenia tego
+        # ekranu go nie włącza, bo wysyłka może już być w KSeF. Wynik nierozstrzygnięty zostawia przycisk wyłączony:
+        # zapis mógł dojść do serwera, a ponowne wysłanie dałoby duplikat.
+        nierozstrzygniety = isinstance(wyjatek, WynikNierozstrzygniety)
+        if id_polecenia == _POL_WYSTAW and nierozstrzygniety:
+            self._przycisk_wystaw.setEnabled(False)
+            self._komunikat.setText(
+                "NIE WIADOMO, czy serwer wystawił dokument. Nie wystawiaj go ponownie, "
+                "dopóki nie sprawdzisz w liście faktur sprzedaży, czy już istnieje."
+            )
+        elif id_polecenia in (_POL_PODGLAD, _POL_WYSTAW):
+            self._przycisk_wystaw.setEnabled(True)
+        if id_polecenia == _POL_WYKONANIE and nierozstrzygniety:
+            self._przycisk_wykonanie.setEnabled(False)
+        elif id_polecenia == _POL_WYKONANIE:
+            self._przycisk_wykonanie.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)

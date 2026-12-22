@@ -40,6 +40,7 @@ body:
       options:
         - JDG (KPiR)
         - Spółka z o.o. (księgi handlowe)
+        - Spółka cywilna (KPiR, PIT płacą wspólnicy)
     validations:
       required: true
   - type: textarea

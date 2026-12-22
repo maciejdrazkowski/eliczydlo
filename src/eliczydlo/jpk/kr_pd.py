@@ -14,7 +14,8 @@ Moduł składa się z trzech kroków, każdy w osobnej funkcji:
 
 * Okres: zamknięty, bez dekretów roboczych. Rok obrotowy trwa 12 miesięcy;
   pierwszy okres spółki rozpoczętej w drugiej połowie przyjętego roku obrotowego
-  może kończyć się najpóźniej z końcem roku obrotowego następnego, a pierwszy okres
+  musi kończyć się z końcem roku obrotowego następnego, jeśli trwa dłużej niż 12 miesięcy (chyba że przyczyna
+  zamknięcia ksiąg, czyli likwidacja albo podstawa zamknięcia, skróciła go), a pierwszy okres
   po zmianie roku obrotowego trwa najwyżej 23 miesiące (`_najdalszy_koniec_okresu`).
   Rok obrotowy i
   rok podatkowy są równe okresowi (program tak liczy wszędzie; `profil_cit`
@@ -82,7 +83,6 @@ i nie wysyła pliku.
 
 from __future__ import annotations
 
-import calendar
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -104,6 +104,8 @@ from eliczydlo.ksiegi.model import (
     dodaj_miesiace,
     koniec_okresu_miesiecy,
     na_grosze,
+    nr_w_dzienniku_sql,
+    poczatek_przyjetego_roku,
 )
 from eliczydlo.podatki import cit as podatki_cit
 
@@ -252,6 +254,8 @@ class DekretKr:
     """Dziennik: jeden zatwierdzony (lub stornowany) dekret okresu."""
 
     numer: int
+    #: D_1: ciągły numer w dzienniku okresu (ten sam, co w dzienniku i eksporcie księgi).
+    nr_w_dzienniku: int
     kontrahent: KontrahentKr | None
     d_4: str
     d_5: str
@@ -322,18 +326,6 @@ def _grosze_na_tekst(grosze: int) -> str:
     return f"{Decimal(grosze) / 100:.2f}"
 
 
-def _rocznica(wzor: date, rok: int) -> date:
-    """Dzień i miesiąc `wzor` w roku `rok`; 29.02 w roku bez takiego dnia daje 28.02."""
-    return date(rok, wzor.month, min(wzor.day, calendar.monthrange(rok, wzor.month)[1]))
-
-
-def _poczatek_przyjetego_roku(od: date, poczatek_roku: date | None) -> date:
-    """Początek przyjętego roku obrotowego, w którym leży `od`. Bez zapisanego początku: 1 stycznia."""
-    wzor = poczatek_roku or date(od.year, 1, 1)
-    poczatek = _rocznica(wzor, od.year)
-    return poczatek if poczatek <= od else _rocznica(wzor, od.year - 1)
-
-
 def _najdalszy_koniec_okresu(
     od: date, pierwszy: bool, po_zmianie: bool = False, poczatek_roku: date | None = None
 ) -> date:
@@ -341,14 +333,15 @@ def _najdalszy_koniec_okresu(
 
     Rok obrotowy trwa 12 miesięcy. Pierwszy okres spółki rozpoczętej w drugiej
     połowie przyjętego roku obrotowego wolno połączyć z rokiem następnym (art. 3
-    ust. 1 pkt 9 ustawy o rachunkowości), więc kończy się najpóźniej z końcem
-    przyjętego roku następnego. Pierwszy okres po zmianie roku obrotowego trwa
+    ust. 1 pkt 9 ustawy o rachunkowości), więc kończy się z końcem przyjętego roku następnego: to
+    najpóźniejszy dopuszczalny koniec, a dłuższy okres musi kończyć się dokładnie tam (`_sprawdz_okres`).
+    Pierwszy okres po zmianie roku obrotowego trwa
     najwyżej 23 miesiące (art. 8 ust. 3 CIT); to, że trwa dłużej niż 12, pilnuje
     `ksiegi.model.otworz_okres`, bo tu nie ma daty poprzedniego roku."""
     if po_zmianie:
         return koniec_okresu_miesiecy(od, MAKS_MIESIECY_PO_ZMIANIE_ROKU)
     if pierwszy:
-        poczatek = _poczatek_przyjetego_roku(od, poczatek_roku)
+        poczatek = poczatek_przyjetego_roku(od, poczatek_roku)
         if od >= dodaj_miesiace(poczatek, 6):
             return koniec_okresu_miesiecy(poczatek, 24)
     return koniec_okresu_miesiecy(od, 12)
@@ -425,6 +418,26 @@ def _sprawdz_okres(conn: sqlite3.Connection, okres: OkresObrotowy) -> None:
             f"najwyżej {MAKS_MIESIECY_PO_ZMIANIE_ROKU} miesięcy.",
             "okres_dluzszy_niz_rok",
         )
+    # Okres dłuższy niż 12 miesięcy (tylko pierwszy od drugiej połowy roku) musi kończyć się dokładnie z końcem
+    # roku następnego. Krótszy koniec, ale też dłuższy niż rok, nie łączy się z rokiem następnym, więc odmawia.
+    # Okres skrócony przyczyną zamknięcia ksiąg (otwarcie likwidacji albo podstawa z `PODSTAWY_ZAMKNIECIA`)
+    # kończy się w połowie miesiąca, a nie z końcem roku, więc równości nie wymaga. Górna granica `najdluzej`
+    # obowiązuje dalej.
+    skrocony_zamknieciem_ksiag = okres.podstawa_zamkniecia is not None or conn.execute(
+        "SELECT 1 FROM likwidacja WHERE okres_przed_id = ? LIMIT 1", (okres.id,)
+    ).fetchone() is not None
+    dlugi = (
+        not okres.pierwszy_po_zmianie_roku
+        and not skrocony_zamknieciem_ksiag
+        and okres.data_do > koniec_okresu_miesiecy(okres.data_od, 12)
+    )
+    if dlugi and okres.data_do != najdluzej:
+        raise _odmow(
+            f"Okres „{okres.nazwa}” trwa ponad dwanaście miesięcy, więc musi kończyć się {najdluzej.isoformat()}, "
+            "z końcem roku obrotowego następnego: pierwszy okres spółki rozpoczętej w drugiej połowie roku "
+            "obrotowego łączy się z rokiem następnym.",
+            "okres_dluzszy_niz_rok",
+        )
     robocze = conn.execute(
         "SELECT COUNT(*) FROM dekret WHERE okres_id = ? AND status = 'roboczy'",
         (okres.id,),
@@ -478,13 +491,13 @@ def _zois(
     aktywne = [w for w in zestawienie.wiersze if _ma_ruch(w) or w.konto_numer in zapisane]
     numery = {w.konto_numer for w in aktywne}
 
-    # Konto syntetyczne, które ma własne zapisy i jednocześnie analitykę z
-    # zapisami, nie jest ani kontem ostatecznym, ani czystym nadrzędnym.
-    # ZOiS nie rozstrzyga tego sam, więc program odmawia zamiast zgadywać.
-    rodzice = {
-        str(konta[n]["numer_nadrzedny"]) for n in numery if n in konta and konta[n]["numer_nadrzedny"]
-    }
-    mieszane = sorted(numery & rodzice)
+    # Konto syntetyczne, które ma własny ruch i jednocześnie analitykę z ruchem, nie jest ani kontem
+    # ostatecznym, ani czystym nadrzędnym. ZOiS nie rozstrzyga tego sam, więc program odmawia zamiast zgadywać.
+    # Konto z samymi zapisami, których kwoty zeszły do zera (storno), nie ma salda do przeniesienia, więc
+    # wchodzi do ZOiS bez tej odmowy.
+    ruch = {w.konto_numer for w in zestawienie.wiersze if _ma_ruch(w)}
+    rodzice = {str(konta[n]["numer_nadrzedny"]) for n in ruch if n in konta and konta[n]["numer_nadrzedny"]}
+    mieszane = sorted(ruch & rodzice)
     if mieszane:
         raise _odmow(
             "Konta syntetyczne mają jednocześnie własne zapisy i zapisy na "
@@ -547,9 +560,10 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         f"""
-        SELECT d.id AS dekret_id, d.numer, d.data_operacji, d.data_zaksiegowania,
-               d.opis AS dekret_opis, d.dokument_id, d.typ_dowodu,
-               d.numer_dowodu, d.data_dowodu,
+        SELECT d.id AS dekret_id, d.numer, {nr_w_dzienniku_sql('d')} AS nr_w_dzienniku,
+               d.data_operacji, d.data_zaksiegowania,
+               d.opis AS dekret_opis, d.dokument_id, dd.typ_dowodu,
+               dd.numer_dowodu, dd.data_dowodu,
                doc.rodzaj AS dok_rodzaj, doc.numer_dokumentu, doc.data_dokumentu,
                doc.nr_ksef, doc.kontrahent_nip, doc.zrodlo,
                fs.nabywca_kod_kraju AS fs_kod_kraju, fs.nabywca_rodzaj_id AS fs_rodzaj_id,
@@ -566,6 +580,7 @@ def _dzienniki(conn: sqlite3.Connection, okres: OkresObrotowy) -> tuple[DekretKr
                  WHERE wp.id = (SELECT MIN(rr.wyciag_pozycja_id) FROM rozliczenie_rozrachunku AS rr
                                  WHERE rr.zapis_id = z.id)) AS wyciag_data
           FROM dekret AS d
+          JOIN dekret_dowod AS dd ON dd.dekret_id = d.id
           JOIN zapis AS z ON z.dekret_id = d.id
           LEFT JOIN dokument AS doc ON doc.id = d.dokument_id
           LEFT JOIN faktura_sprzedazy AS fs
@@ -607,6 +622,7 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
     referencyjny banku, rodzaj „Wyciąg bankowy”, data waluty pozycji. Dowód wewnętrzny „DW-<numer>”
     wpisujemy tylko dla dekretu bez wyciągu i bez zewnętrznego typu dowodu (amortyzacja, zamknięcie,
     różnica kursowa). Dekret z zewnętrznym typem dowodu bez numeru odmawia, bo DW byłby wypełniaczem.
+    Numer dowodu wpisany na dekrecie (w tym uzupełniony) idzie przed referencją banku.
     """
     pozycje = {int(w["wyciag_id"]) for w in grupa if w["wyciag_id"] is not None}
     if len(pozycje) > 1 or any(int(w["wyciagi_n"] or 0) > 1 for w in grupa):
@@ -614,16 +630,35 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
             f"Dekret nr {numer} rozlicza więcej niż jedną pozycję wyciągu, a dowód (D_4) jest jeden.",
             "wyciagow_wiele",
         )
+    typ_dowodu = glowny["typ_dowodu"]
+    numer_dowodu = glowny["numer_dowodu"]
+    if numer_dowodu is not None:
+        # Numer wpisany przy księgowaniu to dowód (D_4), więc idzie przed referencją banku: księga i wydruki
+        # pokazują ten sam numer, co JPK. Typ jest źródłem w D_5: bez typu D_5 byłby wypełniaczem, więc
+        # dekret odmawia zamiast przyjmować dowód wewnętrzny.
+        if typ_dowodu is None:
+            raise _odmow(
+                f"Dekret nr {numer} ma numer dowodu „{numer_dowodu}” bez typu dowodu (D_5). Program nie zgaduje "
+                "typu z numeru: uzupełnij typ poleceniem `ksiegi dekret uzupelnij-dowod`.",
+                "dowod_bez_typu",
+            )
+        data_dowodu = glowny["data_dowodu"] or glowny["data_operacji"]
+        return (
+            str(numer_dowodu).strip(),
+            _NAZWA_TYPU_DOWODU[typ_dowodu],
+            date.fromisoformat(str(data_dowodu)),
+        )
     if pozycje:
         pozycja = next(w for w in grupa if w["wyciag_id"] is not None)
         nr_referencyjny = str(pozycja["wyciag_nr_ref"] or "").strip()
         if not nr_referencyjny or nr_referencyjny.upper() == _ZASLEPKA_BRAKU_REFERENCJI:
-            # Program nie zapisuje numeru wyciągu z MT940 (`:28C:` jest pomijany), więc dowód podaje się
-            # dokumentem wyciągu z numerem przypisanym do dekretu, a nie zgadniętym identyfikatorem pozycji.
+            # Program nie zapisuje numeru wyciągu z MT940 (`:28C:` jest pomijany), więc referencji banku nie ma.
+            # Dowodem jest wtedy numer wpisany na dekrecie, a nie zgadnięty identyfikator pozycji.
             raise _odmow(
                 f"Dekret nr {numer} rozlicza pozycję wyciągu nr {pozycja['wyciag_id']} bez numeru "
                 f"referencyjnego banku (brak albo zaślepka {_ZASLEPKA_BRAKU_REFERENCJI}), a ten numer jest "
-                "dowodem (D_4). Przypisz do dekretu dokument wyciągu z numerem (kartoteka dokumentów).",
+                "dowodem (D_4). Wpisz numer dowodu dekretu: `ksiegi dekret uzupelnij-dowod --dekret "
+                f"{glowny['dekret_id']} --numer-dowodu NUMER --data-dowodu RRRR-MM-DD --typ-dowodu TYP`.",
                 "brak_numeru_wyciagu",
             )
         return (
@@ -631,20 +666,11 @@ def _dowod_bez_dokumentu(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: i
             "Wyciąg bankowy",
             date.fromisoformat(str(pozycja["wyciag_data"])[:10]),
         )
-    typ_dowodu = glowny["typ_dowodu"]
-    numer_dowodu = glowny["numer_dowodu"]
-    if numer_dowodu is not None:
-        # Numer wpisany przy księgowaniu to dowód (D_4). Dekret bez typu dowodu niesie dowód wewnętrzny,
-        # tak jak dekret bez numeru, więc tu nie ma wypełniacza.
-        data_dowodu = glowny["data_dowodu"] or glowny["data_operacji"]
-        return (
-            str(numer_dowodu).strip(),
-            _NAZWA_TYPU_DOWODU[typ_dowodu or "wewnetrzny"],
-            date.fromisoformat(str(data_dowodu)),
-        )
     if typ_dowodu is not None and typ_dowodu != "wewnetrzny":
         raise _odmow(
-            f"Dekret nr {numer} ma typ dowodu „{typ_dowodu}”, ale nie ma dokumentu z numerem (D_4).",
+            f"Dekret nr {numer} ma typ dowodu „{typ_dowodu}”, ale nie ma numeru dowodu (D_4). Wpisz numer: "
+            f"`ksiegi dekret uzupelnij-dowod --dekret {glowny['dekret_id']} --numer-dowodu NUMER "
+            "--data-dowodu RRRR-MM-DD --typ-dowodu TYP`.",
             "dowod_bez_numeru",
         )
     return f"DW-{numer}", "Dowód wewnętrzny", date.fromisoformat(str(glowny["data_operacji"]))
@@ -746,6 +772,7 @@ def _dekret_kr(glowny: sqlite3.Row, grupa: list[sqlite3.Row], numer: int, zaksie
         )
     return DekretKr(
         numer=numer,
+        nr_w_dzienniku=int(glowny["nr_w_dzienniku"]),
         kontrahent=kontrahent,
         d_4=d_4,
         d_5=d_5,
@@ -911,10 +938,10 @@ def buduj_xml(dane: DaneKrPd, *, kod_urzedu: str, data_wytworzenia: datetime, ko
         _el(wiersz, "S_11", _grosze_na_tekst(w.saldo_ma_grosze))
         _el(wiersz, "S_12_1", w.znacznik)
 
-    # D_1 numerowane od 1 w kolejności dziennika: data zaksięgowania, potem numer dekretu (`_dzienniki`).
-    for numer_w_pliku, d in enumerate(dane.dzienniki, start=1):
+    # D_1 to ciągły numer dziennika z `nr_w_dzienniku_sql`, ten sam co w dzienniku i eksporcie księgi.
+    for d in dane.dzienniki:
         dziennik = etree.SubElement(root, "Dziennik")
-        _el(dziennik, "D_1", str(numer_w_pliku))
+        _el(dziennik, "D_1", str(d.nr_w_dzienniku))
         _el(dziennik, "D_2", "Dziennik")
         if d.kontrahent:
             _el(dziennik, "D_3", d.kontrahent.kod)

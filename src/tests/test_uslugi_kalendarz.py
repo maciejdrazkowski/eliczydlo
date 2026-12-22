@@ -286,7 +286,7 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
     kartoteki CIT. Szablon startu zostawia status VAT pusty (do uzupełnienia,
     `uslugi.inicjacja`), więc test ustawia w configu „niezarejestrowany”: dopiero
     wtedy VAT nie dotyczy i reguły JPK nie ma. Pusty status to nieznany
-    obowiązek, a program go nie zgaduje (reguła JPK zostaje). DRA i PIT-36L spółka nie ma z natury.
+    obowiązek, a program go nie zgaduje (zamiast terminu JPK jest brak z powodem, `uslugi.skrzynka._brak_jpk_vat`). DRA i PIT-36L spółka nie ma z natury.
     Reguła KSeF z 31.12 (`_terminy_zmian_ksef`) jest uwiązana na grudzień,
     więc pętla musi próbkować każdy miesiąc okresu, żeby ją zobaczyć.
 
@@ -317,6 +317,26 @@ def test_spolka_bez_rejestracji_vat_nie_ma_jpk_ni_dra_ni_pit36l(tmp_path: Path) 
     # Jedna pozycja: 31.12.2026, nieprzesuwalna data ustawowa (art. 145m, koniec wyjątku).
     assert [(t.data, t.data_ustawowa) for t in terminy] == [(date(2026, 12, 31), date(2026, 12, 31))]
     assert "art. 145m" in terminy[0].opis
+
+
+def test_spolka_bez_statusu_vat_nie_dostaje_jpk_w_kalendarzu(tmp_path: Path) -> None:
+    """Pusty status VAT w configu bez profilu: kalendarz dostaje ten sam zestaw co Skrzynka, czyli bez
+    zgadniętego JPK_V7. W okresie 2026-09..2026-12 zostaje tylko koniec wyjątku KSeF (zob. test wyżej)."""
+    wynik = inicjacja.zaloz_podmiot(
+        tmp_path / "spolka",
+        kontekst=kontekst_testowy("założenie podmiotu", nip=NIP_TESTOWY_SPOLKA),
+        nip=NIP_TESTOWY_SPOLKA,
+        nazwa="Testowa spółka",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="sp_zoo",
+    )
+    cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
+    conn = db.polacz(wynik.sciezka_bazy)
+    try:
+        terminy = uslugi_kalendarz.terminy_w_okresie(cfg, conn, _OD, _DO)
+    finally:
+        conn.close()
+    assert not any("JPK_V7" in t.opis for t in terminy), [t.opis for t in terminy]
 
 
 # --- terminy z zapisów: VAT-UE, VIU-DO i raty decyzji (Skrzynka pokazuje je jako pozycje) ---

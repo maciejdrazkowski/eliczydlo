@@ -275,7 +275,8 @@ class PlanyFakturDialog(QDialog):
         plan = self._zaznaczony_plan()
         if plan is not None:
             self._pole_data_sprzedazy.setText(str(plan.pola["data_sprzedazy"]))
-        self._odswiez_przyciski()
+        # Zajętość okna (trwa zlecenie) nie zależy od zaznaczenia: bez niej wznowienie innego planu odblokowałoby się w trakcie wysyłki.
+        self._odswiez_przyciski(self._zajety)
 
     def _odswiez_przyciski(self, zajety: bool = False) -> None:
         """Przyciski zależą od stanu planu: wystawić i odrzucić można plan czekający,
@@ -460,8 +461,12 @@ class PlanyFakturDialog(QDialog):
         )
         if wystawienie.nr_ksef:
             zdanie += f"\nNumer KSeF: {wystawienie.nr_ksef}"
-        zdanie += f"\nPDF: {wynik.sciezka_pdf}"
-        QMessageBox.information(self, "Plan zatwierdzony", zdanie)
+        if wynik.sciezka_pdf is not None:
+            zdanie += f"\nPDF: {wynik.sciezka_pdf}"
+        # Tytuł „zatwierdzony” tylko, gdy zapis po wysyłce się dopełnił; przy zastrzeżeniu mówi o tym ostrzeżenie niżej.
+        zastrzezenie = zastrzezenie_po_wysylce(wynik)
+        tytul = "Plan zatwierdzony" if zastrzezenie is None else "Plan w KSeF"
+        QMessageBox.information(self, tytul, zdanie)
         ostrzezenia = [
             *wystawienie.ostrzezenia_limitu_vat,
             *wystawienie.ostrzezenia_bialej_listy,
@@ -469,13 +474,15 @@ class PlanyFakturDialog(QDialog):
             *wystawienie.ostrzezenia_terminu,
             *wystawienie.ostrzezenia_bezpieczenstwa,
         ]
+        # Zapis UPO po wysyłce może się nie udać (brak miejsca, uprawnień): faktura w KSeF zostaje, plik czeka na ponowienie.
+        if wystawienie.ostrzezenie_pliku_upo is not None:
+            ostrzezenia.append(wystawienie.ostrzezenie_pliku_upo)
         zapis = getattr(wynik, "ostrzezenie_zapisu", None)
         if zapis:
             ostrzezenia.append(zapis)
         if ostrzezenia:
             QMessageBox.warning(self, "Faktura wystawiona: ostrzeżenia", "\n\n".join(ostrzezenia))
         # Faktura z planu jest już w KSeF: odmowa KPiR albo niedokończony zapis wraca tu, nie jako sukces.
-        zastrzezenie = zastrzezenie_po_wysylce(wynik)
         if zastrzezenie is not None:
             QMessageBox.warning(self, "Plan w KSeF: zapis niedokończony", zastrzezenie)
 
@@ -518,6 +525,11 @@ class PlanyFakturDialog(QDialog):
         wystawienie = self._data_pola(self._pole_data_wystawienia.text(), date.today())
         if wystawienie is None:
             return
+        # Odpowiedzi JST i GV pyta człowiek (te same pola co przy szablonie cyklicznym): stara faktura ich nie niesie.
+        formularz = FormularzZapisu(f"Odpowiedzi JST i GV planu podobnej do {numer}", _POLA_ZNACZNIKOW_PODMIOTU, self)
+        if formularz.exec() != QDialog.DialogCode.Accepted:
+            return
+        w = formularz.wartosci()
         self._przycisk_podobna.setEnabled(False)
         self._ustaw_zajety(True, f"Przygotowanie planu podobnej do {numer}…")
         self._kontekst.wyslij(
@@ -529,6 +541,12 @@ class PlanyFakturDialog(QDialog):
             data_sprzedazy=wystawienie,
             gtu=self._pole_gtu.text().strip(),
             tp=self._pole_tp.isChecked(),
+            jst=w["jst"],
+            jst_nip=w["jst_nip"],
+            jst_nazwa=w["jst_nazwa"],
+            gv=w["gv"],
+            gv_nip=w["gv_nip"],
+            gv_nazwa=w["gv_nazwa"],
             opis=f"Plan podobnej do {numer}",
         )
 
@@ -613,7 +631,7 @@ class PlanyFakturDialog(QDialog):
 
     # --- routing wyników wątku roboczego ---
 
-    def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
+    def _wynik_gotowy(self, id_polecenia: object, wynik: Any) -> None:
         # Zapadka na zaległe odpowiedzi — pierwsza instrukcja metody,
         # przed jakimkolwiek wpisem do interfejsu (patrz `kontekst_powloki.py`).
         if not self._kontekst.przyjmij(id_polecenia):
@@ -630,7 +648,9 @@ class PlanyFakturDialog(QDialog):
             self.plan_rozstrzygniety.emit()
         elif id_polecenia == _POL_ODRZUC:
             self._ustaw_zajety(False)
-            QMessageBox.information(self, "Plan odrzucony", str(wynik))
+            QMessageBox.information(
+                self, "Plan odrzucony", f"Plan nr {wynik.id} odrzucony. Treść zostaje w bazie do wglądu."
+            )
             self.odswiez()
             self.plan_rozstrzygniety.emit()
         elif id_polecenia == _POL_PRZED_WYSTAWIENIEM:
@@ -695,6 +715,16 @@ _POL_SZABLONY_LISTA = "szablony_cykliczne_lista"
 _POL_SZABLONY_DODAJ = "szablony_cykliczne_dodaj"
 _POL_SZABLONY_ZATRZYMAJ = "szablony_cykliczne_zatrzymaj"
 _POL_SZABLONY_WZNOW = "szablony_cykliczne_wznow"
+_POL_SZABLONY_ZNACZNIKI = "szablony_cykliczne_znaczniki"
+#: Jedna lista dla rejestracji i wyrejestrowania okna szablonów: brak któregoś id przy wyrejestrowaniu
+#: zostawia go zarejestrowanego, a drugie otwarcie okna rzuca ValueError w `RouterBledow.zarejestruj`.
+_POLECENIA_SZABLONOW = (
+    _POL_SZABLONY_LISTA,
+    _POL_SZABLONY_DODAJ,
+    _POL_SZABLONY_ZATRZYMAJ,
+    _POL_SZABLONY_WZNOW,
+    _POL_SZABLONY_ZNACZNIKI,
+)
 
 _WYBORY_TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "tak"), ("nie", "nie"))
 _WYBORY_STAWEK: tuple[tuple[str, str], ...] = tuple((stawka, stawka) for stawka in STAWKI_DOPUSZCZONE)
@@ -711,6 +741,15 @@ _POLA_POZYCJI_KARTOTEKI = (
 _POLA_CENY_POZYCJI = (Pole("cena_netto", "Nowa cena netto", "np. 150,00"),)
 
 _NAGLOWKI_SZABLONOW = ("Nr", "Nazwa", "Nabywca", "NIP nabywcy", "Co ile mies.", "Dzień", "Od", "Stan")
+# Odpowiedzi na JST i GV z Podmiot3 jak w formularzu faktury: wybór tak/nie jest wymagany, NIP i nazwa tylko przy „tak”.
+_POLA_ZNACZNIKOW_PODMIOTU = (
+    Pole("jst", "Jednostka podrzędna JST (wymagane: tak albo nie)", wybory=_WYBORY_TAK_NIE),
+    Pole("jst_nip", "NIP jednostki JST (przy tak; Podmiot3, rola 8)", "bez myślników", opcjonalne=True),
+    Pole("jst_nazwa", "Nazwa jednostki JST (przy tak)", opcjonalne=True),
+    Pole("gv", "Faktura dotyczy członka grupy VAT (wymagane: tak albo nie)", wybory=_WYBORY_TAK_NIE),
+    Pole("gv_nip", "NIP członka grupy VAT (przy tak; Podmiot3, rola 10)", "bez myślników", opcjonalne=True),
+    Pole("gv_nazwa", "Nazwa członka grupy VAT (przy tak)", opcjonalne=True),
+)
 _POLA_SZABLONU_CYKLICZNEGO = (
     Pole("nazwa", "Nazwa szablonu", "np. Abonament miesięczny"),
     Pole("nabywca_nip", "NIP nabywcy", "bez myślników"),
@@ -730,6 +769,7 @@ _POLA_SZABLONU_CYKLICZNEGO = (
         wybory=_WYBORY_TAK_NIE,
     ),
     Pole("usluga_okresowa", "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)", wybory=_WYBORY_TAK_NIE),
+    *_POLA_ZNACZNIKOW_PODMIOTU,
     Pole("miejsce_wystawienia", "Miejsce wystawienia"),
     Pole("sprzedawca_adres_l1", "Adres sprzedawcy, linia 1"),
     Pole("sprzedawca_adres_l2", "Adres sprzedawcy, linia 2", "kod i miejscowość"),
@@ -978,6 +1018,8 @@ class SzablonyCykliczneDialog(QDialog):
         self._przycisk_zatrzymaj.clicked.connect(self._zatrzymaj)
         self._przycisk_wznow = QPushButton("Wznów")
         self._przycisk_wznow.clicked.connect(self._wznow)
+        self._przycisk_znaczniki = QPushButton("Znaczniki JST i GV…")
+        self._przycisk_znaczniki.clicked.connect(self._znaczniki)
         self._przycisk_odswiez = QPushButton("Odśwież")
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         przycisk_zamknij = QPushButton("Zamknij")
@@ -986,7 +1028,12 @@ class SzablonyCykliczneDialog(QDialog):
         self._etykieta.setWordWrap(True)
 
         pasek = QHBoxLayout()
-        for przycisk in (self._przycisk_dodaj, self._przycisk_zatrzymaj, self._przycisk_wznow):
+        for przycisk in (
+            self._przycisk_dodaj,
+            self._przycisk_zatrzymaj,
+            self._przycisk_wznow,
+            self._przycisk_znaczniki,
+        ):
             pasek.addWidget(przycisk)
         pasek.addStretch()
         for przycisk in (self._przycisk_odswiez, przycisk_zamknij):
@@ -1000,12 +1047,7 @@ class SzablonyCykliczneDialog(QDialog):
         self._zaslona = powloka.NakladkaZajetosci(self)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for id_polecenia in (
-            _POL_SZABLONY_LISTA,
-            _POL_SZABLONY_DODAJ,
-            _POL_SZABLONY_ZATRZYMAJ,
-            _POL_SZABLONY_WZNOW,
-        ):
+        for id_polecenia in _POLECENIA_SZABLONOW:
             self._watek.router_bledow.zarejestruj(id_polecenia, self._blad)
         # Dialog otwiera się na każde kliknięcie nową instancją z tymi samymi id: bez wyrejestrowania
         # drugie otwarcie rzuciłoby ValueError w RouterBledow.zarejestruj.
@@ -1015,12 +1057,7 @@ class SzablonyCykliczneDialog(QDialog):
 
     def _wyrejestruj_bledy(self) -> None:
         router = self._watek.router_bledow
-        for id_polecenia in (
-            _POL_SZABLONY_LISTA,
-            _POL_SZABLONY_DODAJ,
-            _POL_SZABLONY_ZATRZYMAJ,
-            _POL_SZABLONY_WZNOW,
-        ):
+        for id_polecenia in _POLECENIA_SZABLONOW:
             router.wyrejestruj(id_polecenia)
 
     def odswiez(self) -> None:
@@ -1060,6 +1097,7 @@ class SzablonyCykliczneDialog(QDialog):
         wolny = not self._zajety
         self._przycisk_zatrzymaj.setEnabled(wolny and szablon is not None and szablon.aktywny)
         self._przycisk_wznow.setEnabled(wolny and szablon is not None and not szablon.aktywny)
+        self._przycisk_znaczniki.setEnabled(wolny and szablon is not None)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
         self._zajety = zajety
@@ -1125,6 +1163,35 @@ class SzablonyCykliczneDialog(QDialog):
             usluga_budowlana=w["usluga_budowlana"] == "tak",
             usluga_art19a_5pkt4=w["usluga_art19a_5pkt4"] == "tak",
             usluga_okresowa=w["usluga_okresowa"] == "tak",
+            jst=w["jst"],
+            jst_nip=w["jst_nip"],
+            jst_nazwa=w["jst_nazwa"],
+            gv=w["gv"],
+            gv_nip=w["gv_nip"],
+            gv_nazwa=w["gv_nazwa"],
+        )
+
+    def _znaczniki(self) -> None:
+        szablon = self._zaznaczony_szablon()
+        if szablon is None:
+            return
+        dialog = FormularzZapisu(
+            f"Znaczniki JST i GV szablonu nr {szablon.id}", _POLA_ZNACZNIKOW_PODMIOTU, self
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        w = dialog.wartosci()
+        self._wyslij(
+            _POL_SZABLONY_ZNACZNIKI,
+            polecenia.ustaw_znaczniki_szablonu_cyklicznego,
+            szablon.id,
+            opis=f"Odpowiedzi JST i GV szablonu cyklicznego nr {szablon.id}.",
+            jst=w["jst"],
+            jst_nip=w["jst_nip"],
+            jst_nazwa=w["jst_nazwa"],
+            gv=w["gv"],
+            gv_nip=w["gv_nip"],
+            gv_nazwa=w["gv_nazwa"],
         )
 
     def _zatrzymaj(self) -> None:
@@ -1167,6 +1234,10 @@ class SzablonyCykliczneDialog(QDialog):
         elif id_polecenia == _POL_SZABLONY_WZNOW:
             QMessageBox.information(
                 self, "Szablon cykliczny", f"Szablon nr {wynik.id} ({wynik.nazwa}) wznowiony."
+            )
+        elif id_polecenia == _POL_SZABLONY_ZNACZNIKI:
+            QMessageBox.information(
+                self, "Szablon cykliczny", f"Zapisano odpowiedzi JST i GV szablonu nr {wynik.id} ({wynik.nazwa})."
             )
         self.odswiez()
 

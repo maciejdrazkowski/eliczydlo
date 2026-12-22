@@ -124,7 +124,7 @@ def test_odnotowanie_zlozenia_zostawia_wiersz_i_wpis_w_dzienniku_i_jest_jednoraz
     drugi = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
     assert pierwszy.status_code == drugi.status_code == 200
     assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     rejestr = wiersze(
         baza_ksiegowa,
         "SELECT kanal, rodzaj, okres, status, zrodlo, identyfikator, kwota, zlozono FROM zlozenie",
@@ -133,6 +133,31 @@ def test_odnotowanie_zlozenia_zostawia_wiersz_i_wpis_w_dzienniku_i_jest_jednoraz
     assert liczba_dziennika(baza_ksiegowa, "zlozenie_odnotowane") == przed + 1
     # Wpis jest widoczny na ekranie w rejestrze miesiąca.
     assert "DRA-2026-09-001" in tekst_strony(klient.get(f"/wysylki?okres={OKRES}"))
+
+
+def test_formularz_odnotowania_nie_zaznacza_kanalu_ani_statusu(klient, csrf_sesji, baza_ksiegowa):
+    # Złożenie wybiera człowiek: żaden kanał ani status nie jest z góry zaznaczony (C245#7).
+    tekst = klient.get(f"/wysylki?okres={OKRES}").text
+    assert 'name="kanal" value="zus_dra"' in tekst
+    assert not re.search(r'name="kanal" value="[^"]*"[^>]*checked', tekst)
+    assert not re.search(r'name="status" value="[^"]*"[^>]*checked', tekst)
+
+
+def test_odnotowanie_vat_z_z_okresem_wraca_jako_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, kanal="inny", rodzaj="VAT-Z", okres=OKRES))
+    assert odp.status_code == 200 and "VAT-Z jest dokumentem bezokresowym" in odp.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+
+
+def test_odmowa_400_przy_odnotowaniu_ma_cel_z_aria_live(klient, csrf_sesji, baza_ksiegowa):
+    # C245#8: odmowa 400 wraca jako JSON z `detail`. `ui.js` wstawia ja do celu z `aria-live`, wiec cel
+    # musi byc w formularzu. Sam atrybut `data-pokaz-odmowe` juz nie jest mechanizmem.
+    odp = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, kanal="", rodzaj="VAT-Z", okres=OKRES))
+    assert odp.status_code == 400
+    assert "Zły kanał" in odp.json()["detail"]
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+    tekst = klient.get(f"/wysylki?okres={OKRES}").text
+    assert 'id="wynik-odnotowania" aria-live="polite"' in tekst
 
 
 def test_odnotowanie_bez_poprawnej_frazy_albo_pol_to_400_i_nie_zuzywa_tokenu(klient, csrf_sesji, baza_ksiegowa):
@@ -172,7 +197,7 @@ def test_zmiana_statusu_zostawia_wiersz_zapisuje_dziennik_i_jest_jednorazowa(kli
     drugi = klient.post("/wysylki/status", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert f"Zmieniono status złożenia #{zlozenie_id} na odrzucone" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     # Wiersz zostaje w rejestrze, zmienia się tylko stan; zmiana idzie do dziennika raz.
     assert wiersze(baza_ksiegowa, "SELECT count(*), max(status) FROM zlozenie") == [(1, "odrzucone")]
     assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 1
@@ -196,3 +221,100 @@ def test_zmiana_statusu_nieistniejacego_wpisu_wraca_jako_odmowa_bez_zmian(klient
     assert odp.status_code == 200 and "Nie ma wpisu złożenia o numerze 999" in odp.text
     assert "NieprawidloweDaneError" not in odp.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+
+
+def _przeladowanie_widoku(odpowiedz) -> bool:
+    """Po sukcesie odpowiedź każe przeglądarce przeładować widok (`HX-Refresh`), jak przy `odswiez_widok`."""
+    return odpowiedz.headers.get("HX-Refresh") == "true"
+
+
+def test_dwa_rozne_zlozenia_po_kolei_zapisuja_oba_po_przeladowaniu_widoku(klient, csrf_sesji, baza_ksiegowa):
+    """W49 uwaga 6: po udanym odnotowaniu odpowiedź przeładowuje widok, więc następne złożenie z tego samego ekranu
+    idzie świeżym tokenem z GET, a nie zużytym tokenem, który wracałby jako powtórka bez zapisu. Ręcznie: dwa
+    wiersze w rejestrze, czyli dwa złożenia po kolei."""
+    pierwszy = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
+    assert _przeladowanie_widoku(pierwszy)
+    nowy = _token_formularza(klient.get(f"/wysylki?okres={OKRES}").text, "/wysylki/odnotuj")
+    assert nowy is not None and nowy != TOKEN
+    drugi = klient.post(
+        "/wysylki/odnotuj",
+        data=_dane(
+            csrf_sesji,
+            token_operacji=nowy,
+            identyfikator="DRA-2026-09-002",
+            zlozono="2026-10-06 09:00",
+        ),
+    )
+    assert "Odnotowano złożenie ZUS DRA" in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(2,)]
+
+
+def test_dwie_zmiany_statusu_po_kolei_zapisuja_obie_po_przeladowaniu_widoku(klient, csrf_sesji, baza_ksiegowa):
+    """W49 uwaga 6, przy zmianie statusu: po sukcesie widok się przeładowuje, więc kolejna zmiana idzie nowym tokenem.
+    Ręcznie: status „odrzucone”, potem „przyjęte”: dwie zmiany w dzienniku, wiersz kończy na „przyjęte”."""
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
+    [(zlozenie_id,)] = wiersze(baza_ksiegowa, "SELECT id FROM zlozenie")
+    przed = liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony")
+    pierwszy = klient.post(
+        "/wysylki/status", data=_dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id), status="odrzucone")
+    )
+    assert "Zmieniono status złożenia" in pierwszy.text
+    assert _przeladowanie_widoku(pierwszy)
+    nowy = _token_formularza(klient.get(f"/wysylki?okres={OKRES}").text, "/wysylki/status")
+    assert nowy is not None and nowy != TOKEN
+    drugi = klient.post(
+        "/wysylki/status",
+        data=_dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id), status="przyjete", token_operacji=nowy),
+    )
+    assert "Zmieniono status złożenia" in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT status FROM zlozenie") == [("przyjete",)]
+    assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 2
+
+
+def _token_formularza(html: str, akcja: str) -> str | None:
+    """Token z formularza strony, który wysyła na `akcja`."""
+    trafienie = re.search(
+        rf'<form[^>]*action="{re.escape(akcja)}".*?name="token_operacji" value="([^"]+)"', html, re.DOTALL
+    )
+    return trafienie.group(1) if trafienie else None
+
+
+def test_po_odmowie_domeny_odnotowanie_wysyla_sie_tym_samym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    """Odmowa domeny niczego nie zapisała, więc zwalnia token: poprawione wysłanie tym samym tokenem (ta sama
+    fraza, poprawna data) odnotowuje złożenie, a nie zwraca blokady ani starej odmowy. Ręcznie: jeden wiersz."""
+    odmowa = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
+    assert "nie jest ani" in odmowa.text
+    assert 'name="token_operacji"' not in odmowa.text
+    poprawne = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "Odnotowano złożenie ZUS DRA" in poprawne.text, poprawne.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]
+
+
+def test_drugie_klikniecie_po_sukcesie_nie_zapisuje_drugiego_wpisu(klient, csrf_sesji, baza_ksiegowa):
+    """W49 uwaga 5: po udanym odnotowaniu odpowiedź nie podmienia tokenu. Formularz trzyma zużyty token, więc
+    drugie kliknięcie wraca jako powtórka i nie dopisuje drugiego wiersza. Przed poprawką odpowiedź niosła nowy token,
+    a drugie kliknięcie tą samą operacją zapisywało drugi wpis. Ręcznie: jeden wiersz w rejestrze."""
+    pierwszy = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
+    assert 'name="token_operacji"' not in pierwszy.text
+    drugi = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "nic nie zapisano drugi raz" in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]
+
+
+def test_drugie_klikniecie_zmiany_statusu_po_sukcesie_nie_pisze_drugiego_wpisu_w_dzienniku(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    """W49 uwaga 5, ta sama przyczyna przy zmianie statusu: po sukcesie token się nie odnawia, więc drugie kliknięcie
+    nie zapisuje drugiej zmiany do dziennika. Ręcznie: jedna zmiana, dziennik +1."""
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
+    [(zlozenie_id,)] = wiersze(baza_ksiegowa, "SELECT id FROM zlozenie")
+    przed = liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony")
+    dane = _dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id))
+    pierwszy = klient.post("/wysylki/status", data=dane)
+    assert "Zmieniono status złożenia" in pierwszy.text
+    assert 'name="token_operacji"' not in pierwszy.text
+    drugi = klient.post("/wysylki/status", data=dane)
+    assert "nic nie zapisano drugi raz" in drugi.text
+    assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 1

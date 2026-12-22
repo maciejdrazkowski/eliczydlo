@@ -239,7 +239,8 @@ def ustaw_date(
             return {"wynik": f"Data dokumentu #{identyfikator}: {data}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dokumenty_ustaw_date", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "dokumenty_ustaw_date", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Ustawienie daty", wynik, stan)
 
@@ -271,7 +272,8 @@ def powiaz(
             return {"wynik": f"Dokument #{identyfikator} powiązany z: {typ}, id {encja}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dokumenty_powiaz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "dokumenty_powiaz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Powiązanie dokumentu", wynik, stan)
 
@@ -295,7 +297,8 @@ def odwiaz(
             return {"wynik": f"Dokument #{identyfikator} odwiązany od encji."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dokumenty_odwiaz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "dokumenty_odwiaz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Odwiązanie dokumentu", wynik, stan)
 
@@ -357,7 +360,8 @@ async def dodaj_umowe(
             return {"wynik": f"Zapisano umowę nr {wynik.umowa_id}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dokumenty_umowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "dokumenty_umowa", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Umowa", wynik, stan)
 
@@ -383,7 +387,8 @@ def zamknij_umowe(
             return {"wynik": f"Zamknięto umowę nr {umowa.id} ({umowa.nazwa})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"dokumenty_umowa_zamknij:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"dokumenty_umowa_zamknij:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Zamknięcie umowy", wynik, stan)
 
@@ -411,7 +416,10 @@ def oznacz_duplikat(
             )
             return {"wynik": f"Dokumenty #{a_id} i #{b_id} oznaczone jako duplikat."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "dokumenty_oznacz_duplikat", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "dokumenty_oznacz_duplikat", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
     return odpowiedz_operacji(request, "Oznaczenie duplikatu", wynik, stan)
 
 
@@ -437,7 +445,8 @@ def oznacz_rozne(
             return {"wynik": f"Dokumenty #{a_id} i #{b_id} oznaczone jako różne."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "dokumenty_oznacz_rozne", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "dokumenty_oznacz_rozne", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_operacji(request, "Oznaczenie jako różne", wynik, stan)
 
@@ -480,6 +489,7 @@ def teka(
         token=token_operacji,
         wykonaj=wykonaj,
         pobierz=f"/dokumenty/teka/pobierz?okres={okres_czysty}",
+        skrot_danych=True,
     )
 
 

@@ -98,7 +98,7 @@ def _api(identyfikatory: dict[str, list[str]], czlonkowie: dict[str, list[str]],
     return handler
 
 
-def _uzupelnij(conn, handler) -> zbiorcze.WynikZbiorczych:
+def _uzupelnij(conn, handler, dzisiaj: date = DZIS) -> zbiorcze.WynikZbiorczych:
     with httpx.Client(transport=httpx.MockTransport(handler)) as http:
         _, wynik = zbiorcze.uzupelnij(
             None,  # type: ignore[arg-type]  # konfiguracja nie jest używana przy atrapie tokenu
@@ -107,7 +107,7 @@ def _uzupelnij(conn, handler) -> zbiorcze.WynikZbiorczych:
             base_url="https://api.test",
             sesja=SESJA,  # type: ignore[arg-type]
             srodowisko="test",
-            dzisiaj=DZIS,
+            dzisiaj=dzisiaj,
         )
     return wynik
 
@@ -443,3 +443,58 @@ def test_cztery_numery_ksef_nie_mieszcza_sie_w_tytule(conn):
     assert za_dlugi.tytul == "" and "140 znaków" in za_dlugi.zdanie
     # Trzy faktury: 17 + 105 + 4 = 126 znaków.
     assert len(przelew_zbiorczy.tytul_za_faktury(conn, numery[:3]).tytul) == 126
+
+
+def test_sprawdzona_dzis_nie_wraca_tego_samego_dnia(conn):
+    numery = _trzy_faktury(conn)
+    zapytania: list[str] = []
+
+    wynik = _uzupelnij(conn, _api(identyfikatory={}, czlonkowie={}, zapytania=zapytania))
+
+    # Bez identyfikatorów: jedno GET na fakturę, bez pobierania członków.
+    assert wynik.sprawdzone == 3
+    assert zapytania == [f"GET /collective-identifiers/ksef/{nr}" for nr in numery]
+    assert zbiorcze.do_sprawdzenia(conn, DZIS) == []
+
+    zapytania_drugi_raz: list[str] = []
+    wynik = _uzupelnij(conn, _api(identyfikatory={}, czlonkowie={}, zapytania=zapytania_drugi_raz))
+    assert wynik.sprawdzone == 0
+    assert zapytania_drugi_raz == []
+
+
+def test_faktura_bez_identyfikatora_wraca_nastepnego_dnia_i_znika_po_jego_znalezieniu(conn):
+    numery = _trzy_faktury(conn)
+    _uzupelnij(conn, _api(identyfikatory={}, czlonkowie={}, zapytania=[]))
+    nastepny = date(2027, 3, 11)
+    assert zbiorcze.do_sprawdzenia(conn, nastepny) == numery
+
+    wynik = _uzupelnij(
+        conn,
+        _api(
+            identyfikatory={nr: [IDENTYFIKATOR] for nr in numery},
+            czlonkowie={IDENTYFIKATOR: numery},
+            zapytania=[],
+        ),
+        dzisiaj=nastepny,
+    )
+    assert wynik.sprawdzone == 3
+    assert wynik.z_identyfikatorem == 3
+    assert zbiorcze.do_sprawdzenia(conn, date(2027, 3, 12)) == []
+
+
+def test_do_sprawdzenia_pomija_fakture_starsza_niz_90_dni_i_objeta_identyfikatorem(conn):
+    # 90 dni przed 10.03.2027 to 10.12.2026 (granica wlicza się), 91 dni to 09.12.2026.
+    faktury = [("GRANICA-90", "2026-12-10"), ("STARA-91", "2026-12-09"), ("Z-IDENTYFIKATOREM", "2027-03-02")]
+    for nr, data in faktury:
+        _zasiej(conn, nr)
+        conn.execute(
+            "UPDATE faktura_zakupu SET data_wystawienia = ?, zbiorcze_sprawdzono = '2027-03-09' WHERE nr_ksef = ?",
+            (data, nr),
+        )
+    conn.execute(
+        "INSERT INTO ksef_identyfikator_zbiorczy (identyfikator, nr_ksef) VALUES (?, ?)",
+        (IDENTYFIKATOR, "Z-IDENTYFIKATOREM"),
+    )
+    conn.commit()
+
+    assert zbiorcze.do_sprawdzenia(conn, DZIS) == ["GRANICA-90"]

@@ -133,6 +133,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
@@ -190,6 +191,8 @@ class DaneRokuPKPIR:
     remanent_koncowy: Decimal
     koszty_razem: Decimal  # P_3 = koszty uzyskania wg objaśnienia 22 pkt 2 (spisy i wynagrodzenia w naturze)
     dochod: Decimal  # P_4 = kpir.zamkniecie_roku.dochod_roczny
+    # PKPIRSpis: spisy z natury miesięczne roku (data, wartość). Nie wchodzą do P_2 ani do kosztów.
+    spisy_miesieczne: tuple[tuple[date, Decimal], ...] = ()
 
 
 def _ustal_adres(
@@ -359,14 +362,18 @@ def _zakup_poza_ksef(
 
 
 def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -> WierszPKPIR:
-    """Jeden wiersz KPiR z bazy do obiektu w pamięci (K_5A/K_5B ustalane tu, nie w bazie)."""
+    """Jeden wiersz KPiR z bazy do obiektu w pamięci (K_5A/K_5B ustalane tu, nie w bazie).
+
+    Storno wycofanego zakupu nie ma źródła w `zrodlo_typ`, więc kontrahenta (K_5A/K_5B) bierze z faktury zakupu,
+    której storno dotyczy, tak samo jak wpis zakupu. Kol. 5 storna jest kopią z pierwotnego wpisu."""
     kol5 = w["kol5_id_podatkowy_kraj"]
-    rolnik = _rolnik_rr(conn, zrodlo_typ=w["zrodlo_typ"], zrodlo_id=w["zrodlo_id"])
+    zrodlo_typ, zrodlo_id = w["zrodlo_typ"], w["zrodlo_id"]
+    if w["storno_faktury_zakupu_id"] is not None:
+        zrodlo_typ, zrodlo_id = "faktura_zakupu", w["storno_faktury_zakupu_id"]
+    rolnik = _rolnik_rr(conn, zrodlo_typ=zrodlo_typ, zrodlo_id=zrodlo_id)
     zakup = None
     if rolnik is None:
-        zakup = _zakup_poza_ksef(
-            conn, lp=w["lp"], rok=w["rok"], zrodlo_typ=w["zrodlo_typ"], zrodlo_id=w["zrodlo_id"]
-        )
+        zakup = _zakup_poza_ksef(conn, lp=w["lp"], rok=w["rok"], zrodlo_typ=zrodlo_typ, zrodlo_id=zrodlo_id)
     if zakup is not None:
         kol5 = zakup[0]
     kraj, nr = _rozbij_identyfikator(kol5)
@@ -375,7 +382,7 @@ def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -
     elif zakup is not None:
         _, kol6_nazwa, kol7_adres = zakup
     elif (kraj is not None and (kraj != "PL" or not nr)) or (
-        not kol5 and w["zrodlo_typ"] == "faktura_sprzedazy" and w["zrodlo_id"] is not None
+        not kol5 and zrodlo_typ == "faktura_sprzedazy" and zrodlo_id is not None
     ):
         # Nabywca bez identyfikatora (BrakID), także krajowy, ma pustą kol. 5 (starsze wpisy: sam kod kraju):
         # nazwę i adres bierze się z faktury, a nie z danych firmy.
@@ -383,8 +390,8 @@ def _wiersz_pkpir(conn: sqlite3.Connection, cfg: Konfiguracja, w: sqlite3.Row) -
             conn,
             lp=w["lp"],
             rok=w["rok"],
-            zrodlo_typ=w["zrodlo_typ"],
-            zrodlo_id=w["zrodlo_id"],
+            zrodlo_typ=zrodlo_typ,
+            zrodlo_id=zrodlo_id,
         )
     else:
         kol6_nazwa = _ustal_nazwe_kontrahenta(
@@ -470,6 +477,7 @@ def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKP
         remanent_koncowy=remanent_koncowy,
         koszty_razem=koszty_razem,
         dochod=dochod,
+        spisy_miesieczne=kpir_remanent_miesieczny.spisy_roku(conn, rok),
     )
 
 
@@ -683,6 +691,11 @@ def buduj_xml(
     _naglowek(root, dane.rok, kod_urzedu, wytworzenie)
     _podmiot1(root, nip, imie, nazwisko, data_urodzenia, email, nazwa_spolki)
     _pkpir_info(root, dane)
+    # Spisy z natury w ciągu roku idą osobnymi elementami PKPIRSpis przed wierszami (schemat dopuszcza ich wiele).
+    for data_spisu, wartosc in dane.spisy_miesieczne:
+        spis = etree.SubElement(root, "PKPIRSpis")
+        _el(spis, "P_5A", data_spisu.isoformat())
+        _el(spis, "P_5B", str(wartosc))
     for w in dane.wiersze:
         _wiersz(root, w)
     _pkpir_ctrl(root, dane)

@@ -107,9 +107,19 @@ def _liczba_dziennika(sciezka_bazy) -> int:
         conn.close()
 
 
+def _wypelnij_i_zatwierdz(self: ekran_modul._PrzychodDialog) -> QDialog.DialogCode:
+    """Zastępuje `exec`: wpisuje pola tak jak użytkownik, a `wartosci()` czyta je prawdziwie, bez podmiany."""
+    self._data.setText(DANE_PRZYCHODU["data_zdarzenia"].isoformat())
+    self._nip.setText(DANE_PRZYCHODU["nip_kontrahenta"])
+    self._opis.setText(DANE_PRZYCHODU["opis"])
+    self._kwota.setText(DANE_PRZYCHODU["kwota"])
+    self._dowod.setText(DANE_PRZYCHODU["nr_dowodu"])
+    self._potwierdz_9a.setChecked(DANE_PRZYCHODU["potwierdzono_9a"])
+    return QDialog.DialogCode.Accepted
+
+
 def test_przychod_z_okna_zapisuje_wiersz_dziennik_i_csv(qtbot, watek_kpir, monkeypatch):
-    monkeypatch.setattr(ekran_modul._PrzychodDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    monkeypatch.setattr(ekran_modul._PrzychodDialog, "wartosci", lambda self: dict(DANE_PRZYCHODU))
+    monkeypatch.setattr(ekran_modul._PrzychodDialog, "exec", _wypelnij_i_zatwierdz)
     glowne = OknoGlowne(watek_kpir.cfg, watek_kpir.watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
     qtbot.addWidget(glowne)
     plik = watek_kpir.cfg.sciezka("eksport") / f"kpir-{ROK}.csv"
@@ -155,4 +165,16 @@ def test_dialog_przychodu_startuje_pusty_i_nie_zatwierdza_niepelnych_danych(qtbo
     dialog._data.setText("2026-10-14")
     dialog._zatwierdz()
     assert zatwierdzone == [True]
-    assert dialog.wartosci()["data_zdarzenia"] == date(2026, 10, 14)
+    # Cały słownik, z ręcznie wpisanymi wartościami: każde pole idzie do właściwego klucza.
+    # Kwota zostaje napisem, bo parsuje ją usługa; checkbox art. 9a ust. 3 ma osobny stan.
+    oczekiwane = {
+        "data_zdarzenia": date(2026, 10, 14),
+        "nip_kontrahenta": "1111111111",
+        "opis": "Sprzedaż bez faktury",
+        "kwota": "1234,56",
+        "nr_dowodu": "PAR/2026/7",
+        "potwierdzono_9a": False,
+    }
+    assert dialog.wartosci() == oczekiwane
+    dialog._potwierdz_9a.setChecked(True)
+    assert dialog.wartosci() == {**oczekiwane, "potwierdzono_9a": True}

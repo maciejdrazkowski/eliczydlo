@@ -27,7 +27,7 @@ Pozycje, których program nie obsługuje, zeznania nie tworzą (odmowa z kodem
 * zbycie składnika majątku w roku (PIT/B poz. 36–37 wymagają rozdzielenia),
 * strata małżonka (poz. 142),
 * ulga na dziecko przypisana małżonkowi, gdy w zeznaniu nie ma małżonka,
-* ulga na dzieci bez stanu cywilnego (`STAN_MALZENSTWO` albo `STAN_INNY`): próg zależy od małżeństwa,
+* ulga na dzieci bez wpisanego stanu cywilnego (jeden z `STANY_CYWILNE`): próg zależy od stanu,
   więc program nie zgaduje; wspólne rozliczenie bez sposobu zaliczek małżonka (P_53, P_55) też odmawia.
 
 Załącznik PIT/D (ulga odsetkowa, wydatki mieszkaniowe) jest opcjonalny i program takiej ulgi nie
@@ -71,11 +71,15 @@ _ZLOTY = Decimal("1")
 _ZERO = Decimal("0")
 
 #: Stan cywilny do progu ulgi na dzieci (art. 27f ust. 2 pkt 1). `malzenstwo_caly_rok`: próg 112 000 zł
-#: łącznie z dochodem małżonka. `inny`: próg 56 000 zł, a samotne wychowywanie (art. 6 ust. 4c) to flaga
-#: dziecka w `podatki.pit36_ulgi`. Program pyta o stan, gdy zeznanie ma ulgę na dzieci, i nie zgaduje.
+#: łącznie z dochodem małżonka (lit. a). `slub_w_trakcie_roku`: małżeństwo zawarte w trakcie roku, więc lit. a
+#: nie zachodzi, a lit. b („w tym również przez część roku”) daje próg 56 000 zł liczony od dochodu podatnika. Wspólne
+#: rozliczenie tego roku dalej wymaga małżonka (art. 6 ust. 2 pkt 2), ale dochodu małżonka do progu nie ma. `inny`: próg
+#: 56 000 zł, a samotne wychowywanie (art. 6 ust. 4c) to flaga dziecka w `podatki.pit36_ulgi`. Program pyta o stan,
+#: gdy zeznanie ma ulgę na dzieci, i nie zgaduje.
 STAN_MALZENSTWO = "malzenstwo_caly_rok"
+STAN_SLUB_W_TRAKCIE_ROKU = "slub_w_trakcie_roku"
 STAN_INNY = "inny"
-STANY_CYWILNE: tuple[str, ...] = (STAN_MALZENSTWO, STAN_INNY)
+STANY_CYWILNE: tuple[str, ...] = (STAN_MALZENSTWO, STAN_SLUB_W_TRAKCIE_ROKU, STAN_INNY)
 
 #: Miesiąc -> (należna zaliczka, zapłacona zaliczka) w pozycjach podatnika.
 #: Kolumny art. 30g (np. P_316) zostają puste, bo program ich nie prowadzi.
@@ -259,6 +263,7 @@ def wylicz(
     malzonek: DaneMalzonkaP36 | None,
     ulgi: pit36_ulgi.UlgiZeznania,
     od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
     stan_cywilny: str | None = None,
     malzonek_osobno: DochodMalzonkaOsobnoP36 | None = None,
 ) -> Obliczenie:
@@ -266,14 +271,15 @@ def wylicz(
     małżonka we wspólnym rozliczeniu, z ulgami `ulgi`. Odmawia tam, gdzie program
     nie ma danych do wiarygodnego wypełnienia pozycji (patrz docstring modułu).
 
-    `stan_cywilny` (`STAN_MALZENSTWO` albo `STAN_INNY`) i `malzonek_osobno` (dochód i składki małżonka
-    rozliczającego się osobno) wchodzą do progu ulgi na dzieci. Przy dzieciach stan jest wymagany."""
-    dane = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+    `stan_cywilny` (jeden z `STANY_CYWILNE`) i `malzonek_osobno` (dochód i składki małżonka
+    rozliczającego się osobno) wchodzą do progu ulgi na dzieci. Dochód małżonka wchodzi do progu tylko przy
+    `STAN_MALZENSTWO`. Przy dzieciach stan jest wymagany."""
+    dane = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci, data_zakonczenia=data_zakonczenia)
     if dane.korekta_remanentowa != _ZERO:
         raise _odmowa(
             f"Rok {rok} ma korektę remanentową {dane.korekta_remanentowa:+} zł. Program nie "
             "rozstrzyga, w której pozycji wykazać różnicę remanentów; "
-            "złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            "złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
         )
     if dane.dochod_roczny < _ZERO:
         raise _odmowa(
@@ -289,18 +295,22 @@ def wylicz(
         raise _odmowa(
             f"Rok {rok} ma dochód ze stosunku pracy z PIT-11 ({dane.podstawa_z_pracy} zł po składkach). "
             "PIT-36 wymaga przychodu i kosztów z PIT-11, a program ma tylko kwotę po składkach. "
-            "Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            "Złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
         )
     if malzonek is not None and malzonek.koszty > malzonek.przychod:
         raise _odmowa(
             "Koszty małżonka są większe od przychodu, a generator nie obsługuje straty małżonka "
-            "(poz. 142). Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            "(poz. 142). Złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
         )
-    if malzonek is None and any(d.odlicza == pit36_ulgi.ODLICZA_MALZONEK for d in ulgi.dzieci):
+    # Przy rozliczeniu osobnym ulga przypisana małżonkowi zostaje w jego zeznaniu: wpis liczy się do liczby dzieci
+    # i progu, ale nie do ulgi tego zeznania (patrz `ulga_m` niżej).
+    if malzonek is None and malzonek_osobno is None and any(
+        d.odlicza == pit36_ulgi.ODLICZA_MALZONEK for d in ulgi.dzieci
+    ):
         raise _odmowa(
-            "Ulga na dziecko jest przypisana małżonkowi, a w zeznaniu nie ma małżonka. Wpisz "
-            f"małżonka (`podatki pit36-dane ustaw`) albo usuń wpis dziecka (`podatki pit36-ulgi usun --rok {rok} "
-            "--rodzaj dziecko --id N`, N z `pokaz`) i dodaj go ponownie z `--odlicza podatnik`."
+            "Ulga na dziecko jest przypisana małżonkowi, a w zeznaniu nie ma ani małżonka do wspólnego "
+            "rozliczenia, ani jego dochodu przy rozliczeniu osobnym. Wpisz małżonka (`podatki pit36-dane ustaw`) "
+            f"albo usuń wpis dziecka (`podatki pit36-ulgi usun --rok {rok} --rodzaj dziecko --id N`, N z `pokaz`)."
         )
     if stan_cywilny is not None and stan_cywilny not in STANY_CYWILNE:
         raise _odmowa(f"Nieznany stan cywilny {stan_cywilny!r}.")
@@ -308,17 +318,18 @@ def wylicz(
         raise _odmowa(
             f"Rok {rok} ma ulgę na dzieci, a program nie zna stanu cywilnego podatnika. Próg dochodu "
             "zależy od małżeństwa przez cały rok (art. 27f ust. 2 pkt 1). Wpisz stan "
-            "(`podatki pit36-dane ustaw --stan-cywilny malzenstwo_caly_rok` albo `inny`); program nie zgaduje."
+            "(`podatki pit36-dane ustaw --stan-cywilny malzenstwo_caly_rok`, `slub_w_trakcie_roku` albo `inny`); "
+            "program nie zgaduje."
         )
     if malzonek is not None and malzonek_osobno is not None:
         raise _odmowa(
             "Wpisano małżonka do wspólnego rozliczenia i dochód małżonka rozliczającego się osobno. "
             "Zostaw jedno z tych wpisów: dochód osobno usuwa `podatki pit36-dane ustaw --usun-malzonka-osobno`."
         )
-    if malzonek_osobno is not None and stan_cywilny != STAN_MALZENSTWO:
+    if malzonek_osobno is not None and stan_cywilny not in (STAN_MALZENSTWO, STAN_SLUB_W_TRAKCIE_ROKU):
         raise _odmowa(
-            "Dochód małżonka rozliczającego się osobno wymaga stanu `malzenstwo_caly_rok` "
-            "(`podatki pit36-dane ustaw --stan-cywilny malzenstwo_caly_rok`)."
+            "Dochód małżonka rozliczającego się osobno wymaga stanu `malzenstwo_caly_rok` albo "
+            "`slub_w_trakcie_roku` (`podatki pit36-dane ustaw --stan-cywilny ...`)."
         )
     if stan_cywilny == STAN_INNY and malzonek is not None:
         raise _odmowa("Stan cywilny `inny` przeczy wpisanemu małżonkowi. Popraw jeden z wpisów.")
@@ -345,7 +356,7 @@ def wylicz(
     # Odliczenia od dochodu z PIT/O części B (art. 26 ust. 1 pkt 2b, 6a i 9). Ich suma
     # nie może przekroczyć dochodu po składkach, więc program odmawia, zamiast ją obcinać.
     darowizny = _darowizny_pozycje(ulgi)
-    darowizny_razem = pit36_ulgi.darowizny_do_odliczenia(ulgi, rok, dochod_po_skladkach)
+    darowizny_razem = pit36_ulgi.darowizny_do_odliczenia(ulgi, rok, dochod_przed_skladkami)
     ikze = pit36_ulgi.ikze_do_odliczenia(ulgi, rok)
     internet = pit36_ulgi.ulga_internetowa(ulgi, rok)
     odliczenia_od_dochodu = darowizny_razem + ikze + internet
@@ -353,7 +364,7 @@ def wylicz(
         raise _odmowa(
             f"Odliczenia od dochodu z załącznika PIT/O ({odliczenia_od_dochodu} zł) są większe "
             f"od dochodu po składkach ({dochod_po_skladkach} zł). Program nie wpisuje ujemnej "
-            "podstawy, złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+            "podstawy, złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
         )
     dochod_podatnika = dochod_po_skladkach - odliczenia_od_dochodu
 
@@ -381,7 +392,7 @@ def wylicz(
         if skladki_malzonka > dochod_malzonka_przed:
             raise _odmowa(
                 "Składki małżonka są większe od jego dochodu przed składkami, a generator nie obsługuje "
-                "straty małżonka (poz. 142). Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+                "straty małżonka (poz. 142). Złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
             )
         dochod_malzonka = dochod_malzonka_przed - skladki_malzonka
         dochod_malzonka_do_progu = dochod_malzonka
@@ -403,6 +414,8 @@ def wylicz(
     # Ulga na dzieci (art. 27f ust. 1 i 8–10). Najpierw ogranicza podatek; nadwyżka to
     # dodatkowy zwrot, ale nie więcej niż składki (ust. 9). Przy wspólnym rozliczeniu limit
     # liczy się z sumy składek obojga (ust. 10), a program składek zdrowotnych małżonka nie zna.
+    # Dochód małżonka wchodzi do progu tylko przy `malzenstwo_caly_rok` (lit. a). Przy ślubie w trakcie roku próg
+    # liczy się od dochodu podatnika (lit. b), więc małżonek wpisany do wspólnego albo osobnego rozliczenia go nie zmienia.
     dzieci = pit36_ulgi.ulga_na_dzieci(
         ulgi.dzieci,
         rok=rok,
@@ -410,9 +423,11 @@ def wylicz(
         dochod_podatnika=dochod_po_skladkach,
         dochod_malzonka=dochod_malzonka_do_progu,
     )
+    # Ulga przypisana małżonkowi wchodzi do tego zeznania tylko przy wspólnym rozliczeniu.
+    przysluguje_malzonek = dzieci.przysluguje_malzonek if malzonek is not None else _ZERO
     ulga_p = min(dzieci.przysluguje_podatnik, podatek)
-    ulga_m = min(dzieci.przysluguje_malzonek, podatek - ulga_p)
-    nadwyzka = (dzieci.przysluguje_podatnik - ulga_p) + (dzieci.przysluguje_malzonek - ulga_m)
+    ulga_m = min(przysluguje_malzonek, podatek - ulga_p)
+    nadwyzka = (dzieci.przysluguje_podatnik - ulga_p) + (przysluguje_malzonek - ulga_m)
     dodatkowy_zwrot = _ZERO
     skladki_do_zwrotu = _ZERO
     if nadwyzka > _ZERO:
@@ -420,7 +435,7 @@ def wylicz(
             raise _odmowa(
                 f"Ulga na dzieci ({nadwyzka} zł) przewyższa podatek, a przy wspólnym rozliczeniu "
                 "dodatkowy zwrot (art. 27f ust. 8–10) wymaga składek obojga małżonków, których "
-                "program nie zna. Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
+                "program nie zna. Złóż zeznanie ręcznie: wydruk `podatki pit36 --rok` nie uwzględnia ulg ani małżonka."
             )
         skladki_do_zwrotu = skladki + dane.skladka_zdrowotna_zaplacona_w_roku
         dodatkowy_zwrot = min(nadwyzka, skladki_do_zwrotu)

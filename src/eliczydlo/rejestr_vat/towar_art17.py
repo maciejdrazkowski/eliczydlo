@@ -31,12 +31,13 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
 from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import procent_stawki
 from eliczydlo.podatki.momenty import data_obowiazku_vat
 from eliczydlo.rejestr_vat import model as rv
-from eliczydlo.rejestr_vat.import_uslug import PREFIKS_NR_KSEF, Dostawca, klasyfikuj_dostawce
+from eliczydlo.rejestr_vat.import_uslug import Dostawca, buduj_nr_ksef_techniczny, klasyfikuj_dostawce
 
 _GROSZ = Decimal("0.01")
 _KOD = "rejestr_vat.zakup_towaru_art17"
@@ -84,10 +85,12 @@ class ZakupTowaruArt17:
     #: VAT, którego program nie odlicza; idzie do kosztu KPiR (art. 23 ust. 1 pkt 43 lit. a PIT).
     vat_nieodliczony_pln: Decimal
     opis: str | None
+    #: Adres dostawcy z faktury (K_5B w JPK_PKPiR); `None`, gdy użytkownik go nie podał.
+    adres_dostawcy: str | None
 
     @property
     def nr_ksef_techniczny(self) -> str:
-        return f"{PREFIKS_NR_KSEF}{self.dostawca.nr_vat}/{self.numer_faktury}"
+        return buduj_nr_ksef_techniczny(self.dostawca, self.nazwa_dostawcy, self.numer_faktury)
 
 
 def _zaokr(kwota: Decimal) -> Decimal:
@@ -103,8 +106,8 @@ def _data(nazwa: str, tekst: str | None) -> date:
 
 def _data_zaplaty(tekst: str | None) -> date | None:
     """Data zapłaty jest opcjonalna. Bez niej obowiązek powstaje w dniu dostawy (art. 19a ust. 1). Zapłata przed
-    dostawą przesuwa obowiązek tylko na otrzymaną kwotę (art. 19a ust. 8), a program kwoty zaliczki nie zna, więc
-    `przygotuj` takiej zapłaty odmawia. Program nie zgaduje daty, której jeszcze nie ma."""
+    dostawą przesuwa obowiązek na dzień zapłaty tylko dla kwoty otrzymanej (art. 19a ust. 8), więc `przygotuj`
+    przyjmuje ją tylko jako zapłatę całości, potwierdzoną osobno. Program nie zgaduje daty, której jeszcze nie ma."""
     if not (tekst or "").strip():
         return None
     return _data("Data zapłaty", tekst)
@@ -153,6 +156,7 @@ def przygotuj(
     data_wystawienia: str,
     data_dostawy: str,
     data_zaplaty: str,
+    zaplata_calosc: bool | None,
     waluta: str,
     kwota_netto: Decimal,
     kwota_vat_obcego: Decimal,
@@ -165,13 +169,16 @@ def przygotuj(
     opis: str | None,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja_odliczenia: Decimal | None,
+    adres_dostawcy: str | None = None,
 ) -> ZakupTowaruArt17:
     """Waliduje dane zakupu towaru z art. 17 ust. 1 pkt 5 i przelicza je na złote.
 
     Odmowa, gdy: brak numeru albo nazwy dostawcy, dostawca z Polski, brak daty dostawy, kwota
     netto nie jest dodatnia, na fakturze jest polski VAT (dostawca bez siedziby w Polsce go nie
     wykazuje), brak oświadczenia dostawcy, stawka spoza 23/8/5, brak prawa do odliczenia,
-    a w walucie obcej brak kursu NBP albo kursu VAT z tabelą."""
+    a w walucie obcej brak kursu NBP albo kursu VAT z tabelą. Zapłata przed dniem dostawy wymaga
+    `zaplata_calosc=True`: obowiązek przy zapłacie dotyczy otrzymanej kwoty, więc program przyjmuje tylko
+    zapłatę całości (art. 19a ust. 8). Potwierdzenie bez zapłaty przed dostawą to odmowa."""
     numer = (numer_faktury or "").strip()
     nazwa = (nazwa_dostawcy or "").strip()
     if not numer:
@@ -188,11 +195,19 @@ def przygotuj(
     d_dostawy = _data("Data dostawy", data_dostawy)
     d_zapl = _data_zaplaty(data_zaplaty)
     if d_zapl is not None and d_zapl < d_dostawy:
+        if zaplata_calosc is not True:
+            raise NieprawidloweDaneError(
+                f"Zapłata {d_zapl.isoformat()} jest przed dostawą {d_dostawy.isoformat()}. Przy zapłacie przed "
+                "dostawą obowiązek dotyczy otrzymanej kwoty (art. 19a ust. 8 ustawy o VAT), a program nie zna kwoty "
+                "zaliczki. Taka zapłata przyjmuje się tylko po potwierdzeniu, że zapłacono całą fakturę "
+                "(`--zaplata-calosc`, pole w oknie i na stronie). Przy zapłacie części wpisz zapłatę od dnia "
+                "dostawy albo pustą, gdy zapłaty jeszcze nie ma. Odmowa, bez zapisu.",
+                kod=_KOD,
+            )
+    elif zaplata_calosc:
         raise NieprawidloweDaneError(
-            f"Zapłata {d_zapl.isoformat()} jest przed dostawą {d_dostawy.isoformat()}. Przy zapłacie przed dostawą "
-            "obowiązek dotyczy tylko otrzymanej kwoty (art. 19a ust. 8 ustawy o VAT), a program nie zna kwoty "
-            "zaliczki i nie liczy VAT od części. Odmowa, bez zapisu: zapłata może być wpisana dopiero od dnia "
-            "dostawy albo pusta, gdy zapłaty jeszcze nie ma.",
+            "Potwierdzenie zapłaty całości przed dostawą ma sens tylko przy dacie zapłaty przed dniem dostawy. "
+            "Zostaw pole puste albo popraw datę zapłaty.",
             kod=_KOD,
         )
     d_obow = dzien_obowiazku(data_dostawy, data_zaplaty)
@@ -203,7 +218,11 @@ def przygotuj(
             f"Waluta {waluta!r} to nie trzyliterowy kod (np. EUR, USD, PLN).", kod=_KOD
         )
     if kwota_netto <= 0:
-        raise NieprawidloweDaneError("Kwota netto musi być większa od zera.", kod=_KOD)
+        raise NieprawidloweDaneError(
+            "Kwota netto musi być większa od zera. Zapisanej dostawy program nie koryguje kwotą: błędną dostawę "
+            "wycofuje się poleceniem `rejestr-vat dostawa-art17-anuluj` i wpisuje od nowa.",
+            kod=_KOD,
+        )
     if kwota_vat_obcego != 0:
         raise NieprawidloweDaneError(
             "Faktura z polskim VAT nie jest dostawą z art. 17 ust. 1 pkt 5: dostawca bez siedziby "
@@ -303,6 +322,7 @@ def przygotuj(
         vat_do_odliczenia_pln=vat_do_odliczenia,
         vat_nieodliczony_pln=nieodliczony,
         opis=(opis or "").strip() or None,
+        adres_dostawcy=(adres_dostawcy or "").strip() or None,
     )
 
 
@@ -332,12 +352,12 @@ def zapisz_fakture(conn: sqlite3.Connection, zakup: ZakupTowaruArt17, *, nabywca
                 podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
                 tabela_vat, netto_vat_pln, usluga_zwolniona,
                 prawo_do_odliczenia_importu, proporcja_odliczenia_importu,
-                art17_dostawa, art17_stawka
+                art17_dostawa, art17_stawka, sprzedawca_adres
             ) VALUES (
                 ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?,
                 '0', ?, ?, '', 'poza_ksef', ?, ?, ?, ?, ?, ?,
                 '0', NULL, ?, ?, ?, ?, ?, ?,
-                NULL, ?, ?, 1, ?
+                NULL, ?, ?, 1, ?, ?
             )
             """,
             (
@@ -367,12 +387,20 @@ def zapisz_fakture(conn: sqlite3.Connection, zakup: ZakupTowaruArt17, *, nabywca
                 zakup.prawo_do_odliczenia,
                 None if zakup.proporcja_odliczenia is None else str(zakup.proporcja_odliczenia),
                 zakup.stawka,
+                zakup.adres_dostawcy,
             ),
         )
         return wymagany_lastrowid(cur)
 
 
-def zasilanie(conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly: bool) -> tuple[int, int]:
+def zasilanie(
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    srodek_trwaly: bool,
+    podstawa_czesciowego: rv.PodstawaCzesciowego | None = None,
+    udzial_pojazdu: Decimal | None = None,
+) -> tuple[int, int]:
     """Wpisuje dostawę z faktury art. 17 po obu stronach rejestru VAT jednym zapisem:
     `rejestr_vat_dostawa_art17` (K_31/K_32) i `rejestr_vat_zakup` (K_42/K_43 albo, dla środka
     trwałego, K_40/K_41). Zwraca `(id wiersza sprzedaży, id wiersza zakupu)`.
@@ -392,6 +420,7 @@ def zasilanie(conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly
         podatek = str(_zaokr(Decimal(f["podatek_import_pln"])))
         prawo = f["prawo_do_odliczenia_importu"]
         proporcja = None if f["proporcja_odliczenia_importu"] is None else Decimal(f["proporcja_odliczenia_importu"])
+        rv.waliduj_podstawe(prawo, podstawa_czesciowego)
         vat_do_odliczenia = None if prawo == "brak" else Decimal(podatek) - rv.vat_nieodliczony(
             Decimal(podatek), prawo, proporcja
         )
@@ -423,9 +452,9 @@ def zasilanie(conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, kod_kraju_tin, nazwa_dostawcy,
                 dowod_zakupu, data_zakupu, nr_ksef, off, bfk, imp,
-                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, kurs_vat, tabela_vat,
-                {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?)
+                prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly, kurs_vat,
+                tabela_vat, {kol_netto}, {kol_vat}, udzial_pojazdu
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -437,11 +466,42 @@ def zasilanie(conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly
                 f["data_wystawienia"],
                 prawo,
                 None if proporcja is None else str(proporcja),
+                podstawa_czesciowego,
                 1 if srodek_trwaly else 0,
                 f["kurs_vat"],
                 f["tabela_vat"],
                 None if prawo == "brak" else podstawa,
                 None if vat_do_odliczenia is None else str(_zaokr(vat_do_odliczenia)),
+                None if udzial_pojazdu is None else str(udzial_pojazdu),
             ),
         )
         return wymagany_lastrowid(cur_sprzedaz), wymagany_lastrowid(cur_zakup)
+
+
+def anuluj_dostawe(conn: sqlite3.Connection, *, faktura_zakupu_id: int, powod: str, data: date) -> None:
+    """Wycofuje dostawę z art. 17 po zapisie: oba wiersze rejestru VAT i faktura dostają znacznik anulowania
+    z powodem i datą. Wiersze zostają, bo JPK mógł już pójść, więc nic się nie kasuje ani nie przelicza.
+    Faktura traci klucz `nr_ksef` (zostaje ślad z jej id), dzięki czemu ta sama faktura da się wpisać ponownie.
+
+    Wołający otwiera transakcję, sprawdza, że dostawa nie jest już wycofana, i podaje niepusty powód."""
+    tekst = powod.strip()
+    wiersz = conn.execute("SELECT nr_ksef FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)).fetchone()
+    stary_nr = wiersz[0]
+    slad_nr = f"{stary_nr} (anulowana, id {faktura_zakupu_id})"
+    for tabela in ("rejestr_vat_dostawa_art17", "rejestr_vat_zakup"):
+        conn.execute(
+            f"UPDATE {tabela} SET anulowany_powod = ?, anulowano_data = ? WHERE faktura_zakupu_id = ?",
+            (tekst, data.isoformat(), faktura_zakupu_id),
+        )
+    conn.execute(
+        "UPDATE faktura_zakupu SET anulowany_powod = ?, anulowano_data = ?, nr_ksef = ? WHERE id = ?",
+        (tekst, data.isoformat(), slad_nr, faktura_zakupu_id),
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="rejestr_vat.dostawa_art17_anulowanie",
+        encja="faktura_zakupu",
+        encja_id=faktura_zakupu_id,
+        dane_przed={"nr_ksef": stary_nr},
+        dane_po={"anulowany_powod": tekst, "anulowano_data": data.isoformat(), "nr_ksef": slad_nr},
+    )
