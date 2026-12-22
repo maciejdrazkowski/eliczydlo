@@ -376,7 +376,7 @@ def test_dekret_z_innym_prawem_niz_wiersz_rejestru_odmawia_bez_dekretu(
     faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
     rv_model.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
 
-    with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu"):
+    with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu") as odmowa:
         ksiegi_dokumenty.zadekretuj_fakture_zakupu(
             cfg,
             conn,
@@ -389,6 +389,9 @@ def test_dekret_z_innym_prawem_niz_wiersz_rejestru_odmawia_bez_dekretu(
             srodek_trwaly=False,
         )
 
+    # Komunikat składa się z wartości: bez `f` przed `{...}` zostawał w tekście kod Pythona.
+    assert "Podano: prawo 'brak', proporcja brak, środek trwały nie." in str(odmowa.value)
+    assert "{" not in str(odmowa.value)
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(

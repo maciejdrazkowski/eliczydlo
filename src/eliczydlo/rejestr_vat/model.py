@@ -424,10 +424,11 @@ def _odmow_przy_sprzecznym_wierszu(
         f"{'brak' if proporcja_w_wierszu is None else proporcja_w_wierszu}, środek trwały "
         f"{'tak' if srodek_w_wierszu else 'nie'}. Podano: prawo {prawo_do_odliczenia!r}, proporcja "
         f"{'brak' if proporcja is None else proporcja}, środek trwały "
-        "{'tak' if srodek_trwaly else 'nie'}. Program nie nadpisuje wiersza rejestru, więc "
-        "nie zapisuje ani dekretu, ani wiersza. Gdy dekret tej faktury jest czynny, stornuj go "
-        "(`ksiegi dekret storno`) i zadekretuj ponownie: wiersz zmieni się wtedy sam, o ile nie ma "
-        "wpisu KPiR, środka trwałego, korekty przeznaczenia ani złożonego JPK za okres wiersza.",
+        f"{'tak' if srodek_trwaly else 'nie'}. Program nie nadpisuje wiersza rejestru, więc "
+        "nie zapisuje ani dekretu, ani wiersza. Gdy chcesz zostawić wiersz, podaj prawo, proporcję i "
+        "środek trwały jak w wierszu. Zmiana prawa wymaga storna (`ksiegi dekret storno`) i ponownego "
+        "zadekretowania: wiersz zmieni się wtedy sam, o ile nie ma wpisu KPiR, środka trwałego, korekty "
+        "przeznaczenia, wiersza pojazdu ani złożonego JPK albo nierozstrzygniętej wysyłki za okres wiersza.",
         kod="rejestr_vat.sprzeczny_wiersz",
     )
 
