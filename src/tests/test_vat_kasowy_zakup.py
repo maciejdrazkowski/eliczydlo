@@ -1085,3 +1085,49 @@ def test_zakup_spoza_ksef_bez_xml_idzie_bez_mk(conn):
     rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
 
     assert _krotki(conn, "SELECT kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [(0, None)]
+
+
+def test_zakup_w_eur_od_dostawcy_kasowego_bez_prawa_wchodzi_bez_kasowej_i_mk(conn, tmp_path):
+    """Zakup bez prawa do odliczenia nie wchodzi do JPK. P_16 = 1 w XML nie daje mu więc `kasowa` ani MK, a waluta
+    obca nie odmawia (odmowa dotyczy odliczenia z zapłat). Ręcznie: 1000,00 zł netto i 230,00 zł VAT podane przez
+    wołającego jako kwoty PLN, bo kursu VAT program dla EUR nie zna."""
+    _profil_miesieczny(conn)
+    faktura_id = _zakup_od_dostawcy(conn, tmp_path, dostawca_kasowy=True)
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    rv.zasilanie_zakup(
+        conn, faktura_id, prawo_do_odliczenia="brak", kwoty_pln=(Decimal("1000.00"), Decimal("230.00"))
+    )
+
+    assert _krotki(conn, "SELECT prawo_do_odliczenia, kasowa, dokument_zakupu FROM rejestr_vat_zakup") == [
+        ("brak", 0, None)
+    ]
+
+
+def test_zakup_z_ksef_z_nieczytelnym_xml_odmawia_przy_prawie_do_odliczenia(conn, tmp_path):
+    """Plik XML zakupu z KSeF, którego nie da się czytać jako FA(3): bez tego nie wiadomo, czy sprzedawca ma P_16,
+    więc zasilanie odmawia `faktury.zakup_xml_nieczytelny` i nic nie zapisuje."""
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10")
+    zly = tmp_path / "zly.xml"
+    zly.write_bytes(b"to nie jest xml")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(zly), faktura_id))
+    conn.commit()
+
+    with pytest.raises(VatJpkError) as blad:
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    assert blad.value.kod == "faktury.zakup_xml_nieczytelny"
+    assert _krotki(conn, "SELECT COUNT(*) FROM rejestr_vat_zakup") == [(0,)]
+
+
+def test_zakup_z_ksef_z_nieczytelnym_xml_przy_prawie_brak_przechodzi(conn, tmp_path):
+    """Przy prawie `brak` XML nie jest czytany, więc nieczytelny plik nie zatrzymuje wpisu."""
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-11-10")
+    zly = tmp_path / "zly.xml"
+    zly.write_bytes(b"to nie jest xml")
+    conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (str(zly), faktura_id))
+    conn.commit()
+
+    rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+
+    assert _krotki(conn, "SELECT prawo_do_odliczenia, dokument_zakupu FROM rejestr_vat_zakup") == [("brak", None)]

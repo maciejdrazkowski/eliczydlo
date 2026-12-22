@@ -1076,8 +1076,10 @@ def _dostawca_na_metodzie_kasowej(
 ) -> bool:
     """Czy dostawca wystawił fakturę na metodzie kasowej (art. 21 ust. 1 ustawy o VAT), więc nabywca wykazuje ją
     jako MK. Źródłem jest `P_16` = 1 w XML z KSeF. Faktura spoza KSeF nie ma XML, więc odpowiedź daje tylko
-    wołający: `dokument_zakupu='MK'`. Gdy XML nie daje się odczytać, odpowiedzi nie ma i program przyjmuje "nie"
-    jak dotychczas, bo nie zgaduje MK. Sprzeczne podanie (MK przy `P_16` = 2, inny dowód przy `P_16` = 1) to odmowa."""
+    wołający: `dokument_zakupu='MK'`. Zakup z KSeF bez czytelnego XML przy prawie do odliczenia odmawia już zasilanie,
+    więc tutaj brak odpowiedzi dotyczy zakupu spoza KSeF (bez pliku) albo nieczytelnego pliku spoza KSeF. Brak odpowiedzi
+    to `False`: program nie zgaduje MK. Przy prawie `brak` ta funkcja nie jest wołana. Sprzeczne podanie (MK przy
+    `P_16` = 2, inny dowód przy `P_16` = 1) to odmowa."""
     p16 = faktury_odtworz.odpowiedz_p16_zakupu(conn, faktura_zakupu_id)
     if dokument_zakupu == "MK":
         if p16 is False:
@@ -1496,7 +1498,7 @@ def zasilanie_zakup(
     na metodzie kasowej (profil) albo dostawca wystawił fakturę na metodzie kasowej (`P_16` = 1 w XML z KSeF, a dla
     faktury spoza KSeF `dokument_zakupu='MK'` podany przez wołającego). Tylko dostawca na metodzie kasowej daje
     `DokumentZakupu` MK; zakup nabywcy z fakturą od zwykłego dostawcy idzie bez MK. Kasowy wiersz odlicza się częściami
-    z zapłat (`podatki.vat_kasowy.zakupy_okresu`). Gdy XML nie daje się odczytać, program nie zgaduje MK.
+    z zapłat (`podatki.vat_kasowy.zakupy_okresu`). Zakup z KSeF bez czytelnego XML przy prawie innym niż `brak` odmawia (`faktury.zakup_bez_xml`, `faktury.zakup_xml_nieczytelny`), a przy `brak` XML nie jest czytany. Zakup spoza KSeF bez XML idzie bez MK, bo program nie zgaduje.
 
     Zwraca `None` (bez zapisu), jeśli sprzedawcą jest
     `NAZWA_SPRZEDAWCY_TESTOWEGO` (syntetyczna faktura testowa z
@@ -1530,7 +1532,11 @@ def zasilanie_zakup(
             faktury_odtworz.wymagaj_xml_zakupu_z_ksef(
                 conn, faktura_zakupu_id, "czy sprzedawca rozlicza VAT metodą kasową (P_16)"
             )
-        dostawca_kasowy = _dostawca_na_metodzie_kasowej(conn, faktura_zakupu_id, dokument_zakupu)
+        # Przy prawie `brak` odpowiedź z XML nie daje ani `kasowa`, ani MK: wiersz do JPK nie wchodzi, więc XML
+        # nie jest czytany, a waluta obca nie odmawia z tego powodu.
+        dostawca_kasowy = prawo_do_odliczenia != "brak" and _dostawca_na_metodzie_kasowej(
+            conn, faktura_zakupu_id, dokument_zakupu
+        )
         dokument: DokumentZakupu | None = "MK" if dostawca_kasowy else dokument_zakupu
         # Zakup z KSeF: dzień wpływu to dzień przydzielenia numeru KSeF
         # (data_nadania_numeru, art. 106na ust. 3 ustawy o VAT), a nie moment

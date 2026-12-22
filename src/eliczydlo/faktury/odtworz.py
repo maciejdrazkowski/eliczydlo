@@ -909,12 +909,12 @@ def _fa_z_dokumentu(sciezka: Path, opis: str, cel: str) -> etree._Element:
 
 
 def wymagaj_xml_zakupu_z_ksef(conn: sqlite3.Connection, faktura_zakupu_id: int, cel: str) -> None:
-    """Zakup z KSeF bez pliku XML to odmowa `faktury.zakup_bez_xml`: bez XML nie wiadomo, `cel`, więc program nie
-    zgaduje. Zakup spoza KSeF (`zrodlo = 'poza_ksef'`) nie ma XML z zasady i tu nie odmawia. Nieczytelny XML to
-    osobna sprawa: `odpowiedz_p16_zakupu` daje wtedy brak odpowiedzi."""
+    """Zakup z KSeF bez czytelnego XML to odmowa: bez XML nie wiadomo, `cel`, więc program nie zgaduje. Brak pliku albo
+    pusta ścieżka to `faktury.zakup_bez_xml`, plik, którego nie da się czytać jako FA(3), to
+    `faktury.zakup_xml_nieczytelny`. Zakup spoza KSeF (`zrodlo = 'poza_ksef'`) nie ma XML z zasady i tu nie odmawia."""
     zakup = _zakup(conn, faktura_zakupu_id)
-    if zakup.zrodlo == "ksef" and (not zakup.sciezka_xml or not Path(zakup.sciezka_xml).is_file()):
-        raise _brak_xml_zakupu(zakup, cel)
+    if zakup.zrodlo == "ksef":
+        _fa_zakupu(zakup, cel)
 
 
 class ZakupXmlError(VatJpkError, ValueError):
