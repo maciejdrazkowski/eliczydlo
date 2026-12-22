@@ -98,7 +98,7 @@ def ujmij_po_zlozeniu_dra(
                 f"Wynagrodzenie płatnika za DRA {okres} jest już ujęte w księgach kwotą "
                 f"{istniejacy[1]} zł, a złożony plik ma {kwota:.2f} zł. Program nie księguje "
                 "drugi raz; różnicę trzeba wyjaśnić ręcznie.",
-                kod="place.wynagrodzenie_ujęte_inaczej",
+                kod="place.wynagrodzenie_ujete_inaczej",
             )
         return int(istniejacy[0])
 
