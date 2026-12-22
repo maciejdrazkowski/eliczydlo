@@ -1880,3 +1880,50 @@ def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kon
 
     uslugi_jpk.zamknij_probe(conn, "2026-08", "test", numer_referencyjny="", kontekst=kontekst)
     assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ()
+
+
+def test_wysylka_zapisuje_w_probie_sciezke_i_p51_wysylanego_pliku(tmp_path, conn, kontekst):
+    """Ścieżka pliku i P_51 wysyłanego pliku idą do wiersza próby przy INSERT, przed żądaniem do bramki."""
+    cfg = _cfg(tmp_path)
+    plik = _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>ZLOZENIE</UPO>"))) as client:
+        uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst)
+
+    p51 = conn.execute("SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = '2026-08'").fetchone()[0]
+    assert tuple(conn.execute("SELECT sciezka_xml_wysylki, p51_wysylki FROM proba_wysylki_jpk").fetchone()) == (
+        str(plik),
+        p51,
+    )
+
+
+def test_dopytanie_bierze_upo_i_p51_z_pliku_wyslanego_nie_z_biezacej_deklaracji(tmp_path, conn, kontekst):
+    """Korekta 1 poszła na bramkę bez wyniku, a deklaracja została wygenerowana ponownie jako `_korekta2`
+    z P_51 = 1500,00 zł. Wysłany plik miał P_51 = 1200,00 zł. Dopytanie nazywa UPO po korekcie 1 (plik wysłany,
+    nie bieżący) i zapisuje w rejestrze P_51 wysłanego pliku, więc wysyłka korekty 2 nie trafia w `upo_istnieje`."""
+    cfg = _cfg(tmp_path)
+    wyslany = tmp_path / "JPK_V7M_2026-08_korekta.xml"
+    wyslany.write_bytes(b"<JPK>KOREKTA1</JPK>")
+    biezacy = tmp_path / "JPK_V7M_2026-08_korekta2.xml"
+    biezacy.write_bytes(b"<JPK>KOREKTA2</JPK>")
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-08', ?, '0', '0', '0', '1500.00', '0', '0')",
+        (str(biezacy),),
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, numer_referencyjny, "
+        "sciezka_xml_wysylki, p51_wysylki) VALUES ('2026-08', 'test', 'dane_autoryzujace', 'REF-KOR1', ?, '1200.00')",
+        (str(wyslany),),
+    )
+    conn.commit()
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_DOPYTANIE}))
+
+    wynik = uslugi_jpk.dopytaj_status_probe(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert wynik.sciezka_upo is not None
+    assert wynik.sciezka_upo.name == "JPK_V7M_2026-08_korekta-TEST-UPO.xml"
+    assert tuple(conn.execute("SELECT sciezka_upo, p_51_do_zaplaty FROM jpk_v7m_wysylka").fetchone()) == (
+        str(wynik.sciezka_upo),
+        "1200.00",
+    )

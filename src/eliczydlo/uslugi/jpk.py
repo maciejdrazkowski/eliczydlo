@@ -697,12 +697,14 @@ def _zapisz_wynik_wysylki(
     wynik: WynikWysylkiJPK,
     sciezka_upo: Path | None,
     skrot: str | None,
+    p_51: str | None = None,
 ) -> str:
     """Zapis przetworzonej albo przyjętej wysyłki: wiersz rejestru złożeń, zamknięcie próby i wpis
     w dzienniku z UPO, w jednej transakcji, a plik UPO po commicie. Tę ścieżkę biorą wysyłka i dopytanie
     o status, więc przyjęcie zapisane przez dopytanie wygląda w rejestrze tak samo jak z wysyłki.
     `skrot` to SHA-256 wysłanego pliku. `None` znaczy, że wysłanego pliku program już nie ma, więc nie zna
-    też jego P_51 i nie bierze go z obecnej deklaracji.
+    też jego P_51 i nie bierze go z obecnej deklaracji. `p_51` to P_51 zapisany w próbie przy wysyłce;
+    `None` (wiersz sprzed migracji 0319) bierze go z deklaracji tylko wtedy, gdy skrót jest znany.
     Zwraca status ('przetworzone' albo 'wyslane')."""
     upo_xml = wynik.upo_xml
     status = "przetworzone" if wynik.przetworzone else "wyslane"
@@ -710,7 +712,7 @@ def _zapisz_wynik_wysylki(
         conn.execute(
             f"INSERT INTO {tabele.wysylka} (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, upo_ref, "
             f"sciezka_upo, skrot_pliku, p_51_do_zaplaty) "
-            f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM {tabele.deklaracja} WHERE okres = ?))",
+            f"VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, (SELECT p_51_do_zaplaty FROM {tabele.deklaracja} WHERE okres = ?)))",
             (
                 okres,
                 tryb_autoryzacji,
@@ -720,6 +722,7 @@ def _zapisz_wynik_wysylki(
                 wynik.upo_ref,
                 str(sciezka_upo) if sciezka_upo else None,
                 skrot,
+                p_51,
                 okres if skrot is not None else None,
             ),
         )
@@ -907,10 +910,12 @@ def wyslij_v7m_i_zapisz(
                 tryb_autoryzacji=tryb_autoryzacji,
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko)),
             )
+            # Ścieżka i P_51 wysłanego pliku idą do wiersza próby już tu, przed żądaniem: dopytanie
+            # czyta je stąd, gdy deklaracja została wygenerowana ponownie.
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
-                "VALUES (?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji),
+                "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, sciezka_xml_wysylki, p51_wysylki) "
+                "VALUES (?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?))",
+                (okres, srodowisko, tryb_autoryzacji, str(sciezka_xml), okres),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -1084,9 +1089,9 @@ def wyslij_v7k_i_zapisz(
                 sciezka_xml=sciezka_xml.with_name(nazwa_xml_wysylki(okres, srodowisko, rodzaj="JPK_V7K")),
             )
             kursor_proby = conn.execute(
-                "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji) "
-                "VALUES (?, ?, ?)",
-                (okres, srodowisko, tryb_autoryzacji),
+                "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, sciezka_xml_wysylki, p51_wysylki) "
+                "VALUES (?, ?, ?, ?, (SELECT p_51_do_zaplaty FROM jpk_v7k_deklaracja WHERE okres = ?))",
+                (okres, srodowisko, tryb_autoryzacji, str(sciezka_xml), okres),
             )
             proba_id = wymagany_lastrowid(kursor_proby)
 
@@ -1199,7 +1204,8 @@ def dopytaj_status_probe(
                     f"Brak wygenerowanego {rodzaj} za {okres} — wygeneruj go najpierw.",
                     kod="jpk.brak_wygenerowanego",
                 )
-            sciezka_xml = Path(dekl[0])
+            # Plik wysłany z wiersza próby. Wiersz sprzed migracji 0319 nie ma ścieżki i bierze bieżącą deklarację.
+            sciezka_xml = Path(proba["sciezka_xml_wysylki"] or dekl[0])
             base_url = cfg.jpk_bramka_base_url(srodowisko)
             jpk_bramka.sprawdz_srodowisko(srodowisko)
             nazwa_upo_wysylki = _straz_pliku_upo(conn, cfg, okres, srodowisko, sciezka_xml, rodzaj=rodzaj)
@@ -1243,6 +1249,7 @@ def dopytaj_status_probe(
             wynik=wynik,
             sciezka_upo=sciezka_upo,
             skrot=skrot,
+            p_51=proba["p51_wysylki"],
         )
         return WynikWysylkiIZapisu(
             okres=okres,
