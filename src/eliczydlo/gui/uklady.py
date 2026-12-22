@@ -27,6 +27,9 @@ from eliczydlo.gui import styl
 
 #: Szerokość napisu pola wyboru, poniżej której zawijanie jest nieczytelne. Pole nie żąda więcej miejsca niż tyle.
 _MINIMALNA_SZEROKOSC_NAPISU = 240
+#: Szerokość napisu, na którą pole żąda miejsca w `sizeHint`. Od niej zależy domyślna szerokość dialogu, więc dłuższe
+#: zdanie zawija się w tej szerokości zamiast rozpychać dialog do długości całego zdania.
+_DOMYSLNA_SZEROKOSC_NAPISU = 420
 
 
 class RzadZawijany(QLayout):
@@ -158,6 +161,10 @@ class PoleWyboruZawijane(QCheckBox):
         wiersz = self._wysokosc_wiersza()
         nadmiar = max(wiersz - self.fontMetrics().height(), 0)
         return max(wiersz, self._wysokosc_napisu(szerokosc - self._wciecie()) + nadmiar)
+
+    def sizeHint(self) -> QSize:  # noqa: N802
+        szerokosc = min(super().sizeHint().width(), self._wciecie() + _DOMYSLNA_SZEROKOSC_NAPISU)
+        return QSize(szerokosc, self.heightForWidth(szerokosc))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         pelny = super().sizeHint()

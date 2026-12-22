@@ -32,6 +32,7 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.bez_polaczenia import BannerBezPolaczenia
 from eliczydlo.gui.dialogi import pokaz_blad_domenowy
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
+from eliczydlo.gui.uklady import napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.kpir.srodki_trwale import WierszWykazu
@@ -77,7 +78,7 @@ class _DialogDaty(QDialog):
         self._data.setDisplayFormat("yyyy-MM-dd")
         uklad.addWidget(self._data)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Zapis trafia do dziennika zdarzeń. Blok do config.toml pokaże się po zapisie; "
                 "wklejenie go do configu zostaje po stronie właściciela."
             )
@@ -113,7 +114,7 @@ class _DialogSpisu(QDialog):
         super().__init__(parent)
         self.setWindowTitle(tytul)
         uklad = QVBoxLayout(self)
-        uklad.addWidget(QLabel(_PODPOWIEDZ_SPISU))
+        uklad.addWidget(napis_zawijany(_PODPOWIEDZ_SPISU))
         self._pozycje = QPlainTextEdit()
         # Po odmowie usługi tekst wraca, zanim użytkownik poprawi jedną pozycję (C120#4). Spis z natury
         # przepisany od zera to 80 wierszy do ponownego wpisania.

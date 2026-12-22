@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.gui.uklady import napis_zawijany
 from eliczydlo.klienci.polecenia import ZARZADY_PODPISU
 
 _PODPOWIEDZ_DATE = "RRRR-MM-DD"
@@ -73,7 +74,7 @@ class ZatrudnienieDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Liczone tylko wtedy, gdy kartoteka płac nie ma umów o pracę w okresie. "
                 "Zero etatów to wartość, którą trzeba wpisać, nie brak wpisu."
             )
@@ -132,7 +133,7 @@ class StatusRokuDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Program nie zgaduje tego statusu. Podaj go, gdy księgi nie mają wszystkich lat od początku "
                 "działalności. Zapis zostaje w dzienniku z datą i osobą."
             )
