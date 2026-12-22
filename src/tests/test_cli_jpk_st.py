@@ -120,6 +120,7 @@ def test_uzupelnienie_odblokowuje_generowanie(repo, capsys):
     )
     capsys.readouterr()
 
+    _zaksieguj_plan_do_grudnia_2026(repo)
     assert _uruchom(repo, "jpk", "st", "--rok", "2026") == 0
     wyjscie = capsys.readouterr().out
     assert "JPK_ST_2026.xml" in wyjscie
@@ -153,6 +154,19 @@ def test_podglad_nie_zapisuje_pliku(repo, capsys):
     assert not (repo / "biezace" / "2026" / "jpk" / "JPK_ST_2026.xml").exists()
 
 
+def _zaksieguj_plan_do_grudnia_2026(repo: Path) -> None:
+    """Odpisy planu do grudnia 2026 dla środka id=1 w bazie CLI. Bez nich `jpk st` odmawia
+    (G_14/G_15 idą tylko z zaksięgowanych odpisów). Helper jak w `test_jpk_st`: wstawia wiersze
+    wprost, bo `kpir srodek odpis` wymaga remanentu roku, którego te testy nie przygotowują."""
+    from tests.test_jpk_st import _dopisz_plan_do_grudnia
+
+    polaczenie = db.polacz(repo / "dane" / "k.db")
+    try:
+        _dopisz_plan_do_grudnia(polaczenie, 1, 2026)
+    finally:
+        polaczenie.close()
+
+
 def _dziennik(repo: Path) -> list[sqlite3.Row]:
     """Otwiera bazę zostawioną przez CLI (`dane/k.db`, patrz `[sciezki]`
     w fixturze `repo`) i czyta wpisy dziennika dla `jpk_st`."""
@@ -181,6 +195,7 @@ def test_generacja_st_z_terminala_zostawia_wpis_w_dzienniku(repo: Path, capsys):
     )
     capsys.readouterr()
 
+    _zaksieguj_plan_do_grudnia_2026(repo)
     assert _uruchom(repo, "jpk", "st", "--rok", "2026") == 0
 
     wpisy = _dziennik(repo)

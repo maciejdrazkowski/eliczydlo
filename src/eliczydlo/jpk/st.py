@@ -116,6 +116,7 @@ from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import do_bajtow
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from eliczydlo.podatki import amortyzacja_stawki
 from eliczydlo.podatki import profil as podatki_profil
 
@@ -511,6 +512,33 @@ def _wymagaj_pkpir(conn: sqlite3.Connection, rok: int) -> None:
         )
 
 
+def _wymagaj_odpisy_zaksiegowane(conn: sqlite3.Connection, rok: int) -> None:
+    """Odmowa, gdy któraś rata planu do 31 grudnia roku nie jest zaksięgowana w KPiR.
+
+    G_14 i G_15 sumują tylko zaksięgowane odpisy, więc bez tej kontroli plik miałby
+    zaniżone kwoty bez ostrzeżenia, a JPK_PKPiR za niekompletny rok odmawia. Rata
+    o kwocie zero nie jest brakiem. Zbycie kończy plan, więc raty po nim nie wchodzą."""
+    koniec = f"{rok}-12"
+    srodki = conn.execute(
+        "SELECT id, nazwa FROM srodek_trwaly WHERE data_przyjecia <= ? ORDER BY data_przyjecia, id",
+        (f"{rok}-12-31",),
+    ).fetchall()
+    niezaksiegowane: list[str] = []
+    for srodek in srodki:
+        srodek_id = int(srodek[0])
+        for rata in kpir_srodki_trwale.plan_odpisow(conn, srodek_id):
+            if rata.miesiac <= koniec and not rata.zaksiegowany and rata.kwota != 0:
+                niezaksiegowane.append(f"{srodek[1]} (id={srodek_id}) za {rata.miesiac}: {rata.kwota} zł")
+    if niezaksiegowane:
+        raise VatJpkError(
+            f"JPK_ST za {rok} nie powstał: {len(niezaksiegowane)} odpisów z planu nie jest "
+            "zaksięgowanych w KPiR. Brakuje: " + "; ".join(niezaksiegowane) + ". CO ZROBIĆ: "
+            "zaksięguj każdy brakujący odpis poleceniem `kpir srodek-trwaly odpis --id <id> "
+            "--miesiac <RRRR-MM>` i wygeneruj plik ponownie. Plik nie został zapisany.",
+            kod="jpk.st_odpisy_niezaksiegowane",
+        )
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -526,6 +554,7 @@ def generuj(
     `core.plik_wyniku`, z wpisem w dzienniku."""
     _wymagaj_pkpir(conn, rok)
     dane = zbierz(conn, rok)
+    _wymagaj_odpisy_zaksiegowane(conn, rok)
     wytworzenie = data_wytworzenia or zegar.teraz()
 
     # Kolejność walidacji configu jest umowna, ale ŚWIADOMA — patrz
