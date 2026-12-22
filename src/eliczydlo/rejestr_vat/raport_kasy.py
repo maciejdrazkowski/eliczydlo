@@ -143,7 +143,23 @@ def zapisz(
                 kolumny_k.get("k_20"),
             ),
         )
-        return wymagany_lastrowid(cur), dowod
+        rejestr_id = wymagany_lastrowid(cur)
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat.raport_kasy.zapis",
+            encja="rejestr_vat_raport_kasy",
+            encja_id=rejestr_id,
+            dane_po={
+                "dowod": dowod,
+                "okres": raport.okres,
+                "data_raportu": raport.data_raportu.isoformat(),
+                "stawka": raport.stawka,
+                "brutto": str(raport.brutto),
+                "netto": str(raport.netto),
+                "podatek": str(raport.podatek),
+            },
+        )
+        return rejestr_id, dowod
 
 
 def _nastepny_dowod(conn: sqlite3.Connection, rok: int) -> str:

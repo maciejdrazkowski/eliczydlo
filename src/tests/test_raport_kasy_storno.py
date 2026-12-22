@@ -199,3 +199,20 @@ def test_raport_ze_stornem_nie_da_sie_usunac_dopoki_storno_istnieje(spolka) -> N
 
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 2
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy'") == 0
+
+
+def test_zapis_raportu_zostawia_wpis_w_dzienniku_z_kwotami(spolka) -> None:
+    """Zapis RO wpisuje do dziennika numer i kwoty w tej samej transakcji. Ręcznie: 1230,00 zł brutto na 23 %
+    to netto 1000,00 zł i VAT 230,00 zł."""
+    cfg, conn = spolka
+    wynik = _zapisz(cfg, conn)
+
+    wpisy = conn.execute(
+        "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen WHERE operacja = 'rejestr_vat.raport_kasy.zapis'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    encja, encja_id, po = wpisy[0]
+    assert (encja, encja_id) == ("rejestr_vat_raport_kasy", wynik.rejestr_id)
+    po = json.loads(po)
+    assert po["dowod"] == "RO/2026/0001"
+    assert (po["brutto"], po["netto"], po["podatek"]) == ("1230.00", "1000.00", "230.00")

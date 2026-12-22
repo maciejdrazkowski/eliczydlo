@@ -279,7 +279,25 @@ def zapisz(conn: sqlite3.Connection, dokument: DokumentWewnetrzny) -> tuple[int,
                 dokument.powod_braku_vat,
             ),
         )
-        return wymagany_lastrowid(cur), dowod
+        rejestr_id = wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            "rejestr_vat.dokument_wewnetrzny.zapis",
+            "rejestr_vat_wewnetrzny",
+            dane_po={
+                "dowod_sprzedazy": dowod,
+                "okres": dokument.okres,
+                "data_zdarzenia": dokument.data_zdarzenia.isoformat(),
+                "rodzaj": dokument.rodzaj,
+                "nazwa_odbiorcy": dokument.nazwa_odbiorcy,
+                "wartosc": str(dokument.wartosc),
+                "stawka": dokument.stawka,
+                "powod_braku_vat": dokument.powod_braku_vat,
+                **kolumny_k,
+            },
+            encja_id=rejestr_id,
+        )
+        return rejestr_id, dowod
 
 
 #: Kolumny dokumentu WEW zapisywane w dzienniku przy anulowaniu (kwoty K zostają w śladzie).

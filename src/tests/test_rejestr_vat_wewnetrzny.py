@@ -224,6 +224,24 @@ def test_anulowanie_zostawia_slad_w_dzienniku_z_kwotami_i_powodem(conn):
     assert json.loads(po) == {"dowod_sprzedazy": "WEW/2026/0001", "anulowany_powod": "pomyłka: 5000 zamiast 500"}
 
 
+def test_zapis_dokumentu_zostawia_wpis_w_dzienniku_z_numerem_i_kwotami(conn):
+    """Zapis WEW wpisuje do dziennika numer, okres i kwoty K w tej samej transakcji (AGENTS, reguła 3).
+    Ręcznie: przekazanie 500,00 zł na 23 % z prawem do odliczenia: VAT 115,00 zł, K_19 500,00, K_20 115,00."""
+    wynik = _zapisz(conn, rodzaj="przekazanie", wartosc="500,00", stawka="23", odliczenie="tak")
+
+    wpisy = conn.execute(
+        "SELECT encja, encja_id, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'rejestr_vat.dokument_wewnetrzny.zapis'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    encja, encja_id, po = wpisy[0]
+    assert (encja, encja_id) == ("rejestr_vat_wewnetrzny", wynik.rejestr_id)
+    po = json.loads(po)
+    assert po["dowod_sprzedazy"] == "WEW/2026/0001"
+    assert po["k_19"] == "500.00"
+    assert po["k_20"] == "115.00"
+
+
 def _zloz_jpk(conn, rodzaj: str, okres: str, status: str = "przyjete") -> None:
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
