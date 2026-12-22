@@ -438,13 +438,6 @@ def przygotuj_dane_faktury(
         )
     except ValueError as e:
         raise BladFormularzaFakturyError("nabywca", str(e)) from e
-    if pola.faktura_do_paragonu and rodzaj_id not in ("nip", "brak_id"):
-        # Odmowa przed rezerwacją numeru, ta sama reguła co w `DaneFaktury` (art. 106b ust. 5 ustawy o VAT).
-        raise BladFormularzaFakturyError(
-            "faktura do paragonu",
-            "wystawia się nabywcy z polskim NIP-em na paragonie albo konsumentowi bez identyfikatora "
-            "(art. 106b ust. 5 ustawy o VAT). "
-            "Wystaw zwykłą fakturę bez oznaczenia FP.")
     tryb: TrybVAT
     if pola.tryb_vat == "vat":
         tryb = "vat"

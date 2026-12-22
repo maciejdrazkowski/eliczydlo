@@ -3,9 +3,9 @@
 Reguły sprawdzane obserwowalnym skutkiem:
 - nabywca `brak_id` to polski podmiot bez NIP: NIP musi być pusty, a nabywca spoza
   Polski nie może mieć `BrakID` (w XML FA(3) to element `BrakID` z wartością 1);
-- faktura do paragonu (FP) jest dla nabywcy z NIP albo konsumenta (`brak_id`); nabywca zagraniczny
-  (`vat_ue`, `nr_id`) to odmowa przed rezerwacją numeru (art. 106b ust. 5 ustawy o VAT dotyczy faktury
-  na rzecz podatnika);
+- faktura do paragonu (FP) jest dla nabywcy z NIP, z numerem VAT UE albo z identyfikatorem spoza UE (art. 106b ust. 5
+  ustawy o VAT: paragon niesie numer nabywcy), a także dla konsumenta (`brak_id`); FP nie jest odmawiana wg rodzaju
+  identyfikatora, bo program nie sprawdza paragonu, tylko przyjmuje oznaczenie FP;
 - formularz zamienia pusty NIP przy `brak_id` na pusty napis, a NIP przy `brak_id`
   i brak NIP przy `nip` to odmowa, nie wartość domyślna."""
 
@@ -99,12 +99,30 @@ def test_faktura_do_paragonu_dla_konsumenta_przechodzi():
     assert _dane(_BEZ_ID, faktura_do_paragonu=True).faktura_do_paragonu is True
 
 
-def test_faktura_do_paragonu_dla_nabywcy_z_ue_to_odmowa_przed_numerem():
+def test_faktura_do_paragonu_dla_nabywcy_z_numerem_vat_ue_przechodzi():
+    """Art. 106b ust. 5 ustawy o VAT: paragon z numerem VAT UE nabywcy pozwala na fakturę na rzecz podatnika.
+    Pozycja 100,00 zł netto przy 23 % to VAT 23,00 zł i brutto 123,00 zł. Przed poprawką to była odmowa."""
     nabywca = Podmiot(
         nip="123456789", nazwa="Muster GmbH", adres_l1="Hauptstr. 1", adres_l2="Berlin", kod_kraju="DE", rodzaj_id="vat_ue"
     )
-    with pytest.raises(ValueError, match="art. 106b ust. 5"):
-        _dane(nabywca, faktura_do_paragonu=True)
+
+    dane = _dane(nabywca, faktura_do_paragonu=True)
+
+    assert dane.faktura_do_paragonu is True
+    assert (dane.netto, dane.vat, dane.brutto) == (Decimal("100.00"), Decimal("23.00"), Decimal("123.00"))
+
+
+def test_faktura_do_paragonu_dla_nabywcy_spoza_ue_z_identyfikatorem_przechodzi():
+    """Identyfikator podatkowy spoza UE (`nr_id`) to numer, za pomocą którego nabywca jest zidentyfikowany na
+    potrzeby podatku (art. 106b ust. 5). Ta sama kwota: 100,00 zł netto, VAT 23,00 zł, brutto 123,00 zł."""
+    nabywca = Podmiot(
+        nip="1234567890", nazwa="Jan Smith", adres_l1="Main St 1", adres_l2="Boston", kod_kraju="US", rodzaj_id="nr_id"
+    )
+
+    dane = _dane(nabywca, faktura_do_paragonu=True)
+
+    assert dane.faktura_do_paragonu is True
+    assert (dane.netto, dane.vat, dane.brutto) == (Decimal("100.00"), Decimal("23.00"), Decimal("123.00"))
 
 
 def test_faktura_do_paragonu_z_nip_zostaje_oznaczona():
@@ -181,6 +199,19 @@ def test_formularz_fp_z_nip_przechodzi():
     )
 
     assert zbuduj("FV/2026/2").faktura_do_paragonu is True
+
+
+def test_formularz_fp_dla_nabywcy_z_numerem_vat_ue_przechodzi():
+    zbuduj = przygotuj_dane_faktury(
+        _pola(nabywca_rodzaj_id="vat_ue", nabywca_nip="123456789", nabywca_kod_kraju="DE", faktura_do_paragonu=True),
+        _pozycje(),
+        rok_rozpoczecia_dzialalnosci=2026,
+    )
+
+    dane = zbuduj("FV/2026/3")
+
+    assert dane.nabywca.rodzaj_id == "vat_ue"
+    assert dane.faktura_do_paragonu is True
 
 
 def test_formularz_fp_jako_napis_to_odmowa():

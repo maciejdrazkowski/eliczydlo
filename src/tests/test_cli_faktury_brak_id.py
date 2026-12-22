@@ -3,8 +3,8 @@
 1. Nabywca `brak_id` (bez NIP) dostaje w bazie rodzaj `brak_id` i pusty NIP, a w XML FA(3)
    element `BrakID` zamiast `NIP`. Wiersz rejestru VAT dostaje numer kontrahenta BRAK.
 2. Faktura do paragonu (FP) dla konsumenta bez NIP przechodzi i zapisuje się w rejestrze VAT z oznaczeniem FP
-   (art. 106b ust. 5 ustawy o VAT dotyczy faktury na rzecz podatnika). FP dla nabywcy zagranicznego to odmowa
-   przed rezerwacją numeru: ani faktury, ani wiersza rejestru VAT.
+   (art. 106b ust. 5 ustawy o VAT dotyczy faktury na rzecz podatnika). FP dla nabywcy z numerem VAT UE albo
+   identyfikatorem spoza UE przechodzi tak samo: program przyjmuje oznaczenie FP, a paragon niesie numer nabywcy.
 
 Faktura 1 000,00 zł netto, stawka 23 %: VAT 230,00 zł (1000 × 23 / 100). Wystawienie w trybie
 offline, żeby nic nie poszło do KSeF. Dowody czytane z bazy i z pliku XML, nie z komunikatu."""
@@ -96,7 +96,7 @@ def test_brak_id_zapisuje_brakid_w_xml_i_rejestrze_bez_nip(jdg, capsys):
 
 def test_fp_dla_konsumenta_niesie_oznaczenie_fp_w_rejestrze(jdg, capsys):
     """Art. 109 ust. 3d ustawy o VAT: faktura do paragonu dla konsumenta też nie zwiększa sprzedaży z kasy,
-    więc rejestr musi mieć znacznik FP. Wymóg NIP z art. 106b ust. 5 dotyczy tylko podatników."""
+    więc rejestr musi mieć znacznik FP. Wymóg numeru nabywcy z art. 106b ust. 5 dotyczy tylko podatników."""
     assert _wystaw(jdg, "--fp") == 0, capsys.readouterr().out
 
     conn = _baza(jdg)

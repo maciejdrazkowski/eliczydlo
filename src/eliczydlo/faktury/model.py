@@ -732,7 +732,8 @@ class DaneFaktury:
     #: Numer identyfikacyjny EX z profilu SME. Wypełnia go `uslugi.sme.zastosuj_zwolnienie`.
     zwolnienie_sme_ex: str | None = None
     #: Faktura do paragonu (oznaczenie FP w JPK_V7M): sprzedaż jest już w raporcie kasy (RO),
-    #: więc faktura nie zwiększa sum deklaracji. Firma dostaje ją tylko z NIP na paragonie, konsument bez.
+    #: więc faktura nie zwiększa sum deklaracji. Paragon niesie numer nabywcy (NIP, VAT UE albo identyfikator spoza UE),
+    #: a konsument bez identyfikatora; program tego na paragonie nie sprawdza.
     faktura_do_paragonu: bool = False
 
     def __post_init__(self) -> None:
@@ -749,7 +750,6 @@ class DaneFaktury:
             )
         self._sprawdz_walute()
         self._sprawdz_nabywce_wzgledem_stawek()
-        self._sprawdz_fakture_do_paragonu()
         self._sprawdz_adnotacje()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
@@ -1030,15 +1030,6 @@ class DaneFaktury:
             raise ValueError(
                 "Załącznik nr 15 w fakturze w walucie obcej nie jest obsługiwany "
                 "(próg MPP liczy się w złotych)."
-            )
-
-    def _sprawdz_fakture_do_paragonu(self) -> None:
-        # Konsument (nabywca bez identyfikatora) dostaje fakturę do każdego paragonu, a art. 109 ust. 3d ustawy
-        # o VAT nie pozwala jej zwiększyć sprzedaży z raportu kasy. Art. 106b ust. 5 dotyczy tylko podatników.
-        if self.faktura_do_paragonu and self.nabywca.rodzaj_id not in ("nip", "brak_id"):
-            raise ValueError(
-                "Fakturę do paragonu wystawia się nabywcy z polskim NIP-em na paragonie albo konsumentowi bez "
-                "identyfikatora (art. 106b ust. 5 ustawy o VAT). Wystaw zwykłą fakturę bez oznaczenia FP."
             )
 
     def _sprawdz_nabywce_wzgledem_stawek(self) -> None:

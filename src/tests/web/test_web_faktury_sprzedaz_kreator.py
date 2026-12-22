@@ -700,8 +700,11 @@ def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csr
 
 
 @JDG
-def test_fp_dla_nabywcy_z_zagranicznym_numerem_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
-    """Podatnik dostaje fakturę do paragonu tylko z NIP na paragonie (art. 106b ust. 5 ustawy o VAT)."""
+def test_fp_dla_nabywcy_z_zagranicznym_identyfikatorem_przechodzi_do_podsumowania(
+    klient, csrf_sesji, ustawienia, forma_prawna
+):
+    """Art. 106b ust. 5 ustawy o VAT: paragon niesie numer nabywcy (tu identyfikator spoza UE, `nr_id`), więc faktura
+    do paragonu przechodzi do podsumowania. Przed poprawką podsumowanie odmawiało z 400 przed zadaniem."""
     dane = _formularz(
         csrf_sesji, nabywca_rodzaj_id="nr_id", nabywca_nip="123456789", nabywca_kod_kraju="US",
         faktura_do_paragonu="tak",
@@ -709,7 +712,7 @@ def test_fp_dla_nabywcy_z_zagranicznym_numerem_to_odmowa_przed_zadaniem(klient, 
 
     odp = klient.post("/faktury-sprzedaz/nowa/podsumowanie", data=dane)
 
-    assert odp.status_code == 400 and "art. 106b ust. 5" in odp.text
+    assert odp.status_code == 200, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
