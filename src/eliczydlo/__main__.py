@@ -5735,7 +5735,7 @@ def _polecenie_kontrahenci_zaw_nr(args: argparse.Namespace) -> int:
 
 
 def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int:
-    """`kontrahenci zaplata-bez-rachunku --faktura --kwota [--data]`: zapisuje
+    """`kontrahenci zaplata-bez-rachunku --faktura --kwota --data`: zapisuje
     zapłatę bez rachunku płatniczego i od razu pokazuje komunikat kosztu
     dla faktury. Taka zapłata nie przechodzi przez wyciąg, więc bez zapisu
     nie istnieje dla programu."""
@@ -5744,7 +5744,7 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
 
     cfg, conn = _otworz_baze(args)
     try:
-        dzien = date.fromisoformat(args.data) if args.data else date.today()
+        dzien = date.fromisoformat(args.data)
         kwota = uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
             conn,
             faktura_zakupu_id=args.faktura,
@@ -20310,9 +20310,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     zaplata_parser.add_argument("--kwota", required=True, help="kwota zapłaty, dodatnia")
     zaplata_parser.add_argument(
         "--data",
-        default=None,
+        required=True,
         metavar="YYYY-MM-DD",
-        help="dzień zapłaty (domyślnie dziś)",
+        help="dzień zapłaty gotówką, WYMAGANY: od niego zależy miesiąc wyłączenia kosztu, program nie podstawia dzisiejszej daty",
     )
 
     # --- kursy NBP (api.nbp.pl, wyłącznie na polecenie) ---
