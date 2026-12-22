@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Dodano
+- Podstawa chorobowa pozycji zatwierdzonej listy sprzed migracji 0476, gdy suma dobrowolnych podstaw osoby przekracza limit 250 %: `place lista podstawa-chorobowa --id N --podstawa KWOTA`. Program sprawdza kwotę ze składką zapisaną przy pozycji i zapisuje ją tylko przy zgodności; wpis idzie do dziennika. DRA i RCA za ten miesiąc wskazują to polecenie zamiast samej listy.
 - Ponowienie wysyłki szkicu, którego próba w KSeF nie zostawiła wyniku: `faktury ponow-wysylke --id N`, przycisk „Ponów wysyłkę…” w oknie i formularz na karcie faktury na stronie. Program wysyła dokładnie tę treść, którą wysłano wtedy, do tego samego środowiska, więc nie powstaje druga faktura o innej treści.
 - Faktura sprzedaży w procedurze OSS z wiersza poleceń: `faktury wystaw --pozycja` przyjmuje po siódmym członie TOWAR trzy końcowe człony `RODZAJ_OSS:STAWKA_PANSTWA:ZRODLO` (wsto, tbe, poza_oss), a `--potwierdzam-przesuniecie-progu-oss` działa tak samo jak w oknie i na stronie. Faktury zaliczkowe, rozliczeniowe i z planu mają tę samą drogę potwierdzenia progu OSS.
 - Wycena zobowiązań w walucie obcej na dzień bilansowy: `ksiegi wycena zobowiazania --okres N`, przycisk w oknie Zamknięcie i formularz na stronie. Kurs średni NBP z ostatniej tabeli ogłoszonej nie później niż dzień bilansowy, z numerem tabeli. Różnica idzie na 755 (strata) albo 750 (zysk) na dzień bilansowy, a pierwszego dnia następnego okresu wraca dekretem odwracającym. Brak kursu odmawia bez zapisu. Błędną wycenę cofa `ksiegi wycena cofnij --wycena N` stornem.
@@ -12,6 +13,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Zwolnienie z FP i FGŚP wpisane do umowy, za którą część miesięcy ma złożoną DRA: zwolnienie działa od pierwszego miesiąca bez złożonej DRA. Wcześniej korekta odmawiała. Miesiące z DRA zostają bez zmian, a wynik korekty je wymienia, razem z zatwierdzonymi listami bez DRA, których składki zostają. Okno, strona i CLI pokazują to samo.
+- Zmiana rodzaju zwolnienia z FP i FGŚP wymaga nowej daty zdarzenia. Wcześniej CLI przenosiło datę starego zwolnienia na nowy rodzaj, np. datę powrotu z urlopu na zwolnienie dla bezrobotnych.
+- Składka FP pozycji: podstawa pozycji zwolnionej z FP nie podnosi składki następnej pozycji tej osoby w miesiącu, więc wynik nie zależy od kolejności dodania. Próg minimalnego wynagrodzenia liczy całą podstawę miesiąca (migracja 0482).
+- Zatwierdzenie listy odmawia, gdy zwolnienie z FP i FGŚP umowy zmieniło się po dodaniu pozycji: pozycja ma stare składki, a zatwierdzenie ich nie przelicza. Trzeba usunąć pozycję i dodać ją ponownie.
+- Ekran wysyłek miesiąca nie przerywa się na starej kwocie złożenia, której nie da się odczytać: kwota idzie na ekran jako zapisany tekst.
 - Rozrachunki w oknie dziennika: lista z rozliczeniami otwiera się w przewijanym oknie, więc zapisy do rozliczenia z jej dołu są widoczne i można przepisać ich id. Wcześniej okienko komunikatu obcinało listę za wysokością ekranu.
 - Podział wyniku finansowego: drugi podział z datą wcześniejszą niż poprzedni odmawia przed dekretem. Wcześniej zdejmował ten sam wynik z konta 860 drugi raz.
 - Korekta zaliczki od dostawcy (KOR_ZAL): komunikat podaje id dowodu tej faktury z rejestru dokumentów. Wcześniej odsyłał do listy dokumentów leżących, która tego dokumentu nie pokazuje.
