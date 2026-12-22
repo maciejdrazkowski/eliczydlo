@@ -97,10 +97,15 @@ def test_nabywca_czynny_dostaje_ostrzezenie_z_gotowym_tytulem(conn):
     _wykaz(conn, NIP_A, "Czynny")
     pozycja = _przelew(conn, "-24600.00", "Przelew za FZ/1")
 
+    obowiazek = dop.obowiazek_108g(conn, nip=NIP_A, nr_ksef="KSEF-A", data_platnosci=DZIEN)
     kandydat = dop.dopasuj_pozycje(conn, pozycja)
 
+    # Stan „tak” daje konkretne zdanie o obowiązku; „nieustalony” też zawiera „art. 108g”, więc
+    # sama obecność tej frazy nie dowodzi stanu „tak”.
+    assert obowiazek.stan == "tak"
     assert kandydat is not None
-    assert "art. 108g" in kandydat.powod
+    assert "musi zawierać numer KSeF (art. 108g ustawy o VAT)" in kandydat.powod
+    assert "Nie wiadomo" not in kandydat.powod
     assert f"tytuł: {TYTUL_FZ1}" in kandydat.powod
 
 
@@ -270,7 +275,10 @@ def test_wpis_wykazu_na_dzien_zapisuje_sie_z_request_id(tmp_path):
     db.migruj(conn)
     oznacz_podmiot(conn)
 
+    zapytania: list[httpx.Request] = []
+
     def odpowiedz(request: httpx.Request) -> httpx.Response:
+        zapytania.append(request)
         return httpx.Response(
             200,
             json={
@@ -292,6 +300,8 @@ def test_wpis_wykazu_na_dzien_zapisuje_sie_z_request_id(tmp_path):
             cfg, conn, NIP_A, DZIEN, kontekst=kontekst_testowy("test 108g"), client=client
         )
 
+    # Wykaz pyta na dzień płatności (parametr `date`), nie na dzisiejszy dzień.
+    assert [z.url.params["date"] for z in zapytania] == ["2027-01-04"]
     assert kontrahenci_cache.status_na_dzien(conn, NIP_A, DZIEN) == "Zwolniony"
     (request_id,) = conn.execute(
         "SELECT request_id FROM status_vat_dostawcy_na_dzien WHERE nip = ?", (NIP_A,)
