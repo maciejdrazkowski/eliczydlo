@@ -74,3 +74,30 @@ def test_korzysta_i_utracil_razem_sprzeczne():
             _odpowiedzi(P_26_korzysta="1", P_26_utracil="1", zyski_kapitalowe="2", blok_wolne="1", blok_doliczenia="1", blok_1994="1")
         )
     assert blad.value.kod == "podatki.cit8_sprzeczne"
+
+
+@pytest.mark.parametrize(
+    ("zmiana", "kod"),
+    [
+        ({"blok_doliczenia": "2"}, "podatki.cit8_blok"),
+        ({"blok_1994": "2"}, "podatki.cit8_blok"),
+        ({"P_33": "1"}, "podatki.cit8_pozycja_nieobslugiwana"),
+        ({"P_35": "1"}, "podatki.cit8_pozycja_nieobslugiwana"),
+        ({"P_318": "1"}, "podatki.cit8_pozycja_nieobslugiwana"),
+        ({"P_26_utracil": "1"}, "podatki.cit8_pozycja_nieobslugiwana"),
+    ],
+)
+def test_kazda_odmowa_sprawdz_odpowiedzi_ma_swoj_kod(zmiana, kod):
+    # Każda odpowiedź, której program nie umie zapisać, jest odmową z własnym kodem. Bez tych przypadków
+    # usunięcie warunku zostawiało testy zielone.
+    dane = _odpowiedzi(zyski_kapitalowe="2", blok_wolne="1", blok_doliczenia="1", blok_1994="1")
+    dane.update(zmiana)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit8.sprawdz_odpowiedzi(dane)
+    assert blad.value.kod == kod
+
+
+def test_korzysta_ze_zwolnienia_z_zaliczek_nie_jest_odmowa():
+    # P_26_korzysta = tak to pozycja, którą program zapisuje (P_26 = 1 w XML). Odmowa tylko przy utracie.
+    dane = _odpowiedzi(P_26_korzysta="1", zyski_kapitalowe="2", blok_wolne="1", blok_doliczenia="1", blok_1994="1")
+    uslugi_cit8.sprawdz_odpowiedzi(dane)

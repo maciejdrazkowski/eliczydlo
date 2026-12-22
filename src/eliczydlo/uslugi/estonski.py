@@ -838,6 +838,20 @@ def zestawienie(conn: sqlite3.Connection, *, rok: int) -> Zestawienie:
     )
 
 
+def _numer_miesiaca_roku(dzien: date, okres_od: date) -> int:
+    """Numer miesiąca w CIT-8E: 1 to miesiąc, od którego zaczyna się rok podatkowy (`okres_od`).
+
+    Ryczałt od 1.07 numeruje lipiec jako I miesiąc (P_40 do P_44), a nie jako VII. Pozycja przed `okres_od`
+    nie należy do ryczałtu: odmowa, a nie wpisanie jej w cudzy blok."""
+    if dzien < okres_od:
+        raise PodatkiError(
+            f"Pozycja z {dzien.isoformat()} jest przed początkiem ryczałtu ({okres_od.isoformat()}). "
+            "CIT-8E nie ma dla niej miesiąca; usuń pozycję albo popraw datę.",
+            kod="podatki.cit8e_pozycja_przed_okresem",
+        )
+    return (dzien.month - okres_od.month) % 12 + 1
+
+
 def cit8e(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -901,12 +915,16 @@ def cit8e(
     poz = pozycje(conn, rok=rok)
     podzial = [p for p in poz if p.rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA]
     miesieczne = [p for p in poz if p.rodzaj not in podatki_estonski.RODZAJE_Z_UCHWALA]
+    okres_od = max(date(rok, 1, 1), zaw.okres_od)
     sumy: dict[int, list[int]] = {}
     for p in miesieczne:
-        s = sumy.setdefault(p.data.month, [0, 0, 0])
+        s = sumy.setdefault(_numer_miesiaca_roku(p.data, okres_od), [0, 0])
         s[0] += p.kwota_grosze
-        s[1] += p.ryczalt_grosze
-        s[2] += p.zaplacono_grosze
+        s[1] += p.zaplacono_grosze
+    podzial_grosze = sum(p.kwota_grosze for p in podzial)
+    # Należny ryczałt formularza liczy się z sumy dochodu pola (XSD: stawka do dochodu z poz. 30 i do dochodu
+    # miesiąca), tą samą funkcją co udziały pozycji okresu. Pozycje zapisane z zaokrągleniem każdej osobno mogą
+    # się sumować inaczej; formularz bierze kwotę od sumy.
     dane = cit8e_xml.DaneCit8E(
         rok=rok,
         status_stawki=status,
@@ -915,17 +933,19 @@ def cit8e(
         imie=imie_c,
         nazwisko=nazwisko_c,
         data_wypelnienia=data_wypelnienia,
-        podzial_grosze=sum(p.kwota_grosze for p in podzial),
-        podzial_ryczalt_grosze=sum(p.ryczalt_grosze for p in podzial),
+        podzial_grosze=podzial_grosze,
+        podzial_ryczalt_grosze=podatki_estonski.podatek_okresu_grosze(podzial_grosze, status, rok_koniec),
         podzial_zaplacono_grosze=sum(p.zaplacono_grosze for p in podzial),
         miesiace=tuple(
             cit8e_xml.MiesiacCit8E(
-                numer=m, dochod_grosze=s[0], ryczalt_grosze=s[1], zaplacono_grosze=s[2]
+                numer=m,
+                dochod_grosze=s[0],
+                ryczalt_grosze=podatki_estonski.podatek_okresu_grosze(s[0], status, rok_koniec),
+                zaplacono_grosze=s[1],
             )
             for m, s in sorted(sumy.items())
         ),
     )
-    okres_od = max(date(rok, 1, 1), zaw.okres_od)
     xml_bytes = cit8e_xml.buduj_xml(
         dane,
         data_od=okres_od,

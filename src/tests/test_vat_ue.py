@@ -35,6 +35,7 @@ from eliczydlo.vat_ue import xml as vat_xml
 from eliczydlo.vat_ue.model import zmiany as roznica_stanow
 from tests.conftest import REPO_ROOT, kontekst_testowy, oznacz_podmiot
 from tests.test_jpk_v7m import _zapisz_config
+from tests.test_parytet_cli_zapisy import _parser as _parser_cli
 
 _XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd"
 _OKRES = "2026-09"
@@ -482,6 +483,22 @@ def test_plik_i_wpis_informacji_opisuja_ten_sam_stan(cfg_i_baza):
     ).fetchone()[0]
     assert suma_w_bazie == 9001
     assert sum(kwota for _klucz, kwota in wynik.stan) == 9001
+
+
+def test_naprawa_vat_ue_przechodzi_przez_parser_cli():
+    """Polecenia z pola `naprawa` pozycji VAT-UE przechodzą przez parser CLI. Przed poprawką `vat-ue zloz`
+    nie miało `--zlozono` (wymagany w `__main__`), więc argparse odrzucał polecenie, które pozycja sama podaje."""
+    naprawa = uslugi_skrzynka._pozycja_vat_ue("2026-09", "VAT-UE", date(2026, 11, 5)).naprawa
+    generuj, zloz = naprawa.split("; po złożeniu: ")
+    parser = _parser_cli()
+    parser.parse_args(generuj.removeprefix("python -m eliczydlo ").split())
+    ns = parser.parse_args(
+        zloz.removeprefix("python -m eliczydlo ")
+        .replace("RRRR-MM-DD", "2026-11-25")
+        .replace("<skrót>", "a" * 64)
+        .split()
+    )
+    assert (ns.okres, ns.zlozono, ns.sha256) == ("2026-09", "2026-11-25", "a" * 64)
 
 
 # --- odrzucone złożenie i zapis pliku ---

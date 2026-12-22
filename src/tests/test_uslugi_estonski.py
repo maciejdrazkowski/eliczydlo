@@ -936,6 +936,56 @@ def test_zaokraglenia_udzialow_nie_przekrocza_pomniejszenia_od_calego_podzialu(c
     assert _liczba(conn, "SELECT SUM(pomniejszenie_grosze) FROM dywidenda") == 900
 
 
+def test_p31_liczy_ryczalt_z_sumy_dochodu_nie_z_zaokraglonych_pozycji(conn, cfg):
+    """Dwa ukryte zyski po 1 004 zł w marcu 2027, stawka 10 %. Pozycje liczone osobno dałyby po 100 zł (100,40 zł
+    w dół), razem 200 zł. Wzór stosuje stawkę do dochodu 2 008 zł (poz. 30 XSD): 200,80 zł,
+    zaokrąglone do 201 zł. Blok marca (P_50 dochodu, P_51 należny) ma więc 201 zł w P_51, a nie 200."""
+    _ryczalt(conn)
+    for dzien in (date(2027, 3, 15), date(2027, 3, 16)):
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=dzien,
+            kwota=Decimal("1004"), rok_zysku=None, opis="Wydatek nieuznany, marzec 2027",
+        )
+
+    wynik = uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 10),
+    )
+    assert b"<P_50>2008.00</P_50>" in wynik.xml_bytes
+    assert b"<P_51>201</P_51>" in wynik.xml_bytes
+
+
+def test_ryczalt_od_lipca_numeruje_bloki_od_lipca(conn, cfg):
+    """Ryczałt od 1.07.2027 (ZAW-RD z tym okresem, data rozpoczęcia tego samego dnia). Ukryty zysk 10 000 zł
+    z 10.07.2027 to pierwszy miesiąc roku podatkowego: P_40 = 10000.00, należny ryczałt 1 000 zł w P_41.
+    VII miesiąc kalendarzowy (P_70) zostaje pusty."""
+    uslugi_estonski.zapisz_oswiadczenia(
+        conn, kontekst=kontekst_testowy("oświadczenia"), okres_od=date(2027, 7, 1), odpowiedzi=dict(_WSZYSTKIE_TAK),
+    )
+    uslugi_estonski.zloz_zawiadomienie(
+        conn,
+        kontekst=kontekst_testowy("ZAW-RD"),
+        okres_od=date(2027, 7, 1),
+        data_zlozenia=date(2027, 7, 20),
+        status_stawki="maly",
+        data_rozpoczecia=date(2027, 7, 1),
+        dzisiaj=date(2027, 7, 25),
+    )
+    _status_roku(conn, 2027, "maly", data_rozpoczecia=date(2027, 7, 1))
+    uslugi_estonski.dodaj_podstawe(
+        conn, kontekst=kontekst_testowy("ukryte"), rodzaj="ukryte_zyski", data=date(2027, 7, 10),
+        kwota=Decimal("10000"), rok_zysku=None, opis="Wydatek nieuznany, lipiec 2027",
+    )
+
+    wynik = uslugi_estonski.cit8e(
+        cfg, conn, kontekst=kontekst_testowy("cit8e"), rok=2027, imie="Jan", nazwisko="Kowalski",
+        data_wypelnienia=date(2028, 1, 10),
+    )
+    assert b"<P_40>10000.00</P_40>" in wynik.xml_bytes
+    assert b"<P_41>1000</P_41>" in wynik.xml_bytes
+    assert b"<P_70>" not in wynik.xml_bytes
+
+
 def test_ryczalt_miesiaca_liczony_od_sumy_zaokraglonej_do_zlotych(conn):
     # Trzy ukryte zyski po 12,40 zł w marcu 2026, stawka 10 %. Od sumy 37,20 zł (podstawa do 37 zł) należy się
     # 3,70 zł, czyli 4 zł. Pozycje liczone osobno dawałyby 1 + 1 + 1 = 3 zł.
