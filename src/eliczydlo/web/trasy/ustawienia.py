@@ -132,6 +132,7 @@ def kopia_przed_aktualizacja(
         tytul="Kopia przed aktualizacją",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -164,6 +165,8 @@ def zmien_srodowisko(
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 

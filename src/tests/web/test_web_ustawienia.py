@@ -265,6 +265,19 @@ def test_zla_fraza_nie_zmienia_srodowiska_ani_dziennika(klient, konto, csrf_sesj
     assert _env_sesji(web_db, ustawienia) == domyslne
 
 
+def test_poprawiona_fraza_w_tym_samym_formularzu_zmienia_srodowisko(klient, konto, csrf_sesji, ustawienia, web_db):
+    # Zła fraza odmawia i zwalnia token, więc poprawna fraza wysłana tym samym formularzem ma się wykonać.
+    domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
+    inne = "prod" if domyslne == "test" else "test"
+    odmowa = _zmien(klient, csrf_sesji, inne, f"zmien na {inne}", token=TOKEN)
+    assert "Wpisz dokładnie" in odmowa.text
+    assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 0
+    odp = _zmien(klient, csrf_sesji, inne, f"ZMIEN NA {inne.upper()}", token=TOKEN)
+    assert "komunikat-blad" not in odp.text
+    assert liczba_dziennika(ustawienia, "ksef_zmiana_srodowiska") == 1
+    assert _env_sesji(web_db, ustawienia) == inne
+
+
 def test_nieznane_srodowisko_i_to_samo_srodowisko_nic_nie_zmieniaja(klient, konto, csrf_sesji, ustawienia, web_db):
     domyslne = ustawienia.cfg.ksef_srodowisko_domyslne
     nieznane = _zmien(klient, csrf_sesji, "staging", "ZMIEN NA STAGING", token=TOKEN + "n")

@@ -176,3 +176,21 @@ def test_poprawka_pokazuje_dane_wybranego_wspolnika(klient, csrf_sesji, ustawien
     assert '<option value="skala" selected>skala</option>' in odp.text
     assert '<option value="" selected>wybierz formę</option>' in odp.text
     assert "Anna Testowa, nr 1, od 2027-01-01, do bez końca" in odp.text
+
+
+def test_odmowa_zwalnia_token_i_poprawiony_udzial_wykonuje_sie_tym_samym_formularzem(klient, csrf_sesji, ustawienia):
+    # Udział 50 % odmawia bez zapisu i nie odświeża strony. Poprawka 1/2 wysłana tym samym tokenem ma się wykonać.
+    odmowa = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="50%")
+    assert "nie jest ułamkiem L/M" in odmowa.text
+    assert "HX-Refresh" not in odmowa.headers
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 0
+
+    odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2")
+    assert "Dopisano wspólnika Anna Testowa: udział 1/2, liniowy." in odp.text
+    assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 1
+
+
+def test_sukces_dopisania_odswieza_strone_zeby_nowy_wpis_dostal_nowy_token(klient, csrf_sesji, ustawienia):
+    odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2")
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Refresh") == "true"
