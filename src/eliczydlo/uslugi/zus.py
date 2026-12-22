@@ -1267,12 +1267,6 @@ def _umowy_z_obowiazkiem(conn: sqlite3.Connection, miesiac: str) -> list[place_k
     ]
 
 
-def _wszystkie_na_zasilku(conn: sqlite3.Connection, miesiac: str) -> bool:
-    """Jest co najmniej jedna osoba z umową za `miesiac` i każda jest cały czas na zasiłku ZUS."""
-    umowy = _umowy_z_obowiazkiem(conn, miesiac)
-    return bool(umowy) and all(_caly_aktywny_czas_na_zasilku(conn, u, miesiac) for u in umowy)
-
-
 def _osoby_do_rca(
     conn: sqlite3.Connection, miesiace: tuple[str, ...], zatwierdzone: list[place_lista.ListaPlac]
 ) -> tuple[dict[tuple[str, str], _ZbiorOsoby], Decimal, Decimal]:
@@ -1281,11 +1275,11 @@ def _osoby_do_rca(
     pozycji, więc nie wchodzi do RCA: jej okres niesie RSA. Luka w zasiłku odmawia wcześniej,
     w `_sprawdz_umowy_bez_pozycji`. Bez listy zbiór jest pusty, a sumy zerowe."""
     # Każdy miesiąc należności sprawdza swoje umowy na swoich listach: umowa z dwóch miesięcy
-    # musi mieć pozycję za każdy z nich, a lista za inny miesiąc nie zamyka cudzej umowy.
+    # musi mieć pozycję za każdy z nich, a lista za inny miesiąc nie zamyka cudzej umowy. Pozycję szuka się
+    # na zatwierdzonych listach tego miesiąca bez względu na datę wypłaty: listy jednego miesiąca często idą w różne
+    # terminy, a DRA za wcześniejszy termin nie może odrzucać osoby, której pozycja jest w przyszłej wypłacie.
     for miesiac in miesiace:
-        _sprawdz_umowy_bez_pozycji(
-            conn, miesiac, [lista for lista in zatwierdzone if lista.miesiac_naleznosci == miesiac]
-        )
+        _sprawdz_umowy_bez_pozycji(conn, miesiac, _zatwierdzone_za_miesiac(conn, miesiac))
     return _zbierz_osoby(conn, zatwierdzone)
 
 
@@ -1363,6 +1357,30 @@ def _nieobecnosci_zus_rsa(
     return tuple(wynik)
 
 
+def _zatwierdzone_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> list[place_lista.ListaPlac]:
+    """Zatwierdzone listy za miesiąc należności `miesiac`, bez względu na dzień wypłaty."""
+    return [
+        lista
+        for lista in place_lista.lista_list(conn)
+        if lista.miesiac_naleznosci == miesiac and lista.status == place_lista.STATUS_ZATWIERDZONA
+    ]
+
+
+def _brak_listy_dozwolony(
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, miesiac: str
+) -> bool:
+    """Czy DRA za `okres` może pójść bez zatwierdzonej listy z wypłatą. Umowy z obowiązkiem za miesiąc należności
+    (`miesiac`) i za miesiąc DRA (`okres`) muszą być cały czas na zasiłku ZUS. Bez żadnej takiej umowy zgodzić się może
+    tylko JDG: jej właściciel płaci za siebie, a nie ma czego zgłosić z wypłat. Społka odmawia."""
+    for m in (miesiac, okres):
+        for umowa in _umowy_z_obowiazkiem(conn, m):
+            if not _caly_aktywny_czas_na_zasilku(conn, umowa, m):
+                return False
+    return cfg.forma_prawna == "jdg" or any(
+        _umowy_z_obowiazkiem(conn, m) for m in (miesiac, okres)
+    )
+
+
 def _dane_platnika(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, dzis: date
 ) -> kedu_platnika.DaneDraRca:
@@ -1396,8 +1414,7 @@ def _dane_platnika(
         # z wypłat, a własne składki płaci za każdy miesiąc (art. 46 ust. 1 u.s.u.s.), więc DRA idzie
         # z samym blokiem właściciela. Spółka bez takiej umowy odmawia jak dotąd.
         miesiac = miesiac_naleznosci_dla_dra(okres)
-        bez_wyplaty_do_zgloszenia = cfg.forma_prawna == "jdg" and not _umowy_z_obowiazkiem(conn, miesiac)
-        if not bez_wyplaty_do_zgloszenia and not _wszystkie_na_zasilku(conn, miesiac):
+        if not _brak_listy_dozwolony(cfg, conn, okres, miesiac):
             raise NieprawidloweDaneError(
                 f"Nie ma zatwierdzonej listy płac z wypłatą w {okres}: DRA z osobami "
                 "zgłoszonymi nie ma czego zgłosić.",

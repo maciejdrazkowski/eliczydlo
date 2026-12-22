@@ -5,6 +5,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- DRA z osobami (RCA) za miesiąc z wypłatami w różnych terminach: pozycja umowy za miesiąc należności szuka się na zatwierdzonych listach tego miesiąca, bez względu na datę wypłaty, zamiast odmawiać.
+- DRA z osobami bez zatwierdzonej listy odmawia, gdy umowa z obowiązkiem jest też za miesiąc DRA i nie jest cały czas na zasiłku. Program nie przyjmuje już założenia, że płaca idzie z dołu.
 - Korekta DRA, gdy złożona deklaracja odnotowana bez pliku (wysłana z ePlatnika), nie jest już blokowana: powstaje z ostrzeżeniem, że nie została porównana z tą deklaracją.
 - DRA za miesiąc zawieszenia JDG w całości, gdy wspólnik ma tytuł składek wspólnika, nie odmawia i nie liczy zdrowotnej JDG: niesie samą składkę wspólnika, a przy tytule jdg odmawia z podaniem przyczyny.
 - ZUA wspólnika niesie wniosek o dobrowolne chorobowe (VIII), gdy w okresie wybrano chorobową; bez odpowiedzi o chorobową zgłoszenie odmawia. Wspólnik z tytułem jdg zgłasza się ZZA (sama zdrowotna), a ZUA bez żadnego ubezpieczenia społecznego odmawia.
