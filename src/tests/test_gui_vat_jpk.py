@@ -96,7 +96,7 @@ srodowisko_domyslne = "test"
 base_url = "https://api-test.ksef.mf.gov.pl/api/v2"
 
 [jpk]
-kwota_przychodu_2024 = "50000.00"
+kwota_przychodu_{date.today().year - 2} = "50000.00"
 kod_urzedu_skarbowego = "{_KOD_URZEDU_TESTOWY}"
 srodowisko_domyslne = "test"
 
@@ -484,7 +484,7 @@ def test_generowanie_jpk_v7m_i_wysylka_z_potwierdzeniem(
     )
 
     # Wysyłka idzie danymi autoryzującymi z configu (`[podatnik]`,
-    # `[jpk] kwota_przychodu_2024`) — bramka e-Dokumenty nie czyta
+    # `[jpk] kwota_przychodu_<rok - 2>`) — bramka e-Dokumenty nie czyta
     # sekretów, więc `secrets.toml` nie jest tu potrzebny.
     monkeypatch.setattr(
         "eliczydlo.gui.screens.vat_jpk.QMessageBox.information", lambda *a, **k: None
