@@ -89,6 +89,8 @@
 {% endmacro %}
 
 {#- Wgrywanie pliku (multipart). `akceptuj` np. ".mt940,.sta"; `limit_tekst` np. "1 MiB".
+    Pole pliku ma zawsze nazwę `plik`, bo tak czyta je każda trasa wgrywania; `pole` to tylko id pola i etykiety,
+    więc jedna strona może mieć kilka formularzy wgrywania.
     Limit egzekwuje aplikacja (web.limity / web.wgrywanie), nie atrybut formularza. -#}
 {% macro formularz_wgrywania(akcja, token, pole, akceptuj, limit_tekst, przycisk, pola=[]) %}
 <form method="post" action="{{ akcja }}" enctype="multipart/form-data">
@@ -96,7 +98,7 @@
   <input type="hidden" name="token_operacji" value="{{ token }}">
   {% for nazwa, wartosc in pola %}<input type="hidden" name="{{ nazwa }}" value="{{ wartosc }}">{% endfor %}
   <label for="{{ pole }}">Plik ({{ akceptuj }}, do {{ limit_tekst }})</label>
-  <input type="file" id="{{ pole }}" name="{{ pole }}" accept="{{ akceptuj }}" required>
+  <input type="file" id="{{ pole }}" name="plik" accept="{{ akceptuj }}" required>
   <button type="submit">{{ przycisk }}</button>
 </form>
 {% endmacro %}

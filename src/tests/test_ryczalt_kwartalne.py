@@ -3,8 +3,8 @@ dochodowym) i wybór sposobu wpłat w profilu (migracja 0118) na prawdziwej bazi
 
 Wartości liczone ręcznie z przepisu: stawka punktu 1 to 17 % (art. 12 ust. 1 pkt 1 lit. a),
 zaliczka za miesiąc to suma kwota × stawka bez odliczenia, gdy nie ma wpłaconej składki
-zdrowotnej. Limit 200 000 euro przy kursie 4,0000 to 800 000 zł (przelicz_euro zaokrągla do
-1000 zł, a 800 000 jest pełną tysiącą).
+zdrowotnej. Limit 200 000 euro przy kursie 4,0000 to 800 000 zł (art. 4 ust. 2: kurs z pierwszego dnia
+roboczego października roku poprzedniego, przeliczenie do grosza bez zaokrąglenia do 1000 zł).
 """
 
 from __future__ import annotations
@@ -220,3 +220,57 @@ def test_kurs_niedodatni_i_zly_kwartal_odmawiaja(kwartalna):
     with pytest.raises(NieprawidloweDaneError) as kurs_blad:
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2026, kwartal=1, kurs_euro=Decimal("0"))
     assert kurs_blad.value.kod == "ryczalt.kurs_niedodatni"
+
+
+def test_limit_wplat_przelicza_kurs_do_grosza_bez_zaokraglenia_do_tysiecy(kwartalna):
+    cfg, conn = kwartalna
+    # 200 000 euro x 4,2345 = 846 900,00 zł dokładnie. Zaokrąglenie do 1000 zł dawało 847 000 zł,
+    # więc 846 900,01 zł przeszłoby. Program odmawia, bo limit to 846 900,00 zł (art. 21 ust. 1b).
+    _wpis(conn, date(2026, 6, 10), "846900.01", "FV/2026")
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4.2345"))
+    assert blad.value.kod == "ryczalt.limit_wplat_kwartalnych"
+
+
+def test_limit_wplat_przy_przychodzie_rownym_limitowi_przechodzi(kwartalna):
+    cfg, conn = kwartalna
+    # Ta sama granica po grosz: 846 900,00 zł równa się limitowi (art. 21 ust. 1b, nie przekracza).
+    _wpis(conn, date(2026, 6, 10), "846900.00", "FV/2026")
+    _wpis(conn, date(2027, 1, 10), "1000", "FV/2027")
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4.2345"))
+    assert "846900.00 zł przy kursie 4.2345" in wynik.podstawa
+
+
+def test_kwartalna_odmawia_gdy_rok_poprzedni_nie_byl_na_ryczalcie(tmp_path):
+    # 2026 r. był na liniowym (poza ryczałtem, bez ewidencji w programie), 2027 r. na ryczałcie kwartalnym.
+    # Suma ewidencji za 2026 r. wynosi 0, ale przychód liniowego też liczy się do limitu (art. 21 ust. 1b),
+    # więc program nie może potwierdzić prawa z samej ewidencji.
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    wspolne = dict(
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=False,
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+    podatki_profil.zapisz(conn, obowiazuje_od=date(2026, 1, 1), forma_opodatkowania="liniowy", **wspolne)
+    podatki_profil.zapisz(
+        conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="ryczalt", wplaty_ryczaltu="kwartalna", **wspolne
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    assert blad.value.kod == "ryczalt.przychod_roku_poprzedniego_nieznany"
+    conn.close()
+
+
+def test_kwartalna_odmawia_gdy_rok_poprzedni_na_ryczalcie_nie_ma_ewidencji(kwartalna):
+    cfg, conn = kwartalna
+    # 2026 r. cały na ryczałcie, ale bez ani jednego wpisu: zero z ewidencji to nie dowód, że przychodu nie było.
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
+    assert blad.value.kod == "ryczalt.przychod_roku_poprzedniego_nieznany"

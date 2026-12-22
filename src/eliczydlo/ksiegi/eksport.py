@@ -77,6 +77,9 @@ _POLA_KSIEGI: tuple[str, ...] = (
     "storno",
     "opis_dekretu",
     "opis_zapisu",
+    "numer_dowodu",
+    "data_dowodu",
+    "wykaz_dowodow",
 )
 
 
@@ -188,9 +191,14 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path, naglowek: Naglowe
                 "",
                 "bilans otwarcia",
                 "",
+                "",
+                "",
+                "",
             ]
         )
         for w in ksiega.wiersze:
+            # Wykaz zbiorczy bywa wieloliniowy; wiersz pliku ma zostać jednym wierszem, jak na wydruku.
+            wykaz = "" if w.wykaz_dowodow is None else " ".join(w.wykaz_dowodow.split())
             writer.writerow(
                 [
                     w.data_operacji.isoformat(),
@@ -203,6 +211,9 @@ def eksportuj_ksiege_konta(ksiega: KsiegaKonta, sciezka: Path, naglowek: Naglowe
                     "storno" if w.storno else "",
                     w.opis_dekretu,
                     "" if w.opis_zapisu is None else w.opis_zapisu,
+                    "" if w.numer_dowodu is None else w.numer_dowodu,
+                    "" if w.data_dowodu is None else w.data_dowodu,
+                    wykaz,
                 ]
             )
     return sciezka
@@ -315,7 +326,11 @@ class WierszDziennika:
 
     `obroty_*_narastajaco` to suma obrotów od początku okresu do tego
     zapisu włącznie. Bilans otwarcia nie wchodzi do obrotów, tak jak nie
-    wchodzi do obrotów zestawienia, więc jego wiersz niesie poprzednią sumę."""
+    wchodzi do obrotów zestawienia, więc jego wiersz niesie poprzednią sumą.
+
+    `numer_dowodu` i `data_dowodu` to numer i data dowodu: z kartoteki, gdy dekret
+    ma dokument, a w przeciwnym razie wpisane przy księgowaniu. Pusty numer znaczy,
+    że dowodu nie podano, a nie że go nie ma. `wykaz_dowodow` niesie wykaz dekretu zbiorczego."""
 
     numer_dekretu: int
     data_operacji: date
@@ -329,6 +344,9 @@ class WierszDziennika:
     bilans_otwarcia: bool
     obroty_wn_narastajaco: Decimal
     obroty_ma_narastajaco: Decimal
+    numer_dowodu: str | None = None
+    data_dowodu: str | None = None
+    wykaz_dowodow: str | None = None
 
 
 @dataclass(frozen=True)
@@ -383,10 +401,14 @@ def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[Wi
     rzedy = conn.execute(
         f"""
         SELECT d.numer, d.data_operacji, d.data_zaksiegowania, d.rodzaj,
-               d.osoba_odpowiedzialna, d.typ_dowodu, d.opis AS opis_dekretu,
+               d.osoba_odpowiedzialna, d.typ_dowodu, d.wykaz_dowodow,
+               d.opis AS opis_dekretu,
+               COALESCE(dk.numer_dokumentu, d.numer_dowodu) AS numer_dowodu,
+               COALESCE(dk.data_dokumentu, d.data_dowodu) AS data_dowodu,
                z.konto_numer, z.strona, z.kwota_grosze, z.opis AS opis_zapisu
           FROM zapis AS z
           JOIN dekret AS d ON d.id = z.dekret_id
+          LEFT JOIN dokument AS dk ON dk.id = d.dokument_id
          WHERE d.okres_id = ? AND d.status IN ({statusy})
          ORDER BY d.numer, z.lp
         """,
@@ -418,6 +440,9 @@ def wiersze_dziennika(conn: sqlite3.Connection, okres: OkresObrotowy) -> list[Wi
                 bilans_otwarcia=bilans_otwarcia,
                 obroty_wn_narastajaco=wn,
                 obroty_ma_narastajaco=ma,
+                numer_dowodu=None if r["numer_dowodu"] is None else str(r["numer_dowodu"]),
+                data_dowodu=None if r["data_dowodu"] is None else str(r["data_dowodu"]),
+                wykaz_dowodow=None if r["wykaz_dowodow"] is None else str(r["wykaz_dowodow"]),
             )
         )
     return wiersze
@@ -489,16 +514,21 @@ def tekst_wydruku_dziennika(wydruk: WydrukDziennika) -> str:
         )
         linie.append(
             "nr dekretu | data operacji | data zaksięgowania | konto | strona | kwota | "
-            "opis | osoba odpowiedzialna | typ dowodu | obroty Wn narastająco | "
-            "obroty Ma narastająco"
+            "opis | osoba odpowiedzialna | typ dowodu | numer dowodu | data dowodu | "
+            "wykaz dowodów | obroty Wn narastająco | obroty Ma narastająco"
         )
         for w in strona.wiersze:
             osoba = "" if w.osoba_odpowiedzialna is None else w.osoba_odpowiedzialna
             dowod = "" if w.typ_dowodu is None else w.typ_dowodu
+            numer_dowodu = "" if w.numer_dowodu is None else w.numer_dowodu
+            data_dowodu = "" if w.data_dowodu is None else w.data_dowodu
+            # Wykaz zbiorczy bywa wieloliniowy; wiersz wydruku ma zostać jednym wierszem.
+            wykaz = "" if w.wykaz_dowodow is None else " ".join(w.wykaz_dowodow.split())
             linie.append(
                 f"{w.numer_dekretu} | {w.data_operacji.isoformat()} | "
                 f"{w.data_zaksiegowania.isoformat()} | {w.konto_numer} | {w.strona} | "
                 f"{_kwota(w.kwota)} | {w.opis} | {osoba} | {dowod} | "
+                f"{numer_dowodu} | {data_dowodu} | {wykaz} | "
                 f"{_kwota(w.obroty_wn_narastajaco)} | {_kwota(w.obroty_ma_narastajaco)}"
             )
         wn = _suma_strony(strona, "wn")

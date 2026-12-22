@@ -88,3 +88,34 @@ def test_nieznany_tryb_to_400_i_nic_nie_jest_zlecane(klient, csrf_sesji, baza_ks
     wstaw_fakture_zakupu(baza_ksiegowa, waluta="EUR")
     assert klient.post("/faktury-zakup/1/kurs", data={**_podstawa(csrf_sesji), "tryb": ""}).status_code == 400
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
+def _dane_kursu_nbp(csrf: str) -> dict[str, str]:
+    # Wystawienie 5.08, wykonanie 30.07, zapłata 10.08: kurs PIT z 5.08, kurs VAT z 30.07 (wcześniejsza data).
+    return {
+        **_podstawa(csrf, TOKEN_NBP),
+        "waluta": "EUR",
+        "data_wystawienia": "2026-08-05",
+        "data_wykonania": "2026-07-30",
+        "data_zaplaty": "2026-08-10",
+    }
+
+
+def test_pit_i_vat_z_jednego_formularza_zlecaja_dwa_kursy(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    """Przyciski PIT i VAT dzielą token formularza. Każdy cel ma inny dzień kursu, więc drugi
+    klik nie może dostać konfliktu tokenu (409) i musi zlecić własne zadanie."""
+    odp_pit = klient.post("/faktury-zakup/kurs-nbp", data={**_dane_kursu_nbp(csrf_sesji), "cel": "pit"})
+    odp_vat = klient.post("/faktury-zakup/kurs-nbp", data={**_dane_kursu_nbp(csrf_sesji), "cel": "vat"})
+
+    assert odp_pit.status_code == 200, odp_pit.text
+    assert odp_vat.status_code == 200, odp_vat.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 2
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%2026-08-05%'") == 1
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan WHERE parametry LIKE '%2026-07-30%'") == 1
+
+
+def test_ponowne_klikniecie_tego_samego_kursu_nie_dopisuje_zadania(klient, csrf_sesji, baza_ksiegowa, ustawienia):
+    dane = {**_dane_kursu_nbp(csrf_sesji), "cel": "pit"}
+    assert klient.post("/faktury-zakup/kurs-nbp", data=dane).status_code == 200
+    assert klient.post("/faktury-zakup/kurs-nbp", data=dane).status_code == 200
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 1
