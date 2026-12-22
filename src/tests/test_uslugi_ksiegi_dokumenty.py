@@ -2778,18 +2778,33 @@ def _zaliczka_zakupu(
     return faktura_id, wynik
 
 
+def _saldo_konta(conn: sqlite3.Connection, konto: str) -> int:
+    """Saldo groszy konta po wszystkich zapisach, Wn minus Ma."""
+    saldo = conn.execute(
+        "SELECT SUM(CASE strona WHEN 'Wn' THEN kwota_grosze ELSE -kwota_grosze END) FROM zapis WHERE konto_numer = ?",
+        (konto,),
+    ).fetchone()[0]
+    return int(saldo or 0)
+
+
 def _rozlicz_zaliczke_pelna(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
     *,
-    netto: str = "1500.00",
-    vat: str = "345.00",
-    brutto: str = "1845.00",
+    zal_netto: str = "3000.00",
+    zal_vat: str = "690.00",
+    zal_brutto: str = "3690.00",
+    netto: str = "7000.00",
+    vat: str = "1610.00",
+    brutto: str = "8610.00",
     odliczenie: Any = "pelne",
     proporcja: Decimal | None = None,
 ) -> tuple[int, ksiegi_dokumenty.WynikDekretacjiZakupu, int, ksiegi_dokumenty.WynikDekretacjiZakupu]:
-    """Zaliczka 1230,00 brutto i faktura końcowa 1845,00 brutto tego samego dostawcy, rozliczona w całości."""
-    zal_id, wynik_zal = _zaliczka_zakupu(cfg, conn, odliczenie=odliczenie, proporcja=proporcja)
+    """Zamówienie 10000,00 + 2300,00 rozliczone zaliczką (domyślnie 3000,00 + 690,00) i fakturą końcową na resztę
+    (domyślnie 7000,00 + 1610,00), jak po art. 106f ust. 3 ustawy o VAT."""
+    zal_id, wynik_zal = _zaliczka_zakupu(
+        cfg, conn, odliczenie=odliczenie, proporcja=proporcja, netto=zal_netto, vat=zal_vat, brutto=zal_brutto
+    )
     fv_id = _wstaw_fakture_zakupu(
         conn, nr_ksef="KSEF-2", numer="FZ 8/2027", netto=netto, vat=vat, brutto=brutto
     )
@@ -2879,17 +2894,17 @@ def test_korekta_zaliczki_dostawcy_odmawia(
 def test_faktura_koncowa_rozlicza_zaliczke_dostawcy(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """C195#11: zaliczka 1230,00 brutto (1000,00 + 230,00) zdjęta fakturą końcową 1845,00 brutto (1500,00 + 345,00).
-    Dekret końcowej: Wn 402 1500,00, Wn 222 345,00, Ma dostawca 1845,00. Dekret rozliczenia: Wn dostawca 1230,00,
-    Ma 240 1000,00, Ma 222 230,00. Rozrachunek zaliczki zamknięty, końcowej otwarty na 1845,00. Rejestr VAT:
-    zaliczka 1000,00 / 230,00, końcowa różnica 500,00 / 115,00. Bez poprawki końcowa dostaje odmowę albo
-    koszt bez rozliczenia, więc test jest czerwony."""
+    """C195#11: zaliczka 3000,00 + 690,00, faktura końcowa na resztę 7000,00 + 1610,00 (art. 106f ust. 3 ustawy o VAT).
+    Dekret końcowej: Wn 402 7000,00, Wn 222 1610,00, Ma dostawca 8610,00. Rozliczenie zaliczki: Wn 402 3000,00,
+    Ma 240 3000,00, bez 201 i bez odwrócenia 222. Koszt łącznie 10000,00, 222 łącznie 2300,00, konto zaliczek 0,00.
+    Rozrachunek zaliczki otwarty na 3690,00 (niezapłacona), końcowej na 8610,00. Rejestr VAT: zaliczka 3000,00 / 690,00,
+    końcowa 7000,00 / 1610,00. Bez poprawki końcowa odejmowała zaliczkę, więc kwoty i saldo 240 nie zgadzają się."""
     cfg, conn = spolka
     zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(cfg, conn)
     assert _sumy_dekretu(conn, wynik_fv.dekret_id) == {
-        ("402", "Wn"): 150000,
-        ("222", "Wn"): 34500,
-        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 184500,
+        ("402", "Wn"): 700000,
+        ("222", "Wn"): 161000,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 861000,
     }
     rozliczenie = conn.execute(
         "SELECT dekret_rozliczenia_id, rozliczona_przez_faktura_id FROM zaliczka_zakupu WHERE faktura_zakupu_id = ?",
@@ -2897,57 +2912,124 @@ def test_faktura_koncowa_rozlicza_zaliczke_dostawcy(
     ).fetchone()
     assert rozliczenie[1] == fv_id
     assert _sumy_dekretu(conn, rozliczenie[0]) == {
-        (_KONTO_DOSTAWCY_ZAKUP, "Wn"): 123000,
-        (_KONTO_ZALICZEK, "Ma"): 100000,
-        ("222", "Ma"): 23000,
+        ("402", "Wn"): 300000,
+        (_KONTO_ZALICZEK, "Ma"): 300000,
     }
-    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).pozostalo == Decimal("0")
-    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_fv.rozrachunek_id).pozostalo == Decimal("1845.00")
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).pozostalo == Decimal("3690.00")
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_fv.rozrachunek_id).pozostalo == Decimal("8610.00")
+    assert _saldo_konta(conn, "402") == 1000000
+    assert _saldo_konta(conn, "222") == 230000
+    assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
     zal_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)).fetchone()
     fv_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()
-    assert (Decimal(str(zal_rej[0])), Decimal(str(zal_rej[1]))) == (Decimal("1000.00"), Decimal("230.00"))
-    assert (Decimal(str(fv_rej[0])), Decimal(str(fv_rej[1]))) == (Decimal("500.00"), Decimal("115.00"))
+    assert (Decimal(str(zal_rej[0])), Decimal(str(zal_rej[1]))) == (Decimal("3000.00"), Decimal("690.00"))
+    assert (Decimal(str(fv_rej[0])), Decimal(str(fv_rej[1]))) == (Decimal("7000.00"), Decimal("1610.00"))
 
 
 def test_zaliczka_z_czesciowym_odliczeniem_zgadza_222_z_rejestrem(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
-    """C195#11: prawo częściowe, proporcja 0,5. Zaliczka 1000,00 + VAT 230,00: nieodliczone 115,00, odliczone 115,00.
-    Końcowa 1500,00 + 345,00: różnica VAT 115,00, z niej odliczone 58,00 (0,5 x 115 = 57,50, zaokrąglone w górę),
-    nieodliczone 57,00. Rejestr: K_43 115,00 + 58,00 = 173,00 i tyle samo na 222 netto. Dekret zaliczki:
-    Wn 240 1115,00, Wn 222 115,00. Dekret końcowej: Wn 402 1672,00 (1500 + 172), Wn 222 173,00.
-    Bez poprawki zaliczka jest odmawiana, więc test jest czerwony."""
+    """C195#11: prawo częściowe, proporcja 0,5, zamówienie 10000,00 + 2300,00. Zaliczka 3000,00 + 690,00: nieodliczone
+    345,00, odliczone 345,00. Końcowa 7000,00 + 1610,00: nieodliczone 805,00, odliczone 805,00. Dekret zaliczki: Wn 240 3345,00,
+    Wn 222 345,00, Ma dostawca 3690,00. Dekret końcowej: Wn 402 7805,00, Wn 222 805,00, Ma dostawca 8610,00. Rozliczenie:
+    Wn 402 3345,00, Ma 240 3345,00. Rejestr: K_43 345,00 i 805,00. Saldo 222 równa się sumie K_43, czyli 1150,00.
+    Bez poprawki końcowa odejmowała zaliczkę i saldo 222 nie zgadzało się z rejestrem, więc test jest czerwony."""
     cfg, conn = spolka
     zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(
         cfg, conn, odliczenie="czesciowe", proporcja=Decimal("0.5")
     )
     assert _sumy_dekretu(conn, wynik_zal.dekret_id) == {
-        (_KONTO_ZALICZEK, "Wn"): 111500,
-        ("222", "Wn"): 11500,
-        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 123000,
+        (_KONTO_ZALICZEK, "Wn"): 334500,
+        ("222", "Wn"): 34500,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 369000,
     }
     assert _sumy_dekretu(conn, wynik_fv.dekret_id) == {
-        ("402", "Wn"): 167200,
-        ("222", "Wn"): 17300,
-        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 184500,
+        ("402", "Wn"): 780500,
+        ("222", "Wn"): 80500,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 861000,
     }
     k43 = [
         conn.execute("SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (i,)).fetchone()[0]
         for i in (zal_id, fv_id)
     ]
-    assert [Decimal(str(x)) for x in k43] == [Decimal("115.00"), Decimal("58.00")]
-    # Saldo 222 po wszystkich trzech dekretach, czyli Wn minus Ma: musi zgadzać się z rejestrem.
-    saldo_222 = conn.execute(
-        "SELECT SUM(CASE strona WHEN 'Wn' THEN kwota_grosze ELSE -kwota_grosze END) FROM zapis WHERE konto_numer = '222'"
+    assert [Decimal(str(x)) for x in k43] == [Decimal("345.00"), Decimal("805.00")]
+    # Saldo 222 po wszystkich dekretach, czyli Wn minus Ma, musi zgadzać się z sumą K_43 z rejestru.
+    assert _saldo_konta(conn, "222") == 115000
+    assert _saldo_konta(conn, "402") == 1115000
+    assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_zaliczka_7000_i_koncowa_3000_ksieguje_te_same_konta(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: ta sama para kwot zamieniona: zaliczka 7000,00 + 1610,00, końcowa 3000,00 + 690,00. Koszt łącznie
+    10000,00, 222 łącznie 2300,00, konto zaliczek 0,00. Końcowa niesie 3690,00, zaliczka 8610,00 pozostaje do zapłaty.
+    Bez poprawki końcowa odmawiała (zaliczki większe od faktury), więc test jest czerwony."""
+    cfg, conn = spolka
+    zal_id, wynik_zal, fv_id, wynik_fv = _rozlicz_zaliczke_pelna(
+        cfg,
+        conn,
+        zal_netto="7000.00",
+        zal_vat="1610.00",
+        zal_brutto="8610.00",
+        netto="3000.00",
+        vat="690.00",
+        brutto="3690.00",
+    )
+    assert _sumy_dekretu(conn, wynik_fv.dekret_id) == {
+        ("402", "Wn"): 300000,
+        ("222", "Wn"): 69000,
+        (_KONTO_DOSTAWCY_ZAKUP, "Ma"): 369000,
+    }
+    assert _saldo_konta(conn, "402") == 1000000
+    assert _saldo_konta(conn, "222") == 230000
+    assert _saldo_konta(conn, _KONTO_ZALICZEK) == 0
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).pozostalo == Decimal("8610.00")
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_fv.rozrachunek_id).pozostalo == Decimal("3690.00")
+    zal_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (zal_id,)).fetchone()
+    fv_rej = conn.execute("SELECT k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (fv_id,)).fetchone()
+    assert (Decimal(str(zal_rej[0])), Decimal(str(zal_rej[1]))) == (Decimal("7000.00"), Decimal("1610.00"))
+    assert (Decimal(str(fv_rej[0])), Decimal(str(fv_rej[1]))) == (Decimal("3000.00"), Decimal("690.00"))
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_zaplata_zaliczki_zamyka_jej_rozrachunek_a_koncowa_zostaje_do_zaplaty(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#11: po fakturze końcowej rozrachunek zaliczki nadal wynosi 3690,00, bo rozliczenie go nie zdejmuje.
+    Zapłata zaliczki zamyka go do zera, a końcowa 8610,00 zostaje do zapłaty, więc łączny dług to 8610,00.
+    Bez poprawki rozliczenie zdejmowało rozrachunek zaliczki już w fakturze końcowej, więc test jest czerwony."""
+    cfg, conn = spolka
+    _zal_id, wynik_zal, _fv_id, wynik_fv = _rozlicz_zaliczke_pelna(cfg, conn)
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).pozostalo == Decimal("3690.00")
+    zaplata = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("zaplata_dostawcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(
+            netto=Decimal("3000.00"), vat=Decimal("690.00"), brutto=Decimal("3690.00"), vat_panstwa=Decimal("0.00")
+        ),
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Zapłata zaliczki ZAL",
+        nip=_NIP_ODBIORCY,
+    )
+    zapis_zaplaty = conn.execute(
+        "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?",
+        (zaplata.dekret_id, _KONTO_DOSTAWCY_ZAKUP),
     ).fetchone()[0]
-    assert int(saldo_222) == 17300
+    ksiegi_rozrachunki.rozlicz(conn, rozrachunek_id=wynik_zal.rozrachunek_id, zapis_id=zapis_zaplaty, kwota=None)
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_zal.rozrachunek_id).rozliczony
+    assert ksiegi_rozrachunki.rozrachunek(conn, wynik_fv.rozrachunek_id).pozostalo == Decimal("8610.00")
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
 
 
 def test_faktura_koncowa_bez_wskazania_zaliczki_odmawia(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
     """C195#11: dostawca ma nierozliczoną zaliczkę 1230,00 brutto. Faktura końcowa 1845,00 bez jej wskazania
-    zaksięgowałaby koszt drugi raz, więc odmawia kodem ksiegi.zaliczka_nierozliczona_niewskazana. Zero nowych
+    nie zdjęłaby zaliczki z konta zaliczek, więc odmawia kodem ksiegi.zaliczka_nierozliczona_niewskazana. Zero nowych
     dekretów. Bez poprawki dekret powstaje, więc test jest czerwony."""
     cfg, conn = spolka
     _zaliczka_zakupu(cfg, conn)

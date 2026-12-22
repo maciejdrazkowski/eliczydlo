@@ -891,10 +891,6 @@ class _ZaliczkaDoRozliczenia:
     #: VAT z zaliczki, którego program nie odlicza (ten sam wzór co przy dekrecie zaliczki).
     nieodliczony: Decimal
 
-    @property
-    def brutto(self) -> Decimal:
-        return self.netto + self.vat
-
 
 _SQL_ZALICZKI_ZAKUPU = """
     SELECT z.faktura_zakupu_id, z.rozrachunek_id, z.konto_zaliczek, z.prawo_do_odliczenia,
@@ -908,8 +904,8 @@ _SQL_ZALICZKI_ZAKUPU = """
 
 
 def _wymagaj_braku_otwartych_zaliczek(conn: sqlite3.Connection, *, faktura: sqlite3.Row) -> None:
-    """Faktura końcowa bez wskazanych zaliczek nie zdejmuje zaliczki tego samego dostawcy. Zaksięgowana jak
-    zwykły zakup, dałaby koszt podwójnie, więc odmowa wymienia zaliczki, które trzeba wskazać."""
+    """Faktura końcowa bez wskazanych zaliczek nie zdejmuje zaliczki z konta zaliczek, a jej koszt zostaje
+    niepełny, bo faktura niesie tylko resztę. Odmowa wymienia zaliczki, które trzeba wskazać."""
     conn.row_factory = sqlite3.Row
     otwarte = conn.execute(
         _SQL_ZALICZKI_ZAKUPU
@@ -924,8 +920,9 @@ def _wymagaj_braku_otwartych_zaliczek(conn: sqlite3.Connection, *, faktura: sqli
         ids = ", ".join(str(w["faktura_zakupu_id"]) for w in otwarte)
         raise KsiegiError(
             f"Dostawca tej faktury ma nierozliczone zaliczki (faktury zakupu id={ids}). Faktura końcowa bez "
-            "ich wskazania zaksięgowałaby koszt drugi raz. Wskaż je poleceniem `--zaliczka ID` (każde osobno) "
-            "albo storno zaliczki, jeśli nie należy do tej faktury. Dekret NIE POWSTAŁ.",
+            "ich wskazania nie zdjęłaby zaliczki z konta zaliczek, a jej koszt zostałby niepełny. Wskaż je "
+            "poleceniem `--zaliczka ID` (każde osobno) albo storno zaliczki, jeśli nie należy do tej faktury. "
+            "Dekret NIE POWSTAŁ.",
             kod="ksiegi.zaliczka_nierozliczona_niewskazana",
         )
 
@@ -1104,19 +1101,14 @@ def _rozlicz_zaliczki_zakupu(
     faktura: sqlite3.Row,
     faktura_id: int,
     dekret_faktury_id: int,
-    rozrachunek_faktury_id: int | None,
+    konto_kosztu: str,
     data_operacji: date,
     data_zaksiegowania: date,
 ) -> None:
-    """Dekret rozliczenia na każdą zaliczkę i zdjęcie rozrachunków. Zaliczka, którą odbiorca już zapłacił,
-    zdejmuje się z własnego rozrachunku, a reszta z rozrachunku faktury końcowej. Tak zostaje tylko dług
-    netto faktury końcowej, a rozrachunek nie jest zdejmowany dwa razy."""
-    if rozrachunek_faktury_id is None:
-        raise KsiegiError(
-            "Faktura końcowa nie otworzyła rozrachunku z dostawcą, więc nie może rozliczyć zaliczek. "
-            "Dekret NIE POWSTAŁ.",
-            kod="ksiegi.zaliczka_bez_rozrachunku",
-        )
+    """Dekret rozliczenia na każdą zaliczkę: koszt dostaje jej netto wraz z VAT nieodliczonym, a konto zaliczek
+    się zamyka. Faktura końcowa niesie resztę po zaliczce (art. 106f ust. 3 ustawy o VAT), więc rozrachunku
+    dostawcy ten dekret nie rusza: zaliczka zostaje na nim otwarta, dopóki jej nie zapłacono. VAT odliczony
+    z zaliczki zostaje na 222."""
     nip = str(faktura["sprzedawca_nip"] or "")
     nazwa = None if faktura["sprzedawca_nazwa"] is None else str(faktura["sprzedawca_nazwa"])
     for zal in zaliczki:
@@ -1124,7 +1116,7 @@ def _rozlicz_zaliczki_zakupu(
             conn,
             wzor=ksiegi_dekretacja.schemat("rozliczenie_zaliczki_zakupu"),
             kwoty=KwotyDokumentu(
-                netto=zal.netto + zal.nieodliczony, vat=zal.vat - zal.nieodliczony, brutto=zal.brutto
+                netto=zal.netto + zal.nieodliczony, vat=Decimal("0.00"), brutto=zal.netto + zal.nieodliczony
             ),
             data_operacji=data_operacji,
             data_zaksiegowania=data_zaksiegowania,
@@ -1133,25 +1125,8 @@ def _rozlicz_zaliczki_zakupu(
             nazwa_kontrahenta=nazwa,
             dokument_id=None,
             termin=None,
-            konta={"zaliczka": zal.konto_zaliczek},
+            konta={"koszt": konto_kosztu, "zaliczka": zal.konto_zaliczek},
         )
-        zapis_id = rozliczenie.zapis_rozrachunkowy_id
-        if zapis_id is None:
-            raise KsiegiError(
-                f"Rozliczenie zaliczki {zal.numer} nie ma zapisu rozrachunkowego. Dekret NIE POWSTAŁ.",
-                kod="ksiegi.zaliczka_bez_rozrachunku",
-            )
-        otwarta_zal = ksiegi_rozrachunki.rozrachunek(conn, zal.rozrachunek_id).pozostalo
-        z_zaliczki = min(otwarta_zal, zal.brutto)
-        if z_zaliczki > 0:
-            ksiegi_rozrachunki.rozlicz(
-                conn, rozrachunek_id=zal.rozrachunek_id, zapis_id=zapis_id, kwota=z_zaliczki
-            )
-        reszta = zal.brutto - max(z_zaliczki, Decimal("0"))
-        if reszta > 0:
-            ksiegi_rozrachunki.rozlicz(
-                conn, rozrachunek_id=rozrachunek_faktury_id, zapis_id=zapis_id, kwota=reszta
-            )
         conn.execute(
             """
             UPDATE zaliczka_zakupu
@@ -1341,23 +1316,10 @@ def zadekretuj_fakture_zakupu(
         )
         for zal_id in zaliczki
     ]
-    zal_netto = sum((z.netto for z in zal_rozliczane), Decimal("0"))
-    zal_vat = sum((z.vat for z in zal_rozliczane), Decimal("0"))
-    zal_nieodliczony = sum((z.nieodliczony for z in zal_rozliczane), Decimal("0"))
-    # Faktura końcowa niesie cały koszt i cały VAT, a zaliczki zdejmuje rozliczenie. Rejestr VAT dostaje
-    # więc tylko różnicę: netto i VAT pomniejszone o zaliczki. Suma K_43 z zaliczek i różnicy to VAT
-    # odliczony z faktury końcowej, a 222 zgadza się z nią co do grosza.
-    rozn_netto = netto - zal_netto
-    rozn_vat = vat - zal_vat
-    if rozn_netto < 0 or rozn_vat < 0:
-        raise KsiegiError(
-            f"Zaliczki od dostawcy (netto {zal_netto}, VAT {zal_vat}) są większe niż ta faktura końcowa "
-            f"(netto {netto}, VAT {vat}). Taka różnica to korekta zaliczki, a program jej nie prowadzi. "
-            "Dekret NIE POWSTAŁ.",
-            kod="ksiegi.zaliczka_przekracza_fakture",
-        )
-    nieodliczony = zal_nieodliczony + rv_model.vat_nieodliczony(rozn_vat, odliczenie, proporcja)
-    kwoty_rejestru = (rozn_netto, rozn_vat) if zaliczki else (None if kurs is None else (netto, vat))
+    # Faktura końcowa z zaliczkami niesie resztę po nich (art. 106f ust. 3 ustawy o VAT), więc jej netto i VAT
+    # idą do dekretu i rejestru VAT wprost. Zaliczki zdejmuje rozliczenie, osobnym dekretem na każdą zaliczkę.
+    nieodliczony = rv_model.vat_nieodliczony(vat, odliczenie, proporcja)
+    kwoty_rejestru = None if kurs is None else (netto, vat)
     podstawienia = dict(konta or {})
     if konto_kosztu is not None:
         podstawienia["koszt"] = konto_kosztu
@@ -1394,7 +1356,7 @@ def zadekretuj_fakture_zakupu(
                     faktura=faktura,
                     faktura_id=faktura_id,
                     dekret_faktury_id=wynik.dekret_id,
-                    rozrachunek_faktury_id=wynik.rozrachunek_id,
+                    konto_kosztu=podstawienia["koszt"],
                     data_operacji=data_operacji,
                     data_zaksiegowania=data_wystawienia,
                 )
