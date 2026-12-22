@@ -378,8 +378,10 @@ bez wskazania ewidencji albo liczby sztuk; brak progu w rejestrze reguł.
 
 Granice tej wersji: nie rozpoznaje pojazdów (art. 8 ust. 5), więc użycie pojazdu
 rozlicza się ręcznie; nie czyta prawa częściowego; eksport CSV rejestru sprzedaży i zakupu
-(`rejestr-vat eksportuj-sprzedaz`, `eksportuj-zakup`) zawiera dokumenty wewnętrzne i WDT/WNT z przemieszczeń
-z kwotami jak w JPK; kwota dokumentów nie wchodzi do limitu zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
+(`rejestr-vat eksportuj-sprzedaz`, `eksportuj-zakup`) zawiera dokumenty wewnętrzne, WNT z przemieszczeń i WDT z
+przemieszczeń w okresie, w którym JPK je wykazuje (`rejestr_vat.nabycie.wywoz_przemieszczen_do_okresu`): K_21 przy
+dowodzie w terminie, K_15 do K_20 przy stawce krajowej w późniejszym okresie. Kwota dokumentów nie wchodzi do limitu
+zwolnienia z art. 113 (`uslugi/zwolnienie_vat.py`).
 
 ## Raport kasy (RO) i faktura do paragonu (FP)
 
