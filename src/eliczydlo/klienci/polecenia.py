@@ -2588,12 +2588,14 @@ def zadekretuj_fakture_zakupu(
     faktura_zakupu_id: int,
     *,
     kontekst: Kontekst,
-    konto_kosztu: str,
+    konto_kosztu: str | None,
     termin: date,
     odliczenie: PrawoDoOdliczenia,
     # BEZ wartości domyślnej.
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    konto_zaliczek: str | None = None,
+    zaliczki: tuple[int, ...] = (),
 ) -> WynikDekretacjiZakupu:
     """Ta sama funkcja usługowa, którą woła `ksiegi dekret zakup` w
     wierszu poleceń (reguła 4) — tor ksiąg handlowych, dekret I zasilenie
@@ -2612,6 +2614,8 @@ def zadekretuj_fakture_zakupu(
         odliczenie=odliczenie,
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
+        konto_zaliczek=konto_zaliczek,
+        zaliczki=zaliczki,
     )
 
 
@@ -2621,11 +2625,13 @@ def zadekretuj_fakture_zakupu_z_formularza(
     *,
     kontekst: Kontekst,
     faktura_zakupu_id: int,
-    konto_kosztu: str,
+    konto_kosztu: str | None,
     termin: date,
     odliczenie: str,
     proporcja: str | None = None,
     srodek_trwaly: bool,
+    konto_zaliczek: str | None = None,
+    zaliczki: tuple[int, ...] = (),
 ) -> WynikDekretacjiZakupu:
     """Zadekretowanie zlecane z kolejki: te same wybory co `zadekretuj_fakture_zakupu`, a
     prawo do odliczenia i proporcja przychodzą napisami z formularza. Kurs NBP dnia operacji idzie przez
@@ -2647,6 +2653,8 @@ def zadekretuj_fakture_zakupu_z_formularza(
         odliczenie=cast(PrawoDoOdliczenia, odliczenie),
         proporcja=None if proporcja is None else parsuj_proporcje_ulamek(proporcja),
         srodek_trwaly=srodek_trwaly,
+        konto_zaliczek=konto_zaliczek,
+        zaliczki=zaliczki,
     )
 
 

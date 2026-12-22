@@ -388,6 +388,24 @@ def stornuj_dekret(
     Storno zdejmuje też skutki w rozrachunkach (domknięcie otwartych, cofnięcie
     rozliczeń wpłaty), tą samą drogą co storno dokumentu, więc CLI, okno i strona
     dają ten sam stan ksiąg."""
+    # Dekret zaliczki zakupu już rozliczonej albo dekret rozliczenia (lub faktury końcowej) storno zdjąłby
+    # bez cofnięcia rozliczenia zaliczki, więc odmowa przed zapisem.
+    powiazany = conn.execute(
+        """
+        SELECT 1 FROM zaliczka_zakupu
+         WHERE dekret_faktury_koncowej_id = ?
+            OR dekret_rozliczenia_id = ?
+            OR (dekret_id = ? AND rozliczona_przez_faktura_id IS NOT NULL)
+         LIMIT 1
+        """,
+        (dekret_id, dekret_id, dekret_id),
+    ).fetchone()
+    if powiazany is not None:
+        raise KsiegiError(
+            f"Dekret {dekret_id} jest częścią rozliczenia zaliczki od dostawcy. Storno zdjęłoby ten dekret, ale "
+            "nie cofnęłoby rozliczenia zaliczki ani rozrachunków z nim związanych. Dekret NIE został stornowany.",
+            kod="ksiegi.zaliczka_storno_odmowa",
+        )
     with operacja(conn, kontekst):
         return ksiegi_dekretacja.stornuj_dekret(
             conn,

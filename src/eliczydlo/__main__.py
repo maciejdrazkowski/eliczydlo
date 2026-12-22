@@ -1442,6 +1442,8 @@ def _polecenie_ksiegi_dekret_zakup(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             proporcja=proporcja,
             srodek_trwaly=args.srodek_trwaly == "tak",
+            konto_zaliczek=args.konto_zaliczek,
+            zaliczki=tuple(args.zaliczki or ()),
         )
     except (BladFormularzaFakturyError, FakturyError) as e:
         conn.close()
@@ -16753,7 +16755,25 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     ksiegi_dekret_zakup.add_argument("--faktura-id", type=int, required=True)
     ksiegi_dekret_zakup.add_argument(
-        "--konto-kosztu", required=True, dest="konto_kosztu"
+        "--konto-kosztu",
+        default=None,
+        dest="konto_kosztu",
+        help="konto kosztu zwykłej faktury; dla faktury zaliczkowej (ZAL) zostaje puste",
+    )
+    ksiegi_dekret_zakup.add_argument(
+        "--konto-zaliczek",
+        default=None,
+        dest="konto_zaliczek",
+        help="konto zaliczek na dostawy dla faktury zaliczkowej (ZAL); brak w planie wzorcowym, bez domyślnego",
+    )
+    ksiegi_dekret_zakup.add_argument(
+        "--zaliczka",
+        action="append",
+        type=int,
+        default=None,
+        dest="zaliczki",
+        metavar="ID",
+        help="id zaliczki od tego dostawcy, którą ta faktura końcowa rozlicza (można podać wiele razy)",
     )
     ksiegi_dekret_zakup.add_argument(
         "--termin", required=True, metavar="YYYY-MM-DD"
