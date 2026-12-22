@@ -474,3 +474,79 @@ def test_strona_pokazuje_podstawe_zamkniecia_w_tabeli_okresow(
     assert odp.status_code == 200
     # Etykieta okresu w tabeli niesie krótką nazwę podstawy zaraz przed numerem, po którym idzie potwierdzenie.
     assert f"zamknięcie: przekształcenie), numer {okres_id}" in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_poprawa_okresu_po_odmowie_zapisuje_poprawione_dane_a_powtorka_nie_zapisuje_drugi_raz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    polecenia.otworz_okres_obrotowy(
+        ustawienia.cfg, baza_ksiegowa, str(ROK + 1), date(ROK + 1, 1, 1), date(ROK + 1, 12, 31), kontekst=_kontekst()
+    )
+    okres_id = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        "csrf": csrf,
+        "token_operacji": TOKEN,
+        "okres_id": str(okres_id),
+        "nazwa": str(ROK + 1),
+        "od": f"{ROK + 1}-01-01",
+        "do": f"{ROK + 1}-06-15",
+    }
+    slady = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'poprawa_okresu_obrotowego'"
+
+    # Koniec w połowie miesiąca bez przyczyny zamknięcia: odmowa bez zapisu.
+    odmowa = klient.post("/zamkniecia/okres-popraw", data=dane)
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, slady) == 0
+
+    poprawione = {**dane, "do": f"{ROK + 1}-06-30"}
+    odp = klient.post("/zamkniecia/okres-popraw", data=poprawione)
+    assert odp.status_code == 200
+    assert liczba(
+        baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ? AND data_do = ?", okres_id, f"{ROK + 1}-06-30"
+    ) == 1
+
+    powtorka = klient.post("/zamkniecia/okres-popraw", data=poprawione)
+    assert powtorka.status_code == 200
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert liczba(baza_ksiegowa, slady) == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_usuniecie_okresu_po_odmowie_usuwa_poprawnie_wybrany_a_powtorka_nie_usuwa_drugi_raz(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    zasiej_ksiegi(baza_ksiegowa, NIP_TESTOWY)
+    for rok in (ROK + 1, ROK + 2):
+        polecenia.otworz_okres_obrotowy(
+            ustawienia.cfg, baza_ksiegowa, str(rok), date(rok, 1, 1), date(rok, 12, 31), kontekst=_kontekst()
+        )
+    srodkowy = _id_okresu(baza_ksiegowa, str(ROK + 1))
+    ostatni = _id_okresu(baza_ksiegowa, str(ROK + 2))
+    csrf = zaloguj(klient, zegar)
+    slady = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_okresu_obrotowego'"
+
+    def dane(okres_id: int) -> dict[str, str]:
+        return {
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_id),
+            "potwierdzenie": f"USUN OKRES {okres_id}",
+        }
+
+    # Okres między dwoma innymi: odmowa bez zapisu.
+    odmowa = klient.post("/zamkniecia/okres-usun", data=dane(srodkowy))
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, slady) == 0
+
+    odp = klient.post("/zamkniecia/okres-usun", data=dane(ostatni))
+    assert odp.status_code == 200
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ?", ostatni) == 0
+
+    powtorka = klient.post("/zamkniecia/okres-usun", data=dane(ostatni))
+    assert powtorka.status_code == 200
+    assert "nic nie zapisano drugi raz" in powtorka.text
+    assert liczba(baza_ksiegowa, slady) == 1
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM okres_obrotowy WHERE id = ?", srodkowy) == 1

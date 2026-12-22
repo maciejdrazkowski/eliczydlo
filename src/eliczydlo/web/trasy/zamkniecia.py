@@ -403,7 +403,11 @@ def popraw_okres(
             )
             return {"tekst": f"Okres {id_okresu} poprawiony: „{nazwa_okresu}”, od {data_od.isoformat()} do {data_do.isoformat()}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "popraw_okres_obrotowy", token_operacji, wykonaj)
+        # Usługa odmawia przed zapisem i pisze w jednej transakcji, więc odmowa zwalnia token.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "popraw_okres_obrotowy", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Poprawa okresu {id_okresu}")
         return _strona(request, kon, data_od.year, None, wynik=opis, status=kod)
 
@@ -428,7 +432,11 @@ def usun_okres(
             )
             return {"tekst": f"Okres {id_okresu} usunięty. Stan przed usunięciem jest w dzienniku zdarzeń."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "usun_okres_obrotowy", token_operacji, wykonaj)
+        # Usługa odmawia przed zapisem i pisze w jednej transakcji, więc odmowa zwalnia token.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "usun_okres_obrotowy", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Usunięcie okresu {id_okresu}")
         return _strona(request, kon, kon.rok_biezacy, None, wynik=opis, status=kod)
 
