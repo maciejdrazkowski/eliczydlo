@@ -951,32 +951,53 @@ def _limit_kosztu_zakupu(
             "jej ograniczenia.",
             kod="kpir.ograniczenie_korekta_nieobslugiwana",
         )
-    if samochod is not None:
-        raise NieprawidloweDaneError(
-            "Rodzaj samochodu przy korekcie bierze się z faktury pierwotnej, więc nie podaje się go przy korekcie.",
-            kod="kpir.samochod_korekta_z_pierwotnej",
-        )
     pierwotna = _samochod_pierwotnej(conn, faktura_zakupu_id)
-    if pierwotna is None:
-        return None, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
-    miesiac_pierwotny, rodzaj, wartosc = pierwotna
-    if rodzaj is None:
+    if pierwotna is not None and pierwotna[1] is not None:
+        # Pierwotna ma zapisany rodzaj: jedyny limit to jej, więc wybór przy korekcie zostałby drugim.
+        if samochod is not None:
+            raise NieprawidloweDaneError(
+                "Rodzaj samochodu przy korekcie bierze się z faktury pierwotnej, więc nie podaje się go przy "
+                "korekcie.",
+                kod="kpir.samochod_korekta_z_pierwotnej",
+            )
+        miesiac_pierwotny, rodzaj, wartosc = pierwotna
+        if rodzaj == "leasing":
+            raise NieprawidloweDaneError(
+                "Korekta zakupu, którego dotyczy limit leasingu (pkt 47a), nie jest obsługiwana: program nie wylicza "
+                "jej ograniczenia.",
+                kod="kpir.ograniczenie_korekta_nieobslugiwana",
+            )
+        if rodzaj == kpir_srodki_trwale.RODZAJ_BEZ_LIMITU:
+            return None, rodzaj, None
+        samochod_pierwotnej = kpir_srodki_trwale.SamochodZakupu(rodzaj=rodzaj, wartosc_ubezpieczenia=wartosc)
+        return _ograniczenie_samochodu(samochod_pierwotnej, miesiac_pierwotny), rodzaj, wartosc
+    # Pierwotnej nie ma w KPiR albo jej rodzaju nie zapisano (wpis sprzed migracji 0473). Wtedy wybór przy korekcie
+    # jest jedynym źródłem limitu, więc program go stosuje na miesiąc pierwotny, gdy ten jest znany.
+    if samochod is not None:
+        miesiac_ulamka = pierwotna[0] if pierwotna is not None else miesiac
+        if samochod.rodzaj == kpir_srodki_trwale.RODZAJ_BEZ_LIMITU:
+            return None, samochod.rodzaj, None
+        return (
+            _ograniczenie_samochodu(samochod, miesiac_ulamka),
+            samochod.rodzaj,
+            samochod.wartosc_ubezpieczenia,
+        )
+    if pierwotna is not None:
         raise NieprawidloweDaneError(
-            f"Faktura pierwotna korygowana tą korektą ma wpis KPiR z {miesiac_pierwotny} bez zapisanego rodzaju "
-            "samochodu (wpis sprzed migracji 0473). Program nie wie, czy limit ją dotyczył, więc nie księguje "
-            "korekty w pełnej kwocie.",
+            f"Faktura pierwotna korygowana tą korektą ma wpis KPiR z {pierwotna[0]} bez zapisanego rodzaju "
+            "samochodu (wpis sprzed migracji 0473). Program nie wie, czy limit ją dotyczył. Podaj rodzaj poleceniem "
+            "`--samochod`: ubezpieczenie, uzywanie_mieszane, poza_majatkiem albo bez_limitu (zakup, którego limit nie "
+            "dotyczy). Program nie księguje korekty ani w pełnej kwocie, ani z domyślnym limitem.",
             kod="kpir.samochod_pierwotnej_nie_zapisany",
         )
-    if rodzaj == "leasing":
+    if podstawa_czesciowego == "pojazd_86a":
         raise NieprawidloweDaneError(
-            "Korekta zakupu, którego dotyczy limit leasingu (pkt 47a), nie jest obsługiwana: program nie wylicza "
-            "jej ograniczenia.",
-            kod="kpir.ograniczenie_korekta_nieobslugiwana",
+            "Korekta z podstawą pojazd_86a (art. 86a ustawy o VAT), a faktury pierwotnej program nie ustali z XML i KPiR, "
+            "więc nie zna limitu kosztu z art. 23 ust. 1 pkt 46, 46a i 47 PIT. Podaj rodzaj poleceniem `--samochod`: "
+            "ubezpieczenie, uzywanie_mieszane, poza_majatkiem albo bez_limitu.",
+            kod="kpir.pojazd_86a_bez_rodzaju_samochodu",
         )
-    if rodzaj == kpir_srodki_trwale.RODZAJ_BEZ_LIMITU:
-        return None, rodzaj, None
-    samochod_pierwotnej = kpir_srodki_trwale.SamochodZakupu(rodzaj=rodzaj, wartosc_ubezpieczenia=wartosc)
-    return _ograniczenie_samochodu(samochod_pierwotnej, miesiac_pierwotny), rodzaj, wartosc
+    return None, kpir_srodki_trwale.RODZAJ_BEZ_LIMITU, None
 
 
 def _zeznanie_za_poprawe_zlozone(conn: sqlite3.Connection, poprawa: tuple[str, Decimal] | None) -> bool:
