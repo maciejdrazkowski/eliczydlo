@@ -129,6 +129,55 @@ def test_pojazd_z_formularza_z_szacunkiem_zapisuje_zrodlo_szacunku(klient, csrf_
 
 
 @pokrywa_mutacje("zapisz_dane_srodka_vat")
+def test_dwa_kolejne_zapisy_danych_srodka_z_nowym_tokenem_oba_zapisane(klient, csrf_sesji, baza_ksiegowa):
+    # Dwa środki z dwoma różnymi zestawami danych. Po pierwszym zapisie odpowiedź niesie nowy token (hx-swap-oob)
+    # i drugi zapis idzie tym tokenem. Bez odnowienia drugi zapis dostałby stary wynik i nic by nie zapisał.
+    # Ręcznie: 100 000 zł netto i 23 000 zł VAT to nieruchomość (tak), a 5 000 zł netto i 1 150 zł VAT poniżej
+    # progu 15 000 zł, bez rodzaju i z samym rokiem.
+    pierwsza = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="100000.00", vat="23000.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    druga = _dodaj_fakture_zakupu(
+        baza_ksiegowa, nr_ksef="KSEF-DRUGI-1", netto="5000.00", vat="1150.00", data="2027-01-05", przyjecie_ksef="2027-01-05"
+    )
+    for faktura in (pierwsza, druga):
+        rv.zasilanie_zakup(
+            baza_ksiegowa, faktura, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"),
+            podstawa_czesciowego="art90", srodek_trwaly=True,
+        )
+    baza_ksiegowa.commit()
+
+    pierwszy = klient.post(
+        "/vat-jpk/korekty/dane-srodka",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(pierwsza),
+            "rok_oddania": "2027", "miesiac_oddania": "", "nieruchomosc": "tak",
+        },
+    )
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert "Dane środka zapisane" in pierwszy.text
+    znacznik = 'id="tok-wynik-korekty-dane" name="token_operacji" value="'
+    assert znacznik in pierwszy.text and 'hx-swap-oob="true"' in pierwszy.text
+    nowy_token = pierwszy.text.split(znacznik, 1)[1].split('"', 1)[0]
+    assert nowy_token != TOKEN
+
+    drugi = klient.post(
+        "/vat-jpk/korekty/dane-srodka",
+        data={
+            "csrf": csrf_sesji, "token_operacji": nowy_token, "faktura_zakupu": str(druga),
+            "rok_oddania": "2027", "miesiac_oddania": "", "nieruchomosc": "",
+        },
+    )
+    assert drugi.status_code == 200, drugi.text
+    assert "Dane środka zapisane" in drugi.text
+
+    wiersze = baza_ksiegowa.execute(
+        "SELECT faktura_zakupu_id, rok_oddania, nieruchomosc FROM rejestr_vat_srodek_korekty ORDER BY faktura_zakupu_id"
+    ).fetchall()
+    assert [tuple(w) for w in wiersze] == [(pierwsza, 2027, 1), (druga, 2027, None)]
+
+
+@pokrywa_mutacje("zapisz_dane_srodka_vat")
 def test_dane_srodka_z_formularza_zapisuja_rok_i_rodzaj(klient, csrf_sesji, baza_ksiegowa):
     # Zakup 2027 za 100 000 zł netto i 23 000 zł VAT z częściowym odliczeniem: wartość powyżej 15 000 zł, więc
     # formularz podaje rok i rodzaj (tak). Ta sama usługa co CLI i okno.
