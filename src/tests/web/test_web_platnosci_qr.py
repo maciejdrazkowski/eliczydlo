@@ -129,10 +129,28 @@ def test_odmowa_bez_rachunku_zus_to_409_bez_pliku(klient, csrf_sesji, ustawienia
 
 
 def test_odmowa_wyrownanego_zobowiazania_i_zlego_rodzaju(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    # VAT bez faktury w rejestrze: kwota 0,00 — kod nie powstaje.
+    """VAT za wrzesień przy profilu czynnym: faktura 1000,00 + 230,00 VAT daje należność 230,00 zł, a wpłata 230,00 zł
+    ją wyrównuje. Kod nie powstaje (409 z „jest wyrównane”), pliku nie ma. Odmowa nie jest „VAT nie dotyczy”."""
+    from datetime import date
+    from decimal import Decimal
+
+    from eliczydlo.podatki import wplaty
+
+    _zasiej_vat(baza_ksiegowa)
+    wplaty.zapisz(
+        baza_ksiegowa,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2026, 9, 25),
+        okres=OKRES,
+        kwota=Decimal("230.00"),
+    )
+    baza_ksiegowa.commit()
+
     odp = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="vat")
     assert odp.status_code == 409
+    assert "jest wyrównane" in odp.text
     assert "nie powstanie" in odp.text
+    assert "VAT nie dotyczy" not in odp.text
     assert not _plik(ustawienia.cfg).exists()
 
     zly = _post(klient, csrf_sesji, "/platnosci/qr-przelew", okres=OKRES, rodzaj="nie-ma-takiego")
