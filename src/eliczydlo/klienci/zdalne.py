@@ -105,6 +105,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "plik_pit11",
         "stan_ryczaltu_dywidendy",
         "zestawienie_ift1r",
+        "lista_rezydencji_odbiorcow",
         "lista_podstaw_etatu",
         "pozycje_listy_plac",
         "wydruk_kontrolny_cit8",
@@ -138,7 +139,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_decyzji_organu",
         "lista_wnioskow_rachunek_vat",
         "lista_obnizen_zobowiazania_vat",
-        "podglad_jpk_kr_pd",
         "stan_zer_jpk_kr_pd",
         "pobierz_dane_platnosci",
         "pobierz_progi",
@@ -157,6 +157,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "lista_zaliczek_bez_przychodu",
         "kurs_malego_podatnika",
         "podstawa_zaliczek_uproszczonych",
+        "lista_zaplat_kasowych",
         "pobierz_dane_profili_ubezpieczeniowych",
         "pobierz_dane_pulpitu",
         "pobierz_dane_rozliczenia_rocznego",
@@ -205,7 +206,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_platnosci_miesiaca",
         "pobierz_podpowiedz_reguly_zakupu",
         "pobierz_podsumowanie",
-        "pobierz_podsumowanie_zamkniecia",
         "pobierz_pozycje_remanentu",
         "pobierz_prog_uzasadnienia_korekty",
         "pobierz_prognoze_gotowki",
@@ -279,9 +279,17 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "pobierz_opis_srodowiska",
         "pobierz_podmioty_rejestru",
         "pobierz_stan_kopii",
+        # Podglądy plików JPK czytają pliki zapisane na serwerze, nie na laptopie: JPK_KR_PD
+        # generuje serwer do `biezace/<rok>/jpk`, a kopia laptopa tego katalogu nie ma.
+        "podglad_jpk_kr_pd",
         "podglad_jpk_wygenerowanego",
         "podglad_jpk_v7k_wygenerowanego",
         "podglad_upo_wysylki",
+        # Podsumowanie zamknięcia niesie artefakty (JPK, eksport KPiR), a `gotowy` sprawdza dysk serwera,
+        # gdzie te pliki leżą; kopia laptopa ich nie ma, więc odczyt idzie na serwer.
+        "pobierz_podsumowanie_zamkniecia",
+        # Lista dat zdarzeń z numerami wpisów do wycofania: numer ma być ten sam, który widzi serwer.
+        "zdarzenia_podmiotu_z_id",
         # Próba wysyłki leży w bazie serwera; w kopii okna mogłoby jej jeszcze nie być.
         "otwarte_proby_wysylki_jpk",
     }
@@ -346,6 +354,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "dodaj_obnizenie_zobowiazania_vat",
     "usun_obnizenie_zobowiazania_vat",
     "dodaj_zakup_zagraniczny",
+    "uzupelnij_adres_dostawcy_zakupu",
     "dodaj_rolnika_rr",
     "pdf_faktury_rr",
     "wystaw_fakture_rr",
@@ -412,9 +421,11 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_podpis",
     "zapisz_raport_kasy",
     "usun_raport_kasy",
+    "storno_raportu_kasy",
     "zapisz_teksty_sprawozdania",
     "zapisz_zatrudnienie",
     "zapisz_zdarzenie_podmiotu",
+    "wycofaj_zdarzenie",
     "przyjmij_srodek_trwaly",
     "rozstrzygnij_probe_ksef_recznie",
     "zadeklaruj_przypadek_offline",
@@ -434,7 +445,6 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
     "ustaw_metode_kasowa_profilu",
-    "ustaw_posrednika_vat_ue",
     "ustaw_rachunek_domyslny",
     "ustaw_walute_rachunku",
     "ustaw_zwiazek_zakupu",
@@ -534,6 +544,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ustaw_przychody_kasowe_zawieszenia",
     "ustaw_podmiot_powiazany_kontrahenta",
     "ustal_kartoteke_vat_spolki",
+    "popraw_kartoteke_vat_spolki",
     "wpisz_pojazd_vat",
     "zmiana_przeznaczenia_vat",
     "zastosuj_ulge_zle_dlugi_vat",
@@ -557,6 +568,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_spis_zakonczenia",
     "zapisz_stope_wypadkowa",
     "zapisz_ulge_skladkowa",
+    "usun_ulge_skladkowa",
     "zapisz_umowe_placowa",
     "zapisz_status_osoby",
     "zapisz_dane_zgloszenia_osoby",
@@ -581,13 +593,14 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_dowod_wdt_ue",
     "zapisz_stawke_krajowa_ue",
     "ustaw_odliczenie_nabycia_ue",
+    "usun_nabycie_ue",
     "ustaw_odliczenie_zakupu_zagranicznego",
     "zapisz_wydruk_danina_solidarnosciowa",
     "zapisz_wydruk_pit36",
     "zapisz_wydruk_ewidencji_rocznej_cit",
     "zapisz_zestawienie_obrotow_csv",
     "zapisz_ksiege_glowna_csv",
-    "zamknij_probe_jpk_odrzucona",
+    "zamknij_probe_jpk",
     "zapisz_wydruk_pit36l",
     "zapisz_wydruk_skladki",
     "zapisz_wydruk_zaliczki",
@@ -597,6 +610,8 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_dane_pit36",
     "zapisz_zakonczenie_dzialalnosci",
     "zapisz_zmiane_danych_podmiotu",
+    "rezygnuj_zwolnienie_sme",
+    "popraw_kurs_waluty_sme",
     "wydruk_informacji_sme",
     "zapisz_kurs_euro_sme",
     "zapisz_kurs_waluty_sme",
@@ -692,6 +707,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "zaloz_podmiot": OpisZapisu(pliki=(ArgumentPlikowy("katalog", LOKALNY_TYLKO),)),
     # Ta sama metoda kasowa po stronie zakupu (art. 86 ust. 10e): zapłata spoza wyciągu za zakup.
     "zaplac_zakup_kasowo": OpisZapisu(),
+    # Cofnięcie błędnej zapłaty kasowej (sprzedaż albo zakup): same parametry, bez plików; potwierdza się przed zapisem.
+    "cofnij_zaplate_kasowa": OpisZapisu(),
     # PIT-4R składa płatnik na laptopie: plik idzie bajtami, program liczy SHA-256 z nich.
     "odnotuj_pit4r": OpisZapisu(
         pliki=(ArgumentPlikowy("plik", BAJTY_ZASTEPUJA_WYWOLANIE, "odnotuj_pit4r_z_bajtow"),),
@@ -736,7 +753,7 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zamknij_rok",
         "zamknij_okres",
         "rozstrzygnij_probe_ksef_recznie",
-        "zamknij_probe_jpk_odrzucona",
+        "zamknij_probe_jpk",
         "wyslij_fakture_email",
         "wyslij_podsumowanie_email",
         "usun_odliczenie_straty",
@@ -747,6 +764,10 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "anuluj_dokument_wewnetrzny",
         # Usunięcie raportu kasy zmienia rejestr VAT (RO wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
         "usun_raport_kasy",
+        # Storno wpisuje do rejestru VAT ujemny RO (wchodzi do JPK_V7M), więc potwierdza się je przed zapisem.
+        "storno_raportu_kasy",
+        # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.
+        "cofnij_zaplate_kasowa",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.

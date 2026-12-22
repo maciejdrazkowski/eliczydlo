@@ -609,6 +609,32 @@ def sciezka_korekty(katalog: Path, rodzaj: str, okres: str) -> Path:
         numer += 1
 
 
+def wyslano_na_prod(conn: sqlite3.Connection, tabela_prob: str, okres: str) -> bool:
+    """Czy za `okres` była choć jedna próba wysyłki na bramkę produkcyjną (przyjęta, odrzucona albo nierozstrzygnięta).
+    `tabela_prob` to `proba_wysylki_jpk` (V7M) albo `proba_wysylki_jpk_v7k` (V7K) — nazwy ze stałych generatorów."""
+    return (
+        conn.execute(f"SELECT 1 FROM {tabela_prob} WHERE okres = ? AND srodowisko = 'prod' LIMIT 1", (okres,)).fetchone()
+        is not None
+    )
+
+
+def sciezka_pierwotnego(katalog: Path, rodzaj: str, okres: str, *, wyslany: bool) -> Path:
+    """Plik złożenia pierwotnego okresu. Dopóki nic z tego okresu nie poszło na bramkę produkcyjną, generacja
+    nadpisuje ten sam plik (podgląd i poprawki przed wysyłką). Gdy coś poszło, a złożenia nie ma (próba
+    nierozstrzygnięta albo odrzucona), plik wysłany jest dowodem, więc nowa generacja dostaje wolną nazwę
+    `_ponownie`, `_ponownie2`, ... i nie nadpisuje niczego."""
+    sciezka = katalog / f"{rodzaj}_{okres}.xml"
+    if not wyslany or not sciezka.exists():
+        return sciezka
+    numer = 1
+    while True:
+        sufiks = "_ponownie" if numer == 1 else f"_ponownie{numer}"
+        kandydat = katalog / f"{rodzaj}_{okres}{sufiks}.xml"
+        if not kandydat.exists():
+            return kandydat
+        numer += 1
+
+
 def generuj(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -623,13 +649,13 @@ def generuj(
     z rejestrów VAT (`jpk.dane.zbierz`, czysty
     konsument), buduje XML, waliduje wobec XSD (XML niewalidujący się
     nigdy nie wychodzi z programu —), wylicza plik w
-    `20_BIEZACE/{rok}/jpk/`, zapisuje go przez `core.plik_wyniku` i persystuje wiersz
+    zapisuje go przez `core.plik_wyniku` i persystuje wiersz
     `jpk_v7m_deklaracja`
     (ciągłość P_39 dla następnego okresu + dane dla uzgodnienia KPIR<->JPK,
     zadanie). Idempotentne na poziomie zapisu: wywołanie dla okresu
-    już wygenerowanego NADPISUJE poprzedni plik i wiersz — JPK nie jest
-    jeszcze wysłany (zasada storna dotyczy zaksięgowanych danych KPIR, nie
-    roboczego pliku deklaracji przed wysyłką).
+    już wygenerowanego NADPISUJE poprzedni plik i wiersz, dopóki nic z tego
+    okresu nie poszło na bramkę produkcyjną. Po wysyłce plik jest dowodem
+    (`sciezka_pierwotnego`, `sciezka_korekty`) i nie jest nadpisywany.
 
     Odczyt rejestrów, budowa XML, walidacja XSD i zapis wiersza są w
     JEDNEJ transakcji: plik i wiersz opisują TEN SAM snapshot rejestrów,
@@ -705,7 +731,9 @@ def generuj(
         sciezka_xml = (
             sciezka_korekty(katalog, "JPK_V7M", okres)
             if dane.cel_zlozenia == 2
-            else katalog / f"JPK_V7M_{okres}.xml"
+            else sciezka_pierwotnego(
+                katalog, "JPK_V7M", okres, wyslany=wyslano_na_prod(conn, "proba_wysylki_jpk", okres)
+            )
         )
 
         if tekst_uzasadnienia is not None:

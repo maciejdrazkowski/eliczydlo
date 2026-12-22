@@ -38,11 +38,11 @@ powstaje (`podatki.zeznanie_nieobslugiwane`, nigdy cichy zerowy wpis):
 * zaliczka zapłacona z groszami (poz. 103–136 są w pełnych złotych).
 
 Sposób zaliczek (P_17 kwartalny, P_18 uproszczony) idzie z profilu, a miesięczne nie zgłaszają
-nic. Pomijane, bo program ich nie prowadzi (pozycje opcjonalne w schemacie):
+nic. Składki społeczne zapłacone w roku idą do P_40 (art. 26 ust. 1 pkt 2 lit. a) z
+`dane.odliczenie_skladek_spolecznych`; ich zbieg tytułów (kod 05 10, README, sekcja „Co robi”) pilnuje
+`podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`, a inny kod tytułu to odmowa. Pomijane, bo program ich nie prowadzi (pozycje opcjonalne w schemacie):
 korekta (P_7), informacje dodatkowe (P_11–P_16 i P_19–P_21), zwolnienia (P_22–P_27),
-działy specjalne (P_33–P_37), składki społeczne (P_40 — z działalności
-zero, zbieg tytułów, kod 05 10, README, sekcja „Co robi”; inny kod
-tytułu to odmowa w `podatki.skladki_spoleczne.tryb_skladek_w_miesiacu`), ulgi P_42–P_49, część G.1–G.3 i G.5
+działy specjalne (P_33–P_37), ulgi P_42–P_49, część G.1–G.3 i G.5
 (P_51–P_66, P_68, P_69, P_71), doliczenia i podatek zagraniczny (P_75–
 P_77), PIT/O (P_79), podatek z art. 30g (P_91–P_102, P_116–P_129, P_138),
 P_139–P_144, część M (P_147–P_170), P_171, OPP (P_172–P_175), kontakt i
@@ -70,6 +70,9 @@ from eliczydlo.podatki import deklaracja, wplaty, zaliczki_sposob
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki.pit36l_roczny import DaneRoczneP36L
 from eliczydlo.podatki.wzory_pit36l import WzorPit36L, wzor_dla_roku
+
+#: Schemat ORD-ZU przyjmuje treść uzasadnienia do 2000 znaków (typ TTekstowy1).
+MAKS_ZNAKOW_UZASADNIENIA = 2000
 
 _GROSZ = Decimal("0.01")
 _ZLOTY = Decimal("1")
@@ -183,17 +186,21 @@ def zaliczki_miesieczne(
     return tuple(wynik)
 
 
-def sposob_zaliczek_roku(conn: sqlite3.Connection, rok: int, od_dzialalnosci: date | None = None) -> str:
+def sposob_zaliczek_roku(
+    conn: sqlite3.Connection, rok: int, od_dzialalnosci: date | None = None
+) -> str:
     """Sposób wpłacania zaliczek za `rok`: miesięczne, kwartalne albo uproszczone.
 
     Zeznanie informuje o kwartalnym (art. 44 ust. 3i) i uproszczonym (ust. 6d) sposobie, więc
     potrzebuje jednego sposobu za cały rok. Miesiące liczą się od pierwszego wpisu KPiR, tak jak
-    w `zaliczki_miesieczne`, a rok bez wpisów nie ma zaliczek do zgłoszenia. Profil rozstrzyga dzień
-    z `podatki.profil.dzien_profilu_w_okresie`, tak jak forma miesiąca."""
+    w `zaliczki_miesieczne`, a rok bez wpisów nie ma zaliczek do zgłoszenia. Każdy miesiąc bierze
+    profil z dnia, który rozstrzyga formę (`dzien_profilu_w_okresie`), jak w deklaracji."""
+    od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     miesiace = kpir_zamkniecie_roku.miesiace_roku(conn, rok)
     od = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     sposoby = {
-        zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od)) for m in miesiace
+        zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od))
+        for m in miesiace
     }
     if len(sposoby) > 1:
         raise PodatkiError(
@@ -293,12 +300,16 @@ def pozycje(
     strata_roku = max(-dochod, _ZERO)
     # „Suma odliczeń nie może przekroczyć dochodu z poz. 30” (objaśnienie
     # części F). `pit36l_roczny` ucina podstawę w zerze tym samym skutkiem.
-    p41 = min(dane.odliczenie_skladki_zdrowotnej, dochod_dodatni)
+    # Składki społeczne (poz. 40) odejmują się przed zdrowotną i stratą (art. 26 ust. 1 pkt 2 lit. a
+    # i art. 30c ust. 2 pkt 1), więc poz. 41 i podstawa liczą się z dochodu po nich.
+    p40 = min(dane.odliczenie_skladek_spolecznych, dochod_dodatni)
+    dochod_po_p40 = dochod_dodatni - p40
+    p41 = min(dane.odliczenie_skladki_zdrowotnej, dochod_po_p40)
     strata = dane.strata_odliczona
-    if strata + p41 > dochod_dodatni:
+    if strata + p41 > dochod_po_p40:
         raise PodatkiError(
             f"Rok {dane.rok}: odliczenie straty ({strata} zł) i składki zdrowotnej ({p41} zł) razem "
-            f"przekraczają dochód z poz. 30 ({dochod_dodatni} zł). Objaśnienia wzoru nie mówią, którą kwotę "
+            f"przekraczają dochód po składkach społecznych ({dochod_po_p40} zł). Objaśnienia wzoru nie mówią, którą kwotę "
             "wpisać w poz. 39 i 41 w takim przypadku. Złóż zeznanie ręcznie z wydruku "
             "`podatki pit36l --rok`.",
             kod="podatki.zeznanie_nieobslugiwane",
@@ -308,9 +319,9 @@ def pozycje(
     # oraz 61 i 66”; poz. 70: „Do kwoty z poz. 67 należy dodać kwotę z poz.
     # 68, a następnie odjąć kwotę z poz. 69”; poz. 72: „Od kwoty z poz. 70
     # należy odjąć kwotę z poz. 71” — poz. 39 to odliczona strata, poz. 41 składka,
-    # pozycje 35–38, 40, 42–49, 52, 61, 66, 68, 69 i 71 są zerowe (nieobsługiwane),
-    # więc 50 = 67 = 70 = 72.
-    p50 = dochod_dodatni - p41 - strata
+    # pozycje 35–38, 42–49, 52, 61, 66, 68, 69 i 71 są zerowe (nieobsługiwane),
+    # więc 50 = 67 = 70 = 72. Poz. 40 to składki społeczne zapłacone w roku, nie zero.
+    p50 = dochod_po_p40 - p41 - strata
     p73 = p50.quantize(_ZLOTY, rounding=ROUND_HALF_UP)
     if p73 != dane.podstawa_opodatkowania:
         raise AssertionError(f"poz. 73 {p73} ≠ podstawa {dane.podstawa_opodatkowania}")
@@ -356,6 +367,10 @@ def pozycje(
     if strata != _ZERO:
         tekstowe.append(PozycjaTekstowa("P_38", "pozarolnicza działalność gospodarcza", "P_39"))
         zeznanie.append(Pozycja("P_39", "Straty z lat ubiegłych", strata))
+    if p40 > _ZERO:
+        zeznanie.append(
+            Pozycja("P_40", "Składki na ubezpieczenia społeczne (art. 26 ust. 1 pkt 2 lit. a)", p40)
+        )
     if p41 > _ZERO:
         zeznanie.append(
             Pozycja("P_41", "Składki na ubezpieczenie zdrowotne (art. 30c ust. 2 pkt 2)", p41)
@@ -451,10 +466,9 @@ def buduj_xml(
 ) -> bytes:
     """XML zeznania, zwalidowany XSD wzoru PRZED zwróceniem (AGENTS.md, reguła
     twarda 8). `cel_zlozenia` 1 to złożenie, 2 to korekta złożonego zeznania
-    (P_6 w schemacie). Próg uzasadnienia sprawdza `podatki.korekta` przed
-    wywołaniem, nie tutaj. Podane uzasadnienie idzie do załącznika
-    `Zalacznik_ORD-ZU` (P_13), bo urząd dostaje je w pliku, a nie tylko w bazie.
-    Bez uzasadnienia załącznika nie ma.
+    (P_6 w schemacie). `uzasadnienie` (tylko przy korekcie) idzie do pliku w załączniku
+    `Zalacznik_ORD-ZU` (P_13), bo urząd ma je dostać w pliku, a nie tylko w bazie. Próg i jego
+    sprawdzenie są w `podatki.korekta` przed wywołaniem, nie tutaj. Bez uzasadnienia załącznika nie ma.
     Deterministyczny: brak daty wytworzenia w schemacie, kolejność
     elementów stała — dwa wywołania z tymi samymi danymi dają te same
     bajty."""
@@ -462,8 +476,15 @@ def buduj_xml(
         raise ValueError(f"CelZlozenia {cel_zlozenia} nie jest obsługiwany przez zeznanie PIT-36L")
     if uzasadnienie is not None and cel_zlozenia != 2:
         raise ValueError("Uzasadnienie przyczyn korekty dotyczy tylko CelZlozenia 2")
+    if uzasadnienie is not None and len(uzasadnienie) > MAKS_ZNAKOW_UZASADNIENIA:
+        raise PodatkiError(
+            f"Uzasadnienie korekty ma {len(uzasadnienie)} znaków, a załącznik ORD-ZU przyjmuje "
+            f"{MAKS_ZNAKOW_UZASADNIENIA}. Skróć je, plik nie powstał.",
+            kod="podatki.uzasadnienie_za_dlugie",
+        )
     ns = wzor.przestrzen_nazw
     nsb = wzor.pitb_przestrzen_nazw
+    nsmap: dict[str | None, str] = {None: ns, "zb": nsb}
 
     def el(parent: etree._Element, nazwa: str, tekst: str | None = None, *, przestrzen: str = ns, **atr: str) -> etree._Element:
         e = etree.SubElement(parent, f"{{{przestrzen}}}{nazwa}", **atr)
@@ -471,7 +492,7 @@ def buduj_xml(
             e.text = tekst
         return e
 
-    root = etree.Element(f"{{{ns}}}Deklaracja", nsmap={None: ns, "zb": nsb})
+    root = etree.Element(f"{{{ns}}}Deklaracja", nsmap=nsmap)
     naglowek = el(root, "Naglowek")
     el(
         naglowek,

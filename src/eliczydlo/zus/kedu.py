@@ -1,5 +1,5 @@
 """Pliki KEDU 5.7: deklaracja ZUS DRA za miesiąc oraz zgłoszenia ZUS: ZUA i ZZA (`buduj_zgloszenie_xml`),
-ZWUA (`buduj_wyrejestrowanie_xml`).
+ZWUA (`buduj_wyrejestrowanie_xml`). Zgłoszenia ZPA nie ma: spółka z KRS zgłasza dane do US (NIP-8).
 
 Zakres: płatnik to ubezpieczony opłacający składki wyłącznie za siebie,
 kod tytułu ubezpieczenia 05 10/05 12 (składki standardowe: przy zbiegu

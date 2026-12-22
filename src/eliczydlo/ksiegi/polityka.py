@@ -42,12 +42,13 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Literal, TypeVar
+from typing import Any, Literal, TypeVar
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db, dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import plan_kont as ksiegi_plan_kont
 
 ZalacznikSprawozdania = Literal["1", "4", "5"]
 WariantRzis = Literal["porownawczy", "kalkulacyjny"]
@@ -259,11 +260,22 @@ def ustal(
     musi być pierwszym dniem okresu obrotowego, bo tylko okres mówi, gdzie
     zaczyna się rok obrotowy.
 
-    Poprzednia polityka, jeżeli jest otwarta, zostaje DOMKNIĘTA dniem
-    poprzedzającym — nie nadpisana. To jest różnica, na której stoi cała
-    tabela: okresy już zamknięte mają zostać policzone regułami, które
-    wtedy obowiązywały, a nadpisanie wiersza odbierałoby im to bez
-    śladu (akapit „koszt cofnięcia").
+    Poprzednia polityka, jeżeli obowiązuje w dniu `obowiazuje_od`, zostaje
+    DOMKNIĘTA dniem poprzedzającym — nie nadpisana. Okresy już zamknięte mają
+    zostać policzone regułami, które wtedy obowiązywały, a nadpisanie wiersza
+    odbierałoby im to bez śladu (akapit „koszt cofnięcia").
+
+    Polityka, która zaczyna się dokładnie w `obowiazuje_od` (okres jeszcze
+    niezamknięty), jest ZASTĘPOWANA: poprawka pomyłkowego załącznika albo
+    konta emerytalnego nie wymaga nowego dnia. Wersja sprzed zmiany trafia do
+    dziennika jako `dane_przed`.
+
+    Nowa polityka, która zaczyna się przed już istniejącymi, dostaje koniec
+    dniem poprzedzającym następną.
+
+    Odmowa, gdy jakikolwiek okres zamknięty obejmuje dzień `obowiazuje_od` lub
+    późniejszy: pieczęć zamkniętego okresu wskazuje politykę po id, więc każda
+    zmiana tych dni zmieniałaby zapieczętowane sprawozdanie.
 
     Domknięcie jest tu, a nie po stronie wołającego, bo warunek „najwyżej
     jedna polityka otwarta" pilnuje indeks `uq_polityka_rachunkowosci_
@@ -284,6 +296,13 @@ def ustal(
             f"Konto emerytalne „{konto_emerytalne}” nie jest analityką konta 405 "
             "(np. 405.EMER). Część emerytalna składki wykazuje się w analityce, "
             "bo samo konto 405 to wszystkie ubezpieczenia społeczne."
+        )
+    if konto_emerytalne is not None and ksiegi_plan_kont.konto(conn, konto_emerytalne) is None:
+        raise ValueError(
+            f"Konta „{konto_emerytalne}” nie ma w planie kont. Literówka w analityce "
+            "dałaby zero w wierszu „w tym: emerytalne”, a kwota składki zniknęłaby "
+            "ze sprawozdania. Popraw numer albo dodaj konto poleceniem "
+            "`ksiegi konto dodaj`."
         )
     if metoda_wyceny is not None and not metoda_wyceny.strip():
         raise ValueError(
@@ -309,68 +328,158 @@ def ustal(
             f"okres „{okres.nazwa}” zaczyna się {okres.data_od.isoformat()}. "
             "Uchwała może zapaść później, ale zmiana wchodzi od początku roku."
         )
+    _wymagaj_okres_niezamkniety_od(conn, obowiazuje_od)
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
-        otwarta = conn.execute(
-            "SELECT id, obowiazuje_od FROM polityka_rachunkowosci "
-            "WHERE obowiazuje_do IS NULL"
+        tu = conn.execute(
+            "SELECT * FROM polityka_rachunkowosci WHERE obowiazuje_od = ?",
+            (obowiazuje_od.isoformat(),),
         ).fetchone()
-        if otwarta is not None:
-            poprzednia_od = date.fromisoformat(str(otwarta["obowiazuje_od"]))
-            if poprzednia_od >= obowiazuje_od:
-                raise ValueError(
-                    f"Otwarta polityka rachunkowości obowiązuje od "
-                    f"{poprzednia_od.isoformat()}, czyli nie wcześniej niż nowa "
-                    f"({obowiazuje_od.isoformat()}). Nowa polityka zaczyna się "
-                    "po poprzedniej — inaczej nie dałoby się rozstrzygnąć, "
-                    "która obowiązuje w dniach wspólnych."
-                )
-            koniec = date.fromordinal(obowiazuje_od.toordinal() - 1)
+        dane_przed: dict[str, Any] | None
+        if tu is not None:
+            przed = _z_wiersza(tu)
             conn.execute(
-                "UPDATE polityka_rachunkowosci SET obowiazuje_do = ? WHERE id = ?",
-                (koniec.isoformat(), int(otwarta["id"])),
+                """
+                UPDATE polityka_rachunkowosci
+                   SET uchwala_data = ?, uchwala_oznaczenie = ?,
+                       zalacznik_sprawozdania = ?, wariant_rzis = ?,
+                       odroczony_podatek = ?, amortyzacja_bilansowa = ?,
+                       prog_istotnosci_rmk = ?, leasing = ?,
+                       rachunek_przeplywow = ?, konto_emerytalne = ?,
+                       metoda_wyceny = ?
+                 WHERE id = ?
+                """,
+                (
+                    uchwala_data.isoformat(),
+                    uchwala_oznaczenie.strip(),
+                    zalacznik_sprawozdania,
+                    wariant_rzis,
+                    odroczony_podatek,
+                    amortyzacja_bilansowa,
+                    str(prog_istotnosci_rmk),
+                    leasing,
+                    rachunek_przeplywow,
+                    konto_emerytalne,
+                    None if metoda_wyceny is None else metoda_wyceny.strip(),
+                    przed.id,
+                ),
             )
-        cur = conn.execute(
-            """
-            INSERT INTO polityka_rachunkowosci (
-                obowiazuje_od, obowiazuje_do, uchwala_data, uchwala_oznaczenie,
-                zalacznik_sprawozdania, wariant_rzis, odroczony_podatek,
-                amortyzacja_bilansowa, prog_istotnosci_rmk, leasing,
-                rachunek_przeplywow, konto_emerytalne, metoda_wyceny
-            ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                obowiazuje_od.isoformat(),
-                uchwala_data.isoformat(),
-                uchwala_oznaczenie.strip(),
-                zalacznik_sprawozdania,
-                wariant_rzis,
-                odroczony_podatek,
-                amortyzacja_bilansowa,
-                str(prog_istotnosci_rmk),
-                leasing,
-                rachunek_przeplywow,
-                konto_emerytalne,
-                None if metoda_wyceny is None else metoda_wyceny.strip(),
-            ),
-        )
-        polityka_id = db.wymagany_lastrowid(cur)
+            polityka_id = przed.id
+            operacja = "zastapienie_polityki_rachunkowosci"
+            dane_przed = _slad(przed)
+        else:
+            dane_przed = None
+            poprzednia = conn.execute(
+                "SELECT * FROM polityka_rachunkowosci "
+                "WHERE obowiazuje_od < ? AND COALESCE(obowiazuje_do, ?) >= ?",
+                (obowiazuje_od.isoformat(), _KONIEC_SWIATA, obowiazuje_od.isoformat()),
+            ).fetchone()
+            if poprzednia is not None:
+                przed = _z_wiersza(poprzednia)
+                koniec = date.fromordinal(obowiazuje_od.toordinal() - 1)
+                conn.execute(
+                    "UPDATE polityka_rachunkowosci SET obowiazuje_do = ? WHERE id = ?",
+                    (koniec.isoformat(), przed.id),
+                )
+                dane_przed = _slad(przed)
+            nastepna = conn.execute(
+                "SELECT MIN(obowiazuje_od) AS od FROM polityka_rachunkowosci "
+                "WHERE obowiazuje_od > ?",
+                (obowiazuje_od.isoformat(),),
+            ).fetchone()
+            obowiazuje_do: date | None = None
+            if nastepna["od"] is not None:
+                obowiazuje_do = date.fromordinal(
+                    date.fromisoformat(str(nastepna["od"])).toordinal() - 1
+                )
+            cur = conn.execute(
+                """
+                INSERT INTO polityka_rachunkowosci (
+                    obowiazuje_od, obowiazuje_do, uchwala_data, uchwala_oznaczenie,
+                    zalacznik_sprawozdania, wariant_rzis, odroczony_podatek,
+                    amortyzacja_bilansowa, prog_istotnosci_rmk, leasing,
+                    rachunek_przeplywow, konto_emerytalne, metoda_wyceny
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    obowiazuje_od.isoformat(),
+                    None if obowiazuje_do is None else obowiazuje_do.isoformat(),
+                    uchwala_data.isoformat(),
+                    uchwala_oznaczenie.strip(),
+                    zalacznik_sprawozdania,
+                    wariant_rzis,
+                    odroczony_podatek,
+                    amortyzacja_bilansowa,
+                    str(prog_istotnosci_rmk),
+                    leasing,
+                    rachunek_przeplywow,
+                    konto_emerytalne,
+                    None if metoda_wyceny is None else metoda_wyceny.strip(),
+                ),
+            )
+            polityka_id = db.wymagany_lastrowid(cur)
+            operacja = "ustalenie_polityki_rachunkowosci"
         core_dziennik.zapisz(
             conn,
-            operacja="ustalenie_polityki_rachunkowosci",
+            operacja=operacja,
             encja="polityka_rachunkowosci",
             encja_id=polityka_id,
-            dane_po={
-                "obowiazuje_od": obowiazuje_od.isoformat(),
-                "uchwala": f"{uchwala_oznaczenie.strip()} z {uchwala_data.isoformat()}",
-                "zalacznik_sprawozdania": zalacznik_sprawozdania,
-                "wariant_rzis": wariant_rzis,
-                "odroczony_podatek": odroczony_podatek,
-                "amortyzacja_bilansowa": amortyzacja_bilansowa,
-                "prog_istotnosci_rmk": str(prog_istotnosci_rmk),
-                "leasing": leasing,
-                "rachunek_przeplywow": rachunek_przeplywow,
-                "konto_emerytalne": konto_emerytalne,
-            },
+            dane_przed=dane_przed,
+            dane_po=_slad(_wczytaj(conn, polityka_id)),
         )
     return polityka_id
+
+
+def _wymagaj_okres_niezamkniety_od(conn: sqlite3.Connection, od: date) -> None:
+    """Odmowa, gdy okres zamknięty obejmuje dzień `od` albo późniejszy.
+
+    Zamknięcie okresu wpisuje do pieczęci `polityka_id` obowiązującej w jego
+    ostatnim dniu. Polityka zmieniona wstecz od `od` zmieniłaby więc regułę,
+    którą zapieczętowano, a wpis w dzienniku by tego nie pokazał.
+    """
+    conn.row_factory = sqlite3.Row
+    zamkniety = conn.execute(
+        """
+        SELECT o.nazwa, o.data_do FROM okres_obrotowy AS o
+         WHERE o.data_do >= ?
+           AND (o.status = 'zamkniety'
+                OR EXISTS (SELECT 1 FROM zamkniecie_okresu AS z WHERE z.okres_id = o.id))
+         ORDER BY o.data_do
+         LIMIT 1
+        """,
+        (od.isoformat(),),
+    ).fetchone()
+    if zamkniety is not None:
+        raise ValueError(
+            f"Okres „{zamkniety['nazwa']}” jest zamknięty, a polityka od "
+            f"{od.isoformat()} obejmowałaby jego dni. Sprawozdanie zamkniętego okresu "
+            "liczy się regułami z pieczęci, więc zmiana wstecz zmieniłaby je bez śladu. "
+            "Polityka może zacząć się dopiero od pierwszego dnia okresu, który nie jest zamknięty."
+        )
+
+
+def _slad(p: PolitykaRachunkowosci) -> dict[str, Any]:
+    """Pełna treść wiersza polityki, do dziennika (`dane_przed` i `dane_po`)."""
+    return {
+        "obowiazuje_od": p.obowiazuje_od.isoformat(),
+        "obowiazuje_do": None if p.obowiazuje_do is None else p.obowiazuje_do.isoformat(),
+        "uchwala_data": p.uchwala_data.isoformat(),
+        "uchwala_oznaczenie": p.uchwala_oznaczenie,
+        "zalacznik_sprawozdania": p.zalacznik_sprawozdania,
+        "wariant_rzis": p.wariant_rzis,
+        "odroczony_podatek": p.odroczony_podatek,
+        "amortyzacja_bilansowa": p.amortyzacja_bilansowa,
+        "prog_istotnosci_rmk": str(p.prog_istotnosci_rmk),
+        "leasing": p.leasing,
+        "rachunek_przeplywow": p.rachunek_przeplywow,
+        "konto_emerytalne": p.konto_emerytalne,
+        "metoda_wyceny": p.metoda_wyceny,
+    }
+
+
+def _wczytaj(conn: sqlite3.Connection, polityka_id: int) -> PolitykaRachunkowosci:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM polityka_rachunkowosci WHERE id = ?", (polityka_id,)
+    ).fetchone()
+    return _z_wiersza(wiersz)

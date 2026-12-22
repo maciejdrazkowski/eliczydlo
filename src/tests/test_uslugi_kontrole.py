@@ -34,9 +34,10 @@ from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import kontrole
 from eliczydlo.uslugi import skrzynka
-from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat, zasiej_zbieg_tytulow
 
 GRUDZIEN_2026 = date(2026, 12, 8)
 LIPIEC_2026 = date(2026, 7, 8)
@@ -984,6 +985,47 @@ def test_ulga_90_dni_wierzyciel_ma_wariant_z_doradca(
     assert "art. 89a ust. 3a" in w.zdanie
     assert "doradcą podatkowym" in w.zdanie
     assert "rekomendację" in w.naprawa
+
+
+def test_ulga_cit_poza_dwoma_latami_zostaje_tylko_faktem_vat(
+    cfg_spolka: Konfiguracja, conn_ksiegi: sqlite3.Connection
+):
+    """Rozrachunek z 5.01.2023 (termin 10.01.2023): od końca roku wystawienia 2025 minęły 2 lata, więc
+    ulga z art. 18f ust. 10 pkt 2 CIT nie czeka na wpis (kandydat nie powstaje). Dzień 10.06.2026 to 1247 dni
+    po terminie, a fakt VAT (art. 89b) zostaje osobną pozycją."""
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(conn_ksiegi, strona="Ma", data=date(2023, 1, 5)),
+        termin=date(2023, 1, 10),
+    )
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn_ksiegi, dzisiaj=date(2026, 6, 10))
+    tytuly = [p.identyfikator for p in wynik.pozycje]
+    assert f"kontrola:dluznik-90:{rid}" not in tytuly
+    assert f"kontrola:vat-dluznik-90:{rid}" in tytuly
+
+
+def test_ulga_cit_nie_dotyczy_ryczaltu_od_dochodow_spolek(
+    cfg_spolka: Konfiguracja, conn_ksiegi: sqlite3.Connection
+):
+    """Spółka na ryczałcie od dochodów spółek (art. 18aa): ulga z art. 18f nie wchodzi do zeznania, więc
+    pozycja CIT nie powstaje mimo rozrachunku 90 dni po terminie i w oknie dwóch lat. Fakt VAT zostaje."""
+    uslugi_cit.ustal_profil(
+        conn_ksiegi,
+        kontekst=kontekst_testowy("profil ryczałtu"),
+        obowiazuje_od=date(2020, 1, 1),
+        status_podatnika="ryczalt",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test",
+    )
+    rid = ksiegi_rozrachunki.otworz_rozrachunek(
+        conn_ksiegi,
+        zapis_id=_zapis_rozrachunkowy(conn_ksiegi, strona="Ma", data=date(2026, 1, 5)),
+        termin=date(2026, 1, 10),
+    )
+    wynik = skrzynka.skrzynka_pracy(cfg_spolka, conn_ksiegi, dzisiaj=date(2026, 6, 10))
+    tytuly = [p.identyfikator for p in wynik.pozycje]
+    assert f"kontrola:dluznik-90:{rid}" not in tytuly
+    assert f"kontrola:vat-dluznik-90:{rid}" in tytuly
 
 
 def test_prog_skali_pozycja_w_granicy_osiemdziesieciu_procent(

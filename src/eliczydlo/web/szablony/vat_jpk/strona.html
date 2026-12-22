@@ -156,6 +156,13 @@
       {{ wybor("status_vat", "Status VAT", kartoteka_spolki.statusy, prefiks="vat-spolki-") }}
       {{ pole("podstawa", "Podstawa (skąd wiadomo)", podpowiedz="np. zgłoszenie VAT-R albo zwolnienie z art. 113", prefiks="vat-spolki-") }}
     {% endcall %}
+    <p class="przytlumiony">Popraw wpis zmienia status i podstawę okresu, który zaczyna się tą datą. Wymaga powodu, zostaje w dzienniku z wartością przed i po. Okres, który jest już w złożonym JPK, program odmawia.</p>
+    {% call formularz("/vat-jpk/spolka/popraw", "wynik-vat-spolki-popraw", kartoteka_spolki.token, "Popraw wpis od tej daty") %}
+      {{ pole("obowiazuje_od", "Początek poprawianego okresu", kartoteka_spolki.dzisiaj, typ="date", prefiks="vat-spolki-popraw-") }}
+      {{ wybor("status_vat", "Status VAT", kartoteka_spolki.statusy, prefiks="vat-spolki-popraw-") }}
+      {{ pole("podstawa", "Podstawa (skąd wiadomo)", podpowiedz="np. zgłoszenie VAT-R albo zwolnienie z art. 113", prefiks="vat-spolki-popraw-") }}
+      {{ pole("powod", "Powód korekty", podpowiedz="co było wpisane źle i dlaczego", prefiks="vat-spolki-popraw-") }}
+    {% endcall %}
   </details>
 </section>
 {% endif %}

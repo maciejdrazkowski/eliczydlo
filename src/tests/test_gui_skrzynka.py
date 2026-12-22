@@ -1158,6 +1158,8 @@ def test_formularz_zdarzenia_ma_wykreslenie_i_wola_usluge(qtbot, monkeypatch, wa
         return None
 
     monkeypatch.setattr(polecenia, "zapisz_zdarzenie_podmiotu", zapisz)
+    # Zapis zdarzenia pyta o rodzaj i datę przed wysłaniem; test je potwierdza.
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
     ekran = _ekran(qtbot, cfg, watek)
     indeks = ekran._zdarzenie_rodzaj.findData("wykreslenie")
     assert indeks >= 0
@@ -1218,13 +1220,13 @@ def test_zapis_zdarzenia_bez_potwierdzenia_nic_nie_wola(qtbot, monkeypatch, wate
 
 
 def test_cel_spoza_mapy_okna_wylacza_przycisk_z_powodem(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
-    """Usługa może nadać etykietę, której okno nie ma dla tej formy prawnej (np. „Księgi rachunkowe”
+    """Usługa może nadać etykietę, której okno nie ma dla tej formy prawnej (np. „Księgi”
     na KPiR). Przycisk zostaje wyłączony z powodem, a nie włączony i martwy."""
     cfg, watek, _ = watek_gotowy
     _podmien(
         monkeypatch,
         _skrzynka_sztuczna(
-            (_pozycja(zrodlo="Przekształcenie", cel_nawigacji="Księgi rachunkowe"),)
+            (_pozycja(zrodlo="Przekształcenie", cel_nawigacji="Księgi"),)
         ),
     )
     ekran = _ekran(qtbot, cfg, watek)

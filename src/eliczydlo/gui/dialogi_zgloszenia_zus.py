@@ -3,13 +3,13 @@
 Wybór: rodzaj (ZUA, ZZA albo ZWUA), osoba (właściciel albo umowa z kartoteki płacowej),
 przy ZWUA kod przyczyny wyrejestrowania.
 Przycisk woła `polecenia.zapisz_zgloszenie_zus` na wątku roboczym, czyli usługę `zgloszenie_zus`,
-którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-wspolnika`. Okno niczego
+którą wołają też CLI `zus zgloszenie`, `zus wyrejestrowanie`, `zus zgloszenie-wspolnika` i `zus zgloszenie-platnika`. Okno niczego
 nie liczy i nie składa XML: pokazuje ścieżkę pliku, SHA-256 i wydruk kontrolny bez PESEL-u
 i nazwiska. Odmowa wraca wyjątkiem domenowym: router błędów pokazuje okno, a panel zostawia ten sam
 komunikat pod przyciskiem.
 
-Spółka wpisana do KRS nie składa tu ZPA: dane uzupełniające składa poza programem (NIP-8 do urzędu
-skarbowego). Wysyłkę robi człowiek."""
+Spółka z KRS nie zgłasza ZPA: dane uzupełniające idą do US (NIP-8), więc panel tego rodzaju nie oferuje.
+Wysyłkę robi człowiek."""
 
 from __future__ import annotations
 

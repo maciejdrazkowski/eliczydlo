@@ -2282,3 +2282,79 @@ def przygotuj_mzp_styczen_2027(cfg, conn, kontekst, *, rok_zamkniety: bool = Tru
     _stopa(cfg, conn, kontekst)
     umowa_id = _umowa(cfg, conn, kontekst, imie="Anna", nazwisko="Testowa", obowiazuje_od_tekst="2026-01-01")
     _lista_zatwierdzona(cfg, conn, kontekst, "2026-12", [(umowa_id, "6000.00")])
+
+
+# --- okres zasiłkowy: art. 8 ust. 1 i art. 9 ustawy zasiłkowej ----------------------------------
+
+
+def _zasilki_chorobowe_miesiac_po_miesiacu(cfg, conn, kontekst, jan, zakresy, *, przyczyna_100: str = "brak") -> None:
+    for miesiac, od, do in zakresy:
+        uslugi_place.dodaj_nieobecnosc_zus_rsa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            **_zasilek(
+                jan,
+                miesiac_naleznosci=miesiac,
+                okres_od_tekst=od,
+                okres_do_tekst=do,
+                przyczyna_100=przyczyna_100,
+            ),
+        )
+
+
+def test_chorobowy_ponad_182_dni_okresu_zasilkowego_odmawia_przed_zapisem(tmp_path, conn, kontekst):
+    # Ręcznie: marzec 31 + kwiecień 30 + maj 31 + czerwiec 30 + lipiec 31 = 153 dni, sierpień 1–29 to 29 dni,
+    # razem 182 (dopuszczalne). Wrzesień 1 dzień daje 182 + 1 = 183 > 182, a przerwa od 29.08 do 1.09 to 2 dni (≤ 60).
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-01-01")
+    _zasilki_chorobowe_miesiac_po_miesiacu(
+        cfg,
+        conn,
+        kontekst,
+        jan,
+        [
+            ("2026-03", "2026-03-01", "2026-03-31"),
+            ("2026-04", "2026-04-01", "2026-04-30"),
+            ("2026-05", "2026-05-01", "2026-05-31"),
+            ("2026-06", "2026-06-01", "2026-06-30"),
+            ("2026-07", "2026-07-01", "2026-07-31"),
+            ("2026-08", "2026-08-01", "2026-08-29"),
+        ],
+    )
+    assert _liczba_zasilkow(conn) == 6
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zasilki_chorobowe_miesiac_po_miesiacu(
+            cfg, conn, kontekst, jan, [("2026-09", "2026-09-01", "2026-09-01")]
+        )
+    assert blad.value.kod == "place.okres_zasilkowy"
+    assert _liczba_zasilkow(conn) == 6
+
+
+def test_chorobowy_w_ciazy_limit_270_dni_odmawia_przy_275(tmp_path, conn, kontekst):
+    # Ręcznie: marzec–październik to 31+30+31+30+31+31+30+31 = 245 dni (wszystkie zasiłki w ciąży, bez przerw),
+    # więc listopad 1–30 daje 245 + 30 = 275 > 270 (art. 8 ust. 1, niezdolność w trakcie ciąży).
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    jan = _osoba(cfg, conn, kontekst, 1, imie="Jan", nazwisko="Zasilkowy", obowiazuje_od_tekst="2026-01-01")
+    miesiace = [
+        ("2026-03", "2026-03-01", "2026-03-31"),
+        ("2026-04", "2026-04-01", "2026-04-30"),
+        ("2026-05", "2026-05-01", "2026-05-31"),
+        ("2026-06", "2026-06-01", "2026-06-30"),
+        ("2026-07", "2026-07-01", "2026-07-31"),
+        ("2026-08", "2026-08-01", "2026-08-31"),
+        ("2026-09", "2026-09-01", "2026-09-30"),
+        ("2026-10", "2026-10-01", "2026-10-31"),
+    ]
+    _zasilki_chorobowe_miesiac_po_miesiacu(cfg, conn, kontekst, jan, miesiace, przyczyna_100="ciaza")
+    assert _liczba_zasilkow(conn) == 8
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zasilki_chorobowe_miesiac_po_miesiacu(
+            cfg, conn, kontekst, jan, [("2026-11", "2026-11-01", "2026-11-30")], przyczyna_100="ciaza"
+        )
+    assert blad.value.kod == "place.okres_zasilkowy"
+    assert _liczba_zasilkow(conn) == 8
