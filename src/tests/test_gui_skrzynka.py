@@ -785,6 +785,46 @@ def test_pytanie_przed_zapisem_zdarzenia_mowi_jak_wycofac_date(qtbot, watek_goto
     assert "Wycofaj wybraną datę" in pytania[0]
 
 
+def test_otwarcie_likwidacji_mowi_o_okresie_przed_i_dekretach(qtbot, watek_gotowy, monkeypatch):
+    """Komunikat po otwarciu podaje, że okres przed otwarciem jest nadal otwarty i ile dekretów przeszło do
+    okresu likwidacji, jak CLI. Bez tego właściciel nie wie, że okres przed likwidacją czeka na zamknięcie.
+
+    MUTACJA-DOWÓD: stary komunikat (bez stanu okresu i liczby dekretów) czerwieni asercje o treści."""
+    from PySide6.QtCore import QDate
+
+    cfg, watek, _ = watek_gotowy
+    informacje: list[str] = []
+
+    def otworz(cfg_, conn, *, kontekst, data_tekst, podstawa, koniec_roku_tekst):
+        return uslugi_likwidacja.WynikOtwarcia(
+            likwidacja_id=1,
+            data_otwarcia=date(2026, 10, 1),
+            ostatni_dzien_okresu_przed=date(2026, 9, 30),
+            okres_przed_id=1,
+            okres_przed_nazwa="2026/II",
+            okres_przed_zamkniety=False,
+            okres_likwidacji_nazwa="likwidacja 2026",
+            koniec_okresu_likwidacji=date(2026, 12, 31),
+            przeniesione_dekrety=3,
+        )
+
+    monkeypatch.setattr(polecenia, "otworz_likwidacje", otworz)
+    monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda _rodzic, _tytul, tekst, *_a, **_k: informacje.append(tekst)
+    )
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._likwidacja_data.setDate(QDate(2026, 10, 1))
+    ekran._likwidacja_podstawa.setText("uchwała 2/2026")
+    qtbot.waitUntil(lambda: not ekran._zajety, timeout=5000)
+
+    ekran._przycisk_likwidacja.click()
+    qtbot.waitUntil(lambda: len(informacje) == 1, timeout=5000)
+
+    assert "Okres 2026/II kończy się 2026-09-30. Jest nadal otwarty" in informacje[0]
+    assert "Dekrety z datą od dnia otwarcia przypisane do okresu likwidacji: 3." in informacje[0]
+
+
 # --- prowadzenie do ekranu naprawy --------------------------------------
 
 

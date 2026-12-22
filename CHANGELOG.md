@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Skrzynka: komunikat po otwarciu likwidacji mówi, czy okres przed otwarciem jest nadal otwarty (wtedy wskazuje przycisk „Zamknij okres…”), i podaje liczbę dekretów przeniesionych do okresu likwidacji, tak jak CLI.
 - Skrzynka: pytanie przed zapisem zdarzenia podmiotu mówi, jak wycofać datę (przyciski „Pokaż zapisane daty” i „Wycofaj wybraną datę”), zamiast twierdzić, że z okna się jej nie cofnie.
 - Skrzynka: po „Pokaż zapisane daty” napis nad tabelą dalej opisuje bieżącą skrzynkę, a nie zostaje na „Ładowanie…”.
 - Etykieta adresu usługodawcy na formularzu zakupu zagranicznego mówi, że bez adresu JPK odmawia wiersza przy imporcie usług, a przy dostawie z art. 17 adres idzie do faktury.

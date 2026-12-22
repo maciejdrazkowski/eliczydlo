@@ -1289,12 +1289,25 @@ class EkranSkrzynka(QWidget):
         self._potwierdzono()
         self._likwidacja_podstawa.clear()
         self._likwidacja_koniec_roku.clear()
+        # Te same dwie informacje co CLI `ksiegi likwidacja otworz`: czy okres przed otwarciem czeka na
+        # zamknięcie oraz ile dekretów przeszło do okresu likwidacji.
+        if wynik.okres_przed_zamkniety:
+            stan_przed = "Był już zamknięty."
+        else:
+            stan_przed = "Jest nadal otwarty: zamknij go przyciskiem „Zamknij okres…”."
+        zdanie_dekrety = (
+            f" Dekrety z datą od dnia otwarcia przypisane do okresu likwidacji: {wynik.przeniesione_dekrety}."
+            if wynik.przeniesione_dekrety
+            else ""
+        )
         QMessageBox.information(
             self,
             "Otwarcie likwidacji",
             f"Otwarto likwidację z dniem {wynik.data_otwarcia.isoformat()}. "
             f"Okres {wynik.okres_przed_nazwa} kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()}. "
-            f"Okres likwidacji {wynik.okres_likwidacji_nazwa} trwa do {wynik.koniec_okresu_likwidacji.isoformat()}.",
+            f"{stan_przed} "
+            f"Okres likwidacji {wynik.okres_likwidacji_nazwa} trwa do {wynik.koniec_okresu_likwidacji.isoformat()}."
+            f"{zdanie_dekrety}",
         )
 
     def _ogloszenie_zapisane(self, wynik: uslugi_likwidacja.WynikOgloszenia) -> None:
