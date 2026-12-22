@@ -4,7 +4,12 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ## Nieopublikowane
 
+### Dodano
+- Wycena zobowiązań w walucie obcej na dzień bilansowy: `ksiegi wycena zobowiazania --okres N`, przycisk w oknie Zamknięcie i formularz na stronie. Kurs średni NBP z ostatniej tabeli ogłoszonej nie później niż dzień bilansowy, z numerem tabeli. Różnica idzie na 755 (strata) albo 750 (zysk) na dzień bilansowy, a pierwszego dnia następnego okresu wraca dekretem odwracającym. Brak kursu odmawia bez zapisu. Błędną wycenę cofa `ksiegi wycena cofnij --wycena N` stornem.
+- Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
+
 ### Naprawiono
+- Zamknięcie roku odmawia tylko przy zobowiązaniach w walucie obcej bez wyceny na dzień bilansowy. Odmowa podaje numery rozrachunków i polecenie wyceny. Wyceniona pozycja nie blokuje zamknięcia, a kontrola zgodności z księgą widzi zapisaną wycenę.
 - Faktura IOSS jest odmawiana od razu, bez wcześniejszych kontroli zgłoszenia, progu i stawki państwa, z odsyłaczem do zestawienia miesięcznego (`oss ioss-zestawienie-dodaj`), w którym sprzedaż IOSS się wpisuje.
 - Plany kont, które powstały przed wzorcem, dostają konta 138 Kredyty i pożyczki krótkoterminowe oraz 802 Pozostałe kapitały rezerwowe. Konta już obecne w planie zostają bez zmian.
 - Teka dla księgowej: lista braków nie zgłasza już raportów kasy (RO) ani dokumentów WEW jako braków, bo są w pliku CSV sprzedaży. WNT i import towarów z rejestru nabyć są na liście z liczbą wierszy oraz kwotami netto i VAT, bez wycofanych wpisów.
