@@ -276,6 +276,31 @@ def test_domkniecie_po_numerze_z_sesji_uzupelnia_kolumne_3(baza_ksiegowa, ustawi
     assert wiersze(baza_ksiegowa, zapytanie, faktura_id) == [(_NR_KSEF,)]
 
 
+def test_domkniecie_eksportuje_rok_wpisu_kpir_a_nie_rok_z_numeru(baza_ksiegowa, ustawienia):
+    """C218#4. Usługa wykonana 31.12.2026, faktura wystawiona 4.01.2027 nosi numer z 2027 roku, a wpis KPiR
+    jest w 2026, bo dzień przychodu wynika z daty sprzedaży. Domknięcie po numerze KSeF ma eksportować rok
+    wpisu, czyli `kpir-2026.csv`, a nie rok z numeru faktury (`kpir-2027.csv`)."""
+    faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET status = 'wyslana', nr_ksef = ?, numer = 'FV/2027/1' WHERE id = ?",
+        (_NR_KSEF, faktura_id),
+    )
+    baza_ksiegowa.commit()
+    assert wiersze(
+        baza_ksiegowa,
+        "SELECT rok FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?",
+        faktura_id,
+    ) == [(2026,)]
+
+    wynik = uslugi_ksef.domknij_ksiegi_po_numerze(
+        ustawienia.cfg, baza_ksiegowa, faktura_id, kontekst=kontekst_testowy()
+    )
+
+    nazwy = {sciezka.name for sciezka in wynik.eksport}
+    assert "kpir-2026.csv" in nazwy
+    assert "kpir-2027.csv" not in nazwy
+
+
 @pokrywa_mutacje("zadeklaruj_przypadek_offline")
 def test_przypadek_ze_strony_zapisuje_kolumny_faktury_i_dziennik(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     faktura_id = _faktura_offline(baza_ksiegowa, ustawienia.cfg)
