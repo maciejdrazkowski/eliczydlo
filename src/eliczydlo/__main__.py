@@ -6686,6 +6686,7 @@ def _polecenie_ksef_srodowisko_offline(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "ksef srodowisko offline"),
             faktura_id=args.faktura_id,
             srodowisko=args.srodowisko,
+            potwierdzono_zmiane=args.potwierdzam,
         )
     except KsefError as e:
         print(f"BŁĄD: {e}")
@@ -8165,6 +8166,39 @@ def _polecenie_ksef_certyfikat_wniosek(args: argparse.Namespace) -> int:
             "na fakturach wystawionych w trybie offline24."
         )
     return 0
+
+def _polecenie_ksef_odrzuc_numer_zajety(args: argparse.Namespace) -> int:
+    """`ksef odrzuc-numer-zajety` — próba z 440, pod numerem faktury jest INNY dokument. Faktura staje się
+    'odrzucona' z powodem i wystawia się zastępczą. Ta sama funkcja co okno i strona:
+    `uslugi.ksef.odrzuc_numer_zajety`."""
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = uslugi_ksef.odrzuc_numer_zajety(
+            conn,
+            kontekst=_kontekst(cfg, "ksef odrzuc numer zajety"),
+            proba_id=args.proba,
+            uzasadnienie=args.uzasadnienie,
+            potwierdzono=args.potwierdzam,
+        )
+    except KsefError as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+    conn.close()
+
+    print(
+        f"Próba id={wynik.proba_id} zamknięta jako odrzucona: numer {wynik.numer} jest zajęty "
+        "przez inny dokument w KSeF."
+    )
+    print(f"  uzasadnienie: {args.uzasadnienie}")
+    print(
+        "  W dzienniku zdarzeń zapisane jako faktura_numer_zajety_recznie. Fakturę zastępczą "
+        f"wystaw poleceniem `faktury wystaw ... --zastepuje {wynik.numer}`."
+    )
+    return 0
+
 
 def _polecenie_ksef_rozstrzygnij_recznie(args: argparse.Namespace) -> int:
     """`ksef rozstrzygnij-recznie` — zapis stanu, który człowiek zastał w
@@ -17505,6 +17539,39 @@ def _uruchom(argv: list[str] | None = None) -> int:
         choices=["test", "prod"],
         help="środowisko, w którym faktura została wystawiona offline (program nie zgaduje)",
     )
+    srodowisko_offline_parser.add_argument(
+        "--potwierdzam",
+        action="store_true",
+        help=(
+            "wymagane przy ZMIANIE już zapisanego środowiska: program pokazuje stare i nowe środowisko, "
+            "a bez tej flagi nic nie zmienia; po próbie wysyłki zmiana jest odmawiana zawsze"
+        ),
+    )
+
+    odrzuc_zajety_parser = ksef_sub.add_parser(
+        "odrzuc-numer-zajety",
+        help=(
+            "zamknij próbę odrzuconą kodem 440, bo pod numerem faktury jest inny dokument; "
+            "faktura staje się odrzucona i można wystawić zastępczą"
+        ),
+    )
+    odrzuc_zajety_parser.add_argument(
+        "--proba",
+        type=int,
+        required=True,
+        metavar="ID",
+        help="id próby wysyłki z odpowiedzią 440 (lista: `ksef proby`)",
+    )
+    odrzuc_zajety_parser.add_argument(
+        "--uzasadnienie",
+        default="",
+        help="co dokładnie sprawdziłeś w aplikacji KSeF i gdzie (trafia do dziennika)",
+    )
+    odrzuc_zajety_parser.add_argument(
+        "--potwierdzam",
+        action="store_true",
+        help="jawne potwierdzenie, że pod numerem jest inny dokument, a nie ta faktura",
+    )
 
     rozstrzygnij_parser = ksef_sub.add_parser(
         "rozstrzygnij",
@@ -25425,6 +25492,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         and getattr(args, "ksef_polecenie", None) == "rozstrzygnij-recznie"
     ):
         return _polecenie_ksef_rozstrzygnij_recznie(args)
+
+    if (
+        args.polecenie == "ksef"
+        and getattr(args, "ksef_polecenie", None) == "odrzuc-numer-zajety"
+    ):
+        return _polecenie_ksef_odrzuc_numer_zajety(args)
 
     if args.polecenie == "ksef" and getattr(args, "ksef_polecenie", None) == "pomin":
         return _polecenie_ksef_pomin(args)

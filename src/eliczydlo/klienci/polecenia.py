@@ -2357,6 +2357,22 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
+def odrzuc_numer_zajety(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    proba_id: int,
+    *,
+    kontekst: Kontekst,
+    uzasadnienie: str,
+) -> ksef_rozstrzygnij.WynikRozstrzygniecia:
+    """Próba z 440, pod numerem faktury jest INNY dokument: ta sama funkcja co `ksef odrzuc-numer-zajety`.
+    `potwierdzono=True` na sztywno z tego samego powodu co `rozstrzygnij_probe_ksef_recznie`: okno i strona
+    zbierają potwierdzenie w swoim dialogu, a `zdalne.WYMAGAJA_POTWIERDZENIA` pilnuje go w trybie zdalnym."""
+    return uslugi_ksef.odrzuc_numer_zajety(
+        conn, kontekst=kontekst, proba_id=proba_id, uzasadnienie=uzasadnienie, potwierdzono=True
+    )
+
+
 def zadeklaruj_przypadek_offline(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -2388,11 +2404,18 @@ def ustaw_srodowisko_offline(
     kontekst: Kontekst,
     faktura_id: int,
     srodowisko: str,
+    potwierdzono_zmiane: bool = False,
 ) -> str:
-    """Środowisko KSeF faktury offline, której brakuje (wiersz sprzed migracji 0277): ta sama funkcja co
-    `ksef srodowisko-offline` w wierszu poleceń. Program nie zgaduje środowiska, więc podaje je człowiek."""
+    """Środowisko KSeF faktury offline (wiersz sprzed migracji 0277 albo zapisany wcześniej): ta sama funkcja co
+    `ksef srodowisko-offline` w wierszu poleceń. Program nie zgaduje środowiska, więc podaje je człowiek.
+    Zmiana zapisanego środowiska wymaga `potwierdzono_zmiane=True`, czyli potwierdzenia pokazanego starego i nowego
+    środowiska."""
     return uslugi_ksef.ustaw_srodowisko_offline(
-        conn, kontekst=kontekst, faktura_id=faktura_id, srodowisko=srodowisko
+        conn,
+        kontekst=kontekst,
+        faktura_id=faktura_id,
+        srodowisko=srodowisko,
+        potwierdzono_zmiane=potwierdzono_zmiane,
     )
 
 

@@ -105,14 +105,23 @@ wiemy, co się stało" — i blokuje kolejną wysyłkę tej faktury. Blokują j�
 `ksef.proba.odmow_gdy_otwarta`. Dosyłka sprawdza całą partię PRZED uwierzytelnieniem, więc
 odmowa nigdy nie zostawia części faktur wysłanej.
 
-Wyjście z tego stanu to trzy polecenia:
+Wyjście z tego stanu to cztery polecenia:
 
 ```
 python -m eliczydlo ksef proby                       # co jest zablokowane i dlaczego
 python -m eliczydlo ksef rozstrzygnij --proba ID     # zapytaj KSeF o rzeczywisty stan
 python -m eliczydlo ksef rozstrzygnij-recznie --proba ID \
     (--doszla --nr-ksef NUMER | --nie-doszla) --potwierdzam --uzasadnienie "..."
+python -m eliczydlo ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadnienie "..."
 ```
+
+- **Odpowiedź 440** (duplikat) zostawia próbę otwartą. Gdy pod numerem faktury jest w KSeF INNY
+  dokument, `odrzuc-numer-zajety` zamyka próbę wynikiem `odrzucona` i ustawia fakturze status
+  `odrzucona` z powodem, tak jak odrzucenie przez KSeF. Faktura zastępcza wystawia się wtedy
+  zwykłą drogą (`faktury wystaw --zastepuje NUMER`). Droga działa tylko dla próby z zapisaną odpowiedzią
+  440 (`ksef.proba.dostala_duplikat`), wymaga `--potwierdzam` i uzasadnienia, a faktura nie może mieć
+  numeru KSeF. Ta sama usługa jest w oknie („Numer zajęty przez inny dokument”) i na stronie.
+  W dosyłce taka faktura zostaje offline z powodem, a reszta partii idzie dalej.
 
 - **`rozstrzygnij`** pyta `POST /invoices/query/metadata` z `subjectType=Subject1` (podmiot 1 =
   sprzedawca, czyli my — `pull` używa `Subject2`, bo tam chodzi o zakupy), w oknie ±48 h wokół

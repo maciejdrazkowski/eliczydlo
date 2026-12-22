@@ -57,7 +57,13 @@ from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth as ksef_auth
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import KsefError, nazwa_bledu
-from eliczydlo.ksef.proba import odmow_gdy_otwarta, otworz_probe
+from eliczydlo.ksef.proba import (
+    KOD_DUPLIKATU_W_KSEF,
+    dostala_duplikat,
+    odmow_gdy_otwarta,
+    otwarta_proba,
+    otworz_probe,
+)
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 
 
@@ -163,6 +169,19 @@ def _odmow_gdy_ma_juz_numer(wiersz: sqlite3.Row) -> None:
         "poleceniem, zanim ponowisz dosyłkę.", kod="ksef.numer_ksef_juz_nadany")
 
 
+def _powod_duplikatu(numer: str, faktura_id: int, proba_id: int) -> str:
+    """Powód pominięcia faktury, której KSeF odpowiedział 440. Próba zostaje otwarta, więc faktura
+    nie idzie w tej partii; reszta partii idzie dalej, bo ta jedna faktura nie może jej zatrzymać."""
+    return (
+        f"Faktura {numer} (id={faktura_id}) dostała od KSeF odpowiedź 440 (duplikat): pod jej numerem "
+        "jest w KSeF inny dokument. Próba zostaje otwarta, a ta faktura czeka na rozstrzygnięcie. "
+        "CO ZROBIĆ: jeśli to inny dokument, zamknij próbę poleceniem "
+        f"`ksef odrzuc-numer-zajety --proba {proba_id} --potwierdzam --uzasadnienie \"...\"` "
+        "i wystaw fakturę zastępczą; jeśli to ta sama faktura, rozstrzygnij ją "
+        f"`ksef rozstrzygnij-recznie --proba {proba_id}`."
+    )
+
+
 def _powod_pominiecia_srodowiska(wiersz: sqlite3.Row, srodowisko: str) -> str | None:
     """Straż PER FAKTURA, PRZED uwierzytelnieniem: faktura offline idzie tylko do środowiska, w którym
     została wystawiona. Wiersz bez zapisanego środowiska (sprzed migracji 0277) albo z innym niż
@@ -247,6 +266,15 @@ def dosylka(
     do_wyslania: list[sqlite3.Row] = []
     pominiete: list[WynikDosylkiFaktury] = []
     for wiersz in wiersze:
+        otwarta = otwarta_proba(conn, wiersz["id"])
+        if otwarta is not None and dostala_duplikat(otwarta):
+            # Próba z 440 zostaje otwarta do ręcznego rozstrzygnięcia. Ta jedna faktura nie może
+            # blokować partii: nie idzie ponownie (próba otwarta), a reszta idzie dalej.
+            pominiete.append(WynikDosylkiFaktury(
+                faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=None, status="pominieta",
+                powod_pominiecia=_powod_duplikatu(wiersz["numer"], wiersz["id"], otwarta["id"]),
+            ))
+            continue
         odmow_gdy_otwarta(conn, wiersz["id"], wiersz["numer"])
         _odmow_gdy_ma_juz_numer(wiersz)
         powod = _powod_pominiecia_srodowiska(wiersz, srodowisko)
@@ -296,7 +324,19 @@ def dosylka(
                     "UPDATE proba_wysylki_ksef SET szczegoly = ? WHERE id = ?",
                     (f"{nazwa_bledu(blad_wysylki)}: {blad_wysylki}", proba_id),
                 )
-            raise
+            if not (isinstance(blad_wysylki, KsefError)
+                    and blad_wysylki.kod == KOD_DUPLIKATU_W_KSEF):
+                raise
+            # 440: KSeF wprost mówi, że pod tym numerem jest inny dokument. Nic po stronie faktury
+            # się nie zmieniło, więc reszta partii idzie dalej (patrz `_powod_duplikatu`).
+            wyniki.append(WynikDosylkiFaktury(
+                faktura_id=wiersz["id"], numer=wiersz["numer"], nr_ksef=None, status="pominieta",
+                powod_pominiecia=_powod_duplikatu(wiersz["numer"], wiersz["id"], proba_id),
+                ostrzezenia_bezpieczenstwa=(
+                    tuple(sesja.ostrzezenia_bezpieczenstwa) if not wyniki else ()
+                ),
+            ))
+            continue
 
         if wynik_wysylki.odrzucona:
             # Trzeci koniec wysyłki (patrz `WynikWysylki.odrzucona` w
@@ -435,13 +475,20 @@ def dosylka(
     return wyniki + pominiete
 
 
-def ustaw_srodowisko_offline(conn: sqlite3.Connection, faktura_id: int, srodowisko: str) -> str:
-    """Zapisuje środowisko KSeF faktury offline, która go nie ma (wiersz sprzed migracji 0277).
+def ustaw_srodowisko_offline(
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    srodowisko: str,
+    *,
+    potwierdzono_zmiane: bool = False,
+) -> str:
+    """Zapisuje środowisko KSeF faktury offline (wiersz sprzed migracji 0277 albo zapisany wcześniej).
 
-    Program nie zgaduje środowiska: podaje je człowiek, a dosyłka potem wysyła tylko tam. Wpis wolno
-    zapisać i poprawić, dopóki faktura czeka na dosyłkę (status 'offline') i nie ma otwartej próby
-    wysyłki. Od pierwszej próby środowisko decyduje, dokąd faktura poszła, więc się nie zmienia.
-    Każdy zapis idzie do dziennika z poprzednią wartością."""
+    Program nie zgaduje środowiska: podaje je człowiek, a dosyłka potem wysyła tylko tam. Pierwszy zapis
+    nie wymaga potwierdzenia. Zmiana już zapisanego środowiska wymaga `potwierdzono_zmiane=True`, a okno, strona
+    i CLI pokazują człowiekowi stare i nowe środowisko przed tą flagą. Po jakiejkolwiek próbie wysyłki
+    (otwartej albo zamkniętej) zmiana jest odmawiana zawsze, bo próba mogła już dojść do KSeF w zapisanym
+    środowisku. Każdy zapis idzie do dziennika z poprzednią wartością."""
     if srodowisko not in ("test", "prod"):
         raise KsefError(
             f"Środowisko musi być test albo prod, podano {srodowisko!r}.", kod="ksef.dosylka")
@@ -455,11 +502,26 @@ def ustaw_srodowisko_offline(conn: sqlite3.Connection, faktura_id: int, srodowis
         raise KsefError(
             f"Faktura {wiersz['numer']} ma status {wiersz['status']!r}, a środowisko zapisuje się "
             "tylko dla faktur czekających na dosyłkę (status 'offline').", kod="ksef.dosylka")
-    # Otwarta próba to wysyłka, która mogła dojść do KSeF: wtedy środowisko nie wolno już zmienić.
-    odmow_gdy_otwarta(conn, faktura_id, wiersz["numer"])
     zapisane = wiersz["srodowisko_offline"]
+    # Otwarta próba ma własną odmowę (stan nierozstrzygnięty); zamknięta próba odmawia poniżej.
+    odmow_gdy_otwarta(conn, faktura_id, wiersz["numer"])
+    proby = conn.execute(
+        "SELECT COUNT(*) FROM proba_wysylki_ksef WHERE faktura_id = ?", (faktura_id,)
+    ).fetchone()[0]
+    if proby:
+        raise KsefError(
+            f"Faktura {wiersz['numer']} ma już próbę wysyłki do KSeF (zapisane środowisko: {zapisane!r}), "
+            "więc środowiska nie zmienia się ani z potwierdzeniem, ani bez. Próba mogła już dojść do KSeF "
+            "w zapisanym środowisku. Sprawdź ją poleceniem `ksef proby` albo `ksef rozstrzygnij`.",
+            kod="ksef.srodowisko_po_probie")
     if zapisane == srodowisko:
         return srodowisko
+    if zapisane is not None and not potwierdzono_zmiane:
+        raise KsefError(
+            f"Faktura {wiersz['numer']} ma zapisane środowisko {zapisane!r}. Zmiana na {srodowisko!r} "
+            f"wymaga potwierdzenia: stare środowisko {zapisane!r} -> nowe {srodowisko!r}. Bez potwierdzenia "
+            "nic nie zmieniono. Powtórz polecenie z `--potwierdzam`.",
+            kod="ksef.srodowisko_zmiana_bez_potwierdzenia")
     with transakcja(conn):
         conn.execute(
             "UPDATE faktura_sprzedazy SET srodowisko_offline = ?, "

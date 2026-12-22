@@ -49,6 +49,18 @@ PODPIS_KOLIZJI_OTWARTEJ_PROBY = (
 )
 
 
+#: Kod, który wysyłka zapisuje w `szczegoly` próby, gdy KSeF odpowiada 440 (duplikat): w KSeF jest już
+#: dokument o tym numerze i nie wiadomo, czy to ta sama faktura. Tylko próba z tym kodem może zostać
+#: rozstrzygnięta jako „numer zajęty przez inny dokument” (`ksef.rozstrzygnij.odrzuc_numer_zajety`).
+KOD_DUPLIKATU_W_KSEF = "ksef.duplikat_w_ksef"
+
+
+def dostala_duplikat(proba: sqlite3.Row) -> bool:
+    """Czy próba dostała odpowiedź 440. Kod zapisuje wysyłka w `szczegoly` (`nazwa_bledu` + dwukropek),
+    więc sprawdzamy prefiks, a nie treść wolnego tekstu."""
+    return (proba["szczegoly"] or "").startswith(KOD_DUPLIKATU_W_KSEF + ":")
+
+
 def otwarta_proba(conn: sqlite3.Connection, faktura_id: int) -> sqlite3.Row | None:
     """Zwraca ostatnią próbę wysyłki tej faktury bez zapisanego wyniku,
     albo `None`.
@@ -153,7 +165,15 @@ def komunikat_odmowy(numer: str, proba: sqlite3.Row) -> str:
         '--doszla --nr-ksef NUMER-Z-KSEF --potwierdzam --uzasadnienie "co sprawdziłem"\n'
         "    (albo `--nie-doszla` zamiast `--doszla --nr-ksef ...`, jeżeli "
         "faktury w KSeF nie ma)\n"
-        "Wszystkie otwarte próby wypisuje `python -m eliczydlo ksef proby`."
+        + (
+            "KSeF odpowiedział 440 (duplikat), a pod tym numerem jest INNY dokument? Wtedy "
+            "zamknij próbę jako zajęty numer i wystaw fakturę zastępczą:\n"
+            f"    python -m eliczydlo ksef odrzuc-numer-zajety --proba {proba_id} --potwierdzam "
+            '--uzasadnienie "co sprawdziłem"\n'
+            if dostala_duplikat(proba)
+            else ""
+        )
+        + "Wszystkie otwarte próby wypisuje `python -m eliczydlo ksef proby`."
     )
 
 

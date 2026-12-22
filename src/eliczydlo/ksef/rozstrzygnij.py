@@ -50,6 +50,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.dokumenty import model as dokumenty_model
 from eliczydlo.ksef import auth, ponawianie
+from eliczydlo.ksef import proba as ksef_proba
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.bledy import KsefError, nazwa_bledu
 from eliczydlo.ksef.auth import SesjaKSeF
@@ -90,7 +91,7 @@ _OKNO_MARGINES = timedelta(hours=48)
 # aplikacji KSeF i używa `rozstrzygnij_recznie`.
 KARENCJA_ROZSTRZYGANIA = timedelta(minutes=30)
 
-Rozstrzygniecie = Literal["doszla", "nie_doszla", "nierozstrzygniete"]
+Rozstrzygniecie = Literal["doszla", "nie_doszla", "nierozstrzygniete", "odrzucona"]
 
 
 @dataclass(frozen=True)
@@ -540,6 +541,122 @@ def rozstrzygnij(
             reczne=False,
         ),
         ostrzezenia_bezpieczenstwa=ostrzezenia_bezpieczenstwa,
+    )
+
+
+def odrzuc_numer_zajety(
+    conn: sqlite3.Connection,
+    proba_id: int,
+    *,
+    uzasadnienie: str,
+    potwierdzono: bool = False,
+) -> WynikRozstrzygniecia:
+    """Zamyka próbę, którą KSeF odrzucił kodem 440, bo pod numerem tej faktury jest już INNY dokument.
+
+    Faktura dostaje status 'odrzucona' z powodem, tak jak przy odrzuceniu przez KSeF, więc fakturę
+    zastępczą wystawia się istniejącą drogą (`faktury wystaw --zastepuje`). Próba zamyka się wynikiem
+    'odrzucona' i przestaje blokować dosyłkę następnych faktur.
+
+    Program nie zgaduje, czy 440 dotyczy tej faktury — to decyzja człowieka, którą trzeba potwierdzić
+    i uzasadnić. Odmowa, gdy brak potwierdzenia albo uzasadnienia, gdy próba nie dostała 440 (pozostałe
+    stany rozstrzygają `rozstrzygnij` i `rozstrzygnij_recznie`), gdy faktura ma już numer KSeF albo gdy
+    próba jest już zamknięta."""
+    if not potwierdzono:
+        raise KsefError(
+            "Odrzucenie numeru zajętego zmienia stan faktury na podstawie tego, co sprawdziłeś w KSeF, "
+            "więc wymaga jawnego potwierdzenia (`--potwierdzam`).", kod="ksef.rozstrzygnij")
+    if not uzasadnienie.strip():
+        raise KsefError(
+            "Odrzucenie numeru zajętego wymaga uzasadnienia — co dokładnie sprawdziłeś i gdzie "
+            "(`--uzasadnienie \"...\"`).", kod="ksef.rozstrzygnij")
+
+    proba = wczytaj_probe(conn, proba_id)
+    numer = proba["numer"]
+    if not ksef_proba.dostala_duplikat(proba):
+        raise KsefError(
+            f"Próba id={proba_id} (faktura {numer}) nie dostała odpowiedzi 440 (duplikat w KSeF). "
+            "Ta droga jest tylko dla numeru zajętego przez inny dokument. Pozostałe próby rozstrzyga "
+            "`ksef rozstrzygnij` albo `ksef rozstrzygnij-recznie`.", kod="ksef.rozstrzygnij")
+
+    powod = (
+        f"KSeF odrzucił wysyłkę faktury {numer} kodem 440: pod tym numerem jest w KSeF inny dokument. "
+        "Człowiek sprawdził to w aplikacji KSeF i potwierdził, że to nie jest ta faktura. "
+        "Faktura nie została przyjęta; fakturę zastępczą wystawia się z nowym numerem."
+    )
+    with transakcja(conn):
+        # Stan czytany W transakcji: między wczytaniem próby a zapisem ktoś mógł ją już zamknąć
+        # albo nadać fakturze numer KSeF. Wtedy odmowa, bo zamknięcia nie wolno nadpisać po cichu.
+        swiezy = conn.execute(
+            """
+            SELECT p.zakonczono_ts, p.szczegoly, f.status, f.nr_ksef
+              FROM proba_wysylki_ksef AS p
+              JOIN faktura_sprzedazy AS f ON f.id = p.faktura_id
+             WHERE p.id = ?
+            """,
+            (proba_id,),
+        ).fetchone()
+        if swiezy["zakonczono_ts"] is not None:
+            raise KsefError(
+                f"Próba id={proba_id} (faktura {numer}) została zamknięta, zanim doszło odrzucenie. "
+                "Nic nie zapisano; sprawdź ją w `ksef proby` i dzienniku zdarzeń.", kod="ksef.rozstrzygnij")
+        if swiezy["nr_ksef"] is not None:
+            raise KsefError(
+                f"Faktura {numer} ma już numer KSeF ({swiezy['nr_ksef']}), więc nie może zostać odrzucona. "
+                "Nic nie zapisano.", kod="ksef.rozstrzygnij")
+        if swiezy["status"] not in ("robocza", "offline"):
+            raise KsefError(
+                f"Faktura {numer} ma status {swiezy['status']!r}, a odrzucić numer zajęty można tylko "
+                "fakturę robocza albo offline. Nic nie zapisano.", kod="ksef.rozstrzygnij")
+        cur = conn.execute(
+            """
+            UPDATE faktura_sprzedazy SET
+                status = 'odrzucona', powod_odrzucenia = ?,
+                zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+            WHERE id = ? AND status IN ('robocza', 'offline') AND nr_ksef IS NULL
+            """,
+            (powod, proba["faktura_id"]),
+        )
+        if not cur.rowcount:
+            raise KsefError(
+                f"Faktura {numer} nie jest już w stanie, w którym można ją odrzucić. Nic nie zapisano.",
+                kod="ksef.rozstrzygnij")
+        cur = conn.execute(
+            """
+            UPDATE proba_wysylki_ksef SET
+                zakonczono_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                wynik = 'odrzucona', szczegoly = ?
+            WHERE id = ? AND zakonczono_ts IS NULL
+            """,
+            (f"{swiezy['szczegoly']} | {powod} | uzasadnienie: {uzasadnienie.strip()}", proba_id),
+        )
+        if not cur.rowcount:
+            raise KsefError(
+                f"Próba id={proba_id} (faktura {numer}) nie jest już otwarta. Nic nie zapisano.",
+                kod="ksef.rozstrzygnij")
+        dziennik.zapisz(
+            conn,
+            operacja="faktura_numer_zajety_recznie",
+            encja="faktura_sprzedazy",
+            dane_przed={"status": proba["status_faktury"], "proba_otwarta": True},
+            dane_po={
+                "faktura_id": proba["faktura_id"],
+                "numer": numer,
+                "proba_id": proba_id,
+                "srodowisko": proba["srodowisko"],
+                "sposob": "reczny",
+                "rozstrzygniecie": "odrzucona",
+                "powod": powod,
+                "uzasadnienie": uzasadnienie.strip(),
+            },
+        )
+    return WynikRozstrzygniecia(
+        proba_id=proba_id,
+        faktura_id=proba["faktura_id"],
+        numer=numer,
+        wynik="odrzucona",
+        nr_ksef=None,
+        powod=powod,
+        reczne=True,
     )
 
 

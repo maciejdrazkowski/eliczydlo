@@ -418,6 +418,47 @@ def test_zapis_reczny_wymaga_pisemnego_potwierdzenia_i_pol_obowiazkowych(
     assert klient.post(f"/faktury-sprzedaz/proby/{proba}/zapisz", data=_dane_zapisu(csrf_sesji, numer)).status_code == 200
 
 
+def _dane_zajety(csrf: str, numer: str, **zmiany: str) -> dict[str, str]:
+    dane = {
+        **_podstawa(csrf),
+        "uzasadnienie": "Sprawdziłem w aplikacji KSeF, pod numerem jest inny dokument.",
+        "potwierdzenie": f"ODRZUĆ NUMER {numer}",
+    }
+    dane.update(zmiany)
+    return dane
+
+
+@pokrywa_mutacje("odrzuc_numer_zajety")
+@DWA_TORY
+def test_numer_zajety_odrzuca_fakture_tylko_po_440_i_z_potwierdzeniem(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    proba, faktura, numer = _otwarta_proba(ustawienia, baza_ksiegowa, forma_prawna)
+    # Bez odpowiedzi 440 w próbie strona nic nie zmienia, nawet z poprawnym potwierdzeniem.
+    klient.post(f"/faktury-sprzedaz/proby/{proba}/numer-zajety", data=_dane_zajety(csrf_sesji, numer))
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 1
+    assert wiersz(ustawienia, "SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura,)) != ("odrzucona",)
+
+    # Próba z 440 (tak zapisuje ją wysyłka): pisemne potwierdzenie jest obowiązkowe.
+    baza_ksiegowa.execute(
+        "UPDATE proba_wysylki_ksef SET szczegoly = 'ksef.duplikat_w_ksef: KSeF uznał fakturę za duplikat' WHERE id = ?",
+        (proba,),
+    )
+    baza_ksiegowa.commit()
+    zle = klient.post(
+        f"/faktury-sprzedaz/proby/{proba}/numer-zajety",
+        data=_dane_zajety(csrf_sesji, numer, potwierdzenie="odrzuc"),
+    )
+    assert zle.status_code == 400, zle.text
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 1
+
+    odp = klient.post(f"/faktury-sprzedaz/proby/{proba}/numer-zajety", data=_dane_zajety(csrf_sesji, numer))
+    assert odp.status_code == 200, odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM proba_wysylki_ksef WHERE zakonczono_ts IS NULL") == 0
+    assert wiersz(ustawienia, "SELECT status FROM faktura_sprzedazy WHERE id = ?", (faktura,)) == ("odrzucona",)
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_numer_zajety_recznie'") == 1
+
+
 # --- wysyłka e-mailem ----------------------------------------------------
 
 

@@ -57,6 +57,7 @@ from eliczydlo.faktury.model import (
     dzien_powstania_kursu_vat,
 )
 from eliczydlo.klienci import polecenia
+from eliczydlo.ksef.proba import dostala_duplikat
 from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
@@ -423,6 +424,9 @@ def przerwane_wysylki(request: Request) -> Response:
                 "token_zapytaj": operacje.nowy_token(),
                 "token_zapisz": operacje.nowy_token(),
                 "fraza": fraza_stanu_recznego(p["numer"]),
+                "duplikat": dostala_duplikat(p),
+                "token_zajety": operacje.nowy_token(),
+                "fraza_zajety": fraza_numeru_zajetego(p["numer"]),
             }
             for p in proby
         ]
@@ -433,6 +437,11 @@ def fraza_stanu_recznego(numer: str) -> str:
     """Pisemne potwierdzenie zapisu stanu z aplikacji KSeF (budowane z
     numeru faktury po stronie serwera, nie z formularza)."""
     return f"ZAPISZ STAN {numer}"
+
+
+def fraza_numeru_zajetego(numer: str) -> str:
+    """Pisemne potwierdzenie odrzucenia numeru zajętego przez inny dokument (z numeru faktury po stronie serwera)."""
+    return f"ODRZUĆ NUMER {numer}"
 
 
 def _proba(kon: Any, proba_id: int) -> Any | None:
@@ -624,6 +633,49 @@ def zapisz_stan_recznie(
 
         wynik, stan_operacji = operacje.jednorazowo(kon.ust, "ksef_zapisz_stan_recznie", token_operacji, wykonaj)
     return odpowiedz_operacji(request, "Zapis stanu z aplikacji KSeF", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/proby/{proba_id}/numer-zajety")
+def odrzuc_numer_zajety(
+    request: Request,
+    proba_id: int,
+    token_operacji: str = Form(""),
+    uzasadnienie: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Próba odrzucona kodem 440: pod numerem faktury jest w KSeF inny dokument. Ta sama funkcja co
+    `ksef odrzuc-numer-zajety`; faktura staje się odrzucona i zastępczą wystawia się zwykłą drogą."""
+    uzasadnienie = uzasadnienie.strip()
+    if not uzasadnienie:
+        raise HTTPException(
+            status_code=400, detail="Uzasadnienie jest obowiązkowe — puste pole oznacza odmowę zapisu."
+        )
+    with otworz(request, EKRAN) as kon:
+        proba = _proba(kon, proba_id)
+        if proba is not None:
+            sprawdz_potwierdzenie(potwierdzenie, fraza_numeru_zajetego(proba["numer"]))
+
+        def wykonaj() -> dict[str, Any]:
+            if proba is None:
+                raise LookupError(_BRAK_PROBY)
+            wynik = polecenia.odrzuc_numer_zajety(
+                kon.cfg,
+                kon.conn,
+                proba_id,
+                kontekst=kon.kontekst(f"strona: numer zajęty przez inny dokument, faktura {proba['numer']}"),
+                uzasadnienie=uzasadnienie,
+            )
+            return {
+                "wynik": (
+                    f"Zapisano: faktura {wynik.numer} odrzucona, bo numer jest zajęty przez inny dokument w KSeF. "
+                    "Wystaw fakturę zastępczą z nowym numerem."
+                )
+            }
+
+        wynik, stan_operacji = operacje.jednorazowo(
+            kon.ust, "ksef_odrzuc_numer_zajety", token_operacji, wykonaj
+        )
+    return odpowiedz_operacji(request, "Odrzucenie numeru zajętego", wynik, stan_operacji)
 
 
 # --- plany faktur do zatwierdzenia ------------------------------------------
