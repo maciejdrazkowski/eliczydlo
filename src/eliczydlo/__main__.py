@@ -15033,6 +15033,7 @@ def _polecenie_place_lista_nieobecnosc(args: argparse.Namespace) -> int:
             okres_do_tekst=args.do,
             przyczyna=args.przyczyna,
             czas_pracy_tekst=args.czas_pracy,
+            dni_u_innych_platnikow_tekst=args.dni_u_innych,
             podstawa_przejeta_tekst=args.podstawa_przejeta,
         )
     except NieprawidloweDaneError as e:
@@ -22612,6 +22613,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "za "
             f"{rejestr_regul.liczba_tekst(rejestr_regul.ZASILEK_MIESIECY_PODSTAWY, date.today())} miesięcy przed "
             "miesiącem należności, po średniku: RRRR-MM:tak:KWOTA albo RRRR-MM:nie[:KWOTA]"
+        ),
+    )
+    place_lista_nieobecnosc.add_argument(
+        "--dni-u-innych", required=True, metavar="DNI",
+        help=(
+            "ile dni wynagrodzenia za czas choroby ta osoba wykorzystała u innych płatników w tym roku "
+            "kalendarzowym (art. 92 § 1 pkt 1 KP); 0, gdy żadnych"
         ),
     )
     place_lista_nieobecnosc.add_argument(

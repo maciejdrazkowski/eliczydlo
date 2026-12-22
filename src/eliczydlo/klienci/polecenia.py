@@ -6288,6 +6288,7 @@ def dodaj_nieobecnosc_listy_plac(
     okres_do_tekst: str,
     przyczyna: str | None,
     czas_pracy_tekst: str | None,
+    dni_u_innych_platnikow_tekst: str | None,
     podstawa_przejeta_tekst: str | None = None,
 ) -> uslugi_place.WynikNieobecnosci:
     """Wynagrodzenie za czas choroby (331) na roboczej liście „wystepuja”, przed pozycją tej umowy: ta sama
@@ -6304,6 +6305,7 @@ def dodaj_nieobecnosc_listy_plac(
         okres_do_tekst=okres_do_tekst,
         przyczyna=przyczyna,
         czas_pracy_tekst=czas_pracy_tekst,
+        dni_u_innych_platnikow_tekst=dni_u_innych_platnikow_tekst,
         podstawa_przejeta_tekst=podstawa_przejeta_tekst,
     )
 

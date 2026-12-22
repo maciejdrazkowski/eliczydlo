@@ -81,6 +81,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_ogloszenie }}">
     <label>Data ogłoszenia <input type="date" name="data" required></label>
+    <label><input type="checkbox" name="potwierdzenie" value="tak" required> Potwierdzam, że ogłoszenie ukazało się w dniu podanym powyżej. Wpisanej daty nie poprawi się w wierszu, a od niej liczy się najwcześniejszy podział majątku (art. 286 § 1 KSH).</label>
     <button class="przycisk" type="submit">Wpisz datę ogłoszenia</button>
   </form>
 </section>
