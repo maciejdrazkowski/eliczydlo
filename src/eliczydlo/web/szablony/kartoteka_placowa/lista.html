@@ -1,6 +1,6 @@
 {% extends "baza.html" %}
 {% from "wspolne/makra.html" import tabela, komunikat with context %}
-{% from "kartoteki/_pola.html" import pole, formularz with context %}
+{% from "kartoteki/_pola.html" import pole, formularz, formularz_odczytu with context %}
 {% block tytul %}Osoby i umowy{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">Osoby zgłaszane przez płatnika, ich umowy i stopa wypadkowa. PESEL na stronie tylko zamaskowany.</p>{% endblock %}
@@ -264,12 +264,12 @@
     {% call formularz("/kartoteka-placowa/zfss-dobrowolny", "wynik-zfss-dobrowolny", token_zfss, "Zapisz wybór") %}
       {{ wybierz("wlaczony", "Fundusz na wniosek pracodawcy", opcje_tak_nie, prefiks="zfss-") }}
     {% endcall %}
-    {% call formularz("/kartoteka-placowa/zestawienie-pfron", "wynik-zestawienie-pfron", token_zestawienie_pfron, "Pokaż wpłatę") %}
+    {% call formularz_odczytu("/kartoteka-placowa/zestawienie-pfron", "wynik-zestawienie-pfron", "Pokaż wpłatę") %}
       {{ pole("okres", "Miesiąc", podpowiedz="RRRR-MM", prefiks="pfron-") }}
       {{ pole("wylaczone_etaty", "Etaty osób wyłączonych ze stanu za miesiąc (art. 21 ust. 5)", wymagane=False, podpowiedz="0, gdy nikogo nie wyłączono; przy stanie od progu wymagane", prefiks="pfron-") }}
       {{ pole("wylaczone_z_orzeczeniem", "z tego osób z orzeczeniem na urlopie bezpłatnym", wymagane=False, podpowiedz="0, gdy takich nie było; przy wyłączeniach od progu wymagane", prefiks="pfron-") }}
     {% endcall %}
-    {% call formularz("/kartoteka-placowa/zestawienie-zfss", "wynik-zestawienie-zfss", token_zestawienie_zfss, "Pokaż odpis") %}
+    {% call formularz_odczytu("/kartoteka-placowa/zestawienie-zfss", "wynik-zestawienie-zfss", "Pokaż odpis") %}
       {{ pole("rok", "Rok", podpowiedz="RRRR", prefiks="zfss-rok-") }}
     {% endcall %}
   </details>

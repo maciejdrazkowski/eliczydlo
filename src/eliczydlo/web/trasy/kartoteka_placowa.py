@@ -36,7 +36,7 @@ from eliczydlo.uslugi.place import (
     opis_wymiaru,
 )
 from eliczydlo.web import operacje
-from eliczydlo.web.akcje import koniec_miesiaca_okna, uruchom, uzupelnij
+from eliczydlo.web.akcje import koniec_miesiaca_okna, odczyt, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.formaty import ODMOWY_DOMENOWE, SKROT_SHA256, odmowa_xml
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
@@ -398,8 +398,6 @@ def kartoteka_placowa(
             "kolumny_znacznikow": KOLUMNY_ZNACZNIKOW,
             "wiersze_znacznikow": wiersze_znacznikow,
             "token_zfss": operacje.nowy_token(),
-            "token_zestawienie_pfron": operacje.nowy_token(),
-            "token_zestawienie_zfss": operacje.nowy_token(),
             "opcje_stopien_znacznika": _STOPIEN_ZNACZNIKA,
             "opcje_tak_nie": _TAK_NIE,
             "token_zwolnienie": operacje.nowy_token(),
@@ -1124,7 +1122,6 @@ def zfss_dobrowolny_strona(
 @router.post(f"{EKRAN.sciezka}/zestawienie-pfron")
 def zestawienie_pfron_strona(
     request: Request,
-    token_operacji: str = Form(""),
     okres: str = Form(""),
     wylaczone_etaty: str = Form(""),
     wylaczone_z_orzeczeniem: str = Form(""),
@@ -1143,13 +1140,11 @@ def zestawienie_pfron_strona(
         )
         return _opis_pfron_strona(wplata)
 
-    return uruchom(
+    return odczyt(
         request,
         EKRAN,
         operacja="zestawienie_pfron",
-        odmowa_zwalnia_token=True,
         tytul="Wpłata na PFRON",
-        token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
     )
@@ -1158,7 +1153,6 @@ def zestawienie_pfron_strona(
 @router.post(f"{EKRAN.sciezka}/zestawienie-zfss")
 def zestawienie_zfss_strona(
     request: Request,
-    token_operacji: str = Form(""),
     rok: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
@@ -1174,13 +1168,11 @@ def zestawienie_zfss_strona(
         )
         return _opis_zfss_strona(zestawienie)
 
-    return uruchom(
+    return odczyt(
         request,
         EKRAN,
         operacja="zestawienie_zfss",
-        odmowa_zwalnia_token=True,
         tytul="Odpis na ZFŚS",
-        token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
     )

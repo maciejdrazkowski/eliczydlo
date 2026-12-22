@@ -1002,6 +1002,55 @@ def test_zestawienie_pfron_ze_strony_przekazuje_etaty_wylaczone(klient, konto, c
     assert "nie jest liczbą" in odp.text, odp.text
 
 
+def test_zestawienie_pfron_drugie_wyslanie_z_tym_samym_tokenem_liczy_od_nowa(klient, konto, csrf_sesji, ustawienia):
+    """Zestawienie to odczyt bez zapisu, więc drugie wysłanie z tym samym tokenem i innymi danymi nie oddaje
+    wyniku pierwszego. Pierwsze wysłanie: jedna osoba, bez obowiązku wpłaty. Drugie: liczba etatów wyłączonych
+    zła, więc odmowa z tego wysłania, a nie zapisany „Brak obowiązku wpłaty”."""
+    _umowa(klient, csrf_sesji)
+    token = TOKEN + "zestaw-pfron-dwa-razy"
+    pierwszy = klient.post(
+        f"{URL}/zestawienie-pfron",
+        data={"csrf": csrf_sesji, "token_operacji": token, "okres": "2026-12"},
+    )
+    assert "Brak obowiązku wpłaty" in pierwszy.text, pierwszy.text
+
+    drugi = klient.post(
+        f"{URL}/zestawienie-pfron",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": token,
+            "okres": "2026-12",
+            "wylaczone_etaty": "dwa",
+        },
+    )
+    assert "nie jest liczbą" in drugi.text, drugi.text
+    assert "wcześniejszego wysyłania" not in drugi.text
+
+
+def test_zestawienie_zfss_drugie_wyslanie_z_tym_samym_tokenem_liczy_od_nowa(klient, konto, csrf_sesji, ustawienia):
+    """Jak przy PFRON: ten sam token, rok 2026 daje odpis, a rok z literami daje odmowę z tego wysłania.
+    Dawniej druga odpowiedź to był zapisany odpis za 2026 z dopiskiem o powtórce."""
+    _umowa(klient, csrf_sesji)
+    klient.post(
+        f"{URL}/zfss-dobrowolny",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "zfss-zestaw-tak", "wlaczony": "tak"},
+    )
+    token = TOKEN + "zestaw-zfss-dwa-razy"
+    pierwszy = klient.post(
+        f"{URL}/zestawienie-zfss",
+        data={"csrf": csrf_sesji, "token_operacji": token, "rok": "2026"},
+    )
+    assert "Odpis za 2026: 2943.23 zł." in pierwszy.text, pierwszy.text
+
+    drugi = klient.post(
+        f"{URL}/zestawienie-zfss",
+        data={"csrf": csrf_sesji, "token_operacji": token, "rok": "dwa"},
+    )
+    assert "Rok to cztery cyfry." in drugi.text, drugi.text
+    assert "Odpis za 2026" not in drugi.text
+    assert "wcześniejszego wysyłania" not in drugi.text
+
+
 def _id_osoby(ustawienia) -> int:
     return int(wiersze(ustawienia, "SELECT ubezpieczony_id FROM umowa_placowa")[0][0])
 
