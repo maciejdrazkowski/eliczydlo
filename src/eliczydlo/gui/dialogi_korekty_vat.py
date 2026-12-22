@@ -70,6 +70,15 @@ class PanelKorektVat(QGroupBox):
         self._pojazd_udzial.setObjectName("korekty_pojazd_udzial")
         for wartosc, napis in _udzialy(date.today()):
             self._pojazd_udzial.addItem(napis, wartosc)
+        # Pusta pozycja zamiast domyślnego rodzaju: program nie zgaduje, czy wiersz to nabycie czy wydatek.
+        self._pojazd_rodzaj = QComboBox()
+        self._pojazd_rodzaj.setObjectName("korekty_pojazd_rodzaj")
+        for wartosc, napis in (
+            ("", "rodzaj wiersza: wybierz"),
+            ("nabycie", "nabycie pojazdu (zmiana wykorzystania daje korektę art. 90b)"),
+            ("wydatek", "wydatek na pojazd, np. paliwo (bez korekty)"),
+        ):
+            self._pojazd_rodzaj.addItem(napis, wartosc)
         self._pojazd_przebieg = QCheckBox("ewidencja przebiegu (wyłączne użycie)")
         self._pojazd_przebieg.setObjectName("korekty_pojazd_przebieg")
         self._pojazd_przewoz = QCheckBox("przewóz co najmniej 10 osób")
@@ -161,6 +170,7 @@ class PanelKorektVat(QGroupBox):
         uklad_pojazd.addWidget(self._pojazd_faktura)
         uklad_pojazd.addWidget(self._pojazd_numer)
         uklad_pojazd.addWidget(self._pojazd_udzial)
+        uklad_pojazd.addWidget(self._pojazd_rodzaj)
         uklad_pojazd.addWidget(self._przycisk_pojazd)
 
         uklad_pojazd_cechy = QVBoxLayout()
@@ -249,6 +259,7 @@ class PanelKorektVat(QGroupBox):
             faktura_zakupu_id=faktura,
             numer_pojazdu=self._pojazd_numer.text(),
             udzial_procent=int(self._pojazd_udzial.currentData()),
+            rodzaj_wiersza=str(self._pojazd_rodzaj.currentData() or ""),
             ewidencja_przebiegu=self._pojazd_przebieg.isChecked(),
             przewoz_10_osob=self._pojazd_przewoz.isChecked(),
             konstrukcja_wyklucza_prywatne=self._pojazd_konstrukcja.isChecked(),

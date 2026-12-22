@@ -2397,6 +2397,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 ewidencja_przebiegu=args.ewidencja_przebiegu,
                 przewoz_10_osob=args.przewoz_10_osob,
                 srodek_trwaly=args.srodek_trwaly,
+                rodzaj_wiersza=args.rodzaj,
                 konstrukcja_wyklucza_prywatne=args.konstrukcja_wyklucza_prywatne,
                 odprzedaz_najem_bez_ewidencji=args.odprzedaz_najem_bez_ewidencji,
                 kontekst=_kontekst(cfg, "korekty-vat pojazd"),
@@ -17514,6 +17515,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     kv_pojazd.add_argument(
         "--odprzedaz-najem-bez-ewidencji", action="store_true",
         help="100 %%: przeznaczony wyłącznie do odprzedaży albo najmu, dzierżawy, leasingu (art. 86a ust. 5 pkt 1)",
+    )
+    kv_pojazd.add_argument(
+        "--rodzaj", required=True, choices=["nabycie", "wydatek"],
+        help="nabycie: zakup pojazdu (zmiana wykorzystania daje korektę z art. 90b); wydatek: np. paliwo, bez tej korekty",
     )
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
     kv_zmiana = korekty_vat_sub.add_parser(

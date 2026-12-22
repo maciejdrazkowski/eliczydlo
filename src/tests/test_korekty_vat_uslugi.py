@@ -452,7 +452,7 @@ def test_paliwo_230_zl_vat_bez_ewidencji_odlicza_115_zl(conn):
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="wydatek", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=False,
@@ -478,7 +478,7 @@ def test_pelne_100_procent_bez_podstawy_odmowa(conn):
         korekty_vat.wejscie_pojazdu(
             conn,
             faktura_zakupu_id=faktura,
-            numer_pojazdu="WA00001", udzial_procent=100,
+            numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
             ewidencja_przebiegu=False,
             przewoz_10_osob=False,
             srodek_trwaly=False,
@@ -504,12 +504,12 @@ def test_pojazd_100_procent_z_konstrukcja_i_z_odprzedaza_odlicza_cale_230_zl(con
         przyjecie_ksef="2027-01-04",
     )
     korekty_vat.wejscie_pojazdu(
-        conn, faktura_zakupu_id=van, numer_pojazdu="WA00001", udzial_procent=100, ewidencja_przebiegu=False,
+        conn, faktura_zakupu_id=van, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100, ewidencja_przebiegu=False,
         przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
         konstrukcja_wyklucza_prywatne=True,
     )
     korekty_vat.wejscie_pojazdu(
-        conn, faktura_zakupu_id=na_sprzedaz, numer_pojazdu="WA00002", udzial_procent=100,
+        conn, faktura_zakupu_id=na_sprzedaz, numer_pojazdu="WA00002", rodzaj_wiersza="nabycie", udzial_procent=100,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
         odprzedaz_najem_bez_ewidencji=True,
@@ -604,7 +604,7 @@ def test_pojazd_w_rejestrze_ma_terminarz_vat26(conn):
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=100,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
         ewidencja_przebiegu=True,
         przewoz_10_osob=False,
         srodek_trwaly=False,
@@ -634,7 +634,7 @@ def test_dwie_faktury_tego_samego_pojazdu_daja_jeden_termin_vat26(conn):
     )
     for faktura, numer in ((paliwo_1, "WX12345"), (inny_pojazd, "WX99999"), (paliwo_2, " wx 12345 ")):
         korekty_vat.wejscie_pojazdu(
-            conn, faktura_zakupu_id=faktura, numer_pojazdu=numer, udzial_procent=100,
+            conn, faktura_zakupu_id=faktura, numer_pojazdu=numer, rodzaj_wiersza="wydatek", udzial_procent=100,
             ewidencja_przebiegu=True, przewoz_10_osob=False, srodek_trwaly=False,
             kontekst=kontekst_testowy(),
         )
@@ -653,7 +653,7 @@ def test_pojazd_bez_numeru_to_odmowa_bez_wpisu(conn):
     )
     with pytest.raises(NieprawidloweDaneError) as blad:
         korekty_vat.wejscie_pojazdu(
-            conn, faktura_zakupu_id=faktura, numer_pojazdu="  ", udzial_procent=50,
+            conn, faktura_zakupu_id=faktura, numer_pojazdu="  ", rodzaj_wiersza="nabycie", udzial_procent=50,
             ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False,
             kontekst=kontekst_testowy(),
         )
@@ -678,19 +678,19 @@ def test_pojazd_bez_obowiazku_vat26_nie_ma_terminu(conn):
         conn, nr_ksef="9999999999-20270104-ABCDEF000004-A1", netto="4000.00", vat="920.00", data="2027-01-04"
     )
     korekty_vat.wejscie_pojazdu(
-        conn, faktura_zakupu_id=z_polowa, numer_pojazdu="WA00001", udzial_procent=50, ewidencja_przebiegu=False,
+        conn, faktura_zakupu_id=z_polowa, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50, ewidencja_przebiegu=False,
         przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
     korekty_vat.wejscie_pojazdu(
-        conn, faktura_zakupu_id=z_przewozem, numer_pojazdu="WA00001", udzial_procent=100, ewidencja_przebiegu=False,
+        conn, faktura_zakupu_id=z_przewozem, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100, ewidencja_przebiegu=False,
         przewoz_10_osob=True, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
     korekty_vat.wejscie_pojazdu(
-        conn, faktura_zakupu_id=z_ewidencja, numer_pojazdu="WA00001", udzial_procent=100, ewidencja_przebiegu=True,
+        conn, faktura_zakupu_id=z_ewidencja, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100, ewidencja_przebiegu=True,
         przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
     korekty_vat.wejscie_pojazdu(
-        conn, faktura_zakupu_id=z_przewozem_i_ewidencja, numer_pojazdu="WA00001", udzial_procent=100, ewidencja_przebiegu=True,
+        conn, faktura_zakupu_id=z_przewozem_i_ewidencja, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100, ewidencja_przebiegu=True,
         przewoz_10_osob=True, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
 
@@ -962,7 +962,7 @@ def test_pojazd_zmiana_na_pelne_daje_jedna_korekte_90b_w_miesiacu_zmiany(conn):
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=True,
@@ -984,7 +984,7 @@ def test_pojazd_zmiana_na_pelne_bez_podstawy_to_odmowa_bez_wpisu(conn):
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=True,
@@ -1009,7 +1009,7 @@ def test_pojazd_zmiana_na_pelne_z_ewidencja_ma_termin_vat26_do_konca_miesiaca_zm
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=True,
@@ -1033,7 +1033,7 @@ def test_pojazd_zmiana_na_pelne_z_konstrukcja_daje_k44_bez_terminu_vat26(conn):
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=True,
@@ -1062,7 +1062,7 @@ def test_pojazd_w_walucie_obcej_koryguje_vat_w_zlotych_nie_w_eur(conn):
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=True,
@@ -1084,7 +1084,7 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacach_daje_korekte_90b_ust6(conn
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=False,
@@ -1105,7 +1105,7 @@ def test_pojazd_do_15000_zl_zmieniony_po_12_miesiacach_nie_ma_korekty(conn):
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=50,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False,
         przewoz_10_osob=False,
         srodek_trwaly=False,
@@ -1128,7 +1128,7 @@ def test_pojazd_zmiana_z_pelnego_na_pol_na_pol_daje_k44_z_art_90b(conn):
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=100,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
         ewidencja_przebiegu=True,
         przewoz_10_osob=False,
         srodek_trwaly=True,
@@ -1149,7 +1149,7 @@ def test_pojazd_zmiana_na_inna_proporcje_niz_50_procent_to_odmowa(conn):
     korekty_vat.wejscie_pojazdu(
         conn,
         faktura_zakupu_id=faktura,
-        numer_pojazdu="WA00001", udzial_procent=100,
+        numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
         ewidencja_przebiegu=True,
         przewoz_10_osob=False,
         srodek_trwaly=True,
@@ -1932,3 +1932,49 @@ def test_ulga_zaplata_bez_zlozenia_po_terminie_to_odmowa(conn, monkeypatch):
     with pytest.raises(NieprawidloweDaneError) as blad:
         korekty_vat.wiersze_okresu(conn, "2026-05")
     assert blad.value.kod == "korekty.brak_zlozenia"
+
+
+def test_wydatek_na_pojazd_nie_ma_korekty_90b_przy_zmianie(conn):
+    # Paliwo 1 000 + 230 zł (brutto 1 230 zł) wpisane jako wydatek na pojazd z połową VAT: odliczone 115 zł (art. 86a ust. 1).
+    # Zmiana na pełne z ewidencją 4.07.2026, dwa miesiące po zakupie. Korekta z art. 90b ust. 1 dotyczy nabycia pojazdu,
+    # nie paliwa, więc program odmawia bez zapisu. Gdyby policzył ją jak dla nabycia, wyszłoby 230 × 1/2 × 58/60 = 111,17 zł.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2026-05-04", przyjecie_ksef="2026-05-04"
+    )
+    korekty_vat.wejscie_pojazdu(
+        conn,
+        faktura_zakupu_id=faktura,
+        numer_pojazdu="WA00001", rodzaj_wiersza="wydatek", udzial_procent=50,
+        ewidencja_przebiegu=False,
+        przewoz_10_osob=False,
+        srodek_trwaly=False,
+        kontekst=kontekst_testowy(),
+    )
+    assert conn.execute("SELECT rodzaj_wiersza FROM rejestr_vat_pojazd").fetchone()[0] == "wydatek"
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zmien(conn, faktura, data_zmiany=date(2026, 7, 4), prawo="pelne", podstawa_pelnego="ewidencja")
+
+    assert blad.value.kod == "korekty.zmiana_wydatku"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+
+
+def test_pojazd_bez_rodzaju_to_odmowa_bez_wpisu(conn):
+    # Program nie zgaduje, czy wiersz to nabycie czy wydatek: pusty rodzaj to odmowa przed zapisem do rejestru.
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wejscie_pojazdu(
+            conn,
+            faktura_zakupu_id=faktura,
+            numer_pojazdu="WA00001", rodzaj_wiersza="", udzial_procent=50,
+            ewidencja_przebiegu=False,
+            przewoz_10_osob=False,
+            srodek_trwaly=False,
+            kontekst=kontekst_testowy(),
+        )
+    assert blad.value.kod == "korekty.rodzaj_wiersza"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0] == 0

@@ -378,7 +378,7 @@ def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost
         korekty_vat.wejscie_pojazdu(
             conn,
             faktura_zakupu_id=faktura,
-            numer_pojazdu="WA00001", udzial_procent=100,
+            numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=100,
             ewidencja_przebiegu=True,
             przewoz_10_osob=False,
             srodek_trwaly=False,

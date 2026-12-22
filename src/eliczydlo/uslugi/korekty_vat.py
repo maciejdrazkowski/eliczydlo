@@ -41,6 +41,9 @@ _JEDEN = Decimal("1")
 #: Podstawy pełnego odliczenia z pojazdu przy zmianie z 50 % (te same co przy wpisie, art. 86a ust. 3-5). Zapisują
 #: się w zmianie, bo ewidencja albo konstrukcja mogły powstać dopiero po wpisie pojazdu.
 PODSTAWY_POJAZDU_PELNE = ("ewidencja", "konstrukcja", "przewoz10", "odprzedaz")
+#: Rodzaj wiersza pojazdu: `nabycie` to zakup pojazdu, którego zmiana wykorzystania daje korektę z art. 90b (K_44);
+#: `wydatek` to koszt na pojazd, np. paliwo, odliczany z wejścia bez korekty z art. 90b.
+RODZAJE_WIERSZA_POJAZDU = ("nabycie", "wydatek")
 _GROSZ = Decimal("0.01")
 
 #: Wybór zwrotu nadwyżki z P_53 przy generowaniu JPK_V7M (art. 87 ustawy o VAT). `None` to
@@ -169,11 +172,14 @@ def wejscie_pojazdu(
     ewidencja_przebiegu: bool,
     przewoz_10_osob: bool,
     srodek_trwaly: bool,
+    rodzaj_wiersza: str,
     kontekst: Kontekst,
     konstrukcja_wyklucza_prywatne: bool = False,
     odprzedaz_najem_bez_ewidencji: bool = False,
 ) -> None:
-    """Zapisuje pojazd z zakupu i jego odliczenie do rejestru VAT.
+    """Zapisuje pojazd z zakupu i jego odliczenie do rejestru VAT. `rodzaj_wiersza` mówi, czy wiersz to nabycie
+    pojazdu (korekta z art. 90b przy zmianie) czy wydatek na pojazd, np. paliwo (bez tej korekty). Program nie
+    zgaduje: bez jednego z dwóch rodzajów odmawia.
 
     Udział 50 % to połowa VAT (art. 86a ust. 1) i nie wymaga dowodu. Udział 100 % wymaga jednej
     z podstaw: przewozu co najmniej 10 osób (ust. 3 pkt 1 lit. b), wyłącznego użycia do działalności
@@ -198,6 +204,12 @@ def wejscie_pojazdu(
             "Podaj numer rejestracyjny albo VIN pojazdu (bez spacji, nie zaczynaj od „brak:”). Bez numeru terminarz "
             "VAT-26 nie odróżni dwóch faktur tego samego auta od dwóch aut (art. 86a ust. 12 ustawy o VAT).",
             kod="korekty.pojazd_bez_numeru",
+        )
+    if rodzaj_wiersza not in RODZAJE_WIERSZA_POJAZDU:
+        raise NieprawidloweDaneError(
+            "Podaj, czy wiersz to nabycie pojazdu (wtedy zmiana wykorzystania daje korektę z art. 90b ustawy o VAT) "
+            "czy wydatek na pojazd, np. paliwo (bez tej korekty). Program nie zgaduje.",
+            kod="korekty.rodzaj_wiersza",
         )
     udzial = Decimal("0.5") if udzial_procent == 50 else _JEDEN
     # 100 % wymaga jednej z podstaw z ustawy. Bez żadnej program nie przyjmuje 100 %.
@@ -242,7 +254,7 @@ def wejscie_pojazdu(
         conn.execute(
             "INSERT INTO rejestr_vat_pojazd (faktura_zakupu_id, przewoz_10_osob, "
             "ewidencja_przebiegu, konstrukcja_wyklucza_prywatne, odprzedaz_najem_bez_ewidencji, udzial, "
-            "numer_pojazdu) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "numer_pojazdu, rodzaj_wiersza) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 faktura_zakupu_id,
                 1 if przewoz_10_osob else 0,
@@ -251,6 +263,7 @@ def wejscie_pojazdu(
                 1 if odprzedaz_najem_bez_ewidencji else 0,
                 str(udzial),
                 numer,
+                rodzaj_wiersza,
             ),
         )
         prawo: Literal["pelne", "czesciowe"] = "pelne" if udzial == _JEDEN else "czesciowe"
@@ -1023,7 +1036,17 @@ def _zapisz_zmiane_pojazdu(
     wyłącznie firmowy, więc odmawia (art. 86a ust. 4 pkt 1 i art. 86a ust. 13 ustawy o VAT). Z pełnego odliczenia na 50 %
     (użytek mieszany, art. 86a ust. 1) zmiana jest korektą w dół, którą liczy `_korekty_pojazdu`.
     Częściowe odliczenie inne niż 50 % wymagałoby proporcji z art. 90, której program dla pojazdu nie liczy,
-    więc odmawia. Zwraca id wiersza zmiany."""
+    więc odmawia. Zmiana dotyczy tylko nabycia pojazdu: wydatek (np. paliwo) nie ma korekty z art. 90b.
+    Zwraca id wiersza zmiany."""
+    rodzaj = conn.execute(
+        "SELECT rodzaj_wiersza FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?", (zakup["faktura_zakupu_id"],)
+    ).fetchone()[0]
+    if rodzaj != "nabycie":
+        raise NieprawidloweDaneError(
+            "Zmiana wykorzystania dotyczy nabycia pojazdu (art. 90b ust. 1 ustawy o VAT). Ten wiersz to wydatek "
+            "na pojazd, np. paliwo: jego odliczenie idzie z wejścia i nie ma korekty z art. 90b.",
+            kod="korekty.zmiana_wydatku",
+        )
     if data_zmiany < date.fromisoformat(zakup["data_zakupu"]):
         raise NieprawidloweDaneError(
             "Data zmiany nie może być wcześniejsza niż data zakupu.",

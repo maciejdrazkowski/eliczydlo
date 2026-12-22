@@ -96,6 +96,8 @@ wołający:
   `korekty-vat pojazd` (`uslugi.korekty_vat.wejscie_pojazdu`). Udział 100 %
   wymaga przewozu co najmniej 10 osób łącznie z kierowcą albo wyłącznego użycia
   do działalności potwierdzonego ewidencją przebiegu; bez tego program odmawia.
+  Każdy wiersz niesie rodzaj: `nabycie` (zakup pojazdu; zmiana wykorzystania daje korektę z art. 90b)
+  albo `wydatek` (np. paliwo; odliczenie z wejścia, bez tej korekty).
   Pozostałe wydatki na pojazd idą z połową VAT. Tabela `rejestr_vat_pojazd`
   (migracja 0164) przechowuje udział, a numer rejestracyjny albo VIN (migracja 0335) identyfikuje auto,
   bo wpis jest po fakturze. Obowiązek informacji VAT-26 (art. 86a ust. 12) ma tylko pojazd

@@ -40,7 +40,7 @@ def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_k
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
-            "numer_pojazdu": "WA00001",
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "50",
         },
     )
@@ -67,7 +67,7 @@ def test_pojazd_100_procent_z_konstrukcja_z_formularza_zapisuje_podstawe(klient,
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
-            "numer_pojazdu": "WA00001",
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "100",
             "konstrukcja": "1",
         },
@@ -93,11 +93,30 @@ def test_pojazd_100_procent_bez_podstawy_to_odmowa_bez_wiersza(klient, csrf_sesj
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
-            "numer_pojazdu": "WA00001",
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "100",
         },
     )
 
+    assert "komunikat-blad" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_pojazd_z_formularza_bez_rodzaju_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    # Formularz bez wybranego rodzaju wiersza (nabycie albo wydatek) trafia do tej samej usługi co CLI, która odmawia.
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
+            "udzial": "50",
+        },
+    )
     assert "komunikat-blad" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
@@ -112,7 +131,7 @@ def test_zapis_korekty_przeladowuje_widok_zeby_formularz_dostal_nowy_token(klien
     odp = klient.post(
         "/vat-jpk/korekty/pojazd",
         data={
-            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "numer_pojazdu": "WA00001",
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "50",
         },
     )
@@ -131,7 +150,7 @@ def test_odmowa_pojazdu_zwalnia_token_i_poprawione_dane_przechodza(klient, csrf_
     odmowa = klient.post(
         "/vat-jpk/korekty/pojazd",
         data={
-            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "numer_pojazdu": "WA00001",
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "100",
         },
     )
@@ -140,7 +159,7 @@ def test_odmowa_pojazdu_zwalnia_token_i_poprawione_dane_przechodza(klient, csrf_
     poprawka = klient.post(
         "/vat-jpk/korekty/pojazd",
         data={
-            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "numer_pojazdu": "WA00001",
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "50",
         },
     )
@@ -330,7 +349,7 @@ def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
-            "numer_pojazdu": "WA00001",
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "100",
             "przebieg": "tak",
         },
@@ -355,7 +374,7 @@ def test_terminy_vat26_na_stronie_nie_pokazuja_pojazdu_z_udzialem_50_procent(kli
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
-            "numer_pojazdu": "WA00001",
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "50",
         },
     )

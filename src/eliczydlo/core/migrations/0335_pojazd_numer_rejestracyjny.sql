@@ -20,4 +20,10 @@ UPDATE rejestr_vat_pojazd
 ALTER TABLE rejestr_vat_zmiana_przeznaczenia ADD COLUMN podstawa_pelnego TEXT
     CHECK (podstawa_pelnego IS NULL OR podstawa_pelnego IN ('ewidencja', 'konstrukcja', 'przewoz10', 'odprzedaz'));
 
+-- Rodzaj wiersza pojazdu: `nabycie` to zakup pojazdu (zmiana wykorzystania daje korektę z art. 90b i jej K_44),
+-- `wydatek` to koszt na pojazd, np. paliwo (odliczenie z wejścia, bez korekty). Wiersze sprzed tej migracji
+-- były wpisywane jako pojazd, czyli jako nabycie, i tak zostają.
+ALTER TABLE rejestr_vat_pojazd ADD COLUMN rodzaj_wiersza TEXT NOT NULL DEFAULT 'nabycie'
+    CHECK (rodzaj_wiersza IN ('nabycie', 'wydatek'));
+
 COMMIT;
