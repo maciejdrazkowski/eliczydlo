@@ -21620,7 +21620,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     dostawa_art17_anuluj_parser.add_argument(
         "--data", required=True, metavar="RRRR-MM-DD",
-        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Gdy wpis był omyłką, podaj datę z miesiąca zakupu: storno zdejmie wtedy koszt tam, gdzie go wpisano. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
+        help="dzień wycofania; storno wchodzi do KPiR w miesiącu tej daty (musi być otwarty) i zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Omyłkę koryguje się w miesiącu zakupu, nie wycofaniem z inną datą: zamknięty miesiąc program odmawia i go nie otwiera. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty",
     )
     dostawa_art17_anuluj_parser.add_argument("--powod", required=True, help="dlaczego dostawa jest błędna")
     przemieszczenie_parser = rejestr_vat_sub.add_parser(

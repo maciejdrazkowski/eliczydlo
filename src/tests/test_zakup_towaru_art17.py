@@ -593,11 +593,15 @@ def test_wycofanie_przed_dniem_wystawienia_to_odmowa(cfg, conn):
 
 
 def test_zamkniety_miesiac_kpir_to_odmowa_bez_zapisu(cfg, conn):
+    """Storno w zamkniętym listopadzie odmawia. Odmowa nie podpowiada innej daty: omyłkę koryguje się w miesiącu zakupu."""
     wynik = _dodaj(cfg, conn)
     zamkniecie.zamknij_miesiac(conn, "2026-11")
 
-    with pytest.raises(NieprawidloweDaneError, match="zamknięty"):
+    with pytest.raises(NieprawidloweDaneError, match="zamknięty") as blad:
         _wycofaj(cfg, conn, wynik.faktura_zakupu_id, data="2026-11-03")
+
+    assert "Omyłkę koryguje się w miesiącu zakupu, nie wycofaniem z inną datą." in str(blad.value)
+    assert "otwartym" not in str(blad.value)
 
     assert _rzad(conn, "SELECT anulowany_powod FROM rejestr_vat_dostawa_art17") == [(None,)]
     assert _rzad(conn, "SELECT count(*) FROM kpir_wpis") == [(1,)]

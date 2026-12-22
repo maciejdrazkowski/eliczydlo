@@ -918,7 +918,8 @@ def wycofaj_dostawe_art17(
             if czy_miesiac_zamkniety(cfg, conn, okres_storna):
                 raise NieprawidloweDaneError(
                     f"Miesiąc {okres_storna} w KPiR jest zamknięty, więc storno kosztu nie może się w nim wpisać. "
-                    "Wpisz wycofanie z daty w otwartym miesiącu. Nic nie wycofano.",
+                    "Program nie otwiera zamkniętego miesiąca. Omyłkę koryguje się w miesiącu zakupu, "
+                    "nie wycofaniem z inną datą. Nic nie wycofano.",
                     kod="kpir.miesiac_zamkniety",
                 )
             if conn.execute(

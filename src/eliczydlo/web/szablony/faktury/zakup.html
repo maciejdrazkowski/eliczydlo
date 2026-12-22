@@ -323,7 +323,7 @@
 
 <section>
   <h2>Wycofanie dostawy z art. 17</h2>
-  <p>Dostawa towaru z art. 17 wycofuje się po id faktury zakupu. Oba wiersze rejestru VAT dostają znacznik anulowania z powodem i datą. KPiR dostaje storno kosztu w miesiącu podanej daty (ten miesiąc musi być otwarty): zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty. Wierszy nie kasuje się; ta sama faktura da się potem wpisać ponownie.</p>
+  <p>Dostawa towaru z art. 17 wycofuje się po id faktury zakupu. Oba wiersze rejestru VAT dostają znacznik anulowania z powodem i datą. KPiR dostaje storno kosztu w miesiącu podanej daty (ten miesiąc musi być otwarty): zmniejsza koszty tego miesiąca najwyżej do ich wysokości, a nadwyżka idzie do przychodu w kol. 10 (art. 22 ust. 7c i 7d PIT). Omyłkę w zamkniętym miesiącu koryguje się w miesiącu zakupu, nie wycofaniem z inną datą; program nie otwiera zamkniętego miesiąca. Zapłaty z wyciągu tej dostawy są rozpinane i wracają do nierozliczonych, a ich różnica kursowa stornuje się w miesiącu późniejszej z dat: wycofania albo zapłaty. Zapłaty gotówkowe bez rachunku zostają przy fakturze, a komunikat podaje je z datą i kwotą. Wierszy nie kasuje się; ta sama faktura da się potem wpisać ponownie.</p>
   <form method="post" action="/faktury-zakup/dostawa-art17/wycofaj" hx-post="/faktury-zakup/dostawa-art17/wycofaj" hx-target="#wynik-wycofaj-dostawe-art17">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wycofaj_dostawe_art17 }}">
