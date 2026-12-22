@@ -15,7 +15,12 @@ Oba zestawy wierszy naraz to błąd danych: dwa statusy tego samego dnia to dwie
 odpowiedzi na pytanie o VAT, a program nie wybiera jednej z nich.
 
 Ten moduł NIE importuje `podatki.profil` (ten importuje go), żeby nie powstał
-cykl. Dlatego czyta tabelę `profil_podatkowy` wprost, tylko trzy kolumny.
+cykl. Dlatego czyta tabele `profil_podatkowy` i `profil_vat_spolki` wprost, tymi
+samymi pięcioma kolumnami (status, częstotliwość JPK, metoda kasowa).
+
+Częstotliwość JPK i metodę kasową czytają WYŁĄCZNIE stąd (`na_dzien`, `okresy`).
+Nie wolno ich brać z `profil_podatkowy` wprost, bo wtedy spółka dostałaby odmowę
+zamiast odpowiedzi z własnej kartoteki.
 """
 
 from __future__ import annotations
@@ -38,11 +43,17 @@ _TABELA_SPOLKI = "profil_vat_spolki"
 @dataclass(frozen=True)
 class OkresVat:
     """Status VAT podmiotu w okresie obowiązywania. `obowiazuje_do` `None`
-    znaczy „obowiązuje nadal”."""
+    znaczy „obowiązuje nadal”.
+
+    `czestotliwosc_jpk` i `metoda_kasowa` idą z tej samej kartoteki. `None` to brak
+    odpowiedzi: wiersz spółki sprzed migracji 0480 albo pole, którego status nie wymaga.
+    Wołający ODMAWIA przy `None`, nie zamienia go na miesięczną ani na „nie”."""
 
     obowiazuje_od: date
     obowiazuje_do: date | None
     status_vat: str
+    czestotliwosc_jpk: str | None
+    metoda_kasowa: bool | None
 
     def obowiazuje(self, dzien: date) -> bool:
         if dzien < self.obowiazuje_od:
@@ -53,14 +64,16 @@ class OkresVat:
 def _czytaj(conn: sqlite3.Connection, tabela: str) -> tuple[OkresVat, ...]:
     # Nazwa tabeli pochodzi z dwóch stałych powyżej, nie z wejścia użytkownika.
     wiersze = conn.execute(
-        f"SELECT obowiazuje_od, obowiazuje_do, status_vat FROM {tabela} "  # noqa: S608
-        "ORDER BY obowiazuje_od"
+        "SELECT obowiazuje_od, obowiazuje_do, status_vat, czestotliwosc_jpk, metoda_kasowa "  # noqa: S608
+        f"FROM {tabela} ORDER BY obowiazuje_od"
     ).fetchall()
     return tuple(
         OkresVat(
             obowiazuje_od=date.fromisoformat(str(w[0])),
             obowiazuje_do=None if w[1] is None else date.fromisoformat(str(w[1])),
             status_vat=str(w[2]),
+            czestotliwosc_jpk=None if w[3] is None else str(w[3]),
+            metoda_kasowa=None if w[4] is None else bool(w[4]),
         )
         for w in wiersze
     )
@@ -99,6 +112,20 @@ def na_dzien(conn: sqlite3.Connection, dzien: date) -> OkresVat | None:
         if okres.obowiazuje(dzien):
             return okres
     return None
+
+
+def wymagaj_na_dzien(conn: sqlite3.Connection, dzien: date) -> OkresVat:
+    """Kartoteka VAT obejmująca `dzien`. Brak kartoteki to odmowa (`podatki.brak_profilu`),
+    nie zgadnięta wartość: bez niej nie wiadomo ani statusu, ani metody."""
+    okres = na_dzien(conn, dzien)
+    if okres is None:
+        raise PodatkiError(
+            f"Żadna kartoteka VAT nie obejmuje dnia {dzien.isoformat()}: program nie zna statusu VAT, "
+            "częstotliwości JPK ani metody kasowej na ten dzień. Załóż profil podatkowy (podatnik PIT) "
+            "albo kartotekę statusu VAT spółki (`vat-spolki ustal`).",
+            kod="podatki.brak_profilu",
+        )
+    return okres
 
 
 def _sprawdz_status_i_podstawe(status_vat: str, podstawa: str) -> None:

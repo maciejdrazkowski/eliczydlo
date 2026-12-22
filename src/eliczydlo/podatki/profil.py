@@ -904,28 +904,31 @@ def metoda_kasowa_w_dniach(conn: sqlite3.Connection, dni: Iterable[date]) -> boo
     VAT rozstrzyga ścieżka z `config.toml`, a brak metody JPK daje odmowę w bramce JPK.
 
     `True` ma pierwszeństwo przed `None`: taki okres i tak jest odmawiany jako
-    „tak” (art. 21 ust. 1 ustawy o VAT), a komunikat rozróżnia oba przypadki."""
+    „tak” (art. 21 ust. 1 ustawy o VAT), a komunikat rozróżnia oba przypadki.
+
+    Czyta kartotekę VAT (`status_vat.na_dzien`), czyli profil JDG albo kartotekę spółki."""
     wynik: bool | None = False
     for dzien in dni:
-        try:
-            profil = obowiazujacy(conn, dzien)
-        except PodatkiError as blad:
-            if blad.kod != "podatki.brak_profilu":
-                raise
+        okres = kartoteka_vat.na_dzien(conn, dzien)
+        if okres is None or okres.status_vat != "czynny":
             continue
-        if profil.status_vat != "czynny":
-            continue
-        if profil.czestotliwosc_jpk == "miesieczna":
-            # „tak” przy miesięcznym jest sprzeczne z art. 99 ust. 2; brak odpowiedzi tu nie
-            # blokuje, bo profil miesięczny odpowiedzi nie wymaga.
-            if profil.metoda_kasowa is True:
-                return True
-            continue
-        if profil.metoda_kasowa is None:
+        if okres.czestotliwosc_jpk is None:
+            # Brak częstotliwości (stary wiersz spółki) to brak odpowiedzi: nie wiadomo, czy metoda
+            # blokuje, więc nie wolno zgadywać „nie”.
             if wynik is False:
                 wynik = None
             continue
-        if profil.metoda_kasowa:
+        if okres.czestotliwosc_jpk == "miesieczna":
+            # „tak” przy miesięcznym jest sprzeczne z art. 99 ust. 2; brak odpowiedzi tu nie
+            # blokuje, bo profil miesięczny odpowiedzi nie wymaga.
+            if okres.metoda_kasowa is True:
+                return True
+            continue
+        if okres.metoda_kasowa is None:
+            if wynik is False:
+                wynik = None
+            continue
+        if okres.metoda_kasowa:
             return True
     return wynik
 
@@ -1205,19 +1208,18 @@ def _dni_kwartalu_jpk(okres: str, od_dzialalnosci: date) -> tuple[date, date]:
 
 
 def _metody_czynnych_dni(conn: sqlite3.Connection, dni: Iterable[date]) -> set[str] | None:
-    """Częstotliwości JPK dni czynnych z `dni`. `None`, gdy któregoś dnia nie ma profilu:
-    program nie zgaduje metody za dzień bez profilu."""
+    """Częstotliwości JPK dni czynnych z `dni`, z kartoteki VAT. `None`, gdy któregoś dnia nie ma
+    kartoteki albo dzień czynny nie ma częstotliwości: program nie zgaduje metody za dzień bez odpowiedzi."""
     metody: set[str] = set()
     for dzien in dni:
-        try:
-            profil = obowiazujacy(conn, dzien)
-        except PodatkiError as blad:
-            if blad.kod != "podatki.brak_profilu":
-                raise
+        okres = kartoteka_vat.na_dzien(conn, dzien)
+        if okres is None:
             return None
         # Dzień z profilem nieczynnym nie ma metody: czy JPK w ogóle dotyczy, mówi `jpk_dotyczy_okresu`.
-        if profil.status_vat == "czynny":
-            metody.add(profil.czestotliwosc_jpk)
+        if okres.status_vat == "czynny":
+            if okres.czestotliwosc_jpk is None:
+                return None
+            metody.add(okres.czestotliwosc_jpk)
     return metody
 
 
@@ -1327,7 +1329,7 @@ def jpk_kwartalny(
     Liczą się tylko dni czynne. Dzień z profilem nieczynnym nie ma metody,
     więc nie dokłada `None` i nie zmienia wyniku miesiąca, w którym podatnik
     się rejestruje albo wyrejestrowuje. `None` zwracany jest, gdy:
-    - którykolwiek dzień nie ma profilu (program nie zgaduje),
+    - którykolwiek dzień nie ma kartoteki VAT albo jest czynny bez częstotliwości (program nie zgaduje),
     - żaden dzień miesiąca i żaden dzień kwartału nie jest czynny (wtedy wołający
       pyta najpierw `jpk_dotyczy_okresu`; miesiąc bez dnia czynnego bierze metodę z kwartału),
     - dni czynne mają różne częstotliwości (zmiana w trakcie miesiąca),
