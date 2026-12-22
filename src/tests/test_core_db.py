@@ -389,7 +389,7 @@ def test_migracja_0426_dodaje_znaczniki_jst_gv_do_istniejacego_szablonu(tmp_path
         "gtu, tp, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, co_ile_miesiecy, dzien_wystawienia, od) "
         "VALUES ('Najem biura', '1234563218', 'Nabywca Testowy', 'ul. Testowa 1', 'lok. 3', "
         "'vat', 'Testowo', 'ul. Sprzedawcy 2', 'lok. 4', 14, '[]', "
-        "NULL, 0, 0, 0, 0, 1, 5, '2027-01-05')"
+        "'', 0, 0, 0, 0, 1, 5, '2027-01-05')"
     )
     conn.commit()
 
