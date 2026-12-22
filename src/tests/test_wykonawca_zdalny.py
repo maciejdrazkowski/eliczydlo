@@ -538,15 +538,24 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "usun_odliczenie_straty_cit8",
         "usun_strate_cit8",
         "usun_strate",
+        # Usunięcie okresu obrotowego zmienia ciągłość okresów roku, a ponowne założenie daje nowy okres, więc potwierdza się je przed zapisem.
+        "usun_okres_obrotowy",
         "usun_raport_kasy",
         "usun_pozyczke_wspolnika",
         "storno_raportu_kasy",
         "cofnij_zaplate_kasowa",
+        # Cofnięcie zapłaty gotówką zmienia koszt w KPiR i zapis dziennika, tak jak cofnięcie zapłaty kasowej.
+        "cofnij_zaplate_bez_rachunku",
         "wycofaj_czynnosc_cywilnoprawna",
         "wycofaj_remanent_miesieczny",
         "zasiej_plan_kont",
         "stornuj_dekret",
+        # Wycofanie wiersza VAT zakupu zdejmuje go z rejestru, z którego liczy się JPK.
+        "wycofaj_wiersz_vat_zakupu",
         "uzupelnij_dowod_dekretu",
+        # Wycena zobowiązań zapisuje różnice kursowe w księgach i ewidencji CIT, a cofnięcie wyceny to ich storno.
+        "wycen_zobowiazania_walutowe",
+        "cofnij_wycene_zobowiazania",
         "anuluj_dokument_wewnetrzny",
         "anuluj_przemieszczenie",
         "anuluj_call_off",
