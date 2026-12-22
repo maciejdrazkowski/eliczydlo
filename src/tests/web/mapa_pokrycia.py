@@ -300,6 +300,9 @@ MAPA: dict[str, Wpis] = {
     # `web/test_web_lista_plac.py`.
     "utworz_liste_plac": Wpis("lista_plac", "5b"),
     "dodaj_pozycje_listy_plac": Wpis("lista_plac", "5b"),
+    # Usunięcie pozycji i roboczej listy: okno, strona i CLI (`place lista pozycja-usun`, `place lista usun`) wołają te same usługi.
+    "usun_pozycje_listy_plac": Wpis("lista_plac", "5b"),
+    "usun_liste_plac": Wpis("lista_plac", "5b"),
     # Nieobecność 331 na roboczej liście (okno i strona, ta sama usługa co `place lista nieobecnosc`).
     "dodaj_nieobecnosc_listy_plac": Wpis("lista_plac", "5b"),
     "zapisz_ewidencje_czasu_pracy_listy": Wpis("lista_plac", "5b"),

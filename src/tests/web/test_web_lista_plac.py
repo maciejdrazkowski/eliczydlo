@@ -293,6 +293,60 @@ def test_zatwierdzenie_zmienia_status_i_druga_proba_odmawia(klient, konto, csrf_
     ]
 
 
+@pokrywa_mutacje("usun_pozycje_listy_plac")
+def test_usuniecie_pozycji_roboczej_listy_i_odmowa_dla_zatwierdzonej(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+
+    odp = klient.post(
+        f"{URL}/pozycja-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pu1", "pozycja_id": str(pozycja_id)},
+    )
+    assert "Usunięto pozycję listy płac" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac") == [(0,)]
+    assert wiersze(ustawienia, "SELECT status FROM lista_plac WHERE id = ?", (lista_id,)) == [("roboczy",)]
+    assert wiersze(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_usunieta'"
+    ) == [(1,)]
+
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "pu2", lista_id, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in odp.text, odp.text
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    odp = klient.post(f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "pu3"})
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+
+    odp = klient.post(
+        f"{URL}/pozycja-usun",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pu4", "pozycja_id": str(pozycja_id)},
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [(1,)]
+
+
+@pokrywa_mutacje("usun_liste_plac")
+def test_usuniecie_roboczej_listy_w_bazie_i_odmowa_zatwierdzonej(klient, konto, csrf_sesji, ustawienia):
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.post(f"{URL}/usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ul1", "lista_id": str(lista_id)})
+    assert "Usunięto roboczą listę płac" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM lista_plac") == [(0,)]
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac") == [(0,)]
+    assert wiersze(
+        ustawienia, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'lista_plac_usunieta'"
+    ) == [(1,)]
+
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "ul2", ustawienia)
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "ul3", lista_id, _id_umowy(ustawienia))
+    assert "Dodano pozycję" in odp.text, odp.text
+    odp = klient.post(f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "ul4"})
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+
+    odp = klient.post(f"{URL}/usun", data={"csrf": csrf_sesji, "token_operacji": TOKEN + "ul5", "lista_id": str(lista_id)})
+    assert "komunikat-blad" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT status FROM lista_plac WHERE id = ?", (lista_id,)) == [("zatwierdzona",)]
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac") == [(1,)]
+
+
 @pokrywa_mutacje("ustaw_przekazanie_ppk_listy")
 def test_przekazanie_ppk_tylko_dla_zatwierdzonej_listy_zapisuje_date(klient, konto, csrf_sesji, ustawienia):
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
