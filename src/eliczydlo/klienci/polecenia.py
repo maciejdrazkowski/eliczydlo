@@ -1916,15 +1916,13 @@ def _ostrzezenie_9a(cfg: Konfiguracja, nabywca_nip: str) -> str | None:
 
 
 def _ostrzezenie_przesuniecia_oss(conn: sqlite3.Connection, zbuduj_dane: Callable[[str], DaneFaktury]) -> str | None:
-    """Ostrzeżenie podglądu, że dostawa przesunie próg OSS na wystawione wcześniej faktury (art. 22a ust. 2).
-    To samo sprawdzenie co wystawienie, bez potwierdzenia, więc okno i strona pokazują pytanie przed kolejką.
-    Inne odmowy OSS zostają przy wystawieniu, przed numerem; podgląd ich nie ukrywa, tylko je zgłasza."""
+    """Ostrzeżenie podsumowania, że dostawa przesunie próg OSS na wystawione wcześniej faktury (art. 22a ust. 2).
+    Tylko ta odmowa ma potwierdzenie, więc tylko ona jest ostrzeżeniem. Pozostałe odmowy OSS (np. brak stawki
+    państwa) nie są ostrzeżeniem: podsumowanie ich nie pokazuje, a odmawia wystawienie przed numerem."""
     try:
         oss_sprzedaz.sprawdz_sprzedaz(conn, zbuduj_dane("(przed numeracją)"))
     except OssError as blad:
-        if blad.kod != "oss.prog_przesuniety":
-            raise
-        return str(blad)
+        return str(blad) if blad.kod == "oss.prog_przesuniety" else None
     return None
 
 
