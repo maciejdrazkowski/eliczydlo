@@ -62,7 +62,7 @@ from decimal import Decimal
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.ksiegi import dziennik, model
+from eliczydlo.ksiegi import dziennik, model, plan_kont
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import Strona
 
@@ -172,6 +172,19 @@ def wprowadz_bilans_otwarcia(
                 "wyszedłby podwójny. Poprawkę wprowadza się stornem; po "
                 "stornie bilans otwarcia wolno wprowadzić od nowa.", kod="ksiegi.bilans_otwarcia_juz_istnieje"
             )
+
+        for p in pozycje:
+            konto = plan_kont.wymagaj_konto_czynne(conn, p.konto_numer, okres.data_od)
+            if konto.rodzaj == "wynikowe":
+                raise KsiegiError(
+                    f"Konto „{konto.numer}” ({konto.nazwa}) jest wynikowe. Bilans "
+                    "otwarcia wpisuje stan na początek okresu, a konta wynikowe "
+                    "zaczynają każdy rok od zera: ich saldo z roku poprzedniego "
+                    "jest już przeniesione na konto 860 przez zamknięcie. Wpisane "
+                    "tutaj wróciłoby do RZiS i dochodu CIT nowego roku jako "
+                    "przychód albo koszt, którego w tym roku nie było.",
+                    kod="ksiegi.bilans_otwarcia_konto_wynikowe",
+                )
 
         return dziennik.zaksieguj(
             conn,
