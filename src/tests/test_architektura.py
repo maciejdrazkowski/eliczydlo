@@ -1249,6 +1249,8 @@ _R8_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] =
     "skladka_zdrowotna_wspolnika": lambda cfg, conn: uslugi_podatki.skladka_zdrowotna_wspolnika(
         cfg, conn, miesiac="2027-03"
     ),
+    # Tytuł przelewu zaliczki PIT czyta symbol z `symbol_zaliczki_pit`, a ten odmawia spółce przez bramę JDG.
+    "tytul_zaliczki_pit": lambda cfg, conn: uslugi_podatki.tytul_zaliczki_pit(cfg, conn, _R8_OKRES, "1122003017"),
 }
 
 #: Funkcje z listy A, które spółce cywilnej NIE odmawiają kodem PIT. `dane_platnosci` zostawia jej VAT
@@ -1377,6 +1379,8 @@ _R8_JAWNIE_WSPOLNE: dict[str, Callable[[Konfiguracja, sqlite3.Connection], objec
     "prog_uzasadnienia_korekty": lambda cfg, conn: uslugi_podatki.prog_uzasadnienia_korekty(
         cfg, conn, na_dzien=date(2027, 2, 1)
     ),
+    # Ewidencja wpłat jest jedna dla obu form: lista zaliczek CIT czekających na okres czyta ją bez formy prawnej.
+    "zaliczki_cit_bez_okresu": lambda cfg, conn: uslugi_podatki.zaliczki_cit_bez_okresu(conn),
 }
 
 
@@ -1617,8 +1621,8 @@ def test_regula_8_obie_listy_wyczerpuja_publiczne_funkcje_modulu():
         f"  bez przypisania (dopisz do jednej z list, z powodem): {sorted(publiczne - opisane)}\n"
         f"  na liście, a nie ma ich w module (wykreśl): {sorted(opisane - publiczne)}"
     )
-    assert len(_R8_POD_BRAMA) == 42 and len(_R8_JAWNIE_WSPOLNE) == 17, (
-        "Zestawienie wylicza 41 funkcji pod bramą i 17 jawnie wspólnych; "
+    assert len(_R8_POD_BRAMA) == 44 and len(_R8_JAWNIE_WSPOLNE) == 18, (
+        "Zestawienie wylicza 44 funkcje pod bramą i 18 jawnie wspólnych; "
         "podstawa z etatu `zapisz_podstawe_etatu` i `lista_podstaw_etatu` są wspólne, "
         "bo kartoteka jest o osobie, a zleceniobiorca spółki w zbiegu ją też potrzebuje; "
         "napisowy zapis danych zeznania PIT-36 (`zapisz_dane_pit36_z_napisow`) i jego odczyt "
@@ -2430,7 +2434,7 @@ def test_regula_10_wyjatki_gui_naprawde_pytaja_o_rodzaj_ksiegi():
 # ---------------------------------------------------------------------
 
 #: Adaptery `klienci/polecenia.py`, którym WOLNO wybrać tor księgowy —
-#: nagłówek tamtego modułu wymienia dokładnie te dziesięć, z numerami.
+#: nagłówek tamtego modułu wymienia dokładnie te dwanaście, z numerami.
 #: Ta asercja pilnuje, żeby lista i kod nie rozjechały się po cichu.
 _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
     {
@@ -2444,6 +2448,8 @@ _POLECENIA_Z_ROZGALEZIENIEM_TORU: frozenset[str] = frozenset(
         "wystaw_zaliczke_lub_rozliczenie",
         "koryguj_fakture",
         "pobierz_zrodla_wyliczen",
+        "lista_interpretacji",
+        "zapisz_zmiane_interpretacji",
     }
 )
 
@@ -3883,6 +3889,9 @@ def test_regula_8_vat_spolki_listy_wyczerpuja_publiczne_funkcje():
 #: Funkcje `uslugi.dywidenda` i `uslugi.pozyczka_wspolnika` pod bramą spółki: każda odmawia JDG.
 _WSPOLNIK_POD_BRAMA: dict[str, Callable[[Konfiguracja, sqlite3.Connection], object]] = {
     "dywidenda.wyplaty_wspolnikow": lambda cfg, conn: uslugi_dywidenda.wyplaty_wspolnikow(cfg, conn, 2026),
+    "dywidenda.wyplaty_wspolnikow_miedzy": lambda cfg, conn: uslugi_dywidenda.wyplaty_wspolnikow_miedzy(
+        cfg, conn, date(2026, 1, 1), date(2026, 12, 31)
+    ),
     "dywidenda.zapisz_dywidende": lambda cfg, conn: uslugi_dywidenda.zapisz_dywidende(
         cfg,
         conn,
