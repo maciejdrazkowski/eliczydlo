@@ -93,6 +93,8 @@ def test_zapis_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost
 
     panel._pole_od.setText("2027-03-01")
     panel._wybor.setCurrentIndex(panel._wybor.findData("czynny"))
+    panel._wybor_jpk.setCurrentIndex(panel._wybor_jpk.findData("miesieczna"))
+    panel._wybor_metody.setCurrentIndex(panel._wybor_metody.findData("nie"))
     panel._pole_podstawa.setText("VAT-R przyjęty 20.02.2027")
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel._tabela.rowCount() == 1, timeout=5000)
@@ -100,6 +102,8 @@ def test_zapis_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost
     assert panel._tabela.item(0, 0).text() == "2027-03-01"
     assert panel._tabela.item(0, 1).text() == "nadal"
     assert panel._tabela.item(0, 2).text() == "czynny"
+    assert panel._tabela.item(0, 3).text() == "miesięczna"
+    assert panel._tabela.item(0, 4).text() == "nie"
     assert panel._wynik.text() == "Zapisano kartotekę statusu VAT spółki nr 1."
     conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     try:
@@ -109,7 +113,7 @@ def test_zapis_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomost
         )
     finally:
         conn.close()
-    assert dane.wiersze == (("2027-03-01", "nadal", "czynny"),)
+    assert dane.wiersze == (("2027-03-01", "nadal", "czynny", "miesięczna", "nie"),)
     assert dane.zrodlo == "Status VAT na dziś: czynny. Źródło: kartoteka statusu VAT spółki."
 
 
@@ -143,6 +147,8 @@ def _kartoteka_zwolniona(cfg) -> None:
             obowiazuje_od_tekst="2026-01-01",
             status_vat="zwolniony",
             podstawa="zwolnienie z art. 113",
+            czestotliwosc_jpk=None,
+            metoda_kasowa=None,
         )
     finally:
         conn.close()
@@ -179,7 +185,7 @@ def test_popraw_bez_wyboru_statusu_nie_zmienia_wpisu(qtbot, tmp_path, pomost_zad
     assert panel._wybor.currentIndex() == 0
     assert panel._wynik.text().startswith("Wybierz status VAT spółki")
     assert panel._przycisk_popraw.isEnabled()
-    assert _kartoteka_po_stronie_bazy(cfg).wiersze == (("2026-01-01", "nadal", "zwolniony"),)
+    assert _kartoteka_po_stronie_bazy(cfg).wiersze == (("2026-01-01", "nadal", "zwolniony", "—", "—"),)
 
 
 def test_po_zapisie_poprawki_pola_i_wybor_statusu_sa_puste(qtbot, tmp_path, pomost_zadan, zamknij_watek):
@@ -191,11 +197,15 @@ def test_po_zapisie_poprawki_pola_i_wybor_statusu_sa_puste(qtbot, tmp_path, pomo
 
     panel._pole_od.setText("2027-03-01")
     panel._wybor.setCurrentIndex(panel._wybor.findData("czynny"))
+    panel._wybor_jpk.setCurrentIndex(panel._wybor_jpk.findData("miesieczna"))
+    panel._wybor_metody.setCurrentIndex(panel._wybor_metody.findData("nie"))
     panel._pole_podstawa.setText("VAT-R przyjęty 20.02.2027")
     panel._przycisk.click()
     qtbot.waitUntil(lambda: panel._tabela.rowCount() == 1, timeout=5000)
 
     assert panel._wybor.currentIndex() == 0
+    assert panel._wybor_jpk.currentIndex() == 0
+    assert panel._wybor_metody.currentIndex() == 0
     assert panel._pole_podstawa.text() == ""
     assert panel._pole_powod.text() == ""
     assert panel._pole_nowy_od.text() == ""

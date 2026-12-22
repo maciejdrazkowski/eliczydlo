@@ -3749,9 +3749,12 @@ def ustal_kartoteke_vat_spolki(
     obowiazuje_od_tekst: str,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
 ) -> int:
     """„Zapisz status VAT spółki” z okna i strony: ta sama usługa co CLI
-    `vat-spolki ustal`. Data przychodzi jako napis RRRR-MM-DD z formularza."""
+    `vat-spolki ustal`. Data przychodzi jako napis RRRR-MM-DD z formularza, a odpowiedzi
+    o częstotliwość i metodę kasową jako wartości (`None` to brak odpowiedzi)."""
     try:
         obowiazuje_od = date.fromisoformat(obowiazuje_od_tekst.strip())
     except ValueError:
@@ -3766,6 +3769,8 @@ def ustal_kartoteke_vat_spolki(
         obowiazuje_od=obowiazuje_od,
         status_vat=status_vat,
         podstawa=podstawa,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=metoda_kasowa,
     )
 
 
@@ -3777,6 +3782,8 @@ def popraw_kartoteke_vat_spolki(
     obowiazuje_od_tekst: str,
     status_vat: str,
     podstawa: str,
+    czestotliwosc_jpk: str | None,
+    metoda_kasowa: bool | None,
     powod: str,
     nowy_od_tekst: str = "",
 ) -> int:
@@ -3805,6 +3812,8 @@ def popraw_kartoteke_vat_spolki(
         obowiazuje_od=obowiazuje_od,
         status_vat=status_vat,
         podstawa=podstawa,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=metoda_kasowa,
         powod=powod,
         nowy_od=nowy_od,
     )

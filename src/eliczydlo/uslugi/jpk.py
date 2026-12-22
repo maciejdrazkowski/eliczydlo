@@ -395,6 +395,14 @@ def _wymagaj_metody_kasowej_jpk(
         )
 
 
+def _miejsce_metody_jpk(cfg: Konfiguracja) -> str:
+    """Ekran, na którym podmiot uzupełnia częstotliwość JPK i metodę kasową. Spółka z o.o. ma je
+    w kartotece statusu VAT spółki (`uslugi.vat_spolki`), a JDG w profilu podatkowym."""
+    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+        return "kartoteka statusu VAT spółki (CLI `vat-spolki ustal`, ekran „VAT i JPK”)"
+    return "ekran kartoteki „Profile podatkowe”"
+
+
 def _wymagaj_metody_kwartalnej(
     conn: sqlite3.Connection, cfg: Konfiguracja, okres: str
 ) -> None:
@@ -421,9 +429,9 @@ def _wymagaj_metody_kwartalnej(
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil "
-            "czynnego podatnika VAT z częstotliwością JPK „kwartalna”, obejmujący "
-            f"ten okres, po czym wygeneruj JPK_V7K ponownie.\n"
+            f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — dodaj wpis czynnego podatnika VAT "
+            "z częstotliwością JPK „kwartalna”, obejmujący ten okres, po czym wygeneruj "
+            "JPK_V7K ponownie.\n"
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7k_brak_profilu",
         )
@@ -464,9 +472,8 @@ def _wymagaj_metody_miesiecznej(
             f"Brak profilu podatkowego obejmującego cały okres {okres} — program nie "
             "może rozstrzygnąć metody (miesięczna albo kwartalna, art. 99 ust. 2 i 3 "
             "ustawy o VAT, t.j. Dz.U. 2026 poz. 1263).\n"
-            "CO UZUPEŁNIĆ: ekran kartoteki „Profile podatkowe” — dodaj profil "
-            "czynnego podatnika VAT z częstotliwością JPK, obejmujący ten okres, "
-            "po czym wygeneruj JPK_V7M ponownie.\n"
+            f"CO UZUPEŁNIĆ: {_miejsce_metody_jpk(cfg)} — dodaj wpis czynnego podatnika VAT "
+            "z częstotliwością JPK, obejmujący ten okres, po czym wygeneruj JPK_V7M ponownie.\n"
             + podatki_profil.ZDANIE_O_ZMIANIE_METODY,
             kod="jpk.v7m_brak_profilu",
         )

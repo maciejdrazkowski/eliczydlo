@@ -2879,6 +2879,8 @@ def _polecenie_vat_spolki_ustal(args: argparse.Namespace) -> int:
             obowiazuje_od=obowiazuje_od,
             status_vat=args.status_vat,
             podstawa=args.podstawa,
+            czestotliwosc_jpk=args.czestotliwosc_jpk,
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
         )
     except (KonfiguracjaError, NieprawidloweDaneError) as e:
         print(f"ODMOWA: {e}")
@@ -2916,6 +2918,8 @@ def _polecenie_vat_spolki_popraw(args: argparse.Namespace) -> int:
             obowiazuje_od=obowiazuje_od,
             status_vat=args.status_vat,
             podstawa=args.podstawa,
+            czestotliwosc_jpk=args.czestotliwosc_jpk,
+            metoda_kasowa=_metoda_kasowa_z_argumentu(args.metoda_kasowa),
             powod=args.powod,
             nowy_od=nowy_od,
         )
@@ -2951,8 +2955,8 @@ def _polecenie_vat_spolki_lista(args: argparse.Namespace) -> int:
         conn.close()
     if not dane.wiersze:
         print("Kartoteka statusu VAT spółki jest pusta. Zapisz ją poleceniem `vat-spolki ustal`.")
-    for od, do, status in dane.wiersze:
-        print(f"{od} — {do}: {status}")
+    for od, do, status, czestotliwosc, metoda in dane.wiersze:
+        print(f"{od} — {do}: {status}, JPK {czestotliwosc}, metoda kasowa: {metoda}")
     print(dane.zrodlo)
     return 0
 
@@ -20234,6 +20238,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
             "z art. 113); program tego nie sprawdza"
         ),
     )
+    vat_spolki_ustal.add_argument(
+        "--czestotliwosc-jpk", dest="czestotliwosc_jpk", default=None, metavar="CZESTOTLIWOSC",
+        help="miesieczna albo kwartalna; wymagana przy statusie czynny, pusta przy innym",
+    )
+    vat_spolki_ustal.add_argument(
+        "--metoda-kasowa", dest="metoda_kasowa", default=None, choices=("tak", "nie"),
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); wymagana przy statusie czynny, pusta przy innym",
+    )
 
     vat_spolki_popraw = vat_spolki_sub.add_parser(
         "popraw", help="popraw status i podstawę wpisu kartoteki od wskazanego dnia (z powodem)"
@@ -20245,6 +20257,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     vat_spolki_popraw.add_argument(
         "--podstawa", required=True, help="skąd wiadomo, że status jest taki (VAT-R, art. 113)"
+    )
+    vat_spolki_popraw.add_argument(
+        "--czestotliwosc-jpk", dest="czestotliwosc_jpk", default=None, metavar="CZESTOTLIWOSC",
+        help="miesieczna albo kwartalna; wymagana przy statusie czynny, pusta przy innym",
+    )
+    vat_spolki_popraw.add_argument(
+        "--metoda-kasowa", dest="metoda_kasowa", default=None, choices=("tak", "nie"),
+        help="metoda kasowa (art. 21 ust. 1 ustawy o VAT); wymagana przy statusie czynny, pusta przy innym",
     )
     vat_spolki_popraw.add_argument(
         "--powod", required=True, help="co było wpisane źle i dlaczego (ślad w dzienniku)"
