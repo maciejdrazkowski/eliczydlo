@@ -857,10 +857,14 @@ def _opis_zfss_strona(zestawienie: ZestawienieZfss) -> str:
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
         return f"Brak odpisu: {odpis.powod_braku}."
-    return (
-        f"Odpis za {zestawienie.rok}: {odpis.kwota} zł. "
-        f"Do 31 maja {odpis.pierwsza_rata} zł, do 30 września {odpis.druga_rata} zł."
-    )
+    wynik = f"Odpis za {zestawienie.rok}: {odpis.kwota} zł."
+    if odpis.terminy_ustawowe:
+        wynik += f" Do 31 maja {odpis.pierwsza_rata} zł, do 30 września {odpis.druga_rata} zł."
+    else:
+        wynik += " Raty bez terminów ustawowych (fundusz na wniosek pracodawcy, art. 6 ust. 2a)."
+    if odpis.zastrzezenie:
+        wynik += f" Zastrzeżenie: {odpis.zastrzezenie}"
+    return wynik
 
 
 @router.post(f"{EKRAN.sciezka}/znacznik")

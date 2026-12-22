@@ -767,7 +767,8 @@ def test_pfron_zestawienie_przez_cli_24_etaty_bez_obowiazku(repo, monkeypatch, c
 
 def test_zfss_dobrowolny_i_odpis_przez_cli(repo, monkeypatch, capsys):
     """Fundusz na wniosek przy jednym etacie: odpis za 2026 r. to 7848,60 x 37,5 % = 2943,23 zł
-    (podstawa wyższa z II półrocza 2025), pierwsza rata 75 % = 2207,42 zł do 31 maja."""
+    (podstawa wyższa z II półrocza 2025). Fundusz na wniosek poniżej 50 etatów nie ma terminów rat (art. 6 ust. 2a),
+    więc program pokazuje kwotę bez dat do 31 maja i 30 września."""
     _pracownicy(repo, monkeypatch, 1)
     assert _uruchom(repo, "place", "zfss", "dobrowolny", "--wlacz") == 0
     assert "włączony" in capsys.readouterr().out
@@ -775,8 +776,8 @@ def test_zfss_dobrowolny_i_odpis_przez_cli(repo, monkeypatch, capsys):
     assert _uruchom(repo, "place", "zfss", "zestawienie", "--rok", "2026") == 0
     wyjscie = capsys.readouterr().out
     assert "Odpis razem: 2943.23 zł" in wyjscie
-    assert "Do 31 maja 2026: 2207.42 zł" in wyjscie
-    assert "Do 30 września 2026: 735.81 zł" in wyjscie
+    assert "Do 31 maja" not in wyjscie
+    assert "Raty bez terminów ustawowych" in wyjscie
 
 
 def test_zfss_bez_obowiazku_i_bez_wyboru_brak_odpisu_przez_cli(repo, monkeypatch, capsys):

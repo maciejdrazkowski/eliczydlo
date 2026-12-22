@@ -14955,8 +14955,13 @@ def _polecenie_place_zfss_zestawienie(args: argparse.Namespace) -> int:
         return 0
     print(f"Podstawa (art. 5 ust. 2): {odpis.podstawa} zł miesięcznie")
     print(f"Odpis razem: {odpis.kwota} zł")
-    print(f"Do 31 maja {args.rok}: {odpis.pierwsza_rata} zł (co najmniej 75 %, art. 6 ust. 2)")
-    print(f"Do 30 września {args.rok}: {odpis.druga_rata} zł (reszta odpisu)")
+    if odpis.terminy_ustawowe:
+        print(f"Do 31 maja {args.rok}: {odpis.pierwsza_rata} zł (co najmniej 75 %, art. 6 ust. 2)")
+        print(f"Do 30 września {args.rok}: {odpis.druga_rata} zł (reszta odpisu)")
+    else:
+        print("Raty bez terminów ustawowych: fundusz na wniosek pracodawcy (art. 6 ust. 2a)")
+    if odpis.zastrzezenie:
+        print(f"Zastrzeżenie: {odpis.zastrzezenie}")
     return 0
 
 

@@ -2461,7 +2461,7 @@ def _pozycje_pfron(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrz
                 f"Przy {wplata.etaty_zatrudnienia} etatach brakuje {wplata.brakujace_etaty} etatu do wskaźnika "
                 f"6 % osób niepełnosprawnych (art. 21 ust. 1). Kwota to {stawka} % przeciętnego wynagrodzenia "
                 f"z komunikatu GUS ({wplata.przecietne_wynagrodzenie} zł) razy brakujące etaty. "
-                "Wpłać i przepisz kwoty do deklaracji DEK-I-0 do dnia terminu."
+                f"Wpłać i przepisz kwoty do deklaracji DEK-I-0 do dnia terminu. {wplata.zastrzezenie}"
             ),
             termin=termin.data,
             termin_tekst=_termin_tekst(termin.data, dzisiaj),
@@ -2476,7 +2476,9 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
     rok = dzisiaj.year
     styczen = date(rok, 1, 1)
     obowiazkowy = place_zfss.obowiazek(place_kartoteka.etaty_w_okresie(conn, styczen, styczen), dzien=styczen)
-    if not place_kartoteka.zfss_dobrowolny(conn) and not obowiazkowy:
+    # Terminy rat wiążą tylko fundusz z mocy prawa. Fundusz na wniosek pracodawcy poniżej 50 etatów ich nie ma
+    # (art. 6 ust. 2a), więc nie tworzy pozycji terminowych nawet przy błędzie zestawienia.
+    if not obowiazkowy:
         return ()
     try:
         zestawienie = uslugi_place.zestawienie_zfss(conn, rok, dzisiaj=dzisiaj)
@@ -2505,7 +2507,7 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
             for rata in raty
         )
     odpis = zestawienie.odpis
-    if odpis.kwota == 0:
+    if odpis.kwota == 0 or not odpis.terminy_ustawowe:
         return ()
     rozkład = (
         (date(rok, 5, 31), odpis.pierwsza_rata, "co najmniej 75 % odpisu do 31 maja (art. 6 ust. 2)"),

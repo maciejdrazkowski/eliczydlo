@@ -679,10 +679,14 @@ def _opis_zfss(zestawienie: ZestawienieZfss) -> str:
     odpis = zestawienie.odpis
     if odpis.kwota == 0:
         return f"Brak odpisu: {odpis.powod_braku}"
-    return (
-        f"Odpis za {zestawienie.rok}: {odpis.kwota} zł\n"
-        f"Do 31 maja: {odpis.pierwsza_rata} zł, do 30 września: {odpis.druga_rata} zł"
-    )
+    wynik = f"Odpis za {zestawienie.rok}: {odpis.kwota} zł"
+    if odpis.terminy_ustawowe:
+        wynik += f"\nDo 31 maja: {odpis.pierwsza_rata} zł, do 30 września: {odpis.druga_rata} zł"
+    else:
+        wynik += "\nRaty bez terminów ustawowych (fundusz na wniosek pracodawcy, art. 6 ust. 2a)"
+    if odpis.zastrzezenie:
+        wynik += f"\nZastrzeżenie: {odpis.zastrzezenie}"
+    return wynik
 
 
 class _StatusOsobyDialog(QDialog):

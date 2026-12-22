@@ -6931,6 +6931,10 @@ def zestawienie_zfss(conn: sqlite3.Connection, rok: int, *, dzisiaj: date) -> Ze
         )
         return ZestawienieZfss(rok, etaty_1, None, odpis)
     odpis = place_zfss.odpis(
-        rok=rok, etaty_przecietne=przecietne, obowiazkowy=obowiazkowy, dobrowolny=dobrowolny
+        rok=rok,
+        etaty_przecietne=przecietne,
+        etaty_na_1_stycznia=etaty_1,
+        obowiazkowy=obowiazkowy,
+        dobrowolny=dobrowolny,
     )
     return ZestawienieZfss(rok, etaty_1, przecietne, odpis)

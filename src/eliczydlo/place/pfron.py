@@ -44,9 +44,8 @@ class WplataPfron:
     wylaczone_etaty: Decimal = Decimal("0")
     #: Z tych wyłączonych etatów te osób z orzeczeniem (urlop bezpłatny). Wychodzą też z licznika niepełnosprawnych.
     wylaczone_z_orzeczeniem: Decimal = Decimal("0")
-    #: Zastrzeżenie, gdy program nie zna schorzeń szczególnych (art. 21 ust. 4 ustawy o rehabilitacji), a są osoby
-    #: w stopniu znacznym albo umiarkowanym, które mogą je mieć. Pusty, gdy takich osób nie ma.
-    zastrzezenie: str = ""
+    #: Zastrzeżenie przy każdej wpłacie: program nie zna rodzaju jednostki (ust. 2a, 2b, 2e), certyfikatu dostępności (ust. 8),
+    #: obniżenia z art. 22 ani schorzeń szczególnych (art. 21 ust. 4). Pusty, gdy obowiązku nie ma i nie ma wpłaty.
 
 
 def wymaga_wylaczen(etaty_zatrudnienia: Decimal, dzien: date) -> bool:
@@ -120,8 +119,23 @@ def oblicz(
         powod_braku="",
         wylaczone_etaty=wylaczone_etaty,
         wylaczone_z_orzeczeniem=wylaczone_z_orzeczeniem,
-        zastrzezenie=_zastrzezenie_schorzen(niepelnosprawni_ze_stopniem),
+        zastrzezenie=_zastrzezenie_wplaty(niepelnosprawni_ze_stopniem),
     )
+
+
+_ZASTRZEZENIE_OBNIZEN = (
+    "program liczy wskaźnik 6 % i pełną wpłatę; nie uwzględnia wskaźnika 2 % dla niektórych jednostek "
+    "(art. 21 ust. 2a i 2b ustawy o rehabilitacji), zwolnienia niedziałających dla zysku (ust. 2e), "
+    "obniżenia o 5 % przy certyfikacie dostępności (ust. 8) ani obniżenia z art. 22; jeśli któreś z tego "
+    "dotyczy pracodawcy, wpłata jest za wysoka."
+)
+
+
+def _zastrzezenie_wplaty(ze_stopniem: int) -> str:
+    """Każda wpłata niesie zastrzeżenie o obniżeniach, których program nie zna. Schorzenia dokłada się tylko
+    wtedy, gdy są osoby ze stopniem, bo tylko one mogą je mieć."""
+    schorzenia = _zastrzezenie_schorzen(ze_stopniem)
+    return _ZASTRZEZENIE_OBNIZEN + (f" {schorzenia}" if schorzenia else "")
 
 
 def _zastrzezenie_schorzen(ze_stopniem: int) -> str:

@@ -96,6 +96,67 @@ def test_pfron_etaty_z_ulamkiem_zaokraglone_do_dwoch_miejsc_i_zlotych():
     assert wynik.kwota == Decimal("3030")
 
 
+def test_pfron_wplata_zawsze_niesie_zastrzezenie_o_obnizeniach():
+    """Program nie zna rodzaju jednostki ani certyfikatu. 30 etatów, 1 osoba z orzeczeniem: 0,8 etatu, wpłata 3030 zł
+    jak wyżej. Żłobek niepubliczny ma wskaźnik 2 % (art. 21 ust. 2b): 2 % z 30 to 0,6 etatu, więc jedna osoba
+    z orzeczeniem wystarcza i wpłaty nie ma. Kwota zostaje, ale z zastrzeżeniem o obniżeniach, których program nie uwzględnia."""
+    wynik = place_pfron.oblicz(
+        okres="2026-12",
+        etaty_zatrudnienia=Decimal("30"),
+        etaty_niepelnosprawnych=Decimal("1"),
+        dzien=DZIEN_GRUDNIA,
+    )
+    assert wynik.kwota == Decimal("3030")
+    assert "art. 21 ust. 2b" in wynik.zastrzezenie
+    assert "ust. 8" in wynik.zastrzezenie
+    assert "art. 22" in wynik.zastrzezenie
+
+
+def test_zfss_fundusz_z_mocy_prawa_ma_terminy_rat():
+    """50 etatów: fundusz z mocy prawa (art. 3 ust. 1), raty z art. 6 ust. 2 wiążą, bez zastrzeżenia.
+    7848,60 x 37,5 % x 50 = 147161,25 zł."""
+    odpis = place_zfss.odpis(
+        rok=2026,
+        etaty_przecietne=Decimal("50"),
+        etaty_na_1_stycznia=Decimal("50"),
+        obowiazkowy=True,
+        dobrowolny=False,
+    )
+    assert odpis.kwota == Decimal("147161.25")
+    assert odpis.terminy_ustawowe is True
+    assert odpis.zastrzezenie == ""
+
+
+def test_zfss_na_wniosek_pracodawcy_ponizej_20_etatow_bez_terminow():
+    """10 etatów, fundusz na wniosek pracodawcy: art. 3 ust. 3 i art. 6 ust. 2a wyłączają terminy rat.
+    7848,60 x 37,5 % x 10 = 29432,25 zł. Przy 10 etatach związek nie tworzy funduszu, więc bez zastrzeżenia."""
+    odpis = place_zfss.odpis(
+        rok=2026,
+        etaty_przecietne=Decimal("10"),
+        etaty_na_1_stycznia=Decimal("10"),
+        obowiazkowy=False,
+        dobrowolny=True,
+    )
+    assert odpis.kwota == Decimal("29432.25")
+    assert odpis.terminy_ustawowe is False
+    assert odpis.zastrzezenie == ""
+
+
+def test_zfss_na_wniosek_20_do_49_etatow_ostrzega_o_wniosku_zwiazku():
+    """30 etatów na wniosek pracodawcy: program nie wie, czy wniosek złożył związek (art. 3 ust. 1c), a wtedy
+    terminy z art. 6 ust. 2 wiążą. Kwota 7848,60 x 37,5 % x 30 = 88296,75 zł, bez pozycji terminowej."""
+    odpis = place_zfss.odpis(
+        rok=2026,
+        etaty_przecietne=Decimal("30"),
+        etaty_na_1_stycznia=Decimal("30"),
+        obowiazkowy=False,
+        dobrowolny=True,
+    )
+    assert odpis.kwota == Decimal("88296.75")
+    assert odpis.terminy_ustawowe is False
+    assert "art. 3 ust. 1c" in odpis.zastrzezenie
+
+
 def test_pfron_24_etaty_brak_obowiazku():
     wynik = place_pfron.oblicz(
         okres="2026-12",
@@ -143,7 +204,7 @@ def test_zfss_odpis_2026_50_etatow_podstawa_z_polrocza():
     """Podstawa: wyższa z 7770,04 (rok 2025) i 7848,60 (II półrocze 2025). 37,5 % x 7848,60 = 2943,225 zł
     na etat, x 50 = 147161,25 zł. Pierwsza rata 75 %: 110370,94 zł (147161,25 x 0,75 = 110370,9375), reszta 36790,31 zł."""
     odpis = place_zfss.odpis(
-        rok=2026, etaty_przecietne=Decimal("50"), obowiazkowy=True, dobrowolny=False
+        rok=2026, etaty_przecietne=Decimal("50"), etaty_na_1_stycznia=Decimal("50"), obowiazkowy=True, dobrowolny=False
     )
     assert odpis.podstawa == Decimal("7848.60")
     assert odpis.kwota == Decimal("147161.25")
@@ -153,7 +214,7 @@ def test_zfss_odpis_2026_50_etatow_podstawa_z_polrocza():
 
 def test_zfss_49_etatow_bez_wyboru_brak_odpisu():
     odpis = place_zfss.odpis(
-        rok=2026, etaty_przecietne=Decimal("49"), obowiazkowy=False, dobrowolny=False
+        rok=2026, etaty_przecietne=Decimal("49"), etaty_na_1_stycznia=Decimal("49"), obowiazkowy=False, dobrowolny=False
     )
     assert odpis.kwota == Decimal("0.00")
     assert odpis.podstawa is None
@@ -162,7 +223,7 @@ def test_zfss_49_etatow_bez_wyboru_brak_odpisu():
 
 def test_zfss_49_etatow_na_wniosek_liczy_odpis():
     odpis = place_zfss.odpis(
-        rok=2026, etaty_przecietne=Decimal("49"), obowiazkowy=False, dobrowolny=True
+        rok=2026, etaty_przecietne=Decimal("49"), etaty_na_1_stycznia=Decimal("49"), obowiazkowy=False, dobrowolny=True
     )
     assert odpis.kwota == (Decimal("7848.60") * Decimal("0.375") * Decimal("49")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
@@ -170,7 +231,7 @@ def test_zfss_49_etatow_na_wniosek_liczy_odpis():
 def test_zfss_odpis_2027_bez_obwieszczenia_odmawia():
     """Przypadek 50 etatów na 1.01.2027: podstawa za 2026 r. dopiero z obwieszczenia GUS w 2027 r. Brak = odmowa."""
     with pytest.raises(PodatkiError):
-        place_zfss.odpis(rok=2027, etaty_przecietne=Decimal("50"), obowiazkowy=True, dobrowolny=False)
+        place_zfss.odpis(rok=2027, etaty_przecietne=Decimal("50"), etaty_na_1_stycznia=Decimal("50"), obowiazkowy=True, dobrowolny=False)
 
 
 # --- kartoteka: zestawienia z etatów i znacznika ----------------------------
@@ -540,7 +601,7 @@ def test_ift1r_jednoosobowa_dzialalnosc_odmawia_bez_pozycji(tmp_path, conn):
 def test_zfss_zero_etatow_z_wyborem_podaje_powod():
     """Przy zerowej przeciętnej liczbie etatów odpis wychodzi zero, ale z powodem, nie jako pusta kwota."""
     odpis = place_zfss.odpis(
-        rok=2026, etaty_przecietne=Decimal("0"), obowiazkowy=False, dobrowolny=True
+        rok=2026, etaty_przecietne=Decimal("0"), etaty_na_1_stycznia=Decimal("0"), obowiazkowy=False, dobrowolny=True
     )
     assert odpis.kwota == Decimal("0.00")
     assert "zero" in odpis.powod_braku
