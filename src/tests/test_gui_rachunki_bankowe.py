@@ -159,6 +159,39 @@ def test_formularz_dodaj_rachunek_nie_podstawia_pln(qtbot):
     assert dialog.waluta() == ""
 
 
+@pytest.mark.parametrize("waluta", ["", "pln", "EU"])
+def test_dialog_dodaj_rachunek_odmawia_waluty_innej_niz_trzy_wielkie_litery(qtbot, monkeypatch, waluta):
+    """Waluta bez domyślnej wartości: pusta, małymi literami albo za krótka zatrzymuje dialog, zanim usługa
+    odmówi i formularz trzeba wpisać od nowa. Dialog zostaje otwarty z wpisanymi polami.
+
+    MUTACJA-DOWÓD: usunięcie warunku na walutę przepuszcza ten zapis: brak ostrzeżenia, asercja czerwieni się."""
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    dialog = _DodajRachunekDialog("Firma")
+    qtbot.addWidget(dialog)
+    dialog._iban.setText(IBAN_TESTOWY)
+    dialog._waluta.setText(waluta)
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == ["Uzupełnij: walutę (trzy wielkie litery, np. PLN)."]
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert dialog._waluta.text() == waluta
+
+
+def test_dialog_dodaj_rachunek_przyjmuje_trzy_wielkie_litery(qtbot, monkeypatch):
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *_a, **_k: ostrzezenia.append(tekst))
+    dialog = _DodajRachunekDialog("Firma")
+    qtbot.addWidget(dialog)
+    dialog._iban.setText(IBAN_TESTOWY)
+    dialog._waluta.setText("EUR")
+
+    dialog._sprobuj_zaakceptowac()
+
+    assert ostrzezenia == []
+
+
 def test_adapter_dodaj_rachunek_mutuje_i_domyslnie_wlasny(watek_gotowy):
     cfg, watek, sciezka_bazy = watek_gotowy
     conn = db.polacz(sciezka_bazy)
