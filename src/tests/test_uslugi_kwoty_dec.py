@@ -102,7 +102,12 @@ def test_rozliczenie_kpir_wyliczenia_i_platnosci(cfg_conn):  # noqa: F811
     cfg, polaczenie = cfg_conn
     oznacz_podmiot(polaczenie)
     uslugi_jpk.ustaw_nadwyzke_otwarcia(polaczenie, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
-    _sprawdz(uslugi_rozliczenie.wyliczenia_miesiaca(cfg, polaczenie, OKRES), oczekiwane_nieznane=False)
+    wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, polaczenie, OKRES)
+    assert [p.nazwa for p in wyliczenia.pozycje] == ["PIT-36L", "Składka zdrowotna", "VAT"]
+    # Składki zdrowotnej nic nie zmniejsza, więc jej karta nie ma kwoty odliczeń. To jedyny myślnik:
+    # każda inna nieznana kwota przy kompletnych danych jest błędem.
+    myslniki = [(sciezka, pole) for sciezka, _, pole, liczba, _ in _sprawdz(wyliczenia) if liczba is None]
+    assert myslniki == [("wynik.pozycje[1]", "odliczenia_tekst")]
     _sprawdz(uslugi_rozliczenie.platnosci_miesiaca(cfg, polaczenie, OKRES), oczekiwane_nieznane=False)
 
 

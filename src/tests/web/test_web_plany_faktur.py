@@ -731,8 +731,7 @@ def test_dodanie_szablonu_cyklicznego_na_stronie_zapisuje_szablon(klient, csrf_s
 def test_szablon_na_stronie_bez_odpowiedzi_na_jst_odmawia_i_nie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Pytanie o JST jest wymagane przy zakładaniu, tak jak w formularzu faktury: pusty wybór to odmowa bez zapisu."""
     odp = klient.post("/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, TOKEN + "sj", jst=""))
-    assert odp.status_code == 200, odp.text
-    assert "komunikat-blad" in odp.text, odp.text
+    assert odp.status_code == 400, odp.text
     assert "czy faktura dotyczy jednostki podrzędnej JST" in tekst_widoczny(odp.text)
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
 
@@ -820,13 +819,18 @@ def test_szablon_bez_nazwy_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia,
 @pokrywa_mutacje("dodaj_szablon_cykliczny")
 def test_szablon_na_stronie_zapisuje_znaczniki_art19a_i_okresowej(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Znaczniki usługi z art. 19a ust. 5 pkt 4 i usługi okresowej idą z formularza do szablonu, tak jak
-    z okna i z `faktury cykliczne dodaj`. Oba wybrane „tak”, więc w bazie po jednej jedynce."""
+    z okna i z `faktury cykliczne dodaj`. Oba wybrane „tak”, więc w bazie po jednej jedynce. Usługa z art. 19a
+    wymaga reguły okresu, więc formularz ją podaje."""
     odp = klient.post(
         "/faktury-sprzedaz/szablony",
-        data=_dane_szablonu(csrf_sesji, TOKEN + "sa", usluga_art19a_5pkt4="tak", usluga_okresowa="tak"),
+        data=_dane_szablonu(
+            csrf_sesji, TOKEN + "sa", usluga_art19a_5pkt4="tak", usluga_okresowa="tak", okres="miesiac-sprzedazy"
+        ),
     )
     assert odp.status_code == 200, odp.text
-    assert wiersze(ustawienia, "SELECT usluga_art19a_5pkt4, usluga_okresowa FROM szablon_cykliczny") == [(1, 1)]
+    assert wiersze(
+        ustawienia, "SELECT usluga_art19a_5pkt4, usluga_okresowa, okres_regula FROM szablon_cykliczny"
+    ) == [(1, 1, "miesiac_sprzedazy")]
 
 
 @pokrywa_mutacje("dodaj_szablon_cykliczny")
@@ -995,8 +999,7 @@ def test_plan_podobnej_na_stronie_bez_odpowiedzi_na_jst_odmawia_bez_planu(
             "gv": "nie",
         },
     )
-    assert odp.status_code == 200, odp.text
-    assert "komunikat-blad" in odp.text, odp.text
+    assert odp.status_code == 400, odp.text
     assert "czy faktura dotyczy jednostki podrzędnej JST" in tekst_widoczny(odp.text)
     assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == 0
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 1

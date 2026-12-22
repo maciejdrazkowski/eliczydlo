@@ -521,13 +521,12 @@ def test_najswiezsze_sprawdzenie_dodatnie_nie_daje_karty_nawet_gdy_odmowa_starsz
     assert uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7)) == ()
 
 
-def test_poprzednia_platnosc_to_najpozniejsza_data_waluty_nie_kolejnosc_wstawiania(
+def test_znane_rachunki_to_rachunki_wszystkich_oplaconych_faktur_bez_wzgledu_na_date(
     conn, tmp_path
 ):
-    """Dwie opłacone faktury tego sprzedawcy. Pierwsza wstawiona ma późniejszą datę waluty (5.11.2026)
-    i rachunek STARY; druga wstawiona ma wcześniejszą (5.10.2026) i rachunek INNY. Ostatnią płatnością
-    jest pierwsza, więc porównanie idzie z RACHUNEK_STARY. Sortowanie po dacie rosnąco albo po id
-    malejąco wskazałoby INNY."""
+    """Dwie opłacone faktury tego sprzedawcy: STARY (5.11.2026) i INNY (5.10.2026), wyciąg bez rachunku
+    kontrahenta, więc rachunki idą z dokumentów. Znane są oba, nie tylko z ostatniej płatności: nowa faktura
+    na rachunek NOWY dostaje ostrzeżenie z oboma, a faktura na INNY, na który już płacono, nie dostaje go."""
     pozniejsza = _dodaj_fakture_zakupu(
         conn, tmp_path, numer="FZ/1", nip="7250001018", rachunek=RACHUNEK_STARY
     )
@@ -539,10 +538,13 @@ def test_poprzednia_platnosc_to_najpozniejsza_data_waluty_nie_kolejnosc_wstawian
     nowa = _dodaj_fakture_zakupu(
         conn, tmp_path, numer="FZ/3", nip="7250001018", rachunek=RACHUNEK_NOWY
     )
+    _dodaj_fakture_zakupu(
+        conn, tmp_path, numer="FZ/4", nip="7250001018", rachunek=RACHUNEK_INNY
+    )
 
     ostrzezenia = uslugi_kontrahenci.ostrzezenia_przed_zaplata_zakupow(conn, date(2026, 12, 7))
 
     assert [(o.rodzaj, o.faktura_zakupu_id, o.rachunek_poprzedni) for o in ostrzezenia] == [
-        ("inny_rachunek", nowa, RACHUNEK_STARY)
+        ("inny_rachunek", nowa, f"{RACHUNEK_INNY}, {RACHUNEK_STARY}")
     ]
 

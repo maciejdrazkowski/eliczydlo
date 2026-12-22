@@ -748,22 +748,33 @@ def test_miesiace_zaliczek_kwartalnych_licza_sie_od_poczatku_okresu(spolka) -> N
     odróżnił."""
     _cfg, conn, _okres_id, _ = spolka
     kontekst = kontekst_testowy("okres łamany")
+    # Okresy mają przylegać, a pierwszy po zmianie roku obrotowego trwa ponad 12 miesięcy: od 1.01.2028 do
+    # 30.06.2029 to 18 miesięcy. Dopiero po nim zaczyna się dwunastomiesięczny rok od lipca.
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2028-2029",
+        data_od=date(2028, 1, 1),
+        data_do=date(2029, 6, 30),
+        podstawa="zmiana roku obrotowego na lipiec-czerwiec",
+        pierwszy_po_zmianie_roku=True,
+    )
     lamany_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
         kontekst=kontekst,
-        nazwa="2028/2029",
-        data_od=date(2028, 7, 1),
-        data_do=date(2029, 6, 30),
+        nazwa="2029/2030",
+        data_od=date(2029, 7, 1),
+        data_do=date(2030, 6, 30),
     )
-    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2028, 7, 1))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2029, 7, 1))
     lamany = uslugi_cit.okres_po_id(conn, lamany_id)
 
     kwartalne = podatki_cit.miesiace_zaliczek(lamany, "kwartalna")
-    assert kwartalne == ("2028-09", "2028-12", "2029-03", "2029-06")
+    assert kwartalne == ("2029-09", "2029-12", "2030-03", "2030-06")
 
     miesieczne = podatki_cit.miesiace_zaliczek(lamany, "miesieczna")
     assert len(miesieczne) == 12
-    assert miesieczne[0] == "2028-07"
+    assert miesieczne[0] == "2029-07"
 
 
 # ---------------------------------------------------------------------
