@@ -221,7 +221,9 @@ def test_brak_odpowiedzi_na_jst_nie_dostaje_wartosci_z_gory(klient, csrf_sesji, 
     assert odp.status_code == 200, odp.text
     (zadanie,) = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
     assert json.loads(zadanie[0])["pola"]["jst"] == ""
-    assert petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa).stan == "blad"
+    zadanie_bledu = petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie_bledu is not None and zadanie_bledu.stan == "blad", zadanie_bledu
+    assert "JST" in zadanie_bledu.wynik["blad"], zadanie_bledu.wynik
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 0
 
 
