@@ -103,6 +103,7 @@ def uruchom(
     odswiez_sam: bool = False,
     odmowa_zwalnia_token: bool = False,
     odnow_token: str = "",
+    skrot_danych: bool = False,
 ) -> Response:
     """Operacja lokalna najwyżej raz na `token` (powtórka dostaje wynik
     pierwszego wykonania). Odmowa operacji jest wynikiem (klasa `blad`),
@@ -112,6 +113,8 @@ def uruchom(
     Trasa włącza je wtedy, gdy wynik jest samym potwierdzeniem: z kwotą, plikiem, skrótem albo ostrzeżeniem
     przeładowanie zgubiłoby wynik, który istnieje tylko w tej odpowiedzi. Taka trasa dostaje nowy token przez
     `odnow_token`, a nie przez przeładowanie.
+    `skrot_danych` (trasa lokalna, bez skutku na zewnątrz) wiąże wynik z danymi formularza: ten sam formularz
+    z tymi samymi danymi to powtórka, a inne dane z tym tokenem to nowy zapis (`operacje.jednorazowo`).
     `odmowa_zwalnia_token` tylko dla tras, których odmowy padają przed pierwszym zapisem (patrz
     `operacje.jednorazowo`): poprawiony formularz z tym samym tokenem wtedy wykonuje się bez przeładowania,
     a nie wraca stara odmowa. `odnow_token` (id ukrytego pola `token_operacji` w formularzu, np. `tok-<cel>`)
@@ -128,7 +131,12 @@ def uruchom(
             return {"linie": [wynik] if isinstance(wynik, str) else list(wynik), "ostrzezenia": False}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, operacja, token, zrob, odmowa_zwalnia_token=odmowa_zwalnia_token
+            kon.ust,
+            operacja,
+            token,
+            zrob,
+            odmowa_zwalnia_token=odmowa_zwalnia_token,
+            skrot_danych=request.state.skrot_danych if skrot_danych else "",
         )
     odpowiedz = SZABLONY.TemplateResponse(
         request,

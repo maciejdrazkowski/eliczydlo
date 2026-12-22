@@ -1,5 +1,5 @@
 <div class="wynik">
   <p><strong>{{ tytul }}:</strong> <span{% if blad %} class="blad"{% endif %}>{{ tekst }}</span></p>
-  {% if powtorka %}<p class="przytlumiony">To wynik wcześniejszego wysłania tego samego formularza — operacja nie została wykonana drugi raz.</p>{% endif %}
+  {% if powtorka %}<p class="przytlumiony">To wynik wcześniejszego zapisu tych samych danych: nic nie zapisano drugi raz. Żeby dodać drugi identyczny wpis, odśwież stronę.</p>{% endif %}
 </div>
 {% if odnow %}<input type="hidden" id="{{ odnow.id }}" name="token_operacji" value="{{ odnow.token }}" hx-swap-oob="true">{% endif %}
