@@ -9,6 +9,7 @@ sprawdza ten sam widżet bez stanu kopii."""
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -28,7 +29,7 @@ from eliczydlo.gui.stan_kopii import StanKopii
 from eliczydlo.klienci.zdalny_klient import OdmowaSerweraError
 from eliczydlo.kpir.stan import StanKsiegi
 from eliczydlo.uslugi.pulpit import DanePulpitu
-from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, oznacz_podmiot, oznacz_profil_vat
 from tests.udawane_lacze_zdalne import WatekZdalnyTestowy
 
 ROK = 2026
@@ -369,7 +370,25 @@ def test_odmowa_roku_niekompletnego_liczona_z_kopii_pokazuje_sie_pod_danina_bez_
 def test_skrzynka_bez_sieci_liczy_sie_z_kopii_i_mowi_ze_certyfikat_niesprawdzony(serwer: Serwer, zapadka_okien_bledu):
     """Skrzynka bez połączenia: certyfikat KSeF leży na serwerze, więc pozycje idą z kopii, a pas źródeł
     mówi wprost, że certyfikat nie został sprawdzony. Bez okna błędu i bez stanu 5. Po odzyskaniu połączenia
-    („Odśwież kopię”) okno czyta skrzynkę z serwera, więc pas znika."""
+    („Odśwież kopię”) okno czyta skrzynkę z serwera, więc pas znika.
+
+    Pas znika tylko wtedy, gdy na serwerze liczy się KAŻDE źródło, więc serwer tego testu ma pełny config
+    i profil VAT (jak w `test_uslugi_skrzynka.py`). Bez sekcji [sekrety] źródło „Certyfikat KSeF” odmawia
+    także po odzyskaniu połączenia i pas zostaje."""
+    dane = serwer.cfg.dane_surowe
+    serwer.cfg = replace(
+        serwer.cfg,
+        dane_surowe={
+            **dane,
+            "podatnik": {**dane["podatnik"], "data_urodzenia": date(1980, 1, 1), "email": "jan@testowy.pl"},
+            "podatki": {"kod_urzedu_skarbowego": "2213", "nip_pracodawcow": ["9999999999"]},
+            "jpk": {"kwota_przychodu_2024": "1000"},
+            "sekrety": {"zrodlo": "dpapi", "katalog": "sekrety"},
+        },
+    )
+    conn = db.polacz(serwer.sciezka_bazy)
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
+    conn.close()
     serwer.zatrzymaj(serwer.uruchom())
     watek = serwer.uruchom(rozlaczone=True)
     okno = serwer.okno(watek)
@@ -381,5 +400,9 @@ def test_skrzynka_bez_sieci_liczy_sie_z_kopii_i_mowi_ze_certyfikat_niesprawdzony
 
     watek.lacze.rozlaczone = False
     okno._pasek_kopii.przycisk_odswiez.click()
-    serwer.qtbot.waitUntil(lambda: skrzynka._pas_zrodel.isHidden(), timeout=60000)
+    serwer.qtbot.waitUntil(
+        lambda: any(w[1] == "pobierz_skrzynke_pracy" for w in watek.lacze.wywolania) and not skrzynka._zajety,
+        timeout=60000,
+    )
+    assert skrzynka._pas_zrodel.isHidden(), skrzynka._pas_zrodel.text()
     assert list(zapadka_okien_bledu) == []
