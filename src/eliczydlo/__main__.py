@@ -24312,7 +24312,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_osoba_sub = place_osoba_parser.add_subparsers(dest="place_osoba_polecenie")
     place_osoba_status = place_osoba_sub.add_parser(
-        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA)"
+        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA); PESEL czyta się z wejścia standardowego"
     )
     place_osoba_status.add_argument(
         "--prawo",
@@ -24332,7 +24332,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_osoba_dane = place_osoba_sub.add_parser(
         "dane",
-        help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV)",
+        help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV); "
+        "PESEL czyta się z wejścia standardowego",
     )
     # Pole nie podane zostaje z kartoteki. Pusty tekst (np. `--lokal ""`) jawnie je czyści.
     place_osoba_dane.add_argument("--nazwisko-rodowe", default=None, metavar="NAZWISKO")
@@ -24859,7 +24860,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycje.add_argument("--lista", type=int, required=True)
     place_pit11_adres = place_sub.add_parser(
-        "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11"
+        "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11; PESEL czyta się z wejścia standardowego"
     )
     place_pit11_adres.add_argument("--miejscowosc", required=True)
     place_pit11_adres.add_argument("--kod-pocztowy", required=True, metavar="00-000")
@@ -24887,7 +24888,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit11_wniosek = place_sub.add_parser(
         "pit11-wniosek",
-        help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku",
+        help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku; PESEL czyta się z wejścia standardowego",
     )
     place_pit11_wniosek.add_argument("--rok", type=int, required=True)
     place_pit11_wniosek.add_argument(
