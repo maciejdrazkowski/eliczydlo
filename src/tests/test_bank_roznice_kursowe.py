@@ -664,23 +664,44 @@ def test_zakup_pominiety_nie_daje_roznicy_w_kpir(conn):
     assert _kpir(conn) == []
 
 
-def test_zakup_srodek_trwaly_odmawia_zamiast_ksiegowac_do_kpir(conn):
-    """Faktura 180,00 EUR za środek trwały: różnica koryguje wartość początkową, więc program odmawia."""
-    faktura_id = _faktura_zakupu_zagraniczna(conn)
+def _srodek_przyjety(conn: sqlite3.Connection, faktura_id: int, data_przyjecia: str) -> None:
     conn.execute(
         "INSERT INTO srodek_trwaly (nazwa, kst, data_przyjecia, wartosc_poczatkowa, "
-        "stawka_amortyzacji_roczna, faktura_zakupu_id) VALUES ('Maszyna', '320', '2026-10-01', '775.80', '0.20', ?)",
-        (faktura_id,),
+        "stawka_amortyzacji_roczna, faktura_zakupu_id) VALUES ('Maszyna', '320', ?, '775.80', '0.20', ?)",
+        (data_przyjecia, faktura_id),
     )
     conn.commit()
+
+
+def test_zakup_srodek_zaplata_w_dniu_przyjecia_odmawia(conn):
+    """Faktura 180,00 EUR za środek przyjęty do używania 12.10, zapłata 783,00 zł też 12.10: różnica z tego dnia koryguje
+    cenę nabycia (art. 22g ust. 5), więc program odmawia z poleceniem i nic nie zapisuje."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    _srodek_przyjety(conn, faktura_id, "2026-10-12")
     pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
 
     with pytest.raises(BankError) as blad:
         dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
 
     assert blad.value.kod == "bank.roznica_srodek_trwaly"
+    assert "Co zrobić" in str(blad.value)
     assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
     assert _kpir(conn) == []
+
+
+def test_zakup_srodek_zaplata_po_przyjeciu_daje_roznice_w_kpir(conn):
+    """Środek przyjęty do używania 1.10, zapłata 783,00 zł za 180,00 EUR 12.10: różnica po przyjęciu nie koryguje ceny nabycia,
+    więc idzie do KPiR jak przy każdym zakupie: 783,00 - 775,80 = 7,20 zł kosztu w kol. 15 (art. 24c ust. 3 pkt 2)."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    _srodek_przyjety(conn, faktura_id, "2026-10-01")
+    pozycja_id = _pozycja(conn, kwota="-783.00", data="2026-10-12", opis="Zaplata DA-0001")
+
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("180.00"))
+
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "775.80", "783.00", None)]
+    assert _kpir(conn) == [("2026-10", Decimal("0"), Decimal("7.20"), "dowod_wewnetrzny")]
 
 
 def test_sprzedaz_zaplata_zlotowa_czesciowa_zostawia_reszte_w_walucie_faktury(conn):

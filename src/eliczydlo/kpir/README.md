@@ -199,8 +199,9 @@ odmawiane przed zapisem. Zapłata z rachunku w złotych wymaga kwoty w walucie f
 (`kwota_waluty`); różnica liczy się z tej części (netto i netto_pln w tej samej proporcji),
 a bez kwoty program odmawia.
 Zakup, którego koszt nie wchodzi do KPiR (reprezentacja, faktura pominięta w księgach), nie ma różnicy:
-przypisanie i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym
-odmawia z `bank.roznica_srodek_trwaly`, bo różnica koryguje wartość początkową, a nie kol. 15.
+przypisanie i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym odmawia
+z `bank.roznica_srodek_trwaly` przy zapłacie do dnia jego przyjęcia do używania: różnica naliczona do tego dnia koryguje cenę
+nabycia (art. 22g ust. 5 ustawy o PIT), a tej korekty program nie robi. Późniejsza zapłata idzie do kol. 15 jak przy każdym zakupie.
 
 Kolejne zapłaty z rachunku w złotych tej samej faktury liczą się tak samo, każda we własnym
 wierszu, dopóki ich kwoty nie dojdą do brutto; większa kwota niż to, co zostało, jest odmową.

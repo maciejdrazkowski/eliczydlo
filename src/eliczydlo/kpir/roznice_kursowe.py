@@ -52,8 +52,8 @@ class _Faktura:
     korekta: bool
     #: Koszt faktury wchodzi do KPiR: zakup nie jest reprezentacją ani pominięty; sprzedaż zawsze wchodzi.
     koszt_w_kpir: bool
-    #: Zakup będący środkiem trwałym: jego różnicy program nie księguje.
-    srodek: bool
+    #: Zakup będący środkiem trwałym: dzień przyjęcia do używania (najpóźniejszy z jego środków). `None` dla reszty.
+    przyjecie_srodka: date | None
 
 
 def _zaokr(wartosc: Decimal) -> Decimal:
@@ -66,14 +66,14 @@ def _wczytaj_fakture(conn: sqlite3.Connection, typ: str, faktura_id: int) -> _Fa
             "SELECT numer_faktury, waluta, data_wystawienia, netto, brutto, netto_pln, 0, "
             "COALESCE(reprezentacja, 0), "
             "EXISTS (SELECT 1 FROM pominiecie_faktury_zakupu p WHERE p.faktura_zakupu_id = faktura_zakupu.id), "
-            "EXISTS (SELECT 1 FROM srodek_trwaly s WHERE s.faktura_zakupu_id = faktura_zakupu.id) "
+            "(SELECT MAX(s.data_przyjecia) FROM srodek_trwaly s WHERE s.faktura_zakupu_id = faktura_zakupu.id) "
             "FROM faktura_zakupu WHERE id = ?",
             (faktura_id,),
         ).fetchone()
     else:
         wiersz = conn.execute(
             "SELECT numer, waluta, data_wystawienia, netto, brutto, netto_pln_kpir, "
-            "koryguje_fakture_id IS NOT NULL, 0, 0, 0 FROM faktura_sprzedazy WHERE id = ?",
+            "koryguje_fakture_id IS NOT NULL, 0, 0, NULL FROM faktura_sprzedazy WHERE id = ?",
             (faktura_id,),
         ).fetchone()
     if wiersz is None:
@@ -90,7 +90,7 @@ def _wczytaj_fakture(conn: sqlite3.Connection, typ: str, faktura_id: int) -> _Fa
         netto_pln=None if wiersz[5] is None else Decimal(wiersz[5]),
         korekta=bool(wiersz[6]),
         koszt_w_kpir=not (bool(wiersz[7]) or bool(wiersz[8])),
-        srodek=bool(wiersz[9]),
+        przyjecie_srodka=None if wiersz[9] is None else date.fromisoformat(wiersz[9]),
     )
 
 
@@ -147,7 +147,9 @@ def zaksieguj_pare(
     zamyka całą fakturę. Przy rachunku w walucie faktury podaje się ją zawsze pustą.
 
     Zakup, którego koszt nie wchodzi do KPiR (reprezentacja, faktura pominięta), nie ma różnicy: przypisanie
-    i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym jest odmową.
+    i wiersz `roznica_kursowa` się zapisują, wpisu KPiR nie ma. Zakup będący środkiem trwałym odmawia tylko
+    przy zapłacie do dnia jego przyjęcia do używania: wcześniejsza różnica koryguje cenę nabycia, a tej korekty
+    program nie robi. Po przyjęciu różnica idzie do KPiR.
     """
     faktura = _wczytaj_fakture(conn, typ, faktura_id)
     if faktura.waluta == _PLN:
@@ -165,10 +167,12 @@ def zaksieguj_pare(
             )
         return
 
-    if typ == "zakup" and faktura.srodek:
+    if typ == "zakup" and faktura.przyjecie_srodka is not None and data_platnosci <= faktura.przyjecie_srodka:
         raise BankError(
-            f"Faktura {faktura.numer} jest środkiem trwałym. Różnicę kursową przy środku program nie księguje "
-            "w KPiR: koryguje ona wartość początkową (art. 22g ust. 5 ustawy o PIT), a tego program nie robi. "
+            f"Faktura {faktura.numer} dotyczy środka trwałego przyjętego do używania {faktura.przyjecie_srodka.isoformat()}, "
+            f"a zapłata jest z {data_platnosci.isoformat()}, czyli do dnia przyjęcia. Różnica kursowa naliczona do dnia "
+            "przekazania do używania koryguje cenę nabycia (art. 22g ust. 5 ustawy o PIT), a tej korekty program nie robi. "
+            "Co zrobić: ujmij tę różnicę w cenie nabycia środka poza programem; w KPiR jej nie będzie. "
             "Przypisanie nie zostało zapisane.",
             kod="bank.roznica_srodek_trwaly",
         )
