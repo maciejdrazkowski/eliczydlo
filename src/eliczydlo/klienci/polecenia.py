@@ -983,6 +983,14 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
+#: Forma zapłaty zaliczki w księgach spółki i konto, na które wpływa wpłata (plan wzorcowy). Brak formy to
+#: odmowa: program nie zgaduje, czy pieniądze weszły na rachunek, do kasy, czy na rachunek VAT (MPP).
+FORMY_ZAPLATY_ZALICZKI: dict[str, str] = {"rachunek": "130", "kasa": "100"}
+#: Forma MPP nie ma jednego konta: VAT zaliczki idzie na rachunek VAT (131), reszta na bieżący (130), więc
+#: wybiera osobny schemat wpłaty `zaliczka_wplata_mpp`, a nie podstawienie konta.
+FORMA_ZAPLATY_MPP = "mpp"
+
+
 def _sprawdz_zestaw_zaliczkowy(
     rodzaj: str,
     termin: date | None,
@@ -1063,6 +1071,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     zastepuje_fakture_id: int | None = None,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
+    forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
@@ -1076,6 +1085,22 @@ def wystaw_zaliczke_lub_rozliczenie(
     od zaliczki, rozliczenie w ROZ). ZAL niesie kwotę zapłaty (`zaliczka`), ROZ listę
     zaliczek (`zaliczki_ids`); dla ROZ w spółce `termin` płatności jest wymagany przed
     numerem. Żadnego z pól nie wolno podać w złym zestawie."""
+    # Forma zapłaty wybiera konto wpłaty w księgach spółki PRZED numerem (reguła 8). Pusty napis to brak formy.
+    # KPiR nie ma kont wpłat, a ROZ nie wpłaca zaliczki, więc pole dotyczy tylko ZAL w spółce i tam bywa wymagane.
+    forma = (forma_zaplaty or "").strip() or None
+    konta: dict[str, str] | None = None
+    schemat_wplaty = "zaliczka_wplata"
+    if rodzaj == "ZAL" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        if forma is None or (forma not in FORMY_ZAPLATY_ZALICZKI and forma != FORMA_ZAPLATY_MPP):
+            raise FakturyError(
+                "Wpłata zaliczki w księgach spółki wymaga formy zapłaty, na którą wpłynęły pieniądze: "
+                "rachunek (130), kasa (100) albo mpp (VAT na 131, reszta na 130). Program nie zgaduje konta.",
+                kod="faktury.forma_zaplaty_brak",
+            )
+        if forma == FORMA_ZAPLATY_MPP:
+            schemat_wplaty = "zaliczka_wplata_mpp"
+        else:
+            konta = {"srodki_pieniezne": FORMY_ZAPLATY_ZALICZKI[forma]}
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
@@ -1096,6 +1121,8 @@ def wystaw_zaliczke_lub_rozliczenie(
             seria=rodzaj,
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            konta=konta,
+            schemat_wplaty=schemat_wplaty,
             offline_przypadek=offline_przypadek,
             http=http,
         )
@@ -1335,6 +1362,7 @@ def wystaw_zaliczke_z_formularza(
     termin: str = "",
     gtu: str = "",
     tp: bool = False,
+    forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
@@ -1371,6 +1399,7 @@ def wystaw_zaliczke_z_formularza(
         termin=przygotowana.termin,
         gtu=przygotowana.gtu,
         tp=tp,
+        forma_zaplaty=forma_zaplaty,
         potwierdzono_9a=potwierdzono_9a,
         tryb=tryb,
         http=http,
@@ -2578,9 +2607,12 @@ def dzien_obowiazku_importu(data_wykonania: str, data_wystawienia: str, data_zap
     return uslugi_zakupy_zagraniczne.dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
 
-def uzupelnij_adres_dostawcy_zakupu(conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str) -> None:
+def uzupelnij_adres_dostawcy_zakupu(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, faktura_id: int, adres: str
+) -> None:
     """Adres dostawcy (K_5B) faktury spoza KSeF: ta sama funkcja, którą woła `kpir zaksieguj adres-dostawcy`
-    (reguła 4). Bez tego adresu JPK_PKPiR odmawia wiersza."""
+    (reguła 4). Bez tego adresu JPK_PKPiR odmawia wiersza. Sygnatura `(cfg, conn, ...)` jak u każdego
+    zapisu, bo wątek bazy i tryb zdalny wołają polecenie tak samo."""
     uslugi_zakupy_zagraniczne.uzupelnij_adres_dostawcy(conn, kontekst=kontekst, faktura_id=faktura_id, adres=adres)
 
 
@@ -2736,9 +2768,10 @@ def zapisz_raport_kasy(
     potwierdz_druga_kase: bool = False,
 ) -> uslugi_rejestr_vat.WynikRaportuKasy:
     """Raport dobowy z kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy`, okno i strona.
-    `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go nie potrzebuje.
-    Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
+    `cfg` stoi pierwszy jak przy pozostałych zleceniach okna; usluga go potrzebuje, bo od rodzaju ksiąg
+    zależy, czy miesiąc jest zamknięty. Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
     return uslugi_rejestr_vat.zapisz_raport_kasy(
+        cfg,
         conn,
         kontekst=kontekst,
         data_raportu=data_raportu,
@@ -2752,7 +2785,7 @@ def usun_raport_kasy(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, dowod: str
 ) -> str:
     """Usunięcie błędnego raportu kasy (RO): ta sama funkcja co `rejestr-vat raport-kasy-usun`, okno i strona.
-    Zwraca numer usuniętego raportu."""
+    Zwraca komunikat z numerem usuniętego raportu (i zdaniem o korekcie, gdy JPK za miesiąc jest złożony)."""
     return uslugi_rejestr_vat.usun_raport_kasy(cfg, conn, kontekst=kontekst, dowod=dowod)
 
 
@@ -3136,6 +3169,7 @@ def przyjmij_srodek_trwaly(
     uprawnienie_jednorazowe: bool = False,
     rodzaj_stawki: str | None = None,
     potwierdzam_niemieszkalny: bool = False,
+    potwierdzam_placowke: bool = False,
     rodzaj_skladnika: str | None = None,
     rodzaj_wnip: str | None = None,
 ) -> int:
@@ -3155,6 +3189,7 @@ def przyjmij_srodek_trwaly(
         uprawnienie_jednorazowe=uprawnienie_jednorazowe,
         rodzaj_stawki=rodzaj_stawki,
         potwierdzam_niemieszkalny=potwierdzam_niemieszkalny,
+        potwierdzam_placowke=potwierdzam_placowke,
         rodzaj_skladnika=rodzaj_skladnika,
         rodzaj_wnip=rodzaj_wnip,
     ).srodek_trwaly_id
@@ -3377,6 +3412,7 @@ def uzupelnij_dane_jpk_st(
     sposob_nabycia: str | None = None,
     dokument_przyjecia: str | None = None,
     wydatki_nabycia: Decimal | None = None,
+    potwierdzam_placowke: bool = False,
 ) -> list[Path]:
     return uslugi_kpir.uzupelnij_dane_jpk_st_i_eksportuj(
         cfg,
@@ -3389,6 +3425,7 @@ def uzupelnij_dane_jpk_st(
         sposob_nabycia=sposob_nabycia,
         dokument_przyjecia=dokument_przyjecia,
         wydatki_nabycia=wydatki_nabycia,
+        potwierdzam_placowke=potwierdzam_placowke,
     )
 
 
@@ -7577,10 +7614,12 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str,
     data: date,
     kwota: Decimal,
+    podatnik_vat: bool | None = None,
 ) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
     """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
-    pożyczki wspólnika, art. 9 pkt 10 lit. i, albo 0,5 % płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
-    `cfg` jak przy dywidendzie."""
+    pożyczki wspólnika, art. 9 pkt 10 lit. i; dla wspólnika zwolnienie przy podatniku VAT, art. 2 pkt 4 lit. b,
+    a w pozostałych przypadkach podatek płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
+    `podatnik_vat` wymagany przy `dla_wspolnika`. `cfg` jak przy dywidendzie."""
     return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
         cfg,
         conn,
@@ -7589,6 +7628,7 @@ def zapisz_pozyczke_wspolnika(
         wspolnik=wspolnik,
         data=data,
         kwota=kwota,
+        podatnik_vat=podatnik_vat,
     )
 
 
@@ -9534,6 +9574,34 @@ def stornuj_dekret(
         opis=_wymagany(opis_storna, "opis storna"),
     )
     return storno_id
+
+
+def uzupelnij_dowod_dekretu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    dekret_id_tekst: str,
+    numer_dowodu: str,
+    data_dowodu_tekst: str,
+    typ_dowodu: str,
+) -> None:
+    """Uzupełnienie numeru, daty i typu dowodu zatwierdzonego dekretu; ten sam zapis co `ksiegi dekret uzupelnij-dowod`.
+
+    Wszystkie trzy pola są wymagane: pusty typ albo numer to odmowa, a nie wartość domyślna. Pole, które
+    dekret już ma, musi mieć tę samą wartość."""
+    uslugi_ksiegi.uzupelnij_dowod_dekretu_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        dekret_id=_liczba_ksiegi(dekret_id_tekst, "dekret"),
+        numer_dowodu=_wymagany(numer_dowodu, "numer dowodu"),
+        data_dowodu=_data_z_napisu(data_dowodu_tekst, "data dowodu"),
+        typ_dowodu=cast(
+            ksiegi_model.TypDowodu,
+            _wybor_z_listy("typ dowodu", _wymagany(typ_dowodu, "typ dowodu"), TYPY_DOWODU_DEKRETU),
+        ),
+    )
 
 
 def wprowadz_bilans_otwarcia(
@@ -11748,6 +11816,27 @@ def usun_nieobecnosc_zus_rsa(
     za miesiąc, który zasiłek niesie, jest już złożona."""
     uslugi_place.usun_nieobecnosc_zus_rsa(
         cfg, conn, kontekst=kontekst, nieobecnosc_id=nieobecnosc_id
+    )
+
+
+def zloz_wniosek_wyrownania_macierzynskiego(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    umowa_id: int,
+    miesiac_naleznosci: str,
+    data_porodu_tekst: str,
+) -> int:
+    """Wniosek o wyrównanie do 100 % (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311: ta sama funkcja co CLI
+    `place zasilek-zus wniosek-wyrownania`. Okno i strona przekazują napisy z formularza. Zwraca numer wniosku."""
+    return uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        miesiac_naleznosci=miesiac_naleznosci,
+        data_porodu_tekst=data_porodu_tekst,
     )
 
 

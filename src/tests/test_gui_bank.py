@@ -1043,6 +1043,7 @@ def test_propozycje_wpisow_widoczne_na_ekranie_i_niczego_nie_ksieguja_sam(
     from eliczydlo.podatki import mikrorachunek
 
     def przygotuj(conn: sqlite3.Connection) -> None:
+        _rachunek_wlasny(conn, "PL0", "PLN")
         _dodaj_pozycje(
             conn,
             kwota=Decimal("-1073.00"),

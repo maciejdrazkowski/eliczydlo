@@ -118,6 +118,7 @@ def wystaw(
     kwota_zaplaty: str = Form(""),
     stawka_zaliczki: str = Form(""),
     data_otrzymania: str = Form(""),
+    forma_zaplaty: str = Form(""),
     zaliczki: str = Form(""),
     termin: str = Form(""),
     gtu: str = Form(""),
@@ -180,6 +181,9 @@ def wystaw(
         }
         if gtu.strip():
             parametry["gtu"] = gtu.strip()
+        # Forma zapłaty wybiera konto wpłaty w księgach spółki; pusta idzie bez wartości, a adapter odmawia.
+        if forma_zaplaty.strip():
+            parametry["forma_zaplaty"] = forma_zaplaty.strip()
         if rodzaj == "ZAL":
             # Pusta kwota, stawka albo data otrzymania nie dostaje wartości zastępczej (data wystawienia
             # to nie data otrzymania zapłaty): pola nie ma w zadaniu, a odmawia sprawdzenie przed kolejką.

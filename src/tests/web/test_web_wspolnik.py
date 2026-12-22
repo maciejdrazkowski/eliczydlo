@@ -169,7 +169,7 @@ def test_zua_wspolnika_na_stronie_pokazuje_plik_i_termin(klient, csrf_sesji, ust
     tekst = tekst_strony(odp)
     assert "kod tytułu 05 43 00" in tekst
     assert "termin zgłoszenia: 2027-03-08" in tekst
-    assert (ustawienia.cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01.xml").is_file()
+    assert (ustawienia.cfg.sciezka("eksport") / "ZUA-wspolnik-2027-03-01-054300.xml").is_file()
     assert PESEL_TESTOWY not in tekst
 
 

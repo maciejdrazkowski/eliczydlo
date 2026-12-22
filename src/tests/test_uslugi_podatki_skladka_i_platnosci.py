@@ -482,6 +482,8 @@ def test_dane_platnosci_vat_zero_pokazuje_nie_dotyczy(tmp_path, conn):
         adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
     )
     # Firma działa od 14.07.2026, więc lipiec nie był cały przed startem: nadwyżkę za sierpień wpisuje człowiek (zero).
+    # Zapis nadwyżki to operacja na podmiocie, więc baza testowa musi mieć zapisanego właściciela.
+    oznacz_podmiot(conn)
     uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy())
     dane = uslugi_podatki.dane_platnosci(cfg, conn, "2026-08", dzisiaj=date(2026, 8, 25))
 

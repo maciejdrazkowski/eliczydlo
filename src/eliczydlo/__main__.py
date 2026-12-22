@@ -1375,6 +1375,28 @@ def _polecenie_ksiegi_dekret_storno(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_ksiegi_dekret_uzupelnij_dowod(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
+
+    cfg, conn = _otworz_baze(args)
+    eksport = uslugi_ksiegi.uzupelnij_dowod_dekretu_i_eksportuj(
+        cfg,
+        conn,
+        kontekst=_kontekst(cfg, f"ksiegi dekret uzupelnij-dowod {args.dekret}"),
+        dekret_id=args.dekret,
+        numer_dowodu=args.numer_dowodu,
+        data_dowodu=date.fromisoformat(args.data_dowodu),
+        typ_dowodu=args.typ_dowodu,
+    )
+    print(
+        f"Dowód dekretu {args.dekret} uzupełniony: {args.numer_dowodu.strip()}, typ {args.typ_dowodu}. "
+        "Kwoty, konta i daty dekretu bez zmian."
+    )
+    _wypisz_eksport(eksport)
+    conn.close()
+    return 0
+
+
 def _polecenie_ksiegi_dekret_sprzedaz(args: argparse.Namespace) -> int:
     """`ksiegi dekret sprzedaz` — sklejka faktury sprzedaży z dziennikiem
     ksiąg handlowych.
@@ -4853,6 +4875,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             termin=termin,
             gtu=kody_gtu,
             tp=args.tp,
+            forma_zaplaty=getattr(args, "forma_zaplaty", None),
             potwierdzono_9a=args.potwierdz_9a,
             tryb=args.tryb,
             offline_przypadek=args.awaria,
@@ -4898,10 +4921,14 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     if isinstance(wynik, WynikWystawieniaIZadekretowania):
         if wynik.dekret_id is not None:
             print(f"  dekret: {wynik.dekret_id}; dekrety pomocnicze: {list(wynik.dekrety_dodatkowe)}")
-    elif wynik.kpir_wpis_id is not None:
-        print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
-    elif zastrzezenie is None:
-        print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
+    else:
+        if wynik.kpir_wpis_id is not None:
+            print(f"  zaksięgowano w KPiR: kpir_wpis id={wynik.kpir_wpis_id}")
+        elif zastrzezenie is None and args.faktury_polecenie == "zaliczka":
+            print("  KPiR: brak wpisu (zaliczka nie jest przychodem, art. 14 ust. 3 pkt 1 PIT)")
+        # Ryczałt nie ma KPiR, więc bez tego zdania rozliczenie nie mówi, gdzie wpisać przychód.
+        if wynik.ostrzezenie_zapisu is not None:
+            print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
     if zastrzezenie is not None:
         for linia in zastrzezenie.splitlines():
             print(f"  {linia}")
@@ -10379,6 +10406,7 @@ def _polecenie_rejestr_vat_raport_kasy(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_rejestr_vat.zapisz_raport_kasy(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat raport-kasy"),
             data_raportu=args.data,
@@ -10402,7 +10430,7 @@ def _polecenie_rejestr_vat_raport_kasy_usun(args: argparse.Namespace) -> int:
 
     cfg, conn = _otworz_baze(args)
     try:
-        numer = uslugi_rejestr_vat.usun_raport_kasy(
+        komunikat = uslugi_rejestr_vat.usun_raport_kasy(
             cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat raport-kasy-usun"),
@@ -10413,7 +10441,7 @@ def _polecenie_rejestr_vat_raport_kasy_usun(args: argparse.Namespace) -> int:
         conn.close()
         return 1
 
-    print(f"Usunięto raport {numer}. Ślad zostaje w dzienniku zdarzeń.")
+    print(komunikat)
     conn.close()
     return 0
 
@@ -10964,6 +10992,7 @@ def _polecenie_kpir_srodek_przyjmij(args: argparse.Namespace) -> int:
             rodzaj_wnip=args.rodzaj_wnip,
             rodzaj_stawki=args.rodzaj_stawki,
             potwierdzam_niemieszkalny=args.potwierdzam_niemieszkalny,
+            potwierdzam_placowke=args.potwierdzam_placowke,
         )
     except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
@@ -11014,10 +11043,17 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
     from eliczydlo.core.kwoty import parsuj_kwote
     from eliczydlo.uslugi import kpir as uslugi_kpir
 
-    if not (args.rodzaj or args.data_nabycia or args.sposob_nabycia or args.dokument or args.wydatki_nabycia):
+    if not (
+        args.rodzaj
+        or args.data_nabycia
+        or args.sposob_nabycia
+        or args.dokument
+        or args.wydatki_nabycia
+        or args.potwierdzam_placowke
+    ):
         print(
             "BŁĄD: nie podano żadnej danej do uzupełnienia (--rodzaj, "
-            "--data-nabycia, --sposob-nabycia, --dokument, --wydatki-nabycia)."
+            "--data-nabycia, --sposob-nabycia, --dokument, --wydatki-nabycia, --potwierdzam-placowke)."
         )
         return 1
 
@@ -11036,8 +11072,9 @@ def _polecenie_kpir_srodek_uzupelnij(args: argparse.Namespace) -> int:
             sposob_nabycia=args.sposob_nabycia,
             dokument_przyjecia=args.dokument,
             wydatki_nabycia=parsuj_kwote(args.wydatki_nabycia) if args.wydatki_nabycia is not None else None,
+            potwierdzam_placowke=args.potwierdzam_placowke,
         )
-    except ValueError as e:
+    except (ValueError, KpirError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
@@ -11691,6 +11728,14 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         ),
     )
     srodek_przyjmij.add_argument(
+        "--potwierdzam-placowke",
+        action="store_true",
+        help=(
+            "KŚT 110 (budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej, "
+            "Wykaz 2,5 %%): potwierdzam, że składnik należy do takiej placówki; wymaga stawki 0.025 podanej wprost (--stawka)"
+        ),
+    )
+    srodek_przyjmij.add_argument(
         "--rodzaj",
         choices=["srodek_trwaly", "wnip"],
         help="środek trwały czy wartość niematerialna i prawna (JPK_ST: G_2 albo G_3)",
@@ -11757,6 +11802,14 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
         "--wydatki-nabycia",
         metavar="ZL",
         help="wydatki na nabycie w zł (art. 24 ust. 3a PIT); 0 dla darowizny. Wykaz bez nich odmawia",
+    )
+    srodek_uzupelnij.add_argument(
+        "--potwierdzam-placowke",
+        action="store_true",
+        help=(
+            "KST 110 (budynek placówki opiekuńczo-wychowawczej albo domu opieki społecznej bez opieki medycznej): "
+            "potwierdzam, że składnik należy do takiej placówki; bez tego odpis tego składnika jest odmową"
+        ),
     )
     srodek_uzupelnij.add_argument(
         "--rok-eksportu",
@@ -15117,6 +15170,7 @@ def _polecenie_place_pozyczka_wspolnika(args: argparse.Namespace) -> int:
             wspolnik=args.wspolnik,
             data=args.data,
             kwota=args.kwota,
+            podatnik_vat=None if args.podatnik_vat is None else args.podatnik_vat == "tak",
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -15784,6 +15838,28 @@ def _polecenie_place_zasilek_zus_usun(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     print(f"Usunięto zasiłek nr {args.id} z ZUSRSA.")
+    return 0
+
+
+def _polecenie_place_zasilek_zus_wniosek_wyrownania(args: argparse.Namespace) -> int:
+    from eliczydlo.uslugi import place as uslugi_place
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wniosek_id = uslugi_place.zloz_wniosek_wyrownania_macierzynskiego(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place zasilek-zus wniosek-wyrownania"),
+            umowa_id=args.umowa,
+            miesiac_naleznosci=args.miesiac,
+            data_porodu_tekst=args.data_porodu,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Złożono wniosek o wyrównanie do 100 % nr {wniosek_id} na listę za {args.miesiac}.")
     return 0
 
 
@@ -17633,6 +17709,18 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data-ksiegowania", required=True, metavar="YYYY-MM-DD"
     )
     ksiegi_dekret_storno.add_argument("--opis", required=True)
+
+    ksiegi_dekret_uzupelnij_dowod = ksiegi_dekret_sub.add_parser(
+        "uzupelnij-dowod",
+        help=(
+            "uzupełnij numer, datę i typ dowodu zatwierdzonego dekretu; wszystkie trzy pola wymagane, "
+            "wypełnia tylko puste pola, kwoty i konta bez zmian"
+        ),
+    )
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--dekret", type=int, required=True)
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--numer-dowodu", required=True)
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--data-dowodu", required=True, metavar="YYYY-MM-DD")
+    ksiegi_dekret_uzupelnij_dowod.add_argument("--typ-dowodu", required=True, choices=TYPY_DOWODU)
 
     ksiegi_rozrachunki_parser = ksiegi_sub.add_parser(
         "rozrachunki", help="rozrachunki ksiąg handlowych po dopasowaniu bankowym"
@@ -20384,6 +20472,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "zaliczka", help="wystaw fakturę zaliczkową ZAL (zapłata przed wykonaniem; KPiR, JDG i spółka)"
     )
     _dodaj_argumenty_zaliczkowe(zaliczka_parser)
+    zaliczka_parser.add_argument(
+        "--forma-zaplaty", choices=["rachunek", "kasa", "mpp"], default=None,
+        help="w spółce wymagane: na które konto wpłynęła zaliczka (rachunek 130, kasa 100, mpp: VAT na 131, reszta na 130)",
+    )
     zaliczka_parser.add_argument(
         "--kwota-zaplaty", required=True, metavar="BRUTTO", help="otrzymana zapłata brutto, np. 1230.00"
     )
@@ -23324,6 +23416,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
     )
     place_zasilek_usun.add_argument("--id", type=int, required=True, help="numer z `place nieobecnosci`")
+    place_zasilek_wniosek = place_zasilek_sub.add_parser(
+        "wniosek-wyrownania",
+        help="wniosek o jednorazowe wyrównanie do 100 %% za urlop macierzyński (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311",
+    )
+    place_zasilek_wniosek.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_zasilek_wniosek.add_argument(
+        "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc należności, na którego listę wchodzi wyrównanie"
+    )
+    place_zasilek_wniosek.add_argument(
+        "--data-porodu", required=True, metavar="RRRR-MM-DD", help="data porodu; od niej liczy się pierwszy rok życia dziecka"
+    )
     place_nieobecnosci_parser = place_sub.add_parser(
         "nieobecnosci", help="nieobecności, które DRA płatnika za miesiąc wypłaty niesie (331 i zasiłki ZUS)"
     )
@@ -23593,7 +23696,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     place_pozyczka = place_sub.add_parser(
         "pozyczka-wspolnika",
-        help="pożyczka spółki z wspólnikiem: zwolniona od wspólnika, a dla wspólnika 0,5 %% płaci wspólnik (PCC art. 4 pkt 7)",
+        help="pożyczka spółki z wspólnikiem: zwolniona od wspólnika; dla wspólnika zwolniona, gdy spółka jest podatnikiem VAT, a w pozostałych przypadkach 0,5 %% płaci wspólnik (PCC art. 2 pkt 4 lit. b, art. 4 pkt 7)",
     )
     place_pozyczka.add_argument(
         "--kierunek", required=True, choices=list(uslugi_pozyczka.KIERUNKI),
@@ -23602,6 +23705,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pozyczka.add_argument("--wspolnik", required=True, metavar="NAZWA")
     place_pozyczka.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
     place_pozyczka.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    place_pozyczka.add_argument(
+        "--podatnik-vat", choices=["tak", "nie"], default=None,
+        help="wymagane przy dla_wspolnika: czy spółka udziela pożyczki jako podatnik VAT",
+    )
     place_pit8 = place_sub.add_parser(
         "pit8", help="PIT-8C: program jej nie wystawia, podaje, gdzie złożyć"
     )
@@ -24001,7 +24108,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         metavar="KURS",
         help=(
             "kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego, np. 4,3770; wymagany, gdy "
-            "działalność nie zaczęła się w tym roku"
+            "działalność nie zaczęła się w tym roku i nie ma kursu potwierdzonego (`maly-podatnik kurs zapisz`)"
         ),
     )
     ryczalt_zdrowotna_parser = ryczalt_sub.add_parser(
@@ -24287,6 +24394,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_ksiegi_dekret_lista(args)
             if args.ksiegi_dekret_polecenie == "storno":
                 return _polecenie_ksiegi_dekret_storno(args)
+            if args.ksiegi_dekret_polecenie == "uzupelnij-dowod":
+                return _polecenie_ksiegi_dekret_uzupelnij_dowod(args)
             if args.ksiegi_dekret_polecenie == "sprzedaz":
                 return _polecenie_ksiegi_dekret_sprzedaz(args)
             if args.ksiegi_dekret_polecenie == "zakup":
@@ -25136,6 +25245,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_place_zasilek_zus(args)
             if args.place_zasilek_polecenie == "usun":
                 return _polecenie_place_zasilek_zus_usun(args)
+            if args.place_zasilek_polecenie == "wniosek-wyrownania":
+                return _polecenie_place_zasilek_zus_wniosek_wyrownania(args)
         if args.place_polecenie == "nieobecnosci":
             return _polecenie_place_nieobecnosci(args)
         if args.place_polecenie == "nkup":

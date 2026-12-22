@@ -514,6 +514,7 @@ def test_lista_wymagajacych_potwierdzenia_to_zapisy_z_klientem_http_i_nieodwraca
         "wycofaj_remanent_miesieczny",
         "zasiej_plan_kont",
         "stornuj_dekret",
+        "uzupelnij_dowod_dekretu",
         "anuluj_dokument_wewnetrzny",
         "korekta_przeksztalcenia",
     }

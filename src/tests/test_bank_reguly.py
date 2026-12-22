@@ -45,6 +45,7 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Rachunek własny domyślny w pozycjach ("PL0") z walutą PLN: bez niej propozycja nie powstaje.
     _rachunek_wlasny(polaczenie, "PL0", "PLN")
     yield polaczenie
     polaczenie.close()
@@ -1747,3 +1748,26 @@ def test_cofniecie_bez_decyzji_odmawia(cfg, conn):
     with pytest.raises(BankError) as wyjatek:
         uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, pozycja_id, kontekst=_kontekst("brak decyzji"))
     assert wyjatek.value.kod == "bank.brak_decyzji"
+
+
+# Propozycja podaje kwotę w złotych. Rachunek w innej walucie albo bez waluty nie daje propozycji
+# i odmawia zatwierdzenia z powodem. Ręcznie: wypływ -250,00 EUR; przed poprawką wpłata 250,00 zł.
+def test_rachunek_w_eur_nie_daje_propozycji_i_odmawia_zatwierdzenia(cfg, conn):
+    conn.execute("UPDATE rachunek_bankowy SET waluta = 'EUR'")
+    pozycja_id = _pozycja(conn, kwota=Decimal("-250.00"), opis="PPL 26M11", rachunek=MIKRO)
+    assert bank_reguly.propozycje(cfg, conn) == ()
+    with pytest.raises(BankError, match="walutę EUR") as wyjatek:
+        uslugi_bank.zatwierdz_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("zatwierdzenie z EUR"))
+    assert wyjatek.value.kod == "bank.propozycja_waluta"
+    assert wplaty.lista(conn) == []
+    assert bank_reguly.decyzja_pozycji(conn, pozycja_id) is None
+
+
+def test_rachunek_bez_waluty_nie_daje_propozycji_zgadywanego_pln(cfg, conn):
+    conn.execute("UPDATE rachunek_bankowy SET waluta = NULL")
+    pozycja_id = _pozycja(conn, kwota=Decimal("-250.00"), opis="PPL 26M11", rachunek=MIKRO)
+    assert bank_reguly.propozycje(cfg, conn) == ()
+    with pytest.raises(BankError, match="nie ma waluty") as wyjatek:
+        uslugi_bank.odrzuc_propozycje(cfg, conn, pozycja_id, kontekst=_kontekst("odrzucenie bez waluty"))
+    assert wyjatek.value.kod == "bank.propozycja_waluta"
+    assert conn.execute("SELECT COUNT(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0

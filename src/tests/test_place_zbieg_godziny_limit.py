@@ -441,6 +441,43 @@ def test_srednia_do_stopy_liczy_miesiace_zgloszenia(tmp_path, conn, kontekst):
     ) == 2
 
 
+@pytest.mark.parametrize(
+    ("brutto", "zapisana"),
+    [("3050", True), ("3049.99", False)],
+)
+def test_stawka_godzinowa_2025_granica_30_50(tmp_path, conn, kontekst, brutto, zapisana):
+    # Rok 2025: minimalna stawka godzinowa 30,50 zł (rozporządzenie RM z 12.09.2024, Dz.U. 2024 poz. 1362, § 2).
+    # 100 godz. x 30,50 zł = 3050,00 zł: równa stawka przechodzi, a emerytalne 9,76 % x 3050 = 297,68 zł.
+    # 3049,99 zł to 30,49 zł za godzinę (ROUND_DOWN), poniżej 30,50 zł, odmowa.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2025-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    lista_id = _lista(cfg, conn, kontekst, miesiac="2025-03", data_wyplaty="2025-04-10")
+    if zapisana:
+        pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+            brutto_tekst=brutto, godziny_tekst="100",
+        )
+        assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "297.68"
+    else:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.dodaj_pozycje_listy_plac(
+                cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
+                brutto_tekst=brutto, godziny_tekst="100",
+            )
+        assert blad.value.kod == "place.stawka_godzinowa"
+        assert "30,50 zł" in str(blad.value)
+        assert _pozycje(conn) == 0
+
+
 def test_iwa_liczy_wlasciciela_jdg_w_miesiacach_z_okresem_ubezpieczenia(tmp_path, conn, kontekst):
     # JDG: 9 pracowników i właściciel z okresem ubezpieczenia przez cały 2027 r. Średnia to
     # (9 * 12 + 1 * 12) / 12 = 10 >= 10 (art. 28 ust. 2 i 3 ustawy wypadkowej), więc ZUS-IWA za 2027 r.

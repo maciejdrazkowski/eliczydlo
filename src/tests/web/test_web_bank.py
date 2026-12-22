@@ -448,6 +448,7 @@ def test_widok_pokazuje_propozycje_rozjazdy_i_puste_reguly(klient, csrf_sesji, u
     from eliczydlo.bank import model as bank_model
 
     opis = "PPL 26M11 / NIP 1122003017"
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(
         baza_ksiegowa,
         kwota=Decimal("-1073.00"),
@@ -558,6 +559,7 @@ def test_odrzucenie_propozycji_zdejmuje_pozycje_z_listy(klient, csrf_sesji, usta
     """Propozycja z reguły tytułu (bez rachunku odbiorcy) po odrzuceniu
     znika z listy i nigdy nie wraca, dopóki decyzja leży w bazie."""
     opis = "DRA 26M09 bez rachunku"
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-15.00"), opis=opis)
     klient.post(
         "/bank/regula-dodaj",

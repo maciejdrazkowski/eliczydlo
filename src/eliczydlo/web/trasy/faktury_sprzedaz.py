@@ -289,13 +289,13 @@ def usun_raport_kasy(
         sprawdz_potwierdzenie(potwierdzenie, numer.strip())
 
         def wykonaj() -> dict[str, Any]:
-            usuniety = polecenia.usun_raport_kasy(
+            komunikat = polecenia.usun_raport_kasy(
                 kon.cfg,
                 kon.conn,
                 kontekst=kon.kontekst("strona: usunięcie raportu kasy (RO)"),
                 dowod=numer.strip(),
             )
-            return {"wynik": f"Usunięto raport {usuniety}. Ślad zostaje w dzienniku zdarzeń."}
+            return {"wynik": komunikat}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True

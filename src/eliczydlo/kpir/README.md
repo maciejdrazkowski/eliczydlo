@@ -72,7 +72,9 @@ VAT powstają wyłącznie z decyzji użytkownika.
 Propozycja zapisania reguły pojawia się po N jednakowych decyzjach dla tego
 samego NIP. N to `[kpir] prog_reguly_zakupu` w `config.toml`, bez wartości
 domyślnej: brak klucza wyłącza propozycje. Odrzucenie propozycji dotyczy decyzji,
-nie sprzedawcy.
+nie sprzedawcy. Jedna propozycja na NIP: gdy sprzedawca ma dwie decyzje powyżej progu,
+wygrywa częstsza, a remis nie daje propozycji. Odrzucenie zdejmuje tę jedną; druga
+staje się propozycją dopiero wtedy.
 
 ## Reprezentacja (art. 23 ust. 1 pkt 23 ustawy o PIT)
 
