@@ -38,7 +38,7 @@ from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
-from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
+from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13, jpk_kwartalny
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -2787,6 +2787,99 @@ def _polecenie_cit_roczne(args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
+    """`podatki rachunek-vat …`: wnioski o przekazanie środków (art. 108b ustawy o VAT) i zapłaty z rachunku VAT
+    przed terminem (art. 108d). Wołają te same funkcje `uslugi`, co okno i strona (`klienci.polecenia`)."""
+    from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        if args.rachunek_polecenie == "wniosek-lista":
+            wnioski = uslugi_rachunek_vat.wnioski(conn)
+            if not wnioski:
+                print("Brak wniosków o przekazanie środków z rachunku VAT.")
+                return 0
+            for w in wnioski:
+                if w.data_postanowienia is None:
+                    stan = f"bez postanowienia, termin {w.termin.isoformat()}"
+                elif w.wynik == "zgoda":
+                    stan = (
+                        f"zgoda z {w.data_postanowienia.isoformat()}, przekazano {w.kwota_przekazana} zł"
+                    )
+                else:
+                    stan = f"odmowa z {w.data_postanowienia.isoformat()}"
+                print(
+                    f"Wniosek nr {w.id}: {w.kwota} zł z {w.rachunek_vat} na {w.rachunek_docelowy}, "
+                    f"złożony {w.data_zlozenia.isoformat()}, {stan}"
+                )
+            return 0
+        if args.rachunek_polecenie == "wniosek-dodaj":
+            nowy = uslugi_rachunek_vat.dodaj_wniosek(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki rachunek-vat wniosek-dodaj"),
+                rachunek_vat=args.rachunek_vat,
+                rachunek_docelowy=args.na_rachunek,
+                kwota=args.kwota,
+                data_zlozenia=args.data_zlozenia,
+            )
+            print(f"Zapisano wniosek nr {nowy}.")
+            return 0
+        if args.rachunek_polecenie == "wniosek-postanowienie":
+            uslugi_rachunek_vat.zapisz_postanowienie(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki rachunek-vat wniosek-postanowienie"),
+                wniosek_id=args.id,
+                data_postanowienia=args.data,
+                wynik=args.wynik,
+                kwota_przekazana=args.kwota,
+            )
+            print(f"Zapisano postanowienie do wniosku nr {args.id}: {args.wynik}.")
+            return 0
+        if args.rachunek_polecenie == "obnizenie-lista":
+            obnizenia = uslugi_rachunek_vat.obnizenia(conn)
+            if not obnizenia:
+                print("Brak zapłat z rachunku VAT przed terminem.")
+                return 0
+            for o in obnizenia:
+                print(
+                    f"Okres {o.okres}: Z {o.zobowiazanie} zł, zapłata {o.data_zaplaty.isoformat()} "
+                    f"przed terminem {o.termin.isoformat()} (n = {o.dni} dni), r = {o.stopa_procent} %, "
+                    f"źródło stopy: {o.zrodlo_stopy}, obniżenie S = {o.obnizenie} zł"
+                )
+            return 0
+        if args.rachunek_polecenie == "obnizenie-dodaj":
+            nowy = uslugi_rachunek_vat.dodaj_obnizenie(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki rachunek-vat obnizenie-dodaj"),
+                okres=args.okres,
+                zobowiazanie=args.zobowiazanie,
+                data_zaplaty=args.data_zaplaty,
+                stopa_procent=args.stopa_procent,
+                zrodlo_stopy=args.zrodlo_stopy,
+            )
+            print(f"Zapisano zapłatę z rachunku VAT nr {nowy} (okres {args.okres}).")
+            return 0
+        if args.rachunek_polecenie == "obnizenie-usun":
+            uslugi_rachunek_vat.usun_obnizenie(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, "podatki rachunek-vat obnizenie-usun"),
+                obnizenie_id=args.id,
+            )
+            print(f"Usunięto wpis obniżenia nr {args.id}. Plik JPK_V7M za ten okres trzeba wygenerować ponownie.")
+            return 0
+        print("Podaj polecenie: wniosek-dodaj, wniosek-postanowienie, wniosek-lista, obnizenie-dodaj, obnizenie-usun albo obnizenie-lista.")
+        return 1
+    except NieprawidloweDaneError as e:
+        print(f"BŁĄD: {e}")
+        return 1
+    finally:
+        conn.close()
+
+
 def _polecenie_podatki_decyzja(args: argparse.Namespace) -> int:
     """`podatki decyzja …`: decyzje organu o ratach. Wołają te same funkcje `uslugi`, co okno
     i strona (przez `klienci.polecenia`), a napisy parsuje usługa, więc odmowa wygląda tak samo."""
@@ -4696,10 +4789,10 @@ def _polecenie_jpk_uzgodnij(args: argparse.Namespace) -> int:
 
 
 def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
-    """`jpk podglad` — czytelny podgląd JPK_V7M z samego pliku, nie z bazy:
+    """`jpk podglad` — czytelny podgląd JPK_V7M albo JPK_V7K z samego pliku, nie z bazy:
     widać, co naprawdę pójdzie do urzędu, razem z rozbieżnościami pól P_
-    wobec ewidencji. Plik bierze z okresu (`jpk_v7m_deklaracja`) albo z
-    `--plik`; do urzędu nic nie idzie, nic się nie zapisuje.
+    wobec ewidencji. Plik bierze z okresu (`jpk_v7m_deklaracja` albo `jpk_v7k_deklaracja`,
+    wg metody podatnika) albo z `--plik`; do urzędu nic nie idzie, nic się nie zapisuje.
 
     Ta sama funkcja usługi co okno i strona (reguła twarda 4). Kod wyjścia
     1 znaczy „są rozbieżności" — tak jak przy `jpk uzgodnij`."""
@@ -4712,7 +4805,24 @@ def _polecenie_jpk_podglad(args: argparse.Namespace) -> int:
         if args.plik:
             wynik = uslugi_jpk.podglad_v7m_z_pliku(Path(args.plik))
         elif args.okres:
-            wynik = uslugi_jpk.podglad_v7m_wygenerowanego(conn, args.okres)
+            # Metoda podatnika wybiera plik tą samą drogą co okno, strona i generator: od dnia rozpoczęcia działalności,
+            # a nie od `date.min`, bo za miesiąc z początkiem działalności profil nie obejmuje całego miesiąca. Gdy profil
+            # nie rozstrzyga, program odmawia. Zły miesiąc (np. 2026-13) odmawia zwykłym komunikatem, nie wyjątkiem.
+            try:
+                kwartalny = jpk_kwartalny(conn, args.okres, cfg.data_rozpoczecia)
+            except ValueError:
+                print(f"BŁĄD: --okres {args.okres!r} nie jest miesiącem w zapisie RRRR-MM.")
+                return 1
+            if kwartalny is None:
+                print(
+                    f"BŁĄD: z profilu nie da się ustalić, czy za {args.okres} składasz JPK_V7M czy JPK_V7K. "
+                    "Uzupełnij metodę JPK w profilu VAT."
+                )
+                return 1
+            if kwartalny:
+                wynik = uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn, args.okres)
+            else:
+                wynik = uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, args.okres)
         else:
             print("Podaj --okres RRRR-MM albo --plik ŚCIEŻKA.", file=sys.stderr)
             return 1
@@ -15819,6 +15929,47 @@ def _uruchom(argv: list[str] | None = None) -> int:
     decyzja_zaplac.add_argument("--data", required=True, help="RRRR-MM-DD, dzień obciążenia rachunku")
     decyzja_zaplac.add_argument("--kwota", required=True, help="kwota wpłaty w zł")
 
+    rachunek_parser = podatki_sub.add_parser(
+        "rachunek-vat",
+        help=(
+            "rachunek VAT: wnioski o przekazanie środków z rachunku VAT (art. 108b ustawy o VAT) "
+            "i zapłaty z rachunku VAT przed terminem z obniżeniem (art. 108d)"
+        ),
+    )
+    rachunek_sub = rachunek_parser.add_subparsers(dest="rachunek_polecenie")
+    rachunek_wniosek_dodaj = rachunek_sub.add_parser("wniosek-dodaj", help="zapisz wniosek o przekazanie środków")
+    rachunek_wniosek_dodaj.add_argument("--rachunek-vat", required=True)
+    rachunek_wniosek_dodaj.add_argument(
+        "--na-rachunek", required=True, help="rachunek rozliczeniowy albo SKOK, na który mają wrócić środki"
+    )
+    rachunek_wniosek_dodaj.add_argument("--kwota", required=True, help="kwota wnoszona do przekazania, w zł")
+    rachunek_wniosek_dodaj.add_argument("--data-zlozenia", required=True, help="RRRR-MM-DD")
+    rachunek_postanowienie = rachunek_sub.add_parser(
+        "wniosek-postanowienie", help="zapisz postanowienie (zgoda) albo decyzję odmowną z dokumentu"
+    )
+    rachunek_postanowienie.add_argument("--id", type=int, required=True)
+    rachunek_postanowienie.add_argument("--data", required=True, help="RRRR-MM-DD, data postanowienia")
+    rachunek_postanowienie.add_argument("--wynik", required=True, choices=("zgoda", "odmowa"))
+    rachunek_postanowienie.add_argument("--kwota", default=None, help="kwota z postanowienia, tylko przy zgodzie")
+    rachunek_sub.add_parser("wniosek-lista", help="pokaż wnioski i terminy postanowienia")
+    rachunek_obnizenie_dodaj = rachunek_sub.add_parser(
+        "obnizenie-dodaj", help="zapisz zapłatę podatku z rachunku VAT przed terminem i policz obniżenie"
+    )
+    rachunek_obnizenie_dodaj.add_argument("--okres", required=True, help="RRRR-MM")
+    rachunek_obnizenie_dodaj.add_argument("--zobowiazanie", required=True, help="Z z deklaracji przed obniżeniem, w zł")
+    rachunek_obnizenie_dodaj.add_argument("--data-zaplaty", required=True, help="RRRR-MM-DD, dzień obciążenia rachunku")
+    rachunek_obnizenie_dodaj.add_argument(
+        "--stopa-procent", required=True, help="stopa referencyjna NBP w procentach, np. 5,75"
+    )
+    rachunek_obnizenie_dodaj.add_argument(
+        "--zrodlo-stopy", required=True, help="skąd stopa, np. komunikat NBP z datą"
+    )
+    rachunek_obnizenie_usun = rachunek_sub.add_parser(
+        "obnizenie-usun", help="usuń wpis obniżenia (pomyłka w okresie, stopie albo kwocie); zapis idzie do dziennika"
+    )
+    rachunek_obnizenie_usun.add_argument("--id", required=True, type=int, help="numer wpisu z obnizenie-lista")
+    rachunek_sub.add_parser("obnizenie-lista", help="pokaż zapłaty z rachunku VAT i obniżenia")
+
     postepowanie_parser = podatki_sub.add_parser(
         "postepowanie",
         help="kontrole i postępowania podatkowe wpisane przez człowieka (art. 81b Ordynacji)",
@@ -20217,6 +20368,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
                 return _polecenie_podatki_decyzja(args)
             if args.decyzja_polecenie == "zaplac":
                 return _polecenie_podatki_decyzja(args)
+        if args.podatki_polecenie == "rachunek-vat":
+            if args.rachunek_polecenie == "wniosek-dodaj":
+                return _polecenie_podatki_rachunek_vat(args)
+            if args.rachunek_polecenie == "wniosek-postanowienie":
+                return _polecenie_podatki_rachunek_vat(args)
+            if args.rachunek_polecenie == "wniosek-lista":
+                return _polecenie_podatki_rachunek_vat(args)
+            if args.rachunek_polecenie == "obnizenie-dodaj":
+                return _polecenie_podatki_rachunek_vat(args)
+            if args.rachunek_polecenie == "obnizenie-usun":
+                return _polecenie_podatki_rachunek_vat(args)
+            if args.rachunek_polecenie == "obnizenie-lista":
+                return _polecenie_podatki_rachunek_vat(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "dodaj":
             return _polecenie_podatki_postepowanie(args)
         if args.podatki_polecenie == "postepowanie" and args.postepowanie_polecenie == "zakoncz":

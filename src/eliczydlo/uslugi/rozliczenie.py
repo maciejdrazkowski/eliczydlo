@@ -1940,7 +1940,7 @@ def _kwoty_vat_wg_metody(
         )
         if int(okres[5:7]) % 3 == 0:
             return (
-                kwartal.kwartal_dane.p_51_do_zaplaty,
+                jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty),
                 kwartal.kwartal_dane.p_37_suma_podstaw,
                 kwartal.kwartal_dane.p_38_podatek_nalezny,
                 (
@@ -1963,7 +1963,7 @@ def _kwoty_vat_wg_metody(
         )
     dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
     return (
-        dane_miesiaca.p_51_do_zaplaty,
+        jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_miesiaca.p_51_do_zaplaty),
         dane_miesiaca.p_37_suma_podstaw,
         dane_miesiaca.p_38_podatek_nalezny,
         "",
@@ -2736,17 +2736,18 @@ def _zobowiazanie_vat(
             # Metody JPK z profilu nie ma (dni są zwolnione), więc kwota idzie
             # prosto z rejestru miesiąca (p_51), jak tor miesięczny.
             dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
+            nalezny = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_miesiaca.p_51_do_zaplaty)
             return ZobowiazanieDoZaplaty(
                 rodzaj=wplaty.RODZAJ_VAT,
                 nazwa="VAT",
-                kwota_tekst=f"{formatuj_kwote(dane_miesiaca.p_51_do_zaplaty)} zł",
+                kwota_tekst=f"{formatuj_kwote(nalezny)} zł",
                 termin=termin,
                 odbiorca=odbiorca,
                 rachunek=rachunek,
                 tytul_przelewu=_tytul_przelewu_vat(cfg, conn, okres, nip),
                 zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
-                status=_status_zobowiazania(dane_miesiaca.p_51_do_zaplaty, wplacono),
-                kwota=dane_miesiaca.p_51_do_zaplaty,
+                status=_status_zobowiazania(nalezny, wplacono),
+                kwota=nalezny,
                 zaplacono=wplacono,
             )
         return None

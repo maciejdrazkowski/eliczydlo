@@ -145,6 +145,7 @@ from eliczydlo.uslugi import vat_ue as uslugi_vat_ue
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
 from eliczydlo.uslugi import zakonczenie as uslugi_zakonczenie
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
@@ -2706,6 +2707,127 @@ def _pozycje_zaplat_poza_mpp(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki,
     return tuple(pozycje)
 
 
+# --- źródło 9: rachunek VAT (art. 108b i 108c ustawy o VAT) ---------------
+
+
+def _okresy_vat_z_zaleglascia(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[str, ...]:
+    """Okresy, za które wpłata VAT jest po terminie i niezapłacona (zaległość `wpłata` z `uslugi.zaleglosci`).
+    Próg z art. 108c ust. 2 wpływa na zaległość, więc pozycja nie powstaje za okres bez niej."""
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=dzisiaj)
+    return tuple(
+        sorted({z.okres for z in wynik.pozycje if z.czego_brak == "wpłata" and z.obowiazek.startswith("VAT")})
+    )
+
+
+def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzynki, ...]:
+    """Wniosek o przekazanie środków z rachunku VAT bez postanowienia po terminie z art. 108b ust. 3
+    (60 dni od złożenia, pozycja od dnia terminu), oraz okres z zaległym VAT, w którym udział zapłat MPP
+    nie sięga 95 % podatku naliczonego (art. 108c ust. 2). Próg nie zależy od zwrotu na rachunek VAT, a pozycja
+    powstaje tylko za okres z zaległością. Próg mówi, czy za ten okres działa wyłączenie art. 56b OP."""
+    pozycje: list[PozycjaSkrzynki] = []
+    for wniosek in uslugi_rachunek_vat.otwarte_wnioski(conn, dzisiaj):
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"rachunek-vat-postanowienie:{wniosek.id}",
+                kategoria="Do decyzji",
+                waga="Wysoki",
+                tytul=(
+                    f"Wniosek o przekazanie {formatuj_kwote(wniosek.kwota)} zł z rachunku VAT bez postanowienia"
+                ),
+                zdanie=(
+                    f"Wniosek z {wniosek.data_zlozenia:%d.%m.%Y} nie ma postanowienia naczelnika, a 60 dni "
+                    f"od złożenia mija {wniosek.termin:%d.%m.%Y} (art. 108b ust. 3 ustawy o VAT)."
+                ),
+                termin=wniosek.termin,
+                termin_tekst=wniosek.termin.strftime("%d.%m.%Y"),
+                zrodlo="VAT",
+                # Rejestr wniosków jest na samej Skrzynce, a nie na ekranie VAT i JPK, więc pozycja nie ma celu.
+                cel_nawigacji="",
+                naprawa=(
+                    "Na Skrzynce, w sekcji „Rachunek VAT” (okno: przycisk „Rachunek VAT…”, strona: ta sama "
+                    "sekcja na /skrzynka), zapisz postanowienie albo decyzję z dokumentu. "
+                    "Program nie wie, czy urząd je wydał."
+                ),
+            )
+        )
+    for okres in _okresy_vat_z_zaleglascia(cfg, conn, dzisiaj):
+        udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
+        if udzial is None:
+            continue
+        if udzial.p48_z_danych is not None:
+            # Zaległość z tego okresu zostaje, a udziału nie ma, bo deklaracja nie zgadza się z danymi. Pozycja może
+            # więc nie znika po cichu, tylko mówi, co zrobić.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"rachunek-vat-108c:{okres}",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul=f"VAT za {okres}: deklaracja nie zgadza się z danymi",
+                    zdanie=(
+                        f"Deklaracja za {okres} wykazuje podatek naliczony {formatuj_kwote(udzial.naliczony)} zł, a dane "
+                        f"programu {formatuj_kwote(udzial.p48_z_danych)} zł. Udziału zapłat MPP nie da się policzyć "
+                        "(art. 108c ust. 2 ustawy o VAT), więc wyłączenie z art. 56b Ordynacji podatkowej za ten okres "
+                        "nie jest ustalone."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa=(
+                        "Wygeneruj JPK za ten okres ponownie albo złóż korektę deklaracji; po tym program policzy udział."
+                    ),
+                )
+            )
+            continue
+        if udzial.procent is None or udzial.spelniony is not False:
+            continue
+        pozycje.append(
+            PozycjaSkrzynki(
+                identyfikator=f"rachunek-vat-108c:{okres}",
+                kategoria="Do decyzji",
+                waga="Średni",
+                tytul=f"VAT za {okres}: udział zapłat MPP poniżej 95 %",
+                zdanie=(
+                    f"Zapłaty MPP to {uslugi_rachunek_vat.procent_tekst(udzial.procent)} % podatku naliczonego za {okres} (próg 95 %, art. 108c "
+                    "ust. 2 ustawy o VAT). Zaległość VAT z tego okresu nie korzysta z wyłączenia "
+                    "art. 56b Ordynacji podatkowej."
+                ),
+                termin=None,
+                termin_tekst="",
+                zrodlo="VAT",
+                cel_nawigacji="VAT i JPK",
+                naprawa="Sprawdź, które faktury zakupu zapłacono w MPP, i zapisz zapłaty w banku.",
+            )
+        )
+    if uslugi_rachunek_vat.brak_wlasnego_rachunku(conn):
+        # Art. 108e: rachunek rozliczeniowy jest obowiązkiem przy zaopatrzeniu w towary z załącznika nr 15,
+        # więc brak rachunku w kartotece to ostrzeżenie przy każdej fakturze z taką pozycją.
+        faktury = conn.execute(
+            "SELECT DISTINCT f.id, f.numer FROM faktura_sprzedazy AS f "
+            "JOIN pozycja_faktury_sprzedazy AS p ON p.faktura_id = f.id "
+            "WHERE p.zalacznik_15 = 1 AND f.status != 'odrzucona' ORDER BY f.id"
+        ).fetchall()
+        for faktura_id, numer in faktury:
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"rachunek-vat-108e:{faktura_id}",
+                    kategoria="Do decyzji",
+                    waga="Wysoki",
+                    tytul=f"Faktura {numer} z pozycją z załącznika nr 15 bez rachunku rozliczeniowego",
+                    zdanie=(
+                        "Podmiot nie ma aktywnego rachunku własnego w kartotece rachunków, a art. 108e ustawy "
+                        "o VAT wymaga rachunku rozliczeniowego przy towarach z załącznika nr 15."
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="Ustawienia firmy",
+                    naprawa="Dodaj rachunek własny w kartotece rachunków bankowych albo zmień pozycję faktury.",
+                )
+            )
+    return tuple(pozycje)
+
+
 # --- źródło 6: automat pobierania KSeF -------------------------------------
 
 
@@ -4862,6 +4984,7 @@ def skrzynka_pracy(
         ("Dziennik", lambda: _pozycje_nieudanych(conn)),
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
+        ("Rachunek VAT", lambda: _pozycje_rachunku_vat(cfg, conn, dzisiaj)),
         ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
         ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),

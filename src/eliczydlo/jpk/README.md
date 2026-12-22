@@ -32,6 +32,8 @@ przy przejściu z metody miesięcznej, V7M.
 
 JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M.
 
+P_67 (obniżenie zobowiązania z art. 108d ustawy o VAT) wpisuje się w JPK_V7M, gdy za okres zapisano zapłatę z rachunku VAT przed terminem (`obnizenie_zobowiazania_vat`, migracja 0246). Kwota S nie wchodzi do schemy: P_51 zostaje z Z, a zapłaca się pomniejszoną kwotę. `DaneOkresuJPK.vat_naliczony_zaplacony_mpp` to licznik udziału z art. 108c ust. 2 (faktury zakupu zapłacone w MPP), bez zmiany pliku.
+
 Dostawa, której generator nie wykazał w pliku (WDT albo eksport, dla którego brakuje
 stawki krajowej), nie znika po cichu: `jpk v7m`, `jpk v7k`, okno i strona
 wypisują ją razem z treścią odmowy (`DaneOkresuJPK.odmowy_pozycji`). Plik zapisuje się bez

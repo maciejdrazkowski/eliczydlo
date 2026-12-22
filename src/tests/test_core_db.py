@@ -248,6 +248,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0239_vat_kasowy_zakup",
         "0244_vat_rr_koszt_przy_wystawieniu",
         "0245_oss",
+        "0246_rachunek_vat",
         "0253_pit36_ulgi_zaliczki",
         "0254_estonski_status_roku",
         "0260_zbior_pozycji_spisu",

@@ -253,6 +253,31 @@ def test_podglad_upo_okresu_bez_wysylki_ma_jedynke(repo, capsys):
     assert "nie ma jeszcze UPO" in wyjscie
 
 
+def test_podglad_okresu_od_dnia_rozpoczecia_bierze_metode_z_profilu(repo, capsys):
+    """Działalność od 14.07.2026 (fixture). Za lipiec profil obejmuje dni czynne, więc metoda jest znana tak jak
+    przy `jpk v7m`. Przed poprawką CLI liczył metodę od `date.min` i za ten miesiąc odmawiał („nie da się ustalić”)."""
+    polaczenie = _polacz(repo)
+    oznacz_profil_vat(polaczenie)
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        polaczenie, numer="FV/2026/7", data="2026-07-20", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(polaczenie, sprzedaz)
+    polaczenie.close()
+    assert _uruchom(repo, "jpk", "v7m", "--okres", "2026-07") == 0
+    kod = _uruchom(repo, "jpk", "podglad", "--okres", "2026-07")
+    wyjscie = capsys.readouterr().out
+    assert "nie da się ustalić" not in wyjscie
+    assert "Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją." in wyjscie
+    assert kod == 0
+
+
+def test_podglad_zly_miesiac_odmawia_zwyklym_komunikatem(repo, capsys):
+    kod = _uruchom(repo, "jpk", "podglad", "--okres", "2026-13")
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "nie jest miesiącem w zapisie RRRR-MM" in wyjscie
+
+
 def test_podglad_nie_jest_zdarzeniem(repo: Path):
     """Podgląd czyta plik i bazy, niczego nie zapisuje: dziennik zdarzeń ma
     dokładnie tyle wpisów, ile zostawiło samo wygenerowanie pliku."""

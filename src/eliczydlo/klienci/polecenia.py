@@ -246,6 +246,7 @@ from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi import vat_kasowy as uslugi_vat_kasowy
 from eliczydlo.uslugi import aktualizacje as uslugi_aktualizacje
 from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje_organu
+from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi.decyzje_organu import DecyzjaOrganu
 from eliczydlo.uslugi.aktualizacje import WynikSprawdzenia
 from eliczydlo.uslugi.backup import StanKopii, WynikProbnegoOdtworzenia, ZrzutLokalny
@@ -4163,7 +4164,7 @@ def podglad_jpk_wygenerowanego(
     """Podgląd i kontrola pliku JPK_V7M wygenerowanego za `okres` — z SAMEGO
     PLIKU, nie z bazy: widać, co naprawdę pójdzie do urzędu, łącznie z
     rozbieżnościami pól P_ wobec ewidencji."""
-    return uslugi_jpk.podglad_v7m_wygenerowanego(conn, okres)
+    return uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, okres)
 
 
 def generuj_jpk_kr_pd(
@@ -4363,7 +4364,7 @@ def podglad_jpk_v7k_wygenerowanego(
 ) -> PodgladJPK:
     """Podgląd JPK_V7K wygenerowanego przez program za `okres` — odpowiednik
     `podglad_jpk_wygenerowanego` wyżej, ścieżka z `jpk_v7k_deklaracja`."""
-    return uslugi_jpk.podglad_v7k_wygenerowanego(conn, okres)
+    return uslugi_jpk.podglad_v7k_wygenerowanego(cfg, conn, okres)
 
 
 def podglad_upo_wysylki(
@@ -9704,6 +9705,101 @@ def zaplac_rate_decyzji(
         data_wplaty=data_wplaty,
         kwota=kwota,
     )
+
+
+def lista_wnioskow_rachunek_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_rachunek_vat.WniosekRachunekVat, ...]:
+    """Wnioski o przekazanie środków z rachunku VAT z terminem postanowienia (okno, strona i CLI
+    `podatki rachunek-vat wniosek-lista`). Czysty odczyt tabeli z migracji 0246."""
+    return uslugi_rachunek_vat.wnioski(conn)
+
+
+def dodaj_wniosek_rachunek_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rachunek_vat: str,
+    rachunek_docelowy: str,
+    kwota: str,
+    data_zlozenia: str,
+    kontekst: Kontekst,
+) -> int:
+    """Zapisuje wniosek o przekazanie środków z rachunku VAT (art. 108b ust. 1 i 2 ustawy o VAT)."""
+    return uslugi_rachunek_vat.dodaj_wniosek(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        rachunek_vat=rachunek_vat,
+        rachunek_docelowy=rachunek_docelowy,
+        kwota=kwota,
+        data_zlozenia=data_zlozenia,
+    )
+
+
+def zapisz_postanowienie_rachunek_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    wniosek_id: int,
+    *,
+    data_postanowienia: str,
+    wynik: str,
+    kwota_przekazana: str | None,
+    kontekst: Kontekst,
+) -> None:
+    """Zapisuje postanowienie naczelnika (`zgoda`) albo decyzję odmowną (`odmowa`) z dokumentu."""
+    uslugi_rachunek_vat.zapisz_postanowienie(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        wniosek_id=wniosek_id,
+        data_postanowienia=data_postanowienia,
+        wynik=wynik,
+        kwota_przekazana=kwota_przekazana,
+    )
+
+
+def lista_obnizen_zobowiazania_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_rachunek_vat.ObnizenieVat, ...]:
+    """Zapłaty podatku z rachunku VAT przed terminem z wyliczonym obniżeniem (art. 108d), okno, strona i CLI."""
+    return uslugi_rachunek_vat.obnizenia(conn)
+
+
+def dodaj_obnizenie_zobowiazania_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    okres: str,
+    zobowiazanie: str,
+    data_zaplaty: str,
+    stopa_procent: str,
+    zrodlo_stopy: str,
+    kontekst: Kontekst,
+) -> int:
+    """Zapisuje zapłatę podatku z rachunku VAT przed terminem i liczy obniżenie S (art. 108d ust. 1)."""
+    return uslugi_rachunek_vat.dodaj_obnizenie(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        okres=okres,
+        zobowiazanie=zobowiazanie,
+        data_zaplaty=data_zaplaty,
+        stopa_procent=stopa_procent,
+        zrodlo_stopy=zrodlo_stopy,
+    )
+
+
+def usun_obnizenie_zobowiazania_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    obnizenie_id: int,
+    kontekst: Kontekst,
+) -> None:
+    """Usuwa wpis obniżenia z art. 108d (pomyłka w okresie, stopie albo kwocie). Ta sama usługa co
+    `podatki rachunek-vat obnizenie-usun`; dawna treść zostaje w dzienniku."""
+    uslugi_rachunek_vat.usun_obnizenie(cfg, conn, kontekst=kontekst, obnizenie_id=obnizenie_id)
 
 
 def _liczba_calkowita(tekst: str, nazwa: str) -> int:

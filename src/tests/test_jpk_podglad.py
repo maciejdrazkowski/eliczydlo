@@ -497,9 +497,9 @@ def test_plik_wygenerowany_przez_program_jest_zgodny(conn, cfg):
     assert "P_51 Wysokość podatku podlegająca wpłacie do urzędu skarbowego: 2070" in tekst
 
 
-def test_usluga_czyta_wygenerowany_plik_i_odmawia_bez_niego(conn):
+def test_usluga_czyta_wygenerowany_plik_i_odmawia_bez_niego(conn, cfg):
     with pytest.raises(VatJpkError) as odmowa:
-        uslugi_jpk.podglad_v7m_wygenerowanego(conn, _OKRES)
+        uslugi_jpk.podglad_v7m_wygenerowanego(cfg, conn, _OKRES)
     assert _OKRES in str(odmowa.value)
     assert uslugi_jpk.podglad_upo_wysylki(conn, _OKRES) is None
 

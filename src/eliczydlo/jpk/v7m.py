@@ -290,6 +290,9 @@ def pozycje_szczegolowe(
         element(pozycje, ZWROTY_NADWYZKI[kwoty.zwrot_termin], "1")
     if kwoty.p_62_do_przeniesienia:
         element(pozycje, "P_62", kwota_deklaracji(kwoty.p_62_do_przeniesienia))
+    # P_63 do P_66 program nie wypełnia. P_67 (obniżenie z art. 108d) stoi w schemie po P_62 i przed P_68.
+    if kwoty.obnizenie_108d:
+        element(pozycje, "P_67", "1")
     # P_ORDZU to ostatni element sekwencji PozycjeSzczegolowe w schemie (po P_68 i P_69).
     # Uzasadnienie korekty idzie tu, a nie tylko do bazy: urząd ma je dostać w pliku.
     if uzasadnienie is not None:

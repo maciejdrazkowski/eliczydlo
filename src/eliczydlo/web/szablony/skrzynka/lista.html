@@ -184,4 +184,65 @@
     <button class="przycisk" type="submit">Dodaj decyzję</button>
   </form>
 </section>
+<section aria-labelledby="naglowek-rachunek-vat">
+  <h2 id="naglowek-rachunek-vat">Rachunek VAT</h2>
+  <p>Wniosek o przekazanie środków z rachunku VAT ma 60 dni na postanowienie naczelnika (art. 108b ust. 3 ustawy o VAT). Wniosek bez postanowienia po terminie jest w Skrzynce jako pozycja. Zapłata podatku z rachunku VAT przed terminem obniża zobowiązanie o S = Z x r x n / 360 (art. 108d); stopę r wpisuje właściciel razem ze źródłem.</p>
+  {% if wnioski_rachunek %}
+  <table class="tabela" id="wnioski-rachunek-vat">
+    <thead><tr><th>Wniosek</th><th>Z rachunku VAT</th><th>Na rachunek</th><th>Kwota</th><th>Złożono</th><th>Termin postanowienia</th><th>Wynik</th><th>Data postanowienia</th><th>Przekazano</th><th>Akcja</th></tr></thead>
+    <tbody>
+    {% for w in wnioski_rachunek %}
+    <tr>
+      <td>nr {{ w.id }}</td><td>{{ w.rachunek_vat }}</td><td>{{ w.rachunek_docelowy }}</td><td>{{ w.kwota }}</td>
+      <td>{{ w.data_zlozenia }}</td><td>{{ w.termin }}</td><td>{{ w.wynik }}</td><td>{{ w.data_postanowienia }}</td><td>{{ w.przekazano }}</td>
+      <td>
+        {% if w.token_postanowienie %}
+        <form method="post" action="/skrzynka/rachunek/wniosek/postanowienie" class="w-wierszu">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <input type="hidden" name="token_operacji" value="{{ w.token_postanowienie }}">
+          <input type="hidden" name="wniosek_id" value="{{ w.id }}">
+          <label>Data postanowienia <input type="date" name="data_postanowienia" required></label>
+          <label>Wynik <select name="wynik_postanowienia" required><option value="zgoda">zgoda</option><option value="odmowa">odmowa</option></select></label>
+          <label>Kwota z postanowienia, w zł <input type="text" name="kwota_przekazana"></label>
+          <button class="przycisk" type="submit">Zapisz postanowienie</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="przytlumiony">Nie ma wniosków o przekazanie środków z rachunku VAT.</p>
+  {% endif %}
+  <form method="post" action="/skrzynka/rachunek/wniosek/dodaj" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wniosek_dodaj }}">
+    <label>Rachunek VAT, z którego mają być przekazane środki <input type="text" name="rachunek_vat" required></label>
+    <label>Rachunek, na który mają wrócić środki <input type="text" name="na_rachunek" required></label>
+    <label>Kwota wnoszona do przekazania, w zł <input type="text" name="kwota" required></label>
+    <label>Data złożenia wniosku <input type="date" name="data_zlozenia" required></label>
+    <button class="przycisk" type="submit">Złóż wniosek</button>
+  </form>
+  {% if obnizenia_vat %}
+  <table class="tabela" id="obnizenia-vat">
+    <thead><tr><th>Okres</th><th>Zł zobowiązanie</th><th>Zapłata</th><th>Termin</th><th>n, dni</th><th>r, %</th><th>Źródło stopy</th><th>Obniżenie S</th></tr></thead>
+    <tbody>
+    {% for o in obnizenia_vat %}
+    <tr><td>{{ o.okres }}</td><td>{{ o.zobowiazanie }}</td><td>{{ o.data_zaplaty }}</td><td>{{ o.termin }}</td><td>{{ o.dni }}</td><td>{{ o.stopa }}</td><td>{{ o.zrodlo }}</td><td>{{ o.obnizenie }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  <form method="post" action="/skrzynka/rachunek/obnizenie/dodaj" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_obnizenie_dodaj }}">
+    <label>Okres rozliczeniowy VAT <input type="text" name="okres_vat" placeholder="RRRR-MM" required></label>
+    <label>Zobowiązanie z deklaracji przed obniżeniem, w zł <input type="text" name="zobowiazanie" required></label>
+    <label>Data zapłaty z rachunku VAT <input type="date" name="data_zaplaty" required></label>
+    <label>Stopa referencyjna NBP, w % <input type="text" name="stopa_procent" placeholder="np. 5,75" required></label>
+    <label>Źródło stopy <input type="text" name="zrodlo_stopy" placeholder="komunikat NBP z datą" required></label>
+    <button class="przycisk" type="submit">Zapisz zapłatę z rachunku VAT</button>
+  </form>
+</section>
 {% endblock %}

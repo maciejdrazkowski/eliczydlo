@@ -784,10 +784,18 @@ def dopasuj_wszystkie(conn: sqlite3.Connection) -> RaportDopasowania:
             kandydat = dopasuj_pozycje(conn, p["id"])
             if kandydat is not None and kandydat.pewnosc == "pewne":
                 kolumna = "faktura_sprzedazy_id" if kandydat.typ == "sprzedaz" else "faktura_zakupu_id"
-                conn.execute(
-                    f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
-                    (kandydat.faktura_id, p["id"]),
-                )
+                if kandydat.typ == "zakup":
+                    # Znacznik MPP idzie w tym samym zapisie co dopasowanie, inaczej licznik progu go nie widzi.
+                    conn.execute(
+                        f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne', zaplata_mpp = ? "
+                        "WHERE id = ?",
+                        (kandydat.faktura_id, _znacznik_mpp_z_opisu(conn, p["opis"] or "", kandydat.faktura_id), p["id"]),
+                    )
+                else:
+                    conn.execute(
+                        f"UPDATE wyciag_pozycja SET {kolumna} = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+                        (kandydat.faktura_id, p["id"]),
+                    )
                 dziennik.zapisz(
                     conn,
                     operacja="dopasowanie_platnosci",
@@ -963,6 +971,45 @@ def zatwierdz_dopasowanie(
                 "recznie": True,
                 "zaplata_mpp": znacznik_mpp,
             },
+        )
+
+
+def _znacznik_mpp_z_opisu(conn: sqlite3.Connection, opis: str, faktura_id: int) -> int | None:
+    """Znacznik MPP wynikający z samego opisu: podpole /VAT/ z kwotą VAT tej faktury. Gdy opis nie rozstrzyga,
+    zostaje NULL (nie wiadomo), a nie 0: program nie orzeka, że zapłata była zwykła."""
+    faktura = conn.execute("SELECT vat FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+    kwota_z_opisu = kwota_vat_w_opisie(opis)
+    if faktura is not None and kwota_z_opisu is not None and kwota_z_opisu == _dec(faktura[0]):
+        return 1
+    return None
+
+
+def ustaw_znacznik_mpp(conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool) -> None:
+    """Uzupełnia znacznik MPP przy zapłacie już dopasowanej do faktury zakupu. Dopasowanie automatyczne zostawia
+    NULL, gdy opis nie mówi o MPP, a zatwierdzenia nie da się powtórzyć. Te samą regułę co przy zatwierdzeniu
+    (`_ustal_zaplate_mpp`): opis z /VAT/ odmawia odpowiedzi „nie”."""
+    conn.row_factory = sqlite3.Row
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, opis, data_waluty, faktura_zakupu_id, zaplata_mpp FROM wyciag_pozycja WHERE id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise BankError(f"Nie ma pozycji wyciągu o numerze {pozycja_id}.", kod="bank.pozycja")
+        if wiersz["faktura_zakupu_id"] is None:
+            raise BankError(
+                "Pozycja nie jest dopasowana do faktury zakupu. Znacznik MPP dotyczy tylko zapłaty za fakturę zakupu.",
+                kod="bank.mpp_nie_dotyczy",
+            )
+        znacznik = _ustal_zaplate_mpp(conn, wiersz, wiersz["faktura_zakupu_id"], zaplata_mpp)
+        conn.execute("UPDATE wyciag_pozycja SET zaplata_mpp = ? WHERE id = ?", (znacznik, pozycja_id))
+        dziennik.zapisz(
+            conn,
+            operacja="znacznik_mpp_ustawiony",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={"id": pozycja_id, "zaplata_mpp": wiersz["zaplata_mpp"]},
+            dane_po={"id": pozycja_id, "zaplata_mpp": znacznik},
         )
 
 

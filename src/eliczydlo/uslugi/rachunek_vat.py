@@ -1,0 +1,542 @@
+"""Rachunek VAT: wnioski o przekazanie środków (art. 108b ustawy o VAT) i zapłaty podatku z rachunku
+VAT przed terminem (art. 108d). Zapis idzie przez `operacja`, więc okno, strona i CLI wołają tę samą funkcję.
+
+Wniosek i postanowienie są w jednej tabeli: wpis bez postanowienia to wniosek otwarty, a skrzynka
+pilnuje terminu z art. 108b ust. 3 (`otwarte_wnioski`). Obniżenie zapisuje się raz na okres rozliczeniowy,
+bo jedna deklaracja ma jedną kwotę zobowiązania i jedną zapłatę.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+
+from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.core import dziennik
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.core.db import wymagany_lastrowid
+from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
+from eliczydlo.core.transakcja import transakcja
+from eliczydlo.rejestr_vat.nabycie import okres_kwartalny, termin_deklaracji
+from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import rachunek_vat as podatki_rachunek_vat
+from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.uslugi.wejscie import operacja
+
+__all__ = [
+    "ObnizenieVat",
+    "WniosekRachunekVat",
+    "brak_wlasnego_rachunku",
+    "dodaj_obnizenie",
+    "dodaj_wniosek",
+    "obnizenia",
+    "opis_udzialu_108c",
+    "usun_obnizenie",
+    "otwarte_wnioski",
+    "procent_tekst",
+    "wnioski",
+    "zapisz_postanowienie",
+]
+
+_DATA = re.compile(r"\d{4}-\d{2}-\d{2}")
+_OKRES = re.compile(r"\d{4}-\d{2}")
+_WYNIKI = ("zgoda", "odmowa")
+
+
+@dataclass(frozen=True)
+class WniosekRachunekVat:
+    id: int
+    rachunek_vat: str
+    rachunek_docelowy: str
+    kwota: Decimal
+    data_zlozenia: date
+    #: Termin z art. 108b ust. 3 po przesunięciu na dzień roboczy (art. 12 § 5 OP).
+    termin: date
+    data_postanowienia: date | None
+    wynik: str | None
+    kwota_przekazana: Decimal | None
+    uwagi: str | None
+
+
+@dataclass(frozen=True)
+class ObnizenieVat:
+    id: int
+    okres: str
+    zobowiazanie: Decimal
+    data_zaplaty: date
+    termin: date
+    dni: int
+    stopa_procent: Decimal
+    zrodlo_stopy: str
+    obnizenie: Decimal
+
+
+def _data(tekst: str, pole: str) -> date:
+    if not _DATA.fullmatch(tekst or ""):
+        raise NieprawidloweDaneError(f"{pole}: podaj datę w formacie RRRR-MM-DD.", kod="rachunek_vat.data")
+    try:
+        return date.fromisoformat(tekst)
+    except ValueError as blad:
+        raise NieprawidloweDaneError(f"{pole}: {tekst} nie jest datą.", kod="rachunek_vat.data") from blad
+
+
+def _kwota_dodatnia(tekst: str, pole: str) -> Decimal:
+    try:
+        kwota = parsuj_kwote(tekst)
+    except (ValueError, ArithmeticError) as blad:
+        raise NieprawidloweDaneError(f"{pole}: {tekst!r} nie jest kwotą.", kod="rachunek_vat.kwota") from blad
+    if kwota <= 0:
+        raise NieprawidloweDaneError(f"{pole} musi być większa od zera.", kod="rachunek_vat.kwota")
+    return kwota
+
+
+def _wniosek_z_wiersza(
+    wiersz: tuple[int, str, str, str, str, str | None, str | None, str | None, str | None],
+) -> WniosekRachunekVat:
+    """Wiersz w kolejności kolumn zapytania `wnioski`. Połączenie zwraca krotki, nie `sqlite3.Row`."""
+    id_, rachunek_vat, rachunek_docelowy, kwota, data_zlozenia_tekst, data_postanowienia_tekst, wynik, przekazana, uwagi = wiersz
+    data_zlozenia = date.fromisoformat(data_zlozenia_tekst)
+    return WniosekRachunekVat(
+        id=id_,
+        rachunek_vat=rachunek_vat,
+        rachunek_docelowy=rachunek_docelowy,
+        kwota=Decimal(kwota),
+        data_zlozenia=data_zlozenia,
+        termin=podatki_rachunek_vat.termin_postanowienia(data_zlozenia),
+        data_postanowienia=(
+            None if data_postanowienia_tekst is None else date.fromisoformat(data_postanowienia_tekst)
+        ),
+        wynik=wynik,
+        kwota_przekazana=None if przekazana is None else Decimal(przekazana),
+        uwagi=uwagi,
+    )
+
+
+def dodaj_wniosek(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rachunek_vat: str,
+    rachunek_docelowy: str,
+    kwota: str,
+    data_zlozenia: str,
+) -> int:
+    """Zapisuje wniosek o przekazanie środków (art. 108b ust. 1 i 2). Termin postanowienia liczy
+    `wnioski`, nie wpis, żeby zmiana reguły nie wymagała migracji danych."""
+    rachunek_vat = rachunek_vat.strip()
+    rachunek_docelowy = rachunek_docelowy.strip()
+    if not rachunek_vat or not rachunek_docelowy:
+        raise NieprawidloweDaneError(
+            "Wniosek wymaga rachunku VAT i rachunku, na który wracają środki.", kod="rachunek_vat.rachunek"
+        )
+    kwota_dec = _kwota_dodatnia(kwota, "kwota środków")
+    data_dec = _data(data_zlozenia, "data złożenia wniosku")
+    if data_dec < podatki_rachunek_vat.POCZATEK_ART_108B:
+        raise NieprawidloweDaneError(
+            f"Data złożenia wniosku {data_dec.isoformat()} jest przed wejściem w życie art. 108b ustawy o VAT "
+            f"({podatki_rachunek_vat.POCZATEK_ART_108B.isoformat()}). Sprawdź rok w dacie.",
+            kod="rachunek_vat.data",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        cur = conn.execute(
+            "INSERT INTO wniosek_rachunek_vat (rachunek_vat, rachunek_docelowy, kwota, data_zlozenia) "
+            "VALUES (?, ?, ?, ?)",
+            (rachunek_vat, rachunek_docelowy, str(kwota_dec), data_dec.isoformat()),
+        )
+        id_nowy = wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="wniosek_rachunek_vat_dodany",
+            encja="wniosek_rachunek_vat",
+            encja_id=id_nowy,
+            dane_po={"kwota": str(kwota_dec), "data_zlozenia": data_dec.isoformat()},
+        )
+    return id_nowy
+
+
+def zapisz_postanowienie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    wniosek_id: int,
+    data_postanowienia: str,
+    wynik: str,
+    kwota_przekazana: str | None = None,
+) -> None:
+    """Zapisuje postanowienie naczelnika albo decyzję odmowną z dokumentu. `zgoda` wymaga kwoty z
+    postanowienia (art. 108b ust. 3), nie większej niż wnioskowana; odmowa nie ma kwoty."""
+    wiersz = conn.execute(
+        "SELECT kwota, data_zlozenia, wynik FROM wniosek_rachunek_vat WHERE id = ?", (wniosek_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma wniosku o numerze {wniosek_id}.", kod="rachunek_vat.wniosek")
+    kwota_wniosku_tekst, data_zlozenia_tekst, wynik_obecny = wiersz
+    if wynik_obecny is not None:
+        raise NieprawidloweDaneError(
+            f"Wniosek {wniosek_id} ma już postanowienie.", kod="rachunek_vat.wniosek_zamkniety"
+        )
+    if wynik not in _WYNIKI:
+        raise NieprawidloweDaneError(
+            "Wynik: zgoda (postanowienie z kwotą) albo odmowa (decyzja).", kod="rachunek_vat.wynik"
+        )
+    data_dec = _data(data_postanowienia, "data postanowienia")
+    if data_dec < date.fromisoformat(data_zlozenia_tekst):
+        raise NieprawidloweDaneError(
+            "Postanowienie nie może być wcześniejsze niż złożenie wniosku.", kod="rachunek_vat.data"
+        )
+    kwota_wniosku = Decimal(kwota_wniosku_tekst)
+    przekazana: Decimal | None = None
+    if wynik == "zgoda":
+        if kwota_przekazana is None:
+            raise NieprawidloweDaneError(
+                "Zgoda wymaga kwoty z postanowienia (art. 108b ust. 3 ustawy o VAT).", kod="rachunek_vat.kwota"
+            )
+        przekazana = _kwota_dodatnia(kwota_przekazana, "kwota z postanowienia")
+        if przekazana > kwota_wniosku:
+            raise NieprawidloweDaneError(
+                f"Postanowienie przekazuje {formatuj_kwote(przekazana)} zł, a wniosek dotyczy "
+                f"{formatuj_kwote(kwota_wniosku)} zł.",
+                kod="rachunek_vat.kwota",
+            )
+    elif kwota_przekazana is not None:
+        raise NieprawidloweDaneError("Odmowa nie ma kwoty przekazania.", kod="rachunek_vat.kwota")
+    with operacja(conn, kontekst), transakcja(conn):
+        conn.execute(
+            "UPDATE wniosek_rachunek_vat SET data_postanowienia = ?, wynik = ?, kwota_przekazana = ? WHERE id = ?",
+            (
+                data_dec.isoformat(),
+                wynik,
+                None if przekazana is None else str(przekazana),
+                wniosek_id,
+            ),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="wniosek_rachunek_vat_postanowienie",
+            encja="wniosek_rachunek_vat",
+            encja_id=wniosek_id,
+            dane_po={"wynik": wynik, "data_postanowienia": data_dec.isoformat()},
+        )
+
+
+def wnioski(conn: sqlite3.Connection) -> tuple[WniosekRachunekVat, ...]:
+    wiersze = conn.execute(
+        "SELECT id, rachunek_vat, rachunek_docelowy, kwota, data_zlozenia, data_postanowienia, wynik, "
+        "kwota_przekazana, uwagi FROM wniosek_rachunek_vat ORDER BY data_zlozenia, id"
+    ).fetchall()
+    return tuple(_wniosek_z_wiersza(w) for w in wiersze)
+
+
+def otwarte_wnioski(conn: sqlite3.Connection, dzisiaj: date) -> tuple[WniosekRachunekVat, ...]:
+    """Wnioski bez postanowienia, których termin z art. 108b ust. 3 już nadszedł (dzień terminu włącznie).
+    To są pozycje skrzynki; wniosek przed terminem jest zwykłym zadaniem, nie zaległością."""
+    return tuple(w for w in wnioski(conn) if w.wynik is None and w.termin <= dzisiaj)
+
+
+def dodaj_obnizenie(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres: str,
+    zobowiazanie: str,
+    data_zaplaty: str,
+    stopa_procent: str,
+    zrodlo_stopy: str,
+) -> int:
+    """Zapisuje zapłatę podatku z rachunku VAT przed terminem (art. 108d ust. 1) i liczy S. Termin zapłaty to
+    termin deklaracji za okres (art. 103 ust. 1 ustawy o VAT, art. 12 § 5 OP). Stopę r wpisuje człowiek razem
+    z jej źródłem, bo program nie ma stopy NBP. Obniżenie w złotych zaokrąglone jak w art. 108d ust. 2.
+    Zero złotych odmawia: nie ma czego wpisywać."""
+    rok, miesiac = _okres_rozliczeniowy(okres)
+    zobowiazanie_dec = _kwota_dodatnia(zobowiazanie, "zobowiązanie (Z)")
+    data_dec = _data(data_zaplaty, "data zapłaty")
+    # Kwartałnik płaci jeden podatek za kwartał (art. 103 ust. 2 ustawy o VAT), więc wpis i termin dotyczą
+    # końca kwartału. Klucz wpisu to ostatni miesiąc kwartału, tak jak klucz deklaracji JPK_V7K.
+    if okres_kwartalny(conn, okres):
+        miesiac_konca = 3 * ((miesiac - 1) // 3 + 1)
+        miesiac_poczatku = miesiac_konca - 2
+    else:
+        miesiac_konca = miesiac_poczatku = miesiac
+    klucz = f"{rok:04d}-{miesiac_konca:02d}"
+    poczatek_okresu = date(rok, miesiac_poczatku, 1)
+    if data_dec < poczatek_okresu:
+        raise NieprawidloweDaneError(
+            f"Zapłata {data_dec.isoformat()} jest przed początkiem okresu {klucz} ({poczatek_okresu.isoformat()}). "
+            "Sprawdź datę zapłaty albo okres.",
+            kod="rachunek_vat.data",
+        )
+    istniejacy = conn.execute(
+        "SELECT id FROM obnizenie_zobowiazania_vat WHERE okres = ?", (klucz,)
+    ).fetchone()
+    if istniejacy is not None:
+        raise NieprawidloweDaneError(
+            f"Za okres {klucz} jest już wpis obniżenia (numer {istniejacy[0]}). Usuń go poleceniem "
+            "obnizenie-usun, zanim wpiszesz poprawiony.",
+            kod="rachunek_vat.duplikat",
+        )
+    termin_dec = termin_deklaracji(klucz)
+    if data_dec >= termin_dec:
+        raise NieprawidloweDaneError(
+            "Obniżenie dotyczy zapłaty przed terminem: data zapłaty musi być wcześniej niż termin.",
+            kod="rachunek_vat.data",
+        )
+    stopa = _kwota_dodatnia(stopa_procent, "stopa referencyjna NBP (r)")
+    if stopa >= 100:
+        raise NieprawidloweDaneError("Stopa r podana w procentach, np. 5,75.", kod="rachunek_vat.kwota")
+    if not zrodlo_stopy.strip():
+        raise NieprawidloweDaneError(
+            "Podaj źródło stopy r (np. komunikat NBP z datą), bez niego wpis nie zostaje zapisany.",
+            kod="rachunek_vat.zrodlo",
+        )
+    dni = podatki_rachunek_vat.dni_do_terminu(data_dec, termin_dec)
+    kwota_s = podatki_rachunek_vat.obnizenie(zobowiazanie_dec, stopa, dni, termin_dec)
+    if kwota_s == 0:
+        raise NieprawidloweDaneError(
+            "Obniżenie wychodzi 0 zł po zaokrągleniu do pełnych złotych: nie ma czego wpisywać.",
+            kod="rachunek_vat.obnizenie",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        cur = conn.execute(
+            "INSERT INTO obnizenie_zobowiazania_vat (okres, zobowiazanie, data_zaplaty, termin, dni, "
+            "stopa_procent, zrodlo_stopy, obnizenie) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                klucz,
+                str(zobowiazanie_dec),
+                data_dec.isoformat(),
+                termin_dec.isoformat(),
+                dni,
+                str(stopa),
+                zrodlo_stopy.strip(),
+                str(kwota_s),
+            ),
+        )
+        id_nowy = wymagany_lastrowid(cur)
+        dziennik.zapisz(
+            conn,
+            operacja="obnizenie_zobowiazania_vat_dodane",
+            encja="obnizenie_zobowiazania_vat",
+            encja_id=id_nowy,
+            dane_po={"okres": klucz, "dni": dni, "obnizenie": str(kwota_s)},
+        )
+    return id_nowy
+
+
+def _okres_rozliczeniowy(okres: str) -> tuple[int, int]:
+    """'RRRR-MM' z miesiącem 01-12. Inny zapis to odmowa, nie zgadywanie miesiąca."""
+    if not _OKRES.fullmatch(okres or ""):
+        raise NieprawidloweDaneError("Okres podaj jako RRRR-MM.", kod="rachunek_vat.okres")
+    miesiac = int(okres[5:7])
+    if not 1 <= miesiac <= 12:
+        raise NieprawidloweDaneError(f"Okres {okres}: miesiąc musi być z zakresu 01-12.", kod="rachunek_vat.okres")
+    return int(okres[:4]), miesiac
+
+
+def usun_obnizenie(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, obnizenie_id: int) -> None:
+    """Usuwa wpis obniżenia z art. 108d, np. przy pomyłce w okresie, stopie albo kwocie. Dawna treść zostaje
+    w dzienniku (`dane_przed`). Plik JPK_V7M z P_67 trzeba wygenerować ponownie: wysłanego pliku ten krok nie zmienia."""
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
+            "FROM obnizenie_zobowiazania_vat WHERE id = ?",
+            (obnizenie_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Nie ma wpisu obniżenia o numerze {obnizenie_id}.", kod="rachunek_vat.obnizenie"
+            )
+        conn.execute("DELETE FROM obnizenie_zobowiazania_vat WHERE id = ?", (obnizenie_id,))
+        dziennik.zapisz(
+            conn,
+            operacja="obnizenie_zobowiazania_vat_usuniete",
+            encja="obnizenie_zobowiazania_vat",
+            encja_id=obnizenie_id,
+            dane_przed={
+                "id": obnizenie_id,
+                "okres": wiersz[0],
+                "zobowiazanie": wiersz[1],
+                "data_zaplaty": wiersz[2],
+                "termin": wiersz[3],
+                "dni": wiersz[4],
+                "stopa_procent": wiersz[5],
+                "zrodlo_stopy": wiersz[6],
+                "obnizenie": wiersz[7],
+            },
+        )
+
+
+def obnizenia(conn: sqlite3.Connection) -> tuple[ObnizenieVat, ...]:
+    wiersze = conn.execute(
+        "SELECT id, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie "
+        "FROM obnizenie_zobowiazania_vat ORDER BY okres, id"
+    ).fetchall()
+    return tuple(
+        ObnizenieVat(
+            id=id_,
+            okres=okres,
+            zobowiazanie=Decimal(zobowiazanie),
+            data_zaplaty=date.fromisoformat(data_zaplaty),
+            termin=date.fromisoformat(termin),
+            dni=dni,
+            stopa_procent=Decimal(stopa_procent),
+            zrodlo_stopy=zrodlo_stopy,
+            obnizenie=Decimal(obnizenie),
+        )
+        for (id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie) in wiersze
+    )
+
+
+@dataclass(frozen=True)
+class UdzialMpp:
+    okres: str
+    #: Podatek naliczony (P_48) z tego samego zbioru faktur co licznik: z deklaracji okresu, a bez niej z danych.
+    naliczony: Decimal
+    #: Część podatku naliczonego z faktur zapłaconych w MPP (VAT z `/VAT/` tych zapłat, w części K_41 i K_43 faktury).
+    z_mpp: Decimal
+    #: Największy możliwy licznik: zapłaty bez rozstrzygnięcia liczone jak MPP. Równy `z_mpp`, gdy ich nie ma.
+    z_mpp_najwyzej: Decimal
+    #: Udział w procentach, `None` gdy okres nie ma podatku naliczonego albo deklaracja nie zgadza się z danymi.
+    procent: Decimal | None
+    #: Czy spełniony próg z art. 108c ust. 2; `None` bez naliczonego, dopóki zapłaty nie rozstrzygają progu,
+    #: albo gdy deklaracja nie zgadza się z danymi.
+    spelniony: bool | None
+    #: Faktury zakupu okresu, których zapłata nie rozstrzyga progu: bez oznaczenia MPP albo bez kwoty VAT w `/VAT/`.
+    nierozstrzygniete: tuple[int, ...] = ()
+    #: P_48 z danych okresu, gdy różni się od P_48 zapisanej w deklaracji. Wtedy licznik i mianownik byłyby z różnych
+    #: zbiorów faktur, więc udziału się nie liczy, dopóki JPK za okres nie zostanie wygenerowany ponownie.
+    p48_z_danych: Decimal | None = None
+
+    @property
+    def procent_najwyzej(self) -> Decimal | None:
+        """Udział przy najwyższym liczniku (wszystkie zapłaty bez rozstrzygnięcia jako MPP). `None` bez naliczonego
+        albo gdy deklaracja nie zgadza się z danymi."""
+        if self.p48_z_danych is not None:
+            return None
+        return podatki_rachunek_vat.udzial_mpp_procent(self.naliczony, self.z_mpp_najwyzej)
+
+
+def udzial_mpp_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> UdzialMpp | None:
+    """Udział zapłat MPP w podatku naliczonym (art. 108c ust. 2 ustawy o VAT). Próg dotyczy każdej
+    deklaracji, nie tylko zwrotu: okres miesięczny liczy się z JPK_V7M, kwartalny z JPK_V7K za ostatni miesiąc
+    kwartału. Licznik i mianownik idą z tych samych danych i korekt co generator. Mianownik to P_48 deklaracji za
+    okres, a gdy jej nie ma, podatek z danych. Gdy P_48 deklaracji różni się od danych, udziału się nie liczy
+    (`p48_z_danych`). `None`, gdy okres nie ma danych do JPK."""
+    kwartalny = okres_kwartalny(conn, okres)
+    klucz = _ostatni_miesiac_kwartalu(okres) if kwartalny else okres
+    try:
+        if kwartalny:
+            dane = jpk_dane.zbierz_kwartal(
+                conn, klucz, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, klucz)
+            ).kwartal_dane
+        else:
+            dane = jpk_dane.zbierz(conn, klucz, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, klucz))
+    except NieprawidloweDaneError:
+        return None
+    # Podstawa mianownika, art. 108c ust. 2 ustawy o VAT: „Do zaległości w podatku powstałej za okres rozliczeniowy, za
+    # który podatnik w złożonej deklaracji podatkowej wykazał kwotę podatku naliczonego, której co najmniej 95 % wynika
+    # z otrzymanych przez podatnika faktur, które zostały zapłacone z zastosowaniem mechanizmu podzielonej płatności,
+    # przepisu art. 56b Ordynacji podatkowej nie stosuje się.” P_39 (nadwyżka z poprzedniej deklaracji) zostaje w
+    # mianowniku, bo to część kwoty wykazanej w deklaracji (P_48). Licznik nie obejmuje faktur, z których P_39 powstał,
+    # bo program ich nie śledzi: przy P_39 > 0 wynik „nie spełniony” może być zaniżony (decyzja właściciela).
+    zadeklarowany = _p48_deklaracji(conn, klucz, kwartalny)
+    if zadeklarowany is not None and zadeklarowany != dane.p_48_podatek_naliczony:
+        return UdzialMpp(
+            okres=okres,
+            naliczony=zadeklarowany,
+            z_mpp=dane.vat_naliczony_zaplacony_mpp,
+            z_mpp_najwyzej=dane.vat_naliczony_zaplacony_mpp_najwyzej,
+            procent=None,
+            spelniony=None,
+            nierozstrzygniete=dane.faktury_mpp_nierozstrzygniete,
+            p48_z_danych=dane.p_48_podatek_naliczony,
+        )
+    naliczony = dane.p_48_podatek_naliczony
+    z_mpp = dane.vat_naliczony_zaplacony_mpp
+    z_mpp_najwyzej = dane.vat_naliczony_zaplacony_mpp_najwyzej
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    return UdzialMpp(
+        okres=okres,
+        naliczony=naliczony,
+        z_mpp=z_mpp,
+        z_mpp_najwyzej=z_mpp_najwyzej,
+        procent=podatki_rachunek_vat.udzial_mpp_procent(naliczony, z_mpp),
+        spelniony=podatki_rachunek_vat.ocen_prog_udzialu_mpp(
+            naliczony, z_mpp, z_mpp_najwyzej, date(rok, miesiac, 1)
+        ),
+        nierozstrzygniete=dane.faktury_mpp_nierozstrzygniete,
+    )
+
+
+def _ostatni_miesiac_kwartalu(okres: str) -> str:
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    return f"{rok:04d}-{3 * ((miesiac - 1) // 3 + 1):02d}"
+
+
+def _p48_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> Decimal | None:
+    """P_48 wiersza deklaracji za `klucz` (JPK_V7K z `z_deklaracja = 1` albo JPK_V7M). `None`, gdy wiersza nie ma.
+    Wiersz powstaje też przy wygenerowanym, niewysłanym pliku; traktowanie go jak złożonego jest do rozstrzygnięcia."""
+    if kwartalny:
+        wiersz = conn.execute(
+            "SELECT p_48_podatek_naliczony FROM jpk_v7k_deklaracja WHERE okres = ? AND z_deklaracja = 1", (klucz,)
+        ).fetchone()
+    else:
+        wiersz = conn.execute(
+            "SELECT p_48_podatek_naliczony FROM jpk_v7m_deklaracja WHERE okres = ?", (klucz,)
+        ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        return None
+    return Decimal(wiersz[0])
+
+
+def procent_tekst(procent: Decimal) -> str:
+    """Procent z dwoma miejscami po przecinku, jak w polskim zapisie (94,90)."""
+    return str(procent).replace(".", ",")
+
+
+def opis_udzialu_108c(udzial: UdzialMpp | None) -> str:
+    """Zdanie do podglądu każdej deklaracji (V7M i V7K) o progu z art. 108c ust. 2: udział zapłat MPP w podatku
+    naliczonym i wynik progu 95 %. Próg nie zależy od zwrotu na rachunek VAT. Liczby z tej samej usługi co skrzynka, więc okno, strona i CLI pokazują to samo."""
+    prefiks = "Udział zapłat MPP (art. 108c ust. 2 ustawy o VAT)"
+    if udzial is None:
+        return f"{prefiks}: z danych okresu nie da się policzyć udziału zapłat MPP."
+    if udzial.p48_z_danych is not None:
+        return (
+            f"{prefiks}: dane okresu dają podatek naliczony {formatuj_kwote(udzial.p48_z_danych)} zł, a deklaracja za "
+            f"okres ma {formatuj_kwote(udzial.naliczony)} zł. Udziału nie liczę, bo licznik i mianownik byłyby z różnych "
+            "faktur; wygeneruj JPK za okres ponownie albo złóż korektę."
+        )
+    if udzial.procent is None:
+        return f"{prefiks}: okres bez podatku naliczonego, próg 95 % nie ma zastosowania."
+    procent = procent_tekst(udzial.procent)
+    naliczony = formatuj_kwote(udzial.naliczony)
+    gorna = udzial.procent_najwyzej
+    if udzial.spelniony is None and gorna is not None:
+        # Zapłaty bez oznaczenia mogłyby wejść w MPP, więc wynik to przedział: program nie zgaduje.
+        return (
+            f"{prefiks}: zapłaty MPP to od {procent} % do {procent_tekst(gorna)} % podatku naliczonego "
+            f"({naliczony} zł). Nie da się orzec o progu 95 %, bo {len(udzial.nierozstrzygniete)} faktur zakupu "
+            "ma zapłatę bez oznaczenia MPP, bez kwoty VAT w opisie wyciągu albo bez VAT w złotych na fakturze w "
+            "walucie obcej; uzupełnij to, zanim uznasz wyłączenie z art. 56b za pewne."
+        )
+    if udzial.spelniony is True:
+        wynik = "próg 95 % spełniony, wyłączenie z art. 56b Ordynacji podatkowej działa za ten okres"
+    else:
+        wynik = "próg 95 % nie spełniony, wyłączenie z art. 56b Ordynacji podatkowej nie działa za ten okres"
+    return f"{prefiks}: zapłaty MPP to {procent} % podatku naliczonego ({naliczony} zł), {wynik}."
+
+
+def brak_wlasnego_rachunku(conn: sqlite3.Connection) -> bool:
+    """Czy podmiot nie ma aktywnego rachunku własnego w kartotece (migracja 0026). Rachunek
+    rozliczeniowy z art. 108e to rachunek bankowy prowadzony w związku z działalnością, w złotych
+    (art. 108e: „prowadzone w walucie polskiej”), a ten program zna wyłącznie z kartoteki rachunków;
+    konfiguracja nie ma osobnego pola na ten cel."""
+    wiersz = conn.execute(
+        "SELECT 1 FROM rachunek_bankowy WHERE wlasciciel_typ = 'wlasny' AND aktywny = 1 AND waluta = 'PLN' LIMIT 1"
+    ).fetchone()
+    return wiersz is None
