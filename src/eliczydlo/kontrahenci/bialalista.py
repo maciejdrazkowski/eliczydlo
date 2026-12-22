@@ -268,8 +268,9 @@ class Platnosc:
     """Jedna zapłata części faktury zakupu i to, co o niej wiadomo."""
 
     data: date
-    #: Dodatnia.
-    kwota: Decimal
+    #: Dodatnia, w złotych. `None`, gdy zapłata poszła z rachunku w walucie innej niż PLN: program nie zna jej
+    #: kwoty w złotych i nie przelicza jej kursem na oko.
+    kwota: Decimal | None
     #: `True`: zapłata bez pośrednictwa rachunku płatniczego (gotówka).
     bez_rachunku: bool = False
     #: `True`: rachunek odbiorcy był w wykazie MF na dzień zlecenia
@@ -286,6 +287,8 @@ class Platnosc:
     #: Zapłata w mechanizmie podzielonej płatności. Przelew spoza wykazu w MPP nie wyłącza kosztu
     #: (art. 22p ust. 4 pkt 3 PIT). Brak znacznika w wyciągu to `False`, jak dotąd.
     zaplata_mpp: bool = False
+    #: Waluta rachunku, z którego zapłacono, gdy kwota w złotych jest nieznana; `None`, gdy nieznana.
+    waluta_rachunku: str | None = None
 
 
 @dataclass(frozen=True)
@@ -345,7 +348,11 @@ def komunikat_kosztu(
     nieustalone: dict[tuple[int, int], Decimal] = {}
     bez_skutku = Decimal(0)
     ostrzezenia: list[str] = []
+    nieznane: list[Platnosc] = []
     for p in platnosci:
+        if p.kwota is None:
+            nieznane.append(p)
+            continue
         if p.bez_rachunku:
             wylaczone[(p.data.year, p.data.month)] = (
                 wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
@@ -413,12 +420,18 @@ def komunikat_kosztu(
             "Zmniejszenie dotyczy tylko czynnego podatnika VAT (art. 22p ust. 1 pkt 2 ustawy o PIT, "
             "art. 15d ust. 1 pkt 2 ustawy o CIT)."
         )
+    for p in nieznane:
+        linie.append(
+            f"Nie ustalono kosztu za zapłatę z {p.data.isoformat()}: rachunek w walucie "
+            f"{p.waluta_rachunku or 'nieznanej'}, a program nie zna jej kwoty w złotych. Przelicz ją kursem z dnia "
+            "zapłaty i sprawdź koszt ręcznie."
+        )
     if bez_skutku:
         linie.append(
             f"Zapłata {formatuj_kwote(bez_skutku)} zł na rachunek spoza wykazu nie zmienia kosztu: dostawca nie jest "
             "czynnym podatnikiem VAT albo podatek rozlicza nabywca."
         )
-    if not wylaczenia and not do_ustalenia:
+    if not wylaczenia and not do_ustalenia and not nieznane:
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(

@@ -5991,7 +5991,8 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         faktura = pozycja.faktura
         print()
         print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} (NIP {faktura.sprzedawca_nip})")
-        print(f"    brutto {formatuj_kwote(faktura.brutto)} zł, wystawiona {faktura.data_wystawienia}")
+        waluta_kwoty = "zł" if faktura.waluta == "PLN" else faktura.waluta
+        print(f"    brutto {formatuj_kwote(faktura.brutto)} {waluta_kwoty}, wystawiona {faktura.data_wystawienia}")
         print(
             "    kontrahenci sprawdz-rachunek "
             f"--nip {faktura.sprzedawca_nip} "

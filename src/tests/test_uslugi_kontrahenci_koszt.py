@@ -30,6 +30,13 @@ def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Rachunek w PLN, z którego płacono w testach (`PL00` w wyciągu): bez wpisu w kartotece waluta jest nieznana
+    # i zapłata nie wchodzi do kosztu w złotych.
+    polaczenie.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nazwa, iban, nazwa_banku, waluta, zrodlo, "
+        "aktywny, domyslny) VALUES ('wlasny', 'Testowa', 'PL00', NULL, 'PLN', 'recznie', 1, 0)"
+    )
+    polaczenie.commit()
     yield polaczenie
     polaczenie.close()
 
