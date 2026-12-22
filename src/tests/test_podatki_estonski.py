@@ -107,12 +107,27 @@ def test_rozpoczynajacy_tylko_w_roku_rozpoczecia_dzialalnosci():
 def test_warunek_niespelniony_jest_wskazany_po_kodzie():
     odpowiedzi = {o.kod: True for o in podatki_estonski.OSWIADCZENIA}
     odpowiedzi["zatrudnienie_lub_wydatki"] = False
-    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi)] == ["zatrudnienie_lub_wydatki"]
+    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi, "pozostaly")] == ["zatrudnienie_lub_wydatki"]
 
 
 def test_brak_odpowiedzi_liczy_sie_jako_niespelniony_warunek():
     odpowiedzi = {o.kod: True for o in podatki_estonski.OSWIADCZENIA if o.kod != "brak_sprawozdan_msr"}
-    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi)] == ["brak_sprawozdan_msr"]
+    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi, "pozostaly")] == ["brak_sprawozdan_msr"]
+
+
+def test_rozpoczynajacy_nie_odpowiada_na_warunek_zatrudnienia():
+    # Art. 28j ust. 2 pkt 2: warunek zatrudnienia nie dotyczy roku rozpoczęcia i dwóch kolejnych, więc „nie” go nie blokuje.
+    odpowiedzi = {o.kod: True for o in podatki_estonski.OSWIADCZENIA}
+    odpowiedzi["zatrudnienie_lub_wydatki"] = False
+    assert podatki_estonski.niespelnione(odpowiedzi, "rozpoczynajacy") == ()
+    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi, "maly")] == ["zatrudnienie_lub_wydatki"]
+
+
+def test_rozpoczynajacy_nie_wymaga_odpowiedzi_na_warunek_zatrudnienia_a_inne_nadal_tak():
+    odpowiedzi = {o.kod: True for o in podatki_estonski.OSWIADCZENIA if o.kod != "zatrudnienie_lub_wydatki"}
+    assert podatki_estonski.niespelnione(odpowiedzi, "rozpoczynajacy") == ()
+    odpowiedzi["brak_sprawozdan_msr"] = False
+    assert [o.kod for o in podatki_estonski.niespelnione(odpowiedzi, "rozpoczynajacy")] == ["brak_sprawozdan_msr"]
 
 
 def test_nieznany_warunek_to_odmowa():

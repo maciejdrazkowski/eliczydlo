@@ -496,6 +496,8 @@ def test_zgloszenie_wariantow_crd_wymienia_wzory_i_stawki_vat() -> None:
     sprawdz_wzory.sprawdz_warianty_crd(raport, date(2026, 11, 15))
     tresc = raport.zmiany[0].tresc
     assert "PIT-36, PIT-36L, PIT-28, PIT-4R, PIT-11, PIT-R, ORD-ZU, VAT-UE, VAT-UEK" in tresc
+    # Wzory, które program generuje (CIT-8E, PIT-8AR, SFJMAZ, SFJMIZ), muszą być na liście ręcznej kontroli CRD.
+    assert "CIT-8, CIT-8E, PIT-8AR, SFJMAZ, SFJMIZ" in tresc
     # Czujka fraz nie znajdzie obwieszczenia o stawkach, więc tekst zgłoszenia musi podawać przepis i termin.
     assert "art. 146ef ust. 2 ustawy o VAT" in tresc
     assert "do 31 października" in tresc

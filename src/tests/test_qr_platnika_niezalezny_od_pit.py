@@ -257,8 +257,21 @@ def test_luka_w_ubezpieczeniu_wlasciciela_nie_blokuje_zaliczki_pit4(jdg, konteks
     dra = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA)
     assert dra.kwota is None
     assert "nie obejmują całego miesiąca" in dra.nazwa
+    # Składka zdrowotna właściciela bierze kwotę z DRA, więc przy tej samej luce ma kwotę nieznaną
+    # z tym samym powodem. Bez tych asercji wyliczenie zwracające zero przeszłoby niezauważone.
+    skladka = _pozycja(wynik, podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA)
+    assert skladka.kwota is None
+    assert skladka.kwota_tekst == "—"
+    assert "nie obejmują całego miesiąca" in skladka.powod_braku_kwoty
     assert _pozycja(wynik, podatki_wplaty.RODZAJ_ZALICZKA_PIT4).kwota == Decimal("291")
     assert wynik.razem is None
+
+    # Kod QR dla DRA i dla składki odmawia kwotą nieznaną, a nie wystawia przelewu na zero.
+    for rodzaj in (podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA, podatki_wplaty.RODZAJ_SKLADKA_ZDROWOTNA):
+        with pytest.raises(PodatkiError) as blad:
+            uslugi_przelew_qr.generuj(cfg, conn, "2026-12", rodzaj, kontekst=kontekst, dzisiaj=DZIS)
+        assert blad.value.kod == "przelew_qr.kwota_nieznana"
+        assert "nie obejmują całego miesiąca" in str(blad.value)
 
 
 def test_firma_bez_listy_nie_ma_pozycji_platnika_nawet_gdy_pit_odmawia(jdg, kontekst):

@@ -108,6 +108,7 @@ ZAPISY_OKNA = frozenset(
         "zadekretuj_fakture_zakupu",
         "zaksieguj_fakture_zakupu",
         "zaksieguj_odpis",
+        "stornuj_odpis",
         "zamknij_miesiac",
         "zamknij_rok",
         "zapisz_dra_kedu",

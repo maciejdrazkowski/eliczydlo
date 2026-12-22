@@ -6,6 +6,8 @@ za okres na dysku, a nie sam kod odpowiedzi. Odmowa to 409 i zero zmian.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -13,10 +15,12 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.core import dziennik
+from eliczydlo.jpk import kr_pd
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.test_jpk_kr_pd import _dane, _xml
+from tests.test_jpk_kr_pd import _dane, _dodaj_dekrety_testowe, _xml
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze import zaloguj
@@ -132,6 +136,10 @@ def test_potwierdzenie_zakresu_zostawia_wpis_w_dzienniku(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=True)
+    # Spółka potwierdza zakres formularzem na stronie: najpierw strona musi go pokazać, dopiero potem wysyłka.
+    strona = klient.get(f"/jpk-kr-pd?okres_id={okres_id}")
+    assert 'action="/jpk-kr-pd/potwierdz-zakres"' in strona.text
+    assert 'name="zakresy" value="zalacznik_3"' in strona.text
     zapytanie = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ? AND encja = ? AND encja_id = ?"
     przed = liczba(baza_ksiegowa, zapytanie, "jpk.kr_pd.potwierdz_zakres", "jpk_kr_pd_zakres", okres_id)
     odp = _potwierdz_zakres(klient, csrf_sesji, okres_id, ["zalacznik_3"])
@@ -222,3 +230,54 @@ def test_podglad_na_stronie_pokazuje_rpd_z_pliku(klient, csrf_sesji, ustawienia,
     assert "<dt>RPD K_1</dt><dd>1234.56</dd>" in odp.text
     assert "<dt>RPD K_6</dt><dd>-500.00</dd>" in odp.text
     assert "<dt>RPD K_2</dt><dd>0.00</dd>" in odp.text
+
+
+@pokrywa_mutacje("generuj_jpk_kr_pd")
+@SPOLKA
+def test_generuj_zapisuje_plik_a_nadpisanie_wymaga_zgody(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
+):
+    # Okres z dekretami jak w testach usługi. Konta z obrotami (100, 400, 700) mają znaczniki JPK_KR_PD.
+    okres_id = _okres(ustawienia, baza_ksiegowa, zamknij=False)
+    kontekst = _kontekst(ustawienia)
+    for numer, znacznik in (("100", "BABIII1c1_SPKR"), ("400", "RPBVII"), ("700", "RPAI_RKAI_POZ")):
+        uslugi_ksiegi.ustaw_znacznik_jpk_kr(baza_ksiegowa, kontekst=kontekst, numer=numer, znacznik=znacznik)
+    _dodaj_dekrety_testowe(baza_ksiegowa, kontekst)
+    uslugi_ksiegi.zamknij_okres(baza_ksiegowa, kontekst=kontekst, okres_id=okres_id)
+    # Zera RPD i zakres potwierdza strona, tak jak właściciel przed generowaniem.
+    assert _potwierdz(klient, csrf_sesji, okres_id, list(kr_pd.POLA_RPD)).status_code == 200
+    assert _potwierdz_zakres(klient, csrf_sesji, okres_id, ["zalacznik_3"]).status_code == 200
+
+    nazwa = f"JPK_KR_PD_{ROK}-01-01_{ROK}-12-31.xml"
+    zapis = "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?"
+    przed = liczba(baza_ksiegowa, zapis, "jpk.kr_pd.generuj")
+
+    odp = _generuj(klient, csrf_sesji, okres_id)
+    assert odp.status_code == 200
+    assert f"Zapisano plik {nazwa}." in odp.text
+    assert [p.name for p in _pliki_kr_pd(ustawienia)] == [nazwa]
+    assert liczba(baza_ksiegowa, zapis, "jpk.kr_pd.generuj") == przed + 1
+    # Wpisy generacji niosą skrót pliku; skrót pliku na dysku ma być jednym z nich.
+    skroty = {
+        json.loads(str(wpis["dane_po"]))["sha256"]
+        for wpis in dziennik.wpisy_encji(baza_ksiegowa, encja="jpk_kr_pd", encja_id=okres_id)
+    }
+    assert hashlib.sha256(_pliki_kr_pd(ustawienia)[0].read_bytes()).hexdigest() in skroty
+
+    # Drugie generowanie bez zgody na nadpisanie: odmowa, plik i wpisy bez zmian.
+    odp = _generuj(klient, csrf_sesji, okres_id)
+    assert odp.status_code == 409
+    assert "już istnieje" in odp.text
+    assert liczba(baza_ksiegowa, zapis, "jpk.kr_pd.generuj") == przed + 1
+    assert liczba(baza_ksiegowa, zapis, "jpk.kr_pd.nadpisanie") == 0
+
+    # Z zaznaczonym „Nadpisz” plik zostaje zastąpiony, a wpis idzie jako nadpisanie.
+    odp = klient.post(
+        "/jpk-kr-pd/generuj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres_id), "nadpisz": "1"},
+    )
+    assert odp.status_code == 200
+    assert f"Zapisano plik {nazwa}." in odp.text
+    assert liczba(baza_ksiegowa, zapis, "jpk.kr_pd.nadpisanie") == 1
+    assert liczba(baza_ksiegowa, zapis, "jpk.kr_pd.generuj") == przed + 1
+    assert [p.name for p in _pliki_kr_pd(ustawienia)] == [nazwa]
