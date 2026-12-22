@@ -28,7 +28,12 @@ from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.kpir.model import NAZWA_SPRZEDAWCY_TESTOWEGO
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy
-from eliczydlo.podatki.momenty import data_obowiazku_vat, dzien_w_polsce, okres_miesieczny
+from eliczydlo.podatki.momenty import (
+    data_obowiazku_vat,
+    dzien_w_polsce,
+    okres_miesieczny,
+    znacznik_budowlany_wiaze,
+)
 from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
@@ -281,7 +286,9 @@ def zasilanie_sprzedaz(
                 data_obowiazku_vat(
                     data_wykonania,
                     data_wystawienia,
-                    usluga_budowlana=bool(faktura["usluga_budowlana"]),
+                    usluga_budowlana=znacznik_budowlany_wiaze(
+                        usluga_budowlana=bool(faktura["usluga_budowlana"]), tryb_vat=faktura["tryb_vat"]
+                    ),
                     wewnatrzwspolnotowa_dostawa=wdt,
                 )
             )

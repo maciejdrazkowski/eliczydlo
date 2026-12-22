@@ -631,6 +631,10 @@ def test_zaliczka_w_serii_fv_jest_odmowa(conn, cfg, kontekst):
                 seria="FV",
             )
 
+    # Odmowa idzie przed rezerwacją numeru i przed wysyłką: nie ma ani faktury, ani próby KSeF.
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+    assert conn.execute("SELECT COUNT(*) FROM proba_wysylki_ksef").fetchone()[0] == 0
+
 
 def _dane_z_przelomem(numer: str) -> DaneFaktury:
     """Usługa wykonana 28.09, faktura wystawiona 20.10 — przypadek
@@ -672,7 +676,7 @@ def test_przelom_miesiaca_rozdziela_ksiege_i_deklaracje(conn, cfg, kontekst):
         wynik = uslugi_faktury.wystaw_i_zaksieguj(
             cfg,
             conn,
-            _dane_z_przelomem,
+            _dane_z_przelomem_vat,
             rok=2026,
             nabywca_nip="1111111111",
             tryb="online",
@@ -692,6 +696,49 @@ def test_przelom_miesiaca_rozdziela_ksiege_i_deklaracje(conn, cfg, kontekst):
         "SELECT * FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
     ).fetchone()
     assert rejestr["okres"] == "2026-10"
+
+def _dane_z_przelomem_vat(numer: str) -> DaneFaktury:
+    """Ta sama usługa budowlana co `_dane_z_przelomem`, ale na rzecz czynnego podatnika VAT (23%).
+    Obowiązek wystawienia faktury istnieje tylko tu (art. 106b ust. 1), więc przełom miesiąca jest
+    testem znacznika budowlanego."""
+    return replace(
+        _dane_z_przelomem(numer),
+        tryb_vat="vat",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa budowlana",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("1234.56"),
+                stawka_vat="23",
+            ),
+        ),
+    )
+
+
+def test_zwolniona_usluga_budowlana_nie_przesuwa_vat_na_wystawienie(conn, cfg, kontekst):
+    """Sprzedaż zwolniona z art. 113 nie ma obowiązku wystawienia faktury (art. 106b ust. 2), więc znacznik
+    usługi budowlanej nie wiąże: art. 19a ust. 5 pkt 3 lit. a odnosi się tylko do art. 106b ust. 1.
+    Zasada ogólna (art. 19a ust. 1) każe liczyć obowiązek VAT z dnia wykonania 28.09, czyli za wrzesień."""
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _dane_z_przelomem,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    conn.row_factory = sqlite3.Row
+    rejestr = conn.execute(
+        "SELECT okres FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert rejestr["okres"] == "2026-09"
+
 
 def test_bez_znacznika_budowlanego_vat_idzie_za_wykonaniem(conn, cfg, kontekst):
     """Zasada ogólna (art. 19a ust. 1) — ta sama faktura bez znacznika
@@ -919,6 +966,14 @@ def test_adapter_wystawia_zal_i_roz_jak_dwa_wywolania_uslugi_w_kpir_jdg(conn, cf
     assert roz.dane.netto == Decimal("900.00")
     assert roz.dane.vat == Decimal("207.00")
     assert roz.kpir_wpis_id is not None
+
+    conn.row_factory = sqlite3.Row
+    wpis = conn.execute("SELECT kol11_razem_przychod FROM kpir_wpis WHERE id = ?", (roz.kpir_wpis_id,)).fetchone()
+    assert wpis["kol11_razem_przychod"] == "1000.00"
+    rejestr = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE id = ?", (roz.rejestr_vat_id,)
+    ).fetchone()
+    assert (rejestr["okres"], rejestr["k_19"], rejestr["k_20"]) == ("2026-08", "900.00", "207.00")
 
 
 def test_adapter_odmawia_zlego_zestawu_przed_numeracja(conn, cfg, kontekst):

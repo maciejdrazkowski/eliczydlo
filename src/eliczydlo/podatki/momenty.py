@@ -75,6 +75,15 @@ def dzien_przychodu_faktury(data_sprzedazy: date | None, data_wystawienia: date)
     return data_przychodu_pit(data_sprzedazy or data_wystawienia, data_wystawienia)
 
 
+def znacznik_budowlany_wiaze(*, usluga_budowlana: bool, tryb_vat: str) -> bool:
+    """Czy znacznik usługi budowlanej przesuwa obowiązek podatkowy na dzień wystawienia faktury.
+
+    Tylko w fakturze z VAT. Art. 19a ust. 5 pkt 3 lit. a odnosi się do przypadków z art. 106b ust. 1,
+    a art. 106b ust. 2 wyłącza z obowiązku wystawienia faktury sprzedaż zwolnioną z art. 113 ust. 1 i 9.
+    Przy sprzedaży zwolnionej obowiązuje więc zasada ogólna (art. 19a ust. 1): dzień wykonania."""
+    return usluga_budowlana and tryb_vat == "vat"
+
+
 def data_obowiazku_vat(
     data_wykonania: date,
     data_wystawienia: date,
