@@ -391,14 +391,13 @@ def test_bledna_kwota_wplaty_daje_okno_komunikatu_a_nie_wywala_ekranu(
     assert wplaty.lista(watek.conn) == []
 
 
-def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
+def test_platnosci_karta_pokazuje_urzad_z_profilu_wraz_z_instrukcja_rachunku(
     qtbot, tmp_path, pomost_zadan
 ):
-    """Dowód od strony odbiorcy: otwarcie zakładki „Płatności”
-    pokazuje zobowiązanie z prawdziwą nazwą urzędu (kod „0202” z `podatki.
-    urzedy.WYKAZ`, ten sam wiersz co /) ORAZ zdaniem zamiast numeru
-    rachunku (`Zobowiazanie.instrukcja_rachunku`) — nie pustą komórką ani
-    prawdziwym numerem, którego program świadomie nie generuje."""
+    """Dowód od strony odbiorcy: otwarcie zakładki „Platności” pokazuje zobowiązanie z nazwą i adresem
+    urzędu z PROFILU podatkowego (1471), a nie z kodu „0202” z `config.toml`, choć config go podaje:
+    profil wygrywa (`uslugi.podatki.odbiorca_urzedu_skarbowego`). Obok zdanie zamiast numeru rachunku
+    (`Zobowiazanie.instrukcja_rachunku`), nie pusta komórka ani prawdziwy numer, którego program nie generuje."""
     dane = {
         "baza": {"migracja_przy_starcie": True},
         "harmonogram": {"system": "schtasks"},
@@ -432,6 +431,14 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
         kwota_netto=Decimal("10000.33"),
         nip_pracodawcow=[],
     )
+    # Częściowa wpłata zaliczki PIT za sierpień: 500,00 zł z 1 900,00 zł należnych.
+    wplaty.zapisz(
+        conn_setup,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("500.00"),
+    )
     conn_setup.close()
 
     watek = WatekBazy(cfg, sciezka_bazy)
@@ -457,6 +464,20 @@ def test_platnosci_karta_pokazuje_urzad_z_wykazu_wraz_z_instrukcja_rachunku(
         # Składka zdrowotna ma stały odbiorca (ZUS), niezależny od kodu
         # urzędu skarbowego — nie przechodzi przez ten sam resolver.
         assert ekran._tabela_platnosci.item(1, 6).text() == "Zakład Ubezpieczeń Społecznych"
+        # Kwoty z ręcznego rachunku, nie z funkcji, która je liczy. PIT-36L za sierpień 2026: przychód 10 000,33 zł,
+        # bez kosztów i składek, liniowo 19 %: 0,19 × 10 000,33 = 1 900,0627, w pełnych złotych 1 900,00 zł.
+        # Wpłacono 500,00 zł, więc do zapłaty 1 400,00 zł. Termin 20.09.2026 to niedziela, przesunięty na
+        # poniedziałek 21.09.2026 (art. 12 § 5 Ordynacji podatkowej). Kolumny: 1 kwota, 2 wpłacono,
+        # 3 do zapłaty, 4 termin, 5 status.
+        assert ekran._tabela_platnosci.item(0, 1).text() == "1900,00 zł"
+        assert ekran._tabela_platnosci.item(0, 2).text() == "500,00 zł"
+        assert ekran._tabela_platnosci.item(0, 3).text() == "1400,00 zł"
+        assert ekran._tabela_platnosci.item(0, 4).text() == "2026-09-21"
+        assert ekran._tabela_platnosci.item(0, 5).text() == "Częściowo opłacone"
+        # Składka zdrowotna: nic nie wpłacono, więc wpłacono to 0,00 zł, a do zapłaty równa się kwocie. Kwoty
+        # składki nie liczymy tu ręcznie, bo zależy od minimum i stawek liniowego; sprawdzamy tylko tę zależność.
+        assert ekran._tabela_platnosci.item(1, 2).text() == "0,00 zł"
+        assert ekran._tabela_platnosci.item(1, 3).text() == ekran._tabela_platnosci.item(1, 1).text()
     finally:
         watek.zatrzymaj()
         watek.wait()
