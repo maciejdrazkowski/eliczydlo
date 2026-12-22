@@ -9,7 +9,7 @@ from decimal import Decimal
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
+from eliczydlo.bledy import KpirError, NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import _NS_MAIN
@@ -2482,3 +2482,98 @@ def test_pojazd_data_vat26_przed_zmiana_albo_przy_innym_prawie_to_odmowa(conn):
         )
     assert zbedna.value.kod == "korekty.vat26_zbedna"
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+
+
+def _srodek_z_zmiana_oddanie_2025(conn):
+    # Środek 10 000 zł netto, prawo pełne przy zakupie (VAT 2 300 zł odliczony), wartość początkowa 10 000 zł, więc
+    # próg 15 000 zł: korekta jednorazowa, która wymaga miesiąca oddania. Zmiana 10.06.2025 na brak, oddanie wpisane
+    # w zmianie jako 03.2025 (w 12 miesiącach od końca oddania, art. 91 ust. 7c).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2025-03-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2025, 6, 10), prawo="brak", rok_oddania=2025, miesiac_oddania=3,
+        nieruchomosc=None,
+    )
+    return faktura
+
+
+def _przyjmij_srodek_2026_03(conn, faktura):
+    return srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Drukarka",
+        kst="491",
+        data_przyjecia=date(2026, 3, 10),
+        wartosc_poczatkowa=Decimal("10000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        faktura_zakupu_id=faktura,
+    )
+
+
+def test_srodek_z_innym_przyjeciem_niz_oddanie_korekty_to_odmowa_przed_zapisem(conn):
+    # Korekta ma oddanie 03.2025 z zapisu zmiany, ewidencja podaje przyjęcie 10.03.2026. Bez odmowy każdy JPK
+    # zablokowałby się w wiersze_okresu. Program odmawia przed zapisem środka i nic nie zapisuje.
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+
+    with pytest.raises(KpirError) as blad:
+        _przyjmij_srodek_2026_03(conn, faktura)
+
+    assert blad.value.kod == "kpir.srodek_kolidje_z_korekta_vat"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+
+
+def test_popraw_oddanie_do_przyjecia_pozwala_zapisac_srodek(conn):
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+
+    korekty_vat.popraw_oddanie_korekty(
+        conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+    )
+    assert conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone() == (2026, 3)
+
+    assert _przyjmij_srodek_2026_03(conn, faktura) > 0
+
+
+def test_popraw_oddanie_przy_srodku_w_ewidencji_zeruje_zapis_i_odmawia_innego_roku(conn):
+    # Zmiana 10.06.2026 na brak z oddaniem 03.2026 zgadza się z ewidencją (przyjęcie 10.03.2026), więc zapis środka
+    # przechodzi. Zapisane oddanie zeruje się, bo ewidencja je podaje. Rok 2025 nie zgadza się z ewidencją: odmowa.
+    # Pełne odliczenie 2 300 zł VAT z zakupu, zmiana na brak po 3 miesiącach: K_44 w 06.2026 to −2 300 zł (jednorazowo,
+    # ust. 7c, wszystko w 12 miesiącach od końca oddania 03.2026).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2026-03-05")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 10), prawo="brak", rok_oddania=2026, miesiac_oddania=3,
+        nieruchomosc=None,
+    )
+    _przyjmij_srodek_2026_03(conn, faktura)
+
+    with pytest.raises(NieprawidloweDaneError) as zly_rok:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=2025, miesiac_oddania=3, kontekst=kontekst_testowy()
+        )
+    assert zly_rok.value.kod == "korekty.oddanie_inne_niz_ewidencja"
+
+    korekty_vat.popraw_oddanie_korekty(
+        conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+    )
+    assert conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone() == (None, None)
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("-2300.00")}
+
+
+def test_popraw_oddanie_ze_zmiana_przed_przyjeciem_do_ewidencji_to_odmowa(conn):
+    # Zmiana z 10.06.2025 jest przed przyjęciem środka 10.03.2026: okres korekty z oddania to nie policzy, więc odmowa.
+    faktura = _srodek_z_zmiana_oddanie_2025(conn)
+    korekty_vat.popraw_oddanie_korekty(
+        conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+    )
+    _przyjmij_srodek_2026_03(conn, faktura)
+
+    with pytest.raises(NieprawidloweDaneError) as przed:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=3, kontekst=kontekst_testowy()
+        )
+    assert przed.value.kod == "korekty.zmiana_przed_ewidencja"

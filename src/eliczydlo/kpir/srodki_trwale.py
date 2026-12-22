@@ -147,6 +147,29 @@ def _sprawdz_rodzaj_stawki(
             )
 
 
+def _sprawdz_zgodnosc_z_korekta_vat(conn: sqlite3.Connection, faktura_zakupu_id: int, data_przyjecia: date) -> None:
+    """Oddanie zapisane przy zmianie przeznaczenia (`rejestr_vat_srodek_korekty`) musi zgadzać się z datą przyjęcia,
+    którą zapisuje ewidencja. Rozjazd zablokowałby każdy JPK, więc program odmawia przed zapisem środka. Wyrównanie
+    to `korekty-vat oddanie-popraw` (`uslugi.korekty_vat.popraw_oddanie_korekty`), przed zapisem środka."""
+    zapisane = conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if zapisane is None or zapisane[0] is None:
+        return
+    rok, miesiac = zapisane[0], zapisane[1]
+    if rok == data_przyjecia.year and (miesiac is None or miesiac == data_przyjecia.month):
+        return
+    raise KpirError(
+        f"Faktura #{faktura_zakupu_id} ma korektę zmiany przeznaczenia z oddaniem {rok}"
+        f"{'' if miesiac is None else f'-{miesiac:02d}'}, a środek ma przyjęcie {data_przyjecia.isoformat()}. "
+        "Nic nie zapisano. Najpierw wyrównaj oddanie korekty: "
+        f"`korekty-vat oddanie-popraw --faktura-zakup {faktura_zakupu_id} --rok-oddania {data_przyjecia.year} "
+        f"--miesiac-oddania {data_przyjecia.month}`, potem przyjmij środek.",
+        kod="kpir.srodek_kolidje_z_korekta_vat",
+    )
+
+
 def przyjmij_srodek_trwaly(
     conn: sqlite3.Connection,
     nazwa: str,
@@ -282,6 +305,9 @@ def przyjmij_srodek_trwaly(
         _sprawdz_okres_wnip(rodzaj_wnip, stawka, data_przyjecia)
     elif uzywany:
         _sprawdz_okres_uzywanego(kst, wartosc_poczatkowa, stawka)
+
+    if faktura_zakupu_id is not None:
+        _sprawdz_zgodnosc_z_korekta_vat(conn, faktura_zakupu_id, data_przyjecia)
 
     with transakcja(conn):
         cur = conn.execute(

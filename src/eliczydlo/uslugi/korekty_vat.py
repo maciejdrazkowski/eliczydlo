@@ -1066,6 +1066,74 @@ def zmiana_przeznaczenia(
         return int(cur.lastrowid or 0)
 
 
+def popraw_oddanie_korekty(
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    rok_oddania: int,
+    miesiac_oddania: int | None,
+    kontekst: Kontekst,
+) -> None:
+    """Poprawia oddanie zapisane przy zmianie przeznaczenia (`rejestr_vat_srodek_korekty`), gdy kłóci się z ewidencją
+    albo ma być wyrównane przed przyjęciem środka. Ślad idzie do dziennika (`operacja`).
+
+    Gdy środek jest w ewidencji, jego data przyjęcia jest źródłem prawdy: podane oddanie musi jej odpowiadać, a zapisane
+    wartości zeruje się, bo `_dane_srodka` i tak czyta ewidencję. Bez ewidencji program zapisuje podane rok i miesiąc."""
+    if miesiac_oddania is not None and not 1 <= miesiac_oddania <= 12:
+        raise NieprawidloweDaneError(
+            f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania}.",
+            kod="korekty.miesiac_oddania_zly",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        zakup = _zakup_z_rejestru(conn, faktura_zakupu_id)
+        if not zakup["srodek_trwaly"]:
+            raise NieprawidloweDaneError(
+                "Oddanie korekty dotyczy środka trwałego. Ta faktura nie ma środka.",
+                kod="korekty.nie_srodek_trwaly",
+            )
+        zapisane = conn.execute(
+            "SELECT rok_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if zapisane is None:
+            raise NieprawidloweDaneError(
+                f"Faktura zakupu #{faktura_zakupu_id} nie ma zapisanego oddania przy zmianie przeznaczenia, "
+                "więc nie ma czego poprawiać.",
+                kod="korekty.brak_oddania_do_poprawy",
+            )
+        data_ewidencji = _data_przyjecia_z_ewidencji(conn, faktura_zakupu_id)
+        if data_ewidencji is not None:
+            if rok_oddania != data_ewidencji.year or (
+                miesiac_oddania is not None and miesiac_oddania != data_ewidencji.month
+            ):
+                raise NieprawidloweDaneError(
+                    f"Środek jest w ewidencji z przyjęciem {data_ewidencji.isoformat()}, a podano oddanie "
+                    f"{rok_oddania}-{miesiac_oddania or '??'}. Korekty liczy się z ewidencji: podaj jej datę.",
+                    kod="korekty.oddanie_inne_niz_ewidencja",
+                )
+                # Zmiana przed miesiącem przyjęcia nie ma okresu korekty: liczba miesięcy byłaby ujemna i K_44 zawyżony.
+            # Taka zmiana wymaga poprawki, której program nie robi, więc odmawia z tym powodem.
+            wczesniejsza = conn.execute(
+                "SELECT MIN(data_zmiany) FROM rejestr_vat_zmiana_przeznaczenia WHERE faktura_zakupu_id = ?",
+                (faktura_zakupu_id,),
+            ).fetchone()[0]
+            if wczesniejsza is not None and date.fromisoformat(wczesniejsza) < date(
+                data_ewidencji.year, data_ewidencji.month, 1
+            ):
+                raise NieprawidloweDaneError(
+                    f"Zmiana z {wczesniejsza} jest przed przyjęciem środka do ewidencji ({data_ewidencji.isoformat()}). "
+                    "Okres korekty liczy się od oddania, więc program nie wylicza tej korekty. Nic nie zmieniono.",
+                    kod="korekty.zmiana_przed_ewidencja",
+                )
+            rok_zapis, miesiac_zapis = None, None
+        else:
+            rok_zapis, miesiac_zapis = rok_oddania, miesiac_oddania
+        conn.execute(
+            "UPDATE rejestr_vat_srodek_korekty SET rok_oddania = ?, miesiac_oddania = ? WHERE faktura_zakupu_id = ?",
+            (rok_zapis, miesiac_zapis, faktura_zakupu_id),
+        )
+
+
 def _jest_pojazdem(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
     """Czy faktura zakupu ma wpis pojazdu (`rejestr_vat_pojazd`): wtedy korekta idzie z art. 90b."""
     return (

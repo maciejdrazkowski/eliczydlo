@@ -70,6 +70,13 @@
       {{ pole("data_vat26", "Data złożenia aktualizacji VAT-26 (tylko pojazd na pełne z ewidencją)", typ="date", wymagane=False, prefiks="korekty-zmiana-") }}
     {% endcall %}
     <div id="wynik-korekty-zmiana" aria-live="polite"></div>
+    <p class="przytlumiony">Gdy środek jest już w ewidencji, a oddanie zapisane przy zmianie się z nią nie zgadza (zapis środka wtedy odmawia), wyrównaj je do daty przyjęcia z ewidencji.</p>
+    {% call formularz("/vat-jpk/korekty/oddanie", "wynik-korekty-oddanie", token_oddanie, "Wyrównaj oddanie") %}
+      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer faktury zakupu", prefiks="korekty-oddanie-") }}
+      {{ pole("rok_oddania", "Rok oddania do użytkowania", podpowiedz="np. 2026", prefiks="korekty-oddanie-") }}
+      {{ pole("miesiac_oddania", "Miesiąc oddania (opcjonalnie)", wymagane=False, podpowiedz="np. 3", prefiks="korekty-oddanie-") }}
+    {% endcall %}
+    <div id="wynik-korekty-oddanie" aria-live="polite"></div>
   </details>
   <details class="sekcja" id="korekty-ulga">
     <summary>Ulga na złe długi sprzedawcy (art. 89a)</summary>

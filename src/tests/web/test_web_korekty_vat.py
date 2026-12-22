@@ -455,3 +455,40 @@ def test_trzy_wpisy_korekt_maja_formularze_na_stronie_vat_i_jpk(klient, csrf_ses
     assert 'action="/vat-jpk/korekty/ulga"' in strona
     assert 'action="/vat-jpk/korekty/proporcja"' in strona
     assert 'action="/vat-jpk/korekty/harmonogram"' in strona
+
+
+@pokrywa_mutacje("popraw_oddanie_korekty_vat")
+def test_oddanie_z_formularza_wyrownuje_zapis_korekty(klient, csrf_sesji, baza_ksiegowa):
+    faktura = _zakup_srodka(baza_ksiegowa, netto="20000.00", vat="4600.00", data="2026-12-10")
+    klient.post(
+        "/vat-jpk/korekty/zmiana",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "data_zmiany": "2027-01-01",
+            "prawo": "pelne",
+            "proporcja": "",
+            "rok_oddania": "2026",
+            "nieruchomosc": "nie",
+        },
+    )
+
+    odp = klient.post(
+        "/vat-jpk/korekty/oddanie",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "rok_oddania": "2027",
+            "miesiac_oddania": "",
+        },
+    )
+
+    assert odp.status_code == 200
+    assert "Oddanie korekty faktury zakupu" in odp.text
+    zapis = baza_ksiegowa.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+        (faktura,),
+    ).fetchone()
+    assert tuple(zapis) == (2027, None)

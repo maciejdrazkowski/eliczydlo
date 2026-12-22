@@ -2465,6 +2465,16 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 kontekst=_kontekst(cfg, "korekty-vat zmiana-przeznaczenia"),
             ):
                 print(f"  {zdanie}")
+        elif polecenie == "oddanie-popraw":
+            polecenia.popraw_oddanie_korekty_vat(
+                cfg,
+                conn,
+                faktura_zakupu_id=args.faktura_zakup,
+                rok_oddania_tekst=args.rok_oddania,
+                miesiac_oddania_tekst=args.miesiac_oddania or "",
+                kontekst=_kontekst(cfg, "korekty-vat oddanie-popraw"),
+            )
+            print(f"Oddanie korekty faktury zakupu #{args.faktura_zakup} wyrównane.")
         elif polecenie == "ulga-zle-dlugi":
             okres = polecenia.zastosuj_ulge_zle_dlugi_vat(
                 cfg,
@@ -17777,6 +17787,19 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "ulga-zle-dlugi", help="zastosuj ulgę na złe długi do faktury sprzedaży (art. 89a)"
     )
     kv_ulga.add_argument("--faktura-sprzedaz", type=int, required=True)
+    kv_oddanie = korekty_vat_sub.add_parser(
+        "oddanie-popraw",
+        help="wyrównaj oddanie środka zapisane przy zmianie przeznaczenia do ewidencji (art. 91 ust. 2 i 7a)",
+    )
+    kv_oddanie.add_argument("--faktura-zakup", type=int, required=True)
+    kv_oddanie.add_argument(
+        "--rok-oddania", required=True, metavar="RRRR",
+        help="rok oddania do użytkowania; gdy środek jest w ewidencji, musi zgadzać się z jej datą przyjęcia",
+    )
+    kv_oddanie.add_argument(
+        "--miesiac-oddania", default=None, metavar="MM",
+        help="miesiąc oddania (1-12); przy ewidencji też musi się zgadzać",
+    )
     kv_proporcja = korekty_vat_sub.add_parser(
         "proporcja", help="proporcja art. 90 z obrotu roku poprzedniego (ust. 4, 8 i 10)"
     )

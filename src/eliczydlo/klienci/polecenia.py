@@ -4438,6 +4438,45 @@ def zmiana_przeznaczenia_vat(
     )
 
 
+def popraw_oddanie_korekty_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int | str,
+    rok_oddania_tekst: str,
+    miesiac_oddania_tekst: str,
+    kontekst: Kontekst,
+) -> None:
+    """Poprawia oddanie środka zapisane przy zmianie przeznaczenia, żeby zgadzało się z ewidencją (art. 91 ust. 2).
+    Ta sama usługa co CLI `korekty-vat oddanie-popraw`, okno i strona. Rok i miesiąc to napisy z formularza."""
+    if not rok_oddania_tekst.strip():
+        raise NieprawidloweDaneError(
+            "Podaj rok oddania do użytkowania, z którym ma zgadzać się korekta.", kod="korekty.brak_roku_oddania"
+        )
+    try:
+        rok = int(rok_oddania_tekst.strip())
+    except ValueError as blad:
+        raise NieprawidloweDaneError(
+            f"Rok oddania musi być liczbą, jest {rok_oddania_tekst!r}.", kod="korekty.rok_oddania_zly"
+        ) from blad
+    miesiac: int | None = None
+    if miesiac_oddania_tekst.strip():
+        try:
+            miesiac = int(miesiac_oddania_tekst.strip())
+        except ValueError as blad:
+            raise NieprawidloweDaneError(
+                f"Miesiąc oddania musi być liczbą od 1 do 12, jest {miesiac_oddania_tekst!r}.",
+                kod="korekty.miesiac_oddania_zly",
+            ) from blad
+    uslugi_korekty_vat.popraw_oddanie_korekty(
+        conn,
+        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        rok_oddania=rok,
+        miesiac_oddania=miesiac,
+        kontekst=kontekst,
+    )
+
+
 def zastosuj_ulge_zle_dlugi_vat(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

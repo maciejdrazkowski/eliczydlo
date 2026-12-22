@@ -33,6 +33,7 @@ from eliczydlo.uslugi.korekty_vat import ZDANIE_BRAKU_TERMINOW_VAT26, TerminVat2
 _MIEJSCE = "korekty_vat"
 _POL_POJAZD = "pojazd"
 _POL_ZMIANA = "zmiana"
+_POL_ODDANIE = "oddanie"
 _POL_ULGA = "ulga"
 _POL_PROPORCJA = "proporcja"
 _POL_HARMONOGRAM = "harmonogram"
@@ -136,6 +137,8 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_nieruchomosc.addItem(f"nie, {lata_srodka} lat", "nie")
         self._przycisk_zmiana = QPushButton("Zapisz zmianę przeznaczenia")
         self._przycisk_zmiana.setObjectName("korekty_zmiana_zapisz")
+        self._przycisk_oddanie = QPushButton("Wyrównaj oddanie do ewidencji")
+        self._przycisk_oddanie.setObjectName("korekty_oddanie_popraw")
 
         # --- ulga na złe długi (art. 89a) ---
         self._ulga_faktura = QLineEdit()
@@ -211,6 +214,7 @@ class PanelKorektVat(QGroupBox):
         uklad_zmiana_proporcja.addWidget(QLabel("Proporcja (tylko przy częściowym):"))
         uklad_zmiana_proporcja.addWidget(self._zmiana_proporcja)
         uklad_zmiana_proporcja.addWidget(self._przycisk_zmiana)
+        uklad_zmiana_proporcja.addWidget(self._przycisk_oddanie)
 
         uklad_ulga = QHBoxLayout()
         uklad_ulga.addWidget(QLabel("Ulga na złe długi, faktura sprzedaży:"))
@@ -246,12 +250,13 @@ class PanelKorektVat(QGroupBox):
 
         self._przycisk_pojazd.clicked.connect(self._zapisz_pojazd)
         self._przycisk_zmiana.clicked.connect(self._zapisz_zmiane)
+        self._przycisk_oddanie.clicked.connect(self._popraw_oddanie)
         self._przycisk_ulga.clicked.connect(self._zastosuj_ulge)
         self._przycisk_proporcja.clicked.connect(self._pokaz_proporcje)
         self._przycisk_harmonogram.clicked.connect(self._pokaz_harmonogram)
         self._przycisk_terminy.clicked.connect(self._pokaz_terminy)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for pole in (_POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY):
+        for pole in (_POL_POJAZD, _POL_ZMIANA, _POL_ODDANIE, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
 
     # --- wysyłka: każdy przycisk wola adapter `klienci.polecenia` ---
@@ -296,6 +301,21 @@ class PanelKorektVat(QGroupBox):
             podstawa_pelnego_tekst=str(self._zmiana_podstawa.currentData() or ""),
             data_vat26_tekst=self._zmiana_vat26.text(),
             opis="Zmiana prawa do odliczenia środka trwałego",
+        )
+
+    def _popraw_oddanie(self) -> None:
+        faktura = self._wskazanie(self._zmiana_faktura.text(), "Numer faktury zakupu")
+        if faktura is None:
+            return
+        self._przycisk_oddanie.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_ODDANIE),
+            polecenia.popraw_oddanie_korekty_vat,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=self._zmiana_rok.text(),
+            miesiac_oddania_tekst=self._zmiana_miesiac.text(),
+            opis="Wyrównanie oddania korekty do ewidencji",
         )
 
     def _zastosuj_ulge(self) -> None:
@@ -356,6 +376,8 @@ class PanelKorektVat(QGroupBox):
             self._wynik.setText("Pojazd zapisany. Odliczenie i terminy VAT-26 są w Skrzynce pracy.")
         elif pole == _POL_ZMIANA:
             self._wynik.setText(f"Zmiana przeznaczenia zapisana (id {wynik}). Korekta idzie do K_44 w JPK.")
+        elif pole == _POL_ODDANIE:
+            self._wynik.setText("Oddanie korekty wyrównane do ewidencji. Zapisz teraz środek, jeśli jeszcze nie jest w ewidencji.")
         elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM):
             assert isinstance(wynik, tuple)
             self._wynik.setText("\n".join(str(zdanie) for zdanie in wynik))
@@ -381,6 +403,8 @@ class PanelKorektVat(QGroupBox):
             self._przycisk_pojazd.setEnabled(True)
         elif pole == _POL_ZMIANA:
             self._przycisk_zmiana.setEnabled(True)
+        elif pole == _POL_ODDANIE:
+            self._przycisk_oddanie.setEnabled(True)
         elif pole == _POL_PROPORCJA:
             self._przycisk_proporcja.setEnabled(True)
         elif pole == _POL_HARMONOGRAM:

@@ -553,6 +553,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "popraw_kartoteke_vat_spolki",
     "wpisz_pojazd_vat",
     "zmiana_przeznaczenia_vat",
+    "popraw_oddanie_korekty_vat",
     "zastosuj_ulge_zle_dlugi_vat",
     "ustal_osobe_odpowiedzialna",
     "ustal_polityke_rachunkowosci",

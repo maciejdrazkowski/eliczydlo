@@ -386,6 +386,7 @@ def _strona(
     widok["przepisy_korekt"] = _przepisy_korekt(kon.teraz.date())
     widok["token_pojazd"] = operacje.nowy_token()
     widok["token_zmiana"] = operacje.nowy_token()
+    widok["token_oddanie"] = operacje.nowy_token()
     widok["token_ulga"] = operacje.nowy_token()
     widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
     widok["token_rejestru_zakup"] = operacje.nowy_token()
@@ -664,6 +665,40 @@ def korekty_zmiana(
         EKRAN,
         operacja="korekty_zmiana",
         tytul="Zmiana przeznaczenia środka trwałego",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+    )
+
+
+@router.post("/vat-jpk/korekty/oddanie")
+def korekty_oddanie(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    rok_oddania: str = Form(""),
+    miesiac_oddania: str = Form(""),
+) -> Response:
+    """Wyrównanie oddania środka z korekty do ewidencji (art. 91 ust. 2). Ta sama usługa co CLI."""
+    faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.popraw_oddanie_korekty_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            rok_oddania_tekst=rok_oddania,
+            miesiac_oddania_tekst=miesiac_oddania,
+            kontekst=kon.kontekst(f"strona: wyrównanie oddania korekty, faktura zakupu {faktura}"),
+        )
+        return f"Oddanie korekty faktury zakupu {faktura} wyrównane do ewidencji."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_oddanie",
+        tytul="Wyrównanie oddania korekty",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
