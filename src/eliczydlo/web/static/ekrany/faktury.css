@@ -1,0 +1,2 @@
+/* Ekran „Faktury sprzedaży”: nagłówki tabeli łamią się na spacjach, bo przy nowrap kolumna Księgi wychodzi poza kartę i plakietka jest ucięta. Liczby zostają w jednym wierszu (.liczba). */
+table.tabela#faktury thead th { white-space: normal; }

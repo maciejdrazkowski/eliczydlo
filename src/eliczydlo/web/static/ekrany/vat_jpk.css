@@ -6,3 +6,8 @@ pre.raport { margin: var(--o3) 0 0; padding: var(--o3) var(--o4); overflow-x: au
 .wiersz-przyciskow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--o2) var(--o3); }
 .wiersz-przyciskow form { margin: 0; }
 .wiersz-przyciskow button { margin: 0; }
+/* Eksport CSV rejestrów: dwa formularze tej samej wysokości, obok siebie od 768 px, pod sobą węziej. */
+.eksport-rejestrow { display: grid; gap: var(--o3); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) { .eksport-rejestrow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.eksport-rejestrow form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--o2) var(--o3); margin: 0; }
+.eksport-rejestrow label { display: flex; flex-direction: column; gap: 4px; }

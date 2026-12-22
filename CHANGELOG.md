@@ -303,6 +303,10 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okno zbycia składnika mówi, co znaczy wpisana kwota.
 - Lista rzeczy do powiązania z dokumentem pokazuje kwotę w walucie tej rzeczy, a nie zawsze w złotych.
 - Strona: nieistniejący dokument daje komunikat zamiast błędu 500, a „Ustawienia firmy” pokazują liczbę dni na zgłoszenie zmiany zamiast znacznika szablonu.
+- Strona: w pozycji faktury blok „Procedura OSS” i „Rodzaj pozycji z załącznika 15” zajmują cały wiersz, a pola OSS stoją obok siebie na szerokim ekranie.
+- Strona: lista faktur sprzedaży mieści się w karcie, a plakietka „BRAK” w kolumnie Księgi jest cała.
+- Strona VAT i JPK: w nagłówku zostaje wybór miesiąca, a eksport CSV rejestrów sprzedaży i zakupów ma własną kartę pod nagłówkiem.
+- Strona KPiR: korekta VAT po utracie zwolnienia ma własną kartę pod zapisem przychodu, a podtytuł nie mówi już „tylko do odczytu”, skoro ekran ma formularze zapisu.
 - Okno startowe zakłada podmiot tak samo jak `eliczydlo podmiot zaloz`.
 
 Pełna lista zmian tego wydania: https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/ZMIANY-0.2.0.md

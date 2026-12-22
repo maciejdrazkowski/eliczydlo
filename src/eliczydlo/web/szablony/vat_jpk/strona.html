@@ -5,7 +5,7 @@
 {% block tytul %}VAT i JPK{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/rozliczenie.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/vat_jpk.css') }}">{% endblock %}
 {% block podtytul %}<p class="podtytul">{% if okres %}Rejestry i JPK za {{ okres_nazwa }}{% else %}Wybierz miesiąc, aby zobaczyć rejestry VAT i JPK_V7M{% endif %}</p>{% endblock %}
-{% block akcje %}{{ wybor_okresu(okres_nawigacja, nawigacja_miesiaca) }}<form method="post" action="/vat-jpk/rejestr-eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_rejestru_sprzedaz }}"><input type="hidden" name="rodzaj" value="sprzedaz"><label>Rok <input type="number" name="rok" required placeholder="RRRR" min="2000" max="2100"></label><button type="submit">Rejestr sprzedaży CSV</button></form><form method="post" action="/vat-jpk/rejestr-eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_rejestru_zakup }}"><input type="hidden" name="rodzaj" value="zakup"><label>Rok <input type="number" name="rok" required placeholder="RRRR" min="2000" max="2100"></label><button type="submit">Rejestr zakupów CSV</button></form>{% endblock %}
+{% block akcje %}{{ wybor_okresu(okres_nawigacja, nawigacja_miesiaca) }}{% endblock %}
 {% block tresc %}
 {{ komunikat("uwaga" if status_vat != "czynny" else "ok", baner) }}
 {% if blad %}{{ komunikat("blad", blad) }}{% endif %}
@@ -15,6 +15,14 @@
   {# JPK_V7K ma okres, a JPK_ST rok: `/vat-jpk/pobierz` przyjmuje tylko okres, więc ST ma własną trasę po roku. #}
   {% if okres %}<p><a class="przycisk" href="/vat-jpk/pobierz?okres={{ okres }}&amp;rodzaj={{ zapisany_rodzaj }}">Pobierz zapisany plik</a></p>{% elif zapisany_rodzaj == "JPK_ST" and ostrzezenie_pliku %}<p><a class="przycisk" href="/vat-jpk/pobierz-st?rok={{ rok }}">Pobierz zapisany plik JPK_ST</a></p>{% endif %}
 {% endif %}
+
+<section aria-labelledby="naglowek-eksportu">
+  <div class="karta-naglowek"><h2 id="naglowek-eksportu"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#plik"/></svg>Eksport rejestrów VAT do CSV</h2></div>
+  <div class="eksport-rejestrow">
+    <form method="post" action="/vat-jpk/rejestr-eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_rejestru_sprzedaz }}"><input type="hidden" name="rodzaj" value="sprzedaz"><label>Rok <input type="number" name="rok" required placeholder="RRRR" min="2000" max="2100"></label><button type="submit">Rejestr sprzedaży CSV</button></form>
+    <form method="post" action="/vat-jpk/rejestr-eksport" class="formularz-akcji"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="token_operacji" value="{{ token_rejestru_zakup }}"><input type="hidden" name="rodzaj" value="zakup"><label>Rok <input type="number" name="rok" required placeholder="RRRR" min="2000" max="2100"></label><button type="submit">Rejestr zakupów CSV</button></form>
+  </div>
+</section>
 
 {% if okres %}
 <section aria-labelledby="naglowek-sprzedazy">
