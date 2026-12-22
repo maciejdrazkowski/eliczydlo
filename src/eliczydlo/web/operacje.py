@@ -10,6 +10,7 @@ gdzie `UNIQUE(token_operacji)` daje to samo bez `web.db`.
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 import secrets
@@ -28,6 +29,13 @@ log = logging.getLogger(__name__)
 
 _TOKEN = re.compile(r"[A-Za-z0-9_-]{16,64}")
 
+# Klucz w zapisanym wyniku, pod którym leży odcisk danych formularza (nie trafia do odpowiedzi).
+_ODCISK = "_odcisk"
+POWTORKA_INNE_DANE = (
+    "Ta operacja z tego formularza już została wykonana z innymi danymi. "
+    "Odśwież stronę, żeby wpisać nowe dane."
+)
+
 StanOperacji = Literal["wykonano", "powtorka", "w_toku"]
 
 
@@ -41,6 +49,11 @@ def sprawdz_token(token: str) -> str:
     return token
 
 
+def odcisk_formularza(*pola: str) -> str:
+    """Odcisk danych formularza dla `jednorazowo(odcisk=…)`: te same pola to ten sam odcisk."""
+    return json.dumps(pola, ensure_ascii=False)
+
+
 def jednorazowo(
     ust: UstawieniaWeb,
     operacja: str,
@@ -48,6 +61,7 @@ def jednorazowo(
     wykonaj: Callable[[], dict[str, Any]],
     *,
     odmowa_zwalnia_token: bool = False,
+    odcisk: str = "",
 ) -> tuple[dict[str, Any], StanOperacji]:
     """Wykonuje operację lokalną najwyżej raz na token.
 
@@ -56,6 +70,11 @@ def jednorazowo(
     powtórka dostaje tę samą odmowę. Treść odmowy pokazuje tylko wyjątek
     domenowy (`ODMOWY_DOMENOWE`); inny wyjątek to „Błąd programu”, a jego
     ślad trafia do logu.
+
+    `odcisk` (`odcisk_formularza` z pól formularza): powtórka tym samym tokenem
+    z INNYMI danymi nie dostaje wyniku pierwszego zapisu, tylko odmowę, żeby
+    druga rata albo poprawka nie wyglądała na zapisaną. Po udanym zapisie strona
+    się przeładowuje (`odswiez_sam`), więc nowe dane idą z nowym tokenem.
 
     `odmowa_zwalnia_token` (tylko trasa, której serwis jest atomowy i idempotentny
     domenowo, np. zatwierdzenie propozycji banku): odmowa domeny zwalnia token zamiast
@@ -67,7 +86,11 @@ def jednorazowo(
         stan = magazyn.zarezerwuj_token(web, klucz)
     if stan.stan == "zakonczony":
         assert stan.wynik is not None
-        return stan.wynik, "powtorka"
+        zapisany = dict(stan.wynik)
+        if zapisany.pop(_ODCISK, "") != odcisk:
+            # Nie jest to powtórka tego samego wysłania, więc stan `wykonano` (bez dopisku „wynik wcześniejszego wysłania”).
+            return {"blad": POWTORKA_INNE_DANE}, "wykonano"
+        return zapisany, "powtorka"
     if stan.stan == "w_toku":
         return (
             {
@@ -88,7 +111,7 @@ def jednorazowo(
         log.exception("Operacja %s: błąd programu", klucz.partition(":")[0])
         wynik = {"blad": BLAD_PROGRAMU}
     with baza_kont(ust) as web:
-        magazyn.zakoncz_token(web, klucz, wynik)
+        magazyn.zakoncz_token(web, klucz, {**wynik, _ODCISK: odcisk} if odcisk else wynik)
     return wynik, "wykonano"
 
 

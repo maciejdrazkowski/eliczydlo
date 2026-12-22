@@ -72,15 +72,18 @@ def odpowiedz_operacji(
     stan: StanOperacji,
     *,
     klucz_tekstu: str = "wynik",
+    odswiez_sam: bool = False,
 ) -> Response:
     """Fragment `_wynik.html` z wyniku `operacje.jednorazowo`: odmowa
-    operacji (`blad`) to 400, operacja z formularza jeszcze trwająca 409."""
+    operacji (`blad`) to 400, operacja z formularza jeszcze trwająca 409.
+    `odswiez_sam` po udanym zapisie przeładowuje stronę (`HX-Refresh`), więc formularz dostaje
+    nowy token i kolejna rata to nowy zapis, a nie powtórka tego."""
     blad = "blad" in wynik
     if stan == "w_toku":
         status = 409
     else:
         status = 400 if blad else 200
-    return SZABLONY.TemplateResponse(
+    odpowiedz = SZABLONY.TemplateResponse(
         request,
         "_wynik.html",
         {
@@ -91,3 +94,6 @@ def odpowiedz_operacji(
         },
         status_code=status,
     )
+    if odswiez_sam and not blad and stan == "wykonano":
+        odpowiedz.headers["HX-Refresh"] = "true"
+    return odpowiedz

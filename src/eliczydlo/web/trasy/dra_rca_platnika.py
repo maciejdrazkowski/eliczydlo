@@ -307,8 +307,17 @@ async def zaplac_skladki_platnika_strona(
                     )
                 return {"tekst": wplata.komunikat}
 
-            wynik, stan = operacje.jednorazowo(kon.ust, "platnik_wplata", token_operacji, wykonaj)
-        return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan)
+            # Odcisk: ta sama wpłata (okres, dane, plik) to powtórka; inne dane tym samym tokenem to odmowa.
+            wynik, stan = operacje.jednorazowo(
+                kon.ust,
+                "platnik_wplata",
+                token_operacji,
+                wykonaj,
+                odcisk=operacje.odcisk_formularza(
+                    okres_napis, data_wplaty, kwota_wplaty, uwagi, potwierdzenie[0] if potwierdzenie else ""
+                ),
+            )
+        return odpowiedz_wyniku(request, "Wpłata składek płatnika", wynik, stan, odswiez_widok=True)
 
     return await run_in_threadpool(zapisz)
 

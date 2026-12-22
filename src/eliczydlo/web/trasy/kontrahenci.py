@@ -306,9 +306,14 @@ def dodaj_kontrahenta(
             return {"wynik": f"Zapisano kontrahenta NIP {nip.strip()}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"kontrahenci_dodaj:{nip.strip()}", token, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            f"kontrahenci_dodaj:{nip.strip()}",
+            token,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            odcisk=operacje.odcisk_formularza(nip.strip(), nazwa.strip(), adres.strip()),
         )
-    return odpowiedz_operacji(request, "Dodanie kontrahenta", wynik, stan)
+    return odpowiedz_operacji(request, "Dodanie kontrahenta", wynik, stan, odswiez_sam=True)
 
 
 @router.post("/kontrahenci/zaw-nr")
@@ -346,9 +351,14 @@ def zapisz_zaw_nr(
 
         # Odmowa usługi przed zapisem (zły rachunek) zwalnia token, bo nic nie zostało zapisane.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"kontrahenci_zaw_nr:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            f"kontrahenci_zaw_nr:{faktura_id}",
+            token,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            odcisk=operacje.odcisk_formularza(str(faktura_id), rachunek, dzien),
         )
-    return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan)
+    return odpowiedz_operacji(request, "Zawiadomienie ZAW-NR", wynik, stan, odswiez_sam=True)
 
 
 @router.post("/kontrahenci/zaplata-bez-rachunku")
@@ -389,9 +399,14 @@ def zapisz_zaplate_bez_rachunku(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"kontrahenci_zaplata:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            f"kontrahenci_zaplata:{faktura_id}",
+            token,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            odcisk=operacje.odcisk_formularza(str(faktura_id), dzien, kwota_zl.strip()),
         )
-    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan)
+    return odpowiedz_operacji(request, "Zapłata bez rachunku", wynik, stan, odswiez_sam=True)
 
 
 @router.post("/kontrahenci/zaplata-bez-rachunku/cofnij")
@@ -423,9 +438,14 @@ def cofnij_zaplate_bez_rachunku(
 
         # Odmowa usługi (brak zapisu, pusty powód) zwalnia token, bo nic nie zostało zmienione.
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"kontrahenci_zaplata_cofnij:{faktura_id}", token, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            f"kontrahenci_zaplata_cofnij:{faktura_id}",
+            token,
+            wykonaj,
+            odmowa_zwalnia_token=True,
+            odcisk=operacje.odcisk_formularza(str(faktura_id), powod),
         )
-    return odpowiedz_operacji(request, "Cofnięcie zapłaty bez rachunku", wynik, stan)
+    return odpowiedz_operacji(request, "Cofnięcie zapłaty bez rachunku", wynik, stan, odswiez_sam=True)
 
 
 @router.post("/kontrahenci/identyfikator-zbiorczy")

@@ -229,6 +229,26 @@ def test_wplata_w_terminie_daje_kol15_w_miesiacu_naleznosci_raz_na_token(
     assert [Decimal(k[0]) for k in kol15] == [Decimal("1228.80")]
 
 
+@pokrywa_mutacje("zaplac_skladki_platnika")
+def test_wplata_tym_samym_tokenem_z_inna_kwota_to_odmowa_a_nie_wynik_pierwszej(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Ta sama wpłata (ten sam token i dane) to powtórka. Tym samym tokenem z INNĄ kwotą to odmowa: wynik
+    pierwszej wpłaty nie odpowiada nowym danym. Po udanej wpłacie strona się przeładowuje (HX-Refresh)."""
+    _przygotuj(ustawienia, baza_ksiegowa)
+    pola = {"okres": OKRES, "data_wplaty": "2027-01-20", "kwota_wplaty": "4876,67"}
+
+    odp = _post(klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, **pola)
+    inna = _post(
+        klient, csrf_sesji, "/dra-rca-platnika/wplata", token=TOKEN_2, **{**pola, "kwota_wplaty": "1000,00"}
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert odp.headers.get("HX-Refresh") == "true"
+    assert "innymi danymi" in inna.text
+    assert _liczba_wplat_platnika(baza_ksiegowa) == 1
+
+
 @pokrywa_mutacje("zaplac_skladki_platnika_z_bajtow")
 def test_wplata_z_potwierdzeniem_z_przegladarki_to_wiersz_z_dokumentem_i_uwagami(
     klient, csrf_sesji, ustawienia, baza_ksiegowa

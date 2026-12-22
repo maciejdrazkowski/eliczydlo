@@ -566,3 +566,38 @@ def test_identyfikator_zbiorczy_zlecany_workerowi_dopiero_po_frazie(
     rodzaj, parametry = zadania[0]
     assert rodzaj == "ksef_identyfikator_zbiorczy"
     assert json.loads(parametry)["faktury_zakupu_ids"] == [7, 8]
+
+
+@DWA_TORY
+def test_zaplata_gotowka_po_zapisie_przeladowuje_strone_a_powtorka_innymi_danymi_nie_wraca_wyniku(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """Faktura 24 600,00 zł, dwie raty po 10 000,00 zł (razem 20 000,00 zł ≤ 24 600,00 zł). Po pierwszym zapisie
+    strona się przeładowuje (HX-Refresh), więc druga rata idzie nowym tokenem. Powtórka TYM SAMYM tokenem z inną
+    kwotą to odmowa, a nie wynik pierwszej raty, i nie tworzy drugiego wpisu."""
+    _zasiej(baza_ksiegowa)
+    rata = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "faktura_zakupu_id": "7",
+        "data_zaplaty": "2026-10-05",
+        "kwota": "10000,00",
+    }
+    pierwsza = klient.post("/kontrahenci/zaplata-bez-rachunku", data=rata)
+    assert pierwsza.status_code == 200, pierwsza.text
+    assert pierwsza.headers.get("HX-Refresh") == "true"
+
+    zmieniona = klient.post("/kontrahenci/zaplata-bez-rachunku", data={**rata, "kwota": "5000,00"})
+    assert zmieniona.status_code == 400, zmieniona.text
+    assert "innymi danymi" in zmieniona.text
+    assert wiersze(ustawienia, "SELECT data, kwota FROM zaplata_bez_rachunku") == [("2026-10-05", "10000.00")]
+
+    druga = klient.post(
+        "/kontrahenci/zaplata-bez-rachunku",
+        data={**rata, "token_operacji": "tok-rata-druga-0001"},
+    )
+    assert druga.status_code == 200, druga.text
+    assert wiersze(ustawienia, "SELECT data, kwota FROM zaplata_bez_rachunku") == [
+        ("2026-10-05", "10000.00"),
+        ("2026-10-05", "10000.00"),
+    ]
