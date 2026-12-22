@@ -3312,7 +3312,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
                 return 0
             for o in obnizenia:
                 print(
-                    f"Okres {o.okres}: Z {o.zobowiazanie} zł, zapłata {o.data_zaplaty.isoformat()} "
+                    f"Wpis nr {o.id}: okres {o.okres}: Z {o.zobowiazanie} zł, zapłata {o.data_zaplaty.isoformat()} "
                     f"przed terminem {o.termin.isoformat()} (n = {o.dni} dni), r = {o.stopa_procent} %, "
                     f"źródło stopy: {o.zrodlo_stopy}, obniżenie S = {o.obnizenie} zł"
                 )
@@ -3438,6 +3438,14 @@ def _polecenie_podatki_wplata_dodaj(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     if args.rodzaj == wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA:
+        # Składki płatnika nie mają okresu obrotowego CIT, a ta droga go nie zapisuje; ciche pominięcie opcji
+        # zmieniłoby skutek polecenia, więc odmowa idzie przed wpłatą.
+        if args.okres_obrotowy is not None:
+            print(
+                "BŁĄD: Okres obrotowy wskazuje się tylko przy zaliczce CIT, a wpłata to "
+                f"{wplaty.NAZWY_RODZAJOW[args.rodzaj]}."
+            )
+            return 1
         # Zwykły zapis wiersza nie tworzy dekretu spółki ani kol. 15 JDG, więc składki
         # płatnika idą tą samą drogą co ekran DRA. Ta droga nie przyjmuje potwierdzenia
         return _zaplac_skladki_platnika(args, "podatki wpłata dodaj")
@@ -15266,16 +15274,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
         return 1
 
     wystawienie = wynik.wystawienie
-    print(f"Wystawiono fakturę {wystawienie.numer} — status: {wystawienie.status}")
-    if wystawienie.nr_ksef:
-        print(f"  numer KSeF: {wystawienie.nr_ksef}")
-    _wypisz_termin_dosylki(conn, wystawienie.faktura_id)
-    if wystawienie.sciezka_upo:
-        print(f"  UPO: {wystawienie.sciezka_upo}")
-    for ostrzezenie in wystawienie.ostrzezenia_bialej_listy:
-        print(f"  OSTRZEŻENIE: {ostrzezenie}")
-    for ostrzezenie in wystawienie.ostrzezenia_bezpieczenstwa:
-        print(f"  OSTRZEŻENIE (sekrety): {ostrzezenie}")
+    _wypisz_naglowek_wystawienia(wystawienie, conn, wystawienie.ostrzezenia_limitu_vat)
     # Faktura już istnieje: pól, których zapis nie wytworzył, nie drukuje się jako wyniku, a kod wyjścia to 1.
     zastrzezenie = uslugi_faktury.zastrzezenie_po_wysylce(wynik)
     if wynik.sciezka_pdf is not None or zastrzezenie is None:
@@ -15288,8 +15287,6 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             )
         if wynik.ostrzezenie_zapisu is not None:
             print(f"  OSTRZEŻENIE (termin zapisu KPiR): {wynik.ostrzezenie_zapisu}")
-        if wynik.wystawienie.ostrzezenie_pliku_upo is not None:
-            print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wynik.wystawienie.ostrzezenie_pliku_upo}")
         if wynik.rejestr_vat_id is not None:
             print(f"  zasilono rejestr VAT (sprzedaż): rejestr_vat_sprzedaz id={wynik.rejestr_vat_id}")
         _wypisz_eksport(wynik.eksport)
@@ -16554,6 +16551,11 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
         # rodzaju nie przechodzą.
         ten_sam = rodzaj == umowa.rodzaj
         pit2 = bool(tak_nie(args.pit2, umowa.pit2))
+        # Liczba płatników zapisana przy umowie bez PIT-2 to wartość domyślna 1, a nie wybór osoby: przy
+        # włączeniu PIT-2 trzeba ją podać, inaczej program po cichu wpisałby 1/12. Odmowa jak w `place umowa dodaj`.
+        if pit2 and not umowa.pit2 and args.pit2_platnikow is None:
+            print("BŁĄD: przy --pit2 tak podaj --pit2-platnikow 1, 2 albo 3 (1/12, 1/24 albo 1/36).")
+            return 1
         ppk = args.ppk or umowa.ppk
         oswiadczenie = args.oswiadczenie or (umowa.oswiadczenie if ten_sam else None)
         oswiadczenie = None if oswiadczenie == "brak" else oswiadczenie
@@ -24621,7 +24623,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument("--pit2", default=None, choices=["tak", "nie"])
     place_umowa_skoryguj.add_argument(
         "--pit2-platnikow", type=int, default=None, choices=[1, 2, 3],
-        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); bez PIT-2 zostaw 1",
+        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); przy --pit2 tak na umowie bez PIT-2 "
+        "wymagane, bez tego odmowa; bez PIT-2 zostaw 1",
     )
     place_umowa_skoryguj.add_argument(
         "--wniosek-31c", default=None, choices=["tak", "nie"],
@@ -24699,7 +24702,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_osoba_sub = place_osoba_parser.add_subparsers(dest="place_osoba_polecenie")
     place_osoba_status = place_osoba_sub.add_parser(
-        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA)"
+        "status", help="ustaw status osoby z kartoteki (idzie do kodu tytułu w DRA i RCA); PESEL czyta się z wejścia standardowego"
     )
     place_osoba_status.add_argument(
         "--prawo",
@@ -24719,7 +24722,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_osoba_dane = place_osoba_sub.add_parser(
         "dane",
-        help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV)",
+        help="dane do zgłoszenia ZUA i ZZA z karty osoby: nazwisko rodowe, obywatelstwo, kody i adresy (blok IV); "
+        "PESEL czyta się z wejścia standardowego",
     )
     # Pole nie podane zostaje z kartoteki. Pusty tekst (np. `--lokal ""`) jawnie je czyści.
     place_osoba_dane.add_argument("--nazwisko-rodowe", default=None, metavar="NAZWISKO")
@@ -25038,13 +25042,13 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_fep_ustaw = place_fep_sub.add_parser(
         "ustaw", help="zapisz znacznik FEP w kartotece osoby z umowy od wskazanego dnia (art. 36 ust. 1 ustawy o emeryturach pomostowych)"
     )
-    place_fep_ustaw.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_fep_ustaw.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowa lista`")
     place_fep_ustaw.add_argument("--od-dnia", required=True, metavar="RRRR-MM-DD", help="od którego dnia składka FEP się liczy")
     place_fep_ustaw.add_argument("--podstawa", required=True, metavar="TEKST", help="podstawa, na której praca jest szczególna")
     place_fep_zakoncz = place_fep_sub.add_parser(
         "zakoncz", help="ostatni dzień obowiązku FEP z kartoteki osoby (art. 35 ust. 2 ustawy o emeryturach pomostowych)"
     )
-    place_fep_zakoncz.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_fep_zakoncz.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowa lista`")
     place_fep_zakoncz.add_argument("--do-dnia", required=True, metavar="RRRR-MM-DD", help="ostatni dzień pracy w szczególnych warunkach")
     place_zasilek_usun = place_zasilek_sub.add_parser(
         "usun", help="usuń zasiłek z ZUSRSA, dopóki DRA za jego miesiąc nie jest złożona"
@@ -25054,7 +25058,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "wniosek-wyrownania",
         help="wniosek o jednorazowe wyrównanie do 100 %% za urlop macierzyński (art. 31 ust. 4) za miesiąc bez nowego zasiłku 311",
     )
-    place_zasilek_wniosek.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowy`")
+    place_zasilek_wniosek.add_argument("--umowa", type=int, required=True, help="numer umowy o pracę z `place umowa lista`")
     place_zasilek_wniosek.add_argument(
         "--miesiac", required=True, metavar="RRRR-MM", help="miesiąc należności, na którego listę wchodzi wyrównanie"
     )
@@ -25259,7 +25263,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_lista_pozycje.add_argument("--lista", type=int, required=True)
     place_pit11_adres = place_sub.add_parser(
-        "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11"
+        "pit11-adres", help="adres zamieszkania i kod urzędu skarbowego osoby do PIT-11; PESEL czyta się z wejścia standardowego"
     )
     place_pit11_adres.add_argument("--miejscowosc", required=True)
     place_pit11_adres.add_argument("--kod-pocztowy", required=True, metavar="00-000")
@@ -25287,7 +25291,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_pit11_wniosek = place_sub.add_parser(
         "pit11-wniosek",
-        help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku",
+        help="wniosek pracownika o PIT-11 (art. 39 ust. 2): informacja w 14 dni od daty wniosku; PESEL czyta się z wejścia standardowego",
     )
     place_pit11_wniosek.add_argument("--rok", type=int, required=True)
     place_pit11_wniosek.add_argument(

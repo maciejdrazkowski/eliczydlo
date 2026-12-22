@@ -421,6 +421,13 @@ def test_ustanie_wylaczenia_jest_zapisem_zdalnym_z_potwierdzeniem():
     assert "ustanie_wylaczenia" not in zdalne.ODCZYTY_LOKALNE
 
 
+def test_dane_srodka_vat_z_okna_sa_zapisem_zdalnym():
+    # Okno wysyła `zapisz_dane_srodka_vat` przez łącze. Bez wpisu na liście `rodzaj_wywolania` odmawia,
+    # więc korekty z art. 91 nie da się uzupełnić z laptopa, choć CLI i strona to robią.
+    assert rodzaj_wywolania("zapisz_dane_srodka_vat") == "zapis"
+    assert "zapisz_dane_srodka_vat" in ZAPISY
+
+
 def test_adapter_z_callable_nie_jest_na_zadnej_liscie_a_ma_zdalny_odpowiednik():
     z_callable = {
         nazwa
