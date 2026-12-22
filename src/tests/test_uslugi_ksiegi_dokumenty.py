@@ -489,7 +489,7 @@ def test_poprawa_po_stornie_odmawia_gdy_jpk_za_okres_zlozony(
     _storno_zakupu(cfg, conn, faktura_id)
     conn.execute(
         "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
-        "('jpk_v7m', 'JPK_V7M', '2027-03', '2027-04-25', 'przyjete', 'program')"
+        "('inny', 'JPK_V7M', '2027-03', '2027-04-25', 'przyjete', 'recznie')"
     )
     dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
 
