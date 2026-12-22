@@ -14,6 +14,8 @@ from eliczydlo.core import db
 from eliczydlo.jpk import uzgodnienie
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import model as rv
+from eliczydlo.uslugi import oss as uslugi_oss
+from tests.conftest import kontekst_testowy
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, zapisz_xml_sme
 
 _OKRES = "2026-10"
@@ -199,6 +201,60 @@ def test_tekst_raportu_zawiera_okres_i_wynik(conn):
     tekst = raport.tekst_raportu()
     assert _OKRES in tekst
     assert "zero niewyjaśnionych rozbieżności" in tekst
+
+
+def _faktura_mieszana_oss(conn: sqlite3.Connection, *, pozycje: tuple[tuple[str, str, str], ...]) -> int:
+    """Faktura z pozycją 2 w procedurze OSS (WSTO, stawka 19 %) z dnia w rejestracji od 1.01.2026."""
+    uslugi_oss.zarejestruj(conn, kontekst=kontekst_testowy(reason="test uzgodnienia"), data_rejestracji=date(2026, 1, 1))
+    faktura_id = _dodaj_fakture_sprzedazy(conn, data="2026-10-05", pozycje=pozycje)
+    conn.execute(
+        "UPDATE pozycja_faktury_sprzedazy SET oss_rodzaj = 'wsto', oss_stawka_panstwa = '19', "
+        "oss_zrodlo_stawki = 'test: DE 19 %' WHERE faktura_id = ? AND lp = 2",
+        (faktura_id,),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def test_faktura_mieszana_pln_czesc_oss_wyjasniona_osobna_linia(conn):
+    # Ręcznie: faktura 8000,00 zł netto = 5000,00 zł 23 % (JPK, K_19) + 3000,00 zł WSTO w procedurze OSS (poza JPK).
+    # KPiR ma 8000,00 zł. Różnica 3000,00 zł to część OSS: osobna linia, zero niewyjaśnionych.
+    faktura_id = _faktura_mieszana_oss(
+        conn, pozycje=(("23", "5000.00", "1150.00"), ("np I", "3000.00", "0.00"))
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "8000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("5000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert any("3000.00 zł netto w procedurze OSS" in linia for linia in raport.wyjasnienia)
+
+
+def test_faktura_mieszana_eur_czesc_oss_odjeta_przed_roznica_kursowa(conn):
+    # Ręcznie: faktura 1000 EUR netto = 600 EUR 23 % (JPK po kursie VAT 4,2500 = 2550,00 zł) + 400 EUR OSS.
+    # KPiR po kursie PIT 4,2600 ma 4260,00 zł. Część OSS po kursie PIT: 4260 x 400 / 1000 = 1704,00 zł.
+    # KPiR bez OSS: 4260,00 - 1704,00 = 2556,00 zł. Różnica kursowa: 2556,00 - 2550,00 = 6,00 zł.
+    # Razem 1704,00 + 6,00 = 1710,00 zł = 4260,00 - 2550,00.
+    faktura_id = _faktura_mieszana_oss(
+        conn, pozycje=(("23", "600.00", "138.00"), ("np I", "400.00", "0.00"))
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET waluta = 'EUR', kurs_nbp = '4.2500', netto_pln_kpir = '4260.00', "
+        "nabywca_kod_kraju = 'DE', nabywca_rodzaj_id = 'brak_id' WHERE id = ?",
+        (faktura_id,),
+    )
+    conn.commit()
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+    _zaksieguj_przychod_z_faktury(conn, faktura_id, "4260.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("2550.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert any("część w procedurze OSS 1704.00 zł" in linia for linia in raport.wyjasnienia)
+    assert any("różnica kursowa 6.00 zł" in linia for linia in raport.wyjasnienia)
 
 
 def _raport_kasy_23(conn: sqlite3.Connection, *, okres: str, dowod: str, data: str, brutto: str) -> None:

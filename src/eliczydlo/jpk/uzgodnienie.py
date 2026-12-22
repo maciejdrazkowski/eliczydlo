@@ -17,7 +17,9 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
+
+from eliczydlo.rejestr_vat import model as rv
 
 
 @dataclass(frozen=True)
@@ -76,10 +78,37 @@ class _FakturaRejestru:
     zaliczkowa: bool
     #: ROZ: KPiR ma pełne netto zamówienia, a rejestr resztę po odjęciu zaliczek.
     rozliczeniowa: bool
+    #: Netto pozycji w procedurze OSS w walucie faktury. Nie ma ich w JPK, a KPiR ma całą fakturę.
+    oss_netto: Decimal
+    #: Netto całej faktury w walucie faktury (suma pozycji).
+    netto_waluty: Decimal
+
+
+_GROSZ = Decimal("0.01")
 
 
 def _podstawa(wiersz: sqlite3.Row) -> Decimal:
     return sum((_dec(wiersz[k]) for k in _KOLUMNY_PODSTAWY), Decimal("0"))
+
+
+def _netto_pozycji(conn: sqlite3.Connection, faktura_id: int) -> Decimal:
+    return sum(
+        (_dec(w[0]) for w in conn.execute(
+            "SELECT wartosc_netto FROM pozycja_faktury_sprzedazy WHERE faktura_id = ?", (faktura_id,)
+        ).fetchall()),
+        Decimal("0"),
+    )
+
+
+def _oss_w_kpir(f: _FakturaRejestru) -> Decimal:
+    """Część netto faktury w procedurze OSS, w złotych jak w KPiR. Przy walucie obcej udział liczy się z netto
+    w złotych po kursie PIT z faktury (`netto_pln_kpir`), bo tą kwotą KPiR księguje całość. Kurs VAT dotyczy
+    tylko części z JPK."""
+    if f.oss_netto == 0 or f.netto_waluty == 0:
+        return Decimal("0")
+    if f.waluta == "PLN":
+        return f.oss_netto.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    return (f.pit * f.oss_netto / f.netto_waluty).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
 def _podstawa_zaliczek(conn: sqlite3.Connection, rozliczenie_id: int) -> Decimal:
@@ -126,6 +155,8 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
             bez_kwot=all(r[k] is None for k in _KOLUMNY_PODSTAWY),
             zaliczkowa=r["seria"] == "ZAL" or (r["seria"] == "FK" and r["seria_korygowanej"] == "ZAL"),
             rozliczeniowa=r["seria"] == "ROZ",
+            oss_netto=rv.sprzedaz_oss_w_procedurze(conn, r["faktura_sprzedazy_id"]),
+            netto_waluty=_netto_pozycji(conn, r["faktura_sprzedazy_id"]),
         )
 
     # Raporty dobowe z kasy (RO, rejestr_vat/raport_kasy.py) są sprzedażą w JPK bez faktury, więc
@@ -217,6 +248,7 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
                 "jest w VIU-DO) — wyjaśnione."
             )
             continue
+        oss = _oss_w_kpir(f)
         if f.waluta == "PLN":
             if f.rozliczeniowa:
                 if kpir - f.podstawa == zaliczki:
@@ -230,6 +262,12 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
                         f"faktura_sprzedazy_id={faktura_id} ({f.numer}, rozliczenie): KPiR {kpir} zł, JPK "
                         f"{f.podstawa} zł, rozliczone zaliczki {zaliczki} zł — różnica NIEWYJAŚNIONA."
                     )
+            if oss != 0:
+                suma_wyjasniona += oss
+                wyjasnienia.append(
+                    f"faktura_sprzedazy_id={faktura_id} ({f.numer}): {oss} zł netto w procedurze OSS, poza JPK "
+                    "(VIU-DO) — wyjaśnione."
+                )
             continue
         # Faktura w walucie obcej: KPiR liczy przychód po kursie PIT (art. 11a ust. 1 ustawy
         # o PIT), rejestr po kursie VAT (art. 31a ust. 1 i 2 ustawy o VAT). Różnica to skutek
@@ -241,11 +279,16 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
                 f"się z kursem PIT z faktury ({f.pit} zł) — różnica NIEWYJAŚNIONA."
             )
             continue
-        roznica_kursowa = kpir - f.podstawa - zaliczki
+        if oss != 0:
+            wyjasnienia.append(
+                f"faktura_sprzedazy_id={faktura_id} ({f.numer}): część w procedurze OSS {oss} zł (kurs PIT), "
+                "poza JPK i w VIU-DO — wyjaśnione."
+            )
+        roznica_kursowa = kpir - oss - f.podstawa - zaliczki
         suma_wyjasniona += kpir - f.podstawa
         zaliczki_opis = f", rozliczone zaliczki {zaliczki} zł" if f.rozliczeniowa else ""
         wyjasnienia.append(
-            f"faktura_sprzedazy_id={faktura_id} w walucie {f.waluta}: KPiR {kpir} zł (kurs PIT), "
+            f"faktura_sprzedazy_id={faktura_id} w walucie {f.waluta}: KPiR {kpir - oss} zł (kurs PIT), "
             f"JPK {f.podstawa} zł (kurs VAT){zaliczki_opis}, różnica kursowa {roznica_kursowa} zł."
         )
 
