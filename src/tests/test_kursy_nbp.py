@@ -166,6 +166,31 @@ def test_awaria_sieci_zwraca_blad_nie_wyjatek():
     assert "NIE POBRANO" in wynik.komunikat
 
 
+def test_timeout_polaczenia_z_nbp_zwraca_blad_nie_wyjatek():
+    """Brak odpowiedzi na czas to wyjątek transportu httpx (nie kod HTTP), więc omija `raise_for_status`
+    i wpada w gałąź `except (httpx.HTTPError, ValueError)`: wynik ma `blad` z treścią wyjątku."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectTimeout("timeout połączenia z NBP", request=request)
+
+    wynik = nbp.pobierz("EUR", _WTOREK, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert wynik.kurs is None
+    assert wynik.blad == "timeout połączenia z NBP"
+    assert "NIE POBRANO" in wynik.komunikat
+
+
+def test_html_z_kodem_200_zamiast_json_zwraca_blad_nie_wyjatek():
+    """Strona przerwy technicznej z kodem 200 nie jest JSON-em: `json.loads` rzuca `ValueError` i wynik ma `blad`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text="<html><body>Przerwa techniczna</body></html>")
+
+    wynik = nbp.pobierz("EUR", _WTOREK, client=httpx.Client(transport=httpx.MockTransport(handler)))
+    assert wynik.kurs is None
+    assert wynik.blad is not None
+    assert "NIE POBRANO" in wynik.komunikat
+
+
 def test_tabela_bez_pola_mid_to_blad_nie_keyerror():
     """Próbka odpowiedzi bez `mid` (kształt tabeli C: bid/ask — `mid`
     dotyczy tylko tabel A i B, instrukcja api.nbp.pl): moduł wraca z
