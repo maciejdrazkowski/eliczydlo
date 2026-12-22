@@ -819,6 +819,31 @@ def test_parsuj_stawki_pozycji_przyjmuje_separatory_i_odmawia_zlego_zapisu():
     assert zle.value.kod == "rejestr_vat.stawka_krajowa_pozycja"
 
 
+def test_podpowiedz_stawki_krajowej_ma_cena_i_parsuje_sie_w_biezacym_cli(cfg_i_baza, capsys):
+    # Podpowiedz braku stawki krajowej: `--cena` przy każdym zapisie, a różne stawki przez `--pozycja ID=STAWKA`.
+    # Sprawdzamy tekst i flagi względem pomocy aktualnego parsera (`--help` kończy się przed otwarciem bazy).
+    from eliczydlo.__main__ import main
+
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(
+        conn,
+        10,
+        data="2026-09-10",
+        pozycje=(("0 WDT", "1000.00"), ("0 WDT", "500.00")),
+    )
+    podpowiedz = nabycie._KOMENDA_STAWKI.format(faktura=faktura)
+    assert "--cena netto|brutto" in podpowiedz
+    assert "--pozycja ID=23|8|5" in podpowiedz
+    assert "--pozycja ID=STAWKA" not in podpowiedz
+
+    with pytest.raises(SystemExit):
+        main(["rejestr-vat", "stawka-krajowa", "--help"])
+    pomoc = capsys.readouterr().out
+    for flaga in ("--faktura", "--cena", "--stawka", "--pozycja"):
+        assert flaga in pomoc
+        assert flaga in podpowiedz
+
+
 # Terminy z przepisów: 26.10.2026 (za wrzesień), 25.11.2026 (za październik), 28.12.2026 (za listopad, bo 25.12
 # to święto, a 26.12 i 27.12 to sobota i niedziela), 27.04.2026 (za marzec, bo 25.04 to sobota, 26.04 niedziela),
 # 27.07.2026 (za czerwiec, bo 25.07 to sobota, 26.07 niedziela).

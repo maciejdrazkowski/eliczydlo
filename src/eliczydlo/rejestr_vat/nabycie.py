@@ -1300,9 +1300,11 @@ class _PozycjaWywozu:
 
 
 #: Komenda, którą program podaje przy braku stawki krajowej; `{faktura}` to id faktury sprzedaży.
+#: `--cena` jest wymagane przy każdym zapisie. Jedna stawka na całą fakturę to `--stawka`, różne stawki to
+#: `--pozycja ID=STAWKA` dla każdej pozycji (`--stawka` i `--pozycja` się wykluczają, a brak pozycji odmawia).
 _KOMENDA_STAWKI = (
-    "rejestr-vat stawka-krajowa --faktura {faktura} --stawka 23|8|5 --cena netto|brutto "
-    "(albo --pozycja ID=23|8|5 dla każdej pozycji)"
+    "rejestr-vat stawka-krajowa --faktura {faktura} --cena netto|brutto "
+    "(--stawka 23|8|5 dla całej faktury albo --pozycja ID=23|8|5 dla każdej pozycji z listy)"
 )
 
 
@@ -1370,10 +1372,7 @@ def opis_pozycji_wywozu(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> 
         f"  id={poz.id} | {poz.nazwa} | netto {_zaokr(poz.netto)} {poz.waluta} | {_stan_stawki(poz)}"
         for poz in pozycje
     )
-    wiersze.append(
-        f"Wpisz: rejestr-vat stawka-krajowa --faktura {faktura_sprzedazy_id} --stawka 23|8|5 --cena netto|brutto "
-        "albo --pozycja ID=23|8|5 dla każdej pozycji."
-    )
+    wiersze.append(f"Wpisz: {_KOMENDA_STAWKI.format(faktura=faktura_sprzedazy_id)}.")
     return "\n".join(wiersze)
 
 
@@ -1587,7 +1586,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         termin_deklaracji(wyk.okres),
                         _zdanie_potwierdzenia(numer, rodzaj, wyk.okres, do_potwierdzenia),
                         f"rejestr-vat stawka-krajowa --faktura {fid} --stawka {do_potwierdzenia[0].stawka_krajowa} "
-                        "(potwierdza stawkę dla wszystkich pozycji faktury)",
+                        "--cena netto|brutto (potwierdza stawkę dla wszystkich pozycji faktury)",
                     )
                 )
     return tuple(pozycje)
