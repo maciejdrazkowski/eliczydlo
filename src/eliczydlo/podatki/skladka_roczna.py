@@ -21,7 +21,8 @@ miesiąc nie może mieć w programie dwóch różnych kwot ANI dwóch różnych
 stóp (ekran 14 czytał stopę osobno, zawsze liniową — 4,9% niezależnie od
 profilu — dokładnie ta niespójność, którą zamyka). Rok składkowy
 przechodzi przez granicę roku kalendarzowego — styczeń następnego roku
-należy JESZCZE do rozliczanego roku składkowego i wchodzi do sumy. Kto
+należy JESZCZE do rozliczanego roku składkowego i wchodzi do sumy, chyba że jest na ryczałcie
+(`_styczen_na_ryczalcie`). Kto
 zsumuje tylko luty–grudzień, zaniży sumę i wyliczy dopłatę, której nie ma.
 
 `wylicz` niżej — rozliczenie ROCZNE — liczy `max(stawka × podstawa; 9% × minimum)`.
@@ -180,6 +181,8 @@ class RozliczenieRoczneSkladki:
     wersja_regul: str
     #: Forma opodatkowania całego roku: 'skala' albo 'liniowy' (ryczałt i zmiana formy odmawiają wyżej).
     forma_roku: str
+    #: Styczeń R+1 jest na ryczałcie i wypadł z sumy składek miesięcznych (patrz `_styczen_na_ryczalcie`).
+    styczen_na_ryczalcie: bool = False
 
     @property
     def rozbieznosc_interpretacyjna(self) -> bool:
@@ -248,6 +251,30 @@ def rok_skladkowy_dla(miesiac: str) -> int:
     return rok - 1 if mies < MIESIAC_POCZATKU_ROKU_SKLADKOWEGO else rok
 
 
+def _miesiace_objete(
+    rok_skladkowy: int, data_rozpoczecia: date, data_zakonczenia: date | None
+) -> list[str]:
+    """Miesiące roku składkowego, w których działalność miała tytuł do ubezpieczenia: od miesiąca startu
+    do miesiąca zakończenia (jeśli jest)."""
+    miesiac_startowy = data_rozpoczecia.strftime("%Y-%m")
+    miesiac_koncowy = data_zakonczenia.strftime("%Y-%m") if data_zakonczenia is not None else "9999-12"
+    return [m for m in miesiace_roku_skladkowego(rok_skladkowy) if miesiac_startowy <= m <= miesiac_koncowy]
+
+
+def _styczen_na_ryczalcie(
+    conn: sqlite3.Connection, rok_skladkowy: int, data_rozpoczecia: date, objete: list[str]
+) -> bool:
+    """Czy styczeń R+1, ostatni miesiąc roku składkowego R, jest na ryczałcie. Taki styczeń wypada z sumy
+    roku R: ryczałt nie ma składki miesięcznej w tym module, a jego wpłatę zalicza rozliczenie ryczałtu R+1
+    (`uslugi.ryczalt.rozliczenie_zdrowotnej_roku`, art. 81 ust. 2e). Zostawienie go w sumie R liczyłoby ją dwa razy
+    i odmawiałoby roku R przez formę, która go nie dotyczy. Start w tym stycznia nie wchodzi w ten wyjątek:
+    wtedy nie ma roku dochodu R, więc zostaje odmowa formy."""
+    styczen = f"{rok_skladkowy + 1:04d}-01"
+    if styczen not in objete or data_rozpoczecia >= date(rok_skladkowy + 1, 1, 1):
+        return False
+    return deklaracja.forma_w_okresie(conn, styczen, data_rozpoczecia) == "ryczalt"
+
+
 def skladki_miesieczne(
     conn: sqlite3.Connection,
     *,
@@ -268,17 +295,15 @@ def skladki_miesieczne(
     `dzis` jest parametrem, a nie odczytem zegara w środku: wynik ma być
     powtarzalny w teście i ma dać się policzyć „na dzień", a nie tylko na
     teraz. Miesiące późniejsze niż `dzis` dostają `projekcja=True`."""
-    miesiac_startowy = data_rozpoczecia.strftime("%Y-%m")
-    miesiac_koncowy = data_zakonczenia.strftime("%Y-%m") if data_zakonczenia is not None else "9999-12"
-    objete = [
-        m for m in miesiace_roku_skladkowego(rok_skladkowy) if miesiac_startowy <= m <= miesiac_koncowy
-    ]
+    objete = _miesiace_objete(rok_skladkowy, data_rozpoczecia, data_zakonczenia)
     if not objete:
         # Rok składkowy w całości przed rozpoczęciem działalności. Wyjście
         # PRZED odczytem stawek: modułu stawek na tamten rok może nie być,
         # a brak stawek to zupełnie inna wiadomość niż „nie było wtedy
         # jeszcze firmy" i nie wolno jej tu podstawić.
         return ()
+    if _styczen_na_ryczalcie(conn, rok_skladkowy, data_rozpoczecia, objete):
+        objete = [m for m in objete if m != f"{rok_skladkowy + 1:04d}-01"]
 
     biezacy_miesiac = dzis.strftime("%Y-%m")
 
@@ -689,8 +714,11 @@ def wylicz(
 
     # Miesiące objęte zawieszeniem w całości nie podlegają ubezpieczeniu (art. 36a ust. 2), więc
     # nie wchodzą do minimum ani w wariancie ZUS roku składkowego.
+    # Styczeń na ryczałcie wypada z sumy, ale nadal jest miesiącem podlegania roku składkowego (wariant z art. 79a).
+    objete_roku = _miesiace_objete(rok_skladkowy, data_rozpoczecia, data_zakonczenia)
+    styczen_ryczaltowy = _styczen_na_ryczalcie(conn, rok_skladkowy, data_rozpoczecia, objete_roku)
     liczba_miesiecy_podlegania = sum(
-        1 for m in miesiace if not skladki_spoleczne.miesiac_zawieszony_caly(conn, m.miesiac)
+        1 for m in objete_roku if not skladki_spoleczne.miesiac_zawieszony_caly(conn, m)
     )
     # Wariant sporny — minimum z miesięcy roku SKŁADKOWEGO (art. 79a ust. 1 pkt 2). Ten przepis
     # odnosi się do podatku liniowego, więc dla skali wariantu nie liczy się wcale.
@@ -728,6 +756,7 @@ def wylicz(
         skladka_roczna_wariant_zus=skladka_wariant_zus,
         wersja_regul=rejestr_regul.wersja_regul(okres_od),
         forma_roku=forma_roku,
+        styczen_na_ryczalcie=styczen_ryczaltowy,
     )
 
 
@@ -738,6 +767,18 @@ def formatuj_wydruk(r: RozliczenieRoczneSkladki) -> str:
     użycia, dokładnie jak wydruk miesięczny."""
     termin_wniosku = r.termin_wniosku
     podstawa_stawki = "art. 79a ust. 1" if r.forma_roku == "liniowy" else "art. 79 ust. 1"
+    if r.styczen_na_ryczalcie:
+        akapit_styczen = (
+            f"Styczeń {r.okres_do.year} jest na ryczałcie, więc do sumy nie wchodzi: jego składkę "
+            f"liczy rozliczenie ryczałtu za {r.okres_do.year} (art. 81 ust. 2e), a wpłata za ten miesiąc tam "
+            "się zalicza. Minimum roczne liczy miesiące roku kalendarzowego "
+            f"{r.rok_dochodu} (art. 81 ust. 2b), więc przy niskim dochodzie wynik może wyjść o jedną "
+            "składkę minimalną inaczej niż przy sumie z tym miesiącem. Przed złożeniem sprawdź to w poradniku ZUS."
+        )
+    else:
+        akapit_styczen = (
+            f"Styczeń {r.okres_do.year} należy jeszcze do TEGO roku składkowego i wchodzi\ndo sumy."
+        )
     if termin_wniosku is not None:
         akapit_zwrotu = (
             "Przy nadpłacie: zwrot **nie jest automatyczny**. ZUS wystawia wniosek RZS-R\n"
@@ -843,8 +884,7 @@ w ZUS DRA (blok XII) albo w ZUS RCA (blok III.F, JDG z pracownikami, za kwiecie�
 {wiersze_miesiecy}
 | | | **razem** | **{r.suma_skladek_naleznych} zł** |
 
-Styczeń {r.okres_do.year} należy jeszcze do TEGO roku składkowego i wchodzi
-do sumy. Zapłacono według ewidencji wpłat: {r.suma_skladek_zaplaconych} zł.
+{akapit_styczen} Zapłacono według ewidencji wpłat: {r.suma_skladek_zaplaconych} zł.
 {sekcja_zaleglosci}
 ## Składka roczna ({podstawa_stawki})
 

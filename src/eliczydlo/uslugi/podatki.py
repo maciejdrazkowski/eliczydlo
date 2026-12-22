@@ -1335,6 +1335,13 @@ def dane_skladki_zdrowotnej(
         data_zakonczenia=cfg.data_zakonczenia,
     )
     miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
+    if miesiac not in miesiace_wg_nazwy:
+        # Styczeń na ryczałcie wypada z sum roku składkowego (`skladki_miesieczne`), więc tej tabeli nie ma.
+        raise PodatkiError(
+            f"Składki za {miesiac} program nie liczy w tym widoku: miesiąc jest na ryczałcie i nie wchodzi do "
+            "sumy roku składkowego. Jego składkę liczy rozliczenie ryczałtu.",
+            kod="podatki.forma_opodatkowania_nieobslugiwana",
+        )
     # Odmowy wyżej gwarantują start (`cfg.data_rozpoczecia`) <= miesiac <= koniec (miesiąc
     # `data_zakonczenia`, jeśli jest). `skladki_miesieczne` pomija miesiące po końcu, więc wpis
     # dla `miesiac` tu zawsze jest, a `KeyError` oznaczałby błąd programu, nie stan danych.

@@ -234,6 +234,41 @@ def test_rozliczenie_roczne_na_pelnym_scenariuszu(conn: sqlite3.Connection):
     assert r.rozbieznosc_interpretacyjna is False
 
 
+def test_styczen_na_ryczalcie_wypada_z_sumy_roku_skladkowego(conn: sqlite3.Connection):
+    """Liniowy od 14.07.2026 do 31.12.2026, ryczałt od 1.01.2027. Styczeń 2027 nie wchodzi do sumy roku
+    składkowego 2026: jego składkę i wpłatę zalicza rozliczenie ryczałtu za 2027.
+
+    Ręcznie, bez dochodu (minimum 432,54 zł za miesiąc): suma VII–XII = 6 × 432,54 = 2 595,24 zł.
+    Minimum roczne za 6 miesięcy 2026 = 6 × 4 806 = 28 836,00, 9% z niego = 2 595,24 zł, więc różnica 0,00 zł."""
+    _profil(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        obowiazuje_do=date(2026, 12, 31),
+        forma_opodatkowania="liniowy",
+    )
+    _profil(conn, obowiazuje_od=date(2027, 1, 1), forma_opodatkowania="ryczalt")
+    _rok_2026_z_dochodami(conn, {}, forma_opodatkowania=None)
+
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, data_rozpoczecia=date(2026, 7, 14), dzis=PO_KONCU_OKRESU
+    )
+
+    assert [m.miesiac for m in r.miesiace] == [
+        "2026-07",
+        "2026-08",
+        "2026-09",
+        "2026-10",
+        "2026-11",
+        "2026-12",
+    ]
+    assert r.styczen_na_ryczalcie is True
+    assert r.suma_skladek_naleznych == Decimal("2595.24")
+    assert r.skladka_roczna == Decimal("2595.24")
+    assert r.roznica == Decimal("0")
+    assert r.kierunek == "zero"
+    assert "jest na ryczałcie, więc do sumy nie wchodzi" in skladka_roczna.formatuj_wydruk(r)
+
+
 def test_skala_nie_ma_wariantu_z_art_79a(conn: sqlite3.Connection):
     """Wariant z art. 79a ust. 1 pkt 2 dotyczy podatku liniowego. Na skali nie ma sporu o liczbę
     miesięcy, więc wydruk nie pokazuje ani wariantu, ani rozstrzygnięcia dla właściciela.
