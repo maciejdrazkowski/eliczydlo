@@ -209,6 +209,10 @@ class _BannerWznowienia(powloka.Banner):
         return self.tresc()
 
 
+#: Zlecenie wysyłki zapamiętane przy potwierdzeniu: polecenie, argumenty pozycyjne i nazwane.
+_Zlecenie = tuple[Callable[..., object], tuple[object, ...], dict[str, object]]
+
+
 class KreatorFakturyDialog(QDialog):
     #: Emitowany po udanym wystawieniu — ekran listy odświeża dane.
     faktura_wystawiona = Signal()
@@ -258,6 +262,7 @@ class KreatorFakturyDialog(QDialog):
         #: kreatora i „Przerwane wysyłki", a nie przycisk tutaj.
         self._siec_niedostepna = False
         self._wysylka_w_toku = False
+        self._ostatnia_wysylka: _Zlecenie | None = None
 
         self.setWindowTitle(f"Nowa faktura sprzedaży — rok {rok}")
         self.resize(760, 640)
@@ -939,43 +944,56 @@ class KreatorFakturyDialog(QDialog):
     def _wyslij(self, nip: str, pozycje: tuple[PozycjaFaktury, ...], *, potwierdzono_9a: bool) -> None:
         termin_platnosci = self._termin_wybrany()
         if self._watek.tryb_zdalny:
-            self._wyslij_zdalnie(nip, potwierdzono_9a=potwierdzono_9a, termin_platnosci=termin_platnosci)
-            return
+            zlecenie = self._zlecenie_zdalne(nip, termin_platnosci)
+        else:
+            zlecenie = self._zlecenie_lokalne(nip, pozycje, termin_platnosci)
+            if zlecenie is None:
+                return
+        self._ostatnia_wysylka = zlecenie
+        self._wyslij_ostatnia(potwierdzono_9a=potwierdzono_9a)
+
+    def _wyslij_ostatnia(self, *, potwierdzono_9a: bool) -> None:
+        """Wysyła zlecenie zapamiętane przy potwierdzeniu. Ponowienie po modalu 9a idzie
+        dokładnie tymi danymi, które właściciel widział w potwierdzeniu, a nie tym, co
+        formularz ma w chwili zatwierdzenia modalu: pola są edytowalne przez całą wysyłkę."""
+        assert self._ostatnia_wysylka is not None
+        polecenie, args, kwargs = self._ostatnia_wysylka
+        self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
+        self._ustaw_wysylke_w_toku(True)
+        self._kontekst.wyslij(
+            self._watek, _POL_WYSTAW, polecenie, *args, potwierdzono_9a=potwierdzono_9a, **kwargs
+        )
+
+    def _zlecenie_lokalne(
+        self, nip: str, pozycje: tuple[PozycjaFaktury, ...], termin_platnosci: date | None
+    ) -> _Zlecenie | None:
         try:
             zbuduj_dane = self._przygotuj_dane(nip, pozycje)
             gtu = polecenia.kody_gtu_z_formularza(self._pole_gtu.text())
         except BladFormularzaFakturyError as e:
             QMessageBox.warning(self, "Nieprawidłowe dane faktury", str(e))
-            return
-
-        # Trzymane na wypadek modalu 9a (ponowienie z potwierdzono_9a=True).
-        self._ostatnie_zbuduj_dane = zbuduj_dane
-        self._ostatni_nip = nip
-
-        self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
-        self._ustaw_wysylke_w_toku(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_WYSTAW,
+            return None
+        return (
             polecenia.wystaw_fakture,
-            zbuduj_dane,
-            opis=f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
-            tryb=self._tryb_wystawienia(),
-            rok=self._rok,
-            nabywca_nip=nip,
-            srodowisko=self._stan.ksef_srodowisko,
-            potwierdzono_9a=potwierdzono_9a,
-            # Podmiot na księgach rachunkowych dostaje
-            # kompozycję z dekretem i ROZRACHUNKIEM, a rozrachunek ma
-            # datę wymagalności — to pole formularza (`Termin
-            # płatności`), które i tak już jedzie na fakturę
-            # (`DaneFaktury.termin_platnosci`). Tor KPiR ten argument
-            # ignoruje; bez niego okno spółki dostałoby odmowę
-            # `KonfiguracjaError`.
-            termin=termin_platnosci,
-            gtu=gtu,
-            tp=self._checkbox_tp.isChecked(),
-            http=self._http,
+            (zbuduj_dane,),
+            {
+                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
+                "tryb": self._tryb_wystawienia(),
+                "rok": self._rok,
+                "nabywca_nip": nip,
+                "srodowisko": self._stan.ksef_srodowisko,
+                # Podmiot na księgach rachunkowych dostaje
+                # kompozycję z dekretem i ROZRACHUNKIEM, a rozrachunek ma
+                # datę wymagalności — to pole formularza (`Termin
+                # płatności`), które i tak już jedzie na fakturę
+                # (`DaneFaktury.termin_platnosci`). Tor KPiR ten argument
+                # ignoruje; bez niego okno spółki dostałoby odmowę
+                # `KonfiguracjaError`.
+                "termin": termin_platnosci,
+                "gtu": gtu,
+                "tp": self._checkbox_tp.isChecked(),
+                "http": self._http,
+            },
         )
 
     def _tryb_wystawienia(self) -> str:
@@ -1081,33 +1099,30 @@ class KreatorFakturyDialog(QDialog):
         data_pole.setText(wynik.data_publikacji.isoformat() if wynik.data_publikacji else "")
         QMessageBox.information(self, "Kurs NBP", wynik.komunikat)
 
-    def _wyslij_zdalnie(self, nip: str, *, potwierdzono_9a: bool, termin_platnosci: date | None) -> None:
+    def _zlecenie_zdalne(self, nip: str, termin_platnosci: date | None) -> _Zlecenie:
         """Okno zdalne: serwer dostaje napisy formularza i sam buduje dane,
         waliduje i wybiera tor księgowy (walidacja zostaje po stronie usługi).
-        Wywołanie idzie w `potwierdzone(...)`, bo kliknięcie w dialogu
-        potwierdzenia wysyłki (albo modalu 9a) już padło."""
+        Polecenie idzie w `potwierdzone(...)`, bo kliknięcie w dialogu potwierdzenia
+        wysyłki (albo modalu 9a) już padło."""
         self._nierozstrzygniete = None
         self._przycisk_sprawdz_stan.setVisible(False)
         self._etykieta_siec.setText("")
-        self._ostatni_nip = nip
-        self._ustaw_zajety(True, "Wysyłanie faktury do KSeF…")
-        self._ustaw_wysylke_w_toku(True)
-        self._kontekst.wyslij(
-            self._watek,
-            _POL_WYSTAW,
+        return (
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_formularza),
-            opis=f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
-            rok=self._rok,
-            nabywca_nip=nip,
-            srodowisko=self._stan.ksef_srodowisko,
-            pola=self._pola_naglowka(),
-            pozycje=[dataclasses.asdict(wiersz) for wiersz in self._zbierz_wiersze()],
-            tryb=self._tryb_wystawienia(),
-            potwierdzono_9a=potwierdzono_9a,
-            termin=termin_platnosci,
-            gtu=self._pole_gtu.text(),
-            tp=self._checkbox_tp.isChecked(),
-            http=self._http,
+            (),
+            {
+                "opis": f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
+                "rok": self._rok,
+                "nabywca_nip": nip,
+                "srodowisko": self._stan.ksef_srodowisko,
+                "pola": self._pola_naglowka(),
+                "pozycje": [dataclasses.asdict(wiersz) for wiersz in self._zbierz_wiersze()],
+                "tryb": self._tryb_wystawienia(),
+                "termin": termin_platnosci,
+                "gtu": self._pole_gtu.text(),
+                "tp": self._checkbox_tp.isChecked(),
+                "http": self._http,
+            },
         )
 
     def _ustaw_nierozstrzygniete(self, wyjatek: WynikNierozstrzygniety) -> None:
@@ -1479,7 +1494,7 @@ class KreatorFakturyDialog(QDialog):
         if isinstance(wyjatek, PodatkiError) and wyjatek.kod == "podatki.ryzyko_utraty_liniowego":
             modal = Modal9aDialog(str(wyjatek), parent=self)
             if modal.exec() == QDialog.DialogCode.Accepted:
-                self._wyslij(self._ostatni_nip, self._zbierz_pozycje_bezpiecznie(), potwierdzono_9a=True)
+                self._wyslij_ostatnia(potwierdzono_9a=True)
             return
 
         if isinstance(wyjatek, (FakturyError, NieprawidloweDaneError)):
@@ -1496,8 +1511,3 @@ class KreatorFakturyDialog(QDialog):
         router.wyrejestruj(_POL_WPIS_WYSTAWIENIA)
         router.wyrejestruj(_POL_WPIS_ODRZUCENIA)
 
-    def _zbierz_pozycje_bezpiecznie(self) -> tuple[PozycjaFaktury, ...]:
-        try:
-            return self._zbierz_pozycje()
-        except BladFormularzaFakturyError:
-            return ()

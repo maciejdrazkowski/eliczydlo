@@ -20,7 +20,7 @@ pytestmark = pytest.mark.gui
 from PySide6.QtWidgets import QDialog
 
 from eliczydlo.gui import kreator_faktury as kreator_modul
-from eliczydlo.bledy import FakturaOdrzuconaError
+from eliczydlo.bledy import FakturaOdrzuconaError, PodatkiError
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from tests.test_gui_faktury_sprzedaz import (  # noqa: F401 — fikstury
@@ -344,3 +344,27 @@ def test_w_trakcie_wysylki_anuluj_i_zamkniecie_nie_przerywaja_wysylki(qtbot, kre
     assert dialog._przycisk_anuluj.isEnabled() is False
     dialog.reject()
     assert len(ostrzezenia) == 1 and "nie da się przerwać" in ostrzezenia[0]
+
+def test_ponowienie_po_modalu_9a_wysyla_to_co_wlasciciel_potwierdzil(qtbot, kreator_dowolny_watek, monkeypatch):
+    """C097#5: ponowienie po art. 9a idzie tymi samymi danymi co potwierdzenie. Pola są
+    edytowalne w trakcie wysyłki, więc zmiana nazwy nabywcy nie może trafić do drugiego zlecenia."""
+    dialog, _watek = kreator_dowolny_watek
+    wyslane: list[tuple[tuple[object, ...], dict[str, object]]] = []
+    monkeypatch.setattr(
+        dialog._kontekst, "wyslij", lambda *a, **k: wyslane.append((a[3:], k))
+    )
+    monkeypatch.setattr(kreator_modul.Modal9aDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+
+    dialog._przycisk_wystaw.click()
+    assert len(wyslane) == 1
+    dialog._pole_nazwa.setText("Inna Firma")
+
+    dialog._blad(kreator_modul._POL_WYSTAW, PodatkiError("art. 9a", kod="podatki.ryzyko_utraty_liniowego"))
+
+    assert len(wyslane) == 2
+    (args_1, kw_1), (args_2, kw_2) = wyslane
+    assert kw_1["potwierdzono_9a"] is False and kw_2["potwierdzono_9a"] is True
+    bez_flagi_1 = {k: v for k, v in kw_1.items() if k != "potwierdzono_9a"}
+    bez_flagi_2 = {k: v for k, v in kw_2.items() if k != "potwierdzono_9a"}
+    assert bez_flagi_1 == bez_flagi_2
+    assert args_1 == args_2
