@@ -11695,7 +11695,7 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
 
 
 def _polecenie_rejestr_vat_nabycie_korekta(args: argparse.Namespace) -> int:
-    """`rejestr-vat nabycie-korekta`: korekta nabycia z UE w okresie nabycia pierwotnego. Ta sama funkcja
+    """`rejestr-vat nabycie-korekta`: korekta nabycia z UE w okresie powstania przyczyny. Ta sama funkcja
     co okno i strona (`uslugi.towary_ue`)."""
     from eliczydlo.uslugi import towary_ue as uslugi_towary_ue
 
@@ -24839,7 +24839,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     dowod_wdt_parser.add_argument("--dokument", required=True, help="np. numer CMR, MRN, potwierdzenie")
     nabycie_korekta_parser = rejestr_vat_sub.add_parser(
         "nabycie-korekta",
-        help="korekta nabycia z UE (zmniejszenie podstawy) w okresie nabycia pierwotnego: wiersz z kwotami ujemnymi",
+        help="korekta nabycia z UE (zmniejszenie podstawy) w okresie powstania przyczyny: wiersz z kwotami ujemnymi",
     )
     nabycie_korekta_parser.add_argument("--id", required=True, type=int, metavar="ID", help="id nabycia pierwotnego")
     nabycie_korekta_parser.add_argument("--dowod", required=True, help="numer noty korygującej")

@@ -235,3 +235,65 @@ def test_nabycie_wycofaj_z_wiersza_polecen_zostawia_wpis_ze_sladem(repo, capsys)
         conn.close()
     assert wiersz[1] == "zły dokument"
     assert wiersz[0] is not None
+
+
+def test_nabycie_korekta_z_wiersza_polecen_w_zlozonym_okresie_z_potwierdzeniem(repo, capsys):
+    # WNT 1000 EUR z 10.09.2026 po 4,30 (4 300,00 zł, VAT 989,00 zł). JPK za wrzesień złożony. Nota z 25.09.2026 na
+    # 200 EUR, przyczyna powstała 20.09 (`nie`): okres korekty to wrzesień, czyli zamknięty. Bez potwierdzenia odmowa
+    # i bez wiersza; z potwierdzeniem wiersz za wrzesień: 200 x 4,30 = 860,00 zł, VAT 23 % = 197,80 zł (ujemnie).
+    argv_wnt = [
+        "rejestr-vat", "nabycie-wnt",
+        "--dowod", "DE-FV/2026/9",
+        "--dostawca", "Muster GmbH",
+        "--kraj", "DE",
+        "--nr-vat", "DE123456789",
+        "--data-dostawy", "2026-09-10",
+        "--data-wystawienia", "2026-09-10",
+        "--waluta", "EUR",
+        "--kwota", "1000",
+        "--stawka", "23",
+        "--odliczenie", "pelne",
+        "--srodek-trwaly", "nie",
+        "--kurs", "4,30",
+        "--tabela", "173/A/NBP/2026",
+    ]
+    assert _uruchom(repo, *argv_wnt) == 0
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        conn.execute(
+            "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+            "VALUES ('inny', 'JPK_V7M', '2026-09', '2026-10-20', 'przyjete', 'recznie')"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    capsys.readouterr()
+
+    argv_korekta = [
+        "rejestr-vat", "nabycie-korekta",
+        "--id", "1",
+        "--dowod", "DE-KOR/2026/1",
+        "--data-wystawienia", "2026-09-25",
+        "--przyczyna-od-wystawienia", "nie",
+        "--data-przyczyny", "2026-09-20",
+        "--kwota", "200",
+    ]
+    assert _uruchom(repo, *argv_korekta) == 1
+    assert capsys.readouterr().out.startswith("BŁĄD: ")
+
+    assert _uruchom(repo, *argv_korekta, "--potwierdzam-korekte-jpk") == 0
+    wyjscie = capsys.readouterr().out
+    assert "Korekta nabycia id=1 zapisana jako wiersz id=2 w okresie 2026-09" in wyjscie
+    assert "netto -860.00 zł" in wyjscie
+    conn = db.polacz(repo / "dane" / "k.db")
+    try:
+        wiersze = conn.execute(
+            "SELECT id, koryguje_id, okres, dowod, data_obowiazku, data_wystawienia, netto_pln, podatek_pln "
+            "FROM rejestr_vat_nabycie_towarow ORDER BY id"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [
+        (1, None, "2026-09", "DE-FV/2026/9", "2026-09-10", "2026-09-10", "4300.00", "989.00"),
+        (2, 1, "2026-09", "DE-KOR/2026/1", "2026-09-20", "2026-09-25", "-860.00", "-197.80"),
+    ]
