@@ -695,7 +695,7 @@ def _zbuduj_dra(
         dochod_podstawy=dochod_podstawy,
         podstawa=podstawa,
         skladka=skladka,
-        fp_fs=tryb.fp_fs,
+        fp_fs=tryb.fp_fs_kwota,
         # Składki społeczne i podstawy bloku X — pełny ZUS (05 10/05 12
         # bez zbiegu, 05 70/05 72, 05 90/05 92) daje kwoty niezerowe;
         # przy zbiegu i uldze na start tryb ma je zerowe i te same
@@ -1289,7 +1289,7 @@ def _platnik_jdg(
     if okres.endswith("-04"):
         wlasciciel.roczna, uwaga_roczna = _roczna_dla_dra(cfg, conn, okres, dzis, do_pliku=do_pliku)
     cz2 = _dra_cz2(conn, okres, platnik, tryb)
-    return tozsamosc, wlasciciel, tryb.fp_fs, tryb.fgsp, cz2, uwaga_roczna
+    return tozsamosc, wlasciciel, tryb.fp_fs_kwota, tryb.fgsp, cz2, uwaga_roczna
 
 
 def _blok_e_wlasciciela(
