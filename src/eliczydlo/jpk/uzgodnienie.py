@@ -29,10 +29,12 @@ class RaportUzgodnienia:
     suma_jpk_netto_sprzedaz: Decimal
     wyjasnienia: tuple[str, ...]
     roznica_niewyjasniona: Decimal
+    #: Każda pozycja bez wyjaśnienia, także gdy jej różnica znosi się z inną. Suma różnic tego nie widzi.
+    niewyjasnione: tuple[str, ...]
 
     @property
     def zgodne(self) -> bool:
-        return self.roznica_niewyjasniona == Decimal("0")
+        return not self.niewyjasnione and self.roznica_niewyjasniona == Decimal("0")
 
     def tekst_raportu(self) -> str:
         wiersze = [
@@ -47,6 +49,11 @@ class RaportUzgodnienia:
             wiersze.extend(f"    - {w}" for w in self.wyjasnienia)
         if self.zgodne:
             wiersze.append("  WYNIK: zero niewyjaśnionych rozbieżności.")
+        elif self.roznica_niewyjasniona == Decimal("0"):
+            wiersze.append(
+                f"  WYNIK: {len(self.niewyjasnione)} pozycji niewyjaśnionych, ich różnice się znoszą "
+                "— sprawdź ręcznie przed wysyłką."
+            )
         else:
             wiersze.append(
                 f"  WYNIK: ROZBIEŻNOŚĆ NIEWYJAŚNIONA: {self.roznica_niewyjasniona} zł "
@@ -214,6 +221,12 @@ def _miesiac_kpir_inny(conn: sqlite3.Connection, faktura_id: int, okres: str) ->
     return None if wiersz is None else wiersz["miesiac"]
 
 
+def _niewyjasniona(wyjasnienia: list[str], niewyjasnione: list[str], tekst: str) -> None:
+    """Pozycja bez wyjaśnienia: trafia do opisu raportu i do listy, od której zależy `zgodne`."""
+    wyjasnienia.append(tekst)
+    niewyjasnione.append(tekst)
+
+
 def _wyjasnij_tylko_kpir(
     conn: sqlite3.Connection,
     faktura_id: int,
@@ -221,6 +234,7 @@ def _wyjasnij_tylko_kpir(
     kpir: Decimal,
     okres: str,
     wyjasnienia: list[str],
+    niewyjasnione: list[str],
 ) -> Decimal:
     """Przychód w KPiR bez wiersza w JPK za ten okres. Zwraca część różnicy (KPiR minus JPK) wyjaśnioną nazwanym
     powodem; niewyjaśniona zwraca zero, a różnica zostaje w sumie."""
@@ -231,9 +245,11 @@ def _wyjasnij_tylko_kpir(
                 "(zwolnienie SME poza K_10, K_11 i K_21, art. 86 ust. 8 pkt 1 ustawy o VAT) — wyjaśnione."
             )
             return kpir
-        wyjasnienia.append(
+        _niewyjasniona(
+            wyjasnienia,
+            niewyjasnione,
             f"faktura_sprzedazy_id={faktura_id} (SME, bez kwot w JPK): KPiR {kpir} zł nie zgadza się "
-            f"z kwotą faktury ({f.pit} zł) — różnica NIEWYJAŚNIONA."
+            f"z kwotą faktury ({f.pit} zł) — różnica NIEWYJAŚNIONA.",
         )
         return Decimal("0")
     if f.fp:
@@ -260,9 +276,11 @@ def _wyjasnij_tylko_kpir(
     if przesuniecie is not None:
         wyjasnienia.append(przesuniecie)
         return kpir
-    wyjasnienia.append(
+    _niewyjasniona(
+        wyjasnienia,
+        niewyjasnione,
         f"kpir_wpis faktura_sprzedazy_id={faktura_id} ({f.numer}): {kpir} zł — BRAK w rejestrze VAT za ten okres "
-        "(zasil: rejestr_vat.zasilanie_sprzedaz)."
+        "(zasil: rejestr_vat.zasilanie_sprzedaz).",
     )
     return Decimal("0")
 
@@ -274,6 +292,7 @@ def _wyjasnij_tylko_jpk(
     jpk: Decimal,
     okres: str,
     wyjasnienia: list[str],
+    niewyjasnione: list[str],
 ) -> Decimal:
     """Wiersz JPK bez przychodu w KPiR za ten okres. Zwraca ujemną część różnicy wyjaśnioną nazwanym powodem."""
     if f.zaliczkowa:
@@ -295,9 +314,11 @@ def _wyjasnij_tylko_jpk(
     if przesuniecie is not None:
         wyjasnienia.append(przesuniecie)
         return -jpk
-    wyjasnienia.append(
+    _niewyjasniona(
+        wyjasnienia,
+        niewyjasnione,
         f"rejestr_vat_sprzedaz faktura_sprzedazy_id={faktura_id}: {jpk} zł — "
-        "BRAK odpowiadającego wpisu KPIR (kol.9) za ten okres."
+        "BRAK odpowiadającego wpisu KPIR (kol.9) za ten okres.",
     )
     return Decimal("0")
 
@@ -310,6 +331,7 @@ def _wyjasnij_obie(
     jpk: Decimal,
     okres: str,
     wyjasnienia: list[str],
+    niewyjasnione: list[str],
 ) -> Decimal:
     """Faktura w KPiR i w JPK za ten okres. Zwraca część różnicy (KPiR minus JPK) wyjaśnioną nazwanym powodem."""
     if f.waluta == "PLN":
@@ -322,9 +344,11 @@ def _wyjasnij_obie(
                     f"{jpk} zł + rozliczone zaliczki {zaliczki} zł — wyjaśnione."
                 )
                 return zaliczki
-            wyjasnienia.append(
+            _niewyjasniona(
+                wyjasnienia,
+                niewyjasnione,
                 f"faktura_sprzedazy_id={faktura_id} ({f.numer}, rozliczenie): KPiR {kpir} zł, JPK "
-                f"{jpk} zł, rozliczone zaliczki {zaliczki} zł — różnica NIEWYJAŚNIONA."
+                f"{jpk} zł, rozliczone zaliczki {zaliczki} zł — różnica NIEWYJAŚNIONA.",
             )
             return Decimal("0")
         if f.kasowa and kpir == f.netto_rejestru and Decimal("0") <= jpk <= kpir:
@@ -335,18 +359,22 @@ def _wyjasnij_obie(
             )
             return kpir - jpk
         if kpir != jpk:
-            wyjasnienia.append(
+            _niewyjasniona(
+                wyjasnienia,
+                niewyjasnione,
                 f"faktura_sprzedazy_id={faktura_id} ({f.numer}): KPiR {kpir} zł, JPK {jpk} zł — "
-                "różnica NIEWYJAŚNIONA."
+                "różnica NIEWYJAŚNIONA.",
             )
         return Decimal("0")
     # Faktura w walucie obcej: KPiR liczy przychód po kursie PIT (art. 11a ust. 1 ustawy o PIT), rejestr po kursie
     # VAT (art. 31a ust. 1 i 2 ustawy o VAT). Różnica to skutek dwóch kursów, ale tylko wtedy, gdy KPiR ma kwotę
     # z kursu PIT zapisanego na fakturze. Inna kwota w KPiR to błąd zapisu i zostaje niewyjaśniona.
     if kpir != f.pit:
-        wyjasnienia.append(
+        _niewyjasniona(
+            wyjasnienia,
+            niewyjasnione,
             f"faktura_sprzedazy_id={faktura_id} w walucie {f.waluta}: KPiR {kpir} zł nie zgadza "
-            f"się z kursem PIT z faktury ({f.pit} zł) — różnica NIEWYJAŚNIONA."
+            f"się z kursem PIT z faktury ({f.pit} zł) — różnica NIEWYJAŚNIONA.",
         )
         return Decimal("0")
     zaliczki = _podstawa_zaliczek(conn, faktura_id) if f.rozliczeniowa else Decimal("0")
@@ -377,6 +405,7 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     suma_jpk = sum((_netto_jpk(w) for w in wiersze), Decimal("0"))
 
     wyjasnienia: list[str] = []
+    niewyjasnione: list[str] = []
     suma_wyjasniona = Decimal("0")
     jpk_na_fakture: dict[int, Decimal] = {}
     raporty_kasy: list[WierszSprzedazy] = []
@@ -402,9 +431,11 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
                 "nie jest przychodem w KPiR — wyjaśnione."
             )
         else:
-            wyjasnienia.append(
+            _niewyjasniona(
+                wyjasnienia,
+                niewyjasnione,
                 f"wiersz JPK bez faktury {w.dowod_sprzedazy} ({w.typ_dokumentu or 'bez typu'}): {netto} zł "
-                "— NIEWYJAŚNIONY."
+                "— NIEWYJAŚNIONY.",
             )
 
     kpir_na_fakture: dict[int, Decimal] = {}
@@ -438,9 +469,11 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
             )
         else:
             # Pula nie jest dopasowana po pozycjach, więc jej różnica zostaje w sumie niewyjaśnionej.
-            wyjasnienia.append(
+            _niewyjasniona(
+                wyjasnienia,
+                niewyjasnione,
                 f"przychód bez faktury w KPiR {bez_faktury_kpir} zł, raporty kasy {suma_kasy} zł: "
-                f"różnica puli {roznica_puli} zł — NIEWYJAŚNIONA."
+                f"różnica puli {roznica_puli} zł — NIEWYJAŚNIONA.",
             )
 
     for faktura_id in sorted(kpir_na_fakture.keys() | jpk_na_fakture.keys()):
@@ -448,15 +481,21 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
         kpir = kpir_na_fakture.get(faktura_id)
         jpk = jpk_na_fakture.get(faktura_id)
         if f is None:
-            wyjasnienia.append(f"faktura_sprzedazy_id={faktura_id}: nie ma jej w bazie — NIEWYJAŚNIONA.")
+            _niewyjasniona(
+                wyjasnienia, niewyjasnione, f"faktura_sprzedazy_id={faktura_id}: nie ma jej w bazie — NIEWYJAŚNIONA."
+            )
             continue
         if jpk is None:
             assert kpir is not None
-            suma_wyjasniona += _wyjasnij_tylko_kpir(conn, faktura_id, f, kpir, okres, wyjasnienia)
+            suma_wyjasniona += _wyjasnij_tylko_kpir(
+                conn, faktura_id, f, kpir, okres, wyjasnienia, niewyjasnione
+            )
         elif kpir is None:
-            suma_wyjasniona += _wyjasnij_tylko_jpk(conn, faktura_id, f, jpk, okres, wyjasnienia)
+            suma_wyjasniona += _wyjasnij_tylko_jpk(conn, faktura_id, f, jpk, okres, wyjasnienia, niewyjasnione)
         else:
-            suma_wyjasniona += _wyjasnij_obie(conn, faktura_id, f, kpir, jpk, okres, wyjasnienia)
+            suma_wyjasniona += _wyjasnij_obie(
+                conn, faktura_id, f, kpir, jpk, okres, wyjasnienia, niewyjasnione
+            )
 
     roznica = suma_kpir - suma_jpk
     roznica_niewyjasniona = roznica - suma_wyjasniona
@@ -467,4 +506,5 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
         suma_jpk_netto_sprzedaz=suma_jpk,
         wyjasnienia=tuple(wyjasnienia),
         roznica_niewyjasniona=roznica_niewyjasniona,
+        niewyjasnione=tuple(niewyjasnione),
     )

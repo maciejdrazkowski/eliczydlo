@@ -517,3 +517,68 @@ def test_wdt_bez_dowodu_wykazane_w_pozniejszym_okresie_wyjasnione_w_obu_miesiaca
     listopad = uzgodnienie.uzgodnij(conn, "2026-11")
     assert listopad.suma_jpk_netto_sprzedaz == Decimal("1000.00")
     assert listopad.zgodne is True
+
+
+def test_dwa_znoszace_sie_braki_nie_daja_zgodnosci(conn):
+    """Ręcznie: faktura A za 1000,00 zł netto jest w rejestrze VAT za październik, a nie w KPiR. Faktura B za
+    1000,00 zł netto jest w KPiR, a nie w rejestrze VAT. Suma KPiR 1000,00 zł = suma JPK 1000,00 zł, więc różnica
+    sum wynosi 0,00 zł, ale obie pozycje są niewyjaśnione. Przed poprawką raport mówił „zgodne”."""
+    faktura_a = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_a)
+    faktura_b = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", data="2026-10-06", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    _zaksieguj_przychod_z_faktury(conn, faktura_b, "1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is False
+    assert len(raport.niewyjasnione) == 2
+    assert any(f"faktura_sprzedazy_id={faktura_a}:" in linia and "BRAK odpowiadającego" in linia
+               for linia in raport.niewyjasnione)
+    assert any(f"faktura_sprzedazy_id={faktura_b} " in linia and "BRAK w rejestrze VAT" in linia
+               for linia in raport.niewyjasnione)
+
+
+def test_dwie_faktury_pln_z_inna_kwota_w_kpir_nie_znosza_sie_w_zgodnosc(conn):
+    """Ręcznie: faktura A za 1000,00 zł netto ma w KPiR 900,00 zł (−100,00 zł), faktura B za 1000,00 zł netto ma w KPiR
+    1100,00 zł (+100,00 zł). Suma KPiR 2000,00 zł = suma JPK 2000,00 zł, różnica sum 0,00 zł, ale obie kwoty są
+    niewyjaśnione. Przed poprawką raport mówił „zgodne”."""
+    faktura_a = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/1", data="2026-10-05", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_a)
+    _zaksieguj_przychod_z_faktury(conn, faktura_a, "900.00")
+    faktura_b = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/2", data="2026-10-06", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_b)
+    _zaksieguj_przychod_z_faktury(conn, faktura_b, "1100.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("2000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("2000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is False
+    assert len(raport.niewyjasnione) == 2
+
+
+def test_faktura_w_rejestrze_bez_wpisu_kpir_zostaje_niewyjasniona(conn):
+    """Ręcznie: faktura za 1000,00 zł netto jest w rejestrze VAT za październik, a w KPiR nie ma jej wpisu. Suma JPK
+    1000,00 zł, suma KPiR 0,00 zł, różnica −1000,00 zł, niewyjaśniona w całości."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer="FV/2026/3", data="2026-10-07", pozycje=(("23", "1000.00", "230.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn, faktura_id)
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("0")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("-1000.00")
+    assert raport.zgodne is False
+    assert len(raport.niewyjasnione) == 1
+    assert "BRAK odpowiadającego wpisu KPIR" in raport.niewyjasnione[0]
