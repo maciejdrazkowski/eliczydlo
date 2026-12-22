@@ -227,7 +227,7 @@ liczba_venvow_wymagana() {
 }
 
 krok_nawierzch() {
-	local stan_config stan_baza stary_venv sha2 klon
+	local stan_config stan_baza stary_venv sha2 sha_zepsuty kod_zepsuty klon
 	wymagaj "instalacja z kroku instaluj jest na miejscu" test -L "$PROGRAM/venv"
 	stan_config="$(sha_pliku "$DANE/config.toml")"
 	stan_baza="$(sha_pliku "$DANE/dane/eliczydlo.db")"
@@ -262,6 +262,23 @@ krok_nawierzch() {
 	uruchom_z_dziennikiem "$DZIENNIKI/przywrocenie.log" bash "$klon/src/packaging/linux/instaluj.sh" "$klon"
 	wymagaj "po przywróceniu environment.d wraca" zawiera "$ENVIRONMENTD_PLIK" "$ZMIENNA_CONFIG=$DANE/config.toml"
 	liczba_venvow_wymagana
+
+	# Commit, którego okno nie importuje: instalator odmawia przed przełączeniem. Działający venv, dowiązanie
+	# i polecenie zostają, a nieudana budowa nie zostawia katalogu.
+	printf '\nraise ImportError("test: uszkodzony import okna")\n' >>"$klon/src/eliczydlo/gui/aplikacja.py"
+	git -C "$klon" -c user.name=eliczydlo-test -c user.email=test@invalid.example commit --quiet -am \
+		"Test: okno nie importuje się"
+	sha_zepsuty="$(git -C "$klon" rev-parse HEAD)"
+	set +e
+	bash "$klon/src/packaging/linux/instaluj.sh" "$klon" >"$DZIENNIKI/zepsuty-$sha_zepsuty.log" 2>&1
+	kod_zepsuty=$?
+	set -e
+	wymagaj "instalator odmawia commita, którego okno nie importuje (kod wyjścia: $kod_zepsuty)" test "$kod_zepsuty" -ne 0
+	wymagaj "instalator nazywa venv, który nie importuje programu" zawiera "$DZIENNIKI/zepsuty-$sha_zepsuty.log" "import programu w $PROGRAM/venv-${sha_zepsuty:0:12} nie działa"
+	wymagaj "dowiązanie venv nadal wskazuje działający commit" test "$(readlink "$PROGRAM/venv")" = "venv-${sha2:0:12}"
+	wymagaj "nieudana budowa nie zostawia katalogu venv" test ! -e "$PROGRAM/venv-${sha_zepsuty:0:12}"
+	liczba_venvow_wymagana
+	wymagaj "polecenie eliczydlo działa po nieudanej instalacji" "$POLECENIE_CLI" --help >/dev/null
 	echo "nawierzch dla $sha2: OK"
 }
 

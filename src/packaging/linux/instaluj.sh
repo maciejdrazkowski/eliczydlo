@@ -101,9 +101,21 @@ venv_gotowy() {
 	sprawdz_import "$venv" >/dev/null 2>&1
 }
 
+# Nazwa nowego venv: `venv-<sha>`, a gdy ten katalog już istnieje (nieudana albo zepsuta wcześniejsza próba
+# tego commita), `venv-<sha>-2` i kolejne. Istniejącego katalogu nie kasujemy: może być celem dowiązania `venv`,
+# z którego działa okno albo serwer.
+wolna_nazwa_venv() {
+	local baza="$1" nazwa="$1" n=2
+	while [ -e "$PROGRAM/$nazwa" ] || [ -L "$PROGRAM/$nazwa" ]; do
+		nazwa="$baza-$n"
+		n=$((n + 1))
+	done
+	echo "$nazwa"
+}
+
+# Venv powstaje pod wolną nazwą i przy błędzie trap usuwa tylko ten nowy katalog.
 zbuduj_venv() {
 	local nazwa="$1" sha="$2" venv="$PROGRAM/$1"
-	rm -rf "$venv"
 	NOWY_VENV="$venv"
 	"$PY" -m venv "$venv" || blad "nie udało się założyć venv (na Ubuntu i Kubuntu brakuje często pakietu python3.14-venv)"
 	"$venv/bin/python" -m pip install --quiet --disable-pip-version-check -r "$TMP/src/requirements-gui.lock" ||
@@ -225,6 +237,7 @@ main() {
 	if venv_gotowy "$PROGRAM/$nazwa" "$sha"; then
 		info "$nazwa już działa z tym commitem, nie buduję go ponownie"
 	else
+		nazwa="$(wolna_nazwa_venv "$nazwa")"
 		zbuduj_venv "$nazwa" "$sha"
 		sprawdz_import "$PROGRAM/$nazwa" ||
 			blad "import programu w $PROGRAM/$nazwa nie działa (przy PySide6 często brak bibliotek systemowych Qt, lista w docs/INSTALACJA-LINUX.md)"
