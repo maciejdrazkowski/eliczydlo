@@ -1,8 +1,8 @@
 # vat_ue
 
-Informacja podsumowująca VAT-UE i korekta VAT-UEK z rejestru sprzedaży
-(art. 100 ust. 1 pkt 1 i 4, art. 100 ust. 3, art. 101 ustawy o VAT).
-Moduł zbiera stan z rejestru VAT sprzedaży, buduje plik XML, sprawdza go
+Informacja podsumowująca VAT-UE i korekta VAT-UEK z rejestrów VAT: sprzedaży, nabyć, przemieszczeń i call-off
+(art. 100 ust. 1 pkt 1, 2, 4 i 5, art. 100 ust. 3, art. 101 ustawy o VAT).
+Moduł zbiera stan z rejestrów VAT, buduje plik XML, sprawdza go
 wzorcem XSD i zapisuje. **Program nie wysyła niczego**: VAT-UE nie idzie
 przez bramkę JPK ani e-Deklaracje (bramka `edeklaracje` obsługuje tylko
 PIT-36L), plik składa właściciel w e-formularzu MF albo w e-Urzędzie
@@ -12,7 +12,7 @@ Skarbowym, a złożenie odnotowuje w programie.
 
 | Plik | Odpowiada za |
 |---|---|
-| `dane.py` | Zbieranie pozycji z `rejestr_vat_sprzedaz` złączonego z `faktura_sprzedazy`; okres korekty z korzenia łańcucha `koryguje_fakture_id`; odmowy |
+| `dane.py` | Zbieranie pozycji z rejestru sprzedaży (`rejestr_vat_sprzedaz` złączony z `faktura_sprzedazy`), nabyć, przemieszczeń i call-off; okres korekty z korzenia łańcucha `koryguje_fakture_id`; odmowy |
 | `model.py` | Klucz pozycji (grupa, kraj, numer VAT UE, flaga), zaokrąglenie do pełnych złotych, różnica stanów BYŁO/JEST |
 | `xml.py` | Budowa XML VAT-UE(5) v2-0E i VAT-UEK(5) v2-1E; każdy dokument przechodzi `WalidatorXSD` przed zwróceniem bajtów |
 
