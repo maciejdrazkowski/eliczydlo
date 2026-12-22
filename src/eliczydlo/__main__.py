@@ -9947,6 +9947,7 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny_anuluj(args: argparse.Namespace) 
     cfg, conn = _otworz_baze(args)
     try:
         komunikat = uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny-anuluj"),
             dowod=args.dowod,
@@ -9969,6 +9970,7 @@ def _polecenie_rejestr_vat_dokument_wewnetrzny(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wynik = uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, "rejestr-vat dokument-wewnetrzny"),
             rodzaj=args.rodzaj,

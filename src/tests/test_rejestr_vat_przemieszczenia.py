@@ -456,6 +456,7 @@ def test_numeracja_wew_przemieszczenie_przed_dokumentem_wewnetrznym_dostaje_0002
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)
     uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+        cfg,
         conn,
         kontekst=_kontekst(),
         rodzaj="przekazanie",
@@ -1054,6 +1055,7 @@ def test_anulowany_wdt_znika_z_jpk_i_zostaje_z_numerem(cfg_i_baza):
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
 
     numer = uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg,
         conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka: zła kwota"
     )
 
@@ -1071,6 +1073,7 @@ def test_drugi_identyczny_wpis_po_anulowaniu_pierwszego_zostaje_jeden(cfg_i_baza
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("40000.00")
 
     uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg,
         conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="podwójny wpis"
     )
 
@@ -1081,12 +1084,12 @@ def test_anulowanie_bez_powodu_i_drugi_raz_jest_odmowa(cfg_i_baza):
     cfg, conn = cfg_i_baza
     _wdt(cfg, conn)
     with pytest.raises(NieprawidloweDaneError, match="wymaga powodu"):
-        uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="  ")
+        uslugi_rejestr_vat.anuluj_przemieszczenie(cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="  ")
     assert dane.zbierz(conn, "2027-04").k_21 == Decimal("20000.00")
 
-    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka")
+    uslugi_rejestr_vat.anuluj_przemieszczenie(cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka")
     with pytest.raises(NieprawidloweDaneError, match="został już anulowany"):
-        uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="znowu")
+        uslugi_rejestr_vat.anuluj_przemieszczenie(cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="znowu")
     assert conn.execute("SELECT anulowany_powod FROM rejestr_vat_przemieszczenie").fetchone() == ("pomyłka",)
 
 
@@ -1097,6 +1100,7 @@ def test_anulowanie_wdt_po_rozliczeniu_otwiera_wysylke_z_powrotem(cfg_i_baza):
     assert rv_przemieszczenia.wiersz_call_off(conn, id_wysylki).zamknieta
 
     uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg,
         conn, kontekst=_kontekst(), dowod="WEW/2028/0001", powod="rozliczono omyłkowo"
     )
 
@@ -1127,6 +1131,30 @@ def test_anulowanie_wysylki_bez_zdarzen_zdejmuje_ja_z_vat_ue(cfg_i_baza):
 
     assert vat_dane.zbierz(conn, "2027-01").pozycje == {}
     assert rv_przemieszczenia.otwarte(conn) == ()
+
+
+def test_zapis_wnt_w_zamknietym_miesiacu_odmawia_bez_wiersza(cfg_i_baza):
+    """WNT z 20.04.2027 ma obowiązek 15.05, więc wchodzi w maj. Maj zamknięty: odmowa, bez wiersza i bez numeru WEW."""
+    cfg, conn = cfg_i_baza
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2027-05')")
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError, match="jest zamknięty") as blad:
+        uslugi_rejestr_vat.zapisz_przemieszczenie(
+            cfg,
+            conn,
+            kontekst=_kontekst(),
+            rodzaj="wnt",
+            data="2027-04-20",
+            kraj="DE",
+            nr_vat_ue="DE123456789",
+            wartosc="100000,00",
+            stawka="23",
+            odliczenie="tak",
+        )
+
+    assert blad.value.kod == "rejestr_vat.zamkniety_miesiac"
+    assert _liczba(conn, "rejestr_vat_przemieszczenie") == 0
 
 
 def _wiersze_csv(sciezka) -> list[dict[str, str]]:
@@ -1239,6 +1267,7 @@ def test_anulowanie_wylaczenia_nie_dopisuje_zdania_o_jpk_ani_vat_ue(cfg_i_baza, 
     monkeypatch.setattr(uslugi_vat_ue, "zlozona", lambda _conn, _okres: True)
 
     komunikat = uslugi_rejestr_vat.anuluj_przemieszczenie(
+        cfg,
         conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka"
     )
 
@@ -1415,10 +1444,11 @@ def test_wylaczenie_z_zywym_ustaniem_nie_anuluje_sie_bez_wdt(cfg_i_baza):
     )
     with pytest.raises(NieprawidloweDaneError, match="Najpierw anuluj ten WDT"):
         uslugi_rejestr_vat.anuluj_przemieszczenie(
+            cfg,
             conn, kontekst=_kontekst(), dowod="WEW/2027/0001", powod="pomyłka"
         )
 
-    uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="pomyłka")
+    uslugi_rejestr_vat.anuluj_przemieszczenie(cfg, conn, kontekst=_kontekst(), dowod="WEW/2027/0002", powod="pomyłka")
     assert uslugi_rejestr_vat.otwarte_wylaczenia(conn).startswith("WEW/2027/0001  wyjazd 2027-02-10")
     assert dane.zbierz(conn, "2027-03").k_21 == Decimal("0")
 

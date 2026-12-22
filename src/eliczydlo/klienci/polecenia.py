@@ -2732,6 +2732,7 @@ def zapisz_dokument_wewnetrzny(
     okna woła każde zlecenie jako `(cfg, conn, ...)`; sama usługa go nie potrzebuje.
     Pola przychodzą jako napisy z formularza (pusty wybór to brak odpowiedzi)."""
     return uslugi_rejestr_vat.zapisz_dokument_wewnetrzny(
+        cfg,
         conn,
         kontekst=kontekst,
         rodzaj=rodzaj,
@@ -2756,7 +2757,7 @@ def anuluj_dokument_wewnetrzny(
     """Anulowanie dokumentu wewnętrznego VAT po numerze `WEW/RRRR/NNNN`: ta sama funkcja co
     `rejestr-vat dokument-wewnetrzny-anuluj`, okno i strona. `cfg` stoi pierwszy z tego samego powodu co
     w `zapisz_dokument_wewnetrzny`. Odmowa (brak numeru, brak powodu, już anulowany) zostaje bez zmian w bazie."""
-    return uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(conn, kontekst=kontekst, dowod=dowod, powod=powod)
+    return uslugi_rejestr_vat.anuluj_dokument_wewnetrzny(cfg, conn, kontekst=kontekst, dowod=dowod, powod=powod)
 
 
 def zapisz_raport_kasy(
@@ -12257,7 +12258,7 @@ def anuluj_przemieszczenie(
 ) -> str:
     """Anulowanie przemieszczenia WDT, WNT albo wyłączenia po numerze `WEW/RRRR/NNNN`: ta sama funkcja co
     `rejestr-vat przemieszczenie-anuluj`, okno i strona. Cofnięcia nie ma; poprawny wpis wystawia się od nowa."""
-    return uslugi_rejestr_vat.anuluj_przemieszczenie(conn, kontekst=kontekst, dowod=dowod, powod=powod)
+    return uslugi_rejestr_vat.anuluj_przemieszczenie(cfg, conn, kontekst=kontekst, dowod=dowod, powod=powod)
 
 
 def anuluj_call_off(
