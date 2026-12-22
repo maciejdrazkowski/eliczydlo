@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Szczegóły faktury zakupu pokazują „Nie”, a nie „Tak”, dla reguły bez środka trwałego. Wcześniej zaznaczenie zamieniało napis „nie” na prawdę, więc wiersz idzie do K_40/K_41 zamiast K_42/K_43.
 - Kurs VAT dla dostawy towaru z art. 17 da się pobrać bez daty zapłaty: dzień obowiązku to dzień dostawy. Wcześniej okno i strona odmawiały, dopóki nie podano zapłaty.
 - Pytanie o zwolnienie u dostawcy od 1.01.2027 (import usług, dostawa towaru z art. 17, formularz, okno i pomoc CLI) wymienia też przepisy wydane na podstawie art. 82 ust. 3, bo art. 17 ust. 1k wyłącza pkt 4 i 5 również dla nich.
 - Dostawa towaru z art. 17 ust. 1 pkt 5 przyjmuje adres dostawcy w tym samym zapisie faktury zakupu. Wcześniej program odmawiał i kierował do polecenia `kpir zaksieguj adres-dostawcy`.

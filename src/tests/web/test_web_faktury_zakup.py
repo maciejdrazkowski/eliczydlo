@@ -1618,6 +1618,31 @@ def test_regula_czesciowa_bez_zrodla_to_odmowa_przed_zapisem(
 
 @pokrywa_mutacje("dodaj_regule_zakupu")
 @JDG
+def test_szczegoly_pokazuja_nie_dla_reguly_bez_srodka_trwalego(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """E124 critical: reguła z `srodek_trwaly = 0` niesie napis "nie", który w szablonie był prawdą w Jinja, więc
+    zaznaczenie wypadało na "Tak". Teraz zaznacza "Nie" i nie zaznacza "Tak" (reguła bez środka: K_40/K_41 vs K_42/K_43)."""
+    klient.post(
+        "/faktury-zakup/regula-dodaj",
+        data={
+            **_podstawa(csrf_sesji),
+            "nip": "1112223344",
+            "kolumna_kosztu": "15",
+            "odliczenie": "pelne",
+            "proporcja": "",
+            "srodek_trwaly": "nie",
+        },
+    )
+    wstaw_fakture_zakupu(baza_ksiegowa, sprzedawca_nip="1112223344")
+
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+
+    assert re.search(r'name="srodek_trwaly" value="nie"[^>]*checked', html)
+    assert not re.search(r'name="srodek_trwaly" value="tak"[^>]*checked', html)
+
+
+@JDG
 def test_regula_zapisana_na_stronie_zostaje_w_bazie_i_w_dzienniku(
     klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
 ):
