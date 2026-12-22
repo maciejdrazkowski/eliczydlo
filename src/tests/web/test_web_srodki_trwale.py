@@ -452,12 +452,6 @@ def test_przyjecie_jednorazowe_pobiera_kurs_i_pilnuje_limitu_50_000_euro(
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly WHERE metoda_amortyzacji = 'jednorazowa'") == 1
 
 
-@pokrywa_mutacje("dodaj_wyposazenie")
-def test_wyposazenie_zapisuje_pozycje_ewidencji(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Wyposażenie ze strony: pozycja w ewidencji z datą przyjęcia i ceną. Ta sama usługa co CLI
-    `wyposazenie dodaj`; odmowa bez daty przyjęcia nie zostawia pozycji."""
-    dane = {
-        "csrf": csrf_sesji,
 def _znacznik_przed(strona: str, znacznik: str) -> str:
     """Znacznik HTML, w którym stoi `znacznik`: od `<` przed nim do najbliższego `>`."""
     poczatek = strona.index(znacznik)
@@ -476,6 +470,12 @@ def test_formularze_samochodu_i_wyposazenia_nie_sa_htmx(klient, konto, zegar, us
         assert "hx-" not in formularz, formularz
 
 
+@pokrywa_mutacje("dodaj_wyposazenie")
+def test_wyposazenie_zapisuje_pozycje_ewidencji(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Wyposażenie ze strony: pozycja w ewidencji z datą przyjęcia i ceną. Ta sama usługa co CLI
+    `wyposazenie dodaj`; odmowa bez daty przyjęcia nie zostawia pozycji."""
+    dane = {
+        "csrf": csrf_sesji,
         "token_operacji": TOKEN + "w",
         "nazwa": "Monitor 27 cali",
         "data_nabycia": "2027-03-02",
