@@ -545,6 +545,18 @@ def _caly_numer(numer: str, opis: str) -> bool:
     )
 
 
+def _uwaga_przed_wystawieniem(wiersz: sqlite3.Row, data_waluty: date) -> str:
+    """Dopisek, gdy zapłata jest datowana przed wystawieniem faktury zakupu. Taka zapłata nie może być jej zapłatą
+    bez potwierdzenia, więc obniża pewność. Faktura bez daty wystawienia nie daje podstawy do takiego wniosku."""
+    wystawiona = wiersz["data_wystawienia"]
+    if not wystawiona or data_waluty.isoformat() >= str(wystawiona)[:10]:
+        return ""
+    return (
+        f"; płatność z {data_waluty.isoformat()} jest sprzed wystawienia faktury ({str(wystawiona)[:10]}), "
+        "więc nie dopasowuje się sama"
+    )
+
+
 def _dopasuj_zakup(
     conn: sqlite3.Connection, kwota_abs: Decimal, opis: str, data_waluty: date, waluta: str
 ) -> Kandydat | None:
@@ -562,7 +574,7 @@ def _dopasuj_zakup(
     # `_dopasuj_sprzedaz` (druga zapłata o tej samej kwocie/opisie ma
     # trafić do ręcznego przejrzenia, nie zaklaimować tę samą fakturę ponownie).
     surowi = conn.execute(
-        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, "
+        "SELECT id, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, brutto, data_wystawienia, "
         "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
         "FROM faktura_zakupu WHERE ABS(CAST(brutto AS REAL) - ?) < 0.005 AND waluta = ? "
         "AND id NOT IN (SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE faktura_zakupu_id IS NOT NULL) "
@@ -619,16 +631,18 @@ def _dopasuj_zakup(
         # tylko nieustalony: dopisek zostaje w `powod`, a pewności nie obniża.
         uwaga_105a = _uwaga_mpp_105a(conn, w, data_waluty, opis)
         ryzyko_105a = bool(uwaga_105a) and czy_mpp_z_dokumentu(w["sciezka_xml"]) is True
+        uwaga_przed = _uwaga_przed_wystawieniem(w, data_waluty)
         return Kandydat(
             faktura_id=w["id"],
             typ="zakup",
             numer=w["numer_faktury"] or f"id={w['id']}",
-            pewnosc="niepewne" if uwaga_108g or ryzyko_105a else "pewne",
+            pewnosc="niepewne" if uwaga_108g or ryzyko_105a or uwaga_przed else "pewne",
             powod=(
                 " oraz ".join(powody)
                 + f"; kwota {kwota_abs} zgodna z brutto faktury"
                 + uwaga_108g
                 + uwaga_105a
+                + uwaga_przed
             ),
         )
     if len(silne) > 1:
@@ -660,6 +674,7 @@ def _dopasuj_zakup(
                 f"jedyna faktura zakupu z pasującą kwotą {kwota_abs}, "
                 "brak potwierdzenia numerem/NIP w opisie"
                 + dopisek_nip
+                + _uwaga_przed_wystawieniem(w, data_waluty)
                 + _uwagi_zakupu(conn, w, opis, data_waluty)
             ),
         )

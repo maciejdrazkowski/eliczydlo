@@ -392,7 +392,8 @@ def test_seria_sklejona_z_poprzedzajacym_znakiem_nie_jest_numerem(conn):
 
 
 def test_pewne_zakup_gdy_numer_faktury_dostawcy_w_opisie(conn):
-    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    # Faktura wystawiona przed zapłatą (2026-09-05): pewność wymaga, by płatność była po wystawieniu.
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-09-01")
     conn.execute("UPDATE faktura_zakupu SET numer_faktury = 'FAKT/555/2026' WHERE id = ?", (faktura_id,))
     conn.commit()
     pozycja_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Platnosc za FAKT/555/2026")
@@ -457,7 +458,7 @@ def test_faktura_juz_dopasowana_nie_jest_kandydatem_dla_drugiej_wplaty(conn):
 
 
 def test_faktura_zakupu_juz_dopasowana_nie_jest_kandydatem_dla_drugiej_platnosci(conn):
-    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00")
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-08-25")
     conn.execute("UPDATE faktura_zakupu SET numer_faktury = 'FAKT/1/2026' WHERE id = ?", (faktura_id,))
     conn.commit()
     pierwsza_id = _dodaj_pozycje(conn, kwota=Decimal("-1230.00"), opis="Platnosc za FAKT/1/2026", data_waluty="2026-09-01")
@@ -1019,3 +1020,52 @@ def test_zakup_oplacony_gotowka_nie_jest_kandydatem_na_przelew_z_nip(conn):
     )
 
     assert dop.dopasuj_pozycje(conn, pozycja_id) is None
+
+
+def test_zaplata_sprzed_wystawienia_faktury_nie_jest_pewna_nawet_z_numerem(conn):
+    """C001#8: faktura zakupu 1000,00 zł netto + 230,00 zł VAT = 1230,00 zł brutto, z numerem FAKT/9/2026 w
+    fakturze, wystawiona 2026-02-20. Przelew 1230,00 zł z 2026-02-10 z tym numerem w tytule jest sprzed wystawienia
+    i nie może być zapłatą tej faktury bez potwierdzenia. Przed poprawką było „pewne”, po poprawce „niepewne”
+    z dopiskiem o dacie."""
+    faktura_id = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-02-20")
+    conn.execute("UPDATE faktura_zakupu SET numer_faktury = 'FAKT/9/2026' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Platnosc za FAKT/9/2026", data_waluty="2026-02-10"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "sprzed wystawienia faktury (2026-02-20)" in kandydat.powod
+
+
+def test_zaplata_sprzed_wystawienia_faktury_dopisuje_date_przy_samym_nip(conn):
+    """Ta sama faktura 1230,00 zł z 2026-02-20, przelew z 2026-02-10 tylko z NIP dostawcy. Kandydat zostaje do
+    przejrzenia z dopiskiem, że płatność jest sprzed wystawienia; bez dopisku trudno było to odróżnić."""
+    _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-02-20")
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Platnosc dla dostawcy NIP 1112223344", data_waluty="2026-02-10"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert kandydat.pewnosc == "niepewne"
+    assert "sprzed wystawienia faktury (2026-02-20)" in kandydat.powod
+
+
+def test_zaplata_po_wystawieniu_faktury_nadal_jest_kandydatem_niepewnym(conn):
+    """Kontrola granicy dla poprawki sprzed wystawienia: ta sama faktura 1230,00 zł z 2026-02-20 i przelew
+    z 2026-02-25 z NIP w tytule to nadal kandydat, ale „niepewne” (sam NIP nie wystarcza do pewnego dopasowania)."""
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2026-02-20")
+    pozycja_id = _dodaj_pozycje(
+        conn, kwota=Decimal("-1230.00"), opis="Platnosc dla dostawcy NIP 1112223344", data_waluty="2026-02-25"
+    )
+
+    kandydat = dop.dopasuj_pozycje(conn, pozycja_id)
+
+    assert kandydat is not None
+    assert kandydat.faktura_id == faktura
+    assert kandydat.pewnosc == "niepewne"
