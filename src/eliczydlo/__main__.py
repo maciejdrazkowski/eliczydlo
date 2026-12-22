@@ -11994,7 +11994,7 @@ def _polecenie_backup_integralnosc(args: argparse.Namespace) -> int:
 
 def _polecenie_backup_pliki(args: argparse.Namespace) -> int:
     """`backup pliki` — kopia `20_BIEZACE` i `dane/eksport` do celów
-    szyfrowanych z weryfikacją `rclone check`. Ślad w dzienniku zostaje
+    szyfrowanych z weryfikacją `rclone cryptcheck`. Ślad w dzienniku zostaje
     także po niepowodzeniu."""
     from eliczydlo.core import backup
     from eliczydlo.uslugi import backup as uslugi_backup
@@ -20929,7 +20929,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     backup_sub.add_parser(
         "pliki",
-        help="kopia 20_BIEZACE i dane/eksport do celów crypt, weryfikacja rclone check",
+        help="kopia 20_BIEZACE i dane/eksport do celów crypt, weryfikacja rclone cryptcheck",
     )
 
     # --- ustawienia ---

@@ -1,7 +1,7 @@
 """Próbne odtworzenie zrzutu bazy.
 
 Backup, którego nikt nigdy nie odtworzył, nie jest backupem — jest
-plikiem o uspokajającej nazwie. `rclone check` po wysyłce dowodzi, że
+plikiem o uspokajającej nazwie. `rclone cryptcheck` po wysyłce dowodzi, że
 bajty doszły; nie dowodzi, że plik otworzy się jako baza i że są w nim
 wpisy księgi. Te testy sprawdzają dokładnie tę drugą rzecz, łącznie z
 przypadkiem, w którym zrzut jest uszkodzony."""

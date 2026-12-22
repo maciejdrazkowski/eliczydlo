@@ -17,7 +17,7 @@ Projekt — trzy zasady:
 3. Cele są listą w konfiguracji (`[[backup.cele]]`) — dodanie drugiego
    celu to zmiana config.toml, nie tego modułu.
 
-Po każdej wysyłce wynik jest weryfikowany `rclone check` — niezgodność
+Po każdej wysyłce wynik jest weryfikowany `rclone cryptcheck` — niezgodność
 (albo błąd samego rclone) to `BackupError`, nie cichy sukces.
 """
 
@@ -123,7 +123,7 @@ def segment_podmiotu(cfg: Konfiguracja) -> str:
     kopiuje się razem z resztą pliku, a `{root}/db` nie ma segmentu
     podmiotu i nazwa zrzutu to sam czas UTC. Dwa podmioty wskazujące ten
     sam remote crypt mieszały tam swoje zrzuty i eksporty,
-    nierozróżnialne po nazwie — a `rclone check` pokazywał drugiemu
+    nierozróżnialne po nazwie — a `rclone cryptcheck` pokazywał drugiemu
     niezgodność, której nie spowodował.
 
     Brak NIP-u to odmowa z instrukcją, nie zrzut bez segmentu: kopia,
@@ -325,7 +325,7 @@ def _rclone_wyslij_i_zweryfikuj(
 ) -> None:
     """Kopiuje `lokalny_katalog` (opcjonalnie tylko plik `include`) do
     `zdalna_sciezka` przez `rclone copy`, po czym weryfikuje wynik
-    `rclone check`. Niezgodność albo błąd rclone = `BackupError` — cicha
+    `rclone cryptcheck`. Niezgodność albo błąd rclone = `BackupError` — cicha
     "wysyłka" bez weryfikacji nie jest backupem."""
     filtr = ["--include", include] if include else []
 
@@ -344,8 +344,10 @@ def _rclone_wyslij_i_zweryfikuj(
     # zapasowa ma zatrzymać plik usunięty lokalnie;
     # bez tej flagi jeden skasowany
     # skan w 20_BIEZACE czerwieniłby każdy kolejny `backup pliki`.
+    # Zwykły `check` na remote crypt nie ma skąd wziąć sum (crypt ich nie zwraca), więc
+    # porównuje tylko rozmiary. `cryptcheck` odszyfrowuje nonce i sprawdza sumy podkładu.
     sprawdz = _rclone_uruchom(
-        cfg, ["check", "--one-way", str(lokalny_katalog), zdalna_sciezka, *filtr]
+        cfg, ["cryptcheck", "--one-way", str(lokalny_katalog), zdalna_sciezka, *filtr]
     )
     if sprawdz.returncode == _RCLONE_KOD_BLAD_PRZEJSCIOWY:
         # Osobne zdanie, nie tylko osobna klasa: kod 5 znaczy, że
@@ -357,14 +359,14 @@ def _rclone_wyslij_i_zweryfikuj(
         # niepotwierdzonego jako spełniony. Oba wnioski są fałszywe, więc
         # zdanie mówi dokładnie tyle, ile wiadomo.
         raise BackupError(
-            f"rclone check dla '{zdalna_sciezka}' nie doszedł do skutku "
+            f"rclone cryptcheck dla '{zdalna_sciezka}' nie doszło do skutku "
             f"(kod {sprawdz.returncode}, błąd przejściowy) — kopia mogła zostać "
             "wysłana, ale NIE jest zweryfikowana: "
             f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}", kod="backup.cel_niedostepny"
         )
     if sprawdz.returncode != 0:
         raise BackupError(
-            f"rclone check dla '{zdalna_sciezka}' wykrył niezgodność "
+            f"rclone cryptcheck dla '{zdalna_sciezka}' wykrył niezgodność "
             f"(kod {sprawdz.returncode}) — backup NIE jest zweryfikowany: "
             f"{sprawdz.stderr.strip() or sprawdz.stdout.strip()}", kod="backup.rclone_check_niezgodnosc"
         )
@@ -377,7 +379,7 @@ def wyslij_do_celow(
 ) -> list[str]:
     """Wysyła zrzut bazy (`zrzut`), eksporty tekstowe (`dane/eksport/`
     domyślnie) i kopie załączników (`dane/zalaczniki/`, gdy są) do aktywnych celów z config.toml przez rclone, z
-    weryfikacją `rclone check` po każdej wysyłce.
+    weryfikacją `rclone cryptcheck` po każdej wysyłce.
 
     Cel z `szyfrowanie_wymagane = true` (domyślne i jedyne obsługiwane
     ustawienie na razie) odmawia wysyłki, dopóki remote rclone typu
@@ -412,7 +414,7 @@ def wyslij_do_celow(
         root = cel.sciezka.rstrip("/")
         # Segment podmiotu MIĘDZY korzeniem celu a `db`/`eksport`:
         # `[[backup.cele]] sciezka` kopiuje się razem z resztą config.toml,
-        # więc bez tego dwa podmioty piszą w jeden katalog. `rclone check`
+        # więc bez tego dwa podmioty piszą w jeden katalog. `rclone cryptcheck`
         # niżej dostaje tę samą ścieżkę, więc weryfikacja też jest per
         # podmiot — inaczej drugi podmiot zbierałby niezgodności, których
         # nie spowodował.
