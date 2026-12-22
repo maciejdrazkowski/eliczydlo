@@ -249,16 +249,21 @@ def test_zlozenie_drugi_raz_tym_samym_tokenem_nie_dopisuje_wiersza(
 ):
     _zasiej_zwolnienie(ustawienia, baza_ksiegowa)
     _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-04")
-    drugi = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-05")
+    drugi = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-04")
 
     assert drugi.status_code == 200
-    # Odpowiedź to zapisany wynik pierwszego wysłania (data 2026-05-04), a nie odmowa usługi „już odnotowane z dnia
-    # 04.05.2026”, którą dostałoby drugie wysłanie z inną datą, gdyby token nie działał.
+    # Odpowiedź to zapisany wynik pierwszego wysłania, a nie odmowa usługi „już odnotowane z dnia 04.05.2026”, którą
+    # dostałoby drugie wysłanie, gdyby token nie działał.
     assert "Odnotowano złożenie informacji za 1. kwartał 2026 r. z dnia 2026-05-04." in drugi.text
-    assert "To wynik wcześniejszego wysyłania" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     assert "komunikat-blad" not in drugi.text
     assert "już odnotowane" not in drugi.text
     assert wiersze(ustawienia, "SELECT count(*) FROM sme_informacja_zlozona") == [(1,)]
+
+    # Inna data z tym samym tokenem to nowe wysłanie, więc odmawia usługa, a wpis zostaje bez zmian.
+    inna_data = _post(klient, csrf_sesji, f"{ADRES}/zlozenie", TOKEN, rok="2026", kwartal="1", data="2026-05-05")
+    assert "już odnotowane z dnia 04.05.2026" in inna_data.text
+    assert wiersze(ustawienia, "SELECT count(*), min(data_zlozenia) FROM sme_informacja_zlozona") == [(1, "2026-05-04")]
 
 
 def test_zlozenie_przed_koncem_kwartalu_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
