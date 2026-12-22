@@ -82,6 +82,16 @@ def _data_wymagana(tekst: str, nazwa: str) -> date:
     return data
 
 
+def _tak_nie_albo_brak(tekst: str) -> bool | None:
+    """Odpowiedź tak/nie z formularza; pusta to brak odpowiedzi (`None`), a nie „nie”. Inny napis to odmowa."""
+    odpowiedz = tekst.strip().lower()
+    if not odpowiedz:
+        return None
+    if odpowiedz not in ("tak", "nie"):
+        raise ValueError("Pole podatnika VAT: wpisz tak albo nie.")
+    return odpowiedz == "tak"
+
+
 def _liczba_albo_brak(tekst: str, nazwa: str) -> int | None:
     """Liczba całkowita albo brak (pusty tekst); zły napis to odmowa z nazwą pola."""
     if not tekst.strip():
@@ -638,9 +648,10 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str = Form(""),
     data: str = Form(""),
     kwota: str = Form(""),
+    podatnik_vat: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota})
+        uzupelnij({"wspólnik": wspolnik, "data": data, "kwota": kwota, "podatnik VAT": podatnik_vat})
         wynik = polecenia.zapisz_pozyczke_wspolnika(
             kon.cfg,
             kon.conn,
@@ -649,6 +660,7 @@ def zapisz_pozyczke_wspolnika(
             wspolnik=wspolnik,
             data=_data_wymagana(data, "data umowy"),
             kwota=parsuj_kwote(kwota),
+            podatnik_vat=_tak_nie_albo_brak(podatnik_vat),
         )
         return (
             f"Zapisano pożyczkę z {wynik.data.strftime('%d.%m.%Y')}, {wynik.kwota:.2f} zł. "

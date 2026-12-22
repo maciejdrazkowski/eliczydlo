@@ -7057,10 +7057,12 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str,
     data: date,
     kwota: Decimal,
+    podatnik_vat: bool | None = None,
 ) -> uslugi_pozyczka.WynikPozyczkiWspolnika:
     """„Pożyczka między spółką a wspólnikiem”: wpis pożyczki z komunikatem PCC (zwolnienie od
-    pożyczki wspólnika, art. 9 pkt 10 lit. i, albo 0,5 % płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
-    `cfg` jak przy dywidendzie."""
+    pożyczki wspólnika, art. 9 pkt 10 lit. i; dla wspólnika zwolnienie przy podatniku VAT, art. 2 pkt 4 lit. b,
+    a w pozostałych przypadkach podatek płaci wspólnik, art. 4 pkt 7 ustawy o PCC).
+    `podatnik_vat` wymagany przy `dla_wspolnika`. `cfg` jak przy dywidendzie."""
     return uslugi_pozyczka.zapisz_pozyczke_wspolnika(
         cfg,
         conn,
@@ -7069,6 +7071,7 @@ def zapisz_pozyczke_wspolnika(
         wspolnik=wspolnik,
         data=data,
         kwota=kwota,
+        podatnik_vat=podatnik_vat,
     )
 
 

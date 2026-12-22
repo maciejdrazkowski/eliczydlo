@@ -14384,6 +14384,7 @@ def _polecenie_place_pozyczka_wspolnika(args: argparse.Namespace) -> int:
             wspolnik=args.wspolnik,
             data=args.data,
             kwota=args.kwota,
+            podatnik_vat=None if args.podatnik_vat is None else args.podatnik_vat == "tak",
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -22317,7 +22318,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     place_pozyczka = place_sub.add_parser(
         "pozyczka-wspolnika",
-        help="pożyczka spółki z wspólnikiem: zwolniona od wspólnika, a dla wspólnika 0,5 %% płaci wspólnik (PCC art. 4 pkt 7)",
+        help="pożyczka spółki z wspólnikiem: zwolniona od wspólnika; dla wspólnika zwolniona, gdy spółka jest podatnikiem VAT, a w pozostałych przypadkach 0,5 %% płaci wspólnik (PCC art. 2 pkt 4 lit. b, art. 4 pkt 7)",
     )
     place_pozyczka.add_argument(
         "--kierunek", required=True, choices=list(uslugi_pozyczka.KIERUNKI),
@@ -22326,6 +22327,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_pozyczka.add_argument("--wspolnik", required=True, metavar="NAZWA")
     place_pozyczka.add_argument("--data", required=True, type=date.fromisoformat, metavar="RRRR-MM-DD")
     place_pozyczka.add_argument("--kwota", required=True, type=parsuj_kwote, metavar="ZŁ")
+    place_pozyczka.add_argument(
+        "--podatnik-vat", choices=["tak", "nie"], default=None,
+        help="wymagane przy dla_wspolnika: czy spółka udziela pożyczki jako podatnik VAT",
+    )
     place_pit8 = place_sub.add_parser(
         "pit8", help="PIT-8C: program jej nie wystawia, podaje, gdzie złożyć"
     )

@@ -512,11 +512,51 @@ def test_pozyczka_dla_wspolnika_mowi_ze_placi_wspolnik(klient, konto, csrf_sesji
         wspolnik="Wspólnik Pierwszy",
         data="2027-03-10",
         kwota="50000,50",
+        podatnik_vat="nie",
     )
 
     assert odp.status_code == 200, odp.text
     assert "płaci wspólnik" in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("dla_wspolnika", 5000050)]
+
+
+@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_pozyczka_dla_wspolnika_od_podatnika_vat_jest_zwolniona_przy_100_000_zl(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="dla_wspolnika",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="100000",
+        podatnik_vat="tak",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text
+    assert "zwolniona z PCC" in tekst_widoczny(odp.text)
+    assert "płaci wspólnik" not in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("dla_wspolnika", 10000000)]
+
+
+@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_pozyczka_dla_wspolnika_bez_odpowiedzi_o_podatniku_vat_to_odmowa(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="dla_wspolnika",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="100000",
+    )
+
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "podatnik VAT" in tekst_widoczny(odp.text)
+    assert wiersze(ustawienia, "SELECT count(*) FROM pozyczka_wspolnika") == [(0,)]
 
 
 @pokrywa_mutacje("zapisz_pozyczke_wspolnika")

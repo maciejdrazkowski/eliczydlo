@@ -55,6 +55,7 @@ from eliczydlo.gui.watek_zdalny import PlikZLaptopa
 from eliczydlo.uslugi.dywidenda import StanRyczaltu, WynikDywidendy, WynikOdsetek
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi import rezydencja as uslugi_rezydencja
+from eliczydlo.podatki.pcc import POZYCZKA_DLA_WSPOLNIKA
 from eliczydlo.uslugi.pozyczka_wspolnika import KIERUNKI, WynikPozyczkiWspolnika
 from eliczydlo.uslugi.rezydencja import OSOBY as OSOBY_REZYDENCJI, Rezydencja
 from eliczydlo.uslugi.place import PlikPit4R, WierszPit11, WynikPit11
@@ -924,6 +925,20 @@ class EkranDeklaracjePlace(QWidget):
         wybor, ok = QInputDialog.getItem(self, "Pożyczka z wspólnikiem", "Kto pożycza:", opisy, 0, False)
         if not ok:
             return
+        kierunek = list(KIERUNKI)[opisy.index(wybor)]
+        podatnik_vat: bool | None = None
+        if kierunek == POZYCZKA_DLA_WSPOLNIKA:
+            # Bez domyślnej odpowiedzi: od niej zależy zwolnienie z PCC, a program nie zgaduje.
+            odpowiedz, ok = QInputDialog.getText(
+                self, "Pożyczka z wspólnikiem", "Czy spółka udziela pożyczki jako podatnik VAT (tak albo nie):"
+            )
+            if not ok:
+                return
+            odpowiedz = odpowiedz.strip().lower()
+            if odpowiedz not in ("tak", "nie"):
+                QMessageBox.warning(self, "Pożyczka z wspólnikiem", "Popraw pole: wpisz tak albo nie.")
+                return
+            podatnik_vat = odpowiedz == "tak"
         pola = (
             ("Wspólnik:", "wspolnik"),
             ("Dzień umowy (RRRR-MM-DD):", "data"),
@@ -947,10 +962,11 @@ class EkranDeklaracjePlace(QWidget):
             _POL_POZYCZKA,
             polecenia.zapisz_pozyczke_wspolnika,
             opis="Pożyczka z wspólnikiem",
-            kierunek=list(KIERUNKI)[opisy.index(wybor)],
+            kierunek=kierunek,
             wspolnik=wpisane["wspolnik"],
             data=data,
             kwota=kwota,
+            podatnik_vat=podatnik_vat,
         )
 
     def _rezydencja_odbiorcy(self) -> None:

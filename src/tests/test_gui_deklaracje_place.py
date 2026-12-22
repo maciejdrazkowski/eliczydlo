@@ -8,6 +8,7 @@ złożeń) i na dysku (plik PIT-4R w katalogu programu).
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 from datetime import date
 from decimal import Decimal
@@ -18,7 +19,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
@@ -659,6 +660,94 @@ def test_pozyczka_wspolnika_zapisuje_wiersz_i_pokazuje_komunikat(qtbot, watek, m
     finally:
         conn.close()
     assert [tuple(w) for w in wiersze] == [("od_wspolnika", 2000000)]
+
+
+def test_pozyczka_dla_wspolnika_pyta_o_podatnika_vat_i_zwalnia_przy_tak(qtbot, watek, monkeypatch):
+    cfg, kolejka, sciezka_bazy = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    # Kolejno: odpowiedź o podatniku VAT, wspólnik, data, kwota (100 000 zł = 10 000 000 gr).
+    odpowiedzi = iter(["tak", "Wspólnik Pierwszy", "2027-03-10", "100000"])
+    monkeypatch.setattr(
+        QInputDialog,
+        "getItem",
+        lambda *a, **k: (KIERUNKI[pcc.POZYCZKA_DLA_WSPOLNIKA], True),
+    )
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: (next(odpowiedzi), True))
+
+    ekran._pozyczka_wspolnika()
+    _czekaj(qtbot, ekran)
+
+    assert "zwolniona z PCC" in ekran._werdykt_wyniku.text()
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze = conn.execute("SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze] == [("dla_wspolnika", 10000000)]
+
+
+def test_adres_pit11_w_oknie_idzie_przez_adapter_z_kluczami_dialogu(qtbot, watek, monkeypatch):
+    """Klucze `_AdresDialog.dane()` muszą mieścić się w sygnaturze `polecenia.ustaw_adres_pit11`, inaczej
+    błąd wychodzi dopiero przy zapisie. Dialog jest podstawiony, zapis idzie przez `_kontekst.wyslij`."""
+    cfg, kolejka, _ = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    wpisane = {
+        "PESEL": "44051401458",
+        "miejscowość": "Warszawa",
+        "kod pocztowy": "00-950",
+        "kod urzędu": "0202",
+        "nr lokalu": "5",
+    }
+
+    def _wypelnij_i_zatwierdz(self):
+        for etykieta, tekst in wpisane.items():
+            self._pola[etykieta].setText(tekst)
+        return QDialog.DialogCode.Accepted
+
+    wyslane: list[tuple[object, dict]] = []
+    monkeypatch.setattr(_AdresDialog, "exec", _wypelnij_i_zatwierdz)
+    monkeypatch.setattr(ekran, "_rok_albo_komunikat", lambda: 2026)
+    monkeypatch.setattr(
+        ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, **kw: wyslane.append((polecenie, kw))
+    )
+
+    ekran._ustaw_adres()
+
+    assert len(wyslane) == 1
+    polecenie, kw = wyslane[0]
+    assert polecenie is polecenia.ustaw_adres_pit11
+    inspect.signature(polecenie).bind(cfg, None, kontekst=None, **kw)  # TypeError przy rozjazdzie kluczy
+    assert kw["nr_lokalu"] == "5"
+    assert kw["kod_urzedu"] == "0202"
+    assert kw["nr_domu"] is None
+
+
+def test_korekta_pit11_w_oknie_idzie_przez_wystaw_z_korekta(qtbot, watek, monkeypatch):
+    """Przycisk „Korekta PIT-11” musi wysłać `wystaw_pit11` z `korekta=True` i PESEL osoby. Bez tej flagi
+    druga wystawiona informacja nie jest korektą."""
+    cfg, kolejka, _ = watek
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    wyslane: list[tuple[object, dict]] = []
+    monkeypatch.setattr(ekran, "_rok_albo_komunikat", lambda: 2026)
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("44051401458", True))
+    monkeypatch.setattr(
+        ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, **kw: wyslane.append((polecenie, kw))
+    )
+
+    ekran._koryguj_pit11()
+
+    assert len(wyslane) == 1
+    polecenie, kw = wyslane[0]
+    assert polecenie is polecenia.wystaw_pit11
+    inspect.signature(polecenie).bind(cfg, None, kontekst=None, **kw)
+    assert kw["korekta"] is True
+    assert kw["pesel"] == "44051401458"
+    assert kw["rok"] == 2026
+
+
 def test_rezydencja_odbiorcy_w_oknie_zapisuje_wiersz_i_zestawienie_ift(qtbot, watek, monkeypatch):
     cfg, kolejka, sciezka_bazy = watek
     ekran = EkranDeklaracjePlace(cfg, kolejka)
