@@ -338,8 +338,9 @@ def korekta_vat(
                 {
                     "tytul": "Korekta VAT po utracie zwolnienia",
                     "tekst": tekst(
-                        f"Korekta nie ma przeksięgowania: wpis trafi do KPiR w miesiącu po utracie zwolnienia "
-                        f"i zmniejszy koszty roku {rok_korekty}. Zaznacz potwierdzenie, zanim zapiszesz."
+                        "Korekta nie ma przeksięgowania: wpis trafi do KPiR w miesiącu po utracie zwolnienia "
+                        "i zmniejszy koszty roku, do którego należy ten miesiąc. "
+                        "Zaznacz potwierdzenie, zanim zapiszesz."
                     ),
                     "blad": True,
                     "powtorka": False,

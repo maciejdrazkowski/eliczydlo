@@ -571,8 +571,8 @@ class EkranKsiega(QWidget):
         odpowiedz = QMessageBox.question(
             self,
             "Korekta VAT po utracie zwolnienia",
-            f"Zapisać korektę kosztu o VAT za rok {self._rok}? Wpis trafi do KPiR w miesiącu po "
-            "utracie zwolnienia. Drugi wpis za ten sam miesiąc zostanie odrzucony.",
+            "Zapisać korektę kosztu o VAT? Wpis trafi do KPiR w miesiącu po utracie zwolnienia i zmniejszy "
+            "koszty roku, do którego należy ten miesiąc. Drugi wpis za ten sam miesiąc zostanie odrzucony.",
         )
         if odpowiedz == QMessageBox.StandardButton.Yes:
             self.korekta_vat_zadana.emit(self._rok)

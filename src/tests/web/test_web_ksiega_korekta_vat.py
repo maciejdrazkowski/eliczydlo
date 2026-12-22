@@ -23,6 +23,9 @@ def test_korekta_vat_bez_utraty_odmawia_i_nie_zapisuje(klient, csrf_sesji, ustaw
     assert strona.status_code == 200
     assert "Korekta VAT po utracie zwolnienia" in strona.text
     assert "zmniejszy koszty roku, do którego należy ten miesiąc" in strona.text
+    # Etykieta potwierdzenia: bez roku, bo wpis z grudnia idzie do KPiR roku następnego.
+    assert "zmniejszy koszty roku, do którego należy ten miesiąc; nie ma przeksięgowania" in strona.text
+    assert "zmniejszy koszty roku 2026" not in strona.text
 
     odp = klient.post(
         "/ksiega/korekta-vat",
@@ -46,6 +49,9 @@ def test_korekta_vat_bez_potwierdzenia_odmawia_przed_tokenem(klient, csrf_sesji,
     )
     assert bez_potwierdzenia.status_code == 400, bez_potwierdzenia.text
     assert "Zaznacz potwierdzenie" in bez_potwierdzenia.text
+    # Odmowa podaje ten sam sens co etykieta: rok zmniejszany wynika z miesiąca wpisu, nie z roku w widoku.
+    assert "zmniejszy koszty roku, do którego należy ten miesiąc" in bez_potwierdzenia.text
+    assert "zmniejszy koszty roku 2026" not in bez_potwierdzenia.text
     assert "Nie ma czego korygować" not in bez_potwierdzenia.text
 
     z_potwierdzeniem = klient.post(
