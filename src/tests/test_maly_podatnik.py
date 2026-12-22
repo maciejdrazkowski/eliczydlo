@@ -136,7 +136,8 @@ def test_kurs_z_innego_dnia_nie_zostaje_zapisany(conn):
 
 
 def test_v7k_bez_sprzedazy_w_roku_poprzednim_przechodzi_bez_kursu(conn):
-    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
+    # Działalność zaczęła się w 2027 r., więc zero za 2026 r. jest naturalne (C076#9).
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027, od_dzialalnosci=date(2027, 1, 1))
 
 
 def test_v7k_przy_sprzedazy_ponad_limit_jest_odmowa(conn):
@@ -145,6 +146,25 @@ def test_v7k_przy_sprzedazy_ponad_limit_jest_odmowa(conn):
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
     assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+
+
+def test_generuj_jpk_v7k_odmawia_przy_sprzedazy_ponad_limit(conn, tmp_path):
+    """R114#1: samo generowanie JPK_V7K ma odmówić, a nie tylko funkcja sprawdzająca. Sprzedaż 2026 to
+    8 700 000,00 zł brutto przy kursie 4,30; limit 2 mln euro x 4,30 = 8 600 000 zł, więc 8 700 000 zł go przekracza.
+    Bez odmowy w `jpk/v7k.py` (wołanie `wymagaj_maly_podatnik_vat` przed zbieraniem danych) powstałby plik XML
+    i wiersz `jpk_v7k_deklaracja`. `generuj` czyta z `cfg` tylko `data_rozpoczecia`, zanim dojdzie do odmowy."""
+    from types import SimpleNamespace
+
+    from eliczydlo.jpk import v7k as jpk_v7k
+
+    _potwierdz(conn, "4.30")
+    _sprzedaz_2026(conn, "8700000.00")
+    cfg = SimpleNamespace(data_rozpoczecia=date(2020, 1, 1))
+    with pytest.raises(PodatkiError) as blad:
+        jpk_v7k.generuj(conn, cfg, "2027-03")  # type: ignore[arg-type]
+    assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_deklaracja").fetchone()[0] == 0
+    assert list(tmp_path.rglob("*.xml")) == []
 
 
 def test_v7k_przy_sprzedazy_rownej_limitowi_przechodzi(conn):
@@ -195,6 +215,30 @@ def test_cli_zapisuje_kurs_i_pokazuje_go_bez_sieci(tmp_path, monkeypatch, capsys
     capsys.readouterr()
     assert main(["--config", plik, "maly-podatnik", "kurs", "pokaz", "--rok", "2027"]) == 0
     assert "Kurs euro na rok 2027: 4,3770 (tabela 193/A/NBP/2026" in capsys.readouterr().out
+
+
+def test_v7k_bez_ewidencji_za_rok_poprzedni_odmawia_przy_dzialalnosci_sprzed_roku(conn):
+    """C076#9: działalność od 2025 r., rejestr za 2026 r. pusty. Obrót 0,00 zł bez wierszy to brak danych,
+    nie zerowa sprzedaż, więc V7K za 2027 r. ma odmówić. Bez poprawki przechodził."""
+    with pytest.raises(PodatkiError) as blad:
+        podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1))
+    assert blad.value.kod == "podatki.maly_podatnik_brak_ewidencji"
+
+
+def test_v7k_zero_z_ewidencja_przechodzi_przy_dzialalnosci_sprzed_roku(conn):
+    """Ewidencja za 2026 r. istnieje (faktura na 0,00 zł), więc zero jest pewne i V7K przechodzi."""
+    _sprzedaz_2026(conn, "0.00")
+    podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027, od_dzialalnosci=date(2025, 3, 1))
+
+
+def test_metoda_kasowa_bez_ewidencji_odmawia_przy_dzialalnosci_sprzed_roku(conn):
+    """C076#9, ta sama reguła na metodzie kasowej: bez profilu start to `date.min`, więc działalność jest
+    sprzed 2027 r., a obrót 0,00 zł bez wierszy za 2026 r. odmawia."""
+    from eliczydlo.podatki import vat_kasowy
+
+    with pytest.raises(PodatkiError) as blad:
+        vat_kasowy.wymagaj_maly_podatnik_kasowa(conn, rok=2027)
+    assert blad.value.kod == "podatki.maly_podatnik_brak_ewidencji"
 
 
 def test_v7k_spolka_na_ryczalcie_ma_limit_4_mln_euro(conn):

@@ -681,6 +681,7 @@ def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_
         od=date(2026, 10, 1),
         do=date(2027, 12, 31),
         nazwa_okresu="2026/2027",
+        podstawa="pierwszy okres spółki od 1.10.2026",
     )
     try:
         ustal_kartoteke_cit(conn, od=date(2026, 10, 1))

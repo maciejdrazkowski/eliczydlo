@@ -17,15 +17,20 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from PySide6.QtWidgets import QDialog, QDialogButtonBox, QMessageBox
+
 from eliczydlo.bledy import KonfiguracjaError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.podsumowanie_miesiaca import (
     _POL_DANE,
+    _POL_EMAIL,
     EkranPodsumowanieMiesiaca,
+    PodsumowanieMailaDialog,
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.uslugi import podsumowanie as uslugi_podsumowanie
 from tests.conftest import (
     NIP_TESTOWY,
     kontekst_testowy,
@@ -154,6 +159,78 @@ def test_okno_pokazuje_wiersz_sum_z_produkcji(qtbot, tmp_path, pomost_zadan, mon
 
         assert ekran._dane is not None
         assert PRODUKCJA_ZDANIE in ekran._tekst.toPlainText()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_dialog_odbiorcow_nie_wysyla_bez_adresata(qtbot):
+    dialog = PodsumowanieMailaDialog(OKRES)
+    qtbot.addWidget(dialog)
+    wyslij = dialog._przyciski.button(QDialogButtonBox.StandardButton.Ok)
+    assert wyslij.isEnabled() is False
+
+    dialog._pole_odbiorcy.setText("wlasciciel@example.test, ksiegowa@example.test")
+
+    assert wyslij.isEnabled() is True
+    assert dialog.odbiorcy() == ("wlasciciel@example.test", "ksiegowa@example.test")
+
+
+def test_anulowanie_dialogu_wysylki_nie_zleca_listu(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Anulowanie dialogu odbiorców: list nie wychodzi i przyciski nie przechodzą w stan „Pracuję…”."""
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._pole_okres.setText(OKRES)
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran._pokaz()
+
+        monkeypatch.setattr(PodsumowanieMailaDialog, "exec", lambda self: QDialog.DialogCode.Rejected)
+        zlecenia: list[object] = []
+        monkeypatch.setattr(polecenia, "wyslij_podsumowanie_email", lambda *a, **k: zlecenia.append((a, k)))
+
+        ekran._przycisk_email.click()
+
+        assert zlecenia == []
+        assert ekran._przycisk_email.isEnabled() is True
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_akceptacja_dialogu_przekazuje_okres_odbiorcow_i_dopisek(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    cfg, watek, _ = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        ekran = EkranPodsumowanieMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        ekran._pole_okres.setText(OKRES)
+        with pomost_zadan.czekaj_na(qtbot, _POL_DANE):
+            ekran._pokaz()
+
+        monkeypatch.setattr(PodsumowanieMailaDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+        monkeypatch.setattr(PodsumowanieMailaDialog, "odbiorcy", lambda self: ("ksiegowa@example.test",))
+        monkeypatch.setattr(PodsumowanieMailaDialog, "dopisek", lambda self: "Proszę o przegląd")
+        wyslane: list[tuple[object, ...]] = []
+
+        def atrapa(cfg_, conn_, okres, odbiorcy, *, kontekst, tresc=None):
+            wyslane.append((okres, odbiorcy, tresc))
+            return None
+
+        monkeypatch.setattr(polecenia, "wyslij_podsumowanie_email", atrapa)
+        monkeypatch.setattr(uslugi_podsumowanie, "opis_wysylki", lambda wynik: "wysłano")
+        komunikaty: list[tuple[object, ...]] = []
+        monkeypatch.setattr(
+            QMessageBox,
+            "information",
+            lambda *a, **k: komunikaty.append(a) or QMessageBox.StandardButton.Ok,
+        )
+
+        with pomost_zadan.czekaj_na(qtbot, _POL_EMAIL):
+            ekran._przycisk_email.click()
+
+        assert wyslane == [(OKRES, ("ksiegowa@example.test",), "Proszę o przegląd")]
+        assert len(komunikaty) == 1
     finally:
         watek.zatrzymaj()
         watek.wait()
