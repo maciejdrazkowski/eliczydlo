@@ -22,7 +22,8 @@ Program nie rozdziela wpisów na źródła w podstawie: wszystkie idą do sumy.
 
 Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a) odlicza się w kwocie zapłaconej w roku,
 wyliczonej z kartoteki ubezpieczeń (`podatki.skladki_spoleczne`). Przy zbiegu tytułów (działalność płaci
-tylko zdrowotną) składek nie ma. Przy innym tytule ubezpieczenia program odmawia. Składka zdrowotna z art. 30c
+tylko zdrowotną) składek nie ma. Przy innym tytule ubezpieczenia bez zapisanej podstawy preferencyjnej program
+odmawia; z podstawą liczy składki z tego tytułu z kartoteki. Składka zdrowotna z art. 30c
 ust. 2 pkt 2 odlicza się od dochodu liniowego, do limitu rocznego z rejestru
 reguł; to odliczenie robi `pit36l_roczny`. Od dochodu skali program jej nie
 odlicza: art. 30c ust. 2 pkt 2 lit. a obejmuje tylko działalność opodatkowaną
@@ -278,7 +279,8 @@ def zastrzezenia(dane: DaninaSolidarnosciowa) -> tuple[str, ...]:
         "zapłaconej w roku, wyliczonej z kartoteki ubezpieczeń (wiersz „Składki społeczne z działalności "
         "odliczone w roku” w tabeli). Składki niezapłacone nie są odliczone. Przy zbiegu tytułów z umową "
         "o pracę, gdy działalność płaci tylko zdrowotną, składek nie ma. Przy innym tytule "
-        "ubezpieczenia program odmawia obliczenia i nie podaje kwoty.",
+        "ubezpieczenia bez zapisanej podstawy preferencyjnej program odmawia obliczenia i nie podaje kwoty; "
+        "z podstawą liczy składki z tego tytułu z kartoteki.",
         wspolne,
         "Wpisy PIT-40A (roczne obliczenie podatku organu rentowego), PIT-11A i PIT-11 wchodzą do "
         "sumy każdy osobno, także od tego samego płatnika. Program nie sprawdza, czy ten sam "
