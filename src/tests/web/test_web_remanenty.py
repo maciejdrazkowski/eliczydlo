@@ -226,3 +226,40 @@ def test_tor_spolki_nie_ma_remanentow(klient, konto, zegar, ustawienia, forma_pr
     csrf = zaloguj(klient, zegar)
     assert klient.get(f"/remanenty?rok={ROK}").status_code == 404
     assert klient.post("/remanenty/eksport", data={"csrf": csrf, "token_operacji": TOKEN}).status_code == 404
+
+def test_wypelniony_wiersz_bez_nazwy_odmawia_z_numerem():
+    """Wiersz 2: 10 szt. po 500,00 zł, czyli 5000,00 zł, bez nazwy. Przed poprawką wiersz był
+    cicho pomijany i spis wychodził na 25,00 zł zamiast 5025,00 zł."""
+    wiersze = [("Mąka", "10", "kg", "2,50", ""), ("", "10", "", "500,00", "")]
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zbierz_spis(wiersze, spis_pusty=False)
+    assert blad.value.kod == "remanent.pozycja_bez_nazwy"
+    assert "Wiersz 2" in str(blad.value)
+
+def test_wypelniony_wiersz_bez_nazwy_przy_spisie_pustym_odmawia():
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zbierz_spis([("", "10", "", "500,00", "")], spis_pusty=True)
+    assert blad.value.kod == "remanent.brak_pozycji_spisu"
+
+def test_wiersz_bez_nazwy_z_samym_arkuszem_odmawia():
+    """Sam wpis w „Wartość z arkusza” (26,00 zł) bez nazwy i bez ilości to też wypełniony wiersz."""
+    wiersze = [("Mąka", "10", "kg", "2,50", ""), ("", "", "", "", "26,00")]
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        zbierz_spis(wiersze, spis_pusty=False)
+    assert blad.value.kod == "remanent.pozycja_bez_nazwy"
+
+def test_nowy_wiersz_okna_bez_zmian_nie_jest_pozycja():
+    """Domyślny wiersz okna (ilość 1, szt., cena 0,00) bez nazwy nie jest wpisem: suma zostaje 25,00 zł
+    (10 × 2,50)."""
+    spis = zbierz_spis([("Mąka", "10", "kg", "2,50", ""), ("", "1", "szt.", "0,00", "")], spis_pusty=False)
+    assert [p.nazwa for p in spis.pozycje] == ["Mąka"]
+    assert spis.wartosc == parsuj_kwote("25,00")
+
+def test_podglad_odmawia_wypelnionego_wiersza_bez_nazwy(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    csrf = zaloguj(klient, zegar)
+    zle = [("Mąka", "10", "kg", "2,50", ""), ("", "10", "", "500,00", "")]
+    odp = klient.post("/remanenty/podglad", data={**_pola(zle), "csrf": csrf})
+    assert odp.status_code == 400
+    assert "Wiersz 2" in odp.text
+    assert _zapisz(klient, csrf, zle).status_code == 400
+    assert _remanenty(baza_ksiegowa) == []

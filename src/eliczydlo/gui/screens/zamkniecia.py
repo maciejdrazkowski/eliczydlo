@@ -350,7 +350,7 @@ def _odswiez_wartosc_obliczona(tabela: QTableWidget, wiersz: int) -> None:
 def _zbierz_pozycje_remanentu(tabela: QTableWidget) -> list[PozycjaRemanentu]:
     """Czyta wiersze tabeli i oddaje je `klienci.formularze_remanentu.zbierz_spis`
     (parsowanie przez `core.kwoty.parsuj_kwote`, sprawdzenie „wartości z
-    arkusza”, pominięcie wierszy bez nazwy). Brak pozycji to pusta lista —
+    arkusza”, pominięcie wierszy niewpisanych). Brak pozycji to pusta lista —
     odmowę z komunikatem ma dialog (`_sprobuj_zatwierdzic`)."""
     wiersze: list[tuple[str, str, str, str, str]] = []
     for wiersz in range(tabela.rowCount()):
