@@ -296,7 +296,7 @@ class _ProfilDialog(QDialog):
         # (w zmianie przejmuje je z zastępowanego profilu).
         self._wyczysc_nip: QCheckBox | None = None
         self._wyczysc_wylaczenia_art113: QCheckBox | None = None
-        if zmiana:
+        if zmiana or korekta is not None:
             self._wyczysc_nip = QCheckBox("Wyczyść NIP urzędu")
             self._wyczysc_wylaczenia_art113 = QCheckBox("Wyczyść odpowiedź o wyłączenia z art. 113 ust. 13")
             uklad_formularza.addRow(self._wyczysc_nip)

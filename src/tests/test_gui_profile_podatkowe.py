@@ -1334,6 +1334,59 @@ def test_korekta_zwolnionego_z_brakiem_wylaczen_pokazuje_brak(qtbot, watek_gotow
     assert dialog.wylaczenia_art113() == ()
 
 
+@pytest.mark.parametrize(("wyczysc", "oczekiwany"), [(False, "1234567890"), (True, None)])
+def test_zaplanowana_zmiana_z_okna_przejmuje_nip_a_zaznaczenie_go_czysci(
+    qtbot, watek_gotowy, monkeypatch, wyczysc, oczekiwany
+):
+    """Puste pole NIP w oknie zmiany przejmuje NIP z zastępowanego profilu, a zaznaczenie „Wyczyść NIP urzędu”
+    zakłada nowy profil bez niego. Poprzedni profil zachowuje swój NIP."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy testowy",
+        adres_urzedu="ul. Testowa 1",
+        nip_urzedu="1234567890",
+    )
+    conn.close()
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+
+    def zatwierdz(dialog) -> QDialog.DialogCode:
+        # Prawdziwe zaznaczenie w oknie zmiany, a nie podmieniony getter.
+        dialog._wyczysc_nip.setChecked(wyczysc)
+        return QDialog.DialogCode.Accepted
+
+    _monkeypatch_dialog(
+        monkeypatch,
+        wynik=QDialog.DialogCode.Accepted,
+        obowiazuje_od_tekst="2027-01-01",
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        metoda_kasowa=None,
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy testowy",
+        adres_urzedu="ul. Testowa 1",
+        nip_urzedu=None,
+    )
+    monkeypatch.setattr(_ProfilDialog, "exec", zatwierdz)
+
+    ekran._zaplanuj_zmiane()
+    qtbot.waitUntil(lambda: ekran._tabela_profili.rowCount() == 2, timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    wiersze = conn.execute("SELECT obowiazuje_od, nip_urzedu FROM profil_podatkowy ORDER BY obowiazuje_od").fetchall()
+    conn.close()
+    assert [tuple(w) for w in wiersze] == [("2026-01-01", "1234567890"), ("2027-01-01", oczekiwany)]
+
+
 def test_korekta_startuje_zapisana_metoda_kasowa_a_czyszczenie_jest_zaznaczeniem(qtbot, watek_gotowy):
     """Korekta pokazuje zapisaną metodę kasową (przed poprawką pola nie było w korekcie),
     a wyczyszczenie NIP to osobne zaznaczenie, nie pusty tekst. Puste pole NIP zostawia zapisany NIP."""
