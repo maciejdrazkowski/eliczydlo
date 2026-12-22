@@ -1,8 +1,9 @@
 """Nadpłaty z korekt deklaracji VAT: pozycja zwrotu z terminem według art. 77 § 1 OP.
 
-Nadpłata powstaje, gdy wpłacony VAT za okres przewyższa należność z deklaracji po korekcie
-(`jpk_v7m_deklaracja.p_51_do_zaplaty`). Kwotę bierze się wyłącznie z tych dwóch miejsc.
-Brak zapisanej deklaracji po korekcie daje pozycję bez kwoty z opisem, a nie zgadniętą kwotę.
+Nadpłata powstaje, gdy wpłacony VAT za okres przewyższa należność z deklaracji po korekcie.
+Kwotę P_51 bierze się ze złożenia korekty, a nie z `jpk_v7m_deklaracja`: ta jest nadpisywana przy każdym
+generowaniu, także szkicu. Wysłany plik niesie P_51 w `jpk_v7m_wysylka.p_51_do_zaplaty`, a złożenie
+odnotowane poza programem w `zlozenie.kwota`. Brak kwoty daje pozycję bez kwoty z opisem, a nie zgadniętą kwotę.
 
 Termin zwrotu (art. 77 § 2 pkt 3 OP i § 1 pkt 6 lit. a OP w brzmieniu z ustawy z 29.05.2026, Dz.U. 2026 poz. 846):
 - korekta złożona do upływu terminu na deklarację: 3 miesiące od jej złożenia (§ 2 pkt 3);
@@ -24,7 +25,7 @@ import calendar
 import sqlite3
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rejestr_regul, wplaty
@@ -102,6 +103,28 @@ def _termin_zwrotu(korekta: date, pierwotna: date, okres: str) -> date:
     return przesun_na_dzien_roboczy(najpozniejszy)
 
 
+def _kwota_zlozonej_korekty(
+    conn: sqlite3.Connection, okres: str, zlozono: str, zrodlo_wiersza: str, kwota_zlozenia: str | None
+) -> Decimal | None:
+    """P_51 korekty, która poszła do urzędu, albo None. Wysyłka programu zapisuje P_51 przy wysyłce
+    (`jpk_v7m_wysylka`, migracja 0294), a złożenie odnotowane ręcznie niesie kwotę w `zlozenie.kwota`."""
+    if zrodlo_wiersza == "jpk":
+        wiersz = conn.execute(
+            "SELECT p_51_do_zaplaty FROM jpk_v7m_wysylka "
+            "WHERE okres = ? AND srodowisko = 'prod' AND wyslano_ts = ? ORDER BY id DESC LIMIT 1",
+            (okres, zlozono),
+        ).fetchone()
+        kwota = None if wiersz is None else wiersz[0]
+    else:
+        kwota = kwota_zlozenia
+    if kwota is None:
+        return None
+    try:
+        return Decimal(kwota)
+    except InvalidOperation:
+        return None
+
+
 def pozycje(conn: sqlite3.Connection) -> tuple[Nadplata, ...]:
     """Nadpłaty z korekt JPK_V7M, po jednej na okres, który ma złożenie pierwotne i korektę.
 
@@ -109,24 +132,26 @@ def pozycje(conn: sqlite3.Connection) -> tuple[Nadplata, ...]:
     odrzuconych. Pozycja istnieje tylko wtedy, gdy wpłacono więcej niż wynosi deklaracja
     po korekcie. Gdy nadpłaty nie ma, nie ma pozycji, a gdy jest bez kwoty, pozycja mówi dlaczego."""
     wiersze = conn.execute(
-        f"SELECT okres, zlozono FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
+        f"SELECT okres, zlozono, zrodlo_wiersza, kwota FROM v_zlozenie WHERE ({WARUNEK_JPK}) "
         "AND status != 'odrzucone' ORDER BY okres, zlozono"
     ).fetchall()
-    po_okresie: dict[str, list[date]] = {}
-    for okres, zlozono in wiersze:
-        po_okresie.setdefault(okres, []).append(date.fromisoformat(zlozono[:10]))
+    po_okresie: dict[str, list[tuple[str, str, str | None]]] = {}
+    for okres, zlozono, zrodlo_wiersza, kwota_zlozenia in wiersze:
+        po_okresie.setdefault(okres, []).append((zlozono, zrodlo_wiersza, kwota_zlozenia))
 
     wynik: list[Nadplata] = []
-    for okres, daty in sorted(po_okresie.items()):
-        if len(daty) < 2:
+    for okres, zlozenia in sorted(po_okresie.items()):
+        if len(zlozenia) < 2:
             continue
-        pierwotna, korekta = daty[0], daty[-1]
+        pierwotna = date.fromisoformat(zlozenia[0][0][:10])
+        korekta_zlozono, zrodlo_korekty, kwota_zlozenia = zlozenia[-1]
+        korekta = date.fromisoformat(korekta_zlozono[:10])
         if korekta <= pierwotna:
             continue
-        wiersz = conn.execute(
-            "SELECT p_51_do_zaplaty FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
-        ).fetchone()
-        if wiersz is None:
+        kwota_korekty = _kwota_zlozonej_korekty(
+            conn, okres, korekta_zlozono, zrodlo_korekty, kwota_zlozenia
+        )
+        if kwota_korekty is None:
             wynik.append(
                 Nadplata(
                     okres=okres,
@@ -135,15 +160,15 @@ def pozycje(conn: sqlite3.Connection) -> tuple[Nadplata, ...]:
                     kwota=None,
                     termin=None,
                     opis=(
-                        f"Korekta JPK_V7M za {okres} złożona {korekta:%d.%m.%Y}, ale w bazie nie ma "
-                        "deklaracji po korekcie, więc nie wiadomo, czy jest nadpłata. Kwota i termin "
-                        "zwrotu (art. 77 § 1 OP) nieustalone."
+                        f"Korekta JPK_V7M za {okres} złożona {korekta:%d.%m.%Y}, ale nie wiadomo, jaka kwota "
+                        "P_51 w niej poszła: wysyłka programu jej nie zapisała, a złożenie odnotowane poza "
+                        "programem nie ma kwoty. Kwota i termin zwrotu (art. 77 § 1 OP) nieustalone."
                     ),
                 )
             )
             continue
         # Należność po obniżeniu z art. 108d: wpłata P_51 pomniejszonej o S nie jest nadpłatą.
-        nalezne = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, Decimal(wiersz[0]))
+        nalezne = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwota_korekty)
         wplacono = wplaty.sumy_po_okresach(
             conn, rodzaj=wplaty.RODZAJ_VAT, rok=int(okres[:4])
         ).get(okres, Decimal("0"))

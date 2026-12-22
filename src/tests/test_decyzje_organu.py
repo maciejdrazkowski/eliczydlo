@@ -288,11 +288,11 @@ def test_przedawnienie_skladki_liczy_sie_od_wymagalnosci():
     assert wynik.przedawnienie == date(2032, 2, 22)
 
 
-def _zloz_jpk(conn, okres: str, dzien: str) -> None:
+def _zloz_jpk(conn, okres: str, dzien: str, kwota: str | None = None) -> None:
     conn.execute(
-        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
-        "VALUES ('inny', 'JPK_V7M', ?, ?, 'przyjete', 'recznie')",
-        (okres, dzien),
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo, kwota) "
+        "VALUES ('inny', 'JPK_V7M', ?, ?, 'przyjete', 'recznie', ?)",
+        (okres, dzien, kwota),
     )
 
 
@@ -307,13 +307,7 @@ def _nadplata_vat(
     data_wplaty: date = date(2027, 1, 20),
 ) -> None:
     _zloz_jpk(conn, okres, pierwotna)
-    _zloz_jpk(conn, okres, korekta)
-    conn.execute(
-        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
-        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
-        "VALUES (?, 'v7m.xml', '0', '0', '0', ?, '0', '0')",
-        (okres, nalezne),
-    )
+    _zloz_jpk(conn, okres, korekta, kwota=nalezne)
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_VAT,
@@ -386,13 +380,64 @@ def test_korekta_po_terminie_na_granicy_1_pazdziernika_2026(conn, korekta, termi
     assert pozycja.termin == termin
 
 
-def test_brak_deklaracji_po_korekcie_to_pozycja_bez_kwoty(conn):
+def _wplata_vat(conn, kwota: str, okres: str = "2026-12") -> None:
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2027, 1, 20),
+        okres=okres,
+        kwota=Decimal(kwota),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+
+def test_korekta_bez_kwoty_to_pozycja_bez_kwoty(conn):
     _zloz_jpk(conn, "2026-12", "2027-01-25")
     _zloz_jpk(conn, "2026-12", "2027-02-10")
     (pozycja,) = nadplaty.pozycje(conn)
     assert pozycja.kwota is None
     assert pozycja.termin is None
     assert "nie wiadomo" in pozycja.opis
+
+
+def test_korekta_bez_kwoty_nie_bierze_kwoty_z_deklaracji(conn):
+    # Wpłacono 1000 zł. Korekta odnotowana bez kwoty P_51; deklaracja za 2026-12 istnieje (500 zł),
+    # ale nie jest plikiem złożonym. Z niej kwota byłaby 1000 - 500 = 500 zł, więc pozycja bez kwoty.
+    _zloz_jpk(conn, "2026-12", "2027-01-25", kwota="1000")
+    _zloz_jpk(conn, "2026-12", "2027-02-10")
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-12', 'v7m.xml', '0', '0', '0', '500', '0', '0')"
+    )
+    _wplata_vat(conn, "1000")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota is None
+    assert pozycja.termin is None
+
+
+def test_nadplata_z_wyslanej_korekty_bierze_p_51_z_pliku_nie_z_szkicu(conn):
+    # Pierwotna 25.01.2027 odnotowana, korekta 10.02.2027 wysłana programem z P_51 = 800 zł.
+    # Potem deklaracja za 2026-12 wygenerowana ponownie jako szkic z P_51 = 500 zł. Wpłacono 1000 zł:
+    # nadpłata z korekty to 1000 - 800 = 200 zł, a nie 1000 - 500 = 500 zł.
+    _zloz_jpk(conn, "2026-12", "2027-01-25")
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-12', 'v7m.xml', '0', '0', '0', '500', '0', '0')"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status, numer_referencyjny, "
+        "wyslano_ts, p_51_do_zaplaty) "
+        "VALUES ('2026-12', 'token_eus', 'prod', 'przetworzone', 'REF-1', '2027-02-10T10:00:00Z', '800')"
+    )
+    _wplata_vat(conn, "1000")
+    (pozycja,) = nadplaty.pozycje(conn)
+    assert pozycja.kwota == Decimal("200")
+    assert pozycja.korekta_zlozona == date(2027, 2, 10)
 
 
 def test_opis_po_terminie_cytuje_art_77_pkt_6_lit_a(conn):
