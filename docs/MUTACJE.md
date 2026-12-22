@@ -6,7 +6,7 @@ Mutacja sprawdza, czy test wykrywa błąd w kodzie. Robi się ją na osobnej ga�
 
 - Mutację wycina się tylko z gałęzi, która zawiera `.github/workflows/mutacje.yml`, czyli po rebase na `main` ze scaloną tą zmianą. GitHub bierze workflow z pushowanego commita. Gałąź bez tego pliku nie dostaje żadnego biegu, więc brak wiersza w `gh run list` oznacza brak wyniku, nie sukces. Przed pushem sprawdź: `git ls-files .github/workflows/mutacje.yml` ma wypisać ścieżkę.
 - Mutacja to jeden commit, a commit zmienia tylko `src/eliczydlo/` i, jeśli trzeba, `MUTACJA.txt`. Zmiana testów (`src/tests/`), `src/pyproject.toml`, workflow albo czegokolwiek innego w tym commicie daje błąd konfiguracji. Commit bez zmiany w `src/eliczydlo/` też. Bieg odniesienia działa na rodzicu tego commita (bez mutacji), więc mutacja rozbita na dwa commity daje zły wynik odniesienia.
-- Prefiks `mut-` jest zarezerwowany wyłącznie dla gałęzi mutacji i pisze się małymi literami. Pełny `tests.yml` na takiej gałęzi nie biegnie: jego joby są pominięte, a job `mutacje` wskazuje `mutacje.yml`. Z wielkimi literami (`Mut-…`) job `mutacje` czerwienieje, bo `mutacje.yml` na taką nazwę nie reaguje.
+- Prefiks `mut-` jest zarezerwowany wyłącznie dla gałęzi mutacji i pisze się małymi literami. Pełny `tests.yml` na takiej gałęzi nie biegnie: jego joby są pominięte, a job `mutacje` wskazuje `mutacje.yml`. Z wielkimi literami (`Mut-…`) push nie uruchamia żadnego biegu, bo `mutacje.yml` na taką nazwę nie reaguje. Czerwony job `mutacje` pokazuje dopiero ręczne uruchomienie `tests.yml` na tej gałęzi.
 
 ## Jak zrobić mutację
 

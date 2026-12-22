@@ -971,8 +971,8 @@ def certyfikat_kod_ii_przy_wystawieniu(
     cfg: Konfiguracja, srodowisko: str, *, offline: bool
 ) -> CertyfikatOffline | None:
     """Przy wystawieniu brak albo błąd certyfikatu nie zatrzymuje faktury: PDF
-    po prostu nie powstaje (`pdf_bez_kodu_ii`), a przyczynę pokazuje odświeżenie
-    PDF-u przed dosyłką (`odswiez_wizualizacje`). Wołają ją oba tory ksiąg, JDG i spółka."""
+    po prostu nie powstaje (`pdf_bez_kodu_ii`), a powstaje po dosłaniu faktury
+    do KSeF; przyczynę odmowy niesie wynik `ksef dosylka` (`wizualizacja.powod_odmowy`). Wołają ją oba tory ksiąg, JDG i spółka."""
     try:
         return _certyfikat_kod_ii(cfg, srodowisko, offline=offline)
     except (KonfiguracjaError, SekretyError):
