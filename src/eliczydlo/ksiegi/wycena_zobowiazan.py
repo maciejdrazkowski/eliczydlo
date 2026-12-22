@@ -66,6 +66,18 @@ class Wycena:
         """Pierwszy dzień następnego okresu, na który wycena jest odwracana."""
         return self.dzien + timedelta(days=1)
 
+    @property
+    def kierunek_roznicy(self) -> str:
+        """Strata (zobowiązanie w złotych wzrosło), zysk (spadło) albo brak różnicy."""
+        if self.roznica == 0:
+            return "brak"
+        return "strata" if self.roznica > 0 else "zysk"
+
+    @property
+    def kwota_roznicy(self) -> Decimal:
+        """Kwota różnicy bez znaku; kierunek podaje `kierunek_roznicy`."""
+        return abs(self.roznica)
+
 
 @dataclass(frozen=True)
 class WynikWyceny:
