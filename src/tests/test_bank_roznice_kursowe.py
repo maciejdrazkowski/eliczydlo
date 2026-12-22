@@ -782,3 +782,23 @@ def test_cofniecie_przy_zamknietym_miesiacu_odmawia_bez_zmian(conn, monkeypatch)
     assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
     assert len(_roznice(conn)) == 1
     assert len(_kpir(conn)) == 1
+
+
+def test_wyplata_z_rachunku_walutowego_daje_ostrzezenie_o_srodkach_wlasnych(conn):
+    """Wypłata 180,00 EUR z rachunku w euro za fakturę w euro: różnicę liczy się z zapłaty, ale nie z własnych
+    środków w euro (art. 24c ust. 3 pkt 3). Ostrzeżenie wraca do wołającego, a przypisanie się zapisuje."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL1")
+
+    ostrzezenia = dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
+
+    assert len(ostrzezenia) == 1
+    assert "art. 24c ust. 3 pkt 3" in ostrzezenia[0]
+    assert _przypisanie(conn, pozycja_id) == (faktura_id, None)
+
+
+def test_wplata_z_rachunku_pln_nie_daje_ostrzezenia(conn):
+    faktura_id = _dodaj_fakture_sprzedazy(conn, numer="FV/2026/4", data="2026-09-08")
+    pozycja_id = _pozycja(conn, kwota="1230.00", data="2026-10-12", opis="FV/2026/4")
+
+    assert dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="sprzedaz") == ()

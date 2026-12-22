@@ -100,6 +100,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.bank import (
     DecyzjaPropozycji,
     WynikDopasowania,
+    WynikZatwierdzenia,
     WynikImportu,
     WynikZatwierdzeniaPropozycji,
 )
@@ -932,6 +933,8 @@ class EkranBank(QWidget):
             self._pokaz()
         elif id_polecenia in (_POL_ROZSTRZYGNIJ, _POL_ROZDZIEL, _POL_COFNIJ_PRZYPISANIE):
             self._ustaw_zajety(False)
+            if isinstance(wynik, WynikZatwierdzenia) and wynik.ostrzezenia:
+                QMessageBox.warning(self, "Rozstrzygnięcie pozycji", " ".join(wynik.ostrzezenia))
             self._po_rozstrzygnieciu()
         elif id_polecenia == _POL_DOMKNIJ:
             self._ustaw_zajety(False)

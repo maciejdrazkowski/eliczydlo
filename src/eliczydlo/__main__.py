@@ -9558,7 +9558,7 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
 
         typ = "sprzedaz" if args.faktura_sprzedaz is not None else "zakup"
         faktura_id = args.faktura_sprzedaz if args.faktura_sprzedaz is not None else args.faktura_zakup
-        pliki = uslugi_bank.zatwierdz_dopasowanie(
+        wynik = uslugi_bank.zatwierdz_dopasowanie(
             cfg,
             conn,
             args.pozycja,
@@ -9581,7 +9581,9 @@ def _polecenie_bank_rozstrzygnij(args: argparse.Namespace) -> int:
         uwagi = bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, args.pozycja, faktura_id)
         if uwagi:
             print(uwagi)
-    _wypisz_eksport(pliki)
+    for ostrzezenie in wynik.ostrzezenia:
+        print(f"OSTRZEŻENIE: {ostrzezenie}")
+    _wypisz_eksport(wynik.pliki)
     conn.close()
     return 0
 

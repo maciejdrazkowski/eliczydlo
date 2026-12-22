@@ -101,6 +101,7 @@ class OdmowaZdalnaError(RuntimeError):
 #: nie jest na liście.
 _DANE: tuple[str, ...] = (
     "eliczydlo.bank.dopasowanie:Kandydat",
+    "eliczydlo.uslugi.bank:WynikZatwierdzenia",
     "eliczydlo.bank.dopasowanie:WierszDoPrzejrzenia",
     "eliczydlo.core.backup:CelBackupu",
     "eliczydlo.core.backup:WynikProbnegoOdtworzenia",

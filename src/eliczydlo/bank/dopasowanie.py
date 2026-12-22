@@ -1074,7 +1074,7 @@ def zatwierdz_dopasowanie(
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
     roznica_w_kpir: bool = True,
-) -> None:
+) -> tuple[str, ...]:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
     właściciel
     wskazuje KONKRETNEGO kandydata. Niekoniecznie tego samego, którego
@@ -1101,6 +1101,15 @@ def zatwierdz_dopasowanie(
 
     with transakcja(conn):
         pozycja = _pobierz_pozycje_do_rozstrzygniecia(conn, pozycja_id)
+        # Wypłata z rachunku walutowego zjada środki własne w tej walucie, a ich różnicy program nie liczy (C038#9).
+        ostrzezenia: list[str] = []
+        waluta_rachunku_pozycji = waluta_wyciagu(conn, pozycja["rachunek_wlasny"])
+        if _dec(pozycja["kwota"]) < 0 and waluta_rachunku_pozycji not in (None, "PLN"):
+            ostrzezenia.append(
+                f"Wypłata z rachunku w walucie {waluta_rachunku_pozycji} zmniejsza środki własne w tej walucie. "
+                "Program nie liczy różnicy kursowej od tych środków (art. 24c ust. 3 pkt 3 ustawy o PIT); "
+                "tę różnicę rozlicz poza programem."
+            )
         _sprawdz_fakture_dopasowania(
             conn,
             typ,
@@ -1165,6 +1174,7 @@ def zatwierdz_dopasowanie(
                 "zaplata_mpp": znacznik_mpp,
             },
         )
+    return tuple(ostrzezenia)
 
 
 def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int) -> None:

@@ -211,6 +211,16 @@ w walucie nie jest znana. Przypisanie kolejnej zapłaty tej faktury, gdy inna po
 wiersza, jest odmową (`bank.roznica_inna_pozycja_bez_wiersza`). Tak samo przy parze sprzed tej zmiany,
 której różnica wyszła zero.
 
+## Zapłata z rachunku walutowego, cofnięcie i ostrzeżenia (art. 24c ust. 4 PIT)
+
+Kurs przy zapłacie z rachunku w walucie faktury to kurs NBP z ostatniego dnia roboczego przed dniem zapłaty. Program bierze go z tabeli NBP (`kursy/nbp.py`). Podany kurs (`bank rozstrzygnij --kurs`) musi być równy tabeli, inaczej przypisanie odmawia. Brak tabeli też jest odmową: program nie zgaduje kursu.
+
+`bank cofnij-przypisanie --pozycja N` (okno i strona wołają tę samą usługę) zdejmuje przypisanie, przydziały rozdzielonej wpłaty i różnicę kursową. Wpis KPiR tej różnicy zostaje skorygowany stornem w miesiącu zapłaty, z kol. 10 i 15 zamienionymi miejscami. Przy zamkniętym miesiącu cofnięcie odmawia i nic nie zapisuje. Pozycja wraca jako „niepewna”, więc automat jej sam nie przypnie.
+
+Ostrzeżenie: wypłata z rachunku w walucie obcej zmniejsza środki własne w tej walucie. Program nie liczy różnicy od tych środków (art. 24c ust. 3 pkt 3), więc przypisanie zwraca ostrzeżenie, które CLI, okno i strona pokazują. Tę różnicę trzeba rozliczyć poza programem.
+
+Zapłata bez rachunku (gotówka) za fakturę w walucie obcej też nie jest liczona od środków własnych, ale jeszcze nie ma przy niej ostrzeżenia: komunikat kosztu tej zapłaty go nie niesie.
+
 ## Spółka cywilna (`forma_prawna = "sp_cywilna"`, art. 24a i art. 8 ust. 1 ustawy o PIT)
 
 Spółka cywilna prowadzi KPiR jak JDG. Wpisy, remanenty, zamknięcia, eksport i JPK_PKPiR

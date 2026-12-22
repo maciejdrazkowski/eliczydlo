@@ -257,6 +257,15 @@ def dopasuj_i_eksportuj(
         )
 
 
+@dataclass(frozen=True)
+class WynikZatwierdzenia:
+    """Wynik przypisania pozycji do faktury: pliki wyciągów po eksporcie i ostrzeżenia, które człowiek ma zobaczyć
+    (rozchód z rachunku walutowego, patrz `bank.dopasowanie.zatwierdz_dopasowanie`)."""
+
+    pliki: list[Path]
+    ostrzezenia: list[str]
+
+
 def zatwierdz_dopasowanie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -268,7 +277,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: Decimal | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: Decimal | None = None,
-) -> list[Path]:
+) -> WynikZatwierdzenia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
     Bank/CLI `bank rozstrzygnij --pozycja ... --faktura-sprzedaz/-zakup
@@ -283,7 +292,7 @@ def zatwierdz_dopasowanie(
     from eliczydlo.bank import dopasowanie as bank_dopasowanie
 
     with operacja(conn, kontekst):
-        bank_dopasowanie.zatwierdz_dopasowanie(
+        ostrzezenia = bank_dopasowanie.zatwierdz_dopasowanie(
             conn,
             pozycja_id,
             faktura_id=faktura_id,
@@ -293,7 +302,7 @@ def zatwierdz_dopasowanie(
             kwota_waluty=kwota_waluty,
             roznica_w_kpir=cfg.rodzaj_ksiegi == "kpir",
         )
-        return eksportuj_wyciagi(cfg, conn)
+        return WynikZatwierdzenia(pliki=eksportuj_wyciagi(cfg, conn), ostrzezenia=list(ostrzezenia))
 
 
 def cofnij_przypisanie(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst) -> list[Path]:

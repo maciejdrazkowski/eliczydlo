@@ -5541,7 +5541,7 @@ def zatwierdz_dopasowanie(
     kurs_platnosci: str | None = None,
     zaplata_mpp: bool | None = None,
     kwota_waluty: str | None = None,
-) -> list[Path]:
+) -> uslugi_bank.WynikZatwierdzenia:
     """Druga mutacja kroku: rozstrzyga JEDNĄ
     niepewną pozycję (`WierszDoPrzejrzenia`) do KONKRETNEGO kandydata
     wskazanego przez właściciela — `typ` musi być `'sprzedaz'` albo
