@@ -76,6 +76,7 @@ _POL_LISTA_FAKTUR = "srodki_trwale_faktury_do_przyjecia"
 _POL_NIE_SRODEK = "srodki_trwale_nie_srodek"
 _POL_LISTA_DO_NIE_SRODEK = "srodki_trwale_lista_do_nie_srodek"
 _POL_ZAKSIEGUJ_ODPIS = "srodki_trwale_zaksieguj_odpis"
+_POL_STORNUJ_ODPIS = "srodki_trwale_stornuj_odpis"
 _POL_ZBADZ = "srodki_trwale_zbadz"
 _POL_LISTA_WPISOW_ZBYCIA = "srodki_trwale_wpisy_faktur_do_zbycia"
 _POL_JPK_ST = "srodki_trwale_jpk_st"
@@ -199,6 +200,8 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_wyposazenie.clicked.connect(self._otworz_wyposazenie)
         self._przycisk_zaksieguj = QPushButton("Zaksięguj odpis")
         self._przycisk_zaksieguj.setEnabled(False)
+        self._przycisk_storno = QPushButton("Storno odpisu…")
+        self._przycisk_storno.setEnabled(False)
         self._przycisk_stawka = QPushButton("Stawka na rok…")
         self._przycisk_stawka.setEnabled(False)
         self._przycisk_zbadz = QPushButton("Zbądź składnik…")
@@ -221,6 +224,7 @@ class EkranSrodkiTrwale(QWidget):
         pasek.addWidget(self._przycisk_przyjmij)
         pasek.addWidget(self._przycisk_plan)
         pasek.addWidget(self._przycisk_zaksieguj)
+        pasek.addWidget(self._przycisk_storno)
         pasek.addWidget(self._przycisk_stawka)
         pasek.addWidget(self._przycisk_zbadz)
         pasek.addWidget(self._przycisk_samochod)
@@ -265,6 +269,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_przyjmij.clicked.connect(self._przyjmij_srodek)
         self._przycisk_plan.clicked.connect(self._pokaz_plan)
         self._przycisk_zaksieguj.clicked.connect(self._zaksieguj_odpis)
+        self._przycisk_storno.clicked.connect(self._stornuj_odpis)
         self._przycisk_stawka.clicked.connect(self._zmien_stawke)
         self._przycisk_zbadz.clicked.connect(self._zbadz_skladnik)
         self._przycisk_samochod.clicked.connect(self._ustaw_dane_samochodu)
@@ -307,6 +312,7 @@ class EkranSrodkiTrwale(QWidget):
         wiersz = self._zaznaczony_wiersz()
         self._przycisk_plan.setEnabled(wiersz is not None)
         self._przycisk_zaksieguj.setEnabled(wiersz is not None)
+        self._przycisk_storno.setEnabled(wiersz is not None)
         self._przycisk_stawka.setEnabled(wiersz is not None)
         self._przycisk_samochod.setEnabled(wiersz is not None)
         # „Zbądź" wyłączony Z POWODEM, gdy składnik jest już zbyty —
@@ -482,6 +488,7 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_przyjmij.setEnabled(not zajety)
         self._przycisk_plan.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_zaksieguj.setEnabled(not zajety and wiersz_zaznaczony)
+        self._przycisk_storno.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_stawka.setEnabled(not zajety and wiersz_zaznaczony)
         self._przycisk_zbadz.setEnabled(
             not zajety and wiersz is not None and wiersz.data_zbycia is None
@@ -615,6 +622,28 @@ class EkranSrodkiTrwale(QWidget):
                 f"Zaksięgowanie odpisu amortyzacyjnego środka (id {wiersz.id}) "
                 f"za {dialog.miesiac()}"
             ),
+        )
+
+    def _stornuj_odpis(self) -> None:
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None:
+            return
+        miesiac, ok = QInputDialog.getText(self, "Storno odpisu", "Miesiąc odpisu do storna (RRRR-MM)")
+        if not ok:
+            return
+        miesiac = miesiac.strip()
+        if not miesiac:
+            QMessageBox.warning(self, "Brak danych", "Podaj miesiąc (RRRR-MM).")
+            return
+
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_STORNUJ_ODPIS,
+            polecenia.stornuj_odpis,
+            wiersz.id,
+            miesiac,
+            opis=f"Storno odpisu amortyzacyjnego środka (id {wiersz.id}) za {miesiac}",
         )
 
     def _ustaw_dane_samochodu(self) -> None:

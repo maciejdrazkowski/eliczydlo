@@ -256,6 +256,7 @@ MAPA: dict[str, Wpis] = {
     "przyjmij_srodek_trwaly": Wpis("srodki_trwale", "4"),
     "oznacz_zakup_jako_nie_srodek": Wpis("srodki_trwale", "4"),
     "zaksieguj_odpis": Wpis("srodki_trwale", "4"),
+    "stornuj_odpis": Wpis("srodki_trwale", "4"),
     "zbadz_skladnik": Wpis("srodki_trwale", "4"),
     "zmien_stawke_roku": Wpis("srodki_trwale", "4"),
     "uzupelnij_dane_jpk_st": Wpis("srodki_trwale", "4"),

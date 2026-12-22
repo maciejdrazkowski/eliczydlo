@@ -147,6 +147,7 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_przyjecia": operacje.nowy_token(),
         "token_nie_srodek": operacje.nowy_token(),
         "token_odpisu": operacje.nowy_token(),
+        "token_storna_odpisu": operacje.nowy_token(),
         "token_samochodu": operacje.nowy_token(),
         "token_zbycia": operacje.nowy_token(),
         "token_stawki": operacje.nowy_token(),
@@ -439,6 +440,36 @@ def zaksieguj_odpis(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "srodek_odpis", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Odpis amortyzacyjny {okres}")
+        return _strona(request, kon, srodek, wynik=opis, status=kod)
+
+
+@router.post("/srodki-trwale/odpis-storno")
+def stornuj_odpis(
+    request: Request,
+    token_operacji: str = Form(""),
+    id: str = Form(""),  # noqa: A002 — nazwa pola formularza
+    miesiac: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    srodek = _id(id)
+    if srodek is None:
+        raise HTTPException(status_code=400, detail="Wskaż środek trwały.")
+    okres = okres_z_napisu(miesiac)
+    sprawdz_potwierdzenie(potwierdzenie, f"STORNO {okres}")
+    with otworz(request, EKRAN) as kon:
+
+        def wykonaj() -> dict[str, Any]:
+            wynik = polecenia.stornuj_odpis(
+                kon.cfg,
+                kon.conn,
+                srodek,
+                okres,
+                kontekst=kon.kontekst(f"strona: storno odpisu środka {srodek} za {okres}"),
+            )
+            return {"tekst": f"Stornowano odpis za {okres}: wpis KPiR id={wynik.kpir_wpis_id}, odpis zszedł z planu."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_odpis_storno", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Storno odpisu {okres}")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
 
 

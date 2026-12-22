@@ -3029,6 +3029,27 @@ def zaksieguj_odpis(
     )
 
 
+def stornuj_odpis(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    srodek_trwaly_id: int,
+    miesiac: str,
+    *,
+    kontekst: Kontekst,
+) -> uslugi_kpir.WynikOdpisu:
+    """Storno odpisu KPiR za `miesiac`: ten sam adapter w oknie, na stronie i w CLI (`srodki-trwale odpis-storno`).
+
+    Spółka z księgami handlowymi nie ma odpisu w KPiR, więc storno jej odpisu idzie przez storno dekretu.
+    Program nie zgaduje numeru dekretu i odmawia z drogą."""
+    if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise NieprawidloweDaneError(
+            "Odpis spółki jest dekretem w księgach, a nie wpisem KPiR, więc nie stornuje go ta droga.\n"
+            "CO ZROBIĆ: storno dekretu odpisu poleceniem `ksiegi dekret storno` (numer dekretu jest w dzienniku).",
+            kod="ksiegi.odpis_storno_przez_dekret",
+        )
+    return uslugi_kpir.stornuj_odpis_i_eksportuj(cfg, conn, srodek_trwaly_id, miesiac, kontekst=kontekst)
+
+
 @dataclass(frozen=True)
 class PrzypadekStawki:
     """Przypadek podwyższenia z art. 22i ust. 2 dla okna i strony: kod do zapisu i opis."""

@@ -10619,6 +10619,35 @@ def _odpis_w_ksiegach(cfg, conn, args: argparse.Namespace) -> int:
     return 0
 
 
+def _polecenie_srodek_odpis_storno(args: argparse.Namespace) -> int:
+    """`srodki-trwale odpis-storno` (i alias `kpir srodek-trwaly odpis-storno`): ta sama droga co okno
+    i strona, `klienci.polecenia.stornuj_odpis`."""
+    from eliczydlo.bledy import KpirError, NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        wynik = klienci_polecenia.stornuj_odpis(
+            cfg,
+            conn,
+            args.id,
+            args.miesiac,
+            kontekst=_kontekst(cfg, f"srodki-trwale odpis-storno {args.id} {args.miesiac}"),
+        )
+    except (ValueError, KpirError, NieprawidloweDaneError) as e:
+        print(f"BŁĄD: {e}")
+        conn.close()
+        return 1
+
+    print(
+        f"Stornowano odpis za {args.miesiac}: wpis KPiR id={wynik.kpir_wpis_id} (ujemny, kolumna 15), "
+        "odpis usunięty z planu."
+    )
+    _wypisz_eksport(wynik.eksport)
+    conn.close()
+    return 0
+
+
 def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
     """Jedna droga dla grupy `srodki-trwale` i dla jej aliasu `kpir
     srodek-trwaly`.
@@ -10650,6 +10679,8 @@ def _dyspozytor_srodkow_trwalych(args: argparse.Namespace) -> int | None:
         return _polecenie_kpir_srodek_uzupelnij(args)
     if args.srodek_polecenie == "odpis":
         return _polecenie_srodek_odpis(args)
+    if args.srodek_polecenie == "odpis-storno":
+        return _polecenie_srodek_odpis_storno(args)
     if args.srodek_polecenie == "zmien-stawke":
         return _polecenie_kpir_srodek_zmien_stawke(args)
     if args.srodek_polecenie == "wpisy-zbycia":
@@ -11156,6 +11187,15 @@ def _dodaj_podpolecenia_srodkow_trwalych(srodek_sub, *, z_eksportem: bool) -> No
     )
     srodek_odpis.add_argument("--id", type=int, required=True, help="id środka trwałego")
     srodek_odpis.add_argument("--miesiac", required=True, metavar="YYYY-MM")
+    srodek_odpis_storno = srodek_sub.add_parser(
+        "odpis-storno",
+        help=(
+            "storno odpisu KPiR za miesiąc: ujemny wpis w kol. 15 i odpis znika z planu "
+            "(księgi handlowe: storno dekretu)"
+        ),
+    )
+    srodek_odpis_storno.add_argument("--id", type=int, required=True, help="id środka trwałego")
+    srodek_odpis_storno.add_argument("--miesiac", required=True, metavar="YYYY-MM")
 
     from eliczydlo.podatki.amortyzacja_stawki import PODSTAWY_PODWYZSZENIA
 
