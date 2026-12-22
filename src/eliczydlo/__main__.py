@@ -19380,7 +19380,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--usluga-budowlana",
         dest="usluga_budowlana",
         action="store_true",
-        help="pozycje są usługą budowlaną lub budowlano-montażową (obowiązek podatkowy z chwilą wystawienia faktury, art. 19a ust. 5 pkt 3 lit. a ustawy o VAT)",
+        help="pozycje są usługą budowlaną lub budowlano-montażową (obowiązek podatkowy z chwilą wystawienia faktury, art. 19a ust. 5 pkt 3 lit. a ustawy o VAT; tylko dla nabywcy z NIP albo numerem VAT UE, dla nabywcy BrakID faktury nie wystawi, art. 106b ust. 1 pkt 1)",
     )
     cykliczne_dodaj_parser.add_argument(
         "--usluga-art19a-5pkt4",

@@ -522,6 +522,21 @@ def _sprawdz_rok_serii(dane: DaneFaktury, rok: int) -> None:
             kod="faktury.wystaw_faktury")
 
 
+def _sprawdz_budowlana_nabywca(dane: DaneFaktury) -> None:
+    """Usługa budowlana przesuwa obowiązek VAT na dzień wystawienia tylko na rzecz podatnika albo osoby
+    prawnej (art. 19a ust. 5 pkt 3 w zw. z art. 106b ust. 1 pkt 1 ustawy o VAT). Nabywca bez identyfikatora
+    (BrakID) tego warunku nie spełnia, a program nie zgaduje, kim jest: odmowa idzie przed rezerwacją numeru.
+    Faktury zapisane wcześniej ta kontrola nie rusza."""
+    if dane.usluga_budowlana and dane.nabywca.rodzaj_id == "brak_id":
+        raise FakturyError(
+            "Faktury nie wystawiono. Usługa budowlana przesuwa obowiązek VAT na dzień wystawienia tylko dla "
+            "nabywcy będącego podatnikiem albo osobą prawną (art. 19a ust. 5 pkt 3 w zw. z art. 106b ust. 1 pkt 1 "
+            "ustawy o VAT). Nabywca bez identyfikatora (BrakID) ma zasadę ogólną: odznacz „usługa budowlana”, "
+            "a obowiązek powstanie z chwilą wykonania usługi.",
+            kod="faktury.budowlana_bez_identyfikatora",
+        )
+
+
 def _sprawdz_zgodnosc_serii(
     dane: DaneFaktury, seria: numeracja.Seria, typ_korekty: int | None
 ) -> None:
@@ -740,6 +755,7 @@ def wystaw(
         )
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
     _sprawdz_rok_serii(probe, rok)
+    _sprawdz_budowlana_nabywca(probe)
     if zastepuje_fakture_id is not None:
         sprawdz_date_zastepczej(
             conn, zastepuje_fakture_id, probe.data_sprzedazy,

@@ -407,6 +407,8 @@ class KreatorFakturyDialog(QDialog):
         self._checkbox_usluga_budowlana.setToolTip(
             "Obowiązek podatkowy w VAT powstaje wtedy z chwilą WYSTAWIENIA faktury\n"
             "(art. 19a ust. 5 pkt 3 lit. a ustawy o VAT), a nie z chwilą wykonania.\n"
+            "Dotyczy tylko nabywcy będącego podatnikiem albo osobą prawną (art. 106b ust. 1 pkt 1).\n"
+            "Przy nabywcy bez identyfikatora (BrakID) program takiej faktury nie wystawi.\n"
             "Przy przełomie miesiąca faktura trafia do innego JPK_V7M niż do księgi.\n"
             "To NIE jest to samo co załącznik nr 15 przy pozycji (podzielona płatność)."
         )

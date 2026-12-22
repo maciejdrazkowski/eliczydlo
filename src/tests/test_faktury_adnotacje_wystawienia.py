@@ -11,8 +11,9 @@ from decimal import Decimal
 import pytest
 from lxml import etree
 
-from eliczydlo.bledy import BladFormularzaFakturyError
+from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError
 from eliczydlo.core.xsd import WalidatorXSD
+from eliczydlo.faktury import wystaw
 from eliczydlo.faktury.fa3 import buduj_fa3
 from eliczydlo.faktury.model import (
     KLUCZ_ADNOTACJA_POSREDNIKA,
@@ -27,6 +28,7 @@ from eliczydlo.faktury.model import (
 )
 from eliczydlo.faktury.odtworz import dane_z_fa3, sprawdz_odtworzenie
 from eliczydlo.klienci.formularze_faktury import PolaFaktury, przygotuj_dane_faktury
+from eliczydlo.podatki.momenty import data_obowiazku_vat
 from tests.conftest import XSD_DIR
 
 _XSD_SCIEZKA = XSD_DIR / "schemat_FA(3)_v1-0E.xsd"
@@ -300,3 +302,39 @@ def test_odtworzenie_zwolnienia_ust_9_z_xml():
     odtworzona = dane_z_fa3(xml_zw, zalacznik_15_wierszy=(False,), usluga_budowlana=False)
     assert odtworzona.zwolnienie_ust_9 is True
     sprawdz_odtworzenie(odtworzona, xml_zw)
+
+
+def test_usluga_budowlana_dla_nabywcy_bez_identyfikatora_odmawia_przed_wystawieniem():
+    """Konsument (BrakID) nie przesuwa obowiązku z usługą budowlaną. Remont wykonany 30.09.2026 i wystawiony
+    05.10.2026 dla osoby prywatnej: z flagą wystawienie odmawia, a bez flagi obowiązek powstaje we wrześniu
+    (art. 19a ust. 1 ustawy o VAT). Ręcznie: netto 1000,00 zł, VAT 23% = 230,00 zł, okres 2026-09, nie 2026-10."""
+    konsument = Podmiot(nip="", nazwa="Jan Nowak", adres_l1="ul. Lipowa 3", adres_l2="00-002 Warszawa", rodzaj_id="brak_id")
+    z_flaga = _faktura(
+        pozycje=(_poz("23", "1000.00"),), nabywca=konsument,
+        data=date(2026, 10, 5), data_sprzedazy=date(2026, 9, 30), usluga_budowlana=True,
+    )
+    with pytest.raises(FakturyError, match="BrakID"):
+        wystaw._sprawdz_budowlana_nabywca(z_flaga)
+
+    bez_flagi = _faktura(
+        pozycje=(_poz("23", "1000.00"),), nabywca=konsument,
+        data=date(2026, 10, 5), data_sprzedazy=date(2026, 9, 30), usluga_budowlana=False,
+    )
+    wystaw._sprawdz_budowlana_nabywca(bez_flagi)
+    assert bez_flagi.vat == Decimal("230.00")
+    assert data_obowiazku_vat(
+        bez_flagi.data_sprzedazy, bez_flagi.data_wystawienia, usluga_budowlana=bez_flagi.usluga_budowlana
+    ) == date(2026, 9, 30)
+
+
+def test_usluga_budowlana_dla_nabywcy_z_nip_zostaje_z_wystawieniem():
+    """Nabywca z NIP (podatnik) przy usłudze budowlanej: obowiązek z wystawienia, 05.10.2026, nie z wykonania.
+    Odmowy nie ma."""
+    z_flaga = _faktura(
+        pozycje=(_poz("23", "1000.00"),), nabywca=_NABYWCA_PL,
+        data=date(2026, 10, 5), data_sprzedazy=date(2026, 9, 30), usluga_budowlana=True,
+    )
+    wystaw._sprawdz_budowlana_nabywca(z_flaga)
+    assert data_obowiazku_vat(
+        z_flaga.data_sprzedazy, z_flaga.data_wystawienia, usluga_budowlana=True
+    ) == date(2026, 10, 5)
