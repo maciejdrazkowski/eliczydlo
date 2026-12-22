@@ -61,7 +61,7 @@ w dzienniku zdarzeń i niczego na ekranie nie zmienia.
 Zapłata faktury zakupu z zaznaczonego wiersza „Do zapłaty” ma cztery akcje, a każda
 woła adapter `polecenia` (ta sama funkcja co CLI): zawiadomienie ZAW-NR dla rachunku
 z pola nad nią, zapis zapłaty gotówką bez rachunku (kwota idzie napisem, bo okno nie
-importuje `decimal`) cofnięcie ostatniej zapłaty gotówką z powodem (w dzienniku) i komunikat kosztu, który liczy `uslugi.kontrahenci`, okno tylko
+importuje `decimal`), cofnięcie ostatniej zapłaty gotówką z powodem (w dzienniku) i komunikat kosztu, który liczy `uslugi.kontrahenci`, okno tylko
 go pokazuje. Daty startują puste, bo dzień zdarzenia podaje właściciel."""
 
 from __future__ import annotations

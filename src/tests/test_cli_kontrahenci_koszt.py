@@ -146,6 +146,22 @@ def test_cofnij_zaplate_bez_rachunku_z_wiersza_polecen(repo, capsys):
     assert "Cofnięto zapłatę bez rachunku 18450,00 zł" in capsys.readouterr().out
 
 
+def test_do_zaplaty_bez_nip_sprzedawcy_nie_podaje_polecenia_sprawdzenia(repo, capsys):
+    """Faktura bez NIP sprzedawcy (import usług) zostaje na liście, ale bez polecenia z `--nip None`."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    conn = db.polacz(repo / "dane" / "k.db")
+    conn.execute("UPDATE faktura_zakupu SET sprzedawca_nip = NULL WHERE id = ?", (id_faktury,))
+    conn.commit()
+    conn.close()
+
+    assert _uruchom(repo, "kontrahenci", "do-zaplaty", "--data", "2026-12-20") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "FZ/1 — Dostawca sp. z o.o. (bez NIP)" in wyjscie
+    assert "NIP None" not in wyjscie
+    assert "sprawdz-rachunek" not in wyjscie
+
+
 def test_cofniecie_bez_wpisu_pokazuje_ostatni_wpis_i_niczego_nie_cofa(repo, capsys):
     """Bez `--wpis` polecenie podaje id, datę i kwotę ostatniego wpisu faktury, a wpis zostaje w bazie."""
     id_faktury = _zasiej_fakture_zakupu(repo)

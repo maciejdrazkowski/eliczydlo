@@ -6370,16 +6370,19 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
     for pozycja in pozycje:
         faktura = pozycja.faktura
         print()
-        print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} (NIP {faktura.sprzedawca_nip})")
+        nip_dostawcy = f"NIP {faktura.sprzedawca_nip}" if faktura.sprzedawca_nip else "bez NIP"
+        print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} ({nip_dostawcy})")
         print(f"    brutto {faktura.opis_brutto}, wystawiona {faktura.data_wystawienia}")
         print("    " + pozycja.oznaczenie_sprawdzenia)
-        kwota_polecenia = "" if faktura.brutto_pln is None else f"--kwota {faktura.brutto_pln} "
-        print(
-            "    kontrahenci sprawdz-rachunek "
-            f"--nip {faktura.sprzedawca_nip} "
-            f"--faktura {faktura.faktura_zakupu_id} "
-            f"{kwota_polecenia}--rachunek NUMER_RACHUNKU_Z_FAKTURY"
-        )
+        # Bez NIP sprzedawcy (import usług, WNT) nie ma czego sprawdzić w wykazie MF, więc polecenia też nie ma.
+        if faktura.sprzedawca_nip:
+            kwota_polecenia = "" if faktura.brutto_pln is None else f"--kwota {faktura.brutto_pln} "
+            print(
+                "    kontrahenci sprawdz-rachunek "
+                f"--nip {faktura.sprzedawca_nip} "
+                f"--faktura {faktura.faktura_zakupu_id} "
+                f"{kwota_polecenia}--rachunek NUMER_RACHUNKU_Z_FAKTURY"
+            )
         if pozycja.tytul_przelewu is not None:
             print(f"    tytuł przelewu: {pozycja.tytul_przelewu}")
         elif pozycja.nieustalona is not None:
