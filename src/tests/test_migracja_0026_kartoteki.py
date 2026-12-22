@@ -654,6 +654,15 @@ def test_jedna_pozycja_wyciagu_uzgadnia_najwyzej_jedna_wplate_na_rodzaj_i_okres(
             "WHERE id = ?",
             (pozycja, b),
         )
+    # Ten sam rodzaj w innym okresie to inna składka tego samego przelewu, więc przechodzi.
+    c = _wplata(conn, "2026-09")
+    conn.execute(
+        "UPDATE wplata SET wyciag_pozycja_id = ?, pewnosc_uzgodnienia = 'pewne' WHERE id = ?",
+        (pozycja, c),
+    )
+    assert conn.execute(
+        "SELECT COUNT(*) FROM wplata WHERE wyciag_pozycja_id = ?", (pozycja,)
+    ).fetchone()[0] == 2
 
 
 def test_uzgodnienie_bez_podanej_pewnosci_jest_odrzucane(conn):
