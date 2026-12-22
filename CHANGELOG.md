@@ -5,6 +5,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- DRA za kwiecień na ryczaleć: odmowa rocznego rozliczenia zatrzymuje już tylko plik. Kwota do zapłaty, wpłata, zaległości i płatności zostają miesięczne i mówią, że dopłaty rocznej w nich nie ma, z poleceniem `ryczalt zdrowotna-roczna` i wskazaniem, że blok XII składa się w ePłatniku albo PUE ZUS. Odmowa pliku wymienia to samo polecenie.
+- DRA za kwiecień na ryczaleć od 1 stycznia albo od połowy stycznia powstaje bez bloku XII, bo za poprzedni rok kalendarzowy nie było ryczałtu, a profil w miesiącu startu czyta się od dnia startu.
+- ZWUA właściciela: gdy najnowszy zakończony tytuł ma już złożone ZWUA, odmowa wymienia starsze zakończone tytuły bez ZWUA z kodem, ostatnim dniem i numerem okresu. Okres wskazuje się poleceniem `zus wyrejestrowanie --okres ID`, polem w oknie i na stronie.
 - Kreator faktury, okno i strona: „Sprawdź NIP” sprawdza kontrahenta na datę sprzedaży z pola „Data sprzedaży”, a nie na dzisiaj, więc status potrzebny przy metodzie kasowej trafia pod właściwy dzień. Dla daty z przyszłości program nie pyta wykazu i mówi, w którym dniu sprawdzić.
 - Okres ubezpieczenia: zamknięty okres z błędną datą końca można poprawić (okno, strona, CLI). Zmiana przelicza tylko miesiące w poprawianym zakresie, a rozliczony miesiąc wymaga potwierdzenia korekty DRA, tak jak przy zamknięciu.
 - Okres ubezpieczenia: zamknięcie okresu z DRA za rozliczone miesiące wymaga potwierdzenia korekty DRA, a nie odmawia bezwarunkowo; program nie cofa złożonej DRA.
