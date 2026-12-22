@@ -465,6 +465,7 @@ class KreatorFakturyDialog(QDialog):
         self._etykieta_panstwa_oss = QLabel()
         self._pole_kraj_nabywcy.textChanged.connect(self._odswiez_panstwo_oss)
         self._odswiez_panstwo_oss()
+        self._pole_waluta.textChanged.connect(self._wyczysc_kursy)
         self._przycisk_dodaj_pozycje = QPushButton("Dodaj pozycję")
         self._przycisk_usun_pozycje = QPushButton("Usuń zaznaczoną pozycję")
 
@@ -1044,9 +1045,31 @@ class KreatorFakturyDialog(QDialog):
             opis=f"Pobranie kursu NBP ({tryb}) dla {waluta} na dzień {dzien.isoformat()}",
         )
 
+    def _wyczysc_kursy(self) -> None:
+        # Kurs NBP należy do waluty, z którą został pobrany. Po zmianie waluty stary kurs
+        # przeszedłby walidację: domena sprawdza tylko datę tabeli, a walutę bierze z pola.
+        for pole in (
+            self._pole_kurs_vat,
+            self._pole_tabela_vat,
+            self._pole_data_kursu_vat,
+            self._pole_kurs_pit,
+            self._pole_tabela_pit,
+            self._pole_data_kursu_pit,
+        ):
+            pole.clear()
+
     def _pokaz_kurs(self, id_polecenia: object, wynik) -> None:
         if wynik.blad is not None:
             QMessageBox.warning(self, "Kurs NBP", wynik.komunikat)
+            return
+        if wynik.waluta.upper() != self._pole_waluta.text().strip().upper():
+            # Spóźniona odpowiedź sprzed zmiany waluty: kurs innej waluty nie trafia do pól.
+            QMessageBox.warning(
+                self,
+                "Kurs NBP",
+                f"Kurs dotyczy waluty {wynik.waluta}, a faktura jest w innej walucie. "
+                "Nic nie zostało wpisane; pobierz kurs ponownie.",
+            )
             return
         if id_polecenia == _POL_KURS_VAT:
             pola = (self._pole_kurs_vat, self._pole_tabela_vat, self._pole_data_kursu_vat)
