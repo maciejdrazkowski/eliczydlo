@@ -236,3 +236,22 @@ def test_usuniecie_odliczenia_za_inny_rok_odmawia_i_nic_nie_usuwa(
         assert conn.execute("SELECT rok, kwota_grosze FROM cit_odliczenie_straty").fetchall() == [(2027, 5000000)]
     finally:
         conn.close()
+
+
+def test_usuniecie_straty_przyciskiem_zdejmuje_wpis(qtbot, tmp_path, pomost_zadan, zamknij_watek, monkeypatch):
+    # Strata 100 000 zł wpisana za zły rok: przycisk po potwierdzeniu zdejmuje wiersz, bez odliczeń.
+    cfg, watek, panel = _panel(qtbot, tmp_path, pomost_zadan, zamknij_watek)
+    panel._rok_straty.setValue(2026)
+    panel._kwota_straty.setText("100000,00")
+    with pomost_zadan.czekaj_na(qtbot, _POL_STRATA, timeout=10000):
+        panel._zapisz_strate()
+
+    monkeypatch.setattr("eliczydlo.gui.dialogi_cit8.potwierdz_nieodwracalne", lambda *a, **k: True)
+    panel._przycisk_usun_strate.click()
+    qtbot.waitUntil(lambda: panel._komunikat.text() == "Strata usunięta.", timeout=10000)
+
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM cit_strata").fetchone()[0] == 0
+    finally:
+        conn.close()

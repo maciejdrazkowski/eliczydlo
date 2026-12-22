@@ -447,13 +447,16 @@ def test_odwrocenie_nkup_dopiero_przy_domknieciu_wplat_po_terminie(spolka_z_list
     assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-25", 176970)]
 
 
-def test_nkup_po_pelnej_wplacie_po_terminie_odmowa_bez_zapisu(spolka_z_lista):
-    """Składki zapłacone po terminie w całości są kosztem w dniu wpłaty: nkup już nie powstaje."""
+def test_nkup_po_pelnej_wplacie_po_terminie_odwrocony_w_dniu_domkniecia(spolka_z_lista):
+    """Składki za 2026-12 zapłacone po terminie 15.01.2027 w całości (20.01) są w księgach kosztem miesiąca
+    należności (Wn 404 i 405), więc nkup 1769,70 zł (176970 gr) ujmuje się w 2026 i odwraca w dniu domknięcia
+    20.01.2027 (art. 15 ust. 4h i art. 16 ust. 1 pkt 57a CIT). Kwota ręcznie: 1228,80 + 540,90 = 1769,70 zł.
+    Przed poprawką ujmowanie odmawiało, a koszt został w 2026 bez odwrócenia."""
     cfg, conn = spolka_z_lista
     _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
-    with pytest.raises(NieprawidloweDaneError, match="nkup nie powstaje"):
-        _ujmij_nkup_2026_12(cfg, conn)
-    assert _roznice_nkup(conn) == 0
+    _ujmij_nkup_2026_12(cfg, conn)
+    assert _roznice_nkup(conn) == 1
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
 
 
 _PODSTAWA_NKUP_RECZNY = "art. 15 ust. 4h i art. 16 ust. 1 pkt 57a ustawy o CIT"
@@ -581,14 +584,15 @@ def test_nkup_reczny_przy_czesciowej_zaplacie_do_terminu_odmowa_bez_wiersza(spol
     assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
 
 
-def test_nkup_reczny_po_pelnej_zaplacie_po_terminie_odmowa_bez_wiersza(spolka_z_lista):
-    """Składki zapłacone po terminie w całości są kosztem w miesiącu wpłaty: nkup nie powstaje."""
+def test_nkup_reczny_po_pelnej_zaplacie_po_terminie_odwrocony_w_dniu_domkniecia(spolka_z_lista):
+    """Ten sam skutek co ujmowanie automatyczne: ręczny nkup 1769,70 zł po już domkniętej wpłacie (20.01.2027)
+    zapisuje się razem z odwróceniem w tym dniu, w jednej transakcji, i wiąże się z DRA 2026-12."""
     cfg, conn = spolka_z_lista
     _zaplac(cfg, conn, data_tekst="2027-01-20", kwota_tekst=_SKLADKI_IX_02)
-    with pytest.raises(NieprawidloweDaneError, match="nkup nie powstaje"):
-        _dodaj_nkup_reczny(cfg, conn, dra="2026-12")
-    assert _roznice_nkup(conn) == 0
-    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 0
+    _dodaj_nkup_reczny(cfg, conn, dra="2026-12")
+    assert _roznice_nkup(conn) == 1
+    assert _liczba(conn, "SELECT COUNT(*) FROM nkup_dra") == 1
+    assert [(data, kwota) for _, data, kwota in _odwrocenia_nkup(conn)] == [("2027-01-20", 176970)]
 
 
 def test_nkup_reczny_data_poza_okresem_odmowa_bez_wiersza(spolka_z_lista):
@@ -873,7 +877,7 @@ def test_jdg_kol15_dzieli_sie_na_miesiace_naleznosci_i_zlecenie_w_miesiacu_wplat
     assert pracownica == {"2026-11": Decimal("1228.80")}
     assert uslugi_place._skladki_do_kpir(conn, listy, "2027-01", w_terminie=False) == {"2027-01": Decimal("1228.80")}
 
-    conn.execute("UPDATE umowa_placowa SET rodzaj = 'umowa_zlecenia'")
+    conn.execute("UPDATE umowa_placowa SET rodzaj = 'umowa_zlecenia', wymiar_etatu = NULL")
     conn.commit()
     assert uslugi_place._skladki_do_kpir(conn, listy, "2027-01", w_terminie=True) == {"2027-01": Decimal("1228.80")}
 

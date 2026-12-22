@@ -24,6 +24,10 @@ Odmowy (wyjątek, nie cicha pozycja):
   * korekta, której korzeń nie ma wiersza w rejestrze (nie wiadomo, za który
     okres ją ująć).
 
+WDT bez dowodu wywozu za okres (poza pośrednikiem w trójstronnej) nie wchodzi do
+pozycji, ale nie znika po cichu: idzie do `wykluczone` z numerem i kwotą, a `generuj`
+odmawia, dopóki takie wiersze są. Korekta do takiej faktury idzie tym samym tropem.
+
 Pozycja zaokrąglona do zera (suma niezerowa groszowo) NIE wchodzi do informacji
 i trafia do ostrzeżeń: nie znika po cichu, a pusta pozycja nie jest składana.
 """
@@ -66,6 +70,9 @@ class StanInformacji:
     okres: str
     pozycje: dict[Klucz, int]
     ostrzezenia: tuple[str, ...] = field(default=())
+    #: Dostawy WDT z numerem VAT UE nabywcy, które wypadły z okresu (brak dowodu wywozu), i ich korekty.
+    #: Nie są pozycjami: `generuj` odmawia, dopóki takie wiersze są, a `informacja_wymagana` je liczy.
+    wykluczone: tuple[str, ...] = field(default=())
 
 
 _SQL_REJESTR = """
@@ -89,20 +96,37 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
         conn, okres, kwartalny=rv_nabycie.okres_kwartalny(conn, okres)
     )
     wdt_zerowe = {w["faktura_sprzedazy_id"] for w, kwoty in wiersze_wywozu if "k_21" in kwoty}
+    # WDT z numerem VAT UE nabywcy bez dowodu wywozu za ten okres wypada z informacji. Wyjątek: pośrednik w
+    # trójstronnej procedurze (art. 136 ust. 1-2 ustawy o VAT), którego towar nie wywozi się z Polski. Wypada
+    # tylko wiersz z miesiąca obowiązku; korekta do takiej faktury dziedziczy tę decyzję i też wypada.
+    wiersze = conn.execute(_SQL_REJESTR).fetchall()
+    wdt_wykluczone: dict[int, str] = {}
+    for faktura_id, okres_wiersza, dowod, k_21, _k_12, _nip, _kod, _rodzaj, posrednik, koryguje in wiersze:
+        if koryguje is None and k_21 is not None and okres_wiersza == okres and not posrednik and faktura_id not in wdt_zerowe:
+            wdt_wykluczone[faktura_id] = dowod
+    wykluczone: list[str] = []
     for (faktura_id, okres_wiersza, dowod, k_21, k_12, nip, kod_kraju, rodzaj_id,
-         posrednik, koryguje) in conn.execute(_SQL_REJESTR).fetchall():
-        if k_21 is not None and koryguje is None:
-            if faktura_id in wdt_zerowe:
-                okres_pozycji = okres
-            else:
-                # WDT bez dowodu za ten okres nie wchodzi do informacji, ale usługa np II z tej samej faktury
-                # (k_12) należy do miesiąca wiersza i zostaje (art. 100 ust. 1 pkt 4 ustawy o VAT).
-                k_21 = None
-                okres_pozycji = okres_wiersza
+         posrednik, koryguje) in wiersze:
+        if koryguje is None:
+            korzen = faktura_id
+            okres_pozycji = okres if k_21 is not None and faktura_id in wdt_zerowe else okres_wiersza
         else:
-            okres_pozycji = okres_wiersza if koryguje is None else _okres_korzenia(conn, faktura_id)
+            korzen, okres_pozycji = _korzen(conn, faktura_id)
         if okres_pozycji != okres:
             continue
+        if k_21 is not None and korzen in wdt_wykluczone:
+            if koryguje is None:
+                wykluczone.append(
+                    f"WDT na fakturze {dowod} ({Decimal(k_21)} zł) nie wchodzi do informacji VAT-UE za {okres}: "
+                    "brak zapisanego dowodu wywozu. Wpisz dowód wywozu albo popraw stawkę faktury na krajową."
+                )
+            else:
+                wykluczone.append(
+                    f"Korekta {dowod} ({Decimal(k_21)} zł) do faktury {wdt_wykluczone[korzen]} nie wchodzi do "
+                    f"informacji VAT-UE za {okres}, bo faktura pierwotna nie wchodzi (brak dowodu wywozu)."
+                )
+            # Usługa np II z tej samej faktury (k_12) zostaje, bo należy do miesiąca wiersza (art. 100 ust. 1 pkt 4).
+            k_21 = None
         if rodzaj_id == "vat_ue" and kod_kraju == "PL" and (k_21 is not None or k_12 is not None):
             raise VatUeError(
                 f"Faktura {dowod} ma nabywcę z numerem VAT UE PL. Informacja VAT-UE "
@@ -169,7 +193,7 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
     ).fetchall():
         _dodaj(sumy, (GRUPA_CALL_OFF, prefiks_vat_ue(kraj), nr_nabywcy[2:], FLAGA_CO_POWROT), Decimal(1))
 
-    ostrzezenia: list[str] = []
+    ostrzezenia: list[str] = list(wykluczone)
     pozycje: dict[Klucz, int] = {}
     for klucz in sorted(sumy, key=klucz_sortowania):
         suma = sumy[klucz]
@@ -189,12 +213,14 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
             )
             continue
         pozycje[klucz] = kwota
-    return StanInformacji(okres=okres, pozycje=pozycje, ostrzezenia=tuple(ostrzezenia))
+    return StanInformacji(
+        okres=okres, pozycje=pozycje, ostrzezenia=tuple(ostrzezenia), wykluczone=tuple(wykluczone)
+    )
 
 
-def _okres_korzenia(conn: sqlite3.Connection, faktura_id: int) -> str:
-    """Okres wiersza rejestru faktury pierwotnej, do której prowadzi łańcuch
-    `koryguje_fakture_id` od `faktura_id` (korekta korekty dochodzi do korzenia)."""
+def _korzen(conn: sqlite3.Connection, faktura_id: int) -> tuple[int, str]:
+    """Id faktury pierwotnej, do której prowadzi łańcuch `koryguje_fakture_id` od `faktura_id`, i okres jej
+    wiersza rejestru (korekta korekty dochodzi do korzenia)."""
     biezaca = faktura_id
     for _ in range(_MAKS_GLEBOKOSC_KOREKT):
         wiersz = conn.execute(
@@ -223,7 +249,7 @@ def _okres_korzenia(conn: sqlite3.Connection, faktura_id: int) -> str:
             "bez wiersza w rejestrze VAT: nie wiadomo, za który okres ją ująć.",
             kod="vat_ue.korekta_bez_korzenia",
         )
-    return rejestr[0]
+    return biezaca, rejestr[0]
 
 
 def _dodaj(sumy: dict[Klucz, Decimal], klucz: Klucz, kwota: Decimal) -> None:

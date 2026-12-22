@@ -36,6 +36,7 @@ from eliczydlo.jpk import st
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import srodki_trwale
 from eliczydlo.podatki import amortyzacja_stawki
+from eliczydlo.podatki import profil as podatki_profil
 from tests.conftest import REPO_ROOT
 from tests.test_jpk_v7m import _KOD_URZEDU_TESTOWY, _zapisz_config
 
@@ -405,20 +406,61 @@ def test_kod_spoza_slownika_schemy_odrzucany_przy_wpisie(conn, pole: str, wartos
         _przyjmij_laptop(conn, **{pole: wartosc})
 
 
-def test_nieznana_metoda_amortyzacji_konczy_sie_odmowa(conn):
-    """`CHECK` w migracji 0003 dopuszcza tylko amortyzację liniową, ale
-    gdyby baza przyszła skądinąd — generator nie zgaduje kodu ze
-    słownika `TMetodaAmortyzacji`."""
+def test_metoda_spoza_przyjmowanych_konczy_sie_odmowa(conn):
+    """`CHECK` w migracji 0124 dopuszcza liniową, degresywną i jednorazową,
+    ale gdyby baza przyszła skąd indziej, generator nie zgaduje kodu ze
+    słownika `TMetodaAmortyzacji`. Wartość `bezprzepisowa` nie ma kodu w
+    schemie ani w słowniku programu."""
     srodek_id = _przyjmij_laptop(conn)
     conn.execute("PRAGMA ignore_check_constraints = ON")
     conn.execute(
-        "UPDATE srodek_trwaly SET metoda_amortyzacji = 'degresywna' WHERE id = ?",
+        "UPDATE srodek_trwaly SET metoda_amortyzacji = 'bezprzepisowa' WHERE id = ?",
         (srodek_id,),
     )
     conn.commit()
 
     with pytest.raises(VatJpkError, match="TMetodaAmortyzacji"):
         st.zbierz(conn, 2026)
+
+
+def test_degresywna_idzie_do_G_9_jako_D(conn, cfg):
+    """Degresywna przyjęta przez program (CHECK 0124) ma trafić do pliku jako `D`,
+    a nie rozbić generowanie. Dane ręczne: 6000 zł, stawka 30 % rocznie,
+    G_10 = 30.00, G_12 = 6000.00. Przed poprawką `zbierz` odmawia
+    (`jpk.brak_danych_srodka_trwalego`)."""
+    _przyjmij_laptop(conn, metoda="degresywna")
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_9") == "D"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "30.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_12") == "6000.00"
+
+
+def test_jednorazowa_idzie_do_G_9_jako_J_ze_stawka_100(conn, cfg):
+    """Odpis jednorazowy to stawka 100 % (`_przyjmij_laptop` z `stawka=None`, bo
+    program dla `jednorazowa` nie przyjmuje innej). Dane ręczne: 12000 zł,
+    G_9 = `J`, G_10 = 100.00, G_12 = 12000.00. Limit z art. 22k ust. 7 przy
+    jednym środku 12000 zł (kurs 4,25 zl/EUR, limit 50 000 EUR = 212 500 zł)
+    nie jest przekroczony."""
+    _przyjmij_laptop(
+        conn,
+        metoda="jednorazowa",
+        stawka_amortyzacji_roczna=None,
+        wartosc_poczatkowa=Decimal("12000.00"),
+        uprawnienie_jednorazowe=True,
+        kurs_euro=Decimal("4.2500"),
+    )
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_9") == "J"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "100.00"
+    assert _tekst(korzen, "jpk:PKPIR/jpk:Wiersz/jpk:G_12") == "12000.00"
 
 
 # --- G_18/G_19/G_20 (wykreślenie z ewidencji, dodane wraz ze zbyciem) ---
@@ -462,9 +504,52 @@ def test_zbyty_skladnik_wypelnia_G18_G19_G20_i_przechodzi_walidacje(conn, cfg):
     assert korzen.find("jpk:PKPIR/jpk:Wiersz/jpk:KSeF", namespaces=_NS) is None
 
 
+def test_zbycie_po_31_grudnia_nie_wchodzi_do_pliku_za_poprzedni_rok(conn, cfg):
+    """Laptop zbyty 15.02.2027 r. Plik za 2026 r. opisuje stan na 31.12.2026,
+    więc nie ma w nim wykreślenia (brak G_18/G_19/G_20). Plik za 2027 r. ma
+    G_18 = 2027-02-15. Dane ręczne: data zbycia 15.02.2027 > 31.12.2026."""
+    srodek_id = _przyjmij_laptop(conn)
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = ?, przyczyna_zbycia = ?, "
+        "dokument_zbycia = ? WHERE id = ?",
+        ("2027-02-15", "S", "Umowa sprzedazy z 15.02.2027", srodek_id),
+    )
+    conn.commit()
+
+    za_2026 = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(za_2026.xml_bytes)
+    korzen_2026 = etree.fromstring(za_2026.xml_bytes)
+    assert korzen_2026.find("jpk:PKPIR/jpk:Wiersz/jpk:G_18", namespaces=_NS) is None
+    assert korzen_2026.find("jpk:PKPIR/jpk:Wiersz/jpk:G_19", namespaces=_NS) is None
+    assert korzen_2026.find("jpk:PKPIR/jpk:Wiersz/jpk:G_20", namespaces=_NS) is None
+
+    za_2027 = st.generuj(conn, cfg, 2027, data_wytworzenia=_ZNACZNIK)
+    korzen_2027 = etree.fromstring(za_2027.xml_bytes)
+    assert _tekst(korzen_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_18") == "2027-02-15"
+
+
+def test_niekompletne_zbycie_po_koncu_roku_nie_blokuje_pliku_tego_roku(conn, cfg):
+    """`data_zbycia` w 2027 bez przyczyny i dokumentu nie dotyczy pliku za 2026 r.:
+    ten plik nie zawiera wykreślenia, więc odmowa z powodu brakujących G_19/G_20
+    byłaby błędna. Plik za 2027 r. dalej odmówi (`test_zbycie_niekompletne...`)."""
+    srodek_id = _przyjmij_laptop(conn)
+    conn.execute(
+        "UPDATE srodek_trwaly SET data_zbycia = ? WHERE id = ?",
+        ("2027-02-15", srodek_id),
+    )
+    conn.commit()
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert korzen.find("jpk:PKPIR/jpk:Wiersz/jpk:G_18", namespaces=_NS) is None
+
+
 def test_G_10_za_rok_zmiany_stawki_pokazuje_stawke_tego_roku(conn, cfg):
-    """Zmiana stawki na 2027 (art. 22i ust. 9 PIT) zmienia G_10 tylko w pliku tego roku;
-    plik za 2026 dalej pokazuje stawkę bazową."""
+    """Zmiana stawki na 2027 (art. 22i ust. 9 PIT): G_10 zostaje stawką BAZOWĄ
+    środka (30,00 przy stawce 0,30), a stawka roku zmiany (0,20 -> 20,00) idzie
+    do G_11 tylko w pliku za 2027. Plik za 2026 nie ma G_11 wcale."""
     srodek_id = _przyjmij_laptop(conn)
     amortyzacja_stawki.zapisz_zmiane(
         conn, srodek_trwaly_id=srodek_id, rok=2027, stawka=Decimal("0.20"), podstawa=None
@@ -472,8 +557,10 @@ def test_G_10_za_rok_zmiany_stawki_pokazuje_stawke_tego_roku(conn, cfg):
 
     za_2027 = etree.fromstring(st.generuj(conn, cfg, 2027, data_wytworzenia=_ZNACZNIK).xml_bytes)
     za_2026 = etree.fromstring(st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK).xml_bytes)
-    assert _tekst(za_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "20.00"
+    assert _tekst(za_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "30.00"
+    assert _tekst(za_2027, "jpk:PKPIR/jpk:Wiersz/jpk:G_11") == "20.00"
     assert _tekst(za_2026, "jpk:PKPIR/jpk:Wiersz/jpk:G_10") == "30.00"
+    assert za_2026.find("jpk:PKPIR/jpk:Wiersz/jpk:G_11", namespaces=_NS) is None
 
 
 def test_niezbyty_skladnik_nie_ma_G18_G19_G20_ani_pustych_elementow(conn):
@@ -530,3 +617,44 @@ def test_kod_przyczyny_zbycia_spoza_slownika_blokuje_generowanie(conn, cfg):
 
     with pytest.raises(VatJpkError, match="TWykreslenie"):
         st.zbierz(conn, 2026)
+
+
+# --- forma opodatkowania: ZnacznikST=2 tylko dla PKPiR ---
+
+
+def _profil_z_forma(conn: sqlite3.Connection, forma: str) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        forma_opodatkowania=forma,
+        kod_urzedu_skarbowego=_KOD_URZEDU_TESTOWY,
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+
+def test_ryczaltowiec_dostaje_odmowe_zamiast_znacznika_pkpir(conn, cfg):
+    """Forma ryczałt na 31.12.2026: program nie wytwarza wariantu EWP (ZnacznikST=1),
+    więc odmawia z kodem `jpk.st_forma_ryczalt`. Przed poprawką ta generacja
+    przechodziła i wypisywała ZnacznikST=2 (ewidencja PKPiR) podatnikowi na ryczałcie."""
+    _przyjmij_laptop(conn)
+    _profil_z_forma(conn, "ryczalt")
+
+    with pytest.raises(VatJpkError) as e:
+        st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    assert e.value.kod == "jpk.st_forma_ryczalt"
+    assert "ryczałt" in str(e.value)
+
+
+def test_podatnik_na_pkpir_dostaje_plik_z_znacznikiem_2(conn, cfg):
+    """Strażnik: forma liniowa na 31.12 nie odmawia i plik ma ZnacznikST=2."""
+    _przyjmij_laptop(conn)
+    _profil_z_forma(conn, "liniowy")
+
+    wynik = st.generuj(conn, cfg, 2026, data_wytworzenia=_ZNACZNIK)
+
+    WalidatorXSD(_XSD_SCIEZKA).waliduj_lub_wyjatek(wynik.xml_bytes)
+    assert _tekst(etree.fromstring(wynik.xml_bytes), "jpk:Podmiot1/jpk:ZnacznikST") == "2"

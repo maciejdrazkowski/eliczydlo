@@ -399,3 +399,47 @@ def test_nieznany_uklad_wyjscia_daje_none_a_nie_zero():
     dokładnie tym fałszywym zielonym, który ten moduł ma likwidować."""
     assert harmonogram._ostatni_wynik_z_listy(b"Status: Ready\r\n") is None
     assert harmonogram._ostatni_wynik_z_listy(b"Last Result: brak\r\n") is None
+
+
+def test_zamrozony_program_zadania_wola_konsolowe_cli_bez_m(tmp_path: Path, monkeypatch):
+    """Pod PyInstallerem `sys.executable` to `eliczydlo-okno.exe` albo `eliczydlo.exe`, a ten drugi
+    sam jest CLI. Zadanie z `-m eliczydlo` kończyło się kodem 2 z argparse, więc nocna kopia i
+    pobieranie faktur nigdy nie ruszały. Zadanie ma wskazać konsolowy `eliczydlo.exe` obok okna
+    i nie nieść `-m`."""
+    import sys
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/opt/eliczydlo/eliczydlo-okno.exe")
+    cfg = _cfg(tmp_path)
+
+    pull = harmonogram.polecenie_rejestracji(cfg, godzina="06:30")
+    backup = harmonogram.polecenie_rejestracji_backupu(cfg)
+
+    assert "-m eliczydlo" not in pull and "-m eliczydlo" not in backup
+    konsolowy = Path("/opt/eliczydlo/eliczydlo.exe")
+    assert f"-Execute '{konsolowy}'" in pull
+    assert f"-Execute '{konsolowy}'" in backup
+    assert f"-Argument '--config \"{cfg.plik_config}\" ksef pull --raport'" in pull
+    assert f"-Argument '--config \"{cfg.plik_config}\" backup zrzut --wyslij'" in backup
+
+
+def test_zamrozony_program_bez_jawnego_python_nie_zmienia_interpretera_venv(tmp_path: Path, monkeypatch):
+    """Jawny `python` (venv systemd) wygrywa z zamrożeniem: unit dalej woła `-m eliczydlo`."""
+    import sys
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", "/opt/eliczydlo/eliczydlo-okno.exe")
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "systemd"},
+            "firma": {"nip": NIP_TESTOWY, "nazwa": "Testowa"},
+            "ksef": {"srodowisko_domyslne": "test"},
+        },
+    )
+    python = Path("/usr/local/lib/eliczydlo/venv/bin/python")
+
+    tekst = harmonogram.polecenie_rejestracji(cfg, python=python)
+
+    assert f"ExecStart={python} -m eliczydlo --config" in tekst

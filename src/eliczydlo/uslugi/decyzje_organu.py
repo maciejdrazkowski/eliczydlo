@@ -19,7 +19,7 @@ import re
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -29,7 +29,7 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.podatki import rejestr_regul, wplaty
+from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -42,7 +42,6 @@ __all__ = [
     "lista",
     "usun",
     "zaplac",
-    "termin_po_doreczeniu",
 ]
 
 #: Zobowiązania, których dotyczy dokument. Klucze zapisane w CHECK migracji 0230.
@@ -300,16 +299,6 @@ def _wczytaj(conn: sqlite3.Connection, where: str, parametry: tuple[object, ...]
 
 def lista(conn: sqlite3.Connection) -> tuple[DecyzjaOrganu, ...]:
     return _wczytaj(conn, "", ())
-
-
-def termin_po_doreczeniu(decyzja: DecyzjaOrganu) -> date | None:
-    """Termin z art. 47 § 1 OP (14 dni od doręczenia), na który wraca termin raty po jej
-    niezapłaceniu (art. 49 § 2 OP). `None`, gdy nie ma daty doręczenia: program nie
-    zgaduje daty z daty decyzji."""
-    if decyzja.doreczono is None:
-        return None
-    dni = int(rejestr_regul.wartosc(rejestr_regul.ZAPLATA_DNI_OD_DORECZENIA, decyzja.data_decyzji))
-    return przesun_na_dzien_roboczy(decyzja.doreczono + timedelta(days=dni))
 
 
 def usun(

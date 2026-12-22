@@ -406,11 +406,14 @@ def wyslij_fakture(
                     "został w dzienniku zdarzeń.",
                     kod="faktury.email_smtp",
                 ) from blad
-            if odrzucone:
+            # Serwer przyjmuje listy odbiorca po odbiorcy: przy części przyjętej `send_message` zwraca odmowy
+            # bez wyjątku. Przyjęci dostali list, więc wpis zapisujemy dla nich. Odmowa idzie po zatwierdzeniu
+            # wpisu, bo wycofanie zostawiłoby `.nieudana` przy wysyłce, która doszła.
+            przyjeci = tuple(o for o in czyste if o not in odrzucone)
+            if not przyjeci:
                 raise FakturyError(
-                    f"Serwer {ust.host} odrzucił odbiorców: "
-                    f"{', '.join(sorted(odrzucone))}. Reszta nie doszła — "
-                    "powtórz wysyłkę po poprawieniu adresów.",
+                    f"Serwer {ust.host} odrzucił wszystkich odbiorców: "
+                    f"{', '.join(sorted(odrzucone))}. Nic nie wysłano; powtórz wysyłkę po poprawieniu adresów.",
                     kod="faktury.email_odbiorcy_odrzuceni",
                 )
             dziennik.zapisz(
@@ -420,7 +423,8 @@ def wyslij_fakture(
                 encja_id=faktura_id,
                 dane_po={
                     "numer": numer,
-                    "odbiorcy": list(czyste),
+                    "odbiorcy": list(przyjeci),
+                    "odrzuceni": sorted(odrzucone),
                     "nr_ksef": nr_ksef,
                     "zalaczniki": [
                         nazwa_zalacznika_faktury(numer, "pdf"),
@@ -429,6 +433,13 @@ def wyslij_fakture(
                     "host": ust.host,
                     "port": ust.port,
                 },
+            )
+        if odrzucone:
+            raise FakturyError(
+                f"Serwer {ust.host} odrzucił odbiorców: {', '.join(sorted(odrzucone))}. "
+                f"List doszedł do: {', '.join(przyjeci)}, wpis jest w dzienniku. "
+                "Powtórz wysyłkę tylko do odrzuconych, po poprawieniu adresów.",
+                kod="faktury.email_odbiorcy_odrzuceni",
             )
         return WynikWysylkiMaila(
             numer=numer,
@@ -536,11 +547,11 @@ def wyslij_wiadomosc(
                     "został w dzienniku zdarzeń.",
                     kod="mail.wysylka",
                 ) from blad
-            if odrzucone:
+            przyjeci = tuple(o for o in czyste if o not in odrzucone)
+            if not przyjeci:
                 raise BladProgramuError(
-                    f"Serwer {ust.host} odrzucił odbiorców: "
-                    f"{', '.join(sorted(odrzucone))}. Reszta nie doszła — "
-                    "powtórz wysyłkę po poprawieniu adresów.",
+                    f"Serwer {ust.host} odrzucił wszystkich odbiorców: "
+                    f"{', '.join(sorted(odrzucone))}. Nic nie wysłano; powtórz wysyłkę po poprawieniu adresów.",
                     kod="mail.odbiorcy_odrzuceni",
                 )
             dziennik.zapisz(
@@ -549,11 +560,19 @@ def wyslij_wiadomosc(
                 encja="mail",
                 dane_po={
                     "temat": temat,
-                    "odbiorcy": list(czyste),
+                    "odbiorcy": list(przyjeci),
+                    "odrzuceni": sorted(odrzucone),
                     "zalacznik": zalacznik_nazwa,
                     "host": ust.host,
                     "port": ust.port,
                 },
+            )
+        if odrzucone:
+            raise BladProgramuError(
+                f"Serwer {ust.host} odrzucił odbiorców: {', '.join(sorted(odrzucone))}. "
+                f"List doszedł do: {', '.join(przyjeci)}, wpis jest w dzienniku. "
+                "Powtórz wysyłkę tylko do odrzuconych, po poprawieniu adresów.",
+                kod="mail.odbiorcy_odrzuceni",
             )
         return WynikWysylkiWiadomosci(
             temat=temat, odbiorcy=czyste, zalaczniki=(zalacznik_nazwa,)
