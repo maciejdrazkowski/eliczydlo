@@ -325,6 +325,7 @@ def test_korekta_pit36_nadplata_ponad_prog_bez_uzasadnienia_odmowa_z_uzasadnieni
     assert "Pomyłka w ulgach" in uslugi_podatki.wydruk_zeznania_pit36(wynik)
 
 
+<<<<<<< HEAD
 def test_nazwa_korekty_omija_zlozony_plik(tmp_path):
     """Korekta złożona nie jest nadpisywana: kolejna dostaje numer 2, a potem 3. Plik roboczy
     (niezłożony) z wolną nazwą zostaje pod nazwą bazową, bo nadpisanie roboczego jest zwykłym zapisem."""
@@ -342,3 +343,165 @@ def test_nazwa_korekty_omija_zlozony_plik(tmp_path):
     assert _nazwa_korekty(tmp_path, baza, frozenset({skrot_pierwszej, skrot_drugiej})) == "2026-pit36l_korekta3.xml"
     assert _nazwa_korekty(tmp_path, baza, frozenset()) == baza
     assert _nazwa_korekty(tmp_path / "pusty", baza, frozenset({skrot_pierwszej})) == baza
+=======
+# --- sposób zaliczek małżonka (P_53 kwartalny, P_55 uproszczony) przez usługę i CLI ---
+#
+# Dochód podatnika 150 000 zł (fixture `jdg`), małżonek bez dochodu. Wspólne rozliczenie: połowa 75 000 zł,
+# podatek od niej 0,12 × 75 000 − 3 600 = 5 400 zł, razy dwa = 10 800 zł (P_306).
+
+_MALZONEK_NIP = "5260250274"  # NIP z poprawną sumą kontrolną (przykład z dokumentacji)
+PODATEK_WSPOLNY = "10800"
+
+
+def _dane_z_malzonkiem(cfg, conn, **sposob: str) -> None:
+    uslugi_podatki.zapisz_dane_pit36_z_napisow(
+        cfg,
+        conn,
+        ROK,
+        wojewodztwo="mazowieckie",
+        powiat="Testowy",
+        gmina="Testowo",
+        miejscowosc="Testowo",
+        kod_pocztowy="00-001",
+        nr_domu="1",
+        ulica="Testowa",
+        malzonek_nip=_MALZONEK_NIP,
+        malzonek_imie="Anna",
+        malzonek_nazwisko="Testowa",
+        malzonek_data_urodzenia="1982-03-04",
+        malzonek_przychod="0",
+        malzonek_koszty="0",
+        malzonek_zaliczka="0",
+        malzonek_skladki_spoleczne="0",
+        **sposob,
+    )
+
+
+def _xml_zeznania(cfg, conn) -> etree._Element:
+    wynik = uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+    return etree.fromstring(wynik.sciezka.read_bytes())
+
+
+def _pozycja_xml(korzen, nazwa: str) -> str | None:
+    element = korzen.find(f".//{NS_PIT36}{nazwa}")
+    return None if element is None else element.text
+
+
+def test_usluga_malzonek_kwartalny_daje_p_53(jdg):
+    cfg, conn = jdg
+    _dane_z_malzonkiem(cfg, conn, malzonek_sposob_zaliczek="kwartalne")
+
+    korzen = _xml_zeznania(cfg, conn)
+
+    assert _pozycja_xml(korzen, "P_6") == "2"
+    assert _pozycja_xml(korzen, "P_53") == "1"
+    assert _pozycja_xml(korzen, "P_55") is None
+    assert _pozycja_xml(korzen, "P_306") == PODATEK_WSPOLNY
+
+
+def test_usluga_malzonek_uproszczony_daje_p_55(jdg):
+    cfg, conn = jdg
+    _dane_z_malzonkiem(cfg, conn, malzonek_sposob_zaliczek="uproszczone")
+
+    korzen = _xml_zeznania(cfg, conn)
+
+    assert _pozycja_xml(korzen, "P_55") == "1"
+    assert _pozycja_xml(korzen, "P_53") is None
+
+
+def test_usluga_malzonek_miesieczny_nie_ma_zadnej_pozycji_wyboru(jdg):
+    # XSD: P_53 to „małżonek wybrał kwartalny”, P_55 to „uproszczony”. Miesięczny nie ma pozycji.
+    cfg, conn = jdg
+    _dane_z_malzonkiem(cfg, conn, malzonek_sposob_zaliczek="miesieczne")
+
+    korzen = _xml_zeznania(cfg, conn)
+
+    assert _pozycja_xml(korzen, "P_53") is None
+    assert _pozycja_xml(korzen, "P_55") is None
+    assert _pozycja_xml(korzen, "P_306") == PODATEK_WSPOLNY
+
+
+def test_wspolne_rozliczenie_bez_sposobu_malzonka_odmawia_i_nie_zgaduje(jdg):
+    cfg, conn = jdg
+    _dane_z_malzonkiem(cfg, conn)
+
+    with pytest.raises(PodatkiError, match="sposobu wpłacania zaliczek małżonka") as blad:
+        uslugi_podatki.zeznanie_pit36_xml(cfg, conn, ROK, dzis=date(2027, 2, 10))
+    assert blad.value.kod == "podatki.zeznanie_nieobslugiwane"
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml").exists()
+
+
+def test_ponowny_zapis_bez_sposobu_zostawia_zapisana_wartosc(jdg):
+    cfg, conn = jdg
+    _dane_z_malzonkiem(cfg, conn, malzonek_sposob_zaliczek="kwartalne")
+    _dane_z_malzonkiem(cfg, conn)
+
+    korzen = _xml_zeznania(cfg, conn)
+
+    assert _pozycja_xml(korzen, "P_53") == "1"
+
+
+def test_zmiana_sposobu_malzonka_nadpisuje_zapisany(jdg):
+    cfg, conn = jdg
+    _dane_z_malzonkiem(cfg, conn, malzonek_sposob_zaliczek="kwartalne")
+    _dane_z_malzonkiem(cfg, conn, malzonek_sposob_zaliczek="uproszczone")
+
+    korzen = _xml_zeznania(cfg, conn)
+
+    assert _pozycja_xml(korzen, "P_55") == "1"
+    assert _pozycja_xml(korzen, "P_53") is None
+
+
+def test_sposob_malzonka_bez_malzonka_odmawia_przed_zapisem(jdg):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36_z_napisow(
+            cfg,
+            conn,
+            ROK,
+            wojewodztwo="mazowieckie",
+            powiat="Testowy",
+            gmina="Testowo",
+            miejscowosc="Testowo",
+            kod_pocztowy="00-001",
+            nr_domu="1",
+            malzonek_sposob_zaliczek="kwartalne",
+        )
+    assert blad.value.kod == "podatki.pit36_malzonek_niepelny"
+    assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_dane").fetchone()[0] == 0
+
+
+def test_nieznany_sposob_malzonka_odmawia_przed_zapisem(jdg):
+    cfg, conn = jdg
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _dane_z_malzonkiem(cfg, conn, malzonek_sposob_zaliczek="rocznie")
+    assert blad.value.kod == "podatki.pit36_malzonek_sposob"
+    assert conn.execute("SELECT COUNT(*) FROM zeznanie_pit36_dane").fetchone()[0] == 0
+
+
+def test_polecenie_pit36_dane_kwartalny_malzonek_daje_p_53(jdg, tmp_path: Path, capsys):
+    plik = tmp_path / "config.toml"
+    cfg, conn = jdg
+    conn.close()
+    dane = [
+        "--config", str(plik), "podatki", "pit36-dane", "ustaw", "--rok", "2026",
+        "--wojewodztwo", "mazowieckie", "--powiat", "Testowy", "--gmina", "Testowo",
+        "--miejscowosc", "Testowo", "--kod-pocztowy", "00-001", "--ulica", "Testowa", "--nr-domu", "1",
+        "--malzonek-nip", _MALZONEK_NIP, "--malzonek-imie", "Anna", "--malzonek-nazwisko", "Testowa",
+        "--malzonek-data-urodzenia", "1982-03-04", "--malzonek-przychod", "0", "--malzonek-koszty", "0",
+        "--malzonek-zaliczka", "0", "--malzonek-skladki-spoleczne", "0",
+    ]
+    assert main([*dane, "--malzonek-sposob-zaliczek", "kwartalne"]) == 0, capsys.readouterr().out
+
+    assert main(["--config", str(plik), "podatki", "pit36-dane", "pokaz", "--rok", "2026"]) == 0
+    assert "sposób zaliczek kwartalne" in capsys.readouterr().out
+
+    # Ponowne `ustaw` bez flagi zostawia zapisany sposób (pominięta opcja nie kasuje wpisu).
+    assert main([*dane]) == 0, capsys.readouterr().out
+    assert main(["--config", str(plik), "podatki", "pit36-xml", "--rok", "2026"]) == 0
+    wyjscie = capsys.readouterr().out
+    assert f"Podatek należny (poz. 306): {PODATEK_WSPOLNY} zł" in wyjscie
+    korzen = etree.fromstring((cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml").read_bytes())
+    assert _pozycja_xml(korzen, "P_53") == "1"
+    assert _pozycja_xml(korzen, "P_55") is None
+>>>>>>> naprawa-08u
