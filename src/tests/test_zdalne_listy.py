@@ -357,7 +357,6 @@ def test_odczyty_serwera_to_znany_zbior():
         "pobierz_stan_rozliczenia_miesiaca",
         "pobierz_wysylki_miesiaca",
         "pobierz_gotowosc_roku",
-        "pobierz_zalegle_terminy",
         "pobierz_prognoze_gotowki",
         "pobierz_ile_odlozyc",
         "pobierz_zestawienie_nalezne_wplacone",
@@ -614,7 +613,9 @@ def test_odnotowanie_dra_kedu_ma_swoje_wywolanie_w_cli():
 @pytest.mark.parametrize(
     ("nazwa", "oczekiwany"),
     [
-        ("pobierz_dane_pulpitu", "odczyt_lokalny"),
+        ("pobierz_dane_pulpitu", "odczyt_serwera"),
+        ("pobierz_dane_pulpitu_z_kopii", "odczyt_lokalny"),
+        ("pobierz_zalegle_terminy", "odczyt_lokalny"),
         ("wydruk_kontrolny_dra_kedu", "odczyt_lokalny"),
         ("pobierz_stan_kopii", "odczyt_serwera"),
         ("dane_zgloszenia_osoby_stan", "odczyt_lokalny"),
@@ -675,6 +676,17 @@ def test_skrzynka_bez_sieci_ma_wariant_z_kopii():
     assert "pobierz_skrzynke_pracy_z_kopii" not in ODCZYTY_SERWERA
     assert rodzaj_wywolania("pobierz_skrzynke_pracy_z_kopii") == "odczyt_lokalny"
     assert rodzaj_wywolania("pobierz_skrzynke_pracy") == "odczyt_serwera"
+
+
+def test_pulpit_bez_sieci_ma_wariant_z_kopii():
+    """Pulpit z serwerem zostaje na ODCZYTY_SERWERA, a bez połączenia okno woła wariant z kopii (ODCZYTY_LOKALNE).
+    Zaległe terminy czytają tylko szablony i plany z bazy, więc są lokalne i nie potrzebują serwera."""
+    assert "pobierz_dane_pulpitu" in ODCZYTY_SERWERA
+    assert "pobierz_dane_pulpitu" not in ODCZYTY_LOKALNE
+    assert "pobierz_dane_pulpitu_z_kopii" in ODCZYTY_LOKALNE
+    assert rodzaj_wywolania("pobierz_dane_pulpitu_z_kopii") == "odczyt_lokalny"
+    assert "pobierz_zalegle_terminy" in ODCZYTY_LOKALNE
+    assert "pobierz_zalegle_terminy" not in ODCZYTY_SERWERA
 
 
 # --- klasyfikator: tryb "x" i prywatny pomocnik ------------------------------
