@@ -1706,10 +1706,20 @@ def test_strona_pokazuje_zaplate_bez_znacznika_mpp_i_ustawia_znacznik(klient, cs
 
 
 @pokrywa_mutacje("uzupelnij_roznice_kursowa")
-def test_strona_uzupelnia_roznice_kursowa_dla_pary_z_automatu_raz(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+def test_strona_uzupelnia_roznice_kursowa_dla_pary_z_automatu_raz(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
     """Strona: para z automatu w walucie obcej bez wpisu różnicy jest w sekcji. Kurs NBP na rachunku w walucie faktury
     księguje różnicę (jeden wiersz `roznica_kursowa`) i zdejmuje parę z listy. Drugie wysłanie tego samego formularza
     odmawia, bo różnica za tę zapłatę już jest."""
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "eliczydlo.kursy.nbp.pobierz",
+        lambda waluta, dzien, *a, **k: SimpleNamespace(
+            kurs=Decimal("4.2500"), tabela="173/A/NBP/2026", data_publikacji=dzien, blad=None
+        ),
+    )
     faktura_id = _faktura_sprzedazy_zagraniczna(baza_ksiegowa)
     # Rachunek w euro: kurs NBP przy zapłacie w walucie faktury (art. 24c), bez tego kartoteka nie zna waluty wyciągu.
     _rachunek_wlasny(baza_ksiegowa, "PL0", "EUR")

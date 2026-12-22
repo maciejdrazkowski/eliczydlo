@@ -1039,6 +1039,7 @@ def test_korekta_w_walucie_obcej_odmawia_roznicy(conn):
             waluta_rachunku="EUR",
             kurs_platnosci=Decimal("4.2500"),
             kwota_waluty=None,
+            wynik_nbp=None,
         )
 
     assert blad.value.kod == "bank.roznica_korekta"
@@ -1063,6 +1064,7 @@ def test_faktura_z_brutto_zero_odmawia_roznicy(conn):
             waluta_rachunku="EUR",
             kurs_platnosci=Decimal("4.2500"),
             kwota_waluty=None,
+            wynik_nbp=None,
         )
 
     assert blad.value.kod == "bank.roznica_brutto"
@@ -1088,6 +1090,7 @@ def test_rachunek_w_innej_walucie_obcej_odmawia_roznicy(conn):
             waluta_rachunku="USD",
             kurs_platnosci=Decimal("4.2500"),
             kwota_waluty=None,
+            wynik_nbp=None,
         )
 
     assert blad.value.kod == "bank.roznica_waluta_rachunku"

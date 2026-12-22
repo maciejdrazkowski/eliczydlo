@@ -1708,6 +1708,24 @@ def uzupelnij_roznice_kursowa(
     (`roznice_kursowe.zaksieguj_pare`), w tej samej transakcji. Gdy wiersz różnicy już jest, odmawia: druga
     różnica za tę samą zapłatę zaksięgowałaby ją podwójnie."""
     conn.row_factory = sqlite3.Row
+    # Jak w `zatwierdz_dopasowanie`: kurs NBP pobiera się przed `BEGIN IMMEDIATE`, a w transakcji wszystko jest
+    # sprawdzane ponownie. Pozycja, która i tak dostanie odmowę (brak pary, różnica już jest), nie pyta NBP.
+    wynik_nbp: nbp.WynikKursu | None = None
+    para = conn.execute(
+        "SELECT data_waluty, rachunek_wlasny, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja w "
+        "WHERE id = ? AND (faktura_sprzedazy_id IS NOT NULL OR faktura_zakupu_id IS NOT NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM roznica_kursowa r WHERE r.pozycja_id = w.id)",
+        (pozycja_id,),
+    ).fetchone()
+    if para is not None:
+        sprzedaz = para["faktura_sprzedazy_id"] is not None
+        wynik_nbp = roznice_kursowe.kurs_nbp_do_zaplaty(
+            conn,
+            typ="sprzedaz" if sprzedaz else "zakup",
+            faktura_id=para["faktura_sprzedazy_id"] if sprzedaz else para["faktura_zakupu_id"],
+            data_platnosci=date.fromisoformat(para["data_waluty"]),
+            waluta_rachunku=waluta_wyciagu(conn, para["rachunek_wlasny"]),
+        )
     with transakcja(conn):
         pozycja = conn.execute("SELECT * FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
         if pozycja is None:
@@ -1743,6 +1761,7 @@ def uzupelnij_roznice_kursowa(
             waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
             kurs_platnosci=kurs_platnosci,
             kwota_waluty=kwota_waluty,
+            wynik_nbp=wynik_nbp,
         )
         dziennik.zapisz(
             conn,
