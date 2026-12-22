@@ -182,6 +182,13 @@ def test_kurs_i_zlozenie_przez_okno_zapisuja_wiersze(qtbot, watek_oss, pomost_za
 
 def test_deklaracja_pokazuje_kwoty_w_euro(qtbot, watek_oss, pomost_zadan):
     cfg, watek, sciezka_bazy = watek_oss
+    conn = db.polacz(sciezka_bazy)
+    try:
+        # Deklaracja VIU-DO bez zgłoszenia OSS to odmowa (oss.brak_rejestracji), więc sprzedaż musi mieć rejestrację.
+        conn.execute("INSERT INTO oss_rejestracja (id, data_rejestracji) VALUES (1, '2026-12-01')")
+        conn.commit()
+    finally:
+        conn.close()
     _wsto_w_bazie(sciezka_bazy)
     ekran = EkranOss(cfg, watek)
     qtbot.addWidget(ekran)
