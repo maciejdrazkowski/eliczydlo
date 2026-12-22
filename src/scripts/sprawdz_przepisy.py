@@ -152,7 +152,6 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     # Nowelizacja składki zdrowotnej: art. 4 daje podstawę i minimum na rok składkowy 2025.
     "DU/2024/1915": AktBazowy("ustawa o zmianie ustawy o świadczeniach opieki zdrowotnej (art. 4, rok składkowy 2025)"),
     "DU/2022/1377": AktBazowy("rozporządzenie o wynagrodzeniu płatnika i inkasenta z tytułu terminowego wpłacania podatków"),
-    "DU/2025/1299": AktBazowy("rozporządzenie o prowadzeniu podatkowej księgi przychodów i rozchodów"),
     "DU/2016/932": AktBazowy("rozporządzenie o przesyłaniu ksiąg podatkowych za pomocą środków komunikacji elektronicznej"),
     "DU/2025/1294": AktBazowy("rozporządzenie o prowadzeniu ewidencji przychodów w ryczałcie"),
     "DU/2021/2105": AktBazowy("ustawa o zmianie ustawy o PIT, ustawy o CIT oraz niektórych innych ustaw"),
@@ -170,7 +169,6 @@ AKTY_BAZOWE: Mapping[str, AktBazowy] = {
     "DU/1974/141": AktBazowy("ustawa - Kodeks pracy"),
     "DU/1998/1005": AktBazowy("rozporządzenie o wysokości i trybie wypłaty wynagrodzenia płatnikom składek z tytułu zadań z ubezpieczenia społecznego"),
     "DU/1997/14": AktBazowy("rozporządzenie o urlopie wypoczynkowym i ekwiwalencie pieniężnym za urlop"),
-    "DU/2018/2215": AktBazowy("ustawa o pracowniczych planach kapitałowych"),
     "DU/2024/1902": AktBazowy("rozporządzenie o zwolnieniach z obowiązku prowadzenia ewidencji sprzedaży przy zastosowaniu kas rejestrujących"),
     "DU/2013/167": AktBazowy("rozporządzenie o należnościach przysługujących pracownikowi z tytułu podróży służbowej"),
     "DU/1997/769": AktBazowy("ustawa o Krajowym Rejestrze Sądowym"),

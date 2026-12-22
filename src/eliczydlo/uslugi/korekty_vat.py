@@ -1029,7 +1029,7 @@ def _korekty_pojazdu(conn: sqlite3.Connection, zakup: sqlite3.Row) -> dict[str, 
     okres_korekty = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_KOREKTY_POJAZDU, m0)
     prog = rejestr_regul.wartosc(rejestr_regul.VAT_PROG_POJAZDU_UST6, m0)
     okres_ust6 = rejestr_regul.wartosc(rejestr_regul.VAT_MIESIECY_POJAZDU_UST6, m0)
-    maly = _wartosc_poczatkowa(zakup) <= prog
+    maly = _wartosc_poczatkowa(conn, zakup) <= prog
     vat = _zaokr(_dec(zakup["vat_faktury"]))
     udzial = _udzial_prawa(zakup["prawo_do_odliczenia"], zakup["proporcja_odliczenia"])
     zmiany = conn.execute(
