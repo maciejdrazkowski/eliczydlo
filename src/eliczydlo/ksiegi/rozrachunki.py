@@ -914,11 +914,12 @@ def wycena_na_koncie(
         SELECT z.strona AS strona, z.kwota_grosze AS kwota_grosze
           FROM wycena_zobowiazania AS w
           JOIN rozrachunek AS r ON r.id = w.rozrachunek_id
+          JOIN zapis AS zo ON zo.id = r.zapis_id
           JOIN dekret AS d ON d.id IN (w.dekret_wyceny_id, w.dekret_odwrocenia_id)
-          JOIN zapis AS z ON z.dekret_id = d.id AND z.konto_numer = r.konto_numer
+          JOIN zapis AS z ON z.dekret_id = d.id AND z.konto_numer = zo.konto_numer
          WHERE d.status IN ({statusy_sql})
            AND d.data_operacji <= ?
-           AND (r.konto_numer = ? OR r.konto_numer LIKE ?)
+           AND (zo.konto_numer = ? OR zo.konto_numer LIKE ?)
         """,
         (*STATUSY_W_KSIEGACH, na_dzien.isoformat(), konto_syntetyczne, f"{konto_syntetyczne}.%"),
     ).fetchall()
