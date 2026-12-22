@@ -57,6 +57,8 @@ def jdg(tmp_path: Path):
     db.migruj(conn)
     oznacz_podmiot(conn)
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=_START, wartosc=Decimal("0"))
+    # Zapis remanentu ustawia na połączeniu `sqlite3.Row`, który nigdy nie równa się krotce; testy porównują krotki.
+    conn.row_factory = None
     yield cfg, conn
     conn.close()
 
@@ -528,26 +530,26 @@ def _ubezpieczony(conn, umowa_id: int) -> int:
 
 
 def test_pozycja_bez_rodzaju_blokuje_tylko_swoj_miesiac_i_rok(jdg, rejestr_2027):
-    """Uwaga 10. Pozycja zatwierdzonej listy z wypłaty 10.03.2026 bez rodzaju blokuje sumy marca 2026 i rok 2026,
-    ale nie blokuje kwietnia 2026 ani roku 2027. Ręcznie: lista za luty 2026, brutto 9000 zł, po skasowaniu rodzaju
-    zostaje ta jedna pozycja; lista za marzec 2027 ma rodzaj i nie jest blokowana."""
+    """Uwaga 10. Pozycja zatwierdzonej listy za luty 2027 (wypłata 10.03.2027) bez rodzaju blokuje sumy marca 2027
+    i roku 2027, ale nie blokuje kwietnia 2027 ani roku 2028, w których osoba nie ma żadnej wypłaty (sumy 0 zł)."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
-    lista_2026 = _lista(cfg, conn, miesiac="2026-02", data_wyplaty="2026-03-10", numer="2/2026")
-    _pozycja(cfg, conn, lista_id=lista_2026, umowa_id=umowa, brutto="9000")
-    _zatwierdz(cfg, conn, lista_2026, date(2026, 3, 10))
+    _zaplac_miesiace_2027(cfg, conn, umowa, range(2, 3), "9000")
     conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
-    _zaplac_miesiace_2027(cfg, conn, umowa, range(3, 4), "9000")
     osoba = _ubezpieczony(conn, umowa)
     lista_plac = uslugi_place.lista_plac
 
-    assert lista_plac.obciazenie_limitu_kup_roku(conn, osoba, rok=2027) == Decimal("0")
-    lista_plac.sumy_miesiaca_osoby(conn, osoba, miesiac="2026-04", rodzaj="umowa_o_prace", lista_id=0)
+    assert lista_plac.obciazenie_limitu_kup_roku(conn, osoba, rok=2028) == Decimal("0")
+    assert lista_plac.dochod_pit_narastajaco_osoby(conn, osoba, rok=2028) == Decimal("0")
+    kwiecien = lista_plac.sumy_miesiaca_osoby(conn, osoba, miesiac="2027-04", rodzaj="umowa_o_prace", lista_id=0)
+    assert kwiecien.podstawa == Decimal("0")
     with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj"):
-        lista_plac.sumy_miesiaca_osoby(conn, osoba, miesiac="2026-03", rodzaj="umowa_o_prace", lista_id=0)
+        lista_plac.sumy_miesiaca_osoby(conn, osoba, miesiac="2027-03", rodzaj="umowa_o_prace", lista_id=0)
     with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj"):
-        lista_plac.dochod_pit_narastajaco_osoby(conn, osoba, rok=2026)
+        lista_plac.dochod_pit_narastajaco_osoby(conn, osoba, rok=2027)
+    with pytest.raises(NieprawidloweDaneError, match="pozycja-rodzaj"):
+        lista_plac.obciazenie_limitu_kup_roku(conn, osoba, rok=2027)
 
 
 def test_znacznik_fep_wstecz_odmawia_przy_pozycji_bez_rodzaju_w_okresie(jdg, rejestr_2027):
