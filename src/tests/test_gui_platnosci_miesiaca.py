@@ -155,9 +155,9 @@ def test_okno_pokazuje_komu_i_ile_wlasciciel_jest_winien_za_miesiac(
      potrafi ją rozstrzygnąć — kolumna „Odbiorca" pokazuje PRAWDZIWĄ
     nazwę z wykazu, nie sam kod, nie pustkę, nie wyjątek."""
     cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
-    # Suma „Razem” czyta kwotę VAT, a ta wymaga wpisanej nadwyżki P_39 (firma od 14.07 nie ma deklaracji za lipiec).
-    _zasiej_nadwyzke_zero(sciezka_bazy)
     try:
+        # Suma „Razem” czyta kwotę VAT, a ta wymaga wpisanej nadwyżki P_39 (firma od 14.07 nie ma deklaracji za lipiec).
+        _zasiej_nadwyzke_zero(sciezka_bazy)
         ekran = EkranPlatnosciMiesiaca(cfg, watek)
         qtbot.addWidget(ekran)
 
