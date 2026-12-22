@@ -817,10 +817,8 @@ def test_jpk_pkpir_po_wycofaniu_przechodzi_xsd_a_storno_bierze_kontrahenta_z_fak
     from tests.test_jpk_pkpir import _zapisz_config_pkpir
 
     cfg_pkpir = core_config.wczytaj(sciezka_config=_zapisz_config_pkpir(tmp_path))
-    wynik = _dodaj(cfg_pkpir, conn)
-    zakupy_zagraniczne.uzupelnij_adres_dostawcy(
-        conn, kontekst=_kontekst(), faktura_id=wynik.faktura_zakupu_id, adres=_ADRES_DOSTAWCY_RHEIN
-    )
+    # Adres dostawcy idzie do faktury w tym samym zapisie co ona, więc nie ma czego uzupełniać osobno.
+    wynik = _dodaj(cfg_pkpir, conn, adres_dostawcy=_ADRES_DOSTAWCY_RHEIN)
     _wycofaj(cfg_pkpir, conn, wynik.faktura_zakupu_id)
     for miesiac in range(1, 13):
         zamkniecie.zamknij_miesiac(conn, f"2026-{miesiac:02d}")
@@ -1139,7 +1137,9 @@ def test_towar_art17_pojazd_50_bez_rodzaju_samochodu_odmawia_bez_wiersza(cfg, co
         _dodaj(cfg, conn, odliczenie="pojazd-50")
     assert blad.value.kod == "kpir.pojazd_86a_bez_rodzaju_samochodu"
     assert conn.execute("SELECT COUNT(*) FROM faktura_zakupu").fetchone()[0] == 0
-    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis").fetchone()[0] == 0
+    # Fixture zapisuje remanent początkowy jako wpis KPiR (zrodlo_typ = 'remanent_poczatkowy'), więc liczy się
+    # tylko wpis z tej faktury.
+    assert conn.execute("SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'").fetchone()[0] == 0
 
     wynik = _dodaj(
         cfg, conn, odliczenie="pojazd-50",
