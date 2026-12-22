@@ -285,10 +285,11 @@ def test_dwie_listy_robocze_tej_osoby_nie_zatwierdzaja_sie_obie(jdg, rejestr_202
 
 
 def test_zatwierdzenie_po_limicie_roku_odmawia_gdy_wyplata_w_innym_miesiacu(jdg, rejestr_2027):
-    """Dziewięć zatwierdzonych wypłat po 8000 zł to 72 000 zł. Listy robocze za 10 i 11/2027 mają różne miesiące
-    wypłaty, więc żadeną nie jest „inną roboczą” tej osoby. Zatwierdzenie pierwszej daje 80 000 zł zwolnienia
-    (80 000 ≤ 85 528), drugiej 88 000 zł (ponad limit): odmowa `place.zwolnienie`, a lista zostaje robocza.
-    Ręcznie: 80 000 + 8000 = 88 000 > 85 528 (art. 21 ust. 44 ustawy o PIT)."""
+    """Dziewięć zatwierdzonych wypłat po 8000 zł to 72 000 zł. Pozycja listy 11/2027 liczy narastanie z list
+    zatwierdzonych na dzień dodania, czyli bez listy 10/2027. Zatwierdzenie 10/2027 zmienia ten stan, więc
+    zatwierdzenie 11/2027 odmawia `place.stan_listy` (pozycję trzeba usunąć i dodać ponownie), a lista zostaje
+    robocza. Ta odmowa wyprzedza kontrolę limitu z art. 21 ust. 44 ustawy o PIT (`place.zwolnienie`), więc
+    limit tu nie jest mierzony."""
     cfg, conn = jdg
     _stopa(cfg, conn)
     umowa = _umowa(cfg, conn, pesel=PESEL_MLODY)
@@ -302,7 +303,7 @@ def test_zatwierdzenie_po_limicie_roku_odmawia_gdy_wyplata_w_innym_miesiacu(jdg,
     _zatwierdz(cfg, conn, lista_a, date(2027, 11, 10))
     with pytest.raises(NieprawidloweDaneError) as blad:
         _zatwierdz(cfg, conn, lista_b, date(2027, 12, 10))
-    assert blad.value.kod == "place.zwolnienie"
+    assert blad.value.kod == "place.stan_listy"
     assert conn.execute(
         "SELECT status FROM lista_plac WHERE id = ?", (lista_b,)
     ).fetchone()[0] == "roboczy"

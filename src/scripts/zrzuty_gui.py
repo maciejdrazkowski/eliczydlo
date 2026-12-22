@@ -618,7 +618,7 @@ def _dialogi() -> None:
     # (to jest jeden z dziewięciu błędów, które `scripts/` miał,
     # zanim wszedł pod bramkę).
     dialog: QDialog = PotwierdzenieWysylkiDialog(
-        nazwa_klienta, nip_klienta, sumy, "test", okno
+        nazwa_klienta, nip_klienta, sumy, "test", okno, tryb="online"
     )
     # Domyślny rozmiar okna przewija treść ramki z podsumowaniem; na zrzucie
     # ma być widać ją całą.

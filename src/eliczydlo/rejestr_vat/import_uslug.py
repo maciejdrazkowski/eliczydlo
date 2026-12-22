@@ -74,6 +74,10 @@ _TABELA_NBP = re.compile(r"\d{1,3}/A/NBP/\d{4}")
 _KOD_WALUTY = re.compile(r"[A-Z]{3}")
 _NR_IDENTYFIKACYJNY = re.compile(r"[A-Z0-9]{2,50}")
 
+#: Wpis „brak numeru” usługodawcy, tak jak w JPK (`NrDostawcy` = BRAK, zob. `rejestr_vat/README.md`).
+#: Usługodawca z UE bez numeru VAT UE nie jest podatnikiem VAT UE, więc BRAK idzie do K_27/K_28.
+_BEZ_NUMERU = "BRAK"
+
 #: Prefiks sztucznego numeru KSeF, który odróżnia wiersz od faktur z KSeF i daje
 #: UNIQUE na (numer VAT dostawcy, numer faktury).
 PREFIKS_NR_KSEF = "POZA-KSEF/"
@@ -125,6 +129,25 @@ def klasyfikuj_dostawce(kraj: str, nr_vat: str) -> Dostawca:
             )
         return Dostawca(kraj_n, nr, prefiks, nr[len(prefiks):], True)
     return Dostawca(kraj_n, nr, None, nr, False)
+
+
+def _klasyfikuj_dostawce_importu(kraj: str, nr_vat: str) -> Dostawca:
+    """`klasyfikuj_dostawce` z wyborem „faktura bez numeru usługodawcy” (wpis BRAK).
+
+    Wpis BRAK to decyzja człowieka, program nie uzupełnia numeru sam. Dotyczy tylko importu
+    usług: WNT i dostawa towaru wymagają numeru VAT UE, więc tam BRAK nie przechodzi."""
+    kraj_n = (kraj or "").strip().upper()
+    nr = re.sub(r"[\s.\-]", "", nr_vat or "").upper()
+    if re.fullmatch(r"[A-Z]{2}", kraj_n) and kraj_n != "PL" and nr == _BEZ_NUMERU:
+        return Dostawca(kraj_n, _BEZ_NUMERU, None, _BEZ_NUMERU, False)
+    if re.fullmatch(r"[A-Z]{2}", kraj_n) and kraj_n != "PL" and not nr:
+        raise NieprawidloweDaneError(
+            "Podaj numer identyfikacyjny usługodawcy z faktury. Gdy faktura go nie ma, wpisz BRAK, "
+            "ale tylko wtedy, gdy usługodawca nie ma numeru VAT UE (nie jest podatnikiem VAT UE): "
+            "wiersz wtedy idzie do K_27/K_28. Program nie zgaduje, czy to podatnik.",
+            kod="rejestr_vat.zakup_poza_ksef",
+        )
+    return klasyfikuj_dostawce(kraj, nr_vat)
 
 
 def _zaokr(kwota: Decimal) -> Decimal:
@@ -204,6 +227,8 @@ class ZakupPozaKSeF:
     proporcja_odliczenia: Decimal | None
     #: VAT wchodzący do K_43 po prawie do odliczenia; `None` przy zwolnieniu i przy 'brak'.
     vat_do_odliczenia_pln: Decimal | None
+    #: Adres dostawcy z faktury (K_5B w JPK_PKPiR); `None`, gdy użytkownik go nie podał.
+    adres_dostawcy: str | None = None
 
     @property
     def brutto(self) -> Decimal:
@@ -260,7 +285,9 @@ def przygotuj(
     opis: str | None = None,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None = None,
     proporcja_odliczenia: Decimal | None = None,
+    adres_dostawcy: str | None = None,
     stawka: str | None = None,
+    potwierdzenie_art_28b: bool = False,
 ) -> ZakupPozaKSeF:
     """Waliduje dane faktury spoza KSeF i przelicza je na złote. Nic nie
     zgaduje: brak daty wykonania, kursu, numeru tabeli, stawki (23, 8 albo 5), wyboru co do
@@ -268,11 +295,19 @@ def przygotuj(
     to odmowa."""
     numer = (numer_faktury or "").strip()
     nazwa = (nazwa_dostawcy or "").strip()
+    adres = (adres_dostawcy or "").strip() or None
     if not numer:
         raise NieprawidloweDaneError("Podaj numer faktury usługodawcy.", kod="rejestr_vat.zakup_poza_ksef")
     if not nazwa:
         raise NieprawidloweDaneError("Podaj nazwę usługodawcy.", kod="rejestr_vat.zakup_poza_ksef")
-    dostawca = klasyfikuj_dostawce(kraj_dostawcy, nr_vat_dostawcy)
+    dostawca = _klasyfikuj_dostawce_importu(kraj_dostawcy, nr_vat_dostawcy)
+    if not potwierdzenie_art_28b:
+        raise NieprawidloweDaneError(
+            "Potwierdź, że usługa ma miejsce świadczenia w Polsce (art. 28b ust. 1 ustawy o VAT: nabywca w Polsce "
+            "jest podatnikiem, a usługa nie należy do wyjątków, np. związanych z nieruchomością, jak hotel za granicą). "
+            "Program tego nie zakłada: usługa o innym miejscu świadczenia nie jest importem usług w Polsce i nie wchodzi do JPK.",
+            kod="rejestr_vat.zakup_poza_ksef",
+        )
 
     d_wyst = _data("Data wystawienia", data_wystawienia)
     d_wykon = _data_wykonania(data_wykonania)
@@ -390,6 +425,7 @@ def przygotuj(
     )
     return ZakupPozaKSeF(
         numer_faktury=numer,
+        adres_dostawcy=adres,
         nazwa_dostawcy=nazwa,
         dostawca=dostawca,
         data_wystawienia=d_wyst,
@@ -491,9 +527,9 @@ def zapisz_fakture(
                 data_zaplaty, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow,
                 podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
                 tabela_vat, netto_vat_pln, usluga_zwolniona,
-                prawo_do_odliczenia_importu, proporcja_odliczenia_importu
+                prawo_do_odliczenia_importu, proporcja_odliczenia_importu, sprzedawca_adres
             ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '',
-                      'poza_ksef', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                      'poza_ksef', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 zakup.nr_ksef_techniczny,
@@ -525,6 +561,7 @@ def zapisz_fakture(
                 None if zakup.usluga_zwolniona is None else int(zakup.usluga_zwolniona),
                 zakup.prawo_do_odliczenia,
                 None if zakup.proporcja_odliczenia is None else str(zakup.proporcja_odliczenia),
+                zakup.adres_dostawcy,
             ),
         )
         return wymagany_lastrowid(cur)
@@ -560,7 +597,7 @@ def zasilanie_import_uslug(
                 f"Faktura zakupu id={faktura_zakupu_id} nie ma dnia obowiązku albo kwot VAT importu "
                 "(dodana przed zmianą importu usług). Dodaj ją ponownie.", kod="rejestr_vat.zakup_poza_ksef"
             )
-        dostawca = klasyfikuj_dostawce(f["kraj_dostawcy"], f["dostawca_nr_vat"])
+        dostawca = _klasyfikuj_dostawce_importu(f["kraj_dostawcy"], f["dostawca_nr_vat"])
         okres = f["data_obowiazku"][:7]
         podstawa = str(_zaokr(Decimal(f["netto_vat_pln"])))
         podatek = str(_zaokr(Decimal(f["podatek_import_pln"])))
@@ -701,7 +738,7 @@ def ustaw_odliczenie(
             **{k: zakup[k] for k in _KOLUMNY_DZIENNIKA_ZAKUPU},
             "prawo_do_odliczenia_importu": f["prawo_do_odliczenia_importu"],
         }
-        z_ue = klasyfikuj_dostawce(f["kraj_dostawcy"], f["dostawca_nr_vat"]).z_ue
+        z_ue = _klasyfikuj_dostawce_importu(f["kraj_dostawcy"], f["dostawca_nr_vat"]).z_ue
         k_podstawa, k_podatek = ("k_29", "k_30") if z_ue else ("k_27", "k_28")
         sprzedaz = conn.execute(
             "SELECT k_27, k_28, k_29, k_30 FROM rejestr_vat_import_uslug WHERE faktura_zakupu_id = ?",
