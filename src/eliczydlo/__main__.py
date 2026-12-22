@@ -24765,7 +24765,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
 
     bank_rachunek_ustaw_walute_parser = bank_rachunek_sub.add_parser(
         "ustaw-walute",
-        help="ustaw walutę rachunku, który jej nie ma (wyciąg jej nie podaje); znanej nie zmienia",
+        help="ustaw walutę rachunku, który jej nie ma; znaną zmienia tylko bez pozycji i wyciągu",
     )
     bank_rachunek_ustaw_walute_parser.add_argument(
         "--id", type=int, required=True, help="numer rachunku w kartotece"
