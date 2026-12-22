@@ -402,6 +402,49 @@ def zasilanie_sprzedaz(
     return nowy_id
 
 
+def okres_sprzedazy(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> str:
+    """Miesiąc deklaracji, w którym `zasilanie_sprzedaz` wpisałoby fakturę do rejestru VAT.
+
+    Ta sama reguła co przy zasilaniu, bez zapisu: metoda kasowa liczy okres z dnia dostawy, reszta z momentu
+    obowiązku (`data_obowiazku_vat`, budowlana z wystawienia). Korekta FK idzie za okresem korygowanej. Bramka
+    JPK bierze okres stąd, a nie z daty sprzedaży, bo tylko ta reguła daje miesiąc, w którym rejestr wpisał sprzedaż.
+    """
+    conn.row_factory = sqlite3.Row
+    faktura = conn.execute(
+        "SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_sprzedazy_id,)
+    ).fetchone()
+    if faktura is None:
+        raise VatJpkError(f"Brak faktury sprzedaży id={faktura_sprzedazy_id}", kod="rejestr_vat.faktura_nieznana")
+    if faktura["data_wystawienia"] is None:
+        raise VatJpkError(
+            f"Faktura {faktura['numer']} (id={faktura_sprzedazy_id}) nie ma daty wystawienia, a z niej liczy się "
+            "okres obowiązku podatkowego.",
+            kod="rejestr_vat.bez_daty_wystawienia",
+        )
+    if faktura["seria"] == "FK":
+        return _okres_i_oznaczenia_korekty(conn, faktura, gtu=frozenset(), tp=False)[0]
+    data_wykonania = date.fromisoformat(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
+    if podatki_profil.metoda_kasowa_w_dniach(conn, [data_wykonania]) is True:
+        return okres_miesieczny(data_wykonania)
+    wdt = conn.execute(
+        "SELECT EXISTS(SELECT 1 FROM pozycja_faktury_sprzedazy WHERE faktura_id = ? AND stawka_vat = '0 WDT')",
+        (faktura_sprzedazy_id,),
+    ).fetchone()[0]
+    return okres_miesieczny(
+        data_obowiazku_vat(
+            data_wykonania,
+            date.fromisoformat(faktura["data_wystawienia"]),
+            usluga_budowlana=bool(faktura["usluga_budowlana"]),
+            nabywca_rodzaj_id=faktura["nabywca_rodzaj_id"],
+            wewnatrzwspolnotowa_dostawa=bool(wdt),
+            usluga_art19a_5pkt4=bool(faktura["usluga_art19a_5pkt4"]),
+            termin_platnosci=(
+                date.fromisoformat(faktura["termin_platnosci"]) if faktura["termin_platnosci"] else None
+            ),
+        )
+    )
+
+
 def jpk_wyslany_za_okres(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> tuple[str, str] | None:
     """(okres, status) wysłanego JPK_V7M za okres wiersza rejestru tej faktury, albo `None`.
 
