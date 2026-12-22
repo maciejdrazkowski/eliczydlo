@@ -1009,6 +1009,37 @@ def test_zwrot_wybrany_w_oknie_idzie_do_v7k_i_do_potwierdzenia(
     assert "(P_62)" not in tresc
 
 
+@pytest.mark.parametrize(
+    ("cel_zlozenia", "z_deklaracja", "korekta"),
+    [(1, True, False), (2, True, True), (2, False, True)],
+    ids=["pierwszy_plik_z_deklaracja", "korekta_z_deklaracja", "korekta_v7k_bez_deklaracji"],
+)
+def test_potwierdzenie_nazywa_korekte_po_celu_zlozenia(qtbot, cel_zlozenia, z_deklaracja, korekta):
+    """Potwierdzenie nieodwracalnej wysyłki mówi, że plik jest korektą, gdy CelZlozenia == 2, i nie mówi tego przy
+    pierwszym pliku. Liczby policzone ręcznie: należny 230,00 minus naliczony 150,00 = do zapłaty 80,00 zł.
+    Atrapa `DaneOkresuJPK` niesie tylko pola, które czyta okno."""
+    from types import SimpleNamespace
+
+    dane = SimpleNamespace(
+        cel_zlozenia=cel_zlozenia,
+        p_38_podatek_nalezny=Decimal("230.00"),
+        p_48_podatek_naliczony=Decimal("150.00"),
+        p_51_do_zaplaty=Decimal("80.00"),
+        zwrot_termin=None,
+        p_54_zwrot=Decimal("0"),
+        p_62_do_przeniesienia=Decimal("0"),
+    )
+    okno = PotwierdzenieWysylkiJPKDialog(
+        "2026-09", dane, "test", forma_prawna="jdg", z_deklaracja=z_deklaracja
+    )
+    qtbot.addWidget(okno)
+
+    tresc = "\n".join(etykieta.text() for etykieta in okno.findChildren(QLabel))
+    if z_deklaracja:
+        assert "Do zapłaty (P_51): 80,00 zł" in tresc
+    assert ("To jest KOREKTA" in tresc) is korekta
+
+
 def test_napis_pola_uzasadnienia_niesie_prog_z_uslugi(qtbot, watek_gotowy, monkeypatch):
     """Próg w napisie pola idzie z usługi: po podmianie odczytu pokazuje nową kwotę."""
     monkeypatch.setattr(
