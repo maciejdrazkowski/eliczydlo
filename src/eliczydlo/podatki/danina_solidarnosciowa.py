@@ -134,7 +134,7 @@ def wylicz(
     pit: pit36_roczny.DaneRoczneP36 | pit36l_roczny.DaneRoczneP36L
     if formy == {"skala"}:
         forma = "skala"
-        pit = pit36_roczny.wylicz(conn, rok)
+        pit = pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
         podstawa_dzialalnosci = pit.dochod_dzialalnosci
     elif formy == {"liniowy"}:
         forma = "liniowy"

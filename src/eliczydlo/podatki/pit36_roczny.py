@@ -148,7 +148,9 @@ def formy_wystepujace_w_roku(conn: sqlite3.Connection, rok: int) -> set[str]:
     }
 
 
-def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
+def wylicz(
+    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+) -> DaneRoczneP36:
     """Liczy komplet danych do PIT-36 za `rok` — WYŁĄCZNIE dla roku, w
     którym CAŁY okres (od miesiąca startowego księgi do grudnia) ma formę
     'skala'. Wymaga:
@@ -190,7 +192,9 @@ def wylicz(conn: sqlite3.Connection, rok: int) -> DaneRoczneP36:
     dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
-    wynik_grudzien = deklaracja.wylicz_narastajaco(conn, miesiac_startowy, f"{rok}-12", rok=rok)
+    wynik_grudzien = deklaracja.wylicz_narastajaco(
+        conn, miesiac_startowy, f"{rok}-12", rok=rok, od_dzialalnosci=od_dzialalnosci
+    )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
     # (kpir.zamkniecie_roku) muszą się zgadzać z akumulacją miesiąc po miesiącu
