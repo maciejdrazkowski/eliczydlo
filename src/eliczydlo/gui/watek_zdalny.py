@@ -521,6 +521,7 @@ class WatekZdalny(WatekBazy):
                 powod=_powod(zadanie.opis, zadanie.id),
                 wersja_kopii=wersja_kopii,
                 potwierdzenie=wywolanie.potwierdzone and wywolanie.nazwa in zdalne.WYMAGAJA_POTWIERDZENIA,
+                command_id=zadanie.command_id,
             )
         except WynikNierozstrzygniety as blad:
             self._ustaw_stan(

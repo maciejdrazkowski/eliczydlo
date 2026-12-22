@@ -500,6 +500,8 @@ class KreatorFakturyDialog(QDialog):
         #: `WynikNierozstrzygniety` ostatniej wysyłki, dopóki serwer nie
         #: potwierdzi, że polecenia nie wykonał.
         self._nierozstrzygniete: WynikNierozstrzygniety | None = None
+        #: Identyfikator polecenia, które serwer na pewno nie wykonał (`brak`): ponowienie idzie z nim, nie z nowym UUID.
+        self._ponow_command_id: str | None = None
 
         pasek_akcji = QHBoxLayout()
         pasek_akcji.addWidget(self._etykieta_status)
@@ -1059,6 +1061,8 @@ class KreatorFakturyDialog(QDialog):
         Wywołanie idzie w `potwierdzone(...)`, bo kliknięcie w dialogu
         potwierdzenia wysyłki (albo modalu 9a) już padło."""
         self._nierozstrzygniete = None
+        command_id = self._ponow_command_id
+        self._ponow_command_id = None
         self._przycisk_sprawdz_stan.setVisible(False)
         self._etykieta_siec.setText("")
         self._ostatni_nip = nip
@@ -1068,6 +1072,7 @@ class KreatorFakturyDialog(QDialog):
             _POL_WYSTAW,
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_fakture_z_formularza),
             opis=f"Wystawienie faktury sprzedaży dla nabywcy o NIP {nip}",
+            command_id=command_id,
             rok=self._rok,
             nabywca_nip=nip,
             srodowisko=self._stan.ksef_srodowisko,
@@ -1111,11 +1116,13 @@ class KreatorFakturyDialog(QDialog):
         self._etykieta_status.setText("")
         stan = odpowiedz.get("stan")
         if stan == "brak":
-            # Serwer nie ma śladu polecenia: nic nie powstało, ponowienie jest bezpieczne.
+            # Serwer nie ma śladu polecenia: nic nie powstało, ponowienie jest bezpieczne. Idzie z tym samym
+            # `command_id`, więc gdyby pierwsza próba jednak ruszyła po odpowiedzi, serwer odmowi drugiego wykonania.
+            self._ponow_command_id = self._nierozstrzygniete.command_id
             self._zdejmij_nierozstrzygniete()
             self._etykieta_siec.setText(
                 "Serwer nie ma śladu tego polecenia — faktura NIE została wystawiona. "
-                "Możesz ją wystawić ponownie."
+                "Możesz ją wystawić ponownie; serwer nie wykona jej dwa razy."
             )
             self._ustaw_zajety(False)
         elif stan == "w_toku":

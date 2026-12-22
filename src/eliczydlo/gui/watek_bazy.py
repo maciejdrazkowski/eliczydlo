@@ -66,6 +66,9 @@ class _Zadanie:
     #: akurat jest na wierzchu, gdy kolejka do niego dojdzie.
     #: `None` znaczy „zlecone bez powłoki" — patrz `_entity_id_zlecenia`.
     entity_id: str | None = None
+    #: Identyfikator polecenia zapisu na serwerze zdalnym. `None` znaczy nowe polecenie; ponowienie po `brak`
+    #: niesie identyfikator poprzedniej próby, żeby serwer nie wykonał polecenia drugi raz. Lokalny wątek go nie czyta.
+    command_id: str | None = None
 
 
 class WatekBazy(QThread):
@@ -167,6 +170,7 @@ class WatekBazy(QThread):
         polecenie: Polecenie,
         *args: Any,
         opis: str = "",
+        command_id: str | None = None,
         **kwargs: Any,
     ) -> None:
         """Wywoływane z wątku UI — TYLKO wkłada zadanie do kolejki,
@@ -185,6 +189,7 @@ class WatekBazy(QThread):
                 kwargs=kwargs,
                 opis=opis,
                 entity_id=self._entity_id_zlecenia(),
+                command_id=command_id,
             )
         )
 

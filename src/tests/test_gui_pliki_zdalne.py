@@ -570,6 +570,24 @@ def test_polecenie_z_potwierdzeniem_bez_dialogu_jest_odmowa_a_po_dialogu_przecho
     assert ostatnie[1] == "zamknij_rok" and ostatnie[4] is True, (rodzaj, wynik)
 
 
+def test_zapis_z_command_id_idzie_do_serwera_z_tym_identyfikatorem(qtbot, okno, monkeypatch):
+    # Ponowienie po `brak` niesie `command_id` poprzedniej próby. Serwer rezerwuje ten identyfikator i odmawia
+    # drugiego wykonania. Bez przekazania łącze dostawało nowy UUID, czyli drugie wykonanie by przeszło.
+    widziane: list[object] = []
+    oryginalne = okno.lacze.wykonaj
+
+    def wykonaj(podmiot, nazwa, argumenty=(), nazwane=None, **kwargs):
+        widziane.append(kwargs.get("command_id"))
+        return oryginalne(podmiot, nazwa, argumenty, nazwane, **kwargs)
+
+    monkeypatch.setattr(okno.lacze, "wykonaj", wykonaj)
+    identyfikator = "6f1d2c3e-4a5b-4c6d-8e9f-0a1b2c3d4e5f"
+    _wyslij(
+        okno, qtbot, "p3", potwierdzone_w_dialogu(okno.watek, polecenia.zamknij_rok), ROK, command_id=identyfikator
+    )
+    assert widziane == [identyfikator]
+
+
 def test_potwierdzone_w_dialogu_nie_zmienia_polecenia_w_trybie_lokalnym():
     from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 
