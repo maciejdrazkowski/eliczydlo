@@ -21,13 +21,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import httpx
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 _BASE_URL = "https://wykazpodatnikowvat.mf.gov.pl/api/search/nip"
 _BASE_URL_RACHUNEK = "https://wykazpodatnikowvat.mf.gov.pl/api/check/nip"
@@ -352,9 +353,10 @@ def komunikat_kosztu(
             )
             continue
         dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, p.data))
-        zaw_nr_w_terminie = (
-            p.zaw_nr is not None and 0 <= (p.zaw_nr - p.data).days <= dni_zaw
-        )
+        # Dzień zlecenia się nie liczy (art. 12 § 1 OP). Gdy ostatni dzień przypada na sobotę, niedzielę
+        # albo święto, koniec terminu przesuwa się na następny dzień roboczy (art. 12 § 5 OP).
+        koniec_terminu_zaw = przesun_na_dzien_roboczy(p.data + timedelta(days=dni_zaw))
+        zaw_nr_w_terminie = p.zaw_nr is not None and p.data <= p.zaw_nr <= koniec_terminu_zaw
         if p.w_wykazie:
             continue
         if p.dostawca_czynny is False:
