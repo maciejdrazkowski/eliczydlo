@@ -441,3 +441,25 @@ def test_mala_xml_niesie_wiersze_wtym_bilansu(tmp_path: Path) -> None:
     assert _kwota(dokument, "Pasywa_B_III_B") == "792.00"
     assert _kwota(dokument, "Aktywa") == _kwota(dokument, "Pasywa")
     conn.close()
+
+
+def test_xml_p8_tak_gdy_rok_poprzedni_ponad_dwa_progi_badania(tmp_path: Path) -> None:
+    # Obowiązek badania (art. 64 ust. 1 pkt 4) liczy się z roku poprzedniego (2026) przy kursie 4,2500:
+    # aktywa 2026 = 13 999 172 zł ≥ 3 125 000 euro × 4,25 = 13 281 250 zł (tak); przychody 2026 = 1 700 zł
+    # < 6 250 000 euro × 4,25 = 26 562 500 zł (nie); zatrudnienie 2026 = 50 ≥ 50 (tak). Dwa z trzech: P_8 = 1.
+    # Aktywa 2026 ręcznie: bilans 2026 z testu zał. 5 daje 4172 przy A = 5000, czyli A − 828 = 13 999 172 przy A = 14 000 000.
+    # Zatrudnienie 50 w obu latach: mikro traci status (aktywa i zatrudnienie ponad progiem w obu latach),
+    # mała trwa (w każdym roku przekroczony najwyżej jeden próg małej: zatrudnienie 50 równe progowi), więc
+    # kategoria to „mala” i sprawozdanie przechodzi.
+    conn, kontekst, okres_2026, okres_2027, cfg = _zaloz(
+        tmp_path, "5", aktywa=Decimal("14000000.00"), zatrudnienie=Decimal("50")
+    )
+    _rok_2027(conn, kontekst, okres_2026, okres_2027)
+    _teksty(conn, kontekst)
+    _podpis(conn, kontekst, okres_2027)
+    wynik = uslugi_ksiegi.sprawozdanie_xml(cfg, conn, rok=2027, kontekst=kontekst, kurs_eur=Decimal("4.2500"))
+    dokument = etree.fromstring(wynik.sciezka.read_bytes())
+    assert wynik.rodzaj == "mala"
+    assert _kwota(dokument, "Aktywa", "KwotaB") == "13999172.00"
+    assert dokument.xpath("//*[local-name()='P_8']/text()") == ["1"]
+    conn.close()
