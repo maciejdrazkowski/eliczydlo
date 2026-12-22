@@ -84,6 +84,13 @@ _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
 _POL_LISTA_ZAPLAT = "faktury_sprzedazy_lista_zaplat_kasowych"
 _POL_COFNIJ_ZAPLATE = "faktury_sprzedazy_cofnij_zaplate_kasowa"
 
+#: Kolumna „Kontrahent” (indeks 2) ma stałą szerokość, nie resztę miejsca: nazwa
+#: kontrahenta jest najdłuższą treścią tabeli, a rozciągana kolumna przy pozostałych
+#: kolumnach dopasowanych do treści ściskała się do ~30 px i traciła nazwę.
+#: Nazwa czyta się od ~160 px; 200 px daje zapas, a tabela przewija się w poziomie.
+_KOLUMNA_KONTRAHENTA = 2
+_SZEROKOSC_KONTRAHENTA = 200
+
 
 class EkranFakturySprzedazy(QWidget):
     def __init__(
@@ -133,14 +140,12 @@ class EkranFakturySprzedazy(QWidget):
         # Kolumny o zmiennej, czasem długiej treści (np. "przerwana — do
         # dokończenia" w Statusie) dopasowują szerokość do zawartości —
         # bez tego status obcinał się nieczytelnie.
-        # Kontrahent jako jedyna rozciąga się na resztę miejsca.
         for kolumna in range(self._model.columnCount()):
-            naglowek_tabeli.setSectionResizeMode(
-                kolumna,
-                QHeaderView.ResizeMode.Stretch
-                if kolumna == 2
-                else QHeaderView.ResizeMode.ResizeToContents,
-            )
+            if kolumna == _KOLUMNA_KONTRAHENTA:
+                naglowek_tabeli.setSectionResizeMode(kolumna, QHeaderView.ResizeMode.Interactive)
+                naglowek_tabeli.resizeSection(kolumna, _SZEROKOSC_KONTRAHENTA)
+            else:
+                naglowek_tabeli.setSectionResizeMode(kolumna, QHeaderView.ResizeMode.ResizeToContents)
 
         self._przycisk_nowa = QPushButton("Nowa faktura")
         self._przycisk_nowa.setToolTip(

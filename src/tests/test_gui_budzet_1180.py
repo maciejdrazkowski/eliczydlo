@@ -43,6 +43,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QScrollArea, QWidget
 
 from eliczydlo.core import db
@@ -50,6 +51,8 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import styl
 from eliczydlo.gui.screens import remanenty as remanenty_modul
 from eliczydlo.gui.screens import srodki_trwale as srodki_trwale_modul
+from eliczydlo.gui.screens.faktury_sprzedaz import EkranFakturySprzedazy
+from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.screens.ksiega import EkranKsiega
 from eliczydlo.gui.screens.remanenty import EkranRemanenty
 from eliczydlo.gui.screens.rozliczenie_roczne import EkranRozliczenieRoczne
@@ -216,6 +219,38 @@ def _zamkniety_w_ramce(qtbot, ekran: QWidget, szerokosc: int, wysokosc: int) -> 
     ramka.show()
     qtbot.waitExposed(ramka)
     return ramka
+
+
+def test_faktury_sprzedazy_kontrahent_ma_czytelna_szerokosc(qtbot, watek_gotowy, arkusz):
+    """Kolumna Kontrahent przy realnej szerokości stosu nie może się ścisnąć
+    do kilkunastu pikseli, jak na zrzucie „Faktury sprzedaży”: nazwa
+    kontrahenta czyta się od 160 px, a tabela przewija się w poziomie."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranFakturySprzedazy(cfg, watek, _stan())
+    ramka = _zamkniety_w_ramce(qtbot, ekran, _SZEROKOSC_STOSU_EKRANOW, 700)
+
+    assert ekran._model.headerData(2, Qt.Orientation.Horizontal) == "Kontrahent"
+    szerokosc = ekran._tabela.horizontalHeader().sectionSize(2)
+    assert szerokosc >= 160, (
+        f"Kontrahent ma {szerokosc} px przy szerokości stosu {_SZEROKOSC_STOSU_EKRANOW} px, "
+        "nazwa kontrahenta się nie mieści"
+    )
+    del ramka
+
+
+def test_faktury_zakupu_sprzedawca_ma_czytelna_szerokosc(qtbot, watek_gotowy, arkusz):
+    """To samo dla „Sprzedawcy” na liście faktur zakupu: ta sama przyczyna, ta sama podłoga."""
+    cfg, watek, _ = watek_gotowy
+    ekran = EkranFakturyZakupu(cfg, watek, _stan())
+    ramka = _zamkniety_w_ramce(qtbot, ekran, _SZEROKOSC_STOSU_EKRANOW, 700)
+
+    assert ekran._model.headerData(2, Qt.Orientation.Horizontal) == "Sprzedawca"
+    szerokosc = ekran._tabela.horizontalHeader().sectionSize(2)
+    assert szerokosc >= 160, (
+        f"Sprzedawca ma {szerokosc} px przy szerokości stosu {_SZEROKOSC_STOSU_EKRANOW} px, "
+        "nazwa sprzedawcy się nie mieści"
+    )
+    del ramka
 
 
 def test_srodki_trwale_tabela_bez_scrolla_poziomego(qtbot, watek_gotowy, pomost_zadan, arkusz):

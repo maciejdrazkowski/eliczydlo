@@ -303,6 +303,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Lista rzeczy do powiązania z dokumentem pokazuje kwotę w walucie tej rzeczy, a nie zawsze w złotych.
 - Strona: nieistniejący dokument daje komunikat zamiast błędu 500, a „Ustawienia firmy” pokazują liczbę dni na zgłoszenie zmiany zamiast znacznika szablonu.
 - Okno startowe zakłada podmiot tak samo jak `eliczydlo podmiot zaloz`.
+- Okno: kolumna Kontrahent w fakturach sprzedaży, Sprzedawca w fakturach zakupu i Adres w kontrahentach nie zwężają się do kilkunastu pikseli; tabela przewija się w poziomie.
 
 Pełna lista zmian tego wydania: https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/ZMIANY-0.2.0.md
 
