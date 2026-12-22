@@ -312,6 +312,10 @@ def test_przycisk_przypadku_zapisuje_przypadek_i_date_zakonczenia_z_dialogu(
         def zakonczono(self):
             return date(2026, 8, 20)
 
+        def poczatek(self):
+            # Przy „awaria” data początku nie jest dozwolona (`uslugi.ksef`: tylko dla niedostępności).
+            return None
+
     monkeypatch.setattr(ekran_modul, "PrzypadekOfflineDialog", _DialogWypelniony)
     zlecenia: list[tuple[tuple, dict]] = []
     monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecenia.append((a, k)))
@@ -347,6 +351,7 @@ def _pozycja_dosylki(**zmiany) -> SimpleNamespace:
             ostrzezenia_bezpieczenstwa=(),
         ),
         blad_domkniecia=None,
+        blad_eksportu=None,
         nadrobienie=False,
         brak_wpisu_kpir=False,
         brak_dekretu=False,

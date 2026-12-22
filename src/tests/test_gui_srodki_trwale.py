@@ -683,6 +683,77 @@ def test_zbadz_skladnik_likwidacja_zapisuje_przyczyne_i_koszt_z_ekranu(
     )
 
 
+def test_zbadz_skladnik_likwidacja_samochodu_z_ekranu_przekazuje_odpowiedz_o_ubezpieczeniu(
+    qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
+):
+    # Ciężarówka 60 000 zł, KŚT 742, 20 %: rata 1 000,00 zł, odpis za sierpień zaksięgowany. Likwidacja 20.08 z okna
+    # z odpowiedzią „tak” (był objęty ubezpieczeniem dobrowolnym): koszt to 60 000 − 1 000 = 59 000,00 zł w kol. 15, a odpowiedź
+    # trafia do ewidencji. Okno tylko przekazuje odpowiedź do usługi, nie ocenia jej.
+    import sqlite3
+
+    sciezka_bazy = tmp_path / "test.db"
+    cfg, watek = watek_gotowy
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        watek.conn,
+        nazwa="Ciężarówka",
+        kst="742",
+        data_przyjecia=date(2026, 7, 15),
+        wartosc_poczatkowa=Decimal("60000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+    )
+    srodki_trwale.zaksieguj_odpis(watek.conn, srodek_id, "2026-08")
+
+    ekran = EkranSrodkiTrwale(cfg, watek)
+    qtbot.addWidget(ekran)
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        ekran.odswiez()
+
+    ekran._tabela.selectRow(0)
+    assert ekran._przycisk_zbadz.isEnabled()
+
+    def _exec_wypelniony(self):
+        self._data_zbycia.setDate(QDate(2026, 8, 20))
+        self._przyczyna.setCurrentIndex(self._przyczyna.findData("I"))
+        self._powod_innego.setCurrentIndex(self._powod_innego.findData("likwidacja"))
+        self._ubezpieczony.setCurrentIndex(self._ubezpieczony.findData(True))
+        self._pole_dokument.setText("Protokół likwidacji nr 3/2026")
+        self._pole_przychod.setText("0,00")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(dialogi_modul.ZbadzSkladnikDialog, "exec", _exec_wypelniony)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.srodki_trwale.QMessageBox.information", lambda *a, **k: None
+    )
+    with pomost_zadan.czekaj_na(
+        qtbot,
+        ekran_modul._POL_LISTA_WPISOW_ZBYCIA,
+        ekran_modul._POL_ZBADZ,
+        ekran_modul._POL_LISTA,
+        timeout=5000,
+    ):
+        ekran._przycisk_zbadz.click()
+
+    def _odczyt(c):
+        c.row_factory = sqlite3.Row
+        srodek = c.execute(
+            "SELECT przyczyna_zbycia, ubezpieczony_przy_zbyciu FROM srodek_trwaly WHERE id = ?", (srodek_id,)
+        ).fetchone()
+        wpis = c.execute(
+            "SELECT kol10_pozostale_przychody, kol15_pozostale_wydatki FROM kpir_wpis "
+            "WHERE zrodlo_typ = 'dowod_wewnetrzny' AND zrodlo_id = ? ORDER BY id DESC LIMIT 1",
+            (srodek_id,),
+        ).fetchone()
+        return srodek, wpis
+
+    srodek, wpis = _z_dysku(sciezka_bazy, _odczyt)
+    assert srodek["przyczyna_zbycia"] == "I"
+    assert srodek["ubezpieczony_przy_zbyciu"] == 1
+    assert (Decimal(wpis["kol10_pozostale_przychody"]), Decimal(wpis["kol15_pozostale_wydatki"])) == (
+        Decimal("0"),
+        Decimal("59000"),
+    )
+
+
 def test_zbadz_skladnik_z_ekranu_wskazuje_wpis_faktury_z_kpir(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):

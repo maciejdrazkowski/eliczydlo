@@ -2,7 +2,7 @@
 
 Każdy POST woła ten sam adapter co okno i CLI `ksiegi konto …`. Test sprawdza skutek w
 bazie (wiersz `konto`) i wpis w dzienniku zdarzeń; odmowa (brak daty, zły rodzaj) zostawia
-plan bez zmian. Każde kolejne zgłoszenie dostaje nowy token: ten sam oddałby wynik pierwszego.
+plan bez zmian. Kolejne zgłoszenie z innymi danymi tym samym tokenem to nowy zapis (skrót danych), a nie wynik pierwszego.
 """
 
 from __future__ import annotations
@@ -187,10 +187,10 @@ def test_poprawka_po_odmowie_z_tym_samym_tokenem_zapisuje_konto(
     assert wiersze(ustawienia, "SELECT count(*) FROM konto WHERE numer = ?", ("130.2",)) == [(0,)]
 
     bez_syntetyka = klient.post(f"{ADRES}/dodaj", data={**dane, "numer": "777.1", "rodzaj": "bilansowe"})
-    assert "nie została wykonana drugi raz" not in bez_syntetyka.text
+    assert "nic nie zapisano drugi raz" not in bez_syntetyka.text
     assert wiersze(ustawienia, "SELECT count(*) FROM konto WHERE numer = ?", ("777.1",)) == [(0,)]
 
     poprawna = klient.post(f"{ADRES}/dodaj", data={**dane, "rodzaj": "bilansowe"})
     assert "dodane do planu kont" in poprawna.text
-    assert "nie została wykonana drugi raz" not in poprawna.text
+    assert "nic nie zapisano drugi raz" not in poprawna.text
     assert wiersze(ustawienia, "SELECT count(*) FROM konto WHERE numer = ?", ("130.2",)) == [(1,)]

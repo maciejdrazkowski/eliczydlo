@@ -224,7 +224,7 @@ def utworz_liste(
         wykonaj=wykonaj,
         # Bez ?lista=: nowa lista ma najwyższe id, więc widok po odświeżeniu pokaże właśnie ją.
         odswiez=EKRAN.sciezka,
-        odnow_token="tok-wynik-utworz",
+        skrot_danych=True,
         odmowa_zwalnia_token=True,
     )
 

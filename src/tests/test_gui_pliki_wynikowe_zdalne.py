@@ -252,7 +252,7 @@ def test_jpk_v7m_pkpir_st_i_upo_maja_przyciski_pobrania(qtbot, okno, otwarte):
 
     ekran._wynik_gotowy(
         vat_jpk_modul._POL_GENERUJ_ST,
-        _wynik(WynikGeneracjiST, rok=2026, sciezka_xml=st, dane=SimpleNamespace(wiersze=[1, 2])),
+        _wynik(WynikGeneracjiST, rok=2026, sciezka_xml=st, dane=SimpleNamespace(wiersze=[1, 2]), ostrzezenia=()),
     )
     _kliknij_i_sprawdz(qtbot, okno, otwarte, ekran._panel_st, st, b"<JPK st/>")
 
