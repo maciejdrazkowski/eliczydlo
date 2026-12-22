@@ -349,8 +349,12 @@ def _podatek_nalezny_roczny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: in
     if zlozony is not None:
         return zlozony
     if rodzaj == "PIT-36L":
-        return pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia).podatek_nalezny_roczny
-    return pit36_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia).podatek_nalezny_roczny
+        return pit36l_roczny.wylicz(
+            conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+        ).podatek_nalezny_roczny
+    return pit36_roczny.wylicz(
+        conn, rok, od_dzialalnosci=cfg.data_rozpoczecia, data_zakonczenia=cfg.data_zakonczenia
+    ).podatek_nalezny_roczny
 
 
 #: Polecenie pod pozycją „ZUS DRA / złożenie” za DRA właściciela bez płatnika.
