@@ -22,7 +22,7 @@ from decimal import Decimal
 
 from PySide6.QtWidgets import QDialog
 
-from eliczydlo.bledy import FakturyError, WynikNierozstrzygniety
+from eliczydlo.bledy import FakturyError, OssError, WynikNierozstrzygniety
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
@@ -148,6 +148,72 @@ def test_pusty_jst_odmawia_w_oknie_przed_numerem(qtbot, watek_gotowy, zapadka_ok
     qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=5000)
     assert "JST" in zapadka_okien_bledu[0].tekst
     assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_odmowa_progu_oss_przy_zaliczce_pokazuje_modal_i_po_zgodzie_ponawia_z_flaga(
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
+):
+    """Odmowa `oss.prog_przesuniety` przy ZAL nie idzie do zapadki błędu: okno pokazuje `ModalProguOssDialog`,
+    a po zgodzie zlecenie wraca z flagą i tymi samymi danymi. Odmowa pada przed numerem, więc baza nie ma faktury."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    przechwycone: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: przechwycone.append(k))
+    ekran._wystaw()
+    assert przechwycone[0]["rodzaj"] == "ZAL"
+    modale: list[str] = []
+
+    class _Modal:
+        def __init__(self, tresc, parent=None):
+            modale.append(tresc)
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ekran_modul, "ModalProguOssDialog", _Modal)
+    wyslane: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
+
+    odmowa = OssError("Dostawa przesuwa próg na wystawione wcześniej faktury.", kod="oss.prog_przesuniety")
+    ekran._blad(ekran_modul._POL_WYSTAW, odmowa)
+
+    assert modale == [str(odmowa)]
+    assert zapadka_okien_bledu == []
+    assert len(wyslane) == 1
+    assert wyslane[0]["potwierdzono_przesuniecie_progu_oss"] is True
+    assert wyslane[0]["rodzaj"] == "ZAL"
+    assert wyslane[0]["nabywca_nip"] == _NABYWCA_NIP
+    assert watek.conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_odmowa_progu_oss_przy_zaliczce_bez_zgody_nic_nie_wysyla(
+    qtbot, watek_gotowy, zapadka_okien_bledu, monkeypatch
+):
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    _wypelnij_zaliczke(ekran)
+    przechwycone: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: przechwycone.append(k))
+    ekran._wystaw()
+    assert przechwycone[0]["rodzaj"] == "ZAL"
+
+    class _Modal:
+        def __init__(self, tresc, parent=None):
+            pass
+
+        def exec(self):
+            return QDialog.DialogCode.Rejected
+
+    monkeypatch.setattr(ekran_modul, "ModalProguOssDialog", _Modal)
+    wyslane: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
+
+    ekran._blad(ekran_modul._POL_WYSTAW, OssError("x", kod="oss.prog_przesuniety"))
+
+    assert wyslane == []
+    assert zapadka_okien_bledu == []
+    assert ekran._przycisk_wystaw.isEnabled() is True
 
 
 def _zgoda_w_dialogu(monkeypatch, zgoda: bool) -> list[dict]:
