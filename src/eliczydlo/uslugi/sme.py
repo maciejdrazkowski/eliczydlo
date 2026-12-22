@@ -39,7 +39,6 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import podsumuj_pozycje
 from eliczydlo.oss.model import RODZAJ_POZA_OSS
 from eliczydlo.podatki import rejestr_regul
-from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 from eliczydlo.terminarz.swieta import dzien_roboczy_numer
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -70,7 +69,6 @@ __all__ = [
     "skutecznosc_rezygnacji",
     "stan_roku",
     "suma_roku",
-    "termin_nominalny_informacji",
     "termin_informacji_kwartalnej",
     "termin_przekroczenia",
     "popraw_kurs_ebc",
@@ -224,7 +222,6 @@ class InformacjaKwartalna:
     #: włącznie i ma termin z art. 113b ust. 17, a nie zwykły termin kwartalny.
     po_przekroczeniu: bool
     termin: date
-    termin_nominalny: date
 
     @property
     def razem(self) -> Decimal:
@@ -248,11 +245,6 @@ class InformacjaKwartalna:
         else:
             linie.append(
                 f"Termin złożenia: {self.termin.strftime('%d.%m.%Y')} (art. 113b ust. 14 pkt 1 ustawy o VAT)"
-            )
-        if not self.po_przekroczeniu and self.termin != self.termin_nominalny:
-            linie.append(
-                f"  ostatni dzień terminu {self.termin_nominalny.strftime('%d.%m.%Y')} przypada na dzień wolny, "
-                "więc termin przechodzi na najbliższy dzień roboczy"
             )
         linie.append("Obroty w euro per państwo (art. 113b ust. 15):")
         if not self.obroty:
@@ -927,24 +919,17 @@ def termin_przekroczenia(dzien: date) -> date:
     return dzien_roboczy_numer(dzien, int(rejestr_regul.wartosc(rejestr_regul.SME_DNI_INFORMACJI_PO_PRZEKROCZENIU, dzien)))
 
 
-def termin_nominalny_informacji(rok: int, kwartal: int) -> date:
-    """Ostatni dzień miesiąca po kwartale. „W terminie miesiąca od końca kwartału” to termin miesięczny
-    liczony od pierwszego dnia po kwartale (art. 113b ust. 14 pkt 1 w zw. z art. 111 § 1 i 115 § 3
-    Ordynacji podatkowej). Może wypaść w dzień wolny."""
+def termin_informacji_kwartalnej(rok: int, kwartal: int) -> date:
+    """Termin złożenia informacji kwartalnej: ostatni dzień miesiąca po kwartale (art. 113b ust. 14 pkt 1 w zw. z art. 111
+    § 1 i 115 § 3 Ordynacji podatkowej). Ustawa mówi, że termin „upływa również, gdy ostatni dzień terminu przypada na
+    sobotę lub dzień ustawowo wolny od pracy”, więc nie przesuwa się na dzień roboczy, tak jak przy VIU-DO i IOSS
+    (`terminarz.model.termin_viu_do`)."""
     if kwartal not in (1, 2, 3, 4):
         raise NieprawidloweDaneError(f"Kwartał {kwartal} nie istnieje: podaj 1, 2, 3 albo 4.")
     miesiac = 3 * kwartal + 1
     rok_terminu = rok + 1 if miesiac > 12 else rok
     miesiac = 1 if miesiac > 12 else miesiac
     return date(rok_terminu, miesiac, calendar.monthrange(rok_terminu, miesiac)[1])
-
-
-def termin_informacji_kwartalnej(rok: int, kwartal: int) -> date:
-    """Termin złożenia informacji kwartalnej. Gdy ostatni dzień terminu przypada na sobotę, niedzielę
-    albo dzień ustawowo wolny, termin przechodzi na najbliższy dzień roboczy: art. 113b ust. 14 pkt 1
-    („termin ten upływa również, gdy ostatni dzień terminu przypada na sobotę lub dzień ustawowo wolny
-    od pracy”), tak jak art. 12 § 5 Ordynacji podatkowej (`terminarz.model.przesun_na_dzien_roboczy`)."""
-    return przesun_na_dzien_roboczy(termin_nominalny_informacji(rok, kwartal))
 
 
 def granice_kwartalu(rok: int, kwartal: int) -> tuple[date, date]:
@@ -999,7 +984,6 @@ def informacja_kwartalna(conn: sqlite3.Connection, *, rok: int, kwartal: int) ->
         okres_do=do,
         po_przekroczeniu=po_przekroczeniu,
         termin=termin,
-        termin_nominalny=termin_nominalny_informacji(rok, kwartal),
     )
 
 

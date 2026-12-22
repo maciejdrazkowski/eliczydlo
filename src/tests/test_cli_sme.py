@@ -129,7 +129,8 @@ def test_cli_ustaw_pokaz_kurs_i_informacja_kwartalna(repo, capsys):
     assert _uruchom(repo, "sme", "informacja", "--rok", "2027", "--kwartal", "2") == 0
     sciezka = repo / "dane" / "eksport" / "sme-informacja-2027-kw2.txt"
     tekst = sciezka.read_text(encoding="utf-8")
-    assert "Termin złożenia: 02.08.2027" in tekst
+    # 31.07.2027 to sobota: termin upływa tego dnia, bez przesunięcia (art. 113b ust. 14 pkt 1).
+    assert "Termin złożenia: 31.07.2027" in tekst
     assert "Numer identyfikacyjny EX: PL123456EX" in tekst
 
 
