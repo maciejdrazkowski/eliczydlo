@@ -16,6 +16,7 @@
     <input type="text" id="kwota-przychodu" name="kwota" required inputmode="decimal" autocomplete="off" placeholder="1234,56">
     <label for="punkt-przychodu">Punkt art. 12 ust. 1</label>
     <select id="punkt-przychodu" name="punkt" required>
+      <option value="">wybierz punkt</option>
       {% for p in punkty %}<option value="{{ p.wartosc }}">{{ p.etykieta }}</option>{% endfor %}
     </select>
     <label for="dowod-przychodu">Numer dowodu (np. numer faktury)</label>

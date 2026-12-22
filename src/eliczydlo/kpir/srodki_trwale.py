@@ -1421,7 +1421,7 @@ class WierszWykazu:
 
 def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[WierszWykazu, ...]:
     """Wykaz składników majątku na dzień `dzien` (zakończenie działalności): środki trwałe
-    przyjęte do tego dnia, z sumą odpisów zaksięgowanych do końca miesiąca `dzien`.
+    przyjęte do tego dnia i nie zbyte przed nim ani w tym dniu, z sumą odpisów zaksięgowanych do końca miesiąca `dzien`.
     Składniki liczone z ewidencji środków trwałych, a nie z tekstu; kolejność po dacie przyjęcia.
 
     Wyposażenie (ewidencja, art. 24 ust. 3a) też wchodzi: przyjęte do dnia wykazu i nieskreślone
@@ -1434,16 +1434,18 @@ def wykaz_skladnikow_na_dzien(conn: sqlite3.Connection, dzien: date) -> tuple[Wi
         odpisy[srodek_id] = odpisy.get(srodek_id, Decimal("0")) + Decimal(kwota)
     # (data przyjęcia, nazwa, wartość, metoda, suma odpisów); sortowanie po dacie przyjęcia.
     pozycje: list[tuple[str, str, Decimal, str, Decimal]] = []
+    # Data nabycia bywa wcześniejsza niż przyjęcie do ewidencji. Składnik sprzed migracji 0022 jej nie ma,
+    # a wtedy zostaje dzień przyjęcia, jedyna data, którą program zna.
     for srodek_id, nazwa, data_przyjecia, wartosc, metoda in conn.execute(
-        "SELECT id, nazwa, data_przyjecia, wartosc_poczatkowa, metoda_amortyzacji "
-        "FROM srodek_trwaly WHERE data_przyjecia <= ?",
-        (dzien.isoformat(),),
+        "SELECT id, nazwa, COALESCE(data_nabycia, data_przyjecia), wartosc_poczatkowa, metoda_amortyzacji "
+        "FROM srodek_trwaly WHERE data_przyjecia <= ? AND (data_zbycia IS NULL OR data_zbycia > ?)",
+        (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():
         pozycje.append(
             (data_przyjecia, nazwa, Decimal(wartosc), metoda, odpisy.get(srodek_id, Decimal("0")))
         )
     for nazwa, data_przyjecia, cena in conn.execute(
-        "SELECT nazwa, data_przyjecia, cena_nabycia FROM wyposazenie "
+        "SELECT nazwa, COALESCE(data_nabycia, data_przyjecia), cena_nabycia FROM wyposazenie "
         "WHERE data_przyjecia <= ? AND (data_likwidacji IS NULL OR data_likwidacji > ?)",
         (dzien.isoformat(), dzien.isoformat()),
     ).fetchall():

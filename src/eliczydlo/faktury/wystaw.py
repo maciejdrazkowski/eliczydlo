@@ -346,7 +346,11 @@ def sprawdz_przed_numerem(
 
 
 def _sprawdz_zaliczki_do_rozliczenia(
-    conn: sqlite3.Connection, seria: numeracja.Seria, zaliczki_ids: tuple[int, ...]
+    conn: sqlite3.Connection,
+    seria: numeracja.Seria,
+    zaliczki_ids: tuple[int, ...],
+    *,
+    nabywca_nip: str,
 ) -> None:
     """Faktura ROZ rozlicza zaliczki wystawione (seria ZAL), a każda zaliczka tylko
     raz (art. 106f ust. 3). Zaliczka po korekcie (KOR_ZAL) jest rozliczana w stanie po tej
@@ -362,7 +366,7 @@ def _sprawdz_zaliczki_do_rozliczenia(
             "wskazuje tylko seria ROZ.", kod="faktury.wystaw_faktury")
     for zaliczka_id in zaliczki_ids:
         wiersz = conn.execute(
-            "SELECT numer, seria, status FROM faktura_sprzedazy WHERE id = ?", (zaliczka_id,)
+            "SELECT numer, seria, status, nabywca_nip FROM faktura_sprzedazy WHERE id = ?", (zaliczka_id,)
         ).fetchone()
         if wiersz is None:
             raise FakturyError(
@@ -372,6 +376,12 @@ def _sprawdz_zaliczki_do_rozliczenia(
             raise FakturyError(
                 f"{numer} nie jest fakturą zaliczkową (seria {rodzaj}), więc nie da się jej rozliczyć.",
                 kod="faktury.wystaw_faktury")
+        if (wiersz[3] or "") != nabywca_nip:
+            # Pomyłka w numerze zaliczki pomniejszyłaby fakturę jednego nabywcy o wpłatę drugiego.
+            raise FakturyError(
+                f"Zaliczka {numer} jest wystawiona innemu nabywcy niż faktura rozliczeniowa. Podaj zaliczkę "
+                "tego nabywcy, a przy zmianie strony umowy najpierw skoryguj zaliczkę.",
+                kod="faktury.zaliczka_innego_nabywcy")
         if status not in ("przyjeta", "wyslana", "offline"):
             raise FakturyError(
                 f"Zaliczka {numer} ma status {status!r}. Rozlicza się wyłącznie zaliczkę "
@@ -594,7 +604,7 @@ def wystaw(
     # numeru (reguła twarda 8). `zbuduj_dane` to czysta funkcja danych formularza,
     # więc próbna budowa z numerem o właściwym kształcie nic nie zapisuje.
     # Numer z bazy nadal ustala rezerwacja, a właściwa treść powstaje niżej.
-    _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids)
+    _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids, nabywca_nip=nabywca_nip)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
     if zastepuje_fakture_id is not None:

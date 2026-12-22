@@ -69,15 +69,22 @@ def test_powolanie_art_41_idzie_12_procent_nad_progiem_art_32():
 
 def test_zwolniony_przychod_zmniejsza_podstawe_w_czesci_opodatkowanej():
     # Brutto 8000 zł, zwolnione 5528 zł z art. 21 ust. 1 pkt 148: część opodatkowana 2472 zł.
-    # Składki społeczne 1096,80 (9,76% + 1,5% + 2,45% z 8000) i KUP 250 odliczają się w
-    # proporcji 2472/8000 (art. 26 ust. 1 pkt 2 lit. b): 338,91 i 77,25. Podstawa PIT
-    # 2472 − 338,91 − 77,25 = 2055,84 → 2056; zaliczka 12% × 2056 = 246,72 → 247 zł.
+    # Składki społeczne 1096,80 (9,76% + 1,5% + 2,45% z 8000) odliczają się w proporcji 2472/8000
+    # (art. 26 ust. 1 pkt 2 lit. b): 338,91. KUP 250 mieści się w 2472 zł, więc idzie w całości
+    # (art. 22 ust. 3b). Podstawa PIT 2472 − 338,91 − 250 = 1883,09 → 1883; zaliczka 225,96 → 226 zł.
     # Zdrowotna i netto liczą się od całego brutto, bo zwolnienie dotyczy tylko PIT.
     w = _wylicz(brutto=Decimal("8000"), zwolniony=Decimal("5528"), pit2=False)
     assert w.zwolniony_art21 == Decimal("5528")
-    assert w.podstawa_pit == Decimal("2056")
-    assert w.zaliczka == Decimal("247")
+    assert w.kup == Decimal("250")
+    assert w.podstawa_pit == Decimal("1883")
+    assert w.zaliczka == Decimal("226")
     assert w.zdrowotna == _wylicz(brutto=Decimal("8000"), pit2=False).zdrowotna
+
+
+def test_stale_kup_nie_przekracza_opodatkowanej_czesci_i_podstawa_nie_jest_ujemna():
+    # Opodatkowane 100 zł z 8000 zł: KUP to 100 zł (art. 22 ust. 3b), a podstawa po składkach 0 zł.
+    w = _wylicz(brutto=Decimal("8000"), zwolniony=Decimal("7900"), pit2=False)
+    assert (w.kup, w.podstawa_pit, w.zaliczka) == (Decimal("100"), Decimal("0"), Decimal("0"))
 
 
 def test_zwolniony_ponad_brutto_odmowa():
@@ -197,15 +204,16 @@ def test_chorobowe_1000_wyjmowane_z_podstawy_skladek_nie_z_zdrowotnej():
     assert w.koszt_pracodawcy == Decimal("7024.00")
 
 
-def test_chorobowe_zmniejsza_podstawe_ponizej_minimum_zeruje_fp_fs():
-    # Brutto 5000,00, choroba 500,00: podstawa 4500 < 4806 (art. 259 ust. 2 ustawy o rynku pracy,
-    # t.j. Dz.U. 2026 poz. 1575), więc FP i FS nie wchodzą. FGŚP nadal od podstawy E/R:
-    # 4500 × 0,10% = 4,50. Bez choroby ta sama umowa płaci FP+FS 5000 × 2,45% = 122,50.
-    w = _wylicz(brutto=Decimal("5000.00"), wynagrodzenie_chorobowe=Decimal("500.00"))
+def test_prog_fp_w_miesiacu_z_choroba_jest_przeliczony_na_dni_bez_choroby():
+    # Brutto 5000,00, choroba 500,00: podstawa 4500 zł. Próg przeliczony na 25 z 30 dni to 4005 zł, więc
+    # FP i FS wchodzą od faktycznej podstawy: 4500 × 2,45% = 110,25 zł (art. 259 ust. 1 ustawy o rynku pracy,
+    # t.j. Dz.U. 2026 poz. 1575). Podstawa poniżej przeliczonego progu składki nie ma. FGŚP bez progu: 4,50 zł.
+    chorobowe = {"brutto": Decimal("5000.00"), "wynagrodzenie_chorobowe": Decimal("500.00")}
+    w = _wylicz(**chorobowe, minimum_za_okres=Decimal("4005.00"))
     assert w.podstawa_spoeczna == Decimal("4500")
-    assert w.fp_fs == Decimal("0.00")
+    assert w.fp_fs == Decimal("110.25")
     assert w.fgsp == Decimal("4.50")
-    assert _wylicz(brutto=Decimal("5000.00")).fp_fs == Decimal("122.50")
+    assert _wylicz(**chorobowe, minimum_za_okres=Decimal("4500.01")).fp_fs == Decimal("0.00")
 
 
 def test_chorobowe_odmowa_gdy_wieksze_od_brutto_albo_bez_skladek():

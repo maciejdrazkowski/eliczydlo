@@ -191,11 +191,11 @@ def test_kwartalne_liniowy_za_pierwszy_kwartal_2027_to_5700_zl(conn):
 
 
 def test_odliczenie_skladki_6j_19_procent_z_limitem_rocznym_2027():
-    # 19 % z 1 000 zł = 190 zł. 19 % z 100 000 zł = 19 000 zł, ale limit roczny na 2027 to
-    # 15 100 zł (art. 30c ust. 2b ustawy o PIT).
+    # 19 % z 1 000 zł = 190 zł. Ze 100 000 zł składki do odliczenia wchodzi 15 100 zł (limit na 2027,
+    # art. 30c ust. 2b ustawy o PIT), więc obniżka to 19 % × 15 100 = 2 869 zł.
     modul = stawki.pobierz_modul_stawek(2027)
     assert deklaracja.odliczenie_skladki_6j(modul, Decimal("1000")) == Decimal("190")
-    assert deklaracja.odliczenie_skladki_6j(modul, Decimal("100000")) == Decimal("15100")
+    assert deklaracja.odliczenie_skladki_6j(modul, Decimal("100000")) == Decimal("2869")
 
 
 def test_uproszczone_liniowy_obniza_zaliczke_o_19_procent_skladki_zaplaconej_w_miesiacu(conn):
@@ -230,3 +230,50 @@ def test_uproszczone_liniowy_obniza_zaliczke_o_19_procent_skladki_zaplaconej_w_m
     assert zaliczka("2027-01") == Decimal("1710")
     assert zaliczka("2027-02") == Decimal("1900")
     assert zaliczka("2027-03") == Decimal("1520")
+
+
+def test_uproszczona_po_odliczeniu_skladki_jest_w_pelnych_zlotych(conn):
+    # 19 % × 120 000 / 12 = 1 900 zł, a 19 % × 432,54 = 82,1826 zł: 1 817,8174 zł, czyli 1 818 zł.
+    _profil(conn, zaliczki_sposob="uproszczone")
+    _remanent(conn, rok=2027)
+    zaliczki_sposob.zapisz_podstawe(conn, rok=2027, dochod_r1=Decimal("120000"), dochod_r2=None)
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2027, 1, 20),
+        okres="2027-01",
+        kwota=Decimal("432.54"),
+    )
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2027-01", "2027-01", rok=2027, od_dzialalnosci=date(2020, 1, 1))
+
+    assert wynik.zaliczka_biezaca == Decimal("1818")
+
+
+def test_kwartalna_na_skali_liczy_pierwsza_zaliczke_od_dochodu_od_poczatku_roku(conn):
+    # I kwartał 25 000 zł: poniżej 30 000 zł, bez zaliczki. II kwartał 25 000 zł: narastająco 50 000 zł,
+    # 12 % × 50 000 − 3 600 = 2 400 zł. III kwartał 10 000 zł: różnica 12 % × 10 000 = 1 200 zł.
+    _profil(conn, zaliczki_sposob="kwartalne", forma_opodatkowania="skala")
+    _remanent(conn)
+    for miesiac, kwota in (("2026-03", "25000"), ("2026-06", "25000"), ("2026-09", "10000")):
+        _przychod(conn, miesiac, kwota)
+
+    zaliczki = {
+        m: deklaracja.wylicz_narastajaco(
+            conn, "2026-01", m, rok=2026, od_dzialalnosci=date(2026, 1, 1)
+        ).zaliczka_biezaca
+        for m in ("2026-03", "2026-06", "2026-09")
+    }
+
+    assert zaliczki == {"2026-03": Decimal("0"), "2026-06": Decimal("2400"), "2026-09": Decimal("1200")}
+
+
+def test_sposob_zaliczek_w_miesiacu_startu_idzie_z_profilu_od_dnia_startu(conn):
+    # Profil i działalność od 14.07.2026: na 1.07 profilu nie ma, ale lipiec też jest kwartalny.
+    _profil(conn, zaliczki_sposob="kwartalne", obowiazuje_od=date(2026, 7, 14))
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    _przychod(conn, "2026-09", "30000")
+
+    wynik = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-09", rok=2026, od_dzialalnosci=date(2026, 7, 14))
+
+    assert wynik.zaliczka_biezaca == Decimal("5700")

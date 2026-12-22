@@ -18,7 +18,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie, zamkniecie_roku
-from eliczydlo.podatki import deklaracja, skladka_roczna, wplaty
+from eliczydlo.podatki import deklaracja, rejestr_regul, skladka_roczna, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import skladki_spoleczne
 from tests.conftest import zasiej_zbieg_tytulow
@@ -595,3 +595,37 @@ def test_odmawia_dla_roku_dochodu_z_niezamknietym_miesiacem(conn: sqlite3.Connec
         skladka_roczna.wylicz(
             conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
         )
+
+
+def test_zmiana_formy_od_stycznia_nie_blokuje_rozliczenia_poprzedniego_roku(conn: sqlite3.Connection):
+    """Liniowy w 2026, skala od 1.01.2027. Rok składkowy 2026/2027 rozlicza dochód 2026 stawką 4,9 %,
+    a składka za styczeń 2027 ma podstawę minimalną, nie dochód grudnia na dawnej formie."""
+    _rok_2026_z_dochodami(conn, {"2026-07": "12000", "2026-12": "30000"}, forma_opodatkowania=None)
+    _profil(conn, forma_opodatkowania="liniowy", obowiazuje_do=date(2026, 12, 31))
+    _profil(conn, forma_opodatkowania="skala", obowiazuje_od=date(2027, 1, 1))
+
+    r = skladka_roczna.wylicz(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )
+    styczen = skladka_roczna.skladki_miesieczne(
+        conn, rok_skladkowy=2026, miesiac_startowy="2026-07", dzis=PO_KONCU_OKRESU
+    )[-1]
+
+    # 4,9 % × 42 000 zł = 2 058 zł.
+    assert r.skladka_roczna == Decimal("2058.00")
+    assert (styczen.miesiac, styczen.forma, styczen.dochod_podstawy) == ("2027-01", "skala", Decimal("0"))
+    assert styczen.skladka == rejestr_regul.wartosc(rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM, date(2027, 1, 1))
+
+
+def test_miesiace_po_zakonczeniu_dzialalnosci_nie_maja_skladki(conn: sqlite3.Connection):
+    _rok_2026_z_dochodami(conn, {"2026-07": "12000"})
+
+    miesiace = skladka_roczna.skladki_miesieczne(
+        conn,
+        rok_skladkowy=2026,
+        miesiac_startowy="2026-07",
+        dzis=PO_KONCU_OKRESU,
+        data_zakonczenia=date(2026, 9, 30),
+    )
+
+    assert [m.miesiac for m in miesiace] == ["2026-07", "2026-08", "2026-09"]

@@ -692,9 +692,14 @@ def wylicz(
         if zwolniony_z_wynagrodzenia:
             udzial = przychod_opodatkowany / brutto
             spoleczne_pit = skladki_od_czesci_opodatkowanej(spoleczne_u, brutto=brutto, zwolniony=zwolniony_razem)
-            kwota_kup = _grosz(kwota_kup * udzial)
             kup_autorski = _grosz(kup_autorski * udzial)
-            kup_staly = _grosz(kup_staly * udzial)
+            if kup_staly:
+                # Art. 22 ust. 3b ustawy o PIT: stałe koszty stosuje się w wysokości nieprzekraczającej
+                # opodatkowanej części przychodu, a nie w proporcji.
+                kup_staly = min(kup_staly, przychod_opodatkowany)
+                kwota_kup = kup_staly + kup_autorski
+            else:
+                kwota_kup = _grosz(kwota_kup * udzial)
         else:
             spoleczne_pit = spoleczne_u
         # Podstawa PIT: świadczenie pomniejszone o KUP i o składki społeczne
@@ -702,8 +707,12 @@ def wylicz(
         # Zasiłek płatnika (art. 20 ust. 2 ustawy o PIT, przychód z innych źródeł) wchodzi do
         # przychodu bez składek społecznych (art. 18 ust. 2 u.s.u.s.) i bez KUP. Przychód PPK
         # (art. 12 ust. 1 ustawy o PIT) też wchodzi do podstawy, bez KUP i składek.
+        # Koszty i składki nie dają dochodu ujemnego.
         podstawa_pit = _zlote(
-            przychod_opodatkowany + zasilek_opodatkowany + ppk_opodatkowany - spoleczne_pit - kwota_kup
+            max(
+                ZERO,
+                przychod_opodatkowany + zasilek_opodatkowany + ppk_opodatkowany - spoleczne_pit - kwota_kup,
+            )
         )
         if obnizenie_art_83:
             # Art. 83 ust. 1 i 2a ustawy o świadczeniach liczy limit z całego miesiąca tej umowy, nie z jednej

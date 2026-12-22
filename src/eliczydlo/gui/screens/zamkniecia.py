@@ -1015,9 +1015,10 @@ class EkranZamkniecia(QWidget):
             self._ustaw_stan_przyciskow()
             return
         self._stos_miesiac.setCurrentWidget(self._tabela_miesiac)
-        # Domyślnie ostatni miesiąc księgi — to on jest zwykle otwarty i
-        # to jego zamknięcie użytkownik sprawdza najczęściej.
-        docelowy = biezacy if biezacy in miesiace else miesiace[-1]
+        # Domyślnie ostatni miesiąc, który już się skończył: zamknięcia nie da się cofnąć, a lista
+        # sięga grudnia także wtedy, gdy grudzień jest w przyszłości.
+        zakonczone = [m for m in miesiace if m < f"{date.today():%Y-%m}"]
+        docelowy = biezacy if biezacy in miesiace else (zakonczone[-1] if zakonczone else miesiace[0])
         indeks = self._selektor_miesiaca.findText(docelowy)
         if indeks >= 0:
             self._selektor_miesiaca.setCurrentIndex(indeks)

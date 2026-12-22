@@ -26,6 +26,7 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.bledy import KpirError
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -224,6 +225,21 @@ def test_wylaczenie_9_procent_obejmuje_rok_wpisu_i_nastepny(tmp_path, conn: sqli
     assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2027, 12, 31))
     assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2028, 6, 30))
     assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2029, 1, 1))
+
+
+def test_wylaczenie_9_procent_liczy_lata_podatkowe_z_ksiag(tmp_path, conn: sqlite3.Connection):
+    """Pierwszy rok podatkowy dłuższy niż kalendarzowy (art. 8 ust. 2a ustawy o CIT): od wpisu w 2027 r.
+    do 31.12.2028. Drugi rok to 2029, więc stawka 9 % wraca dopiero w 2030."""
+    _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn)
+    ksiegi_model.otworz_okres(conn, nazwa="2027/2028", data_od=WPIS, data_do=date(2028, 12, 31))
+
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2028, 12, 31))
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2029, 12, 31))
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2030, 1, 1))
+
+    ksiegi_model.otworz_okres(conn, nazwa="2029", data_od=date(2029, 1, 1), data_do=date(2029, 12, 31))
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2029, 12, 31))
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2030, 1, 1))
 
 
 def _okres(data_od: date, data_do: date) -> OkresObrotowy:

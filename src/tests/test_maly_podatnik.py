@@ -236,3 +236,14 @@ def test_v7k_spolka_bez_ryczaltu_odmawia_przy_sprzedazy_ponad_2_mln_euro(conn):
     with pytest.raises(PodatkiError) as blad:
         podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=2027)
     assert blad.value.kod == "jpk.v7k_nie_maly_podatnik"
+
+
+def test_sprzedaz_z_kasy_wchodzi_do_limitu_vat(conn):
+    # Raport dobowy z kasy nie ma faktury, a jest sprzedażą z podatkiem (art. 2 pkt 25 ustawy o VAT).
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, brutto, netto, "
+        "podatek, k_19, k_20) VALUES ('2026-05', 'RO/2026/0001', '2026-05-31', '23', '1230.00', '1000.00', "
+        "'230.00', '1000.00', '230.00')"
+    )
+    assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2026) == Decimal("1230.00")
+    assert podatki_maly.obrot_sprzedazy_vat_roku(conn, 2027) == Decimal("0")

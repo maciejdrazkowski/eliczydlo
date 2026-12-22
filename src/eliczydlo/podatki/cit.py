@@ -1478,11 +1478,22 @@ def wpis_przeksztalcenia(conn: sqlite3.Connection) -> date | None:
 
 def stawka_9_wylaczona_przeksztalceniem(conn: sqlite3.Connection, na_dzien: date) -> bool:
     """Art. 19 ust. 1a pkt 2 ustawy o CIT: podatnik utworzony w wyniku przekształcenia przedsiębiorcy
-    będącego osobą fizyczną nie stosuje stawki 9 % w roku, w którym został utworzony, i w roku
-    bezpośrednio po nim. Wyłączenie działa samo, bez potwierdzenia człowieka, bo wynika z faktu
-    wpisu, a nie z warunków, które program nie zna."""
+    będącego osobą fizyczną nie stosuje stawki 9 % w roku podatkowym, w którym został utworzony, i w roku
+    podatkowym bezpośrednio po nim. Rok podatkowy to okres obrotowy z ksiąg, a pierwszy bywa dłuższy niż
+    kalendarzowy (art. 8 ust. 2a). Bez założonych okresów rokiem jest rok kalendarzowy (art. 8 ust. 1).
+    Wyłączenie działa samo, bez potwierdzenia człowieka, bo wynika z faktu wpisu, a nie z warunków,
+    które program nie zna."""
     wpis = wpis_przeksztalcenia(conn)
-    return wpis is not None and na_dzien.year in (wpis.year, wpis.year + 1)
+    if wpis is None or na_dzien < date(wpis.year, 1, 1):
+        return False
+    okresy = [o for o in ksiegi_model.okresy(conn) if o.data_do >= wpis]
+    if not okresy:
+        return na_dzien.year in (wpis.year, wpis.year + 1)
+    if len(okresy) > 1:
+        return okresy[0].data_od <= na_dzien <= okresy[1].data_do
+    # Drugi rok nie jest jeszcze założony: ma dwanaście miesięcy od dnia po końcu pierwszego.
+    poczatek_drugiego = okresy[0].data_do + timedelta(days=1)
+    return okresy[0].data_od <= na_dzien < poczatek_drugiego.replace(year=poczatek_drugiego.year + 1)
 
 
 def stawka_cit(

@@ -17,7 +17,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal, InvalidOperation, ROUND_UP
 from pathlib import Path
 
 from typing import Callable
@@ -2005,6 +2005,16 @@ def _licz_pozycje(
     minimum = obliczenia.minimalne_za_okres(
         stawki.minimalne_wynagrodzenie, dni_przepracowane, ostatni.day
     )
+    # Próg FP porównuje podstawę „w przeliczeniu na okres miesiąca” (art. 259 ust. 1 ustawy o rynku pracy
+    # i służbach zatrudnienia). Za każdy dzień choroby wynagrodzenie miesięczne maleje o 1/30, więc próg też:
+    # pracownik z minimalnym wynagrodzeniem nie wypada z FP przez kilka dni zwolnienia.
+    dni_choroby = sum(
+        n.liczba_dni for n in lista_plac.nieobecnosci_listy(conn, lista_id) if n.umowa_id == umowa.id
+    )
+    prog_fp = max(
+        Decimal("0"),
+        minimum - (stawki.minimalne_wynagrodzenie * dni_choroby / 30).quantize(Decimal("0.01"), rounding=ROUND_UP),
+    )
     if dni_przepracowane is not None and brutto < minimum:
         raise NieprawidloweDaneError(
             f"Wynagrodzenie {_kwota_tekst(brutto)} zł za {dni_przepracowane} dni przepracowanych "
@@ -2231,7 +2241,7 @@ def _licz_pozycje(
             bez_zaliczki=bez_zaliczki,
             limit_er=max(Decimal(0), ograniczenie_roczne - podstawa_zatw),
             dochod_narastajaco_przed=dochod_zatw,
-            minimum_za_okres=minimum,
+            minimum_za_okres=prog_fp,
             fep_aktywny=fep_aktywny,
             art_41=umowa.rodzaj != "umowa_o_prace",
             kup_staly_przed=suma_miesiaca.kup_staly,

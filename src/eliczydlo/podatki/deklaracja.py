@@ -290,6 +290,26 @@ def dochod_podstawy_skladki(
     return dochod
 
 
+def _zmiana_formy_od_stycznia(
+    conn: sqlite3.Connection, miesiac: str, od_dzialalnosci: date | None
+) -> bool:
+    """Czy `miesiac` to styczeń pierwszego roku nowej formy opodatkowania: grudzień był na innej.
+    Styczeń bez działalności albo bez profilu w grudniu zmianą formy nie jest."""
+    if miesiac[5:7] != "01":
+        return False
+    grudzien = date(int(miesiac[:4]) - 1, 12, 31)
+    if grudzien < podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci):
+        return False
+    try:
+        dawna = podatki_profil.obowiazujacy(conn, grudzien).forma_opodatkowania
+        nowa = podatki_profil.obowiazujacy(conn, date(int(miesiac[:4]), 1, 1)).forma_opodatkowania
+    except PodatkiError as blad:
+        if blad.kod != "podatki.brak_profilu":
+            raise
+        return False
+    return dawna != nowa
+
+
 def _skladka_za_miesiac_ze_stawka(
     conn: sqlite3.Connection,
     miesiac: str,
@@ -308,9 +328,14 @@ def _skladka_za_miesiac_ze_stawka(
     klucz odtworzyłby dokładnie ten tryb awarii, przed którym ten plik ma
     teraz chronić."""
     miesiac_podstawy = _miesiac_poprzedni(miesiac)
-    dochod_podstawy = dochod_podstawy_skladki(
-        conn, miesiac_podstawy, od_dzialalnosci=od_dzialalnosci
-    )
+    if _zmiana_formy_od_stycznia(conn, miesiac, od_dzialalnosci):
+        # W grudniu nie było dochodu opodatkowanego nową formą, więc podstawą składki za styczeń jest
+        # minimum (ZUS: podstawa wymiaru składki za styczeń przy zmianie formy opodatkowania).
+        dochod_podstawy = Decimal("0")
+    else:
+        dochod_podstawy = dochod_podstawy_skladki(
+            conn, miesiac_podstawy, od_dzialalnosci=od_dzialalnosci
+        )
     pierwszy_dzien = date(int(miesiac[:4]), int(miesiac[5:7]), 1)
     skladka = obliczenia.skladka_zdrowotna_miesieczna(
         dochod_podstawy,
@@ -502,10 +527,9 @@ def _zaokraglij_zl(kwota: Decimal) -> Decimal:
 
 def odliczenie_skladki_6j(modul, skladka_zaplacona_narastajaco: Decimal) -> Decimal:
     """Narastające odliczenie 19 % składki zdrowotnej zapłaconej (art. 44 ust. 6j ustawy o PIT
-    w związku z art. 30c ust. 2b): sumuje się do rocznego limitu, jak przy zaliczce narastającej."""
-    return min(
-        modul.PIT_LINIOWY_STAWKA * skladka_zaplacona_narastajaco,
-        modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+    w związku z art. 30c ust. 2b). Roczny limit ogranicza samą składkę, a nie 19 % z niej."""
+    return modul.PIT_LINIOWY_STAWKA * min(
+        skladka_zaplacona_narastajaco, modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY
     )
 
 
@@ -646,7 +670,7 @@ def wylicz_narastajaco(
     # Sposób zaliczek zmienia wzór w środku przebiegu tak samo jak forma, więc jeden
     # przebieg nie może łączyć miesięcznych i kwartalnych wpłat.
     sposoby_w_zakresie = {
-        zaliczki_sposob.sposob_na_dzien(conn, date(int(m[:4]), int(m[5:7]), 1))
+        zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(m, od))
         for m in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy)
     }
     if len(sposoby_w_zakresie) > 1:
@@ -656,7 +680,7 @@ def wylicz_narastajaco(
             "narastająco jednym sposobem dla całego przebiegu.",
             kod="podatki.sposob_zaliczek_nieobslugiwany",
         )
-    sposob = zaliczki_sposob.sposob_na_dzien(conn, pierwszy_dzien_docelowy)
+    sposob = zaliczki_sposob.sposob_na_dzien(conn, podatki_profil.dzien_profilu_w_okresie(miesiac_docelowy, od))
     rok_startu = od_dzialalnosci.year if od_dzialalnosci is not None else None
     if sposob != zaliczki_sposob.SPOSOB_MIESIECZNE and rok_startu is None:
         # Kwartalne i uproszczone zależą od roku rozpoczęcia działalności (art. 44 ust. 3h, 6e).
@@ -708,9 +732,7 @@ def wylicz_narastajaco(
     suma_naleznych_poprzednich = Decimal("0")
     miesiac_poprzedni: str | None = None
     wynik_docelowy: WynikMiesiaca | None = None
-    dochod_na_poprz_kwartal = Decimal("0")
     skladka_zaplacona_poprzednia = Decimal("0")
-    obowiazek_kwartalny = False
 
     for miesiac in _zakres_miesiecy(miesiac_startowy, miesiac_docelowy):
         # Tryb składek społecznych rozstrzyga się PER MIESIĄC z kartoteki
@@ -731,12 +753,11 @@ def wylicz_narastajaco(
                     f"{podatki_ubezpieczenie.sformatuj_do_czytania(tryb_miesiaca.kod_tytulu)}). "
                     f"{podatki_ubezpieczenie.ZAKRES_SKLADEK}", kod="podatki.zakres_skladek_nieobslugiwany"
                 )
-        skladki_spoleczne_miesiac = tryb_miesiaca.odliczenie_pit
         zawieszony = _miesiac_zawieszony(conn, miesiac)
         przychod = _suma_przychodu_miesiaca(conn, miesiac)
         koszty = _suma_kosztow_miesiaca(conn, miesiac)
         dochod_miesiac = obliczenia.dochod(
-            przychod, koszty, Decimal("0"), Decimal("0"), skladki_spoleczne_miesiac
+            przychod, koszty, Decimal("0"), Decimal("0"), tryb_miesiaca.odliczenie_pit
         )
         # Podstawa, stawka i minimum — jedną funkcją wspólną z rozliczeniem
         # rocznym składki, żeby ten sam miesiąc nie mógł mieć w programie
@@ -810,13 +831,14 @@ def wylicz_narastajaco(
         if sposob == zaliczki_sposob.SPOSOB_UPROSZCZONE:
             # Art. 44 ust. 6b: stała część miesięczna z 1/12 podatku od dochodu z zeznania, a nie od
             # dochodu bieżącego. Liniowy odlicza 19 % składki zapłaconej w miesiącu (ust. 6j).
-            zaliczka_miesieczna = _zaokraglij_zl(roczna_uproszczona / 12)
+            zaliczka_miesieczna = roczna_uproszczona / 12
             odliczenie_miesiaca = Decimal("0")
             if forma == "liniowy":
                 odliczenie_miesiaca = odliczenie_skladki_6j(
                     modul, skladka_zaplacona_narastajaco
                 ) - odliczenie_skladki_6j(modul, skladka_zaplacona_poprzednia)
-            zaliczka_biezaca = max(zaliczka_miesieczna - odliczenie_miesiaca, Decimal("0"))
+            # Do pełnych złotych zaokrągla się zaliczka po odliczeniu (art. 63 § 1 Ordynacji podatkowej).
+            zaliczka_biezaca = _zaokraglij_zl(max(zaliczka_miesieczna - odliczenie_miesiaca, Decimal("0")))
             if zawieszony:
                 zaliczka_biezaca = Decimal("0")
             zaliczka_narastajaco_calk = suma_naleznych_poprzednich + zaliczka_biezaca
@@ -828,21 +850,9 @@ def wylicz_narastajaco(
                 if not zaliczki_sposob.koniec_kwartalu(miesiac):
                     # Zaliczka kwartalna płatna jest po kwartale, nie w każdym miesiącu (art. 44 ust. 6).
                     zaliczka_biezaca = Decimal("0")
-                elif forma == "skala" and not obowiazek_kwartalny:
-                    # Art. 44 ust. 3g: obowiązek zaczyna się od kwartału, w którym dochód przekroczył próg
-                    # pierwszego przedziału skali, a pierwsza zaliczka to podatek od dochodu tego kwartału.
-                    # Dopiero kolejne liczy się różnicą narastającą jak miesięczne.
-                    if dochod_narastajaco > skala_kwota_zmniejszajaca / skala_stawka_i:
-                        obowiazek_kwartalny = True
-                        zaliczka_biezaca = obliczenia.zaliczka_narastajaco_calkowita_skala(
-                            dochod_narastajaco - dochod_na_poprz_kwartal,
-                            stawka_i=skala_stawka_i,
-                            stawka_ii=skala_stawka_ii,
-                            prog=skala_prog,
-                            kwota_zmniejszajaca_roczna=skala_kwota_zmniejszajaca,
-                        )
-                    else:
-                        zaliczka_biezaca = Decimal("0")
+                # Skala (art. 44 ust. 3g): obowiązek zaczyna się od kwartału, w którym dochód przekroczył kwotę
+                # wolną, a pierwsza zaliczka to podatek od tego dochodu, narastająco od początku roku. Podatek
+                # narastająco poniżej tej kwoty jest zerem, więc różnica narastająca daje to samo.
             if zawieszony:
                 zaliczka_biezaca = Decimal("0")
 
@@ -907,8 +917,6 @@ def wylicz_narastajaco(
             )
 
         suma_naleznych_poprzednich += zaliczka_biezaca
-        if sposob == zaliczki_sposob.SPOSOB_KWARTALNE and zaliczki_sposob.koniec_kwartalu(miesiac):
-            dochod_na_poprz_kwartal = dochod_narastajaco
         skladka_zaplacona_poprzednia = skladka_zaplacona_narastajaco
         skladka_narastajaco_poprzednia = skladka_narastajaco
         miesiac_poprzedni = miesiac

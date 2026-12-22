@@ -235,13 +235,13 @@ def test_listopad_2027_ulga_mlodych_zwalnia_do_limitu(jdg, rejestr_2027):
     assert zwolniony == Decimal("5528")
     assert brutto - zwolniony == Decimal("2472")
     # Zaliczka z ręcznego rachunku: składki społeczne 8000 × (9,76% + 1,5% + 2,45%) = 1096,80;
-    # w części opodatkowanej 2472/8000 = 30,9% → 338,91; KUP 250 × 30,9% = 77,25;
-    # podstawa PIT 2472 − 338,91 − 77,25 = 2055,84 → 2056 zł; zaliczka 12% × 2056 = 246,72 → 247 zł.
+    # w części opodatkowanej 2472/8000 = 30,9% → 338,91; KUP 250 w całości (art. 22 ust. 3b);
+    # podstawa PIT 2472 − 338,91 − 250 = 1883,09 → 1883 zł; zaliczka 12% × 1883 = 225,96 → 226 zł.
     podstawa_pit, zaliczka, kup = conn.execute(
         "SELECT podstawa_pit, zaliczka, kup FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)
     ).fetchone()
     assert (Decimal(podstawa_pit), Decimal(zaliczka), Decimal(kup)) == (
-        Decimal("2056"), Decimal("247"), Decimal("77.25"),
+        Decimal("1883"), Decimal("226"), Decimal("250"),
     )
     wydruk = uslugi_place.wydruk_listy_plac(cfg, conn, lista_id)
     assert "przychód zwolniony z art. 21 ust. 1 pkt 148 " + uslugi_place._kwota_tekst(Decimal("5528")) in wydruk

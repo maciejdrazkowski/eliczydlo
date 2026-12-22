@@ -105,6 +105,7 @@ class _PrzychodDialog(QDialog):
         self._kwota = QLineEdit()
         self._kwota.setPlaceholderText("1234,56")
         self._punkt = QComboBox()
+        self._punkt.addItem("wybierz punkt", "")
         for punkt, etykieta in punkty_do_wyboru():
             self._punkt.addItem(etykieta, punkt)
         self._dowod = QLineEdit()

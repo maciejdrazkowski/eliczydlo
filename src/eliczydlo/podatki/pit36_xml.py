@@ -352,8 +352,11 @@ def wylicz(
         "P_361": zaplacone_podatnika,
         "P_419": wplaty,
     }
-    if skladki != _ZERO:
-        poz["P_208"] = skladki
+    # Odliczenie nie przekracza dochodu (opis P_208 we wzorze). Pełna kwota składek zostaje tylko dla limitu
+    # dodatkowego zwrotu ulgi na dzieci wyżej (art. 27f ust. 9).
+    odliczone_skladki = min(skladki, max(dochod_przed_skladkami, _ZERO))
+    if odliczone_skladki != _ZERO:
+        poz["P_208"] = odliczone_skladki
     if odliczenia_od_dochodu != _ZERO:
         poz["P_212"] = odliczenia_od_dochodu
     if ulga_p != _ZERO:

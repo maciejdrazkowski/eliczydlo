@@ -1184,7 +1184,11 @@ def dane_skladki_zdrowotnej(
     rok_skladkowy = skladka_roczna.rok_skladkowy_dla(miesiac)
     miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
     wszystkie_miesiace = skladka_roczna.skladki_miesieczne(
-        conn, rok_skladkowy=rok_skladkowy, miesiac_startowy=miesiac_startowy, dzis=dzisiaj
+        conn,
+        rok_skladkowy=rok_skladkowy,
+        miesiac_startowy=miesiac_startowy,
+        dzis=dzisiaj,
+        data_zakonczenia=cfg.data_zakonczenia,
     )
     miesiace_wg_nazwy = {m.miesiac: m for m in wszystkie_miesiace}
     # `sprawdz_okres_w_zakresie_dzialalnosci` wyżej gwarantuje `miesiac
@@ -1352,7 +1356,11 @@ def zapisz_wydruk_skladki(
     uslugi_kpir.wymagaj_kpir(cfg)
     miesiac_startowy = cfg.data_rozpoczecia.strftime("%Y-%m")
     miesiace = skladka_roczna.skladki_miesieczne(
-        conn, rok_skladkowy=rok_skladkowy, miesiac_startowy=miesiac_startowy, dzis=dzis
+        conn,
+        rok_skladkowy=rok_skladkowy,
+        miesiac_startowy=miesiac_startowy,
+        dzis=dzis,
+        data_zakonczenia=cfg.data_zakonczenia,
     )
     if not miesiace:
         raise PodatkiError(
@@ -3154,6 +3162,7 @@ def rozliczenie_roczne_skladki(
         miesiac_startowy=miesiac_startowy,
         dzis=dzis,
         wlicz_zbycie_majatku=wlicz_zbycie_majatku,
+        data_zakonczenia=cfg.data_zakonczenia,
     )
 
 

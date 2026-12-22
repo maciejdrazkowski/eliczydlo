@@ -243,6 +243,7 @@ def skladki_miesieczne(
     rok_skladkowy: int,
     miesiac_startowy: str,
     dzis: date,
+    data_zakonczenia: date | None = None,
 ) -> tuple[SkladkaMiesieczna, ...]:
     """Składki należne za miesiące roku składkowego, od `miesiac_startowy`.
 
@@ -250,10 +251,16 @@ def skladki_miesieczne(
     pomijane — przed rozpoczęciem działalności nie było tytułu do
     ubezpieczenia, więc nie ma za nie składki (a nie: jest zerowa).
 
+    Miesiące po miesiącu zakończenia działalności (`data_zakonczenia` z configu) są pomijane z tego
+    samego powodu: tytuł ustał, więc składki za nie nie ma.
+
     `dzis` jest parametrem, a nie odczytem zegara w środku: wynik ma być
     powtarzalny w teście i ma dać się policzyć „na dzień", a nie tylko na
     teraz. Miesiące późniejsze niż `dzis` dostają `projekcja=True`."""
-    objete = [m for m in miesiace_roku_skladkowego(rok_skladkowy) if m >= miesiac_startowy]
+    miesiac_koncowy = data_zakonczenia.strftime("%Y-%m") if data_zakonczenia is not None else "9999-12"
+    objete = [
+        m for m in miesiace_roku_skladkowego(rok_skladkowy) if miesiac_startowy <= m <= miesiac_koncowy
+    ]
     if not objete:
         # Rok składkowy w całości przed rozpoczęciem działalności. Wyjście
         # PRZED odczytem stawek: modułu stawek na tamten rok może nie być,
@@ -261,7 +268,6 @@ def skladki_miesieczne(
         # jeszcze firmy" i nie wolno jej tu podstawić.
         return ()
 
-    biezacy_miesiac = dzis.strftime("%Y-%m")
     biezacy_miesiac = dzis.strftime("%Y-%m")
 
     wynik: list[SkladkaMiesieczna] = []
@@ -547,6 +553,7 @@ def wylicz(
     miesiac_startowy: str,
     dzis: date,
     wlicz_zbycie_majatku: bool = False,
+    data_zakonczenia: date | None = None,
 ) -> RozliczenieRoczneSkladki:
     """Rozliczenie roczne składki zdrowotnej za rok składkowy.
 
@@ -567,7 +574,11 @@ def wylicz(
         )
 
     miesiace = skladki_miesieczne(
-        conn, rok_skladkowy=rok_skladkowy, miesiac_startowy=miesiac_startowy, dzis=dzis
+        conn,
+        rok_skladkowy=rok_skladkowy,
+        miesiac_startowy=miesiac_startowy,
+        dzis=dzis,
+        data_zakonczenia=data_zakonczenia,
     )
     if not miesiace:
         raise PodatkiError(
@@ -580,7 +591,12 @@ def wylicz(
     # liniowego, 9% dla skali), a suma miesięczna jest już policzona wg tej
     # samej formy. Mieszanka dałaby jedną stawkę na podstawę liczoną z
     # dwóch form, więc odmowa.
-    formy_wystepujace = {m.forma for m in miesiace}
+    #
+    # Formę rozstrzyga rok kalendarzowy dochodu, od którego liczy się roczna podstawa (art. 81 ust. 2).
+    # Styczeń następnego roku należy do roku składkowego tylko sumą składek: zmiana formy od 1 stycznia
+    # nie zmienia rozliczenia roku poprzedniego.
+    miesiace_roku_dochodu = [m for m in miesiace if m.miesiac[:4] == f"{rok_skladkowy:04d}"]
+    formy_wystepujace = {m.forma for m in miesiace_roku_dochodu or miesiace}
     if formy_wystepujace not in ({"liniowy"}, {"skala"}):
         raise PodatkiError(
             f"Rok składkowy {rok_skladkowy}/{rok_skladkowy + 1} obejmuje "

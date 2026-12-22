@@ -8585,6 +8585,7 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
             miesiac_startowy=miesiac_startowy,
             dzis=dzis,
             wlicz_zbycie_majatku=args.wlicz_zbycie_majatku,
+            data_zakonczenia=cfg.data_zakonczenia,
         )
     except PodatkiError as e:
         if e.kod != "podatki.rozliczenie_niemozliwe":
@@ -8603,6 +8604,7 @@ def _polecenie_podatki_skladka_roczna(args: argparse.Namespace) -> int:
                 rok_skladkowy=rok_skladkowy,
                 miesiac_startowy=miesiac_startowy,
                 dzis=dzis,
+                data_zakonczenia=cfg.data_zakonczenia,
             )
         except (ValueError, RuntimeError) as blad:
             conn.close()

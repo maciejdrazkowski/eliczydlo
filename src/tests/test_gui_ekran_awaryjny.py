@@ -9,12 +9,13 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+import sqlite3
 from datetime import date
 
 import pytest
 
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny
+from eliczydlo.gui.ekran_awaryjny import EkranAwaryjny, _rozpoznaj_przyczyne
 from eliczydlo.gui.watek_bazy import WatekBazy
 
 
@@ -119,3 +120,10 @@ def test_ekran_awaryjny_pokazuje_kroki_odtworzenia(qtbot, tmp_path):
         if czytaj is not None and "dane/eksport" in czytaj():
             znaleziono_kroki = True
     assert znaleziono_kroki
+
+
+def test_zablokowana_baza_nie_jest_opisana_jako_uszkodzona():
+    # `OperationalError` dziedziczy po `DatabaseError`. Rada o odtworzeniu z kopii nadpisałaby zdrową bazę.
+    opis = _rozpoznaj_przyczyne(sqlite3.OperationalError("database is locked"))
+    assert "uszkodzon" not in opis
+    assert "zablokowany" in opis

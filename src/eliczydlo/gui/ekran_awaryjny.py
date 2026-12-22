@@ -108,18 +108,19 @@ def _rozpoznaj_przyczyne(wyjatek: BaseException) -> str:
         # pod pytest — ale rozpoznanie kosztuje nic, a ukrycie za
         # generycznym opisem niżej byłoby mylące, gdyby jednak wystąpiło.
         return f"Bezpiecznik testowy zablokował otwarcie bazy.\n\nSzczegóły: {wyjatek}"
-    if isinstance(wyjatek, sqlite3.DatabaseError):
-        return (
-            "Plik bazy danych istnieje, ale SQLite odmawia go otworzyć "
-            "jako bazę — najpewniej jest uszkodzony (przerwany zapis, "
-            "uszkodzenie dysku, plik podmieniony niekompletną kopią).\n\n"
-            f"Szczegóły: {wyjatek}"
-        )
+    # `OperationalError` jest podklasą `DatabaseError`: zablokowana baza to nie uszkodzony plik.
     if isinstance(wyjatek, sqlite3.OperationalError):
         return (
             "SQLite nie może operować na pliku bazy — sprawdź uprawnienia "
             "do zapisu w katalogu dane/ i czy plik nie jest zablokowany "
             "przez inny proces (np. drugie uruchomienie programu).\n\n"
+            f"Szczegóły: {wyjatek}"
+        )
+    if isinstance(wyjatek, sqlite3.DatabaseError):
+        return (
+            "Plik bazy danych istnieje, ale SQLite odmawia go otworzyć "
+            "jako bazę — najpewniej jest uszkodzony (przerwany zapis, "
+            "uszkodzenie dysku, plik podmieniony niekompletną kopią).\n\n"
             f"Szczegóły: {wyjatek}"
         )
     return f"Nierozpoznany błąd startu ({nazwa_bledu(wyjatek)}).\n\nSzczegóły: {wyjatek}"
