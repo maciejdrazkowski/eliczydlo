@@ -1164,7 +1164,7 @@ def rr_wystaw(
     cena: str = Form(""),
     zwiazane_z_dostawa: str = Form(""),
 ) -> Response:
-    """Wystawienie faktury VAT RR poza KSeF, bez księgowania. Ta sama usługa co CLI `rr wystaw`."""
+    """Wystawienie faktury VAT RR poza KSeF; koszt netto księguje się w KPiR w miesiącu wystawienia. Ta sama usługa co CLI `rr wystaw`."""
     try:
         nabycie = _data_formularza(data_nabycia, "Dzień nabycia")
         wystawienie = _data_formularza(data_wystawienia, "Data wystawienia")
