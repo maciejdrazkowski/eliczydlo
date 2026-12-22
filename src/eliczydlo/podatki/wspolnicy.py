@@ -283,11 +283,10 @@ def _stan_w_dniu(w: Wspolnik | None, dzien: date) -> tuple[Fraction, str] | None
     return (w.udzial, w.forma_opodatkowania)
 
 
-def _zmienia_rok(stary: Wspolnik | None, nowy: Wspolnik | None, rok: int) -> bool:
-    """Czy zmiana wiersza zmienia udział, formę albo obecność wspólnika w którymkolwiek dniu roku.
-    Stan wspólnika zmienia się tylko w początku albo po końcu okresu, więc wystarczy sprawdzić te dni."""
-    pierwszy = date(rok, 1, 1)
-    ostatni = date(rok, 12, 31)
+def _zmienia_w_oknie(stary: Wspolnik | None, nowy: Wspolnik | None, pierwszy: date, ostatni: date) -> bool:
+    """Czy zmiana wiersza zmienia udział, formę albo obecność wspólnika w którymkolwiek dniu okna od
+    `pierwszy` do `ostatni` (włącznie). Stan wspólnika zmienia się tylko w początku albo po końcu okresu,
+    więc wystarczy sprawdzić te dni."""
     punkty = {pierwszy}
     for w in (stary, nowy):
         if w is not None:
@@ -296,14 +295,21 @@ def _zmienia_rok(stary: Wspolnik | None, nowy: Wspolnik | None, rok: int) -> boo
 
 
 def _odmow_zmiany_wiersza(conn: sqlite3.Connection, stary: Wspolnik, nowy: Wspolnik | None) -> None:
-    """Zmiana wiersza nie cofa zapisanych zaliczek. Odmawia, gdy w jakimkolwiek roku z zaliczkami (nie tylko w roku
-    podanej daty) udział, forma albo okres się zmieniają. Lata bez zaliczek i lata, na które zmiana nie działa, przechodzą."""
-    lata = [r[0] for r in conn.execute("SELECT DISTINCT substr(miesiac, 1, 4) FROM zaliczka_wspolnika ORDER BY 1")]
-    for rok in lata:
-        if _zmienia_rok(stary, nowy, int(rok)):
+    """Zmiana wiersza nie cofa zapisanych zaliczek. Odmawia, gdy zmiana dotknie miesięcy już policzonych: okno to
+    od 1 stycznia do końca ostatniego policzonego miesiąca roku. Dni późniejsze nie wpływają na zaliczki, więc
+    wyjście wspólnika po ostatnim policzonym miesiącu przechodzi. Lata bez zaliczek przechodzą."""
+    ostatnie = conn.execute(
+        "SELECT substr(miesiac, 1, 4), MAX(miesiac) FROM zaliczka_wspolnika GROUP BY substr(miesiac, 1, 4) ORDER BY 1"
+    ).fetchall()
+    for rok_tekst, ostatni_miesiac in ostatnie:
+        rok, mies = int(rok_tekst), int(ostatni_miesiac[5:7])
+        ostatni_dzien = date(rok, mies, calendar.monthrange(rok, mies)[1])
+        if _zmienia_w_oknie(stary, nowy, date(rok, 1, 1), ostatni_dzien):
             raise NieprawidloweDaneError(
-                f"Zaliczki wspólników za {rok} rok są już policzone, a ta zmiana udziału, formy albo okresu zmieniłaby "
-                "ich podstawę. Program zapisanych zaliczek nie cofa.",
+                f"Zaliczki wspólników za {rok} rok są policzone do {ostatni_miesiac}, a ta zmiana udziału, formy "
+                "albo okresu zmieniłaby ich podstawę w tym okresie. Zmiana sama nie cofa zaliczek. Cofnij je od "
+                f"ostatniego miesiąca poleceniem `spolka zaliczki cofnij --miesiac RRRR-MM` (od {ostatni_miesiac} "
+                "w dół, aż do miesiąca zmiany), potem zapisz zmianę i policz zaliczki ponownie.",
                 kod="spolka.zaliczka_juz_policzona",
             )
 
