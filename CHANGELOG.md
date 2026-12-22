@@ -35,7 +35,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Zgłoszenie IOSS pyta o potwierdzenie z numerem IM i datą, zanim zapisze. Zgłoszenia nie da się w programie zmienić ani powtórzyć. Strona wymaga wpisania frazy `ZGŁOS IOSS <numer IM> OD <dzień>` w polu potwierdzenia.
 - Podatki lokalne: zaznaczenie „Korekta” znika po zmianie roku, rodzaju podatku, dokumentu albo podmiotu. Zmiana podatku lub dokumentu od razu odświeża stan decyzji.
 - e-Deklaracja: status numeru w toku pokazuje i zapamiętuje plik oraz okres tego numeru, a nie ostatnio wysłanego zeznania. Wcześniej po wysyłce innego zeznania status starego numeru odpytywał bramkę o zły dokument.
-- Ekran CIT w oknie (zakładka Zaliczka) pokazuje zaliczki CIT czekające na okres obrotowy, z tą samą listą co strona, i wskazuje ich okres z listy okresów tej wpłaty. Wskazanie idzie tą samą funkcją co strona i `podatki wplata uzupelnij-okres`. Program nie wybiera okresu sam. Na stronie CIT lista „Okres obrotowy” ma od razu zaznaczony pierwszy okres, więc przed „Wskazać okres” sprawdź, czy to właściwy. Zmiana podmiotu czyści listę. Usunięto z ekranu Podatki i ze strony `/podatki` pole okresu obrotowego przy zapisie wpłaty oraz przycisk „Wskaż okres”, które przy JDG były martwe, bo lista okresów dla JDG jest pusta.
+- Ekran CIT w oknie (zakładka Zaliczka) pokazuje zaliczki CIT czekające na okres obrotowy, z tą samą listą co strona, i wskazuje ich okres z listy okresów tej wpłaty. Wskazanie idzie tą samą funkcją co strona i `podatki wplata uzupelnij-okres`. Program nie wybiera okresu sam. Na stronie CIT lista „Okres obrotowy” ma od razu zaznaczony pierwszy okres, więc przed „Wskaż okres” sprawdź, czy to właściwy. Zmiana podmiotu czyści listę. Usunięto z ekranu Podatki i ze strony `/podatki` pole okresu obrotowego przy zapisie wpłaty oraz przycisk „Wskaż okres”, które przy JDG były martwe, bo lista okresów dla JDG jest pusta.
 - Listy płac, pozycje sprzed migracji 0343 z KUP twórcy: PIT-11 tej osoby nie powstaje, dopóki nie wpisze się brutto z praw autorskich poleceniem `place lista pozycja-autorskie --id N --kwota K` (okno „Brutto z praw autorskich…” i strona). Program nie wylicza tej kwoty z KUP. Umowa o dzieło z takim KUP też odmawia. Pozostałe osoby w partii wychodzą.
 - Listy płac, rodzaj umowy wpisany poleceniem `place lista pozycja-rodzaj` można poprawić, a zapis idzie do dziennika ze starą i nową wartością. Rodzaju z chwili naliczenia to polecenie nadal nie zmienia. Umowa o pracę nie dostaje pozycji z ryczałtem 12 % ani 20 %.
 - PIT-8AR: rok z podatkiem zryczałtowanym dostaje roczny termin, także gdy jego jedyny miesiąc ma pozycję bez rodzaju.
@@ -465,7 +465,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 **Terminy i skrzynka**
 
-- Terminy JPK_PKPiR (ryczzałt: JPK_EWP): jeden termin w roku, 30 kwietnia, przesuwany na dzień roboczy. JPK_ST za lata 2026–2028 nie obowiązuje JDG.
+- Terminy JPK_PKPiR (ryczałt: JPK_EWP): jeden termin w roku, 30 kwietnia, przesuwany na dzień roboczy. JPK_ST za lata 2026–2028 nie obowiązuje JDG.
 - Zaległości po terminie: zaliczka PIT liczy się narastająco, a odsetki za zwłokę program liczy od każdej pozycji według stawki z obwieszczenia MF. Brak stawki daje odmowę, nie zero.
 - Skrzynka pracy pilnuje limitu zwolnienia z VAT: ostrzega przy 80 % zużycia, alarmuje przy 95 %, a po przekroczeniu pokazuje czynność, od której zwolnienie przestaje działać.
 
