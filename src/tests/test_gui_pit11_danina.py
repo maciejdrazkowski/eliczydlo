@@ -382,3 +382,45 @@ def test_wydruk_daniny_z_ekranu_zapisuje_plik_deklaracji(
     tresc = plik.read_text(encoding="utf-8")
     assert "Danina solidarnościowa" in tresc
     assert "4000 zł" in tresc
+
+
+def test_ponowne_pokazanie_wczytuje_zmiany_zrobione_na_innym_ekranie(
+    qtbot, watek_pelny_rok, pomost_zadan, monkeypatch
+):
+    """Druga informacja od płatnika dodana na INNYM ekranie: po ponownym pokazaniu ekran
+    „PIT-11 i danina” pokazuje nową listę i nową daninę, a nie stary wynik. Liczby policzone
+    ręcznie: 12 000 zł dochodu z dodanej informacji podnosi nadwyżkę z 100 000 zł do 112 000 zł,
+    a danina z 4 000 zł do 112 000 × 4 % = 4 480 zł."""
+    cfg, watek, sciezka_bazy = watek_pelny_rok
+    ekran = EkranPit11Danina(cfg, watek)
+    qtbot.addWidget(ekran)
+    ekran.show()
+    _wczytaj_rok(qtbot, ekran, wierszy=1)
+    assert "Danina należna: 4000 zł." in ekran._danina_tresc.text()
+
+    inny = EkranPit11Danina(cfg, watek)
+    qtbot.addWidget(inny)
+    inny._rok.setValue(ROK)
+
+    def _exec_wypelniony(self):
+        self._platnik.setText("Pracodawca Testowy Sp. z o.o.")
+        self._nip.setText("5252248481")
+        self._przychod.setText("12000,00")
+        self._koszty.setText("0,00")
+        self._dochod.setText("12000,00")
+        self._zaliczka.setText("0,00")
+        self._skladki.setText("0,00")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ekran_modul._DodajInformacjeDialog, "exec", _exec_wypelniony)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_DODAJ):
+        inny._dodaj()
+    liczba = _z_dysku(sciezka_bazy, lambda c: c.execute("SELECT COUNT(*) FROM informacja_pit").fetchone()[0])
+    assert liczba == 2
+
+    ekran.hide()
+    ekran.show()
+    qtbot.waitUntil(
+        lambda: ekran._tabela.rowCount() == 2 and "Danina należna: 4480 zł." in ekran._danina_tresc.text(),
+        timeout=5000,
+    )

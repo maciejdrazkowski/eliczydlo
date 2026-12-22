@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date
 
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QHBoxLayout,
     QLabel,
@@ -56,6 +57,7 @@ class EkranPodatkiLokalne(QWidget):
         self._dokument = QComboBox()
         for kod, nazwa in uslugi_podatki_lokalne.DOKUMENTY.items():
             self._dokument.addItem(nazwa, userData=kod)
+        self._korekta = QCheckBox("Korekta: zastępuje wszystkie raty tego podatku za rok")
         self._raty = QPlainTextEdit()
         self._raty.setPlaceholderText("Jedna rata w wierszu, np. 15.05.2027;1234,56")
 
@@ -71,6 +73,7 @@ class EkranPodatkiLokalne(QWidget):
         pasek.addWidget(self._rok)
         pasek.addWidget(self._podatek)
         pasek.addWidget(self._dokument)
+        pasek.addWidget(self._korekta)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -113,6 +116,7 @@ class EkranPodatkiLokalne(QWidget):
             self._podatek.currentData(),
             self._dokument.currentData(),
             self._raty.toPlainText(),
+            korekta=self._korekta.isChecked(),
             opis=f"Podatek lokalny za {self._rok.value()} r.",
         )
 
@@ -126,6 +130,7 @@ class EkranPodatkiLokalne(QWidget):
             self._pokaz_stan(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_ZAPIS:
             self._raty.clear()
+            self._korekta.setChecked(False)
             self.odswiez_stan()
 
     def _pokaz_stan(self, decyzje: tuple[uslugi_podatki_lokalne.Decyzja, ...]) -> None:

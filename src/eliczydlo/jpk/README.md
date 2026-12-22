@@ -30,6 +30,11 @@ surowych wierszy trzech miesięcy i zaokrąglają RAZ (art. 63 §1
 Ordynacji podatkowej); P_39 czyta P_62 poprzedniej deklaracji V7K albo,
 przy przejściu z metody miesięcznej, V7M.
 
+W pliku V7M P_39 to P_62 najnowszej deklaracji przed okresem, z V7M albo z V7K
+za koniec kwartału (`jpk.dane._p62_poprzedniej_deklaracji`). Tak działa przejście
+z kwartałów na miesiące (art. 99 ust. 4 ustawy o VAT) i powrót w trakcie kwartału
+(art. 99 ust. 5), bo wtedy poprzedni miesiąc nie ma deklaracji.
+
 JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M.
 
 P_67 (obniżenie zobowiązania z art. 108d ustawy o VAT) wpisuje się w JPK_V7M, gdy za okres zapisano zapłatę z rachunku VAT przed terminem (`obnizenie_zobowiazania_vat`, migracja 0246). Kwota S nie wchodzi do schemy: P_51 zostaje z Z, a zapłaca się pomniejszoną kwotę. `DaneOkresuJPK.vat_naliczony_zaplacony_mpp` to licznik udziału z art. 108c ust. 2 (faktury zakupu zapłacone w MPP), bez zmiany pliku.
@@ -192,6 +197,7 @@ kontroluje zgodność dwoma niezależnymi drogami: pola złożone P_37/P_38/P_48
 test pilnuje, że nie ma ich na liście kontrolowanych) oraz sumy kontrolne
 ewidencji (LiczbaWierszySprzedazy, PodatekNalezny = suma K_16..K_34 minus
 K_35, K_36, K_360 bez wierszy FP; PodatekNaliczony = suma K_41..K_47).
+W pliku JPK_V7K z deklaracją (za ostatni miesiąc kwartału) pola P_xx nie są porównywane z K_xx tego miesiąca, bo deklaracja obejmuje cały kwartał; kontrola zostaje przy P_37, P_38, P_48 i sumach kontrolnych.
 Rozbieżności wypisane po polsku, per pole. `przejrz_upo` wyciąga z UPO
 numer referencyjny, datę wpływu i skrót dokumentu — bez nich UPO nie
 da się pokazać (kod `jpk.podglad_nie_upo`).

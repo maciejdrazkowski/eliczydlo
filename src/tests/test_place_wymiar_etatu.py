@@ -287,6 +287,8 @@ def _skoryguj(cfg, conn, kontekst, umowa_id: int, **zmiany) -> None:
         "pit2": False,
         "ppk": "nie_uczestniczy",
         "dobrowolne_chorobowe": False,
+        "pit2_platnikow": 1,
+        "wniosek_31c": False,
         "wymiar_etatu": "1/1",
     }
     dane.update(zmiany)

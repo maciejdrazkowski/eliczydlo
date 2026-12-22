@@ -66,6 +66,7 @@ from eliczydlo.gui.powloka import (
 )
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.uslugi.kpir import WynikZbyciaSkladnika
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 
 _POL_LISTA = "srodki_trwale_lista"
 _POL_PLAN = "srodki_trwale_plan"
@@ -203,6 +204,9 @@ class EkranSrodkiTrwale(QWidget):
         self._przycisk_zbadz.setEnabled(False)
         self._przycisk_samochod = QPushButton("Dane samochodu…")
         self._przycisk_samochod.setEnabled(False)
+        # Napęd i CO2 czyta tylko tor ksiąg handlowych (`uslugi.ksiegi`). W KPiR odpis liczy kategoria z
+        # przyjęcia, więc przycisk w JDG zapisywałby dane, których odpis nie używa.
+        self._przycisk_samochod.setVisible(prowadzi_ksiegi_handlowe(self._cfg))
         self._przycisk_jpk_st = QPushButton("Uzupełnij metadane JPK_ST…")
         self._przycisk_jpk_st.setEnabled(False)
         # Zakup z flagą środka, który był towarem: zamyka pozycję skrzynki.

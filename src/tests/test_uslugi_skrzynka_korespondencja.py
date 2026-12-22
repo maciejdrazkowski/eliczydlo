@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import ordynacja as uslugi_ordynacja
@@ -188,6 +189,25 @@ def test_odpowiedz_elektroniczna_bez_dowodu_nie_zdejmuje_terminu(cfg, conn):
     pozycje = _pozycje(cfg, conn, dzisiaj=date(2027, 3, 16))
     assert "korespondencja:pismo:1:odpowiedz" not in pozycje
     assert pozycje["korespondencja:pismo:1:odpowiedz-niezachowana"].kategoria == "Do decyzji"
+
+
+def test_odpowiedz_sprzed_wezwania_odmawia_i_nie_wchodzi_do_rejestru(conn):
+    # Wezwanie z 10.03.2027 (termin 7 dni). Odpowiedź z 16.03.2026 to literówka w roku: nie da się jej nadać przed
+    # wezwaniem, więc odmowa idzie przed zapisem. Odpowiedź tego samego dnia co wezwanie przechodzi (granica włączona).
+    uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="od_organu", organ="Urząd",
+                                         znak="WSO.1", sposob="bezposrednio", data_zdarzenia="2027-03-10",
+                                         termin_rodzaj="dni", termin_liczba=7)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="do_organu", organ="Urząd",
+                                             znak="nasz", sposob="placowka", data_zdarzenia="2026-03-16",
+                                             odpowiedz_na=1)
+    assert blad.value.kod == "ordynacja.odpowiedz_przed_wezwaniem"
+    assert conn.execute("SELECT COUNT(*) FROM pismo_organu WHERE kierunek = 'do_organu'").fetchone()[0] == 0
+
+    uslugi_ordynacja.zapisz_pismo_organu(conn, kontekst_testowy(), kierunek="do_organu", organ="Urząd",
+                                         znak="nasz", sposob="placowka", data_zdarzenia="2027-03-10",
+                                         odpowiedz_na=1)
+    assert conn.execute("SELECT COUNT(*) FROM pismo_organu WHERE kierunek = 'do_organu'").fetchone()[0] == 1
 
 
 def test_pelnomocnictwo_konczace_sie_w_ciagu_30_dni_jest_w_skrzynce(cfg, conn):

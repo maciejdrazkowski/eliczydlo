@@ -86,6 +86,22 @@ def wartosc_remanentu(conn: sqlite3.Connection, rok: int, typ: str) -> Decimal |
     return kpir_model.wartosc_remanentu(conn, rok, typ)
 
 
+def odmowa_remanentu_koncowego_na_31_12(rok: int, dni_spisu_zakonczenia: frozenset[date]) -> str | None:
+    """Zdanie odmowy remanentu końcowego na 31.12 roku `rok` albo `None`, gdy remanent na 31.12 wolno zapisać.
+
+    Odmowa dotyczy roku, w którym działalność zakończyła się albo przekształciła: wtedy spis z natury na ten
+    dzień zastępuje remanent na 31.12. Ten sam tekst czyta ekran Remanenty, żeby przycisk nie obiecywał zapisu,
+    który domena i tak odrzuci."""
+    zdarzenia = sorted(d for d in dni_spisu_zakonczenia if d.year == rok)
+    if not zdarzenia:
+        return None
+    return (
+        f"Działalność zakończyła się albo przekształciła w tym roku ({zdarzenia[0].isoformat()}), "
+        f"więc remanent na 31.12.{rok} nie zastępuje spisu na ten dzień. Spis z natury sporządza się przez "
+        "`dzialalnosc spis` albo `przeksztalcenie spis`."
+    )
+
+
 def zapisz_remanent_koncowy(
     conn: sqlite3.Connection,
     rok: int,
@@ -146,13 +162,9 @@ def zapisz_remanent_koncowy(
     elif data_spisu == date(rok, 12, 31):
         # Zakończenie albo przekształcenie w tym roku ma własny spis z natury na swój dzień. Remanent na 31.12
         # nie może go zastąpić: zająłby jedyny remanent końcowy roku i odebrał spisowi wartość z VAT.
-        zdarzenia = sorted(d for d in dni_spisu_zakonczenia if d.year == rok)
-        if zdarzenia:
-            raise ValueError(
-                f"Działalność zakończyła się albo przekształciła w tym roku ({zdarzenia[0].isoformat()}), "
-                f"więc remanent na 31.12.{rok} nie zastępuje spisu na ten dzień. Spis z natury sporządza się przez "
-                "`dzialalnosc spis` albo `przeksztalcenie spis`."
-            )
+        odmowa = odmowa_remanentu_koncowego_na_31_12(rok, dni_spisu_zakonczenia)
+        if odmowa is not None:
+            raise ValueError(odmowa)
         if pozycje and any(p.stawka_vat is not None for p in pozycje):
             raise ValueError(
                 "Stawkę VAT podaje się tylko w spisie z dnia zakończenia działalności, "
