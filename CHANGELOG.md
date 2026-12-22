@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Sprawozdanie: stary albo ręcznie zmieniony numer okresu w adresie daje odmowę na stronie zamiast błędu 500.
 - Sprawozdanie: wybór okresu na liście od razu przeładowuje stronę z tym okresem, jak w oknie. Wcześniej podpis i wydruk szły z okresem pokazanym przed zmianą, aż do przycisku "Pokaż okres i oceń progi".
 - Środki trwałe: karta podaje następny odpis miesięczny, czyli kwotę i miesiąc pierwszej niezaksięgowanej raty planu. Wcześniej pokazywała pierwszą ratę planu, czyli najstarszy miesiąc, który po zaksięgowaniu nie jest już do zaksięgowania.
 - Środki trwałe: samochód osobowy z KŚT 745 i kategorią (art. 23 ust. 1 pkt 4 ustawy o PIT) dostaje na stronie formularz napędu i emisji CO2, tak jak KŚT 741. Odpis z takiego samochodu nie jest już odmawiany bez możliwości wpisania napędu na stronie.

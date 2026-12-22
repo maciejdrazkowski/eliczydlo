@@ -87,9 +87,14 @@ def _strona(
         # Odmowa progów (brak zatrudnienia, zły kurs) to komunikat na stronie, nie błąd strony.
         progi = polecenia.DaneProgowSprawozdania("", "", "", "", "", ())
         progi_blad = str(blad)
-    podpis_zapisany, teksty_zapisane = polecenia.pola_podpisu_i_tekstow(
-        kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie: zapisany podpis i teksty"), okres_id=okres_id
-    )
+    try:
+        podpis_zapisany, teksty_zapisane = polecenia.pola_podpisu_i_tekstow(
+            kon.cfg, kon.conn, kontekst=kon.kontekst("sprawozdanie: zapisany podpis i teksty"), okres_id=okres_id
+        )
+    except KsiegiError:
+        # Nieznany okres odmawia tak samo jak w bilansie i progach, a odmowa jest już na stronie. Formularze
+        # zostają puste, zamiast kończyć się błędem 500.
+        podpis_zapisany, teksty_zapisane = {}, {}
     widok = {
         "podpis_zapisany": podpis_zapisany,
         "teksty_zapisane": teksty_zapisane,

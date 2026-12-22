@@ -67,6 +67,14 @@ def test_wybor_okresu_wysyla_formularz_od_razu(klient, konto, csrf_sesji, spolka
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_nieznany_okres_pokazuje_odmowe_a_nie_blad_strony(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Stary adres albo ręcznie zmieniony numer okresu: odmowa z treścią na stronie, a nie błąd 500.
+    strona = klient.get("/sprawozdanie", params={"okres_id": "999"})
+    assert strona.status_code == 200
+    assert "Nie ma okresu obrotowego nr 999." in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_zly_kurs_pokazuje_komunikat_a_nie_blad_strony(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
     strona = klient.get("/sprawozdanie", params={"kurs_eur": "cztery"})
     assert strona.status_code == 200
