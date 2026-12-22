@@ -675,6 +675,11 @@ def wydruk_deklaracji_ioss(dekl: sprzedaz.DeklaracjaIoss, nip: str, termin: date
     return "\n".join(linie)
 
 
+def dzien_kursu_progu_ioss(rok: int) -> date:
+    """Dzień kursu EBC progu IOSS na `rok`, do komunikatu o brakującym kursie (ten sam dzień, co `prog_ioss`)."""
+    return sprzedaz.pierwszy_dzien_kursu_progu_ioss(rok)
+
+
 def stan_ioss(conn: sqlite3.Connection, na_dzien: date) -> tuple[sprzedaz.ZgloszenieIoss | None, Decimal | None]:
     """Zgłoszenie IOSS i próg przesyłki na rok dnia. Brak kursu EBC z pazdziernika daje `None`, a nie błąd:
     to odczyt, który ma pokazać brakujący kurs, a nie przerywać ekran."""

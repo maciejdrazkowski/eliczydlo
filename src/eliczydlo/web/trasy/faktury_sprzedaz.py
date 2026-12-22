@@ -61,10 +61,12 @@ from eliczydlo.rejestr_vat.model import OPISY_GTU
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
 from eliczydlo.web import operacje
+from eliczydlo.web.akcje import uruchom
 from eliczydlo.web.ekrany import (
 
     Ekran,
     Kolumna,
+    KontekstEkranu,
     dostepny,
     lata_do_wyboru,
     otworz,
@@ -1009,6 +1011,7 @@ def _ctx_kreatora(
     kontrahenci: Any = (),
     znaczniki: dict[str, Any] | None = None,
     baner_wznowienia: str = "",
+    odepnij_od: str = "",
     blad: str = "",
 ) -> dict[str, Any]:
     # Jeden pusty wiersz na start; kolejne dokłada „Dodaj pozycję” (fragment z serwera).
@@ -1032,6 +1035,8 @@ def _ctx_kreatora(
         "kontrahenci": [{"nip": k.nip, "nazwa": k.nazwa or ""} for k in kontrahenci],
         "tor_ksiegi": dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg),
         "baner_wznowienia": baner_wznowienia,
+        "odepnij_od": odepnij_od,
+        "token_odepnij": operacje.nowy_token(),
         "blad": blad,
         "token_nip": operacje.nowy_token(),
         "token_kurs_nbp": operacje.nowy_token(),
@@ -1093,7 +1098,7 @@ def kreator_formularz(request: Request) -> Response:
         )
         pola = _pola_startowe(kon)
         wiersze: list[dict[str, str]] = []
-        nip, baner = "", ""
+        nip, baner, odepnij_od = "", "", ""
         if szkic is not None:
             nip = szkic.nabywca_nip or ""
             pola["nabywca_nazwa"] = szkic.nabywca_nazwa or ""
@@ -1138,6 +1143,13 @@ def kreator_formularz(request: Request) -> Response:
                 "wypełniono treścią przerwanego szkicu — sprawdź je przed wysyłką, w szczególności znaczniki "
                 "„Zał. 15”, które nigdy nie są domyślne. GTU i TP nie są zapisane w szkicu: zaznacz je ponownie."
             )
+            if szkic.zastepuje_numer is not None:
+                baner += (
+                    f" Szkic zastępuje fakturę {szkic.zastepuje_numer} "
+                    f"(nabywca {szkic.zastepuje_nabywca_nazwa or 'bez nazwy'}). Wystaw dla tego samego nabywcy, "
+                    "a dla innego odepnij szkic od tej faktury przyciskiem poniżej."
+                )
+                odepnij_od = szkic.zastepuje_numer
         termin = "" if dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg) else kon.teraz.date().isoformat()
         if szkic is not None and szkic.termin_platnosci:
             termin = szkic.termin_platnosci
@@ -1150,6 +1162,7 @@ def kreator_formularz(request: Request) -> Response:
             wiersze=wiersze,
             kontrahenci=_kontrahenci_do_podpowiedzi(kon),
             baner_wznowienia=baner,
+            odepnij_od=odepnij_od,
         )
     return strona_ekranu(request, kon, "faktury/kreator.html", kontekst)
 
@@ -1940,6 +1953,40 @@ def wznow_szablon_cykliczny(
             kon.ust, f"szablon_wznow:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
     return odpowiedz_operacji(request, "Wznowienie szablonu", wynik, stan_operacji)
+
+
+@router.post("/faktury-sprzedaz/nowa/odepnij-zastepowana")
+def odepnij_zastepowana_od_szkicu(
+    request: Request, token_operacji: str = Form(""), rok: str = Form("")
+) -> Response:
+    """Zdjęcie ze szkicu wskazania zastępowanej faktury. Ta sama usługa co `faktury odepnij-zastepowana` i okno."""
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        rok_szkicu = rok_z_napisu(rok, kon.rok_biezacy)
+        wynik = polecenia.odepnij_zastepowana_od_szkicu(
+            kon.cfg,
+            kon.conn,
+            rok=rok_szkicu,
+            seria="FV",
+            kontekst=kon.kontekst(f"strona: odpięcie szkicu od zastępowanej faktury, rok {rok_szkicu}"),
+        )
+        return (
+            f"Szkic {wynik.szkic_numer} nie zastępuje już faktury {wynik.odpieta_od_numeru}. "
+            "Numer szkicu zostaje; wystaw fakturę ponownie."
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="kreator_odepnij_zastepowana",
+        tytul="Odpięcie szkicu od zastępowanej faktury",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        # Szkic może być z poprzedniego roku, więc kreator otwiera się z powrotem na jego roku.
+        odswiez="/faktury-sprzedaz/nowa" + (f"?rok={int(rok)}" if rok.strip().isdecimal() else ""),
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
 
 
 @router.post("/faktury-sprzedaz/pozycje/dodaj")
