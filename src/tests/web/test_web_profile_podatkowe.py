@@ -551,7 +551,7 @@ def test_zakonczenie_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, u
 def test_anulowanie_zakonczenia_ze_strony_cofa_date_i_zapisuje_slad(klient, konto, csrf_sesji, ustawienia):
     klient.post(
         "/profile-podatkowe/postepowanie",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie"},
     )
     klient.post(
         "/profile-podatkowe/postepowanie/zakoncz",
