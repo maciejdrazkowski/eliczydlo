@@ -552,6 +552,19 @@ def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
         kontekst=kontekst_testowy("sprzedaż sierpniowa do ksiąg"),
         termin=_TERMIN,
     )
+    # Sama sprzedaż 1000,00 zł daje zaliczkę 0 (art. 25 ust. 18 CIT: 9 % z 1000 zł nie przekracza progu 1000 zł).
+    # Druga sprzedaż sierpnia 20 000,00 zł netto za gotówkę: dochód narastająco 21 000,00 zł, 9 % = 1 890,00 zł.
+    uslugi_ksiegi.zaksieguj_dekret(
+        spolka.conn,
+        kontekst=kontekst_testowy("sprzedaż sierpniowa za gotówkę do ksiąg"),
+        data_operacji=_SPRZEDAZ,
+        data_zaksiegowania=_SPRZEDAZ,
+        opis="FV/2026/8 za gotówkę",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("20000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("20000.00")),
+        ],
+    )
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
         spolka.cfg, spolka.conn, _OKRES, dzisiaj=date(2026, 9, 1)
     )
@@ -561,7 +574,7 @@ def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
     )
     cit, vat = platnosci.pozycje
     assert vat.kwota == Decimal("230.00")
-    assert cit.kwota is not None and cit.kwota > 0
+    assert cit.kwota == Decimal("1890.00")
 
     def krok_6() -> str:
         return uslugi_rozliczenie.stan_miesiaca(spolka.cfg, spolka.conn, _OKRES).kroki[5].status
@@ -621,13 +634,26 @@ def test_wplata_o_zlotowke_mniejsza_od_naleznej_nie_zamyka_kroku_6(spolka_kwarta
             PozycjaDekretu(konto_numer="221", strona="Ma", kwota=Decimal("230.00")),
         ],
     )
+    # Druga sprzedaż wrześniowa za gotówkę na 20 000,00 zł netto: dochód narastająco 21 000,00 zł, zaliczka CIT
+    # 9 % = 1 890,00 zł. Sama faktura 1000,00 zł dałaby zaliczkę 0, a VAT zostaje 230,00 zł.
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaż wrześniowa za gotówkę do ksiąg"),
+        data_operacji=date(2026, 9, 5),
+        data_zaksiegowania=date(2026, 9, 5),
+        opis="FV/2026/10 za gotówkę",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("20000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("20000.00")),
+        ],
+    )
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
         spolka_kwartalna.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
     )
     vat = platnosci.pozycje[1]
     assert vat.kwota == Decimal("230.00")
     cit = platnosci.pozycje[0]
-    assert cit.kwota is not None and cit.kwota > 0
+    assert cit.kwota == Decimal("1890.00")
     # Zaliczka CIT zapłacona co do grosza, więc jedyną przyczyną „Oczekuje” jest niedobór VAT: 230,00 − 229,00 = 1,00 zł.
     wplaty.zapisz(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_CIT, okres="2026-09", kwota=cit.kwota, data_wplaty=date(2026, 10, 5)
