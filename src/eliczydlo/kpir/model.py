@@ -999,7 +999,7 @@ def zaksieguj_korekte_kosztu_rr(
             koszty_miesiaca = max(suma_kosztow_do_dochodu(conn, miesiac), zero)
             redukcja = min(-kwota, koszty_miesiaca)
             przychod = -kwota - redukcja
-            kwota_kosztu = -redukcja
+            kwota_kosztu = zero - redukcja
         kolumny.waliduj_razem_przychod(zero, przychod, przychod)
         lp = _nastepny_lp(conn, rok)
         cur = conn.execute(

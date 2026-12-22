@@ -818,3 +818,116 @@ def test_cofnij_zaplate_niezaplaconej_faktury_odmawia(cfg, conn):
     wynik = _wystaw(cfg, conn, rolnik_id)
     with pytest.raises(NieprawidloweDaneError, match="nie jest zapłacona"):
         vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=wynik.id)
+
+
+def _skoryguj(cfg, conn, faktura_rr_id: int, **zmiany):
+    dane = dict(
+        faktura_rr_id=faktura_rr_id,
+        data_wystawienia_korekty=date(2027, 4, 16),
+        ilosc="1",
+        cena="700",
+        oczywista_omylka=True,
+    )
+    dane.update(zmiany)
+    return vat_rr.skoryguj_fakture(cfg, conn, kontekst=_kontekst(), **dane)
+
+
+def test_korekta_w_dol_przed_zaplata_zmniejsza_kpir_a_zaplata_bierze_nowe_kwoty(cfg, conn):
+    # Ręcznie: 1 szt. po 7000 zł netto, zwrot 7 % = 490 zł. Korekta ceny do 700 zł: netto 700 zł, zwrot 49 zł.
+    # Różnica netto −6300 zł, zwrot −441 zł. Oczywista omyłka: wpis KPiR w miesiącu wystawienia (kwiecień).
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    assert wynik.wartosc_netto == Decimal("7000.00")
+    assert _kpir_koszt(conn, "2027-04") == Decimal("7000.00")
+
+    korekta = _skoryguj(cfg, conn, wynik.id)
+
+    assert korekta.numer == "RR/2027/0002"
+    assert korekta.netto_przed == Decimal("7000.00")
+    assert korekta.netto_po == Decimal("700.00")
+    assert korekta.zwrot_po == Decimal("49.00")
+    assert korekta.kpir_miesiac == "2027-04"
+    assert korekta.rejestr_zakup_id is None
+    # KPiR: 7000 − 6300 = 700 zł. Przed zapłatą rejestr VAT jeszcze nie ma wiersza.
+    assert _kpir_koszt(conn, "2027-04") == Decimal("700.00")
+    assert _rejestr(conn, "RR/2027/0001") == []
+    assert conn.execute(
+        "SELECT rodzaj, korygowana_id, wartosc_netto, kwota_zwrotu, wartosc_netto_przed, kwota_zwrotu_przed, po_zaplacie "
+        "FROM faktura_rr WHERE id = ?",
+        (korekta.id,),
+    ).fetchone() == ("korekta", wynik.id, "700.00", "49.00", "7000.00", "490.00", 0)
+
+    _zaplac(cfg, conn, wynik.id)
+
+    # Zapłata bierze nowe kwoty: K_42 700,00 i K_43 49,00, a netto w KPiR zostaje 700 zł.
+    assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "700.00", "49.00", 1, "RR/2027/0001")]
+    assert _kpir_koszt(conn, "2027-04") == Decimal("700.00")
+
+
+def test_korekta_w_gore_po_zaplacie_z_odliczeniem_idzie_do_rejestru_w_okresie_doplaty(cfg, conn):
+    # Ręcznie: wystawienie 1 szt. po 700 zł: netto 700 zł, zwrot 49 zł. Zapłata 20.04.2027 z odliczeniem.
+    # Korekta 5.05.2027 ceny do 7000 zł: netto 7000 zł, zwrot 490 zł. Zmiana wpisuje się w KPiR w maju:
+    # +6300 zł. Zwrot +441 zł idzie do rejestru w okresie dopłaty, 10.05.2027 (art. 116 ust. 6b ustawy o VAT).
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="700")
+    _zaplac(cfg, conn, wynik.id)
+
+    korekta = _skoryguj(
+        cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="7000",
+        oczywista_omylka=False, data_przeplywu=date(2027, 5, 10),
+    )
+
+    assert korekta.kpir_miesiac == "2027-05"
+    assert korekta.okres_vat == "2027-05"
+    assert korekta.rejestr_zakup_id is not None
+    assert _kpir_koszt(conn, "2027-04") == Decimal("700.00")
+    assert _kpir_koszt(conn, "2027-05") == Decimal("6300.00")
+    assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "700.00", "49.00", 1, "RR/2027/0001")]
+    assert _rejestr(conn, "RR/2027/0002") == [("2027-05", "VAT_RR", "pelne", "6300.00", "441.00", 1, "RR/2027/0002")]
+
+
+def test_korekta_w_dol_po_zaplacie_w_maju_bez_kosztow_daje_przychod_6300_zl(cfg, conn):
+    # Ręcznie: 1 szt. po 7000 zł netto, zwrot 490 zł, zapłata 20.04.2027 z odliczeniem.
+    # Korekta 5.05.2027 ceny do 700 zł: netto −6300 zł, zwrot −441 zł. W maju nie ma kosztów, więc zmniejszenie
+    # schodzi do przychodu w całości (art. 22 ust. 7d PIT): koszt 0 zł, przychód 6300 zł. Zwrot wraca do rejestru
+    # w okresie zwrotu przez rolnika, 12.05.2027 (art. 116 ust. 6a pkt 1 ustawy o VAT).
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id)
+
+    _skoryguj(
+        cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700",
+        oczywista_omylka=False, data_przeplywu=date(2027, 5, 12),
+    )
+
+    assert _kpir_koszt(conn, "2027-05") == Decimal("0")
+    assert conn.execute(
+        "SELECT SUM(CAST(kol10_pozostale_przychody AS REAL)) FROM kpir_wpis WHERE miesiac = '2027-05'"
+    ).fetchone()[0] == 6300
+    assert _kpir_koszt(conn, "2027-04") == Decimal("7000.00")
+    assert _rejestr(conn, "RR/2027/0002") == [("2027-05", "VAT_RR", "pelne", "-6300.00", "-441.00", 1, "RR/2027/0002")]
+
+
+def test_korekta_odmawia_bez_wyboru_bez_zmiany_i_bez_daty_przeplywu(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    with pytest.raises(NieprawidloweDaneError, match="oczywistej omyłki"):
+        _skoryguj(cfg, conn, wynik.id, oczywista_omylka=None)
+    with pytest.raises(NieprawidloweDaneError, match="nie zmienia"):
+        _skoryguj(cfg, conn, wynik.id, cena="7000")
+    _zaplac(cfg, conn, wynik.id)
+    with pytest.raises(NieprawidloweDaneError, match="przepływu"):
+        _skoryguj(cfg, conn, wynik.id, cena="700", oczywista_omylka=False)
+    assert conn.execute("SELECT COUNT(*) FROM faktura_rr WHERE rodzaj = 'korekta'").fetchone()[0] == 0
+    assert _kpir_koszt(conn, "2027-04") == Decimal("7000.00")
+
+
+def test_cofnij_zaplate_po_korekcie_wystawionej_po_zaplacie_odmawia(cfg, conn):
+    rolnik_id = _rolnik(conn)
+    wynik = _wystaw(cfg, conn, rolnik_id, ilosc="1", cena="7000")
+    _zaplac(cfg, conn, wynik.id)
+    _skoryguj(cfg, conn, wynik.id, data_wystawienia_korekty=date(2027, 5, 5), cena="700",
+              oczywista_omylka=False, data_przeplywu=date(2027, 5, 12))
+    with pytest.raises(NieprawidloweDaneError, match="po zapłacie"):
+        vat_rr.cofnij_zaplate(cfg, conn, kontekst=_kontekst(), faktura_rr_id=wynik.id)
+    assert _rejestr(conn, "RR/2027/0001") == [("2027-04", "VAT_RR", "pelne", "7000.00", "490.00", 1, "RR/2027/0001")]

@@ -524,6 +524,11 @@ def zaplac_fakture(
     ).fetchone()
     if wiersz is None:
         raise NieprawidloweDaneError(f"Nie ma faktury VAT RR o id={faktura_rr_id}.", kod="rr.brak_faktury")
+    if conn.execute("SELECT rodzaj FROM faktura_rr WHERE id = ?", (faktura_rr_id,)).fetchone()[0] == "korekta":
+        raise NieprawidloweDaneError(
+            "Faktura VAT RR KOREKTA nie jest zapłacona osobno: jej różnica rozlicza się przy fakturze pierwotnej.",
+            kod="rr.korekta_nie_do_zaplaty",
+        )
     (
         rolnik_id,
         numer,
@@ -730,9 +735,22 @@ def cofnij_zaplate(
         rachunek,
         dokument,
     ) = tuple(wiersz)
+    if conn.execute("SELECT rodzaj FROM faktura_rr WHERE id = ?", (faktura_rr_id,)).fetchone()[0] == "korekta":
+        raise NieprawidloweDaneError(
+            "Faktura VAT RR KOREKTA nie ma zapłaty do cofnięcia: cofa się zapłatę faktury pierwotnej.",
+            kod="rr.korekta_nie_do_cofniecia",
+        )
     if fz_id is None or data_zaplaty_txt is None:
         raise NieprawidloweDaneError(
             f"Faktura {numer} nie jest zapłacona, więc nie ma zapłaty do cofnięcia.", kod="rr.nie_zaplacona"
+        )
+    if conn.execute(
+        "SELECT 1 FROM faktura_rr WHERE korygowana_id = ? AND po_zaplacie = 1 LIMIT 1", (faktura_rr_id,)
+    ).fetchone() is not None:
+        raise NieprawidloweDaneError(
+            f"Faktura {numer} ma korektę wystawioną po zapłacie: korekta zmieniła KPiR i rejestr VAT, a program "
+            "nie odwraca korekty. Zgłoś to biuru rachunkowemu.",
+            kod="rr.korekta_po_zaplacie",
         )
     data_wystawienia = date.fromisoformat(str(data_wystawienia_txt))
     data_zaplaty = date.fromisoformat(str(data_zaplaty_txt))
@@ -824,6 +842,309 @@ def cofnij_zaplate(
     )
 
 
+_WYJSCIE_KOREKTA_ZAMKNIETY_MIESIAC = (
+    "korekta kosztu idzie w miesiąc, który jest zamknięty. Zgłoś to biuru rachunkowemu, bo korekta KPiR za zamknięty "
+    "miesiąc to decyzja księgowa, nie program. Wybór „oczywista omyłka” przenosi wpis w miesiąc pierwotnego kosztu."
+)
+
+
+@dataclass(frozen=True)
+class WynikKorektyRR:
+    id: int
+    numer: str
+    netto_przed: Decimal
+    netto_po: Decimal
+    zwrot_przed: Decimal
+    zwrot_po: Decimal
+    #: Wpis KPiR zmiany kosztu (ze znakiem), w miesiącu wybranym według art. 22 ust. 7c PIT.
+    kpir_wpis_id: int
+    kpir_miesiac: str
+    #: Wiersz rejestru VAT korekty: tylko dla faktury zapłaconej z odliczeniem (art. 116 ust. 6a–6b).
+    rejestr_zakup_id: int | None
+    okres_vat: str | None
+    eksport: list[Path]
+
+
+def skoryguj_fakture(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    faktura_rr_id: int,
+    data_wystawienia_korekty: date,
+    ilosc: str,
+    cena: str,
+    oczywista_omylka: bool | None,
+    przyczyna: str | None = None,
+    data_przeplywu: date | None = None,
+) -> WynikKorektyRR:
+    """Wystawia Fakturę VAT RR KOREKTA (art. 116 ust. 5d–5f ustawy o VAT) do faktury pierwotnej `faktura_rr_id`.
+
+    Korekta niesie nowe ilość i cenę, a netto i zwrot liczy jak przy wystawieniu. Różnica netto idzie do KPiR
+    w miesiącu wybranym przez `oczywista_omylka` (art. 22 ust. 7c PIT): tak, zwykła zmiana w miesiącu otrzymania
+    korekty; tak przy oczywistej omyłce, w miesiącu pierwotnego kosztu. Zwrot wchodzi do KPiR tylko wtedy, gdy
+    zapłata była bez odliczenia. Zapłata z odliczeniem daje wiersz rejestru VAT korekty w okresie `data_przeplywu`
+    (zwrot od rolnika albo dopłata różnicy, art. 116 ust. 6a pkt 1 i ust. 6b), bo program nie zgaduje tej daty.
+    Faktura pierwotna dostaje nowe wartości, a wiersz korekty trzyma je razem z wartościami sprzed korekty do wydruku."""
+    wymagaj_ksiege_podatkowej(cfg)
+    if oczywista_omylka is None:
+        raise NieprawidloweDaneError(
+            "Wybierz, czy korekta wynika z oczywistej omyłki (art. 22 ust. 7c ustawy o PIT). Od tego zależy miesiąc "
+            "wpisu w KPiR, a program nie zgaduje.",
+            kod="rr.korekta_omylka_brak_wyboru",
+        )
+    wiersz = conn.execute(
+        "SELECT rodzaj, numer, data_nabycia, data_wystawienia, zwiazane_z_dostawa, produkt, klasa_jakosc, jednostka, "
+        "stawka_zwrotu, wartosc_netto, kwota_zwrotu, rolnik_id, faktura_zakupu_wystawienia_id, faktura_zakupu_id, "
+        "ma_prawo_odliczenia, forma_zaplaty FROM faktura_rr WHERE id = ?",
+        (faktura_rr_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma faktury VAT RR o id={faktura_rr_id}.", kod="rr.brak_faktury")
+    (
+        rodzaj,
+        numer,
+        data_nabycia_txt,
+        data_wystawienia_txt,
+        zwiazane,
+        produkt,
+        klasa,
+        jednostka,
+        stawka_txt,
+        netto_txt,
+        zwrot_txt,
+        rolnik_id,
+        fz_wystawienia_id,
+        fz_zaplaty_id,
+        prawo,
+        forma,
+    ) = tuple(wiersz)
+    if rodzaj == "korekta":
+        raise NieprawidloweDaneError(
+            "Korektę wystawia się do faktury pierwotnej, nie do korekty: podaj id faktury VAT RR.",
+            kod="rr.korekta_do_korekty",
+        )
+    data_wystawienia = date.fromisoformat(str(data_wystawienia_txt))
+    if data_wystawienia_korekty < data_wystawienia:
+        raise NieprawidloweDaneError(
+            f"Korekta z {data_wystawienia_korekty.isoformat()} nie może być wystawiona przed fakturą z "
+            f"{data_wystawienia.isoformat()}.",
+            kod="rr.korekta_data",
+        )
+    ilosc_dec = _dziesietna(ilosc, "ilość")
+    cena_dec = _dziesietna(cena, "cena jednostkowa")
+    netto_przed = Decimal(str(netto_txt))
+    zwrot_przed = Decimal(str(zwrot_txt))
+    stawka = Decimal(str(stawka_txt))
+    netto_po = (ilosc_dec * cena_dec).quantize(dom.GROSZ, rounding=ROUND_HALF_UP)
+    if netto_po == netto_przed:
+        raise NieprawidloweDaneError(
+            "Korekta nie zmienia wartości nabytych produktów: ilość i cena są takie jak na fakturze.",
+            kod="rr.korekta_bez_zmiany",
+        )
+    zwrot_po = dom.zwrot(netto_po, stawka).kwota
+    d_netto = netto_po - netto_przed
+    d_zwrot = zwrot_po - zwrot_przed
+    zaplacona = fz_zaplaty_id is not None
+    z_odliczeniem = zaplacona and prawo == 1
+    if z_odliczeniem and data_przeplywu is None:
+        raise NieprawidloweDaneError(
+            "Faktura jest zapłacona z odliczeniem zwrotu. Korekta zmienia to odliczenie w okresie, w którym rolnik "
+            "zwraca zwrot albo nabywca dopłaca różnicę (art. 116 ust. 6a pkt 1 i ust. 6b ustawy o VAT). Podaj datę "
+            "tego przepływu, program jej nie zgaduje.",
+            kod="rr.korekta_brak_daty_przeplywu",
+        )
+    if data_przeplywu is not None and not z_odliczeniem:
+        raise NieprawidloweDaneError(
+            "Data przepływu dotyczy odliczenia zwrotu, a ta faktura nie ma odliczenia po zapłacie. Usuń tę datę.",
+            kod="rr.korekta_zbedna_data",
+        )
+    if zaplacona and not z_odliczeniem and forma == "gotowka":
+        raise NieprawidloweDaneError(
+            "Zapłata gotówką ma zapis o kwocie brutto, którego korekta nie zmienia. Cofnij zapłatę "
+            "(`rr cofnij-zaplate`), wystaw korektę i zapłać ponownie.",
+            kod="rr.korekta_gotowka",
+        )
+    rolnik = _rolnik(conn, int(rolnik_id))
+    if oczywista_omylka:
+        data_kpir = data_wystawienia
+        ogon_podstawy = ", oczywista omyłka, miesiąc pierwotnego kosztu (art. 22 ust. 7c ustawy o PIT)"
+    else:
+        data_kpir = data_wystawienia_korekty
+        ogon_podstawy = ", miesiąc otrzymania korekty (art. 22 ust. 7c ustawy o PIT)"
+    miesiac_kpir = data_kpir.strftime("%Y-%m")
+    _wymagaj_miesiaca_kpir(conn, data_kpir, "korekty", wyjscie=_WYJSCIE_KOREKTA_ZAMKNIETY_MIESIAC)
+    kwota_kpir = d_netto + (d_zwrot if zaplacona and not z_odliczeniem else Decimal("0"))
+    rok_wystawienia = data_wystawienia_korekty.year
+    przyczyna_czysta = przyczyna.strip() if przyczyna is not None and przyczyna.strip() else None
+    with operacja(conn, kontekst), transakcja(conn):
+        wymagaj_przed_zakonczeniem(cfg, conn, data_kpir)
+        kolejny = int(
+            conn.execute(
+                "SELECT COALESCE(MAX(numer_kolejny), 0) + 1 FROM faktura_rr WHERE rok = ?", (rok_wystawienia,)
+            ).fetchone()[0]
+        )
+        numer_korekty = dom.numer(rok_wystawienia, kolejny)
+        kpir_wpis_id = kpir_model.zaksieguj_korekte_kosztu_rr(
+            conn,
+            faktura_zakupu_id=int(fz_wystawienia_id),
+            rok=data_kpir.year,
+            miesiac=miesiac_kpir,
+            data_zdarzenia=data_kpir,
+            numer=numer_korekty,
+            nazwa_rolnika=rolnik[0],
+            nip_rolnika=rolnik[3],
+            kwota=kwota_kpir,
+            prefiks="Korekta faktury VAT RR: ",
+            ogon=f" do faktury VAT RR {numer} (korekta {numer_korekty}){ogon_podstawy}",
+        )
+        rejestr_id: int | None = None
+        okres_vat: str | None = None
+        if z_odliczeniem:
+            okres_vat = data_przeplywu.strftime("%Y-%m")
+            # Wiersz zakupu korekty: rejestr VAT trzyma jeden wiersz na fakturę zakupu, więc korekta dostaje własny.
+            cursor_fz = conn.execute(
+                """
+                INSERT INTO faktura_zakupu (
+                    nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+                    data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+                    data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
+                    zrodlo, kraj_dostawcy, dostawca_nr_vat, kurs_nbp, tabela_nbp,
+                    data_zaplaty, netto_pln, vat_obcy_pln, vat_obcy_do_kosztow,
+                    podatek_import_pln, data_wykonania, data_obowiazku, kurs_vat,
+                    tabela_vat, netto_vat_pln, usluga_zwolniona,
+                    prawo_do_odliczenia_importu, proporcja_odliczenia_importu
+                ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PLN', '',
+                          'poza_ksef', 'PL', ?, NULL, NULL,
+                          NULL, ?, ?, 0,
+                          NULL, ?, ?, NULL,
+                          NULL, NULL, NULL,
+                          NULL, NULL)
+                """,
+                (
+                    f"VATRRK/{numer_korekty}",
+                    numer_korekty,
+                    rolnik[0],
+                    cfg.firma_nip,
+                    data_wystawienia_korekty.isoformat(),
+                    data_wystawienia_korekty.isoformat(),
+                    data_wystawienia_korekty.isoformat(),
+                    data_wystawienia_korekty.isoformat(),
+                    str(d_netto),
+                    str(d_zwrot),
+                    str(d_netto + d_zwrot),
+                    f"PL{rolnik[3]}" if rolnik[3] else None,
+                    str(d_netto),
+                    str(d_zwrot),
+                    data_nabycia_txt,
+                    data_nabycia_txt,
+                ),
+            )
+            fz_korekty_id = int(cursor_fz.lastrowid or 0)
+            conn.execute(
+                "UPDATE faktura_zakupu SET data_zaplaty = ?, status_ksiegowania = 'zaksiegowana' WHERE id = ?",
+                (data_przeplywu.isoformat(), fz_korekty_id),
+            )
+            rejestr_id = int(
+                conn.execute(
+                    """
+                    INSERT INTO rejestr_vat_zakup (
+                        okres, faktura_zakupu_id, nr_dostawcy, nazwa_dostawcy, dowod_zakupu,
+                        data_zakupu, nr_ksef, off, bfk, dokument_zakupu, imp,
+                        prawo_do_odliczenia, srodek_trwaly, k_42, k_43
+                    ) VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 1, 'VAT_RR', 0, 'pelne', 0, ?, ?)
+                    """,
+                    (
+                        okres_vat,
+                        fz_korekty_id,
+                        _identyfikator_dostawcy(rolnik),
+                        rolnik[0],
+                        numer_korekty,
+                        data_wystawienia_korekty.isoformat(),
+                        str(d_netto),
+                        str(d_zwrot),
+                    ),
+                ).lastrowid
+                or 0
+            )
+        conn.execute(
+            "UPDATE faktura_rr SET ilosc = ?, cena_jednostkowa = ?, wartosc_netto = ?, kwota_zwrotu = ?, "
+            "wartosc_brutto = ? WHERE id = ?",
+            (str(ilosc_dec), str(cena_dec), str(netto_po), str(zwrot_po), str(netto_po + zwrot_po), faktura_rr_id),
+        )
+        cursor = conn.execute(
+            """
+            INSERT INTO faktura_rr (
+                rolnik_id, rok, numer_kolejny, numer, data_nabycia, data_wystawienia,
+                zwiazane_z_dostawa, produkt, klasa_jakosc, jednostka, ilosc, cena_jednostkowa, wartosc_netto,
+                stawka_zwrotu, kwota_zwrotu, wartosc_brutto, rodzaj, korygowana_id, przyczyna_korekty,
+                oczywista_omylka, po_zaplacie, data_przeplywu, wartosc_netto_przed, kwota_zwrotu_przed
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'korekta', ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                rolnik_id,
+                rok_wystawienia,
+                kolejny,
+                numer_korekty,
+                data_nabycia_txt,
+                data_wystawienia_korekty.isoformat(),
+                zwiazane,
+                produkt,
+                klasa,
+                jednostka,
+                str(ilosc_dec),
+                str(cena_dec),
+                str(netto_po),
+                str(stawka),
+                str(zwrot_po),
+                str(netto_po + zwrot_po),
+                faktura_rr_id,
+                przyczyna_czysta,
+                1 if oczywista_omylka else 0,
+                1 if zaplacona else 0,
+                data_przeplywu.isoformat() if data_przeplywu is not None else None,
+                str(netto_przed),
+                str(zwrot_przed),
+            ),
+        )
+        korekta_id = int(cursor.lastrowid or 0)
+        dziennik.zapisz(
+            conn,
+            operacja="korekta_rr",
+            encja="faktura_rr",
+            encja_id=korekta_id,
+            dane_po={
+                "faktura_rr_id": faktura_rr_id,
+                "numer": numer_korekty,
+                "netto_przed": str(netto_przed),
+                "netto_po": str(netto_po),
+                "zwrot_przed": str(zwrot_przed),
+                "zwrot_po": str(zwrot_po),
+                "kpir_wpis_id": kpir_wpis_id,
+                "kpir_miesiac": miesiac_kpir,
+                "okres_vat": okres_vat,
+                "oczywista_omylka": bool(oczywista_omylka),
+            },
+        )
+        lata = {rok_wystawienia, data_kpir.year} | ({data_przeplywu.year} if data_przeplywu else set())
+        eksport: list[Path] = []
+        for rok in sorted(lata):
+            eksport = [*eksport, *eksportuj_po_zmianie(cfg, conn, rok)]
+    return WynikKorektyRR(
+        id=korekta_id,
+        numer=numer_korekty,
+        netto_przed=netto_przed,
+        netto_po=netto_po,
+        zwrot_przed=zwrot_przed,
+        zwrot_po=zwrot_po,
+        kpir_wpis_id=kpir_wpis_id,
+        kpir_miesiac=miesiac_kpir,
+        rejestr_zakup_id=rejestr_id,
+        okres_vat=okres_vat,
+        eksport=eksport,
+    )
+
+
 def _identyfikator_dostawcy(rolnik: tuple[object, ...]) -> str:
     """`NrDostawcy` dla faktury VAT RR: „W przypadku faktur VAT-RR wykazuje się NIP lub PESEL dostawcy”, a „BRAK”
     tylko gdy żadnego nie ma (broszura JPK_VAT z deklaracją, od 1.02.2026, opis pola NrDostawcy). Rolnik zawsze ma
@@ -839,8 +1160,9 @@ def lista(conn: sqlite3.Connection, rok: int | None = None) -> list[WierszRR]:
         "f.powod_odliczenia FROM faktura_rr f JOIN rolnik_ryczaltowy r ON r.id = f.rolnik_id"
     )
     parametry: tuple[object, ...] = ()
+    sql += " WHERE f.rodzaj = 'faktura'"
     if rok is not None:
-        sql += " WHERE f.rok = ?"
+        sql += " AND f.rok = ?"
         parametry = (rok,)
     sql += " ORDER BY f.data_wystawienia DESC, f.id DESC"
     wiersze = []
@@ -883,7 +1205,8 @@ def pdf(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> P
     wiersz = conn.execute(
         "SELECT f.numer, f.rok, f.data_nabycia, f.data_wystawienia, f.produkt, f.jednostka, f.ilosc, "
         "f.cena_jednostkowa, f.wartosc_netto, f.stawka_zwrotu, f.kwota_zwrotu, f.wartosc_brutto, "
-        "f.data_zaplaty, f.forma_zaplaty, f.rachunek_zaplaty, f.rolnik_id, f.klasa_jakosc, f.dokument_zaplaty FROM faktura_rr f WHERE f.id = ?",
+        "f.data_zaplaty, f.forma_zaplaty, f.rachunek_zaplaty, f.rolnik_id, f.klasa_jakosc, f.dokument_zaplaty, "
+        "f.rodzaj, f.korygowana_id, f.przyczyna_korekty, f.wartosc_netto_przed, f.kwota_zwrotu_przed FROM faktura_rr f WHERE f.id = ?",
         (faktura_rr_id,),
     ).fetchone()
     if wiersz is None:
@@ -903,6 +1226,23 @@ def pdf(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> P
             zaplata = f"Zapłata: przelewem dnia {wiersz[12]} na rachunek {wiersz[14]}."
             if wiersz[17] is not None:
                 zaplata += f" Dokument zapłaty: {wiersz[17]}."
+    tytul = "Faktura VAT RR"
+    korekta_opis: str | None = None
+    if wiersz[18] == "korekta":
+        tytul = "Faktura VAT RR KOREKTA"
+        zaplata = "Korekta nie ma osobnej zapłaty: jej różnica rozlicza się przy zapłacie faktury pierwotnej."
+        pierwotna = conn.execute("SELECT numer, data_wystawienia FROM faktura_rr WHERE id = ?", (wiersz[19],)).fetchone()
+        netto_przed = Decimal(str(wiersz[21]))
+        zwrot_przed = Decimal(str(wiersz[22]))
+        netto_po = Decimal(str(wiersz[8]))
+        zwrot_po = Decimal(str(wiersz[10]))
+        korekta_opis = (
+            f"Korekta faktury VAT RR nr {pierwotna[0]} z dnia {pierwotna[1]}. Wartość netto nabytych produktów rolnych: "
+            f"przed korektą {netto_przed} zł, po korekcie {netto_po} zł, różnica {netto_po - netto_przed} zł. "
+            f"Kwota zryczałtowanego zwrotu podatku: przed korektą {zwrot_przed} zł, po korekcie {zwrot_po} zł, "
+            f"różnica {zwrot_po - zwrot_przed} zł."
+            + (f" Przyczyna korekty: {wiersz[20]}." if wiersz[20] else "")
+        )
     dane = rr_pdf.DaneRR(
         numer=str(wiersz[0]),
         data_nabycia=str(wiersz[2]),
@@ -924,6 +1264,8 @@ def pdf(cfg: Konfiguracja, conn: sqlite3.Connection, *, faktura_rr_id: int) -> P
         wartosc_brutto=str(wiersz[11]),
         wartosc_brutto_slownie=kwota_slownie(brutto),
         zaplata=zaplata,
+        tytul=tytul,
+        korekta=korekta_opis,
     )
     katalog = cfg.sciezka("biezace") / str(wiersz[1]) / "vat-rr"
     return rr_pdf.zbuduj_pdf(dane, katalog / f"{str(wiersz[0]).replace('/', '_')}.pdf")
