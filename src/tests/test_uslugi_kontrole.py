@@ -758,7 +758,7 @@ def test_pozostaly_nie_wymaga_potwierdzenia_na_rok(conn: sqlite3.Connection):
         obowiazuje_od=date(2026, 1, 1),
         status_podatnika="pozostaly",
         czestotliwosc_zaliczek="miesieczna",
-        podstawa="społka poza progiem",
+        podstawa="spółka poza progiem",
     )
 
     assert kontrole.profil_cit_pokrywa_rok(conn, rok=2027) == (True, None)
@@ -1562,7 +1562,7 @@ def test_kontrole_nie_mutuja_bazy(
     """Kontrolki są czystym odczytem: ani jednej zmiany w `total_changes` bazy po wyliczeniu skrzynki,
     dwukrotnie, na obu torach (kontrakt `skrzynka_pracy`: NIC nie mutuje). Każdy tor dostaje dane, na których
     kontrolka coś liczy (JDG: przychód KPiR, spółka: przeterminowany rozrachunek), a awaria źródła trafia do
-    `bledy_zrodel`, więc test widzi ją, zamiast ją połknąć."""
+    `bledy_zrodel`, więc test widzi ją, zamiast ją półknąć."""
     _zasiej_remanent(conn, 2026)
     _dodaj_wpis_dzialalnosci(conn, miesiac="2026-11", kwota="5000.00")
     rid = ksiegi_rozrachunki.otworz_rozrachunek(

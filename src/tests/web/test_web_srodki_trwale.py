@@ -925,7 +925,7 @@ def test_spolka_nie_widzi_ewidencji_wyposazenia_na_stronie(klient, konto, zegar,
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_spolka_nie_widzi_storna_odpisu_na_stronie(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     """Storno odpisu to tor KPiR. Na księgach handlowych usługa zawsze odmawia, więc formularz z przyciskiem
-    „Stornuj odpis” nie może tam być pułapką. Zwykły odpis społki zostaje na stronie.
+    „Stornuj odpis” nie może tam być pułapką. Zwykły odpis spółki zostaje na stronie.
 
     MUTACJA-DOWOD: usunięcie `{% if pokaz_storno %}` z szablonu czerwieni asercję o formularzu storna."""
     srodek = _przyjmij(ustawienia, baza_ksiegowa)

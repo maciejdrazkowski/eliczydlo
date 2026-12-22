@@ -812,7 +812,7 @@ def _cfg_spolki(tmp_path) -> Konfiguracja:
 
 
 def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(tmp_path, conn, monkeypatch):
-    # Społka, dziś 25.07.2026. Termin zaliczki to 20. dzień następnego miesiąca (art. 25 ust. 1a ustawy o CIT):
+    # Spółka, dziś 25.07.2026. Termin zaliczki to 20. dzień następnego miesiąca (art. 25 ust. 1a ustawy o CIT):
     # 20.02, 20.03, 20.04, 20.05, 20.06 (sobota, więc 22.06) i 20.07. Każda transza 10 000 zł ma swój termin.
     _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch)
 

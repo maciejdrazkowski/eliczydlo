@@ -1187,7 +1187,7 @@ def test_rozpoczynajacy_kwartalne_zaliczki_tylko_w_roku_rozpoczecia(tmp_path, sp
 
 
 def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_path):
-    """Pierwszy okres społki 2026-10..2027-12 (15 miesięcy, niekalendarzowy). Za
+    """Pierwszy okres spółki 2026-10..2027-12 (15 miesięcy, niekalendarzowy). Za
     2026-10..2026-12 zapłacono po 100 zł (300 zł). Zestawienie roku 2027 musi
     odjąć te wpłaty: należne 900,00 zł (dochod 10 000 zł × 9%), różnica 600,00 zł w progu art. 25 ust. 18.
     Gdyby wpłacone liczyły się tylko z roku kalendarzowego 2027, brakowałoby 900,00 zł,
@@ -1222,7 +1222,7 @@ def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_
 
 
 def test_rezerwa_spolki_razem_to_vat_bo_pit_i_skladka_nie_dotycza(tmp_path, spolka):
-    """Rezerwa miesiąca społki (ekran `ile_odlozyc`, nie zestawienie): PIT i składka
+    """Rezerwa miesiąca spółki (ekran `ile_odlozyc`, nie zestawienie): PIT i składka
     „nie dotyczą”, więc „Odłóż razem” to sam VAT z wpłaty klienta, 230,00 zł. „nie dotyczy”
     to prawdziwe zero, a nie „nieznana”, więc razem nie gaśnie."""
     cfg = _cfg_spolki(tmp_path / "spolka")

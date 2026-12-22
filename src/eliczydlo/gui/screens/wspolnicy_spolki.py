@@ -296,7 +296,7 @@ class EkranWspolnicySpolki(QWidget):
             miesiac=self._miesiac.text().strip(),
             spoleczne=self._skladki_spoleczne.text().strip(),
             zdrowotna=self._skladki_zdrowotna.text().strip(),
-            opis="Składki wspólnika społki cywilnej za miesiąc",
+            opis="Składki wspólnika spółki cywilnej za miesiąc",
         )
 
     def _skladki_lista(self) -> None:
@@ -310,7 +310,7 @@ class EkranWspolnicySpolki(QWidget):
             polecenia.skladki_wspolnika_spolki,
             wspolnik_id=wspolnik_id,
             rok=self._miesiac.text().strip()[:4],
-            opis="Składki wspólnika społki cywilnej za rok",
+            opis="Składki wspólnika spółki cywilnej za rok",
         )
 
     def _policz(self) -> None:

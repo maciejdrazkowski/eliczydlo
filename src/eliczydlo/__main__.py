@@ -1969,7 +1969,7 @@ def _polecenie_ksiegi_amortyzacja_stawka(args: argparse.Namespace) -> int:
 
 
 def _polecenie_ksiegi_amortyzacja_samochod(args: argparse.Namespace) -> int:
-    """`ksiegi amortyzacja samochod`: rodzaj napędu i emisja CO2 samochodu osobowego społki
+    """`ksiegi amortyzacja samochod`: rodzaj napędu i emisja CO2 samochodu osobowego spółki
     (limit odpisu z art. 16 ust. 1 pkt 4 ustawy o CIT)."""
     from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
@@ -10709,7 +10709,7 @@ def _polecenie_rozliczenie_status(args: argparse.Namespace) -> int:
                 print(f"  {zdanie}")
             print(f"  Razem: {wyliczenia.razem_tekst}")
 
-    # Społka miesiąca nie ZAMYKA — domyka go miękko, a
+    # Spółka miesiąca nie ZAMYKA — domyka go miękko, a
     # pieczętuje OKRES OBROTOWY. Napis „można zamknąć miesiąc" obiecywałby
     # jej czynność, której w jej torze nie ma — a wybrać słowo umie tylko
     # ten, kto zna formę prawną, czyli dyspozytor, nie model widoku.
@@ -20006,7 +20006,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--poczatek-roku-obrotowego", default=None, metavar="YYYY-MM-DD",
         help=(
             "początek przyjętego roku obrotowego, gdy nie jest 1 stycznia; od niego liczy się „drugą połowę "
-            "roku” pierwszego okresu społki"
+            "roku” pierwszego okresu spółki"
         ),
     )
 

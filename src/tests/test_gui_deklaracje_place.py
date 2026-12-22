@@ -549,7 +549,7 @@ def test_dywidenda_poza_ryczaltem_nie_pyta_o_podzial(qtbot, watek, monkeypatch):
     monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: next(odpowiedzi))
 
     def nie_pytaj(*a, **k):
-        raise AssertionError("społka poza ryczałtem nie wybiera podziału")
+        raise AssertionError("spółka poza ryczałtem nie wybiera podziału")
 
     monkeypatch.setattr(QInputDialog, "getItem", nie_pytaj)
 

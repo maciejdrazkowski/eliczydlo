@@ -1110,7 +1110,7 @@ def test_zdanie_o_granicy_przestalo_klamac_i_nie_zniknelo(
     assert len(granica_cywilnej) == 1
     assert "program prowadzi KPiR spółki cywilnej" in granica_cywilnej[0]
     assert "program prowadzi KPiR osoby fizycznej" not in granica_cywilnej[0], (
-        "społka cywilna nie prowadzi KPiR osoby fizycznej; zdanie dla JDG jest tu kłamstwem"
+        "spółka cywilna nie prowadzi KPiR osoby fizycznej; zdanie dla JDG jest tu kłamstwem"
     )
     assert granica_cywilnej[0] != granica_jdg[0]
 
