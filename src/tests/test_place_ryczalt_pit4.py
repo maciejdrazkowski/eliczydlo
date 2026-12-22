@@ -376,7 +376,8 @@ def test_zlecenie_bez_kwoty_naleznosci_odmawia_pozycji_zamiast_zgadywac_stawki(t
 
 def test_korekta_bez_wartosci_zostawia_naleznosc_a_nieokreslona_dziala_przy_zapisanej_kwocie(tmp_path, kontekst):
     # Korekta bez kwoty (także z pustym tekstem) zostawia zapisaną należność; odpowiedź „nieokreślona” czyści kwotę
-    # i działa przy zapisanej kwocie. CLI, okno i strona podają do usługi to samo, więc test sprawdza usługę.
+    # i działa przy zapisanej kwocie. Ten test sprawdza usługę; mapowanie flag i pól na nią pilnują testy CLI,
+    # okna i strony (`--naleznosc-nieokreslona`, pole „nieokreślona”).
     cfg, conn, zlecenie, _ = _zlecenie_z_rata(tmp_path, kontekst, naleznosc_umowy_tekst="600,00")
 
     def skoryguj(**kwargs) -> None:
