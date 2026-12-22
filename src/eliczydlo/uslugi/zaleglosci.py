@@ -410,9 +410,9 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
     a nie cała kwota dokumentu.
 
     Podatek i zaległość (art. 49 § 2 OP): niezapłacona rata po swoim terminie wygasa
-    w tej części, a jej termin wraca do terminu z art. 47 § 1 OP (14 dni od doręczenia).
-    Bez daty doręczenia program nie zna tego terminu, więc pokazuje termin raty i nie
-    liczy odsetek. Składki (art. 29 ust. 3 SUS): pierwsza zaległa rata czyni wymagalną
+    w tej części, a jej termin staje się terminem z art. 47 § 1–3 OP. Podatki samoobliczane
+    (VAT, zaliczka PIT, dopłata z zeznania) mają termin z § 3, czyli ustawowy termin za okres
+    decyzji, niezależnie od doręczenia. Składki (art. 29 ust. 3 SUS): pierwsza zaległa rata czyni wymagalną
     resztę umowy, więc pozycja obejmuje wszystkie niezapłacone raty od tej."""
     nazwa = uslugi_decyzje.NAZWY_ZOBOWIAZAN[decyzja.zobowiazanie]
     niezaplacone = [r for r in decyzja.raty if r.pozostalo > 0]
@@ -446,20 +446,9 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
     for rata in niezaplacone:
         if rata.termin >= dzisiaj:
             continue
-        termin_zaleglosci = uslugi_decyzje.termin_po_doreczeniu(decyzja) or rata.termin
+        termin_zaleglosci = _termin_art_47_par_3(decyzja.zobowiazanie, decyzja.okres)
         if termin_zaleglosci >= dzisiaj:
             continue
-        dorecz = decyzja.doreczono is not None
-        if dorecz:
-            koncowe = (
-                f"Decyzja w tej części wygasła (art. 49 § 2 OP): termin raty to "
-                f"{termin_zaleglosci:%d.%m.%Y} (art. 47 § 1 OP)."
-            )
-        else:
-            koncowe = (
-                "Decyzja w tej części wygasła (art. 49 § 2 OP). Data doręczenia decyzji "
-                "nie jest w bazie, więc termin z art. 47 § 1 OP nieznany i odsetek nie liczę."
-            )
         pozycja = Zaleglosc(
             obowiazek=nazwa,
             czego_brak=f"wpłata raty {rata.nr} decyzji {decyzja.id}",
@@ -471,17 +460,34 @@ def _pozycje_rat(decyzja: uslugi_decyzje.DecyzjaOrganu, dzisiaj: date) -> list[Z
             zdanie=(
                 f"{nazwa} za {decyzja.okres}: rata {rata.nr} z decyzji z "
                 f"{decyzja.data_decyzji:%d.%m.%Y} ({decyzja.podstawa}) nie zapłacona, termin "
-                f"{rata.termin:%d.%m.%Y} minął. {koncowe}"
+                f"{rata.termin:%d.%m.%Y} minął. Decyzja w tej części wygasła (art. 49 § 2 OP): "
+                f"termin to {termin_zaleglosci:%d.%m.%Y} (art. 47 § 3 OP)."
             ),
             naprawa=dodatek_naprawy.replace("{nr}", str(rata.nr)),
         )
-        if dorecz:
-            pozycje.append(_z_odsetkami(pozycja, dzisiaj))
-        else:
-            pozycje.append(
-                replace(pozycja, odsetki_odmowa="brak daty doręczenia decyzji (art. 47 § 1 OP)")
-            )
+        pozycje.append(_z_odsetkami(pozycja, dzisiaj))
     return pozycje
+
+
+def _termin_art_47_par_3(zobowiazanie: str, okres: str) -> date:
+    """Termin z art. 47 § 3 OP: ostatni dzień, w którym wpłata powinna nastąpić wg przepisów
+    podatkowych, po przesunięciu na dzień roboczy (art. 12 § 5 OP). Tak wraca termin niezapłaconej
+    raty zobowiązania samoobliczanego (art. 49 § 2 OP). Nie zależy od daty doręczenia decyzji.
+
+    VAT i zaliczka PIT płacone są w miesiącu następującym po okresie `RRRR-MM` (dzień z rejestru
+    na pierwszy dzień okresu). Dopłata z zeznania za rok `RRRR` do 30 kwietnia roku następnego
+    (art. 45 ust. 1 ustawy o PIT)."""
+    if zobowiazanie == "doplata-zeznania":
+        return terminarz_model.przesun_na_dzien_roboczy(date(int(okres) + 1, 4, 30))
+    regula = (
+        terminarz_model.REGULA_JPK_VAT
+        if zobowiazanie == "vat"
+        else terminarz_model.REGULA_ZALICZKA_PIT
+    )
+    pierwszy = date(int(okres[:4]), int(okres[5:7]), 1)
+    nastepny = date(pierwszy.year + pierwszy.month // 12, pierwszy.month % 12 + 1, 1)
+    ustawowa = date(nastepny.year, nastepny.month, terminarz_model.dzien_terminu(regula, pierwszy))
+    return terminarz_model.przesun_na_dzien_roboczy(ustawowa)
 
 
 def _przez_decyzje_organu(
