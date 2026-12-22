@@ -1009,6 +1009,12 @@ def _odmow_poprawki_srodka(conn: sqlite3.Connection, faktura_zakupu_id: int, rok
             "po cichu, dlatego odmawia.",
             kod="korekty.dane_srodka_zablokowane",
         )
+    _odmow_po_zlozeniu_jpk(conn, roki)
+
+
+def _odmow_po_zlozeniu_jpk(conn: sqlite3.Connection, roki: Sequence[int]) -> None:
+    """Kontrola wspólna dla danych środka: poprawka przechodzi tylko, gdy JPK za pierwszy okres roku po najwcześniejszym
+    z `roki` nie jest złożony i wysyłka za ten okres nie czeka na wynik. Dotyczy też poprawy oddania przy zmianie."""
     okres = _pierwszy_okres_roku(conn, min(roki) + 1)
     if rv.jpk_zlozony_od(conn, okres):
         raise NieprawidloweDaneError(
@@ -1466,7 +1472,7 @@ def popraw_oddanie_korekty(
                 kod="korekty.nie_srodek_trwaly",
             )
         zapisane = conn.execute(
-            "SELECT rok_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
+            "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?",
             (faktura_zakupu_id,),
         ).fetchone()
         if zapisane is None:
@@ -1514,9 +1520,36 @@ def popraw_oddanie_korekty(
                 conn, faktura_zakupu_id, rok_oddania, miesiac_oddania if maly else None, z_ewidencja=False
             )
             rok_zapis, miesiac_zapis = rok_oddania, miesiac_oddania
+        if (zapisane[0], zapisane[1]) == (rok_zapis, miesiac_zapis):
+            return
+        # Oddanie skuteczne to z ewidencji, gdy środek tam jest, inaczej zapisane. Korekta K_44 idzie od roku po oddaniu,
+        # więc kontrola JPK patrzy na oba lata: przed zmianą i po niej. Zmiana samych zapisanych pól bez zmiany oddania
+        # skutecznego (zgodna ewidencja) nie zmienia K_44, więc nie blokuje JPK.
+        przed_rok = data_ewidencji.year if data_ewidencji is not None else zapisane[0]
+        przed_miesiac = data_ewidencji.month if data_ewidencji is not None else zapisane[1]
+        po_rok = data_ewidencji.year if data_ewidencji is not None else rok_oddania
+        po_miesiac = data_ewidencji.month if data_ewidencji is not None else miesiac_zapis
+        if (przed_rok, przed_miesiac) != (po_rok, po_miesiac):
+            _odmow_po_zlozeniu_jpk(conn, [rok for rok in (przed_rok, po_rok) if rok is not None])
         conn.execute(
             "UPDATE rejestr_vat_srodek_korekty SET rok_oddania = ?, miesiac_oddania = ? WHERE faktura_zakupu_id = ?",
             (rok_zapis, miesiac_zapis, faktura_zakupu_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_srodek_korekty_poprawiony",
+            encja="rejestr_vat_srodek_korekty",
+            encja_id=faktura_zakupu_id,
+            dane_przed={
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "rok_oddania": przed_rok,
+                "miesiac_oddania": przed_miesiac,
+            },
+            dane_po={
+                "faktura_zakupu_id": faktura_zakupu_id,
+                "rok_oddania": po_rok,
+                "miesiac_oddania": po_miesiac,
+            },
         )
 
 

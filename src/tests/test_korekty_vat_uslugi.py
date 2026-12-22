@@ -4,6 +4,7 @@ w komentarzach: rachunek i jednostka z przepisu. Testy sprawdzają wiersze rejes
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -12,7 +13,7 @@ from pathlib import Path
 import pytest
 
 from eliczydlo.bledy import KpirError, NieprawidloweDaneError
-from eliczydlo.core import db
+from eliczydlo.core import db, dziennik
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.faktury.fa3 import _NS_MAIN
@@ -3627,6 +3628,65 @@ def test_popraw_oddanie_z_ewidencja_zmiana_przed_przyjeciem_odmawia_bez_poleceni
     assert tuple(conn.execute(
         "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
     ).fetchone()) == (2025, 3)
+
+
+def _srodek_male_zmiana_w_2026(conn):
+    # Środek 10 000 zł netto, VAT 2 300 zł odliczony w pełni: wartość początkowa 10 000 zł, do progu 15 000 zł, więc korekta
+    # jednorazowa z miesiącem oddania. Oddanie wpisane 01.2025, zmiana 10.03.2026 na brak. Od końca stycznia 2025 do marca
+    # 2026 mija 14 miesięcy, więc przy oddaniu 2025-01 zmiana wypada poza 12-miesięczny termin (art. 91 ust. 7c).
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2025-01-20")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 3, 10), prawo="brak", rok_oddania=2025, miesiac_oddania=1,
+        nieruchomosc=None,
+    )
+    return faktura
+
+
+def test_poprawka_oddania_zostawia_slad_i_zmienia_k44(conn):
+    # Oddanie 2025-01 daje okres korekty do 2026-01, więc zmiana 2026-03 nie daje K_44. Poprawka na 2026-01 przesuwa
+    # koniec do 2027-01: zmiana z pełnego na brak to 2 300 zł × (0 − 1) = −2 300,00 zł w okresie zmiany, 2026-03.
+    # Dziennik ma stare oddanie 2025-01 i nowe 2026-01.
+    faktura = _srodek_male_zmiana_w_2026(conn)
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
+
+    korekty_vat.popraw_oddanie_korekty(
+        conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=1, kontekst=kontekst_testowy()
+    )
+
+    assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-03": Decimal("-2300.00")}
+    wpisy = [
+        w for w in dziennik.wpisy(conn, encja="rejestr_vat_srodek_korekty")
+        if w["operacja"] == "rejestr_vat_srodek_korekty_poprawiony"
+    ]
+    assert len(wpisy) == 1
+    assert json.loads(wpisy[0]["dane_przed"])["rok_oddania"] == 2025
+    assert json.loads(wpisy[0]["dane_po"])["rok_oddania"] == 2026
+
+
+def test_poprawka_oddania_po_zlozeniu_jpk_odmawia_bez_zmian(conn):
+    # Ta sama faktura, a JPK za 01.2026 jest złożony. Poprawka na 2026-01 zmieniłaby okres korekty K_44 w tym JPK, więc
+    # odmawia z okresem w komunikacie. Zapisane oddanie 2025-01 zostaje, wpisu w dzienniku nie ma.
+    faktura = _srodek_male_zmiana_w_2026(conn)
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", okres="2026-01", zlozono="2026-02-10", status="przyjete"
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.popraw_oddanie_korekty(
+            conn, faktura_zakupu_id=faktura, rok_oddania=2026, miesiac_oddania=1, kontekst=kontekst_testowy()
+        )
+
+    assert blad.value.kod == "korekty.dane_srodka_zablokowane"
+    assert "2026-01" in str(blad.value)
+    assert tuple(conn.execute(
+        "SELECT rok_oddania, miesiac_oddania FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+    ).fetchone()) == (2025, 1)
+    assert [
+        w for w in dziennik.wpisy(conn, encja="rejestr_vat_srodek_korekty")
+        if w["operacja"] == "rejestr_vat_srodek_korekty_poprawiony"
+    ] == []
 
 
 def test_brak_xml_vat_rr_nie_daje_pozycji(conn):
