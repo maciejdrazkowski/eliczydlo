@@ -35,6 +35,7 @@ from eliczydlo.core.transakcja import transakcja
 from eliczydlo.jpk import ewp as jpk_ewp
 from eliczydlo.kursy.nbp import przelicz_na_zlote
 from eliczydlo.podatki import deklaracja as podatki_deklaracja
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
 from eliczydlo.podatki import pit28_xml
 from eliczydlo.podatki import pit36_dane
@@ -1268,8 +1269,8 @@ def _podstawa_wplat_kwartalnych(
     if kurs_euro is None:
         raise NieprawidloweDaneError(
             f"Wpłaty kwartalne przy działalności rozpoczętej przed {rok} r. wymagają sprawdzenia limitu "
-            f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Podaj kurs NBP euro z pierwszego dnia roboczego "
-            f"października {rok - 1} r. (`--kurs-euro`).",
+            f"200 000 euro za {rok - 1} r. (art. 21 ust. 1b). Potwierdź kurs NBP euro z pierwszego dnia roboczego "
+            f"października {rok - 1} r. poleceniem `maly-podatnik kurs zapisz --rok {rok}`.",
             kod="ryczalt.kurs_wymagany",
         )
     if not _przychod_roku_znany(conn, rok - 1):
@@ -1324,6 +1325,12 @@ def zaliczka_kwartalna(
         raise NieprawidloweDaneError("Kwartał to liczba od 1 do 4.", kod="ryczalt.kwartal_zly")
     if kurs_euro is not None and kurs_euro <= 0:
         raise NieprawidloweDaneError("Kurs euro musi być większy od zera.", kod="ryczalt.kurs_niedodatni")
+    if kurs_euro is None:
+        # Bez kursu w wywołaniu liczy się z kursu potwierdzonego na rok, tak jak zaległości i płatności.
+        # Gdy go nie ma, `_podstawa_wplat_kwartalnych` odmawia i wskazuje polecenie zapisu kursu.
+        potwierdzony = podatki_maly.kurs_potwierdzony(conn, rok)
+        if potwierdzony is not None:
+            kurs_euro = potwierdzony.kurs
     ostatni_miesiac = 3 * kwartal
     for nr in range(ostatni_miesiac - 2, ostatni_miesiac + 1):
         if _przed_startem(conn, rok, nr):

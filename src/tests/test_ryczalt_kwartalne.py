@@ -17,6 +17,7 @@ import pytest
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
+from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -171,6 +172,26 @@ def test_kwartalna_odmawia_gdy_przychod_roku_poprzedniego_przekracza_limit(kwart
     with pytest.raises(PodatkiError) as blad:
         uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=Decimal("4"))
     assert blad.value.kod == "ryczalt.limit_wplat_kwartalnych"
+
+
+def test_kwartalna_bez_kursu_w_wywolaniu_bierze_kurs_potwierdzony_na_rok(kwartalna):
+    cfg, conn = kwartalna
+    # Kurs 4,3770 potwierdzony na 2027 r. (2 000 000 euro × 4,3770 = 8 754 000 zł). Przychód 2026 r. 700 000 zł mieści
+    # się w limicie. I kwartał 2027: 3 × 1 000 zł po 17 % (pkt 1) = 3 × 170 zł = 510 zł. Płatność i zaległość
+    # idą tą samą drogą, więc kwota bez podanego kursu musi być z zapisanego potwierdzenia, nie z odmowy.
+    _wpis(conn, date(2026, 6, 10), "700000", "FV/2026")
+    for m in (1, 2, 3):
+        _wpis(conn, date(2027, m, 10), "1000", f"FV/2027/{m}")
+    podatki_maly.zapisz_kurs(
+        conn,
+        rok=2027,
+        kurs=Decimal("4.3770"),
+        tabela="000/A/NBP/2026",
+        data_publikacji=date(2026, 10, 1),
+    )
+    wynik = uslugi_ryczalt.zaliczka_kwartalna(cfg, conn, rok=2027, kwartal=1, kurs_euro=None)
+    assert wynik.zaliczka == Decimal("510")
+    assert "przy kursie 4.3770" in wynik.podstawa
 
 
 def test_kwartalna_przy_przychodzie_ponizej_limitu_liczy_kwartal(kwartalna):
