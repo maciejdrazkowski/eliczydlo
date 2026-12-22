@@ -14,6 +14,7 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tabele, tekst_widoczny
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 
 URL = "/rachunki-bankowe"
@@ -164,5 +165,10 @@ def test_widok_zgodny_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_ks
         ustawienia.cfg, baza_ksiegowa, kontekst=sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="t")
     )
     assert [r.iban for r in rachunki] == [IBAN_1]
-    assert IBAN_1 in strona.text and "Domyślny" in strona.text
+    # „Domyślny” jest na stronie zawsze (nagłówek kolumny i kafel), więc sprawdzamy komórkę wiersza IBAN_1
+    # pod nagłówkiem i wartość kafla, a nie obecność słowa.
+    tabela = next(t for t in tabele(strona.text) if "Domyślny" in t[0])
+    wiersz = next(w for w in tabela[1:] if IBAN_1 in w)
+    assert wiersz[tabela[0].index("Domyślny")] == "Domyślny"
+    assert "Domyślny rachunek własny TAK" in tekst_widoczny(strona.text)
     assert 'aria-current="page"' in strona.text
