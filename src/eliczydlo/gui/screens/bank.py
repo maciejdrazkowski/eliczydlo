@@ -1067,7 +1067,8 @@ class EkranBank(QWidget):
             self._ustaw_decyzje(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_COFNIJ:
             self._ustaw_zajety(False)
-            self._po_cofnieciu()
+            assert wynik is None or isinstance(wynik, str)
+            self._po_cofnieciu(wynik)
         elif id_polecenia == _POL_REGULA_DODAJ:
             self._ustaw_zajety(False)
             self._po_decyzji_reguly("Reguła tytułu dodana.")
@@ -1459,11 +1460,12 @@ class EkranBank(QWidget):
             opis=f"Cofnięcie decyzji o pozycji wyciągu #{decyzja.pozycja_id}.",
         )
 
-    def _po_cofnieciu(self) -> None:
+    def _po_cofnieciu(self, zdanie: str | None) -> None:
+        tekst = "Decyzja cofnięta — pozycja wróciła do nierozliczonych."
         QMessageBox.information(
             self,
             "Cofnięcie decyzji",
-            "Decyzja cofnięta — pozycja wróciła do nierozliczonych.",
+            tekst if zdanie is None else f"{tekst} {zdanie}",
         )
         self._pokaz()
 

@@ -10907,13 +10907,15 @@ def _polecenie_bank_propozycje_cofnij(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     powod = f"bank propozycje cofnij --pozycja {args.pozycja}"
     try:
-        uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
+        zdanie = uslugi_bank.cofnij_decyzje_propozycji(cfg, conn, args.pozycja, kontekst=_kontekst(cfg, powod))
     except (BankError, NieprawidloweDaneError) as e:
         print(f"BŁĄD: {e}")
         conn.close()
         return 1
 
     print(f"pozycja #{args.pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych.")
+    if zdanie is not None:
+        print(zdanie)
     conn.close()
     return 0
 

@@ -1330,7 +1330,7 @@ def decyzje_propozycji(conn: sqlite3.Connection, *, okres: str | None = None) ->
 
 def cofnij_decyzje_propozycji(
     cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, kontekst: Kontekst
-) -> None:
+) -> str | None:
     """Cofa decyzję o propozycji wpisu dla pozycji wyciągu. Pozycja wraca do
     nierozliczonych i znowu pokazuje się na liście propozycji.
 
@@ -1340,11 +1340,14 @@ def cofnij_decyzje_propozycji(
     bo wiersz decyzji trzyma klucz obcy na wpłatę. Wszystko w jednej transakcji:
     cofnięcie udaje się w całości albo wcale.
 
-    Odrzucenie cofa się tak samo, bez wpłaty: znika wiersz decyzji."""
+    Odrzucenie cofa się tak samo, bez wpłaty: znika wiersz decyzji.
+
+    Zwraca zdania z usunięcia wpłat (nkup składek płatnika przywrócony albo co zrobić) albo `None`."""
     from eliczydlo.bank import reguly as bank_reguly
     from eliczydlo.uslugi import podatki as uslugi_podatki
 
     conn.row_factory = sqlite3.Row
+    zdania: list[str] = []
     with operacja(conn, kontekst):
         with transakcja(conn):
             decyzja = bank_reguly.decyzja_pozycji(conn, pozycja_id)
@@ -1363,7 +1366,9 @@ def cofnij_decyzje_propozycji(
             for w in wplaty:
                 wplata_id = int(w["wplata_id"])
                 if w["wplata_utworzona"]:
-                    uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=kontekst)
+                    zdanie = uslugi_podatki.usun_wplate(cfg, conn, wplata_id, kontekst=kontekst)
+                    if zdanie is not None:
+                        zdania.append(zdanie)
                 else:
                     _odepnij_wplate(conn, wplata_id)
             dziennik.zapisz(
@@ -1373,6 +1378,7 @@ def cofnij_decyzje_propozycji(
                 encja_id=pozycja_id,
                 dane_przed=przed,
             )
+    return " ".join(zdania) or None
 
 
 def _odepnij_wplate(conn: sqlite3.Connection, wplata_id: int) -> None:
