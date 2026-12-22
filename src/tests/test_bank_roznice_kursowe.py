@@ -360,7 +360,7 @@ def test_rachunek_bez_waluty_odmowa_zamiast_zgadywania_zlotych(conn):
     with pytest.raises(BankError) as blad:
         dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup")
 
-    assert blad.value.kod == "bank.roznica_brak_waluty_rachunku"
+    assert blad.value.kod == "bank.brak_waluty_rachunku"
     assert _przypisanie(conn, pozycja_id) == (None, None)
 
 
