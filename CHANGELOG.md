@@ -313,6 +313,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Okno, środki trwałe: nazwa składnika ma czytelne 180 px, a data przyjęcia i stawka są całe; tabela przewija się w poziomie.
 - Okno, plan kont: nazwa konta ma 220 px, a rodzaj i saldo są całe; tabela przewija się w poziomie.
 - Okno, dziennik: data operacji jest cała, a nie ucinana do „2026-01-…”.
+- Sprawozdanie: konto własne 138 albo 802 o innej nazwie nie idzie po samym numerze na pozycję konta wzorcowego. Program odmawia i podaje, jak wskazać pozycję, tak jak przy kontach 246 i 821.
 
 Pełna lista zmian tego wydania: https://github.com/maciejdrazkowski/eliczydlo/blob/main/docs/ZMIANY-0.2.0.md
 

@@ -684,6 +684,54 @@ def test_konto_wlasne_821_bez_wskazania_odmawia_a_ze_wskazaniem_jest_w_a_vii(tmp
     conn.close()
 
 
+@pytest.mark.parametrize("numer, pozycja, kwota", [("138", "B.III", "1500.00"), ("802", "A.IV", "700.00")])
+def test_konto_wzorcowe_138_i_802_idzie_na_pozycje_bez_wskazania(
+    tmp_path: Path, numer: str, pozycja: str, kwota: str
+) -> None:
+    """Konto 138 „Kredyty i pożyczki krótkoterminowe” i 802 „Pozostałe kapitały rezerwowe” z planu wzorcowego (ta sama
+    nazwa co w zasiewie i migracji 0434) idą do swojej pozycji po numerze, bez wskazania. Ręcznie: 130 Wn = kwota, numer Ma
+    = kwota; aktywa 5 000 + kwota = pasywa A.I 5 000 + pozycja z kwotą."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Zobowiązanie wzorcowe", [
+        ("130", "Wn", kwota), (numer, "Ma", kwota),
+    ])
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    pasywa = {w.pozycja: w.kwota for w in spr.pasywa}
+    assert pasywa[pozycja] == Decimal(kwota)
+    assert spr.suma_aktywow == Decimal("5000.00") + Decimal(kwota)
+    assert spr.suma_pasywow == spr.suma_aktywow
+    spr.sprawdz()
+    conn.close()
+
+
+@pytest.mark.parametrize("numer, pozycja, kwota", [("138", "B.III", "1500.00"), ("802", "A.IV", "700.00")])
+def test_konto_wlasne_138_i_802_o_innej_nazwie_odmawia_a_ze_wskazaniem_idzie_na_swoja_pozycje(
+    tmp_path: Path, numer: str, pozycja: str, kwota: str
+) -> None:
+    """Konto własne o numerze 138 albo 802 i innej nazwie nie przejmuje pozycji po samym numerze: bez wskazania
+    odmowa `ksiegi.numer_zajety`, a ze wskazaniem `jak <ten sam numer>` ta sama pozycja co konto wzorcowe. Ręcznie:
+    130 Wn = kwota, numer Ma = kwota, a bilans zgadza się na 5 000 + kwota. Bez poprawki sprawozdanie przeszłoby
+    po numerze i kwota trafiłaby do pozycji konta wzorcowego, które jednostka nie prowadziła."""
+    conn, kontekst, okres_2026, _okres_2027 = _zaloz(tmp_path, "405.EMER")
+    _wlasne_konto_o_numerze_wzorcowym(conn, numer, "Konto własne jednostki")
+    _dekret(conn, kontekst, date(2026, 3, 1), "Zobowiązanie własne", [
+        ("130", "Wn", kwota), (numer, "Ma", kwota),
+    ])
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    assert blad.value.kod == "ksiegi.numer_zajety"
+    assert f"ksiegi konto sprawozdanie --numer {numer} --jak <konto wzorcowe tej pozycji>" in str(blad.value)
+
+    uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer=numer, jak=numer)
+    spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_2026)
+    pasywa = {w.pozycja: w.kwota for w in spr.pasywa}
+    assert pasywa[pozycja] == Decimal(kwota)
+    assert spr.suma_aktywow == Decimal("5000.00") + Decimal(kwota)
+    assert spr.suma_pasywow == spr.suma_aktywow
+    spr.sprawdz()
+    conn.close()
+
+
 def test_pozabilansowe_konto_o_numerze_wzorcowym_nie_blokuje_sprawozdania(tmp_path: Path) -> None:
     """Konto 246 „Gwarancje otrzymane” jest pozabilansowe, a plik mapuje numer 246 na należe wpłaty na kapitał (C).
     Pozabilansowe nie wchodzi do bilansu ani RZiS, więc nie ma czego wskazywać i sprawozdanie się wydaje.
@@ -714,7 +762,7 @@ def test_wzorcowe_konto_nie_przenosi_sie_na_inna_pozycje(tmp_path: Path) -> None
 
 def test_konto_139_ze_stara_nazwa_sporzadza_sprawozdanie(tmp_path: Path) -> None:
     """Konto 139 miało w planie wzorcowym nazwę „Kredyty bankowe”, a teraz ma „Kredyty i pożyczki długoterminowe”.
-    Baza ze starym planem ma 139 pod starą nazwą. Nazwa nie rozstrzyga o numerach spoza 246 i 821, więc kredyt
+    Baza ze starym planem ma 139 pod starą nazwą. Nazwa nie rozstrzyga o numerach spoza 138, 246, 802 i 821, więc kredyt
     idzie do B.II pasywów po numerze i sprawozdanie się sporządza. Ręcznie: zakładanie spółki daje kapitał 5 000
     (130 Wn 5 000 = 800 Ma 5 000, A.I), a kredyt 130 Wn 1 500 = 139 Ma 1 500 (B.II). Aktywa B.III 6 500 = pasywa
     A.I 5 000 + B.II 1 500. Bez poprawki odmowa `ksiegi.numer_zajety`."""

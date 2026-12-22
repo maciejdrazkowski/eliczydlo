@@ -409,10 +409,11 @@ def _nazwy_wzorcowe() -> dict[str, str]:
 
 
 #: Numery, przy których nazwa konta rozstrzyga, czy jest wzorcowe: jednostka zakłada własne konta pod tymi
-#: numerami (246 „Pożyczki dla pracowników”, 821 „Zaliczka własna”), a plan mapuje je na inne pozycje.
-#: Pozostałe numery mapuje się po samym numerze, tak jak na scal-08, więc zmiana nazwy w planie wzorcowym
-#: (np. 139) nie odbiera pozycji sprawozdania.
-_NUMERY_Z_NAZWA: frozenset[str] = frozenset({"246", "821"})
+#: numerami (np. 246 „Pożyczki dla pracowników”, 821 „Zaliczka własna”), a plan mapuje je na inne pozycje.
+#: Konto 138 i 802 ma w planie wzorcowym i w migracji 0434 tę samą nazwę co w programie, więc wzorcowe konto
+#: nie wymaga wskazania, a konto o innej nazwie wymaga. Pozostałe numery mapuje się po samym numerze, tak jak
+#: na scal-08, więc zmiana nazwy w planie wzorcowym (np. 139) nie odbiera pozycji sprawozdania.
+_NUMERY_Z_NAZWA: frozenset[str] = frozenset({"138", "246", "802", "821"})
 
 
 def _jest_wzorcowe(konto: plan_kont.Konto) -> bool:
