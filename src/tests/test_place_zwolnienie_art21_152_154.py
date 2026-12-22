@@ -285,6 +285,35 @@ def test_odmowa_bez_daty_oswiadczenia_i_nieznanego_rodzaju(jdg, rejestr_2027):
         _oswiadczenie(cfg, conn, umowa, rodzaj="ulga_gdzies")
 
 
+def test_zmiana_karty_po_zatwierdzeniu_nie_rusza_punktu_154_na_pozycji(jdg, rejestr_2027):
+    """Lista za luty 2027 naliczona z pkt 154, a oświadczenie skasowano po zatwierdzeniu. Pozycja nadal niesie
+    rodzaj umowy i punkt z chwili naliczenia, więc PIT-11 za 2027 bierze je stamtąd, a nie z bieżącej karty."""
+    from eliczydlo.place import pit11 as place_pit11
+
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    _oswiadczenie(cfg, conn, umowa, rodzaj="emeryt_154")
+    (pozycja,) = _zaplac_miesiace_2027(cfg, conn, umowa, range(2, 3), "9000")
+    uslugi_place.ustaw_zwolnienie_art21(
+        cfg, conn, kontekst=kontekst_testowy("zwolnienie"), umowa_id=umowa, rodzaj=None
+    )
+    (poz,) = [p for p in place_pit11.pozycje_zatwierdzone_roku(conn, 2027) if p.pozycja_id == pozycja]
+    assert poz.rodzaj == "umowa_o_prace"
+    assert poz.rodzaj_152_154 == "emeryt_154"
+
+
+def test_pit8ar_pozycja_sprzed_0343_odmawia_ryczaltu(jdg, rejestr_2027):
+    cfg, conn = jdg
+    _stopa(cfg, conn)
+    umowa = _umowa(cfg, conn, pesel=PESEL_KOBIETA_1960)
+    _zaplac_miesiace_2027(cfg, conn, umowa, range(2, 3), "9000")
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+    with pytest.raises(NieprawidloweDaneError, match="sprzed migracji 0343") as blad:
+        uslugi_place._ryczalt_zlecen_miesiecy(conn, 2027)
+    assert blad.value.kod == "place.pit8ar"
+
+
 def test_kasowanie_zwolnienia_przywraca_brak_zwolnienia(jdg, rejestr_2027):
     cfg, conn = jdg
     _stopa(cfg, conn)

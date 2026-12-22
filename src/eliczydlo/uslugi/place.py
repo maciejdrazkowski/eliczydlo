@@ -2505,6 +2505,8 @@ def dodaj_pozycje_listy_plac(
                 godziny=godziny,
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
+                rodzaj_umowy=umowa.rodzaj,
+                rodzaj_152_154=umowa.zwolnienie_art21,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -5861,8 +5863,13 @@ def _informacja(
     zasilki_zwolnione_148 = Decimal(0)
     zasilki_zwolnione_152 = Decimal(0)
     podstawy_152_154: set[str] = set()
+    bez_rodzaju: list[place_pit11.PozycjaRoku] = []
     bez_podzialu: list[place_pit11.PozycjaRoku] = []
     for p in pozycje:
+        if p.rodzaj is None:
+            # Pozycja sprzed migracji 0343: rodzaju z chwili naliczenia nie ma, a z karty program nie czyta.
+            bez_rodzaju.append(p)
+            continue
         zasilek_148 = p.zwolniony_zasilek_148
         zasilek_152 = p.zwolniony_zasilek_152_154
         if zasilek_148 is None or zasilek_152 is None:
@@ -5906,6 +5913,16 @@ def _informacja(
                 podatki_pit11.WIERSZ_ZA_ZASILKIEM[kod], [Decimal(0), Decimal(0), Decimal(0)]
             )
             zasilek[0] += kwota
+    if bez_rodzaju:
+        wykaz_rodzaju = ", ".join(
+            f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in bez_rodzaju
+        )
+        raise NieprawidloweDaneError(
+            f"{imie} {nazwisko}: PIT-11 za {rok} r. nie powstaje, bo dla tych pozycji nie zapisano rodzaju umowy "
+            "z chwili naliczenia (pozycje sprzed migracji 0343): "
+            f"{wykaz_rodzaju}. Program nie zgaduje rodzaju z bieżącej karty umowy, a zatwierdzonej listy nie zmienia.",
+            kod="place.pit11",
+        )
     if bez_podzialu:
         wykaz = ", ".join(f"lista za {p.miesiac_naleznosci} (pozycja nr {p.pozycja_id})" for p in bez_podzialu)
         raise NieprawidloweDaneError(
@@ -6229,6 +6246,12 @@ def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, De
     a próg bierze się z rejestru na dzień miesiąca należności, jak przy zapisie pozycji."""
     sumy: dict[int, Decimal] = {}
     for poz in place_pit8ar.pozycje_zatwierdzone_roku(conn, rok):
+        if poz.rodzaj is None:
+            raise NieprawidloweDaneError(
+                f"Lista za {poz.miesiac_naleznosci} sprzed migracji 0343 nie ma zapisanego rodzaju umowy z chwili "
+                "naliczenia. Program nie zgaduje go z bieżącej karty, więc ryczałt 12 % za ten rok nie powstaje.",
+                kod="place.pit8ar",
+            )
         if kartoteka.pozycja_idzie_ryczaltem(
             conn,
             ubezpieczony_id=poz.ubezpieczony_id,

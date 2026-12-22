@@ -265,19 +265,24 @@ def wstaw_pozycje(
     godziny: Decimal | None,
     dni_przepracowane: int | None,
     podstawa_zaliczki: str,
+    rodzaj_umowy: str,
+    rodzaj_152_154: str | None,
 ) -> int:
     """Zapisuje pozycję z kwotami `place.obliczenia.WynikPozycji` jako słownikiem
     po nazwach z `KWOTY_POZYCJI`. Kod tytułu wstawia dopiero zatwierdzenie.
     `godziny` to wejście pozycji, zapisane z dwoma miejscami po przecinku.
     Przed przecinkiem są co najmniej dwie cyfry (zero wiodące przy jednocyfrowych), bo CHECK
-    kolumny `godziny` z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”."""
+    kolumny `godziny` z migracji 0147 odrzuca zapis jednej cyfry, np. „4.00”.
+    `rodzaj_umowy` i `rodzaj_152_154` to rodzaj umowy i punkt zwolnienia z chwili naliczenia (migracja 0343):
+    PIT-11 i PIT-8AR czytają je z pozycji, a nie z bieżącej karty."""
     nazwy = (*KWOTY_POZYCJI, *KWOTY_MIESIECZNE)
     kolumny = ", ".join(nazwy)
     placeholdery = ", ".join("?" for _ in nazwy)
     wartosci = [str(kwoty[nazwa]) for nazwa in nazwy]
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
-        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki) VALUES (?, ?, {placeholdery}, ?, ?, ?, ?)",
+        f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, rodzaj_umowy, rodzaj_152_154) "
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -286,6 +291,8 @@ def wstaw_pozycje(
             None if godziny is None else f"{godziny:05.2f}",
             dni_przepracowane,
             podstawa_zaliczki,
+            rodzaj_umowy,
+            rodzaj_152_154,
         ),
     )
     return wymagany_lastrowid(kursor)

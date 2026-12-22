@@ -665,6 +665,19 @@ def test_pozycja_bez_podzialu_zasilku_odmawia_pit11_zamiast_zera(tmp_path, conn,
     assert not any((tmp_path / "pit11").glob("*.xml"))
 
 
+def test_pozycja_sprzed_0343_bez_rodzaju_umowy_odmawia_pit11(tmp_path, conn, kontekst):
+    # Pozycja zatwierdzona przed migracją 0343 nie ma rodzaju umowy z chwili naliczenia. PIT-11 nie czyta go z karty:
+    # odmawia z komunikatem, a plik nie powstaje.
+    cfg = _cfg(tmp_path)
+    _zatwierdzona_lista_pracownika(cfg, conn, kontekst)
+    _adres_pracownika(cfg, conn, kontekst)
+    conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
+    with pytest.raises(NieprawidloweDaneError, match="sprzed migracji 0343") as blad:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
+    assert blad.value.kod == "place.pit11"
+    assert not any((tmp_path / "pit11").glob("*.xml"))
+
+
 def test_zwolnienie_zasilku_w_xml_p_113_i_p_117_poza_pracowymi():
     zwolnione = podatki_pit11.ZwolnieniePit11(
         razem=Decimal("3000"),
