@@ -42,6 +42,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -53,6 +54,7 @@ from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
+from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 from tests.pomocnicze_ile_odlozyc import (
     RACHUNEK_EUR,
     START_SPOLKI,
@@ -67,14 +69,14 @@ from tests.pomocnicze_ile_odlozyc import (
 _DZISIAJ = date(2026, 3, 25)
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, *, od: date = date(2026, 1, 1)) -> Konfiguracja:
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "dzialalnosc": {"data_rozpoczecia": od},
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
         },
@@ -511,7 +513,74 @@ def test_zestawienie_kwartalnika_liczy_vat_z_deklaracji_kwartalnej(tmp_path, con
     assert vat.roznica_tekst == "wyrównane"
 
 
-# --- wiele wpłat, wpływów, odmowy i spółka z kartoteką CIT -------------------
+# --- VAT kwartalnika w zestawieniu rocznym ----------------------------------
+
+
+def _profil_kwartalny(conn, *, od: date) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=od,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="kwartalna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
+    )
+
+
+def test_kwartalnik_zestawienie_bierze_p51_kwartalnej_a_nie_sume_miesiecy(tmp_path, conn):
+    """Kwartał I 2026: sprzedaż 1000 zł netto + 230 zł VAT w styczniu i w marcu, zakup 5000 zł netto + 1150 zł
+    VAT w lutym z pełnym odliczeniem. Deklaracja kwartalna: P_38 = 230 + 230 = 460,00 zł, P_48 = 1150,00 zł,
+    P_39 = 0 (firma czynna od 1.01.2026, poprzedniej deklaracji nie ma), więc P_51 = 0,00 zł, a nadwyżka
+    690,00 zł idzie do przeniesienia. Suma P_51 miesięcy (230 + 0 + 230 = 460) byłaby błędna: należność
+    kwartalnika to P_51 deklaracji kwartalnej w jej ostatnim miesiącu."""
+    cfg = _cfg(tmp_path)
+    _profil_kwartalny(conn, od=date(2026, 1, 1))
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/1", data="2026-01-10", nr_ksef="1234567890-20260110-ABCDEF123456-A1"
+        ),
+    )
+    rv.zasilanie_sprzedaz(
+        conn,
+        _dodaj_fakture_sprzedazy(
+            conn, numer="FV/2026/3", data="2026-03-10", nr_ksef="1234567890-20260310-ABCDEF123456-A2"
+        ),
+    )
+    rv.zasilanie_zakup(
+        conn,
+        _dodaj_fakture_zakupu(conn, netto="5000.00", vat="1150.00", data="2026-02-10"),
+        prawo_do_odliczenia="pelne",
+    )
+
+    kwartal = jpk_dane.zbierz_kwartal(conn, "2026-03", cfg=cfg).kwartal_dane
+    assert kwartal.p_53_nadwyzka_naliczonego == Decimal("690")
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert dane.do_miesiaca == "2026-03"
+    vat = dane.wiersze[0]
+    assert vat.nalezne.status == "kwota"
+    assert vat.nalezne.kwota == Decimal("0")
+
+
+def test_kwartalnik_z_nieznana_nadwyzka_ma_wiersz_vat_nieznany_z_powodem(tmp_path, conn):
+    """Firma czynna od 1.01.2025: za grudzień 2025 nie ma deklaracji w programie i nikt nie wpisał nadwyżki
+    (`jpk nadwyzka-otwarcia`), więc P_39 kwartału I 2026 jest nieznane. Wiersz VAT ma być „nieznana” z
+    powodem, a nie zerem."""
+    cfg = _cfg(tmp_path, od=date(2025, 1, 1))
+    _profil_kwartalny(conn, od=date(2025, 1, 1))
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    vat = dane.wiersze[0]
+    assert vat.nalezne.status == "nieznana"
+    assert "2025-12" in vat.nalezne.powod, vat.nalezne.powod
+
+
+# --- wiele wpłat, wpływy, odmowy i spółka z kartoteką CIT -------------------
 
 
 def test_dwie_wplaty_jednej_faktury_daja_vat_raz(tmp_path, conn):
@@ -858,10 +927,40 @@ def test_spolka_na_ryczalcie_nie_ma_zaliczek_cit(tmp_path, spolka):
     )
     (okres_id,) = [int(w[0]) for w in spolka.execute("SELECT id FROM okres_obrotowy")]
 
-    assert uslugi_cit.miesiace_zaliczek(spolka, okres_id=okres_id) == ()
+    assert uslugi_cit.miesiace_zaliczek(cfg, spolka, okres_id=okres_id) == ()
     wynik = uslugi_zaleglosci.zaleglosci(cfg, spolka, dzisiaj=date(2027, 6, 1))
     assert not [z for z in wynik.pozycje if z.obowiazek == "Zaliczka CIT"]
     assert not [n for n in wynik.nie_sprawdzono if n.obowiazek == "zaliczka CIT"]
+
+
+@pytest.mark.parametrize(
+    ("start", "oczekiwane"),
+    [
+        # Rok rozpoczęcia to 2027 (okres 1.01-31.12.2027): kwartały kalendarzowe, granice w marcu, czerwcu,
+        # wrześniu i grudniu (art. 25 ust. 1b).
+        (date(2027, 1, 1), ("2027-03", "2027-06", "2027-09", "2027-12")),
+        # Spółka zaczęła w 2026, więc 2027 to rok poza rozpoczęciem: kwartały nie przysługują, zaliczki
+        # miesięczne, czyli 12 miesięcy (art. 25 ust. 1a).
+        (date(2026, 6, 1), tuple(f"2027-{m:02d}" for m in range(1, 13))),
+    ],
+)
+def test_rozpoczynajacy_kwartalne_zaliczki_tylko_w_roku_rozpoczecia(tmp_path, spolka, start, oczekiwane):
+    """C062#6: kartoteka „rozpoczynający” z zaliczkami kwartalnymi dawała kwartały także w drugim roku. Lista
+    miesięcy (`uslugi.cit.miesiace_zaliczek`) teraz zależy od daty rozpoczęcia z configu. Dla 2027 ręcznie:
+    kwartały kalendarzowe kończą się w marcu, czerwcu, wrześniu i grudniu, czyli 4 miesiące. Dla roku poza
+    rozpoczęciem 12 miesięcy. Bez poprawki drugi przypadek dostawał 4 miesiące i test jest czerwony."""
+    cfg = _cfg_spolki(tmp_path / "spolka", start=start)
+    uslugi_cit.ustal_profil(
+        spolka,
+        kontekst=kontekst_testowy("kartoteka CIT"),
+        obowiazuje_od=START_SPOLKI,
+        status_podatnika="rozpoczynajacy",
+        czestotliwosc_zaliczek="kwartalna",
+        podstawa="Rozpoczęcie działalności, art. 25 ust. 1b ustawy o CIT",
+    )
+    (okres_id,) = [int(w[0]) for w in spolka.execute("SELECT id FROM okres_obrotowy")]
+
+    assert uslugi_cit.miesiace_zaliczek(cfg, spolka, okres_id=okres_id) == oczekiwane
 
 
 def test_cit_okres_dluzszy_niz_rok_wplaty_z_tego_samego_okresu_odejmuja_sie(tmp_path):

@@ -57,7 +57,7 @@ class EkranFakturyKorekty(QWidget):
         self._data_wystawienia = QLineEdit()
         self._data_wystawienia.setPlaceholderText("RRRR-MM-DD")
         self._termin = QLineEdit()
-        self._termin.setPlaceholderText("RRRR-MM-DD (tylko ROZ w księgach spółki)")
+        self._termin.setPlaceholderText("RRRR-MM-DD (FV i ROZ w księgach spółki; FV i ROZ z art. 19a także w JDG)")
         self._pozycje = QPlainTextEdit()
         self._pozycje.setPlaceholderText("LP:NETTO w każdym wierszu, np. 1:900,00 (FV i ROZ)")
         self._kwota_zaplaty = QLineEdit()

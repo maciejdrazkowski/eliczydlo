@@ -85,6 +85,8 @@ def _zasiej_i_wygeneruj(repo: Path) -> Path:
     rv.zasilanie_sprzedaz(polaczenie, f_zwolniona)
     rv.zasilanie_zakup(polaczenie, f_zakup, prawo_do_odliczenia="pelne")
     polaczenie.close()
+    # Firma od 14.07.2026 nie ma w programie deklaracji za wrzesień, więc P_39 października wpisuje człowiek (zero).
+    assert _uruchom(repo, "jpk", "nadwyzka-otwarcia", "--okres", _OKRES, "--kwota", "0") == 0
     assert _uruchom(repo, "jpk", "v7m", "--okres", _OKRES) == 0
     wiersz = _polacz(repo).execute(
         "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (_OKRES,)

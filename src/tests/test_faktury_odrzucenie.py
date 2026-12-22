@@ -21,7 +21,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from eliczydlo.bledy import FakturyError, KpirError
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
@@ -342,14 +342,17 @@ def test_wyslij_uznaje_odrzucenie_tylko_gdy_ksef_mowi_o_TEJ_fakturze():
             is None
         ), "brak informacji o fakturze znaczy NIE WIADOMO, a nie ODRZUCONA"
 
-def test_faktura_z_numerem_ksef_nie_jest_odrzucona_mimo_bledu_sesji():
-    """Sesja mogła paść po przyjęciu faktury. Uznanie takiej za odrzuconą
-    prowadziłoby wprost do wystawienia zastępczej dla faktury, która w
-    KSeF jest."""
+@pytest.mark.parametrize("kod", [410, 415, 430, 450])
+def test_faktura_z_numerem_ksef_nie_jest_odrzucona_mimo_kodu_odmowy(kod):
+    """Sesja mogła paść po przyjęciu faktury, a KSeF mógł odpowiedzieć kodem odmowy.
+    Faktura z numerem KSeF jest w KSeF, więc uznanie jej za odrzuconą prowadziłoby do
+    zastępczej, czyli drugiej faktury za tę samą sprzedaż. Każdy kod ze zbioru odmów
+    idzie tu razem z numerem: bez strażnika na `ksefNumber` zwrot byłby
+    `KSeF <kod>`, a test padłby."""
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(
             200,
-            json={"invoices": [{"ksefNumber": "KSEF-1", "status": {"code": 500, "description": "Błąd sesji"}}]},
+            json={"invoices": [{"ksefNumber": "KSEF-1", "status": {"code": kod, "description": "Odmowa"}}]},
         )
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
@@ -605,21 +608,59 @@ def test_zastepcza_z_inna_data_bez_ujecia_nie_wymaga_potwierdzenia(conn, cfg, mo
 
 
 def test_zastepcza_odmawia_przed_numerem_gdy_miesiac_ujecia_zamkniety(conn, cfg, monkeypatch):
-    """Zdjęcie ujęcia w zamkniętym miesiącu KPiR nie może się udać po wysyłce do KSeF,
-    więc odmowa idzie PRZED rezerwacją numeru: żadnej nowej faktury, żadnego wywołania KSeF."""
+    """Sprzedaż 25.08.2026 ujęta w sierpniu, sierpień zamknięty. Zastępcza z datą 2.09.2026 po
+    potwierdzeniu zmiany daty: kontrola KPiR września przechodzi, a zdjęcia ujęcia z zamkniętego sierpnia
+    nie wolno zrobić. Odmowa idzie PRZED rezerwacją numeru: kod `faktury.zastepcza_w_zamknietym_miesiacu`,
+    bez nowego wiersza i bez wysyłki do KSeF."""
     odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
     przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
 
     _podmien_wysylke(monkeypatch, [])
-    # Nowa faktura ma ten sam miesiąc, więc pierwsza odmawia kontrola księgowania przychodu.
-    with pytest.raises((FakturyError, KpirError), match="zamknięty"):
+    with pytest.raises(FakturyError, match="zamkniętym") as blad:
         uslugi_faktury.wystaw_i_zaksieguj(
-            cfg, conn, _zbuduj_dane,
+            cfg, conn, _zbuduj_dane_wrzesniowe_jdg,
             kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
             rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
-            zastepuje_fakture_id=odrzucona_id,
+            zastepuje_fakture_id=odrzucona_id, potwierdzono_zmiane_daty=True,
         )
+    assert blad.value.kod == "faktury.zastepcza_w_zamknietym_miesiacu"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == przed
+
+
+def _zasiej_wyslany_jpk(conn, okres: str) -> None:
+    """JPK_V7M za `okres` wysłany do produkcji (status 'wyslane'): to, co urząd już ma."""
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES (?, 'v7m.xml', '0', '0', '0', '0', '0', '0')",
+        (okres,),
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_wysylka (okres, tryb_autoryzacji, srodowisko, status) "
+        "VALUES (?, 'dane_autoryzujace', 'prod', 'wyslane')",
+        (okres,),
+    )
+    conn.commit()
+
+
+def test_zastepcza_odmawia_przed_numerem_gdy_jpk_za_miesiac_ujecia_wyslany(conn, cfg, monkeypatch):
+    """Sprzedaż 25.08.2026 ujęta w sierpniu, JPK_V7M za sierpień już wysłany. Zastępcza z datą 2.09.2026
+    po potwierdzeniu: zdjęcie ujęcia zmieniłoby okres, który urząd ma, więc odmowa PRZED numerem: kod
+    `faktury.zastepcza_po_wyslanym_jpk`, bez nowego wiersza i bez wysyłki do KSeF."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    _zasiej_wyslany_jpk(conn, "2026-08")
+    przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+
+    _podmien_wysylke(monkeypatch, [])
+    with pytest.raises(FakturyError, match="JPK_V7M za 2026-08") as blad:
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane_wrzesniowe_jdg,
+            kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+            rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id, potwierdzono_zmiane_daty=True,
+        )
+    assert blad.value.kod == "faktury.zastepcza_po_wyslanym_jpk"
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == przed
 
 def _repo_z_odrzucona(tmp_path: Path) -> Path:

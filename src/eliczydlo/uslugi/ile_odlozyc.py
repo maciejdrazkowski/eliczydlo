@@ -53,6 +53,7 @@ from eliczydlo.ksiegi import zamkniecie as ksiegi_zamkniecie
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.podatki import zaliczki_sposob
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
@@ -93,6 +94,8 @@ _KODY_NIEZNANEJ_CIT: frozenset[str] = frozenset(
         "podatki.cit_art38ae_poza_programem",
         "podatki.cit_stawka_bilansowa_nieustalona",
         "podatki.cit_wplata_na_granicy_okresow",
+        "podatki.cit_zyski_kapitalowe",
+        "podatki.cit_rozpoczynajacy_poza_rokiem",
         *ksiegi_zamkniecie.KODY_ODMOWY_PRZYCHODU_CIT,
     }
 )
@@ -670,44 +673,53 @@ def _sprawdz_okres_przed_zakonczeniem(cfg: Konfiguracja, okres: str) -> None:
         )
 
 
-def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Decimal:
-    """Suma należnego VAT za miesiące styczeń..`do_m`, liczona metodą podatnika tak jak
-    Płatności (`uslugi.rozliczenie._kwoty_vat_wg_metody`):
+def _vat_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> tuple[Decimal | None, str]:
+    """Należny VAT miesiąca `(kwota, "")` albo `(None, powód)`, gdy P_39 okresu jest nieznane. Podatnik kwartalny
+    ma jedną należność za kwartał (art. 103 ust. 2 ustawy o VAT): P_51 deklaracji kwartalnej w ostatnim miesiącu
+    kwartału, a w dwóch pierwszych zero."""
+    if rv_nabycie.okres_kwartalny(conn, okres):
+        if int(okres[5:7]) % 3:
+            return Decimal("0"), ""
+        kwartal = jpk_dane.zbierz_kwartal(
+            conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+        ).kwartal_dane
+        return jpk_dane.odczyt_lub_powod(
+            lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.p_51_do_zaplaty)
+        )
+    return jpk_dane.odczyt_lub_powod(
+        lambda: jpk_dane.nalezny_vat_po_obnizeniu(
+            conn,
+            okres,
+            jpk_dane.zbierz(
+                conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+            ).p_51_do_zaplaty,
+        )
+    )
 
-    - miesięczna: P_51 każdego miesiąca;
-    - kwartalna: P_51 deklaracji kwartalnej za każdy kwartał kończący się do `do_m`
-      (art. 103 ust. 2 ustawy o VAT). Miesiące 1-2 kwartału nie mają wpłaty, więc
-      nadwyżka zakupów kompensuje się w tym samym kwartale, a nie przepada w miesiącu;
-    - metoda nieznana (brak profilu): odmowa z powodem, nie miesięczna liczba.
 
-    Miesiące sprzed rozpoczęcia działalności nie mają VAT-u i są pomijane. Puste
-    rejestry miesiąca to prawdziwe zero należnego."""
+def _vat_nalezny(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, do_m: int) -> Skladnik:
+    """Suma P_51 miesięcy styczeń..`do_m` — ta sama wielkość, którą
+    pokazuje zakładka Płatności i krok 4/6. Puste rejestry miesiąca to
+    prawdziwe zero należnego. Miesiąc z nieznanym P_39 czyni całą sumę nieznaną z jego powodem:
+    suma z nieznanym składnikiem nie jest sumą. Okres bez obowiązku JPK_V7 nie wnosi nic, a bez profilu
+    metoda (miesiąc albo kwartał) jest nieznana, więc jest odmowa zamiast miesięcznej liczby."""
     suma = Decimal("0")
     for m in range(1, do_m + 1):
         okres = f"{rok}-{m:02d}"
         if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
             continue
-        metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
-        if metoda is None:
+        if podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia) is None:
             raise PodatkiError(
                 f"Brak profilu podatkowego obejmującego okres {okres} — program nie może "
                 "rozstrzygnąć, czy VAT jest miesięczny, czy kwartalny (art. 99 ust. 2 i 3 "
                 "ustawy o VAT). Uzupełnij profil w kartotece („Profile podatkowe”).",
                 kod="ile_odlozyc.metoda_vat_nieustalona",
             )
-        if metoda and m % 3 != 0:
-            continue
-        if metoda:
-            kwartal = jpk_dane.zbierz_kwartal(
-                conn, okres, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
-            )
-            p_51 = kwartal.kwartal_dane.p_51_do_zaplaty
-        else:
-            p_51 = jpk_dane.zbierz(
-                conn, okres, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
-            ).p_51_do_zaplaty
-        suma += jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, p_51)
-    return suma
+        kwota, powod = _vat_miesiaca(cfg, conn, okres)
+        if kwota is None:
+            return Skladnik.nieznana(powod)
+        suma += kwota
+    return Skladnik.kwota_z(suma)
 
 
 def _okres_obrotowy_miesiaca(
@@ -754,9 +766,7 @@ def _cit_wiersz(
             None,
         )
     try:
-        miesiace = uslugi_cit.miesiace_zaliczek(
-            conn, okres_id=okres_obrotowy.id
-        )
+        miesiace = uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres_obrotowy.id)
         zaliczka_months = [m for m in miesiace if m <= ostatni_miesiac]
         if not zaliczka_months:
             return Skladnik.kwota_z(Decimal("0")), Decimal("0"), None
@@ -829,7 +839,7 @@ def zestawienie_roczne(
     # Brak stawki limitu albo przekroczenie bez pewnego wyniku: należny VAT
     # nie jest znany, więc wiersz jest „nieznany” z powodem, a nie zerem.
     try:
-        vat_nalezne = Skladnik.kwota_z(_vat_nalezny(cfg, conn, rok, do_m_naleznych))
+        vat_nalezne = _vat_nalezny(cfg, conn, rok, do_m_naleznych)
     except PodatkiError as blad:
         vat_nalezne = Skladnik.nieznana(str(blad))
     vat_wplacone = wplaty.suma_zaplacona_za_okresy_do(

@@ -271,6 +271,41 @@ def test_filtr_statusu_rozdziela_udane_od_nieudanych(conn: sqlite3.Connection):
     assert all(w.udana is True for w in udane.wpisy)
 
 
+def test_zakonczenie_zdalne_z_wynikiem_blad_jest_nieudane(conn: sqlite3.Connection):
+    """Odmowa adaptera zostawia `zdalne.zakonczenie` bez sufiksu, z `wynik` blad.
+    Rêcznie: dwa wpisy zakończenia, jeden z blad (nieudany), jeden z ok (udany)."""
+    _wstaw(
+        conn,
+        ts="2026-08-01T10:00:00.000Z",
+        operacja="zdalne.zakonczenie",
+        encja="polecenie_zdalne",
+        dane_po='{"nazwa": "sprawdz_kontrahenta", "wynik": "blad"}',
+    )
+    _wstaw(
+        conn,
+        ts="2026-08-02T10:00:00.000Z",
+        operacja="zdalne.zakonczenie",
+        encja="polecenie_zdalne",
+        dane_po='{"nazwa": "sprawdz_kontrahenta", "wynik": "ok"}',
+    )
+
+    nieudane = historia.strona(conn, filtr=historia.FiltrHistorii(status="nieudane"))
+    udane = historia.strona(conn, filtr=historia.FiltrHistorii(status="udane"))
+
+    assert nieudane.liczba_wszystkich == 1
+    assert [w.udana for w in nieudane.wpisy] == [False]
+    assert udane.liczba_wszystkich == 1
+    assert [w.udana for w in udane.wpisy] == [True]
+
+
+def test_wynik_blad_poza_zakonczeniem_zdalnym_nie_czyni_operacji_nieudana(conn: sqlite3.Connection):
+    _wstaw(conn, ts="2026-08-01T10:00:00.000Z", operacja="ksef_pull", dane_po='{"wynik": "blad"}')
+
+    wynik = historia.strona(conn, filtr=historia.FiltrHistorii(status="nieudane"))
+
+    assert wynik.liczba_wszystkich == 0
+
+
 def test_filtry_lacza_sie_koniunkcja(conn: sqlite3.Connection):
     _wstaw(conn, ts="2026-08-01T10:00:00.000Z", operacja="a.nieudana", source="gui")
     _wstaw(conn, ts="2026-08-02T10:00:00.000Z", operacja="b.nieudana", source="cli")

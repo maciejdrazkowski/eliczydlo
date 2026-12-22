@@ -83,10 +83,12 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
         "dzien_obowiazku_importu",
+        "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
         "pobierz_plik_configu_podmiotu",
         "lista_umow_placowych",
+        "dane_zgloszenia_osoby_stan",
         "lista_umow",
         "lista_pozycji_kartoteki",
         "lista_szablonow_cyklicznych",
@@ -100,7 +102,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "stan_podatkow_lokalnych",
         "stan_czynnosci_cywilnoprawnych",
         "nieobecnosci_miesiaca_dra",
-        "lista_list_plac",
+        "lista_list_plac_ze_stanem",
         "lista_pit11",
         "plik_pit11",
         "stan_ryczaltu_dywidendy",
@@ -333,6 +335,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zapisz_oswiadczenia_estonski",
     "zapisz_status_roku_estonski",
     "zapisz_przeksztalcenia",
+    "korekta_przeksztalcenia",
     "zapisz_spis_przeksztalcenia",
     "zaplac_podstawe_estonski",
     "cofnij_wplate_estonski",
@@ -374,6 +377,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "anuluj_dokument_wewnetrzny",
     "zapisz_przemieszczenie",
     "zamknij_wylaczenie",
+    "ustanie_wylaczenia",
     "zapisz_call_off",
     "przejecie_call_off",
     "powrot_call_off",
@@ -456,6 +460,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ujmij_zly_dlug",
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
+    "popraw_profil_podatkowy",
     "ustaw_metode_kasowa_profilu",
     "ustaw_rachunek_domyslny",
     "ustaw_walute_rachunku",
@@ -671,6 +676,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "wniosek_certyfikat_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wyslij_jpk_v7k": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wyslij_jpk_v7m": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    # Dopytanie o status przerwanej wysyłki: odpytuje bramkę, więc klienta HTTP dokłada wykonawca.
+    "dopytaj_status_jpk": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Odpowiednik `wystaw_fakture` z napisami formularza (ta sama droga co
     # rodzaj kolejki `faktura_wystaw`); klienta KSeF dokłada serwer.
     "wystaw_fakture_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
@@ -794,6 +801,9 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.
         "stornuj_dekret",
+        # Korekta daty wpisu przekształcenia zmienia datę, od której liczą się księgi, skutki CIT i wykaz, więc
+        # potwierdza się ją przed zapisem, jak cofnięcie zapłaty.
+        "korekta_przeksztalcenia",
     }
 )
 

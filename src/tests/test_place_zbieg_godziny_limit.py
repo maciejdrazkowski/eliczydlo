@@ -140,7 +140,7 @@ def test_zbieg_4950_w_2027_zlecenie_tylko_zdrowotna(tmp_path, conn, kontekst):
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="3000", godziny_tekst="90",
-    )
+    ).id
     assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "0.00"
     assert _kolumna(conn, pozycja_id, "rentowe_ubezpieczonego") == "0.00"
     assert _kolumna(conn, pozycja_id, "emerytalne_platnika") == "0.00"
@@ -201,7 +201,7 @@ def test_zlecenie_bez_zbiegu_nie_czyta_kartoteki(tmp_path, conn, kontekst):
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="3000", godziny_tekst="90",
-    )
+    ).id
     assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "292.80"
 
 
@@ -412,7 +412,7 @@ def test_zbieg_4950_w_spolce_podstawa_wpisana_przez_usluge_kartoteki(tmp_path, c
     pozycja_id = uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
         brutto_tekst="3000", godziny_tekst="90",
-    )
+    ).id
     assert _kolumna(conn, pozycja_id, "emerytalne_ubezpieczonego") == "0.00"
     assert _kolumna(conn, pozycja_id, "zdrowotna") == "270.00"
 

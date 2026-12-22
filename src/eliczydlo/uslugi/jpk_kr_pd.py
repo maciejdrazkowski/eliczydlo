@@ -93,10 +93,35 @@ def podmiot_firmy(cfg: Konfiguracja) -> jpk_kr_pd.Podmiot:
 
 
 def _sciezka_pliku(cfg: Konfiguracja, okres: OkresObrotowy) -> Path:
-    """Plik za okres w `biezace/<rok>/jpk`. Rok z końca okresu, jak w
+    """Plik złożenia pierwotnego za okres w `biezace/<rok>/jpk`. Rok z końca okresu, jak w
     `uslugi.cit`. Nazwa niesie daty okresu, więc dwa okresy nie kolidują."""
     katalog = cfg.sciezka("biezace") / str(okres.data_do.year) / "jpk"
     return katalog / f"JPK_KR_PD_{okres.data_od.isoformat()}_{okres.data_do.isoformat()}.xml"
+
+
+def _sciezka_korekty(zlozenie: Path, numer: int) -> Path:
+    """Plik korekty obok złożenia: `..._korekta.xml`, potem `..._korekta2.xml` i tak dalej."""
+    sufiks = "_korekta" if numer == 1 else f"_korekta{numer}"
+    return zlozenie.with_name(f"{zlozenie.stem}{sufiks}.xml")
+
+
+def _pierwsza_wolna_korekta(zlozenie: Path) -> Path:
+    """Pierwsza nazwa korekty, której nie ma na dysku. Plik złożenia i wcześniejsze korekty zostają bajt w bajt,
+    bo są dowodem tego, co poszło do urzędu."""
+    numer = 1
+    while _sciezka_korekty(zlozenie, numer).exists():
+        numer += 1
+    return _sciezka_korekty(zlozenie, numer)
+
+
+def _najnowszy_plik(zlozenie: Path) -> Path:
+    """Plik, który program pobiera i pokazuje za okres: ostatnia korekta, a bez korekty złożenie pierwotne."""
+    najnowszy = zlozenie
+    numer = 1
+    while _sciezka_korekty(zlozenie, numer).exists():
+        najnowszy = _sciezka_korekty(zlozenie, numer)
+        numer += 1
+    return najnowszy
 
 
 def _wymagaj_ksiag_handlowych(cfg: Konfiguracja) -> None:
@@ -145,7 +170,9 @@ def generuj(
 ) -> WynikGeneracjiKrPd:
     """Generuje JPK_KR_PD za okres. Odmowa z przyczyną, gdy cokolwiek nie
     przechodzi: okres, dekrety, konta, adres, zera bez potwierdzenia, zakres
-    spółki bez potwierdzenia, plik istniejący bez `nadpisz`, błąd XSD."""
+    spółki bez potwierdzenia, złożenie pierwotne istniejące bez `nadpisz`, korekta bez złożenia, błąd XSD.
+    Korekta (CelZlozenia 2) nigdy nie nadpisuje pliku: zapisuje się do pierwszej wolnej nazwy `_korekta`, `_korekta2`,
+    a flaga `nadpisz` jej nie dotyczy."""
     _wymagaj_ksiag_handlowych(cfg)
     with operacja(conn, kontekst), transakcja(conn):
         okres = okres_po_id(conn, okres_id)
@@ -189,25 +216,30 @@ def generuj(
                 kod="jpk.kr_pd_xsd",
             )
 
-        sciezka = _sciezka_pliku(cfg, okres)
-        istnieje = sciezka.exists()
-        if korekta and not istnieje:
-            raise KsiegiError(
-                "Korekta wymaga pliku za ten okres, który już zapisano. Za okres nie ma pliku, więc to "
-                "złożenie pierwsze: uruchom bez korekty.",
-                kod="ksiegi.jpk_kr_pd_korekta_bez_pliku",
-            )
-        if istnieje and not nadpisz:
-            raise KsiegiError(
-                f"Plik {sciezka.name} już istnieje. Nie nadpisuję go po cichu: "
-                "podaj --nadpisz, a zostanie to zapisane w dzienniku zdarzeń.",
-                kod="ksiegi.jpk_kr_pd_plik_istnieje",
-            )
+        zlozenie = _sciezka_pliku(cfg, okres)
+        if korekta:
+            if not zlozenie.exists():
+                raise KsiegiError(
+                    "Korekta wymaga pliku za ten okres, który już zapisano. Za okres nie ma pliku, więc to "
+                    "złożenie pierwsze: uruchom bez korekty.",
+                    kod="ksiegi.jpk_kr_pd_korekta_bez_pliku",
+                )
+            sciezka = _pierwsza_wolna_korekta(zlozenie)
+            nadpisano = False
+        else:
+            sciezka = zlozenie
+            nadpisano = sciezka.exists()
+            if nadpisano and not nadpisz:
+                raise KsiegiError(
+                    f"Plik {sciezka.name} już istnieje. Nie nadpisuję go po cichu: "
+                    "podaj --nadpisz, a zostanie to zapisane w dzienniku zdarzeń.",
+                    kod="ksiegi.jpk_kr_pd_plik_istnieje",
+                )
 
         sha256 = hashlib.sha256(xml_bytes).hexdigest()
         dziennik.zapisz(
             conn,
-            "jpk.kr_pd.nadpisanie" if istnieje else "jpk.kr_pd.generuj",
+            "jpk.kr_pd.korekta" if korekta else ("jpk.kr_pd.nadpisanie" if nadpisano else "jpk.kr_pd.generuj"),
             ENCJA_PLIKU,
             dane_po={
                 "sciezka": str(sciezka),
@@ -242,7 +274,7 @@ def generuj(
         xml_bytes=xml_bytes,
         dane=dane,
         ostrzezenia=dane.ostrzezenia,
-        nadpisano=istnieje,
+        nadpisano=nadpisano,
     )
 
 
@@ -356,10 +388,10 @@ def potwierdz_zakres(
 
 
 def sciezka_zapisanego(cfg: Konfiguracja, conn: sqlite3.Connection, okres_id: int) -> Path:
-    """Plik wygenerowany za okres, gotowy do pobrania. Odmawia, gdy go nie ma."""
+    """Plik wygenerowany za okres, gotowy do pobrania: ostatnia korekta, a bez korekty złożenie. Odmawia, gdy go nie ma."""
     _wymagaj_ksiag_handlowych(cfg)
     okres = okres_po_id(conn, okres_id)
-    sciezka = _sciezka_pliku(cfg, okres)
+    sciezka = _najnowszy_plik(_sciezka_pliku(cfg, okres))
     if not sciezka.exists():
         raise KsiegiError(
             f"Nie ma pliku JPK_KR_PD za okres „{okres.nazwa}”. Najpierw wygeneruj go.",

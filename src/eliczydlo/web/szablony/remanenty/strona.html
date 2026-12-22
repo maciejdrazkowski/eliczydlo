@@ -99,6 +99,17 @@
     <button type="submit">Zapisz spis z natury na dzień wpisu</button>
   </form>
   {% endif %}
+  {% if przeksztalcenie.data %}
+  <form method="post" action="/remanenty/przeksztalcenie/korekta" class="przeksztalcenie-korekta">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ przeksztalcenie.token_korekty }}">
+    <p class="pole"><label for="korekta-wpisu-przeksztalcenia">Poprawna data wpisu do KRS (błędny wpis zostaje w dzienniku)</label>
+    <input type="date" id="korekta-wpisu-przeksztalcenia" name="data" required></p>
+    <p class="pole"><label for="potwierdzenie-korekty-przeksztalcenia">Aby potwierdzić, wpisz: <code>{{ przeksztalcenie.fraza_korekty }}</code></label>
+    <input type="text" id="potwierdzenie-korekty-przeksztalcenia" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false"></p>
+    <button type="submit">Popraw datę wpisu</button>
+  </form>
+  {% endif %}
 </section>
 
 {% for f in formularze %}

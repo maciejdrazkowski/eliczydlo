@@ -22,7 +22,11 @@ from tests.conftest import kontekst_testowy, oznacz_podmiot, wstaw_rachunek_wlas
 
 
 def _dane(data: str):
-    return SimpleNamespace(data_sprzedazy=date.fromisoformat(data), data_wystawienia=date.fromisoformat(data))
+    return SimpleNamespace(
+        data_sprzedazy=date.fromisoformat(data),
+        data_wystawienia=date.fromisoformat(data),
+        usluga_okresowa=False,
+    )
 
 
 def _ustaw_dzien(monkeypatch, dzien: str) -> None:

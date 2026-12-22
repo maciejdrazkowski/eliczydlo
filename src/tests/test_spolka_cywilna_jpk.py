@@ -136,3 +136,63 @@ def test_jpk_st_spolki_bez_podatnika_ma_osobe_niefizyczna(tmp_path) -> None:
     assert korzen.find("jpk:Podmiot1/jpk:OsobaNiefizyczna/jpk:PelnaNazwa", namespaces=ns).text == NAZWA_SPOLKI
     assert korzen.find("jpk:Podmiot1/jpk:OsobaFizyczna", namespaces=ns) is None
     assert korzen.find("jpk:Podmiot1/jpk:ZnacznikST", namespaces=ns).text == "2"
+
+
+def _zasil_spolke_2027(conn) -> None:
+    """Rok 2027 spółki z jedną sprzedażą i zamkniętymi miesiącami, tak jak w teście `jpk.pkpir.generuj`."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2027, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102",
+    )
+    kontrahenci_cache.zapisz(
+        conn, nip="1111111111", adres="ul. Kontrahencka 2, 00-002 Testowo", nazwa="Kontrahent Testowy"
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2027,
+        miesiac="2027-01",
+        data_zdarzenia=date(2027, 1, 15),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Kontrahent Testowy",
+        opis="Usługa",
+        kwota_netto=Decimal("20000.00"),
+        nip_pracodawcow=[],
+    )
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2027-{m:02d}")
+    zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=2027, data_spisu=date(2027, 12, 31), wartosc=Decimal("0"))
+
+
+def test_jpk_pkpir_spolki_przez_usluge_wybiera_osobe_niefizyczna_z_configu(tmp_path) -> None:
+    """Okno i CLI wołają `uslugi.jpk.generuj_pkpir`, nie `jpk.pkpir.generuj`. To ta usługa wybiera osobę niefizyczną
+    po `cfg.forma_prawna` i bierze NIP oraz pełną nazwę z configu. Test nie podaje nazwy spółki sam."""
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "spolka_usluga.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn, nip=NIP_SPOLKI, nazwa=NAZWA_SPOLKI)
+    _zasil_spolke_2027(conn)
+    kontekst = Kontekst.nowy(entity_id=NIP_SPOLKI, source="test", reason="jpk pkpir spolki przez usluge")
+    try:
+        wynik = uslugi_jpk.generuj_pkpir(
+            cfg,
+            conn,
+            2027,
+            kontekst=kontekst,
+            data_wytworzenia=datetime(2027, 2, 1, 9, 0, tzinfo=UTC),
+        )
+    finally:
+        conn.close()
+
+    korzen = etree.fromstring(wynik.xml_bytes)
+    assert korzen.xpath("//*[local-name()='OsobaFizyczna']") == []
+    assert korzen.xpath("//*[local-name()='OsobaNiefizyczna']/*[local-name()='NIP']/text()") == [NIP_SPOLKI]
+    assert korzen.xpath("//*[local-name()='OsobaNiefizyczna']/*[local-name()='PelnaNazwa']/text()") == [NAZWA_SPOLKI]

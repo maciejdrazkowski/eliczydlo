@@ -139,8 +139,21 @@ def test_ksiegowanie_pominietej_konczy_sie_bledem_a_nie_tracebackiem(repo, capsy
     _uruchom(repo, "ksef", "pomin", "--faktura-id", "1", "--powod", "wydatek prywatny")
     capsys.readouterr()
 
+    # Kolumna i odliczenie są podane, więc odmowa idzie z pominięcia, a nie z braku wyboru (ten brak
+    # program zgłasza osobno, zanim sięgnie do bazy).
     kod = _uruchom(
-        repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", _OKRES
+        repo,
+        "kpir",
+        "zaksieguj",
+        "zakup",
+        "--faktura-id",
+        "1",
+        "--miesiac",
+        _OKRES,
+        "--kolumna",
+        "15",
+        "--odliczenie",
+        "pelne",
     )
     wyjscie = capsys.readouterr().out
     assert kod == 1
@@ -154,6 +167,32 @@ def test_ksiegowanie_pominietej_konczy_sie_bledem_a_nie_tracebackiem(repo, capsy
     ).fetchone()[0]
     conn.close()
     assert zaksiegowane == 0
+
+def test_kwarantanna_xsd_konczy_sie_bledem_i_nie_ksieguje_do_kpir(repo, capsys):
+    """Faktura z KSeF z błędem XSD FA(3) nie wchodzi do KPiR z wiersza poleceń: odmowa wychodzi jako
+    BŁĄD z kodem 1, bez wpisu KPiR i bez wiersza rejestru VAT."""
+    conn = _polaczenie(repo)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'blad' WHERE id = 1")
+    conn.commit()
+    conn.close()
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo, "kpir", "zaksieguj", "zakup", "--faktura-id", "1", "--miesiac", _OKRES,
+        "--kolumna", "15", "--odliczenie", "pelne",
+    )
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert wyjscie.startswith("BŁĄD (rejestr VAT):") and "walidacji XSD" in wyjscie
+
+    conn = _polaczenie(repo)
+    zaksiegowane = conn.execute(
+        "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_zakupu'"
+    ).fetchone()[0]
+    rejestr = conn.execute("SELECT COUNT(*) FROM rejestr_vat_zakup").fetchone()[0]
+    conn.close()
+    assert zaksiegowane == 0 and rejestr == 0
+
 
 def test_pomin_nieistniejacej_faktury_konczy_sie_kodem_1(repo, capsys):
     assert (

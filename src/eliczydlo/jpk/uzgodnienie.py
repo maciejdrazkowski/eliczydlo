@@ -11,7 +11,10 @@ Po stronie JPK wchodzą też raporty kasy (RO), a po stronie KPiR przychód bez 
 w miesiącu wystawienia, a w KPiR dopiero jako pełne netto zamówienia w fakturze ROZ.
 
 `jpk` jest czystym konsumentem — ten moduł tylko czyta
-`kpir_wpis` i `rejestr_vat_sprzedaz`, niczego nie zapisuje."""
+`kpir_wpis` i `rejestr_vat_sprzedaz`, niczego nie zapisuje.
+
+Faktury do paragonu (FP) nie wchodzą do sumy osobno ani do dopasowania z KPiR: ich sprzedaż jest
+w raporcie kasy RO, tak jak w JPK_V7M."""
 
 from __future__ import annotations
 
@@ -109,8 +112,9 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     suma_kpir = sum((_dec(w["kol9_wartosc_sprzedanych_towarow"]) for w in wpisy_kpir), Decimal("0"))
 
     faktury_w_rejestrze: dict[int, _FakturaRejestru] = {}
+    fp_numery: list[str] = []
     for r in conn.execute(
-        "SELECT r.faktura_sprzedazy_id, r.k_10, r.k_11, r.k_13, r.k_15, r.k_17, r.k_19, "
+        "SELECT r.faktura_sprzedazy_id, r.typ_dokumentu, r.k_10, r.k_11, r.k_13, r.k_15, r.k_17, r.k_19, "
         "r.k_21, r.k_22, f.numer, f.seria, kor.seria AS seria_korygowanej, f.waluta, f.netto_pln_kpir "
         "FROM rejestr_vat_sprzedaz AS r "
         "JOIN faktura_sprzedazy AS f ON f.id = r.faktura_sprzedazy_id "
@@ -118,6 +122,11 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
         "WHERE r.okres = ?",
         (okres,),
     ).fetchall():
+        if r["typ_dokumentu"] == "FP":
+            # Faktura do paragonu: jej sprzedaż jest już w raporcie kasy RO (wchodzi do sumy niżej), więc
+            # nie liczy się drugi raz ani nie szuka wpisu w KPiR, którego z założenia nie ma.
+            fp_numery.append(r["numer"])
+            continue
         faktury_w_rejestrze[r["faktura_sprzedazy_id"]] = _FakturaRejestru(
             numer=r["numer"],
             podstawa=_podstawa(r),
@@ -142,6 +151,11 @@ def uzgodnij(conn: sqlite3.Connection, okres: str) -> RaportUzgodnienia:
     faktury_dopasowane: set[int] = set()
     kpir_na_fakture: dict[int, Decimal] = {}
     bez_faktury_kpir = Decimal("0")
+    if fp_numery:
+        wyjasnienia.append(
+            f"faktury do paragonu FP w okresie ({', '.join(fp_numery)}): sprzedaż już w raporcie kasy RO, "
+            "poza sumą JPK i poza dopasowaniem do KPiR."
+        )
 
     for w in wpisy_kpir:
         kwota = _dec(w["kol9_wartosc_sprzedanych_towarow"])

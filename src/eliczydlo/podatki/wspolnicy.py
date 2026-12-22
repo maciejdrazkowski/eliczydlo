@@ -491,6 +491,13 @@ def _skladki_narastajaco(conn: sqlite3.Connection, wspolnik_id: int, miesiac: st
     return spoleczne, zdrowotna, brak
 
 
+def _ponad_grosze(kwota: Decimal) -> bool:
+    """Czy liczba ma więcej miejsc po przecinku niż dwa. Wykładnik liczby skończonej to liczba całkowita;
+    dla NaN i Infinity Decimal podaje napis, więc napis także odmawia (bez porównania napisu z liczbą)."""
+    wykladnik = kwota.as_tuple().exponent
+    return not isinstance(wykladnik, int) or wykladnik < -2
+
+
 def zapisz_skladki(
     conn: sqlite3.Connection,
     *,
@@ -504,12 +511,17 @@ def zapisz_skladki(
     Odmawia, gdy zaliczka wspólnika za ten miesiąc albo późniejszy już została policzona: zaliczka zapisana raz
     odlicza te składki od dochodu narastająco, więc ich zmiana zmieniłaby zapisane liczenie."""
     wspolnik = _wspolnik_po_id(conn, wspolnik_id)
+    if not spoleczne.is_finite() or not zdrowotna.is_finite():
+        raise NieprawidloweDaneError(
+            "Składka musi być liczbą skończoną. Podaj kwotę w złotych i groszach, np. 1234,56.",
+            kod="spolka.skladki_nieskonczone",
+        )
     if spoleczne < 0 or zdrowotna < 0:
         raise NieprawidloweDaneError(
             "Składki nie mogą być ujemne. Pusta albo ujemna kwota to odmowa; zero wpisz jako 0.",
             kod="spolka.skladki_ujemne",
         )
-    if spoleczne.as_tuple().exponent < -2 or zdrowotna.as_tuple().exponent < -2:
+    if _ponad_grosze(spoleczne) or _ponad_grosze(zdrowotna):
         raise NieprawidloweDaneError(
             "Składka podana z większą liczbą groszy niż dwie. Podaj kwotę w złotych i groszach, np. 1234,56.",
             kod="spolka.skladki_grosze",
