@@ -1278,6 +1278,46 @@ def test_faktura_odrzucona_przez_ksef_nie_ma_d_12_i_nie_odmawia():
     assert dekret.d_11_grosze == 100000
 
 
+def test_korekta_bez_pierwszego_pliku_odmawia_i_nie_zapisuje_dziennika(spolka_jpk):
+    """C030#7: CelZlozenia 2 wymaga zapisanego pliku za okres. Bez niego program odmawia, a nie
+    wypuszcza korektę bez złożenia pierwszego. Bez poprawki generowanie przechodzi, więc test jest czerwony."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        uslugi_jpk_kr_pd.generuj(
+            cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+            data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+        )
+
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_korekta_bez_pliku"
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == przed
+
+
+def test_korekta_po_zapisanym_pliku_niesie_cel_zlozenia_2(spolka_jpk):
+    """C030#7: po zapisanym pierwszym pliku korekta z `nadpisz` daje CelZlozenia 2 w pliku, a pierwszy plik
+    ma 1. Znacznik sprawdzam w XML wynikowym, nie w parametrze."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    korekta = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, nadpisz=True, korekta=True,
+    )
+
+    cel = "//*[local-name()='CelZlozenia']/text()"
+    assert etree.fromstring(pierwszy.xml_bytes).xpath(cel) == ["1"]
+    assert etree.fromstring(korekta.xml_bytes).xpath(cel) == ["2"]
+
+
 def test_faktura_offline_komunikat_bez_dosylki_nie_ma_d_12():
     # C030#4: tryb „komunikat” nie ma dosyłki (art. 106nha pkt 2), więc numeru KSeF nie ma i nie będzie.
     dekret = _faktura_wystawiona(fs_status="offline", fs_offline_przypadek="komunikat", nr_ksef=None)
