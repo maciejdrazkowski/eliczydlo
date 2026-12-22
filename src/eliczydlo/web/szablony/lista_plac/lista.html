@@ -179,6 +179,17 @@
   </details>
   {% endif %}
 
+  {% if wybrana %}
+  <details class="sekcja">
+    <summary>Wpisz brutto z praw autorskich pozycji</summary>
+    <p class="przytlumiony">Dla pozycji z KUP twórcy sprzed migracji 0343, która ma KUP z praw autorskich, a kwoty brutto z tych praw nie ma w programie. Kwoty nie wylicza z KUP: wpisz ją z dokumentów. Numer pozycji z pierwszej kolumny tabeli. Kwoty wynagrodzenia pozycji to nie zmienia; nie może być większa od brutto pozycji.</p>
+    {% call formularz("/lista-plac/pozycja-autorskie", "wynik-pozycja-autorskie", token_pozycja_autorskie, "Wpisz kwotę") %}
+      {{ pole("pozycja_id", "Numer pozycji", podpowiedz="np. 12", prefiks="autorskie-") }}
+      {{ pole("kwota", "Brutto z praw autorskich (zł)", podpowiedz="np. 2000,00", prefiks="autorskie-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+
   {% if wybrana and wybrana.zatwierdzona %}
   <details class="sekcja">
     <summary>Przekazanie wpłat PPK</summary>

@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal
 
 from eliczydlo.core import db
+from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.formaty import kwota_do_przelewu
 from eliczydlo.kpir import model as kpir_model
 from tests.conftest import czas_pracy_tak, kontekst_testowy
@@ -753,3 +754,57 @@ def test_przycisk_zaksiegowania_nazywa_zatwierdzona_liste_numerem_i_miesiacem(kl
     odp = klient.get(f"{URL}?lista={lista_id}")
 
     assert "Zaksięguj listę nr 11/2026 za 2026-11" in odp.text
+
+
+def _udaj_pozycje_sprzed_0343(ustawienia, pozycja_id: int) -> None:
+    """Pozycja sprzed migracji 0343 ma `autorskie` = 0, a KUP z praw autorskich zostaje (liczył się przy naliczeniu)."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        conn.execute("UPDATE pozycja_listy_plac SET autorskie = '0' WHERE id = ?", (pozycja_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pokrywa_mutacje("ustaw_autorskie_pozycji_listy_plac")
+def test_brutto_z_praw_autorskich_ze_strony_wpisuje_kwote_i_odmawia_ponad_brutto(klient, konto, csrf_sesji, ustawienia):
+    """Pozycja 6000,00 z KUP twórcy, brutto z praw autorskich zerowane jak po migracji 0343. Ponad brutto pozycji
+    (7000,00) to odmowa bez śladu; 1000,00 zapisuje się w `autorskie` i w dzienniku z dawną wartością zero."""
+    _umowa(klient, csrf_sesji, kup="tworca")
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "autorskie": "1000,00",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    _udaj_pozycje_sprzed_0343(ustawienia, pozycja_id)
+
+    odp = klient.post(
+        f"{URL}/pozycja-autorskie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pa1", "pozycja_id": str(pozycja_id), "kwota": "7000,00"},
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "jest większe od brutto pozycji" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [("0",)]
+
+    odp = klient.post(
+        f"{URL}/pozycja-autorskie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pa2", "pozycja_id": str(pozycja_id), "kwota": "1000,00"},
+    )
+    assert "Wpisano brutto z praw autorskich" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [("1000.00",)]
+    assert wiersze(
+        ustawienia,
+        "SELECT json_extract(dane_przed, '$.autorskie'), json_extract(dane_po, '$.autorskie') "
+        "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie'",
+    ) == [("0", "1000.00")]

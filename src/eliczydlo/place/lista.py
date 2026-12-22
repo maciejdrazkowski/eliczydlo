@@ -715,6 +715,16 @@ def ustaw_rodzaj_umowy(conn: sqlite3.Connection, pozycja_id: int, rodzaj: str, o
     return kursor.rowcount
 
 
+def ustaw_autorskie(conn: sqlite3.Connection, pozycja_id: int, nowa: str, obecny: str) -> int:
+    """Zapisuje brutto z praw autorskich pozycji, o ile nadal ma wartość `obecny`. Zwraca liczbę zmienionych wierszy.
+    Pozostałych kwot pozycji nie rusza."""
+    kursor = conn.execute(
+        "UPDATE pozycja_listy_plac SET autorskie = ? WHERE id = ? AND autorskie = ?",
+        (nowa, pozycja_id, obecny),
+    )
+    return kursor.rowcount
+
+
 def okresy_bez_rodzaju(conn: sqlite3.Connection) -> dict[str, tuple[int, ...]]:
     """Miesiące wypłaty ('RRRR-MM') ZATWIERDZONYCH list, w których pozycja z podstawą zaliczki rezydenta nie ma
     rodzaju umowy: pozycja sprzed migracji 0343 albo rodzaj zmieniony na karcie po naliczeniu (migracja 0343 uzupełnia
