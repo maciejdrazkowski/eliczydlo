@@ -198,6 +198,55 @@ def test_zmiana_statusu_nieistniejacego_wpisu_wraca_jako_odmowa_bez_zmian(klient
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
 
 
+def _przeladowanie_widoku(odpowiedz) -> bool:
+    """Po sukcesie odpowiedź każe przeglądarce przeładować widok (`HX-Refresh`), jak przy `odswiez_widok`."""
+    return odpowiedz.headers.get("HX-Refresh") == "true"
+
+
+def test_dwa_rozne_zlozenia_po_kolei_zapisuja_oba_po_przeladowaniu_widoku(klient, csrf_sesji, baza_ksiegowa):
+    """W49 uwaga 6: po udanym odnotowaniu odpowiedź przeładowuje widok, więc następne złożenie z tego samego ekranu
+    idzie świeżym tokenem z GET, a nie zużytym tokenem, który wracałby jako powtórka bez zapisu. Ręcznie: dwa
+    wiersze w rejestrze, czyli dwa złożenia po kolei."""
+    pierwszy = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
+    assert _przeladowanie_widoku(pierwszy)
+    nowy = _token_oob(klient.get(f"/wysylki?okres={OKRES}").text, "tok-odnotuj")
+    assert nowy is not None and nowy != TOKEN
+    drugi = klient.post(
+        "/wysylki/odnotuj",
+        data=_dane(
+            csrf_sesji,
+            token_operacji=nowy,
+            identyfikator="DRA-2026-09-002",
+            zlozono="2026-10-06 09:00",
+        ),
+    )
+    assert "Odnotowano złożenie ZUS DRA" in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(2,)]
+
+
+def test_dwie_zmiany_statusu_po_kolei_zapisuja_obie_po_przeladowaniu_widoku(klient, csrf_sesji, baza_ksiegowa):
+    """W49 uwaga 6, przy zmianie statusu: po sukcesie widok się przeładowuje, więc kolejna zmiana idzie nowym tokenem.
+    Ręcznie: status „odrzucone”, potem „przyjęte”: dwie zmiany w dzienniku, wiersz kończy na „przyjęte”."""
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
+    [(zlozenie_id,)] = wiersze(baza_ksiegowa, "SELECT id FROM zlozenie")
+    przed = liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony")
+    pierwszy = klient.post(
+        "/wysylki/status", data=_dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id), status="odrzucone")
+    )
+    assert "Zmieniono status złożenia" in pierwszy.text
+    assert _przeladowanie_widoku(pierwszy)
+    nowy = _token_oob(klient.get(f"/wysylki?okres={OKRES}").text, "tok-status")
+    assert nowy is not None and nowy != TOKEN
+    drugi = klient.post(
+        "/wysylki/status",
+        data=_dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id), status="przyjete", token_operacji=nowy),
+    )
+    assert "Zmieniono status złożenia" in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT status FROM zlozenie") == [("przyjete",)]
+    assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 2
+
+
 def _token_oob(html: str, id_pola: str) -> str | None:
     """Token podmieniony w odpowiedzi przez `hx-swap-oob` dla pola o `id_pola`."""
     trafienie = re.search(rf'id="{re.escape(id_pola)}"[^>]*value="([^"]+)"', html)
