@@ -608,6 +608,20 @@ def test_pokaz_dane_wypelnia_uwage_terminow_i_blokady(qtbot):
 
     ekran = EkranPulpit()
     qtbot.addWidget(ekran)
+    # Najpierw pusta uwaga: etykieta ma być schowana. Bez tego kroku test nie odróżniłby „nie pokazano” od „pokazano”.
+    ekran.pokaz_dane(
+        DanePulpitu(
+            rok=2026,
+            stan=StanKsiegi(rok=2026, remanent_istnieje=True, miesiace=()),
+            terminy=(),
+            miesiace_bez_wpisow=(),
+            blokady=(),
+            automat_pobierania=None,
+            rodzaj_ksiegi="kpir",
+        )
+    )
+    assert ekran._uwaga_terminow.isHidden()
+
     ekran.pokaz_dane(
         DanePulpitu(
             rok=2026,
