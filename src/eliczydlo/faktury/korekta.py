@@ -36,6 +36,16 @@ _GROSZ = Decimal("0.01")
 _DOKLADNOSC_CENY = Decimal("0.00000001")
 
 
+def _cena_zwykla(cena: Decimal) -> Decimal:
+    """Najkrótszy zapis ceny z co najmniej dwoma miejscami po przecinku: `900.00000000` staje się `900.00`,
+    a `33.33333333` zostaje. Zero na końcu nie jest informacją, a KSeF czyta ceny jako zwykłe liczby."""
+    for miejsca in range(2, 9):
+        zwykla = cena.quantize(Decimal(1).scaleb(-miejsca))
+        if zwykla == cena:
+            return zwykla
+    return cena
+
+
 def _pozycje(korygowana: DaneFaktury, nowe_netto: Mapping[int, Decimal]) -> tuple[PozycjaFaktury, ...]:
     if any(p.zalacznik_15 for p in korygowana.pozycje):
         raise FakturyError(
@@ -61,7 +71,11 @@ def _pozycje(korygowana: DaneFaktury, nowe_netto: Mapping[int, Decimal]) -> tupl
                 f"Pozycja {lp} ma już wartość netto {netto} — nie ma czego korygować.", kod="faktury.korekta_niedozwolona")
         # Cena to iloraz zaokrąglony do 8 miejsc (jak P_9A). Zgodność netto sprawdza wartość pozycji po
         # zaokrągleniu do grosza, tak jak w FA(3); iloraz bez zaokrąglenia nie jest ceną.
-        cena = (netto / przed.ilosc).quantize(_DOKLADNOSC_CENY, rounding=ROUND_HALF_UP)
+        cena = _cena_zwykla((netto / przed.ilosc).quantize(_DOKLADNOSC_CENY, rounding=ROUND_HALF_UP))
+        if "E" in str(cena):
+            raise FakturyError(
+                f"Cena pozycji {lp} ({cena}) wypada poza zapis zwykły w FA(3). Podaj inną wartość netto.",
+                kod="faktury.korekta_niedozwolona")
         po = replace(przed, cena_netto=cena)
         if po.wartosc_netto != netto:
             raise FakturyError(

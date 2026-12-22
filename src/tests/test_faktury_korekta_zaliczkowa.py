@@ -375,6 +375,35 @@ def test_podwyzka_FV_przyczyna_w_miesiacu_korekty_idzie_korekta_typ_2():
     assert dane.korekta.typ == 2
 
 
+@pytest.mark.parametrize(
+    "ilosc, cena_przed, netto_po, cena_oczekiwana",
+    [
+        # Ręcznie: cena = netto po / ilość, zaokrąglona do 8 miejsc, potem bez zer na końcu (min. 2 miejsca).
+        ("1", "1000.00", "900.00", "900.00"),
+        ("4", "1000.00", "1000.00", "250.00"),
+        ("3", "1000.00", "100.00", "33.33333333"),
+        ("8", "1000.00", "0.10", "0.0125"),
+    ],
+)
+def test_cena_po_korekcie_ma_najkrotszy_zapis_zwykly(ilosc, cena_przed, netto_po, cena_oczekiwana):
+    """Cena w korekcie nie niesie zer na końcu (`900.00`, nie `900.00000000`). Wartość netto pozycji
+    zostaje ta sama co przed skróceniem, bo skrócenie dotyczy tylko zapisu."""
+    przed = replace(_zamowienie_netto(cena_przed), ilosc=Decimal(ilosc))
+    fv = replace(_fv_zamowienie(data_wystawienia=_DATA_ZAL, data_sprzedazy=_DATA_ZAL), pozycje=(przed,))
+    zbuduj = faktury_korekta.przygotuj_korekte(
+        fv,
+        nr_ksef_korygowanej=_KSEF_ZAL,
+        nowe_netto={1: Decimal(netto_po)},
+        przyczyna="Zmiana ceny",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOR,
+        termin_platnosci=None,
+    )
+    dane = zbuduj("FK/2026/8")
+    assert str(dane.pozycje[1].cena_netto) == cena_oczekiwana
+    assert dane.pozycje[1].wartosc_netto == Decimal(netto_po)
+
+
 def test_przygotuj_korekte_roz_daje_kor_roz_z_roznica_pozycji():
     zbuduj = faktury_korekta.przygotuj_korekte(
         _roz_oryginal(),
