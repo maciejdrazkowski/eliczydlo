@@ -3335,6 +3335,7 @@ STATUS_DO_WERYFIKACJI = "Do weryfikacji"
 STATUS_NIEDOSTEPNE_PRZED_KONCEM_ROKU = "Niedostępne przed końcem roku"
 
 POZYCJA_PIT36L = "PIT-36L"
+POZYCJA_PIT36 = "PIT-36"
 POZYCJA_SKLADKA_ROCZNA = "Roczna składka zdrowotna"
 POZYCJA_REMANENT_KONCOWY = "Remanent końcowy"
 POZYCJA_SRODKI_TRWALE = "Środki trwałe"
@@ -3367,6 +3368,9 @@ NAZWY_POZYCJI_LISTY_KONTROLNEJ: tuple[str, ...] = (
 OPISY_POZYCJI: dict[str, str] = {
     POZYCJA_PIT36L: (
         "Zeznanie roczne na podstawie podatkowej księgi przychodów i rozchodów."
+    ),
+    POZYCJA_PIT36: (
+        "Zeznanie roczne na podstawie podatkowej księgi przychodów i rozchodów, rok w całości na skali."
     ),
     POZYCJA_SKLADKA_ROCZNA: (
         "Podsumowanie i rozliczenie składki zdrowotnej za cały rok."
@@ -3531,33 +3535,47 @@ def _pozycja_pit36l(
     stawki_dostepne: bool,
     od_dzialalnosci: date,
 ) -> PozycjaListyKontrolnej:
-    """`podatki.pit36l_roczny.wylicz(conn, rok)` — wołane dla WYNIKU
+    """`podatki.pit36_roczny.wylicz` albo `podatki.pit36l_roczny.wylicz`, wybrane po formie roku — wołane dla WYNIKU
     logicznego („czy da się policzyć”), nie dla kwot: te pokazuje
     zakładka `PIT-36L`, a ten ekran jest listą gotowości.
 
     Brak modułu stawek jest sprawdzany PRZED wywołaniem, nie łapany po
     fakcie (stan 9: „Nigdy status ✓Gotowe przy braku reguły”) — tak samo
     jak `dane_zaliczki` rozstrzyga stawki przed jakimkolwiek liczeniem."""
-    opis = OPISY_POZYCJI[POZYCJA_PIT36L]
-    if not stawki_dostepne:
+    try:
+        formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+    except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_PIT36L,
+            opis=OPISY_POZYCJI[POZYCJA_PIT36L],
+            status=STATUS_WYMAGA_UZUPELNIENIA,
+            powod=str(blad),
+        )
+    # Rok w całości na skali rozlicza PIT-36 (jego pozycja to PIT-36, nie PIT-36L). Pozostałe
+    # formy idą do PIT-36L, którego silnik odmawia z powodem, gdy forma nie jest liniowa.
+    skala = formy == {"skala"}
+    nazwa = POZYCJA_PIT36 if skala else POZYCJA_PIT36L
+    opis = OPISY_POZYCJI[nazwa]
+    if not stawki_dostepne:
+        return PozycjaListyKontrolnej(
+            nazwa=nazwa,
             opis=opis,
             status=STATUS_WYMAGA_UZUPELNIENIA,
             powod=_powod_braku_stawek(rok),
         )
     try:
-        pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+        if skala:
+            pit36_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
+        else:
+            pit36l_roczny.wylicz(conn, rok, od_dzialalnosci=od_dzialalnosci)
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
-            nazwa=POZYCJA_PIT36L,
+            nazwa=nazwa,
             opis=opis,
             status=STATUS_WYMAGA_UZUPELNIENIA,
             powod=str(blad),
         )
-    return PozycjaListyKontrolnej(
-        nazwa=POZYCJA_PIT36L, opis=opis, status=STATUS_GOTOWE, powod=""
-    )
+    return PozycjaListyKontrolnej(nazwa=nazwa, opis=opis, status=STATUS_GOTOWE, powod="")
 
 
 def _pozycja_skladka_roczna(
