@@ -120,6 +120,10 @@ class PolaFaktury:
     nabywca_adres_l2: str
     tryb_vat: str
     usluga_budowlana: bool = False
+    #: Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa biurowa i podobne). Wymaga terminu płatności.
+    usluga_art19a_5pkt4: bool = False
+    #: Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT): przychód na koniec okresu.
+    usluga_okresowa: bool = False
     termin_platnosci: str | date | None = None
     #: Waluta faktury (`Fa/KodWaluty`). "PLN" = faktura krajowa, bez kursów.
     waluta: str = "PLN"
@@ -489,6 +493,8 @@ def przygotuj_dane_faktury(
             tryb_vat=tryb,
             zwolnienie_sme_kraj=kraj_sme,
             usluga_budowlana=bool(pola.usluga_budowlana),
+            usluga_art19a_5pkt4=bool(pola.usluga_art19a_5pkt4),
+            usluga_okresowa=bool(pola.usluga_okresowa),
             pozycje=pozycje,
             termin_platnosci=termin,
             waluta=pola.waluta,

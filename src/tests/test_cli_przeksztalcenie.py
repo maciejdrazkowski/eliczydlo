@@ -14,6 +14,7 @@ import pytest
 from eliczydlo.__main__ import main
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import srodki_trwale as kpir_srodki_trwale
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
 
@@ -99,3 +100,53 @@ def test_spis_bez_wpisu_to_odmowa_bez_remanentu(repo, capsys):
 
     assert _uruchom(repo, "przeksztalcenie", "spis", "--pozycja", "Towar:1:szt:4000:23:oba") == 1
     assert "przeksztalcenie zapisz" in capsys.readouterr().out
+
+
+def _zasiej_srodki_trwale(repo: Path) -> None:
+    _zasiej_remanent_poczatkowy(repo)
+    conn = db.polacz(repo / "dane" / "k.db")
+    kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Laptop roboczy",
+        kst="491",
+        data_przyjecia=date(2026, 9, 15),
+        wartosc_poczatkowa=Decimal("12000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        data_nabycia=date(2026, 9, 10),
+    )
+    kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Drukarka",
+        kst="491",
+        data_przyjecia=date(2027, 7, 1),
+        wartosc_poczatkowa=Decimal("3000"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        data_nabycia=date(2027, 6, 25),
+    )
+    kpir_srodki_trwale.przyjmij_srodek_trwaly(
+        conn,
+        nazwa="Skaner",
+        kst="491",
+        data_przyjecia=date(2027, 7, 2),
+        wartosc_poczatkowa=Decimal("800"),
+        stawka_amortyzacji_roczna=Decimal("0.20"),
+        data_nabycia=date(2027, 7, 2),
+    )
+    conn.close()
+
+
+def test_wykaz_na_dzien_wpisu_wypisuje_caly_wiersz_dla_skladnikow_do_dnia_wpisu(repo, capsys):
+    """Wykaz na dzień wpisu 1.07.2027. Laptop przyjęty 15.09.2026 (nabycie 10.09.2026) za 12 000 zł wchodzi.
+    Drukarka przyjęta w dniu wpisu (nabycie 25.06.2027) za 3 000 zł wchodzi. Skaner przyjęty 2.07.2027 nie wchodzi.
+    Bez odpisów zaliczone do kosztów i suma odpisów to zero."""
+    _zasiej_srodki_trwale(repo)
+    assert _uruchom(repo, "przeksztalcenie", "zapisz", "--data", "2027-07-01") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "przeksztalcenie", "wykaz") == 0
+
+    assert capsys.readouterr().out.splitlines() == [
+        "lp;nazwa;data_nabycia;wydatki;zaliczone_do_kosztow;wartosc_poczatkowa;metoda_amortyzacji;suma_odpisow",
+        "1;Laptop roboczy;2026-09-10;12000;0;12000;liniowa;0",
+        "2;Drukarka;2027-06-25;3000;0;3000;liniowa;0",
+    ]

@@ -32,6 +32,27 @@ def _dodaj(cfg, conn, nazwa: str, udzial: str, od: str = "2027-01-01"):
 
 
 def _policz(cfg, conn, miesiac: str = "2027-01"):
+    """Przed liczeniem wpisuje zero składek za miesiące od stycznia, których brakuje (zero też trzeba wpisać).
+    Gdy zapis składek odmówiłby, bo zaliczka za późniejszy miesiąc już je odlicza, liczenie samo zgłasza swój błąd."""
+    for (wspolnik_id,) in conn.execute("SELECT id FROM wspolnik_spolki ORDER BY id").fetchall():
+        for m in range(1, int(miesiac[5:7]) + 1):
+            mies = f"{miesiac[:4]}-{m:02d}"
+            if conn.execute(
+                "SELECT 1 FROM skladki_wspolnika_spolki WHERE wspolnik_id = ? AND miesiac = ?", (wspolnik_id, mies)
+            ).fetchone() is None:
+                try:
+                    uslugi_spolka.zapisz_skladki_z_napisu(
+                        cfg,
+                        conn,
+                        kontekst=kontekst_testowy("test okresów wspólników"),
+                        wspolnik_id=wspolnik_id,
+                        miesiac=mies,
+                        spoleczne="0",
+                        zdrowotna="0",
+                    )
+                except NieprawidloweDaneError as blad:
+                    if blad.kod != "spolka.skladki_zamrozone":
+                        raise
     return uslugi_spolka.policz_zaliczki(
         cfg, conn, kontekst=kontekst_testowy("test okresów wspólników"), miesiac=miesiac
     )
@@ -349,3 +370,53 @@ def test_koniec_2026_12_31_przy_zaliczkach_z_2027_odmawia(cfg, conn):
 
     assert blad.value.kod == "spolka.zaliczka_juz_policzona"
     assert _koniec_udzialu(conn, 1) is None
+
+
+def test_usuniecie_pomylkowego_wspolnika_zostawia_slad_w_dzienniku(cfg, conn):
+    # Dopisano drugiego wspólnika z udziałem 1/3 przez pomyłkę. Usunięcie zostawia wiersz sprzed usunięcia.
+    _dodaj(cfg, conn, "Wspólnik A", "1/2")
+    _dodaj(cfg, conn, "Wspólnik B", "1/3")
+
+    uslugi_spolka.usun_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("test okresów wspólników"), wspolnik_id=2
+    )
+
+    assert [w.nazwa for w in uslugi_spolka.wspolnicy(cfg, conn)] == ["Wspólnik A"]
+    wpisy = conn.execute(
+        "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'spolka.wspolnik.usun'"
+    ).fetchall()
+    assert len(wpisy) == 1
+    przed = json.loads(wpisy[0][0])
+    assert (przed["nazwa"], przed["udzial"], przed["obowiazuje_od"]) == ("Wspólnik B", "1/3", "2027-01-01")
+
+
+def test_usuniecie_wspolnika_z_zaliczkami_w_roku_odmawia_i_nic_nie_usuwa(cfg, conn):
+    _przychod(conn, "2027-01", "20000.00")
+    _dodaj(cfg, conn, "Wspólnik A", "1/2")
+    _dodaj(cfg, conn, "Wspólnik B", "1/2")
+    _policz(cfg, conn, "2027-01")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_spolka.usun_wspolnika(
+            cfg, conn, kontekst=kontekst_testowy("test okresów wspólników"), wspolnik_id=2
+        )
+
+    assert blad.value.kod == "spolka.zaliczka_juz_policzona"
+    assert len(uslugi_spolka.wspolnicy(cfg, conn)) == 2
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'spolka.wspolnik.usun'").fetchone()[0] == 0
+
+
+def test_po_usunieciu_bledu_udzialy_sumuja_sie_i_zaliczki_sie_licza(cfg, conn):
+    # Pomyłka 1/3 zamiast 1/2 dla drugiego wspólnika: po usunięciu i dopisaniu 1/2 suma daje 1, a dochód
+    # 20 000,00 zł dzieli się po 10 000,00 zł, zaliczka 19 % = 1 900,00 zł każdemu.
+    _przychod(conn, "2027-01", "20000.00")
+    _dodaj(cfg, conn, "Wspólnik A", "1/2")
+    _dodaj(cfg, conn, "Wspólnik B", "1/3")
+    uslugi_spolka.usun_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("test okresów wspólników"), wspolnik_id=2
+    )
+    _dodaj(cfg, conn, "Wspólnik B", "1/2")
+
+    wynik = _policz(cfg, conn, "2027-01")
+
+    assert [z.zaliczka for z in wynik] == [Decimal("1900.00")] * 2

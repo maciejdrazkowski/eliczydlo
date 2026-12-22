@@ -481,6 +481,9 @@ async def pobierz_kurs_nbp(
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
     usluga_budowlana: str = Form("nie"),
+    usluga_art19a_5pkt4: str = Form("nie"),
+    usluga_okresowa: str = Form("nie"),
+    termin: str = Form(""),
     poz_id: list[str] = Form([]),
 ) -> Response:
     """Kurs NBP do kursu VAT albo KPiR: ZLECENIE workerowi (strona nie ma sieci).
@@ -512,6 +515,25 @@ async def pobierz_kurs_nbp(
         return fragment_zadania(
             request, None, blad="Pole „usługa budowlana” ma wartość tak albo nie.", status=400
         )
+    if usluga_art19a_5pkt4 not in ("tak", "nie") or usluga_okresowa not in ("tak", "nie"):
+        return fragment_zadania(
+            request, None, blad="Pola usług mają wartość tak albo nie.", status=400
+        )
+    termin_dnia: date | None = None
+    if termin.strip():
+        try:
+            termin_dnia = date.fromisoformat(termin.strip())
+        except ValueError:
+            return fragment_zadania(
+                request, None, blad="Termin płatności ma format RRRR-MM-DD.", status=400
+            )
+    if usluga_art19a_5pkt4 == "tak" and termin_dnia is None:
+        return fragment_zadania(
+            request,
+            None,
+            blad="Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT.",
+            status=400,
+        )
     # Przełączniki stawek są per wiersz (`stawka_<id>`, wiersz niesie `poz_id`), tak jak w zależności
     # formularza. Listy `poz_stawka_vat` formularz kreatora nie wysyła, więc czytanie jej dawało zawsze brak WDT.
     pola = await request.form()
@@ -522,9 +544,11 @@ async def pobierz_kurs_nbp(
             wystawienie,
             usluga_budowlana=usluga_budowlana == "tak",
             wdt="0 WDT" in poz_stawka_vat,
+            usluga_art19a_5pkt4=usluga_art19a_5pkt4 == "tak",
+            termin_platnosci=termin_dnia,
         )
     else:
-        dzien = dzien_powstania_kursu_pit(sprzedaz, wystawienie)
+        dzien = dzien_powstania_kursu_pit(sprzedaz, wystawienie, okresowa=usluga_okresowa == "tak")
     with otworz(request, EKRAN) as kon:
         try:
             zadanie = kolejka.zlec(
@@ -1019,6 +1043,8 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         # Pusto: tryb VAT wybiera człowiek. Domena odmawia pustego trybu („tryb VAT”), a szkic go przywraca.
         "tryb_vat": "",
         "usluga_budowlana": "nie",
+        "usluga_art19a_5pkt4": "nie",
+        "usluga_okresowa": "nie",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
         "waluta": "PLN",
@@ -1062,6 +1088,8 @@ def kreator_formularz(request: Request) -> Response:
             pola["nabywca_kod_kraju"] = szkic.nabywca_kod_kraju or pola["nabywca_kod_kraju"]
             pola["nabywca_rodzaj_id"] = szkic.nabywca_rodzaj_id or pola["nabywca_rodzaj_id"]
             pola["usluga_budowlana"] = "tak" if szkic.usluga_budowlana else "nie"
+            pola["usluga_art19a_5pkt4"] = "tak" if szkic.usluga_art19a_5pkt4 else "nie"
+            pola["usluga_okresowa"] = "tak" if szkic.usluga_okresowa else "nie"
             pola["faktura_do_paragonu"] = "tak" if szkic.faktura_do_paragonu else ""
             if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
                 pola["vat_ue_posrednik"] = "tak" if szkic.vat_ue_posrednik else "nie"

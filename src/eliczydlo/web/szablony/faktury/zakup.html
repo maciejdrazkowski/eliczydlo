@@ -363,6 +363,8 @@
     <input type="date" id="rr_wystawienie" name="data_wystawienia" required>
     <label for="rr_produkt">Produkt rolny</label>
     <input type="text" id="rr_produkt" name="produkt" required>
+    <label for="rr_klasa">Klasa lub jakość produktu (art. 116 ust. 2 pkt 6)</label>
+    <input type="text" id="rr_klasa" name="klasa_jakosc" required>
     <label for="rr_jednostka">Jednostka miary</label>
     <input type="text" id="rr_jednostka" name="jednostka" required>
     <label for="rr_ilosc">Ilość</label>
@@ -371,6 +373,12 @@
     <input type="text" id="rr_cena" name="cena" inputmode="decimal" required>
     <label for="rr_zwiazane">Nabycie związane z dostawą opodatkowaną (art. 116 ust. 6 pkt 1)</label>
     <select id="rr_zwiazane" name="zwiazane_z_dostawa" required>
+      <option value="" selected>wybierz</option>
+      <option value="tak">Tak</option>
+      <option value="nie">Nie</option>
+    </select>
+    <label for="rr_ciagla">Dostawa ciągła dłuższa niż miesiąc (art. 116 ust. 5c)</label>
+    <select id="rr_ciagla" name="dostawa_ciagla" required>
       <option value="" selected>wybierz</option>
       <option value="tak">Tak</option>
       <option value="nie">Nie</option>

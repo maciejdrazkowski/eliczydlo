@@ -293,3 +293,126 @@ def test_korekta_odmawia_przed_numerem_gdy_okres_stornowanego_dekretu_zamkniety(
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
     assert numeracja.niedokonczony_szkic(conn, 2027, "FK") is None
+
+
+def _wstaw_pozycje_wyciagu(conn, *, kwota: str, data: date, hash_pozycji: str) -> int:
+    """Pozycja wyciągu bez dopasowania. Zwrot albo dopłata zaliczki wiąże ją dopiero
+    `ksieguj_ruch_zaliczki_z_wyciagu`, więc bank nie ma tu nic do zrobienia."""
+    cur = conn.execute(
+        """
+        INSERT INTO wyciag_pozycja (
+            rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji
+        ) VALUES ('PL61109010140000071219812874', ?, ?, 'Ruch zaliczki', 'wyciag.mt940', 'mt940', ?)
+        """,
+        (data.isoformat(), kwota, hash_pozycji),
+    )
+    conn.commit()
+    return int(cur.lastrowid or 0)
+
+
+def test_zwrot_nadplaty_zaliczki_z_wyciagu_po_korekcie(spolka, ksef) -> None:
+    """ZAL 1230,00 zł, korekta na 615,00 zł: wpłata 1230 - stan 615 = nadpłata 615,00 zł do zwrotu.
+    Przed zwrotem: 130 = +1230; 201 = -1115; 221 = -115 (jak w test_korekta_zal_storno_i_nowa_wplata...).
+    Zwrot z wyciągu (wypłata -615,00, 12.04.2027): Wn 201 615 / Ma 130 615.
+    Po zwrocie: 130 = +615; 201 = -500 (netto zaliczki czeka na ROZ); 221 = -115.
+    Kolejny zwrot 0,01 zł odmawia: nadpłata 0,00, kod ksiegi.zaliczka_zwrot_ponad_nadplate, zero nowych dekretów.
+    Korekta (KOR_ZAL) wskazuje tę samą zaliczkę przez łańcuch: zwrot wpisuje się na korzeń ZAL."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("615.00"),
+        przyczyna="zmniejszenie zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        http=ksef,
+    )
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="-615.00", data=date(2027, 4, 12), hash_pozycji="zwrot-615")
+
+    ruch = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("zwrot zaliczki"),
+        pozycja_id=pozycja_id,
+        faktura_id=zal.wystawienie.faktura_id,
+    )
+
+    assert ruch.rodzaj == "zwrot"
+    assert ruch.kwota == Decimal("615.00")
+    assert ruch.faktura_id == zal.wystawienie.faktura_id
+    assert _saldo(conn, "130") == Decimal("615.00")
+    assert _saldo(conn, "201") == Decimal("-500.00")
+    assert _saldo(conn, "221") == Decimal("-115.00")
+    _sprawdz_bilans(conn)
+
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    drugi = _wstaw_pozycje_wyciagu(conn, kwota="-0.01", data=date(2027, 4, 12), hash_pozycji="zwrot-001")
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("zwrot zaliczki"),
+            pozycja_id=drugi,
+            faktura_id=korekta.wystawienie.faktura_id,
+        )
+    assert blad.value.kod == "ksiegi.zaliczka_zwrot_ponad_nadplate"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert _saldo(conn, "130") == Decimal("615.00")
+
+
+def test_doplata_do_zaliczki_z_wyciagu_po_podwyzszeniu_korekta(spolka, ksef) -> None:
+    """ZAL 615,00 zł (wpłata 615, 201 = -500, 221 = -115). Korekta podwyższa zaliczkę do 1230,00 zł
+    (VAT 230,00): storno 221 115 i nowe 221 230, 201 = -385 (wpłata 615 minus VAT 230), 130 = +615.
+    Niedopłata 1230 - 615 = 615,00 zł. Dopłata z wyciągu (wpływ +615,00, 12.04.2027): Wn 130 615 / Ma 201 615.
+    Po dopłacie: 130 = +1230; 201 = -1000 (netto); 221 = -230. Kolejny wpływ 0,01 zł odmawia
+    (ksiegi.zaliczka_doplata_ponad_niedoplate): niedopłaty nie ma."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+    korekta = ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta ZAL"),
+        numer_korygowanej=zal.wystawienie.numer,
+        nowa_kwota_zaplaty=Decimal("1230.00"),
+        przyczyna="podwyższenie zaliczki",
+        typ_korekty=2,
+        data_wystawienia=_DATA_KOREKTY,
+        http=ksef,
+    )
+    assert _saldo(conn, "130") == Decimal("615.00")
+    assert _saldo(conn, "201") == Decimal("-385.00")
+    assert _saldo(conn, "221") == Decimal("-230.00")
+
+    pozycja_id = _wstaw_pozycje_wyciagu(conn, kwota="615.00", data=date(2027, 4, 12), hash_pozycji="doplata-615")
+    ruch = ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dopłata zaliczki"),
+        pozycja_id=pozycja_id,
+        faktura_id=korekta.wystawienie.faktura_id,
+    )
+
+    assert ruch.rodzaj == "doplata"
+    assert ruch.kwota == Decimal("615.00")
+    assert ruch.faktura_id == zal.wystawienie.faktura_id
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1000.00")
+    assert _saldo(conn, "221") == Decimal("-230.00")
+    _sprawdz_bilans(conn)
+
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+    drugi = _wstaw_pozycje_wyciagu(conn, kwota="0.01", data=date(2027, 4, 12), hash_pozycji="doplata-001")
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.ksieguj_ruch_zaliczki_z_wyciagu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dopłata zaliczki"),
+            pozycja_id=drugi,
+            faktura_id=zal.wystawienie.faktura_id,
+        )
+    assert blad.value.kod == "ksiegi.zaliczka_doplata_ponad_niedoplate"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert _saldo(conn, "130") == Decimal("1230.00")

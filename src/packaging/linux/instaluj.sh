@@ -101,9 +101,21 @@ venv_gotowy() {
 	sprawdz_import "$venv" >/dev/null 2>&1
 }
 
+# Nazwa nowego venv: `venv-<sha>`, a gdy ten katalog już istnieje (nieudana albo zepsuta wcześniejsza próba
+# tego commita), `venv-<sha>-2` i kolejne. Istniejącego katalogu nie kasujemy: może być celem dowiązania `venv`,
+# z którego działa okno albo serwer.
+wolna_nazwa_venv() {
+	local baza="$1" nazwa="$1" n=2
+	while [ -e "$PROGRAM/$nazwa" ] || [ -L "$PROGRAM/$nazwa" ]; do
+		nazwa="$baza-$n"
+		n=$((n + 1))
+	done
+	echo "$nazwa"
+}
+
+# Venv powstaje pod wolną nazwą i przy błędzie trap usuwa tylko ten nowy katalog.
 zbuduj_venv() {
 	local nazwa="$1" sha="$2" venv="$PROGRAM/$1"
-	rm -rf "$venv"
 	NOWY_VENV="$venv"
 	"$PY" -m venv "$venv" || blad "nie udało się założyć venv (na Ubuntu i Kubuntu brakuje często pakietu python3.14-venv)"
 	"$venv/bin/python" -m pip install --quiet --disable-pip-version-check -r "$TMP/src/requirements-gui.lock" ||
@@ -117,8 +129,21 @@ zbuduj_venv() {
 	printf '%s\n' "$sha" >"$venv/WERSJA"
 }
 
+# Czy jakiś proces działa z tego venv. Launcher wpisuje rozwinięty katalog venv do argv procesu, więc szukamy go
+# w /proc. grep na pliku, nie potok: `grep -q` zamykający potok zgłosiłby SIGPIPE przy `pipefail`.
+czy_w_uzyciu() {
+	local plik
+	for plik in /proc/[0-9]*/cmdline; do
+		if grep -qaF -- "$1/bin/python" "$plik" 2>/dev/null; then
+			return 0
+		fi
+	done
+	return 1
+}
+
 # Dowiązanie `venv` dopiero po udanym imporcie. Poprzedni venv zostaje, żeby dało się cofnąć wymianę;
-# pozostałe venv-* znikają. Ponowna instalacja tego samego commita nie rusza dowiązania ani venvów.
+# pozostałe venv-* znikają, chyba że z którego działa proces (ten dalej importuje z własnego katalogu).
+# Ponowna instalacja tego samego commita nie rusza dowiązania ani venvów.
 przelacz_venv() {
 	local nazwa="$1" poprzedni d nazwa_d
 	poprzedni="$(readlink "$PROGRAM/venv" 2>/dev/null || true)"
@@ -133,7 +158,11 @@ przelacz_venv() {
 		[ -d "$d" ] && [ ! -L "$d" ] || continue
 		nazwa_d="$(basename "$d")"
 		if [ "$nazwa_d" != "$nazwa" ] && [ "$nazwa_d" != "$poprzedni" ]; then
-			rm -rf "$d"
+			if czy_w_uzyciu "$d"; then
+				info "zostawiam $nazwa_d: działa z niego program (zniknie przy kolejnej instalacji, gdy program zostanie zamknięty)"
+			else
+				rm -rf "$d"
+			fi
 		fi
 	done
 	info "venv -> $nazwa"
@@ -144,9 +173,10 @@ napisz_polecenie() {
 	{
 		echo '#!/usr/bin/env bash'
 		echo '# Wygenerowane przez src/packaging/linux/instaluj.sh; następna instalacja je nadpisze.'
+		echo '# Katalog venv rozwijany przy starcie: proces trzyma ścieżkę swojego venv, a nie dowiązanie, które następna instalacja przełączy.'
 		echo 'export PYTHONSAFEPATH=1'
 		printf 'export %s="${%s:-%s}"\n' "$ZMIENNA_CONFIG" "$ZMIENNA_CONFIG" "$DANE/config.toml"
-		printf 'exec %q -m %s "$@"\n' "$PROGRAM/venv/bin/python" "$modul"
+		printf 'exec "$(readlink -f %q)/bin/python" -m %s "$@"\n' "$PROGRAM/venv" "$modul"
 	} >"$tmp"
 	chmod 0755 "$tmp"
 	mv -f "$tmp" "$plik"
@@ -225,6 +255,7 @@ main() {
 	if venv_gotowy "$PROGRAM/$nazwa" "$sha"; then
 		info "$nazwa już działa z tym commitem, nie buduję go ponownie"
 	else
+		nazwa="$(wolna_nazwa_venv "$nazwa")"
 		zbuduj_venv "$nazwa" "$sha"
 		sprawdz_import "$PROGRAM/$nazwa" ||
 			blad "import programu w $PROGRAM/$nazwa nie działa (przy PySide6 często brak bibliotek systemowych Qt, lista w docs/INSTALACJA-LINUX.md)"

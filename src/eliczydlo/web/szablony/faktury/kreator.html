@@ -156,6 +156,22 @@
         </div>
         <details class="dlaczego"><summary>Dlaczego?</summary><p>Przy usłudze budowlanej lub budowlano-montażowej obowiązek podatkowy w VAT powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT). To NIE jest to samo co załącznik 15 przy pozycji.</p></details>
       </fieldset>
+      <fieldset>
+        <legend>Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa biurowa i podobne)</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="usluga_art19a_5pkt4" value="nie"{% if p.usluga_art19a_5pkt4 != "tak" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="usluga_art19a_5pkt4" value="tak"{% if p.usluga_art19a_5pkt4 == "tak" %} checked{% endif %}><span>Tak</span></label>
+        </div>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Obowiązek VAT powstaje z wystawieniem faktury, a przy spóźnieniu z upływem terminu płatności (art. 19a ust. 5 pkt 4 i ust. 7 ustawy o VAT). Wymaga terminu płatności, bez niego faktura się nie wystawi.</p></details>
+      </fieldset>
+      <fieldset>
+        <legend>Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT)</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="usluga_okresowa" value="nie"{% if p.usluga_okresowa != "tak" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="usluga_okresowa" value="tak"{% if p.usluga_okresowa == "tak" %} checked{% endif %}><span>Tak</span></label>
+        </div>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia). Data sprzedaży jest wymagana.</p></details>
+      </fieldset>
       <fieldset class="pole wybor-segmenty">
         <legend>Nabywca to podmiot powiązany (TP)</legend>
         <div class="segmenty-radio">
