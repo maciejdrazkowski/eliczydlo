@@ -9,6 +9,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Ewidencja różnic CIT dostaje wpisy wyceny i jej odwrócenia, więc nie wchodzą do podstawy w żadnym z dwóch lat (art. 15a ust. 2 i 3 ustawy o CIT).
 
 ### Naprawiono
+- Rozrachunki: po stornie wpłaty lista zapisów do rozliczenia nie pokazuje już zapisu storna, więc nie zdejmuje on długu z faktury. Ręczne rozliczenie zapisem storna odmawia. Storno dekretu faktury z rozrachunkiem domyka go jak dotąd.
+- Rozrachunki: opis zapisu do rozliczenia bierze opis dekretu, gdy zapis nie ma opisu. Wcześniej wiersz kończył się słowem „None”.
+- Progi jednostki i e-Sprawozdanie: kurs euro zerowy albo ujemny odmawia. Wcześniej progi wychodziły zerowe albo ujemne i program ogłaszał obowiązek badania.
+- Likwidacja: koniec przyjętego roku obrotowego wpisany ręcznie musi być ostatnim dniem miesiąca. Koniec 30.03 odmawia bez zapisu, 31.03 przechodzi. Wcześniej literówka trafiała do likwidacji bez możliwości cofnięcia.
+- Okres obrotowy dłuższy niż 12 miesięcy: początek roku wypadający 29 lutego nie przerywa już sprawdzenia błędem programu w roku nieprzestępnym.
 - Statusy VAT firm spółek: pole „wybierz” jest pierwsze, a poprawka wpisu nie zapisuje się bez wybranego statusu. Po zapisie i po zmianie firmy pola poprawki są puste.
 - Wspólnik spółki: odpowiedź o chorobowej nie ma domyślnej pozycji, usunięcie okresu wymaga potwierdzenia, a wybór okresu wypełnia jego daty w poprawce.
 - VAT RR: zmiana rolnika pokazuje zapisany rachunek i pusty zapis go nie kasuje. Usunięcie wymaga osobnego zaznaczenia.
