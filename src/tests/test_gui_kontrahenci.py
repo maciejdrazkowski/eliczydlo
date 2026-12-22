@@ -27,11 +27,16 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.model_kontrahenci import ModelKontrahenci
 from eliczydlo.gui.screens import kontrahenci as ekran_modul
 from eliczydlo.gui.screens.kontrahenci import EkranKontrahenci, _DodajKontrahentaDialog
+from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 from tests.test_kontrahenci_gus import _SID_ATRAPA, _koperta, _mtom, _raport_podmiotu
 from tests.test_kontrahenci_vies import _odpowiedz_wazna
+
+
+def _stan() -> StanAplikacji:
+    return StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
 
 def _cfg(tmp_path) -> Konfiguracja:
@@ -101,7 +106,7 @@ def _z_dysku(sciezka_bazy, odczyt):
 
 def test_lista_pusta_na_starcie(qtbot, watek_gotowy, pomost_zadan):
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     with pomost_zadan.czekaj_na(
@@ -125,7 +130,7 @@ def test_lista_pusta_pokazuje_zdanie_nie_nic(qtbot, watek_gotowy, pomost_zadan):
     (`_pusty_stan`) zamiast pustej tabeli — dowód czyta ZDANIE widoczne w
     `_stos_lista`, nie liczbę wierszy."""
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     with pomost_zadan.czekaj_na(
@@ -155,7 +160,7 @@ def test_lista_pokazuje_zapisanych_kontrahentow(qtbot, watek_gotowy, pomost_zada
         status_vat="Czynny",
     )
 
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     with pomost_zadan.czekaj_na(
@@ -183,7 +188,7 @@ def test_sprawdz_nip_bez_pola_pokazuje_ostrzezenie(qtbot, watek_gotowy, monkeypa
     Dowód „nie woła wątku" jest w
     `test_sprawdz_nip_bez_pola_nie_wola_watku` niżej."""
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     wywolania = []
@@ -207,7 +212,7 @@ def test_sprawdz_nip_bez_pola_nie_wola_watku(qtbot, watek_gotowy, monkeypatch):
     kod (`gui/screens/kontrahenci.py:325`, `_sprawdz_nip`) dziś wraca
     PRZED zleceniem — to nie żywy błąd, to dowód bez mechanizmu za nim."""
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     monkeypatch.setattr(
@@ -309,7 +314,7 @@ def test_sprawdz_nip_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zad
     # test) — odtworzone tu wyłącznie do odczytu przez `_z_dysku`.
     sciezka_bazy = tmp_path / "test.db"
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     # `czekaj_na="kontrahenci_sprawdz"` czeka wyłącznie na TRIGGER —
@@ -343,7 +348,7 @@ def test_sprawdz_nip_odswieza_liste(qtbot, watek_gotowy, pomost_zadan, monkeypat
         adres="ul. Zastana 1",
         status_vat="Czynny",
     )
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(
         qtbot,
@@ -383,7 +388,7 @@ def test_sprawdz_nip_usluga_niedostepna_pokazuje_stan_6_nie_nieznaleziony(
         adres="ul. Zastana 1",
         status_vat="Czynny",
     )
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(
         qtbot,
@@ -447,7 +452,7 @@ def test_sprawdz_nip_status_bialej_listy_czysci_sie_po_udanym_sprawdzeniu(
     (`_status_bialej_listy`) ma zniknąć — inaczej właściciel widziałby
     stary komunikat „niedostępna” już po powrocie usługi."""
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     monkeypatch.setattr(
         "eliczydlo.gui.screens.kontrahenci.QMessageBox.information", lambda *a, **k: None
@@ -580,7 +585,7 @@ def test_sekcja_do_zaplaty_pokazuje_fakture_od_progu(qtbot, watek_gotowy, pomost
     _zasiej_fakture_zakupu(watek.conn)
     _zasiej_fakture_zakupu(watek.conn, brutto="9000.00", numer="FZ/2")
 
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -600,7 +605,7 @@ def test_sekcja_do_zaplaty_pusta_pokazuje_zdanie(qtbot, watek_gotowy, pomost_zad
     liczbę wierszy (wzorzec `test_gui_dokumenty.py::test_panele_lezace_
     i_duplikaty_puste_pokazuja_zdanie_nie_pusta_tabele`)."""
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -610,7 +615,7 @@ def test_sekcja_do_zaplaty_pusta_pokazuje_zdanie(qtbot, watek_gotowy, pomost_zad
 
 def test_sprawdzenie_bez_zaznaczonej_faktury_ostrzega(qtbot, watek_gotowy, monkeypatch):
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     ostrzezenia = []
@@ -645,7 +650,7 @@ def test_odmowa_pokazuje_caly_komunikat_i_nie_zdejmuje_faktury(
     zamknięciu programu."""
     cfg, watek = watek_gotowy
     _zasiej_fakture_zakupu(watek.conn)
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -685,7 +690,7 @@ def test_potwierdzenie_zdejmuje_fakture_z_listy_do_zaplaty(
     sciezka_bazy = tmp_path / "test.db"
     cfg, watek = watek_gotowy
     id_faktury = _zasiej_fakture_zakupu(watek.conn)
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -735,7 +740,7 @@ def test_sprawdzenie_rachunku_usluga_niedostepna_ustawia_status_bialej_listy(
     dodatkowo TRWAŁEGO śladu na ekranie, którego domena sama nie daje."""
     cfg, watek = watek_gotowy
     _zasiej_fakture_zakupu(watek.conn)
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -858,7 +863,7 @@ def test_sekcja_rachunkow_pokazuje_sprawdzona_pare_i_liczniki(
         faktura_zakupu_id=id_faktury,
     )
 
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_wiersze_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -885,7 +890,7 @@ def test_sekcja_rachunkow_kontrahent_bez_sprawdzenia_nie_dostaje_wiersza(
         status_vat="Czynny",
     )
 
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_wiersze_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -906,7 +911,7 @@ def test_zaznaczenie_rachunku_wlacza_i_wylacza_przycisk_historii(
         watek.conn, nip=_NIP_DOSTAWCY, rachunek=_RACHUNEK,
         data_sprawdzenia=date.today().isoformat(), przypisany=1,
     )
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_wiersze_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -919,7 +924,7 @@ def test_zaznaczenie_rachunku_wlacza_i_wylacza_przycisk_historii(
 
 def test_historia_bez_zaznaczenia_nic_nie_zleca(qtbot, watek_gotowy, monkeypatch):
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     zlecenia = []
@@ -950,7 +955,7 @@ def test_historia_rachunku_pokazuje_wpisy_z_request_id_i_stanem(
         data_sprawdzenia="2026-08-01", przypisany=1, request_id=_REQUEST_ID,
     )
 
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_wiersze_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -982,7 +987,7 @@ def test_pokaz_historie_rachunku_pusta_pokazuje_komunikat(qtbot, watek_gotowy, m
     patrz `wiersze_kontrahentow`), ale sprawdzana wprost, bo kod istnieje
     i ma być poprawny niezależnie od dzisiejszej osiągalności."""
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     komunikaty: list[str] = []
@@ -1009,7 +1014,7 @@ def test_ustaw_zajety_nie_przemalowuje_tabeli_rachunkow(qtbot, watek_gotowy, pom
         watek.conn, nip=_NIP_DOSTAWCY, rachunek=_RACHUNEK,
         data_sprawdzenia=date.today().isoformat(), przypisany=1,
     )
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_wiersze_i_poczekaj(qtbot, pomost_zadan, ekran)
     ekran._tabela_rachunkow.selectRow(0)
@@ -1043,7 +1048,7 @@ def test_podmiot_zmieniony_czysci_widok(qtbot, watek_gotowy, pomost_zadan):
         watek.conn, nip=_NIP_DOSTAWCY, rachunek=_RACHUNEK,
         data_sprawdzenia=date.today().isoformat(), przypisany=1,
     )
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_wiersze_i_poczekaj(qtbot, pomost_zadan, ekran)
     assert ekran._model.rowCount() == 1
@@ -1128,7 +1133,7 @@ def test_dodaj_kontrahenta_z_ekranu_zapisuje_do_cache_i_dziennika(qtbot, watek_g
     """Okno woła `polecenia.zapisz_kontrahenta` przez prawdziwy `WatekBazy`: wiersz w cache
     i wpis `kontrahent_zapisany_recznie`. Dialog podmieniony tylko w getterach pól."""
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     qtbot.waitUntil(lambda: ekran._model.rowCount() == 0 and not ekran._zaslona.isVisible(), timeout=5000)
 
@@ -1148,12 +1153,44 @@ def test_dodaj_kontrahenta_z_ekranu_zapisuje_do_cache_i_dziennika(qtbot, watek_g
     assert wpisy == [("1112223344", "Ręczny Kontrahent")]
 
 
+def test_przycisk_dodaj_kontrahenta_jest_w_ukladzie_ekranu(qtbot, watek_gotowy):
+    """Przycisk „Dodaj kontrahenta…” musi należeć do ekranu i trafić do układu. Bez tego właściciel
+    nie widzi przycisku i nie doda karty z okna. Test sprawdza, że przycisk jest potomkiem ekranu."""
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+
+    assert ekran.isAncestorOf(ekran._przycisk_dodaj)
+    assert ekran._przycisk_dodaj.isVisibleTo(ekran)
+
+
+def test_blad_dodania_kontrahenta_odblokowuje_przyciski(qtbot, watek_gotowy, monkeypatch):
+    """NIP z dziewięcioma cyframi odrzuca usługa. Po błędzie przyciski mają wrócić do stanu aktywnego,
+    bo `_ustaw_zajety(True)` wyłączył je przy zleceniu. Bez zdjęcia zajętości dla `_POL_DODAJ` zostają wyłączone."""
+    cfg, watek = watek_gotowy
+    ekran = EkranKontrahenci(cfg, watek, _stan())
+    qtbot.addWidget(ekran)
+    qtbot.waitUntil(lambda: ekran._model.rowCount() == 0 and not ekran._zaslona.isVisible(), timeout=5000)
+
+    monkeypatch.setattr(_DodajKontrahentaDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(_DodajKontrahentaDialog, "nip", lambda self: "111222334")
+    monkeypatch.setattr(_DodajKontrahentaDialog, "nazwa", lambda self: "Kontrahent z błędnym NIP")
+    monkeypatch.setattr(_DodajKontrahentaDialog, "adres", lambda self: "ul. Testowa 2")
+    monkeypatch.setattr(ekran_modul, "pokaz_blad_domenowy", lambda *a, **kw: None)
+
+    ekran._dodaj_kontrahenta()
+
+    qtbot.waitUntil(lambda: ekran._przycisk_odswiez.isEnabled(), timeout=5000)
+    assert ekran._przycisk_dodaj.isEnabled()
+    assert ekran._przycisk_sprawdz.isEnabled()
+
+
 def test_sprawdz_gus_testowy_nie_zapisuje_do_cache(qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch):
     """DOWÓD BRAKU ZAPISU: okno domyślnie działa na środowisku testowym GUS, więc
     wynik nie trafia do `kontrahenci_cache`, czytany świeżym połączeniem."""
     sciezka_bazy = tmp_path / "test.db"
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
 
     _sprawdz_gus_z_mockiem(qtbot, pomost_zadan, monkeypatch, ekran, czekaj_na="kontrahenci_sprawdz_gus")
@@ -1173,7 +1210,7 @@ def test_sprawdz_gus_testowy_nie_zmienia_listy(qtbot, watek_gotowy, pomost_zadan
         adres="ul. Zastana 1",
         status_vat="Czynny",
     )
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     with pomost_zadan.czekaj_na(
         qtbot,
@@ -1200,7 +1237,7 @@ def test_sprawdz_vies_pokazuje_wynik_i_zostawia_dowod_w_dzienniku(
     `komunikat` oraz wpis `sprawdzenie_vies` w dzienniku zdarzeń."""
     sciezka_bazy = tmp_path / "test.db"
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     pokazane = []
 
@@ -1243,7 +1280,7 @@ def test_sprawdz_gus_i_vies_bez_pola_nie_wola_watku(qtbot, watek_gotowy, monkeyp
     """Puste pole to ostrzeżenie i NIE zlecenie — dowód licznikiem na
     `_kontekst.wyslij`, nie tylko oknem komunikatu."""
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     monkeypatch.setattr(
         "eliczydlo.gui.screens.kontrahenci.QMessageBox.warning", lambda *a, **k: None
@@ -1272,7 +1309,7 @@ def test_zaw_nr_bez_zaznaczenia_albo_bez_daty_ostrzega_i_nic_nie_zapisuje(
     cfg, watek = watek_gotowy
     sciezka_bazy = tmp_path / "test.db"
     _zaplata_wybrana_faktura(watek)
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -1300,7 +1337,7 @@ def test_zapis_zaw_nr_zapisuje_wiersz_i_pokazuje_komunikat_kosztu(
     cfg, watek = watek_gotowy
     sciezka_bazy = tmp_path / "test.db"
     _zaplata_wybrana_faktura(watek)
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -1335,7 +1372,7 @@ def test_zaplata_gotowka_zapisuje_wiersz_i_pokazuje_zmniejszenie_kosztow(
     cfg, watek = watek_gotowy
     sciezka_bazy = tmp_path / "test.db"
     id_faktury = _zaplata_wybrana_faktura(watek)
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -1366,7 +1403,7 @@ def test_zaplata_z_zla_kwota_pokazuje_blad_i_nic_nie_zapisuje(
     cfg, watek = watek_gotowy
     sciezka_bazy = tmp_path / "test.db"
     _zaplata_wybrana_faktura(watek)
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -1391,7 +1428,7 @@ def test_komunikat_kosztu_przycisk_pokazuje_tekst_zaznaczonej_faktury(
 ):
     cfg, watek = watek_gotowy
     _zaplata_wybrana_faktura(watek)
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
@@ -1415,7 +1452,7 @@ def test_opis_bramki_do_zaplaty_z_rejestru(qtbot, monkeypatch, watek_gotowy):
     )
     monkeypatch.setattr(rejestr_regul, "REGULY", nowe)
     cfg, watek = watek_gotowy
-    ekran = EkranKontrahenci(cfg, watek)
+    ekran = EkranKontrahenci(cfg, watek, _stan())
     qtbot.addWidget(ekran)
     wyslane: list[dict] = []
     monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))

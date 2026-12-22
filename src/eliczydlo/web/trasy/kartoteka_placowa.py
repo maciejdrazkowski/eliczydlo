@@ -453,8 +453,8 @@ def skoryguj_umowe(
     kod_tytulu: str = Form(""),
     kup: str = Form(""),
     pit2: str = Form(""),
-    pit2_platnikow: str = Form("1"),
-    wniosek_31c: str = Form("nie"),
+    pit2_platnikow: str = Form(""),
+    wniosek_31c: str = Form(""),
     zarzad_inny_platnik: str = Form(""),
     dzielo_na_rzecz_pracodawcy: str = Form(""),
     ppk: str = Form(""),
@@ -474,6 +474,8 @@ def skoryguj_umowe(
                 "kod tytułu": kod_tytulu,
                 "KUP": kup,
                 "PIT-2": pit2,
+                "liczba płatników PIT-2": pit2_platnikow,
+                "wniosek o niepobieranie zaliczek": wniosek_31c,
                 "PPK": ppk,
                 "data początku": obowiazuje_od,
             }
@@ -490,8 +492,8 @@ def skoryguj_umowe(
             kod_tytulu=_kod_z_formularza(kod_tytulu),
             kup=kup,
             pit2=pit2 == "tak",
-            pit2_platnikow=int(_wybor_wymagany(pit2_platnikow, "liczba płatników PIT-2")),
-            wniosek_31c=_wybor_wymagany(wniosek_31c, "wniosek o niepobieranie zaliczek (art. 31c)") == "tak",
+            pit2_platnikow=int(pit2_platnikow),
+            wniosek_31c=wniosek_31c == "tak",
             zarzad_inny_platnik=_tak_nie_z_formularza(zarzad_inny_platnik),
             dzielo_na_rzecz_pracodawcy=_tak_nie_z_formularza(dzielo_na_rzecz_pracodawcy),
             ppk=ppk,
@@ -1232,8 +1234,8 @@ def _formularz_zgloszen(kon: KontekstEkranu) -> dict[str, Any]:
     umowy = polecenia.lista_umow_placowych(kon.cfg, kon.conn, kontekst=kon.kontekst("Osoby i umowy: zgłoszenia ZUS"))
     return {
         "rodzaje": [
-            ("ZUA", "ZUA (zgłoszenie do ubezpieczeń)"),
-            ("ZZA", "ZZA (zgłoszenie zmiany tytułu)"),
+            ("ZUA", "ZUA (ubezpieczenia społeczne i zdrowotne)"),
+            ("ZZA", "ZZA (tylko ubezpieczenie zdrowotne)"),
             ("ZWUA", "ZWUA (wyrejestrowanie)"),
             *([("ZPA", "ZPA (zgłoszenie płatnika spółki)")] if polecenia.zpa_dostepne(kon.cfg) else []),
         ],

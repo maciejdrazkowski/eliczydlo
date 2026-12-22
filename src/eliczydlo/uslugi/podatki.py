@@ -212,16 +212,23 @@ def _tekst_skladek_karty(wynik: WynikMiesiaca) -> str:
     )
 
 
-def _zdanie_o_zerowych_skladkach(kod_tytulu: str, kwota: Decimal) -> str:
+def _zdanie_o_zerowych_skladkach(kod_tytulu: str, kwota: Decimal, wakacje: bool) -> str:
     """Powód zerowej składki społecznej, dopisany do wyjaśnienia.
 
-    Zero bez powodu wygląda jak błąd. Opisujemy tylko dwa przypadki, w których
-    zero wynika z przepisu: zbieg tytułów (05 10/05 12 bez składek społecznych
-    przy etacie) i ulga na start (05 40). Przy innym kodzie zero nie jest znane
-    z góry, więc zdania nie dopisujemy.
+    Zero bez powodu wygląda jak błąd. Opisujemy tylko przypadki, w których zero
+    wynika z przepisu: wakacje składkowe (składki z budżetu, odliczenie zero; to
+    `wakacje`, z kartoteki, a nie z kodu, bo kod 05 10 bywa też zwykłym zbiegiem),
+    zbieg tytułów (05 10/05 12 bez składek społecznych przy etacie) i ulga na start
+    (05 40). Przy innym kodzie zero nie jest znane z góry, więc zdania nie dopisujemy.
     """
     if kwota != 0:
         return ""
+    if wakacje:
+        return (
+            " Zero to wakacje składkowe: składki społeczne za ten miesiąc są należne, ale finansuje je "
+            "budżet państwa (art. 16 ust. 4a ustawy o systemie ubezpieczeń społecznych), więc "
+            "odliczenie z działalności wynosi zero."
+        )
     kod = kod_tytulu[:4]
     if kod in skladki_spoleczne.KOD_STANDARADOWE:
         return (
@@ -234,6 +241,13 @@ def _zdanie_o_zerowych_skladkach(kod_tytulu: str, kwota: Decimal) -> str:
             "działalności nie są należne, a składka zdrowotna jest płatna normalnie."
         )
     return ""
+
+
+def _odlicza_zdrowotna_w_zaliczce(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool:
+    """Czy zaliczka za `okres` odlicza składkę zdrowotną. Odlicza tylko liniowiec (art. 30c ust. 2
+    ustawy o PIT). Na skali zaliczka jej nie odlicza, więc limit, kwota i zastrzeżenie o odliczeniu
+    nie dotyczą tej formy."""
+    return deklaracja.forma_w_okresie(conn, okres, cfg.data_rozpoczecia) == "liniowy"
 
 
 def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy: str) -> DaneZaliczki:
@@ -261,13 +275,18 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
     # wielkość, jaką `deklaracja.wylicz_narastajaco` już wzięła do
     # wyliczenia zaliczki. Gdyby okno liczyło odliczenie z innej podstawy
     # niż silnik, pokazywałoby liczbę niezgodną z kwotą do przelewu.
-    odliczenie = obliczenia.odliczenie_skladki_zdrowotnej(
-        wynik.skladka_zdrowotna_zaplacona_narastajaco,
-        limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+    liniowiec = _odlicza_zdrowotna_w_zaliczce(cfg, conn, miesiac_docelowy)
+    odliczenie = (
+        obliczenia.odliczenie_skladki_zdrowotnej(
+            wynik.skladka_zdrowotna_zaplacona_narastajaco,
+            limit_roczny=modul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+        )
+        if liniowiec
+        else Decimal("0")
     )
 
     zdanie_zerowe = _zdanie_o_zerowych_skladkach(
-        wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac
+        wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
     )
     return DaneZaliczki(
         wynik=wynik,
@@ -278,7 +297,7 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
             wynik.kod_tytulu_skladek
         ),
         zastrzezenie_skladka_zdrowotna=(
-            deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA
+            deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
         ),
         zastrzezenie_zaliczki=deklaracja.ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE,
         mikrorachunek_nip=cfg.firma_nip,
@@ -1179,6 +1198,7 @@ def dane_skladki_zdrowotnej(
 
     dane_zalicz = dane_zaliczki(cfg, conn, miesiac)
     wynik = dane_zalicz.wynik
+    liniowiec = _odlicza_zdrowotna_w_zaliczce(cfg, conn, miesiac)
 
     # Tabela "miesiąc po miesiącu" — miesiące roku składkowego od początku
     # działalności do `miesiac` włącznie, malejąco (najnowszy pierwszy),
@@ -1212,6 +1232,20 @@ def dane_skladki_zdrowotnej(
         conn, rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA, rok=rok
     ).get(miesiac, Decimal("0"))
     status = _status_platnosci(wynik.skladka_zdrowotna, wplacono_miesiac)
+    # Limit odliczenia dotyczy tylko liniowca, więc na skali rubryki nie ma.
+    limit_rubryka = (
+        (
+            RubrykaWyliczenia(
+                etykieta="Limit rocznego odliczenia",
+                wartosc=f"{formatuj_kwote(limit_odliczenia.wartosc)} zł",
+                zrodlo=limit_odliczenia.zrodlo,
+                klucz=rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
+                wartosc_dec=limit_odliczenia.wartosc,
+            ),
+        )
+        if liniowiec
+        else ()
+    )
 
     wyliczenie = (
         RubrykaWyliczenia(
@@ -1227,13 +1261,7 @@ def dane_skladki_zdrowotnej(
             klucz=rejestr_regul.SKLADKA_ZDROWOTNA_MINIMUM,
             wartosc_dec=minimum.wartosc,
         ),
-        RubrykaWyliczenia(
-            etykieta="Limit rocznego odliczenia",
-            wartosc=f"{formatuj_kwote(limit_odliczenia.wartosc)} zł",
-            zrodlo=limit_odliczenia.zrodlo,
-            klucz=rejestr_regul.SKLADKA_ZDROWOTNA_LIMIT_ODLICZENIA_ROCZNY,
-            wartosc_dec=limit_odliczenia.wartosc,
-        ),
+        *limit_rubryka,
         RubrykaWyliczenia(
             etykieta="Miesiąc podstawy naliczenia",
             wartosc=wynik.miesiac_podstawy_skladki,
@@ -1300,9 +1328,11 @@ def dane_skladki_zdrowotnej(
         wyliczenie=wyliczenie,
         wyjasnienie_skladek_spolecznych=_tekst_skladek_karty(wynik)
         + _zdanie_o_zerowych_skladkach(
-            wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac
+            wynik.kod_tytulu_skladek, wynik.skladki_spoleczne_miesiac, wynik.skladki_wakacje
         ),
-        zastrzezenie_skladka_zdrowotna=deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA,
+        zastrzezenie_skladka_zdrowotna=(
+            deklaracja.ZASTRZEZENIE_SKLADKA_NALEZNA_NIE_ZAPLACONA if liniowiec else ""
+        ),
         kod_tytulu_ubezpieczenia_dra=(
             f"{podatki_kody_tytulu.sformatuj_do_czytania(wynik.kod_tytulu_skladek)}"
         ),
@@ -1404,7 +1434,7 @@ def pobierz_dane_pit36_roczny(
     `kpir.rok_niekompletny` i `podatki.rok_o_formie_niejednolitej` bez
     zmiany typu — wołający (CLI/GUI) łapie je i pokazuje pod odbiorcę."""
     uslugi_kpir.wymagaj_kpir(cfg)
-    return pit36_roczny.wylicz(conn, rok)
+    return pit36_roczny.wylicz(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
 
 
 def zapisz_wydruk_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> Path:
@@ -1751,14 +1781,23 @@ def dane_platnosci(
 
     kwota_pit: Decimal | None = None
     kwota_skladka: Decimal | None = None
+    #: Powód odmowy PIT i składki (ich kwota zostaje „—”). Pusty, gdy wyliczenie się udało.
+    powod_pit_skladki = ""
     if not sp_cywilna:
         try:
             wynik = dane_zaliczki(cfg, conn, okres).wynik
             kwota_pit = wynik.zaliczka_biezaca
             kwota_skladka = wynik.skladka_zdrowotna
-        except PodatkiError as blad:
-            if blad.kod != "podatki.brak_stawek_dla_roku":
+        except (PodatkiError, NieprawidloweDaneError, KpirError) as blad:
+            # Brak profilu zostaje zatrzymaniem całej zakładki: bez profilu nie wiadomo ani formy,
+            # ani urzędu, więc nie ma podstawy do VAT (`test_brak_profilu_dane_platnosci_odmawia_zanim_vat`).
+            if isinstance(blad, PodatkiError) and blad.kod == "podatki.brak_profilu":
                 raise
+            # Każda inna odmowa wyliczenia PIT i składki (brak stawek, ryczałt, niekompletny rok,
+            # mieszane formy, brak okresu ubezpieczenia) dotyczy tylko tych dwóch pozycji. VAT liczy
+            # się z innych danych, więc nie może przepaść razem z nimi (tak jak w
+            # `rozliczenie._dane_pit_lub_powod`).
+            powod_pit_skladki = str(blad)
 
     wplacono_pit = wplaty.sumy_po_okresach(
         conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok
@@ -1856,7 +1895,7 @@ def dane_platnosci(
             odbiorca=odbiorca_us,
             nip=nip,
             symbol_formularza="PIT-36L",
-            instrukcja_rachunku=_INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
+            instrukcja_rachunku=powod_pit_skladki or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip),
             kwota_dec=dec_pit[0],
             wplacono_dec=dec_pit[1],
             do_zaplaty_dec=dec_pit[2],
@@ -1872,7 +1911,7 @@ def dane_platnosci(
             odbiorca=ODBIORCA_ZUS,
             nip=nip,
             symbol_formularza="DRA",
-            instrukcja_rachunku=_INSTRUKCJA_RACHUNEK_SKLADKOWY,
+            instrukcja_rachunku=powod_pit_skladki or _INSTRUKCJA_RACHUNEK_SKLADKOWY,
             kwota_dec=dec_skl[0],
             wplacono_dec=dec_skl[1],
             do_zaplaty_dec=dec_skl[2],
@@ -3508,7 +3547,7 @@ def _pozycja_srodki_trwale(conn: sqlite3.Connection) -> PozycjaListyKontrolnej:
 def _pozycja_zaplacone_zaliczki(
     conn: sqlite3.Connection, rok: int
 ) -> PozycjaListyKontrolnej:
-    """`podatki.wplaty.lista(conn, rodzaj='zaliczka_pit', rok=rok)`.
+    """Wpłaty zaliczki PIT za okresy roku `rok` (nie wpłacone w tym roku).
 
     Status jest ZAWSZE „Do weryfikacji”, nigdy „Gotowe” — i to nie jest
     ostrożność, tylko granica tego, co program wie. Ewidencja wpłat jest
@@ -3518,14 +3557,20 @@ def _pozycja_zaplacone_zaliczki(
     właściwym okresie. „Gotowe” znaczyłoby „urząd ma te pieniądze”, a to
     jest zdanie, którego program nie ma prawa wypowiedzieć. Dlatego ekran
     pokazuje tu plakietkę 🕐`Do weryfikacji`."""
-    lista_wplat = wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok)
+    # Zaliczka za grudzień zapłacona w styczniu należy do roku okresu (`wplaty.sumy_po_okresach`),
+    # więc filtr idzie po okresie, a nie po dacie wpłaty (`wplaty.lista(rok=...)`).
+    lista_wplat = [
+        wplata
+        for wplata in wplaty.lista(conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT)
+        if wplata.okres[:4] == f"{rok:04d}"
+    ]
     suma = sum((wplata.kwota for wplata in lista_wplat), Decimal("0"))
     return PozycjaListyKontrolnej(
         nazwa=POZYCJA_ZAPLACONE_ZALICZKI,
         opis=OPISY_POZYCJI[POZYCJA_ZAPLACONE_ZALICZKI],
         status=STATUS_DO_WERYFIKACJI,
         powod=(
-            f"W ewidencji wpłat jest {len(lista_wplat)} wpłat zaliczki PIT z "
+            f"W ewidencji wpłat jest {len(lista_wplat)} wpłat zaliczki PIT za okresy "
             f"roku {rok}, razem {formatuj_kwote(suma)} zł. Zgodność z historią "
             "mikrorachunku sprawdza właściciel — program nie czyta rachunku "
             "urzędu i nie potwierdzi, że urząd te wpłaty zaksięgował."
@@ -3969,7 +4014,7 @@ def _zeznanie_pit36l_xml_zapisz(
         dane,
         zaliczki,
         stawka_pit=stawki.pobierz_modul_stawek(rok).PIT_LINIOWY_STAWKA,
-        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, rok),
+        sposob_zaliczek=pit36l_xml.sposob_zaliczek_roku(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia),
     )
     podatnik = pit36l_xml.DanePodatnika(
         nip=nip,
@@ -4109,7 +4154,12 @@ def _zeznanie_pit36_xml_zapisz(
     zaliczki = pit36l_xml.zaliczki_miesieczne(conn, rok, od_dzialalnosci=cfg.data_rozpoczecia)
     ulgi = pit36_ulgi.wczytaj(conn, rok)
     obl = pit36_xml.wylicz(
-        conn, rok, zaliczki, malzonek=dane_zeznania.malzonek, ulgi=ulgi
+        conn,
+        rok,
+        zaliczki,
+        malzonek=dane_zeznania.malzonek,
+        ulgi=ulgi,
+        od_dzialalnosci=cfg.data_rozpoczecia,
     )
     xml = pit36_xml.buduj_xml(
         obl,

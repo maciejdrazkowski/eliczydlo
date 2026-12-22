@@ -1344,7 +1344,7 @@ def _konfiguracja_ksef(repo: Path) -> None:
     """Adres środowiska testowego, którego wymaga zapytanie o metadane przy
     rozstrzyganiu. Sieci nie ma: `_mock_metadanych` ją zaślepia."""
     with (repo / "config.toml").open("a", encoding="utf-8") as plik:
-        plik.write('[sekrety]\nzrodlo = "dpapi"\n[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
+        plik.write('[sekrety]\nzrodlo = "dpapi"\nkatalog = "sekrety"\n[ksef.srodowiska.test]\nbase_url = "https://mock-ksef.test/api/v2"\n')
 
 
 def _postarz_otwarta_probe(repo: Path) -> None:
@@ -1922,7 +1922,7 @@ def test_plan_podobnej_niesie_odpowiedzi_wymagane_przez_formularz(stawka, rozlic
         miejsce_wystawienia="Warszawa",
         sprzedawca=Podmiot(nip=NIP_TESTOWY, nazwa="Testowa", adres_l1="ul. A 1", adres_l2="00-001 A"),
         nabywca=Podmiot(
-            nip="DE136695976", nazwa="Abnehmer", adres_l1="Str. 2", adres_l2="10115 Berlin", kod_kraju="DE",
+            nip="136695976", nazwa="Abnehmer", adres_l1="Str. 2", adres_l2="10115 Berlin", kod_kraju="DE",
             rodzaj_id="vat_ue",
         )
         if stawka != "23"

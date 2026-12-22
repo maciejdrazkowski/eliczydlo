@@ -248,3 +248,48 @@ def test_korekta_roz_bez_terminu_odmawia_przed_numerem(spolka, ksef) -> None:
     assert numeracja.niedokonczony_szkic(conn, 2027, "FK") is None
     assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
+def test_korekta_odmawia_przed_numerem_gdy_okres_stornowanego_dekretu_zamkniety(spolka, ksef) -> None:
+    """C196#7 i C195#5, korekta: storno zachowuje datę operacji dekretu stornowanego, więc okres tego
+    dekretu musi być otwarty PRZED numerem FK. ZAL 615,00 zł wystawiona w 2027, potem okres 2027 zamknięty,
+    korekta 10.04.2027 na 500,00 zł. Odmowa `ksiegi.okres_zamkniety` bez rezerwacji numeru i bez KSeF.
+    Dotąd numer FK był zużyty, a storno odmawiało dopiero po wysyłce."""
+    cfg, conn = spolka
+    zal = _wystaw_zal(cfg, conn, ksef, "615.00")
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=date(2027, 1, 1),
+        uchwala_data=date(2026, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2026 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    okres = uslugi_ksiegi.okresy(conn)[0]
+    uslugi_ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy("zamknięcie"), okres_id=okres.id)
+    faktury_przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.koryguj_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta ZAL"),
+            numer_korygowanej=zal.wystawienie.numer,
+            nowa_kwota_zaplaty=Decimal("500.00"),
+            przyczyna="zmniejszenie zaliczki",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOREKTY,
+            http=ksef,
+        )
+
+    assert blad.value.kod == "ksiegi.okres_zamkniety"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == faktury_przed
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    assert numeracja.niedokonczony_szkic(conn, 2027, "FK") is None

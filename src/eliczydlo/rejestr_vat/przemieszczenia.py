@@ -143,6 +143,12 @@ def termin_przejecia(data_wprowadzenia: date) -> date:
     return _dodaj_miesiace(data_wprowadzenia, 12)
 
 
+def _dzisiaj() -> date:
+    """Dzień, na który program sprawdza, czy zdarzenie już nastąpiło. Testy podmieniają go, bo ich
+    daty leżą w przyszłości względem zegara maszyny."""
+    return date.today()
+
+
 def konwersja_call_off(termin: date) -> date:
     """Dzień WDT z art. 13 ust. 3 po nieprzejęciu towaru (art. 13l ust. 1): dzień
     następny po upływie terminu."""
@@ -586,6 +592,11 @@ def rozlicz(conn: sqlite3.Connection, *, call_off_id: int, na_dzien: date) -> tu
             f"Termin przejęcia trwa do {wysylka.termin.isoformat()}. WDT z art. 13 ust. 3 powstaje dnia "
             f"{wysylka.konwersja.isoformat()}, jeśli nabywca nie przejmie towaru do tego dnia. "
             "Rozlicz wysyłkę po terminie albo wpisz przejęcie."
+        )
+    if na_dzien > _dzisiaj():
+        raise _odmowa(
+            f"Dzień rozliczenia {na_dzien.isoformat()} jest w przyszłości. WDT z art. 13 ust. 3 wpisuje się "
+            "po nastąpieniu zdarzenia, nie z wyprzedzeniem: rozlicz wysyłkę w dniu, w którym termin już minął."
         )
     dokument = DokumentPrzemieszczenia(
         rodzaj="wdt",
