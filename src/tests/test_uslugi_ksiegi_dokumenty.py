@@ -1670,6 +1670,62 @@ def test_kompozycja_wystawia_dekretuje_i_zasila_rejestr_vat(
     uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
 
 
+def test_brak_osoby_odpowiedzialnej_odmawia_przed_numerem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#5: brak osoby odpowiedzialnej za księgi na dzień zaksięgowania odmawia PRZED numerem i KSeF.
+
+    Dotąd odmowa przychodziła z wyzwalacza dekretu, czyli po wysłaniu faktury: numer był zużyty, a faktura
+    została w rejestrze krajowym bez ksiąg. Osoba obowiązuje od 01.06.2027, sprzedaż 10.03.2027.
+    """
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    conn.execute("UPDATE osoba_odpowiedzialna_ksiag SET od = '2027-06-01'")
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        _wystaw_offline_fv(cfg, conn, numer="FV/2027/1")
+
+    assert blad.value.kod == "ksiegi.osoba_brak"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_konto_schematu_nieczynne_odmawia_przed_numerem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#7: konto schematu, którego nie ma w planie, odmawia PRZED numerem i KSeF.
+
+    Dotąd konto sprawdzał dopiero zapis dekretu, po wysyłce. Konto podstawione 799 (przychód) nie istnieje.
+    """
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=_TERMIN,
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+            konta={"przychod": "799"},
+        )
+
+    assert blad.value.kod == "ksiegi.konto_nieznane"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
 def test_termin_przed_sprzedaza_odmawia_przed_numerem_i_wysylka(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
