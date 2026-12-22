@@ -67,6 +67,7 @@ from eliczydlo.podatki import (
     skladki_spoleczne,
     stawki,
     wplaty,
+    zaliczki_sposob,
     zeznanie_plik,
 )
 from eliczydlo.podatki import kody_tytulu as podatki_kody_tytulu
@@ -4522,6 +4523,16 @@ def _suma_kontrolna_pesel_ok(pesel: str) -> bool:
     return kontrolna == int(pesel[10])
 
 
+def _sprawdz_sposob_malzonka(sposob: str) -> None:
+    """Sposób zaliczek małżonka to jedna z form z `zaliczki_sposob`: kwartalne idzie do P_53, uproszczone do
+    P_55, miesięczne nie ma pozycji. Inną wartość odmawia tu, przed zapisem, a nie baza przy wstawieniu."""
+    if sposob not in zaliczki_sposob.SPOSOBY:
+        raise NieprawidloweDaneError(
+            "Sposób wpłacania zaliczek małżonka: miesieczne, kwartalne albo uproszczone.",
+            kod="podatki.pit36_malzonek_sposob",
+        )
+
+
 def zapisz_dane_pit36(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4541,6 +4552,8 @@ def zapisz_dane_pit36(
             "a pozycja zeznania jest w pełnych złotych. Wpisz kwotę z PIT-11 w pełnych złotach.",
             kod="podatki.zeznanie_nieobslugiwane",
         )
+    if malzonek is not None and malzonek.sposob_zaliczek is not None:
+        _sprawdz_sposob_malzonka(malzonek.sposob_zaliczek)
     with transakcja(conn):
         pit36_dane.zapisz(conn, rok, pit36_dane.DanePitZeznania(adres=adres, malzonek=malzonek))
 
@@ -4566,13 +4579,15 @@ def zapisz_dane_pit36_z_napisow(
     malzonek_koszty: str = "",
     malzonek_zaliczka: str = "",
     malzonek_skladki_spoleczne: str = "",
+    malzonek_sposob_zaliczek: str = "",
 ) -> None:
     """Dane zeznania PIT-36 z napisów formularza: okno, strona i CLI
     `podatki pit36-dane ustaw` wołają tę samą funkcję.
 
     Adres: pola poza ulicą i numerem lokalu są wymagane, pusty to odmowa z ich
     nazwami. Małżonek: albo wszystkie osiem pól, albo żadne (rozliczenie
-    indywidualne). Część pól to odmowa, bo pozycje wspólnego rozliczenia nie
+    indywidualne). Sposób zaliczek małżonka jest dziewiąty i opcjonalny: pusty zostawia wartość zapisaną
+    za rok, a bez danych małżonka podany sposób to odmowa. Część pól to odmowa, bo pozycje wspólnego rozliczenia nie
     mają wtedy pełnych danych. Kwoty przechodzą przez `parsuj_kwote`; grosze
     w zaliczce odrzuca `zapisz_dane_pit36`."""
     adres_wymagany = {
@@ -4615,6 +4630,12 @@ def zapisz_dane_pit36_z_napisow(
                 "Data urodzenia małżonka: wpisz datę w formacie RRRR-MM-DD.",
                 kod="podatki.pit36_malzonek_data",
             ) from None
+        sposob: str | None = malzonek_sposob_zaliczek.strip()
+        if sposob:
+            _sprawdz_sposob_malzonka(sposob)
+        else:
+            # Brak wpisu w formularzu nie zmienia zapisanej formy. Gdy żadnej nie ma, zeznanie odmówi przy XML.
+            sposob = pit36_dane.zapisany_sposob_malzonka(conn, rok)
         identyfikator, rodzaj_identyfikatora = _identyfikator_malzonka(malzonek_nip.strip())
         malzonek = pit36_xml.DaneMalzonkaP36(
             identyfikator=identyfikator,
@@ -4626,6 +4647,12 @@ def zapisz_dane_pit36_z_napisow(
             koszty=parsuj_kwote(malzonek_koszty),
             zaliczka_pobrana=parsuj_kwote(malzonek_zaliczka),
             skladki_spoleczne=parsuj_kwote(malzonek_skladki_spoleczne),
+            sposob_zaliczek=sposob,
+        )
+    elif malzonek_sposob_zaliczek.strip():
+        raise NieprawidloweDaneError(
+            "Sposób wpłacania zaliczek małżonka podano bez danych małżonka. Wpisz dane małżonka albo zostaw pole puste.",
+            kod="podatki.pit36_malzonek_niepelny",
         )
     adres = pit36_xml.AdresPolski(
         wojewodztwo=wojewodztwo.strip(),
@@ -4657,7 +4684,8 @@ def opis_dane_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> st
         linie.append(
             f"Małżonek: {'PESEL' if m.rodzaj_identyfikatora == 'pesel' else 'NIP'} {m.identyfikator}, przychód {m.przychod} zł, koszty {m.koszty} zł, "
             f"zaliczka pobrana {m.zaliczka_pobrana} zł, składki społeczne "
-            f"{'brak wpisu' if m.skladki_spoleczne is None else str(m.skladki_spoleczne) + ' zł'}"
+            f"{'brak wpisu' if m.skladki_spoleczne is None else str(m.skladki_spoleczne) + ' zł'}, "
+            f"sposób zaliczek {m.sposob_zaliczek or 'brak wpisu'}"
         )
     return "\n".join(linie)
 
@@ -4691,6 +4719,7 @@ def pola_danych_pit36(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> 
             "malzonek_skladki_spoleczne": ""
             if m.skladki_spoleczne is None
             else f"{m.skladki_spoleczne:.2f}".replace(".", ","),
+            "malzonek_sposob_zaliczek": m.sposob_zaliczek or "",
         }
     return pola
 
