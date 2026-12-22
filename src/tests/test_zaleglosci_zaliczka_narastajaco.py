@@ -26,6 +26,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
+from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.zlozenia import model as zlozenia_model
@@ -286,3 +287,43 @@ def test_spozniona_wplata_zdejmuje_najstarsza_transze_a_nowy_miesiac_ma_wlasny_t
     (pozycja,) = _zaliczki(wynik)
     assert pozycja.brakuje == Decimal("5000")
     assert pozycja.transze == ((date(2026, 3, 20), Decimal("5000")),)
+
+
+def _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch) -> None:
+    # Zaliczki miesięczne 2026 po 10 000 zł: podatek narastająco 10 000 zł × numer miesiąca, bez wpłat.
+    okres = SimpleNamespace(id=1, data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+    monkeypatch.setattr(uslugi_zaleglosci.ksiegi_model, "okresy", lambda _conn: [okres])
+    monkeypatch.setattr(
+        uslugi_cit,
+        "miesiace_zaliczek",
+        lambda _cfg, _conn, *, okres_id: ("2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06"),
+    )
+    monkeypatch.setattr(
+        uslugi_cit,
+        "zaliczka",
+        lambda _cfg, _conn, *, okres_id, miesiac: SimpleNamespace(
+            podatek_narastajaco=Decimal("10000") * int(miesiac[5:7]),
+            zaplacono=Decimal("0"),
+            prog_nie_wplacania=None,
+            zwolniona_z_zaliczek=False,
+        ),
+    )
+
+
+def test_zaliczki_cit_bez_wplat_daja_transze_z_wlasnymi_terminami(conn, monkeypatch):
+    # Społka, dziś 25.07.2026. Termin zaliczki to 20. dzień następnego miesiąca (art. 25 ust. 1a ustawy o CIT):
+    # 20.02, 20.03, 20.04, 20.05, 20.06 (sobota, więc 22.06) i 20.07. Każda transza 10 000 zł ma swój termin.
+    _spolka_zaliczki_cit_2026_bez_wplat(monkeypatch)
+
+    pozycje, _nie_sprawdzono = uslugi_zaleglosci._zalegle_zaliczki_cit(None, conn, date(2026, 7, 25))
+
+    (pozycja,) = pozycje
+    assert (pozycja.okres, pozycja.brakuje) == ("2026-01", Decimal("60000"))
+    assert pozycja.transze == (
+        (date(2026, 2, 20), Decimal("10000")),
+        (date(2026, 3, 20), Decimal("10000")),
+        (date(2026, 4, 20), Decimal("10000")),
+        (date(2026, 5, 20), Decimal("10000")),
+        (date(2026, 6, 22), Decimal("10000")),
+        (date(2026, 7, 20), Decimal("10000")),
+    )

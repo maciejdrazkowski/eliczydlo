@@ -413,6 +413,11 @@ def _zdejmij_najstarsze(
     return tuple(zostaw)
 
 
+def _zostalo_w_transzach(transze: list[tuple[date, Decimal]], wplacono: Decimal) -> Decimal:
+    """Suma transz, których nie pokryły wpłaty: wpłata zdejmuje najstarsze transze pierwsze."""
+    return sum((kwota for _termin, kwota in _zdejmij_najstarsze(tuple(transze), wplacono)), Decimal("0"))
+
+
 def _odsetki(zaleglosc: Zaleglosc, dzisiaj: date) -> Decimal:
     """Odsetki za zwłokę od niewpłaconej kwoty do `dzisiaj`.
 
@@ -681,6 +686,8 @@ def _zalegle_zaliczki_cit(
         pierwszy = f"{okres.data_od:%Y-%m}"
         zalegly: tuple[str, terminarz_model.Termin] | None = None
         niewplacone = Decimal("0")
+        # Transze jak przy PIT: każda ma termin miesiąca, od którego liczy się odsetki (art. 53 § 4 OP).
+        transze: list[tuple[date, Decimal]] = []
         try:
             for miesiac in uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres.id):
                 if miesiac not in terminy:
@@ -698,7 +705,12 @@ def _zalegle_zaliczki_cit(
                     okres_obrotowy_id=okres.id,
                 )
                 prog = zaliczka.prog_nie_wplacania or Decimal("0")
-                brakowalo = zaliczka.podatek_narastajaco - w_terminie > prog
+                nalezne_w_terminie = zaliczka.podatek_narastajaco - w_terminie
+                brakowalo = nalezne_w_terminie > prog
+                do_terminu = nalezne_w_terminie if brakowalo else Decimal("0")
+                przyrost = do_terminu - _zostalo_w_transzach(transze, w_terminie)
+                if przyrost > 0:
+                    transze.append((terminy[miesiac].data, przyrost))
                 # Podatek narastająco zawiera wcześniejsze miesiące, więc kwota ostatniego zastępuje poprzednie.
                 niewplacone = zaliczka.podatek_narastajaco - zaliczka.zaplacono if brakowalo else Decimal("0")
                 if niewplacone <= 0:
@@ -710,17 +722,18 @@ def _zalegle_zaliczki_cit(
             continue
         if zalegly is not None:
             miesiac, termin = zalegly
-            pozycje.append(
-                _pozycja(
-                    "Zaliczka CIT",
-                    "wpłata",
-                    miesiac,
-                    termin,
-                    dzisiaj,
-                    _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_CIT, miesiac),
-                    brakuje=niewplacone,
-                )
+            # Wpłacono to suma transz minus niewpłacone: wpłaty zdejmują najstarsze transze.
+            wplacono = sum((kwota for _termin, kwota in transze), Decimal("0")) - niewplacone
+            pozycja = _pozycja(
+                "Zaliczka CIT",
+                "wpłata",
+                miesiac,
+                termin,
+                dzisiaj,
+                _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_CIT, miesiac),
+                brakuje=niewplacone,
             )
+            pozycje.append(replace(pozycja, transze=_zdejmij_najstarsze(tuple(transze), wplacono)))
     return pozycje, nie_sprawdzono
 
 
@@ -963,15 +976,7 @@ def zaleglosci(
             # spóźniona wpłata zmniejsza starszą transzę, a nowy miesiąc dostaje własny termin.
             do_terminu = nalezne_w_terminie if przekroczono else Decimal("0")
             wplacono_do_terminu = podatek_narastajaco - nalezne_w_terminie
-            zostalo = sum(
-                (
-                    kwota
-                    for _termin, kwota in _zdejmij_najstarsze(
-                        tuple(transze_zaliczek.get(rok, [])), wplacono_do_terminu
-                    )
-                ),
-                Decimal("0"),
-            )
+            zostalo = _zostalo_w_transzach(transze_zaliczek.get(rok, []), wplacono_do_terminu)
             przyrost = do_terminu - zostalo
             if przyrost > 0:
                 transze_zaliczek.setdefault(rok, []).append((termin_zaliczki.data, przyrost))
