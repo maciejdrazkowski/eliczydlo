@@ -9350,6 +9350,17 @@ def lista_zapisow_do_rozliczenia(
     )
 
 
+def rozrachunki_i_zapisy(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[tuple[WierszRozrachunku, ...], tuple[WierszZapisuDoRozliczenia, ...]]:
+    """Okno „Rozrachunki…”: rozrachunki i zapisy do rozliczenia z jednego odczytu na tym samym połączeniu,
+    więc obie listy pochodzą z tego samego stanu bazy. Czysty odczyt, bez zapisu."""
+    return (
+        lista_rozrachunkow(cfg, conn, kontekst=kontekst),
+        lista_zapisow_do_rozliczenia(cfg, conn, kontekst=kontekst),
+    )
+
+
 def otworz_rozrachunek(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,

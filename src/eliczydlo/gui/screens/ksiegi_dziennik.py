@@ -203,14 +203,6 @@ _MINIMALNA_SZEROKOSC_OPISU = 130
 _SZEROKOSC_PANELU_SZCZEGOLOW = 140
 
 
-def _rozrachunki_i_zapisy(cfg, conn, *, kontekst):
-    """Odczyt dla okna: rozrachunki i zapisy do rozliczenia w jednym wyniku wątku bazy."""
-    return (
-        polecenia.lista_rozrachunkow(cfg, conn, kontekst=kontekst),
-        polecenia.lista_zapisow_do_rozliczenia(cfg, conn, kontekst=kontekst),
-    )
-
-
 def _tekst_rozrachunkow(
     wynik: tuple[tuple[WierszRozrachunku, ...], tuple[WierszZapisuDoRozliczenia, ...]],
 ) -> str:
@@ -530,7 +522,7 @@ class EkranDziennik(QWidget):
         self._kontekst.wyslij(self._watek, id_polecenia, polecenie, opis=opis, **wartosci)
 
     def pokaz_rozrachunki(self) -> None:
-        self._kontekst.wyslij(self._watek, _POL_ROZRACHUNKI, _rozrachunki_i_zapisy)
+        self._kontekst.wyslij(self._watek, _POL_ROZRACHUNKI, polecenia.rozrachunki_i_zapisy)
 
     def otworz_rozrachunek(self) -> None:
         dialog = FormularzZapisu("Otwórz rozrachunek", _POLA_OTWORZ_ROZRACHUNEK, parent=self)
