@@ -17,6 +17,7 @@ MUTACJA-DOWOD: w `web/trasy/srodki_trwale.py::zaksieguj_odpis`
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -384,13 +385,16 @@ def test_kategoria_samochodu_ze_strony_dopisuje_brakujaca_i_nie_zmienia_zapisane
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 @pokrywa_mutacje("uzupelnij_dane_jpk_st")
-def test_spolka_nie_dostaje_pola_kategorii_w_uzupelnieniu(
+def test_spolka_widzi_w_uzupelnieniu_tylko_odpowiedz_nie_osobowy(
     klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
 ):
-    # Spółka z o.o. liczy limit z napędu i CO2, więc na jej torze pola kategorii nie ma, a POST z kategorią odmawia.
+    # Spółka z o.o. liczy limit z napędu i CO2, więc lit. a, b ani c nie wybiera, a POST z kategorią odmawia.
+    # Odpowiedź „nie_osobowy” dla KŚT 745 jest jej potrzebna, bo bez niej odpis odmawia.
     srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód", kst="741", wartosc="6000,00", stawka="20")
     csrf = zaloguj(klient, zegar)
-    assert "gdy składnik przyjęto bez niej" not in klient.get(f"/srodki-trwale?id={srodek}").text
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    pole = strona.split('id="jpk-kategoria_samochodu"', 1)[1].split("</select>", 1)[0]
+    assert re.findall(r'<option value="([^"]*)"', pole) == ["", "nie_osobowy"]
 
     odp = klient.post("/srodki-trwale/jpk-st-dane", data=_dane(csrf, id=str(srodek), kategoria_samochodu="a"))
     assert "nie podaje kategorii samochodu" in odp.text

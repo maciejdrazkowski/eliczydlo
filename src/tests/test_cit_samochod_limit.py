@@ -433,17 +433,20 @@ def test_dochod_po_odpisie_ponad_limit_przy_roznych_stawkach(spolka) -> None:
 def test_korekta_cit_745_bez_odpowiedzi_odmawia_zamiast_kosztu_pelnego(spolka) -> None:
     """KŚT 745 bez kategorii i bez odpowiedzi o samochód osobowy: korekta CIT nie zgaduje kosztu podatkowego.
 
-    Ręcznie: składnik 300 000 zł, stawka 14 %, przyjęty 15.01.2027, bez odpisu zaksięgowanego w księgach. Rata
-    podatkowa 300 000 × 14 % / 12 = 3 500 zł miesięcznie. NULL w odpowiedzi nie jest „nieosobowy”, więc koszt
+    Ręcznie: składnik 300 000 zł przyjęty 15.01.2026, stawka podatkowa 14 %, bilansowa 90 %. Rata bilansowa
+    300 000 × 90 % / 12 = 22 500 zł, więc 13 pełnych rat i reszta 7 500 zł kończą plan w marcu 2027. Od kwietnia zostaje
+    sama rata podatkowa 300 000 × 14 % / 12 = 3 500 zł i to jej koszt liczy korekta. NULL w odpowiedzi nie jest „nieosobowy”, więc koszt
     podatkowy nie może być pełny (3 500 zł) ani limitowany bez podstawy: korekta odmawia z kodem
     `podatki.cit_samochod_bez_odpowiedzi`. Przed poprawką korekta po prostu zwracała pełny koszt.
     """
     conn, okres_id = spolka
-    srodek_id = _przyjmij(conn, kst="745", wartosc="300000", stawka="0.14")
-    conn.execute(
-        "UPDATE srodek_trwaly SET kategoria_samochodu = NULL, samochod_osobowy = NULL WHERE id = ?", (srodek_id,)
+    # Wstawiony wprost, więc kategoria i odpowiedź są NULL, jak po migracji 0485.
+    srodek_id = _przyjmij(
+        conn, kst="745", wartosc="300000", stawka="0.14", data_przyjecia=date(2026, 1, 15)
     )
-    conn.commit()
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        conn, kontekst=kontekst_testowy("stawka bilansowa"), srodek_trwaly_id=srodek_id, stawka=Decimal("0.90")
+    )
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         podatki_cit.korekty_amortyzacji(

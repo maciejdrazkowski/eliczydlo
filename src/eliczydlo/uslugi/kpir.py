@@ -1404,8 +1404,11 @@ def zaksieguj_zakup_i_eksportuj(
         with transakcja(conn):
             # Data wykonania starego zakupu z KSeF idzie z XML przed pierwszym zapisem, w tej samej transakcji: odmowa
             # poniżej cofa też datę, więc nie zostaje utrwalona bez wpisu. Po wpisie zakup byłby zapisany i kurs VAT
-            # z rejestru czytałby już datę wystawienia.
-            rv_model.utrwal_data_wykonania_zakupu(conn, faktura_zakupu_id)
+            # z rejestru czytałby już datę wystawienia. Zakup z prawem `brak` nie potrzebuje pliku XML. Prawo niepodane
+            # wynika dopiero z reguły niżej, więc przy prawie innym niż `brak` bez pliku odmawia zasilenie rejestru.
+            rv_model.utrwal_data_wykonania_zakupu(
+                conn, faktura_zakupu_id, wymagaj_xml=odliczenie not in (None, "brak")
+            )
             decyzja = _wymagaj_miesiaca_korekty(
                 cfg, conn, faktura_zakupu_id, miesiac, przyczyna_korekty,
                 oryginal_spoza_programu=oryginal_spoza_programu,

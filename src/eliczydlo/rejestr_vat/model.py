@@ -795,13 +795,16 @@ def data_wykonania_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> d
     return wystawienie if wykonanie is None else wykonanie
 
 
-def utrwal_data_wykonania_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> None:
+def utrwal_data_wykonania_zakupu(
+    conn: sqlite3.Connection, faktura_zakupu_id: int, *, wymagaj_xml: bool = True
+) -> None:
     """Zapisuje datę wykonania z XML do starego zakupu z KSeF, zanim cokolwiek zapisze się w księgach.
 
     Wejścia księgowania (KPiR, dekret, rejestr VAT) wołają to przed pierwszym zapisem. Po nim zakup jest zapisany
     i `data_wykonania_zakupu` czytałby już datę wystawienia, więc kurs i okres w różnych zapisach by się rozjechały.
     Zapis dotyczy tylko kolumny z NULL i tylko zakupu niezapisanego w księgach. XML bez P_6 nic nie zapisuje.
-    Brak albo zepsuty XML to odmowa przed każdym zapisem."""
+    Brak albo zepsuty XML to odmowa przed każdym zapisem, chyba że `wymagaj_xml` jest fałszem: zakup z prawem
+    `brak` nie wchodzi do JPK, więc brak pliku go nie zatrzymuje, a data zostaje pusta."""
     wiersz = conn.execute(
         "SELECT zrodlo, data_wykonania FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()
@@ -811,7 +814,12 @@ def utrwal_data_wykonania_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: in
         return
     if dokumenty_model.zapisany_w_ksiegach(conn, encja_typ="faktura_zakupu", encja_id=faktura_zakupu_id):
         return
-    wykonanie = faktury_odtworz.data_wykonania_zakupu_z_xml(conn, faktura_zakupu_id, _CEL_DATY_WYKONANIA_ZAKUPU)
+    try:
+        wykonanie = faktury_odtworz.data_wykonania_zakupu_z_xml(conn, faktura_zakupu_id, _CEL_DATY_WYKONANIA_ZAKUPU)
+    except faktury_odtworz.ZakupXmlError:
+        if wymagaj_xml:
+            raise
+        return
     if wykonanie is None:
         return
     with transakcja(conn):
@@ -1420,12 +1428,20 @@ def wycofaj_zakup(conn: sqlite3.Connection, faktura_zakupu_id: int) -> int | Non
         return int(wiersz["id"])
 
 
-def dzien_i_okres_wplywu(conn: sqlite3.Connection, faktura: sqlite3.Row) -> tuple[date, str]:
+def dzien_i_okres_wplywu(
+    conn: sqlite3.Connection, faktura: sqlite3.Row, *, wymagaj_xml: bool = True
+) -> tuple[date, str]:
     """Dzień wpływu zakupu i okres jego odliczenia (art. 86 ust. 10 i 10b pkt 1 ustawy o VAT). Jedna reguła dla
     rejestru i dla wpisu pojazdu, bo proporcja art. 90 zależy od roku tego okresu."""
     if faktura["zrodlo"] == "ksef":
         dzien_wplywu = dzien_w_polsce(faktura["data_nadania_numeru"])
-        wykonanie = data_wykonania_zakupu(conn, int(faktura["id"]))
+        try:
+            wykonanie = data_wykonania_zakupu(conn, int(faktura["id"]))
+        except faktury_odtworz.ZakupXmlError:
+            if wymagaj_xml:
+                raise
+            # Wiersz `brak` nie wchodzi do JPK, więc bez pliku zostaje przy miesiącu wpływu.
+            wykonanie = dzien_wplywu
         return dzien_wplywu, okres_miesieczny(max(dzien_wplywu, wykonanie))
     dzien_wplywu = dzien_w_polsce(faktura["data_przyjecia_ksef"])
     return dzien_wplywu, okres_miesieczny(dzien_wplywu)
@@ -1604,7 +1620,7 @@ def zasilanie_zakup(
 
     with transakcja(conn):
         # Utrwalenie w tej samej transakcji co wiersz: odmowa dalej w bloku cofa datę wykonania.
-        utrwal_data_wykonania_zakupu(conn, faktura_zakupu_id)
+        utrwal_data_wykonania_zakupu(conn, faktura_zakupu_id, wymagaj_xml=prawo_do_odliczenia != "brak")
         conn.row_factory = sqlite3.Row
         istniejacy = conn.execute(
             "SELECT * FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
@@ -1632,7 +1648,7 @@ def zasilanie_zakup(
         # dotyczy odliczenia spóźnionego, po okresie z ust. 10, więc nie odmawia wpisu.
         # Zakup spoza KSeF zostaje przy dniu przyjęcia do systemu.
         # KSeF zapisuje chwilę w UTC; rejestr i `DataWplywu` w JPK to dzień w Polsce.
-        dzien_wplywu, okres = dzien_i_okres_wplywu(conn, faktura)
+        dzien_wplywu, okres = dzien_i_okres_wplywu(conn, faktura, wymagaj_xml=prawo_do_odliczenia != "brak")
         # Metoda kasowa nabywcy (art. 86 ust. 10e ustawy o VAT): odliczenie idzie w okresie zapłaty.
         kasowy_nabywca = podatki_profil.metoda_kasowa_w_dniach(conn, [dzien_wplywu]) is True
         kasowa = kasowy_nabywca or dostawca_kasowy

@@ -25,6 +25,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import KursNbp, dzien_kursu_pit, przelicz_na_pln
+from eliczydlo.faktury.odtworz import ZakupXmlError
 from eliczydlo.kursy import nbp
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
@@ -156,13 +157,22 @@ def uzupelnij_kurs_zakupu(
         )
 
     # Dzień wykonania z tego samego czytnika co rejestr VAT: zakup z KSeF bez daty czyta XML, a brak albo zły XML to odmowa.
+    # Sam ręczny kurs PIT zależy od dnia wystawienia, więc pliku nie potrzebuje i nie dopisuje kursu VAT. O kurs VAT
+    # upomni się księgowanie, które czyta ten sam plik.
+    try:
+        wykonanie = rv_model.data_wykonania_zakupu(conn, faktura_id)
+        vat_potrzebny = rv_model.kurs_vat_brakuje(conn, wiersz)
+    except ZakupXmlError:
+        if z_nbp or reczny_vat:
+            raise
+        wykonanie = date.fromisoformat(wiersz["data_wystawienia"])
+        vat_potrzebny = False
     dni = rv_model.dni_kursu_vat_zakupu(
         date.fromisoformat(wiersz["data_wystawienia"]),
-        rv_model.data_wykonania_zakupu(conn, faktura_id),
+        wykonanie,
         date.fromisoformat(wiersz["data_zaplaty"]) if wiersz["data_zaplaty"] else None,
     )
     pit_potrzebny = not pit_zapisany
-    vat_potrzebny = rv_model.kurs_vat_brakuje(conn, wiersz)
     if reczny_vat and not vat_potrzebny:
         raise NieprawidloweDaneError(
             f"Faktura {wiersz['numer_faktury']} nie potrzebuje kursu VAT: "
