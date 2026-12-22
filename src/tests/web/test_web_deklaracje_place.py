@@ -25,7 +25,7 @@ from tests.test_place_lista import PESEL_PRACOWNIK, PESEL_ZLECENIUSZ, _lista, _s
 from tests.test_place_lista import _umowa as _umowa_placowa
 from tests.test_place_pit11 import _adres_pracownika, _wyplata_60000_z_zasilkiem
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
 
 URL = "/deklaracje-place"
 KARTOTEKA = "/kartoteka-placowa"
@@ -748,3 +748,104 @@ def test_wspolnik_u_jdg_to_odmowa_bez_wiersza(klient, konto, csrf_sesji, ustawie
     assert "komunikat-blad" in odp.text, odp.text
     assert "dotyczą spółki z o.o." in tekst_widoczny(odp.text)
     assert wiersze(ustawienia, f"SELECT count(*) FROM {tabela}") == [(0,)]
+
+
+# Wynik z wydrukiem, SHA-256 albo podatkiem nie przeładowuje widoku (inaczej ginie w odpowiedzi), a formularz
+# dostaje nowy token przez `odnow_token`, więc kolejne wysłanie z innymi danymi jest nowym zapisem.
+
+
+@pokrywa_mutacje("zapisz_pit4r")
+def test_zapis_pit4r_bez_przeladowania_daje_wydruk_i_nowy_token(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    _zatwierdzona_lista_zlecenia_2026(ustawienia, baza_ksiegowa)
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku)
+
+    odp = _post(klient, csrf_sesji, "/pit4r/zapisz", rok="2026")
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "Zapisano PIT-4R za 2026 r." in tekst_widoczny(odp.text)
+    assert odnowiony_token(odp.text, "tok-wynik-pit4r-zapisz") != TOKEN
+
+
+@pokrywa_mutacje("wystaw_pit11")
+def test_wystawienie_pit11_bez_przeladowania_daje_wynik_i_nowy_token(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    _wyplata_60000_z_zasilkiem(ustawienia.cfg, baza_ksiegowa, kontekst_testowy(), kod="313")
+    _adres_pracownika(ustawienia.cfg, baza_ksiegowa, kontekst_testowy())
+    baza_ksiegowa.execute(
+        "INSERT INTO wniosek_pit11 (rok, ubezpieczony_id, data_wniosku) SELECT 2026, id, '2026-12-20' FROM ubezpieczony"
+    )
+    baza_ksiegowa.commit()
+
+    odp = _post(klient, csrf_sesji, "/pit11/wystaw", rok="2026", pesel="")
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "Wystawiono PIT-11 za 2026 r.: 1 plik(ów)." in tekst_widoczny(odp.text)
+    assert odnowiony_token(odp.text, "tok-wynik-pit11-wystaw") != TOKEN
+
+
+@pokrywa_mutacje("zapisz_dywidende")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dywidenda_bez_przeladowania_pokazuje_podatek_i_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/dywidenda/zapisz",
+        rodzaj="dywidenda",
+        wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy="2026",
+        uchwala="2027-06-30",
+        dzien_dywidendy="2027-07-01",
+        kwota="10000",
+        wyplata="2027-07-15",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "podatek 19 % 1900 zł" in tekst_widoczny(odp.text)
+    assert "wpłata do 20.08.2027" in tekst_widoczny(odp.text)
+    assert odnowiony_token(odp.text, "tok-wynik-dywidenda") != TOKEN
+
+
+@pokrywa_mutacje("zapisz_odsetki_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_odsetki_bez_przeladowania_pokazuja_podatek_i_nowy_token(klient, konto, csrf_sesji, ustawienia):
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/odsetki/zapisz",
+        wspolnik="Wspólnik Pierwszy",
+        kwota="5000",
+        wyplata="2027-03-10",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "podatek 19 % 950.00 zł" in tekst_widoczny(odp.text)
+    assert odnowiony_token(odp.text, "tok-wynik-odsetki") != TOKEN
+
+
+@pokrywa_mutacje("zapisz_pozyczke_wspolnika")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_pozyczka_od_wspolnika_przechodzi_bez_pola_podatnik_vat(klient, konto, csrf_sesji, ustawienia):
+    # Pole o podatniku VAT dotyczy tylko pożyczki dla wspólnika, więc od wspólnika formularz przechodzi bez niego.
+    odp = _post(
+        klient,
+        csrf_sesji,
+        "/pozyczka/zapisz",
+        kierunek="od_wspolnika",
+        wspolnik="Wspólnik Pierwszy",
+        data="2027-03-10",
+        kwota="20000",
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" not in odp.text, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "zwolniona z PCC" in tekst_widoczny(odp.text)
+    assert odnowiony_token(odp.text, "tok-wynik-pozyczka") != TOKEN
+    assert wiersze(ustawienia, "SELECT kierunek, kwota_grosze FROM pozyczka_wspolnika") == [("od_wspolnika", 2000000)]

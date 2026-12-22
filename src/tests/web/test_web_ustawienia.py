@@ -21,7 +21,7 @@ from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
 
 FIRMA = "/centrum/ustawienia-firmy"
 ZAPISZ = f"{FIRMA}/zapisz"
@@ -95,6 +95,19 @@ def test_zmiana_firmy_zostawia_slad_zwraca_tekst_i_nie_dotyka_config_toml(klient
     powtorka = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."})
     assert "nie została wykonana drugi raz" in powtorka.text
     assert liczba_dziennika(ustawienia, "ustawienia_zapisz_dane_firmy") == 1
+
+
+@pokrywa_mutacje("zapisz_ustawienia_firmy")
+def test_zapis_firmy_bez_przeladowania_daje_tekst_do_wklejenia_i_nowy_token(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    # Tekst do config.toml jest tylko w tej odpowiedzi, więc widok się nie przeładuje.
+    odp = _zapisz(klient, csrf_sesji, ustawienia, baza_ksiegowa, {"firma_nazwa": "Nowa Nazwa Sp. z o.o."}, token=TOKEN + "f")
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert 'nazwa = "Nowa Nazwa Sp. z o.o."' in html.unescape(odp.text)
+    assert odnowiony_token(odp.text, "tok-wynik-ustawienia-firmy") != TOKEN + "f"
 
 
 def test_obce_pola_formularza_nie_zmieniaja_niczego(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):

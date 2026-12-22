@@ -17,7 +17,7 @@ from tests.conftest import kontekst_testowy
 from tests.test_pit8ar_xml import _pola
 from tests.test_place_lista import PESEL_ZLECENIUSZ, _lista, _stopa, _umowa
 from tests.web.mapa_pokrycia import pokrywa_mutacje
-from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, tekst_widoczny, wiersze
+from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, odnowiony_token, tekst_widoczny, wiersze
 
 URL = "/deklaracje-place"
 TOKEN_WPISU_KWIECIEN = "token-wpisu-kwiecien-0123456789"
@@ -209,3 +209,17 @@ def test_powtorka_pobrania_pit8ar_z_tym_samym_tokenem_oddaje_plik_z_nowymi_kwota
     assert drugi.content != pierwszy.content
     assert wiersze(ustawienia, "SELECT count(*) FROM pit8ar_przychod") == [(2,)]
     assert liczba_dziennika(ustawienia, "pit8ar_zapisany") == 2
+
+
+@pokrywa_mutacje("zapisz_pit8ar")
+def test_zapis_pit8ar_bez_przeladowania_daje_wydruk_i_nowy_token(klient, konto, csrf_sesji, ustawienia, monkeypatch):
+    # Wydruk i SHA-256 są tylko w tej odpowiedzi, więc widok się nie przeładowuje.
+    monkeypatch.setattr(polecenia, "date", _DzisiajPoKoncuRoku2025)
+    _post(klient, csrf_sesji, "/pit8ar/wpisz", token=TOKEN + "w", rok="2025", wiersz="14", miesiac="3", kwota="1000,00")
+
+    odp = _post(klient, csrf_sesji, "/pit8ar/zapisz", token=TOKEN + "z", rok="2025")
+
+    assert odp.status_code == 200, odp.text
+    assert "HX-Refresh" not in odp.headers
+    assert "Zapisano PIT-8AR za 2025 r." in tekst_widoczny(odp.text)
+    assert odnowiony_token(odp.text, "tok-wynik-pit8ar-zapisz") != TOKEN + "z"
