@@ -496,8 +496,8 @@ def test_model_odmawia_nieznanej_podstawy_przy_zakladaniu_i_poprawie(conn: sqlit
     assert [o.nazwa for o in model.okresy(conn)] == ["2027"]
 
 
-def test_check_migracji_0438_przyjmuje_kazdy_kod_z_listy_i_nic_spoza_niej(conn: sqlite3.Connection):
-    """Lista w `PODSTAWY_ZAMKNIECIA` i CHECK migracji 0438 mają być jedną listą: każdy kod z programu zapisuje się,
+def test_check_migracji_0338_przyjmuje_kazdy_kod_z_listy_i_nic_spoza_niej(conn: sqlite3.Connection):
+    """Lista w `PODSTAWY_ZAMKNIECIA` i CHECK migracji 0338 mają być jedną listą: każdy kod z programu zapisuje się,
     a kod spoza listy odrzuca baza, nie tylko program."""
     okres_id = model.otworz_okres(conn, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31))
     for kod in model.PODSTAWY_ZAMKNIECIA:

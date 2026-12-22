@@ -143,7 +143,7 @@ def konto_syntetyczne(numer: str) -> str:
 MAKS_MIESIECY_PO_ZMIANIE_ROKU = 23
 
 #: Podstawy zamknięcia ksiąg w połowie miesiąca: art. 12 ust. 2 pkt 2–6 UoR. Zamknięta lista, ta sama w CLI, oknie
-#: i na stronie, i ta sama, co CHECK w migracji 0438. Nowa podstawa to nowa migracja, nie wpis tylko tutaj.
+#: i na stronie, i ta sama, co CHECK w migracji 0338. Nowa podstawa to nowa migracja, nie wpis tylko tutaj.
 #: Otwarcie likwidacji tu nie wchodzi: zamyka księgi przez `zamkniecie_znane` (`uslugi.likwidacja`).
 PODSTAWY_ZAMKNIECIA: dict[str, str] = {
     "zakonczenie_dzialalnosci": (

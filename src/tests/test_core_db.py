@@ -301,6 +301,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0329_faktura_import_klucz_z_data",
         "0335_pojazd_numer_rejestracyjny",
         "0336_szkic_naglowek_pola",
+        "0338_podstawa_zamkniecia_ksiag",
         "0339_stan_zatwierdzonych_pozycji",
         "0340_faktura_sprzedazy_znaczniki_art19a",
         "0345_zakup_poza_ksef_adres_dostawcy",
@@ -312,7 +313,6 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0372_znacznik_podmiotu_pit36_sprawozdanie",
         "0373_pit36_malzonek_sposob_zaliczek",
         "0374_pit36_stan_cywilny",
-        "0438_podstawa_zamkniecia_ksiag",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 

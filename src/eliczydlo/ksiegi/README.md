@@ -46,7 +46,7 @@ Jednoosobowa działalność prowadzi KPiR i tego modułu nie używa.
 
 Rok obrotowy kończy się ostatnim dniem miesiąca. Okres, który kończy się wcześniej, wymaga przyczyny
 zamknięcia ksiąg z `PODSTAWY_ZAMKNIECIA` (art. 12 ust. 2 pkt 2–6 UoR, art. 8 ust. 6 CIT): kolumna
-`okres_obrotowy.podstawa_zamkniecia` (migracja 0438), zapisana też w dzienniku zdarzeń. Bez niej odmawia
+`okres_obrotowy.podstawa_zamkniecia` (migracja 0338), zapisana też w dzienniku zdarzeń. Bez niej odmawia
 `ksiegi.okres_koniec_nie_na_koncu_miesiaca`. Otwarcie likwidacji zamyka księgi osobną drogą
 (`zamkniecie_znane`, `uslugi/likwidacja.py`).
 
