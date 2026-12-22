@@ -824,3 +824,13 @@ def test_pomylkowa_zaplata_ponizej_progu_cofa_sie_ze_strony(klient, csrf_sesji, 
     assert "Cofnięto zapłatę bez rachunku 14999,99 zł" in odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM zaplata_bez_rachunku") == 0
     assert odnowiony_token(odp.text, "tok-cofnij-zaplate") != "tok-cofnij-ponizej-0002"
+
+
+@DWA_TORY
+def test_pusta_lista_do_zaplaty_mowi_ze_zadna_faktura_nie_czeka(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Bez faktur zakupu strona mówi, że żadna nie czeka na zapłatę. Lista obejmuje każdą fakturę do zapłaty, więc
+    zdanie nie mówi o samym sprawdzeniu rachunku."""
+    odp = klient.get("/kontrahenci")
+    assert odp.status_code == 200, odp.text
+    assert "Żadna faktura zakupu nie czeka na zapłatę." in odp.text
+    assert "Brak faktur czekających na sprawdzenie rachunku." not in odp.text
