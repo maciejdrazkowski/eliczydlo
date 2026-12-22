@@ -317,7 +317,8 @@ def rozjazd_konca_podmiotu(cfg: Konfiguracja, conn: sqlite3.Connection) -> Nieus
         return Nieustalone(
             okres,
             "Koniec działalności",
-            f"Koniec działalności: {nazwa_bledu(blad)}: {blad}. Zaległości po tej dacie nie są cięte, dopóki daty się nie zgadzają.",
+            f"Koniec działalności: {nazwa_bledu(blad)}: {blad}. Zaległości po tej dacie nie są cięte, dopóki daty się nie zgadzają. "
+            "ZWUA właściciela (wyrejestrowanie) też nie jest sprawdzane, dopóki daty się nie zgadzają.",
         )
     return None
 
