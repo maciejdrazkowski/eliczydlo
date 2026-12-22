@@ -8703,10 +8703,10 @@ def dodaj_szablon_cykliczny(
         co_ile_miesiecy=co_ile_miesiecy,
         dzien_wystawienia=dzien_wystawienia,
         od=od,
-        jst=_odpowiedz_znacznika("JST", jst),
+        jst=formularze_faktury._tak_nie("znacznik JST", jst),
         jst_nip=jst_nip,
         jst_nazwa=jst_nazwa,
-        gv=_odpowiedz_znacznika("GV", gv),
+        gv=formularze_faktury._tak_nie("znacznik GV", gv),
         gv_nip=gv_nip,
         gv_nazwa=gv_nazwa,
         kontekst=kontekst,
@@ -8731,19 +8731,14 @@ def ustaw_znaczniki_szablonu_cyklicznego(
     return uslugi_kartoteka.ustaw_znaczniki_szablonu(
         conn,
         szablon_id,
-        jst=_odpowiedz_znacznika("JST", jst),
+        jst=formularze_faktury._tak_nie("znacznik JST", jst),
         jst_nip=jst_nip,
         jst_nazwa=jst_nazwa,
-        gv=_odpowiedz_znacznika("GV", gv),
+        gv=formularze_faktury._tak_nie("znacznik GV", gv),
         gv_nip=gv_nip,
         gv_nazwa=gv_nazwa,
         kontekst=kontekst,
     )
-
-
-def _odpowiedz_znacznika(pole: str, wartosc: str | bool | None) -> bool | None:
-    """„tak”/„nie” z napisu (CLI, okno, strona) na bool; pusty albo `None` zostaje `None`, czyli brak odpowiedzi."""
-    return formularze_faktury._tak_nie(f"znacznik {pole}", wartosc)
 
 
 def lista_szablonow_cyklicznych(
