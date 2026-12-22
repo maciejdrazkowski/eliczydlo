@@ -214,12 +214,13 @@ PARAMETRY: dict[str, dict[str, str]] = {
     },
     # Kurs euro małego podatnika z NBP idzie z sieci, a strona nie ma sieci, więc tylko zleca.
     # Dekret zakupu w walucie obcej bierze kurs NBP dnia operacji, więc zapis idzie przez kolejkę.
+    # Proporcja idzie napisem z formularza (`0,5` albo `50%`), a adapter parsuje ją jak przy odliczeniu.
     "faktura_zakup_zadekretuj": {
         "faktura_zakupu_id": "int",
         "konto_kosztu": "str",
         "termin": "data",
         "odliczenie": "str",
-        "proporcja": "procent?",
+        "proporcja": "str?",
         "srodek_trwaly": "bool",
     },
     "maly_podatnik_kurs": {"rok": "int"},

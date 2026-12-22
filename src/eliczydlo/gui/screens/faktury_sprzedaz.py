@@ -42,7 +42,7 @@ from eliczydlo.gui.dialogi_plany_faktur import (
     SzablonyCykliczneDialog,
 )
 from eliczydlo.gui.dialogi_proby_ksef import PrzerwaneWysylkiDialog
-from eliczydlo.gui.dialogi_vat_kasowy import ZaplataKasowaDialog
+from eliczydlo.gui.dialogi_vat_kasowy import ListaZaplatKasowychDialog, ZaplataKasowaDialog
 from eliczydlo.gui.dialogi_wezwanie import WezwanieDoZaplatyDialog
 from eliczydlo.gui.watek_zdalny import potwierdzone_w_dialogu
 from eliczydlo.gui.kreator_faktury import KreatorFakturyDialog
@@ -73,6 +73,8 @@ _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
 _POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
 _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
+_POL_LISTA_ZAPLAT = "faktury_sprzedazy_lista_zaplat_kasowych"
+_POL_COFNIJ_ZAPLATE = "faktury_sprzedazy_cofnij_zaplate_kasowa"
 
 
 class EkranFakturySprzedazy(QWidget):
@@ -168,6 +170,10 @@ class EkranFakturySprzedazy(QWidget):
             "Dla zaznaczonej faktury offline: awaria, niedostępność albo komunikat i data zakończenia "
             "przyczyny z komunikatu MF. Od tych danych zależy termin dosyłki (art. 106nha ustawy o VAT)."
         )
+        self._przycisk_zaplaty_kasowe = QPushButton("Zapłaty kasowe…")
+        self._przycisk_zaplaty_kasowe.setToolTip(
+            "Lista zapłat spoza wyciągu wpisanych ręcznie (sprzedaż i zakup) z cofnięciem błędnej zapłaty."
+        )
         self._przycisk_zaplata_kasowa = QPushButton("Zapłata kasowa…")
         self._przycisk_zaplata_kasowa.setEnabled(False)
         self._przycisk_zaplata_kasowa.setToolTip(
@@ -253,6 +259,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_przypadek)
         pasek.addWidget(self._przycisk_srodowisko)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
+        pasek.addWidget(self._przycisk_zaplaty_kasowe)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
 
@@ -310,6 +317,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
         self._przycisk_srodowisko.clicked.connect(self._srodowisko_offline)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
+        self._przycisk_zaplaty_kasowe.clicked.connect(self._lista_zaplat_kasowych)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
@@ -328,6 +336,11 @@ class EkranFakturySprzedazy(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_DOSYLKA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PRZYPADEK, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZAPLATA_KASOWA, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_LISTA_ZAPLAT, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_COFNIJ_ZAPLATE, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_RAPORT_KASY, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_USUN_RAPORT_KASY, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_SRODOWISKO, self._blad)
 
     @property
     def przycisk_nowa(self) -> QPushButton:
@@ -425,6 +438,11 @@ class EkranFakturySprzedazy(QWidget):
                 self, "Środowisko offline", f"Zapisano środowisko {wynik} dla zaznaczonej faktury."
                 " Dosyłka wyśle ją tylko do tego środowiska.",
             )
+            self.odswiez()
+        if id_polecenia == _POL_LISTA_ZAPLAT:
+            self._pokaz_zaplaty_kasowe(wynik)
+        if id_polecenia == _POL_COFNIJ_ZAPLATE:
+            self._pokaz_cofniecie_zaplaty(wynik)
             self.odswiez()
         if id_polecenia == _POL_ZAPLATA_KASOWA:
             QMessageBox.information(
@@ -575,11 +593,46 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Zapłata na metodzie kasowej faktury {wiersz.numer}",
         )
 
+    def _lista_zaplat_kasowych(self) -> None:
+        """Lista zapłat wpisanych ręcznie: ta sama funkcja co `podatki vat-kasowy lista`. Wynik pokazuje dialog,
+        z którego zaznaczoną zapłatę można cofnąć."""
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(self._watek, _POL_LISTA_ZAPLAT, polecenia.lista_zaplat_kasowych)
+
+    def _pokaz_zaplaty_kasowe(self, zaplaty):
+        dialog = ListaZaplatKasowychDialog(zaplaty, parent=self)
+        if dialog.exec() != ListaZaplatKasowychDialog.DialogCode.Accepted:
+            return
+        wybrana = dialog.wybrana()
+        if wybrana is None:
+            return
+        rodzaj, zaplata_id = wybrana
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_COFNIJ_ZAPLATE,
+            potwierdzone_w_dialogu(self._watek, polecenia.cofnij_zaplate_kasowa),
+            rodzaj=rodzaj,
+            zaplata_id=zaplata_id,
+            opis=f"Cofnięcie zapłaty kasowej nr {zaplata_id} ({rodzaj})",
+        )
+
+    def _pokaz_cofniecie_zaplaty(self, wynik):
+        QMessageBox.information(
+            self,
+            "Cofnięcie zapłaty kasowej",
+            f"Usunięto zapłatę {wynik.kwota_brutto} zł z dnia {wynik.data_zaplaty} za fakturę "
+            f"{wynik.numer_faktury}. Ślad zostaje w dzienniku zdarzeń.",
+        )
+
     def _dodaj_raport_kasy(self) -> None:
         dialog = RaportKasyDialog(parent=self)
         if dialog.exec() != RaportKasyDialog.DialogCode.Accepted:
             return
         parametry = dialog.parametry()
+        self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -600,6 +653,7 @@ class EkranFakturySprzedazy(QWidget):
         )
         if not zatwierdzono or not numer.strip():
             return
+        self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
@@ -679,6 +733,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_raport_kasy.setEnabled(not zajety)
         self._przycisk_usun_raport_kasy.setEnabled(not zajety)
         self._przycisk_dosylka.setEnabled(not zajety)
+        self._przycisk_zaplaty_kasowe.setEnabled(not zajety)
         self._selekcja_zmieniona()
         self._ustaw_przycisk_przerwane_wysylki(self._otwarte_proby)
         if zajety:

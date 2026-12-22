@@ -472,6 +472,46 @@ def test_dokonczenie_sprzedazy_z_grudnia_wystawionej_w_styczniu_ksieguje_rok_prz
     assert wpis["zrodlo_id"] == faktura_id
 
 
+def test_dokonczenie_eksportuje_rok_wpisu_kpir_i_rok_numeru(conn, cfg, monkeypatch, kontekst):
+    """Ten sam przypadek: wpis KPiR w 2026, numer FV/2027/…. Eksport musi objąć oba lata, inaczej plik
+    PKPiR za 2026 nie dostaje wpisu z 31.12. Ręcznie: netto 1234,56 zł, lata eksportu {2026, 2027}."""
+    faktura_id = _wystaw_z_awaria_po_wysylce(
+        conn, cfg, monkeypatch, zbuduj=_zbuduj_na_przelomie_roku, rok=2027
+    )
+    lata: list[int] = []
+    monkeypatch.setattr(uslugi_faktury, "eksportuj_po_zmianie", lambda cfg_, conn_, rok: lata.append(rok) or [])
+
+    uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert sorted(set(lata)) == [2026, 2027]
+
+
+def test_wystawienie_eksportuje_rok_wpisu_kpir_i_rok_numeru(conn, cfg, monkeypatch, kontekst):
+    """Zwykła droga wystawienia tej samej faktury (sprzedaż 31.12.2026, wystawienie 5.01.2027, numer FV/2027/…):
+    wpis KPiR 2026-12 z netto 1234,56 zł, eksport obu lat {2026, 2027}."""
+    lata: list[int] = []
+    monkeypatch.setattr(uslugi_faktury, "eksportuj_po_zmianie", lambda cfg_, conn_, rok: lata.append(rok) or [])
+    with httpx.Client(transport=httpx.MockTransport(_mock_handler)) as client:
+        wynik = uslugi_faktury.wystaw_i_zaksieguj(
+            cfg,
+            conn,
+            _zbuduj_na_przelomie_roku,
+            rok=2027,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=client,
+            kontekst=kontekst,
+        )
+
+    assert wynik.kpir_wpis_id is not None
+    assert tuple(conn.execute("SELECT rok, miesiac FROM kpir_wpis WHERE id = ?", (wynik.kpir_wpis_id,)).fetchone()) == (
+        2026,
+        "2026-12",
+    )
+    assert sorted(set(lata)) == [2026, 2027]
+
+
 def test_dokonczenie_nie_dubluje_tego_co_juz_jest(conn, cfg, monkeypatch, kontekst):
     """Gdy brakuje tylko jednej strony, druga ma zostać nietknięta."""
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)

@@ -443,6 +443,20 @@ def nierozstrzygnieta_proba(
 # wpłaty — identycznie jak wszystkie sąsiednie pola, bez wyjątku dla VAT-u.
 
 
+def otwarte_proby_wysylki(
+    conn: sqlite3.Connection, okres: str, srodowisko: str
+) -> tuple[str, ...]:
+    """Rodzaje JPK (`JPK_V7M`, `JPK_V7K`), których próba wysyłki za `okres` na bramkę `srodowisko`
+    nie ma wyniku. Pusta krotka znaczy, że nic nie wisi. Okno czyta to przy pokazaniu okresu i po błędzie
+    wysyłki: próba zostaje otwarta, gdy awaria nastąpiła po wysłaniu żądania, a sam wyjątek tego nie mówi."""
+    rodzaje: list[str] = []
+    if nierozstrzygnieta_proba(conn, okres, srodowisko) is not None:
+        rodzaje.append("JPK_V7M")
+    if nierozstrzygnieta_proba(conn, okres, srodowisko, tabela="proba_wysylki_jpk_v7k") is not None:
+        rodzaje.append("JPK_V7K")
+    return tuple(rodzaje)
+
+
 @dataclass(frozen=True)
 class WynikWysylkiIZapisu:
     okres: str
@@ -1285,7 +1299,13 @@ def generuj_st(
     CLI (`jpk st --rok`) nie woła `jpk.st.generuj` bezpośrednio: plik
     wygenerowany z terminala nie zostawiłby żadnego wpisu w dzienniku."""
     with operacja(conn, kontekst):
-        wynik = jpk_st.generuj(conn, cfg, rok, data_wytworzenia=data_wytworzenia)
+        wynik = jpk_st.generuj(
+            conn,
+            cfg,
+            rok,
+            data_wytworzenia=data_wytworzenia,
+            nazwa_spolki=cfg.firma_nazwa if cfg.forma_prawna == "sp_cywilna" else None,
+        )
         zapisz_wpis_z_plikiem(
             conn,
             operacja="generacja_jpk_st",

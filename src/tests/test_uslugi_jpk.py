@@ -1726,3 +1726,32 @@ def test_dopytanie_bez_proby_albo_bez_numeru_odmawia_bez_sieci(tmp_path, conn, k
         )
     assert bez_numeru.value.kod == "jpk.dopytanie_bez_numeru"
     assert conn.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk").fetchone()[0] is None
+
+
+def test_otwarte_proby_wysylki_wskazuja_rodzaj_i_znikaja_po_zamknieciu(conn, kontekst):
+    """Okno czyta z bazy, która próba wisi za okres i środowisko: V7M, V7K, a po zamknięciu nic.
+    Próba na innej bramce albo za inny okres nie wchodzi w wynik."""
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'v7k.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-09', 'test', 'dane_autoryzujace', 'TimeoutError')"
+    )
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-08', 'v7m.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'TimeoutError')"
+    )
+    conn.commit()
+
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ("JPK_V7M",)
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-09", "test") == ("JPK_V7K",)
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "prod") == ()
+
+    uslugi_jpk.zamknij_probe_odrzucona(conn, "2026-08", "test", kontekst=kontekst)
+    assert uslugi_jpk.otwarte_proby_wysylki(conn, "2026-08", "test") == ()

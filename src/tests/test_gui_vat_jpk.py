@@ -258,6 +258,90 @@ def test_ustaw_metode_tri_stan_wylacza_jpk_i_nie_zgaduje_miesiecznej(qtbot, wate
     assert ekran._przycisk_generuj_v7m.text() == "Generuj JPK_V7M"
 
 
+def test_przyciski_jpk_wylaczone_do_pokaz_rejestry_i_po_zmianie_okresu(qtbot, watek_z_profilem):
+    """Świeży ekran nie zna metody JPK, więc „Generuj” i „Podgląd” są wyłączone, zanim „Pokaż rejestry”
+    pobierze metodę z profilu. Zmiana okresu wyłącza je ponownie, bo metoda była dla innego miesiąca.
+    Dawniej klik po otwarciu ekranu dał fałszywy komunikat „Brak profilu” przy profilu poprawnym."""
+    cfg, watek = watek_z_profilem
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+    assert not ekran._przycisk_podglad_jpk.isEnabled()
+
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    assert ekran._przycisk_generuj_v7m.isEnabled()
+
+    ekran._pole_okres.setText("2026-11")
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+    assert not ekran._przycisk_podglad_jpk.isEnabled()
+
+
+def test_okres_pokazany_po_restarcie_pokazuje_wiszaca_probe_z_bazy(qtbot, watek_z_profilem):
+    """Po restarcie programu nie ma pamięci o wysyłce: pokazanie okresu czyta nierozstrzygniętą próbę z bazy,
+    więc zdanie, zamknięcie i zablokowana wysyłka wracają same."""
+    cfg, watek = watek_z_profilem
+    watek.conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-10', 'test', 'dane_autoryzujace', 'TimeoutError')"
+    )
+    watek.conn.commit()
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    qtbot.waitUntil(lambda: not ekran._etykieta_stan_wysylki.isHidden(), timeout=5000)
+
+    assert "JPK_V7M" in ekran._etykieta_stan_wysylki.text()
+    assert not ekran._przycisk_zamknij_probe.isHidden()
+    assert not ekran._przycisk_wyslij.isEnabled()
+
+
+def test_timeout_bramki_przy_wiszacej_probie_pokazuje_zdanie_bez_okna_bledu(qtbot, watek_z_profilem, monkeypatch):
+    """Timeout pollingu zostawia próbę otwartą (`uslugi.jpk`), więc zamiast modalnego okna błędu jest trwałe zdanie,
+    a wysyłka zostaje zablokowana. Sam typ wyjątku nie mówi, czy próba wisi: decyduje baza."""
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    watek.conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, szczegoly) "
+        "VALUES ('2026-10', 'test', 'dane_autoryzujace', 'TimeoutError')"
+    )
+    watek.conn.commit()
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    okna: list[tuple] = []
+    monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+
+    ekran._blad(vat_modul._POL_WYSLIJ, TimeoutError("bramka nie zwróciła statusu"))
+    qtbot.waitUntil(lambda: not ekran._etykieta_stan_wysylki.isHidden(), timeout=5000)
+
+    assert okna == []
+    assert not ekran._przycisk_wyslij.isEnabled()
+
+
+def test_blad_bez_wiszacej_proby_wraca_do_okna_i_odblokowuje_wysylke(qtbot, watek_z_profilem, monkeypatch):
+    """Awaria przed wysłaniem żądania nie zostawia próby: okno błędu się pokazuje, a wysyłka wraca."""
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    okna: list[tuple] = []
+    monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+
+    ekran._blad(vat_modul._POL_WYSLIJ, RuntimeError("przed sesją"))
+    qtbot.waitUntil(lambda: len(okna) == 1, timeout=5000)
+
+    assert ekran._przycisk_wyslij.isEnabled()
+    assert ekran._etykieta_stan_wysylki.isHidden()
+
+
 def test_baner_pokazuje_status_czynny_gdy_skonfigurowany(qtbot, tmp_path):
     cfg = _cfg(tmp_path, status_vat="czynny")
     sciezka_bazy = tmp_path / "test.db"

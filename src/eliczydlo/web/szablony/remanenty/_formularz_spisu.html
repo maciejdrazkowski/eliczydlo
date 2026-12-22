@@ -27,6 +27,7 @@
     </div>
   </fieldset>
   {% endfor %}
+  <p class="przytlumiony">Strona przyjmuje do {{ wiersze_maks }} pozycji spisu. Spis większy wpisz w oknie: Księgowość, Remanenty, przycisk „+ Nowy remanent”. Okno nie ma limitu pozycji.</p>
   {% if wiecej_wierszy %}<p><a href="/remanenty?rok={{ rok }}&amp;wiersze=50">Więcej wierszy (do 50)</a> — przed wpisywaniem.</p>{% endif %}
   <p class="pole"><label class="zaznacz"><input type="checkbox" name="spis_pusty" value="tak"> Spis wykonany — nic nie było do wymienienia</label></p>
   <button type="submit">Dalej: sprawdź spis</button>

@@ -8,7 +8,6 @@ KSeF jest zawsze atrapą: `httpx.MockTransport` z rejestratorem zapytań.
 
 from __future__ import annotations
 
-import shlex
 import sqlite3
 from dataclasses import replace
 from datetime import date
@@ -19,7 +18,6 @@ import httpx
 import pytest
 
 from eliczydlo.bledy import FakturyError, KpirError
-from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury.model import DaneFaktury, DaneZaliczki, PozycjaFaktury
 from eliczydlo.faktury.wystaw import WynikWystawienia
@@ -29,7 +27,7 @@ from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi.faktury import WynikWystawieniaIZaksiegowania
-from tests.conftest import NIP_TESTOWY, kontekst_testowy
+from tests.conftest import kontekst_testowy
 from tests.test_integracja_faktury_kpir import (
     _KSEF_NUMBER,
     _mock_handler,
@@ -395,16 +393,17 @@ def test_blad_rejestru_vat_po_wysylce_cofa_zapis_a_dokoncz_domyka_sprawe(conn, c
 
 
 def test_storno_do_otwartego_miesiaca_domyka_sprawe(conn, cfg, monkeypatch, kontekst):
-    """Faktura w KSeF, miesiąc zamknięty. Odmowa dokończenia niesie komendę z `--faktura-id`,
-    rejestr VAT jest zasilony mimo odmowy KPiR, a komenda z komunikatu domyka sprawę bez braków."""
+    """Faktura w KSeF, miesiąc zamknięty. Odmowa mówi, czego brakuje, i nie podaje komendy, bo przychód
+    nie może iść do późniejszego miesiąca. Rejestr VAT jest zasilony mimo odmowy KPiR, a ręczne ujęcie
+    poza komunikatem domyka sprawę bez braków."""
     faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch)
     kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
 
     wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
 
     assert wynik.odmowa_kpir is not None
-    assert "kpir zaksieguj przychod" in wynik.odmowa_kpir
-    assert f"--faktura-id {faktura_id}" in wynik.odmowa_kpir
+    assert "miesiąc 2026-08 (dzień przychodu " in wynik.odmowa_kpir
+    assert "kpir zaksieguj przychod" not in wynik.odmowa_kpir
     assert _KSEF_NUMBER in wynik.odmowa_kpir
     assert wynik.rejestr_vat_id is not None, "rejestr VAT zasila się niezależnie od odmowy KPiR"
     braki = uslugi_faktury.niezaksiegowane(cfg, conn)
@@ -451,6 +450,25 @@ def test_dokonczenie_w_zamknietym_miesiacu_zwraca_odmowe_z_komenda(conn, cfg, mo
         conn,
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'faktura_dokonczenie_ksiegowania.odmowa_kpir'",
     ) == 1
+
+
+def test_dokonczenie_w_zamknietym_miesiacu_nazywa_miesiac_przychodu(conn, cfg, monkeypatch, kontekst):
+    """Usługa wykonana 31.08.2026, faktura wystawiona 3.09.2026, sierpień zamknięty. Przychód należy do
+    sierpnia (art. 14 ust. 1c PIT), więc komunikat podaje miesiąc 2026-08 i dzień przychodu 2026-08-31, nie
+    wrzesień ani dzień wystawienia. Komenda z wrześniem byłaby przesunięciem przychodu, więc nie może się pojawić."""
+    zbuduj = lambda numer: replace(  # noqa: E731
+        _zbuduj_dane(numer), data_sprzedazy=date(2026, 8, 31), data_wystawienia=date(2026, 9, 3)
+    )
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch, zbuduj=zbuduj, rok=2026)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.kpir_wpis_id is None
+    assert wynik.odmowa_kpir is not None
+    assert "miesiąc 2026-08 (dzień przychodu 2026-08-31)" in wynik.odmowa_kpir
+    assert "2026-09" not in wynik.odmowa_kpir
+    assert "--miesiac" not in wynik.odmowa_kpir
 
 
 # --- Zaliczka pokrywająca całe zamówienie --------------------------------
@@ -895,88 +913,3 @@ def test_wznow_planu_domyka_pdf_po_bledzie_zatwierdzenia(conn, cfg, monkeypatch,
     assert _liczba(conn, "SELECT COUNT(*) FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'") == 1
     sciezka_pdf = conn.execute("SELECT sciezka_pdf FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()[0]
     assert Path(sciezka_pdf).is_file()
-
-
-# --- Komenda z komunikatu storna przez parser CLI ---------------------------
-
-
-def _konfiguracja_cli(katalog: Path) -> Path:
-    """`config.toml` wskazujący na bazę `conn` (`test.db`), tak jak pracuje `main(--config)`."""
-    plik = katalog / "config.toml"
-    plik.write_text(
-        "[baza]\nmigracja_przy_starcie = true\n\n"
-        '[harmonogram]\nsystem = "schtasks"\n\n'
-        f'[firma]\nnip = "{NIP_TESTOWY}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n\n'
-        '[podatnik]\nimie = "Jan"\nnazwisko = "Kowalski"\n'
-        'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n\n'
-        "[dzialalnosc]\ndata_rozpoczecia = 2026-07-14\n\n"
-        '[sciezki]\nbaza_danych = "test.db"\neksport = "eksport"\nbiezace = "biezace"\n\n'
-        "[podatki]\nnip_pracodawcow = []\n",
-        encoding="utf-8",
-    )
-    return plik
-
-
-def _komenda_z_komunikatu(komunikat: str) -> list[str]:
-    """Polecenie z komunikatu tak, jak użytkownik je przepisze: kontynuacje wiersza (`\\`) złączone,
-    cudzysłowy zdjęte przez `shlex`."""
-    wiersz = komunikat.replace("\\\n", " ").split("python -m eliczydlo ", 1)[1].split("\n", 1)[0]
-    return shlex.split(wiersz)
-
-
-def _wypelnij_placeholdery(argv: list[str], *, otwarty: str, dzien: str) -> list[str]:
-    """Użytkownik zastępuje tylko wielkie litery z komunikatu swoimi datami i nic więcej."""
-    wartosci = {"RRRR": otwarty[:4], "RRRR-MM": otwarty, "DZIEN-KSIEGOWANIA": dzien}
-    wynik = [wartosci.get(a, a) for a in argv]
-    assert not [a for a in wynik if "RRRR" in a or "DZIEN-KSIEGOWANIA" in a], wynik
-    return wynik
-
-
-@pytest.mark.parametrize(
-    ("zbuduj", "zamkniety", "otwarty", "dzien"),
-    [
-        (_na_daty(date(2026, 8, 25), date(2026, 8, 25)), "2026-08", "2026-09", "2026-09-01"),
-        (_na_daty(date(2026, 12, 28), date(2026, 12, 28)), "2026-12", "2027-01", "2027-01-05"),
-    ],
-    ids=["ten_sam_rok", "przelom_roku"],
-)
-def test_komenda_z_komunikatu_storna_domyka_sprawe_przez_parser_cli(
-    conn, cfg, monkeypatch, kontekst, tmp_path, zbuduj, zamkniety, otwarty, dzien
-):
-    """Faktura w KSeF, miesiąc sprzedaży zamknięty. Komunikat odmowy ma wpisać przychód do OTWARTEGO
-    miesiąca z `--faktura-id`. Test przepisuje polecenie z komunikatu, zmienia tylko jego wielkie litery
-    na daty otwartego miesiąca i wykonuje je przez `main`. Po przełomie roku stary komunikat
-    podawał `--rok` z roku faktury i parser go odrzucał.
-
-    Dowód: jeden wpis KPiR z numerem faktury, `niezaksiegowane` puste, a rejestr VAT bez zmian."""
-    from eliczydlo.__main__ import main
-    from eliczydlo.kpir import model as kpir_model
-
-    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch, zbuduj=zbuduj)
-    kpir_zamkniecie.zamknij_miesiac(conn, zamkniety)
-    if otwarty.startswith("2027"):
-        # Przychód z 2027 roku wymaga remanentu początkowego tego roku (`kpir.remanent_wymagany`).
-        kpir_model.zapisz_remanent_poczatkowy(conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0"))
-    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
-    assert wynik.odmowa_kpir is not None and wynik.kpir_wpis_id is None
-    rejestr_przed = _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = " + str(faktura_id))
-
-    argv = _wypelnij_placeholdery(_komenda_z_komunikatu(wynik.odmowa_kpir), otwarty=otwarty, dzien=dzien)
-    assert argv[:3] == ["kpir", "zaksieguj", "przychod"]
-    conn.close()
-
-    assert main(["--config", str(_konfiguracja_cli(tmp_path)), *argv]) == 0
-
-    conn = db.polacz(tmp_path / "test.db")
-    try:
-        assert uslugi_faktury.niezaksiegowane(cfg, conn) == []
-        conn.row_factory = sqlite3.Row
-        wpisy = conn.execute(
-            "SELECT miesiac, kol11_razem_przychod, zrodlo_id FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
-        ).fetchall()
-        assert [(w["miesiac"], w["kol11_razem_przychod"], w["zrodlo_id"]) for w in wpisy] == [
-            (otwarty, "1234.56", faktura_id)
-        ]
-        assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = " + str(faktura_id)) == rejestr_przed == 1
-    finally:
-        conn.close()
