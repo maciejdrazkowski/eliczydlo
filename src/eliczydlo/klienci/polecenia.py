@@ -939,6 +939,32 @@ def _data_terminu(napis: str) -> date | None:
         raise BladFormularzaFakturyError("termin", "termin płatności ma postać RRRR-MM-DD.") from blad
 
 
+def _dolacz_zaliczke_lub_rozliczenie(
+    conn: sqlite3.Connection,
+    rodzaj: str,
+    zaliczka: DaneZaliczkiFaktury | None,
+    zaliczki_ids: tuple[int, ...],
+    zbuduj_dane: Callable[[str], DaneFaktury],
+) -> Callable[[str], DaneFaktury]:
+    """`zbuduj(numer)` dla ZAL (kwota zaliczki) albo ROZ (zaliczki do rozliczenia). Zapis i podgląd
+    składają tę samą `DaneFaktury`, więc zły zestaw odmawia w obu miejscach tak samo."""
+    if rodzaj == "ZAL":
+
+        def dolacz(dane: DaneFaktury) -> DaneFaktury:
+            return replace(dane, zaliczka=zaliczka)
+
+    else:
+        rozliczane = uslugi_faktury.zaliczki_do_rozliczenia(conn, zaliczki_ids)
+
+        def dolacz(dane: DaneFaktury) -> DaneFaktury:
+            return replace(dane, rozliczone_zaliczki=rozliczane)
+
+    def zbuduj(numer: str) -> DaneFaktury:
+        return dolacz(zbuduj_dane(numer))
+
+    return zbuduj
+
+
 def wystaw_zaliczke_lub_rozliczenie(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -977,22 +1003,13 @@ def wystaw_zaliczke_lub_rozliczenie(
                 "Faktura ZAL wymaga kwoty zaliczki i nie przyjmuje faktur do rozliczenia.",
                 kod="faktury.zaliczka_zly_zestaw",
             )
-
-        def dolacz(dane: DaneFaktury) -> DaneFaktury:
-            return replace(dane, zaliczka=zaliczka)
     else:
         if zaliczka is not None or not zaliczki_ids:
             raise FakturyError(
                 "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
                 kod="faktury.rozliczenie_zly_zestaw",
             )
-        rozliczane = uslugi_faktury.zaliczki_do_rozliczenia(conn, zaliczki_ids)
-
-        def dolacz(dane: DaneFaktury) -> DaneFaktury:
-            return replace(dane, rozliczone_zaliczki=rozliczane)
-
-    def zbuduj(numer: str) -> DaneFaktury:
-        return dolacz(zbuduj_dane(numer))
+    zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
         return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
@@ -1185,9 +1202,13 @@ def podsumuj_zaliczkowa_z_formularza(
     pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
         conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
     )
-    _zbuduj, pozycje_faktury = _przygotuj_dane_z_formularza(
+    zbuduj_dane, pozycje_faktury = _przygotuj_dane_z_formularza(
         cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=None
     )
+    # Podgląd przechodzi przez te same sprawdzenia co zapis (tryb VAT, stawka zaliczki wobec zamówienia,
+    # zaliczki ponad zamówienie). `DaneFaktury` sprawdza je w konstruktorze, więc zły zestaw to odmowa
+    # PRZED zgodą na zapis, a nie kwoty dla dokumentu, którego zapis odrzuci.
+    _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)(f"{rodzaj}/0")
     if zaliczka is not None:
         sumy = podsumuj_zaliczke(zaliczka)
     else:

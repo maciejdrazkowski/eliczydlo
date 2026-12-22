@@ -251,3 +251,24 @@ def test_zal_z_data_sprzedazy_innej_niz_otrzymania_to_odmowa(cfg, conn):
     with pytest.raises(BladFormularzaFakturyError, match="data sprzedaży"):
         _wystaw_zal(cfg, conn, {**POLA, "data_sprzedazy": "2026-10-05"}, data_otrzymania="2026-09-28")
     assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
+
+
+def test_podglad_zaliczki_w_zwolnieniu_odmawia_jak_zapis(cfg, conn):
+    """Podgląd potwierdzenia nie pokazuje kwot VAT zaliczki w trybie zwolnienia (art. 113). Zapis tej
+    faktury odmawia („Faktura zaliczkowa wymaga trybu VAT”), więc podgląd odmawia tak samo, przed zgodą.
+    Bez poprawki podgląd zwracał VAT 23,00 od zaliczki 123,00 przy stawce 23 % (K_P = 123,00 × 23 / 123,
+    policzone ręcznie) i dopiero zapis odmawiał po zgodzie."""
+    with pytest.raises(ValueError, match="wymaga trybu VAT"):
+        polecenia.podsumuj_zaliczkowa_z_formularza(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("podgląd zaliczki w zwolnieniu"),
+            rodzaj="ZAL",
+            nabywca_nip=NIP_NABYWCY,
+            pola=dict(POLA, tryb_vat="zwolniony_113"),
+            pozycje=[dict(POZYCJE[0], stawka_vat="zw")],
+            kwota_zaplaty="123,00",
+            stawka="23",
+            data_otrzymania="2026-09-01",
+        )
+    assert conn.execute("SELECT count(*) FROM faktura_sprzedazy").fetchone()[0] == 0
