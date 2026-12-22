@@ -33,7 +33,7 @@ from eliczydlo.core import db
 from eliczydlo.ksiegi import dekretacja, dziennik, model, plan_kont, rozrachunki as rozr, osoba
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
-from tests.conftest import kontekst_testowy
+from tests.conftest import kontekst_testowy, oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 _START = date(2027, 1, 1)
@@ -49,6 +49,7 @@ _NIP_B = "1111111111"
 def conn(tmp_path: Path):
     polaczenie = db.polacz(tmp_path / "ksiegi.db")
     db.migruj(polaczenie)
+    oznacz_podmiot(polaczenie)
     # Rachunek własny "PL0" w PLN: dopasowanie porownuje kwoty tylko w walucie rachunku.
     polaczenie.execute(
         "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nip, wlasciciel_nazwa, iban, "
