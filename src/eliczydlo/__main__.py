@@ -4516,6 +4516,10 @@ def _dodaj_argumenty_zaliczkowe(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--tryb-vat", required=True, choices=["vat", "zwolniony_113"])
     parser.add_argument("--tryb", choices=["online", "offline"], default="online")
+    parser.add_argument(
+        "--awaria", dest="awaria", choices=["awaria", "niedostepnosc", "komunikat"], default=None,
+        help="przypadek offline, jak w `faktury wystaw --awaria`; bez tej opcji tryb offline to offline24",
+    )
     parser.add_argument("--srodowisko", choices=["test", "prod"], default=None, help="środowisko KSeF")
     parser.add_argument(
         "--potwierdzam-srodowisko",
@@ -4625,6 +4629,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             gtu=kody_gtu,
             tp=args.tp,
             tryb=args.tryb,
+            offline_przypadek=args.awaria,
         )
     except FakturaOdrzuconaError as e:
         print(f"KSeF ODRZUCIŁ fakturę {e.numer}.")
@@ -13193,6 +13198,7 @@ def _polecenie_faktury_wystaw_z_planu(args: argparse.Namespace) -> int:
             srodowisko=args.srodowisko,
             potwierdzono_9a=args.potwierdz_9a,
             tryb=args.tryb,
+            offline_przypadek=args.awaria,
             data_wystawienia_nadpisana=data_nadpisana,
             data_sprzedazy_nadpisana=data_sprzedazy_nadpisana,
         )
@@ -18663,6 +18669,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="data sprzedaży inna niż w planu (np. termin przy spóźnionym wystawieniu)",
     )
     wystaw_z_planu_parser.add_argument("--tryb", choices=["online", "offline"], default="online")
+    wystaw_z_planu_parser.add_argument(
+        "--awaria", dest="awaria", choices=["awaria", "niedostepnosc", "komunikat"], default=None,
+        help="przypadek offline, jak w `faktury wystaw --awaria`; bez tej opcji tryb offline to offline24",
+    )
     wystaw_z_planu_parser.add_argument("--srodowisko", choices=["test", "prod"], default=None)
     wystaw_z_planu_parser.add_argument(
         "--potwierdzam-srodowisko",
