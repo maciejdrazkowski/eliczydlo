@@ -2416,7 +2416,7 @@ def _polecenie_cit_profil_pokaz(args: argparse.Namespace) -> int:
 def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
     """`korekty-vat` — wpisy człowieka do korekt odliczenia. Każde polecenie woła usługę
     `uslugi.korekty_vat`, tę samą co okno i strona (reguła 4 AGENTS.md)."""
-    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError
+    from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, VatJpkError
     from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import korekty_vat as uslugi_korekty_vat
 
@@ -2424,7 +2424,7 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
     try:
         polecenie = args.korekty_vat_polecenie
         if polecenie == "pojazd":
-            polecenia.wpisz_pojazd_vat(
+            zdanie = polecenia.wpisz_pojazd_vat(
                 cfg,
                 conn,
                 faktura_zakupu_id=args.faktura_zakup,
@@ -2436,9 +2436,10 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 rodzaj_wiersza=args.rodzaj,
                 konstrukcja_wyklucza_prywatne=args.konstrukcja_wyklucza_prywatne,
                 odprzedaz_najem_bez_ewidencji=args.odprzedaz_najem_bez_ewidencji,
+                proporcja_szacunkowa_tekst=args.szacunek or "",
                 kontekst=_kontekst(cfg, "korekty-vat pojazd"),
             )
-            print(f"Pojazd z faktury zakupu #{args.faktura_zakup}: odliczenie {args.udzial} % VAT.")
+            print(zdanie)
         elif polecenie == "zmiana-przeznaczenia":
             zmiana_id = polecenia.zmiana_przeznaczenia_vat(
                 cfg,
@@ -2485,10 +2486,29 @@ def _polecenie_korekty_vat(args: argparse.Namespace) -> int:
                 print(uslugi_korekty_vat.ZDANIE_BRAKU_TERMINOW_VAT26)
             for t in terminy:
                 print(uslugi_korekty_vat.zdanie_terminu_vat26(t))
+        elif polecenie == "zrodlo":
+            if args.zrodlo_polecenie == "lista":
+                for wiersz in polecenia.zdania_zakupow_bez_zrodla_vat(
+                    cfg, conn, kontekst=_kontekst(cfg, "korekty-vat zrodlo lista")
+                ):
+                    print(wiersz)
+            elif args.zrodlo_polecenie == "uzupelnij":
+                print(
+                    polecenia.uzupelnij_zrodlo_proporcji_vat(
+                        cfg,
+                        conn,
+                        faktura_zakupu_id=args.faktura_zakup,
+                        podstawa=args.podstawa,
+                        kontekst=_kontekst(cfg, "korekty-vat zrodlo uzupelnij"),
+                    )
+                )
+            else:
+                print("Podaj polecenie: lista albo uzupelnij.")
+                return 2
         else:
-            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, proporcja, vat26.")
+            print("Podaj polecenie: pojazd, zmiana-przeznaczenia, ulga-zle-dlugi, proporcja, zrodlo, vat26.")
             return 2
-    except (KonfiguracjaError, NieprawidloweDaneError, ArithmeticError) as e:
+    except (KonfiguracjaError, NieprawidloweDaneError, VatJpkError, ArithmeticError) as e:
         print(f"ODMOWA: {e}")
         return 1
     finally:
@@ -18130,6 +18150,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="nabycie: zakup pojazdu (zmiana wykorzystania daje korektę z art. 90b); wydatek: np. paliwo, bez tej korekty",
     )
     kv_pojazd.add_argument("--srodek-trwaly", action="store_true")
+    kv_pojazd.add_argument(
+        "--szacunek", default=None,
+        help="szacunek proporcji z art. 90 ust. 8 jako ułamek 0<p<1 albo procent (np. 0,8 albo 80%%), tylko bez obrotu roku poprzedniego",
+    )
     kv_zmiana = korekty_vat_sub.add_parser(
         "zmiana-przeznaczenia", help="zmiana prawa do odliczenia środka trwałego (art. 91 ust. 7a i 7b)"
     )
@@ -18180,6 +18204,17 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "proporcja", help="proporcja art. 90 z obrotu roku poprzedniego (ust. 4, 8 i 10)"
     )
     kv_proporcja.add_argument("--rok", type=int, required=True)
+    kv_zrodlo = korekty_vat_sub.add_parser(
+        "zrodlo", help="źródło proporcji zakupu częściowego sprzed migracji 0407 (art. 90 ust. 4 albo 8)"
+    )
+    kv_zrodlo_sub = kv_zrodlo.add_subparsers(dest="zrodlo_polecenie")
+    kv_zrodlo_sub.add_parser("lista", help="zakupy z częściowym odliczeniem bez źródła proporcji")
+    kv_zrodlo_uzupelnij = kv_zrodlo_sub.add_parser("uzupelnij", help="wpisz źródło proporcji do zakupu bez źródła")
+    kv_zrodlo_uzupelnij.add_argument("--faktura-zakup", type=int, required=True)
+    kv_zrodlo_uzupelnij.add_argument(
+        "--podstawa", required=True, choices=["art90", "szacunek_ust8"],
+        help="art90: proporcja roku poprzedniego (art. 90 ust. 4); szacunek_ust8: szacunek z art. 90 ust. 8",
+    )
     korekty_vat_sub.add_parser("vat26", help="terminy VAT-26 dla wpisanych pojazdów (art. 86a ust. 12)")
 
     monitoring_parser = subparsers.add_parser(
@@ -24068,6 +24103,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
         if args.korekty_vat_polecenie == "proporcja":
             return _polecenie_korekty_vat(args)
         if args.korekty_vat_polecenie == "vat26":
+            return _polecenie_korekty_vat(args)
+        if args.korekty_vat_polecenie == "zrodlo":
             return _polecenie_korekty_vat(args)
 
     if args.polecenie == "vat-spolki":

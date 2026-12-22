@@ -4459,12 +4459,16 @@ def wpisz_pojazd_vat(
     kontekst: Kontekst,
     konstrukcja_wyklucza_prywatne: bool = False,
     odprzedaz_najem_bez_ewidencji: bool = False,
-) -> None:
-    """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI
-    `korekty-vat pojazd`, okno i strona."""
+    proporcja_szacunkowa_tekst: str = "",
+) -> str:
+    """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI `korekty-vat pojazd`, okno
+    i strona. Szacunek z art. 90 ust. 8 podaje się tylko bez obrotu roku poprzedniego (program go nie zgaduje).
+    Zwraca zdanie o zapisanym pojeździe z jego źródłem proporcji, z wiersza rejestru."""
+    faktura = uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id)
+    szacunek = parsuj_proporcje_ulamek(proporcja_szacunkowa_tekst) if proporcja_szacunkowa_tekst.strip() else None
     uslugi_korekty_vat.wejscie_pojazdu(
         conn,
-        faktura_zakupu_id=uslugi_korekty_vat.wskaz_fakture(conn, "zakup", faktura_zakupu_id),
+        faktura_zakupu_id=faktura,
         numer_pojazdu=numer_pojazdu,
         udzial_procent=udzial_procent,
         ewidencja_przebiegu=ewidencja_przebiegu,
@@ -4474,6 +4478,31 @@ def wpisz_pojazd_vat(
         kontekst=kontekst,
         konstrukcja_wyklucza_prywatne=konstrukcja_wyklucza_prywatne,
         odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
+        proporcja_szacunkowa=szacunek,
+    )
+    return uslugi_korekty_vat.zdanie_pojazdu_vat(conn, faktura)
+
+
+def zdania_zakupow_bez_zrodla_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[str, ...]:
+    """Zakupy z częściowym odliczeniem bez źródła proporcji, jako zdania. Odczyt, ta sama usługa co CLI
+    `korekty-vat zrodlo lista`, okno i strona."""
+    return uslugi_korekty_vat.zdania_zakupow_bez_zrodla(conn)
+
+
+def uzupelnij_zrodlo_proporcji_vat(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    faktura_zakupu_id: int,
+    podstawa: str,
+    kontekst: Kontekst,
+) -> str:
+    """Źródło proporcji (art. 90 ust. 4 albo 8) zakupowi z częściowym odliczeniem sprzed migracji 0407: ta sama
+    usługa co CLI `korekty-vat zrodlo uzupelnij`, okno i strona. Zwraca zdanie o zapisie."""
+    return uslugi_korekty_vat.uzupelnij_zrodlo_proporcji(
+        conn, faktura_zakupu_id=faktura_zakupu_id, podstawa=podstawa, kontekst=kontekst
     )
 
 

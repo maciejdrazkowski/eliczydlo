@@ -411,6 +411,7 @@ def _strona(
     widok["token_ulga"] = operacje.nowy_token()
     widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
     widok["token_rejestru_zakup"] = operacje.nowy_token()
+    widok["token_zrodlo"] = operacje.nowy_token()
     widok["zwroty"] = _ZWROTY_WIDOK
     # Tor ksiąg handlowych: jedyny predykat toru strony (`web.ekrany.dostepny`).
     if dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
@@ -609,13 +610,14 @@ def korekty_pojazd(
     srodek: str = Form(""),
     konstrukcja: str = Form(""),
     odprzedaz: str = Form(""),
+    szacunek: str = Form(""),
 ) -> Response:
     """Pojazd z zakupu (art. 86a). Ta sama usługa co CLI `korekty-vat pojazd` i okno."""
     faktura = _wskazanie_faktury(faktura_zakupu, "Numer faktury zakupu")
     udzial_procent = _numer_formularza(udzial, "Udział VAT")
 
     def wykonaj(kon: KontekstEkranu) -> str:
-        polecenia.wpisz_pojazd_vat(
+        return polecenia.wpisz_pojazd_vat(
             kon.cfg,
             kon.conn,
             faktura_zakupu_id=faktura,
@@ -627,15 +629,59 @@ def korekty_pojazd(
             rodzaj_wiersza=rodzaj_wiersza.strip(),
             konstrukcja_wyklucza_prywatne=bool(konstrukcja),
             odprzedaz_najem_bez_ewidencji=bool(odprzedaz),
+            proporcja_szacunkowa_tekst=szacunek,
             kontekst=kon.kontekst(f"strona: pojazd z faktury zakupu {faktura}"),
         )
-        return f"Pojazd z faktury zakupu {faktura} zapisany: odliczenie {udzial_procent} % VAT."
 
     return uruchom(
         request,
         EKRAN,
         operacja="korekty_pojazd",
         tytul="Pojazd z korektą odliczenia VAT",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.get("/vat-jpk/korekty/zrodlo")
+def korekty_zrodlo_lista(request: Request) -> Response:
+    """Zakupy z częściowym odliczeniem bez źródła proporcji. Ta sama usługa co CLI `korekty-vat zrodlo lista` i okno."""
+    with otworz(request, EKRAN) as kon:
+        zdania = polecenia.zdania_zakupow_bez_zrodla_vat(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: zakupy bez źródła proporcji"),
+        )
+    return _fragment_odczytu(request, "Zakupy bez źródła proporcji", zdania)
+
+
+@router.post("/vat-jpk/korekty/zrodlo")
+def korekty_zrodlo_uzupelnij(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+    podstawa: str = Form(""),
+) -> Response:
+    """Źródło proporcji zakupu częściowego sprzed migracji 0407. Ta sama usługa co CLI `korekty-vat zrodlo uzupelnij`."""
+    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.uzupelnij_zrodlo_proporcji_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            podstawa=podstawa.strip(),
+            kontekst=kon.kontekst(f"strona: źródło proporcji zakupu {faktura}"),
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_zrodlo",
+        tytul="Źródło proporcji zakupu",
         token=token_operacji,
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,

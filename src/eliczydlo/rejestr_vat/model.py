@@ -935,6 +935,14 @@ def okres_odliczenia_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
 #: pochodzi z art. 90, więc wiersz bez źródła idzie do wyjaśnień, a nie do kwoty.
 PODSTAWY_CZESCIOWEGO: tuple[str, ...] = get_args(PodstawaCzesciowego)
 
+#: Opisy źródeł dla człowieka (CLI, okno, strona, zdania o zapisanym wierszu). Kody są z `PODSTAWY_CZESCIOWEGO`.
+OPISY_PODSTAW_CZESCIOWEGO: dict[str, str] = {
+    "art90": "art. 90 ust. 4 (proporcja roku poprzedniego)",
+    "szacunek_ust8": "szacunek z art. 90 ust. 8 (podaje podatnik)",
+    "pojazd_86a": "pojazd, połowa VAT (art. 86a)",
+    "prewspolczynnik_86_2a": "prewspółczynnik z art. 86 ust. 2a",
+}
+
 
 def waliduj_podstawe(prawo_do_odliczenia: str, podstawa: str | None) -> None:
     """Źródło proporcji: przy `czesciowe` wymagane, przy każdym innym prawie zabronione. Program nie zgaduje
