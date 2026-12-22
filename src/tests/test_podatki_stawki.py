@@ -125,7 +125,7 @@ def test_gotowosc_roku_2027_brakuje_fgsp_oraz_fp_i_fs():
     assert "program odmawia" in opis
 
 
-def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
+def test_gotowosc_roku_2028_bez_modulu_i_z_czternastoma_brakami():
     """Nowe braki rokolarne to stawka FGŚP od płac E2a (art. 29 ust. 2
     ustawy o ochronie roszczeń pracowniczych), limit zwolnienia z VAT,
     minimalne wynagrodzenie i minimalna stawka godzinowa, FP z FS (dwa klucze), próg sprzedaży konsumentom
@@ -165,16 +165,8 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
             rejestr_regul.MINIMALNE_WYNAGRODZENIE,
             tuple(range(1, 13)),
         ),
-        # Okna z końcem 31.12.2027 (IKZE z obwieszczenia MRPiPS, ulga internetowa uchylona od 2027 r.):
-        # na 2028 program odmawia, więc oba klucze są brakami całego roku.
-        (
-            rejestr_regul.PIT_IKZE_LIMIT_JDG,
-            tuple(range(1, 13)),
-        ),
-        (
-            rejestr_regul.PIT_INTERNET_LIMIT,
-            tuple(range(1, 13)),
-        ),
+        # Okno z końcem 31.12.2027 (limit IKZE z obwieszczenia MRPiPS): na 2028 program odmawia, więc brak
+        # trwa cały rok. Ulga internetowa ma zakres historyczny, więc na 2028 nie jest brakiem.
         (
             rejestr_regul.PIT_IKZE_LIMIT_JDG,
             tuple(range(1, 13)),
@@ -208,7 +200,7 @@ def test_gotowosc_roku_2028_bez_modulu_i_z_jedenastoma_brakami():
     assert "minimalne_wynagrodzenie" in opis
     assert "limit_zwolnienia_vat_art113" in opis
     assert "pit_ikze_limit_jdg" in opis
-    assert "pit_internet_limit" in opis
+    assert "pit_internet_limit" not in opis
     assert "fp_stawka" in opis
     assert "fs_stawka" in opis
     assert "skladka_zdrowotna_minimum" in opis
