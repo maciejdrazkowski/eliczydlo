@@ -56,6 +56,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bank.przelew_mpp import (
     kwota_vat_w_opisie,
+    kwoty_pln_zakupu,
     numer_ksef_w_komunikacie,
     obowiazek_mpp,
     vat_pln_zakupu_lub_none,
