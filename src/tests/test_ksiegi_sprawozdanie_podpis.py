@@ -42,7 +42,7 @@ def _podpis(conn, okres_id: int, **kwargs) -> None:
         kontekst=kontekst_testowy("podpis"),
         okres_id=okres_id,
         podpisal="Testowy Prezes",
-        data_podpisu=date(2027, 3, 15),
+        data_podpisu=date(2028, 3, 15),
         **kwargs,
     )
 
@@ -156,6 +156,25 @@ def test_wpis_czlonka_rozdziela_na_dwukropku_ostatnim(spolka) -> None:
     assert blad.value.kod == "ksiegi.czlonek_format"
 
 
+def test_podpis_przed_dniem_bilansowym_odmawia_i_nic_nie_zapisuje(spolka) -> None:
+    # Data podpisu trafia do e-Sprawozdania jako data sporządzenia: przed dniem bilansowym
+    # (31.12.2027) i w tym dniu odmowa, a w bazie zostaje brak wiersza podpisu.
+    conn, _okres_2026, okres_2027 = spolka
+    for dzien in (date(2027, 3, 15), date(2027, 12, 31)):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_ksiegi.zapisz_podpis_i_badanie(
+                conn,
+                kontekst=kontekst_testowy("podpis"),
+                okres_id=okres_2027,
+                podpisal="Testowy Prezes",
+                data_podpisu=dzien,
+            )
+        assert blad.value.kod == "ksiegi.podpis_przed_bilansem"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM sprawozdanie_podpis WHERE okres_id = ?", (okres_2027,)
+    ).fetchone()[0] == 0
+
+
 def test_klient_zapisuje_podpis_z_tekstu_i_pokazuje_zarzad(spolka, tmp_path: Path) -> None:
     # Okno i strona przekazują tekst; ten sam zapis co CLI, a pozycja zarządu znika.
     # Progi czytają datę powstania spółki z configu, więc klient dostaje prawdziwy config, nie None.
@@ -165,7 +184,7 @@ def test_klient_zapisuje_podpis_z_tekstu_i_pokazuje_zarzad(spolka, tmp_path: Pat
         conn,
         kontekst=kontekst_testowy("okno"),
         podpisal="Testowy Prezes",
-        dzien="2027-03-15",
+        dzien="2028-03-15",
         zarzad="wieloosobowy",
         czlonkowie_tekst="Anna Nowak: oswiadczenie\n\nPiotr Kowal: odmowa\n",
     )
@@ -185,7 +204,7 @@ def test_klient_odrzuca_nieznany_rodzaj_zarzadu(spolka) -> None:
             conn,
             kontekst=kontekst_testowy("okno"),
             podpisal="Testowy Prezes",
-            dzien="2027-03-15",
+            dzien="2028-03-15",
             zarzad="trzyosobowy",
         )
     assert blad.value.kod == "ksiegi.zarzad_nieznany"
