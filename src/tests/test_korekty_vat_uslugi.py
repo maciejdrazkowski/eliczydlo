@@ -24,7 +24,11 @@ from eliczydlo.uslugi import rejestr_vat as uslugi_rejestr_vat
 from eliczydlo.zlozenia import model as zlozenia_model
 from tests.conftest import kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_uslugi_skrzynka import cfg  # noqa: F401 (fikstura konfiguracji dla skrzynki pracy)
-from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_rejestr_vat_model import (
+    _dodaj_fakture_sprzedazy,
+    _dodaj_fakture_zakupu,
+    zasiej_obrot_roku_poprzedniego,
+)
 
 
 @pytest.fixture
@@ -43,11 +47,7 @@ def _wejscie_pojazdu(conn, **kwargs):
     faktura = kwargs["faktura_zakupu_id"]
     if conn.execute("SELECT 1 FROM faktura_zakupu WHERE id = ?", (faktura,)).fetchone() is not None:
         rok = int(rv.okres_odliczenia_zakupu(conn, faktura)[:4])
-        if conn.execute("SELECT 1 FROM rejestr_vat_sprzedaz WHERE okres LIKE ?", (f"{rok - 1}-%",)).fetchone() is None:
-            sprzedaz = _dodaj_fakture_sprzedazy(
-                conn, numer=f"PROP/{rok - 1}", pozycje=(("23", "100000.00", "23000.00"),), data=f"{rok - 1}-06-10"
-            )
-            rv.zasilanie_sprzedaz(conn, sprzedaz)
+        zasiej_obrot_roku_poprzedniego(conn, rok)
     korekty_vat.wejscie_pojazdu(conn, **kwargs)
 
 
@@ -551,10 +551,12 @@ def test_zle_dlugi_termin_10_01_2027_daje_minus_1000_i_230_w_04_2027(conn, monke
     # Faktura sprzedaży netto 1 000 zł, VAT 230 zł (stawka 23 %), termin płatności 10.01.2027,
     # brak zapłaty. 90 dni od 10.01.2027: 10.01 + 90 dni = 10.04.2027, więc ulga od 11.04 i okres
     # korekty to kwiecień 2027 (art. 89a ust. 1a, ust. 1). Korekta to K_19 = -1000 i K_20 = -230.
+    # Nagłówek faktury niesie kwoty z pozycji (netto 1000, brutto 1230), inaczej program widzi brutto 0 i uzna
+    # fakturę za zapłaconą w całości.
     faktura = _dodaj_fakture_sprzedazy(conn, data="2026-12-10")
     rv.zasilanie_sprzedaz(conn, faktura)
     conn.execute(
-        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', "
+        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', netto = '1000.00', vat = '230.00', brutto = '1230.00', "
         "weryfikacja_bialej_listy = '{\"status_vat\": \"Czynny\"}' WHERE id = ?",
         (faktura,),
     )

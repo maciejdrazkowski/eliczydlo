@@ -132,9 +132,9 @@ _SZEROKOSC_KOLUMNY: dict[int, int] = {
     4: 90,   # Metoda
     5: 75,   # Stawka roczna
     6: 105,  # Odpis miesięczny
-    7: 115,  # Dotychczasowe odpisy
-    8: 115,  # Wartość netto
-    9: 115,  # Zbycie
+    7: 105,  # Dotychczasowe odpisy
+    8: 105,  # Wartość netto
+    9: 105,  # Zbycie
 }
 
 

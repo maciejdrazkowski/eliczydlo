@@ -64,7 +64,7 @@ def _cfg(data_rozpoczecia: date = date(2026, 1, 1)) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Test", "nip": "1111111111"},
+            "firma": {"nazwa": "Test", "nip": "1111111111", "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia},
             "podatki": {},

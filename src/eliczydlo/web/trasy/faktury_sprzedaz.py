@@ -94,7 +94,7 @@ from eliczydlo.web.formularz_faktury import (
     FormularzFaktury,
     formularz_faktury,
 )
-from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy, tekst, waluta_do_napisu
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, WALUTA, kwota, opis_odmowy, oznaczenie_waluty, tekst
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
@@ -137,7 +137,7 @@ def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
         "data": tekst(w.data_wystawienia),
         "kontrahent": tekst(w.nabywca_nazwa),
         "nip": tekst(w.nabywca_nip),
-        "brutto": kwota(w.brutto),
+        "brutto": kwota(w.brutto, oznaczenie_waluty(w.waluta)),
         "status": plakietka_statusu_sprzedazy(w.status, w.status_opis),
         "nr_ksef": nr_ksef_html(w.nr_ksef) if w.nr_ksef else tekst(w.nr_ksef),
         "ksiegi": plakietka_ksiegowania(w.braki_ksiegowania),
@@ -634,10 +634,21 @@ def _zrodlo_planu(plan: Any) -> str:
     return f"podobna z {plan.numer_zrodlowy}"
 
 
+def _kurs_widoku(pola: dict[str, Any]) -> str:
+    """Kurs VAT faktury w walucie obcej z tabelą i dniem publikacji; dla PLN kurs nie dotyczy."""
+    if oznaczenie_waluty(pola.get("waluta")) == WALUTA:
+        return "nie dotyczy (PLN)"
+    return (
+        f"{pola.get('kurs_vat') or 'brak'}, tabela {pola.get('tabela_vat') or 'brak'}, "
+        f"publikacja {pola.get('data_publikacji_vat') or 'brak'}"
+    )
+
+
 def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
     """Wiersz sekcji planów: treść do podglądu i fraza potwierdzenia
     budowane po stronie serwera, nigdy z formularza."""
     plan = podglad.plan
+    waluta = oznaczenie_waluty(plan.pola.get("waluta"))
     srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
     return {
         "id": str(plan.id),
@@ -656,8 +667,8 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "art19a": "tak" if plan.pola.get("usluga_art19a_5pkt4") else "nie",
         "okresowa": "tak" if plan.pola.get("usluga_okresowa") else "nie",
         "suma": (
-            f"netto {kwota(podglad.netto)}, VAT {kwota(podglad.vat)}, "
-            f"brutto {kwota(podglad.brutto)}"
+            f"netto {kwota(podglad.netto, waluta)}, VAT {kwota(podglad.vat, waluta)}, "
+            f"brutto {kwota(podglad.brutto, waluta)}"
         ),
         "pozycje": [
             {
@@ -1280,8 +1291,12 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 blad=komunikat,
             )
             return strona_ekranu(request, kon, "faktury/kreator.html", kontekst, status=400)
-        waluta = waluta_do_napisu(f.pola.get("waluta", ""))
+        waluta = oznaczenie_waluty(f.pola.get("waluta"))
         widok = {
+            "waluta": waluta,
+            "kurs": _kurs_widoku(f.pola),
+            "data_wystawienia": f.pola.get("data_wystawienia", ""),
+            "data_sprzedazy": f.pola.get("data_sprzedazy", ""),
             "per_stawka": [
                 {"stawka": stawka, "netto": kwota(n, waluta), "vat": kwota(v, waluta), "brutto": kwota(b, waluta)}
                 for stawka, n, v, b in podsumowanie.per_stawka
@@ -1400,7 +1415,7 @@ def _strona_szczegolow(
         "data": tekst(w.data_wystawienia),
         "kontrahent": tekst(w.nabywca_nazwa),
         "nip": tekst(w.nabywca_nip),
-        "brutto": kwota(w.brutto),
+        "brutto": kwota(w.brutto, oznaczenie_waluty(w.waluta)),
         "status": w.status_opis,
         "nr_ksef": tekst(w.nr_ksef),
         "ksiegi": f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",
@@ -1694,9 +1709,13 @@ def _opis_dokonczenia(wynik: Any) -> str:
     odmowa = getattr(wynik, "odmowa_kpir", None)
     if odmowa:
         tekst = f"NIE domknięto: KPiR odmówił. {odmowa} " + tekst
+    # Pełny zapis po zatwierdzeniu: błąd eksportu albo PDF-u musi być widoczny, bo inaczej wygląda jak sukces.
     niedokonczone = getattr(wynik, "nie_dokonczono", None)
     if niedokonczone:
-        tekst = f"NIE domknięto w całości: zapis po wysyłce nie jest pełny. {niedokonczone} " + tekst
+        tekst += f" UWAGA — NIE wszystko dokończone: {niedokonczone}"
+    wizualizacja = getattr(wynik, "wizualizacja", None)
+    if wizualizacja is not None and wizualizacja.powod_odmowy:
+        tekst += f" UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {wizualizacja.powod_odmowy}"
     return tekst
 
 

@@ -138,6 +138,31 @@ def test_sprawdz_nip_zleca_zadanie_jeden_raz_na_token(klient, csrf_sesji, ustawi
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'kolejka_zlecono'") == przed + 1
 
 
+@pokrywa_mutacje("sprawdz_kontrahenta")
+@DWA_TORY
+def test_sprawdz_nip_z_kreatora_idzie_na_date_sprzedazy(klient, csrf_sesji, ustawienia, forma_prawna):
+    """E068: kreator faktury wysyła datę sprzedaży, a status nabywcy liczy się na ten dzień (art. 21 ust. 1
+    ustawy o VAT). Przed poprawką strona zawsze pytała o dziś (2026-10-01), więc wczorajszy status nie trafiał pod swój dzień."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1122003046", "data_sprzedazy": "2026-09-30"}
+
+    odp = klient.post("/kontrahenci/sprawdz-nip", data=dane)
+
+    assert odp.status_code == 200, odp.text
+    zadania = wiersze(ustawienia, "SELECT parametry FROM kolejka_zadan")
+    assert [json.loads(p) for (p,) in zadania] == [{"nip": "1122003046", "na_dzien": "2026-09-30"}]
+
+
+def test_sprawdz_nip_z_kreatora_z_data_przyszla_odmawia_bez_zadania(klient, csrf_sesji, ustawienia):
+    """E068: wykaz nie podaje stanu na dzień przyszły, więc strona nie zleca zadania i mówi, kiedy sprawdzić."""
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "1122003046", "data_sprzedazy": "2026-10-02"}
+
+    odp = klient.post("/kontrahenci/sprawdz-nip", data=dane)
+
+    assert odp.status_code == 400
+    assert "w przyszłości" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
 def test_sprawdz_nip_bez_nip_to_400_i_nic_w_kolejce(klient, csrf_sesji, ustawienia):
     odp = klient.post("/kontrahenci/sprawdz-nip", data={"csrf": csrf_sesji, "token_operacji": TOKEN, "nip": "  "})
     assert odp.status_code == 400

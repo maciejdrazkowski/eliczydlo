@@ -83,10 +83,12 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
     {
         "dzien_dokumentacji_polityki",
         "dzien_obowiazku_importu",
+        "liczba_miesiecy_okresu",
         "podsumuj_zaliczkowa_z_formularza",
         "lista_stop_wypadkowych",
         "pobierz_plik_configu_podmiotu",
         "lista_umow_placowych",
+        "dane_zgloszenia_osoby_stan",
         "lista_umow",
         "lista_pozycji_kartoteki",
         "lista_szablonow_cyklicznych",
@@ -100,7 +102,7 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "stan_podatkow_lokalnych",
         "stan_czynnosci_cywilnoprawnych",
         "nieobecnosci_miesiaca_dra",
-        "lista_list_plac",
+        "lista_list_plac_ze_stanem",
         "lista_pit11",
         "plik_pit11",
         "stan_ryczaltu_dywidendy",
@@ -458,6 +460,7 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "ujmij_zly_dlug",
     "ustaw_adres_pit11",
     "ustaw_date_dokumentu",
+    "popraw_profil_podatkowy",
     "ustaw_metode_kasowa_profilu",
     "ustaw_rachunek_domyslny",
     "ustaw_walute_rachunku",
@@ -570,10 +573,13 @@ _ZAPISY_PROSTE: tuple[str, ...] = (
     "zamknij_okres",
     "zapisz_profil_ubezpieczonego",
     "zapisz_remanent_koncowy",
+    "zapisz_remanent_miesieczny",
+    "wycofaj_remanent_miesieczny",
     "zapisz_decyzje_podatku_lokalnego",
     "policz_zaliczki_wspolnikow",
     "cofnij_zaliczki_wspolnikow",
     "zapisz_czynnosc_cywilnoprawna",
+    "wycofaj_czynnosc_cywilnoprawna",
     "zapisz_remanent_poczatkowy",
     "zapisz_skladke_reczna",
     "skoryguj_stope_wypadkowa",
@@ -673,6 +679,8 @@ _ZAPISY_Z_OPISEM: dict[str, OpisZapisu] = {
     "wniosek_certyfikat_ksef": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wyslij_jpk_v7k": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     "wyslij_jpk_v7m": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
+    # Dopytanie o status przerwanej wysyłki: odpytuje bramkę, więc klienta HTTP dokłada wykonawca.
+    "dopytaj_status_jpk": OpisZapisu(dokladane_na_serwerze=_KLIENT_HTTP),
     # Odpowiednik `wystaw_fakture` z napisami formularza (ta sama droga co
     # rodzaj kolejki `faktura_wystaw`); klienta KSeF dokłada serwer.
     "wystaw_fakture_z_formularza": OpisZapisu(dokladane_na_serwerze=("http",)),
@@ -792,6 +800,10 @@ WYMAGAJA_POTWIERDZENIA: frozenset[str] = frozenset(
         "storno_raportu_kasy",
         # Cofnięcie zapłaty kasowej usuwa wiersz VAT z kwotą, od której liczy się JPK, więc potwierdza się je przed zapisem.
         "cofnij_zaplate_kasowa",
+        # Wycofanie czynności PCC usuwa wpis z rejestru i pozycję w skrzynce, więc potwierdza się je przed zapisem.
+        "wycofaj_czynnosc_cywilnoprawna",
+        # Wycofanie remanentu miesięcznego usuwa stan z łańcucha różnic roku, więc potwierdza się je przed zapisem.
+        "wycofaj_remanent_miesieczny",
         # Zasianie planu kont zakłada wszystkie konta spółki naraz, więc potwierdza się je jak zamknięcie roku.
         "zasiej_plan_kont",
         # Storno zapisuje nowy dekret w dzienniku i zdejmuje kwoty z kont, więc potwierdza się je przed zapisem.

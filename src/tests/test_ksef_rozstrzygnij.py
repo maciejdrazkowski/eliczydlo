@@ -34,7 +34,7 @@ from eliczydlo.ksef import ponawianie
 from tests.conftest import oznacz_podmiot, wstaw_rachunek_wlasny_domyslny
 
 _NASZ_NIP = "1122003017"
-_KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-11"
+_KSEF_NUMBER = "1122003017-20260825-ABCDEF000000-A1"
 
 class _SesjaMock:
     """Namiastka `ksef.auth.SesjaKSeF` — testy sprawdzają rozstrzyganie,
@@ -84,6 +84,7 @@ def cfg(tmp_path) -> Konfiguracja:
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
             "sciezki": {
                 "biezace": "biezace",
+                "eksport": "eksport",
                 # BEZ "xsd": Konfiguracja.sciezka("xsd") ma domyślną wartość (spakowany katalog schem), a ten test jej nie nadpisuje.
             },
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},
@@ -798,7 +799,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
         conn,
         proba_a,
         doszla=True,
-        nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0A",
+        nr_ksef="1122003017-20260701-0A1B2C3D4E5F-BD",
         uzasadnienie="Sprawdziłem w aplikacji KSeF, zakładka Wystawione.",
         potwierdzono=True,
     )
@@ -821,7 +822,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
             conn,
             proba_b,
             doszla=True,
-            nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0B",
+            nr_ksef="1122003017-20260701-0A1B2C3D4E60-C7",
             uzasadnienie="Sprawdziłem w aplikacji KSeF, inny numer widoczny.",
             potwierdzono=True,
         )
@@ -835,7 +836,7 @@ def test_druga_otwarta_proba_z_innym_numerem_ksef_jest_odrzucana(cfg, conn, monk
     faktura = conn.execute(
         "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
     ).fetchone()
-    assert faktura["nr_ksef"] == "1111111111-20260701-0A1B2C-3D4E5F-0A"
+    assert faktura["nr_ksef"] == "1122003017-20260701-0A1B2C3D4E5F-BD"
 
 def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
     cfg, conn, monkeypatch
@@ -855,7 +856,7 @@ def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
         conn,
         proba_a,
         doszla=True,
-        nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0A",
+        nr_ksef="1122003017-20260701-0A1B2C3D4E5F-BD",
         uzasadnienie="Sprawdziłem w aplikacji KSeF.",
         potwierdzono=True,
     )
@@ -871,7 +872,7 @@ def test_druga_otwarta_proba_z_tym_samym_numerem_ksef_jest_idempotentna(
         conn,
         proba_b,
         doszla=True,
-        nr_ksef="1111111111-20260701-0A1B2C-3D4E5F-0A",
+        nr_ksef="1122003017-20260701-0A1B2C3D4E5F-BD",
         uzasadnienie="Sprawdziłem jeszcze raz, ten sam numer.",
         potwierdzono=True,
     )
@@ -1288,3 +1289,49 @@ def test_wpis_kpir_bez_kolumny_3_dostaje_numer_ksef(cfg, conn, monkeypatch, kont
     assert wynik.kpir.brak_wpisu_kpir is False
     assert wynik.kpir.uzupelniono_teraz is True
     assert conn.execute(kolumna_3, (faktura_id,)).fetchone()[0] == _KSEF_NUMBER
+
+
+def test_suma_kontrolna_zgadza_sie_z_przykladem_z_dokumentacji_mf():
+    """Przykład z dokumentacji MF (faktury/numer-ksef.md): CRC-8 części danych to AF i numer jest poprawny dla NIP-u
+    sprzedawcy. Test sprawdza algorytm na cudzym, niezależnym przykładzie, nie na wartościach z tej funkcji."""
+    from eliczydlo.ksef.numer import blad_numeru_ksef, suma_kontrolna_ksef
+
+    assert suma_kontrolna_ksef("5265877635-20250826-0100001AF629") == "AF"
+    assert blad_numeru_ksef("5265877635-20250826-0100001AF629-AF", "5265877635") is None
+
+
+def test_numer_ksef_ze_zla_suma_obcym_nipem_albo_skrocony_jest_odmowa():
+    """Suma `BE` to ostatnia cyfra po `BD` (suma dla 1122003017-20260701-0A1B2C3D4E5F). Numer z NIP-em 1111111111 ma
+    poprawną sumę `D2`, więc odmawia wyłącznie przez NIP. Wersja z myślnikiem w środku ma 36 znaków."""
+    from eliczydlo.ksef.numer import blad_numeru_ksef
+
+    assert blad_numeru_ksef("1122003017-20260701-0A1B2C3D4E5F-BD", _NASZ_NIP) is None
+    assert "suma kontrolna" in blad_numeru_ksef("1122003017-20260701-0A1B2C3D4E5F-BE", _NASZ_NIP)
+    assert "NIP 1111111111" in blad_numeru_ksef("1111111111-20260701-0A1B2C3D4E5F-D2", _NASZ_NIP)
+    assert "35 znaków" in blad_numeru_ksef("1122003017-20260701-0A1B2C-3D4E5F-BD", _NASZ_NIP)
+
+
+def test_rozstrzygnij_recznie_odmawia_numeru_ze_zla_suma_i_nic_nie_zapisuje(cfg, conn, monkeypatch):
+    proba = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    conn.row_factory = sqlite3.Row
+    faktura_id = conn.execute(
+        "SELECT faktura_id FROM proba_wysylki_ksef WHERE id = ?", (proba,)
+    ).fetchone()["faktura_id"]
+
+    with pytest.raises(ksef_rozstrzygnij.KsefError, match="suma kontrolna"):
+        ksef_rozstrzygnij.rozstrzygnij_recznie(
+            conn,
+            proba,
+            doszla=True,
+            nr_ksef="1122003017-20260701-0A1B2C3D4E5F-BE",
+            uzasadnienie="Sprawdziłem w aplikacji KSeF.",
+            potwierdzono=True,
+        )
+
+    faktura = conn.execute(
+        "SELECT nr_ksef FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    assert faktura["nr_ksef"] != "1122003017-20260701-0A1B2C3D4E5F-BE"
+    assert conn.execute(
+        "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba,)
+    ).fetchone()["zakonczono_ts"] is None

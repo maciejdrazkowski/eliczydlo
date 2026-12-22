@@ -455,6 +455,21 @@ def test_miesiecznik_dostaje_termin_zaliczki_za_lipiec(spolka: Podmiot) -> None:
     assert "2026-07" in terminy[0].opis, terminy[0].opis
 
 
+def test_spolka_bez_statusu_vat_nie_ma_zgadnietego_terminu_jpk_v7_jest_brak(
+    spolka_bez_kartoteki: Podmiot,
+) -> None:
+    """Status VAT w configu pusty, profilu brak: JPK_V7 nie dostaje zgadniętego terminu, tylko jeden
+    brak z naprawą profilu. Najbliższy termin JPK_V7 to 25.08.2026, więc okres to lipiec 2026."""
+    assert not any("JPK_V7" in t.opis for t in _terminy(spolka_bez_kartoteki, _DZISIAJ))
+    pozycje = _skrzynka(spolka_bez_kartoteki).pozycje
+    assert [p for p in pozycje if p.termin is not None and "JPK_V7" in p.tytul] == []
+    braki = [p for p in pozycje if p.identyfikator == "termin:jpk-vat-nieustalony:2026-07"]
+    assert len(braki) == 1, [p.identyfikator for p in pozycje]
+    assert braki[0].kategoria == "Zablokowane"
+    assert braki[0].termin is None
+    assert "podatki profil zapisz" in braki[0].naprawa, braki[0].naprawa
+
+
 def test_bez_kartoteki_zaden_termin_zaliczki_tylko_powod(
     spolka_bez_kartoteki: Podmiot,
 ) -> None:

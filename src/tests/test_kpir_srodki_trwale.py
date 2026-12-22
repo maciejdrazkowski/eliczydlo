@@ -267,15 +267,15 @@ def test_ostatnia_rata_jest_reszta_a_nie_pelnym_odpisem(conn: sqlite3.Connection
     assert plan[-1].kwota == Decimal("0.20")
     assert sum((p.kwota for p in plan), Decimal("0")) == Decimal("500.00")
 
-    # Ostatnia rata wypada w 2027 r., więc do jej zaksięgowania potrzeba
-    # remanentu tamtego roku — tu chodzi o kwotę, nie o kompletność ksiąg.
+    # Ostatnia rata (61., 2031-02) wypada w 2031 r., więc do jej zaksięgowania potrzeba
+    # remanentu tego roku — tu chodzi o kwotę, nie o kompletność ksiąg.
     kpir_model.zapisz_remanent_poczatkowy(
-        conn, rok=2027, data_spisu=date(2027, 1, 1), wartosc=Decimal("0")
+        conn, rok=2031, data_spisu=date(2031, 1, 1), wartosc=Decimal("0")
     )
-    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2027-01")
+    wpis_id = srodki_trwale.zaksieguj_odpis(conn, srodek_id, "2031-02")
     conn.row_factory = sqlite3.Row
     wpis = conn.execute("SELECT * FROM kpir_wpis WHERE id = ?", (wpis_id,)).fetchone()
-    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("41.63")
+    assert Decimal(wpis["kol15_pozostale_wydatki"]) == Decimal("0.20")
 
 
 # Budynki i lokale mieszkalne nie podlegają amortyzacji (art. 22c pkt 2 ustawy o PIT), więc

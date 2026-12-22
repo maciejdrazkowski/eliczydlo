@@ -110,7 +110,7 @@ from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.podatki import profil as podatki_profil
-from eliczydlo.podatki import obliczenia, rejestr_regul, wplaty
+from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.podatki import zaliczki_sposob
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
@@ -203,6 +203,11 @@ class Zaleglosci:
 
 
 
+
+#: Próg wpłaty zaliczki: art. 44 ust. 15 ustawy o PIT (t.j. Dz.U. 2026 poz.
+#: 592) — różnica do 1000 zł włącznie nie musi
+#: być wpłacona, powyżej wpłacie podlega cała różnica.
+_PROG_ZALICZKI_PIT = Decimal("1000")
 
 #: Nazwa obowiązku składki zdrowotnej w `Zaleglosc.obowiazek`. Prognoza
 #: rozpoznaje po niej zaległą składkę: stoi poza sumą, z własną linią.
@@ -659,7 +664,7 @@ def _zalegle_zaliczki_cit(
         zalegly: tuple[str, terminarz_model.Termin] | None = None
         niewplacone = Decimal("0")
         try:
-            for miesiac in uslugi_cit.miesiace_zaliczek(conn, okres_id=okres.id):
+            for miesiac in uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres.id):
                 if miesiac not in terminy:
                     break
                 zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres.id, miesiac=miesiac)
@@ -843,7 +848,7 @@ def zaleglosci(
                 conn, okres, termin_zaliczki.data
             )
             niewplacone = podatek_narastajaco - _wplacono_zaliczek_do_dnia(conn, okres, dzisiaj)
-            przekroczono = obliczenia.podlega_wplacie_zaliczki(nalezne_w_terminie)
+            przekroczono = nalezne_w_terminie > _PROG_ZALICZKI_PIT
             # Należność na ten termin (cała, gdy przekracza próg) i jej przyrost względem poprzedniego terminu.
             # Przyrost to transza, której odsetki liczą się od tego terminu, a nie od terminu pierwszego miesiąca.
             do_terminu = nalezne_w_terminie if przekroczono else Decimal("0")

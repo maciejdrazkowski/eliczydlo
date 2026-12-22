@@ -37,7 +37,7 @@ from eliczydlo.uslugi.zus import PlikZgloszeniaKedu
 _POL_ZGLOSZENIE = "zgloszenie_zus"
 
 _OSOBA_WLASCICIEL = "wlasciciel"
-#: Wspólnik jednoosobowej spółki z o.o.: kartoteka okresów wspólnika, bez umowy (ZUA albo ZWUA).
+#: Wspólnik jednoosobowej spółki z o.o.: kartoteka okresów wspólnika, bez umowy (ZUA, ZZA albo ZWUA).
 _OSOBA_WSPOLNIK = "wspolnik"
 
 _ZDANIE_PUSTE = (

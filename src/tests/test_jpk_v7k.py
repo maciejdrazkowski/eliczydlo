@@ -400,10 +400,12 @@ def test_miesiac_kwartalnika_nie_zadaje_nadwyzki_z_poprzedniej_deklaracji(conn):
     rv.zasilanie_sprzedaz(conn, f)
 
     maj = jpk_dane.zbierz(conn, "2026-05")
-    assert maj.p_39_nadwyzka_z_poprzedniej == Decimal("0")
+    assert maj.p_39_nadwyzka_z_poprzedniej is None
+    assert maj.p_39_powod != ""
     assert len(maj.sprzedaz) == 1
     czerwiec = jpk_dane.zbierz(conn, "2026-06")
-    assert czerwiec.p_39_nadwyzka_z_poprzedniej == Decimal("0")
+    assert czerwiec.p_39_nadwyzka_z_poprzedniej is None
+    assert czerwiec.p_39_powod != ""
 
 
 def test_podglad_kwartalny_nie_porownuje_p_z_ewidencja_miesiaca(conn, cfg):

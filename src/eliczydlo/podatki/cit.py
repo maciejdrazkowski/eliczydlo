@@ -375,6 +375,13 @@ def ustal_profil(
             "ustaleniem — a to jest pierwsza rzecz, o którą pyta kontrola "
             f"przy stawce {rejestr_regul.procent_tekst(rejestr_regul.CIT_STAWKA_OBNIZONA, obowiazuje_od)}%.", kod="podatki.cit_roznica"
         )
+    if status_podatnika == "pozostaly" and czestotliwosc_zaliczek == "kwartalna":
+        raise NieprawidloweDaneError(
+            "Zaliczki kwartalne przysługują tylko rozpoczynającym działalność w pierwszym roku i małym "
+            "podatnikom (art. 25 ust. 1b ustawy o CIT). Pozostały podatnik płaci miesięcznie: ustal kartotekę "
+            "z częstotliwością „miesięczna”.",
+            kod="podatki.cit_kwartalna_pozostaly",
+        )
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         otwarty = conn.execute(
@@ -1198,6 +1205,14 @@ def limit_przychodow_zl(okres: OkresObrotowy, *, kurs: Decimal) -> Decimal:
     return przelicz_euro(limit_euro, kurs)
 
 
+def limit_zaliczki_zl(okres: OkresObrotowy, *, kurs: Decimal) -> Decimal:
+    """Limit przychodów dla zaliczki za miesiąc z art. 25 ust. 1g: 2 000 000 euro przeliczone kursem z
+    pierwszego dnia roboczego roku, BEZ skalowania. Skalowanie 1/12 z art. 19 ust. 1 pkt 2 lit. b dotyczy
+    rozliczenia rocznego; zaliczki mają próg w pełnej kwocie także w roku krótszym albo dłuższym niż 12 miesięcy."""
+    limit_euro = rejestr_regul.wartosc(rejestr_regul.CIT_LIMIT_PRZYCHODOW_EURO, okres.data_od)
+    return przelicz_euro(limit_euro, kurs)
+
+
 def przychod_narastajaco(
     conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
 ) -> Decimal:
@@ -1212,6 +1227,27 @@ def przychod_narastajaco(
             pomin_dekret_id=_dekret_zamkniecia(conn, okres),
         )
     )
+
+
+def przychod_podatkowy_narastajaco(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
+) -> Decimal:
+    """Przychód podatkowy okresu narastająco do dnia włącznie, porównywany z progiem art. 19 ust. 1 pkt 2.
+
+    Próg mierzy przychody osiągnięte w roku, a nie obroty ksiąg. Księgi dają przychody ujęte w księgach,
+    ewidencja dokłada przychód podatkowy spoza ksiąg i odejmuje przychód ujęty w księgach, który nie jest
+    przychodem podatkowym. Korekty z ulgi na złe długi (art. 18f) używają tych samych rodzajów, ale przychodu
+    nie zmieniają (zmieniają podstawę), więc wpisy powiązane z `zly_dlug_cit` są pomijane."""
+    przychod = przychod_narastajaco(conn, okres=okres, na_dzien=na_dzien)
+    ulga = {int(w[0]) for w in conn.execute("SELECT roznica_id FROM zly_dlug_cit")}
+    for wpis in roznice(conn, okres_id=okres.id, do_dnia=na_dzien):
+        if wpis.id in ulga:
+            continue
+        if wpis.rodzaj == "przychod_podatkowy_spoza_ksiag":
+            przychod += wpis.kwota
+        elif wpis.rodzaj == "przychod_niepodatkowy":
+            przychod -= wpis.kwota
+    return przychod
 
 
 # ---------------------------------------------------------------------
@@ -1245,6 +1281,8 @@ class _Ocena:
     dotyczy: OcenaArt38ae
     #: Zdanie dla człowieka, dlaczego program nie liczy stawki. Pusty przy „nie”.
     uzasadnienie: str
+    #: Początek łańcucha lat pod podwyższoną stawką, w którym leży ten rok (art. 38ae ust. 3), albo `None` przy „nie”.
+    poczatek: date | None = None
 
 
 def ostatni_dzien_roboczy(do: date) -> date:
@@ -1428,6 +1466,30 @@ def _bez_ksiag_roku_poprzedniego(
     )
 
 
+def _krocej_niz_12(od: date, do: date) -> bool:
+    """Czy okres od `od` do `do` trwa krócej niż 12 kolejnych miesięcy kalendarzowych (art. 38ae ust. 3)."""
+    return do < _dodaj_miesiace(od, 12) - timedelta(days=1)
+
+
+def _poczatek_stawki_z_poprzedniego(
+    conn: sqlite3.Connection, poprzedni: OkresObrotowy, poczatek_dzialalnosci: date | None
+) -> date | None:
+    """Art. 38ae ust. 3: rok `poprzedni` przenosi podwyższoną stawkę na rok następny, gdy podlegał jej i łączny
+    okres pod tą stawką, od początku łańcucha do końca `poprzedni`, trwa krócej niż 12 kolejnych miesięcy.
+    Zwraca początek łańcucha albo `None`. Rok 12-miesięczny i dłuższy nie przenosi stawki i nie jest oceniany."""
+    if not _krocej_niz_12(poprzedni.data_od, poprzedni.data_do):
+        return None
+    ocena = _ocena_art38ae(
+        conn,
+        okres=poprzedni,
+        karta=profil_lub_brak(conn, poprzedni.data_do),
+        poczatek_dzialalnosci=poczatek_dzialalnosci,
+    )
+    if ocena.poczatek is None or not _krocej_niz_12(ocena.poczatek, poprzedni.data_do):
+        return None
+    return ocena.poczatek
+
+
 def _ocena_art38ae(
     conn: sqlite3.Connection,
     *,
@@ -1464,6 +1526,9 @@ def _ocena_art38ae(
             return _bez_ksiag_roku_poprzedniego(karta, okres, poczatek_dzialalnosci)
     else:
         przychod = przychod_narastajaco(conn, okres=poprzedni, na_dzien=poprzedni.data_do)
+    poczatek_stawki = None
+    if poprzedni is not None:
+        poczatek_stawki = _poczatek_stawki_z_poprzedniego(conn, poprzedni, poczatek_dzialalnosci)
     if poprzedni is not None and przychod > 0:
         kurs = _kurs_progu_art38ae(conn, poprzedni)
         prog = _prog_zl(
@@ -1513,27 +1578,19 @@ def _ocena_art38ae(
                     "23 % (ust. 1) mogą dotyczyć tego roku. " + warunek_grupy + " Program "
                     "tych stawek nie liczy, bo nie zna danych tych warunków. CO ZROBIĆ: policz "
                     "CIT za ten rok poza programem.",
+                    poczatek=poczatek_stawki or okres.data_od,
                 )
-    if poprzedni is not None and not _dwanascie_miesiecy(
-        poprzedni.data_od, poprzedni.data_do
-    ):
-        # Ust. 3: po roku krótszym niż 12 miesięcy, który podlegał przepisowi, następny rok
-        # też podlega, choćby spółka nie spełniała warunków. Stąd rekurencja po roku poprzednim.
-        karta_poprzedni = profil_lub_brak(conn, poprzedni.data_do)
-        ocena_poprzedniego = _ocena_art38ae(
-            conn,
-            okres=poprzedni,
-            karta=karta_poprzedni,
-            poczatek_dzialalnosci=poczatek_dzialalnosci,
+    if poczatek_stawki is not None:
+        # Ust. 3: po roku (albo łańcuchu lat) krótszym niż 12 kolejnych miesięcy, który podlegał przepisowi,
+        # następny rok też podlega, choćby spółka nie spełniała warunków.
+        return _Ocena(
+            "ust_3",
+            "Rok poprzedni (albo łańcuch lat przed nim) podlegał art. 38ae i łącznie trwał krócej niż 12 "
+            "miesięcy, więc ust. 3 każe stosować podwyższoną stawkę także w tym roku, choćby spółka nie "
+            "spełniała warunków. Stawki 30 %, 26 % albo 23 % program nie liczy. CO ZROBIĆ: policz "
+            "CIT za ten rok poza programem.",
+            poczatek=poczatek_stawki,
         )
-        if ocena_poprzedniego.dotyczy != "nie":
-            return _Ocena(
-                "ust_3",
-                "Rok poprzedni trwał krócej niż 12 miesięcy i podlegał art. 38ae, więc ust. 3 "
-                "każe stosować podwyższoną stawkę także w tym roku, choćby spółka nie spełniała "
-                "warunków. Stawki 30 %, 26 % albo 23 % program nie liczy. CO ZROBIĆ: policz "
-                "CIT za ten rok poza programem.",
-            )
     return _Ocena("nie", "")
 
 
@@ -1588,15 +1645,20 @@ def stawka_cit(
     karta: ProfilCit,
     na_dzien: date,
     poczatek_dzialalnosci: date | None,
+    zaliczka: bool,
 ) -> Decimal:
     """Stawka CIT, którą liczy się podatek na dzień `na_dzien` okresu.
+
+    `zaliczka=True` to zaliczka za miesiąc (art. 25 ust. 1g), limit bez skalowania. `zaliczka=False` to
+    rozliczenie roczne (art. 19 ust. 1 pkt 2), limit skalowany do długości okresu.
 
     Forma „ryczalt” (estoński CIT) nie ma tej stawki, jej podatek liczy `uslugi.estonski`: odmowa.
     Spółka „pozostała” płaci 19%. Mały podatnik i rozpoczynający (art. 19 ust.
     1d i 1e) płacą 9% tylko gdy: człowiek potwierdził brak wyłączeń z ust. 1a
-    i 1c oraz brak zysków kapitałowych, kurs jest z pierwszego dnia roboczego
-    roku, a przychód narastająco do `na_dzien` mieści się w limicie roku. Przy
-    zaliczkach ta sama reguła działa miesiąc po miesiącu (art. 25 ust. 1g),
+    i 1c, kurs jest z pierwszego dnia roboczego roku, a przychód narastająco do
+    `na_dzien` mieści się w limicie roku. Przy zyskach kapitałowych w limicie
+    program odmawia (9% nie rozdziela źródeł), a ponad limitem 19% jest jednoznaczne.
+    Przy zaliczkach ta sama reguła działa miesiąc po miesiącu (art. 25 ust. 1g),
     więc po przekroczeniu limitu zostaje 19% do końca roku.
 
     Brak potwierdzenia albo kursu to odmowa: program nie zgaduje stawki."""
@@ -1606,6 +1668,17 @@ def stawka_cit(
             "Zaliczek CIT i zeznania CIT-8 za ten okres nie ma: podatek i deklarację CIT-8E prowadzi ekran "
             "„Estoński CIT” (`estonski`).",
             kod="podatki.cit_forma_ryczalt",
+        )
+    if karta.status_podatnika == "rozpoczynajacy" and not (
+        poczatek_dzialalnosci is not None
+        and okres.data_od <= poczatek_dzialalnosci <= okres.data_do
+    ):
+        raise PodatkiError(
+            f"Kartoteka „rozpoczynający” obowiązuje tylko w roku rozpoczęcia działalności (art. 19 ust. 1e "
+            f"ustawy o CIT). Okres „{okres.nazwa}” tym rokiem nie jest albo program nie zna daty rozpoczęcia "
+            "spółki. CO ZROBIĆ: ustal kartotekę ze statusem „maly” albo „pozostaly” poleceniem "
+            "`cit profil ustal`, zgodnie z przychodem roku poprzedniego.",
+            kod="podatki.cit_rozpoczynajacy_poza_rokiem",
         )
     ocena = _ocena_art38ae(
         conn, okres=okres, karta=karta, poczatek_dzialalnosci=poczatek_dzialalnosci
@@ -1625,7 +1698,7 @@ def stawka_cit(
             "`cit stawka potwierdz` (albo w oknie i na stronie).",
             kod="podatki.cit_brak_potwierdzenia_stawki",
         )
-    if potwierdzenie.ust_1a or potwierdzenie.ust_1c or potwierdzenie.zyski_kapitalowe:
+    if potwierdzenie.ust_1a or potwierdzenie.ust_1c:
         return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
     dzien_wymagany = pierwszy_dzien_roboczy(okres.data_od)
     if potwierdzenie.dzien_kursu != dzien_wymagany:
@@ -1635,11 +1708,27 @@ def stawka_cit(
             "który wskazuje art. 19 ust. 1 pkt 2 lit. a. Potwierdź warunki ponownie.",
             kod="podatki.cit_kurs_nie_z_dnia_przepisu",
         )
-    limit = limit_przychodow_zl(okres, kurs=potwierdzenie.kurs)
-    przychod = przychod_narastajaco(conn, okres=okres, na_dzien=na_dzien)
-    if przychod <= limit:
-        return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)
-    return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    if zaliczka:
+        limit = limit_zaliczki_zl(okres, kurs=potwierdzenie.kurs)
+    else:
+        limit = limit_przychodow_zl(okres, kurs=potwierdzenie.kurs)
+    przychod = przychod_podatkowy_narastajaco(conn, okres=okres, na_dzien=na_dzien)
+    # Ponad limit 9% przestaje obowiązywać i cała podstawa idzie 19% (art. 19 ust. 1 pkt 1), więc zyski
+    # kapitałowe nie wymagają rozdzielenia źródeł.
+    if przychod > limit:
+        return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, na_dzien)
+    # W limicie 9% dotyczy przychodów innych niż z zysków kapitałowych (art. 19 ust. 1 pkt 2), a program ich
+    # nie rozdziela, więc odmawia.
+    if potwierdzenie.zyski_kapitalowe:
+        raise PodatkiError(
+            f"Okres „{okres.nazwa}” ma zyski kapitałowe. Art. 19 ust. 1 pkt 2 stosuje 9 % tylko do przychodów "
+            "innych niż z zysków kapitałowych, a program nie rozdziela tych źródeł. Liczenie 19 % na całą "
+            "podstawę mogłoby zawyżyć podatek, więc program nie liczy zaliczki ani zeznania CIT-8. "
+            "CO ZROBIĆ: policz podatek poza programem albo, jeśli pomyłką było „tak”, popraw warunki "
+            "poleceniem `cit stawka potwierdz`.",
+            kod="podatki.cit_zyski_kapitalowe",
+        )
+    return rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_OBNIZONA, na_dzien)
 
 
 def _ostatni_dzien_miesiaca(rok: int, miesiac: int) -> date:
@@ -1829,6 +1918,7 @@ def zaliczka(
         karta=karta,
         na_dzien=na_dzien,
         poczatek_dzialalnosci=poczatek_dzialalnosci,
+        zaliczka=True,
     )
     dochod = dochod_podatkowy(conn, okres=okres, na_dzien=na_dzien)
     dochod.sprawdz()
@@ -1854,7 +1944,8 @@ def zaliczka(
         ),
         wersja_regul=rejestr_regul.wersja_regul_cit(na_dzien),
         prog_nie_wplacania=_prog_nie_wplacania(na_dzien),
-        zwolniona_z_zaliczek=cit8_odpowiedzi.zwolnienie_z_zaliczek(conn, rok=okres.data_od.year),
+        # Odpowiedzi CIT-8 idą pod rokiem końca okresu, tak jak `uslugi/cit8.py::_okres_roku` (okres 2026-07 do 2027-06 to rok 2027).
+        zwolniona_z_zaliczek=cit8_odpowiedzi.zwolnienie_z_zaliczek(conn, rok=okres.data_do.year),
         miesiace_do_zaksiegowania=_miesiace_do_zaksiegowania(conn, okres=okres, na_dzien=na_dzien),
     )
 
@@ -1964,6 +2055,7 @@ def ewidencja_roczna(
         karta=karta,
         na_dzien=okres.data_do,
         poczatek_dzialalnosci=poczatek_dzialalnosci,
+        zaliczka=False,
     )
     dochod = dochod_podatkowy(conn, okres=okres)
     dochod.sprawdz()

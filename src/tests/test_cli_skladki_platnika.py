@@ -50,9 +50,16 @@ def _liczba_wplat(cfg) -> int:
         conn.close()
 
 
+def _zasiej_nadwyzke(cfg) -> None:
+    """Spółka bez deklaracji JPK za listopad w programie: P_39 grudnia wpisuje człowiek, także zero
+    (`jpk nadwyzka-otwarcia`). Bez wpisu płatności za grudzień, w tym składki, odmawiają z tym powodem."""
+    assert main(["--config", str(cfg.plik_config), "jpk", "nadwyzka-otwarcia", "--okres", OKRES, "--kwota", "0"]) == 0
+
+
 def test_qr_skladek_z_cli_niesie_kwote_ix02_na_rachunek_zus(spolka_z_lista, capsys):
     cfg, conn = spolka_z_lista
     conn.close()
+    _zasiej_nadwyzke(cfg)
 
     kod = main(
         ["--config", str(cfg.plik_config), "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", RODZAJ]
@@ -80,6 +87,7 @@ def test_qr_skladek_z_cli_niesie_kwote_ix02_na_rachunek_zus(spolka_z_lista, caps
 def test_qr_skladek_z_cli_bajt_w_bajt_jak_z_ekranu_dra(spolka_z_lista):
     cfg, conn = spolka_z_lista
     conn.close()
+    _zasiej_nadwyzke(cfg)
     assert main(
         ["--config", str(cfg.plik_config), "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", RODZAJ]
     ) == 0

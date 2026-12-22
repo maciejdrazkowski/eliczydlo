@@ -1305,7 +1305,9 @@ def _problemy_wysylki(conn: sqlite3.Connection, okres: str) -> list[Problem]:
                 blokuje_wysylke=False,
                 obchodzalna=False,
                 rozwiazanie=(
-                    "sprawdź w e-Urzędzie Skarbowym, jak urząd rozstrzygnął wysyłkę, i zamknij próbę "
+                    "gdy próba ma numer referencyjny: `python -m eliczydlo jpk dopytaj-status "
+                    f"--okres {okres} --srodowisko prod` (zapisuje wynik i UPO); "
+                    "w innym razie sprawdź w e-Urzędzie Skarbowym, jak urząd rozstrzygnął wysyłkę, i zamknij próbę "
                     f"(`jpk zamknij-probe --okres {okres} --srodowisko <test|prod>`, "
                     "z `--przyjeta NUMER_REFERENCYJNY` gdy urząd przyjął deklarację, "
                     "z `--potwierdzam-odrzucenie` gdy deklaracji nie ma w urzędzie)"
@@ -2046,7 +2048,7 @@ def _zaliczka_cit_lub_powod(
 
 
 def _miesiace_zaliczek_lub_powod(
-    conn: sqlite3.Connection, okres: str
+    cfg: Konfiguracja, conn: sqlite3.Connection, okres: str
 ) -> tuple[tuple[str, ...], str]:
     """`(miesiące, "")` albo `(powód)` — za które miesiące okresu
     obrotowego, do którego należy `okres`, spółka płaci zaliczkę CIT.
@@ -2064,7 +2066,7 @@ def _miesiace_zaliczek_lub_powod(
     if okres_obrotowy is None:
         return (), "miesiąc poza okresami obrotowymi (`ksiegi okres otworz`)"
     try:
-        return uslugi_cit.miesiace_zaliczek(conn, okres_id=okres_obrotowy.id), ""
+        return uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres_obrotowy.id), ""
     except PodatkiError:
         return (), "brak kartoteki podatkowej spółki (`cit profil ustal`)"
 
@@ -2233,7 +2235,7 @@ def _wyliczenia_miesiaca_ksiegi(
     kwota_vat = kwoty_vat[0]
     # W miesiącu bez zaliczki kwartalnej karta CIT z kwotą byłaby zobowiązaniem, którego nie ma;
     # ten sam kalendarz, który krok 6 stosuje do wiersza CIT, rozstrzyga o tym.
-    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
+    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(cfg, conn, okres)
     if not powod_kalendarza and okres not in miesiace_zaliczek:
         return WyliczeniaMiesiaca(
             okres=okres,
@@ -2374,11 +2376,11 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
         wynik = dane.wynik
         pit = PozycjaWyliczenia(
             nazwa="PIT-36L",
-            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_do_zaplaty)} zł",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
             podstawa_tekst=f"{formatuj_kwote(wynik.dochod_narastajaco)} zł",
             odliczenia_tekst=f"{formatuj_kwote(dane.odliczenie_skladki_zdrowotnej)} zł",
             zastrzezenie=dane.zastrzezenie_zaliczki,
-            kwota=wynik.zaliczka_do_zaplaty,
+            kwota=wynik.zaliczka_biezaca,
             podstawa=wynik.dochod_narastajaco,
             odliczenia=dane.odliczenie_skladki_zdrowotnej,
         )
@@ -2397,7 +2399,7 @@ def wyliczenia_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str)
     razem: Decimal | None = None
     kwota_vat = kwoty_vat[0]
     if dane is not None and kwota_vat is not None:
-        razem = dane.wynik.zaliczka_do_zaplaty + dane.wynik.skladka_zdrowotna + kwota_vat
+        razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + kwota_vat
     razem_tekst = _KWOTA_NIEZNANA if razem is None else f"{formatuj_kwote(razem)} zł"
     wersja = rejestr_regul.wersja_regul(date.fromisoformat(f"{okres}-01"))
 
@@ -3224,7 +3226,7 @@ def _platnosci_miesiaca_ksiegi(
 
     # KTÓRE miesiące okresu dostają zobowiązanie z tytułu zaliczki CIT,
     # rozstrzyga kartoteka podatkowa, nie kalendarz.
-    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(conn, okres)
+    miesiace_zaliczek, powod_kalendarza = _miesiace_zaliczek_lub_powod(cfg, conn, okres)
     zaliczka_cit, powod_zaliczki = _zaliczka_cit_lub_powod(cfg, conn, okres)
     # Zapłacono liczy się tylko do okresu, z którego pochodzi zaliczka, tą samą regułą co
     # `suma_zaplacona_za_okresy_do`. Inaczej wpłata wskazana staremu okresowi zamykałaby też
@@ -4076,14 +4078,14 @@ def _platnosci_miesiaca_jdg(
         pit = ZobowiazanieDoZaplaty(
             rodzaj=wplaty.RODZAJ_ZALICZKA_PIT,
             nazwa="PIT-36L",
-            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_do_zaplaty)} zł",
+            kwota_tekst=f"{formatuj_kwote(wynik.zaliczka_biezaca)} zł",
             termin=termin_pit_zus,
             odbiorca=odbiorca_urzedu,
             rachunek=mikrorachunek,
             tytul_przelewu=_tytul_zaliczki_pit(cfg, conn, okres, nip),
             zaplacono_tekst=f"{formatuj_kwote(wplacono_pit)} zł",
-            status=_status_zobowiazania(wynik.zaliczka_do_zaplaty, wplacono_pit),
-            kwota=wynik.zaliczka_do_zaplaty,
+            status=_status_zobowiazania(wynik.zaliczka_biezaca, wplacono_pit),
+            kwota=wynik.zaliczka_biezaca,
             zaplacono=wplacono_pit,
         )
 

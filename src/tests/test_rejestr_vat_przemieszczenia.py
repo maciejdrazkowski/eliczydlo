@@ -1097,7 +1097,10 @@ def test_anulowanie_wdt_po_rozliczeniu_otwiera_wysylke_z_powrotem(cfg_i_baza):
 
     wiersz = rv_przemieszczenia.wiersz_call_off(conn, id_wysylki)
     assert (wiersz.pozostalo, wiersz.zamknieta) == (Decimal("15000.00"), False)
-    assert dane.zbierz(conn, "2028-02").k_21 == Decimal("0")
+    # Wysyłka wróciła otwarta z WDT z art. 13 ust. 3 z 11.01.2028, więc JPK za 2028-02 odmawia: deklaracji
+    # nie składa się z niezamkniętą konwersją. Zamknięcie wysyłki jest poza tym testem.
+    with pytest.raises(NieprawidloweDaneError, match="Za 2028-02 nie można złożyć JPK ani VAT-UE"):
+        dane.zbierz(conn, "2028-02")
 
 
 def test_wysylka_z_niezanulowanym_wdt_nie_da_sie_anulowac(cfg_i_baza):

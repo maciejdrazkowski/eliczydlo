@@ -299,6 +299,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0325_numer_dowodu_dekretu",
         "0326_ryczalt_ewidencja_kontrahent",
         "0329_faktura_import_klucz_z_data",
+        "0331_jpk_sha256_proby",
         "0335_pojazd_numer_rejestracyjny",
         "0336_szkic_naglowek_pola",
         "0339_stan_zatwierdzonych_pozycji",
@@ -313,7 +314,12 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0373_pit36_malzonek_sposob_zaliczek",
         "0374_pit36_stan_cywilny",
         "0401_proba_skrot_pliku",
+        "0402_znacznik_podmiotu_nadwyzka_chorobowa",
         "0404_pozycja_ryczalt_zlecenia",
+        "0406_chorobowa_wspolnika_zmiana",
+        "0410_ryczalt_korekta_zdjecie_z_wiersza",
+        "0421_remanent_miesieczny",
+        "0439_naleznosc_od_uczestnika_ppk",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -888,6 +894,9 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
         (sprzedaz_pozycja_id, sprzedaz_faktura_id, sprzedaz_wpis_id),
     )
     # Trzeci wiersz wstawiony i usunięty przed migracją: licznik AUTOINCREMENT ma zachować jego numer.
+    # Schemat sprzed 0280 ma UNIQUE na `faktura_zakupu_id`, więc trzeci wiersz wiąże własną fakturę,
+    # a nie fakturę pierwszego wiersza.
+    trzecia_faktura_id = _faktura_zakupu_zagraniczna(conn, numer="DA-0002")
     trzecia_pozycja_id = _pozycja(conn, kwota="-10.00", data="2026-10-15", opis="DA-0002")
     trzeci_wpis_id = kpir_model.zaksieguj_roznice_kursowa(
         conn,
@@ -903,7 +912,7 @@ def test_migracja_0280_zachowuje_zaplaty_i_daje_brutto_jako_kwote_waluty(tmp_pat
         "INSERT INTO roznica_kursowa (id, pozycja_id, faktura_zakupu_id, faktura_sprzedazy_id, data_platnosci, "
         "wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
         "VALUES (3, ?, ?, NULL, '2026-10-15', '1.00', '1.00', NULL, ?)",
-        (trzecia_pozycja_id, faktura_id, trzeci_wpis_id),
+        (trzecia_pozycja_id, trzecia_faktura_id, trzeci_wpis_id),
     )
     conn.execute("DELETE FROM roznica_kursowa WHERE id = 3")
     conn.commit()
@@ -1029,3 +1038,39 @@ def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(t
     ]
     kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(estonski_zawiadomienie)")}
     assert "status_stawki" not in kolumny
+
+
+def test_migracja_0421_remanent_miesieczny_i_nadwyzka_maja_znacznik_podmiotu(conn: sqlite3.Connection):
+    """0321 wraca do treści ze scal-08, więc tabelę remanentu miesięcznego dokłada 0421, a nadwyżkę z 0321
+    znacznik podmiotu (jak w 0016). Wiersz wstawiony bez `entity_id` dostaje NIP podmiotu z wyzwalacza:
+    sama tabela w bazie bez tej migracji nie istnieje (`no such table`)."""
+    db.migruj(conn)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+
+    conn.execute(
+        "INSERT INTO remanent_miesieczny (miesiac, wartosc, data) VALUES ('2026-06', '50000', '2026-06-30')"
+    )
+    conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
+
+    assert conn.execute("SELECT entity_id FROM remanent_miesieczny").fetchall() == [("1122003017",)]
+    assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]
+
+
+def test_migracja_0421_dokleja_znacznik_do_nadwyzki_sprzed_migracji(tmp_path):
+    """Uwaga N4. Wiersz `jpk_nadwyzka_otwarcia` wstawiony przed 0421 nie ma znacznika, a wyzwalacz działa tylko przy
+    wstawieniu. Ta migracja dokleja go jednorazowo z podmiotu, więc po migracji wiersz ma NIP podmiotu, a nie pusty tekst.
+    Ta sama trójka co w teście 0254: katalog bez 0421, wiersz, dokończenie migracji."""
+    katalog = tmp_path / "przed0421"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0421_remanent_miesieczny":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0421.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute("INSERT INTO podmiot (id, entity_id, nazwa) VALUES (1, '1122003017', 'Firma testowa')")
+    conn.execute("INSERT INTO jpk_nadwyzka_otwarcia (okres, kwota) VALUES ('2026-06', '0')")
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT entity_id FROM jpk_nadwyzka_otwarcia").fetchall() == [("1122003017",)]

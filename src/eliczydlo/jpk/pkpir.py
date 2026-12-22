@@ -133,6 +133,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import do_bajtow
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.kpir import remanent_miesieczny as kpir_remanent_miesieczny
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat.import_uslug import klasyfikuj_dostawce
@@ -190,6 +191,8 @@ class DaneRokuPKPIR:
     remanent_koncowy: Decimal
     koszty_razem: Decimal  # P_3 = koszty uzyskania wg objaśnienia 22 pkt 2 (spisy i wynagrodzenia w naturze)
     dochod: Decimal  # P_4 = kpir.zamkniecie_roku.dochod_roczny
+    # PKPIRSpis: spisy z natury miesięczne roku (data, wartość). Nie wchodzą do P_2 ani do kosztów.
+    spisy_miesieczne: tuple[tuple[date, Decimal], ...] = ()
 
 
 def _ustal_adres(
@@ -470,6 +473,7 @@ def zbierz(conn: sqlite3.Connection, cfg: Konfiguracja, rok: int) -> DaneRokuPKP
         remanent_koncowy=remanent_koncowy,
         koszty_razem=koszty_razem,
         dochod=dochod,
+        spisy_miesieczne=kpir_remanent_miesieczny.spisy_roku(conn, rok),
     )
 
 
@@ -683,6 +687,11 @@ def buduj_xml(
     _naglowek(root, dane.rok, kod_urzedu, wytworzenie)
     _podmiot1(root, nip, imie, nazwisko, data_urodzenia, email, nazwa_spolki)
     _pkpir_info(root, dane)
+    # Spisy z natury w ciągu roku idą osobnymi elementami PKPIRSpis przed wierszami (schemat dopuszcza ich wiele).
+    for data_spisu, wartosc in dane.spisy_miesieczne:
+        spis = etree.SubElement(root, "PKPIRSpis")
+        _el(spis, "P_5A", data_spisu.isoformat())
+        _el(spis, "P_5B", str(wartosc))
     for w in dane.wiersze:
         _wiersz(root, w)
     _pkpir_ctrl(root, dane)
