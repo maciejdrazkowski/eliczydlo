@@ -66,7 +66,7 @@ def test_pulpit_rowna_sie_adapterowi(klient, csrf_sesji, ustawienia, baza_ksiego
         assert _zwin(blokada) in tekst
     if dane.automat_pobierania:
         assert _zwin(f"⚠ {dane.automat_pobierania}") in tekst
-    assert f"{len(dane.blokady) + len(dane.miesiace_bez_wpisow) + (1 if dane.automat_pobierania else 0)} do sprawdzenia" in tekst
+    assert f"{dane.do_sprawdzenia} do sprawdzenia" in tekst
     if forma_prawna == "jdg":
         assert "Miesiące bez wpisów" in tekst and "Miesiące bez dekretów" not in tekst
         assert "Remanent początkowy: TAK" in tekst

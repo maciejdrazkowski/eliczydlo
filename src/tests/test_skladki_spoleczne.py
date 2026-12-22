@@ -1293,11 +1293,11 @@ def test_reczna_suma_odblokowuje_zaliczke_i_karte_za_pierwszy_miesiac(tmp_path: 
     _profil_skala(conn)
 
     with pytest.raises(PodatkiError, match="zaliczkę PIT"):
-        deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
+        deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07", od_dzialalnosci=date(2026, 7, 13))
 
     skladki_spoleczne.zapisz_skladke_reczna(conn, miesiac="2026-07", kwota=Decimal("1234.56"))
 
-    lipiec = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07")
+    lipiec = deklaracja.wylicz_narastajaco(conn, "2026-07", "2026-07", od_dzialalnosci=date(2026, 7, 13))
     assert lipiec.skladki_spoleczne_miesiac == Decimal("1234.56")
     assert lipiec.skladki_reczne is True
 

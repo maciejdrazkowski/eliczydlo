@@ -434,7 +434,14 @@ class Konfiguracja:
         komunikacie `core.sekrety` (plik wprost w katalogu wspólnym nie jest
         czytany), nie do czytania sekretów. Materiał czyta się przez
         `core.sekrety.sciezka_sekretu`."""
-        surowa = Path(self.dane_surowe["sekrety"]["katalog"])
+        katalog = self.dane_surowe.get("sekrety", {}).get("katalog")
+        if not katalog:
+            raise KonfiguracjaError(
+                "config.toml nie ma wpisu `katalog` w sekcji [sekrety], więc program nie wie, gdzie leżą certyfikaty "
+                "i hasła. Dopisz go według wzoru z config.toml w repozytorium.",
+                kod="konfiguracja.sekrety_katalog",
+            )
+        surowa = Path(katalog)
         if surowa.is_absolute():
             return surowa
         return self.katalog_glowny / surowa

@@ -1353,6 +1353,7 @@ def _przerwana_wysylka_planu(
     próba otwarta, faktura `robocza` z numerem FV/2026/2. Daty sprzedaży i wystawienia
     można rozdzielić (plan cykliczny: sprzedaż w jednym miesiącu, wystawienie w następnym)."""
     from eliczydlo.ksef import auth as ksef_auth
+    from eliczydlo.ksef import wyslij as ksef_wyslij
 
     def zerwanie(*_argumenty, **_nadpisania):
         raise RuntimeError("test: zerwanie połączenia z KSeF")
@@ -1361,7 +1362,8 @@ def _przerwana_wysylka_planu(
     _baza_do_wystawienia(repo, capsys)
     assert _uruchom(repo, "faktury", "podobna", "--faktura", "FV/2026/1", "--data", "2026-07-01") == 0
     capsys.readouterr()
-    monkeypatch.setattr(ksef_auth, "uwierzytelnij", zerwanie)
+    monkeypatch.setattr(ksef_auth, "uwierzytelnij", lambda *_a, **_k: object())
+    monkeypatch.setattr(ksef_wyslij, "wyslij_fakture", zerwanie)
     with pytest.raises(RuntimeError, match="zerwanie"):
         _uruchom(
             repo, "faktury", "wystaw-z-planu", "--plan", "1",

@@ -1406,10 +1406,6 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     # w config.toml ma odmówić, zanim faktura trafi do rejestru krajowego,
     # a nie zostawić jej tam bez wizualizacji.
     marka = wizualizacja.marka_z_konfiguracji(cfg)
-    # Dekret i zamknięty okres sprawdzone PRZED numerem i wysyłką: odmowa po KSeF cofałaby zapis.
-    _sprawdz_dekret_przed_numerem(
-        conn, seria=seria, dane=zbuduj_dane(f"{seria}/{rok}/0"), termin=termin, konta=konta
-    )
     with operacja(conn, kontekst):
         # Wznowienie przerwanego szkicu bez flagi idzie po jego zapisanym wskazaniu, tak jak w `faktury.wystaw`.
         zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
@@ -1417,6 +1413,11 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             _sprawdz_zdjecie_ujecia_odrzuconej(conn, zastepuje_fakture_id)
             if potwierdzono_zmiane_daty:
                 _sprawdz_nowy_okres_zastepczej(conn, zastepuje_fakture_id, zbuduj_dane("PROBA").data_sprzedazy)
+        # Dekret i zamknięty okres sprawdzone PRZED numerem i wysyłką: odmowa po KSeF cofałaby zapis.
+        # Po kontroli zastępczej, bo jej odmowa mówi więcej: co zrobić z ujęciem odrzuconej faktury.
+        _sprawdz_dekret_przed_numerem(
+            conn, seria=seria, dane=zbuduj_dane(f"{seria}/{rok}/0"), termin=termin, konta=konta
+        )
         wynik = faktury_wystaw.wystaw(
             cfg,
             conn,

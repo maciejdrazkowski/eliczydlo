@@ -218,7 +218,7 @@ def test_listopad_ma_brak_jpk_a_nie_grudniowe_pliki(
     wynik = uslugi_teka.zbuduj_teke_ksiegowa(
         cfg, conn, rok=2026, miesiac=11, kontekst=kontekst_testowy()
     )
-    assert any("JPK_V7M za 2026-11" in brak for brak in wynik.braki)
+    assert any("JPK_V7 za 2026-11" in brak for brak in wynik.braki)
     with zipfile.ZipFile(wynik.sciezka_zip) as teka:
         nazwy = teka.namelist()
         assert "faktury/FV_2026_11_1.pdf" in nazwy

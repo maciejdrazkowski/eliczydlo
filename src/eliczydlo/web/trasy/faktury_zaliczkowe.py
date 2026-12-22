@@ -158,9 +158,10 @@ def wystaw(
             "srodowisko": srodowisko,
             "pola": pola,
             "pozycje": pozycje,
-            "gtu": gtu.strip(),
             "tp": tp == "tak",
         }
+        if gtu.strip():
+            parametry["gtu"] = gtu.strip()
         if rodzaj == "ZAL":
             # Pusta kwota, stawka albo data otrzymania nie dostaje wartości zastępczej (data wystawienia
             # to nie data otrzymania zapłaty): pola nie ma w zadaniu, a odmawia usługa.

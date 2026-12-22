@@ -692,7 +692,8 @@ def test_jdg_ryczalt_z_pracownica_niesie_iii_e_ryczaltu_zamiast_odmowy(tmp_path,
     for pole in ("p1", "p2", "p3", "p5", "p6", "p7", "p8"):
         assert wlasciciel.xpath(f"k:E/k:{pole}", namespaces=NS) == []
     assert wynik.ix02 == Decimal("4942.48")
-    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("4942.48")
+    # Składka zdrowotna właściciela (498,35) ma własną pozycję w płatnościach: 4942,48 − 498,35.
+    assert uslugi_zus.kwota_dra_do_zaplaty(cfg, conn, "2026-12", DZIS) == Decimal("4444.13")
 
 
 def test_cli_stanowiska_fep_zly_format_odmawia_przed_listami(tmp_path, capsys):
@@ -2006,7 +2007,7 @@ PODSTAWA_MZP_RCA = "2465.76"
 
 
 def _wlasciciel_mzp(conn: sqlite3.Connection) -> None:
-    """Właściciel 05 90 00 od 1.01.2025 z zakresem jak w MZP i podstawą 2 465,76 zł (jak `_baza_mzp`
+    """Właściciel 05 90 00 od 1.11.2024 (61 dni w roku przed ulgą, art. 18c ust. 11 pkt 3) z zakresem jak w MZP i podstawą 2 465,76 zł (jak `_baza_mzp`
     w test_zus_kedu.py), ulga maly_zus_plus. Profil podatkowy dokłada wołający."""
     uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIEL, rola="wlasciciel"
@@ -2015,7 +2016,7 @@ def _wlasciciel_mzp(conn: sqlite3.Connection) -> None:
         conn,
         ubezpieczony_id=uid,
         kod_tytulu="05 90 00",
-        obowiazuje_od=date(2025, 1, 1),
+        obowiazuje_od=date(2024, 11, 1),
         obowiazuje_do=None,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=ZAKRES_MZP,

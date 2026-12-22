@@ -397,11 +397,12 @@ def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, 
       Wpłata uczestnika 2% × 90000 = 1800,00: potrącana z wynagrodzenia po opodatkowaniu.
     - Składki od części opodatkowanej (art. 26 ust. 1 pkt 2 ustawy o PIT, zdanie końcowe: odliczenie
       nie dotyczy składek, których podstawę stanowi przychód zwolniony): 12339 × 4472 / 90000 = 613,11.
-    - KUP od części opodatkowanej: 250 × 4472 / 90000 = 12,42.
-    - Podstawa zaliczki: 4472 + 1350 − 613,11 − 12,42 = 5196,47 → 5196 zł (art. 63 § 1 Ordynacji).
-    - Zaliczka: 12% × 5196 = 623,52 → 624 zł; bez kwoty zmniejszającej, bo PIT-2 nie ma.
-    PIT-11, wiersz 1: P_29 przychód 4472 + 1350 = 5822,00; P_30 KUP 12,42; P_31 dochód 5809,58;
-    P_33 zaliczka 624; P_95 składki od części opodatkowanej 613,11; P_109 zwolnione 85528,00.
+    - KUP: pełne 250,00, bo przychód opodatkowany 4472 zł jest wyższy (art. 22 ust. 3b ustawy o PIT).
+    - Podstawa zaliczki: 4472 − 613,11 − 250 = 3608,89 → 3609 zł (art. 63 § 1 Ordynacji). Wpłata PPK
+      pracodawcy (1350 zł) jest przychodem miesiąca przekazania, czyli 2027.
+    - Zaliczka: 12% × 3609 = 433,08 → 433 zł; bez kwoty zmniejszającej, bo PIT-2 nie ma.
+    PIT-11, wiersz 1: P_29 przychód 4472,00; P_30 KUP 250,00; P_31 dochód 4222,00;
+    P_33 zaliczka 433; P_95 składki od części opodatkowanej 613,11; P_109 zwolnione 85528,00.
     """
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
@@ -417,8 +418,8 @@ def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, 
         "FROM pozycja_listy_plac"
     ).fetchone()
     assert tuple(Decimal(str(v)) for v in wiersz) == (
-        Decimal("12.42"), Decimal("1350.00"), Decimal("1800.00"),
-        Decimal("85528"), Decimal("6989.49"), Decimal("462"),
+        Decimal("250.00"), Decimal("1350.00"), Decimal("1800.00"),
+        Decimal("85528"), Decimal("6989.49"), Decimal("433"),
     )
 
     dzis = date.today()
@@ -442,11 +443,11 @@ def test_wplata_ppk_i_przychod_zwolniony_w_tym_samym_roku_pit11(tmp_path, conn, 
     wyniki = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=tmp_path / "pit11", dzis=_PO_ROKU)
     xml = wyniki[0].sciezka.read_bytes()
     # Wpłata PPK 1350 zł z tej listy przychodzi w 2027 (miesiąc przekazania), więc P_29 to tylko
-    # przychód opodatkowany 90000 − 85528 = 4472 zł; zaliczka 12 % × (4472 − 12,42 − składki) → 462 zł.
+    # przychód opodatkowany 90000 − 85528 = 4472 zł; zaliczka 12 % × (4472 − 250 − składki) → 433 zł.
     assert _wartosc(xml, "P_29") == "4472.00"
-    assert _wartosc(xml, "P_30") == "12.42"
-    assert _wartosc(xml, "P_31") == "4459.58"
-    assert _wartosc(xml, "P_33") == "462"
+    assert _wartosc(xml, "P_30") == "250.00"
+    assert _wartosc(xml, "P_31") == "4222.00"
+    assert _wartosc(xml, "P_33") == "433"
     assert _wartosc(xml, "P_95") == "613.11"
     assert _wartosc(xml, "P_109") == "85528.00"
 
