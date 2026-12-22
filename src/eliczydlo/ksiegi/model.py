@@ -271,6 +271,18 @@ def okresy_miesiaca(conn: sqlite3.Connection, miesiac: str) -> list[OkresObrotow
     ]
 
 
+def okresy_nachodzace(conn: sqlite3.Connection, od: date, do: date) -> list[OkresObrotowy]:
+    """Okresy, które mają choć jeden dzień w przedziale od–do (włącznie), od najstarszego."""
+    _ustaw_row_factory(conn)
+    return [
+        _z_wiersza(w)
+        for w in conn.execute(
+            "SELECT * FROM okres_obrotowy WHERE data_od <= ? AND data_do >= ? ORDER BY data_od",
+            (do.isoformat(), od.isoformat()),
+        ).fetchall()
+    ]
+
+
 def wymagaj_okres_otwarty(conn: sqlite3.Connection, dzien: date) -> OkresObrotowy:
     """Okres obejmujący dzień, pod warunkiem że jest otwarty. Inaczej
     odmowa — bez wartości zastępczej i bez zakładania okresu w locie."""
