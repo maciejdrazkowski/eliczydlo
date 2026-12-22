@@ -915,6 +915,7 @@ def test_pola_ustawien_firmy_cli_takie_same_jak_w_oknie():
     bierze wartość „przed” z tego samego pola `DaneFirmy`. Ekran czytany
     przez AST, bo import `gui/**` wymaga PySide6, którego serwer nie ma."""
     from eliczydlo.__main__ import _POLA_USTAWIEN_FIRMY
+    from eliczydlo.uslugi.ustawienia import klucz_emaila
 
     ekran = PACKAGE_ROOT / "gui" / "screens" / "centrum_ustawienia_firmy.py"
     drzewo = ast.parse(ekran.read_bytes().decode("utf-8"))
@@ -929,4 +930,11 @@ def test_pola_ustawien_firmy_cli_takie_same_jak_w_oknie():
             krotka = ast.literal_eval(wezel.value)
             pola = {klucz: atrybut for _etykieta, klucz, atrybut in krotka}
     assert pola is not None, "nie znaleziono `_POLA` w ekranie Ustawienia firmy"
-    assert _POLA_USTAWIEN_FIRMY == pola
+    # E-mail ma w CLI dwa klucze, bo zapis zależy od formy prawnej: `podatnik.email` dla JDG, `spolka.email` dla spółki.
+    # Okno zapisuje jeden z nich przez `klucz_emaila`, więc w `_POLA` jest tylko `podatnik.email`. Reszta słowników ma być równa.
+    assert _POLA_USTAWIEN_FIRMY["spolka.email"] == "email"
+    assert pola["podatnik.email"] == "email"
+    assert klucz_emaila(types.SimpleNamespace(forma_prawna="jdg")) == "podatnik.email"
+    assert klucz_emaila(types.SimpleNamespace(forma_prawna="sp_zoo")) == "spolka.email"
+    bez_spolki = {klucz: atrybut for klucz, atrybut in _POLA_USTAWIEN_FIRMY.items() if klucz != "spolka.email"}
+    assert bez_spolki == pola

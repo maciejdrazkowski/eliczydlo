@@ -53,7 +53,7 @@ python -m pytest -q -p no:cacheprovider tests/test_<plik_zmienionego_modulu>.py
 
 ## Dlaczego nazwy po polsku
 
-Nazwy w kodzie odpowiadają pojęciom z ustaw i formularzy. Funkcja `wymagaj_zbiegu_tytulow` sprawdza „zbieg tytułów do ubezpieczeń” z ustawy o systemie ubezpieczeń społecznych, `zapisz_remanent_i_eksportuj` dotyczy remanentu z przepisów o podatku dochodowym, a pola `P_1` do `P_4` w `jpk/pkpir.py` to pola `PKPIRInfo` pliku JPK_PKPiR. Dzięki temu kod da się sprawdzić z przepisem leżącym obok, a komunikat odmowy mówi tym samym językiem co urząd.
+Nazwy w kodzie odpowiadają pojęciom z ustaw i formularzy. Funkcja `zbieg_tytulow_w_roku` sprawdza „zbieg tytułów do ubezpieczeń” z ustawy o systemie ubezpieczeń społecznych, `zapisz_remanent_i_eksportuj` dotyczy remanentu z przepisów o podatku dochodowym, a pola `P_1` do `P_4` w `jpk/pkpir.py` to pola `PKPIRInfo` pliku JPK_PKPiR. Dzięki temu kod da się sprawdzić z przepisem leżącym obok, a komunikat odmowy mówi tym samym językiem co urząd.
 
 Nowe nazwy pisz tak samo: weź termin z ustawy, rozporządzenia, objaśnień albo formularza (KPiR, JPK, DRA, pola deklaracji) i używaj go konsekwentnie w kodzie, testach i dokumentacji. Nie tłumacz istniejących nazw na angielski i nie wprowadzaj synonimów. Nazwa angielska jest na miejscu tylko tam, gdzie polska praktyka używa terminu angielskiego, na przykład `backup`.
 

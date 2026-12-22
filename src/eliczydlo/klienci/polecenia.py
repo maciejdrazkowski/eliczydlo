@@ -5025,6 +5025,8 @@ def wyslij_jpk_v7k(
 def uzgodnij_kpir_jpk(
     cfg: Konfiguracja, conn: sqlite3.Connection, okres: str, *, kontekst: Kontekst
 ) -> RaportUzgodnienia:
+    # Uzgodnienie zestawia KPiR, a spółka z o.o. jej nie prowadzi: odmowa przed odczytem rejestru.
+    uslugi_kpir.wymagaj_ksiege_podatkowej(cfg)
     return jpk_uzgodnienie.uzgodnij(conn, okres)
 
 
