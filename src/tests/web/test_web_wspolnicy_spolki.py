@@ -278,6 +278,7 @@ def test_poprawka_pokazuje_dane_wybranego_wspolnika(klient, csrf_sesji, ustawien
     assert '<option value="1" selected>' not in odp.text
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_odmowa_zwalnia_token_i_poprawiony_udzial_wykonuje_sie_tym_samym_formularzem(klient, csrf_sesji, ustawienia):
     # Udział 50 % odmawia bez zapisu i nie odświeża strony. Poprawka 1/2 wysłana tym samym tokenem ma się wykonać.
     odmowa = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="50%")
@@ -290,12 +291,14 @@ def test_odmowa_zwalnia_token_i_poprawiony_udzial_wykonuje_sie_tym_samym_formula
     assert _liczba(ustawienia, "SELECT count(*) FROM wspolnik_spolki") == 1
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_sukces_dopisania_odswieza_strone_zeby_nowy_wpis_dostal_nowy_token(klient, csrf_sesji, ustawienia):
     odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2")
     assert odp.status_code == 200
     assert odp.headers.get("HX-Refresh") == "true"
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
 def test_dopisanie_bez_wyboru_formy_odmawia_i_nie_zapisuje_liniowego(klient, csrf_sesji, ustawienia):
     # Pusta forma (pozycja „wybierz formę”) nie dostaje po cichu „liniowy”: usługa odmawia, wiersza nie ma.
     odp = _dodaj(klient, csrf_sesji, nazwa="Anna Testowa", udzial="1/2", forma="")
