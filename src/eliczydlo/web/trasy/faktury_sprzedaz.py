@@ -238,7 +238,9 @@ def dosylka_offline(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    # Zakończona dosyłka oddaje nowy token: kolejne kliknięcie na tej stronie zleca nową dosyłkę,
+    # a nie pokazuje tę, która już się skończyła (parametry są te same, więc kolejka oddałaby ją).
+    return fragment_zadania(request, zadanie, odnow_token="tok-dosylka")
 
 
 @router.post("/faktury-sprzedaz/raport-kasy")
@@ -271,7 +273,7 @@ def dodaj_raport_kasy(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan)
+    return odpowiedz_operacji(request, "Raport kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy")
 
 
 @router.post("/faktury-sprzedaz/raport-kasy/usun")
@@ -298,7 +300,9 @@ def usun_raport_kasy(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Usunięcie raportu kasy (RO)", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Usunięcie raportu kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy-usun"
+    )
 
 
 @router.post("/faktury-sprzedaz/raport-kasy/storno")
@@ -328,7 +332,9 @@ def storno_raportu_kasy(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "raport_kasy_storno", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Storno raportu kasy (RO)", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Storno raportu kasy (RO)", wynik, stan, odnow_token="tok-raport-kasy-storno"
+    )
 
 
 @router.post("/faktury-sprzedaz/zaplata-kasowa")
@@ -357,7 +363,9 @@ def zaplata_kasowa(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "sprzedaz_zaplata_kasowa", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Zapłata na metodzie kasowej", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Zapłata na metodzie kasowej", wynik, stan, odnow_token="tok-zaplata-kasowa"
+    )
 
 
 @router.post("/faktury-sprzedaz/zaplata-kasowa/cofnij")
@@ -394,7 +402,9 @@ def cofnij_zaplate_kasowa(
         wynik, stan = operacje.jednorazowo(
             kon.ust, "sprzedaz_zaplata_kasowa_cofnij", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Cofnięcie zapłaty kasowej", wynik, stan)
+    return odpowiedz_operacji(
+        request, "Cofnięcie zapłaty kasowej", wynik, stan, odnow_token=f"tok-cofnij-{rodzaj}-{nr}"
+    )
 
 
 @router.get("/faktury-sprzedaz/proby")
@@ -471,6 +481,9 @@ async def pobierz_kurs_nbp(
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
     usluga_budowlana: str = Form("nie"),
+    usluga_art19a_5pkt4: str = Form("nie"),
+    usluga_okresowa: str = Form("nie"),
+    termin: str = Form(""),
     poz_id: list[str] = Form([]),
 ) -> Response:
     """Kurs NBP do kursu VAT albo KPiR: ZLECENIE workerowi (strona nie ma sieci).
@@ -502,6 +515,25 @@ async def pobierz_kurs_nbp(
         return fragment_zadania(
             request, None, blad="Pole „usługa budowlana” ma wartość tak albo nie.", status=400
         )
+    if usluga_art19a_5pkt4 not in ("tak", "nie") or usluga_okresowa not in ("tak", "nie"):
+        return fragment_zadania(
+            request, None, blad="Pola usług mają wartość tak albo nie.", status=400
+        )
+    termin_dnia: date | None = None
+    if termin.strip():
+        try:
+            termin_dnia = date.fromisoformat(termin.strip())
+        except ValueError:
+            return fragment_zadania(
+                request, None, blad="Termin płatności ma format RRRR-MM-DD.", status=400
+            )
+    if usluga_art19a_5pkt4 == "tak" and termin_dnia is None:
+        return fragment_zadania(
+            request,
+            None,
+            blad="Usługa z art. 19a ust. 5 pkt 4 wymaga terminu płatności: od niego zależy obowiązek VAT.",
+            status=400,
+        )
     # Przełączniki stawek są per wiersz (`stawka_<id>`, wiersz niesie `poz_id`), tak jak w zależności
     # formularza. Listy `poz_stawka_vat` formularz kreatora nie wysyła, więc czytanie jej dawało zawsze brak WDT.
     pola = await request.form()
@@ -512,9 +544,11 @@ async def pobierz_kurs_nbp(
             wystawienie,
             usluga_budowlana=usluga_budowlana == "tak",
             wdt="0 WDT" in poz_stawka_vat,
+            usluga_art19a_5pkt4=usluga_art19a_5pkt4 == "tak",
+            termin_platnosci=termin_dnia,
         )
     else:
-        dzien = dzien_powstania_kursu_pit(sprzedaz, wystawienie)
+        dzien = dzien_powstania_kursu_pit(sprzedaz, wystawienie, okresowa=usluga_okresowa == "tak")
     with otworz(request, EKRAN) as kon:
         try:
             zadanie = kolejka.zlec(
@@ -648,6 +682,7 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         ],
         "srodowisko": srodowisko.upper(),
         "fraza": fraza_wysylki(srodowisko, plan.nabywca_nip),
+        "ostrzezenie_9a": podglad.ostrzezenie_9a or "",
         "status": plan.status,
         "token_wystaw": operacje.nowy_token(),
         "token_wznow": operacje.nowy_token(),
@@ -940,14 +975,14 @@ def uruchom_cykliczne(
 
 
 def _wiersz_startowy() -> dict[str, str]:
-    """Wartości startowe wiersza jak w oknie: ilość 1, j.m. „szt”, stawka „zw”;
-    nazwa i cena puste (wiersz z tych wartości jest „nietknięty”)."""
+    """Wartości startowe wiersza jak w oknie: ilość 1, j.m. „szt”. Stawki VAT nie ma wartości startowej:
+    program nie zgaduje stawki, która trafia do KSeF. Nazwa, cena i stawka puste to wiersz „nietknięty”."""
     return {
         "nazwa": "",
         "ilosc": "1",
         "jm": "szt",
         "cena_netto": "",
-        "stawka_vat": "zw",
+        "stawka_vat": "",
         "zalacznik_15": "nie",
         "oss_rodzaj": "",
         "oss_stawka_panstwa": "",
@@ -991,10 +1026,7 @@ def _ctx_kreatora(
         "baner_wznowienia": baner_wznowienia,
         "blad": blad,
         "token_nip": operacje.nowy_token(),
-        # Osobny token na każdy przycisk kursu: pobranie kursu VAT i kursu KPiR to dwa różne zadania, a jeden
-        # token dla obu dawał konflikt 409 przy drugim kliknięciu (`kolejka.zlec` porównuje rodzaj i parametry).
-        "token_kurs_nbp_vat": operacje.nowy_token(),
-        "token_kurs_nbp_pit": operacje.nowy_token(),
+        "token_kurs_nbp": operacje.nowy_token(),
     }
 
 
@@ -1022,6 +1054,8 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         # Pusto: tryb VAT wybiera człowiek. Domena odmawia pustego trybu („tryb VAT”), a szkic go przywraca.
         "tryb_vat": "",
         "usluga_budowlana": "nie",
+        "usluga_art19a_5pkt4": "nie",
+        "usluga_okresowa": "nie",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
         "waluta": "PLN",
@@ -1065,6 +1099,8 @@ def kreator_formularz(request: Request) -> Response:
             pola["nabywca_kod_kraju"] = szkic.nabywca_kod_kraju or pola["nabywca_kod_kraju"]
             pola["nabywca_rodzaj_id"] = szkic.nabywca_rodzaj_id or pola["nabywca_rodzaj_id"]
             pola["usluga_budowlana"] = "tak" if szkic.usluga_budowlana else "nie"
+            pola["usluga_art19a_5pkt4"] = "tak" if szkic.usluga_art19a_5pkt4 else "nie"
+            pola["usluga_okresowa"] = "tak" if szkic.usluga_okresowa else "nie"
             pola["faktura_do_paragonu"] = "tak" if szkic.faktura_do_paragonu else ""
             if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
                 pola["vat_ue_posrednik"] = "tak" if szkic.vat_ue_posrednik else "nie"
@@ -1267,6 +1303,13 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
             "vat": kwota(podsumowanie.vat, waluta),
             "vat_panstwa": kwota(podsumowanie.vat_panstwa, waluta) if podsumowanie.vat_panstwa else "",
             "brutto": kwota(podsumowanie.brutto, waluta),
+            "rownowartosc_zl": (
+                f"netto {kwota(podsumowanie.netto_pln)}, VAT {kwota(podsumowanie.vat_pln)}, "
+                f"brutto {kwota(podsumowanie.brutto_pln)}"
+                if podsumowanie.brutto_pln is not None
+                else ""
+            ),
+            "status_vat": ETYKIETY_TRYBOW.get(f.pola.get("tryb_vat", ""), ""),
             "p18a": podsumowanie.mpp_obowiazkowy_opis,
             "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",
             "tp": "tak" if f.tp else "nie",
@@ -1882,7 +1925,7 @@ def dodaj_pozycje_kartoteki(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "pozycje_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Pozycja kartoteki", wynik, stan_operacji)
+    return odpowiedz_operacji(request, "Pozycja kartoteki", wynik, stan_operacji, odnow_token="tok-pozycja-dodaj")
 
 
 @router.post("/faktury-sprzedaz/pozycje/{pozycja_id}/cena")
@@ -1906,7 +1949,9 @@ def ustaw_cene_pozycji_kartoteki(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"pozycja_cena:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Cena pozycji kartoteki", wynik, stan_operacji)
+    return odpowiedz_operacji(
+        request, "Cena pozycji kartoteki", wynik, stan_operacji, odnow_token=f"tok-cena-{identyfikator}"
+    )
 
 
 @router.post("/faktury-sprzedaz/pozycje/{pozycja_id}/stan")
@@ -1932,7 +1977,9 @@ def zmien_stan_pozycji_kartoteki(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, f"pozycja_stan:{identyfikator}", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Stan pozycji kartoteki", wynik, stan_operacji)
+    return odpowiedz_operacji(
+        request, "Stan pozycji kartoteki", wynik, stan_operacji, odnow_token=f"tok-stan-{identyfikator}"
+    )
 
 
 @router.post("/faktury-sprzedaz/szablony")
@@ -2012,4 +2059,4 @@ def dodaj_szablon_cykliczny(
         wynik, stan_operacji = operacje.jednorazowo(
             kon.ust, "szablon_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
         )
-    return odpowiedz_operacji(request, "Szablon cykliczny", wynik, stan_operacji)
+    return odpowiedz_operacji(request, "Szablon cykliczny", wynik, stan_operacji, odnow_token="tok-szablon-dodaj")

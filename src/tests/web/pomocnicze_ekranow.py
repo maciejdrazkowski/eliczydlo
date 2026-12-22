@@ -12,6 +12,8 @@ from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import sesja as sesja_bazy
 
 TOKEN = "token-operacji-0123456789abcdef"
+_NIP_ODBIORCY = "1111111111"
+_NIP_DOSTAWCY = "2222222222"
 
 
 def wiersze(ustawienia: Any, sql: str, parametry: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
@@ -63,6 +65,14 @@ def zasiej_ksiegi(conn: Any, nip: str, rok: int = 2026) -> None:
         dzien=date(rok + 1, 1, 20),
     )
     uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=start)
+    # Należność i zobowiązanie idą na podkonta kontrahentów, a kontrola zamknięcia porównuje saldo
+    # konta z analityką z otwartymi rozrachunkami, więc zapisy na koncie syntetycznym by ją zerwały.
+    konto_odbiorcy = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn, kontekst=kontekst, nip=_NIP_ODBIORCY, obowiazuje_od=start
+    )
+    konto_dostawcy = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn, kontekst=kontekst, nip=_NIP_DOSTAWCY, obowiazuje_od=start, konto_syntetyczne="210"
+    )
     uslugi_ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,
@@ -87,8 +97,8 @@ def zasiej_ksiegi(conn: Any, nip: str, rok: int = 2026) -> None:
         ],
     )
 
-    def dekret(dzien: date, opis: str, pozycje: list[tuple[str, str, str]]) -> None:
-        uslugi_ksiegi.zaksieguj_dekret(
+    def dekret(dzien: date, opis: str, pozycje: list[tuple[str, str, str]]) -> int:
+        return uslugi_ksiegi.zaksieguj_dekret(
             conn,
             kontekst=kontekst,
             data_operacji=dzien,
@@ -97,6 +107,32 @@ def zasiej_ksiegi(conn: Any, nip: str, rok: int = 2026) -> None:
             pozycje=[PozycjaDekretu(konto_numer=k, strona=s, kwota=Decimal(kw)) for k, s, kw in pozycje],
         )
 
-    dekret(date(rok, 3, 10), "Faktura sprzedaży 1", [("200", "Wn", "1230.00"), ("700", "Ma", "1000.00"), ("221", "Ma", "230.00")])
-    dekret(date(rok, 4, 5), "Faktura zakupu — usługa obca", [("402", "Wn", "400.00"), ("222", "Wn", "92.00"), ("210", "Ma", "492.00")])
-    dekret(date(rok, 5, 20), "Wpłata odbiorcy", [("130", "Wn", "1230.00"), ("200", "Ma", "1230.00")])
+    def zapis_na_koncie(dekret_id: int, konto: str) -> int:
+        return int(
+            conn.execute(
+                "SELECT id FROM zapis WHERE dekret_id = ? AND konto_numer = ?", (dekret_id, konto)
+            ).fetchone()[0]
+        )
+
+    sprzedaz = dekret(
+        date(rok, 3, 10), "Faktura sprzedaży 1",
+        [(konto_odbiorcy, "Wn", "1230.00"), ("700", "Ma", "1000.00"), ("221", "Ma", "230.00")],
+    )
+    rozrachunek_sprzedazy = uslugi_ksiegi.otworz_rozrachunek(
+        conn, kontekst=kontekst, zapis_id=zapis_na_koncie(sprzedaz, konto_odbiorcy), termin=date(rok, 4, 10)
+    )
+    zakup = dekret(
+        date(rok, 4, 5), "Faktura zakupu — usługa obca",
+        [("402", "Wn", "400.00"), ("222", "Wn", "92.00"), (konto_dostawcy, "Ma", "492.00")],
+    )
+    uslugi_ksiegi.otworz_rozrachunek(
+        conn, kontekst=kontekst, zapis_id=zapis_na_koncie(zakup, konto_dostawcy), termin=date(rok, 5, 5)
+    )
+    wplata = dekret(
+        date(rok, 5, 20), "Wpłata odbiorcy",
+        [("130", "Wn", "1230.00"), (konto_odbiorcy, "Ma", "1230.00")],
+    )
+    uslugi_ksiegi.rozlicz_rozrachunek(
+        conn, kontekst=kontekst, rozrachunek_id=rozrachunek_sprzedazy,
+        zapis_id=zapis_na_koncie(wplata, konto_odbiorcy),
+    )

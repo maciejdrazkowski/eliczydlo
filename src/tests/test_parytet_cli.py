@@ -76,13 +76,17 @@ _POLA_FORMULARZA = (
     "tylko odczyt, CLI nie ma formularza"
 )
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.jpk", "sciezka_zapisanego_pliku"): (
+        "odczyt ścieżki zapisanego pliku JPK z wiersza deklaracji (SELECT); tylko odczyt. Strona oddaje ten plik "
+        "po odmowie generatora. CLI `jpk v7m` i `jpk v7k` podają tę samą ścieżkę w wyniku generacji."
+    ),
+    ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
+        "odczyt wpłat zaliczki CIT czekających na wskazanie okresu (SELECT). Okno i strona czytają ją przed "
+        "`ustal_okres_wplaty_cit`; CLI tej listy nie ma, więc ten wpis to jawny brak, a nie cicha dziura."
+    ),
     ("eliczydlo.uslugi.ksiegi", "pola_podpisu"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.ksiegi", "pola_tekstow"): _POLA_FORMULARZA,
     ("eliczydlo.uslugi.podatki", "pola_danych_pit36"): _POLA_FORMULARZA,
-    ("eliczydlo.uslugi.place", "plik_pit11"): (
-        "wskazanie wystawionego pliku PIT-11 do pobrania przez okno zdalne i stronę; tylko odczyt. "
-        "CLI `place pit11 --katalog` zapisuje plik tam, gdzie wskaże użytkownik, więc nie ma czego pobierać."
-    ),
     ("eliczydlo.uslugi.backup", "powod_wysylki_plikow"): (
         "odczyt powodu odmowy wysyłki plików dla strony (zamiast formularza); tylko odczyt. "
         "CLI `backup pliki` dostaje ten sam powód jako odmowę `wyslij_pliki` przed połączeniem, "
@@ -164,6 +168,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt zaliczek do ROZ (SELECT i odtworzenie, bez zapisu); wołane przez "
         "`wystaw_zaliczke_lub_rozliczenie`, które CLI woła z `zaliczki_ids`; "
         "`faktury rozliczenie` podaje numery, adapter rozwiązuje je sam"
+    ),
+    ("eliczydlo.uslugi.ksiegi_dokumenty", "wymagaj_terminu_roz"): (
+        "odmowa ROZ bez terminu przed kolejką na stronie (bez bazy i bez zapisu); CLI wystawia od razu przez "
+        "`wystaw_zaliczke_lub_rozliczenie`, którego usługa woła tę samą funkcję"
     ),
     ("eliczydlo.core.kwoty", "formatuj_procent"): _POMOCNIK,
     ("eliczydlo.uslugi.zwolnienie_vat", "korekty_kwartalu"): (
@@ -613,6 +621,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zaloz_podmiot"),
         (_MODUL_ADAPTERA, "zarejestruj_oss"),
         (_MODUL_ADAPTERA, "ustaw_kurs_ebc_oss"),
+        (_MODUL_ADAPTERA, "stornuj_odpis"),
         (_MODUL_ADAPTERA, "zloz_viu_do"),
         (_MODUL_ADAPTERA, "wydruk_viu_do"),
         (_MODUL_ADAPTERA, "stan_oss"),
@@ -634,6 +643,12 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przygotuj_plany_cykliczne"),
         (_MODUL_ADAPTERA, "pobierz_zalegle_terminy"),
         (_MODUL_ADAPTERA, "otwarte_call_off"),
+        (_MODUL_ADAPTERA, "otwarte_wylaczenia"),
+        (_MODUL_ADAPTERA, "anuluj_przemieszczenie"),
+        (_MODUL_ADAPTERA, "anuluj_call_off"),
+        (_MODUL_ADAPTERA, "anuluj_zdarzenie_call_off"),
+        (_MODUL_ADAPTERA, "zamknij_wylaczenie"),
+        (_MODUL_ADAPTERA, "ustanie_wylaczenia"),
         (_MODUL_ADAPTERA, "koryguj_fakture"),
         (_MODUL_ADAPTERA, "zaksieguj_wykonanie_zaliczki"),
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
@@ -654,6 +669,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "przychody_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit4r"),
+        # `place pit11-pobierz` kopiuje wystawiony plik do wskazanego miejsca (zapis w adapterze, nie w CLI).
+        (_MODUL_ADAPTERA, "zapisz_plik_pit11"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_zaliczki"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36l"),
         (_MODUL_ADAPTERA, "zapisz_wydruk_pit36"),
@@ -661,6 +678,10 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "zapisz_zestawienie_obrotow_csv"),
         (_MODUL_ADAPTERA, "zapisz_ksiege_glowna_csv"),
         (_MODUL_ADAPTERA, "zamknij_probe_jpk"),
+        (_MODUL_ADAPTERA, "ustaw_nadwyzke_otwarcia_jpk"),
+        (_MODUL_ADAPTERA, "zamknij_okres"),
+        # `zdarzenia lista`: CLI czyta daty z id wpisu przez ten adapter, a on woła `odczytaj_z_id`.
+        (_MODUL_ADAPTERA, "zdarzenia_podmiotu_z_id"),
         (_MODUL_ADAPTERA, "zapisz_xml_cit8"),
         (_MODUL_ADAPTERA, "odpowiedz_cit8"),
         (_MODUL_ADAPTERA, "odpowiedzi_cit8"),
@@ -689,6 +710,7 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "ustaw_walute_rachunku"),
         # `ryczalt przychod najem-ustaw`: `__main__.py` woła adapter wprost, bez odmowy przed usługą.
         (_MODUL_ADAPTERA, "ustaw_najem_prywatny_ryczalt"),
+        (_MODUL_ADAPTERA, "ustaw_dane_kontrahenta_ryczalt"),
         (_MODUL_ADAPTERA, "zapisz_kontrahenta"),
         (_MODUL_ADAPTERA, "dodaj_umowe"),
         (_MODUL_ADAPTERA, "zamknij_umowe"),

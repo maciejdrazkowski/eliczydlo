@@ -309,3 +309,80 @@ def test_rozstrzygnij_recznie_doszla_bez_nr_ksef_jest_odmowa(repo, capsys):
     assert "BŁĄD" in wyjscie.out
     assert "numeru KSeF" in wyjscie.out
     assert "Traceback" not in wyjscie.err
+
+
+# --- ksef rozstrzygnij: KSeF nie zna faktury, a próba jest za świeża (karencja 30 min) ---
+
+
+def _stan_proby(repo: Path, proba_id: int) -> sqlite3.Row:
+    conn = sqlite3.connect(repo / "dane" / "k.db")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT zakonczono_ts, wynik FROM proba_wysylki_ksef WHERE id = ?",
+        (proba_id,),
+    ).fetchone()
+    conn.close()
+    return wiersz
+
+
+def test_rozstrzygnij_za_swieza_proba_zostaje_otwarta_i_konczy_sie_kodem_2(
+    repo, capsys, monkeypatch
+):
+    faktura_id, proba_id = _zasiej_probe(repo, numer="FV/2026/1", godzin_temu=0)
+    _mock_metadanych(monkeypatch, [])
+
+    kod = _uruchom(repo, "ksef", "rozstrzygnij", "--proba", str(proba_id))
+    assert kod == 2
+
+    wyjscie = capsys.readouterr()
+    assert "NIE ROZSTRZYGNIĘTO stanu faktury FV/2026/1." in wyjscie.out
+    assert "Nic nie zostało zmienione" in wyjscie.out
+    assert "NIE MA w KSeF" not in wyjscie.out
+    assert "JEST w KSeF" not in wyjscie.out
+    assert "Traceback" not in wyjscie.err
+
+    stan = _stan_faktury(repo, faktura_id)
+    assert stan["status"] == "robocza"
+    assert stan["nr_ksef"] is None
+    proba = _stan_proby(repo, proba_id)
+    assert proba["zakonczono_ts"] is None
+    assert proba["wynik"] is None
+
+
+# --- ksef rozstrzygnij-recznie: bez --potwierdzam polecenie odmawia i nic nie zapisuje ---
+
+
+@pytest.mark.parametrize(
+    "stan_argv",
+    [
+        pytest.param(["--nie-doszla"], id="nie-doszla"),
+        pytest.param(["--doszla", "--nr-ksef", _KSEF_NUMBER], id="doszla"),
+    ],
+)
+def test_rozstrzygnij_recznie_bez_potwierdzenia_odmawia_i_nic_nie_zmienia(
+    repo, capsys, stan_argv
+):
+    faktura_id, proba_id = _zasiej_probe(repo, numer="FV/2026/1")
+
+    kod = _uruchom(
+        repo,
+        "ksef",
+        "rozstrzygnij-recznie",
+        "--proba",
+        str(proba_id),
+        *stan_argv,
+        "--uzasadnienie",
+        "Sprawdziłem w aplikacji KSeF.",
+    )
+    assert kod == 1
+
+    wyjscie = capsys.readouterr()
+    assert "BŁĄD" in wyjscie.out
+    assert "--potwierdzam" in wyjscie.out
+    assert "Zapisano ręczne" not in wyjscie.out
+    assert "Traceback" not in wyjscie.err
+
+    stan = _stan_faktury(repo, faktura_id)
+    assert stan["status"] == "robocza"
+    assert stan["nr_ksef"] is None
+    assert _stan_proby(repo, proba_id)["zakonczono_ts"] is None

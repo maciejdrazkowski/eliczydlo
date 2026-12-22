@@ -24,6 +24,9 @@
 <form method="post" action="/faktury-sprzedaz/nowa/podsumowanie" id="formularz-faktury">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <input type="hidden" name="rok" value="{{ rok }}">
+  {#- Jeden token na oba pobrania kursu: po każdej odpowiedzi ui.js daje nowy (data-nowy-token-kurs), bo kolejka
+      odmawia tego samego tokenu przy innych danych (409). Pole idzie w żądaniu przez hx-include="closest form". -#}
+  <input type="hidden" name="token_kurs_nbp" value="{{ token_kurs_nbp }}">
   {#- Pierwszy przycisk formularza jest „domyślny” (Enter w polu): musi to być „Dalej”,
       a nie „Dodaj pozycję” ani „Usuń” z wierszy. Ukryty duplikat dalej-przycisku. -#}
   <button type="submit" class="wizualnie-ukryty" tabindex="-1" aria-hidden="true">Dalej</button>
@@ -119,7 +122,7 @@
         <input type="text" id="tabela_vat" name="tabela_vat" value="{{ p.tabela_vat }}" placeholder="np. 172/A/NBP/2026">
         <label for="data_publikacji_vat">Data publikacji tabeli, kurs VAT</label>
         <input type="date" id="data_publikacji_vat" name="data_publikacji_vat" value="{{ p.data_publikacji_vat }}">
-        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "vat", "token_kurs_nbp": "{{ token_kurs_nbp_vat }}"}'>Pobierz kurs VAT z NBP</button>
+        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "vat"}' data-nowy-token-kurs>Pobierz kurs VAT z NBP</button>
       </div>
       <div class="pole">
         <label for="kurs_pit">Kurs KPiR, art. 11a PIT (kurs)</label>
@@ -128,7 +131,7 @@
         <input type="text" id="tabela_pit" name="tabela_pit" value="{{ p.tabela_pit }}" placeholder="np. 172/A/NBP/2026">
         <label for="data_publikacji_pit">Data publikacji tabeli, kurs KPiR</label>
         <input type="date" id="data_publikacji_pit" name="data_publikacji_pit" value="{{ p.data_publikacji_pit }}">
-        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "pit", "token_kurs_nbp": "{{ token_kurs_nbp_pit }}"}'>Pobierz kurs KPiR z NBP</button>
+        <button type="button" hx-post="/faktury-sprzedaz/kurs-nbp" hx-target="#wynik-kurs-nbp" hx-include="closest form" hx-vals='{"rodzaj": "pit"}' data-nowy-token-kurs>Pobierz kurs KPiR z NBP</button>
         <p class="przytlumiony">Pobranie idzie przez worker (strona nie ma łączności z NBP). Wynik pojawi się pod formularzem i tylko Ty przepisujesz kurs, tabelę i datę publikacji do pól. Dzień szukania kursu liczy program z dat sprzedaży i wystawienia.</p>
         <div id="wynik-kurs-nbp" aria-live="polite"></div>
       </div>
@@ -152,6 +155,22 @@
           <label><input type="radio" name="usluga_budowlana" value="tak"{% if p.usluga_budowlana == "tak" %} checked{% endif %}><span>Tak</span></label>
         </div>
         <details class="dlaczego"><summary>Dlaczego?</summary><p>Przy usłudze budowlanej lub budowlano-montażowej obowiązek podatkowy w VAT powstaje z chwilą wystawienia faktury (art. 19a ust. 5 pkt 3 lit. a ustawy o VAT). To NIE jest to samo co załącznik 15 przy pozycji.</p></details>
+      </fieldset>
+      <fieldset>
+        <legend>Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa biurowa i podobne)</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="usluga_art19a_5pkt4" value="nie"{% if p.usluga_art19a_5pkt4 != "tak" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="usluga_art19a_5pkt4" value="tak"{% if p.usluga_art19a_5pkt4 == "tak" %} checked{% endif %}><span>Tak</span></label>
+        </div>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Obowiązek VAT powstaje z wystawieniem faktury, a przy spóźnieniu z upływem terminu płatności (art. 19a ust. 5 pkt 4 i ust. 7 ustawy o VAT). Wymaga terminu płatności, bez niego faktura się nie wystawi.</p></details>
+      </fieldset>
+      <fieldset>
+        <legend>Usługa rozliczana w okresach rozliczeniowych (art. 14 ust. 1e PIT)</legend>
+        <div class="segmenty-radio">
+          <label><input type="radio" name="usluga_okresowa" value="nie"{% if p.usluga_okresowa != "tak" %} checked{% endif %}><span>Nie</span></label>
+          <label><input type="radio" name="usluga_okresowa" value="tak"{% if p.usluga_okresowa == "tak" %} checked{% endif %}><span>Tak</span></label>
+        </div>
+        <details class="dlaczego"><summary>Dlaczego?</summary><p>Przychód w KPiR powstaje na koniec okresu, czyli w dacie sprzedaży (nie z wystawienia). Data sprzedaży jest wymagana.</p></details>
       </fieldset>
       <fieldset class="pole wybor-segmenty">
         <legend>Nabywca to podmiot powiązany (TP)</legend>

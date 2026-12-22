@@ -249,6 +249,9 @@ def _z_dysku(sciezka_bazy, odczyt):
 def _wypelnij_pierwsza_pozycje(dialog: KreatorFakturyDialog, nazwa: str, cena_netto: str) -> None:
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_NAZWA).setText(nazwa)
     dialog._tabela_pozycji.item(0, kreator_modul._INDEKS_CENA).setText(cena_netto)
+    # Stawka nie ma wartości startowej (program nie zgaduje stawki, która trafia do KSeF), więc test
+    # ją wpisuje. `zw` to wybór zgodny z `zwolniony_113`, którego używają wszystkie te ścieżki.
+    dialog._tabela_pozycji.cellWidget(0, kreator_modul._INDEKS_STAWKA).setCurrentText("zw")
 
 def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
     """`EkranFakturySprzedazy.odswiez` zleca DWA niezależne zadania
@@ -387,7 +390,9 @@ def test_potwierdzenie_offline24_mowi_o_trybie_nie_o_natychmiastowej_wysylce(qtb
     tekst_offline = "\n".join(w.text() for w in offline.findChildren(QLabel))
     assert "Kwota brutto: 1000,00 EUR" in tekst_offline
     assert "Tryb: offline24" in tekst_offline
-    assert "idzie do KSeF od razu" not in tekst_offline
+    # Przeczenie "nie idzie do KSeF od razu" zawiera podciąg "idzie do KSeF od razu", więc asercja patrzy na zdanie twierdzące.
+    assert "faktura nie idzie do KSeF od razu" in tekst_offline
+    assert "faktura idzie do KSeF od razu" not in tekst_offline
     assert "NIEODWRACALNA" not in tekst_offline
 
     online = PotwierdzenieWysylkiDialog(
@@ -772,7 +777,7 @@ def _zasiej_fakture_do_wezwania(conn, cfg) -> int:
         termin_platnosci=date(2026, 6, 30),
     )
     sciezka_xml = cfg.katalog_glowny / f"{numer.replace('/', '_')}.xml"
-    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=date(2026, 6, 10)))
+    sciezka_xml.write_bytes(buduj_fa3(dane, data_wytworzenia=datetime(2026, 6, 10, 12, 0)))
     kursor = conn.execute(
         "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, "
         "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, "

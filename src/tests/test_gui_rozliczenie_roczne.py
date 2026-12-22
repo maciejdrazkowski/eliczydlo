@@ -524,15 +524,11 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
     odświeżenia zostaje na 1 i `waitUntil` kończy się realnym
     `TimeoutError`, a nie cichym przejściem.
 
-    ZAPISANE ŚWIADOMIE, nie przeoczone: liczba wierszy w panelu
-    „Załączniki roczne” po rejestracji NIE rośnie.
-    `gui.polecenia.zarejestruj_zalacznik_roczny` woła `zarejestruj_plik`
-    bez `data_dokumentu`, a `uslugi.dokumenty.zalaczniki_roku`
-    przypisuje dokument do roku wyłącznie po tej kolumnie. Ta asercja
-    jest tu po to, żeby zmiana któregokolwiek z tych dwóch zachowań
-    zapaliła się na czerwono i wróciła do właściciela jako pytanie
-    (patrz „DECYZJA PROJEKTOWA” w `gui/screens/rozliczenie_roczne.py`),
-    a nie przeszła po cichu."""
+    Po rejestracji plik ma wiersz w panelu „Załączniki roczne” tego
+    roku: adapter zapisuje go z `data_dokumentu` (koniec roku), a
+    `uslugi.dokumenty.zalaczniki_roku` przypisuje dokumenty do roku po tej
+    kolumnie. Bez daty panel zostawałby pusty, a ponowne dodanie kończyłoby
+    się odmową duplikatu."""
     _wymagaj_ze_rok_minal()
     cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
@@ -580,8 +576,7 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
             ekran._przycisk_zalacznik.click()
         assert _liczba_dokumentow(sciezka_bazy) == 1
         assert wywolania_danych == [ROK, ROK]
-        assert ekran._pusty_zalaczniki.text() == "Nie dodano żadnego załącznika rocznego."
-        assert ekran._tabela_zalacznikow.rowCount() == 0
+        assert ekran._tabela_zalacznikow.rowCount() == 1
     finally:
         watek.zatrzymaj()
         watek.wait()

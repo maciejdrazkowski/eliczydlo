@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import re
+from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -46,6 +47,9 @@ from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.faktury.model import PodgladZaliczki, Sumy
 from eliczydlo.gui.dialogi import OknoPotwierdzenia
 
+if TYPE_CHECKING:
+    from decimal import Decimal
+
 
 class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
     """`sumy` to `Sumy` z podsumowania pozycji albo `PodgladZaliczki` z usługi dla ZAL i ROZ;
@@ -60,17 +64,28 @@ class PotwierdzenieWysylkiDialog(OknoPotwierdzenia):
         parent: QWidget | None = None,
         rodzaj: str = "faktury",
         waluta: str = "PLN",
+        tryb_vat: str = "",
         *,
         tryb: str,
+        rownowartosc_zl: tuple[Decimal, Decimal, Decimal] | None = None,
     ) -> None:
         # `tryb` bez wartości domyślnej: online wysyła od razu, offline24 tylko wystawia i dosyła później.
         # Potwierdzenie miało zawsze mówić o natychmiastowej wysyłce, więc tryb musi być podany.
         offline = tryb == "offline"
+        rownowartosc = ""
+        if rownowartosc_zl is not None:
+            netto_zl, vat_zl, brutto_zl = rownowartosc_zl
+            rownowartosc = (
+                f"Równowartość w zł po kursie VAT: netto {formatuj_kwote(netto_zl)} zł, "
+                f"VAT {formatuj_kwote(vat_zl)} zł, brutto {formatuj_kwote(brutto_zl)} zł\n"
+            )
         podatek_panstwa = None if isinstance(sumy, PodgladZaliczki) else sumy.vat_panstwa
         skutki = (
             f"Kontrahent: {nabywca_nazwa} (NIP {nabywca_nip})\n"
-            f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
+            + (f"Status VAT sprzedawcy: {tryb_vat}\n" if tryb_vat else "")
+            + f"Kwota brutto: {formatuj_kwote(sumy.brutto)} {'zł' if waluta == 'PLN' else waluta}\n"
             + (f"W tym podatek państwa konsumenta: {formatuj_kwote(podatek_panstwa)}\n" if podatek_panstwa else "")
+            + rownowartosc
             + f"P_18A: {sumy.mpp_obowiazkowy_opis}\n"
             f"Środowisko: {srodowisko.upper()}\n"
             + (

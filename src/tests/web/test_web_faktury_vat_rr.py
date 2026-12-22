@@ -11,6 +11,7 @@ from decimal import Decimal
 from eliczydlo.core import db
 from eliczydlo.kpir import model as kpir_model
 from tests.web.dane_faktur import TOKEN, liczba
+from tests.conftest import oznacz_profil_vat
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 
@@ -62,6 +63,8 @@ def test_wystawienie_rr_zapisuje_fakture_w_serii_rr(klient, csrf_sesji, ustawien
     try:
         # KPiR wymaga remanentu początkowego roku przy każdym wpisie (kpir.model).
         kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        # Wystawienie i zapłata RR wymagają VAT czynnego (art. 116 ust. 1 ustawy o VAT).
+        oznacz_profil_vat(polaczenie)
         polaczenie.execute(
             "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
             "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
@@ -82,6 +85,7 @@ def test_wystawienie_rr_zapisuje_fakture_w_serii_rr(klient, csrf_sesji, ustawien
             "ilosc": "10",
             "cena": "1000,00",
             "zwiazane_z_dostawa": "tak",
+            "dostawa_ciagla": "nie",
         },
     )
     assert odpowiedz.status_code == 200
@@ -101,6 +105,8 @@ def test_zaplata_rr_ksieguje_zakup_i_rejestr_vat(klient, csrf_sesji, ustawienia)
     try:
         # KPiR wymaga remanentu początkowego roku przy każdym zaksięgowaniu (art. 22 ust. 4 PIT, kpir.model).
         kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        # Wystawienie i zapłata RR wymagają VAT czynnego (art. 116 ust. 1 ustawy o VAT).
+        oznacz_profil_vat(polaczenie)
         polaczenie.execute(
             "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
             "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
@@ -159,6 +165,8 @@ def _wystaw_rr_2027(klient, csrf_sesji, ustawienia) -> None:
     polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
     try:
         kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        # Wystawienie i zapłata RR wymagają VAT czynnego (art. 116 ust. 1 ustawy o VAT).
+        oznacz_profil_vat(polaczenie)
         polaczenie.execute(
             "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
             "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
@@ -179,6 +187,7 @@ def _wystaw_rr_2027(klient, csrf_sesji, ustawienia) -> None:
             "ilosc": "10",
             "cena": "1000,00",
             "zwiazane_z_dostawa": "tak",
+            "dostawa_ciagla": "nie",
         },
     )
     assert odpowiedz.status_code == 200
@@ -268,6 +277,8 @@ def _rolnik_2027(ustawienia) -> None:
     polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
     try:
         kpir_model.zapisz_remanent_poczatkowy(polaczenie, rok=2027, data_spisu=date(2027, 1, 4), wartosc=Decimal("0"))
+        # Wystawienie i zapłata RR wymagają VAT czynnego (art. 116 ust. 1 ustawy o VAT).
+        oznacz_profil_vat(polaczenie)
         polaczenie.execute(
             "INSERT INTO rolnik_ryczaltowy (nazwa, adres, pesel, nip, rachunek, data_oswiadczenia, wskazany_w_ksef) "
             "VALUES ('Jan Kowalski', 'Wieś 1', '44051401458', NULL, '10203040506070809010111213', '2027-01-02', 0)"
@@ -291,6 +302,7 @@ def test_wystawienie_rr_po_odmowie_terminu_zwalnia_token_i_poprawka_sie_uda(klie
         "ilosc": "10",
         "cena": "1000,00",
         "zwiazane_z_dostawa": "tak",
+        "dostawa_ciagla": "nie",
     }
 
     zle = klient.post("/faktury-zakup/rr/wystaw", data={**dane, "data_wystawienia": "2027-04-15"})
@@ -399,6 +411,7 @@ def test_zle_tak_nie_przy_wystawieniu_rr_zwalnia_token(klient, csrf_sesji, ustaw
         "jednostka": "t",
         "ilosc": "10",
         "cena": "1000,00",
+        "dostawa_ciagla": "nie",
     }
 
     zle = klient.post("/faktury-zakup/rr/wystaw", data={**dane, "zwiazane_z_dostawa": ""})
@@ -429,3 +442,11 @@ def test_zle_tak_nie_przy_rolniku_rr_zwalnia_token(klient, csrf_sesji, ustawieni
     dobre = klient.post("/faktury-zakup/rr/rolnik", data={**dane, "wskazany_w_ksef": "nie"})
     assert dobre.status_code == 200
     assert liczba(ustawienia, "SELECT count(*) FROM rolnik_ryczaltowy") == 1
+
+
+def test_strona_zakupu_ma_pole_klasy_lub_jakosci_produktu_rr(klient, csrf_sesji, ustawienia):
+    # Art. 116 ust. 2 pkt 6 ustawy o VAT: klasa albo jakość produktu jest elementem faktury RR. Trasa wymaga pola,
+    # więc formularz strony musi je zbierać, inaczej każde wystawienie z przeglądarki odmawia jako puste.
+    _rolnik_2027(ustawienia)
+    tekst = klient.get("/faktury-zakup?rok=2027").text
+    assert 'name="klasa_jakosc"' in tekst

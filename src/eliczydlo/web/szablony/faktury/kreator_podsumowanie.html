@@ -3,7 +3,10 @@
 {% block tytul %}Potwierdź wysyłkę faktury{% endblock %}
 {% block tresc %}
 <section>
-  {{ dane([("Kontrahent", nabywca), ("Waluta faktury", s.waluta), ("Kurs VAT", s.kurs), ("Data wystawienia", s.data_wystawienia), ("Data sprzedaży", s.data_sprzedazy), ("Kwota netto", s.netto), ("VAT", s.vat), ("Podatek państwa konsumenta (w kwocie brutto)", s.vat_panstwa or "brak"), ("Kwota brutto", s.brutto), ("P_18A", s.p18a), ("TP (podmiot powiązany)", s.tp), ("GTU", s.gtu), ("Tryb wysyłki", s.tryb), ("Środowisko", srodowisko)]) }}
+  {{ dane([("Kontrahent", nabywca), ("Status VAT sprzedawcy", s.status_vat), ("Waluta faktury", s.waluta), ("Kurs VAT", s.kurs), ("Data wystawienia", s.data_wystawienia), ("Data sprzedaży", s.data_sprzedazy), ("Kwota netto", s.netto), ("VAT", s.vat), ("Podatek państwa konsumenta (w kwocie brutto)", s.vat_panstwa or "brak"), ("Kwota brutto", s.brutto), ("P_18A", s.p18a), ("TP (podmiot powiązany)", s.tp), ("GTU", s.gtu), ("Tryb wysyłki", s.tryb), ("Środowisko", srodowisko)]) }}
+  {% if s.rownowartosc_zl %}
+  <p id="rownowartosc-zl">Równowartość w złotych po kursie VAT: {{ s.rownowartosc_zl }}.</p>
+  {% endif %}
   {% if s.per_stawka %}
   <div class="tabela-przewijana">
     <table class="tabela" id="sumy-stawek">

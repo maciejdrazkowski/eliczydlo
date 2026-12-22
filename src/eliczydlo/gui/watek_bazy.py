@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import queue
 import sqlite3
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -46,8 +47,14 @@ _ZATRZYMAJ = object()
 Polecenie = Callable[..., Any]
 
 
+class ElementKolejki:
+    """Wspólna baza tego, co wątek wkłada do swojej kolejki: zlecenie `_Zadanie` i zlecenia wewnętrzne
+    wątku zdalnego (`gui.watek_zdalny`). Kolejka przyjmuje tylko te typy, żeby `_wloz` nie przyjmował
+    dowolnego obiektu."""
+
+
 @dataclass(frozen=True)
-class _Zadanie:
+class _Zadanie(ElementKolejki):
     id: object
     polecenie: Polecenie
     args: tuple
@@ -66,6 +73,9 @@ class _Zadanie:
     #: akurat jest na wierzchu, gdy kolejka do niego dojdzie.
     #: `None` znaczy „zlecone bez powłoki" — patrz `_entity_id_zlecenia`.
     entity_id: str | None = None
+    #: Znacznik kopii, na której okno zdecydowało o zleceniu (tylko okno
+    #: zdalne, migawka z wątku UI w `wykonaj`); `None` w wątku lokalnym.
+    wersja_kopii: str | None = None
 
 
 class WatekBazy(QThread):
@@ -86,6 +96,11 @@ class WatekBazy(QThread):
         self._cfg = cfg
         self._sciezka_bazy = sciezka_bazy
         self._kolejka: queue.Queue = queue.Queue()
+        #: Zadania wstawione do kolejki i jeszcze nieskończone (w kolejce albo w wykonaniu). Liczy
+        #: `_wloz` z wątku UI, zdejmuje pętla `run` po odpowiedzi, więc licznik pilnuje też odpowiedzi,
+        #: których nikt nie odbierze. Przełącznik podmiotu czyta go przed rozbiórką okna.
+        self._zadan_w_toku = 0
+        self._licznik = threading.Lock()
         self.conn: sqlite3.Connection | None = None
 
         #: Jedyny odbiorca `self.blad` w całej aplikacji — patrz
@@ -177,7 +192,7 @@ class WatekBazy(QThread):
         zdaniem po polsku, nie kodem technicznym. Gdy ekran go nie
         poda, zostaje identyfikator zadania: mówi mniej, ale wciąż
         wskazuje, który ekran i które polecenie to zrobiło."""
-        self._kolejka.put(
+        self._wloz(
             _Zadanie(
                 id=id_zadania,
                 polecenie=polecenie,
@@ -185,8 +200,25 @@ class WatekBazy(QThread):
                 kwargs=kwargs,
                 opis=opis,
                 entity_id=self._entity_id_zlecenia(),
+                wersja_kopii=self._wersja_kopii_zlecenia(),
             )
         )
+
+    def _wersja_kopii_zlecenia(self) -> str | None:
+        """Znacznik kopii w chwili zlecenia, wołane z wątku UI. Wątek lokalny
+        nie ma kopii, więc `None`; okno zdalne go nadpisuje."""
+        return None
+
+    def _wloz(self, zadanie: ElementKolejki) -> None:
+        """Wkłada zadanie do kolejki i liczy je jako w toku, aż `run` skończy je obsłużyć."""
+        with self._licznik:
+            self._zadan_w_toku += 1
+        self._kolejka.put(zadanie)
+
+    def zadan_w_toku(self) -> int:
+        """Ile zleceń czeka w kolejce albo jest wykonywanych. `0` znaczy, że żadna odpowiedź nie wróci."""
+        with self._licznik:
+            return self._zadan_w_toku
 
     def zatrzymaj(self) -> None:
         self._kolejka.put(_ZATRZYMAJ)
@@ -224,7 +256,11 @@ class WatekBazy(QThread):
             zadanie = self._kolejka.get()
             if zadanie is _ZATRZYMAJ:
                 break
-            self._obsluz(zadanie)
+            try:
+                self._obsluz(zadanie)
+            finally:
+                with self._licznik:
+                    self._zadan_w_toku -= 1
 
         self._zamknij()
 

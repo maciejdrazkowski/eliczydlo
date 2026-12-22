@@ -436,6 +436,8 @@ class EkranFakturySprzedazy(QWidget):
             )
             self.odswiez()
         if id_polecenia == _POL_STORNO_RAPORT_KASY:
+            # `polecenia.storno_raportu_kasy` zwraca komunikat z numerem storna (napis).
+            assert isinstance(wynik, str)
             QMessageBox.information(self, "Storno raportu kasy (RO)", wynik)
             self.odswiez()
         if id_polecenia == _POL_DOSYLKA:

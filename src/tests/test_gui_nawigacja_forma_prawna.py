@@ -429,6 +429,7 @@ def test_przelaczenie_jdg_spolka_wymienia_nawigacje(qtbot, dwie_formy, pomost_za
         assert "KPiR" in _etykiety(okno_jdg)
         assert "Plan kont" not in _etykiety(okno_jdg)
 
+        qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
         with qtbot.waitSignal(przelacznik.okno_zbudowane, timeout=10000) as blok:
             okno_jdg.zadano_przelaczenie_podmiotu.emit(NIP_SPOLKA)
         okno_spolki = blok.args[0]
@@ -441,6 +442,7 @@ def test_przelaczenie_jdg_spolka_wymienia_nawigacje(qtbot, dwie_formy, pomost_za
         assert okno_spolki._ekran_ksiega is None
 
         # I z powrotem — nawigacja KPiR wraca w całości.
+        qtbot.waitUntil(lambda: przelacznik.watek.zadan_w_toku() == 0, timeout=10000)
         with qtbot.waitSignal(przelacznik.okno_zbudowane, timeout=10000) as blok:
             okno_spolki.zadano_przelaczenie_podmiotu.emit(NIP_JDG)
         okno_jdg2 = blok.args[0]
@@ -729,14 +731,22 @@ def test_csv_obrotow_i_ksiegi_konta_wola_te_same_adaptery_co_cli(qtbot, dwie_for
     try:
         obroty = okno._ekran_obroty_salda
         assert obroty is not None
+        with pomost_zadan.czekaj_na(qtbot, obroty_modul._POL_OBROTY, timeout=10000):
+            obroty.odswiez()
+        okres_id = obroty._wybrany_okres_id()
+        assert okres_id is not None
         with pomost_zadan.czekaj_na(qtbot, obroty_modul._POL_ZAPISZ_CSV, timeout=10000):
             obroty._zapisz_csv()
         obroty._konto.setText("  ")
         obroty._zapisz_ksiege()
         obroty._konto.setText("200")
+        obroty._z_analityka.setChecked(True)
         with pomost_zadan.czekaj_na(qtbot, obroty_modul._POL_ZAPISZ_KSIEGE, timeout=10000):
             obroty._zapisz_ksiege()
-        assert wolania == [("zestawienie", {}), ("ksiega", {"konto_numer": "200"})]
+        assert wolania == [
+            ("zestawienie", {"okres_id": okres_id}),
+            ("ksiega", {"konto_numer": "200", "okres_id": okres_id, "z_analityka": True}),
+        ]
     finally:
         watek.zatrzymaj()
         watek.wait()

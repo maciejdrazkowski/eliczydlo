@@ -37,10 +37,10 @@ def _z_separatorem(napis: str) -> str:
 
 
 def oznaczenie_waluty(kod: Any) -> str:
-    """Kod waluty faktury → napis na ekranie: PLN to `zł`, obca waluta to swój kod ISO (`EUR`).
+    """Kod waluty faktury → napis przy kwocie: PLN to `zł`, obca waluta to swój kod ISO (`EUR`).
     Pusty kod to PLN, tak jak w adapterze (`pola.get("waluta") or "PLN"`)."""
-    kod_norm = str(kod or "PLN").strip().upper()
-    return WALUTA if kod_norm == "PLN" else kod_norm
+    kod_norm = str(kod or "").strip().upper()
+    return WALUTA if kod_norm in ("", "PLN") else kod_norm
 
 
 def kwota(wartosc: Any, waluta: str = WALUTA) -> str:

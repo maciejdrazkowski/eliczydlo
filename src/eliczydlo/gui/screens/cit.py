@@ -642,6 +642,12 @@ class EkranCit(QWidget):
         self._pole_roznica_kwota.setPlaceholderText("np. 1769,70")
         self._pole_dra = QLineEdit()
         self._pole_dra.setPlaceholderText("RRRR-MM")
+        self._wybor_charakteru = QComboBox()
+        self._wybor_charakteru.addItem("— bez —", "")
+        self._wybor_charakteru.addItem("trwale zwolniony (K_1)", "trwaly")
+        self._wybor_charakteru.addItem("niepodlegający w roku bieżącym (K_2)", "przejsciowy")
+        self._pole_rok_ujecia = QLineEdit()
+        self._pole_rok_ujecia.setPlaceholderText("RRRR (koszt ujęty w księgach lat ubiegłych, K_6)")
         self._pole_roznica_opis = QLineEdit()
         self._pole_roznica_podstawa = QLineEdit()
         self._pola_korekty = (
@@ -650,6 +656,7 @@ class EkranCit(QWidget):
             self._pole_dra,
             self._pole_roznica_opis,
             self._pole_roznica_podstawa,
+            self._pole_rok_ujecia,
         )
         for pole in self._pola_korekty:
             pole.textChanged.connect(self._pola_korekty_zmienione)
@@ -668,12 +675,14 @@ class EkranCit(QWidget):
             wiersz_dane.addWidget(pole, 1)
 
         wiersz_opis = QHBoxLayout()
-        for etykieta, pole in (
+        for etykieta, kontrolka in (
             ("Opis:", self._pole_roznica_opis),
             ("Podstawa prawna:", self._pole_roznica_podstawa),
+            ("Charakter przychodu niepodatkowego:", self._wybor_charakteru),
+            ("Rok ujęcia w księgach (K_6):", self._pole_rok_ujecia),
         ):
             wiersz_opis.addWidget(QLabel(etykieta))
-            wiersz_opis.addWidget(pole, 1)
+            wiersz_opis.addWidget(kontrolka, 1)
 
         self._przycisk_dodaj_roznice = QPushButton("Ujmij korektę")
         self._przycisk_dodaj_roznice.setEnabled(False)
@@ -785,6 +794,10 @@ class EkranCit(QWidget):
         rodzaj = self._wybrany_rodzaju()
         if okres_id is None or rodzaj is None:
             return
+        rok_tekst = self._pole_rok_ujecia.text().strip()
+        if rok_tekst and not rok_tekst.isdigit():
+            QMessageBox.warning(self, "Korekta dochodu", "Rok ujęcia w księgach ma postać RRRR.")
+            return
         self._przycisk_dodaj_roznice.setEnabled(False)
         self._zaslona.pokaz("Ujmowanie korekty…")
         # `opis` w `wyslij` to etykieta operacji, a `opis` korekty idzie do adaptera. Adapter
@@ -799,6 +812,8 @@ class EkranCit(QWidget):
             podstawa_prawna=self._pole_roznica_podstawa.text().strip(),
             dra=self._pole_dra.text().strip() if rodzaj == "nkup" else "",
             dzisiaj=date.today(),
+            charakter=str(self._wybor_charakteru.currentData() or "") or None,
+            rok_ujecia_w_ksiegach=int(rok_tekst) if rok_tekst else None,
         )
         self._kontekst.wyslij(
             self._watek, _POL_ROZNICA_DODAJ, polecenie, opis=f"Korekta dochodu: {rodzaj}"
@@ -816,6 +831,7 @@ class EkranCit(QWidget):
         for pole in self._pola_korekty:
             pole.clear()
         self._wybor_rodzaju.setCurrentIndex(0)
+        self._wybor_charakteru.setCurrentIndex(0)
         self._ustaw_stan_korekty()
         self.odswiez_roznice()
 
@@ -1245,6 +1261,7 @@ class EkranCit(QWidget):
         for pole in self._pola_korekty:
             pole.clear()
         self._wybor_rodzaju.setCurrentIndex(0)
+        self._wybor_charakteru.setCurrentIndex(0)
         self._wiersze_roznic = ()
         self._ustaw_stan_korekty()
         self._ustaw_stan_usuwania()

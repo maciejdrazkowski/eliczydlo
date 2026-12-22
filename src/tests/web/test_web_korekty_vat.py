@@ -13,7 +13,9 @@ MUTACJA-DOWOD: w `web/trasy/vat_jpk.py::korekty_pojazd` usunięcie `bool(przebie
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal
 
+from eliczydlo.faktury import odtworz as faktury_odtworz
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import korekty_vat
 from tests.conftest import kontekst_testowy, oznacz_profil_vat
@@ -40,6 +42,7 @@ def test_pojazd_z_formularza_zapisuje_wiersz_rejestru(klient, csrf_sesji, baza_k
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "50",
         },
     )
@@ -66,6 +69,7 @@ def test_pojazd_100_procent_z_konstrukcja_z_formularza_zapisuje_podstawe(klient,
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "100",
             "konstrukcja": "1",
         },
@@ -87,9 +91,34 @@ def test_pojazd_100_procent_bez_podstawy_to_odmowa_bez_wiersza(klient, csrf_sesj
 
     odp = klient.post(
         "/vat-jpk/korekty/pojazd",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "100"},
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
+            "udzial": "100",
+        },
     )
 
+    assert "komunikat-blad" in odp.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
+
+
+def test_pojazd_z_formularza_bez_rodzaju_to_odmowa_bez_wiersza(klient, csrf_sesji, baza_ksiegowa):
+    # Formularz bez wybranego rodzaju wiersza (nabycie albo wydatek) trafia do tej samej usługi co CLI, która odmawia.
+    faktura = _dodaj_fakture_zakupu(
+        baza_ksiegowa, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    odp = klient.post(
+        "/vat-jpk/korekty/pojazd",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001",
+            "udzial": "50",
+        },
+    )
     assert "komunikat-blad" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_pojazd").fetchone()[0] == 0
 
@@ -103,7 +132,10 @@ def test_zapis_korekty_przeladowuje_widok_zeby_formularz_dostal_nowy_token(klien
 
     odp = klient.post(
         "/vat-jpk/korekty/pojazd",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "50"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
+            "udzial": "50",
+        },
     )
 
     assert odp.status_code == 200
@@ -119,13 +151,19 @@ def test_odmowa_pojazdu_zwalnia_token_i_poprawione_dane_przechodza(klient, csrf_
 
     odmowa = klient.post(
         "/vat-jpk/korekty/pojazd",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "100"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
+            "udzial": "100",
+        },
     )
     assert "komunikat-blad" in odmowa.text
 
     poprawka = klient.post(
         "/vat-jpk/korekty/pojazd",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "50"},
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
+            "udzial": "50",
+        },
     )
 
     assert "Pojazd z faktury zakupu" in poprawka.text
@@ -246,9 +284,10 @@ def test_zmiana_do_15000_z_formularza_z_miesiacem_pokazuje_k44(klient, csrf_sesj
 
 
 @pokrywa_mutacje("zastosuj_ulge_zle_dlugi_vat")
-def test_ulga_na_zle_dlugi_bez_terminu_nie_zapisuje_korekty(klient, csrf_sesji, baza_ksiegowa):
+def test_ulga_na_zle_dlugi_bez_terminu_nie_zapisuje_korekty(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
     # Faktura sprzedaży bez terminu płatności w dokumencie: program nie zgaduje 90 dni (art. 89a ust. 1a),
-    # więc odmawia i nie wpisuje ulgi.
+    # więc odmawia i nie wpisuje ulgi. Stub zwraca brak terminu, więc odmowa idzie tą samą drogą co w dokumencie.
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: None)
     faktura = _dodaj_fakture_sprzedazy(baza_ksiegowa, data="2026-12-10")
     rv.zasilanie_sprzedaz(baza_ksiegowa, faktura)
 
@@ -258,7 +297,42 @@ def test_ulga_na_zle_dlugi_bez_terminu_nie_zapisuje_korekty(klient, csrf_sesji, 
     )
 
     assert "komunikat-blad" in odp.text
+    assert "nie ma terminu płatności w dokumencie" in odp.text
+    assert "art. 89a ust. 1a" in odp.text
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rejestr_vat_zle_dlugi").fetchone()[0] == 0
+
+
+@pokrywa_mutacje("zastosuj_ulge_zle_dlugi_vat")
+def test_ulga_na_zle_dlugi_z_formularza_zapisuje_wiersz_w_okresie_z_terminu(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+    # Faktura z 29.01.2026: netto 1 000,00 zł, VAT 230,00 zł (23 %), brutto 1 230,00 zł, nabywca NIP czynny na wykazie.
+    # Termin płatności 2.02.2026 z XML. 90 dni od terminu: luty 26 dni (do 28.02), marzec 31, kwiecień 30, maj 3,
+    # czyli koniec 3.05.2026, więc ulga wchodzi w deklaracji za 2026-05: netto 1 000,00 zł, VAT 230,00 zł w rejestrze
+    # (minus nadaje dopiero deklaracja, `_sprzedaz_zle_dlugi`).
+    # Test zakłada uruchomienie po 3.05.2026 (strona podaje dzień dzisiejszy).
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_z_xml", lambda _conn, _id: date(2026, 2, 2))
+    faktura = _dodaj_fakture_sprzedazy(baza_ksiegowa, data="2026-01-29")
+    rv.zasilanie_sprzedaz(baza_ksiegowa, faktura)
+    baza_ksiegowa.execute(
+        "UPDATE faktura_sprzedazy SET nabywca_rodzaj_id = 'nip', brutto = ?, "
+        "weryfikacja_bialej_listy = ? WHERE id = ?",
+        ("1230.00", '{"status_vat": "Czynny"}', faktura),
+    )
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/vat-jpk/korekty/ulga",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_sprzedazy": str(faktura)},
+    )
+
+    assert "komunikat-blad" not in odp.text
+    assert "Korekta podatku należnego wejdzie do JPK za 2026-05." in odp.text
+    wiersze = baza_ksiegowa.execute(
+        "SELECT stawka, okres, netto, vat FROM rejestr_vat_zle_dlugi WHERE faktura_sprzedazy_id = ?", (faktura,)
+    ).fetchall()
+    # Tabela trzyma wartości bezwzględne ulgi; minus wchodzi do deklaracji przy odczycie (`_sprzedaz_zle_dlugi`).
+    assert [(w[0], w[1], Decimal(w[2]), Decimal(w[3])) for w in wiersze] == [
+        ("23", "2026-05", Decimal("1000.00"), Decimal("230.00")),
+    ]
 
 
 def test_nieznany_numer_faktury_to_odmowa_bez_zapisu(klient, csrf_sesji, baza_ksiegowa):
@@ -313,6 +387,7 @@ def test_terminy_vat26_na_stronie_pokazuja_termin_wpisanego_pojazdu(klient, csrf
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
             "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
             "udzial": "100",
             "przebieg": "tak",
         },
@@ -333,7 +408,13 @@ def test_terminy_vat26_na_stronie_nie_pokazuja_pojazdu_z_udzialem_50_procent(kli
     )
     odp_zapisu = klient.post(
         "/vat-jpk/korekty/pojazd",
-        data={"csrf": csrf_sesji, "token_operacji": TOKEN, "faktura_zakupu": str(faktura), "udzial": "50"},
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "faktura_zakupu": str(faktura),
+            "numer_pojazdu": "WA00001", "rodzaj_wiersza": "nabycie",
+            "udzial": "50",
+        },
     )
     assert odp_zapisu.status_code == 200
     # Sam status 200 nie dowodzi zapisu: odmowa trasy też daje 200. Skutek to wiersz pojazdu z udziałem 50 %.
