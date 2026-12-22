@@ -54,11 +54,14 @@ import pytest
 from eliczydlo.core import config as core_config
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.okno_glowne import OknoGlowne
+from eliczydlo.gui.okno_glowne import KPIR, KSIEGI_HANDLOWE, OknoGlowne, cele_skrzynki
 from eliczydlo.gui.screens.pulpit import EkranPulpit
 from eliczydlo.gui.screens.wyliczenia_miesiaca import EkranWyliczeniaMiesiaca
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import KontekstPowloki, WatekBazy
+from eliczydlo.uslugi import pulpit as uslugi_pulpit
+from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
+from eliczydlo.uslugi.spolka_cywilna import FORMA_SPOLKI_CYWILNEJ
 from tests.test_odbior_spolki_end_to_end import (
     PrzebiegCli,
     terminy_skrzynki_do_pulpitu,
@@ -207,7 +210,7 @@ def _dane_pulpitu(qtbot, pomost_zadan, przebieg: PrzebiegCli):
 
 
 def test_pulpit_spolki_po_obiegu_nazywa_ksiege_i_widzi_miesiac_z_dekretem(
-    qtbot, pomost_zadan, zapadka_okien_bledu, spolka_po_obiegu: PrzebiegCli
+    qtbot, pomost_zadan, zapadka_okien_bledu, spolka_po_obiegu: PrzebiegCli, monkeypatch
 ) -> None:
     """Punkt 6 „Listy dla ", pierwsza połowa: Pulpit spółki PO obiegu.
 
@@ -218,6 +221,10 @@ def test_pulpit_spolki_po_obiegu_nazywa_ksiege_i_widzi_miesiac_z_dekretem(
     przez NIEOBECNOŚĆ na liście luk: gdyby `uslugi.pulpit` liczyła
     spółce miesiące z `kpir_wpis` (tabeli, do której tor ksiąg nie pisze
     i pisać nie ma), miesiąc pełen dekretów wyszedłby jako luka."""
+    # Dzień pulpitu podstawiony przez `uslugi.pulpit._dzis`, a nie zegar. Od stycznia do marca pulpit nie ma
+    # luk do wskazania (styczeń i luty mają dekrety), więc dzień musi być w kwietniu albo później.
+    dzis = date(spolka_po_obiegu.rok, 6, 30)
+    monkeypatch.setattr(uslugi_pulpit, "_dzis", lambda: dzis)
     dane = _dane_pulpitu(qtbot, pomost_zadan, spolka_po_obiegu)
 
     ekran = EkranPulpit()
@@ -228,13 +235,13 @@ def test_pulpit_spolki_po_obiegu_nazywa_ksiege_i_widzi_miesiac_z_dekretem(
     luki = [
         ekran._lista_luki.item(i).text() for i in range(ekran._lista_luki.count())
     ]
-    # Dekrety roku: zakup (styczeń), odpis (luty) i faktura sprzedaży (dzisiejszy miesiąc).
-    # Luki to każdy miesiąc od stycznia do dziś bez tych trzech, czyli zbiór policzony ręcznie.
-    dzis = spolka_po_obiegu.dzis
+    # Dekrety roku: zakup (styczeń), odpis (luty) i faktura sprzedaży (miesiąc `spolka_po_obiegu.okres`, czyli
+    # dzisiejszy). Luki to każdy miesiąc od stycznia do dnia pulpitu bez tych miesięcy, zbiór policzony ręcznie.
+    miesiac_sprzedazy = int(spolka_po_obiegu.okres[5:7])
     oczekiwane = tuple(
         f"{spolka_po_obiegu.rok}-{m:02d}"
         for m in range(1, dzis.month + 1)
-        if m not in {1, 2, dzis.month}
+        if m not in {1, 2, miesiac_sprzedazy}
     )
     assert oczekiwane, "przy tej dacie luki muszą istnieć, inaczej test nic nie mierzy"
     assert dane.miesiace_bez_wpisow == oczekiwane
@@ -283,3 +290,25 @@ def test_pulpit_spolki_niesie_te_same_terminy_co_skrzynka_z_wiersza_polecen(
         "Pulpit w oknie i Skrzynka w wierszu poleceń pokazują RÓŻNE terminy "
         f"— okno {sorted(terminy_okna)}, Skrzynka {sorted(terminy_skrzynki)}"
     )
+
+
+def test_wynagrodzenie_platnika_prowadzi_do_panelu_dra_rca_osobno_dla_jdg_i_spolki() -> None:
+    """Pozycja „Wynagrodzenie płatnika” w Skrzynce ma przycisk „Przejdź do ekranu”, który prowadzi do panelu
+    DRA i RCA, tam gdzie jest przycisk „Oznacz wynagrodzenie jako ujête ręcznie”. JDG ma panel na Podatkach, spółka
+    na Płacach (`dra_rca_platnika`). Okno czyta tę mapę z `cele_skrzynki`; stronę pilnuje lustro w
+    `web/trasy/skrzynka.py` (test AST w `test_web_skrzynka_historia.py`)."""
+
+    class _Wynik:
+        def fetchall(self) -> list[tuple[str, str, str]]:
+            return [("2026-12", "0.35", "miesiąc zamknięty")]
+
+    class _Polaczenie:
+        def execute(self, *_argumenty: object) -> _Wynik:
+            return _Wynik()
+
+    (pozycja,) = uslugi_skrzynka._pozycje_wynagrodzenia_platnika_nieujetego(_Polaczenie())
+    cel = pozycja.cel_nawigacji
+
+    assert cele_skrzynki(KPIR, "jdg")[cel] == "podatki"
+    assert cele_skrzynki(KPIR, FORMA_SPOLKI_CYWILNEJ)[cel] == "dra_rca_platnika"
+    assert cele_skrzynki(KSIEGI_HANDLOWE, "sp_zoo")[cel] == "dra_rca_platnika"
