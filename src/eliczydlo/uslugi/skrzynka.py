@@ -3506,22 +3506,37 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
     pozycje: list[PozycjaSkrzynki] = []
     if stan.certyfikat_wygasa_tekst:
         wygasa = date.fromisoformat(stan.certyfikat_wygasa_tekst)
+        if stan.certyfikat_srodowisko == "prod":
+            # Dla prod program nie składa wniosku, a polecenie `ksef certyfikat-wniosek` tam zawsze odmawia.
+            zdanie = (
+                f"Certyfikat KSeF środowiska prod wygasa {wygasa.isoformat()}; "
+                "nowy certyfikat trzeba złożyć w aplikacji KSeF przed tym dniem."
+            )
+            naprawa = uslugi_diagnostyka.CERTYFIKAT_PROD_CO_ZROBIC
+        else:
+            zdanie = (
+                f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
+                f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
+            )
+            naprawa = "python -m eliczydlo ksef certyfikat-wniosek"
         pozycje.extend(
             _pozycja_wygasania_certyfikatu(
                 identyfikator=f"certyfikat-ksef:{stan.certyfikat_srodowisko}",
                 tytul=f"Certyfikat KSeF ({stan.certyfikat_srodowisko}) wygasa",
-                zdanie=(
-                    f"Certyfikat KSeF środowiska {stan.certyfikat_srodowisko} wygasa "
-                    f"{wygasa.isoformat()}; wniosek o nowy certyfikat trzeba złożyć przed tym dniem."
-                ),
+                zdanie=zdanie,
                 wygasa=wygasa,
                 dzisiaj=dzisiaj,
-                naprawa="python -m eliczydlo ksef certyfikat-wniosek",
+                naprawa=naprawa,
             )
         )
     if stan.offline_wygasa_tekst:
         # Certyfikat offline podpisuje KOD II. Sam uwierzytelniający go nie pokrywa, bo to inny plik.
         wygasa = date.fromisoformat(stan.offline_wygasa_tekst)
+        naprawa = (
+            _OFFLINE_PROD_CO_ZROBIC
+            if srodowisko == "prod"
+            else "python -m eliczydlo ksef certyfikat-wniosek --typ offline"
+        )
         pozycje.extend(
             _pozycja_wygasania_certyfikatu(
                 identyfikator=f"certyfikat-ksef-offline:{srodowisko}",
@@ -3533,10 +3548,17 @@ def _pozycje_certyfikatu_ksef(cfg: Konfiguracja, dzisiaj: date) -> tuple[Pozycja
                 ),
                 wygasa=wygasa,
                 dzisiaj=dzisiaj,
-                naprawa="python -m eliczydlo ksef certyfikat-wniosek --typ offline",
+                naprawa=naprawa,
             )
         )
     return tuple(pozycje)
+
+
+#: Certyfikat offline dla prod też nie powstaje przez program (`SRODOWISKA_WNIOSKU` to test i demo).
+_OFFLINE_PROD_CO_ZROBIC = (
+    "Program nie składa wniosku o certyfikat dla prod, także offline. Nowy certyfikat offline złóż w aplikacji KSeF "
+    "i wgraj go do sekretów tego podmiotu jako ksef-offline-prod.p12."
+)
 
 
 def _pozycja_wygasania_certyfikatu(

@@ -118,3 +118,39 @@ def test_certyfikat_ksef_po_wygasnieciu_zostaje_w_skrzynce(monkeypatch, tmp_path
     assert pozycja.termin_tekst == "Po terminie od wczoraj"
     assert pozycja.waga == "Wysoki"
     assert "wygasa 2027-03-31" in pozycja.zdanie
+
+
+def _podstaw_stan_prod(monkeypatch, wygasa: str, offline_wygasa: str = "") -> None:
+    stan = SimpleNamespace(
+        certyfikat_srodowisko="prod", certyfikat_wygasa_tekst=wygasa, offline_wygasa_tekst=offline_wygasa
+    )
+    monkeypatch.setattr(skrzynka.uslugi_diagnostyka, "stan_sekretow", lambda cfg, srodowisko: stan)
+
+
+def _cfg_prod() -> SimpleNamespace:
+    return SimpleNamespace(ksef_srodowisko_domyslne="prod")
+
+
+def test_certyfikat_prod_przed_terminem_nie_wskazuje_polecenia_ktore_odmawia(monkeypatch):
+    """Dla prod `ksef certyfikat-wniosek` zawsze odmawia. Certyfikat wygasa 1.05.2027, dziś 1.04.2027: pozycja jest,
+    a naprawa mówi o aplikacji KSeF i pliku ksef-prod.p12, bo polecenie wniosku dla prod odmawia."""
+    _podstaw_stan_prod(monkeypatch, "2027-05-01")
+
+    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(_cfg_prod(), date(2027, 4, 1))
+
+    assert pozycja.identyfikator == "certyfikat-ksef:prod"
+    assert "certyfikat-wniosek" not in pozycja.naprawa
+    assert "w aplikacji KSeF" in pozycja.naprawa and "ksef-prod.p12" in pozycja.naprawa
+    assert "w aplikacji KSeF" in pozycja.zdanie
+    assert "certyfikat-wniosek" not in pozycja.zdanie
+
+
+def test_certyfikat_offline_prod_nie_wskazuje_polecenia_ktore_odmawia(monkeypatch):
+    """Offline dla prod też nie składa się programem: naprawa wskazuje plik ksef-offline-prod.p12."""
+    _podstaw_stan_prod(monkeypatch, "", offline_wygasa="2027-05-01")
+
+    (pozycja,) = skrzynka._pozycje_certyfikatu_ksef(_cfg_prod(), date(2027, 4, 1))
+
+    assert pozycja.identyfikator == "certyfikat-ksef-offline:prod"
+    assert "certyfikat-wniosek" not in pozycja.naprawa
+    assert "ksef-offline-prod.p12" in pozycja.naprawa
