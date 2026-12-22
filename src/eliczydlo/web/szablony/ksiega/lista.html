@@ -2,7 +2,7 @@
 {% from "wspolne/makra.html" import wybor_roku, przycisk_pobrania with context %}
 {% block tytul %}KPiR {{ rok }}{% endblock %}
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/tabela_rozwijana.css') }}"><link rel="stylesheet" href="{{ statyka('ekrany/ksiega.css') }}">{% endblock %}
-{% block podtytul %}<p class="podtytul">Księga przychodów i rozchodów — rok {{ rok }}. Wiersze powstają z dokumentów i ręcznych wpisów przychodu.</p>{% endblock %}
+{% block podtytul %}<p class="podtytul">Księga przychodów i rozchodów, rok {{ rok }}. Wiersze powstają z dokumentów i ręcznych wpisów przychodu.</p>{% endblock %}
 {% block akcje %}{{ wybor_roku(rok, lata) }}{{ przycisk_pobrania("/ksiega/eksport", token_eksportu, "Eksportuj do CSV", [("rok", rok)]) }}{{ przycisk_pobrania("/ksiega/wydruk", token_wydruku, "Wydruk PDF", [("rok", rok)]) }}{{ przycisk_pobrania("/ksiega/zamkniecia", token_zamknieci, "Eksport zamknięć") }}{% endblock %}
 {% block tresc %}
 <div class="kafelki kafelki-ksiegi">
