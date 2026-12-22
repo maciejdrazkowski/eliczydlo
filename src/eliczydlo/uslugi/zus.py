@@ -1080,7 +1080,10 @@ def _wymiar_dra(umowa: place_kartoteka.UmowaPlacowa) -> tuple[int, int] | None:
 
 
 def _dodaj_pozycje(
-    zbior: _ZbiorOsoby, pozycja: place_lista.PozycjaListy, zakres: tuple[str, ...]
+    zbior: _ZbiorOsoby,
+    pozycja: place_lista.PozycjaListy,
+    zakres: tuple[str, ...],
+    podstawa_chorobowa: Decimal,
 ) -> None:
     # Podstawa E i R po limicie rocznym; chorobowe i wypadkowe mają podstawę bez limitu.
     if "emerytalne" in zakres or "rentowe" in zakres:
@@ -1090,7 +1093,7 @@ def _dodaj_pozycje(
         if pozycja.podstawa_er < pozycja.podstawa_spoeczna:
             zbior.przekroczenie_limitu = True
     if "chorobowe" in zakres:
-        zbior.podstawa_chorobowa += pozycja.podstawa_spoeczna
+        zbior.podstawa_chorobowa += podstawa_chorobowa
     if "wypadkowe" in zakres:
         zbior.podstawa_wypadkowa += pozycja.podstawa_spoeczna
     zbior.emerytalne_ub += pozycja.emerytalne_ubezpieczonego
@@ -1103,6 +1106,32 @@ def _dodaj_pozycje(
     zbior.zdrowotna += pozycja.zdrowotna
 
 
+#: Pozycja zatwierdzonej listy z DRA: lista, pozycja, umowa i kod tytułu (już nie `None`).
+_WejscieRca = tuple[place_lista.ListaPlac, place_lista.PozycjaListy, place_kartoteka.UmowaPlacowa, str]
+
+
+def _podstawa_chorobowa(
+    lista: place_lista.ListaPlac,
+    pozycja: place_lista.PozycjaListy,
+    umowa: place_kartoteka.UmowaPlacowa,
+    suma_dobrowolnych: Decimal,
+) -> Decimal | None:
+    """Podstawa, od której RCA (III.B p5) bierze składkę chorobową pozycji.
+
+    Zapisana przy liczeniu wygrywa. Pozycja sprzed migracji 0476 (NULL) dostaje pełną podstawę społeczną, gdy suma
+    dobrowolnych podstaw osoby w miesiącu nie przekracza limitu: wtedy każda jej pozycja mieściła się w nim w całości.
+    Gdy przekracza, nie wiadomo, jak ją przycięto, więc wynik to None i RCA odmawia. Obowiązkowa składka nie ma limitu.
+    """
+    if pozycja.podstawa_chorobowa is not None:
+        return pozycja.podstawa_chorobowa
+    if not place_obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
+        return pozycja.podstawa_spoeczna
+    pierwszy = place_kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0]
+    if suma_dobrowolnych > place_obliczenia.limit_chorobowej_250(pierwszy):
+        return None
+    return pozycja.podstawa_spoeczna
+
+
 def _zbierz_osoby(
     conn: sqlite3.Connection, zatwierdzone: list[place_lista.ListaPlac]
 ) -> tuple[dict[tuple[str, str], _ZbiorOsoby], Decimal, Decimal]:
@@ -1112,6 +1141,7 @@ def _zbierz_osoby(
     fp_fs = _ZERO
     fgsp = _ZERO
     przed_0268: list[str] = []
+    wejscia: list[_WejscieRca] = []
     for lista in zatwierdzone:
         pierwszy = place_kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0]
         for pozycja in place_lista.pozycje_listy(conn, lista.id):
@@ -1148,30 +1178,54 @@ def _zbierz_osoby(
                     "tytułu: zatwierdzenie go nie wpisało.",
                     kod="zus.dra_rca_brak_kodu",
                 )
-            pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
-            kod = place_kartoteka.kod_tytulu_dla_osoby(
-                conn, umowa.ubezpieczony_id, pozycja.kod_tytulu, lista.miesiac_naleznosci
+            wejscia.append((lista, pozycja, umowa, pozycja.kod_tytulu))
+    # Limit dobrowolnego chorobowego jest na osobę i miesiąc, więc suma idzie po wszystkich pozycjach osoby z DRA.
+    dobrowolne: dict[int, Decimal] = {}
+    for _lista, pozycja, umowa, _kod in wejscia:
+        if place_obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
+            dobrowolne[umowa.ubezpieczony_id] = dobrowolne.get(umowa.ubezpieczony_id, _ZERO) + pozycja.podstawa_spoeczna
+    bez_podstawy: list[str] = []
+    for lista, pozycja, umowa, kod_tytulu in wejscia:
+        pesel = place_kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+        kod = place_kartoteka.kod_tytulu_dla_osoby(
+            conn, umowa.ubezpieczony_id, kod_tytulu, lista.miesiac_naleznosci
+        )
+        klucz = (pesel, kod)
+        zbior = zbiory.get(klucz)
+        wymiar = _wymiar_dra(umowa)
+        if zbior is None:
+            zbior = zbiory[klucz] = _ZbiorOsoby(
+                nazwisko=umowa.nazwisko,
+                imie=umowa.imie,
+                pesel=pesel,
+                kod=kod,
+                wymiar=wymiar,
             )
-            klucz = (pesel, kod)
-            zbior = zbiory.get(klucz)
-            wymiar = _wymiar_dra(umowa)
-            if zbior is None:
-                zbior = zbiory[klucz] = _ZbiorOsoby(
-                    nazwisko=umowa.nazwisko,
-                    imie=umowa.imie,
-                    pesel=pesel,
-                    kod=kod,
-                    wymiar=wymiar,
-                )
-            elif zbior.wymiar != wymiar:
-                raise NieprawidloweDaneError(
-                    f"{umowa.imie} {umowa.nazwisko} ma w tym miesiącu dwa różne wymiary etatu w umowach "
-                    "o pracę. DRA wpisuje jeden wymiar na osobę, a program nie wybiera między nimi.",
-                    kod="zus.dra_wymiar",
-                )
-            _dodaj_pozycje(zbior, pozycja, umowa.zakres)
-            fp_fs += pozycja.fp_fs
-            fgsp += pozycja.fgsp
+        elif zbior.wymiar != wymiar:
+            raise NieprawidloweDaneError(
+                f"{umowa.imie} {umowa.nazwisko} ma w tym miesiącu dwa różne wymiary etatu w umowach "
+                "o pracę. DRA wpisuje jeden wymiar na osobę, a program nie wybiera między nimi.",
+                kod="zus.dra_wymiar",
+            )
+        podstawa_chorobowa = _podstawa_chorobowa(
+            lista, pozycja, umowa, dobrowolne.get(umowa.ubezpieczony_id, _ZERO)
+        )
+        if podstawa_chorobowa is None:
+            bez_podstawy.append(
+                f"{umowa.imie} {umowa.nazwisko}, lista nr {lista.numer or lista.id}, pozycja nr {pozycja.id}"
+            )
+            continue
+        _dodaj_pozycje(zbior, pozycja, umowa.zakres, podstawa_chorobowa)
+        fp_fs += pozycja.fp_fs
+        fgsp += pozycja.fgsp
+    if bez_podstawy:
+        raise NieprawidloweDaneError(
+            "Pozycje sprzed migracji 0476 nie mają zapisanej przyciętej podstawy chorobowej, a osoba przekracza "
+            "limit 250 % dobrowolnego chorobowego w miesiącu wypłaty, więc nie wiadomo, od czego policzono składkę: "
+            + "; ".join(bez_podstawy) + ". Zatwierdzonej listy program nie przelicza. Ustal z płatnikiem, jak ją "
+            "skorygować; do tego czasu DRA i RCA za ten miesiąc się nie przygotują.",
+            kod="zus.dra_rca_podstawa_chorobowa",
+        )
     if przed_0268:
         raise NieprawidloweDaneError(
             "Zatwierdzona lista ma pozycje studenta do 26 lat policzone przed migracją 0268, ze składkami "

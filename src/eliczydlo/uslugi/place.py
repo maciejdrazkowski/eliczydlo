@@ -2480,11 +2480,9 @@ def _limit_chorobowej(umowa: UmowaPlacowa, pierwszy: date, *, podstawa_przed: De
     dobrowolnego chorobowego z innych pozycji tej osoby w tym miesiącu wypłaty: zatwierdzonych i z tej listy
     (`podstawa_przed`). Program ma dobrowolne chorobowe tylko przy zleceniu (kartoteka nie daje obowiązkowego
     chorobowego ze zlecenia), więc zlecenie z chorobowym w zakresie to dobrowolne ubezpieczenie."""
-    if umowa.rodzaj != "umowa_zlecenia" or "chorobowe" not in umowa.zakres:
+    if not obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
         return None
-    prognoza = rejestr_regul.wartosc(rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, pierwszy)
-    limit = (prognoza * Decimal("2.5")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    return max(Decimal("0"), limit - podstawa_przed)
+    return max(Decimal("0"), obliczenia.limit_chorobowej_250(pierwszy) - podstawa_przed)
 
 
 def _licz_pozycje(
@@ -3123,6 +3121,7 @@ def dodaj_pozycje_listy_plac(
                 dni_przepracowane=dni_przepracowane,
                 podstawa_zaliczki=podstawa,
                 stan_zatwierdzonych=stan,
+                podstawa_chorobowa=wynik.podstawa_chorobowa,
                 # Punkt z karty zwolnienia liczony przy tej pozycji; PIT-11 bierze go z pozycji, nie z karty później.
                 rodzaj_152_154=umowa.zwolnienie_art21 if kwoty["zwolniony_152_154"] > 0 else None,
                 # Ryczałt 12 % ustalony przy liczeniu; kartoteka później go nie zmienia (migracja 0404).
@@ -3144,6 +3143,7 @@ def dodaj_pozycje_listy_plac(
                 "umowa_placowa_id": umowa_id,
                 **{pole: str(kwota) for pole, kwota in kwoty.items()},
                 "podstawa_zaliczki": podstawa,
+                "podstawa_chorobowa": str(wynik.podstawa_chorobowa),
                 "ryczalt_zlecenia": str(int(wynik.ryczalt_zlecenia)),
                 "naleznosc_od_uczestnika": str(naleznosc),
                 "data_rachunku": None if data_rachunku is None else data_rachunku.isoformat(),

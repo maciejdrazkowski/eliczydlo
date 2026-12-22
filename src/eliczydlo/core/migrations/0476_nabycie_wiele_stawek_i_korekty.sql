@@ -84,3 +84,11 @@ BEGIN
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
 END;
+
+-- Podstawa składki chorobowej dobrowolnej po limicie 250 % przeciętnego wynagrodzenia (art. 20 ust. 3 u.s.u.s.),
+-- od której program policzył składkę tej pozycji. Limit jest na osobę i miesiąc, więc przyciętej podstawy nie
+-- da się odtworzyć z `podstawa_spoeczna` pozycji: zależy od innych pozycji osoby w tym miesiącu. Bez tej kolumny
+-- raport RCA wpisywał pełną podstawę, choć składkę liczono od przyciętej. NULL to pozycja sprzed tej kolumny:
+-- nie wiadomo, jak ją przycięto, więc RCA bierze ją tylko wtedy, gdy limit nie jest przekroczony.
+ALTER TABLE pozycja_listy_plac ADD COLUMN podstawa_chorobowa TEXT
+    CHECK (podstawa_chorobowa IS NULL OR (podstawa_chorobowa <> '' AND podstawa_chorobowa NOT GLOB '*[^0-9.]*'));

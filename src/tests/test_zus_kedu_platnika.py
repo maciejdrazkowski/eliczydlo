@@ -2726,11 +2726,11 @@ def test_limit_er_w_pozycji_ustawia_przekroczenie_tylko_gdy_e_lub_r_w_zakresie()
         podstawa_zdrowotnej=Decimal("30000.00"), zdrowotna=Decimal("2700.00"),
     )
     z_er = uslugi_zus._ZbiorOsoby(nazwisko="Nowak", imie="Anna", pesel="00000000000", kod="0110 00", wymiar=None)
-    uslugi_zus._dodaj_pozycje(z_er, pozycja, ("emerytalne", "rentowe", "chorobowe", "wypadkowe"))
+    uslugi_zus._dodaj_pozycje(z_er, pozycja, ("emerytalne", "rentowe", "chorobowe", "wypadkowe"), Decimal("30000.00"))
     assert z_er.przekroczenie_limitu is True
 
     bez_er = uslugi_zus._ZbiorOsoby(nazwisko="Nowak", imie="Anna", pesel="00000000000", kod="0110 00", wymiar=None)
-    uslugi_zus._dodaj_pozycje(bez_er, pozycja, ("chorobowe", "wypadkowe"))
+    uslugi_zus._dodaj_pozycje(bez_er, pozycja, ("chorobowe", "wypadkowe"), Decimal("30000.00"))
     assert bez_er.przekroczenie_limitu is False
 
 

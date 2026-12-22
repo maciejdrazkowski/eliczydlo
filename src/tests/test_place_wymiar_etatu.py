@@ -17,6 +17,7 @@ from lxml import etree
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.place import kartoteka as place_kartoteka
+from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
 from eliczydlo.uslugi import zus as uslugi_zus
@@ -25,6 +26,7 @@ from tests.test_zus_kedu_platnika import (
     DZIS,
     _cfg,
     _dziennik_zasilku,
+    _lista_z_pozycjami,
     _lista_zatwierdzona,
     _osoba,
     _pesel_nr,
@@ -677,6 +679,110 @@ def test_dobrowolne_chorobowe_limit_250_procent_idzie_na_osobe_i_miesiac(tmp_pat
         for w in conn.execute("SELECT chorobowe_ubezpieczonego FROM pozycja_listy_plac ORDER BY id").fetchall()
     ]
     assert skladki == [Decimal("490.00"), Decimal("86.98")]
+
+
+def _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst) -> int:
+    _stopa_od_2025(cfg, conn, kontekst)
+    return _osoba(
+        cfg,
+        conn,
+        kontekst,
+        1,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        dobrowolne_chorobowe=True,
+        naleznosc_umowy_tekst="30000,00",
+        obowiazuje_od_tekst="2026-01-01",
+    )
+
+
+def _zeruj_podstawe_chorobowa(conn) -> None:
+    """Pozycje sprzed migracji 0476 nie mają zapisanej podstawy chorobowej: ten stan odtwarza NULL."""
+    conn.execute("UPDATE pozycja_listy_plac SET podstawa_chorobowa = NULL")
+
+
+def _rca_osoby(conn):
+    """Zbiór RCA jednej osoby z zatwierdzonych list (III.B: podstawa chorobowa i składki)."""
+    zbiory, _fp_fs, _fgsp = uslugi_zus._zbierz_osoby(conn, place_lista.lista_list(conn))
+    (osoba,) = zbiory.values()
+    return osoba
+
+
+def test_rca_podstawa_chorobowa_po_limicie_na_osobe_i_miesiac(tmp_path, conn, kontekst):
+    """Zlecenie z dobrowolnym chorobowym: 20 000 zł i 10 000 zł w jednym miesiącu, obie listy zatwierdzone. Limit to
+    23 550,00 zł na osobę i miesiąc (250 % prognozy 9 420 zł). Ręcznie: pierwsza pozycja mieści się w limicie w całości,
+    20 000 × 2,45 % = 490,00 zł. Druga dostaje resztę 23 550 − 20 000 = 3 550 zł, a 3 550 × 2,45 % = 86,975, czyli 86,98 zł.
+    RCA: podstawa chorobowa 20 000 + 3 550 = 23 550,00 zł, czyli równa limitowi, a składki 490,00 + 86,98 = 576,98 zł.
+    Podstawa E i R bez zmian: 20 000 + 10 000 = 30 000,00 zł, bo roczny limit E i R nie jest bliski. Emerytalne
+    30 000 × 9,76 % = 2 928,00 zł (1 952,00 + 976,00), rentowe 30 000 × 1,5 % = 450,00 zł (300,00 + 150,00)."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "20000")]
+    )
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-B", pozycje=[(umowa_id, "10000")]
+    )
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("23550.00")
+    assert osoba.chorobowe_ub == Decimal("576.98")
+    assert osoba.podstawa_er == Decimal("30000.00")
+    assert osoba.emerytalne_ub == Decimal("2928.00")
+    assert osoba.rentowe_ub == Decimal("450.00")
+
+
+def test_stara_pozycja_bez_podstawy_ponizej_limitu_przechodzi(tmp_path, conn, kontekst):
+    """Pozycja sprzed migracji 0476 (NULL) na 5 000 zł. Suma dobrowolnych podstaw osoby w miesiącu to 5 000 zł, a limit
+    to 23 550 zł, więc przycięta podstawa równa się pełnej: 5 000,00 zł. Składka 5 000 × 2,45 % = 122,50 zł."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "5000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("5000.00")
+    assert osoba.chorobowe_ub == Decimal("122.50")
+
+
+def test_stara_pozycja_bez_podstawy_powyzej_limitu_odmawia_i_wskazuje_liste(tmp_path, conn, kontekst):
+    """Pozycja sprzed migracji 0476 (NULL) na 30 000 zł. Suma dobrowolnych podstaw osoby, 30 000 zł, przekracza limit
+    23 550,00 zł. Nie wiadomo, jak tę pozycję przycięto, więc RCA odmawia i nazywa listę, której dotyczy."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_z_dobrowolnym_chorobowym(cfg, conn, kontekst)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A", pozycje=[(umowa_id, "30000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _rca_osoby(conn)
+
+    assert blad.value.kod == "zus.dra_rca_podstawa_chorobowa"
+    assert "lista nr 8/2026-A" in str(blad.value)
+
+
+def test_pracownik_ponad_limit_ma_rca_bez_zmian(tmp_path, conn, kontekst):
+    """Pracownik z obowiązkową składką chorobową nie ma limitu 250 %: 30 000 zł na umowie o pracę. Pozycja sprzed
+    migracji 0476 (NULL) też idzie w całości i nie jest odmawiana. Ręcznie: podstawa chorobowa 30 000,00 zł,
+    składka 30 000 × 2,45 % = 735,00 zł."""
+    cfg = _cfg(tmp_path)
+    _stopa_od_2025(cfg, conn, kontekst)
+    umowa_id = _osoba(cfg, conn, kontekst, 1)
+    _lista_z_pozycjami(
+        cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026", pozycje=[(umowa_id, "30000")]
+    )
+    _zeruj_podstawe_chorobowa(conn)
+
+    osoba = _rca_osoby(conn)
+
+    assert osoba.podstawa_chorobowa == Decimal("30000.00")
+    assert osoba.chorobowe_ub == Decimal("735.00")
 
 
 def _zlecenie_z_zlozona_dra_za_listopad(cfg, conn, kontekst, *, naleznosc_umowy_tekst: str | None) -> int:

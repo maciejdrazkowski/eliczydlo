@@ -41,6 +41,19 @@ def _grosz(kwota: Decimal) -> Decimal:
     return kwota.quantize(GROSZ, rounding=ROUND_HALF_UP)
 
 
+def dobrowolne_chorobowe(rodzaj: str, zakres: tuple[str, ...]) -> bool:
+    """Dobrowolne chorobowe to zlecenie z chorobowym w zakresie. Kartoteka nie daje obowiązkowego chorobowego
+    ze zlecenia, więc limit 250 % dotyczy tylko takiej umowy."""
+    return rodzaj == "umowa_zlecenia" and "chorobowe" in zakres
+
+
+def limit_chorobowej_250(pierwszy: date) -> Decimal:
+    """Art. 20 ust. 3 u.s.u.s.: 250 % prognozowanego przeciętnego wynagrodzenia na miesiąc od `pierwszy`,
+    zaokrąglone do grosza. Ten sam limit liczy zapis pozycji i odczyt RCA."""
+    prognoza = rejestr_regul.wartosc(rejestr_regul.ZUS_PROGNOZOWANE_WYNAGRODZENIE, pierwszy)
+    return (prognoza * Decimal("2.5")).quantize(GROSZ, rounding=ROUND_HALF_UP)
+
+
 def zaliczka_ryczaltu_nierezydenta(przychod: Decimal, stawki: Stawki) -> Decimal:
     """Zaliczka 20 % z art. 29 ust. 1 pkt 1 PIT od przychodu bez KUP, do pełnych złotych (art. 63 § 1 OP).
     Jedna funkcja dla listy płac i zestawienia IFT: zestawienie czyta zapisaną zaliczkę, a nie liczy drugi raz."""
@@ -302,6 +315,9 @@ class WynikPozycji:
     emerytalne_ubezpieczonego: Decimal
     rentowe_ubezpieczonego: Decimal
     chorobowe_ubezpieczonego: Decimal
+    #: Podstawa, od której policzono składkę chorobową: po przycięciu do limitu dobrowolnego chorobowego, a zero,
+    #: gdy chorobowego nie ma w zakresie. Zapisywana w pozycji, bo RCA nie umie jej odtworzyć z pozostałych kwot.
+    podstawa_chorobowa: Decimal
     podstawa_zdrowotnej: Decimal
     zdrowotna: Decimal
     kup: Decimal
@@ -675,7 +691,9 @@ def wylicz(
         if "emerytalne" in zakres else ZERO
     r_u = _grosz(podstawa_er * stawki.udzial_rentowy_ubezpieczonego) \
         if "rentowe" in zakres else ZERO
-    podstawa_chorobowa = podstawa if limit_chorobowej is None else min(podstawa, limit_chorobowej)
+    podstawa_chorobowa = ZERO
+    if "chorobowe" in zakres:
+        podstawa_chorobowa = podstawa if limit_chorobowej is None else min(podstawa, limit_chorobowej)
     c_u = _grosz(podstawa_chorobowa * stawki.udzial_chorobowy_ubezpieczonego) \
         if "chorobowe" in zakres else ZERO
     spoleczne_u = e_u + r_u + c_u
@@ -953,6 +971,7 @@ def wylicz(
         emerytalne_ubezpieczonego=e_u,
         rentowe_ubezpieczonego=r_u,
         chorobowe_ubezpieczonego=c_u,
+        podstawa_chorobowa=podstawa_chorobowa,
         podstawa_zdrowotnej=podstawa_zdrowotnej,
         zdrowotna=zdrowotna,
         kup=kwota_kup,

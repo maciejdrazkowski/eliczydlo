@@ -185,6 +185,9 @@ class PozycjaListy:
     #: Należność od uczestnika: zaliczka z przychodu PPK po ustaniu umowy, którą płatnik wpłacił z własnych
     #: środków (potwierdzona pozycja). Netto takiej pozycji to 0, a ta kwota nie jest wypłatą. Zero, gdy brak.
     naleznosc_od_uczestnika: Decimal = Decimal("0")
+    #: Podstawa składki chorobowej po przycięciu do limitu, zapisana przy liczeniu. None: pozycja sprzed migracji 0476,
+    #: której przyciętej podstawy program nie zna; RCA ją odtwarza tylko tam, gdzie limit nie został przekroczony.
+    podstawa_chorobowa: Decimal | None = None
 
 
 def wstaw_liste(
@@ -301,6 +304,7 @@ def wstaw_pozycje(
     dni_przepracowane: int | None,
     podstawa_zaliczki: str,
     stan_zatwierdzonych: str,
+    podstawa_chorobowa: Decimal,
     naleznosc_od_uczestnika: Decimal = Decimal("0"),
     rodzaj_152_154: str | None,
     ryczalt_zlecenia: bool,
@@ -317,8 +321,8 @@ def wstaw_pozycje(
     kursor = conn.execute(
         f"INSERT INTO pozycja_listy_plac (lista_plac_id, umowa_placowa_id, {kolumny}, "
         f"data_rachunku, godziny, dni_przepracowane, podstawa_zaliczki, stan_zatwierdzonych, rodzaj_152_154, "
-        f"ryczalt_zlecenia, naleznosc_od_uczestnika) "
-        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?)",
+        f"ryczalt_zlecenia, naleznosc_od_uczestnika, podstawa_chorobowa) "
+        f"VALUES (?, ?, {placeholdery}, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             lista_plac_id,
             umowa_id,
@@ -331,6 +335,7 @@ def wstaw_pozycje(
             rodzaj_152_154,
             int(ryczalt_zlecenia),
             str(naleznosc_od_uczestnika),
+            str(podstawa_chorobowa),
         ),
     )
     return wymagany_lastrowid(kursor)
@@ -360,6 +365,7 @@ _KOLUMNY_ODCZYTU = (
     "rodzaj_152_154",
     "ryczalt_zlecenia",
     "naleznosc_od_uczestnika",
+    "podstawa_chorobowa",
 )
 
 
@@ -370,8 +376,8 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         if nazwa not in _PODZIAL_ZASILKU
     }
     # `kod_tytulu`, `data_rachunku`, `dni_przepracowane`, `podstawa_zaliczki`, `rodzaj_152_154`,
-    # `ryczalt_zlecenia` i `naleznosc_od_uczestnika` są ostatnimi kolumnami zapytania.
-    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, ryczalt, naleznosc = w[-7:]
+    # `ryczalt_zlecenia`, `naleznosc_od_uczestnika` i `podstawa_chorobowa` są ostatnimi kolumnami zapytania.
+    kod_tytulu, data_rachunku, dni, podstawa, rodzaj, ryczalt, naleznosc, chorobowa = w[-8:]
     return PozycjaListy(
         id=int(w[0]),
         lista_plac_id=int(w[1]),
@@ -386,6 +392,7 @@ def _z_wiersza_pozycji(w: tuple) -> PozycjaListy:
         rodzaj_152_154=None if rodzaj is None else str(rodzaj),
         ryczalt_zlecenia=bool(ryczalt),
         naleznosc_od_uczestnika=Decimal(str(naleznosc)),
+        podstawa_chorobowa=None if chorobowa is None else Decimal(str(chorobowa)),
     )
 
 
