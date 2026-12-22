@@ -130,7 +130,7 @@ schemy" — schema, wobec której trzeba walidować, to ta w repo.
 
 ## JPK_ST(1) — ustalenie obowiązku
 
-Piąta schema w tabeli wyżej doszła razem z generatorem `eliczydlo/jpk/st.py`. Zanim powstał, sprawdzono u źródła, czy ten podatnik w ogóle podlega
+Siódma schema w tabeli wyżej doszła razem z generatorem `eliczydlo/jpk/st.py`. Zanim powstał, sprawdzono u źródła, czy ten podatnik w ogóle podlega
 obowiązkowi — bo `JPK_ST` bywa opisywany jako struktura „na żądanie", co jest
 prawdą dla starszych struktur JPK i nieprawdą dla tej.
 
