@@ -968,6 +968,18 @@ def _zapisz_zaplate_bez_rachunku(
             else:
                 nadplata = zaplacone >= brutto_pln
                 opis_brutta = f"dopłaca do faktury już opłaconej (brutto po kursie VAT {brutto_pln} zł)"
+                # Ten sam wpis drugi raz przed pokryciem po kursie VAT to pomyłka, a nie dopłata: podwoiłby wyłączenie
+                # kosztu z art. 22p ustawy o PIT.
+                ta_sama = conn.execute(
+                    "SELECT 1 FROM zaplata_bez_rachunku WHERE faktura_zakupu_id = ? AND data = ? AND kwota = ?",
+                    (faktura_zakupu_id, data.isoformat(), str(kwota)),
+                ).fetchone()
+                if ta_sama is not None:
+                    raise NieprawidloweDaneError(
+                        f"Zapłata {kwota} zł z {data.isoformat()} za fakturę id={faktura_zakupu_id} jest już zapisana. "
+                        "Jeśli tego dnia były dwie takie wpłaty, cofnij zapisaną i wpisz ich sumę jedną kwotą.",
+                        kod="zaplata.juz_zapisana",
+                    )
             if nadplata:
                 raise NieprawidloweDaneError(
                     f"Zapłaty za fakturę id={faktura_zakupu_id} wynoszą już {zaplacone} zł, a ta kwota {kwota} zł "

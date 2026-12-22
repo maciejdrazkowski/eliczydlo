@@ -283,6 +283,28 @@ def test_zaplata_bez_rachunku_waluta_obca_odmawia_dopiero_przy_pokryciu_faktury(
     assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
 
 
+def test_ta_sama_gotowka_za_fakture_w_walucie_drugi_raz_odmawia(conn):
+    """Faktura 5 000 EUR, brutto po kursie VAT 4,30 to 21 500 zł. Gotówka 21 000 zł (kurs dnia zapłaty 4,20) nie pokrywa
+    jeszcze tej kwoty, więc powtórzony wpis przechodził i podwajał wyłączenie kosztu do 42 000 zł."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2027-02-20", "FZ/EUR")
+    conn.execute(
+        "UPDATE faktura_zakupu SET waluta = 'EUR', netto = '5000.00', vat = '0.00', kurs_nbp = '4,3000' WHERE id = ?",
+        (faktura_id,),
+    )
+    kontekst = kontekst_testowy("kontrahenci zaplata bez rachunku")
+    uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+        conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 1), kwota_tekst="21000,00", kontekst=kontekst
+    )
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            conn, faktura_zakupu_id=faktura_id, data=date(2027, 3, 1), kwota_tekst="21000,00", kontekst=kontekst
+        )
+
+    assert blad.value.kod == "zaplata.juz_zapisana"
+    assert conn.execute("SELECT COUNT(*) FROM zaplata_bez_rachunku").fetchone()[0] == 1
+
+
 def test_zaplata_bez_rachunku_zwraca_kwote_z_napisu_z_formularza(conn):
     """Napis z przecinkiem i spacją tysięcy (zapis z okna) daje tę samą kwotę
     co `1234.56`; zwrot to kwota zapisana w bazie."""
