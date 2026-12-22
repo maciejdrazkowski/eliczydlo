@@ -499,22 +499,53 @@ class EkranFakturySprzedazy(QWidget):
                 self, "Doślij do KSeF", "Brak faktur w trybie offline czekających na dosłanie."
             )
             return
-        wiersze = []
+        QMessageBox.information(self, "Doślij do KSeF", self._tekst_wyniku_dosylki(pozycje))
+
+    @staticmethod
+    def _tekst_wyniku_dosylki(pozycje) -> str:
+        """Tekst okna po dosyłce. Czyta te same pola co CLI (`__main__._wypisz_pozycje_dosylki`):
+        brak wpisu KPiR, brak dekretu, błąd domknięcia, odmowa odświeżenia PDF i ostrzeżenia o sekretach
+        są widoczne. Zdanie o kolumnie 3 pada tylko przy pozycji, w której kolumnę faktycznie uzupełniono."""
+        linie: list[str] = []
+        ostrzezenia = next(
+            (p.dosylka.ostrzezenia_bezpieczenstwa for p in pozycje if p.dosylka.ostrzezenia_bezpieczenstwa),
+            (),
+        )
+        linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in ostrzezenia]
         for pozycja in pozycje:
             wynik = pozycja.dosylka
+            if wynik.status == "pominieta":
+                linie.append(f"{wynik.numer}: POMINIĘTA ({wynik.powod_pominiecia})")
+                continue
             zdanie = f"{wynik.numer}: {wynik.status}"
             if wynik.nr_ksef:
                 zdanie += f", numer KSeF {wynik.nr_ksef}"
-            if wynik.powod_pominiecia:
-                zdanie += f" (pominięta: {wynik.powod_pominiecia})"
             if wynik.powod_odrzucenia:
-                zdanie += f" ({wynik.powod_odrzucenia})"
-            wiersze.append(zdanie)
-        QMessageBox.information(
-            self,
-            "Doślij do KSeF",
-            "\n".join(wiersze) + "\nDowód: wpisy w dzienniku zdarzeń i numery KSeF w kolumnie 3 KPiR.",
-        )
+                zdanie += f" (odrzucona przez KSeF: {wynik.powod_odrzucenia})"
+            linie.append(zdanie)
+            if pozycja.blad_domkniecia:
+                linie.append(
+                    f"  BŁĄD: kolumna 3 KPiR i eksport NIE domknięte: {pozycja.blad_domkniecia}. Ponów dosyłkę."
+                )
+            elif wynik.nr_ksef and pozycja.brak_wpisu_kpir:
+                linie.append(
+                    "  UWAGA: brak wpisu KPiR — kolumna 3 NIE uzupełniona. "
+                    "Dopisz wpisy przyciskiem „Dokończ księgowanie”."
+                )
+            elif wynik.nr_ksef and pozycja.brak_dekretu:
+                linie.append(
+                    "  UWAGA: faktury nie ma w księgach (brak dekretu) — kolumna 3 NIE uzupełniona. "
+                    "Dokończ przyciskiem „Dokończ księgowanie”."
+                )
+            elif pozycja.uzupelniono_teraz:
+                linie.append(f"  Kolumna 3 KPiR uzupełniona numerem KSeF {wynik.nr_ksef}.")
+            elif pozycja.kolumna_juz_wypelniona:
+                linie.append("  Kolumna 3 KPiR była już uzupełniona.")
+            if pozycja.wizualizacja.zapisano:
+                linie.append("  PDF odświeżony numerem KSeF.")
+            elif pozycja.wizualizacja.powod_odmowy:
+                linie.append(f"  UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {pozycja.wizualizacja.powod_odmowy}")
+        return "\n".join(linie) + "\nDowód: wpisy w dzienniku zdarzeń."
 
     def _przypadek_offline(self) -> None:
         """Przypadek i data zakończenia przyczyny dla zaznaczonej faktury offline:

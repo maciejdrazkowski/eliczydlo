@@ -8,7 +8,7 @@ WYŁĄCZNIE przełożenie argumentów na wywołanie funkcji domenowej — zero
 logiki, zero decyzji, żeby kolejka wątku roboczego mogła wołać wszystko
 jednym, jednolitym protokołem.
 
-CZTERNAŚCIE wyjątków, nazwanych i policzonych.
+SZESNAŚCIE wyjątków, nazwanych i policzonych.
 
 1. `pobierz_faktury_sprzedazy` — dwie funkcje liczące braki faktury.
 2. `dokoncz_ksiegowanie` — wpis KPiR albo dekret z rozrachunkiem.
@@ -35,10 +35,15 @@ CZTERNAŚCIE wyjątków, nazwanych i policzonych.
    jako argument, bo ta warstwa nie widzi `cfg`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
 12. `zapisz_zmiane_interpretacji` — od daty zmiany liczy się ochrona z art. 14k-14m Ordynacji. Tor idzie
    do `uslugi.ordynacja` jako `ksiegi_handlowe`; adapter tylko przekazuje predykat, nie wybiera kompozycji.
-13. `pobierz_plan_odpisow` — plan odpisów: spółka dostaje raty bilansowe z `uslugi.ksiegi`, KPiR plan
-   z podatkowej stawki. Tor wybiera `prowadzi_ksiegi_handlowe`, bo to dwa różne obliczenia.
-14. `stornuj_odpis` — storno odpisu KPiR za miesiąc; spółka dostaje odmowę z drogą przez storno
-   dekretu. Tor wybiera `prowadzi_ksiegi_handlowe`, bo księga handlowa nie ma wpisu KPiR.
+13. `sprawdz_zaliczke_z_formularza` — odmowy ZAL i ROZ przed kolejką: termin ROZ wymaga tylko spółka
+    (rozrachunek z odbiorcą), więc to sprawdzenie pyta o tor tak samo, jak wystawienie w punkcie 8.
+14. `_odmow_9a_w_spolce` — potwierdzenie art. 9a z formularza: spółka (księgi handlowe, CIT) dostaje odmowę,
+    JDG przechodzi. Woła ją `wystaw_zaliczke_lub_rozliczenie` (punkt 8) i `sprawdz_zaliczke_z_formularza` (punkt 13),
+    więc pytanie o tor idzie tym samym predykatem `prowadzi_ksiegi_handlowe`.
+15. `pobierz_plan_odpisow` — plan odpisów: spółka dostaje raty bilansowe z `uslugi.ksiegi`, KPiR plan
+    z podatkowej stawki. Tor wybiera `prowadzi_ksiegi_handlowe`, bo to dwa różne obliczenia.
+16. `stornuj_odpis` — storno odpisu KPiR za miesiąc; spółka dostaje odmowę z drogą przez storno
+    dekretu. Tor wybiera `prowadzi_ksiegi_handlowe`, bo księga handlowa nie ma wpisu KPiR.
 
 Każdy z nich wybiera kompozycję toru księgowego po `cfg`, bo tor KPiR i
 tor ksiąg rachunkowych mają dla tych czynności DWIE różne kompozycje w
@@ -46,7 +51,7 @@ warstwie usług, a żadna z nich nie ma prawa zawołać drugiej —
 uzasadnienie w docstringach tamtych funkcji. Wybór jest tam, gdzie w
 wierszu poleceń: w powłoce, nie w module domenowym. Pytanie o tor idzie
 w KAŻDYM z nich przez `uslugi.ksiegi_dokumenty.prowadzi_ksiegi_handlowe`
-— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi czternastoma
+— jeden predykat, nie `cfg.rodzaj_ksiegi`. Poza tymi szesnastoma
 miejscami zasada „zero decyzji" obowiązuje bez wyjątku, a zupełności tej
 listy pilnuje `test_architektura.py`.
 
@@ -981,7 +986,8 @@ def _sprawdz_zestaw_zaliczkowy(
     zaliczka: DaneZaliczkiFaktury | None,
     zaliczki_ids: tuple[int, ...],
 ) -> None:
-    """Zestaw ZAL albo ROZ sprawdza zapis i podgląd tym samym kodem, więc zły zestaw odmawia w obu miejscach tak samo."""
+    """Zestaw ZAL albo ROZ sprawdzają zapis, podgląd i sprawdzenie przed kolejką tym samym kodem, więc zły zestaw
+    odmawia wszędzie tak samo."""
     if rodzaj == "ZAL" and termin is not None:
         raise FakturyError(
             "Faktura ZAL nie ma terminu płatności: zapłata zaliczki jest już otrzymana.",
@@ -999,6 +1005,17 @@ def _sprawdz_zestaw_zaliczkowy(
                 "Faktura ROZ wymaga listy zaliczek do rozliczenia i nie przyjmuje kwoty zaliczki.",
                 kod="faktury.rozliczenie_zly_zestaw",
             )
+
+
+def _odmow_9a_w_spolce(cfg: Konfiguracja, potwierdzono_9a: bool) -> None:
+    """Art. 9a nie dotyczy ksiąg rachunkowych: potwierdzenie z formularza odmawia przed numerem, tak samo
+    w oknie, na stronie i w CLI."""
+    if potwierdzono_9a and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        raise FakturyError(
+            "Potwierdzenie art. 9a nie dotyczy ksiąg rachunkowych: art. 9a ust. 3 ustawy o PIT chroni "
+            "prawo do podatku liniowego osoby fizycznej, a ten podmiot płaci CIT.",
+            kod="faktury.potwierdzenie_9a_nie_dotyczy",
+        )
 
 
 def _dolacz_zaliczke_lub_rozliczenie(
@@ -1059,13 +1076,8 @@ def wystaw_zaliczke_lub_rozliczenie(
     _sprawdz_zestaw_zaliczkowy(rodzaj, termin, zaliczka, zaliczki_ids)
     zbuduj = _dolacz_zaliczke_lub_rozliczenie(conn, rodzaj, zaliczka, zaliczki_ids, zbuduj_dane)
 
+    _odmow_9a_w_spolce(cfg, potwierdzono_9a)
     if uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
-        if potwierdzono_9a:
-            raise FakturyError(
-                "Potwierdzenie art. 9a nie dotyczy ksiąg rachunkowych: art. 9a ust. 3 ustawy o PIT chroni "
-                "prawo do podatku liniowego osoby fizycznej, a ten podmiot płaci CIT.",
-                kod="faktury.potwierdzenie_9a_nie_dotyczy",
-            )
         return uslugi_ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
             cfg,
             conn,
@@ -1183,6 +1195,125 @@ def _zaliczka_lub_zaliczki_z_formularza(
     return pola, None, tuple(ids)
 
 
+@dataclass(frozen=True)
+class _ZaliczkaPrzygotowana:
+    """Dane ZAL albo ROZ po odmowach z napisów formularza: to, co wystawienie bierze przed rezerwacją numeru."""
+
+    rodzaj: Literal["ZAL", "ROZ"]
+    zbuduj_dane: Callable[[str], DaneFaktury]
+    zaliczka: DaneZaliczkiFaktury | None
+    zaliczki_ids: tuple[int, ...]
+    termin: date | None
+    gtu: frozenset[str]
+
+
+def _przygotuj_zaliczke_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rodzaj: str,
+    nabywca_nip: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+    kwota_zaplaty: str | None,
+    stawka: str | None,
+    data_otrzymania: str | None,
+    zaliczki: str,
+    termin: str,
+    gtu: str,
+) -> _ZaliczkaPrzygotowana:
+    """Napisy formularza ZAL i ROZ na typy domenowe. Każda odmowa danych pada tutaj, PRZED rezerwacją numeru,
+    i ta funkcja niczego nie zapisuje ani nie idzie w sieć. Wystawienie i sprawdzenie przed kolejką wołają ją obie."""
+    if rodzaj not in ("ZAL", "ROZ"):
+        raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
+    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
+    rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
+    # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
+    # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
+    # toru sprzedaży z kursami NBP (migracja 0065). Pola nagłówka wymagane od
+    # main (`waluta`, `nabywca_kod_kraju`, `nabywca_rodzaj_id`) podaje więc TEN
+    # adapter: brak pola w formularzu znaczy krajowa PLN/PL/nip, a wartość
+    # sprzeczna to odmowa PRZED rezerwacją numeru, nie cicha zamiana (reguła 5).
+    pola = _pola_krajowe_zaliczki(pola)
+    kody_gtu = kody_gtu_z_formularza(gtu)
+    pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
+        conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
+    )
+    # Termin z formularza idzie RAZEM do XML (`Platnosc/TerminPlatnosci`) i do rozrachunku spółki.
+    # Gdy trafi tylko do rozrachunku, faktura ROZ wychodzi do KSeF bez terminu (C139#5).
+    termin_dane = _data_terminu(termin)
+    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
+        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
+    )
+    return _ZaliczkaPrzygotowana(
+        rodzaj=rodzaj_zawezony,
+        zbuduj_dane=zbuduj_dane,
+        zaliczka=zaliczka,
+        zaliczki_ids=zaliczki_ids,
+        termin=termin_dane,
+        gtu=kody_gtu,
+    )
+
+
+def sprawdz_zaliczke_z_formularza(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    rok: int,
+    rodzaj: str,
+    nabywca_nip: str,
+    srodowisko: str,
+    pola: dict[str, Any],
+    pozycje: list[dict[str, Any]],
+    kwota_zaplaty: str | None = None,
+    stawka: str | None = None,
+    data_otrzymania: str | None = None,
+    zaliczki: str = "",
+    termin: str = "",
+    gtu: str = "",
+    potwierdzono_9a: bool = False,
+) -> None:
+    """Odmowy ZAL i ROZ przed kolejką: to, co `wystaw_zaliczke_lub_rozliczenie` sprawdza PRZED numerem, bez
+    zapisu i bez sieci (dane, art. 9a, zaliczki, termin ROZ w spółce). Strona woła to
+    przed zleceniem, więc odmowa wraca do formularza i nie zużywa tokenu operacji. Worker sprawdza te same
+    warunki ponownie przed numerem."""
+    przygotowana = _przygotuj_zaliczke_z_formularza(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        nabywca_nip=nabywca_nip,
+        pola=pola,
+        pozycje=pozycje,
+        kwota_zaplaty=kwota_zaplaty,
+        stawka=stawka,
+        data_otrzymania=data_otrzymania,
+        zaliczki=zaliczki,
+        termin=termin,
+        gtu=gtu,
+    )
+    _sprawdz_zestaw_zaliczkowy(
+        przygotowana.rodzaj, przygotowana.termin, przygotowana.zaliczka, przygotowana.zaliczki_ids
+    )
+    zbuduj = _dolacz_zaliczke_lub_rozliczenie(
+        conn, przygotowana.rodzaj, przygotowana.zaliczka, przygotowana.zaliczki_ids, przygotowana.zbuduj_dane
+    )
+    # Odmowy danych (stawka wobec pozycji, załącznik 15, zaliczki ponad zamówienie) padają w `zbuduj`, a ten sam
+    # numer kształtu co `wystaw` daje treść, na której sprawdza się zaliczki i tożsamość nabywcy.
+    probe = zbuduj(f"{przygotowana.rodzaj}/{rok}/0")
+    _odmow_9a_w_spolce(cfg, potwierdzono_9a)
+    stop_9a_sprawdz(nabywca_nip, cfg.nip_pracodawcow, potwierdzono=potwierdzono_9a)
+    if przygotowana.rodzaj == "ROZ" and uslugi_ksiegi_dokumenty.prowadzi_ksiegi_handlowe(cfg):
+        uslugi_ksiegi_dokumenty.wymagaj_terminu_roz(przygotowana.rodzaj, przygotowana.termin)
+    uslugi_faktury.sprawdz_zaliczki_przed_numerem(
+        conn,
+        przygotowana.rodzaj,
+        przygotowana.zaliczki_ids,
+        nabywca_nip=nabywca_nip,
+        probe=probe,
+        rok=rok,
+    )
+
+
 def wystaw_zaliczke_z_formularza(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1209,40 +1340,33 @@ def wystaw_zaliczke_z_formularza(
     `wystaw_fakture_z_formularza` dla FV. Napisy zamienia na typy domenowe PRZED rezerwacją numeru;
     zły format kwoty, daty albo numeru zaliczki to odmowa, nie wartość domyślna (reguła 5).
     Data sprzedaży zaliczki (P_6) to data otrzymania zapłaty, a pusta data sprzedaży ROZ to data wystawienia."""
-    if rodzaj not in ("ZAL", "ROZ"):
-        raise BladFormularzaFakturyError("rodzaj", f"musi być ZAL albo ROZ, otrzymano {rodzaj!r}.")
-    sprawdz_zaliczke_wobec_art19a(rodzaj, _wartosc_logiczna("usluga_art19a_5pkt4", pola.get("usluga_art19a_5pkt4", False)))
-    rodzaj_zawezony: Literal["ZAL", "ROZ"] = "ZAL" if rodzaj == "ZAL" else "ROZ"
-    # Tor zaliczek w tym programie jest KRAJOWY: kwoty zaliczki są w złotych
-    # (art. 106f ustawy o VAT), a waluta obca i nabywca zagraniczny należą do
-    # toru sprzedaży z kursami NBP (migracja 0065). Pola nagłówka wymagane od
-    # main (`waluta`, `nabywca_kod_kraju`, `nabywca_rodzaj_id`) podaje więc TEN
-    # adapter: brak pola w formularzu znaczy krajowa PLN/PL/nip, a wartość
-    # sprzeczna to odmowa PRZED rezerwacją numeru, nie cicha zamiana (reguła 5).
-    pola = _pola_krajowe_zaliczki(pola)
-    kody_gtu = kody_gtu_z_formularza(gtu)
-    pola, zaliczka, zaliczki_ids = _zaliczka_lub_zaliczki_z_formularza(
-        conn, rodzaj, pola, kwota_zaplaty, stawka, data_otrzymania, zaliczki
-    )
-    # Termin z formularza idzie RAZEM do XML (`Platnosc/TerminPlatnosci`) i do rozrachunku spółki.
-    # Gdy trafi tylko do rozrachunku, faktura ROZ wychodzi do KSeF bez terminu (C139#5).
-    termin_dane = _data_terminu(termin)
-    zbuduj_dane, _pozycje = _przygotuj_dane_z_formularza(
-        cfg, nabywca_nip=nabywca_nip, pola=pola, pozycje=pozycje, termin=termin_dane
+    przygotowana = _przygotuj_zaliczke_z_formularza(
+        cfg,
+        conn,
+        rodzaj=rodzaj,
+        nabywca_nip=nabywca_nip,
+        pola=pola,
+        pozycje=pozycje,
+        kwota_zaplaty=kwota_zaplaty,
+        stawka=stawka,
+        data_otrzymania=data_otrzymania,
+        zaliczki=zaliczki,
+        termin=termin,
+        gtu=gtu,
     )
     return wystaw_zaliczke_lub_rozliczenie(
         cfg,
         conn,
-        zbuduj_dane,
+        przygotowana.zbuduj_dane,
         kontekst=kontekst,
-        rodzaj=rodzaj_zawezony,
+        rodzaj=przygotowana.rodzaj,
         rok=rok,
         nabywca_nip=nabywca_nip,
         srodowisko=srodowisko,
-        zaliczka=zaliczka,
-        zaliczki_ids=zaliczki_ids,
-        termin=termin_dane,
-        gtu=kody_gtu,
+        zaliczka=przygotowana.zaliczka,
+        zaliczki_ids=przygotowana.zaliczki_ids,
+        termin=przygotowana.termin,
+        gtu=przygotowana.gtu,
         tp=tp,
         potwierdzono_9a=potwierdzono_9a,
         tryb=tryb,

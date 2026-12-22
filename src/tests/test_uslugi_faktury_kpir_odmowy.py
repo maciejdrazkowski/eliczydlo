@@ -360,6 +360,40 @@ def test_odmowa_kpir_po_wysylce_wraca_wynikiem_a_rejestr_vat_zostaje(conn, cfg, 
     assert braki[0].brak_kpir is True and braki[0].brak_rejestru_vat is False
 
 
+def test_cli_dokonczenie_wola_usluge_zgodnie_z_jej_sygnatura(monkeypatch, capsys):
+    """Stub ma sygnaturę `uslugi.faktury.dokoncz_ksiegowanie`, więc argument spoza niej albo brakujący kończy się
+    TypeError. Bez `--gtu` i `--tp` CLI oddaje usłudze `None` (obowiązują oznaczenia zapisane przy fakturze) i
+    wypisuje domknięcie."""
+    import argparse
+    import sqlite3
+    from types import SimpleNamespace
+
+    from eliczydlo import __main__ as cli
+    from eliczydlo.uslugi import ksiegi_dokumenty
+
+    def usluga_kpir(cfg, conn, faktura_id, *, kontekst, gtu=None, tp=None):
+        assert (gtu, tp) == (None, None)
+        return SimpleNamespace(
+            faktura=SimpleNamespace(numer="FV/2026/7"),
+            odmowa_kpir=None,
+            kpir_wpis_id=3,
+            rejestr_vat_id=4,
+            wizualizacja=None,
+            eksport=[],
+        )
+
+    monkeypatch.setattr(uslugi_faktury, "dokoncz_ksiegowanie", usluga_kpir)
+    monkeypatch.setattr(ksiegi_dokumenty, "prowadzi_ksiegi_handlowe", lambda cfg: False)
+    monkeypatch.setattr(cli, "_otworz_baze", lambda args: (SimpleNamespace(), sqlite3.connect(":memory:")))
+    monkeypatch.setattr(cli, "_kontekst", lambda cfg, opis: None)
+    monkeypatch.setattr(cli, "_wypisz_wizualizacje", lambda wizualizacja: None)
+
+    kod = cli._polecenie_faktury_dokoncz_ksiegowanie(argparse.Namespace(faktura=7, termin=None, gtu=None, tp=None))
+
+    assert kod == 0
+    assert "Domknięto księgowanie faktury FV/2026/7." in capsys.readouterr().out
+
+
 def test_zastrzezenie_po_wysylce_laczy_odmowe_i_niedokonczenie():
     """Okna i strona czytają zastrzeżenie jedną funkcją: odmowa KPiR i niedokończony zapis idą razem,
     a wynik bez obu nie budzi żadnego ostrzeżenia. Spółka nie ma `odmowa_kpir`, więc brak pola nie jest błędem."""

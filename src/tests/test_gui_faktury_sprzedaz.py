@@ -1430,7 +1430,12 @@ def test_anulowanie_dialogu_wezwania_nie_zleca_niczego(
     with pomost_zadan.czekaj_na(qtbot, "faktury_sprzedazy_wezwanie_przygotuj"):
         ekran._przycisk_wezwanie.click()
 
+    # Zlecenie wystawienia idzie przez `_kontekst.wyslij` i od razu podbija licznik zleceń w locie, a anulowanie
+    # wraca PRZED tym (`_pokaz_wezwanie`). Sprawdzamy stan ekranu po powrocie handlera, a nie zaraz po sygnale
+    # przygotowania, bo wtedy wątek wystawienia może jeszcze nie wystartować. Bez bramki anulowania licznik jest 1.
     assert wystawienia == []
+    assert ekran._zlecenia_w_locie == 0
+    assert ekran._zajety is False
     assert not (cfg.sciezka("biezace") / "2026" / "wezwania").exists()
 
 
