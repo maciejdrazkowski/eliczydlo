@@ -261,6 +261,12 @@ def przyjmij_srodek_trwaly(
             "Dla WNiP wybierz metodę liniową.",
             kod="kpir.metoda_niedozwolona",
         )
+    if kst_slownik.grunt_bez_wykazu(kst):
+        raise KpirError(
+            "Grunty nie podlegają amortyzacji (art. 22c pkt 1 ustawy o PIT), więc składnik z tym symbolem KŚT "
+            "nie przyjmuje się z odpisami. Amortyzowane są tylko pozycje Wykazu, np. plantacje.",
+            kod="kpir.grunt_nieamortyzowany",
+        )
     _sprawdz_metode(metoda, kst, samochod, uprawnienie_jednorazowe)
     if metoda == "degresywna":
         _sprawdz_wspolczynnik_degresywny(data_przyjecia)
@@ -958,6 +964,23 @@ def wpisy_faktur_do_zbycia(conn: sqlite3.Connection) -> tuple[WpisFakturyDoZbyci
     return tuple(wynik)
 
 
+def opis_zapisu_zbycia(zbycie: WynikZbycia) -> str:
+    """Zdania o zapisie zbycia dla okna i strony, ten sam skutek co wypis CLI. Bez nowego wpisu KPiR
+    nie pisze się `id=None`, a koszt pominięty przy przyczynie innej niż odpłatne zbycie idzie jako
+    ostrzeżenie: wartość niezamortyzowana wtedy nie trafia do księgi i użytkownik sam decyduje."""
+    if zbycie.kpir_wpis_id is None:
+        zdania = ["Zbycie zapisane bez nowego wpisu w KPiR."]
+    else:
+        zdania = [f"Zbycie zapisane (kpir_wpis id={zbycie.kpir_wpis_id})."]
+    if zbycie.wylaczenie_id is not None:
+        zdania.append(
+            "Przychód i koszt WYŁĄCZONE z podstawy składki zdrowotnej (art. 81 ust. 2zd pkt 3 u.ś.o.z.)."
+        )
+    if zbycie.koszt_pominiety_powod:
+        zdania.append(f"UWAGA: {zbycie.koszt_pominiety_powod}")
+    return " ".join(zdania)
+
+
 def zbadz_skladnik(
     conn: sqlite3.Connection,
     srodek_trwaly_id: int,
@@ -1347,17 +1370,10 @@ class WierszSrodkaTrwalego:
     przyczyna_zbycia: str | None = None
 
 
-def _odpis_miesieczny_wiersza(
-    conn: sqlite3.Connection,
-    srodek_trwaly_id: int,
-    metoda: str,
-    wartosc: Decimal,
-    stawka: Decimal,
-) -> Decimal:
-    """Odpis miesięczny pokazywany w ewidencji. Przy liniowej to rata z art. 22i; przy
-    degresywnej i jednorazowej pierwszy odpis planu, bo rata liniowa byłaby tam nieprawdą."""
-    if metoda == "liniowa":
-        return odpis_miesieczny(wartosc, stawka)
+def _odpis_miesieczny_wiersza(conn: sqlite3.Connection, srodek_trwaly_id: int) -> Decimal:
+    """Odpis miesięczny pokazywany w ewidencji: pierwszy odpis planu, dla każdej metody. Przy metodzie
+    liniowej plan niesie zmiany stawki na rok (art. 22i ust. 9), więc rata z samej stawki bazowej
+    byłaby w ewidencji inna niż ta, którą księguje się w danym roku."""
     plan = plan_odpisow(conn, srodek_trwaly_id)
     return plan[0].kwota if plan else Decimal("0")
 
@@ -1394,9 +1410,7 @@ def wszystkie_srodki_trwale(conn: sqlite3.Connection) -> tuple[WierszSrodkaTrwal
                 wartosc_poczatkowa=wartosc,
                 metoda_amortyzacji=w["metoda_amortyzacji"],
                 stawka_amortyzacji_roczna=stawka,
-                odpis_miesieczny=_odpis_miesieczny_wiersza(
-                    conn, w["id"], w["metoda_amortyzacji"], wartosc, stawka
-                ),
+                odpis_miesieczny=_odpis_miesieczny_wiersza(conn, w["id"]),
                 dotychczasowe_odpisy=dotychczasowe,
                 wartosc_netto=wartosc - dotychczasowe,
                 data_zbycia=w["data_zbycia"],
@@ -1742,7 +1756,6 @@ def karta_skladnika(
     if srodek is None:
         raise ValueError(f"Brak środka trwałego id={srodek_trwaly_id}")
 
-    wartosc = Decimal(srodek["wartosc_poczatkowa"])
     stawka = Decimal(srodek["stawka_amortyzacji_roczna"])
     plan = plan_odpisow(conn, srodek_trwaly_id)
 
@@ -1764,14 +1777,8 @@ def karta_skladnika(
         stawka_amortyzacji_roczna_tekst=_procent_tekst(stawka),
         kst=srodek["kst"],
         kst_nazwa_grupy=kst_slownik.nazwa_grupy(srodek["kst"]),
-        okres_amortyzacji_rat=(
-            liczba_rat(wartosc, stawka) if srodek["metoda_amortyzacji"] == "liniowa" else len(plan)
-        ),
-        odpis_miesieczny_tekst=str(
-            _odpis_miesieczny_wiersza(
-                conn, srodek_trwaly_id, srodek["metoda_amortyzacji"], wartosc, stawka
-            )
-        ),
+        okres_amortyzacji_rat=len(plan),
+        odpis_miesieczny_tekst=str(_odpis_miesieczny_wiersza(conn, srodek_trwaly_id)),
         miesiac_pierwszego_odpisu=(
             plan[0].miesiac
             if srodek["metoda_amortyzacji"] == "jednorazowa" and plan

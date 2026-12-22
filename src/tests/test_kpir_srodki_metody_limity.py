@@ -720,6 +720,36 @@ def test_wnip_bez_stawki_jest_odmowa_a_nie_stawka_z_wykazu(conn: sqlite3.Connect
 # --- WNiP: okresy minimalne z art. 22m ust. 1 (rejestr reguł, z podstawą przy każdej) ---
 
 
+def test_grunt_nie_przyjmuje_sie_z_odpisami_nawet_ze_stawka(conn: sqlite3.Connection):
+    # Art. 22c pkt 1: grunty nie podlegają amortyzacji. Symbol 011 z grupy 0 nie ma pozycji w Wykazie,
+    # więc odmowa idzie też przy stawce podanej wprost. Plantacja 010 jest w Wykazie i przyjmuje się.
+    with pytest.raises(KpirError) as blad:
+        srodki_trwale.przyjmij_srodek_trwaly(
+            conn, "Działka", "011", date(2026, 7, 15), Decimal("90000"), Decimal("0.10")
+        )
+    assert blad.value.kod == "kpir.grunt_nieamortyzowany"
+    assert conn.execute("SELECT COUNT(*) FROM srodek_trwaly").fetchone()[0] == 0
+    assert srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Plantacja wikliny", "010", date(2026, 7, 15), Decimal("9000"), Decimal("0.10")
+    ) > 0
+
+
+def test_karta_liniowej_pokazuje_plan_ze_zmiana_stawki_na_rok(conn: sqlite3.Connection):
+    # Ręcznie: 120 000 zł × 20 % / 12 = 2 000 zł miesięcznie; przyjęcie 15.07.2026, pierwszy odpis w sierpniu.
+    # 2026 (sierpień–grudzień): 5 × 2 000 = 10 000 zł. Od 2027 stawka 10 %: 120 000 − 10 000 = 110 000 zł,
+    # czyli 110 rat po 1 000 zł. Razem 115 rat, ostatnia w lutym 2036. Karta ze stawki bazowej dawała 60 rat.
+    srodek_id = srodki_trwale.przyjmij_srodek_trwaly(
+        conn, "Maszyna", "491", date(2026, 7, 15), Decimal("120000"), Decimal("0.20")
+    )
+    conn.execute(
+        "INSERT INTO srodek_stawka_roku (srodek_trwaly_id, rok, stawka) VALUES (?, 2027, '0.10')", (srodek_id,)
+    )
+    karta = srodki_trwale.karta_skladnika(conn, srodek_id)
+    assert karta.okres_amortyzacji_rat == 115
+    assert karta.odpis_miesieczny_tekst == "2000.00"
+    assert karta.miesiac_ostatniego_odpisu == "2036-02"
+
+
 def _wnip(conn: sqlite3.Connection, stawka: str, rodzaj: str | None, *, uzywany: bool = False) -> int:
     return srodki_trwale.przyjmij_srodek_trwaly(
         conn,
