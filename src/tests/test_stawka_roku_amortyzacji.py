@@ -384,19 +384,21 @@ def test_zmiana_na_rok_wezszego_ze_stawka_spoza_wykazu_odmawia():
 
 def test_powrot_do_stawki_z_wykazu_usuwa_zapisana_zmiane(conn, cfg_jdg):
     # Literówka 2 % zamiast 20 % na 2027, potem cofnięcie do stawki z Wykazu (803: 14 %). Wpis na rok znika,
-    # a plan 2027 liczy się z 14 %: 100 000 × 14 % / 12 = 1 166,666… → 1 166,67 zł; grudzień wyrównuje rok
-    # do 14 000,00 zł (1 166,67 × 11 = 12 833,37; 14 000,00 − 12 833,37 = 1 166,63 zł).
+    # więc plan 2027 wraca do planu sprzed zmiany: bez zmiany stawki rata to 100 000 × 14 % / 12 = 1 166,666… → 1 166,67 zł
+    # w każdym miesiącu (grudniowe wyrównanie działa tylko w roku ze zmienioną stawką, `rozklad_liniowy`).
     srodek_id = _maszyna(conn)
+    plan_przed_zmiana = kpir_srodki_trwale.plan_odpisow(conn, srodek_id)
     _zmien(cfg_jdg, conn, srodek_id, 2027, "0.02")
     _zmien(cfg_jdg, conn, srodek_id, 2027, "0.14")
 
     assert conn.execute(
         "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
     ).fetchone()[0] == 0
+    assert kpir_srodki_trwale.plan_odpisow(conn, srodek_id) == plan_przed_zmiana
     kwoty = [kwota for _, kwota in _plan_roku(conn, srodek_id, 2027)]
+    assert len(kwoty) == 12
     assert kwoty[0] == Decimal("1166.67")
-    assert kwoty[-1] == Decimal("1166.63")
-    assert sum(kwoty) == Decimal("14000.00")
+    assert kwoty[-1] == Decimal("1166.67")
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zmiana_stawki_amortyzacji_na_rok'"
     ).fetchone()[0] == 2

@@ -171,12 +171,34 @@ def test_cli_serwis_migruj(tmp_path, capsys):
     wyjscie = capsys.readouterr().out
     assert "Zastosowano migracji: 2" in wyjscie
     assert set(brakujace) <= _migracje_w(_baza(tmp_path))
-    assert len(list((tmp_path / "dane" / "backup").glob("eliczydlo-*.db"))) == 1
+    zrzuty = list((tmp_path / "dane" / "backup").glob("eliczydlo-*.db"))
+    assert len(zrzuty) == 1
 
-    # drugi bieg: nic do migrowania, żadnego nowego zrzutu
+    # Wpis dziennika ma pisać polecenie CLI (nie ręczne wywołanie usługi): obie migracje i nazwa zrzutu.
+    conn = sqlite3.connect(_baza(tmp_path))
+    try:
+        wpisy = [r[0] for r in conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = ?",
+            (przeniesienie.OPERACJA_MIGRACJI,),
+        )]
+    finally:
+        conn.close()
+    assert len(wpisy) == 1
+    assert all(m in wpisy[0] for m in brakujace)
+    assert zrzuty[0].name in wpisy[0]
+
+    # drugi bieg: nic do migrowania, żadnego nowego zrzutu ani wpisu
     assert main(["--config", str(plik), "serwis", "migruj"]) == 0
     assert "Baza aktualna" in capsys.readouterr().out
     assert len(list((tmp_path / "dane" / "backup").glob("eliczydlo-*.db"))) == 1
+    conn = sqlite3.connect(_baza(tmp_path))
+    try:
+        assert conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?",
+            (przeniesienie.OPERACJA_MIGRACJI,),
+        ).fetchone()[0] == 1
+    finally:
+        conn.close()
 
 
 def test_cli_serwis_migruj_z_wzglednym_configiem(tmp_path, capsys, monkeypatch):

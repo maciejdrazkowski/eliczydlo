@@ -81,7 +81,12 @@ def test_nieznane_kwoty_zamkniecia_zostaja_napisem_uslugi_a_nie_zerem(klient, cs
     assert pods.poza_zakresem_ksiegi and pods.razem is None and set(pods.kwoty_dec) == {None}
     tekst = tekst_strony(klient.get(f"/zamkniecie?okres={okres}"))
     assert f"Razem: {pods.razem_tekst}" in tekst
-    assert "0,00" not in tekst.split("Razem:", 1)[1].split("Zasady", 1)[0]
+    # Tabela kwot stoi przed „Razem:”, więc sprawdzamy całą sekcję „Kwoty miesiąca”, nie tekst po sumie.
+    assert pods.kwoty and "Kwoty miesiąca" in tekst
+    sekcja = tekst.split("Kwoty miesiąca", 1)[1].split("Razem:", 1)[0]
+    assert "0,00" not in sekcja
+    for nazwa, kwota_tekst in pods.kwoty:
+        assert f"{nazwa} {kwota_tekst}" in sekcja
 
 @pokrywa_mutacje("domknij_miesiac")
 def test_zamkniecie_miesiaca_kpir_zostawia_wiersz_i_zamkniecia_csv(klient, csrf_sesji, ustawienia, baza_ksiegowa):

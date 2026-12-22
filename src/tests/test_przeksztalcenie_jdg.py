@@ -131,6 +131,7 @@ def test_data_wpisu_nie_moze_wypasc_na_wpis_kpir_ani_po_nim(tmp_path, conn: sqli
         nip_kontrahenta="1111111111",
         nazwa_kontrahenta="Gmina Testowa",
         opis="Faktura 2",
+        nr_dowodu="FV 2/TEST",
         kwota_netto=Decimal("500.50"),
         nip_pracodawcow=[],
     )

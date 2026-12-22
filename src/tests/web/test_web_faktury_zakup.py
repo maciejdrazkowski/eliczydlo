@@ -1245,6 +1245,41 @@ def test_podsumowanie_pull_pokazuje_bledy_identyfikatorow_zbiorczych():
     assert "OSTRZEŻENIE (identyfikatory zbiorcze): KSeF odrzucił sprawdzenie: HTTP 403" in linie
 
 
+def test_podsumowanie_pull_pokazuje_skrot_niezgodny_osobno_od_xsd():
+    """Strona pokazuje fakturę z niezgodnym skrótem i naprawiony wiersz osobno od kwarantanny XSD."""
+    from eliczydlo.web.podsumowania_zadan import podsumuj
+
+    wynik = {
+        "wynik": {
+            "srodowisko": "test",
+            "okno_od": "2026-08-01",
+            "okno_do": "2026-08-20",
+            "nowe": [],
+            "kwarantanna": [],
+            "juz_znane_pominiete": 0,
+            "bez_zmian": False,
+            "konflikty_rejestru": [],
+            "skrot_niezgodny": [
+                "1111111111-A1: skrót nie zgadza się z KSeF; faktura nie trafiła do bazy, "
+                "następne pobranie spróbuje ponownie"
+            ],
+            "naprawione": ["2222222222-B2"],
+            "ostrzezenia_bezpieczenstwa": [],
+            "zbiorcze_bledy": [],
+        }
+    }
+
+    linie = podsumuj("ksef_pull", wynik)
+
+    assert "Skrót nie zgadza się z KSeF (bez zmian w bazie, osobno od XSD): 1." in linie
+    assert "Naprawione (zgodny skrót z KSeF): 1." in linie
+    assert "NAPRAWIONA 2222222222-B2" in linie
+    assert (
+        "SKRÓT 1111111111-A1: skrót nie zgadza się z KSeF; faktura nie trafiła do bazy, "
+        "następne pobranie spróbuje ponownie"
+    ) in linie
+
+
 @pokrywa_mutacje("pobierz_kurs_nbp")
 def test_pobranie_kursu_zleca_zadanie_do_kolejki_i_jest_jednorazowe(
     klient, csrf_sesji, baza_ksiegowa, ustawienia

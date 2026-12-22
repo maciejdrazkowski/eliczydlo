@@ -158,6 +158,7 @@ def test_pozycja_menu_awaria_sieci_pokazuje_komunikat_bez_wersji(
     _bez_sieci(monkeypatch, httpx.MockTransport(_awaria))
     okno = _okno(qtbot, pomost_zadan, watek_gotowy)
     przed = len(zapadka_okien_bledu.statyczne)
+    przed_exec = len(zapadka_okien_bledu)
 
     with pomost_zadan.czekaj_na(qtbot, _POL_AKTUALIZACJA):
         okno._naglowek.menu_uzytkownika.pozycja_wybrana.emit(_KLUCZ_AKTUALIZACJA)
@@ -169,6 +170,7 @@ def test_pozycja_menu_awaria_sieci_pokazuje_komunikat_bez_wersji(
     assert len(nowe) == 1
     assert nowe[0].metoda == "warning"
     assert "Nie udało się sprawdzić" in nowe[0].tekst
+    assert len(zapadka_okien_bledu) == przed_exec, "awaria sieci nie może otwierać okna .exec"
 
 
 def test_nowe_wydanie_przy_starcie_zostaje_na_pasku_bez_modala(
@@ -182,6 +184,7 @@ def test_nowe_wydanie_przy_starcie_zostaje_na_pasku_bez_modala(
         httpx.MockTransport(lambda request: httpx.Response(200, json=_wydanie())),
     )
     przed = len(zapadka_okien_bledu.statyczne)
+    przed_exec = len(zapadka_okien_bledu)
     okno = _okno(
         qtbot,
         pomost_zadan,
@@ -195,6 +198,9 @@ def test_nowe_wydanie_przy_starcie_zostaje_na_pasku_bez_modala(
     )
     assert len(zapadka_okien_bledu.statyczne) == przed, (
         "startowe sprawdzenie nie może otwierać modala"
+    )
+    assert len(zapadka_okien_bledu) == przed_exec, (
+        "startowe sprawdzenie nie może otwierać modala przez .exec"
     )
 
 
@@ -306,7 +312,7 @@ def test_wynik_rzeczny_okno_ofiaruje_kopie_przed_aktualizacja(
 
 
 def test_wynik_rzeczny_zamkniecie_okna_nie_zleca_kopii(
-    qtbot, watek_gotowy, pomost_zadan
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """Zamknięcie okna wyniku bez przycisku kopii nie zleca niczego:
     kopia jest decyzją właściciela, nie skutkiem obejrzenia informacji."""
@@ -321,9 +327,14 @@ def test_wynik_rzeczny_zamkniecie_okna_nie_zleca_kopii(
         blad=None,
     )
     # Zapadka globalna odpowiada `Ok`; `clickedButton` bez patcha zwraca
-    # None — żaden przycisk nie został naciśnięty.
+    # None — żaden przycisk nie został naciśnięty. Szpieg na funkcji zlecenia,
+    # a nie lista wyników pomostu: wynik zlecenia wraca z wątku roboczego
+    # później, więc lista byłaby pusta nawet po zleceniu.
+    zlecone: list[str] = []
+    monkeypatch.setattr(
+        OknoGlowne,
+        "_zrob_kopie_przed_aktualizacja",
+        lambda self, wersja: zlecone.append(wersja),
+    )
     okno._pokaz_wynik_aktualizacji(wynik, przy_starcie=False)
-    zlecenia = [
-        id_p for id_p, _ in pomost_zadan.wyniki if id_p == _POL_AKTUALIZACJA_KOPIA
-    ]
-    assert zlecenia == [], "zamknięcie okna wyniku nie ma prawa zlecić kopii"
+    assert zlecone == [], "zamknięcie okna wyniku nie ma prawa zlecić kopii"
