@@ -444,6 +444,48 @@ def _sprawdz_granice_sasiadow(
     )
 
 
+def _sprawdz_zaliczki_uproszczone(
+    conn: sqlite3.Connection,
+    *,
+    forma_przed: str,
+    forma_po: str,
+    sposob_przed: str,
+    sposob_po: str,
+    od: date,
+    do: date | None,
+    wykluczony_id: int,
+) -> None:
+    """Zaliczki uproszczone (art. 44 ust. 6c pkt 2 ustawy o PIT) obowiązują przez cały rok podatkowy. Zmiana
+    sposobu na uproszczony albo z niego jest więc możliwa tylko wtedy, gdy wszystkie nieryczałtowe profile
+    obejmujące te same lata mają ten sam sposób. Taką samą regułę liczy `zaplanuj_zmiane` (wobec profilu,
+    który domyka) i `popraw` (wobec sąsiadów w tych latach). Ryczałt zaliczek tego rodzaju nie ma, więc go pomija.
+
+    Wywołujący woła funkcję po zapisie zmian w bazie, a `wykluczony_id` to profil, który jest zmieniany, i nie jest
+    sam sobie sąsiadem. Odmowa przerywa transakcję wywołującego, więc bez zapisu."""
+    if "ryczalt" in (forma_przed, forma_po):
+        return
+    if sposob_przed == sposob_po or "uproszczone" not in (sposob_przed, sposob_po):
+        return
+    rok_od = date(od.year, 1, 1).isoformat()
+    koniec_lat = "9999-12-31" if do is None else date(do.year, 12, 31).isoformat()
+    sasiedzi = conn.execute(
+        "SELECT id, obowiazuje_od, zaliczki_sposob FROM profil_podatkowy "
+        "WHERE id != ? AND forma_opodatkowania != 'ryczalt' AND obowiazuje_od <= ? "
+        "AND COALESCE(obowiazuje_do, '9999-12-31') >= ?",
+        (wykluczony_id, koniec_lat, rok_od),
+    ).fetchall()
+    for sasiad in sasiedzi:
+        sposob_sasiada = sasiad[2] or "miesieczne"
+        if sposob_sasiada != sposob_po:
+            raise NieprawidloweDaneError(
+                "Uproszczona forma wpłacania zaliczek obowiązuje przez cały rok podatkowy (art. 44 ust. 6c pkt 2 "
+                f"ustawy o PIT). Profil od {sasiad[1]} ma w tym roku sposób „{sposob_sasiada}”, a zmiana na "
+                f"„{sposob_po}” jest możliwa od 1 stycznia i tylko wtedy, gdy wszystkie profile nieryczałtowe "
+                "w tym roku mają ten sam sposób. Bez zmiany zostaw pole puste.",
+                kod="podatki.profil",
+            )
+
+
 def zaplanuj_zmiane(
     conn: sqlite3.Connection,
     *,
@@ -489,21 +531,7 @@ def zaplanuj_zmiane(
                 zaliczki_sposob = otwarty["zaliczki_sposob"]
             if posrednik_art2pkt25b is None and otwarty["posrednik_art2pkt25b"] is not None:
                 posrednik_art2pkt25b = bool(otwarty["posrednik_art2pkt25b"])
-            # Uproszczona forma obowiązuje przez cały rok podatkowy (art. 44 ust. 6c pkt 2 PIT), więc jej wejście
-            # albo rezygnacja z niej w środku roku to odmowa, nie cicha zmiana. Zmianę od 1 stycznia przepuszcza.
             przed = otwarty["zaliczki_sposob"] or "miesieczne"
-            if (
-                zaliczki_sposob is not None
-                and zaliczki_sposob != przed
-                and "uproszczone" in (przed, zaliczki_sposob)
-                and "ryczalt" not in (forma_opodatkowania, otwarty["forma_opodatkowania"])
-                and obowiazuje_od != date(obowiazuje_od.year, 1, 1)
-            ):
-                raise NieprawidloweDaneError(
-                    "Uproszczona forma wpłacania zaliczek obowiązuje przez cały rok podatkowy (art. 44 ust. 6c pkt 2 "
-                    "ustawy o PIT). Zmiana sposobu zaliczek jest możliwa od 1 stycznia, a bez zmiany zostaw pole puste.",
-                    kod="podatki.profil",
-                )
         if otwarty is not None:
             dzien_domkniecia = obowiazuje_od - timedelta(days=1)
             poczatek_otwartego = date.fromisoformat(otwarty["obowiazuje_od"])
@@ -517,6 +545,16 @@ def zaplanuj_zmiane(
             conn.execute(
                 "UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE id = ?",
                 (dzien_domkniecia.isoformat(), otwarty["id"]),
+            )
+            _sprawdz_zaliczki_uproszczone(
+                conn,
+                forma_przed=otwarty["forma_opodatkowania"],
+                forma_po=forma_opodatkowania,
+                sposob_przed=przed,
+                sposob_po=zaliczki_sposob or "miesieczne",
+                od=obowiazuje_od,
+                do=date(obowiazuje_od.year, 12, 31),
+                wykluczony_id=0,
             )
         return _wstaw(
             conn,
@@ -641,6 +679,16 @@ def popraw(
             status_vat=status_vat,
             czestotliwosc_jpk=czestotliwosc_jpk,
             metoda_kasowa=przed.metoda_kasowa,
+            wykluczony_id=profil_id,
+        )
+        _sprawdz_zaliczki_uproszczone(
+            conn,
+            forma_przed=przed.forma_opodatkowania,
+            forma_po=forma_opodatkowania,
+            sposob_przed=przed.zaliczki_sposob or "miesieczne",
+            sposob_po=zaliczki or "miesieczne",
+            od=przed.obowiazuje_od,
+            do=przed.obowiazuje_do,
             wykluczony_id=profil_id,
         )
         conn.execute(

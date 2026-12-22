@@ -269,3 +269,28 @@ def test_zmiana_sposobu_zaliczek_uproszczonych_od_stycznia_przechodzi(conn):
     )
     nowy = next(p for p in profil.lista(conn) if p.id == nowy_id)
     assert nowy.zaliczki_sposob == "kwartalne"
+
+
+def test_popraw_na_uproszczone_w_srodku_roku_odmawia_gdy_sasiad_ma_inny_sposob(conn):
+    """Uwaga 5: `popraw` ma ten sam zakaz co `zaplanuj_zmiane`. Profil od 1 lipca jest na miesięcznych, a poprzedni
+    profil tego roku też, więc korekta na uproszczone rozdzieliłaby rok na dwa sposoby i jest odmową bez zapisu.
+    Przed poprawką korekta przechodziła, a odmowa przychodziła dopiero w zaliczkach i w PIT-36L."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), zaliczki_sposob="miesieczne")
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), zaliczki_sposob="miesieczne")
+
+    with pytest.raises(NieprawidloweDaneError, match="cały rok podatkowy"):
+        profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", zaliczki_sposob="uproszczone", **_KOREKTA)
+    assert [(p.obowiazuje_od, p.zaliczki_sposob) for p in profil.lista(conn)] == [
+        (date(2026, 7, 1), "miesieczne"),
+        (date(2026, 1, 1), "miesieczne"),
+    ]
+
+
+def test_popraw_na_uproszczone_zgodne_z_sasiadem_tego_roku_przechodzi(conn):
+    """Poprzedni profil tego roku ma już uproszczone, więc korekta profilu od 1 lipca na ten sam sposób nie rozdziela roku."""
+    _zapisz(conn, obowiazuje_od=date(2026, 1, 1), obowiazuje_do=date(2026, 6, 30), zaliczki_sposob="uproszczone")
+    pid = _zapisz(conn, obowiazuje_od=date(2026, 7, 1), zaliczki_sposob="miesieczne")
+
+    _, po = profil.popraw(conn, profil_id=pid, forma_opodatkowania="liniowy", zaliczki_sposob="uproszczone", **_KOREKTA)
+
+    assert po.zaliczki_sposob == "uproszczone"
