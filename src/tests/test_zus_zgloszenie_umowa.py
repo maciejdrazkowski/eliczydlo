@@ -1100,7 +1100,7 @@ def test_zua_i_zwua_wlasciciela_z_koncowka_02_bez_statusu_odmawiaja_bez_pliku_i_
     assert "Kod tytułu 05 10 02 kończy się na 02" in komunikat
     assert "status osoby w 2026-07 to prawo do emerytury lub renty: nie, stopień niepełnosprawności: 0" in komunikat
     assert "`place osoba status --prawo nie --stopien 2 --od 2026-07-01`" in komunikat
-    assert "Kartoteka płacowa" in komunikat and "Status osoby…" in komunikat and "/kartoteka-placowa" in komunikat
+    assert "Osoby i umowy" in komunikat and "Status osoby…" in komunikat
 
     with pytest.raises(NieprawidloweDaneError) as zwua:
         uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 1, 1))

@@ -2851,7 +2851,7 @@ def _sprawdz_koncowke_kodu(
         "statusem, więc zgłoszenie nie powstało i nic nie zapisano. Uzupełnij status osoby obowiązujący od "
         f"{miesiac}-01, zgodny z kodem: `place osoba status --prawo {_PRAWO_Z_ZNAKU[koncowka[0]]} "
         f"--stopien {koncowka[1]} --od {miesiac}-01` (PESEL czyta się z wejścia standardowego). To samo w oknie "
-        "Kartoteka płacowa, przycisk „Status osoby…”, albo na stronie /kartoteka-placowa, sekcja "
+        "i na stronie na ekranie „Osoby i umowy”: w oknie przycisk „Status osoby…”, na stronie sekcja "
         "„Status osoby: emerytura, renta, niepełnosprawność”.",
         kod="zus.zgloszenie_koncowka_kodu",
     )
