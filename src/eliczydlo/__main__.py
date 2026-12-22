@@ -8417,6 +8417,10 @@ def _polecenie_podatki_pit36_dane(args: argparse.Namespace) -> int:
             malzonek_zaliczka=args.malzonek_zaliczka or "",
             malzonek_skladki_spoleczne=args.malzonek_skladki_spoleczne or "",
             malzonek_sposob_zaliczek=args.malzonek_sposob_zaliczek or "",
+            stan_cywilny=args.stan_cywilny or "",
+            malzonek_osobno_dochod=args.malzonek_osobno_dochod or "",
+            malzonek_osobno_skladki_spoleczne=args.malzonek_osobno_skladki_spoleczne or "",
+            usun_malzonka_osobno="tak" if args.usun_malzonka_osobno else "",
         )
     except (ValueError, RuntimeError, ArithmeticError) as e:
         print(f"BŁĄD: {e}")
@@ -19011,6 +19015,25 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--malzonek-sposob-zaliczek", choices=["miesieczne", "kwartalne", "uproszczone"], default=None,
         help="sposób wpłacania zaliczek małżonka: kwartalne idzie do P_53, uproszczone do P_55, miesieczne nie "
         "ma pozycji; bez flagi zostaje wartość zapisana wcześniej, a brak wartości to odmowa zeznania",
+    )
+    pit36_dane_parser.add_argument(
+        "--stan-cywilny", choices=["malzenstwo_caly_rok", "inny"], default=None,
+        help="stan cywilny za rok: malzenstwo_caly_rok (w małżeństwie przez cały rok) albo inny; bez flagi "
+        "zostaje wartość zapisana wcześniej, a ulga na dzieci bez stanu odmawia",
+    )
+    pit36_dane_parser.add_argument(
+        "--malzonek-osobno-dochod", default=None,
+        help="dochód przed składkami małżonka rozliczającego się osobno, zł z groszami (wymaga stanu "
+        "malzenstwo_caly_rok i bez wspólnego małżonka)",
+    )
+    pit36_dane_parser.add_argument(
+        "--malzonek-osobno-skladki-spoleczne", default=None,
+        help="składki na ubezpieczenia społeczne małżonka rozliczającego się osobno, zł z groszami; "
+        "podaje się razem z --malzonek-osobno-dochod",
+    )
+    pit36_dane_parser.add_argument(
+        "--usun-malzonka-osobno", action="store_true",
+        help="usuwa zapisany dochód małżonka rozliczającego się osobno",
     )
 
     # --- ulgi zeznania PIT-36 za rok (handler: _polecenie_podatki_pit36_ulgi, migracja 0218) ---
