@@ -396,6 +396,10 @@ def test_v7k_pelny_przeplyw_wygenerowany_plik_idzie_i_zapisuje_wynik(tmp_path, c
     assert wynik.okres == "2026-10"
     assert wynik.status == "przetworzone"
     assert wynik.wynik.numer_referencyjny == _REF
+    # UPO V7K niesie znacznik środowiska jak V7M: testowe nie może wyglądać na złożenie (C315#3).
+    assert wynik.sciezka_upo is not None
+    assert wynik.sciezka_upo.name == "JPK_V7K_2026-10-TEST-UPO.xml"
+    assert wynik.sciezka_upo.read_bytes() == _UPO_BYTES
     conn.row_factory = sqlite3.Row
     wysylka = conn.execute(
         "SELECT * FROM jpk_v7k_wysylka WHERE okres = ?", ("2026-10",)
