@@ -76,7 +76,10 @@ def spolka(tmp_path: Path) -> tuple[Konfiguracja, sqlite3.Connection]:
 
 
 def _zal(numer: str, kwota_zaplaty: str) -> DaneFaktury:
+    # Znaczniki JST i GV: program nie zgaduje, więc scena odpowiada „nie” (jak w test_zaliczki_spolka.py).
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer=numer,
         data_wystawienia=_ZAPLATA,
         data_sprzedazy=_ZAPLATA,
@@ -91,6 +94,8 @@ def _zal(numer: str, kwota_zaplaty: str) -> DaneFaktury:
 
 def _roz(numer: str, zaliczki: tuple[ZaliczkaRozliczana, ...]) -> DaneFaktury:
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer=numer,
         data_wystawienia=_DOSTAWA,
         data_sprzedazy=_DOSTAWA,
@@ -156,6 +161,7 @@ def _wystaw_zal(cfg: Konfiguracja, conn: sqlite3.Connection):
         tryb="offline",
         offline_przypadek="niedostepnosc",
         seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
     )
 
 
@@ -293,6 +299,8 @@ def _odpowiedzi(*wyniki):
 
 def _fv(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False,
+        gv=False,
         numer=numer,
         data_wystawienia=_DOSTAWA,
         data_sprzedazy=_DOSTAWA,
@@ -332,6 +340,7 @@ def _wystaw_zal_na(cfg: Konfiguracja, conn: sqlite3.Connection, kwota: str, *, z
         tryb="offline",
         offline_przypadek="niedostepnosc",
         seria="ZAL",
+        konta={"srodki_pieniezne": "130"},
         zastepuje_fakture_id=zastepuje_fakture_id,
     )
 
