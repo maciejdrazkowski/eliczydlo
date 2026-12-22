@@ -530,6 +530,11 @@ def stornuj_czerwonym(
             data_dowodu=None
             if wiersz["dokument_id"] is not None or wiersz["data_dowodu"] is None
             else date.fromisoformat(str(wiersz["data_dowodu"])),
+            # Storno niesie typ i uzasadnienie dowodu jak dekret pierwotny. Bez typu jego D_5 wypełniałby się
+            # domyślnie, a wyzwalacze z migracji 0183 wymagają uzasadnienia i wykazu razem z typem.
+            typ_dowodu=wiersz["typ_dowodu"],
+            uzasadnienie_dowodu=wiersz["uzasadnienie_dowodu"],
+            wykaz_dowodow=wiersz["wykaz_dowodow"],
         )
         zatwierdz_dekret(conn, storno_id)
         conn.execute(

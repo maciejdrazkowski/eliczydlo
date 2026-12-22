@@ -304,6 +304,26 @@ def test_storno_dekretu_bez_dokumentu_niesie_ten_sam_dowod(conn, okres):
     assert wiersz["data_dowodu"] == "2027-02-27"
 
 
+def test_storno_niesie_typ_i_uzasadnienie_dowodu_jak_dekret_pierwotny(conn, okres):
+    """Dekret z dowodem zastępczym: storno ma ten sam typ i uzasadnienie. Bez tego jego D_5 byłby
+    domyślny, a wyzwalacz 0183 odmówiłby zapisu storna bez uzasadnienia.
+
+    Ręcznie: pierwotny dekret i storno mają D_4 = FZ/77 i D_7 = 2027-02-27, a D_5 zastępczy w obu."""
+    dekret_id = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="zakup", pozycje=_sprzedaz(),
+        typ_dowodu="zastepczy", uzasadnienie_dowodu="brak faktury od dostawcy",
+        numer_dowodu="FZ/77", data_dowodu=date(2027, 2, 27),
+    )
+    storno_id = dziennik.stornuj_czerwonym(
+        conn, dekret_id=dekret_id, data_zaksiegowania=_OPERACJA, opis="storno zakupu",
+    )
+    wiersz = dziennik.dekret(conn, storno_id)
+    assert wiersz["typ_dowodu"] == "zastepczy"
+    assert wiersz["uzasadnienie_dowodu"] == "brak faktury od dostawcy"
+    assert (wiersz["numer_dowodu"], wiersz["data_dowodu"]) == ("FZ/77", "2027-02-27")
+
+
 def test_ksiega_konta_csv_niesie_numer_data_i_wykaz_dowodu(conn, okres, tmp_path):
     """Księga konta w CSV ma na końcu te same dowody co wydruk dziennika.
 
