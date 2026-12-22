@@ -799,7 +799,7 @@ def _czynnosci_wlasciciela(
         )
         czynnosci.append(
             f'Wskaż osobę odpowiedzialną za zapisy: eliczydlo --config "{plik}" ksiegi osoba ustal '
-            f"--nazwa <imię i nazwisko> --od {cfg.data_rozpoczecia.isoformat()}. "
+            f'--nazwa "<imię i nazwisko>" --od {cfg.data_rozpoczecia.isoformat()}. '
             "Program nie zgaduje tej osoby; bez niej dziennik nie przyjmuje zapisów."
         )
         czynnosci.append(
