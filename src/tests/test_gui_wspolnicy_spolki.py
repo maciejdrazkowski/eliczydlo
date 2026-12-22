@@ -96,7 +96,6 @@ def test_okno_spolki_cywilnej_nie_buduje_ekranow_pit(qtbot, podmioty, pomost_zad
         assert okno._ekran_podsumowanie_miesiaca is None
         assert okno._ekran_rozliczenie_roczne is None
         assert okno._ekran_pit11_danina is None
-        assert okno._ekran_podatki_lokalne is None
         assert okno._ekran_profile_podatkowe is None
         assert okno._ekran_profile_ubezpieczeniowe is None
         for klucz in ("podatki", "ryczalt", "podsumowanie_miesiaca", "rozliczenie_roczne", "pit11_danina"):

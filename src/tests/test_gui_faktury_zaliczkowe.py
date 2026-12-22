@@ -262,6 +262,7 @@ def test_okno_nie_podstawia_daty_wystawienia_za_date_sprzedazy_zaliczki(
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)
     _wypelnij_zaliczke(ekran)
+    ekran._tryb_vat.setCurrentText("vat")  # bez trybu odmawia już podgląd przed dialogiem
     ekran._data_otrzymania.setText("2026-08-20")
     _zgoda_w_dialogu(monkeypatch, zgoda=True)
 

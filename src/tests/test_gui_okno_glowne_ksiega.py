@@ -42,7 +42,8 @@ from tests.conftest import (  # noqa: E402
     oznacz_podmiot,
     zasiej_zbieg_tytulow,
 )
-from tests.test_vat_utrata_cd import _scenariusz_utraty, _zakup  # noqa: E402
+from tests.test_kpir_korekta_vat_utrata import _zaksieguj_zakup_zwolniony  # noqa: E402
+from tests.test_vat_utrata_cd import _scenariusz_utraty  # noqa: E402
 
 ROK = 2026
 
@@ -99,7 +100,10 @@ def _baza_z_utrata_zwolnienia(cfg, conn) -> None:
         conn, rok=ROK, data_spisu=date(ROK, 7, 14), wartosc=Decimal("0")
     )
     _scenariusz_utraty(conn)
-    z0 = _zakup(conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00")
+    # Korekta zdejmuje tylko VAT, który wszedł do kosztu, więc zakup księguje usługa KPiR (brutto).
+    z0 = _zaksieguj_zakup_zwolniony(
+        cfg, conn, numer="F/Z0", wplyw="2026-03-10", netto="500.00", vat="115.00"
+    )
     uslugi_zwolnienie_vat.ustaw_zwiazek_zakupu(cfg, conn, z0, kontekst=kontekst_testowy("zakup z marca"))
 
 

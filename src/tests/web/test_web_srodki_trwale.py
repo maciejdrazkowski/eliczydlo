@@ -377,7 +377,8 @@ def test_strona_podaje_zakup_do_wyboru_i_znika_po_przyjeciu_z_ta_faktura(klient,
         nazwa="Ploter",
         kst="491",
         data_przyjecia=date(ROK, 3, 10),
-        wartosc_poczatkowa=parsuj_kwote("12300,00"),
+        # Firma bez rejestracji do VAT nie odlicza podatku, więc wartość to 12 300,00 + 2 829,00.
+        wartosc_poczatkowa=parsuj_kwote("15129,00"),
         stawka_amortyzacji_roczna=parsuj_procent("20"),
         faktura_zakupu_id=faktura,
     )

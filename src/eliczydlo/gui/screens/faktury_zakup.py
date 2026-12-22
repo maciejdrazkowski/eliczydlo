@@ -490,7 +490,7 @@ class EkranFakturyZakupu(QWidget):
         # Serwer zapisuje wydruk pod stałą nazwą przy każdym wydruku, więc kopia z katalogu podręcznego
         # mogłaby być sprzed zapłaty. Okno zdalne zawsze pobiera plik od nowa.
         if self._pobieracz is not None:
-            self._pobieracz.otworz(sciezka, nazwa_rodzaju="PDF", swiezo=True)
+            self._pobieracz.otworz(sciezka, nazwa_rodzaju="PDF")
             return
         if not QDesktopServices.openUrl(QUrl.fromLocalFile(sciezka)):
             QMessageBox.warning(self, "Nie udało się otworzyć PDF", f"Ścieżka: {sciezka}")
