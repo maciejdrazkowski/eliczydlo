@@ -26,7 +26,10 @@ from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.bledy import KpirError
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
+from eliczydlo.ksiegi import osoba, plan_kont
+from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
@@ -500,3 +503,86 @@ def test_nieudany_zapis_dziennika_cofa_wpis_przeksztalcenia(tmp_path, conn: sqli
         _zapisz_wpis(_cfg(tmp_path), conn)
     assert podatki_cit.wpis_przeksztalcenia(conn) is None
     assert conn.execute("SELECT count(*) FROM przeksztalcenie").fetchone()[0] == 0
+
+
+WPIS_SPOLKI = date(2026, 7, 1)
+
+
+def _ksiegi_spolki(conn: sqlite3.Connection, daty: tuple[date, ...] = (), *, okres: bool = True) -> None:
+    """Księgi spółki: plan kont, opcjonalnie okres 2026/2027 od wpisu 1.07.2026 i jedna sprzedaż brutto 1 230 zł
+    z każdej podanej daty (200 Wn, 700 Ma 1 000 zł, 221 Ma 230 zł)."""
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    plan_kont.zasiej_plan_kont(conn, obowiazuje_od=date(2026, 1, 1))
+    if okres:
+        ksiegi_model.otworz_okres(conn, nazwa="2026/2027", data_od=WPIS_SPOLKI, data_do=date(2027, 6, 30))
+    for dzien in daty:
+        ksiegi_dziennik.zaksieguj(
+            conn,
+            data_operacji=dzien,
+            data_zaksiegowania=dzien,
+            opis="sprzedaż przed wpisem",
+            pozycje=[
+                PozycjaDekretu("200", "Wn", Decimal("1230.00")),
+                PozycjaDekretu("700", "Ma", Decimal("1000.00")),
+                PozycjaDekretu("221", "Ma", Decimal("230.00")),
+            ],
+        )
+
+
+def test_korekta_spolki_odmawia_przy_dekretach_przed_nowa_data(tmp_path, conn: sqlite3.Connection):
+    """Wpis 1.07.2026, dekrety z 10.07 i 12.07.2026 (ręcznie: dwa dekrety, pierwszy 10.07). Korekta na 15.07 odmawia,
+    bo spółka istnieje od wpisu i zapisy przed nią są błędem. Wpis zostaje na 1.07."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zapisz_wpis(cfg, conn, WPIS_SPOLKI)
+    _ksiegi_spolki(conn, daty=(date(2026, 7, 10), date(2026, 7, 12)))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_przeksztalcenie.korekta(cfg, conn, date(2026, 7, 15), kontekst=kontekst_testowy("korekta wpisu"))
+    assert blad.value.kod == "przeksztalcenie.dekrety_przed_wpisem"
+    assert "Liczba dekretów przed tą datą: 2; pierwszy z 2026-07-10." in str(blad.value)
+    assert podatki_cit.wpis_przeksztalcenia(conn) == WPIS_SPOLKI
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'przeksztalcenie.korekta'"
+    ).fetchone()[0] == 0
+
+
+def test_korekta_spolki_przechodzi_gdy_dekret_jest_w_dniu_nowej_daty(tmp_path, conn: sqlite3.Connection):
+    """Granica: dekret z 15.07.2026 nie jest przed nową datą 15.07.2026, więc korekta przechodzi."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zapisz_wpis(cfg, conn, WPIS_SPOLKI)
+    _ksiegi_spolki(conn, daty=(date(2026, 7, 15),))
+    wynik = uslugi_przeksztalcenie.korekta(cfg, conn, date(2026, 7, 15), kontekst=kontekst_testowy("korekta wpisu"))
+    assert wynik.data_wpisu == date(2026, 7, 15)
+    assert podatki_cit.wpis_przeksztalcenia(conn) == date(2026, 7, 15)
+
+
+def test_korekta_spolki_z_okresem_na_stara_date_zapisuje_i_wypisuje_niezgodnosc(tmp_path, conn: sqlite3.Connection):
+    """Okres 2026/2027 zaczyna się 1.07.2026, czyli w dniu wpisu. Korekta na 15.06.2026 przechodzi, bo przed nią nie ma
+    dekretów, ale okres zostaje od 1.07.2026 i wynik to wypisuje. Program nie ma drogi zmiany ani usunięcia okresu."""
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zapisz_wpis(cfg, conn, WPIS_SPOLKI)
+    _ksiegi_spolki(conn)
+    wynik = uslugi_przeksztalcenie.korekta(cfg, conn, date(2026, 6, 15), kontekst=kontekst_testowy("korekta wpisu"))
+    assert podatki_cit.wpis_przeksztalcenia(conn) == date(2026, 6, 15)
+    assert wynik.konsekwencje[0].startswith(
+        "Niezgodny okres: okres obrotowy „2026/2027” zaczyna się 2026-07-01, a po korekcie spółka zaczyna się 2026-06-15."
+    )
+    assert conn.execute(
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'przeksztalcenie.korekta'"
+    ).fetchone()[0] == 1
+
+
+def test_korekta_spolki_bez_okresu_na_stara_date_nie_wypisuje_niezgodnosci(tmp_path, conn: sqlite3.Connection):
+    cfg = _cfg(tmp_path, forma="sp_zoo")
+    _zapisz_wpis(cfg, conn, WPIS_SPOLKI)
+    wynik = uslugi_przeksztalcenie.korekta(cfg, conn, date(2026, 6, 15), kontekst=kontekst_testowy("korekta wpisu"))
+    assert podatki_cit.wpis_przeksztalcenia(conn) == date(2026, 6, 15)
+    assert not any(zdanie.startswith("Niezgodny okres") for zdanie in wynik.konsekwencje)
+
+
+def test_zapis_spolki_odmawia_przy_dekretach_przed_wpisem(tmp_path, conn: sqlite3.Connection):
+    """Ta sama reguła przy zapisie: dekret z 10.07.2026 wyklucza wpis na 15.07.2026, a wpisu nie ma w bazie."""
+    _ksiegi_spolki(conn, daty=(date(2026, 7, 10),))
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn, date(2026, 7, 15))
+    assert blad.value.kod == "przeksztalcenie.dekrety_przed_wpisem"
+    assert podatki_cit.wpis_przeksztalcenia(conn) is None

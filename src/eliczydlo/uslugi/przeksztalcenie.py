@@ -133,7 +133,8 @@ def _dzisiaj() -> date:
 
 def _sprawdz_date_wpisu(cfg: Konfiguracja, conn: sqlite3.Connection, data_wpisu: date) -> None:
     """Sprawdzian daty wspólny dla zapisu i korekty: nie z przyszłości, w bazie JDG nie przed rozpoczęciem
-    działalności i bez wpisów KPiR na tę datę albo po niej. Program nie przesuwa wpisów KPiR, więc odmawia."""
+    działalności i bez wpisów KPiR na tę datę albo po niej. Program nie przesuwa wpisów KPiR, więc odmawia.
+    W bazie spółki bez dekretów z datą przed tą datą, bo spółka istnieje od wpisu."""
     dzisiaj = _dzisiaj()
     if data_wpisu > dzisiaj:
         raise NieprawidloweDaneError(
@@ -160,6 +161,20 @@ def _sprawdz_date_wpisu(cfg: Konfiguracja, conn: sqlite3.Connection, data_wpisu:
                 "a księga JDG kończy się dzień przed wpisem do KRS. Program nie przesuwa wpisów KPiR, "
                 "więc popraw datę albo najpierw wpisy.",
                 kod="przeksztalcenie.kpir_po_dacie",
+            )
+    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+        # Spółka istnieje od chwili wpisu do KRS, więc zapis w jej księgach przed tą datą nie ma podstawy.
+        # Program nie przesuwa dekretów, więc odmawia, zamiast zostawiać zapisy przed wpisem.
+        liczba, pierwszy = conn.execute(
+            "SELECT COUNT(*), MIN(data_operacji) FROM dekret WHERE data_operacji < ?",
+            (data_wpisu.isoformat(),),
+        ).fetchone()
+        if liczba:
+            raise NieprawidloweDaneError(
+                f"Data wpisu {data_wpisu.isoformat()} jest za późna: w księgach spółki są dekrety z datą przed nią. "
+                f"Liczba dekretów przed tą datą: {liczba}; pierwszy z {pierwszy}. Program nie przesuwa dekretów, "
+                f"więc data wpisu nie może być późniejsza niż {pierwszy}.",
+                kod="przeksztalcenie.dekrety_przed_wpisem",
             )
 
 
@@ -212,6 +227,23 @@ def _wymagaj_wpisu(conn: sqlite3.Connection) -> date:
     return wpis
 
 
+def _okresy_niezgodne_z_wpisem(
+    cfg: Konfiguracja, conn: sqlite3.Connection, stara: date, nowa: date
+) -> tuple[str, ...]:
+    """Okres obrotowy spółki, który zaczyna się na dotychczasowej dacie wpisu, po korekcie nie zgadza się z początkiem
+    spółki. Program nie ma polecenia zmiany ani usunięcia okresu, więc go nie rusza i zapisuje niezgodność w wyniku."""
+    if cfg.rodzaj_ksiegi != "ksiegi_handlowe":
+        return ()
+    return tuple(
+        f"Niezgodny okres: okres obrotowy „{nazwa}” zaczyna się {stara.isoformat()}, a po korekcie spółka zaczyna "
+        f"się {nowa.isoformat()}. Program nie ma polecenia zmiany ani usunięcia okresu, więc okres zostaje od "
+        "dotychczasowej daty; zgodność trzeba sprawdzić w księgach."
+        for (nazwa,) in conn.execute(
+            "SELECT nazwa FROM okres_obrotowy WHERE data_od = ? ORDER BY data_od", (stara.isoformat(),)
+        ).fetchall()
+    )
+
+
 def korekta(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -222,7 +254,9 @@ def korekta(
     """Poprawia błędnie wpisaną datę wpisu do KRS. Ta sama data co zapisany wpis to nic do poprawy, więc odmowa.
     Nową datę sprawdza `_sprawdz_date_wpisu`, jak przy zapisie. Odmowa także wtedy, gdy na dotychczasowej dacie
     leży zapisany spis z natury (remanent końcowy): program nie przesuwa remanentu, więc zmiana daty zostawiłaby go
-    na złym dniu. Zmiana idzie w jednej transakcji z wpisem w dzienniku, który niesie datę poprzednią i nową."""
+    na złym dniu. W spółce okres obrotowy zaczynający się na dotychczasowej dacie zostaje, a wynik go wymienia jako
+    niezgodny (program nie ma drogi zmiany ani usunięcia okresu). Zmiana idzie w jednej transakcji z wpisem w dzienniku,
+    który niesie datę poprzednią i nową."""
     stara = _wymagaj_wpisu(conn)
     if data_nowa == stara:
         raise NieprawidloweDaneError(
@@ -240,6 +274,7 @@ def korekta(
             "remanentu, więc nie zmieni daty wpisu, na której stoi spis.",
             kod="przeksztalcenie.korekta_spis_zapisany",
         )
+    niezgodne = _okresy_niezgodne_z_wpisem(cfg, conn, stara, data_nowa)
     with operacja(conn, kontekst):
         with transakcja(conn):
             conn.execute(
@@ -256,8 +291,9 @@ def korekta(
     return WynikKorekty(
         data_poprzednia=stara,
         data_wpisu=data_nowa,
-        konsekwencje=konsekwencje(
-            cfg.rodzaj_ksiegi, data_nowa, podatki_cit.koniec_wylaczenia_9_procent(conn, data_nowa)
+        konsekwencje=(
+            *niezgodne,
+            *konsekwencje(cfg.rodzaj_ksiegi, data_nowa, podatki_cit.koniec_wylaczenia_9_procent(conn, data_nowa)),
         ),
         dziennik_id=wpis_id,
     )
