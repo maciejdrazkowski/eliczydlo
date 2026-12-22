@@ -97,7 +97,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.podatki.maly_podatnik import KursMalego
-from eliczydlo.podatki.zaliczki_sposob import PodstawaUproszczona
+from eliczydlo.podatki.zaliczki_sposob import PYTANIE_WCZESNIEJSZA_DZIALALNOSC, PodstawaUproszczona
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13
 from eliczydlo.podatki.urzedy import WpisUrzedu
 from eliczydlo.uslugi.maly_podatnik import zdanie_kursu
@@ -288,7 +288,7 @@ class _ProfilDialog(QDialog):
             "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
         )
         uklad_formularza.addRow(
-            "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT):",
+            f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}:",
             self._wczesniejsza_dzialalnosc,
         )
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)

@@ -22,7 +22,7 @@ import sqlite3
 from datetime import date
 
 import pytest
-from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -39,6 +39,7 @@ from eliczydlo.gui.screens.profile_podatkowe import (
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
+from eliczydlo.podatki.zaliczki_sposob import PYTANIE_WCZESNIEJSZA_DZIALALNOSC
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
@@ -1218,6 +1219,13 @@ def test_okno_zakonczenia_anuluj_nic_nie_zapisuje(qtbot, watek_gotowy, monkeypat
     conn = db.polacz(sciezka_bazy)
     assert [w.data_zakonczenia for w in uslugi_postepowania.lista(conn)] == [None]
     conn.close()
+
+
+def test_okno_pyta_o_wczesniejsza_dzialalnosc_w_jednym_brzmieniu(qtbot):
+    dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
+    qtbot.addWidget(dialog)
+    etykiety = [etykieta.text() for etykieta in dialog.findChildren(QLabel) if etykieta.text().startswith("Czy w roku")]
+    assert etykiety == [PYTANIE_WCZESNIEJSZA_DZIALALNOSC + ":"]
 
 
 def test_dialog_poczatek_profilu_startuje_bez_daty(qtbot):

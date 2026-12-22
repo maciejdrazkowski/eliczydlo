@@ -128,9 +128,9 @@ class ProfilPodatkowy:
     zaliczki_sposob: str | None = None
     #: Pośrednik z art. 2 pkt 25 lit. b ustawy o VAT (limit 45 000 euro). `None` = brak odpowiedzi.
     posrednik_art2pkt25b: bool | None = None
-    #: Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził działalność
-    #: gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała
-    #: wspólność majątkowa (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h).
+    #: Odpowiedź na pytanie: czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził
+    #: inną, wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej
+    #: osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT).
     #: `None` = brak odpowiedzi; bez niej zaliczki kwartalne w roku rozpoczęcia nie przysługują, chyba że
     #: podatnik jest małym podatnikiem. Program nie zakłada „nie”.
     wczesniejsza_dzialalnosc: bool | None = None

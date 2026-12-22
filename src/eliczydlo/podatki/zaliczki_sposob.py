@@ -36,6 +36,14 @@ SPOSOBY: tuple[str, ...] = (SPOSOB_MIESIECZNE, SPOSOB_KWARTALNE, SPOSOB_UPROSZCZ
 OPERACJA_PODSTAWA_UPROSZCZONA = "zaliczka_uproszczona_podstawa"
 ENCJA_ROK = "rok_podatkowy"
 
+#: Pytanie o wcześniejszą działalność (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). Okno, strona, CLI
+#: i komunikaty biorą je stąd, żeby brzmienie było jedno w każdym miejscu, gdzie człowiek na nie odpowiada.
+PYTANIE_WCZESNIEJSZA_DZIALALNOSC = (
+    "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, wcześniejszą niż "
+    "rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także "
+    "małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)"
+)
+
 
 @dataclass(frozen=True)
 class PodstawaUproszczona:
@@ -82,10 +90,8 @@ def wczesniejsza_dzialalnosc_na_dzien(conn: sqlite3.Connection, dzien: date) -> 
 
 def _brak_odpowiedzi(rok: int) -> PodatkiError:
     return PodatkiError(
-        f"Zaliczki kwartalne za {rok} rok w roku rozpoczęcia działalności wymagają odpowiedzi, czy "
-        "w tym roku albo w dwóch latach przed nim podatnik prowadził działalność gospodarczą samodzielnie "
-        "albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała "
-        "wspólność majątkowa (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). "
+        f"Zaliczki kwartalne za {rok} rok w roku rozpoczęcia działalności wymagają odpowiedzi na pytanie: "
+        f"{PYTANIE_WCZESNIEJSZA_DZIALALNOSC}? "
         "Program nie zgaduje tego. Odpowiedz w profilu poleceniem `podatki profil popraw` z "
         "`--wczesniejsza-dzialalnosc tak|nie`; pozostałe wymagane pola podaj z zapisanego profilu.",
         kod="podatki.zaliczki_kwartalne_brak_odpowiedzi",
@@ -104,9 +110,10 @@ def kwartalne_dopuszczone(
 
     Przysługują małemu podatnikowi (limit PIT z rejestru, przeliczony kursem potwierdzonym
     przez człowieka) oraz nowemu przedsiębiorcy z art. 22k ust. 11 w roku rozpoczęcia. Ten nowy
-    przedsiębiorca to ktoś, kto w roku startu ani w dwóch latach przed nim nie prowadził działalności,
-    samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała
-    wspólność majątkowa (art. 22k ust. 11 PIT). Tę odpowiedź daje tylko człowiek: `None` (brak odpowiedzi)
+    przedsiębiorca to ktoś, kto na pytanie „Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim
+    podatnik prowadził inną, wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik
+    spółki niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy
+    o PIT)” odpowiedział „nie”. Tę odpowiedź daje tylko człowiek: `None` (brak odpowiedzi)
     nie przysługuje nowemu przedsiębiorcy, więc program nie zakłada „nie”.
 
     `przychod_roku_poprzedniego` to `None`, gdy baza nie zna przychodu za rok `rok - 1` ani nie ma jego

@@ -577,6 +577,22 @@ def test_skrzynka_w_marcu_bez_kursu_na_rok_nastepny_nie_pokazuje_odmowy(conn, mo
     assert [termin.data for termin in terminy] == [date(2026, 4, 20)]
 
 
+# --- jedno brzmienie pytania o wcześniejszą działalność w komunikacie braku odpowiedzi ---
+
+
+def test_komunikat_braku_odpowiedzi_nosi_pytanie_w_jednym_brzmieniu(conn):
+    with pytest.raises(PodatkiError) as blad:
+        podatki_zaliczki.kwartalne_dopuszczone(
+            conn, rok=2026, rok_startu=2026, przychod_roku_poprzedniego=None, wczesniejsza_dzialalnosc=None
+        )
+    assert blad.value.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi"
+    assert (
+        "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, "
+        "wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki "
+        "niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)"
+    ) in str(blad.value)
+
+
 # --- korekta odpowiedzi o wcześniejszej działalności (profil.popraw) ---------------------
 
 

@@ -40,6 +40,7 @@ from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13, jpk_kwartalny
+from eliczydlo.podatki.zaliczki_sposob import PYTANIE_WCZESNIEJSZA_DZIALALNOSC
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -3338,15 +3339,6 @@ def _polecenie_podatki_wplata_lista(args: argparse.Namespace) -> int:
 
     conn.close()
     return 0
-
-
-#: Pytanie o wcześniejszą działalność (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h). Pomoc CLI
-#: dokłada do niego tylko, co znaczy brak wyboru.
-_PYTANIE_WCZESNIEJSZA_DZIALALNOSC = (
-    "czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził działalność "
-    "gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli "
-    "istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT, przez art. 44 ust. 3h)"
-)
 
 
 def _metoda_kasowa_z_argumentu(wartosc: str | None) -> bool | None:
@@ -19051,7 +19043,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     profil_zapisz.add_argument(
         "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
-        help=_PYTANIE_WCZESNIEJSZA_DZIALALNOSC + "; brak wyboru to brak odpowiedzi",
+        help=PYTANIE_WCZESNIEJSZA_DZIALALNOSC + "; brak wyboru to brak odpowiedzi",
     )
 
     profil_zaplanuj = profil_sub.add_parser(
@@ -19106,7 +19098,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     profil_zaplanuj.add_argument(
         "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
-        help=_PYTANIE_WCZESNIEJSZA_DZIALALNOSC + "; brak wyboru zostawia obecną odpowiedź",
+        help=PYTANIE_WCZESNIEJSZA_DZIALALNOSC + "; brak wyboru zostawia obecną odpowiedź",
     )
 
     profil_popraw = profil_sub.add_parser(
@@ -19156,7 +19148,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_popraw.add_argument(
         "--wczesniejsza-dzialalnosc", default=None, choices=["tak", "nie"],
         help=(
-            _PYTANIE_WCZESNIEJSZA_DZIALALNOSC
+            PYTANIE_WCZESNIEJSZA_DZIALALNOSC
             + "; brak wyboru zostawia zapisaną odpowiedź. Sama ta odpowiedź przechodzi także po złożeniu JPK albo PIT"
         ),
     )
