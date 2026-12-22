@@ -467,6 +467,29 @@ def test_zadekretowana_faktura_zakupu_nie_jest_do_zaksiegowania(
     assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
 
 
+def test_storno_dekretu_nie_pozwala_pominac_faktury_z_wierszem_rejestru(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C218#2. Storno dekretu zostawia wiersz rejestru VAT, bo JPK może już pójść. Faktura nie ma wtedy
+    czynnego dekretu, ale wiersz w rejestrze zostaje, więc pominięcie ma odmówić zamiast zapisać "nie księguję"
+    przy fakturze, która nadal jest w rejestrze. Dane fikcyjne: netto 1000,00, VAT 230,00, jeden wiersz przed i po stornie."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'ok' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+    ).fetchone()[0] == 1
+    with pytest.raises(uslugi_ksef.KsefError):
+        uslugi_ksef.pomin_fakture_zakupu(
+            cfg, conn, faktura_id, powod="pomyłka", kontekst=kontekst_testowy()
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
+
+
 def test_storno_i_ponowny_dekret_poprawia_prawo_w_wierszu_rejestru(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

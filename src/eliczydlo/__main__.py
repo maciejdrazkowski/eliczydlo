@@ -6149,6 +6149,48 @@ def _polecenie_ksef_srodowisko_offline(args: argparse.Namespace) -> int:
     return 0
 
 
+def _wypisz_pozycje_dosylki(pozycje: list) -> None:
+    """Wypisuje wynik partii dosyłki: ostrzeżenie o sekrecie, potem każda faktura z domknięciem księgi."""
+    # Ostrzeżenie o sekrecie użytym do CAŁEJ partii jedzie tylko na jednej pozycji
+    # (`ksef.dosylka.WynikDosylkiFaktury.ostrzezenia_bezpieczenstwa`), wypisane RAZ, przed pętlą.
+    for ostrzezenie in next(
+        (p.dosylka.ostrzezenia_bezpieczenstwa for p in pozycje if p.dosylka.ostrzezenia_bezpieczenstwa),
+        (),
+    ):
+        print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
+
+    for pozycja in pozycje:
+        wynik = pozycja.dosylka
+        if pozycja.nadrobienie:
+            print(
+                f"BŁĄD: faktura {wynik.numer} (id={wynik.faktura_id}) ma numer KSeF {wynik.nr_ksef}, "
+                f"ale księga NIE jest domknięta: {pozycja.blad_domkniecia}. Ponów `ksef dosyłka`."
+            )
+            continue
+        if wynik.status == "pominieta":
+            print(f"POMINIĘTO fakturę {wynik.numer} (id={wynik.faktura_id}): {wynik.powod_pominiecia}")
+            continue
+        print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
+        if wynik.powod_odrzucenia:
+            print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
+        _wypisz_wizualizacje(pozycja.wizualizacja)
+        if pozycja.blad_domkniecia:
+            print(
+                f"  BŁĄD: kolumna 3 KPiR i eksport NIE domknięte: {pozycja.blad_domkniecia}. Ponów `ksef dosyłka`."
+            )
+            continue
+        if not wynik.nr_ksef:
+            continue
+        if pozycja.brak_wpisu_kpir:
+            print(f"  UWAGA: brak wpisu KPIR ze zrodlo_id={wynik.faktura_id} — kolumna 3 NIE uzupełniona.")
+            continue
+        if pozycja.kolumna_juz_wypelniona:
+            print(f"  kolumna 3 już uzupełniona ({pozycja.kolumna_juz_wypelniona}) — pomijam.")
+            continue
+        print(f"  uzupełniono kolumnę 3 w kpir_wpis id={pozycja.kpir_wpis_id}: {wynik.nr_ksef}")
+        _wypisz_eksport(pozycja.eksport)
+
+
 def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
     """`ksef dosylka` — dosłanie faktur wystawionych w trybie offline24
 . Kompozycja (uzupełnienie kolumny 3 +
@@ -6170,6 +6212,12 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, "ksef dosyłka"),
             srodowisko=args.srodowisko,
         )
+    except uslugi_ksef.DosylkaPrzerwanaError as e:
+        _wypisz_pozycje_dosylki(e.pozycje)
+        print(f"BŁĄD: {e}")
+        print("Faktury wypisane wyżej są już zapisane w bazie. Ponów `ksef dosyłka`, żeby dosłać resztę.")
+        conn.close()
+        return 1
     except KsefError as e:
         print(f"BŁĄD: {e}")
         conn.close()
@@ -6184,32 +6232,7 @@ def _polecenie_ksef_dosylka(args: argparse.Namespace) -> int:
         conn.close()
         return 0
 
-    # Ostrzeżenie o sekrecie użytym do CAŁEJ partii jedzie wyłącznie na
-    # pierwszej pozycji (`ksef.dosylka.WynikDosylkiFaktury.
-    # ostrzezenia_bezpieczenstwa`) — wypisane RAZ, przed pętlą, nie raz
-    # na fakturę.
-    for ostrzezenie in pozycje[0].dosylka.ostrzezenia_bezpieczenstwa:
-        print(f"OSTRZEŻENIE (sekrety): {ostrzezenie}")
-
-    for pozycja in pozycje:
-        wynik = pozycja.dosylka
-        if wynik.status == "pominieta":
-            print(f"POMINIĘTO fakturę {wynik.numer} (id={wynik.faktura_id}): {wynik.powod_pominiecia}")
-            continue
-        print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
-        if wynik.powod_odrzucenia:
-            print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
-        _wypisz_wizualizacje(pozycja.wizualizacja)
-        if not wynik.nr_ksef:
-            continue
-        if pozycja.brak_wpisu_kpir:
-            print(f"  UWAGA: brak wpisu KPIR ze zrodlo_id={wynik.faktura_id} — kolumna 3 NIE uzupełniona.")
-            continue
-        if pozycja.kolumna_juz_wypelniona:
-            print(f"  kolumna 3 już uzupełniona ({pozycja.kolumna_juz_wypelniona}) — pomijam.")
-            continue
-        print(f"  uzupełniono kolumnę 3 w kpir_wpis id={pozycja.kpir_wpis_id}: {wynik.nr_ksef}")
-        _wypisz_eksport(pozycja.eksport)
+    _wypisz_pozycje_dosylki(pozycje)
 
     conn.close()
     return 0

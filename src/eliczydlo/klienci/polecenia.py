@@ -1726,6 +1726,17 @@ def wznow_plan_faktury(
             kod="kartoteka.wznow_stan_faktury",
         )
 
+    # Numer KSeF z sesji zostaje zapisany, ale kolumna 3 KPiR i PDF nie zawsze są za nim: wpis KPiR już istnieje,
+    # więc `dokoncz_ksiegowanie` niżej go nie uzupełni. Domykamy tu. Błąd zatrzymuje wznowienie, a kolejne wznowienie
+    # ponawia domknięcie (jest idempotentne).
+    domkniecie = uslugi_ksef.domknij_ksiegi_po_numerze(cfg, conn, faktura_id, kontekst=kontekst)
+    if domkniecie.blad is not None:
+        raise FakturyError(
+            f"Faktura {numer} ma numer KSeF, ale księga nie jest domknięta: {domkniecie.blad}. "
+            "Wznów plan ponownie, żeby ponowić domknięcie.",
+            kod="kartoteka.wznow_ksiegi_niedomkniete",
+        )
+
     # Domknięcie księgowania TORU FAKTURY: wpisu KPiR dokonuje
     # `uslugi.faktury.dokoncz_ksiegowanie`, dekretu z rozrachunkiem
     # `uslugi.ksiegi_dokumenty.dokoncz_dekretacje` (jej `termin` jest
