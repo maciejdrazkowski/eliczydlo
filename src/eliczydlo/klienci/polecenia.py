@@ -8593,6 +8593,8 @@ class DaneZaliczkiCit:
     podatek_narastajaco: str
     zaplacono: str
     do_zaplaty: str
+    #: Miesiące z planem bez odpisu w księgach, po przecinku, albo „brak”.
+    miesiace_do_zaksiegowania: str
     wersja_regul: str
 
 
@@ -8859,6 +8861,7 @@ def policz_zaliczke_cit(
         podatek_narastajaco=formatuj_kwote(wynik.podatek_narastajaco),
         zaplacono=formatuj_kwote(wynik.zaplacono),
         do_zaplaty=formatuj_kwote(wynik.do_zaplaty),
+        miesiace_do_zaksiegowania=", ".join(wynik.miesiace_do_zaksiegowania) or "brak",
         wersja_regul=wynik.wersja_regul,
     )
 

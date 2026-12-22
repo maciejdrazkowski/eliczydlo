@@ -2507,6 +2507,10 @@ def _polecenie_cit_zaliczka(args: argparse.Namespace) -> int:
         "(pusty rejestr znaczy „nie zapłacono”)"
     )
     print(f"  DO ZAPŁATY: {formatuj_kwote(wynik.do_zaplaty)}")
+    print(
+        "  Miesiące z planem bez odpisu w księgach (nie wchodzą do dochodu, dopóki nie są zaksięgowane): "
+        + (", ".join(wynik.miesiace_do_zaksiegowania) or "brak")
+    )
     print(f"  Wersja reguł CIT: {wynik.wersja_regul}")
     return 0
 

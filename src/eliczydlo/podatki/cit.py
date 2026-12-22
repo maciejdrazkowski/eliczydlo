@@ -1564,6 +1564,10 @@ class Zaliczka:
     #: Zwolnienie z zaliczek na starcie (art. 25 ust. 11–16): odpowiedź człowieka
     #: „korzysta” za rok okresu. Zaliczki tego roku są zerem.
     zwolniona_z_zaliczek: bool = False
+    #: Miesiące okresu do `miesiac` włącznie, w których plan ma ratę bilansową, a księgi jej nie mają.
+    #: Tylko informacja dla człowieka: taki miesiąc nie zmienia dochodu, dopóki nie zostanie
+    #: zaksięgowany.
+    miesiace_do_zaksiegowania: tuple[str, ...] = ()
 
     @property
     def podstawa(self) -> Decimal:
@@ -1640,7 +1644,25 @@ def zaliczka(
         wersja_regul=rejestr_regul.wersja_regul_cit(na_dzien),
         prog_nie_wplacania=_prog_nie_wplacania(na_dzien),
         zwolniona_z_zaliczek=cit8_odpowiedzi.zwolnienie_z_zaliczek(conn, rok=okres.data_od.year),
+        miesiace_do_zaksiegowania=_miesiace_do_zaksiegowania(conn, okres=okres, na_dzien=na_dzien),
     )
+
+
+def _miesiace_do_zaksiegowania(
+    conn: sqlite3.Connection, *, okres: OkresObrotowy, na_dzien: date
+) -> tuple[str, ...]:
+    """Miesiące od początku okresu do `na_dzien` włącznie, w których składnik ma ratę bilansową
+    (czyli odpis da się jeszcze zaksięgować), a odpisu nie ma w księgach. Miesiąc po końcu planu
+    bilansowego nie jest na liście: nie ma czego zaksięgować, więc jego koszt podatkowy wchodzi do
+    korekty już teraz (patrz `korekty_amortyzacji`)."""
+    od = f"{okres.data_od.year:04d}-{okres.data_od.month:02d}"
+    granica = f"{na_dzien.year:04d}-{na_dzien.month:02d}"
+    miesiace: set[str] = set()
+    for (skladnik_id,) in conn.execute("SELECT id FROM srodek_trwaly").fetchall():
+        for rata in ksiegi_amortyzacja.plan_amortyzacji(conn, int(skladnik_id)):
+            if od <= rata.miesiac <= granica and not rata.zaksiegowany and rata.kwota_bilansowa != 0:
+                miesiace.add(rata.miesiac)
+    return tuple(sorted(miesiace))
 
 
 def _prog_nie_wplacania(na_dzien: date) -> Decimal | None:
