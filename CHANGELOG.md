@@ -158,6 +158,11 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - KSeF: dosyłka offline wysyła fakturę tylko do środowiska, w którym ją wystawiono (migracja 0277). Faktura bez zapisanego środowiska albo z innym niż wybrane nie wchodzi do partii: jest pomijana z powodem, a reszta partii idzie dalej. Dotąd jedna taka faktura zatrzymywała wszystkie.
 - KSeF: punkt ciągłości pobierania nie wybiega poza okno, którego faktury przeszły; po nieudanym oknie następny pobór nie pomija faktur z przerwy.
 - KSeF, spółka: faktura zastępcza za fakturę offline odrzuconą przez dosyłkę zdejmuje jej dekret storno czerwonym i wiersz rejestru VAT, więc sprzedaż nie wchodzi do ksiąg dwa razy. Odmowa przed numerem przy zamkniętym okresie, rozliczonym rozrachunku, dekrecie pomocniczym ZAL/ROZ albo wysłanym JPK_V7M.
+- KSeF: przerwana zastępcza wraca z `--zastepuje` po rozstrzygnięciu próby jako „nie doszła”, bez odmowy “ma już fakturę zastępczą”. Wznowienie bez flagi zachowuje wskazanie i zdejmuje ujęcie odrzuconej.
+- KSeF, spółka: dokończenie dekretacji i „Zadekretuj” zdejmują ujęcie odrzuconej faktury i całego jej łańcucha, tak jak wystawienie zastępczej.
+- KSeF: okno „Środowisko offline” nie zaznacza „test”; pierwsza pozycja to „wybierz”. Zapis środowiska faktury offline można poprawić, dopóki faktura nie została wysłana (okno, strona, `ksef srodowisko-offline`).
+- KSeF: zastępcza z inną datą sprzedaży, gdy odrzucona jest ujęta w księgach, wymaga `--potwierdzam-zmiane-daty-sprzedazy`. Program sprawdza zamknięty okres i wysłany JPK dla obu miesięcy przed numerem. Bez ujęcia w łańcuchu zmiana daty nie wymaga potwierdzenia.
+- Strona: formularz środowiska offline zapisuje się zwykłym POST-em, bez wstawiania całej strony w środek karty. Po dosyłce strona pokazuje pominięte faktury z powodem (`POMINIĘTO`).
 - KSeF: dosyłka zapisuje kolumnę 3 KPiR, eksport i PDF każdej przyjętej faktury od razu po niej. Błąd przy kolejnej fakturze partii nie gubi uzupełnień poprzednich.
 - KSeF: wniosek o certyfikat na serwerze, gdzie sekrety są w systemd-credentials (tylko do odczytu), jest odmawiany przed połączeniem z KSeF, z podaniem, gdzie go złożyć.
 - e-Deklaracje na serwerze: bramka testowa jest na liście hostów proxy, więc wysyłka zeznania do bramki testowej i sprawdzenie statusu nie są blokowane przez proxy.
