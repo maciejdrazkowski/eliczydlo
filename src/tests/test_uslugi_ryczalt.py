@@ -945,6 +945,28 @@ def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
     platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
     pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
     assert pozycja.kwota == Decimal("1200")
+    assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT for p in platnosci.pozycje)
+
+    def krok_6() -> str:
+        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
+        return next(k.status for k in stan.kroki if k.numer == 6)
+
+    _zdrowotna(conn, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota="498.35")
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 4, 25), okres="2026-03", kwota=Decimal("50")
+    )
+    wplaty.zapisz(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota=Decimal("1200")
+    )
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 4, 20),
+        okres="2026-03",
+        kwota=Decimal("1200"),
+    )
+    assert krok_6() == "Zakończone"
 
 
 def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
@@ -1010,28 +1032,6 @@ def test_zaliczka_na_liniowym_odlicza_zaplacona_skladke_zdrowotna(tmp_path):
 
     assert dane.odliczenie_skladki_zdrowotnej == Decimal("300")
     assert dane.zastrzezenie_skladka_zdrowotna != ""
-    assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT for p in platnosci.pozycje)
-
-    def krok_6() -> str:
-        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
-        return next(k.status for k in stan.kroki if k.numer == 6)
-
-    _zdrowotna(conn, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota="498.35")
-    wplaty.zapisz(
-        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 4, 25), okres="2026-03", kwota=Decimal("50")
-    )
-    wplaty.zapisz(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota=Decimal("1200")
-    )
-    assert krok_6() == "Oczekuje"
-    wplaty.zapisz(
-        conn,
-        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
-        data_wplaty=date(2026, 4, 20),
-        okres="2026-03",
-        kwota=Decimal("1200"),
-    )
-    assert krok_6() == "Zakończone"
 
 
 @pytest.mark.parametrize(("forma", "oferowana"), [("ryczalt", True), ("skala", False)])
