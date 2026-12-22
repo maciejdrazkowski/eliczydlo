@@ -208,9 +208,10 @@ def test_zgloszenie_ioss_zapisuje_numer_im_wielkimi_literami(klient, konto, zega
 
 
 @pokrywa_mutacje("zloz_ioss")
-def test_zlozenie_ioss_odnotowuje_viosdo_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa):
-    # Zegar po końcu marca: deklaracja za marzec wolno dopiero od kwietnia.
+def test_zlozenie_ioss_odnotowuje_viosdo_za_miesiac(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    # Zegar strony po końcu marca, zegar programu w marcu: odnotowanie wolno dzięki zegarowi strony.
     zegar.teraz = datetime(2027, 4, 20, 10, 0, tzinfo=UTC)
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 3, 20, 10, 0, tzinfo=UTC))
     csrf = zaloguj(klient, zegar)
     _zgloszenie_ioss_w_bazie(baza_ksiegowa)
     _wpis_zestawienia_w_bazie(baza_ksiegowa)
@@ -231,9 +232,11 @@ def test_zlozenie_ioss_odnotowuje_viosdo_za_miesiac(klient, konto, zegar, ustawi
 
 
 @pokrywa_mutacje("zloz_ioss")
-def test_zlozenie_ioss_przed_koncem_miesiaca_odmawia_bez_wiersza(klient, konto, zegar, ustawienia, baza_ksiegowa):
-    # Zegar 20.03.2027: marzec się jeszcze nie skończył, więc odnotowanie złożenia za marzec to odmowa.
+def test_zlozenie_ioss_przed_koncem_miesiaca_odmawia_bez_wiersza(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    # Zegar strony 20.03.2027: marzec się jeszcze nie skończył, więc odnotowanie złożenia za marzec to odmowa.
+    # Zegar programu już po końcu marca: odmowę ma dać zegar strony, nie zegar programu.
     zegar.teraz = datetime(2027, 3, 20, 10, 0, tzinfo=UTC)
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2027, 4, 20, 10, 0, tzinfo=UTC))
     csrf = zaloguj(klient, zegar)
     _zgloszenie_ioss_w_bazie(baza_ksiegowa)
     _wpis_zestawienia_w_bazie(baza_ksiegowa)
