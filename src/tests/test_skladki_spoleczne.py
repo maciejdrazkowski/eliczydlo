@@ -1437,6 +1437,36 @@ def test_preferencja_24_miesiace_od_ulgi_dwudziesty_piaty_odmowa(tmp_path: Path)
     assert blad.value.kod == "podatki.preferencja_24_miesiace"
 
 
+def test_preferencja_od_15_dnia_liczy_24_od_nastepnego_miesiaca(tmp_path: Path):
+    """C065#6: ulga od 15.03.2025 (start w trakcie miesiąca). Marzec 2025 nie jest pełnym miesiącem z limitu,
+    więc miesiąc nr 1 to kwiecień 2025, a miesiąc nr 24 to marzec 2027. Marzec 2027 przechodzi: podstawa
+    1 485,00 zł = 30% minimalnego 2027 (4 950 zł x 30%), E 1 485,00 x 19,52% = 289,87 zł, R 1 485,00 x 8% = 118,80 zł.
+    Kwiecień 2027 to miesiąc nr 25 i odmowa przed kwotami. Start 1.03.2025 daje odwrotnie: luty 2027 to miesiąc 24,
+    marzec 2027 to miesiąc 25."""
+    conn, uid = _baza(tmp_path)
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 3, 15), podstawa="1485.00")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 3, 15), do=None)
+
+    marzec = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-03")
+    with pytest.raises(PodatkiError, match="miesiąc nr 25") as kwiecien:
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-04")
+    conn.close()
+    assert (marzec.podstawa, marzec.emerytalne, marzec.rentowe) == (
+        Decimal("1485.00"), Decimal("289.87"), Decimal("118.80"),
+    )
+    assert kwiecien.value.kod == "podatki.preferencja_24_miesiace"
+
+    (tmp_path / "pierwszy").mkdir()
+    conn, uid = _baza(tmp_path / "pierwszy")
+    okres = _okres(conn, uid, "05 70 00", od=date(2025, 3, 1), podstawa="1485.00")
+    _ulga(conn, okres, "preferencyjne_skladki", od=date(2025, 3, 1), do=None)
+    luty = skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-02")
+    with pytest.raises(PodatkiError, match="miesiąc nr 25"):
+        skladki_spoleczne.tryb_skladek_w_miesiacu(conn, "2027-03")
+    conn.close()
+    assert luty.podstawa == Decimal("1485.00")
+
+
 def test_podzial_okresu_preferencyjnego_ciagnie_ulge_i_24_miesiace(tmp_path: Path):
     """F04-G1 (wysoka): 05 70 od 1.01.2025, ulga od 1.01.2025 (miesiąc 1), 24 miesiące kończą się 31.12.2026.
     Marzec 2026 opłacony: poprawa na 1 500,00 zł odmawia (zamknij na 31.03.2026). Po zamknięciu nowy okres od 1.04.2026

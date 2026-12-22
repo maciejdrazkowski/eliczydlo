@@ -467,13 +467,19 @@ def _ulga_nadajaca(
 
 
 #: Składki preferencyjne (art. 18a ust. 1 u.s.u.s.) przysługują przez 24 miesiące kalendarzowe od
-#: rozpoczęcia działalności. Licznik idzie od miesiąca początku ulgi „preferencyjne_skladki” z kartoteki.
+#: rozpoczęcia działalności. Licznik idzie od ulgi „preferencyjne_skladki” z kartoteki.
 PREFERENCJA_MIESIECY = 24
 
 
 def _miesiac_preferencji(poczatek: date, miesiac: date) -> int:
-    """Numer miesiąca składek preferencyjnych: 1 w miesiącu początku ulgi, 25 w dwudziestym piątym."""
-    return (miesiac.year - poczatek.year) * 12 + miesiac.month - poczatek.month + 1
+    """Numer miesiąca składek preferencyjnych: 1 w pierwszym pełnym miesiącu kalendarzowym ulgi, 25 w
+    dwudziestym piątym. Ulga zaczęta w trakcie miesiąca nie liczy tego miesiąca do 24 (art. 18a ust. 1
+    u.s.u.s.: „24 miesiące kalendarzowe”), więc licznik rusza od następnego miesiąca. Miesiąc startu
+    daje numer 0 albo mniej; jego składki są proporcjonalne i nie wyczerpują limitu."""
+    pierwszy_pelny = poczatek if poczatek.day == 1 else date(
+        poczatek.year + (poczatek.month == 12), poczatek.month % 12 + 1, 1
+    )
+    return (miesiac.year - pierwszy_pelny.year) * 12 + miesiac.month - pierwszy_pelny.month + 1
 
 
 class PodstawyMZP(NamedTuple):
