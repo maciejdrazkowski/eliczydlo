@@ -722,3 +722,35 @@ def test_platnosci_razem_dodaje_vat_z_rejestru(cfg_conn):
     assert vat.kwota_tekst == "207,00 zł"
     razem = dane.wynik.zaliczka_biezaca + dane.wynik.skladka_zdrowotna + Decimal("207.00")
     assert wynik.razem_tekst == formatuj_kwote(razem) + " zł"
+
+
+def _ustaw_czasy_jpk(conn, *, wygenerowano: str, wyslano: str) -> None:
+    conn.execute("UPDATE jpk_v7m_deklaracja SET wygenerowano_ts = ? WHERE okres = '2026-08'", (wygenerowano,))
+    conn.execute("UPDATE jpk_v7m_wysylka SET wyslano_ts = ? WHERE okres = '2026-08'", (wyslano,))
+    conn.commit()
+
+
+def test_wysylki_jpk_po_odrzuceniu_prod_xml_sprzed_odrzucenia_blokuje(cfg_conn):
+    """R170#4: bramka odrzuciła JPK prod 20.08, a XML pochodzi sprzed odrzucenia (19.08). Plik po odrzuceniu
+    jeszcze nie powstał, więc panel blokuje wysyłkę i każe poprawić dane i wygenerować JPK ponownie."""
+    cfg, conn = cfg_conn
+    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
+    _ustaw_czasy_jpk(conn, wygenerowano="2026-08-19T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")
+
+    jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+
+    assert jpk.mozna_wyslac is False
+    assert jpk.powod_odmowy.startswith("Poprzednia wysyłka odrzucona")
+
+
+def test_wysylki_jpk_po_odrzuceniu_prod_nowszy_xml_pozwala_wyslac(cfg_conn):
+    """R170#4: po odrzuceniu 20.08 właściciel wygenerował JPK 21.08. Panel pokazuje ponowną wysyłkę
+    (`mozna_wyslac=True`). Przed poprawką w 619f84a08 gałąź „odrzucone” blokowała na stałe."""
+    cfg, conn = cfg_conn
+    _wstaw_wysylke_jpk(conn, srodowisko="prod", status="odrzucone")
+    _ustaw_czasy_jpk(conn, wygenerowano="2026-08-21T10:00:00.000Z", wyslano="2026-08-20T10:00:00.000Z")
+
+    jpk = uslugi_rozliczenie.wysylki_miesiaca(cfg, conn, "2026-08").pozycje[0]
+
+    assert jpk.mozna_wyslac is True
+    assert jpk.powod_odmowy == ""
