@@ -297,6 +297,35 @@ def test_zaliczka_potwierdza_zaplate_i_nie_wzywa_do_przelewu(tmp_path, monkeypat
     assert re.search(r"netto 3 ?000,00, podatek 690,00, brutto 3 ?690,00 PLN", laczny), laczny
 
 
+def test_faktura_do_paragonu_nie_wzywa_do_zaplaty_bo_zaplacono_przy_kasie(tmp_path, monkeypatch):
+    """Sprzedaż 100,00 zł netto, VAT 23 %, brutto 123,00 zł, zapłacona przy kasie (paragon). Kafel mówi
+    ZAPŁACONO, a PDF nie ma terminu, formy płatności ani rachunku do przelewu."""
+    teksty = _przechwyc_teksty(monkeypatch)
+    dane = replace(
+        _dane(),
+        faktura_do_paragonu=True,
+        rachunek_iban="PL61109010140000071219812874",
+        pozycje=(
+            PozycjaFaktury(
+                nazwa="Usługa",
+                ilosc=Decimal("1"),
+                jm="szt",
+                cena_netto=Decimal("100.00"),
+                stawka_vat="23",
+            ),
+        ),
+        tryb_vat="vat",
+    )
+
+    generuj_pdf(dane, b"<Faktura/>", srodowisko="test", nr_ksef=None, sciezka_wyjsciowa=tmp_path / "fp.pdf")
+
+    laczny = " ".join(teksty).replace("\u00a0", " ").replace("\u202f", " ")
+    assert "ZAPŁACONO" in teksty and "123,00" in laczny
+    assert "DO ZAPŁATY" not in teksty
+    assert "Numer rachunku" not in teksty and "przelew" not in teksty
+    assert "Termin płatności" not in teksty
+
+
 def test_rozliczenie_ma_tytul_i_liste_odliczonych_zaliczek(tmp_path, monkeypatch):
     """ROZ (art. 106f ust. 3): tytuł i wykaz zaliczek, z których wynikają sumy pozostałe.
     Zaliczka 1230,00 brutto przy 23%: netto 1000,00, VAT 230,00."""
