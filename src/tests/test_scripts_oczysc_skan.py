@@ -57,7 +57,7 @@ def test_cien_krawedzi_skanera_nie_zostaje_szara_plama():
     # norma = 180 / 255 * 255 = 180, po punkcie bieli 180 / 0,92 = 195,65, czyli 195. Bez poprawki pas
     # zostaje na wyniku jako szara plama. Pas dotyka brzegu i ma 40 px <= 5 % z 1000 px = 50 px, więc
     # jest cieniem krawędzi i zostaje usunięty: 255.
-    # Napis: ciemny pas 40 px (rządy 480:520, kolumny 300:700) nie dotyka brzegu, zostaje atramentem:
+    # Napis: ciemny pas 40 px (rzędy 480:520, kolumny 300:700) nie dotyka brzegu, zostaje atramentem:
     # tło 255 (pas 5 px w skali 1/8 jest zamknięty), norma 40, po punkcie bieli 40 / 0,92 = 43,48, czyli 43.
     bgr = np.full((1000, 1000, 3), 255, dtype=np.uint8)
     bgr[:, :40] = 180
