@@ -367,6 +367,8 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0474_srodek_bez_rejestru_z_dziennika",
         "0476_nabycie_wiele_stawek_i_korekty",
         "0480_vat_spolki_czestotliwosc_jpk",
+        "0481_nabycie_nota_do_kilku_nabyc",
+        "0482_zwolniona_fp_pozycji",
         "0483_zeznanie_zaliczki_platnikow_i_odsetki_wplata",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
@@ -389,7 +391,7 @@ def test_migracja_0426_dodaje_znaczniki_jst_gv_do_istniejacego_szablonu(tmp_path
         "gtu, tp, usluga_budowlana, usluga_art19a_5pkt4, usluga_okresowa, co_ile_miesiecy, dzien_wystawienia, od) "
         "VALUES ('Najem biura', '1234563218', 'Nabywca Testowy', 'ul. Testowa 1', 'lok. 3', "
         "'vat', 'Testowo', 'ul. Sprzedawcy 2', 'lok. 4', 14, '[]', "
-        "NULL, 0, 0, 0, 0, 1, 5, '2027-01-05')"
+        "'', 0, 0, 0, 0, 1, 5, '2027-01-05')"
     )
     conn.commit()
 

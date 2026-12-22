@@ -27,12 +27,15 @@ import pytest
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
 from eliczydlo.ksiegi import osoba
 from eliczydlo.klienci import polecenia
+from eliczydlo.kursy import nbp
 from eliczydlo.podatki import mikrorachunek
+from eliczydlo.uslugi import kolejka
+from eliczydlo.worker import petla as worker_petla
 from eliczydlo.web.ekrany import LIMIT_MT940
 from tests.conftest import NIP_TESTOWY, REPO_ROOT, oznacz_profil_vat, wstaw_rachunek_wlasny_domyslny
 from tests.test_bank_108g_status import NIP_A, _zakup
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy, _dodaj_pozycje, _rachunek_wlasny
-from tests.test_bank_roznice_kursowe import _faktura_sprzedazy_zagraniczna
+from tests.test_bank_roznice_kursowe import _faktura_sprzedazy_zagraniczna, _faktura_zakupu_zagraniczna, _srodek_przyjety
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, tekst_strony
 
@@ -116,6 +119,8 @@ def test_dopasowanie_automatyczne_zapisuje_dopasowanie_i_eksport(klient, csrf_se
 
 @pokrywa_mutacje("zatwierdz_dopasowanie", "oznacz_bez_dopasowania")
 def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    # Walutę wyciągu program bierze z kartoteki rachunku, więc rachunek PL0 w PLN musi istnieć.
+    _rachunek_pl0(baza_ksiegowa)
     faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/2")
     do_faktury = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez tytulu fala3")
     bez_dopasowania = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("12.34"), opis="oplata bankowa fala3")
@@ -162,6 +167,109 @@ def test_rozstrzygniecie_pozycji_zapisuje_dopasowanie_albo_brak(klient, csrf_ses
     assert baza_ksiegowa.execute(
         "SELECT count(*) FROM wyciag_pozycja_bez_dopasowania WHERE pozycja_id = ?", (bez_dopasowania,)
     ).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_z_rachunku_walutowego_zleca_kurs_workerowi(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
+):
+    """Strona nie ma sieci: zapłata z rachunku w euro idzie do kolejki (`bank_rozstrzygnij`), a `nbp.pobierz` nie jest
+    wołany w procesie strony. Worker z atrapą NBP zapisuje przypisanie raz."""
+    _rachunek_wlasny(baza_ksiegowa, "PL1", "EUR")
+    faktura_id = _faktura_sprzedazy_zagraniczna(baza_ksiegowa)
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, rachunek_wlasny="PL1", kwota=Decimal("1000.00"), data_waluty="2026-09-20", opis="FV/2026/1"
+    )
+
+    def nie_w_procesie_strony(*_args, **_kwargs):
+        raise AssertionError("proces strony nie pyta NBP")
+
+    monkeypatch.setattr(nbp, "pobierz", nie_w_procesie_strony)
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": str(faktura_id),
+        },
+    )
+    assert odp.status_code == 200
+    zadanie = kolejka.stan(baza_ksiegowa, TOKEN)
+    assert zadanie is not None and zadanie.rodzaj == "bank_rozstrzygnij" and zadanie.stan == "oczekuje"
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
+
+    def atrapa_nbp(waluta: str, dzien: date, client=None) -> nbp.WynikKursu:
+        return nbp.WynikKursu(
+            waluta=waluta,
+            na_dzien=dzien,
+            kurs=Decimal("4.2500"),
+            tabela="200/A/NBP/2026",
+            data_publikacji=date(2026, 9, 18),
+        )
+
+    monkeypatch.setattr(nbp, "pobierz", atrapa_nbp)
+    worker_petla.wykonaj(ustawienia.cfg, baza_ksiegowa, zadanie)
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] == faktura_id
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == 1
+
+
+@pokrywa_mutacje("uzupelnij_roznice_kursowa")
+def test_roznica_za_srodek_zlotowa_bez_zgody_odmawia_a_po_zgodzie_zostawia_ostrzezenie(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    """Zapłata z rachunku w złotych 783,00 zł za 180,00 EUR, środek przyjęty 12.10, zapłata też 12.10. Różnica
+    783,00 - 775,80 = 7,20 zł koryguje cenę nabycia (art. 22g ust. 5), więc bez zgody strona odmawia, a po zgodzie
+    wiersz powstaje bez wpisu KPiR, a ostrzeżenie z kwotą 7,20 zł zostaje na ekranie (bez przeładowania, które by je zgubiło).
+    Rachunek PL0 jest w złotych, więc kurs NBP nie jest potrzebny i zlecenie idzie od razu, bez kolejki."""
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_id = _faktura_zakupu_zagraniczna(baza_ksiegowa)
+    _srodek_przyjety(baza_ksiegowa, faktura_id, "2026-10-12")
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("-783.00"), data_waluty="2026-10-12", opis="Zaplata DA-0001")
+    baza_ksiegowa.execute(
+        "UPDATE wyciag_pozycja SET faktura_zakupu_id = ?, pewnosc_dopasowania = 'pewne' WHERE id = ?",
+        (faktura_id, pozycja_id),
+    )
+    dane = {"csrf": csrf_sesji, "pozycja_id": str(pozycja_id), "kwota_waluty": "180,00"}
+
+    bez_zgody = klient.post("/bank/roznica-uzupelnij", data={**dane, "token_operacji": TOKEN})
+    assert bez_zgody.status_code == 200
+    assert "--potwierdz-srodek" in bez_zgody.text
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] == 0
+
+    po_zgodzie = klient.post(
+        "/bank/roznica-uzupelnij", data={**dane, "token_operacji": TOKEN + "b", "potwierdz_srodek": "tak"}
+    )
+    assert po_zgodzie.status_code == 200
+    assert "OSTRZEŻENIE" in po_zgodzie.text and "7,20" in po_zgodzie.text
+    assert "HX-Refresh" not in po_zgodzie.headers
+    wiersz = baza_ksiegowa.execute(
+        "SELECT wartosc_nbp_pln, wartosc_platnosci_pln, kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?",
+        (pozycja_id,),
+    ).fetchall()
+    assert [tuple(w) for w in wiersz] == [("775.80", "783.00", None)]
+
+
+@pokrywa_mutacje("zatwierdz_dopasowanie")
+def test_rozstrzygniecie_z_nieistniejaca_faktura_odmawia_bez_zlecenia_i_bez_500(klient, csrf_sesji, baza_ksiegowa):
+    """Id faktury, której nie ma, odmawia jak każda odmowa tej trasy: komunikat z tym id na ekranie, bez zadania w kolejce,
+    bez zapisu i bez zużycia tokenu. Sprawdzenie kursu przed zapisem nie może rzucić wyjątku, który strona zamieniłaby w 500."""
+    pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez faktury")
+    odp = klient.post(
+        "/bank/rozstrzygnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "pozycja_id": str(pozycja_id),
+            "wybor": "sprzedaz",
+            "faktura_id": "999999",
+        },
+    )
+    assert odp.status_code == 200
+    assert "999999" in odp.text
+    assert kolejka.stan(baza_ksiegowa, TOKEN) is None
+    assert baza_ksiegowa.execute("SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()[0] is None
 
 
 _ADRES_BANKU = f"https://testserver/bank?okres={OKRES}"
@@ -214,35 +322,43 @@ def test_dopasowanie_bez_pozycji_do_przejrzenia_przeladowuje_widok(klient, csrf_
 
 
 @pokrywa_mutacje("zatwierdz_dopasowanie")
-def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(
-    klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch
-):
-    """Dopisek kontroli zakupu (art. 108g, 105a) jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh`
-    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu."""
-    uwagi = "Numer KSeF w tytule przelewu (art. 108g) i solidarna odpowiedzialność nieustalona (art. 105a)."
-    monkeypatch.setattr(
-        polecenia, "zatwierdz_dopasowanie", lambda cfg, conn, pozycja_id, **kwargs: SimpleNamespace(uwagi=uwagi)
+def test_rozstrzygniecie_z_ostrzezeniem_zostaje_na_ekranie_z_odsylaczem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Dopisek kontroli zakupu (art. 108g) jest w odpowiedzi i nie przeładowuje strony: bez `HX-Refresh`
+    zostaje na ekranie, z odsyłaczem „Odśwież widok” do tego samego okresu. Usługa jest prawdziwa, więc test
+    sprawdza też skutek w bazie: faktura zakupu jest przypisana do pozycji wyciągu."""
+    oznacz_profil_vat(baza_ksiegowa, status_vat="czynny")
+    _rachunek_wlasny(baza_ksiegowa, "PL0", "PLN")
+    faktura_id = _zakup(baza_ksiegowa, nr_ksef="KSEF-A", numer="FZ/1", nip=NIP_A)
+    kontrahenci_cache.zapisz_status_na_dzien(
+        baza_ksiegowa, nip=NIP_A, dzien=date(2027, 1, 4), status_vat="Czynny", request_id="REQ-WEB-ROZSTRZYG"
+    )
+    pozycja_id = _dodaj_pozycje(
+        baza_ksiegowa, kwota=Decimal("-24600.00"), opis="Przelew bez numeru", data_waluty="2027-01-04"
     )
     odp = klient.post(
         "/bank/rozstrzygnij",
         data={
             "csrf": csrf_sesji,
             "token_operacji": TOKEN,
-            "pozycja_id": "1",
+            "pozycja_id": str(pozycja_id),
             "wybor": "zakup",
-            "faktura_id": "7",
+            "faktura_id": str(faktura_id),
         },
         headers={"HX-Current-URL": _ADRES_BANKU},
     )
     assert odp.status_code == 200, odp.text
-    assert "art. 108g" in odp.text and "art. 105a" in odp.text
+    assert "art. 108g" in odp.text
     assert "HX-Refresh" not in odp.headers
     assert f'href="/bank?okres={OKRES}"' in odp.text
+    assert baza_ksiegowa.execute(
+        "SELECT faktura_zakupu_id FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)
+    ).fetchone()[0] == faktura_id
 
 
 @pokrywa_mutacje("zatwierdz_dopasowanie")
 def test_rozstrzygniecie_bez_uwag_przeladowuje_widok(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Samo potwierdzenie bez uwag przeładowuje widok (`HX-Refresh`), jak dotąd."""
+    _rachunek_pl0(baza_ksiegowa)
     faktura_id = _dodaj_fakture_sprzedazy(baza_ksiegowa, numer="FV/2026/3")
     pozycja_id = _dodaj_pozycje(baza_ksiegowa, kwota=Decimal("1230.00"), opis="wplata bez uwag fala3")
     odp = klient.post(
@@ -1143,11 +1259,11 @@ def test_rozdzial_wplaty_na_strone_zapisuje_przydzialy_w_groszach_i_odmawia_zlej
     )
     assert dobra.status_code == 200, dobra.text
     assert "wpłata rozdzielona na 2 faktur" in dobra.text
-    assert baza_ksiegowa.execute(
+    assert [tuple(w) for w in baza_ksiegowa.execute(
         "SELECT faktura_sprzedazy_id, kwota_grosze FROM wyciag_pozycja_przypisanie "
         "WHERE pozycja_id = ? ORDER BY faktura_sprzedazy_id",
         (wplata,),
-    ).fetchall() == [(fv1, 123000), (fv2, 12300)]
+    ).fetchall()] == [(fv1, 123000), (fv2, 12300)]
 
 
 @pokrywa_mutacje("cofnij_przypisanie")
@@ -2142,8 +2258,19 @@ def test_strona_uzupelnia_roznice_kursowa_dla_pary_bez_wpisu_raz(
     }
     odp = klient.post("/bank/roznica-uzupelnij", data=dane)
 
-    # Skutek: jeden wiersz różnicy w bazie.
+    # Rachunek w walucie faktury wymaga kursu NBP, więc strona tylko zleca zadanie `bank_roznica_uzupelnij`.
+    # Wiersz różnicy powstaje dopiero, gdy worker je wykona (tu tym samym procesem, z podmienionym kursem).
     assert odp.status_code == 200
+    assert [tuple(w) for w in baza_ksiegowa.execute("SELECT rodzaj, stan FROM kolejka_zadan").fetchall()] == [
+        ("bank_roznica_uzupelnij", "oczekuje")
+    ]
+    assert baza_ksiegowa.execute(
+        "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
+    ).fetchone()[0] == 0
+    zadanie = worker_petla.obsluz_jedno(ustawienia.cfg, baza_ksiegowa)
+    assert zadanie is not None and zadanie.stan == "zakonczone", zadanie
+
+    # Skutek: jeden wiersz różnicy w bazie.
     assert baza_ksiegowa.execute(
         "SELECT COUNT(*) FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)
     ).fetchone()[0] == 1

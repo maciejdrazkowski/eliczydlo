@@ -2232,7 +2232,7 @@ def _wplata_za_okres(
     try:
         sposob = podatki_deklaracja.sposob_zaliczek_za_okres(conn, okres, cfg.data_rozpoczecia)
     except PodatkiError as blad:
-        raise _OdmowaSposobu(blad) from blad
+        raise _OdmowaSposobu(blad, profil) from blad
     if sposob == zaliczki_sposob.SPOSOB_KWARTALNE:
         if not zaliczki_sposob.koniec_kwartalu(okres):
             return None
@@ -2242,11 +2242,12 @@ def _wplata_za_okres(
 
 class _OdmowaSposobu(Exception):
     """Sposob zaliczek PIT nie przysługuje albo brak odpowiedzi o wcześniejszej działalności: wpłata nie ma
-    terminu ani kwoty kwartalnej, jest powod odmowy z silnika."""
+    terminu ani kwoty, jest powod odmowy z silnika. `profil` to profil okresu, z którego wzięto odpowiedź."""
 
-    def __init__(self, blad: PodatkiError) -> None:
+    def __init__(self, blad: PodatkiError, profil: podatki_profil.ProfilPodatkowy) -> None:
         super().__init__(str(blad))
         self.blad = blad
+        self.profil = profil
 
 
 class _BrakProfiluWplaty(Exception):
@@ -2259,7 +2260,7 @@ class _BrakProfiluWplaty(Exception):
 
 def _wplaty_pit_i_ryczaltu(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
-) -> tuple[list[terminarz_model.Termin], date | None, PodatkiError | None]:
+) -> tuple[list[terminarz_model.Termin], date | None, _OdmowaSposobu | None]:
     """Najbliższa wpłata miesięczna i najbliższa kwartalna zaliczki PIT albo ryczałtu osoby fizycznej
     (art. 44 ust. 6 ustawy o PIT, art. 21 ust. 1 i 1a ustawy o ryczałcie); każda z nich wg formy z
     profilu na pierwszy dzień swojego okresu. Zmiana formy albo sposobu wpłat od 1 stycznia zmienia
@@ -2281,7 +2282,7 @@ def _wplaty_pit_i_ryczaltu(
     od = (dzisiaj.replace(day=1) - timedelta(days=1)).replace(day=1)
     wynik: dict[str, terminarz_model.Termin] = {}
     brak: date | None = None
-    odmowa: PodatkiError | None = None
+    odmowa: _OdmowaSposobu | None = None
     for okres, termin in terminarz_model.wystapienia(
         od, dzisiaj + timedelta(days=400), terminarz_model.REGULA_ZALICZKA_PIT
     ):
@@ -2308,7 +2309,7 @@ def _wplaty_pit_i_ryczaltu(
             # Odmowa dotyczy wpłaty kwartalnej i liczy się tylko, dopóki jej najbliższy termin nie jest znany.
             # Odmowa za późniejszy okres (np. rok następny bez kursu) nie zasłania już ustalonego terminu.
             if "kwartalna" not in wynik:
-                odmowa = odmowa or blad.blad
+                odmowa = odmowa or blad
             continue
         if wplata is None or wplata[0] in wynik:
             continue
@@ -2323,15 +2324,25 @@ def _wplaty_pit_i_ryczaltu(
     return list(wynik.values()), brak, odmowa
 
 
-def _brak_sposobu_zaliczek(blad: PodatkiError) -> _BrakTerminu:
+def _brak_sposobu_zaliczek(odmowa: _OdmowaSposobu) -> _BrakTerminu:
     """Zaliczka PIT kwartalna, której sposób odmawia (art. 22k ust. 11): program nie podaje terminu ani kwoty
-    kwartalnej, tylko powód z silnika, np. brak odpowiedzi o wcześniejszej działalności w roku startu."""
+    kwartalnej, tylko powód z silnika, np. brak odpowiedzi o wcześniejszej działalności w roku startu.
+
+    Brak odpowiedzi o wcześniejszą działalność naprawia `popraw --id N --wczesniejsza-dzialalnosc` dla konkretnego profilu,
+    bo `profil zapisz` nie nakłada się na istniejący profil. Pozostałe odmowy (przychód, rok bez kursu) mają naprawę
+    w tekście silnika, więc tu zostaje naprawa zwykłego profilu."""
+    if odmowa.blad.kod == "podatki.zaliczki_kwartalne_brak_odpowiedzi":
+        naprawa = (
+            f"python -m eliczydlo podatki profil popraw --id {odmowa.profil.id} --wczesniejsza-dzialalnosc <tak|nie>"
+        )
+    else:
+        naprawa = _NAPRAWA_PROFILU
     return _BrakTerminu(
         identyfikator="termin:wplata-sposob-zaliczek",
         tytul="Wpłata zaliczki PIT kwartalnej: program nie wie, czy sposób przysługuje",
-        zdanie=str(blad),
+        zdanie=str(odmowa.blad),
         cel_nawigacji="Podatki i deklaracje",
-        naprawa=_NAPRAWA_PROFILU,
+        naprawa=naprawa,
     )
 
 
@@ -3521,7 +3532,7 @@ def _naprawa_kwoty_korekty(nadplata: uslugi_nadplaty.Nadplata) -> str:
     if nadplata.kwota_sprzeczna:
         return (
             f"Złożenia korekty z {nadplata.korekta_zlozona:%d.%m.%Y} podają różne kwoty P_51: sprawdź je poleceniem "
-            f"python -m eliczydlo zlozenia lista --okres {nadplata.okres}, a błędny wpis odrzuć: "
+            f"python -m eliczydlo zlozenia lista --okres {nadplata.okres}, a błędny wpis ręczny odrzuć: "
             "python -m eliczydlo zlozenia status --id <id> --status odrzucone."
         )
     if len(nadplata.okres) != 7:
@@ -4011,6 +4022,27 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
                     naprawa=(
                         "Wygeneruj JPK za ten okres ponownie albo złóż korektę deklaracji; po tym program policzy udział."
                     ),
+                )
+            )
+            continue
+        if udzial.procent is None and udzial.powod_braku is not None:
+            # Zaległość za okres zostaje, a program nie orzeka o progu. Dotąd ten okres znikał z listy bez słowa.
+            # Pozycja podaje powód z silnika i drogę naprawy; kwoty nie zgaduje, więc nie pokazuje żadnej.
+            pozycje.append(
+                PozycjaSkrzynki(
+                    identyfikator=f"rachunek-vat-108c-brak:{okres}",
+                    kategoria="Do decyzji",
+                    waga="Średni",
+                    tytul=f"VAT za {okres}: nie da się ocenić progu 95 %",
+                    zdanie=(
+                        f"Zaległość VAT za {okres} zostaje, a o wyłączeniu z art. 56b Ordynacji podatkowej (próg 95 %, art. 108c "
+                        f"ust. 2 ustawy o VAT) program nie orzeka. Powód: {udzial.powod_braku}"
+                    ),
+                    termin=None,
+                    termin_tekst="",
+                    zrodlo="VAT",
+                    cel_nawigacji="VAT i JPK",
+                    naprawa=uslugi_rachunek_vat.naprawa_braku_udzialu(udzial),
                 )
             )
             continue

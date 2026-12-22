@@ -84,6 +84,10 @@ _ZAPIS_WEJSCIA_Z_BAJTOW: dict[Klucz, str] = {
     ),
 }
 _TYLKO_OKNO: dict[Klucz, str] = {
+    ("eliczydlo.uslugi.dokumenty", "encje_do_powiazania"): (
+        "lista encji do wskazania dla rodzaju dokumentu z okna „Powiąż”; tylko odczyt. CLI podaje tę samą listę "
+        "przez `dokumenty encje --id`, które czyta rodzaj z rejestru (`encje_dla_dokumentu`), więc nie ma drugiej drogi"
+    ),
     ("eliczydlo.uslugi.kpir", "powod_trwania_roku"): (
         "zdanie z powodem, że rok jeszcze trwa; tylko odczyt, bez transakcji i zapisu. Okno i strona pokazują je "
         "przy roku w toku. CLI dostaje tę samą odmowę z `zamknij_rok_i_eksportuj`, która sprawdza ją przed zapisem."
@@ -760,6 +764,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         (_MODUL_ADAPTERA, "generuj_jpk_v7m"),
         (_MODUL_ADAPTERA, "wpisz_pojazd_vat"),
         (_MODUL_ADAPTERA, "uzupelnij_zrodlo_proporcji_vat"),
+        (_MODUL_ADAPTERA, "uzupelnij_mk_zakupu_vat"),
+        (_MODUL_ADAPTERA, "zdania_zakupow_bez_mk_vat"),
         # `korekty-vat dane-srodka` woła adapter wprost; odmowy rodzaju i roku są w usłudze, przed zapisem.
         (_MODUL_ADAPTERA, "zapisz_dane_srodka_vat"),
         (_MODUL_ADAPTERA, "zapisz_dane_srodka_nabycia_vat"),

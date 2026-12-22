@@ -464,6 +464,7 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Wypłaty wspólników i z umów": "deklaracje_place",
     "Podatki i deklaracje": "podatki",
     "Podatki lokalne": "podatki_lokalne",
+    "Profile podatkowe": "profile_podatkowe",
     "Rozliczenie miesiąca": "zamkniecie_krok7",
     "VAT i JPK": "vat_jpk",
     "Rozliczenie roczne": "rozliczenie_roczne",
@@ -488,6 +489,7 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Podatek CIT": "cit",
     "DRA i RCA płatnika": "dra_rca_platnika",
     "Podatki lokalne": None,
+    "Profile podatkowe": None,
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
@@ -497,6 +499,7 @@ _CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
     "DRA i RCA płatnika": "dra_rca_platnika",
+    "Profile podatkowe": None,
 }
 
 

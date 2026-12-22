@@ -19,7 +19,7 @@ from eliczydlo.kpir import model as kpir_model
 from tests.conftest import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
 from tests.test_place_lista import _historia_12
-from tests.test_zus_kedu_platnika import _osoba
+from tests.test_zus_kedu_platnika import _lista_z_pozycjami, _osoba, _stopa_od_2025
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.narzedzia_html import tabele
 from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
@@ -844,3 +844,59 @@ def test_brutto_z_praw_autorskich_ze_strony_wpisuje_kwote_i_odmawia_ponad_brutto
         "SELECT json_extract(dane_przed, '$.autorskie'), json_extract(dane_po, '$.autorskie') "
         "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie'",
     ) == [("0", "1000.00")]
+
+
+@pokrywa_mutacje("ustaw_podstawe_chorobowej_pozycji")
+def test_podstawa_chorobowa_ze_strony_wpisuje_zgodna_i_odmawia_niezgodnej(klient, konto, csrf_sesji, ustawienia):
+    """Zlecenie z dobrowolnym chorobowym i pozycja 20 000 zł ze składką 490,00 zł (20 000 × 2,45 %), podstawa wyzerowana
+    jak przed migracją 0476. Podstawa 3000,00 zł daje 3000 × 2,45 % = 73,50 zł, więc strona odmawia i nic nie zapisuje.
+    Podstawa 20000,00 zł zgadza się ze składką: zapis w `podstawa_chorobowa` i wpis w dzienniku z wartością przed zapisem."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        kontekst = kontekst_testowy("przygotowanie podstawy chorobowej")
+        _stopa_od_2025(ustawienia.cfg, conn, kontekst)
+        umowa_id = _osoba(
+            ustawienia.cfg,
+            conn,
+            kontekst,
+            1,
+            rodzaj="umowa_zlecenia",
+            kod_tytulu="041100",
+            kup="procent20",
+            dobrowolne_chorobowe=True,
+            naleznosc_umowy_tekst="30000,00",
+            obowiazuje_od_tekst="2026-01-01",
+        )
+        _lista_z_pozycjami(
+            ustawienia.cfg, conn, kontekst, miesiac="2026-08", wyplata="2026-09-10", numer="8/2026-A",
+            pozycje=[(umowa_id, "20000")],
+        )
+        conn.execute("UPDATE pozycja_listy_plac SET podstawa_chorobowa = NULL")
+        conn.commit()
+    finally:
+        conn.close()
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+
+    odp = klient.post(
+        f"{URL}/pozycja-podstawa-chorobowa",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pc1", "pozycja_id": str(pozycja_id), "podstawa": "3000,00"},
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "Podstawa nie pasuje do składki" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT podstawa_chorobowa FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [
+        (None,)
+    ]
+
+    odp = klient.post(
+        f"{URL}/pozycja-podstawa-chorobowa",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pc2", "pozycja_id": str(pozycja_id), "podstawa": "20000,00"},
+    )
+    assert "Wpisano podstawę chorobową" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT podstawa_chorobowa FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [
+        ("20000.00",)
+    ]
+    assert wiersze(
+        ustawienia,
+        "SELECT json_extract(dane_przed, '$.podstawa_chorobowa'), json_extract(dane_po, '$.podstawa_chorobowa') "
+        "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_podstawa_chorobowa'",
+    ) == [(None, "20000.00")]

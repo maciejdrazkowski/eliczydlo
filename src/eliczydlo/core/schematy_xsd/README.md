@@ -1,8 +1,8 @@
 # Schemy XSD — źródła i daty pobrania
 
  Pobranie i zapisanie aktualnych schem z datą i źródłem:
-zmiana schem w trakcie roku. Wszystkie cztery poniżej **skompilowały się bez błędu** przez
-`xmlschema.XMLSchema(...)` w dniu pobrania (test: `src/tests/test_core_xsd_realne.py`,
+zmiana schem w trakcie roku. Sześć schematów z tej tabeli (FA(3), UPO, JPK_V7M, JPK_V7K, JPK_PKPiR i JPK_ST) kompiluje test przez
+`xmlschema.XMLSchema(...)` (test: `src/tests/test_core_xsd_realne.py`,
 uruchamiane ręcznie — patrz uwaga na końcu).
 
 | Plik | Struktura / wariant | Obowiązuje od | Pobrano | Źródło |
@@ -10,7 +10,7 @@ uruchamiane ręcznie — patrz uwaga na końcu).
 | `schemat_FA(3)_v1-0E.xsd` | FA(3) v1-0E, faktura ustrukturyzowana KSeF 2.0 | 01.02.2026 | 25.08.2026 | [`CIRFMF/ksef-api`](https://github.com/CIRFMF/ksef-api/blob/main/faktury/schemy/FA/schemat_FA(3)_v1-0E.xsd) (raw.githubusercontent.com), zwierciadło oficjalnej publikacji z `ksef.podatki.gov.pl` |
 | `upo-v4-3.xsd` | UPO KSeF v4-3 (Urzędowe Poświadczenie Odbioru faktury) | — | 25.08.2026 | [`CIRFMF/ksef-api`](https://github.com/CIRFMF/ksef-api/blob/main/faktury/upo/schemy/upo-v4-3.xsd) |
 | `JPK_V7M(3)_schemat.xsd` | JPK_V7M(3), `kodSystemowy="JPK_V7M (3)"`, `wersjaSchemy="1-0E"` | 01.02.2026 (najwcześniejszy dopuszczalny okres: 2026-02) | 25.08.2026 | `crd.gov.pl/wzor/2025/12/19/14090/schemat.xsd` — Centralne Repozytorium Wzorów Dokumentów Elektronicznych (CRWDE), publikacja 19.12.2025; strona źródłowa: [podatki.gov.pl → JPK_VAT z deklaracją → pliki do pobrania](https://www.podatki.gov.pl/podatki-firmowe/jednolity-plik-kontrolny/jpk_vat-z-deklaracja/pliki-do-pobrania) |
-| `JPK_V7K(3)_schemat.xsd` | JPK_V7K(3), `kodSystemowy="JPK_V7K (3)"`, `wersjaSchemy="1-0E"` (kwartalna deklaracja VAT) | 01.02.2026 (najwcześniejszy okres: 2026-02) | 07.12.2026 (dodany do repo) | `crd.gov.pl/wzor/2025/12/19/14089/schemat.xsd` — CRWDE, publikacja 19.12.2025; SHA-256 `3e7b70f30debf7ffe35127ac694b465004a45c0786b3267a92d91c7c29595d34`. Importy jak w V7M (drzewo wyżej). |
+| `JPK_V7K(3)_schemat.xsd` | JPK_V7K(3), `kodSystemowy="JPK_V7K (3)"`, `wersjaSchemy="1-0E"` (kwartalna deklaracja VAT) | 01.02.2026 (najwcześniejszy okres: 2026-02) | 07.12.2026 (dodany do repo) | `crd.gov.pl/wzor/2025/12/19/14089/schemat.xsd` — CRWDE, publikacja 19.12.2025; SHA-256 `3e7b70f30debf7ffe35127ac694b465004a45c0786b3267a92d91c7c29595d34`. Importy jak w V7M (graf zależności poniżej). |
 | `JPK_PKPiR(3).xsd` | JPK_PKPiR(3) v1-0 | 01.01.2026 | 25.08.2026 | [gov.pl/attachment/70b78fa0-9183-400d-a967-eeacdcb87e57](https://www.gov.pl/attachment/70b78fa0-9183-400d-a967-eeacdcb87e57) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
 | `Schemat_JPK_KR_PD_1_1.xsd` | JPK_KR_PD(1) v1-1, `kodSystemowy="JPK_KR_PD (1)"`, `wersjaSchemy="1-1"`; importuje `StrukturyDanych_v10-0E.xsd` i `KodyUrzedowSkarbowych_v8-0E.xsd` z tego katalogu | wg harmonogramu MF (strona kas, wersja 12.0 z 04.08.2026); broszura JPK_KR_PD(1) od 01.07.2026 | 07.12.2026 | [gov.pl/attachment/4ec8f106-032c-42f2-9fb5-15b5ec5ca670](https://www.gov.pl/attachment/4ec8f106-032c-42f2-9fb5-15b5ec5ca670) (sha256 `251bab822af09d638225068538dcd64c0b3b56c11a13a0c7cda0f709e0d5063a`) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
 | `JPK_ST(1)_v1-2.xsd` | JPK_ST(1) v1-2, `kodSystemowy="JPK_ST (1)"`, `wersjaSchemy="1-2"` | 01.01.2026 | 27.08.2026 | [gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6](https://www.gov.pl/attachment/aa2ea22c-afdf-42bb-a607-8907afd321a6) — strona źródłowa: [gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych](https://www.gov.pl/web/kas/struktury-jpk-w-podatkach-dochodowych) |
@@ -36,7 +36,7 @@ O zmianach u źródła powiadamiają trzy workflow w `.github/workflows/`: dwa p
 zgłoszenia etykietą `wzory-mf`, trzeci etykietą `przepisy`:
 
 - `czujka-wzory.yml`: w poniedziałki (04:37 UTC) i na żądanie. Porównuje każdy plik `*.xsd` z tego
-  katalogu z oficjalnym adresem (adres wychodzi z `targetNamespace` albo z tablic źródeł w
+  katalogu, poza `xmldsig-core-schema.xsd` (lista `BEZ_ADRESU` w `src/scripts/sprawdz_wzory.py`), z oficjalnym adresem (adres wychodzi z `targetNamespace` albo z tablic źródeł w
   `src/scripts/sprawdz_wzory.py`) i czyta indeksy nowych wariantów: identyfikatory CRD rodziny
   JPK_V7M i JPK_V7K na stronie KAS „Struktury JPK”, załączniki XSD na stronie „Struktury JPK
   w podatkach dochodowych”, katalogi schematów FA i UPO w `CIRFMF/ksef-api` oraz wersje
@@ -50,12 +50,12 @@ zgłoszenia etykietą `wzory-mf`, trzeci etykietą `przepisy`:
   więc zgłoszenie znaczy zmianę kontraktu: ścieżki, operacje, schematy i granice ich pól.
 - `czujka-przepisy.yml`: dwa razy w tygodniu (poniedziałek i czwartek 04:52 UTC) i na żądanie. Czyta
   rejestr zmian i wyszukiwarkę ELI Sejmu (nowelizacje aktów bazowych, teksty jednolite, frazy
-  tytułów: obwieszczenie o kwocie składki zdrowotnej, minimalne wynagrodzenie, odsetki za zwłokę,
+  tytułów z `FRAZY_TYTULOW` (m.in. kwota składki zdrowotnej, minimalne wynagrodzenie, odsetki za zwłokę i ich stawka,
   ustawa budżetowa i prowizorium, odsetki handlowe, przeciętne wynagrodzenie GUS, kwota ograniczenia
-  podstawy składek, rozporządzenia o stawkach VAT),
+  podstawy składek, wpłaty na IKZE, zwolnienia z prowadzenia ksiąg programem, stawki VAT),
   kanały RSS GUS i ZUS oraz wydania API KSeF; wszystko zamknięte w oknie dziewięciu dni wstecz,
   a braki wartości w rejestrze reguł programu zgłasza z datą, od której brak trwa,
-  a zmiany ELI czytane strona po stronie do końca. Listy aktów bazowych i fraz trzyma
+  a zmiany ELI czytane strona po stronie do końca. Osobno czujka zgłasza certyfikat MF do szyfrowania JPK od 60 dni przed końcem jego ważności (`DNI_ZAPASU_CERTYFIKATU_MF`). Listy aktów bazowych i fraz trzyma
   `src/scripts/sprawdz_przepisy.py`; po obejrzeniu nowego aktu dopisuje się identyfikator ELI do
   `znane` frazy w tym skrypcie, podobnie jak identyfikatory CRD wyżej. Wydania KSeF i pozycje RSS
   wychodzą z okna same, więc nie mają list w kodzie.
@@ -130,7 +130,7 @@ schemy" — schema, wobec której trzeba walidować, to ta w repo.
 
 ## JPK_ST(1) — ustalenie obowiązku
 
-Piąta schema w tabeli wyżej doszła razem z generatorem `eliczydlo/jpk/st.py`. Zanim powstał, sprawdzono u źródła, czy ten podatnik w ogóle podlega
+Siódma schema w tabeli wyżej doszła razem z generatorem `eliczydlo/jpk/st.py`. Zanim powstał, sprawdzono u źródła, czy ten podatnik w ogóle podlega
 obowiązkowi — bo `JPK_ST` bywa opisywany jako struktura „na żądanie", co jest
 prawdą dla starszych struktur JPK i nieprawdą dla tej.
 
@@ -161,13 +161,13 @@ fixture'owej schemy** (`src/tests/fixtures/test_schema.xsd`), nie tych czterech 
 świadomy wybór: kryterium akceptacji ("walidator XSD odrzuca celowo zepsuty XML i
 przyjmuje przykładowy poprawny") ma być deterministyczne i niezależne od tego, czy akurat mamy
 pod ręką poprawny/niepoprawny przykładowy dokument FA(3)/JPK — te przyjdą jako złote pliki.
-Kompilowalność tych czterech plików sama w sobie jest zweryfikowana ręcznie (patrz
-tabela wyżej — wszystkie cztery `xmlschema.XMLSchema(...)` bez wyjątku w dniu pobrania) i
+Kompilowalność tych sześciu plików sama w sobie jest zweryfikowana ręcznie (patrz
+tabela wyżej — wszystkie sześć `xmlschema.XMLSchema(...)` bez wyjątku w dniu pobrania) i
 automatycznie w `test_core_xsd_realne.py`.
 
 ## Importy i include'y schem nie idą przez sieć
 
-Wszystkie cztery pliki wyżej deklarują `xsd:import` (a jeden z zaimportowanych — `xsd:include`)
+Trzy z czterech schematów z grafu poniżej (FA(3), JPK_V7M, JPK_PKPiR) deklarują `xsd:import` (a jeden z zaimportowanych plików także `xsd:include`); UPO nie ma importów. Importy idą
 na adresy `http://crd.gov.pl/...`. Domyślnie `xmlschema.XMLSchema(...)`
 (a więc i `WalidatorXSD`) przy KAŻDEJ walidacji faktycznie łączy się z siecią, żeby ściągnąć te
 zależne schemy — bez internetu walidacja nie działa wcale, a awaria serwera MF zapala cały
@@ -357,7 +357,7 @@ oprogramowania z 10.12.2026 wskazuje CIT-8(35) dla lat podatkowych od 1.01.2026.
 
 Import: główny schemat importuje wszystkie załączniki CIT (`CIT-8_O`, `CIT_BR`, `CIT-D`, `CIT_KW`,
 `CIT_M`, `CIT_MIT`, `CIT_NZI`, `CIT_PD`, `CIT_PM`, `CIT_WW`, `CIT_IP`, `CIT_F`, `CIT_8S`,
-`CIT_8SP`, `CIT_WOT`, `SSE-R`, `SSE-R(5)` i `SSE-R_A`, `ORD-ZU`, `KodyKrajow`,
+`CIT_8SP`, `CIT_WOT`, `SSE-R(5)`, `SSE-R_A` i `SSE_A`, `ORD-ZU`, `KodyKrajow`,
 `KodyUrzedowSkarbowych`, `StrukturyDanych`, `KodyKrajowUE`) i ich zależności, więc wszystkie są
 w tym katalogu, a `WalidatorXSD` ładuje schemat bez sieci (zero ostrzeżeń). Pięć plików już tu
 było i jest bajt w bajt tych samych (`KodyKrajowUE_v3-0E.xsd`, `KodyKrajow_v14-0E.xsd`,
@@ -421,6 +421,20 @@ Główny schemat i trzy załączniki skali (`PIT_B(23)_Z36`, `PIT_BR(7)_Z36`, `P
 | `PIT_NZI(1)_Z36_v6-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITNZI36/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/08/27/eD/PITNZI36/PIT_NZI(1)_Z36_v6-0E.xsd` | `93fde2feb524e192a69fdf5dc5022f79a97bfef0aea94e711de6467285928903` |
 | `SSE_A(2)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSEA/SSE_A(2)_Z_v11-0E.xsd` | `0307ff7e66353ae1ef3b2ad0814789a9437e217a69190e5b81ed99d24c3fecdd` |
 | `SSE-R_A(3)_Z_v11-0E.xsd` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/` | `http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2026/09/10/eD/SSERA/SSE-R_A(3)_Z_v11-0E.xsd` | `4cf729ffdd4abe2d5a6fd9a857318073eb98bf6ae696e91402932a7418c788a8` |
+
+## KEDU 5.7 — dokumenty ZUS
+
+| Plik | `targetNamespace` | Powód obecności |
+|---|---|---|
+| `kedu_5_7.xsd` | `http://www.zus.pl/2026/KEDU_5_7` | Schemat KEDU dla specyfikacji EWD 2.27 (BIP ZUS). Waliduje pliki z `zus/kedu.py` i `zus/kedu_platnika.py`. |
+| `xmldsig-core-schema.xsd` | `http://www.w3.org/2000/09/xmldsig#` | Schemat W3C, importowany przez `kedu_5_7.xsd`. Czujka nie porównuje jego skrótu (`BEZ_ADRESU` w `src/scripts/sprawdz_wzory.py`). |
+
+## PIT-36L(21) — zeznanie roczne, podatek liniowy
+
+Wzór po roku wybiera `podatki/wzory_pit36l/`, XML waliduje `podatki/pit36l_xml.py`.
+
+- Rok 2026: `PIT-36L(21)_v2-0E_schemat.xsd` (`http://crd.gov.pl/wzor/2026/09/17/14379/`). Załączniki: `PIT_B(23)_Z36X_v1-0E`, `PIT_IP(5)_Z36X_v2-0E`, `PIT_ZG(8)_Z36LX_v2-0E`, `PIT_BR(7)_Z36X_v2-0E`, `PIT_DS(6)_Z36L_v3-0E`, `PIT_Z(11)_Z36LX_v3-0E`, `PIT_PM(1)_Z36X_v6-0E`, `PIT_O(31)_Z36LX_v1-0E`, `PIT_NZI(1)_Z36X_v6-0E`, `PIT_MIT(2)_Z36X_v6-0E`, `PIT_SE(5)_Z36X_v1-0E`, `PIT_WOT(1)_Z_v2-0E`. Schemat główny importuje też `ORD-ZU(3)_v12-0E` i `KodyUrzedowSkarbowychExWUS_v8-0E`.
+- Rok 2025 (wzór z `podatki/wzory_pit36l/pit36l_21_v1_0e.py`): `PIT-36L(21)_v1-0E_schemat.xsd` (`http://crd.gov.pl/wzor/2025/09/25/13874/`). Załączniki: `PIT_B(22)_Z36X_v1-0E`, `PIT_IP(5)_Z36X_v1-0E`, `PIT_ZG(8)_Z36LX_v1-0E`, `PIT_BR(7)_Z36X_v1-0E`, `PIT_DS(6)_Z36L_v2-0E`, `PIT_Z(11)_Z36LX_v2-0E`, `PIT_PM(1)_Z36X_v5-0E`, `PIT_O(30)_Z36LX_v1-0E`, `PIT_NZI(1)_Z36X_v5-0E`, `PIT_MIT(2)_Z36X_v5-0E`, `PIT_SE(4)_Z36X_v1-0E`, `PIT_WOT(1)_Z_v1-0E`. Schemat główny importuje też `ORD-ZU(3)_v10-0E` i `KodyUrzedowSkarbowychExWUS_v8-0E`.
 
 ## PIT-28(28) — ryczałt od przychodów ewidencjonowanych, wzór 1-1E (od 2026)
 

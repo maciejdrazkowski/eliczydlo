@@ -155,16 +155,26 @@ def _kwoty_z_dnia(
     zlozenia: list[tuple[str, str, str | None]],
     dzien: str,
 ) -> set[Decimal]:
-    """Różne kwoty P_51 złożeń tego okresu z dnia `dzien`. Złożenie wysłane programem ma w `zlozono` godzinę,
-    a ręczne może mieć sam dzień, a to ten sam dokument: jego kwoty zbiera się razem, nie wybiera jednej z nich."""
-    kwoty: set[Decimal] = set()
+    """Kwoty P_51 do rozstrzygnięcia z dnia `dzien`. Każda wysyłka programu ma w `zlozono` godzinę i zapisuje własną
+    P_51. Gdy w dniu są dwie wysyłki programu, urząd dostał obie, ale kwotę do zwrotu niesie ostatnia według czasu
+    wysłania: późniejsza korekta zastępuje wcześniejszą. Wpisy ręczne mają sam dzień, więc nie wiadomo, którą wysyłkę
+    opisują; konflikt zgłasza się tylko wtedy, gdy różnią się od tej kwoty albo między sobą."""
+    programowe: list[tuple[str, Decimal]] = []
+    reczne: set[Decimal] = set()
     for zlozono, zrodlo_wiersza, kwota_zlozenia in zlozenia:
         if zlozono[:10] != dzien:
             continue
         kwota = _kwota_zlozonej_korekty(conn, tabela, okres, zlozono, zrodlo_wiersza, kwota_zlozenia)
-        if kwota is not None:
-            kwoty.add(kwota)
-    return kwoty
+        if kwota is None:
+            continue
+        if zrodlo_wiersza == "jpk":
+            programowe.append((zlozono, kwota))
+        else:
+            reczne.add(kwota)
+    if not programowe:
+        return reczne
+    ostatnia = max(programowe, key=lambda para: para[0])[1]
+    return {ostatnia} | reczne
 
 
 def _opis_bez_kwoty(rodzaj: str, okres_opis: str, korekta: date, kwoty: set[Decimal]) -> str:
@@ -175,7 +185,7 @@ def _opis_bez_kwoty(rodzaj: str, okres_opis: str, korekta: date, kwoty: set[Deci
         return (
             f"Korekta {rodzaj} za {okres_opis} złożona {korekta:%d.%m.%Y}, a złożenia z tego dnia podają różne "
             f"kwoty P_51 ({lista}). Nie wiadomo, która poszła do urzędu, więc kwota i termin zwrotu (art. 77 § 1 OP) "
-            "są nieustalone. Odrzuć błędny wpis."
+            "są nieustalone. Odrzuć błędny wpis ręczny; wysyłki programu nie odrzuca się."
         )
     return (
         f"Korekta {rodzaj} za {okres_opis} złożona {korekta:%d.%m.%Y}, ale nie wiadomo, jaka kwota "

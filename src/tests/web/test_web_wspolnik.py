@@ -176,6 +176,8 @@ def test_tytul_skladek_na_stronie_zapisuje_wybor_w_okresie(klient, csrf_sesji, u
 
     assert odp.status_code == 200
     assert "Zapisano tytuł składek w okresie wspólnika" in tekst_strony(odp)
+    # Po zapisie widok się przeładowuje: listy i nowy token formularza pokazują stan z bazy, a nie stary.
+    assert odp.headers.get("HX-Refresh") == "true"
     assert baza_ksiegowa.execute("SELECT tytul_skladek FROM wspolnik_tytul_skladek").fetchone()[0] == "wspolnik"
 
 

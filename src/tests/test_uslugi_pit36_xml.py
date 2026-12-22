@@ -267,7 +267,7 @@ def test_polecenie_pit36_dane_ustaw_i_xml(jdg, tmp_path: Path, capsys):
 
 def _malzonek_pit36(*, przychod: str, koszty: str, zaliczka: str = "1000", skladki: str = "0.00") -> pit36_xml.DaneMalzonkaP36:
     return pit36_xml.DaneMalzonkaP36(
-        identyfikator="5260250274",
+        identyfikator="1111111111",
         rodzaj_identyfikatora="nip",
         imie="Anna",
         nazwisko="Testowa",
@@ -451,7 +451,7 @@ def test_nazwa_korekty_omija_zlozony_plik(tmp_path):
 # Dochód podatnika 150 000 zł (fixture `jdg`), małżonek bez dochodu. Wspólne rozliczenie: połowa 75 000 zł,
 # podatek od niej 0,12 × 75 000 − 3 600 = 5 400 zł, razy dwa = 10 800 zł (P_306).
 
-_MALZONEK_NIP = "5260250274"  # NIP z poprawną sumą kontrolną (przykład z dokumentacji)
+_MALZONEK_NIP = "1111111111"  # NIP fikcyjny z poprawną sumą kontrolną
 PODATEK_WSPOLNY = "10800"
 
 

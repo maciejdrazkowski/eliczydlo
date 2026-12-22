@@ -76,6 +76,18 @@
     {% endcall %}
     <div id="wynik-korekty-zrodlo" aria-live="polite"></div>
   </details>
+  <details class="sekcja" id="korekty-mk">
+    <summary>MK zakupu od dostawcy na metodzie kasowej (P_16 = 1)</summary>
+    <p class="przytlumiony">Zakup od dostawcy na metodzie kasowej (P_16 = 1 w XML) niesie DokumentZakupu MK. Wiersz sprzed tej reguły go nie ma, a JPK za jego okres odmawia. Zapis wpisuje metodę kasową i MK; kwoty, prawo do odliczenia i wpis KPiR zostają, a zapis trafia do dziennika. Zakupy, których nie da się naprawić poleceniem (okres złożony, waluta obca, wycofany), program pokazuje z powodem.</p>
+    <form method="get" action="/vat-jpk/korekty/mk" hx-get="/vat-jpk/korekty/mk" hx-target="#wynik-korekty-mk-lista">
+      <button type="submit">Pokaż zakupy bez MK</button>
+    </form>
+    <div id="wynik-korekty-mk-lista" aria-live="polite"></div>
+    {% call formularz("/vat-jpk/korekty/mk", "wynik-korekty-mk", token_mk, "Uzupełnij MK") %}
+      {{ pole("faktura_zakupu", "Numer faktury zakupu", typ="text", podpowiedz="numer z listy powyżej", prefiks="korekty-mk-") }}
+    {% endcall %}
+    <div id="wynik-korekty-mk" aria-live="polite"></div>
+  </details>
   <details class="sekcja" id="korekty-dane">
     <summary>Dane środka do korekty z proporcji (art. 91 ust. 1-3)</summary>
     <p class="przytlumiony">Korekta roczna z proporcji środka trwałego z częściowym odliczeniem liczy się z roku oddania, rodzaju i (przy wartości do {{ przepisy_korekt.prog_korekty }} zł) miesiąca. Ewidencja środka podaje rok i miesiąc; rodzaju (nieruchomość czy nie) ewidencja nie zna, więc wpisz go tutaj. Rok wpisz tylko, gdy środka nie ma w ewidencji. Zapisane dane poprawisz, dopóki korekta tego środka nie weszła do złożonego JPK, a faktura nie ma zmiany przeznaczenia.</p>

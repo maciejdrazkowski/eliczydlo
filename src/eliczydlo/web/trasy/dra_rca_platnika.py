@@ -100,6 +100,8 @@ def stan_panelu(kon: KontekstEkranu, miesiac: str) -> dict[str, Any]:
         "token_wniosku": operacje.nowy_token(),
         "token_nkupu": operacje.nowy_token(),
         "token_ujeto_recznie": operacje.nowy_token(),
+        "token_brak_wyplat": operacje.nowy_token(),
+        "platnik_jdg": kon.cfg.forma_prawna == "jdg",
         "token_qr": operacje.nowy_token(),
         "zasilek_umowy": [
             {"id": umowa.id, "etykieta": f"{umowa.imie} {umowa.nazwisko} — {umowa.pesel_zamaskowany}"}
@@ -637,6 +639,38 @@ def oznacz_ujete_recznie_strona(request: Request, okres: str = Form(""), token_o
             skrot_danych=request.state.skrot_danych,
         )
     return odpowiedz_wyniku(request, "Wynagrodzenie płatnika", wynik, stan)
+
+
+@router.post(f"{EKRAN.sciezka}/brak-wyplat")
+def potwierdz_brak_wyplat_platnika(
+    request: Request,
+    token_operacji: str = Form(""),
+    okres: str = Form(""),
+) -> Response:
+    """Potwierdzenie płatnika, że za miesiąc nie było wypłat: ta sama usługa co CLI
+    `zus potwierdz-brak-wyplat`. Zapis trafia do dziennika zdarzeń; odmowa nie zostawia wpisu."""
+    okres_napis = okres_formularza(okres)
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        polecenia.potwierdz_brak_wyplat_zus(
+            kon.cfg,
+            kon.conn,
+            okres_napis,
+            kontekst=kon.kontekst(f"strona: brak wypłat za {okres_napis}"),
+        )
+        return f"Za {okres_napis} zapisano w dzienniku, że nie było wypłat. DRA płatnika można złożyć."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="dra_rca_brak_wyplat",
+        tytul="Potwierdzenie braku wypłat",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=f"{EKRAN.sciezka}?okres={okres_napis}",
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
 
 
 @router.post(f"{EKRAN.sciezka}/qr")

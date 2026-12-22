@@ -27,7 +27,7 @@ from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
-NIP_NABYWCY = "5260250274"
+NIP_NABYWCY = "1111111111"
 
 
 def _cfg(tmp_path: Path) -> Konfiguracja:

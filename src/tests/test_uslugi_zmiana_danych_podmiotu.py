@@ -139,6 +139,6 @@ def test_zmiana_danych_odmawia_bazy_innego_podmiotu(jdg):
     cfg, conn = jdg
 
     with pytest.raises(BazaError):
-        uslugi_zmiana.zapisz(cfg, conn, date(2027, 3, 3), kontekst=kontekst_testowy("obca baza", nip="5260250274"))
+        uslugi_zmiana.zapisz(cfg, conn, date(2027, 3, 3), kontekst=kontekst_testowy("obca baza", nip="1111111111"))
 
     assert _wpisy_zmian(conn) == 0

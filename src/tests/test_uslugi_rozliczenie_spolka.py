@@ -761,6 +761,8 @@ def test_krok_6_kwartalnika_w_sierpniu_domyka_sie_samym_vatem(spolka) -> None:
     )
     faktura_id = _dodaj_fakture_sprzedazy(spolka.conn, numer="FV/2026/8", data="2026-08-05")
     rejestr_vat_model.zasilanie_sprzedaz(spolka.conn, faktura_id)
+    # Brak deklaracji za lipiec w programie: P_39 za sierpień wpisuje człowiek (zero), inaczej kwota VAT jest nieznana.
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(spolka.conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka za sierpień"))
     platnosci = uslugi_rozliczenie.platnosci_miesiaca(
         spolka.cfg, spolka.conn, "2026-08", dzisiaj=date(2026, 9, 1)
     )

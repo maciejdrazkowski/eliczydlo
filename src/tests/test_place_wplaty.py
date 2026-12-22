@@ -2064,11 +2064,13 @@ def test_cofniecie_zatwierdzonej_wplaty_skladek_zwraca_zdanie_o_nkup(spolka_z_li
     )
     wynik = _zaplac(cfg, conn, data_tekst="2027-01-15", kwota_tekst=_SKLADKI_IX_02)
     assert _roznice_nkup(conn) == 0
+    # Rodzaj decyzji to rodzaj propozycji (podatek, zus, prowizja), jak w `uslugi.bank`; składka płatnika
+    # to rodzaj wpłaty z podziału przelewu i nie trafia do decyzji.
     bank_reguly.zapisz_decyzje(
         conn,
         pozycja_id,
         decyzja="zatwierdzona",
-        rodzaj=podatki_wplaty.RODZAJ_SKLADKI_ZUS_PLATNIKA,
+        rodzaj="zus",
         okres="2026-12",
         data_wplaty="2027-01-15",
     )

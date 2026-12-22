@@ -335,7 +335,7 @@ def test_przepiecie_zapisuje_w_dzienniku_poprzednie_powiazanie(tmp_path, conn):
     assert conn.execute("SELECT encja_id FROM dokument WHERE id = ?", (wynik.dokument_id,)).fetchone()[0] == pierwsza
 
     # Przepięcie idzie drogą: odwiązanie, potem powiązanie z nową fakturą. Dziennik niesie poprzednie wartości.
-    uslugi_dokumenty.odwiaz(conn, wynik.dokument_id, kontekst=kontekst_testowy("o"))
+    uslugi_dokumenty.odwiaz(_cfg(tmp_path), conn, wynik.dokument_id, kontekst=kontekst_testowy("o"))
     uslugi_dokumenty.powiaz_z_encja(
         conn,
         wynik.dokument_id,

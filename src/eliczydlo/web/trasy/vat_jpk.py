@@ -32,6 +32,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
 from eliczydlo.uslugi.korekty_vat import OPCJE_ZWROTU, ZDANIE_BRAKU_TERMINOW_VAT26, zdanie_terminu_vat26
+from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.web.wgrywanie import wczytaj_plik
 from eliczydlo.web import ekrany, ekrany_gui, operacje
 from eliczydlo.web.ekrany import (
@@ -118,7 +119,7 @@ NIE_DOTYCZY_WYSYLKI = podatki_profil.TEKST_VAT_NIE_DOTYCZY
 def _brak_metody_wysylki(cfg: Konfiguracja) -> str:
     """Tekst braku metody za okres. JDG dostaje dotychczasowy tekst z profilem podatkowym, spółka wskazanie
     kartoteki statusu VAT (ekran „VAT i JPK”, `vat-spolki popraw` albo `vat-spolki ustal`)."""
-    if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
+    if prowadzi_ksiegi_handlowe(cfg):
         return (
             "Metoda rozliczenia VAT nieznana (brak profilu obejmującego cały okres) — "
             "wysyłka JPK jest wyłączona. Uzupełnij kartotekę statusu VAT spółki na ekranie „VAT i JPK” "
@@ -483,6 +484,7 @@ def _strona(
     widok["token_rejestru_sprzedaz"] = operacje.nowy_token()
     widok["token_rejestru_zakup"] = operacje.nowy_token()
     widok["token_zrodlo"] = operacje.nowy_token()
+    widok["token_mk"] = operacje.nowy_token()
     widok["token_dane"] = operacje.nowy_token()
     widok["token_dane_nabycie"] = operacje.nowy_token()
     widok["zrodla_proporcji"] = list(polecenia.OPISY_ZRODEL_PROPORCJI.items())
@@ -738,6 +740,47 @@ def korekty_zrodlo_lista(request: Request) -> Response:
             kontekst=kon.kontekst("strona: zakupy bez źródła proporcji"),
         )
     return _fragment_odczytu(request, "Zakupy bez źródła proporcji", zdania)
+
+
+@router.get("/vat-jpk/korekty/mk")
+def korekty_mk_lista(request: Request) -> Response:
+    """Zakupy od dostawców na metodzie kasowej bez DokumentZakupu MK. Ta sama usługa co CLI `korekty-vat mk uzupelnij`."""
+    with otworz(request, EKRAN) as kon:
+        zdania = polecenia.zdania_zakupow_bez_mk_vat(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: zakupy bez MK"),
+        )
+    return _fragment_odczytu(request, "Zakupy bez MK", zdania)
+
+
+@router.post("/vat-jpk/korekty/mk")
+def korekty_mk_uzupelnij(
+    request: Request,
+    token_operacji: str = Form(""),
+    faktura_zakupu: str = Form(""),
+) -> Response:
+    """MK i metoda kasowa zakupu od dostawcy na metodzie kasowej. Ta sama usługa co CLI `korekty-vat mk uzupelnij`."""
+    faktura = _numer_formularza(faktura_zakupu, "Numer faktury zakupu")
+
+    def wykonaj(kon: KontekstEkranu) -> str:
+        return polecenia.uzupelnij_mk_zakupu_vat(
+            kon.cfg,
+            kon.conn,
+            faktura_zakupu_id=faktura,
+            kontekst=kon.kontekst(f"strona: MK zakupu {faktura}"),
+        )
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="korekty_mk",
+        tytul="MK zakupu od dostawcy na metodzie kasowej",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odmowa_zwalnia_token=True,
+    )
 
 
 @router.post("/vat-jpk/korekty/zrodlo")

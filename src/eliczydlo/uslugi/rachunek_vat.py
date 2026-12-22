@@ -21,9 +21,10 @@ from eliczydlo.core.db import wymagany_lastrowid
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.rejestr_vat.nabycie import okres_kwartalny, termin_deklaracji
+from eliczydlo.rejestr_vat.nabycie import termin_deklaracji
 from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rachunek_vat as podatki_rachunek_vat
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
 from eliczydlo.uslugi.wejscie import operacja
@@ -78,7 +79,8 @@ class ObnizenieVat:
     #: P_51 deklaracji za okres, gdy jest w bazie. Po korekcie zmieniającej P_51 wpis przestaje pasować do Z.
     p_51_deklaracji: Decimal | None
     #: P_51 liczony z ewidencji tak jak przy wyliczaniu należności (`jpk.dane.zbierz`). `None`, gdy go nie da się policzyć
-    #: (brak P_39). Dopisane faktury zmieniają go bez deklaracji w bazie, więc sam `p_51_deklaracji` tego nie łapie.
+    #: (brak P_39 albo nieznana metoda JPK). Dopisane faktury zmieniają go bez deklaracji w bazie, więc sam
+    #: `p_51_deklaracji` tego nie łapie.
     p_51_z_danych: Decimal | None
 
     @property
@@ -293,7 +295,13 @@ def dodaj_obnizenie(
     data_dec = _data(data_zaplaty, "data zapłaty")
     # Kwartałnik płaci jeden podatek za kwartał (art. 103 ust. 2 ustawy o VAT), więc wpis i termin dotyczą
     # końca kwartału. Klucz wpisu to ostatni miesiąc kwartału, tak jak klucz deklaracji JPK_V7K.
-    kwartalny = okres_kwartalny(conn, okres)
+    kwartalny = _metoda_kwartalna(cfg, conn, okres)
+    if kwartalny is None:
+        # Od metody zależą klucz wpisu, termin zapłaty i P_51, z którym porównuje się Z, więc bez niej nie ma czego zapisać.
+        raise NieprawidloweDaneError(
+            f"Obniżenia za {okres} nie da się zapisać: {_powod_nieznanej_metody(okres)}",
+            kod="rachunek_vat.brak_metody_jpk",
+        )
     if kwartalny:
         miesiac_konca = 3 * ((miesiac - 1) // 3 + 1)
         miesiac_poczatku = miesiac_konca - 2
@@ -386,6 +394,38 @@ def _okres_rozliczeniowy(okres: str) -> tuple[int, int]:
     return int(okres[:4]), miesiac
 
 
+def _metoda_kwartalna(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> bool | None:
+    """Metoda JPK za `okres`: `True` kwartalna, `False` miesięczna, `None` nieznana (podatnik jest czynny albo jego status
+    jest nieustalony, a kartoteka VAT nie rozstrzyga częstotliwości). Wołający nie zamienia `None` na miesięczną.
+
+    Firma bez dnia czynnego w okresie nie ma metody, a nie „nieznaną”: zostaje przy miesiącu. Dotyczy to także utraty
+    zwolnienia przed poprawką profilu, bo deklaracją tego miesiąca jest JPK_V7M (jak w `uslugi.rozliczenie`)."""
+    metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
+    if metoda is None and podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is False:
+        return False
+    return metoda
+
+
+#: Droga naprawy braku metody JPK. Ten sam tekst niesie odmowa zapisu obniżenia i pozycja Skrzynki dla okresu.
+NAPRAWA_BRAKU_METODY_JPK = "Uzupełnij profil podatkowy, a w spółce kartotekę statusu VAT."
+
+
+def _powod_nieznanej_metody(okres: str) -> str:
+    return (
+        f"program nie zna metody JPK za {okres} (miesięczna albo kwartalna, art. 99 ust. 2 i 3 ustawy o VAT). "
+        "Kartoteka VAT nie obejmuje całego okresu, nie podaje częstotliwości albo zmienia ją w jego trakcie. "
+        + NAPRAWA_BRAKU_METODY_JPK
+    )
+
+
+def naprawa_braku_udzialu(udzial: UdzialMpp) -> str:
+    """Droga naprawy okresu bez orzeczenia o progu. Brak metody JPK ma drogę z odmowy zapisu; pozostałe powody
+    (nadwyżka P_39, ujemne korekty) niesie już ich treść, więc tu zostaje ogólne wskazanie."""
+    if udzial.powod_braku == _powod_nieznanej_metody(udzial.okres):
+        return NAPRAWA_BRAKU_METODY_JPK
+    return "Usuń przyczynę podaną w powodzie, a próg program policzy sam."
+
+
 def _p51_deklaracji(conn: sqlite3.Connection, klucz: str, kwartalny: bool) -> Decimal | None:
     """P_51 wiersza deklaracji za `klucz` (JPK_V7K z `z_deklaracja = 1` albo JPK_V7M). `None`, gdy wiersza nie ma."""
     if kwartalny:
@@ -458,7 +498,17 @@ def obnizenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[ObnizenieVat
     ).fetchall()
     wpisy = []
     for id_, okres, zobowiazanie, data_zaplaty, termin, dni, stopa_procent, zrodlo_stopy, obnizenie in wiersze:
-        kwartalny = okres_kwartalny(conn, okres)
+        kwartalny = _metoda_kwartalna(cfg, conn, okres)
+        if kwartalny is None:
+            # Metody nie ma, więc P_51 z ewidencji nie liczy się wcale. Zapisana deklaracja mówi sama, jakiej jest
+            # metody, więc wpis niezgodny z nią dalej jest do przeliczenia.
+            p_51_deklaracji = _p51_deklaracji(conn, okres, True)
+            if p_51_deklaracji is None:
+                p_51_deklaracji = _p51_deklaracji(conn, okres, False)
+            p_51_z_danych = None
+        else:
+            p_51_deklaracji = _p51_deklaracji(conn, okres, kwartalny)
+            p_51_z_danych = _p51_z_danych(cfg, conn, okres, kwartalny)
         wpisy.append(
             ObnizenieVat(
                 id=id_,
@@ -470,8 +520,8 @@ def obnizenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[ObnizenieVat
                 stopa_procent=Decimal(stopa_procent),
                 zrodlo_stopy=zrodlo_stopy,
                 obnizenie=Decimal(obnizenie),
-                p_51_deklaracji=_p51_deklaracji(conn, okres, kwartalny),
-                p_51_z_danych=_p51_z_danych(cfg, conn, okres, kwartalny),
+                p_51_deklaracji=p_51_deklaracji,
+                p_51_z_danych=p_51_z_danych,
             )
         )
     return tuple(wpisy)
@@ -481,7 +531,7 @@ def obnizenia(cfg: Konfiguracja, conn: sqlite3.Connection) -> tuple[ObnizenieVat
 class UdzialMpp:
     okres: str
     #: Podatek naliczony (P_48) z tego samego zbioru faktur co licznik: z deklaracji okresu, a bez niej z danych.
-    #: `None`, gdy P_39 okresu nie jest znane: wtedy P_48 nie ma wartości i `powod_braku` mówi, czego brakuje.
+    #: `None`, gdy P_39 okresu albo metoda JPK nie są znane: wtedy P_48 nie ma wartości i `powod_braku` mówi, czego brakuje.
     naliczony: Decimal | None
     #: Część podatku naliczonego z faktur zapłaconych w MPP (VAT z `/VAT/` tych zapłat, w części K_41 i K_43 faktury).
     z_mpp: Decimal
@@ -497,7 +547,8 @@ class UdzialMpp:
     #: P_48 z danych okresu, gdy różni się od P_48 zapisanej w deklaracji. Wtedy licznik i mianownik byłyby z różnych
     #: zbiorów faktur, więc udziału się nie liczy, dopóki JPK za okres nie zostanie wygenerowany ponownie.
     p48_z_danych: Decimal | None = None
-    #: Powód, dla którego program nie orzeka o progu (ujemna korekta w P_48 albo ujemny P_48); `None` w pozostałych.
+    #: Powód, dla którego program nie orzeka o progu (nieznane P_39 albo metoda JPK, ujemna korekta w P_48 albo ujemny
+    #: P_48); `None` w pozostałych.
     powod_braku: str | None = None
 
     @property
@@ -514,9 +565,20 @@ def udzial_mpp_okresu(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -
     deklaracji, nie tylko zwrotu: okres miesięczny liczy się z JPK_V7M, kwartalny z JPK_V7K za ostatni miesiąc
     kwartału. Licznik i mianownik idą z tych samych danych i korekt co generator. Mianownik to P_48 deklaracji za
     okres, a gdy jej nie ma, podatek z danych. Gdy P_48 deklaracji różni się od danych, udziału się nie liczy
-    (`p48_z_danych`). `None`, gdy okres nie ma danych do JPK. Gdy P_39 okresu nie jest znane, zwraca `UdzialMpp`
-    z `powod_braku` (nie cichy `None`): odmowę niesie opis, a skrzynka i podgląd pokazują ten sam powód."""
-    kwartalny = okres_kwartalny(conn, okres)
+    (`p48_z_danych`). `None`, gdy okres nie ma danych do JPK. Gdy P_39 okresu albo metoda JPK czynnego podatnika nie są
+    znane, zwraca `UdzialMpp` z `powod_braku` (nie cichy `None` i nie udział z jednego miesiąca): powód niesie opis
+    w podglądzie deklaracji."""
+    kwartalny = _metoda_kwartalna(cfg, conn, okres)
+    if kwartalny is None:
+        return UdzialMpp(
+            okres=okres,
+            naliczony=None,
+            z_mpp=Decimal("0"),
+            z_mpp_najwyzej=Decimal("0"),
+            procent=None,
+            spelniony=None,
+            powod_braku=_powod_nieznanej_metody(okres),
+        )
     klucz = _ostatni_miesiac_kwartalu(okres) if kwartalny else okres
     try:
         if kwartalny:

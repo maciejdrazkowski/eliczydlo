@@ -185,17 +185,26 @@ def test_start_pobiera_kopie_i_oddaje_config_serwera_oknu(stanowisko: Stanowisko
 
 def test_odczyt_lokalny_liczy_na_kopii_i_nie_dotyka_lacza(stanowisko: Stanowisko):
     watek = stanowisko.uruchom()
-    rodzaj, wynik = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu, ROK)
+    rodzaj, wynik = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu_z_kopii, ROK)
     assert rodzaj == "wynik"
     conn = db.polacz(stanowisko.wynik.sciezka_bazy)
     try:
-        oczekiwany = polecenia.pobierz_dane_pulpitu(
+        oczekiwany = polecenia.pobierz_dane_pulpitu_z_kopii(
             stanowisko.cfg_serwera, conn, ROK, kontekst=kontekst_testowy(nip=stanowisko.wynik.entity_id)
         )
     finally:
         conn.close()
     assert wynik == oczekiwany
     assert stanowisko.lacze.wywolania == []
+
+
+def test_pulpit_z_serwera_wraca_przez_lacze(stanowisko: Stanowisko):
+    """Pulpit okna z połączeniem liczy serwer, a wynik przechodzi przez kodek: każdy jego typ musi być w rejestrze."""
+    watek = stanowisko.uruchom()
+    rodzaj, wynik = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu, ROK)
+    assert rodzaj == "wynik", wynik
+    assert wynik.rok == ROK
+    assert [w[1] for w in stanowisko.lacze.wywolania] == ["pobierz_dane_pulpitu"]
 
 
 def test_odczyt_serwera_idzie_przez_lacze_w_imieniu_podmiotu(stanowisko: Stanowisko):
@@ -210,7 +219,7 @@ def test_odczyt_serwera_idzie_przez_lacze_w_imieniu_podmiotu(stanowisko: Stanowi
 
 def test_partial_z_argumentami_nazwanymi_jest_rozpakowany(stanowisko: Stanowisko):
     watek = stanowisko.uruchom()
-    rodzaj, wynik = stanowisko.zlec(watek, functools.partial(polecenia.pobierz_dane_pulpitu, rok=ROK))
+    rodzaj, wynik = stanowisko.zlec(watek, functools.partial(polecenia.pobierz_dane_pulpitu_z_kopii, rok=ROK))
     assert rodzaj == "wynik"
     assert stanowisko.lacze.wywolania == []
     assert wynik is not None
@@ -374,7 +383,7 @@ def test_nieudane_odswiezenie_po_zapisie_nie_gubi_wyniku_i_zostawia_kopie_do_odc
     assert rodzaj == "wynik"
     stanowisko.qtbot.waitUntil(lambda: stanowisko.zapis.stany[-1].nieaktualna, timeout=30000)
     assert "Zapis się udał" in stanowisko.zapis.stany[-1].przyczyna
-    rodzaj, wynik = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu, ROK)
+    rodzaj, wynik = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu_z_kopii, ROK)
     assert rodzaj == "wynik" and wynik is not None
 
 
@@ -495,7 +504,7 @@ def test_start_bez_sieci_z_zapisana_kopia_otwiera_okno_tylko_do_odczytu(stanowis
     assert stan.bez_polaczenia and stan.pobrano is not None and "Nie połączono" in stan.przyczyna
     assert watek.podmioty_serwera is None
     # odczyt lokalny działa, zapis jest odmówiony w oknie, bez próby połączenia
-    rodzaj, _ = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu, ROK)
+    rodzaj, _ = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu_z_kopii, ROK)
     assert rodzaj == "wynik"
     wejscia: list[str] = []
     wykonaj = stanowisko.lacze.wykonaj
@@ -590,7 +599,7 @@ def test_nieudane_odswiezenie_kopii_zostawia_poprzednia_i_mowi_dlaczego(stanowis
     stan = stanowisko.zapis.stany[-1]
     assert not stan.odswiezanie and "Nie połączono" in stan.przyczyna and stan.pobrano is not None
     assert stanowisko.zapis.odswiezenia == 0
-    rodzaj, _ = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu, ROK)
+    rodzaj, _ = stanowisko.zlec(watek, polecenia.pobierz_dane_pulpitu_z_kopii, ROK)
     assert rodzaj == "wynik"
 
 
@@ -738,8 +747,9 @@ def zapis_testowy_z_plikiem(cfg: Any, conn: Any, sciezka: str, *, kontekst: Any)
 def zapis_z_plikiem(monkeypatch):
     _WGRANIA.clear()
     _ZAPISY_Z_PLIKIEM.clear()
-    monkeypatch.setattr(klienci_polecenia, _WGRANIE_PLIKU, zapisz_testowy_z_bajtami)
-    monkeypatch.setattr(klienci_polecenia, _ZAPIS_Z_PLIKIEM, zapis_testowy_z_plikiem)
+    # Obu adapterów w programie nie ma: test je dokłada na czas jednego przebiegu.
+    monkeypatch.setattr(klienci_polecenia, _WGRANIE_PLIKU, zapisz_testowy_z_bajtami, raising=False)
+    monkeypatch.setattr(klienci_polecenia, _ZAPIS_Z_PLIKIEM, zapis_testowy_z_plikiem, raising=False)
     opisy = {
         **zdalne.ZAPISY,
         _ZAPIS_Z_PLIKIEM: zdalne.OpisZapisu(

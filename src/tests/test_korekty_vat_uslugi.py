@@ -1167,6 +1167,8 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacach_daje_korekte_90b_ust6(conn
     # Pojazd 10 000 zł netto, VAT 2 300 zł, 50 % odliczone (1 150 zł). Wartość początkowa to
     # 10 000 + 1 150 nieodliczone = 11 150 zł, czyli do 15 000 zł (art. 90b ust. 6). Zmiana w 12.2025,
     # 11 miesięcy od nabycia, w oknie. Okres korekty to 12 miesięcy, zostaje 1: 1 150 * 1 / 12 = 95,83 zł w 2025-12.
+    # VAT-26 złożony w dniu zmiany, więc skutek jest w grudniu; okres deklaracji wynika z metody JPK za 2025 r.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(
         conn, netto="10000.00", vat="2300.00", data="2025-01-20", przyjecie_ksef="2025-01-20"
     )
@@ -1180,7 +1182,10 @@ def test_pojazd_do_15000_zl_zmieniony_w_12_miesiacach_daje_korekte_90b_ust6(conn
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2025, 12, 10), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2025, 12, 10), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2025, 12, 10),
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2025-12": Decimal("95.83")}
 
@@ -1201,7 +1206,10 @@ def test_pojazd_do_15000_zl_zmieniony_po_12_miesiacach_nie_ma_korekty(conn):
         kontekst=kontekst_testowy(),
     )
 
-    _zmien(conn, faktura, data_zmiany=date(2026, 3, 10), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 3, 10), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 3, 10),
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {}
     assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 1
@@ -1755,7 +1763,8 @@ def test_zakup_uszkodzony_xml_to_odmowa(conn, tmp_path):
 
 
 def _zakup_bez_xml(conn, sciezka):
-    # Zakup 1000 + VAT 230 w 01.2027 z prawem pełnym, bez czytelnego XML: program nie zna terminu.
+    # Zakup 1000 + VAT 230 w 01.2027 z prawem pełnym, bez czytelnego XML: program nie zna terminu. Faktura spoza KSeF
+    # ma w bazie pustą ścieżkę, bo kolumna `sciezka_xml` jest NOT NULL.
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
     conn.execute("UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?", (sciezka, faktura))
@@ -1767,7 +1776,7 @@ def test_zakup_bez_sciezki_xml_idzie_do_wyjasnien_a_nie_znika(conn):
     # Faktura spoza KSeF nie ma XML. Dawniej `termin is None` pomijał ją bez śladów: 90-dniowa korekta art. 89b
     # przepadała bez komunikatu. Teraz pozycja `brak_xml` jest w wyjaśnieniach, a K_46 nie wchodzi do JPK.
     oznacz_profil_vat(conn)
-    faktura = _zakup_bez_xml(conn, None)
+    faktura = _zakup_bez_xml(conn, "")
 
     _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
 
@@ -2595,7 +2604,10 @@ def test_pojazd_do_15000_zmiana_w_5_miesiacu_liczy_okres_12_miesiecy(conn):
         conn, faktura_zakupu_id=faktura, numer_pojazdu="WA00001", rodzaj_wiersza="nabycie", udzial_procent=50,
         ewidencja_przebiegu=False, przewoz_10_osob=False, srodek_trwaly=False, kontekst=kontekst_testowy(),
     )
-    _zmien(conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2026, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2026, 6, 15),
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2026-06": Decimal("670.83")}
 
@@ -2997,7 +3009,10 @@ def test_pojazd_50_zmiana_na_pelne_z_ewidencja_liczy_korekte_w_gore(conn):
     faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04")
     _wejscie_nabycia(conn, faktura, udzial=50)
 
-    _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2027, 6, 15),
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-06": Decimal("67.08")}
 
@@ -3015,7 +3030,10 @@ def test_pojazd_50_z_proporcja_60_zmiana_na_pelne_z_ewidencja_daje_korekte_w_gor
     _wejscie_nabycia(conn, faktura, udzial=50)
     assert tuple(_wiersz_zakupu_pojazdu(conn, faktura)) == ("czesciowe", "0.3", "69.00")
 
-    _zmien(conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja")
+    _zmien(
+        conn, faktura, data_zmiany=date(2027, 6, 15), prawo="pelne", podstawa_pelnego="ewidencja",
+        data_zlozenia_vat26=date(2027, 6, 15),
+    )
 
     assert korekty_vat.korekty_zmiany_przeznaczenia(conn, faktura) == {"2027-06": Decimal("40.25")}
     (termin,) = korekty_vat.terminy_vat26(conn)
@@ -3480,8 +3498,9 @@ def test_pojazd_data_vat26_przed_zmiana_albo_przy_innym_prawie_to_odmowa(conn):
 def _srodek_z_zmiana_oddanie_2025(conn):
     # Środek 10 000 zł netto, prawo pełne przy zakupie (VAT 2 300 zł odliczony), wartość początkowa 10 000 zł, więc
     # próg 15 000 zł: korekta jednorazowa, która wymaga miesiąca oddania. Zmiana 10.06.2025 na brak, oddanie wpisane
-    # w zmianie jako 03.2025 (w 12 miesiącach od końca oddania, art. 91 ust. 7c).
-    oznacz_profil_vat(conn)
+    # w zmianie jako 03.2025 (w 12 miesiącach od końca oddania, art. 91 ust. 7c). Koniec okresu oddania zależy od metody
+    # JPK, więc profil obejmuje 2025 r.
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2025-03-05")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
     _zmien(
@@ -3717,7 +3736,7 @@ def test_brak_xml_przed_uplywem_90_dni_od_wystawienia_nie_daje_pozycji(conn):
     # więc 90. dzień to 04.04.2027. Okres 2027-03 kończy się 31.03, przed tym dniem: pozycji nie ma. Okres 2027-04
     # kończy się 30.04, po nim: pozycja jest.
     oznacz_profil_vat(conn)
-    faktura = _zakup_bez_xml(conn, None)
+    faktura = _zakup_bez_xml(conn, "")
 
     assert korekty_vat.wyjasnienia_okresu(conn, "2027-03") == ()
     assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
@@ -3730,7 +3749,7 @@ def test_brak_xml_zaplacona_w_calosci_do_dnia_90_znika(conn, data_zaplaty):
     # Brutto 1230 zł zapłacone gotówką 01.03.2027 albo 04.04.2027. Dzień 04.04 to 90. dzień od 04.01 (patrz test
     # wyżej), więc ostatnia zapłata nie jest później niż granica i okres 2027-04 nie dostaje pozycji (art. 89b ust. 1a).
     oznacz_profil_vat(conn)
-    faktura = _zakup_bez_xml(conn, None)
+    faktura = _zakup_bez_xml(conn, "")
     _zaplata_gotowka(conn, faktura, data_zaplaty, "1230.00")
 
     assert korekty_vat.wyjasnienia_okresu(conn, "2027-04") == ()
@@ -3739,7 +3758,7 @@ def test_brak_xml_zaplacona_w_calosci_do_dnia_90_znika(conn, data_zaplaty):
 def test_brak_xml_zaplacona_po_dniu_90_zostaje(conn):
     # Brutto 1230 zł zapłacone 05.04.2027, dzień po 90. dniu (04.04.2027). Zapłata późniejsza nie znosi pozycji.
     oznacz_profil_vat(conn)
-    faktura = _zakup_bez_xml(conn, None)
+    faktura = _zakup_bez_xml(conn, "")
     _zaplata_gotowka(conn, faktura, "2027-04-05", "1230.00")
 
     assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
@@ -3750,7 +3769,7 @@ def test_brak_xml_zaplacona_po_dniu_90_zostaje(conn):
 def test_brak_xml_czesciowo_zaplacona_zostaje(conn):
     # 615 zł z 1230 zł brutto zapłacone 01.03.2027, w terminie. Faktura nie jest zapłacona w całości: pozycja zostaje.
     oznacz_profil_vat(conn)
-    faktura = _zakup_bez_xml(conn, None)
+    faktura = _zakup_bez_xml(conn, "")
     _zaplata_gotowka(conn, faktura, "2027-03-01", "615.00")
 
     assert [(w.faktura_id, w.rodzaj, w.kwota) for w in korekty_vat.wyjasnienia_okresu(conn, "2027-04")] == [
@@ -3762,7 +3781,7 @@ def test_brak_xml_krajowa_niezaplacona_po_90_dniach_daje_pozycje_w_kolejnych_okr
     # Faktura krajowa 04.01.2027 bez XML i bez zapłaty. Po 04.04.2027 pozycja jest w okresie 2027-04 (koniec 30.04)
     # i w 2027-05 (koniec 31.05).
     oznacz_profil_vat(conn)
-    faktura = _zakup_bez_xml(conn, None)
+    faktura = _zakup_bez_xml(conn, "")
 
     for okres in ("2027-04", "2027-05"):
         assert [(w.faktura_id, w.rodzaj) for w in korekty_vat.wyjasnienia_okresu(conn, okres)] == [(faktura, "brak_xml")]
@@ -3839,7 +3858,7 @@ def test_przyjecie_z_oddaniem_innym_niz_zmiana_w_okresie_podaje_popraw(conn):
     # Zmiana 20.03.2026 na brak (małe środki, 10 000 zł), oddanie wpisane jako 2025-03. Przyjęcie 10.03.2026 jest przed
     # zmianą, a okres korekty z przyjęcia zaczyna się od marca 2026: zmiana w nim leży, więc `oddanie-popraw` ma sens
     # i komunikat go podaje. Odmowa przed zapisem środka, bez wpisu.
-    oznacz_profil_vat(conn)
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2025-03-05")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
     _zmien(
@@ -3886,7 +3905,7 @@ def _srodek_male_zmiana_w_2026(conn):
     # Środek 10 000 zł netto, VAT 2 300 zł odliczony w pełni: wartość początkowa 10 000 zł, do progu 15 000 zł, więc korekta
     # jednorazowa z miesiącem oddania. Oddanie wpisane 01.2025, zmiana 10.03.2026 na brak. Od końca stycznia 2025 do marca
     # 2026 mija 14 miesięcy, więc przy oddaniu 2025-01 zmiana wypada poza 12-miesięczny termin (art. 91 ust. 7c).
-    oznacz_profil_vat(conn)
+    oznacz_profil_vat(conn, obowiazuje_od=date(2025, 1, 1))
     faktura = _dodaj_fakture_zakupu(conn, netto="10000.00", vat="2300.00", data="2025-01-20")
     rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
     _zmien(
@@ -3983,7 +4002,7 @@ def test_brak_xml_faktura_w_walucie_obcej_nie_porownuje_sie_z_zlotowkowa_zaplata
 
 
 def test_zakup_starszy_niz_okno_bez_xml_nie_blokuje_jpk(conn):
-    # Zakup krajowy 15.01.2026, netto 1000, VAT 230, brutto 1230, bez XML (`x.xml` nie istnieje). Zapłata gotową 1230 zł
+    # Zakup krajowy 15.01.2026, netto 1000, VAT 230, brutto 1230, z prawdziwym plikiem XML bez terminu płatności (`_dodaj_fakture_zakupu` pisze `plik_xml_zakupu`). Zapłata gotową 1230 zł
     # 10.02.2028. JPK za 2028-02: okno dwóch lat zaczyna się 01.02.2026, więc zakup jest starszy niż okno, a zapłata
     # wypada w 2028-02. Bez XML termin jest nieznany (art. 89b ust. 1), więc K_46 i K_47 się nie liczą: `wiersze_okresu`
     # nie ma kwoty k_46 ani k_47 i nie rzuca. Pozycja `brak_xml` zostaje, bo zapłata nie jest w terminie: 90 dni od

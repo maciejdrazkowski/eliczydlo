@@ -13,18 +13,20 @@
 {% block style %}<link rel="stylesheet" href="{{ statyka('ekrany/kartoteki.css') }}">{% endblock %}
 {% macro pola_profilu(prefiks, zmiana=False, korekta=False) %}
   {% if not korekta %}{{ pole("obowiazuje_od", "Obowiązuje od", "", typ="date", prefiks=prefiks) }}{% endif %}
-  {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks) }}
-  {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
-  {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
+  {#- W korekcie i zmianie pusty wybór to „bez zmian” (usługa bierze wartość z profilu). Przy zakładaniu profilu
+      przełącznik jest wymagany i nic nie zaznacza z góry. -#}
+  {{ wybor("forma_opodatkowania", "Forma opodatkowania", formy, prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 6, pusta="— bez zmian —" if zmiana else "") }}
+  {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 6, pusta="— bez zmian —" if zmiana else "") }}
+  {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 6, pusta="— bez zmian —" if zmiana else "") }}
   {{ wybor("wplaty_ryczaltu", "Wpłaty ryczałtu (art. 21 ust. 1 i 1a)", wplaty_ryczaltu, wybrana="" if zmiana else "miesieczna", prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 4, pusta="— bez zmian —" if zmiana else "") }}
-  {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
+  {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana or korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("zaliczki_sposob", "Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT)", sposoby_zaliczek, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak wyboru: zaliczki miesięczne —") }}
   {{ wybor("posrednik", "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, limit 45 000 euro)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— nie dotyczy —") }}
   {{ wybor("wczesniejsza_dzialalnosc", "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak odpowiedzi —") }}
   {% if zmiana %}{{ wybor("podstawa_przejscia", "Podstawa przejścia (powrót z kwartalnych na miesięczne, art. 99 ust. 3c–5 ustawy o VAT)", podstawy_przejscia, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— nie podano —") }}{% endif %}
-  {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, pusta="— wybierz urząd —") }}
-  {{ pole("nazwa_urzedu", "Nazwa urzędu", prefiks=prefiks) }}
-  {{ pole("adres_urzedu", "Adres urzędu", prefiks=prefiks) }}
+  {{ wybor("kod_urzedu_skarbowego", "Kod urzędu skarbowego", urzedy, prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 6, pusta="— bez zmian —" if zmiana else "— wybierz urząd —") }}
+  {{ pole("nazwa_urzedu", "Nazwa urzędu", wymagane=not zmiana, podpowiedz="puste = bez zmian" if zmiana else "", prefiks=prefiks) }}
+  {{ pole("adres_urzedu", "Adres urzędu", wymagane=not zmiana, podpowiedz="puste = bez zmian" if zmiana else "", prefiks=prefiks) }}
   {{ pole("nip_urzedu", "NIP urzędu", wymagane=False, podpowiedz="opcjonalnie", prefiks=prefiks) }}
   {#- Aktywne tylko przy statusie zwolniony: skrypt ui.js wyłącza pole przy innym statusie. -#}
   <p class="pole"><label for="{{ prefiks }}wylaczenia_art113">Wyłączenia z art. 113 ust. 13</label>
@@ -104,7 +106,7 @@
   </details>
   <details class="sekcja">
     <summary>Zaplanuj zmianę profilu</summary>
-    <p class="przytlumiony">Zmiana ma skutek od wybranej daty: bieżący profil zostaje zamknięty dniem poprzedzającym, a nowy zaczyna obowiązywać od tej daty. Nie przeliczamy wstecz zamkniętych okresów — zmiana nie wpływa na dane i rozliczenia zakończonych miesięcy. W razie potrzeby skorzystaj z korekty deklaracji.</p>
+    <p class="przytlumiony">Zmiana ma skutek od wybranej daty: bieżący profil zostaje zamknięty dniem poprzedzającym, a nowy zaczyna obowiązywać od tej daty. Nie przeliczamy wstecz rozliczeń zakończonych miesięcy. Zmiana formy od 1 stycznia przestawia też profile tego roku, a gdy za zamknięte miesiące złożono DRA, program ostrzega o korekcie.</p>
     {% call formularz("/profile-podatkowe/zaplanuj", "wynik-zaplanuj", token_zaplanuj, "Zaplanuj zmianę profilu") %}
       {{ pola_profilu("zaplanuj-", zmiana=True) }}
     {% endcall %}

@@ -1402,7 +1402,7 @@ def _rozliczenie_sme(conn, tmp_path, zal_id: int) -> int:
             data_sprzedazy=date(2026, 4, 30),
             miejsce_wystawienia="Testowo",
             sprzedawca=Podmiot(nip="1234563218", nazwa="Sprzedawca Testowy", adres_l1="ul. A 1", adres_l2="00-001 A"),
-            nabywca=Podmiot(nip="5260250274", nazwa="Nabywca Testowy", adres_l1="ul. B 2", adres_l2="00-002 B"),
+            nabywca=Podmiot(nip="2222222222", nazwa="Nabywca Testowy", adres_l1="ul. B 2", adres_l2="00-002 B"),
             tryb_vat="vat",
             pozycje=_ZAMOWIENIE_200K,
             rozliczone_zaliczki=(ZaliczkaRozliczana(numer="ZAL/2026/1", nr_ksef=None, zaliczka=_ZAL_30_PROC),),

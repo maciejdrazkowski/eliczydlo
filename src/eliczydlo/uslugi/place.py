@@ -746,8 +746,8 @@ _POLA_POZA_DRA: frozenset[str] = frozenset(
 )
 
 
-#: Pola zwolnienia z FP i FGŚP. Ich zmiana rusza DRA od pierwszego miesiąca, w którym zwolnienie daje inny wynik
-#: (`_czesci_od_zmiany_zwolnienia_fp`), bo miesiące wcześniejsze liczą się tak samo.
+#: Pola zwolnienia z FP i FGŚP. Ich zmiana nie wchodzi do `_zmienione_czesci`: od pierwszego miesiąca bez złożonej DRA
+#: zwolnienie działa, a miesiące z DRA zostają bez zmian (`_uwagi_zmiany_zwolnienia_fp`).
 _POLA_ZWOLNIENIA_FP: frozenset[str] = frozenset({"zwolnienie_fp", "zwolnienie_fp_data"})
 
 
@@ -771,38 +771,65 @@ def _zwolniony_fp(rodzaj: str | None, zdarzenie: date | None, urodzenie: date, m
     return obliczenia.zwolnienie_fp_w_miesiacu(rodzaj, zdarzenie, urodzenie, miesiac)
 
 
-def _pierwszy_miesiac_zmiany_zwolnienia_fp(pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola) -> date | None:
-    """Pierwszy miesiąc, w którym zwolnienie z FP i FGŚP przed korektą i po niej daje inny wynik, albo None.
-    Zwolnienie działa od miesiąca po zdarzeniu przez 12 albo 36 miesięcy, więc sprawdzamy miesiące od pierwszego
-    po najwcześniejszym zdarzeniu do końca najpóźniejszego okresu."""
+def _miesiace_zmiany_zwolnienia_fp(pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola) -> list[date]:
+    """Pierwsze dni miesięcy w okresie umowy przed korektą albo po niej, w których zwolnienie z FP i FGŚP przed
+    korektą i po niej daje inny wynik. Zwolnienie działa od miesiąca po zdarzeniu przez 12 albo 36 miesięcy, więc
+    sprawdzamy miesiące od pierwszego po najwcześniejszym zdarzeniu do końca najpóźniejszego okresu."""
     zdarzenia = [d for d in (stara.zwolnienie_fp_data, pola.zwolnienie_fp_data) if d is not None]
     if not zdarzenia:
-        return None
+        return []
     urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+    okresy = ((stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do))
+    wynik: list[date] = []
     miesiac = _miesiac_po(min(zdarzenia))
     ostatni = date(max(zdarzenia).year + 4, 1, 1)
     while miesiac <= ostatni:
         przed = _zwolniony_fp(stara.zwolnienie_fp, stara.zwolnienie_fp_data, urodzenie, miesiac)
         po = _zwolniony_fp(pola.zwolnienie_fp, pola.zwolnienie_fp_data, urodzenie, miesiac)
-        if przed != po:
-            return miesiac
+        koniec = _miesiac_po(miesiac) - timedelta(days=1)
+        if przed != po and any(_nachodzi(od, do, miesiac, koniec) for od, do in okresy):
+            wynik.append(miesiac)
         miesiac = _miesiac_po(miesiac)
-    return None
+    return wynik
 
 
-def _czesci_od_zmiany_zwolnienia_fp(
-    pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola
-) -> list[tuple[date, date | None]]:
-    """Części okresu umowy, które zmiana zwolnienia rusza: od pierwszego miesiąca różnicy, w każdym okresie,
-    który umowa miała przed korektą albo ma po niej. Pusta lista, gdy żaden miesiąc się nie zmienia."""
-    pierwszy = _pierwszy_miesiac_zmiany_zwolnienia_fp(pesel, stara, pola)
-    if pierwszy is None:
-        return []
-    czesci: list[tuple[date, date | None]] = []
-    for od, do in ((stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do)):
-        if do is None or do >= pierwszy:
-            czesci.append((max(od, pierwszy), do))
-    return czesci
+def _uwagi_zmiany_zwolnienia_fp(
+    conn: sqlite3.Connection, umowa_id: int, pesel: str, stara: kartoteka.UmowaPlacowa, pola: _Pola
+) -> list[str]:
+    """Zwolnienie z FP i FGŚP działa od pierwszego miesiąca bez złożonej DRA. Miesiąc, za który DRA jest złożona,
+    zostaje bez zmian: program go nie przelicza, więc wynik go wymienia i mówi o korekcie DRA. Zatwierdzona lista bez
+    złożonej DRA też zostaje ze składkami zapisanymi przy niej, bo zatwierdzonej listy program nie zmienia. Robocza
+    lista nie wchodzi tu: jej pozycja odmówi przy zatwierdzeniu, zanim trafi do DRA."""
+    zatwierdzone = lista_plac.zatwierdzone_miesiace_umowy(conn, umowa_id)
+    zlozone_dra: set[str] = set()
+    bez_dra: set[str] = set()
+    for miesiac in _miesiace_zmiany_zwolnienia_fp(pesel, stara, pola):
+        klucz = miesiac.strftime("%Y-%m")
+        for miesiac_zatwierdzonej, lista_id in zatwierdzone:
+            if miesiac_zatwierdzonej != klucz:
+                continue
+            lista = lista_plac.odczytaj_liste(conn, lista_id)
+            if lista is None:
+                continue
+            wyplata = lista.data_wyplaty.strftime("%Y-%m")
+            if uslugi_zlozenia.czy_zlozono(conn, kanal=KANAL_DRA, rodzaj=RODZAJ_DRA, okres=wyplata):
+                zlozone_dra.add(klucz)
+            else:
+                bez_dra.add(klucz)
+    uwagi: list[str] = []
+    if zlozone_dra:
+        uwagi.append(
+            "Zwolnienie z FP i FGŚP działa od pierwszego miesiąca bez złożonej DRA. Miesiące należności "
+            f"{', '.join(sorted(zlozone_dra))} mają złożoną DRA za wypłatę, więc te miesiące zostają bez zmian. "
+            "Korekta tych DRA jest poza zakresem programu."
+        )
+    if bez_dra:
+        uwagi.append(
+            f"Zatwierdzone listy za {', '.join(sorted(bez_dra))} nie mają jeszcze złożonej DRA, a zatwierdzonej "
+            "listy program nie zmienia: ich składki zostają zapisane tak, jak były policzone. Korekta tych list "
+            "jest poza zakresem programu."
+        )
+    return uwagi
 
 
 def _uzupelnia_wymiar_1_1(
@@ -1092,6 +1119,14 @@ def zapisz_umowe_placowa(
         return id_nowy
 
 
+@dataclass(frozen=True)
+class WynikKorektyUmowy:
+    """Korekta umowy zapisana. `uwagi` wymieniają miesiące, których zmiana zwolnienia z FP i FGŚP nie dotknęła,
+    bo złożona DRA albo zatwierdzona lista je niesie. Okno, strona i CLI pokazują je tak samo."""
+
+    uwagi: tuple[str, ...] = ()
+
+
 def skoryguj_umowe_placowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1119,7 +1154,7 @@ def skoryguj_umowe_placowa(
     naleznosc_nieokreslona: bool = False,
     zwolnienie_fp: str | None = None,
     zwolnienie_fp_data: str | None = None,
-) -> None:
+) -> WynikKorektyUmowy:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem.
     Zawieszenie (art. 22 ustawy Prawo przedsiębiorców) blokuje tylko dni, które umowa o pracę dopiero
@@ -1127,6 +1162,14 @@ def skoryguj_umowe_placowa(
     stara = kartoteka.pobierz_umowe(conn, umowa_id)
     if stara is None:
         raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
+    if zwolnienie_fp is not None and zwolnienie_fp != stara.zwolnienie_fp and not (zwolnienie_fp_data or "").strip():
+        # Data zdarzenia należy do rodzaju zwolnienia (powrót z urlopu, zawarcie umowy z PUP): przy zmianie rodzaju
+        # starej daty program nie przenosi, bo wskazywałaby inne zdarzenie.
+        raise NieprawidloweDaneError(
+            "Zmiana rodzaju zwolnienia z FP i FGŚP wymaga nowej daty zdarzenia: powrotu z urlopu albo zawarcia "
+            "umowy z PUP, zależnie od rodzaju. Program nie przenosi starej daty na inny rodzaj.",
+            kod="place.zwolnienie_fp",
+        )
     pesel = kartoteka.pesel_osoby(conn, stara.ubezpieczony_id)
     pola = _sprawdz_pola_umowy(
         cfg,
@@ -1214,6 +1257,7 @@ def skoryguj_umowe_placowa(
         zwolnienie_fp=pola.zwolnienie_fp,
         zwolnienie_fp_data=pola.zwolnienie_fp_data,
     )
+    uwagi_zwolnienia: tuple[str, ...] = ()
     if _uzupelnia_wymiar_1_1(
         stara,
         pola,
@@ -1238,9 +1282,9 @@ def skoryguj_umowe_placowa(
         czesci = _zmienione_czesci(
             (stara.obowiazuje_od, stara.obowiazuje_do), (pola.od, pola.do), zmiana_pol=zmiana_pol
         )
-        if not zmiana_pol and any(dane_przed[k] != dane_po[k] for k in _POLA_ZWOLNIENIA_FP):
-            czesci += _czesci_od_zmiany_zwolnienia_fp(pesel, stara, pola)
         _sprawdz_dra(conn, czesci)
+        if not zmiana_pol and any(dane_przed[k] != dane_po[k] for k in _POLA_ZWOLNIENIA_FP):
+            uwagi_zwolnienia = tuple(_uwagi_zmiany_zwolnienia_fp(conn, umowa_id, pesel, stara, pola))
     _sprawdz_zatwierdzone_poza_okresem(
         conn, umowa_id, (stara.obowiazuje_od, stara.obowiazuje_do), pola.od, pola.do
     )
@@ -1282,6 +1326,7 @@ def skoryguj_umowe_placowa(
             dane_przed=dane_przed,
             dane_po=dane_po,
         )
+    return WynikKorektyUmowy(uwagi=uwagi_zwolnienia)
 
 
 def zakoncz_umowe_placowa(
@@ -2857,7 +2902,8 @@ def _licz_pozycje(
             art_41=umowa.rodzaj != "umowa_o_prace",
             kup_staly_przed=suma_miesiaca.kup_staly,
             pomniejszenie_przed=suma_miesiaca.pomniejszenie_pit2,
-            fp_podstawa_przed=suma_miesiaca.podstawa,
+            podstawa_przed_calosc=suma_miesiaca.podstawa,
+            fp_podstawa_przed=suma_miesiaca.podstawa_fp,
             fp_przed=suma_miesiaca.fp_fs,
             # Art. 83 ust. 1 obejmuje umowę o pracę i zlecenie (nie ryczałt, nie powołanie bez umowy o pracę).
             # Zwolnienie z art. 21 ust. 1 pkt 148 i 152–154 nie wyłącza obniżenia: ust. 2a tego przepisu
@@ -3151,6 +3197,7 @@ def dodaj_pozycje_listy_plac(
                 # Ryczałt 12 % ustalony przy liczeniu; kartoteka później go nie zmienia (migracja 0404).
                 ryczalt_zlecenia=wynik.ryczalt_zlecenia,
                 naleznosc_od_uczestnika=naleznosc,
+                zwolniona_fp=wynik.zwolniony_fp_fgsp,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(
@@ -4756,6 +4803,94 @@ def ustaw_rodzaj_pozycji_listy_plac(
         )
 
 
+#: Wpis dziennika, którym polecenie `place lista podstawa-chorobowa` wpisało podstawy chorobowe pozycji sprzed migracji 0476.
+OPERACJA_PODSTAWA_CHOROBOWA = "pozycja_listy_plac_podstawa_chorobowa"
+
+
+def ustaw_podstawe_chorobowej_pozycji(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    pozycja_id: int,
+    podstawa_tekst: str,
+) -> None:
+    """Wpisuje podstawę chorobową pozycji zatwierdzonej listy, która nie ma jej zapisanej (kolumna NULL, sprzed migracji
+    0476), gdy suma dobrowolnych podstaw osoby w miesiącu przekracza limit 250 %. Program nie zgaduje przycięcia, więc
+    płatnik podaje podstawę, którą policzył. Kwota musi mieścić się w podstawie społecznej pozycji i w limicie, a składka
+    z niej, do grosza, równać się składce zapisanej przy pozycji. Zmienia się tylko ta podstawa, kwoty listy zostają;
+    dziennik niesie wpis z limitem i składką, na podstawie których ją sprawdzono."""
+    podstawa = _kwota_grosze(podstawa_tekst, "Podstawa chorobowa")
+    with operacja(conn, kontekst), transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT p.lista_plac_id, p.umowa_placowa_id, p.podstawa_chorobowa, p.podstawa_spoeczna, "
+            "p.chorobowe_ubezpieczonego, l.status, l.miesiac_naleznosci, l.data_wyplaty "
+            "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id WHERE p.id = ?",
+            (pozycja_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Nie ma pozycji listy nr {pozycja_id}.", kod="place.lista")
+        lista_id, umowa_id, zapisana, podstawa_spoeczna, skladka, status, miesiac, wyplata = wiersz
+        if status != STATUS_ZATWIERDZONA:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} jest na roboczej liście. Jej podstawę chorobową liczy program przy dodaniu, "
+                "więc nie ma czego wpisywać.",
+                kod="place.podstawa_chorobowa",
+            )
+        if zapisana is not None:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} ma podstawę chorobową zapisaną przy liczeniu. Ta kwota nie zmienia się poleceniem.",
+                kod="place.podstawa_chorobowa",
+            )
+        umowa = kartoteka.pobierz_umowe(conn, umowa_id)
+        if umowa is None or not obliczenia.dobrowolne_chorobowe(umowa.rodzaj, umowa.zakres):
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} nie ma dobrowolnego chorobowego, więc nie ma limitu 250 %. DRA i RCA biorą "
+                "jej podstawę społeczną i nie czytają tego wpisu.",
+                kod="place.podstawa_chorobowa",
+            )
+        pierwszy = kartoteka.granice_miesiaca(miesiac)[0]
+        wyplata_data = date.fromisoformat(str(wyplata))
+        limit = obliczenia.limit_chorobowej_250(wyplata_data.replace(day=1))
+        wartosc_spoeczna = Decimal(str(podstawa_spoeczna))
+        if podstawa > min(wartosc_spoeczna, limit):
+            raise NieprawidloweDaneError(
+                f"Podstawa {podstawa} zł jest większa niż podstawa społeczna pozycji ({wartosc_spoeczna} zł) albo "
+                f"przekracza limit 250 % ({limit} zł). Program nie zapisze takiej podstawy.",
+                kod="place.podstawa_chorobowa",
+            )
+        zapisana_skladka = Decimal(str(skladka))
+        if not obliczenia.podstawa_chorobowa_zgodna_ze_skladka(podstawa, zapisana_skladka, pierwszy):
+            raise NieprawidloweDaneError(
+                f"Podstawa nie pasuje do składki: przy pozycji zapisano składkę chorobową {zapisana_skladka} zł, a z "
+                f"podstawy {podstawa} zł wychodzi inna kwota w miesiącu należności. Program nie zapisze tej podstawy. "
+                "Sprawdź kwotę podstawy z dokumentów płatnika.",
+                kod="place.podstawa_chorobowa",
+            )
+        if conn.execute(
+            "UPDATE pozycja_listy_plac SET podstawa_chorobowa = ? WHERE id = ? AND podstawa_chorobowa IS NULL",
+            (str(podstawa), pozycja_id),
+        ).rowcount != 1:
+            raise NieprawidloweDaneError(
+                f"Pozycja nr {pozycja_id} zmieniła się w trakcie zapisu podstawy. Sprawdź ją i spróbuj ponownie.",
+                kod="place.podstawa_chorobowa",
+            )
+        dziennik.zapisz(
+            conn,
+            operacja=OPERACJA_PODSTAWA_CHOROBOWA,
+            encja="pozycja_listy_plac",
+            encja_id=pozycja_id,
+            dane_przed={"podstawa_chorobowa": None},
+            dane_po={
+                "podstawa_chorobowa": str(podstawa),
+                "limit_chorobowej": str(limit),
+                "skladka_zapisana": str(zapisana_skladka),
+                "lista_plac_id": lista_id,
+                "umowa_placowa_id": umowa_id,
+            },
+        )
+
+
 #: Wpis dziennika, którym polecenie `place lista pozycja-autorskie` wpisało brutto z praw autorskich pozycji.
 OPERACJA_AUTORSKIE_POZYCJI = "pozycja_listy_plac_autorskie"
 
@@ -5778,6 +5913,35 @@ def _sprawdz_fep_przed_zatwierdzeniem(
         )
 
 
+def _sprawdz_zwolnienie_fp_przed_zatwierdzeniem(
+    conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
+) -> None:
+    """Składki FP i FGŚP pozycji liczą się ze zwolnienia umowy z chwili jej dodania. Gdy zwolnienie umowy zmieniło się
+    od tej chwili (wpisano je, zmieniono rodzaj albo datę, zdjęto), pozycja ma stare składki, a zatwierdzenie ich nie
+    przelicza. Zatwierdzonej listy nie poprawia się, więc odmowa z drogą jak przy FEP: usunąć pozycję i dodać ją ponownie.
+    Pozycja sprzed migracji 0482 nie ma zapisanego znacznika, więc nie ma z czym porównać."""
+    pierwszy, _ = kartoteka.granice_miesiaca(lista.miesiac_naleznosci)
+    for pozycja in pozycje:
+        if pozycja.zwolniona_fp is None:
+            continue
+        umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
+        if umowa is None:
+            continue
+        pesel = kartoteka.pesel_osoby(conn, umowa.ubezpieczony_id)
+        urodzenie = kartoteka.data_urodzenia_z_pesel(pesel)
+        wiekowe = obliczenia.wiek_na_dzien(urodzenie, pierwszy) >= obliczenia.PROG_WIEKOWY[obliczenia.plec_z_pesel(pesel)]
+        obecne = wiekowe or _zwolniony_fp(umowa.zwolnienie_fp, umowa.zwolnienie_fp_data, urodzenie, pierwszy)
+        if obecne == pozycja.zwolniona_fp:
+            continue
+        raise NieprawidloweDaneError(
+            f"Pozycja nr {pozycja.id} (umowa nr {umowa.id}) ma składki FP i FGŚP policzone przy innym zwolnieniu niż obecne "
+            f"zwolnienie umowy: {'obecne zwolnienie już działa' if obecne else 'obecnie zwolnienia nie ma'}. Zatwierdzenie "
+            "nie przelicza pozycji, więc lista się nie zatwierdzi. Usuń tę pozycję z roboczej listy (`place lista pozycja-usun`), "
+            "dodaj ją ponownie i zatwierdź listę.",
+            kod="place.zwolnienie_fp",
+        )
+
+
 def _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(
     conn: sqlite3.Connection, lista: lista_plac.ListaPlac, pozycje: list[lista_plac.PozycjaListy]
 ) -> None:
@@ -5901,6 +6065,7 @@ def zatwierdz_liste_plac(
     _sprawdz_inna_robocza_tej_osoby(conn, lista)
     _sprawdz_zasilek_nie_wyplaca_sie_drugi_raz(conn, lista, pozycje)
     _sprawdz_fep_przed_zatwierdzeniem(conn, lista, pozycje)
+    _sprawdz_zwolnienie_fp_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_stan_zatwierdzonych(conn, lista, pozycje)
     _sprawdz_przychod_ppk_przed_zatwierdzeniem(conn, lista, pozycje)
     _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(conn, lista, pozycje)

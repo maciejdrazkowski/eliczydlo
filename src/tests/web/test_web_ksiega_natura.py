@@ -80,7 +80,7 @@ def test_ten_sam_token_z_inna_kwota_zmienia_wynagrodzenie_w_naturze(klient, csrf
     zmiana = klient.post("/ksiega/natura", data={**dane, "kwota": "1000,00"})
 
     assert zmiana.status_code == 200, zmiana.text
-    assert baza_ksiegowa.execute("SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis,)).fetchall() == [("1000.00",)]
+    assert [tuple(w) for w in baza_ksiegowa.execute("SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis,)).fetchall()] == [("1000.00",)]
 
 
 def test_odmowa_ponad_kol14_zwalnia_token_i_poprawiona_kwota_zapisuje_sie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -97,4 +97,4 @@ def test_odmowa_ponad_kol14_zwalnia_token_i_poprawiona_kwota_zapisuje_sie(klient
     poprawiona = klient.post("/ksiega/natura", data={**dane, "kwota": "4826,00"})
 
     assert poprawiona.status_code == 200, poprawiona.text
-    assert baza_ksiegowa.execute("SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis,)).fetchall() == [("4826.00",)]
+    assert [tuple(w) for w in baza_ksiegowa.execute("SELECT kwota FROM wynagrodzenie_natura WHERE kpir_wpis_id = ?", (wpis,)).fetchall()] == [("4826.00",)]

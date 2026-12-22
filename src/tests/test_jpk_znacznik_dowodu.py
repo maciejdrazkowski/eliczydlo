@@ -20,7 +20,11 @@ from eliczydlo.jpk import v7m as jpk_v7m
 from eliczydlo.jpk.dane import zapisz_nadwyzke_otwarcia as _zapisz_nadwyzke_otwarcia_testu
 from eliczydlo.rejestr_vat import nabycie
 from tests.conftest import REPO_ROOT
-from tests.test_rejestr_vat_nabycie_towarow import _faktura, cfg_i_baza  # noqa: F401 (fikstura bazy)
+from tests.test_rejestr_vat_nabycie_towarow import (  # noqa: F401 (fikstury bazy: `cfg_i_baza` bierze drugą)
+    _faktura,
+    cfg_i_baza,
+    cfg_i_baza_bez_profilu,
+)
 
 _XSD = REPO_ROOT / "src" / "eliczydlo" / "core" / "schematy_xsd" / "JPK_V7M(3)_schemat.xsd"
 _NUMER_KSEF = "1234567890-20260901-ABCDEF123456-A1"

@@ -1,8 +1,8 @@
 # vat_ue
 
-Informacja podsumowująca VAT-UE i korekta VAT-UEK z rejestru sprzedaży
-(art. 100 ust. 1 pkt 1 i 4, art. 100 ust. 3, art. 101 ustawy o VAT).
-Moduł zbiera stan z rejestru VAT sprzedaży, buduje plik XML, sprawdza go
+Informacja podsumowująca VAT-UE i korekta VAT-UEK z rejestrów VAT: sprzedaży, nabyć, przemieszczeń i call-off
+(art. 100 ust. 1 pkt 1, 2, 4 i 5, art. 100 ust. 3, art. 101 ustawy o VAT).
+Moduł zbiera stan z rejestrów VAT, buduje plik XML, sprawdza go
 wzorcem XSD i zapisuje. **Program nie wysyła niczego**: VAT-UE nie idzie
 przez bramkę JPK ani e-Deklaracje (bramka `edeklaracje` obsługuje tylko
 PIT-36L), plik składa właściciel w e-formularzu MF albo w e-Urzędzie
@@ -12,7 +12,7 @@ Skarbowym, a złożenie odnotowuje w programie.
 
 | Plik | Odpowiada za |
 |---|---|
-| `dane.py` | Zbieranie pozycji z `rejestr_vat_sprzedaz` złączonego z `faktura_sprzedazy`; okres korekty z korzenia łańcucha `koryguje_fakture_id`; odmowy |
+| `dane.py` | Zbieranie pozycji z rejestru sprzedaży (`rejestr_vat_sprzedaz` złączony z `faktura_sprzedazy`), nabyć, przemieszczeń i call-off; okres korekty z korzenia łańcucha `koryguje_fakture_id`; odmowy |
 | `model.py` | Klucz pozycji (grupa, kraj, numer VAT UE, flaga), zaokrąglenie do pełnych złotych, różnica stanów BYŁO/JEST |
 | `xml.py` | Budowa XML VAT-UE(5) v2-0E i VAT-UEK(5) v2-1E; każdy dokument przechodzi `WalidatorXSD` przed zwróceniem bajtów |
 
@@ -29,7 +29,7 @@ nabywcy o rodzaju `vat_ue`. WDT i usługa art. 28b wchodzą do informacji
 TYLKO przy nabywcy z numerem VAT UE z innego państwa UE — to reguła tego
 modułu (`vat_ue.dane`), zgodna z poprawką po stronie faktur (np II tylko
 przy `rodzaj_id == "vat_ue"`). Flaga pozycji: `0` usługa, `1` zwykła WDT,
-`2` WDT z pośrednikiem (transakcja trójstronna z art. 136, pole P_Dd/P_Nd = 2).
+`2` WDT z pośrednikiem (transakcja trójstronna z art. 136, pole P_Dd = 2). WDT bez zapisanego dowodu wywozu nie wchodzi do informacji (wyjątek: pośrednik), a program pokazuje ją w ostrzeżeniach. Po wpisaniu dowodu pozycja wchodzi do informacji za okres obowiązku podatkowego; jeśli ta informacja była już złożona, idzie korektą VAT-UEK (sekcja Korekta).
 
 Kwoty są w pełnych złotych (`TKwotaC` to `xsd:integer`), a zaokrąglenie
 następuje RAZ na sumie kontrahenta — nie suma zaokrągleń pojedynczych
@@ -42,7 +42,7 @@ Korekta liczy różnicę względem ostatnio ZŁOŻONEJ informacji: BYŁO zapisan
 w rejestrze złożeń (odnotowanie `vat-ue zloz` po skrócie sha256 pliku),
 JEST policzony z rejestru sprzedaży. Okres korekty to okres transakcji
 PIERWOTNEJ — korzeń łańcucha `koryguje_fakture_id` — nie miesiąc wystawienia
-korekty. Okresy sprzed programu wymagają ręcznego odnotowania BYŁO.
+korekty. Okresów sprzed programu nie da się skorygować w programie: nie ma ręcznego wpisu BYŁO (odnotować można tylko plik wygenerowany przez program). Taką korektę składa się poza programem.
 
 Odmowy (wyjątek `VatUeError`, nie cicha pozycja):
 
@@ -50,7 +50,8 @@ Odmowy (wyjątek `VatUeError`, nie cicha pozycja):
 * ujemna suma kontrahenta (zmniejszenie idzie VAT-UEK za okres pierwotny);
 * korekta bez złożonej informacji za okres pierwotny;
 * odnotowanie złożenia skrótem, którego plik nie wyszedł z programu;
-* korekta, której korzeń nie ma wiersza w rejestrze.
+* korekta, której korzeń nie ma wiersza w rejestrze;
+* korekta VAT-UEK pozycji call-off (grupa 4): program jej nie robi, składa się ją poza programem.
 
 ## Termin
 
@@ -61,7 +62,7 @@ komunikacji elektronicznej, w terminie do 25. dnia miesiąca następującego
 po miesiącu, w którym: 1) powstał obowiązek podatkowy z tytułu dokonania
 transakcji, o których mowa w ust. 1 pkt 1–4". Dzień wolny przesuwa termin
 na następny dzień po dniach wolnych — art. 12 § 5 Ordynacji podatkowej
-(Dz.U. 2026 poz. 622, t.j.): „Jeżeli ostatni dzień terminu przypada na
+(Dz.U. 2026 poz. 622, t.j., ze zm. z Dz.U. 2026 poz. 846, od 1.10.2026): „Jeżeli ostatni dzień terminu do wykonania czynności przypada na
 sobotę lub dzień ustawowo wolny od pracy, za ostatni dzień terminu uważa
 się następny dzień po dniu lub dniach wolnych od pracy, chyba że ustawy
 podatkowe stanowią inaczej"; ustawa o VAT wyjątku dla art. 100 ust. 3 nie

@@ -114,6 +114,31 @@ def test_wskazanie_okresu_idzie_do_tej_samej_funkcji_co_strona_i_cli(ekran, monk
     assert ekran._przycisk_wskaz_okres.isEnabled() is False
 
 
+def test_odmowa_wskazania_okresu_wlacza_przycisk_z_powrotem_i_wysylka_idzie_ponownie(ekran, monkeypatch):
+    """Odmowa `ustal_okres_wplaty_cit` wraca przez router błędów. Wpłata i okres dalej są wybrane, więc przycisk
+    wraca do życia, a drugie kliknięcie wysyła tę samą prośbę ponownie.
+    MUTACJA: usuń gałąź `elif id_polecenia == _POL_WSKAZ_OKRES: self._ustaw_stan_wskazania_okresu()` z `EkranCit._blad`
+    — przycisk zostaje wyłączony i test czerwienieje."""
+    monkeypatch.setattr(cit_modul, "pokaz_blad_domenowy", lambda *_args, **_kwargs: None)
+    wyslane: list[tuple[object, object, tuple[object, ...]]] = []
+    monkeypatch.setattr(
+        ekran._kontekst,
+        "wyslij",
+        lambda _watek, id_polecenia, funkcja, *args, **_kwargs: wyslane.append((id_polecenia, funkcja, args)),
+    )
+    ekran._pokaz_zaliczki_bez_okresu((ZALICZKA,))
+    ekran._tabela_zaliczek_bez_okresu.setCurrentCell(0, 0)
+    ekran._lista_okresow_zaliczki.setCurrentIndex(2)  # okres nr 2: likwidacja
+    ekran._przycisk_wskaz_okres.click()
+    assert ekran._przycisk_wskaz_okres.isEnabled() is False
+
+    ekran._watek.router_bledow.obsluz(_POL_WSKAZ_OKRES, RuntimeError("okres zamknięty"))
+
+    assert ekran._przycisk_wskaz_okres.isEnabled() is True
+    ekran._przycisk_wskaz_okres.click()
+    assert wyslane == [(_POL_WSKAZ_OKRES, polecenia.ustal_okres_wplaty_cit, (7, 2))] * 2
+
+
 def test_bez_wybranego_okresu_nie_ma_wskazania(ekran):
     """Sama zaznaczona wpłata bez okresu z listy nie włącza przycisku: program nie zgaduje okresu."""
     ekran._pokaz_zaliczki_bez_okresu((ZALICZKA,))

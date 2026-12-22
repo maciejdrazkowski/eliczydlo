@@ -192,6 +192,17 @@
 
   {% if wybrana and wybrana.zatwierdzona %}
   <details class="sekcja">
+    <summary>Wpisz podstawę chorobową pozycji</summary>
+    <p class="przytlumiony">Dla pozycji zatwierdzonej listy sprzed migracji 0476, która nie ma zapisanej podstawy chorobowej, a suma dobrowolnych podstaw osoby w miesiącu przekracza limit 250 %. Podstawę wpisuje płatnik z dokumentów; program sprawdza ją z podstawą społeczną pozycji, limitem i składką zapisaną przy pozycji i zapisuje tylko zgodną. Numer pozycji z pierwszej kolumny tabeli. Kwot listy nie zmienia.</p>
+    {% call formularz("/lista-plac/pozycja-podstawa-chorobowa", "wynik-pozycja-podstawa-chorobowa", token_pozycja_podstawa_chorobowa, "Wpisz podstawę") %}
+      {{ pole("pozycja_id", "Numer pozycji", podpowiedz="np. 12", prefiks="podstawa-") }}
+      {{ pole("podstawa", "Podstawa chorobowa (zł)", podpowiedz="np. 3550,00", prefiks="podstawa-") }}
+    {% endcall %}
+  </details>
+  {% endif %}
+
+  {% if wybrana and wybrana.zatwierdzona %}
+  <details class="sekcja">
     <summary>Przekazanie wpłat PPK</summary>
     <p class="przytlumiony">Przychód z wpłaty PPK pracodawcy wchodzi do listy z wypłatą w miesiącu przekazania. Bez daty program przyjmuje termin z ustawy o PPK (15. dnia miesiąca po wypłacie).</p>
     {% call formularz("/lista-plac/przekazanie-ppk", "wynik-przekazanie-ppk", token_przekazanie_ppk, "Zapisz przekazanie") %}

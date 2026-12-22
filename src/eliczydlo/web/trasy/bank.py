@@ -26,9 +26,11 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
+from eliczydlo.bledy import BankError, KolejkaError
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import kolejka
 from eliczydlo.web import ekrany_gui, operacje
-from eliczydlo.web.akcje import uruchom
+from eliczydlo.web.akcje import Wynik, uruchom
 from eliczydlo.web.ekrany import (
     LIMIT_MT940,
     Ekran,
@@ -37,7 +39,7 @@ from eliczydlo.web.ekrany import (
     otworz,
     strona_ekranu,
 )
-from eliczydlo.web.formaty import kwota
+from eliczydlo.web.formaty import kwota, opis_odmowy
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_wyniku_pliku
 from eliczydlo.web.okres_miesiaca import (
     Odsylacze,
@@ -50,6 +52,7 @@ from eliczydlo.web.okres_miesiaca import (
     okres_z_napisu,
     problemy_jako_wiersze,
 )
+from eliczydlo.web.trasy.zadania import fragment_zadania
 from eliczydlo.web.wgrywanie import wczytaj_plik
 
 router = APIRouter()
@@ -457,11 +460,15 @@ def rozstrzygnij(
     mpp: str = Form(""),
     data_zlecenia: str = Form(""),
     zgoda_na_nadplate: str = Form(""),
+    potwierdz_srodek: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Ręczne rozstrzygnięcie JEDNEJ pozycji: `sprzedaz`/`zakup` (z id
     faktury) albo `brak`. Zły kształt pól to 400 przed zużyciem tokenu. Pole `kurs`
-    (kurs NBP przed zapłatą) idzie do usługi tylko przy rachunku w walucie faktury."""
+    (kurs NBP przed zapłatą) idzie do usługi tylko przy rachunku w walucie faktury.
+    Taka zapłata idzie do kolejki: strona nie ma sieci, a kurs pobiera worker tym samym adapterem co okno.
+    Pole `potwierdz_srodek` (`tak`) to zgoda na zapłatę za środek trwały przed jego przyjęciem.
+    Pole `zgoda_na_nadplate` (`tak`) to zgoda na nadpłatę faktury; idzie tak samo w kolejce i bez niej."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     if wybor not in _TYPY_FAKTUR | {"brak"}:
@@ -473,6 +480,49 @@ def rozstrzygnij(
     if mpp.strip() not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Odpowiedz na pytanie o MPP: tak albo nie.")
     pozycja = int(pozycja_id)
+    with otworz(request, EKRAN) as kon:
+        try:
+            kurs_z_kolejki = wybor != "brak" and polecenia.rozstrzygniecie_wymaga_kursu_nbp(
+                kon.cfg,
+                kon.conn,
+                pozycja,
+                typ=wybor,
+                faktura_id=int(faktura_id),
+                kontekst=kon.kontekst(f"strona: kurs NBP pozycji wyciągu #{pozycja}"),
+            )
+        except BankError as blad:
+            # Odmowa sprawdzenia (np. nieznana faktura) jest zwykłą odmową tej trasy: bez zlecenia i bez zużycia tokenu.
+            return _odpowiedz_akcji(request, "Rozstrzygnięcie pozycji", {"blad": opis_odmowy(blad)}, "wykonano")
+        if kurs_z_kolejki:
+            parametry: dict[str, Any] = {"pozycja_id": pozycja, "faktura_id": int(faktura_id), "typ": wybor}
+            for nazwa, wartosc in (
+                ("kurs_platnosci", kurs.strip()),
+                ("kwota_waluty", kwota_waluty.strip()),
+                ("data_zlecenia", data_zlecenia.strip()),
+            ):
+                if wartosc:
+                    parametry[nazwa] = wartosc
+            if mpp.strip():
+                parametry["zaplata_mpp"] = mpp.strip() == "tak"
+            if zgoda_na_nadplate.strip() == "tak":
+                parametry["zgoda_na_nadplate"] = True
+            if potwierdz_srodek.strip() == "tak":
+                parametry["potwierdz_srodek_trwaly"] = True
+            try:
+                zadanie = kolejka.zlec(
+                    kon.conn,
+                    operacje.sprawdz_token(token_operacji),
+                    "bank_rozstrzygnij",
+                    parametry,
+                    kontekst=kon.kontekst(
+                        f"strona: pozycja wyciągu #{pozycja} — dopasowanie do faktury {wybor} id={int(faktura_id)}"
+                    ),
+                )
+            except KolejkaError as blad:
+                status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+                return fragment_zadania(request, None, blad=str(blad), status=status)
+            return fragment_zadania(request, zadanie)
+
     with otworz(request, EKRAN) as kon:
 
         def wykonaj() -> dict[str, Any]:
@@ -498,6 +548,7 @@ def rozstrzygnij(
                 kwota_waluty=kwota_waluty.strip() or None,
                 data_zlecenia=data_zlecenia.strip() or None,
                 zgoda_na_nadplate=zgoda_na_nadplate.strip() == "tak",
+                potwierdz_srodek_trwaly=potwierdz_srodek.strip() == "tak",
             )
             tekst = f"Pozycja #{pozycja}: dopasowana do faktury {wybor} id={int(faktura_id)}."
             if rozstrzygniecie.uwagi:
@@ -612,11 +663,13 @@ def roznica_uzupelnij(
     pozycja_id: str = Form(""),
     kurs: str = Form(""),
     kwota_waluty: str = Form(""),
+    potwierdz_srodek: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Uzupełnienie różnicy kursowej dla pary z automatu (jak CLI `bank roznica-kursowa uzupelnij`): ta sama
     usługa co okno. Podaje się kurs (rachunek w walucie faktury) albo kwotę w walucie faktury (rachunek w złotych),
-    nigdy oba. Odmowa domeny nic nie zapisuje, więc token zostaje otwarty; druga próba po zapisie odmawia."""
+    nigdy oba. Odmowa domeny nic nie zapisuje, więc token zostaje otwarty; druga próba po zapisie odmawia.
+    Kurs NBP pobiera worker: zapis z kursem z tabeli idzie do kolejki (rodzaj `bank_roznica_uzupelnij`)."""
     if not pozycja_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły identyfikator pozycji wyciągu.")
     if kurs.strip() and kwota_waluty.strip():
@@ -624,17 +677,50 @@ def roznica_uzupelnij(
     if not kurs.strip() and not kwota_waluty.strip():
         raise HTTPException(status_code=400, detail="Podaj kurs NBP albo kwotę w walucie faktury.")
     pozycja = int(pozycja_id)
+    potwierdz = potwierdz_srodek.strip() == "tak"
+    with otworz(request, EKRAN) as kon:
+        try:
+            kurs_z_kolejki = polecenia.uzupelnienie_wymaga_kursu_nbp(
+                kon.cfg, kon.conn, pozycja, kontekst=kon.kontekst(f"strona: kurs NBP pary pozycji wyciągu #{pozycja}")
+            )
+        except BankError as blad:
+            return odpowiedz_wyniku(request, "Różnica kursowa", {"blad": opis_odmowy(blad)}, "wykonano")
+        if kurs_z_kolejki:
+            parametry: dict[str, Any] = {"pozycja_id": pozycja}
+            if kurs.strip():
+                parametry["kurs_platnosci"] = kurs.strip()
+            if kwota_waluty.strip():
+                parametry["kwota_waluty"] = kwota_waluty.strip()
+            if potwierdz:
+                parametry["potwierdz_srodek_trwaly"] = True
+            try:
+                zadanie = kolejka.zlec(
+                    kon.conn,
+                    operacje.sprawdz_token(token_operacji),
+                    "bank_roznica_uzupelnij",
+                    parametry,
+                    kontekst=kon.kontekst(f"strona: różnica kursowa pozycji wyciągu #{pozycja}"),
+                )
+            except KolejkaError as blad:
+                status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+                return fragment_zadania(request, None, blad=str(blad), status=status)
+            return fragment_zadania(request, zadanie)
 
-    def wykonaj(kon: KontekstEkranu) -> str:
-        polecenia.uzupelnij_roznice_kursowa(
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        wynik = polecenia.uzupelnij_roznice_kursowa(
             kon.cfg,
             kon.conn,
             pozycja,
             kurs_platnosci=kurs.strip() or None,
             kwota_waluty=kwota_waluty.strip() or None,
             kontekst=kon.kontekst(f"strona: różnica kursowa pozycji wyciągu #{pozycja}"),
+            potwierdz_srodek_trwaly=potwierdz,
         )
-        return f"Pozycja #{pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony."
+        linie = [f"Pozycja #{pozycja}: różnica kursowa zaksięgowana, KPiR przeliczony."]
+        # Ostrzeżenie (kwota do doliczenia do ceny nabycia) idzie w tej odpowiedzi; `ostrzezenia` nie pozwala
+        # przeładować widoku, który by je zgubił.
+        linie.extend(f"OSTRZEŻENIE: {ostrzezenie}" for ostrzezenie in wynik.ostrzezenia)
+        return Wynik(linie=tuple(linie), ostrzezenia=bool(wynik.ostrzezenia))
 
     return uruchom(
         request,
@@ -676,7 +762,11 @@ def popraw_roznice(
                 return {
                     "tekst": f"Wiersz różnicy #{wiersz}: nie ma zmiany. Kwota w walucie faktury, część NBP i wartość płatności są już takie; nic nie zapisano."
                 }
-            return {"tekst": f"Wiersz różnicy #{wiersz}: kwota w walucie faktury ustawiona na {kwota_waluty.strip()}; KPiR przeliczony."}
+            tekst = f"Wiersz różnicy #{wiersz}: kwota w walucie faktury ustawiona na {kwota_waluty.strip()}; KPiR przeliczony."
+            # Ostrzeżenie z nową kwotą idzie w tekście odpowiedzi, a nie tylko w logu.
+            for ostrzezenie in poprawa.ostrzezenia:
+                tekst += f" OSTRZEŻENIE: {ostrzezenie}"
+            return {"tekst": tekst, "ostrzezenia": bool(poprawa.ostrzezenia)}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -686,7 +776,15 @@ def popraw_roznice(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Poprawka różnicy kursowej", wynik, stan, odswiez_widok=True)
+    # Z ostrzeżeniem nie przeładowujemy widoku: HX-Refresh zgubiłby treść, którą właściciel ma przeczytać.
+    return odpowiedz_wyniku(
+        request,
+        "Poprawka różnicy kursowej",
+        wynik,
+        stan,
+        odswiez_widok=not wynik.get("ostrzezenia"),
+        odswiez=_adres_widoku(request) if wynik.get("ostrzezenia") else "",
+    )
 
 
 @router.post("/bank/rozdziel")
@@ -816,7 +914,7 @@ def rozlicz_rozrachunek(
         if not dostepny(ekrany_gui.TOR_KSIEGI_HANDLOWE, kon.cfg):
             raise HTTPException(status_code=404, detail="Rozliczenie rozrachunku dotyczy ksiąg handlowych.")
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, str | bool]:
             rozliczenie = polecenia.rozlicz_rozrachunek(
                 kon.cfg,
                 kon.conn,

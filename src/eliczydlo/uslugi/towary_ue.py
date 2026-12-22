@@ -260,6 +260,20 @@ def _zlozono(conn: sqlite3.Connection, okres: str) -> bool:
     return uslugi_vat_ue.zlozona(conn, okres) or rv_model.jpk_zlozony_za_okres(conn, okres)
 
 
+def _zlozone_pliki(conn: sqlite3.Connection, *, okres: str, okres_informacji: str, wnt: bool) -> str:
+    """Pliki, w których wpis nabycia już jest: JPK za `okres`, który go niesie, i informacja VAT-UE za
+    `okres_informacji`, ale tylko dla WNT, bo import do informacji nie wchodzi. Korekta wchodzi do JPK za swój okres
+    i do VAT-UE za okres nabycia pierwotnego, więc każdy plik sprawdza się za własny okres. Pusty tekst, gdy żaden
+    nie jest złożony."""
+    czesci: list[str] = []
+    # Ta sama reguła co przy usunięciu i zapisie: wysyłka JPK bez wyniku zmienia plik równie mocno jak przyjęty.
+    if rv_model.jpk_blokuje_wiersz(conn, okres):
+        czesci.append(f"JPK za {okres}")
+    if wnt and uslugi_vat_ue.zlozona(conn, okres_informacji):
+        czesci.append(f"informację VAT-UE za {okres_informacji}")
+    return " i ".join(czesci)
+
+
 def wycofaj_nabycie(
     conn: sqlite3.Connection,
     *,
@@ -272,14 +286,14 @@ def wycofaj_nabycie(
     korektę składa się ręcznie, bo nic nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
         okres = rv_nabycie.wycofaj_nabycie(conn, nabycie_id=nabycie_id, uzasadnienie=uzasadnienie)
-        # Korekta zmienia VAT-UE za okres nabycia pierwotnego, a JPK za swój okres.
-        zlozone = [
-            o for o in dict.fromkeys((okres, rv_nabycie.okres_vat_ue(conn, nabycie_id))) if _zlozono(conn, o)
-        ]
+        rodzaj = conn.execute("SELECT rodzaj FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)).fetchone()[0]
+        zlozone = _zlozone_pliki(
+            conn, okres=okres, okres_informacji=rv_nabycie.okres_vat_ue(conn, nabycie_id), wnt=rodzaj == "WNT"
+        )
     tekst = f"Wycofano nabycie id={nabycie_id} za {okres}."
     if zlozone:
         tekst += (
-            f" Za {', '.join(zlozone)} złożono już VAT-UE albo JPK: wpis zniknie z pliku dopiero korektą, "
+            f" Złożone albo wysłane bez wyniku: {zlozone}. Wpis zniknie z tych plików dopiero korektą, "
             "którą składa się ręcznie; program jej nie wysyła."
         )
     return tekst
@@ -297,14 +311,18 @@ def wycofaj_dowod(
     za okres z dowodem albo za okres, do którego dostawa wraca ze stawką krajową, dostaje komunikat o korekcie,
     bo program jej nie wysyła. Ta sama funkcja dla CLI, okna i strony."""
     with operacja(conn, kontekst):
-        okresy = rv_nabycie.okresy_wykazania_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        przed = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
         rodzaj = rv_nabycie.wycofaj_dowod(
             conn, faktura_sprzedazy_id=faktura_sprzedazy_id, uzasadnienie=uzasadnienie
         )
         inna = rv_nabycie.faktura_z_dowodem_lancucha(
             conn, faktura_sprzedazy_id=faktura_sprzedazy_id, rodzaj=rodzaj
         )
-        zlozone = [okres for okres in okresy if _zlozono(conn, okres)]
+        # Plik zmienia się tylko za okres, którego wykazanie (okres i 0 %) wycofanie przesunęło. Drugi aktywny dowód
+        # w tym samym okresie nic nie przesuwa, więc nie ma czego korygować.
+        po = rv_nabycie.wykazanie_dowodu(conn, faktura_sprzedazy_id=faktura_sprzedazy_id)
+        zmienione = sorted({okres for okres, _zerowa in set(przed) ^ set(po)})
+        zlozone = [okres for okres in zmienione if _zlozono(conn, okres)]
     tekst = (
         f"Wycofano dowód {rodzaj} faktury id={faktura_sprzedazy_id}. Ta sama dostawa ma jeszcze aktywny dowód na fakturze "
         f"id={inna}, więc dalej liczy się według niego. Jeśli i on jest błędny, wycofaj go osobno."

@@ -177,16 +177,25 @@ def test_kopia_nie_zdejmuje_pozycji_do_rozstrzygniecia_w_banku(ekran_bank, okno_
     assert ekran._przycisk_rozstrzygnij.isEnabled(), "kopia odznaczyła pozycję do rozstrzygnięcia"
 
 
+def _okres_obrotowy(okres_id: int, rok: int) -> WierszOkresuObrotowego:
+    """Okres obrotowy równy rokowi kalendarzowemu, bez zmiany roku i bez podstawy zamknięcia."""
+    return WierszOkresuObrotowego(
+        okres_id=okres_id,
+        etykieta=str(rok),
+        nazwa=str(rok),
+        data_od=date(rok, 1, 1),
+        data_do=date(rok, 12, 31),
+        pierwszy_po_zmianie_roku=False,
+        poczatek_roku_obrotowego=None,
+        podstawa_zamkniecia=None,
+    )
+
+
 def test_kopia_nie_zmienia_wybranego_okresu_w_sprawozdaniu(ekran_sprawozdanie, okno_z_powloka, przechwycone):
     """Sprawozdanie: wybrany okres obrotowy zostaje po kopii tego samego podmiotu."""
     ekran = ekran_sprawozdanie
     _zwiaz(ekran)
-    ekran._ustaw_okresy(
-        (
-            WierszOkresuObrotowego(okres_id=3, etykieta="2026"),
-            WierszOkresuObrotowego(okres_id=4, etykieta="2025"),
-        )
-    )
+    ekran._ustaw_okresy((_okres_obrotowy(3, 2026), _okres_obrotowy(4, 2025)))
     ekran._wybor_okresu.setCurrentIndex(1)
     assert ekran._okres_id() == 4, "kontrola pozytywna: wybór okresu nie doszedł do ekranu"
 
@@ -201,7 +210,7 @@ def test_kopia_nie_zmienia_okresu_ani_stanu_zer_w_jpk_kr_pd(ekran_jpk, okno_z_po
     ekran = ekran_jpk
     _zwiaz(ekran)
     ekran.odswiez_okresy()
-    ekran._wynik_gotowy(jpk_modul._POL_OKRESY, (WierszOkresuObrotowego(okres_id=5, etykieta="2026"),))
+    ekran._wynik_gotowy(jpk_modul._POL_OKRESY, (_okres_obrotowy(5, 2026),))
     ekran._wybor_okresu.setCurrentIndex(1)
     ekran._wynik_gotowy(
         jpk_modul._POL_STAN, SimpleNamespace(zera=(), do_potwierdzenia=("C_1",))
