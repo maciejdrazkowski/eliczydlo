@@ -2557,13 +2557,17 @@ def popraw_profil(
             podstawa_przejscia=podstawa_przejscia,
             od_dzialalnosci=cfg.data_rozpoczecia,
         )
+        dane_po = dict(podatki_profil.pola_do_dziennika(po))
+        if podstawa_przejscia is not None:
+            # Podstawa nie jest polem profilu, więc jej jedyny ślad to dziennik.
+            dane_po["podstawa_przejscia"] = podstawa_przejscia
         dziennik.zapisz(
             conn,
             operacja="profil_podatkowy_poprawiony",
             encja="profil_podatkowy",
             encja_id=profil_id,
             dane_przed=podatki_profil.pola_do_dziennika(przed),
-            dane_po=podatki_profil.pola_do_dziennika(po),
+            dane_po=dane_po,
         )
         dra = (
             podatki_profil.dra_do_korekty(conn, po)
@@ -2606,12 +2610,16 @@ def _okres_profilu_tekst(profil: podatki_profil.ProfilPodatkowy) -> str:
     return f"od {profil.obowiazuje_od.isoformat()} {koniec}"
 
 
+def _forma_przed_i_po(przed: str, po: str) -> str:
+    return f"forma {po} bez zmian" if przed == po else f"forma {przed} → {po}"
+
+
 def _zdanie_zmiany_profilu(przed: podatki_profil.ProfilPodatkowy, po: podatki_profil.ProfilPodatkowy) -> str:
     """Zdanie o istniejącym profilu, który zaplanowanie zmiany ruszyło: numer, okres, forma przed i po. Okres sprzed
     zmiany dopisuje się tylko wtedy, gdy się zmienił (domknięcie)."""
     zdanie = (
         f"profil nr {po.id}, okres {_okres_profilu_tekst(po)}, "
-        f"forma {przed.forma_opodatkowania} → {po.forma_opodatkowania}"
+        f"{_forma_przed_i_po(przed.forma_opodatkowania, po.forma_opodatkowania)}"
     )
     if (przed.obowiazuje_od, przed.obowiazuje_do) != (po.obowiazuje_od, po.obowiazuje_do):
         zdanie += f" (wcześniej okres {_okres_profilu_tekst(przed)})"
@@ -2620,10 +2628,10 @@ def _zdanie_zmiany_profilu(przed: podatki_profil.ProfilPodatkowy, po: podatki_pr
 
 def _zdanie_nowego_profilu(zmiana: podatki_profil.ZaplanowanaZmiana) -> str:
     po = zmiana.profil
-    forma = po.forma_opodatkowania
+    forma = f"forma {po.forma_opodatkowania}"
     if zmiana.zastapiony is not None:
-        forma = f"{zmiana.zastapiony.forma_opodatkowania} → {forma}"
-    return f"nowy profil nr {po.id}, okres {_okres_profilu_tekst(po)}, forma {forma}."
+        forma = _forma_przed_i_po(zmiana.zastapiony.forma_opodatkowania, po.forma_opodatkowania)
+    return f"nowy profil nr {po.id}, okres {_okres_profilu_tekst(po)}, {forma}."
 
 
 def _dra_po_zmianie_zaplanowanej(conn: sqlite3.Connection, zmiana: podatki_profil.ZaplanowanaZmiana) -> tuple[str, ...]:
@@ -2702,14 +2710,18 @@ def zaplanuj_zmiane_profilu(
         )
         for przed, po in zmiana.pary:
             # Ten sam kształt co w `popraw_profil`: stan przed i po. Zmiana ruszyła istniejący profil (korekta w miejscu,
-            # domknięcie, forma roku), więc dziennik ma jego poprzedni stan, a nie tylko nowy wiersz.
+            # domknięcie, forma roku), więc dziennik ma jego poprzedni stan, a nie tylko nowy wiersz. Podstawa przejścia
+            # nie jest polem profilu, więc przy korekcie w miejscu dopisuje się ją do wpisu tego profilu.
+            dane_po = dict(podatki_profil.pola_do_dziennika(po))
+            if podstawa_przejscia is not None and not zmiana.nowy and po.id == zmiana.profil.id:
+                dane_po["podstawa_przejscia"] = podstawa_przejscia
             dziennik.zapisz(
                 conn,
                 operacja="profil_podatkowy_poprawiony",
                 encja="profil_podatkowy",
                 encja_id=przed.id,
                 dane_przed=podatki_profil.pola_do_dziennika(przed),
-                dane_po=podatki_profil.pola_do_dziennika(po),
+                dane_po=dane_po,
             )
         if zmiana.nowy:
             dziennik.zapisz(

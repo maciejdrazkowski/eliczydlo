@@ -804,7 +804,10 @@ def zaplanuj_zmiane_z_wynikiem(
                 nip_urzedu = zastepowany.nip_urzedu
             if wylaczenia_art113 is None and not wyczysc_wylaczenia_art113:
                 wylaczenia_art113 = zastepowany.wylaczenia_art113
-            if metoda_kasowa is None:
+            # Metoda kasowa wymaga profilu kwartalnego czynnego (art. 99 ust. 2 ustawy o VAT), więc „tak” nie przechodzi
+            # na profil miesięczny ani zwolniony: tam przejęta odpowiedź byłaby odmową zmiany.
+            kwartalny_czynny = czestotliwosc_jpk == "kwartalna" and status_vat == "czynny"
+            if metoda_kasowa is None and (kwartalny_czynny or not zastepowany.metoda_kasowa):
                 metoda_kasowa = zastepowany.metoda_kasowa
         if otwarty is not None:
             if wplaty_ryczaltu is None and forma_opodatkowania == otwarty["forma_opodatkowania"]:

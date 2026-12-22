@@ -152,7 +152,7 @@ def test_zmiana_samego_urzedu_od_1_stycznia_to_jeden_wpis_bez_ostrzezenia_dra(tm
     assert wynik.profil_id == id_profilu
     assert wynik.ostrzezenia == ()
     assert wynik.zmiany == (
-        f"profil nr {id_profilu}, okres od 2026-01-01 bez końca, forma liniowy → liniowy.",
+        f"profil nr {id_profilu}, okres od 2026-01-01 bez końca, forma liniowy bez zmian.",
     )
     assert [(w[0], w[1]) for w in _wpisy_po(conn, ostatni)] == [("profil_podatkowy_poprawiony", id_profilu)]
 
@@ -168,14 +168,68 @@ def test_zmiana_urzedu_w_srodku_roku_domyka_stary_profil_i_zaklada_nowy_z_dwoma_
 
     assert wynik.ostrzezenia == ()
     assert wynik.zmiany == (
-        f"profil nr {id_pierwszy}, okres od 2026-01-01 do 2026-06-30, forma liniowy → liniowy "
+        f"profil nr {id_pierwszy}, okres od 2026-01-01 do 2026-06-30, forma liniowy bez zmian "
         "(wcześniej okres od 2026-01-01 bez końca).",
-        f"nowy profil nr {wynik.profil_id}, okres od 2026-07-01 bez końca, forma liniowy → liniowy.",
+        f"nowy profil nr {wynik.profil_id}, okres od 2026-07-01 bez końca, forma liniowy bez zmian.",
     )
     assert [(w[0], w[1]) for w in _wpisy_po(conn, ostatni)] == [
         ("profil_podatkowy_poprawiony", id_pierwszy),
         ("profil_podatkowy_zmiana_zaplanowana", wynik.profil_id),
     ]
+
+
+def _pola(*, od: str | None = None, jpk: str) -> dict[str, object]:
+    pola: dict[str, object] = {
+        "forma_opodatkowania": "liniowy",
+        "status_vat": "czynny",
+        "czestotliwosc_jpk": jpk,
+        "kod_urzedu_skarbowego": URZAD_STARY[0],
+        "nazwa_urzedu": URZAD_STARY[1],
+        "adres_urzedu": "ul. Testowa 1",
+    }
+    return pola if od is None else {**pola, "obowiazuje_od_tekst": od}
+
+
+@pytest.mark.parametrize("droga", ["popraw", "zaplanuj"])
+def test_podstawa_przejscia_przy_korekcie_w_miejscu_jest_w_dzienniku(tmp_path, conn, kontekst, droga):
+    """Podstawa przejścia nie jest polem profilu, więc jej jedyny ślad to dziennik, także gdy zmiana od 1 stycznia
+    koryguje istniejący profil, a nie zakłada nowego."""
+    cfg = _cfg(tmp_path)
+    id_profilu = uslugi_podatki.zapisz_profil_podatkowy(
+        cfg, conn, kontekst=kontekst, metoda_kasowa=False, **_pola(od="2026-01-01", jpk="kwartalna")
+    ).profil_id
+    ostatni = _ostatni_id_dziennika(conn)
+
+    if droga == "popraw":
+        uslugi_podatki.popraw_profil(
+            cfg, conn, kontekst=kontekst, profil_id=id_profilu, podstawa_przejscia="prog_zal15", **_pola(jpk="miesieczna")
+        )
+    else:
+        uslugi_podatki.zaplanuj_zmiane_profilu(
+            cfg, conn, kontekst=kontekst, podstawa_przejscia="prog_zal15", **_pola(od="2026-01-01", jpk="miesieczna")
+        )
+
+    ((operacja, encja_id, _przed, po),) = [tuple(w) for w in _wpisy_po(conn, ostatni)]
+    assert (operacja, encja_id) == ("profil_podatkowy_poprawiony", id_profilu)
+    assert json.loads(po)["podstawa_przejscia"] == "prog_zal15"
+
+
+def test_metoda_kasowa_nie_przechodzi_na_profil_miesieczny(tmp_path, conn, kontekst):
+    """Metoda kasowa wymaga profilu kwartalnego. Zmiana na miesięczne od 1.07 bez podanej metody przechodzi, a nowy
+    profil nie ma odpowiedzi „tak” przejętej z zamykanego."""
+    cfg = _cfg(tmp_path)
+    uslugi_podatki.zapisz_profil_podatkowy(
+        cfg, conn, kontekst=kontekst, metoda_kasowa=True, **_pola(od="2026-01-01", jpk="kwartalna")
+    )
+
+    wynik = uslugi_podatki.zaplanuj_zmiane_profilu(
+        cfg, conn, kontekst=kontekst, **_pola(od="2026-07-01", jpk="miesieczna")
+    )
+
+    wiersz = conn.execute(
+        "SELECT czestotliwosc_jpk, metoda_kasowa FROM profil_podatkowy WHERE id = ?", (wynik.profil_id,)
+    ).fetchone()
+    assert tuple(wiersz) == ("miesieczna", None)
 
 
 def test_odmowa_w_trakcie_cofa_profile_i_dziennik(tmp_path, conn, kontekst):
