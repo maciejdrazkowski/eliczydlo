@@ -761,6 +761,7 @@ def test_cofnij_przypisanie_z_okna_przekazuje_pozycje_do_uslugi(qtbot, tmp_path,
     monkeypatch.setattr(gui_polecenia, "cofnij_przypisanie", _zapamietaj)
     _nie_pokazuj_okien(monkeypatch)
     monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (7, True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
     try:
         ekran = EkranBank(cfg, watek)
         qtbot.addWidget(ekran)
@@ -954,6 +955,81 @@ def test_cofniecie_decyzji_z_ekranu_usuwa_wplate_utworzona(qtbot, tmp_path, pomo
         qtbot.waitUntil(lambda: _stan() == (0, 0), timeout=5000)
         qtbot.waitUntil(lambda: ekran._tabela_decyzji.rowCount() == 0, timeout=5000)
         qtbot.waitUntil(lambda: ekran._tabela_propozycji.rowCount() == 1, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_rozdzial_zakupu_z_okna_przekazuje_przydzialy_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Rozdziel zapłatę zakupu…”: tekst `ID:KWOTA; ID:KWOTA` z pola zamienia się na pary (id faktury zakupu,
+    tekst kwoty), a pozycją jest wydatek z zaznaczonego wiersza „do przejrzenia”. Sumę sprawdza usługa; atrapa tylko
+    zapamiętuje argumenty. Wydatek 1 230,00 zł, przydziały 1 000,00 zł i 230,00 zł (suma równa wydatkowi)."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    pozycje: list[int] = []
+    cfg, watek, _sciezka_bazy = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: pozycje.append(
+            _dodaj_pozycje_wyciagu(conn, data_waluty=f"{OKRES}-10", kwota="-1230.00", opis="przelew za dwie faktury")
+        ),
+    )
+    przekazane: dict[str, object] = {}
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.update(kwargs, pozycja_id=pozycja_id)
+
+    monkeypatch.setattr(gui_polecenia, "rozdziel_zaplate_zakupu", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QInputDialog.getText",
+        lambda *a, **k: ("12:1000,00; 13:230,00", True),
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._dopasuj()
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+
+        ekran._tabela_do_przejrzenia.selectRow(0)
+        ekran._rozdziel_zakupu()
+
+        qtbot.waitUntil(lambda: przekazane.get("przydzialy") == [(12, "1000,00"), (13, "230,00")], timeout=5000)
+        assert przekazane["pozycja_id"] == pozycje[0]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_cofnij_rozdzial_zakupu_z_okna_przekazuje_pozycje_do_uslugi(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Okno „Cofnij rozdział zakupu…”: id wydatku z dialogu idzie do `polecenia.cofnij_rozdzial_zakupu` tą samą usługą
+    co CLI `bank cofnij-rozdzial-zakupu` i strona. Potwierdzenie pytania jest przyjęte."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    cfg, watek, _sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    przekazane: list[int] = []
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.append(pozycja_id)
+
+    monkeypatch.setattr(gui_polecenia, "cofnij_rozdzial_zakupu", _zapamietaj)
+    _nie_pokazuj_okien(monkeypatch)
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (7, True))
+    monkeypatch.setattr(
+        "eliczydlo.gui.screens.bank.QMessageBox.question",
+        lambda *a, **k: QMessageBox.StandardButton.Yes,
+    )
+    try:
+        ekran = EkranBank(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        _pokaz_i_czekaj(qtbot, ekran)
+        ekran._cofnij_rozdzial_zakupu()
+
+        qtbot.waitUntil(lambda: przekazane == [7], timeout=5000)
     finally:
         watek.zatrzymaj()
         watek.wait()
@@ -1378,6 +1454,184 @@ def test_rozstrzygniecie_zakupu_przekazuje_odpowiedz_o_mpp_do_uslugi(qtbot, tmp_
         watek.wait()
 
 
+def _ekran_z_pozycja_do_przejrzenia(qtbot, tmp_path, pomost_zadan):
+    """Ekran banku z jedną pozycją wydatku na liście „do przejrzenia”; zwraca (ekran, wątek)."""
+    cfg, watek, _ = _uruchom_watek(
+        qtbot,
+        pomost_zadan,
+        tmp_path,
+        lambda conn: _dodaj_pozycje(
+            conn, data_waluty=f"{OKRES}-10", kwota=Decimal("-500.00"), opis="przelew za fakture zakupu"
+        ),
+    )
+    ekran = EkranBank(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    qtbot.waitUntil(lambda: ekran._tabela_nierozliczone.rowCount() == 1, timeout=5000)
+    ekran._dopasuj()
+    qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 1, timeout=5000)
+    ekran._tabela_do_przejrzenia.selectRow(0)
+    return ekran, watek
+
+
+def test_rozdzial_bez_przydzialu_pokazuje_komunikat_i_nic_nie_wysyla(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Pusta lista przydziałów (same separatory) to komunikat w oknie, a nie cicha rezygnacja. Nic nie idzie do usługi."""
+    ostrzezenia: list[tuple] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *a, **k: (ostrzezenia.append(a), QMessageBox.StandardButton.Ok)[1]
+    )
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getText", lambda *a, **k: (" ; ", True))
+    ekran, watek = _ekran_z_pozycja_do_przejrzenia(qtbot, tmp_path, pomost_zadan)
+    try:
+        ekran._rozdziel_zakupu()
+
+        assert len(ostrzezenia) == 1
+        assert "faktur" in ostrzezenia[0][2]
+        assert ekran._rozdzial_czeka is None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_rozdzielona_zaplata_znika_z_listy_do_przejrzenia(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Po udanym rozdziale wiersz znika z lokalnej listy „do przejrzenia”: odświeżenie z bazy go nie usuwa."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    monkeypatch.setattr(gui_polecenia, "rozdziel_zaplate_zakupu", lambda *a, **k: None)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getText", lambda *a, **k: ("7:500,00", True))
+    ekran, watek = _ekran_z_pozycja_do_przejrzenia(qtbot, tmp_path, pomost_zadan)
+    try:
+        ekran._rozdziel_zakupu()
+
+        qtbot.waitUntil(lambda: ekran._tabela_do_przejrzenia.rowCount() == 0, timeout=5000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _spy_rozdzialu_z_pytaniem_o_mpp(monkeypatch) -> list[dict[str, object]]:
+    """Usługa rozdziału jak domena: bez odpowiedzi o MPP odmawia, z odpowiedzią wraca bez zapisu (test nie dotyka
+    bazy). Zwraca listę wywołań, żeby test liczył, ile razy okno wysłało rozdział."""
+    from eliczydlo.gui import polecenia as gui_polecenia
+
+    przekazane: list[dict[str, object]] = []
+
+    def _zapamietaj(cfg_, conn_, pozycja_id, **kwargs):
+        przekazane.append(kwargs)
+        if kwargs.get("zaplata_mpp") is None:
+            raise BankError("Faktura podlega MPP, a opis wyciągu tego nie mówi.", kod="bank.mpp_brak_odpowiedzi")
+        return None
+
+    monkeypatch.setattr(gui_polecenia, "rozdziel_zaplate_zakupu", _zapamietaj)
+    monkeypatch.setattr(QMessageBox, "information", lambda *a, **k: QMessageBox.StandardButton.Ok)
+    return przekazane
+
+
+def _pytanie_o_mpp_z_przyciskiem(monkeypatch, tekst_przycisku: str) -> None:
+    """Pytanie o MPP bez pętli zdarzeń: `exec` od razu wraca, a `clickedButton` zwraca przycisk o tym napisie, jak po
+    kliknięciu właściciela. Przyciski tworzy prawdziwe `_zapytaj_o_mpp_rozdzialu`."""
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: 0)
+    monkeypatch.setattr(
+        QMessageBox,
+        "clickedButton",
+        lambda self: next(przycisk for przycisk in self.buttons() if przycisk.text() == tekst_przycisku),
+    )
+
+
+def _liczba_przydzialow_zakupu(tmp_path) -> int:
+    polaczenie = db.polacz(tmp_path / "test.db")
+    try:
+        return polaczenie.execute("SELECT COUNT(*) FROM wyciag_pozycja_przypisanie_zakup").fetchone()[0]
+    finally:
+        polaczenie.close()
+
+
+@pytest.mark.parametrize(
+    ("tekst_przycisku", "oczekiwana"),
+    [("Tak, w MPP", True), ("Nie, zwykłym przelewem", False)],
+)
+def test_odmowa_mpp_przy_rozdziale_pyta_i_ponawia_z_odpowiedzia(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, tekst_przycisku, oczekiwana
+):
+    """Odmowa `bank.mpp_brak_odpowiedzi` otwiera prawdziwe pytanie o MPP, a wybrany przycisk idzie w ponowionym
+    rozdziale jako `zaplata_mpp`. Pierwsze wysłanie nie ma odpowiedzi (`None`), a nie wartości domyślnej. Od kliknięcia
+    „Rozdziel” ekran jest zajęty, a po odpowiedzi zasłona zdejmuje się dopiero po zapisie."""
+    przekazane = _spy_rozdzialu_z_pytaniem_o_mpp(monkeypatch)
+    _pytanie_o_mpp_z_przyciskiem(monkeypatch, tekst_przycisku)
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getText", lambda *a, **k: ("7:500,00", True))
+    ekran, watek = _ekran_z_pozycja_do_przejrzenia(qtbot, tmp_path, pomost_zadan)
+    try:
+        ekran._przycisk_rozdziel_zakupu.click()
+
+        assert ekran._zaslona.isVisibleTo(ekran)
+        assert not ekran._przycisk_rozdziel_zakupu.isEnabled()
+        qtbot.waitUntil(lambda: len(przekazane) == 2, timeout=5000)
+        qtbot.waitUntil(lambda: not ekran._zaslona.isVisibleTo(ekran), timeout=5000)
+        assert przekazane[0]["zaplata_mpp"] is None
+        assert przekazane[1]["zaplata_mpp"] is oczekiwana
+        assert przekazane[1]["przydzialy"] == [(7, "500,00")]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_mpp_anuluj_wysyla_raz_bez_zapisu_i_odblokowuje_ekran(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """„Anuluj” w pytaniu o MPP: jedno wywołanie usługi bez odpowiedzi, zero przydziałów w bazie, a ekran wraca do pracy
+    (zasłona zdjęta, „Rozdziel” i „Dopasuj” znów włączone). Bez odpowiedzi rozdział nie idzie drugi raz."""
+    from eliczydlo.gui.screens import bank as gui_bank
+
+    przekazane = _spy_rozdzialu_z_pytaniem_o_mpp(monkeypatch)
+    pokazane: list[BankError] = []
+    monkeypatch.setattr(gui_bank, "pokaz_blad_domenowy", lambda okno, wyjatek: pokazane.append(wyjatek))
+    _pytanie_o_mpp_z_przyciskiem(monkeypatch, "Anuluj")
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getText", lambda *a, **k: ("7:500,00", True))
+    ekran, watek = _ekran_z_pozycja_do_przejrzenia(qtbot, tmp_path, pomost_zadan)
+    try:
+        ekran._przycisk_rozdziel_zakupu.click()
+
+        assert ekran._zaslona.isVisibleTo(ekran)
+        assert not ekran._przycisk_rozdziel_zakupu.isEnabled()
+        qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+
+        assert len(przekazane) == 1
+        assert przekazane[0]["zaplata_mpp"] is None
+        assert pokazane[0].kod == "bank.mpp_brak_odpowiedzi"
+        assert not ekran._zaslona.isVisibleTo(ekran)
+        assert ekran._przycisk_rozdziel_zakupu.isEnabled()
+        assert ekran._przycisk_dopasuj.isEnabled()
+        assert _liczba_przydzialow_zakupu(tmp_path) == 0
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odmowa_cofnij_brak_odblokowuje_ekran_i_pokazuje_powod(qtbot, tmp_path, pomost_zadan, monkeypatch):
+    """Kliknięcie „Cofnij „brak dopasowania”” na pozycji bez takiego rozstrzygnięcia: prawdziwa domena odmawia,
+    okno pokazuje powód. Ekran jest zajęty od kliknięcia i odblokowany po odmowie."""
+    from eliczydlo.gui.screens import bank as gui_bank
+
+    pokazane: list[BankError] = []
+    monkeypatch.setattr(gui_bank, "pokaz_blad_domenowy", lambda okno, wyjatek: pokazane.append(wyjatek))
+    monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *a, **k: (1, True))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    ekran, watek = _ekran_z_pozycja_do_przejrzenia(qtbot, tmp_path, pomost_zadan)
+    try:
+        ekran._przycisk_cofnij_brak.click()
+
+        assert ekran._zaslona.isVisibleTo(ekran)
+        assert not ekran._przycisk_dopasuj.isEnabled()
+        qtbot.waitUntil(lambda: len(pokazane) == 1, timeout=5000)
+
+        assert pokazane[0].kod == "bank.brak_dopasowania_nie_ma"
+        assert not ekran._zaslona.isVisibleTo(ekran)
+        assert ekran._przycisk_dopasuj.isEnabled()
+        assert ekran._przycisk_rozdziel_zakupu.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_odmowa_nie_zostawia_zapadki_i_cofniecie_nie_zdejmuje_cudzej_pozycji(
     qtbot, tmp_path, pomost_zadan, monkeypatch
 ):
@@ -1397,6 +1651,7 @@ def test_odmowa_nie_zostawia_zapadki_i_cofniecie_nie_zdejmuje_cudzej_pozycji(
         monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
         monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _w, pol, *_a, **_k: wyslane.append(pol))
         monkeypatch.setattr("eliczydlo.gui.screens.bank.QInputDialog.getInt", lambda *_a, **_k: (9, True))
+        monkeypatch.setattr(QMessageBox, "question", lambda *_a, **_k: QMessageBox.StandardButton.Yes)
 
         ekran._pozycja_w_trakcie_rozstrzygania = 7
         ekran._blad("rozdzial-7", RuntimeError("odmowa rozdziału"))

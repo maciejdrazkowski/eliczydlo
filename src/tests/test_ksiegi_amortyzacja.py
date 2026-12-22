@@ -721,6 +721,13 @@ def test_koszt_podatkowy_po_koncu_planu_bilansowego_trafia_do_korekty(spolka) ->
         srodek_trwaly_id=srodek_id,
         miesiac="2027-01",
     )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres 2028"),
+        nazwa="2028",
+        data_od=date(2028, 1, 1),
+        data_do=date(2028, 12, 31),
+    )
     okres_2029 = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
         kontekst=kontekst_testowy("okres 2029"),
@@ -857,6 +864,13 @@ def test_samochod_po_koncu_planu_bilansowego_odejmuje_koszt_po_limicie(spolka) -
         srodek_trwaly_id=srodek_id,
         miesiac="2027-01",
     )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres 2028"),
+        nazwa="2028",
+        data_od=date(2028, 1, 1),
+        data_do=date(2028, 12, 31),
+    )
     okres_2029 = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
         kontekst=kontekst_testowy("okres 2029"),
@@ -906,6 +920,13 @@ def test_samochod_sprzed_2026_po_koncu_planu_bilansowego_ma_limit_150_000(spolka
         kontekst=kontekst_testowy("stawka 60%"),
         srodek_trwaly_id=srodek_id,
         stawka=Decimal("0.60"),
+    )
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy("okres 2028"),
+        nazwa="2028",
+        data_od=date(2028, 1, 1),
+        data_do=date(2028, 12, 31),
     )
     okres_2029 = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,

@@ -666,6 +666,9 @@ def test_rozliczenie_z_art19a_i_terminem_dochodzi_do_dialogu_potwierdzenia(
     ekran._pozycja_cena.setText("1000,00")
     ekran._zaliczki.setText("ZAL/2026/1")
     ekran._usluga_art19a_5pkt4.setChecked(True)
+    ekran._data_sprzedazy.setText("2026-09-30")
+    ekran._okres_od.setText("2026-09-01")
+    ekran._okres_do.setText("2026-09-30")
     ekran._termin.setText("2026-09-30")
     pokazane = _zgoda_w_dialogu(monkeypatch, zgoda=False)
 

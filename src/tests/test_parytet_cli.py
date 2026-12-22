@@ -977,6 +977,14 @@ def test_wznowienie_planu_domyka_droge_z_cli_przez_adapter():
     )
 
 
+def test_wycofanie_wiersza_vat_ma_ta_sama_usluge_w_cli_i_w_adapterze():
+    """`ksiegi dekret wycofaj-vat` (CLI) i okno/strona (adapter `wycofaj_wiersz_vat_zakupu`) wołają tę samą usługę.
+    Gdyby któraś z dróg wołała coś innego, wiersz VAT zdejmowałby się inaczej zależnie od powłoki."""
+    usluga = ("eliczydlo.uslugi.ksiegi_dokumenty", "wycofaj_wiersz_vat_zakupu_i_eksportuj")
+    assert usluga in _wolane_w_pliku(CLI)
+    assert usluga in _wolane_w_funkcji((_MODUL_ADAPTERA, "wycofaj_wiersz_vat_zakupu"))
+
+
 def test_kazda_funkcja_domenowa_adaptera_ma_droge_z_cli():
     wyjatki = _TYLKO_OKNO.keys() | _ZAPIS_WEJSCIA_Z_BAJTOW.keys()
     brak = {k: linia for k, linia in _brakujace_w_cli().items() if k not in wyjatki}

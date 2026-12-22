@@ -82,6 +82,57 @@ def test_migracja_przenosi_podstawy_z_okresow_do_miesiecznych_okien(tmp_path: Pa
     conn.close()
 
 
+def test_miesiac_wspolny_przy_rownej_kwocie_zostaje_w_pierwszym_oknie(tmp_path: Path):
+    """Okres do 15.07.2026 i od 16.07.2026, obie kwoty po 4 666,00 zł. Lipiec ma jedną podstawę, więc zostaje
+    w pierwszym oknie (01.2026–07.2026), a drugie zaczyna się od 08.2026. Test pilnuje gałęzi CASE, której
+    poprzednie testy nie dotykały."""
+    conn = _baza_przed_0221(tmp_path)
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    _okres(conn, uid, date(2026, 1, 1), date(2026, 7, 15), "4666.00")
+    _okres(conn, uid, date(2026, 7, 16), date(2026, 12, 31), "4666.00")
+
+    db.migruj(conn)
+
+    okna = conn.execute(
+        "SELECT ubezpieczony_id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu ORDER BY miesiac_od"
+    ).fetchall()
+    assert [tuple(w) for w in okna] == [
+        (uid, "2026-01", "2026-07", "4666.00"),
+        (uid, "2026-08", "2026-12", "4666.00"),
+    ]
+    assert podatki_ubezpieczenie.podstawa_etatu_miesiaca(
+        conn, ubezpieczony_id=uid, miesiac="2026-07"
+    ) == Decimal("4666.00")
+    conn.close()
+
+
+def test_miesiac_wspolny_przy_roznej_kwocie_nie_dostaje_okna(tmp_path: Path):
+    """Okres do 15.07.2026 po 4 666,00 zł i od 16.07.2026 po 4 806,00 zł. Lipiec ma dwie podstawy, więc nie dostaje
+    okna: pierwsze kończy się w czerwcu, drugie zaczyna w sierpniu. Gdyby CASE nie sprawdzał kwoty, lipiec był w obu."""
+    conn = _baza_przed_0221(tmp_path)
+    uid = podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="90010100016", rola="wlasciciel"
+    )
+    _okres(conn, uid, date(2026, 1, 1), date(2026, 7, 15), "4666.00")
+    _okres(conn, uid, date(2026, 7, 16), date(2026, 12, 31), "4806.00")
+
+    db.migruj(conn)
+
+    okna = conn.execute(
+        "SELECT ubezpieczony_id, miesiac_od, miesiac_do, kwota FROM podstawa_etatu ORDER BY miesiac_od"
+    ).fetchall()
+    assert [tuple(w) for w in okna] == [
+        (uid, "2026-01", "2026-06", "4666.00"),
+        (uid, "2026-08", "2026-12", "4806.00"),
+    ]
+    assert podatki_ubezpieczenie.podstawa_etatu_miesiaca(
+        conn, ubezpieczony_id=uid, miesiac="2026-07"
+    ) is None
+    conn.close()
+
+
 def test_okno_podstawy_nie_moze_nachodzic_na_inne_okno_tej_osoby(tmp_path: Path):
     """Trigger 0221: jeden miesiąc ma jedną podstawę. Okno od 10.2026 obok okna
     od 07.2026 do 12.2026 jest odrzucane przez bazę, nie tylko przez usługę."""

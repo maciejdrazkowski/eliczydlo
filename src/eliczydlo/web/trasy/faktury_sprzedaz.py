@@ -507,6 +507,7 @@ async def pobierz_kurs_nbp(
     usluga_budowlana: str = Form("nie"),
     usluga_art19a_5pkt4: str = Form("nie"),
     usluga_okresowa: str = Form("nie"),
+    nabywca_rodzaj_id: str = Form(""),
     termin: str = Form(""),
     poz_id: list[str] = Form([]),
 ) -> Response:
@@ -567,10 +568,20 @@ async def pobierz_kurs_nbp(
     pola = await request.form()
     poz_stawka_vat = [str(pola.get(f"stawka_{i}", "")) for i in poz_id]
     if rodzaj == "vat":
+        # Kurs VAT zależy od rodzaju nabywcy (art. 106b ust. 1 w zw. z art. 19a ust. 5 pkt 3 lit. a): bez wyboru
+        # program nie wie, czy usługa budowlana dla tego nabywcy przesuwa dzień kursu.
+        if nabywca_rodzaj_id.strip() not in ETYKIETY_RODZAJOW_ID:
+            return fragment_zadania(
+                request,
+                None,
+                blad="Wybierz rodzaj identyfikatora nabywcy, od niego zależy dzień kursu VAT.",
+                status=400,
+            )
         dzien = dzien_powstania_kursu_vat(
             sprzedaz,
             wystawienie,
             usluga_budowlana=usluga_budowlana == "tak",
+            nabywca_rodzaj_id=nabywca_rodzaj_id.strip(),
             wdt="0 WDT" in poz_stawka_vat,
             usluga_art19a_5pkt4=usluga_art19a_5pkt4 == "tak",
             termin_platnosci=termin_dnia,
@@ -738,6 +749,7 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "tp": "tak" if plan.tp else "nie",
         "budowlana": "tak" if plan.usluga_budowlana else "nie",
         "art19a": "tak" if plan.pola.get("usluga_art19a_5pkt4") else "nie",
+        "art19a34": "tak" if plan.pola.get("usluga_art19a_ust3_4") else "nie",
         "okresowa": "tak" if plan.pola.get("usluga_okresowa") else "nie",
         "suma": (
             f"netto {kwota(podglad.netto, waluta)}, VAT {kwota(podglad.vat, waluta)}, "
@@ -1161,7 +1173,11 @@ def _pola_startowe(kon: Any) -> dict[str, str]:
         "tryb_vat": "",
         "usluga_budowlana": "nie",
         "usluga_art19a_5pkt4": "nie",
+        "usluga_art19a_ust3_4": "nie",
         "usluga_okresowa": "nie",
+        "potwierdzenie_wywozu": "nie",
+        "okres_od": "",
+        "okres_do": "",
         "sprzedawca_adres_l1": "",
         "sprzedawca_adres_l2": "",
         "waluta": "PLN",
@@ -1213,7 +1229,11 @@ def kreator_formularz(request: Request) -> Response:
             pola["nabywca_rodzaj_id"] = szkic.nabywca_rodzaj_id or pola["nabywca_rodzaj_id"]
             pola["usluga_budowlana"] = "tak" if szkic.usluga_budowlana else "nie"
             pola["usluga_art19a_5pkt4"] = "tak" if szkic.usluga_art19a_5pkt4 else "nie"
+            pola["usluga_art19a_ust3_4"] = "tak" if szkic.usluga_art19a_ust3_4 else "nie"
             pola["usluga_okresowa"] = "tak" if szkic.usluga_okresowa else "nie"
+            pola["potwierdzenie_wywozu"] = "tak" if szkic.potwierdzenie_wywozu else "nie"
+            pola["okres_od"] = szkic.okres_od or ""
+            pola["okres_do"] = szkic.okres_do or ""
             pola["faktura_do_paragonu"] = "tak" if szkic.faktura_do_paragonu else ""
             if any(p.stawka_vat == "0 WDT" for p in szkic.pozycje):
                 pola["vat_ue_posrednik"] = "tak" if szkic.vat_ue_posrednik else "nie"
@@ -2387,6 +2407,8 @@ def dodaj_szablon_cykliczny(
     usluga_budowlana: str = Form(""),
     usluga_art19a_5pkt4: str = Form(""),
     usluga_okresowa: str = Form(""),
+    usluga_art19a_ust3_4: str = Form(""),
+    okres: str = Form(""),
     jst: str = Form(""),
     jst_nip: str = Form(""),
     jst_nazwa: str = Form(""),
@@ -2413,6 +2435,7 @@ def dodaj_szablon_cykliczny(
     usluga_wybor = tak_nie(usluga_budowlana, "Usługa budowlana lub budowlano-montażowa")
     art19a_wybor = tak_nie(usluga_art19a_5pkt4, "Usługa z art. 19a ust. 5 pkt 4")
     okresowa_wybor = tak_nie(usluga_okresowa, "Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
+    art19a34_wybor = tak_nie(usluga_art19a_ust3_4, "Usługa z art. 19a ust. 3 i 4")
     pozycje = [
         {
             "nazwa": pozycja_nazwa.strip(),
@@ -2450,6 +2473,8 @@ def dodaj_szablon_cykliczny(
                 usluga_budowlana=usluga_wybor,
                 usluga_art19a_5pkt4=art19a_wybor,
                 usluga_okresowa=okresowa_wybor,
+                usluga_art19a_ust3_4=art19a34_wybor,
+                okres_regula=okres.strip().replace("-", "_") or None,
                 jst=jst.strip(),
                 jst_nip=jst_nip.strip(),
                 jst_nazwa=jst_nazwa.strip(),

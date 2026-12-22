@@ -1289,13 +1289,15 @@ def _potomkowie(dzieci: dict[int, list[int]], korzen: int) -> tuple[int, ...]:
 
 
 _SQL_LANCUCH_KOREKTY = (
-    "SELECT id, koryguje_fakture_id, typ_korekty FROM faktura_sprzedazy WHERE koryguje_fakture_id IS NOT NULL"
+    "SELECT id, koryguje_fakture_id, typ_korekty FROM faktura_sprzedazy WHERE koryguje_fakture_id IS NOT NULL "
+    "AND (status IS NULL OR status <> 'odrzucona')"
 )
 
 
 def _lancuchy(conn: sqlite3.Connection) -> tuple[_Lancuch, ...]:
     """Łańcuchy WDT i eksportu z wierszami K_21 albo K_22, od korzenia w kolejności id.
 
+    Faktura odrzucona przez KSeF nie jest w obrocie, więc nie jest ogniwem (tak samo pomija ją zwykły odczyt JPK).
     Bez okna czasowego: korekta TypKorekty 2 wraca do miesiąca swojego wystawienia, a korzeń może leżeć dowolnie
     wcześnie. Łańcuch bez wiersza korzenia w rejestrze to odmowa, bo nie wiadomo, za który okres go ująć."""
     rodzice: dict[int, int] = {}
@@ -1310,7 +1312,8 @@ def _lancuchy(conn: sqlite3.Connection) -> tuple[_Lancuch, ...]:
         for r in _zapytanie_krotki(
             conn,
             "SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz "
-            "WHERE k_21 IS NOT NULL OR k_22 IS NOT NULL ORDER BY faktura_sprzedazy_id",
+            "WHERE (k_21 IS NOT NULL OR k_22 IS NOT NULL) AND faktura_sprzedazy_id NOT IN "
+            "(SELECT id FROM faktura_sprzedazy WHERE status = 'odrzucona') ORDER BY faktura_sprzedazy_id",
         )
     ]
     korzenie = sorted({_korzen_faktury(rodzice, fid) for fid in kandydaci})

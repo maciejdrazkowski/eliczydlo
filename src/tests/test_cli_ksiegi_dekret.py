@@ -29,6 +29,7 @@ from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -92,6 +93,11 @@ def _wstaw_fakture_zakupu(plik: Path, *, waluta: str = "PLN") -> int:
             ),
         )
         faktura_id = int(cur.lastrowid or 0)
+        # Zakup z KSeF dostaje realny plik XML: bez niego zasilanie odmawia odliczenia.
+        conn.execute(
+            "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+            (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+        )
         conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
@@ -586,6 +592,10 @@ def _wstaw_zakup_eur(plik: Path) -> int:
             ),
         )
         faktura_id = int(cur.lastrowid or 0)
+        conn.execute(
+            "UPDATE faktura_zakupu SET sciezka_xml = ? WHERE id = ?",
+            (plik_xml_zakupu(conn, f"zakup-{faktura_id}"), faktura_id),
+        )
         conn.execute(
             """
             INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo,
