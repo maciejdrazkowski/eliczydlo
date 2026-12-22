@@ -1370,6 +1370,10 @@ class EkranVatJpk(QWidget):
             self._blad_wysylki_oczekujacy = wyjatek
             self._zapytaj_o_stan_prob()
             return
+        elif id_polecenia in (_POL_ZAKUPY, _POL_ZWIAZEK):
+            # Te polecenia nie blokują żadnego przycisku, więc błąd idzie od razu do okna.
+            # Odmowa usługi (np. art. 91 ust. 7a przy zakupie środka trwałego) nie może zniknąć po cichu.
+            pass
         elif id_polecenia == _POL_GENERUJ_PKPIR:
             self._przycisk_generuj_pkpir.setEnabled(True)
         elif id_polecenia == _POL_GENERUJ_ST:

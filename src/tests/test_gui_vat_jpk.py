@@ -1140,3 +1140,25 @@ def test_zamkniecie_probe_po_nierozstrzygnietej_wysylce_wola_adapter_po_potwierd
     qtbot.waitUntil(lambda: ekran._przycisk_zamknij_probe.isEnabled() and bool(wolania), timeout=10000)
 
     assert wolania == [{"okres": "2026-08", "srodowisko": srodowisko_wysylki_jpk(cfg)}]
+
+
+def test_blad_decyzji_o_zakupie_i_listy_zakupow_idzie_do_okna(qtbot, watek_z_profilem, monkeypatch):
+    """Odmowa decyzji o zakupie (np. art. 91 ust. 7a przy środku trwałym) i błąd pobrania listy zakupów
+    mają dojść do okna. Przed poprawką `_blad` nie miał gałęzi dla tych poleceń i kończył się `else: return`,
+    więc odmowa i błąd bazy znikały bez komunikatu."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_z_profilem
+    ekran = EkranVatJpk(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    okna: list[tuple] = []
+    monkeypatch.setattr(vat_modul, "pokaz_blad_domenowy", lambda *a, **k: okna.append(a))
+    monkeypatch.setattr(ekran._kontekst, "przyjmij", lambda _id: True)
+    odmowa = NieprawidloweDaneError("Zakup FV/Z1 ma już decyzję z dnia 2026-08-03 (art. 91 ust. 7a).")
+    blad_bazy = RuntimeError("baza zablokowana")
+
+    ekran._blad(vat_modul._POL_ZWIAZEK, odmowa)
+    ekran._blad(vat_modul._POL_ZAKUPY, blad_bazy)
+
+    assert [a[1] for a in okna] == [odmowa, blad_bazy]
