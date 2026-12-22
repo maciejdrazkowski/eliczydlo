@@ -700,10 +700,10 @@ def test_zawiadomienie_obowiazuje_w_latach_ryczałtu_i_przedluzeniu(conn):
 
 
 def _podzial_2027(conn):
-    """Podział 100 000 zł uchwalony 30.06.2027 za zysk 2027, w ryczałcie od 1.01.2026."""
+    """Podział 100 000 zł uchwalony 30.06.2027 za zysk 2026, w ryczałcie od 1.01.2026."""
     return uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
-        kwota=Decimal("100000"), rok_zysku=2027, opis="Uchwała nr 1/2027",
+        kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027",
     ).podstawa
 
 
@@ -788,7 +788,7 @@ def test_status_stawki_za_kazdy_rok_rozpoczynajacy_tylko_w_roku_rozpoczecia(conn
     )
     rozpoczynajacy = uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
-        kwota=Decimal("100000"), rok_zysku=2027, opis="Uchwała nr 1/2027",
+        kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027",
     ).podstawa
     assert rozpoczynajacy.ryczalt_grosze == 1000000
 
@@ -924,7 +924,7 @@ def test_zaokraglenia_udzialow_nie_przekrocza_pomniejszenia_od_calego_podzialu(c
     _ryczalt(conn)
     podzial = uslugi_estonski.dodaj_podstawe(
         conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
-        kwota=Decimal("100"), rok_zysku=2027, opis="Uchwała nr 2/2027",
+        kwota=Decimal("100"), rok_zysku=2026, opis="Uchwała nr 2/2027",
     ).podstawa
     assert podzial.ryczalt_grosze == 1000
 
@@ -1021,7 +1021,7 @@ def test_podzial_z_roku_niekalendarzowego_odmawia_przed_zapisem(conn):
     with pytest.raises(PodatkiError) as blad:
         uslugi_estonski.dodaj_podstawe(
             conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 10, 10),
-            kwota=Decimal("100000"), rok_zysku=2027, opis="Uchwała nr 1/2027",
+            kwota=Decimal("100000"), rok_zysku=2026, opis="Uchwała nr 1/2027",
         )
     assert blad.value.kod == "podatki.estonski_rok_niekalendarzowy"
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
@@ -1118,3 +1118,36 @@ def test_podzial_przed_pokryciem_straty_wlicza_sie_do_limitu_zysku(conn, monkeyp
 
     assert blad.value.kod == "podatki.estonski_ponad_zysk"
     assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 1
+
+
+@pytest.mark.parametrize("rok_zysku", [2027, 2030])
+def test_podzial_zysku_z_roku_uchwaly_albo_pozniejszego_odmawia(conn, rok_zysku):
+    """Uchwała z 30.06.2027 dzieli zysk roku 2026. Zysk 2027 nie jest jeszcze w bilansie w dniu uchwały,
+    a zysk 2030 leży w przyszłości, więc limitu z ksiąg nie da się sprawdzić. Odmowa przed zapisem."""
+    _ryczalt(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_estonski.dodaj_podstawe(
+            conn, kontekst=kontekst_testowy("podział"), rodzaj="podzielony_zysk", data=date(2027, 6, 30),
+            kwota=Decimal("100000"), rok_zysku=rok_zysku, opis="Uchwała nr 1/2027",
+        )
+
+    assert blad.value.kod == "podatki.estonski_rok_zysku_nie_wczesniejszy"
+    assert _liczba(conn, "SELECT COUNT(*) FROM estonski_podstawa") == 0
+
+
+def test_dywidenda_z_innego_roku_obrotowego_niz_zysk_podzialu_odmawia(conn, cfg):
+    """Podział 100 000 zł dzieli zysk 2026. Dywidenda za rok obrotowy 2025 nie może z niego wypłacać.
+    Odmowa przed zapisem, więc PIT-8AR i limit pomniejszenia zostają bez zmian."""
+    _ryczalt(conn)
+    podzial = _podzial_2027(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_dywidenda.zapisz_dywidende(
+            cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik Pierwszy",
+            rok_obrotowy=2025, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
+            kwota=Decimal("50000"), data_wyplaty=date(2027, 7, 15), podzial_id=podzial.id, udzial=Decimal("100"),
+        )
+
+    assert blad.value.kod == "dywidenda.podzial_rok"
+    assert _liczba(conn, "SELECT COUNT(*) FROM dywidenda") == 0

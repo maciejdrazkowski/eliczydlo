@@ -134,6 +134,7 @@ def _pomniejszenie_estonskie(
     rodzaj: str,
     kwota_grosze: int,
     uchwala: date,
+    rok_obrotowy: int,
     data_wyplaty: date,
     podzial_id: int | None,
     udzial: Decimal | None,
@@ -170,7 +171,8 @@ def _pomniejszenie_estonskie(
             kod="dywidenda.ryczalt_brak_podzialu",
         )
     wiersz = conn.execute(
-        "SELECT rodzaj, data, kwota_grosze, ryczalt_grosze FROM estonski_podstawa WHERE id = ?", (podzial_id,)
+        "SELECT rodzaj, data, kwota_grosze, ryczalt_grosze, rok_zysku FROM estonski_podstawa WHERE id = ?",
+        (podzial_id,),
     ).fetchone()
     if wiersz is None or wiersz[0] != "podzielony_zysk":
         raise NieprawidloweDaneError(f"Nie ma podziału zysku nr {podzial_id}.", kod="dywidenda.podzial")
@@ -179,6 +181,13 @@ def _pomniejszenie_estonskie(
         raise NieprawidloweDaneError(
             f"Uchwała z {uchwala.isoformat()} nie jest uchwałą podziału nr {podzial_id} z {data_uchwaly}.",
             kod="dywidenda.podzial_uchwala",
+        )
+    # Dywidenda wypłaca zysk roku obrotowego, z którego uchwalono podział: inny rok to inny zysk i inny limit.
+    if int(wiersz[4]) != rok_obrotowy:
+        raise NieprawidloweDaneError(
+            f"Dywidenda za rok obrotowy {rok_obrotowy} nie może pochodzić z podziału nr {podzial_id}, "
+            f"który dzieli zysk roku {wiersz[4]}.",
+            kod="dywidenda.podzial_rok",
         )
     wyplacone = int(conn.execute(
         "SELECT COALESCE(SUM(kwota_grosze), 0) FROM dywidenda WHERE podzial_id = ?", (podzial_id,)
@@ -305,6 +314,7 @@ def zapisz_dywidende(
         rodzaj=rodzaj,
         kwota_grosze=kwota_g,
         uchwala=uchwala,
+        rok_obrotowy=rok_obrotowy,
         data_wyplaty=dzien_wyplaty,
         podzial_id=podzial_id,
         udzial=udzial,

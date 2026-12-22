@@ -566,6 +566,14 @@ def dodaj_podstawe(
                 f"Rodzaj {rodzaj} wymaga roku zysku (art. 28m ust. 1 pkt 1 ustawy o CIT).",
                 kod="podatki.estonski_brak_roku_zysku",
             )
+        if rok_zysku >= data.year:
+            # Zysk dzieli się uchwałą z późniejszego roku; zysk roku uchwały albo późniejszego nie jest jeszcze
+            # w bilansie, więc limitu z ksiąg nie da się sprawdzić.
+            raise NieprawidloweDaneError(
+                f"Uchwała z {data.isoformat()} nie może dzielić zysku roku {rok_zysku}: zysk musi pochodzić z roku "
+                f"wcześniejszego niż rok uchwały ({data.year}). Podaj rok zysku z bilansu.",
+                kod="podatki.estonski_rok_zysku_nie_wczesniejszy",
+            )
         if not _wymagaj_ryczalt_opcjonalnie(conn, date(rok_zysku, 12, 31)):
             raise PodatkiError(
                 f"Zysk roku {rok_zysku} nie został wypracowany w okresie ryczałtu. Podział takiego zysku nie jest "
