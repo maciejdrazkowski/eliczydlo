@@ -47,12 +47,9 @@ adres_zamieszkania = "ul. Przykładowa 1, 00-001 Warszawa"
 # Data rozpoczęcia działalności (CEIDG). Wyznacza datę remanentu początkowego (pozycja 1 KPiR)
 # i początek okresu pobierania faktur zakupowych z KSeF.
 data_rozpoczecia = 2026-07-14
-# Czy wystawiono już pierwszą fakturę sprzedaży (numeracja FV/rok/nn).
+# Czy faktury sprzedaży wystawiono już przed programem (numeracja FV/rok/nn). Gdy true, program
+# odmawia wystawiania faktury, bo nie zna ostatniego numeru z poprzedniego programu (patrz src/eliczydlo/faktury/README.md).
 pierwsza_sprzedaz_wystawiona = false
-# Klienci wyłącznie firmy i instytucje publiczne. Bez kasy fiskalnej, bez oznaczeń RO/FP w JPK_V7M.
-# Pierwsza sprzedaż do osoby prywatnej wymaga decyzji PRZED wykonaniem usługi
-# (patrz src/eliczydlo/faktury/README.md).
-model_sprzedazy = "B2B_B2G"
 # Status VAT podmiotu: "niezarejestrowany" albo "czynny". Zmień na "czynny" dopiero po faktycznym
 # przyjęciu zgłoszenia VAT-R przez urząd.
 status_vat = "czynny"
@@ -146,7 +143,8 @@ base_url = "https://api-demo.ksef.mf.gov.pl/api/v2"
 #    Do celu idą wyłącznie zrzuty zrobione `VACUUM INTO`/`.backup` (core/backup.py) oraz eksporty
 #    tekstowe z dane/eksport/ — nigdy plik otwarty przez program.
 # 2. Zrzut jest szyfrowany po stronie klienta PRZED wysłaniem do celu (dane finansowe i osobowe).
-#    Transport: rclone. Szyfrowanie: remote rclone typu `crypt` nałożony na `sciezka` poniżej. Remote
+#    Transport: rclone. Szyfrowanie: `sciezka` celu to korzeń remote'u rclone typu `crypt` (ten sam,
+#    co `rclone_remote_crypt`); program odmawia każdej innej ścieżki. Remote
 #    nie jest tworzony automatycznie (hasło crypt nie przechodzi przez ten program) — patrz
 #    src/eliczydlo/core/README.md, sekcja "Konfiguracja crypt". Dopóki `rclone_remote_crypt` nie
 #    istnieje w `rclone listremotes`, core.backup.wyslij_do_celow odmawia wysyłki.

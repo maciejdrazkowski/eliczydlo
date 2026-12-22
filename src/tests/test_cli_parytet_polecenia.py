@@ -74,7 +74,7 @@ def test_rozliczenie_kontrola_zakoncz_zapisuje_dziennik(repo):
 
 
 def test_ubezpieczony_okres_i_ulga_przez_cli(repo, monkeypatch, capsys):
-    monkeypatch.setattr("sys.stdin", io.StringIO("87010112345\n"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("87010112349\n"))
     assert _uruchom(
         repo, "podatki", "profil-ubezpieczonego",
         "--imie", "Anna", "--nazwisko", "Testowa", "--rola", "wlasciciel",
@@ -82,9 +82,9 @@ def test_ubezpieczony_okres_i_ulga_przez_cli(repo, monkeypatch, capsys):
     osoby = _zapytaj(repo, "SELECT id FROM ubezpieczony")
     assert len(osoby) == 1
     # PESEL nie może wyjść na konsolę ani do dziennika.
-    assert "87010112345" not in capsys.readouterr().out
+    assert "87010112349" not in capsys.readouterr().out
     assert all(
-        "87010112345" not in (w["dane_po"] or "") for w in _dziennik(repo, "ubezpieczony_zapisany")
+        "87010112349" not in (w["dane_po"] or "") for w in _dziennik(repo, "ubezpieczony_zapisany")
     )
 
     assert _uruchom(
@@ -109,7 +109,7 @@ def test_ubezpieczony_okres_i_ulga_przez_cli(repo, monkeypatch, capsys):
 def test_wakacje_skladkowe_przez_cli_tylko_na_caly_miesiac(repo, monkeypatch):
     """Wakacje składkowe (art. 17a) wpisuje właściciel przez CLI na jeden pełny miesiąc:
     zapis od 2 do 31.12 jest odrzucony, zapis 1–31.12 przechodzi."""
-    monkeypatch.setattr("sys.stdin", io.StringIO("87010112345\n"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("87010112349\n"))
     assert _uruchom(
         repo, "podatki", "profil-ubezpieczonego",
         "--imie", "Anna", "--nazwisko", "Testowa", "--rola", "wlasciciel",
@@ -137,7 +137,7 @@ def test_podstawa_etatu_z_polecenia_trafia_do_kartoteki_okien(repo, monkeypatch)
     """Zbieg tytułów (05 10, tylko zdrowotna): podstawa E i R z etatu idzie
     osobnym poleceniem `podatki podstawa-etatu` do kartoteki osoby, a okres
     ubezpieczenia jej nie przyjmuje."""
-    monkeypatch.setattr("sys.stdin", io.StringIO("87010112345\n"))
+    monkeypatch.setattr("sys.stdin", io.StringIO("87010112349\n"))
     assert _uruchom(
         repo, "podatki", "profil-ubezpieczonego",
         "--imie", "Anna", "--nazwisko", "Testowa", "--rola", "wlasciciel",
