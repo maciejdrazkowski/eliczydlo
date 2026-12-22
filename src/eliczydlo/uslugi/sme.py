@@ -4,10 +4,12 @@ Człowiek wpisuje numer EX nadany przez naczelnika urzędu skarbowego (art. 113b
 państwa, w których z niego korzysta, i kurs euro EBC roku (art. 113a ust. 8 w zw. z art. 113b
 ust. 21). Z tego program liczy:
 
-- roczny obrót na terytorium UE z pozycji faktur sprzedaży i z raportów kasy (RO), w euro: sprzedaż,
+- roczny obrót na terytorium UE z faktur sprzedaży, raportów kasy (RO) i zestawień IOSS, w euro: sprzedaż,
   której miejscem opodatkowania jest Polska albo państwo UE. Limit 100 000 euro w poprzednim i w
   bieżącym roku (art. 113a ust. 1 pkt 1, na który odsyła art. 113b ust. 1). Państwo opodatkowania
-  ustala się z pozycji faktury, a nie z kraju nabywcy (`_panstwo_opodatkowania`). Złotówki przelicza
+  ustala się z pozycji faktury, a nie z kraju nabywcy (`_panstwo_opodatkowania`). Zwykła zwolniona sprzedaż
+  bez P_19C liczy się w Polsce. Zaliczka i rozliczenie biorą kwoty z XML dokumentu, a korekta odejmuje wartość
+  sprzed korekty. Storno raportu kasy zdejmuje obrót w dacie raportu, którego dotyczy. Złotówki przelicza
   się kursem euro EBC roku sprzedaży. Inna waluta przelicza się kursem EBC tej waluty z tego samego
   roku (`kurs_ebc_waluty`). Brak takiego kursu to odmowa tylko tej faktury, a obrót roku pokazuje
   brak z powodem,
