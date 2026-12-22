@@ -43,13 +43,12 @@ from eliczydlo.faktury.wystaw import (
 )
 from eliczydlo.core import zegar
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef.proba import odmow_gdy_otwarta
 from eliczydlo.podatki.momenty import data_przychodu_pit, dzien_przychodu_faktury, okres_miesieczny
-from eliczydlo.podatki.postepowania import okres_kwartalu
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 from eliczydlo.uslugi.wejscie import operacja
-from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K, zlozono_warunkiem
 
 
 def _wymagaj_kpir(cfg: Konfiguracja) -> None:
@@ -941,11 +940,10 @@ def _sprawdz_nowy_miesiac_zastepczej(conn: sqlite3.Connection, odrzucona_id: int
         return
     miesiac = f"{data_sprzedazy:%Y-%m}"
     kpir_model.wymagaj_miesiac_otwarty(conn, miesiac)
-    wyslany = rv_model.jpk_wyslany_za_miesiac(conn, miesiac)
-    if wyslany is not None:
+    if rv_model.jpk_zlozony_od(conn, miesiac):
         raise FakturyError(
-            f"JPK_V7M za {miesiac} jest już wysłany (status {wyslany!r}), a zastępcza z datą sprzedaży "
-            "w tym okresie zmieniłaby wysłany JPK. Program nie koryguje wysłanego JPK_V7M.",
+            f"Złożony JPK obejmuje {miesiac}, a zastępcza z datą sprzedaży w tym okresie zmieniłaby złożony plik. "
+            "Program nie koryguje złożonego JPK.",
             kod="faktury.zastepcza_po_wyslanym_jpk",
         )
 
@@ -1482,6 +1480,17 @@ def _przygotuj_korekte(
             "obsługiwana: program nie odtwarza z XML waluty ani identyfikatora nabywcy "
             "zagranicznego. Nic nie zostało wysłane ani zarezerwowane.",
             kod="faktury.korekta_niedozwolona")
+    # Korekta z nierozstrzygniętą wysyłką (utracona odpowiedź KSeF) blokuje kolejną niezależnie od roku i statusu
+    # szkicu. Straż przy wystawieniu (`odmow_gdy_otwarta`) patrzy tylko na szkic roku wystawienia, więc po zmianie
+    # roku zarezerwowałaby nowy numer FK/RRRR/1 i wysłała drugą korektę tej samej faktury.
+    otwarta = conn.execute(
+        "SELECT k.id, k.numer FROM faktura_sprzedazy AS k "
+        "WHERE k.koryguje_fakture_id = ? AND EXISTS ("
+        "SELECT 1 FROM proba_wysylki_ksef AS p WHERE p.faktura_id = k.id AND p.zakonczono_ts IS NULL)",
+        (f["id"],),
+    ).fetchone()
+    if otwarta is not None:
+        odmow_gdy_otwarta(conn, otwarta["id"], otwarta["numer"])
     juz = conn.execute(
         "SELECT numer, status FROM faktura_sprzedazy "
         "WHERE koryguje_fakture_id = ? AND status IN ('wyslana', 'przyjeta', 'offline')",
@@ -1587,22 +1596,12 @@ def _przygotuj_korekte(
             "niego korekta bierze okres i oznaczenia GTU/TP.\n"
             "CO ZROBIĆ: `faktury dokoncz-ksiegowanie` dla faktury korygowanej, potem powtórz.", kod="faktury.korekta_niedozwolona")
     okres_vat = str(rejestr["okres"]) if typ_korekty == 1 else okres_miesieczny(data_wystawienia)
-    # Złożenie z toru programu albo odnotowane ręcznie (`v_zlozenie`, bez odrzuconych). JPK_V7K idzie
-    # miesięcznie, ale deklaracja kwartalna siedzi w pliku za ostatni miesiąc kwartału i sumuje trzy
-    # miesiące, więc złożona deklaracja blokuje korektę z każdego miesiąca tego kwartału.
-    koniec_kwartalu = okres_kwartalu(okres_vat)[1]
-    if zlozono_warunkiem(conn, WARUNEK_JPK, okres_vat):
-        rodzaj, za = "JPK_V7M", okres_vat
-    elif zlozono_warunkiem(conn, WARUNEK_JPK_V7K, okres_vat):
-        rodzaj, za = "JPK_V7K", okres_vat
-    elif zlozono_warunkiem(conn, WARUNEK_JPK_V7K, koniec_kwartalu):
-        rodzaj, za = "JPK_V7K", koniec_kwartalu
-    else:
-        rodzaj, za = None, None
-    if rodzaj is not None:
+    # Złożony JPK, który niesie wiersz tego okresu (V7M za miesiąc i późniejsze, V7K wg reguły z
+    # rejestr_vat.model), blokuje korektę tak samo jak przy zmianie wiersza po storno.
+    if rv_model.jpk_zlozony_od(conn, okres_vat):
         raise FakturyError(
-            f"{rodzaj} za {za} jest już złożony, a korekta ma skutek w okresie {okres_vat}. "
-            f"Wymagałaby korekty {rodzaj}, której program nie robi.", kod="faktury.korekta_niedozwolona")
+            f"Złożony JPK obejmuje okres {okres_vat}, a korekta ma skutek w tym okresie. "
+            "Wymagałaby korekty złożonego JPK, której program nie robi.", kod="faktury.korekta_niedozwolona")
 
     # ROZ: korekta rozlicza te same zaliczki co korygowana (lista zamrożona w `rozliczenie_zaliczki`).
     zaliczki_ids: tuple[int, ...] = ()

@@ -1289,11 +1289,10 @@ def _sprawdz_nowy_okres_zastepczej(conn: sqlite3.Connection, odrzucona_id: int, 
         return
     ksiegi_model.wymagaj_okres_otwarty(conn, data_sprzedazy)
     miesiac = f"{data_sprzedazy:%Y-%m}"
-    wyslany = rv_model.jpk_wyslany_za_miesiac(conn, miesiac)
-    if wyslany is not None:
+    if rv_model.jpk_zlozony_od(conn, miesiac):
         raise KsiegiError(
-            f"JPK_V7M za {miesiac} jest już wysłany (status {wyslany!r}), a zastępcza z datą sprzedaży "
-            "w tym okresie zmieniłaby wysłany JPK. Program nie koryguje wysłanego JPK_V7M.",
+            f"Złożony JPK obejmuje {miesiac}, a zastępcza z datą sprzedaży w tym okresie zmieniłaby złożony plik. "
+            "Program nie koryguje złożonego JPK.",
             kod="ksiegi.zastepcza_po_wyslanym_jpk",
         )
 
