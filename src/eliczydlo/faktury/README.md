@@ -80,7 +80,7 @@ nie przelicza wystawionych faktur.
 ## Zależności
 
 `faktury` NIE zależy od `kpir`. Wywołuje `core.stop_9a` (współdzielone z
-`kpir`), `ksef.wyslij`/`ksef.auth` i moduły `kontrahenci`, `oss`, `podatki`, `dokumenty`. Zaksięgowanie przychodu w KPIR po udanym wystawieniu jest
+`kpir`) i `ksef.wyslij`/`ksef.auth`, a `faktury/wystaw.py` importuje też `kontrahenci`, `oss`, `podatki` i `dokumenty`. Zaksięgowanie przychodu w KPIR po udanym wystawieniu jest
 sklejką w warstwie usług (`uslugi.faktury.wystaw_i_zaksieguj`, wspólną dla wiersza poleceń, okna i strony), analogicznie do wzorca
 `podatki`/`kpir` — **zbudowane**. `faktury wystaw` woła ją automatycznie po każdym wystawieniu, więc
 faktura zawsze ląduje w KPIR w tej samej operacji: numer KSeF (jeśli już znany, tryb `online`) trafia
@@ -118,7 +118,7 @@ Faktura podatnika na ryczałcie (FV, ROZ, korekta) idzie do KSeF i do rejestru V
   przypadku to offline24 (art. 106nda ust. 1-2 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263): legalny
   w każdym roku, z dosyłką do KSeF niepóźniej niż w następnym dniu roboczym po dniu wystawienia;
   każdą fakturę offline z programu dosyła się w terminie (`ksef dosylka`), poza przypadkiem `komunikat`. Okresowy wyjątek z art. 145m ustawy
-  o VAT (t.j. Dz.U. 2026 poz. 1263). Dotyczy on tylko faktur elektronicznych i papierowych wystawianych poza KSeF; sprzedaż do 10 000 zł w miesiącu obowiązuje do 31.12.2026. Program takich faktur nie wystawia i limitu nie liczy. Zadeklarowaną awarię podaje opcja
+  o VAT. Dotyczy on tylko faktur elektronicznych i papierowych wystawianych poza KSeF; sprzedaż do 10 000 zł w miesiącu obowiązuje do 31.12.2026. Program takich faktur nie wystawia i limitu nie liczy. Zadeklarowaną awarię podaje opcja
   `--awaria` o wartości: `awaria` (ogłoszona w Biuletynie Informacji Publicznej, art. 106ne ust. 1
   w zw. z art. 106nf, dosyłka 7 dni roboczych od zakończenia), `niedostepnosc` (art. 106nh, dosyłka
   następny dzień roboczy po zakończeniu) albo `komunikat` (ogłoszona w środkach przekazu,
