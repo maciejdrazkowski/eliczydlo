@@ -616,21 +616,40 @@ def test_wystawiona_faktura_trafia_do_rejestru_dokumentow(conn, cfg, mock_ksef_c
         "którym jedynie da się go zestawić z tym, co ma Ministerstwo"
     )
 
-def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_client):
-    """Przerwane wystawianie zostawia szkic z już przydzielonym numerem, a
-    wznowienie buduje XML od nowa. Rejestr ma po tym pokazywać JEDEN
-    dokument, bo jedna faktura to jeden dokument — niezależnie od tego,
-    ile razy program do niej wracał.
+def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_client, monkeypatch):
+    """Logowanie do KSeF pada po zapisie XML i wiersza w `dokument`, więc szkic zostaje z już przydzielonym
+    numerem i wpisem w rejestrze. Ponowne wystawienie tego samego szkicu buduje XML od nowa. Rejestr ma po tym
+    pokazywać JEDEN dokument, bo jedna faktura to jeden dokument, a jego skrót ma opisywać plik z dysku.
 
-    Sam `zapomnij_o_encji` w `faktury/wystaw.py` jest tu zabezpieczeniem
-    z wyprzedzeniem: dziś żadna znana ścieżka nie zapisuje XML-a dwa razy
-    dla tego samego szkicu (przerwana wysyłka kończy się odmową, nie
-    ponowieniem). Ten test pilnuje wyniku, nie mechanizmu."""
+    Bez `zapomnij_o_encji` w `faktury/wystaw.py` ponowienie zostawiłoby dwa wiersze dla jednej faktury.
+    Ręcznie: jedna faktura, jeden szkic, jeden wpis rejestru po obu próbach."""
+    from eliczydlo.dokumenty import model as dokumenty_model
     from eliczydlo.faktury.numeracja import zarezerwuj_numer
 
     zarezerwuj_numer(conn, rok=2026)
 
-    wystaw.wystaw(
+    def nie_dziala(*a, **k):
+        raise httpx.ConnectError("KSeF nie odpowiada")
+
+    monkeypatch.setattr(wystaw.ksef_auth, "uwierzytelnij", nie_dziala)
+    with pytest.raises(KsefError) as blad:
+        wystaw.wystaw(
+            cfg,
+            conn,
+            zbuduj_dane=_zbuduj_dane,
+            rok=2026,
+            nabywca_nip="1111111111",
+            tryb="online",
+            srodowisko="test",
+            http=mock_ksef_client,
+        )
+    assert blad.value.kod == "ksef.logowanie_bez_lacza"
+    assert conn.execute(
+        "SELECT count(*) FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
+    ).fetchone()[0] == 1, "po nieudanym logowaniu wiersz z pierwszym XML-em już istnieje"
+
+    monkeypatch.undo()
+    wynik = wystaw.wystaw(
         cfg,
         conn,
         zbuduj_dane=_zbuduj_dane,
@@ -641,10 +660,14 @@ def test_wznowiony_szkic_nie_mnozy_wpisow_w_rejestrze(conn, cfg, mock_ksef_clien
         http=mock_ksef_client,
     )
 
-    ile = conn.execute(
-        "SELECT count(*) FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
-    ).fetchone()[0]
-    assert ile == 1
+    conn.row_factory = sqlite3.Row
+    wiersze = conn.execute(
+        "SELECT numer_dokumentu, hash_sha256, nr_ksef FROM dokument WHERE encja_typ = 'faktura_sprzedazy'"
+    ).fetchall()
+    assert len(wiersze) == 1
+    assert wiersze[0]["numer_dokumentu"] == wynik.numer == "FV/2026/1"
+    assert wiersze[0]["hash_sha256"] == dokumenty_model.skrot(wynik.sciezka_xml.read_bytes())
+    assert wiersze[0]["nr_ksef"] == _KSEF_NUMBER
 
 def _mock_handler_bl_status_zwolniony(request: httpx.Request) -> httpx.Response:
     """Jak `_mock_handler`, ale biała lista odpowiada realnym statusem
