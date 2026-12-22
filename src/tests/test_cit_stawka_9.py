@@ -121,6 +121,15 @@ def test_wylaczenie_z_ust_1a_daje_19_procent(spolka):
     assert zaliczka.stawka == Decimal("0.19")
 
 
+def test_wylaczenie_z_ust_1c_daje_19_procent(spolka):
+    """Wyłączenie z art. 19 ust. 1c (podział albo wniesienie przedsiębiorstwa aportem) bez żadnego przychodu:
+    przy limicie i zerowym przychodzie zaliczka byłaby 9%, więc 19% dowodzi, że ust_1c działa."""
+    cfg, conn, okres_id, _ = spolka
+    potwierdz_stawke_cit_testowo(conn, okres_id, ust_1c=True)
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-03")
+    assert zaliczka.stawka == Decimal("0.19")
+
+
 def test_zyski_kapitalowe_daja_19_procent(spolka):
     cfg, conn, okres_id, _ = spolka
     potwierdz_stawke_cit_testowo(conn, okres_id, zyski_kapitalowe=True)
