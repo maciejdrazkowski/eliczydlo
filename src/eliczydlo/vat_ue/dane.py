@@ -25,8 +25,10 @@ Odmowy (wyjątek, nie cicha pozycja):
     okres ją ująć).
 
 WDT bez dowodu wywozu za okres (poza pośrednikiem w trójstronnej) nie wchodzi do
-pozycji, ale nie znika po cichu: idzie do `wykluczone` z numerem i kwotą, a `generuj`
-odmawia, dopóki takie wiersze są. Korekta do takiej faktury idzie tym samym tropem.
+pozycji, ale nie znika po cichu: idzie do `wykluczone` z numerem i kwotą, trafia do ostrzeżeń
+i nie blokuje reszty informacji. `generuj` odmawia tylko wtedy, gdy poza takimi dostawami nie ma
+żadnej pozycji. Po wpisaniu dowodu dostawa wchodzi do korekty VAT-UEK za okres powstania
+obowiązku (art. 42 ust. 12a ustawy o VAT). Korekta do takiej faktury idzie tym samym tropem.
 
 Pozycja zaokrąglona do zera (suma niezerowa groszowo) NIE wchodzi do informacji
 i trafia do ostrzeżeń: nie znika po cichu, a pusta pozycja nie jest składana.
@@ -71,7 +73,7 @@ class StanInformacji:
     pozycje: dict[Klucz, int]
     ostrzezenia: tuple[str, ...] = field(default=())
     #: Dostawy WDT z numerem VAT UE nabywcy, które wypadły z okresu (brak dowodu wywozu), i ich korekty.
-    #: Nie są pozycjami: `generuj` odmawia, dopóki takie wiersze są, a `informacja_wymagana` je liczy.
+    #: Nie są pozycjami: `generuj` nie składa ich bez dowodu, a `informacja_wymagana` je liczy.
     wykluczone: tuple[str, ...] = field(default=())
 
 
@@ -118,12 +120,14 @@ def zbierz(conn: sqlite3.Connection, okres: str) -> StanInformacji:
             if koryguje is None:
                 wykluczone.append(
                     f"WDT na fakturze {dowod} ({Decimal(k_21)} zł) nie wchodzi do informacji VAT-UE za {okres}: "
-                    "brak zapisanego dowodu wywozu. Wpisz dowód wywozu albo popraw stawkę faktury na krajową."
+                    "brak zapisanego dowodu wywozu. Wpisz dowód wywozu: dostawa wejdzie wtedy korektą VAT-UEK za ten "
+                    "okres, albo popraw stawkę faktury na krajową."
                 )
             else:
                 wykluczone.append(
                     f"Korekta {dowod} ({Decimal(k_21)} zł) do faktury {wdt_wykluczone[korzen]} nie wchodzi do "
-                    f"informacji VAT-UE za {okres}, bo faktura pierwotna nie wchodzi (brak dowodu wywozu)."
+                    f"informacji VAT-UE za {okres}, bo faktura pierwotna nie wchodzi (brak dowodu wywozu). "
+                    "Po wpisaniu dowodu do faktury pierwotnej wejdzie korektą VAT-UEK za ten okres."
                 )
             # Usługa np II z tej samej faktury (k_12) zostaje, bo należy do miesiąca wiersza (art. 100 ust. 1 pkt 4).
             k_21 = None
