@@ -848,7 +848,7 @@ class EkranCit(QWidget):
         self.odswiez_roznice()
 
     def _uzupelnij_roznice(self) -> None:
-        """Odpowiedź na wpis sprzed migracji 0336: charakter przychodu albo rok ujęcia kosztu, jedna wartość.
+        """Odpowiedź na wpis sprzed migracji 0336: charakter przychodu, rok ujęcia kosztu albo koszt nieujęty, jedna wartość.
         Ta sama funkcja co CLI `cit roznica uzupelnij` i strona. Po zapisie odpowiedzi nie podmienia się, więc
         pytanie idzie przed zapisem; odmowa wraca pod przyciskiem."""
         wiersz = self._tabela_roznice.currentRow()
@@ -859,6 +859,7 @@ class EkranCit(QWidget):
             return
         charakter = ""
         rok = ""
+        nieujety = False
         if korekta.czego_brakuje == "charakter":
             wybor = _wybierz_z_listy(
                 self,
@@ -871,12 +872,24 @@ class EkranCit(QWidget):
                 return
             charakter = wybor
         else:
-            tekst, zatwierdzono = QInputDialog.getText(
-                self, "Rok ujęcia w księgach", f"Korekta nr {korekta.id} ({korekta.kwota} zł). Rok ujęcia kosztu w księgach lat ubiegłych (RRRR):"
+            wybor = _wybierz_z_listy(
+                self,
+                "Koszt spoza ksiąg",
+                f"Korekta nr {korekta.id} ({korekta.kwota} zł). Czy koszt jest ujęty w księgach lat ubiegłych (K_6), "
+                "czy nieujęty w księgach tego okresu (K_8)?",
+                {"rok": "ujęty w księgach lat ubiegłych (K_6), podam rok", "nieujety": "nieujęty w księgach (K_8)"},
             )
-            if not zatwierdzono:
+            if wybor is None:
                 return
-            rok = tekst.strip()
+            if wybor == "nieujety":
+                nieujety = True
+            else:
+                tekst, zatwierdzono = QInputDialog.getText(
+                    self, "Rok ujęcia w księgach", f"Korekta nr {korekta.id} ({korekta.kwota} zł). Rok ujęcia kosztu w księgach lat ubiegłych (RRRR):"
+                )
+                if not zatwierdzono:
+                    return
+                rok = tekst.strip()
         odpowiedz = QMessageBox.question(
             self,
             "Zapisać odpowiedź?",
@@ -893,6 +906,7 @@ class EkranCit(QWidget):
             roznica_id=korekta.id,
             charakter_tekst=charakter,
             rok_tekst=rok,
+            nieujety_w_ksiegach=nieujety,
         )
         self._kontekst.wyslij(
             self._watek, _POL_ROZNICA_UZUPELNIJ, polecenie, opis=f"Odpowiedź na korektę nr {korekta.id}"

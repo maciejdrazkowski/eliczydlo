@@ -12237,10 +12237,12 @@ def uzupelnij_roznice_cit(
     roznica_id: int,
     charakter_tekst: str,
     rok_tekst: str,
+    nieujety_w_ksiegach: bool = False,
 ) -> None:
     """Odpowiedź na wpis ewidencji różnic sprzed migracji 0336: CLI `cit roznica uzupelnij`, okno i strona wołają
-    tę samą funkcję. Dokładnie jedno z pól: charakter (`trwaly`, `przejsciowy`) albo rok ujęcia w księgach. Napisy
-    są parsowane tutaj, a nie w adapterach; puste pole to brak odpowiedzi, a zła postać to odmowa."""
+    tę samą funkcję. Dokładnie jedna z trzech: charakter (`trwaly`, `przejsciowy`), rok ujęcia w księgach albo
+    `nieujety_w_ksiegach` (koszt K_8). Napisy są parsowane tutaj, a nie w adapterach; puste pole to brak odpowiedzi,
+    a zła postać to odmowa."""
     charakter = charakter_tekst.strip() or None
     tekst_roku = rok_tekst.strip()
     if tekst_roku and not tekst_roku.isdigit():
@@ -12254,6 +12256,7 @@ def uzupelnij_roznice_cit(
         roznica_id=roznica_id,
         charakter=charakter,
         rok_ujecia_w_ksiegach=rok,
+        nieujety_w_ksiegach=nieujety_w_ksiegach,
     )
 
 

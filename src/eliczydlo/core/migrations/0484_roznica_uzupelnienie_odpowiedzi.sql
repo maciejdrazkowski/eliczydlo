@@ -1,19 +1,24 @@
--- Migracja 0484: uzupełnienie charakteru przychodu niepodatkowego i roku ujęcia kosztu spoza ksiąg
--- w wierszach ewidencji różnic sprzed migracji 0336.
+-- Wiersz ewidencji różnic sprzed migracji 0336 nie ma charakteru (przychód niepodatkowy) ani roku ujęcia
+-- w księgach (koszt spoza ksiąg), bo tych kolumn wtedy nie było. Przy kosztach NULL w `rok_ujecia_w_ksiegach`
+-- znaczy też koszt nieujęty w księgach (K_8), który nowy wiersz zapisuje celowo, więc sam NULL nie wystarcza.
+-- Znacznik `wymaga_odpowiedzi` odróżnia wiersze, na których pytanie padło i czeka na odpowiedź.
 --
--- 0336 dodała `charakter` i `rok_ujecia_w_ksiegach`. Wiersze zapisane wcześniej mają w nich NULL, a program
--- nie zna ich odpowiedzi: generator JPK_KR_PD nie może więc sam wybrać pola K_1 albo K_2 ani K_6 albo K_8.
--- Przy przychodzie niepodatkowym NULL w `charakter` znaczy zawsze wiersz sprzed rozróżnienia, bo nowy
--- wiersz bez charakteru nie zapisze się. Przy kosztach NULL w `rok_ujecia_w_ksiegach` znaczy też koszt
--- nieujęty w księgach (K_8), który nowy wiersz zapisuje celowo, więc sam NULL nie wystarcza. Znacznik
--- `wymaga_odpowiedzi` odróżnia wiersze, na których pytanie nigdy nie padło. Ustawia go tylko ta migracja;
--- program go nie zmienia, a odpowiedź tylko wypełnia kolumnę, której NULL był pytaniem.
+-- Odpowiedź na takie pytanie jest jedna z trzech:
+--   * przychód: charakter „trwaly” (K_1) albo „przejsciowy” (K_2);
+--   * koszt: rok ujęcia w księgach lat ubiegłych (K_6);
+--   * koszt: „nieujęty w księgach” (K_8). Zdejmuje znacznik i zostawia rok NULL.
+-- Migracja ustawia znacznik tylko przez backfill. Program zmienia go wyłącznie przy odpowiedzi „nieujęty”
+-- (z 1 na 0), a odpowiedź o charakter albo rok wypełnia kolumnę i znacznik zostaje.
 --
 -- Okres zamknięty nie przyjmuje zmian w ewidencji (migracja 0037), bo jego dochód mógł już wejść do zeznania.
--- Odpowiedź na pytanie o charakter albo rok trzeba jednak móc dopisać także po zamknięciu, bo bez niej plik
--- za ten okres nie powstanie. Wyzwalacz z 0037 zostaje zastąpiony: w zamkniętym okresie wiersz zmienia się
--- tylko przez wpisanie charakteru albo roku w miejsce NULL, przy niezmienionych pozostałych kolumnach, w tym
--- kwocie i znaczniku. Odpowiedź, która już jest, nie zmienia się nawet na tę samą wartość.
+-- Odpowiedź trzeba jednak móc dopisać także po zamknięciu, bo bez niej plik za ten okres nie powstanie.
+-- Wyzwalacz z 0037 zostaje zastąpiony. W zamkniętym okresie przepuszcza wyłącznie:
+--   (1) charakter przychodu w miejsce NULL, przy wierszu z pytaniem (znacznik 1) i niezmienionym roku;
+--   (2) rok ujęcia kosztu w miejsce NULL, przy wierszu z pytaniem (znacznik 1) i niezmienionym charakterze;
+--   (3) koszt z pytaniem (znacznik 1, rok NULL) przechodzi na „nieujęty”: znacznik 0, rok NULL.
+-- Wszystko inne odmawia, w tym zmiana kwoty, znacznika 0 na 1, zmiana odpowiedzi, która już jest (także na tę
+-- samą wartość), i dopisanie roku do wiersza „nieujęty”. Tak wiersz bez pytania (np. nowy koszt K_8) nie
+-- zmieni się po zamknięciu w koszt z rokiem.
 --
 -- Wyzwalacz z 0037 odmawia każdego UPDATE w zamkniętym okresie, więc na czas backfillu znika, a potem wraca
 -- w nowej postaci. Backfill zmienia wyłącznie znacznik.
@@ -42,14 +47,32 @@ WHEN EXISTS (SELECT 1 FROM zamkniecie_okresu WHERE okres_id = OLD.okres_id)
     AND NEW.dekret_id IS OLD.dekret_id
     AND NEW.utworzono IS OLD.utworzono
     AND NEW.entity_id IS OLD.entity_id
-    AND NEW.wymaga_odpowiedzi IS OLD.wymaga_odpowiedzi
-    AND (OLD.charakter IS NULL OR NEW.charakter IS OLD.charakter)
-    AND (OLD.rok_ujecia_w_ksiegach IS NULL OR NEW.rok_ujecia_w_ksiegach IS OLD.rok_ujecia_w_ksiegach)
-    AND (NEW.charakter IS NOT OLD.charakter OR NEW.rok_ujecia_w_ksiegach IS NOT OLD.rok_ujecia_w_ksiegach)
-    AND (NEW.charakter IS NULL OR OLD.rodzaj = 'przychod_niepodatkowy')
-    AND (NEW.rok_ujecia_w_ksiegach IS NULL OR OLD.rodzaj = 'koszt_podatkowy_spoza_ksiag')
+    AND (
+        -- (1) charakter przychodu w miejsce NULL
+        (OLD.rodzaj = 'przychod_niepodatkowy'
+            AND OLD.wymaga_odpowiedzi = 1
+            AND OLD.charakter IS NULL
+            AND NEW.charakter IS NOT NULL
+            AND NEW.rok_ujecia_w_ksiegach IS OLD.rok_ujecia_w_ksiegach
+            AND NEW.wymaga_odpowiedzi IS OLD.wymaga_odpowiedzi)
+        -- (2) rok ujęcia kosztu w miejsce NULL
+        OR (OLD.rodzaj = 'koszt_podatkowy_spoza_ksiag'
+            AND OLD.wymaga_odpowiedzi = 1
+            AND OLD.rok_ujecia_w_ksiegach IS NULL
+            AND NEW.rok_ujecia_w_ksiegach IS NOT NULL
+            AND NEW.charakter IS OLD.charakter
+            AND NEW.wymaga_odpowiedzi IS OLD.wymaga_odpowiedzi)
+        -- (3) koszt z pytaniem przechodzi na „nieujęty w księgach”: znacznik 1 na 0, rok i charakter NULL
+        OR (OLD.rodzaj = 'koszt_podatkowy_spoza_ksiag'
+            AND OLD.wymaga_odpowiedzi = 1
+            AND OLD.rok_ujecia_w_ksiegach IS NULL
+            AND OLD.charakter IS NULL
+            AND NEW.rok_ujecia_w_ksiegach IS NULL
+            AND NEW.charakter IS NULL
+            AND NEW.wymaga_odpowiedzi = 0)
+    )
  )
 BEGIN
     SELECT RAISE(ABORT,
-        'Okres obrotowy jest zamknięty — ewidencji różnic podatkowych nie zmienia się w nim, poza uzupełnieniem brakującego charakteru albo roku ujęcia.');
+        'Okres obrotowy jest zamknięty: ewidencji różnic podatkowych nie zmienia się w nim, poza uzupełnieniem brakującej odpowiedzi (charakter, rok ujęcia albo nieujęcie kosztu w księgach).');
 END;

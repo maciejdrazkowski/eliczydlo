@@ -788,14 +788,14 @@ def _komunikat_bez_odpowiedzi(okres: OkresObrotowy, wpisy: list[podatki_cit.Rozn
     for w in wpisy:
         if w.rodzaj == "przychod_niepodatkowy":
             linie.append(
-                f"nr {w.id}: przychód niepodatkowy bez charakteru — `cit roznica uzupelnij --id {w.id} "
+                f"nr {w.id}: przychód niepodatkowy bez charakteru. Odpowiedz: `cit roznica uzupelnij --id {w.id} "
                 "--charakter trwaly` (K_1) albo `--charakter przejsciowy` (K_2)"
             )
         else:
             linie.append(
-                f"nr {w.id}: koszt spoza ksiąg bez roku ujęcia — `cit roznica uzupelnij --id {w.id} "
-                "--rok-ujecia-w-ksiegach RRRR` "
-                "(K_6, rok ujęcia w księgach lat ubiegłych)"
+                f"nr {w.id}: koszt spoza ksiąg bez odpowiedzi. Odpowiedz: `cit roznica uzupelnij --id {w.id} "
+                "--rok-ujecia-w-ksiegach RRRR` (K_6, ujęty w księgach lat ubiegłych) albo "
+                f"`cit roznica uzupelnij --id {w.id} --nieujety-w-ksiegach` (K_8, nieujęty w księgach tego okresu)"
             )
     return (
         f"W okresie „{okres.nazwa}” są wpisy ewidencji różnic sprzed rozróżnienia bez odpowiedzi. "

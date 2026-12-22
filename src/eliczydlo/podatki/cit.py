@@ -480,8 +480,9 @@ class RoznicaPodatkowa:
     charakter: str | None = None
     #: Koszt spoza ksiąg ujęty w księgach lat ubiegłych: rok ujęcia (K_6). None = nieujęty (K_8).
     rok_ujecia_w_ksiegach: int | None = None
-    #: Wiersz sprzed migracji 0336, na którego pytanie o charakter albo rok nikt nie odpowiedział
-    #: (migracja 0484). Odpowiedź wypełnia kolumnę; ten znacznik zostaje.
+    #: Wiersz sprzed migracji 0336 z pytaniem bez odpowiedzi (migracja 0484). Odpowiedź o charakter albo rok
+    #: wypełnia kolumnę, a znacznik zostaje. Odpowiedź „nieujęty w księgach” zdejmuje znacznik i zostawia rok NULL,
+    #: czyli koszt K_8. Wiersz bez znacznika nie ma pytania: nowy wpis kosztu bez roku to świadomy K_8.
     wymaga_odpowiedzi: bool = False
 
     @property
@@ -706,15 +707,25 @@ def uzupelnij_roznice(
     *,
     charakter: str | None = None,
     rok_ujecia_w_ksiegach: int | None = None,
+    nieujety_w_ksiegach: bool = False,
 ) -> None:
-    """Wpisuje brakującą odpowiedź do wiersza sprzed migracji 0336: charakter przychodu niepodatkowego albo
-    rok ujęcia kosztu spoza ksiąg. Zmienia tylko tę jedną kolumnę, więc działa także po zamknięciu okresu:
-    wyzwalacz z migracji 0484 przepuszcza wyłącznie zmianę z NULL na wartość. Odpowiedź, która już jest,
-    nie zmienia się, a drugi zapis to odmowa. Zapis idzie do dziennika zdarzeń."""
-    if (charakter is None) == (rok_ujecia_w_ksiegach is None):
+    """Wpisuje brakującą odpowiedź do wiersza sprzed migracji 0336. Jedna z trzech:
+    charakter przychodu niepodatkowego, rok ujęcia kosztu spoza ksiąg albo koszt nieujęty w księgach (K_8).
+    Działa także po zamknięciu okresu: wyzwalacz z migracji 0484 przepuszcza tylko te trzy zmiany i nic więcej.
+    Odpowiedź, która już jest, nie zmienia się, a kolejna to odmowa. Zapis idzie do dziennika zdarzeń."""
+    podano = [
+        nazwa
+        for nazwa, wartosc in (
+            ("charakter", charakter is not None),
+            ("rok ujęcia w księgach", rok_ujecia_w_ksiegach is not None),
+            ("nieujęty w księgach", nieujety_w_ksiegach),
+        )
+        if wartosc
+    ]
+    if len(podano) != 1:
         raise NieprawidloweDaneError(
-            "Odpowiedź na wpis trzeba podać jedną: charakter przychodu niepodatkowego albo rok ujęcia kosztu, "
-            "nie obie naraz.",
+            "Odpowiedź na wpis trzeba podać dokładnie jedną: charakter przychodu niepodatkowego, rok ujęcia kosztu "
+            "albo nieujęcie kosztu w księgach. Podano: " + (", ".join(podano) if podano else "nic") + ".",
             kod="podatki.roznica_uzupelnij",
         )
     with transakcja(conn):
@@ -732,9 +743,16 @@ def uzupelnij_roznice(
         rodzaj = _dozwolona(str(wiersz[1]), tuple(RODZAJE_ROZNIC), "rodzaj")
         stary_charakter = None if wiersz[2] is None else str(wiersz[2])
         stary_rok = None if wiersz[3] is None else int(wiersz[3])
+        if nieujety_w_ksiegach and rodzaj != "koszt_podatkowy_spoza_ksiag":
+            raise NieprawidloweDaneError(
+                f"Nieujęcie w księgach dotyczy tylko kosztu spoza ksiąg, a korekta {roznica_id} to rodzaj „{rodzaj}”. "
+                "Przychód oznacza się charakterem. Nic nie zmieniono.",
+                kod="podatki.roznica_uzupelnij",
+            )
         if not int(wiersz[4]):
             raise NieprawidloweDaneError(
-                f"Korekta {roznica_id} nie czeka na odpowiedź o charakter ani rok ujęcia, więc nic nie uzupełniono.",
+                f"Korekta {roznica_id} nie czeka na odpowiedź: ma ją już zapisaną (np. „nieujęty w księgach”) "
+                "albo pytanie nigdy nie padło. Nic nie zmieniono.",
                 kod="podatki.roznica_bez_pytania",
             )
         if stary_charakter is not None or stary_rok is not None:
@@ -746,7 +764,15 @@ def uzupelnij_roznice(
         _sprawdz_charakter_i_rok(
             conn, okres_id=okres_id, rodzaj=rodzaj, charakter=charakter, rok=rok_ujecia_w_ksiegach
         )
-        if charakter is not None:
+        if nieujety_w_ksiegach:
+            # Znacznik schodzi z 1 na 0, a rok i charakter zostają NULL (K_8). Wyzwalacz 0484 przepuszcza tylko
+            # tę zmianę w zamkniętym okresie.
+            kursor = conn.execute(
+                "UPDATE roznica_podatkowa SET wymaga_odpowiedzi = 0 WHERE id = ? AND wymaga_odpowiedzi = 1 "
+                "AND charakter IS NULL AND rok_ujecia_w_ksiegach IS NULL",
+                (roznica_id,),
+            )
+        elif charakter is not None:
             kursor = conn.execute(
                 "UPDATE roznica_podatkowa SET charakter = ? WHERE id = ? AND charakter IS NULL",
                 (charakter, roznica_id),
@@ -767,8 +793,13 @@ def uzupelnij_roznice(
             operacja="uzupelnienie_roznicy_podatkowej",
             encja="roznica_podatkowa",
             encja_id=roznica_id,
-            dane_przed={"charakter": stary_charakter, "rok_ujecia_w_ksiegach": stary_rok},
-            dane_po={"charakter": charakter, "rok_ujecia_w_ksiegach": rok_ujecia_w_ksiegach},
+            dane_przed={"charakter": stary_charakter, "rok_ujecia_w_ksiegach": stary_rok, "wymaga_odpowiedzi": True},
+            dane_po={
+                "charakter": charakter,
+                "rok_ujecia_w_ksiegach": rok_ujecia_w_ksiegach,
+                "nieujety_w_ksiegach": nieujety_w_ksiegach,
+                "wymaga_odpowiedzi": not nieujety_w_ksiegach,
+            },
         )
 
 

@@ -390,6 +390,7 @@ def uzupelnij_roznice(
     roznica: str = Form(""),
     charakter: str = Form(""),
     rok_ujecia: str = Form(""),
+    nieujety_w_ksiegach: str = Form(""),
 ) -> Response:
     """Odpowiedź na wpis sprzed migracji 0336: ta sama funkcja co CLI `cit roznica uzupelnij` i okno. Pola
     przychodzą napisami, a parsuje je adapter. Odmowa wraca pod formularzem bez zapisu; sukces przeładowuje widok."""
@@ -404,6 +405,7 @@ def uzupelnij_roznice(
             roznica_id=int(roznica),
             charakter_tekst=charakter,
             rok_tekst=rok_ujecia,
+            nieujety_w_ksiegach=nieujety_w_ksiegach == "tak",
         )
         return f"Odpowiedź zapisana w korekcie nr {roznica}."
 

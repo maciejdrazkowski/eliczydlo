@@ -471,6 +471,63 @@ def test_odpowiedz_na_wpis_sprzed_0336_zapisuje_dziennik_a_druga_nie_podmienia(
 
 
 @SPOLKA
+@pokrywa_mutacje("uzupelnij_roznice_cit")
+def test_odpowiedz_nieujety_w_ksiegach_zapisuje_skutek_a_druga_odmawia(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """POST odpowiedzi „nieujęty w księgach” zdejmuje znacznik i zostawia rok NULL (K_8) oraz zapisuje wpis
+    w dzienniku. Drugie wysłanie z nowym tokenem odmawia i niczego nie zmienia."""
+    okres_id = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(
+            okres_id,
+            csrf=csrf_sesji,
+            rodzaj="koszt_podatkowy_spoza_ksiag",
+            kwota="123,00",
+            opis="Koszt spoza ksiąg",
+            podstawa_prawna="art. 16 ust. 1 ustawy o CIT",
+        ),
+    )
+    roznica_id = liczba(baza_ksiegowa, "SELECT id FROM roznica_podatkowa")
+    # Stan wiersza sprzed migracji 0336 z pytaniem o rok, ze znacznikiem z migracji 0484.
+    baza_ksiegowa.execute("UPDATE roznica_podatkowa SET wymaga_odpowiedzi = 1")
+    baza_ksiegowa.commit()
+
+    odp = klient.post(
+        "/cit/roznica/uzupelnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "roznica": str(roznica_id),
+            "nieujety_w_ksiegach": "tak",
+        },
+    )
+    assert odp.status_code == 200
+    assert odp.headers.get("HX-Refresh") == "true"
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM roznica_podatkowa WHERE wymaga_odpowiedzi = 0 AND rok_ujecia_w_ksiegach IS NULL",
+    ) == 1
+    assert liczba(
+        baza_ksiegowa,
+        "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'uzupelnienie_roznicy_podatkowej'",
+    ) == 1
+
+    odp_drugi = klient.post(
+        "/cit/roznica/uzupelnij",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": operacje.nowy_token(),
+            "roznica": str(roznica_id),
+            "rok_ujecia": "2025",
+        },
+    )
+    assert "nie czeka na odpowiedź" in html.unescape(odp_drugi.text)
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM roznica_podatkowa WHERE rok_ujecia_w_ksiegach IS NOT NULL") == 0
+
+
+@SPOLKA
 @pokrywa_mutacje("ustal_profil_cit")
 def test_ustalenie_kartoteki_bez_daty_odmawia_409_i_nie_zapisuje(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna

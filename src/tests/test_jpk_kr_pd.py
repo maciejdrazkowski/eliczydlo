@@ -1449,6 +1449,16 @@ def test_wpis_bez_charakteru_zatrzymuje_rpd_zamiast_zgadywac_pola(monkeypatch):
     assert "cit roznica uzupelnij --id 7 --charakter trwaly" in str(blad.value)
 
 
+def test_komunikat_kosztu_bez_roku_podaje_oba_polecenia(monkeypatch):
+    """Koszt bez odpowiedzi: program podaje rok (K_6) i nieujęcie w księgach (K_8), nie zgaduje jednego z nich."""
+    wpis = SimpleNamespace(id=8, rodzaj="koszt_podatkowy_spoza_ksiag")
+    monkeypatch.setattr(kr_pd.podatki_cit, "roznice_bez_odpowiedzi", lambda conn, *, okres_id: [wpis])
+    with pytest.raises(KsiegiError) as blad:
+        kr_pd._rpd(None, SimpleNamespace(id=1, nazwa="2026", data_do=date(_ROK, 12, 31)))
+    assert "cit roznica uzupelnij --id 8 --rok-ujecia-w-ksiegach RRRR" in str(blad.value)
+    assert "cit roznica uzupelnij --id 8 --nieujety-w-ksiegach" in str(blad.value)
+
+
 def test_rpd_przychod_trwaly_idzie_do_k_1_a_koszt_z_rokiem_do_k_6_bez_ostrzezen(monkeypatch):
     """C030#6: przychód trwale zwolniony to K_1, koszt ujęty w księgach lat ubiegłych to K_6, a obie pozycje
     mają charakter, więc nie ma ostrzeżeń. Bez poprawki idą do K_2 i K_8 z ostrzeżeniami.
@@ -1866,6 +1876,96 @@ def test_odpowiedz_pyta_o_pole_rodzaju_i_tylko_o_wpis_z_brakiem(spolka_jpk):
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=nowy, charakter="trwaly")
     assert blad.value.kod == "podatki.roznica_bez_pytania"
+
+
+def test_koszt_nieujety_w_zamknietym_okresie_daje_k_8_i_jeden_wpis_w_dzienniku(spolka_jpk):
+    """Koszt 123,00 zł bez roku, odpowiedź „nieujęty w księgach” po zamknięciu: plik powstaje, K_8 = 123,00 zł,
+    K_6 = 0,00 zł i jeden wpis w dzienniku odpowiedzi."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    koszt = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "123.00")
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, nieujety_w_ksiegach=True)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(cfg, conn, okres_id, kontekst=kontekst, data_wytworzenia=DATA_WYTWORZENIA)
+
+    assert WALIDATOR.waliduj(wynik.xml_bytes).ok
+    rpd = _rpd_z_xml(wynik.xml_bytes)
+    assert rpd["K_8"] == "123.00" and rpd["K_6"] == "0.00"
+    assert _liczba_dziennika(conn, "uzupelnienie_roznicy_podatkowej") == 1
+
+
+def test_druga_odpowiedz_po_nieujetym_odmawia_i_niczego_nie_zmienia(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    koszt = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "123.00")
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, nieujety_w_ksiegach=True)
+    for pytanie in ({"rok_ujecia_w_ksiegach": 2025}, {"nieujety_w_ksiegach": True}):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, **pytanie)
+        assert blad.value.kod == "podatki.roznica_bez_pytania"
+    stan = "SELECT wymaga_odpowiedzi, charakter, rok_ujecia_w_ksiegach FROM roznica_podatkowa WHERE id = ?"
+    assert tuple(conn.execute(stan, (koszt,)).fetchone()) == (0, None, None)
+    assert _liczba_dziennika(conn, "uzupelnienie_roznicy_podatkowej") == 1
+
+
+def test_nieujety_przychod_odmawia_bez_zmiany(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    przychod = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    with pytest.raises(NieprawidloweDaneError, match="dotyczy tylko kosztu") as blad:
+        uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=przychod, nieujety_w_ksiegach=True)
+    assert blad.value.kod == "podatki.roznica_uzupelnij"
+    stan = "SELECT wymaga_odpowiedzi, charakter FROM roznica_podatkowa WHERE id = ?"
+    assert tuple(conn.execute(stan, (przychod,)).fetchone()) == (1, None)
+    assert _liczba_dziennika(conn, "uzupelnienie_roznicy_podatkowej") == 0
+
+
+def test_odpowiedz_musi_byc_dokladnie_jedna(spolka_jpk):
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    koszt = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "123.00")
+    for pytanie in (
+        {},
+        {"rok_ujecia_w_ksiegach": 2025, "nieujety_w_ksiegach": True},
+        {"charakter": "trwaly", "nieujety_w_ksiegach": True},
+    ):
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, **pytanie)
+        assert blad.value.kod == "podatki.roznica_uzupelnij"
+    assert tuple(conn.execute("SELECT wymaga_odpowiedzi FROM roznica_podatkowa WHERE id = ?", (koszt,)).fetchone()) == (1,)
+
+
+def test_zamkniety_okres_po_nieujetym_nie_przepuszcza_zmian_znacznika_kwoty_ani_roku(spolka_jpk):
+    """Wyzwalacz 0484 w zamkniętym okresie: znacznik 1 na 0 tylko jako odpowiedź „nieujęty”, powrót 0 na 1 nie.
+    Po odpowiedzi wiersz zostaje bez zmian, a zmiana kwoty, znacznika, roku albo przychodu odmawia."""
+    cfg, conn, okres_id = spolka_jpk
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    _dodaj_dekrety_testowe(conn, kontekst)
+    koszt = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "123.00")
+    drugi = _wpis_sprzed_0336(conn, okres_id, "koszt_podatkowy_spoza_ksiag", "77.00")
+    przychod = _wpis_sprzed_0336(conn, okres_id, "przychod_niepodatkowy", "500.00", charakter="przejsciowy")
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    stan = "SELECT kwota_grosze, wymaga_odpowiedzi, charakter, rok_ujecia_w_ksiegach FROM roznica_podatkowa WHERE id = ?"
+    uslugi_cit.uzupelnij_roznice(conn, kontekst=kontekst, roznica_id=koszt, nieujety_w_ksiegach=True)
+    przed = {w: tuple(conn.execute(stan, (w,)).fetchone()) for w in (koszt, drugi, przychod)}
+    assert przed[koszt] == (12300, 0, None, None)
+
+    proby = (
+        ("UPDATE roznica_podatkowa SET wymaga_odpowiedzi = 1 WHERE id = ?", (koszt,)),
+        ("UPDATE roznica_podatkowa SET rok_ujecia_w_ksiegach = 2025 WHERE id = ?", (koszt,)),
+        ("UPDATE roznica_podatkowa SET kwota_grosze = 99900 WHERE id = ?", (koszt,)),
+        ("UPDATE roznica_podatkowa SET wymaga_odpowiedzi = 0, kwota_grosze = 99900 WHERE id = ?", (drugi,)),
+        ("UPDATE roznica_podatkowa SET wymaga_odpowiedzi = 0 WHERE id = ?", (przychod,)),
+    )
+    for zapytanie, parametry in proby:
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(zapytanie, parametry)
+    assert {w: tuple(conn.execute(stan, (w,)).fetchone()) for w in (koszt, drugi, przychod)} == przed
 
 
 def _faktura_wystawiona(**pola: object) -> kr_pd.DekretKr:
