@@ -149,7 +149,6 @@ from eliczydlo.faktury.widok import (
     szkic_do_wznowienia,
 )
 from eliczydlo.faktury.wystaw import FakturaOdrzuconaError, OfflinePrzypadek, TrybWystawienia, WynikPonowienia
-from eliczydlo.faktury.wystaw import ponow_wysylke_zapisanej as _ponow_wysylke_zapisanej
 from eliczydlo.jpk import uzgodnienie as jpk_uzgodnienie
 from eliczydlo.jpk.bramka import TrybAutoryzacji
 from eliczydlo.jpk.dane import DaneKwartaluV7K
@@ -761,8 +760,7 @@ def ponow_wysylke_zapisanej(
     """Wysyła szkic, którego próba nie miała wyniku, dokładnie tą treścią, którą wysłano wtedy
     (`faktury.wystaw.ponow_wysylke_zapisanej`). Ta sama funkcja dla wiersza poleceń, okna i strony; bez danych
     z formularza, więc nic po stronie wołającego nie zmienia treści."""
-    del kontekst  # Wysyłka zapisuje dziennik sama; kontekst operatora nie wpływa na treść ani na składanie.
-    return _ponow_wysylke_zapisanej(cfg, conn, faktura_id, http=http)
+    return uslugi_faktury.ponow_wysylke_zapisanej(cfg, conn, faktura_id, kontekst=kontekst, http=http)
 
 
 def wystaw_fakture(
