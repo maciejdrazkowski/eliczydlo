@@ -87,7 +87,7 @@ Rachunek kontrahenta (IBAN) **nie jest** samodzielnym kryterium — obecny
 model danych nie przechowuje rachunku kontrahenta per fakturę (tylko
 NIP), więc nie ma z czym go porównać. Pole `kontrahent_rachunek` jest
 mimo to zapisywane na pozycji wyciągu (rozpoznawane w opisie MT940
-prostym wzorcem IBAN PL), na przyszłość — gdy powstanie rejestr
+wzorcem rachunku: numer z PL albo goły 26-cyfrowy, bez rachunku własnego; gdy numerów jest kilka, pole zostaje puste), na przyszłość — gdy powstanie rejestr
 kontrahentów z ich rachunkami (tabela `kontrahent` ,
 jeszcze niezaimplementowana).
 

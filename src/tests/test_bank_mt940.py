@@ -267,7 +267,53 @@ def test_dekodowanie_niepoprawnych_bajtow_dochodzi_do_bledu_struktury_a_nie_cich
         ("61 1090 1014 0000 0712 1981 2874", "PL61109010140000071219812874"),
         ("PL61109010140000071219812874\nRACHUNEK FIRMOWY", "PL61109010140000071219812874"),
         ("/DE89370400440532013000", "DE89370400440532013000"),
+        ("DE89 3704 0044 0532 0130 00/EUR", "DE89370400440532013000"),
     ],
 )
 def test_rachunek_wlasny_bez_dopiskow_banku(pole, rachunek):
     assert mt940._rachunek_z_pola_25(pole) == rachunek
+
+
+def _wyciag(rachunek_wlasny: str, opis: str = "Zaplata FV/2026/1") -> str:
+    """Minimalny wyciąg z jedną pozycją; saldo 10000,00 + 1230,00 = 11230,00."""
+    return (
+        ":20:STMT0001\n"
+        f":25:{rachunek_wlasny}\n"
+        ":60F:C260901PLN10000,00\n"
+        ":61:2609020902C1230,00NTRFFV20261//12345\n"
+        f":86:{opis}\n"
+        ":62F:C260902PLN11230,00\n"
+        "-\n"
+    )
+
+
+def test_nierozpoznany_rachunek_wlasny_odmawia_z_numerem_linii():
+    with pytest.raises(NieprawidloweDaneError, match="rachunek własny :25:") as blad:
+        mt940.parsuj(_wyciag("ABC123"), "test.sta")
+    assert blad.value.kod == "bank.mt940_parsing"
+    assert "linii 2" in str(blad.value)
+
+
+_WLASNY = "PL61109010140000071219812874"
+_KONTRAHENT = "PL27114020040000300201355387"
+_INNY = "PL88109010140000071219812873"
+
+
+@pytest.mark.parametrize(
+    ("opis", "oczekiwany"),
+    [
+        # Numer przyklejony do podpola `~38` (tekst z banku): dziś działa, zostaje jako zabezpieczenie.
+        (f"Zaplata FV/2026/1 ~38{_KONTRAHENT}", _KONTRAHENT),
+        # Goły numer bez PL, ze spacjami: dziś przepada.
+        ("Zaplata FV/2026/1 27 1140 2004 0000 3002 0135 5387", _KONTRAHENT),
+        # Rachunek własny przed kontrahentem jest pomijany.
+        (f"Zaplata {_WLASNY} od {_KONTRAHENT}", _KONTRAHENT),
+        # Sam rachunek własny (przelew między kontami) nie daje kontrahenta.
+        (f"Przelew na {_WLASNY}", None),
+        # Dwa różne numery poza własnym: program nie zgaduje.
+        (f"Zaplata {_KONTRAHENT} zwrot {_INNY}", None),
+    ],
+)
+def test_rachunek_kontrahenta_z_pola_86(opis, oczekiwany):
+    pozycja = mt940.parsuj(_wyciag(_WLASNY, opis), "test.sta")[0]
+    assert pozycja.kontrahent_rachunek == oczekiwany

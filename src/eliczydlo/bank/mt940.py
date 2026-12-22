@@ -75,6 +75,7 @@ from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 
 from eliczydlo.bank.model import PozycjaWyciagu, WyciagBankowy
+from eliczydlo.bank.reguly import _RE_RACHUNEK_W_OPISIE
 from eliczydlo.bledy import NieprawidloweDaneError
 
 _KODOWANIA_DO_PROBY: tuple[str, ...] = ("utf-8", "cp1250", "iso-8859-2")
@@ -98,8 +99,6 @@ _RE_61 = re.compile(
     r"(?P<referencja>[^/\n]*)"
     r"(?://(?P<referencja_dodatkowa>.*))?$"
 )
-#: Rachunek stoi też zaraz za numerem podpola (`~38PL...`), więc granicą są cyfry i litery, nie `\b`.
-_RE_IBAN = re.compile(r"(?<![A-Za-z])PL\d{26}(?!\d)")
 
 #: Tagi rozpoznawane jako istniejące, ale bez wpływu na listę pozycji.
 _TAGI_IGNOROWANE = frozenset({"13", "28", "28C", "34F", "64", "65", "NS"})
@@ -147,15 +146,30 @@ def _normalizuj_opis(tresc: str) -> str:
 _RE_RACHUNEK_PL = re.compile(r"(?<![0-9A-Z])(?:PL)?\s*(\d{2}(?:\s?\d{4}){6})(?!\d)")
 
 
-def _rachunek_z_pola_25(tresc: str) -> str:
-    """Rachunek własny z pola `:25:`. Banki dopisują ukośnik na początku, walutę po ukośniku albo drugą
-    linię z nazwą, a z takim dopiskiem rachunek nie pasowałby do kartoteki. Zapis bez polskiego numeru
-    (np. rachunek zagraniczny) zostaje taki, jaki podał bank, bez linii kontynuacji."""
+#: Kształt obcego IBAN-u: kod kraju, dwie cyfry kontrolne i BBAN. Sufiks po ukośniku odcinamy wcześniej.
+_RE_IBAN_OBCY = re.compile(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}")
+
+
+def _rachunek_z_pola_25(tresc: str) -> str | None:
+    """Rachunek własny z pola `:25:`, w postaci, z jaką rachunek leży w kartotece. Polski numer wraca
+    jako `PL` + 26 cyfr, obcy IBAN bez spacji i sufiksu. Banki dopisują ukośnik na początku, walutę po
+    ukośniku albo drugą linię z nazwą. Zapis, którego nie da się rozpoznać, wraca jako None,
+    a wołający go odrzuca z numerem linii."""
     pierwsza = (tresc.strip().splitlines() or [""])[0].strip()
     trafienie = _RE_RACHUNEK_PL.search(pierwsza.upper())
-    if trafienie is None:
-        return pierwsza.lstrip("/")
-    return "PL" + "".join(trafienie.group(1).split())
+    if trafienie is not None:
+        return "PL" + "".join(trafienie.group(1).split())
+    kandydat = pierwsza.lstrip("/").split("/")[0].replace(" ", "").upper()
+    if _RE_IBAN_OBCY.fullmatch(kandydat):
+        return kandydat
+    return None
+
+
+def _rachunki_kontrahenta(opis: str, wlasny: str | None) -> set[str]:
+    """Numery rachunku z opisu `:86:` w postaci `PL` + 26 cyfr (jak z `:25:`), bez rachunku własnego.
+    Goły numer i numer przyklejony do podpola (`~38PL...`) rozpoznaje ten sam wzorzec co `reguly`."""
+    znalezione = {"PL" + "".join(m.group(1).split()) for m in _RE_RACHUNEK_W_OPISIE.finditer(opis)}
+    return znalezione - {wlasny}
 
 
 class _ParserMT940:
@@ -241,7 +255,10 @@ class _ParserMT940:
             self._numer = tresc.strip() or None
             return
         if tag == "25":
-            self._rachunek = _rachunek_z_pola_25(tresc)
+            rachunek = _rachunek_z_pola_25(tresc)
+            if rachunek is None:
+                raise self._blad(nr_linii, tresc_linii, "rachunek własny :25:")
+            self._rachunek = rachunek
             return
         if tag in ("60F", "60M"):
             saldo, data = self._pole_saldo(tresc, nr_linii, tresc_linii, ":60F:/:60M: (saldo otwarcia)")
@@ -316,13 +333,11 @@ class _ParserMT940:
                 kod="bank.mt940_parsing",
             )
         opis = _normalizuj_opis(tresc)
-        iban = _RE_IBAN.search(opis)
+        kandydaci = _rachunki_kontrahenta(opis, self._rachunek)
         ostatnia = self._pozycje[-1]
-        self._pozycje[-1] = replace(
-            ostatnia,
-            opis=opis,
-            kontrahent_rachunek=iban.group(0) if iban else ostatnia.kontrahent_rachunek,
-        )
+        # Jeden numer poza rachunkiem własnym to kontrahent. Kilka to brak rozstrzygnięcia: program żadnego nie wybiera.
+        kontrahent = next(iter(kandydaci)) if len(kandydaci) == 1 else ostatnia.kontrahent_rachunek
+        self._pozycje[-1] = replace(ostatnia, opis=opis, kontrahent_rachunek=kontrahent)
 
     def parsuj_wyciagi(self) -> list[WyciagBankowy]:
         """Parsuje linie na listę ZAMKNIĘTYCH wyciągów (`WyciagBankowy`)

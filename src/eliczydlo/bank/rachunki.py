@@ -19,8 +19,8 @@ duplikat albo wywalać gołe `IntegrityError`.
 
 ## Walidacja IBAN — dlaczego własna, nie zapożyczona
 
-W repo nie ma dziś prawdziwej walidacji IBAN: `bank.mt940._RE_IBAN` to
-luźne dopasowanie `PL\\d{26}` (wyłącznie do WYŁOWIENIA numeru z tekstu
+W repo nie ma dziś prawdziwej walidacji IBAN: `bank.mt940._rachunki_kontrahenta` to
+luźne dopasowanie 26 cyfr z opcjonalnym PL (wzorzec `reguly._RE_RACHUNEK_W_OPISIE`) (wyłącznie do WYŁOWIENIA numeru z tekstu
 opisu przelewu, nie do potwierdzenia jego poprawności), a
 `kontrahenci.bialalista` normalizuje numer do samych cyfr wyłącznie po
 to, żeby porównać go z odpowiedzią wykazu MF — też nie liczy sumy
