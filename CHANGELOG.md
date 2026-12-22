@@ -13,6 +13,8 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Bank: wpłatę z wyciągu można rozdzielić na kilka faktur sprzedaży (`bank rozdziel --pozycja ID --faktura ID:KWOTA`, okno i strona), a wypłatę na kilka faktur zakupu (`bank rozdziel-zakupu`). Nadpłata faktury wymaga zgody (`--zgoda-na-nadplate`, pole zgody na stronie i w oknie); raport rozrachunków pokazuje wtedy kwotę do zwrotu.
 
 ### Naprawiono
+- Okno korekty faktury pamięta każdą fakturę, której korekta jest albo może być w KSeF bez pełnego zapisu. Wcześniej udana korekta innej faktury zdejmowała tę blokadę i tę samą korektę dało się wysłać drugi raz.
+- Brak profilu podatkowego w rozliczeniu miesiąca: „Przejdź do ekranu” prowadzi do „Profile podatkowe” w oknie i na stronie. Wcześniej cel nie miał ekranu.
 - Zwolnienie z FP i FGŚP wpisane do umowy, za którą część miesięcy ma złożoną DRA: zwolnienie działa od pierwszego miesiąca bez złożonej DRA. Wcześniej korekta odmawiała. Miesiące z DRA zostają bez zmian, a wynik korekty je wymienia, razem z zatwierdzonymi listami bez DRA, których składki zostają. Okno, strona i CLI pokazują to samo.
 - Zmiana rodzaju zwolnienia z FP i FGŚP wymaga nowej daty zdarzenia. Wcześniej CLI przenosiło datę starego zwolnienia na nowy rodzaj, np. datę powrotu z urlopu na zwolnienie dla bezrobotnych.
 - Składka FP pozycji: podstawa pozycji zwolnionej z FP nie podnosi składki następnej pozycji tej osoby w miesiącu, więc wynik nie zależy od kolejności dodania. Próg minimalnego wynagrodzenia liczy całą podstawę miesiąca (migracja 0482).

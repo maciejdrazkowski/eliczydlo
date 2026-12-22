@@ -518,11 +518,14 @@ def test_dziennik_idzie_za_wskazanym_okresem_a_nie_ostatnim(dwa_podmioty_jdg_i_s
 # --- zestawienie roczne: lista okresów BEZ wartości początkowej --------
 
 
-def _ustal_kartoteke(sciezka_bazy: Path, nip: str, dzialalnosc_38ae: str | None = None) -> None:
+def _ustal_kartoteke(
+    sciezka_bazy: Path, nip: str, dzialalnosc_38ae: str | None = None, *, od: date = date(2026, 1, 1)
+) -> None:
     """Kartoteka podatkowa spółki — bez niej `uslugi.cit.ewidencja_roczna`
     odmawia, bo nie wiadomo, czy stawka to 9% czy 19%.
 
-    Obowiązuje od 2026-01-01, żeby była w mocy w dniu biegu testu (zegar CI bywa przed 2027).
+    Domyślnie obowiązuje od 2026-01-01, żeby była w mocy w dniu biegu testu (zegar CI bywa przed 2027).
+    Stawka 9 % za rok 2027 wymaga osobnej kartoteki z początkiem w tym roku (`od`).
     `dzialalnosc_38ae` to odpowiedź o działalność z art. 38ae; bez niej społka istniejąca przed
     rokiem bez ksiąg roku poprzedniego odmawia z poleceniem."""
     from eliczydlo.uslugi import cit as uslugi_cit
@@ -533,7 +536,7 @@ def _ustal_kartoteke(sciezka_bazy: Path, nip: str, dzialalnosc_38ae: str | None 
         karta_id = uslugi_cit.ustal_profil(
             conn,
             kontekst=kontekst,
-            obowiazuje_od=date(2026, 1, 1),
+            obowiazuje_od=od,
             status_podatnika="maly",
             czestotliwosc_zaliczek="miesieczna",
             podstawa="przychód 2026 poniżej limitu — protokół ZW nr 1/2027",
@@ -570,6 +573,10 @@ def test_zestawienie_roczne_czeka_na_wybor_okresu(
     # Spółka z 2026-01-01 bez ksiąg 2026 musi odpowiedzieć o działalność z art. 38ae; „nie”
     # zostawia zestawienie liczone jak dotąd.
     _ustal_kartoteke(dwa.spolka.sciezka_bazy, dwa.spolka.entity_id, dzialalnosc_38ae="nie")
+    # Status małego podatnika potwierdza się na każdy rok podatkowy: bez kartoteki od 2027 zestawienie odmawia.
+    _ustal_kartoteke(
+        dwa.spolka.sciezka_bazy, dwa.spolka.entity_id, dzialalnosc_38ae="nie", od=date(2027, 1, 1)
+    )
 
     okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
     try:

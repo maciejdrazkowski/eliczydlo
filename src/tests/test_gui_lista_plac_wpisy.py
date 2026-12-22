@@ -289,15 +289,17 @@ def test_rodzaj_pozycji_jest_w_routerze_bledow_okna(qtbot, monkeypatch, watek_pu
     assert zarejestrowane[ekran_lista._POL_RODZAJ_POZYCJI] == ekran._blad
 
 
-def test_autorskie_pozycji_jest_w_routerze_bledow_okna(qtbot):
+def test_autorskie_pozycji_jest_w_routerze_bledow_okna(qtbot, monkeypatch, watek_pusty):
     """Brutto z praw autorskich bez rejestracji w routerze zostawia zasłonę „Wczytywanie danych” po odmowie,
     bo błąd nie trafia do ekranu. Polecenie ma własną obsługę jak rodzaj pozycji."""
+    cfg, watek = watek_pusty
     zarejestrowane: dict = {}
-    watek = SimpleNamespace(
-        router_bledow=SimpleNamespace(zarejestruj=lambda id_polecenia, obsluga: zarejestrowane.setdefault(id_polecenia, obsluga)),
-        wynik_gotowy=SimpleNamespace(connect=lambda *_: None),
+    monkeypatch.setattr(
+        watek.router_bledow,
+        "zarejestruj",
+        lambda id_polecenia, obsluga: zarejestrowane.setdefault(id_polecenia, obsluga),
     )
-    ekran = ekran_lista.EkranListaPlac(SimpleNamespace(firma_nip="1234567890"), watek)
+    ekran = ekran_lista.EkranListaPlac(cfg, watek)
     qtbot.addWidget(ekran)
 
     assert zarejestrowane[ekran_lista._POL_AUTORSKIE_POZYCJI] == ekran._blad
