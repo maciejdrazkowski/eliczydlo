@@ -230,6 +230,34 @@ def test_szkic_odtwarza_okres_uslugi_art19a(conn):
     assert (wznowienie.okres_od, wznowienie.okres_do) == ("2026-10-01", "2026-10-31")
 
 
+def test_szkic_odtwarza_flage_ust3_4_bez_ust5_pkt4(conn):
+    """Przerwany szkic z usługą z art. 19a ust. 3 i 4 wraca z własną flagą i okresem, a nie jako ust. 5 pkt 4.
+    Okres ręcznie: 01.01.2026 do 31.12.2026, koniec okresu to data sprzedaży. Bez flagi wznowienie zgubiłoby wyjątek
+    od 60 dni, a faktura roczna wystawiona wcześniej odmówiłaby przy ponownym wystawieniu."""
+    szkic = numeracja.zarezerwuj_numer(conn, 2026)
+    _zapisz_naglowek_i_pozycje(
+        conn,
+        szkic.id,
+        nabywca_nip="1111111111",
+        nabywca_nazwa="Gmina Testowa",
+        nabywca_adres_l1="ul. Urzędowa 5",
+        nabywca_adres_l2="00-002 Testowo",
+        brutto="20000.00",
+    )
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET usluga_art19a_ust3_4 = 1, data_sprzedazy = ?, okres_od = ?, okres_do = ? "
+        "WHERE id = ?",
+        ("2026-12-31", "2026-01-01", "2026-12-31", szkic.id),
+    )
+    conn.commit()
+
+    wznowienie = szkic_do_wznowienia(conn, 2026)
+    assert wznowienie is not None
+    assert wznowienie.usluga_art19a_ust3_4 is True
+    assert wznowienie.usluga_art19a_5pkt4 is False
+    assert (wznowienie.okres_od, wznowienie.okres_do) == ("2026-01-01", "2026-12-31")
+
+
 def test_szkic_odtwarza_oznaczenie_oss_pozycji_wsto(conn):
     """Przerwany szkic z pozycją WSTO wraca z oznaczeniem OSS: rodzaj, stawka państwa i źródło z zapisu.
     Bez tego wznowiona faktura do konsumenta z UE wyszłaby po cichu jako poza OSS."""
