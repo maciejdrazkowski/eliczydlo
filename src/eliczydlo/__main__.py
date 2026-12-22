@@ -9192,14 +9192,19 @@ def _polecenie_rozliczenie_pulpit(args: argparse.Namespace) -> int:
     if dane.zaleglosci is not None:
         _wypisz_zaleglosci(dane.zaleglosci)
 
-    naglowek_bez_wpisow = (
-        "Miesiące bez dekretów"
-        if dane.rodzaj_ksiegi == uslugi_ksiegi_dokumenty.RODZAJ_KSIEGI_DEKRETOWANEJ
-        else "Miesiące bez wpisów"
-    )
-    print(f"{naglowek_bez_wpisow} ({len(dane.miesiace_bez_wpisow)}):")
-    for miesiac in dane.miesiace_bez_wpisow:
-        print(f"  {miesiac}")
+    # Rok inny niż bieżący: luk nie liczono, więc pusta lista nie znaczy „brak luk”.
+    # Terminal pisze ten sam napis co okno i strona, a nie „(0)”.
+    if not dane.miesiace_liczone:
+        print(uslugi_pulpit.NAPIS_LUK_NIE_LICZONYCH)
+    else:
+        naglowek_bez_wpisow = (
+            "Miesiące bez dekretów"
+            if dane.rodzaj_ksiegi == uslugi_ksiegi_dokumenty.RODZAJ_KSIEGI_DEKRETOWANEJ
+            else "Miesiące bez wpisów"
+        )
+        print(f"{naglowek_bez_wpisow} ({len(dane.miesiace_bez_wpisow)}):")
+        for miesiac in dane.miesiace_bez_wpisow:
+            print(f"  {miesiac}")
 
     print(f"Do uzupełnienia w config.toml ({len(dane.blokady)}):")
     for blokada in dane.blokady:
