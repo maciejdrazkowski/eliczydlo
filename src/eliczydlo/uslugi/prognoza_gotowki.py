@@ -611,9 +611,13 @@ def _wplaty_miesiaca(
         # więc pozycji z kwotą 0 zł nie ma w oknie ani w szacunku. CIT jest wyjątkiem: jego pozycja istnieje
         # tylko w miesiącach kalendarza zaliczek, a ostatni, niepełny kwartał roku obrotowego (np. kwiecień przy
         # roku do 30.04) jest płatny poza końcem kwartału kalendarzowego.
+        # Odmowa zaliczki PIT (bramka art. 22k) nie ma kwoty. W miesiącu 1 albo 2 kwartału zostaje na liście „bez kwoty”
+        # z powodem, a nie znika razem z pozycją bez wpłaty.
+        odmowa_pit = pozycja.rodzaj == podatki_wplaty.RODZAJ_ZALICZKA_PIT and pozycja.kwota is None
         if (
             pozycja.kwartalna
             and pozycja.rodzaj != podatki_wplaty.RODZAJ_ZALICZKA_CIT
+            and not odmowa_pit
             and not zaliczki_sposob.koniec_kwartalu(okres)
         ):
             continue
@@ -644,13 +648,10 @@ def _wplaty_miesiaca(
             )
             continue
         if pozycja.termin == "":
-            bez_kwoty.append(
-                PozycjaBezKwoty(
-                    rodzaj="wpłata",
-                    opis=f"{pozycja.nazwa} za {okres}",
-                    termin=None,
-                )
-            )
+            opis = f"{pozycja.nazwa} za {okres}"
+            if pozycja.powod_braku_kwoty:
+                opis += f": {pozycja.powod_braku_kwoty}"
+            bez_kwoty.append(PozycjaBezKwoty(rodzaj="wpłata", opis=opis, termin=None))
             continue
         termin = date.fromisoformat(pozycja.termin)
         okno_terminu = _okno_terminu(termin, na_dzien)

@@ -400,6 +400,30 @@ def test_bez_profilu_config_czynny_metoda_nieznana_w_uwagach(tmp_path, conn):
     assert not any("JPK_V7M" in u for u in bez_vat.uwagi)
 
 
+def test_odmowa_bramki_kwartalnej_zaliczki_w_miesiacu_1_i_2_zostaje_bez_kwoty_z_powodem(tmp_path, conn):
+    """Start 1.01.2026, zaliczki kwartalne, bez odpowiedzi o wcześniejszej działalności: bramka art. 22k odmawia PIT.
+    Zaliczka za styczeń (termin 20.02.2026) i za luty (termin 20.03.2026) nie ma kwoty, więc obie stoją w „bez kwoty”
+    z powodem odmowy. Wcześniej filtr kwartalny gubił je w miesiącach 1 i 2, a powód znika z prognozy."""
+    cfg = _cfg(tmp_path)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        zaliczki_sposob="kwartalne",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="Pierwszy Urząd Skarbowy Warszawa-Śródmieście",
+        adres_urzedu="ul. Jagiellońska 15, 03-719 Warszawa",
+    )
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=date(2026, 1, 5))
+
+    pit = [p.opis for p in dane.bez_kwoty if p.opis.startswith("PIT-36L za 2026-0")]
+    assert any(o.startswith("PIT-36L za 2026-01: ") and "odpowiedzi" in o for o in pit), pit
+    assert any(o.startswith("PIT-36L za 2026-02: ") and "odpowiedzi" in o for o in pit), pit
+
+
 def test_brak_stawek_dla_roku_odmowa_w_uwagach(tmp_path, conn):
     """Rok bez zakodowanych stawek: silnik kwot odmawia przy PIT-36L i składce
     zdrowotnej. Każda z tych pozycji ma własny powód przy pozycji bez kwoty,
