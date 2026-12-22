@@ -132,6 +132,15 @@ class StopaWypadkowa:
     podstawa: str
 
 
+def ppk_mozliwy(rodzaj: str, zakres: tuple[str, ...]) -> bool:
+    """Czy umowa może mieć PPK: pracownik (umowa o pracę) albo zleceniobiorca podlegający obowiązkowo
+    emerytalnemu i rentowym (ustawa o PPK, art. 2 ust. 1 pkt 18 lit. d). Dzieło, powołanie i student do 26 lat
+    do PPK nie należą, bo nie podlegają tym składkom."""
+    return rodzaj == "umowa_o_prace" or (
+        rodzaj == "umowa_zlecenia" and "emerytalne" in zakres and "rentowe" in zakres
+    )
+
+
 def kod_tytulu_dla(rodzaj: str, *, wynagradzany: bool, oswiadczenie: str | None = None) -> str | None:
     """Kod tytułu, jaki niesie rodzaj umowy. `None` dla nieodpłatnego powołania, dla umowy o dzieło
     i dla zlecenia studenta do 26 lat: taka osoba nie podlega składkom u tego płatnika, więc nie ma tytułu."""

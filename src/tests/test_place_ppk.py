@@ -155,11 +155,11 @@ def test_umowa_o_prace_z_uczestnictwem_zapisuje_sie(tmp_path, conn, kontekst):
     assert kartoteka.pobierz_umowe(conn, umowa_id).ppk == "uczestniczy"
 
 
-def test_uczestnictwo_zlecenia_odmowa_bez_wiersza(tmp_path, conn, kontekst):
-    with pytest.raises(NieprawidloweDaneError) as blad:
-        _zapisz(_cfg(tmp_path), conn, kontekst, rodzaj="umowa_zlecenia")
-    assert blad.value.kod == "place.ppk"
-    assert kartoteka.lista_umow(conn) == []
+def test_uczestnictwo_zlecenia_z_emerytalnym_i_rentowym_zapisuje_sie(tmp_path, conn, kontekst):
+    """Zleceniobiorca bez oświadczenia ma obowiązkowe emerytalne i rentowe, więc jest uczestnikiem PPK (ustawa
+    o PPK, art. 2 ust. 1 pkt 18 lit. d). Przed poprawką program odmawiał i kazał wpisać „nie_uczestniczy”."""
+    umowa_id = _zapisz(_cfg(tmp_path), conn, kontekst, rodzaj="umowa_zlecenia")
+    assert kartoteka.pobierz_umowe(conn, umowa_id).ppk == "uczestniczy"
 
 
 def test_nieznana_wartosc_ppk_odmowa(tmp_path, conn, kontekst):

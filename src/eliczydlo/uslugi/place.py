@@ -316,11 +316,19 @@ def _sprawdz_pola_umowy(
             f"PPK „{ppk}” nie jest znane. Dopuszczalne: " + ", ".join(kartoteka.PPK_ZNANE) + ".",
             kod="place.ppk",
         )
-    if ppk == "uczestniczy" and rodzaj != "umowa_o_prace":
+    if ppk == "uczestniczy" and not kartoteka.ppk_mozliwy(
+        rodzaj,
+        kartoteka.zakres_skladek_dla(
+            rodzaj,
+            wynagradzany=wynagradzany,
+            dobrowolne_chorobowe=dobrowolne_chorobowe,
+            oswiadczenie=oswiadczenie,
+        ),
+    ):
         raise NieprawidloweDaneError(
-            "Wpłaty PPK program liczy dla pracownika (umowa o pracę): podmiot zatrudniający "
-            "finansuje wpłatę od podstawy wymiaru składek (ustawa o PPK, art. 26 i 27). "
-            "Pozostałe rodzaje umów zostają z „nie_uczestniczy”.",
+            "Wpłaty PPK program liczy dla pracownika (umowa o pracę) i dla zleceniobiorcy podlegającego "
+            "obowiązkowo emerytalnemu i rentowym (ustawa o PPK, art. 2 ust. 1 pkt 18 lit. d). Ta umowa tych "
+            "składek nie ma, więc PPK jej nie dotyczy: zostaje z „nie_uczestniczy”.",
             kod="place.ppk",
         )
     ppk_rezygnacja: date | None = None
@@ -2033,7 +2041,7 @@ def _ppk_uczestniczy_w_liscie(umowa: UmowaPlacowa, *, urodzenie: date, data_wypl
     (ust. 9), a program wniosku nie zapisuje, więc nie zgaduje i odmawia."""
     if umowa.ppk == "uczestniczy":
         return True
-    if umowa.ppk_rezygnacja is None or umowa.rodzaj != "umowa_o_prace":
+    if umowa.ppk_rezygnacja is None or not kartoteka.ppk_mozliwy(umowa.rodzaj, umowa.zakres):
         return False
     wznowienie = kartoteka.wznowienie_wplat_ppk(umowa.ppk_rezygnacja)
     if data_wyplaty < wznowienie:
