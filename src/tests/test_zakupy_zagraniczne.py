@@ -1075,7 +1075,7 @@ def test_zakup_poza_ksef_bez_adresu_odmawia_jpk_z_poleceniem(cfg, conn):
     with pytest.raises(VatJpkError) as blad:
         _wiersz_jpk_zakupu(conn, wynik.kpir_wpis_id)
     assert blad.value.kod == "jpk.brak_adresu_kontrahenta"
-    assert f"kpir zaksięguj adres-dostawcy --faktura {wynik.faktura_zakupu_id} --adres ADRES" in str(blad.value)
+    assert f"kpir zaksieguj adres-dostawcy --faktura {wynik.faktura_zakupu_id} --adres ADRES" in str(blad.value)
 
 
 def test_uzupelniony_adres_dostawcy_odblokowuje_wiersz_jpk(cfg, conn):
