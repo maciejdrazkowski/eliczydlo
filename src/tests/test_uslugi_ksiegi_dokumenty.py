@@ -1669,6 +1669,59 @@ def test_kompozycja_wystawia_dekretuje_i_zasila_rejestr_vat(
     uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
 
 
+def test_termin_przed_sprzedaza_odmawia_przed_numerem_i_wysylka(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#8: termin płatności wcześniejszy niż data sprzedaży odmawia PRZED numerem i wysyłką.
+
+    Dotąd `otworz_rozrachunek` rzucał `ValueError` dopiero przy dekrecie, czyli po KSeF: faktura została
+    w rejestrze krajowym bez dekretu. Liczby: sprzedaż 10.03.2027, termin 01.03.2027, brutto 1230,00 zł.
+    """
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=date(2027, 3, 1),
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+        )
+
+    assert blad.value.kod == "ksiegi.termin_przed_sprzedaza"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_termin_przed_sprzedaza_odmawia_dokonczenia_dekretacji(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#8, droga dokończenia: faktura już wysłana, a termin z poleceniem wcześniejszy niż sprzedaż.
+    Odmowa KsiegiError przed dekretem; dotychczas `ValueError` z rozrachunku po zapisie."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja FV/2027/1"),
+            faktura_id=faktura_id,
+            termin=date(2027, 3, 1),
+        )
+
+    assert blad.value.kod == "ksiegi.termin_przed_sprzedaza"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
 def test_zamkniety_okres_spolki_odmawia_przed_numerem(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:

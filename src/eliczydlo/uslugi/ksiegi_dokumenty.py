@@ -268,6 +268,23 @@ def wymagaj_terminu_platnosci(termin: date | None) -> date:
     )
 
 
+def _wymagaj_termin_nie_przed_sprzedaza(termin: date | None, data_sprzedazy: date) -> None:
+    """Termin płatności nie może być wcześniejszy niż data sprzedaży, która jest datą operacji rozrachunku.
+
+    `rozrachunki.otworz_rozrachunek` odmawia tego dopiero przy dekrecie, czyli PO wysyłce do KSeF
+    (reguła 8). Program nie przesuwa terminu ani daty za właściciela: zapłatę przed dostawą księguje
+    się jako zaliczkę (ZAL), a faktura podaje termin nie wcześniejszy niż sprzedaż."""
+    if termin is None or termin >= data_sprzedazy:
+        return
+    raise KsiegiError(
+        f"Termin płatności ({termin.isoformat()}) jest wcześniejszy niż data sprzedaży "
+        f"({data_sprzedazy.isoformat()}). Dług byłby wymagalny, zanim powstał. "
+        "CO ZROBIĆ: podaj termin nie wcześniejszy niż data sprzedaży. Jeśli zapłata przyszła przed "
+        "dostawą, wystaw zaliczkę (ZAL). Nic nie zostało wysłane ani zapisane.",
+        kod="ksiegi.termin_przed_sprzedaza",
+    )
+
+
 def _dowod_faktury(conn: sqlite3.Connection, *, encja_typ: str, encja_id: int) -> int:
     """Identyfikator dowodu (`dokument`) tej faktury — albo odmowa.
 
@@ -378,6 +395,7 @@ def zadekretuj_fakture_sprzedazy(
         )
         data_sprzedazy = _data(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
         data_wystawienia = _data(faktura["data_wystawienia"] or faktura["data_sprzedazy"])
+        _wymagaj_termin_nie_przed_sprzedaza(termin, data_sprzedazy)
         # Zastępcza zdejmuje ujęcie odrzuconej i całego łańcucha w tej samej transakcji co swój dekret,
         # tak jak przy wystawieniu. Bez tego dokończenie i ręczne „Zadekretuj” liczyły sprzedaż dwa razy.
         with transakcja(conn):
@@ -1046,6 +1064,8 @@ def _sprawdz_dekret_przed_numerem(
     Lustro `_zadekretuj_fakture`: te same schematy, kwoty, daty operacji i NIP-y, ale bez zapisu. Zamknięty
     okres odmawia tym samym predykatem co `dziennik.zaksieguj` (`wymagaj_okres_otwarty`), a brak konta albo NIP-u
     przy analityce odmawia `zbuduj_pozycje` (czysta). Konto spoza planu kont sprawdza dopiero zapis."""
+    if seria in ("FV", "ROZ"):
+        _wymagaj_termin_nie_przed_sprzedaza(termin, dane.data_sprzedazy)
     netto_zaliczek = sum((z.zaliczka.netto for z in dane.rozliczone_zaliczki), Decimal("0.00"))
     kwoty_dokumentu = KwotyDokumentu(
         netto=dane.netto, vat=dane.vat, brutto=dane.brutto, vat_panstwa=dane.vat_panstwa
@@ -1677,6 +1697,9 @@ def koryguj_zadekretuj_i_zasil_rejestr(
             "płatności nie podano. Termin nie wynika z faktury korygowanej i program go nie przenosi.",
             kod="ksiegi.termin_niewskazany",
         )
+    if plan.seria != "ZAL":
+        # Korekta datuje nowy rozrachunek dniem swojego wystawienia (`data_zdarzenia`).
+        _wymagaj_termin_nie_przed_sprzedaza(termin_platnosci, data_wystawienia)
     dokument_korygowanej = _dowod_faktury(
         conn, encja_typ="faktura_sprzedazy", encja_id=plan.korygowana_id
     )
