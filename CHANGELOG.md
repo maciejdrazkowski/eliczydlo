@@ -5,6 +5,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Pożyczka spółki wspólnikowi z datą sprzed 1.01.2026 zapisuje się z komunikatem, że zwolnienie z PCC dla tej daty program nie rozstrzyga, zamiast odmawiać zapisu. Wpis nie tworzy kwoty PCC ani terminu, a rozstrzygnięcie zostaje dla człowieka.
 - Podgląd deklaracji VAT (art. 108c ust. 2): przy spełnionym progu 95 % zdanie o wyłączeniu z art. 56b podaje też granicę zaległości, czyli dwukrotność podatku naliczonego (ust. 4), i wzmiankę o wyłączeniu, gdy podatnik wiedział o wadliwej fakturze (ust. 3).
 - Pulpit spółki bez okresu obrotowego na bieżący rok nie pokazuje „Brak luk do dziś”. Kompletność jest nieliczona z powodem „Brak okresu obrotowego” i drogą do założenia okresu; okno, strona i CLI pokazują ten sam powód.
 - Prognoza gotówki: saldo końca dnia z wyciągu, w którym operacje tego dnia wracają do salda otwarcia (np. +500 i -500 zł tego samego dnia), liczy się od salda zamknięcia poprzedniego dnia. Gdy takiego punktu nie ma, a z pliku nie widać kolejności, prognoza mówi, że saldo nie jest znane, zamiast podać kwotę z największego numeru wiersza.
