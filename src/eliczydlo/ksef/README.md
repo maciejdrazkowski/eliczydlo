@@ -88,6 +88,12 @@ odpowiadającego wpisu KPIR przez `kpir.zamkniecie.uzupelnij_nr_ksef` — dział
 czy miesiąc jest już zamknięty (dowód: `tests/test_integracja_faktury_kpir.py`, scenariusz z
 zamkniętym miesiącem). Testy: `tests/test_ksef_dosylka.py` (mock).
 
+Środowisko faktury offline: dosyłka wysyła ją tylko do środowiska zapisanego przy wystawieniu
+(`faktura_sprzedazy.srodowisko_offline`, migracja 0277). Wiersz bez środowiska albo z innym niż wybrane
+jest pomijany z powodem (`status == 'pominieta'`), a reszta partii idzie dalej. Środowisko wiersza sprzed
+migracji ustawia człowiek: `python -m eliczydlo ksef srodowisko-offline --faktura-id ID --srodowisko test|prod`
+(`klienci.polecenia.ustaw_srodowisko_offline`, to samo w oknie i na stronie). Zapisanego środowiska nie zmienia.
+
 ## Przerwana wysyłka: otwarta próba i wyjście z niej (`proba.py`, `rozstrzygnij.py`)
 
 Przed każdym żądaniem wysyłkowym powstaje wiersz `proba_wysylki_ksef` (migracja 0014),

@@ -20,6 +20,7 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
+from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury.model import przelicz_na_pln
 from eliczydlo.faktury import odtworz as faktury_odtworz
@@ -300,6 +301,61 @@ def zasilanie_sprzedaz(
 
         nowy_id = wymagany_lastrowid(cur)
     return nowy_id
+
+
+def jpk_wyslany_za_okres(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> tuple[str, str] | None:
+    """(okres, status) wysłanego JPK_V7M za okres wiersza rejestru tej faktury, albo `None`.
+
+    Wiersz z wysłanym JPK_V7M nie wolno zdjąć: zmieniłoby to okres, który urząd już ma."""
+    wiersz = conn.execute(
+        "SELECT okres FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (faktura_sprzedazy_id,),
+    ).fetchone()
+    if wiersz is None:
+        return None
+    jpk = conn.execute(
+        "SELECT status FROM jpk_v7m_wysylka WHERE okres = ? "
+        "AND srodowisko = 'prod' AND status IN ('wyslane', 'przetworzone') LIMIT 1",
+        (wiersz[0],),
+    ).fetchone()
+    return None if jpk is None else (str(wiersz[0]), str(jpk[0]))
+
+
+def jpk_wyslany_za_miesiac(conn: sqlite3.Connection, miesiac: str) -> str | None:
+    """Status wysłanego JPK_V7M za `miesiac` (RRRR-MM), albo `None`. Zastępcza z nową datą sprzedaży
+    wchodzi w ten okres, więc jego JPK nie może być już wysłany."""
+    jpk = conn.execute(
+        "SELECT status FROM jpk_v7m_wysylka WHERE okres = ? "
+        "AND srodowisko = 'prod' AND status IN ('wyslane', 'przetworzone') LIMIT 1",
+        (miesiac,),
+    ).fetchone()
+    return None if jpk is None else str(jpk[0])
+
+
+def wycofaj_sprzedaz(conn: sqlite3.Connection, faktura_sprzedazy_id: int) -> int | None:
+    """Usuwa wiersz rejestru VAT sprzedaży faktury, którą KSeF odrzucił po wystawieniu offline.
+
+    Faktury nie ma w KSeF, więc nie ma jej też w rejestrze. Pełna treść wiersza idzie do
+    dziennika (`dane_przed`), żeby ślad sprzedaży został. Zwraca id usuniętego wiersza albo
+    `None`, gdy go nie ma (faktura odrzucona online nigdy nie była zasilona). Okres sprawdza
+    wołający przed rezerwacją numeru zastępczej, bo wiersza z wysłanym JPK_V7M nie wolno usunąć."""
+    with transakcja(conn):
+        conn.row_factory = sqlite3.Row
+        wiersz = conn.execute(
+            "SELECT * FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+            (faktura_sprzedazy_id,),
+        ).fetchone()
+        if wiersz is None:
+            return None
+        conn.execute("DELETE FROM rejestr_vat_sprzedaz WHERE id = ?", (wiersz["id"],))
+        dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_sprzedaz_wycofany",
+            encja="rejestr_vat_sprzedaz",
+            encja_id=int(wiersz["id"]),
+            dane_przed={k: wiersz[k] for k in wiersz.keys()},
+        )
+        return int(wiersz["id"])
 
 
 def _okres_i_oznaczenia_korekty(

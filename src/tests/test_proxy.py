@@ -335,6 +335,7 @@ def test_lista_domen_z_deploy_to_hosty_z_kodu():
         "ec.europa.eu": frozenset({443}),
         "oauth2.googleapis.com": frozenset({443}),
         "www.googleapis.com": frozenset({443}),
+        "test-bramka.edeklaracje.gov.pl": frozenset({443}),
     }
 
 

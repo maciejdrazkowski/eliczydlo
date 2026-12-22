@@ -374,25 +374,29 @@ def zadekretuj_fakture_sprzedazy(
         )
         data_sprzedazy = _data(faktura["data_sprzedazy"] or faktura["data_wystawienia"])
         data_wystawienia = _data(faktura["data_wystawienia"] or faktura["data_sprzedazy"])
-        wynik = ksiegi_dekretacja.zadekretuj(
-            conn,
-            wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
-            kwoty=KwotyDokumentu(
-                netto=_dec(faktura["netto"]),
-                vat=_dec(faktura["vat"]),
-                brutto=_dec(faktura["brutto"]),
-            ),
-            data_operacji=data_sprzedazy,
-            data_zaksiegowania=max(data_sprzedazy, data_wystawienia),
-            opis=f"Faktura {faktura['numer']}",
-            nip=str(faktura["nabywca_nip"] or ""),
-            nazwa_kontrahenta=(
-                None if faktura["nabywca_nazwa"] is None else str(faktura["nabywca_nazwa"])
-            ),
-            dokument_id=dokument_id,
-            termin=termin,
-            konta=konta,
-        )
+        # Zastępcza zdejmuje ujęcie odrzuconej i całego łańcucha w tej samej transakcji co swój dekret,
+        # tak jak przy wystawieniu. Bez tego dokończenie i ręczne „Zadekretuj” liczyły sprzedaż dwa razy.
+        with transakcja(conn):
+            _zdejmij_ujecie_zastepowanej(conn, faktura_id)
+            wynik = ksiegi_dekretacja.zadekretuj(
+                conn,
+                wzor=ksiegi_dekretacja.schemat("sprzedaz_krajowa"),
+                kwoty=KwotyDokumentu(
+                    netto=_dec(faktura["netto"]),
+                    vat=_dec(faktura["vat"]),
+                    brutto=_dec(faktura["brutto"]),
+                ),
+                data_operacji=data_sprzedazy,
+                data_zaksiegowania=max(data_sprzedazy, data_wystawienia),
+                opis=f"Faktura {faktura['numer']}",
+                nip=str(faktura["nabywca_nip"] or ""),
+                nazwa_kontrahenta=(
+                    None if faktura["nabywca_nazwa"] is None else str(faktura["nabywca_nazwa"])
+                ),
+                dokument_id=dokument_id,
+                termin=termin,
+                konta=konta,
+            )
     return WynikDekretacjiFaktury(
         faktura_id=faktura_id,
         dokument_id=dokument_id,
@@ -599,6 +603,10 @@ def dokoncz_dekretacje(
                 },
                 encja_id=faktura.faktura_id,
             )
+            if faktura.brak_kpir or faktura.brak_rejestru_vat:
+                # Jak w `uslugi.faktury.dokoncz_ksiegowanie`: zastępcza zdejmuje ujęcie poprzednika,
+                # zanim dostanie własny dekret albo wiersz rejestru. Zdjęcie jest idempotentne.
+                _zdejmij_ujecie_zastepowanej(conn, faktura_id)
             if faktura.brak_kpir:  # w tym torze: brak aktywnego dekretu
                 wynik_dekretacji = zadekretuj_fakture_sprzedazy(
                     cfg,
@@ -1131,6 +1139,125 @@ def _zadekretuj_fakture(
     return dekret, (rozliczenie.dekret_id,)
 
 
+def _sprawdz_nowy_okres_zastepczej(conn: sqlite3.Connection, odrzucona_id: int, data_sprzedazy: date) -> None:
+    """Zmiana daty sprzedaży zastępczej przenosi dekret do okresu `data_sprzedazy`: ten okres musi być otwarty,
+    a JPK_V7M za jego miesiąc jeszcze niewysłany. Sprawdzane PRZED numerem, bo dekret powstaje już po wysyłce."""
+    data_odrzuconej = conn.execute(
+        "SELECT data_sprzedazy FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)
+    ).fetchone()[0]
+    if str(data_odrzuconej) == data_sprzedazy.isoformat():
+        return
+    ksiegi_model.wymagaj_okres_otwarty(conn, data_sprzedazy)
+    miesiac = f"{data_sprzedazy:%Y-%m}"
+    wyslany = rv_model.jpk_wyslany_za_miesiac(conn, miesiac)
+    if wyslany is not None:
+        raise KsiegiError(
+            f"JPK_V7M za {miesiac} jest już wysłany (status {wyslany!r}), a zastępcza z datą sprzedaży "
+            "w tym okresie zmieniłaby wysłany JPK. Program nie koryguje wysłanego JPK_V7M.",
+            kod="ksiegi.zastepcza_po_wyslanym_jpk",
+        )
+
+
+def _sprawdz_zdjecie_ujecia_odrzuconej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
+    """Odmowa PRZED rezerwacją numeru zastępczej dla odrzuconej i całego łańcucha jej poprzedników
+    (`faktury_wystaw.lancuch_odrzuconych`): każdy z nich ma mieć ujęcie, którego nie wolno odkładać."""
+    for id_odrzuconej in faktury_wystaw.lancuch_odrzuconych(conn, odrzucona_id):
+        _sprawdz_zdjecie_ujecia_jednej(conn, id_odrzuconej)
+
+
+def _sprawdz_zdjecie_ujecia_jednej(conn: sqlite3.Connection, odrzucona_id: int) -> None:
+    """Odmowa PRZED rezerwacją numeru zastępczej: zdjęcia ujęcia odrzuconej nie wolno odkładać
+    na czas po wysyłce do KSeF, bo wtedy odmowa nie ma czym się zakończyć. Te same warunki co
+    storno w korekcie: otwarty okres dekretu, rozrachunek nierozliczony, brak dekretu
+    pomocniczego (ZAL/ROZ, którego program nie zdejmuje) i JPK_V7M za okres wiersza rejestru
+    jeszcze niewysłany."""
+    dokument_id = _dowod_faktury(conn, encja_typ="faktura_sprzedazy", encja_id=odrzucona_id)
+    glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
+    if glowny is not None:
+        numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)).fetchone()[0]
+        for rola in _ROLA_POMOCNICZA.values():
+            if ksiegi_dekretacja.pomocniczy_czynny(conn, faktura_id=odrzucona_id, rola=rola) is not None:
+                raise KsiegiError(
+                    f"Faktura {numer} ma czynny dekret pomocniczy (rola {rola!r}). Program zdejmuje "
+                    "tylko dekret główny, więc zastępczej nie wystawiam. Uzgodnij z biurem sposób ujęcia.",
+                    kod="ksiegi.zastepcza_z_dekretem_pomocniczym",
+                )
+        _wymagaj_nierozliczonego_rozrachunku(
+            conn,
+            numer=numer,
+            dekret_glowny_id=int(glowny["id"]),
+            dekret_pomocniczy_id=None,
+            czynnosc="zastępcza",
+            kod="ksiegi.zastepcza_rozliczona",
+        )
+        dzien = date.fromisoformat(str(glowny["data_operacji"]))
+        try:
+            ksiegi_model.wymagaj_okres_otwarty(conn, dzien)
+        except KsiegiError as zamkniety:
+            raise KsiegiError(
+                f"Faktura {numer} odrzucona przez KSeF jest ujęta w okresie zamkniętym (dzień {dzien.isoformat()}). "
+                "Zdjęcie jej ujęcia wymagałoby storna w tym okresie, a program tego nie robi. "
+                "CO ZROBIĆ: uzgodnij z biurem sposób ujęcia, zanim wystawisz zastępczą.",
+                kod="ksiegi.zastepcza_w_zamknietym_okresie",
+            ) from zamkniety
+    wyslany = rv_model.jpk_wyslany_za_okres(conn, odrzucona_id)
+    if wyslany is not None:
+        okres, status = wyslany
+        raise KsiegiError(
+            f"JPK_V7M za {okres} jest już wysłany (status {status!r}), a zdjęcie ujęcia odrzuconej "
+            "faktury zmieniłoby ten okres. Program nie koryguje wysłanego JPK_V7M.",
+            kod="ksiegi.zastepcza_po_wyslanym_jpk",
+        )
+
+
+def _zdejmij_ujecie_odrzuconej(
+    conn: sqlite3.Connection, odrzucona_id: int, *, numer_zastepczej: str
+) -> None:
+    """Zdejmuje ujęcie odrzuconej i całego łańcucha jej poprzedników. Każdy poprzednik zdejmowany
+    jest z numerem faktury, która go zastąpiła (odrzucona przez KSeF, zastępcza odrzucona online)."""
+    zastepujacy = numer_zastepczej
+    for id_odrzuconej in faktury_wystaw.lancuch_odrzuconych(conn, odrzucona_id):
+        numer = conn.execute(
+            "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (id_odrzuconej,)
+        ).fetchone()[0]
+        _zdejmij_ujecie_jednej(conn, id_odrzuconej, numer_zastepczej=zastepujacy)
+        zastepujacy = numer
+
+
+def _zdejmij_ujecie_jednej(
+    conn: sqlite3.Connection, odrzucona_id: int, *, numer_zastepczej: str
+) -> None:
+    """Storno czerwone dekretu odrzuconej (w okresie jej operacji, z domknięciem rozrachunku)
+    i usunięcie jej wiersza rejestru VAT. Wołane w tej samej transakcji co dekret zastępczej,
+    po odmowie `_sprawdz_zdjecie_ujecia_odrzuconej`. Odrzucona online nie ma dekretu ani wiersza:
+    wtedy nic się nie dzieje."""
+    dokument_id = _dowod_faktury(conn, encja_typ="faktura_sprzedazy", encja_id=odrzucona_id)
+    glowny = ksiegi_dekretacja.dekret_dokumentu(conn, dokument_id)
+    if glowny is not None:
+        numer = conn.execute("SELECT numer FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)).fetchone()[0]
+        ksiegi_dekretacja.stornuj_dokument(
+            conn,
+            dokument_id=dokument_id,
+            data_zaksiegowania=date.fromisoformat(str(glowny["data_zaksiegowania"])),
+            opis=f"Storno {numer} (odrzucona przez KSeF, zastąpiona {numer_zastepczej})",
+        )
+    rv_model.wycofaj_sprzedaz(conn, odrzucona_id)
+
+
+def _zdejmij_ujecie_zastepowanej(conn: sqlite3.Connection, faktura_id: int) -> None:
+    """Faktura `faktura_id` jest zastępczą: zdejmuje ujęcie faktury, którą zastępuje, i całego jej
+    łańcucha. Najpierw odmowa (zamknięty okres, wysłany JPK, rozliczony rozrachunek), potem storno.
+    Wołane przed dekretem zastępczej, więc jej dekret nie powstaje obok ujęcia poprzednika. Brak
+    wskazania (zwykła faktura) nic nie robi."""
+    wiersz = conn.execute(
+        "SELECT zastepuje_fakture_id, numer FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz[0] is None:
+        return
+    _sprawdz_zdjecie_ujecia_odrzuconej(conn, int(wiersz[0]))
+    _zdejmij_ujecie_odrzuconej(conn, int(wiersz[0]), numer_zastepczej=str(wiersz[1]))
+
+
 def wystaw_zadekretuj_i_zasil_rejestr(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -1144,6 +1271,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     offline_przypadek: OfflinePrzypadek | None = None,
     srodowisko: str | None = None,
     zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     gtu: frozenset[str] = frozenset(),
     tp: bool = False,
     konta: Mapping[str, str] | None = None,
@@ -1191,6 +1319,12 @@ def wystaw_zadekretuj_i_zasil_rejestr(
     # a nie zostawić jej tam bez wizualizacji.
     marka = wizualizacja.marka_z_konfiguracji(cfg)
     with operacja(conn, kontekst):
+        # Wznowienie przerwanego szkicu bez flagi idzie po jego zapisanym wskazaniu, tak jak w `faktury.wystaw`.
+        zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
+        if zastepuje_fakture_id is not None:
+            _sprawdz_zdjecie_ujecia_odrzuconej(conn, zastepuje_fakture_id)
+            if potwierdzono_zmiane_daty:
+                _sprawdz_nowy_okres_zastepczej(conn, zastepuje_fakture_id, zbuduj_dane("PROBA").data_sprzedazy)
         wynik = faktury_wystaw.wystaw(
             cfg,
             conn,
@@ -1202,6 +1336,7 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             srodowisko=srodowisko,
             potwierdzono_9a=False,
             zastepuje_fakture_id=zastepuje_fakture_id,
+            potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
             seria=seria,
             zaliczki_ids=zaliczki_ids,
             http=http,
@@ -1245,6 +1380,10 @@ def wystaw_zadekretuj_i_zasil_rejestr(
             dokument_id = _dowod_faktury(
                 conn, encja_typ="faktura_sprzedazy", encja_id=wynik.faktura_id
             )
+            if zastepuje_fakture_id is not None:
+                _zdejmij_ujecie_odrzuconej(
+                    conn, zastepuje_fakture_id, numer_zastepczej=wynik.numer
+                )
             dekret, dekrety_dodatkowe = _zadekretuj_fakture(
                 conn,
                 seria=seria,
@@ -1550,10 +1689,13 @@ def _wymagaj_nierozliczonego_rozrachunku(
     numer: str,
     dekret_glowny_id: int,
     dekret_pomocniczy_id: int | None,
+    czynnosc: str = "korekta",
+    kod: str = "ksiegi.korekta_rozliczona",
 ) -> None:
-    """Korekta FV i ROZ zamienia rozrachunek na nowy. Rozrachunek już rozliczony wpłatą nie ma
-    gdzie wrócić: program nie przenosi wpłat i nie zgaduje alokacji. Rozliczenie samego ROZ
-    (dekret pomocniczy) jest częścią rozrachunku, nie wpłatą, więc go nie liczy."""
+    """Korekta FV i ROZ zamienia rozrachunek na nowy, a zastępcza za odrzuconą zdejmuje go storno.
+    Rozrachunek już rozliczony wpłatą nie ma gdzie wrócić: program nie przenosi wpłat i nie
+    zgaduje alokacji. Rozliczenie samego ROZ (dekret pomocniczy) jest częścią rozrachunku, nie
+    wpłatą, więc go nie liczy."""
     liczba = conn.execute(
         """
         SELECT COUNT(*)
@@ -1567,10 +1709,10 @@ def _wymagaj_nierozliczonego_rozrachunku(
     ).fetchone()[0]
     if liczba:
         raise KsiegiError(
-            f"Rozrachunek faktury {numer} jest już rozliczony wpłatą albo zapłatą, więc korekta "
+            f"Rozrachunek faktury {numer} jest już rozliczony wpłatą albo zapłatą, więc {czynnosc} "
             "nie ma jak przenieść go na nowy dekret. Program nie zgaduje alokacji wpłat. "
-            "Korektę wykonuje się po zdjęciu rozliczenia.",
-            kod="ksiegi.korekta_rozliczona",
+            "Zdejmij rozliczenie przed tą operacją.",
+            kod=kod,
         )
 
 

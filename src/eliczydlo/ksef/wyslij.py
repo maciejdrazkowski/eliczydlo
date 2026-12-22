@@ -14,6 +14,7 @@ import sqlite3
 import time
 from dataclasses import dataclass
 from hashlib import sha256
+from typing import Any
 
 import httpx
 from cryptography.hazmat.primitives import hashes, padding
@@ -30,6 +31,14 @@ from eliczydlo.ksef.auth import SesjaKSeF
 _HTTP_TIMEOUT_S = 30.0
 _POLL_PROBY = 30
 _POLL_ODSTEP_S = 3.0
+
+#: Statusy FAKTURY z `SessionInvoiceStatusResponse` (OpenAPI KSeF), przy których
+#: KSeF mówi wprost, że faktury nie przyjął, więc nie ma jej w rejestrze. Każdy
+#: inny kod ≥ 400 zostawia próbę otwartą: 440 to duplikat (`originalKsefNumber`,
+#: faktura mogła wejść wcześniej), 405 i 550 to przerwanie przetwarzania, 500 to
+#: nieznany błąd, 435 to błąd odszyfrowania po naszej stronie. Dodanie kodu tutaj
+#: musi mieć powód, że faktura nie wchodzi do KSeF.
+_KODY_ODMOWY_FAKTURY = frozenset({410, 415, 430, 450})
 
 
 def nr_ksef_z_sesji(
@@ -86,20 +95,15 @@ class WynikWysylki:
         return self.nr_ksef is not None
 
 
-def _powod_odrzucenia_faktury(
+def _wpis_faktury_z_sesji(
     http: httpx.Client,
     base_url: str,
     sesja: SesjaKSeF,
     session_ref: str,
-    conn: sqlite3.Connection | None = None,
-) -> str | None:
-    """Powód odmowy dla konkretnej faktury albo `None`, gdy KSeF nic o
-    niej nie mówi.
-
-    `None` NIE znaczy „nie odrzucono" — znaczy „nie wiadomo", i po nim
-    jedyną poprawną reakcją jest zostawienie próby otwartej. Zwracanie
-    tu domyślnego „odrzucona" przy niedostępnym API byłoby zaproszeniem
-    do ponownej wysyłki faktury, która w KSeF już jest."""
+    conn: sqlite3.Connection | None,
+) -> dict[str, Any] | None:
+    """Wpis pierwszej faktury sesji (status, numer KSeF) albo `None`, gdy KSeF nie odpowiada
+    albo nie ma w sesji żadnego wpisu."""
     try:
         r = ponawianie.wywolaj_z_ponowieniem(
             lambda: http.get(
@@ -119,8 +123,49 @@ def _powod_odrzucenia_faktury(
     lista = dane.get("invoices") if isinstance(dane, dict) else dane
     if not lista:
         return None
+    wpis: dict[str, Any] = lista[0]
+    return wpis
 
-    wpis = lista[0]
+
+def _oryginal_duplikatu(
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    session_ref: str,
+    conn: sqlite3.Connection | None = None,
+) -> str | None:
+    """Numer KSeF faktury, którą KSeF uznał za duplikat (kod 440, `status.extensions.originalKsefNumber`),
+    albo `None`.
+
+    Numer nie rozstrzyga próby: to, czy wskazana faktura jest TĄ SAMĄ, widać dopiero w aplikacji KSeF,
+    więc program podaje go człowiekowi jako propozycję (patrz komunikat w `wyslij_fakture`)."""
+    wpis = _wpis_faktury_z_sesji(http, base_url, sesja, session_ref, conn)
+    if wpis is None or wpis.get("ksefNumber"):
+        return None
+    status = wpis.get("status") or {}
+    if status.get("code") != 440:
+        return None
+    oryginal = (status.get("extensions") or {}).get("originalKsefNumber")
+    return str(oryginal).strip() if oryginal else None
+
+
+def _powod_odrzucenia_faktury(
+    http: httpx.Client,
+    base_url: str,
+    sesja: SesjaKSeF,
+    session_ref: str,
+    conn: sqlite3.Connection | None = None,
+) -> str | None:
+    """Powód odmowy dla konkretnej faktury albo `None`, gdy KSeF nic o
+    niej nie mówi.
+
+    `None` NIE znaczy „nie odrzucono" — znaczy „nie wiadomo", i po nim
+    jedyną poprawną reakcją jest zostawienie próby otwartej. Zwracanie
+    tu domyślnego „odrzucona" przy niedostępnym API byłoby zaproszeniem
+    do ponownej wysyłki faktury, która w KSeF już jest."""
+    wpis = _wpis_faktury_z_sesji(http, base_url, sesja, session_ref, conn)
+    if wpis is None:
+        return None
     if wpis.get("ksefNumber"):
         # Faktura MA numer KSeF — sesja mogła paść z innego powodu, ale
         # ta faktura nie jest odrzucona.
@@ -130,7 +175,7 @@ def _powod_odrzucenia_faktury(
     kod = status.get("code")
     opis = status.get("description")
     szczegoly = status.get("details")
-    if not isinstance(kod, int) or kod < 400:
+    if not isinstance(kod, int) or kod not in _KODY_ODMOWY_FAKTURY:
         return None
 
     czesci = [f"KSeF {kod}"]
@@ -316,6 +361,21 @@ def wyslij_fakture(
                         http, base_url, sesja, session_ref, conn
                     )
                     if powod is None:
+                        oryginal = _oryginal_duplikatu(
+                            http, base_url, sesja, session_ref, conn
+                        )
+                        if oryginal is not None:
+                            raise KsefError(
+                                "KSeF uznał fakturę za duplikat (kod 440): w KSeF jest już faktura o numerze "
+                                f"{oryginal}. Próba zostaje otwarta. Sama odpowiedź nie mówi, czy to Twoja "
+                                "faktura, więc program nie rozstrzyga jej sam.\n"
+                                "CO ZROBIĆ: otwórz w aplikacji KSeF fakturę o numerze "
+                                f"{oryginal} i porównaj ją z tą, którą wysyłałeś. Jeśli to ta sama faktura, "
+                                "była przyjęta: znajdź id próby (`ksef proby`) i zapisz to poleceniem "
+                                f"`ksef rozstrzygnij-recznie --proba ID --doszla --nr-ksef {oryginal} "
+                                "--potwierdzam --uzasadnienie \"...\"`. Jeśli to inna faktura o tym samym "
+                                "numerze, nie rozstrzygaj jej jako doszłej: numer jest zajęty przez cudzy dokument.",
+                                kod="ksef.duplikat_w_ksef")
                         raise KsefError(
                             f"Sesja KSeF zakończona niepowodzeniem: {dane}", kod="ksef.wyslij")
                     return WynikWysylki(

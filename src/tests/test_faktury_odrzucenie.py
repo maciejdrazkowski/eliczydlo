@@ -21,9 +21,13 @@ from pathlib import Path
 import httpx
 import pytest
 
+from eliczydlo.bledy import FakturyError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
+from eliczydlo.kpir import model as kpir_model
+from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
+from eliczydlo.ksef import dosylka as ksef_dosylka
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
 from eliczydlo.ksef import wyslij as ksef_wyslij
 from eliczydlo.ksef.auth import SesjaKSeF, TokenSesyjny
@@ -353,6 +357,267 @@ def test_faktura_z_numerem_ksef_nie_jest_odrzucona_mimo_bledu_sesji():
             )
             is None
         )
+
+@pytest.mark.parametrize("kod", [410, 415, 430, 450])
+def test_kod_merytoryczny_faktury_to_odmowa(kod):
+    """KSeF odmawia wprost: faktury nie ma w rejestrze, wolno ją uznać za odrzuconą."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"invoices": [{"status": {"code": kod, "description": "Odmowa"}}]}
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        powod = ksef_wyslij._powod_odrzucenia_faktury(
+            client, "https://ksef.test", _sesja_stub(), "SESJA-1"
+        )
+    assert powod is not None and f"KSeF {kod}" in powod
+
+@pytest.mark.parametrize("kod", [405, 435, 440, 500, 550])
+def test_kod_bez_odmowy_faktury_zostawia_probe_otwarta(kod):
+    """440 to duplikat, który mógł wejść wcześniej (`originalKsefNumber`), 500 i 550 to
+    błąd po stronie KSeF, 405 i 435 to przerwanie albo błąd szyfrowania. Żaden nie mówi
+    „nie", więc wynik to „nie wiadomo" (None), a nie odrzucenie."""
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200, json={"invoices": [{"status": {"code": kod, "description": "Brak odmowy"}}]}
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        assert (
+            ksef_wyslij._powod_odrzucenia_faktury(
+                client, "https://ksef.test", _sesja_stub(), "SESJA-1"
+            )
+            is None
+        )
+
+def _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch) -> int:
+    """Faktura offline ujęta w KPiR i rejestrze VAT, potem odrzucona przez dosyłkę."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    _podmien_wysylke(monkeypatch, [])
+    offline = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="offline", srodowisko="test",
+    )
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony()])
+    wyniki = ksef_dosylka.dosylka(cfg, conn, srodowisko="test")
+    assert [w.status for w in wyniki] == ["odrzucona"]
+    return offline.wystawienie.faktura_id
+
+def test_zastepcza_zdejmuje_ujecie_odrzuconej_offline(conn, cfg, monkeypatch):
+    """Faktura offline jest w KPiR i rejestrze VAT od wystawienia. Dosyłka ją odrzuca,
+    więc w KSeF jej nie ma, a zastępcza ma księgować tę samą sprzedaż raz: 100,00 zł netto,
+    nie dwa razy. Sprawdzane: saldo KPiR i jeden wiersz rejestru VAT, już pod zastępczą."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+    zastepcza = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id,
+    )
+
+    kol9 = [Decimal(str(r[0])) for r in conn.execute(
+        "SELECT kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall()]
+    assert sum(kol9) == Decimal("100.00")
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [zastepcza.wystawienie.faktura_id]
+
+def test_zastepcza_zdejmuje_ujecie_calego_lancucha_odrzuconych(conn, cfg, monkeypatch):
+    """F1 offline odrzucona przez dosyłkę: 100,00 zł netto i 23,00 zł VAT w KPiR i rejestrze.
+    F2 zastępuje F1 online i też dostaje odmowę (450), więc nie jest księgowana i nie ma
+    czego zdjąć. F3 zastępuje F2 i zostaje przyjęta. Ujęcie F1 musi zniknąć, bo inaczej sprzedaż
+    wejdzie dwa razy. Ręcznie: KPiR 100,00 zł netto (bez zdjęcia F1 wyszłoby 200,00 zł) i jeden
+    wiersz rejestru VAT z F3."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+
+    _podmien_wysylke(monkeypatch, [_WynikOdrzucony()])
+    with pytest.raises(faktury_wystaw.FakturaOdrzuconaError):
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+            rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id,
+        )
+    druga_id = conn.execute("SELECT id FROM faktura_sprzedazy WHERE numer = 'FV/2026/2'").fetchone()[0]
+
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+    trzecia = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=druga_id,
+    )
+
+    kol9 = [Decimal(str(r[0])) for r in conn.execute(
+        "SELECT kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall()]
+    assert sum(kol9) == Decimal("100.00")
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [trzecia.wystawienie.faktura_id]
+
+def _przerwana_zastepcza_jdg(conn, cfg, monkeypatch) -> tuple[int, int]:
+    """F1 offline ujęta w KPiR i odrzucona. F2 zastępuje F1, wysyłka przerwana, rozstrzygnięcie „nie doszła”:
+    F2 zostaje szkicem (status 'robocza') z zapisanym wskazaniem na F1. Zwraca (id F1, id F2)."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    druga_id = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane,
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="offline", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id,
+    ).faktura_id
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'robocza' WHERE id = ?", (druga_id,))
+    conn.commit()
+    return odrzucona_id, druga_id
+
+
+def _sprawdz_jedna_sprzedaz_jdg(conn, odrzucona_id: int, druga_id: int) -> None:
+    """100,00 zł netto w KPiR (storno F1 zdejmuje jej 100, zastępcza dodaje 100), jeden wiersz rejestru,
+    zapisane wskazanie zastępczej na F1."""
+    kol9 = [Decimal(str(r[0])) for r in conn.execute(
+        "SELECT kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall()]
+    assert sum(kol9) == Decimal("100.00")
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [druga_id]
+    assert conn.execute(
+        "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (druga_id,)
+    ).fetchone()[0] == odrzucona_id
+
+
+def test_wznowienie_przerwanej_zastepczej_z_flaga_przechodzi(conn, cfg, monkeypatch):
+    """Szkic zastępczej wznawiany z `--zastepuje` przechodzi. Wcześniej szkic liczył się jako druga zastępcza
+    i odmowa brzmiała „ma już fakturę zastępczą”. Wznowiony szkic dostaje to samo id.
+
+    MUTACJA-DOWOD: bez `id IS NOT ?` w `_sprawdz_zastepowana` wznowienie odmawia „ma już fakturę zastępczą”."""
+    odrzucona_id, druga_id = _przerwana_zastepcza_jdg(conn, cfg, monkeypatch)
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+
+    wznowiona = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wznowienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id,
+    )
+
+    assert wznowiona.wystawienie.faktura_id == druga_id
+    _sprawdz_jedna_sprzedaz_jdg(conn, odrzucona_id, druga_id)
+
+
+def test_wznowienie_bez_flagi_zachowuje_wskazanie_i_zdejmuje_ujecie(conn, cfg, monkeypatch):
+    """Wznowienie bez `--zastepuje` nie kasuje zapisanego wskazania, więc ujęcie F1 zdejmuje się tak samo
+    jak przy fladze: 100,00 zł netto, a nie 200,00 zł.
+
+    MUTACJA-DOWOD: bez `zastepowana_wystawienia` wskazanie zapisze się jako NULL, F1 zostaje w KPiR (200,00 zł)."""
+    odrzucona_id, druga_id = _przerwana_zastepcza_jdg(conn, cfg, monkeypatch)
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+
+    wznowiona = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane,
+        kontekst=kontekst_testowy("wznowienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+    )
+
+    assert wznowiona.wystawienie.faktura_id == druga_id
+    _sprawdz_jedna_sprzedaz_jdg(conn, odrzucona_id, druga_id)
+
+
+def test_zastepcza_z_inna_data_sprzedazy_odmawia_przed_numerem(conn, cfg, monkeypatch):
+    """Sprzedaż 25.08.2026, odrzucona offline. Zastępcza wystawiona 2.09.2026 z samą datą wystawienia
+    (domyślna w CLI) przeniosłaby sprzedaż do września: odmowa przed numerem, bez nowej faktury i bez KSeF."""
+    from dataclasses import replace
+
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+
+    def _zbuduj_dane_wrzesniowe(numer: str) -> DaneFaktury:
+        return replace(_zbuduj_dane(numer), data_wystawienia=date(2026, 9, 2), data_sprzedazy=date(2026, 9, 2))
+
+    _podmien_wysylke(monkeypatch, [])
+    with pytest.raises(FakturyError, match="różni się od daty sprzedaży") as blad:
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane_wrzesniowe,
+            kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+            rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id,
+        )
+    assert "2026-08-25" in str(blad.value), "odmowa ma podać datę, którą trzeba wpisać"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == przed
+
+def _zbuduj_dane_wrzesniowe_jdg(numer: str) -> DaneFaktury:
+    from dataclasses import replace
+
+    return replace(_zbuduj_dane(numer), data_wystawienia=date(2026, 9, 2), data_sprzedazy=date(2026, 9, 2))
+
+
+def test_zastepcza_z_inna_data_po_potwierdzeniu_przenosi_sprzedaz_miedzy_miesiacami(conn, cfg, monkeypatch):
+    """Sprzedaż 25.08.2026, odrzucona offline i ujęta w sierpniu (100,00 zł netto). Zastępcza z datą 2.09.2026
+    po jawnym potwierdzeniu: storno zdejmuje 100,00 zł w sierpniu, zastępcza dodaje 100,00 zł we wrześniu.
+
+    MUTACJA-DOWOD: bez `potwierdzono_zmiane_daty` wywołanie kończy się odmową (jak w teście wyżej)."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+
+    zastepcza = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane_wrzesniowe_jdg,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id, potwierdzono_zmiane_daty=True,
+    )
+
+    miesiace: dict[str, Decimal] = {}
+    for miesiac, kol9 in conn.execute(
+        "SELECT miesiac, kol9_wartosc_sprzedanych_towarow FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy'"
+    ).fetchall():
+        miesiace[miesiac] = miesiace.get(miesiac, Decimal("0")) + Decimal(str(kol9))
+    assert miesiace == {"2026-08": Decimal("0"), "2026-09": Decimal("100.00")}
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [zastepcza.wystawienie.faktura_id]
+
+
+def test_zastepcza_z_inna_data_bez_ujecia_nie_wymaga_potwierdzenia(conn, cfg, monkeypatch):
+    """Odrzucona online nie była ujmowana (ani KPiR, ani rejestr, ani dekret), więc zmiana daty nie przenosi
+    żadnej sprzedaży między okresami i zastępcza przechodzi bez potwierdzenia.
+
+    MUTACJA-DOWOD: z warunkiem „bez ujęcia” wymaganym zawsze odmowa wróci i test padnie."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 7, 14), wartosc=Decimal("0"))
+    odrzucona_id = faktury_wystaw.wystaw(
+        cfg, conn, _zbuduj_dane,
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="offline", srodowisko="test",
+    ).faktura_id
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE id = ?", (odrzucona_id,))
+    conn.commit()
+    _podmien_wysylke(monkeypatch, [_WynikPrzyjety()])
+
+    zastepcza = uslugi_faktury.wystaw_i_zaksieguj(
+        cfg, conn, _zbuduj_dane_wrzesniowe_jdg,
+        kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+        rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+        zastepuje_fakture_id=odrzucona_id,
+    )
+
+    assert zastepcza.wystawienie.faktura_id != odrzucona_id
+    rejestr = [r[0] for r in conn.execute("SELECT faktura_sprzedazy_id FROM rejestr_vat_sprzedaz").fetchall()]
+    assert rejestr == [zastepcza.wystawienie.faktura_id]
+
+
+def test_zastepcza_odmawia_przed_numerem_gdy_miesiac_ujecia_zamkniety(conn, cfg, monkeypatch):
+    """Zdjęcie ujęcia w zamkniętym miesiącu KPiR nie może się udać po wysyłce do KSeF,
+    więc odmowa idzie PRZED rezerwacją numeru: żadnej nowej faktury, żadnego wywołania KSeF."""
+    odrzucona_id = _offline_odrzucona_w_dosylce(conn, cfg, monkeypatch)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+    przed = conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0]
+
+    _podmien_wysylke(monkeypatch, [])
+    with pytest.raises(FakturyError, match="zamkniętym miesiącu"):
+        uslugi_faktury.wystaw_i_zaksieguj(
+            cfg, conn, _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie", nip="1122003017"),
+            rok=2026, nabywca_nip=_NIP_NABYWCY, tryb="online", srodowisko="test",
+            zastepuje_fakture_id=odrzucona_id,
+        )
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == przed
 
 def _repo_z_odrzucona(tmp_path: Path) -> Path:
     """Odrzucona faktura wprost w bazie — ten test sprawdza powłokę, nie

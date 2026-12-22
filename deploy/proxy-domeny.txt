@@ -23,6 +23,10 @@ test-e-dokumenty.mf.gov.pl
 wzorzec:mf-magazyn-jpk
 wzorzec:mf-magazyn-jpk-tst
 
+# e-Deklaracje, bramka testowa (edeklaracje/bramka.py ADRES_TEST). Produkcja nie ma adresu w ADRESY,
+# więc hosta produkcyjnego tu nie ma.
+test-bramka.edeklaracje.gov.pl
+
 # Biała lista podatników VAT (kontrahenci/bialalista.py _BASE_URL, _BASE_URL_RACHUNEK)
 wykazpodatnikowvat.mf.gov.pl
 # GitHub Releases (uslugi/aktualizacje.py _URL_NAJNOWSZE_WYDANIE)

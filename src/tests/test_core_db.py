@@ -253,6 +253,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0254_estonski_status_roku",
         "0260_zbior_pozycji_spisu",
         "0274_poprawki_core_h01",
+        "0277_srodowisko_offline",
         "0278_faktura_import_nabywca_bez_nip",
         "0280_roznica_kursowa_zaplaty_czesciowe",
         "0282_czynnosc_pozyczka_wspolnika",

@@ -150,7 +150,7 @@ class WynikWystawienia:
     ostrzezenia_limitu_vat: list[str] = field(default_factory=list)
 
 
-def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:
+def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int, *, wznawiany_id: int | None) -> None:
     """Zastępować wolno WYŁĄCZNIE fakturę odrzuconą i tylko raz.
 
     Bez pierwszego warunku dałoby się „zastąpić" fakturę przyjętą przez
@@ -168,14 +168,110 @@ def _sprawdz_zastepowana(conn: sqlite3.Connection, faktura_id: int) -> None:
             f"Faktura {numer} ma status '{status}', nie 'odrzucona'. Zastępcza "
             "faktura jest wyjściem po odmowie KSeF — nie sposobem na "
             "poprawienie faktury, która w KSeF jest.", kod="faktury.wystaw_faktury")
+    # Wznawiany szkic sam wskazuje tę fakturę, więc nie liczy się jako druga zastępcza. `IS NOT` z NULL
+    # działa tu jak "nie wyklucza nic".
     juz = conn.execute(
-        "SELECT numer FROM faktura_sprzedazy WHERE zastepuje_fakture_id = ?",
-        (faktura_id,),
+        "SELECT numer FROM faktura_sprzedazy WHERE zastepuje_fakture_id = ? AND id IS NOT ?",
+        (faktura_id, wznawiany_id),
     ).fetchone()
     if juz is not None:
         raise FakturyError(
             f"Faktura {numer} ma już fakturę zastępczą ({juz[0]}). Druga "
             "oznaczałaby dwa przychody z jednej sprzedaży.", kod="faktury.wystaw_faktury")
+
+
+def zastepowana_wystawienia(
+    conn: sqlite3.Connection, rok: int, seria: numeracja.Seria, zastepuje_fakture_id: int | None
+) -> int | None:
+    """Faktura odrzucona, którą zastąpi to wystawienie. Wznowienie przerwanego szkicu bez flagi
+    `--zastepuje` bierze wskazanie zapisane w szkicu i go nie kasuje. Wskazanie innej faktury niż
+    zapisana odmawia, bo szkic nie może zastępować dwóch faktur. Funkcja jest wołana przed kontrolami
+    usług, żeby zdjęcie ujęcia i odmowy liczyły się z tym samym wskazaniem, które zapisze szkic."""
+    szkic = numeracja.niedokonczony_szkic(conn, rok, seria)
+    if szkic is None:
+        return zastepuje_fakture_id
+    zapisane = conn.execute(
+        "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
+    ).fetchone()[0]
+    if zapisane is None:
+        return zastepuje_fakture_id
+    if zastepuje_fakture_id is None or zastepuje_fakture_id == zapisane:
+        return int(zapisane)
+    raise FakturyError(
+        f"Szkic {szkic.numer} zastępuje już fakturę id={zapisane}. Nie wznowię go jako zastępcy "
+        f"faktury id={zastepuje_fakture_id}: program nie zgaduje, którą sprzedaż zastępuje szkic.",
+        kod="faktury.wystaw_faktury")
+
+
+def lancuch_odrzuconych(conn: sqlite3.Connection, odrzucona_id: int) -> list[int]:
+    """`odrzucona_id` i wszystkie faktury, które ona zastępowała, idąc w górę `zastepuje_fakture_id`.
+
+    Zastępcza za zastępczą odrzuconą (F3 za F2, a F2 za F1) musi zdjąć ujęcie także F1. F2 była
+    odrzucona online, więc nigdy nie została zaksięgowana i sama nie ma czego zdjąć. Wspólne dla toru
+    JDG (`uslugi.faktury`) i spółki (`uslugi.ksiegi_dokumenty`)."""
+    wynik: list[int] = []
+    biezaca: int | None = odrzucona_id
+    while biezaca is not None:
+        wynik.append(biezaca)
+        wiersz = conn.execute(
+            "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (biezaca,)
+        ).fetchone()
+        biezaca = None if wiersz is None else wiersz[0]
+    return wynik
+
+
+def _lancuch_ma_ujecie(conn: sqlite3.Connection, odrzucona_id: int) -> bool:
+    """Czy odrzucona albo któraś z faktur, które zastąpiła, jest ujęta: wpis KPiR, wiersz rejestru VAT
+    albo czynny dekret. Bez ujęcia zmiana daty sprzedaży nie przenosi żadnej sprzedaży między okresami."""
+    for id_faktury in lancuch_odrzuconych(conn, odrzucona_id):
+        ujeta = conn.execute(
+            "SELECT EXISTS(SELECT 1 FROM kpir_wpis WHERE zrodlo_typ = 'faktura_sprzedazy' AND zrodlo_id = ?) "
+            "OR EXISTS(SELECT 1 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?) "
+            "OR EXISTS(SELECT 1 FROM dokument AS dok JOIN dekret AS d ON d.dokument_id = dok.id "
+            "WHERE dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ? "
+            "AND d.storno_do_dekretu_id IS NULL AND d.status IN ('roboczy', 'zatwierdzony'))",
+            (id_faktury, id_faktury, id_faktury),
+        ).fetchone()[0]
+        if ujeta:
+            return True
+    return False
+
+
+def sprawdz_date_zastepczej(
+    conn: sqlite3.Connection,
+    odrzucona_id: int,
+    data_sprzedazy: date,
+    *,
+    potwierdzono_zmiane_daty: bool,
+) -> None:
+    """Zastępcza z inną datą sprzedaży niż odrzucona. Gdy łańcuch ma ujęcie, storno wpada w miesiąc
+    odrzuconej, a nowe ujęcie w miesiąc `data_sprzedazy`, czyli sprzedaż przechodzi między okresami. Taka
+    zmiana wymaga jawnego potwierdzenia (`potwierdzono_zmiane_daty`), a bez niego odmowa idzie PRZED
+    rezerwacją numeru. Bez ujęcia w łańcuchu zmiana daty nie przesuwa żadnego okresu i nie wymaga potwierdzenia."""
+    wiersz = conn.execute(
+        "SELECT numer, data_sprzedazy FROM faktura_sprzedazy WHERE id = ?", (odrzucona_id,)
+    ).fetchone()
+    numer, dzien_odrzuconej = wiersz[0], wiersz[1]
+    if dzien_odrzuconej is None:
+        raise FakturyError(
+            f"Faktura odrzucona {numer} nie ma zapisanej daty sprzedaży, więc zastępczej nie ma z czym "
+            "porównać. Program nie zgaduje daty.",
+            kod="faktury.zastepcza_inna_data_sprzedazy",
+        )
+    if dzien_odrzuconej != data_sprzedazy.isoformat():
+        if not _lancuch_ma_ujecie(conn, odrzucona_id):
+            return
+        if potwierdzono_zmiane_daty:
+            return
+        raise FakturyError(
+            f"Data sprzedaży zastępczej ({data_sprzedazy.isoformat()}) różni się od daty sprzedaży "
+            f"faktury odrzuconej {numer} ({dzien_odrzuconej}), a odrzucona jest ujęta w księgach. Zastępcza "
+            "przeniosłaby sprzedaż do innego okresu, więc wymaga jawnego potwierdzenia.\n"
+            f"CO ZROBIĆ: jeśli właściwa jest data {dzien_odrzuconej}, wystaw zastępczą z "
+            f"--data-sprzedazy {dzien_odrzuconej}. Jeśli właściwa jest {data_sprzedazy.isoformat()}, "
+            "dodaj --potwierdzam-zmiane-daty-sprzedazy (program sprawdzi zamknięte okresy i wysłany JPK dla obu miesięcy).",
+            kod="faktury.zastepcza_inna_data_sprzedazy",
+        )
 
 
 def _rachunek_wlasny_domyslny(conn: sqlite3.Connection) -> tuple[str, str | None]:
@@ -369,6 +465,7 @@ def wystaw(
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
     zastepuje_fakture_id: int | None = None,
+    potwierdzono_zmiane_daty: bool = False,
     seria: numeracja.Seria = "FV",
     koryguje_fakture_id: int | None = None,
     typ_korekty: int | None = None,
@@ -430,8 +527,14 @@ def wystaw(
     )
     rachunek_iban, rachunek_bank = _rachunek_wlasny_domyslny(conn)
 
+    # Wznowienie przerwanego szkicu bez flagi bierze jego zapisane wskazanie (`zastepowana_wystawienia`).
+    szkic_przed_numerem = numeracja.niedokonczony_szkic(conn, rok, seria)
+    zastepuje_fakture_id = zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
     if zastepuje_fakture_id is not None:
-        _sprawdz_zastepowana(conn, zastepuje_fakture_id)
+        _sprawdz_zastepowana(
+            conn, zastepuje_fakture_id,
+            wznawiany_id=None if szkic_przed_numerem is None else szkic_przed_numerem.id,
+        )
 
     # Walidacja przypadku PRZED rezerwacją numeru (reguła twarda 8):
     # oba warunki są znane bez numeru i bez budowy XML, więc złe użycie
@@ -461,6 +564,11 @@ def wystaw(
     _sprawdz_zaliczki_do_rozliczenia(conn, seria, zaliczki_ids)
     probe = zbuduj_dane(f"{seria}/{rok}/0")
     _sprawdz_zgodnosc_serii(probe, seria, typ_korekty)
+    if zastepuje_fakture_id is not None:
+        sprawdz_date_zastepczej(
+            conn, zastepuje_fakture_id, probe.data_sprzedazy,
+            potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
+        )
     metoda_kasowa = _sprawdz_metode_kasowa_faktury(conn, probe)
     if metoda_kasowa and seria in ("ZAL", "ROZ"):
         raise FakturyError(
@@ -722,9 +830,12 @@ def wystaw(
         )
 
     if tryb == "offline":
+        # Środowisko zapisane przy wystawieniu: dosyłka wyśle fakturę tylko tam.
+        srodowisko_offline = srodowisko or cfg.ksef_srodowisko_domyslne
         with transakcja(conn):
             conn.execute(
-                "UPDATE faktura_sprzedazy SET status = 'offline' WHERE id = ?", (szkic.id,)
+                "UPDATE faktura_sprzedazy SET status = 'offline', srodowisko_offline = ? WHERE id = ?",
+                (srodowisko_offline, szkic.id),
             )
             dziennik.zapisz(
                 conn,

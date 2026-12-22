@@ -17,6 +17,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QMessageBox,
     QPushButton,
     QTableView,
@@ -69,6 +70,7 @@ _POL_WEZWANIE_WYSTAW = "faktury_sprzedazy_wezwanie_wystaw"
 _POL_RAPORT_KASY = "faktury_sprzedazy_raport_kasy"
 _POL_DOSYLKA = "faktury_sprzedazy_dosylka"
 _POL_PRZYPADEK = "faktury_sprzedazy_przypadek_offline"
+_POL_SRODOWISKO = "faktury_sprzedazy_srodowisko_offline"
 _POL_ZAPLATA_KASOWA = "faktury_sprzedazy_zaplata_kasowa"
 
 
@@ -155,6 +157,11 @@ class EkranFakturySprzedazy(QWidget):
             "w środowisku z ustawień okna. Potwierdzenie pokazuje środowisko przed wysyłką."
         )
         self._przycisk_przypadek = QPushButton("Przypadek offline…")
+        self._przycisk_srodowisko = QPushButton("Środowisko offline…")
+        self._przycisk_srodowisko.setToolTip(
+            "Dla zaznaczonej faktury offline bez zapisanego środowiska KSeF (sprzed migracji 0277): "
+            "wybierasz, w którym środowisku ją wystawiono. Program nie zgaduje, a zapisanego nie zmienia."
+        )
         self._przycisk_przypadek.setEnabled(False)
         self._przycisk_przypadek.setToolTip(
             "Dla zaznaczonej faktury offline: awaria, niedostępność albo komunikat i data zakończenia "
@@ -238,6 +245,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_raport_kasy)
         pasek.addWidget(self._przycisk_dosylka)
         pasek.addWidget(self._przycisk_przypadek)
+        pasek.addWidget(self._przycisk_srodowisko)
         pasek.addWidget(self._przycisk_zaplata_kasowa)
         pasek.addStretch()
         pasek.addWidget(self._przycisk_odswiez)
@@ -293,6 +301,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_raport_kasy.clicked.connect(self._dodaj_raport_kasy)
         self._przycisk_dosylka.clicked.connect(self._doslij_do_ksef)
         self._przycisk_przypadek.clicked.connect(self._przypadek_offline)
+        self._przycisk_srodowisko.clicked.connect(self._srodowisko_offline)
         self._przycisk_zaplata_kasowa.clicked.connect(self._zaplata_kasowa)
         self._tabela.selectionModel().selectionChanged.connect(self._selekcja_zmieniona)
 
@@ -394,6 +403,12 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_PRZYPADEK:
             self._pokaz_wynik_przypadku(wynik)
             self.odswiez()
+        if id_polecenia == _POL_SRODOWISKO:
+            QMessageBox.information(
+                self, "Środowisko offline", f"Zapisano środowisko {wynik} dla zaznaczonej faktury."
+                " Dosyłka wyśle ją tylko do tego środowiska.",
+            )
+            self.odswiez()
         if id_polecenia == _POL_ZAPLATA_KASOWA:
             QMessageBox.information(
                 self,
@@ -433,6 +448,8 @@ class EkranFakturySprzedazy(QWidget):
             zdanie = f"{wynik.numer}: {wynik.status}"
             if wynik.nr_ksef:
                 zdanie += f", numer KSeF {wynik.nr_ksef}"
+            if wynik.powod_pominiecia:
+                zdanie += f" (pominięta: {wynik.powod_pominiecia})"
             if wynik.powod_odrzucenia:
                 zdanie += f" ({wynik.powod_odrzucenia})"
             wiersze.append(zdanie)
@@ -464,6 +481,40 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Przypadek trybu offline faktury {wiersz.numer}",
             offline_przypadek=przypadek,
             zakonczono=zakonczono,
+        )
+
+    def _srodowisko_offline(self) -> None:
+        """Środowisko KSeF zaznaczonej faktury offline: ta sama funkcja co `ksef srodowisko-offline`.
+        Pierwsza pozycja to „wybierz”, nie środowisko, więc Enter bez wyboru nic nie zapisuje. Anulowanie
+        też nic nie zapisuje. Zapis można poprawić, dopóki faktura nie została wysłana."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or wiersz.status != "offline":
+            return
+        srodowisko, ok = QInputDialog.getItem(
+            self,
+            "Środowisko offline",
+            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? Zapis można poprawić, "
+            "dopóki faktura nie została wysłana.",
+            ["(wybierz środowisko)", "test", "prod"],
+            0,
+            False,
+        )
+        if not ok:
+            return
+        if srodowisko not in ("test", "prod"):
+            QMessageBox.information(
+                self, "Środowisko offline", "Nic nie zapisano. Wybierz test albo prod."
+            )
+            return
+        self._zlecenia_w_locie += 1
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_SRODOWISKO,
+            polecenia.ustaw_srodowisko_offline,
+            faktura_id=wiersz.id,
+            opis=f"Środowisko offline faktury {wiersz.numer}",
+            srodowisko=srodowisko,
         )
 
     def _pokaz_wynik_przypadku(self, wynik) -> None:
@@ -613,6 +664,9 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_email.setEnabled(not self._zajety and wiersz is not None)
         self._przycisk_wezwanie.setEnabled(not self._zajety and wiersz is not None)
         self._przycisk_przypadek.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.status == "offline"
+        )
+        self._przycisk_srodowisko.setEnabled(
             not self._zajety and wiersz is not None and wiersz.status == "offline"
         )
         self._przycisk_zaplata_kasowa.setEnabled(not self._zajety and wiersz is not None)

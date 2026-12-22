@@ -19,7 +19,8 @@ from typing import Any
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.web.formaty import tekst
 
-Podsumowanie = Callable[[dict[str, Any]], list[str]]
+#: Wynik zadania bywa słownikiem (większość rodzajów) albo listą (`ksef_dosylka`: partia pozycji).
+Podsumowanie = Callable[[Any], list[str]]
 
 
 def _lista(wartosc: Any) -> list[Any]:
@@ -267,6 +268,32 @@ def _aktualizacja_sprawdz(wynik: dict[str, Any]) -> list[str]:
     return [f"Program jest aktualny (wersja {lokalna})."]
 
 
+def _ksef_dosylka(wynik: Any) -> list[str]:
+    """Partia dosyłki: faktury pominięte z powodem (tak jak CLI: `POMINIĘTO fakturę`), reszta po statusie.
+
+    Pominięta faktura nie idzie do KSeF i zostaje offline. Bez tej linii strona pokazywała samo "wykonane"
+    i powód z polem JSON, a poprawka środowiska była niewidoczna."""
+    linie: list[str] = []
+    for pozycja in _lista(wynik):
+        if not isinstance(pozycja, dict):
+            continue
+        d = pozycja.get("dosylka") or {}
+        numer = tekst(d.get("numer"))
+        if d.get("status") == "pominieta":
+            linie.append(
+                f"POMINIĘTO fakturę {numer} (id={tekst(d.get('faktura_id'))}): {tekst(d.get('powod_pominiecia'))}"
+            )
+        elif d.get("status") == "odrzucona":
+            linie.append(f"Faktura {numer}: odrzucona przez KSeF: {tekst(d.get('powod_odrzucenia'))}")
+        else:
+            linie.append(
+                f"Faktura {numer}: status {tekst(d.get('status'))}, "
+                f"numer KSeF: {tekst(d.get('nr_ksef')) or '(brak)'}."
+            )
+        linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in _lista(d.get("ostrzezenia_bezpieczenstwa"))]
+    return linie
+
+
 PODSUMOWANIA: dict[str, Podsumowanie] = {
     "edeklaracje_status_test": _edeklaracje_status_test,
     "edeklaracje_wyslij_test_z_konfiguracji": _edeklaracje_status_test,
@@ -279,6 +306,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "kontrahent_gus_sprawdz": _kontrahent_gus_sprawdz,
     "kontrahent_vies_sprawdz": _kontrahent_vies_sprawdz,
     "rachunek_dostawcy_sprawdz": _rachunek_dostawcy_sprawdz,
+    "ksef_dosylka": _ksef_dosylka,
     "ksef_pull": _ksef_pull,
     "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,
     "ksef_wniosek_certyfikat": _ksef_wniosek_certyfikat,
@@ -296,4 +324,4 @@ def podsumuj(rodzaj: str, wynik: dict[str, Any] | None) -> list[str]:
     if funkcja is None or not isinstance(wynik, dict) or "wynik" not in wynik:
         return []
     zawartosc = wynik["wynik"]
-    return funkcja(zawartosc) if isinstance(zawartosc, dict) else []
+    return funkcja(zawartosc) if isinstance(zawartosc, (dict, list)) else []

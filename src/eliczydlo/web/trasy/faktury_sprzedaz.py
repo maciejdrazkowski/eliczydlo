@@ -1224,6 +1224,7 @@ def _strona_szczegolow(
             "token_zadekretuj": operacje.nowy_token(),
             "token_email": operacje.nowy_token(),
             "token_przypadek": operacje.nowy_token(),
+            "token_srodowisko": operacje.nowy_token(),
         },
         status=status,
     )
@@ -1282,6 +1283,34 @@ def przypadek_offline(
 
         wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_przypadek", token_operacji, wykonaj)
         opis, kod = widok_wyniku(wynik, stan, f"Przypadek trybu offline, faktura {w.numer}")
+        return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/srodowisko-offline")
+def srodowisko_offline(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    srodowisko: str = Form(""),
+) -> Response:
+    """Zapis środowiska KSeF faktury offline, której go brakuje (wiersz sprzed migracji 0277), ta sama
+    funkcja co `ksef srodowisko-offline`. Pole bez wartości domyślnej: program nie zgaduje środowiska.
+    Odmowa usługi (np. zapisane środowisko) wraca pełną stroną z kodem 409 i nic nie zapisuje."""
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+
+        def wykonaj() -> dict[str, Any]:
+            zapisane = polecenia.ustaw_srodowisko_offline(
+                kon.cfg,
+                kon.conn,
+                faktura_id=faktura_id,
+                srodowisko=srodowisko.strip(),
+                kontekst=kon.kontekst(f"strona: środowisko offline faktury {w.numer}"),
+            )
+            return {"tekst": f"Faktura {w.numer}: zapisano środowisko {zapisane}. Dosyłka wyśle ją tylko tam."}
+
+        wynik, stan = operacje.jednorazowo(kon.ust, "sprzedaz_srodowisko_offline", token_operacji, wykonaj)
+        opis, kod = widok_wyniku(wynik, stan, f"Środowisko offline, faktura {w.numer}")
         return _strona_szczegolow(request, kon, faktura_id, wynik=opis, status=kod)
 
 
