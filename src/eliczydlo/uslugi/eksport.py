@@ -19,6 +19,7 @@ import sqlite3
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from eliczydlo.bledy import BazaError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import plik_wyniku
 from eliczydlo.core.pliki import pisarz_csv, zapisz_atomowo
@@ -78,7 +79,23 @@ def zestawienie_okresu_do_eksportu(
 def eksportuj_po_zmianie(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> list[Path]:
     """Eksport deterministyczny do `dane/eksport/`, gotowy do commita w
     gicie. Zwraca listę zapisanych plików (wołający — CLI albo GUI —
-    decyduje, jak je pokazać użytkownikowi; ta funkcja nic nie drukuje)."""
+    decyduje, jak je pokazać użytkownikowi; ta funkcja nic nie drukuje).
+
+    Eksport idzie zwykle po zatwierdzeniu zapisu w bazie, więc odmowa w jego trakcie nie znaczy, że nic nie zapisano.
+    Wychodzi jako `BazaError`: strona nie pozwala wtedy ponowić operacji z tego samego formularza
+    (`web.operacje.jednorazowo`), a odmowy sprzed zapisu zostają zwykłymi odmowami."""
+    try:
+        return _eksportuj_pliki(cfg, conn, rok)
+    except BazaError:
+        raise
+    except (RuntimeError, ValueError) as blad:
+        raise BazaError(
+            f"Eksport plików księgi nie powstał: {blad} Zanim powtórzysz operację, sprawdź, czy jest już zapisana.",
+            kod="eksport.po_zapisie",
+        ) from blad
+
+
+def _eksportuj_pliki(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> list[Path]:
     from eliczydlo.core import eksport as core_eksport
     from eliczydlo.rejestr_vat import eksport as rv_eksport
     from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
@@ -180,7 +197,7 @@ def _eksportuj_dziennik_okresu(
             for zapis in ksiegi_dziennik.zapisy(conn, dekret["id"]):
                 writer.writerow(
                     [
-                        dekret["numer"],
+                        "" if dekret["nr_w_dzienniku"] is None else dekret["nr_w_dzienniku"],
                         dekret["data_operacji"],
                         dekret["status"],
                         zapis["konto_numer"],

@@ -123,7 +123,9 @@ def test_koniec_udzialu_w_roku_blokuje_zaliczki_po_nim(cfg, conn):
     assert blad.value.kod == "spolka.zmiana_wspolnikow_w_okresie"
 
 
-def test_zakonczenie_w_roku_z_zaliczkami_odmawia_i_nic_nie_zapisuje(cfg, conn):
+def test_zakonczenie_w_policzonym_miesiacu_odmawia_i_nic_nie_zapisuje(cfg, conn):
+    # Zaliczka za styczeń 2027 jest policzona, a koniec 15.01.2027 zmienia jej podstawę. Odmowa wskazuje polecenie
+    # cofnięcia, bo sama zmiana nie cofa zapisanych zaliczek.
     _przychod(conn, "2027-01", "20000.00")
     _dodaj(cfg, conn, "Wspólnik A", "1/2")
     _dodaj(cfg, conn, "Wspólnik B", "1/2")
@@ -135,10 +137,11 @@ def test_zakonczenie_w_roku_z_zaliczkami_odmawia_i_nic_nie_zapisuje(cfg, conn):
             conn,
             kontekst=kontekst_testowy("test okresów wspólników"),
             wspolnik_id=1,
-            obowiazuje_do="2027-06-30",
+            obowiazuje_do="2027-01-15",
         )
 
     assert blad.value.kod == "spolka.zaliczka_juz_policzona"
+    assert "spolka zaliczki cofnij --miesiac RRRR-MM" in str(blad.value)
     assert _koniec_udzialu(conn, 1) is None
 
 
@@ -339,20 +342,51 @@ def test_koniec_w_ostatnim_dniu_roku_z_zaliczkami_przechodzi(cfg, conn):
     assert _koniec_udzialu(conn, 1) == "2027-12-31"
 
 
-def test_koniec_w_trakcie_roku_z_zaliczkami_odmawia(cfg, conn):
+def test_koniec_po_ostatnim_policzonym_miesiacu_przechodzi(cfg, conn):
+    # Zaliczka tylko za styczeń 2027. Koniec 30.06.2027 zmienia dopiero miesiące po styczniu, więc przechodzi.
+    # (Dawna reguła porównywała cały rok i odmawiała.)
     _dwoch_od_2026_z_zaliczka_w_2027(cfg, conn)
+
+    uslugi_spolka.zakoncz_wspolnika_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("test okresów wspólników"),
+        wspolnik_id=1,
+        obowiazuje_do="2027-06-30",
+    )
+
+    assert _koniec_udzialu(conn, 1) == "2027-06-30"
+
+
+def test_zaliczki_do_maja_nie_blokuja_konca_30_06_a_blokuja_30_04(cfg, conn):
+    # Zaliczki za styczeń-maj 2027 policzone, wspólnik B wychodzi. Koniec 30.04 zmieniłby maj (B poza maj),
+    # więc odmawia; koniec 30.06 zmienia tylko czerwiec i dalej, więc przechodzi.
+    _dodaj(cfg, conn, "Wspólnik A", "1/2", od="2026-01-01")
+    _dodaj(cfg, conn, "Wspólnik B", "1/2", od="2026-01-01")
+    for miesiac in ("2027-01", "2027-02", "2027-03", "2027-04", "2027-05"):
+        _przychod(conn, miesiac, "20000.00")
+        _policz(cfg, conn, miesiac)
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         uslugi_spolka.zakoncz_wspolnika_z_napisu(
             cfg,
             conn,
             kontekst=kontekst_testowy("test okresów wspólników"),
-            wspolnik_id=1,
-            obowiazuje_do="2027-06-30",
+            wspolnik_id=2,
+            obowiazuje_do="2027-04-30",
         )
-
     assert blad.value.kod == "spolka.zaliczka_juz_policzona"
-    assert _koniec_udzialu(conn, 1) is None
+    assert "2027-05" in str(blad.value)
+    assert _koniec_udzialu(conn, 2) is None
+
+    uslugi_spolka.zakoncz_wspolnika_z_napisu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("test okresów wspólników"),
+        wspolnik_id=2,
+        obowiazuje_do="2027-06-30",
+    )
+    assert _koniec_udzialu(conn, 2) == "2027-06-30"
 
 
 def test_koniec_2026_12_31_przy_zaliczkach_z_2027_odmawia(cfg, conn):

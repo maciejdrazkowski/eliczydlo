@@ -34,8 +34,14 @@ def podstawa_opodatkowania_grosze(kapital_grosze: int, oplaty_grosze: int) -> in
 def _podstawa_zl(podstawa_grosze: int) -> Decimal:
     """Podstawa opodatkowania w pełnych złotych, od której liczy się stawkę i próg zakupu.
     Ordynacja podatkowa, art. 63 § 1: „końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki
-    kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”. Dotyczy wszystkich czynności tego modułu."""
+    kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”. Stawkę i próg zakupu ruchomości liczy się od tej podstawy."""
     return (Decimal(podstawa_grosze) / Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+
+def _kwota_zl(kwota_grosze: int) -> Decimal:
+    """Kwota w złotych z groszami, bez zaokrąglenia. Próg zwolnienia pożyczki to „nie przekracza 1000 zł”
+    (art. 9 pkt 10 lit. d), więc 1000,01 zł jest już ponad próg, a zaokrąglenie by to zatarło."""
+    return Decimal(kwota_grosze) / Decimal(100)
 
 
 def podatek_od_umowy_spolki(kapital_grosze: int, oplaty_grosze: int, na_dzien: date) -> int:
@@ -57,8 +63,9 @@ POZYCZKA_DLA_WSPOLNIKA = "dla_wspolnika"
 class RozstrzygniecieUmowyPozyczki:
     """Co PCC mówi o pożyczce z udziałem wspólnika: czy spółka ma pozycję i kto płaci."""
 
-    #: Pożyczka od wspólnika jest zwolniona (ustawa o PCC, art. 9 pkt 10 lit. i).
-    zwolniona: bool
+    #: Pożyczka od wspólnika jest zwolniona (ustawa o PCC, art. 9 pkt 10 lit. i). `None`, gdy data pożyczki jest sprzed
+    #: okna progu zwolnienia z rejestru, więc program nie rozstrzyga zwolnienia dla tej daty.
+    zwolniona: bool | None
     #: Kto płaci 0,5 % (art. 4 pkt 7), gdy nie jest zwolniona; `None` przy zwolnieniu.
     platnik: str | None
     #: Zdanie dla wpisującego, które mówi, czego spółka nie wpisuje w deklaracji.
@@ -66,17 +73,54 @@ class RozstrzygniecieUmowyPozyczki:
 
 
 def rozstrzygnij_pozyczke_wspolnika(
-    kierunek: str, wartosc_grosze: int | None = None, na_dzien: date | None = None
+    kierunek: str,
+    wartosc_grosze: int | None = None,
+    na_dzien: date | None = None,
+    *,
+    oprocentowana: bool | None = None,
 ) -> RozstrzygniecieUmowyPozyczki:
     """Rozstrzygnięcie dla umowy pożyczki, w której jedną stroną jest wspólnik.
 
-    Pożyczka spółki wspólnikowi nie przekraczająca progu z rejestru (art. 9 pkt 10 lit. d) jest
-    zwolniona. Próg zna tylko rozstrzygnięcie z kwotą i dniem umowy, więc bez nich zostaje
-    rozstrzygnięcie bez progu. Odmowa, gdy kierunek nie jest jednym z dwóch znanych: program
-    nie zgaduje, kto pożycza."""
+    Pożyczka spółki wspólnikowi to czynność cywilnoprawna poza PCC, gdy jest opodatkowana VAT albo
+    zwolniona z VAT z tytułu tej czynności (art. 2 pkt 4 lit. a i b ustawy o PCC). Odpłatna pożyczka
+    (oprocentowana) jest usługą zwolnioną z VAT (art. 43 ust. 1 pkt 38 ustawy o VAT). To zwolnienie
+    przedmiotowe, więc status VAT spółki nie ma znaczenia.
+
+    Nieoprocentowana pożyczka spółki wspólnikowi nie przekraczająca progu z rejestru (art. 9 pkt 10
+    lit. d) jest zwolniona. Próg zna tylko rozstrzygnięcie z kwotą i dniem umowy, więc bez nich zostaje
+    rozstrzygnięcie bez progu. Odmowa, gdy przy pożyczce dla wspólnika nie wiadomo, czy jest
+    oprocentowana, albo gdy kierunek nie jest jednym z dwóch znanych: program nie zgaduje."""
+    if kierunek == POZYCZKA_DLA_WSPOLNIKA:
+        if oprocentowana is None:
+            raise ValueError(
+                "Pożyczka dla wspólnika wymaga wiedzy, czy jest oprocentowana (art. 2 pkt 4 ustawy o PCC)."
+            )
+        if oprocentowana:
+            return RozstrzygniecieUmowyPozyczki(
+                zwolniona=True,
+                platnik=None,
+                komunikat=(
+                    "Pożyczka dla wspólnika jest oprocentowana: to usługa zwolniona z VAT (art. 43 ust. 1 "
+                    "pkt 38 ustawy o VAT), więc nie podlega PCC (art. 2 pkt 4 lit. b ustawy o PCC). "
+                    "Spółka nie wpisuje pozycji PCC, a wspólnik nie płaci podatku od tej pożyczki."
+                ),
+            )
     if kierunek == POZYCZKA_DLA_WSPOLNIKA and wartosc_grosze is not None and na_dzien is not None:
+        if not rejestr_regul.obowiazuje_klucz(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien):
+            # Okno progu zaczyna się 1.01.2026, a wcześniejsze czynności nie były sprawdzone (patrz rejestr). Zapis
+            # idzie z tym komunikatem, a nie z odmową: wpis pożyczki nie tworzy kwoty PCC ani terminu, a rozstrzygnięcie
+            # zostaje dla człowieka.
+            return RozstrzygniecieUmowyPozyczki(
+                zwolniona=None,
+                platnik=None,
+                komunikat=(
+                    f"Pożyczka dla wspólnika z dnia {na_dzien.isoformat()} jest sprzed okna progu zwolnienia (art. 9 pkt 10 "
+                    "lit. d ustawy o PCC, od 1.01.2026): program nie rozstrzyga, czy pożyczka jest zwolniona z PCC "
+                    "ani kto płaci podatek. Ustal to przed wpisem do deklaracji."
+                ),
+            )
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
-        if Decimal(wartosc_grosze) / Decimal(100) <= prog:
+        if _kwota_zl(wartosc_grosze) <= prog:
             return RozstrzygniecieUmowyPozyczki(
                 zwolniona=True,
                 platnik=None,
@@ -146,8 +190,8 @@ def podatek_od_czynnosci(
     """Podatek w pełnych złotych od czynności zawartej `na_dzien`. Zero znaczy
     zwolnienie albo brak obowiązku: wołający nie tworzy wtedy pozycji.
 
-    Zwolnienie liczy się od podstawy NIE PRZEKRACZAJĄCEJ kwoty z rejestru, czyli
-    kwota równa progowi jest jeszcze zwolniona. Pożyczka od wspólnika nie ma progu."""
+    Zwolnienie: ruchomości liczy się od podstawy zaokrąglonej, pożyczka od kwoty z groszami, a w obu przypadkach
+    kwota NIE PRZEKRACZAJĄCA progu z rejestru jest jeszcze zwolniona. Pożyczka od wspólnika nie ma progu."""
     if rodzaj == POZYCZKA_UDZIELONA:
         return 0
     if rodzaj == POZYCZKA_ZACIAGNIETA and pozyczkodawca == POZYCZKODAWCA_WSPOLNIK:
@@ -160,8 +204,9 @@ def podatek_od_czynnosci(
     elif rodzaj == POZYCZKA_ZACIAGNIETA:
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
         stawka = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_STAWKA, na_dzien)
-        # Próg z art. 9 pkt 10 lit. d mówi o kwocie pożyczki, nie o podstawie, więc porównuje się kwotę z groszami.
-        porownanie_zl = Decimal(wartosc_grosze) / Decimal(100)
+        # Próg z art. 9 pkt 10 lit. d porównuje kwotę z groszami: 1000,01 zł jest już ponad próg. Podatek liczy
+        # się od podstawy zaokrąglonej (art. 63 § 1 OP): 1000,49 zł to podstawa 1000 zł, czyli 5 zł.
+        porownanie_zl = _kwota_zl(wartosc_grosze)
     else:
         raise ValueError(f"nieznany rodzaj czynności PCC: {rodzaj!r}")
     if porownanie_zl <= prog:

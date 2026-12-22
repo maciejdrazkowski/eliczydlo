@@ -1,0 +1,10 @@
+{% from "kontrahenci/_listy_zaplat.html" import do_zaplaty_tabela, wybor_faktury, wybor_identyfikatora, do_cofniecia_blok %}
+{% include "_wynik.html" %}
+{% if odswiez_listy %}
+{{ do_zaplaty_tabela(do_zaplaty, zbiorcze_do_zaplaty, csrf, true) }}
+{{ wybor_faktury("zaw-nr-faktura", "faktura_zakupu_id", do_zaplaty, true) }}
+{{ wybor_faktury("zaplata-faktura", "faktura_zakupu_id", do_zaplaty, true) }}
+{{ wybor_faktury("komunikat-faktura", "faktura_zakupu_id", do_zaplaty, true) }}
+{{ wybor_identyfikatora(do_zaplaty, true) }}
+{{ do_cofniecia_blok(do_cofniecia, token_cofnij_zaplate, csrf, true) }}
+{% endif %}

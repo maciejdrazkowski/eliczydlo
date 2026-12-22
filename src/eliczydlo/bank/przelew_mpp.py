@@ -59,16 +59,18 @@ def kwoty_pln_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> tuple[
     (art. 31a ustawy o VAT), tym samym co rejestr VAT. Brak kursu to BankError (`bank.mpp_brak_kursu`):
     program nie zgaduje kwoty w złotych."""
     # Import w funkcji: `jpk.dane` importuje ten moduł, a rejestr VAT czyta `jpk`, więc na górze zamknąłby cykl.
-    from eliczydlo.rejestr_vat.model import kwoty_zakupu_pln
+    from eliczydlo.rejestr_vat.model import kwoty_nalezne_zakupu, kwoty_zakupu_pln
 
     wiersz = conn.execute(
-        "SELECT waluta, vat, brutto FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
+        "SELECT waluta FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()
     if wiersz is None:
         raise BankError(f"Brak faktury zakupu id={faktura_zakupu_id}", kod="bank.nieznana_faktura_zakupu")
-    waluta, vat, brutto = wiersz
+    waluta = wiersz[0]
     if waluta == "PLN":
-        return Decimal(str(vat)), Decimal(str(brutto))
+        # Kwoty po korektach: faktura RR ma w wierszu zakupu kwoty z wystawienia.
+        _, vat, brutto = kwoty_nalezne_zakupu(conn, faktura_zakupu_id)
+        return vat, brutto
     try:
         netto_pln, vat_pln = kwoty_zakupu_pln(conn, faktura_zakupu_id)
     except VatJpkError as blad:
@@ -124,7 +126,7 @@ def komunikat_mpp_dla_faktury(
     nie ma: komunikat bez pewnego P_18A byłby zgadywaniem."""
     wiersz = conn.execute(
         "SELECT numer_faktury, sprzedawca_nip, "
-        "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml "
+        "CASE WHEN zrodlo = 'ksef' THEN nr_ksef END AS nr_ksef, sciezka_xml, anulowany_powod "
         "FROM faktura_zakupu WHERE id = ?",
         (faktura_zakupu_id,),
     ).fetchone()
@@ -132,7 +134,13 @@ def komunikat_mpp_dla_faktury(
         raise BankError(
             f"Brak faktury zakupu id={faktura_zakupu_id}", kod="bank.nieznana_faktura_zakupu"
         )
-    numer_faktury, nip, nr_ksef, sciezka_xml = wiersz
+    numer_faktury, nip, nr_ksef, sciezka_xml, anulowany_powod = wiersz
+    if anulowany_powod is not None:
+        raise BankError(
+            f"Faktura zakupu id={faktura_zakupu_id} jest wycofana ({anulowany_powod}), więc nie ma czego opłacić. "
+            "Nic nie zapisano.",
+            kod="bank.faktura_wycofana",
+        )
     mpp = czy_mpp_z_dokumentu(sciezka_xml)
     if mpp is None:
         raise BankError(

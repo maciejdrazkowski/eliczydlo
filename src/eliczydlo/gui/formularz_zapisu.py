@@ -19,6 +19,8 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -109,6 +111,14 @@ class _Pozycja(QWidget):
             if widzet is not None:
                 uklad.addWidget(widzet)
 
+    def ustaw(self, wartosci: dict[str, str]) -> None:
+        """Wpisuje wartości z odrzuconej próby; brak klucza znaczy pole puste."""
+        self._konto.setText(wartosci.get("konto", ""))
+        self._strona.setCurrentIndex(self._strona.findData(wartosci.get("strona", "")))
+        self._kwota.setText(wartosci.get("kwota", ""))
+        if self._opis is not None:
+            self._opis.setText(wartosci.get("opis", ""))
+
     def wartosci(self) -> dict[str, str]:
         dane = self._strona.currentData()
         wynik = {
@@ -138,6 +148,9 @@ class FormularzDekretu(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(tytul)
+        # Przewijanie z polityką `Ignored` w pionie nie daje oknu żadnej wysokości z układu,
+        # więc bez własnego rozmiaru dekret otwierałby się zwinięty, bez nagłówka i pozycji.
+        self.resize(760, 640)
         self._naglowek = naglowek
         self._z_opisem = z_opisem_pozycji
         self._widzety: dict[str, QWidget] = {}
@@ -165,12 +178,25 @@ class FormularzDekretu(QDialog):
         przyciski.accepted.connect(self._sprobuj_zaakceptowac)
         przyciski.rejected.connect(self.reject)
 
-        uklad = QVBoxLayout(self)
-        uklad.addLayout(formularz)
-        uklad.addWidget(
+        # Nagłówek i pozycje idą w przewijanie, przyciski zostają poza nim: bilans otwarcia
+        # z kilkudziesięcioma kontami nie może wypchnąć OK i Anuluj poza ekran (768 albo 1080 px).
+        # `Ignored` w pionie każe layoutowi liczyć wysokość wg małego `minimumSizeHint`
+        # przewijania, a nie wg sumy wierszy, tak jak w `kreator_faktury`.
+        wnetrze = QWidget()
+        uklad_wnetrza = QVBoxLayout(wnetrze)
+        uklad_wnetrza.addLayout(formularz)
+        uklad_wnetrza.addWidget(
             QLabel("Pozycje: strona Wn albo Ma i kwota. Sumę Wn i Ma sprawdzi usługa przed zapisem.")
         )
-        uklad.addLayout(self._kontener_pozycji)
+        uklad_wnetrza.addLayout(self._kontener_pozycji)
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setFrameShape(QScrollArea.Shape.NoFrame)
+        przewijanie.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Ignored)
+        przewijanie.setWidget(wnetrze)
+
+        uklad = QVBoxLayout(self)
+        uklad.addWidget(przewijanie)
         uklad.addWidget(dodaj)
         uklad.addWidget(przyciski)
         self._dodaj_pozycje()
@@ -180,6 +206,20 @@ class FormularzDekretu(QDialog):
         pozycja = _Pozycja(self._z_opisem)
         self._pozycje.append(pozycja)
         self._kontener_pozycji.addWidget(pozycja)
+
+    def ustaw_wartosci(self, naglowek: dict[str, str], pozycje: list[dict[str, str]]) -> None:
+        """Wpisuje wartości z odrzuconej próby, żeby poprawka nie wymagała pisania od nowa.
+        Program nie dopisuje nic sam: czego nie ma w słowniku, zostaje puste."""
+        for klucz, widzet in self._widzety.items():
+            wartosc = naglowek.get(klucz, "")
+            if isinstance(widzet, QComboBox):
+                widzet.setCurrentIndex(widzet.findData(wartosc))
+            elif isinstance(widzet, QLineEdit):
+                widzet.setText(wartosc)
+        while len(self._pozycje) < len(pozycje):
+            self._dodaj_pozycje()
+        for numer, pozycja in enumerate(self._pozycje):
+            pozycja.ustaw(pozycje[numer] if numer < len(pozycje) else {})
 
     def wartosci(self) -> tuple[dict[str, str], list[dict[str, str]]]:
         """Pola nagłówka (klucz → tekst) i pozycje niepuste, w kolejności wpisania."""

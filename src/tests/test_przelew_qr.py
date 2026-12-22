@@ -24,6 +24,7 @@ import pytest
 from eliczydlo.bledy import KonfiguracjaError, PodatkiError
 from eliczydlo.core import config as core_config, db
 from eliczydlo.podatki import mikrorachunek, przelew_qr
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import przelew_qr as uslugi_przelew_qr
 from tests.conftest import kontekst_testowy, NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
@@ -335,6 +336,8 @@ def test_generuj_vat_zapisuje_png_i_wpis_dziennika(tmp_path):
     cfg, conn = _config(tmp_path)
     try:
         _zasiej_vat(cfg, conn)
+        # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
         wynik = uslugi_przelew_qr.generuj(
             cfg, conn, OKRES, "vat", kontekst=kontekst_testowy(), dzisiaj=DZISIAJ
         )
@@ -472,6 +475,8 @@ def test_generuj_odmowa_gdy_nic_nie_zostalo_do_zaplaty(tmp_path):
     cfg, conn = _config(tmp_path)
     try:
         _zasiej_vat(cfg, conn)
+        # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
         uslugi_p.zapisz_wplate(
             cfg,
             conn,
@@ -590,6 +595,8 @@ def test_reszta_po_wplacie_czesciowej_niesie_kolumne_i_kod_qr(tmp_path):
     cfg, conn = _config(tmp_path)
     try:
         _zasiej_vat(cfg, conn)
+        # Brak deklaracji za lipiec w programie: P_39 sierpnia wpisuje człowiek, tu zero (program nie zgaduje).
+        uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy())
         uslugi_p.zapisz_wplate(
             cfg,
             conn,
@@ -617,6 +624,29 @@ def test_reszta_po_wplacie_czesciowej_niesie_kolumne_i_kod_qr(tmp_path):
         conn.close()
 
 
+def test_zaliczka_cit_reszta_nie_odejmuje_wplat_drugi_raz():
+    """Zaliczka CIT: należność za miesiąc przed wpłatami tego miesiąca to 1000,00 zł w `kwota`. Wpłacono
+    200,00 zł, zostaje 800,00 zł (nie 600,00 zł, jak przy odejmowaniu wpłat drugi raz).
+
+    Pozycję składa `_zobowiazanie_cit`, ta sama funkcja co krok 6, okno i kod QR. Test sprawdza jej wynik,
+    a nie dataklasę złożoną ręcznie w teście, która by przeszła przy każdej zmianie usługi."""
+    from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+    from tests.test_uslugi_rozliczenie_spolka import _zaliczka_cit_testowa
+
+    pozycja = uslugi_rozliczenie._zobowiazanie_cit(
+        _zaliczka_cit_testowa(podatek_narastajaco="1000", zaplacono="200"),
+        tytul="",
+        termin="2026-09-20",
+        odbiorca="",
+        rachunek="",
+        wplacono=Decimal("200"),
+        powod="",
+        kwartalna=False,
+    )
+    assert pozycja.kwota == Decimal("1000")
+    assert pozycja.zaplacono == Decimal("200")
+    assert pozycja.pozostalo == Decimal("800.00")
+
 def _uruchom(repo: Path, *argv: str) -> int:
     from eliczydlo.__main__ import main
 
@@ -642,6 +672,8 @@ def test_cli_qr_przelew_zapisuje_i_wypisuje_wynik(tmp_path, capsys):
     cfg, conn = _config(tmp_path)
     _zasiej_vat(cfg, conn)
     conn.close()
+    # Firma od 14.07.2026 nie ma w programie deklaracji za lipiec, więc P_39 sierpnia wpisuje człowiek (zero).
+    assert _uruchom(tmp_path, "jpk", "nadwyzka-otwarcia", "--okres", OKRES, "--kwota", "0") == 0
 
     kod = _uruchom(
         tmp_path, "podatki", "qr-przelew", "--okres", OKRES, "--rodzaj", "vat"

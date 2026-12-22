@@ -56,12 +56,11 @@ modułu (jedna implementacja, dwa wejścia).
 
 ## Załącznik roczny: data dokumentu z ekranu
 
-`⊕ Dodaj załącznik` pyta o datę dokumentu RRRR-MM-DD i przekazuje ją do
-`polecenia.zarejestruj_zalacznik_roczny`, który kopiuje plik do katalogu roku.
-Lista „Załączniki roczne” przypisuje dokument do roku po `data_dokumentu`
-(`uslugi.dokumenty.zalaczniki_roku`), więc bez tej daty plik nie wracałby na listę.
-Datę podaje człowiek; program jej nie zgaduje, a data w innym roku niż panel to
-odmowa.
+Ekran pyta o datę dokumentu, a `polecenia.zarejestruj_zalacznik_roczny` kopiuje
+plik do katalogu roku i rejestruje go z tą `data_dokumentu`. Data spoza roku
+ekranu to odmowa. `uslugi.dokumenty.zalaczniki_roku` przypisuje dokumenty do roku
+po `data_dokumentu`, więc plik dodany tym ekranem widzi panel „Załączniki roczne”
+tego roku.
 
 ## Dziewięć stanów
 
@@ -763,6 +762,13 @@ class EkranRozliczenieRoczne(QWidget):
             )
             self._ustaw_stan_przyciskow()
 
+        if id_polecenia == _POL_ZAMKNIJ_ROK:
+            # Zamknięcie zatwierdza się w transakcji, a eksport biegnie PO niej.
+            # Błąd eksportu (pełny dysk, brak uprawnień) zostawia rok zamknięty w
+            # bazie, więc ekran czyta stan od nowa, zamiast zostawiać widok sprzed
+            # zamknięcia z aktywnym przyciskiem.
+            self._odswiez_po_mutacji()
+
         pokaz_blad_domenowy(self, wyjatek)
 
     # --- stan przycisków ---
@@ -840,30 +846,26 @@ class EkranRozliczenieRoczne(QWidget):
         dane = self._dane
         if dane is None:
             return
-        if self._watek.tryb_zdalny:
-            # Serwer przyjmuje tylko rozszerzenia z listy adaptera; plik z
-            # laptopa idzie na serwer jako bajty.
-            rozszerzenia = " ".join(f"*{r}" for r in polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
-            sciezka, _ = QFileDialog.getOpenFileName(
-                self,
-                f"Wybierz plik załącznika rocznego {dane.rok}",
-                filter=f"Załączniki ({rozszerzenia});;Wszystkie pliki (*)",
-            )
-        else:
-            sciezka, _ = QFileDialog.getOpenFileName(
-                self, f"Wybierz plik załącznika rocznego {dane.rok}"
-            )
+        # Ten sam zbiór rozszerzeń co na stronie: adapter przyjmuje tylko je i sprawdza zawartość.
+        rozszerzenia = " ".join(f"*{r}" for r in polecenia.ROZSZERZENIA_ZALACZNIKOW_ROCZNYCH)
+        sciezka, _ = QFileDialog.getOpenFileName(
+            self,
+            f"Wybierz plik załącznika rocznego {dane.rok}",
+            filter=f"Załączniki ({rozszerzenia});;Wszystkie pliki (*)",
+        )
         if not sciezka:
             return
-        # Data dokumentu idzie z człowieka: lista roku przypisuje dokumenty po niej, a bez niej załącznik nie wróciłby na listę.
-        data, potwierdzono = QInputDialog.getText(
+        # Data dokumentu wyznacza rok, w którym załącznik trafia na listę. Program jej nie zgaduje:
+        # pyta, anulowanie to brak zapisu, a pusta odpowiedź to komunikat „Uzupełnij” bez zapisu.
+        data, ok = QInputDialog.getText(
             self,
-            f"Data dokumentu załącznika {dane.rok}",
-            f"Data dokumentu RRRR-MM-DD (w roku {dane.rok}), za który plik jest dowodem:",
+            f"Data dokumentu załącznika rocznego {dane.rok}",
+            f"Data dokumentu (RRRR-MM-DD, w roku {dane.rok}):",
         )
-        if not potwierdzono:
+        if not ok:
             return
-        if not data.strip():
+        data = data.strip()
+        if not data:
             QMessageBox.warning(
                 self,
                 f"Załącznik roczny {dane.rok}",
@@ -881,8 +883,8 @@ class EkranRozliczenieRoczne(QWidget):
                 _POL_ZALACZNIK,
                 polecenia.zarejestruj_zalacznik_roczny,
                 PlikZLaptopa(Path(sciezka)),
-                rok=dane.rok,
-                data_dokumentu=data.strip(),
+                dane.rok,
+                data,
                 opis=f"Rejestracja załącznika rocznego {dane.rok}: {Path(sciezka).name}",
             )
             return
@@ -891,9 +893,9 @@ class EkranRozliczenieRoczne(QWidget):
             _POL_ZALACZNIK,
             polecenia.zarejestruj_zalacznik_roczny,
             sciezka,
-            rok=dane.rok,
-            data_dokumentu=data.strip(),
-            opis=f"Rejestracja załącznika rocznego {dane.rok}: {sciezka}",
+            dane.rok,
+            data,
+            opis=f"Rejestracja załącznika rocznego {dane.rok}: {Path(sciezka).name}",
         )
 
     # --- straty z lat ubiegłych (art. 9 ust. 3) ---
@@ -956,6 +958,7 @@ class EkranRozliczenieRoczne(QWidget):
                 ("rok", "Rok powstania straty"),
                 ("kwota", "Strata (zł)"),
                 ("odliczono_przed", "Odliczono przed programem (zł; wpisz 0, gdy nic)"),
+                ("jednorazowe_przed_programem", "Użyto już odliczenia jednorazowego przed programem? (tak/nie)"),
                 ("uwagi", "Uwagi (nieobowiązkowe)"),
             ),
             "Zapisz stratę",
@@ -974,6 +977,7 @@ class EkranRozliczenieRoczne(QWidget):
             rok_powstania=rok_powstania,
             kwota=wartosci["kwota"],
             odliczono_przed=wartosci["odliczono_przed"],
+            jednorazowe_przed_programem=wartosci["jednorazowe_przed_programem"],
             uwagi=wartosci["uwagi"] or None,
             opis=f"Dodanie straty z {rok_powstania} roku.",
         )
@@ -985,6 +989,7 @@ class EkranRozliczenieRoczne(QWidget):
             (
                 ("rok", "Rok powstania straty"),
                 ("odliczono_przed", "Odliczono przed programem (zł; wpisz 0, gdy nic)"),
+                ("jednorazowe_przed_programem", "Użyto już odliczenia jednorazowego przed programem? (tak/nie)"),
             ),
             "Wylicz",
         )
@@ -1001,6 +1006,7 @@ class EkranRozliczenieRoczne(QWidget):
             polecenia.wylicz_strate_z_ksiag,
             rok_powstania=rok_powstania,
             odliczono_przed=wartosci["odliczono_przed"],
+            jednorazowe_przed_programem=wartosci["jednorazowe_przed_programem"],
             opis=f"Wyliczenie straty z ksiąg roku {rok_powstania}.",
         )
 

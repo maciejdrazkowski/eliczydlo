@@ -11,12 +11,16 @@ odmawia wpisów sprzecznych i że nie milczy, gdy nie umie się odczytać.
 from __future__ import annotations
 
 import os
+from datetime import date
 from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import RejestrError
-from eliczydlo.uslugi import rejestr_podmiotow
+from eliczydlo.bledy import InicjacjaError, RejestrError
+from eliczydlo.core import sekrety as core_sekrety
+from eliczydlo.core.config import Konfiguracja
+from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
+from tests.conftest import kontekst_testowy
 
 NIP_A = "1122003017"
 NIP_B = "1132988888"
@@ -97,15 +101,43 @@ def test_dwa_podmioty_zyja_w_jednym_rejestrze(tmp_path: Path) -> None:
     assert len({w.plik_config for w in wpisy}) == 2
 
 
-def test_rejestr_lezy_poza_katalogami_podmiotow(tmp_path: Path) -> None:
+def test_rejestr_lezy_poza_katalogami_podmiotow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Sedno: spis, który leży w katalogu jednej z firm, znika
-    razem z nią i zakłada, że ta firma jest w jakimś sensie pierwsza."""
-    plik = _rejestr(tmp_path)
+    razem z nią i zakłada, że ta firma jest w jakimś sensie pierwsza.
+
+    Test zakłada dwa podmioty procedurą `zaloz_podmiot` BEZ wskazania
+    rejestru, więc zapis idzie tam, dokąd program sam kieruje spis. Sprawdza
+    wprost, że to jest domyślny plik (`sciezka_rejestru()`), że fizycznie
+    tam powstał i że leży poza katalogami obu firm. Test, który sprawdza
+    tylko własne ścieżki, nie pilnuje tej reguły."""
+    monkeypatch.delenv(rejestr_podmiotow.ZMIENNA_REJESTR)
+    monkeypatch.setenv("APPDATA", str(tmp_path / "appdata"))
     katalog_a = tmp_path / "firma-a"
     katalog_b = tmp_path / "firma-b"
-    rejestr_podmiotow.dopisz(NIP_A, "A", katalog_a / "config.toml", sciezka=plik)
-    rejestr_podmiotow.dopisz(NIP_B, "B", katalog_b / "config.toml", sciezka=plik)
 
+    inicjacja.zaloz_podmiot(
+        katalog_a,
+        kontekst=kontekst_testowy("rejestr: podmiot A", nip=NIP_A),
+        nip=NIP_A,
+        nazwa="Firma A",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="jdg",
+    )
+    inicjacja.zaloz_podmiot(
+        katalog_b,
+        kontekst=kontekst_testowy("rejestr: podmiot B", nip=NIP_B),
+        nip=NIP_B,
+        nazwa="Firma B",
+        data_rozpoczecia=date(2026, 1, 1),
+        forma_prawna="jdg",
+    )
+
+    plik = rejestr_podmiotow.sciezka_rejestru()
+    assert plik == tmp_path / "appdata" / "eliczydlo" / "podmioty.toml"
+    assert plik.is_file(), "zakładanie podmiotu ma zapisać domyślny rejestr"
+    assert [w.entity_id for w in rejestr_podmiotow.wczytaj()] == [NIP_A, NIP_B]
     assert katalog_a not in plik.parents
     assert katalog_b not in plik.parents
 
@@ -213,3 +245,54 @@ def test_zapis_poza_katalog_tymczasowy_jest_pod_pytest_odmowiony(
         rejestr_podmiotow.dopisz(NIP_A, "Firma A", tmp_path / "a" / "config.toml")
 
     assert rejestr_podmiotow.ZMIENNA_REJESTR in str(e.value)
+
+
+def test_zalozenie_w_katalogu_z_zyjacym_configiem_nie_kaze_usuwac_wpisu(tmp_path: Path) -> None:
+    """Pomyłka w katalogu: wskazany katalog należy do firmy A, która ma config.toml i wpis w rejestrze. Odmowa
+    mówi, czyj to katalog i że trzeba wskazać inny. Nie radzi usuwać wpisu, bo wyrzuciłoby firmę A z rejestru."""
+    plik = _rejestr(tmp_path)
+    katalog_a = tmp_path / "firma-a"
+    katalog_a.mkdir()
+    (katalog_a / "config.toml").write_text("# fikcyjny config firmy A\n", encoding="utf-8")
+    rejestr_podmiotow.dopisz(NIP_A, "Firma A", katalog_a / "config.toml", sciezka=plik)
+
+    with pytest.raises(InicjacjaError) as e:
+        inicjacja.zaloz_podmiot(
+            katalog_a,
+            kontekst=kontekst_testowy("pomyłka katalogu", nip=NIP_B),
+            nip=NIP_B,
+            nazwa="Firma B",
+            data_rozpoczecia=date(2026, 1, 1),
+            forma_prawna="jdg",
+            rejestr=plik,
+        )
+
+    assert e.value.kod == "inicjacja.config_juz_w_rejestrze"
+    assert "usuń" not in str(e.value)
+    assert str(katalog_a) in str(e.value)
+    assert [w.entity_id for w in rejestr_podmiotow.wczytaj(plik)] == [NIP_A]
+
+
+def test_czynnosci_serwera_koncza_sie_wgraniem_posiwadczen_i_restartem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Na serwerze certyfikat i hasło są zaszyfrowane, ale jednostka czyta je dopiero po wgraniu poświadczeń
+    (drop-in) i restarcie workera. Lista czynności ma oba polecenia, bo bez nich wysyłka do KSeF nie znajdzie certyfikatu."""
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Firma A", "nip": NIP_A, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "status_vat": "niezarejestrowany"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+    monkeypatch.setattr(core_sekrety, "zrodlo_sekretow", lambda _cfg: core_sekrety.ZRODLO_SYSTEMD)
+
+    czynnosci = inicjacja._czynnosci_sekretow(cfg, tmp_path / "config.toml")
+
+    assert len(czynnosci) == 3
+    assert "bash /usr/local/src/eliczydlo/deploy/instaluj.sh poswiadczenia" in czynnosci[2]
+    assert "systemctl restart eliczydlo-worker" in czynnosci[2]

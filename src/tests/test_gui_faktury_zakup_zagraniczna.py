@@ -20,8 +20,9 @@ from datetime import date
 from decimal import Decimal
 
 from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QDialog, QInputDialog, QLabel, QMessageBox
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from types import SimpleNamespace
@@ -33,11 +34,13 @@ from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.klienci import polecenia
 from eliczydlo.kpir import model as kpir_model
+from eliczydlo.ksef import widok as ksef_widok
 from tests.conftest import oznacz_podmiot, oznacz_profil_vat
 from tests.test_jpk_v7m import _zapisz_config
 
 _NUMER = "DA-0001"
 _POL_ZAGRANICZNY = "faktury_zakupu_zagraniczny"
+_ADRES_DOSTAWCY = "Ermou 10, 10563 Athens"
 
 
 @pytest.fixture
@@ -234,6 +237,7 @@ def test_zakup_zagraniczny_bez_wyboru_odliczenia_zwraca_none_do_uslugi(qtbot, wa
     cfg, watek, _sciezka = watek_gotowy
     dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
     qtbot.addWidget(dialog)
+    dialog._niezaplacona.setChecked(True)  # bez daty zapłaty i bez znacznika parametry() odmawiają
     assert dialog.parametry()["odliczenie"] is None
     dialog._odliczenie.setCurrentIndex(dialog._odliczenie.findData("proporcja-art90"))
     assert dialog.parametry()["odliczenie"] == "proporcja-art90"
@@ -244,6 +248,7 @@ def test_dialog_zakupu_zagranicznego_nie_zgaduje_potwierdzenia_art_28b(qtbot, wa
     cfg, watek, _sciezka = watek_gotowy
     dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
     qtbot.addWidget(dialog)
+    dialog._niezaplacona.setChecked(True)
     assert dialog.parametry()["potwierdzam_art_28b"] is False
     dialog._potwierdz_art_28b.setChecked(True)
     assert dialog.parametry()["potwierdzam_art_28b"] is True
@@ -255,6 +260,7 @@ def test_dialog_dostawy_art17_nie_zgaduje_stawki_ani_oswiadczenia(qtbot, watek_g
     cfg, watek, _sciezka = watek_gotowy
     dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
     qtbot.addWidget(dialog)
+    dialog._niezaplacona.setChecked(True)
     assert dialog.parametry()["towar_art17"] is False
     assert dialog.parametry()["stawka_vat"] is None
     assert dialog.parametry()["oswiadczenie_art17"] is None
@@ -301,6 +307,7 @@ def test_przycisk_odliczenia_importu_wysyla_wybor_do_uslugi(qtbot, watek_gotowy,
         "odliczenie": "brak",
         "rodzaj_zmiany": None,
         "vat_zaksiegowany": None,
+        "proporcja_szacunkowa": None,
     }
 
 
@@ -338,6 +345,7 @@ def test_przycisk_odliczenia_importu_przekazuje_rodzaj_zmiany_i_vat(qtbot, watek
         "odliczenie": "pelne",
         "rodzaj_zmiany": "poprawa_bledu",
         "vat_zaksiegowany": "178,43",
+        "proporcja_szacunkowa": None,
     }
 
 
@@ -349,14 +357,15 @@ def test_przycisk_odliczenia_importu_tylko_dla_faktury_spoza_ksef(qtbot, watek_g
 
     def _wiersz(zrodlo):
         return SimpleNamespace(
-            id=1, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
+            id=7, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
             status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, mozna_pominac=False,
             sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False,
+            adres_dostawcy_brak=False,
         )
 
-    ekran._zaznaczony_wiersz = lambda: _wiersz("poza_ksef")
+    ekran._zaznaczony_wiersz = lambda: _wiersz("ksef")
     ekran._ustaw_stan_przyciskow()
-    assert ekran._przycisk_odliczenie_importu.isEnabled()
+    assert not ekran._przycisk_odliczenie_importu.isEnabled()
     ekran._zaznaczony_wiersz = lambda: _wiersz("ksef")
     ekran._ustaw_stan_przyciskow()
     assert not ekran._przycisk_odliczenie_importu.isEnabled()
@@ -367,47 +376,57 @@ def test_dialog_zakupu_zagranicznego_niesie_adres_dostawcy_albo_brak(qtbot, wate
     cfg, watek, _sciezka = watek_gotowy
     dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
     qtbot.addWidget(dialog)
+    _wypelnij_dialog(dialog, z_kursem=False)
+    dialog._adres.setText("")
     assert dialog.parametry()["adres_dostawcy"] is None
     dialog._adres.setText("  Ermou 10, 10563 Athens  ")
     assert dialog.parametry()["adres_dostawcy"] == "Ermou 10, 10563 Athens"
 
 
-def test_przycisk_adresu_dostawcy_wysyla_adres_do_uslugi_tylko_dla_faktury_spoza_ksef(
-    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+def test_przycisk_adresu_dostawcy_zapisuje_adres_przez_prawdziwy_adapter(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    """Okno nie zapisuje adresu samo: wpisany tekst idzie tą samą funkcją co CLI i strona."""
-    cfg, watek, _sciezka = watek_gotowy
-    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
-    ekran = EkranFakturyZakupu(cfg, watek, stan)
-    qtbot.addWidget(ekran)
+    """Faktura spoza KSeF bez adresu: przycisk jest aktywny i wysyła do wątku bazy prawdziwy adapter
+    `polecenia.uzupelnij_adres_dostawcy_zakupu` (cfg, conn, ...). Adres ląduje w bazie, a okno nie pokazuje
+    błędu wywołania. Atrapa wywołania nie złapałaby tu TypeError z niezgodnej sygnatury."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zapisz_profil_vat_czynny(sciezka_bazy)
+    ekran, _otwarte = _ekran_z_oknem(qtbot, cfg, watek, pomost_zadan, monkeypatch, z_kursem=True)
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == _POL_ZAGRANICZNY,
+    ):
+        ekran._przycisk_zagraniczny.click()
+    qtbot.waitUntil(
+        lambda: [w[0] for w in pomost_zadan.wyniki].count("faktury_zakupu_lista") >= 2,
+        timeout=5000,
+    )
+    wiersz = _z_dysku(sciezka_bazy, lambda c: ksef_widok.faktury_zakupu_roku(c, 2026)[0])
+    assert wiersz.zrodlo == "poza_ksef"
+    assert wiersz.adres_dostawcy_brak
 
-    def _wiersz(zrodlo):
-        return SimpleNamespace(
-            id=7, zrodlo=zrodlo, numer_faktury=_NUMER, pominieta=False,
-            status_ksiegowania="zaksiegowana", mozna_zaksiegowac=False, mozna_pominac=False,
-            sciezka_xml="", waluta="PLN", kurs_nbp=None, potrzebuje_kursu=False,
-        )
-
-    ekran._zaznaczony_wiersz = lambda: _wiersz("ksef")
-    ekran._ustaw_stan_przyciskow()
-    assert not ekran._przycisk_adres_dostawcy.isEnabled()
-
-    ekran._zaznaczony_wiersz = lambda: _wiersz("poza_ksef")
+    ekran._zaznaczony_wiersz = lambda: wiersz
     ekran._ustaw_stan_przyciskow()
     assert ekran._przycisk_adres_dostawcy.isEnabled()
     monkeypatch.setattr(dialogi_ksef_modul.AdresDostawcyDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
-    monkeypatch.setattr(
-        dialogi_ksef_modul.AdresDostawcyDialog, "adres", lambda self: "Ermou 10, 10563 Athens"
+    monkeypatch.setattr(dialogi_ksef_modul.AdresDostawcyDialog, "adres", lambda self: _ADRES_DOSTAWCY)
+
+    with qtbot.waitSignal(
+        pomost_zadan.wynik_gotowy,
+        timeout=5000,
+        check_params_cb=lambda id_p, _w: id_p == ekran_modul._POL_ADRES_DOSTAWCY,
+    ):
+        ekran._uzupelnij_adres_dostawcy()
+
+    assert len(zapadka_okien_bledu) == 0
+    adres = _z_dysku(
+        sciezka_bazy,
+        lambda c: c.execute("SELECT sprzedawca_adres FROM faktura_zakupu WHERE id = ?", (wiersz.id,)).fetchone()[0],
     )
-    wyslane = []
-    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda _watek, pole, funkcja, **_: wyslane.append((pole, funkcja)))
-
-    ekran._uzupelnij_adres_dostawcy()
-
-    assert len(wyslane) == 1
-    pole, funkcja = wyslane[0]
-    assert pole == ekran_modul._POL_ADRES_DOSTAWCY
-    assert funkcja.keywords == {"faktura_id": 7, "adres": "Ermou 10, 10563 Athens"}
+    assert adres == _ADRES_DOSTAWCY
+    po_zapisie = _z_dysku(sciezka_bazy, lambda c: ksef_widok.faktury_zakupu_roku(c, 2026)[0])
+    assert not po_zapisie.adres_dostawcy_brak
 
 
 def test_dialog_przemieszczenia_bez_domyslnych_wartosci(qtbot):
@@ -416,7 +435,8 @@ def test_dialog_przemieszczenia_bez_domyslnych_wartosci(qtbot):
     qtbot.addWidget(dialog)
     assert dialog.parametry() == {
         "rodzaj": "", "data": "", "kraj": "", "nr_vat_ue": "", "wartosc": "",
-        "stawka": "", "odliczenie": "", "punkt": "", "data_powrotu": "",
+        "stawka": "", "odliczenie": "", "proporcja": "", "punkt": "", "data_powrotu": "",
+        "opis": "", "ilosc": "",
     }
 
 
@@ -570,6 +590,53 @@ def test_przycisk_przemieszczenia_zapisuje_wdt_w_rejestrze(
     ]
 
 
+def test_ustanie_wylaczenia_z_okna_pyta_i_zleca_potwierdzone(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Ustanie wyłączenia tworzy WDT w JPK_V7M i VAT-UE bez możliwości cofnięcia. Okno zdalne odrzuca takie
+    polecenie bez potwierdzenia, więc okno pyta w dialogu i zleca polecenie przez `potwierdzone_w_dialogu`. Bez zgody
+    nic nie idzie."""
+    cfg, watek, _sciezka = watek_gotowy
+    ekran = _ekran_odswiezony(qtbot, cfg, watek, pomost_zadan)
+    wartosci = {
+        "Numer wyłączenia": "WEW/2027/0001",
+        "Dzień ustania": "2027-04-01",
+        "Numer VAT UE": "DE123456789",
+    }
+
+    def _getText(_okno, _tytul, pytanie, *_a, **_k):
+        klucz = next(k for k in wartosci if pytanie.startswith(k))
+        return wartosci[klucz], True
+
+    monkeypatch.setattr(QInputDialog, "getText", _getText)
+    odpowiedz = {"wartosc": QMessageBox.StandardButton.No}
+    pytania: list[tuple] = []
+
+    def _question(*a, **k):
+        pytania.append(a)
+        return odpowiedz["wartosc"]
+
+    monkeypatch.setattr(QMessageBox, "question", _question)
+    zlecone: list[tuple] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: zlecone.append(a))
+    potwierdzone: list[object] = []
+
+    def _potwierdzone(_watek, polecenie):
+        potwierdzone.append(polecenie)
+        return ("potwierdzone", polecenie)
+
+    monkeypatch.setattr(ekran_modul, "potwierdzone_w_dialogu", _potwierdzone)
+
+    ekran._ustanie_wylaczenia()
+    assert len(pytania) == 1
+    assert zlecone == []
+
+    odpowiedz["wartosc"] = QMessageBox.StandardButton.Yes
+    ekran._ustanie_wylaczenia()
+    assert len(pytania) == 2
+    assert len(zlecone) == 1
+    assert zlecone[0][2] == ("potwierdzone", potwierdzone[0])
+    assert len(potwierdzone) == 1
+
+
 def test_przycisk_magazynu_call_off_zapisuje_wysylke(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
@@ -586,6 +653,9 @@ def test_przycisk_magazynu_call_off_zapisuje_wysylke(
         self._data_wysylki.setText("2027-01-10")
         self._data_wprowadzenia.setText("2027-01-10")
         self._wartosc.setText("15000,00")
+        self._adres_magazynu.setText("Lager 4, 20-001 Lublin")
+        self._opis.setText("Części zamienne")
+        self._ilosc.setText("120 sztuk")
         return QDialog.DialogCode.Accepted
 
     monkeypatch.setattr(dialogi_ksef_modul.CallOffDialog, "exec", _exec)
@@ -608,3 +678,69 @@ def test_przycisk_magazynu_call_off_zapisuje_wysylke(
     assert [(*w[:6], Decimal(w[6])) for w in wiersze] == [
         ("Muster GmbH", "DE987654321", "DE", "2027-01-10", "2027-01-10", "2028-01-10", Decimal("15000"))
     ]
+
+
+def test_dialog_zakupu_zagranicznego_bez_daty_i_znacznika_odmawia(qtbot, watek_gotowy):
+    """Pusta data zapłaty bez znacznika „niezapłacona” to odmowa, a nie domyślna data (reguła 5). Data albo
+    znacznik przepuszczają pole, a zaznaczony znacznik czyści datę zapłaty."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    with pytest.raises(NieprawidloweDaneError, match="zapłaty"):
+        dialog.parametry()
+    dialog._data_zaplaty.setDate(QDate(2026, 9, 8))
+    assert dialog.parametry()["data_zaplaty"] == "2026-09-08"
+    dialog._niezaplacona.setChecked(True)
+    assert dialog.parametry()["data_zaplaty"] == ""
+
+
+def test_dialog_zakupu_zagranicznego_accept_bez_daty_zostawia_okno_z_danymi(qtbot, watek_gotowy, monkeypatch):
+    """Odmowa przy braku daty zapłaty i znacznika idzie w `accept()`: okno nie zamyka się, a wpisane pola zostają."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    _wypelnij_dialog(dialog, z_kursem=False)
+    dialog._data_zaplaty.wyczysc_wybor()
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: komunikaty.append(a[2]))
+
+    dialog.accept()
+
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert len(komunikaty) == 1
+    assert "zapłaty" in komunikaty[0]
+    assert dialog._numer.text() == _NUMER
+    assert dialog._netto.text() == "180,00"
+
+
+def test_dialog_zakupu_zagranicznego_accept_z_data_albo_znacznikiem_zamyka_okno(qtbot, watek_gotowy, monkeypatch):
+    cfg, watek, _sciezka = watek_gotowy
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a, **k: komunikaty.append(a[2]))
+
+    z_data = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(z_data)
+    _wypelnij_dialog(z_data, z_kursem=False)
+    z_data.accept()
+    assert z_data.result() == QDialog.DialogCode.Accepted
+
+    z_znacznikiem = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(z_znacznikiem)
+    _wypelnij_dialog(z_znacznikiem, z_kursem=False)
+    z_znacznikiem._data_zaplaty.wyczysc_wybor()
+    z_znacznikiem._niezaplacona.setChecked(True)
+    z_znacznikiem.accept()
+    assert z_znacznikiem.result() == QDialog.DialogCode.Accepted
+    assert komunikaty == []
+
+
+def test_opis_okna_zakupu_zagranicznego_nie_podaje_stalej_stawki_23(qtbot, watek_gotowy):
+    """Opis okna mówi, że podatek liczy się stawką wybraną w formularzu (23, 8 albo 5 %), a nie zapowiada stałej
+    23 %. Stawki nie wolno podać za właściciela: import usług i dostawa towaru z art. 17 wymagają wyboru."""
+    cfg, watek, _sciezka = watek_gotowy
+    dialog = dialogi_ksef_modul.ZakupZagranicznyDialog(cfg, watek)
+    qtbot.addWidget(dialog)
+    opis = " ".join(etykieta.text() for etykieta in dialog.findChildren(QLabel) if "Import usług" in etykieta.text())
+
+    assert "stawką wybraną niżej" in opis
+    assert "23" not in opis

@@ -1,7 +1,8 @@
 """Teka dla księgowej: ZIP z jednym miesiącem księgowości.
 
 W środku są DOWODY, nie raporty: PDF i XML każdej faktury sprzedaży miesiąca
-(oryginał to XML z KSeF, PDF jego wizualizacja), XML każdej faktury zakupu z rejestru
+(oryginał to XML z KSeF, PDF jego wizualizacja; faktury odrzucone przez KSeF i robocze
+wypadają na listę braków), XML każdej faktury zakupu z rejestru
 zakupu (PDF zakupu program nie trzyma), rejestry VAT sprzedaży
 i zakupu za okres w CSV oraz wygenerowany JPK_V7M tego okresu, jeśli
 istnieje. Do tego `spis.csv` z sumą kontrolną SHA-256 każdego pliku —
@@ -22,16 +23,20 @@ import sqlite3
 import zipfile
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
+from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.pliki import pisarz_csv
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as kartoteka_vat
+from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.rejestr_vat import eksport as rv_eksport
+from eliczydlo.rejestr_vat import nabycie as rv_nabycie
 from eliczydlo.uslugi.mail import nazwa_zalacznika_faktury
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -54,10 +59,18 @@ class _Wpis:
     rodzaj: str
 
 
+#: Statusy faktury sprzedaży, których teka nie bierze, z powodem na liście braków. Odrzucona
+#: przez KSeF nie istnieje w KSeF (jej zastępcza ma własny numer), robocza nie poszła do KSeF.
+_STATUSY_POZA_TEKA = {
+    "odrzucona": "odrzucona przez KSeF, nie wchodzi do teki",
+    "robocza": "robocza, nie wysłana do KSeF, nie wchodzi do teki",
+}
+
+
 def _faktury_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
     return conn.execute(
-        "SELECT id, numer, sciezka_xml, sciezka_pdf FROM faktura_sprzedazy "
+        "SELECT id, numer, status, sciezka_xml, sciezka_pdf FROM faktura_sprzedazy "
         "WHERE substr(data_wystawienia, 1, 7) = ? "
         "ORDER BY data_wystawienia, numer",
         (okres,),
@@ -69,6 +82,9 @@ def _wpisy_faktur(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], li
     braki: list[str] = []
     for w in _faktury_okresu(conn, okres):
         numer: str = w["numer"]
+        if w["status"] in _STATUSY_POZA_TEKA:
+            braki.append(f"faktura {numer}: {_STATUSY_POZA_TEKA[w['status']]}")
+            continue
         for rodzaj, rozszerzenie, sciezka in (
             ("faktura XML", "xml", w["sciezka_xml"]),
             ("faktura PDF", "pdf", w["sciezka_pdf"]),
@@ -78,7 +94,7 @@ def _wpisy_faktur(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], li
                     f"faktura {numer}: brak pliku {rozszerzenie.upper()}"
                     + (
                         " (ścieżka w bazie pusta)"
-                        if sciezka
+                        if not sciezka
                         else ""
                     )
                 )
@@ -99,7 +115,7 @@ def _faktury_zakupu_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3
     return conn.execute(
         "SELECT DISTINCT f.id, f.numer_faktury, f.sciezka_xml FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
-        "WHERE r.okres = ? ORDER BY f.id",
+        "WHERE r.okres = ? AND r.anulowany_powod IS NULL ORDER BY f.id",
         (okres,),
     ).fetchall()
 
@@ -114,7 +130,7 @@ def _wpisy_faktur_zakupu(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wp
         if not sciezka or not Path(str(sciezka)).is_file():
             braki.append(
                 f"faktura zakupu {numer}: brak pliku XML"
-                + (" (ścieżka w bazie pusta)" if sciezka else "")
+                + (" (ścieżka w bazie pusta)" if not sciezka else "")
             )
             continue
         wpisy.append(
@@ -153,11 +169,12 @@ _POLECENIA_JPK = {
 
 
 def _polecenie_jpk(conn: sqlite3.Connection, okres: str) -> str:
-    """Polecenie dla częstotliwości z profilu obowiązującego pierwszego dnia okresu. Brak profilu
-    na ten dzień to oba polecenia: teka nie zgaduje, który JPK podatnik składa."""
-    profil = podatki_profil.na_dzien_albo_brak(conn, date.fromisoformat(f"{okres}-01"))
-    if profil is not None and profil.czestotliwosc_jpk in _POLECENIA_JPK:
-        return _POLECENIA_JPK[profil.czestotliwosc_jpk].format(okres=okres)
+    """Polecenie dla częstotliwości z kartoteki VAT obowiązującej pierwszego dnia okresu (profil JDG
+    albo kartoteka spółki). Brak kartoteki na ten dzień albo brak częstotliwości to oba polecenia:
+    teka nie zgaduje, który JPK podatnik składa."""
+    okres_vat = kartoteka_vat.na_dzien(conn, date.fromisoformat(f"{okres}-01"))
+    if okres_vat is not None and okres_vat.czestotliwosc_jpk in _POLECENIA_JPK:
+        return _POLECENIA_JPK[okres_vat.czestotliwosc_jpk].format(okres=okres)
     return " albo ".join(_POLECENIA_JPK.values()).format(okres=okres)
 
 
@@ -188,33 +205,64 @@ _RODZAJE_POZA_REJESTREM: tuple[tuple[str, str], ...] = (
     ),
     (
         "dostawy z art. 17 ust. 1 pkt 5 ustawy o VAT: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ?",
-    ),
-    (
-        "dokumenty wewnętrzne: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_wewnetrzny WHERE okres = ? "
-        "AND powod_braku_vat IS NULL AND anulowany_powod IS NULL",
-    ),
-    (
-        "WDT i WNT z przemieszczeń: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_przemieszczenie WHERE okres = ? AND rodzaj IN ('wdt', 'wnt')",
-    ),
-    (
-        "raporty kasowe: w CSV rejestru ich nie ma, JPK zbiera je osobno",
-        "SELECT COUNT(*) FROM rejestr_vat_raport_kasy WHERE okres = ?",
+        "SELECT COUNT(*) FROM rejestr_vat_dostawa_art17 WHERE okres = ? AND anulowany_powod IS NULL",
     ),
     (
         "zakupy na metodzie kasowej: CSV ma je całą kwotą w miesiącu wpływu, JPK bierze części z zapłat",
         "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE okres = ? AND kasowa = 1",
     ),
     (
-        "sprzedaż na metodzie kasowej albo z K_21/K_22 bez korekty: CSV ma je, JPK nie zbiera ich w ewidencji sprzedaży",
+        "sprzedaż na metodzie kasowej: CSV ma całą kwotę w miesiącu wystawienia, JPK wykazuje części z zapłat",
+        "SELECT COUNT(*) FROM rejestr_vat_sprzedaz WHERE okres = ? AND kasowa = 1",
+    ),
+    (
+        "WDT i eksport z K_21/K_22: CSV ma je w miesiącu wystawienia, JPK wykazuje je według dowodu wywozu",
         "SELECT COUNT(*) FROM rejestr_vat_sprzedaz w "
         "LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id "
-        "WHERE w.okres = ? AND (w.kasowa = 1 OR ((w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL) "
-        "AND f.koryguje_fakture_id IS NULL))",
+        "WHERE w.okres = ? AND w.kasowa = 0 AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL) "
+        "AND f.koryguje_fakture_id IS NULL",
     ),
 )
+
+
+def _braki_nabyc(conn: sqlite3.Connection, okres: str) -> list[str]:
+    """WNT i import towarów z rejestru nabyc: CSV rejestru ich nie ma, JPK zbiera je osobno. Wycofane wpisy
+    nie wchodzą do `wiersze_okresu`, więc nie są liczone."""
+    braki: list[str] = []
+    wiersze = rv_nabycie.wiersze_okresu(conn, okres)
+    for rodzaj, opis in (("WNT", "WNT"), ("IMP", "import towarów")):
+        grupa = [w for w in wiersze if w.rodzaj == rodzaj]
+        if not grupa:
+            continue
+        netto = sum((w.netto_pln for w in grupa), Decimal("0"))
+        vat = sum((w.podatek_pln for w in grupa), Decimal("0"))
+        braki.append(
+            f"rejestr VAT za {okres}, {opis}: w CSV rejestru ich nie ma, JPK zbiera je osobno "
+            f"(wierszy: {len(grupa)}, netto {formatuj_kwote(netto)} zł, VAT {formatuj_kwote(vat)} zł)."
+        )
+    return braki
+
+
+def _braki_czesci_z_innych_okresow(conn: sqlite3.Connection, okres: str) -> list[str]:
+    """Części z zapłat metody kasowej za faktury z INNYCH okresów: JPK wykazuje je w tym miesiącu, CSV nie ma
+    ich wcale. Części za faktury tego miesiąca są w CSV jako wiersze kasowe (`_RODZAJE_POZA_REJESTREM`)."""
+    try:
+        sprzedaz = sum(1 for w, _ in podatki_vat_kasowy.wiersze_okresu(conn, okres) if w["okres"] != okres)
+        zakup = sum(1 for w, _ in podatki_vat_kasowy.zakupy_okresu(conn, okres) if w["okres"] != okres)
+    except NieprawidloweDaneError as blad:
+        return [f"rejestr VAT za {okres}, części z zapłat metody kasowej: nie da się ich policzyć: {blad}"]
+    braki: list[str] = []
+    if sprzedaz:
+        braki.append(
+            f"rejestr VAT za {okres}, części z zapłat metody kasowej za faktury sprzedaży z innych okresów: "
+            f"w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: {sprzedaz})."
+        )
+    if zakup:
+        braki.append(
+            f"rejestr VAT za {okres}, części z zapłat metody kasowej za zakupy z innych okresów: "
+            f"w CSV rejestru ich nie ma, JPK zbiera je osobno (wierszy: {zakup})."
+        )
+    return braki
 
 
 def _braki_rejestru(conn: sqlite3.Connection, okres: str) -> list[str]:
@@ -224,6 +272,8 @@ def _braki_rejestru(conn: sqlite3.Connection, okres: str) -> list[str]:
         liczba = int(conn.execute(zapytanie, (okres,)).fetchone()[0])
         if liczba:
             braki.append(f"rejestr VAT za {okres}, {opis} (wierszy: {liczba}).")
+    braki.extend(_braki_nabyc(conn, okres))
+    braki.extend(_braki_czesci_z_innych_okresow(conn, okres))
     return braki
 
 

@@ -32,18 +32,27 @@ przy przejściu z metody miesięcznej, V7M.
 
 W pliku V7M P_39 to P_62 najnowszej deklaracji przed okresem, z V7M albo z V7K
 za koniec kwartału (`jpk.dane._p62_poprzedniej_deklaracji`). Tak działa przejście
-z kwartałów na miesiące (art. 99 ust. 4 ustawy o VAT) i powrót w trakcie kwartału
-(art. 99 ust. 5), bo wtedy poprzedni miesiąc nie ma deklaracji.
+z kwartałów na miesiące (art. 99 ust. 4 ustawy o VAT) i powrót na miesiące (art. 99 ust. 3c–3e,
+5 i 6 ustawy o VAT: deklaracje miesięczne od pierwszego miesiąca kwartału, w którym zaszła
+przyczyna, albo następnego), bo ostatnia deklaracja przed okresem jest wtedy kwartalna.
 
-JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M.
+JPK_V7K generuje się tylko dla małego podatnika VAT w roku podatkowym: status (art. 2 pkt 25 lit. a ustawy o VAT) ustala sprzedaż z VAT roku poprzedniego wobec limitu 2 000 000 euro. Limit to kurs NBP z pierwszego dnia roboczego października roku poprzedniego, potwierdzony poleceniem `maly-podatnik kurs zapisz --rok RRRR` (`podatki.maly_podatnik`). Bez potwierdzonego kursu przy niezerowej sprzedaży generowanie odmawia; przy sprzedaży ponad limit odmawia z komunikatem o JPK_V7M. Gdy za rok poprzedni nie ma żadnego wpisu sprzedaży (rejestr sprzedaży ani raport kasy), a działalność trwa od wcześniej, zero jest pewne dopiero po potwierdzeniu zerowej sprzedaży poleceniem `maly-podatnik zerowa-sprzedaz potwierdz --rok RRRR`; `zerowa-sprzedaz cofnij --rok RRRR` je cofa. Potwierdzenie nie działa, gdy za ten rok pojawi się wpis sprzedaży: wtedy liczy się ewidencja.
 
 P_67 (obniżenie zobowiązania z art. 108d ustawy o VAT) wpisuje się w JPK_V7M, gdy za okres zapisano zapłatę z rachunku VAT przed terminem (`obnizenie_zobowiazania_vat`, migracja 0246). Kwota S nie wchodzi do schemy: P_51 zostaje z Z, a zapłaca się pomniejszoną kwotę. `DaneOkresuJPK.vat_naliczony_zaplacony_mpp` to licznik udziału z art. 108c ust. 2 (faktury zakupu zapłacone w MPP), bez zmiany pliku.
 
-Dostawa, której generator nie wykazał w pliku (WDT albo eksport, dla którego brakuje
-stawki krajowej), nie znika po cichu: `jpk v7m`, `jpk v7k`, okno i strona
-wypisują ją razem z treścią odmowy (`DaneOkresuJPK.odmowy_pozycji`). Plik zapisuje się bez
-tej dostawy, bo reszta JPK powstaje. Strona nie daje pobrania, gdy są takie pozycje: pokazuje
-ścieżkę zapisanego pliku i pozycje.
+WDT albo eksport (z faktury albo z przemieszczenia), który za okres wchodzi ze stawką krajową bez wpisanej albo
+potwierdzonej stawki (migracja 0285), stoi w `DaneOkresuJPK.odmowy_pozycji` z numerem dokumentu i poleceniem
+`rejestr-vat stawka-krajowa` (faktura) albo `rejestr-vat przemieszczenie-stawka` (przemieszczenie). Zbieranie danych
+nie rzuca wyjątku, więc podgląd, uzgodnienie i rozliczenia działają dalej. Odmawia dopiero tworzenie pliku:
+`uslugi.jpk.generuj_v7m` i `generuj_v7k`, a także wysyłka, przed zapisem pliku i wiersza deklaracji (kod
+`jpk.brak_stawki_krajowej`). Plik bez takiej dostawy zaniżałby podatek (art. 42 ust. 12 ustawy o VAT).
+W JPK_V7K plik za miesiąc 1 albo 2 kwartału zbiera tylko własną ewidencję, więc odmowa pozycji z miesiąca 3 (np. eksport
+bez dowodu i ze stawką do potwierdzenia, wchodzący w grudniu) nie blokuje tych plików. Plik za miesiąc 3, który niesie
+deklarację, odmawia za cały kwartał, bo jego sumy obejmują trzy miesiące.
+`DaneOkresuJPK.uwagi_pozycji` to uwagi o WDT z przemieszczenia: brak dowodu wywozu w miesiącu obowiązku, dowód po
+terminie (korekta z art. 42 ust. 12a) i dostawa wypadająca z okresu stawki krajowej. Nie blokują pliku ani VAT-UE.
+`jpk v7m`, `jpk v7k`, okno i strona wypisują je obok zapisanego pliku. Strona nie daje wtedy pobrania: pokazuje
+ścieżkę zapisanego pliku i listę.
 
 ## JPK_PKPIR(3) — `jpk.pkpir`
 
@@ -229,8 +238,19 @@ python -m eliczydlo jpk st --rok 2026 [--podglad]
     podatkowy. Do pliku wchodzą środki
     przyjęte do używania najpóźniej 31.12 danego roku; ewidencja jest
     narastająca. Odmawia (kod 1), gdy któremuś środkowi brakuje daty
-    nabycia, sposobu nabycia albo rodzaju składnika. `--podglad` nie
-    zapisuje pliku i nie waliduje wobec XSD, ale ZBIERA dane — czyli
+    nabycia, sposobu nabycia albo rodzaju składnika. Odmawia też, gdy
+    rata planu do 31.12 nie jest zaksięgowana, a da się ją jeszcze
+    zaksięgować (miesiąc otwarty, rok z remanentem początkowym): G_14 i
+    G_15 liczą tylko zaksięgowane odpisy. Raty, których nie da się już
+    zaksięgować (miesiąc zamknięty albo rok bez remanentu, np. środek z
+    lat przed programem), nie blokują pliku: plik powstaje bez nich, a
+    wynik wypisuje ostrzeżenie z listą miesięcy, bo plan jest narastający
+    i odmowa zablokowałaby plik na zawsze. Miesiące po końcu KPiR (koniec
+    działalności z configu albo dzień przed wpisem przekształcenia w spółkę)
+    nie wchodzą do kontroli w ogóle: odpisu za nie nie wpisze się do KPiR,
+    więc nie są ani odmową, ani ostrzeżeniem. Ta sama kontrola jest w
+    `--podglad` (`jpk_st.przygotuj`), który nie zapisuje pliku i nie
+    waliduje wobec XSD, ale zbiera dane i stosuje te same odmowy — czyli
     odpowiada na pytanie, czy czegoś brakuje, zanim przyjdzie termin.
 
 python -m eliczydlo jpk v7k --okres 2026-12
@@ -245,7 +265,7 @@ python -m eliczydlo jpk v7k --okres 2026-12
     UPO (próba nierozstrzygnięta albo odrzucona), też nie jest nadpisywane: nowa
     generacja dostaje `_ponownie`, `_ponownie2`, ... Korekta z
     nadpłatą (P_53) ponad próg z art. 81 § 2b Ordynacji wymaga
-    `--uzasadnienie TEKST`, który zapisuje się w `uzasadnienie_korekty`;
+    `--uzasadnienie TEKST`, który trafia do `P_ORDZU` w pliku i do `uzasadnienie_korekty`;
     bez niego generator odmawia (kod `podatki.korekta_bez_uzasadnienia`).
     Nadpłata to kwartalne P_53, a plik za miesiąc 1 lub 2 kwartału jej
     nie niesie.

@@ -98,6 +98,18 @@ class Dostawca:
     z_ue: bool
 
 
+def buduj_nr_ksef_techniczny(dostawca: Dostawca, nazwa_dostawcy: str, numer_faktury: str) -> str:
+    """Sztuczny numer KSeF wiersza spoza KSeF; daje UNIQUE na usługodawcy i numerze faktury.
+
+    Przy numerze VAT wystarcza numer dostawcy. Wpis BRAK jest taki sam u wszystkich usługodawców bez numeru,
+    więc dokładamy kraj i nazwę po normalizacji (bez spacji, znaków i wielkości liter). Dwie firmy z tym samym
+    numerem faktury nie kolidują, a ta sama firma nadal trafia na duplikat."""
+    if dostawca.nr_vat == _BEZ_NUMERU:
+        nazwa_znormalizowana = re.sub(r"[\W_]", "", nazwa_dostawcy).upper()
+        return f"{PREFIKS_NR_KSEF}{_BEZ_NUMERU}/{dostawca.kraj}/{nazwa_znormalizowana}/{numer_faktury}"
+    return f"{PREFIKS_NR_KSEF}{dostawca.nr_vat}/{numer_faktury}"
+
+
 def klasyfikuj_dostawce(kraj: str, nr_vat: str) -> Dostawca:
     """Rozstrzyga, czy usługodawca jest podatnikiem VAT z UE (K_29/K_30), czy
     spoza UE (K_27/K_28), wyłącznie z kraju i numeru podanych przez
@@ -173,10 +185,18 @@ def _data_wykonania(tekst: str) -> date:
     return _data("Data wykonania usługi", tekst)
 
 
+def _data_zaplaty(tekst: str) -> date | None:
+    """Pusta data zapłaty to faktura jeszcze niezapłacona: wtedy obowiązek przypada z wykonaniem usługi
+    (art. 19a ust. 1), a nie z datą faktury. Wpisanie daty wystawienia w to pole dałoby zły dzień."""
+    if not (tekst or "").strip():
+        return None
+    return _data("Data zapłaty", tekst)
+
+
 def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: str) -> date:
     """Dzień powstania obowiązku podatkowego importu usług: wcześniejsza z dat
-    wykonania i zapłaty (art. 19a ust. 1 i 8). Kurs VAT bierze się z ostatniego
-    dnia roboczego przed tym dniem.
+    wykonania i zapłaty (art. 19a ust. 1 i 8). Pusta zapłata znaczy brak zapłaty: wtedy liczy się
+    sama data wykonania. Kurs VAT bierze się z ostatniego dnia roboczego przed tym dniem.
 
     Reguła zakłada, że importu nie dotyczy usługa budowlana: art. 19a ust. 5 pkt 3
     lit. a (obowiązek z chwilą wystawienia faktury) wymagałby osobnego znacznika,
@@ -185,7 +205,7 @@ def dzien_obowiazku(data_wykonania: str, data_wystawienia: str, data_zaplaty: st
         _data_wykonania(data_wykonania),
         _data("Data wystawienia", data_wystawienia),
         usluga_budowlana=False,
-        data_zaplaty=_data("Data zapłaty", data_zaplaty),
+        data_zaplaty=_data_zaplaty(data_zaplaty),
     )
 
 
@@ -197,7 +217,8 @@ class ZakupPozaKSeF:
     nazwa_dostawcy: str
     dostawca: Dostawca
     data_wystawienia: date
-    data_zaplaty: date
+    #: None, gdy faktura jeszcze nie jest zapłacona; obowiązek wtedy przypada z datą wykonania.
+    data_zaplaty: date | None
     data_wykonania: date
     #: Dzień obowiązku podatkowego VAT: wcześniejsza z dat wykonania i zapłaty.
     data_obowiazku: date
@@ -261,7 +282,7 @@ class ZakupPozaKSeF:
 
     @property
     def nr_ksef_techniczny(self) -> str:
-        return f"{PREFIKS_NR_KSEF}{self.dostawca.nr_vat}/{self.numer_faktury}"
+        return buduj_nr_ksef_techniczny(self.dostawca, self.nazwa_dostawcy, self.numer_faktury)
 
 
 def przygotuj(
@@ -311,7 +332,7 @@ def przygotuj(
 
     d_wyst = _data("Data wystawienia", data_wystawienia)
     d_wykon = _data_wykonania(data_wykonania)
-    d_zapl = _data("Data zapłaty", data_zaplaty)
+    d_zapl = _data_zaplaty(data_zaplaty)
     d_obow = dzien_obowiazku(data_wykonania, data_wystawienia, data_zaplaty)
 
     waluta_n = (waluta or "").strip().upper()
@@ -325,8 +346,8 @@ def przygotuj(
     if d_obow >= DATA_ZWOLNIENIA_ART_17_1K and usluga_zwolniona is None:
         raise NieprawidloweDaneError(
             f"Obowiązek podatkowy powstaje {d_obow.isoformat()}, czyli po 1.01.2027. Podaj, czy "
-            "usługa jest zwolniona u usługodawcy (art. 43 ust. 1 albo art. 113a ust. 1 ustawy "
-            "o VAT). Tak wyłącza import usług (art. 17 ust. 1k), więc wpływa na JPK_V7M.",
+            "usługa jest zwolniona u usługodawcy (art. 43 ust. 1, art. 113a ust. 1 albo przepisy wydane na podstawie "
+            "art. 82 ust. 3 ustawy o VAT). Tak wyłącza import usług (art. 17 ust. 1k), więc wpływa na JPK_V7M.",
             kod="rejestr_vat.zakup_poza_ksef",
         )
     if d_obow < DATA_ZWOLNIENIA_ART_17_1K and usluga_zwolniona is not None:
@@ -548,7 +569,7 @@ def zapisz_fakture(
                 zakup.dostawca.nr_vat,
                 str(zakup.kurs) if zakup.kurs is not None else None,
                 zakup.tabela_nbp,
-                zakup.data_zaplaty.isoformat(),
+                None if zakup.data_zaplaty is None else zakup.data_zaplaty.isoformat(),
                 str(zakup.netto_pln),
                 str(zakup.vat_obcy_pln),
                 None if zakup.vat_obcy_do_kosztow is None else int(zakup.vat_obcy_do_kosztow),
@@ -568,7 +589,12 @@ def zapisz_fakture(
 
 
 def zasilanie_import_uslug(
-    conn: sqlite3.Connection, faktura_zakupu_id: int, *, srodek_trwaly: bool = False
+    conn: sqlite3.Connection,
+    faktura_zakupu_id: int,
+    *,
+    srodek_trwaly: bool = False,
+    podstawa_czesciowego: rv.PodstawaCzesciowego | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> tuple[int | None, int | None]:
     """Wpisuje import usług z faktury `poza_ksef` po obu stronach rejestru VAT
     jednym zapisem: `rejestr_vat_import_uslug` (K_27/K_28 albo K_29/K_30) i
@@ -609,6 +635,7 @@ def zasilanie_import_uslug(
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
         proporcja = None if f["proporcja_odliczenia_importu"] is None else Decimal(f["proporcja_odliczenia_importu"])
+        rv.waliduj_podstawe(prawo, podstawa_czesciowego)
         vat_do_odliczenia = _vat_do_odliczenia(prawo, proporcja, Decimal(podatek))
         k_podstawa, k_podatek = ("k_29", "k_30") if dostawca.z_ue else ("k_27", "k_28")
 
@@ -645,9 +672,9 @@ def zasilanie_import_uslug(
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, kod_kraju_tin, nazwa_dostawcy,
                 dowod_zakupu, data_zakupu, nr_ksef, off, bfk, imp,
-                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, kurs_vat, tabela_vat,
-                {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?)
+                prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly, kurs_vat,
+                tabela_vat, {kol_netto}, {kol_vat}, udzial_pojazdu
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, 0, 1, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -659,11 +686,13 @@ def zasilanie_import_uslug(
                 f["data_wystawienia"],
                 prawo,
                 None if proporcja is None else str(proporcja),
+                podstawa_czesciowego,
                 1 if srodek_trwaly else 0,
                 f["kurs_vat"],
                 f["tabela_vat"],
                 None if prawo == "brak" else podstawa,
                 None if vat_do_odliczenia is None else str(vat_do_odliczenia),
+                None if udzial_pojazdu is None else str(udzial_pojazdu),
             ),
         )
         rejestr_import_id = wymagany_lastrowid(cur_sprzedaz)
@@ -687,7 +716,16 @@ def zasilanie_import_uslug(
 
 
 #: Kolumny wiersza zakupu, które zmienia zmiana prawa do odliczenia importu; trafiają do dziennika przed i po.
-_KOLUMNY_DZIENNIKA_ZAKUPU: tuple[str, ...] = ("prawo_do_odliczenia", "proporcja_odliczenia", "k_40", "k_41", "k_42", "k_43")
+_KOLUMNY_DZIENNIKA_ZAKUPU: tuple[str, ...] = (
+    "prawo_do_odliczenia",
+    "proporcja_odliczenia",
+    "podstawa_czesciowego",
+    "udzial_pojazdu",
+    "k_40",
+    "k_41",
+    "k_42",
+    "k_43",
+)
 
 
 def _stan_zakupu_importu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sqlite3.Row | None:
@@ -698,12 +736,31 @@ def _stan_zakupu_importu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> sq
     ).fetchone()
 
 
+def _srodek_zaksiegowany(conn: sqlite3.Connection, faktura_zakupu_id: int) -> bool:
+    """Czy faktura weszła do KPiR jako środek trwały: flaga z dziennika księgowania. Wiersz rejestru jeszcze
+    nie istnieje, gdy import zapisano przy nieczynnym podatniku, więc flagi nie ma skd wziąć inaczej."""
+    wiersz = conn.execute(
+        "SELECT json_extract(dane_po, '$.srodek_trwaly') FROM dziennik_zdarzen "
+        "WHERE operacja = 'ksiegowanie_faktury_zakupu' AND encja = 'kpir_wpis' "
+        "AND json_extract(dane_po, '$.faktura_zakupu_id') = ?",
+        (faktura_zakupu_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(
+            f"Brak zapisu księgowania faktury zakupu id={faktura_zakupu_id}, więc nie wiadomo, czy to środek trwały.",
+            kod="rejestr_vat.import_uslug_odliczenie",
+        )
+    return bool(wiersz[0])
+
+
 def ustaw_odliczenie(
     conn: sqlite3.Connection,
     *,
     faktura_zakupu_id: int,
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
+    podstawa_czesciowego: rv.PodstawaCzesciowego | None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> None:
     """Prawo do odliczenia z importu usług dla faktury zapisanej bez niego (sprzed migracji 0216)
     albo jego zmiana. Zmienia wiersz zakupu, a K_42/K_43 (albo K_40/K_41 dla środka) idą za nim.
@@ -728,12 +785,24 @@ def ustaw_odliczenie(
                 kod="rejestr_vat.import_uslug_odliczenie",
             )
         _sprawdz_odliczenie(prawo_do_odliczenia, proporcja, ma_vat=True)
+        rv.waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
         zakup = _stan_zakupu_importu(conn, faktura_zakupu_id)
         if zakup is None:
-            raise NieprawidloweDaneError(
-                f"Faktura zakupu id={faktura_zakupu_id} nie ma wiersza zakupu w rejestrze VAT.",
-                kod="rejestr_vat.import_uslug_odliczenie",
+            # Import zapisany, gdy podatnik był nieczynny, nie ma wierszy rejestru. Skoro status na dzień obowiązku jest
+            # już czynny, wiersze powstają tym samym zasileniem co przy zapisie. Prawo idzie na fakturę przed zasileniem,
+            # bo zasilanie czyta je z faktury.
+            conn.execute(
+                "UPDATE faktura_zakupu SET prawo_do_odliczenia_importu = ?, proporcja_odliczenia_importu = ? WHERE id = ?",
+                (prawo_do_odliczenia, None if proporcja is None else str(proporcja), faktura_zakupu_id),
             )
+            zasilanie_import_uslug(
+                conn,
+                faktura_zakupu_id,
+                srodek_trwaly=_srodek_zaksiegowany(conn, faktura_zakupu_id),
+                podstawa_czesciowego=podstawa_czesciowego,
+                udzial_pojazdu=udzial_pojazdu,
+            )
+            return
         przed = {
             **{k: zakup[k] for k in _KOLUMNY_DZIENNIKA_ZAKUPU},
             "prawo_do_odliczenia_importu": f["prawo_do_odliczenia_importu"],
@@ -759,10 +828,12 @@ def ustaw_odliczenie(
         )
         conn.execute(
             f"UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, "
-            f"{kol_netto} = ?, {kol_vat} = ? WHERE faktura_zakupu_id = ?",
+            f"podstawa_czesciowego = ?, udzial_pojazdu = ?, {kol_netto} = ?, {kol_vat} = ? WHERE faktura_zakupu_id = ?",
             (
                 prawo_do_odliczenia,
                 None if proporcja is None else str(proporcja),
+                podstawa_czesciowego,
+                None if udzial_pojazdu is None else str(udzial_pojazdu),
                 None if prawo_do_odliczenia == "brak" else str(podstawa),
                 None if vat_do_odliczenia is None else str(vat_do_odliczenia),
                 faktura_zakupu_id,

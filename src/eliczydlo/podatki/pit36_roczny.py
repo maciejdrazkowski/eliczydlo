@@ -62,8 +62,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
-from eliczydlo.podatki import deklaracja, obliczenia, pit37, rejestr_regul, skladki_spoleczne, stawki, straty
+from eliczydlo.podatki import deklaracja, obliczenia, pit37, rejestr_regul, skladki_spoleczne, stawki, straty, wplaty
 from eliczydlo.podatki import profil as podatki_profil
 
 
@@ -132,7 +133,8 @@ def formy_wystepujace_w_roku(
     conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None
 ) -> set[str]:
     """Zbiór form opodatkowania obowiązujących w miesiącach `rok`, w których działalność trwała:
-    od jej rozpoczęcia (`od_dzialalnosci` z configu, a bez niego dzień najstarszego profilu) do grudnia.
+    od jej rozpoczęcia (`od_dzialalnosci` z configu, a bez niego dzień najstarszego profilu) do grudnia,
+    a gdy rok ma remanent końcowy, do jego miesiąca.
     Jeden odczyt na miesiąc przez `deklaracja.forma_w_okresie`.
 
     Miesiące bierze się z działalności, a nie z wpisów KPiR: rok na ryczałcie prowadzi ewidencję, nie
@@ -155,14 +157,23 @@ def formy_wystepujace_w_roku(
             kod="podatki.przed_rozpoczeciem",
         )
     poczatek = max(start, date(rok, 1, 1))
+    # Rok z remanentem końcowym kończy się w jego miesiącu (C070#5: zakończenie działalności przed grudniem).
+    # Bez remanentu (rok otwarty albo ryczałt bez KPiR) miesiące idą do grudnia.
+    ostatni = 12
+    if kpir_model.czy_remanent_istnieje(conn, rok, "koncowy"):
+        ostatni = int(kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)[5:7])
     return {
         deklaracja.forma_w_okresie(conn, f"{rok:04d}-{m:02d}", od_dzialalnosci)
-        for m in range(poczatek.month, 13)
+        for m in range(poczatek.month, ostatni + 1)
     }
 
 
 def wylicz(
-    conn: sqlite3.Connection, rok: int, *, od_dzialalnosci: date | None = None
+    conn: sqlite3.Connection,
+    rok: int,
+    *,
+    od_dzialalnosci: date | None = None,
+    data_zakonczenia: date | None = None,
 ) -> DaneRoczneP36:
     """Liczy komplet danych do PIT-36 za `rok` — WYŁĄCZNIE dla roku, w
     którym CAŁY okres (od miesiąca startowego księgi do grudnia) ma formę
@@ -205,8 +216,18 @@ def wylicz(
     dochod_roczny = kpir_zamkniecie_roku.dochod_roczny(conn, rok)
 
     miesiac_startowy = kpir_zamkniecie_roku.miesiac_startowy_roku(conn, rok)
+    # Przebieg idzie do miesiąca remanentu końcowego, nie do grudnia: w roku zamkniętym wcześniej
+    # miesiące po zamknięciu nie mają okresu ubezpieczenia (C070#5). Nazwa `wynik_grudzien` zostaje dla
+    # zmiennej używanej niżej, a znaczy wynik na koniec roku z KPiR.
+    miesiac_koncowy = kpir_zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
     wynik_grudzien = deklaracja.wylicz_narastajaco(
-        conn, miesiac_startowy, f"{rok}-12", rok=rok, od_dzialalnosci=od_dzialalnosci
+        conn,
+        miesiac_startowy,
+        miesiac_koncowy,
+        rok=rok,
+        od_dzialalnosci=od_dzialalnosci,
+        koniec_przebiegu=True,
+        data_zakonczenia=data_zakonczenia,
     )
 
     # Sanity (nie test, asercja architektoniczna): przychód i koszty z sum SQL
@@ -246,7 +267,11 @@ def wylicz(
     # i limitów, a suma nie przekracza dochodu roku.
     strata_odliczona = straty.odliczone_w_roku(conn, rok)
     odliczenie_skladek_spolecznych = skladki_spoleczne.odliczenie_zaplacone_w_roku(
-        conn, rok=rok, miesiac_startowy=miesiac_startowy
+        conn,
+        rok=rok,
+        miesiac_startowy=miesiac_startowy,
+        miesiac_koncowy=miesiac_koncowy,
+        data_zakonczenia=data_zakonczenia,
     )
     # Dochód z działalności do wydruku (nie mniej niż zero, strata nie kompensuje pracy).
     dochod_dzialalnosci = max(dochod_roczny - odliczenie_skladek_spolecznych, Decimal("0"))
@@ -275,8 +300,17 @@ def wylicz(
     # Suma zaliczek NALEŻNYCH za rok (art. 44 ust. 3 pkt 3 ustawy o PIT), nie
     # podatek narastająco: przy miesiącu ze stratą te dwie wielkości różnią się.
     zaliczki_nalezne_rocznie = wynik_grudzien.zaliczki_nalezne_narastajaco
-    zaliczki_zaplacone_rocznie = wynik_grudzien.zaliczki_zaplacone_narastajaco
-    skladka_zdrowotna_zaplacona_w_roku = wynik_grudzien.skladka_zdrowotna_zaplacona_narastajaco
+    # Wpłaty do 31.12 tego roku, także po zakończeniu działalności (art. 44 ust. 6 i art. 30c ust. 2 ustawy o PIT).
+    zaliczki_zaplacone_rocznie = wplaty.suma_zaplacona_za_okresy_do(
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, rok=rok, do_miesiaca=f"{rok}-12"
+    )
+    skladka_zdrowotna_zaplacona_w_roku = wplaty.suma_zaplacona_do_miesiaca(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        rok=rok,
+        do_miesiaca=f"{rok}-12",
+        forma="skala",
+    )
     kwota_do_doplaty = (
         podatek_nalezny_roczny - zaliczki_zaplacone_rocznie - skladnik.zaliczki
     )
@@ -367,6 +401,10 @@ odliczenie składki zdrowotnej dotyczy wyłącznie podatku liniowego (art.
 | **{kierunek}** | **{kwota_kierunku} zł** |
 
 ## Zastrzeżenie
+
+Wydruk nie uwzględnia ulg (na dzieci, IKZE, darowizn, internetu) ani wspólnego rozliczenia
+z małżonkiem, także wtedy, gdy są wpisane w programie. Kwoty z tego wydruku nie są zeznaniem z ulgami:
+przy ulgach zeznanie wylicza `podatki pit36-xml`, a te kwoty nie nadają się do przepisania.
 
 Kwoty policzone z zapisów KPIR zamkniętych do dnia wygenerowania tego
 pliku i z remanentu końcowego zapisanego dla roku {dane.rok}. Dochód ze

@@ -465,6 +465,70 @@ def test_potwierdzone_zamkniecie_roku_mutuje_i_odswieza(
         watek.zatrzymaj()
         watek.wait()
 
+def test_blad_eksportu_po_zamknieciu_roku_odswieza_ekran(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """Zamknięcie roku zatwierdza się w transakcji, a eksport CSV biegnie PO niej.
+    Błąd eksportu (pełny dysk) zostawia rok zamknięty w bazie. Bez odświeżenia
+    w `_blad` ekran pokazywał stan sprzed zamknięcia: bez plakietki „Rok zamknięty”
+    i z aktywnym „Przygotuj rozliczenie roczne”.
+
+    MUTACJA-DOWOD: usunięcie gałęzi `_POL_ZAMKNIJ_ROK` w `_blad` (wywołania
+    `_odswiez_po_mutacji`) — licznik `pobierz_dane_rozliczenia_rocznego` zostaje
+    na 1, a czekanie na drugie czytanie kończy się `TimeoutError`.
+    """
+    from eliczydlo.uslugi import kpir as uslugi_kpir
+
+    _wymagaj_ze_rok_minal()
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, _rok_gotowy_do_zamkniecia
+    )
+    try:
+        ekran = EkranRozliczenieRoczne(cfg, watek)
+        qtbot.addWidget(ekran)
+
+        wywolania_danych: list[int] = []
+        oryginalne_dane = polecenia.pobierz_dane_rozliczenia_rocznego
+
+        def _sledz_dane(cfg, conn, rok, *, kontekst):
+            wywolania_danych.append(rok)
+            return oryginalne_dane(cfg, conn, rok, kontekst=kontekst)
+
+        monkeypatch.setattr(
+            polecenia, "pobierz_dane_rozliczenia_rocznego", _sledz_dane
+        )
+        monkeypatch.setattr(
+            ekran_modul._PotwierdzZamkniecieRokuDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Accepted,
+        )
+
+        def _pelny_dysk(cfg, conn, rok):
+            raise OSError(28, "Brak miejsca na dysku")
+
+        monkeypatch.setattr(uslugi_kpir, "eksportuj_po_zmianie", _pelny_dysk)
+
+        _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
+        assert wywolania_danych == [ROK]
+        assert ekran._przycisk_przygotuj.isEnabled()
+
+        ekran._przycisk_przygotuj.click()
+        qtbot.waitUntil(lambda: len(zapadka_okien_bledu) == 1, timeout=10000)
+        qtbot.waitUntil(lambda: len(wywolania_danych) == 2, timeout=10000)
+        qtbot.waitUntil(
+            lambda: ekran._dane is not None and ekran._dane.rok_zamkniety,
+            timeout=5000,
+        )
+
+        # Rok jest zamknięty w bazie mimo błędu eksportu; ekran to pokazuje.
+        assert _rok_zamkniety_w_bazie(sciezka_bazy) is True
+        assert ekran._plakietka_zamkniecia.isHidden() is False
+        assert not ekran._przycisk_przygotuj.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 # --- załączniki --------------------------------------------------------
 
 def test_panel_zalacznikow_pokazuje_dokument_z_data_roku(
@@ -525,10 +589,10 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
     `TimeoutError`, a nie cichym przejściem.
 
     Po rejestracji plik ma wiersz w panelu „Załączniki roczne” tego
-    roku: adapter zapisuje go z `data_dokumentu`, a
-    `uslugi.dokumenty.zalaczniki_roku` przypisuje dokumenty do roku po tej
-    kolumnie. Datę podaje użytkownik w `QInputDialog`; test podmienia ten
-    dialog na datę w roku panelu."""
+    roku: załącznik dostaje datę dokumentu z pytania okna, a
+    `uslugi.dokumenty.zalaczniki_roku` przypisuje dokumenty do roku wyłącznie po
+    `data_dokumentu`. Bez daty panel zostawałby pusty, a ponowne dodanie
+    kończyłoby się odmową duplikatu. Test podmienia `QInputDialog` na datę w roku panelu."""
     _wymagaj_ze_rok_minal()
     cfg, watek, sciezka_bazy = _uruchom_watek(
         qtbot, pomost_zadan, tmp_path, _rok_z_wpisami_bez_domkniecia
@@ -558,10 +622,11 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
             "getOpenFileName",
             staticmethod(lambda *a, **k: (str(plik), "")),
         )
+        # Pytanie o datę dokumentu: 15.03 w roku ekranu; program jej nie zgaduje.
         monkeypatch.setattr(
             ekran_modul.QInputDialog,
             "getText",
-            staticmethod(lambda *a, **k: (f"{ROK}-07-31", True)),
+            staticmethod(lambda *a, **k: (f"{ROK}-03-15", True)),
         )
 
         _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
@@ -584,7 +649,7 @@ def test_dodanie_zalacznika_mutuje_baze_i_odswieza_ekran(
         assert ekran._tabela_zalacznikow.rowCount() == 1
         # Rejestracja z okna zapisuje plik pod nazwą z prefiksem skrótu SHA-256 (`<12 znaków>-nazwa`).
         assert ekran._tabela_zalacznikow.item(0, 0).text().endswith(f"-{plik.name}")
-        assert ekran._tabela_zalacznikow.item(0, 1).text() == f"{ROK}-07-31"
+        assert ekran._tabela_zalacznikow.item(0, 1).text() == f"{ROK}-03-15"
         assert ekran._pusty_zalaczniki.text() == ""
     finally:
         watek.zatrzymaj()
@@ -623,7 +688,7 @@ def test_duplikat_zalacznika_jest_komunikatem_a_nie_awaria(
         monkeypatch.setattr(
             ekran_modul.QInputDialog,
             "getText",
-            staticmethod(lambda *a, **k: (f"{ROK}-07-31", True)),
+            staticmethod(lambda *a, **k: (f"{ROK}-03-15", True)),
         )
 
         _pokaz_i_poczekaj(qtbot, pomost_zadan, ekran)
@@ -699,8 +764,9 @@ def test_stan_1_ladowanie_pokazuje_szesc_pozycji_sprawdzam(
     qtbot.addWidget(ekran)
 
     ekran._pole_rok.setText(str(ROK))
-    # Bez czekania na odpowiedź: stan 1 to dokładnie chwila PRZED nią.
-    ekran._ustaw_ladowanie(ROK)
+    # Bez czekania na odpowiedź: stan 1 to dokładnie chwila PRZED nią. „Pokaż” woła `_zlec_dane`, który
+    # ustawia ładowanie przed wysłaniem zlecenia; bez `qtbot.wait` odpowiedź wątku nie zdąży dojść do ekranu.
+    ekran._pokaz()
 
     assert ekran._dane is None
     assert ekran._kafel_przychody.text() == "—"
@@ -786,6 +852,7 @@ def _rok_i_strata_dla_okna(conn: sqlite3.Connection) -> None:
         kwota=Decimal("100000"),
         pochodzenie="reczne",
         odliczono_przed_programem=Decimal("0"),
+        jednorazowe_przed_programem=False,
         uwagi=None,
     )
 
@@ -821,6 +888,211 @@ def _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path):
         ekran._pokaz()
     ekran._tabela_strat.selectRow(0)
     return cfg, watek, sciezka_bazy, ekran
+
+def _lata_strat_w_bazie(sciezka_bazy) -> list[int]:
+    return _z_dysku(
+        sciezka_bazy,
+        lambda c: [
+            int(w[0])
+            for w in c.execute("SELECT rok_powstania FROM strata_z_lat ORDER BY rok_powstania")
+        ],
+    )
+
+
+def test_dodanie_straty_zapisuje_wiersz_i_odswieza(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Dodanie straty z formularza zapisuje wiersz `strata_z_lat`. Dialog jest
+    tylko formularzem tekstowym, więc jego wartości podstawiam wprost; test
+    sprawdza zapis w bazie, a nie układ pól.
+
+    MUTACJA-DOWOD: usunięcie `self._kontekst.wyslij` z `_dodaj_strate` — nic nie
+    trafia do bazy, a czekanie na `_POL_STRATY_ZAPIS` kończy się `TimeoutError`.
+    Oczekiwane lata: 2025 (strata z fixture) i 2024 (dodana), więc dwa wiersze.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(
+        qtbot, pomost_zadan, tmp_path
+    )
+    try:
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2025]
+        monkeypatch.setattr(
+            ekran_modul._FormularzStratyDialog,
+            "exec",
+            lambda self: QDialog.DialogCode.Accepted,
+        )
+        monkeypatch.setattr(
+            ekran_modul._FormularzStratyDialog,
+            "wartosci",
+            lambda self: {
+                "rok": "2024",
+                "kwota": "30000",
+                "odliczono_przed": "0",
+                "uwagi": "",
+            },
+        )
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_STRATY_ZAPIS):
+            ekran._przycisk_dodaj_strate.click()
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2024, 2025]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_anulowane_usuniecie_straty_zostawia_wiersz(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Anulowane potwierdzenie usunięcia zostawia stratę w bazie.
+
+    MUTACJA-DOWOD: usunięcie `if not potwierdz_nieodwracalne(...): return` w
+    `_usun_strate` — strata 100 000 zł znika mimo odmowy użytkownika.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(
+        qtbot, pomost_zadan, tmp_path
+    )
+    try:
+        monkeypatch.setattr(
+            ekran_modul, "potwierdz_nieodwracalne", lambda *args, **kwargs: False
+        )
+        ekran._przycisk_usun_strate.click()
+        qtbot.wait(100)
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2025]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_przyjete_usuniecie_straty_usuwa_wiersz(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """Przyjęte potwierdzenie usuwa stratę bez odliczeń.
+
+    MUTACJA-DOWOD: zastąpienie `potwierdzone_w_dialogu(self._watek, polecenia.usun_strate)`
+    pustym wywołaniem `_kontekst.wyslij` bez funkcji usuwającej — wiersz zostaje.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(
+        qtbot, pomost_zadan, tmp_path
+    )
+    try:
+        monkeypatch.setattr(
+            ekran_modul, "potwierdz_nieodwracalne", lambda *args, **kwargs: True
+        )
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_STRATY_ZAPIS):
+            ekran._przycisk_usun_strate.click()
+        assert _lata_strat_w_bazie(sciezka_bazy) == []
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _przyjmij_pola(monkeypatch, **pola: str) -> None:
+    """Formularz straty przyjmuje się z wpisanymi polami. Działa dla każdego dialogu tego okna."""
+
+    def _przyjmij(self):
+        for klucz, tekst in pola.items():
+            self._pola[klucz].setText(tekst)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ekran_modul._FormularzStratyDialog, "exec", _przyjmij)
+
+
+def _odlicz_50000_w_oknie(qtbot, pomost_zadan, ekran, monkeypatch) -> None:
+    """Odliczenie 50 000 zł za 2026 (ręcznie: 50% z 100 000 zł), bez jednorazowego: wiersz nr 1 w `strata_odliczenie`."""
+    _przyjmij_pola(monkeypatch, kwota="50000")
+    with pomost_zadan.czekaj_na(
+        qtbot, ekran_modul._POL_STRATY_ZAPIS, ekran_modul._POL_DANE, ekran_modul._POL_STRATY
+    ):
+        ekran._przycisk_odlicz.click()
+
+
+def test_anulowane_usuniecie_odliczenia_zostawia_wiersz(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C334#2: „Usuń odliczenie…” z odrzuconym potwierdzeniem zostawia wiersz odliczenia 50 000 zł za 2026.
+
+    MUTACJA-DOWOD: usunięcie `if not potwierdz_nieodwracalne(...): return` w `_usun_odliczenie`: odliczenie
+    znika mimo odmowy użytkownika.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _odlicz_50000_w_oknie(qtbot, pomost_zadan, ekran, monkeypatch)
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 0)]
+        _przyjmij_pola(monkeypatch, odliczenie="1")
+        monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *args, **kwargs: False)
+        ekran._przycisk_usun_odliczenie.click()
+        qtbot.wait(100)
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 0)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_przyjete_usuniecie_odliczenia_usuwa_wiersz(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C334#2: przyjęte potwierdzenie „Usuń odliczenie…” usuwa wiersz odliczenia, a strata 100 000 zł zostaje.
+
+    MUTACJA-DOWOD: zastąpienie `potwierdzone_w_dialogu(self._watek, polecenia.usun_odliczenie_straty)` pustym
+    wywołaniem bez funkcji usuwającej: wiersz odliczenia zostaje.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _odlicz_50000_w_oknie(qtbot, pomost_zadan, ekran, monkeypatch)
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 0)]
+        _przyjmij_pola(monkeypatch, odliczenie="1")
+        monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *args, **kwargs: True)
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_STRATY_ZAPIS):
+            ekran._przycisk_usun_odliczenie.click()
+        assert _odliczenia_w_bazie(sciezka_bazy) == []
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2025]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_wylicz_z_ksiag_za_rok_z_dochodem_odmawia_bez_straty(
+    qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    """C334#2: „Wylicz z ksiąg…” za 2026 rok (zamknięty, dochód +80 000 zł) nie wylicza straty i odmawia kodem
+    `podatki.strata_brak_w_roku`. Wiersz `strata_z_lat` zostaje bez zmian.
+
+    MUTACJA-DOWOD: podpięcie `_przycisk_z_ksiag` pod `_dodaj_strate` albo pod `polecenia.dodaj_strate`: nowa strata
+    powstaje albo okno pokazuje inny kod.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _przyjmij_pola(monkeypatch, rok="2026", odliczono_przed="0")
+        with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+            ekran._przycisk_z_ksiag.click()
+        assert len(zapadka_okien_bledu) == 1
+        assert zapadka_okien_bledu[0].tytul == "podatki.strata_brak_w_roku"
+        assert _lata_strat_w_bazie(sciezka_bazy) == [2025]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_odliczenie_jednorazowe_zapisuje_flage(
+    qtbot, tmp_path, pomost_zadan, monkeypatch
+):
+    """C334#2: pole „Jednorazowo” trafia do bazy jako `jednorazowe = 1`. Ręcznie: limit jednorazowy to
+    min(5 000 000 zł, 100 000 zł nieodliczonej straty, 80 000 zł dochodu 2026) = 80 000 zł, więc 50 000 zł się mieści.
+
+    MUTACJA-DOWOD: `polecenia.odlicz_strate(..., jednorazowe=dialog.jednorazowe())` zamienione na `jednorazowe=False`:
+    kolumna zostaje 0 i test pada.
+    """
+    cfg, watek, sciezka_bazy, ekran = _ekran_z_strata_i_zaznaczeniem(qtbot, pomost_zadan, tmp_path)
+    try:
+        _przyjmij_pola(monkeypatch, kwota="50000")
+        monkeypatch.setattr(ekran_modul._FormularzStratyDialog, "jednorazowe", lambda self: True)
+        with pomost_zadan.czekaj_na(
+            qtbot, ekran_modul._POL_STRATY_ZAPIS, ekran_modul._POL_DANE, ekran_modul._POL_STRATY
+        ):
+            ekran._przycisk_odlicz.click()
+        assert _odliczenia_w_bazie(sciezka_bazy) == [(1, "50000.00", 2026, 1)]
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
 
 def test_odliczenie_ponad_polowe_odmowa_w_oknie_nie_zapisuje(
     qtbot, tmp_path, pomost_zadan, monkeypatch, zapadka_okien_bledu

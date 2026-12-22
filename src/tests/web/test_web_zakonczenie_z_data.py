@@ -164,17 +164,30 @@ def test_spis_z_pozycja_bez_stawki_vat_nie_zapisuje(klient, konto, zegar, ustawi
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
-def test_spolka_cywilna_z_data_pokazuje_formularz_spisu_bez_wykazu(klient, konto, zegar, ustawienia):
-    """Spółka cywilna z datą w configu: strona się otwiera (dawniej 503 z odmową PIT), jest formularz
-    spisu, a wykazu z art. 24 ust. 3a ustawy o PIT nie ma, bo PIT płacą wspólnicy."""
+def test_spolka_cywilna_z_data_pyta_o_kwote_wspolnikom_zanim_pokaze_wykaz(klient, konto, zegar, ustawienia):
+    """Spółka cywilna z datą w configu: strona się otwiera, jest formularz spisu i pole kwoty wypłaconej
+    wspólnikom (art. 24 ust. 3a ustawy o PIT). Bez kwoty tabeli wykazu nie ma, bo program nie zna wypłaty."""
     zaloguj(klient, zegar)
 
     odp = klient.get("/remanenty")
 
     assert odp.status_code == 200, odp.text
     assert f"Działalność kończy się {KONIEC}" in odp.text
-    assert "(art. 24 ust. 3a ustawy o PIT)" not in odp.text
     assert 'action="/remanenty/zakonczenie/spis"' in odp.text
+    assert 'name="wyplacone"' in odp.text
+    assert "Brak składników majątku na dzień zakończenia." not in odp.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+def test_spolka_cywilna_wykaz_z_kwota_wspolnikom_wypisuje_kwote(klient, konto, zegar, ustawienia):
+    """Z kwotą 250,50 zł w zapytaniu wykaz się pokazuje, a pod tabelą stoi ta kwota (art. 24 ust. 3a PIT)."""
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/remanenty", params={"wyplacone": "250,50"})
+
+    assert odp.status_code == 200, odp.text
+    assert "Brak składników majątku na dzień zakończenia." in odp.text
+    assert "Wypłacone środki pieniężne należne wspólnikom na dzień zakończenia: 250,50 zł." in odp.text
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
@@ -201,3 +214,77 @@ def test_spolka_cywilna_spis_zakonczenia_zapisuje_remanent_przez_strone(
     data, wartosc = _remanent_koncowy(baza_ksiegowa)
     assert data == KONIEC
     assert Decimal(wartosc) == Decimal("1300")
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_cywilna"])
+@pytest.mark.parametrize(
+    ("zla_kwota", "odmowa"),
+    [
+        ("abc", "nie jest poprawną kwotą"),
+        ("1.250", "można czytać na dwa sposoby"),
+        ("-5", "nie mogą być ujemne"),
+    ],
+)
+def test_spolka_cywilna_zla_kwota_wspolnikom_to_400_z_odmowa_i_wpisana_wartoscia(
+    klient, konto, zegar, ustawienia, zla_kwota, odmowa
+):
+    """Błędna kwota w zapytaniu to 400 z treścią odmowy przy formularzu, a wpisany tekst wraca w polu.
+    Wykaz się nie pokazuje, bo bez poprawnej kwoty program go nie policzy."""
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/remanenty", params={"wyplacone": zla_kwota})
+
+    assert odp.status_code == 400, odp.text
+    assert odmowa in odp.text
+    assert f'name="wyplacone" value="{zla_kwota}"' in odp.text
+    assert "Brak składników majątku na dzień zakończenia." not in odp.text
+
+
+def test_jdg_kwota_wspolnikom_to_400_z_odmowa(klient, konto, zegar, ustawienia):
+    """JDG nie ma wspólników: kwota w zapytaniu to odmowa z treścią, a nie błąd strony."""
+    zaloguj(klient, zegar)
+
+    odp = klient.get("/remanenty", params={"wyplacone": "5"})
+
+    assert odp.status_code == 400, odp.text
+    assert "dotyczy tylko spółki cywilnej" in odp.text
+    assert "Brak składników majątku na dzień zakończenia." not in odp.text
+
+
+def test_spis_zakonczenia_przyjmuje_przecinek_i_po_odmowie_oddaje_wiersze(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    """Ilość 2,5 kg po 4,50 zł daje 2,5 × 4,50 = 11,25 zł, tak jak w formularzu remanentu. Wiersz `2,5x`
+    odmawia, a wpisany tekst wraca do pola spisu zamiast znikać."""
+    _zasiej_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    zle = "Towar:2,5x:kg:4,50:23:oba"
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={"csrf": csrf, "token_operacji": TOKEN + "x", "pozycje": zle, "potwierdzenie": FRAZA_SPISU},
+    )
+    assert odp.status_code == 409
+    assert zle in odp.text
+
+    odp = klient.post(
+        "/remanenty/zakonczenie/spis",
+        data={
+            "csrf": csrf,
+            "token_operacji": TOKEN,
+            "pozycje": "Towar:2,5:kg:4,50:23:oba",
+            "potwierdzenie": FRAZA_SPISU,
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert kwota(Decimal("11.25")) in odp.text
+    _data, wartosc = _remanent_koncowy(baza_ksiegowa)
+    assert Decimal(wartosc) == Decimal("11.25")
+
+
+def test_formularz_spisu_zakonczenia_ostrzega_o_nieodwracalnosci(klient, konto, zegar, ustawienia):
+    zaloguj(klient, zegar)
+    odp = klient.get("/remanenty")
+    assert 'class="zakonczenie-spis nieodwracalne"' in odp.text
+    assert "Zapis spisu jest NIEODWRACALNY." in odp.text
+    assert '<button type="submit" class="nieodwracalny">Zapisz spis z natury na dzień zakończenia</button>' in odp.text

@@ -54,7 +54,8 @@ GUI = PAKIET / "gui"
 #: przesłać, a jego zdalnym odpowiednikiem jest `wystaw_fakture_z_formularza`.
 ADAPTERY_ZDALNE = (
     "eksportuj_ksiege", "dopasuj_wyciag_i_eksportuj", "domknij_rozrachunki_z_wyciagu",
-    "oznacz_bez_dopasowania", "zatwierdz_dopasowanie", "zrob_kopie_zapasowa",
+    "oznacz_bez_dopasowania", "zatwierdz_dopasowanie", "ustaw_date_zlecenia", "ustaw_znacznik_mpp", "uzupelnij_roznice_kursowa",
+    "zrob_kopie_zapasowa",
     "sprawdz_integralnosc_bazy", "testuj_odtworzenie_kopii", "wyslij_kopie_do_celow",
     "zapisz_ustawienia_firmy", "zmien_srodowisko_ksef", "ustaw_date_dokumentu",
     "powiaz_dokument_z_encja", "odwiaz_dokument_z_encja", "oznacz_dokument_duplikatem", "oznacz_dokumenty_rozne",
@@ -64,15 +65,17 @@ ADAPTERY_ZDALNE = (
     "sprawdz_rachunek_dostawcy", "oznacz_kontrole_zakonczona", "generuj_jpk_v7m",
     "wyslij_jpk_v7m", "generuj_jpk_pkpir", "generuj_jpk_st", "odnotuj_zlozenie",
     "zapisz_dra_kedu", "odnotuj_zlozenie_dra_kedu", "zapisz_xml_pit36l", "zapisz_kalendarz",
-    "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie",
+    "rozstrzygnij_probe_ksef", "rozstrzygnij_probe_ksef_recznie", "odrzuc_numer_zajety",
     "wystaw_fakture_z_formularza", "zapisz_wydruk_zaliczki", "zapisz_wydruk_skladki", "zapisz_zwolnienie_sme", "rezygnuj_zwolnienie_sme", "popraw_kurs_waluty_sme",
+    "popraw_kurs_euro_sme", "ustaw_uprzednie_powiadomienie_sme", "dezaktywuj_numer_ex_sme",
     "zapisz_wplate", "usun_wplate", "zapisz_wydruk_pit36l", "zapisz_kod_qr_przelewu",
     "wyslij_zeznanie_testowo_edeklaracje", "zapisz_plik_zeznania_z_bajtow",
     "zapisz_profil_podatkowy", "zaplanuj_zmiane_profilu_podatkowego",
     "zapisz_profil_ubezpieczonego", "zapisz_okres_ubezpieczenia", "zapisz_ulge_skladkowa", "usun_ulge_skladkowa", "zapisz_skladke_reczna",
     "dodaj_rachunek", "ustaw_rachunek_domyslny", "dezaktywuj_rachunek",
     "eksportuj_remanenty", "zapisz_remanent_poczatkowy", "zapisz_remanent_koncowy",
-    "zamknij_rok", "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",
+    "zamknij_rok", "wycen_zobowiazania_walutowe", "cofnij_wycene_zobowiazania",
+    "zarejestruj_zalacznik_roczny", "zarejestruj_zalacznik_roczny_z_bajtow",
     "eksportuj_sprawozdanie", "przyjmij_srodek_trwaly", "zaksieguj_odpis", "stornuj_odpis",
     "uzupelnij_dane_jpk_st", "zamknij_miesiac", "domknij_miesiac",
     "wystaw_wezwanie_do_zaplaty",
@@ -221,6 +224,19 @@ _POLA_KLASY: dict[tuple[str, str], Any] = {
     # Zwolnienie SME tylko z numerem EX i państwem: wartości `None` nie wybierają trybu SME.
     ("DaneFaktury", "zwolnienie_sme_kraj"): None,
     ("DaneFaktury", "zwolnienie_sme_ex"): None,
+    # Znaczniki JST/GV i Podmiot3 mają reguły (rola 8/10, „tak” wymaga podmiotu): wartość fikcyjna to brak odpowiedzi.
+    ("DaneFaktury", "jst"): None,
+    ("DaneFaktury", "gv"): None,
+    ("DaneFaktury", "podmiot3"): (),
+    ("PodmiotTrzeci", "rola"): 8,
+    ("PodmiotTrzeci", "nip"): "1234563218",
+    # Odpowiedzi szablonu cyklicznego na JST i GV: „tak” niesie NIP podmiotu (10 cyfr), „nie” bez podmiotu.
+    ("SzablonCykliczny", "jst"): True,
+    ("SzablonCykliczny", "jst_nip"): "1234563218",
+    ("SzablonCykliczny", "jst_nazwa"): "Gmina Testowa",
+    ("SzablonCykliczny", "gv"): False,
+    ("SzablonCykliczny", "gv_nip"): None,
+    ("SzablonCykliczny", "gv_nazwa"): None,
 }
 #: Pola, których wartość fikcyjna to `None`, bo wypełnienie ich razem z drugim
 #: polem odrzuca `__post_init__`: faktura zaliczkowa i korygująca się wykluczają.
@@ -230,6 +246,8 @@ _POLA_BEZ_WARTOSCI_FIKCYJNEJ = {
     "eliczydlo.faktury.model:DaneFaktury.rozliczone_zaliczki",
     # Stan zaliczki przed korektą tylko dla KOR_ZAL: spójność z `rodzaj_korygowanej` pilnuje `DaneKorekty`.
     "eliczydlo.faktury.model:DaneKorekty.zaliczka_przed",
+    # Kwota przed korektą tylko dla KOR_ROZ. Fikcja ma `rodzaj_korygowanej` = VAT, więc liczba zostałaby odrzucona.
+    "eliczydlo.faktury.model:DaneKorekty.kwota_przed",
 }
 
 def _fikcyjna_wartosc(adnotacja: Any, modul: types.ModuleType, nazwa_pola: str = "") -> Any:
@@ -394,8 +412,9 @@ def test_skan_okna_znajduje_klasy_wyjatkow_z_ekranow():
         "eliczydlo.bledy.FakturyError",
         "eliczydlo.bledy.DuplikatDokumentuError",
         "httpx.TransportError",
-        "httpx.RequestError",
     } <= nazwy
+    # `httpx.RequestError` okna nie sprawdzają od 8505baddd (łapią `TransportError`), więc nie ma jej w skanie.
+    # Rodzinę RequestError pilnuje `test_wszystkie_klasy_httpx_z_rodziny_request_error_sa_w_rejestrze`.
 
 def test_typy_wynikow_i_argumentow_adapterow_sa_w_rejestrze():
     dataclassy, inne = _osiagalne_typy(_adnotacje_adapterow(ADAPTERY_ZDALNE))
@@ -488,6 +507,7 @@ def test_faktura_zaliczkowa_przechodzi_lacze_bez_zmian():
 
     podmiot = Podmiot(nip="1234563218", nazwa="Podmiot Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
     faktura = DaneFaktury(
+        jst=False, gv=False,
         numer="ZAL/2026/1",
         data_wystawienia=date(2026, 3, 10),
         data_sprzedazy=date(2026, 3, 10),
@@ -509,6 +529,46 @@ def test_faktura_zaliczkowa_przechodzi_lacze_bez_zmian():
     assert _identyczne(faktura, _wokol(faktura))
 
 
+def test_faktura_z_podmiot3_przechodzi_lacze_bez_zmian():
+    """JST (rola 8) i GV (rola 10) przez łącze: `PodmiotTrzeci` musi być w `_DANE`. Bez tego okno zdalne
+    dostaje błąd kodeka już po wysyłce do KSeF i zapisie faktury, a to ryzyko drugiej faktury."""
+    from eliczydlo.faktury.model import (
+        ROLA_PODMIOT3_GV,
+        ROLA_PODMIOT3_JST,
+        DaneFaktury,
+        Podmiot,
+        PodmiotTrzeci,
+        PozycjaFaktury,
+    )
+
+    sprzedawca = Podmiot(nip="1234563218", nazwa="Sprzedawca Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
+    nabywca = Podmiot(nip="1234567883", nazwa="Nabywca Testowy", adres_l1="ul. Nabywcy 2", adres_l2="00-002 Testowo")
+    pozycja = PozycjaFaktury(
+        nazwa="Usługa testowa",
+        ilosc=Decimal("1"),
+        jm="szt.",
+        cena_netto=Decimal("1000.00"),
+        stawka_vat="23",
+    )
+    jst_podmiot = PodmiotTrzeci(rola=ROLA_PODMIOT3_JST, nip="1111111111", nazwa="Gmina Testowa")
+    gv_podmiot = PodmiotTrzeci(rola=ROLA_PODMIOT3_GV, nip="2222222222", nazwa="Członek Testowy")
+    for faktura in (
+        DaneFaktury(
+            jst=True, gv=False, numer="FV/2026/JST", data_wystawienia=date(2026, 3, 10),
+            data_sprzedazy=date(2026, 3, 10), miejsce_wystawienia="Testowo", sprzedawca=sprzedawca,
+            nabywca=nabywca, tryb_vat="vat", pozycje=(pozycja,), podmiot3=(jst_podmiot,),
+        ),
+        DaneFaktury(
+            jst=False, gv=True, numer="FV/2026/GV", data_wystawienia=date(2026, 3, 10),
+            data_sprzedazy=date(2026, 3, 10), miejsce_wystawienia="Testowo", sprzedawca=sprzedawca,
+            nabywca=nabywca, tryb_vat="vat", pozycje=(pozycja,), podmiot3=(gv_podmiot,),
+        ),
+    ):
+        wynik = _wokol(faktura)
+        assert _identyczne(faktura, wynik)
+        assert wynik.podmiot3 == faktura.podmiot3
+
+
 def test_faktura_rozliczeniowa_przechodzi_lacze_bez_zmian():
     """ROZ przez łącze: generator wyżej nie wypełnia `rozliczone_zaliczki` (ROZ nie ma
     `korekta` ani `zaliczka`, a model to odrzuca), więc ta ścieżka ma własny test."""
@@ -516,6 +576,7 @@ def test_faktura_rozliczeniowa_przechodzi_lacze_bez_zmian():
 
     podmiot = Podmiot(nip="1234563218", nazwa="Podmiot Testowy", adres_l1="ul. Testowa 1", adres_l2="00-001 Testowo")
     faktura = DaneFaktury(
+        jst=False, gv=False,
         numer="ROZ/2026/1",
         data_wystawienia=date(2026, 4, 30),
         data_sprzedazy=date(2026, 4, 30),
@@ -583,6 +644,20 @@ def test_wynik_zapisu_numeru_ex_przechodzi_lacze():
     zwolnienie = Zwolnienie(numer_ex="PL123456EX", od=date(2026, 1, 1), numer_do=None, okresy=okresy)
     assert _identyczne(zwolnienie, _wokol(zwolnienie))
     assert kodek.zakoduj(zwolnienie)["k"] == "eliczydlo.uslugi.sme.Zwolnienie"
+
+
+def test_wynik_pozycji_listy_z_uwagami_przechodzi_lacze():
+    """`dodaj_pozycje_listy_plac` oddaje `id` i uwagi bez odmowy (zero wpłat PPK 55+ bez wniosku). Okno zdalne
+    pokazuje uwagi z tego wyniku, więc typ i krotka uwag muszą przejść łącze bez zmiany."""
+    from eliczydlo.uslugi.place import WynikPozycjiListy
+
+    wynik = WynikPozycjiListy(
+        id=7,
+        uwagi=("Uczestnik PPK skończył 55 lat (art. 23 ust. 9 ustawy o PPK). Wniosek wpisuje się zmianą umowy.",),
+    )
+    assert _identyczne(wynik, _wokol(wynik))
+    assert kodek.zakoduj(wynik)["k"] == "eliczydlo.uslugi.place.WynikPozycjiListy"
+    assert _wokol(wynik).uwagi == wynik.uwagi
 
 
 def test_golden_ksztalt_wiadomosci_dla_znanego_wyniku():
@@ -754,6 +829,22 @@ def test_daty_i_czas_ze_strefa_wracaja_dokladnie():
 def test_bajty_wracaja_bez_zmian_nawet_gdy_to_nie_utf8():
     oryginal = bytes(range(256)) + "łódź".encode("cp1250")
     assert _wokol(oryginal) == oryginal
+
+def test_krotka_zaliczek_i_wynik_zestawu_wracaja_z_zagniezdzona_dataclassa():
+    """Okno wysyła zaznaczone zaliczki jedną krotką id, a wynik niesie krotkę `WykonanaZaliczka`. Oba muszą wrócić
+    po drodze zdalnej tym samym typem, inaczej okno dostanie listy albo słownika zamiast dataklasy."""
+    from eliczydlo.uslugi.faktury import WykonanaZaliczka, WynikWykonaniaZaliczki
+
+    wynik = WynikWykonaniaZaliczki(
+        zaliczki=(WykonanaZaliczka(faktura_id=11, numer="ZAL/2026/1", kpir_wpis_id=3, netto=Decimal("500.00")),),
+        netto=Decimal("500.00"),
+        eksport=[],
+    )
+    odtworzony = _wokol(wynik)
+    assert odtworzony == wynik
+    assert type(odtworzony.zaliczki) is tuple and type(odtworzony.zaliczki[0]) is WykonanaZaliczka
+    assert _wokol((11, 12)) == (11, 12) and type(_wokol((11, 12))) is tuple
+
 
 def test_jedna_linia_json_i_polskie_znaki_bez_ucieczek():
     wartosc = "Zażółć\ngęślą\r\njaźń"
@@ -1068,5 +1159,40 @@ def test_skrot_rejestru_jest_krotki_szesnastkowy_i_zalezy_od_rejestru(monkeypatc
     monkeypatch.setattr(kodek, "_WYJATKI", (*wyjatki, ("builtins:KeyError", "atrybuty")))
     assert kodek.skrot_rejestru() != skrot
     monkeypatch.setattr(kodek, "_WYJATKI", wyjatki)
-    monkeypatch.setattr(kodek, "_DANE", (*dane, "eliczydlo.proba:Proba"))
+    _modul_z_klasa(monkeypatch, "eliczydlo_proba_rejestru", _KLASA_WYNIKU.format(pola="    pole: int = 0\n"))
+    monkeypatch.setattr(kodek, "_DANE", (*dane, "eliczydlo_proba_rejestru:Wynik"))
+    assert kodek.skrot_rejestru() != skrot
+
+
+_KLASA_WYNIKU = "from dataclasses import dataclass\n\n@dataclass(frozen=True)\nclass Wynik:\n{pola}"
+
+
+def _modul_z_klasa(monkeypatch, nazwa: str, zrodlo: str) -> None:
+    """Moduł z dataclassem do rejestru kodeka, podstawiony w `sys.modules` tylko na czas testu."""
+    modul = types.ModuleType(nazwa)
+    monkeypatch.setitem(sys.modules, nazwa, modul)
+    exec(compile(zrodlo, f"<{nazwa}>", "exec"), modul.__dict__)
+
+
+def test_skrot_rejestru_zmienia_sie_z_polem_wyniku(monkeypatch):
+    # Dopisane pole wyniku bez nowej klasy i bez nowej migracji to inna kompilacja: skrót ma to widzieć.
+    monkeypatch.setattr(kodek, "_DANE", (*kodek._DANE, "eliczydlo_proba_pola:Wynik"))
+    _modul_z_klasa(monkeypatch, "eliczydlo_proba_pola", _KLASA_WYNIKU.format(pola="    kwota: int = 0\n"))
+    skrot = kodek.skrot_rejestru()
+    _modul_z_klasa(
+        monkeypatch,
+        "eliczydlo_proba_pola",
+        _KLASA_WYNIKU.format(pola="    kwota: int = 0\n    dodatkowe: int = 0\n"),
+    )
+    assert kodek.skrot_rejestru() != skrot
+
+
+def test_skrot_rejestru_zmienia_sie_z_sygnatura_adaptera(monkeypatch):
+    # Wykonawca wiąże argumenty adaptera po jego sygnaturze, więc zmiana parametru to inny kodek.
+    skrot = kodek.skrot_rejestru()
+
+    def pobierz_skrzynke_pracy(cfg, conn, okres, *, kontekst, nowy=None):
+        return None
+
+    monkeypatch.setattr(polecenia, "pobierz_skrzynke_pracy", pobierz_skrzynke_pracy)
     assert kodek.skrot_rejestru() != skrot

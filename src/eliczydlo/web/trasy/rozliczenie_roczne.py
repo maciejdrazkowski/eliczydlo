@@ -26,7 +26,6 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
-from eliczydlo.bledy import DuplikatDokumentuError
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
     LIMIT_ZALACZNIK_ROCZNY,
@@ -184,7 +183,16 @@ def przygotuj_rozliczenie(
                 f"Eksporty: {', '.join(p.name for p in wynik.eksport)}."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "rozliczenie_zamknij_rok", token_operacji, wykonaj)
+        # Odmowa zwalnia token: bramki gotowości i zamknięcie są w jednej transakcji, a błąd eksportu po niej to
+        # `BazaError`, który tokenu nie zwalnia. Zamkniętego roku usługa drugi raz nie zamyka.
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "rozliczenie_zamknij_rok",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Rozliczenie roczne {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -207,24 +215,33 @@ async def dodaj_zalacznik(
             rok_i = rok_z_napisu(rok, kon.rok_biezacy)
 
             def wykonaj() -> dict[str, Any]:
-                try:
-                    polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
-                        kon.cfg,
-                        kon.conn,
-                        rok_i,
-                        nazwa,
-                        bajty,
-                        data_dokumentu=data,
-                        kontekst=kon.kontekst(f"strona: załącznik roczny {rok_i}: {nazwa}"),
-                    )
-                except DuplikatDokumentuError as duplikat:
-                    return {"tekst": f"Ten plik już jest w rejestrze: {duplikat}"}
+                # Duplikat (DuplikatDokumentuError) jest odmową domeny: `operacje.jednorazowo`
+                # pokaże go jako blad, nie jako sukces.
+                polecenia.zarejestruj_zalacznik_roczny_z_bajtow(
+                    kon.cfg,
+                    kon.conn,
+                    rok_i,
+                    nazwa,
+                    bajty,
+                    data,
+                    kontekst=kon.kontekst(f"strona: załącznik roczny {rok_i}: {nazwa}"),
+                )
                 return {
-                    "tekst": f"Plik „{nazwa}” skopiowano do katalogu roku. Dokument wszedł do rejestru dokumentów z datą {data} i jest na liście "
-                    f"„Załączniki roczne {rok_i}”."
+                    "tekst": f"Plik „{nazwa}” wszedł do rejestru dokumentów z datą {data}. "
+                    f"Pojawi się na liście „Załączniki roczne” roku {rok_i}."
                 }
 
-            wynik, stan = operacje.jednorazowo(kon.ust, "zalacznik_roczny", token_operacji, wykonaj)
+            # Odmowa zwalnia token: adapter sprawdza rozszerzenie, pusty plik i sygnaturę, zanim zapisze bajty,
+            # a plik, który sam utworzył, usuwa przy każdym wyjątku. Po odmowie nic nie zostaje, więc poprawione
+            # wysłanie tym tokenem ma się wykonać, a nie oddać zapamiętaną odmowę.
+            wynik, stan = operacje.jednorazowo(
+                kon.ust,
+                "zalacznik_roczny",
+                token_operacji,
+                wykonaj,
+                skrot_danych=request.state.skrot_danych,
+                odmowa_zwalnia_token=True,
+            )
             opis, kod = widok_wyniku(wynik, stan, f"Załącznik roczny {rok_i}")
             return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -239,6 +256,7 @@ def dodaj_strate(
     rok_powstania: str = Form(""),
     kwota: str = Form(""),
     odliczono_przed: str = Form(""),
+    jednorazowe_przed_programem: str = Form(""),
     uwagi: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
@@ -251,12 +269,20 @@ def dodaj_strate(
                 rok_powstania=_numer(rok_powstania, "Rok powstania"),
                 kwota=kwota,
                 odliczono_przed=odliczono_przed,
+                jednorazowe_przed_programem=jednorazowe_przed_programem,
                 uwagi=uwagi,
                 kontekst=kon.kontekst(f"strona: strata z {rok_powstania}, dodanie"),
             )
             return {"tekst": f"Zapisano stratę nr {id_nowy} z roku {rok_powstania}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_dodaj", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_dodaj",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -268,6 +294,7 @@ def wylicz_strate(
     rok: str = Form(""),
     rok_powstania: str = Form(""),
     odliczono_przed: str = Form(""),
+    jednorazowe_przed_programem: str = Form(""),
 ) -> Response:
     with otworz(request, EKRAN) as kon:
         rok_i = rok_z_napisu(rok, kon.rok_biezacy)
@@ -278,11 +305,19 @@ def wylicz_strate(
                 kon.conn,
                 rok_powstania=_numer(rok_powstania, "Rok powstania"),
                 odliczono_przed=odliczono_przed,
+                jednorazowe_przed_programem=jednorazowe_przed_programem,
                 kontekst=kon.kontekst(f"strona: strata z ksiąg {rok_powstania}"),
             )
             return {"tekst": f"Zapisano stratę nr {id_nowy} wyliczoną z ksiąg roku {rok_powstania}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_z_ksiag", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_z_ksiag",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -311,7 +346,14 @@ def odlicz_strate(
             )
             return {"tekst": f"Zapisano odliczenie nr {id_nowy} za {rok_i} rok."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_odlicz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_odlicz",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -337,7 +379,14 @@ def usun_odliczenie_straty(
             )
             return {"tekst": f"Usunięto odliczenie nr {odliczenie_id}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_odliczenie_usun", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_odliczenie_usun",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)
 
@@ -363,6 +412,13 @@ def usun_strate(
             )
             return {"tekst": f"Usunięto stratę nr {strata_id}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "straty_usun", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "straty_usun",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Straty {rok_i}")
         return _strona(request, kon, rok_i, wynik=opis, status=kod)

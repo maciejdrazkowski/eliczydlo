@@ -21,6 +21,7 @@ import pytest
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
+from eliczydlo.bledy import WynikNierozstrzygniety
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
@@ -103,12 +104,17 @@ def _wystawienie(**zmiany: object) -> SimpleNamespace:
         "ostrzezenia_bezpieczenstwa": [],
         "ostrzezenia_vat_ue": [],
         "ostrzezenia_terminu": [],
+        "ostrzezenie_pliku_upo": None,
     }
     pola.update(zmiany)
     return SimpleNamespace(**pola)
 
 
-def _wynik(wystawienie: SimpleNamespace | None = None, ostrzezenie_zapisu: str | None = None):
+def _wynik(
+    wystawienie: SimpleNamespace | None = None,
+    ostrzezenie_zapisu: str | None = None,
+    nie_dokonczono: str | None = None,
+):
     return WynikWystawieniaIZaksiegowania(
         wystawienie=wystawienie or _wystawienie(),
         dane=None,
@@ -117,6 +123,7 @@ def _wynik(wystawienie: SimpleNamespace | None = None, ostrzezenie_zapisu: str |
         rejestr_vat_id=None,
         eksport=[],
         ostrzezenie_zapisu=ostrzezenie_zapisu,
+        nie_dokonczono=nie_dokonczono,
     )
 
 
@@ -151,6 +158,40 @@ def test_potwierdzony_przycisk_zleca_korekte_adapterem_z_napisami(
     assert wolania[0]["termin"] is None
     # Korekta idzie do środowiska wybranego w oknie, nie do tego z configu (nieodwracalna wysyłka).
     assert wolania[0]["srodowisko"] == "prod"
+
+
+@pytest.mark.parametrize(
+    "przyczyna_od_wystawienia, data_przyczyny, oczekiwana_przyczyna, oczekiwana_data",
+    [("nie", "2026-10-15", False, "2026-10-15"), ("", "", None, None)],
+)
+def test_przyczyna_od_wystawienia_i_data_przyczyny_trafiaja_do_adaptera(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch,
+    przyczyna_od_wystawienia, data_przyczyny, oczekiwana_przyczyna, oczekiwana_data,
+):
+    """Wybór „nie” w pytaniu o przyczynę od wystawienia i data, w której przyczyna powstała, idą z okna do adaptera:
+    „nie” jako False, a pusty wybór i pusta data jako None (okno zamienia pusty napis na None)."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij(ekran)
+    ekran._przyczyna_od_wystawienia.setCurrentIndex(ekran._przyczyna_od_wystawienia.findData(przyczyna_od_wystawienia))
+    ekran._data_przyczyny.setText(data_przyczyny)
+
+    wolania: list[dict] = []
+
+    def _przechwyc(*args, **kwargs):
+        wolania.append(kwargs)
+        return _wynik()
+
+    monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", _przechwyc)
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+
+    _wybierz_typ(ekran, 2)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KORYGUJ, timeout=5000):
+        ekran._przycisk_koryguj.click()
+
+    assert len(wolania) == 1
+    assert wolania[0]["przyczyna_od_wystawienia"] is oczekiwana_przyczyna
+    assert wolania[0]["data_przyczyny"] == oczekiwana_data
 
 
 def test_anulowane_potwierdzenie_nie_zleca_korekty(qtbot, watek_gotowy, monkeypatch):
@@ -203,6 +244,80 @@ def test_korekta_z_okna_zdalnego_idzie_jako_potwierdzona(qtbot, watek_gotowy, mo
     assert wyslane[0].polecenie is polecenia.koryguj_fakture_z_formularza
 
 
+def test_przycisk_po_zapisie_z_zastrzezeniem_wraca_dopiero_po_zmianie_numeru(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Korekta FV/2026/2 przyjęta w KSeF, a eksport się nie udał (`nie_dokonczono`). Przycisk stoi dla tej
+    faktury. Wskazanie innej faktury go odblokowuje, a powrót do FV/2026/2 znowu blokuje, bo ponowna korekta tej samej
+    dawałaby duplikat. Wcześniej przycisk zostawał wyłączony dla każdej faktury, aż do restartu okna."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij(ekran)
+    _wybierz_typ(ekran, 1)
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+    wynik = WynikWystawieniaIZaksiegowania(
+        wystawienie=_wystawienie(),
+        dane=None,
+        sciezka_pdf=None,
+        kpir_wpis_id=None,
+        rejestr_vat_id=None,
+        eksport=[],
+        ostrzezenie_zapisu=None,
+        nie_dokonczono="Eksport PDF nie powiódł się.",
+    )
+    monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", lambda *a, **k: wynik)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_KORYGUJ, timeout=5000):
+        ekran._przycisk_koryguj.click()
+    qtbot.waitUntil(lambda: "Korekta jest w KSeF" in ekran._komunikat.text(), timeout=5000)
+
+    assert ekran._przycisk_koryguj.isEnabled() is False
+    ekran._numer.setText("FV/2026/3")
+    assert ekran._przycisk_koryguj.isEnabled() is True
+    ekran._numer.setText("FV/2026/2")
+    assert ekran._przycisk_koryguj.isEnabled() is False
+
+
+def test_wynik_nierozstrzygniety_korekty_zostawia_przycisk_wylaczony(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    """Okno zdalne: po `WynikNierozstrzygniety` korekta mogła dojść do KSeF, więc przycisk zostaje wyłączony dla
+    tej faktury, jak w kreatorze faktury. Wcześniej błąd włączał go bez względu na wynik."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, srodowisko="prod")
+    _wypelnij(ekran)
+    _wybierz_typ(ekran, 1)
+    monkeypatch.setattr(ekran_modul, "potwierdz_nieodwracalne", lambda *a, **k: True)
+
+    def _brak_odpowiedzi(*args, **kwargs):
+        raise WynikNierozstrzygniety("Brak odpowiedzi serwera.", command_id="cmd-1", podmiot=_NIP, nazwa="korekta")
+
+    monkeypatch.setattr(polecenia, "koryguj_fakture_z_formularza", _brak_odpowiedzi)
+
+    ekran._przycisk_koryguj.click()
+    qtbot.waitUntil(lambda: "NIE WIADOMO" in ekran._komunikat.text(), timeout=5000)
+
+    assert ekran._przycisk_koryguj.isEnabled() is False
+    ekran._numer.setText("FV/2026/3")
+    assert ekran._przycisk_koryguj.isEnabled() is True
+
+
+def test_zmiana_podmiotu_w_trakcie_wysylki_zostawia_blokade_tylko_dla_tej_faktury(qtbot, watek_gotowy):
+    """Wynik zlecenia opuszczonego podmiotu nie wraca na ekran. Przycisk nie może czekać na niego bez końca,
+    ale faktura, której korekta mogła dojść do KSeF, zostaje zablokowana."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    ekran._numer.setText("FV/2026/2")
+    ekran._numer_w_locie = "FV/2026/2"
+    ekran._przycisk_koryguj.setEnabled(False)
+
+    ekran._podmiot_zmieniony("podmiot-drugi")
+
+    assert ekran._przycisk_koryguj.isEnabled() is False
+    ekran._numer.setText("FV/2026/3")
+    assert ekran._przycisk_koryguj.isEnabled() is True
+
+
 def test_wynik_obcego_polecenia_nie_zmienia_ekranu(qtbot, watek_gotowy):
     cfg, watek = watek_gotowy
     ekran = _ekran(qtbot, cfg, watek)
@@ -249,6 +364,59 @@ def test_wynik_korekty_pokazuje_numer_status_nr_ksef_i_ostrzezenia(qtbot, watek_
 
     assert "jeszcze nie potwierdził" in ekran._komunikat.text()
     assert len(okna) == 1
+
+
+def test_zapis_niepelny_po_wysylce_blokuje_ponowne_wyslanie(qtbot, watek_gotowy, monkeypatch):
+    # Korekta przyjęta w KSeF, a zapis niepełny: przycisk ma zostać wyłączony, bo drugie wysłanie to duplikat.
+    # Przed wynikiem przycisk jest włączony (domyślny stan), więc test sprawdza zmianę, nie stan startowy.
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    okna: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul,
+        "QMessageBox",
+        SimpleNamespace(warning=lambda _rodzic, tytul, tresc: okna.append((tytul, tresc))),
+    )
+    assert ekran._przycisk_koryguj.isEnabled() is True
+
+    watek.wynik_gotowy.emit(
+        ekran_modul._POL_KORYGUJ,
+        _wynik(nie_dokonczono="Rejestr VAT zapisany, PDF korekty nie powstał."),
+    )
+
+    assert ekran._przycisk_koryguj.isEnabled() is False
+    assert "Nie wysyłaj jej ponownie." in ekran._komunikat.text()
+    assert okna == [
+        (
+            "Korekta w KSeF: zapis niedokończony",
+            "Rejestr VAT zapisany, PDF korekty nie powstał.",
+        )
+    ]
+
+
+def test_wynik_korekty_pokazuje_ostrzezenie_pliku_upo(qtbot, watek_gotowy, monkeypatch):
+    """Korekta przyjęta w KSeF, a zapis UPO nie wyszedł. Okno ma to pokazać jak kreator FV i CLI. Przed
+    poprawką lista ostrzeżeń okna tego pola nie miała, więc „Korekta wystawiona” nie mówiła o UPO."""
+    cfg, watek = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek)
+    okna: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        ekran_modul,
+        "QMessageBox",
+        SimpleNamespace(warning=lambda _rodzic, tytul, tresc: okna.append((tytul, tresc))),
+    )
+
+    watek.wynik_gotowy.emit(
+        ekran_modul._POL_KORYGUJ,
+        _wynik(_wystawienie(ostrzezenie_pliku_upo="Brak miejsca na dysku.")),
+    )
+
+    assert okna == [
+        (
+            "Korekta wystawiona: ostrzeżenia",
+            "Plik UPO nie zapisany (wystawienie zostaje): Brak miejsca na dysku.",
+        )
+    ]
 
 
 def test_placeholder_terminu_mowi_kiedy_termin_jest_wymagany(qtbot, watek_gotowy):

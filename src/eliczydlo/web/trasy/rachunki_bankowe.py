@@ -81,8 +81,9 @@ def rachunki_bankowe(request: Request) -> Response:
             if r.aktywny and not r.domyslny
         ]
         do_dezaktywacji = list(do_domyslnego)
+        # Każdy aktywny rachunek, bo usługa sama odmawia zmiany waluty przy rachunku z pozycjami i wyciągiem.
         do_waluty = [
-            (str(r.rachunek_id), f"{r.wlasciciel_nazwa}, {r.iban}") for r in rachunki if not r.waluta
+            (str(r.rachunek_id), f"{r.wlasciciel_nazwa}, {r.iban}") for r in rachunki if r.aktywny
         ]
         nazwa_firmy = str(kon.cfg.dane_surowe.get("firma", {}).get("nazwa", ""))
     return strona_ekranu(
@@ -137,6 +138,7 @@ def dodaj(
         tytul="Dodanie rachunku",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
     )
 
@@ -159,6 +161,7 @@ def ustaw_domyslny(request: Request, token_operacji: str = Form(""), rachunek_id
         tytul="Rachunek domyślny",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
     )
 
@@ -168,7 +171,7 @@ def ustaw_walute(
     request: Request, token_operacji: str = Form(""), rachunek_id: int = Form(...), waluta: str = Form("")
 ) -> Response:
     """Waluta rachunku bez waluty: ta sama usługa co okno i `bank rachunek ustaw-walute`.
-    Pusta waluta i znana waluta to odmowa usługi, nie cicha zamiana."""
+    Pusta waluta i odmowa usługi (np. rachunek z pozycjami) to odmowa z powodem, nie cicha zamiana."""
 
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"waluta": waluta})
@@ -188,6 +191,7 @@ def ustaw_walute(
         tytul="Waluta rachunku",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
     )
 
@@ -214,5 +218,6 @@ def dezaktywuj(
         tytul="Dezaktywacja rachunku",
         token=token_operacji,
         wykonaj=wykonaj,
+        odmowa_zwalnia_token=True,
         odswiez=EKRAN.sciezka,
     )

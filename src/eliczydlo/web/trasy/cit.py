@@ -21,7 +21,6 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.bledy import KolejkaError, KsiegiError
-from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import kolejka
@@ -151,7 +150,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
                 "okresy": [{"id": str(numer), "etykieta": opis} for numer, opis in z.okresy],
                 "token": operacje.nowy_token(),
             }
-            for z in polecenia.zaliczki_cit_bez_okresu(kon.conn, kontekst=kontekst)
+            for z in polecenia.zaliczki_cit_bez_okresu(kon.cfg, kon.conn, kontekst=kontekst)
         ],
         "wybory_statusu": list(polecenia.WYBORY_STATUSU_CIT.items()),
         "wybory_zaliczek": list(polecenia.WYBORY_ZALICZEK_CIT.items()),
@@ -166,7 +165,7 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
             {
                 "id": str(k.rozrachunek_id),
                 "opis": f"rozrachunek {k.rozrachunek_id}, NIP {k.kontrahent_nip}, {k.opis or 'bez opisu'}",
-                "kwota": formatuj_kwote(k.pozostalo),
+                "kwota": polecenia.kwota_zlego_dlugu_tekst(k),
                 "etap": k.etap,
             }
             for k in polecenia.pobierz_kandydatow_zlych_dlugow(
@@ -263,13 +262,22 @@ def _widok(kon: KontekstEkranu, miesiac: str | None, okres_id: int | None) -> tu
     return widok, status
 
 
-def _odpowiedz_zapisu(request: Request, tytul: str, wynik: dict[str, Any], stan: str) -> Response:
+def _odpowiedz_zapisu(
+    request: Request, tytul: str, wynik: dict[str, Any], stan: str, *, okres_id: int | None = None
+) -> Response:
     """Wynik zapisu z formularza tej strony. Odmowa usługi to 409 bez zapisu: fragment `_wynik.html`
     pokazuje ją pod formularzem, a `htmx:beforeSwap` w `ui.js` podmienia takie odpowiedzi. Sukces
-    odświeża widok, żeby lista pokazała nowy stan bez klikania."""
-    odpowiedz = odpowiedz_wyniku(request, tytul, wynik, stan, odswiez_widok=True)
+    odświeża widok, żeby lista pokazała nowy stan bez klikania.
+
+    `okres_id` to okres, do którego zapisano wiersz. Gdy formularz wskazał inny okres niż adres
+    strony, sukces przenosi na `/cit?okres_id=` tego okresu, bo odświeżenie zostawiłoby stary okres
+    i nowy wiersz nie byłby widoczny."""
+    sukces = "blad" not in wynik and stan == "wykonano"
+    odpowiedz = odpowiedz_wyniku(request, tytul, wynik, stan, odswiez_widok=okres_id is None)
     if "blad" in wynik and stan == "wykonano":
         odpowiedz.status_code = 409
+    if okres_id is not None and sukces:
+        odpowiedz.headers["HX-Redirect"] = f"/cit?okres_id={okres_id}"
     return odpowiedz
 
 
@@ -303,7 +311,8 @@ def ustal_profil(
             }
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_profil_ustal", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_profil_ustal", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Kartoteka podatkowa", wynik, stan)
 
@@ -357,9 +366,10 @@ def dodaj_roznice(
             return {"tekst": f"Ujęto korektę (różnica nr {id_roznicy})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_roznica_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_roznica_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
+    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan, okres_id=int(okres_id))
 
 
 @router.post("/cit/roznica/usun")
@@ -385,7 +395,8 @@ def usun_roznice(
             return {"tekst": f"Korekta nr {roznica} usunięta z ewidencji różnic."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_roznica_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_roznica_usun", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
 
@@ -414,6 +425,9 @@ def ujmij_zly_dlug(
     napisem; liczy ją usługa."""
     if not rozrachunek.strip().isdigit():
         raise HTTPException(status_code=400, detail="Wskaż numer rozrachunku.")
+    # Zła data to odmowa przed rezerwacją tokenu. Wyjątek wewnątrz `wykonaj` byłby błędem programu
+    # i zamykałby token.
+    zlozenie_zeznania = _data_zlozenia(zlozenie)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
 
@@ -425,12 +439,13 @@ def ujmij_zly_dlug(
                 rozrachunek_id=int(rozrachunek),
                 potwierdzam_warunki=potwierdzam == "tak",
                 koszt_tekst=koszt,
-                zlozenie_zeznania=_data_zlozenia(zlozenie),
+                zlozenie_zeznania=zlozenie_zeznania,
             )
             return {"tekst": f"Ujęto korektę z art. 18f CIT (różnica nr {id_roznicy})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_zly_dlug", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_zly_dlug", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
 
@@ -475,9 +490,10 @@ def dodaj_nkup_samochodu(
             return {"tekst": f"Ujęto nkup z limitu samochodu (różnica nr {id_roznicy})."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_nkup_samochodu", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_nkup_samochodu", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
-    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan)
+    return _odpowiedz_zapisu(request, "Ewidencja różnic", wynik, stan, okres_id=int(okres_id))
 
 
 _ODPOWIEDZI_TAK_NIE = ("tak", "nie")
@@ -512,7 +528,8 @@ def ustal_okres_zaliczki(
             return {"tekst": f"Wskazano okres nr {okres} dla wpłaty #{numer}. Odśwież stronę, aby zobaczyć przeliczone kwoty."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, f"cit_zaliczka_okres:{numer}", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, f"cit_zaliczka_okres:{numer}", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Podatek CIT", wynik, stan)
 
@@ -552,7 +569,7 @@ def potwierdz_stawke(
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token="tok-stawka")
 
 
 @router.post("/cit/art38ae/odpowiedz")
@@ -581,7 +598,8 @@ def odpowiedz_art38ae(
             return {"tekst": f"Zapisano: działalność z art. 38ae ust. 4 pkt 1 to {odpowiedz}."}
 
         wynik, stan = operacje.jednorazowo(
-            kon.ust, "cit_art38ae_odpowiedz", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust, "cit_art38ae_odpowiedz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
         )
     return _odpowiedz_zapisu(request, "Art. 38ae", wynik, stan)
 
@@ -605,7 +623,7 @@ def kurs_art38ae(request: Request, token_operacji: str = Form(""), okres_id: str
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
             return fragment_zadania(request, None, blad=str(blad), status=status)
-    return fragment_zadania(request, zadanie)
+    return fragment_zadania(request, zadanie, odnow_token="tok-kurs-progu")
 
 
 @router.get(EKRAN.sciezka)
@@ -702,7 +720,10 @@ def odpowiedz_cit8(
             )
             return {"tekst": f"Zapisano odpowiedź na pole {pole} za {rok_zeznania}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_odpowiedz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_odpowiedz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Zeznanie CIT-8 {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -730,7 +751,10 @@ def zapisz_strate_cit8_strona(
             )
             return {"tekst": f"Zapisano stratę z {rok_straty} roku."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_strata", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_strata", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Strata CIT z {rok_straty}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -761,7 +785,10 @@ def odlicz_strate_cit8_strona(
             )
             return {"tekst": f"Zapisano odliczenie straty z {rok_straty} za {rok_zeznania} rok."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_odlicz", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_odlicz", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -791,7 +818,10 @@ def usun_odliczenie_straty_cit8_strona(
             )
             return {"tekst": f"Usunięto odliczenie straty z {rok_straty} za {rok_zeznania} rok."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_odliczenie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_usun_odliczenie", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Odliczenie straty CIT za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -820,7 +850,10 @@ def usun_strate_cit8_strona(
             )
             return {"tekst": f"Usunięto stratę z {rok_straty} roku."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_usun_strate", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_usun_strate", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Strata CIT z {rok_straty}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, status=kod)
 
@@ -870,7 +903,10 @@ def eksport_cit8(
                 "sha256": zeznanie.sha256,
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "cit8_eksport", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust, "cit8_eksport", token_operacji, wykonaj, odmowa_zwalnia_token=True,
+            skrot_danych=request.state.skrot_danych,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Plik XML CIT-8 za {rok_zeznania}")
         return _strona_cit8(request, kon, rok_zeznania, operacja=opis, eksport=wynik, status=kod)
 

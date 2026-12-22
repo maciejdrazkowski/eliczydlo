@@ -30,6 +30,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
 from tests.web.dane_faktur import TOKEN, liczba, wiersze
+from tests.web.narzedzia_html import tekst_widoczny
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 
 NIP_NABYWCY = "1111111111"
@@ -48,6 +49,11 @@ _POLA = {
     "nabywca_adres_l2": "00-002 Warszawa",
     "tryb_vat": "vat",
     "usluga_budowlana": False,
+    "waluta": "PLN",
+    "nabywca_kod_kraju": "PL",
+    "nabywca_rodzaj_id": "nip",
+    "jst": False,
+    "gv": False,
 }
 
 
@@ -83,6 +89,7 @@ def _wstaw_plan(baza_ksiegowa: Any, **zmiany) -> int:
 
 def _dane_zrodla(numer: str) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=date(2026, 8, 25),
         data_sprzedazy=date(2026, 8, 25),
@@ -156,6 +163,8 @@ def test_plan_podobnej_z_formularza_zapisuje_plan_z_datami_gtu_i_tp(
             "data_sprzedazy": "2026-10-06",
             "gtu": "12",
             "tp": "true",
+            "jst": "nie",
+            "gv": "nie",
         },
     )
     assert odp.status_code == 200, odp.text
@@ -188,6 +197,37 @@ def test_plan_podobnej_z_formularza_odmawia_zlej_daty_bez_zapisu(
     assert odp.status_code == 400, odp.text
     assert "2026-13-45" in odp.text and "nie ma postaci RRRR-MM-DD" in odp.text, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == przed
+
+
+@pokrywa_mutacje("porzuc_plan")
+def test_odrzucenie_nieistniejacego_planu_zwalnia_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Odmowa (nie ma takiego planu) nic nie zapisuje, więc ten sam token odrzuca poprawny plan."""
+    _wstaw_plan(baza_ksiegowa)
+    klient.post("/faktury-sprzedaz/plany/999/odrzuc", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+
+    poprawna = klient.post("/faktury-sprzedaz/plany/1/odrzuc", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    assert poprawna.status_code == 200, poprawna.text
+    assert wiersze(ustawienia, "SELECT status FROM plan_faktury WHERE id = 1") == [("porzucona",)]
+
+
+@pokrywa_mutacje("dodaj_pozycje_kartoteki")
+def test_dodanie_pozycji_ten_sam_formularz_tym_samym_tokenem_zapisuje_raz(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Ten sam formularz z tym samym tokenem: druga wysyłka to powtórka wyniku, bez drugiej pozycji w kartotece."""
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN + "pz",
+        "nazwa": "Hosting",
+        "jm": "mies",
+        "cena_netto": "50.00",
+        "stawka_vat": "23",
+        "zalacznik_15": "",
+    }
+    pierwsza = klient.post("/faktury-sprzedaz/pozycje/dodaj", data=dane)
+    druga = klient.post("/faktury-sprzedaz/pozycje/dodaj", data=dane)
+
+    assert pierwsza.status_code == druga.status_code == 200, druga.text
+    assert "nic nie zapisano drugi raz" in druga.text
+    assert liczba(ustawienia, "SELECT count(*) FROM pozycja_kartoteki") == 1
 
 
 @pokrywa_mutacje("przygotuj_plany_cykliczne")
@@ -488,6 +528,16 @@ def _szablon_w_bazie(baza_ksiegowa: Any) -> int:
         co_ile_miesiecy=1,
         dzien_wystawienia=5,
         od=date(2026, 1, 5),
+        jst=False,
+        jst_nip=None,
+        jst_nazwa=None,
+        gv=False,
+        gv_nip=None,
+        gv_nazwa=None,
+        tp=False,
+        usluga_budowlana=False,
+        usluga_art19a_5pkt4=False,
+        usluga_okresowa=False,
     )
 
 
@@ -620,6 +670,12 @@ def _dane_szablonu(csrf: str, token: str, **zmiany) -> dict:
         "usluga_budowlana": "nie",
         "usluga_art19a_5pkt4": "nie",
         "usluga_okresowa": "nie",
+        "jst": "nie",
+        "jst_nip": "",
+        "jst_nazwa": "",
+        "gv": "nie",
+        "gv_nip": "",
+        "gv_nazwa": "",
         "miejsce_wystawienia": "Warszawa",
         "sprzedawca_adres_l1": "ul. Własna 1",
         "sprzedawca_adres_l2": "00-001 Warszawa",
@@ -646,6 +702,40 @@ def test_dodanie_szablonu_cyklicznego_na_stronie_zapisuje_szablon(klient, csrf_s
         ("Najem biura", 1, 5)
     ]
     assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'szablon_cykliczny_dodany'") == 1
+
+
+@pokrywa_mutacje("dodaj_szablon_cykliczny")
+def test_szablon_na_stronie_bez_odpowiedzi_na_jst_odmawia_i_nie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Pytanie o JST jest wymagane przy zakładaniu, tak jak w formularzu faktury: pusty wybór to odmowa bez zapisu."""
+    odp = klient.post("/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, TOKEN + "sj", jst=""))
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "czy faktura dotyczy jednostki podrzędnej JST" in tekst_widoczny(odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
+
+
+@pokrywa_mutacje("ustaw_znaczniki_szablonu_cyklicznego")
+def test_znaczniki_szablonu_na_stronie_zapisuja_jst_z_podmiotem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Stary szablon uzupełnia odpowiedź na JST na stronie: „tak” z NIP i nazwą jednostki, GV bez zmian na „nie”."""
+    szablon_id = _szablon_w_bazie(baza_ksiegowa)
+    odp = klient.post(
+        f"/faktury-sprzedaz/szablony/{szablon_id}/znaczniki",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "zn",
+            "jst": "tak",
+            "jst_nip": "1234563218",
+            "jst_nazwa": "Gmina Testowa",
+            "gv": "nie",
+            "gv_nip": "",
+            "gv_nazwa": "",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(
+        ustawienia, "SELECT jst, jst_nip, jst_nazwa, gv, gv_nip FROM szablon_cykliczny WHERE id = ?", (szablon_id,)
+    ) == [(1, "1234563218", "Gmina Testowa", 0, None)]
+    assert liczba(ustawienia, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'szablon_cykliczny_znaczniki'") == 1
 
 
 @pokrywa_mutacje("dodaj_szablon_cykliczny")
@@ -740,19 +830,13 @@ def test_karta_planu_pokazuje_ostrzezenie_9a_przed_potwierdzeniem(klient, csrf_s
     assert 'name="potwierdzam_9a"' in html
 
 
-# --- po zapisie formularz planu dostaje nowy token (C243#2) -------------------
+# --- ten sam formularz planu z innymi danymi to nowy zapis (skrót danych w kluczu operacji) -----
 
 
-def _nowy_token(odpowiedz_html: str, id_pola: str) -> str:
-    """Token z pola odnowy, które odpowiedź wstawia przez hx-swap-oob."""
-    znacznik = f'id="{id_pola}" name="token_operacji" value="'
-    assert znacznik in odpowiedz_html and 'hx-swap-oob="true"' in odpowiedz_html, odpowiedz_html
-    return odpowiedz_html.split(znacznik, 1)[1].split('"', 1)[0]
-
-
-def test_dodanie_pozycji_daje_nowy_token_i_druga_pozycja_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Po dodaniu pozycji formularz dostaje nowy token, więc druga pozycja z innymi danymi jest nowym zapisem.
-    Bez tego drugie dodanie dawało stary wynik pierwszego (`operacje.jednorazowo`)."""
+def test_dodanie_pozycji_druga_pozycja_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Ten sam formularz z tym samym tokenem: druga pozycja z innymi danymi to nowy zapis, a nie wynik pierwszej."""
     pierwsza = klient.post(
         "/faktury-sprzedaz/pozycje/dodaj",
         data={
@@ -766,13 +850,12 @@ def test_dodanie_pozycji_daje_nowy_token_i_druga_pozycja_sie_zapisuje(klient, cs
         },
     )
     assert pierwsza.status_code == 200, pierwsza.text
-    nowy = _nowy_token(pierwsza.text, "tok-pozycja-dodaj")
 
     druga = klient.post(
         "/faktury-sprzedaz/pozycje/dodaj",
         data={
             "csrf": csrf_sesji,
-            "token_operacji": nowy,
+            "token_operacji": TOKEN + "p1",
             "nazwa": "Domena",
             "jm": "rok",
             "cena_netto": "120.00",
@@ -784,52 +867,63 @@ def test_dodanie_pozycji_daje_nowy_token_i_druga_pozycja_sie_zapisuje(klient, cs
     assert liczba(ustawienia, "SELECT count(*) FROM pozycja_kartoteki") == 2
 
 
-def test_zmiana_ceny_daje_nowy_token_i_druga_zmiana_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Po zmianie ceny formularz ceny dostaje nowy token (`tok-cena-<id>`). Ręcznie: cena 50,00 → 60,00 → 70,00 zł netto."""
+def test_zmiana_ceny_druga_zmiana_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Ten sam formularz ceny z innymi danymi to nowy zapis. Ręcznie: cena 50,00 → 60,00 → 70,00 zł netto."""
     identyfikator = _pozycja_na_stronie(klient, csrf_sesji, TOKEN + "c1")
     pierwsza = klient.post(
         f"/faktury-sprzedaz/pozycje/{identyfikator}/cena",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "cena_netto": "60.00"},
     )
     assert pierwsza.status_code == 200, pierwsza.text
-    nowy = _nowy_token(pierwsza.text, f"tok-cena-{identyfikator}")
 
     druga = klient.post(
         f"/faktury-sprzedaz/pozycje/{identyfikator}/cena",
-        data={"csrf": csrf_sesji, "token_operacji": nowy, "cena_netto": "70.00"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "c2", "cena_netto": "70.00"},
     )
     assert druga.status_code == 200, druga.text
     assert wiersze(ustawienia, "SELECT cena_netto FROM pozycja_kartoteki WHERE id = ?", (identyfikator,)) == [("70.00",)]
 
 
-def test_dezaktywacja_i_aktywacja_pozycji_maja_kazda_swoj_token(klient, csrf_sesji, ustawienia, baza_ksiegowa):
-    """Dezaktywacja daje nowy token formularza stanu, więc jego ponowne użycie (aktywacja) jest nowym zapisem."""
+def test_dezaktywacja_i_aktywacja_pozycji_to_dwa_zapisy_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Aktywacja tym samym tokenem to inne dane niż dezaktywacja, więc jest nowym zapisem."""
     identyfikator = _pozycja_na_stronie(klient, csrf_sesji, TOKEN + "s1")
     pierwsza = klient.post(
         f"/faktury-sprzedaz/pozycje/{identyfikator}/stan",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN + "s2", "aktywna": "0"},
     )
     assert pierwsza.status_code == 200, pierwsza.text
-    nowy = _nowy_token(pierwsza.text, f"tok-stan-{identyfikator}")
 
     druga = klient.post(
         f"/faktury-sprzedaz/pozycje/{identyfikator}/stan",
-        data={"csrf": csrf_sesji, "token_operacji": nowy, "aktywna": "1"},
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "s2", "aktywna": "1"},
     )
     assert druga.status_code == 200, druga.text
     assert wiersze(ustawienia, "SELECT aktywna FROM pozycja_kartoteki WHERE id = ?", (identyfikator,)) == [(1,)]
 
 
-def test_szablon_daje_nowy_token_i_drugi_szablon_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+def test_szablon_drugi_z_innymi_danymi_tym_samym_tokenem_sie_zapisuje(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     pierwszy = klient.post("/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, TOKEN + "sd"))
     assert pierwszy.status_code == 200, pierwszy.text
-    nowy = _nowy_token(pierwszy.text, "tok-szablon-dodaj")
 
     drugi = klient.post(
-        "/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, nowy, nazwa="Najem magazynu")
+        "/faktury-sprzedaz/szablony", data=_dane_szablonu(csrf_sesji, TOKEN + "sd", nazwa="Najem magazynu")
     )
     assert drugi.status_code == 200, drugi.text
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 2
+
+
+def test_strona_planow_z_usluga_art19a_pokazuje_plan_bez_bledu(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Plan usługi z art. 19a ust. 5 pkt 4 (najem) ma podgląd na stronie. Podgląd nie sprawdza progu OSS,
+    bo plan nie niesie potwierdzenia OSS. Przed poprawką podgląd budował fakturę bez terminu i wywracał
+    całą stronę planów: `DaneFaktury` odrzuca usługę z art. 19a bez terminu płatności (`faktury/model.py`)."""
+    _wstaw_plan(baza_ksiegowa, pola={"usluga_art19a_5pkt4": True})
+
+    odp = klient.get("/faktury-sprzedaz/plany")
+
+    assert odp.status_code == 200, odp.text
+    assert "Plan nr 1" in odp.text and "Najemca Sp. z o.o." in odp.text
 
 
 def test_karta_planu_pokazuje_znaczniki_art19a_i_okresowej_jak_cli_i_okno(klient, csrf_sesji, ustawienia, baza_ksiegowa):
@@ -842,3 +936,63 @@ def test_karta_planu_pokazuje_znaczniki_art19a_i_okresowej_jak_cli_i_okno(klient
     assert "usługa z art. 19a ust. 5 pkt 4: tak" in html
     assert "usługa okresowa: tak" in html
     assert "usługa budowlana: nie" in html
+
+
+@pokrywa_mutacje("zaplanuj_podobna")
+def test_plan_podobnej_na_stronie_bez_odpowiedzi_na_jst_odmawia_bez_planu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Pusty wybór JST to odmowa z komunikatem PRZED planem i numerem: stara faktura nie podpowiada „nie”."""
+    _zasiej_fakture_zrodlowa(baza_ksiegowa, ustawienia.cfg)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/podobna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "pj",
+            "numer_zrodlowy": "FV/2026/1",
+            "data_wystawienia": "2026-10-05",
+            "data_sprzedazy": "2026-10-06",
+            "gv": "nie",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "czy faktura dotyczy jednostki podrzędnej JST" in tekst_widoczny(odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 1
+
+
+@pokrywa_mutacje("zaplanuj_podobna")
+def test_plan_podobnej_na_stronie_jst_tak_zapisuje_podmiot_w_planie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """„tak” przy JST niesie NIP i nazwę jednostki do planu, a GV „nie” nie dopuszcza podmiotu."""
+    _zasiej_fakture_zrodlowa(baza_ksiegowa, ustawienia.cfg)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/podobna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "pt",
+            "numer_zrodlowy": "FV/2026/1",
+            "data_wystawienia": "2026-10-05",
+            "data_sprzedazy": "2026-10-06",
+            "jst": "tak",
+            "jst_nip": "1234563218",
+            "jst_nazwa": "Gmina Testowa",
+            "gv": "nie",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Plan nr 1 zapisany (stan: czeka)" in odp.text
+    pola = json.loads(wiersze(ustawienia, "SELECT pola FROM plan_faktury")[0][0])
+    assert (pola["jst"], pola["jst_nip"], pola["jst_nazwa"]) == (True, "1234563218", "Gmina Testowa")
+    assert (pola["gv"], pola["gv_nip"], pola["gv_nazwa"]) == (False, None, None)
+
+
+def test_formularz_planu_podobnej_na_stronie_startuje_od_wybierz(klient, csrf_sesji, ustawienia):
+    """Pola JST i GV w formularzu „wystaw podobną” nie mają domyślnej odpowiedzi: pusty wybór „(wybierz)”."""
+    odp = klient.get("/faktury-sprzedaz/plany")
+    assert odp.status_code == 200, odp.text
+    html = odp.text
+    assert 'id="podobna-jst"' in html and 'id="podobna-gv"' in html
+    assert html.count('<option value="">(wybierz)</option>') >= 2

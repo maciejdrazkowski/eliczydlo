@@ -65,7 +65,7 @@ def _zapisz(cfg, conn, **kwargs):
         "brutto": "1230,00",
         "stawka": "23",
     }
-    return uslugi_rejestr_vat.zapisz_raport_kasy(conn, **(domyslne | kwargs))
+    return uslugi_rejestr_vat.zapisz_raport_kasy(cfg, conn, **(domyslne | kwargs))
 
 
 def _liczba(conn, sql: str, *parametry: object) -> int:
@@ -81,7 +81,7 @@ def test_usuniecie_raportu_zdejmuje_wiersz_i_zostawia_slad_w_dzienniku(spolka) -
         cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001"
     )
 
-    assert usuniety == "RO/2026/0001"
+    assert usuniety == "Usunięto raport RO/2026/0001. Ślad zostaje w dzienniku zdarzeń."
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 0
     dane = conn.execute(
         "SELECT dane_przed FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy'"
@@ -147,6 +147,21 @@ def test_usuniecie_raportu_z_zamknietego_miesiaca_odmawia(spolka) -> None:
     assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'usuniecie_raportu_kasy'") == 0
 
 
+def test_wynik_raportu_spolki_idzie_dekretem_a_nie_do_kpir(spolka) -> None:
+    # Spółka nie prowadzi KPiR, więc przychód księguje dekret. Netto 1230,00 zł brutto × 100 / 123 = 1000,00 zł.
+    cfg, conn = spolka
+    wynik = _zapisz(cfg, conn)
+
+    # Dekret bilansuje się: Wn brutto 1230,00 = Ma netto 1000,00 + Ma VAT 230,00.
+    assert "zaksięguj go dekretem `ksiegi dekret ksieguj --data-operacji 2026-12-10 --data-ksiegowania 2026-12-10" in wynik.opis
+    assert '--opis "Raport kasy RO/2026/0001" --typ-dowodu <typ z listy wg art. 20 ust. 2 UoR>' in wynik.opis
+    assert (
+        "--pozycja <konto należności>:Wn:1230,00 --pozycja <konto przychodu>:Ma:1000,00 "
+        "--pozycja <konto VAT należnego>:Ma:230,00`"
+    ) in wynik.opis
+    assert "kpir zaksieguj" not in wynik.opis
+
+
 def _okres_id(conn) -> int:
     return _liczba(conn, "SELECT id FROM okres_obrotowy ORDER BY id LIMIT 1")
 
@@ -164,3 +179,98 @@ def test_druga_kasa_z_ta_sama_kwota_przechodzi_dopiero_po_potwierdzeniu(spolka) 
 
     assert wynik.dowod == "RO/2026/0002"
     assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 2
+
+
+_KOREKTA = (
+    "Za ten okres JPK jest już złożony, więc trzeba wysłać korektę ewidencji w ciągu 14 dni"
+    " (art. 109 ust. 3e ustawy o VAT)."
+)
+
+
+def _zloz_jpk_v7m(conn, okres: str) -> None:
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) "
+        "VALUES ('inny', 'JPK_V7M', ?, '2027-01-20', 'przyjete', 'recznie')",
+        (okres,),
+    )
+    conn.commit()
+
+
+def _zamknij_rok(conn) -> None:
+    """Zamyka okres 2026 tak jak w teście odmowy usunięcia wyżej: najpierw polityka rachunkowości."""
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst_testowy("polityka rachunkowości"),
+        obowiazuje_od=_START,
+        uchwala_data=date(2025, 12, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Współników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_ksiegi.zamknij_okres(
+        conn, kontekst=kontekst_testowy("zamknięcie okresu"), okres_id=_okres_id(conn)
+    )
+
+
+def test_zapis_raportu_do_zamknietego_miesiaca_odmawia_bez_wiersza(spolka) -> None:
+    """Raport z 10.11.2026 w zamkniętym listopadzie: 1230,00 zł brutto na 23 % to netto 1000,00 zł i VAT 230,00 zł.
+    Zapis zmieniłby listopadowy JPK_V7M o te kwoty, więc odmowa, zero wierszy i zero wpisu w dzienniku."""
+    cfg, conn = spolka
+    _zamknij_rok(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, data_raportu="2026-11-10")
+
+    assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
+    assert (
+        "CO ZROBIĆ: JPK za 2026-11 nie jest złożony. Plik JPK z programu nie obejmie tej sprzedaży, "
+        "bo zamknięty miesiąc nie przyjmuje raportu: dopisz ją do tego JPK poza programem, przed złożeniem."
+    ) in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 0
+    assert _liczba(conn, "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'zapis_raportu_kasy'") == 0
+
+
+def test_zapis_do_zamknietego_miesiaca_z_przyjetym_jpk_mowi_o_korekcie(spolka) -> None:
+    cfg, conn = spolka
+    _zamknij_rok(conn)
+    _zloz_jpk_v7m(conn, "2026-11")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz(cfg, conn, data_raportu="2026-11-10")
+
+    assert blad.value.kod == "rejestr_vat.raport_kasy_zamkniety"
+    assert (
+        "CO ZROBIĆ: JPK za 2026-11 jest już przyjęty, więc korektę ewidencji trzeba wysłać w ciągu 14 dni "
+        "(art. 109 ust. 3e ustawy o VAT). Plik korekty z programu nie obejmie tej sprzedaży"
+    ) in str(blad.value)
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 0
+
+
+def test_zapis_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(spolka) -> None:
+    cfg, conn = spolka
+    _zloz_jpk_v7m(conn, _OKRES)
+
+    wynik = _zapisz(cfg, conn)
+
+    assert wynik.dowod == "RO/2026/0001"
+    assert wynik.uwaga == _KOREKTA
+    assert wynik.opis.endswith(_KOREKTA)
+
+
+def test_usuniecie_za_miesiac_z_przyjetym_jpk_przypomina_o_korekcie(spolka) -> None:
+    """Usunięcie raportu 1230,00 zł (netto 1000,00 zł, VAT 230,00 zł) z grudnia, za który JPK przyjęto."""
+    cfg, conn = spolka
+    _zapisz(cfg, conn)
+    _zloz_jpk_v7m(conn, _OKRES)
+
+    komunikat = uslugi_rejestr_vat.usun_raport_kasy(
+        cfg, conn, kontekst=_kontekst(), dowod="RO/2026/0001"
+    )
+
+    assert komunikat == f"Usunięto raport RO/2026/0001. Ślad zostaje w dzienniku zdarzeń. {_KOREKTA}"
+    assert _liczba(conn, "SELECT COUNT(*) FROM rejestr_vat_raport_kasy") == 0

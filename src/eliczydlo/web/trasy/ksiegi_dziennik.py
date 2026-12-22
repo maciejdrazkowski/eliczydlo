@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, Form, Request
+from fastapi import APIRouter, Form, Query, Request
 from fastapi.responses import Response
 
 from eliczydlo.klienci import polecenia
@@ -21,6 +21,7 @@ from eliczydlo.web import operacje
 from eliczydlo.web.akcje import plik_po_operacji, uruchom, uzupelnij
 from eliczydlo.web.ekrany import Ekran, Kolumna, KontekstEkranu, otworz, strona_ekranu
 from eliczydlo.web.okres_miesiaca import okres_id_z_napisu
+from eliczydlo.web.strony import SZABLONY
 
 router = APIRouter()
 EKRAN = Ekran(klucz="ksiegi_dziennik", sciezka="/ksiegi/dziennik")
@@ -37,6 +38,38 @@ KOLUMNY = (
     Kolumna("status", "Status"),
     Kolumna("dokument", "Dokument"),
 )
+
+KOLUMNY_ROZRACHUNKOW = (
+    Kolumna("id", "ID"),
+    Kolumna("zapis", "Zapis"),
+    Kolumna("konto", "Konto"),
+    Kolumna("nip", "NIP"),
+    Kolumna("rodzaj", "Rodzaj"),
+    Kolumna("termin", "Termin"),
+    Kolumna("kwota", "Kwota"),
+    Kolumna("pozostalo", "Pozostało"),
+    Kolumna("rozliczenia", "Rozliczenia (ID: kwota)"),
+)
+
+KOLUMNY_ZAPISOW = (
+    Kolumna("id", "ID zapisu"),
+    Kolumna("konto", "Konto"),
+    Kolumna("strona", "Strona"),
+    Kolumna("data", "Data operacji"),
+    Kolumna("kwota", "Kwota"),
+    Kolumna("wolne", "Zostało"),
+    Kolumna("opis", "Opis"),
+)
+
+
+def _rozliczenia_tekst(rozliczenia: tuple[polecenia.RozliczenieRozrachunku, ...]) -> str:
+    """Rozliczenia rozrachunku w jednej komórce tabeli: `id: kwota zł (pozycja wyciągu N)`."""
+    if not rozliczenia:
+        return "—"
+    return "; ".join(
+        f"{z.id}: {z.kwota} zł" + (f" (pozycja wyciągu {z.wyciag_pozycja_id})" if z.wyciag_pozycja_id else "")
+        for z in rozliczenia
+    )
 
 
 def _pozycje_z_formularza(
@@ -71,6 +104,34 @@ def dziennik(request: Request, okres_id: str = "") -> Response:
             for w in dane.wiersze
         ]
         okres = f"{dane.okres_nazwa} ({dane.okres_zakres}), status: {dane.okres_status}" if dane.okres_nazwa else ""
+        rozrachunki = [
+            {
+                "id": r.id,
+                "zapis": r.zapis_id,
+                "konto": r.konto,
+                "nip": r.nip,
+                "rodzaj": r.rodzaj,
+                "termin": r.termin,
+                "kwota": r.kwota,
+                "pozostalo": r.pozostalo,
+                "rozliczenia": _rozliczenia_tekst(r.rozliczenia),
+            }
+            for r in polecenia.lista_rozrachunkow(kon.cfg, kon.conn, kontekst=kon.kontekst("dziennik: rozrachunki"))
+        ]
+        zapisy = [
+            {
+                "id": z.id,
+                "konto": z.konto,
+                "strona": z.strona,
+                "data": z.data_operacji,
+                "kwota": z.kwota,
+                "wolne": z.wolne,
+                "opis": z.opis,
+            }
+            for z in polecenia.lista_zapisow_do_rozliczenia(
+                kon.cfg, kon.conn, kontekst=kon.kontekst("dziennik: zapisy do rozliczenia")
+            )
+        ]
     return strona_ekranu(
         request,
         kon,
@@ -80,6 +141,7 @@ def dziennik(request: Request, okres_id: str = "") -> Response:
             "wiersze": wiersze,
             "okres": okres,
             "okres_id": "" if dane.okres_id is None else str(dane.okres_id),
+            "bilans_dostepny": dane.okres_pierwszy,
             "okresy": [{"id": str(o.okres_id), "etykieta": o.etykieta} for o in okresy],
             "token": operacje.nowy_token(),
             "token_zaksieguj": operacje.nowy_token(),
@@ -87,17 +149,31 @@ def dziennik(request: Request, okres_id: str = "") -> Response:
             "token_wycofaj_vat": operacje.nowy_token(),
             "token_bilans": operacje.nowy_token(),
             "token_stawka": operacje.nowy_token(),
+            "token_dowod": operacje.nowy_token(),
             "wybory_dowodu": tuple((typ, typ) for typ in polecenia.TYPY_DOWODU_DEKRETU),
             "numery_pozycji": range(1, LICZBA_POZYCJI + 1),
+            "kolumny_rozrachunkow": KOLUMNY_ROZRACHUNKOW,
+            "rozrachunki": rozrachunki,
+            "kolumny_zapisow": KOLUMNY_ZAPISOW,
+            "zapisy": zapisy,
+            "token_rozrachunek_otworz": operacje.nowy_token(),
+            "token_rozrachunek_rozlicz": operacje.nowy_token(),
+            "token_rozrachunek_cofnij": operacje.nowy_token(),
         },
     )
 
 
 @router.post(f"{EKRAN.sciezka}/osoba")
-def osoba(request: Request, token_operacji: str = Form(""), nazwa: str = Form("")) -> Response:
+def osoba(
+    request: Request, token_operacji: str = Form(""), nazwa: str = Form(""), okres_id: str = Form("")
+) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         return polecenia.ustal_osobe_odpowiedzialna(
-            kon.cfg, kon.conn, kontekst=kon.kontekst("strona: osoba odpowiedzialna za zapisy"), nazwa=nazwa
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst("strona: osoba odpowiedzialna za zapisy"),
+            nazwa=nazwa,
+            okres_id=okres_id_z_napisu(okres_id),
         )
 
     return uruchom(
@@ -109,6 +185,7 @@ def osoba(request: Request, token_operacji: str = Form(""), nazwa: str = Form(""
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -233,6 +310,49 @@ def wycofaj_vat(
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
         odmowa_zwalnia_token=True,
+        skrot_danych=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/dowod")
+def uzupelnij_dowod(
+    request: Request,
+    token_operacji: str = Form(""),
+    dekret: str = Form(""),
+    numer_dowodu: str = Form(""),
+    data_dowodu_tekst: str = Form(""),
+    typ_dowodu: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij(
+            {
+                "ID dekretu": dekret,
+                "numer dowodu": numer_dowodu,
+                "data dowodu": data_dowodu_tekst,
+                "typ dowodu": typ_dowodu,
+            }
+        )
+        polecenia.uzupelnij_dowod_dekretu(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: uzupelnienie dowodu dekretu {dekret.strip()}"),
+            dekret_id_tekst=dekret,
+            numer_dowodu=numer_dowodu,
+            data_dowodu_tekst=data_dowodu_tekst,
+            typ_dowodu=typ_dowodu,
+        )
+        return f"Dowód dekretu {dekret.strip()} uzupełniony. Kwoty i konta bez zmian."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_dowod",
+        tytul="Uzupełnij dowód dekretu",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -298,6 +418,7 @@ def stawka(
         wykonaj=wykonaj,
         odswiez=EKRAN.sciezka,
         odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )
 
 
@@ -318,4 +439,113 @@ def wydruk(request: Request, token_operacji: str = Form(""), okres_id: str = For
         token=token_operacji,
         wykonaj=wykonaj,
         wroc=EKRAN.sciezka,
+    )
+
+
+@router.get(f"{EKRAN.sciezka}/pozycja")
+def nowa_pozycja(
+    request: Request, numer_pozycji: list[str] = Query([]), z_opisem: str = Query("")
+) -> Response:
+    """Fragment HTMX: jedna pusta pozycja dekretu albo bilansu („Dodaj pozycję”). Numer to największy
+    numer już w formularzu + 1, tak jak wiersze kreatora faktury; bez JS przycisk nie robi nic."""
+    with otworz(request, EKRAN):
+        pass
+    numery = [int(n) for n in numer_pozycji if n.isdigit()]
+    return SZABLONY.TemplateResponse(
+        request,
+        "ksiegi/_pozycja.html",
+        {"numer": max(numery, default=0) + 1, "z_opisem": z_opisem == "1"},
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/rozrachunki/otworz")
+def rozrachunek_otworz(
+    request: Request,
+    token_operacji: str = Form(""),
+    zapis: str = Form(""),
+    termin: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"ID zapisu": zapis, "termin": termin})
+        rozrachunek_id = polecenia.otworz_rozrachunek(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: otwarcie rozrachunku zapisu {zapis.strip()}"),
+            zapis_id_tekst=zapis,
+            termin_tekst=termin,
+        )
+        return f"Zapis {zapis.strip()} jest rozrachunkiem nr {rozrachunek_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_rozrachunek_otworz",
+        tytul="Otwarcie rozrachunku",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/rozrachunki/rozlicz")
+def rozrachunek_rozlicz(
+    request: Request,
+    token_operacji: str = Form(""),
+    rozrachunek: str = Form(""),
+    zapis: str = Form(""),
+    kwota: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"ID rozrachunku": rozrachunek, "ID zapisu": zapis})
+        rozliczenie_id = polecenia.rozlicz_rozrachunek(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: rozliczenie rozrachunku {rozrachunek.strip()}"),
+            rozrachunek_id=rozrachunek,
+            zapis_id=zapis,
+            kwota=kwota,
+        )
+        return f"Rozrachunek {rozrachunek.strip()} rozliczony zapisem {zapis.strip()}: rozliczenie nr {rozliczenie_id}."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_rozrachunek_rozlicz",
+        tytul="Rozliczenie rozrachunku",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
+    )
+
+
+@router.post(f"{EKRAN.sciezka}/rozrachunki/cofnij")
+def rozrachunek_cofnij(
+    request: Request,
+    token_operacji: str = Form(""),
+    rozliczenie: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> str:
+        uzupelnij({"ID rozliczenia": rozliczenie})
+        polecenia.cofnij_rozliczenie(
+            kon.cfg,
+            kon.conn,
+            kontekst=kon.kontekst(f"strona: cofnięcie rozliczenia {rozliczenie.strip()}"),
+            rozliczenie_id=rozliczenie,
+        )
+        return f"Rozliczenie {rozliczenie.strip()} cofnięte; zapisy w księgach zostają."
+
+    return uruchom(
+        request,
+        EKRAN,
+        operacja="ksiegi_dziennik_rozrachunek_cofnij",
+        tytul="Cofnięcie rozliczenia",
+        token=token_operacji,
+        wykonaj=wykonaj,
+        odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        odmowa_zwalnia_token=True,
     )

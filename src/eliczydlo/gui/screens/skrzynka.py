@@ -69,6 +69,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -82,6 +83,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import OknoError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -109,7 +111,7 @@ from eliczydlo.uslugi import monitoring as uslugi_monitoring
 from eliczydlo.uslugi import zdarzenia_podmiotu as uslugi_zdarzenia
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
 from eliczydlo.uslugi.skrzynka import IDENTYFIKATOR_PKD, KATEGORIE, PozycjaSkrzynki, Skrzynka
-from eliczydlo.uslugi.zawieszenie import Zawieszenie
+from eliczydlo.uslugi.zawieszenie import WARUNEK_ART_22, Zawieszenie
 
 _POL_SKRZYNKA = "skrzynka_pracy"
 _POL_KALENDARZ = "skrzynka_kalendarz"
@@ -124,6 +126,7 @@ _POL_LIKWIDACJA = "skrzynka_otworz_likwidacje"
 _POL_ZAWIESZENIE = "skrzynka_zawieszenie"
 _POL_ZAWIESZENIA = "skrzynka_zawieszenia"
 _POL_USUN_ZAWIESZENIE = "skrzynka_usun_zawieszenie"
+_POL_WZNOW_ZAWIESZENIE = "skrzynka_wznow_zawieszenie"
 _KOLUMNY_ZAWIESZEN = ("Nr", "Od", "Do", "Podstawa")
 _BRAK_ZAWIESZEN = "Brak wpisanych zawieszeń działalności."
 _POL_OGLOSZENIE = "skrzynka_ogloszenie_likwidacji"
@@ -431,6 +434,7 @@ class EkranSkrzynka(QWidget):
         self._watek.router_bledow.zarejestruj(_POL_WYCOFANIE, self._blad_zdarzenia)
         self._watek.router_bledow.zarejestruj(_POL_ZAWIESZENIA, self._blad_zawieszen)
         self._watek.router_bledow.zarejestruj(_POL_USUN_ZAWIESZENIE, self._blad_potwierdzenia)
+        self._watek.router_bledow.zarejestruj(_POL_WZNOW_ZAWIESZENIE, self._blad_potwierdzenia)
 
         self._ustaw_szczegoly(None)
         self._ustaw_zajety(False)
@@ -687,11 +691,22 @@ class EkranSkrzynka(QWidget):
             _POL_PKD,
             _POL_ZAWIESZENIE,
             _POL_USUN_ZAWIESZENIE,
+            _POL_WZNOW_ZAWIESZENIE,
         ):
             self._potwierdzono()
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
+            return
+        if id_polecenia == _POL_SKRZYNKA and isinstance(wyjatek, OknoError) and wyjatek.kod == "okno.brak_polaczenia":
+            # Brak połączenia to nie czynność użytkownika: skrzynka liczy się z kopii, a certyfikat KSeF
+            # zostaje w pasie źródeł jako niesprawdzony. Bez okna błędu, bez stanu 5.
+            self._kontekst.wyslij(
+                self._watek,
+                _POL_SKRZYNKA,
+                polecenia.pobierz_skrzynke_pracy_z_kopii,
+                self._pole_okres.text(),
+            )
             return
         self._ustaw_zajety(False)
         if id_polecenia == _POL_SKRZYNKA:
@@ -1037,7 +1052,7 @@ class EkranSkrzynka(QWidget):
             self,
             "Zapis zdarzenia podmiotu",
             f"Zapisać zdarzenie „{self._zdarzenie_rodzaj.currentText()}” z datą {data.isoformat()}? "
-            "Z tego okna nie da się go cofnąć.",
+            "Datę da się potem wycofać: „Pokaż zapisane daty”, a następnie „Wycofaj wybraną datę”.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -1059,7 +1074,8 @@ class EkranSkrzynka(QWidget):
 
     def _pokaz_zapisane_zdarzenia(self) -> None:
         """Lista zapisanych dat z numerami wpisów: ta sama funkcja co CLI `zdarzenia lista` i strona."""
-        self._ustaw_zajety(True)
+        # Zdanie nad tabelą opisuje skrzynkę, a nie ten odczyt, więc zostaje jak było.
+        self._ustaw_zajety(True, zdanie_ladowania=False)
         self._kontekst.wyslij(self._watek, _POL_ZDARZENIA_WPISANE, polecenia.zdarzenia_podmiotu_z_id)
 
     def _pokaz_liste_zdarzen(self, wynik: object) -> None:
@@ -1090,7 +1106,8 @@ class EkranSkrzynka(QWidget):
         self.odswiez()
 
     def _zbuduj_likwidacje(self) -> QGroupBox:
-        """Otwarcie likwidacji spółki: data i podstawa. Zamyka księgi dniem przed datą."""
+        """Otwarcie likwidacji spółki: data, podstawa i, gdy program o nią poprosi, koniec przyjętego roku.
+        Zamyka księgi dniem przed datą."""
         grupa = QGroupBox("Otwarcie likwidacji")
         formularz = QFormLayout(grupa)
         self._likwidacja_data = QDateEdit(QDate.currentDate())
@@ -1099,6 +1116,9 @@ class EkranSkrzynka(QWidget):
         self._likwidacja_podstawa.setPlaceholderText("numer uchwały wspólników albo wpis do KRS")
         formularz.addRow("Dzień otwarcia", self._likwidacja_data)
         formularz.addRow("Podstawa", self._likwidacja_podstawa)
+        self._likwidacja_koniec_roku = QLineEdit()
+        self._likwidacja_koniec_roku.setPlaceholderText("RRRR-MM-DD, tylko gdy program o niego poprosi")
+        formularz.addRow("Koniec przyjętego roku obrotowego", self._likwidacja_koniec_roku)
         self._przycisk_likwidacja = QPushButton("Otwórz likwidację…")
         self._przycisk_likwidacja.clicked.connect(self._otworz_likwidacje)
         formularz.addRow(self._przycisk_likwidacja)
@@ -1126,6 +1146,7 @@ class EkranSkrzynka(QWidget):
             polecenia.otworz_likwidacje,
             data_tekst=data.isoformat(),
             podstawa=self._likwidacja_podstawa.text(),
+            koniec_roku_tekst=self._likwidacja_koniec_roku.text().strip() or None,
         )
 
     def _zbuduj_ogloszenie(self) -> QGroupBox:
@@ -1191,9 +1212,17 @@ class EkranSkrzynka(QWidget):
         self._przycisk_usun_zawieszenie = QPushButton("Usuń zaznaczony okres…")
         self._przycisk_usun_zawieszenie.setEnabled(False)
         self._przycisk_usun_zawieszenie.clicked.connect(self._usun_zawieszenie)
+        self._przycisk_wznow_zawieszenie = QPushButton("Wznów zaznaczony okres…")
+        self._przycisk_wznow_zawieszenie.setEnabled(False)
+        self._przycisk_wznow_zawieszenie.clicked.connect(self._wznow_zawieszenie)
         uklad.addWidget(self._tabela_zawieszen)
         uklad.addWidget(self._zawieszenia_puste)
         uklad.addWidget(self._przycisk_usun_zawieszenie)
+        uklad.addWidget(self._przycisk_wznow_zawieszenie)
+        # Warunek z art. 22 ust. 2 stoi nad polami, a nie tylko w odmowie: bez niego pole urlopów nie mówi, po co jest.
+        warunek = QLabel(WARUNEK_ART_22)
+        warunek.setWordWrap(True)
+        uklad.addWidget(warunek)
         formularz = QFormLayout()
         uklad.addLayout(formularz)
         self._zawieszenie_od = QLineEdit()
@@ -1202,9 +1231,12 @@ class EkranSkrzynka(QWidget):
         self._zawieszenie_do.setPlaceholderText("RRRR-MM-DD, puste = bezterminowo (tylko JDG)")
         self._zawieszenie_podstawa = QLineEdit()
         self._zawieszenie_podstawa.setPlaceholderText("np. wpis do KRS albo wniosek CEIDG")
+        self._zawieszenie_urlopy = QLineEdit()
+        self._zawieszenie_urlopy.setPlaceholderText("nr umowy=rodzaj urlopu, np. 3=wychowawczy; puste, gdy nikogo nie ma w umowie")
         formularz.addRow("Zawieszenie od", self._zawieszenie_od)
         formularz.addRow("Zawieszenie do", self._zawieszenie_do)
         formularz.addRow("Podstawa", self._zawieszenie_podstawa)
+        formularz.addRow("Urlopy pracowników (art. 22 ust. 2)", self._zawieszenie_urlopy)
         self._przycisk_zawieszenie = QPushButton("Zapisz zawieszenie")
         self._przycisk_zawieszenie.clicked.connect(self._zapisz_zawieszenie)
         formularz.addRow(self._przycisk_zawieszenie)
@@ -1221,6 +1253,7 @@ class EkranSkrzynka(QWidget):
             od_tekst=self._zawieszenie_od.text(),
             do_tekst=self._zawieszenie_do.text(),
             podstawa=self._zawieszenie_podstawa.text(),
+            urlopy_tekst=self._zawieszenie_urlopy.text(),
         )
 
     def _otworz_decyzje(self) -> None:
@@ -1255,12 +1288,26 @@ class EkranSkrzynka(QWidget):
     def _likwidacja_otwarta(self, wynik: uslugi_likwidacja.WynikOtwarcia) -> None:
         self._potwierdzono()
         self._likwidacja_podstawa.clear()
+        self._likwidacja_koniec_roku.clear()
+        # Te same dwie informacje co CLI `ksiegi likwidacja otworz`: czy okres przed otwarciem czeka na
+        # zamknięcie oraz ile dekretów przeszło do okresu likwidacji.
+        if wynik.okres_przed_zamkniety:
+            stan_przed = "Był już zamknięty."
+        else:
+            stan_przed = "Jest nadal otwarty: zamknij go przyciskiem „Zamknij okres…”."
+        zdanie_dekrety = (
+            f" Dekrety z datą od dnia otwarcia przypisane do okresu likwidacji: {wynik.przeniesione_dekrety}."
+            if wynik.przeniesione_dekrety
+            else ""
+        )
         QMessageBox.information(
             self,
             "Otwarcie likwidacji",
             f"Otwarto likwidację z dniem {wynik.data_otwarcia.isoformat()}. "
             f"Okres {wynik.okres_przed_nazwa} kończy się {wynik.ostatni_dzien_okresu_przed.isoformat()}. "
-            f"Okres likwidacji {wynik.okres_likwidacji_nazwa} trwa do {wynik.koniec_okresu_likwidacji.isoformat()}.",
+            f"{stan_przed} "
+            f"Okres likwidacji {wynik.okres_likwidacji_nazwa} trwa do {wynik.koniec_okresu_likwidacji.isoformat()}."
+            f"{zdanie_dekrety}",
         )
 
     def _ogloszenie_zapisane(self, wynik: uslugi_likwidacja.WynikOgloszenia) -> None:
@@ -1316,6 +1363,30 @@ class EkranSkrzynka(QWidget):
     def _zawieszenie_zaznaczone(self, *_: object) -> None:
         zaznaczone = self._zaznaczone_zawieszenie() is not None
         self._przycisk_usun_zawieszenie.setEnabled(zaznaczone and not self._zajety)
+        self._przycisk_wznow_zawieszenie.setEnabled(zaznaczone and not self._zajety)
+
+    def _wznow_zawieszenie(self) -> None:
+        # Wznowienie kończy okres dzień przed datą wpisaną przez człowieka; ta sama funkcja co CLI
+        # `podatki zawieszenie wznow` i strona. Program nie zgaduje daty wznowienia.
+        zawieszenie = self._zaznaczone_zawieszenie()
+        if self._zajety or zawieszenie is None:
+            return
+        data, ok = QInputDialog.getText(
+            self,
+            "Wznowienie działalności",
+            "Pierwszy dzień wykonywania działalności, RRRR-MM-DD. Okres kończy się dzień przed nim.",
+        )
+        if not ok or not data.strip():
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_WZNOW_ZAWIESZENIE,
+            polecenia.wznow_zawieszenie,
+            opis=f"Wznowienie działalności w zawieszeniu nr {zawieszenie.id}.",
+            zawieszenie_id=zawieszenie.id,
+            data_wznowienia_tekst=data.strip(),
+        )
 
     def _usun_zawieszenie(self) -> None:
         # Usunięcie okresu zmienia to, co program wie o zawieszeniu, więc idzie po potwierdzeniu.
@@ -1357,7 +1428,7 @@ class EkranSkrzynka(QWidget):
         pozycja = self._zaznaczona
         return pozycja is not None and pozycja.identyfikator.startswith(uslugi_monitoring.PREFIKS_POZYCJI)
 
-    def _ustaw_zajety(self, zajety: bool) -> None:
+    def _ustaw_zajety(self, zajety: bool, *, zdanie_ladowania: bool = True) -> None:
         self._zajety = zajety
         self._przycisk_pokaz.setEnabled(not zajety)
         self._pole_okres.setEnabled(not zajety)
@@ -1368,8 +1439,10 @@ class EkranSkrzynka(QWidget):
         self._przycisk_pkd.setEnabled(not zajety and self._zaznaczona_pkd())
         self._przycisk_zdarzenie.setEnabled(not zajety)
         self._przycisk_usun_zawieszenie.setEnabled(not zajety and self._zaznaczone_zawieszenie() is not None)
+        self._przycisk_wznow_zawieszenie.setEnabled(not zajety and self._zaznaczone_zawieszenie() is not None)
         if zajety:
-            self._zdanie_stanu.setText(_TEKST_LADOWANIA)
+            if zdanie_ladowania:
+                self._zdanie_stanu.setText(_TEKST_LADOWANIA)
             self._zaslona.pokaz("Wczytywanie danych…")
         else:
             self._zaslona.ukryj()

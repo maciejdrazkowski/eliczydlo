@@ -16,7 +16,8 @@ MUTACJA-DOWOD: w `web/trasy/srodki_trwale.py::zaksieguj_odpis`
 
 from __future__ import annotations
 
-from datetime import date
+import json
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -42,7 +43,7 @@ def _kontekst(ustawienia):
     return sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="test")
 
 
-def _przyjmij(ustawienia, conn, nazwa="Laptop", kst="491", wartosc="6000,00", stawka="20"):
+def _przyjmij(ustawienia, conn, nazwa="Laptop", kst="491", wartosc="6000,00", stawka="20", kategoria=None):
     return polecenia.przyjmij_srodek_trwaly(
         ustawienia.cfg,
         conn,
@@ -52,6 +53,7 @@ def _przyjmij(ustawienia, conn, nazwa="Laptop", kst="491", wartosc="6000,00", st
         data_przyjecia=date(ROK, 1, 10),
         wartosc_poczatkowa=parsuj_kwote(wartosc),
         stawka_amortyzacji_roczna=parsuj_procent(stawka),
+        kategoria_samochodu=kategoria,
     )
 
 
@@ -134,9 +136,34 @@ def test_odpis_kpir_zostawia_wpis_w_kolumnie_15_i_dziennik(klient, konto, zegar,
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") > przed
     assert list(ustawienia.cfg.sciezka("eksport").glob("*"))
     # i druga próba tego samego miesiąca z nowym tokenem: odmowa, bez drugiego odpisu.
-    assert "nie została wykonana drugi raz" in klient.post("/srodki-trwale/odpis", data=dane).text
+    assert "nic nie zapisano drugi raz" in klient.post("/srodki-trwale/odpis", data=dane).text
     nowy = klient.post("/srodki-trwale/odpis", data={**dane, "token_operacji": TOKEN + "x"})
     assert nowy.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
+
+
+def test_odmowa_odpisu_za_przyszly_miesiac_zwalnia_token_i_poprawiony_odpis_sie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch
+):
+    # Odpis za miesiąc przyszły odmawia przed zapisem, więc token zostaje zwolniony. Poprawiony miesiąc pod tym
+    # samym tokenem ma zapisać jeden odpis, a nie oddać zapamiętaną odmowę. Zegar rdzenia zamrożony w 2026 r.,
+    # żeby ROK-02 był miniony niezależnie od daty uruchomienia testu.
+    monkeypatch.setattr("eliczydlo.core.zegar.teraz", lambda: datetime(2026, 10, 1, 10, 0, tzinfo=UTC))
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    _remanent_poczatkowy(baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    przyszly = "2027-01"
+    dane = _dane(csrf, id=str(srodek), miesiac=przyszly, potwierdzenie=f"ODPIS {przyszly}")
+
+    odmowa = klient.post("/srodki-trwale/odpis", data=dane)
+
+    assert odmowa.status_code == 409, odmowa.text
+    assert "miesiąc przyszły" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 0
+
+    poprawiony = klient.post("/srodki-trwale/odpis", data={**dane, "miesiac": f"{ROK}-02", "potwierdzenie": f"ODPIS {ROK}-02"})
+
+    assert poprawiony.status_code == 200, poprawiony.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
 
 
@@ -202,6 +229,36 @@ def test_zbycie_walidacja_i_jedno_zbycie(klient, konto, zegar, ustawienia, baza_
     ):
         assert klient.post("/srodki-trwale/zbycie", data={**dobre, **zle}).status_code == 400
     assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly").fetchone()[0] is None
+
+
+@pokrywa_mutacje("zbadz_skladnik")
+def test_zbycie_likwidacji_samochodu_wymaga_odpowiedzi_o_ubezpieczeniu(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Ręcznie: 60 000 zł × 20 % / 12 = 1 000,00 zł; odpis za luty 1 000,00 zł; wartość niezamortyzowana 59 000,00 zł.
+    # Bez odpowiedzi strona odmawia i nic nie zapisuje; z „nie” koszt wynosi 0, a odpowiedź trafia do ewidencji.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka", kst="742", wartosc="60000,00", stawka="20")
+    _remanent_poczatkowy(baza_ksiegowa)
+    polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
+    csrf = zaloguj(klient, zegar)
+    dane = _dane(
+        csrf,
+        id=str(srodek),
+        data_zbycia=f"{ROK}-02-28",
+        przyczyna="I",
+        powod_innego="likwidacja",
+        dokument="Protokół likwidacji 1/2026",
+        przychod="0,00",
+        potwierdzenie=f"ZBYCIE SKLADNIKA {srodek}",
+    )
+
+    odmowa = klient.post("/srodki-trwale/zbycie", data=dane)
+    assert "objęty ubezpieczeniem dobrowolnym" in odmowa.text
+    assert baza_ksiegowa.execute("SELECT data_zbycia FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0] is None
+
+    odp = klient.post("/srodki-trwale/zbycie", data={**dane, "token_operacji": TOKEN + "x", "ubezpieczony_dobrowolnie": "nie"})
+    assert odp.status_code == 200, odp.text
+    assert tuple(
+        baza_ksiegowa.execute("SELECT data_zbycia, ubezpieczony_przy_zbyciu FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()
+    ) == (f"{ROK}-02-28", 0)
 
 
 @pokrywa_mutacje("zbadz_skladnik")
@@ -298,6 +355,44 @@ def test_wydatki_nabycia_z_formularza_zapisuja_sie_w_kartotece(klient, konto, ze
     assert wiersze(ustawienia, "SELECT wydatki_nabycia FROM srodek_trwaly") == [("0.00",)]
 
 
+@pokrywa_mutacje("uzupelnij_dane_jpk_st")
+def test_potwierdzenie_placowki_ze_strony_zdejmuje_odmowe_odpisu_starego_wiersza(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Wiersz KST 110 bez potwierdzenia (sprzed migracji 0351): odpis dostaje odmowę z podaniem, jak potwierdzić.
+    # Ta sama strona składa potwierdzenie, po nim odpis wchodzi do KPiR.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, kst="491", wartosc="500000,00", stawka="2,5")
+    _remanent_poczatkowy(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE srodek_trwaly SET kst = '110' WHERE id = ?", (srodek,))
+    baza_ksiegowa.commit()
+    csrf = zaloguj(klient, zegar)
+
+    odmowa = klient.post(
+        "/srodki-trwale/odpis",
+        data=_dane(csrf, id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02"),
+    )
+    assert odmowa.status_code == 409, odmowa.text
+    assert "--potwierdzam-placowke" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 0
+
+    odp = klient.post(
+        "/srodki-trwale/jpk-st-dane",
+        data=_dane(csrf, token=TOKEN + "p", id=str(srodek), potwierdzam_placowke="1"),
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersze(ustawienia, "SELECT potwierdzenie_placowki FROM srodek_trwaly") == [(1,)]
+
+    ok = klient.post(
+        "/srodki-trwale/odpis",
+        data=_dane(csrf, token=TOKEN + "o", id=str(srodek), miesiac=f"{ROK}-02", potwierdzenie=f"ODPIS {ROK}-02"),
+    )
+    assert ok.status_code == 200, ok.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM odpis_amortyzacyjny") == 1
+    # Ręcznie: 500 000 zł × 2,5 % / 12 = 1 041,67 zł.
+    kwoty = wiersze(ustawienia, "SELECT kol15_pozostale_wydatki FROM kpir_wpis WHERE zrodlo_typ = 'odpis_amortyzacyjny'")
+    assert [Decimal(kwota) for (kwota,) in kwoty] == [Decimal("1041.67")]
+
+
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
     srodek = _przyjmij(ustawienia, baza_ksiegowa)
@@ -321,6 +416,30 @@ def test_odpis_spolki_idzie_dekretem_a_nie_wpisem_kpir(klient, konto, zegar, ust
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM kpir_wpis") == 0  # tor spółki nigdy nie pisze do KPiR
     assert "Dekret" in odp.text and "Bez wpisu w KPiR" in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dekret") == 1
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_karta_pokazuje_nastepny_nieksiegowany_odpis_z_miesiacem(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Po zaksięgowaniu stycznia karta ma podać ratę lutego z jej miesiącem, a nie pierwszą ratę planu (styczeń).
+    # Ręcznie: 6 000 zł × 20 % / 12 = 100,00 zł za miesiąc.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
+    osoba.ustal(baza_ksiegowa, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(baza_ksiegowa, kontekst=_kontekst(ustawienia), obowiazuje_od=date(ROK, 1, 1))
+    uslugi_ksiegi.ustal_stawke_amortyzacji_bilansowej(
+        baza_ksiegowa, kontekst=_kontekst(ustawienia), srodek_trwaly_id=srodek, stawka=Decimal("0.20")
+    )
+    odp = klient.post(
+        "/srodki-trwale/odpis",
+        data=_dane(csrf, token=TOKEN + "3", id=str(srodek), miesiac=f"{ROK}-01", potwierdzenie=f"ODPIS {ROK}-01"),
+    )
+    assert odp.status_code == 200, odp.text[odp.text.find("<main"):][:900]
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert f"Następny odpis miesięczny za {ROK}-02:" in strona
+    assert f"za {ROK}-01:" not in strona
 
 
 @pokrywa_mutacje("oznacz_zakup_jako_nie_srodek")
@@ -503,6 +622,46 @@ def test_formularz_samochodu_nie_jest_htmx(klient, konto, zegar, ustawienia, baz
     _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_formularz_napedu_pokazuje_sie_dla_745_z_kategoria(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # KŚT 745 z kategorią samochodu osobowego (art. 23 ust. 1 pkt 4) to samochód osobowy: odpis wymaga napędu,
+    # więc formularz napędu i CO2 ma się pokazać jak przy KŚT 741. Dane fikcyjne: 6 000 zł, stawka 18 % z Wykazu.
+    srodek = _przyjmij(
+        ustawienia, baza_ksiegowa, nazwa="Samochód elektryczny", kst="745", stawka="18", kategoria="a"
+    )
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert 'action="/srodki-trwale/samochod"' in strona
+    _formularz_nie_jest_htmx(strona, "/srodki-trwale/samochod")
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_formularz_napedu_nie_pokazuje_sie_dla_745_bez_kategorii(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # KŚT 745 z odpowiedzią „nie_osobowy” to pojazd spoza limitu osobowego: ciężarówka (stawka 14 %) nie jest
+    # samochodem osobowym, więc formularza napędu nie ma. Dane fikcyjne: 6 000 zł.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Ciężarówka elektryczna", kst="745", stawka="14", kategoria="nie_osobowy")
+    zaloguj(klient, zegar)
+    strona = klient.get(f"/srodki-trwale?id={srodek}").text
+    assert 'action="/srodki-trwale/samochod"' not in strona
+    assert "Rodzaj napędu" not in strona
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+@pokrywa_mutacje("ustaw_dane_samochodu")
+def test_zapis_napedu_dla_745_z_kategoria_przechodzi(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    # Ten sam zapis co dla KŚT 741: napęd elektryczny bez emisji CO2 zostaje w składniku, a odmowy nie ma.
+    csrf = zaloguj(klient, zegar)
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Samochód elektryczny", kst="745", stawka="18", kategoria="a")
+    odp = klient.post(
+        "/srodki-trwale/samochod",
+        data=_dane(csrf, token="token-samochodu-745-0123456789", id=str(srodek), naped="elektryczny", emisja_co2=""),
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Zapisano napęd elektryczny i emisję CO2 samochodu." in odp.text
+    naped = baza_ksiegowa.execute("SELECT naped_samochodu FROM srodek_trwaly WHERE id = ?", (srodek,)).fetchone()[0]
+    assert naped == "elektryczny"
+
+
 def test_pole_przychodu_nie_ma_wstepnej_kwoty(klient, konto, zegar, ustawienia, baza_ksiegowa):
     # Wstępne „0,00” zgadywało przychód: sprzedaż bez wpisu KPiR mogła pójść z zerem. Pole jest puste,
     # a wpisanie 0,00 to świadoma decyzja (przy wpisie z listy: cały wpis).
@@ -575,8 +734,8 @@ def test_zbycie_bez_wpisu_kpir_pokazuje_ostrzezenie_o_koszcie(klient, konto, zeg
 
 
 def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
-    # Drugie wysłanie tego samego tokenu (powrót w przeglądarce) nie zapisuje nic. Strona ma to
-    # powiedzieć, zamiast pokazać zwykły sukces dla innej pozycji.
+    # Drugie wysłanie tych samych danych tym samym tokenem (powrót w przeglądarce) nie zapisuje nic i strona to mówi.
+    # Inna pozycja z tego samego formularza to nowy zapis, a nie wynik pierwszej.
     dane = {
         "csrf": csrf_sesji,
         "token_operacji": TOKEN + "p",
@@ -588,10 +747,15 @@ def test_wyposazenie_powtorka_pokazuje_ze_wynik_jest_wczesniejszy(klient, konto,
         "uwagi": "",
     }
     assert klient.post("/srodki-trwale/wyposazenie", data=dane).status_code == 200
-    odp = klient.post("/srodki-trwale/wyposazenie", data={**dane, "nazwa": "Drugi monitor"})
+    odp = klient.post("/srodki-trwale/wyposazenie", data=dane)
     assert odp.status_code == 200, odp.text
-    assert "To wynik wcześniejszego wysłania tego samego formularza" in odp.text
+    assert "nic nie zapisano drugi raz" in odp.text
     assert wiersze(ustawienia, "SELECT count(*) FROM wyposazenie") == [(1,)]
+
+    inna = klient.post("/srodki-trwale/wyposazenie", data={**dane, "nazwa": "Drugi monitor"})
+    assert inna.status_code == 200, inna.text
+    assert "nic nie zapisano drugi raz" not in inna.text
+    assert wiersze(ustawienia, "SELECT nazwa FROM wyposazenie ORDER BY lp") == [("Monitor 27 cali",), ("Drugi monitor",)]
 
 
 # --- C034#11: rodzaj i rodzaj WNiP przy przyjęciu w formularzu; C246#7 i C246#8: formularze strony ---
@@ -624,6 +788,29 @@ def test_wnip_bez_rodzaju_wnip_to_odmowa_bez_wiersza(klient, konto, zegar, ustaw
     odp = klient.post("/srodki-trwale/przyjmij", data=dane)
     assert odp.status_code in (400, 409), odp.text[:200]
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_trwaly") == 0
+
+
+@pokrywa_mutacje("przyjmij_srodek_trwaly")
+def test_jednorazowy_odpis_zlecony_przez_kolejke_niesie_rodzaj_wnip(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Odpis jednorazowy idzie przez kolejkę. Rodzaj składnika i rodzaj WNiP z formularza muszą dojść do zadania,
+    # inaczej przyjęcie zapisze środek bez rodzaju WNiP.
+    csrf = zaloguj(klient, zegar)
+    dane = {
+        **_dane(
+            csrf, token="token-jednorazowy-wnip-0123456789", nazwa="Licencja", kst="491",
+            data_przyjecia=f"{ROK}-03-01", wartosc_poczatkowa="1000", stawka="", metoda="jednorazowa",
+            potwierdzam_uprawnienie_jednorazowe="1",
+        ),
+        "rodzaj_skladnika": "wnip",
+        "rodzaj_wnip": "licencja_program",
+    }
+    odp = klient.post("/srodki-trwale/przyjmij", data=dane)
+    assert odp.status_code == 202, odp.text
+    parametry = json.loads(
+        baza_ksiegowa.execute("SELECT parametry FROM kolejka_zadan WHERE rodzaj = 'srodek_przyjmij'").fetchone()[0]
+    )
+    assert parametry["rodzaj_skladnika"] == "wnip"
+    assert parametry["rodzaj_wnip"] == "licencja_program"
 
 
 def test_strona_nie_pokazuje_napedu_samochodu_dla_srodka_spoza_741(klient, konto, zegar, ustawienia, baza_ksiegowa):
@@ -692,6 +879,20 @@ def test_spolka_nie_widzi_ewidencji_wyposazenia_na_stronie(klient, konto, zegar,
     assert 'action="/srodki-trwale/wyposazenie"' not in odp.text
 
 
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_spolka_nie_widzi_storna_odpisu_na_stronie(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    """Storno odpisu to tor KPiR. Na księgach handlowych usługa zawsze odmawia, więc formularz z przyciskiem
+    „Stornuj odpis” nie może tam być pułapką. Zwykły odpis społki zostaje na stronie.
+
+    MUTACJA-DOWOD: usunięcie `{% if pokaz_storno %}` z szablonu czerwieni asercję o formularzu storna."""
+    srodek = _przyjmij(ustawienia, baza_ksiegowa)
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/srodki-trwale?id={srodek}")
+    assert odp.status_code == 200, odp.text
+    assert 'action="/srodki-trwale/odpis-storno"' not in odp.text
+    assert 'action="/srodki-trwale/odpis"' in odp.text
+
+
 def test_zbycie_bez_faktury_zapisuje_przychod_i_koszt_w_kpir_i_skladce(klient, konto, zegar, ustawienia, baza_ksiegowa):
     # Laptop 6 000 zł, stawka 20 %: odpis w lutym to 100,00 zł (6 000 × 20 % / 12). Zbycie 28.02 bez faktury z
     # przychodem 1 500,00 zł. Koszt to wartość niezamortyzowana 6 000,00 − 100,00 = 5 900,00 zł; przychód trafia do
@@ -727,7 +928,7 @@ def test_zbycie_bez_faktury_zapisuje_przychod_i_koszt_w_kpir_i_skladce(klient, k
 def test_storno_odpisu_zdejmuje_wiersz_zapisuje_wpis_ujemny_i_dziennik(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Skutek w bazie: storno odpisu za luty usuwa wiersz `odpis_amortyzacyjny`, KPiR dostaje wpis ujemny na
     kwotę odpisu (100,00 zł) obok pierwotnego, a dziennik zapisuje `odpis_amortyzacyjny_storno`. Storno za miesiąc
-    bez odpisu to odmowa (400) i nic się nie zmienia."""
+    bez odpisu to odmowa (409, jak każda odmowa domeny na stronie) i nic się nie zmienia."""
     srodek = _przyjmij(ustawienia, baza_ksiegowa)
     _remanent_poczatkowy(baza_ksiegowa)
     polecenia.zaksieguj_odpis(ustawienia.cfg, baza_ksiegowa, srodek, f"{ROK}-02", kontekst=_kontekst(ustawienia))
@@ -749,5 +950,87 @@ def test_storno_odpisu_zdejmuje_wiersz_zapisuje_wpis_ujemny_i_dziennik(klient, k
         "/srodki-trwale/odpis-storno",
         data=_dane(csrf, token=TOKEN + "x", id=str(srodek), miesiac=f"{ROK}-03", potwierdzenie=f"STORNO {ROK}-03"),
     )
-    assert odmowa.status_code == 400, odmowa.text
+    assert odmowa.status_code == 409, odmowa.text
+    assert "nie ma czego stornować" in odmowa.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM kpir_wpis WHERE zrodlo_typ = 'odpis_amortyzacyjny'") == 2
+
+
+def test_stawka_na_rok_tym_samym_tokenem_z_inna_stawka_to_nowy_zapis(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Skrót danych wiąże wynik z formularzem: inna stawka pod tym samym tokenem to nowy zapis na ten rok.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Maszyna", kst="803", wartosc="100000,00", stawka="14")
+    csrf = zaloguj(klient, zegar)
+    token = "token-stawki-dwa-0123456789abcdef"
+    rok = str(ROK + 1)
+
+    pierwsza = klient.post(
+        "/srodki-trwale/stawka-roku",
+        data=_dane(csrf, token=token, id=str(srodek), rok=rok, stawka="20", podstawa="szybki_postep"),
+    )
+    assert pierwsza.status_code == 200, pierwsza.text
+
+    druga = klient.post(
+        "/srodki-trwale/stawka-roku",
+        data=_dane(csrf, token=token, id=str(srodek), rok=rok, stawka="18", podstawa="szybki_postep"),
+    )
+    assert druga.status_code == 200, druga.text
+    stawki = [Decimal(s) for (s,) in baza_ksiegowa.execute("SELECT stawka FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek,))]
+    assert stawki == [Decimal("0.18")]
+
+
+def test_odmowa_podwyzszenia_bez_przypadku_zwalnia_token_i_poprawiona_stawka_sie_zapisuje(
+    klient, konto, zegar, ustawienia, baza_ksiegowa
+):
+    # Podwyższenie bez przypadku z art. 22i ust. 2 odmawia przed zapisem, więc poprawiona stawka z tym samym tokenem ma się zapisać.
+    srodek = _przyjmij(ustawienia, baza_ksiegowa, nazwa="Maszyna", kst="803", wartosc="100000,00", stawka="14")
+    csrf = zaloguj(klient, zegar)
+    token = "token-stawki-zwolnij-0123456789abcdef"
+    rok = str(ROK + 1)
+
+    odmowa = klient.post(
+        "/srodki-trwale/stawka-roku",
+        data=_dane(csrf, token=token, id=str(srodek), rok=rok, stawka="20", podstawa=""),
+    )
+
+    assert odmowa.status_code == 409
+    assert "Podwyższenie stawki wymaga przypadku z art. 22i ust. 2" in odmowa.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_stawka_roku") == 0
+
+    poprawiona = klient.post(
+        "/srodki-trwale/stawka-roku",
+        data=_dane(csrf, token=token, id=str(srodek), rok=rok, stawka="20", podstawa="szybki_postep"),
+    )
+
+    assert poprawiona.status_code == 200, poprawiona.text
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM srodek_stawka_roku") == 1
+
+
+def test_odmowa_nie_srodka_zwalnia_token_i_poprawiony_zakup_sie_zapisuje(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    # Zakup spoza listy środków to odmowa przed zapisem, więc poprawiony wybór z tym samym tokenem ma się wykonać.
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    faktura = wstaw_fakture_zakupu(baza_ksiegowa, faktura_id=10, netto="12300.00", vat="2829.00", brutto="15129.00")
+    polecenia.zaksieguj_fakture_zakupu(
+        ustawienia.cfg,
+        baza_ksiegowa,
+        faktura,
+        kontekst=_kontekst(ustawienia),
+        miesiac=f"{ROK}-08",
+        srodek_trwaly=True,
+    )
+    csrf = zaloguj(klient, zegar)
+    token = "token-nie-srodek-zwolnij-0123456789"
+
+    odmowa = klient.post(
+        "/srodki-trwale/nie-srodek",
+        data=_dane(csrf, token=token, faktura_zakupu="999", uzasadnienie="materiał zużyty"),
+    )
+
+    assert odmowa.status_code == 409
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek'") == 0
+
+    poprawiony = klient.post(
+        "/srodki-trwale/nie-srodek",
+        data=_dane(csrf, token=token, faktura_zakupu=str(faktura), uzasadnienie="materiał zużyty"),
+    )
+
+    assert poprawiony.status_code == 200, poprawiony.text[:200]
+    assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen WHERE operacja = 'zakup_nie_srodek' AND encja_id = ?", faktura) == 1

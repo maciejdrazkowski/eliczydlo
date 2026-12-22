@@ -46,8 +46,8 @@ daje im osobne, działające panele zamiast tylko je nazwać:
    `stan.kroki[0].problemy` w tabeli, bez mutacji. To jest widok
    BRAMKI: czy krok 1 blokuje zamknięcie/wysyłkę TEGO miesiąca. Od 
    dokumenty rodzaju `wyciag_bankowy`/`upo`/`inny` NIE generują tu
-   żadnego problemu (`_RODZAJE_WYMAGAJACE_KSIEGOWANIA` w `uslugi.
-   rozliczenie` = tylko `faktura_sprzedazy`/`faktura_zakupu`) —
+   żadnego problemu (`uslugi.dokumenty.RODZAJE_WYMAGAJACE_KSIEGOWANIA` = tylko
+   `faktura_sprzedazy`/`faktura_zakupu`) —
    zmierzone, nie założone: `tests/test_uslugi_rozliczenie.py::
    test_dokument_rodzaju_bez_ksiegowania_nie_blokuje_zamkniecia` i
    `test_gui_dokumenty.py::test_bramka_krok1_pomija_dokument_rodzaju_

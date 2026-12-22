@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 import pytest
+from lxml import etree
 
 from datetime import date
 from decimal import Decimal
@@ -53,6 +54,30 @@ def test_strona_pokazuje_formularze_i_progi(klient, konto, csrf_sesji, spolka_z_
     assert "Zatrudnienie w etatach" in tekst
     assert 'action="/sprawozdanie/podpis"' in strona.text
     assert 'name="czlonkowie_tekst"' in strona.text
+    # Dane zasiane w fixturze (rok 2026, bez roku poprzedniego, 5 etatów, przychody 1 000 zł) dają mikro
+    # i brak obowiązku badania. Wynik progów musi być na stronie, a nie tylko statyczny nagłówek.
+    assert "Kategoria jednostki: <strong>mikro</strong>." in strona.text
+    assert "Rok bieżący: aktywa " in strona.text
+    assert "Obowiązek badania: nie." in strona.text
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_wybor_okresu_wysyla_formularz_od_razu(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Zmiana okresu na liście ma od razu przeładować stronę z wybranym okresem (ui.js wysyła tylko formularze z
+    # data-auto), jak w oknie. Bez tego podpis i wydruk szły z okresem pokazanym wcześniej.
+    strona = klient.get("/sprawozdanie")
+    assert strona.status_code == 200
+    poczatek = strona.text.index('action="/sprawozdanie" data-auto>')
+    formularz = strona.text[poczatek : strona.text.index("</form>", poczatek)]
+    assert 'name="okres_id"' in formularz
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_nieznany_okres_pokazuje_odmowe_a_nie_blad_strony(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Stary adres albo ręcznie zmieniony numer okresu: odmowa z treścią na stronie, a nie błąd 500.
+    strona = klient.get("/sprawozdanie", params={"okres_id": "999"})
+    assert strona.status_code == 200
+    assert "Nie ma okresu obrotowego nr 999." in strona.text
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
@@ -86,6 +111,36 @@ def test_zatrudnienie_zapisuje_wiersz_przez_wspolna_usluge(
         (_okres_id(spolka_z_okresem),),
     )
     assert zatrudnienie == [("12.5", "Testowy Kierownik")]
+
+
+@pokrywa_mutacje("ustaw_status_roku_poprzedniego")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_status_roku_poprzedniego_zapisuje_wiersz_przez_wspolna_usluge(
+    klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna
+):
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka_z_okresem,
+        kontekst=kontekst_testowy("okres 2027 do statusu"),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    odp = klient.post(
+        "/sprawozdanie/status-roku",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "okres_id": str(okres_2027),
+            "kategoria": "mikro",
+            "osoba": "Testowa Osoba",
+            "dzien": "2027-12-31",
+        },
+    )
+    assert odp.status_code == 200
+    assert _wiersze(
+        spolka_z_okresem,
+        "SELECT okres_id, kategoria, osoba, dzien FROM status_poprzedniego_roku",
+    ) == [(okres_2027, "mikro", "Testowa Osoba", "2027-12-31")]
 
 
 @pokrywa_mutacje("zapisz_podpis")
@@ -134,9 +189,26 @@ def test_zla_odpowiedz_czlonka_odmawia_zapisu_z_komunikatem(
     assert "oczekiwano oswiadczenie albo odmowa" in odp.text
     assert _wiersze(spolka_z_okresem, "SELECT count(*) FROM sprawozdanie_podpis") == [(0,)]
 
+    poprawiony = klient.post(
+        "/sprawozdanie/podpis",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN,
+            "podpisal": "Testowy Prezes",
+            "dzien": "2028-03-15",
+            "zarzad": "wieloosobowy",
+            "okres_id": str(_okres_id(spolka_z_okresem)),
+            "czlonkowie_tekst": "Anna Nowak:oswiadczenie",
+        },
+    )
+    assert poprawiony.status_code == 200, poprawiony.text
+    assert _wiersze(spolka_z_okresem, "SELECT count(*) FROM sprawozdanie_podpis") == [(1,)]
+
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
-def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+def test_zmiana_etatow_pod_tym_samym_tokenem_nadpisuje_a_powtorka_nie_zapisuje(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Skrót danych wiąże wynik z formularzem: inne etaty pod tym samym tokenem to nowy zapis, który w tym
+    # samym okresie nadpisuje zatrudnienie (upsert po okresie). Ten sam formularz ponownie to powtórka bez zmiany.
     dane = {
         "csrf": csrf_sesji,
         "token_operacji": TOKEN,
@@ -145,13 +217,20 @@ def test_powtorka_tokenu_nie_zapisuje_drugi_raz(klient, konto, csrf_sesji, spolk
         "oswiadczyl": "Testowy Kierownik",
         "dzien": "2027-01-20",
     }
-    klient.post("/sprawozdanie/zatrudnienie", data=dane)
-    klient.post("/sprawozdanie/zatrudnienie", data={**dane, "etaty": "7"})
-    assert _wiersze(
-        spolka_z_okresem,
-        "SELECT zatrudnienie FROM sprawozdanie_zatrudnienie WHERE okres_id = ?",
-        (_okres_id(spolka_z_okresem),),
-    ) == [("3",)]
+    zapytanie = "SELECT zatrudnienie FROM sprawozdanie_zatrudnienie WHERE okres_id = ?"
+    okres_id = _okres_id(spolka_z_okresem)
+
+    pierwszy = klient.post("/sprawozdanie/zatrudnienie", data=dane)
+    assert pierwszy.status_code == 200, pierwszy.text
+    assert _wiersze(spolka_z_okresem, zapytanie, (okres_id,)) == [("3",)]
+
+    drugi = klient.post("/sprawozdanie/zatrudnienie", data={**dane, "etaty": "7"})
+    assert drugi.status_code == 200, drugi.text
+    assert _wiersze(spolka_z_okresem, zapytanie, (okres_id,)) == [("7",)]
+
+    powtorka = klient.post("/sprawozdanie/zatrudnienie", data=dane)
+    assert powtorka.status_code == 200, powtorka.text
+    assert _wiersze(spolka_z_okresem, zapytanie, (okres_id,)) == [("7",)]
 
 
 
@@ -304,6 +383,28 @@ def test_teksty_i_strona_dotycza_wybranego_okresu_po_otwarciu_nastepnego_roku(
 
 
 @pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_ten_sam_token_z_innym_tekstem_zapisuje_nowa_wersje_tekstow(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
+    # Skrót danych wiąże wynik z formularzem: inny tekst pod tym samym tokenem to nowy zapis, a nie powtórka.
+    dane = {
+        "csrf": csrf_sesji,
+        "token_operacji": TOKEN,
+        "okres_id": str(_okres_id(spolka_z_okresem)),
+        "uproszczenia": "Nie stosowano uproszczeń.",
+        "kontynuacja": "tak",
+        "zagrozenie": "nie",
+        "zagrozenie_opis": "",
+        "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym.",
+    }
+    pierwszy = klient.post("/sprawozdanie/teksty", data=dane)
+    drugi = klient.post("/sprawozdanie/teksty", data={**dane, "informacja_dodatkowa": "Zdarzenie po dniu bilansowym."})
+
+    assert pierwszy.status_code == drugi.status_code == 200
+    assert "Teksty e-Sprawozdania zapisany." in drugi.text
+    assert _wiersze(spolka_z_okresem, "SELECT count(*) FROM sprawozdanie_teksty") == [(1,)]
+    assert _wiersze(spolka_z_okresem, "SELECT informacja_dodatkowa FROM sprawozdanie_teksty") == [("Zdarzenie po dniu bilansowym.",)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
 def test_kazdy_formularz_post_strony_ma_csrf_z_sesji(klient, konto, csrf_sesji, spolka_z_okresem, forma_prawna):
     """Straż CSRF odrzuca POST bez pola `csrf` (403). Zwykły formularz bez `hx-post` nie dostaje nagłówka
     z `hx-headers`, więc pole musi stać w samym formularzu. Test sprawdza wyrenderowany HTML, nie dane
@@ -316,3 +417,70 @@ def test_kazdy_formularz_post_strony_ma_csrf_z_sesji(klient, konto, csrf_sesji, 
     assert len(formularze) >= 3
     for formularz in formularze:
         assert f'<input type="hidden" name="csrf" value="{csrf_sesji}">' in formularz
+
+
+@pokrywa_mutacje("eksportuj_sprawozdanie_xml")
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_xml_starszego_okresu_przy_otwartym_nowym_ma_rok_wybrany(
+    klient, konto, csrf_sesji, spolka_z_okresem, ustawienia, forma_prawna, monkeypatch
+):
+    """Wybrany 2026 i otwarty 2027: plik e-Sprawozdania niesie rok wybrany na stronie, a nie najnowszy okres,
+    i zapis zostawia wpis dziennika. Spółka wpisana do KRS 1.01.2026 powstała w pierwszym dniu okresu, więc
+    kolumna roku poprzedniego jest zerowa i usługa nie odmawia. Gdyby trasa wzięła najnowszy okres, plik byłby
+    za 2027 i odmówiłby (rok niezakończony), więc test wtedy jest czerwony."""
+    stary = _okres_id(spolka_z_okresem)
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        spolka_z_okresem,
+        kontekst=kontekst_testowy("nowy rok XML"),
+        nazwa="2027",
+        data_od=date(2027, 1, 1),
+        data_do=date(2027, 12, 31),
+    )
+    zdarzenia_podmiotu.zapisz_zdarzenie(
+        spolka_z_okresem,
+        rodzaj="wpis_krs",
+        data=date(2026, 1, 1),
+        kontekst=kontekst_testowy(reason="wpis KRS strony XML", nip=ustawienia.cfg.firma_nip),
+    )
+    monkeypatch.setattr("eliczydlo.uslugi.ksiegi._dzis", lambda: date(2027, 1, 10))
+    odp = klient.post(
+        "/sprawozdanie/podpis",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-operacji-xml-podpis-0123456789",
+            "podpisal": "Testowy Prezes",
+            "dzien": "2027-03-15",
+            "zarzad": "wieloosobowy",
+            "okres_id": str(stary),
+            "czlonkowie_tekst": "Anna Nowak: oswiadczenie\nPiotr Kowal: odmowa",
+        },
+    )
+    assert "Podpis sprawozdania zapisany." in odp.text
+    odp = klient.post(
+        "/sprawozdanie/teksty",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-operacji-xml-teksty-0123456789",
+            "okres_id": str(stary),
+            "uproszczenia": "Nie stosowano uproszczeń.",
+            "kontynuacja": "tak",
+            "zagrozenie": "nie",
+            "zagrozenie_opis": "",
+            "informacja_dodatkowa": "Brak zdarzeń po dniu bilansowym.",
+        },
+    )
+    assert "Teksty e-Sprawozdania zapisany." in odp.text
+    odp = klient.post(
+        "/sprawozdanie/xml",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": "token-operacji-xml-plik-0123456789",
+            "okres_id": str(stary),
+            "kurs_eur": "4,3100",
+        },
+    )
+    assert odp.status_code == 200
+    dokument = etree.fromstring(odp.content)
+    assert dokument.xpath("//*[local-name()='OkresOd']/text()") == ["2026-01-01"]
+    assert dokument.xpath("//*[local-name()='OkresDo']/text()") == ["2026-12-31"]
+    assert liczba_dziennika(ustawienia, "sprawozdanie_xml") == 1

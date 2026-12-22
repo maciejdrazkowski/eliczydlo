@@ -26,6 +26,7 @@ polecenia toru KPiR, cały tor `ksiegi` (osobna bramka) i polecenia
 
 from __future__ import annotations
 
+import argparse
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -39,9 +40,10 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy
 
 _START = date(2027, 1, 1)
 
-#: Polecenia toru KPiR — spółka ma dostać na każdym odmowę. Lista jest
-#: PEŁNA listą podpoleceń pod bramą; polecenia świadomie poza bramą
-#: mierzy `test_poza_brama_*` niżej.
+#: Polecenia toru KPiR — spółka ma dostać na każdym odmowę. Lista ma co
+#: najmniej jedno polecenie na każde podpolecenie `kpir` z parsera (pilnuje
+#: tego `test_brama_kpir_zna_kazde_podpolecenie_z_parsera`); polecenia świadomie
+#: poza bramą mierzy `test_poza_brama_*` niżej.
 _POLECENIA_KPIR: tuple[tuple[str, ...], ...] = (
     ("kpir", "remanent", "--rok", "2027", "--data", "2027-01-01",
      "--wartosc", "0", "--spis-pusty"),
@@ -86,12 +88,18 @@ _POLECENIA_KPIR: tuple[tuple[str, ...], ...] = (
      "--czestotliwosc-jpk", "miesieczna", "--kod-urzedu-skarbowego", "0202",
      "--nazwa-urzedu", "US", "--adres-urzedu", "ul. Testowa 1"),
     ("jpk", "pkpir", "--rok", "2027"),
+    ("kpir", "korekta-vat", "--rok", "2027"),
+    ("kpir", "reprezentacja", "--faktura-id", "1"),
+    ("kpir", "reguly-zakupu", "lista"),
+    ("kpir", "natura", "--wpis", "1", "--kwota", "0"),
+    ("podatki", "pit36l-xml", "--rok", "2027"),
+    ("podatki", "pit36-xml", "--rok", "2027"),
 )
 
 #: Polecenia toru ksiąg rachunkowych — jednoosobowa działalność ma
 #: dostać na każdym odmowę. Cała grupa `ksiegi` jest pod bramą, bez
-#: wyjątku, więc lista wymienia po jednym podpoleceniu z każdej gałęzi
-#: dyspozytora.
+#: wyjątku, więc lista ma co najmniej jedno polecenie na każde podpolecenie
+#: z parsera (pilnuje tego `test_brama_ksiegi_zna_kazde_podpolecenie_z_parsera`).
 _POLECENIA_KSIEGI: tuple[tuple[str, ...], ...] = (
     ("ksiegi", "okres", "otworz", "--nazwa", "2027",
      "--od", "2027-01-01", "--do", "2027-12-31"),
@@ -105,6 +113,17 @@ _POLECENIA_KSIEGI: tuple[tuple[str, ...], ...] = (
     ("ksiegi", "amortyzacja", "plan", "--srodek", "1"),
     ("ksiegi", "obroty", "--okres", "1"),
     ("ksiegi", "ksiega", "--okres", "1", "--konto", "130"),
+    ("ksiegi", "rozrachunki", "lista"),
+    ("ksiegi", "polityka"),
+    ("ksiegi", "zamknij", "--okres", "1"),
+    ("ksiegi", "wynik-rozlicz", "--data", "2027-12-31", "--konto", "820", "--opis", "wynik 2027"),
+    ("ksiegi", "sprawozdanie"),
+    ("ksiegi", "progi", "--okres", "1"),
+    ("ksiegi", "zatrudnienie", "--okres", "1", "--etaty", "3", "--oswiadczyl", "Testowy Kierownik",
+     "--dzien", "2028-01-20"),
+    ("ksiegi", "podpis", "--okres", "1", "--podpisal", "Testowy Prezes", "--dzien", "2028-03-15"),
+    ("ksiegi", "osoba", "pokaz"),
+    ("ksiegi", "wydruk-dziennika", "--okres", "1"),
 )
 
 
@@ -263,6 +282,12 @@ def test_jdg_dostaje_odmowe_na_torze_ksiag(
         ("podatki", "wplata", "lista"),
         # Almanach przepisów — nie mówi nic o TYM podmiocie.
         ("podatki", "reguly"),
+        # Decyzje organu o ratach (VAT i ZUS DRA) i zakupy sprzed utraty zwolnienia: skrzynka i ekran
+        # VAT i JPK wołają dla spółki te same usługi, które nie mają bramy KPiR.
+        ("podatki", "decyzja", "lista"),
+        ("podatki", "zwiazek-zakupu", "lista"),
+        # Status VAT na dzień jest wspólny dla obu form; reszta `profil` zostaje pod bramą (`_POLECENIA_KPIR`).
+        ("podatki", "profil", "status"),
         # Kod QR zobowiązań kroku 6 dla obu form: ekran Płatności pokazuje spółce
         # CIT i składki DRA, więc bramka KPiR nie może jej odmawiać całej komendy.
         ("podatki", "qr-przelew", "--okres", "2027-01", "--rodzaj", "skladki_zus_platnika"),
@@ -293,14 +318,39 @@ def test_poza_brama_spolka_przechodzi(
     assert "a nie podatkową księgę przychodów i rozchodów" not in wydruk
 
 
-def test_sama_grupa_bez_podpolecenia_wypisuje_pomoc(
+def test_sama_grupa_bez_podpolecenia_konczy_sie_bledem_ze_wskazaniem_pomocy(
     spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """`eliczydlo kpir` bez podpolecenia nie jest poleceniem, więc nie
-    ma czego odmawiać — dyspozytor spada na `parser.print_help` i
-    kończy zerem. Bramka zwracająca tu odmowę zamieniłaby pomoc w błąd."""
-    assert main(["--config", str(spolka.plik_config), "kpir"]) == 0
-    assert "usage: eliczydlo" in capsys.readouterr().out
+    """`eliczydlo kpir` bez podpolecenia nic nie robi, więc kod nie może być zerem: skrypt uznałby to za sukces.
+    Komunikat wskazuje pomoc, a nie bramę rodzaju ksiąg, bo nie ma polecenia, któremu brama mogłaby odmówić."""
+    assert main(["--config", str(spolka.plik_config), "kpir"]) == 1
+    wydruk = capsys.readouterr().out
+    assert "eliczydlo kpir --help" in wydruk
+    assert "a nie podatkową księgę przychodów i rozchodów" not in wydruk
+
+
+def test_decyzja_vat_na_spolce_zapisuje_raty_z_dokumentu(
+    spolka: inicjacja.WynikZalozenia, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Decyzja o ratach VAT na spółce: raty 1000,00 + 2000,00 zł dają kwotę decyzji 3000,00 zł.
+
+    Przed zdjęciem bramki ta sama komenda kończyła się odmową KPiR (PIT), a skrzynka przyjmowała
+    ten wpis. Asercje idą po wydruku decyzji z usługi, nie po samym kodzie wyjścia."""
+    kod = main([
+        "--config", str(spolka.plik_config),
+        "podatki", "decyzja", "dodaj", "--zobowiazanie", "vat", "--okres", "2027-06",
+        "--rodzaj", "podatek", "--data-decyzji", "2027-07-10", "--kwota", "3000.00",
+        "--rata", "2027-09-20:1000.00", "--rata", "2027-10-20:2000.00",
+    ])
+    assert kod == 0
+    assert "Zapisano decyzję nr 1: 2 rat." in capsys.readouterr().out
+
+    assert main(["--config", str(spolka.plik_config), "podatki", "decyzja", "lista"]) == 0
+    wydruk = capsys.readouterr().out
+    assert "kwota 3000" in wydruk
+    assert "rata 1: termin 2027-09-20" in wydruk
+    assert "rata 2: termin 2027-10-20" in wydruk
+    assert "Traceback" not in wydruk
 
 
 # ---------------------------------------------------------------------
@@ -312,9 +362,9 @@ def test_sama_grupa_bez_podpolecenia_wypisuje_pomoc(
 # `forma_prawna` jest nieznana — i tak ma być, bo tor księgowy wzięty za
 # podmiot, którego formy program nie zna, byłby zgadywaniem tożsamości
 # podatnika (reguła twarda 5). Cztery polecenia wołały ją JUŻ PO
-# `_otworz_baze`, poza bramą CLI, a `main` łapie wyłącznie trzy
-# wyjątki bazy — literówka `spzoo` kończyła się więc śladem stosu i
-# połączeniem zostawionym otwartym.
+# `_otworz_baze`, poza bramą CLI, a `main` łapie każdą odmowę
+# (`BladProgramuError`), ale nie zna połączenia, które polecenie otworzyło:
+# to zamyka `_odmowa_po_otwarciu_bazy`, a `test_literowka_zamyka_polaczenie_po_odmowie` to mierzy.
 #
 # Te cztery polecenia nie mogą stać pod bramą: żadne z nich spółce nie
 # ODMAWIA, każde liczy jej co innego. Odmowa musi więc paść w nich
@@ -401,6 +451,90 @@ def test_moduly_kpir_nie_pytaja_o_rodzaj_ksiegi() -> None:
         "rodzaj księgi rozstrzyga wyłącznie w warstwie usług "
         f"(`uslugi.kpir.wymagaj_kpir`); te pliki pytają o niego same: {winne}"
     )
+
+
+# ---------------------------------------------------------------------
+# Odmowa po otwarciu bazy zamyka połączenie
+# ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("polecenie", _POLECENIA_PO_OTWARCIU_BAZY, ids=lambda p: " ".join(p))
+def test_literowka_zamyka_polaczenie_po_odmowie(
+    podmiot_z_literowka: Path,
+    polecenie: tuple[str, ...],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Odmowa po `_otworz_baze` zamyka połączenie, które polecenie już otworzyło.
+
+    Test sam trzyma referencję do połączeń. Bez niej CPython zamknąłby je przy zwalnianiu
+    ramki i asercja nic by nie mierzyła. Usunięcie `_odmowa_po_otwarciu_bazy` w jednym
+    poleceniu zostawia połączenie otwarte, więc test się czerwieni."""
+    from eliczydlo.klienci import sesja
+
+    otwarte: list[sqlite3.Connection] = []
+    otworz = sesja.otworz_baze
+
+    def zapamietaj(*args, **kwargs) -> sqlite3.Connection:
+        conn = otworz(*args, **kwargs)
+        otwarte.append(conn)
+        return conn
+
+    monkeypatch.setattr(sesja, "otworz_baze", zapamietaj)
+
+    assert main(["--config", str(podmiot_z_literowka), *polecenie]) == 1
+    assert otwarte, "polecenie nie otworzyło bazy, więc nie ma czego zamykać"
+    for conn in otwarte:
+        with pytest.raises(sqlite3.ProgrammingError):
+            conn.execute("SELECT 1")
+
+
+# ---------------------------------------------------------------------
+# Zupełność list względem parsera
+# ---------------------------------------------------------------------
+
+
+class _PrzechwyconyParser(Exception):
+    """Sygnał z `parse_args`: parser dyspozytora jest zbudowany, `main` nie ma nic więcej robić."""
+
+
+def _parser_eliczydlo(monkeypatch: pytest.MonkeyPatch) -> argparse.ArgumentParser:
+    """Parser z `__main__._uruchom`, przechwycony w `parse_args` przed jakimkolwiek działaniem.
+
+    Podpolecenia czyta się z niego, a nie z ręcznej listy: nowe podpolecenie w parserze musi
+    mieć wpis w listach tego pliku, inaczej test czerwieni się."""
+    zlapany: list[argparse.ArgumentParser] = []
+
+    def przechwyc(self: argparse.ArgumentParser, args=None, namespace=None):
+        zlapany.append(self)
+        raise _PrzechwyconyParser()
+
+    monkeypatch.setattr(argparse.ArgumentParser, "parse_args", przechwyc)
+    with pytest.raises(_PrzechwyconyParser):
+        main(["kpir"])
+    return zlapany[0]
+
+
+def _podpolecenia(parser: argparse.ArgumentParser) -> dict[str, argparse.ArgumentParser]:
+    """Podpolecenia parsera (`add_subparsers`). Argparse nie udostępnia ich publicznie."""
+    for akcja in parser._actions:  # noqa: SLF001
+        if isinstance(akcja, argparse._SubParsersAction):  # noqa: SLF001
+            return dict(akcja.choices)
+    return {}
+
+
+def test_brama_kpir_zna_kazde_podpolecenie_z_parsera(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Każde podpolecenie `kpir` z parsera ma wpis w `_POLECENIA_KPIR`. Nowe polecenie bez wpisu
+    albo wpis po usuniętym poleceniu czerwieni ten test."""
+    kpir = _podpolecenia(_parser_eliczydlo(monkeypatch))["kpir"]
+    na_liscie = {polecenie[1] for polecenie in _POLECENIA_KPIR if len(polecenie) > 1}
+    assert sorted(set(_podpolecenia(kpir)) - na_liscie) == []
+
+
+def test_brama_ksiegi_zna_kazde_podpolecenie_z_parsera(monkeypatch: pytest.MonkeyPatch) -> None:
+    """To samo dla grupy `ksiegi` i `_POLECENIA_KSIEGI`."""
+    ksiegi = _podpolecenia(_parser_eliczydlo(monkeypatch))["ksiegi"]
+    na_liscie = {polecenie[1] for polecenie in _POLECENIA_KSIEGI if len(polecenie) > 1}
+    assert sorted(set(_podpolecenia(ksiegi)) - na_liscie) == []
 
 
 # ---------------------------------------------------------------------

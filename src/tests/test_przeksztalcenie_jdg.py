@@ -25,6 +25,7 @@ from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
 from eliczydlo.bledy import KpirError
 from eliczydlo.podatki import cit as podatki_cit
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import model as ksiegi_model
@@ -34,6 +35,7 @@ from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.uslugi import kpir as uslugi_kpir
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import przeksztalcenie as uslugi_przeksztalcenie
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import skrzynka as uslugi_skrzynka
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
@@ -49,17 +51,20 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path, *, forma: str = "jdg") -> Konfiguracja:
+def _cfg(tmp_path, *, forma: str = "jdg", zakonczenie: date | None = None) -> Konfiguracja:
     firma = {"nazwa": "Testowa Firma", "nip": NIP_TESTOWY, "forma_prawna": forma}
     if forma == "sp_zoo":
         firma["krs"] = "0000123456"
+    dzialalnosc = {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"}
+    if zakonczenie is not None:
+        dzialalnosc["data_zakonczenia"] = zakonczenie
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": firma,
-            "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14), "status_vat": "czynny"},
+            "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
         },
@@ -296,6 +301,34 @@ def test_wylaczenie_9_procent_liczy_lata_podatkowe_z_ksiag(tmp_path, conn: sqlit
     assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2030, 1, 1))
 
 
+def test_pierwszy_okres_z_ksiag_po_wpisie_nie_liczy_lat_od_wpisu(tmp_path, conn: sqlite3.Connection):
+    """Wpis 1.03.2023 (przekształcenie JDG). Księgi spółki zaczynają się dopiero od 2026, więc lata 2023-2025
+    nie są w programie. Okres 2026 nie może być pierwszym rokiem (zaczyna się po wpisie), a pierwszy rok kończy się
+    najpóźniej 31.12.2024 (art. 8 ust. 2 i 2a), drugi najpóźniej 31.12.2025 (art. 8 ust. 1 i 2). Ręcznie:
+    dla 2026 i 2027 wyłączenia 9 % już nie ma (stawka wraca do zwykłych zasad), a dla 2024 nie wiadomo, który to rok, więc program odmawia."""
+    wpis = date(2023, 3, 1)
+    _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn, wpis)
+    ksiegi_model.otworz_okres(conn, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31))
+
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2026, 6, 30))
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2027, 3, 31))
+    with pytest.raises(PodatkiError) as blad:
+        podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2024, 6, 30))
+    assert blad.value.kod == "podatki.przeksztalcenie_brak_okresu"
+
+
+def test_okres_od_wpisu_przy_pozniejszych_ksiegach_liczy_wylaczenie_z_okresow(tmp_path, conn: sqlite3.Connection):
+    """Ten sam wpis 1.03.2023, ale okres z księgami od dnia wpisu (2023) jest w programie: wtedy lata są z ksiąg.
+    Okres 1.03.2023-31.12.2023 i 2024 dają koniec wyłączenia 31.12.2024, więc 2024-12-31 wyłączenie jeszcze trwa, 2025-01-01 już nie."""
+    wpis = date(2023, 3, 1)
+    _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn, wpis)
+    ksiegi_model.otworz_okres(conn, nazwa="2023", data_od=wpis, data_do=date(2023, 12, 31))
+    ksiegi_model.otworz_okres(conn, nazwa="2024", data_od=date(2024, 1, 1), data_do=date(2024, 12, 31))
+
+    assert podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2024, 12, 31))
+    assert not podatki_cit.stawka_9_wylaczona_przeksztalceniem(conn, date(2025, 1, 1))
+
+
 def _okres(data_od: date, data_do: date) -> OkresObrotowy:
     return OkresObrotowy(id=1, nazwa="test", data_od=data_od, data_do=data_do, status="otwarty")
 
@@ -319,7 +352,12 @@ def test_stawka_cit_w_roku_wpisu_i_nastepnym_to_19_procent(tmp_path, conn: sqlit
 
     for dzien in (date(2027, 9, 30), date(2028, 3, 31)):
         stawka = podatki_cit.stawka_cit(
-            conn, okres=okres, karta=_karta_maly(), na_dzien=dzien, poczatek_dzialalnosci=WPIS
+            conn,
+            okres=okres,
+            karta=_karta_maly(),
+            na_dzien=dzien,
+            poczatek_dzialalnosci=WPIS,
+            zaliczka=True,
         )
         assert stawka == Decimal("0.19")
         assert stawka == rejestr_regul.wartosc(rejestr_regul.CIT_STAWKA_PODSTAWOWA, dzien)
@@ -337,6 +375,7 @@ def test_stawka_cit_od_2029_bez_potwierdzenia_to_odmowa(tmp_path, conn: sqlite3.
             karta=_karta_maly(),
             na_dzien=date(2029, 7, 1),
             poczatek_dzialalnosci=WPIS,
+            zaliczka=True,
         )
     assert blad.value.kod == "podatki.cit_brak_potwierdzenia_stawki"
 
@@ -603,3 +642,101 @@ def test_zapis_spolki_odmawia_przy_dekretach_przed_wpisem(tmp_path, conn: sqlite
         _zapisz_wpis(_cfg(tmp_path, forma="sp_zoo"), conn, date(2026, 7, 15))
     assert blad.value.kod == "przeksztalcenie.dekrety_przed_wpisem"
     assert podatki_cit.wpis_przeksztalcenia(conn) is None
+
+
+def _profil_ryczaltu(conn: sqlite3.Connection) -> None:
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 7, 14),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="0202",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1",
+    )
+
+
+def _przychod_ryczaltu(cfg: Konfiguracja, conn: sqlite3.Connection, dzien: date, *, dowod: str):
+    return uslugi_ryczalt.dodaj_przychod(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("przychod ryczaltu"),
+        data_uzyskania=dzien,
+        kwota=Decimal("1000"),
+        punkt="1",
+        numer_dowodu=dowod,
+        data_wpisu=dzien,
+        dzisiaj=date(2026, 12, 22),
+    )
+
+
+def test_przychod_ryczaltu_z_data_po_wpisie_odmawia_i_nic_nie_zapisuje(
+    tmp_path, conn: sqlite3.Connection, monkeypatch
+):
+    """Ryczałtowiec ma przychód z 30.11.2026, więc wpis przekształcenia z 1.10.2026 odmawia jak przy KPiR.
+    Ewidencja ryczałtu jest w tej samej bazie JDG, a odmowa nie zostawia wpisu ani zdarzenia w dzienniku."""
+    monkeypatch.setattr(uslugi_przeksztalcenie, "_dzisiaj", lambda: date(2026, 12, 22))
+    cfg = _cfg(tmp_path)
+    _profil_ryczaltu(conn)
+    _przychod_ryczaltu(cfg, conn, date(2026, 11, 30), dowod="FV/11")
+    dziennik_przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _zapisz_wpis(cfg, conn, date(2026, 10, 1))
+    assert blad.value.kod == "przeksztalcenie.kpir_po_dacie"
+    assert "2026-11-30" in str(blad.value)
+    assert podatki_cit.wpis_przeksztalcenia(conn) is None
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == dziennik_przed
+
+
+def test_przychod_ryczaltu_po_koncu_ksiegi_odmawia_wpisu_i_korekty(tmp_path, conn: sqlite3.Connection, monkeypatch):
+    """Po wpisie z 1.10.2026 księga JDG kończy się 30.09.2026. Przychód z 30.09 przechodzi, z 15.10 odmawia,
+    a korekta z datą 15.10 na wpisie z 30.09 też odmawia. Ewidencja ma wtedy jeden wiersz."""
+    monkeypatch.setattr(uslugi_przeksztalcenie, "_dzisiaj", lambda: date(2026, 12, 22))
+    cfg = _cfg(tmp_path)
+    _profil_ryczaltu(conn)
+    _zapisz_wpis(cfg, conn, date(2026, 10, 1))
+    wpis = _przychod_ryczaltu(cfg, conn, date(2026, 9, 30), dowod="FV/9")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ryczalt.dodaj_przychod(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("przychod ryczaltu"),
+            data_uzyskania=date(2026, 10, 15),
+            kwota=Decimal("500"),
+            punkt="1",
+            numer_dowodu="FV/10",
+            data_wpisu=date(2026, 10, 15),
+            dzisiaj=date(2026, 12, 22),
+        )
+    assert blad.value.kod == "ryczalt.po_koncu_ksiegi"
+    assert "2026-09-30" in str(blad.value)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_ryczalt.skoryguj_przychod(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("korekta ryczaltu"),
+            id_wpisu=wpis.id,
+            kwota=Decimal("100"),
+            numer_dowodu="FV/9-k",
+            data_uzyskania=date(2026, 10, 15),
+            data_wpisu=date(2026, 10, 15),
+            dzisiaj=date(2026, 12, 22),
+        )
+    assert blad.value.kod == "ryczalt.po_koncu_ksiegi"
+    assert conn.execute("SELECT COUNT(*) FROM ryczalt_przychod").fetchone()[0] == 1
+
+
+def test_przychod_ryczaltu_po_zakonczeniu_dzialalnosci_odmawia(tmp_path, conn: sqlite3.Connection):
+    """Bez wpisu przekształcenia koniec księgi to dzień zakończenia z configu. Przychód z 15.10.2026 po zakończeniu
+    30.09.2026 odmawia, a przychód z 30.09 przechodzi."""
+    cfg = _cfg(tmp_path, zakonczenie=date(2026, 9, 30))
+    _profil_ryczaltu(conn)
+    _przychod_ryczaltu(cfg, conn, date(2026, 9, 30), dowod="FV/9")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _przychod_ryczaltu(cfg, conn, date(2026, 10, 15), dowod="FV/10")
+    assert blad.value.kod == "ryczalt.po_koncu_ksiegi"
+    assert conn.execute("SELECT COUNT(*) FROM ryczalt_przychod").fetchone()[0] == 1

@@ -186,7 +186,14 @@ def eksportuj(request: Request, token_operacji: str = Form(""), rok: str = Form(
             )
             return {"plik": str(sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "eksport_ksiegi", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "eksport_ksiegi",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         if "blad" in wynik:
             return SZABLONY.TemplateResponse(
                 request,
@@ -236,7 +243,14 @@ def zaksieguj_przychod(
                 zdanie = f"{zdanie} {wynik.ostrzezenie}"
             return {"tekst": zdanie}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_przychod", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ksiega_przychod",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         if "blad" in wynik:
             return SZABLONY.TemplateResponse(
                 request,
@@ -264,7 +278,14 @@ def wydruk(request: Request, token_operacji: str = Form(""), rok: str = Form("")
                 return {"blad": f"Księga za rok {rok_wydruku} nie ma wpisów — nie ma czego drukować."}
             return {"plik": str(sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_wydruk", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ksiega_wydruk",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return odpowiedz_wyniku_pliku(request, wynik, stan, "Wydruk KPiR", dozwolone_korzenie(kon.cfg))
 
 
@@ -280,7 +301,14 @@ def eksport_zamknieci(request: Request, token_operacji: str = Form("")) -> Respo
                 return {"blad": "Brak zamknięć miesięcy w bazie — nic do wyeksportowania."}
             return {"plik": str(sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_zamkniecia", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ksiega_zamkniecia",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport zamknięć", dozwolone_korzenie(kon.cfg))
 
 
@@ -306,7 +334,14 @@ def ustaw_natura(
             )
             return {"tekst": f"Wynagrodzenie w naturze zapisane dla wpisu {wpis}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_natura", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ksiega_natura",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         if "blad" in wynik:
             return SZABLONY.TemplateResponse(
                 request,
@@ -322,9 +357,31 @@ def ustaw_natura(
 
 
 @router.post("/ksiega/korekta-vat")
-def korekta_vat(request: Request, token_operacji: str = Form(""), rok: str = Form("")) -> Response:
+def korekta_vat(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    potwierdz_korekte: str = Form(""),
+) -> Response:
     with otworz(request, EKRAN) as kon:
         rok_korekty = rok_z_napisu(rok, kon.rok_biezacy)
+        if potwierdz_korekte != "on":
+            # Przed tokenem: odmowa bez potwierdzenia nie zużywa tokenu, poprawione wysłanie idzie tym samym.
+            return SZABLONY.TemplateResponse(
+                request,
+                "_wynik.html",
+                {
+                    "tytul": "Korekta VAT po utracie zwolnienia",
+                    "tekst": tekst(
+                        "Korekta nie ma przeksięgowania: wpis trafi do KPiR w miesiącu po utracie zwolnienia "
+                        "i zmniejszy koszty roku, do którego należy ten miesiąc. "
+                        "Zaznacz potwierdzenie, zanim zapiszesz."
+                    ),
+                    "blad": True,
+                    "powtorka": False,
+                },
+                status_code=400,
+            )
 
         def wykonaj() -> dict[str, Any]:
             wynik = polecenia.korekta_vat_po_utracie(
@@ -335,12 +392,19 @@ def korekta_vat(request: Request, token_operacji: str = Form(""), rok: str = For
             )
             return {
                 "tekst": (
-                    f"Korekta kosztu o VAT zapisana za {wynik.miesiac}: VAT {kwota(wynik.kwota_vat)} zł, "
-                    f"koszty zmniejszone o {kwota(wynik.redukcja)} zł, przychód {kwota(wynik.przychod)} zł."
+                    f"Korekta kosztu o VAT zapisana za {wynik.miesiac}: VAT {kwota(wynik.kwota_vat)}, "
+                    f"koszty zmniejszone o {kwota(wynik.redukcja)}, przychód {kwota(wynik.przychod)}."
                 )
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "ksiega_korekta_vat", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "ksiega_korekta_vat",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         if "blad" in wynik:
             return SZABLONY.TemplateResponse(
                 request,

@@ -1,12 +1,12 @@
 {% extends "baza.html" %}
-{% from "wspolne/makra.html" import komunikat, tabela, zakladki %}
+{% from "wspolne/makra.html" import komunikat, nota_powtorki, tabela, zakladki %}
 {% block tytul %}Ryczałt{% endblock %}
 {% block podtytul %}<p class="podtytul">Ewidencja przychodów ryczałtowca (art. 12 ust. 1 ustawy o zryczałtowanym podatku dochodowym) i JPK_EWP(4). Strona niczego nie wysyła do urzędu.</p>{% endblock %}
 {% block tresc %}
 <section aria-labelledby="naglowek-przychod">
   <div class="karta-naglowek"><h2 id="naglowek-przychod">Dopisz przychód</h2></div>
   <p class="przytlumiony">Stawka zapisuje się przy wpisie, według rejestru reguł na dzień uzyskania przychodu. Punkt, którego program nie przyjmuje, zostaje odrzucony z przepisem.</p>
-  {% if wynik_przychodu %}{{ komunikat("blad" if wynik_przychodu.blad else "ok", wynik_przychodu.tekst) }}{% endif %}
+  {% if wynik_przychodu %}{{ komunikat("blad" if wynik_przychodu.blad else "ok", wynik_przychodu.tekst) }}{% if wynik_przychodu.powtorka and not wynik_przychodu.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
   <form method="post" action="/ryczalt/przychod">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_przychod }}">
@@ -46,7 +46,7 @@
 <section aria-labelledby="naglowek-korekta">
   <div class="karta-naglowek"><h2 id="naglowek-korekta">Skoryguj wpis</h2></div>
   <p class="przytlumiony">Korekta to osobny wiersz z kwotą ujemną, wskazujący wpis z kolumny „Nr”. Wpis pierwotny nie zmienia się. Suma korekt nie może przekroczyć kwoty wpisu, a korekty korekty nie ma.</p>
-  {% if wynik_korekty %}{{ komunikat("blad" if wynik_korekty.blad else "ok", wynik_korekty.tekst) }}{% endif %}
+  {% if wynik_korekty %}{{ komunikat("blad" if wynik_korekty.blad else "ok", wynik_korekty.tekst) }}{% if wynik_korekty.powtorka and not wynik_korekty.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
   <form method="post" action="/ryczalt/korekta">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_korekta }}">
@@ -67,7 +67,7 @@
 <section aria-labelledby="naglowek-najem">
   <div class="karta-naglowek"><h2 id="naglowek-najem">Cecha najmu wpisu punktu 4</h2></div>
   <p class="przytlumiony">Wpis punktu 4 sprzed migracji 0252 nie ma cechy najmu prywatnego, a bez niej program nie liczy zaliczki, składki zdrowotnej ani DRA. Podaj nr z kolumny „Nr” i odpowiedź: program nie zgaduje.</p>
-  {% if wynik_najem %}{{ komunikat("blad" if wynik_najem.blad else "ok", wynik_najem.tekst) }}{% endif %}
+  {% if wynik_najem %}{{ komunikat("blad" if wynik_najem.blad else "ok", wynik_najem.tekst) }}{% if wynik_najem.powtorka and not wynik_najem.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
   <form method="post" action="/ryczalt/najem">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_najem }}">
@@ -86,7 +86,7 @@
 <section aria-labelledby="naglowek-kontrahent">
   <div class="karta-naglowek"><h2 id="naglowek-kontrahent">Dane kontrahenta wpisu (JPK_EWP, kolumny 5-7)</h2></div>
   <p class="przytlumiony">Wpis z 2026 r. bez tych danych nie wchodzi do JPK_EWP. Podaj kod kraju i identyfikator kontrahenta, numer KSeF tylko dla faktury w KSeF, albo zaznacz dowód bez kontrahenta: program nie zgaduje.</p>
-  {% if wynik_kontrahenta %}{{ komunikat("blad" if wynik_kontrahenta.blad else "ok", wynik_kontrahenta.tekst) }}{% endif %}
+  {% if wynik_kontrahenta %}{{ komunikat("blad" if wynik_kontrahenta.blad else "ok", wynik_kontrahenta.tekst) }}{% if wynik_kontrahenta.powtorka and not wynik_kontrahenta.blad %}{{ nota_powtorki() }}{% endif %}{% endif %}
   <form method="post" action="/ryczalt/kontrahent">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_kontrahent }}">
@@ -135,7 +135,7 @@
 
 <section aria-labelledby="naglowek-zaliczka-kwartalna">
   <div class="karta-naglowek"><h2 id="naglowek-zaliczka-kwartalna">Zaliczka za kwartał</h2></div>
-  <p class="przytlumiony">Dla profilu z wpłatami kwartalnymi: suma zaliczek trzech miesięcy kwartału (art. 21 ust. 1a). Prawo do wpłat kwartalnych wymaga rozpoczęcia działalności w roku albo przychodu roku poprzedniego do 200 000 euro (art. 21 ust. 1b): kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego podaje użytkownik.</p>
+  <p class="przytlumiony">Dla profilu z wpłatami kwartalnymi: suma zaliczek trzech miesięcy kwartału (art. 21 ust. 1a). Prawo do wpłat kwartalnych wymaga rozpoczęcia działalności w roku albo przychodu roku poprzedniego do 200 000 euro (art. 21 ust. 1b): kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego podaje użytkownik albo potwierdza go na rok (`maly-podatnik kurs zapisz`).</p>
   {% if wynik_kwartalnej %}{{ komunikat("blad" if wynik_kwartalnej.blad else "ok", wynik_kwartalnej.tekst) }}{% endif %}
   <form method="post" action="/ryczalt/zaliczka-kwartalna">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -144,7 +144,7 @@
     <input type="text" id="kwartalna-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2027">
     <label for="kwartalna-kwartal">Kwartał (1 do 4)</label>
     <input type="text" id="kwartalna-kwartal" name="kwartal" required inputmode="numeric" autocomplete="off" placeholder="1">
-    <label for="kwartalna-kurs">Kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego (wymagany poza rokiem rozpoczęcia działalności)</label>
+    <label for="kwartalna-kurs">Kurs NBP euro z pierwszego dnia roboczego października roku poprzedniego (puste, gdy działalność zaczęła się w tym roku albo kurs jest potwierdzony na rok)</label>
     <input type="text" id="kwartalna-kurs" name="kurs_euro" inputmode="decimal" autocomplete="off" placeholder="4,3770">
     <button type="submit" id="przycisk-kwartalna">Policz zaliczkę za kwartał</button>
   </form>
@@ -180,7 +180,7 @@
 
 <section aria-labelledby="naglowek-pit28">
   <div class="karta-naglowek"><h2 id="naglowek-pit28">Wydruk PIT-28</h2></div>
-  <p class="przytlumiony">Sumy z ewidencji za rok. Zeznanie XML (wzór 14369 za 2026 r.) zapisuje się do katalogu eksportu i jest pobierane od razu; sumy, które w nim są, pokazuje wydruk powyżej.</p>
+  <p class="przytlumiony">Sumy z ewidencji za rok. Zeznanie XML (wzór 14369 za 2026 r.) zapisuje się do katalogu eksportu. Po zapisie strona pokazuje pozycje 232 do 238, a plik pobiera się osobnym przyciskiem.</p>
   {% if wynik_pit28 %}{% if wynik_pit28.blad %}{{ komunikat("blad", wynik_pit28.tekst) }}{% else %}<pre id="wydruk-pit28">{{ wynik_pit28.tekst }}</pre>{% endif %}{% endif %}
   <form method="post" action="/ryczalt/pit28">
     <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -189,13 +189,20 @@
     <input type="text" id="pit28-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
     <button type="submit" id="przycisk-pit28">Pokaż wydruk PIT-28</button>
   </form>
-  {% if wynik_pit28_xml %}{{ komunikat("blad", wynik_pit28_xml.tekst) }}{% endif %}
+  {% if wynik_pit28_xml %}{{ komunikat("blad" if wynik_pit28_xml.blad else "ok", wynik_pit28_xml.tekst) }}{% endif %}
   <form method="post" action="/ryczalt/pit28-xml">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_pit28_xml }}">
     <label for="pit28-xml-rok">Rok</label>
     <input type="text" id="pit28-xml-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
-    <button type="submit" id="przycisk-pit28-xml">Zapisz i pobierz zeznanie PIT-28 (XML)</button>
+    <button type="submit" id="przycisk-pit28-xml">Zapisz zeznanie PIT-28 (XML) i pokaż pozycje 232 do 238</button>
+  </form>
+  <form method="post" action="/ryczalt/pit28-xml/plik">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_pit28_xml_plik }}">
+    <label for="pit28-plik-rok">Rok</label>
+    <input type="text" id="pit28-plik-rok" name="rok" required inputmode="numeric" autocomplete="off" placeholder="2026">
+    <button type="submit" id="przycisk-pit28-xml-plik">Pobierz plik zeznania PIT-28 (XML)</button>
   </form>
 </section>
 {% endblock %}

@@ -160,3 +160,63 @@ def test_zastrzezenie_o_skladce_naleznej_idzie_z_domeny_nie_z_okna(tmp_path, con
         dane.zastrzezenie_zaliczki
         == deklaracja.ZASTRZEZENIE_ZALICZKI_NALEZNE_NIE_ZAPLACONE
     )
+
+
+def _cfg_koniec_w_maju(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {
+                "data_rozpoczecia": date(2026, 1, 1),
+                "data_zakonczenia": date(2026, 5, 31),
+                "status_vat": "niezarejestrowany",
+            },
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def test_zaliczka_za_niepelny_kwartal_jest_w_miesiacu_3_kwartalu_i_wynosi_950_zl(tmp_path, conn):
+    """Liniowy, zaliczki kwartalne, koniec działalności 31.05.2026 (art. 44 ust. 3g pkt 3 i ust. 6 ustawy o PIT).
+
+    Rachunek ręczny: przychód netto kwiecień 2 500 zł + maj 2 500 zł = 5 000 zł dochodu narastająco.
+    Pierwszy kwartał bez przychodu, więc zaliczki za poprzednie kwartały są zerem. 19 % × 5 000 zł = 950 zł.
+    Zaliczka za II kwartał (kwiecień–maj): 950 zł − 0 zł = 950 zł, okres 2026-06 (miesiąc 3 kwartału), jak
+    przy pełnym kwartale; maj nie ma wpłaty. Odliczenie składki zdrowotnej to 0 zł, bo ewidencja wpłat jest pusta."""
+    from eliczydlo.podatki import profil as podatki_profil
+
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        obowiazuje_do=None,
+        forma_opodatkowania="liniowy",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        zaliczki_sposob="kwartalne",
+    )
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    for miesiac, dzien in ("2026-04", date(2026, 4, 15)), ("2026-05", date(2026, 5, 15)):
+        kpir_model.zaksieguj_przychod(
+            conn,
+            rok=2026,
+            miesiac=miesiac,
+            data_zdarzenia=dzien,
+            kraj_kontrahenta="PL",
+            nip_kontrahenta="1111111111",
+            nazwa_kontrahenta="Kontrahent Testowy",
+            opis="Usługa testowa",
+            kwota_netto=Decimal("2500"),
+            nip_pracodawcow=[],
+        )
+
+    cfg = _cfg_koniec_w_maju(tmp_path)
+
+    assert uslugi_podatki.dane_zaliczki(cfg, conn, "2026-05").wynik.zaliczka_biezaca == Decimal("0")
+    assert uslugi_podatki.dane_zaliczki(cfg, conn, "2026-06").wynik.zaliczka_biezaca == Decimal("950")

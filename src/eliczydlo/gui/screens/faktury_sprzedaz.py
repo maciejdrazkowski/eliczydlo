@@ -63,6 +63,7 @@ from eliczydlo.uslugi.wezwania import opis_wyniku
 
 _POL_LISTA = "faktury_sprzedazy_lista"
 _POL_DOKONCZ = "faktury_sprzedazy_dokoncz_ksiegowanie"
+_POL_KURS = "faktury_sprzedazy_uzupelnij_kurs"
 _POL_PROBY_KSEF = "faktury_sprzedazy_otwarte_proby_ksef"
 _POL_ZADEKRETUJ = "faktury_sprzedazy_zadekretuj"
 _POL_EMAIL = "faktury_sprzedazy_email"
@@ -164,8 +165,9 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_przypadek = QPushButton("Przypadek offline…")
         self._przycisk_srodowisko = QPushButton("Środowisko offline…")
         self._przycisk_srodowisko.setToolTip(
-            "Dla zaznaczonej faktury offline bez zapisanego środowiska KSeF (sprzed migracji 0277): "
-            "wybierasz, w którym środowisku ją wystawiono. Program nie zgaduje, a zapisanego nie zmienia."
+            "Dla zaznaczonej faktury offline: wybierasz, w którym środowisku KSeF ją wystawiono, a dosyłka wysyła "
+            "ją tylko tam. Program nie zgaduje. Zapisane środowisko okno pokazuje przed wyborem. Poprawić je można "
+            "tylko przed pierwszą próbą wysyłki, po potwierdzeniu starego i nowego środowiska."
         )
         self._przycisk_przypadek.setEnabled(False)
         self._przycisk_przypadek.setToolTip(
@@ -232,6 +234,12 @@ class EkranFakturySprzedazy(QWidget):
                 "faktura już tam jest. Zapyta o termin płatności, bo dekret "
                 "zakłada rozrachunek z odbiorcą."
             )
+        self._przycisk_kurs = QPushButton("Uzupełnij kurs")
+        self._przycisk_kurs.setEnabled(False)
+        self._przycisk_kurs.setToolTip(
+            "Pobiera z NBP kurs KPiR usługi okresowej w walucie wystawionej przed końcem okresu. "
+            "Potem „Dokończ księgowanie” dopisuje wpis do KPiR."
+        )
         self._przycisk_zadekretuj = QPushButton("Zadekretuj")
         self._przycisk_raport_kasy = QPushButton("Raport kasy (RO)…")
         self._przycisk_raport_kasy.setToolTip(
@@ -243,7 +251,7 @@ class EkranFakturySprzedazy(QWidget):
         )
         self._przycisk_storno_raportu_kasy = QPushButton("Storno raportu kasy…")
         self._przycisk_storno_raportu_kasy.setToolTip(
-            "Storno błędnego raportu kasy (RO) po numerze, także z zamkniętego miesiąca: wpisuje ujemny wiersz w otwartym miesiącu."
+            "Storno błędnego raportu kasy (RO) po numerze, także z zamkniętego miesiąca: wpisuje ujemny wiersz w miesiącu raportu."
         )
         self._przycisk_zadekretuj.setEnabled(False)
         self._przycisk_zadekretuj.setVisible(self._ksiegi_handlowe)
@@ -253,6 +261,7 @@ class EkranFakturySprzedazy(QWidget):
         pasek.addWidget(self._przycisk_pdf)
         pasek.addWidget(self._przycisk_email)
         pasek.addWidget(self._przycisk_wezwanie)
+        pasek.addWidget(self._przycisk_kurs)
         pasek.addWidget(self._przycisk_dokoncz)
         pasek.addWidget(self._przycisk_zadekretuj)
         pasek.addWidget(self._przycisk_przerwane_wysylki)
@@ -312,6 +321,7 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_email.clicked.connect(self._wyslij_email)
         self._przycisk_wezwanie.clicked.connect(self._wyslij_wezwanie)
         self._przycisk_dokoncz.clicked.connect(self._dokoncz_ksiegowanie)
+        self._przycisk_kurs.clicked.connect(self._uzupelnij_kurs)
         self._przycisk_zadekretuj.clicked.connect(self._zadekretuj)
         self._przycisk_odswiez.clicked.connect(self.odswiez)
         self._przycisk_przerwane_wysylki.clicked.connect(self._otworz_przerwane_wysylki)
@@ -336,6 +346,7 @@ class EkranFakturySprzedazy(QWidget):
         # jawnego właściciela dla KAŻDEGO id, stąd rejestracja tutaj.
         self._watek.router_bledow.zarejestruj(_POL_LISTA, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_DOKONCZ, self._blad)
+        self._watek.router_bledow.zarejestruj(_POL_KURS, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_PROBY_KSEF, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_EMAIL, self._blad)
         self._watek.router_bledow.zarejestruj(_POL_ZADEKRETUJ, self._blad)
@@ -408,9 +419,20 @@ class EkranFakturySprzedazy(QWidget):
             self._selekcja_zmieniona()
         if id_polecenia == _POL_DOKONCZ:
             self.odswiez()
-            zastrzezenie = zastrzezenie_po_wysylce(wynik)
-            if zastrzezenie:
-                QMessageBox.warning(self, "Faktura w KSeF: zapis niedokończony", zastrzezenie)
+            # Zapis po zatwierdzeniu bywa niepełny (KPiR, eksport, PDF). Każdy powód idzie do okna, nie tylko KPiR.
+            powody = [
+                tekst
+                for tekst in (
+                    zastrzezenie_po_wysylce(wynik),
+                    getattr(getattr(wynik, "wizualizacja", None), "powod_odmowy", None),
+                )
+                if tekst
+            ]
+            if powody:
+                QMessageBox.warning(self, "Księgowanie nie jest kompletne", "\n\n".join(powody))
+        if id_polecenia == _POL_KURS:
+            self._pokaz_wynik_kursu(wynik)
+            self.odswiez()
         if id_polecenia == _POL_ZADEKRETUJ:
             self._pokaz_wynik_zadekretowania(wynik)
             self.odswiez()
@@ -430,11 +452,9 @@ class EkranFakturySprzedazy(QWidget):
         if id_polecenia == _POL_RAPORT_KASY:
             self._pokaz_wynik_raportu_kasy(wynik)
         if id_polecenia == _POL_USUN_RAPORT_KASY:
-            QMessageBox.information(
-                self,
-                "Usunięcie raportu kasy (RO)",
-                f"Usunięto raport {wynik}. Ślad zostaje w dzienniku zdarzeń.",
-            )
+            # `polecenia.usun_raport_kasy` zwraca komunikat z numerem raportu (napis).
+            assert isinstance(wynik, str)
+            QMessageBox.information(self, "Usunięcie raportu kasy (RO)", wynik)
             self.odswiez()
         if id_polecenia == _POL_STORNO_RAPORT_KASY:
             # `polecenia.storno_raportu_kasy` zwraca komunikat z numerem storna (napis).
@@ -491,22 +511,55 @@ class EkranFakturySprzedazy(QWidget):
                 self, "Doślij do KSeF", "Brak faktur w trybie offline czekających na dosłanie."
             )
             return
-        wiersze = []
+        QMessageBox.information(self, "Doślij do KSeF", self._tekst_wyniku_dosylki(pozycje))
+
+    @staticmethod
+    def _tekst_wyniku_dosylki(pozycje) -> str:
+        """Tekst okna po dosyłce. Czyta te same pola co CLI (`__main__._wypisz_pozycje_dosylki`):
+        brak wpisu KPiR, brak dekretu, błąd domknięcia, odmowa odświeżenia PDF i ostrzeżenia o sekretach
+        są widoczne. Zdanie o kolumnie 3 pada tylko przy pozycji, w której kolumnę faktycznie uzupełniono."""
+        linie: list[str] = []
+        ostrzezenia = next(
+            (p.dosylka.ostrzezenia_bezpieczenstwa for p in pozycje if p.dosylka.ostrzezenia_bezpieczenstwa),
+            (),
+        )
+        linie += [f"OSTRZEŻENIE (sekrety): {o}" for o in ostrzezenia]
         for pozycja in pozycje:
             wynik = pozycja.dosylka
+            if wynik.status == "pominieta":
+                linie.append(f"{wynik.numer}: POMINIĘTA ({wynik.powod_pominiecia})")
+                continue
             zdanie = f"{wynik.numer}: {wynik.status}"
             if wynik.nr_ksef:
                 zdanie += f", numer KSeF {wynik.nr_ksef}"
-            if wynik.powod_pominiecia:
-                zdanie += f" (pominięta: {wynik.powod_pominiecia})"
             if wynik.powod_odrzucenia:
-                zdanie += f" ({wynik.powod_odrzucenia})"
-            wiersze.append(zdanie)
-        QMessageBox.information(
-            self,
-            "Doślij do KSeF",
-            "\n".join(wiersze) + "\nDowód: wpisy w dzienniku zdarzeń i numery KSeF w kolumnie 3 KPiR.",
-        )
+                zdanie += f" (odrzucona przez KSeF: {wynik.powod_odrzucenia})"
+            linie.append(zdanie)
+            if pozycja.blad_domkniecia:
+                linie.append(
+                    f"  BŁĄD: kolumna 3 KPiR NIE uzupełniona: {pozycja.blad_domkniecia}. Ponów dosyłkę, nadrobi ją."
+                )
+            elif pozycja.blad_eksportu:
+                linie.append(f"  BŁĄD: {pozycja.blad_eksportu}")
+            elif wynik.nr_ksef and pozycja.brak_wpisu_kpir:
+                linie.append(
+                    "  UWAGA: brak wpisu KPiR — kolumna 3 NIE uzupełniona. "
+                    "Dopisz wpisy przyciskiem „Dokończ księgowanie”."
+                )
+            elif wynik.nr_ksef and pozycja.brak_dekretu:
+                linie.append(
+                    "  UWAGA: faktury nie ma w księgach (brak dekretu) — kolumna 3 NIE uzupełniona. "
+                    "Dokończ przyciskiem „Dokończ księgowanie”."
+                )
+            elif pozycja.uzupelniono_teraz:
+                linie.append(f"  Kolumna 3 KPiR uzupełniona numerem KSeF {wynik.nr_ksef}.")
+            elif pozycja.kolumna_juz_wypelniona:
+                linie.append("  Kolumna 3 KPiR była już uzupełniona.")
+            if pozycja.wizualizacja.zapisano:
+                linie.append("  PDF odświeżony numerem KSeF.")
+            elif pozycja.wizualizacja.powod_odmowy:
+                linie.append(f"  UWAGA — PDF NIE ZOSTAŁ ODŚWIEŻONY: {pozycja.wizualizacja.powod_odmowy}")
+        return "\n".join(linie) + "\nDowód: wpisy w dzienniku zdarzeń."
 
     def _przypadek_offline(self) -> None:
         """Przypadek i data zakończenia przyczyny dla zaznaczonej faktury offline:
@@ -537,15 +590,17 @@ class EkranFakturySprzedazy(QWidget):
     def _srodowisko_offline(self) -> None:
         """Środowisko KSeF zaznaczonej faktury offline: ta sama funkcja co `ksef srodowisko-offline`.
         Pierwsza pozycja to „wybierz”, nie środowisko, więc Enter bez wyboru nic nie zapisuje. Anulowanie
-        też nic nie zapisuje. Zapis można poprawić, dopóki faktura nie została wysłana."""
+        też nic nie zapisuje. Zmiana już zapisanego środowiska wymaga potwierdzenia starego i nowego; zapis
+        można poprawić tylko przed pierwszą próbą wysyłki (potem usługa odmawia)."""
         wiersz = self._zaznaczony_wiersz()
         if wiersz is None or wiersz.status != "offline":
             return
         srodowisko, ok = QInputDialog.getItem(
             self,
             "Środowisko offline",
-            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? Zapis można poprawić, "
-            "dopóki faktura nie została wysłana.",
+            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? "
+            f"Obecnie zapisane środowisko: {wiersz.srodowisko_offline or 'brak'}. "
+            "Zapis można poprawić tylko przed pierwszą próbą wysyłki.",
             ["(wybierz środowisko)", "test", "prod"],
             0,
             False,
@@ -557,6 +612,19 @@ class EkranFakturySprzedazy(QWidget):
                 self, "Środowisko offline", "Nic nie zapisano. Wybierz test albo prod."
             )
             return
+        zapisane = wiersz.srodowisko_offline
+        zmiana = zapisane is not None and zapisane != srodowisko
+        if zmiana:
+            odpowiedz = QMessageBox.question(
+                self,
+                "Zmiana środowiska offline",
+                f"Faktura {wiersz.numer} ma już zapisane środowisko.\n\n"
+                f"Stare: {zapisane}\nNowe: {srodowisko}\n\n"
+                "Dosyłka wyśle fakturę tylko do nowego środowiska. Jeśli faktura miała już próbę wysyłki, "
+                "program zmiany nie zapisze.",
+            )
+            if odpowiedz != QMessageBox.StandardButton.Yes:
+                return
         self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -566,6 +634,7 @@ class EkranFakturySprzedazy(QWidget):
             faktura_id=wiersz.id,
             opis=f"Środowisko offline faktury {wiersz.numer}",
             srodowisko=srodowisko,
+            potwierdzono_zmiane=zmiana,
         )
 
     def _pokaz_wynik_przypadku(self, wynik) -> None:
@@ -640,7 +709,8 @@ class EkranFakturySprzedazy(QWidget):
             self,
             "Cofnięcie zapłaty kasowej",
             f"Usunięto zapłatę {wynik.kwota_brutto} zł z dnia {wynik.data_zaplaty} za fakturę "
-            f"{wynik.numer_faktury}. Ślad zostaje w dzienniku zdarzeń.",
+            f"{wynik.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
+            + (f"\n\n{wynik.uwaga}" if wynik.uwaga else ""),
         )
 
     def _dodaj_raport_kasy(self) -> None:
@@ -690,7 +760,7 @@ class EkranFakturySprzedazy(QWidget):
         data, zatwierdzono = QInputDialog.getText(
             self,
             "Storno raportu kasy (RO)",
-            "Dzień storna w formacie RRRR-MM-DD (w otwartym miesiącu, nie przed dniem raportu):",
+            "Dzień storna w formacie RRRR-MM-DD (nie przed dniem raportu):",
         )
         if not zatwierdzono or not data.strip():
             return
@@ -791,6 +861,9 @@ class EkranFakturySprzedazy(QWidget):
         )
         self._przycisk_dokoncz.setEnabled(
             not self._zajety and wiersz is not None and bool(wiersz.braki_ksiegowania)
+        )
+        self._przycisk_kurs.setEnabled(
+            not self._zajety and wiersz is not None and wiersz.potrzebuje_kursu
         )
         self._przycisk_zadekretuj.setEnabled(not self._zajety and wiersz is not None)
         # Plików XML/PDF okno nie sprawdza (model ich nie niesie) — braki
@@ -921,6 +994,32 @@ class EkranFakturySprzedazy(QWidget):
             "Dowód: wpis faktura_email_wyslana w dzienniku zdarzeń.",
         )
 
+    def _uzupelnij_kurs(self) -> None:
+        """Kurs KPiR z NBP faktury sprzedaży w walucie bez kursu: ta sama funkcja co CLI
+        `kurs uzupelnij --sprzedaz` i strona. Odmowy (brak tabeli, kurs już jest) wpadają w `_blad`."""
+        wiersz = self._zaznaczony_wiersz()
+        if wiersz is None or not wiersz.potrzebuje_kursu:
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_KURS,
+            polecenia.uzupelnij_kurs_sprzedazy,
+            wiersz.id,
+            opis=f"Uzupełnienie kursu faktury sprzedaży {wiersz.numer}",
+            z_nbp=True,
+        )
+
+    def _pokaz_wynik_kursu(self, wynik) -> None:
+        QMessageBox.information(
+            self,
+            "Kurs uzupełniony",
+            f"Uzupełniono kurs KPiR faktury sprzedaży {wynik.numer_faktury}: {wynik.kurs} "
+            f"(z NBP, tabela {wynik.tabela} z dnia {wynik.data_publikacji.isoformat()}).\n"
+            f"Netto w złotych dla KPiR: {wynik.netto_pln_kpir} zł.\n"
+            "Wpis do KPiR dopisuje „Dokończ księgowanie”.",
+        )
+
     def _dokoncz_ksiegowanie(self) -> None:
         """Tor KPiR dopisuje wpis KPiR, tor ksiąg DEKRET — rozgałęzia
         adapter `polecenia.dokoncz_ksiegowanie` (reguła 4, ta sama para
@@ -996,6 +1095,7 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Zadekretowanie faktury sprzedaży (id {wiersz.id})",
             konto_przychodu=dialog.konto_przychodu(),
             termin=dialog.termin(),
+            forma_zaplaty=dialog.forma_zaplaty(),
         )
 
     def _pokaz_wynik_zadekretowania(self, wynik) -> None:

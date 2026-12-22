@@ -163,7 +163,7 @@ def _przychod_2026(conn, kwota: Decimal) -> None:
 
 def test_art38ae_nie_dotyczy_roku_2026_niezaleznie_od_przychodu(spolka_2027):
     cfg, conn, okresy, _ = spolka_2027
-    _przychod_2026(conn, Decimal("60000000"))  # ponad próg, ale rok 2026 jest poza przepisem
+    _przychod_2026(conn, Decimal("250000000"))  # ponad próg 210 mln zł (50 mln euro × 4,2), ale rok 2026 jest poza przepisem
     zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2026], miesiac="2026-03")
     assert zaliczka.stawka == Decimal("0.19")
 
@@ -503,7 +503,7 @@ def test_brak_daty_rozpoczecia_bez_ksiag_odmawia_zamiast_zgadywac(tmp_path: Path
     okres = ksiegi_model.okres_po_id(conn, okres_id)
     with pytest.raises(PodatkiError) as blad:
         podatki_cit.zaliczka(
-            conn, okres=okres, miesiac="2027-04", poczatek_dzialalnosci=None
+            conn, okres=okres, miesiac="2027-04", poczatek_dzialalnosci=None, poprzedni_miesiac="2027-03"
         )
     assert blad.value.kod == "podatki.cit_brak_danych_roku_poprzedniego"
     assert "data_rozpoczecia" in str(blad.value)
@@ -548,3 +548,202 @@ def test_ust_3_bez_podlegania_roku_krotkiego_nie_przenosi_stawki(tmp_path: Path)
     cfg, conn, okresy = _spolka_z_krotkim_rokiem(tmp_path, "nie")
     zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okresy["nastepny"], miesiac="2028-03")
     assert zaliczka.stawka == Decimal("0.19")
+
+
+def test_zaliczka_2026_z_ksiegami_2025_ponad_prog_nie_pyta_o_art38ae(tmp_path: Path):
+    """Przychód 2025 wynosi 250 mln zł, czyli ponad próg 210 mln zł (50 mln euro × 4,2). Przepis
+    działa od roku rozpoczynającego się po 31.12.2026 (DU/2026/1584 art. 26), więc zaliczka za 2026
+    idzie stawką 19 % bez kursu i bez odpowiedzi. Bez bramki daty program brałby kurs z 31.12.2025,
+    którego nie ma, i odmawiałby z `podatki.cit_brak_kursu_art38ae`."""
+    cfg, conn = _zaloz_spolke(tmp_path, date(2025, 1, 1))
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    _pierwszy_okres(conn, kontekst, date(2025, 1, 1), date(2025, 12, 31), "2025")
+    okres_2026 = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2026", data_od=date(2026, 1, 1), data_do=date(2026, 12, 31)
+    )
+    _dopisz_przychod(conn, date(2025, 6, 15), Decimal("250000000"))
+    _kartoteka_pozostala(conn, kontekst, date(2026, 1, 1))
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_2026, miesiac="2026-03")
+    assert zaliczka.stawka == Decimal("0.19")
+
+
+def _spolka_z_latami(tmp_path: Path, lata: list[tuple[date, date]], *, po_zmianie: tuple[date, ...] = ()):
+    """Rok 2026 z przychodem 250 mln zł (ponad próg 210 mln zł = 50 mln euro × 4,2), potem kolejne okresy
+    `lata` (od, do). `po_zmianie` wskazuje początki okresów, które są pierwszymi po zmianie roku obrotowego.
+    Kartoteka od 2027 z odpowiedzią „tak”. Zwraca konfigurację, połączenie i id okresów z `lata`."""
+    cfg, conn = _zaloz_spolke(tmp_path, date(2026, 1, 1))
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    okres_2026 = _pierwszy_okres(conn, kontekst, date(2026, 1, 1), date(2026, 12, 31), "2026")
+    ids = [
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn, kontekst=kontekst, nazwa=f"{od.isoformat()}..{do.isoformat()}", data_od=od, data_do=do,
+            podstawa="test: okres dłuższy niż 12 miesięcy", pierwszy_po_zmianie_roku=od in po_zmianie,
+        )
+        for od, do in lata
+    ]
+    _dopisz_przychod(conn, date(2026, 6, 15), Decimal("250000000"))
+    _zapisz_kurs(conn, okres_2026)
+    karta_id = _kartoteka_pozostala(conn, kontekst, date(2027, 1, 1))
+    uslugi_cit.ustaw_dzialalnosc_art38ae(
+        conn, kontekst=kontekst_testowy("odpowiedź"), profil_id=karta_id, odpowiedz="tak"
+    )
+    return cfg, conn, ids
+
+
+def test_ust_3_rok_15_miesiecy_nie_przenosi_stawki_na_nastepny_rok(tmp_path: Path):
+    """Rok 1.01.2027 do 31.03.2028 (15 miesięcy) podlega art. 38ae: przychód 2026 jest ponad próg, odpowiedź „tak”.
+    Ust. 3 przenosi stawkę tylko z roku krótszego niż 12 kolejnych miesięcy, więc rok 1.04.2028 do 31.03.2029 nie
+    dziedziczy jej: zaliczka idzie stawką 19 % (kartoteka pozostały) bez odmowy „ust. 3”. Przed poprawką program
+    odmawiał przez rekurencję po roku 15-miesięcznym."""
+    cfg, conn, ids = _spolka_z_latami(
+        tmp_path,
+        [(date(2027, 1, 1), date(2028, 3, 31)), (date(2028, 4, 1), date(2029, 3, 31))],
+        po_zmianie=(date(2027, 1, 1),),
+    )
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=ids[1], miesiac="2028-06")
+    assert zaliczka.stawka == Decimal("0.19")
+
+
+def test_ust_3_dwa_lata_po_6_miesiecy_nie_przenosza_stawki_na_trzeci_rok(tmp_path: Path):
+    """Lata 2027 H1 (6 miesięcy, odpowiedź „tak”) i 2027 H2 (6 miesięcy): drugi przenosi stawkę z pierwszego, bo
+    łącznie trwa 6 miesięcy, czyli krócej niż 12, więc odmawia z „ust. 3”. Rok 2028 (12 miesięcy) nie dziedziczy:
+    6 + 6 = 12 nie jest krócej niż 12, więc zaliczka idzie stawką 19 %. Przed poprawką program przenosił stawkę
+    dalej, bo sprawdzał tylko długość roku poprzedniego, nie łączny okres."""
+    cfg, conn, ids = _spolka_z_latami(
+        tmp_path,
+        [
+            (date(2027, 1, 1), date(2027, 6, 30)),
+            (date(2027, 7, 1), date(2027, 12, 31)),
+            (date(2028, 1, 1), date(2028, 12, 31)),
+        ],
+    )
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=ids[1], miesiac="2027-09")
+    assert "ust. 3" in str(blad.value)
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=ids[2], miesiac="2028-06")
+    assert zaliczka.stawka == Decimal("0.19")
+
+
+def test_kurs_art38ae_roku_konczacego_sie_w_niedziele_pyta_o_piatek(tmp_path: Path):
+    """Rok 2028 kończy się w niedzielę 31.12.2028, a tabela NBP tego dnia nie ma. Usługa ma zapytać o ostatni
+    dzień roboczy, czyli piątek 29.12.2028 (art. 19 ust. 1 pkt 2 lit. a ustawy o CIT, kurs z ostatniego dnia
+    roboczego roku). Ręcznie: 1.01.2028 był sobotą, rok ma 366 dni, 365 = 52 * 7 + 1, więc 31.12.2028 to
+    sobota + 1 = niedziela, a dzień przed nią to piątek 29.12.2028. Regresja `dzien = okres.data_do` wysłałaby
+    do NBP 2028-12-31 i ten test by ją złapał."""
+    _cfg, conn = _zaloz_spolke(tmp_path, date(2026, 1, 1))
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2026, 1, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2026, 1, 1))
+    okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2028",
+        data_od=date(2028, 1, 1),
+        data_do=date(2028, 12, 31),
+    )
+    zapytane: list[str] = []
+
+    def odpowiedz(request: httpx.Request) -> httpx.Response:
+        dzien = request.url.path.rstrip("/").rsplit("/", 1)[-1]
+        zapytane.append(dzien)
+        tresc = (
+            '[{"table":"A","no":"250/A/NBP/2028","effectiveDate":"%s",'
+            '"rates":[{"currency":"euro","code":"EUR","mid":4.2000}]}]' % dzien
+        )
+        return httpx.Response(200, text=tresc)
+
+    with mock.patch.object(nbp, "_dzis", lambda: date.max):
+        kurs = uslugi_cit.zapisz_kurs_roku_art38ae(
+            conn,
+            kontekst=kontekst_testowy("kurs NBP do progu art. 38ae"),
+            okres_id=okres_id,
+            client=httpx.Client(transport=httpx.MockTransport(odpowiedz)),
+        )
+    assert zapytane == ["2028-12-29"]
+    assert kurs.dzien_kursu == date(2028, 12, 29)
+
+
+def test_przychod_rowny_progowi_nie_pyta_o_dzialalnosc(spolka_2027):
+    """Próg to 50 000 000 euro × 4,2 = 210 000 000 zł. Ustawa mówi „przekroczyła”, więc przychód równy progowi
+    go nie przekracza: 19 % bez pytania. Ręcznie: 50 000 000 × 4,2000 × 12/12 = 210 000 000,00 zł."""
+    cfg, conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("210000000.00"))
+    _zapisz_kurs(conn, okresy[2026])
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert zaliczka.stawka == Decimal("0.19")
+    assert uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31)).dzialalnosc_38ae is None
+
+
+def test_przychod_o_grosz_ponad_prog_wymaga_odpowiedzi(spolka_2027):
+    """210 000 000,01 zł przekracza próg 210 000 000,00 zł o grosz: program pyta, zanim policzy stawkę."""
+    cfg, conn, okresy, _ = spolka_2027
+    _przychod_2026(conn, Decimal("210000000.01"))
+    _zapisz_kurs(conn, okresy[2026])
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_brak_odpowiedzi_art38ae"
+
+
+def _spolka_z_rokiem_15_miesiecy(tmp_path: Path, przychod: Decimal):
+    """Rok poprzedni od 1.10.2025 do 31.12.2026 (15 pełnych miesięcy, z podstawą jak każdy okres dłuższy niż
+    12 miesięcy), rok 2027 liczony, kartoteka pozostała. Zwraca konfigurację, połączenie i id okresów."""
+    cfg, conn = _zaloz_spolke(tmp_path, date(2025, 10, 1))
+    okresy = {}
+    kontekst = kontekst_testowy("przygotowanie ksiąg")
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(2025, 10, 1))
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(2025, 10, 1))
+    okresy[2026] = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst,
+        nazwa="2025/2026",
+        data_od=date(2025, 10, 1),
+        data_do=date(2026, 12, 31),
+        podstawa="test: pierwszy okres spółki od 1.10.2025, 15 miesięcy",
+    )
+    okresy[2027] = uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa="2027", data_od=date(2027, 1, 1), data_do=date(2027, 12, 31)
+    )
+    uslugi_ksiegi.ustal_polityke_rachunkowosci(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2025, 10, 1),
+        uchwala_data=date(2025, 9, 15),
+        uchwala_oznaczenie="Uchwała nr 1/2025 Zgromadzenia Wspólników",
+        zalacznik_sprawozdania="5",
+        wariant_rzis="porownawczy",
+        odroczony_podatek="pominiety",
+        amortyzacja_bilansowa="wlasna",
+        prog_istotnosci_rmk=Decimal("500.00"),
+        leasing="podatkowy",
+        rachunek_przeplywow="pominiety",
+    )
+    uslugi_cit.ustal_profil(
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od=date(2027, 1, 1),
+        status_podatnika="pozostaly",
+        czestotliwosc_zaliczek="miesieczna",
+        podstawa="test: spółka pozostała",
+    )
+    _dopisz_przychod(conn, date(2026, 6, 15), przychod)
+    _zapisz_kurs(conn, okresy[2026])
+    return cfg, conn, okresy
+
+
+@pytest.mark.parametrize("przychod", [Decimal("230000000.00"), Decimal("262500000.00")])
+def test_rok_15_miesiecy_przychod_do_progu_262_5_mln_bez_pytania(tmp_path: Path, przychod: Decimal):
+    """Próg roku 15-miesięcznego to 50 000 000 euro × 4,2 × 15/12 = 262 500 000 zł (ust. 6). Przychód 230 mln zł
+    i przychód równy progowi nie przekraczają go: 19 % bez pytania. Gdyby próg liczono jak dla 12 miesięcy
+    (210 mln zł), 230 mln zł przekroczyłoby go i program pytałby."""
+    cfg, conn, okresy = _spolka_z_rokiem_15_miesiecy(tmp_path, przychod)
+    zaliczka = uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert zaliczka.stawka == Decimal("0.19")
+    assert uslugi_cit.profil(conn, na_dzien=date(2027, 3, 31)).dzialalnosc_38ae is None
+
+
+def test_rok_15_miesiecy_ponad_262_5_mln_pyta_o_dzialalnosc(tmp_path: Path):
+    """262 500 000,01 zł przekracza próg 15-miesięczny o grosz: program pyta, zanim policzy stawkę."""
+    cfg, conn, okresy = _spolka_z_rokiem_15_miesiecy(tmp_path, Decimal("262500000.01"))
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_cit.zaliczka(cfg, conn, okres_id=okresy[2027], miesiac="2027-03")
+    assert blad.value.kod == "podatki.cit_brak_odpowiedzi_art38ae"

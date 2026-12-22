@@ -16,7 +16,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import Response
 
 from eliczydlo.web.formaty import tekst
-from eliczydlo.web.operacje import StanOperacji, nowy_token
+from eliczydlo.web.operacje import StanOperacji
 from eliczydlo.web.strony import SZABLONY
 
 _MIESIAC = re.compile(r"(\d{4})-(0[1-9]|1[0-2])")
@@ -72,26 +72,33 @@ def odpowiedz_operacji(
     stan: StanOperacji,
     *,
     klucz_tekstu: str = "wynik",
-    odnow_token: str = "",
+    odswiez_widok: bool = False,
+    szablon: str = "_wynik.html",
+    kontekst: dict[str, Any] | None = None,
 ) -> Response:
     """Fragment `_wynik.html` z wyniku `operacje.jednorazowo`: odmowa
-    operacji (`blad`) to 400, operacja z formularza jeszcze trwającą 409. `odnow_token` (id ukrytego pola
-    `token_operacji` w formularzu) dostaje po każdej odpowiedzi, poza trwającą operacją, nowy token przez
-    `hx-swap-oob`: kolejny zapis z innymi danymi jest wtedy nowym zapisem, a nie powtórką."""
+    operacji (`blad`) to 400, operacja z formularza jeszcze trwająca 409.
+    `odswiez_widok` (domyślnie wyłączone) przeładowuje widok przez `HX-Refresh` po udanym wykonaniu; trasa
+    włącza go tylko wtedy, gdy wynik jest samym potwierdzeniem. Bez przeładowania formularz zostaje z tym samym
+    tokenem: inne dane z tym tokenem to nowy zapis, chyba że poprzednia próba zostawiła niepewny wynik (`operacje`).
+    `szablon` i `kontekst` pozwalają dołożyć do fragmentu bloki podmieniane poza celem (`hx-swap-oob`)."""
     blad = "blad" in wynik
     if stan == "w_toku":
         status = 409
     else:
         status = 400 if blad else 200
-    return SZABLONY.TemplateResponse(
+    odpowiedz = SZABLONY.TemplateResponse(
         request,
-        "_wynik.html",
+        szablon,
         {
             "tytul": tytul,
             "tekst": tekst(wynik["blad"] if blad else wynik.get(klucz_tekstu, "")),
             "blad": blad,
             "powtorka": stan == "powtorka",
-            "odnow": {"id": odnow_token, "token": nowy_token()} if odnow_token and stan != "w_toku" else None,
+            **(kontekst or {}),
         },
         status_code=status,
     )
+    if odswiez_widok and not blad and stan == "wykonano":
+        odpowiedz.headers["HX-Refresh"] = "true"
+    return odpowiedz

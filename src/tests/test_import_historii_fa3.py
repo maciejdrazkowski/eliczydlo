@@ -17,6 +17,7 @@ Sumy netto/vat/brutto w asercjach policzone ręcznie, nie odczytane z
 
 from __future__ import annotations
 
+import copy
 import hashlib
 from datetime import date, datetime
 from decimal import Decimal
@@ -63,6 +64,7 @@ def faktura_xml(
     netto 1200.00, VAT 246.00, brutto 1446.00.
     """
     dane = DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=data_wystawienia,
         data_sprzedazy=data_sprzedazy or data_wystawienia,
@@ -150,6 +152,30 @@ def test_data_sprzedazy_inna_niz_wystawienia_idzie_z_pliku():
         etree.tostring(drzewo, xml_declaration=True, encoding="utf-8"), sciezka_xsd=_XSD
     )
     assert przepisana.data_sprzedazy == date(2025, 4, 30)
+
+
+def faktura_z_ratami_xml(numer: str = "FV/2025/1") -> bytes:
+    """Plik FA(3) z dwoma różnymi terminami płatności (raty). TerminPlatnosci występuje w schemie wielokrotnie,
+    więc plik jest zgodny ze schemą."""
+    drzewo = etree.fromstring(faktura_xml(numer, termin_platnosci=date(2025, 4, 14)))
+    pierwsza_rata = next(el for el in drzewo.iter() if el.tag.endswith("}TerminPlatnosci"))
+    druga_rata = copy.deepcopy(pierwsza_rata)
+    next(el for el in druga_rata.iter() if el.tag.endswith("}Termin")).text = "2025-05-14"
+    pierwsza_rata.addnext(druga_rata)
+    return etree.tostring(drzewo, xml_declaration=True, encoding="utf-8")
+
+
+def test_kilka_rat_wchodzi_bez_terminu_i_zostawia_liczbe_terminow():
+    """FA(3) z dwoma terminami płatności to nie odmowa: import nie wybiera żadnej daty, bo nie zna kwoty raty,
+    więc termin zostaje pusty, a liczba terminów idzie do podglądu. Kwoty jak w `faktura_xml`: 1200.00 netto,
+    1446.00 brutto. Pojedynczy termin liczy się jako jeden."""
+    faktura = czytaj_fa3(faktura_z_ratami_xml(), sciezka_xsd=_XSD)
+
+    assert faktura.termin_platnosci is None
+    assert faktura.liczba_terminow_platnosci == 2
+    assert faktura.netto == Decimal("1200.00")
+    assert faktura.brutto == Decimal("1446.00")
+    assert czytaj_fa3(faktura_xml(), sciezka_xsd=_XSD).liczba_terminow_platnosci == 1
 
 
 def test_korekta_kor_jest_odmowiona():

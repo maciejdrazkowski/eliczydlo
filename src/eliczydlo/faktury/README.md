@@ -10,9 +10,15 @@ Model faktury sprzedaży, numeracja ciągła, generator FA(3) XML, wizualizacja 
   `FV/{rok}/{nn}` — nie trzeba nią obejmować żadnej wcześniejszej, ręcznie wystawionej faktury.
 - Parametry `data_rozpoczecia` i `pierwsza_sprzedaz_wystawiona` są w `config.toml`
   (`[dzialalnosc]`), nie jako stałe w kodzie.
-- Gdy `pierwsza_sprzedaz_wystawiona = true`, wystawianie (każda seria, przed rezerwacją numeru) odmawia
-  z kodem `faktury.numeracja_przed_programem`: program nie zna ostatniego numeru faktury z poprzedniego
-  programu i numerowałby od 1, czyli powtórzyłby numery w KSeF.
+- Gdy `pierwsza_sprzedaz_wystawiona = true`, wystawianie odmawia przed rezerwacją numeru z kodem
+  `faktury.numeracja_przed_programem`, dopóki baza programu nie ma żadnej faktury tej serii i roku. Wtedy
+  program nie zna ostatniego numeru faktur sprzed programu i numerowałby od 1, czyli powtórzyłby numery w KSeF.
+  Gdy faktura tej serii i roku już jest, program zna ostatni numer i numeruje dalej, więc klucz nie blokuje.
+  Każdy rok liczy się osobno. Po przejściu na nowy rok klucz `true` odrzuci pierwszą fakturę tego roku; jeśli
+  w nowym roku nie wystawiano faktur poza programem, ustaw `false`, a program numeruje od 1.
+- Wznowienie szkicu zastępczej bierze wskazanie zapisane w szkicu. Gdy nowa treść ma innego nabywcę niż faktura
+  odrzucona, program odmawia przed numerem: zastępczą wystawia się z `--zastepuje` (jawne zastąpienie) albo
+  odpina wskazanie poleceniem `faktury odepnij-zastepowana --rok RRRR` (ślad w dzienniku zdarzeń).
 
 ## Adnotacje i wybory przy wystawieniu
 
@@ -29,7 +35,7 @@ Kilka adnotacji FA(3) zależy od wyboru człowieka, którego program nie zgaduje
   przelicza się kursem EBC tej waluty z pierwszego dnia roku (`sme kurs-waluty`). Bez niego odmawia się tylko tej faktury, a obrót roku pokazuje brak; kursu NBP z faktury nie używa się.
 - **Prefiks PL** przed NIP sprzedawcy przy WDT, np II i pośredniku (art. 97 ust. 10 pkt 2 i 3, art. 136 ust. 1 pkt 3).
 - **Kwota podatku w wierszu** (`P_11Vat`) przy stawkach z podatkiem, tak jak sumy `P_14`.
-- **Metoda kasowa** (art. 21 ust. 1 ustawy o VAT, P_16 = 1): program rozlicza na niej tylko stawki 23, 8, 5, 0 i zw. Faktura z np I, np II, WDT albo eksportem odmawia przed rezerwacją numeru, bo `podatki.vat_kasowy` nie rozkłada tych kwot na zapłaty.
+- **Metoda kasowa** (art. 21 ust. 1 ustawy o VAT, P_16 = 1): program rozlicza na niej tylko stawki 23, 8, 5, 0 i zw. WDT (0 WDT) nie jest na metodzie kasowej (art. 21 ust. 6 pkt 2 lit. b): faktura z WDT dostaje P_16 = 2, nie czyta profilu, a w rejestrze VAT ma `kasowa = 0` i obowiązek liczy się zwykłą drogą (funkcja `metoda_kasowa_dotyczy` w `faktury/model.py`, z której korzystają wystawienie i rejestr). Faktura z np I, np II albo eksportem (0 EX) odmawia przed rezerwacją numeru, bo `podatki.vat_kasowy` nie rozkłada tych kwot na zapłaty. Korekta (poza WDT) i faktura zaliczkowa albo rozliczeniowa na metodzie kasowej też odmawiają przed numerem. Nabywca z numerem VAT UE, nr_id albo bez identyfikatora nie jest sprawdzany w wykazie NIP, bo wykaz zna tylko polskie NIP: w rejestrze dostaje `nabywca_czynny = 0`, czyli pkt 2 (180 dni od wykonania). Krajowy nabywca z NIP musi mieć odpowiedź wykazu na dzień dostawy (czynny albo nie), inaczej odmowa przed numerem.
 - **Termin wystawienia** (art. 106i ust. 1 i 3): 15. dzień miesiąca następnego po dostawie, a przy usłudze budowlanej 30 dni od wykonania. Po terminie faktura się wystawia, ale wynik niesie ostrzeżenie.
 
 ## Model sprzedaży: B2B/B2G i sprzedaż konsumentom
@@ -51,6 +57,8 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
   deklaracji. W zwolnieniu (`zwolniony_113`) FP niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota nie ginie
   w deklaracji. Raport kasy zw nie niesie, a FP nie idzie do KPiR, więc przychód z takiej sprzedaży nie wchodzi
   do KPiR automatycznie.
+  FP z terminem płatności nie jest zapłacona przy kasie: PDF pokazuje termin i rachunek tak jak XML, a kafel mówi
+  „DO ZAPŁATY”. Bez terminu PDF mówi „ZAPŁACONO” i „Zapłata: paragonem”.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
   `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
 - **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1 pkt 1, 20 000 zł) program tylko
@@ -89,9 +97,11 @@ ten sam predykat co plan (`uslugi.kartoteka.wymagaj_ksiegowania_przychodu_przed_
 mimo to padnie po wysyłce, wraca w wyniku jako `odmowa_kpir`: rejestr VAT i PDF zostają zapisane, a
 faktura jest na liście niezaksięgowanych. Zaliczka (ZAL) i faktura do paragonu (FP) nie idą do KPiR;
 korekta zaliczki (KOR_ZAL, seria FK) i korekta FP dziedziczą to po korygowanej. Zaliczka, która pokryła
-całe zamówienie, daje przychód dopiero przy wykonaniu: `faktury wykonanie-zaliczki --zaliczka ID --data
-RRRR-MM-DD` (netto zaliczki, dzień wykonania, `zrodlo_id` = id zaliczki). Wykonanie odmawia, gdy brutto zaliczki nie równa się brutto pozycji zamówienia z XML zaliczki (`Zamowienie`): zaliczka częściowa daje przychód w fakturze ROZ. Faktura ROZ z zaliczką, której przychód jest już w KPiR, odmawia przed numerem. Nierozliczone zaliczki są na
+całe zamówienie, daje przychód dopiero przy wykonaniu: `faktury wykonanie-zaliczki --zaliczka ID [ID ...] --data
+RRRR-MM-DD` (netto każdej zaliczki, dzień wykonania, `zrodlo_id` = id zaliczki). Jeden wpis w `--zaliczka` to jedna zaliczka pokrywająca zamówienie; kilka zaliczek tego samego nabywcy podajesz razem, gdy ich suma brutto równa się brutto zamówienia (każda niesie pełne zamówienie w XML). Wykonanie odmawia, gdy suma brutto zaliczek nie równa się brutto pozycji zamówienia z XML (`Zamowienie`), gdy zamówienia są różne albo gdy korekta czy ROZ tej zaliczki ma nierozstrzygniętą wysyłkę: zaliczka częściowa daje przychód w fakturze ROZ. Dla podatnika na ryczałcie wykonanie odmawia (KPiR, którego ryczałt nie prowadzi); przychód wpisuje w ewidencji ryczałtu sam. Faktura ROZ z zaliczką, której przychód jest już w KPiR, odmawia przed numerem. Nierozliczone zaliczki są na
 liście `faktury niezaksiegowane` jako informacja, nie jako blokada zamknięcia miesiąca.
+
+Faktura podatnika na ryczałcie (FV, ROZ, korekta) idzie do KSeF i do rejestru VAT, ale nie do KPiR, bo ryczałt tej księgi nie prowadzi. Jej przychód podatnik wpisuje w ewidencji ryczałtu (`ryczalt przychod dodaj`, punkt art. 12 i dowód podaje sam); wynik wystawienia o tym przypomina. Program nie sprawdza jeszcze, czy każda taka faktura ma wpis w ewidencji.
 
 - **`model.py`**: `DaneFaktury`/`Podmiot`/`PozycjaFaktury`. Status VAT sprzedawcy jest PARAMETREM
   (`tryb_vat: "vat" | "zwolniony_113"`), nie stałą — dziś (firma niezarejestrowana jako VAT czynny)
@@ -142,8 +152,16 @@ Plan (`plan_faktury`) to przygotowana faktura, która czeka na zatwierdzenie. Pr
 `faktury podobna` (wzorem istniejącej faktury) albo szablon cykliczny; zatwierdza
 `faktury wystaw-z-planu`, a okno i strona wołają ten sam adapter `klienci.polecenia.wystaw_fakture_z_planu`.
 Z faktury w walucie obcej albo z pozycją OSS `faktury podobna` odmawia przy zapisie: kurs i stawka państwa
-konsumenta zależą od dnia nowej faktury, więc taką fakturę wystawia się zwykłym formularzem. Szablon cykliczny
+konsumenta zależą od dnia nowej faktury, więc taką fakturę wystawia się zwykłym formularzem. `faktury podobna`
+pyta o JST i GV (`--jst tak|nie --gv tak|nie`, przy „tak” `--jst-nip`, `--jst-nazwa`, `--gv-nip`, `--gv-nazwa`) tak
+jak szablon: odpowiedzi starej faktury w XML nie są dowodem (program wpisywał tam „nie” bez pytania), więc brak
+odpowiedzi to odmowa przed numerem i przed zapisem planu (kod `kartoteka.znaczniki_brak`). Szablon cykliczny
 przyjmuje NIP nabywcy tylko z dziesięcioma cyframi (myślniki i spacje zdejmuje) i tryb VAT zgodny ze stawkami.
+Szablon niesie odpowiedzi na znaczniki JST i GV (kolumny `jst`, `gv` i NIP oraz nazwy Podmiot3; NULL to brak
+odpowiedzi). Przy zakładaniu szablonu (`faktury cykliczne dodaj --jst tak|nie --gv tak|nie`) odpowiedź jest
+wymagana, a poleceniem `faktury cykliczne znaczniki --id N` uzupełnia się ją w starym szablonie. Plan bez
+odpowiedzi odmawia przed numerem i wskazuje to polecenie; plan z szablonu bierze brakującą odpowiedź z szablonu
+w chwili wystawienia. Rolę Podmiot3 ustala znacznik (8 dla JST, 10 dla GV). Przy GV „tak” faktura dotyczy członka grupy VAT: nabywcą jest grupa, a członek idzie do Podmiot3 z rolą 10. Program odmawia przed numerem, gdy NIP członka równa się NIP nabywcy.
 
 Stany: `czeka` -> `wystawiana` -> `wystawiona` (ma numer) albo `odrzucona` (KSeF odmówił). `porzucona`
 to jawne odrzucenie przez właściciela, także rozstrzygnięcie `wystawiana` bez wyniku.
@@ -172,7 +190,7 @@ Daty: `--data-wystawienia` nie rusza daty sprzedaży. Data przychodu w PIT to wc
 sprzedaży i wystawienia (art. 14 ust. 1c ustawy o PIT), a data sprzedaży trafia na fakturę
 (art. 106e ust. 1 pkt 3 ustawy o VAT). Zmienia ją wyłącznie jawne `--data-sprzedazy` (CLI, okno i strona).
 
-Art. 9a przy zatwierdzeniu: nabywca z listy `[podatki] nip_pracodawcow` wymaga potwierdzenia.
+Art. 9a przy zatwierdzeniu: nabywca z listy `[podatki] nip_pracodawcow` wymaga potwierdzenia. Listy nie czyta spółka z o.o. (`forma_prawna = "sp_zoo"`): płaci CIT i nie ma pracodawcy w rozumieniu art. 9a ust. 3 PIT, więc jej faktura nie czeka na potwierdzenie.
 Okno pokazuje ostrzeżenie w osobnym pytaniu przed pytaniem o wysyłkę, a strona odmawia bez zaznaczenia
 potwierdzenia, zanim plan trafi do kolejki. CLI: `faktury wystaw-z-planu --potwierdz-9a`.
 

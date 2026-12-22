@@ -19,7 +19,13 @@ from PySide6.QtWidgets import QDialog
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
-from eliczydlo.gui.dialogi_vat_rr import RolnikRRDialog, WystawRRDialog, ZaplataRRDialog
+from eliczydlo.gui.dialogi_vat_rr import (
+    KorektaRRDialog,
+    RolnikRRDialog,
+    RozliczenieKorektyRRDialog,
+    WystawRRDialog,
+    ZaplataRRDialog,
+)
 from eliczydlo.gui.screens import faktury_zakup as ekran_modul
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -234,7 +240,7 @@ def test_wydruk_pdf_zaznaczonej_faktury_otwiera_plik_z_katalogu_roku(
 def test_odmowa_zaplaty_rr_zdejmuje_zaslone_i_odblokowuje_ekran(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
-    # Zapłata z dniem 2026-04-01 przed wystawieniem 2026-04-15 to odmowa domeny (`rr.zaplata_przed_wystawieniem`).
+    # Zapłata z dniem 2026-04-01 przed nabyciem 2026-04-15 to odmowa domeny (`rr.zaplata_przed_nabyciem`).
     # Zasłona „Wczytywanie danych…” ma zejść po odmowie, a wiersz z przyciskiem PDF ma znów działać.
     cfg, watek, sciezka_bazy = watek_gotowy
     faktura_id = _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
@@ -327,3 +333,288 @@ def test_udane_wystawienie_rr_zdejmuje_zaslone_i_pokazuje_jedna_fakture(
     assert ekran._tabela_rr.item(0, 0).text() == "RR/2026/0001"
     assert zapadka_okien_bledu == []
     assert [w.tytul for w in zapadka_okien_bledu.statyczne] == ["Faktura VAT RR wystawiona"]
+
+
+def test_udana_zaplata_rr_prawdziwym_dialogiem_zapisuje_dzien_zaplaty(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    # Dzień zapłaty idzie z prawdziwego dialogu przez adapter do faktury. Mock `parametry` tego nie sprawdza,
+    # a zły dzień przesunąłby zwrot VAT RR do innego okresu rozliczeniowego (art. 116 ust. 6).
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela_rr.selectRow(0)
+
+    def _wypelnij_i_zatwierdz(self) -> QDialog.DialogCode:
+        self._data_zaplaty.setDate(QDate(2026, 4, 20))
+        self._forma.setCurrentIndex(0)
+        self._rachunek.setText(RACHUNEK_ROLNIKA)
+        self._tytul.setText("Zapłata faktury VAT RR/2026/0001 z 15.04.2026")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ZaplataRRDialog, "exec", _wypelnij_i_zatwierdz)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_RR_ZAPLAC, timeout=10000):
+        ekran._przycisk_rr_zaplac.click()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        zaplaty = conn.execute("SELECT data_zaplaty, forma_zaplaty FROM faktura_rr").fetchall()
+    finally:
+        conn.close()
+    assert [tuple(z) for z in zaplaty] == [("2026-04-20", "przelew")]
+
+
+@pytest.mark.parametrize(
+    ("tytul", "prawo", "zwrot"),
+    [
+        # Tytuł z numerem i datą faktury daje odliczenie, więc zwrotu nie ma w KPiR.
+        ("Zapłata faktury VAT RR/2026/0001 z 15.04.2026", "Prawo do odliczenia: tak", "Bez wpisu zwrotu w KPiR."),
+        # Tytuł bez numeru i daty: bez odliczenia. Zwrot 7 % z 10 t po 1000 zł netto, czyli 700 zł, idzie do KPiR.
+        ("Przelew za zboże", "Prawo do odliczenia: nie.", "Zwrot 700"),
+    ],
+)
+def test_zaplata_rr_pokazuje_prawo_do_odliczenia_powod_i_zwrot_w_kpir(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu, tytul, prawo, zwrot
+):
+    """Okno zapłaty VAT RR podaje prawo do odliczenia, powód i zwrot w KPiR, tak jak CLI, a nie samo
+    „Zapłacono fakturę”. Przed poprawką komunikat nie miał żadnej z tych trzech informacji."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela_rr.selectRow(0)
+
+    def _wypelnij_i_zatwierdz(self) -> QDialog.DialogCode:
+        self._data_zaplaty.setDate(QDate(2026, 4, 20))
+        self._forma.setCurrentIndex(0)
+        self._rachunek.setText(RACHUNEK_ROLNIKA)
+        self._tytul.setText(tytul)
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(ZaplataRRDialog, "exec", _wypelnij_i_zatwierdz)
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_RR_ZAPLAC, timeout=10000):
+        ekran._przycisk_rr_zaplac.click()
+
+    okna = [w for w in zapadka_okien_bledu.statyczne if w.tytul == "Faktura VAT RR zapłacona"]
+    assert len(okna) == 1
+    assert prawo in okna[0].tekst
+    assert "Powód:" in okna[0].tekst
+    assert zwrot in okna[0].tekst
+
+
+@pytest.mark.parametrize("do_rozliczenia", [True, False])
+def test_korekta_rr_pokazuje_kwoty_przed_i_po_oraz_zdanie_o_rozliczeniu(
+    qtbot, watek_gotowy, pomost_zadan, zapadka_okien_bledu, do_rozliczenia
+):
+    """Korekta VAT RR pokazuje kwoty przed i po oraz, gdy faktura zapłacona z odliczeniem, zdanie o rozliczeniu
+    różnicy. Liczby ręcznie: 10 t po 1000 zł netto to 10000,00 i zwrot 700,00; korekta do 700 zł za tonę to 7000,00
+    i zwrot 490,00 (7 % z 7000). Przed poprawką okno mówiło tylko numer korekty."""
+    from eliczydlo.uslugi.vat_rr import WynikKorektyRR
+
+    cfg, watek, _sciezka_bazy = watek_gotowy
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    wynik = WynikKorektyRR(
+        id=2,
+        numer="RR/2026/0002",
+        netto_przed=Decimal("10000.00"),
+        netto_po=Decimal("7000.00"),
+        zwrot_przed=Decimal("700.00"),
+        zwrot_po=Decimal("490.00"),
+        kpir_wpis_id=7,
+        kpir_miesiac="2026-05",
+        do_rozliczenia=do_rozliczenia,
+        eksport=[],
+    )
+
+    watek.wynik_gotowy.emit(ekran_modul._POL_RR_KOREKTA, wynik)
+
+    okna = [w for w in zapadka_okien_bledu.statyczne if w.tytul == "Faktura VAT RR KOREKTA"]
+    assert len(okna) == 1
+    tekst = okna[0].tekst
+    assert "Netto 10000.00 zł → 7000.00 zł, zwrot 700.00 zł → 490.00 zł." in tekst
+    assert ("czeka na rozliczenie" in tekst) is do_rozliczenia
+
+
+def _zaznacz_wiersz(ekran, numer: str) -> None:
+    for indeks in range(ekran._tabela_rr.rowCount()):
+        if ekran._tabela_rr.item(indeks, 0).text() == numer:
+            ekran._tabela_rr.selectRow(indeks)
+            return
+    raise AssertionError(f"Brak wiersza {numer} w tabeli VAT RR")
+
+
+def _zaloz_zaplacona_korekte(cfg, sciezka_bazy) -> int:
+    """Faktura RR/2026/0001 (10 t po 1000 zł, zwrot 700 zł) zapłacona przelewem z tytułem, czyli z odliczeniem,
+    i korekta RR/2026/0002 z 05.05.2026 do 700 zł za tonę (7000 zł netto, zwrot 490 zł). Przez te same adaptery co okno.
+    Zwraca id korekty."""
+    faktura_id = _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    conn = db.polacz(sciezka_bazy)
+    try:
+        adaptery.zaplac_fakture_rr(
+            cfg,
+            conn,
+            faktura_rr_id=faktura_id,
+            data_zaplaty=date(2026, 4, 20),
+            forma="przelew",
+            rachunek=RACHUNEK_ROLNIKA,
+            tytul_przelewu="Zapłata faktury VAT RR/2026/0001 z 15.04.2026",
+            kontekst=kontekst_testowy("okno RR: zapłata przed korektą"),
+        )
+        korekta = adaptery.skoryguj_fakture_rr(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("okno RR: korekta po zapłacie"),
+            faktura_rr_id=faktura_id,
+            data_wystawienia_korekty=date(2026, 5, 5),
+            ilosc="10",
+            cena="700",
+            oczywista_omylka=False,
+        )
+        return korekta.id
+    finally:
+        conn.close()
+
+
+def _rozliczenie_z_dniem(dzien: QDate):
+    """Zastępuje `exec` dialogu rozliczenia: wpisuje dzień, rachunek i tytuł i zatwierdza."""
+
+    def _wypelnij_i_zatwierdz(self) -> QDialog.DialogCode:
+        self._data_przeplywu.setDate(dzien)
+        self._rachunek.setText(RACHUNEK_ROLNIKA)
+        self._tytul.setText("Zwrot z korekty VAT RR/2026/0002 z 05.05.2026")
+        return QDialog.DialogCode.Accepted
+
+    return _wypelnij_i_zatwierdz
+
+
+def test_odmowa_korekty_rr_kliknieciem_zdejmuje_zaslone_i_odblokowuje_ekran(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    # Korekta z datą przed fakturą to odmowa domeny. Po kliknięciu zasłona ma zejść, a przycisk korekty działać dalej.
+    cfg, watek, sciezka_bazy = watek_gotowy
+    faktura_id = _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela_rr.selectRow(0)
+    monkeypatch.setattr(KorektaRRDialog, "exec", lambda self: QDialog.DialogCode.Accepted)
+    monkeypatch.setattr(
+        KorektaRRDialog,
+        "parametry",
+        lambda self: {
+            "faktura_rr_id": faktura_id,
+            "data_wystawienia_korekty": date(2026, 4, 1),
+            "ilosc": "10",
+            "cena": "100",
+            "oczywista_omylka": False,
+            "przyczyna": None,
+        },
+    )
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_rr_korekta.click()
+
+    assert len(zapadka_okien_bledu) == 1
+    assert "przed fakturą" in zapadka_okien_bledu[0].tekst
+    assert not ekran._zajety
+    assert ekran._zaslona.isHidden()
+    ekran._tabela_rr.selectRow(0)
+    assert ekran._przycisk_rr_korekta.isEnabled()
+
+
+def test_formularz_korekty_rr_nie_pyta_o_dzien_przeplywu(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    faktura_id = _zaloz_rolnika_i_fakture(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    ekran._tabela_rr.selectRow(0)
+    dialog = KorektaRRDialog(ekran._zaznaczony_rr())
+    qtbot.addWidget(dialog)
+
+    assert not dialog._ok.isEnabled()
+    dialog._data_korekty.setDate(QDate(2026, 5, 5))
+    dialog._ilosc.setText("10")
+    dialog._cena.setText("700")
+    assert not dialog._ok.isEnabled()
+    dialog._omylka.setCurrentIndex(1)
+    assert dialog._ok.isEnabled()
+    assert dialog.parametry() == {
+        "faktura_rr_id": faktura_id,
+        "data_wystawienia_korekty": date(2026, 5, 5),
+        "ilosc": "10",
+        "cena": "700",
+        "oczywista_omylka": False,
+        "przyczyna": None,
+    }
+
+
+def test_dialog_rozliczenia_korekty_czeka_na_dzien_i_dokument(qtbot, watek_gotowy, pomost_zadan):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_zaplacona_korekte(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    _zaznacz_wiersz(ekran, "RR/2026/0002")
+    korekta = ekran._zaznaczony_rr()
+    dialog = RozliczenieKorektyRRDialog(korekta)
+    qtbot.addWidget(dialog)
+
+    assert not dialog._ok.isEnabled()
+    dialog._data_przeplywu.setDate(QDate(2026, 5, 10))
+    assert not dialog._ok.isEnabled()
+    dialog._dokument.setText("PRZ-2026-0007")
+    assert dialog._ok.isEnabled()
+    assert dialog.parametry() == {
+        "korekta_id": korekta.id,
+        "data_przeplywu": date(2026, 5, 10),
+        "rachunek": None,
+        "tytul_przelewu": None,
+        "dokument_zaplaty": "PRZ-2026-0007",
+    }
+
+
+def test_rozliczenie_korekty_rr_przekazuje_dzien_rachunek_i_tytul_do_adaptera(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
+):
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_zaplacona_korekte(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    _zaznacz_wiersz(ekran, "RR/2026/0002")
+    assert ekran._przycisk_rr_rozlicz_korekte.isEnabled()
+    monkeypatch.setattr(RozliczenieKorektyRRDialog, "exec", _rozliczenie_z_dniem(QDate(2026, 5, 10)))
+
+    with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_RR_ROZLICZ_KOREKTE, timeout=10000):
+        ekran._przycisk_rr_rozlicz_korekte.click()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        rozliczona = tuple(
+            conn.execute(
+                "SELECT data_przeplywu, rozliczenie_prawo, rozliczenie_rachunek FROM faktura_rr WHERE numer = 'RR/2026/0002'"
+            ).fetchone()
+        )
+        rejestr = [
+            tuple(w)
+            for w in conn.execute(
+                "SELECT okres, prawo_do_odliczenia FROM rejestr_vat_zakup WHERE dowod_zakupu = 'RR/2026/0002'"
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+    assert rozliczona == ("2026-05-10", 1, RACHUNEK_ROLNIKA)
+    assert rejestr == [("2026-05", "pelne")]
+
+
+def test_odmowa_rozliczenia_korekty_rr_pokazana_w_oknie(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    # Dzień przepływu przed korektą z 5.05.2026 to odmowa domeny. Okno ma ją pokazać i odblokować ekran.
+    cfg, watek, sciezka_bazy = watek_gotowy
+    _zaloz_zaplacona_korekte(cfg, sciezka_bazy)
+    ekran = _ekran(qtbot, cfg, watek, pomost_zadan)
+    _zaznacz_wiersz(ekran, "RR/2026/0002")
+    monkeypatch.setattr(RozliczenieKorektyRRDialog, "exec", _rozliczenie_z_dniem(QDate(2026, 5, 1)))
+
+    with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
+        ekran._przycisk_rr_rozlicz_korekte.click()
+
+    assert len(zapadka_okien_bledu) == 1
+    assert "przed korektą" in zapadka_okien_bledu[0].tekst
+    assert not ekran._zajety
+    assert ekran._zaslona.isHidden()
+    _zaznacz_wiersz(ekran, "RR/2026/0002")
+    assert ekran._przycisk_rr_rozlicz_korekte.isEnabled()

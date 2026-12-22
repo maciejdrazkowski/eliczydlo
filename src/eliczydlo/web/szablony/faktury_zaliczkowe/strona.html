@@ -35,6 +35,18 @@
     {{ pole("pozycja_cena_netto", "Cena netto zamówienia", tryb="decimal") }}
     {{ pole("pozycja_stawka_vat", "Stawka VAT") }}
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="zalacznik_15" value="tak"> Towar albo usługa z załącznika nr 15 (powyżej 15 000 zł brutto obowiązkowa podzielona płatność)</label></p>
+    <p class="pole"><label for="jst">Jednostka podrzędna JST (wybierz tak albo nie; program nie zgaduje)</label>
+      <select id="jst" name="jst"><option value="">(wybierz)</option><option value="tak">tak (faktura dla jednostki JST)</option><option value="nie">nie</option></select></p>
+    <p class="pole"><label for="jst_nip">NIP jednostki JST (przy tak; Podmiot3, rola 8)</label>
+      <input type="text" id="jst_nip" name="jst_nip" inputmode="numeric"></p>
+    <p class="pole"><label for="jst_nazwa">Nazwa jednostki JST (przy tak)</label>
+      <input type="text" id="jst_nazwa" name="jst_nazwa"></p>
+    <p class="pole"><label for="gv">Faktura dotyczy członka grupy VAT (wybierz tak albo nie; program nie zgaduje)</label>
+      <select id="gv" name="gv"><option value="">(wybierz)</option><option value="tak">tak (faktura dla członka grupy VAT)</option><option value="nie">nie</option></select></p>
+    <p class="pole"><label for="gv_nip">NIP członka grupy VAT (przy tak; Podmiot3, rola 10)</label>
+      <input type="text" id="gv_nip" name="gv_nip" inputmode="numeric"></p>
+    <p class="pole"><label for="gv_nazwa">Nazwa członka grupy VAT (przy tak)</label>
+      <input type="text" id="gv_nazwa" name="gv_nazwa"></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_budowlana" value="tak"> Usługa budowlana lub budowlano-montażowa</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_art19a_5pkt4" value="tak"> Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)</label></p>
     <p class="pole"><label class="zaznacz"><input type="checkbox" name="usluga_okresowa" value="tak"> Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży (koniec okresu)</label></p>
@@ -44,6 +56,8 @@
     <h3>Zaliczka (tylko dla ZAL)</h3>
     {{ pole("kwota_zaplaty", "Kwota otrzymanej zapłaty brutto", wymagane=False, tryb="decimal") }}
     {{ pole("stawka_zaliczki", "Stawka VAT zaliczki", wymagane=False) }}
+    <p class="pole"><label for="forma_zaplaty">Forma zapłaty zaliczki (ZAL w spółce; wymagana)</label>
+    <select id="forma_zaplaty" name="forma_zaplaty"><option value="" selected>— wybierz —</option><option value="rachunek">rachunek bieżący (130)</option><option value="kasa">kasa (100)</option><option value="mpp">mechanizm podzielonej płatności (VAT na 131, reszta na 130)</option></select></p>
     {{ pole("data_otrzymania", "Data otrzymania zapłaty (wymagana dla ZAL)", typ="date", wymagane=False) }}
     <h3>Zaliczki do rozliczenia (tylko dla ROZ)</h3>
     {{ pole("zaliczki", "Numery faktur zaliczkowych po przecinku, np. ZAL/2026/1", wymagane=False) }}
@@ -62,9 +76,8 @@
   <form method="post" action="/faktury-zaliczkowe/wykonanie" hx-post="/faktury-zaliczkowe/wykonanie" hx-target="#wynik-wykonanie">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_wykonania }}">
-    <p class="pole"><label for="wykonanie_zaliczka">Faktura zaliczkowa</label>
-    <select id="wykonanie_zaliczka" name="zaliczka" required>
-      <option value="" selected>— wybierz —</option>
+    <p class="pole"><label for="wykonanie_zaliczka">Faktury zaliczkowe (zaznacz jedną albo kilka tego samego zamówienia, Ctrl lub Cmd przy wyborze kilku)</label>
+    <select id="wykonanie_zaliczka" name="zaliczka" multiple size="4" required>
       {% for z in zaliczki_bez_przychodu %}<option value="{{ z.faktura_id }}">{{ z.numer }}{% if z.data_wystawienia %} z {{ z.data_wystawienia }}{% endif %}</option>{% endfor %}
     </select></p>
     {{ pole("data_wykonania", "Dzień wykonania zamówienia", typ="date") }}

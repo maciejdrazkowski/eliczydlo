@@ -8,13 +8,20 @@ umowa o pracę, PIT-2, KUP 250, stopa 1,67%).
 
 from __future__ import annotations
 
+import re
+from datetime import date
 from decimal import Decimal
 
+from eliczydlo.core import db
+from eliczydlo.klienci import sesja as sesja_bazy
+from eliczydlo.web.formaty import kwota_do_przelewu
+from eliczydlo.kpir import model as kpir_model
 from tests.conftest import czas_pracy_tak, kontekst_testowy
 from tests.test_place_lista import _ewidencja as _ewidencja_uslugi
 from tests.test_place_lista import _historia_12
 from tests.test_zus_kedu_platnika import _osoba
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tabele
 from tests.web.pomocnicze_ekranow import TOKEN, tekst_widoczny, wiersze
 from tests.web.pomocnicze_miesiaca import uruchom_cli
 
@@ -23,7 +30,7 @@ URL = "/lista-plac"
 KARTOTEKA = "/kartoteka-placowa"
 
 
-def _umowa(klient, csrf, token=TOKEN, *, od="2026-01-01") -> None:
+def _umowa(klient, csrf, token=TOKEN, *, od="2026-01-01", kup="podstawowe") -> None:
     dane = {
         "csrf": csrf,
         "token_operacji": token,
@@ -34,7 +41,7 @@ def _umowa(klient, csrf, token=TOKEN, *, od="2026-01-01") -> None:
         "wymiar_etatu": "1/1",
         "odplatnosc": "tak",
         "kod_tytulu": "011000",
-        "kup": "podstawowe",
+        "kup": kup,
         "pit2": "tak",
         "pit2_platnikow": "1",
         "wniosek_31c": "nie",
@@ -98,6 +105,14 @@ def _pozycja(klient, csrf, token, lista_id, umowa_id, brutto="6000,00", rachunek
     )
 
 
+def _wiersze_tabeli(html: str, naglowek: str) -> list[dict[str, str]]:
+    """Wiersze tabeli z kolumną `naglowek` jako słowniki: nagłówek kolumny -> tekst komórki."""
+    for tabela in tabele(html):
+        if naglowek in tabela[0]:
+            return [dict(zip(tabela[0], wiersz)) for wiersz in tabela[1:]]
+    raise AssertionError(f"Brak tabeli z kolumną {naglowek!r}")
+
+
 def _przygotuj_liste(klient, csrf, ustawienia) -> int:
     """Umowa, stopa, robocza lista z jedną pozycją 6000,00."""
     _umowa(klient, csrf)
@@ -114,11 +129,57 @@ def test_strona_listy_pokazuje_pozycje_z_kwotami_z_uslugi(klient, konto, csrf_se
     odp = klient.get(f"{URL}?lista={lista_id}")
 
     assert odp.status_code == 200
+    assert [w["Status"] for w in _wiersze_tabeli(odp.text, "Status")] == ["robocza"]
+    pozycje = _wiersze_tabeli(odp.text, "Koszt pracodawcy")
+    assert len(pozycje) == 1
+    zaliczka, koszt = wiersze(ustawienia, "SELECT zaliczka, koszt_pracodawcy FROM pozycja_listy_plac")[0]
+    assert pozycje[0]["Osoba"] == "Anna Testowa"
+    assert pozycje[0]["Brutto"] == "6000,00"
+    assert pozycje[0]["Netto"] == "4420,43"
+    assert pozycje[0]["Zaliczka"] == kwota_do_przelewu(Decimal(zaliczka))
+    assert pozycje[0]["Koszt pracodawcy"] == kwota_do_przelewu(Decimal(koszt))
+
+
+def test_objasnienie_ekwiwalentu_mowi_o_miesiacu_nabycia_prawa_do_ekwiwalentu(klient, konto, csrf_sesji, ustawienia):
+    """§ 15 rozporządzenia urlopowego: stałe składniki bierze się z miesiąca nabycia prawa do ekwiwalentu, czyli
+    co do zasady z miesiąca ustania umowy. Stary napis mówił o miesiącu nabycia prawa do urlopu, a to inna data."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+
+    odp = klient.get(f"{URL}?lista={lista_id}")
+
+    assert odp.status_code == 200
+    assert "stałe składniki z miesiąca nabycia prawa do ekwiwalentu (miesiąc ustania umowy)" in odp.text
+    assert "stałe składniki z miesiąca nabycia prawa do urlopu" not in odp.text
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_pozycja_zlecenia_bez_kwoty_naleznosci_to_odmowa_z_polem_do_uzupelnienia(
+    klient, konto, csrf_sesji, ustawienia
+):
+    # Zlecenie bez kwoty należności z umowy i bez odpowiedzi „nieokreślona”: pozycja odmawia i wskazuje,
+    # gdzie wpisać kwotę (Kartoteka płacowa, umowa), a wiersz nie powstaje. Ręcznie: brak kwoty, więc ryczałt 12 %
+    # i skala nie mają podstawy; program nie wybiera stawki.
+    odp = klient.post(
+        f"{KARTOTEKA}/umowa",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "zl", "imie": "Anna", "nazwisko": "Testowa",
+            "pesel": PESEL, "rodzaj": "umowa_zlecenia", "odplatnosc": "tak", "kod_tytulu": "041100",
+            "kup": "procent20", "pit2": "nie", "ppk": "nie_uczestniczy",
+            "pit2_platnikow": "1", "wniosek_31c": "nie",
+            "obowiazuje_od": "2026-01-01", "obowiazuje_do": "",
+        },
+    )
+    assert "Zapisano umowę" in odp.text, odp.text
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+
+    odp = _pozycja(klient, csrf_sesji, TOKEN + "p", lista_id, _id_umowy(ustawienia), brutto="3000,00", godziny="90")
+
+    assert "komunikat-blad" in odp.text, odp.text
     tekst = tekst_widoczny(odp.text)
-    assert "Anna Testowa" in tekst
-    assert "6000,00" in tekst
-    assert "4420,43" in tekst
-    assert "robocza" in tekst
+    assert "nie ma kwoty należności" in tekst
+    assert "--naleznosc KWOTA" in tekst and "--naleznosc-nieokreslona" in tekst
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac") == [(0,)]
 
 
 @pokrywa_mutacje("utworz_liste_plac")
@@ -184,6 +245,47 @@ def test_nieobecnosc_331_ze_strony_i_z_cli_to_ten_sam_wiersz(
     ) == [
         (anna, "331", "2026-11-01", "2026-11-10", 10, "1600.00"),
         (jan, "331", "2026-11-01", "2026-11-10", 10, "1600.00"),
+    ]
+
+
+@pokrywa_mutacje("dodaj_nieobecnosc_listy_plac")
+def test_zwykla_choroba_z_pustym_polem_podstawy_zapisuje_sie_bez_wymagania(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """„Podstawa przejęta od płatnika” jest potrzebna tylko przy kontynuacji. Zwykła choroba zostawia pole puste:
+    przeglądarka go nie wymaga (w znaczniku nie ma `required`), a nieobecność zapisuje się z podstawą z 12 list."""
+    _umowa(klient, csrf_sesji, od="2025-01-01")
+    _stopa(klient, csrf_sesji)
+    kontekst = kontekst_testowy("zwykla choroba bez podstawy przejetej")
+    anna = _id_umowy(ustawienia)
+    _historia_12(ustawienia.cfg, baza_ksiegowa, kontekst, anna)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia, nieobecnosci="wystepuja")
+    _ewidencja_uslugi(ustawienia.cfg, baza_ksiegowa, kontekst, lista_id, anna)
+    baza_ksiegowa.commit()
+
+    html = klient.get(f"{URL}?lista={lista_id}").text
+    znacznik = re.search(r'<input[^>]*name="podstawa_przejeta"[^>]*>', html)
+    assert znacznik is not None
+    assert "required" not in znacznik.group(0)
+
+    odp = klient.post(
+        f"{URL}/nieobecnosc",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "n",
+            "lista_id": str(lista_id),
+            "umowa_id": str(anna),
+            "okres_od": "2026-11-01",
+            "okres_do": "2026-11-10",
+            "przyczyna": "brak",
+            "czas_pracy": czas_pracy_tak("2026-11"),
+            "dni_u_innych": "0",
+            "podstawa_przejeta": "",
+        },
+    )
+    assert "Dopisano nieobecność" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT kod_swiadczenia, liczba_dni, kwota FROM nieobecnosc_listy_plac") == [
+        ("331", 10, "1600.00")
     ]
 
 
@@ -328,6 +430,23 @@ def test_usuniecie_pozycji_roboczej_listy_i_odmowa_dla_zatwierdzonej(klient, kon
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [(1,)]
 
 
+@pokrywa_mutacje("ustaw_rodzaj_pozycji_listy_plac")
+def test_rodzaj_pozycji_z_strony_odmawia_gdy_rodzaj_jest_zapisany(klient, konto, csrf_sesji, ustawienia):
+    """Pozycja ma rodzaj z chwili naliczenia, więc strona go nie nadpisuje: odmowa, a rodzaj w bazie zostaje."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    # Pozycja z `_przygotuj_liste` jest jedyna: druga pozycja tej samej umowy na tej liście to odmowa (UNIQUE).
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    rodzaj_przed = wiersze(ustawienia, "SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,))
+
+    odp = klient.post(
+        f"{URL}/pozycja-rodzaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "rp2", "pozycja_id": str(pozycja_id), "rodzaj": "umowa_zlecenia"},
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "ma już rodzaj" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT rodzaj_umowy FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == rodzaj_przed
+
+
 @pokrywa_mutacje("usun_liste_plac")
 def test_usuniecie_roboczej_listy_w_bazie_i_odmowa_zatwierdzonej(klient, konto, csrf_sesji, ustawienia):
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
@@ -390,10 +509,12 @@ def test_zaksieguj_robocza_lista_to_odmowa_bez_dekretu_i_wpisu(klient, konto, cs
 
 
 @pokrywa_mutacje("zaksieguj_liste_plac")
-def test_zaksieguj_zatwierdzona_lista_zapisuje_wpis_kpir_z_brutto(klient, konto, csrf_sesji, ustawienia):
+def test_zaksieguj_zatwierdzona_lista_zapisuje_wpis_kpir_z_brutto(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     """Udane księgowanie ze strony w torze KPiR (`forma_prawna` = jdg). Pracownik 6000,00 z wypłatą 2026-12-10
     mieści się w terminie, więc wpis idzie na miesiąc należności (art. 22 ust. 6ba u.p.d.o.f.), z datą
     2026-11-30. Kol. 14 to brutto pozycji: 6000,00, bez liczenia. Zły argument adaptera nie zapisałby tego wiersza."""
+    # Księgowanie listy wymaga remanentu początkowego roku (pozycja 1 księgi). Remanent zerowy jest dopuszczalny.
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 4), wartosc=Decimal("0"))
     lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
     odp = klient.post(
         f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zz"}
@@ -414,6 +535,42 @@ def test_zaksieguj_zatwierdzona_lista_zapisuje_wpis_kpir_z_brutto(klient, konto,
         (lista_id,),
     )
     assert [(data, Decimal(kwota)) for data, kwota in wpisy] == [("2026-11-30", Decimal("6000"))]
+
+
+@pokrywa_mutacje("zaksieguj_liste_plac")
+def test_zaksieguj_po_odmowie_poprawiony_identyfikator_z_tym_samym_tokenem_zapisuje_wpis(
+    klient, konto, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Pusty identyfikator listy to odmowa przed księgowaniem, więc ten sam token wykonuje poprawione zaksięgowanie.
+    Ponowne wysłanie tych samych danych nie dopisuje drugiego wpisu KPiR."""
+    # Księgowanie listy wymaga remanentu początkowego roku (pozycja 1 księgi). Remanent zerowy jest dopuszczalny.
+    kpir_model.zapisz_remanent_poczatkowy(baza_ksiegowa, rok=2026, data_spisu=date(2026, 1, 4), wartosc=Decimal("0"))
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = klient.post(
+        f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zz"}
+    )
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN + "zk-po-odmowie"}
+
+    odmowa = klient.post(f"{URL}/zaksieguj", data={**dane, "lista_id": ""})
+    assert "komunikat-blad" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT kpir_wpis_pracownikow_id FROM lista_plac WHERE id = ?", (lista_id,)) == [
+        (None,)
+    ]
+
+    poprawka = klient.post(f"{URL}/zaksieguj", data={**dane, "lista_id": str(lista_id)})
+    assert "Zaksięgowano listę płac" in poprawka.text, poprawka.text
+    wpisy = wiersze(
+        ustawienia,
+        "SELECT k.data_zdarzenia, k.kol14_wynagrodzenia FROM lista_plac AS l "
+        "JOIN kpir_wpis AS k ON k.id = l.kpir_wpis_pracownikow_id WHERE l.id = ?",
+        (lista_id,),
+    )
+    assert [(data, Decimal(kwota)) for data, kwota in wpisy] == [("2026-11-30", Decimal("6000"))]
+    przed = wiersze(ustawienia, "SELECT COUNT(*) FROM kpir_wpis")
+
+    klient.post(f"{URL}/zaksieguj", data={**dane, "lista_id": str(lista_id)})
+    assert wiersze(ustawienia, "SELECT COUNT(*) FROM kpir_wpis") == przed
 
 
 def test_pusty_identyfikator_listy_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
@@ -444,8 +601,8 @@ def test_pole_godzin_idzie_do_uslugi_a_formularz_nie_ma_podstawy_z_etatu(klient,
     assert wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac") == []
 
 
-def test_pozycja_ze_strony_z_natura_samochodem_i_autorskimi(klient, konto, csrf_sesji, ustawienia):
-    """Strona wpisuje natura, samochód i udział autorski tą samą drogą co CLI: wiersz ma kwoty z usługi."""
+def test_pozycja_ze_strony_z_natura_i_samochodem(klient, konto, csrf_sesji, ustawienia):
+    """Strona wpisuje natura i samochód tą samą drogą co CLI: wiersz ma kwoty z usługi."""
     _umowa(klient, csrf_sesji)
     _stopa(klient, csrf_sesji)
     lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
@@ -466,6 +623,38 @@ def test_pozycja_ze_strony_z_natura_samochodem_i_autorskimi(klient, konto, csrf_
     )
     assert "Dodano pozycję" in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT natura FROM pozycja_listy_plac") == [("383.33",)]
+
+
+@pokrywa_mutacje("dodaj_pozycje_listy_plac")
+def test_pozycja_ze_strony_z_udzialem_autorskim_liczy_kup_tworcy(klient, konto, csrf_sesji, ustawienia):
+    """Umowa o pracę z KUP „tworca” i 1000,00 z praw autorskich z 6000,00 brutto. Ręcznie: składki E/R/C
+    13,71 % (9,76 + 1,5 + 2,45) od 6000 = 822,60; z części autorskiej 822,60 × 1000 / 6000 = 137,10. KUP twórcy
+    (1000 − 137,10) × 50 % = 431,45, KUP stały 250 z reszty 5000. KUP razem 681,45. Podstawa PIT
+    6000 − 822,60 − 681,45 = 4495,95 → 4496; 12 % = 539,52 → 540; pomniejszenie PIT-2 300 → zaliczka 240.
+    Zdrowotna 9 % × (6000 − 822,60) = 465,97, zaliczka z art. 83 nie zmniejsza jej (limit 465,97). Netto
+    6000 − 822,60 − 465,97 − 240 = 4471,43. Bez udziału autorskiego w pozycji KUP byłby 250, zaliczka 291
+    i netto 4420,43.
+    """
+    _umowa(klient, csrf_sesji, kup="tworca")
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "autorskie": "1000,00",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    wiersz = wiersze(ustawienia, "SELECT kup, zaliczka, netto FROM pozycja_listy_plac")
+    assert [(Decimal(kup), Decimal(zal), Decimal(netto)) for kup, zal, netto in wiersz] == [
+        (Decimal("681.45"), Decimal("240"), Decimal("4471.43"))
+    ]
 
 
 @pokrywa_mutacje("dodaj_pozycje_listy_plac")
@@ -528,15 +717,16 @@ def test_pozycja_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, konto, csrf_s
     assert wiersze(ustawienia, "SELECT netto FROM pozycja_listy_plac") == [("4420.43",)]
 
 
-def test_udana_pozycja_przeladowuje_widok_i_daje_nowy_token(klient, konto, csrf_sesji, ustawienia):
-    """Po udanym dodaniu pozycji odpowiedź przeładowuje widok (HX-Refresh): formularz dostaje nowy token,
-    a kolejne wysłanie z innymi danymi jest nowym zapisem, nie powtórką pierwszego."""
+def test_udana_pozycja_zostaje_na_ekranie_z_odsylaczem(klient, konto, csrf_sesji, ustawienia):
+    """Potwierdzenie z numerem listy i kwotami nie przeładowuje widoku: przeładowanie zgubiłoby wynik, więc zostaje
+    na ekranie z odsyłaczem „Odśwież widok” do tej samej listy."""
     _umowa(klient, csrf_sesji)
     _stopa(klient, csrf_sesji)
     lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
     odp = _pozycja(klient, csrf_sesji, TOKEN + "h", lista_id, _id_umowy(ustawienia))
     assert "Dodano pozycję" in odp.text, odp.text
-    assert odp.headers.get("HX-Refresh") == "true"
+    assert "HX-Refresh" not in odp.headers
+    assert f'href="{URL}?lista={lista_id}"' in odp.text
 
 
 def test_pozycja_na_starszej_liscie_odsyla_do_niej_a_nie_do_najnowszej(klient, konto, csrf_sesji, ustawienia):
@@ -569,3 +759,88 @@ def test_przycisk_zatwierdzenia_nazywa_liste_numerem_i_miesiacem(klient, konto, 
     odp = klient.get(f"{URL}?lista={lista_id}")
 
     assert "Zatwierdź listę nr 11/2026 za 2026-11" in odp.text
+
+
+def test_strona_pokazuje_rodzaj_pozycji_a_brak_z_numerem_i_osobne_pole_numeru(klient, konto, csrf_sesji, ustawienia):
+    """Uwagi 14 i 18 (strona). Kolumna „Rodzaj” pokazuje rodzaj pozycji. Pozycja bez rodzaju (sprzed migracji 0343)
+    pokazuje „brak (wpisz), pozycja nr N”. Formularz wpisu rodzaju ma pole numeru z prefiksem `rodzaj-`, a na stronie
+    jest jedno pole o id `pozycja_id` (formularz usuwania), nie dwa."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    polaczenie = db.polacz(ustawienia.cfg.sciezka("baza_danych"))
+    try:
+        polaczenie.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL WHERE id = ?", (pozycja_id,))
+        polaczenie.commit()
+    finally:
+        polaczenie.close()
+
+    strona = klient.get(f"{URL}?lista={lista_id}")
+
+    assert f"brak (wpisz), pozycja nr {pozycja_id}" in strona.text
+    assert strona.text.count('id="pozycja_id"') == 1, strona.text
+    assert 'id="rodzaj-pozycja_id"' in strona.text
+
+
+def test_przycisk_zaksiegowania_nazywa_zatwierdzona_liste_numerem_i_miesiacem(klient, konto, csrf_sesji, ustawienia):
+    """Przycisk „Zaksięguj” ma ten sam wzór nazwy co „Zatwierdź” (numer i miesiąc listy z widoku), więc po zatwierdzeniu pokazuje to samo."""
+    lista_id = _przygotuj_liste(klient, csrf_sesji, ustawienia)
+    odp = klient.post(f"{URL}/zatwierdz", data={"csrf": csrf_sesji, "lista_id": str(lista_id), "token_operacji": TOKEN + "zk"})
+    assert "Zatwierdzono listę płac" in odp.text, odp.text
+
+    odp = klient.get(f"{URL}?lista={lista_id}")
+
+    assert "Zaksięguj listę nr 11/2026 za 2026-11" in odp.text
+
+
+def _udaj_pozycje_sprzed_0343(ustawienia, pozycja_id: int) -> None:
+    """Pozycja sprzed migracji 0343 ma `autorskie` = 0, a KUP z praw autorskich zostaje (liczył się przy naliczeniu)."""
+    conn = sesja_bazy.otworz_baze(ustawienia.cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        conn.execute("UPDATE pozycja_listy_plac SET autorskie = '0' WHERE id = ?", (pozycja_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+@pokrywa_mutacje("ustaw_autorskie_pozycji_listy_plac")
+def test_brutto_z_praw_autorskich_ze_strony_wpisuje_kwote_i_odmawia_ponad_brutto(klient, konto, csrf_sesji, ustawienia):
+    """Pozycja 6000,00 z KUP twórcy, brutto z praw autorskich zerowane jak po migracji 0343. Ponad brutto pozycji
+    (7000,00) to odmowa bez śladu; 1000,00 zapisuje się w `autorskie` i w dzienniku z dawną wartością zero."""
+    _umowa(klient, csrf_sesji, kup="tworca")
+    _stopa(klient, csrf_sesji)
+    lista_id = _utworz(klient, csrf_sesji, TOKEN + "u", ustawienia)
+    odp = klient.post(
+        f"{URL}/pozycja",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "p",
+            "lista_id": str(lista_id),
+            "umowa_id": str(_id_umowy(ustawienia)),
+            "brutto": "6000,00",
+            "data_rachunku": "",
+            "autorskie": "1000,00",
+        },
+    )
+    assert "Dodano pozycję" in odp.text, odp.text
+    pozycja_id = wiersze(ustawienia, "SELECT id FROM pozycja_listy_plac")[0][0]
+    _udaj_pozycje_sprzed_0343(ustawienia, pozycja_id)
+
+    odp = klient.post(
+        f"{URL}/pozycja-autorskie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pa1", "pozycja_id": str(pozycja_id), "kwota": "7000,00"},
+    )
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "jest większe od brutto pozycji" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [("0",)]
+
+    odp = klient.post(
+        f"{URL}/pozycja-autorskie",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN + "pa2", "pozycja_id": str(pozycja_id), "kwota": "1000,00"},
+    )
+    assert "Wpisano brutto z praw autorskich" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT autorskie FROM pozycja_listy_plac WHERE id = ?", (pozycja_id,)) == [("1000.00",)]
+    assert wiersze(
+        ustawienia,
+        "SELECT json_extract(dane_przed, '$.autorskie'), json_extract(dane_po, '$.autorskie') "
+        "FROM dziennik_zdarzen WHERE operacja = 'pozycja_listy_plac_autorskie'",
+    ) == [("0", "1000.00")]

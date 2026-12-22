@@ -33,6 +33,8 @@ from tests.conftest import NIP_TESTOWY, NIP_TESTOWY_SPOLKA, kontekst_testowy, oz
 
 ROK = 2026
 _WYNIK = Decimal("600.00")  # przychody 1000,00 netto minus usługa obca 400,00 netto
+_NIP_ODBIORCY = "1111111111"
+_NIP_DOSTAWCY = "2222222222"
 
 
 def _cfg(tmp_path, *, forma: str, nip: str) -> Konfiguracja:
@@ -53,8 +55,12 @@ def _cfg(tmp_path, *, forma: str, nip: str) -> Konfiguracja:
 
 
 def _zasiej_spolke(conn) -> None:
-    """Okres 2026 spółki z planem kont, polityką, bilansem otwarcia i trzema dekretami
-    (ten sam scenariusz co `test_ksiegi_zamkniecie.py::spolka`): wynik 600,00 zł na 860."""
+    """Okres 2026 spółki z planem kont, polityką, bilansem otwarcia i dwoma dekretami z rozrachunkami
+    (ten sam układ co CLI w `test_cli_ksiegi_zamkniecie.py::spolka`): wynik 600,00 zł na 860.
+
+    Należność i zobowiązanie idą na konta rozrachunkowe kontrahenta (200.NIP, 210.NIP) z otwartym rozrachunkiem:
+    zwykłe 200 i 210 bez rozrachunku dają rozjazd `rozrachunki_niezgodne_z_ksiega` w miesiącach od dekretu,
+    a bramka `polecenia.zamknij_okres` odmawia zamknięcia (w logu CI: 11 warunków)."""
     kontekst = kontekst_testowy("zasiew okresu spółki", nip=NIP_TESTOWY_SPOLKA)
     okres_id = uslugi_ksiegi.otworz_okres_obrotowy(
         conn,
@@ -99,9 +105,29 @@ def _zasiej_spolke(conn) -> None:
             pozycje=[PozycjaDekretu(konto_numer=k, strona=s, kwota=Decimal(kw)) for k, s, kw in pozycje],
         )
 
-    dekret(date(ROK, 3, 10), "Faktura sprzedaży 1/2026", [("200", "Wn", "1230.00"), ("700", "Ma", "1000.00"), ("221", "Ma", "230.00")])
-    dekret(date(ROK, 4, 5), "Faktura zakupu, usługa obca", [("402", "Wn", "400.00"), ("222", "Wn", "92.00"), ("210", "Ma", "492.00")])
-    dekret(date(ROK, 5, 20), "Wpłata odbiorcy", [("130", "Wn", "1230.00"), ("200", "Ma", "1230.00")])
+    konto_odbiorcy = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn, kontekst=kontekst, nip=_NIP_ODBIORCY, obowiazuje_od=date(ROK, 1, 1)
+    )
+    konto_dostawcy = uslugi_ksiegi.konto_rozrachunkowe_kontrahenta(
+        conn, kontekst=kontekst, nip=_NIP_DOSTAWCY, obowiazuje_od=date(ROK, 1, 1), konto_syntetyczne="210"
+    )
+    dekret(
+        date(ROK, 3, 10), "Faktura sprzedaży 1/2026",
+        [(konto_odbiorcy, "Wn", "1230.00"), ("700", "Ma", "1000.00"), ("221", "Ma", "230.00")],
+    )
+    dekret(
+        date(ROK, 4, 5), "Faktura zakupu, usługa obca",
+        [("402", "Wn", "400.00"), ("222", "Wn", "92.00"), (konto_dostawcy, "Ma", "492.00")],
+    )
+    for konto, opis, termin in (
+        (konto_odbiorcy, "Faktura sprzedaży 1/2026", date(ROK, 4, 10)),
+        (konto_dostawcy, "Faktura zakupu, usługa obca", date(ROK, 5, 5)),
+    ):
+        zapis_id = int(conn.execute(
+            "SELECT z.id FROM zapis z JOIN dekret d ON d.id = z.dekret_id WHERE z.konto_numer = ? AND d.opis = ?",
+            (konto, opis),
+        ).fetchone()[0])
+        uslugi_ksiegi.otworz_rozrachunek(conn, kontekst=kontekst, zapis_id=zapis_id, termin=termin)
 
 
 def _uruchom_watek(qtbot, pomost_zadan, tmp_path, *, forma: str, nip: str, przygotuj=None):
@@ -245,6 +271,348 @@ def test_okno_otwiera_zamyka_z_pieczecia_i_rozlicza_wynik_na_801(
         assert _saldo(zestawienie, "860") == Decimal("0")
         assert _saldo(zestawienie, "801") == -_WYNIK
         zestawienie.sprawdz()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0
+
+
+def _zasiej_okres_z_flaga(conn) -> None:
+    """Okres 1.01.2027–30.06.2028 po zmianie roku obrotowego (18 miesięcy), do poprawy w oknie."""
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy(reason="zasiew okresu z flagą", nip=NIP_TESTOWY_SPOLKA),
+        nazwa=str(ROK + 1),
+        data_od=date(ROK + 1, 1, 1),
+        data_do=date(ROK + 2, 6, 30),
+        podstawa="zmiana roku obrotowego (test)",
+        pierwszy_po_zmianie_roku=True,
+    )
+
+
+def test_okno_wypelnia_pola_okresem_i_zdejmuje_bledna_flage(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_flaga
+    )
+    komunikaty: list[tuple] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        okres_id = _wybierz_okres(ekran, str(ROK + 1))
+        # Wybór okresu wypełnia pola poprawy jego danymi: flaga i koniec 30.06 są na ekranie.
+        assert ekran._pole_pierwszy_po_zmianie.isChecked()
+        assert ekran._pole_do.wartosc() == date(ROK + 2, 6, 30)
+        assert ekran._pole_poczatek_roku.wartosc() is None
+
+        ekran._pole_do.setDate(QDate(ROK + 1, 12, 31))
+        ekran._pole_pierwszy_po_zmianie.setChecked(False)
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_POPRAW_OKRES, timeout=5000):
+            ekran._przycisk_popraw_okres.click()
+        qtbot.waitUntil(lambda: any("poprawiony" in str(a[2]) for a in komunikaty), timeout=5000)
+        assert _z_dysku(
+            sciezka_bazy,
+            lambda c: tuple(
+                c.execute("SELECT pierwszy_po_zmianie_roku, data_do FROM okres_obrotowy WHERE id = ?", (okres_id,)).fetchone()
+            ),
+        ) == (0, f"{ROK + 1}-12-31")
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_okno_zaklada_okres_do_polowy_miesiaca_z_podstawa_i_wypelnia_ja_przy_wyborze(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA)
+    nazwa = f"{ROK + 1} do przekształcenia"
+    monkeypatch.setattr(ekran_modul.QMessageBox, "question", lambda *a, **k: ekran_modul.QMessageBox.StandardButton.Yes)
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: None)
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        ekran._pole_nazwa_okresu.setText(nazwa)
+        ekran._pole_od.setDate(QDate(ROK + 1, 1, 1))
+        ekran._pole_do.setDate(QDate(ROK + 1, 6, 14))
+        ekran._combo_podstawa_zamkniecia.setCurrentIndex(ekran._combo_podstawa_zamkniecia.findData("przeksztalcenie"))
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_OTWORZ_OKRES, timeout=5000):
+            ekran._przycisk_otworz_okres.click()
+        qtbot.waitUntil(
+            lambda: _z_dysku(
+                sciezka_bazy,
+                lambda c: c.execute(
+                    "SELECT podstawa_zamkniecia FROM okres_obrotowy WHERE nazwa = ?", (nazwa,)
+                ).fetchone(),
+            ) == ("przeksztalcenie",),
+            timeout=5000,
+        )
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        _wybierz_okres(ekran, nazwa)
+        # Wybór okresu w liście wypełnia pole podstawy zamknięcia tym, co zapisano.
+        assert ekran._combo_podstawa_zamkniecia.currentData() == "przeksztalcenie"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0
+
+
+# Nazwa ma dokładnie 41 znaków: okno obcinało ją do 40 przy wypełnianiu pól z okresu.
+NAZWA_41 = "Okres obrotowy 2027 spolki testowej dlugi"
+NAZWA_Z_PODSTAWA = "2027 do przeksztalcenia"
+NAZWA_Z_POCZATKIEM = "2027/2028"
+
+
+def _zasiej_okres_z_dluga_nazwa(conn) -> None:
+    """Okres 1.01.2027–30.06.2027 z nazwą 41 znaków, do poprawy samej daty końca."""
+    assert len(NAZWA_41) == 41
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy(reason="zasiew okresu z długą nazwą", nip=NIP_TESTOWY_SPOLKA),
+        nazwa=NAZWA_41,
+        data_od=date(ROK + 1, 1, 1),
+        data_do=date(ROK + 1, 6, 30),
+    )
+
+
+def _zasiej_okres_z_podstawa(conn) -> None:
+    """Okres 1.01.2027–14.06.2027 z podstawą zamknięcia ksiąg: koniec w połowie miesiąca."""
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy(reason="zasiew okresu z podstawą", nip=NIP_TESTOWY_SPOLKA),
+        nazwa=NAZWA_Z_PODSTAWA,
+        data_od=date(ROK + 1, 1, 1),
+        data_do=date(ROK + 1, 6, 14),
+        podstawa_zamkniecia="przeksztalcenie",
+    )
+
+
+def _zasiej_okres_z_poczatkiem(conn) -> None:
+    """Okres 1.07.2027–30.06.2028 z przyjętym początkiem roku obrotowego 1.07.2027."""
+    uslugi_ksiegi.otworz_okres_obrotowy(
+        conn,
+        kontekst=kontekst_testowy(reason="zasiew okresu z początkiem roku", nip=NIP_TESTOWY_SPOLKA),
+        nazwa=NAZWA_Z_POCZATKIEM,
+        data_od=date(ROK + 1, 7, 1),
+        data_do=date(ROK + 2, 6, 30),
+        poczatek_roku_obrotowego=date(ROK + 1, 7, 1),
+    )
+
+
+def _asercja_pola_okresu_puste(ekran: EkranZamkniecia) -> None:
+    assert ekran._pole_nazwa_okresu.text() == ""
+    assert ekran._pole_od.wartosc() is None
+    assert ekran._pole_do.wartosc() is None
+    assert ekran._pole_podstawa_okresu.text() == ""
+    assert ekran._combo_podstawa_zamkniecia.currentData() is None
+    assert ekran._pole_pierwszy_po_zmianie.isChecked() is False
+    assert ekran._pole_poczatek_roku.wartosc() is None
+
+
+def test_okno_nie_obcina_nazwy_okresu_przy_poprawie_samej_daty(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_dluga_nazwa
+    )
+    komunikaty: list[tuple] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        okres_id = _wybierz_okres(ekran, NAZWA_41)
+        # Całe 41 znaków jest w polu nazwy, a poprawa zmienia tylko koniec okresu.
+        assert ekran._pole_nazwa_okresu.text() == NAZWA_41
+        ekran._pole_do.setDate(QDate(ROK + 1, 7, 31))
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_POPRAW_OKRES, timeout=5000):
+            ekran._przycisk_popraw_okres.click()
+        qtbot.waitUntil(lambda: any("poprawiony" in str(a[2]) for a in komunikaty), timeout=5000)
+        assert _z_dysku(
+            sciezka_bazy,
+            lambda c: tuple(
+                c.execute("SELECT nazwa, data_do FROM okres_obrotowy WHERE id = ?", (okres_id,)).fetchone()
+            ),
+        ) == (NAZWA_41, f"{ROK + 1}-07-31")
+        # Udana poprawa czyści pola okresu (DR3).
+        _asercja_pola_okresu_puste(ekran)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_wybor_okresu_czysci_pole_podstawa_i_wypelnia_podstawe_zamkniecia(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu
+):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_podstawa
+    )
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        ekran._pole_podstawa_okresu.setText("wpisany ręcznie")
+        _wybierz_okres(ekran, NAZWA_Z_PODSTAWA)
+        assert ekran._pole_podstawa_okresu.text() == ""
+        assert ekran._combo_podstawa_zamkniecia.currentData() == "przeksztalcenie"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_powrot_listy_i_zmiana_podmiotu_czysca_wszystkie_pola_okresu(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu
+):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_podstawa
+    )
+
+    def _ustaw_pola_recznie(ekran: EkranZamkniecia) -> None:
+        ekran._pole_poczatek_roku.setDate(QDate(ROK + 1, 1, 1))
+        ekran._pole_pierwszy_po_zmianie.setChecked(True)
+        ekran._pole_podstawa_okresu.setText("wpisany ręcznie")
+
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+
+        # Powrót listy na „— wybierz okres —” czyści pola.
+        _wybierz_okres(ekran, NAZWA_Z_PODSTAWA)
+        _ustaw_pola_recznie(ekran)
+        ekran._combo_okres.setCurrentIndex(0)
+        _asercja_pola_okresu_puste(ekran)
+
+        # Odświeżona lista wraca na „— wybierz okres —” bez sygnału, więc pola czyści ekran sam.
+        _wybierz_okres(ekran, NAZWA_Z_PODSTAWA)
+        _ustaw_pola_recznie(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.currentIndex() == 0, timeout=5000)
+        _asercja_pola_okresu_puste(ekran)
+
+        # Zmiana podmiotu czyści pola także wtedy, gdy okres był wybrany.
+        _wybierz_okres(ekran, NAZWA_Z_PODSTAWA)
+        _ustaw_pola_recznie(ekran)
+        ekran._podmiot_zmieniony(NIP_TESTOWY)
+        assert ekran._combo_okres.currentIndex() == 0
+        _asercja_pola_okresu_puste(ekran)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_wyczysc_zdejmuje_poczatek_roku_a_poprawa_zapisuje_brak(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu, monkeypatch
+):
+    cfg, watek, sciezka_bazy = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_poczatkiem
+    )
+    komunikaty: list[tuple] = []
+    monkeypatch.setattr(ekran_modul.QMessageBox, "information", lambda *a, **k: komunikaty.append(a))
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        okres_id = _wybierz_okres(ekran, NAZWA_Z_POCZATKIEM)
+        assert ekran._pole_poczatek_roku.wartosc() == date(ROK + 1, 7, 1)
+        ekran._przycisk_wyczysc_poczatek.click()
+        assert ekran._pole_poczatek_roku.wartosc() is None
+        with pomost_zadan.czekaj_na(qtbot, ekran_modul._POL_POPRAW_OKRES, timeout=5000):
+            ekran._przycisk_popraw_okres.click()
+        qtbot.waitUntil(lambda: any("poprawiony" in str(a[2]) for a in komunikaty), timeout=5000)
+        assert _z_dysku(
+            sciezka_bazy,
+            lambda c: c.execute(
+                "SELECT poczatek_roku_obrotowego FROM okres_obrotowy WHERE id = ?", (okres_id,)
+            ).fetchone()[0],
+        ) is None
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+    assert len(zapadka_okien_bledu) == 0
+
+
+def test_okno_pokazuje_podstawe_zamkniecia_na_liscie_okresow(
+    qtbot, tmp_path, pomost_zadan, zapadka_okien_bledu
+):
+    cfg, watek, _ = _uruchom_watek(
+        qtbot, pomost_zadan, tmp_path, forma="sp_zoo", nip=NIP_TESTOWY_SPOLKA, przygotuj=_zasiej_okres_z_podstawa
+    )
+    try:
+        ekran = EkranZamkniecia(cfg, watek, StanAplikacji(rok_domyslny=ROK, srodowisko_domyslne="test"))
+        qtbot.addWidget(ekran)
+        with pomost_zadan.czekaj_na(
+            qtbot,
+            ekran_modul._POL_MIESIACE_ROKU,
+            ekran_modul._POL_GOTOWOSC_ROKU,
+            ekran_modul._POL_OKRESY,
+            timeout=5000,
+        ):
+            ekran.odswiez()
+        qtbot.waitUntil(lambda: ekran._combo_okres.count() == 2, timeout=5000)
+        _wybierz_okres(ekran, NAZWA_Z_PODSTAWA)
+        assert ekran._combo_okres.currentText().endswith(", zamknięcie: przekształcenie)")
     finally:
         watek.zatrzymaj()
         watek.wait()

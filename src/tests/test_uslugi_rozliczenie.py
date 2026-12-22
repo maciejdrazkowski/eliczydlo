@@ -21,7 +21,7 @@ import pytest
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import zamkniecie as kpir_zamkniecie
-from eliczydlo.bledy import RozliczenieError
+from eliczydlo.bledy import NieprawidloweDaneError, RozliczenieError
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
 from eliczydlo.uslugi import rozliczenie
 from tests.conftest import kontekst_testowy, oznacz_podmiot
@@ -764,6 +764,20 @@ def test_kwota_przychodu_pochodzi_z_roku_wysylki_minus_dwa(conn, monkeypatch):
         _cfg_z_jpk({"kwota_przychodu_2025": "2000.00"}), conn, "2026-12"
     ).braki_konfiguracji
     assert not any("kwota_przychodu" in brak for brak in braki)
+
+
+def test_krok_4_odmowa_ewidencji_vat_blokuje_krok_zamiast_wyjatku(conn, monkeypatch):
+    """Uwaga E105: odmowa ewidencji VAT w kroku 4 (tu import usług bez prawa do odliczenia) ma dać „Zablokowane”
+    z treścią odmowy. Przed poprawką `odczyt_lub_powod` łapał tylko brak P_39, więc wyjątek wychodził z
+    `_stan_kroku_wyliczen_vat` i ze `stan_miesiaca`, a ekran rozliczenia padał."""
+    odmowa = "Import usług bez prawa do odliczenia: wybierz odliczenie przy fakturze."
+
+    def odmowa_vat(*_a, **_k):
+        raise NieprawidloweDaneError(odmowa, kod="rejestr_vat.import_uslug_bez_odliczenia")
+
+    monkeypatch.setattr(rozliczenie, "_kwoty_vat_wg_metody", odmowa_vat)
+
+    assert rozliczenie._stan_kroku_wyliczen_vat(_cfg(), conn, OKRES) == ("Zablokowane", odmowa)
 
 
 def test_krok_4_jdg_z_odmowa_pit_nie_jest_zakonczony(conn, monkeypatch):

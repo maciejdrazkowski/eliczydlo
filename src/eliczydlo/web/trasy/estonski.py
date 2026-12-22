@@ -120,8 +120,9 @@ def oswiadczenia(
         return Wynik((f"Zapisano odpowiedzi na warunki wejścia za okres od {okres_od.isoformat()}.",))
 
     return uruchom(
-        request, EKRAN, operacja="estonski_oswiadczenia", tytul=_TYTUL, token=token_operacji,
+        request, EKRAN, operacja="estonski_oswiadczenia", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        skrot_danych=True,
     )
 
 
@@ -145,8 +146,9 @@ def zawiadomienie(
         return Wynik((f"Zawiadomienie ZAW-RD zapisane: ryczałt od {zaw.okres_od.isoformat()}.",))
 
     return uruchom(
-        request, EKRAN, operacja="estonski_zawiadomienie", tytul=_TYTUL, token=token_operacji,
+        request, EKRAN, operacja="estonski_zawiadomienie", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -167,8 +169,9 @@ def status_stawki(
         ))
 
     return uruchom(
-        request, EKRAN, operacja="estonski_status", tytul=_TYTUL, token=token_operacji,
+        request, EKRAN, operacja="estonski_status", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -198,8 +201,9 @@ def podstawa(
         return Wynik(tuple(linie))
 
     return uruchom(
-        request, EKRAN, operacja="estonski_podstawa", tytul=_TYTUL, token=token_operacji,
+        request, EKRAN, operacja="estonski_podstawa", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        skrot_danych=True,
     )
 
 
@@ -217,8 +221,9 @@ def podstawa_usun(
         return Wynik((f"Pozycja nr {pozycja.id} usunięta; została w dzienniku zdarzeń.",))
 
     return uruchom(
-        request, EKRAN, operacja="estonski_podstawa_usun", tytul=_TYTUL, token=token_operacji,
+        request, EKRAN, operacja="estonski_podstawa_usun", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
     )
 
 
@@ -242,8 +247,9 @@ def zaplata(
         ))
 
     return uruchom(
-        request, EKRAN, operacja="estonski_zaplata", tytul=_TYTUL, token=token_operacji,
+        request, EKRAN, operacja="estonski_zaplata", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        skrot_danych=True,
     )
 
 
@@ -261,14 +267,17 @@ def wplata_cofnij(
         )
         return Wynik((
             (
-                f"Cofnięto wpłatę: pozycja nr {pozycja.id}, zapłacono "
+                f"Wpłata cofnięta: pozycja nr {pozycja.id}, zapłacono "
                 f"{formaty.kwota(kwota_groszy(pozycja.zaplacono_grosze))} z {formaty.kwota(kwota_groszy(pozycja.ryczalt_grosze))}."
             ),
         ))
 
+    # Cofnięcie nie niesie ostrzeżeń: wynik to potwierdzenie, więc widok przeładowuje się i pokazuje nowe kwoty.
     return uruchom(
-        request, EKRAN, operacja="estonski_wplata_cofnij", tytul=_TYTUL, token=token_operacji,
+        request, EKRAN, operacja="estonski_wplata_cofnij", odmowa_zwalnia_token=True, tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+        odswiez_sam=True,
+        skrot_danych=True,
     )
 
 

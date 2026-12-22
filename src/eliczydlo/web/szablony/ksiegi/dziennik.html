@@ -22,7 +22,8 @@
   <form method="post" action="/ksiegi/dziennik/osoba" hx-post="/ksiegi/dziennik/osoba" hx-target="#dziennik-osoba">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token }}">
-    <label>Osoba odpowiedzialna za zapisy od początku okresu <input type="text" name="nazwa" required></label>
+    <input type="hidden" name="okres_id" value="{{ okres_id }}">
+    <label>Osoba odpowiedzialna za zapisy od początku okresu {{ okres }} <input type="text" name="nazwa" required></label>
     <button type="submit">Wskaż osobę odpowiedzialną</button>
   </form>
   <div id="dziennik-osoba" aria-live="polite"></div>
@@ -36,7 +37,7 @@
   {% if okres %}
   <details class="sekcja">
     <summary>Nowy dekret</summary>
-    <p class="przytlumiony">Pozycje: strona Wn albo Ma i kwota; ujemna kwota to storno czerwone. Sumę Wn i Ma sprawdza usługa: dekret niezbilansowany jest odmawiany i nie zostawia wiersza. Puste wiersze pozycji są pomijane.</p>
+    <p class="przytlumiony">Pozycje: strona Wn albo Ma i kwota; ujemna kwota to storno czerwone. Sumę Wn i Ma sprawdza usługa: dekret niezbilansowany jest odmawiany i nie zostawia wiersza. Puste wiersze pozycji są pomijane. Pozycji jest sześć; „Dodaj pozycję” dokłada kolejną.</p>
     {% call formularz("/ksiegi/dziennik/zaksieguj", "wynik-zaksieguj", token_zaksieguj, "Zaksięguj dekret") %}
       {{ pole("data_operacji_tekst", "Data operacji (ona wyznacza okres)", typ="date") }}
       {{ pole("data_zaksiegowania_tekst", "Data zaksięgowania", typ="date") }}
@@ -47,15 +48,12 @@
       {{ pole("wykaz_dowodow", "Wykaz dowodów zbiorczych (opcjonalnie)", wymagane=False) }}
       {{ pole("numer_dowodu", "Numer dowodu bez dokumentu w kartotece (opcjonalnie)", wymagane=False) }}
       {{ pole("data_dowodu_tekst", "Data dowodu, gdy inna niż operacji (RRRR-MM-DD, opcjonalnie)", wymagane=False) }}
+      <div id="pozycje-dekretu">
       {% for numer in numery_pozycji %}
-      <fieldset class="pole">
-        <legend>Pozycja {{ numer }}</legend>
-        <label>Konto <input type="text" name="konto" autocomplete="off"></label>
-        <label>Strona <select name="strona"><option value="">— wybierz —</option><option value="Wn">Wn</option><option value="Ma">Ma</option></select></label>
-        <label>Kwota <input type="text" name="kwota" inputmode="decimal" autocomplete="off"></label>
-        <label>Opis <input type="text" name="opis" autocomplete="off"></label>
-      </fieldset>
+      {% with z_opisem=True %}{% include "ksiegi/_pozycja.html" %}{% endwith %}
       {% endfor %}
+      </div>
+      <button type="button" class="drugorzedny" hx-get="/ksiegi/dziennik/pozycja?z_opisem=1" hx-include="#pozycje-dekretu [name='numer_pozycji']" hx-target="#pozycje-dekretu" hx-swap="beforeend">Dodaj pozycję</button>
     {% endcall %}
   </details>
 
@@ -69,9 +67,21 @@
     {% endcall %}
   </details>
 
+  {% if bilans_dostepny %}
+  <details class="sekcja">
+    <summary>Uzupełnij dowód zatwierdzonego dekretu</summary>
+    <p class="przytlumiony">Dla dekretu bez numeru dowodu albo z typem bez numeru. Wszystkie trzy pola są wymagane. Pole, które dekret ma już wypełnione, musi mieć tę samą wartość. Kwoty, konta i daty zostają bez zmian.</p>
+    {% call formularz("/ksiegi/dziennik/dowod", "wynik-dowod", token_dowod, "Uzupełnij dowód") %}
+      {{ pole("dekret", "ID dekretu", typ="number", podpowiedz="z pierwszej kolumny tabeli") }}
+      {{ pole("numer_dowodu", "Numer dowodu", podpowiedz="np. FV/77") }}
+      {{ pole("data_dowodu_tekst", "Data dowodu", typ="date") }}
+      {{ wybor("typ_dowodu", "Typ dowodu", wybory_dowodu, radio_do=0, pusta="— wybierz —") }}
+    {% endcall %}
+  </details>
+
   <details class="sekcja">
     <summary>Wycofanie wiersza VAT po stornie</summary>
-    <p class="przytlumiony">Storno dekretu zostawia wiersz rejestru VAT zakupu, bo JPK za jego okres mogł już pójść. Ten krok zdejmuje wiersz po stornie; najpierw storno powyżej, potem wycofanie z tym samym ID dekretu. Treść wiersza idzie do dziennika.</p>
+    <p class="przytlumiony">Storno dekretu zostawia wiersz rejestru VAT zakupu, bo JPK za jego okres mógł już pójść. Ten krok zdejmuje wiersz po stornie; najpierw storno powyżej, potem wycofanie z tym samym ID dekretu. Treść wiersza idzie do dziennika.</p>
     {% call formularz("/ksiegi/dziennik/wycofaj-vat", "wynik-wycofaj-vat", token_wycofaj_vat, "Wycofaj wiersz VAT") %}
       {{ pole("dekret", "ID stornowanego dekretu", typ="number", podpowiedz="ten sam numer, co przy stornie") }}
     {% endcall %}
@@ -79,20 +89,21 @@
 
   <details class="sekcja">
     <summary>Bilans otwarcia</summary>
-    <p class="przytlumiony">Tylko w PIERWSZYM okresie spółki, jako pierwszy dekret: aktywa po Wn, pasywa po Ma. Suma musi się domykać, inaczej usługa odmawia. Puste wiersze są pomijane.</p>
+    <p class="przytlumiony">Tylko w PIERWSZYM okresie spółki, jako pierwszy dekret: aktywa po Wn, pasywa po Ma. Suma musi się domykać, inaczej usługa odmawia. Puste wiersze są pomijane; „Dodaj pozycję” dokłada kolejną, gdy kont jest więcej niż sześć.</p>
     {% call formularz("/ksiegi/dziennik/bilans-otwarcia", "wynik-bilans", token_bilans, "Zaksięguj bilans otwarcia") %}
       <input type="hidden" name="okres" value="{{ okres_id }}">
       {{ pole("opis_bilansu", "Opis bilansu (opcjonalnie)", wymagane=False, podpowiedz="pusty: Bilans otwarcia") }}
+      <div id="pozycje-bilans">
       {% for numer in numery_pozycji %}
-      <fieldset class="pole">
-        <legend>Pozycja {{ numer }}</legend>
-        <label>Konto <input type="text" name="konto" autocomplete="off"></label>
-        <label>Strona <select name="strona"><option value="">— wybierz —</option><option value="Wn">Wn</option><option value="Ma">Ma</option></select></label>
-        <label>Kwota <input type="text" name="kwota" inputmode="decimal" autocomplete="off"></label>
-      </fieldset>
+      {% with z_opisem=False %}{% include "ksiegi/_pozycja.html" %}{% endwith %}
       {% endfor %}
+      </div>
+      <button type="button" class="drugorzedny" hx-get="/ksiegi/dziennik/pozycja" hx-include="#pozycje-bilans [name='numer_pozycji']" hx-target="#pozycje-bilans" hx-swap="beforeend">Dodaj pozycję</button>
     {% endcall %}
   </details>
+  {% else %}
+  <p class="przytlumiony">Bilans otwarcia wpisuje się tylko do pierwszego okresu spółki. Ten okres nie jest pierwszy, a jego saldo otwarcia przenosi się z poprzedniego okresu.</p>
+  {% endif %}
   {% endif %}
 
   <details class="sekcja">
@@ -101,6 +112,36 @@
     {% call formularz("/ksiegi/dziennik/stawka", "wynik-stawka", token_stawka, "Zapisz stawkę") %}
       {{ pole("srodek", "ID składnika", typ="number", podpowiedz="numer z ewidencji środków trwałych") }}
       {{ pole("stawka", "Stawka roczna", podpowiedz="np. 0,20", tryb="decimal") }}
+    {% endcall %}
+  </details>
+</section>
+
+<section aria-labelledby="naglowek-rozrachunki">
+  <div class="karta-naglowek"><h2 id="naglowek-rozrachunki"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#dziennik"/></svg>Rozrachunki</h2></div>
+  <p class="przytlumiony">Rozrachunek to zapis na koncie kontrahenta z terminem płatności. Zapłata zdejmuje go rozliczeniem: z wyciągu, kompensatą albo gotówką. Cofnięcie usuwa tylko powiązanie; zapisy w księgach zostają.</p>
+  {{ tabela(kolumny_rozrachunkow, rozrachunki, "Nie ma jeszcze rozrachunków. Zapis na koncie kontrahenta otwiera się formularzem „Otwórz rozrachunek”.", "rozrachunki") }}
+  {{ tabela(kolumny_zapisow, zapisy, "Nie ma zapisów do rozliczenia.", "zapisy-do-rozliczenia") }}
+  <details class="sekcja">
+    <summary>Otwórz rozrachunek</summary>
+    {% call formularz("/ksiegi/dziennik/rozrachunki/otworz", "wynik-rozrachunek-otworz", token_rozrachunek_otworz, "Otwórz rozrachunek") %}
+      {{ pole("zapis", "ID zapisu na koncie kontrahenta", typ="number", podpowiedz="z kolumny ID zapisu w tabeli zapisów") }}
+      {{ pole("termin", "Termin płatności", typ="date") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Rozlicz rozrachunek</summary>
+    <p class="przytlumiony">Zapłata spoza wyciągu: gotówka, kompensata. Zapis wpłaty bierze się z tabeli zapisów do rozliczenia. Pusta kwota znaczy „ile się da”.</p>
+    {% call formularz("/ksiegi/dziennik/rozrachunki/rozlicz", "wynik-rozrachunek-rozlicz", token_rozrachunek_rozlicz, "Rozlicz") %}
+      {{ pole("rozrachunek", "ID rozrachunku", typ="number", podpowiedz="z kolumny ID w tabeli rozrachunków") }}
+      {{ pole("zapis", "ID zapisu wpłaty", typ="number", podpowiedz="z kolumny ID zapisu w tabeli zapisów") }}
+      {{ pole("kwota", "Kwota (pusta: ile się da)", wymagane=False, tryb="decimal") }}
+    {% endcall %}
+  </details>
+  <details class="sekcja">
+    <summary>Cofnij rozliczenie</summary>
+    <p class="przytlumiony">Usuwa powiązanie rozliczenia, nie zapisy. Po cofnięciu rozrachunek znów jest otwarty.</p>
+    {% call formularz("/ksiegi/dziennik/rozrachunki/cofnij", "wynik-rozrachunek-cofnij", token_rozrachunek_cofnij, "Cofnij rozliczenie") %}
+      {{ pole("rozliczenie", "ID rozliczenia", typ="number", podpowiedz="z kolumny Rozliczenia w tabeli rozrachunków") }}
     {% endcall %}
   </details>
 </section>

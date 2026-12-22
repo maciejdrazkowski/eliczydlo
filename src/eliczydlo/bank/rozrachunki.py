@@ -45,7 +45,7 @@ class FakturaNieoplacona:
     nabywca_nazwa: str
     brutto: Decimal
     #: Brutto pomniejszone o wpłaty częściowe z wyciągu.
-    do_zaplaty: Decimal
+    do_zaplaty: Decimal  # ujemne = nadpłata do zwrotu
     #: Waluta faktury (kod ISO); suma w zł bierze tylko "PLN".
     waluta: str
     data_wystawienia: date
@@ -55,6 +55,8 @@ class FakturaNieoplacona:
     termin_platnosci: date | None
     dni_po_terminie: int | None  # ujemne = jeszcze przed terminem
     powod_bez_terminu: str | None
+    #: Ustawione, gdy `do_zaplaty` to pełna należność, bo część wpłat nie daje się przeliczyć na walutę faktury.
+    uwaga_pokrycia: str | None = None
 
 
 @dataclass(frozen=True)
@@ -63,6 +65,8 @@ class WplataBezFaktury:
     data_waluty: date
     kwota: Decimal
     opis: str
+    #: Waluta rachunku z kartoteki; `None`, gdy rachunku tam nie ma albo waluta jest nieznana.
+    waluta: str | None
 
 
 @dataclass(frozen=True)
@@ -72,10 +76,8 @@ class RaportRozrachunkow:
     wplaty_bez_faktury: tuple[WplataBezFaktury, ...]
 
 
-def reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decimal | None:
-    """Kwota, której na fakturę jeszcze nie wpłacono, albo `None` (nic do zapłaty, nadpłata, wpłata w innej
-    walucie)."""
-    return _naleznosc_faktury(conn, faktura)[0]
+#: Granica daty, gdy pytanie o resztę nie dotyczy konkretnego dnia: liczy się każda wpłata i korekta.
+_BEZ_GRANICY = "9999-12-31"
 
 
 def reszta_zakupu_do_zaplaty(conn: sqlite3.Connection, faktura_id: int, brutto: Decimal, waluta: str) -> Decimal | None:
@@ -116,47 +118,156 @@ def _reczne_zaplaty_zakupu(conn: sqlite3.Connection, faktura_id: int) -> list[De
     return gotowka + kasowe
 
 
-def _naleznosc_faktury(conn: sqlite3.Connection, faktura: sqlite3.Row) -> tuple[Decimal | None, bool]:
-    """Wynik `reszta_do_zaplaty` oraz czy korekty bez własnej płatności są już w tej należności.
+def ma_zaplate_zakupu(conn: sqlite3.Connection, faktura_id: int) -> bool:
+    """Czy faktura zakupu ma jakąkolwiek zapłatę z tych, które liczy `reszta_zakupu_do_zaplaty`."""
+    z_wyciagu = conn.execute(
+        "SELECT 1 FROM wyciag_pozycja WHERE faktura_zakupu_id = ? "
+        "UNION ALL SELECT 1 FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ? LIMIT 1",
+        (faktura_id, faktura_id),
+    ).fetchone()
+    return z_wyciagu is not None or bool(_reczne_zaplaty_zakupu(conn, faktura_id))
+
+
+def reszta_do_zaplaty(
+    conn: sqlite3.Connection,
+    faktura: sqlite3.Row,
+    dzien: date | None = None,
+    *,
+    korekty_do: date | None = None,
+) -> tuple[Decimal | None, str | None]:
+    """Kwota, której na fakturę jeszcze nie wpłacono, w walucie faktury, i uwaga. `None` zamiast kwoty znaczy,
+    że nie ma czego płacić (faktura opłacona, skorygowana do zera albo nadpłacona). `dzien=None` liczy wszystkie
+    wpłaty i korekty, bez granicy daty. `korekty_do` ogranicza tylko korekty do daty wystawienia, zostawiając wpłaty
+    bez granicy: limit nadpłaty przy nowej wpłacie liczy korekty wystawione do jej daty waluty, a nie późniejsze."""
+    reszta, _, _, uwaga = _naleznosc_faktury(conn, faktura, dzien, korekty_do)
+    return reszta, uwaga
+
+
+def _naleznosc_faktury(
+    conn: sqlite3.Connection,
+    faktura: sqlite3.Row,
+    dzien: date | None,
+    korekty_do: date | None = None,
+) -> tuple[Decimal | None, bool, Decimal | None, str | None]:
+    """Cztery wyniki: kwota z `reszta_do_zaplaty`, czy korekty bez własnej płatności są już w tej należności,
+    kwota nadpłaty do zwrotu (albo `None`) i uwaga z `reszta_do_zaplaty`.
 
     Należność to brutto faktury z jej korektami bez własnej płatności, bo jedna wpłata zamyka je razem,
-    a przed wpłatą korekta wchodzi w tę kwotę zamiast dodawać się drugi raz jako osobna pozycja. Wpłata na
-    rachunek w innej walucie niż faktura ją zamyka: ile waluty pokryła, zapisano przy różnicy kursowej,
-    a nie tutaj."""
+    a przed wpłatą korekta wchodzi w tę kwotę zamiast dodawać się drugi raz jako osobna pozycja. Każda wpłata
+    liczy się w walucie faktury: z rachunku w tej samej walucie kwotą wyciągu, z rachunku w złotych za fakturę
+    w walucie obcej częścią zapisaną przy różnicy kursowej (`roznica_kursowa.kwota_waluty`). Gdy takiej części
+    nie ma w bazie albo rachunek jest w innej walucie, program nie wie, ile wpłata pokryła: wtedy faktura
+    zostaje na liście w swojej kwocie z uwagą, a korekty są osobnymi pozycjami. Gdy taką zapłatę zamknęły
+    księgi handlowe, faktura znika z listy, a korekty zostają osobnymi pozycjami.
+
+    Nadpłata to wpłaty (z przydziałami rozdzielonej wpłaty) ponad należność po korektach zmniejszających.
+    Korekty wchodzą w nią, więc nie są osobnymi pozycjami, a na liście pojawia się kwota do zwrotu."""
     brutto = _dec(faktura["brutto"])
+    # Stan na `dzien`: wpłata z późniejszej daty waluty jeszcze nie zapłaciła, a korekta
+    # wystawiona później jeszcze nie należy do tej należności.
+    granica = _BEZ_GRANICY if dzien is None else dzien.isoformat()
+    granica_korekt = granica if korekty_do is None else korekty_do.isoformat()
     wplaty = conn.execute(
-        "SELECT kwota, rachunek_wlasny FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (faktura["id"],)
+        "SELECT id, kwota, rachunek_wlasny FROM wyciag_pozycja "
+        "WHERE faktura_sprzedazy_id = ? AND data_waluty <= ?",
+        (faktura["id"], granica),
     ).fetchall()
-    if any((waluta_wyciagu(conn, w["rachunek_wlasny"]) or faktura["waluta"]) != faktura["waluta"] for w in wplaty):
-        return None, True
+    waluta = faktura["waluta"]
     korekty = conn.execute(
         "SELECT brutto FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? "
-        "AND status IN ('przyjeta', 'wyslana', 'offline') "
-        "AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja WHERE faktura_sprzedazy_id IS NOT NULL)",
-        (faktura["id"],),
+        "AND status IN ('przyjeta', 'wyslana', 'offline') AND data_wystawienia <= ? "
+        "AND id NOT IN (SELECT faktura_sprzedazy_id FROM wyciag_pozycja "
+        "WHERE faktura_sprzedazy_id IS NOT NULL AND data_waluty <= ?) "
+        "AND id NOT IN (SELECT a.faktura_sprzedazy_id FROM wyciag_pozycja_przypisanie a "
+        "JOIN wyciag_pozycja p ON p.id = a.pozycja_id WHERE p.data_waluty <= ?)",
+        (faktura["id"], granica_korekt, granica, granica),
     ).fetchall()
     naleznosc = brutto + sum((_dec(k["brutto"]) for k in korekty), Decimal("0"))
-    reszta = naleznosc - sum((_dec(w["kwota"]) for w in wplaty), Decimal("0"))
+    pokryte = Decimal("0")
+    # Przydziały rozdzielonej wpłaty (`bank.dopasowanie.rozdziel_wplate`) są w złotych jak faktura, więc liczą się wprost.
+    przydzialy = 0
+    for przydzial in conn.execute(
+        "SELECT a.kwota_grosze FROM wyciag_pozycja_przypisanie a JOIN wyciag_pozycja p ON p.id = a.pozycja_id "
+        "WHERE a.faktura_sprzedazy_id = ? AND p.data_waluty <= ?",
+        (faktura["id"], granica),
+    ):
+        pokryte += Decimal(przydzial[0]).scaleb(-2)
+        przydzialy += 1
+    for w in wplaty:
+        waluta_rachunku = waluta_wyciagu(conn, w["rachunek_wlasny"]) or waluta
+        if waluta_rachunku == waluta:
+            pokryte += _dec(w["kwota"])
+            continue
+        wiersz = conn.execute("SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ?", (w["id"],)).fetchone()
+        if waluta_rachunku == "PLN" and wiersz is not None:
+            pokryte += _dec(wiersz["kwota_waluty"])
+            continue
+        if waluta_rachunku == "PLN" and _rozliczona_w_ksiegach(conn, faktura["id"], w["id"], granica):
+            # Księgi handlowe zamykają rozrachunek kwotą w złotych, a różnicę kursową liczą przy domknięciu.
+            # Rozrachunek zamknięty w całości to dowód zapłaty tej faktury, nie kwota, której bank nie zna.
+            # Korekty nie są częścią tego rozrachunku, więc zostają osobnymi pozycjami.
+            return None, False, None, None
+        if waluta_rachunku == "PLN":
+            uwaga = (
+                f"zapłata z rachunku w złotych (pozycja {w['id']}) bez kwoty w walucie faktury: "
+                "nie wiadomo, ile pokryła; należność nie została pomniejszona"
+            )
+        else:
+            uwaga = (
+                f"zapłata z rachunku w walucie {waluta_rachunku} (pozycja {w['id']}), a faktura w {waluta}: "
+                "program nie przelicza między walutami, więc nie wie, ile pokryła"
+            )
+        return naleznosc, False, None, uwaga
+    reszta = naleznosc - pokryte
     if reszta == 0:
-        return None, True
-    if wplaty and (reszta > 0) != (brutto > 0):
-        # Nadpłata: korekta zostaje osobno, bo jest zwrotem, a nie częścią należności.
-        return None, False
-    return reszta, True
+        return None, True, None, None
+    if (wplaty or przydzialy) and (reszta > 0) != (brutto > 0):
+        # Nadpłata: korekty wchodzą w nią, więc nie są osobnymi pozycjami, a na liście stoi kwota do zwrotu.
+        if brutto > 0 and reszta < 0:
+            return None, True, -reszta, None
+        return None, False, None, None
+    return reszta, True, None, None
+
+
+def _rozliczona_w_ksiegach(conn: sqlite3.Connection, faktura_id: int, pozycja_id: int, granica: str) -> bool:
+    """Czy pozycja wyciągu zamknęła w księgach CAŁY rozrachunek tej faktury na dzień `granica`. Rozliczenie w księgach
+    ma kwotę w złotych (kwota zapisu), więc bank nie zna jej w walucie faktury. Rozrachunek zamknięty w pełni dowodzi
+    zapłaty; rozrachunek zamknięty częściowo to nadal należność z resztą. Rozliczenia z późniejszych pozycji
+    wyciągu się nie liczą, tak jak wpłaty w reszcie: rozliczenie ręczne bez pozycji liczy się zawsze.
+
+    Przykład: faktura EUR, rozrachunek 4 000,00 zł (zapis), rozliczenie 4 000,00 zł tą pozycją => True.
+    Rozliczenie 1 500,00 zł => False. Też 1 500,00 zł tą pozycją i 2 500,00 zł późniejszą pozycją, przy dniu kontrolnym
+    przed tą późniejszą => False."""
+    return conn.execute(
+        "SELECT 1 FROM rozliczenie_rozrachunku AS rr "
+        "JOIN rozrachunek AS r ON r.id = rr.rozrachunek_id "
+        "JOIN zapis AS z ON z.id = r.zapis_id "
+        "JOIN dekret AS d ON d.id = z.dekret_id "
+        "JOIN dokument AS dok ON dok.id = d.dokument_id "
+        "WHERE rr.wyciag_pozycja_id = ? AND dok.encja_typ = 'faktura_sprzedazy' AND dok.encja_id = ? "
+        "AND (SELECT COALESCE(SUM(x.kwota_grosze), 0) FROM rozliczenie_rozrachunku AS x "
+        "     LEFT JOIN wyciag_pozycja AS xp ON xp.id = x.wyciag_pozycja_id "
+        "     WHERE x.rozrachunek_id = r.id AND (xp.id IS NULL OR xp.data_waluty <= ?)) = ABS(z.kwota_grosze)",
+        (pozycja_id, faktura_id, granica),
+    ).fetchone() is not None
 
 
 def _korekta_w_naleznosci(
     conn: sqlite3.Connection,
     korekta: sqlite3.Row,
-    naleznosci: dict[int, tuple[Decimal | None, bool]],
+    naleznosci: dict[int, tuple[Decimal | None, bool, Decimal | None, str | None]],
+    dzien: date,
 ) -> bool:
-    """Czy korekta bez własnej płatności jest już wliczona w należność faktury, którą koryguje. Wtedy nie ma
-    osobnej pozycji: liczy się ją raz, w należności faktury."""
+    """Czy korekta bez własnej płatności na `dzien` jest już wliczona w należność faktury, którą koryguje.
+    Wtedy nie ma osobnej pozycji: liczy się ją raz, w należności faktury."""
     korygowana = korekta["koryguje_fakture_id"]
     if korygowana is None or int(korygowana) not in naleznosci:
         return False
     if conn.execute(
-        "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (korekta["id"],)
+        "SELECT 1 FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ? AND data_waluty <= ? "
+        "UNION ALL SELECT 1 FROM wyciag_pozycja_przypisanie a JOIN wyciag_pozycja p ON p.id = a.pozycja_id "
+        "WHERE a.faktura_sprzedazy_id = ? AND p.data_waluty <= ?",
+        (korekta["id"], dzien.isoformat(), korekta["id"], dzien.isoformat()),
     ).fetchone() is not None:
         return False
     return naleznosci[int(korygowana)][1]
@@ -173,14 +284,23 @@ def zbuduj_raport(
     faktury = conn.execute(
         "SELECT id, numer, nabywca_nazwa, brutto, waluta, data_wystawienia, koryguje_fakture_id "
         "FROM faktura_sprzedazy "
-        "WHERE status IN ('przyjeta', 'wyslana', 'offline') ORDER BY data_wystawienia, numer"
+        "WHERE status IN ('przyjeta', 'wyslana', 'offline') AND data_wystawienia <= ? "
+        "ORDER BY data_wystawienia, numer",
+        (dzien_kontrolny.isoformat(),),
     ).fetchall()
 
-    naleznosci = {int(f["id"]): _naleznosc_faktury(conn, f) for f in faktury}
+    naleznosci = {int(f["id"]): _naleznosc_faktury(conn, f, dzien_kontrolny) for f in faktury}
     nieoplacone: list[FakturaNieoplacona] = []
     for f in faktury:
-        reszta, _ = naleznosci[int(f["id"])]
-        if reszta is None or _korekta_w_naleznosci(conn, f, naleznosci):
+        reszta, _, nadplata, uwaga = naleznosci[int(f["id"])]
+        if _korekta_w_naleznosci(conn, f, naleznosci, dzien_kontrolny):
+            continue
+        # Zapłata o nieznanym pokryciu: faktura stoi w swojej kwocie, a jej korekty są osobnymi pozycjami.
+        if uwaga is not None:
+            kwota_pozycji: Decimal | None = _dec(f["brutto"])
+        else:
+            kwota_pozycji = reszta if nadplata is None else -nadplata
+        if kwota_pozycji is None:
             continue
         data_wyst = date.fromisoformat(f["data_wystawienia"])
         try:
@@ -201,7 +321,7 @@ def zbuduj_raport(
                 numer=f["numer"],
                 nabywca_nazwa=f["nabywca_nazwa"] or "",
                 brutto=_dec(f["brutto"]),
-                do_zaplaty=reszta,
+                do_zaplaty=kwota_pozycji,
                 waluta=str(f["waluta"]),
                 data_wystawienia=data_wyst,
                 termin_platnosci=termin,
@@ -209,13 +329,16 @@ def zbuduj_raport(
                     (dzien_kontrolny - termin).days if termin is not None else None
                 ),
                 powod_bez_terminu=powod_bez_terminu,
+                uwaga_pokrycia=uwaga,
             )
         )
 
     wplaty = conn.execute(
-        "SELECT id, data_waluty, kwota, opis FROM wyciag_pozycja "
-        "WHERE faktura_sprzedazy_id IS NULL AND CAST(kwota AS REAL) > 0 "
-        "ORDER BY data_waluty, id"
+        "SELECT id, data_waluty, kwota, opis, rachunek_wlasny FROM wyciag_pozycja "
+        "WHERE faktura_sprzedazy_id IS NULL AND CAST(kwota AS REAL) > 0 AND data_waluty <= ? "
+        "AND id NOT IN (SELECT pozycja_id FROM wyciag_pozycja_przypisanie) "
+        "ORDER BY data_waluty, id",
+        (dzien_kontrolny.isoformat(),),
     ).fetchall()
     wplaty_bez_faktury = tuple(
         WplataBezFaktury(
@@ -223,6 +346,7 @@ def zbuduj_raport(
             data_waluty=date.fromisoformat(w["data_waluty"]),
             kwota=_dec(w["kwota"]),
             opis=w["opis"] or "",
+            waluta=waluta_wyciagu(conn, w["rachunek_wlasny"]),
         )
         for w in wplaty
     )
@@ -245,7 +369,10 @@ def sformatuj_tekstowo(raport: RaportRozrachunkow) -> str:
         linie.append("  (brak)")
     for f in raport.nieoplacone_faktury:
         waluta = "zł" if f.waluta == "PLN" else f.waluta
-        kwota = f"{f.do_zaplaty:>12} {waluta}"
+        if f.do_zaplaty < 0:
+            kwota = f"{-f.do_zaplaty:>12} {waluta} do zwrotu"
+        else:
+            kwota = f"{f.do_zaplaty:>12} {waluta}"
         if f.do_zaplaty != f.brutto:
             kwota += f" (reszta z {f.brutto})"
         # Para (termin, dni) jest pełna albo pusta z konstrukcji w
@@ -255,6 +382,8 @@ def sformatuj_tekstowo(raport: RaportRozrachunkow) -> str:
                 f"  {f.numer:<16} {f.nabywca_nazwa:<30} {kwota}  "
                 f"BEZ TERMINU — dni po terminie nie liczą się: {f.powod_bez_terminu}"
             )
+            if f.uwaga_pokrycia is not None:
+                linie.append(f"      UWAGA: {f.uwaga_pokrycia}")
             continue
         etykieta = (
             f"{f.dni_po_terminie} dni po terminie"
@@ -265,12 +394,15 @@ def sformatuj_tekstowo(raport: RaportRozrachunkow) -> str:
             f"  {f.numer:<16} {f.nabywca_nazwa:<30} {kwota}  "
             f"termin {f.termin_platnosci.isoformat()}  ({etykieta})"
         )
+        if f.uwaga_pokrycia is not None:
+            linie.append(f"      UWAGA: {f.uwaga_pokrycia}")
 
     linie.append("")
     linie.append(f"Wpłaty bez przypisanej faktury ({len(raport.wplaty_bez_faktury)}):")
     if not raport.wplaty_bez_faktury:
         linie.append("  (brak)")
     for w in raport.wplaty_bez_faktury:
-        linie.append(f"  #{w.pozycja_id:<6} {w.data_waluty.isoformat()}  {w.kwota:>12} zł  {w.opis}")
+        etykieta = "waluta nieznana" if w.waluta is None else ("zł" if w.waluta == "PLN" else w.waluta)
+        linie.append(f"  #{w.pozycja_id:<6} {w.data_waluty.isoformat()}  {w.kwota:>12} {etykieta}  {w.opis}")
 
     return "\n".join(linie)

@@ -70,6 +70,11 @@ class WynikNabycia:
     srodek_trwaly: bool | None = None
 
     @property
+    def kolumna_netto(self) -> str:
+        """K_40 dla środka trwałego, K_42 dla pozostałych (tak jak w `jpk.dane`, który buduje wiersz zakupu)."""
+        return "K_40" if self.srodek_trwaly else "K_42"
+
+    @property
     def kolumna_vat(self) -> str:
         """K_41 dla środka trwałego, K_43 dla pozostałych (tak jak w `_zapisz`)."""
         return "K_41" if self.srodek_trwaly else "K_43"
@@ -214,6 +219,7 @@ def _zapisz(
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
     srodek_trwaly: bool | None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> WynikNabycia:
     nazwa = (nazwa_kontrahenta or "").strip()
     if not nazwa:
@@ -236,8 +242,9 @@ def _zapisz(
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod,
                     data_wystawienia, data_obowiazku, waluta, kwota_waluty, kurs, tabela_nbp,
                     netto_pln, stawka_vat, podatek_pln,
-                    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly,
+                    udzial_pojazdu
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa, dowod_n,
@@ -247,6 +254,7 @@ def _zapisz(
                     prawo_do_odliczenia, str(proporcja) if proporcja is not None else None,
                     str(vat_do_odliczenia) if vat_do_odliczenia is not None else None,
                     _bool_na_kolumne(srodek_trwaly),
+                    str(udzial_pojazdu) if udzial_pojazdu is not None else None,
                 ),
             )
         except sqlite3.IntegrityError as blad:
@@ -307,6 +315,7 @@ def zapisz_wnt(
     kurs: Decimal | None = None,
     tabela_nbp: str | None = None,
     srodek_trwaly: bool | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
@@ -345,6 +354,7 @@ def zapisz_wnt(
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
+        udzial_pojazdu=udzial_pojazdu,
     )
 
 
@@ -359,6 +369,7 @@ def zapisz_import(
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None = None,
     srodek_trwaly: bool | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> WynikNabycia:
     """Import towarów rozliczany w deklaracji (art. 33a ust. 1 ustawy o VAT).
 
@@ -383,6 +394,7 @@ def zapisz_import(
         prawo_do_odliczenia=prawo_do_odliczenia,
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
+        udzial_pojazdu=udzial_pojazdu,
     )
 
 
@@ -396,6 +408,21 @@ def rok_obowiazku(conn: sqlite3.Connection, nabycie_id: int) -> int:
     return date.fromisoformat(wiersz[0]).year
 
 
+def sprawdz_aktywne(conn: sqlite3.Connection, *, nabycie_id: int) -> None:
+    """Nabycie istnieje i nie jest wycofane. Wycofany wpis niesie tylko ślad, więc zmiana na nim odmawia prawdziwym
+    powodem, zanim wywołujący zażąda czegokolwiek innego (np. wyboru środka trwałego)."""
+    wiersz = conn.execute(
+        "SELECT wycofane_dnia FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+    if wiersz[0] is not None:
+        raise NieprawidloweDaneError(
+            f"Nabycie id={nabycie_id} jest wycofane z {wiersz[0]}: prawo do odliczenia ustawia się na wpisie aktywnym.",
+            kod="rejestr_vat.wycofane_juz",
+        )
+
+
 def ustaw_odliczenie(
     conn: sqlite3.Connection,
     *,
@@ -403,18 +430,18 @@ def ustaw_odliczenie(
     prawo_do_odliczenia: rv.PrawoDoOdliczenia | None,
     proporcja: Decimal | None,
     srodek_trwaly: bool | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> None:
     """Wpisuje prawo do odliczenia nabyciu zapisanemu bez niego (wiersz sprzed wyboru przy zapisie)
     albo je zmienia. Podatek należny (K_24, K_26) i netto zostają bez zmian. `srodek_trwaly` None zostawia
     zapisany wybór; JPK wybiera wtedy K_40/K_41 albo K_42/K_43."""
     with transakcja(conn):
+        sprawdz_aktywne(conn, nabycie_id=nabycie_id)
         wiersz = conn.execute(
-            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, srodek_trwaly "
-            "FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+            "SELECT podatek_pln, prawo_do_odliczenia, proporcja_odliczenia, vat_do_odliczenia_pln, "
+            "srodek_trwaly, udzial_pojazdu FROM rejestr_vat_nabycie_towarow WHERE id = ?",
             (nabycie_id,),
         ).fetchone()
-        if wiersz is None:
-            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
         vat_do_odliczenia = _vat_do_odliczenia(prawo_do_odliczenia, proporcja, Decimal(wiersz[0]))
         nowa_proporcja = str(proporcja) if proporcja is not None else None
         nowy_vat = str(vat_do_odliczenia) if vat_do_odliczenia is not None else None
@@ -422,9 +449,16 @@ def ustaw_odliczenie(
         nowy_srodek = przed_srodek if srodek_trwaly is None else srodek_trwaly
         conn.execute(
             "UPDATE rejestr_vat_nabycie_towarow "
-            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ? "
-            "WHERE id = ?",
-            (prawo_do_odliczenia, nowa_proporcja, nowy_vat, _bool_na_kolumne(nowy_srodek), nabycie_id),
+            "SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, vat_do_odliczenia_pln = ?, srodek_trwaly = ?, "
+            "udzial_pojazdu = ? WHERE id = ?",
+            (
+                prawo_do_odliczenia,
+                nowa_proporcja,
+                nowy_vat,
+                _bool_na_kolumne(nowy_srodek),
+                None if udzial_pojazdu is None else str(udzial_pojazdu),
+                nabycie_id,
+            ),
         )
         core_dziennik.zapisz(
             conn,
@@ -436,38 +470,160 @@ def ustaw_odliczenie(
                 "proporcja_odliczenia": wiersz[2],
                 "vat_do_odliczenia_pln": wiersz[3],
                 "srodek_trwaly": przed_srodek,
+                "udzial_pojazdu": wiersz[5],
             },
             dane_po={
                 "srodek_trwaly": nowy_srodek,
                 "prawo_do_odliczenia": prawo_do_odliczenia,
                 "proporcja_odliczenia": nowa_proporcja,
+                "udzial_pojazdu": None if udzial_pojazdu is None else str(udzial_pojazdu),
                 "vat_do_odliczenia_pln": nowy_vat,
             },
         )
 
 
 def usun(conn: sqlite3.Connection, *, nabycie_id: int) -> sqlite3.Row:
-    """Usuwa nabycie (WNT z błędnym numerem albo pomyłkowy zapis). Zwraca usunięty wiersz, żeby wywołaący
-    mógł sprawdzić okres. Blokady złożonej informacji i JPK siedzą w `uslugi.towary_ue`, bo tu nie wiadomo o złożeniach."""
-    wiersz = conn.execute(
-        "SELECT id, okres, rodzaj, dowod, nr_kontrahenta FROM rejestr_vat_nabycie_towarow WHERE id = ?",
-        (nabycie_id,),
-    ).fetchone()
-    if wiersz is None:
-        raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
-    conn.execute("DELETE FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
+    """Usuwa nabycie (WNT z błędnym numerem albo pomyłkowy zapis) i zostawia cały wiersz w dzienniku, żeby
+    zniknięcie dało się ustalić i odtworzyć. Zwraca usunięty wiersz, żeby wywołujący móg sprawdzić okres.
+    Blokady złożonej informacji i JPK siedzą w `uslugi.towary_ue`, bo tu nie wiadomo o złożeniach."""
+    with transakcja(conn):
+        kursor = conn.execute("SELECT * FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
+        wiersz = kursor.fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+        dane = dict(zip([opis[0] for opis in kursor.description], wiersz))
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_nabycie_usuniete",
+            encja="rejestr_vat_nabycie_towarow",
+            encja_id=nabycie_id,
+            dane_przed=dane,
+        )
+        conn.execute("DELETE FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,))
     return wiersz
 
 
+def _uzasadnienie_wycofania(tekst: str | None) -> str:
+    opis = (tekst or "").strip()
+    if not opis:
+        raise NieprawidloweDaneError(
+            "Podaj uzasadnienie wycofania (np. zła kwota, błędny numer dowodu). Wpis zostaje w rejestrze ze śladem.",
+            kod="rejestr_vat.wycofanie_uzasadnienie",
+        )
+    return opis
+
+
+def wycofaj_nabycie(conn: sqlite3.Connection, *, nabycie_id: int, uzasadnienie: str) -> str:
+    """Wycofuje nabycie zapisane z błędem. Wiersz zostaje w bazie z datą i uzasadnieniem, ale przestaje wchodzić
+    do rejestru, VAT-UE i JPK; numer dokumentu można wpisać ponownie. Ślad idzie do dziennika w tej samej
+    transakcji. Zwraca okres, za który nabycie było. Nie sprawdza złożenia: to robi `uslugi.towary_ue`."""
+    opis = _uzasadnienie_wycofania(uzasadnienie)
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT okres, rodzaj, nr_kontrahenta, dowod, netto_pln, podatek_pln, wycofane_dnia "
+            "FROM rejestr_vat_nabycie_towarow WHERE id = ?",
+            (nabycie_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(f"Brak nabycia id={nabycie_id}.", kod="rejestr_vat.nabycie_brak")
+        if wiersz[6] is not None:
+            raise NieprawidloweDaneError(
+                f"Nabycie id={nabycie_id} jest już wycofane z {wiersz[6]}.", kod="rejestr_vat.wycofane_juz"
+            )
+        dzis = date.today().isoformat()
+        conn.execute(
+            "UPDATE rejestr_vat_nabycie_towarow SET wycofane_dnia = ?, wycofane_uzasadnienie = ? WHERE id = ?",
+            (dzis, opis, nabycie_id),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_nabycie_wycofane",
+            encja="rejestr_vat_nabycie_towarow",
+            encja_id=nabycie_id,
+            dane_przed={
+                "okres": wiersz[0],
+                "rodzaj": wiersz[1],
+                "nr_kontrahenta": wiersz[2],
+                "dowod": wiersz[3],
+                "netto_pln": wiersz[4],
+                "podatek_pln": wiersz[5],
+                "wycofane_dnia": None,
+            },
+            dane_po={"wycofane_dnia": dzis, "uzasadnienie": opis},
+        )
+    return wiersz[0]
+
+
+def okresy_wykazania_dowodu(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int) -> tuple[str, ...]:
+    """Okresy, w których dostawa z aktywnym dowodem wywozu jest wykazana: okres z dowodem (0 %, także korektą)
+    i okres, do którego wraca ze stawką krajową po wycofaniu dowodu (`wykazania(..., dowod=None)`). Puste, gdy
+    faktura nie ma wykazania w rejestrze albo dowodu. Liczy się przed wycofaniem: po nim wykazanie idzie gdzie indziej."""
+    wiersz = conn.execute(
+        "SELECT w.okres, w.k_21 IS NOT NULL, d.rodzaj, d.data_otrzymania "
+        "FROM rejestr_vat_sprzedaz w "
+        "JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id AND d.wycofane_dnia IS NULL "
+        "WHERE w.faktura_sprzedazy_id = ? AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)",
+        (faktura_sprzedazy_id,),
+    ).fetchone()
+    if wiersz is None:
+        return ()
+    okres: str = wiersz[0]
+    rodzaj = "WDT" if wiersz[1] else "EKS"
+    dowod = date.fromisoformat(wiersz[3]) if wiersz[2] == rodzaj and wiersz[3] is not None else None
+    kwartalny = okres_kwartalny(conn, okres)
+    z_dowodem = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=dowod)[0].okres
+    po_wycofaniu = wykazania(rodzaj, okres, kwartalny=kwartalny, dowod=None)[0].okres
+    return tuple(dict.fromkeys((z_dowodem, po_wycofaniu)))
+
+
+def wycofaj_dowod(conn: sqlite3.Connection, *, faktura_sprzedazy_id: int, uzasadnienie: str) -> str:
+    """Wycofuje aktywny dowód wywozu faktury. Dowód zostaje w bazie z datą i uzasadnieniem, a faktura wraca
+    do stanu bez dowodu (stawka 0 % nie wejdzie do JPK ani VAT-UE, dopóki nie wpisze się nowego dowodu).
+    Ślad idzie do dziennika w tej samej transakcji. Zwraca rodzaj wycofanego dowodu (WDT albo EKS)."""
+    opis = _uzasadnienie_wycofania(uzasadnienie)
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, rodzaj, data_otrzymania, dokument FROM dowod_wdt_eksportu "
+            "WHERE faktura_sprzedazy_id = ? AND wycofane_dnia IS NULL",
+            (faktura_sprzedazy_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise NieprawidloweDaneError(
+                f"Faktura id={faktura_sprzedazy_id} nie ma aktywnego dowodu wywozu do wycofania.",
+                kod="rejestr_vat.dowod_brak",
+            )
+        dowod_id, rodzaj = wiersz[0], wiersz[1]
+        dzis = date.today().isoformat()
+        conn.execute(
+            "UPDATE dowod_wdt_eksportu SET wycofane_dnia = ?, wycofane_uzasadnienie = ? WHERE id = ?",
+            (dzis, opis, dowod_id),
+        )
+        core_dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_dowod_wycofany",
+            encja="dowod_wdt_eksportu",
+            encja_id=dowod_id,
+            dane_przed={
+                "faktura_sprzedazy_id": faktura_sprzedazy_id,
+                "rodzaj": rodzaj,
+                "data_otrzymania": wiersz[2],
+                "dokument": wiersz[3],
+                "wycofane_dnia": None,
+            },
+            dane_po={"wycofane_dnia": dzis, "uzasadnienie": opis},
+        )
+    return rodzaj
+
+
 def wiersze_okresu(conn: sqlite3.Connection, okres: str) -> tuple[WierszNabycia, ...]:
-    """Nabycia z obowiązkiem w `okres` ('RRRR-MM'), w kolejności zapisu.
+    """Nabycia z obowiązkiem w `okres` ('RRRR-MM'), w kolejności zapisu. Wycofane wpisy nie wchodzą.
 
     Wiersz bez prawa do odliczenia (sprzed migracji 0206) wraca z `prawo_do_odliczenia=None`:
     brak prawa blokuje JPK, nie VAT-UE, więc odmowę podejmuje `jpk.dane`."""
     wiersze = conn.execute(
         "SELECT id, okres, rodzaj, kod_kraju_tin, nr_kontrahenta, nazwa_kontrahenta, dowod, "
         "data_wystawienia, netto_pln, podatek_pln, prawo_do_odliczenia, vat_do_odliczenia_pln, srodek_trwaly "
-        "FROM rejestr_vat_nabycie_towarow WHERE okres = ? ORDER BY id",
+        "FROM rejestr_vat_nabycie_towarow WHERE okres = ? AND wycofane_dnia IS NULL ORDER BY id",
         (okres,),
     ).fetchall()
     return tuple(
@@ -497,6 +653,7 @@ def zapisz_dowod(
     rodzaj: RodzajDowodu,
     data_otrzymania: date,
     dokument: str,
+    dzisiaj: date | None = None,
 ) -> int:
     """Zapisuje dowód wywozu dla faktury z WDT (`rodzaj='WDT'`) albo eksportu
     (`rodzaj='EKS'`). Dowód dotyczy wyłącznie faktury z odpowiednią stawką 0 %."""
@@ -524,6 +681,14 @@ def zapisz_dowod(
             f"Faktura id={faktura_sprzedazy_id} nie ma stawki {_STAWKA_DOWODU[rodzaj]}: dowód "
             f"{rodzaj} dotyczy tylko takiej dostawy.",
             kod="rejestr_vat.dowod_stawka",
+        )
+    # `dzisiaj` to dzień zapisu: w programie zawsze dziś, a testy scenariuszy z 2027 podają dzień otrzymania.
+    dzis = dzisiaj if dzisiaj is not None else date.today()
+    if data_otrzymania > dzis:
+        raise NieprawidloweDaneError(
+            f"Data otrzymania dowodu {data_otrzymania:%d.%m.%Y} jest z przyszłości (dziś {dzis:%d.%m.%Y}). "
+            "Dowód wpisuje się w dniu, w którym przyszedł; literówkę w dacie trzeba poprawić.",
+            kod="rejestr_vat.dowod_przyszla_data",
         )
     with transakcja(conn):
         try:
@@ -650,7 +815,7 @@ SELECT w.*, f.nabywca_kod_kraju, f.nabywca_rodzaj_id, f.kurs_nbp AS kurs_faktury
        d.rodzaj AS rodzaj_dowodu, d.data_otrzymania
 FROM rejestr_vat_sprzedaz w
 LEFT JOIN faktura_sprzedazy f ON f.id = w.faktura_sprzedazy_id
-LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id
+LEFT JOIN dowod_wdt_eksportu d ON d.faktura_sprzedazy_id = w.faktura_sprzedazy_id AND d.wycofane_dnia IS NULL
 WHERE w.okres BETWEEN ? AND ? AND (w.k_21 IS NOT NULL OR w.k_22 IS NOT NULL)
   AND f.koryguje_fakture_id IS NULL
 ORDER BY w.faktura_sprzedazy_id
@@ -696,18 +861,23 @@ def _scal(*czesci: dict[str, Decimal]) -> dict[str, Decimal]:
 
 
 def wywoz_do_okresu(
-    conn: sqlite3.Connection, okres: str, *, kwartalny: bool
+    conn: sqlite3.Connection, okres: str, *, dla_jpk: bool = True
 ) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
     """Dostawy WDT i eksportu wykazane w `okres`, z kwotami K do ewidencji, oraz odmowy pozycji.
 
-    Dostawa, której pozycja wypada ze stawką krajową bez wpisanej stawki, nie wchodzi do JPK. Odmowa dotyczy
-    całej dostawy (faktury), a komunikat podaje pozycje do uzupełnienia.
+    Dostawa, której pozycja wypada ze stawką krajową bez wpisanej albo potwierdzonej stawki, nie wchodzi do JPK.
+    Odmowa dotyczy całej dostawy (faktury), a komunikat podaje pozycje do uzupełnienia. `dla_jpk=False` daje zdania
+    dla VAT-UE: bez słowa o JPK i tylko dla WDT, bo eksport nie wchodzi do VAT-UE (art. 100 ust. 1 ustawy o VAT).
 
     Wiersz faktury z dostawą albo eksportem może nieść też zwykłą sprzedaż (kolumny K z
     `_KOLUMNY_ZWYKLEJ_SPRZEDAZY`). Ta część należy do okresu powstania obowiązku, a JPK czyta ten
     wiersz tylko przez tę funkcję, bo zwykłe odczytanie pomija wiersze z k_21 albo k_22. Gdy oba
     wypadają w `okres`, idą jednym wierszem ewidencji; gdy część wywozowa idzie gdzie indziej,
     zwykła sprzedaż zostaje w miesiącu powstania obowiązku osobno.
+
+    Metoda rozliczania (miesiąc albo kwartał) każdego wiersza jest z jego okresu obowiązku, nie z `okres`. Dostawa
+    z kwartału wypada w innym okresie niż dostawa z miesiąca, więc okno wsteczne (`okres - 5`) czyta obie tak samo
+    jak skrzynka (`brakujace_wywozu`).
     """
     wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
     odmowy: list[str] = []
@@ -715,6 +885,7 @@ def wywoz_do_okresu(
         rodzaj = _rodzaj_wiersza(w)
         kolumna = "k_21" if rodzaj == "WDT" else "k_22"
         czesc_wywozu: dict[str, Decimal] | None = None
+        kwartalny = okres_kwartalny(conn, w["okres"])
         for wyk in wykazania(rodzaj, w["okres"], kwartalny=kwartalny, dowod=_dowod_z_wiersza(w, rodzaj)):
             if wyk.okres != okres:
                 continue
@@ -725,10 +896,21 @@ def wywoz_do_okresu(
             bez_stawki = [poz for poz in pozycje if poz.stawka_krajowa is None]
             do_potwierdzenia = [poz for poz in pozycje if poz.do_potwierdzenia]
             if bez_stawki or do_potwierdzenia:
-                odmowy.append(
-                    f"{_zdanie_stawki(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki, do_potwierdzenia)} "
-                    f"Wpisz: {_KOMENDA_STAWKI.format(faktura=w['faktura_sprzedazy_id'])}."
-                )
+                komenda = _KOMENDA_STAWKI.format(faktura=w["faktura_sprzedazy_id"])
+                if dla_jpk:
+                    odmowy.append(
+                        f"{_zdanie_stawki(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki, do_potwierdzenia)} "
+                        f"Wpisz: {komenda}."
+                    )
+                elif rodzaj == "WDT" and bez_stawki:
+                    odmowy.append(
+                        f"{_zdanie_brak_stawki_vat_ue(w['dowod_sprzedazy'], rodzaj, okres, bez_stawki)} "
+                        f"Wpisz: {komenda}."
+                    )
+                elif rodzaj == "WDT":
+                    odmowy.append(
+                        _zdanie_potwierdzenia_vat_ue(w["dowod_sprzedazy"], rodzaj, okres, do_potwierdzenia)
+                    )
                 continue
             czesc_wywozu = _kwoty_krajowe(pozycje, Decimal(w[kolumna]))
         # Wiersz kasowy (kasowa = 1) należy do vat_kasowy, tak jak w zwykłym odczycie JPK.
@@ -873,6 +1055,14 @@ def _zdanie_brak_stawki(numer: str, rodzaj: str, okres: str, bez_stawki: list[_P
     )
 
 
+def _zdanie_brak_stawki_vat_ue(numer: str, rodzaj: str, okres: str, bez_stawki: list[_PozycjaWywozu]) -> str:
+    return (
+        f"Faktura {numer} ({rodzaj}) za {okres} wchodzi ze stawką krajową, a stawki nie ma dla pozycji: "
+        f"{_lista_pozycji(bez_stawki)}. Dostawa nie wchodzi do informacji VAT-UE za {okres}, bo VAT-UE nie niesie "
+        "stawki krajowej."
+    )
+
+
 def _zdanie_potwierdzenia(
     numer: str, rodzaj: str, okres: str, do_potwierdzenia: list[_PozycjaWywozu]
 ) -> str:
@@ -895,11 +1085,24 @@ def _zdanie_stawki(
     return _zdanie_potwierdzenia(numer, rodzaj, okres, do_potwierdzenia)
 
 
+def _zdanie_potwierdzenia_vat_ue(
+    numer: str, rodzaj: str, okres: str, do_potwierdzenia: list[_PozycjaWywozu]
+) -> str:
+    """Uwaga VAT-UE o dostawie z niepotwierdzoną stawką. VAT-UE nie niesie stawki krajowej, więc samo potwierdzenie
+    nie zmienia tej informacji i zdanie o niej nie może obiecywać wpisu."""
+    return (
+        f"Faktura {numer} ({rodzaj}) za {okres} ma stawkę krajową przeniesioną z jednej stawki faktury na kilka "
+        f"pozycji, która czeka na potwierdzenie: {_lista_pozycji(do_potwierdzenia)}. Dostawa nie wchodzi do informacji "
+        f"VAT-UE za {okres}, bo VAT-UE nie niesie stawki krajowej."
+    )
+
+
 @dataclass(frozen=True)
 class BrakWywozu:
     """Pozycja skrzynki o dostawie WDT albo eksportu, której dowodu albo stawki brakuje."""
 
-    faktura_sprzedazy_id: int
+    #: None dla WDT z przemieszczenia; wtedy `numer_przemieszczenia` wskazuje dokument WEW.
+    faktura_sprzedazy_id: int | None
     #: 'brak_dowodu' (0 % jeszcze możliwe do terminu), 'korekta' (dowód po terminie),
     #: 'brak_stawki' (JPK wykazuje ze stawką krajową, a stawki nie ma), 'potwierdzenie_stawki' (stawka
     #: przeniesiona przez migrację 0285 z jednej stawki faktury na kilka pozycji, jeszcze niepotwierdzona).
@@ -907,6 +1110,10 @@ class BrakWywozu:
     termin: date | None
     komunikat: str
     naprawa: str
+    numer_przemieszczenia: str | None = None
+    #: Okres stawki krajowej, z którego dostawę usuwa druga korekta. Odróżnia ją od korekty okresu obowiązku tej
+    #: samej dostawy; None dla pozostałych pozycji.
+    okres_stawki_krajowej: str | None = None
 
 
 def _zdanie_vat_ue(okres: str) -> str:
@@ -985,6 +1192,7 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                         f"była ze stawką krajową (art. 42 ust. 12 pkt 2). Wykazana już za {okres} ze stawką "
                         f"0 %, więc korekta JPK za {okres_nastepny} usuwa stawkę krajową (art. 42 ust. 12a).",
                         f"złóż korektę JPK za {okres_nastepny}",
+                        okres_stawki_krajowej=okres_nastepny,
                     )
                 )
         elif rodzaj == "EKS" and not wykazania_pozycji[0].zerowa:
@@ -1030,6 +1238,271 @@ def brakujace_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywoz
                     )
                 )
     return tuple(pozycje)
+
+
+#: WDT z przemieszczenia wraz z dowodem wywozu i stawką krajową. Ta sama reguła co dla WDT z faktury
+#: (`wykazania`, art. 42 ust. 12 i 14 ustawy o VAT); JPK, skrzynka i odmowy czytają ją stąd.
+_SQL_WYWOZY_PRZEMIESZCZEN = """
+SELECT p.*, d.data_otrzymania AS data_dowodu
+FROM rejestr_vat_przemieszczenie p
+LEFT JOIN dowod_wywozu_przemieszczenia d ON d.przemieszczenie_id = p.id
+WHERE p.rodzaj = 'wdt' AND p.anulowany_powod IS NULL AND p.okres BETWEEN ? AND ?
+ORDER BY p.id
+"""
+
+#: Komenda, którą program podaje przy braku stawki krajowej dla przemieszczenia; `{numer}` to numer WEW.
+_KOMENDA_STAWKI_PRZEMIESZCZENIA = "rejestr-vat przemieszczenie-stawka --numer {numer} --stawka 23|8|5"
+
+
+def _wywozy_przemieszczen(conn: sqlite3.Connection, od: str, do: str) -> list[sqlite3.Row]:
+    # Kursor z własną fabryką wierszy: połączenie wołającego zostaje bez zmiany.
+    kursor = conn.cursor()
+    kursor.row_factory = sqlite3.Row
+    return kursor.execute(_SQL_WYWOZY_PRZEMIESZCZEN, (od, do)).fetchall()
+
+
+def _dowod_przemieszczenia(w: sqlite3.Row) -> date | None:
+    return None if w["data_dowodu"] is None else date.fromisoformat(w["data_dowodu"])
+
+
+def _wykazania_przemieszczenia(w: sqlite3.Row, *, kwartalny: bool) -> tuple[Wykazanie, ...]:
+    """Okres i stawka WDT z przemieszczenia. Przemieszczenie zapisane przed migracją 0424 bez dowodu i bez
+    stawki zostaje przy 0 %, jak było wykazane: zmianę stawki wpisuje człowiek (dowód albo stawka krajowa)."""
+    dowod = _dowod_przemieszczenia(w)
+    if dowod is None and w["zapisany_przed_0424"] == 1 and w["stawka_krajowa"] is None:
+        return (Wykazanie(okres=w["okres"], zerowa=True),)
+    return wykazania("WDT", w["okres"], kwartalny=kwartalny, dowod=dowod)
+
+
+def _kwoty_krajowe_przemieszczenia(stawka: str, wartosc: Decimal) -> dict[str, Decimal]:
+    """Podstawa i VAT ze stawką krajową dla przemieszczenia: podstawa to kwota z przemieszczenia, VAT liczy się raz."""
+    kol_podstawa, kol_podatek = _KOLUMNY_KRAJOWE[stawka]
+    return {kol_podstawa: wartosc, kol_podatek: _zaokr(wartosc * Decimal(stawka) / _STO)}
+
+
+def wywoz_przemieszczen_do_okresu(
+    conn: sqlite3.Connection, okres: str, *, dla_jpk: bool = True
+) -> tuple[tuple[tuple[sqlite3.Row, dict[str, Decimal]], ...], tuple[str, ...]]:
+    """WDT z przemieszczeń wykazane w `okres`, z kwotami K, oraz odmowy pozycji bez stawki krajowej.
+
+    Dowód przed terminem daje 0 % w okresie obowiązku (`k_21` przemieszczenia). Bez dowodu, albo z dowodem po
+    terminie, dostawa wypada z okresu obowiązku i idzie do okresu z art. 42 ust. 12 ze stawką krajową, jak
+    WDT z faktury. Przemieszczenie sprzed migracji 0424 bez dowodu i stawki zostaje przy 0 %. `dla_jpk=False`
+    daje zdanie dla VAT-UE: bez słowa o JPK.
+    """
+    wiersze: list[tuple[sqlite3.Row, dict[str, Decimal]]] = []
+    odmowy: list[str] = []
+    for w in _wywozy_przemieszczen(conn, _przesun_okres(okres, -5), okres):
+        kwota = Decimal(w["k_21"])
+        # Metoda z okresu obowiązku WEW, tak jak dla faktury w `wywoz_do_okresu`.
+        kwartalny = okres_kwartalny(conn, w["okres"])
+        for wyk in _wykazania_przemieszczenia(w, kwartalny=kwartalny):
+            if wyk.okres != okres:
+                continue
+            if wyk.zerowa:
+                kwoty = {"k_21": kwota}
+            elif w["stawka_krajowa"] is None:
+                numer = w["dowod_sprzedazy"]
+                komenda = _KOMENDA_STAWKI_PRZEMIESZCZENIA.format(numer=numer)
+                odmowy.append(
+                    f"Przemieszczenie {numer} (WDT) idzie do JPK za {okres} ze stawką krajową, a stawki nie ma. "
+                    f"Dostawa nie wchodzi do JPK, dopóki stawki nie wpiszesz: {komenda}."
+                    if dla_jpk
+                    else f"Przemieszczenie {numer} (WDT, {Decimal(w['wartosc'])} zł z {w['okres']}) za {okres} "
+                    f"wchodzi ze stawką krajową, a stawki nie ma, więc nie wchodzi do informacji VAT-UE za {okres}, "
+                    "bo VAT-UE nie niesie stawki krajowej. Stawka krajowa nie zmienia tej informacji, a JPK za "
+                    f"{okres} odmawia, dopóki stawki nie ma."
+                )
+                continue
+            else:
+                kwoty = _kwoty_krajowe_przemieszczenia(w["stawka_krajowa"], kwota)
+            wiersze.append((w, kwoty))
+    return tuple(wiersze), tuple(odmowy)
+
+
+def brakujace_wywozu_przemieszczen(conn: sqlite3.Connection, dzisiaj: date) -> tuple[BrakWywozu, ...]:
+    """Dowód i stawka dla WDT z przemieszczeń: to samo co `brakujace_wywozu` dla faktury, z numerem WEW zamiast
+    faktury. Przemieszczenie sprzed migracji 0424 bez dowodu i stawki dostaje pozycję do uzupełnienia."""
+    pozycje: list[BrakWywozu] = []
+    for w in _wywozy_przemieszczen(conn, "0000-00", "9999-12"):
+        numer = w["dowod_sprzedazy"]
+        okres = w["okres"]
+        kwartalny = okres_kwartalny(conn, okres)
+        okres_terminu = _okres_pierwszy(okres, kwartalny=kwartalny)
+        dowod = _dowod_przemieszczenia(w)
+        wykazania_pozycji = _wykazania_przemieszczenia(w, kwartalny=kwartalny)
+        naprawa_dowodu = f"rejestr-vat przemieszczenie-dowod --numer {numer} --data-otrzymania RRRR-MM-DD --dokument NUMER"
+        if dowod is None:
+            if w["zapisany_przed_0424"] == 1 and w["stawka_krajowa"] is None:
+                pozycje.append(
+                    BrakWywozu(
+                        None,
+                        "brak_dowodu",
+                        None,
+                        f"Przemieszczenie {numer} ({okres}) zapisano przed migracją 0424 i nie ma dowodu wywozu ani "
+                        "stawki krajowej. JPK wykazuje je ze stawką 0 % tak jak dotąd, dopóki nie wpiszesz jednego z nich.",
+                        f"{naprawa_dowodu} albo {_KOMENDA_STAWKI_PRZEMIESZCZENIA.format(numer=numer)}",
+                        numer_przemieszczenia=numer,
+                    )
+                )
+                continue
+            okres_wykazania = wykazania_pozycji[0].okres
+            termin_pierwszy = termin_deklaracji(okres_terminu)
+            termin = termin_pierwszy if dzisiaj <= termin_pierwszy else termin_deklaracji(okres_wykazania)
+            if dzisiaj <= termin:
+                pozycje.append(
+                    BrakWywozu(
+                        None,
+                        "brak_dowodu",
+                        termin,
+                        f"Brak dowodu wywozu dla przemieszczenia {numer} ({okres}), a dowód przyjęty do terminu "
+                        f"{termin:%d.%m.%Y} daje stawkę 0 %.",
+                        naprawa_dowodu,
+                        numer_przemieszczenia=numer,
+                    )
+                )
+        # Dowód po terminie ewidencji miesiąca, a przed terminem deklaracji kwartału, to `korekty_ewidencji_wdt`:
+        # ta pozycja skrzynki znika po złożeniu JPK_V7K za ten miesiąc.
+        elif dowod > termin_deklaracji(okres_terminu):
+            pozycje.append(
+                BrakWywozu(
+                    None,
+                    "korekta",
+                    None,
+                    f"Dowód wywozu dla przemieszczenia {numer} przyszedł po terminie za {okres_terminu}, więc JPK za "
+                    f"{okres} wykazuje dostawę ze stawką 0 % korektą (art. 42 ust. 12a ustawy o VAT).",
+                    f"złóż korektę JPK za {okres}",
+                    numer_przemieszczenia=numer,
+                )
+            )
+            # Tak jak dla faktury: dowód po terminie okresu następnego znaczy, że tam dostawa była ze stawką krajową,
+            # a korekta tego okresu ją usuwa (art. 42 ust. 12 pkt 2 i 12a ustawy o VAT).
+            okres_nastepny = _okres_nastepny("WDT", okres_terminu, kwartalny=kwartalny)
+            if dowod > termin_deklaracji(okres_nastepny):
+                pozycje.append(
+                    BrakWywozu(
+                        None,
+                        "korekta",
+                        None,
+                        f"Dowód wywozu dla przemieszczenia {numer} przyszedł po terminie za {okres_nastepny}, więc tam "
+                        f"dostawa była ze stawką krajową (art. 42 ust. 12 pkt 2). Wykazana już za {okres} ze stawką "
+                        f"0 %, więc korekta JPK za {okres_nastepny} usuwa stawkę krajową (art. 42 ust. 12a).",
+                        f"złóż korektę JPK za {okres_nastepny}",
+                        numer_przemieszczenia=numer,
+                        okres_stawki_krajowej=okres_nastepny,
+                    )
+                )
+        for wyk in wykazania_pozycji:
+            if wyk.zerowa:
+                continue
+            if w["stawka_krajowa"] is None:
+                pozycje.append(
+                    BrakWywozu(
+                        None,
+                        "brak_stawki",
+                        termin_deklaracji(wyk.okres),
+                        f"Przemieszczenie {numer} idzie do JPK za {wyk.okres} ze stawką krajową, a stawki nie ma. "
+                        "Dostawa nie wchodzi do JPK, dopóki stawki nie wpiszesz.",
+                        _KOMENDA_STAWKI_PRZEMIESZCZENIA.format(numer=numer),
+                        numer_przemieszczenia=numer,
+                    )
+                )
+    return tuple(pozycje)
+
+
+def wdt_przemieszczen_bez_wykazania(conn: sqlite3.Connection, okres: str) -> tuple[tuple[str, Decimal], ...]:
+    """WDT z przemieszczenia, którego obowiązek przypada w `okres`, a w tym okresie nie wykazuje się ze stawką 0 %
+    (dowód nie przyszedł przed terminem, także gdy dostawę przeniesiono ze stawką krajową). Takie wiersze nie wchodzą
+    do informacji VAT-UE za ten okres, tak jak WDT z faktury bez dowodu. Zwraca numer WEW i kwotę podstawy."""
+    kwartalny = okres_kwartalny(conn, okres)
+    return tuple(
+        (w["dowod_sprzedazy"], Decimal(w["k_21"]))
+        for w in _wywozy_przemieszczen(conn, okres, okres)
+        if not any(
+            wyk.zerowa and wyk.okres == okres for wyk in _wykazania_przemieszczenia(w, kwartalny=kwartalny)
+        )
+    )
+
+
+def uwagi_przemieszczen_do_okresu(conn: sqlite3.Connection, okres: str, *, bez_dowodu: bool = True) -> tuple[str, ...]:
+    """Uwagi o WDT z przemieszczenia dla JPK i VAT-UE za `okres`: brak dowodu wywozu w miesiącu obowiązku, dowód po
+    terminie (korekta z art. 42 ust. 12a ustawy o VAT) i dostawa, która wypada z okresu stawki krajowej. Żadna nie
+    blokuje pliku ani informacji. `bez_dowodu=False` pomija brak dowodu: VAT-UE wymienia go w `wykluczone`."""
+    uwagi: list[str] = []
+    for w in _wywozy_przemieszczen(conn, _przesun_okres(okres, -5), okres):
+        numer = w["dowod_sprzedazy"]
+        okres_obowiazku = w["okres"]
+        wartosc = Decimal(w["wartosc"])
+        dowod = _dowod_przemieszczenia(w)
+        kwartalny = okres_kwartalny(conn, okres_obowiazku)
+        okres_bez_dowodu = wykazania("WDT", okres_obowiazku, kwartalny=kwartalny, dowod=None)[0].okres
+        w_okresie = [wyk for wyk in _wykazania_przemieszczenia(w, kwartalny=kwartalny) if wyk.okres == okres]
+        if bez_dowodu and okres_obowiazku == okres and not w_okresie:
+            uwagi.append(
+                f"WDT {numer} ({wartosc} zł) z {okres} nie wchodzi do JPK ani VAT-UE za {okres}: brak dowodu wywozu "
+                "(art. 42 ust. 1 pkt 2 ustawy o VAT). Wykaże się ją ze stawką krajową za "
+                f"{okres_bez_dowodu}, jeżeli dowodu nie będzie przed terminem deklaracji za {okres_bez_dowodu}. "
+                f"Wpisz dowód: `rejestr-vat przemieszczenie-dowod --numer {numer} --data-otrzymania RRRR-MM-DD "
+                "--dokument TEKST`."
+            )
+        if okres_obowiazku == okres and any(wyk.korekta for wyk in w_okresie):
+            uwagi.append(
+                f"WDT {numer} ({wartosc} zł) z {okres}: dowód wywozu przyszedł po terminie deklaracji za {okres}, "
+                "więc 0 % wykazuje się korektą tej deklaracji i informacji podsumowującej (art. 42 ust. 12a ustawy o VAT)."
+            )
+        # Kwartalnik: dowód po terminie ewidencji za miesiąc obowiązku, a przed terminem deklaracji kwartału. Plik za
+        # ten miesiąc poszedł bez dowodu, więc 0 % wraca korektą ewidencji. Po terminie kwartału wykazanie ma `korekta`.
+        if (
+            okres_obowiazku == okres
+            and dowod is not None
+            and dowod > termin_deklaracji(okres_obowiazku)
+            and any(wyk.zerowa and not wyk.korekta for wyk in w_okresie)
+        ):
+            uwagi.append(
+                f"WDT {numer} ({wartosc} zł) z {okres}: dowód wywozu przyszedł po terminie ewidencji za {okres}, a "
+                f"przed terminem deklaracji kwartału, więc 0 % wykazuje się korektą JPK_V7K za {okres} i VAT-UE za "
+                f"{okres} (art. 42 ust. 12a ustawy o VAT)."
+            )
+        # Dowód przed terminem okresu stawki krajowej nic nie cofa: tam dostawy nie było.
+        po_terminie_okresu = dowod is not None and dowod > termin_deklaracji(okres)
+        if okres_bez_dowodu == okres and po_terminie_okresu and not w_okresie:
+            uwagi.append(
+                f"WDT {numer} ({wartosc} zł) z {okres_obowiazku} wypada z {okres}: dowód przyszedł po terminie "
+                f"deklaracji za {okres}, a dostawę wykazuje się za miesiąc obowiązku (art. 42 ust. 12a ustawy o VAT). "
+                f"Jeżeli za {okres} złożono deklarację ze stawką krajową, trzeba ją skorygować."
+            )
+    return tuple(uwagi)
+
+
+@dataclass(frozen=True)
+class KorektaEwidencjiWdt:
+    """WDT kwartalnika, której dowód przyszedł po terminie ewidencji za miesiąc obowiązku, a przed terminem deklaracji
+    kwartału. Plik za ten miesiąc poszedł bez dowodu, więc 0 % idzie korektą JPK_V7K za `okres` (art. 42 ust. 12a)."""
+
+    dowod_sprzedazy: str
+    okres: str
+    wartosc: Decimal
+    dowod: date
+
+
+def korekty_ewidencji_wdt(conn: sqlite3.Connection) -> tuple[KorektaEwidencjiWdt, ...]:
+    """WDT z przemieszczenia, które kwartalny podatnik koryguje w ewidencji JPK_V7K za miesiąc obowiązku: dowód po
+    terminie tej ewidencji i nie później niż termin deklaracji kwartału. Dowód przed terminem ewidencji nic nie cofa,
+    a po terminie deklaracji kwartału wraca korektą z `wykazania` (art. 42 ust. 12a ustawy o VAT). Skrzynka pokazuje te
+    korekty, dopóki po dowodzie nie złożono JPK_V7K za miesiąc obowiązku."""
+    wynik: list[KorektaEwidencjiWdt] = []
+    for w in _wywozy_przemieszczen(conn, "0000-00", "9999-12"):
+        okres = w["okres"]
+        dowod = _dowod_przemieszczenia(w)
+        if dowod is None or not okres_kwartalny(conn, okres):
+            continue
+        if termin_deklaracji(okres) < dowod <= termin_deklaracji(_koniec_kwartalu(okres)):
+            wynik.append(
+                KorektaEwidencjiWdt(
+                    dowod_sprzedazy=w["dowod_sprzedazy"], okres=okres, wartosc=Decimal(w["wartosc"]), dowod=dowod
+                )
+            )
+    return tuple(wynik)
 
 
 def zapisz_stawke_krajowa(

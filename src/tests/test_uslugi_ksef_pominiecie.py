@@ -40,7 +40,7 @@ def cfg(tmp_path) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski"},
+            "firma": {"nip": "1122003017", "nazwa": "kowalski.example Jan Kowalski", "forma_prawna": "jdg"},
             "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
             "sciezki": {"biezace": "biezace", "eksport": "eksport"},
             "sekrety": {"zrodlo": "dpapi", "katalog": str(tmp_path / "sekrety-nieistniejace")},

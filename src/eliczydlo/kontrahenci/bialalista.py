@@ -21,13 +21,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
-from decimal import Decimal
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 import httpx
 
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import rejestr_regul
+from eliczydlo.terminarz.model import przesun_na_dzien_roboczy
 
 _BASE_URL = "https://wykazpodatnikowvat.mf.gov.pl/api/search/nip"
 _BASE_URL_RACHUNEK = "https://wykazpodatnikowvat.mf.gov.pl/api/check/nip"
@@ -192,10 +193,13 @@ class WynikRachunku:
             f"Rachunek {self.rachunek} NIE figuruje w wykazie MF dla NIP "
             f"{self.nip} na dzień {self.data_sprawdzenia.isoformat()}.\n"
             f"{ZDANIE_SKUTKU_SPOZA_WYKAZU}\n"
-            "CO ZROBIĆ — jedno z dwóch:\n"
+            "CO ZROBIĆ — jedno z trzech:\n"
             "  1. Zapłacić na rachunek, który JEST w wykazie (poproś "
             "kontrahenta o właściwy numer), albo\n"
-            "  2. zapłacić na ten rachunek i złożyć zawiadomienie ZAW-NR "
+            "  2. zapłacić przelewem z mechanizmem podzielonej płatności (MPP): wtedy "
+            "przepisy o rachunku spoza wykazu się nie stosują (art. 22p ust. 4 pkt 3 ustawy o PIT, "
+            "art. 117ba § 3 pkt 4 Ordynacji podatkowej), albo\n"
+            "  3. zapłacić na ten rachunek i złożyć zawiadomienie ZAW-NR "
             "(art. 117ba § 3 pkt 2 Ordynacji podatkowej) w ciągu 7 dni "
             "od dnia zlecenia przelewu — przy pierwszej "
             "zapłacie na ten rachunek — do naczelnika urzędu "
@@ -268,24 +272,35 @@ class Platnosc:
     """Jedna zapłata części faktury zakupu i to, co o niej wiadomo."""
 
     data: date
-    #: Dodatnia.
-    kwota: Decimal
+    #: Dodatnia; `None`, gdy program nie zna kwoty tej zapłaty w złotych (`powod_nieustalenia` mówi dlaczego).
+    #: Taka zapłata nie wchodzi do wyłączeń ani ostrzeżeń, a pozostałe zapłaty tej faktury oceniają się dalej.
+    kwota: Decimal | None
     #: `True`: zapłata bez pośrednictwa rachunku płatniczego (gotówka).
     bez_rachunku: bool = False
     #: `True`: rachunek odbiorcy był w wykazie MF na dzień zlecenia
     #: przelewu (pozytywne sprawdzenie tego dnia). Bez takiego sprawdzenia
     #: rachunek traktujemy jak spoza wykazu: brak wiedzy nie jest zgodą.
     w_wykazie: bool = False
-    #: Najwcześniejsza data ZAW-NR złożona dla tego rachunku po zapłacie,
-    #: `None` gdy nie ma zawiadomienia.
+    #: Data ZAW-NR dla rachunku tej zapłaty: pierwsze złożenie od dnia zlecenia pierwszej zapłaty na ten rachunek,
+    #: `None` gdy nie ma zawiadomienia. Czy jest w terminie, ocenia `komunikat_kosztu`.
     zaw_nr: date | None = None
     #: Czy dostawca był w dniu zapłaty czynnym podatnikiem VAT. Tylko wtedy rachunek spoza wykazu ma skutek
     #: (art. 22p ust. 1 pkt 2 ustawy o PIT, art. 117ba § 1 OP). `False` także dla dostawcy zagranicznego i dostaw
     #: rozliczanych przez nabywcę; `None`, gdy program tego nie wie.
     dostawca_czynny: bool | None = None
-    #: Zapłata w mechanizmie podzielonej płatności. Przelew spoza wykazu w MPP nie wyłącza kosztu
-    #: (art. 22p ust. 4 pkt 3 PIT). Brak znacznika w wyciągu to `False`, jak dotąd.
+    #: `True`: zapłata przelewem z mechanizmem podzielonej płatności (art. 108a). Ustawa wtedy nie stosuje
+    #: przepisów o rachunku spoza wykazu: nie wyłącza kosztu i nie rodzi ostrzeżenia (art. 22p ust. 4 pkt 3
+    #: PIT, art. 117ba § 3 pkt 4 OP). Brak znacznika w wyciągu to `False`.
     zaplata_mpp: bool = False
+    #: Data zlecenia PIERWSZEJ zapłaty na ten rachunek. Ustawa uznaje tylko ZAW-NR złożony przy niej, w terminie od
+    #: jej zlecenia, i obejmuje nim też późniejsze zapłaty na ten rachunek (art. 117ba § 3 pkt 2 OP, art. 22p ust. 4
+    #: pkt 1 PIT). Liczy to wołający, bo pierwsza zapłata może leżeć poza tą fakturą. `None`: ta zapłata jest pierwsza.
+    zlecenie_pierwszej: date | None = None
+    #: Data zlecenia przelewu (`wyciag_pozycja.data_zlecenia`). Od niej biegnie 7-dniowy termin ZAW-NR (art. 117ba
+    #: § 3 pkt 2 OP) i na nią ocenia się rachunek oraz status VAT dostawcy (art. 22p ust. 1 pkt 2 i ust. 4 pkt 1 PIT).
+    #: `None`: nieznana, więc zapłata trafia do `bez_daty`; program nie zgaduje tej daty z daty waluty.
+    zlecenie: date | None = None
+    powod_nieustalenia: str = ""
 
 
 @dataclass(frozen=True)
@@ -299,16 +314,44 @@ class KomunikatKosztu:
     #: Zapłaty na rachunek spoza wykazu bez ZAW-NR; odpowiedzialność solidarna.
     ostrzezenia: tuple[str, ...]
     tekst: str
+    #: Zapłaty na rachunek spoza wykazu bez daty zlecenia przelewu: nie wiadomo, czy są wyłączeniem, czy
+    #: ostrzeżeniem. (rok, miesiąc, kwota).
+    bez_daty: tuple[tuple[int, int, Decimal], ...] = ()
+
+
+def koniec_terminu_zaw(zlecenie: date) -> date:
+    """Ostatni dzień terminu ZAW-NR liczonego od zlecenia przelewu: 7 dni kalendarzowych, bez dnia zlecenia
+    (art. 117ba § 3 pkt 2 OP, art. 12 § 1 OP). Gdy wypada w sobotę, niedzielę albo święto, to następny dzień
+    roboczy (art. 12 § 5 OP)."""
+    dni = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, zlecenie))
+    return przesun_na_dzien_roboczy(zlecenie + timedelta(days=dni))
+
+
+def _udzial_kosztu(kwota: Decimal, koszt: Decimal, brutto: Decimal) -> Decimal:
+    """Część kosztu w KPiR przypadająca na zapłatę: kwota razy koszt/brutto. Zapłata bez rachunku albo na rachunek
+    spoza wykazu wyłącza koszt tylko w tej części (art. 22p ust. 1 PIT), a VAT nieodliczony wchodzi do kosztu,
+    odliczony nie."""
+    return (kwota * koszt / brutto).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
 def komunikat_kosztu(
     *,
     brutto: Decimal,
+    koszt: Decimal | None,
     data_wystawienia: date,
     platnosci: Sequence[Platnosc],
+    srodek_trwaly: bool = False,
+    brutto_kosztu: Decimal | None = None,
 ) -> KomunikatKosztu:
     """Ocena kosztu zapłat jednej faktury zakupu według przepisu, który
     obowiązuje dla daty wystawienia (art. 3 ust. 2 DU/2026/1371).
+
+    `brutto` (złote) decyduje o progu 15 000 zł. `koszt` (złote) to część faktury, która wchodzi do KPiR: netto
+    plus VAT nieodliczony. Wyłączenia i nieustalone liczą się z tej części, proporcjonalnie do zapłaty:
+    zapłata razy `koszt` przez `brutto_kosztu`, czyli brutto w złotych po tym samym kursie co koszt i zapłaty
+    (domyślnie `brutto`; różni się od niego tylko przy walucie obcej). `koszt` równy `None` oznacza, że program
+    nie wie, jaki to koszt, więc nie podaje kwot. `koszt` równy zero (np. reprezentacja) nie ma czego zmniejszyć,
+    więc nie daje wyłączeń, a ostrzeżenia z art. 117ba OP zostają.
 
     Transakcja nie przekraczająca 15 000 zł nie podlega art. 22p ani
     art. 117ba, więc nie ma w niej wyłączeń ani ostrzeżeń.
@@ -320,9 +363,11 @@ def komunikat_kosztu(
     od zlecenia przelewu, i tylko gdy dostawca był czynnym podatnikiem VAT. Od 1.01.2027 taka zapłata jedynie rodzi
     odpowiedzialność solidarną (art. 117ba OP), więc dostaje ostrzeżenie.
 
-    Wyłączenie liczy się w miesiącu płatności. Płatność oznaczona jako MPP nie wyłącza kosztu
-    jako przelew spoza wykazu (art. 22p ust. 4 pkt 3 PIT). Komunikat nie ocenia zapłaty poza MPP
-    (art. 22p ust. 1 pkt 3 w brzmieniu do 31.12.2026); to osobna kontrola przelewu."""
+    Wyłączenie liczy się w miesiącu zlecenia przelewu (art. 22p ust. 2 PIT, art. 15d ust. 2 CIT), a dla zapłaty bez
+    rachunku w miesiącu zapłaty. Komunikat nie ocenia
+    rachunku spoza wykazu z płatnością MPP (`Platnosc.zaplata_mpp`): ustawa tych przepisów wtedy nie stosuje
+    (art. 22p ust. 4 pkt 3 PIT). Sam warunek MPP jako odrębny koszt (art. 22p ust. 1 pkt 3 w brzmieniu
+    do 31.12.2026) nie jest tu oceniany; to osobna kontrola przelewu."""
     prog = rejestr_regul.wartosc(rejestr_regul.PRAWO_PRZEDS_PROG_TRANSAKCJI, data_wystawienia)
     if brutto <= prog:
         return KomunikatKosztu(
@@ -334,7 +379,9 @@ def komunikat_kosztu(
                 "i art. 15d ust. 1 ustawy o CIT nie mają zastosowania."
             ),
         )
-
+    if brutto_kosztu is None:
+        brutto_kosztu = brutto
+    # Bez kwoty kosztu nie ma wyłączenia, ale ostrzeżenie z art. 117ba OP zależy od zapłaty, nie od kosztu.
     przed_zmiana = (
         rejestr_regul.wartosc(
             rejestr_regul.BIALA_LISTA_ZAPLATA_SPOZA_WYKAZU_WYKLUCZA_KOSZT, data_wystawienia
@@ -343,46 +390,61 @@ def komunikat_kosztu(
     )
     wylaczone: dict[tuple[int, int], Decimal] = {}
     nieustalone: dict[tuple[int, int], Decimal] = {}
+    bez_daty_zlecenia: dict[tuple[int, int], Decimal] = {}
     bez_skutku = Decimal(0)
     ostrzezenia: list[str] = []
+    nieustalone_kwoty: list[Platnosc] = []
     for p in platnosci:
+        if p.kwota is None:
+            nieustalone_kwoty.append(p)
+            continue
         if p.bez_rachunku:
-            wylaczone[(p.data.year, p.data.month)] = (
-                wylaczone.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
-            )
+            if koszt:
+                wylaczone[(p.data.year, p.data.month)] = wylaczone.get((p.data.year, p.data.month), Decimal(0)) + (
+                    _udzial_kosztu(p.kwota, koszt, brutto_kosztu)
+                )
             continue
-        dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, p.data))
-        zaw_nr_w_terminie = (
-            p.zaw_nr is not None and 0 <= (p.zaw_nr - p.data).days <= dni_zaw
-        )
-        if p.w_wykazie:
+        if p.w_wykazie or p.zaplata_mpp:
             continue
+        # Dostawca nieczynny i MPP nie mają skutku niezależnie od rachunku, więc rozstrzyga się je przed brakiem dnia
+        # zlecenia: wtedy nie ma czego pytać o wykaz.
         if p.dostawca_czynny is False:
             bez_skutku += p.kwota
             continue
+        if p.zlecenie is None:
+            bez_daty_zlecenia[(p.data.year, p.data.month)] = (
+                bez_daty_zlecenia.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
+            )
+            continue
+        start = p.zlecenie_pierwszej or p.zlecenie
+        zaw_nr_w_terminie = p.zaw_nr is not None and start <= p.zaw_nr <= koniec_terminu_zaw(start)
         if not zaw_nr_w_terminie:
             warunek = (
                 ""
                 if p.dostawca_czynny
-                else "Jeżeli dostawca był tego dnia czynnym podatnikiem VAT (sprawdź go w wykazie na ten dzień): "
+                else "Jeżeli dostawca był czynnym podatnikiem VAT w dniu zlecenia przelewu (sprawdź go w wykazie na ten dzień): "
             )
+            dni_zaw = int(rejestr_regul.wartosc(rejestr_regul.BIALA_LISTA_DNI_ZAW_NR, start))
             ostrzezenia.append(
-                f"{warunek}Zapłata {formatuj_kwote(p.kwota)} zł z {p.data.isoformat()} na "
-                f"rachunek spoza wykazu MF bez ZAW-NR w ciągu {dni_zaw} dni od zlecenia "
-                "przelewu: odpowiedzialność solidarna za podatek dostawcy "
+                f"{warunek}Zapłata {formatuj_kwote(p.kwota)} zł ze zlecenia z {p.zlecenie.isoformat()} na "
+                "rachunek spoza wykazu MF bez ZAW-NR złożonego przy pierwszej zapłacie na ten rachunek w ciągu "
+                f"{dni_zaw} dni od zlecenia przelewu: odpowiedzialność solidarna za podatek dostawcy "
                 "(art. 117ba § 1 Ordynacji podatkowej)."
             )
-        if przed_zmiana and not zaw_nr_w_terminie and not p.zaplata_mpp:
-            zbior = wylaczone if p.dostawca_czynny else nieustalone
-            zbior[(p.data.year, p.data.month)] = (
-                zbior.get((p.data.year, p.data.month), Decimal(0)) + p.kwota
-            )
+            if przed_zmiana and koszt:
+                zbior = wylaczone if p.dostawca_czynny else nieustalone
+                zbior[(p.zlecenie.year, p.zlecenie.month)] = zbior.get(
+                    (p.zlecenie.year, p.zlecenie.month), Decimal(0)
+                ) + _udzial_kosztu(p.kwota, koszt, brutto_kosztu)
 
     wylaczenia = tuple(
         (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(wylaczone.items())
     )
     do_ustalenia = tuple(
         (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(nieustalone.items())
+    )
+    bez_daty = tuple(
+        (rok, miesiac, kwota) for (rok, miesiac), kwota in sorted(bez_daty_zlecenia.items())
     )
 
     if przed_zmiana:
@@ -398,6 +460,16 @@ def komunikat_kosztu(
             "art. 15d ust. 1 ustawy o CIT)."
         )
     linie = [zasada]
+    if koszt is None:
+        # Bez kwoty kosztu program nie podaje wyłączenia, a źródłem zdania jest to, czego brakuje.
+        linie.append(
+            "Środek trwały: koszt wchodzi do KPiR przez odpisy amortyzacyjne, których program tu nie liczy, więc kwoty "
+            "wyłączenia nie podaję. Ostrzeżenia z art. 117ba OP poniżej obowiązują niezależnie od kosztu."
+            if srodek_trwaly
+            else "Nie wiadomo, jaka część faktury wchodzi do kosztów: brak wpisu w rejestrze VAT z prawem do odliczenia. "
+            "Zaksięguj zakup w rejestrze VAT i sprawdź komunikat ponownie; kwoty kosztu nie podaję. "
+            "Ostrzeżenia z art. 117ba OP poniżej obowiązują niezależnie od kosztu."
+        )
     if wylaczenia:
         for rok, miesiac, kwota in wylaczenia:
             linie.append(
@@ -409,16 +481,27 @@ def komunikat_kosztu(
     for rok, miesiac, kwota in do_ustalenia:
         linie.append(
             f"Nie ustalono, czy zmniejszyć koszty w miesiącu {miesiac:02d}.{rok} o {formatuj_kwote(kwota)} zł: "
-            "program nie zna statusu VAT dostawcy z dnia zapłaty. Sprawdź dostawcę w wykazie na ten dzień. "
+            "program nie zna statusu VAT dostawcy z dnia zlecenia przelewu. Sprawdź dostawcę w wykazie na ten dzień. "
             "Zmniejszenie dotyczy tylko czynnego podatnika VAT (art. 22p ust. 1 pkt 2 ustawy o PIT, "
             "art. 15d ust. 1 pkt 2 ustawy o CIT)."
         )
+    for rok, miesiac, kwota in bez_daty:
+        linie.append(
+            f"Nie ustalono, czy zapłata {formatuj_kwote(kwota)} zł z miesiąca {miesiac:02d}.{rok} wpływa na koszt "
+            "albo na odpowiedzialność solidarną: brak daty zlecenia przelewu (tej albo innej zapłaty na ten rachunek, "
+            "która mogła być pierwsza), a od niej zależą wykaz, status VAT dostawcy i termin ZAW-NR. "
+            "Podaj ją poleceniem `bank zlecenie --pozycja N --data RRRR-MM-DD` (okno i strona robią to samo)."
+        )
+    for p in nieustalone_kwoty:
+        linie.append(f"Nie ustalono kosztu zapłaty z {p.data.isoformat()}: {p.powod_nieustalenia}")
     if bez_skutku:
         linie.append(
-            f"Zapłata {formatuj_kwote(bez_skutku)} zł na rachunek spoza wykazu nie zmienia kosztu: dostawca nie jest "
+            f"Zapłata {formatuj_kwote(bez_skutku)} zł nie zmienia kosztu: dostawca nie jest "
             "czynnym podatnikiem VAT albo podatek rozlicza nabywca."
         )
-    if not wylaczenia and not do_ustalenia:
+    if koszt == 0:
+        linie.append("Faktura nie weszła do kosztów (koszt 0,00 zł), więc zapłata ich nie zmienia.")
+    elif koszt is not None and not wylaczenia and not do_ustalenia and not bez_daty and not nieustalone_kwoty:
         linie.append("Koszt nie wymaga korekty z tych zapłat.")
     linie.extend(ostrzezenia)
     return KomunikatKosztu(
@@ -426,4 +509,5 @@ def komunikat_kosztu(
         nieustalone=do_ustalenia,
         ostrzezenia=tuple(ostrzezenia),
         tekst="\n".join(linie),
+        bez_daty=bez_daty,
     )

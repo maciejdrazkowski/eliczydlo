@@ -165,10 +165,11 @@ def test_migracja_0284_odtwarza_indeksy_i_wyzwalacz_wplaty(tmp_path):
         w[0]
         for w in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'wplata'")
     }
+    # `uq_wplata_wyciag_pozycja` z 0284 zastąpiła migracja 0422 (wiele wpłat na pozycję, po jednej na rodzaj i okres).
     assert {
         "idx_wplata_rodzaj_data",
         "idx_wplata_rodzaj_okres",
-        "uq_wplata_wyciag_pozycja",
+        "uq_wplata_wyciag_pozycja_rodzaj_okres",
         "idx_wplata_dokument",
     } <= indeksy
     wyzwalacze = {

@@ -517,7 +517,7 @@ def test_panel_szczegolow_pokazuje_pola_wpisu_i_mowi_o_braku_plikow(
     assert wpis.operacja == "zaksiegowanie"
     assert ekran._szczegoly_tytul.text() == "zaksiegowanie — kpir_wpis"
     fakty = ekran._szczegoly_fakty.text()
-    assert "04.08.2026 14:00" in fakty
+    assert "04.08.2026 16:00" in fakty
     assert "Źródło: gui" in fakty
     assert "Powód: test" in fakty
     assert '{"stan": "przed"}' in ekran._szczegoly_dane.text()

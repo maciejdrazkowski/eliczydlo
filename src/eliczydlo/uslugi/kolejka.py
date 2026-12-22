@@ -63,12 +63,15 @@ RODZAJE: frozenset[str] = frozenset(
         "ksef_rozstrzygnij_probe",
         "jpk_wyslij_v7m",
         "jpk_wyslij_v7k",
+        "jpk_dopytaj_status",
         "kontrahent_sprawdz",
         "kontrahent_gus_sprawdz",
         "kontrahent_vies_sprawdz",
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
+        "wycena_zobowiazan_walutowych",
         "faktura_kurs_uzupelnij",
+        "faktura_sprzedazy_kurs_uzupelnij",
         "faktura_zakup_zadekretuj",
         "maly_podatnik_kurs",
         "srodek_przyjmij",
@@ -129,12 +132,15 @@ PARAMETRY: dict[str, dict[str, str]] = {
     "ksef_identyfikator_zbiorczy": {"faktury_zakupu_ids": "lista_int", "srodowisko": "str?"},
     "faktura_wystaw": {
         "rok": "int",
+        # Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu (art. 25 ust. 2 pkt 3): jawna flaga.
+        "zbycie_srodka_trwalego": "bool?",
         # Brak NIP (rodzaj `brak_id`, BrakID): klucz nie idzie wcale, bo pusty napis odmawia.
         "nabywca_nip": "str?",
         "srodowisko": "str?",
         "pola": "obiekt",
         "pozycje": "lista_obiektow",
         "potwierdzono_9a": "bool?",
+        "potwierdzono_przesuniecie_progu_oss": "bool?",
         "tryb": "str?",
         # Zadeklarowany przypadek trybu offline (NULL = offline24,
         # art. 106nda ustawy o VAT; 'awaria'/'niedostepnosc'/'komunikat'
@@ -165,6 +171,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota_zaplaty": "str?",
         "stawka": "str?",
         "data_otrzymania": "str?",
+        "forma_zaplaty": "str?",
         "zaliczki": "str?",
         "termin": "str?",
         "gtu": "str?",
@@ -183,6 +190,8 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "typ_korekty": "int",
         "data_wystawienia": "str",
         "termin": "str?",
+        "przyczyna_od_wystawienia": "bool?",
+        "data_przyczyny": "str?",
     },
     "ksef_rozstrzygnij_probe": {"proba_id": "int"},
     "jpk_wyslij_v7m": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
@@ -193,6 +202,7 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "referencja": "str?",
     },
     "jpk_wyslij_v7k": {"okres": "str", "srodowisko": "str", "tryb_autoryzacji": "str?"},
+    "jpk_dopytaj_status": {"okres": "str", "srodowisko": "str"},
     "kontrahent_sprawdz": {"nip": "str", "na_dzien": "data"},
     "kontrahent_gus_sprawdz": {"nip": "str", "srodowisko": "str?"},
     "kontrahent_vies_sprawdz": {"kod_vat": "str"},
@@ -204,23 +214,37 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota": "kwota?",
     },
     "kurs_nbp_pobierz": {"waluta": "str", "na_dzien": "data?"},
+    # Wycena zobowiązań na dzień bilansowy bierze kursy NBP z sieci (`kursy.nbp.kurs_obowiazujacy`), więc strona
+    # tylko zleca. Okres wskazuje tylko identyfikator, a dzień bilansowy adapter bierze z okresu.
+    "wycena_zobowiazan_walutowych": {"okres_id": "int"},
     # Odczyt kursu z NBP idzie przez sieć, więc zapis kursu do faktury też idzie przez kolejkę.
     "faktura_kurs_uzupelnij": {
         "faktura_zakupu_id": "int",
         "kurs": "str?",
         "tabela": "str?",
+        "kurs_vat": "str?",
+        "tabela_vat": "str?",
         "z_nbp": "bool?",
     },
+    # Kurs KPiR faktury sprzedaży bierze się tylko z NBP.
+    "faktura_sprzedazy_kurs_uzupelnij": {"faktura_id": "int", "z_nbp": "bool?"},
     # Kurs euro małego podatnika z NBP idzie z sieci, a strona nie ma sieci, więc tylko zleca.
     # Dekret zakupu w walucie obcej bierze kurs NBP dnia operacji, więc zapis idzie przez kolejkę.
     # Proporcja idzie napisem z formularza (`0,5` albo `50%`), a adapter parsuje ją jak przy odliczeniu.
+    # Konto kosztu nie jest obowiązkowe na poziomie zlecenia: faktura zaliczkowa (ZAL) go nie ma, a zwykłą
+    # fakturę usługa odrzuci, gdy go brakuje. Te same pola niesie okno, strona i `ksiegi dekret zakup`.
     "faktura_zakup_zadekretuj": {
         "faktura_zakupu_id": "int",
-        "konto_kosztu": "str",
+        "konto_kosztu": "str?",
         "termin": "data",
         "odliczenie": "str",
         "proporcja": "str?",
+        "podstawa_czesciowego": "str?",
         "srodek_trwaly": "bool",
+        "konto_zaliczek": "str?",
+        "zaliczki": "lista_int?",
+        "nie_rozlicza_zaliczek": "bool?",
+        "w_biezacym_okresie": "bool?",
     },
     "maly_podatnik_kurs": {"rok": "int"},
     # Metoda jednorazowa liczy limit z kursu euro z NBP (art. 22k ust. 12), więc przyjęcie idzie z sieci.
@@ -235,6 +259,13 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kategoria_samochodu": "str?",
         "uzywany": "bool?",
         "uprawnienie_jednorazowe": "bool?",
+        # Pola z formularza przyjęcia i okna, które adapter przyjmuje obok odpisu. Bez nich zadanie gubi je po cichu,
+        # więc WNiP z odpisem jednorazowym zapisałby się jako zwykły składnik.
+        "rodzaj_stawki": "str?",
+        "potwierdzam_niemieszkalny": "bool?",
+        "potwierdzam_placowke": "bool?",
+        "rodzaj_skladnika": "str?",
+        "rodzaj_wnip": "str?",
     },
     "cit_stawka_potwierdz": {
         "okres_id": "int",

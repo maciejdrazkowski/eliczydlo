@@ -84,6 +84,29 @@ def znormalizuj_rachunek_wlasny(tekst: str) -> str:
     return znaki
 
 
+#: Polski numer rachunku (26 cyfr) z opcjonalnym PL, także ze spacjami.
+_RE_RACHUNEK_PL = re.compile(r"(?<![0-9A-Z])(?:PL)?\s*(\d{2}(?:\s?\d{4}){6})(?!\d)")
+
+#: Kształt obcego IBAN-u: kod kraju, dwie cyfry kontrolne i BBAN. Sufiks po ukośniku odcinamy wcześniej.
+_RE_IBAN_OBCY = re.compile(r"[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}")
+
+
+def rachunek_z_pola_25(tresc: str) -> str | None:
+    """Rachunek własny z pola `:25:` MT940, w tej samej postaci co `znormalizuj_rachunek_wlasny` dla CSV
+    (`PL` + 26 cyfr dla polskiego numeru, obcy IBAN bez spacji i sufiksu). Banki dopisują ukośnik na początku,
+    walutę po ukośniku albo drugą linię z nazwą. Zapis, którego nie da się rozpoznać, wraca jako None,
+    a wołający go odrzuca z numerem linii. Klucz wyciągu liczy się z tej postaci, więc wyciąg zapisany
+    wcześniej surowym `:25:` rozpoznaje się przez to samo wyjście parsera (`model._wyciag_pod_starym_kluczem`)."""
+    pierwsza = (tresc.strip().splitlines() or [""])[0].strip()
+    trafienie = _RE_RACHUNEK_PL.search(pierwsza.upper())
+    if trafienie is not None:
+        return "PL" + "".join(trafienie.group(1).split())
+    kandydat = pierwsza.lstrip("/").split("/")[0].replace(" ", "").upper()
+    if not kandydat.startswith("PL") and _RE_IBAN_OBCY.fullmatch(kandydat):
+        return kandydat
+    return None
+
+
 def waliduj_iban(iban: str) -> None:
     """Sprawdza `iban` jako IBAN: format (2 litery kraju + 2 cyfry
     kontrolne + BBAN alfanumeryczny) i sumę kontrolną ISO 7064 MOD 97-10.
@@ -228,12 +251,13 @@ def wstaw_rachunek(
                 f"(#{istniejacy_id}) — IBAN musi być unikalny "
                 "(uq_rachunek_bankowy_iban, migracja 0026).", kod="bank.rachunek_bankowy"
             )
-        # Znanej waluty nie zmienia się przy reaktywacji: dopasowania liczono w niej (jak w
-        # `ustaw_walute_rachunku`). Waluta NULL jest nieznana, więc podana zostaje.
-        if istniejacy_waluta is not None and istniejacy_waluta != waluta:
+        # Znana waluta zmienia się przy reaktywacji tylko wtedy, gdy rachunek nie ma pozycji ani wyciągu
+        # (jak w `ustaw_walute_rachunku`): dopasowania liczono w niej. Waluta NULL jest nieznana, więc podana zostaje.
+        if istniejacy_waluta is not None and istniejacy_waluta != waluta and ma_pozycje_lub_wyciagi(conn, kanon):
             raise BankError(
-                f"Rachunek {kanon} w kartotece (#{istniejacy_id}) ma walutę {istniejacy_waluta}. "
-                f"Reaktywacja w walucie {waluta} odmawia: znanej waluty się nie zmienia.",
+                f"Rachunek {kanon} w kartotece (#{istniejacy_id}) ma walutę {istniejacy_waluta} "
+                f"i ma pozycje albo wyciągi. Reaktywacja w walucie {waluta} odmawia: "
+                f"dopasowania liczono w walucie {istniejacy_waluta}.",
                 kod="bank.rachunek_bankowy",
             )
         # Nieaktywny wiersz o tym IBAN — REAKTYWACJA (nadpisanie danych
@@ -287,26 +311,51 @@ def wstaw_rachunek(
     return int(kursor.lastrowid or 0)
 
 
+def _klucz_zapisany_rachunek(surowy: str) -> str:
+    """Klucz rachunku z zapisu `wyciag_pozycja` albo `bank_wyciag`, surowego albo nie: ta sama postać co
+    `iban_znormalizowany` kartoteki, czyli bez prefiksu PL. Zapisy sprzed zmiany parsera mają ukośnik, walutę albo spacje."""
+    postac = rachunek_z_pola_25(surowy) or znormalizuj_rachunek_wlasny(surowy)
+    return postac[2:] if postac.startswith("PL") else postac
+
+
+def ma_pozycje_lub_wyciagi(conn: sqlite3.Connection, iban: str) -> bool:
+    """Czy rachunek o tym IBAN-ie ma choćby jedną pozycję albo wyciąg. Dopasowania i propozycje liczy się w walucie
+    rachunku, więc taki rachunek nie zmienia waluty. Porównanie idzie po kluczu, żeby zapisy starym parserem też się liczyły."""
+    klucz = _klucz_zapisany_rachunek(iban)
+    for zapis in conn.execute(
+        "SELECT rachunek_wlasny FROM wyciag_pozycja UNION SELECT rachunek_wlasny FROM bank_wyciag"
+    ).fetchall():
+        if _klucz_zapisany_rachunek(zapis[0]) == klucz:
+            return True
+    return False
+
+
 def ustaw_walute_rachunku(conn: sqlite3.Connection, rachunek_id: int, waluta: str) -> None:
-    """Zapisuje walutę rachunku, który jej nie ma (wyciąg CSV walutę pomija). Odmawia dla znanej
-    waluty, nieznanego albo dezaktywowanego rachunku i dla kodu innego niż trzy wielkie litery (ISO 4217)."""
+    """Zapisuje walutę rachunku. Rachunek bez waluty dostaje ją zawsze: nic nie było liczone w walucie, a wyciąg CSV
+    jej nie podaje. Znaną walutę zmienia się tylko przy rachunku bez pozycji i bez wyciągu, bo dopasowania
+    i propozycje liczy się w tej walucie. Odmawia dla nieznanego albo dezaktywowanego rachunku, dla tej samej waluty
+    i dla kodu innego niż trzy wielkie litery (ISO 4217)."""
     if not re.fullmatch(r"[A-Z]{3}", waluta):
         raise BankError(f"Waluta {waluta!r} nie jest trzyliterowym kodem ISO 4217.", kod="bank.waluta")
     wiersz = conn.execute(
-        "SELECT waluta, aktywny FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)
+        "SELECT waluta, aktywny, iban FROM rachunek_bankowy WHERE id = ?", (rachunek_id,)
     ).fetchone()
     if wiersz is None:
         raise BankError(f"Nie ma rachunku bankowego #{rachunek_id}.", kod="bank.rachunek_bankowy")
-    znana, aktywny = wiersz[0], wiersz[1]
+    znana, aktywny, iban = wiersz[0], wiersz[1], wiersz[2]
     if not aktywny:
         raise BankError(
             f"Rachunek #{rachunek_id} jest dezaktywowany; walutę ustawia się na aktywnym.",
             kod="bank.rachunek_bankowy",
         )
-    if znana is not None:
+    if znana == waluta:
         raise BankError(
-            f"Rachunek #{rachunek_id} ma już walutę {znana}. Znanej waluty się nie zmienia: "
-            "dopasowania liczono w niej.",
+            f"Rachunek #{rachunek_id} ma już walutę {znana}; nic do zmiany.", kod="bank.rachunek_bankowy"
+        )
+    if znana is not None and ma_pozycje_lub_wyciagi(conn, iban):
+        raise BankError(
+            f"Rachunek #{rachunek_id} ma już walutę {znana} i ma pozycje albo wyciągi: dopasowania liczono w niej, "
+            "więc waluty nie zmienia się. Zmiana jest możliwa tylko przy rachunku bez pozycji i wyciągu.",
             kod="bank.rachunek_bankowy",
         )
     conn.execute("UPDATE rachunek_bankowy SET waluta = ? WHERE id = ?", (waluta, rachunek_id))

@@ -11,9 +11,12 @@ MUTACJA-DOWOD: w `web/trasy/kontrola_miesiaca.py`
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from eliczydlo.klienci import polecenia
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from tests.conftest import zasiej_zbieg_tytulow
 from tests.web.mapa_pokrycia import pokrywa_mutacje
 from tests.web.pomocnicze_miesiaca import OKRES, TOKEN, kontekst, liczba_dziennika, tekst_strony, uruchom_cli
@@ -48,6 +51,28 @@ def test_okres_spoza_kształtu_to_400(klient, csrf_sesji):
 
 
 @pokrywa_mutacje("oznacz_kontrole_zakonczona")
+def test_zakonczenie_kontroli_odmowa_zwalnia_token_do_poprawki(klient, csrf_sesji, baza_ksiegowa, monkeypatch):
+    """Krok 3 z problemem to odmowa przed zapisem: nic nie idzie do dziennika, więc ten sam token wykonuje
+    zakończenie po usunięciu problemu."""
+    przed = liczba_dziennika(baza_ksiegowa, "kontrola_miesiaca.zakonczona")
+    oryginalny = uslugi_rozliczenie.stan_miesiaca
+    stan_z_problemem = SimpleNamespace(kroki=(None, None, SimpleNamespace(problemy=("problem testowy",))))
+    monkeypatch.setattr(uslugi_rozliczenie, "stan_miesiaca", lambda *_a, **_k: stan_z_problemem)
+    monkeypatch.setattr(
+        uslugi_rozliczenie, "_komunikat_kontrola_niegotowa", lambda _okres, _problemy: "Kontrola niegotowa (test)."
+    )
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "okres": OKRES}
+
+    klient.post("/kontrola/zakoncz", data=dane)
+    assert liczba_dziennika(baza_ksiegowa, "kontrola_miesiaca.zakonczona") == przed
+
+    monkeypatch.setattr(uslugi_rozliczenie, "stan_miesiaca", oryginalny)
+    poprawna = klient.post("/kontrola/zakoncz", data=dane)
+    assert poprawna.status_code == 200, poprawna.text
+    assert liczba_dziennika(baza_ksiegowa, "kontrola_miesiaca.zakonczona") == przed + 1
+
+
+@pokrywa_mutacje("oznacz_kontrole_zakonczona")
 @pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
 def test_zakonczenie_kontroli_zostawia_wpis_w_dzienniku_i_jest_jednorazowe(
     klient, csrf_sesji, baza_ksiegowa, podmiot_web, forma_prawna, capsys
@@ -65,7 +90,7 @@ def test_zakonczenie_kontroli_zostawia_wpis_w_dzienniku_i_jest_jednorazowe(
     drugi = klient.post("/kontrola/zakoncz", data=dane)
     assert pierwszy.status_code == drugi.status_code == 200
     assert "oznaczona jako zakończona" in pierwszy.text
-    assert "nie została wykonana drugi raz" in drugi.text
+    assert "nic nie zapisano drugi raz" in drugi.text
     wiersz = baza_ksiegowa.execute(
         "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'kontrola_miesiaca.zakonczona' ORDER BY id DESC LIMIT 1"
     ).fetchone()

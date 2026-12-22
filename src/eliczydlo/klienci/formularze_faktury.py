@@ -45,7 +45,11 @@ from eliczydlo.oss.model import OssPozycja
 from eliczydlo.faktury.model import (
     DaneFaktury,
     KursNbp,
+    ROLA_PODMIOT3_GV,
+    ROLA_PODMIOT3_JST,
+    podmioty_znacznika,
     Podmiot,
+    PodmiotTrzeci,
     PozycjaFaktury,
     RodzajIdentyfikatora,
     TrybVAT,
@@ -109,7 +113,9 @@ class PolaFaktury:
     napis = brak terminu (element `Platnosc/TerminPlatnosci` nie powstaje)."""
 
     data_wystawienia: str | date
-    data_sprzedazy: str | date
+    #: Pusta (`None` albo pusty napis) to data wystawienia, jak w CLI. Przy usłudze okresowej pusta data
+    #: to odmowa: przychód powstaje na koniec okresu i program nie zgaduje tej daty.
+    data_sprzedazy: str | date | None
     miejsce_wystawienia: str
     sprzedawca_nip: str
     sprzedawca_nazwa: str
@@ -155,11 +161,48 @@ class PolaFaktury:
     #: Czy wystawiający jest pośrednikiem w uproszczonej procedurze trójstronnej: „tak”/„nie”. Wymagane przy WDT,
     #: przy innych stawkach puste.
     vat_ue_posrednik: str | bool | None = None
+    #: Znacznik JST (`Podmiot2/JST`): „tak”/„nie”. Odpowiedź wymagana przy każdej fakturze (brak to odmowa),
+    #: bo bez niej XML zgadywałby urzędowy znacznik. „tak” wymaga Podmiot3 z rolą 8 (`jst_nip`, `jst_nazwa`).
+    jst: str | bool | None = None
+    jst_nip: str | None = None
+    jst_nazwa: str | None = None
+    #: Znacznik członka grupy VAT (`Podmiot2/GV`): jak `jst`, z Podmiot3 z rolą 10 (`gv_nip`, `gv_nazwa`).
+    gv: str | bool | None = None
+    gv_nip: str | None = None
+    gv_nazwa: str | None = None
     #: Numer VAT UE ostatniego w kolejności podatnika. Tylko z pośrednikiem (art. 136 ust. 1 pkt 4).
     vat_ue_ostatni: str | None = None
 
 
 _TAK_NIE: dict[str, bool] = {"tak": True, "nie": False, "1": True, "0": False}
+
+
+def _znacznik_podmiotu(
+    znacznik: str,
+    odpowiedz: str | bool | None,
+    nip: str | None,
+    nazwa: str | None,
+    rola: int,
+    opis: str,
+) -> tuple[bool, tuple[PodmiotTrzeci, ...]]:
+    """Znacznik JST albo GV z formularza i jego Podmiot3. Odpowiedź jest wymagana: brak to odmowa, nigdy „nie”.
+    „tak” wymaga NIP i nazwy podmiotu z rolą `rola`, a „nie” nie dopuszcza ich wpisania (pole dotyczy wyłącznie
+    faktury dla tej jednostki)."""
+    wybor = _tak_nie(f"znacznik {znacznik}", odpowiedz)
+    if wybor is None:
+        raise BladFormularzaFakturyError(
+            f"znacznik {znacznik}",
+            f"czy faktura dotyczy {opis}: podaj „tak” albo „nie”. Program tego nie zgaduje.")
+    # Pola z napisami nazywa ten formularz (błąd wskazuje pole); regułę tak/nie stosuje `podmioty_znacznika`,
+    # tą samą co szablon cykliczny.
+    if wybor:
+        nip = _tekst(f"NIP podmiotu trzeciego ({znacznik})", nip or "")
+        nazwa = _tekst(f"nazwa podmiotu trzeciego ({znacznik})", nazwa or "", maks=_MAKS_512)
+    try:
+        podmioty = podmioty_znacznika(wybor, nip or "", nazwa or "", rola, opis)
+    except ValueError as e:
+        raise BladFormularzaFakturyError(f"podmiot trzeci ({znacznik})", str(e)) from e
+    return wybor, podmioty
 
 
 def _tak_nie(pole: str, wartosc: str | bool | None) -> bool | None:
@@ -377,11 +420,30 @@ def _kurs_nbp(
         raise BladFormularzaFakturyError(f"kurs {opis}", str(e)) from e
 
 
+def data_sprzedazy_z_formularza(
+    wartosc: str | date | None, data_wystawienia: date, *, okresowa: bool
+) -> date:
+    """Data sprzedaży z formularza: wpisana data, a pusta to data wystawienia.
+
+    Usługa okresowa (art. 14 ust. 1e PIT) nie ma domyślnej daty: przychód w KPiR powstaje na koniec okresu,
+    więc pusta data to odmowa przed numerem. Tę samą regułę mają CLI, okno i strona (`faktury wystaw`)."""
+    if isinstance(wartosc, date):
+        return wartosc
+    if wartosc is None or not wartosc.strip():
+        if okresowa:
+            raise BladFormularzaFakturyError(
+                "data sprzedaży",
+                "usługa rozliczana w okresach wymaga jawnej daty sprzedaży (koniec okresu rozliczeniowego); "
+                "program nie zgaduje tej daty.")
+        return data_wystawienia
+    return _data("data sprzedaży", wartosc)
+
+
 def przygotuj_dane_faktury(
     pola: PolaFaktury,
     pozycje: tuple[PozycjaFaktury, ...],
     *,
-    rok_rozpoczecia_dzialalnosci: int,
+    rok_rozpoczecia_dzialalnosci: Callable[[], int],
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza nagłówek faktury i zwraca `zbuduj_dane(numer)` w kształcie,
     którego oczekuje `klienci.polecenia.wystaw_fakture`.
@@ -391,7 +453,8 @@ def przygotuj_dane_faktury(
     odmówić. `DaneFaktury.__post_init__` (stawka a tryb VAT, pusta lista)
     jest uruchamiane próbnie, żeby jego odmowa też wyszła przed rezerwacją."""
     data_wystawienia = _data("data wystawienia", pola.data_wystawienia)
-    data_sprzedazy = _data("data sprzedaży", pola.data_sprzedazy)
+    data_sprzedazy = data_sprzedazy_z_formularza(
+        pola.data_sprzedazy, data_wystawienia, okresowa=pola.usluga_okresowa)
     termin: date | None = None
     if isinstance(pola.termin_platnosci, str):
         if pola.termin_platnosci.strip():
@@ -473,6 +536,17 @@ def przygotuj_dane_faktury(
     if "0 WDT" not in stawki and posrednik is not None:
         raise BladFormularzaFakturyError(
             "pośrednik w procedurze trójstronnej", "pole dotyczy wyłącznie faktury WDT.")
+    jst, podmioty_jst = _znacznik_podmiotu(
+        "JST", pola.jst, pola.jst_nip, pola.jst_nazwa, ROLA_PODMIOT3_JST, "jednostki podrzędnej JST")
+    gv, podmioty_gv = _znacznik_podmiotu(
+        "GV", pola.gv, pola.gv_nip, pola.gv_nazwa, ROLA_PODMIOT3_GV, "członka grupy VAT")
+    podmiot3 = podmioty_jst + podmioty_gv
+    if gv and any(p.nip == nabywca_nip for p in podmioty_gv):
+        # Odmowa przed rezerwacją numeru, ta sama reguła co w `DaneFaktury` (przy GV nabywcą jest grupa VAT).
+        raise BladFormularzaFakturyError(
+            "podmiot trzeci (GV)",
+            "przy GV nabywcą jest grupa VAT, a członek idzie do Podmiot3 z rolą 10: NIP członka nie może być "
+            "NIP nabywcy.")
     ostatni = _napis_lub_brak(pola.vat_ue_ostatni)
     kraj_sme = _napis_lub_brak(pola.zwolnienie_sme_kraj)
     if kraj_sme is not None:
@@ -501,10 +575,15 @@ def przygotuj_dane_faktury(
             kurs=kurs_vat,
             kurs_pit=kurs_pit,
             nabywca_rozlicza_podatek=rozlicza,
+            jst=jst,
+            gv=gv,
+            podmiot3=podmiot3,
             vat_ue_posrednik=bool(posrednik),
             vat_ue_ostatni=ostatni,
             # Art. 113 ust. 9 dotyczy roku, w którym podatnik zaczął wykonywać czynności.
-            zwolnienie_ust_9=tryb == "zwolniony_113" and data_sprzedazy.year == rok_rozpoczecia_dzialalnosci,
+            # Rok startu czyta się dopiero przy zwolnieniu: tylko art. 113 ust. 9 go potrzebuje, a faktura
+            # bez zwolnienia nie musi wymagać daty rozpoczęcia w configu.
+            zwolnienie_ust_9=tryb == "zwolniony_113" and data_sprzedazy.year == rok_rozpoczecia_dzialalnosci(),
         )
 
     try:

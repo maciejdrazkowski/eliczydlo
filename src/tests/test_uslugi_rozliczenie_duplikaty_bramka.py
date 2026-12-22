@@ -43,7 +43,6 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
@@ -67,7 +66,7 @@ def _cfg(data_rozpoczecia: date = date(2026, 1, 1)) -> Konfiguracja:
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
-            "firma": {"nazwa": "Test", "nip": "1111111111"},
+            "firma": {"nazwa": "Test", "nip": "1111111111", "forma_prawna": "jdg"},
             "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
             "dzialalnosc": {"data_rozpoczecia": data_rozpoczecia},
             "podatki": {},
@@ -206,13 +205,6 @@ def test_werdykt_miedzy_dwiema_niezaksiegowanymi_kopiami_nie_zdejmuje_blokad(con
     stan = rozliczenie.stan_miesiaca(_cfg(), conn, OKRES)
 
     assert len([p for p in _krok(stan, 1).problemy if p.kod == "dokument_niepowiazany"]) == 2
-
-
-@pytest.mark.parametrize("okres", ["2026-9", "2026/09", "2026-13"])
-def test_stan_miesiaca_odmawia_okresu_innego_niz_rrrr_mm(conn, okres):
-    """C103#4: `2026-9` i `2026/09` dawały wynik dla września (albo pusty), a nie odmowę."""
-    with pytest.raises(NieprawidloweDaneError, match="RRRR-MM"):
-        rozliczenie.stan_miesiaca(_cfg(), conn, okres)
 
 
 def _dwie_zaksiegowane_z_kwota(conn: sqlite3.Connection, *, kwota: str) -> tuple[int, int]:

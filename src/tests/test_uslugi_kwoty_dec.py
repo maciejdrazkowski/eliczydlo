@@ -4,7 +4,9 @@
 mówią to samo, strona i okno nie rozjeżdżają się o grosz:
 
 - liczba jest `None` DOKŁADNIE wtedy, gdy napis to „—” (kwota nieznana:
-  brak stawek, brak kartoteki podatkowej CIT) — brak wiedzy nie jest zerem;
+  brak stawek, brak kartoteki podatkowej CIT, brak P_39) — brak wiedzy nie jest
+  zerem. Wyjątek: suma płatności z nieznaną składową ma napis „— (suma niepełna, …)”
+  z nazwą składowej;
 - w przeciwnym razie napis to `formatuj_kwote(liczba) + " zł"`.
 
 Test chodzi po wynikach rekurencyjnie (dataclassy, krotki), więc nowe pole
@@ -30,10 +32,11 @@ from eliczydlo.core import db
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.podatki import wplaty
 from eliczydlo.uslugi import inicjacja
+from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
-from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_profil_vat
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, oznacz_profil_vat
 from tests.test_uslugi_podatki_skladka_i_platnosci import _cfg, conn  # noqa: F401 — fikstura `conn`
 from tests.test_uslugi_rozliczenie_procesy import cfg_conn  # noqa: F401 — fikstura `cfg_conn`
 from tests.test_uslugi_rozliczenie_spolka import spolka  # noqa: F401 — fikstura `spolka`
@@ -46,6 +49,11 @@ BRAK_STAWEK = "2028-01"
 #: Rubryka wyliczenia składki bywa stopą albo miesiącem, nie kwotą: tam
 #: `wartosc_dec` jest `None`, a napis nie jest „—”, tylko niekwotowy.
 POLA_MIESZANE = {("RubrykaWyliczenia", "wartosc")}
+
+#: Suma płatności z nieznaną składową nie jest zerem ani samym myślnikiem: napis mówi, czego brakuje
+#: (`uslugi/podatki.py`, `dane_platnosci`), a `_dec` jest `None`.
+SUMY_Z_POWODEM = {("DanePlatnosci", "do_zaplaty_razem"), ("DanePlatnosci", "po_terminie_razem")}
+POCZATEK_SUMY_Z_POWODEM = f"{NIEZNANA} (suma niepełna, "
 
 
 def _pary(obiekt: Any, sciezka: str = "wynik") -> Iterator[tuple[str, str, str, Decimal | None, str]]:
@@ -76,6 +84,8 @@ def _sprawdz(wynik: Any, *, oczekiwane_nieznane: bool | None = None) -> list[tup
         if liczba is None:
             if (klasa, pole) in POLA_MIESZANE:
                 assert not KWOTA_W_NAPISIE.fullmatch(napis), gdzie
+            elif (klasa, pole) in SUMY_Z_POWODEM:
+                assert napis.startswith(POCZATEK_SUMY_Z_POWODEM), gdzie
             else:
                 assert napis == NIEZNANA, gdzie
         else:
@@ -90,14 +100,30 @@ def _sprawdz(wynik: Any, *, oczekiwane_nieznane: bool | None = None) -> list[tup
 
 def test_rozliczenie_kpir_wyliczenia_i_platnosci(cfg_conn):  # noqa: F811
     cfg, polaczenie = cfg_conn
+    oznacz_podmiot(polaczenie)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(polaczenie, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     _sprawdz(uslugi_rozliczenie.wyliczenia_miesiaca(cfg, polaczenie, OKRES), oczekiwane_nieznane=False)
     _sprawdz(uslugi_rozliczenie.platnosci_miesiaca(cfg, polaczenie, OKRES), oczekiwane_nieznane=False)
+
+
+def test_rozliczenie_vat_bez_nadwyzki_otwarcia_to_myslnik_z_powodem(cfg_conn):  # noqa: F811
+    # Bez wpisu P_39 i bez deklaracji za poprzedni miesiąc program nie zgaduje nadwyżki: VAT jest nieznany,
+    # a zastrzeżenie karty mówi, czego brakuje. Pozostałe sceny w tym pliku wpisują P_39,
+    # więc ten stan sprawdza tylko ten test.
+    cfg, polaczenie = cfg_conn
+    wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(cfg, polaczenie, OKRES)
+    (vat,) = [p for p in wyliczenia.pozycje if p.nazwa == "VAT"]
+    assert vat.kwota is None and vat.kwota_tekst == NIEZNANA
+    assert "P_39" in vat.zastrzezenie
+    assert wyliczenia.razem is None and wyliczenia.razem_tekst == NIEZNANA
+    _sprawdz(wyliczenia, oczekiwane_nieznane=True)
 
 
 # --- uslugi/rozliczenie.py: tor spółki ------------------------------------------
 
 
 def test_rozliczenie_spolka_z_kartoteka_cit(spolka):  # noqa: F811
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(spolka.conn, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     _sprawdz(uslugi_rozliczenie.wyliczenia_miesiaca(spolka.cfg, spolka.conn, OKRES), oczekiwane_nieznane=False)
     _sprawdz(
         uslugi_rozliczenie.platnosci_miesiaca(spolka.cfg, spolka.conn, OKRES, dzisiaj=date(2026, 9, 1)),
@@ -146,7 +172,9 @@ def test_rozliczenie_spolka_cit_nieznany_to_myslnik_i_none(spolka_bez_kartoteki)
 
 
 def test_podatki_skladka_platnosci_i_ewidencja_wplat(tmp_path, conn):  # noqa: F811
+    oznacz_podmiot(conn)
     oznacz_profil_vat(conn)
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, OKRES, "0", kontekst=kontekst_testowy("scena: nadwyżka P_39"))
     cfg = _cfg(tmp_path)
     wplaty.zapisz(
         conn,

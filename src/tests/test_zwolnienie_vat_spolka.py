@@ -75,6 +75,7 @@ def _sprzedaz_rejestru(conn, *, netto: str, dzien: str) -> None:
 
 def _faktura_zw(numer: str, *, netto: str, dzien: date) -> DaneFaktury:
     return DaneFaktury(
+        jst=False, gv=False,
         numer=numer,
         data_wystawienia=dzien,
         data_sprzedazy=dzien,

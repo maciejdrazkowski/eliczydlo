@@ -3,6 +3,7 @@ faktury są podpowiedzią do przepisania z wyciągu (art. 116 ust. 6 pkt 3 ustaw
 
 from __future__ import annotations
 
+import inspect
 from datetime import date
 
 import pytest
@@ -12,8 +13,42 @@ pytestmark = pytest.mark.gui
 
 from PySide6.QtCore import QDate
 
-from eliczydlo.gui.dialogi_vat_rr import RolnikRRDialog, WystawRRDialog, ZaplataRRDialog
+from eliczydlo.gui.dialogi_vat_rr import (
+    KorektaRRDialog,
+    RolnikRRDialog,
+    RozliczenieKorektyRRDialog,
+    WystawRRDialog,
+    ZaplataRRDialog,
+    ZmienRolnikaRRDialog,
+)
+from eliczydlo.klienci import polecenia
 from eliczydlo.uslugi.vat_rr import WierszRolnika, WierszRR
+
+
+def test_dialog_rozliczenia_ok_czeka_tylko_na_dzien_i_przekazuje_potwierdzenie_numeru(qtbot):
+    """OK zależy od dnia: zwrot gotówką bez tytułu jest dozwolony, a odliczenie dopłaty ocenia usługa. Pole
+    „dokument zapłaty zawiera numer i datę korekty” jest domyślnie puste i idzie do usługi jako bool."""
+    okno = RozliczenieKorektyRRDialog(_faktura(None))
+    qtbot.addWidget(okno)
+
+    assert okno._dokument_ma_numer.isChecked() is False
+    assert okno._ok.isEnabled() is False
+
+    okno._data_przeplywu.setDate(QDate(2027, 5, 3))
+
+    assert okno._ok.isEnabled() is True
+    assert okno.parametry() == {
+        "korekta_id": 7,
+        "data_przeplywu": date(2027, 5, 3),
+        "rachunek": None,
+        "tytul_przelewu": None,
+        "dokument_zaplaty": None,
+        "dokument_ma_numer_korekty": False,
+    }
+
+    okno._dokument_ma_numer.setChecked(True)
+
+    assert okno.parametry()["dokument_ma_numer_korekty"] is True
 
 
 def _faktura(podpowiedz: str | None) -> WierszRR:
@@ -31,6 +66,10 @@ def _faktura(podpowiedz: str | None) -> WierszRR:
         ma_prawo_odliczenia=None,
         powod_odliczenia=None,
         tytul_przelewu_podpowiedz=podpowiedz,
+        rodzaj="faktura",
+        numer_korygowanej=None,
+        do_rozliczenia=False,
+        data_przeplywu=None,
     )
 
 
@@ -47,6 +86,29 @@ def test_zaplata_rr_przekazuje_id_z_zaznaczenia_i_zostawia_tytul_pusty(qtbot):
     okno._tytul.setText("Zapłata faktury VAT RR/2027/0001 z 15.04.2027 nr 3")
 
     assert okno.parametry()["tytul_przelewu"] == "Zapłata faktury VAT RR/2027/0001 z 15.04.2027 nr 3"
+
+
+def test_korekta_rr_przekazuje_wybory_i_czeka_na_oczywista_omylke(qtbot):
+    okno = KorektaRRDialog(_faktura(None))
+    qtbot.addWidget(okno)
+    okno._ilosc.setText("10")
+    okno._cena.setText("100")
+    okno._data_korekty.setDate(QDate(2027, 4, 16))
+
+    # Bez wyboru oczywistej omyłki OK zostaje wyłączone: program nie zgaduje miesiąca w KPiR.
+    assert okno._ok.isEnabled() is False
+
+    okno._omylka.setCurrentIndex(1)
+
+    assert okno._ok.isEnabled() is True
+    assert okno.parametry() == {
+        "faktura_rr_id": 7,
+        "data_wystawienia_korekty": date(2027, 4, 16),
+        "ilosc": "10",
+        "cena": "100",
+        "oczywista_omylka": False,
+        "przyczyna": None,
+    }
 
 
 def test_zaplata_rr_gotowka_nie_wysyla_rachunku_ani_tytulu(qtbot):
@@ -138,3 +200,56 @@ def test_wystaw_rr_dostawa_ciagla_bez_wyboru_nie_jest_zgadywana(qtbot):
     assert okno.parametry()["dostawa_ciagla"] is None
     okno._dostawa_ciagla.setCurrentIndex(0)
     assert okno.parametry()["dostawa_ciagla"] is True
+
+
+def test_zaplata_rr_klucze_parametrow_sa_argumentami_uslugi(qtbot):
+    # `**dialog.parametry()` idzie wprost do adaptera. Klucz o innej nazwie wywala się dopiero przy zapłacie,
+    # więc porównujemy z podpisem `polecenia.zaplac_fakture_rr` bez kontekstu sterowanego przez adapter.
+    okno = ZaplataRRDialog(_faktura(None))
+    qtbot.addWidget(okno)
+    okno._data_zaplaty.setDate(QDate(2027, 4, 20))
+
+    podpis = set(inspect.signature(polecenia.zaplac_fakture_rr).parameters) - {"cfg", "conn", "kontekst"}
+    assert set(okno.parametry()) == podpis
+    assert okno.parametry()["data_zaplaty"] == date(2027, 4, 20)
+
+
+def test_zmien_rolnika_nie_ma_wartosci_startowych_i_klucze_jak_usluga(qtbot):
+    # Wskazanie KSeF bez wyboru nie ma wartości startowej: program nie zgaduje, czy rolnik wskazał nabywcę.
+    okno = ZmienRolnikaRRDialog([WierszRolnika(id=3, nazwa="Jan Kowalski", nip=None, pesel_podany=True)])
+    qtbot.addWidget(okno)
+
+    assert not okno._ok.isEnabled()
+    okno._rolnik.setCurrentIndex(0)
+    okno._adres.setText("Wieś 2, 00-002 Wieś")
+    assert not okno._ok.isEnabled()
+    okno._wskazany.setCurrentIndex(1)
+
+    assert okno._ok.isEnabled()
+    assert okno.parametry() == {
+        "rolnik_id": 3,
+        "adres": "Wieś 2, 00-002 Wieś",
+        "rachunek": None,
+        "wskazany_w_ksef": False,
+    }
+    podpis = set(inspect.signature(polecenia.zmien_rolnika_rr).parameters) - {"cfg", "conn", "kontekst"}
+    assert set(okno.parametry()) == podpis
+
+
+def test_zmien_rolnika_wpisuje_zapisany_rachunek_a_pusty_zapis_go_nie_kasuje(qtbot):
+    # Zapisany NRB wypełnia pole. Pusty zapis go zostawia; usuwa go dopiero zaznaczenie „Usuń zapisany rachunek”.
+    numer = "10203040506070809010111213"
+    rolnik = WierszRolnika(id=3, nazwa="Jan Kowalski", nip=None, pesel_podany=True, rachunek=numer)
+    okno = ZmienRolnikaRRDialog([rolnik])
+    qtbot.addWidget(okno)
+
+    okno._rolnik.setCurrentIndex(0)
+    assert okno._rachunek.text() == numer
+    okno._adres.setText("Wieś 2, 00-002 Wieś")
+    okno._wskazany.setCurrentIndex(1)
+    okno._rachunek.clear()
+    assert okno.parametry()["rachunek"] == numer
+
+    okno._usun_rachunek.setChecked(True)
+    assert not okno._rachunek.isEnabled()
+    assert okno.parametry()["rachunek"] is None

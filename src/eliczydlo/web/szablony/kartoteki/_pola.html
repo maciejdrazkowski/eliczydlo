@@ -41,10 +41,20 @@
 {% endmacro %}
 
 {#- Formularz operacji lokalnej z jednorazowym tokenem; treść pól w {% call %}. -#}
-{% macro formularz(akcja, cel, token, przycisk) %}
+{% macro formularz(akcja, cel, token, przycisk, atrybuty="") %}
+<form method="post" action="{{ akcja }}" hx-post="{{ akcja }}" hx-target="#{{ cel }}"{% if atrybuty %} {{ atrybuty }}{% endif %}>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token }}">
+  {{ caller() }}
+  <button type="submit">{{ przycisk }}</button>
+</form>
+<div id="{{ cel }}" aria-live="polite"></div>
+{% endmacro %}
+
+{#- Formularz zestawienia tylko do odczytu: bez tokenu operacji, bo każde wysłanie ma liczyć od nowa. -#}
+{% macro formularz_odczytu(akcja, cel, przycisk) %}
 <form method="post" action="{{ akcja }}" hx-post="{{ akcja }}" hx-target="#{{ cel }}">
   <input type="hidden" name="csrf" value="{{ csrf }}">
-  <input type="hidden" id="tok-{{ cel }}" name="token_operacji" value="{{ token }}">
   {{ caller() }}
   <button type="submit">{{ przycisk }}</button>
 </form>

@@ -32,6 +32,7 @@ from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import jpk_kr_pd as uslugi_jpk_kr_pd
 from eliczydlo.uslugi import ksiegi
+from eliczydlo.uslugi import likwidacja as uslugi_likwidacja
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, uzupelnij_braki_konfiguracji
 
 SCHEMAT = SCHEMATY_XSD_DOMYSLNE / kr_pd.NAZWA_SCHEMATU
@@ -48,6 +49,7 @@ def _dane(*, obroty_wn_konta_400: int = 12300) -> kr_pd.DaneKrPd:
     znacznik = sorted(kr_pd._enum_znacznikow(SCHEMAT))[0]
     dekret = kr_pd.DekretKr(
         numer=1,
+        nr_w_dzienniku=1,
         kontrahent=None,
         d_4="FV 1/01/2026",
         d_5="Zakup usług",
@@ -218,33 +220,32 @@ _ROK = 2026
 _KONTEKST_TESTU = "test JPK_KR_PD"
 
 
-@pytest.fixture
-def spolka_jpk(tmp_path: Path):
-    """Spółka sp_zoo z zamkniętym pierwszym okresem: plan kont, polityka,
-    znaczniki kont. Dekrety dokłada test. Zwraca (cfg, conn, okres_id)."""
+def _zaloz_spolke_jpk(katalog: Path, *, data_rozpoczecia: date, okres_od: date, okres_do: date, nazwa: str):
+    """Spółka sp_zoo z jednym okresem obrotowym: plan kont, polityka, znaczniki kont.
+    Dekrety dokłada test. Zwraca (cfg, conn, okres_id)."""
     wynik = inicjacja.zaloz_podmiot(
-        tmp_path / "spolka",
+        katalog,
         kontekst=kontekst_testowy(_KONTEKST_TESTU),
         nip=NIP_TESTOWY,
         nazwa="Testowa sp. z o.o.",
-        data_rozpoczecia=date(_ROK, 1, 1),
+        data_rozpoczecia=data_rozpoczecia,
         forma_prawna="sp_zoo",
     )
     uzupelnij_braki_konfiguracji(wynik.plik_config)
     cfg = core_config.wczytaj(sciezka_config=wynik.plik_config)
     conn = db.polacz(wynik.sciezka_bazy)
     kontekst = kontekst_testowy(_KONTEKST_TESTU)
-    ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(_ROK, 1, 1))
+    ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=okres_od)
     okres_id = ksiegi.otworz_okres_obrotowy(
-        conn, kontekst=kontekst, nazwa=str(_ROK),
-        data_od=date(_ROK, 1, 1), data_do=date(_ROK, 12, 31),
+        conn, kontekst=kontekst, nazwa=nazwa,
+        data_od=okres_od, data_do=okres_do,
     )
-    osoba.ustal(conn, nazwa="Anna Testowa", od=date(_ROK, 1, 1))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=okres_od)
     ksiegi.ustal_polityke_rachunkowosci(
         conn,
         kontekst=kontekst,
-        obowiazuje_od=date(_ROK, 1, 1),
-        uchwala_data=date(_ROK - 1, 12, 15),
+        obowiazuje_od=okres_od,
+        uchwala_data=date(okres_od.year - 1, 12, 15),
         uchwala_oznaczenie="Uchwała nr 1 Zgromadzenia Wspólników",
         zalacznik_sprawozdania="5",
         wariant_rzis="porownawczy",
@@ -270,6 +271,19 @@ def spolka_jpk(tmp_path: Path):
         ("800", "BPBI1"),
     ):
         ksiegi.ustaw_znacznik_jpk_kr(conn, kontekst=kontekst, numer=numer, znacznik=znacznik)
+    return cfg, conn, okres_id
+
+
+@pytest.fixture
+def spolka_jpk(tmp_path: Path):
+    """Spółka z pierwszym okresem 2026 (1.01 do 31.12). Zwraca (cfg, conn, okres_id)."""
+    cfg, conn, okres_id = _zaloz_spolke_jpk(
+        tmp_path / "spolka",
+        data_rozpoczecia=date(_ROK, 1, 1),
+        okres_od=date(_ROK, 1, 1),
+        okres_do=date(_ROK, 12, 31),
+        nazwa=str(_ROK),
+    )
     yield cfg, conn, okres_id
     conn.close()
 
@@ -884,6 +898,141 @@ def test_okres_dluzszy_niz_rok_odmawia_bez_pliku_i_bez_wpisu(spolka_jpk):
     _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok")
 
 
+def test_jpk_kr_pd_pierwszy_okres_dluzszy_niz_12_miesiecy_konczy_sie_z_koncem_nastepnego_roku(tmp_path):
+    """Pierwszy okres od 1.07.2026 (druga połowa roku, bez wcześniejszych okresów) może trwać ponad 12 miesięcy tylko do
+    31.12.2027. Ręcznie: 1.07.2026–31.07.2027 to 13 miesięcy, a 1.07.2026–15.12.2027 to 17 miesięcy i 15 dni, obie odmawiają.
+    Sprawdzenie długości idzie przed dekretami, więc wystarczy pusta baza."""
+    conn = db.polacz(tmp_path / "kr_pd.db")
+    db.migruj(conn)
+    try:
+        okres = ksiegi_model.OkresObrotowy(
+            id=1, nazwa="18 miesięcy", data_od=date(2026, 7, 1), data_do=date(2027, 12, 31), status="zamkniety",
+        )
+        kr_pd._sprawdz_okres(conn, okres)
+        for koniec in (date(2027, 7, 31), date(2027, 12, 15)):
+            with pytest.raises(KsiegiError) as blad:
+                kr_pd._sprawdz_okres(conn, replace(okres, data_do=koniec))
+            assert blad.value.kod == "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok"
+    finally:
+        conn.close()
+
+
+def test_okres_skrocony_likwidacja_do_29_09_przechodzi_jpk_kr_pd(tmp_path):
+    """Pierwszy okres 1.07.2026-31.12.2027 (druga połowa roku, 18 miesięcy) skraca otwarcie likwidacji 30.09.2027
+    do 29.09.2027. Koniec wyznacza zamknięcie ksiąg, a nie koniec roku następnego, więc JPK_KR_PD za ten okres
+    powstaje i przechodzi XSD. Ten sam przedział bez likwidacji odmawia w następnym teście."""
+    cfg, conn, okres_id = _zaloz_spolke_jpk(
+        tmp_path / "spolka",
+        data_rozpoczecia=date(2026, 7, 1),
+        okres_od=date(2026, 7, 1),
+        okres_do=date(2027, 12, 31),
+        nazwa="1.07.2026-31.12.2027",
+    )
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    uslugi_likwidacja.otworz(
+        cfg, conn, kontekst,
+        data_tekst="2027-09-30", podstawa="uchwała nr 2/2027 Zgromadzenia Wspólników", dzis=date(2027, 9, 30),
+    )
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2026, 8, 15),
+        data_zaksiegowania=date(2026, 8, 15),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    assert wynik.sciezka_xml.is_file()
+    assert kr_pd.podglad(wynik.xml_bytes).okres_do == "2027-09-29"
+    assert WalidatorXSD(SCHEMAT).waliduj(wynik.xml_bytes).ok
+    conn.close()
+
+
+def test_okres_1_07_2026_do_29_09_2027_bez_likwidacji_odmawia(tmp_path):
+    """Ten sam przedział bez otwarcia likwidacji: nic nie skraca okresu do 29.09, więc obowiązuje równość z końcem
+    roku następnego (31.12.2027) i JPK_KR_PD odmawia. Okres z bazy jest tu podmieniony na 29.09 i zamknięty."""
+    cfg, conn, okres_id = _zaloz_spolke_jpk(
+        tmp_path / "spolka",
+        data_rozpoczecia=date(2026, 7, 1),
+        okres_od=date(2026, 7, 1),
+        okres_do=date(2027, 12, 31),
+        nazwa="1.07.2026-31.12.2027",
+    )
+    okres = replace(ksiegi_model.okres_po_id(conn, okres_id), data_do=date(2027, 9, 29), status="zamkniety")
+    with pytest.raises(KsiegiError) as blad:
+        kr_pd._sprawdz_okres(conn, okres)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok"
+    conn.close()
+
+
+def _okres_17_miesiecy_do_15_12_2027(katalog: Path, *, podstawa: str | None):
+    """Pierwszy okres 1.07.2026–15.12.2027 (17 miesięcy i 15 dni) z dekretem, zamknięty. Koniec w połowie miesiąca
+    ustawia zapisana podstawa zamknięcia ksiąg, a nie likwidacja. Zwraca (cfg, conn, okres_id)."""
+    cfg, conn, okres_id = _zaloz_spolke_jpk(
+        katalog,
+        data_rozpoczecia=date(2026, 7, 1),
+        okres_od=date(2026, 7, 1),
+        okres_do=date(2027, 12, 31),
+        nazwa="1.07.2026-15.12.2027",
+    )
+    conn.execute(
+        "UPDATE okres_obrotowy SET data_do = ?, podstawa_zamkniecia = ? WHERE id = ?",
+        (date(2027, 12, 15).isoformat(), podstawa, okres_id),
+    )
+    conn.commit()
+    kontekst = kontekst_testowy(_KONTEKST_TESTU)
+    ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst,
+        data_operacji=date(2026, 8, 15),
+        data_zaksiegowania=date(2026, 8, 15),
+        opis="Sprzedaż usług",
+        pozycje=[
+            PozycjaDekretu(konto_numer="100", strona="Wn", kwota=Decimal("1000.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("1000.00")),
+        ],
+    )
+    ksiegi.zamknij_okres(conn, kontekst=kontekst, okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    return cfg, conn, okres_id
+
+
+def test_okres_17_miesiecy_z_podstawa_przeksztalcenia_przechodzi_jpk_kr_pd(tmp_path):
+    """Pierwszy okres 1.07.2026–15.12.2027 skrócony przekształceniem przechodzi JPK_KR_PD: przyczyna zamknięcia ksiąg
+    zwalnia z równości z końcem roku następnego. Górna granica 31.12.2027 zostaje, więc 31.01.2028 odmawia. Ręcznie:
+    1.07.2026–15.12.2027 to 17 miesięcy i 15 dni, a najdalej wolno do 31.12.2027."""
+    cfg, conn, okres_id = _okres_17_miesiecy_do_15_12_2027(tmp_path / "spolka", podstawa="przeksztalcenie")
+
+    wynik = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU), data_wytworzenia=DATA_WYTWORZENIA,
+    )
+
+    assert kr_pd.podglad(wynik.xml_bytes).okres_do == "2027-12-15"
+    assert WalidatorXSD(SCHEMAT).waliduj(wynik.xml_bytes).ok
+    poza_granica = replace(ksiegi_model.okres_po_id(conn, okres_id), data_do=date(2028, 1, 31))
+    with pytest.raises(KsiegiError) as blad:
+        kr_pd._sprawdz_okres(conn, poza_granica)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok"
+    conn.close()
+
+
+def test_okres_17_miesiecy_bez_podstawy_odmawia_jpk_kr_pd(tmp_path):
+    """Ten sam okres 1.07.2026–15.12.2027 bez podstawy zamknięcia: nic go nie skraca, więc obowiązuje równość
+    z końcem roku następnego (31.12.2027) i JPK_KR_PD odmawia przed zapisem pliku i wpisu w dzienniku."""
+    cfg, conn, okres_id = _okres_17_miesiecy_do_15_12_2027(tmp_path / "spolka", podstawa=None)
+    _odmowa_bez_skutku(cfg, conn, okres_id, "ksiegi.jpk_kr_pd_okres_dluzszy_niz_rok")
+    conn.close()
+
+
 def _dokument_z_nip(conn, nip: str) -> int:
     """Dokument sprzedaży z NIP-em kontrahenta, wstawiony wprost (jak w `test_ksiegi_dekretacja`)."""
     cur = conn.execute(
@@ -1162,6 +1311,8 @@ def test_konto_syntetyczne_bez_ruchu_w_okresie_nie_blokuje_zois(monkeypatch):
     monkeypatch.setattr(
         kr_pd.obroty_salda, "zestawienie", lambda conn, *, okres, syntetycznie: _Zestawienie()
     )
+    # W tym okresie 201 nie ma zapisów (premisa testu), więc nie wchodzi też z zapisów.
+    monkeypatch.setattr(kr_pd, "_konta_z_zapisami", lambda conn, okres: frozenset())
     konta = {
         "201": {"numer_nadrzedny": None, "znacznik_jpk_kr": None},
         "201.1": {"numer_nadrzedny": "201", "znacznik_jpk_kr": "RPBVII"},
@@ -1173,6 +1324,75 @@ def test_konto_syntetyczne_bez_ruchu_w_okresie_nie_blokuje_zois(monkeypatch):
     assert zois[0].nadrzedne == "201"
     assert zois[0].obroty_wn_grosze == 12300
     assert zois[0].saldo_wn_grosze == 12300
+
+
+def _zestawienie_storna_na_analityce(
+    *, obroty_syntetyki: Decimal, zapisane: frozenset[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Konto 402 (syntetyka) i 402.1 (analityka). Koszt 123,00 zł zaksięgowano omyłkowo na 402, wystornowano
+    (Wn 402 -123,00 zł, więc obroty 402 zeszły do zera) i zaksięgowano na 402.1. `obroty_syntetyki` to
+    obroty 402 przed storno-zerowaniem: zero, gdy storno zeszło do zera, 123,00 zł, gdy 402 ma własny ruch."""
+    zero = Decimal("0")
+    wn_402 = Decimal("123.00") if obroty_syntetyki else zero
+
+    class _Zestawienie:
+        wiersze = (
+            obroty_salda.WierszZestawienia(
+                konto_numer="402", konto_nazwa="Koszty", bo_wn=zero, bo_ma=zero,
+                obroty_wn=wn_402, obroty_ma=wn_402 if wn_402 else zero,
+                saldo_wn=zero, saldo_ma=zero,
+                obroty_wn_okres=wn_402, obroty_ma_okres=wn_402 if wn_402 else zero,
+            ),
+            obroty_salda.WierszZestawienia(
+                konto_numer="402.1", konto_nazwa="Analityka", bo_wn=zero, bo_ma=zero,
+                obroty_wn=Decimal("123.00"), obroty_ma=zero,
+                saldo_wn=Decimal("123.00"), saldo_ma=zero,
+                obroty_wn_okres=Decimal("123.00"), obroty_ma_okres=zero,
+            ),
+        )
+
+        def sprawdz(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        kr_pd.obroty_salda, "zestawienie", lambda conn, *, okres, syntetycznie: _Zestawienie()
+    )
+    monkeypatch.setattr(kr_pd, "_konta_z_zapisami", lambda conn, okres: zapisane)
+
+
+def test_storno_na_syntetyce_z_analityka_nie_blokuje_zois(monkeypatch):
+    """Syntetyka 402 ma tylko dekret i jego storno (obroty zeszły do zera), a analityka 402.1 ma zapis.
+    ZOiS odmawiał przez `konto_syntetyczne_z_zapisami`, choć nic nie zostało do przeniesienia. Teraz 402 wchodzi
+    do ZOiS z zerami (Z_3 zapisu musi go wskazać), a 402.1 niesie saldo 123,00 zł = 12300 gr. Oba konta mają znacznik."""
+    _zestawienie_storna_na_analityce(
+        obroty_syntetyki=Decimal("0"), zapisane=frozenset({"402", "402.1"}), monkeypatch=monkeypatch
+    )
+    konta = {
+        "402": {"numer_nadrzedny": None, "znacznik_jpk_kr": "RPBVII"},
+        "402.1": {"numer_nadrzedny": "402", "znacznik_jpk_kr": None},
+    }
+
+    zois = kr_pd._zois(None, None, konta, frozenset({"RPBVII"}))
+
+    assert [w.konto for w in zois] == ["402", "402.1"]
+    assert [w.saldo_wn_grosze for w in zois] == [0, 12300]
+    assert zois[1].nadrzedne == "402"
+
+
+def test_syntetyka_z_wlasnym_ruchem_i_analityka_z_ruchem_nadal_odmawia(monkeypatch):
+    """Ten sam układ, ale 402 ma własny ruch 123,00 zł. Zapisy na syntetyce i analityce naraz to nadal
+    odmowa: ZOiS nie wie, na którym koncie zostaje saldo."""
+    _zestawienie_storna_na_analityce(
+        obroty_syntetyki=Decimal("123.00"), zapisane=frozenset({"402", "402.1"}), monkeypatch=monkeypatch
+    )
+    konta = {
+        "402": {"numer_nadrzedny": None, "znacznik_jpk_kr": "RPBVII"},
+        "402.1": {"numer_nadrzedny": "402", "znacznik_jpk_kr": None},
+    }
+
+    with pytest.raises(KsiegiError) as blad:
+        kr_pd._zois(None, None, konta, frozenset({"RPBVII"}))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_konto_syntetyczne_z_zapisami"
 
 
 def test_przychod_niepodatkowy_i_koszt_spoza_ksiag_maja_ostrzezenie_w_rpd(monkeypatch):
@@ -1294,7 +1514,8 @@ def test_okres_po_zmianie_roku_odmawia_poza_granicami_12_i_23_miesiecy(spolka_jp
 
 
 _KOLUMNY_DEKRETU: dict[str, object] = {
-    "dekret_id": 1, "numer": 17, "data_operacji": "2026-03-12", "data_zaksiegowania": "2026-03-12",
+    # Zapytanie `_dzienniki` zawsze zwraca `nr_w_dzienniku`; dekret 17 jest tu w dzienniku bez luk, więc 17.
+    "dekret_id": 1, "numer": 17, "nr_w_dzienniku": 17, "data_operacji": "2026-03-12", "data_zaksiegowania": "2026-03-12",
     "dekret_opis": "Zapłata od odbiorcy", "dokument_id": None, "typ_dowodu": None,
     "numer_dowodu": None, "data_dowodu": None,
     "dok_rodzaj": None, "numer_dokumentu": None, "data_dokumentu": None, "nr_ksef": None,
@@ -1359,6 +1580,40 @@ def test_zaplata_z_wyciagu_z_zaslepka_nonref_odmawia_jak_bez_numeru():
     assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
 
 
+def test_zaplata_z_wyciagu_nonref_z_numerem_dowodu_idzie_numerem_dekretu():
+    # NONREF nie jest ścianą: numer dowodu wpisany na dekrecie jest D_4. Ręcznie: WB 9/2026 z 9.03.2026,
+    # zewnętrzny obcy; D_7 to data dowodu 9.03.2026, a nie data waluty pozycji 13.03.2026.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300,
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+        {"lp": 2, "konto_numer": "200", "strona": "Ma", "kwota_grosze": 12300,
+         "wyciag_id": 7, "wyciagi_n": 1, "wyciag_nr_ref": "NONREF", "wyciag_data": "2026-03-13",
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+    )
+    dekret = _dekret(wiersze)
+    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("WB 9/2026", "Dowód zewnętrzny obcy", date(2026, 3, 9))
+
+
+def test_zaplata_z_wyciagu_z_numerem_dowodu_ma_pierwszenstwo_przed_referencja_banku():
+    # Księga pokazuje „WB 9/2026”, więc JPK ma ten sam numer, a nie referencję REF-0042 z wyciągu.
+    wiersze = _wiersze_dekretu(
+        {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300,
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+        {"lp": 2, "konto_numer": "200", "strona": "Ma", "kwota_grosze": 12300,
+         "wyciag_id": 7, "wyciagi_n": 1, "wyciag_nr_ref": "REF-0042", "wyciag_data": "2026-03-13",
+         "typ_dowodu": "zewnetrzny_obcy", "numer_dowodu": "WB 9/2026", "data_dowodu": "2026-03-09"},
+    )
+    dekret = _dekret(wiersze)
+    assert dekret.d_4 == "WB 9/2026"
+
+
+def test_zaplata_z_wyciagu_nonref_bez_numeru_dowodu_wskazuje_uzupelnienie():
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(_zaplata_z_wyciagu(wyciag_nr_ref="NONREF"))
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_brak_numeru_wyciagu"
+    assert "ksiegi dekret uzupelnij-dowod --dekret 1 --numer-dowodu" in str(blad.value)
+
+
 def test_zaplata_wiazaca_wiele_pozycji_wyciagu_odmawia():
     with pytest.raises(KsiegiError) as blad:
         _dekret(_zaplata_z_wyciagu(wyciagi_n=2))
@@ -1388,14 +1643,16 @@ def test_dekret_z_numerem_dowodu_niesie_numer_typ_i_date_dowodu():
     assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("FV/77", "Dowód zewnętrzny obcy", date(2026, 3, 8))
 
 
-def test_dekret_z_numerem_dowodu_bez_typu_nie_dostaje_numeru_dw():
-    # Ręcznie: numer FV/77 bez typu i bez daty dowodu. D_4 = FV/77, a nie "DW-17"; D_7 = data operacji 12.03.2026.
+def test_dekret_z_numerem_dowodu_bez_typu_odmawia_zamiast_wypelniacza():
+    # Numer FV/77 bez typu: D_5 bez typu byłby wypełniaczem (reguła 5), więc dekret odmawia.
+    # Bez poprawki ten dekret dostawał „Dowód wewnętrzny” i plik przechodził.
     wiersze = _wiersze_dekretu(
         {"lp": 1, "konto_numer": "130", "strona": "Wn", "kwota_grosze": 12300, "numer_dowodu": "FV/77"},
         {"lp": 2, "konto_numer": "700", "strona": "Ma", "kwota_grosze": 12300, "numer_dowodu": "FV/77"},
     )
-    dekret = _dekret(wiersze)
-    assert (dekret.d_4, dekret.d_5, dekret.d_7) == ("FV/77", "Dowód wewnętrzny", date(2026, 3, 12))
+    with pytest.raises(KsiegiError) as blad:
+        _dekret(wiersze)
+    assert blad.value.kod == "ksiegi.jpk_kr_pd_dowod_bez_typu"
 
 
 def test_dekret_bez_dokumentu_i_bez_wyciagu_zostaje_dowodem_wewnetrznym():

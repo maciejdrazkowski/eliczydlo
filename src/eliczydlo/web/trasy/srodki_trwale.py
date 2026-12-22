@@ -26,6 +26,7 @@ from fastapi.responses import Response
 from eliczydlo.bledy import KolejkaError, NieprawidloweDaneError
 from eliczydlo.core.kwoty import formatuj_procent, parsuj_kwote, parsuj_procent
 from eliczydlo.klienci import polecenia
+from eliczydlo.kpir import kst as kst_slownik
 from eliczydlo.kpir.srodki_trwale import (
     POWODY_INNEGO_ZBYCIA,
     PRZYCZYNY_ZBYCIA,
@@ -157,6 +158,8 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         "token_wyposazenie": operacje.nowy_token(),
         # Ewidencja wyposażenia towarzyszy KPiR, więc spółka na księgach handlowych jej nie widzi.
         "pokaz_wyposazenie": not prowadzi_ksiegi_handlowe(kon.cfg),
+        # Storno odpisu to tor KPiR. Na księgach handlowych usługa zawsze odmawia, więc formularza nie ma.
+        "pokaz_storno": not prowadzi_ksiegi_handlowe(kon.cfg),
         "wyposazenie": [
             {"id": str(w.id), "nazwa": w.nazwa, "data_przyjecia": w.data_przyjecia or "", "cena": str(w.cena_nabycia)}
             for w in polecenia.lista_wyposazenia(kon.cfg, kon.conn, kontekst=kontekst)
@@ -179,17 +182,25 @@ def _widok(kon: KontekstEkranu, wybrany: int | None, *, wynik: dict[str, str] | 
         raise HTTPException(status_code=404, detail="Nie ma takiego środka trwałego.")
     if cel is not None:
         plan = polecenia.pobierz_plan_odpisow(kon.cfg, kon.conn, cel.id, kontekst=kontekst)
+        # Karta pokazuje następną ratę do zaksięgowania z jej miesiącem. Pierwsza rata planu to miesiąc,
+        # który bywa już zaksięgowany, więc nie nadaje się na sugestię przy księgowaniu.
+        nastepna = next((p for p in plan if not p.zaksiegowany), None)
+        brak_raty = "wszystkie raty zaksięgowane" if plan else "brak raty w planie"
         widok["wybrany"] = {
             "id": str(cel.id),
             "nazwa": cel.nazwa,
-            # Pierwsza rata planu tego toru: KPiR ze stawki podatkowej, spółka z kwoty bilansowej.
-            "odpis_miesieczny": kwota_lub_tekst(plan[0].kwota if plan else None, "brak raty w planie"),
+            "odpis_miesieczny": kwota_lub_tekst(nastepna.kwota if nastepna else None, brak_raty),
+            "miesiac_odpisu": nastepna.miesiac if nastepna else "",
             "zbyty": cel.data_zbycia is not None,
             "data_zbycia": cel.data_zbycia or "",
             "fraza_zbycia": f"ZBYCIE SKLADNIKA {cel.id}",
-            # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4);
-            # KPiR liczy limit z kategorii, a nie z napędu.
-            "pokaz_naped_samochodu": cel.kst == "741" and prowadzi_ksiegi_handlowe(kon.cfg),
+            # Napęd i CO2 są danymi samochodu osobowego tylko w księgach handlowych (CIT, art. 16 ust. 1 pkt 4).
+            # Ta sama funkcja co usługa odpisu, więc formularz pojawia się dokładnie wtedy, gdy odpis go wymaga:
+            # KŚT 741 zawsze, KŚT 745 z kategorią samochodu osobowego.
+            "pokaz_naped_samochodu": (
+                kst_slownik.jest_samochod_osobowy(cel.kst, cel.kategoria_samochodu)
+                and prowadzi_ksiegi_handlowe(kon.cfg)
+            ),
         }
         widok["plan"] = [
             {
@@ -238,7 +249,14 @@ def eksport(request: Request, token_operacji: str = Form("")) -> Response:
                 return {"blad": "Brak środków trwałych w bazie — nic do wyeksportowania."}
             return {"plik": str(sciezka)}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_eksport", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_eksport",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         return odpowiedz_wyniku_pliku(request, wynik, stan, "Eksport środków trwałych", dozwolone_korzenie(kon.cfg))
 
 
@@ -258,6 +276,7 @@ def przyjmij(
     potwierdzam_uprawnienie_jednorazowe: str = Form(""),
     rodzaj_stawki: str = Form(""),
     potwierdzam_niemieszkalny: str = Form(""),
+    potwierdzam_placowke: str = Form(""),
     rodzaj_skladnika: str = Form(""),
     rodzaj_wnip: str = Form(""),
 ) -> Response:
@@ -325,6 +344,10 @@ def przyjmij(
                         "kategoria_samochodu": kategoria_samochodu or None,
                         "uzywany": bool(uzywany),
                         "uprawnienie_jednorazowe": bool(potwierdzam_uprawnienie_jednorazowe),
+                        "potwierdzam_niemieszkalny": bool(potwierdzam_niemieszkalny),
+                        "potwierdzam_placowke": bool(potwierdzam_placowke),
+                        "rodzaj_skladnika": rodzaj_skladnika_wybor,
+                        "rodzaj_wnip": rodzaj_wnip_wybor,
                     },
                     kontekst=kon.kontekst(f"strona: przyjęcie środka trwałego {nazwa}"),
                 )
@@ -365,12 +388,20 @@ def przyjmij(
                 uzywany=bool(uzywany),
                 uprawnienie_jednorazowe=bool(potwierdzam_uprawnienie_jednorazowe),
                 potwierdzam_niemieszkalny=bool(potwierdzam_niemieszkalny),
+                potwierdzam_placowke=bool(potwierdzam_placowke),
                 rodzaj_skladnika=rodzaj_skladnika_wybor,
                 rodzaj_wnip=rodzaj_wnip_wybor,
             )
             return {"tekst": f"Przyjęto do ewidencji: „{nazwa}”, numer {nowy}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_przyjmij", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_przyjmij",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Przyjęcie środka trwałego")
         return _strona(request, kon, None, wynik=opis, status=kod)
 
@@ -399,7 +430,14 @@ def nie_srodek(
             )
             return {"tekst": "Zakup oznaczony jako towar. Pozycja skrzynki zamknięta; koszt w KPiR bez zmian."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_nie_srodek", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_nie_srodek",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Zakup oznaczony jako towar")
         return _strona(request, kon, None, wynik=opis, status=kod)
 
@@ -428,7 +466,14 @@ def ustaw_dane_samochodu(
             )
             return {"tekst": f"Zapisano napęd {naped} i emisję CO2 samochodu."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_samochod", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_samochod",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Dane samochodu")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
 
@@ -458,7 +503,14 @@ def zaksieguj_odpis(
             )
             return {"tekst": f"Zaksięgowano odpis za {okres}. {_slad_odpisu(wynik)}"}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_odpis", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_odpis",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Odpis amortyzacyjny {okres}")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
 
@@ -488,7 +540,14 @@ def stornuj_odpis(
             )
             return {"tekst": f"Stornowano odpis za {okres}: wpis KPiR id={wynik.kpir_wpis_id}, odpis zszedł z planu."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_odpis_storno", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_odpis_storno",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, f"Storno odpisu {okres}")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
 
@@ -527,7 +586,14 @@ def zmien_stawke_roku(
             )
             return {"tekst": f"Stawka za {rok_liczba} rok zapisana dla składnika {srodek}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_stawka_roku", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_stawka_roku",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Stawka na rok")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
 
@@ -543,6 +609,7 @@ def zbadz_skladnik(
     przychod: str = Form(""),
     wpis_kpir: str = Form(""),
     powod_innego: str = Form(""),
+    ubezpieczony_dobrowolnie: str = Form(""),
     potwierdzenie: str = Form(""),
 ) -> Response:
     srodek = _id(id)
@@ -553,6 +620,9 @@ def zbadz_skladnik(
         raise HTTPException(status_code=400, detail="Wybierz przyczynę zbycia z listy.")
     if not dokument.strip():
         raise HTTPException(status_code=400, detail="Podaj dokument zbycia.")
+    if ubezpieczony_dobrowolnie not in ("", "tak", "nie"):
+        raise HTTPException(status_code=400, detail="Odpowiedź o ubezpieczeniu: tak, nie albo nie dotyczy.")
+    ubezpieczony = None if not ubezpieczony_dobrowolnie else ubezpieczony_dobrowolnie == "tak"
     data = _data(data_zbycia, "Data zbycia")
     kwota_przychodu = _kwota(przychod, "Przychód ze zbycia")
     wpis_faktury = _id(wpis_kpir)
@@ -570,13 +640,21 @@ def zbadz_skladnik(
                 przychod=kwota_przychodu,
                 przychod_z_kpir_wpisu_id=wpis_faktury,
                 powod_innego=powod_innego or None,
+                ubezpieczony_dobrowolnie=ubezpieczony,
             )
             return {
                 "tekst": f"{opis_zapisu_zbycia(wynik.zbycie)} "
                 f"Eksporty: {', '.join(p.name for p in wynik.eksport)}."
             }
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_zbycie", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_zbycie",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Zbycie składnika")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
 
@@ -591,6 +669,7 @@ def uzupelnij_dane_jpk_st(
     data_nabycia: str = Form(""),
     dokument_przyjecia: str = Form(""),
     wydatki_nabycia: str = Form(""),
+    potwierdzam_placowke: str = Form(""),
 ) -> Response:
     srodek = _id(id)
     if srodek is None:
@@ -604,7 +683,8 @@ def uzupelnij_dane_jpk_st(
     data = _data(data_nabycia, "Data nabycia") if data_nabycia.strip() else None
     dokument = dokument_przyjecia.strip() or None
     wydatki = _kwota(wydatki_nabycia, "Wydatki na nabycie") if wydatki_nabycia.strip() else None
-    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None and wydatki is None:
+    placowka = bool(potwierdzam_placowke)
+    if rodzaj_skladnika is None and sposob_nabycia is None and data is None and dokument is None and wydatki is None and not placowka:
         raise HTTPException(status_code=400, detail="Wypełnij choć jedno pole do uzupełnienia.")
     with otworz(request, EKRAN) as kon:
 
@@ -620,10 +700,18 @@ def uzupelnij_dane_jpk_st(
                 sposob_nabycia=sposob_nabycia,
                 dokument_przyjecia=dokument,
                 wydatki_nabycia=wydatki,
+                potwierdzam_placowke=placowka,
             )
             return {"tekst": f"Metadane JPK_ST uzupełnione. Eksporty: {', '.join(p.name for p in pliki)}."}
 
-        wynik, stan = operacje.jednorazowo(kon.ust, "srodek_jpk_st", token_operacji, wykonaj)
+        wynik, stan = operacje.jednorazowo(
+            kon.ust,
+            "srodek_jpk_st",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
+        )
         opis, kod = widok_wyniku(wynik, stan, "Metadane JPK_ST")
         return _strona(request, kon, srodek, wynik=opis, status=kod)
 
@@ -658,7 +746,12 @@ def dodaj_wyposazenie(
             return {"tekst": f"Zapisano wyposażenie nr {pozycja.id}: {pozycja.nazwa}."}
 
         wynik, stan_operacji = operacje.jednorazowo(
-            kon.ust, "wyposazenie_dodaj", token_operacji, wykonaj, odmowa_zwalnia_token=True
+            kon.ust,
+            "wyposazenie_dodaj",
+            token_operacji,
+            wykonaj,
+            skrot_danych=request.state.skrot_danych,
+            odmowa_zwalnia_token=True,
         )
         opis, _ = widok_wyniku(wynik, stan_operacji, "Wyposażenie")
         return _strona(request, kon, None, wynik=opis, status=200 if "tekst" in wynik else 400)

@@ -22,12 +22,12 @@ Determinizm i transakcja jak w `jpk.v7m.generuj`: `data_wytworzenia` jest
 PARAMETREM (dwa wywołania z tymi samymi danymi dają bajt w bajt ten sam
 XML), a odczyt rejestrów, budowa XML, walidacja XSD i zapis wiersza
 `jpk_v7k_deklaracja` biegną w JEDNEJ transakcji — plik na dysk idzie
-przez `po_zatwierdzeniu`, czyli dopiero po commicie."""
+przez `core.plik_wyniku.zapisz_wpis_z_plikiem`, czyli dopiero po commicie."""
 
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -39,7 +39,8 @@ from lxml import etree
 from eliczydlo.bledy import PodatkiError, VatJpkError
 from eliczydlo.core import zegar
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.core.transakcja import po_zatwierdzeniu, transakcja
+from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
+from eliczydlo.core.transakcja import transakcja
 from eliczydlo.core.xsd import WalidatorXSD
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import do_bajtow
@@ -48,7 +49,8 @@ from eliczydlo.jpk.dane import DaneKwartaluV7K
 from eliczydlo.podatki import korekta as podatki_korekta
 from eliczydlo.podatki import maly_podatnik as podatki_maly
 from eliczydlo.podatki import postepowania as podatki_postepowania
-from eliczydlo.podatki import profil as podatki_profil
+from eliczydlo.podatki import status_vat as kartoteka_vat
+from eliczydlo.zlozenia.model import WARUNEK_JPK_V7K
 
 #: Przestrzeń nazw wzoru JPK_V7K(3) — różni się od V7M ostatnim składnikiem
 #: (14089 wobec 14090); pary wzorów kwartalnego i miesięcznego publikowane są
@@ -59,23 +61,18 @@ _NS_ETD = "http://crd.gov.pl/xml/schematy/dziedzinowe/mf/2022/09/13/eD/Definicje
 
 _KOD_SYSTEMOWY = "JPK_V7K (3)"
 
-#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE MA JAK
-#: sprawdzić (nie trzyma danych o dostawach z załącznika nr 15 ani o
-#: stwierdzonych naruszeniach obowiązku z art. 19a ustawy Prawo
-#: przedsiębiorców). Import towarów z art. 33a program ewidencjonuje w
-#: rejestrze nabyć, więc to zdanie go nie obejmuje. Pokazuje je ekran VAT i
+#: Zdanie o wyłączeniach z metody kwartalnej, których program NIE sprawdza: dostawy towarów z załącznika nr 15
+#: powyżej 50 000 zł w miesiącu oraz naruszenie obowiązku z art. 19a ustawy Prawo przedsiębiorców (art. 99 ust. 3a pkt 4 i ust. 3e),
+#: o którym program nie ma danych. Sprawdzane przed generacją: import z art. 33a (`_wymagaj_miesiecznego_nie_kwartalnego`)
+#: oraz sprzedaż roku do drugiego miesiąca kwartału (`_wymagaj_sprzedazy_roku_w_limicie`). Zdanie pokazuje ekran VAT i
 #: JPK (okno i strona) przy podatniku kwartalnym. Tekst ustawy: t.j. Dz.U.
-#: 2026 poz. 1263, art. 99 ust. 3a-3e.
+#: 2026 poz. 1263, art. 99 ust. 3a-3e, 4b, 5.
 WYKLUCZENIA_KWARTALNE = (
-    "Metody kwartalnej NIE wolno stosować, gdy w danym kwartale albo w 4 "
-    "poprzedzających je kwartałach dostawy towarów z załącznika nr 15 przekroczyły "
-    "50 000 zł w którymkolwiek miesiącu (art. 99 ust. 3a pkt 2 i ust. 3c), po "
-    "imporcie towarów na zasadach art. 33a ust. 1 — przez 12 miesięcy po "
-    "kwartale, w którym taki import nastąpił (art. 99 ust. 3a pkt 3 i ust. 4a), "
-    "oraz od stwierdzenia naruszenia obowiązku umożliwiania zapłaty instrumentem "
-    "płatniczym (art. 99 ust. 3e). W każdym z tych przypadków deklaracje wracają "
-    "na okresy miesięczne. Program nie ma danych o załączniku nr 15 ani o naruszeniach "
-    "z art. 19a: sprawdź je sam, zanim złożysz deklaracje kwartalne."
+    "Przed generacją program sprawdza import na zasadach art. 33a ust. 1 (art. 99 ust. 3a pkt 3, 3d i 4a) oraz "
+    "sprzedaż roku powyżej limitu do drugiego miesiąca kwartału (art. 99 ust. 5). NIE sprawdza dostaw towarów "
+    "z załącznika nr 15 powyżej 50 000 zł w miesiącu (art. 99 ust. 3a pkt 2 i ust. 3c ustawy o VAT) ani "
+    "naruszenia obowiązku umożliwiania zapłaty instrumentem płatniczym (art. 99 ust. 3a pkt 4 i ust. 3e), o którym program nie "
+    "ma danych. Sprawdź to sam zanim złożysz deklaracje kwartalne."
 )
 
 
@@ -101,22 +98,19 @@ def ostrzezenie_kwartalne(
     pierwszy_miesiac_kwartalu = ((miesiac - 1) // 3) * 3 + 1
     pierwszy = date(rok, pierwszy_miesiac_kwartalu, 1)
     dzien = max(pierwszy, od_dzialalnosci)
-    try:
-        profil = podatki_profil.obowiazujacy(conn, dzien)
-    except PodatkiError as blad:
-        if blad.kod != "podatki.brak_profilu":
-            raise
+    kartoteka = kartoteka_vat.na_dzien(conn, dzien)
+    if kartoteka is None:
         return (
-            f"UWAGA: żaden profil podatkowy nie obejmuje dnia {dzien.isoformat()}, "
+            f"UWAGA: żadna kartoteka VAT nie obejmuje dnia {dzien.isoformat()}, "
             "więc program nie może sprawdzić, czy 12 miesięcy od rejestracji jako "
             "czynny podatnik VAT minęło (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. "
             "Dz.U. 2026 poz. 1263). Uzupełnij profil albo sprawdź datę rejestracji "
             "w CEIDG lub w urzędzie skarbowym."
         )
-    if profil.status_vat != "czynny":
+    if kartoteka.status_vat != "czynny":
         return (
-            f"UWAGA: profil obejmujący dzień {dzien.isoformat()} nie ma statusu "
-            f"czynnego podatnika VAT (status: {profil.status_vat}). Program nie wie, od "
+            f"UWAGA: kartoteka VAT obejmująca dzień {dzien.isoformat()} nie ma statusu "
+            f"czynnego podatnika VAT (status: {kartoteka.status_vat}). Program nie wie, od "
             "kiedy podatnik jest czynny, więc nie może sprawdzić, czy 12 miesięcy od "
             "rejestracji (art. 99 ust. 3a pkt 1 ustawy o VAT, t.j. Dz.U. 2026 poz. 1263) "
             "minęło. Sprawdź datę rejestracji w CEIDG albo w urzędzie skarbowym."
@@ -126,11 +120,11 @@ def ostrzezenie_kwartalne(
     # 12 miesięcy po miesiącu początku wiersza profilu. Porównanie dzienne byłoby
     # błędne: rejestracja 15.10.2025 nie jest "przed" 1.10.2025 z punktu widzenia miesiąca.
     przed_12 = date(rok - 1, pierwszy_miesiac_kwartalu, 1)
-    if profil.obowiazuje_od.replace(day=1) <= przed_12:
+    if kartoteka.obowiazuje_od.replace(day=1) <= przed_12:
         return ""
     return (
-        f"UWAGA: wiersz profilu czynnego obejmujący dzień {dzien.isoformat()} zaczyna się "
-        f"{profil.obowiazuje_od.isoformat()}, czyli mniej niż 12 miesięcy przed pierwszym "
+        f"UWAGA: wiersz kartoteki czynnego podatnika obejmujący dzień {dzien.isoformat()} zaczyna się "
+        f"{kartoteka.obowiazuje_od.isoformat()}, czyli mniej niż 12 miesięcy przed pierwszym "
         f"dniem kwartału ({pierwszy.isoformat()}). Profil to deklaracja podatnika, a nowy "
         "wiersz profilu powstaje też przy zmianie profilu (np. urzędu), więc to może "
         "nie być rejestracja VAT. Wyłączenie z art. 99 ust. 3a pkt 1 ustawy o VAT (t.j. "
@@ -249,6 +243,9 @@ class WynikGeneracjiV7K:
     #: z profilu minęło. Okno i CLI pokazują je razem z potwierdzeniem
     #: generacji; odmowy to nie jest.
     ostrzezenie: str = ""
+    #: Tylko ostrzeżenie o korekcie pliku za ostatni miesiąc kwartału (`ostrzezenie_zmiany_po_deklaracji`), bez
+    #: zdania o 12 miesiącach. Strona WWW odróżnia je od ostrzeżenia z ekranu, które ma już przed generacją.
+    ostrzezenie_po_deklaracji: str = ""
 
 
 def budowniczy_xml(cfg: Konfiguracja) -> Callable[..., bytes]:
@@ -273,6 +270,55 @@ def budowniczy_xml(cfg: Konfiguracja) -> Callable[..., bytes]:
     )
 
 
+def ostrzezenie_zmiany_po_deklaracji(
+    conn: sqlite3.Connection,
+    okres: str,
+    dane: DaneKwartaluV7K,
+    korekty: Mapping[str, jpk_dane.KorektyZakupu] | None,
+) -> str:
+    """Plik za miesiąc 1 lub 2 nie niesie deklaracji, więc kwoty kwartału mogą się zmienić po złożeniu
+    deklaracji, a urząd o tym nie wie. Gdy za ostatni miesiąc kwartału jest przyjęte złożenie, a przeliczone kwoty
+    różnią się od zapisanych, zwraca ostrzeżenie o korekcie pliku za ten ostatni miesiąc, bo tylko tam jest deklaracja.
+    Przeliczenie idzie za ostatni miesiąc z zapisanym terminem zwrotu i tymi samymi korektami, bo plik za miesiąc 1 albo 2
+    nie ma P_39 z poprzedniej deklaracji ani zwrotu, więc porównanie z nim dałoby fałszywe wezwanie."""
+    if dane.z_deklaracja:
+        return ""
+    _, ostatni = podatki_postepowania.okres_kwartalu(okres)
+    zlozono = conn.execute(
+        f"SELECT 1 FROM v_zlozenie WHERE ({WARUNEK_JPK_V7K}) AND okres = ? AND status = 'przyjete' LIMIT 1",
+        (ostatni,),
+    ).fetchone()
+    wiersz = conn.execute(
+        "SELECT p_37_suma_podstaw, p_38_podatek_nalezny, p_48_podatek_naliczony, p_51_do_zaplaty, "
+        "p_53_nadwyzka_naliczonego, p_62_do_przeniesienia, zwrot_termin FROM jpk_v7k_deklaracja "
+        "WHERE okres = ? AND z_deklaracja = 1",
+        (ostatni,),
+    ).fetchone()
+    if zlozono is None or wiersz is None:
+        return ""
+    *zapisana, zwrot_zapisany = tuple(wiersz)
+    if any(v is None for v in zapisana):
+        return ""
+    przeliczona = jpk_dane.zbierz_kwartal(
+        conn, ostatni, korekty=korekty, zwrot_termin=zwrot_zapisany
+    ).kwartal_dane
+    przeliczone = (
+        przeliczona.p_37_suma_podstaw,
+        przeliczona.p_38_podatek_nalezny,
+        przeliczona.p_48_podatek_naliczony,
+        przeliczona.p_51_do_zaplaty,
+        przeliczona.p_53_nadwyzka_naliczonego,
+        przeliczona.p_62_do_przeniesienia,
+    )
+    if all(Decimal(str(z)) == p for z, p in zip(zapisana, przeliczone, strict=True)):
+        return ""
+    return (
+        f"UWAGA: deklaracja kwartalna za {ostatni} została już złożona z innymi kwotami, niż liczy teraz "
+        f"program. Plik za ten miesiąc nie niesie deklaracji, więc skoryguj też plik za {ostatni} (ostatni miesiąc "
+        "kwartału), inaczej w urzędzie zostanie stara deklaracja."
+    )
+
+
 def xml_kwartalu(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -292,6 +338,48 @@ def xml_kwartalu(
         data_wytworzenia=data_wytworzenia,
         uzasadnienie=uzasadnienie,
     )
+
+
+def _miesiac_z_indeksu(indeks: int) -> str:
+    return f"{indeks // 12:04d}-{indeks % 12 + 1:02d}"
+
+
+def _wymagaj_miesiecznego_nie_kwartalnego(conn: sqlite3.Connection, okres: str) -> None:
+    """Odmowa, gdy kwartał z `okres` nie może być rozliczony kwartalnie z powodu importu (art. 99 ust. 3a pkt 3 ustawy o VAT).
+
+    Zdarzenie w pierwszym albo drugim miesiącu kwartału wyłącza ten kwartał, a w trzecim dopiero następny (art. 99
+    ust. 3c i 3d). Dlatego liczą się miesiące od 12 miesięcy przed pierwszym miesiącem kwartału do jego drugiego
+    miesiąca włącznie: cztery poprzednie kwartały i kwartał bieżący. Import z art. 33a odsuwa powrót do kwartałów
+    o 12 miesięcy po kwartale importu (art. 99 ust. 4a), więc to samo okno.
+    """
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    m1 = ((miesiac - 1) // 3) * 3 + 1
+    start = rok * 12 + (m1 - 1)
+    okno = [_miesiac_z_indeksu(i) for i in range(start - 12, start + 2)]
+
+    import_rok = conn.execute(
+        "SELECT okres FROM rejestr_vat_nabycie_towarow WHERE rodzaj = 'IMP' AND okres BETWEEN ? AND ? "
+        "ORDER BY okres LIMIT 1",
+        (okno[0], okno[-1]),
+    ).fetchone()
+    if import_rok is not None:
+        raise PodatkiError(
+            f"W {import_rok[0]} był import towarów na zasadach art. 33a ust. 1 ustawy o VAT, a w tym kwartale "
+            "albo w 4 poprzednich nie wolno rozliczać kwartalnie (art. 99 ust. 3a pkt 3, 3d i 4a ustawy o VAT), "
+            "więc JPK_V7K za ten kwartał nie zostaje wygenerowany. Rozlicz okresy miesięcznie (JPK_V7M).",
+            kod="jpk.v7k_import_33a",
+        )
+
+
+def _wymagaj_sprzedazy_roku_w_limicie(conn: sqlite3.Connection, okres: str) -> None:
+    """Odmowa, gdy sprzedaż roku do drugiego miesiąca kwartału z `okres` przekracza limit (art. 99 ust. 5 ustawy o VAT).
+
+    Przekroczenie w pierwszym albo drugim miesiącu kwartału przenosi ten kwartał na miesiące, a w trzecim dopiero
+    następny, więc wystarczy suma od stycznia do drugiego miesiąca włącznie. Regułę liczy `maly_podatnik`.
+    """
+    rok, miesiac = int(okres[:4]), int(okres[5:7])
+    drugi_miesiac = ((miesiac - 1) // 3) * 3 + 2
+    podatki_maly.wymagaj_sprzedazy_roku_w_limicie(conn, rok=rok, do_miesiaca=drugi_miesiac)
 
 
 def generuj(
@@ -316,6 +404,9 @@ def generuj(
     # Rozliczenie kwartalne przysługuje małemu podatnikowi VAT (art. 99 ust. 2 i 3 pkt 1 ustawy o VAT);
     # status ustala sprzedaż roku poprzedniego, więc sprawdzamy go przed zbieraniem danych.
     podatki_maly.wymagaj_maly_podatnik_vat(conn, rok=int(okres[:4]), od_dzialalnosci=cfg.data_rozpoczecia)
+    # Import z art. 33a z danych programu (art. 99 ust. 3a pkt 3).
+    _wymagaj_miesiecznego_nie_kwartalnego(conn, okres)
+    _wymagaj_sprzedazy_roku_w_limicie(conn, okres)
     with transakcja(conn):
         dane = jpk_dane.zbierz_kwartal(conn, okres, cfg=cfg, korekty=korekty, zwrot_termin=zwrot_termin)
         # Plik za ostatni miesiąc kwartału niesie deklarację z P_39. Plik za miesiąc 1 albo 2 P_39 nie potrzebuje.
@@ -400,11 +491,16 @@ def generuj(
                 uzasadnienie=tekst_uzasadnienia,
             )
 
-        def zapisz_plik() -> None:
-            katalog.mkdir(parents=True, exist_ok=True)
-            sciezka_xml.write_bytes(xml_bytes)
-
-        po_zatwierdzeniu(conn, zapisz_plik)
+        # Plik idzie przez `core.plik_wyniku` jak w V7M: wpis dziennika i bajty w jednej transakcji,
+        # zapis na dysk po commicie, a przy awarii zapisu wpis zostaje do ponowienia.
+        zapisz_wpis_z_plikiem(
+            conn,
+            operacja="generacja_jpk_v7k",
+            encja="jpk_v7k",
+            sciezka=sciezka_xml,
+            bajty=xml_bytes,
+            dane_po={"okres": okres, "cel_zlozenia": dane.cel_zlozenia, "z_deklaracja": dane.z_deklaracja},
+        )
 
         # Kwoty zapisują się TYLKO dla pliku z deklaracją: tabela ma pokazywać,
         # co naprawdę poszło w plik za ten okres, a plik za miesiąc 1 lub 2
@@ -445,6 +541,7 @@ def generuj(
             ),
         )
 
+    ostrzezenie_po_deklaracji = ostrzezenie_zmiany_po_deklaracji(conn, okres, dane, korekty)
     return WynikGeneracjiV7K(
         okres=okres,
         kwartal=dane.kwartal,
@@ -452,5 +549,13 @@ def generuj(
         sciezka_xml=sciezka_xml,
         dane=dane,
         xml_bytes=xml_bytes,
-        ostrzezenie=ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
+        ostrzezenie=" ".join(
+            uwaga
+            for uwaga in (
+                ostrzezenie_kwartalne(conn, okres, cfg.data_rozpoczecia),
+                ostrzezenie_po_deklaracji,
+            )
+            if uwaga
+        ),
+        ostrzezenie_po_deklaracji=ostrzezenie_po_deklaracji,
     )

@@ -45,10 +45,12 @@ import pytest
 
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
+from eliczydlo.ksiegi import model as ksiegi_model
 from eliczydlo.ksiegi.model import OkresObrotowy
 from eliczydlo.podatki import cit as podatki_cit
 from eliczydlo.podatki import rejestr_regul, wplaty
 from eliczydlo.uslugi import cit as uslugi_cit
+from eliczydlo.uslugi import skrzynka
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi.ksiegi import PozycjaBilansuOtwarcia, PozycjaDekretu
@@ -627,6 +629,40 @@ def test_zaliczka_liczy_dziewiec_procent_i_zaokragla_do_pelnych_zlotych(
     assert wynik.do_zaplaty == Decimal("0")
 
 
+@pytest.mark.parametrize(
+    ("dodatek", "podstawa", "podatek"),
+    [
+        # Dochód 7400,49: podstawa 7400, podatek 7400 × 9% = 666,00.
+        ("0.49", "7400", "666"),
+        # Dochód 7400,50: podstawa 7401 (50 gr w górę), podatek 7401 × 9% = 666,09 → 666.
+        ("0.50", "7401", "666"),
+        # Dochód 7405,50: podstawa 7406, podatek 7406 × 9% = 666,54 → 667 (w górę).
+        ("5.50", "7406", "667"),
+    ],
+)
+def test_zaliczka_zaokragla_podstawe_i_podatek_z_groszami(spolka, dodatek, podstawa, podatek) -> None:
+    """Art. 63 § 1 OP: końcówki poniżej 50 gr pomija się, 50 gr i więcej podwyższa. Dochód z groszami
+    dochodzi korektą NKUP (ta sama ścieżka co w księgach), a nie ręcznym wpisem wyniku."""
+    cfg, conn, okres_id, _ = spolka
+    _wpisz_roznice(conn, okres_id)
+    uslugi_cit.zapisz_roznice(
+        conn,
+        kontekst=kontekst_testowy("korekta z groszami"),
+        okres_id=okres_id,
+        data_ujecia=date(2027, 5, 12),
+        rodzaj="nkup",
+        kwota=Decimal(dodatek),
+        opis="NKUP z groszami",
+        podstawa_prawna="art. 16 ust. 1 pkt 28 ustawy o CIT",
+    )
+
+    wynik = uslugi_cit.zaliczka(cfg, conn, okres_id=okres_id, miesiac="2027-12")
+
+    assert wynik.dochod.dochod == _DOCHOD_PODATKOWY + Decimal(dodatek)
+    assert wynik.podstawa == Decimal(podstawa)
+    assert wynik.podatek_narastajaco == Decimal(podatek)
+
+
 def test_zaliczka_odejmuje_wplaty_faktyczne_a_pusty_rejestr_znaczy_nie_zaplacono(
     spolka, monkeypatch
 ) -> None:
@@ -990,3 +1026,26 @@ def test_stawka_obnizona_nie_siega_przed_2019(spolka) -> None:
         rejestr_regul.wartosc(
             rejestr_regul.CIT_STAWKA_OBNIZONA, date(2018, 12, 31)
         )
+
+
+def test_pozostaly_z_kwartalnym_wierszem_sprzed_zakazu_liczy_zaliczki_miesiecznie(spolka):
+    """Zakaz kwartalnych zaliczek dla „pozostałego” (art. 25 ust. 1b) działa na wiersz zapisany przed nim:
+    `ustal_profil` go już nie przepuści, ale wiersz w bazie zostaje. Rok 2027 ma 12 miesięcy, więc lista
+    zaliczek to 12 miesięcy, z 2027-01 (termin 20.02.2027). Kalendarz kwartalny zgubiłby styczeń. Wstecz
+    w skrzynce: zaliczka za 2027-01 po wykreśleniu 31.12.2026 nie powstaje, bo cofnięcie o dwa miesiące
+    dla kwartałów przesunęłoby ją do 2026-11, który wykreślenia nie przekracza."""
+    cfg, conn, okres_id, _ = spolka
+    conn.execute("DELETE FROM profil_cit")
+    conn.execute(
+        "INSERT INTO profil_cit (obowiazuje_od, status_podatnika, czestotliwosc_zaliczek, podstawa) "
+        "VALUES ('2027-01-01', 'pozostaly', 'kwartalna', 'test: wiersz sprzed zakazu')"
+    )
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    assert uslugi_cit.miesiace_zaliczek(cfg, conn, okres_id=okres_id) == tuple(
+        f"2027-{miesiac:02d}" for miesiac in range(1, 13)
+    )
+    assert uslugi_cit.czestotliwosc_zaliczek(conn, okres_id=okres_id) == "miesieczna"
+    termin, brak = skrzynka._termin_zaliczki_okresu(cfg, conn, okres, date(2027, 1, 10), None)
+    assert brak is None
+    assert termin == (date(2027, 2, 20), "Zaliczka CIT za 2027-01 (narastająco)")
+    assert skrzynka._termin_zaliczki_okresu(cfg, conn, okres, date(2027, 1, 10), date(2026, 12, 31)) == (None, None)

@@ -39,10 +39,22 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import faktury as uslugi_faktury
 from eliczydlo.uslugi import rozliczenie
-from tests.conftest import oznacz_podmiot
+from tests.conftest import NIP_TESTOWY, oznacz_podmiot
 
-# Podmiot JDG: lista bierze gałąź KPiR, a predykat zamknięcia czyta z niej tylko formę.
-_CFG_JDG = Konfiguracja(katalog_glowny=Path("."), dane_surowe={"firma": {"forma_prawna": "jdg"}})
+# Podmiot JDG: lista bierze gałąź KPiR. Krok 6 miesiąca (`stan_miesiaca`) liczy płatności JDG, a te czytają NIP
+# firmy (mikrorachunek) i dane podatnika, więc konfiguracja ma je jak każdy wczytany config.
+_CFG_JDG = Konfiguracja(
+    katalog_glowny=Path("."),
+    dane_surowe={
+        "baza": {"migracja_przy_starcie": True},
+        "harmonogram": {"system": "schtasks"},
+        "firma": {"nazwa": "Test", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+        "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+        "dzialalnosc": {"data_rozpoczecia": date(2026, 7, 14)},
+        "podatki": {},
+        "jpk": {},
+    },
+)
 
 
 @pytest.fixture

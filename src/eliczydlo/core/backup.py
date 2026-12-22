@@ -28,6 +28,7 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -173,9 +174,9 @@ def zrob_snapshot(cfg: Konfiguracja, sciezka_bazy: Path | None = None) -> Path:
 
     # Zrzut powstaje pod nazwą roboczą spoza wzorca `eliczydlo-*.db` i dopiero po pełnym
     # zapisie dostaje nazwę właściwą. Przerwany VACUUM (brak miejsca, zabicie procesu) zostawia
-    # więc tylko plik roboczy, który sprząta poniższy `except`.
-    roboczy = katalog_zrzutow / f".{cel.name}.tmp"
-    roboczy.unlink(missing_ok=True)
+    # więc tylko plik roboczy, który sprząta poniższy `except`. Nazwa roboczego jest losowa, bo dwa
+    # zrzuty w tej samej sekundzie dzieliłyby ją i jeden kasowałby plik drugiego w trakcie zapisu.
+    roboczy = katalog_zrzutow / f".{cel.name}.{uuid.uuid4().hex}.tmp"
     try:
         try:
             conn = sqlite3.connect(zrodlo)
@@ -406,6 +407,14 @@ def wyslij_do_celow(
         raise BackupError(
             "Brak aktywnych celów backupu w config.toml, więc nie ma dokąd wysłać kopii.",
             kod="backup.brak_aktywnego_celu",
+        )
+    # rclone z `--include <nazwa>` przy nieistniejącym pliku kończy się kodem 0 i pustym zbiorem, więc bez tego
+    # sprawdzenia wysyłka wyglądałaby na udaną. Zrzut usunięty przez retencję albo nieaktualny wiersz listy to odmowa.
+    if not zrzut.is_file():
+        raise BackupError(
+            f"Zrzutu {zrzut.name} nie ma na dysku: retencja mogła go usunąć albo lista kopii jest nieaktualna. "
+            "Odśwież listę kopii i wybierz zrzut ponownie.",
+            kod="backup.brak_zrzutu",
         )
     # Wszystkie aktywne cele sprawdzone PRZED pierwszą wysyłką: odmowa dla drugiego
     # celu nie może zostawić kopii w pierwszym.
