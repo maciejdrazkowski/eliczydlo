@@ -537,3 +537,44 @@ def test_blad_domenowy_wznowienia_odswieza_liste_i_pokazuje_komunikat(dialog, zl
     assert bledy_domenowe == [odmowa]
     assert emitowane == [1]
     assert [z[0] for z in zlecenia] == ["plany_faktur_lista"]
+
+
+def _formularz_znacznikow(monkeypatch, *, zgoda: bool, wartosci: dict[str, str]) -> None:
+    """Formularz JST i GV (te same pola co przy szablonie) zwraca zgodę albo anulowanie bez okna."""
+    from PySide6.QtWidgets import QDialog
+
+    from eliczydlo.gui.formularz_zapisu import FormularzZapisu
+
+    wynik = QDialog.DialogCode.Accepted if zgoda else QDialog.DialogCode.Rejected
+    monkeypatch.setattr(FormularzZapisu, "exec", lambda self: wynik)
+    monkeypatch.setattr(FormularzZapisu, "wartosci", lambda self: dict(wartosci))
+
+
+def test_podobna_pyta_o_jst_i_gv_i_zleca_z_odpowiedziami(dialog, zlecenia, monkeypatch):
+    """„Przygotuj plan podobnej” pyta o JST i GV jak szablon cykliczny; odpowiedzi idą do zlecenia,
+    a nie są przepisywane ze starej faktury."""
+    _formularz_znacznikow(
+        monkeypatch,
+        zgoda=True,
+        wartosci={
+            "jst": "tak", "jst_nip": "1234563218", "jst_nazwa": "Gmina Testowa",
+            "gv": "nie", "gv_nip": "", "gv_nazwa": "",
+        },
+    )
+    dialog._pole_numer.setText("FV/2026/1")
+
+    dialog._przycisk_podobna.click()
+
+    assert [z[0] for z in zlecenia] == ["plany_faktur_podobna"]
+    kwargs = zlecenia[0][3]
+    assert (kwargs["jst"], kwargs["jst_nip"], kwargs["jst_nazwa"]) == ("tak", "1234563218", "Gmina Testowa")
+    assert (kwargs["gv"], kwargs["gv_nip"], kwargs["gv_nazwa"]) == ("nie", "", "")
+
+
+def test_podobna_bez_zgody_na_znaczniki_nic_nie_zleca(dialog, zlecenia, monkeypatch):
+    _formularz_znacznikow(monkeypatch, zgoda=False, wartosci={})
+    dialog._pole_numer.setText("FV/2026/1")
+
+    dialog._przycisk_podobna.click()
+
+    assert zlecenia == []

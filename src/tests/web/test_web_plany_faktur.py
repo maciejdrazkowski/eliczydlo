@@ -163,6 +163,8 @@ def test_plan_podobnej_z_formularza_zapisuje_plan_z_datami_gtu_i_tp(
             "data_sprzedazy": "2026-10-06",
             "gtu": "12",
             "tp": "true",
+            "jst": "nie",
+            "gv": "nie",
         },
     )
     assert odp.status_code == 200, odp.text
@@ -895,3 +897,63 @@ def test_karta_planu_pokazuje_znaczniki_art19a_i_okresowej_jak_cli_i_okno(klient
     assert "usługa z art. 19a ust. 5 pkt 4: tak" in html
     assert "usługa okresowa: tak" in html
     assert "usługa budowlana: nie" in html
+
+
+@pokrywa_mutacje("zaplanuj_podobna")
+def test_plan_podobnej_na_stronie_bez_odpowiedzi_na_jst_odmawia_bez_planu(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """Pusty wybór JST to odmowa z komunikatem PRZED planem i numerem: stara faktura nie podpowiada „nie”."""
+    _zasiej_fakture_zrodlowa(baza_ksiegowa, ustawienia.cfg)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/podobna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "pj",
+            "numer_zrodlowy": "FV/2026/1",
+            "data_wystawienia": "2026-10-05",
+            "data_sprzedazy": "2026-10-06",
+            "gv": "nie",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "komunikat-blad" in odp.text, odp.text
+    assert "czy faktura dotyczy jednostki podrzędnej JST" in tekst_widoczny(odp.text)
+    assert liczba(ustawienia, "SELECT count(*) FROM plan_faktury") == 0
+    assert liczba(ustawienia, "SELECT count(*) FROM faktura_sprzedazy") == 1
+
+
+@pokrywa_mutacje("zaplanuj_podobna")
+def test_plan_podobnej_na_stronie_jst_tak_zapisuje_podmiot_w_planie(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa
+):
+    """„tak” przy JST niesie NIP i nazwę jednostki do planu, a GV „nie” nie dopuszcza podmiotu."""
+    _zasiej_fakture_zrodlowa(baza_ksiegowa, ustawienia.cfg)
+    odp = klient.post(
+        "/faktury-sprzedaz/plany/podobna",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN + "pt",
+            "numer_zrodlowy": "FV/2026/1",
+            "data_wystawienia": "2026-10-05",
+            "data_sprzedazy": "2026-10-06",
+            "jst": "tak",
+            "jst_nip": "1234563218",
+            "jst_nazwa": "Gmina Testowa",
+            "gv": "nie",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert "Plan nr 1 zapisany (stan: czeka)" in odp.text
+    pola = json.loads(wiersze(ustawienia, "SELECT pola FROM plan_faktury")[0][0])
+    assert (pola["jst"], pola["jst_nip"], pola["jst_nazwa"]) == (True, "1234563218", "Gmina Testowa")
+    assert (pola["gv"], pola["gv_nip"], pola["gv_nazwa"]) == (False, None, None)
+
+
+def test_formularz_planu_podobnej_na_stronie_startuje_od_wybierz(klient, csrf_sesji, ustawienia):
+    """Pola JST i GV w formularzu „wystaw podobną” nie mają domyślnej odpowiedzi: pusty wybór „(wybierz)”."""
+    odp = klient.get("/faktury-sprzedaz/plany")
+    assert odp.status_code == 200, odp.text
+    html = odp.text
+    assert 'id="podobna-jst"' in html and 'id="podobna-gv"' in html
+    assert html.count('<option value="">(wybierz)</option>') >= 2

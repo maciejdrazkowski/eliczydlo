@@ -2045,10 +2045,17 @@ def zaplanuj_podobna(
     data_sprzedazy: date,
     gtu: str,
     tp: bool,
+    jst: str | bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: str | bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
     kontekst: Kontekst,
 ) -> int:
     """Plan „wystaw podobną” z faktury źródłowej (okno, strona i CLI wołają ten
-    sam zapis). Nic nie wysyła i nie rezerwuje numeru."""
+    sam zapis). Nic nie wysyła i nie rezerwuje numeru. Odpowiedzi JST i GV (tak/nie, przy tak NIP i nazwa
+    podmiotu) podaje człowiek: stara faktura ich nie przenosi, a brak odpowiedzi to odmowa przed planem."""
     return uslugi_kartoteka.plan_podobnej(
         conn,
         numer_zrodlowy=numer_zrodlowy,
@@ -2056,6 +2063,12 @@ def zaplanuj_podobna(
         data_sprzedazy=data_sprzedazy,
         gtu=gtu,
         tp=tp,
+        jst=formularze_faktury._tak_nie("znacznik JST", jst),
+        jst_nip=jst_nip,
+        jst_nazwa=jst_nazwa,
+        gv=formularze_faktury._tak_nie("znacznik GV", gv),
+        gv_nip=gv_nip,
+        gv_nazwa=gv_nazwa,
         kontekst=kontekst,
     )
 

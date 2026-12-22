@@ -29,7 +29,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.faktury import kartoteka as fak_kartoteka
-from eliczydlo.faktury.model import ROLA_PODMIOT3_GV, ROLA_PODMIOT3_JST, DaneFaktury
+from eliczydlo.faktury.model import ROLA_PODMIOT3_GV, ROLA_PODMIOT3_JST, DaneFaktury, podmioty_znacznika
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi.wejscie import operacja
 
@@ -188,6 +188,22 @@ def suma_planu(
 # ---------------------------------------------------------------------
 
 
+def _znacznik_planu(
+    znacznik: str, tak: bool | None, nip: str | None, nazwa: str | None, rola: int, opis: str
+) -> tuple[bool, str | None, str | None]:
+    """Odpowiedź na JST albo GV planu „podobnej” z tą samą regułą co formularz i szablon (`podmioty_znacznika`).
+    `None` to brak odpowiedzi: odmowa przed numerem i przed zapisem planu, bo plan bez odpowiedzi
+    nie dałby się wystawić, a program nie zgaduje „nie” ze starej faktury."""
+    try:
+        podmioty = podmioty_znacznika(tak, nip or "", nazwa or "", rola, opis)
+    except ValueError as e:
+        kod = "kartoteka.znaczniki_brak" if tak is None else "kartoteka.zle_dane"
+        raise NieprawidloweDaneError(f"Znacznik {znacznik}: {e}", kod=kod) from e
+    if not podmioty:
+        return False, None, None
+    return True, podmioty[0].nip, podmioty[0].nazwa
+
+
 def _plan_z_danych(
     dane: DaneFaktury,
     *,
@@ -200,18 +216,9 @@ def _plan_z_danych(
     „podobna” kopiuje treść, nie daty. Państwo zwolnienia SME też przechodzi ze źródła:
     numer EX dopisuje wystawienie z planu, a bez państwa plan wystawiłby podstawę krajową.
     NIP i nazwa sprzedawcy nie są w planie wcale, bo formularz zawsze bierze je z configu
-    podmiotu przy wystawieniu. Odpowiedzi JST i GV z Podmiot3 też przechodzą ze źródła: bez nich wystawienie
-    z planu odmawia, a planu nie da się uzupełnić w formularzu."""
-    podmioty = {p.rola: p for p in dane.podmiot3}
-    jst = podmioty.get(ROLA_PODMIOT3_JST)
-    gv = podmioty.get(ROLA_PODMIOT3_GV)
+    podmiotu przy wystawieniu. Odpowiedzi JST i GV NIE przechodzą ze źródła: w starym XML program wpisywał
+    „nie” bez pytania, więc odpowiedź podaje właściciel przy zapisie planu (`plan_podobnej`)."""
     return {
-        "jst": dane.jst,
-        "jst_nip": None if jst is None else jst.nip,
-        "jst_nazwa": None if jst is None else jst.nazwa,
-        "gv": dane.gv,
-        "gv_nip": None if gv is None else gv.nip,
-        "gv_nazwa": None if gv is None else gv.nazwa,
         "data_wystawienia": data_wystawienia.isoformat(),
         "data_sprzedazy": data_sprzedazy.isoformat(),
         "miejsce_wystawienia": dane.miejsce_wystawienia,
@@ -247,11 +254,17 @@ def plan_podobnej(
     data_sprzedazy: date,
     gtu: str = "",
     tp: bool = False,
+    jst: bool | None,
+    jst_nip: str | None,
+    jst_nazwa: str | None,
+    gv: bool | None,
+    gv_nip: str | None,
+    gv_nazwa: str | None,
     kontekst: Kontekst,
 ) -> int:
     """Przygotowuje plan faktury „podobnej” do `numer_zrodlowy`: wiersz
     `plan_faktury` w stanie `czeka` + wpis w dzienniku, w JEDNEJ
-    transakcji. Nic nie rezerwuje numeru, nie dotyka `faktura_sprzedazy`
+    transakcji. Nic nie rezerwuje numeru, nie dotyka `faktura_sprzedaz`
     ani sieci. Termin płatności źródła zapisuje się jako LICZBA DNI od
     wystawienia źródła (`termin_platnosci_dni`), nie jako bezwzględna
     data — konkretna data liczy się dopiero przy zatwierdzeniu, od daty,
@@ -259,7 +272,9 @@ def plan_podobnej(
     — to decyzje księgowe pod kolejną wysyłkę; podaje je właściciel już
     przy zapisie planu; a kody GTU sprawdza ten sam czytnik co przy
     wystawieniu (`rejestr_vat.model.kody_gtu`) — zła lista to odmowa
-    zapisu planu; nie cisza w rejestrze VAT. `usluga_budowlana` przeciwnie:
+    zapisu planu; nie cisza w rejestrze VAT. JST i GV tak samo NIE przechodzą
+    ze źródła: podaje je właściciel przy zapisie, a brak odpowiedzi to odmowa
+    przed numerem i przed planem (jak przy szablonie cyklicznym). `usluga_budowlana` przeciwnie:
     przechodzi ze źródła (cecha usługi), bo decyduje o obowiązku VAT z
     art. 19a ust. 5 ustawy o VAT — trafia i do kolumny podglądu, i do
     `pola`, z których formularz buduje fakturę."""
@@ -272,6 +287,12 @@ def plan_podobnej(
             f"Kody GTU: {e}", kod="kartoteka.zle_dane"
         ) from e
     gtu_zapis = ",".join(sorted(kody))
+    jst_tak, jst_nip_planu, jst_nazwa_planu = _znacznik_planu(
+        "JST", jst, jst_nip, jst_nazwa, ROLA_PODMIOT3_JST, "jednostki podrzędnej JST"
+    )
+    gv_tak, gv_nip_planu, gv_nazwa_planu = _znacznik_planu(
+        "GV", gv, gv_nip, gv_nazwa, ROLA_PODMIOT3_GV, "członka grupy VAT"
+    )
 
     with operacja(conn, kontekst):
         faktura_id = uslugi_faktury.faktura_po_numerze(conn, numer_zrodlowy)
@@ -320,8 +341,23 @@ def plan_podobnej(
             if dane.termin_platnosci is None
             else (dane.termin_platnosci - dane.data_wystawienia).days
         )
+        if gv_tak and gv_nip_planu == dane.nabywca.nip:
+            # Ta sama reguła co `DaneFaktury`: plan z takim członkiem nie dałby się wystawić.
+            raise NieprawidloweDaneError(
+                "Znacznik GV: przy GV nabywcą jest grupa VAT, a członek idzie do Podmiot3 z rolą 10: "
+                "NIP członka nie może być NIP nabywcy.",
+                kod="kartoteka.zle_dane",
+            )
         pola = _plan_z_danych(
             dane, data_wystawienia=data_wystawienia, data_sprzedazy=data_sprzedazy
+        )
+        pola.update(
+            jst=jst_tak,
+            jst_nip=jst_nip_planu,
+            jst_nazwa=jst_nazwa_planu,
+            gv=gv_tak,
+            gv_nip=gv_nip_planu,
+            gv_nazwa=gv_nazwa_planu,
         )
         with transakcja(conn):
             # Ponowienie tego samego polecenia dałoby drugi plan na tę samą
@@ -373,7 +409,7 @@ def plan_podobnej(
                 encja="plan_faktury",
                 encja_id=plan_id,
                 dane_po={"zrodlo": "podobna", "numer_zrodlowy": numer_zrodlowy,
-                         "gtu": gtu_zapis, "tp": tp},
+                         "gtu": gtu_zapis, "tp": tp, "jst": jst_tak, "gv": gv_tak},
             )
     return plan_id
 

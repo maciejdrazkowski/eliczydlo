@@ -13819,7 +13819,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
     from eliczydlo.uslugi import kartoteka as uslugi_kartoteka
 
     # Domyślne daty jak w `faktury wystaw` („dziś”, sprzedaż =
-    # wystawienie); reszta treści przechodzi ze źródła. Zatwierdzenie
+    # wystawienie); treść przechodzi ze źródła, a JST i GV podaje właściciel. Zatwierdzenie
     # planu z datą inną niż dzisiejsza będzie i tak wymagać jawnego
     # --data-wystawienia przy `wystaw-z-planu`.
     try:
@@ -13840,6 +13840,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
             data_sprzedazy=data_sprzedazy,
             gtu=args.gtu or "",
             tp=args.tp,
+            **_znaczniki_podmiotu(args),
             kontekst=_kontekst(cfg, f"faktury podobna z {args.faktura}"),
         )
         plan = uslugi_kartoteka.plan_po_id(conn, plan_id)
@@ -13866,7 +13867,7 @@ def _polecenie_faktury_podobna(args: argparse.Namespace) -> int:
         f"  wysyłka po zatwierdzeniu: faktury wystaw-z-planu --plan {plan_id} "
         "[--tryb offline]"
     )
-    print("  GTU i TP podaj przy zapisie planu (--gtu, --tp) albo szablonu cyklicznego — nie przechodzą ze źródła.")
+    print("  GTU, TP, JST i GV podaj przy zapisie planu (--gtu, --tp, --jst, --gv) albo szablonu cyklicznego — nie przechodzą ze źródła.")
     return 0
 
 
@@ -19795,6 +19796,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         action="store_true",
         help="nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT) — oznaczenie TP w rejestrze VAT",
     )
+    _dodaj_znaczniki_podmiotu(podobna_parser)
 
     wystaw_z_planu_parser = faktury_sub.add_parser(
         "wystaw-z-planu",

@@ -19,6 +19,26 @@
       <label for="podobna-gtu">Kody GTU (np. 12,01)</label>
       <input type="text" id="podobna-gtu" name="gtu" autocomplete="off">
       <label><input type="checkbox" name="tp" value="true"> Podmiot powiązany (TP)</label>
+      <label for="podobna-jst">Jednostka podrzędna JST (wybierz tak albo nie; program nie zgaduje)</label>
+      <select id="podobna-jst" name="jst">
+        <option value="">(wybierz)</option>
+        <option value="tak">tak (faktura dla jednostki JST)</option>
+        <option value="nie">nie</option>
+      </select>
+      <label for="podobna-jst-nip">NIP jednostki JST (przy tak; Podmiot3, rola 8)</label>
+      <input type="text" id="podobna-jst-nip" name="jst_nip" inputmode="numeric" autocomplete="off">
+      <label for="podobna-jst-nazwa">Nazwa jednostki JST (przy tak)</label>
+      <input type="text" id="podobna-jst-nazwa" name="jst_nazwa" autocomplete="off">
+      <label for="podobna-gv">Faktura dotyczy członka grupy VAT (wybierz tak albo nie; program nie zgaduje)</label>
+      <select id="podobna-gv" name="gv">
+        <option value="">(wybierz)</option>
+        <option value="tak">tak (faktura dla członka grupy VAT)</option>
+        <option value="nie">nie</option>
+      </select>
+      <label for="podobna-gv-nip">NIP członka grupy VAT (przy tak; Podmiot3, rola 10)</label>
+      <input type="text" id="podobna-gv-nip" name="gv_nip" inputmode="numeric" autocomplete="off">
+      <label for="podobna-gv-nazwa">Nazwa członka grupy VAT (przy tak)</label>
+      <input type="text" id="podobna-gv-nazwa" name="gv_nazwa" autocomplete="off">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_podobna }}">
       <button type="submit">Przygotuj plan</button>

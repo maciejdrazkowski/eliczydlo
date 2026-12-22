@@ -292,7 +292,7 @@ def test_plan_na_spolce_powstaje_a_zatwierdzenie_odmawia_w_zamknietym_okresie(
     assert _wystaw(spolka, "--termin", _TERMIN) == 0
     assert main([
         "--config", str(spolka), "faktury", "podobna",
-        "--faktura", "FV/2027/1", "--data", "2027-03-01",
+        "--faktura", "FV/2027/1", "--data", "2027-03-01", "--jst", "nie", "--gv", "nie",
     ]) == 0
     assert _ile(spolka, "plan_faktury") == 1
     fakty = _ile(spolka, "faktura_sprzedazy")

@@ -897,10 +897,17 @@ def zaplanuj_podobna_plan(
     data_sprzedazy: str = Form(""),
     gtu: str = Form(""),
     tp: bool = Form(False),
+    jst: str = Form(""),
+    jst_nip: str = Form(""),
+    jst_nazwa: str = Form(""),
+    gv: str = Form(""),
+    gv_nip: str = Form(""),
+    gv_nazwa: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
     """Plan „wystaw podobną” z faktury źródłowej: ta sama usługa co
-    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki."""
+    `faktury podobna`. Szkic w stanie czeka, bez numeru i bez wysyłki. Puste wybory JST i GV przechodzą
+    do usługi jako brak odpowiedzi, a usługa odmawia z komunikatem."""
     with otworz(request, EKRAN) as kon:
         wystawienie = _data_formularza(data_wystawienia, kon.teraz.date())
         sprzedaz = _data_formularza(data_sprzedazy, wystawienie)
@@ -914,6 +921,12 @@ def zaplanuj_podobna_plan(
                 data_sprzedazy=sprzedaz,
                 gtu=gtu.strip(),
                 tp=tp,
+                jst=jst.strip(),
+                jst_nip=jst_nip.strip(),
+                jst_nazwa=jst_nazwa.strip(),
+                gv=gv.strip(),
+                gv_nip=gv_nip.strip(),
+                gv_nazwa=gv_nazwa.strip(),
                 kontekst=kon.kontekst(f"strona: plan podobnej do {numer_zrodlowy.strip()}"),
             )
             return {"wynik": f"Plan nr {plan_id} zapisany (stan: czeka). Nic nie wysłano, numer nie został zarezerwowany."}

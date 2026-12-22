@@ -518,6 +518,11 @@ class PlanyFakturDialog(QDialog):
         wystawienie = self._data_pola(self._pole_data_wystawienia.text(), date.today())
         if wystawienie is None:
             return
+        # Odpowiedzi JST i GV pyta człowiek (te same pola co przy szablonie cyklicznym): stara faktura ich nie niesie.
+        formularz = FormularzZapisu(f"Odpowiedzi JST i GV planu podobnej do {numer}", _POLA_ZNACZNIKOW_PODMIOTU, self)
+        if formularz.exec() != QDialog.DialogCode.Accepted:
+            return
+        w = formularz.wartosci()
         self._przycisk_podobna.setEnabled(False)
         self._ustaw_zajety(True, f"Przygotowanie planu podobnej do {numer}…")
         self._kontekst.wyslij(
@@ -529,6 +534,12 @@ class PlanyFakturDialog(QDialog):
             data_sprzedazy=wystawienie,
             gtu=self._pole_gtu.text().strip(),
             tp=self._pole_tp.isChecked(),
+            jst=w["jst"],
+            jst_nip=w["jst_nip"],
+            jst_nazwa=w["jst_nazwa"],
+            gv=w["gv"],
+            gv_nip=w["gv_nip"],
+            gv_nazwa=w["gv_nazwa"],
             opis=f"Plan podobnej do {numer}",
         )
 

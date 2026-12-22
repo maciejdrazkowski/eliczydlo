@@ -134,7 +134,10 @@ Plan (`plan_faktury`) to przygotowana faktura, która czeka na zatwierdzenie. Pr
 `faktury podobna` (wzorem istniejącej faktury) albo szablon cykliczny; zatwierdza
 `faktury wystaw-z-planu`, a okno i strona wołają ten sam adapter `klienci.polecenia.wystaw_fakture_z_planu`.
 Z faktury w walucie obcej albo z pozycją OSS `faktury podobna` odmawia przy zapisie: kurs i stawka państwa
-konsumenta zależą od dnia nowej faktury, więc taką fakturę wystawia się zwykłym formularzem. Szablon cykliczny
+konsumenta zależą od dnia nowej faktury, więc taką fakturę wystawia się zwykłym formularzem. `faktury podobna`
+pyta o JST i GV (`--jst tak|nie --gv tak|nie`, przy „tak” `--jst-nip`, `--jst-nazwa`, `--gv-nip`, `--gv-nazwa`) tak
+jak szablon: odpowiedzi starej faktury w XML nie są dowodem (program wpisywał tam „nie” bez pytania), więc brak
+odpowiedzi to odmowa przed numerem i przed zapisem planu (kod `kartoteka.znaczniki_brak`). Szablon cykliczny
 przyjmuje NIP nabywcy tylko z dziesięcioma cyframi (myślniki i spacje zdejmuje) i tryb VAT zgodny ze stawkami.
 Szablon niesie odpowiedzi na znaczniki JST i GV (kolumny `jst`, `gv` i NIP oraz nazwy Podmiot3; NULL to brak
 odpowiedzi). Przy zakładaniu szablonu (`faktury cykliczne dodaj --jst tak|nie --gv tak|nie`) odpowiedź jest
