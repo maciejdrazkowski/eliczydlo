@@ -43,8 +43,8 @@ na zawartości bazy przez SQL, nie na surowych plikach.
 
 ## Backup (`backup.py`) — transport rclone, szyfrowanie po stronie klienta
 
-Backup wysyła do chmury wyłącznie: zrzut bazy zrobiony `VACUUM INTO` (nigdy żywy plik `.db`) oraz
-eksporty tekstowe z `dane/eksport/`. Transport to [rclone](https://rclone.org/) (`rclone.exe`
+Backup wysyła do chmury: zrzut bazy zrobiony `VACUUM INTO` (nigdy żywy plik `.db`), eksporty tekstowe z
+`dane/eksport/` i załączniki z `dane/zalaczniki/`, gdy są. Transport to [rclone](https://rclone.org/) (`rclone.exe`
 w PATH, `rclone.conf` w standardowej lokalizacji użytkownika — program wywołuje samo `rclone`,
 bez `--config`). Remote `gdrive` (typ `drive`) jest już skonfigurowany i wskazuje na
 `gdrive:Firma/Eliczydlo-backup`.
