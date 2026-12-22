@@ -727,30 +727,33 @@ def test_zakonczenie_stopy_otwartej_po_dra_przechodzi(conn, kontekst, tmp_path):
     assert uslugi_place.lista_stop_wypadkowych(conn)[0].obowiazuje_do == date(2026, 6, 30)
 
 
-def test_korekta_umowy_z_nowym_koncem_po_dra_przechodzi(conn, kontekst, tmp_path):
-    # Te same pola, tylko nowa data końca 30 czerwca: w DRA za marzec nic się nie zmienia.
+def test_korekta_umowy_z_nowym_koncem_po_dra_to_odmowa(conn, kontekst, tmp_path):
+    # Okres 2026-03 jest rozliczony w złożonej DRA i używa tej pozycji: zmiana końca umowy jest zablokowana,
+    # złożona DRA zostaje bez zmian, a korekta DRA leży poza programem (komunikat z 5566d40ca). Odmowa nic nie zapisuje.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
     _zlozenie_dra(conn, "2026-03")
-    uslugi_place.skoryguj_umowe_placowa(
-        cfg,
-        conn,
-        kontekst=kontekst,
-        umowa_id=umowa_id,
-        rodzaj="umowa_o_prace",
-        obowiazuje_od_tekst="2026-01-01",
-        obowiazuje_do_tekst="2026-06-30",
-        wynagradzany=True,
-        kod_tytulu="011000",
-        kup="podstawowe",
-        pit2=False,
-        ppk="nie_uczestniczy",
-        dobrowolne_chorobowe=False,
-        wymiar_etatu="1/1",
-        pit2_platnikow=1,
-        wniosek_31c=False,
-    )
-    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == date(2026, 6, 30)
+    przed = uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do
+    with pytest.raises(NieprawidloweDaneError, match="2026-03"):
+        uslugi_place.skoryguj_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            umowa_id=umowa_id,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst="2026-06-30",
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/1",
+            pit2_platnikow=1,
+            wniosek_31c=False,
+        )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == przed
 
 
 def test_korekta_umowy_zmiany_wymiaru_z_nowym_koncem_po_dra_to_odmowa(conn, kontekst, tmp_path):
