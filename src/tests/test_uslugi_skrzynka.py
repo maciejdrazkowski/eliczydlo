@@ -989,3 +989,20 @@ def test_jdg_zakonczona_nie_zalega_za_miesiace_po_zakonczeniu(
     tytuly = [p.tytul for p in skrzynka._pozycje_zaleglosci(zakonczona, conn, dzisiaj)]
     assert any("ZUS DRA" in tytul and "za 2027-06" in tytul for tytul in tytuly), tytuly
     assert not any("za 2027-07" in tytul for tytul in tytuly), tytuly
+
+
+def test_rozliczenie_roczne_w_skrzynce_pyta_o_rok_zakonczony(cfg: Konfiguracja, conn: sqlite3.Connection, monkeypatch):
+    """Braki rozliczenia rocznego dotyczą roku, który się skończył. Z 15.02.2027 to 2026 (PIT do 30.04.2027),
+    a nie 2027, którego remanent i grudzień są jeszcze przed nami. Z 29.08.2026 to 2025. Jawny rok
+    przeszły zostaje jak podano."""
+    wywolania: list[int] = []
+
+    def pozycje_roczne(_cfg, _conn, rok, _dzisiaj):
+        wywolania.append(rok)
+        return ()
+
+    monkeypatch.setattr(skrzynka, "_pozycje_roczne", pozycje_roczne)
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 2, 15))
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ)
+    skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=date(2027, 2, 15), rok=2025)
+    assert wywolania == [2026, 2025, 2025]

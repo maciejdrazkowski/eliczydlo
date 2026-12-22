@@ -5895,6 +5895,14 @@ def _teraz() -> datetime:
     return datetime.now(UTC)
 
 
+def _rok_zakonczony(rok: int, dzisiaj: date) -> int:
+    """Rok, którego rozliczenia rocznego braki są już pytaniem: bieżący rok dopiero po 31.12.
+
+    Braki remanentu końcowego i zamknięcia grudnia dotyczą roku, który się skończył, więc dla roku
+    bieżącego lub przyszłego program pokazuje rok poprzedni."""
+    return rok if rok < dzisiaj.year else dzisiaj.year - 1
+
+
 def skrzynka_pracy(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -5939,7 +5947,7 @@ def skrzynka_pracy(
         ("Automat KSeF", lambda: _pozycje_automatu(conn, teraz=teraz)),
         ("Zapłata poza MPP", lambda: _pozycje_zaplat_poza_mpp(conn)),
         ("Rachunek VAT", lambda: _pozycje_rachunku_vat(cfg, conn, dzisiaj)),
-        ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, rok, dzisiaj)),
+        ("Rozliczenie roczne", lambda: _pozycje_roczne(cfg, conn, _rok_zakonczony(rok, dzisiaj), dzisiaj)),
         ("Umowy i polisy", lambda: _pozycje_umow(cfg, conn, dzisiaj)),
         ("Stawki na nowy rok", lambda: _pozycje_stawek(cfg, dzisiaj)),
         ("Limit zwolnienia VAT", lambda: _pozycje_limitu_vat(cfg, conn, rok, dzisiaj)),
