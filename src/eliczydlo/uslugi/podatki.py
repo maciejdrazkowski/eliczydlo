@@ -3229,12 +3229,20 @@ def zamknij_podstawe_etatu(
     kontekst: Kontekst,
     ubezpieczony_id: int,
     miesiac_do: str,
+    potwierdzam_korekte_dra: bool,
 ) -> str:
     """`Zamknij podstawę z etatu` (CLI `podatki podstawa-etatu-zamknij`, okno, strona): otwarte okno dostaje ostatni
-    miesiąc włącznie, bo program nie zgaduje końca. Dziennik ma stan przed i po. Zwraca komunikat dla użytkownika."""
+    miesiąc włącznie, bo program nie zgaduje końca. Rozliczone miesiące po tym końcu zmienia tylko z
+    `potwierdzam_korekte_dra`. Dziennik ma stan przed i po oraz miesiące do korekty DRA. Zwraca komunikat dla użytkownika."""
     with operacja(conn, kontekst), transakcja(conn):
-        okno, do = podatki_ubezpieczenie.zamknij_podstawe_etatu(
+        do_korekty = podatki_ubezpieczenie.miesiace_do_korekty_zamkniecia_etatu(
             conn, ubezpieczony_id=ubezpieczony_id, miesiac_do=miesiac_do
+        )
+        okno, do = podatki_ubezpieczenie.zamknij_podstawe_etatu(
+            conn,
+            ubezpieczony_id=ubezpieczony_id,
+            miesiac_do=miesiac_do,
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
         dziennik.zapisz(
             conn,
@@ -3242,9 +3250,16 @@ def zamknij_podstawe_etatu(
             encja="podstawa_etatu",
             encja_id=okno.id,
             dane_przed={"ubezpieczony_id": ubezpieczony_id, "miesiac_od": okno.miesiac_od, "miesiac_do": None},
-            dane_po={"ubezpieczony_id": ubezpieczony_id, "miesiac_od": okno.miesiac_od, "miesiac_do": do},
+            dane_po={
+                "ubezpieczony_id": ubezpieczony_id,
+                "miesiac_od": okno.miesiac_od,
+                "miesiac_do": do,
+                "miesiace_do_korekty_dra": list(do_korekty),
+            },
         )
-    return f"Zamknięto podstawę z etatu od {okno.miesiac_od} na miesiącu {do} (okno nr {okno.id})."
+    return _komunikat_korekty(
+        f"Zamknięto podstawę z etatu od {okno.miesiac_od} na miesiącu {do} (okno nr {okno.id}).", do_korekty
+    )
 
 
 def lista_podstaw_etatu(

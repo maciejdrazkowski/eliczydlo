@@ -449,6 +449,7 @@ def zamknij_podstawe_etatu(
     token_operacji: str = Form(""),
     ubezpieczony_id: int = Form(...),
     miesiac_do: str = Form(""),
+    potwierdzam_korekte_dra: bool = Form(False),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij({"ostatni miesiąc okna": miesiac_do})
@@ -458,6 +459,7 @@ def zamknij_podstawe_etatu(
             kontekst=kon.kontekst(f"strona: zamknięcie podstawy z etatu osoby nr {ubezpieczony_id}"),
             ubezpieczony_id=ubezpieczony_id,
             miesiac_do=miesiac_do.strip(),
+            potwierdzam_korekte_dra=potwierdzam_korekte_dra,
         )
 
     return uruchom(

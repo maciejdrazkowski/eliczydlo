@@ -109,6 +109,7 @@
     {% call formularz("/profile-ubezpieczeniowe/podstawa-etatu-zamknij", "wynik-podstawa-etatu-zamknij", token_podstawa_etatu_zamknij, "Zamknij podstawę z etatu") %}
       {{ wybor("ubezpieczony_id", "Osoba", osoby_do_wyboru, prefiks="zamknij-etat-", pusta="wybierz") }}
       {{ pole("miesiac_do", "Ostatni miesiąc okna", prefiks="zamknij-etat-", podpowiedz="RRRR-MM, np. 2026-12") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące po końcu okna, które zamknięcie przelicza (bez zaznaczenia zamknięcie odmawia)</label></p>
     {% endcall %}
   </details>
   {% endif %}

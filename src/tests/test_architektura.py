@@ -1583,6 +1583,7 @@ def _zamknij_etat_r8(cfg: Konfiguracja, conn: sqlite3.Connection) -> str:
         kontekst=kontekst_testowy("reguła 8"),
         ubezpieczony_id=uid,
         miesiac_do="2026-12",
+        potwierdzam_korekte_dra=False,
     )
 
 

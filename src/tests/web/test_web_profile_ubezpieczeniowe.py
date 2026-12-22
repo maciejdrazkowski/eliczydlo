@@ -750,6 +750,47 @@ def test_zamknij_podstawe_etatu_zapisuje_koniec_okna_i_dziennik(klient, konto, c
     assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1
 
 
+@pokrywa_mutacje("zamknij_podstawe_etatu")
+def test_zamknij_podstawe_etatu_bez_potwierdzenia_odmawia_a_z_potwierdzeniem_zapisuje(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Okno od 2026-01 i składka za 2026-06, czyli miesiąc po końcu okna zamykanego na 2026-05. Bez zaznaczonego
+    potwierdzenia korekty DRA strona odmawia, okno zostaje otwarte, dziennik pusty. Z zaznaczeniem zamknięcie przechodzi,
+    komunikat wymienia miesiąc do korekty DRA, a dziennik ma jeden wpis z tym miesiącem."""
+    _osoba(klient, csrf_sesji)
+    osoba = _id_osoby(ustawienia)
+    klient.post(
+        f"{URL}/podstawa-etatu",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "p2", "ubezpieczony_id": str(osoba),
+            "miesiac_od": "2026-01", "bez_konca": "1", "kwota": "4806,00",
+        },
+    )
+    _wplata_skladki(ustawienia, "2026-06")
+
+    odmowa = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "z3", "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2026-05",
+        },
+    )
+    assert "potwierdzenia korekty DRA" in odmowa.text, odmowa.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [(None,)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 0
+
+    odp = klient.post(
+        f"{URL}/podstawa-etatu-zamknij",
+        data={
+            "csrf": csrf_sesji, "token_operacji": TOKEN + "z4", "ubezpieczony_id": str(osoba),
+            "miesiac_do": "2026-05", "potwierdzam_korekte_dra": "1",
+        },
+    )
+    assert "Zamknięto podstawę z etatu" in odp.text and "Za miesiące 2026-06 trzeba złożyć korektę DRA" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT miesiac_do FROM podstawa_etatu") == [("2026-05",)]
+    assert liczba_dziennika(ustawienia, "podstawa_etatu_zamknieta") == 1
+
+
 @pokrywa_mutacje("przywroc_osobe_ubezpieczenia")
 def test_przywroc_osobe_wraca_do_aktywnych_i_zapisuje_dziennik(klient, konto, csrf_sesji, ustawienia):
     """Osoba dezaktywowana wraca z formularza strony: wiersz `aktywny = 1` i wpis w dzienniku. Przywrócenie osoby,

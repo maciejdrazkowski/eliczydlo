@@ -12202,6 +12202,7 @@ def _polecenie_podatki_podstawa_etatu_zamknij(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"podatki podstawa-etatu-zamknij nr {args.ubezpieczony} do {args.do}"),
             ubezpieczony_id=args.ubezpieczony,
             miesiac_do=args.do,
+            potwierdzam_korekte_dra=args.potwierdzam_korekte_dra,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -22184,6 +22185,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
     podstawa_etatu_zamknij_parser.add_argument("--ubezpieczony", type=int, required=True, metavar="ID")
     podstawa_etatu_zamknij_parser.add_argument(
         "--do", required=True, metavar="RRRR-MM", help="ostatni miesiąc okna, włącznie"
+    )
+    podstawa_etatu_zamknij_parser.add_argument(
+        "--potwierdzam-korekte-dra", action="store_true",
+        help="potwierdzam korektę DRA za rozliczone miesiące po końcu okna, które zamknięcie przelicza; bez flagi taka zmiana odmawia",
     )
 
     wydruk_skladki_parser = podatki_sub.add_parser(

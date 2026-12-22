@@ -559,8 +559,8 @@ def test_zamkniecie_etatu_przed_poczatkiem_okna_odmawia(conn):
 
 
 def test_zamkniecie_etatu_odmawia_przy_rozliczonym_miesiacu_po_koncu_okna(conn):
-    """Wpłata za sierpień 2026 wypada po końcu okna zamykanego na czerwcu: zmiana za ten miesiąc to korekta DRA,
-    której program nie składa, więc odmowa i okno zostaje otwarte."""
+    """Wpłata za sierpień 2026 wypada po końcu okna zamykanego na czerwcu: zamknięcie zmienia rozliczony miesiąc,
+    więc bez `potwierdzam_korekte_dra` odmawia, nic nie zapisuje i okno zostaje otwarte."""
     _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None)
     uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
     ub.zapisz_podstawe_etatu(
@@ -574,11 +574,36 @@ def test_zamkniecie_etatu_odmawia_przy_rozliczonym_miesiacu_po_koncu_okna(conn):
         kwota=Decimal("432.54"),
     )
 
-    with pytest.raises(NieprawidloweDaneError) as blad:
+    with pytest.raises(NieprawidloweDaneError, match="potwierdzenia korekty DRA") as blad:
         ub.zamknij_podstawe_etatu(conn, ubezpieczony_id=uid, miesiac_do="2026-06")
-    assert blad.value.kod == "podatki.podstawa_etatu_rozliczona"
+    assert blad.value.kod == "podatki.korekta_dra_bez_potwierdzenia"
     assert "2026-08" in str(blad.value)
     assert [w.miesiac_do for w in ub.lista_podstaw_etatu(conn, uid)] == [None]
+
+
+def test_zamkniecie_etatu_z_potwierdzeniem_zapisuje_i_zwraca_miesiace_do_korekty(conn):
+    """Z `potwierdzam_korekte_dra` zamknięcie się zapisuje. Miesiąc rozliczony po końcu okna (sierpień 2026) wraca
+    z `miesiace_do_korekty_zamkniecia_etatu`, żeby komunikat i dziennik mogły go nazwać; korekty DRA program nie składa."""
+    _wlasciciel_z_okresem(conn, od=date(2026, 1, 1), do=None)
+    uid = conn.execute("SELECT id FROM ubezpieczony").fetchone()[0]
+    ub.zapisz_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_od="2026-01", miesiac_do=None, kwota=Decimal("4806.00")
+    )
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKA_ZDROWOTNA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("432.54"),
+    )
+    assert ub.miesiace_do_korekty_zamkniecia_etatu(conn, ubezpieczony_id=uid, miesiac_do="2026-06") == ("2026-08",)
+
+    przed, koniec = ub.zamknij_podstawe_etatu(
+        conn, ubezpieczony_id=uid, miesiac_do="2026-06", potwierdzam_korekte_dra=True
+    )
+    assert przed.miesiac_do is None
+    assert koniec == "2026-06"
+    assert [w.miesiac_do for w in ub.lista_podstaw_etatu(conn, uid)] == ["2026-06"]
 
 
 def _aktywny(conn, uid: int) -> int:

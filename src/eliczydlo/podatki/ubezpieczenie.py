@@ -1382,13 +1382,22 @@ def zapisz_podstawe_etatu(
     )
 
 
-def zamknij_podstawe_etatu(
+def miesiace_do_korekty_zamkniecia_etatu(
     conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac_do: str
+) -> tuple[str, ...]:
+    """Rozliczone miesiące (wpłata składek albo złożona DRA) po ostatnim miesiącu okna `miesiac_do`. Zamknięcie okna
+    z tym końcem wycofuje je z podstawy, więc zmiana za nie to korekta DRA. Tylko czyta: odmowę wydaje zamknięcie."""
+    do = _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
+    return _rozliczone_osoby(conn, ubezpieczony_id=ubezpieczony_id, od=_miesiac_nastepny(do), do=None)
+
+
+def zamknij_podstawe_etatu(
+    conn: sqlite3.Connection, *, ubezpieczony_id: int, miesiac_do: str, potwierdzam_korekte_dra: bool = False
 ) -> tuple[PodstawaEtatu, str]:
     """Zamyka otwarte okno podstawy z etatu osoby: `miesiac_do` to ostatni miesiąc okna, włącznie.
     Zwraca (okno przed zamknięciem, miesiąc końca). Brak otwartego okna to odmowa, bo nie ma czego zamknąć.
-    Miesiąc rozliczony po końcu okna (wpłata składek albo złożona DRA) odmawia: zmiana za ten miesiąc to korekta
-    DRA, której program nie składa."""
+    Miesiąc rozliczony po końcu okna (wpłata składek albo złożona DRA) zmienia się tylko z `potwierdzam_korekte_dra`:
+    bez niego odmawia i nic nie zapisuje, a zmiana za ten miesiąc to korekta DRA, której program nie składa."""
     do = _miesiac_z_tekstu(miesiac_do, "Miesiąc do")
     otwarte = [w for w in lista_podstaw_etatu(conn, ubezpieczony_id) if w.miesiac_do is None]
     if not otwarte:
@@ -1402,13 +1411,9 @@ def zamknij_podstawe_etatu(
             f"Miesiąc końca {do} jest wcześniejszy niż początek okna podstawy z etatu od {okno.miesiac_od}.",
             kod="podatki.podstawa_etatu",
         )
-    rozliczone = _rozliczone_osoby(conn, ubezpieczony_id=ubezpieczony_id, od=_miesiac_nastepny(do), do=None)
-    if rozliczone:
-        raise NieprawidloweDaneError(
-            f"Miesiąc rozliczony {rozliczone[0]} (wpłacona składka albo złożona DRA) przypada po końcu okna "
-            f"podstawy z etatu {do}. Zmiana za ten miesiąc to korekta DRA, której program nie składa.",
-            kod="podatki.podstawa_etatu_rozliczona",
-        )
+    do_korekty = miesiace_do_korekty_zamkniecia_etatu(conn, ubezpieczony_id=ubezpieczony_id, miesiac_do=do)
+    if do_korekty and not potwierdzam_korekte_dra:
+        raise _odmowa_bez_potwierdzenia_korekty(do_korekty, f"Zamknięcie okna podstawy z etatu na {do} zmienia")
     with transakcja(conn):
         conn.execute("UPDATE podstawa_etatu SET miesiac_do = ? WHERE id = ?", (do, okno.id))
     return okno, do

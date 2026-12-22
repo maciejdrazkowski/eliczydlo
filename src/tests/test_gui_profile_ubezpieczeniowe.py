@@ -42,6 +42,7 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _UlgaDialog,
     _UsunUlgeDialog,
     _ZamknijOkresDialog,
+    _ZamknijPodstaweEtatuDialog,
 )
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -1173,6 +1174,46 @@ def test_przycisk_skladki_za_miesiac_zapisuje_wiersz_skladki_recznej(qtbot, wate
         lambda: _wiersze_bazy(sciezka_bazy, "SELECT miesiac, kwota FROM skladka_reczna_miesiaca") == [("2026-07", "1234.56")],
         timeout=5000,
     )
+
+
+def test_przycisk_zamknij_podstawe_etatu_zapisuje_po_potwierdzeniu_korekty(qtbot, watek_okna, monkeypatch):
+    """„Zamknij podstawę z etatu…” przy wpłaconym miesiącu po końcu okna: okno od 2026-01, składka za czerwiec, zamknięcie
+    na 2026-05. Bez potwierdzenia usługa odmawia i okno zostaje otwarte. Z zaznaczonym polem zapisuje 2026-05, a komunikat
+    wymienia miesiąc do korekty DRA. Ta sama droga co CLI i strona."""
+    cfg, watek, sciezka_bazy = watek_okna
+    _okres_z_wplata_za_czerwiec(sciezka_bazy)
+    osoba = _wiersze_bazy(sciezka_bazy, "SELECT id FROM ubezpieczony")[0][0]
+    conn = db.polacz(sciezka_bazy)
+    try:
+        polecenia.zapisz_podstawe_etatu(
+            cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=osoba,
+            miesiac_od="2026-01", miesiac_do=None, kwota_tekst="4806,00",
+        )
+        with pytest.raises(NieprawidloweDaneError, match="potwierdzenia korekty DRA"):
+            polecenia.zamknij_podstawe_etatu(
+                cfg, conn, kontekst=kontekst_testowy(), ubezpieczony_id=osoba,
+                miesiac_do="2026-05", potwierdzam_korekte_dra=False,
+            )
+    finally:
+        conn.close()
+    assert _wiersze_bazy(sciezka_bazy, "SELECT miesiac_do FROM podstawa_etatu") == [(None,)]
+
+    ekran = _ekran_z_zaznaczonym_okresem(qtbot, cfg, watek)
+    komunikaty: list[str] = []
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: komunikaty.append(a[2])))
+    _monkeypatch_dialog(
+        monkeypatch, _ZamknijPodstaweEtatuDialog,
+        wynik=QDialog.DialogCode.Accepted,
+        miesiac_tekst="2026-05", potwierdzam_korekte_dra=True,
+    )
+    ekran._zamknij_podstawe_etatu()
+
+    qtbot.waitUntil(
+        lambda: _wiersze_bazy(sciezka_bazy, "SELECT miesiac_do FROM podstawa_etatu") == [("2026-05",)],
+        timeout=5000,
+    )
+    qtbot.waitUntil(lambda: komunikaty, timeout=5000)
+    assert "Za miesiące 2026-06 trzeba złożyć korektę DRA" in komunikaty[0], komunikaty[0]
 
 
 def test_odmowa_dezaktywacji_z_okna_zdejmuje_zaslone_i_zostawia_przyciski(qtbot, watek_okna, monkeypatch):

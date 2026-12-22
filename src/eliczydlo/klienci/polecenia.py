@@ -4099,15 +4099,17 @@ def zamknij_podstawe_etatu(
     kontekst: Kontekst,
     ubezpieczony_id: int,
     miesiac_do: str,
+    potwierdzam_korekte_dra: bool,
 ) -> str:
     """Zamknięcie otwartej podstawy z etatu: okno profilu, strona i CLI `podatki podstawa-etatu-zamknij`
-    przechodzą przez ten adapter."""
+    przechodzą przez ten adapter. Rozliczone miesiące po końcu okna zmienia tylko z `potwierdzam_korekte_dra`."""
     return uslugi_podatki.zamknij_podstawe_etatu(
         cfg,
         conn,
         kontekst=kontekst,
         ubezpieczony_id=ubezpieczony_id,
         miesiac_do=miesiac_do,
+        potwierdzam_korekte_dra=potwierdzam_korekte_dra,
     )
 
 

@@ -64,7 +64,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QHBoxLayout,
     QHeaderView,
-    QInputDialog,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -544,6 +543,44 @@ class _ZamknijOkresDialog(QDialog):
 
     def do_tekst(self) -> str:
         return self._do.text().strip()
+
+    def potwierdzam_korekte_dra(self) -> bool:
+        return self._potwierdzenie_korekty.isChecked()
+
+
+class _ZamknijPodstaweEtatuDialog(QDialog):
+    """„Zamknij podstawę z etatu”: ostatni miesiąc okna, włącznie. Program nie zgaduje końca okna."""
+
+    def __init__(self, opis_osoby: str, parent=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Zamknij podstawę z etatu")
+        self._miesiac = QLineEdit()
+        self._miesiac.setPlaceholderText("RRRR-MM, ostatni miesiąc okna, włącznie")
+        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
+
+        uklad_formularza = QFormLayout()
+        uklad_formularza.addRow("Osoba:", QLabel(opis_osoby))
+        uklad_formularza.addRow("Ostatni miesiąc:", self._miesiac)
+        uklad_formularza.addRow("", self._potwierdzenie_korekty)
+
+        przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
+        przyciski.rejected.connect(self.reject)
+
+        uklad = QVBoxLayout(self)
+        uklad.addLayout(uklad_formularza)
+        uklad.addWidget(przyciski)
+
+    def _sprobuj_zaakceptowac(self) -> None:
+        if not self._miesiac.text().strip():
+            QMessageBox.warning(self, "Brak danych", "Podaj ostatni miesiąc okna (RRRR-MM).")
+            return
+        self.accept()
+
+    def miesiac_tekst(self) -> str:
+        return self._miesiac.text().strip()
 
     def potwierdzam_korekte_dra(self) -> bool:
         return self._potwierdzenie_korekty.isChecked()
@@ -1503,24 +1540,18 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if osoba is None:
             return
         # Program nie zgaduje końca okna: ostatni miesiąc podaje właściciel.
-        miesiac, ok = QInputDialog.getText(
-            self,
-            "Zamknij podstawę z etatu",
-            "Ostatni miesiąc okna, włącznie (RRRR-MM):",
-        )
-        if not ok:
-            return
-        if not miesiac.strip():
-            QMessageBox.warning(self, "Brak danych", "Podaj ostatni miesiąc okna (RRRR-MM).")
+        dialog = _ZamknijPodstaweEtatuDialog(f"{osoba.imie} {osoba.nazwisko}", parent=self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
             self._watek,
             _POL_ZAMKNIJ_PODSTAWE_ETATU,
             polecenia.zamknij_podstawe_etatu,
-            opis=f"Zamknięcie podstawy z etatu {osoba.imie} {osoba.nazwisko} na {miesiac.strip()}.",
+            opis=f"Zamknięcie podstawy z etatu {osoba.imie} {osoba.nazwisko} na {dialog.miesiac_tekst()}.",
             ubezpieczony_id=osoba.id,
-            miesiac_do=miesiac.strip(),
+            miesiac_do=dialog.miesiac_tekst(),
+            potwierdzam_korekte_dra=dialog.potwierdzam_korekte_dra(),
         )
 
     def _przywroc_osobe(self) -> None:
