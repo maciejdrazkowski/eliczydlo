@@ -165,8 +165,9 @@ class EkranFakturySprzedazy(QWidget):
         self._przycisk_przypadek = QPushButton("Przypadek offline…")
         self._przycisk_srodowisko = QPushButton("Środowisko offline…")
         self._przycisk_srodowisko.setToolTip(
-            "Dla zaznaczonej faktury offline bez zapisanego środowiska KSeF (sprzed migracji 0277): "
-            "wybierasz, w którym środowisku ją wystawiono. Program nie zgaduje, a zapisanego nie zmienia."
+            "Dla zaznaczonej faktury offline: wybierasz, w którym środowisku KSeF ją wystawiono, a dosyłka wysyła "
+            "ją tylko tam. Program nie zgaduje. Zapisane środowisko okno pokazuje przed wyborem. Poprawić je można "
+            "tylko przed pierwszą próbą wysyłki, po potwierdzeniu starego i nowego środowiska."
         )
         self._przycisk_przypadek.setEnabled(False)
         self._przycisk_przypadek.setToolTip(
@@ -597,8 +598,9 @@ class EkranFakturySprzedazy(QWidget):
         srodowisko, ok = QInputDialog.getItem(
             self,
             "Środowisko offline",
-            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? Zapis można poprawić tylko "
-            "przed pierwszą próbą wysyłki.",
+            f"W jakim środowisku KSeF wystawiono fakturę {wiersz.numer}? "
+            f"Obecnie zapisane środowisko: {wiersz.srodowisko_offline or 'brak'}. "
+            "Zapis można poprawić tylko przed pierwszą próbą wysyłki.",
             ["(wybierz środowisko)", "test", "prod"],
             0,
             False,

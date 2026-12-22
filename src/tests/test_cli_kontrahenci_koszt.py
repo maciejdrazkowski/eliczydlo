@@ -146,6 +146,26 @@ def test_cofnij_zaplate_bez_rachunku_z_wiersza_polecen(repo, capsys):
     assert "Cofnięto zapłatę bez rachunku 18450,00 zł" in capsys.readouterr().out
 
 
+def test_cofniecie_bez_wpisu_pokazuje_ostatni_wpis_i_niczego_nie_cofa(repo, capsys):
+    """Bez `--wpis` polecenie podaje id, datę i kwotę ostatniego wpisu faktury, a wpis zostaje w bazie."""
+    id_faktury = _zasiej_fakture_zakupu(repo)
+    assert _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku", "--faktura", str(id_faktury), "--kwota", "18450", "--data", "2026-12-20"
+    ) == 0
+    wpis = _wpis_zaplaty(repo)
+    capsys.readouterr()
+
+    kod = _uruchom(
+        repo, "kontrahenci", "zaplata-bez-rachunku-cofnij", "--faktura", str(id_faktury), "--powod", "pomylka"
+    )
+
+    assert kod == 1
+    wyjscie = capsys.readouterr().out
+    assert f"wpis id={wpis}, 2026-12-20, 18450,00 zł" in wyjscie
+    assert f"podaj --wpis {wpis}" in wyjscie
+    assert _wpis_zaplaty(repo) == wpis
+
+
 def test_cofnij_zaplate_obcym_wpisem_odmawia_i_nie_usuwa_wpisu(repo, capsys):
     """`--wpis`, którego nie ma na liście cofnięć tej faktury, to odmowa z kodem 1 i bez zmiany w bazie."""
     id_faktury = _zasiej_fakture_zakupu(repo)

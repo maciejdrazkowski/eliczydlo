@@ -293,6 +293,38 @@ def test_wystaw_pit11_w_oknie_zapisuje_plik_i_pokazuje_informacje_wydana(qtbot, 
     assert ekran._tabela_pit11.item(0, 4).text() == "tak"
 
 
+def test_zaznaczenie_wiersza_pit11_wybiera_osobe_do_zapisu(qtbot, watek, monkeypatch):
+    # Przycisk zapisu PIT-11 bierze osobę z zaznaczonego wiersza. Przy NoSelection wiersza nie dało się zaznaczyć,
+    # więc przycisk zawsze odmawiał „Zaznacz osobę”.
+    cfg, kolejka, sciezka_bazy = watek
+    conn = db.polacz(sciezka_bazy)
+    try:
+        _wyplata_60000_z_zasilkiem(cfg, conn, kontekst_testowy(), kod="313")
+        conn.commit()
+    finally:
+        conn.close()
+    ekran = EkranDeklaracjePlace(cfg, kolejka)
+    qtbot.addWidget(ekran)
+    ekran._pole_rok.setText("2026")
+    _czekaj(qtbot, ekran)
+    assert ekran._tabela_pit11.rowCount() == 1
+
+    ostrzezenia: list[str] = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda _rodzic, _tytul, tekst, *a, **k: ostrzezenia.append(tekst))
+    ekran._zapisz_plik_pit11()
+    assert ostrzezenia == ["Zaznacz osobę w tabeli PIT-11."]
+
+    ekran._tabela_pit11.selectRow(0)
+    assert ekran._tabela_pit11.currentRow() == 0
+    wysylki: list[dict] = []
+    monkeypatch.setattr(
+        ekran._kontekst, "wyslij", lambda _watek, _pol, polecenie, opis="", **kw: wysylki.append({"polecenie": polecenie, **kw})
+    )
+    ekran._zapisz_plik_pit11()
+    assert len(wysylki) == 1
+    assert wysylki[0]["ubezpieczony_id"] == ekran._stan[0].ubezpieczony_id
+
+
 def test_wystaw_pit11_w_oknie_pokazuje_zablokowana_osobe_obok_wystawionej(qtbot, watek, monkeypatch):
     """Okno wypisuje osobę zablokowaną z powodem i PESEL-em zamaskowanym, a pozostała osoba dostaje plik."""
     cfg, kolejka, sciezka_bazy = watek

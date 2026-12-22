@@ -366,6 +366,7 @@ def test_czesciowa_zaplata_w_zlotych_za_fakture_eur_nie_oznacza_zaplaty(conn):
     assert pozycja.tytul_przelewu is None
     assert pozycja.nieustalona is not None
     assert "Nie ustalono" in (pozycja.komunikat_mpp or "")
+    assert pozycja.tekst_tytulu == "nie ustalono zapłaty: tytuł przelewu nie jest podany"
 
 
 def test_liczniki_pomijaja_zagranicznego_dostawce_bez_polskiego_nip(conn):

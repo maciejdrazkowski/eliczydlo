@@ -93,8 +93,7 @@ def _listy_zaplat(kon: KontekstEkranu, dzisiaj: date) -> dict[str, Any]:
             "brutto_opis": p.faktura.opis_brutto,
             "oznaczenie": p.oznaczenie_sprawdzenia,
             "wystawiona": p.faktura.data_wystawienia,
-            "tytul": p.tytul_przelewu
-            or ("zapłacona" if p.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
+            "tytul": p.tekst_tytulu,
             "mpp": p.komunikat_mpp or "",
             "art108g": p.obowiazek_108g.zdanie,
             "token": operacje.nowy_token(),

@@ -47,7 +47,7 @@ Skrypt odmawia, gdy checkout ma niezatwierdzone zmiany w plikach śledzonych: in
 
 ## Co robi skrypt
 
-Skrypt uruchamia się z katalogu checkoutu albo paczki (domyślnie z tego, w którym leży), bez argumentów. Wypisuje na końcu jedną linię `instaluj.sh: OK: <sha>, venv -> venv-<sha12>`.
+Skrypt uruchamia się z katalogu checkoutu albo paczki. Domyślnie bierze katalog, w którym leży, a inny można podać jako jedyny, nieobowiązkowy argument. Wypisuje na końcu jedną linię `instaluj.sh: OK: <sha>, venv -> venv-<sha12>`.
 
 1. Buduje koło programu z commita w katalogu tymczasowym i instaluje je w osobnym środowisku Pythona, z zależnościami z `src/requirements-gui.lock`. Środowisko nazywa się `venv-<sha12>` i leży w `~/.local/lib/eliczydlo/`.
 2. Sprawdza, że program się importuje (także okno, z bibliotekami Qt). Dopiero wtedy przełącza dowiązanie `~/.local/lib/eliczydlo/venv` na nowe środowisko. Poprzednie zostaje, żeby dało się cofnąć wymianę; starsze usuwa, chyba że z danego środowiska działa jeszcze uruchomiony program. Wtedy zostaje do kolejnej instalacji po jego zamknięciu.
@@ -65,7 +65,7 @@ Przed instalacją 0.2.0 nad 0.1.0 zrób kopię w starym programie, zanim uruchom
 
 Przy pierwszym uruchomieniu configu jeszcze nie ma. Okno pokazuje wtedy ekran z dwiema drogami:
 
-- **Załóż nowy podmiot.** Formularz pyta o formę prawną (JDG albo spółka z o.o.), NIP, nazwę i datę rozpoczęcia działalności. Żadne pole nie ma wartości domyślnej.
+- **Załóż nowy podmiot.** Formularz pyta o formę prawną (JDG, spółka z o.o. albo spółka cywilna), NIP, nazwę i datę rozpoczęcia działalności. Żadne pole nie ma wartości domyślnej.
 - **Wskaż istniejący config.toml**, np. przeniesiony z innego komputera razem z katalogiem danych. Wskazanie działa na bieżące uruchomienie.
 
 To samo z wiersza poleceń. Katalog podmiotu musi być pusty (wyjątkiem jest `dane/logi` po pierwszym starcie okna bez configu):
@@ -165,7 +165,7 @@ bash ~/eliczydlo-zrodla/src/packaging/linux/odinstaluj.sh
 
 Z rozpakowanej paczki wydania skrypt jest w `eliczydlo-<wersja>/src/packaging/linux/odinstaluj.sh`.
 
-Skrypt usuwa `~/.local/lib/eliczydlo` (program), polecenia `~/.local/bin/eliczydlo` i `~/.local/bin/eliczydlo-okno`, skrót w menu i na pulpicie, ikonę oraz `~/.config/environment.d/eliczydlo.conf`. Zostaje `~/.local/share/eliczydlo` (config, baza, logi), więc ponowna instalacja zastaje działającą księgę. Kto chce usunąć dane, robi to ręcznie, najlepiej po zrobieniu kopii (`eliczydlo backup zrzut`).
+Skrypt usuwa `~/.local/lib/eliczydlo` (program), polecenia `~/.local/bin/eliczydlo` i `~/.local/bin/eliczydlo-okno`, skrót w menu i na pulpicie, ikonę oraz `~/.config/environment.d/eliczydlo.conf`. Zostaje `~/.local/share/eliczydlo` (config, baza, logi), więc ponowna instalacja zastaje działającą księgę. Kto chce usunąć także dane, robi to ręcznie: najpierw kopię (`eliczydlo backup zrzut`), dopóki polecenie jeszcze istnieje, potem przenosi ją poza `~/.local/share/eliczydlo`, a po odinstalowaniu usuwa ten katalog. Zrzut trafia do katalogu z `[backup] zrzuty_katalog_lokalny` w configu, w przykładzie do `dane/backup`, czyli wewnątrz `~/.local/share/eliczydlo`.
 
 ## Samodzielna kontrola
 

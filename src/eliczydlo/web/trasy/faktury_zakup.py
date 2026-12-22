@@ -42,7 +42,7 @@ from eliczydlo.kpir.reguly import opis_decyzji, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.rejestr_vat.przemieszczenia import OPISY_PUNKTOW_WYLACZEN
 from eliczydlo.uslugi import kolejka
-from eliczydlo.uslugi.vat_rr import etykieta_rolnika
+from eliczydlo.uslugi.vat_rr import etykieta_rolnika, rachunek_do_zapisu
 from eliczydlo.web import operacje
 from eliczydlo.web.ekrany import (
 
@@ -1553,13 +1553,18 @@ def rr_zmien_rolnika(
     rolnik_id: str = Form(""),
     adres: str = Form(""),
     rachunek: str = Form(""),
+    usun_rachunek: str = Form(""),
     wskazany_w_ksef: str = Form(""),
 ) -> Response:
-    """Zmiana adresu, rachunku i wskazania KSeF rolnika (art. 116 ust. 3i). Ta sama usługa co CLI `rr rolnik zmien`."""
+    """Zmiana adresu, rachunku i wskazania KSeF rolnika (art. 116 ust. 3i). Ta sama usługa i ta sama reguła rachunku co okno.
+
+    Pusty rachunek zostawia zapisany numer; usunięcie wymaga zaznaczenia `usun_rachunek`."""
     try:
         id_rolnika = int(rolnik_id)
     except ValueError:
         return _odmowa_formularza(request, "Zmiana rolnika VAT RR", "Wybierz rolnika z listy.")
+    if usun_rachunek not in ("", "tak"):
+        return _odmowa_formularza(request, "Zmiana rolnika VAT RR", "Pole usunięcia rachunku: zaznacz albo zostaw puste.")
     try:
         wskazany = _tak_nie(wskazany_w_ksef, "rolnik wskazał nabywcę w KSeF")
     except HTTPException as blad:
@@ -1568,13 +1573,22 @@ def rr_zmien_rolnika(
         _wymagaj_toru(kon, TOR_KPIR, "Faktury VAT RR")
 
         def wykonaj() -> dict[str, Any]:
+            kontekst = kon.kontekst(f"strona: zmiana rolnika VAT RR {id_rolnika}")
+            zapisany = next(
+                (
+                    r.rachunek
+                    for r in polecenia.lista_rolnikow_rr(kon.cfg, kon.conn, kontekst=kontekst)
+                    if r.id == id_rolnika
+                ),
+                None,
+            )
             polecenia.zmien_rolnika_rr(
                 kon.cfg,
                 kon.conn,
-                kontekst=kon.kontekst(f"strona: zmiana rolnika VAT RR {id_rolnika}"),
+                kontekst=kontekst,
                 rolnik_id=id_rolnika,
                 adres=adres,
-                rachunek=rachunek,
+                rachunek=rachunek_do_zapisu(zapisany, rachunek, usun_rachunek == "tak"),
                 wskazany_w_ksef=wskazany,
             )
             return {"wynik": f"Zmieniono rolnika {id_rolnika}: adres, rachunek i wskazanie w KSeF."}
@@ -1685,10 +1699,15 @@ def rr_zaplac(
                 tytul_przelewu=tytul_przelewu or None,
                 dokument_zaplaty=dokument_zaplaty or None,
             )
+            prawo = (
+                f"Prawo do odliczenia: tak, w okresie {wynik.okres_vat}."
+                if wynik.ma_prawo_odliczenia
+                else "Prawo do odliczenia: nie."
+            )
             zwrot_w_kpir = (
                 f"Zwrot {wynik.zwrot_w_kpir} zł w KPiR." if wynik.zwrot_w_kpir is not None else "Bez wpisu zwrotu w KPiR."
             )
-            return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}: {wynik.powod}. {zwrot_w_kpir}"}
+            return {"wynik": f"Zapłacono fakturę VAT RR {wynik.numer}. {prawo} Powód: {wynik.powod}. {zwrot_w_kpir}"}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1738,10 +1757,13 @@ def rr_korekta(
                 oczywista_omylka=omylka,
                 przyczyna=przyczyna or None,
             )
+            rozliczenie = (
+                " Faktura zapłacona z odliczeniem: różnica zwrotu czeka na rozliczenie." if wynik.do_rozliczenia else ""
+            )
             return {
                 "wynik": (
                     f"Wystawiono fakturę VAT RR KOREKTA {wynik.numer}: netto {wynik.netto_przed} zł → {wynik.netto_po} zł, "
-                    f"zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł."
+                    f"zwrot {wynik.zwrot_przed} zł → {wynik.zwrot_po} zł.{rozliczenie}"
                 )
             }
 

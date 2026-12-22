@@ -545,7 +545,7 @@ def test_po_zaplacie_odpowiedz_podmienia_liste_i_formularz_cofniecia_z_wpis_id(
     wpis = _wpis_zaplaty(ustawienia)
     assert 'action="/kontrahenci/zaplata-bez-rachunku/cofnij"' in odp.text
     assert (
-        f'<option value="{wpis}">FV/ZAKUP/DUZA, Dostawca Testowy, zapłata 2026-10-05 24600,00 zł</option>' in odp.text
+        f'<option value="{wpis}">FV/ZAKUP/DUZA, Dostawca Testowy, zapłata 2026-10-05 24\u202f600,00 zł</option>' in odp.text
     )
 
 

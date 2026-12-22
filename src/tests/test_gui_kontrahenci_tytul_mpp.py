@@ -66,3 +66,30 @@ def test_do_zaplaty_pokazuje_tytul_przelewu_z_numerem_ksef_i_kolumne_mpp(
         "komunikat MPP (art. 108a ust. 3 ustawy o VAT): kwota podatku 3450,00 zł; kwota brutto 18450,00 zł; "
         f"{numer}; NIP dostawcy 1111111111"
     )
+
+
+def test_zaplata_nieustalona_nie_pisze_o_braku_numeru_ksef(qtbot, watek_gotowy, pomost_zadan):
+    """Faktura 10 000 EUR z numerem KSeF, zapłacona 12 000 zł z rachunku w PLN bez kursu: zapłata nieustalona.
+    Numer KSeF jest, więc kolumna nie mówi „brak numeru KSeF”, tylko że zapłaty nie ustalono."""
+    cfg, watek = watek_gotowy
+    fid = _zasiej_fakture_zakupu(watek.conn, brutto="10000.00", numer="FZ/EUR/1")
+    watek.conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR' WHERE id = ?", (fid,))
+    watek.conn.execute(
+        """
+        INSERT INTO wyciag_pozycja
+            (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla,
+             hash_pozycji, faktura_zakupu_id)
+        VALUES ('RACHUNEK-TESTOWY-PLN', ?, '-12000.00', 'przelew', 'wyciag-fikcyjny.csv', 'csv',
+                'h-eur-gui-1', ?)
+        """,
+        (date.today().isoformat(), fid),
+    )
+    watek.conn.commit()
+    ekran = EkranKontrahenci(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
+
+    tabela = ekran._tabela_do_zaplaty
+    assert tabela.rowCount() == 1
+    tytul = tabela.item(0, _kolumna(tabela, "Tytuł przelewu")).text()
+    assert tytul == "nie ustalono zapłaty: tytuł przelewu nie jest podany"

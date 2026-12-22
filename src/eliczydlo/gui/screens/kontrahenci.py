@@ -905,8 +905,7 @@ class EkranKontrahenci(QWidget):
                 pozycja.sprzedawca_nip or "",
                 pozycja.opis_brutto,
                 pozycja.data_wystawienia,
-                platnosc.tytul_przelewu
-                or ("zapłacona" if platnosc.zaplacona else "brak numeru KSeF: tytuł bez numeru KSeF"),
+                platnosc.tekst_tytulu,
                 platnosc.komunikat_mpp or "",
                 f"{platnosc.obowiazek_108g.zdanie} {platnosc.oznaczenie_sprawdzenia}",
             )

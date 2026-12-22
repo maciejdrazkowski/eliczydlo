@@ -1214,7 +1214,8 @@ def cofnij_zaplate_bez_rachunku(
             if wiersz[0] != wpis_id:
                 raise NieprawidloweDaneError(
                     f"Zapłata id={wpis_id} nie jest już ostatnią zapłatą gotówką tej faktury (ostatnia to "
-                    f"id={wiersz[0]}). Odśwież listę i cofnij tę, która na niej jest.",
+                    f"id={wiersz[0]} z {wiersz[1]}, {formatuj_kwote(Decimal(wiersz[2]))} zł). "
+                    "Odśwież listę i cofnij tę, która na niej jest.",
                     kod="zaplata.nie_ostatnia",
                 )
             conn.execute("DELETE FROM zaplata_bez_rachunku WHERE id = ?", (wiersz[0],))
@@ -1736,6 +1737,18 @@ class PlatnoscDoZaplaty:
     #: Powód, dla którego nie wiadomo, ile z faktury zapłacono (zapłata bez kwoty w walucie faktury). `None`,
     #: gdy wiadomo. Wtedy tytuł przelewu i komunikat MPP się nie podaje, bo można by zapłacić całość drugi raz.
     nieustalona: str | None = None
+
+    @property
+    def tekst_tytulu(self) -> str:
+        """Kolumna „Tytuł przelewu” w oknie, na stronie i w CLI: tytuł, a bez niego powód, dlaczego go nie ma.
+        Zapłata nieustalona nie jest brakiem numeru KSeF, więc dostaje własny powód."""
+        if self.tytul_przelewu is not None:
+            return self.tytul_przelewu
+        if self.zaplacona:
+            return "zapłacona"
+        if self.nieustalona is not None:
+            return "nie ustalono zapłaty: tytuł przelewu nie jest podany"
+        return "brak numeru KSeF: tytuł bez numeru KSeF"
 
     @property
     def oznaczenie_sprawdzenia(self) -> str:

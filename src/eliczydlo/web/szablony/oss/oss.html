@@ -102,12 +102,16 @@
   <div class="karta-naglowek"><h2 id="naglowek-ioss">Procedura importu IOSS (art. 138a-138h)</h2></div>
   <p class="podtytul">Przesyłki do 150 euro, sprzedaż konsumentom z UE. Próg 150 euro: dla faktury w euro porównuje się kwotę w euro, a dla faktury w złotych liczy się go z kursu EBC z pierwszego dnia roboczego października roku poprzedniego. Faktur IOSS program nie wystawia: sprzedaż wpisuje się w zestawieniu miesięcznym. Program niczego nie wysyła.</p>
   {% call formularz("/oss/ioss-zgloszenie", "wynik-oss-ioss-zgloszenie", token_ioss_zgloszenie, "Zgłoś IOSS") %}
+    <h3>Zgłoszenia IOSS nie da się w programie zmienić ani powtórzyć</h3>
+    <p>Co zrobi program: zapisze zgłoszenie z numerem IM i dniem poniżej, jedno na podmiot. Zgłoszenie do procedury składa się w e-Urzędzie Skarbowym; program niczego nie wysyła.</p>
     <label for="ioss-numer-im">Numer IM (IMxxxyyyyyyz)</label>
     <input type="text" id="ioss-numer-im" name="numer_im" required>
     <label for="ioss-zgloszenie-dzien">Od dnia (RRRR-MM-DD)</label>
     <input type="text" id="ioss-zgloszenie-dzien" name="data_zgloszenia" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" required>
     <label for="ioss-posrednik">Pośrednik (program go nie obsługuje: zostaw puste)</label>
     <input type="text" id="ioss-posrednik" name="posrednik">
+    <label for="ioss-potwierdzenie">Aby potwierdzić, wpisz napis <code>ZGŁOS IOSS &lt;numer IM&gt; OD &lt;dzień&gt;</code> z tym samym numerem i dniem, co pola wyżej</label>
+    <input type="text" id="ioss-potwierdzenie" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
   {% endcall %}
   <form method="get" action="/oss">
     <input type="hidden" name="na_dzien" value="{{ dzien }}">
@@ -117,6 +121,7 @@
     <input type="text" id="ioss-rok" name="ioss_rok" value="{{ ioss_rok }}" inputmode="numeric">
     <label for="ioss-miesiac">Miesiąc</label>
     <select id="ioss-miesiac" name="ioss_miesiac">
+      <option value="">— wybierz —</option>
       {% for m in miesiace %}<option value="{{ m }}"{% if m == ioss_miesiac %} selected{% endif %}>{{ m }}</option>{% endfor %}
     </select>
     <button type="submit" name="ioss_co" value="stan">Pokaż zgłoszenie i próg</button>

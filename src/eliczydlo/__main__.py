@@ -5380,6 +5380,8 @@ def _polecenie_faktury_koryguj(args: argparse.Namespace) -> int:
         print(f"  UWAGA VAT UE: {ostrzezenie}")
     for ostrzezenie in wystawienie.ostrzezenia_terminu:
         print(f"  OSTRZEŻENIE (termin wystawienia): {ostrzezenie}")
+    if wystawienie.ostrzezenie_pliku_upo is not None:
+        print(f"  OSTRZEŻENIE (plik UPO, wystawienie zostaje): {wystawienie.ostrzezenie_pliku_upo}")
     # Odmowa KPiR albo niedokończony zapis po wysyłce to nie sukces: zdanie z usługi idzie na końcu,
     # a pola, których zapis nie wytworzył, nie są drukowane jako wynik.
     zastrzezenie = zastrzezenie_po_wysylce(wynik)
@@ -6380,6 +6382,8 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         )
         if pozycja.tytul_przelewu is not None:
             print(f"    tytuł przelewu: {pozycja.tytul_przelewu}")
+        elif pozycja.nieustalona is not None:
+            print("    " + pozycja.tekst_tytulu)
         elif not pozycja.zaplacona:
             print("    numer KSeF: brak, faktura spoza KSeF, tytuł przelewu bez numeru KSeF")
         print("    " + pozycja.obowiazek_108g.zdanie)
@@ -6459,12 +6463,24 @@ def _polecenie_kontrahenci_zaplata_bez_rachunku(args: argparse.Namespace) -> int
 
 def _polecenie_kontrahenci_zaplata_bez_rachunku_cofnij(args: argparse.Namespace) -> int:
     """`kontrahenci zaplata-bez-rachunku-cofnij --faktura ID --wpis ID --powod TEKST`: cofa zapłatę gotówką wpisu
-    `--wpis` tej faktury i zostawia w dzienniku jej dawny stan oraz powód. Okno i strona wołają tę samą usługę."""
+    `--wpis` tej faktury i zostawia w dzienniku jej dawny stan oraz powód. Bez `--wpis` niczego nie cofa, tylko
+    pokazuje ostatni wpis tej faktury z jego id. Okno i strona wołają tę samą usługę."""
     from eliczydlo.core.kwoty import formatuj_kwote
     from eliczydlo.uslugi import kontrahenci as uslugi_kontrahenci
 
     cfg, conn = _otworz_baze(args)
     try:
+        if args.wpis is None:
+            for pozycja in uslugi_kontrahenci.faktury_z_zaplata_bez_rachunku(conn):
+                if pozycja.faktura_zakupu_id == args.faktura:
+                    print(
+                        f"Ostatnia zapłata bez rachunku za fakturę {pozycja.numer_faktury}: wpis id={pozycja.wpis_id}, "
+                        f"{pozycja.data_ostatniej.isoformat()}, {formatuj_kwote(pozycja.kwota_ostatniej)} zł."
+                    )
+                    print(f"Nic nie cofnięto. Żeby ją cofnąć, podaj --wpis {pozycja.wpis_id}.")
+                    return 1
+            print(f"BŁĄD: Faktura zakupu o id={args.faktura} nie ma zapłaty bez rachunku do cofnięcia.")
+            return 1
         kwota = uslugi_kontrahenci.cofnij_zaplate_bez_rachunku(
             conn,
             faktura_zakupu_id=args.faktura,
@@ -17440,7 +17456,7 @@ def _polecenie_place_rezydencja_lista(args: argparse.Namespace) -> int:
     finally:
         conn.close()
     if not wiersze:
-        print("Nie ma wpisanej rezydencji żadnego odbiorcy wypłat.")
+        print(uslugi_rezydencja.ZDANIE_BRAK_REZYDENCJI)
         return 0
     for linia in uslugi_rezydencja.linie_listy(wiersze):
         print(linia)
@@ -23757,9 +23773,9 @@ def _uruchom(argv: list[str] | None = None) -> int:
     cofnij_zaplate_parser.add_argument(
         "--wpis",
         type=int,
-        required=True,
         metavar="ID",
-        help="id wpisu zapłaty bez rachunku, który cofasz; musi być ostatnim wpisem tej faktury",
+        help="id wpisu zapłaty bez rachunku, który cofasz; musi być ostatnim wpisem tej faktury. "
+        "Bez tej opcji polecenie niczego nie cofa, tylko pokazuje ostatni wpis i jego id",
     )
     cofnij_zaplate_parser.add_argument("--powod", required=True, help="dlaczego cofasz zapłatę (zostaje w dzienniku)")
 
