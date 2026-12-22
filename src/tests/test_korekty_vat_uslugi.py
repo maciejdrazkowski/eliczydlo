@@ -1545,6 +1545,36 @@ def test_zakup_termin_z_xml_bez_stubu_daje_k46_w_kwietniu(conn, tmp_path):
     assert [w.kwoty for w in zakup_kwiecien] == [{"k_46": Decimal("-230.00")}]
 
 
+def test_zakup_brak_pliku_xml_to_odmowa_a_nie_zgubiona_korekta(conn, tmp_path):
+    # Ten sam zakup co wyżej, ale plik XML wpisany w bazie nie istnieje (tak jest na kopii laptopa, gdzie leży
+    # ścieżka serwera). Termin 10.01.2027 nie da się odczytać, więc K_46 = -230 zł w 04.2027 nie może zniknąć po cichu.
+    oznacz_profil_vat(conn)
+    faktura = _zakup_z_xml(
+        conn,
+        tmp_path,
+        "<Platnosc><TerminPlatnosci><Termin>2027-01-10</Termin></TerminPlatnosci></Platnosc>",
+    )
+    (tmp_path / f"zakup-{faktura}.xml").unlink()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        korekty_vat.wiersze_okresu(conn, "2027-04")
+    assert blad.value.kod == "korekty.brak_terminu_zakupu"
+    assert "nie istnieje" in str(blad.value)
+
+
+def test_zakup_bez_sciezki_xml_zostaje_bez_korekty(conn):
+    # Zakup bez ścieżki XML w bazie nie ma terminu w dokumencie: jak dotąd, bez korekty i bez odmowy.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(
+        conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+    )
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+
+    _, zakup_kwiecien = korekty_vat.wiersze_okresu(conn, "2027-04")
+
+    assert zakup_kwiecien == ()
+
+
 def test_zakup_zaplata_w_ostatnim_dniu_okresu_90_dnia_nie_daje_k46_ani_k47(conn, monkeypatch, tmp_path):
     # Art. 89b ust. 1a: zapłata najpóźniej w ostatnim dniu okresu, w którym upłynął 90. dzień, zamyka sprawę.
     # Termin 10.01.2027, 90. dzień 10.04.2027, okres to kwiecień, więc granica to 30.04.2027. Zapłata 1230 zł
@@ -1671,7 +1701,7 @@ def test_zakup_zaplacono_w_xml_bez_daty_to_odmowa(conn, monkeypatch, tmp_path):
     assert blad.value.kod == "korekty.platnosc_xml_nieczytelna"
 
 
-def test_zakup_uszkodzony_xml_to_odmowa_a_brak_pliku_nie_daje_korekty(conn, tmp_path):
+def test_zakup_uszkodzony_xml_to_odmowa(conn, tmp_path):
     # Plik, który jest, ale nie jest FA(3), to odmowa: bez terminu nie ma 90 dni.
     faktura = _dodaj_fakture_zakupu(
         conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"

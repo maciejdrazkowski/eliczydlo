@@ -1236,3 +1236,13 @@ def test_bez_certyfikatu_zrodlo_zglasza_niesprawdzone_i_nie_czyta_sekretow(cfg: 
 
     (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Certyfikat KSeF"]
     assert powod == skrzynka.POWOD_CERTYFIKAT_NIESPRAWDZONY
+
+
+def test_na_kopii_korekta_89b_zglasza_niepoliczona_zamiast_zniknac(cfg: Konfiguracja, conn):
+    """Kopia nie ma XML faktur zakupu, z których bierze się termin korekty art. 89b. Skrzynka czytana z kopii
+    nie liczy tej korekty i mówi to w `bledy_zrodel`, a nie milczy jak przy braku pliku na laptopie."""
+    wynik = skrzynka.skrzynka_pracy(cfg, conn, dzisiaj=DZISIAJ, certyfikat_sprawdzony=False)
+
+    (powod,) = [powod for nazwa, powod in wynik.bledy_zrodel if nazwa == "Korekta art. 89b"]
+    assert powod == skrzynka.POWOD_KOREKTA_NIESPRAWDZONA
+    assert not [p for p in wynik.pozycje if p.identyfikator.startswith("korekta-89b:")]

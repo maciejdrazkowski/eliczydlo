@@ -263,7 +263,7 @@ firmy, Backup, Diagnostyka) pokazują zamiast okna błędu banner „Wymaga poł
 
 **Skrzynka bez połączenia.** Skrzynka stoi na `ODCZYTY_SERWERA` tylko dlatego, że certyfikat KSeF leży w
 sekretach serwera. Gdy odczyt kończy się `okno.brak_polaczenia`, ekran nie pokazuje okna błędu ani stanu 5, tylko
-wywołuje `klienci.polecenia.pobierz_skrzynke_pracy_z_kopii` (`ODCZYTY_LOKALNE`): pozycje z kopii bez certyfikatu,
+wywołuje `klienci.polecenia.pobierz_skrzynke_pracy_z_kopii` (`ODCZYTY_LOKALNE`): pozycje z kopii bez certyfikatu i bez korekty art. 89b (termin jej faktury zakupu jest w XML na serwerze),
 a w pasie źródeł zdanie „Certyfikat KSeF nie został sprawdzony”. Po „Odśwież kopię” okno odświeża skrzynkę
 i znowu czyta serwer.
 

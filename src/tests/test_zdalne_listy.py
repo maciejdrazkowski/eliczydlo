@@ -283,6 +283,9 @@ def test_odczyty_serwera_to_znany_zbior():
         "podglad_upo_wysylki",
         # PIT-11 czyta plik XML z `biezace/<rok>/pit11` na serwerze; okno zdalne bez tego odczytu odmawia.
         "plik_pit11",
+        # Termin korekty art. 89b idzie z XML faktury zakupu na serwerze; kopia laptopa nie policzyłaby korekty.
+        "pobierz_dane_okresu_jpk",
+        "pobierz_dane_kwartalu_v7k",
         # Patrz klienci/zdalne.py: podsumowanie zamknięcia czyta artefakty z dysku serwera.
         "pobierz_podsumowanie_zamkniecia",
         "zdarzenia_podmiotu_z_id",
@@ -299,6 +302,13 @@ def test_podsumowanie_zamkniecia_czyta_serwer():
     laptopa i pokazywał „Niedostępne” przy plikach, które istnieją na serwerze."""
     assert "pobierz_podsumowanie_zamkniecia" in ODCZYTY_SERWERA
     assert "pobierz_podsumowanie_zamkniecia" not in ODCZYTY_LOKALNE
+
+
+def test_dane_jpk_z_korekta_art_89b_czytaja_serwer():
+    """Korekta nabywcy bierze termin z XML faktury zakupu pod ścieżką serwera. Na ODCZYTY_LOKALNE korekta
+    znikałaby po cichu, a na ODCZYTY_SERWERA dane JPK są te same co w pliku, który idzie do urzędu."""
+    for nazwa in ("pobierz_dane_okresu_jpk", "pobierz_dane_kwartalu_v7k"):
+        assert rodzaj_wywolania(nazwa) == "odczyt_serwera"
 
 
 def test_plik_pit11_czyta_serwer():

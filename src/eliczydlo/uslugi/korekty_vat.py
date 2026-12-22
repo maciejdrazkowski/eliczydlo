@@ -18,7 +18,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-from pathlib import Path
 from typing import Literal, NamedTuple
 
 from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
@@ -2212,9 +2211,10 @@ def _raty_w_okresie(conn: sqlite3.Connection, terminy: tuple[date, ...], okres: 
 
 
 def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | None:
-    """Termin z XML faktury zakupu. Brak pliku (albo wpisu bez XML) nie daje terminu w dokumencie, więc
-    `None` i bez korekty. Plik, który jest, ale nie daje się odczytać, to odmowa: bez terminu nie ma
-    90 dni (art. 89b ust. 1a), a program nie zgaduje."""
+    """Termin z XML faktury zakupu. Zakup bez ścieżki XML w bazie nie ma terminu w dokumencie, więc `None`
+    i bez korekty. Ścieżka wpisana w bazie, której plik nie istnieje, albo plik, którego nie da się odczytać,
+    to odmowa: bez terminu nie ma 90 dni (art. 89b ust. 1a), a program nie zgaduje. Brak pliku nie może
+    zgubić korekty po cichu, bo ta sama baza na innym komputerze może wskazywać ścieżkę, której tam nie ma."""
     try:
         return faktury_odtworz.termin_platnosci_zakupu_z_xml(conn, faktura_zakupu_id)
     except faktury_odtworz.WieleTerminowError:
@@ -2223,10 +2223,10 @@ def _termin_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) -> date | N
         sciezka = conn.execute(
             "SELECT sciezka_xml FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
         ).fetchone()[0]
-        if not sciezka or not Path(sciezka).is_file():
+        if not sciezka:
             return None
         raise NieprawidloweDaneError(
-            f"Nie da się odczytać XML faktury zakupu #{faktura_zakupu_id}: {blad}. Bez terminu nie ma "
+            f"Nie da się odczytać terminu faktury zakupu #{faktura_zakupu_id} z XML ({blad}). Bez terminu nie ma "
             "90 dni (art. 89b ust. 1a), a program nie zgaduje.",
             kod="korekty.brak_terminu_zakupu",
         ) from blad

@@ -117,7 +117,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "faktury_zakupu_do_przyjecia_srodka",
         "opisz_danine",
         "pobierz_dane_danina_solidarnosciowa",
-        "pobierz_dane_okresu_jpk",
         "pobierz_zakupy_przed_utrata",
         "terminy_vat26_pojazdow",
         "lista_faktur_rr",
@@ -169,7 +168,6 @@ ODCZYTY_LOKALNE: frozenset[str] = frozenset(
         "pobierz_dane_profili_ubezpieczeniowych",
         "pobierz_dane_pulpitu",
         "pobierz_dane_rozliczenia_rocznego",
-        "pobierz_dane_kwartalu_v7k",
         "pobierz_dane_skladki_zdrowotnej",
         "pobierz_skladke_zdrowotnej_wspolnika",
         "lista_okresow_wspolnika",
@@ -300,6 +298,10 @@ ODCZYTY_SERWERA: frozenset[str] = frozenset(
         "podglad_upo_wysylki",
         # PIT-11 leży w `biezace/<rok>/pit11` na serwerze; kopia laptopa tego katalogu nie ma.
         "plik_pit11",
+        # Korekta nabywcy (art. 89b) bierze termin z XML faktury zakupu, a ten plik leży pod ścieżką serwera.
+        # Na kopii laptopa korekta by znikała po cichu, więc dane JPK czyta serwer, tak jak sam plik JPK.
+        "pobierz_dane_okresu_jpk",
+        "pobierz_dane_kwartalu_v7k",
         # Podsumowanie zamknięcia niesie artefakty (JPK, eksport KPiR), a `gotowy` sprawdza dysk serwera,
         # gdzie te pliki leżą; kopia laptopa ich nie ma, więc odczyt idzie na serwer.
         "pobierz_podsumowanie_zamkniecia",

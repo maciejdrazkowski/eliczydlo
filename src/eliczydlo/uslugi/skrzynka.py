@@ -287,6 +287,11 @@ POWOD_CERTYFIKAT_NIESPRAWDZONY = (
     "nie został sprawdzony, bo ten odczyt idzie z kopii ksiąg, a certyfikat KSeF leży w sekretach serwera. "
     "Sprawdza go skrzynka czytana z serwera, czyli okno połączone z serwerem."
 )
+#: Powód w pasie źródeł i w `bledy_zrodel` dla korekty art. 89b liczonej z kopii (XML faktury zakupu leży na serwerze).
+POWOD_KOREKTA_NIESPRAWDZONA = (
+    "nie została policzona, bo termin faktury zakupu jest w XML na serwerze, a ten odczyt idzie z kopii ksiąg. "
+    "Korektę pokaże skrzynka czytana z serwera, czyli okno połączone z serwerem."
+)
 
 
 def _termin_tekst(termin: date, dzisiaj: date) -> str:
@@ -6952,6 +6957,8 @@ def skrzynka_pracy(
     `certyfikat_sprawdzony=False` to liczenie na kopii bez połączenia z serwerem: certyfikat KSeF
     leży w sekretach serwera, więc źródło „Certyfikat KSeF” się nie liczy, a jego brak trafia do
     `bledy_zrodel` z powodem. Nie ma wtedy ani pozycji certyfikatu, ani zapewnienia, że go nie ma.
+    Ta sama kopia nie ma XML faktur zakupu, więc korekta art. 89b też nie jest liczona i trafia do
+    `bledy_zrodel` jako niepoliczona, a nie znika po cichu.
 
     Awaria pojedynczego źródła zostaje w `bledy_zrodel` i nie przerywa
     pozostałych — patrz docstring modułu."""
@@ -6964,10 +6971,13 @@ def skrzynka_pracy(
     pozycje: list[PozycjaSkrzynki] = []
     bledy: list[tuple[str, str]] = []
     zrodla_certyfikatu: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
+    zrodla_korekt_nabywcy: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = ()
     if certyfikat_sprawdzony:
         zrodla_certyfikatu = (("Certyfikat KSeF", lambda: _pozycje_certyfikatu_ksef(cfg, dzisiaj)),)
+        zrodla_korekt_nabywcy = (("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),)
     else:
         bledy.append(("Certyfikat KSeF", POWOD_CERTYFIKAT_NIESPRAWDZONY))
+        bledy.append(("Korekta art. 89b", POWOD_KOREKTA_NIESPRAWDZONA))
 
     zrodla: tuple[tuple[str, Callable[[], tuple[PozycjaSkrzynki, ...]]], ...] = (
         ("Rozliczenie miesiąca", lambda: _pozycje_rozliczenia_wstecz(cfg, conn, okres, jawny=okres_jawny)),
@@ -7003,7 +7013,7 @@ def skrzynka_pracy(
         ("VAT-UE", lambda: _pozycje_vat_ue(cfg, conn, okres, dzisiaj)),
         ("OSS", lambda: _pozycje_oss(conn, dzisiaj)),
         ("IOSS", lambda: _pozycje_ioss(conn, dzisiaj)),
-        ("Korekta art. 89b", lambda: _pozycje_korekt_nabywcy(conn, okres, dzisiaj)),
+        *zrodla_korekt_nabywcy,
         ("Wyjaśnienia korekt VAT", lambda: _pozycje_wyjasnien_korekt(conn, okres, dzisiaj)),
         ("Wywóz towarów UE", lambda: _pozycje_wywozu(conn, dzisiaj)),
         ("Call-off po terminie", lambda: _pozycje_call_off(conn, dzisiaj)),
