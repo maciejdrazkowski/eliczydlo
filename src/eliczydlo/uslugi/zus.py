@@ -1106,7 +1106,8 @@ def _brak_rocznego_rozliczenia(cfg: Konfiguracja, conn: sqlite3.Connection, rok_
     albo każdy jego miesiąc jest na ryczałcie lub karcie, czyli poza art. 27, 30c i 30ca. Rozliczenie idzie wtedy
     w ogóle nie powstaje, więc to brak obowiązku, a nie odmowa. Miesiąc bez profilu zostaje przy rozliczeniu."""
     poczatek = cfg.data_rozpoczecia.strftime("%Y-%m")
-    koniec = cfg.data_zakonczenia.strftime("%Y-%m") if cfg.data_zakonczenia is not None else "9999-12"
+    koniec_dzialalnosci = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+    koniec = koniec_dzialalnosci.strftime("%Y-%m") if koniec_dzialalnosci is not None else "9999-12"
     miesiace = [m for m in skladka_roczna.miesiace_roku_skladkowego(rok_skladkowy) if poczatek <= m <= koniec]
     if not miesiace:
         return True

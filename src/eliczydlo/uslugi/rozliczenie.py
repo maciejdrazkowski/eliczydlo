@@ -108,6 +108,7 @@ from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.jpk import v7k as jpk_v7k
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.kpir import widok as kpir_widok
+from eliczydlo.kpir import zamkniecie_roku as kpir_zamkniecie_roku
 from eliczydlo.place import kartoteka as place_kartoteka
 from eliczydlo.place import lista as place_lista
 from eliczydlo.uslugi.zamkniecie_okresu import czy_miesiac_zamkniety, okres_obrotowy_miesiaca
@@ -1846,7 +1847,13 @@ def waliduj_gotowosc_roku(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int)
             )
         miesiace = _miesiace_okresu_obrotowego(okres_obrotowy)
     else:
-        miesiace = [f"{rok}-{numer:02d}" for numer in range(1, 13)]
+        # Bez ksiąg miesiące po końcu działalności (wpis przekształcenia albo config) nie mają co zamykać.
+        koniec = kpir_zamkniecie_roku.koniec_dzialalnosci(conn, cfg.data_zakonczenia)
+        miesiace = [
+            f"{rok}-{numer:02d}"
+            for numer in range(1, 13)
+            if koniec is None or f"{rok}-{numer:02d}" <= koniec.strftime("%Y-%m")
+        ]
 
     _odmow_gdy_miesiace_niegotowe(cfg, conn, miesiace, f"roku {rok}")
 

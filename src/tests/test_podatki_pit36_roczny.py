@@ -9,7 +9,7 @@ from __future__ import annotations
 from eliczydlo.bledy import KpirError, PodatkiError
 import dataclasses
 import sqlite3
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -697,9 +697,17 @@ def conn_bez_zbiegu(tmp_path):
     polaczenie.close()
 
 
-def _dzialalnosc_zakonczona_w_czerwcu(conn: sqlite3.Connection, rok: int, *, forma: str) -> None:
-    """Przychód 50 729,74 zł w stycznia, KPiR zamknięty do czerwca, remanent końcowy 30.06. Składka
-    społeczna 1 788,29 zł zapłacona za sześć miesięcy (jak w `zasiej_zus_wlasciciela`), okres do 30.06."""
+def _dzialalnosc_zakonczona_w_czerwcu(
+    conn: sqlite3.Connection, rok: int, *, forma: str, wpis: date | None = None
+) -> None:
+    """Przychód 50 729,74 zł w stycznia, KPiR zamknięty do czerwca, składka społeczna 1 788,29 zł zapłacona za
+    sześć miesięcy (jak w `zasiej_zus_wlasciciela`). Bez `wpis` koniec to 30.06 z remanentem na 30.06. Z `wpis`
+    koniec to dzień przed wpisem przekształcenia, a remanent końcowy leży na dzień wpisu (spis zamykający JDG)."""
+    koniec_okresu = date(rok, 6, 30) if wpis is None else wpis - timedelta(days=1)
+    dzien_remanentu = koniec_okresu if wpis is None else wpis
+    if wpis is not None:
+        conn.execute("INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, ?)", (wpis.isoformat(),))
+        conn.commit()
     _profil_skala(conn, forma_opodatkowania=forma)
     uid = ubezpieczenie.zapisz_ubezpieczonego(
         conn, imie="Jan", nazwisko="Testowy", pesel=PESEL_WLASCICIELA_TESTOWY, rola="wlasciciel"
@@ -709,7 +717,7 @@ def _dzialalnosc_zakonczona_w_czerwcu(conn: sqlite3.Connection, rok: int, *, for
         ubezpieczony_id=uid,
         kod_tytulu="05 10 00",
         obowiazuje_od=date(rok, 1, 1),
-        obowiazuje_do=date(rok, 6, 30),
+        obowiazuje_do=koniec_okresu,
         podstawa_zdrowotnej="dochod",
         zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
         podstawa_deklarowana="5652.00",
@@ -729,10 +737,10 @@ def _dzialalnosc_zakonczona_w_czerwcu(conn: sqlite3.Connection, rok: int, *, for
     zamkniecie_roku.zapisz_remanent_koncowy(
         conn,
         rok=rok,
-        data_spisu=date(rok, 6, 30),
+        data_spisu=dzien_remanentu,
         wartosc=Decimal("0"),
         pozycje=[],
-        dni_spisu_zakonczenia=frozenset({date(rok, 6, 30)}),
+        dni_spisu_zakonczenia=frozenset({dzien_remanentu}),
         ze_spisu_zakonczenia=True,
     )
 
@@ -755,6 +763,33 @@ def test_liniowy_rok_zamkniety_w_czerwcu_odlicza_tylko_szesc_skladek(conn_bez_zb
     """C070#5 dla PIT-36L: ten sam przebieg, odliczenie 6 × 1 788,29 zł = 10 729,74 zł, bez składki za lipiec."""
     rok = 2026
     _dzialalnosc_zakonczona_w_czerwcu(conn_bez_zbiegu, rok, forma="liniowy")
+
+    dane = pit36l_roczny.wylicz(conn_bez_zbiegu, rok)
+
+    assert dane.odliczenie_skladek_spolecznych == Decimal("10729.74")
+
+
+@pytest.mark.parametrize("wpis", [date(2026, 7, 1), date(2026, 6, 15)])
+def test_skala_wpis_przeksztalcenia_bez_configu_liczy_szesc_miesiecy(conn_bez_zbiegu, wpis):
+    """Wpis 1.07 (koniec 30.06) i wpis 15.06 (koniec 14.06), config pusty: PIT liczy sześć miesięcy, bez lipca.
+    Ręcznie jak w `test_skala_rok_zamknięty_w_czerwcu...`: 50 729,74 zł − 6 × 1 788,29 zł = 40 000 zł;
+    12 % × 40 000 − 3 600 = 1 200 zł. Przed poprawką remanent na 1.07 dawał miesiąc końcowy lipiec i `wylicz` padał na
+    brak okresu ubezpieczenia dla lipca (wpis 15.06 przechodził już wcześniej: czerwiec to ten sam miesiąc)."""
+    rok = 2026
+    _dzialalnosc_zakonczona_w_czerwcu(conn_bez_zbiegu, rok, forma="skala", wpis=wpis)
+
+    dane = pit36_roczny.wylicz(conn_bez_zbiegu, rok)
+
+    assert dane.odliczenie_skladek_spolecznych == Decimal("10729.74")
+    assert dane.podatek_nalezny_roczny == Decimal("1200")
+    assert dane.kwota_do_doplaty == Decimal("1200")
+
+
+def test_liniowy_wpis_przeksztalcenia_1_07_odlicza_tylko_szesc_skladek(conn_bez_zbiegu):
+    """Wpis 1.07.2026 dla PIT-36L: odliczenie 6 × 1 788,29 zł = 10 729,74 zł, bez składki za lipiec (tak jak przy
+    remanencie na 30.06). Przed poprawką `wylicz` padał na lipcu bez okresu ubezpieczenia."""
+    rok = 2026
+    _dzialalnosc_zakonczona_w_czerwcu(conn_bez_zbiegu, rok, forma="liniowy", wpis=date(2026, 7, 1))
 
     dane = pit36l_roczny.wylicz(conn_bez_zbiegu, rok)
 

@@ -257,13 +257,15 @@ def skladki_miesieczne(
     pomijane — przed rozpoczęciem działalności nie było tytułu do
     ubezpieczenia, więc nie ma za nie składki (a nie: jest zerowa).
 
-    Miesiące po miesiącu zakończenia działalności (`data_zakonczenia` z configu) są pomijane z tego
-    samego powodu: tytuł ustał, więc składki za nie nie ma.
+    Miesiące po końcu działalności (wpis przekształcenia albo `data_zakonczenia` z configu, patrz
+    `kpir.zamkniecie_roku.koniec_dzialalnosci`) są pomijane z tego samego powodu: tytuł ustał, więc składki za
+    nie nie ma.
 
     `dzis` jest parametrem, a nie odczytem zegara w środku: wynik ma być
     powtarzalny w teście i ma dać się policzyć „na dzień", a nie tylko na
     teraz. Miesiące późniejsze niż `dzis` dostają `projekcja=True`."""
-    miesiac_koncowy = data_zakonczenia.strftime("%Y-%m") if data_zakonczenia is not None else "9999-12"
+    koniec = zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
+    miesiac_koncowy = koniec.strftime("%Y-%m") if koniec is not None else "9999-12"
     objete = [
         m for m in miesiace_roku_skladkowego(rok_skladkowy) if miesiac_startowy <= m <= miesiac_koncowy
     ]
@@ -553,23 +555,35 @@ def _sumy_zbycia_majatku_roku(
 
 
 def _zgodnosc_konca_roku(conn: sqlite3.Connection, rok: int, data_zakonczenia: date | None) -> None:
-    """Koniec roku jest w dwóch źródłach: remanent końcowy (PIT i odliczenie składek społecznych) oraz
-    `data_zakonczenia` z configu (miesiące podlegania i składki miesięczne). Gdy się różnią, rozliczenie
-    zdrowotnej liczy składki do innego miesiąca niż odliczenie, więc program odmawia i podaje obie daty.
-    Brak daty w configu znaczy koniec w grudniu, a data późniejsza niż rok nie zmienia miesiąca końca tego roku."""
-    koniec_remanentu = zamkniecie_roku.miesiac_koncowy_roku(conn, rok)
-    koniec_configu = f"{rok:04d}-12"
-    if data_zakonczenia is not None:
-        koniec_configu = min(data_zakonczenia.strftime("%Y-%m"), f"{rok:04d}-12")
-    if koniec_remanentu == koniec_configu:
+    """Koniec działalności w roku dochodu jest jeden. Źródła: remanent końcowy (PIT, odliczenie składek społecznych,
+    a z wpisem przekształcenia dzień wpisu minus 1), wpis przekształcenia i `data_zakonczenia` z configu. Gdy się
+    różnią, rozliczenie liczy składki do innego miesiąca niż odliczenie, więc program odmawia i podaje obie daty.
+    Bez wpisu i bez configu koniec to 31.12; remanent przed 31.12 bez daty końca to odmowa, a nie zgadywanie."""
+    try:
+        koniec_remanentu = zamkniecie_roku.ostatni_dzien_jdg(conn, rok)
+        koniec_zrodla = zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
+    except KpirError as blad:
+        raise PodatkiError(str(blad), kod="podatki.rozliczenie_niemozliwe") from blad
+    if koniec_zrodla is None:
+        if koniec_remanentu == date(rok, 12, 31):
+            return
+        raise PodatkiError(
+            f"Remanent końcowy za {rok} jest na {koniec_remanentu.isoformat()}, a data zakończenia działalności "
+            "w configu brak. Odliczenie składek społecznych i PIT liczą do miesiąca remanentu, miesiące "
+            "podlegania i składki zdrowotne do daty z configu, więc wynik byłby z dwóch różnych końców roku. "
+            "Popraw jedno z nich: spis z natury na dzień zakończenia albo [dzialalnosc] data_zakonczenia "
+            "w config.toml.",
+            kod="podatki.rozliczenie_niemozliwe",
+        )
+    if koniec_zrodla == koniec_remanentu:
         return
-    dane_configu = "brak" if data_zakonczenia is None else data_zakonczenia.isoformat()
+    zrodlo = "w configu" if data_zakonczenia is not None else "z wpisu przekształcenia"
     raise PodatkiError(
-        f"Remanent końcowy za {rok} jest na {koniec_remanentu}, a data zakończenia działalności "
-        f"w configu {dane_configu}. Odliczenie składek społecznych i PIT liczą do miesiąca remanentu, "
-        "a miesiące podlegania i składki zdrowotne do daty z configu, więc wynik byłby z dwóch różnych "
-        "końców roku. Popraw jedno z nich: spis z natury na dzień zakończenia albo [dzialalnosc] "
-        "data_zakonczenia w config.toml.",
+        f"Remanent końcowy za {rok} jest na {koniec_remanentu.isoformat()}, a koniec działalności {zrodlo} "
+        f"to {koniec_zrodla.isoformat()}. Odliczenie składek społecznych i PIT liczą do miesiąca remanentu, "
+        "a miesiące podlegania i składki zdrowotne do końca z configu albo wpisu, więc wynik byłby z dwóch "
+        "różnych końców roku. Popraw jedno z nich: spis z natury na dzień zakończenia (wpisu) albo "
+        "[dzialalnosc] data_zakonczenia w config.toml.",
         kod="podatki.rozliczenie_niemozliwe",
     )
 
@@ -601,13 +615,16 @@ def wylicz(
             "miesięcznych jest dostępny osobno.", kod="podatki.rozliczenie_niemozliwe"
         )
 
-    miesiace = skladki_miesieczne(
-        conn,
-        rok_skladkowy=rok_skladkowy,
-        miesiac_startowy=miesiac_startowy,
-        dzis=dzis,
-        data_zakonczenia=data_zakonczenia,
-    )
+    try:
+        miesiace = skladki_miesieczne(
+            conn,
+            rok_skladkowy=rok_skladkowy,
+            miesiac_startowy=miesiac_startowy,
+            dzis=dzis,
+            data_zakonczenia=data_zakonczenia,
+        )
+    except KpirError as blad:
+        raise PodatkiError(str(blad), kod="podatki.rozliczenie_niemozliwe") from blad
     if not miesiace:
         raise PodatkiError(
             f"Działalność zaczyna się w {miesiac_startowy}, czyli po końcu "
@@ -683,7 +700,7 @@ def wylicz(
     roczna_podstawa = max(roczna_podstawa, Decimal("0"))
 
     miesiecy_w_roku_dochodu = skladki_spoleczne.miesiace_podlegania_w_roku(
-        conn, rok_dochodu, data_zakonczenia=data_zakonczenia
+        conn, rok_dochodu, data_zakonczenia=zamkniecie_roku.koniec_dzialalnosci(conn, data_zakonczenia)
     )
     podstawa_minimalna_miesieczna = rejestr_regul.wartosc(
         rejestr_regul.PODSTAWA_MINIMALNA_SKLADKI_ZDROWOTNEJ, okres_od

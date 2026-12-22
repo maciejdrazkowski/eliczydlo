@@ -786,9 +786,10 @@ def test_rok_zamkniety_w_czerwcu_nie_odmawia_skladek_za_lipiec(tmp_path):
     assert r.skladki_spoleczne_odliczone == Decimal("10729.74")
 
 
-def _rok_zamkniety_30_06_z_okresem_bez_konca(tmp_path) -> sqlite3.Connection:
+def _rok_zamkniety_30_06_bez_wpisu(tmp_path) -> sqlite3.Connection:
     """Kartoteka z okresem 05 10 od 1.01 bez daty końca, przychód 50 000 zł w styczniu, miesiące I–VI zamknięte,
-    remanent końcowy 30.06 ze spisu zakończenia (przekształcenie). Zwraca połączenie, zamknięcie po stronie testu."""
+    remanent końcowy 30.06 ze spisu zakończenia z configu. Bez wpisu przekształcenia, więc data końca musi być w configu.
+    Zwraca połączenie, zamknięcie po stronie testu."""
     conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
     _profil(conn, forma_opodatkowania="liniowy")
     kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
@@ -811,7 +812,7 @@ def test_remanent_w_czerwcu_bez_daty_zakonczenia_w_configu_odmawia(tmp_path):
     """Dwa źródła końca roku (recenzja W44, uwaga 3): remanent 30.06 i pusta `data_zakonczenia` w configu.
     Okres w kartotece nie ma końca, więc bez odmowy składki miesięczne i miesiące podlegania liczyłyby się do
     grudnia, a PIT odliczałby składki tylko do czerwca. Program ma odmówić i podać obie daty, nie podać kwoty."""
-    conn = _rok_zamkniety_30_06_z_okresem_bez_konca(tmp_path)
+    conn = _rok_zamkniety_30_06_bez_wpisu(tmp_path)
     try:
         with pytest.raises(PodatkiError, match="w configu brak"):
             skladka_roczna.wylicz(
@@ -824,7 +825,7 @@ def test_remanent_w_czerwcu_bez_daty_zakonczenia_w_configu_odmawia(tmp_path):
 def test_data_zakonczenia_w_configu_inna_niz_remanent_odmawia(tmp_path):
     """Ten sam rok, remanent 30.06, a config podaje 5.07. Składki miesięczne liczyłyby lipiec (miesiąc 5.07),
     a odliczenie składek i PIT kończą się czerwcem. Odmowa z obiema datami, zamiast jednej z dwóch kwot."""
-    conn = _rok_zamkniety_30_06_z_okresem_bez_konca(tmp_path)
+    conn = _rok_zamkniety_30_06_bez_wpisu(tmp_path)
     try:
         with pytest.raises(PodatkiError, match="na 2026-06"):
             skladka_roczna.wylicz(
@@ -836,6 +837,110 @@ def test_data_zakonczenia_w_configu_inna_niz_remanent_odmawia(tmp_path):
             )
     finally:
         conn.close()
+
+
+def _wpis_przeksztalcenia(conn: sqlite3.Connection, wpis: date) -> None:
+    """Wpis przekształcenia do KRS w bazie, jak zapisuje go `przeksztalcenie zapisz` (migracja 0199)."""
+    conn.execute("INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, ?)", (wpis.isoformat(),))
+    conn.commit()
+
+
+def _rok_z_wpisem_przeksztalcenia(tmp_path, wpis: date, *, ostatni_miesiac: int) -> sqlite3.Connection:
+    """Okres 05 10 od 1.01 bez daty końca, bez przychodu: każdy miesiąc podlega minimalnej składce 432,54 zł.
+    Wpis przekształcenia na `wpis`, miesiące 1–`ostatni_miesiac` zamknięte, remanent końcowy na DZIEŃ WPISU
+    (spis przekształcenia zamyka JDG). Koniec działalności to dzień przed wpisem, a config jest pusty."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    _profil(conn, forma_opodatkowania="liniowy")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    for m in range(1, ostatni_miesiac + 1):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    _wpis_przeksztalcenia(conn, wpis)
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=2026,
+        data_spisu=wpis,
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({wpis}),
+        ze_spisu_zakonczenia=True,
+    )
+    return conn
+
+
+@pytest.mark.parametrize("wpis", [date(2026, 7, 1), date(2026, 6, 15)])
+def test_wpis_przeksztalcenia_bez_configu_liczy_miesiace_do_dnia_przed_wpisem(tmp_path, wpis):
+    """Wpis 1.07.2026 (koniec 30.06) i wpis 15.06.2026 (koniec 14.06), config pusty. Miesiące podlegania i składki
+    są za sześć miesięcy, bez lipca. Ręcznie: zero przychodu, minimum 4 806,00 × 9 % = 432,54 zł za miesiąc.
+    Składki luty–czerwiec 5 × 432,54 = 2 162,70 zł. Minimum roczne 6 × 432,54 = 2 595,24 zł (większe od 4,9 %
+    z zera), więc dopłata 432,54 zł. Przed poprawką pusty config odmawiał (koniec roku w configu brak)."""
+    conn = _rok_z_wpisem_przeksztalcenia(tmp_path, wpis, ostatni_miesiac=6)
+    try:
+        r = skladka_roczna.wylicz(conn, rok_skladkowy=2026, miesiac_startowy="2026-01", dzis=PO_KONCU_OKRESU)
+    finally:
+        conn.close()
+
+    assert r.miesiecy_podlegania_w_roku_dochodu == 6
+    assert r.suma_skladek_naleznych == Decimal("2162.70")
+    assert r.skladka_roczna == Decimal("2595.24")
+    assert r.roznica == Decimal("-432.54")
+
+
+def test_wpis_przeksztalcenia_z_configiem_zgodnym_z_dniem_przed_wpisem_liczy_tak_samo(tmp_path):
+    """Wpis 1.07.2026 i config 30.06 podają ten sam koniec: rozliczenie przechodzi bez zmian względem pustego configu."""
+    conn = _rok_z_wpisem_przeksztalcenia(tmp_path, date(2026, 7, 1), ostatni_miesiac=6)
+    try:
+        r = skladka_roczna.wylicz(
+            conn,
+            rok_skladkowy=2026,
+            miesiac_startowy="2026-01",
+            dzis=PO_KONCU_OKRESU,
+            data_zakonczenia=date(2026, 6, 30),
+        )
+    finally:
+        conn.close()
+
+    assert r.suma_skladek_naleznych == Decimal("2162.70")
+    assert r.skladka_roczna == Decimal("2595.24")
+
+
+def test_wpis_przeksztalcenia_z_configiem_innym_niz_dzien_przed_wpisem_odmawia(tmp_path):
+    """Wpis 1.07.2026 daje koniec 30.06, a config 15.06. Program nie wybiera jednej z dat: odmawia z obiema."""
+    conn = _rok_z_wpisem_przeksztalcenia(tmp_path, date(2026, 7, 1), ostatni_miesiac=6)
+    try:
+        with pytest.raises(PodatkiError, match="2026-06-30"):
+            skladka_roczna.wylicz(
+                conn,
+                rok_skladkowy=2026,
+                miesiac_startowy="2026-01",
+                dzis=PO_KONCU_OKRESU,
+                data_zakonczenia=date(2026, 6, 15),
+            )
+    finally:
+        conn.close()
+
+
+def test_wpis_przeksztalcenia_1_stycznia_nastepnego_roku_nie_liczy_stycznia(tmp_path):
+    """Wpis 1.01.2027 zamyka JDG 31.12.2026. Rok składkowy 2026/2027 ma wtedy składki za luty–grudzień 2026, a styczeń
+    2027 nie wchodzi. Taże ma minimalne roczne za 12 miesięcy dochodu. Ręcznie: 11 × 432,54 = 4 757,94 zł składek
+    naleznych, 12 × 432,54 = 5 190,48 zł minimum, dopłata 432,54 zł. Przed poprawką styczeń 2027 wchodził do sum."""
+    conn = _polacz_z_kartoteka_od(tmp_path, date(2026, 1, 1))
+    _profil(conn, forma_opodatkowania="liniowy")
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0"))
+    for m in range(1, 13):
+        zamkniecie.zamknij_miesiac(conn, f"2026-{m:02d}")
+    _wpis_przeksztalcenia(conn, date(2027, 1, 1))
+    zamkniecie_roku.zapisz_remanent_koncowy(
+        conn, rok=2026, data_spisu=date(2026, 12, 31), wartosc=Decimal("0")
+    )
+    try:
+        r = skladka_roczna.wylicz(conn, rok_skladkowy=2026, miesiac_startowy="2026-01", dzis=PO_KONCU_OKRESU)
+    finally:
+        conn.close()
+
+    assert r.miesiecy_podlegania_w_roku_dochodu == 12
+    assert r.suma_skladek_naleznych == Decimal("4757.94")
+    assert r.skladka_roczna == Decimal("5190.48")
+    assert r.roznica == Decimal("-432.54")
 
 
 def test_wydruk_rozbieznosci_podaje_obie_podstawy_bez_poradnika(conn: sqlite3.Connection):
