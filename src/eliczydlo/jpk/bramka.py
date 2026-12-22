@@ -284,6 +284,37 @@ def wyslij(
             http.close()
 
 
+def dopytaj_status(
+    base_url: str,
+    numer_referencyjny: str,
+    *,
+    client: httpx.Client | None = None,
+    proby_pollingu: int = _PROBY_POLLINGU,
+    odstep_pollingu_s: float = _ODSTEP_POLLINGU_S,
+) -> WynikWysylkiJPK:
+    """Dopytanie o status sesji, której wysyłka przerwała się po InitUpload. Numer referencyjny
+    bierze się z wiersza próby (`na_numer_referencyjny` w `wyslij`). Sesja już istnieje, więc
+    nic nie wysyła ponownie: odpytuje `Status` tym samym numerem co `wyslij`, do wyniku
+    ostatecznego. Zwraca przyjęcie z UPO albo rzuca jak `wyslij`: `KOD_ODRZUCENIE` przy decyzji
+    odmownej, `TimeoutError`, gdy bramka wciąż przetwarza."""
+    wlasny_klient = client is None
+    http = client or httpx.Client(timeout=_HTTP_TIMEOUT_S)
+    try:
+        kod, opis, _details, upo = _czekaj_na_status(
+            http, base_url, numer_referencyjny, proby_pollingu, odstep_pollingu_s
+        )
+        return WynikWysylkiJPK(
+            numer_referencyjny=numer_referencyjny,
+            status_kod=kod,
+            status_opis=opis,
+            upo_ref=None,
+            upo_xml=_upo_bajty(upo) if upo else None,
+        )
+    finally:
+        if wlasny_klient:
+            http.close()
+
+
 def _init_upload(
     http: httpx.Client,
     base_url: str,
@@ -461,8 +492,8 @@ def _czekaj_na_status(
             f"Bramka wciąż przetwarza deklarację (numer "
             f"{numer_referencyjny}) po {proby} odpytaniach co {odstep_s:g} s "
             "— budżet oczekiwania wyczerpany, wynik pozostaje "
-            "nierozstrzygnięty. Status dopytuje się tym samym numerem "
-            "referencyjnym."
+            "nierozstrzygnięty. Dopytanie o status tym samym numerem referencyjnym: "
+            "`jpk dopytaj-status` (albo przycisk w oknie VAT i JPK)."
         )
     raise TimeoutError(
         f"Bramka nie zwróciła czytelnego statusu deklaracji "
