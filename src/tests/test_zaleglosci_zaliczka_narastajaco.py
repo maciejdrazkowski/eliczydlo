@@ -469,6 +469,75 @@ def test_uklad_ratalny_doplaty_zdejmuje_kwote_z_pozycji_z_zeznania(tmp_path, con
     ]
 
 
+def test_uklad_zaliczka_pit_po_zlozeniu_zeznania_zdejmuje_zaliczke_z_doplaty(tmp_path, conn):
+    # Zaliczka za styczeń 19 000 zł (dochód 100 000 zł × 19 %), niezapłacona, termin 22.02.2027. Zeznanie złożone 02.05.2028
+    # z podatkiem 25 000 zł: należność z zeznania 25 000 − 0 zł wpłat = 25 000 zł, z czego 19 000 zł to zaliczka. Układ
+    # ratalny na zaliczkę 19 000 zł (rata 01.06.2028) zdejmuje tę zaliczkową część: 25 000 − 19 000 = 6 000 zł. Na 03.05.2028
+    # rata nie jest po terminie, więc pozycji układu nie ma; należność z zeznania to 6 000 zł.
+    oznacz_podmiot(conn)
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    _zeznanie_zlozone(conn, "25000", "2028-05-02 10:00")
+    cfg = _cfg(tmp_path)
+    decyzje_organu.dodaj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        zobowiazanie="zaliczka-pit",
+        okres="2027-01",
+        rodzaj="podatek",
+        data_decyzji="2028-04-20",
+        doreczono=None,
+        kwota="19000",
+        raty=[("2028-06-01", "19000")],
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 5, 3))
+
+    assert [(p.okres, p.brakuje) for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"] == [
+        ("2027-12", Decimal("6000"))
+    ]
+
+
+def test_uklad_zaliczkowy_i_uklad_doplaty_nie_zdejmuja_tej_samej_kwoty_dwa_razy(tmp_path, conn):
+    # Jak wyżej: należność z zeznania 25 000 zł, w tym zaliczka 19 000 zł. Układ zaliczkowy 19 000 zł i układ dopłaty
+    # 4 000 zł (obie raty 01.06.2028) zdejmują razem 23 000 zł. Zostaje 25 000 − 19 000 − 4 000 = 2 000 zł. Zaliczkowa
+    # część schodzi tylko raz, przez układ zaliczkowy, a układ dopłaty bierze resztę należności.
+    oznacz_podmiot(conn)
+    _przygotuj_rok(conn, koszt_lutego=None, przychod_stycznia="100000")
+    _zeznanie_zlozone(conn, "25000", "2028-05-02 10:00")
+    cfg = _cfg(tmp_path)
+    decyzje_organu.dodaj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        zobowiazanie="zaliczka-pit",
+        okres="2027-01",
+        rodzaj="podatek",
+        data_decyzji="2028-04-20",
+        doreczono=None,
+        kwota="19000",
+        raty=[("2028-06-01", "19000")],
+    )
+    decyzje_organu.dodaj(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy(),
+        zobowiazanie="doplata-zeznania",
+        okres="2027",
+        rodzaj="podatek",
+        data_decyzji="2028-04-20",
+        doreczono=None,
+        kwota="4000",
+        raty=[("2028-06-01", "4000")],
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(cfg, conn, dzisiaj=date(2028, 5, 3))
+
+    assert [(p.okres, p.brakuje) for p in wynik.pozycje if p.obowiazek == "Dopłata z zeznania"] == [
+        ("2027-12", Decimal("2000"))
+    ]
+
+
 def test_odsetki_od_dwoch_transz_po_wplacie_czesciowej_wynosza_658_zl(tmp_path, conn):
     # Zaliczka 1 900 zł za styczeń (termin 22.02.2027). Wpłata 1 000 zł 10.03.2027 jest po terminie, więc nie zmniejsza
     # wymagalności; przy zeznaniu zdejmuje najstarszą transzę: zostaje 900 zł od 22.02.2027. Listopad: dochód narastająco

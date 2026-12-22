@@ -214,6 +214,9 @@ class Zaleglosc:
     #: Dzień, do którego liczą się odsetki (art. 53a OP: złożenie zeznania albo ostatni dzień jego terminu).
     #: `None`: do dnia obliczenia.
     odsetki_do: date | None = None
+    #: Część `brakuje` dopłaty z zeznania, która jest niezapłaconą zaliczką PIT (art. 53a OP). Układ zaliczkowy
+    #: zdejmuje z dopłaty najwyżej tę część. 0: pozycja bez zaliczki w należności.
+    zaliczkowa: Decimal = Decimal("0")
 
 
 @dataclass(frozen=True)
@@ -592,6 +595,9 @@ def _pasuje_do_decyzji(zobowiazanie: str, zaleglosc: Zaleglosc) -> bool:
     if zobowiazanie == "vat":
         return zaleglosc.obowiazek in ("VAT", "VAT (kwartał)")
     if zobowiazanie == "zaliczka-pit":
+        if zaleglosc.obowiazek == uslugi_decyzje.NAZWY_ZOBOWIAZAN["doplata-zeznania"]:
+            # Po złożeniu zeznania niezapłacona zaliczka siedzi w należności z zeznania (jej część `zaliczkowa`).
+            return zaleglosc.zaliczkowa > 0
         # Zaliczka PIT-4 to podatek pobrany pracownikom, osobne zobowiązanie płatnika.
         return zaleglosc.obowiazek.startswith("Zaliczka PIT") and zaleglosc.obowiazek != "Zaliczka PIT-4"
     if zobowiazanie == "zus-dra":
@@ -698,12 +704,11 @@ def _okres_pasuje_do_decyzji(decyzja: uslugi_decyzje.DecyzjaOrganu, zaleglosc: Z
 def _reszta_po_decyzjach(
     zaleglosc: Zaleglosc,
     reszta: Decimal,
-    objete: list[uslugi_decyzje.DecyzjaOrganu],
+    objeta: Decimal,
     dzisiaj: date,
 ) -> Zaleglosc:
     """Część zobowiązania nieobjęta decyzją. Zostaje z terminem ustawowym pozycji, bo decyzja
     przesunęła tylko kwotę, którą obejmuje. Odsetki liczone są od reszty, nie od całej kwoty."""
-    objeta = sum((d.kwota for d in objete), Decimal("0"))
     dni = (dzisiaj - zaleglosc.termin).days
     zdanie = (
         f"{zaleglosc.obowiazek} za {zaleglosc.okres}: w ewidencji wpłat brakuje "
@@ -725,6 +730,17 @@ def _reszta_po_decyzjach(
     )
 
 
+def _kwota_zdjeta(zaleglosc: Zaleglosc, objete: list[uslugi_decyzje.DecyzjaOrganu]) -> Decimal:
+    """Kwota, którą decyzje zdejmują z brakującej kwoty pozycji. Dopłata z zeznania zawiera niezapłaconą zaliczkę
+    (`zaliczkowa`), więc układ zaliczkowy zdejmuje z niej najwyżej tę część, a dopłata z zeznania resztę.
+    Ta sama kwota nie schodzi z należności dwa razy."""
+    if zaleglosc.obowiazek != uslugi_decyzje.NAZWY_ZOBOWIAZAN["doplata-zeznania"]:
+        return sum((d.kwota for d in objete), Decimal("0"))
+    zaliczkowe = sum((d.kwota for d in objete if d.zobowiazanie == "zaliczka-pit"), Decimal("0"))
+    doplaty = sum((d.kwota for d in objete if d.zobowiazanie == "doplata-zeznania"), Decimal("0"))
+    return min(zaliczkowe, zaleglosc.zaliczkowa) + doplaty
+
+
 def _przez_decyzje_organu(
     conn: sqlite3.Connection, pozycje: list[Zaleglosc], dzisiaj: date
 ) -> list[Zaleglosc]:
@@ -742,9 +758,10 @@ def _przez_decyzje_organu(
         if not objete:
             zostaw.append(z)
             continue
-        reszta = (z.brakuje or Decimal("0")) - sum((d.kwota for d in objete), Decimal("0"))
+        objeta = _kwota_zdjeta(z, objete)
+        reszta = (z.brakuje or Decimal("0")) - objeta
         if reszta > 0:
-            zostaw.append(_reszta_po_decyzjach(z, reszta, objete, dzisiaj))
+            zostaw.append(_reszta_po_decyzjach(z, reszta, objeta, dzisiaj))
     for decyzja in aktywne:
         zostaw.extend(_pozycje_rat(decyzja, dzisiaj))
     return zostaw
@@ -1463,6 +1480,7 @@ def zaleglosci(
                 replace(
                     pozycja,
                     transze=transze_naleznosci,
+                    zaliczkowa=zaliczkowa,
                     zdanie=(
                         f"{obowiazek_doplaty} za {rok_zaliczek}: należność z zeznania złożonego {zeznanie:%d.%m.%Y}: "
                         f"podatek roczny {formatuj_kwote(podatek_roczny)} zł minus wpłacone zaliczki "
