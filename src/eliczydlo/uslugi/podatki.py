@@ -1926,30 +1926,35 @@ def dane_platnosci(
                 "miesiącu 3 kwartału."
             )
         else:
-            kwota_vat = jpk_dane.nalezny_vat_po_obnizeniu(
-                conn,
-                okres,
-                jpk_dane.zbierz_kwartal(
-                    conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
-                ).kwartal_dane.p_51_do_zaplaty,
+            # Brak P_39 deklaracji kwartalnej to kwota nieznana z powodem w tym wierszu (nie zero).
+            kwota_vat, powod_vat = jpk_dane.odczyt_lub_powod(
+                lambda: jpk_dane.nalezny_vat_po_obnizeniu(
+                    conn,
+                    okres,
+                    jpk_dane.zbierz_kwartal(
+                        conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
+                    ).kwartal_dane.p_51_do_zaplaty,
+                )
             )
             symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_KWARTALNY
-            instrukcja_vat = (
+            instrukcja_vat = powod_vat or (
                 "Jedyna wpłata VAT za kwartał — kwota z pola P_51 deklaracji kwartalnej "
                 "JPK_V7K za ostatni miesiąc kwartału, termin do 25. dnia miesiąca "
                 "następującego po kwartale (art. 103 ust. 2 ustawy o VAT, Dz.U. 2026 "
                 f"poz. 1263). Mikrorachunek: {_INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)}"
             )
     else:
-        kwota_vat = jpk_dane.nalezny_vat_po_obnizeniu(
-            conn,
-            okres,
-            jpk_dane.zbierz(
-                conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
-            ).p_51_do_zaplaty,
+        kwota_vat, powod_vat = jpk_dane.odczyt_lub_powod(
+            lambda: jpk_dane.nalezny_vat_po_obnizeniu(
+                conn,
+                okres,
+                jpk_dane.zbierz(
+                    conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_zakupu(cfg, conn, okres)
+                ).p_51_do_zaplaty,
+            )
         )
         symbol_vat = podatki_mikrorachunek.SYMBOL_VAT_MIESIECZNY
-        instrukcja_vat = _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
+        instrukcja_vat = powod_vat or _INSTRUKCJA_MIKRORACHUNEK.format(nip=nip)
 
     kwota_pit_str, wplac_pit_str, do_pit_str, termin_pit_str, status_pit = _pozycja_kwotowa(
         kwota_pit, wplacono_pit, termin_us
@@ -3618,7 +3623,7 @@ def _pozycja_pit36l(
     fakcie (stan 9: „Nigdy status ✓Gotowe przy braku reguły”) — tak samo
     jak `dane_zaliczki` rozstrzyga stawki przed jakimkolwiek liczeniem."""
     try:
-        formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok)
+        formy = pit36_roczny.formy_wystepujace_w_roku(conn, rok, od_dzialalnosci=od_dzialalnosci)
     except (KpirError, PodatkiError) as blad:
         return PozycjaListyKontrolnej(
             nazwa=POZYCJA_PIT36L,

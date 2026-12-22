@@ -1000,6 +1000,33 @@ def test_rok_na_ryczalcie_ma_pozycje_pit28_a_nie_pit36l(tmp_path):
         conn.close()
 
 
+def test_formy_roku_liczy_miesiace_od_startu_dzialalnosci_a_nie_z_kpir(tmp_path):
+    # Liniowy do 30.06.2026, ryczałt od 1.07.2026, działalność od 14.07.2026. Rok 2026 nie ma wpisów KPiR (ewidencja
+    # ryczałtu go nie prowadzi), więc liczą się miesiące od startu: sam ryczałt. Start od 1.01.2026 dorzuca liniowy
+    # z pierwszego półrocza. Forma roku nie jest odmową, mimo braku KPiR.
+    from eliczydlo.podatki import pit36_roczny
+
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2025, 1, 1))
+    try:
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 7, 1),
+            forma_opodatkowania="ryczalt",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1",
+        )
+        assert pit36_roczny.formy_wystepujace_w_roku(conn, 2026, od_dzialalnosci=cfg.data_rozpoczecia) == {"ryczalt"}
+        assert pit36_roczny.formy_wystepujace_w_roku(conn, 2026, od_dzialalnosci=date(2026, 1, 1)) == {
+            "liniowy",
+            "ryczalt",
+        }
+    finally:
+        conn.close()
+
+
 def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
     # Grudzień 2025 był na liniowym, więc 600 zł zapłacone 20.01.2026 nie wchodzi do ryczałtu 2026.
     # Z = 4 400 zł, połowa 2 200 zł. Składki społeczne 12 × 1 788,29 zł za 2026 r. (wszystkie miesiące na ryczałcie):
@@ -1027,36 +1054,50 @@ def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
 
 
 def test_krok_6_miesiaca_na_ryczalcie_chce_zaliczki_ryczaltu_a_nie_pit(baza):
-    # Przychód 10 000 zł z pkt 2b (12 %) i zero składki zdrowotnej: zaliczka 10 000 × 12 % = 1 200 zł
-    # (art. 21 ust. 1 ustawy o zryczałtowanym podatku). Krok 6 ma pokazać tę zaliczkę jako
-    # `zaliczka_ryczaltu` (PPE), a nie PIT-36L. Zaliczka PIT wpisana za miesiąc na ryczałcie nie zamyka kroku.
+    # Przychód 10 000 zł z pkt 2b (12 %): zaliczka 10 000 × 12 % = 1 200 zł (art. 21 ust. 1 ustawy o
+    # zryczałtowanym podatku). Krok 6 ma pokazać tę zaliczkę jako `zaliczka_ryczaltu` (PPE), a nie PIT-36L.
+    # Zaliczka PIT wpisana za miesiąc na ryczałcie nie zamyka kroku.
+    # Miesiąc to sierpień: fikstura zaczyna działalność 14.07.2026, a krok 6 miesiąca sprzed startu zostaje
+    # „Oczekuje” (`stan_miesiaca`, `poza_zakresem`). Składka zdrowotna za sierpień: 9 228,64 zł × 60 % = 5 537,18 zł,
+    # × 9 % = 498,35 zł (przychód narastająco 10 000 zł poniżej progu 60 000 zł, art. 81 ust. 2e-2f).
+    # Składki społeczne właściciela za sierpień, poza DRA: 1 788,29 zł (IV.37) + FP 2,45 % z 5 652 zł = 138,47 zł,
+    # razem 1 926,76 zł. Bez kartoteki ZUS właściciela ta pozycja nie ma kwoty, więc krok zostaje „Oczekuje”.
     from eliczydlo.uslugi import rozliczenie
 
     cfg, conn = baza
-    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
-    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=date(2026, 4, 10))
+    zasiej_zus_wlasciciela(conn, rok=2026, pominiete_miesiace=(8,))
+    _dodaj(conn, kwota="10000", punkt="2b", dowod="FV/8", data_uzyskania=date(2026, 8, 1))
+    platnosci = rozliczenie.platnosci_miesiaca(cfg, conn, "2026-08", dzisiaj=date(2026, 9, 10))
     pozycja = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_RYCZALTU)
     assert pozycja.kwota == Decimal("1200")
     assert not any(p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT for p in platnosci.pozycje)
 
     def krok_6() -> str:
-        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-03")
+        stan = rozliczenie.stan_miesiaca(cfg, conn, "2026-08")
         return next(k.status for k in stan.kroki if k.numer == 6)
 
-    _zdrowotna(conn, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota="498.35")
+    _zdrowotna(conn, data_wplaty=date(2026, 9, 20), okres="2026-08", kwota="498.35")
     wplaty.zapisz(
-        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 4, 25), okres="2026-03", kwota=Decimal("50")
+        conn, rodzaj=wplaty.RODZAJ_VAT, data_wplaty=date(2026, 9, 25), okres="2026-08", kwota=Decimal("50")
     )
     wplaty.zapisz(
-        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 4, 20), okres="2026-03", kwota=Decimal("1200")
+        conn, rodzaj=wplaty.RODZAJ_ZALICZKA_PIT, data_wplaty=date(2026, 9, 20), okres="2026-08", kwota=Decimal("1200")
     )
     assert krok_6() == "Oczekuje"
     wplaty.zapisz(
         conn,
         rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
-        data_wplaty=date(2026, 4, 20),
-        okres="2026-03",
+        data_wplaty=date(2026, 9, 20),
+        okres="2026-08",
         kwota=Decimal("1200"),
+    )
+    assert krok_6() == "Oczekuje"
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA,
+        data_wplaty=date(2026, 9, 10),
+        okres="2026-08",
+        kwota=Decimal("1926.76"),
     )
     assert krok_6() == "Zakończone"
 

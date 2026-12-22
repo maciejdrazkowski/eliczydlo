@@ -384,7 +384,7 @@ def test_korekta_bez_zlozonej_deklaracji_to_409_bez_pliku(klient, csrf_sesji, us
 
 
 def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
-    podmiot_web, baza_ksiegowa, ustawienia, capsys, tmp_path
+    podmiot_web, baza_ksiegowa, ustawienia, capsys
 ):
     from eliczydlo.uslugi import zlozenia as uslugi_zlozenia
     from eliczydlo.zus import kedu
@@ -392,10 +392,11 @@ def test_korekta_zlozonej_dra_numer_02_i_zmiana_bez_korekty_odmowa(
     _platnik(baza_ksiegowa)
     kod, wyjscie = uruchom_cli(podmiot_web, capsys, "zus", "dra-kedu", "--okres", OKRES)
     assert kod == 0, wyjscie
-    # Rejestr dostaje kopię pierwszej deklaracji z dopisanym komentarzem po korzeniu: skrót zgodny z tym, co
-    # złożono, nie z dzisiejszym wygenerowaniem, czyli dane zmieniły się po złożeniu.
-    zlozona = tmp_path / "zlozona-01.xml"
-    zlozona.write_bytes(_plik_numer(ustawienia.cfg, 1).read_bytes() + b"<!-- kopia zlozona -->")
+    # Program czyta datę wypełnienia (XIII p1) tylko z pliku na dysku, którego SHA-256 jest w rejestrze, więc złożona
+    # kopia pierwszej deklaracji zostaje na dysku pod numerem 01. Ma dopisany komentarz po korzeniu: skrót zgodny z tym,
+    # co złożono, nie z dzisiejszym wygenerowaniem, czyli dane zmieniły się po złożeniu.
+    zlozona = _plik_numer(ustawienia.cfg, 1)
+    zlozona.write_bytes(zlozona.read_bytes() + b"<!-- kopia zlozona -->")
     kod, wyjscie = uruchom_cli(
         podmiot_web, capsys, "zlozenia", "dodaj", "--kanal", "zus_dra", "--rodzaj", "ZUS DRA",
         "--okres", OKRES, "--zlozono", "2026-10-15", "--plik-zlozony", str(zlozona),
