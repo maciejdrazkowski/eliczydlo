@@ -186,11 +186,12 @@
   </details>
   <details class="sekcja">
     <summary>Status osoby: emerytura, renta, niepełnosprawność</summary>
-    <p class="przytlumiony">Stan z orzeczenia albo z decyzji ZUS. Wpisuje się go raz na osobę; idzie do kodu tytułu w DRA i RCA. Bez wpisu osoba ma kod bez emerytury, renty i niepełnosprawności.</p>
+    <p class="przytlumiony">Stan z orzeczenia albo z decyzji ZUS, z miesiącem, od którego obowiązuje. Idzie do kodu tytułu w DRA, RCA, ZUA i ZWUA za ten miesiąc i późniejsze; dokumenty za wcześniejsze miesiące go nie dostają. Bez wpisu osoba ma kod bez emerytury, renty i niepełnosprawności.</p>
     {% call formularz("/kartoteka-placowa/status-osoby", "wynik-status-osoby", token_status_osoby, "Zapisz status") %}
       {{ pole("pesel", "PESEL", podpowiedz="11 cyfr, osoba z umową w kartotece") }}
       {{ wybierz("prawo_emerytury_renty", "Emerytura lub renta", opcje_prawo_emerytury_renty) }}
       {{ wybierz("stopien", "Stopień niepełnosprawności", opcje_stopien_niepelnosprawnosci) }}
+      {{ pole("od_miesiaca", "Obowiązuje od (RRRR-MM)", podpowiedz="np. 2027-03; dokumenty za ten miesiąc i późniejsze") }}
     {% endcall %}
   </details>
   <details class="sekcja">

@@ -550,10 +550,10 @@ def test_status_osoby_przez_cli_zapisuje_karte(repo, monkeypatch, capsys):
     ) == 0
     assert _uruchom(
         repo, "place", "osoba", "status",
-        "--pesel", PESEL_ANNA, "--prawo", "renta", "--stopien", "1",
+        "--pesel", PESEL_ANNA, "--prawo", "renta", "--stopien", "1", "--od", "2026-06",
     ) == 0
-    assert "Zapisano status osoby" in capsys.readouterr().out
-    assert _zapytaj(repo, "SELECT prawo_emerytury_renty, stopien_niepelnosprawnosci FROM ubezpieczony")[0][:] == ("2", "1")
+    assert "Zapisano status osoby od 2026-06" in capsys.readouterr().out
+    assert [tuple(r) for r in _zapytaj(repo, "SELECT obowiazuje_od, prawo_emerytury_renty, stopien_niepelnosprawnosci FROM status_osoby")] == [("2026-06", "2", "1")]
 
 
 def test_dane_osoby_przez_cli_zapisuja_nazwisko_rodowe_i_obywatelstwo(repo, monkeypatch, capsys):

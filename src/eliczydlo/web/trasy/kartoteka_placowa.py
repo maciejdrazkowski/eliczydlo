@@ -771,9 +771,17 @@ def zapisz_status_osoby_strona(
     pesel: str = Form(""),
     prawo_emerytury_renty: str = Form(""),
     stopien: str = Form(""),
+    od_miesiaca: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
-        uzupelnij({"PESEL": pesel, "emerytura lub renta": prawo_emerytury_renty, "niepełnosprawność": stopien})
+        uzupelnij(
+            {
+                "PESEL": pesel,
+                "emerytura lub renta": prawo_emerytury_renty,
+                "niepełnosprawność": stopien,
+                "miesiąc, od którego obowiązuje": od_miesiaca,
+            }
+        )
         polecenia.zapisz_status_osoby(
             kon.cfg,
             kon.conn,
@@ -781,6 +789,7 @@ def zapisz_status_osoby_strona(
             pesel_tekst=pesel.strip(),
             prawo_emerytury_renty=prawo_emerytury_renty.strip(),
             stopien_tekst=stopien.strip(),
+            od_miesiaca=od_miesiaca.strip(),
         )
         return "Zapisano status osoby."
 
