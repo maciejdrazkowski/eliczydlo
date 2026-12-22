@@ -70,6 +70,7 @@
     <input type="hidden" name="token_operacji" value="{{ token_likwidacja }}">
     <label>Dzień otwarcia <input type="date" name="data" required></label>
     <label>Podstawa <input type="text" name="podstawa" required></label>
+    <label>Koniec przyjętego roku obrotowego, RRRR-MM-DD (tylko gdy program o niego poprosi) <input type="text" name="koniec_roku" autocomplete="off"></label>
     <label>Potwierdzenie: wpisz dokładnie „OTWORZ LIKWIDACJE” i dzień otwarcia (np. OTWORZ LIKWIDACJE 2027-09-30) <input type="text" name="potwierdzenie" required autocomplete="off"></label>
     <button class="przycisk" type="submit">Otwórz likwidację</button>
   </form>

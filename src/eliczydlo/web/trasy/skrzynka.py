@@ -619,11 +619,13 @@ def likwidacja_otworz(
     token_operacji: str = Form(""),
     data: str = Form(""),
     podstawa: str = Form(""),
+    koniec_roku: str = Form(""),
     potwierdzenie: str = Form(""),
 ) -> Response:
     """Otwiera likwidację spółki: TA SAMA usługa co okno i CLI
-    (`klienci.polecenia.otworz_likwidacje`). Zły napis daty to 400, odmowa przepisu
-    (okres, zapisy po dniu przed otwarciem, druga likwidacja) to 409 bez zapisu i zwalnia
+    (`klienci.polecenia.otworz_likwidacje`). Pole `koniec_roku` (koniec przyjętego roku) idzie tylko wtedy,
+    gdy program o niego poprosi. Zły napis daty to 400, odmowa przepisu
+    (okres, zapisy po dniu przed otwarciem, druga likwidacja, brak końca roku) to 409 bez zapisu i zwalnia
     token, żeby poprawiony formularz mógł wykonać się ponownie. Otwarcie zamyka okres obrotowy
     nieodwracalnie, więc wymaga pisemnego potwierdzenia z datą: brak albo zły napis to 400 bez zapisu."""
     operacje.sprawdz_token(token_operacji)
@@ -641,6 +643,7 @@ def likwidacja_otworz(
                 kontekst=kon.kontekst("strona: otwarcie likwidacji"),
                 data_tekst=data,
                 podstawa=podstawa,
+                koniec_roku_tekst=koniec_roku.strip() or None,
             )
             return {"tekst": f"Otwarto likwidację od dnia {data}."}
 

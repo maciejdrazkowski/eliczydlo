@@ -1090,7 +1090,8 @@ class EkranSkrzynka(QWidget):
         self.odswiez()
 
     def _zbuduj_likwidacje(self) -> QGroupBox:
-        """Otwarcie likwidacji spółki: data i podstawa. Zamyka księgi dniem przed datą."""
+        """Otwarcie likwidacji spółki: data, podstawa i, gdy program o nią poprosi, koniec przyjętego roku.
+        Zamyka księgi dniem przed datą."""
         grupa = QGroupBox("Otwarcie likwidacji")
         formularz = QFormLayout(grupa)
         self._likwidacja_data = QDateEdit(QDate.currentDate())
@@ -1099,6 +1100,9 @@ class EkranSkrzynka(QWidget):
         self._likwidacja_podstawa.setPlaceholderText("numer uchwały wspólników albo wpis do KRS")
         formularz.addRow("Dzień otwarcia", self._likwidacja_data)
         formularz.addRow("Podstawa", self._likwidacja_podstawa)
+        self._likwidacja_koniec_roku = QLineEdit()
+        self._likwidacja_koniec_roku.setPlaceholderText("RRRR-MM-DD, tylko gdy program o niego poprosi")
+        formularz.addRow("Koniec przyjętego roku obrotowego", self._likwidacja_koniec_roku)
         self._przycisk_likwidacja = QPushButton("Otwórz likwidację…")
         self._przycisk_likwidacja.clicked.connect(self._otworz_likwidacje)
         formularz.addRow(self._przycisk_likwidacja)
@@ -1126,6 +1130,7 @@ class EkranSkrzynka(QWidget):
             polecenia.otworz_likwidacje,
             data_tekst=data.isoformat(),
             podstawa=self._likwidacja_podstawa.text(),
+            koniec_roku_tekst=self._likwidacja_koniec_roku.text().strip() or None,
         )
 
     def _zbuduj_ogloszenie(self) -> QGroupBox:
@@ -1255,6 +1260,7 @@ class EkranSkrzynka(QWidget):
     def _likwidacja_otwarta(self, wynik: uslugi_likwidacja.WynikOtwarcia) -> None:
         self._potwierdzono()
         self._likwidacja_podstawa.clear()
+        self._likwidacja_koniec_roku.clear()
         QMessageBox.information(
             self,
             "Otwarcie likwidacji",

@@ -210,8 +210,8 @@ def _koniec_przyjetego_roku(
             raise NieprawidloweDaneError(
                 f"Okres „{okres_przed.nazwa}” kończy się {okres_przed.data_do.isoformat()} i sięga poza dzień przed "
                 f"otwarciem {data.isoformat()}, więc ten koniec jest końcem przyjętego roku obrotowego. Podano "
-                f"{koniec_roku.isoformat()}, a program nie przyjmuje innego końca niż ten z zapisów: popraw podany "
-                "koniec albo go pomiń.",
+                f"{koniec_roku.isoformat()}, a program nie przyjmuje innego końca niż ten z zapisów: popraw pole „Koniec "
+                "przyjętego roku obrotowego” (w wierszu poleceń `--koniec-roku`) albo zostaw je puste.",
                 kod="likwidacja.koniec_roku_sprzeczny",
             )
         return okres_przed.data_do
@@ -220,8 +220,8 @@ def _koniec_przyjetego_roku(
             raise NieprawidloweDaneError(
                 f"Nie wiadomo, kiedy zaczyna się przyjęty rok obrotowy: okres „{okres_przed.nazwa}” zaczyna się "
                 f"{okres_przed.data_od.isoformat()}, nie ma zapisanego początku roku, a wcześniejsze okresy go nie "
-                "wskazują. Program nie zgaduje końca roku. Podaj ostatni dzień przyjętego roku obrotowego, w którym "
-                "leży dzień otwarcia: `ksiegi likwidacja otworz --koniec-roku RRRR-MM-DD`.",
+                "wskazują. Program nie zgaduje końca roku. Podaj w polu „Koniec przyjętego roku obrotowego” ostatni "
+                "dzień przyjętego roku obrotowego, w którym leży dzień otwarcia (w wierszu poleceń `--koniec-roku RRRR-MM-DD`).",
                 kod="likwidacja.przyjety_rok_nieznany",
             )
         poczatek_podanego = dodaj_miesiace(koniec_roku + timedelta(days=1), -12)
@@ -229,7 +229,7 @@ def _koniec_przyjetego_roku(
             raise NieprawidloweDaneError(
                 f"Koniec roku {koniec_roku.isoformat()} nie obejmuje dnia otwarcia {data.isoformat()}: rok obrotowy "
                 f"kończący się {koniec_roku.isoformat()} zaczyna się {poczatek_podanego.isoformat()}. "
-                "Podaj koniec roku, w którym leży dzień otwarcia.",
+                "Podaj w polu „Koniec przyjętego roku obrotowego” (w wierszu poleceń `--koniec-roku`) koniec roku, w którym leży dzień otwarcia.",
                 kod="likwidacja.koniec_roku_nie_obejmuje_otwarcia",
             )
         return koniec_roku
@@ -238,7 +238,7 @@ def _koniec_przyjetego_roku(
         raise NieprawidloweDaneError(
             f"Zapisy wskazują, że przyjęty rok obrotowy, w którym leży dzień otwarcia {data.isoformat()}, kończy się "
             f"{koniec.isoformat()}, a podano {koniec_roku.isoformat()}. Program nie przyjmuje innego końca roku niż ten "
-            "z zapisów: popraw podany koniec albo go pomiń.",
+            "z zapisów: popraw pole „Koniec przyjętego roku obrotowego” (w wierszu poleceń `--koniec-roku`) albo zostaw je puste.",
             kod="likwidacja.koniec_roku_sprzeczny",
         )
     return koniec
