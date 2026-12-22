@@ -258,8 +258,7 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka, tmp_path: Path) -
     assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
     assert "015" in str(blad.value)
 
-    # Konto wskazane jako „tak jak 020” idzie do wartości niematerialnych (A.I) z całą kwotą 10 zł. Konta 010,
-    # 070 i 080 nie wchodzą w tę drogę: mają wiersz „w tym”, więc przypisanie odmawia (patrz `_KONTA_Z_WTYM`).
+    # Konto wskazane jako „tak jak 020” idzie do wartości niematerialnych (A.I) z całą kwotą 10 zł.
     uslugi_ksiegi.ustaw_konto_sprawozdania(conn, kontekst=kontekst, numer="015", jak="020")
     spr = uslugi_ksiegi.sprawozdanie(cfg_spolki(tmp_path), conn, okres_id=okres_id)
     assert _pozycja(spr.aktywa, "A.I") == Decimal("10.00")
@@ -270,11 +269,7 @@ def test_konto_spoza_mapowania_jest_odmowa_a_nie_zerem(spolka, tmp_path: Path) -
     "numer, rodzaj, jak, fragment",
     [
         ("410", "wynikowe", "020", "tego samego rodzaju"),
-        # 200 i 010 mają wiersz „w tym” liczony z analityki: przypisanie odmawia, zanim sprawdzi rodzaj.
-        ("410", "wynikowe", "200", "osobny wiersz"),
-        ("410", "wynikowe", "010", "osobny wiersz"),
         ("410", "wynikowe", "999", "nie ma pozycji"),
-        ("410", "wynikowe", "405", "analitykę"),
         ("092", "pozabilansowe", "010", "pozabilansowe"),
         ("402", None, "409", "planu wzorcowego"),
     ],
@@ -472,3 +467,38 @@ def test_wydruk_sprawozdania_zostawia_slad_a_nadpisanie_jest_widoczne(
     assert dane_przed["sciezka"] == str(plik)
     assert dane_przed["rozmiar_bajtow"] > 0
     assert json.loads(wpisy[1][1])["nadpisanie"] is True
+
+
+def _regula_130_wn() -> ksiegi_sprawozdanie.ReguleMapowania:
+    return ksiegi_sprawozdanie.ReguleMapowania(
+        czesc="aktywa",
+        pozycja="B.II",
+        tytul="Należności",
+        konta=("130",),
+        strona="Wn",
+        znak=1,
+        wplyw=None,
+    )
+
+
+def test_saldo_po_zlej_stronie_konta_wzorcowego_kaze_poprawic_zapisy() -> None:
+    """Konto 130 w mapowaniu bierze tylko saldo Wn. Saldo Ma 100 zł (-10000 gr) nie ma pozycji, a konto
+    jest już w planie wzorcowym: przypisanie nic by nie dało, więc komunikat każe poprawić zapisy."""
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_sprawozdanie._dopasuj(
+            (_regula_130_wn(),), konto="130", wartosc_groszy=-10000, czesci=("aktywa", "pasywa")
+        )
+    assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
+    assert "popraw zapisy" in str(blad.value)
+    assert "Wskaż" not in str(blad.value)
+
+
+def test_konto_bez_pozycji_w_mapowaniu_kaze_je_przypisac() -> None:
+    """Konto 201 nie ma żadnej reguły: tu właśnie przypisanie do konta wzorcowego jest poprawną drogą."""
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_sprawozdanie._dopasuj(
+            (_regula_130_wn(),), konto="201", wartosc_groszy=-10000, czesci=("aktywa", "pasywa")
+        )
+    assert blad.value.kod == "ksiegi.sprawozdanie_niepelne"
+    assert "Wskaż" in str(blad.value)
+    assert "popraw zapisy" not in str(blad.value)

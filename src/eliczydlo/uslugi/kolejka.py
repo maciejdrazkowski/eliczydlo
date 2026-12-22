@@ -69,6 +69,7 @@ RODZAJE: frozenset[str] = frozenset(
         "kontrahent_vies_sprawdz",
         "rachunek_dostawcy_sprawdz",
         "kurs_nbp_pobierz",
+        "wycena_zobowiazan_walutowych",
         "faktura_kurs_uzupelnij",
         "faktura_sprzedazy_kurs_uzupelnij",
         "faktura_zakup_zadekretuj",
@@ -213,6 +214,9 @@ PARAMETRY: dict[str, dict[str, str]] = {
         "kwota": "kwota?",
     },
     "kurs_nbp_pobierz": {"waluta": "str", "na_dzien": "data?"},
+    # Wycena zobowiązań na dzień bilansowy bierze kursy NBP z sieci (`kursy.nbp.kurs_obowiazujacy`), więc strona
+    # tylko zleca. Okres wskazuje tylko identyfikator, a dzień bilansowy adapter bierze z okresu.
+    "wycena_zobowiazan_walutowych": {"okres_id": "int"},
     # Odczyt kursu z NBP idzie przez sieć, więc zapis kursu do faktury też idzie przez kolejkę.
     "faktura_kurs_uzupelnij": {
         "faktura_zakupu_id": "int",

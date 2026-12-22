@@ -74,11 +74,50 @@ w ten sposób nie jest ujmowany automatycznie.
 
 ## Zamknięcie roku a zobowiązania w walucie obcej
 
-`ksiegi.zamkniecie` odmawia zamknięcia okresu, dopóki zobowiązanie w walucie obcej
-jest nieopłacone (kod `ksiegi.zamkniecie_waluta`). Powód: UoR art. 30 ust. 1
-każe wycenić je na dzień bilansowy po kursie NBP, a program tej wyceny nie
-prowadzi. Zamknięcie przy takim zobowiązaniu zdjęłoby z ksiąg różnicę, której
-program nie zna. Zobowiązanie zapłacone przed zamknięciem nie blokuje.
+`ksiegi.zamkniecie` odmawia zamknięcia okresu, jeśli zobowiązanie w walucie obcej jest
+otwarte na dzień bilansowy i nie ma jego wyceny (kod `ksiegi.zamkniecie_waluta`). Powodem jest
+UoR art. 30 ust. 1: zobowiązanie wycenia się na dzień bilansowy po kursie NBP, a program nie
+zgaduje kursu ani różnicy.
+
+**Wycena** to osobne polecenie: `ksiegi wycena zobowiazania --okres N` (okno: ekran Zamknięcie,
+przycisk „Wyceń zobowiązania walutowe…”; strona: formularz „Wycena zobowiązań w walucie”). Wola
+`uslugi.ksiegi.wycen_zobowiazania_walutowe`, czyli to samo we wszystkich trzech miejscach.
+
+- Kurs: średni kurs NBP z ostatniej tabeli ogłoszonej nie później niż dzień bilansowy
+  (`kursy.nbp.kurs_obowiazujacy`), z numerem i datą tabeli zapisanymi w wycenie. Brak kursu to odmowa
+  bez zapisu.
+- Kwota: część faktury w walucie, która jest otwarta na dzień bilansowy, czyli brutto faktury razy
+  `pozostało / kwota` rozrachunku. Zapłata przed dniem bilansowym zmniejsza podstawę, zapłata po
+  dniu bilansowym jej nie zmienia.
+- Dekret na dzień bilansowy: strata to Wn 755, Ma konto dostawcy (`210.NIP`); zysk to Wn konto
+  dostawcy, Ma 750. Rozrachunek faktury zostaje jeden i niezmieniony: wycena nie otwiera nowego
+  rozrachunku, więc zapłata rozlicza fakturę po kursie z dnia faktury, jak dotychczas.
+- Dekret odwracający taką samą kwotę z zamienionymi stronami pierwszego dnia następnego okresu.
+  Wymaga istniejącego okresu od tego dnia, inaczej wycena odmawia przed zapisem.
+- `rozrachunki.zgodnosc_z_ksiega` dodaje zapisaną wycenę, więc między dniem bilansowym a
+  odwróceniem nie zgłasza rozjazdu.
+- Ewidencja CIT: wycena i jej odwrócenie są poza podstawą w obu latach (art. 15a ust. 2 i 3
+  ustawy o CIT uznaje różnicę dopiero przy zapłacie). Wpisy idą do `roznica_podatkowa`.
+- Ponowna wycena aktywnej pozycji to odmowa (`ksiegi.wycena_juz_wyceniona`). Błędną wycenę
+  cofa się poleceniem `ksiegi wycena cofnij --wycena N`: storno obu dekretów, skasowanie wiersza
+  wyceny i wpisów CIT. Pozycja wraca do stanu niewycenionego. Storno samego dekretu wyceny odmawia
+  (`ksiegi.dekret_wyceny_zobowiazania`).
+
+Zapłata po dniu bilansowym nie zdejmuje blokady, jeśli nie ma wyceny. Zapłata przed dniem
+bilansowym zdejmuje pozycję ze stanu na ten dzień, więc jej nie blokuje.
+
+Zapłata z datą przed dniem bilansowym, wpisana PO wycenie, zmienia resztę na ten dzień. Wtedy
+zapisana różnica nie odpowiada zobowiązaniu i zamknięcie odmawia (`ksiegi.zamkniecie_wycena_nieaktualna`),
+z poleceniem cofnięcia wyceny i ponownej wyceny. Odmowa obejmuje też pozycję już zapłaconą w całości,
+bo wycena zostaje w księdze.
+
+Wycenę na stronie zleca się zadaniem workera `wycena_zobowiazan_walutowych` (strona nie ma sieci,
+kursy NBP pobiera worker). Wynik albo odmowa domeny wraca jako stan zadania. Lista wycen wybranego okresu
+jest w oknie (sekcja „Okres obrotowy”) i na stronie (`/zamkniecia?okres_wycen=`), a cofnięcie wybiera
+wycenę z listy. Odczyt listy niczego nie zapisuje.
+
+Należności w walucie obcej zamknięcie nie blokuje (sprawdza tylko `rodzaj == "zobowiazanie"`),
+więc wycena ich nie obejmuje.
 
 ## Rozrachunki i termin płatności
 

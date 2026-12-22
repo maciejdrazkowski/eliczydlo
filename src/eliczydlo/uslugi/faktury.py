@@ -42,7 +42,7 @@ from eliczydlo.faktury.model import (
     ZaliczkaRozliczana,
     podsumuj_pozycje,
 )
-from eliczydlo.faktury.numeracja import Seria
+from eliczydlo.faktury.numeracja import Seria, niedokonczony_szkic
 from eliczydlo.faktury.widok import WierszFaktury, faktury_roku
 from eliczydlo.faktury.wystaw import (
     OfflinePrzypadek,
@@ -890,7 +890,7 @@ def odswiez_wizualizacje(
     `srodowisko_offline`, a nie z domyślnego z konfiguracji. Bez takiego zapisu odmowa."""
     conn.row_factory = sqlite3.Row
     wiersz = conn.execute(
-        "SELECT numer, nr_ksef, sciezka_xml, sciezka_pdf, tryb_wystawienia FROM faktura_sprzedazy "
+        "SELECT numer, status, nr_ksef, sciezka_xml, sciezka_pdf, tryb_wystawienia FROM faktura_sprzedazy "
         "WHERE id = ?",
         (faktura_id,),
     ).fetchone()
@@ -940,11 +940,32 @@ def odswiez_wizualizacje(
     offline = wiersz["tryb_wystawienia"] == "offline"
     srodowisko = _srodowisko_faktury(conn, faktura_id)
     if srodowisko is None:
+        # `ksef srodowisko-offline` przyjmuje tylko fakturę w statusie 'offline'. Faktura wysłana online ma
+        # środowisko w zakończonej próbie wysyłki; bez niej żadne polecenie programu go nie uzupełni.
+        otwarta = conn.execute(
+            "SELECT id FROM proba_wysylki_ksef WHERE faktura_id = ? AND zakonczono_ts IS NULL ORDER BY id DESC LIMIT 1",
+            (faktura_id,),
+        ).fetchone()
+        if wiersz["status"] == "offline":
+            dalej = (
+                "Ustal je poleceniem `ksef srodowisko-offline --faktura-id ID --srodowisko test|prod` i powtórz."
+            )
+        elif otwarta is not None:
+            dalej = (
+                f"Faktura ma otwartą próbę wysyłki nr {otwarta[0]}: `ksef rozstrzygnij --proba {otwarta[0]}` "
+                "zapyta KSeF, czy faktura doszła; wtedy próba dostaje wynik i środowisko staje się znane."
+            )
+        else:
+            dalej = (
+                f"Faktura ma status {wiersz['status']!r}, a `ksef srodowisko-offline` przyjmuje tylko faktury "
+                "w statusie 'offline', więc tu nie pomoże. Program nie ma polecenia, które dopisze środowisko "
+                "do faktury bez zakończonej próby wysyłki; trzeba zgłosić brak tej próby."
+            )
         return OdswiezenieWizualizacji(
             sciezka=Path(wiersz["sciezka_pdf"]) if wiersz["sciezka_pdf"] else None,
             powod_odmowy=(
                 f"PDF faktury {wiersz['numer']} został BEZ ZMIAN: nie wiadomo, w którym środowisku KSeF "
-                "jest faktura. Ustal je poleceniem `ksef srodowisko-offline` i powtórz."
+                f"jest faktura. {dalej}"
             ),
         )
     try:
@@ -1422,7 +1443,9 @@ def wystaw_i_zaksieguj(
         _sprawdz_przychod_kpir_przed_numerem(cfg, conn, probe)
     with operacja(conn, kontekst):
         # Wznowienie przerwanego szkicu bez flagi idzie po jego zapisanym wskazaniu, tak jak w `faktury.wystaw`.
-        zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(conn, rok, seria, zastepuje_fakture_id)
+        zastepuje_fakture_id = faktury_wystaw.zastepowana_wystawienia(
+            conn, rok, seria, zastepuje_fakture_id, probe.nabywca
+        )
         if zastepuje_fakture_id is not None:
             _sprawdz_zastapienie_przed_numerem(conn, zastepuje_fakture_id)
             if potwierdzono_zmiane_daty:
@@ -1646,6 +1669,63 @@ class _PlanKorekty:
     faktura_do_paragonu: bool
     #: Podatnik na ryczałcie w dniu korekty: przychód idzie do ewidencji ryczałtu, nie do KPiR.
     ryczalt: bool
+
+
+@dataclass(frozen=True)
+class WynikOdpiecia:
+    szkic_id: int
+    szkic_numer: str
+    #: Numer faktury odrzuconej, od której szkic został odpięty.
+    odpieta_od_numeru: str
+
+
+def odepnij_zastepowana_od_szkicu(
+    conn: sqlite3.Connection, *, rok: int, seria: Seria = "FV", kontekst: Kontekst
+) -> WynikOdpiecia:
+    """Zdejmuje ze szkicu wskazanie zastępowanej faktury. Potrzebne, gdy nowa treść ma innego nabywcę niż
+    faktura odrzucona, a użytkownik nie chce ją zastąpić (`faktury_wystaw.zastepowana_wystawienia` odmawia wtedy
+    wznowienia z tym wskazaniem). Szkic zostaje z tym samym numerem, a faktura odrzucona wraca do stanu sprzed
+    zastąpienia. Ujęcia nie rusza: zdejmuje się je dopiero przy zaksięgowaniu zastępczej, a jej jeszcze nie ma.
+    Odpięcie idzie do dziennika zdarzeń razem z poprzednim wskazaniem."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            szkic = niedokonczony_szkic(conn, rok, seria)
+            if szkic is None:
+                raise FakturyError(
+                    f"Nie ma przerwanego szkicu faktury serii {seria} za rok {rok}, więc nie ma czego odpinać.",
+                    kod="faktury.brak_szkicu",
+                )
+            zapisane = conn.execute(
+                "SELECT zastepuje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (szkic.id,)
+            ).fetchone()[0]
+            if zapisane is None:
+                raise FakturyError(
+                    f"Szkic {szkic.numer} nie zastępuje żadnej faktury, więc nie ma czego odpinać.",
+                    kod="faktury.szkic_bez_zastepowanej",
+                )
+            odmow_gdy_otwarta(conn, szkic.id, szkic.numer)
+            numer_odrzuconej = conn.execute(
+                "SELECT numer FROM faktura_sprzedazy WHERE id = ?", (zapisane,)
+            ).fetchone()[0]
+            conn.execute(
+                "UPDATE faktura_sprzedazy SET zastepuje_fakture_id = NULL, "
+                "zaktualizowano_ts = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                (szkic.id,),
+            )
+            dziennik.zapisz(
+                conn,
+                operacja="faktura_odpieto_zastepowana",
+                encja="faktura_sprzedazy",
+                dane_przed={
+                    "faktura_id": szkic.id,
+                    "numer": szkic.numer,
+                    "zastepuje_fakture_id": zapisane,
+                    "zastepuje_numer": numer_odrzuconej,
+                },
+                dane_po={"faktura_id": szkic.id, "numer": szkic.numer, "zastepuje_fakture_id": None},
+                encja_id=szkic.id,
+            )
+    return WynikOdpiecia(szkic_id=szkic.id, szkic_numer=szkic.numer, odpieta_od_numeru=numer_odrzuconej)
 
 
 def _okres_rejestru_sprzedazy(conn: sqlite3.Connection, faktura_id: int) -> str | None:
@@ -2058,15 +2138,11 @@ def _przygotuj_korekte(
             kod="faktury.korekta_niedozwolona")
 
     # ROZ: korekta rozlicza te same zaliczki co korygowana (lista zamrożona w `rozliczenie_zaliczki`).
+    # Kolejność wierszy to kolejność `FakturaZaliczkowa` w XML korygowanej; korekta ją zachowuje, bo
+    # odtworzenie KOR_ROZ paruje wiersze z XML po pozycji.
     zaliczki_ids: tuple[int, ...] = ()
     if f["seria"] == "ROZ":
-        zaliczki_ids = tuple(
-            wiersz["zaliczka_id"]
-            for wiersz in conn.execute(
-                "SELECT zaliczka_id FROM rozliczenie_zaliczki WHERE rozliczenie_id = ? ORDER BY zaliczka_id",
-                (f["id"],),
-            ).fetchall()
-        )
+        zaliczki_ids = faktury_odtworz.zaliczki_rozliczenia_ids(conn, f["id"])
     return _PlanKorekty(
         korygowana_id=f["id"],
         nabywca_nip=korygowana.nabywca.nip,

@@ -4,6 +4,15 @@
 {% block akcje %}<a class="przycisk" href="/faktury-sprzedaz?rok={{ rok }}"><svg class="ikona" aria-hidden="true"><use href="{{ statyka('ikony.svg') }}#w-lewo"/></svg>Faktury sprzedaży {{ rok }}</a>{% endblock %}
 {% block tresc %}
 {% if baner_wznowienia %}<p class="komunikat komunikat-uwaga" role="status" id="baner-wznowienia">{{ baner_wznowienia }}</p>{% endif %}
+{% if odepnij_od %}
+<form method="post" action="/faktury-sprzedaz/nowa/odepnij-zastepowana" hx-post="/faktury-sprzedaz/nowa/odepnij-zastepowana" hx-target="#odepnij-wynik" class="pole">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="token_operacji" value="{{ token_odepnij }}">
+  <input type="hidden" name="rok" value="{{ rok }}">
+  <button type="submit" class="drugorzedny">Odepnij od zastępowanej faktury {{ odepnij_od }}</button>
+</form>
+<div id="odepnij-wynik" aria-live="polite"></div>
+{% endif %}
 {% if blad %}<p class="komunikat komunikat-blad" role="alert" id="blad-formularza">{{ blad }}</p>{% endif %}
 
 <details class="sekcja">
@@ -109,8 +118,8 @@
         <input type="date" id="data_wystawienia" name="data_wystawienia" value="{{ p.data_wystawienia }}" required>
       </div>
       <div class="pole">
-        <label for="data_sprzedazy">Data sprzedaży</label>
-        <input type="date" id="data_sprzedazy" name="data_sprzedazy" value="{{ p.data_sprzedazy }}" required>
+        <label for="data_sprzedazy">Data sprzedaży (pusta = data wystawienia; usługa okresowa wymaga wpisania)</label>
+        <input type="date" id="data_sprzedazy" name="data_sprzedazy" value="{{ p.data_sprzedazy }}">
       </div>
       <div class="pole">
         <label for="waluta">Waluta faktury (kod ISO; PLN dla faktury krajowej)</label>

@@ -84,7 +84,7 @@ poprzedniego liczy się przy tym jak zero.
 
 Wiersze „w tym" są częścią pozycji nadrzędnej, nie osobną pozycją: nie
 wchodzą do sumy. Ich konta są w `_wtym_dla`, nie w pliku mapowania (ta sama kwota,
-tylko z podziału konta). Część emerytalną
+tylko z podziału konta), a konto własne wskazane jako konto wzorcowe z wierszem „w tym” dostaje wiersz razem z nim. Część emerytalna
 konta 405 wskazuje polityka rachunkowości, bo to spółka wybiera
 analitykę składki; bez takiego wskazania przy kwocie na koncie 405
 sprawozdanie odmawia.
@@ -147,20 +147,6 @@ KONTO_UBEZPIECZEN = "405"
 KONTO_WARTOSC_SPRZEDANYCH = "730"
 
 _ZERO = Decimal("0")
-#: Konta syntetyczne, których kwota ma wiersz „w tym”. Nowe konto wzorcowe mapowane jak
-#: jedno z nich zostałoby poza wierszem „w tym”, więc przypisanie odmawia (wskazuje analitykę).
-_KONTA_Z_WTYM: tuple[str, ...] = (
-    KONTO_UBEZPIECZEN,
-    KONTO_WARTOSC_SPRZEDANYCH,
-    KONTO_KREDYTY_KROTKOTERMINOWE,
-    KONTO_KREDYTY_DLUGOTERMINOWE,
-    KONTO_NALEZNOSCI_DOSTAWY,
-    KONTO_ZOBOWIAZANIA_DOSTAWY,
-    "010",
-    "070",
-    "080",
-    *KONTA_SRODKI_PIENIEZNE,
-)
 #: Końcówka oznaczenia wiersza, który jest częścią pozycji nadrzędnej.
 _W_TYM = " w tym"
 _STATUSY_SQL = ", ".join("?" for _ in STATUSY_W_KSIEGACH)
@@ -466,12 +452,6 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
                 f"Konto {numer} ma już pozycję w sprawozdaniu, bo należy do planu wzorcowego.",
                 kod="ksiegi.mapowanie_niepoprawne",
             )
-        if jak in _KONTA_Z_WTYM:
-            raise KsiegiError(
-                f"Konto {jak} ma w sprawozdaniu osobny wiersz „w tym”, liczony z jego analityki. "
-                f"Zamiast nowego konta syntetycznego załóż analitykę „{jak}.<nazwa>”.",
-                kod="ksiegi.mapowanie_niepoprawne",
-            )
         czesci = {r.czesc for r in reguly if jak in r.konta}
         if not czesci:
             raise KsiegiError(
@@ -505,25 +485,37 @@ def przypisz_konto(conn: sqlite3.Connection, *, numer: str, jak: str) -> None:
         )
 
 
+def _konta_jednostki(conn: sqlite3.Connection) -> dict[str, str]:
+    """Konto własne jednostki -> konto wzorcowe, z którym idzie w sprawozdaniu."""
+    return {k.numer: k.sprawozdanie_jak for k in plan_kont.konta(conn) if k.sprawozdanie_jak is not None}
+
+
+def _konta_wiersza(konta: tuple[str, ...], jak: dict[str, str]) -> tuple[str, ...]:
+    """Konta reguły z pliku albo wiersza „w tym” po uwzględnieniu kont jednostki (`jak` z `_konta_jednostki`).
+
+    Konto własne dochodzi tam, gdzie jest jego konto wzorcowe. Konto wskazane jako inne niż jego numer wychodzi
+    z miejsca, które wiąże z nim ten numer, więc kwota nie wchodzi dwa razy."""
+    zostaja = tuple(k for k in konta if jak.get(k, k) == k)
+    return zostaja + tuple(numer for numer, wzor in jak.items() if wzor in konta and numer not in zostaja)
+
+
 def _z_kontami_jednostki(
     conn: sqlite3.Connection, reguly: tuple[ReguleMapowania, ...]
 ) -> tuple[ReguleMapowania, ...]:
     """Reguły z pliku poszerzone o konta jednostki.
 
-    Konto ze wskazaniem `sprawozdanie_jak` idzie do pozycji konta wzorcowego `jak`. Gdy jego numer jest w pliku,
-    wychodzi z pozycji, do której plik wiąże numer, więc kwota nie wchodzi dwa razy. Konto bez wskazania, którego
-    numer plik wiąże z innym kontem wzorcowym, nie jest przejmowane po cichu: program odmawia i podaje, jak je
-    wskazać (`ksiegi konto sprawozdanie`)."""
+    Konto ze wskazaniem `sprawozdanie_jak` idzie do pozycji konta wzorcowego `jak` (`_konta_wiersza`). Konto bez
+    wskazania, którego numer plik wiąże z innym kontem wzorcowym, nie jest przejmowane po cichu: program odmawia
+    i podaje, jak je wskazać (`ksiegi konto sprawozdanie`)."""
     znane = {konto for r in reguly for konto in r.konta}
     wzorcowe = _nazwy_wzorcowe()
-    odebrane: set[str] = set()
-    dopisywane: dict[str, list[str]] = {}
     for konto in plan_kont.konta(conn):
-        if konto.sprawozdanie_jak is not None:
-            if konto.numer in znane and konto.sprawozdanie_jak != konto.numer:
-                odebrane.add(konto.numer)
-            dopisywane.setdefault(konto.sprawozdanie_jak, []).append(konto.numer)
-        elif not konto.analityczne and konto.numer in znane and not _jest_wzorcowe(konto):
+        if (
+            konto.sprawozdanie_jak is None
+            and not konto.analityczne
+            and konto.numer in znane
+            and not _jest_wzorcowe(konto)
+        ):
             raise KsiegiError(
                 f"Konto {konto.numer} („{konto.nazwa}”) ma numer, który plan mapuje na "
                 f"„{wzorcowe.get(konto.numer, '?')}” w zał. 5. Program nie przejmuje go po cichu. Wskaż pozycję: "
@@ -532,17 +524,17 @@ def _z_kontami_jednostki(
                 f"wpisz `--jak {konto.numer}`.",
                 kod="ksiegi.numer_zajety",
             )
-    wynik: list[ReguleMapowania] = []
-    for r in reguly:
-        konta = [k for k in r.konta if k not in odebrane]
-        for jak, numery in dopisywane.items():
-            if jak not in r.konta:
-                continue
-            for numer in numery:
-                if numer not in konta:
-                    konta.append(numer)
-        wynik.append(replace(r, konta=tuple(konta)))
-    return tuple(wynik)
+    jak = _konta_jednostki(conn)
+    return tuple(replace(r, konta=_konta_wiersza(r.konta, jak)) for r in reguly)
+
+
+def _wtym_z_kontami_jednostki(conn: sqlite3.Connection, wtym: tuple[_WTym, ...]) -> tuple[_WTym, ...]:
+    """Wiersze „w tym” poszerzone o konta własne, których konto wzorcowe ma wiersz „w tym”.
+
+    Konto własne liczy się do wiersza tak samo jak konto wzorcowe: jego kwota trafia i do pozycji
+    nadrzędnej, i do wiersza „w tym”, więc przypisanie konta z wierszem „w tym” nie wymaga osobnej drogi."""
+    jak = _konta_jednostki(conn)
+    return tuple(replace(w, konta=_konta_wiersza(w.konta, jak)) for w in wtym)
 
 
 @dataclass(frozen=True)
@@ -659,6 +651,15 @@ def _dopasuj(
     if len(pasujace) == 1:
         return pasujace[0]
     strona = "Wn" if wartosc_groszy > 0 else "Ma"
+    if not pasujace and konto_syntetyczne(konto) in {k for r in reguly for k in r.konta}:
+        # Konto jest w planie wzorcowym albo przypisane do konta wzorcowego, więc przypisanie już jest. Saldo po
+        # stronie, której pozycja nie bierze, pochodzi z zapisów: przypisanie konta go nie usunie.
+        raise KsiegiError(
+            f"Konto {konto} ma saldo {z_groszy(wartosc_groszy)} po stronie {strona}, a jego pozycja sprawozdania "
+            "bierze saldo po stronie przeciwnej. Przypisanie konta nic tu nie zmieni: popraw zapisy, które dały "
+            "to saldo (dekret albo storno), a potem sprawdź, czy saldo stoi po właściwej stronie.",
+            kod="ksiegi.sprawozdanie_niepelne",
+        )
     if not pasujace:
         raise KsiegiError(
             f"Konto {konto} ma saldo {z_groszy(wartosc_groszy)} po stronie "
@@ -777,13 +778,14 @@ def _kolumna(
         else int(pieczec_okresu["dekret_wyniku_id"])
     )
     salda = _salda(conn, okres=okres, na_dzien=koniec, pomin_dekret_id=pomin)
-    wtym = _wtym_dla(polityka_okresu)
+    wtym = _wtym_z_kontami_jednostki(conn, _wtym_dla(polityka_okresu))
 
     pozycje: dict[tuple[str, str], int] = {}
     w_tym: dict[str, int] = {}
     przychody_groszy = 0
     koszty_groszy = 0
     wynikowe_groszy = 0
+    na_samym_405_groszy = 0
     for saldo in salda:
         if saldo.rodzaj == "pozabilansowe":
             # Konta pozabilansowe nie należą ani do bilansu, ani do RZiS
@@ -810,6 +812,8 @@ def _kolumna(
                 "nieprawdą. Ustal politykę z `--konto-emerytalne 405.<analityka>`.",
                 kod="ksiegi.brak_analityki_emerytalnej",
             )
+        if saldo.numer == KONTO_UBEZPIECZEN:
+            na_samym_405_groszy += wartosc
         regula = _dopasuj(
             reguly, konto=saldo.numer, wartosc_groszy=wartosc, czesci=czesci
         )
@@ -825,18 +829,16 @@ def _kolumna(
             if (w.czesc, w.pozycja) == klucz and any(_obejmuje(saldo.numer, k) for k in w.konta):
                 w_tym[w.oznaczenie] = w_tym.get(w.oznaczenie, 0) + regula.znak * wartosc
 
-    # Składka emerytalna jest w „w tym” tylko z analityki z polityki. Gdy B.V ma kwotę, a tej
-    # analityki nie ma, program nie pokazuje zera: odmawia (program nie zgaduje podziału).
-    if polityka_okresu.konto_emerytalne is not None:
-        b_v = pozycje.get(("rzis", "B.V"), 0)
-        if b_v != 0 and w_tym.get("B.V w tym", 0) == 0:
-            raise KsiegiError(
-                f"Pozycja B.V (ubezpieczenia społeczne) ma kwotę {z_groszy(b_v)}, a na analityce "
-                f"emerytalnej {polityka_okresu.konto_emerytalne} nie ma nic. Wiersz „w tym: emerytalne” "
-                "nie może wyjść zerowy, gdy składka leży na 405 bez analityki. Składki listy płac "
-                "zaksięgowane przed tą zmianą przeksięguj z 405 na analitykę z polityki.",
-                kod="ksiegi.sprawozdanie_niepelne",
-            )
+    # Składka emerytalna jest w „w tym” tylko z analityki z polityki. Kwota na samym koncie 405 nie wie,
+    # która jej część jest składką, więc program odmawia. Kwota na innych analitykach 405 nie jest składką
+    # emerytalną i wiersz „w tym” pokazuje zero.
+    if polityka_okresu.konto_emerytalne is not None and na_samym_405_groszy != 0:
+        raise KsiegiError(
+            f"Konto {KONTO_UBEZPIECZEN} bez analityki ma kwotę {z_groszy(na_samym_405_groszy)}, a wiersz „w tym: "
+            "emerytalne” nie wie, która jej część jest składką. Przeksięguj tę kwotę z 405 na analitykę: "
+            f"składkę emerytalną na {polityka_okresu.konto_emerytalne}, resztkę na inną analitykę.",
+            kod="ksiegi.sprawozdanie_niepelne",
+        )
 
     return _Kolumna(
         pozycje=pozycje,
@@ -1171,56 +1173,57 @@ def spelnienia(dane: DaneProgow, progi: Progi) -> int:
     )
 
 
-def _status_progu(lata: tuple[DaneProgow, ...], progi: Progi) -> Literal["spelnia", "traci", "mieszany"]:
-    """Status z progu. Utrzymany, gdy w każdym roku przekroczono najwyżej jedną wielkość;
-    utracony tylko wtedy, gdy w KAŻDYM roku przekroczono co najmniej dwie. Wynik mieszany
-    (w jednym roku tak, w drugim nie) nie mówi, czy status się utrzymał: zależy od roku
-    wcześniejszego, którego program nie ma w danych."""
-    przekroczone = [przekroczenia(d, progi) >= 2 for d in lata]
-    if not any(przekroczone):
-        return "spelnia"
-    if all(przekroczone):
-        return "traci"
-    return "mieszany"
+def _trzyma(lata: tuple[DaneProgow, ...], progi: Progi, trzyma_pierwszego: bool | None) -> bool:
+    """Czy status z progu `progi` trzyma się w ostatnim roku ciągu.
+
+    Status się traci, gdy w roku i w poprzedzającym przekroczono co najmniej dwie wielkości, a nabywa, gdy w obu
+    latach przekroczono najwyżej jedną. `trzyma_pierwszego` to stan najstarszego
+    roku ciągu, podany przez człowieka; `None` znaczy, że to pierwszy rok działalności, więc ocenia się go sam."""
+    pierwszy, *reszta = lata
+    przekroczyl = przekroczenia(pierwszy, progi) >= 2
+    trzyma = (not przekroczyl) if trzyma_pierwszego is None else trzyma_pierwszego
+    for dane in reszta:
+        przekroczyl_teraz = przekroczenia(dane, progi) >= 2
+        if trzyma:
+            trzyma = not (przekroczyl_teraz and przekroczyl)
+        else:
+            trzyma = not przekroczyl_teraz and not przekroczyl
+        przekroczyl = przekroczyl_teraz
+    return trzyma
 
 
 def kategoria_jednostki(
-    biezacy: DaneProgow,
-    poprzedni: DaneProgow | None,
+    lata: tuple[DaneProgow, ...],
     *,
     mikro: Progi,
     mala: Progi,
+    status_pierwszego: KategoriaJednostki | None,
 ) -> KategoriaJednostki:
-    """Status z art. 3 ust. 1 pkt 1a i 1b. Jednostka traci status mikro (odpowiednio małej),
-    gdy w roku bieżącym ORAZ w poprzedzającym przekroczyła co najmniej dwie z trzech wielkości.
-    Gdy tylko jeden z tych lat przekracza, wynik to „nieustalona”: program nie zna statusu
-    z roku wcześniejszego i nie zgaduje. Jednostka rozpoczynająca działalność (brak roku
-    poprzedniego) ocenia się tylko według roku, w którym ją rozpoczęła."""
-    lata = _lata(biezacy, poprzedni)
-    st_mikro = _status_progu(lata, mikro)
-    if st_mikro == "spelnia":
+    """Status z art. 3 ust. 1 pkt 1a i 1b ustawy o rachunkowości, liczony kolejno przez `lata` od najstarszego roku
+    do bieżącego. `status_pierwszego` to status najstarszego roku ciągu, podany przez człowieka, albo `None`,
+    gdy ciąg zaczyna się od początku działalności i jego pierwszy rok ocenia się sam. Wołający, który nie zna
+    statusu, nie woła tej funkcji."""
+    if not lata:
+        raise ValueError("Brak lat, na których liczy się status jednostki.")
+    trzyma_mikro: bool | None = None
+    trzyma_mala: bool | None = None
+    if status_pierwszego is not None:
+        trzyma_mikro = status_pierwszego == "mikro"
+        trzyma_mala = status_pierwszego in ("mikro", "mala")
+    if _trzyma(lata, mikro, trzyma_mikro):
         return "mikro"
-    if st_mikro == "mieszany":
-        return "nieustalona"
-    st_mala = _status_progu(lata, mala)
-    if st_mala == "spelnia":
+    if _trzyma(lata, mala, trzyma_mala):
         return "mala"
-    if st_mala == "mieszany":
-        return "nieustalona"
     return "inna"
 
 
 def pewnie_co_najmniej_mala(biezacy: DaneProgow, poprzedni: DaneProgow | None, *, mala: Progi) -> bool:
-    """Czy status małej jednostki jest pewny, czyli progów małej nie przekroczono w sposób, który go odbiera.
-
-    Przy kategorii „nieustalona” bywa tak, że mikro jest niepewne, a mała pewna (aktywa przekraczają próg
-    mikro w jednym roku, a mała nie przekracza nic). Wtedy jednostka jest mała albo mikro, więc zał. 5 jest
-    właściwy, a zał. 4 nie ma pewnej podstawy. Dla niepewnej małej wynik to `False`."""
-    return _status_progu(_lata(biezacy, poprzedni), mala) == "spelnia"
-
-
-def _lata(biezacy: DaneProgow, poprzedni: DaneProgow | None) -> tuple[DaneProgow, ...]:
-    return (biezacy,) if poprzedni is None else (biezacy, poprzedni)
+    """Czy jednostka jest co najmniej mała bez znajomości statusu roku poprzedniego: progów małej nie przekroczono
+    ani w tym roku, ani w poprzedzającym. Wtedy mała jednostka trzyma się albo nabywa status niezależnie od tego
+    statusu, więc zał. 5 jest właściwy, a zał. 4 nie ma pewnej podstawy."""
+    if przekroczenia(biezacy, mala) >= 2:
+        return False
+    return poprzedni is None or przekroczenia(poprzedni, mala) < 2
 
 
 def obowiazek_badania(poprzedni: DaneProgow | None, badanie: Progi) -> bool:
