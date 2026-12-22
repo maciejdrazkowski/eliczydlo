@@ -3490,6 +3490,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """„Zaplanuj zmianę profilu" — CZYNNOŚĆ ODDZIELNA
     od `zapisz_profil_podatkowy`, nie tryb edycji istniejącego wiersza:
@@ -3514,6 +3515,7 @@ def zaplanuj_zmiane_profilu_podatkowego(
         wplaty_ryczaltu=wplaty_ryczaltu,
         zaliczki_sposob=zaliczki_sposob,
         posrednik_art2pkt25b=posrednik_art2pkt25b,
+        podstawa_przejscia=podstawa_przejscia,
     )
 
 

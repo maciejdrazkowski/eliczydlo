@@ -2398,6 +2398,7 @@ def zaplanuj_zmiane_profilu(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    podstawa_przejscia: str | None = None,
 ) -> WynikZapisuProfilu:
     """`Zaplanuj zmianę profilu` — domyka bieżący otwarty
     profil dniem POPRZEDZAJĄCYM `obowiazuje_od_tekst` i zakłada nowy.
@@ -2431,6 +2432,7 @@ def zaplanuj_zmiane_profilu(
             wplaty_ryczaltu=wplaty_ryczaltu,
             zaliczki_sposob=zaliczki_sposob,
             posrednik_art2pkt25b=posrednik_art2pkt25b,
+            podstawa_przejscia=podstawa_przejscia,
         )
         dziennik.zapisz(
             conn,
@@ -2442,6 +2444,7 @@ def zaplanuj_zmiane_profilu(
                 "forma_opodatkowania": forma_opodatkowania,
                 "status_vat": status_vat,
                 "czestotliwosc_jpk": czestotliwosc_jpk,
+                "podstawa_przejscia": podstawa_przejscia,
             },
         )
     ostrzezenia = _ostrzezenia_urzedu_profilu(kod_urzedu_skarbowego, nazwa_urzedu, obowiazuje_od)

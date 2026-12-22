@@ -180,6 +180,13 @@ _SPOSOBY_ZALICZEK: tuple[tuple[str, str], ...] = (
     ("uproszczone", "Uproszczone (1/12 z dochodu z zeznania)"),
 )
 _TAK_NIE: tuple[tuple[str, str], ...] = (("tak", "Tak"), ("nie", "Nie"))
+# Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–4 ustawy o VAT); kody jak w `podatki.profil`.
+_PODSTAWY_PRZEJSCIA: tuple[tuple[str, str], ...] = (
+    ("dobrowolny", "Dobrowolnie po 4 kwartałach (art. 99 ust. 4)"),
+    ("prog_zal15", "Próg załącznika nr 15 (art. 99 ust. 3c)"),
+    ("import_33a", "Import z art. 33a (art. 99 ust. 3d)"),
+    ("brak_terminala", "Brak terminala płatniczego (art. 99 ust. 3e)"),
+)
 
 
 def _wypelnij_combo(combo: QComboBox, wartosci: tuple[tuple[str, str], ...]) -> None:
@@ -238,6 +245,12 @@ class _ProfilDialog(QDialog):
         self._posrednik = QComboBox()
         _wypelnij_combo(self._posrednik, _TAK_NIE)
         self._posrednik.setCurrentIndex(-1)
+        # Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–4 ustawy o VAT). Pole ma sens tylko
+        # przy zaplanowaniu zmiany; w „Dodaj profil” zostaje puste i nie trafia do zapisu.
+        self._podstawa_przejscia = QComboBox()
+        self._podstawa_przejscia.addItem("— nie podano —", userData=None)
+        _wypelnij_combo(self._podstawa_przejscia, _PODSTAWY_PRZEJSCIA)
+        self._podstawa_przejscia.setCurrentIndex(0)
         if zmiana:
             # Przy zmianie profilu brak wyboru zostawia obecną odpowiedź.
             self._wplaty_ryczaltu.setCurrentIndex(-1)
@@ -277,6 +290,8 @@ class _ProfilDialog(QDialog):
         uklad_formularza.addRow(
             "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, 45 000 euro):", self._posrednik
         )
+        if zmiana:
+            uklad_formularza.addRow("Podstawa przejścia (powrót z kwartalnych na miesięczne):", self._podstawa_przejscia)
         uklad_formularza.addRow("Kod urzędu skarbowego:", self._kod_urzedu)
         uklad_formularza.addRow("Nazwa urzędu:", self._nazwa_urzedu)
         uklad_formularza.addRow("Adres urzędu:", self._adres_urzedu)
@@ -388,6 +403,10 @@ class _ProfilDialog(QDialog):
         # Przepis wymaga odpowiedzi tylko przy zwolnieniu. Przy innym statusie pole jest
         # nieaktywne i nic nie wysyła, więc usługa nie dostaje odpowiedzi, o którą nikt nie pyta.
         self._wylaczenia_art113.setEnabled(self.status_vat() == "zwolniony")
+
+    def podstawa_przejscia(self) -> str | None:
+        # `None` = nie podano; czy podstawa jest potrzebna, rozstrzyga usługa (powrót przed 4 kwartałami).
+        return self._podstawa_przejscia.currentData()
 
     def wylaczenia_art113(self) -> tuple[str, ...] | None:
         if not self._wylaczenia_art113.isEnabled():
@@ -1317,6 +1336,7 @@ class EkranProfilePodatkowe(QWidget):
             wplaty_ryczaltu=dialog.wplaty_ryczaltu(),
             zaliczki_sposob=dialog.zaliczki_sposob(),
             posrednik_art2pkt25b=dialog.posrednik(),
+            podstawa_przejscia=dialog.podstawa_przejscia(),
         )
 
     def _potwierdz_kurs(self) -> None:

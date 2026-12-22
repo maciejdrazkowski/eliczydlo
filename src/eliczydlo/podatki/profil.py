@@ -407,21 +407,60 @@ def _poczatek_serii_kwartalnej(conn: sqlite3.Connection, poczatek_otwartego: dat
         poczatek = date.fromisoformat(poprzedni[0])
 
 
+#: Podstawy powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–3e i ust. 4 ustawy o VAT). Podstawę
+#: podaje podatnik jawnie, a program jej nie weryfikuje: nie liczy progu załącznika nr 15 ani importu,
+#: nie wie o braku terminala. Kod zapisuje się w `dziennik_zdarzen`, nie w profilu.
+PODSTAWA_DOBROWOLNA = "dobrowolny"
+PODSTAWY_OBOWIAZKOWE: dict[str, str] = {
+    "prog_zal15": "art. 99 ust. 3c: dostawy towarów z załącznika nr 15 przekroczyły 50 000 zł",
+    "import_33a": "art. 99 ust. 3d: import towarów na zasadach art. 33a ust. 1",
+    "brak_terminala": "art. 99 ust. 3e: brak zapłaty instrumentem płatniczym (art. 19a ustawy Prawo przedsiębiorców)",
+}
+PODSTAWY_POWROTU_NA_MIESIECZNE: tuple[str, ...] = (PODSTAWA_DOBROWOLNA, *PODSTAWY_OBOWIAZKOWE)
+
+
+def _opis_podstaw_obowiazkowych() -> str:
+    return "; ".join(f"{kod} ({opis})" for kod, opis in PODSTAWY_OBOWIAZKOWE.items())
+
+
 def _sprawdz_powrot_na_miesieczne(
-    conn: sqlite3.Connection, *, poczatek_otwartego: date, obowiazuje_od: date
+    conn: sqlite3.Connection,
+    *,
+    poczatek_otwartego: date,
+    obowiazuje_od: date,
+    metoda_kasowa_otwartego: bool,
+    podstawa: str | None,
 ) -> None:
-    """Powrót z kwartalnych na miesięczne przed upływem 4 kwartałów, za które składano deklaracje
-    kwartalne, nie wchodzi (art. 99 ust. 4 ustawy o VAT). Przejścia wymuszone przekroczeniem progu
-    (art. 99 ust. 3c–3e i 5) program nie rozpoznaje, więc odmawia również ich."""
+    """Powrót z kwartalnych na miesięczne. Podatnik z metodą kasową (art. 99 ust. 2) nie podlega
+    ust. 4, więc jego rezygnacja z kasowej nie czeka na 4 kwartały. Przejście obowiązkowe (ust. 3c–3e)
+    wchodzi od wskazanego kwartału bez względu na liczbę kwartałów. Dobrowolny powrót (ust. 4) wchodzi
+    dopiero po upływie 4 kwartałów z deklaracjami kwartalnymi; przed tym terminem program odmawia bez
+    podstawy albo z podstawą „dobrowolny”, podając podstawy obowiązkowe."""
+    if metoda_kasowa_otwartego:
+        if podstawa == PODSTAWA_DOBROWOLNA:
+            raise NieprawidloweDaneError(
+                "Podstawa „dobrowolny” (art. 99 ust. 4 ustawy o VAT) nie dotyczy podatnika z metodą kasową: "
+                "ust. 4 obejmuje tylko podatników z ust. 3. Zostaw podstawę pustą albo podaj obowiązkową: "
+                f"{_opis_podstaw_obowiazkowych()}.", kod="podatki.profil"
+            )
+        return
+    if podstawa in PODSTAWY_OBOWIAZKOWE:
+        return
     kwartal = _pierwszy_dzien_kwartalu(_poczatek_serii_kwartalnej(conn, poczatek_otwartego))
     najwczesniej = date(kwartal.year + 1, kwartal.month, 1)
-    if obowiazuje_od < najwczesniej:
-        raise NieprawidloweDaneError(
-            f"Powrót z kwartalnych na miesięczne od {obowiazuje_od.isoformat()} jest możliwy najwcześniej "
-            f"od {najwczesniej.isoformat()}: art. 99 ust. 4 ustawy o VAT pozwala wrócić po upływie 4 kwartałów, "
-            "za które składano deklaracje kwartalne. Program nie rozpoznaje przejścia wymuszonego progiem "
-            "(art. 99 ust. 3c–3e i 5) i również je odmawia.", kod="podatki.profil"
-        )
+    if obowiazuje_od >= najwczesniej:
+        return
+    wstep = (
+        "Dobrowolny powrót (art. 99 ust. 4) przed tym terminem nie wchodzi. "
+        if podstawa == PODSTAWA_DOBROWOLNA
+        else "Bez podstawy program nie zgaduje, czy przejście jest obowiązkowe. "
+    )
+    raise NieprawidloweDaneError(
+        f"Powrót z kwartalnych na miesięczne od {obowiazuje_od.isoformat()} jest możliwy najwcześniej "
+        f"od {najwczesniej.isoformat()}. {wstep}Przed tym terminem przejście wchodzi tylko z podstawy "
+        "obowiązkowej, którą podajesz jawnie (w CLI --podstawa-przejscia, w oknie i na stronie pole "
+        f"„Podstawa przejścia”): {_opis_podstaw_obowiazkowych()}.", kod="podatki.profil"
+    )
 
 
 def zaplanuj_zmiane(
@@ -440,6 +479,7 @@ def zaplanuj_zmiane(
     wplaty_ryczaltu: str | None = None,
     zaliczki_sposob: str | None = None,
     posrednik_art2pkt25b: bool | None = None,
+    podstawa_przejscia: str | None = None,
 ) -> int:
     """Domyka bieżący OTWARTY profil dniem POPRZEDZAJĄCYM `obowiazuje_od`
     i zakłada nowy, otwarty — jedna operacja, jedna transakcja (`core
@@ -454,12 +494,29 @@ def zaplanuj_zmiane(
     poprzedni profil dniem PRZED nowym początkiem, więc miesiące sprzed
     `obowiazuje_od` zostają objęte starym profilem: zmiana nie wpływa na
     dane i rozliczenia zakończonych miesięcy."""
+    if podstawa_przejscia is not None and podstawa_przejscia not in PODSTAWY_POWROTU_NA_MIESIECZNE:
+        raise NieprawidloweDaneError(
+            f"Nieznana podstawa przejścia „{podstawa_przejscia}”. Dopuszczalne: "
+            f"{', '.join(PODSTAWY_POWROTU_NA_MIESIECZNE)}.", kod="podatki.profil"
+        )
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
         otwarty = conn.execute(
             "SELECT id, obowiazuje_od, status_vat, czestotliwosc_jpk, forma_opodatkowania, wplaty_ryczaltu, "
-            "zaliczki_sposob, posrednik_art2pkt25b FROM profil_podatkowy WHERE obowiazuje_do IS NULL"
+            "zaliczki_sposob, posrednik_art2pkt25b, metoda_kasowa FROM profil_podatkowy WHERE obowiazuje_do IS NULL"
         ).fetchone()
+        powrot = (
+            otwarty is not None
+            and otwarty["czestotliwosc_jpk"] == "kwartalna"
+            and czestotliwosc_jpk == "miesieczna"
+            and otwarty["status_vat"] == "czynny"
+            and status_vat == "czynny"
+        )
+        if podstawa_przejscia is not None and not powrot:
+            raise NieprawidloweDaneError(
+                "Podstawa przejścia dotyczy tylko powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–4 "
+                "ustawy o VAT); ta zmiana jej nie ma.", kod="podatki.profil"
+            )
         # Brak odpowiedzi to „bez zmian”: sposób wpłat obowiązuje cały rok (art. 44 ust. 6c PIT, art. 21 ust. 1b
         # ustawy o ryczałcie), więc zmiana urzędu w środku roku nie może go po cichu przestawić na miesięczny.
         if otwarty is not None:
@@ -491,14 +548,13 @@ def zaplanuj_zmiane(
                 nowa=czestotliwosc_jpk,
                 obowiazuje_od=obowiazuje_od,
             )
-            if (
-                otwarty["czestotliwosc_jpk"] == "kwartalna"
-                and czestotliwosc_jpk == "miesieczna"
-                and otwarty["status_vat"] == "czynny"
-                and status_vat == "czynny"
-            ):
+            if powrot:
                 _sprawdz_powrot_na_miesieczne(
-                    conn, poczatek_otwartego=poczatek_otwartego, obowiazuje_od=obowiazuje_od
+                    conn,
+                    poczatek_otwartego=poczatek_otwartego,
+                    obowiazuje_od=obowiazuje_od,
+                    metoda_kasowa_otwartego=bool(otwarty["metoda_kasowa"]),
+                    podstawa=podstawa_przejscia,
                 )
             conn.execute(
                 "UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE id = ?",

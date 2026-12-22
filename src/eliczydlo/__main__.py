@@ -38,7 +38,7 @@ from eliczydlo.kpir.reguly import RegulaZakupu, zdanie_propozycji
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import status_vat as podatki_status_vat
 from eliczydlo.podatki import wplaty as podatki_wplaty
-from eliczydlo.podatki.profil import WYLACZENIA_ART113_UST13, jpk_kwartalny
+from eliczydlo.podatki.profil import PODSTAWY_POWROTU_NA_MIESIECZNE, WYLACZENIA_ART113_UST13, jpk_kwartalny
 from eliczydlo.zlozenia.model import (
 
     KANALY as ZLOZENIA_KANALY,
@@ -3800,6 +3800,7 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
             wplaty_ryczaltu=args.wplaty_ryczaltu,
             zaliczki_sposob=args.zaliczki,
             posrednik_art2pkt25b=_metoda_kasowa_z_argumentu(args.posrednik),
+            podstawa_przejscia=args.podstawa_przejscia,
         )
     except (NieprawidloweDaneError, PodatkiError) as e:
         print(f"BŁĄD: {e}")
@@ -3811,6 +3812,8 @@ def _polecenie_podatki_profil_zaplanuj_zmiane(args: argparse.Namespace) -> int:
         "Poprzedni otwarty profil zamknięty dniem poprzedzającym — rozliczenia "
         "zakończonych miesięcy się nie zmieniają."
     )
+    if args.podstawa_przejscia is not None:
+        print(f"Podstawa przejścia: {args.podstawa_przejscia} (zapisana w dziennik_zdarzen).")
     for ostrzezenie in wynik.ostrzezenia:
         print(f"OSTRZEŻENIE: {ostrzezenie}")
     conn.close()
@@ -18845,6 +18848,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     profil_zaplanuj.add_argument(
         "--metoda-kasowa", default=None, choices=["tak", "nie"],
         help="metoda kasowa (art. 21 ust. 1 ustawy o VAT): tak albo nie; wymagana tylko przy kwartalnym JPK",
+    )
+    profil_zaplanuj.add_argument(
+        "--podstawa-przejscia", default=None, choices=list(PODSTAWY_POWROTU_NA_MIESIECZNE),
+        help=(
+            "powrót z kwartalnych na miesięczne: dobrowolny (art. 99 ust. 4 ustawy o VAT, po 4 kwartałach "
+            "z deklaracjami kwartalnymi) albo obowiązkowa: prog_zal15 (ust. 3c), import_33a (ust. 3d), "
+            "brak_terminala (ust. 3e); przed upływem 4 kwartałów wymagana obowiązkowa"
+        ),
     )
     profil_zaplanuj.add_argument(
         "--zaliczki", default=None, choices=["miesieczne", "kwartalne", "uproszczone"],

@@ -168,6 +168,78 @@ def test_zapisz_drugi_raz_bez_zaplanuj_zmiane_odmawia(repo, capsys):
     assert "BŁĄD" in capsys.readouterr().out
 
 
+_ZAPISZ_KWARTALNA = (
+    "podatki", "profil", "zapisz",
+    "--od", "2026-01-01",
+    "--forma-opodatkowania", "liniowy",
+    "--status-vat", "czynny",
+    "--czestotliwosc-jpk", "kwartalna",
+    "--metoda-kasowa", "nie",
+    "--kod-urzedu-skarbowego", "1435",
+    "--nazwa-urzedu", "US Test",
+    "--adres-urzedu", "ul. Testowa 1",
+)
+
+
+def _zaplanuj_miesieczna_od_lipca(*podstawa: str) -> tuple[str, ...]:
+    return (
+        "podatki", "profil", "zaplanuj-zmiane",
+        "--od", "2026-07-01",
+        "--forma-opodatkowania", "liniowy",
+        "--status-vat", "czynny",
+        "--czestotliwosc-jpk", "miesieczna",
+        "--kod-urzedu-skarbowego", "1435",
+        "--nazwa-urzedu", "US Test",
+        "--adres-urzedu", "ul. Testowa 1",
+        *podstawa,
+    )
+
+
+def test_powrot_po_dwoch_kwartalach_bez_podstawy_odmawia_i_wymienia_podstawy(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNA) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, *_zaplanuj_miesieczna_od_lipca())
+
+    wyjscie = capsys.readouterr().out
+    assert kod == 1
+    assert "BŁĄD" in wyjscie
+    assert "najwcześniej od 2027-01-01" in wyjscie
+    for podstawa in ("prog_zal15", "import_33a", "brak_terminala"):
+        assert podstawa in wyjscie
+
+
+def test_powrot_po_dwoch_kwartalach_z_podstawa_progu_przechodzi_i_trafia_do_dziennika(repo, capsys):
+    import json
+
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNA) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, *_zaplanuj_miesieczna_od_lipca("--podstawa-przejscia", "prog_zal15"))
+
+    assert kod == 0
+    assert "Podstawa przejścia: prog_zal15" in capsys.readouterr().out
+    cfg, conn = _polacz(repo)
+    try:
+        dane_po = conn.execute(
+            "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'profil_podatkowy_zmiana_zaplanowana' "
+            "ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    assert json.loads(dane_po)["podstawa_przejscia"] == "prog_zal15"
+
+
+def test_powrot_po_dwoch_kwartalach_dobrowolnie_odmawia(repo, capsys):
+    assert _uruchom(repo, *_ZAPISZ_KWARTALNA) == 0
+    capsys.readouterr()
+
+    kod = _uruchom(repo, *_zaplanuj_miesieczna_od_lipca("--podstawa-przejscia", "dobrowolny"))
+
+    assert kod == 1
+    assert "Dobrowolny powrót" in capsys.readouterr().out
+
+
 def test_zaplanuj_zmiane_domyka_poprzedni_profil_bez_wplywu_na_przeszlosc(repo):
     """Sedno, nie dodatek: zmiana formy opodatkowania od nowej daty
     nie ma nadpisywać stanu bieżącego ani cofać się do zamkniętych

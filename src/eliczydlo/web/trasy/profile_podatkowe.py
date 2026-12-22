@@ -49,6 +49,13 @@ SPOSOBY_ZALICZEK = (
     ("uproszczone", "Uproszczone (1/12 z dochodu z zeznania)"),
 )
 TAK_NIE = (("tak", "Tak"), ("nie", "Nie"))
+#: Podstawa powrotu z kwartalnych na miesięczne (art. 99 ust. 3c–4 ustawy o VAT); kody jak w `podatki.profil`.
+PODSTAWY_PRZEJSCIA = (
+    ("dobrowolny", "Dobrowolnie po 4 kwartałach (art. 99 ust. 4)"),
+    ("prog_zal15", "Próg załącznika nr 15 (art. 99 ust. 3c)"),
+    ("import_33a", "Import z art. 33a (art. 99 ust. 3d)"),
+    ("brak_terminala", "Brak terminala płatniczego (art. 99 ust. 3e)"),
+)
 
 
 def _metoda_z_formularza(wartosc: str) -> bool | None:
@@ -200,6 +207,7 @@ def profile_podatkowe(request: Request) -> Response:
             "token_podstawa": operacje.nowy_token(),
             "sposoby_zaliczek": SPOSOBY_ZALICZEK,
             "tak_nie": TAK_NIE,
+            "podstawy_przejscia": PODSTAWY_PRZEJSCIA,
             "token_kasowe_zawieszenie": operacje.nowy_token(),
             "kolumny_postepowan": KOLUMNY_POSTEPOWAN,
             "postepowania": postepowania,
@@ -447,6 +455,7 @@ def zaplanuj(
     wplaty_ryczaltu: str = Form(""),
     zaliczki_sposob: str = Form(""),
     posrednik: str = Form(""),
+    podstawa_przejscia: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> list[str]:
         uzupelnij(
@@ -473,6 +482,7 @@ def zaplanuj(
             wplaty_ryczaltu=wplaty_ryczaltu.strip() or None,
             zaliczki_sposob=zaliczki_sposob.strip() or None,
             posrednik_art2pkt25b=_metoda_z_formularza(posrednik),
+            podstawa_przejscia=podstawa_przejscia.strip() or None,
         )
         return [f"Zaplanowano zmianę profilu: nowy profil nr {wynik.profil_id}.", *wynik.ostrzezenia]
 
