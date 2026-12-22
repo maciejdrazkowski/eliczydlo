@@ -157,10 +157,17 @@ def stawka(status: str, na_dzien: date) -> Decimal:
     return rejestr_regul.wartosc(stawka_klucz(status), na_dzien)
 
 
-def podatek_ryczaltu_grosze(podstawa_grosze: int, status: str, na_dzien: date) -> int:
-    """Należny ryczałt w groszach, zaokrąglony do pełnych złotych (art. 28o, ten sam sposób co PIT-8AR)."""
-    surowy = Decimal(podstawa_grosze) / 100 * stawka(status, na_dzien)
-    return int(surowy.quantize(Decimal("1"), rounding=ROUND_HALF_UP)) * 100
+def _zaokragl_do_zlotych(wartosc: Decimal) -> int:
+    """Pełne złote, połówki w górę (art. 63 § 1 Ordynacji podatkowej)."""
+    return int(wartosc.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+
+
+def podatek_okresu_grosze(podstawa_okresu_grosze: int, status: str, na_dzien: date) -> int:
+    """Należny ryczałt okresu w groszach: podstawa okresu (miesiąc albo rok uchwały) zaokrąglona do pełnych
+    złotych, a od niej podatek zaokrąglony do pełnych złotych (art. 28o i art. 63 § 1 OP). Pozycjom okresu
+    przypisuje się udział w tej kwocie, nie liczy się ich osobno."""
+    podstawa_zl = _zaokragl_do_zlotych(Decimal(podstawa_okresu_grosze) / 100)
+    return _zaokragl_do_zlotych(Decimal(podstawa_zl) * stawka(status, na_dzien)) * 100
 
 
 def pomniejszenie_pit_grosze(cit_grosze: int, udzial_bps: int, status: str, na_dzien: date) -> int:

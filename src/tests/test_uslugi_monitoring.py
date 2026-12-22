@@ -18,6 +18,7 @@ import pytest
 
 from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core.transakcja import aktywna
+from eliczydlo.podatki import rejestr_regul
 from eliczydlo.uslugi import monitoring, skrzynka
 from tests.conftest import kontekst_testowy
 from tests.test_uslugi_skrzynka import cfg, conn  # noqa: F401 — fikstury `cfg`, `conn`
@@ -249,25 +250,51 @@ def test_jdg_dostaje_pozycje_kalendarza_w_dniu_kontrolnym(jdg, rejestr_do_konca_
     assert brak.stan == "brak"
 
 
-def test_spolka_nie_dostaje_kalendarza(spolka, rejestr_do_konca_2027):
-    """Tor księgowy rozstrzyga usługa: spółka ma pusty stan, pusty wykaz braków,
-    raport „nie dotyczy" i odmowę potwierdzenia. Ta sama data co w teście JDG."""
+def test_spolka_dostaje_publikacje_czytana_przez_place(spolka, rejestr_do_konca_2027):
+    """Lista płac spółki czyta minimalne wynagrodzenie (wspólny tor), więc rozporządzenie jest w jej
+    kalendarzu. Obwieszczenie o kwocie zdrowotnej dotyczy osoby fizycznej i spółki nie obejmuje.
+    Data jak w teście JDG: 16.09.2027 brak na 2028 r., odmowa od 01.01.2028, a treść pozycji mówi
+    też o liście płac. Przed poprawką spółka miała pusty stan i pustą skrzynkę dla tej publikacji."""
     rejestr_do_konca_2027()
     dzien = date(2027, 9, 16)
 
-    assert monitoring.stan_kalendarza(spolka.conn, cfg=spolka.cfg, dzisiaj=dzien) == ()
-    assert monitoring.braki(spolka.conn, cfg=spolka.cfg, dzisiaj=dzien) == ()
-    assert monitoring.raport_kalendarza(spolka.conn, cfg=spolka.cfg, dzisiaj=dzien)[-1].startswith(
-        "Kalendarz nie dotyczy spółki"
+    stan = monitoring.stan_kalendarza(spolka.conn, cfg=spolka.cfg, dzisiaj=dzien)
+    assert {s.identyfikator for s in stan} == {ROZPORZADZENIE_2027}
+    brak = _brak(monitoring.braki(spolka.conn, cfg=spolka.cfg, dzisiaj=dzien), ROZPORZADZENIE_2027)
+    assert brak.stan == "brak"
+    assert brak.termin_odmowy == date(2028, 1, 1)
+    assert [k.klucz for k in brak.brakujace] == [rejestr_regul.MINIMALNE_WYNAGRODZENIE]
+    assert brak.brakujace[0].co == "progu odsetek za zwłokę w ZUS oraz liczenia list płac"
+    assert any(
+        wiersz.startswith("Spółka: w kalendarzu tylko publikacje")
+        for wiersz in monitoring.raport_kalendarza(spolka.conn, cfg=spolka.cfg, dzisiaj=dzien)
     )
+    pozycje = skrzynka.skrzynka_pracy(spolka.cfg, spolka.conn, dzisiaj=dzien).pozycje
+    assert ROZPORZADZENIE_2027 in {p.identyfikator for p in pozycje}
 
     with pytest.raises(NieprawidloweDaneError) as blad:
         monitoring.potwierdz(
-            spolka.conn, ROZPORZADZENIE_2027, cfg=spolka.cfg, dzisiaj=dzien,
+            spolka.conn, OBWIESZCZENIE_2027, cfg=spolka.cfg, dzisiaj=dzien,
             kontekst=kontekst_testowy("potwierdzenie przeglądu kalendarza", nip=spolka.nip),
         )
     assert blad.value.kod == "monitoring.pozycja_nieaktualna"
-    assert spolka.conn.execute("SELECT count(*) FROM monitoring_potwierdzenia").fetchone()[0] == 0
+
+    monitoring.potwierdz(
+        spolka.conn, ROZPORZADZENIE_2027, cfg=spolka.cfg, dzisiaj=dzien,
+        kontekst=kontekst_testowy("potwierdzenie przeglądu kalendarza", nip=spolka.nip),
+    )
+    assert spolka.conn.execute("SELECT count(*) FROM monitoring_potwierdzenia").fetchone()[0] == 1
+
+
+def test_klucze_wspolne_kalendarza_to_klucze_listy_plac():
+    """Klucz oznaczony jako wspólny musi być w zbiorze, który skrzynka uznaje za wspólny (czyta go
+    lista płac obu form). Inaczej spółka dostałaby pozycję, której płace nie czytają, albo
+    brakowałoby pozycji, którą płace czytają. Płace czytają z kalendarza tylko minimalne wynagrodzenie
+    (`place/obliczenia.py`, `uslugi/place.py`)."""
+    wspolne = {k.klucz for pub in monitoring.KALENDARZ for k in pub.klucze if k.wspolny}
+
+    assert wspolne == {rejestr_regul.MINIMALNE_WYNAGRODZENIE}
+    assert wspolne <= skrzynka._KLUCZE_WSPOLNE
 
 
 def test_skrzynka_pokazuje_pozycje_kalendarza_z_terminem_odmowy(conn, cfg, rejestr_do_konca_2027):  # noqa: F811

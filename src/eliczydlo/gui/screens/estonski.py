@@ -137,6 +137,8 @@ class EkranEstonski(QWidget):
         self._data_wypelnienia.setPlaceholderText("RRRR-MM-DD, po końcu roku")
         self._przycisk_cit8e = QPushButton("Przygotuj CIT-8E")
         self._etykieta_cit8e = QLabel()
+        # Ostrzeżenia ostatniej zapisanej pozycji podstawy (np. zysk bez ksiąg); znikają przy zmianie podmiotu.
+        self._ostrzezenia: tuple[str, ...] = ()
         self._etykieta_cit8e.setWordWrap(True)
         self._otworz_plik = PrzyciskPlikuSerwera(watek, self, nazwa_rodzaju="plik XML CIT-8E")
 
@@ -322,6 +324,8 @@ class EkranEstonski(QWidget):
         if id_polecenia == _POL_STAN:
             self._pokaz_stan(wynik)
             return
+        if id_polecenia == _POL_PODSTAWA:
+            self._ostrzezenia = tuple(wynik.ostrzezenia)  # type: ignore[attr-defined]
         if id_polecenia == _POL_CIT8E:
             plik = opis_pliku(wynik.sciezka, tryb_zdalny=self._watek.tryb_zdalny)  # type: ignore[attr-defined]
             self._etykieta_cit8e.setText(f"Zapisano {plik}. Plik przeszedł schemat MF, ale nie został wysłany.")
@@ -380,6 +384,7 @@ class EkranEstonski(QWidget):
                 f"ryczałt {formatuj_kwote(kwota_groszy(p.ryczalt_grosze))}, "
                 f"zapłacono {formatuj_kwote(kwota_groszy(p.zaplacono_grosze))}, wpłata do {p.termin_wplaty.isoformat()}"
             )
+        linie.extend(f"UWAGA: {ostrzezenie}" for ostrzezenie in self._ostrzezenia)
         self._wynik.setPlainText("\n".join(linie))
 
     def _blad(self, id_polecenia: object, wyjatek: BaseException) -> None:
@@ -396,6 +401,7 @@ class EkranEstonski(QWidget):
         pokaz_blad_domenowy(self, wyjatek)
 
     def _podmiot_zmieniony(self, entity_id: str) -> None:
+        self._ostrzezenia = ()
         self._wynik.setPlainText("")
         for pole in self._warunki.values():
             pole.setChecked(False)

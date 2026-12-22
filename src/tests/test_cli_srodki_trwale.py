@@ -507,6 +507,15 @@ def test_wpisy_zbycia_podaja_id_dla_przychod_z_wpisu(repo, capsys, grupa):
     _remanent(repo)
     conn = db.polacz(repo / "dane" / "k.db")
     try:
+        faktura_id = db.wymagany_lastrowid(
+            conn.execute(
+                "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy, "
+                "sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres, tryb_vat, netto, vat, brutto, status) "
+                "VALUES ('FV/2026/4', 2026, 4, '2026-08-20', '2026-08-20', '1122003017', '1234567890', "
+                "'Nabywca sp. z o.o.', 'ul. Testowa 1', 'vat', '3000.00', '690.00', '3690.00', 'przyjeta')"
+            )
+        )
+        conn.commit()
         wpis = kpir_model.zaksieguj_przychod(
             conn,
             rok=2026,
@@ -518,7 +527,7 @@ def test_wpisy_zbycia_podaja_id_dla_przychod_z_wpisu(repo, capsys, grupa):
             opis="Faktura FV/2026/4",
             kwota_netto=Decimal("3000"),
             nip_pracodawcow=[],
-            zrodlo_id=4,
+            zrodlo_id=faktura_id,
         )
     finally:
         conn.close()
@@ -527,7 +536,7 @@ def test_wpisy_zbycia_podaja_id_dla_przychod_z_wpisu(repo, capsys, grupa):
     assert _uruchom(repo, *grupa, "wpisy-zbycia") == 0
 
     wyjscie = capsys.readouterr().out
-    assert f"[{wpis}] 2026-08  bez numeru  faktura z programu  Faktura FV/2026/4" in wyjscie
+    assert f"[{wpis}] 2026-08  FV/2026/4  faktura z programu  Faktura FV/2026/4" in wyjscie
     assert "dostępne 3000,00 zł" in wyjscie
 
 

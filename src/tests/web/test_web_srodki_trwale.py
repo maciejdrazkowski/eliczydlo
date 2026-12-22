@@ -221,6 +221,7 @@ def test_zbycie_sprzedazy_z_faktury_wskazuje_wpis_kpir_z_listy(klient, konto, ze
         kwota_netto=Decimal("1500"),
         nip_pracodawcow=[],
         zrodlo_id=3,
+        nr_dowodu="FV/2026/3",
     )
     csrf = zaloguj(klient, zegar)
     strona = klient.get(f"/srodki-trwale?id={srodek}")

@@ -74,6 +74,46 @@
     </select></p>
     {{ pole("obowiazuje_do", "Ostatni dzień udziału, RRRR-MM-DD", "", typ="text", podpowiedz="RRRR-MM-DD", prefiks="zakoncz-") }}
   {% endcall %}
+  {% call formularz("/wspolnicy-spolki/usun", "wynik-wspolnicy-usun", token_usun, "Usuń wpis wspólnika (pomyłka)") %}
+    <p class="pole"><label for="usun-wspolnik">Wspólnik</label>
+    <select id="usun-wspolnik" name="wspolnik_id" required>
+      {% for wspolnik in wspolnicy %}
+      <option value="{{ wspolnik.id }}">{{ wspolnik.etykieta }}</option>
+      {% endfor %}
+    </select></p>
+    <p class="przypis">Usunięcie zostawia ślad w dzienniku. Program odmawia, gdy wspólnik ma zaliczki zapisane w tym roku.</p>
+  {% endcall %}
+  {% else %}
+  <p>Najpierw dopisz wspólnika.</p>
+  {% endif %}
+</section>
+<section aria-labelledby="naglowek-skladki">
+  <div class="karta-naglowek"><h2 id="naglowek-skladki">Składki wspólnika za miesiąc</h2></div>
+  <p class="przypis">Składki społeczne i zdrowotna zapłacone za miesiąc odlicza zaliczka od dochodu (art. 30c ust. 2 ustawy o PIT). Za każdy miesiąc od stycznia do liczonego trzeba wpisać składki, także zero.</p>
+  {% if wspolnicy %}
+  {% if skladki %}
+  <table>
+    <thead><tr><th>Miesiąc</th><th>Społeczne</th><th>Zdrowotna</th></tr></thead>
+    <tbody>
+    {% for s in skladki %}
+    <tr><td>{{ s.miesiac }}</td><td>{{ s.spoleczne }}</td><td>{{ s.zdrowotna }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% elif miesiac %}
+  <p>Za rok {{ miesiac[:4] }} nie ma wpisanych składek wybranego wspólnika.</p>
+  {% endif %}
+  {% call formularz("/wspolnicy-spolki/skladki", "wynik-wspolnicy-skladki", token_skladki, "Zapisz składki wspólnika za miesiąc") %}
+    <p class="pole"><label for="skladki-wspolnik">Wspólnik</label>
+    <select id="skladki-wspolnik" name="wspolnik_id" required>
+      {% for wspolnik in wspolnicy %}
+      <option value="{{ wspolnik.id }}"{% if wspolnik.id == poprawka.id %} selected{% endif %}>{{ wspolnik.etykieta }}</option>
+      {% endfor %}
+    </select></p>
+    {{ pole("miesiac", "Miesiąc, RRRR-MM", miesiac, typ="text", podpowiedz="RRRR-MM", prefiks="skladki-") }}
+    {{ pole("spoleczne", "Składki społeczne zapłacone za miesiąc, zł (np. 1234,56)", "", typ="text", prefiks="skladki-") }}
+    {{ pole("zdrowotna", "Składka zdrowotna zapłacona za miesiąc, zł (0 też wpisz)", "", typ="text", prefiks="skladki-") }}
+  {% endcall %}
   {% else %}
   <p>Najpierw dopisz wspólnika.</p>
   {% endif %}
@@ -94,7 +134,9 @@
       {% endfor %}
       </tbody>
     </table>
-    <p>{{ zastrzezenie }}</p>
+    {% for z in zaliczki %}
+    <p>{{ z.nazwa }}: {{ z.odliczenia }}</p>
+    {% endfor %}
     {% else %}
     <p>Za {{ miesiac }} nie ma zapisanych zaliczek wspólników.</p>
     {% endif %}

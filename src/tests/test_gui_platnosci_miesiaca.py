@@ -30,8 +30,12 @@ from eliczydlo.gui import polecenia
 from eliczydlo.gui.screens.platnosci_miesiaca import (
     _ETYKIETY_STATUSU,
     _INDEKS_KOD_QR,
+    _INDEKS_KWOTA,
     _INDEKS_NAZWA,
     _INDEKS_ODBIORCA,
+    _INDEKS_RACHUNEK,
+    _INDEKS_TERMIN,
+    _INDEKS_ZAPLACONO,
     _POL_PLATNOSCI,
     EkranPlatnosciMiesiaca,
 )
@@ -459,9 +463,62 @@ def test_przycisk_kod_qr_zapisuje_png_i_pokazuje_podglad(qtbot, tmp_path, pomost
         plik = tmp_path / "biezace" / "2026" / "przelewy" / f"{OKRES}-qr-przelew-vat.png"
         assert pokazane[0].tryb_zdalny is False
         assert pokazane[0].wynik.sciezka == plik
+        # Faktura 1000,00 zł netto + 23 % VAT: 230,00 zł (bez wpłat, więc kod niesie pełną kwotę).
+        assert pokazane[0].wynik.kwota == Decimal("230.00")
         assert plik.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
         # przycisk wrócił do stanu aktywnego po zapisie
         assert przycisk.isEnabled()
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def _wplac_vat_okresu(cfg, sciezka_bazy) -> None:
+    """Wpłata VAT 80,00 zł za `OKRES` przez tę samą usługę co okno (reszta: 230,00 − 80,00 = 150,00 zł)."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        uslugi_podatki.zapisz_wplate(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy(),
+            rodzaj="vat",
+            data_tekst="2026-09-25",
+            okres=OKRES,
+            kwota_tekst="80",
+            uwagi="",
+        )
+    finally:
+        conn.close()
+
+
+def test_ekran_pokazuje_reszte_wplate_i_termin_vat(qtbot, tmp_path, pomost_zadan):
+    """VAT za sierpień 2026: faktura 1000,00 zł netto, VAT 230,00 zł, wpłacono 80,00 zł (liczone ręcznie).
+    Kolumna „Kwota do zapłaty” ma 150,00 zł, „Zapłacono” 80,00 zł, termin 25.09.2026 (dzień 25 następnego
+    miesiąca), rachunek to mikrorachunek firmy, a „Zarejestrowano” 80,00 zł, bo PIT i składka nie mają wpłat."""
+    from eliczydlo.podatki import mikrorachunek as podatki_mikrorachunek
+
+    cfg, watek, sciezka_bazy = _uruchom_watek(qtbot, pomost_zadan, tmp_path)
+    try:
+        _zasiej_vat_okresu(sciezka_bazy)
+        _wplac_vat_okresu(cfg, sciezka_bazy)
+        ekran = EkranPlatnosciMiesiaca(cfg, watek)
+        qtbot.addWidget(ekran)
+        _pokaz_i_czekaj(qtbot, ekran)
+
+        wiersz_vat = next(
+            w for w in range(ekran._tabela.rowCount()) if ekran._tabela.item(w, _INDEKS_NAZWA).text() == "VAT"
+        )
+
+        def komorka(kolumna: int) -> str:
+            return ekran._tabela.item(wiersz_vat, kolumna).text()
+
+        assert komorka(_INDEKS_KWOTA) == "150,00 zł"
+        assert komorka(_INDEKS_ZAPLACONO) == "80,00 zł"
+        assert komorka(_INDEKS_TERMIN) == "2026-09-25"
+        assert komorka(_INDEKS_RACHUNEK) == podatki_mikrorachunek.numer_z_odstepami(cfg.firma_nip)
+        assert ekran._etykieta_zarejestrowano.text() == "Zarejestrowano: 80,00 zł"
     finally:
         watek.zatrzymaj()
         watek.wait()
