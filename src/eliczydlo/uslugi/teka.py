@@ -1,7 +1,8 @@
 """Teka dla księgowej: ZIP z jednym miesiącem księgowości.
 
 W środku są DOWODY, nie raporty: PDF i XML każdej faktury sprzedaży miesiąca
-(oryginał to XML z KSeF, PDF jego wizualizacja), XML każdej faktury zakupu z rejestru
+(oryginał to XML z KSeF, PDF jego wizualizacja; faktury odrzucone przez KSeF i robocze
+wypadają na listę braków), XML każdej faktury zakupu z rejestru
 zakupu (PDF zakupu program nie trzyma), rejestry VAT sprzedaży
 i zakupu za okres w CSV oraz wygenerowany JPK_V7M tego okresu, jeśli
 istnieje. Do tego `spis.csv` z sumą kontrolną SHA-256 każdego pliku —
@@ -54,10 +55,18 @@ class _Wpis:
     rodzaj: str
 
 
+#: Statusy faktury sprzedaży, których teka nie bierze, z powodem na liście braków. Odrzucona
+#: przez KSeF nie istnieje w KSeF (jej zastępcza ma własny numer), robocza nie poszła do KSeF.
+_STATUSY_POZA_TEKA = {
+    "odrzucona": "odrzucona przez KSeF, nie wchodzi do teki",
+    "robocza": "robocza, nie wysłana do KSeF, nie wchodzi do teki",
+}
+
+
 def _faktury_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3.Row]:
     conn.row_factory = sqlite3.Row
     return conn.execute(
-        "SELECT id, numer, sciezka_xml, sciezka_pdf FROM faktura_sprzedazy "
+        "SELECT id, numer, status, sciezka_xml, sciezka_pdf FROM faktura_sprzedazy "
         "WHERE substr(data_wystawienia, 1, 7) = ? "
         "ORDER BY data_wystawienia, numer",
         (okres,),
@@ -69,6 +78,9 @@ def _wpisy_faktur(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], li
     braki: list[str] = []
     for w in _faktury_okresu(conn, okres):
         numer: str = w["numer"]
+        if w["status"] in _STATUSY_POZA_TEKA:
+            braki.append(f"faktura {numer}: {_STATUSY_POZA_TEKA[w['status']]}")
+            continue
         for rodzaj, rozszerzenie, sciezka in (
             ("faktura XML", "xml", w["sciezka_xml"]),
             ("faktura PDF", "pdf", w["sciezka_pdf"]),
