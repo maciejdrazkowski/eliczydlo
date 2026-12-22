@@ -451,6 +451,15 @@ def test_rozliczenie_ma_tytul_i_liste_odliczonych_zaliczek(tmp_path, monkeypatch
     assert "FAKTURA ROZLICZENIOWA" in teksty
     assert "ODLICZONE ZALICZKI" in teksty
     assert any(t.startswith("ZAL/2026/1 z dnia") for t in teksty)
+    # Zamówienie 3000,00 netto + VAT 690,00 = 3690,00; zaliczka 1230,00 brutto (VAT 230,00).
+    # Do zapłaty 3690,00 - 1230,00 = 2460,00: netto 3000,00 - 1000,00 = 2000,00, VAT 690,00 - 230,00 = 460,00.
+    # Bez odliczenia kafel pokazałby 3 690,00 zamiast 2 460,00, a zaliczka zniknęłaby z wydruku.
+    tekst = [t.replace("\u202f", " ") for t in teksty]
+    kafel = tekst.index("DO ZAPŁATY")
+    assert "2 460,00" in tekst[kafel:kafel + 3]
+    assert "2 000,00" in tekst
+    assert "460,00" in tekst
+    assert "1 230,00 PLN" in tekst
 
 
 def test_rozliczenie_podaje_numer_ksef_zaliczki_pod_jej_wierszem(tmp_path, monkeypatch):
