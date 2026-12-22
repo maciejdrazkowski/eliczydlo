@@ -934,6 +934,15 @@ class NaliczonyPrzedUtrata:
     #: `None` dla zakupu z datą wpływu i dla zakupu bez niej.
     dzien_obowiazku: date | None = None
 
+    @property
+    def dzien_tekst(self) -> str:
+        """Dzień zakupu do kolumny tabeli w oknie i na stronie: wpływ, a przy samonaliczeniu dzień obowiązku."""
+        if self.data_wplywu is not None:
+            return self.data_wplywu.isoformat()
+        if self.dzien_obowiazku is not None:
+            return f"obowiązek {self.dzien_obowiazku.isoformat()}"
+        return "brak daty"
+
     def zdanie(self) -> str:
         if self.dzien_obowiazku is not None:
             wplyw = f"obowiązek {self.dzien_obowiazku.isoformat()}"

@@ -530,6 +530,8 @@ def test_dostawa_art17_z_czerwca_jest_na_liscie_a_z_pazdziernika_nie_wchodzi_do_
     assert [w.faktura_zakupu_id for w in wiersze] == [czerwiec]
     assert wiersze[0].dowod == "DE-0001"
     assert wiersze[0].dzien_obowiazku == date(2026, 6, 10)
+    # Okno i strona pokazują ten napis w kolumnie dnia.
+    assert wiersze[0].dzien_tekst == "obowiązek 2026-06-10"
     assert wiersze[0].data_wplywu is None
     assert wiersze[0].vat == Decimal("2300.00")
     assert pazdziernik not in [w.faktura_zakupu_id for w in wiersze]
