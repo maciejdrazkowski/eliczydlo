@@ -690,8 +690,7 @@ def test_korekta_profilu_startuje_wartosciami_zapisanego_profilu(qtbot, watek_go
     assert dialog.nazwa_urzedu() == "Urząd Skarbowy testowy"
     assert dialog.zaliczki_sposob() == "kwartalne"
     assert dialog.posrednik() is False
-    # Metody kasowej korekta nie zmienia, więc okno nie zbiera jej z powrotem.
-    assert dialog.metoda_kasowa() is None
+    assert dialog.metoda_kasowa() is True
 
 
 def test_dialog_nowe_wybory_startuja_bez_odpowiedzi(qtbot):
