@@ -329,7 +329,7 @@ class EkranKorespondencjiUrzedu(QWidget):
             i.data_doreczenia.isoformat() if i.data_doreczenia else "brak",
             podatki_ordynacja.opis_stanu_interpretacji(i),
             podatki_ordynacja.opis_milczenia(i),
-            i.ochrona_do.isoformat() if i.ochrona_do else "bez zmiany",
+            podatki_ordynacja.opis_ochrony(i),
             podatki_ordynacja.opis_uniewaznienia(i.uniewazniono, i.powod_uniewazniania),
         ]
 

@@ -269,6 +269,10 @@ def skrzynka(request: Request) -> Response:
             }
             for z in polecenia.lista_zawieszen(kon.cfg, kon.conn, kontekst=kon.kontekst("skrzynka: zawieszenia"))
         ]
+        zdarzenia_do_wycofania = [
+            {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
+            for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
+        ]
         pozycje = [p for p in dane.pozycje if kategoria == WSZYSTKIE or p.kategoria == kategoria]
         widoki = []
         for p in pozycje:
@@ -291,6 +295,11 @@ def skrzynka(request: Request) -> Response:
                     "potwierdz_pkd": p.identyfikator == uslugi_skrzynka.IDENTYFIKATOR_PKD,
                 }
             )
+        # Zdarzenia czyta się przy otwartym połączeniu: `strona_ekranu` poniżej działa już po zamknięciu `with`.
+        zdarzenia_do_wycofania = [
+            {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
+            for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
+        ]
     return strona_ekranu(
         request,
         kon,
@@ -316,10 +325,7 @@ def skrzynka(request: Request) -> Response:
             "token_pkd": operacje.nowy_token(),
             "token_zdarzenie": operacje.nowy_token(),
             "token_wycofanie": operacje.nowy_token(),
-            "zdarzenia_do_wycofania": [
-                {"id": str(wpis_id), "tekst": f"{zdarzenie.rodzaj} z {zdarzenie.data.isoformat()}"}
-                for wpis_id, zdarzenie in polecenia.zdarzenia_podmiotu_z_id(kon.cfg, kon.conn)
-            ],
+            "zdarzenia_do_wycofania": zdarzenia_do_wycofania,
             "token_likwidacja": operacje.nowy_token(),
             "token_zawieszenie": operacje.nowy_token(),
             "token_ogloszenie": operacje.nowy_token(),

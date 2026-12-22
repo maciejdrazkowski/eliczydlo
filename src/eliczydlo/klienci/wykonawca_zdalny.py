@@ -276,7 +276,7 @@ def znacznik_swiezosci(conn: sqlite3.Connection) -> str:
 
 def _otworz_do_odczytu(sciezka: Path) -> sqlite3.Connection:
     """Połączenie `mode=ro`, bez WAL i bez zapisu (`db.polacz` pisze)."""
-    conn = sqlite3.connect(f"{sciezka.as_uri()}?mode=ro", uri=True, isolation_level=None)
+    conn = sqlite3.connect(f"{sciezka.resolve().as_uri()}?mode=ro", uri=True, isolation_level=None)
     conn.execute("PRAGMA query_only = 1")
     return conn
 
