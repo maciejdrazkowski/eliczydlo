@@ -65,6 +65,17 @@ def _saldo(conn: sqlite3.Connection, konto: str) -> Decimal:
     return Decimal(grosze) / 100
 
 
+def _wiersz_rejestru_vat(conn: sqlite3.Connection, faktura_id: int) -> tuple[str, Decimal, Decimal]:
+    """Wiersz `rejestr_vat_sprzedaz` faktury: okres, netto i VAT stawki 23 % (k_19, k_20). Faktura ma jeden wiersz."""
+    wiersze = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE faktura_sprzedazy_id = ?",
+        (faktura_id,),
+    ).fetchall()
+    assert len(wiersze) == 1, wiersze
+    okres, netto, vat = wiersze[0]
+    return okres, Decimal(str(netto)), Decimal(str(vat))
+
+
 def _wn_rowna_ma(conn: sqlite3.Connection) -> None:
     """Suma po wszystkich zapisach (Wn minus Ma) to zero: każdy dekret i każde storno się bilansuje."""
     suma = conn.execute(
@@ -133,6 +144,9 @@ def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef)
     assert _saldo(conn, "221") == Decimal("-115.00")
     assert _saldo(conn, "700") == Decimal("0")
     assert korekta.dekrety_dodatkowe == ()
+    # Rejestr VAT: korekta niesie różnicę. Ręcznie, 23 %: netto 1000,00 − 500,00 = −500,00; VAT 230,00 − 115,00 = −115,00;
+    # okres to miesiąc wystawienia korekty (TypKorekty=2): 2027-04.
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-04", Decimal("-500.00"), Decimal("-115.00"))
     _sprawdz_bilans(conn)
 
     xml = korekta.wystawienie.sciezka_xml.read_bytes()
@@ -201,6 +215,8 @@ def test_korekta_roz_storno_domyka_rozrachunek_i_otwiera_nowy(spolka, ksef) -> N
     assert _saldo(conn, "221") == Decimal("-207.00")
     assert _saldo(conn, "700") == Decimal("-900.00")
     assert _saldo(conn, _KONTO_ODBIORCY) == Decimal("492.00")
+    # Rejestr VAT: ręcznie, 23 %: netto 1000,00 − 900,00 = −100,00; VAT 230,00 − 207,00 = −23,00; okres 2027-04.
+    assert _wiersz_rejestru_vat(conn, korekta.wystawienie.faktura_id) == ("2027-04", Decimal("-100.00"), Decimal("-23.00"))
     _sprawdz_bilans(conn)
 
     xml = korekta.wystawienie.sciezka_xml.read_bytes()

@@ -128,4 +128,11 @@ def test_cli_koryguj_zal_spolki_sukces_wypisuje_dekrety(spolka_pliki, monkeypatc
     assert _saldo(conn, "130") == Decimal("615.00")
     assert _saldo(conn, "201") == Decimal("-500.00")
     assert _saldo(conn, "221") == Decimal("-115.00")
+    # Rejestr VAT (k_19 netto, k_20 VAT, 23 %): ręcznie 1000,00 − 500,00 = −500,00 i 230,00 − 115,00 = −115,00; okres 2027-04.
+    wiersze = conn.execute(
+        "SELECT okres, k_19, k_20 FROM rejestr_vat_sprzedaz WHERE dowod_sprzedazy = ?", ("FK/2027/1",)
+    ).fetchall()
+    assert [(okres, Decimal(str(netto)), Decimal(str(vat))) for okres, netto, vat in wiersze] == [
+        ("2027-04", Decimal("-500.00"), Decimal("-115.00"))
+    ]
     conn.close()
