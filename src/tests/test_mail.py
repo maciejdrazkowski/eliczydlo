@@ -132,7 +132,7 @@ def _dodaj_fakture(
 
 def _wpisy_dziennika(conn: sqlite3.Connection) -> list[str]:
     return [
-        str(w["operacja"])
+        str(w[0])
         for w in conn.execute(
             "SELECT operacja FROM dziennik_zdarzen ORDER BY id"
         ).fetchall()
