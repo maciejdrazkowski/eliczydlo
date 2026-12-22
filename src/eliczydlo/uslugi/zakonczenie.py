@@ -101,18 +101,11 @@ def _wymagaj_zakonczenia(cfg: Konfiguracja) -> date:
     return koniec
 
 
-def _forma_na_1_stycznia(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int) -> str | None:
-    """Forma z profilu na 1 stycznia `rok`, tak jak w `uslugi.skrzynka._forma_zeznania`: zeznanie za `rok` wg tej
-    formy. `None`, gdy profilu nie ma; program nie zgaduje formy."""
-    profil = podatki_profil.na_dzien_albo_brak(conn, podatki_profil.dni_okresu(f"{rok}-01", cfg.data_rozpoczecia)[0])
-    return None if profil is None else profil.forma_opodatkowania
-
-
 def _zdanie_o_zeznaniu(cfg: Konfiguracja, conn: sqlite3.Connection, koniec: date, termin: date) -> str:
     """Zeznanie roczne za rok zakończenia i JPK. Nazwa zeznania to forma z profilu, JPK_EWP dla ryczałtu. Bez
     profilu zdanie mówi, że forma jest nieznana."""
     rok = koniec.year
-    forma = _forma_na_1_stycznia(cfg, conn, rok)
+    forma = podatki_profil.forma_na_1_stycznia(conn, rok, cfg.data_rozpoczecia)
     if forma is None:
         return (
             f"Zeznanie roczne za {rok}: forma opodatkowania nieznana (brak profilu na 1.01.{rok}), program nie podaje "
