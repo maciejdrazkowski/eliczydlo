@@ -656,16 +656,16 @@ def test_zakonczenie_umowy_w_dra_to_odmowa_z_okresem(conn, kontekst, tmp_path):
     assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do is None
 
 
-def test_zakonczenie_umowy_w_ostatnim_dniu_okresu_dra_to_odmowa(conn, kontekst, tmp_path):
-    # Umowa od ostatniego dnia okresu DRA już ten okres obejmuje.
+def test_zakonczenie_umowy_w_ostatnim_dniu_okresu_dra_przechodzi(conn, kontekst, tmp_path):
+    # Umowa od 31 stycznia w styczniu obejmuje tylko ten dzień. Zamknięcie 31 stycznia nie zmienia
+    # niczego w DRA za styczeń, bo znika dopiero 1 lutego.
     cfg = _cfg(tmp_path)
     umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-31")
     _zlozenie_dra(conn, "2026-01")
-    with pytest.raises(NieprawidloweDaneError, match="2026-01"):
-        uslugi_place.zakoncz_umowe_placowa(
-            cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-01-31"
-        )
-    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do is None
+    uslugi_place.zakoncz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-01-31"
+    )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == date(2026, 1, 31)
 
 
 def test_zakonczenie_umowy_od_dnia_po_okresie_dra_przechodzi(conn, kontekst, tmp_path):
@@ -695,6 +695,115 @@ def test_zakonczenie_stopy_w_dra_to_odmowa_z_okresem(conn, kontekst, tmp_path):
             cfg, conn, kontekst=kontekst, stopa_id=stopa_id, obowiazuje_do_tekst="2026-02-28"
         )
     assert uslugi_place.lista_stop_wypadkowych(conn)[0].obowiazuje_do is None
+
+
+def test_zakonczenie_umowy_otwartej_po_dra_przechodzi(conn, kontekst, tmp_path):
+    # Umowa od 1 stycznia bez końca, DRA za marzec. Zamknięcie 30 czerwca usuwa tylko dni od 1 lipca,
+    # więc marzec zostaje taki sam i zamknięcie przechodzi.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    _zlozenie_dra(conn, "2026-03")
+    uslugi_place.zakoncz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, umowa_id=umowa_id, obowiazuje_do_tekst="2026-06-30"
+    )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == date(2026, 6, 30)
+
+
+def test_zakonczenie_stopy_otwartej_po_dra_przechodzi(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    stopa_id = uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    _zlozenie_dra(conn, "2026-03")
+    uslugi_place.zakoncz_stope_wypadkowa(
+        cfg, conn, kontekst=kontekst, stopa_id=stopa_id, obowiazuje_do_tekst="2026-06-30"
+    )
+    assert uslugi_place.lista_stop_wypadkowych(conn)[0].obowiazuje_do == date(2026, 6, 30)
+
+
+def test_korekta_umowy_z_nowym_koncem_po_dra_przechodzi(conn, kontekst, tmp_path):
+    # Te same pola, tylko nowa data końca 30 czerwca: w DRA za marzec nic się nie zmienia.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    _zlozenie_dra(conn, "2026-03")
+    uslugi_place.skoryguj_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        umowa_id=umowa_id,
+        rodzaj="umowa_o_prace",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst="2026-06-30",
+        wynagradzany=True,
+        kod_tytulu="011000",
+        kup="podstawowe",
+        pit2=False,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        wymiar_etatu="1/1",
+        pit2_platnikow=1,
+        wniosek_31c=False,
+    )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do == date(2026, 6, 30)
+
+
+def test_korekta_umowy_zmiany_wymiaru_z_nowym_koncem_po_dra_to_odmowa(conn, kontekst, tmp_path):
+    # Wymiar 1/2 zamiast 1/1 zmienia pole w każdym miesiącu trwania umowy, więc marzec w DRA też.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2026-01-01")
+    _zlozenie_dra(conn, "2026-03")
+    with pytest.raises(NieprawidloweDaneError, match="2026-03"):
+        uslugi_place.skoryguj_umowe_placowa(
+            cfg,
+            conn,
+            kontekst=kontekst,
+            umowa_id=umowa_id,
+            rodzaj="umowa_o_prace",
+            obowiazuje_od_tekst="2026-01-01",
+            obowiazuje_do_tekst="2026-06-30",
+            wynagradzany=True,
+            kod_tytulu="011000",
+            kup="podstawowe",
+            pit2=False,
+            ppk="nie_uczestniczy",
+            dobrowolne_chorobowe=False,
+            wymiar_etatu="1/2",
+            pit2_platnikow=1,
+            wniosek_31c=False,
+        )
+    assert uslugi_place.lista_umow_placowych(conn)[0].obowiazuje_do is None
+
+
+def test_korekta_stopy_z_nowym_koncem_po_dra_przechodzi(conn, kontekst, tmp_path):
+    cfg = _cfg(tmp_path)
+    stopa_id = uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    _zlozenie_dra(conn, "2026-03")
+    uslugi_place.skoryguj_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        stopa_id=stopa_id,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst="2026-06-30",
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    stopa = uslugi_place.lista_stop_wypadkowych(conn)[0]
+    assert (stopa.stopa, stopa.obowiazuje_do) == ("1.67", date(2026, 6, 30))
 
 
 def test_student_konczy_sie_w_dniu_26_urodzin_to_odmowa(conn, kontekst, tmp_path):
