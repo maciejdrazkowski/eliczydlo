@@ -5554,20 +5554,20 @@ def _pozycje_wywozu(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkr
 
 
 def _korekta_ewidencji_zlozona(conn: sqlite3.Connection, korekta: rv_przemieszczenia.KorektaEwidencjiWdt) -> bool:
-    """Czy po dowodzie złożono JPK_V7K za kwartał miesiąca obowiązku, czyli czy korekta ewidencji już poszła do
-    urzędu. Złożenie przed dowodem się nie liczy: wtedy nie niosło 0 % dla tej dostawy."""
-    pierwszy, ostatni = korekta.kwartal
+    """Czy po dowodzie złożono JPK_V7K za miesiąc obowiązku, czyli czy korekta ewidencji już poszła do urzędu.
+    Plik niesie ewidencję tylko swojego miesiąca, więc złożenie za inny miesiąc kwartału nic tu nie zamyka. Złożenie
+    przed dowodem też się nie liczy: wtedy nie niosło 0 % dla tej dostawy."""
     wiersz = conn.execute(
-        f"SELECT 1 FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK_V7K}) AND okres BETWEEN ? AND ? "
+        f"SELECT 1 FROM v_zlozenie WHERE ({zlozenia_model.WARUNEK_JPK_V7K}) AND okres = ? "
         "AND status <> 'odrzucone' AND zlozono >= ? LIMIT 1",
-        (pierwszy, ostatni, korekta.dowod.isoformat()),
+        (korekta.okres, korekta.dowod.isoformat()),
     ).fetchone()
     return wiersz is not None
 
 
 def _pozycje_korekt_ewidencji_wdt(conn: sqlite3.Connection) -> tuple[PozycjaSkrzynki, ...]:
     """Kwartalnik: WDT z przemieszczenia, dowód po terminie ewidencji za miesiąc obowiązku, przed terminem deklaracji
-    kwartału. Pozycja jak korekta faktury z `brakujace_wywozu`; znika po złożeniu JPK_V7K za kwartał po dowodzie."""
+    kwartału. Pozycja jak korekta faktury z `brakujace_wywozu`; znika po złożeniu JPK_V7K za ten miesiąc po dowodzie."""
     return tuple(
         PozycjaSkrzynki(
             identyfikator=f"korekta-ewidencji-wdt:{k.okres}:{k.dowod_sprzedazy}",

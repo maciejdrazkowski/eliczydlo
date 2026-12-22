@@ -1107,35 +1107,32 @@ class KorektaEwidencjiWdt:
     okres: str
     wartosc: Decimal
     dowod: date
-    #: Pierwszy i ostatni miesiąc kwartału, w którym leży `okres`: zakres złożeń JPK_V7K za ten kwartał.
-    kwartal: tuple[str, str]
 
 
-def _granice_kwartalu(okres: str) -> tuple[str, str]:
-    """Pierwszy i ostatni miesiąc (`RRRR-MM`) kwartału, w którym leży `okres`."""
-    poczatek = int(okres[5:7]) - (int(okres[5:7]) - 1) % 3
-    return f"{okres[:4]}-{poczatek:02d}", f"{okres[:4]}-{poczatek + 2:02d}"
+def _ostatni_miesiac_kwartalu(okres: str) -> str:
+    """Ostatni miesiąc (`RRRR-MM`) kwartału, w którym leży `okres`."""
+    miesiac = int(okres[5:7])
+    return f"{okres[:4]}-{miesiac + (-miesiac) % 3:02d}"
 
 
 def korekty_ewidencji_wdt(conn: sqlite3.Connection) -> tuple[KorektaEwidencjiWdt, ...]:
     """WDT z przemieszczenia, które kwartalny podatnik koryguje w ewidencji JPK_V7K za miesiąc obowiązku: dowód po
     terminie tej ewidencji i nie później niż termin deklaracji kwartału. Dowód przed terminem ewidencji nic nie cofa,
     a po terminie deklaracji kwartału wraca korektą z `wykazania` (art. 42 ust. 12a ustawy o VAT). Skrzynka pokazuje te
-    korekty, dopóki po dowodzie nie złożono JPK_V7K za kwartał."""
+    korekty, dopóki po dowodzie nie złożono JPK_V7K za miesiąc obowiązku."""
     wynik: list[KorektaEwidencjiWdt] = []
     for numer, okres, _data, _kraj, _nr_vat, wartosc_tekst, _stawka, dowod_data in conn.execute(_SQL_WDT).fetchall():
         if dowod_data is None or not rv_nabycie.okres_kwartalny(conn, okres):
             continue
         dowod = date.fromisoformat(dowod_data)
-        kwartal = _granice_kwartalu(okres)
-        if rv_nabycie.termin_deklaracji(okres) < dowod <= rv_nabycie.termin_deklaracji(kwartal[1]):
+        termin_kwartalu = rv_nabycie.termin_deklaracji(_ostatni_miesiac_kwartalu(okres))
+        if rv_nabycie.termin_deklaracji(okres) < dowod <= termin_kwartalu:
             wynik.append(
                 KorektaEwidencjiWdt(
                     dowod_sprzedazy=numer,
                     okres=okres,
                     wartosc=Decimal(wartosc_tekst),
                     dowod=dowod,
-                    kwartal=kwartal,
                 )
             )
     return tuple(wynik)

@@ -1671,18 +1671,20 @@ def test_kwartalny_dowod_po_ewidencji_daje_korekte_w_uwadze_i_w_skrzynce(cfg_i_b
     assert "20000.00 zł" in pozycje[0].zdanie
 
 
-def test_korekta_ewidencji_znika_po_zlozeniu_jpk_v7k_za_kwartal_po_dowodzie(cfg_i_baza):
-    """Ta sama dostawa co wyżej. JPK_V7K za II kwartał złożony 20.06.2027, czyli po dowodzie z 10.06.2027: korekta jest
-    w urzędzie, więc pozycja znika ze skrzynki."""
+def test_korekta_ewidencji_znika_dopiero_po_zlozeniu_jpk_v7k_za_jej_miesiac(cfg_i_baza):
+    """Ta sama dostawa co wyżej, dowód 10.06.2027. Plik za maj złożony 20.06.2027 niesie ewidencję maja, więc korekta
+    kwietnia zostaje w skrzynce. Znika po złożeniu JPK_V7K za kwiecień."""
     cfg, conn = cfg_i_baza
     oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
     _wdt(cfg, conn)
     _dowod(conn, data=date(2027, 6, 10))
     assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 6, 11))) == 1
 
-    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-06-20", okres="2027-06")
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-06-20", okres="2027-05")
+    assert len(_korekty_ewidencji_skrzynki(conn, date(2027, 6, 21))) == 1
 
-    assert _korekty_ewidencji_skrzynki(conn, date(2027, 6, 21)) == []
+    zlozenia_model.zapisz(conn, kanal="inny", rodzaj="JPK_V7K", zlozono="2027-06-22", okres="2027-04")
+    assert _korekty_ewidencji_skrzynki(conn, date(2027, 6, 23)) == []
 
 
 def test_kwartalny_dowod_przed_terminem_ewidencji_nie_daje_korekty(cfg_i_baza):
