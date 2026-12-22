@@ -12,6 +12,13 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 - Skrzynka: zaliczka CIT za ostatni miesiąc nie znika po samym złożeniu CIT-8. Przy zeznaniu odnotowanym przed zapłatą podatku zdanie podaje warunek z art. 25 ust. 1a ustawy o CIT.
 - Skrzynka: roczny PIT-8AR (do końca stycznia roku następnego, art. 42 ust. 1a PIT) jest w terminach i w Skrzynce za lata z podatkiem zryczałtowanym (zlecenia 12 %, nierezydenci, dywidendy, odsetki wspólnika). Znika po odnotowaniu złożenia.
 - Skrzynka: PIT-4R, PIT-11 i PIT-8AR przy zaprzestaniu działalności, których nie odnotowano jako złożonych, zostają w Skrzynce jako „Po terminie” po dniu zaprzestania. Złożony dokument znika.
+- Skrzynka: pozycje IFT-1R i IFT-2R za lata z wypłatami zostają po zmianie roku, aż złożenie zostanie odnotowane w rejestrze złożeń (IFT-1R za rok, IFT-2R za okres). Pytanie o wypłaty bez rezydencji podaje zakres dat wypłat, a nie rok. Osoba prawna nierezydent poza okresem obrotowym dostaje pozycję „Do decyzji” z prośbą o założenie okresu.
+- Skrzynka: korekta planowanego odpisu na ZFŚS mówi „w końcu roku”, zgodnie z terminem pozycji (31.12).
+- Skrzynka: pozycja o rachunku rozliczeniowym (art. 108e ustawy o VAT) prowadzi do ekranu „Rachunki bankowe”.
+- Spółka cywilna: miesiąc 01–12 jest sprawdzany przy zaliczkach i składkach, a zły miesiąc daje odmowę z komunikatem zamiast wyjątku.
+- Teka: lista braków nie podaje raportów kasowych ani dokumentów WEW jako brakujących w CSV, bo eksport je zawiera. WNT, import towarów i części zapłat na metodzie kasowej są w brakach. Anulowane przemieszczenia nie liczą się w brakach.
+- Rejestr VAT: usunięcie nabycia WNT albo importu zostaje w dzienniku zdarzeń z całym usuniętym wierszem.
+- VAT na metodzie kasowej: przelew z rozstrzygniętą propozycją wpisu nie blokuje ręcznej zapłaty zakupu.
 - Skrzynka: brak danych w `config.toml` (np. e-mail podatnika) pokazuje się raz, a nie za każdy z poprzednich niezamkniętych miesięcy.
 - Skrzynka: pozycja dosyłki KSeF w terminie podaje, od kiedy grozi kara z art. 106ni ustawy o VAT (od 1.01.2028), tak jak pozycja po terminie.
 - Składki za miesiąc, którego wynik rocznego limitu 30-krotności zależy od miesięcy z nieznaną podstawą, można wpisać sumą (`podatki skladka-reczna`, okno, strona): zaliczka PIT i karta liczy się z tej sumy, zamiast odmawiać do końca roku. Program nie wyznacza z sumy podstawy, bo różne podstawy dają po zaokrągleniu tę samą sumę.
