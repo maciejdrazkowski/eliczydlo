@@ -258,6 +258,26 @@ def test_ustaw_metode_tri_stan_wylacza_jpk_i_nie_zgaduje_miesiecznej(qtbot, wate
     assert ekran._przycisk_generuj_v7m.text() == "Generuj JPK_V7M"
 
 
+def test_przyciski_jpk_wylaczone_do_pokaz_rejestry_i_po_zmianie_okresu(qtbot, watek_z_profilem):
+    """Świeży ekran nie zna metody JPK, więc „Generuj” i „Podgląd” są wyłączone, zanim „Pokaż rejestry”
+    pobierze metodę z profilu. Zmiana okresu wyłącza je ponownie, bo metoda była dla innego miesiąca.
+    Dawniej klik po otwarciu ekranu dał fałszywy komunikat „Brak profilu” przy profilu poprawnym."""
+    cfg, watek = watek_z_profilem
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+    assert not ekran._przycisk_podglad_jpk.isEnabled()
+
+    _pokaz_okres(qtbot, ekran, "2026-10")
+    assert ekran._przycisk_generuj_v7m.isEnabled()
+
+    ekran._pole_okres.setText("2026-11")
+    assert not ekran._przycisk_generuj_v7m.isEnabled()
+    assert not ekran._przycisk_podglad_jpk.isEnabled()
+
+
 def test_baner_pokazuje_status_czynny_gdy_skonfigurowany(qtbot, tmp_path):
     cfg = _cfg(tmp_path, status_vat="czynny")
     sciezka_bazy = tmp_path / "test.db"

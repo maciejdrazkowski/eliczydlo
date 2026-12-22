@@ -282,6 +282,8 @@ class EkranVatJpk(QWidget):
         #: None metody nie wolno wybrać (brak profilu obejmującego cały
         #: okres). Czytana razem z rejestrami, ustawiana w `_ustaw_metode`.
         self._kwartalna: bool | None = None
+        #: Okres, za który poszło ostatnie pytanie o metodę. Odpowiedź dla innego okresu (użytkownik zmienił pole) nie ustawia metody.
+        self._okres_metody: str | None = None
         self._ostatni_wynik_v7k: WynikGeneracjiV7K | None = None
         #: Rodzaj ostatniego zlecenia JPK (podgląd albo wysyłka). Etykieta odpowiedzi
         #: czyta TEN rodzaj, a nie `self._kwartalna`: metoda może się zmienić, zanim
@@ -589,6 +591,10 @@ class EkranVatJpk(QWidget):
         # stosie (manualna pętla `QApplication.processEvents` plus
         # pytest — oba pokazywały identyczny objaw: baner trwale
         # utknięty na „Sprawdzanie statusu VAT…").
+        # Metoda JPK nie jest znana, dopóki „Pokaż rejestry” jej nie pobierze: przyciski JPK startują wyłączone,
+        # a zmiana okresu wyłącza je ponownie (metoda była dla innego miesiąca).
+        self._ustaw_metode(None)
+        self._pole_okres.textChanged.connect(self._okres_zmieniony)
         self._zapytaj_o_status_vat()
         self._zapytaj_o_prog_uzasadnienia()
 
@@ -687,9 +693,15 @@ class EkranVatJpk(QWidget):
         # ten miesiąc — czytana ZAWSZE razem z rejestrami, żeby przyciski
         # i wysyłka nie mogły być opisane innym rodzajem pliku niż ten, który
         # faktycznie powstanie.
+        self._okres_metody = okres
         self._kontekst.wyslij(
             self._watek, _POL_METODA, polecenia.stan_metody_jpk, okres
         )
+
+    def _okres_zmieniony(self, _tekst: str) -> None:
+        """Metoda dotyczy okresu, który był pokazany: zmiana pola okresu wyłącza przyciski JPK,
+        aż „Pokaż rejestry” pobierze metodę dla nowego okresu."""
+        self._ustaw_metode(None)
 
     def _ustaw_metode(self, stan: str | None) -> None:
         """Jedno miejsce opisujące ekran metodą podatnika: przyciski, tooltip
@@ -711,7 +723,7 @@ class EkranVatJpk(QWidget):
             powod = (
                 "Wyłączony: VAT za ten okres nie dotyczy podatnika."
                 if nie_dotyczy
-                else "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK."
+                else "Wyłączony, dopóki profil podatkowy nie rozstrzygnie metody JPK za wybrany okres (najpierw „Pokaż rejestry”)."
             )
             self._dodatek_metody = _NIE_DOTYCZY_HTML if nie_dotyczy else _BRAK_METODY_HTML
             self._przycisk_generuj_v7m.setText("Generuj JPK")
@@ -1145,6 +1157,8 @@ class EkranVatJpk(QWidget):
             self._odswiez_zakupy()
         elif id_polecenia == _POL_METODA:
             if wynik is not None and not isinstance(wynik, str):
+                return
+            if self._okres_metody != self._pole_okres.text().strip():
                 return
             self._ustaw_metode(wynik)
         elif id_polecenia == _POL_GENERUJ_V7M:
