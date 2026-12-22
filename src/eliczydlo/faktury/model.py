@@ -749,6 +749,7 @@ class DaneFaktury:
         self._sprawdz_nabywce_wzgledem_stawek()
         self._sprawdz_fakture_do_paragonu()
         self._sprawdz_adnotacje()
+        self._sprawdz_wyprzedzenie_wystawienia()
         if self.rozliczone_zaliczki:
             kor_roz = self.korekta is not None and self.korekta.rodzaj_korygowanej == "ROZ"
             if self.zaliczka is not None or (self.korekta is not None and not kor_roz):
@@ -952,6 +953,20 @@ class DaneFaktury:
                 raise ValueError("Zwolnienie SME (art. 113b ust. 1) wymaga trybu zwolnienia z art. 113.")
             if len(self.zwolnienie_sme_kraj) != 2 or not self.zwolnienie_sme_kraj.isupper():
                 raise ValueError(f"Kod państwa SME {self.zwolnienie_sme_kraj!r} to dwie wielkie litery.")
+
+    def _sprawdz_wyprzedzenie_wystawienia(self) -> None:
+        """Art. 106i ust. 7 ustawy o VAT: faktury nie wystawia się wcześniej niż 60. dnia przed dostawą
+        albo przed otrzymaniem zapłaty. Wyjątek z ust. 8 (okres rozliczeniowy w fakturze dla usług z art. 19a
+        ust. 5 pkt 4) program jeszcze nie obsługuje, więc odmowa dotyczy każdej faktury. Literówka w roku
+        daty sprzedaży to właśnie ten przypadek: bez tej kontroli faktura trafia do KSeF."""
+        dni = (self.data_sprzedazy - self.data_wystawienia).days
+        if dni > 60:
+            raise ValueError(
+                f"Data sprzedaży {self.data_sprzedazy.isoformat()} jest {dni} dni po dacie wystawienia "
+                f"{self.data_wystawienia.isoformat()}. Faktury nie wystawia się wcześniej niż 60. dnia przed "
+                "dostawą albo otrzymaniem zapłaty (art. 106i ust. 7 ustawy o VAT). Sprawdź datę sprzedaży "
+                "albo datę wystawienia."
+            )
 
     def _sprawdz_walute(self) -> None:
         if not re.fullmatch(r"[A-Z]{3}", self.waluta):
