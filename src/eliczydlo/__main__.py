@@ -6430,6 +6430,11 @@ def _wypisz_pozycje_dosylki(pozycje: list) -> None:
         print(f"Dosłano fakturę {wynik.numer} — status: {wynik.status}, numer KSeF: {wynik.nr_ksef}")
         if wynik.powod_odrzucenia:
             print(f"  ODRZUCONA przez KSeF: {wynik.powod_odrzucenia}")
+        if pozycja.dosylka.storno_nieudane:
+            print(
+                f"  NIE UDAŁO SIĘ zdjąć ujęcia odrzuconej faktury {wynik.numer} (id={wynik.faktura_id}): "
+                f"{pozycja.dosylka.storno_nieudane}"
+            )
         _wypisz_wizualizacje(pozycja.wizualizacja)
         if pozycja.blad_domkniecia:
             print(

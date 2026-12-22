@@ -500,6 +500,8 @@ class EkranFakturySprzedazy(QWidget):
                 zdanie += f" (pominięta: {wynik.powod_pominiecia})"
             if wynik.powod_odrzucenia:
                 zdanie += f" ({wynik.powod_odrzucenia})"
+            if wynik.storno_nieudane:
+                zdanie += f"; NIE UDAŁO SIĘ zdjąć ujęcia: {wynik.storno_nieudane}"
             wiersze.append(zdanie)
         QMessageBox.information(
             self,
