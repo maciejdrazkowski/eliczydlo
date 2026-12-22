@@ -9,3 +9,9 @@ CREATE TABLE IF NOT EXISTS jpk_nadwyzka_otwarcia (
     okres TEXT PRIMARY KEY,
     kwota TEXT NOT NULL
 );
+
+-- Czy nabycie z UE (WNT albo import art. 33a) jest środkiem trwałym: 1 tak, 0 nie. NULL to wiersz sprzed
+-- wyboru: program nie zgaduje, a JPK za jego okres odmawia do uzupełnienia (`rejestr-vat nabycie-odliczenie`).
+-- Od tego zależy, czy wiersz idzie do K_40/K_41 (środki trwałe), czy do K_42/K_43 (pozostałe).
+ALTER TABLE rejestr_vat_nabycie_towarow ADD COLUMN srodek_trwaly INTEGER
+    CHECK (srodek_trwaly IS NULL OR srodek_trwaly IN (0, 1));

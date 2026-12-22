@@ -67,6 +67,7 @@ def _wnt(conn, *, dowod: str = "DE-FV/2026/9", nr_vat: str = "DE123456789", kwot
         prawo_do_odliczenia="pelne",
         kurs=Decimal("4.30"),
         tabela_nbp="173/A/NBP/2026",
+        srodek_trwaly=False,
     )
 
 
@@ -777,6 +778,7 @@ def _wnt_kwargs(conn, *, kraj: str = "DE", nr_vat: str = "DE123456789", kurs=Dec
         kwota=Decimal("1000"),
         stawka_vat=stawka,
         prawo_do_odliczenia="pelne",
+        srodek_trwaly=False,
         kurs=kurs,
         tabela_nbp="173/A/NBP/2026" if kurs is not None else None,
     )
@@ -790,7 +792,7 @@ def test_wnt_zapisany_drugi_raz_odmawia(cfg_i_baza):
     assert blad.value.kod == "rejestr_vat.nabycie_duplikat"
 
 
-def _wnt_pln(conn, *, odliczenie: str | None, proporcja: Decimal | None = None):
+def _wnt_pln(conn, *, odliczenie: str | None, proporcja: Decimal | None = None, srodek_trwaly: bool = False):
     """WNT w PLN z 10.09.2026: 100 000 zł netto, VAT 23 % = 23 000 zł (bez kursu, bo PLN)."""
     return nabycie.zapisz_wnt(
         conn,
@@ -805,18 +807,21 @@ def _wnt_pln(conn, *, odliczenie: str | None, proporcja: Decimal | None = None):
         stawka_vat="23",
         prawo_do_odliczenia=odliczenie,
         proporcja=proporcja,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
-def test_wnt_pojazd_50_proc_daje_k43_polowe_vat(cfg_i_baza):
-    # Samochód z WNT do użytku mieszanego: 100 000 zł x 23 % = 23 000 zł VAT (K_24). Połowa z art. 86a
-    # ust. 1 ustawy o VAT to 23 000 zł x 0,5 = 11 500 zł do odliczenia (K_43). Netto do K_42 w pełnej kwocie.
+def test_wnt_pojazd_50_proc_srodek_daje_k41_polowe_vat(cfg_i_baza):
+    # Samochód (środek trwały) z WNT do użytku mieszanego: 100 000 zł x 23 % = 23 000 zł VAT (K_24).
+    # Połowa z art. 86a ust. 1 ustawy o VAT to 23 000 zł x 0,5 = 11 500 zł do odliczenia (K_41). Netto do K_40
+    # w pełnej kwocie. K_42 i K_43 puste: nabycie środka trwałego nie wchodzi do K_42/K_43.
     _cfg, conn = cfg_i_baza
-    _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+    _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
     dane = jpk_dane.zbierz(conn, _OKRES)
     assert dane.k_24 == Decimal("23000.00")
-    assert dane.k_42 == Decimal("100000.00")
-    assert dane.k_43 == Decimal("11500.00")
+    assert dane.k_40 == Decimal("100000.00")
+    assert dane.k_41 == Decimal("11500.00")
+    assert (dane.k_42, dane.k_43) == (Decimal("0"), Decimal("0"))
     assert dane.podatek_naliczony == Decimal("11500.00")
 
 
@@ -874,6 +879,7 @@ def test_usluga_wnt_pojazd_50_mapuje_na_polowe_vat(cfg_i_baza):
         waluta="PLN",
         kwota="100000",
         stawka_vat="23",
+        srodek_trwaly="nie",
         odliczenie="pojazd-50",
     )
     assert wynik.vat_do_odliczenia_pln == Decimal("11500.00")
@@ -900,6 +906,7 @@ def test_usluga_proporcja_art90_bez_obrotu_roku_poprzedniego_odmawia(cfg_i_baza)
             waluta="PLN",
             kwota="100000",
             stawka_vat="23",
+            srodek_trwaly="nie",
             odliczenie="proporcja-art90",
         )
     assert blad.value.kod == "rejestr_vat.nabycie_proporcja"
@@ -924,6 +931,7 @@ def test_usluga_proporcja_art90_z_obrotu_roku_poprzedniego_daje_udzial(cfg_i_baz
         waluta="PLN",
         kwota="100000",
         stawka_vat="23",
+        srodek_trwaly="nie",
         odliczenie="proporcja-art90",
     )
     assert wynik.vat_do_odliczenia_pln == Decimal("16100.00")
@@ -947,7 +955,7 @@ def test_wiersz_sprzed_wyboru_prawa_odmawia_jpk_tylko_za_swoj_okres(cfg_i_baza):
     assert jpk_dane.zbierz(conn, "2026-10").k_42 == Decimal("0")
     # Po uzupełnieniu JPK za okres powstaje z pełnym odliczeniem.
     uslugi_towary_ue.ustaw_odliczenie(
-        conn, kontekst=kontekst_testowy(), nabycie_id=1, odliczenie="pelne"
+        conn, kontekst=kontekst_testowy(), nabycie_id=1, odliczenie="pelne", srodek_trwaly="nie"
     )
     dane = jpk_dane.zbierz(conn, _OKRES)
     assert dane.k_43 == Decimal("989.00")
@@ -1171,6 +1179,59 @@ def _dziennik_nabycia(conn, operacja: str) -> list[tuple[dict | None, dict | Non
     ]
 
 
+def test_import_srodek_trwaly_idzie_do_k40_k41(cfg_i_baza):
+    # Import 50 000 zł (podstawa z dokumentu celnego, bez kursu), 23 % = 11 500 zł VAT (liczone ręcznie).
+    # Towar środkiem trwałym: netto do K_40, VAT do K_41; K_42 i K_43 puste.
+    _cfg, conn = cfg_i_baza
+    nabycie.zapisz_import(
+        conn,
+        dowod="PL-ZC/2026/9",
+        nazwa_dostawcy="Import Co",
+        data_dopuszczenia=date(2026, 9, 10),
+        kwota=Decimal("50000"),
+        stawka_vat="23",
+        prawo_do_odliczenia="pelne",
+        srodek_trwaly=True,
+    )
+    dane = jpk_dane.zbierz(conn, _OKRES)
+    assert (dane.k_40, dane.k_41) == (Decimal("50000.00"), Decimal("11500.00"))
+    assert (dane.k_42, dane.k_43) == (Decimal("0"), Decimal("0"))
+
+
+def test_nabycie_bez_wyboru_srodka_jpk_odmawia_z_kodem(cfg_i_baza):
+    # Wiersz sprzed migracji 0321 ma srodek_trwaly NULL: program nie zgaduje K_40/K_41 czy K_42/K_43, odmawia JPK.
+    _cfg, conn = cfg_i_baza
+    _wnt(conn)
+    conn.execute("UPDATE rejestr_vat_nabycie_towarow SET srodek_trwaly = NULL")
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        jpk_dane.zbierz(conn, _OKRES)
+    assert blad.value.kod == "rejestr_vat.nabycie_bez_srodka"
+
+
+def test_usluga_wnt_bez_wyboru_srodka_odmawia_przed_zapisem(cfg_i_baza):
+    _cfg, conn = cfg_i_baza
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_towary_ue.zapisz_wnt(
+            conn,
+            kontekst=kontekst_testowy(),
+            dowod="DE-FV/2026/79",
+            nazwa_dostawcy="Muster GmbH",
+            kraj_dostawcy="DE",
+            nr_vat_dostawcy="DE123456789",
+            data_dostawy="2026-09-10",
+            data_wystawienia="2026-09-10",
+            waluta="EUR",
+            kwota="1000",
+            stawka_vat="23",
+            odliczenie="pelne",
+            kurs="4.30",
+            tabela_nbp="173/A/NBP/2026",
+            srodek_trwaly=None,
+        )
+    assert blad.value.kod == "rejestr_vat.nabycie_srodek"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_nabycie_towarow").fetchone()[0] == 0
+
+
 def test_wnt_zostawia_wpis_dziennika_z_kwota_i_vat(cfg_i_baza):
     _cfg, conn = cfg_i_baza
 
@@ -1187,6 +1248,7 @@ def test_wnt_zostawia_wpis_dziennika_z_kwota_i_vat(cfg_i_baza):
         waluta="EUR",
         kwota="1000",
         stawka_vat="23",
+        srodek_trwaly="nie",
         odliczenie="pelne",
         kurs="4.30",
         tabela_nbp="173/A/NBP/2026",
@@ -1215,12 +1277,15 @@ def test_zmiana_odliczenia_zapisuje_wartosc_przed_i_po(cfg_i_baza):
         waluta="EUR",
         kwota="1000",
         stawka_vat="23",
+        srodek_trwaly="nie",
         odliczenie="brak",
         kurs="4.30",
         tabela_nbp="173/A/NBP/2026",
     )
 
-    uslugi_towary_ue.ustaw_odliczenie(conn, kontekst=kontekst_testowy(), nabycie_id=wynik.id, odliczenie="pelne")
+    uslugi_towary_ue.ustaw_odliczenie(
+        conn, kontekst=kontekst_testowy(), nabycie_id=wynik.id, odliczenie="pelne", srodek_trwaly="nie"
+    )
 
     wpisy = _dziennik_nabycia(conn, "rejestr_vat_nabycie_odliczenie")
     assert len(wpisy) == 1

@@ -83,6 +83,7 @@ class _Formularz:
     stawka: QComboBox
     rodzaj: QComboBox
     odliczenie: QComboBox
+    srodek: QComboBox
 
 
 def _formularz(
@@ -91,6 +92,7 @@ def _formularz(
     stawka: bool = False,
     rodzaj: bool = False,
     odliczenie: bool = False,
+    srodek: bool = False,
 ) -> _Formularz:
     """Wiersze formularza; wybór stawki albo rodzaju dowodu dokładany tylko, gdy formularz go potrzebuje."""
     widget = QWidget()
@@ -122,7 +124,15 @@ def _formularz(
         uklad.addRow(QLabel("Rodzaj dowodu"), wybor_rodzaju)
     if odliczenie:
         uklad.addRow(QLabel("Prawo do odliczenia VAT"), wybor_odliczenia)
+    # Bez domyślnego wyboru: środek trwały decyduje, czy nabycie idzie do K_40/K_41, czy do K_42/K_43.
+    wybor_srodka = QComboBox()
+    wybor_srodka.addItem("wybierz", None)
+    wybor_srodka.addItem("tak: K_40/K_41", "tak")
+    wybor_srodka.addItem("nie: K_42/K_43", "nie")
+    if srodek:
+        uklad.addRow(QLabel("Środek trwały"), wybor_srodka)
     return _Formularz(
+        srodek=wybor_srodka,
         widget=widget,
         uklad=uklad,
         pola=edycje,
@@ -221,6 +231,7 @@ class EkranVatUe(QWidget):
             ),
             stawka=True,
             odliczenie=True,
+            srodek=True,
         )
         self._przycisk_wnt = QPushButton("Zapisz WNT")
         self._przycisk_wnt.clicked.connect(self.zapisz_wnt)
@@ -237,6 +248,7 @@ class EkranVatUe(QWidget):
             ),
             stawka=True,
             odliczenie=True,
+            srodek=True,
         )
         self._przycisk_import = QPushButton("Zapisz import")
         self._przycisk_import.clicked.connect(self.zapisz_import)
@@ -274,7 +286,7 @@ class EkranVatUe(QWidget):
         self._karta_stawka = Karta("Stawka krajowa (dostawa bez dowodu w terminie)")
         self._karta_stawka.dodaj(self._stawka_krajowa.widget)
 
-        self._odliczenie_nabycia = _formularz((("Id nabycia z komunikatu odmowy JPK", "nabycie"),), odliczenie=True)
+        self._odliczenie_nabycia = _formularz((("Id nabycia z komunikatu odmowy JPK", "nabycie"),), odliczenie=True, srodek=True)
         self._przycisk_odliczenie = QPushButton("Zapisz prawo do odliczenia")
         self._przycisk_odliczenie.clicked.connect(self.ustaw_odliczenie)
         self._odliczenie_nabycia.uklad.addRow(self._przycisk_odliczenie)
@@ -387,6 +399,7 @@ class EkranVatUe(QWidget):
             f["kurs"].text().strip() or None,
             f["tabela"].text().strip() or None,
             self._wnt.odliczenie.currentData(),
+            srodek_trwaly=self._wnt.srodek.currentData(),
             opis="Nabycie WNT",
         )
 
@@ -403,6 +416,7 @@ class EkranVatUe(QWidget):
             f["kwota"].text().strip(),
             self._import.stawka.currentText(),
             self._import.odliczenie.currentData(),
+            srodek_trwaly=self._import.srodek.currentData(),
             opis="Import towarów",
         )
 
@@ -519,6 +533,7 @@ class EkranVatUe(QWidget):
             polecenia.ustaw_odliczenie_nabycia_ue,
             int(tekst),
             self._odliczenie_nabycia.odliczenie.currentData(),
+            srodek_trwaly=self._odliczenie_nabycia.srodek.currentData(),
             opis="Prawo do odliczenia nabycia",
         )
 

@@ -1073,6 +1073,14 @@ def zbierz(
         )
 
     for n in nabycia:
+        # Wiersz sprzed wyboru środka trwałego (migracja 0321): bez niego nie wiadomo, czy to K_40/K_41 czy K_42/K_43.
+        if n.srodek_trwaly is None:
+            raise NieprawidloweDaneError(
+                f"Nabycie {n.dowod} ({n.rodzaj}) z okresu {okres} nie ma informacji, czy to środek trwały, więc JPK za "
+                f"{okres} nie powstaje. Uzupełnij: rejestr-vat nabycie-odliczenie --id {n.id} "
+                "--odliczenie pelne|pojazd-50|proporcja-art90|brak --srodek-trwaly tak|nie.",
+                kod="rejestr_vat.nabycie_bez_srodka",
+            )
         # Wiersz sprzed wyboru prawa do odliczenia: bez niego nie wiadomo, czy i ile VAT wchodzi do K_43.
         # Odmowa całego okresu, bo JPK bez tego wiersza byłby cichym błędem.
         if n.prawo_do_odliczenia is None:
@@ -1096,8 +1104,12 @@ def zbierz(
                 nr_ksef=None,
                 dokument_zakupu=None,
                 imp=n.rodzaj == "IMP",
-                srodek_trwaly=False,
-                kwoty={"k_42": n.netto_pln, "k_43": n.vat_do_odliczenia_pln},
+                srodek_trwaly=n.srodek_trwaly,
+                kwoty=(
+                    {"k_40": n.netto_pln, "k_41": n.vat_do_odliczenia_pln}
+                    if n.srodek_trwaly
+                    else {"k_42": n.netto_pln, "k_43": n.vat_do_odliczenia_pln}
+                ),
                 kod_kraju_tin=n.kod_kraju_tin,
                 znacznik=znacznik_nabycia(n.rodzaj),
             )

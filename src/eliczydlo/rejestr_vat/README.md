@@ -204,9 +204,11 @@ Prawo do odliczenia VAT z nabycia wybiera człowiek przy zapisie WNT i importu (
   przechowuje proporcji, więc jedyne źródło to ten obrót.
 - `brak`: nic do K_43 (art. 88).
 
-Netto do K_42 idzie zawsze w pełnej wysokości, a do K_43 tylko odliczona część VAT, jak
-przy zakupie (`rejestr_vat.model.vat_nieodliczony`). Przy `brak` wiersz nie wchodzi do
-K_42/K_43 wcale. Podatek należny (K_24, K_26) nie zmienia się. Brak wyboru to odmowa zapisu.
+Netto idzie zawsze w pełnej wysokości, a do VAT naliczonego tylko odliczona część VAT, jak
+przy zakupie (`rejestr_vat.model.vat_nieodliczony`). Dla środka trwałego netto do K_40, VAT do K_41;
+dla pozostałych towarów netto do K_42, VAT do K_43. Wybór środka trwałego (`--srodek-trwaly tak|nie`,
+to samo w oknie i na stronie) jest obowiązkowy przy zapisie. Przy `brak` wiersz nie wchodzi do
+K_40-K_43 wcale. Podatek należny (K_24, K_26) nie zmienia się. Brak wyboru prawa albo środka to odmowa zapisu.
 
 Wiersz zakupu zapisany dla dekretu, który potem stornowano, poprawia się ponownym zadekretowaniem
 (`ksiegi dekret storno`, potem `ksiegi dekret zakup`). Prawo, proporcja i znacznik środka trwałego idą
@@ -219,8 +221,10 @@ miesiąca; deklarację kwartalną niesie plik za ostatni miesiąc kwartału. Bez
 wiersz to odmowa, bez zmiany wiersza.
 
 Wiersz zapisany przed migracją 0206 nie ma prawa do odliczenia. JPK za jego okres odmawia,
-bo bez wyboru nie wiadomo, czy i ile VAT wchodzi do K_43. Uzupełnienie:
-`rejestr-vat nabycie-odliczenie --id N --odliczenie …` (to samo w oknie i na stronie).
+bo bez wyboru nie wiadomo, czy i ile VAT wchodzi do K_43. Wiersz zapisany przed migracją 0321 nie ma
+wyboru środka trwałego (NULL), więc JPK za jego okres też odmawia, zanim cokolwiek wpisze do K_40-K_43.
+Uzupełnienie obu wyborw naraz: `rejestr-vat nabycie-odliczenie --id N --odliczenie … --srodek-trwaly tak|nie`
+(to samo w oknie i na stronie).
 Informacja VAT-UE nie zależy od prawa do odliczenia i nie odmawia z tego powodu.
 
 Stawka 23, 8 albo 5 % wynika z rodzaju towaru i wpisuje ją użytkownik; inne

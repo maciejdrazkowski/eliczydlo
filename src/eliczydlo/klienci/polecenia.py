@@ -11640,6 +11640,7 @@ def zapisz_wnt_ue(
     tabela_nbp: str | None,
     odliczenie: str | None,
     *,
+    srodek_trwaly: str | None,
     kontekst: Kontekst,
 ) -> rv_nabycie.WynikNabycia:
     """WNT z faktury dostawcy z UE: rejestr VAT (K_23/K_24, K_42/K_43 wg prawa do odliczenia) i VAT-UE grupa 2."""
@@ -11658,6 +11659,7 @@ def zapisz_wnt_ue(
         odliczenie=odliczenie,
         kurs=kurs,
         tabela_nbp=tabela_nbp,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -11671,6 +11673,7 @@ def zapisz_import_ue(
     stawka_vat: str,
     odliczenie: str | None,
     *,
+    srodek_trwaly: str | None,
     kontekst: Kontekst,
 ) -> rv_nabycie.WynikNabycia:
     """Import towarów z art. 33a: rejestr VAT (K_25/K_26, K_42/K_43 wg prawa do odliczenia)."""
@@ -11683,6 +11686,7 @@ def zapisz_import_ue(
         kwota=kwota,
         stawka_vat=stawka_vat,
         odliczenie=odliczenie,
+        srodek_trwaly=srodek_trwaly,
     )
 
 
@@ -11692,11 +11696,12 @@ def ustaw_odliczenie_nabycia_ue(
     nabycie_id: int,
     odliczenie: str | None,
     *,
+    srodek_trwaly: str | None,
     kontekst: Kontekst,
 ) -> None:
     """Prawo do odliczenia dla nabycia z UE zapisanego bez niego (sprzed wyboru przy zapisie) albo zmiana."""
     uslugi_towary_ue.ustaw_odliczenie(
-        conn, kontekst=kontekst, nabycie_id=nabycie_id, odliczenie=odliczenie
+        conn, kontekst=kontekst, nabycie_id=nabycie_id, odliczenie=odliczenie, srodek_trwaly=srodek_trwaly
     )
 
 

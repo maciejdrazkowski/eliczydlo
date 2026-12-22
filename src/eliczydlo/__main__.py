@@ -9671,10 +9671,11 @@ def _polecenie_rejestr_vat_nabycie_wnt(args: argparse.Namespace) -> int:
             odliczenie=args.odliczenie,
             kurs=args.kurs,
             tabela_nbp=args.tabela,
+            srodek_trwaly=args.srodek_trwaly,
         )
         print(
             f"WNT zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_23, K_42), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
+            f"(K_23), VAT {wynik.podatek_pln} zł (K_24), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -9697,10 +9698,11 @@ def _polecenie_rejestr_vat_nabycie_import(args: argparse.Namespace) -> int:
             kwota=args.kwota,
             stawka_vat=args.stawka,
             odliczenie=args.odliczenie,
+            srodek_trwaly=args.srodek_trwaly,
         )
         print(
             f"Import zapisany: id={wynik.id}, okres {wynik.okres}, podstawa {wynik.netto_pln} zł "
-            f"(K_25, K_42), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
+            f"(K_25), VAT {wynik.podatek_pln} zł (K_26), {wynik.opis_odliczenia}."
         )
     finally:
         conn.close()
@@ -9719,6 +9721,7 @@ def _polecenie_rejestr_vat_nabycie_odliczenie(args: argparse.Namespace) -> int:
             kontekst=_kontekst(cfg, f"rejestr-vat nabycie-odliczenie {args.id}"),
             nabycie_id=args.id,
             odliczenie=args.odliczenie,
+            srodek_trwaly=args.srodek_trwaly,
         )
         print(f"Prawo do odliczenia zapisane dla nabycia id={args.id}: {args.odliczenie}.")
     finally:
@@ -20491,6 +20494,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--kurs", default=None, help="kurs średni NBP z dnia poprzedzającego obowiązek (poza PLN)"
     )
     nabycie_wnt_parser.add_argument("--tabela", default=None, help="numer tabeli A, np. 173/A/NBP/2026")
+    nabycie_wnt_parser.add_argument(
+        "--srodek-trwaly", required=True, choices=["tak", "nie"],
+        help="czy nabycie jest środkiem trwałym: tak wchodzi do K_40/K_41, nie do K_42/K_43",
+    )
     nabycie_import_parser = rejestr_vat_sub.add_parser(
         "nabycie-import",
         help="import towarów rozliczany w deklaracji (art. 33a): K_25/K_26, K_42/K_43",
@@ -20509,6 +20516,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="prawo do odliczenia VAT: pelne; pojazd-50 (połowa VAT, art. 86a); "
         "proporcja-art90 (współczynnik z obrotu roku poprzedniego, art. 90); brak (art. 88)",
     )
+    nabycie_import_parser.add_argument(
+        "--srodek-trwaly", required=True, choices=["tak", "nie"],
+        help="czy towar jest środkiem trwałym: tak wchodzi do K_40/K_41, nie do K_42/K_43",
+    )
     nabycie_odliczenie_parser = rejestr_vat_sub.add_parser(
         "nabycie-odliczenie",
         help="prawo do odliczenia dla nabycia z UE zapisanego bez niego: bez tego JPK za jego okres odmawia",
@@ -20521,6 +20532,10 @@ def _uruchom(argv: list[str] | None = None) -> int:
         required=True,
         choices=["pelne", "pojazd-50", "proporcja-art90", "brak"],
         help="prawo do odliczenia VAT (jak przy nabycie-wnt)",
+    )
+    nabycie_odliczenie_parser.add_argument(
+        "--srodek-trwaly", required=True, choices=["tak", "nie"],
+        help="czy nabycie jest środkiem trwałym (jak przy nabycie-wnt); bez tego JPK za jego okres odmawia",
     )
     nabycie_usun_parser = rejestr_vat_sub.add_parser(
         "nabycie-usun",
