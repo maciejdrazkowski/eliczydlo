@@ -739,7 +739,7 @@ def test_pit11_przy_zaprzestaniu_tnie_terminy_wedlug_przesunietej_daty(conn: sql
     def przy_pit11(koniec: date) -> list[date]:
         return [
             d
-            for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
+            for d, opis, _polecenie in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
             if opis.startswith("PIT-11 za 2026 r. przy zaprzestaniu")
         ]
 
@@ -767,7 +767,7 @@ def test_pit11_przy_zaprzestaniu_w_niedziele_nie_przepuszcza_terminu_przesuniete
     assert uslugi_skrzynka._terminy_pit11(conn, koniec) == []
     przy = [
         d
-        for d, opis in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
+        for d, opis, _polecenie in uslugi_skrzynka._terminy_pit_przy_zaprzestaniu(conn, koniec)
         if opis.startswith("PIT-11 za 2025 r. przy zaprzestaniu")
     ]
     assert przy == [koniec]
