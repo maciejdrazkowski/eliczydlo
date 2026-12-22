@@ -51,8 +51,7 @@ def _config(tmp_path: Path) -> Path:
     return plik
 
 
-@pytest.fixture
-def jdg(tmp_path: Path):
+def _przygotuj_baze(tmp_path: Path, przychod: str):
     cfg = core_config.wczytaj(sciezka_config=_config(tmp_path))
     conn = db.polacz(cfg.sciezka("baza_danych"))
     db.migruj(conn)
@@ -80,12 +79,26 @@ def jdg(tmp_path: Path):
         nip_kontrahenta="9990001122",
         nazwa_kontrahenta="Kontrahent",
         opis="Faktura testowa",
-        kwota_netto=Decimal("150000.00"),
+        kwota_netto=Decimal(przychod),
         nip_pracodawcow=[],
     )
     for m in range(1, 13):
         zamkniecie.zamknij_miesiac(conn, f"{ROK}-{m:02d}")
     zamkniecie_roku.zapisz_remanent_koncowy(conn, rok=ROK, data_spisu=date(ROK, 12, 31), wartosc=Decimal("0"))
+    return cfg, conn
+
+
+@pytest.fixture
+def jdg(tmp_path: Path):
+    cfg, conn = _przygotuj_baze(tmp_path, "150000.00")
+    yield cfg, conn
+    conn.close()
+
+
+@pytest.fixture
+def jdg_50k(tmp_path: Path):
+    """Ten sam rok co `jdg`, ale przychód 50 000 zł: ulga na jedno dziecko mieści się w progu i w podatku."""
+    cfg, conn = _przygotuj_baze(tmp_path, "50000.00")
     yield cfg, conn
     conn.close()
 
@@ -504,3 +517,127 @@ def test_polecenie_pit36_dane_kwartalny_malzonek_daje_p_53(jdg, tmp_path: Path, 
     korzen = etree.fromstring((cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml").read_bytes())
     assert _pozycja_xml(korzen, "P_53") == "1"
     assert _pozycja_xml(korzen, "P_55") is None
+
+
+_ADRES_CLI = [
+    "--wojewodztwo", "mazowieckie", "--powiat", "Testowy", "--gmina", "Testowo",
+    "--miejscowosc", "Testowo", "--kod-pocztowy", "00-001", "--ulica", "Testowa", "--nr-domu", "1",
+]
+
+
+def _cli_pit36(plik: Path, *argumenty: str) -> list[str]:
+    return ["--config", str(plik), "podatki", *argumenty]
+
+
+def _dziecko_cli(plik: Path, *dodatki: str) -> list[str]:
+    """Dziecko przez cały rok 2026 (12 miesięcy), ulga u podatnika. Dodatki to np. `--ma-orzeczenie nie`."""
+    return _cli_pit36(
+        plik, "pit36-ulgi", "dodaj", "--rok", "2026", "--rodzaj", "dziecko", "--imie", "Jan",
+        "--nazwisko", "Testowy", "--data-urodzenia", "2015-05-01", "--miesiace", "12", "--odlicza", "podatnik",
+        *dodatki,
+    )
+
+
+def _xml_pit36_z_dysku(cfg) -> etree._Element:
+    return etree.fromstring((cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml").read_bytes())
+
+
+def test_cli_stan_inny_i_dziecko_daje_zeznanie_z_ulga(jdg_50k, tmp_path: Path, capsys):
+    # Podatnik bez małżonka, dochód 50 000 zł, dziecko przez 12 miesięcy: ulga 92,67 zł × 12 = 1 112,04 zł
+    # (art. 27f ust. 2 pkt 1 lit. b, próg 56 000 zł). Podatek 50 000 × 12 % − 3 600 = 2 400 zł,
+    # 2 400 − 1 112,04 = 1 287,96 zł, zaokrąglone do pełnych złotych: 1 288 zł.
+    plik = tmp_path / "config.toml"
+    cfg, conn = jdg_50k
+    conn.close()
+    assert main(_cli_pit36(plik, "pit36-dane", "ustaw", "--rok", "2026", *_ADRES_CLI, "--stan-cywilny", "inny")) == 0
+    assert main(_dziecko_cli(plik)) == 0, capsys.readouterr().out
+
+    assert main(_cli_pit36(plik, "pit36-xml", "--rok", "2026")) == 0, capsys.readouterr().out
+    korzen = _xml_pit36_z_dysku(cfg)
+    assert _pozycja_xml(korzen, "P_306") == "1288"
+    assert korzen.find(f".//{{{pit36_xml.NAMESPACE_PIT_O}}}P_50").text == "1112.04"
+
+
+def test_cli_dziecko_bez_stanu_cywilnego_odmawia_i_nazywa_flage(jdg_50k, tmp_path: Path, capsys):
+    plik = tmp_path / "config.toml"
+    cfg, conn = jdg_50k
+    conn.close()
+    assert main(_cli_pit36(plik, "pit36-dane", "ustaw", "--rok", "2026", *_ADRES_CLI)) == 0
+    assert main(_dziecko_cli(plik)) == 0
+
+    assert main(_cli_pit36(plik, "pit36-xml", "--rok", "2026")) == 1
+    wyjscie = capsys.readouterr().out
+    assert "--stan-cywilny malzenstwo_caly_rok" in wyjscie
+    assert not (cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36.xml").exists()
+
+
+def test_cli_malzonek_osobno_rowno_112000_daje_ulge(jdg_50k, tmp_path: Path, capsys):
+    # Podatnik 50 000 zł i małżonek rozliczający się osobno 62 000 zł: razem 112 000 zł. Próg jest włącznie
+    # (art. 27f ust. 2 pkt 1 lit. a: „nie przekroczyły”), więc ulga 1 112,04 zł jest. Podatek 2 400 zł → 1 288 zł.
+    plik = tmp_path / "config.toml"
+    cfg, conn = jdg_50k
+    conn.close()
+    assert main(_cli_pit36(
+        plik, "pit36-dane", "ustaw", "--rok", "2026", *_ADRES_CLI, "--stan-cywilny", "malzenstwo_caly_rok",
+        "--malzonek-osobno-dochod", "62000,00", "--malzonek-osobno-skladki-spoleczne", "0,00",
+    )) == 0
+    assert main(_dziecko_cli(plik)) == 0, capsys.readouterr().out
+
+    assert main(_cli_pit36(plik, "pit36-xml", "--rok", "2026")) == 0, capsys.readouterr().out
+    korzen = _xml_pit36_z_dysku(cfg)
+    assert _pozycja_xml(korzen, "P_306") == "1288"
+    assert korzen.find(f".//{{{pit36_xml.NAMESPACE_PIT_O}}}P_50").text == "1112.04"
+
+
+def test_cli_malzonek_osobno_ponad_112000_nie_daje_ulgi(jdg_50k, tmp_path: Path, capsys):
+    # 50 000 zł + 62 000,01 zł = 112 000,01 zł, ponad próg: ulga przepada w całości, podatek 2 400 zł zostaje.
+    # Dziecko z `--ma-orzeczenie nie` nie ma progu z orzeczenia, więc program nie pyta, tylko nie daje ulgi.
+    plik = tmp_path / "config.toml"
+    cfg, conn = jdg_50k
+    conn.close()
+    assert main(_cli_pit36(
+        plik, "pit36-dane", "ustaw", "--rok", "2026", *_ADRES_CLI, "--stan-cywilny", "malzenstwo_caly_rok",
+        "--malzonek-osobno-dochod", "62000,01", "--malzonek-osobno-skladki-spoleczne", "0,00",
+    )) == 0
+    assert main(_dziecko_cli(plik, "--ma-orzeczenie", "nie")) == 0, capsys.readouterr().out
+
+    assert main(_cli_pit36(plik, "pit36-xml", "--rok", "2026")) == 0, capsys.readouterr().out
+    korzen = _xml_pit36_z_dysku(cfg)
+    assert _pozycja_xml(korzen, "P_306") == "2400"
+    assert korzen.find(f".//{{{pit36_xml.NAMESPACE_PIT_O}}}P_50") is None
+
+
+def test_cli_dane_osobno_zostaja_przy_ponownym_ustaw_i_usuwaja_sie_flaga(jdg_50k, tmp_path: Path, capsys):
+    plik = tmp_path / "config.toml"
+    cfg, conn = jdg_50k
+    conn.close()
+    assert main(_cli_pit36(
+        plik, "pit36-dane", "ustaw", "--rok", "2026", *_ADRES_CLI, "--stan-cywilny", "malzenstwo_caly_rok",
+        "--malzonek-osobno-dochod", "62000,00", "--malzonek-osobno-skladki-spoleczne", "0,00",
+    )) == 0
+
+    # Ponowne `ustaw` bez pól stanu i małżonka osobno zostawia zapisane wartości (pominięta opcja nie kasuje).
+    assert main(_cli_pit36(plik, "pit36-dane", "ustaw", "--rok", "2026", *_ADRES_CLI)) == 0
+    assert main(_cli_pit36(plik, "pit36-dane", "pokaz", "--rok", "2026")) == 0
+    wyjscie = capsys.readouterr().out
+    assert "Stan cywilny: malzenstwo_caly_rok." in wyjscie
+    assert "dochód 62000.00 zł" in wyjscie
+
+    # Flaga usuwa dochód małżonka osobno; stan zostaje.
+    assert main(_cli_pit36(plik, "pit36-dane", "ustaw", "--rok", "2026", *_ADRES_CLI, "--usun-malzonka-osobno")) == 0
+    assert main(_cli_pit36(plik, "pit36-dane", "pokaz", "--rok", "2026")) == 0
+    wyjscie = capsys.readouterr().out
+    assert "Małżonek rozliczający się osobno" not in wyjscie
+    assert "Stan cywilny: malzenstwo_caly_rok." in wyjscie
+
+
+def test_dochod_malzonka_osobno_bez_skladek_odmawia_przed_zapisem(jdg_50k):
+    cfg, conn = jdg_50k
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_podatki.zapisz_dane_pit36_z_napisow(
+            cfg, conn, ROK, wojewodztwo="mazowieckie", powiat="Testowy", gmina="Testowo",
+            miejscowosc="Testowo", kod_pocztowy="00-001", nr_domu="1", ulica="Testowa",
+            stan_cywilny="malzenstwo_caly_rok", malzonek_osobno_dochod="62000,00",
+        )
+    assert blad.value.kod == "podatki.pit36_malzonek_osobno_niepelny"
+    assert _liczba_zeznan_pit36(conn) == 0

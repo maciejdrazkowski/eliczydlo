@@ -98,3 +98,10 @@ def test_formularz_nie_ma_domyslnego_typu_korekty(klient, csrf_sesji, ustawienia
     html = klient.get("/faktury-korekty").text
 
     assert re.search(r'<select id="typ_korekty"[^>]*>\s*<option value="" selected disabled>', html)
+
+
+@DWA_TORY
+def test_etykieta_terminu_mowi_kiedy_termin_jest_wymagany(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Etykieta terminu na stronie: ten sam warunek co w oknie i w adapterze (spółka: FV i ROZ, art. 19a także w JDG)."""
+    html = klient.get("/faktury-korekty").text
+    assert "Termin płatności (FV i ROZ w księgach spółki; FV i ROZ z art. 19a także w JDG)" in html

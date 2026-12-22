@@ -519,6 +519,7 @@ class EkranFakturySprzedazy(QWidget):
             return
         przypadek = dialog.przypadek()
         zakonczono = dialog.zakonczono()
+        poczatek = dialog.poczatek()
         self._zlecenia_w_locie += 1
         self._ustaw_zajety(True)
         self._kontekst.wyslij(
@@ -529,6 +530,7 @@ class EkranFakturySprzedazy(QWidget):
             opis=f"Przypadek trybu offline faktury {wiersz.numer}",
             offline_przypadek=przypadek,
             zakonczono=zakonczono,
+            poczatek=poczatek,
         )
 
     def _srodowisko_offline(self) -> None:

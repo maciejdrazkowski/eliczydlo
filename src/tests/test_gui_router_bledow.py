@@ -40,9 +40,6 @@ from eliczydlo.gui.screens.kontrahenci import _POL_SPRAWDZ
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 
-_INDEKS_KONTRAHENCI = 4
-_INDEKS_PODATKI = 6
-
 
 def _cfg(tmp_path) -> Konfiguracja:
     dane = {
@@ -108,7 +105,11 @@ def test_blad_wlasnego_polecenia_otwartego_ekranu_pokazuje_dokladnie_jedno_okno(
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
-    okno._nawigacja.setCurrentRow(_INDEKS_KONTRAHENCI)
+    ekran = okno._ekran_kontrahenci
+    okno._pokaz_ekran("kontrahenci")
+    assert okno._stos_ekranow.currentWidget() is ekran
+    ekran._ustaw_zajety(True)
+    assert not ekran._przycisk_sprawdz.isEnabled()
 
     wywolania = _licz_okna(monkeypatch)
 
@@ -117,6 +118,7 @@ def test_blad_wlasnego_polecenia_otwartego_ekranu_pokazuje_dokladnie_jedno_okno(
     qtbot.waitUntil(lambda: len(wywolania) >= 1, timeout=5000)
 
     assert len(wywolania) == 1
+    assert ekran._przycisk_sprawdz.isEnabled(), "błąd ma odblokować ekran, który wysłał polecenie"
 
 
 def test_blad_bez_wlasciciela_pokazuje_dokladnie_jedno_okno_z_okna_glownego(
@@ -152,7 +154,11 @@ def test_blad_ekranu_a_gdy_widoczny_jest_ekran_b_pokazuje_dokladnie_jedno_okno(
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
     okno = OknoGlowne(cfg, watek, stan)
     qtbot.addWidget(okno)
-    okno._nawigacja.setCurrentRow(_INDEKS_PODATKI)
+    ekran_a = okno._ekran_kontrahenci
+    okno._pokaz_ekran("podatki")
+    assert okno._stos_ekranow.currentWidget() is okno._ekran_podatki
+    ekran_a._ustaw_zajety(True)
+    assert not ekran_a._przycisk_sprawdz.isEnabled()
 
     wywolania = _licz_okna(monkeypatch)
 
@@ -161,3 +167,4 @@ def test_blad_ekranu_a_gdy_widoczny_jest_ekran_b_pokazuje_dokladnie_jedno_okno(
     qtbot.waitUntil(lambda: len(wywolania) >= 1, timeout=5000)
 
     assert len(wywolania) == 1
+    assert ekran_a._przycisk_sprawdz.isEnabled(), "ekran A ma się odblokować mimo ukrycia"
