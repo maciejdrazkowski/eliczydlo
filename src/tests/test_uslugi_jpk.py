@@ -1759,5 +1759,8 @@ def test_v7k_wynik_nieznany_zostawia_probe_otwarta_z_komunikatem(tmp_path, conn,
     assert info.value.kod == "jpk.wynik_nieznany"
     assert info.value.__cause__ is blad
     assert "NIE wysyłaj" in str(info.value)
+    #: Komenda z komunikatu musi przejść przez CLI: `--okres` i `--srodowisko` są wymagane przez parser.
+    assert "jpk zamknij-probe --okres 2026-10 --srodowisko test --przyjeta NUMER" in str(info.value)
+    assert "jpk zamknij-probe --okres 2026-10 --srodowisko test --potwierdzam-odrzucenie" in str(info.value)
     assert conn.execute("SELECT zakonczono_ts FROM proba_wysylki_jpk_v7k").fetchone()[0] is None
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7k_wysylka WHERE status = 'odrzucone'").fetchone()[0] == 0
