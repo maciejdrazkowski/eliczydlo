@@ -1008,13 +1008,10 @@ def zalaczniki_roku(
     dopuszczenie go znaczyłoby „na pewno dokument tego roku”, czyli
     dokładnie ten sam błąd, tylko z drugiej strony.
 
-    Skutek uboczny, zmierzony i odnotowany (nie naprawiany w tym
-    zadaniu, bo `gui/polecenia.py` jest poza jego zakresem):
-    `gui.polecenia.zarejestruj_zalacznik_roczny` woła `zarejestruj_plik`
-    BEZ `data_dokumentu`, więc plik dorzucony przyciskiem `⊕ Dodaj
-    załącznik` ląduje w rejestrze z `data_dokumentu IS NULL` i tej
-    listy NIE zasila. Patrz `DECYZJA PROJEKTOWA` w docstringu
-    `gui/screens/rozliczenie_roczne.py`.
+    Załącznik roczny dorzucony przyciskiem `⊕ Dodaj załącznik` dostaje
+    `data_dokumentu` równe końcowi roku (`klienci.polecenia
+    .zarejestruj_zalacznik_roczny_z_bajtow`), więc tę listę zasila. Patrz
+    `DECYZJA PROJEKTOWA` w docstringu `gui/screens/rozliczenie_roczne.py`.
 
     Sortowanie po `data_dokumentu`, rozstrzygane `id` — ta sama
     kolejność co `dokumenty.model.niezaksiegowane` i `po_encji`,

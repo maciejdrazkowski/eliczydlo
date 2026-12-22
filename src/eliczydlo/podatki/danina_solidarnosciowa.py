@@ -20,9 +20,10 @@ Program nie rozdziela wpisów na źródła w podstawie: wszystkie idą do sumy.
 
 ## Zakres: odliczenia od dochodu (art. 30h ust. 2 pkt 1)
 
-Składki społeczne z art. 26 ust. 1 pkt 2 i 2a program przyjmuje jako zero,
-bo to prawda tylko przy zbiegu tytułów 05 10. Przy innym tytule ubezpieczenia
-program odmawia (`podatki.skladki_spoleczne`). Składka zdrowotna z art. 30c
+Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a) odlicza się w kwocie zapłaconej w roku,
+wyliczonej z kartoteki ubezpieczeń (`podatki.skladki_spoleczne`). Przy zbiegu tytułów (działalność płaci
+tylko zdrowotną) składek nie ma. Przy innym tytule ubezpieczenia bez zapisanej podstawy preferencyjnej program
+odmawia; z podstawą liczy składki z tego tytułu z kartoteki. Składka zdrowotna z art. 30c
 ust. 2 pkt 2 odlicza się od dochodu liniowego, do limitu rocznego z rejestru
 reguł; to odliczenie robi `pit36l_roczny`. Od dochodu skali program jej nie
 odlicza: art. 30c ust. 2 pkt 2 lit. a obejmuje tylko działalność opodatkowaną
@@ -109,6 +110,11 @@ class DaninaSolidarnosciowa:
     #: progu: NORMALNY wynik dla jednoosobowej działalności bez umowy.
     nadwyzka: Decimal
     danina_nalezna: Decimal
+    #: Składki społeczne z działalności ZAPŁACONE w roku, już odjęte w `podstawa_dzialalnosci` (art. 26 ust. 1
+    #: pkt 2 lit. a): `odliczenie_skladek_spolecznych` z PIT-36 albo PIT-36L. Pokazuje się w tabeli wydruku.
+    skladki_spoleczne_odliczone: Decimal = Decimal("0")
+    #: Strata z lat ubiegłych odjęta od daniny (art. 30h ust. 2 pkt 1 lit. a, od 2027). Zero za 2026.
+    strata_odliczona: Decimal = Decimal("0")
 
     @property
     def czy_nalezna(self) -> bool:
@@ -205,6 +211,10 @@ def wylicz(
         stawka=stawka_daniny,
         nadwyzka=nadwyzka,
         danina_nalezna=danina_nalezna,
+        skladki_spoleczne_odliczone=pit.odliczenie_skladek_spolecznych,
+        strata_odliczona=(
+            pit.strata_odliczona if rok >= ROK_PIERWSZEJ_DANINY_ZE_STRATA else Decimal("0")
+        ),
     )
 
 
@@ -265,9 +275,12 @@ def zastrzezenia(dane: DaninaSolidarnosciowa) -> tuple[str, ...]:
         "(art. 27 ust. 9 i 9a) wchodzą do podstawy daniny (art. 30h ust. 2). Program ich nie "
         "prowadzi, więc kwota jest zaniżona, jeżeli takie dochody były.",
         strata_punkt,
-        "Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a). Program przyjmuje je "
-        "jako zero, bo przy zbiegu tytułów z umową o pracę ich nie ma. Przy innym tytule "
-        "ubezpieczenia program odmawia obliczenia i nie podaje kwoty.",
+        "Składki społeczne z działalności (art. 26 ust. 1 pkt 2 i 2a) są odliczone tylko w kwocie "
+        "zapłaconej w roku, wyliczonej z kartoteki ubezpieczeń (wiersz „Składki społeczne z działalności "
+        "odliczone w roku” w tabeli). Składki niezapłacone nie są odliczone. Przy zbiegu tytułów z umową "
+        "o pracę, gdy działalność płaci tylko zdrowotną, składek nie ma. Przy innym tytule "
+        "ubezpieczenia bez zapisanej podstawy preferencyjnej program odmawia obliczenia i nie podaje kwoty; "
+        "z podstawą liczy składki z tego tytułu z kartoteki.",
         wspolne,
         "Wpisy PIT-40A (roczne obliczenie podatku organu rentowego), PIT-11A i PIT-11 wchodzą do "
         "sumy każdy osobno, także od tego samego płatnika. Program odmawia drugiego wpisu o tym "
@@ -315,6 +328,12 @@ def formatuj_wydruk(dane: DaninaSolidarnosciowa) -> str:
         )
 
     zastrzezenia_tekst = "\n".join(f"- {punkt}" for punkt in zastrzezenia(dane))
+    # Strata z art. 9 pomniejsza podstawę daniny dopiero od daniny za 2027 (patrz `zastrzezenia`).
+    wiersz_straty = (
+        f"\n| Strata z lat ubiegłych odliczona od podstawy (art. 30h ust. 2 pkt 1 lit. a) | {_grosze(dane.strata_odliczona)} zł |"
+        if dane.rok >= ROK_PIERWSZEJ_DANINY_ZE_STRATA
+        else ""
+    )
     skladka_liniowy = (
         "\nNa liniowym odlicza się składkę zdrowotną do limitu rocznego (art. 30c ust. 2 pkt 2). "
         "Składka zdrowotna na skali: program jej nie odlicza od podstawy daniny, bo art. 30c "
@@ -333,7 +352,8 @@ DSF-1 do urzędu. Poniższe dane służą do ręcznego przepisania.
 | Pozycja | Kwota |
 |---|---|
 | Forma opodatkowania działalności | {forma_nazwa} |
-| Dochód z działalności przed zaokrągleniem, część podstawy ({pit36}, po składkach społecznych) | {_grosze(dane.podstawa_dzialalnosci)} zł |
+| Składki społeczne z działalności odliczone w roku (art. 26 ust. 1 pkt 2 lit. a, zapłacone) | {_grosze(dane.skladki_spoleczne_odliczone)} zł |
+| Dochód z działalności przed zaokrągleniem, część podstawy ({pit36}, po składkach społecznych) | {_grosze(dane.podstawa_dzialalnosci)} zł |{wiersz_straty}
 | Dochód z PIT-11 po odliczeniu składek społecznych (art. 26 ust. 1 pkt 2) | {_grosze(dane.podstawa_pit11)} zł |
 | Suma przed zaokrągleniem | {_grosze(suma)} zł |
 | Podstawa obliczenia (suma zaokrąglona do pełnych złotych, art. 63 § 1 Ordynacji) | {dane.podstawa_zrodlowa} zł |

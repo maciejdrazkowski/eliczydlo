@@ -443,3 +443,51 @@ def test_plik_serwera_pobiera_sie_z_wymuszonym_watkiem_zdalnym(
     qtbot.waitUntil(lambda: len(otwarte) == 1, timeout=10000)
     plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
     assert Path(otwarte[0]).read_bytes() == plik.read_bytes()
+
+
+def test_zmiana_wplat_uniewaznia_plik_pit36l_i_wydruk_pit36(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    """Po zapisie albo usunięciu wpłaty kwoty na ekranie są nieaktualne, a zeznania XML liczą je z tej
+    samej ewidencji. Ostatni plik PIT-36L nie może zostać z włączoną wysyłką testową, a wydruk PIT-36
+    znika razem z komunikatem, że trzeba zapisać plik ponownie."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36l
+    przycisk = ekran._przycisk_wyslij_xml
+    with qtbot.waitSignal(panel.plik_gotowy, timeout=10000):
+        panel._przycisk.click()
+    assert przycisk.isEnabled() and panel.ostatni_plik is not None
+
+    pit36 = ekran.panel_xml_pit36
+    pit36._pokaz_wynik(True)
+    assert not pit36._wydruk.isHidden()
+
+    ekran._uniewaznij_wyliczenia()
+
+    assert panel.ostatni_plik is None
+    assert not przycisk.isEnabled()
+    assert "nieaktualne" in panel._komunikat.text()
+    assert pit36._wydruk.isHidden()
+    assert "nieaktualne" in pit36._komunikat.text()
+
+
+def test_zlozony_pit36l_nie_jest_nadpisywany_zwyklym_zapisem(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    """Po odnotowanym złożeniu zwykły zapis (cel 1) jest odmawiany: plik pierwotny zostaje tym samym
+    bajtem, bez zmiany nazwy na `.nieaktualny`, a komunikat mówi, że zmianę składa się korektą."""
+    cfg, watek, ekran = _ekran(qtbot, tmp_path, pomost_zadan)
+    zamknij_watek.append(watek)
+    panel = ekran.panel_xml_pit36l
+    with qtbot.waitSignal(panel.plik_gotowy, timeout=10000):
+        panel._przycisk.click()
+    plik = cfg.sciezka("biezace") / "2026" / "deklaracje" / "2026-pit36l.xml"
+    bajty = plik.read_bytes()
+    _zloz_pit36l_2026(cfg)
+
+    panel._przycisk.click()
+    qtbot.waitUntil(lambda: "jest odnotowane jako złożone" in panel._komunikat.text(), timeout=10000)
+
+    assert plik.read_bytes() == bajty
+    assert not (plik.parent / "2026-pit36l.xml.nieaktualny").exists()

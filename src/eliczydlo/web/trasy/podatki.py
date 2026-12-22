@@ -117,7 +117,7 @@ def _widok_zaliczki(dane: Any) -> dict[str, Any]:
             ("Zaliczka narastająco", kwota(w.zaliczka_narastajaco)),
             ("Zaliczka należna za poprzednie miesiące", kwota(w.zaliczki_nalezne_wczesniej)),
         ],
-        "do_zaplaty": f"{kwota_do_przelewu(w.zaliczka_biezaca)} {WALUTA}",
+        "do_zaplaty": f"{kwota_do_przelewu(w.zaliczka_do_zaplaty)} {WALUTA}",
         "skladki_spoleczne": dane.skladki_spoleczne_wyjasnienie,
         "zastrzezenie_skladka": dane.zastrzezenie_skladka_zdrowotna,
         "zastrzezenie_zaliczki": dane.zastrzezenie_zaliczki,

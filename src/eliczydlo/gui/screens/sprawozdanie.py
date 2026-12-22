@@ -33,10 +33,8 @@ zamiast widoku (ta sama zasada, co przy `ksiegi_obroty_salda.py`).
 ## Poza zakresem — napisane na ekranie, nie przemilczane
 
 Ten ekran pokazuje i drukuje bilans oraz rachunek zysków i strat.
-e-Sprawozdanie w strukturze logicznej Ministerstwa Finansów (plik XML dla
-KRS/MF) program NIE WYTWARZA i tego nie zmienia — zdanie o tym
-stoi pod tytułem ekranu, żeby właściciel nie oczekiwał pliku, którego
-program mu nie da."""
+e-Sprawozdanie XML (plik wzoru MF dla KRS, załączniki nr 4 i 5) zapisuje
+przycisk „Plik e-Sprawozdania XML”; zdanie o tym stoi pod tytułem ekranu."""
 
 from __future__ import annotations
 
@@ -101,9 +99,8 @@ _POL_POLA_TEKSTOW = "ksiegi_sprawozdanie_pola_tekstow"
 _NAGLOWKI = ("Pozycja", "Tytuł", "Kwota", "Rok poprzedni")
 
 _ZAKRES = (
-    "Bilans i rachunek zysków i strat na podstawie ksiąg. To NIE jest "
-    "e-Sprawozdanie w strukturze logicznej Ministerstwa Finansów — takiego "
-    "pliku program nie wytwarza."
+    "Bilans i rachunek zysków i strat na podstawie ksiąg. Plik e-Sprawozdania "
+    "XML (załączniki nr 4 i 5, wzór MF) zapisuje przycisk „Plik e-Sprawozdania XML”."
 )
 
 _BRAK_OKRESU = (
@@ -288,6 +285,9 @@ class EkranSprawozdanie(QWidget):
         uklad.addWidget(karta_glowna, 1)
 
         self._zaslona = NakladkaZajetosci(self)
+        #: Wartości z dialogu, który poszedł do usługi. Odmowa usługi zamyka dialog przed
+        #: sprawdzeniem, więc po błędzie dialog otwiera się ponownie z tymi wartościami.
+        self._wyslane: dict[object, dict[str, str]] = {}
 
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
         self._watek.router_bledow.zarejestruj(_POL_SPRAWOZDANIE, self._blad)
@@ -354,10 +354,14 @@ class EkranSprawozdanie(QWidget):
         )
 
     def _wpisz_zatrudnienie(self) -> None:
-        dialog = ZatrudnienieDialog(self)
+        self._pokaz_formularz_zatrudnienia(None)
+
+    def _pokaz_formularz_zatrudnienia(self, zapisane: dict[str, str] | None) -> None:
+        dialog = ZatrudnienieDialog(self, zapisane=zapisane)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         etaty, oswiadczyl, dzien = dialog.wartosci()
+        self._wyslane[_POL_ZATRUDNIENIE] = {"etaty": etaty, "oswiadczyl": oswiadczyl, "dzien": dzien}
         self._zaslona.pokaz("Zapisuję zatrudnienie…")
         self._kontekst.wyslij(
             self._watek,
@@ -384,6 +388,7 @@ class EkranSprawozdanie(QWidget):
         dialog = PodpisDialog(self, zapisane=zapisane)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        self._wyslane[_POL_PODPIS] = dialog.wartosci()
         self._zaslona.pokaz("Zapisuję podpis…")
         self._kontekst.wyslij(
             self._watek,
@@ -441,6 +446,7 @@ class EkranSprawozdanie(QWidget):
         dialog = TekstySprawozdaniaDialog(self, zapisane=zapisane)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
+        self._wyslane[_POL_TEKSTY] = dialog.wartosci()
         self._zaslona.pokaz("Zapisuję teksty…")
         self._kontekst.wyslij(
             self._watek,
@@ -473,6 +479,7 @@ class EkranSprawozdanie(QWidget):
     def _wynik_gotowy(self, id_polecenia: object, wynik: object) -> None:
         if not self._kontekst.przyjmij(id_polecenia):
             return
+        self._wyslane.pop(id_polecenia, None)
         if id_polecenia == _POL_DZIEN_DOKUMENTACJI:
             assert isinstance(wynik, str)
             self._dzien_dokumentacji = date.fromisoformat(wynik) if wynik else None
@@ -605,3 +612,16 @@ class EkranSprawozdanie(QWidget):
         elif id_polecenia == _POL_PROGI:
             self._przycisk_progi.setEnabled(True)
         pokaz_blad_domenowy(self, wyjatek)
+        self._otworz_ponownie(id_polecenia)
+
+    def _otworz_ponownie(self, id_polecenia: object) -> None:
+        """Po odmowie usługi formularz wraca z wartościami, które użytkownik wpisał."""
+        wartosci = self._wyslane.pop(id_polecenia, None)
+        if wartosci is None:
+            return
+        if id_polecenia == _POL_ZATRUDNIENIE:
+            self._pokaz_formularz_zatrudnienia(wartosci)
+        elif id_polecenia == _POL_PODPIS:
+            self._pokaz_formularz_podpisu(wartosci)
+        elif id_polecenia == _POL_TEKSTY:
+            self._pokaz_formularz_tekstow(wartosci)

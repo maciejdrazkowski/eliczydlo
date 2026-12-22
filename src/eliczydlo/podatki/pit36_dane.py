@@ -88,6 +88,15 @@ def wczytaj(conn: sqlite3.Connection, rok: int) -> DanePitZeznania:
     )
 
 
+def zapisany_sposob_malzonka(conn: sqlite3.Connection, rok: int) -> str | None:
+    """Sposób zaliczek małżonka zapisany za `rok`; brak wiersza albo wpisu to `None`. Czysty odczyt:
+    zapis danych bez tego pola zostawia wartość wpisaną wcześniej, a nie zgaduje nowej."""
+    wiersz = conn.execute(
+        "SELECT malzonek_sposob_zaliczek FROM zeznanie_pit36_dane WHERE rok = ?", (rok,)
+    ).fetchone()
+    return None if wiersz is None else wiersz[0]
+
+
 def zapisz(conn: sqlite3.Connection, rok: int, dane: DanePitZeznania) -> None:
     """Zastępuje wiersz za `rok`. Walidacja (format kodu, kwoty) jest w module
     domenowym przed zapisem, bo tabela pilnuje tylko kształtu."""

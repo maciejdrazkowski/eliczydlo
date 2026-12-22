@@ -893,11 +893,14 @@ def miesiac_zawieszony_caly(conn: sqlite3.Connection, miesiac: str) -> bool:
     return podatki_profil.zawieszony_caly_okres(conn, date(rok, mies, 1), ostatni)
 
 
-def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int) -> int:
+def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int, data_zakonczenia: date | None = None) -> int:
     """Miesiące kalendarzowe `rok`, w których JEDYNY aktywny właściciel podlega
     ubezpieczeniu wg kartoteki okresów. Miesiąc liczy się, gdy okres nachodzi
     na niego choćby jednym dniem; zbiór par (rok, miesiąc) sprawia, że okresy
     stykające się w tym samym miesiącu liczą go raz.
+
+    Miesiące po `data_zakonczenia` działalności (z configu) nie podlegają: tytuł ustął, tak jak
+    w składkach miesięcznych. Okres w kartotece bez daty końca tego nie zmienia.
 
     Liczba miesięcy roku kalendarzowego dochodu jest podstawą minimalnej
     rocznej składki (art. 81 ust. 2b), a nie liczba miesięcy roku składkowego."""
@@ -905,6 +908,8 @@ def miesiace_podlegania_w_roku(conn: sqlite3.Connection, rok: int) -> int:
     for o in podatki_ubezpieczenie.okresy_osoby(conn, _id_wlasciciela(conn)):
         poczatek = max(o.obowiazuje_od, date(rok, 1, 1))
         koniec = min(o.obowiazuje_do or date(rok, 12, 31), date(rok, 12, 31))
+        if data_zakonczenia is not None:
+            koniec = min(koniec, data_zakonczenia)
         if koniec < poczatek:
             continue
         miesiace.update((rok, m) for m in range(poczatek.month, koniec.month + 1))
@@ -916,9 +921,9 @@ def _warunki_mzp_ust11(
     conn: sqlite3.Connection, wlasciciel: int, rok_poprzedni: int, poczatek: date
 ) -> None:
     """Warunki art. 18c ust. 11 u.s.u.s., które program umie sprawdzić w
-    kartotece: co najmniej 60 dni działalności w poprzednim roku kalendarzowym
-    oraz brak nakładających się zapisów ulgi na start albo składków
-    preferencyjnych. Warunki o pracy dla byłego pracodawcy i karcie
+    kartotece: co najmniej 60 dni działalności w poprzednim roku kalendarzowym,
+    brak działalności wspólnika spółki w poprzednim roku (pkt 4) oraz brak nakładających się
+    zapisów ulgi na start albo składków preferencyjnych. Warunki o pracy dla byłego pracodawcy i karcie
     podatkowej zwolnionej z VAT nie mają w programie danych — deklaruje
     je właściciel przy zapisie ulgi."""
     dni = dni_dzialalnosci_wlasciciela(conn, wlasciciel, rok_poprzedni)
@@ -929,6 +934,18 @@ def _warunki_mzp_ust11(
             "poprzednim roku (art. 18c ust. 11 pkt 3 u.s.u.s.). Uzupełnij "
             "okresy w kartotece albo nie korzystaj z ulgi.", kod="podatki.zakres_skladek_nieobslugiwany"
         )
+    # Wspólnik spółki w poprzednim roku też wyłącza Mały ZUS Plus (art. 8 ust. 6 pkt 4 u.s.u.s.).
+    rok_start, rok_koniec = date(rok_poprzedni, 1, 1), date(rok_poprzedni, 12, 31)
+    for wspolnik in podatki_wspolnik.okresy_osoby(conn, wlasciciel):
+        if wspolnik.obowiazuje_od <= rok_koniec and (
+            wspolnik.obowiazuje_do is None or wspolnik.obowiazuje_do >= rok_start
+        ):
+            raise PodatkiError(
+                f"Mały ZUS Plus nie przysługuje, gdy w roku {rok_poprzedni} prowadzono też działalność wspólnika "
+                "spółki (art. 8 ust. 6 pkt 4 u.s.u.s.). Kartoteka ma okres wspólnika od "
+                f"{wspolnik.obowiazuje_od.isoformat()} (art. 18c ust. 11 pkt 4 u.s.u.s.).",
+                kod="podatki.zakres_skladek_nieobslugiwany",
+            )
     for o in podatki_ubezpieczenie.okresy_osoby(conn, wlasciciel):
         for ulga in podatki_ubezpieczenie.ulgi_okresu(conn, o.id):
             if ulga.rodzaj not in ("ulga_na_start", "preferencyjne_skladki"):
@@ -1018,6 +1035,22 @@ def sprawdz_zaplacone_za_miesiace(
             )
 
 
+def _odliczenie_za_okresy(
+    conn: sqlite3.Connection, *, rok: int, zaplacone_za_okres: dict[str, Decimal]
+) -> Decimal:
+    """Odliczenie kasowe za okresy: za każdy okres najwyżej należna składka pomniejszona o to, co za ten okres
+    odliczono w latach wcześniejszych (wpłaty z dniem przed 1 stycznia `rok`). Ponowna wpłata za ten sam okres,
+    np. pomyłkowa po nowym roku, nie zwiększa odliczenia (art. 26 ust. 1 pkt 2 lit. a ustawy o PIT)."""
+    rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
+    przed_rokiem = wplaty.sumy_za_okresy_wplaconych_przed_rokiem(conn, rodzaj=rodzaj, rok=rok)
+    odliczenie = Decimal("0")
+    for okres, zaplacone in zaplacone_za_okres.items():
+        naleznosc = odliczenie_miesiaca(conn, okres).odliczenie_pit
+        pozostalo = max(Decimal("0"), naleznosc - przed_rokiem.get(okres, Decimal("0")))
+        odliczenie += min(zaplacone, pozostalo)
+    return odliczenie
+
+
 def odliczenie_zaplacone_w_roku(
     conn: sqlite3.Connection, *, rok: int, miesiac_startowy: str, miesiac_koncowy: str | None = None
 ) -> Decimal:
@@ -1027,7 +1060,7 @@ def odliczenie_zaplacone_w_roku(
     Odliczenie działa kasowo: składka wchodzi do roku, w którym pieniądze wyszły z
     rachunku, a nie do roku, za który się należy. Za każdy okres z wpłatą w roku
     `rok` liczy się kwota wpłacona w tym roku, najwyżej składka należna za ten okres.
-    Nadpłata za okres nie zwiększa odliczenia.
+    Nadpłata za okres nie zwiększa odliczenia, ani wpłata za okres, który odliczyły lata wcześniejsze.
 
     Odmawia, gdy składka należna za miesiąc roku `rok` (od `miesiac_startowy` do
     `miesiac_koncowy` włącznie) nie jest zapłacona w całości (`sprawdz_zaplacone_za_miesiace`).
@@ -1047,12 +1080,8 @@ def odliczenie_zaplacone_w_roku(
         ],
     )
 
-    odliczenie = Decimal("0")
     wplacone_w_roku = wplaty.sumy_za_okresy_wplaconych_w_roku(conn, rodzaj=rodzaj, rok=rok)
-    for okres, zaplacone in wplacone_w_roku.items():
-        naleznosc = odliczenie_miesiaca(conn, okres).odliczenie_pit
-        odliczenie += min(zaplacone, naleznosc)
-    return odliczenie
+    return _odliczenie_za_okresy(conn, rok=rok, zaplacone_za_okres=wplacone_w_roku)
 
 
 def odliczenie_zaplacone_do_miesiaca(conn: sqlite3.Connection, *, rok: int, do_miesiaca: str) -> Decimal:
@@ -1064,13 +1093,10 @@ def odliczenie_zaplacone_do_miesiaca(conn: sqlite3.Connection, *, rok: int, do_m
     Nie odmawia za niepełną wpłatę: odlicza tylko to, co zapłacone. Odmowę za zaległą składkę daje
     zeznanie roczne (`sprawdz_zaplacone_za_miesiace`)."""
     rodzaj = wplaty.RODZAJ_SKLADKI_SPOLECZNE_WLASCICIELA
-    odliczenie = Decimal("0")
     zaplacone_za_okres = wplaty.sumy_za_okresy_zaplaconych_do_miesiaca(
         conn, rodzaj=rodzaj, rok=rok, do_miesiaca=do_miesiaca
     )
-    for okres, zaplacone in zaplacone_za_okres.items():
-        odliczenie += min(zaplacone, odliczenie_miesiaca(conn, okres).odliczenie_pit)
-    return odliczenie
+    return _odliczenie_za_okresy(conn, rok=rok, zaplacone_za_okres=zaplacone_za_okres)
 
 
 def zapisz_skladke_reczna(
