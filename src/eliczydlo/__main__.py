@@ -4596,6 +4596,8 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
     try:
         data_wystawienia = date.fromisoformat(args.data) if args.data else date.today()
         data_sprzedazy = data_wystawienia
+        # Termin idzie do XML (`Platnosc/TerminPlatnosci`) i do rozrachunku spółki, tak jak z okna.
+        termin = date.fromisoformat(args.termin) if args.termin else None
         if args.faktury_polecenie == "zaliczka":
             # Data sprzedaży zaliczki to data otrzymania zapłaty (P_6), nie wystawienia. Argument jest wymagany.
             data_sprzedazy = date.fromisoformat(args.data_otrzymania)
@@ -4630,7 +4632,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
                 nabywca_adres_l2=args.adres_l2,
                 tryb_vat=args.tryb_vat,
                 usluga_budowlana=args.usluga_budowlana,
-                termin_platnosci=None,
+                termin_platnosci=termin,
             ),
             pozycje,
             rok_rozpoczecia_dzialalnosci=cfg.data_rozpoczecia.year,
@@ -4653,7 +4655,7 @@ def _polecenie_faktury_zaliczkowa(args: argparse.Namespace) -> int:
             zaliczka=zaliczka,
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepowana_id,
-            termin=date.fromisoformat(args.termin) if args.termin else None,
+            termin=termin,
             gtu=kody_gtu,
             tp=args.tp,
             tryb=args.tryb,

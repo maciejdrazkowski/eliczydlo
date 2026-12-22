@@ -249,6 +249,43 @@ def test_korekta_na_stronie_zapisuje_wiersz_i_dziennik(
 
 
 @SPOLKA
+@pokrywa_mutacje("dodaj_roznice_cit")
+def test_ewidencja_roznic_idzie_za_wybranym_okresem_a_nie_ostatnim(
+    klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna
+):
+    """Korekta z okresu ROK wraca na stronie po wskazaniu tego okresu, mimo że poźniej otwarto ROK+1.
+    Dawny `pobierz_roznice_cit` pokazywał tylko ostatni okres, więc korekta znikała z ekranu (C145#2)."""
+    okres_2026 = _okres_i_kartoteka(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/cit/roznica/dodaj",
+        data=_dane_roznicy(
+            okres_2026,
+            csrf=csrf_sesji,
+            rodzaj="przychod_niepodatkowy",
+            kwota="500,00",
+            opis="Dywidenda",
+            podstawa_prawna="art. 12 ust. 1 ustawy o CIT",
+        ),
+    )
+    assert odp.status_code == 200
+    okres_2027 = uslugi_ksiegi.otworz_okres_obrotowy(
+        baza_ksiegowa,
+        kontekst=_kontekst(ustawienia),
+        nazwa=str(ROK + 1),
+        data_od=date(ROK + 1, 1, 1),
+        data_do=date(ROK + 1, 12, 31),
+    )
+    zaloguj(klient, zegar)
+    odp_2026 = klient.get(f"/cit?okres_id={okres_2026}")
+    assert "Dywidenda" in html.unescape(odp_2026.text)
+    kontekst = _kontekst(ustawienia)
+    wiersze_2027 = polecenia.pobierz_roznice_cit(
+        ustawienia.cfg, baza_ksiegowa, kontekst=kontekst, okres_obrotowy_id=okres_2027
+    ).wiersze
+    assert wiersze_2027 == ()
+
+
+@SPOLKA
 @pokrywa_mutacje("usun_roznice_cit")
 def test_usuniecie_roznicy_na_stronie_zapisuje_dziennik(
     klient, csrf_sesji, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna

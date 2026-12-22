@@ -952,6 +952,12 @@ def zaksieguj_przychod_i_eksportuj(
     przychod --faktura-id N`) podaje ten argument, kiedy odsyła tu z
     bramki."""
     wymagaj_ksiege_podatkowej(cfg)
+    # Wpis bez faktury niesie dowód w kolumnie 4 KPiR. Odmowa stoi tutaj, a nie w adapterze,
+    # żeby każdy wołający (CLI, okno, strona) dostał ją z tą samą treścią.
+    if zrodlo_id is None and not (nr_dowodu or "").strip():
+        raise NieprawidloweDaneError(
+            "Podaj numer dowodu sprzedaży albo fakturę z programu (--faktura-id).", kod="kpir.brak_dowodu"
+        )
     wymagaj_przed_zakonczeniem(cfg, conn, data_zdarzenia)
     # NIP kontrahenta jest opcjonalny (raport kasy: brak kontrahenta). Podany musi przejść sumę kontrolną,
     # bo program nie zapisuje cudzego numeru z literówką.
