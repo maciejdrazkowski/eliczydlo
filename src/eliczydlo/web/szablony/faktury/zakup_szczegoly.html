@@ -64,6 +64,15 @@
     </select>
     <label for="leasing_czesc">Część opłaty objęta limitem (zł)</label>
     <input type="text" id="leasing_czesc" name="leasing_czesc_objeta_limitem" inputmode="decimal" placeholder="np. 3000">
+    <label for="samochod_rodzaj">Samochód osobowy, bez leasingu (pkt 46, 46a, 47)</label>
+    <select id="samochod_rodzaj" name="samochod_rodzaj">
+      <option value="" selected>— brak —</option>
+      <option value="ubezpieczenie">składka na ubezpieczenie samochodu (pkt 47)</option>
+      <option value="uzywanie_mieszane">koszt używania, samochód także do celów prywatnych (pkt 46a)</option>
+      <option value="poza_majatkiem">samochód spoza majątku firmy, koszty w 20 % (pkt 46)</option>
+    </select>
+    <label for="samochod_wartosc">Wartość samochodu do ubezpieczenia (zł, tylko przy składce)</label>
+    <input type="text" id="samochod_wartosc" name="samochod_wartosc_ubezpieczenia" inputmode="decimal" placeholder="np. 200000">
     <button type="submit">Zaksięguj</button>
   </form>
   <div id="wynik-zaksieguj" aria-live="polite"></div>

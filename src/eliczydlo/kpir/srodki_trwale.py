@@ -511,6 +511,41 @@ def koszt_leasingu_samochodu(
     return kwota - poza_kosztem
 
 
+#: Rodzaje zakupu z samochodem osobowym, którego koszt liczy ograniczenie z art. 23 ust. 1 pkt 46, 46a i 47 PIT.
+RODZAJE_SAMOCHODU_ZAKUPU = ("ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem")
+
+
+@dataclass(frozen=True)
+class SamochodZakupu:
+    """Zakup związany z samochodem osobowym, w którym program liczy koszt po ograniczeniu.
+
+    `ubezpieczenie`: składka na ubezpieczenie samochodu (pkt 47), koszt tylko w części do 150 000 zł wartości
+    samochodu przyjętej dla celów ubezpieczenia. `wartosc_ubezpieczenia` podaje człowiek, program jej nie zgaduje.
+    `uzywanie_mieszane`: koszt używania samochodu, który służy też celom niezwiązanym z firmą (pkt 46a), 25 % nie
+    jest kosztem. `poza_majatkiem`: samochód niebędący składnikiem majątku firmy, koszty używania i składki w 20 % (pkt 46).
+    """
+
+    rodzaj: str
+    wartosc_ubezpieczenia: Decimal | None = None
+
+
+def koszt_samochodu_zakupu(kwota: Decimal, samochod: SamochodZakupu, na_dzien: date) -> Decimal:
+    """Koszt zakupu po ograniczeniu z art. 23 ust. 1 pkt 46, 46a albo 47 PIT, zależnie od rodzaju."""
+    if samochod.rodzaj == "ubezpieczenie":
+        if samochod.wartosc_ubezpieczenia is None:
+            raise ValueError("Składka z limitem wymaga wartości samochodu przyjętej dla celów ubezpieczenia.")
+        return koszt_samochodu(
+            kwota, samochod.wartosc_ubezpieczenia, rejestr_regul.SAMOCHOD_LIMIT_UBEZPIECZENIE, na_dzien
+        )
+    if samochod.rodzaj == "uzywanie_mieszane":
+        return koszt_uzywania_samochodu_mieszany(kwota, na_dzien, rejestr_regul.SAMOCHOD_UDZIAL_WYLACZONY_46A)
+    if samochod.rodzaj == "poza_majatkiem":
+        return koszt_samochodu_poza_majatkiem(kwota, na_dzien)
+    raise ValueError(
+        f"Nieznany rodzaj zakupu samochodu {samochod.rodzaj!r}. Dozwolone: {', '.join(RODZAJE_SAMOCHODU_ZAKUPU)}."
+    )
+
+
 def _sprawdz_wspolczynnik_degresywny(data_przyjecia: date) -> None:
     """Współczynnik degresywny z art. 22k ust. 1 (rejestr: 2,0 od 1.01.2026) musi istnieć dla roku
     pierwszego odpisu. Bez niego plan rzuca `podatki.brak_reguly`, a składnik już zapisany psuje

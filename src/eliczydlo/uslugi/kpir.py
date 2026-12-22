@@ -623,6 +623,62 @@ def leasing_samochodu_z_pol(
     )
 
 
+def samochod_zakupu_z_pol(
+    rodzaj: str | None,
+    wartosc_ubezpieczenia: Decimal | None,
+) -> kpir_srodki_trwale.SamochodZakupu | None:
+    """Rodzaj zakupu samochodu z formularzy (CLI, okno, strona). Program nie zgaduje, czy zakup dotyczy samochodu
+    osobowego i w jakim użytku, ani wartości samochodu przyjętej dla ubezpieczenia, więc podaje je człowiek."""
+    rodzaj_tekst = (rodzaj or "").strip()
+    if not rodzaj_tekst:
+        if wartosc_ubezpieczenia is not None:
+            raise NieprawidloweDaneError(
+                "Wartość samochodu dla ubezpieczenia podaje się przy rodzaju „ubezpieczenie”. Bez rodzaju "
+                "program nie ma czego ograniczać.",
+                kod="kpir.samochod_wartosc_bez_rodzaju",
+            )
+        return None
+    if rodzaj_tekst not in kpir_srodki_trwale.RODZAJE_SAMOCHODU_ZAKUPU:
+        raise NieprawidloweDaneError(
+            f"Rodzaju zakupu samochodu {rodzaj_tekst!r} nie ma. Dozwolone: "
+            f"{', '.join(kpir_srodki_trwale.RODZAJE_SAMOCHODU_ZAKUPU)}.",
+            kod="kpir.samochod_rodzaj_zly",
+        )
+    if rodzaj_tekst == "ubezpieczenie":
+        if wartosc_ubezpieczenia is None or wartosc_ubezpieczenia <= 0:
+            raise NieprawidloweDaneError(
+                "Składka na ubezpieczenie samochodu osobowego (art. 23 ust. 1 pkt 47 PIT) wymaga wartości samochodu "
+                "przyjętej dla celów ubezpieczenia, dodatniej, w złotych. Program jej nie zgaduje.",
+                kod="kpir.samochod_wartosc_brak",
+            )
+    elif wartosc_ubezpieczenia is not None:
+        raise NieprawidloweDaneError(
+            "Wartość samochodu dla ubezpieczenia dotyczy tylko rodzaju „ubezpieczenie”.",
+            kod="kpir.samochod_wartosc_zbedna",
+        )
+    return kpir_srodki_trwale.SamochodZakupu(rodzaj=rodzaj_tekst, wartosc_ubezpieczenia=wartosc_ubezpieczenia)
+
+
+def _ograniczenie_samochodu(
+    samochod: kpir_srodki_trwale.SamochodZakupu | None, miesiac: str
+) -> Callable[[Decimal], Decimal] | None:
+    """Ograniczenie kosztu z art. 23 ust. 1 pkt 46, 46a albo 47 PIT na dzień księgowania, jak przy leasingu."""
+    if samochod is None:
+        return None
+    na_dzien = date.fromisoformat(f"{miesiac}-01")
+    return lambda kwota: kpir_srodki_trwale.koszt_samochodu_zakupu(kwota, samochod, na_dzien)
+
+
+def _ograniczenie_kosztu_zakupu(
+    leasing: kpir_srodki_trwale.LeasingSamochodu | None,
+    samochod: kpir_srodki_trwale.SamochodZakupu | None,
+    miesiac: str,
+) -> Callable[[Decimal], Decimal] | None:
+    if leasing is not None:
+        return _ograniczenie_leasingu(leasing, miesiac)
+    return _ograniczenie_samochodu(samochod, miesiac)
+
+
 def _ograniczenie_leasingu(
     leasing: kpir_srodki_trwale.LeasingSamochodu | None, miesiac: str
 ) -> Callable[[Decimal], Decimal] | None:
@@ -653,12 +709,19 @@ def zaksieguj_zakup_i_eksportuj(
     proporcja: Decimal | None = None,
     srodek_trwaly: bool = False,
     leasing_samochodu: kpir_srodki_trwale.LeasingSamochodu | None = None,
+    samochod: kpir_srodki_trwale.SamochodZakupu | None = None,
 ) -> WynikZaksiegowaniaZakupu:
     # Koszt w księdze i podatek naliczony w rejestrze VAT muszą powstać
     # razem albo wcale. Osobno: koszt w KPIR bez wpisu w rejestrze daje
     # deklarację niezgodną z księgą, a program nie ma czym takiej
     # rozbieżności wykryć.
     wymagaj_ksiege_podatkowej(cfg)
+    if leasing_samochodu is not None and samochod is not None:
+        raise NieprawidloweDaneError(
+            "Zakup jest leasingiem albo najmem samochodu (pkt 47a) albo składką albo kosztem używania samochodu "
+            "(pkt 46, 46a, 47). Jeden zakup ma jeden limit, więc podaj jeden rodzaj.",
+            kod="kpir.samochod_z_leasingiem",
+        )
     wiersz_faktury = conn.execute(
         "SELECT data_wystawienia, zrodlo FROM faktura_zakupu WHERE id = ?", (faktura_zakupu_id,)
     ).fetchone()
@@ -692,7 +755,7 @@ def zaksieguj_zakup_i_eksportuj(
                 kolumna_kosztu=kolumna_kosztu,
                 srodek_trwaly=srodek_trwaly,
                 vat_nieodliczony=vat_nieodliczony,
-                ograniczenie_kosztu=_ograniczenie_leasingu(leasing_samochodu, miesiac),
+                ograniczenie_kosztu=_ograniczenie_kosztu_zakupu(leasing_samochodu, samochod, miesiac),
             )
             if ksiegowanie is None:
                 return WynikZaksiegowaniaZakupu(

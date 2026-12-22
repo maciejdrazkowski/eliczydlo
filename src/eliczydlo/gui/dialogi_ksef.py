@@ -284,6 +284,19 @@ class ZaksiegujZakupDialog(QDialog):
         self._checkbox_leasing.toggled.connect(self._leasing_zmienione)
         self._leasing_zmienione(False)
 
+        # Samochód osobowy bez leasingu: składka (pkt 47) albo koszt używania (pkt 46a, 46). Program nie zgaduje
+        # użytku ani wartości do ubezpieczenia, więc oba podaje człowiek.
+        self._combo_samochod = QComboBox()
+        self._combo_samochod.addItem("— brak —", None)
+        for kod, etykieta in (
+            ("ubezpieczenie", "składka na ubezpieczenie samochodu (pkt 47)"),
+            ("uzywanie_mieszane", "koszt używania, samochód także do celów prywatnych (pkt 46a)"),
+            ("poza_majatkiem", "samochód spoza majątku firmy, koszty w 20 % (pkt 46)"),
+        ):
+            self._combo_samochod.addItem(etykieta, kod)
+        self._pole_samochod_wartosc = QLineEdit()
+        self._pole_samochod_wartosc.setPlaceholderText("tylko przy składce: wartość samochodu do ubezpieczenia w zł")
+
         # Podpowiedź reguły księgowania (migracja 0061): reguła WSTAWIA
         # swoje wartości do pól zamiast domyślników, ale decyzja zostaje
         # przy użytkowniku — każde pole da się zmienić przed księgowaniem,
@@ -309,6 +322,8 @@ class ZaksiegujZakupDialog(QDialog):
         formularz.addRow("Wartość samochodu:", self._pole_leasing_wartosc)
         formularz.addRow("Kategoria samochodu:", self._combo_leasing_kategoria)
         formularz.addRow("Część opłaty objęta limitem:", self._pole_leasing_czesc)
+        formularz.addRow("Samochód osobowy (bez leasingu):", self._combo_samochod)
+        formularz.addRow("Wartość samochodu do ubezpieczenia:", self._pole_samochod_wartosc)
 
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Cancel | QDialogButtonBox.StandardButton.Ok
@@ -375,6 +390,16 @@ class ZaksiegujZakupDialog(QDialog):
             self._combo_leasing_kategoria.currentData(),
             parsuj_kwote(self._pole_leasing_czesc.text()),
         )
+
+    def samochod_zakupu(self):
+        """Rodzaj zakupu samochodu (`ubezpieczenie`, `uzywanie_mieszane`, `poza_majatkiem`) i wartość samochodu do
+        ubezpieczenia (tylko przy składce) z art. 23 ust. 1 pkt 46, 46a i 47. Bez wyboru dwa `None`. Kwotę parsuje
+        `core.kwoty.parsuj_kwote`; błędny tekst rzuca `NieprawidloweDaneError`."""
+        rodzaj = self._combo_samochod.currentData()
+        wartosc = self._pole_samochod_wartosc.text().strip()
+        if rodzaj is None and not wartosc:
+            return None, None
+        return rodzaj, parsuj_kwote(wartosc) if wartosc else None
 
 
 class RegulaZakupuDialog(QDialog):

@@ -276,10 +276,9 @@ Funkcje publiczne z kluczami rejestru, używane przez inne tory (CIT podaje wła
 - `koszt_leasingu_samochodu` (pkt 47a, leasing, najem, dzierżawa): część opłaty objęta limitem razy (1 − udział) nie wchodzi do kosztu. Program nie zna harmonogramu leasingu ani czasu najmu, więc spłatę wartości samochodu (leasing, ust. 5c) albo całą opłatę (najem) i wartość samochodu podaje człowiek: `kpir zaksieguj zakup --leasing-wartosc-samochodu --leasing-kategoria --leasing-czesc-objeta-limitem` (wszystkie trzy albo żadne), okno księgowania faktury zakupu i strona faktury;
 - `koszt_uzywania_samochodu_mieszany`: pkt 46a, 25 % wyłączone, koszt 75 %,
 - `koszt_samochodu_poza_majatkiem`: pkt 46, 20 %.
+- `koszt_samochodu_zakupu` (pkt 46, 46a i 47 przy zakupie): rodzaj wybiera człowiek w `kpir zaksieguj zakup --samochod` (`ubezpieczenie` z `--wartosc-samochodu-ubezpieczenia`, `uzywanie_mieszane`, `poza_majatkiem`), w oknie księgowania faktury zakupu i na stronie. Program nie wie z faktury, czy samochód jest w majątku firmy i czy służy też prywatnie, więc bez wyboru koszt idzie w całości. Jeden zakup ma jeden limit: z leasingiem (pkt 47a) odmowa.
 
-Wpis wydatku w KPiR nie ma pola użytku mieszanego, więc pkt 46a i 46 program stosuje na
-wywołanie funkcji, nie przy każdym zakupie. Do kosztu w 100% wchodzi też połowa VAT z
-art. 86a, jeśli odliczenie jest częściowe.
+Do kosztu w 100% wchodzi też połowa VAT z art. 86a, jeśli odliczenie jest częściowe.
 
 ## Wykaz stawek i metody amortyzacji
 

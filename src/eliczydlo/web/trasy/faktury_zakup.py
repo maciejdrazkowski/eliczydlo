@@ -997,6 +997,19 @@ def _leasing_samochodu(wartosc: str, kategoria: str, czesc: str) -> tuple[Any, s
         raise HTTPException(status_code=400, detail=f"Limit leasingu samochodu: {blad}") from blad
 
 
+def _samochod_zakupu(rodzaj: str, wartosc_ubezpieczenia: str) -> tuple[str | None, Any]:
+    """Rodzaj zakupu samochodu z art. 23 ust. 1 pkt 46, 46a i 47 oraz wartość do ubezpieczenia, jak w CLI i oknie.
+    Pusty rodzaj i pusta wartość to brak limitu; resztę odrzuca usługa."""
+    rodzaj_tekst = rodzaj.strip() or None
+    wartosc = wartosc_ubezpieczenia.strip()
+    if rodzaj_tekst is None and not wartosc:
+        return None, None
+    try:
+        return rodzaj_tekst, parsuj_kwote(wartosc) if wartosc else None
+    except NieprawidloweDaneError as blad:
+        raise HTTPException(status_code=400, detail=f"Wartość samochodu do ubezpieczenia: {blad}") from blad
+
+
 def _data_formularza(napis: str, pole: str) -> date:
     """Data wymagana z formularza RRRR-MM-DD. Brak albo zły zapis to 400, bez domyślnej daty:
     program nie zgaduje dnia nabycia ani zapłaty."""
@@ -1032,6 +1045,8 @@ def zaksieguj(
     leasing_wartosc_samochodu: str = Form(""),
     leasing_kategoria: str = Form(""),
     leasing_czesc_objeta_limitem: str = Form(""),
+    samochod_rodzaj: str = Form(""),
+    samochod_wartosc_ubezpieczenia: str = Form(""),
 ) -> Response:
     okres = okres_z_napisu(miesiac, "")
     if not okres:
@@ -1043,6 +1058,7 @@ def zaksieguj(
     ulamek = _proporcja(prawo, proporcja)
     trwaly = _tak_nie(srodek_trwaly, "środek trwały")
     leasing = _leasing_samochodu(leasing_wartosc_samochodu, leasing_kategoria, leasing_czesc_objeta_limitem)
+    samochod = _samochod_zakupu(samochod_rodzaj, samochod_wartosc_ubezpieczenia)
     with otworz(request, EKRAN) as kon:
         _wymagaj_toru(kon, TOR_KPIR, "Księgowanie do KPiR")
 
@@ -1060,6 +1076,8 @@ def zaksieguj(
                 leasing_wartosc_samochodu=leasing[0],
                 leasing_kategoria=leasing[1],
                 leasing_czesc_objeta_limitem=leasing[2],
+                samochod_rodzaj=samochod[0],
+                samochod_wartosc_ubezpieczenia=samochod[1],
             )
             return {"wynik": _opis_zaksiegowania(wynik)}
 

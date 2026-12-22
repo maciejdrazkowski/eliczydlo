@@ -639,6 +639,10 @@ def _polecenie_kpir_zaksieguj_zakup(args: argparse.Namespace) -> int:
                 if args.leasing_czesc_objeta_limitem
                 else None,
             ),
+            samochod=uslugi_kpir.samochod_zakupu_z_pol(
+                args.samochod,
+                parsuj_kwote(args.wartosc_samochodu_ubezpieczenia) if args.wartosc_samochodu_ubezpieczenia else None,
+            ),
         )
     except NieprawidloweDaneError as e:
         print(f"BŁĄD (rejestr VAT): {e}")
@@ -16279,6 +16283,27 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help=(
             "część opłaty z tej faktury, do której odnosi się limit: przy leasingu spłata wartości "
             "samochodu z harmonogramu (ust. 5c), przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie"
+        ),
+    )
+
+    zakup_parser.add_argument(
+        "--samochod",
+        choices=["ubezpieczenie", "uzywanie_mieszane", "poza_majatkiem"],
+        default=None,
+        help=(
+            "zakup samochodu osobowego z limitem kosztu: ubezpieczenie (składka, pkt 47; wymaga "
+            "--wartosc-samochodu-ubezpieczenia), uzywanie_mieszane (koszt używania w użytku także prywatnym, pkt 46a, "
+            "25 %% poza kosztem), poza_majatkiem (samochód spoza majątku firmy, koszty w 20 %%, pkt 46)"
+        ),
+    )
+    zakup_parser.add_argument(
+        "--wartosc-samochodu-ubezpieczenia",
+        default=None,
+        metavar="ZL",
+        help=(
+            "przy --samochod ubezpieczenie: wartość samochodu przyjęta dla celów ubezpieczenia w złotych; "
+            f"składka ponad proporcję do {rejestr_regul.liczba_tekst(rejestr_regul.SAMOCHOD_LIMIT_UBEZPIECZENIE, date.today())} zł "
+            "nie idzie do kosztu (pkt 47)"
         ),
     )
 
