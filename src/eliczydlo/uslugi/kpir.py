@@ -1098,6 +1098,13 @@ def _okres_oryginalu_korekty(conn: sqlite3.Connection, numer: str, numery: list[
         oryginal = conn.execute(
             "SELECT id, numer_faktury, reprezentacja FROM faktura_zakupu WHERE nr_ksef = ?", (nr,)
         ).fetchone()
+        if oryginal is None:
+            # Faktura korygowana nie jest w programie: nie wiadomo, w którym miesiącu był koszt, więc odmowa przed zapisem.
+            raise KpirError(
+                f"Korekta {numer} koryguje fakturę {nr}, której nie ma w programie, więc nie wiadomo, w którym miesiącu "
+                "był koszt. Program nie zgaduje miesiąca; najpierw pobierz tę fakturę z KSeF.",
+                kod="kpir.korekta_bez_oryginalu",
+            )
         oryginal_id = int(oryginal[0])
         pominiety = conn.execute(
             "SELECT 1 FROM pominiecie_faktury_zakupu WHERE faktura_zakupu_id = ?", (oryginal_id,)
