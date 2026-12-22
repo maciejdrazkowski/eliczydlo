@@ -26,10 +26,10 @@ opodatkowania/VAT/urząd od nowego roku ma dostać ODDZIELNY przycisk
 dniem POPRZEDZAJĄCYM nową datę i zakłada NOWY wiersz — historia z
 datami zostaje nietknięta. Edycja w miejscu zniszczyłaby możliwość
 odtworzenia, jaka forma obowiązywała np. w marcu. Dlatego `_ProfilDialog`
-niżej, mimo że współdzieli układ siedmiu pól między obiema akcjami,
-NIGDY nie jest wstępnie wypełniany danymi zaznaczonego profilu — zawsze
-startuje pusty (data domyślna: dziś), żeby nawet wizualnie nie sugerować
-„edycji tego, co już jest".
+niżej, mimo że współdzieli układ pól między obiema akcjami,
+nie wypełnia się danymi zaznaczonego profilu w „Dodaj profil” ani w „Zaplanuj zmianę”:
+startuje pusty i bez daty domyślnej, bo datę wpisuje człowiek, a od niej zależy skutek profilu.
+Wypełnia się wyłącznie w korekcie w miejscu (`korekta=`), żeby poprawka zmieniała tylko to, co błędne.
 
 ## Edycja i zmiana profilu
 
@@ -320,7 +320,7 @@ class _ProfilDialog(QDialog):
         self._nazwa_urzedu.setText(profil.nazwa_urzedu)
         self._adres_urzedu.setText(profil.adres_urzedu)
         self._nip_urzedu.setText(profil.nip_urzedu or "")
-        self._wylaczenia_art113.setText(",".join(profil.wylaczenia_art113 or ()))
+        self._wylaczenia_art113.setText(_tekst_wylaczen(profil.wylaczenia_art113))
 
     def _sprobuj_zaakceptowac(self) -> None:
         # Trzy pola wolnotekstowe urzędu są obowiązkowe (CLI je wymusza
@@ -418,6 +418,14 @@ class _ProfilDialog(QDialog):
         if not self._wylaczenia_art113.isEnabled():
             return None
         return wylaczenia_art113_z_tekstu(self._wylaczenia_art113.text())
+
+
+def _tekst_wylaczen(wylaczenia: tuple[str, ...] | None) -> str:
+    """Pole odpowiedzi o art. 113 ust. 13 z zapisanego profilu: `()` to zapisane „brak”, a `None` to pole puste.
+    Przy zapisie pusty tekst znaczy brak odpowiedzi, więc „brak” musi wrócić do pola jako „brak”."""
+    if wylaczenia is None:
+        return ""
+    return ",".join(wylaczenia) if wylaczenia else "brak"
 
 
 def _etykieta_urzedu(profil: ProfilPodatkowy) -> str:

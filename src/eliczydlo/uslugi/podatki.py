@@ -2139,6 +2139,8 @@ class ProfilPodatkowy:
     metoda_kasowa: bool | None
     zaliczki_sposob: str | None
     posrednik_art2pkt25b: bool | None
+    #: Odpowiedź o wyłączenia z art. 113 ust. 13 z profilu: `()` to zapisane „brak”, `None` to brak odpowiedzi.
+    wylaczenia_art113: tuple[str, ...] | None
     #: Czy ten profil OBEJMUJE dzień, na który liczono
     #: (`dane_profili_podatkowych(..., na_dzien=...)`) — NIE „czy jest
     #: otwarty". Dla przeszłego `na_dzien` bieżący jest profil ówczesny,
@@ -2179,6 +2181,7 @@ def dane_profili_podatkowych(
             metoda_kasowa=p.metoda_kasowa,
             zaliczki_sposob=p.zaliczki_sposob,
             posrednik_art2pkt25b=p.posrednik_art2pkt25b,
+            wylaczenia_art113=p.wylaczenia_art113,
             biezacy=p.obowiazuje(na_dzien),
             wplaty_ryczaltu=p.wplaty_ryczaltu,
         )

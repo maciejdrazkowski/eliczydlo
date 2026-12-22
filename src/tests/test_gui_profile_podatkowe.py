@@ -32,6 +32,7 @@ from eliczydlo.gui.screens.profile_podatkowe import (
     _POL_METODA,
     _POL_PODMIOT_POWIAZANY,
     _POL_PODSTAWA,
+    _POL_POPRAW,
     EkranProfilePodatkowe,
     _ProfilDialog,
 )
@@ -39,7 +40,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi import zawieszenie as uslugi_zawieszenie
-from eliczydlo.uslugi.podatki import ProfilPodatkowy
+from eliczydlo.uslugi import podatki as uslugi_podatki
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 
 ROK = 2026
@@ -377,7 +378,7 @@ def test_zaplanuj_zmiane_z_ekranu_zaklada_nowy(qtbot, watek_gotowy, monkeypatch)
     assert nowy.obowiazuje_do is None
     assert nowy.forma_opodatkowania == "skala"
     assert nowy.status_vat == "zwolniony"
-    # Widok `uslugi.podatki.ProfilPodatkowy` nie niesie odpowiedzi o wyłączenia, czytamy ją z bazy.
+    # Odpowiedź o wyłączenia sprawdzamy w bazie, bo tu chodzi o zapis, a nie o widok.
     conn = db.polacz(sciezka_bazy)
     try:
         zapisany = next(p for p in podatki_profil.lista(conn) if p.id == nowy.id)
@@ -660,26 +661,27 @@ def test_usuniecie_okresu_bez_potwierdzenia_nic_nie_wysyla(qtbot, watek_gotowy, 
     assert wyslane == []
 
 
-def test_korekta_profilu_startuje_wartosciami_zapisanego_profilu(qtbot):
+def test_korekta_profilu_startuje_wartosciami_zapisanego_profilu(qtbot, watek_gotowy):
     """C066#4: korekta w oknie startuje wartościami zapisanego profilu, żeby poprawka zmieniała
-    tylko to, co błędne. Wartości ręcznie: forma skala, urząd 1435, posrednik nie, zaliczki kwartalne."""
-    profil = ProfilPodatkowy(
-        id=1,
+    tylko to, co błędne. Wartości ręcznie: forma skala, urząd 1435, posrednik nie, zaliczki kwartalne.
+    Profil idzie z usługi (`dane_profili_podatkowych`), tak jak w oknie, a nie z ręcznie złożonej klasy."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    podatki_profil.zapisz(
+        conn,
         obowiazuje_od=date(2026, 1, 1),
-        obowiazuje_do=None,
         forma_opodatkowania="skala",
         status_vat="czynny",
         czestotliwosc_jpk="kwartalna",
         kod_urzedu_skarbowego="1435",
         nazwa_urzedu="Urząd Skarbowy testowy",
         adres_urzedu="ul. Testowa 1",
-        nip_urzedu=None,
         metoda_kasowa=True,
-        wylaczenia_art113=None,
-        wplaty_ryczaltu="miesieczna",
         zaliczki_sposob="kwartalne",
         posrednik_art2pkt25b=False,
     )
+    (profil,) = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1)).profile
+    conn.close()
     dialog = _ProfilDialog("Popraw profil", None, podatki_urzedy.WYKAZ, korekta=profil)
     qtbot.addWidget(dialog)
 
@@ -1202,3 +1204,65 @@ def test_dialog_poczatek_profilu_startuje_bez_daty(qtbot):
     dialog = _ProfilDialog("Test", None, podatki_urzedy.WYKAZ)
     qtbot.addWidget(dialog)
     assert dialog.obowiazuje_od_tekst() == ""
+
+
+def test_popraw_zaznaczony_profil_z_okna_zapisuje_zmiane_w_bazie(qtbot, watek_gotowy, pomost_zadan, monkeypatch):
+    """Uwaga 1: „Popraw zaznaczony profil…” otwiera korektę na profilu z usługi, a `_wstaw_profil` czyta z niego
+    `wylaczenia_art113`. Przed poprawką usługa tego pola nie miała, więc korekta padała na AttributeError
+    i profil w bazie zostawał bez zmian. Po poprawce adres wpisany w dialogu trafia do wiersza w miejscu."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    id_profilu = _zapisz_profil_wprost(conn, obowiazuje_od=date(2026, 1, 1))
+    conn.close()
+
+    def zmien_adres_i_zatwierdz(self):
+        self._adres_urzedu.setText("ul. Korekcyjna 2, 00-002 Testowo")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_ProfilDialog, "exec", zmien_adres_i_zatwierdz)
+    ekran = EkranProfilePodatkowe(cfg, watek)
+    qtbot.addWidget(ekran)
+    _pokaz_i_czekaj(qtbot, ekran)
+    ekran._tabela_profili.selectRow(0)
+    assert ekran._przycisk_popraw.isEnabled()
+
+    with pomost_zadan.czekaj_na(qtbot, _POL_POPRAW, _POL_DANE):
+        ekran._przycisk_popraw.click()
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wiersze_profili = conn.execute(
+            "SELECT id, obowiazuje_od, obowiazuje_do, adres_urzedu FROM profil_podatkowy"
+        ).fetchall()
+    finally:
+        conn.close()
+    assert [tuple(w) for w in wiersze_profili] == [
+        (id_profilu, "2026-01-01", None, "ul. Korekcyjna 2, 00-002 Testowo"),
+    ]
+
+
+def test_korekta_zwolnionego_z_brakiem_wylaczen_pokazuje_brak(qtbot, watek_gotowy):
+    """Uwaga 6: profil z odpowiedzią „brak” (`()`) wraca do korekty jako „brak”, a nie jako pole puste.
+    Pusty tekst przy zapisie znaczy brak odpowiedzi, więc bez tego korekta zapisałaby `None` i skasowała
+    odpowiedź, której nikt nie zmieniał."""
+    cfg, watek, sciezka_bazy = watek_gotowy
+    conn = db.polacz(sciezka_bazy)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="liniowy",
+        status_vat="zwolniony",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1435",
+        nazwa_urzedu="US Warszawa-Śródmieście",
+        adres_urzedu="ul. Marszałkowska 100/102, 00-017 Warszawa",
+        wylaczenia_art113=(),
+    )
+    (profil,) = uslugi_podatki.dane_profili_podatkowych(cfg, conn, na_dzien=date(2026, 6, 1)).profile
+    conn.close()
+    assert profil.wylaczenia_art113 == ()
+
+    dialog = _ProfilDialog("Popraw profil", None, podatki_urzedy.WYKAZ, korekta=profil)
+    qtbot.addWidget(dialog)
+    assert dialog._wylaczenia_art113.text() == "brak"
+    assert dialog.wylaczenia_art113() == ()
