@@ -42,6 +42,7 @@ from eliczydlo.bledy import KonfiguracjaError, NieprawidloweDaneError, PodatkiEr
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.jpk import dane as jpk_dane
+from eliczydlo.kpir import model as kpir_model
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
@@ -52,6 +53,7 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.podatki import cit8_odpowiedzi
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
+from eliczydlo.uslugi.okres_dzialalnosci import kwartal_zakonczenia_platny_po_koncu
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
@@ -1331,3 +1333,175 @@ def test_rezerwa_za_miesiac_po_zakonczeniu_odmawia_z_kodem(tmp_path, conn):
     with pytest.raises(KonfiguracjaError) as blad:
         uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-04", dzisiaj=_DZISIAJ)
     assert blad.value.kod == "ile_odlozyc.po_zakonczeniu_dzialalnosci"
+
+
+# --- kwartalny VAT i kwartalna zaliczka PIT po zakończeniu działalności ----
+
+
+def _cfg_z_koncem(tmp_path, koniec: date, *, od: date = date(2026, 1, 1)) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Testowa Firma", "nip": "1122003017", "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": od, "data_zakonczenia": koniec},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+
+
+def _ksiegi_sprzedaz_styczen(conn) -> None:
+    """Remanent 2026 i sprzedaż 10.01 netto 1000 zł (VAT 230 zł) zaksięgowana w KPiR, jak
+    `zaksieguj_marzec`, tylko z datą stycznia. Ręcznie: PIT liniowy 19% z 1000 zł = 190,00 zł."""
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 1, 1), wartosc=Decimal("0")
+    )
+    rv.zasilanie_sprzedaz(
+        conn, faktura_z_vatem(conn, numer="FV/2026/1", data="2026-01-10", nr_w_roku=1)
+    )
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac="2026-01",
+        data_zdarzenia=date(2026, 1, 10),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Gmina Testowa",
+        opis="Usługa",
+        kwota_netto=Decimal("1000"),
+        nip_pracodawcow=[],
+    )
+
+
+def test_vat_kwartalny_z_koncem_28_02_liczy_caly_kwartal(tmp_path, conn):
+    """Kwartalnik kończy działalność 28.02.2026; sprzedaż 10.01 netto 1000 zł, VAT 230,00 zł.
+    Ręcznie: należny VAT za I kwartał = 230,00 zł, płatny w marcu (3. miesiąc kwartału). Bez poprawki
+    zestawienie dawało 0,00 zł, bo miesiące po końcu działalności nie były liczone."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna")
+    rv.zasilanie_sprzedaz(
+        conn, faktura_z_vatem(conn, numer="FV/2026/1", data="2026-01-10", nr_w_roku=1)
+    )
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert dane.wiersze[0].nalezne.kwota == Decimal("230.00")
+
+
+def test_vat_kwartalny_z_koncem_31_05_liczy_kwartal_kwietniowy(tmp_path, conn):
+    """Kwartalnik kończy działalność 31.05.2026; sprzedaż 10.04 netto 1000 zł, VAT 230,00 zł.
+    Ręcznie: VAT za II kwartał = 230,00 zł, płatny w czerwcu, czyli już po końcu działalności.
+    P_39 czerwca to nadwyżka z deklaracji za I kwartał, której program nie ma: I kwartał nie ma
+    sprzedaży, więc jest zero i wpisuje je człowiek."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 5, 31))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna")
+    rv.zasilanie_sprzedaz(
+        conn, faktura_z_vatem(conn, numer="FV/2026/1", data="2026-04-10", nr_w_roku=1)
+    )
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(
+        conn, "2026-06", "0", kontekst=kontekst_testowy("nadwyżka P_39")
+    )
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 6, 25))
+
+    assert dane.do_miesiaca == "2026-06"
+    assert dane.wiersze[0].nalezne.kwota == Decimal("230.00")
+
+
+def test_zestawienie_pit_kwartalny_z_koncem_28_02_liczy_zaliczke_za_marzec(tmp_path, conn):
+    """Zaliczki kwartalne, koniec 28.02.2026. Zaliczka PIT za I kwartał jest płatna w marcu.
+    Ręcznie: 1000 zł × 19% = 190,00 zł (składka nie była zapłacona, więc nic nie odlicza się).
+    Składka za marzec nie jest należna, więc do składki w zestawieniu nie wchodzi."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    assert dane.wiersze[1].nalezne.kwota == Decimal("190.00")
+
+
+def test_rezerwa_3_miesiaca_kwartalu_po_koncu_liczy_pit_bez_skladki(tmp_path, conn):
+    """Rezerwa za marzec przy końcu 28.02.2026 i kwartalnej zaliczce: PIT 190,00 zł (ręcznie, jak wyżej),
+    składka zdrowotna nie dotyczy, bo po zakończeniu nie należy się już za żaden miesiąc."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    marzec = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert marzec.pit.kwota == Decimal("190.00")
+    assert marzec.zdrowotna.status == "nie_dotyczy"
+
+
+def test_rezerwa_kwietnia_po_koncu_kwartalnego_odmawia(tmp_path, conn):
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-04", dzisiaj=_DZISIAJ)
+    assert blad.value.kod == "ile_odlozyc.po_zakonczeniu_dzialalnosci"
+
+
+def test_dane_zaliczki_kwartalnej_po_koncu_marzec_liczy_kwiecien_odmawia(tmp_path, conn):
+    """Koniec 28.02.2026, zaliczki kwartalne: marzec (zaliczka za kwartał) liczy się, kwiecień odmawia.
+    Bez wyjątku z flagą marzec też odmawia. Ręcznie: zaliczka za marzec 190 zł."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    marzec = uslugi_podatki.dane_zaliczki(cfg, conn, "2026-03", zaliczka_kwartalna_po_koncu=True)
+    assert marzec.wynik.zaliczka_biezaca == Decimal("190")
+
+    with pytest.raises(KonfiguracjaError) as kwiecien:
+        uslugi_podatki.dane_zaliczki(cfg, conn, "2026-04", zaliczka_kwartalna_po_koncu=True)
+    assert kwiecien.value.kod == "konfiguracja.okres_po_zakonczeniu"
+
+    with pytest.raises(KonfiguracjaError) as bez_flagi:
+        uslugi_podatki.dane_zaliczki(cfg, conn, "2026-03")
+    assert bez_flagi.value.kod == "konfiguracja.okres_po_zakonczeniu"
+
+
+def test_dane_zaliczki_miesiecznej_po_koncu_marzec_odmawia(tmp_path, conn):
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_podatki.dane_zaliczki(cfg, conn, "2026-03", zaliczka_kwartalna_po_koncu=True)
+    assert blad.value.kod == "konfiguracja.okres_po_zakonczeniu"
+
+
+def test_kwartal_po_koncu_bez_profilu_nie_rzuca(tmp_path, conn):
+    """Brak profilu na dzień profilu końca: funkcja zwraca `None`, nie wyjątek techniczny."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+
+    assert kwartal_zakonczenia_platny_po_koncu(cfg, conn) is None
+
+
+def test_rezerwa_kwartalnika_od_polowy_miesiaca_nie_pokazuje_zera_pit(tmp_path, conn):
+    """Start 15.02.2026, zaliczki kwartalne od tego dnia: rezerwa za luty nie ma zaliczki (to nie
+    jest miesiąc płatności), więc PIT jest „nieznana” z powodem, a nie 0,00 zł z miesięcznej stawki."""
+    cfg = _cfg(tmp_path, od=date(2026, 2, 15))
+    zapisz_profil(conn, od=date(2026, 2, 15), czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    kpir_model.zapisz_remanent_poczatkowy(
+        conn, rok=2026, data_spisu=date(2026, 2, 15), wartosc=Decimal("0")
+    )
+
+    luty = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-02", dzisiaj=_DZISIAJ)
+
+    assert luty.pit.status == "nieznana"
+    assert "kwartalna" in luty.pit.powod
+
+
+def test_powod_spolki_cywilnej_ma_poprawna_odmiane(tmp_path, conn):
+    """Powód dla spółki cywilnej: „płacą je wspólnicy” (liczba mnoga, rodzaj męski), nie „płaczy”."""
+    cfg = _cfg_spolki_cywilnej(tmp_path)
+    zapisz_profil(conn)
+
+    dane = uslugi_ile_odlozyc.ile_odlozyc(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+
+    assert "płacą je wspólnicy" in dane.pit.powod
+    assert "płaczy" not in dane.pit.powod

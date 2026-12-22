@@ -40,6 +40,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, parsuj_kwote
 from eliczydlo.core.pliki import oznacz_plik_nieaktualny
 from eliczydlo.uslugi.okres_dzialalnosci import (
+    kwartal_zakonczenia_platny_po_koncu,
     sprawdz_okres_nie_po_zakonczeniu,
     sprawdz_okres_w_zakresie_dzialalnosci,
 )
@@ -258,7 +259,13 @@ def _odlicza_zdrowotna_w_zaliczce(cfg: Konfiguracja, conn: sqlite3.Connection, o
     return deklaracja.forma_w_okresie(conn, okres, cfg.data_rozpoczecia) == "liniowy"
 
 
-def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy: str) -> DaneZaliczki:
+def dane_zaliczki(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    miesiac_docelowy: str,
+    *,
+    zaliczka_kwartalna_po_koncu: bool = False,
+) -> DaneZaliczki:
     """Liczy komplet danych ekranu Podatki dla `miesiac_docelowy`
     ('YYYY-MM') — narastająco od `cfg.data_rozpoczecia` albo od stycznia
     roku `miesiac_docelowy`, jeśli ten jest późniejszy, DOKŁADNIE jak
@@ -283,7 +290,16 @@ def dane_zaliczki(cfg: Konfiguracja, conn: sqlite3.Connection, miesiac_docelowy:
             "więc nie ma dla niego wyliczenia.",
             kod="podatki.przed_rozpoczeciem",
         )
-    sprawdz_okres_nie_po_zakonczeniu(cfg, miesiac_docelowy)
+    # Wyjątek dla 3. miesiąca kwartału zakończenia dotyczy tylko zaliczki PIT (art. 44 ustawy o PIT). Wyliczenie
+    # niesie też składkę tego miesiąca, a Płatności biorą ją z `wynik.skladka_zdrowotna`, dlatego wyjątek jest
+    # włączany jawnie przez wołającego, który czyta tylko zaliczkę (`zaliczka_kwartalna_po_koncu`).
+    sprawdz_okres_nie_po_zakonczeniu(
+        cfg,
+        miesiac_docelowy,
+        platny_po_koncu=(
+            kwartal_zakonczenia_platny_po_koncu(cfg, conn) if zaliczka_kwartalna_po_koncu else None
+        ),
+    )
     wynik = deklaracja.wylicz_narastajaco(
         conn, miesiac_startowy, miesiac_docelowy, od_dzialalnosci=cfg.data_rozpoczecia
     )
