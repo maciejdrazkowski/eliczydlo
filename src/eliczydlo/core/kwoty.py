@@ -120,6 +120,40 @@ def parsuj_procent(tekst: str) -> Decimal:
     return _liczba_procentowa(tekst) / Decimal("100")
 
 
+def parsuj_proporcje_procent(tekst: str) -> Decimal:
+    """Proporcja odliczenia VAT wpisana jako procent (`"50"`, `"50%"`) na ułamek `Decimal` (`0.5`).
+
+    Liczba bez znaku % poniżej 1 jest dwuznaczna: `0,5` to pół procenta, a nie połowa odliczenia.
+    Program tego nie zgaduje i odmawia, zamiast przeliczyć ją na 0,005 po cichu."""
+    surowy = tekst.strip()
+    liczba = _liczba_procentowa(surowy)
+    if "%" not in surowy and Decimal("0") < liczba < Decimal("1"):
+        raise NieprawidloweDaneError(
+            f"Proporcja „{surowy}” bez znaku % to mniej niż 1 %. Wpisz procent, np. „50” albo "
+            "„50%”: „0,5” to pół procenta, a nie połowa odliczenia.",
+            kod="kwoty.proporcja_dwuznaczna",
+        )
+    return liczba / Decimal("100")
+
+
+def parsuj_proporcje_ulamek(tekst: str) -> Decimal:
+    """Proporcja odliczenia VAT w dekrecie i w regule zakupu, tak jak `--proporcja` w CLI
+    (`ksiegi dekret zakup`, `reguly zapisz`): ułamek 0 < p < 1. `0,5` albo `0.5` to 50%,
+    `50%` też to 50%. Liczba bez znaku % spoza przedziału (0, 1) to odmowa, bo `50` nie jest
+    ułamkiem i CLI takiej wartości też nie przepuszcza."""
+    surowy = tekst.strip()
+    if surowy.endswith("%"):
+        return _liczba_procentowa(surowy) / Decimal("100")
+    ulamek = _liczba_procentowa(surowy)
+    if not Decimal("0") < ulamek < Decimal("1"):
+        raise NieprawidloweDaneError(
+            f"Proporcja odliczenia {tekst!r} nie leży w przedziale 0 < p < 1. Podaj ułamek, np. 0,5 "
+            "(to 50%), albo procent ze znakiem %, np. 50%.",
+            kod="kwoty.proporcja_zakresu",
+        )
+    return ulamek
+
+
 def parsuj_udzial_procent(tekst: str) -> Decimal:
     """Zamienia napis wpisany jako udział w procentach (np. `"50"`, `"49,5%"`) na liczbę procentów
     `Decimal` (`50`, `49.5`), bez zamiany na ułamek. Usługa dywidendy przyjmuje udział w procentach

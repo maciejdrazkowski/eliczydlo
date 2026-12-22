@@ -117,6 +117,59 @@ def test_zmiana_z_rokiem_i_rodzajem_wypisuje_harmonogram_k44(jdg, capsys):
     assert "2030-01" not in wyjscie
 
 
+def _srodek_pelny_w_bazie(plik: Path) -> int:
+    # Zakup w 2024 za 100 000 zł netto i 23 000 zł VAT, odliczony w całości, środek trwały.
+    cfg = core_config.wczytaj(sciezka_config=plik)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        oznacz_profil_vat(conn)
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="100000.00", vat="23000.00", data="2024-06-10", przyjecie_ksef="2024-06-10"
+        )
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne", srodek_trwaly=True)
+        conn.commit()
+    finally:
+        conn.close()
+    return faktura
+
+
+def test_zmiana_na_czesciowe_proporcja_50_wypisuje_k44_z_procentu(jdg, capsys):
+    # VAT 23 000 zł odliczony w całości, zmiana w 2026 na 50 %: rata 1/5 × 23 000 × (0,5 − 1) = −2 300 zł
+    # w deklaracjach za 2027, 2028 i 2029, tak jak przy zmianie z 'brak' w teście powyżej.
+    faktura = _srodek_pelny_w_bazie(jdg)
+
+    assert _korekty(
+        jdg, "zmiana-przeznaczenia", "--faktura-zakup", str(faktura), "--od", "2026-03-01",
+        "--prawo", "czesciowe", "--proporcja", "50", "--rok-oddania", "2024", "--nieruchomosc", "nie",
+    ) == 0
+
+    wyjscie = capsys.readouterr().out
+    assert "K_44 -2300.00 zł w deklaracji za 2027-01" in wyjscie
+    assert "K_44 -2300.00 zł w deklaracji za 2028-01" in wyjscie
+    assert "K_44 -2300.00 zł w deklaracji za 2029-01" in wyjscie
+    assert "2030-01" not in wyjscie
+
+
+def test_zmiana_z_proporcja_jako_ulamek_bez_procent_to_odmowa_bez_wpisu(jdg, capsys):
+    # `0.5` bez znaku % w polu procentowym to pół procenta: program odmawia, zamiast policzyć 0,005.
+    faktura = _srodek_pelny_w_bazie(jdg)
+
+    assert _korekty(
+        jdg, "zmiana-przeznaczenia", "--faktura-zakup", str(faktura), "--od", "2026-03-01",
+        "--prawo", "czesciowe", "--proporcja", "0.5", "--rok-oddania", "2024", "--nieruchomosc", "nie",
+    ) == 1
+
+    wyjscie = capsys.readouterr().out
+    assert "ODMOWA" in wyjscie
+    assert "bez znaku %" in wyjscie
+    cfg = core_config.wczytaj(sciezka_config=jdg)
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_zmiana_przeznaczenia").fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
 def test_zmiana_z_zla_data_to_odmowa_przed_zapisem(jdg, capsys):
     assert _korekty(
         jdg, "zmiana-przeznaczenia", "--faktura-zakup", "999", "--od", "2027-13-01", "--prawo", "pelne"

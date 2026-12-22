@@ -631,7 +631,7 @@ class EkranCit(QWidget):
         for etykieta, pole in (
             ("Data ujęcia:", self._pole_roznica_data),
             ("Kwota (zł):", self._pole_roznica_kwota),
-            ("DRA (tylko nkup):", self._pole_dra),
+            ("DRA (tylko nkup składek płatnika):", self._pole_dra),
         ):
             wiersz_dane.addWidget(QLabel(etykieta))
             wiersz_dane.addWidget(pole, 1)
@@ -680,14 +680,12 @@ class EkranCit(QWidget):
 
     def _ustaw_stan_korekty(self) -> None:
         """Przycisk działa przy znanym okresie, wybranym rodzaju i wypełnionych polach. Pustego pola nie
-        uzupełnia program: data, kwota i podstawa trafiają do ewidencji; DRA wymaga tylko nkup. Brak
-        treści w polu to brak przycisku, a nie domyślna wartość."""
+        uzupełnia program: data, kwota i podstawa trafiają do ewidencji. DRA nie jest wymagane: puste przy
+        nkup to nkup bez DRA, a nie brak danych. Brak treści w polu to brak przycisku, a nie domyślna wartość."""
         rodzaj = self._wybrany_rodzaju()
         okres = self._okres_roznice_id is not None
         self._pole_dra.setEnabled(rodzaj == "nkup")
         pola = [self._pole_roznica_data, self._pole_roznica_kwota, self._pole_roznica_opis, self._pole_roznica_podstawa]
-        if rodzaj == "nkup":
-            pola.append(self._pole_dra)
         wypelnione = all(pole.text().strip() for pole in pola)
         self._przycisk_dodaj_roznice.setEnabled(okres and rodzaj is not None and wypelnione)
         self._przycisk_nkup_samochodu.setEnabled(okres)
@@ -776,11 +774,11 @@ class EkranCit(QWidget):
         )
 
     def _pokaz_korekte(self, id_roznicy: object) -> None:
-        if self._wybrany_rodzaju() == "nkup":
-            tekst = (
-                f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA "
-                f"{self._pole_dra.text().strip()}."
-            )
+        dra = self._pole_dra.text().strip()
+        if self._wybrany_rodzaju() == "nkup" and dra:
+            tekst = f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {dra}."
+        elif self._wybrany_rodzaju() == "nkup":
+            tekst = f"Ujęto nkup (różnica nr {id_roznicy})."
         else:
             tekst = f"Ujęto korektę (różnica nr {id_roznicy})."
         self._etykieta_roznica_stan.setText(tekst)

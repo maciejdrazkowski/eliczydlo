@@ -217,6 +217,40 @@ def zapisz_roznice(
         )
 
 
+def zapisz_nkup_bez_dra(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    okres_id: int,
+    data_ujecia: date,
+    kwota: Decimal,
+    opis: str,
+    podstawa_prawna: str,
+    dekret_id: int | None = None,
+) -> int:
+    """Nkup spółki spoza składek płatnika (np. kara, mandat, reprezentacja zaliczona w koszty w
+    księgach): zwykła korekta dochodu, bez wiązania z DRA. `zapisz_roznice` nie sprawdza daty
+    względem okresu obrotowego, więc sprawdza ją ta funkcja, przed zapisem."""
+    okres = ksiegi_model.okres_po_id(conn, okres_id)
+    if not okres.data_od <= data_ujecia <= okres.data_do:
+        raise NieprawidloweDaneError(
+            f"Data ujęcia {data_ujecia:%d.%m.%Y} nie leży w okresie obrotowym „{okres.nazwa}” "
+            f"({okres.data_od:%d.%m.%Y}–{okres.data_do:%d.%m.%Y}): nkup nie ma tam gdzie wejść.",
+            kod="cit.roznica",
+        )
+    return zapisz_roznice(
+        conn,
+        kontekst=kontekst,
+        okres_id=okres_id,
+        data_ujecia=data_ujecia,
+        rodzaj="nkup",
+        kwota=kwota,
+        opis=opis,
+        podstawa_prawna=podstawa_prawna,
+        dekret_id=dekret_id,
+    )
+
+
 #: Rodzaje kosztu samochodu osobowego, którego program nie policzy bez danych człowieka:
 #: `leasing` (pkt 49a, także najem i dzierżawa) i `uzywanie` (pkt 51).
 RODZAJE_KOSZTU_SAMOCHODU = ("leasing", "uzywanie")

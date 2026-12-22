@@ -47,10 +47,12 @@ from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.faktury import wystaw as faktury_wystaw
 from eliczydlo.faktury.model import DaneFaktury, Podmiot, PozycjaFaktury
+from eliczydlo.bledy import VatJpkError
 from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.kursy import nbp as kursy_nbp
+from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
@@ -289,9 +291,12 @@ def _wstaw_fakture_zakupu(
     *,
     sprzedawca_nazwa: str = "Dostawca sp. j.",
     waluta: str = "PLN",
+    netto: str = "1000.00",
+    vat: str = "230.00",
+    brutto: str = "1230.00",
 ) -> int:
-    """Faktura zakupu z dowodem w rejestrze dokumentów — netto 1000,00,
-    VAT 230,00, brutto 1230,00.
+    """Faktura zakupu z dowodem w rejestrze dokumentów — domyślnie netto 1000,00,
+    VAT 230,00, brutto 1230,00 (kwoty można podstawić parametrami).
 
     Wstawiona wprost, z tego samego powodu, co
     `_wstaw_fakture_sprzedazy`: pobranie z KSeF ma własne testy, a
@@ -308,7 +313,7 @@ def _wstaw_fakture_zakupu(
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
             hash_sha256_ksef
         ) VALUES ('KSEF-1', 'FZ 7/2027', ?, ?, ?, ?, ?, ?, ?,
-                  '1000.00', '230.00', '1230.00', ?, 'zakup.xml', 'hash-zakup')
+                  ?, ?, ?, ?, 'zakup.xml', 'hash-zakup')
         """,
         (
             _NIP_ODBIORCY,
@@ -318,6 +323,9 @@ def _wstaw_fakture_zakupu(
             _SPRZEDAZ.isoformat(),
             _SPRZEDAZ.isoformat(),
             _SPRZEDAZ.isoformat(),
+            netto,
+            vat,
+            brutto,
             waluta,
         ),
     )
@@ -360,9 +368,341 @@ def test_faktura_zakupu_dostaje_konto_kosztu_od_wolajacego(
     ]
 
 
+def test_dekret_z_innym_prawem_niz_wiersz_rejestru_odmawia_bez_dekretu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Wiersz rejestru VAT tej faktury już istnieje z prawem 'pelne' (np. zapisany przed dekretem).
+    Dekret z 'brak' nie może wejść do ksiąg: odmowa, zero dekretów, wiersz bez zmian."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    rv_model.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+
+    with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu") as odmowa:
+        ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja zakupu"),
+            faktura_id=faktura_id,
+            konto_kosztu="402",
+            termin=_TERMIN,
+            odliczenie="brak",
+            proporcja=None,
+            srodek_trwaly=False,
+        )
+
+    # Komunikat składa się z wartości: bez `f` przed `{...}` zostawał w tekście kod Pythona.
+    assert "Podano: prawo 'brak', proporcja brak, środek trwały nie." in str(odmowa.value)
+    assert "{" not in str(odmowa.value)
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "2300.00"
+
+
+def _storno_zakupu(cfg: Konfiguracja, conn: sqlite3.Connection, faktura_id: int) -> None:
+    ksiegi_dokumenty.stornuj_dekret_faktury(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("korekta"),
+        encja_typ="faktura_zakupu",
+        faktura_id=faktura_id,
+        data_zaksiegowania=date(2027, 3, 25),
+        opis="Storno FZ 7/2027",
+    )
+
+
+def _dekret_zakupu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    faktura_id: int,
+    *,
+    odliczenie: str,
+    proporcja: Decimal | None,
+    srodek_trwaly: bool = False,
+) -> ksiegi_dokumenty.WynikDekretacjiZakupu:
+    return ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        srodek_trwaly=srodek_trwaly,
+    )
+
+
+def test_storno_i_ponowny_dekret_poprawia_prawo_w_wierszu_rejestru(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Dekret z 'pelne' trafił w pomyłce. Po stornie dekret z 'czesciowe' 0,5 poprawia wiersz rejestru.
+
+    Liczby policzone ręcznie, dane fikcyjne: netto 10 000, VAT 2 300. Po poprawie koszt 11 150
+    (10 000 + nieodliczone 1 150), 222 zostaje 1 150, K_42 10 000, K_43 1 150, pary K_40/K_41 puste.
+    Storno zostawia wiersz, więc zmianę wiersza robi dopiero ponowny dekret. Ślad w dzienniku
+    niesie wartości przed i po."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    pierwszy = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+
+    drugi = _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    assert drugi.dekret_id != pierwszy.dekret_id
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, proporcja_odliczenia, k_40, k_41, k_42, k_43 "
+        "FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "czesciowe"
+    assert Decimal(wiersz["proporcja_odliczenia"]) == Decimal("0.5")
+    assert (wiersz["k_40"], wiersz["k_41"]) == (None, None)
+    assert wiersz["k_42"] == "10000.00"
+    assert wiersz["k_43"] == "1150.00"
+
+    kwoty = {(p.konto_numer, p.strona): p.kwota for p in ksiegi_dziennik.pozycje_dekretu(conn, drugi.dekret_id)}
+    assert kwoty[("222", "Wn")] == Decimal("1150.00")
+    assert kwoty[("402", "Wn")] == Decimal("11150.00")
+
+    slad = conn.execute(
+        "SELECT dane_przed, dane_po FROM dziennik_zdarzen "
+        "WHERE operacja = 'rejestr_vat_zakup_popraw_odliczenie'"
+    ).fetchall()
+    assert len(slad) == 1
+    assert '"prawo_do_odliczenia": "pelne"' in slad[0][0]
+    assert '"prawo_do_odliczenia": "czesciowe"' in slad[0][1]
+
+
+def test_poprawa_po_stornie_odmawia_gdy_jpk_za_okres_zlozony(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """JPK_V7M za okres wiersza poszedł do urzędu. Program nie zmienia wiersza, który jest już w złożonym
+    pliku: zero nowych dekretów, wiersz bez zmian."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('inny', 'JPK_V7M', '2027-03', '2027-04-25', 'przyjete', 'recznie')"
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(VatJpkError, match="złożono już JPK"):
+        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "2300.00"
+
+
+def test_plik_jpk_v7k_za_pierwszy_miesiac_kwartalu_nie_blokuje_poprawy(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Podatnik kwartalny złożył JPK_V7K za 2027-01. Ten plik niesie ewidencję stycznia i nie ma deklaracji
+    kwartalnej (ta jest w pliku za marzec), więc wiersz za 2027-03 da się poprawić. Dotychczas warunek liczył każdy
+    plik od początku kwartału i styczniowy odmawiał poprawy wiersza, którego nie niesie. Liczby: netto 10 000,
+    VAT 2 300, przy 0,5 K_43 = 1 150."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+    conn.execute(
+        "INSERT INTO zlozenie (kanal, rodzaj, okres, zlozono, status, zrodlo) VALUES "
+        "('jpk_v7k', 'JPK_V7K', '2027-01', '2027-02-20', 'przyjete', 'recznie')"
+    )
+
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "czesciowe"
+    assert wiersz["k_42"] == "10000.00"
+    assert wiersz["k_43"] == "1150.00"
+
+
+def test_poprawa_po_stornie_odmawia_gdy_wysylka_prod_bez_wyniku(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """JPK_V7M za 2027-03 poszedł na bramkę produkcyjną, a odpytywanie o status się przerwało: próba zostaje
+    bez `zakonczono_ts`, więc deklaracja mogła dojść do urzędu. Program nie zmienia wiersza: zero nowych
+    dekretów, K_43 bez zmian."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2027-03', 'jpk.xml', '0', '0', '0', '0', '0', '0')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji) "
+        "VALUES ('2027-03', 'prod', 'dane_autoryzujace')"
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(VatJpkError, match="nie ma wyniku"):
+        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "2300.00"
+
+
+def test_poprawa_po_stornie_odmawia_dla_wiersza_pojazdu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura ma wiersz pojazdu (art. 86a), który prowadzi własną korektę. Poprawa prawa zwykłym
+    dekretem by go rozjechała, więc program odmawia i nie zapisuje dekretu."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+    conn.execute(
+        "INSERT INTO rejestr_vat_pojazd (faktura_zakupu_id, przewoz_10_osob, ewidencja_przebiegu, udzial) "
+        "VALUES (?, 0, 1, '0.5')",
+        (faktura_id,),
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(VatJpkError, match="wiersz pojazdu"):
+        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+
+
+def test_poprawa_po_stornie_odmawia_gdy_faktura_ma_wpis_kpir(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Faktura ma wpis KPiR (`zrodlo_typ = 'faktura_zakupu'`). Poprawa prawa zmieniłaby wiersz, z którego
+    liczy się koszt w księdze, więc program odmawia i nie zapisuje dekretu."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol8_opis, zrodlo_typ, zrodlo_id) "
+        "VALUES (2027, 1, '2027-03', '2027-03-10', 'Zakup', 'faktura_zakupu', ?)",
+        (faktura_id,),
+    )
+    dekrety_przed = conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0]
+
+    with pytest.raises(VatJpkError, match="faktura ma wpis w KPiR"):
+        _dekret_zakupu(cfg, conn, faktura_id, odliczenie="czesciowe", proporcja=Decimal("0.5"))
+
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "2300.00"
+
+
+def test_poprawa_znacznika_srodka_przenosi_vat_do_pary_k41_bez_podwojenia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """Znacznik środka trwałego pomylony przy 'pelne': po stornie wiersz idzie do K_40/K_41, a para K_42/K_43
+    zeruje się. Bez zerowania VAT stałby w K_41 i K_43 naraz (podwójnie w deklaracji)."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None, srodek_trwaly=True)
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT srodek_trwaly, k_40, k_41, k_42, k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+        (faktura_id,),
+    ).fetchone()
+    assert wiersz["srodek_trwaly"] == 1
+    assert wiersz["k_40"] == "10000.00"
+    assert wiersz["k_41"] == "2300.00"
+    assert (wiersz["k_42"], wiersz["k_43"]) == (None, None)
+
+
 # ---------------------------------------------------------------------
 # Zakup: dekret i rejestr VAT zakupu razem albo wcale
 # ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("odliczenie", "proporcja", "koszt", "naliczony"),
+    [
+        ("pelne", None, Decimal("10000.00"), Decimal("2300.00")),
+        ("czesciowe", Decimal("0.5"), Decimal("11150.00"), Decimal("1150.00")),
+        ("brak", None, Decimal("12300.00"), Decimal("0")),
+    ],
+)
+def test_dekret_zakupu_z_odliczeniem_czesciowym_bilansuje_sie_a_nieodliczony_vat_jest_w_koszcie(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    odliczenie: str,
+    proporcja: Decimal | None,
+    koszt: Decimal,
+    naliczony: Decimal,
+) -> None:
+    """Faktura: netto 10 000, VAT 2 300, brutto 12 300 (liczby policzone ręcznie, dane fikcyjne).
+
+    VAT, którego nie odlicza się, jest częścią ceny nabycia (art. 28 ust. 2 UoR), więc idzie na
+    konto kosztu z netto. Przy `brak` koszt 12 300, a 222 zero. Przy `czesciowe` 0,5 koszt 11 150
+    (10 000 + nieodliczone 1 150), a na 222 zostaje odliczone 1 150. Przy `pelne` koszt 10 000 i 222 2 300.
+    Dekret zawsze bilansuje się do brutto 12 300 po stronie dostawcy. Rejestr VAT zakupu liczy tę samą
+    kwotę do K_43, więc 222 i deklaracja się zgadzają."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn, netto="10000.00", vat="2300.00", brutto="12300.00")
+
+    wynik = ksiegi_dokumenty.zadekretuj_fakture_zakupu(
+        cfg,
+        conn,
+        kontekst=kontekst_testowy("dekretacja zakupu"),
+        faktura_id=faktura_id,
+        konto_kosztu="402",
+        termin=_TERMIN,
+        odliczenie=odliczenie,
+        proporcja=proporcja,
+        srodek_trwaly=False,
+    )
+
+    zapisy = ksiegi_dziennik.pozycje_dekretu(conn, wynik.dekret_id)
+    wn = sum((p.kwota for p in zapisy if p.strona == "Wn"), Decimal("0"))
+    ma = sum((p.kwota for p in zapisy if p.strona == "Ma"), Decimal("0"))
+    assert wn == ma == Decimal("12300.00")
+
+    kwoty = {(p.konto_numer, p.strona): p.kwota for p in zapisy}
+    assert kwoty[("402", "Wn")] == koszt
+    assert kwoty.get(("222", "Wn"), Decimal("0")) == naliczony
+    assert kwoty[(f"210.{_NIP_ODBIORCY}", "Ma")] == Decimal("12300.00")
+
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT k_43 FROM rejestr_vat_zakup WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    if odliczenie == "brak":
+        assert wiersz["k_43"] is None
+    else:
+        assert Decimal(str(wiersz["k_43"])) == naliczony
 
 
 def test_zakup_daje_dekret_i_wiersz_rejestru_vat_jednym_wywolaniem(

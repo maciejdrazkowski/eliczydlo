@@ -15,7 +15,32 @@ from eliczydlo.core.kwoty import (
     kwota_slownie,
     parsuj_kwote,
     parsuj_procent,
+    parsuj_proporcje_procent,
+    parsuj_proporcje_ulamek,
 )
+
+
+@pytest.mark.parametrize(
+    "tekst, oczekiwana",
+    [
+        ("0,5", Decimal("0.5")),
+        ("0.5", Decimal("0.5")),
+        ("50%", Decimal("0.5")),
+        ("50,00%", Decimal("0.5")),
+        ("0,5%", Decimal("0.005")),
+        (" 0,86 ", Decimal("0.86")),
+    ],
+)
+def test_proporcja_ulamek_0_5_to_polowa_jak_w_cli(tekst: str, oczekiwana: Decimal) -> None:
+    """`0,5` w oknie i na stronie to ten sam udział co `--proporcja 0.5` w CLI (50%), a nie 0,005."""
+    assert parsuj_proporcje_ulamek(tekst) == oczekiwana
+
+
+@pytest.mark.parametrize("tekst", ["50", "1", "0", "1,5", "-0,5", "abc"])
+def test_proporcja_ulamek_odmawia_poza_przedzialem_bez_procentu(tekst: str) -> None:
+    """Liczba bez % poza przedziałem (0, 1) to odmowa: `50` nie jest ułamkiem."""
+    with pytest.raises(NieprawidloweDaneError):
+        parsuj_proporcje_ulamek(tekst)
 
 
 @pytest.mark.parametrize(
@@ -132,6 +157,30 @@ def test_formatuj_procent(ulamek, oczekiwany_tekst):
 def test_parsuj_procent_formatuj_procent_tam_i_z_powrotem():
     ulamek = parsuj_procent("20")
     assert formatuj_procent(ulamek) == "20,00%"
+
+
+@pytest.mark.parametrize(
+    "tekst, oczekiwany",
+    [
+        ("50", Decimal("0.5")),
+        ("50%", Decimal("0.5")),
+        ("20,5", Decimal("0.205")),
+        ("0,5%", Decimal("0.005")),
+        ("1", Decimal("0.01")),
+    ],
+)
+def test_proporcja_procent_bierze_liczbe_procentowa(tekst, oczekiwany):
+    assert parsuj_proporcje_procent(tekst) == oczekiwany
+
+
+@pytest.mark.parametrize("tekst", ["0.5", "0,5", "0,99", " 0.25 "])
+def test_proporcja_ulamek_bez_znaku_procent_odmawia(tekst):
+    # Liczba poniżej 1 bez znaku % jest dwuznaczna (0,5 to pół procenta albo połowa odliczenia),
+    # więc program odmawia zamiast przeliczyć ją po cichu na 0,005.
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        parsuj_proporcje_procent(tekst)
+    assert blad.value.kod == "kwoty.proporcja_dwuznaczna"
+    assert "bez znaku %" in str(blad.value)
 
 
 @pytest.mark.parametrize(

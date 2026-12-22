@@ -466,6 +466,21 @@ class WynikDekretacji:
     konto_rozrachunkowe: str | None
 
 
+def ma_stornowany_dekret(conn: sqlite3.Connection, dokument_id: int) -> bool:
+    """Czy ten dokument miał dekret i został on stornowany.
+
+    Storno zostawia wiersz rejestru VAT zakupu, który dekret zasilił. Ponowne zadekretowanie po stornie
+    może go poprawić. Wywoływać po `zadekretuj` albo przed nim tylko wtedy, gdy czynnego dekretu nie ma,
+    bo `zadekretuj` i tak odmawia przy czynnym dekrecie tego samego dokumentu."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM dekret WHERE dokument_id = ? AND status = 'stornowany' LIMIT 1",
+            (dokument_id,),
+        ).fetchone()
+        is not None
+    )
+
+
 def dekret_dokumentu(conn: sqlite3.Connection, dokument_id: int) -> sqlite3.Row | None:
     """Czynny dekret tego dokumentu — albo `None`.
 

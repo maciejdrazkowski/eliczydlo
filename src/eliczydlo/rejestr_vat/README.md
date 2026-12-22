@@ -206,6 +206,16 @@ Netto do K_42 idzie zawsze w pełnej wysokości, a do K_43 tylko odliczona czę�
 przy zakupie (`rejestr_vat.model.vat_nieodliczony`). Przy `brak` wiersz nie wchodzi do
 K_42/K_43 wcale. Podatek należny (K_24, K_26) nie zmienia się. Brak wyboru to odmowa zapisu.
 
+Wiersz zakupu zapisany dla dekretu, który potem stornowano, poprawia się ponownym zadekretowaniem
+(`ksiegi dekret storno`, potem `ksiegi dekret zakup`). Prawo, proporcja i znacznik środka trwałego idą
+do wiersza, para K_40/K_41 albo K_42/K_43 zostaje, a druga się zeruje. Zmiana trafia do dziennika
+(`rejestr_vat_zakup_popraw_odliczenie`, wartości przed i po). Poprawa odmawia, gdy faktura ma wpis KPiR,
+środek w ewidencji, korektę przeznaczenia albo wiersz pojazdu, gdy JPK niosący wiersz jest złożony albo
+wysyłka na bramkę produkcyjną za ten okres nie ma wyniku (wtedy najpierw rozstrzygnij wysyłkę). JPK_V7K za
+pierwszy albo drugi miesiąc kwartału niesie tylko swoją ewidencję, więc nie blokuje wiersza z innego
+miesiąca; deklarację kwartalną niesie plik za ostatni miesiąc kwartału. Bez stornowanego dekretu sprzeczny
+wiersz to odmowa, bez zmiany wiersza.
+
 Wiersz zapisany przed migracją 0206 nie ma prawa do odliczenia. JPK za jego okres odmawia,
 bo bez wyboru nie wiadomo, czy i ile VAT wchodzi do K_43. Uzupełnienie:
 `rejestr-vat nabycie-odliczenie --id N --odliczenie …` (to samo w oknie i na stronie).

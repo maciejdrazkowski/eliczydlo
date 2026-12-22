@@ -171,6 +171,30 @@ def test_zasilanie_zakup_pelne_odliczenie(conn):
     assert wiersz["k_40"] is None
     assert wiersz["okres"] == "2026-09"
 
+def test_zasilanie_zakup_z_innym_prawem_niz_wiersz_odmawia_i_nie_rusza_wiersza(conn):
+    """Wiersz już istnieje z prawem 'pelne' (K_43 230). Ponowne zasilenie z 'brak' to odmowa,
+    a wiersz zostaje taki, jaki był: dekret i JPK nie mogą liczyć z dwóch różnych wierszy."""
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
+    with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu"):
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="brak")
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT prawo_do_odliczenia, k_43 FROM rejestr_vat_zakup WHERE id = ?", (rv_id,)
+    ).fetchone()
+    assert wiersz["prawo_do_odliczenia"] == "pelne"
+    assert wiersz["k_43"] == "230.00"
+
+
+def test_zasilanie_zakup_z_ta_sama_proporcja_zwraca_istniejacy_wiersz(conn):
+    """Ta sama proporcja zapisana jako 0,5 i 0.50 to ten sam wiersz; inna proporcja to odmowa."""
+    faktura_id = _dodaj_fakture_zakupu(conn)
+    rv_id = rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.5"))
+    assert rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.50")) == rv_id
+    with pytest.raises(VatJpkError, match="ma już wiersz rejestru VAT zakupu"):
+        rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="czesciowe", proporcja=Decimal("0.4"))
+
+
 # Przykładowa faktura z KSeF: KSeF zapisał chwilę
 # przyjęcia w UTC, a JPK_V7M odmówił `DataWplywu` z godziną.
 _PRZYJECIE_BIK = "2026-11-04T06:57:34.088427+00:00"

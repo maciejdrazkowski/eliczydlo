@@ -98,7 +98,14 @@ from eliczydlo.bledy import FakturyError, KonfiguracjaError, KpirError, KsiegiEr
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core import zegar
 from eliczydlo.core.kontekst import Kontekst
-from eliczydlo.core.kwoty import formatuj_kwote, formatuj_procent, liczba_dziesietna, parsuj_kwote, parsuj_procent
+from eliczydlo.core.kwoty import (
+    formatuj_kwote,
+    formatuj_procent,
+    liczba_dziesietna,
+    parsuj_kwote,
+    parsuj_procent,
+    parsuj_proporcje_procent,
+)
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
 from eliczydlo.dokumenty.model import Dokument
@@ -4071,7 +4078,7 @@ def zmiana_przeznaczenia_vat(
             f"Data zmiany musi mieć postać RRRR-MM-DD, jest {data_zmiany_tekst!r}.",
             kod="korekty.data_zmiany_zla",
         ) from blad
-    proporcja = parsuj_procent(proporcja_tekst) if proporcja_tekst.strip() else None
+    proporcja = parsuj_proporcje_procent(proporcja_tekst) if proporcja_tekst.strip() else None
     rok_oddania: int | None = None
     if rok_oddania_tekst.strip():
         try:
@@ -5836,10 +5843,10 @@ def dodaj_roznice_cit(
     dekret_id: int | None = None,
 ) -> int:
     """Korekta dochodu podatkowego spółki: CLI `cit roznica dodaj`, okno i strona wołają tę samą
-    funkcję. Rodzaj wybiera drogę: `nkup` wiąże się z okresem DRA w jednej transakcji
-    (`uslugi.place`), a okres DRA przy innym rodzaju odmawia zamiast go pominąć. Data i kwota
-    przychodzą jako napisy i są parsowane tutaj. Zwraca id różnicy; odmowy wychodzą jako
-    `NieprawidloweDaneError`."""
+    funkcję. Rodzaj wybiera drogę: `nkup` z okresem DRA wiąże się z DRA w jednej transakcji
+    (`uslugi.place`), `nkup` bez DRA to zwykła korekta z kontrolą daty (`uslugi.cit`), a okres DRA
+    przy innym rodzaju odmawia zamiast go pominąć. Data i kwota przychodzą jako napisy i są
+    parsowane tutaj. Zwraca id różnicy; odmowy wychodzą jako `NieprawidloweDaneError`."""
     rodzaj_roznicy = _z_zbioru(rodzaj, get_args(RodzajRoznicy), "Rodzaj różnicy", "cit.roznica")
     try:
         data_ujecia = date.fromisoformat(data_tekst)
@@ -5849,6 +5856,22 @@ def dodaj_roznice_cit(
         ) from None
     kwota = parsuj_kwote(kwota_tekst)
     numer_dra = (dra or "").strip() or None
+    if numer_dra is not None and rodzaj_roznicy != "nkup":
+        raise NieprawidloweDaneError(
+            "Okres DRA dotyczy wyłącznie rodzaju nkup: wiąże się tylko z nkup składek płatnika.",
+            kod="cit.roznica",
+        )
+    if rodzaj_roznicy == "nkup" and numer_dra is None:
+        return uslugi_cit.zapisz_nkup_bez_dra(
+            conn,
+            kontekst=kontekst,
+            okres_id=okres_obrotowy_id,
+            data_ujecia=data_ujecia,
+            kwota=kwota,
+            opis=opis,
+            podstawa_prawna=podstawa_prawna,
+            dekret_id=dekret_id,
+        )
     if rodzaj_roznicy == "nkup":
         return uslugi_place.dodaj_nkup_reczny(
             cfg,
@@ -5862,11 +5885,6 @@ def dodaj_roznice_cit(
             dra=numer_dra,
             dzisiaj=dzisiaj,
             dekret_id=dekret_id,
-        )
-    if numer_dra is not None:
-        raise NieprawidloweDaneError(
-            "Okres DRA dotyczy wyłącznie rodzaju nkup: wiąże się tylko z nkup składek płatnika.",
-            kod="cit.roznica",
         )
     return uslugi_cit.zapisz_roznice(
         conn,

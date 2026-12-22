@@ -291,8 +291,8 @@ def dodaj_roznice(
     dra: str = Form(""),
 ) -> Response:
     """Korekta dochodu podatkowego, ta sama funkcja co CLI `cit roznica dodaj` i okno. Napisy idą wprost
-    do adaptera; rodzaj `nkup` wymaga DRA, pozostałe rodzaje go nie przyjmują. Odmowa usługi wraca
-    pod formularzem i nie zostawia wiersza."""
+    do adaptera. DRA przyjmuje tylko rodzaj `nkup` (składki płatnika); bez DRA nkup jest zwykłą
+    korektą, a pozostałe rodzaje DRA odrzucają. Odmowa usługi wraca pod formularzem i nie zostawia wiersza."""
     if not okres_id.strip().isdigit():
         raise HTTPException(status_code=400, detail="Zły numer okresu obrotowego.")
     operacje.sprawdz_token(token_operacji)
@@ -313,8 +313,10 @@ def dodaj_roznice(
                 dra=numer_dra,
                 dzisiaj=date.today(),
             )
-            if rodzaj == "nkup":
+            if rodzaj == "nkup" and numer_dra:
                 return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy}) i związano go z DRA {numer_dra}."}
+            if rodzaj == "nkup":
+                return {"tekst": f"Ujęto nkup (różnica nr {id_roznicy})."}
             return {"tekst": f"Ujęto korektę (różnica nr {id_roznicy})."}
 
         wynik, stan = operacje.jednorazowo(

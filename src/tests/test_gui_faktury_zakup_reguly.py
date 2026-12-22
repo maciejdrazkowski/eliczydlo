@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QDialog
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
-from eliczydlo.gui.dialogi_ksef import ZaksiegujZakupDialog
+from eliczydlo.gui.dialogi_ksef import RegulaZakupuDialog, ZaksiegujZakupDialog
 from eliczydlo.gui.screens import faktury_zakup as ekran_modul
 from eliczydlo.gui.screens.faktury_zakup import EkranFakturyZakupu
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
@@ -95,6 +95,23 @@ def _wstaw_fakture_zakupu(
         (sprzedawca_nip, _NIP_FIRMY, netto, vat, brutto),
     )
     conn.commit()
+
+
+def test_nowa_regula_podpowiada_ulamek_ktory_przyjmuje_parser(qtbot) -> None:
+    """Podpowiedź pola proporcji w oknie „Nowa reguła księgowania zakupu” podaje zapis, który parser przyjmuje.
+
+    Dawne „np. 50 (%)” kończyło się odmową przy zapisie reguły, już po zamknięciu okna: `50` to odmowa.
+    Oba zapisy z podpowiedzi (`0,5` i `50%`) dają 50 %."""
+    dialog = RegulaZakupuDialog()
+    qtbot.addWidget(dialog)
+    # Proporcja jest czytana tylko przy odliczeniu częściowym, więc test wybiera je tak jak użytkownik.
+    dialog._combo_odliczenie.setCurrentIndex(dialog._combo_odliczenie.findData("czesciowe"))
+    podpowiedz = dialog._pole_proporcja.placeholderText()
+    assert "0,5" in podpowiedz
+    assert "50 (%)" not in podpowiedz
+    for zapis in ("0,5", "50%"):
+        dialog._pole_proporcja.setText(zapis)
+        assert dialog.proporcja() == Decimal("0.5")
 
 
 def _ekran(qtbot, cfg, watek, pomost_zadan) -> EkranFakturyZakupu:

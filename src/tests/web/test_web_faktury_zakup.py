@@ -214,11 +214,29 @@ def test_zaksiegowanie_bez_wymaganych_pol_to_400_i_nic_nie_zapisuje(
 def test_proporcja_czesciowa_jest_ulamkiem_z_parsera_domeny(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
     odp = klient.post(
-        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="86")
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="86%")
     )
     assert odp.status_code == 200, odp.text
     (vat_odliczony,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1") or (None,)
     assert vat_odliczony is not None
+
+
+@JDG
+def test_proporcja_0_5_z_przecinkiem_daje_te_sama_kwote_co_50_procent(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    """`0,5` w polu strony to 50 %, tak jak w oknie i w CLI z kropką. Zapisany wiersz ma ten sam
+    ułamek, a K_43 jest ręcznie policzonym VAT-em razy 0,5."""
+    _zasiej_zakup_w_kpir(ustawienia, baza_ksiegowa)
+    odp = klient.post(
+        "/faktury-zakup/1/zaksieguj", data=_dane_zaksiegowania(csrf_sesji, odliczenie="czesciowe", proporcja="0,5")
+    )
+    assert odp.status_code == 200, odp.text
+    (proporcja,) = wiersz(ustawienia, "SELECT proporcja_odliczenia FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
+    assert Decimal(proporcja) == Decimal("0.5")
+    (vat,) = wiersz(ustawienia, "SELECT vat FROM faktura_zakupu WHERE id = 1")
+    (k_43,) = wiersz(ustawienia, "SELECT k_43 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = 1")
+    assert Decimal(k_43) == (Decimal(vat) * Decimal("0.5")).quantize(Decimal("0.01"))
 
 
 @JDG
@@ -838,6 +856,28 @@ def test_cala_droga_kursu_awaria_sieci_daje_zdanie_o_ponowieniu(
 
 
 # --- Reguły księgowania zakupu według NIP sprzedawcy (migracja 0061) ---
+
+
+@JDG
+def test_regula_z_ulamkiem_zapisuje_proporcje_jak_parser_domeny(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    odp = klient.post(
+        "/faktury-zakup/regula-dodaj",
+        data={
+            **_podstawa(csrf_sesji),
+            "nip": "1112223344",
+            "kolumna_kosztu": "15",
+            "odliczenie": "czesciowe",
+            "proporcja": "0,5",
+            "srodek_trwaly": "nie",
+        },
+    )
+    assert odp.status_code == 200, odp.text
+    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM regula_zakupu") == (
+        "czesciowe",
+        "0.5",
+    )
 
 
 @pokrywa_mutacje("dodaj_regule_zakupu")

@@ -59,7 +59,7 @@
     {% endif %}
     {% if okresy %}
     <h3>Korekta dochodu podatkowego (ręcznie)</h3>
-    <p class="przypis">Rodzaj wybiera drogę. Nkup składek płatnika wiąże się z okresem DRA: bez niego, przy DRA bez zatwierdzonej listy płatnika albo przy DRA, za którą nkup już jest, program odmawia i nic nie zapisuje. Pozostałe rodzaje nie przyjmują DRA.</p>
+    <p class="przypis">Rodzaj wybiera drogę. Okres DRA podajesz tylko dla nkup składek płatnika: wtedy program sprawdza warunki DRA i przy ich naruszeniu odmawia bez zapisu. Nkup bez DRA (np. kara, mandat, reprezentacja zaliczona w koszty) to zwykła korekta z datą w okresie obrotowym. Pozostałe rodzaje nie przyjmują DRA.</p>
     <form method="post" action="/cit/roznica/dodaj" hx-post="/cit/roznica/dodaj" hx-target="#wynik-roznica">
       <input type="hidden" name="csrf" value="{{ csrf }}">
       <input type="hidden" name="token_operacji" value="{{ token_roznica }}">
@@ -81,7 +81,7 @@
       <input type="text" id="roznica-opis" name="opis" required></div>
       <div class="pole"><label for="roznica-podstawa">Podstawa prawna</label>
       <input type="text" id="roznica-podstawa" name="podstawa_prawna" required></div>
-      <div class="pole"><label for="roznica-dra">Okres DRA (RRRR-MM), tylko dla nkup</label>
+      <div class="pole"><label for="roznica-dra">Okres DRA (RRRR-MM), tylko dla nkup składek płatnika</label>
       <input type="text" id="roznica-dra" name="dra" pattern="[0-9]{4}-[0-9]{2}" placeholder="RRRR-MM"></div>
       <button type="submit">Ujmij korektę</button>
     </form>

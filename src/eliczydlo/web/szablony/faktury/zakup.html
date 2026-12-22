@@ -147,7 +147,7 @@
                 <input type="hidden" name="nip" value="{{ p.nip }}">
                 <input type="hidden" name="kolumna_kosztu" value="{{ p.kolumna }}">
                 <input type="hidden" name="odliczenie" value="{{ p.odliczenie }}">
-                <input type="hidden" name="proporcja" value="{{ p.proporcja_procent }}">
+                <input type="hidden" name="proporcja" value="{{ p.proporcja }}">
                 <input type="hidden" name="srodek_trwaly" value="{{ p.srodek_trwaly }}">
                 <button type="submit">Zapisz regułę</button>
               </form>
@@ -173,8 +173,8 @@
       <input type="text" id="r_nip" name="nip" inputmode="numeric" required>
       {{ wybor_segmentow("kolumna_kosztu", "Kolumna kosztu", kolumny_kosztu, "15") }}
       {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, "") }}
-      <label for="r_proporcja">Proporcja odliczenia (%) — tylko dla odliczenia częściowego</label>
-      <input type="text" id="r_proporcja" name="proporcja" inputmode="decimal" placeholder="np. 50">
+      <label for="r_proporcja">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
+      <input type="text" id="r_proporcja" name="proporcja" inputmode="decimal" placeholder="np. 0,5">
       {{ wybor_segmentow("srodek_trwaly", "Środek trwały", tak_nie, "nie") }}
       <button type="submit">Zapisz regułę</button>
     </form>
