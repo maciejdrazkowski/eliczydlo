@@ -1737,8 +1737,8 @@ def _zakup_zle_dlugi(
         "SELECT r.*, f.brutto AS brutto_faktury FROM rejestr_vat_zakup r "
         "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
         "WHERE r.prawo_do_odliczenia != 'brak' AND r.kasowa = 0 "
-        "AND r.data_zakupu >= ? AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
-        (poczatek_okna.isoformat(), _koniec_miesiaca(okres).isoformat()),
+        "AND r.data_zakupu <= ? ORDER BY r.faktura_zakupu_id",
+        (_koniec_miesiaca(okres).isoformat(),),
     ).fetchall()
     wiersze: list[WierszZakupu] = []
     for r in kandydaci:
@@ -1748,6 +1748,12 @@ def _zakup_zle_dlugi(
             # którą `_korekty_zakupu_na_minus` przypisało przez XML.
             continue
         faktura_id = int(r["faktura_zakupu_id"])
+        if date.fromisoformat(r["data_zakupu"]) < poczatek_okna and not any(
+            z.data.isoformat()[:7] == okres for z in _zaplaty_zakupu_pelne(conn, faktura_id, brutto)[0]
+        ):
+            # Starsza faktura wchodzi tylko przez zapłatę w tym okresie: art. 89b ust. 4 pozwala zwiększyć podatek
+            # naliczony w okresie zapłaty bez limitu od daty faktury. Bez zapłaty w okresie nie ma czego liczyć.
+            continue
         vat = _vat_wiersza(r)
         kor = korekty.get(faktura_id, [])
         if vat == _ZERO and not kor:

@@ -1778,6 +1778,22 @@ def test_kor_zerujaca_brutto_z_innym_vat_to_pozycja_a_nie_odmowa(conn, monkeypat
     ]
 
 
+def test_zakup_starszy_niz_dwa_lata_z_zaplata_w_okresie_daje_k47(conn, monkeypatch):
+    # Faktura zakupu 1000 + 230 z 10.01.2024, termin 10.02.2024 (stub), zapłata wyciągiem 10.03.2026. Art. 89b ust. 4
+    # pozwala zwiększyć podatek naliczony w okresie zapłaty bez limitu od daty faktury: K_47 = 230 zł w 03.2026.
+    # Kandydaci z ostatnich dwóch lat od wystawienia takiej zapłaty nie widzieli.
+    oznacz_profil_vat(conn)
+    faktura = _dodaj_fakture_zakupu(conn, netto="1000.00", vat="230.00", data="2024-01-10", przyjecie_ksef="2024-01-10")
+    rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="pelne")
+    monkeypatch.setattr(faktury_odtworz, "termin_platnosci_zakupu_z_xml", lambda _conn, _id: date(2024, 2, 10))
+    monkeypatch.setattr(faktury_odtworz, "zaplaty_zakupu_z_xml", lambda _conn, _id, _brutto: [])
+    _wyplata_zakupu(conn, faktura, "2026-03-10", "-1230.00")
+
+    _, zakup = korekty_vat.wiersze_okresu(conn, "2026-03")
+
+    assert [w.kwoty for w in zakup] == [{"k_47": Decimal("230.00")}]
+
+
 def test_zakup_metody_kasowej_nie_ma_k46(conn, monkeypatch):
     # Zakup na metodzie kasowej (kasowa = 1) odlicza VAT dopiero przy zapłacie. Nieopłacony nie
     # jest VAT do odliczenia, więc korekta art. 89b go nie dotyczy.
