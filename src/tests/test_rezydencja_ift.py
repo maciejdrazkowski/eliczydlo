@@ -1024,6 +1024,7 @@ def test_pozycja_listy_bez_rodzaju_zostawia_pozostale_terminy_ift(spolka):
     _ustaw(cfg, conn)
     _dywidenda(cfg, conn)
     umowa_id = _umowa_dzielo(cfg, conn)
+    _ustaw(cfg, conn, odbiorca="Ludmila Testova", kraj="PL", ubezpieczony_id=_osoba_umowy(conn, umowa_id))
     _wyplac_z_listy(cfg, conn, umowa_id, "3000.00")
     pozycja_id = conn.execute("SELECT id FROM pozycja_listy_plac").fetchone()[0]
     conn.execute("UPDATE pozycja_listy_plac SET rodzaj_umowy = NULL")
