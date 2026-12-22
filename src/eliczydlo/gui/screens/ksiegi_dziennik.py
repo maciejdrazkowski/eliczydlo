@@ -49,6 +49,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from eliczydlo.bledy import BazaError, WynikNierozstrzygniety
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
@@ -92,6 +93,13 @@ _ZAPISY_DZIENNIKA = (
 )
 #: Zapisy wpisywane przez formularz dekretu: po odmowie usługi formularz wraca z wartościami.
 _FORMULARZE_DEKRETU = (_POL_ZAKSIEGUJ, _POL_BILANS)
+#: Odmowy po zapisie albo bez wiedzy, czy zapis doszedł (eksport po zapisie, odpowiedź bez wyniku). Formularz po nich
+#: nie wraca, bo drugie OK zaksięgowałoby ten sam dekret drugi raz.
+_ODMOWY_PO_ZAPISIE = (WynikNierozstrzygniety, BazaError, OSError)
+_ZAPIS_NIEROZSTRZYGNIETY = (
+    "Formularz się nie otwiera, bo zapis mógł dojść do programu. "
+    "Sprawdź w dzienniku, czy dekret już jest, zanim wpiszesz go ponownie."
+)
 
 _KOMUNIKATY_DZIENNIKA: dict[str, str] = {
     _POL_ZAKSIEGUJ: "Dekret zaksięgowany.",
@@ -760,7 +768,17 @@ class EkranDziennik(QWidget):
         if not self._kontekst.przyjmij(id_polecenia):
             return
         self._odblokuj_akcje()
-        pokaz_blad_domenowy(self, wyjatek)
         proba = self._ostatnia_proba
-        if id_polecenia in _FORMULARZE_DEKRETU and proba is not None and proba[0] == id_polecenia:
-            self._pokaz_formularz_dekretu(*proba)
+        if id_polecenia not in _FORMULARZE_DEKRETU or proba is None or proba[0] != id_polecenia:
+            pokaz_blad_domenowy(self, wyjatek)
+            return
+        if isinstance(wyjatek, _ODMOWY_PO_ZAPISIE):
+            # Wyjątek mógł przyjść po zapisie dekretu, więc formularz nie wraca. Dziennik odświeża się,
+            # żeby pokazać, co jest w księgach naprawdę.
+            self._ostatnia_proba = None
+            wyjatek.add_note(_ZAPIS_NIEROZSTRZYGNIETY)
+            pokaz_blad_domenowy(self, wyjatek)
+            self.odswiez()
+            return
+        pokaz_blad_domenowy(self, wyjatek)
+        self._pokaz_formularz_dekretu(*proba)
