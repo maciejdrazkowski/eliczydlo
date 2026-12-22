@@ -595,7 +595,9 @@ class EkranPulpit(QWidget):
         ikona = QLabel()
         ikona.setPixmap(ikony.piktogram("info", styl.TEKST_DRUGORZEDNY, 14))
 
+        # Bez połączenia zdanie o kopii jest dłuższe niż stopka: zawija się, zamiast rozpychać okno.
         self._etykieta_zrodla = QLabel()
+        self._etykieta_zrodla.setWordWrap(True)
         self._napisz_zrodlo()
         self._etykieta_zrodla.setProperty("rola", "podpis")
 
@@ -607,8 +609,7 @@ class EkranPulpit(QWidget):
         )
         uklad.setSpacing(styl.ODSTEP_S)
         uklad.addWidget(ikona)
-        uklad.addWidget(self._etykieta_zrodla)
-        uklad.addStretch(1)
+        uklad.addWidget(self._etykieta_zrodla, 1)
         uklad.addWidget(self.pigulka_stopki)
         return stopka
 

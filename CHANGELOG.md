@@ -191,6 +191,7 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 - Okno mieści się na ekranie 1180 x 820 px. Przyciski przechodzą do następnej linii, długie zdania się zawijają, a wysokie ekrany przewijają się w pionie.
 - KPiR, Skrzynka pracy oraz Obroty i salda: szczegóły wybranego wiersza są pod listą, a lista ma pełną szerokość.
+- Kreator faktury nie ucina komunikatów z prawej strony, a listy przy pozycjach pokazują cały wybór.
 
 **Wiersz poleceń**
 

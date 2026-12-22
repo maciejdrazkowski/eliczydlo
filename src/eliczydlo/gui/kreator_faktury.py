@@ -68,7 +68,6 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -106,6 +105,7 @@ from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
 from eliczydlo.gui.dialogi_faktury import Modal9aDialog, ModalProguOssDialog, PotwierdzenieWysylkiDialog
 from eliczydlo.gui.pole_daty import PoleDatyBezWartosciPoczatkowej
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
+from eliczydlo.gui.uklady import PoleWyboruZawijane, napis_zawijany
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.gui.watek_zdalny import WatekZdalny, potwierdzone_w_dialogu
 from eliczydlo.klienci.formularze_faktury import (
@@ -339,7 +339,7 @@ class KreatorFakturyDialog(QDialog):
         formularz_kontrahent.addRow("Identyfikator nabywcy:", pasek_nip)
         formularz_kontrahent.addRow("Kraj nabywcy (ISO):", self._pole_kraj_nabywcy)
         formularz_kontrahent.addRow("Rodzaj identyfikatora:", self._combo_rodzaj_id)
-        self._checkbox_fp = QCheckBox("Faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO")
+        self._checkbox_fp = PoleWyboruZawijane("Faktura do paragonu (FP): sprzedaż jest już w raporcie kasy RO")
         self._checkbox_fp.setToolTip(
             "Faktura do paragonu nie wchodzi do sum deklaracji, bo kwota jest już w raporcie kasy.\n"
             "Dla firmy paragon musi nieść numer nabywcy: NIP, numer VAT UE albo identyfikator spoza UE "
@@ -354,12 +354,12 @@ class KreatorFakturyDialog(QDialog):
             "Puste pole to brak oznaczeń GTU. Nieznany kod odmawia przed wysyłką."
         )
         formularz_kontrahent.addRow("GTU (kody):", self._pole_gtu)
-        self._checkbox_tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
+        self._checkbox_tp = PoleWyboruZawijane("Podmiot powiązany (oznaczenie TP)")
         self._checkbox_tp.setToolTip(
             "Oznaczenie TP w JPK_V7M: nabywca jest podmiotem powiązanym (art. 32 ust. 2 pkt 1 ustawy o VAT)."
         )
         formularz_kontrahent.addRow("", self._checkbox_tp)
-        self._checkbox_zbycie = QCheckBox("Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu")
+        self._checkbox_zbycie = PoleWyboruZawijane("Zbycie własnego środka trwałego albo wyposażenia w zawieszeniu")
         self._checkbox_zbycie.setToolTip(
             "Art. 25 ust. 2 pkt 3 ustawy Prawo przedsiębiorców: w zawieszeniu wolno zbywać tylko własne środki trwałe i wyposażenie."
         )
@@ -440,7 +440,7 @@ class KreatorFakturyDialog(QDialog):
         # — dlatego stoi w nagłówku obok dat, a nie przy
         # pozycjach: dotyczy całej faktury, tak jak moment powstania
         # obowiązku podatkowego.
-        self._checkbox_usluga_budowlana = QCheckBox(
+        self._checkbox_usluga_budowlana = PoleWyboruZawijane(
             "Usługa budowlana lub budowlano-montażowa"
         )
         self._checkbox_usluga_budowlana.setToolTip(
@@ -501,18 +501,18 @@ class KreatorFakturyDialog(QDialog):
         formularz_naglowek.addRow("Tryb VAT:", self._combo_tryb_vat)
         formularz_naglowek.addRow("Zwolnienie SME, państwo:", self._pole_zwolnienie_sme)
         formularz_naglowek.addRow("Tryb wystawienia:", self._combo_tryb_wystawienia)
-        self._checkbox_art19a_5pkt4 = QCheckBox("Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa biurowa i podobne)")
+        self._checkbox_art19a_5pkt4 = PoleWyboruZawijane("Usługa z art. 19a ust. 5 pkt 4 (najem, dzierżawa, obsługa biurowa i podobne)")
         self._checkbox_art19a_5pkt4.setToolTip(
             "Obowiązek VAT z wystawieniem faktury, a przy spóźnieniu z terminem płatności (art. 19a ust. 7).\n"
             "Wymaga terminu płatności; zaliczka nie rodzi obowiązku (ust. 8 pkt 2)."
         )
-        self._checkbox_art19a_ust3_4 = QCheckBox("Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami")
+        self._checkbox_art19a_ust3_4 = PoleWyboruZawijane("Usługa albo dostawa z art. 19a ust. 3 i 4 rozliczana okresami")
         self._checkbox_art19a_ust3_4.setToolTip(
             "Okres rozliczeniowy wpisuje użytkownik poniżej (od i do). Art. 106i ust. 8 ustawy o VAT zwalnia z limitu "
             "60 dni przed dostawą. Obowiązek VAT zostaje z upływem okresu, nie z terminem płatności."
         )
-        self._checkbox_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
-        self._checkbox_potwierdzenie_wywozu = QCheckBox(
+        self._checkbox_okresowa = PoleWyboruZawijane("Usługa rozliczana w okresach (art. 14 ust. 1e PIT)")
+        self._checkbox_potwierdzenie_wywozu = PoleWyboruZawijane(
             "Eksport 0 EX do nabywcy z UE: towar wysłany poza UE (art. 2 pkt 8 lit. a ustawy o VAT)"
         )
         self._checkbox_potwierdzenie_wywozu.setToolTip(
@@ -532,7 +532,9 @@ class KreatorFakturyDialog(QDialog):
         self._pole_okres_od.setPlaceholderText("RRRR-MM-DD")
         self._pole_okres_do = QLineEdit()
         self._pole_okres_do.setPlaceholderText("RRRR-MM-DD, również data sprzedaży")
-        formularz_naglowek.addRow("Okres rozliczeniowy od (art. 19a ust. 3 i 4 albo ust. 5 pkt 4):", self._pole_okres_od)
+        formularz_naglowek.addRow(
+            napis_zawijany("Okres rozliczeniowy od (art. 19a ust. 3 i 4 albo ust. 5 pkt 4):"), self._pole_okres_od
+        )
         formularz_naglowek.addRow("Okres rozliczeniowy do:", self._pole_okres_do)
         formularz_naglowek.addRow("Waluta faktury:", self._pole_waluta)
         formularz_naglowek.addRow("Kurs VAT (art. 31a ustawy o VAT):", pasek_kurs_vat)
@@ -545,17 +547,14 @@ class KreatorFakturyDialog(QDialog):
         # --- pozycje ---
         self._tabela_pozycji = QTableWidget(0, len(_KOLUMNY_POZYCJI))
         self._tabela_pozycji.setHorizontalHeaderLabels(_KOLUMNY_POZYCJI)
-        # PRZED trybem per kolumna niżej — `zastosuj_wyglad_tabeli`
-        # ustawia tryb WSZYSTKICH sekcji nagłówka na `Interactive`
-        # (`powloka.py`), więc wołane po nadpisałoby "Nazwa" z powrotem
-        # z `Stretch` na `Interactive`.
         powloka.zastosuj_wyglad_tabeli(self._tabela_pozycji)
-        self._tabela_pozycji.horizontalHeader().setSectionResizeMode(
-            _INDEKS_NAZWA, QHeaderView.ResizeMode.Stretch
-        )
+        # Dziewięć kolumn jest razem szerszych niż kreator, więc przewija się sama tabela, a nazwa ma stałą szerokość.
+        # Kolumna rozciągana dostałaby tylko resztę miejsca, której tu nie ma.
+        for kolumna, szerokosc in ((_INDEKS_NAZWA, 240), (_INDEKS_ILOSC, 70), (_INDEKS_JM, 70)):
+            self._tabela_pozycji.setColumnWidth(kolumna, szerokosc)
         # Państwo konsumenta dla OSS to kraj nabywcy z nagłówka: osobnego pola nie ma, więc etykieta
         # nad tabelą pokazuje ten sam kod, który pójdzie do VIU-DO.
-        self._etykieta_panstwa_oss = QLabel()
+        self._etykieta_panstwa_oss = napis_zawijany()
         self._pole_kraj_nabywcy.textChanged.connect(self._odswiez_panstwo_oss)
         self._odswiez_panstwo_oss()
         self._pole_waluta.textChanged.connect(self._wyczysc_kursy)
@@ -701,7 +700,7 @@ class KreatorFakturyDialog(QDialog):
         # przy podsumowaniu (`DaneFaktury.__post_init__`), a wiersz niedotknięty jest pomijany.
         combo_stawka.setCurrentIndex(-1)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_STAWKA, combo_stawka)
-        self._poszerz_kolumne_stawki(combo_stawka)
+        self._poszerz_kolumne(_INDEKS_STAWKA, combo_stawka)
 
         checkbox_zal15 = QCheckBox()
         combo_towar = QComboBox()
@@ -715,12 +714,14 @@ class KreatorFakturyDialog(QDialog):
         uklad_checkbox.setAlignment(checkbox_zal15, Qt.AlignmentFlag.AlignCenter)
         uklad_checkbox.setContentsMargins(0, 0, 0, 0)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_ZAL15, opakowanie)
+        self._poszerz_kolumne(_INDEKS_ZAL15, opakowanie)
 
         # Oznaczenie OSS startuje puste: rodzaj i stawka państwa to wybór człowieka, nie wartość domyślna.
         combo_oss = QComboBox()
         for rodzaj in _RODZAJE_OSS_OKNA:
             combo_oss.addItem(rodzaj or "wybierz", rodzaj)
         self._tabela_pozycji.setCellWidget(wiersz, _INDEKS_OSS_RODZAJ, combo_oss)
+        self._poszerz_kolumne(_INDEKS_OSS_RODZAJ, combo_oss)
         self._tabela_pozycji.setItem(wiersz, _INDEKS_OSS_STAWKA, QTableWidgetItem(""))
         self._tabela_pozycji.setItem(wiersz, _INDEKS_OSS_ZRODLO, QTableWidgetItem(""))
 
@@ -730,17 +731,17 @@ class KreatorFakturyDialog(QDialog):
             f"Państwo konsumenta w pozycjach OSS: {kod} (kraj nabywcy z nagłówka)."
         )
 
-    def _poszerz_kolumne_stawki(self, combo: QComboBox) -> None:
-        """Kolumna stawki VAT mieści całą listę rozwijaną ze strzałką.
+    def _poszerz_kolumne(self, kolumna: int, widget: QWidget) -> None:
+        """Kolumna z listą rozwijaną mieści ją całą, ze strzałką.
 
         Komórka oddaje widgetowi szerokość kolumny pomniejszoną o poziomy
         odstęp z arkusza (`QTableView::item { padding: 0 {ODSTEP_M}px }` w
         `styl.qss`), a domyślne 100 px kolumny było po tym węższe niż
         `sizeHint` listy z arkuszem: pole tekstu ucinało stawkę („23”, „zw”).
         Kolumna tylko rośnie, nigdy się nie zwęża."""
-        potrzebna = combo.sizeHint().width() + 2 * styl.ODSTEP_M
-        if self._tabela_pozycji.columnWidth(_INDEKS_STAWKA) < potrzebna:
-            self._tabela_pozycji.setColumnWidth(_INDEKS_STAWKA, potrzebna)
+        potrzebna = widget.sizeHint().width() + 2 * styl.ODSTEP_M
+        if self._tabela_pozycji.columnWidth(kolumna) < potrzebna:
+            self._tabela_pozycji.setColumnWidth(kolumna, potrzebna)
 
     def _usun_pozycje(self) -> None:
         wiersz = self._tabela_pozycji.currentRow()
