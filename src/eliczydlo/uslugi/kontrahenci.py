@@ -28,6 +28,7 @@ from eliczydlo.kontrahenci import bialalista, gus, vies
 from eliczydlo.kontrahenci.gus import WynikGus
 from eliczydlo.kontrahenci.vies import WynikVies
 from eliczydlo.kontrahenci import cache as kontrahenci_cache
+from eliczydlo.bank.dopasowanie import waluta_wyciagu
 from eliczydlo.bank.przelew_mpp import kwoty_pln_zakupu
 from eliczydlo.bank.przelew_zbiorczy import TytulZbiorczy
 from eliczydlo.kontrahenci.cache import KontrahentCache
@@ -959,6 +960,55 @@ def _na_zlote(kwota: Decimal, kurs: Decimal | None) -> Decimal:
     return (kwota * kurs).quantize(_GROSZ, rounding=ROUND_HALF_UP)
 
 
+def _kwota_zaplaty_pln(
+    conn: sqlite3.Connection,
+    *,
+    waluta_faktury: str,
+    kurs: Decimal | None,
+    faktura_zakupu_id: int,
+    pozycja_id: int,
+    kwota: Decimal,
+    rachunek_wlasny: str,
+) -> Decimal:
+    """Kwota zapłaty z wyciągu w złotych, z której liczy się koszt. `kwota` to wartość bezwzględna pozycji.
+
+    Faktura w złotych (`kurs` None): kwota z wyciągu, bo rachunek w złotych. Faktura w walucie obcej płacona
+    z rachunku w tej samej walucie: kwota z wyciągu razy kurs NBP faktury. Faktura w walucie obcej płacona
+    z rachunku w złotych: wyciąg podaje złotówki po kursie banku, więc koszt idzie z części faktury w jej
+    walucie (`roznica_kursowa.kwota_waluty` tej pozycji) razy kurs NBP. Bez takiego wiersza nie wiadomo, jaką
+    częścią faktury była zapłata, i program nie mnoży ani kwoty z wyciągu, ani kwoty z zgadniętego kursu.
+    Waluta rachunku nieznana albo inna niż faktury i złotówki: odmowa z komunikatem."""
+    if kurs is None:
+        return kwota
+    waluta_rachunku = waluta_wyciagu(conn, rachunek_wlasny)
+    if waluta_rachunku is None:
+        raise NieprawidloweDaneError(
+            "Rachunek własny pozycji wyciągu nie ma waluty w kartotece, więc nie wiadomo, w jakiej walucie "
+            "była zapłata. CO ZROBIĆ: ustaw walutę rachunku poleceniem `bank rachunek ustaw-walute`.",
+            kod="zaplata.nie_ustalono_waluty",
+        )
+    if waluta_rachunku == waluta_faktury:
+        return _na_zlote(kwota, kurs)
+    if waluta_rachunku != "PLN":
+        raise NieprawidloweDaneError(
+            f"Rachunek w walucie {waluta_rachunku}, a faktura w {waluta_faktury}: program nie przelicza zapłaty "
+            "między dwiema walutami obcymi.",
+            kod="zaplata.nie_ustalono_waluty",
+        )
+    wiersz = conn.execute(
+        "SELECT kwota_waluty FROM roznica_kursowa WHERE pozycja_id = ? AND faktura_zakupu_id = ?",
+        (pozycja_id, faktura_zakupu_id),
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        raise NieprawidloweDaneError(
+            "Zapłata z rachunku w złotych za fakturę w walucie obcej nie ma wiersza różnicy kursowej, więc nie "
+            "wiadomo, jaką częścią faktury była. CO ZROBIĆ: przypisz zapłatę ręcznie z kwotą w walucie faktury "
+            "(`--kwota-waluty`).",
+            kod="zaplata.nie_ustalono_waluty",
+        )
+    return _na_zlote(Decimal(wiersz[0]), kurs)
+
+
 def _objety_zawiadomieniem_pierwszym(
     conn: sqlite3.Connection, nip: str, rachunek: str, zlecenie: date | None
 ) -> bool:
@@ -1011,8 +1061,9 @@ def komunikat_kosztu_faktury(
     złożenia po dacie zlecenia przelewu; `komunikat_kosztu` sprawdza termin 7 dni od zlecenia, przesunięty na
     dzień roboczy. Rachunek spoza wykazu ma skutek tylko przy czynnym podatniku VAT, więc status dostawcy bierze się z odpowiedzi wykazu na dzień zlecenia przelewu.
 
-    Faktura w walucie obcej: próg liczy się po kursie VAT (`kwoty_pln_zakupu`), a kwoty z wyciągu po kursie
-    NBP faktury (`kurs_nbp`); program nie zapisuje kursu z dnia zapłaty."""
+    Faktura w walucie obcej: próg liczy się po kursie VAT (`kwoty_pln_zakupu`), a koszt po kursie NBP faktury
+    (`kurs_nbp`); program nie zapisuje kursu z dnia zapłaty. Zapłata z rachunku w złotych liczy się z części
+    faktury z wiersza `roznica_kursowa` (patrz `_kwota_zaplaty_pln`), nie z kwoty z wyciągu."""
     poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
     try:
@@ -1049,13 +1100,30 @@ def komunikat_kosztu_faktury(
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
         platnosci: list[Platnosc] = []
         for w in conn.execute(
-            "SELECT data_waluty, data_zlecenia, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
-            "WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
+            "SELECT id, data_waluty, data_zlecenia, kwota, kontrahent_rachunek, rachunek_wlasny, zaplata_mpp "
+            "FROM wyciag_pozycja WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
             (faktura_zakupu_id,),
         ).fetchall():
             kwota = Decimal(w["kwota"])
             if kwota >= 0:
                 continue
+            try:
+                kwota_pln = _kwota_zaplaty_pln(
+                    conn,
+                    waluta_faktury=faktura["waluta"],
+                    kurs=kurs,
+                    faktura_zakupu_id=faktura_zakupu_id,
+                    pozycja_id=w["id"],
+                    kwota=-kwota,
+                    rachunek_wlasny=w["rachunek_wlasny"],
+                )
+            except NieprawidloweDaneError as blad:
+                return KomunikatKosztu(
+                    wylaczenia=(),
+                    nieustalone=(),
+                    ostrzezenia=(),
+                    tekst=f"Nie ustalono kosztu: {blad}",
+                )
             rachunek = _znormalizuj(w["kontrahent_rachunek"] or "")
             data_zlecenia = date.fromisoformat(w["data_zlecenia"]) if w["data_zlecenia"] is not None else None
             w_wykazie = False
@@ -1082,7 +1150,7 @@ def komunikat_kosztu_faktury(
             platnosci.append(
                 Platnosc(
                     data=date.fromisoformat(w["data_waluty"]),
-                    kwota=_na_zlote(-kwota, kurs),
+                    kwota=kwota_pln,
                     w_wykazie=w_wykazie,
                     zaplata_mpp=bool(w["zaplata_mpp"]),
                     zaw_nr=zaw_nr,

@@ -23,6 +23,8 @@ from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 _NIP_DOSTAWCY = "1111111111"
 _RACHUNEK_WYKAZ = "61109010140000071219812874"
 _RACHUNEK_SPOZA = "10203040506070809010111213"
+_RACHUNEK_WLASNY_PLN = "PL61109010140000071219812874"
+_RACHUNEK_WLASNY_EUR = "PL02101000710000000000000099"
 
 
 @pytest.fixture
@@ -55,19 +57,48 @@ def _zasiej_fakture(conn, brutto: str, data_wystawienia: str, numer: str) -> int
 
 
 def _zasiej_zaplate_z_wyciagu(
-    conn, faktura_id: int, kwota: str, data_waluty: str, rachunek: str, hash_: str, data_zlecenia: str | None = None
-) -> None:
+    conn,
+    faktura_id: int,
+    kwota: str,
+    data_waluty: str,
+    rachunek: str,
+    hash_: str,
+    data_zlecenia: str | None = None,
+    rachunek_wlasny: str = "PL00",
+) -> int:
     """Zapłata z wyciągu. Bez podanej daty zlecenia przelewu przyjmuje się datę waluty, jak w testach sprzed
-    `data_zlecenia`; test bez daty zeruje kolumnę osobno."""
-    conn.execute(
+    `data_zlecenia`; test bez daty zeruje kolumnę osobno. Zwraca id pozycji wyciągu."""
+    kursor = conn.execute(
         """
         INSERT INTO wyciag_pozycja
             (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku,
              typ_zrodla, hash_pozycji, kontrahent_rachunek, faktura_zakupu_id,
              pewnosc_dopasowania, data_zlecenia)
-        VALUES ('PL00', ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne', ?)
+        VALUES (?, ?, ?, 'Zapłata FZ', 'wyciag.csv', 'csv', ?, ?, ?, 'pewne', ?)
         """,
-        (data_waluty, f"-{kwota}", hash_, rachunek, faktura_id, data_zlecenia or data_waluty),
+        (rachunek_wlasny, data_waluty, f"-{kwota}", hash_, rachunek, faktura_id, data_zlecenia or data_waluty),
+    )
+    conn.commit()
+    return int(kursor.lastrowid)
+
+
+def _zasiej_rachunek_wlasny(conn, iban: str, waluta: str) -> None:
+    """Rachunek własny z kartoteki z walutą; bez tego program nie wie, w jakiej walucie był wyciąg."""
+    conn.execute(
+        "INSERT INTO rachunek_bankowy (wlasciciel_typ, wlasciciel_nazwa, iban, waluta, zrodlo, aktywny, domyslny) "
+        "VALUES ('wlasny', 'Testowa firma', ?, ?, 'recznie', 1, 0)",
+        (iban, waluta),
+    )
+    conn.commit()
+
+
+def _zasiej_roznice_kursowa(conn, pozycja_id: int, faktura_id: int, kwota_waluty: str) -> None:
+    """Wiersz `roznica_kursowa` zapłaty z rachunku w złotych: część faktury w jej walucie, jaką pokrywa pozycja."""
+    conn.execute(
+        "INSERT INTO roznica_kursowa (pozycja_id, faktura_zakupu_id, data_platnosci, kwota_waluty, "
+        "wartosc_nbp_pln, wartosc_platnosci_pln, kurs_platnosci, kpir_wpis_id) "
+        "VALUES (?, ?, '2026-12-15', ?, '21000.00', '21300.00', NULL, NULL)",
+        (pozycja_id, faktura_id, kwota_waluty),
     )
     conn.commit()
 
@@ -296,12 +327,67 @@ def test_faktura_w_euro_liczy_prog_i_koszt_w_zlotych_po_kursie_nbp(conn):
     conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
     conn.commit()
     _zasiej_status_vat(conn, "2026-12-15")
-    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "5000.00", "2026-12-15", _RACHUNEK_SPOZA, "h9")
+    _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_EUR, "EUR")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "5000.00", "2026-12-15", _RACHUNEK_SPOZA, "h9", rachunek_wlasny=_RACHUNEK_WLASNY_EUR
+    )
 
     wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
 
     assert wynik.wylaczenia == ((2026, 12, Decimal("21000.00")),)
     assert "nie przekracza" not in wynik.tekst
+
+
+def test_faktura_w_euro_zaplacona_z_rachunku_pln_liczy_koszt_z_czesci_faktury_po_kursie_nbp(conn):
+    """Faktura 15.12.2026 na 5 000 EUR, kurs NBP 4,2000 zł (21 000 zł). Przelew 21 300 zł z rachunku w złotych
+    (kurs banku wyższy). Wiersz różnicy kursowej: ta zapłata pokrywa 5 000 EUR. Koszt to 5 000 EUR po kursie NBP,
+    czyli 21 000 zł. Nie 21 300 zł z wyciągu i nie 89 460 zł (21 300 razy 4,2000)."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/40")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_PLN, "PLN")
+    pozycja_id = _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "21300.00", "2026-12-15", _RACHUNEK_SPOZA, "h40", rachunek_wlasny=_RACHUNEK_WLASNY_PLN
+    )
+    _zasiej_roznice_kursowa(conn, pozycja_id, faktura_id, "5000.00")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.wylaczenia == ((2026, 12, Decimal("21000.00")),)
+
+
+def test_faktura_w_euro_zaplata_z_rachunku_pln_bez_wiersza_roznicy_nie_jest_oceniana(conn):
+    """Ta sama faktura i rachunek w złotych, ale bez wiersza różnicy kursowej: nie wiadomo, jaką częścią faktury
+    była zapłata. Program nie mnoży kwoty z wyciągu ani nie zgaduje kwoty w euro: "Nie ustalono kosztu", bez wyłączeń."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/41")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_rachunek_wlasny(conn, _RACHUNEK_WLASNY_PLN, "PLN")
+    _zasiej_zaplate_z_wyciagu(
+        conn, faktura_id, "21300.00", "2026-12-15", _RACHUNEK_SPOZA, "h41", rachunek_wlasny=_RACHUNEK_WLASNY_PLN
+    )
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.tekst.startswith("Nie ustalono kosztu")
+    assert wynik.wylaczenia == ()
+
+
+def test_faktura_w_euro_zaplata_z_rachunku_bez_waluty_w_kartotece_nie_jest_oceniana(conn):
+    """Rachunek własny pozycji nie ma wpisu w kartotece, więc nie wiadomo, w jakiej walucie był wyciąg.
+    Program nie zgaduje złotych: "Nie ustalono kosztu", bez wyłączeń."""
+    faktura_id = _zasiej_fakture(conn, "5000.00", "2026-12-15", "FZ/42")
+    conn.execute("UPDATE faktura_zakupu SET waluta = 'EUR', kurs_nbp = '4.2000' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _zasiej_status_vat(conn, "2026-12-15")
+    _zasiej_zaplate_z_wyciagu(conn, faktura_id, "5000.00", "2026-12-15", _RACHUNEK_SPOZA, "h42")
+
+    wynik = uslugi_kontrahenci.komunikat_kosztu_faktury(conn, faktura_id)
+
+    assert wynik.tekst.startswith("Nie ustalono kosztu")
+    assert wynik.wylaczenia == ()
 
 
 def test_faktura_w_walucie_bez_kursu_nbp_zglasza_brak_oceny(conn):
