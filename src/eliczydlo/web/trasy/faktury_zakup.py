@@ -438,7 +438,8 @@ def dodaj_zagraniczna(
         raise HTTPException(status_code=400, detail="Pole „obcy VAT do kosztów”: wybierz tak albo nie.")
     wystawiona = data_iso(data_wystawienia, "data wystawienia")
     wykonana = data_iso(data_wykonania, "data wykonania usługi")
-    zaplacona = data_iso(data_zaplaty, "data zapłaty")
+    # Pusta zapłata to zakup jeszcze niezapłacony: dostawa towaru art. 17 może jej nie mieć, a import usług odmawia w usłudze.
+    zaplacona = data_iso(data_zaplaty, "data zapłaty") if data_zaplaty.strip() else ""
     zwolniona_napis = usluga_zwolniona.strip()
     if zwolniona_napis not in ("", "tak", "nie"):
         raise HTTPException(status_code=400, detail="Pole „usługa zwolniona u dostawcy”: wybierz tak albo nie.")
