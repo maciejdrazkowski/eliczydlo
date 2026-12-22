@@ -1,6 +1,6 @@
 """Odpowiedzi szablonu cyklicznego na JST i GV (Podmiot3) przechodzą do faktury z planu.
 
-Szablon bez odpowiedzi (sprzed migracji 0326) nie wystawia się: odmowa przychodzi PRZED rezerwacją numeru
+Szablon bez odpowiedzi (sprzed migracji 0426) nie wystawia się: odmowa przychodzi PRZED rezerwacją numeru
 i mówi, gdzie odpowiedź wpisać. Po uzupełnieniu ten sam plan wystawia się z Podmiot3 z właściwą rolą.
 """
 

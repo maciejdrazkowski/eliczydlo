@@ -101,7 +101,7 @@ class SzablonCykliczny:
     usluga_art19a_5pkt4: bool
     usluga_okresowa: bool
     #: Odpowiedzi na znaczniki JST i GV (FA(3) `Podmiot2`) i ich Podmiot3, tak jak w formularzu faktury.
-    #: `None` = brak odpowiedzi: szablon sprzed migracji 0326 albo odpowiedź do uzupełnienia; wystawienie
+    #: `None` = brak odpowiedzi: szablon sprzed migracji 0426 albo odpowiedź do uzupełnienia; wystawienie
     #: z takiego szablonu odmawia. NIP i nazwa są tylko przy „tak”, rola Podmiot3 wynika ze znacznika.
     jst: bool | None
     jst_nip: str | None
