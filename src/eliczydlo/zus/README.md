@@ -160,14 +160,19 @@ rodzaju wybiera funkcję z CLI. Wysyłkę i wpis w rejestrze złożeń robi czł
 
 ## Terminy zgłoszeń w skrzynce
 
-- ZUA z umowy płacowej z kodem tytułu: 7 dni od `obowiazuje_od` umowy (`uslugi.zus.terminy_zgloszen_zus`), bez
-  przesunięcia na dzień roboczy. Pozycja znika, gdy plik `ZUA-umowa-ID-RRRR-MM-DD.xml` z `dane/eksport/` ma skrót
-  odnotowany w rejestrze złożeń jako nieodrzucony; złożenie innego pliku jej nie zdejmuje. Umowy bez kodu tytułu
-  (nieodpłatne powołanie, umowa o dzieło) nie mają ZUA. ZUA właściciela JDG w skrzynce nie ma: jego zgłoszenie idzie
+- ZUA albo ZZA z umowy płacowej z kodem tytułu: 7 dni od `obowiazuje_od` umowy (`uslugi.zus.terminy_zgloszen_zus`),
+  z przesunięciem z soboty i dnia wolnego na dzień roboczy (art. 57 § 4 KPA przez art. 123 u.s.u.s.). Umowa od 2.01.2027
+  ma termin ustawowy 9.01.2027 (sobota), a termin efektywny 11.01.2027 (poniedziałek). Rodzaj: ZZA dla umowy z samym
+  ubezpieczeniem zdrowotnym (powołanie z wynagrodzeniem, zlecenie w zbiegu z etatem), w pozostałych przypadkach ZUA.
+  Pozycja znika, gdy złożenie jest odnotowane w rejestrze złożeń: wpisem z identyfikatorem `umowa-ID`
+  (`zlozenia dodaj --kanal inny --rodzaj ZUA --identyfikator umowa-ID --zlozono <data>`) albo plikiem
+  `ZUA-umowa-ID-RRRR-MM-DD.xml` z `dane/eksport/` z odnotowanym skrótem. Złożenie innego pliku jej nie zdejmuje.
+  Umowy sprzed `[dzialalnosc] data_rozpoczecia` programu nie są pilnowane. Umowy bez kodu tytułu (nieodpłatne
+  powołanie, umowa o dzieło) nie mają ZUA ani ZZA. ZUA właściciela JDG w skrzynce nie ma: jego zgłoszenie idzie
   przez wpis do CEIDG.
 - ZWUA właściciela przy zakończeniu JDG: termin 7 dni od ostatniego dnia tytułu, czyli `[dzialalnosc] data_zakonczenia`
   z configu. `zus wyrejestrowanie` bez daty w kartotece bierze ten dzień (wyrejestrowanie z dnia następnego). Gdy okres
-  właściciela ma inną datę końca niż config, generator odmawia bez pliku. Pozycja znika po odnotowaniu pliku
-  `ZWUA-wlasciciel-RRRR-MM-DD.xml` jako złożonego.
+  właściciela ma inną datę końca niż config, generator odmawia bez pliku. Pozycja znika po odnotowaniu w rejestrze
+  złożeń: plikiem `ZWUA-wlasciciel-RRRR-MM-DD.xml` albo wpisem z identyfikatorem `wlasciciel`.
 - Przycisk „Przejdź” przy obu terminach prowadzi do ekranu „Osoby i umowy” (panel „Zgłoszenia ZUS”), w oknie i na
   stronie, dla JDG i spółki. Zgłoszenie składa się z kartoteki płacowej, nie z deklaracji podatkowych.
