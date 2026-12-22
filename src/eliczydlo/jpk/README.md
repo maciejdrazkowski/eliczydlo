@@ -42,10 +42,13 @@ P_67 (obniżenie zobowiązania z art. 108d ustawy o VAT) wpisuje się w JPK_V7M,
 WDT albo eksport (z faktury albo z przemieszczenia), który za okres wchodzi ze stawką krajową bez wpisanej
 stawki, to odmowa całego okresu: JPK za ten okres nie powstaje, a komunikat podaje numer dokumentu i polecenie
 `rejestr-vat stawka-krajowa` (faktura) albo `rejestr-vat przemieszczenie-stawka` (przemieszczenie). Nie pomija się jej po
-cichu, bo zaniżyłoby to podatek (art. 42 ust. 12 ustawy o VAT). `DaneOkresuJPK.odmowy_pozycji` zostaje dla uwag,
-które nie blokują pliku: pozycji ze stawką do potwierdzenia (migracja 0285) i ostrzeżeń o WDT z przemieszczeń
-(`jpk v7m`, `jpk v7k`, okno i strona wypisują je razem z zapisanym plikiem). Strona nie daje pobrania, gdy są takie
-pozycje: pokazuje ścieżkę zapisanego pliku i pozycje.
+cichu, bo zaniżyłoby to podatek (art. 42 ust. 12 ustawy o VAT). Stawka do potwierdzenia (migracja 0285) odmawia okresu
+tak samo, z poleceniem potwierdzenia (`rejestr_vat.stawka_do_potwierdzenia_okres`).
+`DaneOkresuJPK.odmowy_pozycji` to pozycje poza JPK: WDT z przemieszczenia bez dowodu wywozu w miesiącu obowiązku, które
+wypadają z pliku z uwagą. `DaneOkresuJPK.uwagi_pozycji` to uwagi o WDT z przemieszczenia, które w pliku są albo z okresu
+wypadają informacyjnie: dowód po terminie (korekta z art. 42 ust. 12a) i dostawa wypadająca z okresu stawki krajowej.
+Żadna z nich nie blokuje pliku ani VAT-UE. `jpk v7m`, `jpk v7k`, okno i strona wypisują obie listy osobno, obok
+zapisanego pliku. Strona nie daje pobrania, gdy któraś z nich jest niepusta: pokazuje ścieżkę zapisanego pliku i listy.
 
 ## JPK_PKPIR(3) — `jpk.pkpir`
 
