@@ -2150,15 +2150,20 @@ def _kwoty_vat_wg_metody(
             conn, okres, cfg=cfg, korekty=uslugi_zwolnienie_vat.korekty_kwartalu(cfg, conn, okres)
         )
         if int(okres[5:7]) % 3 == 0:
+            # Brak P_39 kwartału to kwota nieznana z powodem (karta VAT pokazuje myślnik), nie zero.
+            kwota, powod = jpk_dane.odczyt_lub_powod(
+                lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty)
+            )
+            zastrzezenie = powod or (
+                "Kwota VAT za CAŁY KWARTAŁ — jedyna wpłata, do 25. dnia miesiąca "
+                "po kwartale (art. 103 ust. 2 ustawy o VAT, Dz.U. 2026 poz. 1263); "
+                "deklaracja kwartalna idzie w pliku JPK_V7K za ten miesiąc."
+            )
             return (
-                jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, kwartal.kwartal_dane.p_51_do_zaplaty),
+                kwota,
                 kwartal.kwartal_dane.p_37_suma_podstaw,
                 kwartal.kwartal_dane.p_38_podatek_nalezny,
-                (
-                    "Kwota VAT za CAŁY KWARTAŁ — jedyna wpłata, do 25. dnia miesiąca "
-                    "po kwartale (art. 103 ust. 2 ustawy o VAT, Dz.U. 2026 poz. 1263); "
-                    "deklaracja kwartalna idzie w pliku JPK_V7K za ten miesiąc."
-                ),
+                zastrzezenie,
             )
         dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
         return (
@@ -2173,11 +2178,14 @@ def _kwoty_vat_wg_metody(
             ),
         )
     dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
+    kwota, powod = jpk_dane.odczyt_lub_powod(
+        lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_miesiaca.p_51_do_zaplaty)
+    )
     return (
-        jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_miesiaca.p_51_do_zaplaty),
+        kwota,
         dane_miesiaca.p_37_suma_podstaw,
         dane_miesiaca.p_38_podatek_nalezny,
-        "",
+        powod,
     )
 
 
@@ -3062,6 +3070,35 @@ def _dane_jpk_miesiaca(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) 
     )
 
 
+def _zobowiazanie_vat_bez_kwoty(
+    conn: sqlite3.Connection,
+    cfg: Konfiguracja,
+    okres: str,
+    *,
+    nip: str,
+    termin: str,
+    odbiorca: str,
+    rachunek: str,
+    wplacono: Decimal,
+    powod: str,
+) -> ZobowiazanieDoZaplaty:
+    """Zobowiązanie VAT, gdy kwoty nie da się policzyć: `_KWOTA_NIEZNANA` z powodem, status `nieoplacone`.
+    `powod` to treść odmowy (np. brak P_39), a nie zdanie zastępcze, więc karta mówi, czego brakuje."""
+    return ZobowiazanieDoZaplaty(
+        rodzaj=wplaty.RODZAJ_VAT,
+        nazwa="VAT",
+        powod_braku_kwoty=powod,
+        kwota_tekst=_KWOTA_NIEZNANA,
+        termin=termin,
+        odbiorca=odbiorca,
+        rachunek=rachunek,
+        tytul_przelewu=_tytul_przelewu_vat(cfg, conn, okres, nip),
+        zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
+        status="nieoplacone",
+        zaplacono=wplacono,
+    )
+
+
 def _zobowiazanie_vat(
     conn: sqlite3.Connection,
     cfg: Konfiguracja,
@@ -3104,7 +3141,14 @@ def _zobowiazanie_vat(
             # Metody JPK z profilu nie ma (dni są zwolnione), więc kwota idzie
             # prosto z rejestru miesiąca (p_51), jak tor miesięczny.
             dane_miesiaca = _dane_jpk_miesiaca(cfg, conn, okres)
-            nalezny = jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_miesiaca.p_51_do_zaplaty)
+            nalezny, powod_kwoty = jpk_dane.odczyt_lub_powod(
+                lambda: jpk_dane.nalezny_vat_po_obnizeniu(conn, okres, dane_miesiaca.p_51_do_zaplaty)
+            )
+            if nalezny is None:
+                return _zobowiazanie_vat_bez_kwoty(
+                    conn, cfg, okres, nip=nip, termin=termin, odbiorca=odbiorca,
+                    rachunek=rachunek, wplacono=wplacono, powod=powod_kwoty,
+                )
             return ZobowiazanieDoZaplaty(
                 rodzaj=wplaty.RODZAJ_VAT,
                 nazwa="VAT",
@@ -3128,18 +3172,9 @@ def _zobowiazanie_vat(
         # miesięcznego `termin` wołającego (ten liczy 25. po KAŻDYM miesiącu).
         termin = _termin_wplaty_vat_kwartalnej(int(okres[:4]), int(okres[5:7])).isoformat()
     if kwota is None:
-        return ZobowiazanieDoZaplaty(
-            rodzaj=wplaty.RODZAJ_VAT,
-            nazwa="VAT",
-            powod_braku_kwoty=powod_kwoty,
-            kwota_tekst=_KWOTA_NIEZNANA,
-            termin=termin,
-            odbiorca=odbiorca,
-            rachunek=rachunek,
-            tytul_przelewu=_tytul_przelewu_vat(cfg, conn, okres, nip),
-            zaplacono_tekst=f"{formatuj_kwote(wplacono)} zł",
-            status="nieoplacone",
-            zaplacono=wplacono,
+        return _zobowiazanie_vat_bez_kwoty(
+            conn, cfg, okres, nip=nip, termin=termin, odbiorca=odbiorca,
+            rachunek=rachunek, wplacono=wplacono, powod=powod_kwoty,
         )
     return ZobowiazanieDoZaplaty(
         rodzaj=wplaty.RODZAJ_VAT,
