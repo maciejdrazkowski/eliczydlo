@@ -2844,6 +2844,10 @@ def _termin_kolejnego_miesiaca(rok: int, miesiac: int, dzien: int) -> date:
 def _status_zobowiazania(
     nalezna: Decimal, zaplacona: Decimal
 ) -> Literal["nieoplacone", "czesciowo", "oplacone"]:
+    # Zobowiązanie równe zero (nadwyżka VAT naliczonego, zerowa zaliczka) nie ma czego wpłacić: jest wyrównane,
+    # a nie „nieopłacone” z plakietką, której nie da się zdjąć.
+    if nalezna <= 0:
+        return "oplacone"
     if zaplacona <= 0:
         return "nieoplacone"
     if zaplacona >= nalezna:

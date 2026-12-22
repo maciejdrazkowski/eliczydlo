@@ -690,6 +690,15 @@ def test_liczebnik_odmienia_sie_po_polsku(ile, oczekiwane):
     assert rozliczenie.liczebnik(ile, "warunek", "warunki", "warunków") == oczekiwane
 
 
+def test_zobowiazanie_zerowe_jest_oplacone_nie_nieoplacone():
+    """C187#9: zobowiązanie 0,00 zł (nadwyżka VAT naliczonego, zerowa zaliczka) nie ma czego wpłacić.
+    Przed poprawką `_status_zobowiazania(0,00; 0,00)` daje „nieoplacone” (0,00 ≤ 0 wpłat), a Płatności
+    dokładają do tego plakietkę „uwaga”, której nie da się zdjąć. Oczekiwane: „oplacone”."""
+    assert rozliczenie._status_zobowiazania(Decimal("0.00"), Decimal("0.00")) == "oplacone"
+    assert rozliczenie._status_zobowiazania(Decimal("0.00"), Decimal("100.00")) == "oplacone"
+    assert rozliczenie._status_zobowiazania(Decimal("250.00"), Decimal("0.00")) == "nieoplacone"
+
+
 def _cfg_z_jpk(jpk: dict[str, str]) -> Konfiguracja:
     dane = dict(_cfg().dane_surowe)
     dane["jpk"] = jpk
