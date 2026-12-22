@@ -40,7 +40,16 @@ def _cfg(tmp_path) -> Konfiguracja:
     return Konfiguracja(katalog_glowny=tmp_path, dane_surowe=dane)
 
 
-def test_pulpit_pokazuje_realny_remanent_i_terminy(qtbot, tmp_path, pomost_zadan):
+@pytest.fixture
+def zamknij_watek():
+    watki: list[WatekBazy] = []
+    yield watki
+    for watek in watki:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_pulpit_pokazuje_realny_remanent_i_terminy(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     sciezka_bazy = tmp_path / "test.db"
     # Fixture DB przygotowana BEZPOŚREDNIO (poza wątkiem — test setup,
     # nie ścieżka produkcyjna) — remanent + jeden przychód.
@@ -66,6 +75,7 @@ def test_pulpit_pokazuje_realny_remanent_i_terminy(qtbot, tmp_path, pomost_zadan
     cfg = _cfg(tmp_path)
     watek = WatekBazy(cfg, sciezka_bazy)
     pomost_zadan.sledz(watek)
+    zamknij_watek.append(watek)
     # Powłoka PRZED startem: od zadanie zlecone
     # wątkowi, który nie wie o żadnym podmiocie, jest ODMAWIANE zamiast
     # stemplowane NIP-em z `config.toml`. Ten test woła `watek.wykonaj`
@@ -93,9 +103,6 @@ def test_pulpit_pokazuje_realny_remanent_i_terminy(qtbot, tmp_path, pomost_zadan
         ekran._lista_terminy.item(i).text() for i in range(ekran._lista_terminy.count())
     ]
     assert len(teksty_terminow) >= 2  # dwa terminy cykliczne co najmniej
-
-    watek.zatrzymaj()
-    watek.wait()
 
 
 def test_pulpit_startuje_z_ladowaniem_nie_pustka(qtbot):
@@ -143,7 +150,7 @@ def test_pulpit_pokaz_blad_pisze_nie_wiadomo_nie_pustke_ani_brak(qtbot):
         assert not tekst.lower().startswith("brak")
 
 
-def test_pulpit_krzyczy_o_niepobranych_fakturach(qtbot, tmp_path, pomost_zadan):
+def test_pulpit_krzyczy_o_niepobranych_fakturach(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     """Faktura kosztowa, której nikt nie pobrał, nie pojawi się w ŻADNEJ
     innej sekcji pulpitu — z punktu widzenia księgi ona nie istnieje.
     Dlatego milczenie automatu musi być widoczne na ekranie, a nie
@@ -161,6 +168,7 @@ def test_pulpit_krzyczy_o_niepobranych_fakturach(qtbot, tmp_path, pomost_zadan):
     cfg = _cfg(tmp_path)
     watek = WatekBazy(cfg, sciezka_bazy)
     pomost_zadan.sledz(watek)
+    zamknij_watek.append(watek)
     # Powłoka PRZED startem: od zadanie zlecone
     # wątkowi, który nie wie o żadnym podmiocie, jest ODMAWIANE zamiast
     # stemplowane NIP-em z `config.toml`. Ten test woła `watek.wykonaj`
@@ -200,9 +208,6 @@ def test_pulpit_krzyczy_o_niepobranych_fakturach(qtbot, tmp_path, pomost_zadan):
     assert dane_po.automat_pobierania is None
     assert ekran._etykieta_automat.text() == ""
 
-    watek.zatrzymaj()
-    watek.wait()
-
 
 # --------------------------------------------------------------------
 # Przebudowa wizualna — zapadki na ZMYŚLANIE
@@ -239,7 +244,7 @@ def test_kroki_procesu_mowia_nie_wiadomo_a_nie_oczekuje(qtbot):
         assert "NIE WIADOMO" in krok._stan.text()
 
 
-def test_kafelki_po_bledzie_nie_zostaja_z_kwota_sprzed_bledu(qtbot, tmp_path, pomost_zadan):
+def test_kafelki_po_bledzie_nie_zostaja_z_kwota_sprzed_bledu(qtbot, tmp_path, pomost_zadan, zamknij_watek):
     """Najgorszy możliwy wynik na tym ekranie: liczba wyglądająca na
     aktualną, opisująca stan sprzed awarii. Po `pokaz_blad` każdy
     kafelek ma mówić „NIE WIADOMO" — ani starej kwoty, ani zera.
@@ -270,6 +275,7 @@ def test_kafelki_po_bledzie_nie_zostaja_z_kwota_sprzed_bledu(qtbot, tmp_path, po
     cfg = _cfg(tmp_path)
     watek = WatekBazy(cfg, sciezka_bazy)
     pomost_zadan.sledz(watek)
+    zamknij_watek.append(watek)
     # Powłoka PRZED startem: od zadanie zlecone
     # wątkowi, który nie wie o żadnym podmiocie, jest ODMAWIANE zamiast
     # stemplowane NIP-em z `config.toml`. Ten test woła `watek.wykonaj`
@@ -299,9 +305,6 @@ def test_kafelki_po_bledzie_nie_zostaja_z_kwota_sprzed_bledu(qtbot, tmp_path, po
             f"kafelek {klucz!r} po błędzie pokazuje {tekst!r} zamiast NIE WIADOMO"
         )
         assert "1234,00" not in tekst
-
-    watek.zatrzymaj()
-    watek.wait()
 
 
 def test_kwota_kafelka_jest_polem_miesiaca_a_nie_suma_roku(qtbot):
