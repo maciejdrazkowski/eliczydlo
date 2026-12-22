@@ -270,6 +270,14 @@ def _wstaw(
             f"Data końca {obowiazuje_do.isoformat()} jest wcześniejsza niż data "
             f"początku {obowiazuje_od.isoformat()}.", kod="podatki.profil"
         )
+    _sprawdz_granice_sasiadow(
+        conn,
+        obowiazuje_od=obowiazuje_od,
+        obowiazuje_do=obowiazuje_do,
+        status_vat=status_vat,
+        czestotliwosc_jpk=czestotliwosc_jpk,
+        metoda_kasowa=metoda_kasowa,
+    )
     try:
         kursor = conn.execute(
             "INSERT INTO profil_podatkowy "
@@ -352,9 +360,11 @@ def _sprawdz_granice_zmiany_metody(
     nowy_status: str,
     poprzednia: str,
     nowa: str,
+    poprzednia_kasowa: bool | None,
+    nowa_kasowa: bool | None,
     obowiazuje_od: date,
 ) -> None:
-    """Zmiana metody JPK (miesięczna ↔ kwartalna) między dwoma profilami czynnymi
+    """Zmiana metody JPK (miesięczna ↔ kwartalna) albo metody kasowej między dwoma profilami czynnymi
     wchodzi tylko od pierwszego dnia kwartału. Art. 99 ust. 3 ustawy o VAT: przejście na
     kwartalne składa się po zawiadomieniu do 25. dnia drugiego miesiąca kwartału, za
     który złożona będzie pierwsza deklaracja kwartalna. Powrót na miesięczne od
@@ -362,15 +372,76 @@ def _sprawdz_granice_zmiany_metody(
     kwartału dałby miesiąc z dniami obu metod, więc zmianę odrzucamy przy zapisie.
     Profil zwolniony albo niezarejestrowany nie ma metody, więc rejestracja w środku
     kwartału przechodzi."""
-    if poprzedni_status != "czynny" or nowy_status != "czynny" or poprzednia == nowa:
+    if poprzedni_status != "czynny" or nowy_status != "czynny":
+        return
+    # Brak odpowiedzi (`None`) i „nie” to ta sama metoda zwykła: zmienia się dopiero „tak”.
+    zmiana_kasowej = bool(poprzednia_kasowa) != bool(nowa_kasowa)
+    if poprzednia == nowa and not zmiana_kasowej:
         return
     if obowiazuje_od.month not in (1, 4, 7, 10) or obowiazuje_od.day != 1:
+        co = f"metody JPK ({poprzednia} → {nowa})" if poprzednia != nowa else "metody kasowej"
         raise NieprawidloweDaneError(
-            f"Zmiana metody JPK ({poprzednia} → {nowa}) od {obowiazuje_od.isoformat()} "
+            f"Zmiana {co} od {obowiazuje_od.isoformat()} "
             "jest możliwa tylko od pierwszego dnia kwartału (1 stycznia, 1 kwietnia, "
             "1 lipca albo 1 października), bo art. 99 ust. 3 ustawy o VAT zmienia metodę "
             "od początku kwartału.", kod="podatki.profil"
         )
+
+
+def _profil_obejmujacy(conn: sqlite3.Connection, dzien: date, wykluczony_id: int) -> ProfilPodatkowy | None:
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM profil_podatkowy WHERE obowiazuje_od <= ? "
+        "AND COALESCE(obowiazuje_do, '9999-12-31') >= ? AND id != ? ORDER BY obowiazuje_od DESC LIMIT 1",
+        (dzien.isoformat(), dzien.isoformat(), wykluczony_id),
+    ).fetchone()
+    return None if wiersz is None else _z_wiersza(wiersz)
+
+
+def _sprawdz_granice_sasiadow(
+    conn: sqlite3.Connection,
+    *,
+    obowiazuje_od: date,
+    obowiazuje_do: date | None,
+    status_vat: str,
+    czestotliwosc_jpk: str,
+    metoda_kasowa: bool | None,
+    wykluczony_id: int = 0,
+) -> None:
+    """Pilnuje granicy kwartału z OBU sąsiadami profilu: poprzednim (obejmuje dzień przed
+    `obowiazuje_od`) i następnym (zaczyna się dzień po `obowiazuje_do`). Zapis wstawiony między
+    profile zmienia obie granice, więc sprawdza się obie; zapis bez daty końca sprawdza tylko poprzedni.
+    `wykluczony_id` to profil, który jest korygowany, i nie jest sam sobie sąsiadem."""
+    poprzedni = _profil_obejmujacy(conn, obowiazuje_od - timedelta(days=1), wykluczony_id)
+    if poprzedni is not None:
+        _sprawdz_granice_zmiany_metody(
+            poprzedni_status=poprzedni.status_vat,
+            nowy_status=status_vat,
+            poprzednia=poprzedni.czestotliwosc_jpk,
+            nowa=czestotliwosc_jpk,
+            poprzednia_kasowa=poprzedni.metoda_kasowa,
+            nowa_kasowa=metoda_kasowa,
+            obowiazuje_od=obowiazuje_od,
+        )
+    if obowiazuje_do is None:
+        return
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT * FROM profil_podatkowy WHERE obowiazuje_od = ? AND id != ?",
+        ((obowiazuje_do + timedelta(days=1)).isoformat(), wykluczony_id),
+    ).fetchone()
+    if wiersz is None:
+        return
+    nastepny = _z_wiersza(wiersz)
+    _sprawdz_granice_zmiany_metody(
+        poprzedni_status=status_vat,
+        nowy_status=nastepny.status_vat,
+        poprzednia=czestotliwosc_jpk,
+        nowa=nastepny.czestotliwosc_jpk,
+        poprzednia_kasowa=metoda_kasowa,
+        nowa_kasowa=nastepny.metoda_kasowa,
+        obowiazuje_od=nastepny.obowiazuje_od,
+    )
 
 
 def zaplanuj_zmiane(
@@ -428,13 +499,6 @@ def zaplanuj_zmiane(
                     f"({poczatek_otwartego.isoformat()}) — data początku nowego profilu "
                     "musi być późniejsza.", kod="podatki.profil"
                 )
-            _sprawdz_granice_zmiany_metody(
-                poprzedni_status=otwarty["status_vat"],
-                nowy_status=status_vat,
-                poprzednia=otwarty["czestotliwosc_jpk"],
-                nowa=czestotliwosc_jpk,
-                obowiazuje_od=obowiazuje_od,
-            )
             conn.execute(
                 "UPDATE profil_podatkowy SET obowiazuje_do = ? WHERE id = ?",
                 (dzien_domkniecia.isoformat(), otwarty["id"]),
