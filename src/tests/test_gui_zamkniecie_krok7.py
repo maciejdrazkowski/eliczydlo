@@ -238,7 +238,7 @@ def test_lista_kontrolna_ma_siedem_wierszy_z_uslugi(qtbot, watek_gotowy, pomost_
     assert "nie jest jeszcze zamknięty" in ekran._suma_kontrolna.text()
 
 def test_stan_9_pokazuje_myslniki_i_nie_wylacza_przycisku(
-    qtbot, watek_gotowy, pomost_zadan
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """Stan 9 na poziomie ekranu: rok bez zakodowanych stawek daje pas
     ostrzegawczy i kwoty „—", a przycisk zostaje AKTYWNY.
@@ -249,6 +249,8 @@ def test_stan_9_pokazuje_myslniki_i_nie_wylacza_przycisku(
     Zamknięcie miesiąca jest czynnością księgową, nie podatkową — brak
     stawek nie ma prawa go wstrzymać, a jednocześnie nie wolno go
     przemilczeć."""
+    # Miesiąc 2028-08 musi być zakończony, inaczej program odmawia zamknięcia ("jeszcze trwa").
+    monkeypatch.setattr(uslugi_rozliczenie, "_dzis", lambda: date(ROK_BEZ_STAWEK, 9, 1))
     cfg, watek, _ = watek_gotowy
     ekran = EkranZamkniecieKrok7(cfg, watek)
     qtbot.addWidget(ekran)
