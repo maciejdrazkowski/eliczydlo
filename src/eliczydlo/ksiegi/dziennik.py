@@ -461,6 +461,21 @@ def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
         )
 
 
+def _jest_stornem_odpisu(conn: sqlite3.Connection, dekret_id: int) -> bool:
+    """Czy dekret `dekret_id` był dekretem odpisu, którego storno zwolniło miesiąc.
+
+    Wiersz odpisu znika przy stornie (`_zwolnij_miesiac_odpisu`), więc po nim zostaje tylko ślad w dzienniku
+    zdarzeń z numerem dekretu odpisu."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM dziennik_zdarzen WHERE operacja = 'odpis_amortyzacyjny_storno' "
+            "AND json_extract(dane_przed, '$.dekret_id') = ? LIMIT 1",
+            (dekret_id,),
+        ).fetchone()
+        is not None
+    )
+
+
 def stornuj_czerwonym(
     conn: sqlite3.Connection,
     *,
@@ -501,6 +516,16 @@ def stornuj_czerwonym(
             raise KsiegiError(
                 f"Dekret {dekret_id} jest już stornowany. Drugie storno "
                 "zdjęłoby z kont kwoty, których tam nie ma.", kod="ksiegi.dekret_juz_stornowany"
+            )
+        if wiersz["storno_do_dekretu_id"] is not None and _jest_stornem_odpisu(
+            conn, int(wiersz["storno_do_dekretu_id"])
+        ):
+            raise KsiegiError(
+                f"Dekret {dekret_id} jest stornem odpisu amortyzacyjnego (dekret {wiersz['storno_do_dekretu_id']}). "
+                "Storno storna nie odtworzyłoby wiersza odpisu ani nkupu z limitu: ewidencja pokazałaby miesiąc "
+                "jako niezaksięgowany, a koszt wróciłby do ksiąg. Dekret NIE został stornowany. Odpis za ten miesiąc "
+                "zaksięguj ponownie, wtedy wiersz odpisu i nkup wrócą.",
+                kod="ksiegi.storno_storna_odpisu",
             )
 
         pierwotne = pozycje_dekretu(conn, dekret_id)
