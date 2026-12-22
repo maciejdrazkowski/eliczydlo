@@ -552,8 +552,8 @@ def test_krok_6_spolki_domyka_sie_po_naleznych_kwotach_toru_cit(spolka) -> None:
         kontekst=kontekst_testowy("sprzedaż sierpniowa do ksiąg"),
         termin=_TERMIN,
     )
-    # Sama sprzedaż 1000,00 zł daje zaliczkę 0 (art. 25 ust. 18 CIT: 9 % z 1000 zł nie przekracza progu 1000 zł).
-    # Druga sprzedaż sierpnia 20 000,00 zł netto za gotówkę: dochód narastająco 21 000,00 zł, 9 % = 1 890,00 zł.
+    # Sama sprzedaż 1000,00 zł netto to podatek 9 % = 90,00 zł, poniżej progu 1000 zł z art. 25 ust. 18 CIT, więc zaliczki nie ma.
+    # Druga sprzedaż sierpnia 20 000,00 zł netto za gotówkę: dochód narastająco 21 000,00 zł, 9 % = 1 890,00 zł (ponad próg).
     uslugi_ksiegi.zaksieguj_dekret(
         spolka.conn,
         kontekst=kontekst_testowy("sprzedaż sierpniowa za gotówkę do ksiąg"),
@@ -635,7 +635,8 @@ def test_wplata_o_zlotowke_mniejsza_od_naleznej_nie_zamyka_kroku_6(spolka_kwarta
         ],
     )
     # Druga sprzedaż wrześniowa za gotówkę na 20 000,00 zł netto: dochód narastająco 21 000,00 zł, zaliczka CIT
-    # 9 % = 1 890,00 zł. Sama faktura 1000,00 zł dałaby zaliczkę 0, a VAT zostaje 230,00 zł.
+    # 9 % = 1 890,00 zł (ponad próg 1000 zł z art. 25 ust. 18). Sama faktura 1000,00 zł dałaby podatek 90,00 zł,
+    # poniżej progu, czyli zaliczkę 0. VAT zostaje 230,00 zł.
     uslugi_ksiegi.zaksieguj_dekret(
         conn,
         kontekst=kontekst_testowy("sprzedaż wrześniowa za gotówkę do ksiąg"),
