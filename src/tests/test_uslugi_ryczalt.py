@@ -970,6 +970,36 @@ def test_grudzien_bez_przychodu_nie_traci_odliczenia_rocznego(baza):
     # bo tam kwoty idą z zapisu pliku, a nie z pomocnika.
 
 
+def test_rok_na_ryczalcie_ma_pozycje_pit28_a_nie_pit36l(tmp_path):
+    """Lista kontrolna dla roku w całości na ryczałcie nazywała pozycję PIT-36L, którego silnik odmawia dla formy
+    innej niż liniowa, więc pozycja nigdy nie była gotowa. Ten sam rok co test niżej (przychód grudnia 10 000 zł,
+    składki 2026, ryczałt 11 561 zł liczony ręcznie w tamtym teście) ma pozycję PIT-28 i Gotowe."""
+    from eliczydlo.uslugi import podatki as uslugi_podatki
+
+    cfg, conn = _zbuduj_baze(tmp_path, forma="liniowy", obowiazuje_od=date(2025, 1, 1))
+    try:
+        podatki_profil.zaplanuj_zmiane(
+            conn,
+            obowiazuje_od=date(2026, 1, 1),
+            forma_opodatkowania="ryczalt",
+            status_vat="czynny",
+            czestotliwosc_jpk="miesieczna",
+            kod_urzedu_skarbowego="0202",
+            nazwa_urzedu="Urząd Skarbowy Testowy",
+            adres_urzedu="ul. Testowa 1",
+        )
+        zasiej_zus_wlasciciela(conn, rok=2026)
+        _przychod_2026(conn, grudzien="10000")
+        _skladki_2026(conn)
+        pozycja = uslugi_podatki._pozycja_pit36l(
+            conn, 2026, stawki_dostepne=True, od_dzialalnosci=cfg.data_rozpoczecia
+        )
+        assert pozycja.nazwa == "PIT-28"
+        assert pozycja.status == uslugi_podatki.STATUS_GOTOWE, pozycja.powod
+    finally:
+        conn.close()
+
+
 def test_skladka_za_okres_na_liniowym_nie_wchodzi_do_ryczaltu(tmp_path):
     # Grudzień 2025 był na liniowym, więc 600 zł zapłacone 20.01.2026 nie wchodzi do ryczałtu 2026.
     # Z = 4 400 zł, połowa 2 200 zł. Składki społeczne 12 × 1 788,29 zł za 2026 r. (wszystkie miesiące na ryczałcie):

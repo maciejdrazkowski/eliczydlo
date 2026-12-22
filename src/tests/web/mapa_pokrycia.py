@@ -221,6 +221,7 @@ MAPA: dict[str, Wpis] = {
     "zatwierdz_dopasowanie": Wpis("bank", "3"),
     "oznacz_bez_dopasowania": Wpis("bank", "3"),
     "domknij_rozrachunki_z_wyciagu": Wpis("bank", "3"),
+    "ksieguj_ruch_zaliczki_z_wyciagu": Wpis("bank", "3"),
     "zatwierdz_propozycje_bankowa": Wpis("bank", "3"),
     "odrzuc_propozycje_bankowa": Wpis("bank", "3"),
     "cofnij_decyzje_propozycji_bankowa": Wpis("bank", "3"),
@@ -376,6 +377,7 @@ MAPA: dict[str, Wpis] = {
     "odnotuj_pit4r_z_bajtow": Wpis("deklaracje_place", "5d"),
     "ustaw_adres_pit11": Wpis("deklaracje_place", "5d"),
     "wystaw_pit11": Wpis("deklaracje_place", "5d"),
+    "plik_pit11": Wpis("deklaracje_place", "5d"),
     "zapisz_wniosek_pit11": Wpis("deklaracje_place", "5d"),
     # Dywidenda i odsetki od pożyczki wspólnika (KSH art. 193-195, PIT art. 30a): ten sam ekran płatnika.
     "zapisz_dywidende": Wpis("deklaracje_place", "5d"),
@@ -484,6 +486,8 @@ MAPA: dict[str, Wpis] = {
     "cofnij_zaliczki_wspolnikow": Wpis("wspolnicy_spolki", "5"),
     "popraw_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
     "zakoncz_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
+    "usun_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
+    "zapisz_skladki_wspolnika_spolki": Wpis("wspolnicy_spolki", "5"),
     # Wspólnik jednoosobowej spółki z o.o.: panel Podatki pod zgłoszeniami ZUS (wpis, wykreślenie, tytuł składek).
     "zapisz_okres_wspolnika": Wpis("podatki", "w3"),
     "zamknij_okres_wspolnika": Wpis("podatki", "w3"),

@@ -1025,6 +1025,10 @@ class ZaliczkaRyczaltu:
     #: Suma kwot wierszy ewidencji za miesiąc, przed odliczeniem składki.
     przychod: Decimal
     odliczenie_zdrowotnej: Decimal
+    #: Ryczałt miesiąca przed obcięciem do zera (art. 21 ust. 1), do grosza; może być ujemny przy korekcie
+    #: większej niż przychód miesiąca. Z tych wartości liczy się zaliczka kwartalna, nie `zaliczka`.
+    podatek: Decimal
+    #: Zaliczka miesięczna do wpłaty, nigdy poniżej zera (przed zaokrągleniem do złotych).
     zaliczka: Decimal
 
 
@@ -1121,14 +1125,20 @@ def _zaliczki_roku_do(conn: sqlite3.Connection, rok: int, nr: int) -> list[Zalic
         )
         odliczenie = podatki_ryczalt.odliczenie_zdrowotnej(zaplacona, odliczona, _suma_kwot(art_6), rok)
         odliczona += odliczenie
-        zaliczka = podatki_ryczalt.zaliczka_miesieczna(_pary_kwota_stawka(art_6), odliczenie) + (
-            podatki_ryczalt.zaliczka_miesieczna(_pary_kwota_stawka(najem), Decimal("0"))
+        pary_art_6 = _pary_kwota_stawka(art_6)
+        pary_najem = _pary_kwota_stawka(najem)
+        podatek = podatki_ryczalt.podatek_miesiaca(pary_art_6, odliczenie) + podatki_ryczalt.podatek_miesiaca(
+            pary_najem, Decimal("0")
+        )
+        zaliczka = podatki_ryczalt.zaliczka_miesieczna(pary_art_6, odliczenie) + podatki_ryczalt.zaliczka_miesieczna(
+            pary_najem, Decimal("0")
         )
         wyniki.append(
             ZaliczkaRyczaltu(
                 miesiac=okres,
                 przychod=_suma_kwot(wiersze),
                 odliczenie_zdrowotnej=odliczenie,
+                podatek=podatek,
                 zaliczka=zaliczka,
             )
         )
@@ -1167,9 +1177,10 @@ def zaliczka_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> ZaliczkaRycz
 class ZaliczkaKwartalnaRyczaltu:
     rok: int
     kwartal: int
-    #: Zaliczki trzech miesięcy kwartału z tej samej kalkulacji co miesięczna (odliczenie narastająco).
+    #: Trzy miesiące kwartału z tej samej kalkulacji co miesięczna (odliczenie narastająco). Ich `podatek`
+    #: nie jest kwotą do wpłaty: płatna jest tylko suma kwartału.
     miesiace: tuple[ZaliczkaRyczaltu, ...]
-    #: Suma zaliczek miesięcy kwartału: kwota, którą podatnik wpłaca za kwartał.
+    #: Kwota, którą podatnik wpłaca za kwartał: ryczałt z wierszy całego kwartału, obcięty do zera i zaokrąglony do złotych.
     zaliczka: Decimal
     termin: date
     #: Podstawa prawa do wpłat kwartalnych (art. 21 ust. 1b) zapisana z wynikiem.
@@ -1302,8 +1313,8 @@ def zaliczka_kwartalna(
     kwartal: int,
     kurs_euro: Decimal | None,
 ) -> ZaliczkaKwartalnaRyczaltu:
-    """Ryczałt za kwartał z ewidencji (art. 21 ust. 1a): suma zaliczek trzech miesięcy, każdy
-    liczony jak w `zaliczka_miesiaca`. Wymaga profilu z wpłatami kwartalnymi przez wszystkie trzy
+    """Ryczałt za kwartał z ewidencji (art. 21 ust. 1a): liczony z wierszy całego kwartału, a nie z
+    trzech obciętych miesięcy, bo korekta w jednym miesiącu zmniejsza cały kwartał. Wymaga profilu z wpłatami kwartalnymi przez wszystkie trzy
     miesiące i prawa z art. 21 ust. 1b. Czysty odczyt."""
     if kwartal not in (1, 2, 3, 4):
         raise NieprawidloweDaneError("Kwartał to liczba od 1 do 4.", kod="ryczalt.kwartal_zly")
@@ -1323,7 +1334,7 @@ def zaliczka_kwartalna(
         rok=rok,
         kwartal=kwartal,
         miesiace=miesiace,
-        zaliczka=_do_zlotych(sum((m.zaliczka for m in miesiace), Decimal("0"))),
+        zaliczka=_do_zlotych(max(sum((m.podatek for m in miesiace), Decimal("0")), Decimal("0"))),
         termin=_termin_zaliczki_kwartalnej(rok, kwartal),
         podstawa=podstawa,
         tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(

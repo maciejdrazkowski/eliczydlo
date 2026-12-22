@@ -148,6 +148,8 @@ aktywny = true
 [podatki]
 # DO UZUPEŁNIENIA (jak na laptopie) — NIP-y pracodawców, art. 9a ust. 3 PIT.
 nip_pracodawcow = []
+# Deklaracja, że podatnik nigdy nie miał pracodawcy: domyślnie wyłączona, jak w configu wzorcowym.
+brak_pracodawcow = false
 
 [zus]
 # Producent programu w nagłówku pliku KEDU deklaracji ZUS DRA (pole

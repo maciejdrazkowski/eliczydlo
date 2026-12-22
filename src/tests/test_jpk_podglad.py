@@ -522,7 +522,7 @@ def test_plik_wygenerowany_przez_program_jest_zgodny(conn, cfg):
     assert dict(podglad_wynik.podmiot)["NIP"] == "1122003017"
     assert dict(podglad_wynik.naglowek)["Kod urzędu skarbowego"] == _KOD_URZEDU_TESTOWY
     tekst = podglad_wynik.tekst()
-    assert "Kontrola: pola P_ i sumy kontrolne zgadzają się z ewidencją." in tekst
+    assert "Kontrola: sprawdzone pola P_ i sumy kontrolne zgadzają się z ewidencją." in tekst
     assert "P_19 Wysokość podstawy opodatkowania" in tekst
     assert "P_51 Wysokość podatku podlegająca wpłacie do urzędu skarbowego: 2070" in tekst
 
@@ -671,3 +671,25 @@ def test_usluga_czyta_upo_z_dysku_i_z_wiersza_wysylki(conn, cfg, tmp_path: Path)
     prod = uslugi_jpk.podglad_upo_wysylki(conn, _OKRES)
     assert prod is not None
     assert prod.uwaga is None
+
+
+def test_pole_bez_wzoru_jest_wymienione_zamiast_zgody_z_ewidencja():
+    """Plik z P_51 = 0, a podatek 2300 - 230 = 2070 zł (liczone ręcznie). P_51 nie ma wzoru w programie, więc
+    kontrola go nie obejmuje: komunikat ma go wymienić, a nie zakończyć samym „zgadzają się”.
+    Przed poprawką pola nie było na liście, bo lista nie istniała."""
+    bajty = _jpk(
+        pola={**_pola_rekeczne(), "P_51": "0"},
+        sprzedaz=[_SPRZEDAZ_23, _SPRZEDAZ_ZW],
+        zakup=[_ZAKUP],
+        podatek_nalezny="2300.00",
+        podatek_naliczony="230.00",
+    )
+    wynik = podglad.przejrz_jpk(bajty)
+
+    assert wynik.zgodne is True
+    kody = [linia.split(" ", 1)[0] for linia in wynik.nie_objete]
+    assert "P_51" in kody
+    assert any(linia.startswith("P_51 ") and linia.endswith(": 0 zł") for linia in wynik.nie_objete)
+    assert not {"P_19", "P_37", "P_38", "P_48"} & set(kody)
+    assert "Pola w pliku, których kontrola nie objęła" in wynik.tekst()
+    assert "Kontrola: sprawdzone pola P_ i sumy kontrolne zgadzają się z ewidencją." in wynik.tekst()

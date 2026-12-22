@@ -301,7 +301,7 @@ def test_wiersz_interpretacji_w_oknie_pokazuje_zamkniecie_a_nie_milczenie(watek_
         uslugi_ordynacja.zamknij_wniosek(
             conn, kontekst_testowy(), wpis_id=1, zamkniecie="bez_rozpatrzenia", data_zamkniecia="2027-02-01"
         )
-        interpretacja = podatki_ordynacja.lista_interpretacji(conn)[0]
+        interpretacja = podatki_ordynacja.lista_interpretacji(conn, ksiegi_handlowe=False)[0]
     finally:
         conn.close()
     # Kolumny: Nr, Znak, Złożony, Opłata 40 zł do, Termin wydania, Wydana, Doręczona, Stan, Milcząca od,

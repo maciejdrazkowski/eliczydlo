@@ -21,7 +21,7 @@ from pathlib import Path
 import anyio
 import pytest
 
-from eliczydlo.bledy import BazaError, BladProgramuError, NieprawidloweDaneError
+from eliczydlo.bledy import BazaError, BladProgramuError, KonfiguracjaError, NieprawidloweDaneError
 from eliczydlo.core import config as core_config
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
@@ -39,6 +39,9 @@ from tests.conftest import (
 
 MIESIAC = "2026-03"
 ROK = 2026
+#: Kontrahent fikcyjny z rachunkiem sprawdzonym na białej liście (suma kontrolna NIP-u zgodna).
+NIP_KONTRAHENTA = "1234563218"
+RACHUNEK_KONTRAHENTA = "61109010140000071219812874"
 
 #: Argumenty testowe. Wywołanie bezpośrednie dostaje je pozycyjnie, serwer
 #: dostaje je jako słownik z nazwami argumentów z rejestru.
@@ -54,12 +57,12 @@ ARGUMENTY = {
 }
 
 
-def _zapisz_config(katalog: Path, *, nip: str = NIP_TESTOWY, dodatek: str = "") -> Path:
+def _zapisz_config(katalog: Path, *, nip: str = NIP_TESTOWY, forma: str = "jdg", dodatek: str = "") -> Path:
     (katalog / "dane").mkdir(exist_ok=True)
     (katalog / "biezace").mkdir(exist_ok=True)
     config = katalog / "config.toml"
     config.write_text(
-        f'[firma]\nnip = "{nip}"\nnazwa = "Testowa"\nforma_prawna = "jdg"\n'
+        f'[firma]\nnip = "{nip}"\nnazwa = "Testowa"\nforma_prawna = "{forma}"\n'
         "[podatnik]\n"
         'imie = "Jan"\nnazwisko = "Kowalski"\n'
         'data_urodzenia = "1990-01-01"\nemail = "test@example.com"\n'
@@ -91,6 +94,37 @@ def _dane_fikcyjne(conn: sqlite3.Connection, katalog: Path) -> None:
         "sciezka_pdf) VALUES ('FV/2026/1', ?, 1, 'przyjeta', '2026-03-10', ?, ?, "
         "'Fikcyjny Odbiorca', '123.00', ?)",
         (ROK, NIP_TESTOWY, NIP_TESTOWY_SPOLKA, str(katalog / "pdf" / "FV-2026-1.pdf")),
+    )
+    # Wpis KPiR na przychód 1000,00 zł (kol. 11) z marca: jedyny wiersz księgi roku.
+    conn.execute(
+        "INSERT INTO kpir_wpis (rok, lp, miesiac, data_zdarzenia, kol4_nr_dowodu, kol6_nazwa, "
+        "kol7_adres, kol8_opis, kol9_wartosc_sprzedanych_towarow, kol10_pozostale_przychody, "
+        "kol11_razem_przychod, zrodlo_typ, miesiac_zamkniety) VALUES "
+        "(?, 1, '2026-03', '2026-03-10', 'RECZNY/1', 'Fikcyjny Odbiorca', 'ul. Fikcyjna 1', "
+        "'Usługa fikcyjna', '0.00', '1000.00', '1000.00', 'dowod_wewnetrzny', 0)",
+        (ROK,),
+    )
+    # Kartoteka kontrahentów z rachunkiem, który na białej liście jest przypisany do NIP-u.
+    conn.execute(
+        "INSERT INTO kontrahenci_cache (nip, nazwa, adres, data_zapisu, status_vat) VALUES "
+        "(?, 'Fikcyjny Kontrahent', 'ul. Fikcyjna 2, 00-001 Testowo', '2026-03-10', 'Czynny')",
+        (NIP_KONTRAHENTA,),
+    )
+    conn.execute(
+        "INSERT INTO weryfikacja_rachunku (nip, rachunek, rachunek_znormalizowany, data_sprawdzenia, "
+        "przypisany, request_id, request_datetime) VALUES (?, ?, ?, '2026-03-10', 1, "
+        "'REQ-FIKCYJNY-1', '2026-03-10T10:00:00+01:00')",
+        (NIP_KONTRAHENTA, RACHUNEK_KONTRAHENTA, RACHUNEK_KONTRAHENTA),
+    )
+    # Faktura zakupu w kwarantannie: nie przeszła walidacji XSD, więc nie wchodzi do rejestru.
+    conn.execute(
+        "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, "
+        "nabywca_nip, data_wystawienia, data_przyjecia_ksef, data_nadania_numeru, "
+        "data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd, "
+        "bledy_walidacji_xsd) VALUES ('KSEF-FIKCYJNY-2', 'ZK/2', ?, 'Fikcyjny Dostawca', ?, "
+        "'2026-03-06', '2026-03-06', '2026-03-06', '2026-03-06', '100.00', '23.00', '123.00', "
+        "'PLN', ?, 'blad', 'Fikcyjny błąd XSD')",
+        (NIP_TESTOWY_SPOLKA, NIP_TESTOWY, str(katalog / "xml" / "ZK-2.xml")),
     )
     conn.execute(
         "INSERT INTO faktura_zakupu (nr_ksef, numer_faktury, sprzedawca_nip, "
@@ -495,6 +529,49 @@ def test_odmowa_bazy_na_prawdziwym_pliku_ma_kod_i_nie_zaklada_pliku(tmp_path, pr
         serwer._wykonaj_narzedzie(cfg, "pulpit", {"rok": ROK})
     assert odmowa.value.kod == kod
     assert _skrot(sciezka) == przed
+
+
+def test_kpir_kontrahenci_i_kwarantanna_maja_wartosci_z_danych_fikcyjnych(tmp_path):
+    """Wartości policzone ręcznie z `_dane_fikcyjne`: jeden wpis KPiR na 1000,00 zł przychodu
+    (kol. 11 i narastająco, bo to jedyny wiersz roku), jeden kontrahent z rachunkiem
+    `zweryfikowany` na dzień 2026-03-10, faktura zakupu `blad` w kwarantannie. Gdyby serwer
+    zwracał pustą listę albo gubił wiersz, asercje na konkretne wartości padają."""
+    cfg = _cfg_z_baza(tmp_path, z_danymi=True)
+
+    kpir = json.loads(serwer._wykonaj_narzedzie(cfg, "kpir_wiersze", {"rok": ROK}))
+    assert len(kpir) == 1
+    assert kpir[0]["kol11_razem_przychod"] == "1000.00"
+    assert kpir[0]["przychod_narastajaco"] == "1000.00"
+    assert kpir[0]["kol8_opis"] == "Usługa fikcyjna"
+
+    kontrahenci = json.loads(serwer._wykonaj_narzedzie(cfg, "kontrahenci", {}))
+    assert [k["nip"] for k in kontrahenci] == [NIP_KONTRAHENTA]
+    assert kontrahenci[0]["nazwa"] == "Fikcyjny Kontrahent"
+    assert kontrahenci[0]["rachunki"] == [
+        {"rachunek": RACHUNEK_KONTRAHENTA, "stan": "zweryfikowany", "data_sprawdzenia": "2026-03-10"}
+    ]
+
+    zakupy = json.loads(serwer._wykonaj_narzedzie(cfg, "vat_zakup", {"rok": ROK}))
+    kwarantanna = [z for z in zakupy if z["nr_ksef"] == "KSEF-FIKCYJNY-2"]
+    assert len(kwarantanna) == 1
+    assert kwarantanna[0]["status_walidacji_xsd"] == "blad"
+    assert kwarantanna[0]["brutto"] == "123.00"
+
+
+def test_spolka_odmawia_kpir_zamiast_pustej_listy(tmp_path):
+    """Spółka z o.o. nie ma KPiR: odczyt wierszy KPiR ma odmówić (`KonfiguracjaError`), a nie
+    zwrócić pustą listę, którą test porównałby z pustą listą."""
+    cfg = core_config.wczytaj(
+        sciezka_config=_zapisz_config(tmp_path, nip=NIP_TESTOWY_SPOLKA, forma="sp_zoo")
+    )
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        db.migruj(conn)
+        oznacz_podmiot(conn, NIP_TESTOWY_SPOLKA)
+    finally:
+        conn.close()
+    with pytest.raises(KonfiguracjaError):
+        serwer._wykonaj_narzedzie(cfg, "kpir_wiersze", {"rok": ROK})
 
 
 def test_brak_pakietu_mcp_daje_komunikat_o_dodatku(tmp_path, monkeypatch, capsys):
