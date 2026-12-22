@@ -543,6 +543,34 @@ def _sprawdz_dzielo_u_pracodawcy(
         )
 
 
+def _naleznosc_z_wejscia(rodzaj: str, tekst: str | None, nieokreslona: bool) -> tuple[Decimal | None, bool]:
+    """Należność z umowy: kwota albo odpowiedź „nieokreślona”. Obie naraz to odmowa. Dla rodzaju innego niż
+    zlecenie i dzieło każda odpowiedź to odmowa, bo ryczałt 12 % dotyczy tylko tych dwóch rodzajów. Brak odpowiedzi
+    przy zapisie nie jest odmową: odmawia lista, gdy musiałaby wybrać stawkę bez tej kwoty."""
+    podana = tekst is not None and tekst.strip() != ""
+    if rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo"):
+        if podana or nieokreslona:
+            raise NieprawidloweDaneError(
+                "Należność z umowy dotyczy wyłącznie umowy zlecenia i umowy o dzieło.",
+                kod="place.naleznosc",
+            )
+        return None, False
+    if podana and nieokreslona:
+        raise NieprawidloweDaneError(
+            "Podaj albo kwotę należności z umowy, albo odpowiedź, że nie jest określona. Oba naraz się wykluczają.",
+            kod="place.naleznosc",
+        )
+    if tekst is None or not tekst.strip():
+        return None, nieokreslona
+    kwota = parsuj_kwote(tekst)
+    if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01")):
+        raise NieprawidloweDaneError(
+            f"Należność z umowy musi być dodatnią kwotą w złotych i groszach, podano {tekst}.",
+            kod="place.naleznosc",
+        )
+    return kwota, False
+
+
 def _slownik_umowy(
     *,
     ubezpieczony_id: int,
@@ -563,6 +591,8 @@ def _slownik_umowy(
     zakres: tuple[str, ...],
     pit2_platnikow: int,
     wniosek_31c: bool,
+    naleznosc_umowy: Decimal | None,
+    naleznosc_nieokreslona: bool,
 ) -> dict[str, object]:
     """Stan umowy do dziennika. PESEL tu nie trafia."""
     return {
@@ -584,6 +614,8 @@ def _slownik_umowy(
         "zakres": list(zakres),
         "pit2_platnikow": pit2_platnikow,
         "wniosek_31c": wniosek_31c,
+        "naleznosc_umowy": None if naleznosc_umowy is None else str(naleznosc_umowy),
+        "naleznosc_nieokreslona": naleznosc_nieokreslona,
     }
 
 
@@ -718,6 +750,8 @@ def zapisz_umowe_placowa(
     wniosek_31c: bool = False,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    naleznosc_umowy_tekst: str | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> int:
     """Wpisuje umowę osoby zgłaszanej przez płatnika i zwraca jej `id`.
 
@@ -744,6 +778,7 @@ def zapisz_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
+    naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
     osoba = kartoteka.znajdz_osobe(conn, pola.pesel)
     if osoba is not None:
         _sprawdz_dzielo_u_pracodawcy(conn, osoba[0], rodzaj, pola.od, pola.do, pomin_id=None)
@@ -786,6 +821,8 @@ def zapisz_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                naleznosc_umowy=naleznosc,
+                naleznosc_nieokreslona=nieokreslona,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła umowę: {blad}", kod="place.baza") from blad
@@ -813,6 +850,8 @@ def zapisz_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                naleznosc_umowy=naleznosc,
+                naleznosc_nieokreslona=nieokreslona,
             ),
         )
         return id_nowy
@@ -841,6 +880,8 @@ def skoryguj_umowe_placowa(
     wniosek_31c: bool,
     ppk_rezygnacja_tekst: str | None = None,
     dzielo_na_rzecz_pracodawcy: bool | None = None,
+    naleznosc_umowy_tekst: str | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> None:
     """Korekta umowy: wszystkie pola poza osobą, z tymi samymi odmowami co przy zapisie.
     Zmiana, która dotyka okresu rozliczonego w DRA, jest odmową z nazwanym okresem."""
@@ -866,6 +907,7 @@ def skoryguj_umowe_placowa(
         wymiar_etatu_tekst=wymiar_etatu,
         ppk_rezygnacja_tekst=ppk_rezygnacja_tekst,
     )
+    naleznosc, nieokreslona = _naleznosc_z_wejscia(rodzaj, naleznosc_umowy_tekst, naleznosc_nieokreslona)
     _sprawdz_nakladanie(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
     _sprawdz_pit2_i_31c(pit2=pit2, pit2_platnikow=pit2_platnikow)
     _sprawdz_dzielo_u_pracodawcy(conn, stara.ubezpieczony_id, rodzaj, pola.od, pola.do, pomin_id=umowa_id)
@@ -888,6 +930,8 @@ def skoryguj_umowe_placowa(
         zakres=stara.zakres,
         pit2_platnikow=stara.pit2_platnikow,
         wniosek_31c=stara.wniosek_31c,
+        naleznosc_umowy=stara.naleznosc_umowy,
+        naleznosc_nieokreslona=stara.naleznosc_nieokreslona,
     )
     dane_po = _slownik_umowy(
         ubezpieczony_id=stara.ubezpieczony_id,
@@ -908,6 +952,8 @@ def skoryguj_umowe_placowa(
         zakres=pola.zakres,
         pit2_platnikow=pit2_platnikow,
         wniosek_31c=wniosek_31c,
+        naleznosc_umowy=naleznosc,
+        naleznosc_nieokreslona=nieokreslona,
     )
     if _uzupelnia_wymiar_1_1(stara, pola, rodzaj=rodzaj, wynagradzany=wynagradzany, kup=kup, pit2=pit2, ppk=ppk):
         _sprawdz_wymiar_w_zlozonej_dra(
@@ -949,6 +995,8 @@ def skoryguj_umowe_placowa(
                 zakres=pola.zakres,
                 pit2_platnikow=pit2_platnikow,
                 wniosek_31c=wniosek_31c,
+                naleznosc_umowy=naleznosc,
+                naleznosc_nieokreslona=nieokreslona,
             )
         except sqlite3.IntegrityError as blad:
             raise NieprawidloweDaneError(f"Baza odrzuciła korektę: {blad}", kod="place.baza") from blad
@@ -2256,8 +2304,7 @@ def _licz_pozycje(
     nierezydent = _ryczalt_nierezydenta(conn, umowa)
     ryczalt = not nierezydent and kartoteka.pozycja_idzie_ryczaltem(
         conn,
-        ubezpieczony_id=umowa.ubezpieczony_id,
-        rodzaj=umowa.rodzaj,
+        umowa_id=umowa.id,
         miesiac_naleznosci=pierwszy.strftime("%Y-%m"),
         przychod=przychod,
     )
@@ -5892,8 +5939,7 @@ def zbuduj_pit4r(
             elif pozycja.podstawa_zaliczki == lista_plac.PODSTAWA_REZYDENT:
                 if kartoteka.pozycja_idzie_ryczaltem(
                     conn,
-                    ubezpieczony_id=umowa.ubezpieczony_id,
-                    rodzaj=umowa.rodzaj,
+                    umowa_id=umowa.id,
                     miesiac_naleznosci=lista.miesiac_naleznosci,
                     przychod=pozycja.brutto,
                 ):
@@ -6596,8 +6642,7 @@ def _ryczalt_zlecen_miesiecy(conn: sqlite3.Connection, rok: int) -> dict[int, De
     for poz in place_pit8ar.pozycje_zatwierdzone_roku(conn, rok):
         if kartoteka.pozycja_idzie_ryczaltem(
             conn,
-            ubezpieczony_id=poz.ubezpieczony_id,
-            rodzaj=poz.rodzaj,
+            umowa_id=poz.umowa_id,
             miesiac_naleznosci=poz.miesiac_naleznosci,
             przychod=poz.brutto,
         ):

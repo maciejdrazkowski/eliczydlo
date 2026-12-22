@@ -69,7 +69,8 @@ _SQL_UMOWY = (
     "u.obowiazuje_od, u.obowiazuje_do, u.wynagradzany, u.kod_tytulu, u.kup, "
     "u.pit2, u.ppk, u.oswiadczenie_innego_tytulu, u.oswiadczenie_data, "
     "u.zarzad_inny_platnik, u.wymiar_etatu, u.pit2_platnikow, u.wniosek_31c, u.ppk_rezygnacja, "
-    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci, u.dzielo_na_rzecz_pracodawcy "
+    "z.rodzaj, z.data_oswiadczenia, z.rok_od, z.dzieci, u.dzielo_na_rzecz_pracodawcy, "
+    "u.naleznosc_umowy, u.naleznosc_nieokreslona "
     "FROM umowa_placowa AS u JOIN ubezpieczony AS p ON p.id = u.ubezpieczony_id "
     "LEFT JOIN umowa_zwolnienie_art21 AS z ON z.umowa_placowa_id = u.id "
 )
@@ -117,6 +118,11 @@ class UmowaPlacowa:
     #: Dzieło wykonywane na rzecz własnego pracodawcy (art. 8 ust. 2a); `None` przy innym rodzaju
     #: i przy dziele bez odpowiedzi sprzed migracji 0219.
     dzielo_na_rzecz_pracodawcy: bool | None = None
+    #: Kwota należności określona w umowie zlecenia albo dzieła, od której zależy ryczałt 12 % (art. 30 ust. 1
+    #: pkt 5a ustawy o PIT). `None` przy odpowiedzi „nieokreślona” i przy braku odpowiedzi.
+    naleznosc_umowy: Decimal | None = None
+    #: Odpowiedź „w umowie kwota nie jest określona”. Razem z `naleznosc_umowy` równe `None`: brak odpowiedzi.
+    naleznosc_nieokreslona: bool = False
 
 
 @dataclass(frozen=True)
@@ -339,6 +345,8 @@ def _z_wiersza(conn: sqlite3.Connection, w: tuple) -> UmowaPlacowa:
         zwolnienie_rok_od=None if w[22] is None else int(w[22]),
         zwolnienie_dzieci=None if w[23] is None else int(w[23]),
         dzielo_na_rzecz_pracodawcy=None if w[24] is None else bool(w[24]),
+        naleznosc_umowy=None if w[25] is None else Decimal(w[25]),
+        naleznosc_nieokreslona=bool(w[26]),
     )
 
 
@@ -499,23 +507,49 @@ def ma_umowe_o_prace_w_miesiacu(conn: sqlite3.Connection, ubezpieczony_id: int, 
     )
 
 
+def _kwota_umowy_do_bazy(kwota: Decimal | None) -> str | None:
+    """Kwota należności z umowy jako tekst z dwoma miejscami po przecinku, jak kwoty pozycji."""
+    return None if kwota is None else str(kwota.quantize(Decimal("0.01")))
+
+
 def pozycja_idzie_ryczaltem(
     conn: sqlite3.Connection,
     *,
-    ubezpieczony_id: int,
-    rodzaj: str,
+    umowa_id: int,
     miesiac_naleznosci: str,
     przychod: Decimal,
 ) -> bool:
-    """Jedna reguła ryczałtu dla listy, PIT-8AR i PIT-11: próg z rejestru na dzień miesiąca należności,
-    a osobą pracownika płatnika jest ta, która ma umowę o pracę w tym miesiącu."""
+    """Jedna reguła ryczałtu dla listy, PIT-8AR i PIT-11: próg z rejestru na dzień miesiąca należności
+    i kwota należności z UMOWY, nie z pozycji (pozycja może być jedną z rat). Osobą pracownika płatnika jest ta,
+    która ma umowę o pracę w tym miesiącu. Zlecenie albo dzieło bez odpowiedzi o kwotę odmawia: program nie
+    wybiera stawki za użytkownika."""
+    wiersz = conn.execute(
+        "SELECT rodzaj, ubezpieczony_id, naleznosc_umowy, naleznosc_nieokreslona FROM umowa_placowa WHERE id = ?",
+        (umowa_id,),
+    ).fetchone()
+    if wiersz is None:
+        raise NieprawidloweDaneError(f"Nie ma umowy nr {umowa_id}.", kod="place.umowa")
+    rodzaj, ubezpieczony_id, naleznosc_tekst, nieokreslona = wiersz
     pierwszy, ostatni = granice_miesiaca(miesiac_naleznosci)
     prog = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_PROG, pierwszy)
+    pracownik = ma_umowe_o_prace_w_miesiacu(conn, int(ubezpieczony_id), pierwszy, ostatni)
+    naleznosc = None if naleznosc_tekst is None else Decimal(naleznosc_tekst)
+    if (
+        rodzaj in ("umowa_zlecenia", "umowa_o_dzielo")
+        and przychod > Decimal("0")
+        and not pracownik
+        and naleznosc is None
+        and not int(nieokreslona)
+    ):
+        raise NieprawidloweDaneError(
+            f"Umowa nr {umowa_id} nie ma kwoty należności ani odpowiedzi, że nie jest określona. Od tej kwoty "
+            "zależy ryczałt 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT), więc program nie wybiera stawki. "
+            f"Uzupełnij umowę: place umowa skoryguj --id {umowa_id} --naleznosc KWOTA "
+            "albo --naleznosc-nieokreslona.",
+            kod="place.naleznosc",
+        )
     return obliczenia.czy_ryczalt_zlecenia(
-        rodzaj,
-        przychod,
-        prog,
-        pracownik_platnika=ma_umowe_o_prace_w_miesiacu(conn, ubezpieczony_id, pierwszy, ostatni),
+        rodzaj, przychod, naleznosc, prog, pracownik_platnika=pracownik
     )
 
 
@@ -632,6 +666,8 @@ def wstaw_umowe(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     dzielo_na_rzecz_pracodawcy: bool | None,
+    naleznosc_umowy: Decimal | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> int:
     """Zapisuje umowę i jej zakres składek. Wywołuje to wyłącznie `uslugi.place`
     w jednej transakcji z osobą i dziennikiem."""
@@ -639,8 +675,9 @@ def wstaw_umowe(
         "INSERT INTO umowa_placowa (ubezpieczony_id, rodzaj, obowiazuje_od, "
         "obowiazuje_do, wynagradzany, kod_tytulu, kup, pit2, ppk, "
         "oswiadczenie_innego_tytulu, oswiadczenie_data, zarzad_inny_platnik, wymiar_etatu, "
-        "pit2_platnikow, wniosek_31c, ppk_rezygnacja, dzielo_na_rzecz_pracodawcy) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "pit2_platnikow, wniosek_31c, ppk_rezygnacja, dzielo_na_rzecz_pracodawcy, "
+        "naleznosc_umowy, naleznosc_nieokreslona) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             ubezpieczony_id,
             rodzaj,
@@ -659,6 +696,8 @@ def wstaw_umowe(
             int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
             None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
+            _kwota_umowy_do_bazy(naleznosc_umowy),
+            int(naleznosc_nieokreslona),
         ),
     )
     umowa_id = wymagany_lastrowid(kursor)
@@ -690,6 +729,8 @@ def aktualizuj_umowe(
     pit2_platnikow: int = 1,
     wniosek_31c: bool = False,
     dzielo_na_rzecz_pracodawcy: bool | None,
+    naleznosc_umowy: Decimal | None = None,
+    naleznosc_nieokreslona: bool = False,
 ) -> None:
     """Korekta pól umowy i jej zakresu. Wyzwalacz nakładania pilnuje zmiany dat
     i rodzaju; usługa pilnuje reszty przed zapisem. Zakres wymienia się w całości."""
@@ -698,7 +739,7 @@ def aktualizuj_umowe(
         "wynagradzany = ?, kod_tytulu = ?, kup = ?, pit2 = ?, ppk = ?, "
         "oswiadczenie_innego_tytulu = ?, oswiadczenie_data = ?, zarzad_inny_platnik = ?, "
         "wymiar_etatu = ?, pit2_platnikow = ?, wniosek_31c = ?, ppk_rezygnacja = ?, "
-        "dzielo_na_rzecz_pracodawcy = ? WHERE id = ?",
+        "dzielo_na_rzecz_pracodawcy = ?, naleznosc_umowy = ?, naleznosc_nieokreslona = ? WHERE id = ?",
         (
             rodzaj,
             od.isoformat(),
@@ -716,6 +757,8 @@ def aktualizuj_umowe(
             int(wniosek_31c),
             None if ppk_rezygnacja is None else ppk_rezygnacja.isoformat(),
             None if dzielo_na_rzecz_pracodawcy is None else int(dzielo_na_rzecz_pracodawcy),
+            _kwota_umowy_do_bazy(naleznosc_umowy),
+            int(naleznosc_nieokreslona),
             umowa_id,
         ),
     )

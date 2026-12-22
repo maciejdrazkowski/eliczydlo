@@ -608,17 +608,16 @@ def zaliczki_pit4_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Dec
     ich kwota jest podatkiem zryczałtowanym wykazywanym w PIT-8AR (art. 42 ust. 1a), a nie
     zaliczką PIT-4. Suma w Pythonie: SUM() w SQLite zamienia teksty na liczby binarne."""
     wiersze = conn.execute(
-        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zaliczka "
+        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.id AS umowa_id, p.brutto, p.zaliczka "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         f"WHERE l.status = 'zatwierdzona' AND {SQL_ZALICZKA_REZYDENTA}"
     ).fetchall()
     sumy: dict[str, Decimal] = {}
-    for data_wyplaty, miesiac_naleznosci, osoba_id, rodzaj, brutto, zaliczka in wiersze:
+    for data_wyplaty, miesiac_naleznosci, umowa_id, brutto, zaliczka in wiersze:
         if kartoteka.pozycja_idzie_ryczaltem(
             conn,
-            ubezpieczony_id=osoba_id,
-            rodzaj=rodzaj,
+            umowa_id=umowa_id,
             miesiac_naleznosci=miesiac_naleznosci,
             przychod=Decimal(brutto),
         ):
@@ -632,18 +631,17 @@ def ryczalt_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, Decimal]:
     """Przychód (brutto) pozycji z ryczałtem 12 % z ZATWIERDZONYCH list za każdy miesiąc wypłaty
     ('RRRR-MM'), tylko miesiące z dodatnią sumą. Podatek liczy PIT-8AR, nie ta funkcja."""
     wiersze = conn.execute(
-        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.ubezpieczony_id, u.rodzaj, p.brutto "
+        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.id AS umowa_id, p.brutto "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         f"WHERE l.status = 'zatwierdzona' AND {SQL_ZALICZKA_REZYDENTA}"
     ).fetchall()
     sumy: dict[str, Decimal] = {}
-    for data_wyplaty, miesiac_naleznosci, osoba_id, rodzaj, brutto in wiersze:
+    for data_wyplaty, miesiac_naleznosci, umowa_id, brutto in wiersze:
         przychod = Decimal(brutto)
         if not kartoteka.pozycja_idzie_ryczaltem(
             conn,
-            ubezpieczony_id=osoba_id,
-            rodzaj=rodzaj,
+            umowa_id=umowa_id,
             miesiac_naleznosci=miesiac_naleznosci,
             przychod=przychod,
         ):
@@ -660,17 +658,16 @@ def podatek_ryczaltu_po_miesiacu_wyplaty(conn: sqlite3.Connection) -> dict[str, 
     przychodu: płatnik przekazuje kwoty pobranych zaliczek (art. 42 ust. 1 ustawy o PIT), więc wiersz 6
     PIT-8AR, płatność i zaległość pokazują to samo co lista."""
     wiersze = conn.execute(
-        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.ubezpieczony_id, u.rodzaj, p.brutto, p.zaliczka "
+        "SELECT l.data_wyplaty, l.miesiac_naleznosci, u.id AS umowa_id, p.brutto, p.zaliczka "
         "FROM pozycja_listy_plac AS p JOIN lista_plac AS l ON l.id = p.lista_plac_id "
         "JOIN umowa_placowa AS u ON u.id = p.umowa_placowa_id "
         f"WHERE l.status = 'zatwierdzona' AND {SQL_ZALICZKA_REZYDENTA}"
     ).fetchall()
     sumy: dict[str, Decimal] = {}
-    for data_wyplaty, miesiac_naleznosci, osoba_id, rodzaj, brutto, zaliczka in wiersze:
+    for data_wyplaty, miesiac_naleznosci, umowa_id, brutto, zaliczka in wiersze:
         if not kartoteka.pozycja_idzie_ryczaltem(
             conn,
-            ubezpieczony_id=osoba_id,
-            rodzaj=rodzaj,
+            umowa_id=umowa_id,
             miesiac_naleznosci=miesiac_naleznosci,
             przychod=Decimal(brutto),
         ):

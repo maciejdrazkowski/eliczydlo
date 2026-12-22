@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 from lxml import etree
 
+from eliczydlo.bledy import NieprawidloweDaneError
 from eliczydlo.core import db
 from eliczydlo.core.config import SCHEMATY_XSD_DOMYSLNE, Konfiguracja
 from eliczydlo.place import lista as place_lista
@@ -90,6 +91,7 @@ def lista_z_ryczaltem(tmp_path, kontekst):
         kod_tytulu="041100",
         kup="procent20",
         pit2=False,
+        naleznosc_umowy_tekst="200,00",
         wymiar_etatu=None,
         **wspolne,
     )
@@ -173,6 +175,7 @@ def lista_zlecenia_mlodego(tmp_path, kontekst):
         kod_tytulu="041100",
         kup="procent20",
         pit2=False,
+        naleznosc_umowy_tekst="200,00",
         wymiar_etatu=None,
         imie="Ola",
         nazwisko="Testowa",
@@ -215,3 +218,78 @@ def test_zlecenie_ryczaltem_nie_zwalnia_sie_z_pkt_148_u_osoby_do_26_lat(lista_zl
     assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("24")}
     _xml, wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2026, dzisiaj=date(2027, 1, 15))
     assert "razem: podatek 24.00 zł" in wydruk
+
+
+def _zlecenie_z_rata(tmp_path, kontekst, *, naleznosc_umowy_tekst: str | None):
+    cfg = _cfg(tmp_path)
+    conn = db.polacz(tmp_path / "test.db")
+    db.migruj(conn)
+    oznacz_podmiot(conn)
+    uslugi_place.zapisz_stope_wypadkowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        stopa_tekst="1,67",
+        podstawa="art. 28 ust. 1 ustawy wypadkowej",
+    )
+    zlecenie = uslugi_place.zapisz_umowe_placowa(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        pesel=PESEL_ZLECENIUSZ,
+        rodzaj="umowa_zlecenia",
+        kod_tytulu="041100",
+        kup="procent20",
+        pit2=False,
+        wymiar_etatu=None,
+        imie="Anna",
+        nazwisko="Testowa",
+        obowiazuje_od_tekst="2026-01-01",
+        obowiazuje_do_tekst=None,
+        wynagradzany=True,
+        ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False,
+        zarzad_inny_platnik=None,
+        naleznosc_umowy_tekst=naleznosc_umowy_tekst,
+    )
+    lista_id = uslugi_place.utworz_liste_plac(
+        cfg,
+        conn,
+        kontekst=kontekst,
+        miesiac_tekst="2026-11",
+        data_wyplaty_tekst="2026-12-10",
+        numer_tekst="11/2026",
+    )
+    return cfg, conn, zlecenie, lista_id
+
+
+def test_rata_zlecenia_nie_idzie_ryczaltem_gdy_naleznosc_umowy_przekracza_prog(tmp_path, kontekst):
+    # Art. 30 ust. 1 pkt 5a PIT: próg 200 zł dotyczy kwoty należności z UMOWY. Umowa na 600 zł w ratach po 200 zł
+    # nie idzie ryczałtem w żadnej racie: 600 > 200. Przed poprawką rata 200 ≤ 200 dawała ryczałt 24 zł.
+    cfg, conn, zlecenie, lista_id = _zlecenie_z_rata(tmp_path, kontekst, naleznosc_umowy_tekst="600,00")
+    try:
+        uslugi_place.dodaj_pozycje_listy_plac(
+            cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie,
+            brutto_tekst="200,00", godziny_tekst="5",
+        )
+        uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id)
+        assert place_lista.ryczalt_po_miesiacu_wyplaty(conn) == {}
+        assert place_lista.podatek_ryczaltu_po_miesiacu_wyplaty(conn) == {}
+    finally:
+        conn.close()
+
+
+def test_zlecenie_bez_kwoty_naleznosci_odmawia_pozycji_zamiast_zgadywac_stawki(tmp_path, kontekst):
+    # Bez kwoty z umowy i bez odpowiedzi „nieokreślona” program nie wie, czy ryczałt 12 % się należy, więc odmawia.
+    cfg, conn, zlecenie, lista_id = _zlecenie_z_rata(tmp_path, kontekst, naleznosc_umowy_tekst=None)
+    try:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            uslugi_place.dodaj_pozycje_listy_plac(
+                cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=zlecenie,
+                brutto_tekst="200,00", godziny_tekst="5",
+            )
+        assert blad.value.kod == "place.naleznosc"
+    finally:
+        conn.close()

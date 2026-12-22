@@ -14137,6 +14137,8 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             dobrowolne_chorobowe=args.chorobowe,
             oswiadczenie=args.oswiadczenie,
             oswiadczenie_data_tekst=args.oswiadczenie_data,
+            naleznosc_umowy_tekst=args.naleznosc,
+            naleznosc_nieokreslona=args.naleznosc_nieokreslona,
         )
     except NieprawidloweDaneError as e:
         print(f"ODMOWA: {e}")
@@ -14835,6 +14837,15 @@ def _polecenie_place_umowa_skoryguj(args: argparse.Namespace) -> int:
             zarzad_inny_platnik=tak_nie(args.zarzad_inny_platnik, umowa.zarzad_inny_platnik if ten_sam else None),
             dzielo_na_rzecz_pracodawcy=tak_nie(
                 args.dzielo_na_rzecz_pracodawcy, umowa.dzielo_na_rzecz_pracodawcy if ten_sam else None
+            ),
+            # Kwota należności dotyczy tylko zlecenia i dzieła: przy innym rodzaju stara wartość nie przechodzi.
+            naleznosc_umowy_tekst=args.naleznosc if args.naleznosc is not None else (
+                None if umowa.naleznosc_umowy is None or rodzaj not in ("umowa_zlecenia", "umowa_o_dzielo")
+                else str(umowa.naleznosc_umowy)
+            ),
+            naleznosc_nieokreslona=args.naleznosc_nieokreslona or (
+                umowa.naleznosc_nieokreslona and args.naleznosc is None
+                and rodzaj in ("umowa_zlecenia", "umowa_o_dzielo")
             ),
             wymiar_etatu=args.wymiar_etatu or (umowa.wymiar_etatu if ten_sam else None),
             dobrowolne_chorobowe=bool(
@@ -21884,6 +21895,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
     )
     place_umowa_dodaj.add_argument(
+        "--naleznosc", default=None,
+        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
+    )
+    place_umowa_dodaj.add_argument(
+        "--naleznosc-nieokreslona", action="store_true",
+        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
+    )
+    place_umowa_dodaj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
         help="tylko umowa o pracę, wymagane: wymiar etatu jako ułamek, np. 1/1 albo 1/2",
     )
@@ -21977,6 +21996,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     place_umowa_skoryguj.add_argument(
         "--dzielo-na-rzecz-pracodawcy", default=None, choices=["tak", "nie"],
         help="tylko umowa o dzieło, wymagane: czy dzieło wykonujesz na rzecz własnego pracodawcy (art. 8 ust. 2a)",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--naleznosc", default=None,
+        help="zlecenie i dzieło: kwota należności określona w umowie (art. 30 ust. 1 pkt 5a PIT), np. 600,00",
+    )
+    place_umowa_skoryguj.add_argument(
+        "--naleznosc-nieokreslona", action="store_true",
+        help="zlecenie i dzieło: w umowie kwota należności nie jest określona (zamiast --naleznosc)",
     )
     place_umowa_skoryguj.add_argument(
         "--wymiar-etatu", default=None, metavar="L/M",
