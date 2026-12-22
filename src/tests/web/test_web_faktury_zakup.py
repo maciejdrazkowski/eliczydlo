@@ -766,8 +766,12 @@ def test_przemieszczenie_wnt_czesciowe_z_proporcja_zapisuje_k_43_1380(
 
 @pokrywa_mutacje("zapisz_przemieszczenie")
 @JDG
-def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+def test_przemieszczenie_naprawa_bez_wdt_ma_powod_i_brak_kwot(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
     oznacz_profil_vat(baza_ksiegowa)
+    # Powrót 2027-05-20 jest w przeszłości względem dzisiaj ustawionego w teście, nie względem zegara maszyny.
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2027, 6, 1))
     dane = _dane_przemieszczenia(
         csrf_sesji, rodzaj="wylaczenie", kraj="DE", nr_vat_ue="", wartosc="3000,00", punkt="6", data_powrotu="2027-05-20"
     )
@@ -881,9 +885,10 @@ def test_call_off_powrot_zapisuje_zdarzenie_bez_wdt_i_odmawia_po_terminie(
 @pokrywa_mutacje("ustanie_call_off")
 @JDG
 def test_call_off_ustanie_daje_wdt_dnia_zdarzenia_i_odrzuca_nieznany_powod(
-    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
 ):
     oznacz_profil_vat(baza_ksiegowa)
+    monkeypatch.setattr("eliczydlo.rejestr_vat.przemieszczenia._dzisiaj", lambda: date(2028, 6, 1))
     assert _zapisz_call_off_na_stronie(klient, csrf_sesji, "token-call-off-dodaj-ustanie").status_code == 200
 
     nieznany = klient.post(
