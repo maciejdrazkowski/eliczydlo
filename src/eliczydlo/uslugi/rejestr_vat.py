@@ -741,6 +741,32 @@ def anuluj_przemieszczenie(conn: sqlite3.Connection, *, kontekst: Kontekst, dowo
     return _komunikat_anulowania(f"Anulowano przemieszczenie {numer}.", jpk_zlozony)
 
 
+def zapisz_dowod_przemieszczenia(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, data_otrzymania: str, dokument: str
+) -> str:
+    """Dowód wywozu WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT): dzień otrzymania i opis. Ta sama funkcja co
+    `rejestr-vat przemieszczenie-dowod`, okno i strona. Odmowa nic nie zapisuje."""
+    dzien = _data_przemieszczenia(data_otrzymania, "Data otrzymania dowodu")
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.zapisz_dowod(conn, numer=numer, data_otrzymania=dzien, dokument=dokument)
+    return (
+        f"Zapisano dowód wywozu przemieszczenia {numer.strip()} z dnia {dzien.isoformat()}. Przed terminem "
+        "deklaracji daje 0 %; po terminie program wykazuje go korektą (art. 42 ust. 12a ustawy o VAT)."
+    )
+
+
+def zapisz_stawke_przemieszczenia(
+    conn: sqlite3.Connection, *, kontekst: Kontekst, numer: str, stawka_vat: str
+) -> str:
+    """Stawka krajowa dla WDT z przemieszczenia, gdy dowodu brak (art. 42 ust. 12 ustawy o VAT). Ta sama funkcja co
+    `rejestr-vat przemieszczenie-stawka`, okno i strona."""
+    with operacja(conn, kontekst):
+        with transakcja(conn):
+            rv_przemieszczenia.zapisz_stawke(conn, numer=numer, stawka_vat=stawka_vat)
+    return f"Zapisano stawkę krajową {stawka_vat} % dla przemieszczenia {numer.strip()}."
+
+
 def anuluj_call_off(conn: sqlite3.Connection, *, kontekst: Kontekst, call_off_id: int, powod: str) -> str:
     """Anuluje wysyłkę call-off bez żywych przejęć, powrotów i WDT. Korekta dotyczy miesiąca wysyłki (VAT-UE, grupa 4).
     Ta sama funkcja co `rejestr-vat call-off anuluj`."""
