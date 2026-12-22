@@ -55,7 +55,6 @@ from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from eliczydlo.bank.przelew_mpp import (
-    czy_mpp_z_dokumentu,
     kwota_vat_w_opisie,
     numer_ksef_w_komunikacie,
     obowiazek_mpp,
@@ -379,19 +378,32 @@ def obowiazek_108g(
     )
 
 
-def _uwaga_mpp_105a(wiersz: sqlite3.Row, data_waluty: date) -> str:
-    """Dopisek, gdy zakup ma P_18A = 1 (załącznik nr 15 albo 16) i płatność
-    idzie od 1.01.2027 r. Odpowiedzialność solidarna nabywcy z art. 105a ust. 1
-    wygasa przy zapłacie w mechanizmie podzielonej płatności (art. 105a ust. 3
-    pkt 6), więc dopisek wskazuje tę drogę."""
+def _uwaga_mpp_105a(conn: sqlite3.Connection, wiersz: sqlite3.Row, data_waluty: date, opis: str) -> str:
+    """Dopisek o solidarnej odpowiedzialności nabywcy z art. 105a ust. 1 przy zapłacie od 1.01.2027 r.
+    poza mechanizmem podzielonej płatności. Wyłączenia z ust. 3, które program umie stwierdzić:
+    pkt 5 (towar z załącznika nr 15 ponad 15 000 zł, czyli P_18A = 1 przy progu MPP) oraz pkt 6
+    (zapłata w MPP, poznawana po podpolu /VAT/ w opisie wyciągu tej samej faktury).
+    Reszty program nie rozstrzyga: z dokumentu nie wynika, czy zakup to towar z załącznika 15
+    czy usługa z załącznika 16, a progi pkt 7 i przesłanka wiedzy wymagają danych, których nie ma.
+    Wtedy obowiązek jest nieustalony, nie wykluczony."""
     if not numer_ksef_w_komunikacie(data_waluty):
         return ""
-    if czy_mpp_z_dokumentu(wiersz["sciezka_xml"]) is not True:
+    try:
+        ponad_prog = obowiazek_mpp(conn, wiersz["id"], data_waluty)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        # Bez kursu nie wiadomo, czy próg przekroczono, więc wyłączenia z pkt 5 nie da się stwierdzić.
+        ponad_prog = None
+    if ponad_prog:
+        return ""
+    kwota_z_opisu = kwota_vat_w_opisie(opis)
+    if kwota_z_opisu is not None and kwota_z_opisu == vat_pln_zakupu_lub_none(conn, wiersz["id"]):
         return ""
     return (
-        "; UWAGA: zakup z załącznika nr 15 albo 16 (P_18A = 1). Zapłata poza "
-        "mechanizmem podzielonej płatności rodzi solidarną odpowiedzialność "
-        "nabywcy za zaległości dostawcy (art. 105a ust. 1 i 3 pkt 6 ustawy o VAT)"
+        "; UWAGA: obowiązek z art. 105a ust. 1 ustawy o VAT jest nieustalony: program nie wie, czy "
+        "zakup to towar z załącznika nr 15 czy usługa z załącznika nr 16, nie liczy progów ust. 3 pkt 5 i 7 "
+        "ani przesłanki wiedzy nabywcy, a zapłata nie idzie w MPP"
     )
 
 
@@ -429,7 +441,7 @@ def _uwagi_zakupu(
         conn, nip=wiersz["sprzedawca_nip"], nr_ksef=wiersz["nr_ksef"], data_platnosci=data_waluty
     )
     return _uwaga_o_tytule(wiersz, opis, data_waluty, obowiazek) + _uwaga_mpp_105a(
-        wiersz, data_waluty
+        conn, wiersz, data_waluty, opis
     )
 
 
@@ -590,7 +602,7 @@ def _dopasuj_zakup(
                 " oraz ".join(powody)
                 + f"; kwota {kwota_abs} zgodna z brutto faktury"
                 + uwaga_108g
-                + _uwaga_mpp_105a(w, data_waluty)
+                + _uwaga_mpp_105a(conn, w, data_waluty, opis)
             ),
         )
     if len(silne) > 1:
@@ -955,7 +967,7 @@ def _sprawdz_fakture_dopasowania(
     """Faktura wskazana ręcznie: istnieje, jest wystawiona, a wpływ i wypłata zgadzają się z jej kierunkiem.
     Korekta zmniejszająca ma brutto ujemne, więc jej zwrot idzie w drugą stronę. Faktura w złotych
     nie zamyka się płatnością z rachunku w innej walucie (automat wymaga tej samej waluty) i nie
-    przyjmuje drugiej płatności: program uznaje taką fakturę za opłaconą, a nie sumuje wpłat."""
+    przyjmuje kolejną płatność tylko do wysokości reszty do zapłaty (wpłata częściowa), a nadpłatę odmawia."""
     if typ == "sprzedaz":
         faktura = conn.execute(
             "SELECT numer, brutto, status, waluta FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
@@ -992,11 +1004,35 @@ def _sprawdz_fakture_dopasowania(
         (faktura_id, pozycja_id),
     ).fetchone()
     if faktura["waluta"] == "PLN" and oplacona is not None:
-        raise BankError(
-            f"Faktura {faktura['numer']} w złotych ma już przypisaną pozycję wyciągu id={oplacona[0]}. "
-            "Druga płatność za nią nie jest modelowana, więc przypisanie nie zostało zapisane.",
-            kod="bank.faktura_juz_oplacona",
-        )
+        # Wpłata częściowa jest modelowana: rozrachunki odejmują każdą płatność od należności.
+        # Odmowa jest tam, gdzie reszty już nie ma, albo płatność by ją przekroczyła.
+        reszta = _reszta_przed_platnoscia(conn, typ, faktura_id)
+        if reszta is None:
+            raise BankError(
+                f"Faktura {faktura['numer']} w złotych jest już opłacona (pozycja wyciągu id={oplacona[0]}). "
+                "Przypisanie nie zostało zapisane.",
+                kod="bank.faktura_juz_oplacona",
+            )
+        if abs(kwota) > reszta:
+            raise BankError(
+                f"Płatność {abs(kwota)} zł przekracza resztę do zapłaty {reszta} zł za fakturę {faktura['numer']}. "
+                "Przypisanie nie zostało zapisane.",
+                kod="bank.nadplata_faktury",
+            )
+
+
+def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
+    """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
+    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup odejmuje wpłaty od brutto."""
+    if typ == "sprzedaz":
+        from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
+
+        wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
+        return rozrachunki.reszta_do_zaplaty(conn, wiersz)
+    brutto = _dec(conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
+    wplacone = conn.execute("SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)).fetchall()
+    reszta = brutto - sum((abs(_dec(w["kwota"])) for w in wplacone), Decimal("0"))
+    return reszta if reszta > 0 else None
 
 
 def zatwierdz_dopasowanie(

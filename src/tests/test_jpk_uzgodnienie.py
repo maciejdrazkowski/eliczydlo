@@ -30,13 +30,15 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _zaksieguj_przychod_z_faktury(conn: sqlite3.Connection, faktura_id: int, kwota: str) -> int:
+def _zaksieguj_przychod_z_faktury(
+    conn: sqlite3.Connection, faktura_id: int, kwota: str, miesiac: str = _OKRES
+) -> int:
     conn.row_factory = sqlite3.Row
     faktura = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
     return kpir_model.zaksieguj_przychod(
         conn,
         rok=2026,
-        miesiac=_OKRES,
+        miesiac=miesiac,
         data_zdarzenia=date.fromisoformat(faktura["data_wystawienia"]),
         kraj_kontrahenta=faktura["nabywca_kod_kraju"],
         nip_kontrahenta=faktura["nabywca_nip"],
@@ -197,3 +199,175 @@ def test_tekst_raportu_zawiera_okres_i_wynik(conn):
     tekst = raport.tekst_raportu()
     assert _OKRES in tekst
     assert "zero niewyjaśnionych rozbieżności" in tekst
+
+
+def _raport_kasy_23(conn: sqlite3.Connection, *, okres: str, dowod: str, data: str, brutto: str) -> None:
+    """Raport kasy (RO) 23 %: netto i podatek liczone ręcznie z brutto (brutto / 1,23)."""
+    netto, podatek = {"1230.00": ("1000.00", "230.00")}[brutto]
+    conn.execute(
+        "INSERT INTO rejestr_vat_raport_kasy (okres, dowod_sprzedazy, data_raportu, stawka, "
+        "brutto, netto, podatek, k_19, k_20) VALUES (?, ?, ?, '23', ?, ?, ?, ?, ?)",
+        (okres, dowod, data, brutto, netto, podatek, netto, podatek),
+    )
+    conn.commit()
+
+
+def _przychod_bez_faktury(conn: sqlite3.Connection, *, miesiac: str, kwota: str) -> None:
+    """Ręczny przychód KPiR bez faktury: `zrodlo_id` pusty, jak w `kpir zaksieguj przychod` bez `--faktura-id`."""
+    kpir_model.zaksieguj_przychod(
+        conn,
+        rok=2026,
+        miesiac=miesiac,
+        data_zdarzenia=date(2026, int(miesiac[5:]), 12),
+        kraj_kontrahenta="PL",
+        nip_kontrahenta="1111111111",
+        nazwa_kontrahenta="Klient z kasy",
+        opis="Sprzedaż z kasy",
+        kwota_netto=Decimal(kwota),
+        nip_pracodawcow=[],
+    )
+
+
+def test_raport_kasy_zgodny_z_przychodem_bez_faktury_w_kpir(conn):
+    # Ręcznie: RO brutto 1230,00 zł przy 23 % daje netto 1000,00 zł i VAT 230,00 zł. KPiR ma 1000,00 zł
+    # przychodu bez faktury, więc JPK (netto z RO) i KPiR się zgadzają.
+    _raport_kasy_23(conn, okres=_OKRES, dowod="RO/2026/0001", data="2026-10-12", brutto="1230.00")
+    _przychod_bez_faktury(conn, miesiac=_OKRES, kwota="1000.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_kpir_kol9 == Decimal("1000.00")
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert any("zgodny z raportami kasy" in linia for linia in raport.wyjasnienia)
+
+
+def test_raport_kasy_bez_wpisu_w_kpir_zostaje_niewyjasniony(conn):
+    # Ręcznie: RO netto 1000,00 zł, KPiR 0 zł. JPK ma 1000,00 zł sprzedaży, KPiR 0 zł: różnica -1000,00 zł.
+    _raport_kasy_23(conn, okres=_OKRES, dowod="RO/2026/0001", data="2026-10-12", brutto="1230.00")
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("1000.00")
+    assert raport.roznica_niewyjasniona == Decimal("-1000.00")
+    assert raport.zgodne is False
+    assert any("NIEWYJAŚNIONA" in linia for linia in raport.wyjasnienia)
+
+
+def _faktura_w_rejestrze(
+    conn: sqlite3.Connection,
+    *,
+    seria: str,
+    nr: int,
+    data: str,
+    pozycje: tuple[tuple[str, str, str], ...],
+    eur: bool = False,
+    z_rejestrem: bool = True,
+) -> int:
+    """Faktura w rejestrze VAT, której seria jest ZAL albo ROZ. Kwoty idą z pozycji, jak u FV, a seria
+    zmienia się po zasileniu, bo rejestr ZAL/ROZ bierze kwoty z XML, którego ten test nie buduje."""
+    faktura_id = _dodaj_fakture_sprzedazy(
+        conn, numer=f"FV/2026/{nr}", data=data, pozycje=pozycje
+    )
+    if eur:
+        # Kurs VAT 4,2500 z testu WDT; netto w złotych po tym kursie (netto z pozycji × 4,25).
+        netto_pln = (Decimal(pozycje[0][1]) * Decimal("4.25")).quantize(Decimal("0.01"))
+        conn.execute(
+            "UPDATE faktura_sprzedazy SET waluta = 'EUR', kurs_nbp = '4.2500', netto_pln_kpir = ?, "
+            "nabywca_kod_kraju = 'DE', nabywca_rodzaj_id = 'vat_ue' WHERE id = ?",
+            (str(netto_pln), faktura_id),
+        )
+        conn.commit()
+    if z_rejestrem:
+        rv.zasilanie_sprzedaz(conn, faktura_id)
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET seria = ?, numer = ? WHERE id = ?",
+        (seria, f"{seria}/2026/{nr}", faktura_id),
+    )
+    conn.commit()
+    return faktura_id
+
+
+def _rozlicz_zaliczke(conn: sqlite3.Connection, *, roz_id: int, zal_id: int) -> None:
+    conn.execute(
+        "INSERT INTO rozliczenie_zaliczki (rozliczenie_id, zaliczka_id) VALUES (?, ?)", (roz_id, zal_id)
+    )
+    conn.commit()
+
+
+def test_zaliczka_bez_wpisu_w_kpir_wyjasniona_w_miesiacu_wystawienia(conn):
+    # Ręcznie: zaliczka netto 3000,00 zł (VAT 690,00 zł) w październiku. Zaliczka nie jest przychodem w KPiR,
+    # więc JPK ma 3000,00 zł, KPiR 0 zł: różnica -3000,00 zł jest wyjaśniona zaliczką.
+    _faktura_w_rejestrze(
+        conn, seria="ZAL", nr=1, data="2026-10-05", pozycje=(("23", "3000.00", "690.00"),)
+    )
+
+    raport = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert raport.suma_jpk_netto_sprzedaz == Decimal("3000.00")
+    assert raport.roznica_niewyjasniona == Decimal("0")
+    assert raport.zgodne is True
+    assert any("zaliczka nie jest przychodem" in linia for linia in raport.wyjasnienia)
+
+
+def test_rozliczenie_zaliczki_pln_wyjasnione_pelnym_netto_w_kpir(conn):
+    # Ręcznie: zaliczka 3000,00 zł netto w październiku, rozliczona fakturą ROZ w listopadzie, na którą
+    # KPiR bierze pełne netto zamówienia 10000,00 zł. JPK w listopadzie ma resztę 7000,00 zł.
+    # 10000,00 - 7000,00 = 3000,00 zł = zaliczka, więc listopad zgodny.
+    zal_id = _faktura_w_rejestrze(
+        conn, seria="ZAL", nr=1, data="2026-10-05", pozycje=(("23", "3000.00", "690.00"),)
+    )
+    roz_id = _faktura_w_rejestrze(
+        conn, seria="ROZ", nr=2, data="2026-11-05", pozycje=(("23", "7000.00", "1610.00"),)
+    )
+    _rozlicz_zaliczke(conn, roz_id=roz_id, zal_id=zal_id)
+    _zaksieguj_przychod_z_faktury(conn, roz_id, "10000.00", miesiac="2026-11")
+
+    listopad = uzgodnienie.uzgodnij(conn, "2026-11")
+    assert listopad.suma_kpir_kol9 == Decimal("10000.00")
+    assert listopad.suma_jpk_netto_sprzedaz == Decimal("7000.00")
+    assert listopad.roznica_niewyjasniona == Decimal("0")
+    assert listopad.zgodne is True
+
+    pazdziernik = uzgodnienie.uzgodnij(conn, _OKRES)
+    assert pazdziernik.roznica_niewyjasniona == Decimal("0")
+    assert pazdziernik.zgodne is True
+
+
+def test_rozliczenie_zaliczki_bez_wiersza_w_rejestrze_zostaje_niewyjasnione(conn):
+    # Ręcznie: zaliczka 3000,00 zł rozliczona w ROZ, ale nigdy nie zasilona do rejestru. Listopad: KPiR
+    # 10000,00 zł, JPK 7000,00 zł, a program nie zna zaliczki, więc różnica 3000,00 zł zostaje niewyjaśniona.
+    zal_id = _faktura_w_rejestrze(
+        conn, seria="ZAL", nr=1, data="2026-10-05", pozycje=(("23", "3000.00", "690.00"),),
+        z_rejestrem=False,
+    )
+    roz_id = _faktura_w_rejestrze(
+        conn, seria="ROZ", nr=2, data="2026-11-05", pozycje=(("23", "7000.00", "1610.00"),)
+    )
+    _rozlicz_zaliczke(conn, roz_id=roz_id, zal_id=zal_id)
+    _zaksieguj_przychod_z_faktury(conn, roz_id, "10000.00", miesiac="2026-11")
+
+    raport = uzgodnienie.uzgodnij(conn, "2026-11")
+    assert raport.roznica_niewyjasniona == Decimal("3000.00")
+    assert raport.zgodne is False
+
+
+def test_rozliczenie_zaliczki_w_eur_roznica_kursowa_bez_zaliczki(conn):
+    # Ręcznie: zaliczka 1000 EUR po kursie VAT 4,2500 = 4250,00 zł (październik, bez KPiR). ROZ 3000 EUR
+    # po kursie PIT 4,2600 = 12780,00 zł w KPiR; w rejestrze reszta 2000 EUR po 4,2500 = 8500,00 zł.
+    # Listopad: 12780,00 - 8500,00 - 4250,00 = 30,00 zł różnicy kursowej; zaliczka 4250,00 zł nie jest
+    # różnicą kursową.
+    zal_id = _faktura_w_rejestrze(
+        conn, seria="ZAL", nr=1, data="2026-10-05", pozycje=(("0 WDT", "1000.00", "0.00"),), eur=True
+    )
+    roz_id = _faktura_w_rejestrze(
+        conn, seria="ROZ", nr=2, data="2026-11-05", pozycje=(("0 WDT", "2000.00", "0.00"),), eur=True
+    )
+    conn.execute("UPDATE faktura_sprzedazy SET netto_pln_kpir = '12780.00' WHERE id = ?", (roz_id,))
+    conn.commit()
+    _rozlicz_zaliczke(conn, roz_id=roz_id, zal_id=zal_id)
+    _zaksieguj_przychod_z_faktury(conn, roz_id, "12780.00", miesiac="2026-11")
+
+    listopad = uzgodnienie.uzgodnij(conn, "2026-11")
+    assert listopad.suma_jpk_netto_sprzedaz == Decimal("8500.00")
+    assert any("różnica kursowa 30.00" in linia for linia in listopad.wyjasnienia)
+    assert listopad.roznica_niewyjasniona == Decimal("0")
+    assert listopad.zgodne is True

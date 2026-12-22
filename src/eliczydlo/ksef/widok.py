@@ -98,6 +98,15 @@ class WierszFakturyZakupu:
     #: (art. 31a ustawy o VAT). Ekran i strona pokazują uzupełnienie tylko wtedy; ta sama reguła co usługa
     #: `uslugi.kursy.uzupelnij_kurs_zakupu`.
     potrzebuje_kursu: bool = False
+    #: Czynny dekret w księgach handlowych (`ksiegi.dekretacja.dekret_dokumentu`). Dekretacja nie zmienia
+    #: `status_ksiegowania` (to pole należy do KPiR), więc bez tej flagi ekran oferowałby zadekretowaną fakturę ponownie.
+    ujeta_w_ksiegach: bool = False
+
+    @property
+    def mozna_pominac(self) -> bool:
+        """Pominąć wolno tylko fakturę niezaksięgowaną w KPiR, bez czynnego dekretu. Ta sama reguła
+        co `uslugi.ksef.pomin_fakture_zakupu`, która i tak odmówi."""
+        return not self.pominieta and self.status_ksiegowania == "niezaksiegowana" and not self.ujeta_w_ksiegach
 
 
 def _status_ksiegowania(w: sqlite3.Row) -> str:
@@ -133,6 +142,20 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
     nie rozróżnia — `w["id"]` przy `SELECT *` z `LEFT JOIN` brałby
     którąkolwiek, milcząco."""
     conn.row_factory = sqlite3.Row
+    # Ta sama reguła co `ksiegi.dekretacja.dekret_dokumentu`: dekret nie storno i nie anulowany.
+    ujete = {
+        int(w[0])
+        for w in conn.execute(
+            """
+            SELECT DISTINCT dk.encja_id
+              FROM dokument AS dk
+              JOIN dekret AS d ON d.dokument_id = dk.id
+             WHERE dk.encja_typ = 'faktura_zakupu'
+               AND d.storno_do_dekretu_id IS NULL
+               AND d.status IN ('roboczy', 'zatwierdzony')
+            """
+        ).fetchall()
+    }
     wiersze = conn.execute(
         """
         SELECT f.id AS id, f.nr_ksef, f.numer_faktury, f.sprzedawca_nip,
@@ -184,6 +207,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
                 and _status_ksiegowania(w) == "niezaksiegowana"
                 and not w["w_ksiegach"]
                 and not w["powod_pominiecia"]
+                and w["id"] not in ujete
             ),
             pominieta=bool(w["powod_pominiecia"]),
             powod_pominiecia=w["powod_pominiecia"] or "",
@@ -191,6 +215,7 @@ def faktury_zakupu_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktu
             waluta=w["waluta"],
             kurs_nbp=w["kurs_nbp"],
             potrzebuje_kursu=_potrzebuje_kursu(w),
+            ujeta_w_ksiegach=w["id"] in ujete,
         )
         for w in wiersze
     )

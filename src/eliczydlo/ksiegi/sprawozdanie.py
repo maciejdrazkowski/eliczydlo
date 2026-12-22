@@ -102,7 +102,7 @@ from typing import Literal
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import dziennik as core_dziennik
 from eliczydlo.core.transakcja import transakcja
-from eliczydlo.ksiegi import plan_kont, polityka, zamkniecie
+from eliczydlo.ksiegi import art233, plan_kont, polityka, zamkniecie
 from eliczydlo.ksiegi.model import (
     STATUSY_W_KSIEGACH,
     OkresObrotowy,
@@ -248,7 +248,8 @@ class Sprawozdanie:
 
     @property
     def uwagi(self) -> tuple[str, ...]:
-        """Czego czytający nie zobaczy po samych kwotach: układ mikro i termin spłaty kredytów."""
+        """Czego czytający nie zobaczy po samych kwotach: układ mikro, termin spłaty kredytów
+        i strata przewyższająca kapitał (KSH art. 233 § 1) w bilansie rocznym."""
         uwagi: list[str] = []
         if self.zalacznik == "4":
             uwagi.append(
@@ -260,6 +261,11 @@ class Sprawozdanie:
                 "do spłaty w ciągu 12 miesięcy od dnia bilansowego przeksięguj na konto "
                 f"{KONTO_KREDYTY_KROTKOTERMINOWE} (art. 3 ust. 1 pkt 22 ustawy o rachunkowości)."
             )
+        # KSH art. 233 dotyczy bilansu rocznego, czyli dnia zamknięcia okresu, a nie dowolnego dnia w roku.
+        if self.na_dzien == self.okres.data_do:
+            ostrzezenie = art233.z_pasywow((w.pozycja, w.kwota) for w in self.pasywa)
+            if ostrzezenie is not None:
+                uwagi.append(ostrzezenie)
         return tuple(uwagi)
 
     @property

@@ -105,6 +105,7 @@ from eliczydlo.core.kwoty import (
     parsuj_kwote,
     parsuj_procent,
     parsuj_proporcje_procent,
+    parsuj_proporcje_ulamek,
 )
 from eliczydlo.bledy import BladFormularzaFakturyError, FakturyError, PodatkiError, RozliczenieError
 from eliczydlo.core.stop_9a import sprawdz as stop_9a_sprawdz
@@ -383,7 +384,7 @@ def zaksieguj_przychod(
     kontekst: Kontekst,
     data_zdarzenia: date,
     nip_kontrahenta: str,
-    nazwa_kontrahenta: str,
+    nazwa_kontrahenta: str = "",
     opis_wpisu: str,
     kwota: str,
     nr_dowodu: str,
@@ -1726,6 +1727,17 @@ def wznow_plan_faktury(
             kod="kartoteka.wznow_stan_faktury",
         )
 
+    # Numer KSeF z sesji zostaje zapisany, ale kolumna 3 KPiR i PDF nie zawsze są za nim: wpis KPiR już istnieje,
+    # więc `dokoncz_ksiegowanie` niżej go nie uzupełni. Domykamy tu. Błąd zatrzymuje wznowienie, a kolejne wznowienie
+    # ponawia domknięcie (jest idempotentne).
+    domkniecie = uslugi_ksef.domknij_ksiegi_po_numerze(cfg, conn, faktura_id, kontekst=kontekst)
+    if domkniecie.blad is not None:
+        raise FakturyError(
+            f"Faktura {numer} ma numer KSeF, ale księga nie jest domknięta: {domkniecie.blad}. "
+            "Wznów plan ponownie, żeby ponowić domknięcie.",
+            kod="kartoteka.wznow_ksiegi_niedomkniete",
+        )
+
     # Domknięcie księgowania TORU FAKTURY: wpisu KPiR dokonuje
     # `uslugi.faktury.dokoncz_ksiegowanie`, dekretu z rozrachunkiem
     # `uslugi.ksiegi_dokumenty.dokoncz_dekretacje` (jej `termin` jest
@@ -1743,10 +1755,6 @@ def wznow_plan_faktury(
     # Błąd PDF-u albo eksportu po zatwierdzeniu też jest niedokończonym księgowaniem: wznowienie go domyka.
     po_zatwierdzeniu = uslugi_faktury.faktura_do_domkniecia_po_zatwierdzeniu(cfg, conn, faktura_id) is not None
     if po_zatwierdzeniu or any(f.faktura_id == faktura_id for f in nieukonczone):
-        try:
-            kody_gtu = rv_model.kody_gtu(plan.gtu or "")
-        except ValueError as blad:
-            raise BladFormularzaFakturyError("GTU", str(blad)) from blad
         if ksiegi_handlowe:
             termin = (
                 uslugi_kartoteka.termin_z_planu(plan, data_wystawienia)
@@ -1769,8 +1777,6 @@ def wznow_plan_faktury(
                     faktura_id,
                     kontekst=kontekst,
                     termin=termin,
-                    gtu=frozenset(kody_gtu),
-                    tp=plan.tp,
                 )
             except KsiegiError as odmowa:
                 # Faktura JEST w KSeF, więc odmowa dekretacji nie cofa planu
@@ -1793,7 +1799,7 @@ def wznow_plan_faktury(
                 )
         else:
             wynik_domkniecia = uslugi_faktury.dokoncz_ksiegowanie(
-                cfg, conn, faktura_id, kontekst=kontekst, gtu=frozenset(kody_gtu), tp=plan.tp
+                cfg, conn, faktura_id, kontekst=kontekst
             )
             if wynik_domkniecia.odmowa_kpir is not None:
                 # Faktura JEST w KSeF, więc odmowa KPiR nie cofa planu ani nie wysyła drugi raz.
@@ -2357,6 +2363,7 @@ def dodaj_zakup_zagraniczny(
     towar_art17: bool = False,
     stawka_vat: str | None = None,
     oswiadczenie_art17: bool | None = None,
+    potwierdzam_art_28b: bool = False,
 ) -> uslugi_zakupy_zagraniczne.WynikZakupuZagranicznego:
     """Faktura zakupu spoza KSeF od zagranicznego usługodawcy: ta sama
     funkcja usługowa, którą woła `kpir zaksieguj zakup-zagraniczny` (reguła 4).
@@ -2392,6 +2399,7 @@ def dodaj_zakup_zagraniczny(
         towar_art17=towar_art17,
         stawka_vat=stawka_vat,
         oswiadczenie_art17=oswiadczenie_art17,
+        potwierdzam_art_28b=potwierdzam_art_28b,
     )
 
 
@@ -2569,14 +2577,14 @@ def zadekretuj_fakture_zakupu_z_formularza(
     konto_kosztu: str,
     termin: date,
     odliczenie: str,
-    proporcja: Decimal | None = None,
+    proporcja: str | None = None,
     srodek_trwaly: bool,
 ) -> WynikDekretacjiZakupu:
     """Zadekretowanie zlecane z kolejki: te same wybory co `zadekretuj_fakture_zakupu`, a
-    prawo do odliczenia przychodzi napisem z formularza. Kurs NBP dnia operacji idzie przez
+    prawo do odliczenia i proporcja przychodzą napisami z formularza. Kurs NBP dnia operacji idzie przez
     sieć, więc strona nie zadekretuje sama: zleca rodzaj `faktura_zakup_zadekretuj`.
-    Proporcja to ułamek z przedziału (0, 1) (`rejestr_vat.model`), `None` gdy odliczenie nie
-    jest częściowe. Brak tych wyborów odmawia usługa, nie wartość domyślna."""
+    Proporcja to napis `0,5` albo `50%` (ułamek z przedziału (0, 1), jak w `rejestr_vat.model`), `None` gdy
+    odliczenie nie jest częściowe. Brak tych wyborów odmawia usługa, nie wartość domyślna."""
     if odliczenie not in ("pelne", "czesciowe", "brak"):
         raise NieprawidloweDaneError(
             f"Prawo do odliczenia „{odliczenie}” nie jest jednym z: pelne, czesciowe, brak.",
@@ -2590,7 +2598,7 @@ def zadekretuj_fakture_zakupu_z_formularza(
         konto_kosztu=konto_kosztu,
         termin=termin,
         odliczenie=cast(PrawoDoOdliczenia, odliczenie),
-        proporcja=proporcja,
+        proporcja=None if proporcja is None else parsuj_proporcje_ulamek(proporcja),
         srodek_trwaly=srodek_trwaly,
     )
 
@@ -3430,6 +3438,35 @@ def zaplac_zakup_kasowo(
     )
 
 
+def lista_zaplat_kasowych(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
+) -> tuple[uslugi_vat_kasowy.ZaplataReczna, ...]:
+    """Zapłaty spoza wyciągu wpisane ręcznie, sprzedaż i zakup: ta sama lista co `podatki vat-kasowy lista`,
+    okno i strona. Czysty odczyt."""
+    return uslugi_vat_kasowy.lista_zaplat(conn)
+
+
+def cofnij_zaplate_kasowa(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rodzaj: str,
+    zaplata_id: int,
+) -> uslugi_vat_kasowy.ZaplataReczna:
+    """Usuwa błędnie wpisaną zapłatę spoza wyciągu: ta sama usługa co `podatki vat-kasowy cofnij`, okno i strona.
+    Rodzaj to `sprzedaz` albo `zakup`; inny napis to odmowa przed szukaniem zapłaty."""
+    if rodzaj == "sprzedaz":
+        return uslugi_vat_kasowy.cofnij_zaplate(
+            cfg, conn, kontekst=kontekst, rodzaj="sprzedaz", zaplata_id=zaplata_id
+        )
+    if rodzaj == "zakup":
+        return uslugi_vat_kasowy.cofnij_zaplate(cfg, conn, kontekst=kontekst, rodzaj="zakup", zaplata_id=zaplata_id)
+    raise NieprawidloweDaneError(
+        f"Rodzaj zapłaty {rodzaj!r}: podaj sprzedaz albo zakup.", kod="podatki.vat_kasowy_rodzaj"
+    )
+
+
 def ustaw_metode_kasowa_profilu(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -3866,6 +3903,16 @@ def pobierz_skladke_zdrowotnej_wspolnika(
     return uslugi_podatki.opis_skladki_zdrowotnej_wspolnika(wynik)
 
 
+def ustaw_chorobowa_wspolnika(
+    cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, chorobowa_tekst: str
+) -> int:
+    """Okno i strona: odpowiedź o dobrowolną chorobową wspólnika (`uslugi.podatki.ustaw_chorobowa_wspolnika`),
+    ta sama usługa co CLI `podatki wspolnik-okres --chorobowa`."""
+    return uslugi_podatki.ustaw_chorobowa_wspolnika(
+        cfg, conn, kontekst=kontekst, chorobowa_tekst=chorobowa_tekst
+    )
+
+
 def zapisz_ulge_skladkowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -4164,6 +4211,8 @@ def wpisz_pojazd_vat(
     przewoz_10_osob: bool,
     srodek_trwaly: bool,
     kontekst: Kontekst,
+    konstrukcja_wyklucza_prywatne: bool = False,
+    odprzedaz_najem_bez_ewidencji: bool = False,
 ) -> None:
     """Pojazd z zakupu i udział VAT do odliczenia (art. 86a): ta sama usługa co CLI
     `korekty-vat pojazd`, okno i strona."""
@@ -4175,6 +4224,8 @@ def wpisz_pojazd_vat(
         przewoz_10_osob=przewoz_10_osob,
         srodek_trwaly=srodek_trwaly,
         kontekst=kontekst,
+        konstrukcja_wyklucza_prywatne=konstrukcja_wyklucza_prywatne,
+        odprzedaz_najem_bez_ewidencji=odprzedaz_najem_bez_ewidencji,
     )
 
 
@@ -6312,6 +6363,7 @@ def ujmij_zly_dlug(
         kontekst=kontekst,
         rozrachunek_id=rozrachunek_id,
         na_dzien=date.today(),
+        dzisiaj=date.today(),
         potwierdzam_warunki=potwierdzam_warunki,
         koszt_tekst=koszt_tekst,
     )
@@ -6660,10 +6712,12 @@ def zapisz_rezydencje_odbiorcy(
     cert_data: date | None = None,
     cert_wazny_do: date | None = None,
     ubezpieczony_id: int | None = None,
+    odlacz: bool = False,
 ) -> uslugi_rezydencja.Rezydencja:
     """Rezydencja podatkowa odbiorcy wypłat (wspólnik albo osoba z umowy): kraj ISO i certyfikat. Program nie
     zgaduje kraju, więc wpisuje go człowiek. `ubezpieczony_id` łączy wpis z osobą z kartoteki płacowej, której
-    wypłaty idą z umowy zlecenia albo dzieła. `cfg` jak przy dywidendzie."""
+    wypłaty idą z umowy zlecenia albo dzieła; `odlacz` zdejmuje to powiązanie (okno i strona: pole „zdejmij”).
+    `cfg` jak przy dywidendzie."""
     return uslugi_rezydencja.ustaw(
         cfg,
         conn,
@@ -6674,7 +6728,13 @@ def zapisz_rezydencje_odbiorcy(
         cert_data=cert_data,
         cert_wazny_do=cert_wazny_do,
         ubezpieczony_id=ubezpieczony_id,
+        odlacz=odlacz,
     )
+
+
+def lista_rezydencji_odbiorcow(cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[str, ...]:
+    """Lista rezydencji odbiorców wypłat (okno, strona i CLI `place rezydencja lista`): czysty odczyt."""
+    return uslugi_rezydencja.linie_listy(uslugi_rezydencja.lista(conn))
 
 
 def zestawienie_ift1r(
@@ -6777,6 +6837,19 @@ def zaplac_podstawe_estonski(
     """Wpłata ryczałtu od pozycji, w pełnych złotych."""
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.zaplac(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
+
+
+def cofnij_wplate_estonski(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    podstawa_id: int,
+    kwota_zl: int,
+) -> uslugi_estonski.Podstawa:
+    """Cofnięcie błędnie wpisanej wpłaty ryczałtu, w pełnych złotych: okno i strona."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.cofnij_wplate(conn, kontekst=kontekst, podstawa_id=podstawa_id, kwota_zl=kwota_zl)
 
 
 def usun_podstawe_estonski(
@@ -8664,8 +8737,12 @@ def zaksieguj_dekret(
     typ_dowodu: str = "",
     uzasadnienie_dowodu: str = "",
     wykaz_dowodow: str = "",
+    numer_dowodu: str = "",
+    data_dowodu_tekst: str = "",
 ) -> int:
     """Dekret i jego zatwierdzenie w jednej operacji; ten sam zapis co `ksiegi dekret ksieguj`.
+
+    `numer_dowodu` i `data_dowodu_tekst` tylko dla dekretu bez dokumentu w kartotece: pusty znaczy brak wpisu.
 
     Dekret niezbilansowany dostaje odmowę usługi i nie zostawia w bazie ani wiersza.
     Pusty typ dowodu znaczy „nie wskazano”, bo tak go przyjmuje usługa, a nie domyślna wartość."""
@@ -8681,6 +8758,8 @@ def zaksieguj_dekret(
         typ_dowodu=_typ_dowodu(typ_dowodu),
         uzasadnienie_dowodu=uzasadnienie_dowodu.strip() or None,
         wykaz_dowodow=wykaz_dowodow.strip() or None,
+        numer_dowodu=numer_dowodu.strip() or None,
+        data_dowodu=None if not data_dowodu_tekst.strip() else _data_z_napisu(data_dowodu_tekst, "data dowodu"),
     )
 
 
@@ -8812,6 +8891,8 @@ class WierszObrotow:
     obroty_ma: str
     saldo_wn: str
     saldo_ma: str
+    obroty_wn_okres: str
+    obroty_ma_okres: str
 
 
 @dataclass(frozen=True)
@@ -8900,6 +8981,8 @@ def pobierz_obroty_i_salda(
             obroty_ma=formatuj_kwote(wiersz.obroty_ma),
             saldo_wn=formatuj_kwote(wiersz.saldo_wn),
             saldo_ma=formatuj_kwote(wiersz.saldo_ma),
+            obroty_wn_okres=formatuj_kwote(wiersz.obroty_wn_okres),
+            obroty_ma_okres=formatuj_kwote(wiersz.obroty_ma_okres),
         )
         for wiersz in zestawienie.wiersze
     )
@@ -8913,6 +8996,8 @@ def pobierz_obroty_i_salda(
             obroty_ma=formatuj_kwote(zestawienie.suma_obrotow_ma),
             saldo_wn=formatuj_kwote(zestawienie.suma_sald_wn),
             saldo_ma=formatuj_kwote(zestawienie.suma_sald_ma),
+            obroty_wn_okres=formatuj_kwote(zestawienie.suma_obrotow_okres_wn),
+            obroty_ma_okres=formatuj_kwote(zestawienie.suma_obrotow_okres_ma),
         )
         if wiersze
         else None
@@ -10586,6 +10671,17 @@ def usun_odliczenie_straty_cit8(
     )
 
 
+def usun_strate_cit8(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok_powstania: int,
+) -> None:
+    """Usunięcie wpisu straty CIT z lat ubiegłych (okno, strona, CLI): ta sama funkcja, co `cit cit8 strata usun`."""
+    uslugi_cit8.usun_strate(cfg, conn, kontekst=kontekst, rok_powstania=rok_powstania)
+
+
 ETYKIETY_ODPOWIEDZI_CIT8 = uslugi_cit8.ETYKIETY_ODPOWIEDZI
 
 
@@ -11049,6 +11145,7 @@ def zapisz_przemieszczenie(
     wyłączenie z art. 13 ust. 4): ta sama funkcja co `rejestr-vat przemieszczenie` i strona.
     `cfg` stoi pierwszy, bo wątek roboczy okna woła każde zlecenie jako `(cfg, conn, ...)`."""
     return uslugi_rejestr_vat.zapisz_przemieszczenie(
+        cfg,
         conn,
         kontekst=kontekst,
         rodzaj=rodzaj,
@@ -11078,6 +11175,7 @@ def zapisz_call_off(
     """Wysyłka do magazynu call-off z Polski: ta sama funkcja co `rejestr-vat call-off dodaj`
     i strona."""
     return uslugi_rejestr_vat.zapisz_call_off(
+        cfg,
         conn,
         kontekst=kontekst,
         nazwa_nabywcy=nazwa_nabywcy,
@@ -11133,7 +11231,7 @@ def ustanie_call_off(
     """Warunki call-off ustły przed terminem dla całego albo części towaru (art. 13k): ta sama funkcja co
     `rejestr-vat call-off ustanie`."""
     return uslugi_rejestr_vat.ustanie_call_off(
-        conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
+        cfg, conn, kontekst=kontekst, call_off_id=call_off_id, data=data, powod=powod, wartosc=wartosc
     )
 
 
@@ -11149,7 +11247,7 @@ def rozlicz_call_off(
 ) -> tuple[int, str]:
     """Rozliczenie wysyłki po terminie (WDT z art. 13 ust. 3 dnia następnego po terminie): ta sama
     funkcja co `rejestr-vat call-off rozlicz` i strona."""
-    return uslugi_rejestr_vat.rozlicz_call_off(conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
+    return uslugi_rejestr_vat.rozlicz_call_off(cfg, conn, kontekst=kontekst, call_off_id=call_off_id, na_dzien=na_dzien)
 
 
 def _data_oss(napis: str, pole: str) -> date:

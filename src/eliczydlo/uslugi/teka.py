@@ -1,7 +1,8 @@
 """Teka dla księgowej: ZIP z jednym miesiącem księgowości.
 
-W środku są DOWODY, nie raporty: PDF i XML każdej faktury miesiąca
-(oryginał to XML z KSeF, PDF jego wizualizacja), rejestry VAT sprzedaży
+W środku są DOWODY, nie raporty: PDF i XML każdej faktury sprzedaży miesiąca
+(oryginał to XML z KSeF, PDF jego wizualizacja), XML każdej faktury zakupu z rejestru
+zakupu (PDF zakupu program nie trzyma), rejestry VAT sprzedaży
 i zakupu za okres w CSV oraz wygenerowany JPK_V7M tego okresu, jeśli
 istnieje. Do tego `spis.csv` z sumą kontrolną SHA-256 każdego pliku —
 księgowa sprawdza nim, czy teka dojechała w całości.
@@ -21,6 +22,7 @@ import io
 import sqlite3
 import zipfile
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 
 from eliczydlo.bledy import NieprawidloweDaneError
@@ -28,6 +30,7 @@ from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.plik_wyniku import zapisz_wpis_z_plikiem
 from eliczydlo.core.transakcja import transakcja
+from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.rejestr_vat import eksport as rv_eksport
 from eliczydlo.uslugi.mail import nazwa_zalacznika_faktury
 from eliczydlo.uslugi.wejscie import operacja
@@ -90,6 +93,40 @@ def _wpisy_faktur(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], li
     return wpisy, braki
 
 
+def _faktury_zakupu_okresu(conn: sqlite3.Connection, okres: str) -> list[sqlite3.Row]:
+    """Faktury zakupu z rejestru zakupu za okres: ten sam zbiór, który idzie do CSV rejestru."""
+    conn.row_factory = sqlite3.Row
+    return conn.execute(
+        "SELECT DISTINCT f.id, f.numer_faktury, f.sciezka_xml FROM rejestr_vat_zakup r "
+        "JOIN faktura_zakupu f ON f.id = r.faktura_zakupu_id "
+        "WHERE r.okres = ? ORDER BY f.id",
+        (okres,),
+    ).fetchall()
+
+
+def _wpisy_faktur_zakupu(conn: sqlite3.Connection, okres: str) -> tuple[list[_Wpis], list[str]]:
+    """XML każdej faktury zakupu okresu. Brak pliku idzie do `braki`, nie do cichego pominięcia."""
+    wpisy: list[_Wpis] = []
+    braki: list[str] = []
+    for w in _faktury_zakupu_okresu(conn, okres):
+        numer: str = w["numer_faktury"]
+        sciezka = w["sciezka_xml"]
+        if not sciezka or not Path(str(sciezka)).is_file():
+            braki.append(
+                f"faktura zakupu {numer}: brak pliku XML"
+                + (" (ścieżka w bazie pusta)" if sciezka else "")
+            )
+            continue
+        wpisy.append(
+            _Wpis(
+                nazwa=f"faktury-zakupu/zakup-{w['id']}-{nazwa_zalacznika_faktury(numer, 'xml')}",
+                zrodlo=Path(str(sciezka)),
+                rodzaj="faktura zakupu XML",
+            )
+        )
+    return wpisy, braki
+
+
 def _wpisy_rejestrow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) -> list[_Wpis]:
     """CSV-y obu rejestrów VAT za okres — pisane do `dane/eksport/` (ten
     sam katalog co eksporty roczne), żeby zostały na dysku także po
@@ -108,6 +145,22 @@ def _wpisy_rejestrow(cfg: Konfiguracja, conn: sqlite3.Connection, okres: str) ->
     ]
 
 
+#: Polecenie budowy JPK_V7 wg `czestotliwosc_jpk` z profilu podatkowego.
+_POLECENIA_JPK = {
+    "miesieczna": "`jpk v7m --okres {okres}` (rozliczenie miesięczne)",
+    "kwartalna": "`jpk v7k --okres {okres}` (rozliczenie kwartalne)",
+}
+
+
+def _polecenie_jpk(conn: sqlite3.Connection, okres: str) -> str:
+    """Polecenie dla częstotliwości z profilu obowiązującego pierwszego dnia okresu. Brak profilu
+    na ten dzień to oba polecenia: teka nie zgaduje, który JPK podatnik składa."""
+    profil = podatki_profil.na_dzien_albo_brak(conn, date.fromisoformat(f"{okres}-01"))
+    if profil is not None and profil.czestotliwosc_jpk in _POLECENIA_JPK:
+        return _POLECENIA_JPK[profil.czestotliwosc_jpk].format(okres=okres)
+    return " albo ".join(_POLECENIA_JPK.values()).format(okres=okres)
+
+
 def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[str]]:
     """JPK_V7M albo JPK_V7K za okres, ten plik, który użytkownik wygenerował (`jpk v7m`, `jpk v7k`).
     Teka nie generuje deklaracji: zapis deklaracji to mutacja, a teka ma być zbieraniem dowodów."""
@@ -120,8 +173,8 @@ def _wpis_jpk(conn: sqlite3.Connection, okres: str) -> tuple[_Wpis | None, list[
             return None, [f"{rodzaj} za {okres}: baza wskazuje {sciezka}, ale pliku tam nie ma."]
         return _Wpis(f"jpk/{sciezka.name}", sciezka, rodzaj), []
     return None, [
-        f"JPK_V7 za {okres} nie jest wygenerowany. Zbuduj go poleceniem `jpk v7m --okres {okres}` "
-        f"(rozliczenie miesięczne) albo `jpk v7k --okres {okres}` (kwartalne) i dołóż do kolejnej teki."
+        f"JPK_V7 za {okres} nie jest wygenerowany. Zbuduj go poleceniem {_polecenie_jpk(conn, okres)} "
+        "i dołóż do kolejnej teki."
     ]
 
 
@@ -158,14 +211,16 @@ def zbuduj_teke_ksiegowa(
     okres = f"{rok}-{miesiac:02d}"
     with operacja(conn, kontekst):
         wpisy_faktur, braki_faktur = _wpisy_faktur(conn, okres)
+        wpisy_zakupow, braki_zakupow = _wpisy_faktur_zakupu(conn, okres)
         wpisy_rejestrow = _wpisy_rejestrow(cfg, conn, okres)
         wpis_jpk, braki_jpk = _wpis_jpk(conn, okres)
         wpisy = [
             *wpisy_faktur,
+            *wpisy_zakupow,
             *wpisy_rejestrow,
             *( [wpis_jpk] if wpis_jpk is not None else [] ),
         ]
-        braki = (*braki_faktur, *braki_jpk)
+        braki = (*braki_faktur, *braki_zakupow, *braki_jpk)
 
         sciezka_zip = cfg.sciezka("eksport") / f"teka-ksiegowa-{okres}.zip"
         bufor = io.BytesIO()

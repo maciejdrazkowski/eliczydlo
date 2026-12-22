@@ -101,11 +101,11 @@ def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef)
     Ręcznie, ZAL 1230: wpłata Wn 130 1230 / Ma 201 1230; faktura Wn 201 230 / Ma 221 230.
       Salda: 130 = +1230; 201 = −1000; 221 = −230.
     Ręcznie, korekta na 615: K_P = 615 × 23 / 123 = 115,00; netto zaliczki = 500,00.
-      Storno zdejmuje oba dekrety w całości, nowe dekrety niosą stan po korekcie:
-      wpłata Wn 130 615 / Ma 201 615; faktura Wn 201 115 / Ma 221 115.
+      Korekta rusza tylko fakturę zaliczkową: storno Ma 201 230 / Wn 221 230, nowy dekret
+      Wn 201 115 / Ma 221 115. Wpłata 130 / 201 1230 zostaje, bo pieniądze są na rachunku.
       Przychód 700 nie rusza się (zaliczka nie jest przychodem).
-    Salda po korekcie: 130 = +615; 201 = −500 (netto zaliczki, zostaje do rozliczenia);
-      221 = −115; 700 = 0.
+    Salda po korekcie: 130 = +1230; 201 = −1115 (netto zaliczki 500 i nadpłata 615,
+      czyli zobowiązanie wobec nabywcy do czasu zwrotu z wyciągu); 221 = −115; 700 = 0.
     """
     cfg, conn = spolka
     zal = _wystaw_zal(cfg, conn, ksef, "1230.00")
@@ -128,11 +128,11 @@ def test_korekta_zal_storno_i_nowa_wplata_wedlug_stanu_po_korekcie(spolka, ksef)
 
     assert korekta.wystawienie.numer.startswith("FK/2027/")
     assert korekta.wystawienie.nr_ksef == _KSEF_NUMERY[1]
-    assert _saldo(conn, "130") == Decimal("615.00")
-    assert _saldo(conn, "201") == Decimal("-500.00")
+    assert _saldo(conn, "130") == Decimal("1230.00")
+    assert _saldo(conn, "201") == Decimal("-1115.00")
     assert _saldo(conn, "221") == Decimal("-115.00")
     assert _saldo(conn, "700") == Decimal("0")
-    assert len(korekta.dekrety_dodatkowe) == 1
+    assert korekta.dekrety_dodatkowe == ()
     _sprawdz_bilans(conn)
 
     xml = korekta.wystawienie.sciezka_xml.read_bytes()

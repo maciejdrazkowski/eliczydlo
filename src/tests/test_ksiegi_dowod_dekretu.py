@@ -16,7 +16,7 @@ import pytest
 
 from eliczydlo.bledy import KsiegiError
 from eliczydlo.core import db
-from eliczydlo.ksiegi import dziennik, eksport, model, osoba, plan_kont
+from eliczydlo.ksiegi import dziennik, eksport, ksiega_glowna, model, osoba, plan_kont
 from eliczydlo.ksiegi.dziennik import PozycjaDekretu
 
 _START = date(2027, 1, 1)
@@ -182,3 +182,161 @@ def test_wydruk_dziennika_pokazuje_numer_i_date_dowodu_z_kartoteki(conn, okres):
     wiersze = [linia for linia in tekst.splitlines() if linia.startswith("1 | ")]
     assert len(wiersze) == 2
     assert all(" | FV/2027/7 | 2027-03-01 | " in linia for linia in wiersze)
+
+
+def _dokument_fv(conn: sqlite3.Connection) -> int:
+    dokument_id = conn.execute(
+        "INSERT INTO dokument (rodzaj, numer_dokumentu, data_dokumentu, sciezka, zrodlo) "
+        "VALUES ('faktura_sprzedazy', 'FV/2027/7', '2027-03-01', '20_BIEZACE/FV_2027_7.xml', 'wystawienie')"
+    ).lastrowid
+    conn.commit()
+    return dokument_id
+
+
+def test_dekret_bez_dokumentu_niesie_numer_i_date_dowodu_z_wpisu(conn, okres):
+    """Dekret bez dokumentu dostaje numer i datę dowodu wpisane przy księgowaniu.
+
+    Data dowodu 2027-02-27 różni się od daty operacji 2027-03-01, więc zapisuje się osobno
+    (UoR art. 23 ust. 2 pkt 2). Numer przychodzi z odstępami i jest przycinany."""
+    dekret_id = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="paragon", pozycje=_sprzedaz(),
+        numer_dowodu="  KP 12/2027 ", data_dowodu=date(2027, 2, 27),
+    )
+    wiersz = dziennik.dekret(conn, dekret_id)
+    assert wiersz["numer_dowodu"] == "KP 12/2027"
+    assert wiersz["data_dowodu"] == "2027-02-27"
+
+
+def test_numer_dowodu_przy_dokumencie_w_kartotece_jest_odmowa_bez_wiersza(conn, okres):
+    """Numer dowodu bierze się z kartoteki, gdy dekret ma dokument. Wpis ręczny obok to dwa numery."""
+    dokument_id = _dokument_fv(conn)
+    with pytest.raises(KsiegiError) as blad:
+        dziennik.zaksieguj(
+            conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+            opis="FV 7/2027", pozycje=_sprzedaz(), dokument_id=dokument_id,
+            numer_dowodu="KP 12/2027",
+        )
+    assert blad.value.kod == "ksiegi.dowod_numer_z_kartoteki"
+    assert _liczba_dekretow(conn) == 0
+
+    with pytest.raises(KsiegiError) as data_obca:
+        dziennik.zaksieguj(
+            conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+            opis="FV 7/2027", pozycje=_sprzedaz(), dokument_id=dokument_id,
+            data_dowodu=date(2027, 2, 27),
+        )
+    assert data_obca.value.kod == "ksiegi.dowod_numer_z_kartoteki"
+    assert _liczba_dekretow(conn) == 0
+
+
+def test_data_dowodu_bez_numeru_jest_odmowa_bez_wiersza(conn, okres):
+    with pytest.raises(KsiegiError) as blad:
+        dziennik.zaksieguj(
+            conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+            opis="paragon", pozycje=_sprzedaz(),
+            numer_dowodu="   ", data_dowodu=date(2027, 2, 27),
+        )
+    assert blad.value.kod == "ksiegi.dowod_data_bez_numeru"
+    assert _liczba_dekretow(conn) == 0
+
+
+def test_baza_odmawia_numeru_z_dokumentem_nawet_poza_kodem(conn, okres):
+    """Wyzwalacz z migracji 0325 odbija ręczny INSERT z numerem obok dokumentu."""
+    dokument_id = _dokument_fv(conn)
+    with pytest.raises(sqlite3.IntegrityError, match="w kartotece"):
+        conn.execute(
+            """
+            INSERT INTO dekret (okres_id, numer, data_operacji, data_zaksiegowania,
+                                opis, osoba_odpowiedzialna, dokument_id, numer_dowodu)
+            VALUES (?, 1, ?, ?, 'ręcznie', 'Anna Testowa', ?, 'KP 12/2027')
+            """,
+            (okres.id, _OPERACJA.isoformat(), _OPERACJA.isoformat(), dokument_id),
+        )
+
+
+def test_zatwierdzony_dekret_nie_zmienia_numeru_dowodu(conn, okres):
+    dekret_id = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="paragon", pozycje=_sprzedaz(),
+        numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
+    )
+    with pytest.raises(sqlite3.IntegrityError, match="Zatwierdzonego dekretu"):
+        conn.execute("UPDATE dekret SET numer_dowodu = 'KP 13/2027' WHERE id = ?", (dekret_id,))
+    with pytest.raises(sqlite3.IntegrityError, match="Zatwierdzonego dekretu"):
+        conn.execute("UPDATE dekret SET data_dowodu = '2027-02-28' WHERE id = ?", (dekret_id,))
+    assert dziennik.dekret(conn, dekret_id)["numer_dowodu"] == "KP 12/2027"
+
+
+def test_wydruk_dziennika_pokazuje_numer_dowodu_wpisany_przy_ksiegowaniu(conn, okres):
+    """Ręczny dekret bez dokumentu w kartotece niesie numer i datę dowodu w swoich wierszach.
+
+    Ręcznie: dekret ma dwa zapisy, czyli dwa wiersze z prefiksem `1 | `."""
+    dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="paragon", pozycje=_sprzedaz(),
+        numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
+    )
+    wydruk = eksport.przygotuj_wydruk_dziennika(
+        eksport.wiersze_dziennika(conn, okres),
+        okres=okres,
+        nazwa_jednostki="Testowa sp. z o.o.",
+        nazwa_programu="eLiczydło test",
+        data_sporzadzenia=date(2028, 1, 10),
+    )
+    tekst = eksport.tekst_wydruku_dziennika(wydruk)
+    wiersze = [linia for linia in tekst.splitlines() if linia.startswith("1 | ")]
+    assert len(wiersze) == 2
+    assert all(" | KP 12/2027 | 2027-02-27 | " in linia for linia in wiersze)
+
+
+def test_storno_dekretu_bez_dokumentu_niesie_ten_sam_dowod(conn, okres):
+    dekret_id = dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="paragon", pozycje=_sprzedaz(),
+        numer_dowodu="KP 12/2027", data_dowodu=date(2027, 2, 27),
+    )
+    storno_id = dziennik.stornuj_czerwonym(
+        conn, dekret_id=dekret_id, data_zaksiegowania=_OPERACJA, opis="storno paragonu",
+    )
+    wiersz = dziennik.dekret(conn, storno_id)
+    assert wiersz["numer_dowodu"] == "KP 12/2027"
+    assert wiersz["data_dowodu"] == "2027-02-27"
+
+
+def test_ksiega_konta_csv_niesie_numer_data_i_wykaz_dowodu(conn, okres, tmp_path):
+    """Księga konta w CSV ma na końcu te same dowody co wydruk dziennika.
+
+    Ręcznie: dekret 1 ma dokument FV/2027/7 z 2027-03-01 (dane z kartoteki). Dekret 2 jest
+    zbiorczy, bez dokumentu, z numerem KP 12/2027 i wykazem w dwóch liniach. Konto 200 ma
+    Wn 100,00 po każdym dekrecie, więc saldo narastające to 100.00 i 200.00."""
+    dokument_id = _dokument_fv(conn)
+    dziennik.zaksieguj(
+        conn, data_operacji=_OPERACJA, data_zaksiegowania=_OPERACJA,
+        opis="FV 7/2027", pozycje=_sprzedaz(), dokument_id=dokument_id,
+    )
+    dziennik.zaksieguj(
+        conn, data_operacji=date(2027, 3, 2), data_zaksiegowania=date(2027, 3, 2),
+        opis="paragon", pozycje=_sprzedaz(), typ_dowodu="zbiorczy",
+        wykaz_dowodow="FV 1/03/2027;\nFV 2/03/2027",
+        numer_dowodu="KP 12/2027",
+    )
+    ksiega = ksiega_glowna.ksiega_konta(conn, konto_numer="200", okres=okres)
+    naglowek = eksport.NaglowekKsiegi(
+        nazwa_jednostki="Testowa sp. z o.o.",
+        nazwa_ksiegi="Księga główna, konto 200",
+        okres_od=_START,
+        okres_do=_KONIEC,
+        nazwa_programu="eLiczydło test",
+    )
+    plik = eksport.eksportuj_ksiege_konta(
+        ksiega, tmp_path / eksport.nazwa_pliku_ksiegi(ksiega), naglowek
+    )
+    linie = plik.read_text(encoding="utf-8").splitlines()
+
+    assert linie[4].endswith(",numer_dowodu,data_dowodu,wykaz_dowodow")
+    assert linie[6] == "2027-03-01,2027-03-01,1,200,Wn,100.00,100.00,,FV 7/2027,,FV/2027/7,2027-03-01,"
+    assert linie[7] == (
+        "2027-03-02,2027-03-02,2,200,Wn,100.00,200.00,,paragon,,KP 12/2027,,"
+        "FV 1/03/2027; FV 2/03/2027"
+    )
