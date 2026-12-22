@@ -62,6 +62,8 @@ class WierszFaktury:
     #: `uslugi.faktury.wiersze_roku_z_brakami`, czyli warstwa,
     #: której wolno sklejać oba obszary.
     braki_ksiegowania: str = ""
+    #: Kod waluty faktury (`faktura_sprzedazy.waluta`). `brutto` jest w tej walucie.
+    waluta: str = "PLN"
 
 
 def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...]:
@@ -85,6 +87,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             status_opis=_opis_statusu(w["status"]),
             nr_ksef=w["nr_ksef"],
             sciezka_pdf=w["sciezka_pdf"],
+            waluta=w["waluta"],
         )
         for w in wiersze
     )

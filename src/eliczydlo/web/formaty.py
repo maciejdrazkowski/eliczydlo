@@ -36,13 +36,21 @@ def _z_separatorem(napis: str) -> str:
     return f"{wynik},{grosze}" if grosze else wynik
 
 
-def kwota(wartosc: Any) -> str:
+def oznaczenie_waluty(kod: Any) -> str:
+    """Kod waluty faktury → napis na ekranie: PLN to `zł`, obca waluta to swój kod ISO (`EUR`).
+    Pusty kod to PLN, tak jak w adapterze (`pola.get("waluta") or "PLN"`)."""
+    kod_norm = str(kod or "PLN").strip().upper()
+    return WALUTA if kod_norm == "PLN" else kod_norm
+
+
+def kwota(wartosc: Any, waluta: str = WALUTA) -> str:
     """`Decimal("12950.5")` → `12 950,50 zł` (separator tysięcy U+202F,
-    reszta jak w oknie); `None` → pusty napis, bo brak kwoty nie jest
+    reszta jak w oknie); `waluta` to napis z `oznaczenie_waluty`, więc faktura
+    w EUR pokazuje `1 230,00 EUR`. `None` → pusty napis, bo brak kwoty nie jest
     zerem."""
     if wartosc is None:
         return ""
-    return f"{_z_separatorem(formatuj_kwote(wartosc))} {WALUTA}"
+    return f"{_z_separatorem(formatuj_kwote(wartosc))} {waluta}"
 
 
 def euro(wartosc: Any) -> str:

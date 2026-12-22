@@ -95,7 +95,7 @@ from eliczydlo.web.formularz_faktury import (
     FormularzFaktury,
     formularz_faktury,
 )
-from eliczydlo.web.formaty import ODMOWY_DOMENOWE, kwota, opis_odmowy, tekst
+from eliczydlo.web.formaty import ODMOWY_DOMENOWE, WALUTA, kwota, opis_odmowy, oznaczenie_waluty, tekst
 from eliczydlo.web.pobieranie import dozwolone_korzenie, odpowiedz_plikiem
 from eliczydlo.web.srodowisko_ksef import srodowisko_ksef
 from eliczydlo.web.strony import SZABLONY
@@ -138,7 +138,7 @@ def widok_wiersza(w: Any, rok: str) -> dict[str, Any]:
         "data": tekst(w.data_wystawienia),
         "kontrahent": tekst(w.nabywca_nazwa),
         "nip": tekst(w.nabywca_nip),
-        "brutto": kwota(w.brutto),
+        "brutto": kwota(w.brutto, oznaczenie_waluty(w.waluta)),
         "status": plakietka_statusu_sprzedazy(w.status, w.status_opis),
         "nr_ksef": nr_ksef_html(w.nr_ksef) if w.nr_ksef else tekst(w.nr_ksef),
         "ksiegi": plakietka_ksiegowania(w.braki_ksiegowania),
@@ -601,10 +601,21 @@ def _zrodlo_planu(plan: Any) -> str:
     return f"podobna z {plan.numer_zrodlowy}"
 
 
+def _kurs_widoku(pola: dict[str, Any]) -> str:
+    """Kurs VAT faktury w walucie obcej z tabelą i dniem publikacji; dla PLN kurs nie dotyczy."""
+    if oznaczenie_waluty(pola.get("waluta")) == WALUTA:
+        return "nie dotyczy (PLN)"
+    return (
+        f"{pola.get('kurs_vat') or 'brak'}, tabela {pola.get('tabela_vat') or 'brak'}, "
+        f"publikacja {pola.get('data_publikacji_vat') or 'brak'}"
+    )
+
+
 def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
     """Wiersz sekcji planów: treść do podglądu i fraza potwierdzenia
     budowane po stronie serwera, nigdy z formularza."""
     plan = podglad.plan
+    waluta = oznaczenie_waluty(plan.pola.get("waluta"))
     srodowisko = srodowisko_ksef(kon.sesja, kon.cfg)
     return {
         "id": str(plan.id),
@@ -621,8 +632,8 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
         "tp": "tak" if plan.tp else "nie",
         "budowlana": "tak" if plan.usluga_budowlana else "nie",
         "suma": (
-            f"netto {kwota(podglad.netto)}, VAT {kwota(podglad.vat)}, "
-            f"brutto {kwota(podglad.brutto)}"
+            f"netto {kwota(podglad.netto, waluta)}, VAT {kwota(podglad.vat, waluta)}, "
+            f"brutto {kwota(podglad.brutto, waluta)}"
         ),
         "pozycje": [
             {
@@ -1240,15 +1251,20 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
                 blad=komunikat,
             )
             return strona_ekranu(request, kon, "faktury/kreator.html", kontekst, status=400)
+        waluta = oznaczenie_waluty(f.pola.get("waluta"))
         widok = {
+            "waluta": waluta,
+            "kurs": _kurs_widoku(f.pola),
+            "data_wystawienia": f.pola.get("data_wystawienia", ""),
+            "data_sprzedazy": f.pola.get("data_sprzedazy", ""),
             "per_stawka": [
-                {"stawka": stawka, "netto": kwota(n), "vat": kwota(v), "brutto": kwota(b)}
+                {"stawka": stawka, "netto": kwota(n, waluta), "vat": kwota(v, waluta), "brutto": kwota(b, waluta)}
                 for stawka, n, v, b in podsumowanie.per_stawka
             ],
-            "netto": kwota(podsumowanie.netto),
-            "vat": kwota(podsumowanie.vat),
-            "vat_panstwa": kwota(podsumowanie.vat_panstwa) if podsumowanie.vat_panstwa else "",
-            "brutto": kwota(podsumowanie.brutto),
+            "netto": kwota(podsumowanie.netto, waluta),
+            "vat": kwota(podsumowanie.vat, waluta),
+            "vat_panstwa": kwota(podsumowanie.vat_panstwa, waluta) if podsumowanie.vat_panstwa else "",
+            "brutto": kwota(podsumowanie.brutto, waluta),
             "p18a": podsumowanie.mpp_obowiazkowy_opis,
             "ostrzezenie_9a": podsumowanie.ostrzezenie_9a or "",
             "tp": "tak" if f.tp else "nie",
@@ -1352,7 +1368,7 @@ def _strona_szczegolow(
         "data": tekst(w.data_wystawienia),
         "kontrahent": tekst(w.nabywca_nazwa),
         "nip": tekst(w.nabywca_nip),
-        "brutto": kwota(w.brutto),
+        "brutto": kwota(w.brutto, oznaczenie_waluty(w.waluta)),
         "status": w.status_opis,
         "nr_ksef": tekst(w.nr_ksef),
         "ksiegi": f"BRAK: {w.braki_ksiegowania}" if w.braki_ksiegowania else "komplet",

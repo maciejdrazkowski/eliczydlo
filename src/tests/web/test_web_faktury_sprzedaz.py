@@ -89,6 +89,20 @@ def test_szczegoly_pokazuja_akcje_wlasciwe_dla_toru_i_braku_ksiegowania(
     assert (f"BRAK: {brak}" in tekst) if brak else ("komplet" in tekst)
 
 
+def test_lista_pokazuje_brutto_faktury_walutowej_w_jej_walucie(klient, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Przyjęta faktura po przeprzełączeniu na EUR ma brutto 20 000,00 EUR (dane zasiewu), a krajowa
+    robocza 1 000,00 zł zostaje w złotych. Przed poprawką każda kwota dostała napis zł, bez waluty faktury."""
+    dane_testowe.zasiej_faktury_sprzedazy(baza_ksiegowa)
+    baza_ksiegowa.execute("UPDATE faktura_sprzedazy SET waluta = 'EUR' WHERE nr_ksef = 'KSEF-SPRZEDAZ-1'")
+    baza_ksiegowa.commit()
+
+    tekst = tekst_widoczny(klient.get("/faktury-sprzedaz?rok=2026").text)
+
+    assert "20\u202f000,00 EUR" in tekst
+    assert "20\u202f000,00 zł" not in tekst
+    assert "1\u202f000,00 zł" in tekst
+
+
 def test_nieznana_faktura_sprzedazy_to_404(klient, csrf_sesji):
     assert klient.get("/faktury-sprzedaz/999?rok=2026").status_code == 404
 

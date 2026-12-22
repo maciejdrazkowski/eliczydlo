@@ -661,6 +661,38 @@ def test_brak_waluty_albo_rodzaju_identyfikatora_to_400_bez_zlecenia(klient, csr
     assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
 
 
+@DWA_TORY
+def test_podsumowanie_faktury_walutowej_pokazuje_walute_kurs_i_daty(klient, csrf_sesji, ustawienia, forma_prawna):
+    """Faktura WDT w EUR: 2 × 500,00 EUR netto, VAT 0,00 EUR, brutto 1 000,00 EUR (liczone ręcznie). Przed
+    poprawką kwoty dostały napis zł, a ekran nie pokazywał waluty, kursu VAT ani dat."""
+    odp = klient.post(
+        "/faktury-sprzedaz/nowa/podsumowanie",
+        data=_formularz(
+            csrf_sesji,
+            waluta="EUR",
+            tryb_vat="vat",
+            poz_stawka_vat=["0 WDT", "zw"],
+            nabywca_kod_kraju="DE",
+            nabywca_rodzaj_id="vat_ue",
+            nabywca_nip="123456789",
+            kurs_vat="4,2500",
+            tabela_vat="172/A/NBP/2026",
+            data_publikacji_vat="2026-09-30",
+            kurs_pit="4,2600",
+            tabela_pit="172/A/NBP/2026",
+            data_publikacji_pit="2026-09-30",
+        ),
+    )
+
+    assert odp.status_code == 200, odp.text
+    tekst = tekst_widoczny(odp.text)
+    assert "Waluta faktury" in tekst and "EUR" in tekst
+    assert "4,2500, tabela 172/A/NBP/2026, publikacja 2026-09-30" in tekst
+    assert "1\u202f000,00 EUR" in tekst
+    assert "1\u202f000,00 zł" not in tekst
+    assert liczba(ustawienia, "SELECT count(*) FROM kolejka_zadan") == 0
+
+
 @JDG
 def test_fp_dla_nabywcy_z_zagranicznym_numerem_to_odmowa_przed_zadaniem(klient, csrf_sesji, ustawienia, forma_prawna):
     """Podatnik dostaje fakturę do paragonu tylko z NIP na paragonie (art. 106b ust. 5 ustawy o VAT)."""
