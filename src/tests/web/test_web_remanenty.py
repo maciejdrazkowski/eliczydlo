@@ -226,3 +226,14 @@ def test_tor_spolki_nie_ma_remanentow(klient, konto, zegar, ustawienia, forma_pr
     csrf = zaloguj(klient, zegar)
     assert klient.get(f"/remanenty?rok={ROK}").status_code == 404
     assert klient.post("/remanenty/eksport", data={"csrf": csrf, "token_operacji": TOKEN}).status_code == 404
+
+
+def test_strona_mowi_gdzie_wpisac_spis_ponad_limit_wierszy(klient, konto, zegar, ustawienia, baza_ksiegowa):
+    """Strona przyjmuje do 50 pozycji spisu (większy spis to odmowa 400, patrz wyżej). Właściciel z 80 towarami
+    musi wiedzieć, że reszta idzie przez okno, które limitu nie ma (`gui/screens/remanenty.py`). Bez tego zdania
+    strona milczy, a zapisany remanent zaniża dochód."""
+    zaloguj(klient, zegar)
+    odp = klient.get(f"/remanenty?rok={ROK}")
+    assert odp.status_code == 200
+    assert "Strona przyjmuje do 50 pozycji spisu" in odp.text
+    assert "Okno nie ma limitu pozycji." in odp.text
