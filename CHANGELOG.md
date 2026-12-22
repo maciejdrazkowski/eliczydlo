@@ -6,6 +6,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 
 ### Naprawiono
 - KSeF: odpowiedź 440 (duplikat) zostawia próbę otwartą, a nowe polecenie `ksef odrzuc-numer-zajety --proba ID --potwierdzam --uzasadnienie "..."` (okno: „Numer zajęty przez inny dokument”, strona: przerwane wysyłki) zamyka ją, gdy pod numerem jest inny dokument. Faktura dostaje status odrzucona i można wystawić zastępczą. Dotyczy tylko próby z 440, a jedna taka faktura w dosyłce nie zatrzymuje partii.
+- KSeF: automatyczne rozstrzygnięcie uznaje fakturę za doszłą tylko wtedy, gdy skrót `invoiceHash` z metadanych zgadza się ze skrótem naszego XML. Brak pola, brak pliku albo różny skrót dają wynik nierozstrzygnięty z numerem KSeF do ręcznego sprawdzenia; sam numer nie wystarcza.
+- KSeF: naprawa skrótu w pobraniu nie przerywa pobierania nowych faktur. Błąd jednego wiersza trafia do listy z powodem, a naprawa przelicza datę wykonania z nowego XML.
+- KSeF: zmiana już zapisanego środowiska offline wymaga potwierdzenia pokazującego stare i nowe środowisko (CLI `--potwierdzam`, okno pyta, strona wymaga napisu) i jest odmawiana po każdej próbie wysyłki.
 - Księgi spółki: faktura po zwykłej korekcie nie jest już na liście niezaksięgowanych i nie blokuje zamknięcia okresu. Jej dekret zdjęło storno korekty, a stan po korekcie niesie dekret korekty.
 - Księgi spółki: korekta zaliczki do 0,00 zł (KOR_ZAL) zwraca całą zaliczkę samym storno dekretu i wierszem rejestru VAT. Dawniej pusty dekret odmawiał dopiero po wysyłce do KSeF; teraz takiej korekty nie ma na liście niezaksięgowanych, nie blokuje zamknięcia okresu, a ręczne zadekretowanie jej odmawia.
 - Księgi spółki: korekta faktury do 0,00 zł zwraca całą fakturę tym samym sposobem. Korekta rozliczenia (ROZ) do 0,00 zł odmawia przed numerem i wysyłką, bo po odjęciu zaliczek nic nie zostaje do zapłaty.
