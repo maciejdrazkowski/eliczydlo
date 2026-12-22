@@ -1409,14 +1409,39 @@ def test_regula_z_ulamkiem_zapisuje_proporcje_jak_parser_domeny(
             "kolumna_kosztu": "15",
             "odliczenie": "czesciowe",
             "proporcja": "0,5",
+            "podstawa_czesciowego": "art90",
             "srodek_trwaly": "nie",
         },
     )
     assert odp.status_code == 200, odp.text
-    assert wiersz(ustawienia, "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM regula_zakupu") == (
+    assert wiersz(
+        ustawienia, "SELECT prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego FROM regula_zakupu"
+    ) == (
         "czesciowe",
         "0.5",
+        "art90",
     )
+
+
+@JDG
+def test_regula_czesciowa_bez_zrodla_to_odmowa_przed_zapisem(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    odp = klient.post(
+        "/faktury-zakup/regula-dodaj",
+        data={
+            **_podstawa(csrf_sesji),
+            "nip": "1112223344",
+            "kolumna_kosztu": "15",
+            "odliczenie": "czesciowe",
+            "proporcja": "0,5",
+            "podstawa_czesciowego": "",
+            "srodek_trwaly": "nie",
+        },
+    )
+    assert odp.status_code == 400, odp.text
+    assert "Wybierz źródło proporcji" in odp.text
+    assert liczba(ustawienia, "SELECT count(*) FROM regula_zakupu") == 0
 
 
 @pokrywa_mutacje("dodaj_regule_zakupu")

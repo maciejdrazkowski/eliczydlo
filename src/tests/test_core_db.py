@@ -313,6 +313,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0373_pit36_malzonek_sposob_zaliczek",
         "0374_pit36_stan_cywilny",
         "0407_korekty_vat_podstawa_i_zaplata_ulgi",
+        "0413_regula_zakupu_podstawa",
     ]
     assert druga_runda == []  # nic nowego do zastosowania
 
@@ -1003,6 +1004,50 @@ def test_migracja_0282_przebudowa_zachowuje_wiersze_i_licznik_i_przyjmuje_wspoln
         )
     }
     assert wyzwalacze == {"trg_czynnosc_cywilnoprawna_entity_id"}
+
+
+def test_migracja_0413_zrodlo_proporcji_w_regule_i_w_odrzuceniu(tmp_path):
+    """0413 dodaje `regula_zakupu.podstawa_czesciowego` i przebudowuje `odrzucona_propozycja_reguly`, bo
+    źródło wchodzi do klucza. Reguła sprzed migracji zostaje z NULL (program nie zgaduje źródła), a odrzucenie
+    sprzed migracji dostaje pusty napis. Wyzwalacz `entity_id` odrzuceń działa po przebudowie."""
+    katalog = tmp_path / "przed0413"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0413_regula_zakupu_podstawa":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0413.db")
+    db.migruj(conn, katalog=katalog)
+    oznacz_podmiot(conn)
+    conn.execute(
+        "INSERT INTO regula_zakupu (sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia, "
+        "proporcja_odliczenia, srodek_trwaly) VALUES (?, '15', 'czesciowe', '0.5', 0)",
+        (NIP_TESTOWY,),
+    )
+    conn.execute(
+        "INSERT INTO odrzucona_propozycja_reguly (sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia, "
+        "proporcja_odliczenia, srodek_trwaly) VALUES (?, '12', 'brak', '', 1)",
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+
+    assert db.migruj(conn) == ["0413_regula_zakupu_podstawa"]
+
+    assert conn.execute("SELECT sprzedawca_nip, podstawa_czesciowego FROM regula_zakupu").fetchall() == [
+        (NIP_TESTOWY, None)
+    ]
+    assert conn.execute(
+        "SELECT kolumna_kosztu, prawo_do_odliczenia, podstawa_czesciowego, srodek_trwaly, entity_id "
+        "FROM odrzucona_propozycja_reguly"
+    ).fetchall() == [("12", "brak", "", 1, NIP_TESTOWY)]
+    # Nowe odrzucenie o tym samym kształcie już z tym samym źródłem (pustym) trafia w ON CONFLICT, a z innym
+    # źródłem to osobny wiersz: źródło jest częścią klucza.
+    conn.execute(
+        "INSERT INTO odrzucona_propozycja_reguly (sprzedawca_nip, kolumna_kosztu, prawo_do_odliczenia, "
+        "proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly) VALUES (?, '12', 'czesciowe', '0.5', 'art90', 1)",
+        (NIP_TESTOWY,),
+    )
+    conn.commit()
+    assert conn.execute("SELECT COUNT(*) FROM odrzucona_propozycja_reguly").fetchone()[0] == 2
 
 
 def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(tmp_path):

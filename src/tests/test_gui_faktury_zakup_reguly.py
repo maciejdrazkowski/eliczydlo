@@ -114,6 +114,21 @@ def test_nowa_regula_podpowiada_ulamek_ktory_przyjmuje_parser(qtbot) -> None:
         assert dialog.proporcja() == Decimal("0.5")
 
 
+def test_regula_czesciowa_w_oknie_nie_zapisuje_sie_bez_zrodla(qtbot) -> None:
+    """Odliczenie częściowe bez źródła proporcji: przycisk „Zapisz regułę” jest zablokowany, a wybór źródła
+    go odblokowuje i trafia do `podstawa_czesciowego()`. Program nie zgaduje źródła."""
+    dialog = RegulaZakupuDialog()
+    qtbot.addWidget(dialog)
+    dialog._pole_nip.setText(_NIP_SPRZEDAWCY)
+    dialog._combo_kolumna.setCurrentIndex(dialog._combo_kolumna.findData("15"))
+    dialog._combo_odliczenie.setCurrentIndex(dialog._combo_odliczenie.findData("czesciowe"))
+    dialog._pole_proporcja.setText("0,5")
+    assert not dialog._przycisk_zapisz.isEnabled()
+    dialog._combo_podstawa.setCurrentIndex(dialog._combo_podstawa.findData("pojazd_86a"))
+    assert dialog._przycisk_zapisz.isEnabled()
+    assert dialog.podstawa_czesciowego() == "pojazd_86a"
+
+
 def _ekran(qtbot, cfg, watek, pomost_zadan) -> EkranFakturyZakupu:
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test", entity_id=_NIP_FIRMY)
     ekran = EkranFakturyZakupu(cfg, watek, stan)
