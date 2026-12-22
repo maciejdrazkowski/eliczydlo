@@ -57,13 +57,16 @@ from eliczydlo.podatki import ubezpieczenie as podatki_ubezpieczenie
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 
 #: Składka zdrowotna liczona przez ten moduł jest składką NALEŻNĄ za dany
-#: miesiąc. Program nie ma żadnego źródła danych o faktycznych wpłatach do
-#: ZUS — nie pobiera salda z PUE i nie prowadzi ewidencji przelewów.
+#: miesiąc, ale odliczenie składek społecznych od dochodu idzie z ewidencji
+#: wpłat (`podatki wplata`), nie z kwoty należnej. Program nie pobiera salda
+#: z PUE, więc wpłatę trzeba wpisać ręcznie.
 #:
-#: To ma znaczenie w pieniądzach: od podstawy zaliczki na PIT-36L odlicza
-#: się WYŁĄCZNIE składkę faktycznie zapłaconą (art. 30c ust. 2 ustawy o
-#: PIT). Jeżeli składka nie została zapłacona, a dochód jest dodatni,
-#: odliczenie z tego wydruku jest zawyżone, a zaliczka do wpłaty zaniżona.
+#: To ma znaczenie w pieniądzach: od podstawy zaliczki na PIT-36L i od
+#: podstawy składki zdrowotnej odlicza się WYŁĄCZNIE składkę faktycznie
+#: zapłaconą (art. 30c ust. 2 ustawy o PIT; art. 81 ust. 2c pkt 2 i 4 ustawy
+#: o świadczeniach). Jeżeli składka nie została zapłacona, a dochód jest
+#: dodatni, odliczenie z tego wydruku jest zawyżone, a zaliczka i składka
+#: zaniżone.
 #:
 #: Napis jest wspólny dla wydruku miesięcznego i dla ekranu Podatki
 #: (`uslugi.podatki.DaneZaliczki.zastrzezenie_skladka_zdrowotna`), żeby
@@ -271,11 +274,12 @@ def dochod_podstawy_skladki(
     `skladka_za_miesiac_wg_profilu`) i DRA.
 
     Dochód jest narastający od początku roku kalendarzowego albo od rozpoczęcia działalności,
-    jeżeli przypada później. Pkt 3 to różnica przychodów i kosztów od początku okresu, pkt 2 i 4
-    odejmują składki społeczne z kartoteki za każdy miesiąc okresu, a pkt 4 odejmuje dochody
-    ustalone za miesiące poprzedzające. Miesiąc, którego wynik wychodzi ujemny, wnosi do sumy
-    dochodów 0: strata nie jest odejmowana drugi raz, bo już siedzi w sumie narastającej.
-    Przed rozpoczęciem działalności wynik to 0."""
+    jeżeli przypada później. Pkt 3 to różnica przychodów i kosztów od początku okresu. Pkt 2 i 4
+    odejmują składki społeczne OPŁACONE, a nie należne za miesiąc: w każdym miesiącu odejmuje się
+    przyrost wpłat zapisanych do jego końca (`odliczenie_zaplacone_do_miesiaca`), więc składka
+    nieopłacona nie zmniejsza podstawy. Pkt 4 odejmuje dochody ustalone za miesiące poprzedzające.
+    Miesiąc, którego wynik wychodzi ujemny, wnosi do sumy dochodów 0: strata nie jest odejmowana
+    drugi raz, bo już siedzi w sumie narastającej. Przed rozpoczęciem działalności wynik to 0."""
     poczatek = podatki_profil.poczatek_dzialalnosci(conn, od_dzialalnosci)
     start = start_w_roku_docelowym(f"{poczatek.year:04d}-{poczatek.month:02d}", miesiac)
     if start > miesiac:
@@ -283,9 +287,17 @@ def dochod_podstawy_skladki(
     narastajaco = Decimal("0")
     suma_dochodow = Decimal("0")
     dochod = Decimal("0")
+    zaplacone_poprzednio = Decimal("0")
     for m in _zakres_miesiecy(start, miesiac):
         wylaczony_przychod, wylaczony_koszt = sumy_wylaczone_ze_skladki(conn, m)
-        skladki = podatki_skladki_spoleczne.odliczenie_miesiaca(conn, m).odliczenie_pit
+        # Odmowa za pierwszy niepełny miesiąc bez ręcznej kwoty zostaje, jak była: sprawdza ją
+        # `odliczenie_miesiaca`. Odejmowana kwota to już wpłaty, nie składka należna.
+        podatki_skladki_spoleczne.odliczenie_miesiaca(conn, m)
+        zaplacone = podatki_skladki_spoleczne.odliczenie_zaplacone_do_miesiaca(
+            conn, rok=int(m[:4]), do_miesiaca=m
+        )
+        skladki = zaplacone - zaplacone_poprzednio
+        zaplacone_poprzednio = zaplacone
         narastajaco += obliczenia.dochod(
             _suma_przychodu_miesiaca(conn, m) - wylaczony_przychod,
             _suma_kosztow_miesiaca(conn, m) - wylaczony_koszt,
