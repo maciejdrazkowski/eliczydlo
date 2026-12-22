@@ -43,6 +43,7 @@ from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import ryczalt as podatki_ryczalt
 from eliczydlo.podatki import skladki_spoleczne as podatki_skladki_spoleczne
 from eliczydlo.podatki import wplaty as podatki_wplaty
+from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi.wejscie import operacja
 
 if TYPE_CHECKING:
@@ -1145,9 +1146,10 @@ def _zaliczki_roku_do(conn: sqlite3.Connection, rok: int, nr: int) -> list[Zalic
     return wyniki
 
 
-def _sposob_wplat(conn: sqlite3.Connection, rok: int, nr: int) -> str:
-    """`miesieczna` albo `kwartalna` z profilu obowiązującego dnia rozstrzygnięcia miesiąca."""
-    dzien = _dzien_formy(conn, f"{rok:04d}-{nr:02d}")
+def sposob_wplat(conn: sqlite3.Connection, *, miesiac: str) -> str:
+    """`miesieczna` albo `kwartalna` z profilu obowiązującego dnia rozstrzygnięcia miesiąca `miesiac` (RRRR-MM).
+    Zaleglosci i skrzynka biorą sposób stąd, a nie z drugiej kopii reguły."""
+    dzien = _dzien_formy(conn, miesiac)
     _wymaga_formy_ryczalt(conn, dzien)
     return podatki_profil.obowiazujacy(conn, dzien).wplaty_ryczaltu
 
@@ -1163,7 +1165,7 @@ def zaliczka_miesiaca(conn: sqlite3.Connection, *, miesiac: str) -> ZaliczkaRycz
     pierwszy dzień miesiąca. Profil z wpłatami kwartalnymi odmawia: wtedy zaliczkę liczy się
     za kwartał (`zaliczka_kwartalna`), a miesięczna byłaby inną kwotą niż ta, którą podatnik wpłaca. Czysty odczyt."""
     rok, nr = _rok_i_miesiac(miesiac)
-    if _sposob_wplat(conn, rok, nr) == "kwartalna":
+    if sposob_wplat(conn, miesiac=miesiac) == "kwartalna":
         raise PodatkiError(
             f"Profil na {miesiac} ma wpłaty ryczałtu kwartalne (art. 21 ust. 1a): zaliczkę liczy się "
             "za kwartał, poleceniem `ryczalt zaliczka-kwartalna`.",
@@ -1199,13 +1201,6 @@ def miesiac_pierwszego_przychodu(conn: sqlite3.Connection, *, rok: int) -> str |
     if wiersz is None or wiersz[0] is None:
         return None
     return str(wiersz[0])[:7]
-
-
-def _termin_zaliczki_kwartalnej(rok: int, kwartal: int) -> date:
-    """Do 20. dnia miesiąca po kwartale; za ostatni kwartał roku do 20 stycznia następnego roku (art. 21 ust. 1a)."""
-    if kwartal == 4:
-        return date(rok + 1, 1, 20)
-    return date(rok, 3 * kwartal + 1, 20)
 
 
 def _przychod_roku_bez_korekt(conn: sqlite3.Connection, rok: int) -> Decimal:
@@ -1322,7 +1317,7 @@ def zaliczka_kwartalna(
         raise NieprawidloweDaneError("Kurs euro musi być większy od zera.", kod="ryczalt.kurs_niedodatni")
     ostatni_miesiac = 3 * kwartal
     for nr in range(ostatni_miesiac - 2, ostatni_miesiac + 1):
-        if _sposob_wplat(conn, rok, nr) != "kwartalna":
+        if sposob_wplat(conn, miesiac=f"{rok:04d}-{nr:02d}") != "kwartalna":
             raise PodatkiError(
                 f"Profil na {rok}-{nr:02d} ma wpłaty ryczałtu miesięczne. Zaliczkę za kwartał wpłaca się "
                 "przy profilu z wpłatami kwartalnymi (art. 21 ust. 1a): ustaw je w profilu podatkowym.",
@@ -1335,7 +1330,7 @@ def zaliczka_kwartalna(
         kwartal=kwartal,
         miesiace=miesiace,
         zaliczka=_do_zlotych(max(sum((m.podatek for m in miesiace), Decimal("0")), Decimal("0"))),
-        termin=_termin_zaliczki_kwartalnej(rok, kwartal),
+        termin=terminarz_model.termin_zaliczki_za_okres(f"{rok:04d}-{ostatni_miesiac:02d}").data,
         podstawa=podstawa,
         tytul_przelewu=podatki_mikrorachunek.tytul_przelewu(
             podatki_mikrorachunek.SYMBOL_ZALICZKA_RYCZALTU, rok=rok, kwartal=kwartal, nip=cfg.firma_nip
@@ -1616,7 +1611,9 @@ def _zeznanie_pit28_xml_zapisz(
             kod=KOD_PIT28_XML_NAJEM,
         )
     # Miesiące przed rozpoczęciem działalności nie mają profilu, więc nie mają sposobu wpłat.
-    sposoby = {_sposob_wplat(conn, rok, nr) for nr in range(1, 13) if not _przed_startem(conn, rok, nr)}
+    sposoby = {
+        sposob_wplat(conn, miesiac=f"{rok:04d}-{nr:02d}") for nr in range(1, 13) if not _przed_startem(conn, rok, nr)
+    }
     if len(sposoby) != 1:
         raise PodatkiError(
             f"Profil w {rok} r. zmienia sposób wpłat ryczałtu (miesięczne i kwartalne). Zeznanie XML "

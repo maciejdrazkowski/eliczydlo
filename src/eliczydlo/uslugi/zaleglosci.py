@@ -87,6 +87,14 @@ cały kwartał, do 25. dnia miesiąca po kwartale (art. 103 ust. 2 ustawy o VAT,
 P_51 deklaracji kwartalnej (`jpk.dane.zbierz_kwartal`) sprawdzana jest
 za ostatni miesiąc kwartału; miesiące 1 i 2 wpłaty nie mają.
 
+Ryczałt (forma „ryczalt” z profilu): składkę zdrowotną za każdy miesiąc i zaliczkę ryczałtu liczy
+`uslugi.ryczalt` (`skladka_zdrowotna_miesiaca`, `zaliczka_miesiaca`, `zaliczka_kwartalna`), a sposób wpłat
+rozstrzyga `wplaty_ryczaltu` z profilu. Przy wpłatach miesięcznych zaliczka jest za każdy miesiąc. Przy
+kwartalnych jest JEDNA pozycja za kwartał, z terminem po kwartale z terminarza (okres to ostatni miesiąc
+kwartału), a wpłata może wpaść na dowolny miesiąc kwartału. Zaliczka kwartalna w roku późniejszym niż rok
+rozpoczęcia działalności wymaga kursu euro (art. 21 ust. 1b), którego program nie zna: wtedy okres trafia do
+`nie_sprawdzono` z tym powodem, a nie na zero.
+
 Spółka: JPK_V7M i VAT, złożenie DRA i RCA za miesiące z osobami zgłoszonymi
 (wyżej). Zaliczka CIT liczy się narastająco od początku roku podatkowego, tak jak
 zaliczka PIT: na rok przypada jedna pozycja z kwotą z ostatniego miesiąca, którego
@@ -120,6 +128,7 @@ from eliczydlo.uslugi import decyzje_organu as uslugi_decyzje
 from eliczydlo.uslugi import ksiegi_dokumenty as uslugi_ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import spolka_cywilna as uslugi_spolka
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -708,6 +717,80 @@ def _zalegle_dra_platnika(
     return pozycje
 
 
+def _zaleglosci_ryczaltu(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    okres: str,
+    termin_skladki: terminarz_model.Termin,
+    dzisiaj: date,
+    wczoraj: date,
+    pozycje: list[Zaleglosc],
+    nie_sprawdzono: list[Nieustalone],
+) -> None:
+    """Składka zdrowotna za `okres` i zaliczka ryczałtu za `okres` (miesięczna) albo za kwartał, którego `okres`
+    jest ostatnim miesiącem (kwartalna). Należne liczy `uslugi.ryczalt`, wpłaty to suma za `okres` albo za trzy
+    miesiące kwartału. Odmowa silnika trafia do `nie_sprawdzono` z jego powodem, bez wartości zastępczej."""
+    obowiazek_skladki = OBOWIAZEK_SKLADKA_ZDROWOTNA
+    try:
+        skladka = uslugi_ryczalt.skladka_zdrowotna_miesiaca(conn, miesiac=okres).skladka
+    except (PodatkiError, NieprawidloweDaneError, KonfiguracjaError) as blad:
+        nie_sprawdzono.append(
+            Nieustalone(okres, obowiazek_skladki, f"{obowiazek_skladki}: {nazwa_bledu(blad)}: {blad}")
+        )
+    else:
+        brakuje_skladki = skladka - _wplacono(conn, wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres)
+        if skladka > 0 and brakuje_skladki > 0:
+            pozycje.append(
+                _pozycja(
+                    obowiazek_skladki,
+                    "wpłata",
+                    okres,
+                    termin_skladki,
+                    dzisiaj,
+                    _naprawa_wplaty(wplaty.RODZAJ_SKLADKA_ZDROWOTNA, okres),
+                    brakuje=brakuje_skladki,
+                )
+            )
+
+    obowiazek = terminarz_model.opis_formy("ryczalt").zaliczka
+    try:
+        kwartalna = uslugi_ryczalt.sposob_wplat(conn, miesiac=okres) == "kwartalna"
+        if kwartalna and not zaliczki_sposob.koniec_kwartalu(okres):
+            # Wpłata kwartalna przypada na koniec kwartału; miesiące 1 i 2 nie mają wpłaty.
+            return
+        termin = terminarz_model.termin_zaliczki_za_okres(okres)
+        if termin.data > wczoraj:
+            return
+        if kwartalna:
+            kwartal = uslugi_ryczalt.zaliczka_kwartalna(
+                cfg, conn, rok=int(okres[:4]), kwartal=int(okres[5:7]) // 3, kurs_euro=None
+            )
+            naleznosc = kwartal.zaliczka
+            wplacono = sum(
+                (_wplacono(conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, m.miesiac) for m in kwartal.miesiace),
+                Decimal("0"),
+            )
+        else:
+            naleznosc = uslugi_ryczalt.zaliczka_miesiaca(conn, miesiac=okres).zaliczka
+            wplacono = _wplacono(conn, wplaty.RODZAJ_ZALICZKA_RYCZALTU, okres)
+    except (PodatkiError, NieprawidloweDaneError, KonfiguracjaError) as blad:
+        nie_sprawdzono.append(Nieustalone(okres, obowiazek, f"{obowiazek}: {nazwa_bledu(blad)}: {blad}"))
+        return
+    brakuje = naleznosc - wplacono
+    if naleznosc > 0 and brakuje > 0:
+        pozycje.append(
+            _pozycja(
+                obowiazek,
+                "wpłata",
+                okres,
+                termin,
+                dzisiaj,
+                _naprawa_wplaty(wplaty.RODZAJ_ZALICZKA_RYCZALTU, okres),
+                brakuje=brakuje,
+            )
+        )
+
+
 def zaleglosci(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, dzisiaj: date | None = None
 ) -> Zaleglosci:
@@ -764,6 +847,9 @@ def zaleglosci(
                         _polecenie_zlozenia_dra(conn, okres),
                     )
                 )
+            if _forma_opodatkowania(conn, okres, start) == "ryczalt":
+                _zaleglosci_ryczaltu(cfg, conn, okres, termin, dzisiaj, wczoraj, pozycje, nie_sprawdzono)
+                continue
             try:
                 wynik = uslugi_podatki.dane_zaliczki(cfg, conn, okres).wynik
             except Exception as blad:  # noqa: BLE001 — szeroko celowo, patrz niżej

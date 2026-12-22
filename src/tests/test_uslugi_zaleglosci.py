@@ -19,9 +19,17 @@ from eliczydlo.podatki import wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
+from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from eliczydlo.uslugi import zus as uslugi_zus
 from eliczydlo.zlozenia import model as zlozenia_model
-from tests.conftest import oznacz_profil_vat, zasiej_koszt_kpir, zasiej_zbieg_tytulow, zasiej_zus_wlasciciela
+from tests.conftest import (
+    kontekst_testowy,
+    oznacz_podmiot,
+    oznacz_profil_vat,
+    zasiej_koszt_kpir,
+    zasiej_zbieg_tytulow,
+    zasiej_zus_wlasciciela,
+)
 
 DZIS = date(2026, 10, 27)
 
@@ -1711,3 +1719,135 @@ def test_zeznanie_pit36_po_zmianie_formy_na_skale_daje_zalegle_zeznanie_za_2027(
 
     assert [(z.okres, z.termin) for z in _zeznania_pit36(wynik)] == [("2027", date(2028, 5, 2))]
     assert [z.okres for z in _zeznania_pit36l(wynik)] == ["2026"]
+
+
+# --- Ryczałt: zaliczka i składka zdrowotna za okres z ewidencji (art. 21 ust. 1 i 1a ustawy o ryczałcie,
+# art. 81 ust. 2f ustawy o świadczeniach). Liczby policzone ręcznie: punkt 1 to 17 %, więc 1 000 zł przychodu
+# to 170 zł zaliczki bez odliczenia (nic nie wpłacono z składki zdrowotnej). Składka zdrowotna 2026 r. przy
+# przychodzie narastająco do 60 000 zł: 60 % × 9 228,64 zł × 9 % = 498,35 zł.
+
+DZIS_RYCZALT = date(2027, 1, 25)
+OB_ZALICZKA_RYCZALTU = terminarz_model.opis_formy("ryczalt").zaliczka
+OB_SKLADKA = uslugi_zaleglosci.OBOWIAZEK_SKLADKA_ZDROWOTNA
+ZALICZKA_1000 = Decimal("170")
+SKLADKA_2026 = Decimal("498.35")
+
+
+def _profil_ryczaltu(conn: sqlite3.Connection, wplaty_ryczaltu: str) -> None:
+    oznacz_podmiot(conn)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2026, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="niezarejestrowany",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+        wplaty_ryczaltu=wplaty_ryczaltu,
+    )
+
+
+def _ewidencja(conn: sqlite3.Connection, miesiace: range) -> None:
+    for m in miesiace:
+        uslugi_ryczalt.dodaj_przychod(
+            conn,
+            kontekst=kontekst_testowy(),
+            data_uzyskania=date(2026, m, 15),
+            kwota=Decimal("1000"),
+            punkt="1",
+            numer_dowodu=f"FV/2026/{m:02d}",
+            data_wpisu=date(2026, m, 15),
+            dzisiaj=DZIS_RYCZALT,
+        )
+
+
+def _pary_ryczaltu(wynik: uslugi_zaleglosci.Zaleglosci, obowiazek: str) -> list[tuple[str, Decimal | None]]:
+    return [(z.okres, z.brakuje) for z in wynik.pozycje if z.obowiazek == obowiazek]
+
+
+def test_ryczalt_miesieczny_bez_wplat_daje_zaliczke_i_skladke_za_kazdy_miesiac(conn, tmp_path):
+    # Lipiec–grudzień 2026 po 1 000 zł przychodu, nic nie wpłacone. Termin 20. dnia miesiąca następnego,
+    # sprawdzany do wczoraj (24.01.2027), więc grudzień 2026 też jest zaległy.
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(conn, range(7, 13))
+    okresy = [f"2026-{m:02d}" for m in range(7, 13)]
+    for okres in okresy:
+        _dra(conn, okres)
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=DZIS_RYCZALT)
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == [(o, ZALICZKA_1000) for o in okresy]
+    assert _pary_ryczaltu(wynik, OB_SKLADKA) == [(o, SKLADKA_2026) for o in okresy]
+    assert [z.termin for z in wynik.pozycje if z.obowiazek == OB_ZALICZKA_RYCZALTU][0] == date(2026, 8, 20)
+    assert [n for n in wynik.nie_sprawdzono if n.obowiazek in (OB_ZALICZKA_RYCZALTU, OB_SKLADKA)] == []
+
+
+def test_ryczalt_kwartalny_bez_wplaty_daje_jedna_zaliczke_za_kwartal(conn, tmp_path):
+    # Lipiec, sierpień i wrzesień 2026 po 1 000 zł: 3 × 170 zł = 510 zł za III kwartał, jedna pozycja z terminem
+    # 20.10.2026. Lipiec i sierpień nie mają pozycji zaliczki (art. 21 ust. 1a), składka zostaje miesięczna.
+    _profil_ryczaltu(conn, "kwartalna")
+    _ewidencja(conn, range(7, 10))
+    for m in range(7, 10):
+        _dra(conn, f"2026-{m:02d}")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2026, 10, 21))
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == [("2026-09", Decimal("510"))]
+    assert [z.termin for z in wynik.pozycje if z.obowiazek == OB_ZALICZKA_RYCZALTU] == [date(2026, 10, 20)]
+    assert _pary_ryczaltu(wynik, OB_SKLADKA) == [(f"2026-{m:02d}", SKLADKA_2026) for m in (7, 8, 9)]
+
+
+def test_ryczalt_kwartalny_oplacony_w_terminie_na_dowolny_miesiac_kwartalu_nie_daje_zaleglosci(conn, tmp_path):
+    # Wpłata 510 zł zapisana na sierpień: wpłata kwartalna wpada na dowolny miesiąc kwartału.
+    _profil_ryczaltu(conn, "kwartalna")
+    _ewidencja(conn, range(7, 10))
+    for m in range(7, 10):
+        _dra(conn, f"2026-{m:02d}")
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 10, 19),
+        okres="2026-08",
+        kwota=Decimal("510"),
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2026, 10, 21))
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == []
+    assert _pary_ryczaltu(wynik, OB_SKLADKA) == [(f"2026-{m:02d}", SKLADKA_2026) for m in (7, 8, 9)]
+
+
+def test_ryczalt_zaplacona_zaliczka_a_niezaplacona_skladka_daje_tylko_skladke(conn, tmp_path):
+    # Lipiec 2026: zaliczka 170 zł wpłacona w terminie, składka 498,35 zł nie. Termin obu 20.08.2026,
+    # dzisiaj 21.08.2026, więc składka jest zaległa o 1 dzień.
+    _profil_ryczaltu(conn, "miesieczna")
+    _ewidencja(conn, range(7, 8))
+    wplaty.zapisz(
+        conn,
+        rodzaj=wplaty.RODZAJ_ZALICZKA_RYCZALTU,
+        data_wplaty=date(2026, 8, 19),
+        okres="2026-07",
+        kwota=ZALICZKA_1000,
+    )
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2026, 8, 21))
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == []
+    assert _pary_ryczaltu(wynik, OB_SKLADKA) == [("2026-07", SKLADKA_2026)]
+    skladka = next(z for z in wynik.pozycje if z.obowiazek == OB_SKLADKA)
+    assert skladka.termin == date(2026, 8, 20)
+    assert skladka.dni_po_terminie == 1
+
+
+def test_ryczalt_kwartalny_w_roku_po_starcie_bez_kursu_zostaje_nie_sprawdzono_z_powodem(conn, tmp_path):
+    # Działalność od 14.07.2026: kwartał I 2027 wymaga kursu euro z października 2026 (art. 21 ust. 1b),
+    # którego program nie zna. Zamiast zera zostaje odmowa z poleceniem `--kurs-euro`.
+    _profil_ryczaltu(conn, "kwartalna")
+
+    wynik = uslugi_zaleglosci.zaleglosci(_cfg(tmp_path), conn, dzisiaj=date(2027, 4, 25))
+
+    assert _pary_ryczaltu(wynik, OB_ZALICZKA_RYCZALTU) == []
+    odmowy = [n for n in wynik.nie_sprawdzono if n.obowiazek == OB_ZALICZKA_RYCZALTU]
+    assert [n.okres for n in odmowy] == ["2027-03"]
+    assert "--kurs-euro" in odmowy[0].powod
