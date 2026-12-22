@@ -234,11 +234,12 @@ def test_wystaw_z_adresem_zapisuje_plik_i_rejestr_bez_pesel(tmp_path, conn, kont
     zapis = " ".join(str(v) for v in conn.execute("SELECT * FROM informacja_pit11_wydana").fetchone())
     assert PESEL_PRACOWNIK not in zapis
 
-    # Zbiorcze wystawienie pomija osobę z wydaną informacją i nie zapisuje jej drugi raz; odmowa „już wydany”
-    # zostaje dla osoby wskazanej po PESEL-u.
-    ponownie = uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
-    assert ponownie.wyniki == ()
-    assert [w.nazwisko for w in ponownie.pominiete] == ["Testowa"]
+    # Zbiorcze wystawienie bez nowej informacji (jedyna osoba już wydana, nikt nie zablokowany) odmawia z nazwiskiem
+    # i powodem, a nie zwraca zera plików. Odmowa „już wydany” zostaje dla osoby wskazanej po PESEL-u.
+    with pytest.raises(NieprawidloweDaneError, match="już wydana") as zbiorcze:
+        uslugi_place.wystaw_pit11(cfg, conn, kontekst=kontekst, rok=2026, katalog=katalog, dzis=_PO_ROKU)
+    assert zbiorcze.value.kod == "place.pit11"
+    assert "Testowa: informacja za 2026 r. już wydana" in str(zbiorcze.value)
     assert _liczba(conn, "SELECT COUNT(*) FROM informacja_pit11_wydana") == 1
     with pytest.raises(NieprawidloweDaneError, match="już wydany") as blad:
         uslugi_place.wystaw_pit11(
