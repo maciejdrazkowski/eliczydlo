@@ -597,6 +597,7 @@ def test_wysylka_bez_odpowiedzi_bramki_pokazuje_stan_nierozstrzygniety_i_blokuje
     wygenerowane wcześniej zostają na ekranie bez zmian — dane lokalne
     nie znikają, bo bramka nie odpowiedziała."""
     cfg, watek = watek_z_profilem
+    _nadwyzka_zero(watek, cfg, "2026-10")
     stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
 
     f_sprzedaz = _dodaj_fakture_sprzedazy(
@@ -781,6 +782,7 @@ srodowisko_domyslne = "test"
         QMessageBox, "exec", lambda self: wywolania.append(self.text()) or QMessageBox.StandardButton.Ok
     )
 
+    _nadwyzka_zero(watek, cfg, "2026-10")
     _pokaz_okres(qtbot, ekran, "2026-10")
     with qtbot.waitSignal(pomost_zadan.blad, timeout=5000):
         ekran._przycisk_generuj_v7m.click()

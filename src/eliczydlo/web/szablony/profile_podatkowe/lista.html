@@ -17,7 +17,7 @@
   {{ wybor("status_vat", "Status VAT", statusy_vat, prefiks=prefiks) }}
   {{ wybor("czestotliwosc_jpk", "Częstotliwość JPK", czestotliwosci_jpk, prefiks=prefiks) }}
   {{ wybor("wplaty_ryczaltu", "Wpłaty ryczałtu (art. 21 ust. 1 i 1a)", wplaty_ryczaltu, wybrana="" if zmiana else "miesieczna", prefiks=prefiks, wymagane=not zmiana, radio_do=0 if zmiana else 4, pusta="— bez zmian —" if zmiana else "") }}
-  {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
+  {{ wybor("metoda_kasowa", "Metoda kasowa (art. 21), tylko przy kwartalnym JPK", metody_kasowe, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana or korekta else "— brak odpowiedzi (miesięczny JPK) —") }}
   {{ wybor("zaliczki_sposob", "Sposób wpłacania zaliczek PIT (art. 44 ustawy o PIT)", sposoby_zaliczek, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak wyboru: zaliczki miesięczne —") }}
   {{ wybor("posrednik", "Pośrednik, agent lub zleceniobiorca (art. 2 pkt 25 lit. b VAT, limit 45 000 euro)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— nie dotyczy —") }}
   {{ wybor("wczesniejsza_dzialalnosc", "Czy w roku rozpoczęcia działalności albo w dwóch latach przed nim podatnik prowadził inną, wcześniejszą niż rozpoczynana, działalność gospodarczą samodzielnie albo jako wspólnik spółki niebędącej osobą prawną, także małżonek, jeżeli istniała wspólność majątkowa (art. 22k ust. 11 ustawy o PIT)", tak_nie, prefiks=prefiks, wymagane=False, radio_do=0, pusta="— bez zmian —" if zmiana else "— brak odpowiedzi —") }}
@@ -104,7 +104,7 @@
   </details>
   <details class="sekcja">
     <summary>Zaplanuj zmianę profilu</summary>
-    <p class="przytlumiony">Zmiana ma skutek od wybranej daty: bieżący profil zostaje zamknięty dniem poprzedzającym, a nowy zaczyna obowiązywać od tej daty. Nie przeliczamy wstecz zamkniętych okresów — zmiana nie wpływa na dane i rozliczenia zakończonych miesięcy. W razie potrzeby skorzystaj z korekty deklaracji.</p>
+    <p class="przytlumiony">Zmiana ma skutek od wybranej daty: bieżący profil zostaje zamknięty dniem poprzedzającym, a nowy zaczyna obowiązywać od tej daty. Nie przeliczamy wstecz rozliczeń zakończonych miesięcy. Zmiana formy od 1 stycznia przestawia też profile tego roku, a gdy za zamknięte miesiące złożono DRA, program ostrzega o korekcie.</p>
     {% call formularz("/profile-podatkowe/zaplanuj", "wynik-zaplanuj", token_zaplanuj, "Zaplanuj zmianę profilu") %}
       {{ pola_profilu("zaplanuj-", zmiana=True) }}
     {% endcall %}

@@ -452,6 +452,13 @@ def test_lista_encji_odmawia_rodzaju_spoza_wyboru(klient, baza_ksiegowa):
     assert klient.get(f"/dokumenty/encje?dokument_id={dokument}&encja_typ=wplata").status_code == 400
 
 
+def test_lista_encji_dla_nieistniejacego_dokumentu_to_404_z_komunikatem(klient, baza_ksiegowa):
+    # Brak dokumentu to odmowa usługi, a nie błąd programu: odpowiedź to 404 z komunikatem, a nie 500.
+    odp = klient.get("/dokumenty/encje?dokument_id=999999&encja_typ=srodek_trwaly")
+    assert odp.status_code == 404
+    assert "Nie ma dokumentu #999999" in odp.json()["detail"]
+
+
 @pokrywa_mutacje("oznacz_dokumenty_rozne")
 def test_oznacz_rozne_zapisuje_rozstrzygniecie(klient, csrf_sesji, baza_ksiegowa, ustawienia):
     a, b = _para_duplikatow(baza_ksiegowa)
@@ -519,6 +526,7 @@ def test_teka_ze_strony_pokazuje_wynik_z_linkiem_i_oddaje_zip_adaptera(
 def test_pobranie_teki_bez_wczesniejszego_zbudowania_to_404(klient, csrf_sesji, ustawienia):
     odp = klient.get(f"/dokumenty/teka/pobierz?okres={OKRES}")
     assert odp.status_code == 404
+    assert "Zbuduj tekę" in odp.json()["detail"]
     assert not list(ustawienia.cfg.sciezka("eksport").glob("teka-ksiegowa-*.zip"))
 
 @DWA_TORY

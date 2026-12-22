@@ -308,6 +308,7 @@ def zatwierdz_dopasowanie(
     kwota_waluty: Decimal | None = None,
     data_zlecenia: date | None = None,
     zgoda_na_nadplate: bool = False,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Rozstrzyga JEDNĄ niepewną pozycję (`WierszDoPrzejrzenia`) do
     KONKRETNEGO kandydata wskazanego przez użytkownika — ekran
@@ -341,6 +342,7 @@ def zatwierdz_dopasowanie(
             bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
             data_zlecenia=data_zlecenia,
             zgoda_na_nadplate=zgoda_na_nadplate,
+            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
         )
         uwagi = (
             bank_dopasowanie.uwagi_zakupu_przy_rozstrzygnieciu(conn, pozycja_id, faktura_id)
@@ -448,6 +450,27 @@ def zaplaty_bez_znacznika_mpp(conn: sqlite3.Connection) -> tuple["ZaplataBezZnac
     return bank_dopasowanie.zaplaty_bez_znacznika_mpp(conn)
 
 
+def rozstrzygniecie_wymaga_kursu_nbp(
+    cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int, *, typ: str, faktura_id: int
+) -> bool:
+    """Czy `zatwierdz_dopasowanie` pobierze kurs NBP dla tej pary (tylko księgi KPiR, rachunek w walucie faktury).
+    Strona zleca wtedy zadanie workerowi, bo sama nie ma sieci. Czysty odczyt."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        return False
+    return bank_dopasowanie.rozstrzygniecie_wymaga_kursu_nbp(conn, pozycja_id, typ=typ, faktura_id=faktura_id)
+
+
+def uzupelnienie_wymaga_kursu_nbp(cfg: Konfiguracja, conn: sqlite3.Connection, pozycja_id: int) -> bool:
+    """Czy `uzupelnij_roznice_kursowa` pobierze kurs NBP dla tej pary. Czysty odczyt, jak `rozstrzygniecie_wymaga_kursu_nbp`."""
+    from eliczydlo.bank import dopasowanie as bank_dopasowanie
+
+    if cfg.rodzaj_ksiegi != "kpir":
+        return False
+    return bank_dopasowanie.uzupelnienie_wymaga_kursu_nbp(conn, pozycja_id)
+
+
 def uzupelnij_roznice_kursowa(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -456,6 +479,7 @@ def uzupelnij_roznice_kursowa(
     kurs_platnosci: Decimal | None,
     kwota_waluty: Decimal | None,
     kontekst: Kontekst,
+    potwierdz_srodek_trwaly: bool = False,
 ) -> WynikRozstrzygniecia:
     """Księguje różnicę kursową dla pary z automatu, która jej nie ma (CLI `bank roznica-kursowa uzupelnij`,
     okno i strona). Ta sama funkcja liczy różnicę co przy ręcznym rozstrzygnięciu, a druga próba odmawia."""
@@ -468,15 +492,18 @@ def uzupelnij_roznice_kursowa(
             kod="bank.roznica_w_ksiegach",
         )
     with operacja(conn, kontekst):
-        bank_dopasowanie.uzupelnij_roznice_kursowa(
+        ostrzezenia = bank_dopasowanie.uzupelnij_roznice_kursowa(
             conn,
             pozycja_id,
             kurs_platnosci=kurs_platnosci,
             kwota_waluty=kwota_waluty,
+            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
             # Ta sama bramka końca działalności co przy ręcznym rozstrzygnięciu.
             bramka_daty_kpir=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
         )
-        return WynikRozstrzygniecia(eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=[])
+        return WynikRozstrzygniecia(
+            eksport=_eksport_po_zmianie_pozycji(cfg, conn, pozycja_id), uwagi="", ostrzezenia=list(ostrzezenia)
+        )
 
 
 def rozdziel_zaplate_zakupu(
@@ -546,6 +573,7 @@ def wiersze_roznic_do_poprawy(conn: sqlite3.Connection) -> tuple["WierszDoPopraw
 class WynikPoprawyRoznicy:
     zmieniono: bool  # False: kwota i obie wartości były już takie, nic nie zapisano i nie ma pliku do przepisania
     eksport: list[Path]
+    ostrzezenia: tuple[str, ...] = ()  # zapłata za środek przed przyjęciem: kwota do doliczenia do ceny nabycia
 
 
 def popraw_kwote_roznicy(
@@ -555,15 +583,23 @@ def popraw_kwote_roznicy(
     KPiR stornem i nowym wpisem w jednej transakcji, a potem przepisuje `kpir-RRRR.csv` roku płatności.
     Gdy nic się nie zmienia, nic nie zapisuje. Szczegóły i odmowy w `kpir.roznice_kursowe`."""
     from eliczydlo.kpir import roznice_kursowe
+    from eliczydlo.uslugi import kpir as uslugi_kpir
     from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
 
     with operacja(conn, kontekst):
-        if not roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=roznica_id, kwota_waluty=kwota_waluty):
+        ostrzezenia = roznice_kursowe.popraw_kwote_waluty(
+            conn,
+            roznica_id=roznica_id,
+            kwota_waluty=kwota_waluty,
+            # Ta sama bramka końca działalności co przy zapisie różnicy (`zatwierdz_dopasowanie`).
+            bramka_daty=lambda dzien: uslugi_kpir.wymagaj_przed_zakonczeniem(cfg, conn, dzien),
+        )
+        if ostrzezenia is None:
             return WynikPoprawyRoznicy(zmieniono=False, eksport=[])
         rok = int(
             conn.execute("SELECT data_platnosci FROM roznica_kursowa WHERE id = ?", (roznica_id,)).fetchone()[0][:4]
         )
-        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok))
+        return WynikPoprawyRoznicy(zmieniono=True, eksport=eksportuj_po_zmianie(cfg, conn, rok), ostrzezenia=ostrzezenia)
 
 
 def dodaj_rachunek(

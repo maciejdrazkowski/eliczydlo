@@ -1240,9 +1240,9 @@ def _przelew_mpp_rozdzialu(
 
 
 def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura_id: int) -> bool:
-    """Czy automat nie wie, czy zapłata poszła w MPP. Opis z /VAT/ to odpowiedź. Bez niej P_18A = 1
-    albo P_18A nieodczytany (`obowiazek_mpp` = None, brak XML) to brak odpowiedzi: program nie zgaduje,
-    więc para idzie do przejrzenia. Tylko P_18A = 0 albo brak obowiązku pozwala zapisać 'pewne'."""
+    """Czy automat nie wie, czy zapłata poszła w MPP. Opis z /VAT/ to odpowiedź. Bez niej P_18A = 1 albo P_18A
+    nieodczytany (`obowiazek_mpp` = None, brak XML) przy brutto powyżej progu to brak odpowiedzi: program nie zgaduje,
+    więc para idzie do przejrzenia. Tylko P_18A = 0, brak obowiązku albo brutto do progu pozwala zapisać 'pewne'."""
     try:
         znacznik = _ustal_zaplate_mpp(conn, pozycja, faktura_id, None)
     except BankError as blad:
@@ -1251,8 +1251,21 @@ def _brak_odpowiedzi_mpp(conn: sqlite3.Connection, pozycja: sqlite3.Row, faktura
         return True
     if znacznik is not None:
         return False
-    # Brak kursu przy P_18A = 1 kończy się wyżej odmową `bank.mpp_brak_odpowiedzi`, więc tu kwota w złotych jest.
-    return obowiazek_mpp(conn, faktura_id, date.fromisoformat(pozycja["data_waluty"])) is not False
+    data_platnosci = date.fromisoformat(pozycja["data_waluty"])
+    podlega = obowiazek_mpp(conn, faktura_id, data_platnosci)
+    if podlega is not None:
+        # Brak kursu przy P_18A = 1 kończy się wyżej odmową `bank.mpp_brak_odpowiedzi`, więc tu kwota w złotych jest.
+        return podlega is not False
+    # P_18A nieznane: obowiązek MPP może istnieć tylko przy kwocie ponad próg (art. 108a ust. 1a ustawy o VAT), więc
+    # najpierw sprawdzamy brutto w złotych. Brutto do progu znaczy brak obowiązku bez pytania. Bez kursu nie wiadomo,
+    # czy próg przekroczono, więc pytamy dalej.
+    try:
+        _, brutto_pln = kwoty_pln_zakupu(conn, faktura_id)
+    except BankError as blad:
+        if blad.kod != "bank.mpp_brak_kursu":
+            raise
+        return True
+    return brutto_pln > rejestr_regul.wartosc(rejestr_regul.VAT_PROG_MPP_BRUTTO, data_platnosci)
 
 
 def _odpowiedz_mpp_dla_przydzialu(
@@ -1467,6 +1480,7 @@ def zatwierdz_dopasowanie(
     roznica_w_kpir: bool = True,
     data_zlecenia: date | None = None,
     zgoda_na_nadplate: bool = False,
+    potwierdz_srodek_trwaly: bool = False,
     bramka_daty_kpir: Callable[[date], None] | None = None,
 ) -> tuple[str, ...]:
     """Pierwsza z dwóch czynności rozstrzygnięcia NIEPEWNEJ pozycji
@@ -1575,18 +1589,21 @@ def zatwierdz_dopasowanie(
         # Różnica kursowa z art. 24c liczy się w tej samej transakcji: gdy się nie da,
         # przypisanie też nie zostaje zapisane.
         if roznica_w_kpir:
-            roznice_kursowe.zaksieguj_pare(
-                conn,
-                pozycja_id=pozycja_id,
-                faktura_id=faktura_id,
-                typ=typ,
-                kwota=_dec(pozycja["kwota"]),
-                data_platnosci=date.fromisoformat(pozycja["data_waluty"]),
-                waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
-                kurs_platnosci=kurs_platnosci,
-                kwota_waluty=kwota_waluty,
-                wynik_nbp=wynik_nbp,
-                bramka_daty=bramka_daty_kpir,
+            ostrzezenia.extend(
+                roznice_kursowe.zaksieguj_pare(
+                    conn,
+                    pozycja_id=pozycja_id,
+                    faktura_id=faktura_id,
+                    typ=typ,
+                    kwota=_dec(pozycja["kwota"]),
+                    data_platnosci=date.fromisoformat(pozycja["data_waluty"]),
+                    waluta_rachunku=waluta_wyciagu(conn, pozycja["rachunek_wlasny"]),
+                    kurs_platnosci=kurs_platnosci,
+                    kwota_waluty=kwota_waluty,
+                    wynik_nbp=wynik_nbp,
+                    potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
+                    bramka_daty=bramka_daty_kpir,
+                )
             )
         elif kurs_platnosci is not None or kwota_waluty is not None:
             raise BankError(
@@ -1968,8 +1985,9 @@ def uzupelnij_roznice_kursowa(
     *,
     kurs_platnosci: Decimal | None = None,
     kwota_waluty: Decimal | None = None,
+    potwierdz_srodek_trwaly: bool = False,
     bramka_daty_kpir: Callable[[date], None] | None = None,
-) -> None:
+) -> tuple[str, ...]:
     """Księguje różnicę kursową (art. 24c) dla pary już przypisanej do faktury w walucie obcej, która jej nie ma.
     Automat zapisuje przypisanie bez różnicy, a `zatwierdz_dopasowanie` odmawia pozycji już przypisanej, więc bez
     tej funkcji taka para zostaje w KPiR bez wpisu. Liczy ją ta sama funkcja co przy ręcznym rozstrzygnięciu
@@ -2019,7 +2037,7 @@ def uzupelnij_roznice_kursowa(
                 "Faktura w złotych nie ma różnicy kursowej, więc nie ma czego uzupełniać. Nic nie zmieniono.",
                 kod="bank.roznica_faktura_pln",
             )
-        roznice_kursowe.zaksieguj_pare(
+        ostrzezenia = roznice_kursowe.zaksieguj_pare(
             conn,
             pozycja_id=pozycja_id,
             faktura_id=faktura_id,
@@ -2030,6 +2048,7 @@ def uzupelnij_roznice_kursowa(
             kurs_platnosci=kurs_platnosci,
             kwota_waluty=kwota_waluty,
             wynik_nbp=wynik_nbp,
+            potwierdz_srodek_trwaly=potwierdz_srodek_trwaly,
             bramka_daty=bramka_daty_kpir,
         )
         dziennik.zapisz(
@@ -2045,6 +2064,38 @@ def uzupelnij_roznice_kursowa(
                 "kwota_waluty": None if kwota_waluty is None else str(kwota_waluty),
             },
         )
+    return ostrzezenia
+
+
+def rozstrzygniecie_wymaga_kursu_nbp(conn: sqlite3.Connection, pozycja_id: int, *, typ: str, faktura_id: int) -> bool:
+    """Czy rozstrzygnięcie tej pozycji do tej faktury idzie przez kurs NBP, czyli rachunek w walucie obcej faktury.
+    Strona nie ma sieci, więc taka zapłata idzie do kolejki workera, a reszta zapisuje się od razu. Czyta tylko."""
+    wiersz = conn.execute("SELECT rachunek_wlasny FROM wyciag_pozycja WHERE id = ?", (pozycja_id,)).fetchone()
+    if wiersz is None:
+        return False
+    return roznice_kursowe.kurs_nbp_potrzebny(
+        conn, typ=typ, faktura_id=faktura_id, waluta_rachunku=waluta_wyciagu(conn, wiersz[0])
+    )
+
+
+def uzupelnienie_wymaga_kursu_nbp(conn: sqlite3.Connection, pozycja_id: int) -> bool:
+    """Czy uzupełnienie różnicy dla przypisanej pary idzie przez kurs NBP. Para bez przypisania albo z już zapisaną
+    różnicą odmawia bez sieci, więc tu też zwraca `False`. Czyta tylko."""
+    para = conn.execute(
+        "SELECT data_waluty, rachunek_wlasny, faktura_sprzedazy_id, faktura_zakupu_id FROM wyciag_pozycja w "
+        "WHERE id = ? AND (faktura_sprzedazy_id IS NOT NULL OR faktura_zakupu_id IS NOT NULL) "
+        "AND NOT EXISTS (SELECT 1 FROM roznica_kursowa r WHERE r.pozycja_id = w.id)",
+        (pozycja_id,),
+    ).fetchone()
+    if para is None:
+        return False
+    sprzedaz = para[2] is not None
+    return roznice_kursowe.kurs_nbp_potrzebny(
+        conn,
+        typ="sprzedaz" if sprzedaz else "zakup",
+        faktura_id=para[2] if sprzedaz else para[3],
+        waluta_rachunku=waluta_wyciagu(conn, para[1]),
+    )
 
 
 def _znacznik_mpp_z_opisu(conn: sqlite3.Connection, opis: str, faktura_id: int) -> int | None:
@@ -2391,7 +2442,9 @@ def rozdziel_zaplate_zakupu(
 
 def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
     """Cofa rozdział zapłaty zakupu (`rozdziel_zaplate_zakupu`): kasuje przydziały i oddaje pozycję do przejrzenia.
-    Odmawia, gdy pozycja nie jest rozdzielona albo rozdział wszedł już do rozliczeń rozrachunków."""
+    Odmawia, gdy pozycja nie jest rozdzielona, gdy rozdział wszedł już do rozliczeń rozrachunków albo gdy pozycja ma
+    czynny dekret wpłaty (`bank.cofniecie_dekret_czynny`). Dekret czynny znaczy, że księgi już zdjęły dług tą wpłatą;
+    przydziały zdjęte teraz i ponowne domknięcie pod inną fakturą zaksięgowałyby ją drugi raz."""
     with transakcja(conn):
         przydzialy = conn.execute(
             "SELECT faktura_zakupu_id, kwota_grosze, zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup "
@@ -2411,6 +2464,20 @@ def cofnij_rozdzial_zakupu(conn: sqlite3.Connection, pozycja_id: int) -> None:
                 f"Zapłata id={pozycja_id} jest już rozliczona w księgach (rozrachunek). Cofnięcie rozdziału nie "
                 "zdejmuje tego rozliczenia, więc nie zostało wykonane.",
                 kod="bank.cofniecie_rozliczone",
+            )
+        dekret = conn.execute(
+            "SELECT d.id FROM wyciag_pozycja_dekret_wplaty AS l "
+            "JOIN dekret AS d ON d.id IN (l.dekret_id, l.dekret_roznicy_id) "
+            "WHERE l.pozycja_id = ? AND d.status = 'zatwierdzony' AND d.storno_do_dekretu_id IS NULL "
+            "ORDER BY d.id LIMIT 1",
+            (pozycja_id,),
+        ).fetchone()
+        if dekret is not None:
+            raise BankError(
+                f"Zapłata id={pozycja_id} ma czynny dekret wpłaty {dekret[0]}, więc księgi już zdjęły dług tą wpłatą "
+                "i rozdziału nie cofa się. Najpierw storno dekretu "
+                f"{dekret[0]} (`ksiegi dekret storno --dekret {dekret[0]} --data-ksiegowania RRRR-MM-DD`), potem cofnij rozdział.",
+                kod="bank.cofniecie_dekret_czynny",
             )
         conn.execute("DELETE FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ?", (pozycja_id,))
         dziennik.zapisz(

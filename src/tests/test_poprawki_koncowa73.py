@@ -31,14 +31,15 @@ def spolka(tmp_path: Path) -> inicjacja.WynikZalozenia:
 
 
 def _wpis_zakonczony(spolka: inicjacja.WynikZalozenia) -> int:
-    """Kontrola zakończona decyzją 15.03.2027, zapisana usługą (ta sama, co CLI i okno)."""
+    """Postępowanie zakończone decyzją 15.03.2027, zapisane usługą (ta sama, co CLI i okno). Decyzja kończy
+    postępowanie, a nie kontrolę."""
     conn = db.polacz(spolka.sciezka_bazy)
     try:
         kontekst = kontekst_testowy("rejestr kontroli podatkowej", nip=NIP_TESTOWY_SPOLKA)
         wpis = uslugi_postepowania.dodaj(
             conn,
             kontekst,
-            rodzaj="kontrola",
+            rodzaj="postepowanie",
             organ="Urząd Skarbowy testowy",
             podatek="VAT",
             okres_od="2026-09",

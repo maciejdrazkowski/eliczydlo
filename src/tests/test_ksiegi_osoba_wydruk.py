@@ -122,7 +122,7 @@ def test_baza_odmawia_dekretu_bez_osoby_nawet_poza_kodem(conn: sqlite3.Connectio
 
 
 def _zaksiegowane_dekrety(conn: sqlite3.Connection) -> None:
-    """45 dekretów po 100,00 zł, storno pierwszego, bilans otwarcia na końcu."""
+    """45 dekretów po 100,00 zł, storno pierwszego, bilans otwarcia zapisany na końcu z datą 1 stycznia."""
     _ustal_osobe(conn)
     for n in range(45):
         dziennik.zaksieguj(
@@ -164,10 +164,13 @@ def test_wydruk_dziennika_ma_numerowane_strony_i_sumy_ciagle(
     assert [s.numer for s in wydruk.strony] == [1, 2, 3]
     assert wydruk.strony[0].pierwsza and not wydruk.strony[1].pierwsza
 
-    # Każda strona przenosi sumę poprzedniej: 40 zapisów to 20 dekretów po 100,00 zł.
-    assert wydruk.strony[1].przeniesiona_wn == Decimal("2000.00")
-    assert wydruk.strony[2].przeniesiona_wn == Decimal("4000.00")
-    assert wydruk.strony[2].przeniesiona_ma == Decimal("4000.00")
+    # Każda strona przenosi sumę poprzedniej. Dziennik idzie według daty zaksięgowania, więc bilans otwarcia z 1 stycznia
+    # zajmuje dwa pierwsze zapisy, a do obrotów nie wchodzi. Strona 1 to bilans i 19 dekretów po 100,00 zł (1 900,00 zł),
+    # strona 2 to następne 20 dekretów (razem 3 900,00 zł).
+    assert [w.bilans_otwarcia for w in wydruk.strony[0].wiersze[:3]] == [True, True, False]
+    assert wydruk.strony[1].przeniesiona_wn == Decimal("1900.00")
+    assert wydruk.strony[2].przeniesiona_wn == Decimal("3900.00")
+    assert wydruk.strony[2].przeniesiona_ma == Decimal("3900.00")
 
 
 def test_suma_ciagla_na_ostatniej_stronie_rowna_zestawieniu(
@@ -212,11 +215,11 @@ def test_tekst_wydruku_oznacza_pierwsza_i_ostatnia_strone(
     assert "Suma ciągła za rok obrotowy: obroty Wn 4400.00, Ma 4400.00" in strony[2]
     assert "Data sporządzenia: 2028-01-10" in strony[0]
 
-    # Strona 2 niesie sumę przeniesioną z poprzedniej (20 dekretów) i przenoszoną dalej (40 dekretów),
-    # a jej pierwszy zapis to dekret 21, Wn 200: obroty Wn 2000 + 100 = 2100, Ma 2000.
+    # Strona 2 niesie sumę przeniesioną z poprzedniej (19 dekretów, bo bilans otwarcia nie wchodzi do obrotów)
+    # i przenoszoną dalej (39 dekretów). Jej drugi dekret to dekret 21, Wn 200: obroty Wn 2000 + 100 = 2100, Ma 2000.
     linie_strony_2 = strony[1].splitlines()
-    assert "Suma przeniesiona z poprzedniej strony: Wn 2000.00, Ma 2000.00" in linie_strony_2
-    assert "Suma przenoszona na następną stronę: Wn 4000.00, Ma 4000.00" in linie_strony_2
+    assert "Suma przeniesiona z poprzedniej strony: Wn 1900.00, Ma 1900.00" in linie_strony_2
+    assert "Suma przenoszona na następną stronę: Wn 3900.00, Ma 3900.00" in linie_strony_2
     assert (
         "21 | 2027-03-01 | 2027-03-01 | 200 | Wn | 100.00 | dekret 21 | Anna Testowa |  |  |  |  | 2100.00 | 2000.00"
         in linie_strony_2

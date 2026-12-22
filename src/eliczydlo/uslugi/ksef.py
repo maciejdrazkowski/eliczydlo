@@ -913,6 +913,16 @@ def _faktura_zakupu_do_pominiecia(
             f"Miesiąc {okres} jest zamknięty — decyzji o fakturze "
             f"{faktura['numer_faktury']} (id={faktura_id}) nie wolno teraz "
             "zmieniać. Otwórz miesiąc, jeśli to naprawdę ta decyzja.", kod="ksef.pominiecie_faktury_zakupu")
+    # Zapłaty z różnicą kursową już skutkują kosztem albo przychodem w KPiR według tego, czy faktura wchodzi
+    # do kosztu. Zmiana pominięcia przestawiałaby tę część netto, więc odmowa idzie przed zapisem.
+    if conn.execute(
+        "SELECT 1 FROM roznica_kursowa WHERE faktura_zakupu_id = ? LIMIT 1", (faktura_id,)
+    ).fetchone() is not None:
+        raise KsefError(
+            f"Faktura {faktura['numer_faktury']} (id={faktura_id}) ma zapłaty z różnicą kursową (art. 24c). Pominięcia "
+            "nie zmienia się przy takich zapłatach. Najpierw cofnij przypisanie zapłat (`bank cofnij-przypisanie`).",
+            kod="ksef.pominiecie_z_roznica_kursowa",
+        )
     # `fetchone` jest typowane jako `Any`. Jawne zawezenie tutaj,
     # nie u wolajacych: kazdy z nich odczytuje kolumny po nazwie i bez
     # tego dostawalby `Any`, ktore mypy przepuszcza wszedzie dalej.
