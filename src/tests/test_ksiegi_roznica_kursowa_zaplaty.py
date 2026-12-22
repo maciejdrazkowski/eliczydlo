@@ -35,6 +35,7 @@ from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.uslugi import ksiegi_dokumenty
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, wstaw_rachunek_wlasny_domyslny
+from tests.test_rejestr_vat_model import plik_xml_zakupu
 
 _START = date(2027, 1, 1)
 _KONIEC = date(2027, 12, 31)
@@ -79,7 +80,9 @@ def _faktura_zakupu_eur(
     brutto: str = "1230.00",
     kurs: str = "4,3100",
 ) -> int:
-    """Domyślnie faktura 1000,00 EUR netto i 230,00 EUR VAT z kursem NBP 4,3100 z dnia poprzedzającego."""
+    """Domyślnie faktura 1000,00 EUR netto i 230,00 EUR VAT z kursem NBP 4,3100 z dnia poprzedzającego.
+    Zakup z KSeF ma prawdziwy plik XML z P_16 = 2, bo bez pliku program odmawia odliczenia VAT."""
+    sciezka_xml = plik_xml_zakupu(conn, "zakup")
     cur = conn.execute(
         """
         INSERT INTO faktura_zakupu (
@@ -88,19 +91,19 @@ def _faktura_zakupu_eur(
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, hash_sha256_ksef,
             kurs_nbp, tabela_nbp, status_walidacji_xsd
         ) VALUES ('KSEF-EUR', 'FZ EUR/2027', '1111111111', 'Dostawca sp. j.', ?,
-                  ?, ?, ?, ?, ?, ?, ?, 'EUR', 'zakup.xml', 'hash-eur',
+                  ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, 'hash-eur',
                   ?, '173/A/NBP/2027', 'ok')
         """,
         (NIP_TESTOWY, _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(),
-         _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(), netto, vat, brutto, kurs),
+         _WYSTAWIENIE.isoformat(), _WYSTAWIENIE.isoformat(), netto, vat, brutto, sciezka_xml, kurs),
     )
     faktura_id = int(cur.lastrowid or 0)
     conn.execute(
         """
         INSERT INTO dokument (rodzaj, numer_dokumentu, sciezka, zrodlo, encja_typ, encja_id)
-        VALUES ('faktura_zakupu', 'FZ EUR/2027', 'zakup.xml', 'ksef', 'faktura_zakupu', ?)
+        VALUES ('faktura_zakupu', 'FZ EUR/2027', ?, 'ksef', 'faktura_zakupu', ?)
         """,
-        (faktura_id,),
+        (sciezka_xml, faktura_id),
     )
     conn.commit()
     return faktura_id
