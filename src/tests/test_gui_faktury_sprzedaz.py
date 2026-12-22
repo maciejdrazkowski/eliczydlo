@@ -302,10 +302,18 @@ def test_kreator_wykrywa_i_pokazuje_wznowienie_z_zalacznikiem_15(qtbot, watek_go
         "tryb_vat = 'zwolniony_113', brutto = '20000.00', status = 'robocza' WHERE id = ?",
         (_NABYWCA_NIP, szkic.id),
     )
+    # Pola nagłówka niedomyślne (data sprzedaży inna niż dziś i wystawienia, EUR, kraj DE, rodzaj vat_ue,
+    # usługa budowlana, FP, pośrednik WDT). Pozycja WDT, bo pośrednik okno wypełnia tylko przy stawce 0 WDT.
+    conn.execute(
+        "UPDATE faktura_sprzedazy SET data_wystawienia = '2026-08-20', data_sprzedazy = '2026-08-18', "
+        "waluta = 'EUR', nabywca_kod_kraju = 'DE', nabywca_rodzaj_id = 'vat_ue', usluga_budowlana = 1, "
+        "vat_ue_posrednik = 1, faktura_do_paragonu = 1 WHERE id = ?",
+        (szkic.id,),
+    )
     conn.execute(
         "INSERT INTO pozycja_faktury_sprzedazy (faktura_id, lp, nazwa, ilosc, jm, "
         "cena_netto, wartosc_netto, stawka_vat, kwota_vat, wartosc_brutto, zalacznik_15) "
-        "VALUES (?, 1, 'Laptop', '1', 'szt', '20000.00', '20000.00', 'zw', "
+        "VALUES (?, 1, 'Laptop', '1', 'szt', '20000.00', '20000.00', '0 WDT', "
         "'0.00', '20000.00', 1)",
         (szkic.id,),
     )
@@ -340,6 +348,15 @@ def test_kreator_wykrywa_i_pokazuje_wznowienie_z_zalacznikiem_15(qtbot, watek_go
     assert dialog._tabela_pozycji.rowCount() == 1
     checkbox = dialog._tabela_pozycji.cellWidget(0, kreator_modul._INDEKS_ZAL15).checkbox
     assert checkbox.isChecked() is True
+    # Pola nagłówka wracają ze szkicu, nie z wartości domyślnych (dziś, PLN, PL, nip, nie).
+    assert dialog._data_wystawienia.date().toString("yyyy-MM-dd") == "2026-08-20"
+    assert dialog._data_sprzedazy.date().toString("yyyy-MM-dd") == "2026-08-18"
+    assert dialog._pole_waluta.text() == "EUR"
+    assert dialog._pole_kraj_nabywcy.text() == "DE"
+    assert dialog._combo_rodzaj_id.currentText() == "vat_ue"
+    assert dialog._checkbox_usluga_budowlana.isChecked() is True
+    assert dialog._checkbox_fp.isChecked() is True
+    assert dialog._combo_posrednik.currentText() == "tak"
 
 def test_modal_9a_wymaga_zaznaczenia_checkboxa_przed_potwierdzeniem(qtbot):
     dialog = Modal9aDialog("Treść wyjaśnienia skutku dla użytkownika.")
