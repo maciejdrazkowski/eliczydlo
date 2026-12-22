@@ -1309,6 +1309,25 @@ def test_podpowiedz_reguly_na_szczegolach_trafia_mimo_innej_pisowni_nip(
     assert "Reguła zakupu dla NIP 1112223344 podpowiada wartości poniżej" in html
 
 
+@JDG
+def test_reprezentacja_na_szczegolach_jest_w_kpir(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
+    """Oznaczenie reprezentacji idzie przez `wymagaj_ksiege_podatkowej`, więc na księgach handlowych
+    formularz nie jest ofertą. W KPiR jest."""
+    wstaw_fakture_zakupu(baza_ksiegowa)
+    html = klient.get("/faktury-zakup/1?rok=2026").text
+    assert "Oznacz jako reprezentację" in html
+
+
+@SPOLKA
+def test_reprezentacja_na_szczegolach_nie_jest_oferta_dla_spolki(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna
+):
+    wstaw_fakture_zakupu(baza_ksiegowa)
+    odp = klient.get("/faktury-zakup/1?rok=2026")
+    assert odp.status_code == 200, odp.text
+    assert "Oznacz jako reprezentację" not in odp.text
+
+
 @pokrywa_mutacje("usun_regule_zakupu")
 @JDG
 def test_regula_usunieta_na_stronie_znika_i_zostawia_pelny_stan_w_dzienniku(
