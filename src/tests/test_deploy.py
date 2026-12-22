@@ -724,6 +724,18 @@ def test_instalator_kopiuje_wszystkie_pliki_systemd_i_weryfikuje_slice():
     assert "systemd-analyze verify $nazwy" in tekst
 
 
+def test_wydanie_serwera_czeka_na_zielony_tests_yml_dla_tego_commita():
+    """Ta sama bramka co w `instalator-windows.yml`: tag nie uruchamia `tests.yml`,
+    więc zadanie `wydanie` w `serwer.yml` sprawdza wynik tego biegu dla dokładnie tego commita.
+
+    MUTACJA-DOWOD: usunięcie bramki z zadania `wydanie` czerwieni ten test."""
+    wydanie = TEST_INSTALACJI.read_text(encoding="utf-8").split("\n  wydanie:\n", 1)[1]
+    assert "actions: read" in wydanie.split("    steps:", 1)[0]
+    assert wydanie.index("tests.yml/runs?head_sha=$GITHUB_SHA") < wydanie.index(
+        "- name: Pobranie repozytorium"
+    )
+
+
 def test_odinstalowanie_zatrzymuje_slice_przed_usunieciem_jednostek():
     tekst = (DEPLOY / "instaluj.sh").read_bytes().decode("utf-8")
     odinstaluj = tekst.split("\nodinstaluj() {\n", 1)[1].split("\n}\n", 1)[0]
