@@ -8,8 +8,10 @@ w katalogu eksportu. Odmowa (brak dowodu, zła data) nie zostawia wiersza.
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 
+from eliczydlo.core.config import Konfiguracja
 from tests.web.dane_ekranow import ROK, liczba
 from tests.web.dane_testowe import zasiej_kpir
 from tests.web.mapa_pokrycia import pokrywa_mutacje
@@ -92,3 +94,28 @@ def test_przychod_zla_data_odmawia_bez_wiersza(klient, konto, zegar, ustawienia,
 
     assert odp.status_code == 400
     assert _wiersze_przychodu(baza_ksiegowa) == []
+
+
+def test_przychod_od_pracodawcy_wymaga_potwierdzenia_9a(klient, konto, zegar, ustawienia, baza_ksiegowa, monkeypatch):
+    """Art. 9a ust. 3 ustawy o PIT: nabywca z listy pracodawców nie daje wiersza bez zaznaczonego potwierdzenia
+    (odmowa 400 przed zapisem). Z potwierdzeniem wiersz powstaje, a dziennik niesie ślad `potwierdzono_9a`."""
+    monkeypatch.setattr(Konfiguracja, "nip_pracodawcow", property(lambda _self: ["1111111111"]))
+    zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+    csrf = zaloguj(klient, zegar)
+
+    odp = klient.post("/ksiega/przychod", data=_dane(csrf, token="token-przychod-9a-bez-potwierdzenia"))
+
+    assert odp.status_code == 400, odp.text
+    assert _wiersze_przychodu(baza_ksiegowa) == []
+
+    odp = klient.post(
+        "/ksiega/przychod",
+        data=_dane(csrf, token="token-przychod-9a-z-potwierdzeniem", potwierdz_9a="on"),
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert len(_wiersze_przychodu(baza_ksiegowa)) == 1
+    (dane_po,) = baza_ksiegowa.execute(
+        "SELECT dane_po FROM dziennik_zdarzen WHERE operacja = 'ksiegowanie_przychodu' ORDER BY id DESC LIMIT 1"
+    ).fetchone()
+    assert json.loads(dane_po)["potwierdzono_9a"] is True
