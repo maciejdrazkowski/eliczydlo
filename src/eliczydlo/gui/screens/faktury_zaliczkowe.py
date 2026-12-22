@@ -381,11 +381,25 @@ class EkranFakturyZaliczkowej(QWidget):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             self._przycisk_wystaw.setEnabled(True)
             return
+        potwierdzono_9a = False
+        if podglad.ostrzezenie_9a:
+            # Ostrzeżenie art. 9a z podglądu idzie przed zleceniem: bez zgody zlecenia nie ma.
+            odpowiedz_9a = QMessageBox.question(
+                self,
+                "Art. 9a: kontrahent z listy pracodawców",
+                f"{podglad.ostrzezenie_9a}\n\nWystawić fakturę mimo ostrzeżenia? "
+                "Potwierdzasz art. 9a dopiero po ocenie zakresu usług.",
+            )
+            if odpowiedz_9a != QMessageBox.StandardButton.Yes:
+                self._przycisk_wystaw.setEnabled(True)
+                return
+            potwierdzono_9a = True
         self._kontekst.wyslij(
             self._watek,
             _POL_WYSTAW,
             potwierdzone_w_dialogu(self._watek, polecenia.wystaw_zaliczke_z_formularza),
             **zlecenie,
+            potwierdzono_9a=potwierdzono_9a,
             opis=f"Wystawienie {zlecenie['rodzaj']}.",
         )
 

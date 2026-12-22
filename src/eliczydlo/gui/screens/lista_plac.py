@@ -57,6 +57,7 @@ from eliczydlo.uslugi.place import (
     ListaPlac,
     PozycjaListy,
     UmowaPlacowa,
+    WynikEkwiwalentu,
     WynikNieobecnosci,
     czy_zaksiegowana,
 )
@@ -299,6 +300,8 @@ class _DodajNieobecnoscDialog(QDialog):
         self._czas_pracy.setPlaceholderText(f"RRRR-MM:tak:KWOTA;RRRR-MM:nie, {miesiecy} miesięcy przed należnością")
         self._podstawa_przejeta = QLineEdit()
         self._podstawa_przejeta.setPlaceholderText("tylko przy kontynuacji bez zapisanej podstawy: podstawa od płatnika, np. 5500,00")
+        self._dni_u_innych = QLineEdit()
+        self._dni_u_innych.setPlaceholderText("ile dni choroby u innych płatników w tym roku, 0 gdy żadnych")
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Umowa:", self._umowa)
@@ -306,6 +309,7 @@ class _DodajNieobecnoscDialog(QDialog):
         uklad_formularza.addRow("Do:", self._do)
         uklad_formularza.addRow("Przyczyna:", self._przyczyna)
         uklad_formularza.addRow("Odpowiedzi o czas pracy:", self._czas_pracy)
+        uklad_formularza.addRow("Dni u innych płatników w roku:", self._dni_u_innych)
         uklad_formularza.addRow("Podstawa przejęta od płatnika:", self._podstawa_przejeta)
         przyciski = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
@@ -325,6 +329,7 @@ class _DodajNieobecnoscDialog(QDialog):
                 ("do", not self._do.text().strip()),
                 ("przyczyna", self._przyczyna.currentData() is None),
                 ("odpowiedzi o czas pracy", not self._czas_pracy.text().strip()),
+                ("dni u innych płatników w roku", not self._dni_u_innych.text().strip()),
             )
         )
         if brakujace:
@@ -339,6 +344,7 @@ class _DodajNieobecnoscDialog(QDialog):
             "okres_do_tekst": self._do.text().strip(),
             "przyczyna": self._przyczyna.currentData(),
             "czas_pracy_tekst": self._czas_pracy.text().strip(),
+            "dni_u_innych_platnikow_tekst": self._dni_u_innych.text().strip(),
             "podstawa_przejeta_tekst": self._podstawa_przejeta.text().strip() or None,
         }
 
@@ -477,6 +483,18 @@ def _pokaz_wynik_nieobecnosci(parent: QWidget, wynik: WynikNieobecnosci) -> None
             "(art. 92 § 4 Kodeksu pracy): wpisz je przez zasiłek ZUS do RSA."
         )
     QMessageBox.information(parent, "Nieobecność na liście płac", tekst)
+
+
+def _pokaz_wynik_ekwiwalentu(parent: QWidget, wynik: WynikEkwiwalentu) -> None:
+    """Komunikat usługi po zapisie ekwiwalentu: dni, współczynnik i kwota. Program sam dolicza kwotę do brutto
+    pozycji tej umowy, więc wpisanie tam brutta z ekwiwalentem zapłaciłoby go dwa razy."""
+    QMessageBox.information(
+        parent,
+        "Ekwiwalent za urlop",
+        f"Zapisano ekwiwalent: {wynik.dni} dni, współczynnik {formatuj_kwote(wynik.wspolczynnik)}, "
+        f"kwota {formatuj_kwote(wynik.kwota)} zł.\n"
+        "Ta kwota wchodzi do brutto pozycji tej umowy sama. W polu brutto wpisz wynagrodzenie bez ekwiwalentu.",
+    )
 
 
 class EkranListaPlac(QWidget):
@@ -719,6 +737,14 @@ class EkranListaPlac(QWidget):
             # Zapis przeładowuje listy, umowy i wybraną listę; zasłona zdejmie się po nich.
             if id_polecenia == _POL_DODAJ_NIEOBECNOSC:
                 _pokaz_wynik_nieobecnosci(self, wynik)  # type: ignore[arg-type]
+            if id_polecenia == _POL_DODAJ_EKWIWALENT:
+                _pokaz_wynik_ekwiwalentu(self, wynik)  # type: ignore[arg-type]
+            if id_polecenia == _POL_DODAJ_EWIDENCJE:
+                QMessageBox.information(
+                    self,
+                    "Ewidencja czasu pracy",
+                    "Ewidencja czasu pracy zapisana na tej liście. Godziny wpisuje płatnik, program ich nie wylicza.",
+                )
             if id_polecenia == _POL_UTWORZ and isinstance(wynik, int):
                 self._zaznacz_po_utworzeniu = wynik
             self._pokaz()
