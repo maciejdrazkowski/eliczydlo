@@ -1306,6 +1306,7 @@ _KOLEJNOSC_OGNIW: tuple[str, ...] = (
     "rozliczenie skrzynka",
     "rozliczenie pulpit",
     "rozliczenie domknij",
+    "jpk nadwyzka-otwarcia",
     "jpk v7m",
 )
 
