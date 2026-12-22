@@ -230,3 +230,94 @@ def test_awaria_sieci_pokazuje_komunikat_i_pola_zostaja_puste(qtbot, watek_gotow
     assert "NIE POBRANO" in dialog._etykieta_nbp.text()
     assert dialog._kurs.text() == "" and dialog._tabela.text() == ""
     assert dialog._przycisk_nbp.isEnabled()
+
+
+# --- wiązanie przycisków i dat (R063#4) --------------------------------------------------------
+
+
+def test_przyciski_nbp_pobieraja_kurs_swojego_toru(qtbot, watek_gotowy, pomost_zadan):
+    """Klik „Pobierz z NBP" to kurs PIT z dnia wystawienia, klik „(VAT)" to kurs z dnia obowiązku. Ręcznie:
+    wystawienie 1.12 -> dzień kursu 30.11 -> 4,4732 (tabela 232); obowiązek 30.11 -> dzień kursu 27.11 -> 4,4673 (231)."""
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
+    dialog._data_wykonania.setDate(QDate(2026, 11, 30))
+    dialog._data_zaplaty.setDate(QDate(2026, 12, 4))
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._przycisk_nbp.click()
+
+    assert dialog._kurs.text() == "4,4732"
+    assert dialog._tabela.text() == "232/A/NBP/2026"
+    assert dialog._kurs_vat.text() == "" and dialog._tabela_vat.text() == ""
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._przycisk_nbp_vat.click()
+
+    assert dialog._kurs_vat.text() == "4,4673"
+    assert dialog._tabela_vat.text() == "231/A/NBP/2026"
+
+
+@pytest.mark.parametrize(
+    ("wykonania", "zaplaty", "wystawienia", "kurs", "tabela"),
+    [
+        # Obowiązek 30.11 (zapłata 30.11 wcześniej niż wykonanie 4.12): dzień kursu 27.11. Wystawienie 1.12
+        # dałoby dzień kursu 30.11, czyli 4,4732, więc wynik pokazuje, że liczy się obowiązek, a nie wystawienie.
+        (QDate(2026, 12, 4), QDate(2026, 11, 30), QDate(2026, 12, 1), "4,4673", "231/A/NBP/2026"),
+        # Obowiązek 30.11 (wykonanie 30.11, zapłata 4.12): dzień kursu 27.11, a wystawienie 1.12 nie decyduje.
+        (QDate(2026, 11, 30), QDate(2026, 12, 4), QDate(2026, 12, 1), "4,4673", "231/A/NBP/2026"),
+        # Obowiązek 1.12 (zapłata 1.12 wcześniej niż wykonanie 4.12): dzień kursu 30.11, czyli 4,4732.
+        # Liczenie z wykonania (4.12) szukałoby kursu z 3.12, którego nie ma w tabeli, więc wynik byłby inny.
+        (QDate(2026, 12, 4), QDate(2026, 12, 1), QDate(2026, 12, 4), "4,4732", "232/A/NBP/2026"),
+    ],
+)
+def test_kurs_vat_bierze_dzien_obowiazku_z_wczesniejszej_daty(
+    qtbot, watek_gotowy, pomost_zadan, wykonania, zaplaty, wystawienia, kurs, tabela
+):
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wykonania.setDate(wykonania)
+    dialog._data_zaplaty.setDate(zaplaty)
+    dialog._data_wystawienia.setDate(wystawienia)
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp("vat")
+
+    assert dialog._kurs_vat.text() == kurs
+    assert dialog._tabela_vat.text() == tabela
+    assert dialog._kurs.text() == "" and dialog._tabela.text() == ""
+
+
+def test_zmiana_daty_czysci_kurs_pit_i_vat(qtbot, watek_gotowy, pomost_zadan):
+    """Zmiana daty przez użytkownika (sygnał userDateChanged) czyści kurs i tabelę. `setDate` tego sygnału
+    nie emituje, więc test emituje go tak, jak robi to edycja pola."""
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp("pit")
+    assert dialog._kurs.text() == "4,4732"
+
+    dialog._data_wystawienia.setDate(QDate(2026, 11, 30))
+    dialog._data_wystawienia.userDateChanged.emit(QDate(2026, 11, 30))
+
+    assert dialog._kurs.text() == "" and dialog._tabela.text() == ""
+
+
+def test_odpowiedz_po_zmianie_daty_nie_wpisuje_kursu(qtbot, watek_gotowy, pomost_zadan):
+    """Użytkownik zmienia datę, zanim NBP odpowie na zapytanie o 1.12. Kurs dotyczy innego dnia, więc pola
+    zostają puste, a program prosi o ponowne pobranie. Zmiana jest w tym samym bloku co zlecenie, bo odpowiedź
+    przetwarza się dopiero w pętli zdarzeń."""
+    dialog, _ = _dialog(qtbot, watek_gotowy, pomost_zadan)
+    dialog._waluta.setText("EUR")
+    dialog._data_wystawienia.setDate(QDate(2026, 12, 1))
+
+    with qtbot.waitSignal(pomost_zadan.wynik_gotowy, timeout=5000):
+        dialog._pobierz_kurs_nbp("pit")
+        dialog._data_wystawienia.setDate(QDate(2026, 11, 30))
+        dialog._data_wystawienia.userDateChanged.emit(QDate(2026, 11, 30))
+
+    assert dialog._kurs.text() == "" and dialog._tabela.text() == ""
+    assert "zmieniły się" in dialog._etykieta_nbp.text()
+    assert dialog._przycisk_nbp.isEnabled()

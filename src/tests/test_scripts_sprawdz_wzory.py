@@ -8,10 +8,12 @@ policzone ręcznie z treści fikcyjnych stron.
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import json
 import subprocess
 import sys
+import urllib.error
 from collections.abc import Iterator
 from datetime import date
 from pathlib import Path
@@ -502,3 +504,28 @@ def test_zgloszenie_wariantow_crd_wymienia_wzory_i_stawki_vat() -> None:
     assert "art. 146ef ust. 2 ustawy o VAT" in tresc
     assert "do 31 października" in tresc
     assert "M.P." in tresc
+
+
+# --- Prawdziwe pobieranie: błędy sieci zamieniane na BladZrodla ---
+
+
+@pytest.mark.parametrize(
+    "blad",
+    [
+        urllib.error.URLError("brak odpowiedzi"),
+        urllib.error.HTTPError("https://example.invalid/dane", 503, "Usługa niedostępna", None, None),
+        TimeoutError("przekroczono czas"),
+        http.client.IncompleteRead(b"uciete"),
+    ],
+)
+def test_pobierz_zamienia_blad_sieci_na_blad_zrodla(monkeypatch: pytest.MonkeyPatch, blad: BaseException) -> None:
+    """Prawdziwe `_czujka.pobierz` (nie atrapa) zamienia każdy błąd `urlopen` na `BladZrodla`, z przyczyną w `__cause__`.
+    Zwykły timeout gov.pl nie wywraca całego biegu nieobsłużonym wyjątkiem."""
+
+    def urlopen_z_bledem(*_argumenty: object, **_jawne: object) -> None:
+        raise blad
+
+    monkeypatch.setattr(_czujka.urllib.request, "urlopen", urlopen_z_bledem)
+    with pytest.raises(_czujka.BladZrodla, match="nie udało się pobrać") as info:
+        _czujka.pobierz("https://example.invalid/dane")
+    assert info.value.__cause__ is blad

@@ -42,6 +42,7 @@ odpowiada wyłącznie na pytanie „co się działo i kiedy"."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Literal
@@ -119,7 +120,8 @@ class WpisHistorii:
     operacja: str
     encja: str
     encja_id: int | None
-    #: `False` dokładnie dla operacji z sufiksem `.nieudana`.
+    #: `False` dla operacji z sufiksem `.nieudana` i dla zakończenia zlecenia
+    #: zdalnego z wynikiem `blad` (patrz `_udana`).
     udana: bool
     zrodlo: str
     #: `Kontekst.reason` — po co operację zrobiono. Pusty, gdy nie podano.
@@ -170,9 +172,9 @@ def _warunki(filtr: FiltrHistorii) -> tuple[str, list[object]]:
         czesci.append("source = ?")
         parametry.append(filtr.zrodlo)
     if filtr.status == "nieudane":
-        czesci.append("operacja LIKE '%.nieudana'")
+        czesci.append(_NIEUDANA_SQL)
     elif filtr.status == "udane":
-        czesci.append("operacja NOT LIKE '%.nieudana'")
+        czesci.append(f"NOT {_NIEUDANA_SQL}")
 
     if not czesci:
         return "", parametry
@@ -181,6 +183,32 @@ def _warunki(filtr: FiltrHistorii) -> tuple[str, list[object]]:
 
 def _tekst(wartosc: object) -> str:
     return "" if wartosc is None else str(wartosc)
+
+
+#: Zakończenie zlecenia z okna zdalnego zapisuje wykonawca
+#: (`klienci/wykonawca_zdalny._zakoncz`) także po odmowie adaptera, pod tą
+#: samą nazwą operacji, z `dane_po.wynik` równym `blad`. Sufiks `.nieudana`
+#: go nie niesie, więc o nieudaności decyduje ten wynik. Tak zapisane wpisy
+#: są już w dzienniku, a dziennik nie jest przepisywany, więc odczyt liczy
+#: status z tego wyniku.
+_ZAKONCZENIE_ZDALNE = "zdalne.zakonczenie"
+_NIEUDANA_SQL = (
+    f"(operacja LIKE '%.nieudana' OR (operacja = '{_ZAKONCZENIE_ZDALNE}' "
+    "AND COALESCE(json_extract(dane_po, '$.wynik'), '') = 'blad'))"
+)
+
+
+def _udana(operacja: str, dane_po: str) -> bool:
+    """Ta sama reguła co `_NIEUDANA_SQL`, liczona po stronie Pythona."""
+    if operacja.endswith(".nieudana"):
+        return False
+    if operacja != _ZAKONCZENIE_ZDALNE or not dane_po:
+        return True
+    try:
+        dane = json.loads(dane_po)
+    except json.JSONDecodeError:
+        return True
+    return not (isinstance(dane, dict) and dane.get("wynik") == "blad")
 
 
 def _data_tekst(ts: str) -> str:
@@ -200,6 +228,7 @@ def _z_wiersza(wiersz: sqlite3.Row) -> WpisHistorii:
     ts = _tekst(wiersz["ts"])
     operacja = _tekst(wiersz["operacja"])
     encja_id = wiersz["encja_id"]
+    dane_po = _tekst(wiersz["dane_po"])
     return WpisHistorii(
         id=int(wiersz["id"]),
         ts=ts,
@@ -208,12 +237,12 @@ def _z_wiersza(wiersz: sqlite3.Row) -> WpisHistorii:
         operacja=operacja,
         encja=_tekst(wiersz["encja"]),
         encja_id=None if encja_id is None else int(encja_id),
-        udana=not operacja.endswith(".nieudana"),
+        udana=_udana(operacja, dane_po),
         zrodlo=_tekst(wiersz["source"]),
         powod=_tekst(wiersz["reason"]),
         command_id=_tekst(wiersz["command_id"]),
         dane_przed=_tekst(wiersz["dane_przed"]),
-        dane_po=_tekst(wiersz["dane_po"]),
+        dane_po=dane_po,
     )
 
 

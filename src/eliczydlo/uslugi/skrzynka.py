@@ -1502,6 +1502,9 @@ def _terminy_spolki(
     nieprzesuwane.extend(zdarzeniowe_nieprzesuwane)
     braki.extend(braki_zdarzen)
 
+    brak_jpk_vat = _brak_jpk_vat(cfg, conn, dzisiaj, koniec)
+    if brak_jpk_vat is not None:
+        braki.append(brak_jpk_vat)
     reguly = (*_reguly_jpk(cfg, conn, dzisiaj), *_reguly_dra(cfg, conn, dzisiaj))
     if koniec is not None:
         reguly = tuple(r for r in reguly if terminarz_model.regula_obowiazuje_do(r, dzisiaj, koniec))
@@ -1698,6 +1701,40 @@ def _termin_jpk_kpir(
         rok += 1
 
 
+def _okres_najblizszego_jpk(dzisiaj: date) -> str:
+    """Okres (RRRR-MM), za który płynie NAJBLIŻSZY nieminiony termin JPK_V7: miesiąc przed terminem."""
+    termin = najblizsze(
+        dzisiaj, reguly_cykliczne=(terminarz_model.REGULA_JPK_VAT,), terminy_jednorazowe=()
+    )[0]
+    return _okres_z_daty(termin.data_ustawowa.replace(day=1) - timedelta(days=1))
+
+
+def _brak_jpk_vat(
+    cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date, koniec: date | None
+) -> _BrakTerminu | None:
+    """Brak terminu JPK_V7, gdy profil nie rozstrzyga statusu VAT okresu najbliższego terminu.
+
+    `None`, gdy status jest znany (także wtedy, gdy VAT nie dotyczy) albo gdy reguła już minęła
+    po `koniec`. Zgadnięty miesięczny JPK_V7 byłby dokładnie tym, czego program nie wpisuje."""
+    okres = _okres_najblizszego_jpk(dzisiaj)
+    if podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia) is not None:
+        return None
+    if koniec is not None and not terminarz_model.regula_obowiazuje_do(
+        terminarz_model.REGULA_JPK_VAT, dzisiaj, koniec
+    ):
+        return None
+    return _BrakTerminu(
+        identyfikator=f"termin:jpk-vat-nieustalony:{okres}",
+        tytul=f"JPK_V7 za {okres} niepoliczalny: profil nie rozstrzyga statusu VAT",
+        zdanie=(
+            f"Profil podatkowy nie mówi, czy za {okres} firma jest czynnym podatnikiem VAT, a od tego "
+            "zależy, czy składa JPK_V7 i wpłatę VAT. Program nie wpisuje terminu zgadywanego."
+        ),
+        cel_nawigacji="Podatki i deklaracje",
+        naprawa=_NAPRAWA_PROFILU,
+    )
+
+
 def _reguly_jpk(
     cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date
 ) -> tuple[tuple[str, str], ...]:
@@ -1710,18 +1747,15 @@ def _reguly_jpk(
     albo regułę pliku z deklaracją kwartalną i jedyną wpłatą kwartału
     (art. 103 ust. 2 ustawy o VAT). Gdy metody z profilu wybrać się nie
     da (`None` tri-stanu), a firma była czynna, reguła JPK_V7 zostaje
-    z zastrzeżeniem z opisu — ukrycie obowiązku byłoby gorsze od pokazania
-    go ostrożnie (reguła twarda 5)."""
-    termin = najblizsze(
-        dzisiaj, reguly_cykliczne=(terminarz_model.REGULA_JPK_VAT,), terminy_jednorazowe=()
-    )[0]
-    pierwszy = termin.data_ustawowa.replace(day=1)
-    okres = _okres_z_daty(pierwszy - timedelta(days=1))
+    z zastrzeżeniem z opisu. Gdy status VAT okresu jest nieznany (`dotyczy` to `None`), reguły nie ma
+    wcale: zamiast terminu pokazuje się brak z naprawą profilu (`_brak_jpk_vat`), bo zgadnięty termin
+    to zgadywanie statusu (reguła twarda 5)."""
+    okres = _okres_najblizszego_jpk(dzisiaj)
     dotyczy = podatki_profil.jpk_dotyczy_okresu(cfg, conn, okres, cfg.data_rozpoczecia)
-    if dotyczy is False:
+    if dotyczy is None or dotyczy is False:
         return ()
     metoda = podatki_profil.jpk_kwartalny(conn, okres, cfg.data_rozpoczecia)
-    if dotyczy and metoda is True:
+    if metoda is True:
         regula = (
             terminarz_model.REGULA_JPK_V7K_KWARTAL
             if int(okres[5:7]) % 3 == 0
@@ -2647,7 +2681,7 @@ def _pozycje_pfron(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrz
                 f"Przy {wplata.etaty_zatrudnienia} etatach brakuje {wplata.brakujace_etaty} etatu do wskaźnika "
                 f"6 % osób niepełnosprawnych (art. 21 ust. 1). Kwota to {stawka} % przeciętnego wynagrodzenia "
                 f"z komunikatu GUS ({wplata.przecietne_wynagrodzenie} zł) razy brakujące etaty. "
-                "Wpłać i przepisz kwoty do deklaracji DEK-I-0 do dnia terminu."
+                f"Wpłać i przepisz kwoty do deklaracji DEK-I-0 do dnia terminu. {wplata.zastrzezenie}"
             ),
             termin=termin.data,
             termin_tekst=_termin_tekst(termin.data, dzisiaj),
@@ -2662,7 +2696,9 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
     rok = dzisiaj.year
     styczen = date(rok, 1, 1)
     obowiazkowy = place_zfss.obowiazek(place_kartoteka.etaty_w_okresie(conn, styczen, styczen), dzien=styczen)
-    if not place_kartoteka.zfss_dobrowolny(conn) and not obowiazkowy:
+    # Terminy rat wiążą tylko fundusz z mocy prawa. Fundusz na wniosek pracodawcy poniżej 50 etatów ich nie ma
+    # (art. 6 ust. 2a), więc nie tworzy pozycji terminowych nawet przy błędzie zestawienia.
+    if not obowiazkowy:
         return ()
     try:
         zestawienie = uslugi_place.zestawienie_zfss(conn, rok, dzisiaj=dzisiaj)
@@ -2691,7 +2727,7 @@ def _pozycje_zfss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
             for rata in raty
         )
     odpis = zestawienie.odpis
-    if odpis.kwota == 0:
+    if odpis.kwota == 0 or not odpis.terminy_ustawowe:
         return ()
     rozkład = (
         (date(rok, 5, 31), odpis.pierwsza_rata, "co najmniej 75 % odpisu do 31 maja (art. 6 ust. 2)"),
@@ -2843,11 +2879,13 @@ def _pozycje_likwidacji_bez_terminu(
 
 
 def _braki_toru_kpir(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -> list[_BrakTerminu]:
-    """Terminy toru KPiR, których program nie umie policzyć: brak JPK_PKPiR za rok, brak profilu na
+    """Terminy toru KPiR, których program nie umie policzyć: brak JPK_PKPiR za rok, brak statusu VAT dla JPK_V7,
+    brak profilu na
     zeznanie roczne i brak profilu na wpłatę zaliczki albo ryczałtu."""
     brak_wplaty = _wplaty_pit_i_ryczaltu(cfg, conn, dzisiaj)[1]
     braki = [
         _termin_jpk_kpir(cfg, conn, dzisiaj)[1],
+        _brak_jpk_vat(cfg, conn, dzisiaj, cfg.data_zakonczenia),
         _brak_zeznania(cfg, conn, dzisiaj, cfg.data_zakonczenia),
         None if brak_wplaty is None else _brak_wplaty(brak_wplaty),
     ]
@@ -3450,7 +3488,7 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
         udzial = uslugi_rachunek_vat.udzial_mpp_okresu(cfg, conn, okres)
         if udzial is None:
             continue
-        if udzial.p48_z_danych is not None:
+        if udzial.p48_z_danych is not None and udzial.naliczony is not None:
             # Zaległość z tego okresu zostaje, a udziału nie ma, bo deklaracja nie zgadza się z danymi. Pozycja może
             # więc nie znika po cichu, tylko mówi, co zrobić.
             pozycje.append(
@@ -5309,7 +5347,6 @@ def _pozycje_ioss(conn: sqlite3.Connection, dzisiaj: date) -> tuple[PozycjaSkrzy
         termin = terminarz_model.termin_ioss(rok, miesiac).data
         brak_wpisow = (
             not oss_sprzedaz.zestawienia_ioss(conn, rok, miesiac)
-            and not oss_sprzedaz.sprzedaz_ioss_na_fakturach(conn, rok, miesiac)
             and oss_sprzedaz.brak_sprzedazy_ioss(conn, rok, miesiac) is None
         )
         if brak_wpisow:

@@ -8,13 +8,17 @@ Odmowa dla spółki pada w adapterze, PRZED numeracją.
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QFormLayout,
     QGroupBox,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QVBoxLayout,
@@ -91,11 +95,13 @@ class EkranFakturyZaliczkowej(QWidget):
         self._zalacznik_15 = QCheckBox("Towar albo usługa z załącznika nr 15")
         self._zalacznik_15.setToolTip("Powyżej 15 000 zł brutto taka faktura ma obowiązkową podzieloną płatność (P_18A).")
         self._usluga_budowlana = QCheckBox("Usługa budowlana lub budowlano-montażowa")
+        self._usluga_art19a_5pkt4 = QCheckBox("Usługa z art. 19a ust. 5 pkt 4 (zaliczka jej nie przyjmuje)")
+        self._usluga_okresowa = QCheckBox("Usługa rozliczana w okresach (art. 14 ust. 1e PIT): tylko ROZ, wymaga daty sprzedaży")
         self._gtu = QLineEdit()
         self._gtu.setPlaceholderText("np. 12 albo 01,12 (puste: bez GTU)")
         self._tp = QCheckBox("Podmiot powiązany (oznaczenie TP)")
         self._termin = QLineEdit()
-        self._termin.setPlaceholderText("RRRR-MM-DD (tylko ROZ w księgach spółki)")
+        self._termin.setPlaceholderText("RRRR-MM-DD (ROZ; w spółce zawsze, przy art. 19a także w JDG)")
         self._zaliczki = QLineEdit()
         self._zaliczki.setPlaceholderText("numery ZAL po przecinku, np. ZAL/2026/1 (tylko ROZ)")
 
@@ -118,13 +124,15 @@ class EkranFakturyZaliczkowej(QWidget):
         formularz.addRow("Tryb VAT", self._tryb_vat)
         formularz.addRow("", self._zalacznik_15)
         formularz.addRow("", self._usluga_budowlana)
+        formularz.addRow("", self._usluga_art19a_5pkt4)
+        formularz.addRow("", self._usluga_okresowa)
         formularz.addRow("Kody GTU", self._gtu)
         formularz.addRow("", self._tp)
         formularz.addRow("Kwota otrzymanej zapłaty brutto (ZAL)", self._kwota_zaplaty)
         formularz.addRow("Stawka VAT zaliczki (ZAL)", self._stawka_zaliczki)
         formularz.addRow("Data otrzymania zapłaty (wymagana dla ZAL)", self._data_otrzymania)
         formularz.addRow("Zaliczki do rozliczenia (ROZ)", self._zaliczki)
-        formularz.addRow("Termin płatności (ROZ w spółce)", self._termin)
+        formularz.addRow("Termin płatności (ROZ; przy art. 19a wymagany też w JDG)", self._termin)
 
         self._przycisk_wystaw = QPushButton("Wystaw dokument")
         self._przycisk_wystaw.clicked.connect(self._wystaw)
@@ -151,7 +159,10 @@ class EkranFakturyZaliczkowej(QWidget):
     def _sekcja_wykonania(self) -> QGroupBox:
         """Zaliczka na całość zamówienia nie ma faktury ROZ; przychód powstaje w dniu wykonania. Tylko KPiR."""
         self._ksiegi_handlowe = prowadzi_ksiegi_handlowe(self._cfg)
-        self._wykonanie_zaliczka = QComboBox()
+        # Zaliczki jednego zamówienia zaznacza się razem; wybór kilku trafia do usługi jedną krotką, jak w CLI.
+        self._wykonanie_zaliczka = QListWidget()
+        self._wykonanie_zaliczka.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
+        self._wykonanie_zaliczka.setMaximumHeight(120)
         self._wykonanie_data = QLineEdit()
         self._wykonanie_data.setPlaceholderText("RRRR-MM-DD")
         self._przycisk_wykonanie = QPushButton("Zapisz przychód w KPiR")
@@ -160,7 +171,7 @@ class EkranFakturyZaliczkowej(QWidget):
         self._komunikat_wykonania.setWordWrap(True)
         sekcja = QGroupBox("Zamówienie wykonane, zaliczka pokryła całość")
         pola = QFormLayout(sekcja)
-        pola.addRow("Faktura zaliczkowa", self._wykonanie_zaliczka)
+        pola.addRow("Faktury zaliczkowe (zaznacz jedną albo kilka tego samego zamówienia)", self._wykonanie_zaliczka)
         pola.addRow("Dzień wykonania zamówienia", self._wykonanie_data)
         pola.addRow(self._przycisk_wykonanie)
         pola.addRow(self._komunikat_wykonania)
@@ -177,14 +188,22 @@ class EkranFakturyZaliczkowej(QWidget):
 
     def _pokaz_zaliczki(self, zaliczki) -> None:
         self._wykonanie_zaliczka.clear()
-        self._wykonanie_zaliczka.addItem("wybierz", None)
         for zaliczka in zaliczki:
-            self._wykonanie_zaliczka.addItem(zaliczka.numer, zaliczka.faktura_id)
+            pozycja = QListWidgetItem(zaliczka.numer)
+            pozycja.setData(Qt.ItemDataRole.UserRole, zaliczka.faktura_id)
+            self._wykonanie_zaliczka.addItem(pozycja)
 
     def _zapisz_wykonanie(self) -> None:
-        faktura_id = self._wykonanie_zaliczka.currentData()
-        if faktura_id is None:
-            pokaz_blad_domenowy(self, NieprawidloweDaneError("Wybierz fakturę zaliczkową.", kod="faktury.wykonanie_zaliczki"))
+        zaznaczone = tuple(
+            int(pozycja.data(Qt.ItemDataRole.UserRole))
+            for pozycja in (self._wykonanie_zaliczka.item(i) for i in range(self._wykonanie_zaliczka.count()))
+            if pozycja.isSelected()
+        )
+        if not zaznaczone:
+            pokaz_blad_domenowy(
+                self,
+                NieprawidloweDaneError("Wybierz co najmniej jedną fakturę zaliczkową.", kod="faktury.wykonanie_zaliczki"),
+            )
             return
         try:
             dzien = date.fromisoformat(self._wykonanie_data.text().strip())
@@ -201,7 +220,7 @@ class EkranFakturyZaliczkowej(QWidget):
             self._watek,
             _POL_WYKONANIE,
             polecenia.zaksieguj_wykonanie_zaliczki,
-            zaliczka_id=faktura_id,
+            zaliczki_ids=zaznaczone,
             data_wykonania=dzien,
             opis="Przychód z zaliczki w dniu wykonania zamówienia.",
         )
@@ -233,11 +252,14 @@ class EkranFakturyZaliczkowej(QWidget):
             "nabywca_adres_l2": self._adres_l2.text(),
             "tryb_vat": self._tryb_vat.currentText(),
             "usluga_budowlana": self._usluga_budowlana.isChecked(),
+            "usluga_art19a_5pkt4": self._usluga_art19a_5pkt4.isChecked(),
+            "usluga_okresowa": self._usluga_okresowa.isChecked(),
         }
         kwota_zaplaty = self._kwota_zaplaty.text() or None
         stawka = self._stawka_zaliczki.text() or None
         data_otrzymania = self._data_otrzymania.text() or None
         zaliczki = self._zaliczki.text()
+        termin = self._termin.text().strip()
         nabywca_nip = self._nip.text()
         self._zlecenie = {
             "rodzaj": rodzaj,
@@ -250,7 +272,7 @@ class EkranFakturyZaliczkowej(QWidget):
             "stawka": stawka,
             "data_otrzymania": data_otrzymania,
             "zaliczki": zaliczki,
-            "termin": self._termin.text().strip(),
+            "termin": termin,
             "gtu": self._gtu.text().strip(),
             "tp": self._tp.isChecked(),
         }
@@ -268,6 +290,7 @@ class EkranFakturyZaliczkowej(QWidget):
             stawka=stawka,
             data_otrzymania=data_otrzymania,
             zaliczki=zaliczki,
+            termin=termin,
             opis=f"Podgląd kwot {rodzaj}.",
         )
 
@@ -291,7 +314,8 @@ class EkranFakturyZaliczkowej(QWidget):
             return
         if id_polecenia == _POL_WYKONANIE:
             self._przycisk_wykonanie.setEnabled(True)
-            self._komunikat_wykonania.setText(f"Przychód z zaliczki {wynik.numer} zapisany w KPiR.")  # type: ignore[attr-defined]
+            numery = ", ".join(zaliczka.numer for zaliczka in wynik.zaliczki)  # type: ignore[attr-defined]
+            self._komunikat_wykonania.setText(f"Przychód z zaliczek {numery} zapisany w KPiR.")
             self._odswiez_zaliczki()
             return
         self._pokaz_wystawienie(wynik)
@@ -355,7 +379,13 @@ class EkranFakturyZaliczkowej(QWidget):
         self._pozycja_ilosc.setText(_ILOSC_Z_GORY)
         self._pozycja_jm.setText(_JM_Z_GORY)
         self._tryb_vat.setCurrentIndex(0)
-        for pole_wyboru in (self._zalacznik_15, self._usluga_budowlana, self._tp):
+        for pole_wyboru in (
+            self._zalacznik_15,
+            self._usluga_budowlana,
+            self._usluga_art19a_5pkt4,
+            self._usluga_okresowa,
+            self._tp,
+        ):
             pole_wyboru.setChecked(False)
 
     def _pokaz_potwierdzenie(self, wynik: object) -> None:

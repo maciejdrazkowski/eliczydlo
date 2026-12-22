@@ -22,6 +22,7 @@ from eliczydlo.gui.screens.remanenty import EkranRemanenty  # noqa: E402
 from eliczydlo.gui.watek_bazy import WatekBazy  # noqa: E402
 from eliczydlo.kpir import model as kpir_model  # noqa: E402
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot  # noqa: E402
+from tests.udawane_lacze_zdalne import WatekZdalnyTestowy  # noqa: E402
 
 ROK = 2027
 WPIS = date(2027, 7, 1)
@@ -176,3 +177,116 @@ def test_spis_z_ekranu_zapisuje_remanent_koncowy_na_dzien_wpisu(qtbot, tmp_path,
         conn.close()
     assert len(remanenty) == 1
     assert Decimal(remanenty[0][0]) == Decimal("4000")
+
+
+POPRAWIONA = date(2027, 6, 15)
+
+
+@pytest.fixture
+def uruchom_zdalny(qtbot, pomost_zadan, tmp_path):
+    """Okno pracuje na kopii z serwera: serwerem jest baza testu za udawanym łączem (jak w `test_gui_okno_zdalne.py`)."""
+    watki: list[WatekZdalnyTestowy] = []
+
+    def fabryka(*, z_wpisem: bool):
+        cfg = _cfg(tmp_path)
+        sciezka_bazy = tmp_path / "test.db"
+        conn_setup = db.polacz(sciezka_bazy)
+        db.migruj(conn_setup)
+        oznacz_podmiot(conn_setup)
+        if z_wpisem:
+            conn_setup.execute("INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, ?)", (WPIS.isoformat(),))
+            conn_setup.commit()
+        conn_setup.close()
+        watek = WatekZdalnyTestowy(cfg, sciezka_bazy)
+        pomost_zadan.sledz(watek)
+        with qtbot.waitSignal(watek.gotowy, timeout=60000):
+            watek.start()
+        watki.append(watek)
+        return cfg, watek
+
+    yield fabryka
+    for watek in watki:
+        watek.zatrzymaj()
+        watek.wait(30000)
+
+
+def _wpis_i_korekty_w_dzienniku(sciezka_bazy) -> tuple[str | None, int]:
+    conn = db.polacz(sciezka_bazy)
+    try:
+        wpis = conn.execute("SELECT data_wpisu_krs FROM przeksztalcenie").fetchone()
+        korekty = conn.execute(
+            "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?", ("przeksztalcenie.korekta",)
+        ).fetchone()[0]
+    finally:
+        conn.close()
+    return (wpis[0] if wpis is not None else None), korekty
+
+
+def test_korekta_wpisu_z_ekranu_po_potwierdzeniu_zmienia_date_w_bazie_lokalnie(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch
+):
+    """Przycisk „Popraw datę wpisu…” po dwóch potwierdzeniach (data w dialogu i pytanie): nowa data w tabeli,
+    a w dzienniku jeden wpis korekty."""
+    cfg, watek = uruchom_watek(z_wpisem=True)
+    ekran = _ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    _potwierdz_dialogi(monkeypatch, data_wpisu=POPRAWIONA)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran._przeksztalcenie._id(ekran_zakonczenia._POL_PRZ_KOREKTA)):
+        ekran._przeksztalcenie._przycisk_korekta.click()
+
+    assert _wpis_i_korekty_w_dzienniku(tmp_path / "test.db") == ("2027-06-15", 1)
+
+
+@pytest.mark.parametrize("odmowa", ["anulowany_dialog_daty", "nie_w_pytaniu"])
+def test_korekta_wpisu_bez_potwierdzenia_nie_zmienia_bazy_lokalnie(
+    qtbot, tmp_path, pomost_zadan, uruchom_watek, monkeypatch, odmowa
+):
+    cfg, watek = uruchom_watek(z_wpisem=True)
+    ekran = _ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    _potwierdz_dialogi(monkeypatch, data_wpisu=POPRAWIONA)
+    if odmowa == "anulowany_dialog_daty":
+        monkeypatch.setattr(ekran_zakonczenia._DialogDaty, "exec", lambda self: QDialog.DialogCode.Rejected)
+    else:
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+
+    ekran._przeksztalcenie._przycisk_korekta.click()
+    # Stan idzie za ewentualną korektą w tej samej kolejce wątku: gdyby korekta poszła, byłaby już w bazie.
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    assert _wpis_i_korekty_w_dzienniku(tmp_path / "test.db") == ("2027-07-01", 0)
+
+
+def test_korekta_wpisu_z_ekranu_po_potwierdzeniu_zmienia_date_na_serwerze(
+    qtbot, tmp_path, pomost_zadan, uruchom_zdalny, monkeypatch
+):
+    """To samo przez okno zdalne: korekta z `WYMAGAJA_POTWIERDZENIA` idzie na serwer po potwierdzeniu w dialogu."""
+    cfg, watek = uruchom_zdalny(z_wpisem=True)
+    ekran = _ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    _potwierdz_dialogi(monkeypatch, data_wpisu=POPRAWIONA)
+
+    with pomost_zadan.czekaj_na(qtbot, ekran._przeksztalcenie._id(ekran_zakonczenia._POL_PRZ_KOREKTA)):
+        ekran._przeksztalcenie._przycisk_korekta.click()
+
+    assert _wpis_i_korekty_w_dzienniku(tmp_path / "test.db") == ("2027-06-15", 1)
+
+
+@pytest.mark.parametrize("odmowa", ["anulowany_dialog_daty", "nie_w_pytaniu"])
+def test_korekta_wpisu_bez_potwierdzenia_nie_zmienia_serwera(
+    qtbot, tmp_path, pomost_zadan, uruchom_zdalny, monkeypatch, odmowa
+):
+    cfg, watek = uruchom_zdalny(z_wpisem=True)
+    ekran = _ekran(qtbot, cfg, watek)
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+    _potwierdz_dialogi(monkeypatch, data_wpisu=POPRAWIONA)
+    if odmowa == "anulowany_dialog_daty":
+        monkeypatch.setattr(ekran_zakonczenia._DialogDaty, "exec", lambda self: QDialog.DialogCode.Rejected)
+    else:
+        monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.No)
+
+    ekran._przeksztalcenie._przycisk_korekta.click()
+    _czekaj_na_stan(qtbot, pomost_zadan, ekran)
+
+    assert _wpis_i_korekty_w_dzienniku(tmp_path / "test.db") == ("2027-07-01", 0)

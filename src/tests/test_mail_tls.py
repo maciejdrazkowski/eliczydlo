@@ -115,6 +115,9 @@ class _Atrapa:
     def quit(self) -> tuple[int, bytes]:
         return (221, b"bye")
 
+    def close(self) -> None:
+        return None
+
 
 def _zamien_smtp(
     monkeypatch: pytest.MonkeyPatch,

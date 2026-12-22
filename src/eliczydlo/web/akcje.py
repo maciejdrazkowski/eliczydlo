@@ -81,10 +81,14 @@ def potwierdz(wpisane: str, fraza: str) -> None:
 @dataclass(frozen=True)
 class Wynik:
     """Wynik operacji z blokiem tekstu do skopiowania (np. tekst do ręcznego
-    wklejenia do config.toml), pokazywanym w `<pre>`."""
+    wklejenia do config.toml), pokazywanym w `<pre>`.
+
+    `ostrzezenia` mówi, że wynik niesie ostrzeżenia z zapisu. Widok wtedy nie przeładowuje się sam,
+    bo `HX-Refresh` zgubiłby ostrzeżenia, zanim ktoś je przeczyta."""
 
     linie: tuple[str, ...]
     blok: str = ""
+    ostrzezenia: bool = False
 
 
 def uruchom(
@@ -105,6 +109,7 @@ def uruchom(
     a nie 500. `odswiez` = adres widoku do przeładowania po zmianie.
     `odswiez_sam` (po udanej zmianie) przeładowuje widok sam, przez `HX-Refresh`,
     zamiast linku: lista, która zmieniła się przez tę operację, nie czeka na kliknięcie.
+    Gdy wynik niesie ostrzeżenia z zapisu (`Wynik.ostrzezenia`), przeładowania nie ma i zostaje link.
     Przeładowanie daje też formularzowi nowy token, więc po udanym zapisie kolejne wysłanie z innymi danymi
     jest nowym zapisem, a nie powtórką pierwszego. `odmowa_zwalnia_token` tylko dla tras, których odmowy
     padają przed pierwszym zapisem (zob. `operacje.jednorazowo`): poprawiony formularz z tym samym tokenem
@@ -116,8 +121,8 @@ def uruchom(
         def zrob() -> dict[str, object]:
             wynik = wykonaj(kon)
             if isinstance(wynik, Wynik):
-                return {"linie": list(wynik.linie), "blok": wynik.blok}
-            return {"linie": [wynik] if isinstance(wynik, str) else list(wynik)}
+                return {"linie": list(wynik.linie), "blok": wynik.blok, "ostrzezenia": wynik.ostrzezenia}
+            return {"linie": [wynik] if isinstance(wynik, str) else list(wynik), "ostrzezenia": False}
 
         wynik, stan = operacje.jednorazowo(
             kon.ust, operacja, token, zrob, odmowa_zwalnia_token=odmowa_zwalnia_token
@@ -136,7 +141,7 @@ def uruchom(
         },
         status_code=409 if stan == "w_toku" else 200,
     )
-    if odswiez_sam and odswiez and "blad" not in wynik and stan == "wykonano":
+    if odswiez_sam and odswiez and "blad" not in wynik and stan == "wykonano" and not wynik.get("ostrzezenia"):
         odpowiedz.headers["HX-Refresh"] = "true"
     return odpowiedz
 

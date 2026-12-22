@@ -20,7 +20,7 @@ from eliczydlo.place import fep as place_fep
 from eliczydlo.place import kartoteka
 from eliczydlo.uslugi import place as uslugi_place
 from eliczydlo.uslugi import zus as uslugi_zus
-from tests.test_zus_kedu_platnika import DZIS, _cfg, _lista, _lista_zatwierdzona, _stopa, _umowa, conn  # noqa: F401  (fixture)
+from tests.test_zus_kedu_platnika import DZIS, PESEL_ZLECENIUSZ, _cfg, _lista, _lista_zatwierdzona, _stopa, _umowa, conn  # noqa: F401  (fixture)
 
 
 def _fep_pozycji(conn, pozycja_id: int) -> str:
@@ -210,13 +210,16 @@ def test_znacznik_zleceniobiorcy_odmawia(tmp_path, conn, kontekst):
     assert _znacznik(conn, umowa_id) is None
 
 
-def test_znacznik_fep_nie_liczy_sie_zleceniobiorcy_tej_samej_osoby(tmp_path, conn, kontekst):
-    # Znacznik osoby z umową o pracę obejmuje od 1.11.2026 r. także jej umowę zlecenia (ta sama osoba, ten sam PESEL).
-    # Art. 36 ust. 1: FEP ma tylko pracownik. Ręcznie: 8000 zł × 1,5 % = 120,00 zł, i to tylko dla umowy o pracę.
+def test_znacznik_fep_nie_liczy_sie_zleceniobiorcy_innej_osoby(tmp_path, conn, kontekst):
+    # Znacznik pracownika nie obejmuje zlecenia innej osoby (inny PESEL). Zlecenie tej samej osoby jest odmową,
+    # patrz test_zlecenie_tej_samej_osoby_co_pracownik_odmawia_bez_zapisu. Art. 36 ust. 1: FEP ma tylko pracownik.
+    # Ręcznie: 8000 zł × 1,5 % = 120,00 zł, i to tylko dla umowy o pracę.
     cfg = _cfg(tmp_path)
     _stopa(cfg, conn, kontekst)
     umowa_o_prace = _umowa(cfg, conn, kontekst)
-    umowa_zlecenia = _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20")
+    umowa_zlecenia = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20"
+    )
     uslugi_place.ustaw_znacznik_fep(
         cfg, conn, kontekst=kontekst, umowa_id=umowa_o_prace, od_dnia_tekst="2026-11-01", podstawa="pod ziemią"
     )
@@ -396,3 +399,16 @@ def test_ponowny_wpis_znacznika_zeruje_dzien_konca(tmp_path, conn, kontekst):
     )
     assert _do_dnia(conn, umowa_id) == (None,)
     assert _znacznik(conn, umowa_id) == ("2026-11-01", "drugi")
+
+
+def test_zlecenie_tej_samej_osoby_co_pracownik_odmawia_bez_zapisu(tmp_path, conn, kontekst):
+    # Art. 8 ust. 2a u.s.u.s.: zlecenie zawarte z własnym pracownikiem nie jest w tym programie obsługiwane.
+    # Ta sama osoba (ten sam PESEL) z umową zlecenia nachodzącą na umowę o pracę to odmowa z kodem `place.nakladanie`
+    # i bez wiersza umowy zlecenia.
+    cfg = _cfg(tmp_path)
+    _stopa(cfg, conn, kontekst)
+    _umowa(cfg, conn, kontekst)
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _umowa(cfg, conn, kontekst, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20")
+    assert blad.value.kod == "place.nakladanie"
+    assert conn.execute("SELECT COUNT(*) FROM umowa_placowa WHERE rodzaj = 'umowa_zlecenia'").fetchone() == (0,)
