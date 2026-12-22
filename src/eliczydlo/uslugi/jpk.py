@@ -21,7 +21,7 @@ import sqlite3
 from decimal import Decimal
 from dataclasses import dataclass, replace
 from typing import Literal
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 import httpx
@@ -47,6 +47,7 @@ from eliczydlo.jpk.bramka import TrybAutoryzacji, WynikWysylkiJPK
 from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import rachunek_vat as uslugi_rachunek_vat
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
+from eliczydlo.podatki import momenty as podatki_momenty
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import vat_kasowy as podatki_vat_kasowy
 from eliczydlo.uslugi.wejscie import operacja
@@ -430,6 +431,49 @@ def _wymagaj_metody_miesiecznej(
         )
 
 
+def _wymagaj_zastapienia_odrzuconych(conn: sqlite3.Connection, okres: str) -> None:
+    """Brama okresu na wejściu do generatora i wysyłki JPK_V7M/V7K: faktura sprzedaży odrzucona przez KSeF
+    i niezastąpiona w okresie blokuje plik, bo sprzedaż zniknęłaby z deklaracji bez wyjaśnienia.
+
+    Okres to miesiąc daty sprzedaży, tak jak w `jpk.dane.zbierz`. Dwa przypadki z odrzuconej faktury:
+    - offline (`tryb_wystawienia = 'offline'`): faktura była w obiegu, czyli wysłana do KSeF i odrzucona przy
+      dosyłce. Ujęcie KPiR i rejestru VAT już powstało, więc zdjęcie go wymaga zastąpienia;
+    - online (`tryb_wystawienia = 'online'`): nic nie trafiło do ujęcia, ale numer z rejestru nie zniknie sam.
+    Zastąpienie to faktura z `zastepuje_fakture_id` wskazującym odrzuconą (`uslugi.faktury.odrzucone`). Odmowa
+    podaje numery i polecenie `faktury wystaw --zastepuje`, bez zgadywania skutku."""
+    # Okres liczy `podatki.momenty` dla sprzedaży (tak jak rejestr VAT). Online odrzucona nie ma wiersza rejestru,
+    # więc jej okres bierze się z tej samej funkcji, a nie z osobnej reguły.
+    kandydaci = conn.execute(
+        "SELECT f.id, f.numer, f.tryb_wystawienia, f.offline_przypadek, f.data_sprzedazy, f.data_wystawienia "
+        "FROM faktura_sprzedazy AS f "
+        "WHERE f.status = 'odrzucona' "
+        "AND NOT EXISTS (SELECT 1 FROM faktura_sprzedazy AS z WHERE z.zastepuje_fakture_id = f.id) "
+        "ORDER BY f.id"
+    ).fetchall()
+    rzedy = [
+        r for r in kandydaci
+        if podatki_momenty.okres_miesieczny(
+            date.fromisoformat(r[4] or r[5])
+        ) == okres
+    ]
+    if not rzedy:
+        return
+    numery = ", ".join(str(r[1]) for r in rzedy)
+    offline = [r[1] for r in rzedy if r[2] == "offline"]
+    opis_offline = (
+        f" Z nich {', '.join(str(n) for n in offline)} były w obiegu (offline, odrzucone przy dosyłce)."
+        if offline
+        else ""
+    )
+    raise VatJpkError(
+        f"Za {okres} jest odrzucona przez KSeF faktura bez zastępstwa: {numery}.{opis_offline} "
+        "JPK_V7M/V7K za ten okres nie powstaje, bo sprzedaż zniknęłaby z deklaracji bez wyjaśnienia.\n"
+        "CO ZROBIĆ: wystaw poprawioną fakturę z `eliczydlo faktury wystaw --zastepuje NUMER` dla każdej z nich, "
+        "potem wygeneruj JPK ponownie.",
+        kod="jpk.odrzucona_bez_zastepstwa",
+    )
+
+
 #: Tabela próby wysyłki: jedna dla JPK_V7M, druga dla JPK_V7K. Nazwa trafia
 #: do SQL, więc zbiór jest zamknięty w typie, a nie w ciągu znaków.
 TabelaProby = Literal["proba_wysylki_jpk", "proba_wysylki_jpk_v7k"]
@@ -731,6 +775,7 @@ def wyslij_v7m_i_zapisz(
             # Brama metody PRZED odczytem wiersza i próby: odmowa nie zostawia śladu,
             # a stan jest z okresu, nie z bieżącego statusu VAT.
             _wymagaj_metody_miesiecznej(conn, cfg, okres)
+            _wymagaj_zastapienia_odrzuconych(conn, okres)
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml FROM jpk_v7m_deklaracja WHERE okres = ?", (okres,)
@@ -977,6 +1022,7 @@ def wyslij_v7k_i_zapisz(
             # odmowa nie zostawia wiersza próby (nic nie wyszło) i jest
             # pierwszym, co użytkownik musi poprawić.
             _wymagaj_metody_kwartalnej(conn, cfg, okres)
+            _wymagaj_zastapienia_odrzuconych(conn, okres)
             conn.row_factory = sqlite3.Row
             wiersz = conn.execute(
                 "SELECT sciezka_xml FROM jpk_v7k_deklaracja WHERE okres = ?", (okres,)
@@ -1172,6 +1218,7 @@ def generuj_v7m(
     """
     with operacja(conn, kontekst):
         _wymagaj_metody_miesiecznej(conn, cfg, okres)
+        _wymagaj_zastapienia_odrzuconych(conn, okres)
         return jpk_v7m.generuj(
             conn,
             cfg,
@@ -1204,6 +1251,7 @@ def generuj_v7k(
     da — generator nie miałby czego składać."""
     with operacja(conn, kontekst):
         _wymagaj_metody_kwartalnej(conn, cfg, okres)
+        _wymagaj_zastapienia_odrzuconych(conn, okres)
         return jpk_v7k.generuj(
             conn,
             cfg,

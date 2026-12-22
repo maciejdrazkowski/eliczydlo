@@ -388,6 +388,88 @@ def test_v7m_generacja_odmawia_bez_metody_z_okresu(tmp_path, conn, kontekst):
     assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
 
 
+def _faktura_odrzucona(
+    conn: sqlite3.Connection, *, numer: str, nr_w_roku: int, tryb: str, offline_przypadek: str | None
+) -> int:
+    """Faktura sprzedaży sierpnia 2026 odrzucona przez KSeF, bez numeru KSeF. `tryb` to `online` albo `offline`."""
+    cur = conn.execute(
+        """
+        INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef, seria,
+            tryb_wystawienia, offline_przypadek
+        ) VALUES (
+            ?, 2026, ?, '2026-08-20', '2026-08-20',
+            '1122003017', '1111111111', 'Nabywca', 'ul. Testowa 2, Kraków',
+            'vat', '1000.00', '230.00', '1230.00', 'odrzucona', NULL, 'FV',
+            ?, ?
+        )
+        """,
+        (numer, nr_w_roku, tryb, offline_przypadek),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def test_v7m_odmawia_przy_odrzuconej_online_bez_zastapienia(tmp_path, conn, kontekst):
+    """Online odrzucona faktura sierpnia nie ma wiersza rejestru VAT, więc sprzedaż nie wchodzi do JPK. Bez zastąpienia
+    plik odmawia z numerem i poleceniem `faktury wystaw --zastepuje`. Bez poprawki JPK powstawał bez wyjaśnienia."""
+    cfg = _cfg(tmp_path)
+    _faktura_odrzucona(conn, numer="FV/2026/21", nr_w_roku=21, tryb="online", offline_przypadek=None)
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/21" in str(info.value)
+    assert "faktury wystaw --zastepuje" in str(info.value)
+    assert "był w obiegu" not in str(info.value)
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 0
+
+
+def test_v7m_odmawia_przy_odrzuconej_offline_w_obiegu_i_nazywa_ja(tmp_path, conn, kontekst):
+    """Faktura offline (`awaria`) była w obiegu: w KPiR i rejestrze VAT od wystawienia, a dosyłka ją odrzuciła.
+    Zdjęcie ujęcia wymaga zastąpienia, więc odmowa nazywa ją osobno jako "w obiegu". Bez tego rozróżnienia
+    komunikat nie mówił, że ujęcie już jest w księgach."""
+    cfg = _cfg(tmp_path)
+    _faktura_odrzucona(conn, numer="FV/2026/22", nr_w_roku=22, tryb="offline", offline_przypadek="awaria")
+
+    with pytest.raises(VatJpkError) as info:
+        uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert info.value.kod == "jpk.odrzucona_bez_zastepstwa"
+    assert "FV/2026/22" in str(info.value)
+    assert "offline, odrzucone przy dosyłce" in str(info.value)
+
+
+def test_v7m_przechodzi_gdy_odrzucona_ma_zastepstwo(tmp_path, conn, kontekst):
+    """Faktura zastępcza wskazuje odrzuconą przez `zastepuje_fakture_id`. Ta odrzucona nie blokuje JPK, bo jej
+    sprzedaż przeszła do zastępczej. Bez poprawki zastępcza nie była brana pod uwagę przy bramce."""
+    cfg = _cfg(tmp_path)
+    _przygotuj_kpir(conn)
+    _zapisz_nadwyzke_otwarcia_testu(conn, "2026-08", Decimal("0"))
+    odrzucona = _faktura_odrzucona(conn, numer="FV/2026/23", nr_w_roku=23, tryb="online", offline_przypadek=None)
+    conn.execute(
+        """INSERT INTO faktura_sprzedazy (
+            numer, rok, nr_w_roku, data_wystawienia, data_sprzedazy,
+            sprzedawca_nip, nabywca_nip, nabywca_nazwa, nabywca_adres,
+            tryb_vat, netto, vat, brutto, status, nr_ksef, seria, zastepuje_fakture_id
+        ) VALUES (
+            'FV/2026/24', 2026, 24, '2026-08-21', '2026-08-20',
+            '1122003017', '1111111111', 'Nabywca', 'ul. Testowa 2, Kraków',
+            'vat', '1000.00', '230.00', '1230.00', 'przyjeta', 'KSEF-ZASTEPCZA', 'FV', ?
+        )""",
+        (odrzucona,),
+    )
+    conn.commit()
+    _ksieguj_sprzedaz(conn, odrzucona, data=date(2026, 8, 20), netto="1000.00")
+
+    uslugi_jpk.generuj_v7m(cfg, conn, "2026-08", kontekst=kontekst)
+
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_deklaracja").fetchone()[0] == 1
+
+
 def test_v7m_generacja_przy_zmianie_czestotliwosci_w_miesiacu_nazywa_przyczyne(
     tmp_path, conn, kontekst
 ):
