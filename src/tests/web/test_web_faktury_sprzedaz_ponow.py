@@ -208,3 +208,56 @@ def test_podsumowanie_zadania_pokazuje_plan_do_wznowienia_tylko_gdy_plan_zostal(
         podsumowania_zadan.podsumuj("ksef_ponow_wysylke", {"wynik": {**wynik, "plan_do_wznowienia": None}})
     )
     assert "Plan cykliczny" not in bez_planu
+
+
+TOKEN_ZAMKNIJ = "token-zamknij-0123456789abcdef"
+
+
+@pokrywa_mutacje("zamknij_szkic_nie_do_ponowienia")
+def test_zamkniecie_szkicu_bez_frazy_nic_nie_zleca(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    """Zamknięcie szkicu po próbie odrzuca fakturę, więc strona wymaga pisemnej frazy z numerem i środowiskiem próby.
+    Bez frazy odmowa przed kolejką: nic nie zlecone, faktura w tym samym stanie."""
+    faktura_id = _szkic_z_zamknieta_proba(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+    stan_przed = wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id)
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/zamknij-szkic",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_ZAMKNIJ,
+            "uzasadnienie": "sprawdzono w aplikacji KSeF",
+            "potwierdzenie": "tak",
+        },
+    )
+
+    assert odp.status_code == 400
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan WHERE rodzaj = 'ksef_zamknij_szkic'") == [(0,)]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == stan_przed
+
+
+@pokrywa_mutacje("zamknij_szkic_nie_do_ponowienia")
+def test_zamkniecie_szkicu_z_fraza_zleca_zadanie_workerowi(
+    klient, csrf_sesji, ustawienia, baza_ksiegowa, wysylki, monkeypatch
+):
+    """Z pisemną frazą strona zleca zadanie `ksef_zamknij_szkic` z uzasadnieniem i potwierdzeniem. Odpytanie KSeF
+    idzie w workerze, nie tutaj: w kolejce jest jedno zadanie, a faktura jeszcze nie jest odrzucona."""
+    faktura_id = _szkic_z_zamknieta_proba(baza_ksiegowa, ustawienia.cfg, wysylki, monkeypatch)
+    numer = wiersze(baza_ksiegowa, "SELECT numer FROM faktura_sprzedazy WHERE id = ?", faktura_id)[0][0]
+    fraza = f"ZAMKNIJ SZKIC TEST {numer}"
+
+    odp = klient.post(
+        f"/faktury-sprzedaz/{faktura_id}/zamknij-szkic",
+        data={
+            "csrf": csrf_sesji,
+            "token_operacji": TOKEN_ZAMKNIJ,
+            "uzasadnienie": "sprawdzono w aplikacji KSeF",
+            "potwierdzenie": fraza,
+        },
+    )
+
+    assert odp.status_code == 200
+    assert wiersze(baza_ksiegowa, "SELECT COUNT(*) FROM kolejka_zadan WHERE rodzaj = 'ksef_zamknij_szkic'") == [(1,)]
+    assert wiersze(baza_ksiegowa, "SELECT status FROM faktura_sprzedazy WHERE id = ?", faktura_id) == [("robocza",)]
+    assert len(wysylki) == 1, "zlecenie zamknięcia nie wysyła faktury"

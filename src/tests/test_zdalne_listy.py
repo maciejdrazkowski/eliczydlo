@@ -88,6 +88,7 @@ ZAPISY_OKNA = frozenset(
         "odwiaz_dokument_z_encja",
         "przyjmij_srodek_trwaly",
         "odrzuc_numer_zajety",
+        "zamknij_szkic_nie_do_ponowienia",
         "rozstrzygnij_probe_ksef",
         "rozstrzygnij_probe_ksef_recznie",
         "sprawdz_integralnosc_bazy",

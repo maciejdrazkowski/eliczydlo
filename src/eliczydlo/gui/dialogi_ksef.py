@@ -631,6 +631,55 @@ class PotwierdzeniePonowieniaDialog(OknoPotwierdzenia):
         )
 
 
+class ZamknijSzkicDialog(QDialog):
+    """Zamknięcie szkicu po próbie, której nie da się ponowić. Odrzuca fakturę z powodem, więc dialog wymaga
+    uzasadnienia i pisemnej frazy z numerem i środowiskiem próby. Przycisk czeka, aż oba pola będą wpisane.
+    Odpytanie KSeF i decyzję podejmuje usługa, nie dialog: dialog tylko zbiera i pokazuje skutek."""
+
+    def __init__(self, numer: str, srodowisko: str, fraza: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._fraza = fraza
+        self.setWindowTitle(f"Zamknij szkic: {numer}")
+        uklad = QVBoxLayout(self)
+        skutki = QLabel(
+            f"Faktura {numer} zostanie odrzucona z powodem i nie wejdzie do obrotu. Zastępczą wystawia się osobno.\n"
+            f"Środowisko próby: {srodowisko.upper()}. Przed zamknięciem program zapyta KSeF o każdą próbę tego szkicu.\n"
+            "Gdy KSeF zna fakturę, nie odpowiada albo od próby nie minęło 30 minut, nic nie zostanie zapisane."
+        )
+        skutki.setWordWrap(True)
+        uklad.addWidget(skutki)
+        if srodowisko == "prod":
+            uklad.addWidget(QLabel("Środowisko produkcyjne: zamknięcie dotyczy produkcyjnego KSeF."))
+
+        formularz = QFormLayout()
+        self._pole_uzasadnienie = QLineEdit()
+        self._pole_uzasadnienie.setPlaceholderText("co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić")
+        self._pole_fraza = QLineEdit()
+        self._pole_fraza.setPlaceholderText(fraza)
+        formularz.addRow("Uzasadnienie:", self._pole_uzasadnienie)
+        formularz.addRow("Potwierdzenie:", self._pole_fraza)
+        uklad.addLayout(formularz)
+
+        self._przyciski = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setText("Zamknij szkic")
+        self._przyciski.accepted.connect(self.accept)
+        self._przyciski.rejected.connect(self.reject)
+        uklad.addWidget(self._przyciski)
+
+        self._pole_uzasadnienie.textChanged.connect(self._odswiez)
+        self._pole_fraza.textChanged.connect(self._odswiez)
+        self._odswiez()
+
+    def _odswiez(self, *_argumenty: object) -> None:
+        gotowe = bool(self.uzasadnienie()) and self._pole_fraza.text().strip() == self._fraza
+        self._przyciski.button(QDialogButtonBox.StandardButton.Ok).setEnabled(gotowe)
+
+    def uzasadnienie(self) -> str:
+        return self._pole_uzasadnienie.text().strip()
+
+
 #: Przypadki trybu offline, które okno proponuje (art. 106ne, 106ng, 106nh ustawy o VAT);
 #: usługa sprawdza wybór i odmawia zamiast zgadywać.
 _PRZYPADKI_OFFLINE_OKNO: tuple[tuple[str, str], ...] = (

@@ -79,6 +79,9 @@ class WierszFaktury:
     #: Szkic, którego ostatnia próba wysyłki została zamknięta jako „nie doszła” (wynik `WYNIK_NIE_DOSZLA`).
     #: Tylko taki szkic można wysłać ponownie tą samą treścią. Okno i strona pokazują akcję wyłącznie wtedy.
     ponowienie_mozliwe: bool = False
+    #: Szkic po próbie, który można zamknąć jako odrzucony (`faktury zamknij-szkic`): robocza, online, bez numeru KSeF,
+    #: ostatnia próba otwarta albo zamknięta jako „nie doszła”.
+    zamkniecie_mozliwe: bool = False
     #: Środowisko ostatniej próby tej faktury (`proba_wysylki_ksef.srodowisko`). Ponowienie idzie tam, a potwierdzenie
     #: na stronie i w oknie je nazywa. None, gdy faktura nie była wysyłana.
     srodowisko_proby: str | None = None
@@ -99,6 +102,14 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             ) = ?
         ) AS ponowienie_mozliwe,
         (
+            f.status = 'robocza' AND f.nr_ksef IS NULL AND f.tryb_wystawienia = 'online'
+            AND EXISTS (SELECT 1 FROM proba_wysylki_ksef AS p WHERE p.faktura_id = f.id)
+            AND (
+                SELECT p.zakonczono_ts IS NULL OR p.wynik = ? FROM proba_wysylki_ksef AS p
+                WHERE p.faktura_id = f.id ORDER BY p.id DESC LIMIT 1
+            )
+        ) AS zamkniecie_mozliwe,
+        (
             SELECT p.srodowisko FROM proba_wysylki_ksef AS p
             WHERE p.faktura_id = f.id ORDER BY p.id DESC LIMIT 1
         ) AS srodowisko_proby
@@ -106,7 +117,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
         WHERE f.rok = ?
         ORDER BY f.nr_w_roku DESC
         """,
-        (ksef_proba.WYNIK_NIE_DOSZLA, rok),
+        (ksef_proba.WYNIK_NIE_DOSZLA, ksef_proba.WYNIK_NIE_DOSZLA, rok),
     ).fetchall()
     return tuple(
         WierszFaktury(
@@ -131,6 +142,7 @@ def faktury_roku(conn: sqlite3.Connection, rok: int) -> tuple[WierszFaktury, ...
             srodowisko_offline=w["srodowisko_offline"],
             seria=w["seria"],
             ponowienie_mozliwe=bool(w["ponowienie_mozliwe"]),
+            zamkniecie_mozliwe=bool(w["zamkniecie_mozliwe"]),
             srodowisko_proby=w["srodowisko_proby"],
         )
         for w in wiersze

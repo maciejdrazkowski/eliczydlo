@@ -1594,6 +1594,8 @@ def _strona_szczegolow(
         "bez_kursu": w.potrzebuje_kursu,
         "srodowisko_offline": w.srodowisko_offline,
         "ponowienie": w.ponowienie_mozliwe,
+        "zamkniecie": w.zamkniecie_mozliwe,
+        "srodowisko_proby": w.srodowisko_proby,
     }
     tor_ksiegi = dostepny(TOR_KSIEGI_HANDLOWE, kon.cfg)
     rok_widoku = str(rok) if rok is not None else str(kon.rok_biezacy)
@@ -1625,6 +1627,8 @@ def _strona_szczegolow(
             "token_rodzaj_zal15": operacje.nowy_token(),
             "token_ponow": operacje.nowy_token(),
             "fraza_ponowienia": fraza_ponowienia(w.srodowisko_proby or "", w.numer),
+            "token_zamknij": operacje.nowy_token(),
+            "fraza_zamkniecia": polecenia.fraza_zamkniecia_szkicu(w.srodowisko_proby or "", w.numer),
         },
         status=status,
     )
@@ -1812,6 +1816,46 @@ def ponow_wysylke(
                 "ksef_ponow_wysylke",
                 {"faktura_id": faktura_id},
                 kontekst=kon.kontekst(f"strona: ponowienie wysyłki faktury {w.numer} ({srodowisko_proby})"),
+            )
+        except KolejkaError as blad:
+            status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400
+            return fragment_zadania(request, None, blad=str(blad), status=status)
+    return fragment_zadania(request, zadanie)
+
+
+@router.post("/faktury-sprzedaz/{faktura_id}/zamknij-szkic")
+def zamknij_szkic(
+    request: Request,
+    faktura_id: int,
+    token_operacji: str = Form(""),
+    uzasadnienie: str = Form(""),
+    potwierdzenie: str = Form(""),
+) -> Response:
+    """Zamknięcie szkicu po próbie, której nie da się ponowić: ta sama usługa co `faktury zamknij-szkic` i okno.
+    Strona nie ma sieci, więc odpytanie KSeF idzie ZLECENIEM workerowi (rodzaj `ksef_zamknij_szkic`). Dostępność,
+    uzasadnienie i pisemne potwierdzenie sprawdza PRZED kolejką: odmowa nic nie zleca."""
+    token = operacje.sprawdz_token(token_operacji)
+    with otworz(request, EKRAN) as kon:
+        w = _wiersz_faktury(kon, faktura_id)
+        if not w.zamkniecie_mozliwe:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Faktura {w.numer} nie jest szkicem po próbie, której nie da się ponowić, więc nie ma czego zamknąć.",
+            )
+        if not uzasadnienie.strip():
+            raise HTTPException(
+                status_code=400,
+                detail="Wpisz uzasadnienie: co sprawdzono w aplikacji KSeF i dlaczego szkicu nie da się ponowić.",
+            )
+        srodowisko_proby = w.srodowisko_proby or ""
+        sprawdz_potwierdzenie(potwierdzenie, polecenia.fraza_zamkniecia_szkicu(srodowisko_proby, w.numer))
+        try:
+            zadanie = kolejka.zlec(
+                kon.conn,
+                token,
+                "ksef_zamknij_szkic",
+                {"faktura_id": faktura_id, "uzasadnienie": uzasadnienie.strip(), "potwierdzono": True},
+                kontekst=kon.kontekst(f"strona: zamknięcie szkicu {w.numer} ({srodowisko_proby})"),
             )
         except KolejkaError as blad:
             status = 409 if blad.kod == "kolejka.konflikt_tokenu" else 400

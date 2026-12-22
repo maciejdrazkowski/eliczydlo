@@ -128,6 +128,16 @@ _DOKONCZ_KSIEGOWANIE = (
 )
 
 
+def _ksef_zamknij_szkic(wynik: dict[str, Any]) -> list[str]:
+    """Zamknięty szkic po próbie: faktura odrzucona z powodem, a zastępcza tą samą drogą co w CLI."""
+    r = wynik.get("rozstrzygniecie") or {}
+    numer = tekst(r.get("numer"))
+    return [
+        f"Szkic {numer} zamknięty jako odrzucony z powodem. Faktura nie jest w obrocie.",
+        "Dowód: wpis faktura_szkic_zamkniety w dzienniku zdarzeń.",
+    ]
+
+
 def _ksef_rozstrzygnij_probe(wynik: dict[str, Any]) -> list[str]:
     r = wynik.get("rozstrzygniecie") or {}
     numer, powod = tekst(r.get("numer")), tekst(r.get("powod"))
@@ -482,6 +492,7 @@ PODSUMOWANIA: dict[str, Podsumowanie] = {
     "ksef_ponow_wysylke": _ksef_ponow_wysylke,
     "ksef_pull": _ksef_pull,
     "ksef_rozstrzygnij_probe": _ksef_rozstrzygnij_probe,
+    "ksef_zamknij_szkic": _ksef_zamknij_szkic,
     "ksef_wniosek_certyfikat": _ksef_wniosek_certyfikat,
     "faktura_wystaw": _faktura_wystaw,
     "faktura_zaliczkowa": _faktura_wystaw,

@@ -2550,6 +2550,12 @@ def rozstrzygnij_probe_ksef_recznie(
     )
 
 
+def fraza_zamkniecia_szkicu(srodowisko: str, numer: str) -> str:
+    """Pisemne potwierdzenie zamknięcia szkicu po próbie: okno, strona i CLI budują ten sam napis. Nazywa
+    środowisko próby, bo dla `prod` to decyzja o produkcyjnym numerze faktury."""
+    return f"ZAMKNIJ SZKIC {srodowisko.upper()} {numer}"
+
+
 def zamknij_szkic_nie_do_ponowienia(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
