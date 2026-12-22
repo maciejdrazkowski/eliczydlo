@@ -57,11 +57,35 @@ def test_podpis_oddaje_rodzaj_zarzadu_jako_wartosc_z_usługi(qtbot) -> None:
     dialog.findChild(QLineEdit, "podpis_podpisal").setText("Testowy Prezes")
     dialog.findChild(QLineEdit, "podpis_dzien").setText("2027-03-15")
     dialog.findChild(QLineEdit, "podpis_dzialalnosc_dzien").setText("")
-    wartosci = dialog.wartosci()
-    assert wartosci["zarzad"] == "wieloosobowy"
-    assert wartosci["podpisal"] == "Testowy Prezes"
-    assert wartosci["dzien"] == "2027-03-15"
-    assert wartosci["dzialalnosc_dzien"] == ""
+    dialog.findChild(QLineEdit, "podpis_badanie_firma").setText("Audyt Testowy sp. z o.o.")
+    dialog.findChild(QLineEdit, "podpis_badanie_umowa_dzien").setText("2027-02-01")
+    dialog.findChild(QPlainTextEdit, "podpis_czlonkowie").setPlainText("Jan Kowalski: oswiadczenie")
+    # Wszystkie siedem kluczy: to ten słownik czyta usługa przez `**dialog.wartosci()`.
+    assert dialog.wartosci() == {
+        "podpisal": "Testowy Prezes",
+        "dzien": "2027-03-15",
+        "dzialalnosc_dzien": "",
+        "badanie_firma": "Audyt Testowy sp. z o.o.",
+        "badanie_umowa_dzien": "2027-02-01",
+        "zarzad": "wieloosobowy",
+        "czlonkowie_tekst": "Jan Kowalski: oswiadczenie",
+    }
+
+
+def test_podpis_wraca_z_zapisanymi_polami(qtbot) -> None:
+    # Zapisany podpis otwiera dialog ze wszystkimi polami, a nie tylko z częścią z nich.
+    zapisane = {
+        "podpisal": "Testowy Prezes",
+        "dzien": "2027-03-15",
+        "dzialalnosc_dzien": "2027-03-10",
+        "badanie_firma": "Audyt Testowy sp. z o.o.",
+        "badanie_umowa_dzien": "2027-02-01",
+        "zarzad": "wieloosobowy",
+        "czlonkowie_tekst": "Jan Kowalski: oswiadczenie",
+    }
+    dialog = dialogi_sprawozdanie.PodpisDialog(zapisane=zapisane)
+    qtbot.addWidget(dialog)
+    assert dialog.wartosci() == zapisane
 
 
 def test_teksty_oddaja_napisy_bez_zmian_i_pusta_informacja_nie_zamyka(qtbot, monkeypatch) -> None:
