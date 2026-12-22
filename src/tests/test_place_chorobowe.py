@@ -414,7 +414,37 @@ def test_zatwierdzenie_listy_ze_starym_ekwiwalentem_odmawia(tmp_path, conn, kont
     with pytest.raises(NieprawidloweDaneError, match="sprzed poprawki") as blad:
         uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_id, dzisiaj=date(2026, 12, 10))
     assert blad.value.kod == "place.ekwiwalent"
+    assert "nową listę za ten sam miesiąc" in str(blad.value)
     assert lista_plac.odczytaj_liste(conn, lista_id).status != "zatwierdzona"
+
+
+def test_nowa_lista_za_ten_sam_miesiac_przyjmuje_ekwiwalent_po_odmowie(tmp_path, conn, kontekst):
+    # Droga z komunikatu: stara robocza lista zostaje, a druga lista za ten sam miesiąc przyjmuje ekwiwalent i pozycję
+    # tej umowy. Ekwiwalent liczy się od miesięcznej podstawy 6000,00 (5 dni): 1434,03, tak samo jak na starej liście.
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, od="2025-01-01")
+    _stopa(cfg, conn, kontekst)
+    stara = _lista_listopad(cfg, conn, kontekst)
+    uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=stara, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=stara, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+    nowa = _lista_listopad(cfg, conn, kontekst)
+
+    assert nowa != stara
+    wynik = uslugi_place.zapisz_ekwiwalent_urlopu_listy(
+        cfg, conn, kontekst=kontekst, lista_id=nowa, umowa_id=umowa_id,
+        dni_tekst="5", podstawa_miesieczna_tekst="6000,00",
+    )
+    uslugi_place.dodaj_pozycje_listy_plac(
+        cfg, conn, kontekst=kontekst, lista_id=nowa, umowa_id=umowa_id, brutto_tekst="6000,00",
+    )
+    assert wynik.kwota == D("1434.03")
+    assert lista_plac.odczytaj_liste(conn, nowa).status == "roboczy"
+    assert lista_plac.odczytaj_liste(conn, stara).status == "roboczy"
 
 
 def test_ekwiwalent_sprzed_poprawki_odmawia_pozycji(tmp_path, conn, kontekst):

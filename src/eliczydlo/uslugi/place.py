@@ -3736,7 +3736,10 @@ def zatwierdz_liste_plac(
                 f"Lista płac nr {lista_id} ma ekwiwalent za urlop umowy nr {ekwiwalent.umowa_id} liczony od sumy "
                 "12 miesięcy, sprzed poprawki. Kwota jest 12 razy za wysoka, więc lista się nie zatwierdza. "
                 "Jeśli pozycji tej umowy na liście jeszcze nie ma, wpisz ekwiwalent ponownie z miesięczną podstawą. "
-                "Gdy pozycja jest, program nie ma jeszcze drogi do jej usunięcia ani przeliczenia: to wymaga decyzji.",
+                "Jeśli pozycja już jest, program nie usuwa jej ani nie przelicza: otwórz nową listę za ten sam miesiąc "
+                "i wpisz na niej ekwiwalent oraz pozycję tej umowy. Starą listę zostaw roboczą i nie zatwierdzaj jej. "
+                "Nieobecności ze starej listy nie przechodzą na nową, a chorobowe z niej nadal liczą się do limitu dni roku: "
+                "przy ich ponownym wpisie na nowej liście limit liczy je dwa razy.",
                 kod="place.ekwiwalent",
             )
     _sprawdz_nieobecnosci_przed_zatwierdzeniem(conn, lista, pozycje)
