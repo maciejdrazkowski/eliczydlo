@@ -472,8 +472,9 @@ def _dra_cz2(
     }
     if forma == "ryczalt":
         raise PodatkiError(
-            "Blok ZUSDRA2 (DRA cz. II) dla ryczałtu nie jest jeszcze obsługiwany. Program nie wpisuje "
-            "przychodu i dochodu do tego bloku z domysłu; składka ryczałtu w bloku XI DRA powstaje normalnie.",
+            f"DRA za {okres} nie powstaje: blok ZUSDRA2 (DRA cz. II) dla ryczałtu nie jest jeszcze obsługiwany. "
+            "Program nie wpisuje przychodu i dochodu do tego bloku z domysłu, więc tej deklaracji nie zbuduje. "
+            "Złóż DRA za ten miesiąc w ePłatniku.",
             kod="podatki.forma_opodatkowania_nieobslugiwana",
         )
     if len(formy) > 1:

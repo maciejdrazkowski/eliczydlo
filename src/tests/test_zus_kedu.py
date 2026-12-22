@@ -1433,6 +1433,22 @@ def test_dra_cz2_zmiana_formy_w_roku_odmawia(tmp_path: Path):
     assert not _sciezka(cfg, ROK_DRA_CZ2).exists()
 
 
+def test_ryczalt_w_mzp_mowi_ze_dra_za_miesiac_nie_powstaje(tmp_path: Path):
+    """Odmowa dla ryczałtu w DRA cz. II wychodzi przed plikiem, więc komunikat musi mówić, że DRA za ten miesiąc
+    nie powstaje. Stary tekst zapewniał, że składka ryczałtu w bloku XI powstaje normalnie, a plik i tak nie powstawał."""
+    _plik_config, cfg, conn = _baza_mzp(tmp_path, forma="ryczalt")
+    _zamkniety_rok_2026(conn)
+    with pytest.raises(PodatkiError) as blad:
+        uslugi_zus.dra_kedu(cfg, conn, ROK_DRA_CZ2, dzis=ZUSDRA2_DZIS)
+    conn.close()
+
+    assert blad.value.kod == "podatki.forma_opodatkowania_nieobslugiwana"
+    assert "DRA za 2027-01 nie powstaje" in str(blad.value)
+    assert "powstaje normalnie" not in str(blad.value)
+    assert "w ePłatniku" in str(blad.value)
+    assert not _sciezka(cfg, ROK_DRA_CZ2).exists()
+
+
 def test_cli_styczen_mzp_wypisuje_zusdra2(tmp_path: Path, capsys):
     plik_config, cfg, conn = _baza_mzp(tmp_path)
     _zamkniety_rok_2026(conn)
