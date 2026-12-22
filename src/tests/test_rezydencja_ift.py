@@ -93,6 +93,31 @@ def test_migracja_0241_odrzuca_zle_dane_w_bazie(spolka):
             )
 
 
+def test_migracja_0241_daje_starym_pozycjom_podstawe_rezydenta(tmp_path):
+    """Pozycje sprzed 0241 (zatwierdzone i robocze) policzono jak dla rezydenta. Bez podstawy wypadłyby z PIT-11
+    i PIT-8AR, a PIT-4R by odmawiał."""
+    conn = sqlite3.connect(tmp_path / "stara.db")
+    for plik in sorted(db.MIGRACJE_DIR.glob("*.sql")):
+        if plik.name < "0241":
+            conn.executescript(plik.read_text(encoding="utf-8"))
+    conn.execute("PRAGMA foreign_keys = OFF")
+    wymagane = [
+        w[1] for w in conn.execute("PRAGMA table_info(pozycja_listy_plac)") if w[3] and w[4] is None and not w[5]
+    ]
+    for umowa in (1, 2):
+        wartosci = [umowa if k == "umowa_placowa_id" else 1 if k == "lista_plac_id" else "0" for k in wymagane]
+        conn.execute(
+            f"INSERT INTO pozycja_listy_plac ({', '.join(wymagane)}) VALUES ({', '.join('?' * len(wymagane))})",
+            wartosci,
+        )
+    conn.commit()
+
+    conn.executescript((db.MIGRACJE_DIR / "0241_rezydencja_odbiorcy.sql").read_text(encoding="utf-8"))
+
+    assert conn.execute("SELECT podstawa_zaliczki FROM pozycja_listy_plac").fetchall() == [("rezydent",)] * 2
+    conn.close()
+
+
 def test_ustaw_odmawia_przed_zapisem(spolka):
     cfg, conn = spolka
     przypadki = [

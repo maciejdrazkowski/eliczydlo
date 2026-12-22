@@ -2120,17 +2120,29 @@ def _pozycje_ift1r(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: date) -
 def _pozycja_ift_rozbiezne(
     wyplaty: tuple[uslugi_dywidenda.WyplataWspolnika, ...], rok: int, termin: date, dzisiaj: date
 ) -> PozycjaSkrzynki:
-    _kwota, pit = _kwoty_wyplat(wyplaty)
+    ryczalt = tuple(w for w in wyplaty if w.podstawa_zaliczki == "ryczalt_20")
+    rezydent = tuple(w for w in wyplaty if w.podstawa_zaliczki != "ryczalt_20")
+    zdania: list[str] = []
+    if ryczalt:
+        zdania.append(
+            f"Ryczałt 20 % przy osobie z rezydencją PL: {len(ryczalt)} wypłat, {_kwoty_wyplat(ryczalt)[1]} zł. Jest w "
+            "wierszu 1 PIT-8AR, a brakuje go w IFT-1R: na czas przygotowania IFT wpisz osobie kraj z dnia wypłaty "
+            "(`place rezydencja ustaw`)."
+        )
+    if rezydent:
+        zdania.append(
+            f"Zaliczka jak dla rezydenta przy osobie z innego kraju: {len(rezydent)} wypłat, "
+            f"{_kwoty_wyplat(rezydent)[1]} zł. Jest w PIT-4R i PIT-11 (niska umowa zlecenia w PIT-8AR), a nie w IFT: "
+            "sprawdź, czy w dniu wypłaty osoba była rezydentem Polski."
+        )
     return PozycjaSkrzynki(
         identyfikator=f"placowe:ift1r:{rok}:rozbiezne",
         kategoria="Do decyzji",
         waga="Wysoki",
         tytul=f"IFT i PIT za {rok}: podstawa zaliczki z listy a rezydencja osoby",
         zdanie=(
-            f"W {rok} r. jest {len(wyplaty)} zaliczek z list płac, których podstawa nie zgadza się z rezydencją osoby "
-            f"w kartotece, na łączną kwotę zaliczek {pit} zł. Zatwierdzonej pozycji program nie przelicza i nie przenosi "
-            "kwoty między deklaracjami, więc zaliczka nie wchodzi do IFT ani do ryczałtu. Trzeba sprawdzić rezydencję "
-            "i pozycje listy."
+            f"W {rok} r. podstawa zaliczki zapisana na liście płac nie zgadza się z rezydencją osoby w kartotece, a "
+            "zatwierdzonej pozycji program nie przelicza. " + " ".join(zdania)
         ),
         termin=termin,
         termin_tekst=_termin_tekst(termin, dzisiaj),

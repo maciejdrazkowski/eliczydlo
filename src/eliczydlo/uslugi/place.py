@@ -3550,8 +3550,8 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
 ) -> None:
     """Zaliczka pozycji liczy się w dniu dodania na podstawie, którą pozycja zapisuje. Gdy rezydencja osoby
     zmieniła się potem (PL na nierezydenta albo odwrotnie), zaliczka z dawnej podstawy nie pasuje do wpisu: odmowa.
-    Dotyczy każdej pozycji: etat dostaje podstawę rezydenta, więc stara pozycja bez podstawy (NULL) nie przejdzie
-    zatwierdzenia i nie zniknie po cichu z żadnej deklaracji. Ryczałt 20 % liczy się od podstawy."""
+    Dotyczy każdej pozycji: etat dostaje podstawę rezydenta, więc pozycja bez podstawy nie przejdzie zatwierdzenia
+    i nie zniknie po cichu z żadnej deklaracji. Ryczałt 20 % liczy się od podstawy."""
     stawki = obliczenia.Stawki.z_rejestru(kartoteka.granice_miesiaca(lista.miesiac_naleznosci)[0])
     for pozycja in pozycje:
         umowa = kartoteka.pobierz_umowe(conn, pozycja.umowa_id)
@@ -3562,7 +3562,8 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
             policzona = _OPIS_PODSTAWY_ZALICZKI.get(pozycja.podstawa_zaliczki or "", "brak zapisanej podstawy")
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) policzona na podstawie: {policzona}, a rezydencja "
-                f"osoby daje teraz: {_OPIS_PODSTAWY_ZALICZKI[biezaca]}. Usuń pozycję i dodaj ją ponownie.",
+                f"osoby daje teraz: {_OPIS_PODSTAWY_ZALICZKI[biezaca]}. Usuń pozycję "
+                "(`place lista pozycja-usun`) i dodaj ją ponownie.",
                 kod="place.ryczalt_nierezydenta",
             )
         if biezaca == "ryczalt_20" and pozycja.zaliczka != obliczenia.zaliczka_ryczaltu_nierezydenta(
@@ -3570,7 +3571,7 @@ def _sprawdz_ryczalt_nierezydenta_przed_zatwierdzeniem(
         ):
             raise NieprawidloweDaneError(
                 f"Pozycja nr {pozycja.id} (umowa nr {pozycja.umowa_id}) ma zaliczkę inną niż ryczałt 20 % od "
-                "podstawy. Usuń pozycję i dodaj ją ponownie.",
+                "podstawy. Usuń pozycję (`place lista pozycja-usun`) i dodaj ją ponownie.",
                 kod="place.ryczalt_nierezydenta",
             )
 
