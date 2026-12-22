@@ -43,7 +43,9 @@ from eliczydlo.gui.screens.vat_jpk import (
 )
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
+from eliczydlo.jpk.dane import DaneOkresuJPK
 from eliczydlo.jpk.pkpir import DaneRokuPKPIR, WynikGeneracjiPKPIR
+from eliczydlo.jpk.v7m import WynikGeneracji
 from tests.conftest import oznacz_profil_vat
 
 NIP_A = "1111111111"
@@ -179,7 +181,6 @@ def _pokaz_okres(ekran, okres: str) -> None:
 @pytest.mark.parametrize(
     ("id_polecenia", "przycisk"),
     [
-        (_POL_GENERUJ_V7M, "_przycisk_generuj_v7m"),
         (_POL_UZGODNIJ, "_przycisk_uzgodnij"),
         (_POL_GENERUJ_PKPIR, "_przycisk_generuj_pkpir"),
         (_POL_GENERUJ_ST, "_przycisk_generuj_st"),
@@ -194,14 +195,19 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
     trafia — ale ekran ma zostać UŻYWALNY, bo inaczej cisza jest jedynym,
     co użytkownik dostaje.
 
-    Czwarty przypadek (`_POL_GENERUJ_ST`/`_przycisk_generuj_st`) jest 
-    ten przycisk był POMINIĘTY
+    Przypadek ST (`_POL_GENERUJ_ST`/`_przycisk_generuj_st`) był POMINIĘTY
     przez wcześniejszą łatę (#9649aa5), bo trzy `setEnabled(True)` w
     `_podmiot_zmieniony` były przepisane osobno, nie z jednego źródła.
 
+    JPK_V7M nie ma tu przypadku: `_podmiot_zmieniony` włącza jego przycisk,
+    ale zaraz potem `_ustaw_metode(None)` go wyłącza, a włącza dopiero
+    odpowiedź metody, którą test podaje. Test z tą odpowiedzią nie dowodzi
+    więc przywrócenia; zaległy wynik V7M sprawdza
+    `test_wysylka_zostaje_wylaczona_swiadomie_a_nie_przez_zapomnienie`.
+
     MUTACJA: usuń `self._przycisk_generuj_st.setEnabled(True)` z
     `_ustaw_przyciski_generowania` (`gui/screens/vat_jpk.py`) — TYLKO
-    ten czwarty przypadek czerwienieje, pozostałe trzy zostają zielone
+    ten przypadek czerwienieje, pozostałe zostają zielone
     (dowód, że to osobna połowa łaty, nie ta sama linia co zapadka w
     `_blad`)."""
     _pokaz_okres(ekran, "2026-07")
@@ -237,13 +243,35 @@ def test_zalegla_odpowiedz_nie_zostawia_martwego_przycisku(
     )
 
 
+def _wynik_v7m() -> WynikGeneracji:
+    """Prawdziwy typ wyniku JPK_V7M. Wynik PKPiR gałąź V7M odrzuca na `isinstance`,
+    więc test z nim przechodziłby także bez zapadki na zaległą odpowiedź."""
+    return WynikGeneracji(
+        okres="2026-07",
+        sciezka_xml=Path("eksport") / "JPK_V7M_2026-07.xml",
+        dane=DaneOkresuJPK(
+            okres="2026-07",
+            sprzedaz=(),
+            zakup=(),
+            p_39_nadwyzka_z_poprzedniej=Decimal("0.00"),
+        ),
+        xml_bytes=b"<JPK/>",
+    )
+
+
 def test_wysylka_zostaje_wylaczona_swiadomie_a_nie_przez_zapomnienie(
     ekran, okno_z_powloka, okna
 ):
     """`_przycisk_wyslij` jest jedynym, który po przełączeniu podmiotu ma
     zostać WYŁĄCZONY — nie ma już czego wysyłać (`_ostatni_wynik_v7m`
     wyzerowany), a powód stoi w tooltipie. To stan zamierzony, nie
-    zawieszenie."""
+    zawieszenie.
+
+    Zaległy wynik JPK_V7M z NIP_A nie może pokazać okna, zostawić
+    `_ostatni_wynik_v7m` ani włączyć „Wyślij” u NIP_B.
+
+    MUTACJA: usuń zapadkę `przyjmij` z początku `_wynik_gotowy` — ten test
+    czerwienieje (okno, `_ostatni_wynik_v7m` i włączona wysyłka)."""
     _pokaz_okres(ekran, "2026-07")
     ekran._przycisk_generuj_v7m.click()
     ekran._przycisk_wyslij.setEnabled(True)
@@ -251,7 +279,7 @@ def test_wysylka_zostaje_wylaczona_swiadomie_a_nie_przez_zapomnienie(
     okno_z_powloka.kontekst_powloki.przelacz_podmiot(NIP_B)
     # Jak wyżej: NIP_B ma metodę miesięczną, więc „Generuj” zostaje aktywne.
     ekran._wynik_gotowy(_POL_METODA, "miesieczna")
-    ekran._wynik_gotowy(_POL_GENERUJ_V7M, _wynik_pkpir())
+    ekran._wynik_gotowy(_POL_GENERUJ_V7M, _wynik_v7m())
 
     assert ekran._ostatni_wynik_v7m is None
     assert ekran._przycisk_wyslij.isEnabled() is False
