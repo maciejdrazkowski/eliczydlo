@@ -5,6 +5,9 @@ Plik prowadzi zmiany widoczne dla użytkownika, od wersji 0.1.0. Nowe wpisy traf
 ## Nieopublikowane
 
 ### Naprawiono
+- Wezwanie do zapłaty nie odmawia faktury ROZ z rozliczonymi zaliczkami ani faktury po stornie i ponownym zadekretowaniu, bo to nie są zapłaty. Wezwanie na fakturę ROZ jest na resztę do zapłaty. Gotówka i kompensacja nadal blokują wezwanie.
+- VAT-UE i VAT-UEK nie są odmawiane z powodu jednej WDT bez dowodu wywozu: plik idzie bez tej dostawy, a wynik wymienia ją w ostrzeżeniu i zapowiada korektę VAT-UEK za ten okres po wpisaniu dowodu. Odmowa zostaje tylko wtedy, gdy poza takimi dostawami nie ma żadnej pozycji.
+- Faktura VAT RR wymaga statusu VAT czynnego na dzień nabycia produktów (art. 116 ust. 1 ustawy o VAT), a nie na dzień wystawienia. Nabycie sprzed rejestracji VAT, wystawione po niej, jest odmawiane.
 - Lista „Do zapłaty” liczy zapłaty w walucie faktury. Zapłata bez kwoty w tej walucie (rachunek w innej walucie bez wiersza różnicy kursowej, gotówka za fakturę walutową) nie oznacza faktury jako zapłaconej: lista mówi, że tego nie ustalono, i nie podaje tytułu przelewu ani komunikatu MPP. Komunikat kosztu liczy zapłaty faktury walutowej w złotych po kursie NBP faktury, a zapłaty, której kwoty nie zna (rachunek bez waluty w kartotece, trzecia waluta, przelew w złotych bez wiersza różnicy kursowej), nie wlicza i mówi dlaczego. Brutto na liście ma walutę faktury.
 - Kafel „Biała lista VAT” liczy te same faktury co lista do sprawdzenia: bez faktur z zagranicznym numerem VAT i bez VAT RR.
 - Dostawa towaru z art. 17 zapisana w rejestrze: program nie anuluje jej ani nie koryguje na minus. Odmowa przy ujemnym netto mówi wprost, że korektę rejestru VAT i kosztu KPiR wykonuje się ręcznie, a opis w README podaje, czego program nie zrobi.
