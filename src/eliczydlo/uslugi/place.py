@@ -611,9 +611,15 @@ def _slownik_umowy(
     }
 
 
+#: Pola, których zmiana nie rusza złożonej DRA: daty obowiązywania (osobna zmiana okresu) oraz uczestnictwo
+#: w PPK. Wpłaty PPK nie wchodzą do podstawy ani kwot DRA (III.B p28 zostaje puste, zob. zus/kedu_platnika.py),
+#: a wpłaty zatwierdzonych list są zapisane na ich pozycjach i zmiana umowy ich nie przelicza.
+_POLA_POZA_DRA: frozenset[str] = frozenset({"obowiazuje_od", "obowiazuje_do", "ppk", "ppk_rezygnacja"})
+
+
 def _bez_okresu(dane: dict[str, object]) -> dict[str, object]:
-    """Stan umowy bez dat obowiązywania: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
-    return {k: v for k, v in dane.items() if k not in ("obowiazuje_od", "obowiazuje_do")}
+    """Stan umowy bez pól, które nie wchodzą do DRA: zmiana okresu i zmiana pól to dwie różne zmiany dla DRA."""
+    return {k: v for k, v in dane.items() if k not in _POLA_POZA_DRA}
 
 
 def _uzupelnia_wymiar_1_1(
