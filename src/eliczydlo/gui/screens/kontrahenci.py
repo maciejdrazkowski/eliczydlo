@@ -520,7 +520,7 @@ class EkranKontrahenci(QWidget):
             _POL_DO_ZAPLATY,
             polecenia.pobierz_do_zaplaty,
             data_platnosci=date.today(),
-            opis=f"Faktury powyżej {prog} zł czekające na sprawdzenie rachunku",
+            opis=f"Faktury zakupu do zapłaty, próg sprawdzenia rachunku {prog} zł",
         )
         self._kontekst.wyslij(
             self._watek, _POL_WIERSZE_KONTRAHENTOW, polecenia.pobierz_wiersze_kontrahentow
@@ -884,7 +884,7 @@ class EkranKontrahenci(QWidget):
                 self._tabela_do_zaplaty.setItem(nr, kolumna, QTableWidgetItem(tekst))
         if not self._pozycje_do_zaplaty:
             self._werdykt_do_zaplaty.setText(
-                "Brak faktur czekających na sprawdzenie rachunku."
+                "Żadna faktura zakupu nie czeka na zapłatę."
             )
         else:
             self._werdykt_do_zaplaty.setText("")

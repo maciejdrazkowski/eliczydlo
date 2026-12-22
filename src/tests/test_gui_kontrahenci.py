@@ -579,9 +579,10 @@ def _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran) -> None:
         ekran.odswiez()
 
 
-def test_sekcja_do_zaplaty_pokazuje_fakture_od_progu(qtbot, watek_gotowy, pomost_zadan):
-    """Faktura powyżej 15 000 zł bez sprawdzonego rachunku ma być widoczna bez
-    szukania — pominięta kosztuje podatek, nie wygodę."""
+def test_sekcja_do_zaplaty_pokazuje_wszystkie_faktury_zakupu(qtbot, watek_gotowy, pomost_zadan):
+    """Lista „Do zapłaty” ma każdą fakturę zakupu, także poniżej progu: art. 108g nie ma progu, a próg 15 000 zł
+    tylko oznacza, kiedy sprawdzenie rachunku jest obowiązkowe. Faktura 9 000 zł nie jest pominięta, ma zdanie
+    „nieobowiązkowe”."""
     cfg, watek = watek_gotowy
     _zasiej_fakture_zakupu(watek.conn)
     _zasiej_fakture_zakupu(watek.conn, brutto="9000.00", numer="FZ/2")
@@ -590,11 +591,13 @@ def test_sekcja_do_zaplaty_pokazuje_fakture_od_progu(qtbot, watek_gotowy, pomost
     qtbot.addWidget(ekran)
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
-    assert ekran._tabela_do_zaplaty.rowCount() == 1
+    assert ekran._tabela_do_zaplaty.rowCount() == 2
     assert ekran._tabela_do_zaplaty.item(0, 0).text() == "FZ/1"
     assert ekran._tabela_do_zaplaty.item(0, 2).text() == _NIP_DOSTAWCY
     assert ekran._tabela_do_zaplaty.item(0, 3).text() == "18450,00 zł"
-    # niepusty stan ma PUSTE zdanie — inaczej „Brak faktur…"
+    assert ekran._tabela_do_zaplaty.item(1, 0).text() == "FZ/2"
+    assert "sprawdzenie rachunku nieobowiązkowe" in ekran._tabela_do_zaplaty.item(1, 7).text()
+    # niepusty stan ma PUSTE zdanie — inaczej „Żadna faktura…"
     # wisiałoby nad tabelą, która akurat pokazuje fakturę.
     assert ekran._werdykt_do_zaplaty.text() == ""
 
@@ -611,7 +614,7 @@ def test_sekcja_do_zaplaty_pusta_pokazuje_zdanie(qtbot, watek_gotowy, pomost_zad
     _odswiez_i_poczekaj(qtbot, pomost_zadan, ekran)
 
     assert ekran._tabela_do_zaplaty.rowCount() == 0
-    assert "brak" in ekran._werdykt_do_zaplaty.text().lower()
+    assert "żadna faktura" in ekran._werdykt_do_zaplaty.text().lower()
 
 
 def test_sprawdzenie_bez_zaznaczonej_faktury_ostrzega(qtbot, watek_gotowy, monkeypatch):
@@ -686,7 +689,7 @@ def test_dowod_rachunku_trafia_do_zaznaczonej_faktury_a_nie_do_pierwszej(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):
     """Dwie faktury od progu: FZ/1 za 18 450,00 zł od 1111111111 (pierwszy wiersz) i FZ/2 za 21 000,00 zł od
-    2222222222 (drugi wiersz). Zaznaczona jest FZ/2, więc dowód ma nieść jej id i kwotę 21000.00, a FZ/1 zostaje na liście."""
+    2222222222 (drugi wiersz). Zaznaczona jest FZ/2, więc dowód ma nieść jej id i kwotę 21000.00, a obie faktury zostają na liście."""
     sciezka_bazy = tmp_path / "test.db"
     cfg, watek = watek_gotowy
     _zasiej_fakture_zakupu(watek.conn, brutto="18450.00", numer="FZ/1")
@@ -717,11 +720,14 @@ def test_dowod_rachunku_trafia_do_zaznaczonej_faktury_a_nie_do_pierwszej(
         ).fetchone()
 
     assert _z_dysku(sciezka_bazy, _odczyt) == (id_drugiej, "21000.00", _REQUEST_ID)
-    assert ekran._tabela_do_zaplaty.rowCount() == 1
+    # Sprawdzenie nie zdejmuje faktury z listy: obie zostają, a FZ/2 niesie dzień ostatniego sprawdzenia.
+    assert ekran._tabela_do_zaplaty.rowCount() == 2
     assert ekran._tabela_do_zaplaty.item(0, 0).text() == "FZ/1"
+    assert ekran._tabela_do_zaplaty.item(1, 0).text() == "FZ/2"
+    assert "ostatnie pozytywne sprawdzenie rachunku" in ekran._tabela_do_zaplaty.item(1, 7).text()
 
 
-def test_potwierdzenie_zdejmuje_fakture_z_listy_do_zaplaty(
+def test_potwierdzenie_zostawia_fakture_na_liscie_z_dniem_sprawdzenia(
     qtbot, tmp_path, watek_gotowy, pomost_zadan, monkeypatch
 ):
     # `tmp_path` jest tym samym obiektem, którego `watek_gotowy` użył do
@@ -749,7 +755,9 @@ def test_potwierdzenie_zdejmuje_fakture_z_listy_do_zaplaty(
         ):
             ekran._przycisk_sprawdz_rachunek.click()
 
-    assert ekran._tabela_do_zaplaty.rowCount() == 0
+    # Pozytywne sprawdzenie nie zdejmuje faktury: wiersz zostaje z dniem ostatniego sprawdzenia.
+    assert ekran._tabela_do_zaplaty.rowCount() == 1
+    assert "ostatnie pozytywne sprawdzenie rachunku" in ekran._tabela_do_zaplaty.item(0, 7).text()
 
     # `_z_dysku`, NIE `watek.conn`: `check_params_cb` wyżej czeka na
     # `kontrahenci_do_zaplaty`, DRUGIE z czterech zadań, które
@@ -1568,4 +1576,4 @@ def test_opis_bramki_do_zaplaty_z_rejestru(qtbot, monkeypatch, watek_gotowy):
     monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
     ekran.odswiez()
     opisy = [k.get("opis") for k in wyslane]
-    assert "Faktury powyżej 20 000 zł czekające na sprawdzenie rachunku" in opisy
+    assert "Faktury zakupu do zapłaty, próg sprawdzenia rachunku 20 000 zł" in opisy
