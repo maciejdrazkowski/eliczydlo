@@ -551,6 +551,7 @@ def _zbuduj_dra(
         nazwisko=nazwisko,
         imie=imie,
         data_urodzenia=data_urodzenia,
+        nazwa_skrocona=cfg.zus_nazwa_skrocona_platnika,
         kod_tytulu=tryb.kod_tytulu,
         forma=wynik.forma,
         # Strata nie jest zerowana: `kedu` odmówi z nazwaną stratą, bo
@@ -1256,8 +1257,8 @@ def _dane_platnika(
     listy, a osoba z umową za miesiąc należności nie jest cały czas na zasiłku (JDG bez takiej umowy
     składa DRA z samym blokiem właściciela), listy mają różne miesiące należności (jedna DRA niesie jedną stopę
     wypadkową), a stopy nie ma na koniec miesiąca należności. Program nie zgaduje
-    stopy. Dla JDG w sumach jest też właściciel (`_platnik_jdg`); płatnikiem spółki
-    jest nazwa skrócona z configu."""
+    stopy. Dla JDG w sumach jest też właściciel (`_platnik_jdg`); płatnikiem
+    jest zawsze nazwa skrócona z configu (II.p6), także dla JDG."""
     listy = [
         lista
         for lista in place_lista.lista_list(conn)
@@ -1314,8 +1315,8 @@ def _dane_platnika(
             kod="zus.dra_rca_bez_tytulu",
         )
     platnik_osoba: kedu_platnika.PlatnikOsoba | None = None
-    nazwa_skrocona: str | None = None
     cz2: kedu.DaneDraCz2 | None = None
+    nazwa_skrocona = cfg.zus_nazwa_skrocona_platnika
     if cfg.forma_prawna == "jdg":
         platnik_osoba, wlasciciel, fp_wlasciciela, fgsp_wlasciciela, cz2 = _platnik_jdg(cfg, conn, okres, dzis)
         # PESEL właściciela nie wejdzie na listę jako pracownik: kartoteka odmawia
@@ -1323,8 +1324,6 @@ def _dane_platnika(
         zbiory[(wlasciciel.pesel, wlasciciel.kod)] = wlasciciel
         fp_fs += fp_wlasciciela
         fgsp += fgsp_wlasciciela
-    else:
-        nazwa_skrocona = cfg.zus_nazwa_skrocona_platnika
     osoby = tuple(
         kedu_platnika.OsobaRca(
             nazwisko=z.nazwisko,
@@ -1884,6 +1883,7 @@ def zgloszenie_do_ubezpieczen(
     data: date | None = None,
     klucz_pliku: str | None = None,
     zakres: tuple[str, ...] | None = None,
+    wspolnik: bool = False,
 ) -> PlikZgloszeniaKedu:
     """Plik ZUA albo ZZA dla właściciela (bez `umowa_id`) albo osoby z umowy (`umowa_id`). Data powstania
     obowiązku to początek okresu albo umowy; termin 7 dni nie przesuwa się na dzień roboczy (`kedu.termin_zgloszenia`).
@@ -1910,6 +1910,7 @@ def zgloszenie_do_ubezpieczen(
         dane_osobowe=_dane_osobowe_zgloszenia(conn, zg.osoba),
         podlega=zg.podlega,
         dobrowolne_chorobowe_od=chorobowe_od,
+        wspolnik=wspolnik,
         nip_platnika=cfg.firma_nip,
         producent=cfg.zus_producent_programu,
         symbol=SYMBOL_PROGRAMU,
@@ -2058,7 +2059,7 @@ def zgloszenie_wspolnika(
         )
         return zgloszenie_do_ubezpieczen(
             cfg, conn, rodzaj="ZUA", umowa_id=None, dzis=dzis,
-            kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik", zakres=zakres,
+            kod_tytulu=KOD_TYTULU_WSPOLNIKA, data=okres.obowiazuje_od, klucz_pliku="wspolnik", zakres=zakres, wspolnik=True,
         )
     if okres.obowiazuje_do is None:
         raise NieprawidloweDaneError(

@@ -35,8 +35,6 @@ Pola pomijane i dlaczego:
   VI.p6, stopka — Załącznik 1: „Nie wypełniać”;
 * II.p4 i II.p5 (dokument tożsamości) — płatnik ma PESEL; wzorcowy
   `DRA.xml` ZUS też ich nie ma przy PESEL-u;
-* II.p6 (nazwa skrócona) — program nie ma jej w konfiguracji, a pole jest
-  opcjonalne; nie zgadujemy brzmienia z rejestru ZUS;
 * III.p3 (stopa wypadkowa), X.p6 — puste na wydruku wzorcowym;
 * XI poza formą obowiązującą w miesiącu. XII (roczne rozliczenie) buduje się tylko za kwiecień,
   z danymi z `RocznaSkladkaWlasciciela` (poradnik ZUS DRA, „w ZUS DRA (blok XII), jeżeli prowadzisz
@@ -235,6 +233,8 @@ class DaneDRA:
     wersja: str
     #: I.p1 (`TERMIN_DO_15` albo `TERMIN_DO_20`), wybierany z formy prawnej podmiotu.
     termin_przesylania: str
+    #: II.p6 płatnika: nazwa skrócona z `[zus] nazwa_skrocona_platnika`. Poradnik ZUS DRA wpisuje ją także dla JDG.
+    nazwa_skrocona: str
     #: Składki społeczne z działalności (kod 05 70); dla 05 10 i 05 40
     #: wszystkie zerowe. Kwoty NALEŻNE za `okres` — blok IV DRA to
     #: „zestawienie należnych składek”. Przedsiębiorca finansuje własne
@@ -407,6 +407,7 @@ def _zapisz_ii_dra(blok_ii: etree._Element, dane: DaneDRA) -> None:
     if dane.regon:
         _el(blok_ii, "p2", dane.regon)
     _el(blok_ii, "p3", dane.pesel)
+    _el(blok_ii, "p6", dane.nazwa_skrocona)
     _el(blok_ii, "p7", dane.nazwisko.upper())
     _el(blok_ii, "p8", dane.imie.upper())
     _el(blok_ii, "p9", dane.data_urodzenia.isoformat())
@@ -554,6 +555,7 @@ def buduj_xml(dane: DaneDRA, *, katalog_xsd: Path) -> bytes:
     if dane.regon:
         el(blok_ii, "p2", dane.regon)
     el(blok_ii, "p3", dane.pesel)
+    el(blok_ii, "p6", dane.nazwa_skrocona)
     el(blok_ii, "p7", dane.nazwisko.upper())
     el(blok_ii, "p8", dane.imie.upper())
     el(blok_ii, "p9", dane.data_urodzenia.isoformat())
@@ -901,6 +903,32 @@ def _el(parent: etree._Element, nazwa: str, tekst: str | None = None) -> etree._
     return e
 
 
+#: Składki społeczne, których zakres osoby czyni ją objętą ubezpieczeniami społecznymi (ZUA, nie ZZA).
+_SKLADKI_SPOLECZNE = ("emerytalne", "rentowe", "chorobowe", "wypadkowe")
+
+
+def _sprawdz_rodzaj_do_zakresu(
+    rodzaj: str, podlega: tuple[str, ...], dobrowolne_chorobowe: bool, *, wspolnik: bool
+) -> None:
+    """ZUA zgłasza do ubezpieczeń społecznych i zdrowotnego, ZZA tylko do zdrowotnego. Zakres składek osoby
+    z kartoteki rozstrzyga więc rodzaj: ZUA bez żadnej składki społecznej (zbieg z etatem, ulga na start) to odmowa,
+    a ZZA przy składce społecznej też. Wspólnik idzie ZUA także z samą zdrowotną (`zgloszenie_wspolnika`: ZZA
+    wspólnika nie dotyczy), więc dla niego reguły nie stosuje się. Komunikat bez wartości: to dane osobowe."""
+    if wspolnik:
+        return
+    spoleczne = dobrowolne_chorobowe or any(s in _SKLADKI_SPOLECZNE for s in podlega)
+    if rodzaj == "ZUA" and not spoleczne:
+        raise NieprawidloweDaneError(
+            "Osoba ma tylko składkę zdrowotną (zbieg z etatem albo ulga na start), więc nie zgłasza się ZUA. "
+            "Złóż ZZA, czyli zgłoszenie do ubezpieczenia zdrowotnego.", kod="zus.zgloszenie_dane"
+        )
+    if rodzaj == "ZZA" and spoleczne:
+        raise NieprawidloweDaneError(
+            "Osoba ma składki społeczne z tego tytułu, a ZZA zgłasza tylko do ubezpieczenia zdrowotnego. "
+            "Złóż ZUA, czyli zgłoszenie do ubezpieczeń społecznych i zdrowotnego.", kod="zus.zgloszenie_dane"
+        )
+
+
 def _koperta_kedu(rodzaj: str, *, producent: str, symbol: str, wersja: str) -> tuple[etree._Element, etree._Element]:
     """Korzeń KEDU z nagłówkiem programu i pusty blok `ZUS<rodzaj>`. Zwraca (korzeń, dokument)."""
     root = etree.Element(f"{{{PRZESTRZEN_NAZW}}}KEDU", nsmap={None: PRZESTRZEN_NAZW}, wersja_schematu=WERSJA_SCHEMATU)
@@ -1085,6 +1113,7 @@ def buduj_zgloszenie_xml(
     symbol: str,
     wersja: str,
     katalog_xsd: Path,
+    wspolnik: bool = False,
 ) -> bytes:
     """KEDU z jednym zgłoszeniem ZUA albo ZZA dla `osoba` z kodem `kod_tytulu`.
 
@@ -1111,6 +1140,7 @@ def buduj_zgloszenie_xml(
     if rodzaj not in RODZAJE_ZGLOSZEN:
         raise NieprawidloweDaneError(f"Ten generator nie buduje zgłoszenia {rodzaj!r}.", kod="zus.zgloszenie_dane")
     _sprawdz_zgloszenie(osoba, nip_platnika, kod_tytulu)
+    _sprawdz_rodzaj_do_zakresu(rodzaj, podlega, dobrowolne_chorobowe_od is not None, wspolnik=wspolnik)
     if rodzaj != "ZUA" and dobrowolne_chorobowe_od is not None:
         raise NieprawidloweDaneError(
             "Wniosek o dobrowolne chorobowe niesie tylko ZUA (blok VIII).", kod="zus.zgloszenie_dane"

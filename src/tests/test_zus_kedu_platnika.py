@@ -1650,7 +1650,7 @@ def _dane_jdg_kwiecien(roczna: kedu_platnika.RocznaSkladkaWlasciciela | None) ->
         okres="2026-04",
         nip=NIP_TESTOWY,
         regon=None,
-        nazwa_skrocona=None,
+        nazwa_skrocona="Testowa",
         platnik_osoba=kedu_platnika.PlatnikOsoba(
             pesel=PESEL_WLASCICIEL, nazwisko="Testowy", imie="Jan", data_urodzenia=DATA_URODZENIA_WLASCICIELA
         ),

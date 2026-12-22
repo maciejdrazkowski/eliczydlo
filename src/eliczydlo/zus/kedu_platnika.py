@@ -197,13 +197,13 @@ class NieobecnoscRsa:
 class DaneDraRca:
     """Wszystko, co wchodzi do pliku płatnika. `stopa_wypadkowa` to tekst
     w postaci '1.67' (tak trzyma ją kartoteka), `fp_fs` i `fgsp` to sumy
-    z pozycji list za cały okres. Płatnik to dokładnie jedno z dwóch:
-    `nazwa_skrocona` (spółka, II.p6) albo `platnik_osoba` (JDG)."""
+    z pozycji list za cały okres. Płatnik to zawsze nazwa skrócona (II.p6, spółka i JDG); JDG dokłada
+    osobę fizyczną (`platnik_osoba`: II.p3 i p7–p9)."""
 
     okres: str
     nip: str
     regon: str | None
-    nazwa_skrocona: str | None
+    nazwa_skrocona: str
     platnik_osoba: PlatnikOsoba | None
     stopa_wypadkowa: str
     fp_fs: Decimal
@@ -384,10 +384,9 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
             f"Brak osób zgłaszanych w DRA za {dane.okres}: ani RCA, ani RSA nie ma czego nieść.",
             kod="zus.dra_rca_brak_osob",
         )
-    if (dane.nazwa_skrocona is None) == (dane.platnik_osoba is None):
+    if not dane.nazwa_skrocona:
         raise NieprawidloweDaneError(
-            "Płatnik DRA ma być albo spółką z nazwą skróconą, albo osobą fizyczną, "
-            "a nie obiema naraz ani żadną.",
+            "Płatnik DRA i RCA musi mieć nazwę skróconą (II.p6) z [zus] nazwa_skrocona_platnika.",
             kod="zus.dra_rca_platnik",
         )
     if dane.cz2 is not None and (dane.platnik_osoba is None or not dane.osoby):
@@ -452,6 +451,7 @@ def buduj_xml(dane: DaneDraRca, *, katalog_xsd: Path) -> bytes:
         else:
             osoba_fizyczna = dane.platnik_osoba
             el(blok, "p3", osoba_fizyczna.pesel)
+            el(blok, "p6", dane.nazwa_skrocona)
             el(blok, "p7", osoba_fizyczna.nazwisko.upper())
             el(blok, "p8", osoba_fizyczna.imie.upper())
             el(blok, "p9", osoba_fizyczna.data_urodzenia.isoformat())

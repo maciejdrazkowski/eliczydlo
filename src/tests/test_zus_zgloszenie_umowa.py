@@ -297,6 +297,19 @@ def test_zwua_wlasciciela_bez_tytulu_idzie_za_zakonczony_okres(tmp_path, conn):
     _zxsd_ok(cfg, wynik.sciezka)
 
 
+def _zlecenie_w_zbiegu(cfg, conn, kontekst) -> int:
+    """Zlecenie w zbiegu z etatem: zakres to sama zdrowotna (`zakres_skladek_dla`), więc zgłasza się ZZA, nie ZUA."""
+    umowa_id = uslugi_place.zapisz_umowe_placowa(
+        cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
+        rodzaj="umowa_zlecenia", obowiazuje_od_tekst="2027-01-04", obowiazuje_do_tekst=None,
+        wynagradzany=True, kod_tytulu="041100", kup="procent20", pit2=False, ppk="nie_uczestniczy",
+        dobrowolne_chorobowe=False, wymiar_etatu=None,
+        oswiadczenie="zbieg_z_etatem", oswiadczenie_data_tekst="2027-01-04",
+    )
+    _dane_osoby(cfg, conn, kontekst)
+    return umowa_id
+
+
 def _zlecenie_z_chorobowym(cfg, conn, kontekst) -> int:
     umowa_id = uslugi_place.zapisz_umowe_placowa(
         cfg, conn, kontekst=kontekst, imie="Anna", nazwisko="Testowa", pesel=PESEL_PRACOWNIK,
@@ -341,11 +354,12 @@ def test_zlecenie_z_chorobowym_po_terminie_liczy_od_dnia_zlozenia(tmp_path, conn
     assert wynik.po_terminie
 
 
-def test_zlecenie_z_chorobowym_daje_zza_bez_wniosku(tmp_path, conn, kontekst):
-    """ZZA tej samej osoby nie niesie wniosku o chorobowe: powstaje, I p1 zaznaczone i przechodzi XSD.
+def test_zlecenie_w_zbiegu_daje_zza_bez_wniosku(tmp_path, conn, kontekst):
+    """Zleceniobiorca w zbiegu z etatem ma tylko zdrowotną, więc zgłasza się ZZA. ZZA nie niesie wniosku o chorobowe:
+    I p1 zaznaczone i przechodzi XSD.
     Blok VIII to w ZZA adres zameldowania (w ZUA wniosek), a ZZA nie ma pola na datę wniosku."""
     cfg = _cfg(tmp_path)
-    umowa_id = _zlecenie_z_chorobowym(cfg, conn, kontekst)
+    umowa_id = _zlecenie_w_zbiegu(cfg, conn, kontekst)
     wynik = uslugi_zus.zgloszenie_zus(
         cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
     )
@@ -444,8 +458,7 @@ def test_zza_niesie_kod_zawodu_nfz_i_adres_zameldowania_w_blokach_zza(tmp_path, 
     """ZZA: kod zawodu w V p2, kod NFZ w VI p2, adres zameldowania w VIII. Bez zamieszkania i korespondencji
     bloki IX i X nie wystepują."""
     cfg = _cfg(tmp_path)
-    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
-    _dane_osoby(cfg, conn, kontekst)
+    umowa_id = _zlecenie_w_zbiegu(cfg, conn, kontekst)
     wynik = uslugi_zus.zgloszenie_do_ubezpieczen(cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, dzis=date(2027, 1, 4))
     _zxsd_ok(cfg, wynik.sciezka)
     root = etree.fromstring(wynik.sciezka.read_bytes())
@@ -484,3 +497,32 @@ def test_zgloszenie_zus_odmawia_rodzaju_spoza_listy(tmp_path, conn, kontekst):
 
     assert blad.value.kod == "zus.zgloszenie_dane"
     assert not any(cfg.sciezka("eksport").glob("RUD-*"))
+
+
+def test_zua_zlecenia_w_zbiegu_odmawia_wskazaniem_zza(tmp_path, conn, kontekst):
+    """Zlecenie w zbiegu niesie tylko składkę zdrowotną: ZUA to błąd rodzaju. Plik i wpis w dzienniku nie powstają."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _zlecenie_w_zbiegu(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZZA") as blad:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZUA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "zus.zgloszenie_dane"
+    assert not any(cfg.sciezka("eksport").glob("ZUA-*"))
+
+
+def test_zza_umowy_o_prace_odmawia_wskazaniem_zua(tmp_path, conn, kontekst):
+    """Pracownik z pełnymi składkami (umowa o pracę, kod 011000) zgłasza się ZUA, nie ZZA."""
+    cfg = _cfg(tmp_path)
+    umowa_id = _umowa(cfg, conn, kontekst, "2027-01-04")
+    _dane_osoby(cfg, conn, kontekst)
+
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZUA") as blad:
+        uslugi_zus.zgloszenie_zus(
+            cfg, conn, rodzaj="ZZA", umowa_id=umowa_id, kod_przyczyny="", dzis=date(2027, 1, 4), kontekst=kontekst,
+        )
+
+    assert blad.value.kod == "zus.zgloszenie_dane"
+    assert not any(cfg.sciezka("eksport").glob("ZZA-*"))

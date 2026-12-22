@@ -34,6 +34,15 @@ TOKEN_2 = "b" * 32
 
 
 @pytest.fixture(autouse=True)
+def _nazwa_skrocona_jdg(podmiot_web: Path) -> None:
+    """II.p6 DRA właściciela bierze nazwę skróconą z `[zus]` (poradnik ZUS DRA). Bez niej DRA nie powstaje."""
+    tekst = podmiot_web.read_bytes().decode("utf-8")
+    assert "[zus]" not in tekst
+    tekst += '\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n'
+    podmiot_web.write_bytes(tekst.encode("utf-8"))
+
+
+@pytest.fixture(autouse=True)
 def _data_urodzenia_z_peselu(podmiot_web: Path) -> None:
     """Data urodzenia zgodna z PESEL-em testowym (generator sprawdza je razem).
     Osobna nazwa zamiast nadpisania `podmiot_web`: drugie nadpisanie w module

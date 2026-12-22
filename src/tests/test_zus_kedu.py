@@ -59,6 +59,11 @@ def _baza(
     forma_profilu: str | None = "liniowy",
 ):
     plik_config = _config(tmp_path)
+    # II.p6 DRA właściciela z configu (poradnik ZUS DRA); bez niej program odmawia. Fixture ma tę samą nazwę.
+    plik_config.write_text(
+        plik_config.read_text(encoding="utf-8") + '\n[zus]\nnazwa_skrocona_platnika = "Testowa JDG"\n',
+        encoding="utf-8",
+    )
     # Data urodzenia zgodna z PESEL-em testowym (DRA sprawdza zgodność).
     if data_urodzenia != "1990-01-01":
         plik_config.write_text(
@@ -582,7 +587,7 @@ def test_producent_bez_wpisu_daje_domene_projektu(tmp_path: Path, wpis: str | No
     conn.close()
     tresc = plik_config.read_text(encoding="utf-8")
     if wpis is not None:
-        plik_config.write_text(f"{tresc}\n[zus]\n{wpis}\n", encoding="utf-8")
+        plik_config.write_text(tresc.replace("[zus]\n", f"[zus]\n{wpis}\n", 1), encoding="utf-8")
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     assert cfg.zus_producent_programu == "eliczydlo.pl"
 
@@ -600,7 +605,7 @@ def test_producent_z_configu_trafia_do_naglowka_i_plik_przechodzi_xsd(tmp_path: 
     conn.close()
     tresc = plik_config.read_text(encoding="utf-8")
     plik_config.write_text(
-        tresc + '\n[zus]\nproducent_programu = "  firma.example/ksiegowosc  "\n',
+        tresc.replace('[zus]\n', '[zus]\nproducent_programu = "  firma.example/ksiegowosc  "\n', 1),
         encoding="utf-8",
     )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
@@ -627,7 +632,7 @@ def test_producent_za_dlugi_odmowa_przy_odczycie_configu(tmp_path: Path):
     tresc = plik_config.read_text(encoding="utf-8")
     za_dlugi = "a" * (core_config.PRODUCENT_PROGRAMU_LIMIT_ZNAKOW + 1)
     plik_config.write_text(
-        tresc + f'\n[zus]\nproducent_programu = "{za_dlugi}"\n', encoding="utf-8"
+        tresc.replace('[zus]\n', f'[zus]\nproducent_programu = "{za_dlugi}"\n', 1), encoding="utf-8"
     )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     with pytest.raises(KonfiguracjaError, match="producent_programu"):
@@ -638,7 +643,7 @@ def test_producent_liczba_w_toml_odmowa(tmp_path: Path):
     plik_config, _cfg, conn = _baza(tmp_path)
     conn.close()
     tresc = plik_config.read_text(encoding="utf-8")
-    plik_config.write_text(tresc + "\n[zus]\nproducent_programu = 123\n", encoding="utf-8")
+    plik_config.write_text(tresc.replace("[zus]\n", "[zus]\nproducent_programu = 123\n", 1), encoding="utf-8")
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     with pytest.raises(KonfiguracjaError, match="cudzysłowie"):
         _ = cfg.zus_producent_programu
@@ -651,7 +656,7 @@ def test_producent_z_znakiem_poza_xml_odmowa(tmp_path: Path):
     conn.close()
     tresc = plik_config.read_text(encoding="utf-8")
     plik_config.write_text(
-        tresc + '\n[zus]\nproducent_programu = "firma\\u0001x"\n', encoding="utf-8"
+        tresc.replace('[zus]\n', '[zus]\nproducent_programu = "firma\\u0001x"\n', 1), encoding="utf-8"
     )
     cfg = core_config.wczytaj(sciezka_config=plik_config)
     with pytest.raises(KonfiguracjaError, match="XML"):
@@ -736,9 +741,44 @@ def _dane_dra(**zmiany) -> kedu.DaneDRA:
         symbol="s",
         wersja="1",
         termin_przesylania="6",
+        nazwa_skrocona="Testowa",
     )
     pola.update(zmiany)
     return kedu.DaneDRA(**pola)
+
+
+def test_dra_wlasciciela_niesie_nazwe_skrocona_w_ii_p6():
+    """Poradnik ZUS DRA: pole 06 to nazwa skrócona płatnika także dla JDG. Program wpisuje ją z configu, bez zgadywania.
+    Przed poprawką II.p6 w DRA właściciela nie było, więc asercja była czerwona."""
+    root = etree.fromstring(kedu.buduj_xml(_dane_dra(nazwa_skrocona="Jan Testowy JDG"), katalog_xsd=XSD_DIR))
+    assert root.findtext("k:ZUSDRA/k:II/k:p6", namespaces=NS) == "Jan Testowy JDG"
+    assert root.findtext("k:ZUSDRA/k:II/k:p3", namespaces=NS) == PESEL_TESTOWY
+
+
+def test_zgloszenie_zua_bez_skladki_spolecznej_odmawia_wskazaniem_zza():
+    """Zbieg z etatem albo ulga na start: zakres ma tylko zdrowotne, więc ZUA to błąd rodzaju. Dobrowolnego
+    chorobowego brak, więc generator odmawia przed plikiem."""
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZZA") as blad:
+        _zgloszenie("ZUA", podlega=("zdrowotne",))
+    assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_zgloszenie_zza_ze_skladka_spoleczna_odmawia_wskazaniem_zua():
+    """ZZA zgłasza tylko do zdrowotnego. Pracownik ze wszystkimi pięcioma składkami to błąd rodzaju."""
+    with pytest.raises(NieprawidloweDaneError, match="Złóż ZUA") as blad:
+        _zgloszenie("ZZA", podlega=PODLEGA_PRACOWNIKA)
+    assert blad.value.kod == "zus.zgloszenie_dane"
+
+
+def test_zgloszenie_zza_tylko_zdrowotna_i_zua_wspolnika_z_sama_zdrowotna_przechodza_xsd():
+    """ZZA z samą zdrowotną przechodzi XSD (I p1 zaznaczone). ZUA wspólnika z tytułem JDG niesie samą zdrowotną
+    (`zgloszenie_wspolnika`), więc flaga wspólnika wyłącza regułę rodzaju i plik powstaje."""
+    root = etree.fromstring(_zgloszenie("ZZA", podlega=("zdrowotne",)))
+    assert root.findtext("k:ZUSZZA/k:I/k:p1", namespaces=NS) == "true"
+    wspolnik = etree.fromstring(
+        _zgloszenie("ZUA", kod_tytulu="054300", podlega=("zdrowotne",), wspolnik=True)
+    )
+    assert wspolnik.findtext("k:ZUSZUA/k:V/k:p1/k:p1", namespaces=NS) == "0543"
 
 
 def test_skala_kwiecien_xii_z_doplata_skali_w_dra_wlasciciela():
