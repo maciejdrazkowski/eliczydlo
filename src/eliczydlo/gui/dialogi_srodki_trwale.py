@@ -367,7 +367,7 @@ class ZaksiegujOdpisDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Kwotę odpisu za wskazany miesiąc pokaże wynik po zaksięgowaniu: plan, a przy samochodzie "
                 "także limit kosztu, ustala program dla tego miesiąca."
             )
@@ -411,7 +411,7 @@ class ZmienStawkeDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Nowa stawka obowiązuje odpisy całego wskazanego roku. Od 2027 roku "
                 "termin to zeznanie za ten rok; po nim zmiany nie ma."
             )

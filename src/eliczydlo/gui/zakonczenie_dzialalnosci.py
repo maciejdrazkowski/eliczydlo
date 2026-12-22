@@ -78,7 +78,7 @@ class _DialogDaty(QDialog):
         self._data.setDisplayFormat("yyyy-MM-dd")
         uklad.addWidget(self._data)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Zapis trafia do dziennika zdarzeń. Blok do config.toml pokaże się po zapisie; "
                 "wklejenie go do configu zostaje po stronie właściciela."
             )

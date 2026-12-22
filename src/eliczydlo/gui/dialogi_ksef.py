@@ -1127,7 +1127,7 @@ class PrzemieszczenieDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Wysyłka do innego państwa UE (WDT, art. 13 ust. 3), powrót (WNT, art. 11 ust. 1) "
                 "albo przemieszczenie bez WDT (art. 13 ust. 4). Dokument dostaje numer WEW."
             )
@@ -1214,7 +1214,7 @@ class PrzemieszczenieDowodDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Dowód wywozu WDT z przemieszczenia (art. 42 ust. 14 ustawy o VAT). Przed terminem deklaracji daje "
                 "0 %, po terminie program wykazuje go korektą."
             )
@@ -1258,7 +1258,7 @@ class PrzemieszczenieStawkaDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Stawka krajowa dla WDT z przemieszczenia, gdy dowodu wywozu nie ma (art. 42 ust. 12 ustawy o VAT). "
                 "Stawkę wpisuje się przy dokumencie, program jej nie zgaduje."
             )
@@ -1294,7 +1294,7 @@ class CallOffZdarzenieDialog(QDialog):
         self.setWindowTitle("Zdarzenie wysyłki call-off")
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Numer wysyłki podaje lista otwartych wysyłek. Przejęcie, powrót i ustanie mogą dotyczyć "
                 "części wartości; reszta wysyłki zostaje otwarta."
             )
@@ -1355,7 +1355,7 @@ class CallOffDialog(QDialog):
 
         uklad = QVBoxLayout(self)
         uklad.addWidget(
-            QLabel(
+            napis_zawijany(
                 "Wysyłka do magazynu w innym państwie UE. Termin przejęcia to 12 miesięcy od "
                 "wprowadzenia do magazynu (art. 13i). Wysyłka dostaje numer ewidencji call-off."
             )
