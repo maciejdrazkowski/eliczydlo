@@ -801,6 +801,32 @@ def test_stawka_do_potwierdzenia_eksportu_odmawia_jpk_i_nie_wchodzi_do_vat_ue(cf
     assert not [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
 
 
+def test_potwierdzenie_roznych_stawek_podaje_pozycje_i_jego_wykonanie_zostawia_stawki(cfg_i_baza):
+    # Dwie pozycje 0 WDT tej samej dostawy: 1000,00 zł ze stawką krajową 23 % i 500,00 zł ze stawką 8 %. Po migracji 0341
+    # obie czekają na potwierdzenie, bo stawki wpisano bez pytania o cenę. Podpowiedź ma wymienić każdą pozycję z jej
+    # stawką. `--stawka 23` zmieniłoby drugą pozycję na 23 %, więc wykonanie podpowiedzi ma zostawić 23 % i 8 %.
+    _cfg, conn = cfg_i_baza
+    faktura = _faktura(conn, 11, data="2026-09-15", pozycje=(("0 WDT", "1000.00"), ("0 WDT", "500.00")))
+    a, b = _pozycje_id(conn, faktura)
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji={a: "23", b: "8"}, cena="netto")
+    conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
+    conn.commit()
+
+    oczekuje = [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
+    assert len(oczekuje) == 1
+    assert "bez pytania o cenę" in oczekuje[0].komunikat
+    assert "przeniesion" not in oczekuje[0].komunikat
+    assert f"--pozycja {a}=23 --pozycja {b}=8 --cena netto|brutto" in oczekuje[0].naprawa
+    assert "--stawka" not in oczekuje[0].naprawa
+
+    # Podpowiedź czytana jak przez człowieka: pary ID=STAWKA z tokenów, cena netto z wyboru.
+    podpowiedz = {int(k): v for k, v in (token.split("=") for token in oczekuje[0].naprawa.split() if "=" in token)}
+    nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawki_pozycji=podpowiedz, cena="netto")
+    stawki = dict(conn.execute("SELECT pozycja_faktury_id, stawka_vat FROM stawka_krajowa_pozycji").fetchall())
+    assert stawki == {a: "23", b: "8"}
+    assert not [p for p in nabycie.brakujace_wywozu(conn, date(2026, 10, 1)) if p.rodzaj_pozycji == "potwierdzenie_stawki"]
+
+
 def test_stawka_do_potwierdzenia_wdt_zostaje_uwaga_w_vat_ue_bez_slowa_o_jpk(cfg_i_baza):
     # WDT 1000 zł z 15.09.2026 bez dowodu wchodzi ze stawką krajową za listopad (art. 42 ust. 12 pkt 2). Stawka
     # przeniesiona migracją 0285 nie jest potwierdzona: JPK za listopad ma odmowę z poleceniem potwierdzenia, a VAT-UE
@@ -822,6 +848,16 @@ def test_stawka_do_potwierdzenia_wdt_zostaje_uwaga_w_vat_ue_bez_slowa_o_jpk(cfg_
     assert "JPK" not in uwagi_vat_ue[0]
 
 
+def _kurs_malego_podatnika_2026(conn) -> None:
+    """Limit VAT roku 2026 liczy się potwierdzonym kursem (art. 2 pkt 25 ustawy o VAT), a bez niego JPK_V7K z obrotem
+    odmawia. Kurs 4,2000 z 1.10.2025: 2 000 000 euro × 4,2000 = 8 400 000 zł."""
+    conn.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    conn.commit()
+
+
 def test_eksport_kwartalny_bez_dowodu_odmawia_tylko_pliku_z_deklaracja(cfg_i_baza):
     # Eksport 2000,00 zł z 15.09.2026, bez dowodu, stawka do potwierdzenia. Kwartalnie dostawa bez dowodu wchodzi ze
     # stawką krajową w następnym kwartale, czyli za grudzień (`wykazania`). Plik za październik i listopad niesie tylko
@@ -829,6 +865,7 @@ def test_eksport_kwartalny_bez_dowodu_odmawia_tylko_pliku_z_deklaracja(cfg_i_baz
     # sumuje cały kwartał, więc niesie odmowę z poleceniem potwierdzenia. VAT-UE za grudzień nie wspomina eksportu.
     cfg, conn = cfg_i_baza
     oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _kurs_malego_podatnika_2026(conn)
     faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
     nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     conn.execute("UPDATE stawka_krajowa_pozycji SET do_potwierdzenia = 1")
@@ -876,6 +913,7 @@ def test_wysylka_v7k_bez_stawki_krajowej_odmawia_przed_proba(cfg_i_baza):
     # Wysyłka odmawia kodem `jpk.brak_stawki_krajowej` przed wierszem próby i przed bramką: nie ma śladów próby ani wysyłki.
     cfg, conn = cfg_i_baza
     oznacz_profil_vat(conn, czestotliwosc_jpk="kwartalna")
+    _kurs_malego_podatnika_2026(conn)
     faktura = _faktura(conn, 3, data="2026-09-15", nabywca_nip="123456789", kod="US", pozycje=(("0 EX", "2000.00"),))
     nabycie.zapisz_stawke_krajowa(conn, faktura_sprzedazy_id=faktura, stawka_vat="23", cena="netto")
     _faktura(conn, 4, data="2026-10-05", nabywca_nip="123456789", kod="PL", pozycje=(("23", "500.00"),))
@@ -1178,7 +1216,8 @@ def test_nota_z_2028_nie_zmienia_k44_za_2026_ani_progu_tego_roku(cfg_i_baza):
         dowod="DE-KOR/2028/1",
         data_wystawienia=date(2028, 3, 5),
         kwota=Decimal("90000"),
-        przyczyna_od_wystawienia=True,
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2028, 3, 5),
         dzisiaj=date(2028, 3, 5),
     )
 
@@ -1192,8 +1231,9 @@ def test_nota_z_2028_nie_zmienia_k44_za_2026_ani_progu_tego_roku(cfg_i_baza):
 
 def test_wnt_bez_k44_pelna_nota_zwracajaca_vat_nie_zostawia_pozycji_zero(cfg_i_baza):
     # WNT 100 000 zł netto, VAT 23 000 zł, środek trwały z proporcją 50 %, udział pojazdu nieznany, więc K_44 program nie liczy.
-    # Bez noty pozycja `srodek_nabycia` w 01.2027 z VAT 23 000 zł. Nota z 10.02.2027 zwraca cały VAT: 100 000 zł netto i
-    # 23 000 zł VAT, więc VAT po korektach to 0 zł i pozycja znika zamiast zostać z kwotą 23 000 zł.
+    # Bez noty pozycja `srodek_nabycia` w 01.2027 z VAT 23 000 zł. Nota z 10.02.2027 cofa nabycie od początku (przyczyna
+    # od wystawienia, więc okres nabycia): 100 000 zł netto i 23 000 zł VAT. VAT za 2026 po korekcie to 0 zł i pozycja
+    # znika zamiast zostać z kwotą 23 000 zł.
     _cfg, conn = cfg_i_baza
     oznacz_profil_vat(conn)
     wynik = _wnt_pln(conn, odliczenie="czesciowe", proporcja=Decimal("0.5"), srodek_trwaly=True)
@@ -1681,6 +1721,27 @@ def test_wycofanie_jednego_z_dwoch_dowodow_mowi_o_drugim(cfg_i_baza):
     assert jpk_dane.zbierz(conn, "2026-09").k_21 == Decimal("600.00")
 
 
+def test_drugi_dowod_w_tym_samym_okresie_nie_zmienia_zlozonego_pliku(cfg_i_baza):
+    # Dowód jest i na fakturze (10.10.2026), i na jej korekcie (12.10.2026), obie przed terminem za wrzesień (26.10). Po
+    # wycofaniu dowodu z faktury najwcześniejszy dowód to 12.10, więc 0 % zostaje w 09/2026 i wykazanie się nie zmienia.
+    # Złożony JPK za wrzesień nie wymaga korekty, więc komunikat o korekcie milczy, a nazywa drugi dowód.
+    _cfg, conn = cfg_i_baza
+    korzen = _faktura(conn, 1, data="2026-09-15", pozycje=(("0 WDT", "1000.00"),))
+    korekta = _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 WDT", "600.00"),), typ=2,
+    )
+    _dowod(conn, korzen, "WDT", date(2026, 10, 10))
+    _dowod(conn, korekta, "WDT", date(2026, 10, 12))
+    _zloz_jpk_v7m(conn, _OKRES)
+
+    tekst = uslugi_towary_ue.wycofaj_dowod(
+        conn, kontekst=kontekst_testowy(), faktura_sprzedazy_id=korzen, uzasadnienie="Dokument innej wysyłki"
+    )
+    assert f"id={korekta}" in tekst
+    assert "złożono" not in tekst
+
+
 def _mieszana_eksport_i_usluga(conn) -> int:
     """Faktura PLN z 15.09.2026: eksport 0 EX 10 000,00 zł i usługa 23 % 1000,00 zł na jednym wierszu rejestru."""
     return _faktura(
@@ -2023,6 +2084,79 @@ def test_korekta_w_tym_samym_okresie_zmniejsza_netto_i_vat(cfg_i_baza):
     assert korekta.vat_do_odliczenia_pln == Decimal("-197.80")
     netto_okresu = sum((w.netto_pln for w in nabycie.wiersze_okresu(conn, "2026-09")), Decimal(0))
     assert netto_okresu == Decimal("3440.00")
+
+
+def test_jedna_nota_korygujaca_dwa_nabycia_z_ta_sama_stawka(cfg_i_baza):
+    # Dwa WNT z września po 1000 EUR x 4,30 = 4 300,00 zł, VAT 23 % = 989,00 zł. Jedna nota dostawcy DE-KOR/2026/1 zmniejsza
+    # każde o 200 EUR: 200 x 4,30 = 860,00 zł, VAT 23 % = 197,80 zł. Przed migracją 0481 druga nota odmawiała jako duplikat.
+    # Ta sama nota drugi raz do tego samego nabycia dalej odmawia. JPK za wrzesień ma jeden wiersz noty:
+    # netto -860,00 + -860,00 = -1 720,00 zł, VAT -197,80 + -197,80 = -395,60 zł.
+    _cfg, conn = cfg_i_baza
+    pierwsze = _wnt(conn, dowod="DE-FV/2026/9")
+    drugie = _wnt(conn, dowod="DE-FV/2026/10")
+    for nabycie_id in (pierwsze.id, drugie.id):
+        nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=nabycie_id,
+            dowod="DE-KOR/2026/1",
+            data_wystawienia=date(2026, 9, 20),
+            kwota=Decimal("200"),
+            przyczyna_od_wystawienia=True,
+        )
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        nabycie.zapisz_korekte(
+            conn,
+            nabycie_id=drugie.id,
+            dowod="DE-KOR/2026/1",
+            data_wystawienia=date(2026, 9, 20),
+            kwota=Decimal("100"),
+            przyczyna_od_wystawienia=True,
+        )
+    assert blad.value.kod == "rejestr_vat.nabycie_duplikat"
+
+    nota = [w for w in nabycie.zgrupuj_dokumenty(nabycie.wiersze_okresu(conn, _OKRES)) if w.dowod == "DE-KOR/2026/1"]
+    assert len(nota) == 1
+    assert (nota[0].netto_pln, nota[0].podatek_pln) == (Decimal("-1720.00"), Decimal("-395.60"))
+
+
+def test_proporcja_korekty_liczy_sie_z_roku_nabycia_pierwotnego(cfg_i_baza, monkeypatch):
+    # WNT z 10.09.2026 i jego korekta z przyczyną w styczniu 2027. Proporcję art. 90 dostaje cała rodzina nabycia, a prawo
+    # dotyczy towaru z nabycia pierwotnego, więc rok to 2026, nie rok noty. Test podmienia funkcję proporcji roku, żeby
+    # zobaczyć, z jakim rokiem program o nią pyta.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2027/1",
+        data_wystawienia=date(2027, 1, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2027, 1, 4),
+        dzisiaj=date(2027, 1, 10),
+    )
+    assert nabycie.rok_obowiazku(conn, korekta.id) == 2026
+
+    lata: list[int] = []
+
+    def proporcja_roku(_conn, rok, _szacunek, _kod):
+        lata.append(rok)
+        return Decimal("0.5"), "szacunek_ust8"
+
+    monkeypatch.setattr(korekty_vat, "proporcja_roku_albo_szacunek", proporcja_roku)
+    uslugi_towary_ue.ustaw_odliczenie(
+        conn,
+        kontekst=kontekst_testowy(),
+        nabycie_id=korekta.id,
+        odliczenie="proporcja-art90",
+        proporcja_szacunkowa="0.5",
+        srodek_trwaly="nie",
+    )
+    assert lata == [2026]
+    proporcja = conn.execute(
+        "SELECT proporcja_odliczenia FROM rejestr_vat_nabycie_towarow WHERE id = ?", (pierwotne.id,)
+    ).fetchone()[0]
+    assert proporcja == "0.5"
 
 
 def test_korekta_z_przyczyna_pozniej_idzie_do_okresu_przyczyny(cfg_i_baza):
@@ -2402,7 +2536,7 @@ def test_bledne_nabycie_po_zlozeniu_wycofuje_sie_i_wpisuje_sie_poprawnie(cfg_i_b
     komunikat = uslugi_towary_ue.wycofaj_nabycie(
         conn, kontekst=kontekst_testowy(), nabycie_id=bledne.id, uzasadnienie="zła kwota"
     )
-    assert "złożono już VAT-UE albo JPK" in komunikat
+    assert "Złożone albo wysłane bez wyniku: JPK za 2026-09. Wpis zniknie" in komunikat
     with pytest.raises(NieprawidloweDaneError) as blad:
         _wnt(conn, kwota="1100")
     assert blad.value.kod == "rejestr_vat.nabycie_okres_zlozony"
@@ -2415,6 +2549,46 @@ def test_bledne_nabycie_po_zlozeniu_wycofuje_sie_i_wpisuje_sie_poprawnie(cfg_i_b
     ).fetchall()
     assert [tuple(w) for w in aktywne] == [("4730.00",)]
     assert "art. 109 ust. 3e" in poprawne.uwaga_jpk
+
+
+def test_wycofanie_korekty_nie_wymienia_pliku_za_okres_pierwotnego(cfg_i_baza):
+    # WNT 1000 EUR z września (4 300,00 zł) i jego korekta 200 EUR z przyczyną w listopadzie, czyli wpis do JPK za listopad.
+    # Złożono JPK za wrzesień, a za listopad nie. Wycofanie korekty zmienia tylko plik za listopad, więc komunikat nie może
+    # wymieniać września. Informacja VAT-UE za wrzesień też się nie zmienia, bo korekta nie wchodzi do niej za listopad.
+    _cfg, conn = cfg_i_baza
+    pierwotne = _wnt(conn)
+    korekta = nabycie.zapisz_korekte(
+        conn,
+        nabycie_id=pierwotne.id,
+        dowod="DE-KOR/2026/1",
+        data_wystawienia=date(2026, 11, 5),
+        kwota=Decimal("200"),
+        przyczyna_od_wystawienia=False,
+        data_przyczyny=date(2026, 11, 3),
+        dzisiaj=date(2026, 11, 10),
+    )
+    assert korekta.okres == "2026-11"
+    _zloz_jpk_v7m(conn, _OKRES)
+
+    komunikat = uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst_testowy(), nabycie_id=korekta.id, uzasadnienie="zbyt wysoka kwota"
+    )
+    assert komunikat == f"Wycofano nabycie id={korekta.id} za 2026-11."
+
+
+def test_wycofanie_nabycia_po_wysylce_bez_wyniku_ostrzega_jak_po_zlozeniu(cfg_i_baza, monkeypatch):
+    # WNT 1000 EUR z września, JPK za wrzesień wysłany na bramkę produkcyjną bez wyniku. Usunięcie tego wpisu odmawia
+    # (`jpk_blokuje_wiersz`), więc wycofanie także ma powiedzieć, że plik już poszedł i korekta jest ręczna. Bez tego
+    # użytkownik dostawał samo „Wycofano” i nie wiedział, że urząd ma wpis.
+    _cfg, conn = cfg_i_baza
+    wnt = _wnt(conn)
+    monkeypatch.setattr(rv, "wysylka_w_drodze_od", lambda _conn, _okres: True)
+
+    komunikat = uslugi_towary_ue.wycofaj_nabycie(
+        conn, kontekst=kontekst_testowy(), nabycie_id=wnt.id, uzasadnienie="zbyt wysoka kwota"
+    )
+    assert "Złożone albo wysłane bez wyniku: JPK za 2026-09. Wpis zniknie" in komunikat
+    assert komunikat.endswith("program jej nie wysyła.")
 
 
 def test_korekta_do_zlozonego_okresu_wymaga_potwierdzenia(cfg_i_baza):
@@ -3033,6 +3207,39 @@ def test_opis_dowodu_do_wycofania_podaje_walute_faktury(cfg_i_baza):
     )
     opis = nabycie.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=faktura)
     assert opis.endswith("netto 1000.00 EUR")
+
+
+def test_opis_dowodu_na_korekcie_podaje_netto_po_korekcie(cfg_i_baza):
+    # WDT 1000,00 zł z 15.09.2026 skorygowany na 900,00 zł (wiersz przed 1000,00 i wiersz po 900,00). Dowód stoi na korekcie,
+    # więc okno pyta o netto po korekcie: 900,00 zł. Suma przed i po to 1900,00 zł, czyli wartość, której nie ma w fakturze.
+    _cfg, conn = cfg_i_baza
+    korzen = _wdt_wrzesien(conn)
+    korekta = _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 WDT", "900.00"),), typ=2,
+    )
+    nabycie.zapisz_dowod(
+        conn, faktura_sprzedazy_id=korekta, rodzaj="WDT", data_otrzymania=date(2026, 10, 26), dokument="CMR 17/2026"
+    )
+    opis = nabycie.opis_dowodu_do_potwierdzenia(conn, faktura_sprzedazy_id=korekta)
+    assert opis.endswith("netto 900.00 PLN")
+
+
+def test_korekta_wdt_bez_dowodu_zmniejszajaca_mowi_o_zmniejszeniu(cfg_i_baza):
+    # WDT 1000,00 zł z 15.09.2026 bez dowodu, skorygowany na 900,00 zł: korekta k_21 = 900,00 - 1000,00 = -100,00 zł w tym
+    # samym wrześniu. Bez dowodu w terminie zmniejszenie idzie ze stawką krajową, a VAT-UE ma napisać to słowo, nie „zwiększenie”.
+    _cfg, conn = cfg_i_baza
+    korzen = _wdt_wrzesien(conn)
+    _korekta_pary(
+        conn, 2, data="2026-09-20", korygowana=korzen,
+        zmiany=((_pierwsza_pozycja(conn, korzen), "0 WDT", "900.00"),), typ=2,
+    )
+
+    korekty = [t for t in vat_dane.zbierz(conn, _OKRES).wykluczone if t.startswith("Korekta ")]
+    assert len(korekty) == 1
+    assert "(-100.00 zł)" in korekty[0]
+    assert "więc zmniejszenie idzie ze stawką krajową" in korekty[0]
+    assert "zwiększenie" not in korekty[0]
 
 
 def test_wycofanie_dowodu_po_zlozeniu_jpk_mowi_o_korekcie(cfg_i_baza):

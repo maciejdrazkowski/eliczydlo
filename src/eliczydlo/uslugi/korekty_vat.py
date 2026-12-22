@@ -1065,7 +1065,7 @@ def _nabycie_srodka(conn: sqlite3.Connection, nabycie_id: int, *, do_okresu: str
     """Wiersz nabycia WNT albo importu towarów, który jest środkiem trwałym z częściowym prawem. Inny wiersz to odmowa.
     Netto i podatek obejmują niewycofane korekty nabycia, bo to one razem dają wartość środka i podatek do rozliczenia.
     `do_okresu` (RRRR-MM) bierze tylko korekty z okresem do tego miesiąca włącznie. Nota z późniejszego okresu nie
-    zmienia wartości środka za lata minyłe, bo korekta zmniejsza podatek naliczony w okresie otrzymania noty (art. 86 ust. 19a)."""
+    zmienia wartości środka za lata minione, bo korekta zmniejsza podatek naliczony w okresie otrzymania noty (art. 86 ust. 19a)."""
     conn.row_factory = sqlite3.Row
     wiersz: sqlite3.Row | None = conn.execute(
         # Kwoty mają dwa miejsca po przecinku, więc suma w REAL zapisana z dwoma miejscami jest dokładna.
@@ -4004,9 +4004,9 @@ def _srodki_bez_korekty_k44(conn: sqlite3.Connection, okres: str, wyjasnienia: l
         return
     for (nabycie_id,) in nabycia:
         nabycie_id = int(nabycie_id)
-        # Kwota z korektami nabycia, a nie z nabycia pierwotnego: pełna nota zwracająca cały VAT nie zostaje w wyjaśnieniu
-        # z kwotą zero.
-        podatek = _dec(_nabycie_srodka(conn, nabycie_id)["podatek_pln"])
+        # Kwota z korektami nabycia do końca roku, za który jest korekta, jak przy K_44. Nota zwracająca cały VAT nie
+        # zostaje w wyjaśnieniu z kwotą zero, a nota z późniejszego roku nie zmienia tej pozycji.
+        podatek = _dec(_nabycie_srodka(conn, nabycie_id, do_okresu=f"{rok:04d}-12")["podatek_pln"])
         if podatek == _ZERO:
             continue
         dowod = conn.execute("SELECT dowod FROM rejestr_vat_nabycie_towarow WHERE id = ?", (nabycie_id,)).fetchone()[0]

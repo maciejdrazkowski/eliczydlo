@@ -79,6 +79,7 @@ from eliczydlo.faktury.model import (
     DaneFaktury,
     DaneKorekty,
     DaneZaliczki,
+    KursNbp,
     Podmiot,
     PodmiotTrzeci,
     PozycjaFaktury,
@@ -88,6 +89,7 @@ from eliczydlo.faktury.model import (
     TrybVAT,
     TypKorekty,
     ZaliczkaRozliczana,
+    prefiks_vat_ue,
 )
 from eliczydlo.oss.model import STAWKA_VAT_POZA_KRAJEM, OssPozycja, czy_konsument_z_ue
 
@@ -184,38 +186,59 @@ def _podmiot3_z_xml(element: etree._Element) -> PodmiotTrzeci:
     )
 
 
-def _podmiot(element: etree._Element, nip_opcjonalny: bool = False, konsument_oss: bool = False) -> Podmiot:
-    """Strona dokumentu. `nip_opcjonalny` dotyczy wyłącznie nabywcy: w FA(3)
-    nabywca bez NIP ma zamiast elementu `NIP` jeden z wyborów `BrakID`,
-    `NrID` albo `KodUE`+`NrVatUE`, więc brak elementu oznacza pusty NIP,
-    a nie uszkodzony dokument. Pusty element `<NIP/>` zostaje błędem.
-    Sprzedawca zawsze musi mieć NIP. `konsument_oss` mówi, że faktura niesie sprzedaż OSS, bo wtedy
-    konsument z UE dostaje `BrakID` i kod kraju inny niż PL."""
+def _podmiot(element: etree._Element, nabywca: bool = False, konsument_oss: bool = False) -> Podmiot:
+    """Strona dokumentu. Nabywca (`nabywca=True`) może nie mieć elementu `NIP`: `faktury.fa3` wpisuje wtedy jeden
+    z wyborów `BrakID`, `KodUE`+`NrVatUE` albo `KodKraju`+`NrID`. Brak wszystkich trzech to odmowa, a nie pusty NIP.
+    Pusty element `<NIP/>` zostaje błędem. Sprzedawca zawsze musi mieć NIP. `konsument_oss` mówi, że faktura niesie
+    sprzedaż OSS, bo wtedy konsument z UE dostaje `BrakID` i kod kraju inny niż PL."""
     dane_id = _wymagany(element.find("f:DaneIdentyfikacyjne", _NS), "DaneIdentyfikacyjne")
     adres = _wymagany(element.find("f:Adres", _NS), "Adres")
+    kod_kraju = _tekst(adres, "f:KodKraju")
     rodzaj_id: RodzajIdentyfikatora = "nip"
-    if nip_opcjonalny and dane_id.find("f:NIP", _NS) is None:
-        # Nabywca bez NIP odtwarza się jako BrakID krajowy albo spoza UE, a z UE tylko jako konsument przy sprzedaży
-        # OSS (ta sprzedaż wymaga oznaczenia OSS na każdej pozycji, `oss.sprzedaz`). Numer VAT UE i NrID nie są
-        # odtwarzane: XML nie niesie waluty ani kursów, więc PDF byłby fałszywy, a nie tylko niepełny.
-        kraj = _tekst(adres, "f:KodKraju")
-        if dane_id.find("f:BrakID", _NS) is None or (
-            kraj != "PL" and kraj in KRAJE_UE and not (konsument_oss and czy_konsument_z_ue(kraj, "brak_id", KRAJE_UE))
+    if not nabywca or dane_id.find("f:NIP", _NS) is not None:
+        nip = _tekst(dane_id, "f:NIP")
+    elif dane_id.find("f:BrakID", _NS) is not None:
+        # BrakID z UE odtwarza się tylko jako konsument przy sprzedaży OSS (ta sprzedaż wymaga oznaczenia OSS na
+        # każdej pozycji, `oss.sprzedaz`). Z innego kraju i z PL BrakID to krajowy albo spoza UE nabywca bez numeru.
+        if kod_kraju != "PL" and kod_kraju in KRAJE_UE and not (
+            konsument_oss and czy_konsument_z_ue(kod_kraju, "brak_id", KRAJE_UE)
         ):
             raise ValueError(
-                "XML FA(3): nabywca bez NIP inny niż BrakID krajowy, spoza UE albo konsumenta z UE przy sprzedaży OSS "
-                "(numer VAT UE albo NrID). Odtworzenie PDF takiej faktury nie jest obsługiwane."
+                "XML FA(3): nabywca z BrakID z kraju UE innego niż PL, bez sprzedaży OSS konsumenta. "
+                "Tylko krajowy BrakID (PL) i konsument z UE przy OSS odtwarza się z BrakID. "
+                "Odtworzenie PDF takiej faktury nie jest obsługiwane."
             )
         nip = ""
         rodzaj_id = "brak_id"
+    elif dane_id.find("f:KodUE", _NS) is not None:
+        # `KodUE` to prefiks VAT UE kraju (dla Grecji EL), zapisany z tego samego kraju co `Adres/KodKraju`. Rozjazd
+        # to odmowa: z samego prefiksu nie wiadomo, który kraj jest prawdziwy.
+        kod_ue = _tekst(dane_id, "f:KodUE")
+        if kod_ue != prefiks_vat_ue(kod_kraju):
+            raise ValueError(
+                f"XML FA(3): nabywca ma KodUE {kod_ue!r}, a adres kraj {kod_kraju!r} (prefiks {prefiks_vat_ue(kod_kraju)!r})."
+            )
+        nip = _tekst(dane_id, "f:NrVatUE")
+        rodzaj_id = "vat_ue"
+    elif dane_id.find("f:NrID", _NS) is not None:
+        # `KodKraju` w `DaneIdentyfikacyjne` musi być tym samym krajem co w adresie, inaczej nie wiadomo, który to kraj.
+        kod_kraju_id = _tekst(dane_id, "f:KodKraju")
+        if kod_kraju_id != kod_kraju:
+            raise ValueError(
+                f"XML FA(3): nabywca ma KodKraju {kod_kraju_id!r} w identyfikatorze, a {kod_kraju!r} w adresie."
+            )
+        nip = _tekst(dane_id, "f:NrID")
+        rodzaj_id = "nr_id"
     else:
-        nip = _tekst(dane_id, "f:NIP")
+        raise ValueError(
+            "XML FA(3): nabywca nie ma NIP, BrakID, KodUE ani NrID — plik nie wygląda na własny FA(3)."
+        )
     return Podmiot(
         nip=nip,
         nazwa=_tekst(dane_id, "f:Nazwa"),
         adres_l1=_tekst(adres, "f:AdresL1"),
         adres_l2=_tekst(adres, "f:AdresL2"),
-        kod_kraju=_tekst(adres, "f:KodKraju"),
+        kod_kraju=kod_kraju,
         rodzaj_id=rodzaj_id,
     )
 
@@ -224,10 +247,12 @@ def _podmiot(element: etree._Element, nip_opcjonalny: bool = False, konsument_os
 _RODZAJ_KOREKTY_Z_XML: dict[str, RodzajKorygowanej] = {"KOR": "VAT", "KOR_ZAL": "ZAL", "KOR_ROZ": "ROZ"}
 
 
-def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
-    """Odwrotność `faktury.fa3._korekta`: `None` dla `RodzajFaktury=VAT`,
-    `DaneKorekty` dla `KOR`. Każdy inny rodzaj to plik, którego ten
-    program nie wystawia — odmowa, nie zgadywanie."""
+def _korekta_z_fa(
+    fa: etree._Element, *, naleznosc_korygowanej: Decimal | None, zalacznik_15_korygowanej: bool
+) -> DaneKorekty | None:
+    """Odwrotność `faktury.fa3._korekta`: `None` dla `RodzajFaktury=VAT`, `DaneKorekty` dla korekty. Należność
+    i załącznik nr 15 korekty KOR nie są w XML korekty, tylko w fakturze korygowanej: przychodzą argumentami.
+    Każdy inny rodzaj to plik, którego ten program nie wystawia — odmowa, nie zgadywanie."""
     rodzaj = _tekst(fa, "f:RodzajFaktury")
     if rodzaj in ("VAT", "ZAL", "ROZ"):
         return None
@@ -241,6 +266,21 @@ def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
         raise ValueError(f"XML FA(3): nieznany TypKorekty={typ}.")
     typ_korekty: TypKorekty = 1 if typ == 1 else 2 if typ == 2 else 3
     dane_kor = _wymagany(fa.find("f:DaneFaKorygowanej", _NS), "DaneFaKorygowanej")
+    if rodzaj == "KOR":
+        if naleznosc_korygowanej is None:
+            raise ValueError(
+                "XML FA(3): korekta KOR nie niesie należności faktury korygowanej, a od niej zależy P_18A. "
+                "Odtwarza ją `odtworz_z_bazy` z faktury korygowanej."
+            )
+        kwota_przed = naleznosc_korygowanej
+        zalacznik_15 = zalacznik_15_korygowanej
+    elif rodzaj == "KOR_ROZ":
+        kwota_przed = Decimal(_tekst(fa, "f:P_15ZK"))
+        # P_18A = "1" tylko przy pozycji z załącznika nr 15 w zamówieniu; przy "2" wynik jest ten sam bez niej.
+        zalacznik_15 = _tekst(fa, "f:Adnotacje/f:P_18A") == "1"
+    else:
+        kwota_przed = None
+        zalacznik_15 = False
     return DaneKorekty(
         przyczyna=_tekst(fa, "f:PrzyczynaKorekty"),
         typ=typ_korekty,
@@ -251,9 +291,8 @@ def _korekta_z_fa(fa: etree._Element) -> DaneKorekty | None:
         nr_ksef_korygowanej=_tekst(dane_kor, "f:NrKSeFFaKorygowanej"),
         rodzaj_korygowanej=_RODZAJ_KOREKTY_Z_XML[rodzaj],
         zaliczka_przed=_zaliczka_przed_z_fa(fa) if rodzaj == "KOR_ZAL" else None,
-        kwota_przed=Decimal(_tekst(fa, "f:P_15ZK")) if rodzaj == "KOR_ROZ" else None,
-        # P_18A = "1" tylko przy pozycji z załącznika nr 15 w zamówieniu; przy "2" wynik jest ten sam bez niej.
-        zalacznik_15_zamowienia=rodzaj == "KOR_ROZ" and _tekst(fa, "f:Adnotacje/f:P_18A") == "1",
+        kwota_przed=kwota_przed,
+        zalacznik_15_zamowienia=zalacznik_15,
     )
 
 
@@ -365,6 +404,11 @@ def dane_z_fa3(
     towar_zal15_wierszy: Sequence[bool | None] | None = None,
     oss_wierszy: Sequence[OssPozycja | None] | None = None,
     sumy_zapisane_z_xml: bool = False,
+    naleznosc_korygowanej: Decimal | None = None,
+    zalacznik_15_korygowanej: bool = False,
+    waluta: str = "PLN",
+    kurs: KursNbp | None = None,
+    kurs_pit: KursNbp | None = None,
 ) -> DaneFaktury:
     """Odtwarza `DaneFaktury` z bajtów XML FA(3) wygenerowanego przez
     `faktury.fa3.buduj_fa3` dla tej samej faktury.
@@ -375,11 +419,20 @@ def dane_z_fa3(
     liczbą `FaWiersz` w dokumencie.
 
     Wywołujący, który nie ma skąd wziąć tych flag inaczej niż z bazy,
-    powinien użyć `odtworz_z_bazy`."""
+    powinien użyć `odtworz_z_bazy`.
+
+    `waluta`, `kurs`, `kurs_pit` — z bazy (kolumny `faktura_sprzedazy`). XML niesie `KodWaluty` i `KursWaluty`
+    na wierszu, ale bez tabeli NBP i daty publikacji, więc kursów z samego XML nie da się odtworzyć. `KodWaluty`
+    musi zgadzać się z `waluta`, a faktura obca bez `kurs` to odmowa."""
     root = etree.fromstring(xml_bytes)
 
     naglowek = _wymagany(root.find("f:Naglowek", _NS), "Naglowek")
     fa = _wymagany(root.find("f:Fa", _NS), "Fa")
+    kod_waluty = _tekst(fa, "f:KodWaluty")
+    if kod_waluty != waluta:
+        raise ValueError(
+            f"XML FA(3) ma KodWaluty {kod_waluty!r}, a waluta faktury w bazie to {waluta!r}."
+        )
 
     podmiot1 = _wymagany(root.find("f:Podmiot1", _NS), "Podmiot1")
     podmiot2 = _wymagany(root.find("f:Podmiot2", _NS), "Podmiot2")
@@ -468,7 +521,7 @@ def dane_z_fa3(
     # Sprzedaż OSS (oznaczona w bazie na pozycjach) dla konsumenta z UE: waluta i kurs nie są odtwarzane z XML,
     # więc faktura walutowa to odmowa, a nie PDF bez kursu.
     oss_sprzedaz = oss_wierszy is not None and any(oss is not None for oss in oss_wierszy)
-    nabywca = _podmiot(podmiot2, nip_opcjonalny=True, konsument_oss=oss_sprzedaz)
+    nabywca = _podmiot(podmiot2, nabywca=True, konsument_oss=oss_sprzedaz)
     if oss_sprzedaz and fa.find("f:FaWiersz/f:KursWaluty", _NS) is not None:
         raise ValueError(
             "XML FA(3): sprzedaż OSS w walucie obcej (KursWaluty). Program nie odtwarza waluty ani kursu z XML, "
@@ -496,7 +549,11 @@ def dane_z_fa3(
         potwierdzenie_wywozu=potwierdzenie_wywozu,
         rachunek_iban=rachunek_iban,
         rachunek_bank=rachunek_bank,
-        korekta=_korekta_z_fa(fa),
+        korekta=_korekta_z_fa(
+            fa,
+            naleznosc_korygowanej=naleznosc_korygowanej,
+            zalacznik_15_korygowanej=zalacznik_15_korygowanej,
+        ),
         zaliczka=_zaliczka_z_fa(fa),
         faktura_do_paragonu=faktura_do_paragonu,
         rozliczone_zaliczki=rozliczone_zaliczki,
@@ -510,6 +567,9 @@ def dane_z_fa3(
         gv=gv,
         podmiot3=podmiot3,
         sumy_zapisane=_sumy_zapisane_z_fa(fa) if sumy_zapisane_z_xml else None,
+        waluta=waluta,
+        kurs=kurs,
+        kurs_pit=kurs_pit,
     )
 
 
@@ -587,17 +647,77 @@ def _zaliczki_rozliczone(
     return tuple(wynik)
 
 
+def _naleznosc_korygowanej_kor(
+    conn: sqlite3.Connection, faktura_id: int, root: etree._Element
+) -> tuple[Decimal | None, bool]:
+    """Należność i załącznik nr 15 faktury korygowanej dla korekty FV (`RodzajFaktury=KOR`). Pusta para dla
+    pozostałych faktur. P_18A korekty liczy się od należności CAŁEJ faktury po korekcie, a korekta niesie tylko zmienione
+    wiersze, więc tę wartość bierze się z odtworzonej faktury korygowanej (`koryguje_fakture_id`), nie z XML korekty."""
+    fa = root.find("f:Fa", _NS)
+    if fa is None or _tekst(fa, "f:RodzajFaktury") != "KOR":
+        return None, False
+    wiersz = conn.execute(
+        "SELECT koryguje_fakture_id FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)
+    ).fetchone()
+    if wiersz is None or wiersz[0] is None:
+        raise ValueError(
+            f"Korekta #{faktura_id} nie wskazuje faktury korygowanej w bazie, więc nie wiadomo, "
+            "z jakiej należności liczy się P_18A."
+        )
+    korygowana = odtworz_z_bazy(conn, wiersz[0])
+    return korygowana.brutto, any(p.zalacznik_15 for p in korygowana.pozycje)
+def _kurs_z_bazy(
+    faktura_id: int,
+    waluta: str,
+    kurs: str | None,
+    tabela: str | None,
+    data_publikacji: str | None,
+    *,
+    kpir: bool,
+) -> KursNbp | None:
+    """Kurs NBP faktury sprzedaży z kolumn `faktura_sprzedazy` (migracja 0065): `kpir=False` to kurs VAT, `kpir=True`
+    to kurs KPiR. Faktura w PLN nie ma kursów, więc kolumny muszą być puste. Faktura obca bez kursu VAT to odmowa:
+    XML niesie tylko `KursWaluty` bez tabeli i daty, a program nie zgaduje kursu. Kurs KPiR bywa dopisany później
+    (`kursy.uzupelnij_kurs_sprzedazy`), więc jego brak daje `None`; `DaneFaktury` odmówi tylko tam, gdzie kurs już powinien być."""
+    nazwa = "KPiR" if kpir else "VAT"
+    if waluta == "PLN":
+        if kurs is not None or tabela is not None or data_publikacji is not None:
+            raise ValueError(
+                f"Faktura sprzedaży #{faktura_id} jest w PLN, a w bazie ma kurs NBP do {nazwa}. "
+                "Faktura w złotych kursu nie ma."
+            )
+        return None
+    if kurs is None:
+        if kpir:
+            return None
+        raise ValueError(
+            f"Faktura sprzedaży #{faktura_id} w walucie {waluta} nie ma w bazie kursu NBP do VAT (kurs_nbp), "
+            "więc nie ma czego odtworzyć KursWaluty."
+        )
+    if tabela is None or data_publikacji is None:
+        raise ValueError(
+            f"Faktura sprzedaży #{faktura_id} ma kurs NBP do {nazwa} bez tabeli albo daty publikacji w bazie."
+        )
+    return KursNbp(
+        waluta=waluta,
+        kurs=Decimal(kurs),
+        tabela=tabela,
+        data_publikacji=date.fromisoformat(data_publikacji),
+    )
+
+
 def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     """Odtwarza `DaneFaktury` faktury `faktura_id`, czytając jej XML z
     `faktura_sprzedazy.sciezka_xml` i uzupełniając to, czego XML nie
     niesie (`zalacznik_15` per pozycja — migracja 0011, `usluga_budowlana`
-    — migracja 0017, znacznik FP `faktura_do_paragonu` — migracja 0141) z bazy."""
+    — migracja 0017, znacznik FP `faktura_do_paragonu` — migracja 0141, waluta i kursy NBP — migracja 0065) z bazy."""
     conn.row_factory = sqlite3.Row
     naglowek = conn.execute(
         "SELECT sciezka_xml, usluga_budowlana, usluga_art19a_5pkt4, usluga_art19a_ust3_4, usluga_okresowa, "
         "potwierdzenie_wywozu, faktura_do_paragonu, "
         "rachunek_bankowy_iban, "
-        "rachunek_bankowy_bank, regula_sum FROM faktura_sprzedazy WHERE id = ?",
+        "rachunek_bankowy_bank, regula_sum, waluta, kurs_nbp, tabela_nbp, data_publikacji_kursu, "
+        "kurs_pit_nbp, tabela_pit_nbp, data_publikacji_pit_kursu FROM faktura_sprzedazy WHERE id = ?",
         (faktura_id,),
     ).fetchone()
     if naglowek is None:
@@ -636,6 +756,9 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
     # Zaliczki rozliczone tym dokumentem (ROZ, KOR_ROZ): identyfikacja z ich XML, kwoty z bazy
     # (w stanie po korekcie KOR_ZAL, jeśli była, `zaliczka_do_rozliczenia`).
     zaliczki_rozliczane = _zaliczki_rozliczone(conn, faktura_id, etree.fromstring(xml_bytes))
+    naleznosc_korygowanej, zalacznik_15_korygowanej = _naleznosc_korygowanej_kor(
+        conn, faktura_id, etree.fromstring(xml_bytes)
+    )
     return dane_z_fa3(
         xml_bytes,
         zalacznik_15_wierszy=zalacznik_15_wierszy,
@@ -652,6 +775,17 @@ def odtworz_z_bazy(conn: sqlite3.Connection, faktura_id: int) -> DaneFaktury:
         rozliczone_zaliczki=zaliczki_rozliczane,
         # `regula_sum = 1`: dokument wystawiony przed migracją 0433, jego sumy są w XML.
         sumy_zapisane_z_xml=naglowek["regula_sum"] == 1,
+        naleznosc_korygowanej=naleznosc_korygowanej,
+        zalacznik_15_korygowanej=zalacznik_15_korygowanej,
+        waluta=naglowek["waluta"],
+        kurs=_kurs_z_bazy(
+            faktura_id, naglowek["waluta"], naglowek["kurs_nbp"], naglowek["tabela_nbp"],
+            naglowek["data_publikacji_kursu"], kpir=False,
+        ),
+        kurs_pit=_kurs_z_bazy(
+            faktura_id, naglowek["waluta"], naglowek["kurs_pit_nbp"], naglowek["tabela_pit_nbp"],
+            naglowek["data_publikacji_pit_kursu"], kpir=True,
+        ),
     )
 
 

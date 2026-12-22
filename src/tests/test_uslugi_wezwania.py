@@ -798,6 +798,8 @@ def _zasiej_korekte(conn: sqlite3.Connection, tmp_path: Path, faktura_id: int, s
             data_wystawienia_korygowanej=date(2026, 6, 10),
             numer_korygowanej="FV/2026/7/1",
             nr_ksef_korygowanej="NRKSEF-TESTOWY-1",
+            # Brutto faktury korygowanej (zw, 1000,00 zł), tak jak zaległość w tym teście.
+            kwota_przed=Decimal("1000.00"),
         ),
     )
     conn.execute(

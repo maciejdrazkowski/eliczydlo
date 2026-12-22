@@ -76,7 +76,7 @@ _NR_IDENTYFIKACYJNY = re.compile(r"[A-Z0-9]{2,50}")
 
 #: Wpis „brak numeru” usługodawcy, tak jak w JPK (`NrDostawcy` = BRAK, zob. `rejestr_vat/README.md`).
 #: Usługodawca z UE bez numeru VAT UE nie jest podatnikiem VAT UE, więc BRAK idzie do K_27/K_28.
-_BEZ_NUMERU = "BRAK"
+BEZ_NUMERU = "BRAK"
 
 #: Prefiks sztucznego numeru KSeF, który odróżnia wiersz od faktur z KSeF i daje
 #: UNIQUE na (numer VAT dostawcy, numer faktury).
@@ -104,16 +104,15 @@ def buduj_nr_ksef_techniczny(dostawca: Dostawca, nazwa_dostawcy: str, numer_fakt
     Przy numerze VAT wystarcza numer dostawcy. Wpis BRAK jest taki sam u wszystkich usługodawców bez numeru,
     więc dokładamy kraj i nazwę po normalizacji (bez spacji, znaków i wielkości liter). Dwie firmy z tym samym
     numerem faktury nie kolidują, a ta sama firma nadal trafia na duplikat."""
-    if dostawca.nr_vat == _BEZ_NUMERU:
+    if dostawca.nr_vat == BEZ_NUMERU:
         nazwa_znormalizowana = re.sub(r"[\W_]", "", nazwa_dostawcy).upper()
-        return f"{PREFIKS_NR_KSEF}{_BEZ_NUMERU}/{dostawca.kraj}/{nazwa_znormalizowana}/{numer_faktury}"
+        return f"{PREFIKS_NR_KSEF}{BEZ_NUMERU}/{dostawca.kraj}/{nazwa_znormalizowana}/{numer_faktury}"
     return f"{PREFIKS_NR_KSEF}{dostawca.nr_vat}/{numer_faktury}"
 
 
-def klasyfikuj_dostawce(kraj: str, nr_vat: str) -> Dostawca:
-    """Rozstrzyga, czy usługodawca jest podatnikiem VAT z UE (K_29/K_30), czy
-    spoza UE (K_27/K_28), wyłącznie z kraju i numeru podanych przez
-    użytkownika."""
+def _kraj_uslugodawcy(kraj: str) -> str:
+    """Kod kraju ISO usługodawcy. Grecja to GR: EL jest przedrostkiem numeru VAT UE, nie kodem kraju,
+    więc kraj EL program odrzuca, zamiast wpisać go do kol. 5 i do JPK_PKPiR."""
     kraj_n = (kraj or "").strip().upper()
     if not re.fullmatch(r"[A-Z]{2}", kraj_n):
         raise NieprawidloweDaneError(
@@ -124,6 +123,19 @@ def klasyfikuj_dostawce(kraj: str, nr_vat: str) -> Dostawca:
             "Usługodawca z Polski nie jest importem usług: jego faktura idzie przez "
             "KSeF (`ksef pull`), a nie przez ręczne dodanie faktury spoza KSeF.", kod="rejestr_vat.zakup_poza_ksef"
         )
+    if kraj_n == "EL":
+        raise NieprawidloweDaneError(
+            "Kraj usługodawcy z Grecji to GR (kod ISO). EL to przedrostek numeru VAT UE, np. EL123456789.",
+            kod="rejestr_vat.zakup_poza_ksef",
+        )
+    return kraj_n
+
+
+def klasyfikuj_dostawce(kraj: str, nr_vat: str) -> Dostawca:
+    """Rozstrzyga, czy usługodawca jest podatnikiem VAT z UE (K_29/K_30), czy
+    spoza UE (K_27/K_28), wyłącznie z kraju i numeru podanych przez
+    użytkownika."""
+    kraj_n = _kraj_uslugodawcy(kraj)
     nr = re.sub(r"[\s.\-]", "", nr_vat or "").upper()
     if not _NR_IDENTYFIKACYJNY.fullmatch(nr):
         raise NieprawidloweDaneError(
@@ -150,8 +162,8 @@ def _klasyfikuj_dostawce_importu(kraj: str, nr_vat: str) -> Dostawca:
     usług: WNT i dostawa towaru wymagają numeru VAT UE, więc tam BRAK nie przechodzi."""
     kraj_n = (kraj or "").strip().upper()
     nr = re.sub(r"[\s.\-]", "", nr_vat or "").upper()
-    if re.fullmatch(r"[A-Z]{2}", kraj_n) and kraj_n != "PL" and nr == _BEZ_NUMERU:
-        return Dostawca(kraj_n, _BEZ_NUMERU, None, _BEZ_NUMERU, False)
+    if re.fullmatch(r"[A-Z]{2}", kraj_n) and kraj_n not in ("PL", "EL") and nr == BEZ_NUMERU:
+        return Dostawca(kraj_n, BEZ_NUMERU, None, BEZ_NUMERU, False)
     if re.fullmatch(r"[A-Z]{2}", kraj_n) and kraj_n != "PL" and not nr:
         raise NieprawidloweDaneError(
             "Podaj numer identyfikacyjny usługodawcy z faktury. Gdy faktura go nie ma, wpisz BRAK, "
@@ -160,6 +172,14 @@ def _klasyfikuj_dostawce_importu(kraj: str, nr_vat: str) -> Dostawca:
             kod="rejestr_vat.zakup_poza_ksef",
         )
     return klasyfikuj_dostawce(kraj, nr_vat)
+
+
+def kol5_bez_numeru(kraj: str) -> str:
+    """Kol. 5 KPiR i JPK_PKPiR dla usługodawcy z wpisem BRAK: sam kod kraju ISO, bez numeru.
+
+    Jedna reguła dla obu wpisów (`kpir/model.py` i `jpk/pkpir.py`), żeby KPiR i JPK nie rozjechały się
+    przy tym samym dostawcy. Kraj był już sprawdzony przy zapisie faktury (`_klasyfikuj_dostawce_importu`)."""
+    return (kraj or "").strip().upper()
 
 
 def _zaokr(kwota: Decimal) -> Decimal:

@@ -54,6 +54,8 @@ def _zasiej_podmiot(
     cfg = core_config.wczytaj(sciezka_config=str(tmp_path / "config.toml"))
     conn = db.polacz(tmp_path / "dane" / "k.db")
     db.migruj(conn)
+    # Właściciel bazy jak po pierwszym otwarciu programu: bez niego warstwa usług odmawia zapisu (ustaw_nadwyzke_otwarcia).
+    oznacz_podmiot(conn)
     zasiej_zbieg_tytulow(conn)
     # Profil czynny od początku działalności: proces miesiąca pyta
     # `podatki.profil.jpk_kwartalny` o metodę i bez profilu odmawia (tri-stan),

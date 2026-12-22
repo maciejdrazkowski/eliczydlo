@@ -427,7 +427,9 @@ def test_odmowa_bramki_kwartalnej_zaliczki_w_miesiacu_1_i_2_zostaje_bez_kwoty_z_
 def test_brak_stawek_dla_roku_odmowa_w_uwagach(tmp_path, conn):
     """Rok bez zakodowanych stawek: silnik kwot odmawia przy PIT-36L i składce
     zdrowotnej. Każda z tych pozycji ma własny powód przy pozycji bez kwoty,
-    a miesiąc nie znika w całości; żadna pozycja nie dostaje kwoty z powietrza."""
+    a miesiąc nie znika w całości; żadna pozycja nie dostaje kwoty z powietrza.
+    Nazwa „PIT-36L” bierze się z formy w profilu, więc scena ma profil liniowy."""
+    oznacz_profil_vat(conn, status_vat="niezarejestrowany")
     dane_surowe = {
         "baza": {"migracja_przy_starcie": True},
         "harmonogram": {"system": "schtasks"},
@@ -1197,6 +1199,35 @@ def test_korekta_czesciowa_zakupu_bez_terminu_pomniejsza_fakture_w_oknie(tmp_pat
 
     assert {z.numer: (z.brutto, z.okno) for z in dane.zakupy} == {"FZ/2026/C1": (Decimal("1107.00"), "30")}
     assert dane.okno_30.wydatki - bez.okno_30.wydatki == Decimal("1107.00")
+
+
+# Faktura 100,00 zł, korekta -30,00 zł bez terminu, zapłata gotówką. Należność po korekcie to 70,00 zł.
+# Ręcznie: 70 - 70 = 0 (nic do zapłaty), 70 - 60 = 10 (do zapłaty), 70 - 80 = -10 (nadpłata).
+@pytest.mark.parametrize(
+    ("numer", "zaplata", "oczekiwane"),
+    [
+        ("FZ/2026/SALDO-70", "70.00", ()),
+        ("FZ/2026/SALDO-60", "60.00", (("FZ/2026/SALDO-60", Decimal("10.00")),)),
+        ("FZ/2026/SALDO-80", "80.00", (("FZ/2026/SALDO-80", Decimal("-10.00")),)),
+    ],
+)
+def test_zaplata_rowna_naleznosci_po_korekcie_zeruje_pozycje(tmp_path, conn, numer, zaplata, oczekiwane):
+    cfg = _cfg(tmp_path)
+    _zapisz_profil(conn)
+    _faktura_zakupu(conn, numer=numer, data="2026-11-20", brutto="100.00")
+    _dopisz_xml_zakupu(conn, tmp_path, numer, "2026-12-20")
+    _faktura_zakupu(conn, numer=f"{numer}-K", data="2026-12-01", brutto="-30.00")
+    _dopisz_xml_korekty_zakupu(conn, tmp_path, f"{numer}-K", f"KSEF-{numer}")
+    id_faktury = conn.execute("SELECT id FROM faktura_zakupu WHERE numer_faktury = ?", (numer,)).fetchone()[0]
+    conn.execute(
+        "INSERT INTO zaplata_bez_rachunku (faktura_zakupu_id, data, kwota) VALUES (?, '2026-12-01', ?)",
+        (id_faktury, zaplata),
+    )
+    conn.commit()
+
+    dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=_NA_DZIEN)
+
+    assert tuple((z.numer, z.brutto) for z in dane.zakupy) == oczekiwane
 
 
 @dataclass(frozen=True)

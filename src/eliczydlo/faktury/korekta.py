@@ -29,6 +29,7 @@ from eliczydlo.faktury.model import (
     PozycjaFaktury,
     RodzajKorygowanej,
     TypKorekty,
+    dodaj_roznice_sum,
     podsumuj_rozliczenie,
 )
 
@@ -409,7 +410,8 @@ def przygotuj_korekte(
         okres_obowiazku=okres_obowiazku,
         typ_1_mozliwy=typ_1_mozliwy,
     )
-    kwota_przed = _sprawdz_rozliczenie_po_korekcie(korygowana, nowe_netto) if rodzaj == "ROZ" else None
+    # Należność faktury korygowanej przed korektą: brutto całej faktury (dla KOR_ROZ to kwota pozostała do zapłaty).
+    kwota_przed = _sprawdz_rozliczenie_po_korekcie(korygowana, nowe_netto) if rodzaj == "ROZ" else korygowana.brutto
     korekta = _dane_korekty(
         korygowana,
         nr_ksef_korygowanej=nr_ksef_korygowanej,
@@ -418,8 +420,8 @@ def przygotuj_korekte(
         rodzaj=rodzaj,
         zaliczka_przed=None,
         kwota_przed=kwota_przed,
-        # KOR_ROZ niesie tylko zmienione wiersze, a o MPP decyduje całe zamówienie.
-        zalacznik_15_zamowienia=rodzaj == "ROZ" and any(p.zalacznik_15 for p in korygowana.pozycje),
+        # KOR i KOR_ROZ niosą tylko zmienione wiersze, a o MPP decyduje cała faktura korygowana.
+        zalacznik_15_zamowienia=any(p.zalacznik_15 for p in korygowana.pozycje),
     )
 
     def zbuduj_dane(numer: str) -> DaneFaktury:
@@ -488,6 +490,7 @@ def stan_po_korekcie(
             data_wystawienia=korekta.data_wystawienia,
             zaliczka=korekta.zaliczka,
             korekta=None,
+            sumy_zapisane=None,
         )
     if len(korekta.pozycje) != 2 * len(lp_zmienione):
         raise ValueError("stan_po_korekcie: liczba wierszy korekty nie zgadza się z lp")
@@ -497,10 +500,17 @@ def stan_po_korekcie(
         if not przed.stan_przed or po.stan_przed:
             raise ValueError("stan_po_korekcie: kolejność wierszy korekty nie jest para przed/po")
         pozycje[lp - 1] = po
-    return replace(
+    stan = replace(
         korygowana,
         numer=korekta.numer,
         data_wystawienia=korekta.data_wystawienia,
         pozycje=tuple(pozycje),
         korekta=None,
+        # Sumy sprzed korekty nie idą dalej: stan po korekcie liczy dekret z pozycji, a nie z kwot faktury przed korektą.
+        sumy_zapisane=None,
     )
+    if korygowana.sumy_zapisane is None:
+        return stan
+    # Sumy zapisane w XML (`regula_sum = 1`) to kwoty, które poszły do KSeF. Stan po korekcie to one plus różnica
+    # korekty: przeliczenie bieżącą regułą dałoby inne kwoty (ROZ proporcją brutto zamówienia, OSS bez podatku państwa).
+    return replace(stan, sumy_zapisane=dodaj_roznice_sum(korygowana.sumy_zapisane, korekta.sumy))
