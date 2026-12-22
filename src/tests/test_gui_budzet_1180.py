@@ -400,20 +400,9 @@ def test_vat_jpk_tresc_bez_scrolla_poziomego(qtbot, watek_gotowy, arkusz):
     przewijanie = ekran.findChild(QScrollArea, "vat_jpk_przewijanie")
     assert przewijanie is not None, "EkranVatJpk nie ma przewijanki całego ekranu"
     sb = przewijanie.horizontalScrollBar()
-    # DIAGNOSTYKA (do wycofania): najszersze minimum widoczne w treści ekranu.
-    from PySide6.QtWidgets import QWidget as _Widzet
-
-    diag = sorted(
-        (
-            (w.minimumSizeHint().width(), type(w).__name__, w.objectName(), getattr(w, "text", lambda: "")()[:40])
-            for w in przewijanie.widget().findChildren(_Widzet)
-            if w.isVisibleTo(przewijanie.widget())
-        ),
-        reverse=True,
-    )[:12]
     assert sb.maximum() == 0, (
         f"ekran VAT i JPK ma scroll poziomy o {sb.maximum()} px przy realnej "
-        f"szerokości stosu ({_SZEROKOSC_STOSU_EKRANOW} px); diag={diag}"
+        f"szerokości stosu ({_SZEROKOSC_STOSU_EKRANOW} px)"
     )
     # Treść ma wypełniać przewijankę w poziomie (`widgetResizable`), a nie
     # zostać przy swoim sizeHint: węższa treść zostawiłaby pusty pas z prawej.
