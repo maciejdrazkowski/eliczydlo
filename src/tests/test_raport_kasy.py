@@ -153,17 +153,48 @@ def test_prog_nie_ostrzega_gdy_sprzedaz_miesci_sie_w_progu(conn):
     assert wynik.uwaga is None
 
 
-def test_sprzedaz_konsumentow_liczy_faktury_bez_nip_w_tym_roku(conn):
+def _faktura(conn, *, numer, nr, data, rodzaj, status, brutto):
+    """Faktura sprzedaży o podanym nabywcy i statusie. Netto i VAT nie wchodzą do sumy konsumentów."""
+    nabywca_nip = "" if rodzaj == "brak_id" else "1122003017"
     conn.execute(
         "INSERT INTO faktura_sprzedazy (numer, rok, nr_w_roku, data_wystawienia, sprzedawca_nip, "
         "nabywca_nip, nabywca_nazwa, netto, vat, brutto, status, nabywca_rodzaj_id, seria) "
-        "VALUES ('FV/2026/1', 2026, 1, '2026-03-02', ?, '', 'Anna Nowak', '100', '0', '21000', "
-        "'przyjeta', 'brak_id', 'FV')",
-        (NIP_TESTOWY,),
+        "VALUES (?, ?, ?, ?, ?, ?, 'Nabywca', ?, '0', ?, ?, ?, 'FV')",
+        (numer, int(data[:4]), nr, data, NIP_TESTOWY, nabywca_nip, brutto, brutto, status, rodzaj),
     )
     conn.commit()
 
-    assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("21000")
+
+def test_sprzedaz_konsumentow_liczy_faktury_bez_nip_w_tym_roku(conn):
+    # Do sumy wchodzą: faktura bez NIP przyjęta w 2026 (21 000 zł) i raport RO z 2026 (1 230 zł), razem 22 230 zł.
+    # Poza sumą: faktura do firmy z NIP (5 000 zł), robocza bez NIP (7 000 zł), faktura bez NIP z 2025 r.
+    # (9 000 zł) i raport RO z 2025 r. (5 000 zł).
+    _faktura(conn, numer="FV/2026/1", nr=1, data="2026-03-02", rodzaj="brak_id", status="przyjeta", brutto="21000")
+    _faktura(conn, numer="FV/2026/2", nr=2, data="2026-03-03", rodzaj="nip", status="przyjeta", brutto="5000")
+    _faktura(conn, numer="FV/2026/3", nr=3, data="2026-03-04", rodzaj="brak_id", status="robocza", brutto="7000")
+    _faktura(conn, numer="FV/2025/9", nr=9, data="2025-11-03", rodzaj="brak_id", status="przyjeta", brutto="9000")
+    _zapisz(conn)
+    _zapisz(conn, data_raportu="2025-06-30", brutto="5000,00")
+
+    assert raport_kasy.sprzedaz_konsumentom(conn, 2026) == Decimal("22230")
+
+
+@pytest.mark.parametrize(
+    ("stawka", "netto", "podatek", "k_15_16_17_18"),
+    [
+        ("8", "92.59", "7.41", (None, None, "92.59", "7.41")),
+        ("5", "95.24", "4.76", ("95.24", "4.76", None, None)),
+    ],
+)
+def test_stawka_8_i_5_trafia_do_wlasnych_kolumn_k(conn, stawka, netto, podatek, k_15_16_17_18):
+    # 100,00 zł brutto. Stawka 8 %: 100 × 100 / 108 = 92,5926, netto 92,59, VAT 7,41.
+    # Stawka 5 %: 100 × 100 / 105 = 95,2381, netto 95,24 (zaokrąglenie w górę), VAT 4,76.
+    # Zaokrąglenie w dół dałoby przy 5 % netto 95,23, więc test łapie też ROUND_DOWN.
+    wynik = _zapisz(conn, brutto="100,00", stawka=stawka)
+
+    assert (wynik.netto, wynik.podatek) == (Decimal(netto), Decimal(podatek))
+    wiersz = conn.execute("SELECT k_15, k_16, k_17, k_18 FROM rejestr_vat_raport_kasy").fetchone()
+    assert tuple(wiersz) == k_15_16_17_18
 
 
 @pytest.mark.parametrize(
