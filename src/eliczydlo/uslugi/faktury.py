@@ -1800,6 +1800,13 @@ def _przygotuj_korekte(
     # Miesiąc obowiązku korygowanej to okres, który rejestr VAT ujął dla jej sprzedaży. Nie zgaduje się go z P_6:
     # faktura wystawiona przed dostawą ma obowiązek z wystawienia (`rejestr_vat.model`).
     okres_obowiazku = _okres_rejestru_sprzedazy(conn, f["id"])
+    # TypKorekty=1 ujmuje podwyższkę w okresie obowiązku, więc przejdzie tylko, gdy ten okres nie jest złożony w JPK
+    # i (na torze KPiR) nie jest zamknięty. Od tego zależy, czy komunikat może go wskazać (`faktury.korekta`).
+    from eliczydlo.uslugi import zamkniecie_okresu
+
+    typ_1_mozliwy = False
+    if okres_obowiazku is not None and not rv_model.okres_zamkniety_jpk(conn, okres_obowiazku):
+        typ_1_mozliwy = not (kpir and zamkniecie_okresu.czy_miesiac_zamkniety(cfg, conn, okres_obowiazku))
     if f["seria"] == "ZAL":
         assert nowa_kwota_zaplaty is not None
         zbuduj_dane = faktury_korekta.przygotuj_korekte_zaliczki(
@@ -1811,6 +1818,7 @@ def _przygotuj_korekte(
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
             okres_obowiazku=okres_obowiazku,
+            typ_1_mozliwy=typ_1_mozliwy,
             przyczyna_od_wystawienia=przyczyna_od_wystawienia,
             data_przyczyny=data_przyczyny,
         )
@@ -1825,6 +1833,7 @@ def _przygotuj_korekte(
             data_wystawienia=data_wystawienia,
             termin_platnosci=termin_platnosci,
             okres_obowiazku=okres_obowiazku,
+            typ_1_mozliwy=typ_1_mozliwy,
             przyczyna_od_wystawienia=przyczyna_od_wystawienia,
             data_przyczyny=data_przyczyny,
         )

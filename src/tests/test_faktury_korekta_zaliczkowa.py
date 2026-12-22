@@ -582,3 +582,49 @@ def test_podwyzka_zal_przyczyna_w_innym_miesiacu_niz_obowiazek_i_korekta_wskazuj
             data_przyczyny=date(2026, 4, 15),
         )
     assert blad.value.kod == "faktury.korekta_niedozwolona"
+
+
+def test_podwyzka_z_innego_miesiaca_bez_typu_1_mowi_wprost_ze_program_nie_ujmie():
+    """F3: TypKorekty=1 przechodzi tylko, gdy okres obowiązku nie jest w złożonym JPK ani zamknięty w KPiR.
+    Gdy nie przechodzi, komunikat nie wskazuje TypKorekty=1, tylko mówi, że tej korekty program nie ujmie, i podaje drogę
+    poza programem (korekta JPK za okres obowiązku, marzec 2026)."""
+    korygowana = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL))
+    with pytest.raises(FakturyError, match="nie ujmie") as blad:
+        faktury_korekta.przygotuj_korekte_zaliczki(
+            korygowana,
+            nr_ksef_korygowanej=_KSEF_ZAL,
+            nowa_kwota_zaplaty=Decimal("2460.00"),
+            przyczyna="Zwiększenie zaliczki",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOR,
+            termin_platnosci=None,
+            okres_obowiazku="2026-03",
+            przyczyna_od_wystawienia=True,
+            typ_1_mozliwy=False,
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "Użyj TypKorekty=1" not in str(blad.value)
+    assert "korekta JPK_V7 za 2026-03" in str(blad.value)
+
+
+def test_przyczyna_w_miesiacu_obowiazku_bez_typu_1_nie_wskazuje_typu_1():
+    """F3, drugi wariant: przyczyna z marca (miesiąc obowiązku), a TypKorekty=1 niemożliwy. Komunikat nie zaleca
+    korekty z TypKorekty=1, tylko mówi, że program jej nie ujmie, i wskazuje deklarację za marzec poza programem."""
+    korygowana = _faktura_zal(DaneZaliczki(kwota_zaplaty=Decimal("1230.00"), stawka="23", data_otrzymania=_DATA_ZAL))
+    with pytest.raises(FakturyError, match="nie ujmie") as blad:
+        faktury_korekta.przygotuj_korekte_zaliczki(
+            korygowana,
+            nr_ksef_korygowanej=_KSEF_ZAL,
+            nowa_kwota_zaplaty=Decimal("2460.00"),
+            przyczyna="Zwiększenie zaliczki",
+            typ_korekty=2,
+            data_wystawienia=_DATA_KOR,
+            termin_platnosci=None,
+            okres_obowiazku="2026-03",
+            przyczyna_od_wystawienia=False,
+            data_przyczyny=date(2026, 3, 25),
+            typ_1_mozliwy=False,
+        )
+    assert blad.value.kod == "faktury.korekta_niedozwolona"
+    assert "wystaw korektę z TypKorekty=1" not in str(blad.value)
+    assert "korekta JPK_V7 za 2026-03" in str(blad.value)

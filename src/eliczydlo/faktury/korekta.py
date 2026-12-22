@@ -155,6 +155,7 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
     przyczyna_od_wystawienia: bool | None,
     data_przyczyny: date | None,
     okres_obowiazku: str | None,
+    typ_1_mozliwy: bool,
 ) -> None:
     """Podwyższenie wartości w miesiącu innym niż obowiązek podatkowy faktury (TypKorekty=2) wymaga wskazania,
     kiedy powstała przyczyna. Obowiązek to okres, który rejestr VAT ujął dla korygowanej (`rejestr_vat_sprzedaz.okres`,
@@ -179,10 +180,18 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
             "nie, datę, w której powstała.",
             kod="faktury.korekta_niedozwolona")
     if przyczyna_od_wystawienia:
+        if typ_1_mozliwy:
+            raise FakturyError(
+                "Przyczyna podwyższenia istniała od wystawienia faktury, więc zwiększenie podstawy należy do okresu "
+                "obowiązku faktury pierwotnej (art. 29a ust. 17 ustawy o VAT). Użyj TypKorekty=1 (w dacie ujęcia "
+                "faktury pierwotnej), a nie TypKorekty=2.",
+                kod="faktury.korekta_niedozwolona")
         raise FakturyError(
             "Przyczyna podwyższenia istniała od wystawienia faktury, więc zwiększenie podstawy należy do okresu "
-            "obowiązku faktury pierwotnej (art. 29a ust. 17 ustawy o VAT). Użyj TypKorekty=1 (w dacie ujęcia "
-            "faktury pierwotnej), a nie TypKorekty=2.",
+            f"obowiązku faktury pierwotnej ({okres_obowiazku}, art. 29a ust. 17 ustawy o VAT). Tej korekty program nie "
+            "ujmie, bo okres obowiązku jest zamknięty w księgach albo złożony w JPK. "
+            f"CO ZROBIĆ: rozlicz podwyżkę w deklaracji za {okres_obowiazku} poza programem "
+            f"(korekta JPK_V7 za {okres_obowiazku}). Nic nie zostało wysłane.",
             kod="faktury.korekta_niedozwolona")
     if data_przyczyny is None:
         raise FakturyError(
@@ -195,7 +204,11 @@ def _sprawdz_podwyzke_z_innego_miesiaca(
             kod="faktury.korekta_niedozwolona")
     if (data_przyczyny.year, data_przyczyny.month) != (data_korekty.year, data_korekty.month):
         if f"{data_przyczyny:%Y-%m}" == okres_obowiazku:
-            co = "przyczyna powstała w miesiącu obowiązku faktury, więc wystaw korektę z TypKorekty=1."
+            co = ("przyczyna powstała w miesiącu obowiązku faktury, więc wystaw korektę z TypKorekty=1."
+                  if typ_1_mozliwy else
+                  f"tej korekty program nie ujmie, bo okres {okres_obowiazku} jest zamknięty albo złożony w JPK. "
+                  f"Rozlicz podwyżkę w deklaracji za {okres_obowiazku} poza programem "
+                  f"(korekta JPK_V7 za {okres_obowiazku}).")
         else:
             co = (f"rozlicz podwyżkę w deklaracji za {data_przyczyny:%Y-%m} poza programem "
                   f"(korekta JPK_V7 za {data_przyczyny:%Y-%m}).")
@@ -229,6 +242,7 @@ def przygotuj_korekte_zaliczki(
     okres_obowiazku: str | None,
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: date | None = None,
+    typ_1_mozliwy: bool = True,
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza korektę faktury zaliczkowej (KOR_ZAL) i zwraca `zbuduj_dane(numer)`.
 
@@ -267,6 +281,7 @@ def przygotuj_korekte_zaliczki(
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         data_przyczyny=data_przyczyny,
         okres_obowiazku=okres_obowiazku,
+        typ_1_mozliwy=typ_1_mozliwy,
     )
     zaliczka_po = replace(przed, kwota_zaplaty=nowa_kwota_zaplaty)
     korekta = _dane_korekty(
@@ -323,6 +338,7 @@ def przygotuj_korekte(
     okres_obowiazku: str | None,
     przyczyna_od_wystawienia: bool | None = None,
     data_przyczyny: date | None = None,
+    typ_1_mozliwy: bool = True,
 ) -> Callable[[str], DaneFaktury]:
     """Sprawdza treść korekty i zwraca `zbuduj_dane(numer)` dla
     `faktury.wystaw.wystaw(..., seria="FK")`.
@@ -360,6 +376,7 @@ def przygotuj_korekte(
         przyczyna_od_wystawienia=przyczyna_od_wystawienia,
         data_przyczyny=data_przyczyny,
         okres_obowiazku=okres_obowiazku,
+        typ_1_mozliwy=typ_1_mozliwy,
     )
     korekta = _dane_korekty(
         korygowana,
