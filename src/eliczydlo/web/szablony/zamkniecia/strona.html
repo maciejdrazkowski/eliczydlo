@@ -50,11 +50,11 @@
     <button type="submit" class="nieodwracalny">Zamknij okres</button>
   </form>
 
-  <form method="post" action="/zamkniecia/wycena" class="formularz">
+  <form method="post" action="/zamkniecia/wycena" class="formularz" hx-post="/zamkniecia/wycena" hx-target="#wynik-wycena">
     <h3>Wycena zobowiązań w walucie</h3>
-    <p>Wycenia zobowiązania w walucie obcej otwarte na dzień bilansowy okresu kursem średnim NBP z tego dnia. Zapisuje dekret różnicy i dekret odwracający pierwszego dnia następnego okresu. Zamknięcie roku odmawia, dopóki takie zobowiązania nie mają wyceny.</p>
+    <p>Wycenia zobowiązania w walucie obcej otwarte na dzień bilansowy okresu kursem średnim NBP z tego dnia. Zapisuje dekret różnicy i dekret odwracający pierwszego dnia następnego okresu. Kursy pobiera worker, więc wynik pojawi się po chwili. Zamknięcie roku odmawia, dopóki takie zobowiązania nie mają wyceny.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="token_operacji" value="{{ token_wycena }}">
+    <input type="hidden" id="token-wycena" name="token_operacji" value="{{ token_wycena }}">
     <label for="okres-wycena">Okres (dzień bilansowy)</label>
     <select id="okres-wycena" name="okres_id" required>
       <option value="">— wybierz okres —</option>
@@ -62,15 +62,47 @@
     </select>
     <button type="submit">Wyceń zobowiązania</button>
   </form>
+  <div id="wynik-wycena" aria-live="polite"></div>
+
+  <form method="get" action="/zamkniecia" class="formularz">
+    <h3>Wyceny okresu</h3>
+    <label for="okres-wycen-lista">Okres obrotowy</label>
+    <select id="okres-wycen-lista" name="okres_wycen" required>
+      <option value="">— wybierz okres —</option>
+      {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
+    </select>
+    <button type="submit">Pokaż wyceny</button>
+  </form>
+  {% if blad_wycen %}<p class="blad">{{ blad_wycen }}</p>{% endif %}
+  {% if okres_wycen %}
+    {% if wyceny %}
+    <table>
+      <thead>
+        <tr><th>Wycena</th><th>Rozrachunek</th><th>Waluta i kwota</th><th>Kurs NBP</th><th>Tabela</th><th>W księdze</th><th>Po kursie bilansowym</th><th>Różnica</th><th>Odwrócenie</th></tr>
+      </thead>
+      <tbody>
+        {% for w in wyceny %}
+        <tr><td>{{ w.id }}</td><td>{{ w.rozrachunek }}</td><td>{{ w.waluta }} {{ w.kwota_waluty }}</td><td>{{ w.kurs }}</td><td>{{ w.tabela }} z dnia {{ w.data_kursu }}</td><td>{{ w.wartosc_ksiegi }} zł</td><td>{{ w.wartosc_bilansowa }} zł</td><td>{{ w.kierunek }} {{ w.roznica }} zł</td><td>{{ w.odwrocenie }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p>Brak wycen na dzień bilansowy tego okresu.</p>
+    {% endif %}
+  {% endif %}
 
   <form method="post" action="/zamkniecia/wycena-cofnij" class="formularz">
     <h3>Cofnij wycenę</h3>
-    <p>Storno wyceny razem z dekretem odwracającym i ewidencją CIT. Numer wyceny pokazuje polecenie <code>ksiegi wycena lista</code>.</p>
+    <p>Storno wyceny razem z dekretem odwracającym i ewidencją CIT. Pozycja wraca do stanu niewycenionego. Wybierz wycenę z listy okresu powyżej.</p>
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_cofnij_wycene }}">
-    <label for="wycena-numer">Numer wyceny</label>
-    <input type="number" id="wycena-numer" name="wycena_id" min="1" required>
+    {% if wyceny %}
+    <label for="wycena-wybor">Wycena do cofnięcia</label>
+    <select id="wycena-wybor" name="wycena_id" required>
+      {% for w in wyceny %}<option value="{{ w.id }}">{{ w.etykieta }}</option>{% endfor %}
+    </select>
     <button type="submit">Cofnij wycenę</button>
+    {% endif %}
   </form>
 
   <form method="post" action="/zamkniecia/wynik-rozlicz" class="formularz">
