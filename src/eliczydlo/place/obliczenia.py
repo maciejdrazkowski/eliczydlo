@@ -359,45 +359,30 @@ class WynikPozycji:
 SILNIKI_SAMOCHODU: tuple[str, ...] = ("do_60kw", "powyzej_60kw", "elektryczny")
 
 
-#: Rodzaje umowy, których należność (kwota z umowy) i przychód idą ryczałtem 12 % do progu: zlecenie, dzieło i powołanie
-#: członka organu (art. 30 ust. 1 pkt 5a w związku z art. 13 pkt 2 i 5–9 ustawy o PIT).
-RODZAJE_RYCZALTU_ZLECEN: tuple[str, ...] = ("umowa_zlecenia", "umowa_o_dzielo", "powolanie")
-
-
-def w_progu_ryczaltu(rodzaj: str, brutto: Decimal, prog: Decimal, *, pracownik_platnika: bool) -> bool:
-    """Pozycja zlecenia, dzieła albo powołania (art. 13 pkt 2 i 5–9 ustawy o PIT), której wynagrodzenie w gotówce
-    (`brutto`, bez natury) mieści się w progu z rejestru (art. 30 ust. 1 pkt 5a), wypłacona osobie NIEBĘDĄCEJ
-    pracownikiem płatnika. Próg mierzy wynagrodzenie
-    w gotówce; 12 % liczy się od całego przychodu pozycji z naturą (`wylicz`). O tym, czy taka pozycja naprawdę idzie ryczałtem,
-    decyduje kwota należności z umowy (`czy_ryczalt_zlecenia`). Zero to pozycja bez wynagrodzenia (sam zasiłek
-    płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem. Osoba będąca pracownikiem płatnika (umowa
-    o pracę u tego płatnika) ryczałtu nie dostaje: przepis to wyłącza wprost, więc jej zlecenie idzie skalą."""
-    return rodzaj in RODZAJE_RYCZALTU_ZLECEN and ZERO < brutto <= prog and not pracownik_platnika
+#: Rodzaje umowy z kwotą należności, od której zależy ryczałt 12 %: zlecenie, dzieło i powołanie członka organu
+#: (art. 30 ust. 1 pkt 5a w związku z art. 13 pkt 2 i 5–9 ustawy o PIT, powołanie to pkt 7).
+RODZAJE_Z_NALEZNOSCIA: tuple[str, ...] = ("umowa_zlecenia", "umowa_o_dzielo", "powolanie")
 
 
 def czy_ryczalt_zlecenia(
     rodzaj: str,
-    brutto: Decimal,
+    przychod: Decimal,
+    naleznosc_umowy: Decimal | None,
     prog: Decimal,
     *,
     pracownik_platnika: bool,
-    kwota_naleznosci: Decimal | None,
-    nie_okresla_kwoty: bool,
 ) -> bool:
-    """Ryczałt 12 % z pozycji w progu rozstrzyga kwota należności określona w umowie (art. 30 ust. 1 pkt 5a
-    ustawy o PIT: „jeżeli kwota należności określona w umowie … nie przekracza 200 zł”). Do progu włącznie
-    ryczałt; powyżej progu albo „umowa nie określa kwoty” to zasady ogólne, niezależnie od wysokości pozycji.
-    Pozycja powyżej progu nie idzie ryczałtem przy żadnej kwocie: należność umowy nie jest mniejsza od jej
-    jednej pozycji. Brak kwoty i brak odpowiedzi (`None` i `nie_okresla_kwoty=False`) to wyjątek: program
-    nie zgaduje, a odmowę przed zapisem listy wydaje kartoteka. Tak samo kartoteka odmawia, gdy wynagrodzenie
-    przekracza kwotę z umowy, która mieści się w progu: ta funkcja takiej kwoty nie sprawdza."""
-    if not w_progu_ryczaltu(rodzaj, brutto, prog, pracownik_platnika=pracownik_platnika):
+    """Pozycja idzie ryczałtem 12 % (art. 30 ust. 1 pkt 5a ustawy o PIT): zlecenie, dzieło albo powołanie, którego
+    kwota należności określona w UMOWIE nie przekracza progu z rejestru, wypłacone osobie NIEBĘDĄCEJ
+    pracownikiem płatnika. Próg bierze się z umowy, nie z brutto pozycji: pozycja to jedna z rat.
+    `naleznosc_umowy` to `None`, gdy umowa nie określa kwoty (odpowiedź „nieokreślona”): warunku ustawowego
+    nie da się wtedy stwierdzić, więc pozycja idzie skalą. Brak odpowiedzi rozstrzyga wołający, nie ta funkcja.
+    Zero to pozycja bez wynagrodzenia (sam zasiłek płatnika albo sam przychód PPK), a nie zlecenie idące ryczałtem.
+    Osoba będąca pracownikiem płatnika (umowa o pracę u tego płatnika) ryczałtu nie dostaje: przepis to
+    wyłącza wprost, więc jej zlecenie idzie skalą."""
+    if rodzaj not in RODZAJE_Z_NALEZNOSCIA or pracownik_platnika:
         return False
-    if nie_okresla_kwoty:
-        return False
-    if kwota_naleznosci is None:
-        raise ValueError("Brak kwoty należności: ryczałt pozycji w progu nie jest rozstrzygnięty.")
-    return kwota_naleznosci <= prog
+    return ZERO < przychod and naleznosc_umowy is not None and naleznosc_umowy <= prog
 
 
 def natura_samochodu(

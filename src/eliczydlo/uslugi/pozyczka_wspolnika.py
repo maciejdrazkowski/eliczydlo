@@ -1,6 +1,7 @@
 """Pożyczka między spółką a wspólnikiem: jedyna droga zapisu dla CLI, okna i strony.
 
 Rozstrzygnięcie PCC (zwolnienie, kto płaci 0,5 %) daje `podatki.pcc.rozstrzygnij_pozyczke_wspolnika`.
+Pożyczka dla wspólnika wymaga odpowiedzi, czy spółka udziela jej jako podatnik VAT: od niej zależy zwolnienie.
 Spółka nie ma pozycji PCC w żadnym kierunku, więc wpis nie tworzy terminu w skrzynce. Zostaje
 wiersz z kwotą i datą, wpis w dzienniku i komunikat dla wpisującego, co spółka wpisuje, a co płaci
 wspólnik.
@@ -75,14 +76,23 @@ def zapisz_pozyczke_wspolnika(
     wspolnik: str,
     data: date,
     kwota: Decimal,
+    podatnik_vat: bool | None = None,
 ) -> WynikPozyczkiWspolnika:
     """Wpis pożyczki spółki z wspólnikiem z komunikatem PCC. Odmowa, gdy podmiot nie jest spółką z o.o.,
-    kierunek jest nieznany, brakuje nazwy wspólnika albo kwota nie jest dodatnia i podana z groszami."""
+    kierunek jest nieznany, brakuje nazwy wspólnika albo kwota nie jest dodatnia i podana z groszami.
+    `podatnik_vat` (tak/nie: spółka udziela pożyczki jako podatnik VAT) jest wymagany dla `dla_wspolnika`
+    i nie dotyczy `od_wspolnika`, gdzie zwolnienie wynika z art. 9 pkt 10 lit. i."""
     wymagaj_spolki_wspolnika(cfg)
     if kierunek not in KIERUNKI:
         raise NieprawidloweDaneError(
             f"Nieznany kierunek pożyczki {kierunek!r}. Dozwolone: {', '.join(KIERUNKI)}.",
             kod="pozyczka_wspolnika.kierunek",
+        )
+    if kierunek == pcc.POZYCZKA_DLA_WSPOLNIKA and podatnik_vat is None:
+        raise NieprawidloweDaneError(
+            "Wpisz, czy spółka udziela pożyczki jako podatnik VAT (tak albo nie). Od tego zależy, czy "
+            "pożyczka dla wspólnika jest zwolniona z PCC (art. 2 pkt 4 lit. b ustawy o PCC).",
+            kod="pozyczka_wspolnika.podatnik_vat",
         )
     wspolnik_n = _wspolnik(wspolnik)
     if kwota <= 0 or kwota != kwota.quantize(Decimal("0.01")):
@@ -91,7 +101,7 @@ def zapisz_pozyczke_wspolnika(
             kod="pozyczka_wspolnika.kwota",
         )
     rozstrzygniecie = pcc.rozstrzygnij_pozyczke_wspolnika(
-        kierunek, wartosc_grosze=int(kwota * 100), na_dzien=data
+        kierunek, wartosc_grosze=int(kwota * 100), na_dzien=data, podatnik_vat=podatnik_vat
     )
     komunikat = _komunikat(rozstrzygniecie, data)
     kwota_g = int(kwota * 100)
@@ -112,6 +122,7 @@ def zapisz_pozyczke_wspolnika(
                 "data": data.isoformat(),
                 "kwota_grosze": kwota_g,
                 "zwolniona": rozstrzygniecie.zwolniona,
+                "podatnik_vat": podatnik_vat,
             },
         )
 

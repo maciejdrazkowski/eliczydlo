@@ -502,3 +502,34 @@ def test_stan_kopii_pokazuje_cele_wyslanego_zrzutu(
         "eliczydlo-20260101T000000Z.db": ("gdrive-crypt:db/eliczydlo-20260101T000000Z.db",),
         "eliczydlo-20260102T000000Z.db": (),
     }
+
+
+# --- testuj_odtworzenie bez katalogu (C159#5): kopia z danymi firmy nie zostaje na dysku ---
+
+
+def test_testuj_odtworzenie_bez_katalogu_kasuje_kopie_po_sukcesie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst
+):
+    """Usługa zakłada katalog sama i kasuje w nim kopię po dobrym sprawdzeniu. Zrzut źródłowy, z którego powstała
+    kopia (`dane/backup/probne/`), zostaje. Kwota nie dotyczy."""
+    wynik = uslugi_backup.testuj_odtworzenie(cfg, conn, None, kontekst=kontekst)
+
+    assert wynik.udane is True
+    katalog_probny = cfg.katalog_glowny / "dane" / "probne-odtworzenie"
+    assert list(katalog_probny.rglob("eliczydlo-odtworzona.db")) == []
+    zrzuty_zrodlowe = list(uslugi_backup.katalog_zrzutow_probnych(cfg).glob("*.db"))
+    assert len(zrzuty_zrodlowe) == 1
+
+
+def test_testuj_odtworzenie_bez_katalogu_sprzata_takze_po_bledzie(
+    cfg: Konfiguracja, conn: sqlite3.Connection, kontekst: Kontekst, tmp_path: Path
+):
+    """Sprawdzenie, które się nie udaje (brak pliku zrzutu), też nie zostawia pustego ani zapełnionego katalogu:
+    katalog zakładany przez usługę znika w `finally`, a wyjątek idzie dalej."""
+    with pytest.raises(FileNotFoundError):
+        uslugi_backup.testuj_odtworzenie(
+            cfg, conn, None, kontekst=kontekst, zrzut=tmp_path / "nie-ma-takiego.db"
+        )
+
+    katalog_probny = cfg.katalog_glowny / "dane" / "probne-odtworzenie"
+    assert not katalog_probny.exists() or list(katalog_probny.iterdir()) == []

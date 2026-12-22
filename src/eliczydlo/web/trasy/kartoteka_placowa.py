@@ -198,8 +198,8 @@ def _formularz_korekty_umowy(u: UmowaPlacowa) -> dict[str, str]:
         "ppk": u.ppk,
         "ppk_rezygnacja": u.ppk_rezygnacja.isoformat() if u.ppk_rezygnacja else "",
         "wymiar_etatu": u.wymiar_etatu or "",
-        "kwota_naleznosci": "" if u.kwota_naleznosci is None else f"{u.kwota_naleznosci:.2f}",
-        "nie_okresla_kwoty": "1" if u.nie_okresla_kwoty else "",
+        "naleznosc_umowy": "" if u.naleznosc_umowy is None else str(u.naleznosc_umowy),
+        "naleznosc_nieokreslona": "tak" if u.naleznosc_nieokreslona else "",
         "chorobowe": "tak" if "chorobowe" in u.zakres and u.rodzaj == "umowa_zlecenia" else "",
         "oswiadczenie": u.oswiadczenie or "",
         "oswiadczenie_data": u.oswiadczenie_data.isoformat() if u.oswiadczenie_data else "",
@@ -437,8 +437,8 @@ def dodaj_umowe(
     oswiadczenie_data: str = Form(""),
     ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
-    kwota_naleznosci: str = Form(""),
-    nie_okresla_kwoty: str = Form(""),
+    naleznosc_umowy: str = Form(""),
+    naleznosc_nieokreslona: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         # PESEL w tej liście jest tylko sprawdzany na obecność; numer nie trafia
@@ -481,8 +481,8 @@ def dodaj_umowe(
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
             ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
-            kwota_naleznosci_tekst=kwota_naleznosci.strip() or None,
-            nie_okresla_kwoty=nie_okresla_kwoty == "1",
+            naleznosc_umowy_tekst=naleznosc_umowy.strip() or None,
+            naleznosc_nieokreslona=bool(naleznosc_nieokreslona),
         )
         return f"Zapisano umowę nr {umowa_id}."
 
@@ -520,8 +520,8 @@ def skoryguj_umowe(
     oswiadczenie_data: str = Form(""),
     ppk_rezygnacja: str = Form(""),
     wymiar_etatu: str = Form(""),
-    kwota_naleznosci: str = Form(""),
-    nie_okresla_kwoty: str = Form(""),
+    naleznosc_umowy: str = Form(""),
+    naleznosc_nieokreslona: str = Form(""),
 ) -> Response:
     def wykonaj(kon: KontekstEkranu) -> str:
         uzupelnij(
@@ -559,8 +559,8 @@ def skoryguj_umowe(
             oswiadczenie_data_tekst=oswiadczenie_data.strip() or None,
             ppk_rezygnacja_tekst=ppk_rezygnacja.strip() or None,
             wymiar_etatu=wymiar_etatu.strip() or None,
-            kwota_naleznosci_tekst=kwota_naleznosci.strip() or None,
-            nie_okresla_kwoty=nie_okresla_kwoty == "1",
+            naleznosc_umowy_tekst=naleznosc_umowy.strip() or None,
+            naleznosc_nieokreslona=bool(naleznosc_nieokreslona),
         )
         return f"Skorygowano umowę nr {umowa_id}."
 
@@ -1264,17 +1264,28 @@ def _umowa_z_formularza(osoba: str) -> int | None:
 
 
 def _pola_zgloszenia(
-    rodzaj: str, osoba: str, kod_przyczyny: str, data_wpisu: str, organ: str, data_skladek: str
+    rodzaj: str, osoba: str, kod_przyczyny: str, okres: str, data_wpisu: str, organ: str, data_skladek: str
 ) -> dict[str, str]:
     """Pola formularza w postaci, w jakiej wracają do przycisku „Pobierz” (ukryte pola)."""
     return {
         "rodzaj": rodzaj.strip(),
         "osoba": osoba.strip(),
         "kod_przyczyny": kod_przyczyny.strip(),
+        "okres": okres.strip(),
         "data_wpisu": data_wpisu.strip(),
         "organ": organ.strip(),
         "data_skladek": data_skladek.strip(),
     }
+
+
+def _okres_z_formularza(tekst: str) -> int | None:
+    """Numer okresu właściciela z pola formularza: puste albo 0 to najnowszy zakończony tytuł, reszta to liczba."""
+    czysty = tekst.strip()
+    if czysty in ("", "0"):
+        return None
+    if not czysty.isdigit():
+        raise HTTPException(status_code=400, detail="Numer okresu właściciela to liczba całkowita.")
+    return int(czysty)
 
 
 def _argumenty_zgloszenia(pola: dict[str, str]) -> dict[str, Any]:
@@ -1285,6 +1296,7 @@ def _argumenty_zgloszenia(pola: dict[str, str]) -> dict[str, Any]:
         "rodzaj": pola["rodzaj"],
         "umowa_id": None if wspolnik else _umowa_z_formularza(pola["osoba"]),
         "kod_przyczyny": pola["kod_przyczyny"],
+        "okres_id": _okres_z_formularza(pola["okres"]),
         "data_wpisu_tekst": pola["data_wpisu"],
         "organ": pola["organ"],
         "data_skladek_tekst": pola["data_skladek"],
@@ -1319,12 +1331,13 @@ def plik_zgloszenia_zus(
     rodzaj: str = Form(""),
     osoba: str = Form(""),
     kod_przyczyny: str = Form(""),
+    okres: str = Form(""),
     data_wpisu: str = Form(""),
     organ: str = Form(""),
     data_skladek: str = Form(""),
     token_operacji: str = Form(""),
 ) -> Response:
-    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, data_wpisu, organ, data_skladek)
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, okres, data_wpisu, organ, data_skladek)
     argumenty = _argumenty_zgloszenia(pola)
     operacje.sprawdz_token(token_operacji)
     with otworz(request, EKRAN) as kon:
@@ -1348,6 +1361,7 @@ def pobierz_zgloszenie_zus(
     rodzaj: str = Form(""),
     osoba: str = Form(""),
     kod_przyczyny: str = Form(""),
+    okres: str = Form(""),
     data_wpisu: str = Form(""),
     organ: str = Form(""),
     data_skladek: str = Form(""),
@@ -1355,7 +1369,7 @@ def pobierz_zgloszenie_zus(
     token_operacji: str = Form(""),
 ) -> Response:
     """Oddaje plik zgłoszenia zapisany na nowo tą samą usługą; inny SHA-256 niż na wydruku to 409 z nowym wydrukiem."""
-    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, data_wpisu, organ, data_skladek)
+    pola = _pola_zgloszenia(rodzaj, osoba, kod_przyczyny, okres, data_wpisu, organ, data_skladek)
     argumenty = _argumenty_zgloszenia(pola)
     if not SKROT_SHA256.fullmatch(sha256):
         raise HTTPException(status_code=400, detail="Zły skrót SHA-256 pliku.")

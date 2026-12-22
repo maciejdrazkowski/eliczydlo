@@ -14,6 +14,7 @@ import pytest
 from eliczydlo.klienci import polecenia
 from eliczydlo.klienci import sesja as sesja_bazy
 from tests.web.mapa_pokrycia import pokrywa_mutacje
+from tests.web.narzedzia_html import tabele, tekst_widoczny
 from tests.web.pomocnicze_ekranow import TOKEN, liczba_dziennika, wiersze
 
 URL = "/rachunki-bankowe"
@@ -130,6 +131,18 @@ def test_ustaw_walute_bez_waluty_zapisuje_wiersz_i_dziennik(klient, konto, csrf_
     assert liczba_dziennika(ustawienia, "rachunek_bankowy_ustaw_walute") == 1
 
 
+def test_domyslny_rachunek_bez_waluty_pokazuje_ustaw_walute(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
+    """Jedyny rachunek, z zasiania z wyciągów bez waluty, jest domyślny. Formularz waluty ma być na stronie, bo
+    rachunek nadal nie ma waluty, a dopasowanie przelewów odmawia bez niej. Ukryty warunek `do_domyslnego` (lista
+    niedomyślnych rachunków) go chował."""
+    _dodaj(klient, csrf_sesji, domyslny="1")
+    baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
+    baza_ksiegowa.commit()
+    strona = klient.get(URL)
+    assert strona.status_code == 200
+    assert "Ustaw walutę rachunku" in strona.text
+
+
 def test_pusta_waluta_to_komunikat_bez_zapisu(klient, konto, csrf_sesji, ustawienia, baza_ksiegowa):
     _dodaj(klient, csrf_sesji)
     baza_ksiegowa.execute("UPDATE rachunek_bankowy SET waluta = NULL")
@@ -152,5 +165,10 @@ def test_widok_zgodny_z_adapterem(klient, konto, csrf_sesji, ustawienia, baza_ks
         ustawienia.cfg, baza_ksiegowa, kontekst=sesja_bazy.nowy_kontekst(ustawienia.cfg.firma_nip, zrodlo="test", powod="t")
     )
     assert [r.iban for r in rachunki] == [IBAN_1]
-    assert IBAN_1 in strona.text and "Domyślny" in strona.text
+    # „Domyślny” jest na stronie zawsze (nagłówek kolumny i kafel), więc sprawdzamy komórkę wiersza IBAN_1
+    # pod nagłówkiem i wartość kafla, a nie obecność słowa.
+    tabela = next(t for t in tabele(strona.text) if "Domyślny" in t[0])
+    wiersz = next(w for w in tabela[1:] if IBAN_1 in w)
+    assert wiersz[tabela[0].index("Domyślny")] == "Domyślny"
+    assert "Domyślny rachunek własny TAK" in tekst_widoczny(strona.text)
     assert 'aria-current="page"' in strona.text

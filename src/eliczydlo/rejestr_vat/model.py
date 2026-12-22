@@ -19,7 +19,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
-from typing import Literal
+from typing import Literal, get_args
 
 from eliczydlo.core import dziennik
 from eliczydlo.core.transakcja import transakcja
@@ -39,6 +39,8 @@ from eliczydlo.zlozenia.model import WARUNEK_JPK, WARUNEK_JPK_V7K
 
 DokumentZakupu = Literal["MK", "VAT_RR", "WEW"]
 PrawoDoOdliczenia = Literal["pelne", "czesciowe", "brak"]
+#: Źródło proporcji częściowego odliczenia (migracja 0407). Każdy zapis z `czesciowe` je niesie.
+PodstawaCzesciowego = Literal["art90", "szacunek_ust8", "pojazd_86a", "prewspolczynnik_86_2a"]
 
 _GROSZ = Decimal("0.01")
 
@@ -694,6 +696,7 @@ def _odmow_przy_sprzecznym_wierszu(
     prawo_do_odliczenia: PrawoDoOdliczenia,
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    podstawa_czesciowego: str | None,
 ) -> None:
     """Wiersz rejestru VAT zakupu już istnieje, a JPK i KPiR liczą z jego prawa, proporcji i znacznika
     środka trwałego. Sprzeczny argument to odmowa: samo zwrócenie id cicho zostawiałoby 222 i K_43
@@ -706,11 +709,13 @@ def _odmow_przy_sprzecznym_wierszu(
         f"Faktura zakupu id={faktura_zakupu_id} ma już wiersz rejestru VAT zakupu: prawo "
         f"{wiersz['prawo_do_odliczenia']!r}, proporcja "
         f"{'brak' if proporcja_w_wierszu is None else proporcja_w_wierszu}, środek trwały "
-        f"{'tak' if srodek_w_wierszu else 'nie'}. Podano: prawo {prawo_do_odliczenia!r}, proporcja "
+        f"{'tak' if srodek_w_wierszu else 'nie'}, źródło {wiersz['podstawa_czesciowego'] or 'brak'}. "
+        f"Podano: prawo {prawo_do_odliczenia!r}, proporcja "
         f"{'brak' if proporcja is None else proporcja}, środek trwały "
-        f"{'tak' if srodek_trwaly else 'nie'}. Program nie nadpisuje wiersza rejestru, więc "
-        "nie zapisuje ani dekretu, ani wiersza. Gdy chcesz zostawić wiersz, podaj prawo, proporcję i "
-        "środek trwały jak w wierszu. Zmiana prawa wymaga storna (`ksiegi dekret storno`) i ponownego "
+        f"{'tak' if srodek_trwaly else 'nie'}, źródło {podstawa_czesciowego or 'brak'}. "
+        "Program nie nadpisuje wiersza rejestru, więc nie zapisuje ani dekretu, ani wiersza. Gdy chcesz zostawić "
+        "wiersz, podaj prawo, proporcję, środek trwały i źródło jak w wierszu. Wiersz bez źródła (sprzed "
+        "migracji 0407) dostaje je przez `uzupelnij_podstawe_czesciowego`. Zmiana prawa wymaga storna (`ksiegi dekret storno`) i ponownego "
         "zadekretowania: wiersz zmieni się wtedy sam, o ile nie ma wpisu KPiR, środka trwałego, korekty "
         "przeznaczenia, wiersza pojazdu ani złożonego JPK albo nierozstrzygniętej wysyłki za okres wiersza.",
         kod="rejestr_vat.sprzeczny_wiersz",
@@ -722,6 +727,7 @@ def _wiersz_zgodny(
     prawo_do_odliczenia: PrawoDoOdliczenia,
     proporcja: Decimal | None,
     srodek_trwaly: bool,
+    podstawa_czesciowego: str | None,
 ) -> bool:
     proporcja_w_wierszu = (
         None if wiersz["proporcja_odliczenia"] is None else Decimal(str(wiersz["proporcja_odliczenia"]))
@@ -730,6 +736,7 @@ def _wiersz_zgodny(
         wiersz["prawo_do_odliczenia"] == prawo_do_odliczenia
         and proporcja_w_wierszu == proporcja
         and bool(wiersz["srodek_trwaly"]) == srodek_trwaly
+        and wiersz["podstawa_czesciowego"] == podstawa_czesciowego
     )
 
 
@@ -856,8 +863,9 @@ def _popraw_wiersz_po_stornie(
     proporcja: Decimal | None,
     srodek_trwaly: bool,
     kwoty_pln: tuple[Decimal, Decimal] | None,
+    podstawa_czesciowego: str | None,
 ) -> None:
-    """Nowe prawo, proporcja i znacznik środka trwałego w wierszu zakupu, którego dekret stornowano.
+    """Nowe prawo, proporcja, źródło proporcji i znacznik środka trwałego w wierszu zakupu, którego dekret stornowano.
 
     Storno zostawia wiersz, bo JPK może już pójść, więc jedyną drogą jest ponowne zadekretowanie:
     ta sama faktura, z poprawnym prawem. Okres, data wpływu i metoda kasowa wiersza zostają. Pary
@@ -874,6 +882,7 @@ def _popraw_wiersz_po_stornie(
     przed = {
         "prawo_do_odliczenia": wiersz["prawo_do_odliczenia"],
         "proporcja_odliczenia": wiersz["proporcja_odliczenia"],
+        "podstawa_czesciowego": wiersz["podstawa_czesciowego"],
         "srodek_trwaly": bool(wiersz["srodek_trwaly"]),
         "k_40": wiersz["k_40"],
         "k_41": wiersz["k_41"],
@@ -882,10 +891,11 @@ def _popraw_wiersz_po_stornie(
     }
     conn.execute(
         "UPDATE rejestr_vat_zakup SET prawo_do_odliczenia = ?, proporcja_odliczenia = ?, "
-        "srodek_trwaly = ?, k_40 = ?, k_41 = ?, k_42 = ?, k_43 = ? WHERE id = ?",
+        "podstawa_czesciowego = ?, srodek_trwaly = ?, k_40 = ?, k_41 = ?, k_42 = ?, k_43 = ? WHERE id = ?",
         (
             prawo_do_odliczenia,
             proporcja_tekst,
+            podstawa_czesciowego,
             1 if srodek_trwaly else 0,
             kolumny["k_40"],
             kolumny["k_41"],
@@ -903,6 +913,7 @@ def _popraw_wiersz_po_stornie(
         dane_po={
             "prawo_do_odliczenia": prawo_do_odliczenia,
             "proporcja_odliczenia": proporcja_tekst,
+            "podstawa_czesciowego": podstawa_czesciowego,
             "srodek_trwaly": srodek_trwaly,
             "k_40": kolumny["k_40"],
             "k_41": kolumny["k_41"],
@@ -929,6 +940,81 @@ def okres_odliczenia_zakupu(conn: sqlite3.Connection, faktura_zakupu_id: int) ->
     return dzien_i_okres_wplywu(_faktura_zakupu(conn, faktura_zakupu_id))[1]
 
 
+#: Źródła proporcji częściowego odliczenia (migracja 0407). Bez źródła korekta roczna nie wie, czy proporcja
+#: pochodzi z art. 90, więc wiersz bez źródła idzie do wyjaśnień, a nie do kwoty.
+PODSTAWY_CZESCIOWEGO: tuple[str, ...] = get_args(PodstawaCzesciowego)
+
+#: Opisy źródeł dla człowieka (CLI, okno, strona, zdania o zapisanym wierszu). Kody są z `PODSTAWY_CZESCIOWEGO`.
+OPISY_PODSTAW_CZESCIOWEGO: dict[str, str] = {
+    "art90": "art. 90 ust. 4 (proporcja roku poprzedniego)",
+    "szacunek_ust8": "szacunek z art. 90 ust. 8 (podaje podatnik)",
+    "pojazd_86a": "pojazd, połowa VAT (art. 86a)",
+    "prewspolczynnik_86_2a": "prewspółczynnik z art. 86 ust. 2a",
+}
+
+
+def waliduj_podstawe(prawo_do_odliczenia: str | None, podstawa: str | None) -> None:
+    """Źródło proporcji: przy `czesciowe` wymagane, przy każdym innym prawie zabronione. Program nie zgaduje
+    źródła, więc brak to odmowa z podaniem, co wybrać."""
+    if prawo_do_odliczenia == "czesciowe":
+        if podstawa is None:
+            raise VatJpkError(
+                "Częściowe prawo do odliczenia wymaga źródła proporcji: art90 (proporcja z art. 90 ust. 4), "
+                "szacunek_ust8 (szacunek z art. 90 ust. 8), pojazd_86a (połowa VAT z pojazdu, art. 86a ust. 1) "
+                "albo prewspolczynnik_86_2a (art. 86 ust. 2a). Program nie zgaduje, skąd wzięła się proporcja.",
+                kod="rejestr_vat.podstawa_brak",
+            )
+        if podstawa not in PODSTAWY_CZESCIOWEGO:
+            raise VatJpkError(
+                f"Nieznane źródło proporcji {podstawa!r}. Dozwolone: {', '.join(PODSTAWY_CZESCIOWEGO)}.",
+                kod="rejestr_vat.podstawa_zla",
+            )
+        return
+    if podstawa is not None:
+        raise VatJpkError(
+            f"Źródło proporcji {podstawa!r} dotyczy wyłącznie częściowego prawa do odliczenia, a podano prawo "
+            f"{prawo_do_odliczenia!r}.",
+            kod="rejestr_vat.podstawa_zla",
+        )
+
+
+def uzupelnij_podstawe_czesciowego(conn: sqlite3.Connection, faktura_zakupu_id: int, podstawa: str) -> None:
+    """Dopisuje źródło proporcji wierszowi z częściowym prawem do odliczenia, który go nie ma (wiersze sprzed
+    migracji 0407). Zmienia tylko pole podstawy: proporcja i kwoty zostają. Wiersz z podstawą to odmowa, bo
+    źródła nie wolno nadpisać po cichu."""
+    waliduj_podstawe("czesciowe", podstawa)
+    with transakcja(conn):
+        wiersz = conn.execute(
+            "SELECT id, prawo_do_odliczenia, podstawa_czesciowego FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura_zakupu_id,),
+        ).fetchone()
+        if wiersz is None:
+            raise VatJpkError(
+                f"Faktura zakupu #{faktura_zakupu_id} nie ma wpisu w rejestrze VAT.", kod="rejestr_vat.brak_wiersza"
+            )
+        if wiersz[1] != "czesciowe":
+            raise VatJpkError(
+                "Podstawa dotyczy wyłącznie częściowego prawa do odliczenia.", kod="rejestr_vat.podstawa_zla"
+            )
+        if wiersz[2] is not None:
+            raise VatJpkError(
+                f"Wiersz ma już podstawę {wiersz[2]!r}; nie nadpisuje się jej po cichu.",
+                kod="rejestr_vat.podstawa_juz_jest",
+            )
+        conn.execute(
+            "UPDATE rejestr_vat_zakup SET podstawa_czesciowego = ? WHERE faktura_zakupu_id = ?",
+            (podstawa, faktura_zakupu_id),
+        )
+        dziennik.zapisz(
+            conn,
+            operacja="rejestr_vat_zakup_uzupelnij_podstawe",
+            encja="rejestr_vat_zakup",
+            encja_id=wiersz[0],
+            dane_przed={"podstawa_czesciowego": None},
+            dane_po={"podstawa_czesciowego": podstawa},
+        )
+
+
 def zasilanie_zakup(
     conn: sqlite3.Connection,
     faktura_zakupu_id: int,
@@ -940,6 +1026,7 @@ def zasilanie_zakup(
     imp: bool = False,
     kwoty_pln: tuple[Decimal, Decimal] | None = None,
     po_stornie: bool = False,
+    podstawa_czesciowego: str | None = None,
 ) -> int | None:
     """Zasila `rejestr_vat_zakup` z jednej faktury zakupu.
 
@@ -979,6 +1066,7 @@ def zasilanie_zakup(
     dotyka — sprawdzenie idempotencji, odczyt faktury i zapis — jest w
     jednej transakcji."""
     _waliduj_odliczenie(prawo_do_odliczenia, proporcja)
+    waliduj_podstawe(prawo_do_odliczenia, podstawa_czesciowego)
 
     with transakcja(conn):
         conn.row_factory = sqlite3.Row
@@ -987,11 +1075,16 @@ def zasilanie_zakup(
             (faktura_zakupu_id,),
         ).fetchone()
         if istniejacy is not None:
-            if _wiersz_zgodny(istniejacy, prawo_do_odliczenia, proporcja, srodek_trwaly):
+            if _wiersz_zgodny(istniejacy, prawo_do_odliczenia, proporcja, srodek_trwaly, podstawa_czesciowego):
                 return istniejacy["id"]
             if not po_stornie:
                 _odmow_przy_sprzecznym_wierszu(
-                    istniejacy, faktura_zakupu_id, prawo_do_odliczenia, proporcja, srodek_trwaly
+                    istniejacy,
+                    faktura_zakupu_id,
+                    prawo_do_odliczenia,
+                    proporcja,
+                    srodek_trwaly,
+                    podstawa_czesciowego,
                 )
             _popraw_wiersz_po_stornie(
                 conn,
@@ -1001,6 +1094,7 @@ def zasilanie_zakup(
                 proporcja=proporcja,
                 srodek_trwaly=srodek_trwaly,
                 kwoty_pln=kwoty_pln,
+                podstawa_czesciowego=podstawa_czesciowego,
             )
             return istniejacy["id"]
 
@@ -1042,9 +1136,9 @@ def zasilanie_zakup(
             INSERT INTO rejestr_vat_zakup (
                 okres, faktura_zakupu_id, nr_dostawcy, nazwa_dostawcy, dowod_zakupu,
                 data_zakupu, data_wplywu, nr_ksef, off, dokument_zakupu, imp,
-                prawo_do_odliczenia, proporcja_odliczenia, srodek_trwaly, kasowa,
+                prawo_do_odliczenia, proporcja_odliczenia, podstawa_czesciowego, srodek_trwaly, kasowa,
                 {kol_netto}, {kol_vat}
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 okres,
@@ -1060,6 +1154,7 @@ def zasilanie_zakup(
                 1 if imp else 0,
                 prawo_do_odliczenia,
                 str(proporcja) if proporcja is not None else None,
+                podstawa_czesciowego,
                 1 if srodek_trwaly else 0,
                 1 if kasowy else 0,
                 str(k_netto) if k_netto is not None else None,

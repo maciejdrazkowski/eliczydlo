@@ -12,6 +12,7 @@ Oczekiwane kwoty policzone RĘCZNIE z przepisu, nie funkcją programu:
 
 from __future__ import annotations
 
+import csv
 import sqlite3
 from datetime import date
 from decimal import Decimal
@@ -20,10 +21,14 @@ import pytest
 
 from eliczydlo.bank import dopasowanie as dop
 from eliczydlo.bank import model as bank_model
-from eliczydlo.bledy import BankError
+from eliczydlo.bledy import BankError, KpirError
 from eliczydlo.core import db
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.kpir import model as kpir_model
-from tests.conftest import oznacz_podmiot
+from eliczydlo.kpir import roznice_kursowe
+from eliczydlo.uslugi import bank as uslugi_bank
+from eliczydlo.uslugi.eksport import eksportuj_po_zmianie
+from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
 from tests.test_bank_dopasowanie import _dodaj_fakture_sprzedazy
 
 
@@ -624,3 +629,331 @@ def test_czesci_netto_narastajaco_zaokraglaja_sie_do_netto_pln_co_do_grosza(conn
         ("2026-10", Decimal("0"), Decimal("3.59"), "dowod_wewnetrzny"),
         ("2026-10", Decimal("0"), Decimal("4.10"), "dowod_wewnetrzny"),
     ]
+
+
+def test_korekta_w_walucie_obcej_odmawia_roznicy(conn):
+    """Korekta (FK) w euro nie ma różnicy kursowej w tym module. Bez odmowy przy `faktura.korekta`
+    zapłata 1 000,00 EUR z kursem 4,2500 liczyłaby się jak zwykła faktura: 4 250,00 zł wobec
+    4 310,00 zł z kursu NBP, czyli koszt 60,00 zł w KPiR. Odmowa zostawia wszystko bez zmian."""
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    korekta_id = _faktura_sprzedazy_zagraniczna(conn, numer="FK/2026/1")
+    conn.execute("UPDATE faktura_sprzedazy SET koryguje_fakture_id = ? WHERE id = ?", (faktura_id, korekta_id))
+    conn.commit()
+    pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FK/2026/1")
+
+    with pytest.raises(BankError) as blad:
+        roznice_kursowe.zaksieguj_pare(
+            conn,
+            pozycja_id=pozycja_id,
+            faktura_id=korekta_id,
+            typ="sprzedaz",
+            kwota=Decimal("1000.00"),
+            data_platnosci=date(2026, 10, 15),
+            waluta_rachunku="EUR",
+            kurs_platnosci=Decimal("4.2500"),
+            kwota_waluty=None,
+        )
+
+    assert blad.value.kod == "bank.roznica_korekta"
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_faktura_z_brutto_zero_odmawia_roznicy(conn):
+    """Faktura z brutto zero nie ma czego pokryć, więc z niej różnicy nie liczy się wcale, zanim
+    dojdzie do dzielenia przez brutto."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="0.00", brutto="0.00", netto_pln="0.00")
+    pozycja_id = _pozycja(conn, kwota="-10.00", data="2026-10-12", rachunek="PL1")
+
+    with pytest.raises(BankError) as blad:
+        roznice_kursowe.zaksieguj_pare(
+            conn,
+            pozycja_id=pozycja_id,
+            faktura_id=faktura_id,
+            typ="zakup",
+            kwota=Decimal("-10.00"),
+            data_platnosci=date(2026, 10, 12),
+            waluta_rachunku="EUR",
+            kurs_platnosci=Decimal("4.2500"),
+            kwota_waluty=None,
+        )
+
+    assert blad.value.kod == "bank.roznica_brutto"
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_rachunek_w_innej_walucie_obcej_odmawia_roznicy(conn):
+    """Przelew z rachunku w dolarach za fakturę w euro. Program nie przelicza zapłaty między dwiema
+    walutami obcymi, więc odmawia przed jakimkolwiek zapisem."""
+    _rachunek(conn, "PL2", "USD")
+    faktura_id = _faktura_zakupu_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="-180.00", data="2026-10-12", rachunek="PL2")
+
+    with pytest.raises(BankError) as blad:
+        roznice_kursowe.zaksieguj_pare(
+            conn,
+            pozycja_id=pozycja_id,
+            faktura_id=faktura_id,
+            typ="zakup",
+            kwota=Decimal("-180.00"),
+            data_platnosci=date(2026, 10, 12),
+            waluta_rachunku="USD",
+            kurs_platnosci=Decimal("4.2500"),
+            kwota_waluty=None,
+        )
+
+    assert blad.value.kod == "bank.roznica_waluta_rachunku"
+    assert _roznice(conn) == []
+    assert _kpir(conn) == []
+
+
+def test_w_ksiegach_kurs_przy_przypisaniu_odmawia(conn):
+    """Przy `roznica_w_kpir=False` różnicę rozlicza domknięcie rozrachunków, więc kurs podany przy
+    przypisaniu jest odmową. Bez odmowy zostałby po cichu zignorowany."""
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FV/2026/1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn,
+            pozycja_id,
+            faktura_id=faktura_id,
+            typ="sprzedaz",
+            kurs_platnosci=Decimal("4.2500"),
+            roznica_w_kpir=False,
+        )
+
+    assert blad.value.kod == "bank.roznica_w_ksiegach"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
+
+
+def test_w_ksiegach_kwota_waluty_przy_przypisaniu_odmawia(conn):
+    faktura_id = _faktura_sprzedazy_zagraniczna(conn)
+    pozycja_id = _pozycja(conn, kwota="1000.00", data="2026-10-15", rachunek="PL1", opis="FV/2026/1")
+
+    with pytest.raises(BankError) as blad:
+        dop.zatwierdz_dopasowanie(
+            conn,
+            pozycja_id,
+            faktura_id=faktura_id,
+            typ="sprzedaz",
+            kwota_waluty=Decimal("1000.00"),
+            roznica_w_kpir=False,
+        )
+
+    assert blad.value.kod == "bank.roznica_w_ksiegach"
+    assert _przypisanie(conn, pozycja_id) == (None, None)
+    assert _roznice(conn) == []
+
+
+def _stan_sprzed_poprawki(conn: sqlite3.Connection) -> tuple[int, int]:
+    """Faktura zakupu 1000,00 EUR (netto_pln 4310,00 zł) i jedna zapłata 2100,00 zł z konta w złotych
+    z kwotą w walucie faktury 1000,00 EUR. Tak wygląda wiersz po migracji 0280: brutto wpisane jako pokryte.
+    Różnica 2100,00 - 4310,00 = -2210,00 zł, czyli przychód 2210,00 zł w kol. 10."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-2100.00", data="2026-10-12")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("1000.00"))
+    return faktura_id, pozycja_id
+
+
+def _wiersz_roznicy(conn: sqlite3.Connection, pozycja_id: int) -> int:
+    return conn.execute("SELECT id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0]
+
+
+def test_popraw_kwote_waluty_przelicza_kpir_stornem_i_przyjmuje_druga_zaplate(conn):
+    """Poprawka wiersza po migracji z 1000,00 na 500,00 EUR. Część netto po NBP: 4310,00 x 500 / 1000 = 2155,00 zł,
+    zapłacone 2100,00 zł, przychód 55,00 zł. Stary wpis 2210,00 zł idzie w storno. Drugi przelew 2150,00 zł za
+    500,00 EUR: część NBP 2155,00 zł, przychód 5,00 zł. Suma KPiR: 2210 - 2210 + 55 + 5 = 60,00 zł."""
+    faktura_id, pierwsza = _stan_sprzed_poprawki(conn)
+
+    roznice_kursowe.popraw_kwote_waluty(
+        conn, roznica_id=_wiersz_roznicy(conn, pierwsza), kwota_waluty=Decimal("500.00")
+    )
+
+    assert _roznice(conn) == [(pierwsza, "2026-10-12", "2155.00", "2100.00", None)]
+    druga = _pozycja(conn, kwota="-2150.00", data="2026-10-13")
+    dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("500.00"))
+
+    assert _roznice(conn) == [
+        (pierwsza, "2026-10-12", "2155.00", "2100.00", None),
+        (druga, "2026-10-13", "2155.00", "2150.00", None),
+    ]
+    assert _kpir(conn) == [
+        ("2026-10", Decimal("2210"), Decimal("0"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("-2210"), Decimal("0"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("55"), Decimal("0"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("5"), Decimal("0"), "dowod_wewnetrzny"),
+    ]
+    assert sum(k10 for _, k10, _, _ in _kpir(conn)) == Decimal("60")
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'roznica_kursowa_popraw_kwote_waluty'"
+    ).fetchone()[0] == 1
+
+
+def test_popraw_kwote_waluty_poza_zakresem_odmawia_bez_zmiany(conn):
+    """Po jednej zapłacie zostało 1000,00 EUR: 1000,01 EUR i zero to odmowa. Po drugiej zapłacie 500,00 EUR
+    (pierwszy wiersz poprawiony na 500,00) zostaje 500,00 EUR: 500,01 EUR na drugim wierszu to odmowa."""
+    faktura_id, pierwsza = _stan_sprzed_poprawki(conn)
+    stan = (_roznice(conn), _kpir(conn))
+
+    for kwota in (Decimal("1000.01"), Decimal("0")):
+        with pytest.raises(BankError) as blad:
+            roznice_kursowe.popraw_kwote_waluty(conn, roznica_id=_wiersz_roznicy(conn, pierwsza), kwota_waluty=kwota)
+        assert blad.value.kod == "bank.roznica_kwota_waluty_poza_zakresem"
+    assert (_roznice(conn), _kpir(conn)) == stan
+
+    roznice_kursowe.popraw_kwote_waluty(
+        conn, roznica_id=_wiersz_roznicy(conn, pierwsza), kwota_waluty=Decimal("500.00")
+    )
+    druga = _pozycja(conn, kwota="-2150.00", data="2026-10-13")
+    dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("500.00"))
+    stan = (_roznice(conn), _kpir(conn))
+
+    with pytest.raises(BankError) as blad:
+        roznice_kursowe.popraw_kwote_waluty(
+            conn, roznica_id=_wiersz_roznicy(conn, druga), kwota_waluty=Decimal("500.01")
+        )
+    assert blad.value.kod == "bank.roznica_kwota_waluty_poza_zakresem"
+    assert (_roznice(conn), _kpir(conn)) == stan
+
+
+def test_popraw_wiersza_nieostatniego_odmawia_i_lista_oznacza_ostatni(conn):
+    """Druga zapłata (500,00 EUR) liczy się z pierwszej (500,00 EUR), więc poprawa pierwszej na 400,00 EUR
+    to odmowa. Lista pokazuje, że poprawialny jest tylko wiersz drugiej zapłaty."""
+    faktura_id, pierwsza = _stan_sprzed_poprawki(conn)
+    roznice_kursowe.popraw_kwote_waluty(
+        conn, roznica_id=_wiersz_roznicy(conn, pierwsza), kwota_waluty=Decimal("500.00")
+    )
+    druga = _pozycja(conn, kwota="-2150.00", data="2026-10-13")
+    dop.zatwierdz_dopasowanie(conn, druga, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("500.00"))
+    stan = (_roznice(conn), _kpir(conn))
+
+    with pytest.raises(BankError) as blad:
+        roznice_kursowe.popraw_kwote_waluty(
+            conn, roznica_id=_wiersz_roznicy(conn, pierwsza), kwota_waluty=Decimal("400.00")
+        )
+    assert blad.value.kod == "bank.roznica_popraw_nieostatni"
+    assert (_roznice(conn), _kpir(conn)) == stan
+    assert [(w.pozycja_id, w.poprawialny) for w in roznice_kursowe.wiersze_do_poprawy(conn)] == [
+        (pierwsza, False),
+        (druga, True),
+    ]
+
+
+def test_popraw_w_zamknietym_miesiacu_odmawia_przed_zapisem(conn):
+    _, pierwsza = _stan_sprzed_poprawki(conn)
+    conn.execute("INSERT INTO zamkniecie_miesiaca (okres) VALUES ('2026-10')")
+    conn.commit()
+    stan = (_roznice(conn), _kpir(conn))
+
+    with pytest.raises(KpirError) as blad:
+        roznice_kursowe.popraw_kwote_waluty(
+            conn, roznica_id=_wiersz_roznicy(conn, pierwsza), kwota_waluty=Decimal("500.00")
+        )
+    assert blad.value.kod == "kpir.miesiac_zamkniety"
+    assert (_roznice(conn), _kpir(conn)) == stan
+    assert _kpir(conn) == [("2026-10", Decimal("2210"), Decimal("0"), "dowod_wewnetrzny")]
+
+
+def test_popraw_do_zerowej_roznicy_zostaje_samo_storno(conn):
+    """Przelew 2155,00 zł za 1000,00 EUR (wiersz po migracji): 2155,00 - 4310,00 = -2155,00 zł, przychód 2155,00 zł.
+    Poprawka na 500,00 EUR: część NBP 4310,00 x 500 / 1000 = 2155,00 zł równa się zapłacie, więc różnicy nie ma.
+    KPiR dostaje storno 2155,00 zł, nowego wpisu nie ma, a wiersz nie wskazuje na żadny wpis."""
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-2155.00", data="2026-10-12")
+    dop.zatwierdz_dopasowanie(conn, pozycja_id, faktura_id=faktura_id, typ="zakup", kwota_waluty=Decimal("1000.00"))
+
+    roznice_kursowe.popraw_kwote_waluty(
+        conn, roznica_id=_wiersz_roznicy(conn, pozycja_id), kwota_waluty=Decimal("500.00")
+    )
+
+    assert _roznice(conn) == [(pozycja_id, "2026-10-12", "2155.00", "2155.00", None)]
+    assert conn.execute("SELECT kpir_wpis_id FROM roznica_kursowa WHERE pozycja_id = ?", (pozycja_id,)).fetchone()[0] is None
+    assert _kpir(conn) == [
+        ("2026-10", Decimal("2155"), Decimal("0"), "dowod_wewnetrzny"),
+        ("2026-10", Decimal("-2155"), Decimal("0"), "dowod_wewnetrzny"),
+    ]
+
+
+def _cfg(tmp_path) -> Konfiguracja:
+    return Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "cron"},
+            "firma": {"nazwa": "Testowa", "nip": NIP_TESTOWY, "forma_prawna": "jdg"},
+            "podatnik": {"imie": "Jan", "nazwisko": "Testowy"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1)},
+            "podatki": {},
+            "jpk": {},
+            "sciezki": {"baza_danych": "dane/k.db", "eksport": "dane/eksport", "biezace": "biezace"},
+        },
+    )
+
+
+def _kol10_kpir_csv(cfg: Konfiguracja) -> list[str]:
+    """Kolumna 10 (pozostałe przychody) `kpir-2026.csv` z eksportu, wiersz po wierszu."""
+    with (cfg.sciezka("eksport") / "kpir-2026.csv").open(encoding="utf-8", newline="") as f:
+        return [wiersz["Pozostałe przychody"] for wiersz in csv.DictReader(f)]
+
+
+def test_poprawka_kwoty_przepisuje_kpir_csv(conn, tmp_path):
+    """Poprawka kwoty zmienia KPiR, więc `kpir-2026.csv` ma pokazywać to samo co baza. Zakup 1000,00 EUR (netto po
+    kursie NBP 4310,00 zł), zapłata 2100,00 zł: wpis 2210,00 zł w kol. 10. Poprawka na 500,00 EUR: część NBP
+    4310,00 x 500 / 1000 = 2155,00 zł, różnica 2100,00 - 2155,00 = -55,00 zł, czyli przychód 55,00 zł. Plik ma mieć
+    kolejno stary wpis 2210,00, jego storno -2210,00 i nowy wpis 55,00, tak jak księga."""
+    cfg = _cfg(tmp_path)
+    _, pozycja_id = _stan_sprzed_poprawki(conn)
+    eksportuj_po_zmianie(cfg, conn, 2026)
+    assert "2210.00" in _kol10_kpir_csv(cfg)
+
+    uslugi_bank.popraw_kwote_roznicy(
+        cfg, conn, _wiersz_roznicy(conn, pozycja_id), Decimal("500.00"), kontekst=kontekst_testowy()
+    )
+
+    assert _kol10_kpir_csv(cfg)[-3:] == ["2210.00", "-2210.00", "55.00"]
+
+
+def test_zatwierdzenie_zaplaty_z_roznica_przepisuje_kpir_csv(conn, tmp_path):
+    """Przypisanie zapłaty z konta w złotych do faktury w euro liczy różnicę w tej samej transakcji i dopisuje wpis
+    KPiR, więc `kpir-2026.csv` ma go pokazać od razu. Faktura 1000,00 EUR (netto po kursie NBP 4310,00 zł), zapłata
+    2100,00 zł: przychód 2210,00 zł w kol. 10."""
+    cfg = _cfg(tmp_path)
+    faktura_id = _faktura_zakupu_zagraniczna(conn, netto="1000.00", netto_pln="4310.00")
+    pozycja_id = _pozycja(conn, kwota="-2100.00", data="2026-10-12")
+
+    uslugi_bank.zatwierdz_dopasowanie(
+        cfg,
+        conn,
+        pozycja_id,
+        faktura_id=faktura_id,
+        typ="zakup",
+        kwota_waluty=Decimal("1000.00"),
+        kontekst=kontekst_testowy(),
+    )
+
+    assert "2210.00" in _kol10_kpir_csv(cfg)
+
+
+def test_poprawka_na_te_same_wartosci_nic_nie_zapisuje(conn, tmp_path):
+    """Kwota 1000,00 EUR jest już zapisana, a część NBP (4310,00 zł) i wartość płatności (2100,00 zł) są takie
+    same. Poprawka nie robi storna ani nowego wpisu, nie zostawia wpisu w dzienniku i zgłasza brak zmiany. Liczba
+    wpisów KPiR zostaje jedna."""
+    cfg = _cfg(tmp_path)
+    _, pozycja_id = _stan_sprzed_poprawki(conn)
+    roznica_id = _wiersz_roznicy(conn, pozycja_id)
+    kpir_przed = _kpir(conn)
+    roznice_przed = _roznice(conn)
+    dziennik_przed = conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0]
+    assert len(kpir_przed) == 1
+
+    wynik = uslugi_bank.popraw_kwote_roznicy(cfg, conn, roznica_id, Decimal("1000.00"), kontekst=kontekst_testowy())
+
+    assert wynik.zmieniono is False
+    assert wynik.eksport == []
+    assert len(_kpir(conn)) == 1
+    assert _kpir(conn) == kpir_przed
+    assert _roznice(conn) == roznice_przed
+    assert conn.execute("SELECT COUNT(*) FROM dziennik_zdarzen").fetchone()[0] == dziennik_przed

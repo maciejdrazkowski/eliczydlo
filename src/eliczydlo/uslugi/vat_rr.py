@@ -597,7 +597,7 @@ def zaplac_fakture(
         )
         if forma == "gotowka":
             # Gotówka nie przechodzi przez wyciąg, więc bez tego zapisu faktura wyglądałaby na nieopłaconą.
-            uslugi_kontrahenci.zapisz_zaplate_bez_rachunku(
+            uslugi_kontrahenci.zapisz_gotowke_rr(
                 conn,
                 faktura_zakupu_id=fz_id,
                 data=data_zaplaty,

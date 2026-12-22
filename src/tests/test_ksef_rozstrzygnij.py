@@ -592,6 +592,29 @@ def test_zamknietej_proby_nie_da_sie_rozstrzygnac_drugi_raz(cfg, conn, monkeypat
             potwierdzono=True,
         )
 
+def test_recznie_nie_doszla_z_numerem_ksef_jest_odmowa(cfg, conn, monkeypatch):
+    """C159#6: `--nie-doszla --nr-ksef X` to sprzeczne dane. Przed poprawką numer był cicho pomijany, próba
+    zamykała się jako „nie doszła” i ponowna wysyłka dawała drugą fakturę w KSeF. Teraz odmowa i próba
+    zostaje otwarta. Kwota nie dotyczy."""
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+
+    with pytest.raises(ksef_rozstrzygnij.KsefError, match="NIE doszła"):
+        ksef_rozstrzygnij.rozstrzygnij_recznie(
+            conn,
+            proba_id,
+            doszla=False,
+            nr_ksef=_KSEF_NUMBER,
+            uzasadnienie="Sprawdziłem w aplikacji KSeF.",
+            potwierdzono=True,
+        )
+
+    conn.row_factory = sqlite3.Row
+    proba = conn.execute(
+        "SELECT zakonczono_ts FROM proba_wysylki_ksef WHERE id = ?", (proba_id,)
+    ).fetchone()
+    assert proba["zakonczono_ts"] is None
+
+
 def test_przerwana_dosylka_nie_wysyla_faktury_drugi_raz(cfg, conn, monkeypatch):
     """Usterka, przez którą zabezpieczenie z migracji 0014 nie działało na
     ścieżce offline24: dosyłka wstawiała nowy wiersz próby i wysyłała, nie
@@ -1045,6 +1068,44 @@ def test_brama_uslug_domyka_ksiege_tak_samo_jak_dosylka(cfg, conn, monkeypatch, 
     assert wynik.kpir.brak_wpisu_kpir is True
     assert wynik.kpir.uzupelniono_teraz is False
     assert uslugi_ksef.otwarte_proby(conn) == []
+
+def test_rozstrzygniecie_doszlej_faktury_ryczaltowca_nie_alarmuje_brakiem_kpir(cfg, conn, monkeypatch, kontekst):
+    """Faktura podatnika na ryczałcie, która doszła po przerwanej wysyłce, nie ma wpisu KPiR z założenia: ryczałt KPiR
+    nie prowadzi, a przychód idzie do ewidencji. Ta sama faktura na skali dostaje `brak_wpisu_kpir=True`, bo
+    `niezaksiegowane` ja zgłasza. Przed poprawką ryczałtowiec dostawał zdanie „NIE MA w KPiR”, a
+    `dokoncz-ksiegowanie` i tak odmawiałoby, bo nie ma czego dokończyć."""
+    from eliczydlo.podatki import profil as podatki_profil
+    from eliczydlo.uslugi import ksef as uslugi_ksef
+    from eliczydlo.uslugi.ksef import opis_ksiegi_po_doszlej
+
+    proba_id = _przerwij_wysylke_online(cfg, conn, monkeypatch)
+    podatki_profil.zapisz(
+        conn,
+        obowiazuje_od=date(2025, 1, 1),
+        forma_opodatkowania="ryczalt",
+        status_vat="czynny",
+        czestotliwosc_jpk="miesieczna",
+        kod_urzedu_skarbowego="1471",
+        nazwa_urzedu="Urząd Skarbowy Testowy",
+        adres_urzedu="ul. Testowa 1, 00-001 Warszawa",
+    )
+
+    with _klient_metadanych(
+        [
+            {
+                "invoiceNumber": "FV/2026/1",
+                "ksefNumber": _KSEF_NUMBER,
+                "seller": {"nip": _NASZ_NIP},
+            }
+        ]
+    ) as klient:
+        wynik = uslugi_ksef.rozstrzygnij_probe(cfg, conn, proba_id, http=klient, kontekst=kontekst)
+
+    assert wynik.rozstrzygniecie.wynik == "doszla"
+    assert wynik.kpir.brak_wpisu_kpir is False
+    assert wynik.kpir.brak_dekretu is False
+    assert opis_ksiegi_po_doszlej(wynik.kpir) == ""
+
 
 def test_opis_ksiegi_po_doszlej_mowi_co_zostalo_w_ksiedze():
     """Okno i strona dostają ten sam opis stanu księgi po „doszła”.

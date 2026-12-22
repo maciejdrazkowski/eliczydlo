@@ -308,8 +308,9 @@ def _cfg_lista(tmp_path) -> Konfiguracja:
 def test_lista_plac_nie_wymyka_sie_transakcji(tmp_path, conn, kontekst):
     cfg = _cfg_lista(tmp_path)
     _stopa(cfg, conn, kontekst)
-    umowa_id = _umowa(cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia",
-                      kwota_naleznosci_tekst="200,00")
+    umowa_id = _umowa(
+        cfg, conn, kontekst, pesel=PESEL_ZLECENIUSZ, rodzaj="umowa_zlecenia", naleznosc_umowy_tekst="200,00",
+    )
     lista_id = _lista(cfg, conn, kontekst, miesiac="2026-11", data_wyplaty="2026-11-20", numer="11/2026")
     uslugi_place.dodaj_pozycje_listy_plac(
         cfg, conn, kontekst=kontekst, lista_id=lista_id, umowa_id=umowa_id,
