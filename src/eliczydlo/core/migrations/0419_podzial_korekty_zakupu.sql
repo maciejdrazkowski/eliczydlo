@@ -18,7 +18,7 @@ CREATE TABLE IF NOT EXISTS podzial_korekty_zakupu (
     faktura_zakupu_id INTEGER NOT NULL REFERENCES faktura_zakupu (id),
 
     kwota_brutto TEXT NOT NULL
-        CHECK (kwota_brutto GLOB '[0-9]*[0-9].[0-9][0-9]'),
+        CHECK (kwota_brutto GLOB '[0-9].[0-9][0-9]' OR kwota_brutto GLOB '[0-9]*[0-9].[0-9][0-9]'),
 
     utworzono_ts TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     entity_id TEXT NOT NULL DEFAULT '',
