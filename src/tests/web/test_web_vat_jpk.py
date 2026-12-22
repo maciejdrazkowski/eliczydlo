@@ -37,6 +37,7 @@ from eliczydlo.rejestr_vat import model as rejestr_vat
 from eliczydlo.klienci import sesja as sesja_bazy
 from eliczydlo.uslugi import jpk as uslugi_jpk
 from eliczydlo.web.srodowisko_ksef import srodowisko_domyslne
+from eliczydlo.web.strony import SZABLONY
 from tests.conftest import NIP_TESTOWY
 from tests.pomocnicze_ile_odlozyc import faktura_z_vatem
 from tests.test_rejestr_vat_model import _dodaj_fakture_zakupu
@@ -1490,6 +1491,17 @@ def test_dopytanie_na_stronie_tylko_dla_osoby_fizycznej(
 
     assert 'id="wysylka-bez-danych-autoryzujacych"' in strona.text
     assert 'id="przycisk-dopytaj-status"' not in strona.text
+
+
+def test_naglowek_sum_v7k_mowi_o_biezacej_ewidencji_a_nie_o_pliku():
+    """Sumy pod nagłówkiem wysyłki V7K są z bieżącej ewidencji, nie z zapisanego pliku, więc nagłówek nie
+    mówi o „tym pliku”. Szablon renderuje się sam, z samymi sumami, bez bazy."""
+    html = SZABLONY.env.get_template("vat_jpk/_wysylka_v7k.html").render(
+        csrf="token-csrf-sesji", srodowisko="test", sumy_v7k=[("P_38 (należny)", "0,00")]
+    )
+
+    assert "Deklaracja kwartalna według bieżącej ewidencji:" in html
+    assert "w tym pliku" not in html
 
 
 def test_dopytanie_na_stronie_dla_osoby_fizycznej(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
