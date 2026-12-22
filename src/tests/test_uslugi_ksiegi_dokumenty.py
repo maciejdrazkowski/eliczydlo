@@ -53,6 +53,7 @@ from eliczydlo.ksiegi import dekretacja as ksiegi_dekretacja
 from eliczydlo.ksiegi import dziennik as ksiegi_dziennik
 from eliczydlo.ksiegi import rozrachunki as ksiegi_rozrachunki
 from eliczydlo.kursy import nbp as kursy_nbp
+from eliczydlo.ksef import widok as ksef_widok
 from eliczydlo.rejestr_vat import model as rv_model
 from eliczydlo.uslugi import inicjacja
 from eliczydlo.uslugi import ksef as uslugi_ksef
@@ -437,6 +438,56 @@ def _dekret_zakupu(
         proporcja=proporcja,
         srodek_trwaly=srodek_trwaly,
     )
+
+
+def test_zadekretowana_faktura_zakupu_nie_jest_do_zaksiegowania(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C218#2. Dekretacja w spółce nie zmienia kolumny `status_ksiegowania`, więc sama kolumna nie mówi,
+    że faktura jest w księgach (widok liczy status z czynnego dekretu). Faktura z czynnym dekretem nie może być oznaczona jako do zaksięgowania (blokuje
+    to zamknięcie miesiąca i zachęca do pominięcia) ani pominięta. Dane fikcyjne: netto 1000,00, VAT 230,00.
+    Przed dekretem warunek jest spełniony (status walidacji 'ok', niezaksięgowana), więc odmowa idzie
+    wyłącznie z dekretu."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'ok' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    przed = next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == faktura_id)
+    assert przed.mozna_zaksiegowac is True
+
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+
+    po = next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == faktura_id)
+    assert po.status_ksiegowania == "zaksiegowana"
+    assert po.mozna_zaksiegowac is False
+    with pytest.raises(uslugi_ksef.KsefError):
+        uslugi_ksef.pomin_fakture_zakupu(
+            cfg, conn, faktura_id, powod="pomyłka", kontekst=kontekst_testowy()
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
+
+
+def test_storno_dekretu_nie_pozwala_pominac_faktury_z_wierszem_rejestru(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C218#2. Storno dekretu zostawia wiersz rejestru VAT, bo JPK może już pójść. Faktura nie ma wtedy
+    czynnego dekretu, ale wiersz w rejestrze zostaje, więc pominięcie ma odmówić zamiast zapisać "nie księguję"
+    przy fakturze, która nadal jest w rejestrze. Dane fikcyjne: netto 1000,00, VAT 230,00, jeden wiersz przed i po stornie."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'ok' WHERE id = ?", (faktura_id,))
+    conn.commit()
+    _dekret_zakupu(cfg, conn, faktura_id, odliczenie="pelne", proporcja=None)
+    _storno_zakupu(cfg, conn, faktura_id)
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
+    ).fetchone()[0] == 1
+    with pytest.raises(uslugi_ksef.KsefError):
+        uslugi_ksef.pomin_fakture_zakupu(
+            cfg, conn, faktura_id, powod="pomyłka", kontekst=kontekst_testowy()
+        )
+    assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
 
 
 def test_storno_i_ponowny_dekret_poprawia_prawo_w_wierszu_rejestru(
@@ -911,16 +962,23 @@ def _zapisz_kurs_faktury(
 
 
 def _klient_nbp(*, tabela: str, dzien: str, kurs: str) -> httpx.Client:
-    """Atrapa api.nbp.pl: tabela A istnieje tylko dla `dzien`, dla pozostałych dni 404."""
+    """Atrapa api.nbp.pl. Tabela A jest w każdym dniu roboczym: dla `dzien` podaje `kurs`, dla innych dni
+    roboczych inny kurs (9,9999), a w weekend 404 jak NBP. Zapytanie o złą datę daje więc inną kwotę,
+    a nie ciche trafienie w kurs z właściwego dnia."""
 
     def odpowiedz(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith(f"/{dzien}/"):
-            tresc = (
-                f'[{{"table": "A", "no": "{tabela}", "effectiveDate": "{dzien}", '
-                f'"rates": [{{"code": "EUR", "mid": {kurs}}}]}}]'
-            )
-            return httpx.Response(200, content=tresc, headers={"content-type": "application/json"})
-        return httpx.Response(404)
+        dzien_zapytania = date.fromisoformat(request.url.path.rstrip("/").rsplit("/", 1)[-1])
+        if dzien_zapytania.weekday() >= 5:
+            return httpx.Response(404)
+        if dzien_zapytania.isoformat() == dzien:
+            tabela_dnia, kurs_dnia = tabela, kurs
+        else:
+            tabela_dnia, kurs_dnia = "999/A/NBP/9999", "9.9999"
+        tresc = (
+            f'[{{"table": "A", "no": "{tabela_dnia}", "effectiveDate": "{dzien_zapytania.isoformat()}", '
+            f'"rates": [{{"code": "EUR", "mid": {kurs_dnia}}}]}}]'
+        )
+        return httpx.Response(200, content=tresc, headers={"content-type": "application/json"})
 
     return httpx.Client(transport=httpx.MockTransport(odpowiedz))
 
@@ -1463,6 +1521,93 @@ def test_pozycja_faktury_niezadekretowanej_jest_pomijana_z_powodem(
     assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
 
 
+def test_rozrachunek_rozliczony_recznie_idzie_do_pominietych_a_reszta_sie_domyka(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#11: pozycja wyciągu, której należność już zdjęto ręcznie, nie przerywa domknięcia.
+
+    Liczby: dwie faktury sprzedaży po 1230,00 zł brutto. Pierwsza ma ręczną wpłatę 1230,00 zł
+    (rozliczenie bez pozycji wyciągu), druga ma pozycję wyciągu 1230,00 zł. Oczekiwane: druga
+    domknięta, pierwsza w pominiętych z powodem, saldo rozrachunku pierwszej zero.
+    Bez poprawki `rozlicz` rzucał „Nie ma czego rozliczyć” przy pierwszej pozycji i całe domknięcie padało.
+    """
+    cfg, conn = spolka
+    f_pierwsza = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/1")
+    pierwsza = ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=f_pierwsza, termin=_TERMIN
+    )
+    f_druga = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/2")
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=f_druga, termin=_TERMIN
+    )
+    wplata_reczna = ksiegi_dekretacja.zadekretuj(
+        conn,
+        wzor=ksiegi_dekretacja.schemat("wplata_od_odbiorcy"),
+        kwoty=ksiegi_dekretacja.KwotyDokumentu(
+            netto=Decimal("0"), vat=Decimal("0"), brutto=Decimal("1230.00")
+        ),
+        data_operacji=_ZAPLATA,
+        data_zaksiegowania=_ZAPLATA,
+        opis="Wpłata przyjęta ręcznie",
+        nip=_NIP_ODBIORCY,
+        dokument_id=None,
+    )
+    assert pierwsza.rozrachunek_id is not None
+    assert wplata_reczna.zapis_rozrachunkowy_id is not None
+    ksiegi_rozrachunki.rozlicz(
+        conn,
+        rozrachunek_id=pierwsza.rozrachunek_id,
+        zapis_id=wplata_reczna.zapis_rozrachunkowy_id,
+        kwota=None,
+    )
+    pozycja_pierwszej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_pierwsza, kwota="1230.00")
+    pozycja_drugiej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_druga, kwota="1230.00")
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy()
+    )
+
+    assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_drugiej]
+    assert [p.pozycja_id for p in wynik.pominiete] == [pozycja_pierwszej]
+    assert "rozliczony" in wynik.pominiete[0].powod
+    assert pierwsza.rozrachunek_id is not None
+    assert ksiegi_rozrachunki.rozrachunek(conn, pierwsza.rozrachunek_id).pozostalo == Decimal("0")
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
+def test_odmowa_domenowa_jednej_pozycji_nie_przerywa_domkniecia(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#11: odmowa domenowa przy jednej pozycji (tu: wpłata bez NIP-u kontrahenta, konto analityczne
+    200.<NIP> nie ma jak powstać) idzie do pominiętych z powodem. Druga pozycja domyka się normalnie.
+    Bez poprawki `zadekretuj` rzucał KsiegiError i wyjątek wychodził z całego domknięcia.
+    """
+    cfg, conn = spolka
+    f_pierwsza = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/1")
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=f_pierwsza, termin=_TERMIN
+    )
+    f_druga = _wstaw_fakture_sprzedazy(conn, numer="FV/2027/2")
+    ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_id=f_druga, termin=_TERMIN
+    )
+    pozycja_pierwszej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_pierwsza, kwota="1230.00")
+    pozycja_drugiej = _wstaw_pozycje_wyciagu(conn, faktura_id=f_druga, kwota="1230.00")
+    conn.execute("UPDATE faktura_sprzedazy SET nabywca_nip = '' WHERE id = ?", (f_pierwsza,))
+    conn.commit()
+
+    wynik = ksiegi_dokumenty.domknij_rozrachunki_z_wyciagu(
+        cfg, conn, kontekst=kontekst_testowy()
+    )
+
+    assert [d.pozycja_id for d in wynik.domkniete] == [pozycja_drugiej]
+    assert [p.pozycja_id for p in wynik.pominiete] == [pozycja_pierwszej]
+    assert "NIP-u nie podano" in wynik.pominiete[0].powod
+    # Dwie faktury (po jednym dekrecie) i jedna wpłata z drugiej pozycji; odmowa nie zostawia dekretu.
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 3
+    ksiegi_rozrachunki.zgodnosc_z_ksiega(conn, na_dzien=_KONIEC).sprawdz()
+
+
 def test_drugi_przebieg_domkniecia_niczego_nie_powtarza(
     spolka: tuple[Konfiguracja, sqlite3.Connection],
 ) -> None:
@@ -1580,6 +1725,182 @@ def test_kompozycja_wystawia_dekretuje_i_zasila_rejestr_vat(
 
     okres = uslugi_ksiegi.okresy(conn)[0]
     uslugi_ksiegi.obroty_i_salda(conn, okres_id=okres.id).sprawdz()
+
+
+def test_brak_osoby_odpowiedzialnej_odmawia_przed_numerem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#5: brak osoby odpowiedzialnej za księgi na dzień zaksięgowania odmawia PRZED numerem i KSeF.
+
+    Dotąd odmowa przychodziła z wyzwalacza dekretu, czyli po wysłaniu faktury: numer był zużyty, a faktura
+    została w rejestrze krajowym bez ksiąg. Osoba obowiązuje od 01.06.2027, sprzedaż 10.03.2027.
+    """
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+    conn.execute("UPDATE osoba_odpowiedzialna_ksiag SET od = '2027-06-01'")
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        _wystaw_offline_fv(cfg, conn, numer="FV/2027/1")
+
+    assert blad.value.kod == "ksiegi.osoba_brak"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_konto_schematu_nieczynne_odmawia_przed_numerem(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#7: konto schematu, którego nie ma w planie, odmawia PRZED numerem i KSeF.
+
+    Dotąd konto sprawdzał dopiero zapis dekretu, po wysyłce. Konto podstawione 799 (przychód) nie istnieje.
+    """
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=_TERMIN,
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+            konta={"przychod": "799"},
+        )
+
+    assert blad.value.kod == "ksiegi.konto_nieznane"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_termin_przed_sprzedaza_odmawia_przed_numerem_i_wysylka(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#8: termin płatności wcześniejszy niż data sprzedaży odmawia PRZED numerem i wysyłką.
+
+    Dotąd `otworz_rozrachunek` rzucał `ValueError` dopiero przy dekrecie, czyli po KSeF: faktura została
+    w rejestrze krajowym bez dekretu. Liczby: sprzedaż 10.03.2027, termin 01.03.2027, brutto 1230,00 zł.
+    """
+    cfg, conn = spolka
+    wstaw_rachunek_wlasny_domyslny(
+        conn, iban="PL27114020040000300201355387", nazwa_banku="mBank",
+        wlasciciel_nazwa="Testowa sp. z o.o.",
+    )
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.wystaw_zadekretuj_i_zasil_rejestr(
+            cfg,
+            conn,
+            _zbuduj_dane,
+            kontekst=kontekst_testowy("wystawienie FV/2027/1"),
+            rok=2027,
+            nabywca_nip=_NIP_ODBIORCY,
+            termin=date(2027, 3, 1),
+            tryb="offline",
+            offline_przypadek="niedostepnosc",
+        )
+
+    assert blad.value.kod == "ksiegi.termin_przed_sprzedaza"
+    assert conn.execute("SELECT COUNT(*) FROM faktura_sprzedazy").fetchone()[0] == 0, "numer nie zużyty"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_termin_przed_sprzedaza_odmawia_dokonczenia_dekretacji(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C196#8, droga dokończenia: faktura już wysłana, a termin z poleceniem wcześniejszy niż sprzedaż.
+    Odmowa KsiegiError przed dekretem; dotychczas `ValueError` z rozrachunku po zapisie."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja FV/2027/1"),
+            faktura_id=faktura_id,
+            termin=date(2027, 3, 1),
+        )
+
+    assert blad.value.kod == "ksiegi.termin_przed_sprzedaza"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_odrzucona_faktura_sprzedazy_nie_jest_dekretowana(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#7: faktura odrzucona przez KSeF nie istnieje w KSeF. Jej dekret dałby przychód, VAT i należność
+    bez dokumentu, a po zastępczej podwójnie. Odmowa przed dekretem, bez żadnego zapisu."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET status = 'odrzucona' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    with pytest.raises(KsiegiError) as blad:
+        ksiegi_dokumenty.zadekretuj_fakture_sprzedazy(
+            cfg,
+            conn,
+            kontekst=kontekst_testowy("dekretacja odrzuconej"),
+            faktura_id=faktura_id,
+            termin=date(2027, 4, 10),
+        )
+
+    assert blad.value.kod == "ksiegi.faktura_nieprzyjeta"
+    assert conn.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == 0
+
+
+def test_dokonczenie_zasila_rejestr_gtu_i_tp_zapisane_przy_wystawieniu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C195#12: GTU_12 i TP wybrane przy wystawieniu są zapisane przy fakturze. Dokończenie bez argumentów
+    zasila rejestr VAT tymi oznaczeniami, a nie wartościami domyślnymi: GTU_12 = 1, GTU_10 = 0, TP = 1."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    conn.execute("UPDATE faktura_sprzedazy SET gtu = '12', tp = 1 WHERE id = ?", (faktura_id,))
+    conn.commit()
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
+    monkeypatch.setattr("eliczydlo.uslugi.faktury.odswiez_pdf_po_zatwierdzeniu", lambda *a, **k: None)
+
+    wynik = ksiegi_dokumenty.dokoncz_dekretacje(
+        cfg, conn, faktura_id, kontekst=kontekst_testowy("dokonczenie dekretacji"), termin=date(2027, 4, 10)
+    )
+
+    assert wynik.rejestr_vat_id is not None
+    conn.row_factory = sqlite3.Row
+    wiersz = conn.execute(
+        "SELECT gtu_12, gtu_10, tp FROM rejestr_vat_sprzedaz WHERE id = ?", (wynik.rejestr_vat_id,)
+    ).fetchone()
+    assert (wiersz["gtu_12"], wiersz["gtu_10"], wiersz["tp"]) == (1, 0, 1)
+
+
+def test_dokonczenie_odmawia_gdy_gtu_i_tp_nie_zapisano_przy_wystawieniu(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """C195#12: faktura bez zapisanych GTU i TP (sprzed migracji 0316) nie dostaje cichych wartości domyślnych.
+    Rejestr VAT nie powstaje, a odmowa pada z kodem rejestru."""
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_sprzedazy(conn)
+    monkeypatch.setattr(ksiegi_dokumenty, "eksportuj_po_zmianie", lambda *a, **k: None)
+
+    with pytest.raises(VatJpkError) as blad:
+        ksiegi_dokumenty.dokoncz_dekretacje(
+            cfg, conn, faktura_id, kontekst=kontekst_testowy("dokonczenie dekretacji"), termin=date(2027, 4, 10)
+        )
+
+    assert blad.value.kod == "rejestr_vat.gtu_nieznane"
+    assert conn.execute("SELECT COUNT(*) FROM rejestr_vat_sprzedaz").fetchone()[0] == 0
 
 
 def test_zamkniety_okres_spolki_odmawia_przed_numerem(
@@ -2176,6 +2497,35 @@ def test_zadekretowanego_zakupu_nie_da_sie_pominac(
             cfg, conn, faktura_id, powod="nie księguję", kontekst=kontekst_testowy("pominięcie")
         )
     assert conn.execute("SELECT COUNT(*) FROM pominiecie_faktury_zakupu").fetchone()[0] == 0
+
+
+def test_zadekretowany_zakup_spolki_nie_wisi_jako_niezaksiegowany(
+    spolka: tuple[Konfiguracja, sqlite3.Connection],
+) -> None:
+    """C195#4: dekret zakupu spółki zamyka sprawę `zakup_niezaksiegowany`, a storno ją przywraca.
+
+    Dotąd `status_ksiegowania` zostawał `niezaksiegowana` (kolumna należy do KPiR, którego spółka nie
+    prowadzi), więc miesiąc nie mógł się zamknąć mimo zadekretowanej faktury. Liczby: netto 1000,00,
+    VAT 230,00, brutto 1230,00; przed dekretem faktura jest do zaksięgowania, po dekrecie nie, po storno znowu tak.
+    """
+    cfg, conn = spolka
+    faktura_id = _wstaw_fakture_zakupu(conn)
+    conn.execute("UPDATE faktura_zakupu SET status_walidacji_xsd = 'ok' WHERE id = ?", (faktura_id,))
+    conn.commit()
+
+    assert _wiersz_zakupu(conn, faktura_id).mozna_zaksiegowac is True
+
+    _zadekretuj_zakup_pelny(cfg, conn, faktura_id)
+    po_dekrecie = _wiersz_zakupu(conn, faktura_id)
+    assert po_dekrecie.mozna_zaksiegowac is False
+    assert po_dekrecie.status_ksiegowania == "zaksiegowana"
+
+    _storno_zakupu(cfg, conn, faktura_id)
+    assert _wiersz_zakupu(conn, faktura_id).mozna_zaksiegowac is True
+
+
+def _wiersz_zakupu(conn: sqlite3.Connection, faktura_id: int) -> ksef_widok.WierszFakturyZakupu:
+    return next(w for w in ksef_widok.faktury_zakupu_roku(conn, 2027) if w.id == faktura_id)
 
 
 def _zadekretuj_zakup_pelny(

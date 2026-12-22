@@ -12,8 +12,9 @@ Rachunek ręczny liczb w teście:
   `uslugi.zwolnienie_vat`, czyli moduł stawek 2026).
 
 Zamknięte miesiące księgi: styczeń–marzec 2026 (3 miesiące), dzień odczytu
-2026-04-10. Dochód miesiąca = przychod − koszty (składki społeczne przy
-zbiegu tytułów = 0). Tempo = suma z zamkniętych miesięcy / ich liczba.
+2026-04-10. Dochód miesiąca = przychod − koszty − składki społeczne z kartoteki. Kartoteka
+testowa ma tylko składkę zdrowotną (`zasiej_zbieg_tytulow`), więc składki społeczne
+wynoszą 0, chyba że test podmieni odczyt składek. Tempo = suma z zamkniętych miesięcy / ich liczba.
 
 Prognoza przekroczenia: pierwszy miesiąc, w którym tempo narastająco
 PRZEKRACZA próg: floor(próg × miesiące / baza) + 1 w całych liczbach Decimal;
@@ -478,9 +479,9 @@ def test_spolka_odmawia(tmp_path, conn):
         os_podatkow.os_podatkow(_cfg(tmp_path, forma_prawna="sp_zoo"), conn, ROK, dzisiaj=DZISIAJ)
 
 
-def test_brak_zbiegu_tytulow_odmawia_tylko_pozycji_dochodowych(tmp_path, conn):
-    # Zamknięte miesiące bez kartoteki ubezpieczonych: dochód byłby
-    # zgadnięty (składki społeczne „zero" bez potwierdzenia zbiegu).
+def test_brak_kartoteki_odmawia_tylko_pozycji_dochodowych(tmp_path, conn):
+    # Zamknięte miesiące bez kartoteki ubezpieczonych: składek społecznych nie ma skąd
+    # wziąć, więc dochód nie może być policzony.
     _profil(conn, forma="skala", status_vat="zwolniony")
     kpir_model.zapisz_remanent_poczatkowy(
         conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0")
@@ -498,7 +499,7 @@ def test_brak_zbiegu_tytulow_odmawia_tylko_pozycji_dochodowych(tmp_path, conn):
 
     dane = os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ)
 
-    # Skutek decyzji 3: brak zbiegu odmawia tylko pozycji dochodowych (skala, danina)...
+    # Brak kartoteki odmawia tylko pozycji dochodowych (skala, danina)...
     skala = _pozycja(dane, "skali")
     assert skala.status == os_podatkow.STATUS_NIEZNANY
     assert skala.powod
@@ -849,19 +850,50 @@ def test_vat_porownanie_co_do_grosza_bez_zaokraglenia_do_zlotych(uzycie, status)
     assert pozycja.zapas_do_progu == Decimal("240000") - Decimal(uzycie)
 
 
-def test_skladka_spoleczna_odejmowana_za_kazdy_zamkniety_miesiac(tmp_path, conn, monkeypatch):
-    # Składka społeczna z działalności to kwota MIESIĘCZNA: przy trzech zamkniętych
-    # miesiącach odejmuje się ją trzy razy. Dziś stawka wynosi 0, więc błąd był niewidoczny.
-    _rok_skala(conn, przychod="20000.00")
+def _odczyt_skladki_miesiecznej(monkeypatch, kwota: str) -> None:
+    """Każdy miesiąc niesie składkę `kwota` z kartoteki, tak jak silnik zaliczki."""
     monkeypatch.setattr(
-        os_podatkow.stawki.pobierz_modul_stawek(ROK),
-        "SKLADKI_SPOLECZNE_Z_DZIALALNOSCI",
-        Decimal("100.00"),
+        os_podatkow.podatki_skladki,
+        "odliczenie_miesiaca",
+        lambda _conn, miesiac: os_podatkow.podatki_skladki.OdliczenieMiesiaca(
+            miesiac, "0510 00", Decimal(kwota), reczna=False
+        ),
     )
+
+
+def test_skladka_spoleczna_z_kartoteki_odejmowana_za_kazdy_zamkniety_miesiac(
+    tmp_path, conn, monkeypatch
+):
+    # Składka społeczna z działalności to kwota MIESIĘCZNA z kartoteki. Trzy zamknięte
+    # miesiące po 20 000,00 zł przychodu i składka 1 700,00 zł na miesiąc dają dochód
+    # 3 × (20 000,00 − 1 700,00) = 54 900,00 zł. Stała modułu stawek (0,00) dawała 60 000,00 zł.
+    _rok_skala(conn, przychod="20000.00")
+    _odczyt_skladki_miesiecznej(monkeypatch, "1700.00")
 
     skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
 
-    assert skala.uzycie == Decimal("59700.00")
+    assert skala.uzycie == Decimal("54900.00")
+
+
+def test_skladki_preferencyjne_nie_odmawiaja_osi_skali(tmp_path, conn, monkeypatch):
+    # Przedsiębiorca na składkach preferencyjnych (05 70) nie ma zbiegu 05 10. Bramka zbiegu
+    # odmawiała mu pozycji dochodowych z powodem, że zbiegu nie ma, choć silnik zaliczki
+    # liczy ten tytuł. Oś ma czytać składki z kartoteki, więc skala się liczy: 54 900,00 zł.
+    _rok_skala(conn, przychod="20000.00")
+    conn.execute("DELETE FROM zakres_skladek_okresu")
+    conn.execute("DELETE FROM ulga_skladkowa")
+    conn.execute("DELETE FROM okres_ubezpieczenia")
+    conn.execute("DELETE FROM podstawa_etatu")
+    conn.execute("DELETE FROM ubezpieczony")
+    conn.commit()
+    zasiej_zbieg_tytulow(conn, kod_tytulu="05 70 00")
+    _odczyt_skladki_miesiecznej(monkeypatch, "1700.00")
+
+    skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
+
+    assert skala.status != os_podatkow.STATUS_NIEZNANY
+    assert not skala.powod
+    assert skala.uzycie == Decimal("54900.00")
 
 
 @pytest.mark.parametrize(

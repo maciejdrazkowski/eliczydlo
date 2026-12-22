@@ -206,6 +206,46 @@ def test_dowod_otrzymania_z_wyborem_i_data_zapisuje_dowod(
     ) == [("2027-03-13",)]
 
 
+def test_pismo_z_terminem_tekstowym_pokazuje_ostrzezenie_i_nie_zapisuje(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    # "14 dni" w polu liczby to pomyłka wpisu. Dawniej `int()` rzucaą ValueError w oknie, a pismo przepada.
+    # Teraz: jedno ostrzeżenie, żadnego wiersza w bazie.
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranKorespondencjiUrzedu(cfg, watek)
+    qtbot.addWidget(ekran)
+    ostrzezenia = _przechwyc_ostrzezenia(monkeypatch)
+    _zatwierdz_dialog(monkeypatch, {
+        "organ": "Urząd Skarbowy testowy", "znak": "WSO.1", "sposob": "bezposrednio",
+        "zdarzenie": "2027-03-10", "termin_rodzaj": "dni", "termin_liczba": "14 dni",
+    })
+
+    ekran._dodaj_pismo()
+
+    assert len(zapadka_okien_bledu) == 0
+    assert len(ostrzezenia) == 1
+    assert _z_dysku(sciezka_bazy, "SELECT COUNT(*) FROM pismo_organu") == [(0,)]
+
+
+def test_wniosek_z_dniami_tekstowymi_pokazuje_ostrzezenie_i_nie_zapisuje(
+    qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
+):
+    # Pole dni wyłączonych z domyślnym "0" zmienione na "14 dni": okno pokazuje komunikat, a wniosek nie zapisuje się.
+    cfg, watek, sciezka_bazy = watek_gotowy
+    ekran = EkranKorespondencjiUrzedu(cfg, watek)
+    qtbot.addWidget(ekran)
+    ostrzezenia = _przechwyc_ostrzezenia(monkeypatch)
+    _zatwierdz_dialog(monkeypatch, {
+        "znak": "DKIS-1", "zakres": "VAT", "data_zlozenia": "2027-01-15", "dni_wylaczone": "14 dni",
+    })
+
+    ekran._dodaj_interpretacje()
+
+    assert len(zapadka_okien_bledu) == 0
+    assert len(ostrzezenia) == 1
+    assert _z_dysku(sciezka_bazy, "SELECT COUNT(*) FROM interpretacja_indywidualna") == [(0,)]
+
+
 def test_wydanie_interpretacji_bez_wyboru_i_daty_nie_zapisuje_wiersza(
     qtbot, watek_gotowy, pomost_zadan, monkeypatch, zapadka_okien_bledu
 ):
@@ -264,13 +304,15 @@ def test_wiersz_interpretacji_w_oknie_pokazuje_zamkniecie_a_nie_milczenie(watek_
         interpretacja = podatki_ordynacja.lista_interpretacji(conn)[0]
     finally:
         conn.close()
-    # Kolumny: Nr, Znak, Złożony, Termin wydania, Wydana, Doręczona, Stan, Milcząca od, Ochrona do,
-    # Unieważnienie.
+    # Kolumny: Nr, Znak, Złożony, Opłata 40 zł do, Termin wydania, Wydana, Doręczona, Stan, Milcząca od,
+    # Ochrona do, Unieważnienie.
     wiersz = EkranKorespondencjiUrzedu._wiersz_interpretacji(interpretacja)
-    assert wiersz[4] == "brak"
-    assert wiersz[6] == "zamknięty: bez rozpatrzenia (art. 14g § 1) z dnia 2027-02-01"
-    assert wiersz[7] == "nie dotyczy"
-    assert wiersz[9] == "—"
+    # Złożenie 15.01.2027 + 7 dni (art. 14f § 1 OP) = 22.01.2027.
+    assert wiersz[3] == "2027-01-22"
+    assert wiersz[5] == "brak"
+    assert wiersz[7] == "zamknięty: bez rozpatrzenia (art. 14g § 1) z dnia 2027-02-01"
+    assert wiersz[8] == "nie dotyczy"
+    assert wiersz[10] == "—"
 
 
 def test_rodzaj_szczegolne_w_oknie_opisuje_ppd1_jako_osobny_wzor(qtbot):

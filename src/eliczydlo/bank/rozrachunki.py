@@ -72,19 +72,25 @@ class RaportRozrachunkow:
     wplaty_bez_faktury: tuple[WplataBezFaktury, ...]
 
 
-def _naleznosc_faktury(conn: sqlite3.Connection, faktura: sqlite3.Row) -> tuple[Decimal | None, bool]:
+def reszta_do_zaplaty(conn: sqlite3.Connection, faktura: sqlite3.Row) -> Decimal | None:
     """Kwota, której na fakturę jeszcze nie wpłacono, albo `None` (nic do zapłaty, nadpłata, wpłata w innej
-    walucie), oraz czy korekty bez własnej płatności są już w tej należności.
+    walucie)."""
+    return _naleznosc_faktury(conn, faktura)[0]
 
-    Należność to brutto faktury z jej korektami bez własnej płatności, także gdy wpłaty jeszcze nie ma:
-    korekta ma wtedy wejść w tę kwotę, a nie dodawać się drugi raz jako osobna pozycja. Wpłata na rachunek
-    w innej walucie niż faktura ją zamyka: ile waluty pokryła, zapisano przy różnicy kursowej, a nie tutaj."""
+
+def _naleznosc_faktury(conn: sqlite3.Connection, faktura: sqlite3.Row) -> tuple[Decimal | None, bool]:
+    """Wynik `reszta_do_zaplaty` oraz czy korekty bez własnej płatności są już w tej należności.
+
+    Należność to brutto faktury z jej korektami bez własnej płatności, bo jedna wpłata zamyka je razem,
+    a przed wpłatą korekta wchodzi w tę kwotę zamiast dodawać się drugi raz jako osobna pozycja. Wpłata na
+    rachunek w innej walucie niż faktura ją zamyka: ile waluty pokryła, zapisano przy różnicy kursowej,
+    a nie tutaj."""
     brutto = _dec(faktura["brutto"])
     wplaty = conn.execute(
         "SELECT kwota, rachunek_wlasny FROM wyciag_pozycja WHERE faktura_sprzedazy_id = ?", (faktura["id"],)
     ).fetchall()
     if any((waluta_wyciagu(conn, w["rachunek_wlasny"]) or faktura["waluta"]) != faktura["waluta"] for w in wplaty):
-        return None, False
+        return None, True
     korekty = conn.execute(
         "SELECT brutto FROM faktura_sprzedazy WHERE koryguje_fakture_id = ? "
         "AND status IN ('przyjeta', 'wyslana', 'offline') "

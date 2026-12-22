@@ -6,18 +6,34 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
+from lxml import etree
 
 pytest.importorskip("PySide6", reason="test GUI wymaga PySide6 (extras `gui`)")
 pytestmark = pytest.mark.gui
 
-from PySide6.QtWidgets import QDialog
+from PySide6.QtCore import QDate
+from PySide6.QtWidgets import QDialog, QMessageBox, QPushButton
 
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.xsd import WalidatorXSD
-from eliczydlo.gui.screens.ryczalt import _POL_PIT28_XML, EkranRyczalt, _PitDialog
+from eliczydlo.gui.screens.ryczalt import (
+    _POL_DODAJ,
+    _POL_JPK,
+    _POL_KORYGUJ,
+    _POL_PIT28_XML,
+    _POL_ZALICZKA,
+    _POL_ZDROWOTNA,
+    EkranRyczalt,
+    _KorektaDialog,
+    _MiesiacDialog,
+    _OkresJpkDialog,
+    _PitDialog,
+    _PrzychodDialog,
+)
 from eliczydlo.gui.stan_aplikacji import StanAplikacji
 from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import pit28_xml
@@ -26,6 +42,7 @@ from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import ryczalt as uslugi_ryczalt
 from tests.conftest import XSD_DIR, kontekst_testowy, oznacz_podmiot, zasiej_zus_wlasciciela
 from tests.test_uslugi_ryczalt import _dodaj, _zbuduj_baze
+from tests.test_gui_pliki_zdalne import _plik_serwera, okno, otwarte  # noqa: F401 — fikstury okna zdalnego
 from tests.test_uslugi_ryczalt_pit28_xml import _ADRES
 
 
@@ -172,7 +189,7 @@ def test_komunikat_jpk_podaje_cel_zlozenia(tmp_path):
         sha256="0" * 64,
         cel_zlozenia=1,
     )
-    tekst = tekst_jpk_zapisany(wynik)
+    tekst = tekst_jpk_zapisany(wynik, miejsce=str(wynik.sciezka))
     assert "CelZlozenia 1" in tekst
     assert "1250,50" in tekst
     assert "nie został wysłany" in tekst
@@ -272,3 +289,258 @@ def test_zeznanie_pit28_xml_z_okna_zapisuje_plik(qtbot, tmp_path, pomost_zadan, 
     plik = cfg.sciezka("eksport") / "2026-pit28.xml"
     assert plik.is_file()
     assert WalidatorXSD(XSD_DIR / pit28_xml.PLIK_XSD).waliduj(plik.read_bytes()).ok
+
+
+# --- akcje ekranu (C122#8): wpis w bazie, dziennik, bajty pliku; C122#5: data nie jest zgadywana ---
+
+
+@pytest.fixture
+def ekran_z_baza(qtbot, tmp_path, pomost_zadan):
+    """Ekran na lokalnej bazie z podmiotem i profilem ryczałtu od 1.01.2025 (`_zbuduj_baze`)."""
+    cfg, conn = _zbuduj_baze(tmp_path)
+    conn.close()
+    watek = WatekBazy(cfg, tmp_path / "test.db")
+    pomost_zadan.sledz(watek)
+    with qtbot.waitSignal(watek.gotowy, timeout=5000):
+        watek.start()
+    ekran = EkranRyczalt(cfg, watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+    yield cfg, watek, ekran
+    watek.zatrzymaj()
+    watek.wait()
+
+
+def _komunikaty(monkeypatch: pytest.MonkeyPatch) -> tuple[list[tuple[str, str]], list[tuple[str, str]]]:
+    """Komunikaty okna nie blokują testu: zbierane są (tytuł, tekst) w dwóch listach."""
+    informacje: list[tuple[str, str]] = []
+    ostrzezenia: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "information",
+        staticmethod(lambda rodzic, tytul, tekst, *a, **k: informacje.append((tytul, tekst))),
+    )
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        staticmethod(lambda rodzic, tytul, tekst, *a, **k: ostrzezenia.append((tytul, tekst))),
+    )
+    return informacje, ostrzezenia
+
+
+def _dopisz_wpis(tmp_path: Path, **pola) -> int:
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        return _dodaj(conn, **pola).id
+    finally:
+        conn.close()
+
+
+def _wiersze_roku(tmp_path: Path) -> tuple:
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        return uslugi_ryczalt.ewidencja(conn, 2026).wiersze
+    finally:
+        conn.close()
+
+
+def _dziennik(tmp_path: Path, operacja: str) -> int:
+    conn = db.polacz(tmp_path / "test.db")
+    try:
+        return int(
+            conn.execute("SELECT count(*) FROM dziennik_zdarzen WHERE operacja = ?", (operacja,)).fetchone()[0]
+        )
+    finally:
+        conn.close()
+
+
+def test_dopisz_przychod_z_okna_zapisuje_wpis_i_dziennik(qtbot, ekran_z_baza, tmp_path, pomost_zadan, monkeypatch):
+    _cfg, _watek, ekran = ekran_z_baza
+    informacje, ostrzezenia = _komunikaty(monkeypatch)
+
+    def wypelnij(self) -> QDialog.DialogCode:
+        self._data.setText("2026-03-02")
+        self._kwota.setText("1234,56")
+        self._dowod.setText("FV/2026/9")
+        self._punkt.setCurrentIndex(self._punkt.findData("2b"))
+        self._wpis_inny.setChecked(True)
+        self._data_wpisu.setDate(QDate(2026, 3, 5))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_PrzychodDialog, "exec", wypelnij)
+    with pomost_zadan.czekaj_na(qtbot, _POL_DODAJ, timeout=10000):
+        ekran._dopisz_przychod()
+
+    wiersze = _wiersze_roku(tmp_path)
+    assert len(wiersze) == 1
+    assert wiersze[0].kwota == Decimal("1234.56")
+    assert wiersze[0].punkt == "2b"
+    assert wiersze[0].numer_dowodu == "FV/2026/9"
+    assert wiersze[0].data_uzyskania == date(2026, 3, 2)
+    assert wiersze[0].data_wpisu == date(2026, 3, 5)
+    assert _dziennik(tmp_path, "ryczalt_przychod_dodaj") == 1
+    assert informacje[0][0] == "Zapisano przychód"
+    assert ostrzezenia == []
+
+
+def test_dopisz_przychod_bez_daty_odmawia_bez_wpisu(ekran_z_baza, tmp_path, monkeypatch):
+    """C122#5: pole daty startuje puste, więc okno nie zapisuje wpisu z dzisiejszą datą."""
+    _cfg, _watek, ekran = ekran_z_baza
+    _informacje, ostrzezenia = _komunikaty(monkeypatch)
+
+    def wypelnij(self) -> QDialog.DialogCode:
+        self._kwota.setText("1234,56")
+        self._dowod.setText("FV/2026/9")
+        self._punkt.setCurrentIndex(self._punkt.findData("2b"))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_PrzychodDialog, "exec", wypelnij)
+    ekran._dopisz_przychod()
+
+    assert [tytul for tytul, _ in ostrzezenia] == ["Dopisz przychód"]
+    assert _wiersze_roku(tmp_path) == ()
+
+
+def test_skoryguj_z_okna_zapisuje_korekte_ze_znakiem_minus(ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch):
+    _cfg, _watek, ekran = ekran_z_baza
+    informacje, _ostrzezenia = _komunikaty(monkeypatch)
+    id_wpisu = _dopisz_wpis(tmp_path, kwota="10000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+
+    def wypelnij(self) -> QDialog.DialogCode:
+        self._nr.setText(str(id_wpisu))
+        self._kwota.setText("250,50")
+        self._dowod.setText("KFV/1")
+        self._data.setText("2026-03-01")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_KorektaDialog, "exec", wypelnij)
+    with pomost_zadan.czekaj_na(qtbot, _POL_KORYGUJ, timeout=10000):
+        ekran._skoryguj()
+
+    korekty = [w for w in _wiersze_roku(tmp_path) if w.korygowany_id == id_wpisu]
+    assert len(korekty) == 1
+    # Kwotę korekty wpisuje się dodatnią, program zapisuje ją ze znakiem minus: 10 000 zł - 250,50 zł.
+    assert korekty[0].kwota == Decimal("-250.50")
+    assert korekty[0].data_uzyskania == date(2026, 3, 1)
+    assert _dziennik(tmp_path, "ryczalt_przychod_skoryguj") == 1
+    assert informacje[0][0] == "Zapisano korektę"
+    # Komunikat pokazuje kwotę korekty jako dodatnią wielkość (`-korekta.kwota`), jak we wpisie.
+    assert "na kwotę 250,50." in informacje[0][1]
+
+
+def test_jpk_ewp_z_okna_zapisuje_plik_i_dziennik(ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch):
+    _cfg, _watek, ekran = ekran_z_baza
+    informacje, _ostrzezenia = _komunikaty(monkeypatch)
+    _dopisz_wpis(tmp_path, kwota="1000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+
+    def wypelnij(self) -> QDialog.DialogCode:
+        self._od.setDate(QDate(2026, 3, 1))
+        self._do.setDate(QDate(2026, 3, 31))
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_OkresJpkDialog, "exec", wypelnij)
+    with pomost_zadan.czekaj_na(qtbot, _POL_JPK, timeout=20000):
+        ekran._jpk_ewp()
+
+    pliki = list(tmp_path.rglob("JPK_EWP_*"))
+    assert len(pliki) == 1
+    # Plik to poprawny XML z korzeniem JPK; zawartość i sumę sprawdza test usługi.
+    assert etree.fromstring(pliki[0].read_bytes()).tag.endswith("}JPK")
+    assert _dziennik(tmp_path, "ryczalt_jpk_ewp_zapisz") == 1
+    assert informacje[0][0] == "JPK_EWP(4) zapisany"
+    assert str(pliki[0]) in informacje[0][1]
+
+
+def test_zaliczka_za_miesiac_z_okna_pokazuje_policzona_kwote(ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch):
+    """Marzec: 5 000 zł w pkt 2b (12 %), bez wpłat składki, więc bez odliczenia: 5 000 × 12 % = 600,00 zł."""
+    _cfg, _watek, ekran = ekran_z_baza
+    informacje, _ostrzezenia = _komunikaty(monkeypatch)
+    _dopisz_wpis(tmp_path, kwota="5000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+
+    def wypelnij(self) -> QDialog.DialogCode:
+        self._miesiac.setText("2026-03")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_MiesiacDialog, "exec", wypelnij)
+    with pomost_zadan.czekaj_na(qtbot, _POL_ZALICZKA, timeout=10000):
+        ekran._zaliczka()
+
+    assert informacje[0][0] == "Zaliczka ryczałtu"
+    assert "zaliczka 600,00 zł." in informacje[0][1]
+
+
+def test_skladka_zdrowotna_z_okna_podaje_przychod_narastajaco(ekran_z_baza, tmp_path, qtbot, pomost_zadan, monkeypatch):
+    _cfg, _watek, ekran = ekran_z_baza
+    informacje, _ostrzezenia = _komunikaty(monkeypatch)
+    _dopisz_wpis(tmp_path, kwota="5000", punkt="2b", dowod="FV/1", data_uzyskania=date(2026, 3, 1))
+
+    def wypelnij(self) -> QDialog.DialogCode:
+        self._miesiac.setText("2026-03")
+        return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr(_MiesiacDialog, "exec", wypelnij)
+    with pomost_zadan.czekaj_na(qtbot, _POL_ZDROWOTNA, timeout=10000):
+        ekran._zdrowotna()
+
+    assert informacje[0][0] == "Składka zdrowotna ryczałtu"
+    assert informacje[0][1].startswith("Składka zdrowotna za 2026-03: ")
+    assert "(przychody narastająco 5000,00 zł)." in informacje[0][1]
+
+
+# --- C122#7: pliki wyniku w oknie zdalnym: pobranie przyciskiem i nazwa z dopiskiem „na serwerze” ---
+
+
+def _obiekt(klasa: type, **pola: object) -> object:
+    """Wynik o kształcie prawdziwej klasy bez budowania jej wnętrza (jak w `test_gui_pliki_wynikowe_zdalne`)."""
+    obiekt = object.__new__(klasa)
+    for nazwa, wartosc in pola.items():
+        object.__setattr__(obiekt, nazwa, wartosc)
+    return obiekt
+
+
+def _pobierz_z_panelu(qtbot, otwarte: list[str], panel, plik: Path, tresc: bytes) -> None:
+    assert not panel.isHidden()
+    przycisk = panel.findChildren(QPushButton)[0]
+    assert plik.name in przycisk.text()
+    liczba = len(otwarte)
+    przycisk.click()
+    qtbot.waitUntil(lambda: len(otwarte) == liczba + 1, timeout=60000)
+    assert Path(otwarte[-1]).read_bytes() == tresc
+
+
+def test_jpk_i_zeznanie_z_okna_zdalnego_maja_pobranie_i_nazwe_na_serwerze(qtbot, okno, otwarte, monkeypatch):
+    informacje, _ostrzezenia = _komunikaty(monkeypatch)
+    ekran = EkranRyczalt(okno.cfg, okno.watek, StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test"))
+    qtbot.addWidget(ekran)
+
+    jpk = _plik_serwera(okno, "2026", "eksport", "JPK_EWP_2026-03-01_2026-03-31_cel0.xml", tresc=b"<JPK>")
+    ekran._wynik_gotowy(
+        _POL_JPK,
+        _obiekt(
+            uslugi_ryczalt.WynikJpkEwp,
+            sciezka=jpk,
+            liczba_wierszy=1,
+            suma=Decimal("1000.00"),
+            sha256="0" * 64,
+            cel_zlozenia=0,
+        ),
+    )
+    assert "JPK_EWP_2026-03-01_2026-03-31_cel0.xml (na serwerze)" in informacje[-1][1]
+    assert str(jpk) not in informacje[-1][1]
+    _pobierz_z_panelu(qtbot, otwarte, ekran._panel_jpk, jpk, b"<JPK>")
+
+    pit = _plik_serwera(okno, "2026", "eksport", "2026-pit28.xml", tresc=b"<PIT>")
+    ekran._wynik_gotowy(
+        _POL_PIT28_XML,
+        _obiekt(
+            uslugi_ryczalt.ZeznaniePit28Xml,
+            rok=2026,
+            sciezka=pit,
+            ryczalt_nalezny=Decimal("1200"),
+            zaliczki_wplacone=Decimal("600"),
+            do_zaplaty=Decimal("600"),
+            nadplata=Decimal("0"),
+        ),
+    )
+    assert "2026-pit28.xml (na serwerze)" in informacje[-1][1]
+    assert str(pit) not in informacje[-1][1]
+    _pobierz_z_panelu(qtbot, otwarte, ekran._panel_pit28_xml, pit, b"<PIT>")

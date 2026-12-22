@@ -451,6 +451,25 @@ def test_dokonczenie_w_zamknietym_miesiacu_zwraca_odmowe_z_komenda(conn, cfg, mo
     ) == 1
 
 
+def test_dokonczenie_w_zamknietym_miesiacu_nazywa_miesiac_przychodu(conn, cfg, monkeypatch, kontekst):
+    """Usługa wykonana 31.08.2026, faktura wystawiona 3.09.2026, sierpień zamknięty. Przychód należy do
+    sierpnia (art. 14 ust. 1c PIT), więc komunikat podaje miesiąc 2026-08 i dzień przychodu 2026-08-31, nie
+    wrzesień ani dzień wystawienia. Komenda z wrześniem byłaby przesunięciem przychodu, więc nie może się pojawić."""
+    zbuduj = lambda numer: replace(  # noqa: E731
+        _zbuduj_dane(numer), data_sprzedazy=date(2026, 8, 31), data_wystawienia=date(2026, 9, 3)
+    )
+    faktura_id = _wystaw_z_awaria_po_wysylce(conn, cfg, monkeypatch, zbuduj=zbuduj, rok=2026)
+    kpir_zamkniecie.zamknij_miesiac(conn, "2026-08")
+
+    wynik = uslugi_faktury.dokoncz_ksiegowanie(cfg, conn, faktura_id, kontekst=kontekst)
+
+    assert wynik.kpir_wpis_id is None
+    assert wynik.odmowa_kpir is not None
+    assert "miesiąc 2026-08 (dzień przychodu 2026-08-31)" in wynik.odmowa_kpir
+    assert "2026-09" not in wynik.odmowa_kpir
+    assert "--miesiac" not in wynik.odmowa_kpir
+
+
 # --- Zaliczka pokrywająca całe zamówienie --------------------------------
 
 

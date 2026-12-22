@@ -161,10 +161,10 @@ def test_ust_2a_czesciowe_zwolnienie_powyzej_limitu_obniza_skladke():
 def test_ust_2a_czesciowe_zwolnienie_ponizej_limitu_obniza_do_sumy_z_czesci_opodatkowanej():
     # Zwolnienie 50 zł z 700 zł. Składka od części wolnej: (50 − 6,85) × 9 % = 3,88 (nie więcej niż 16,42).
     # Składka od części opodatkowanej: 9 % × (650 − 89,12) = 50,48. Zaliczka od części opodatkowanej:
-    # 650 − 89,12 − 232,14 (KUP proporcjonalny do 650/700) = 328,74 → 329; 17 % × 329 = 55,93 − 43,76 = 12,17.
-    # Limit: 3,88 + min(50,48; 12,17) = 16,05. Przed poprawką (jedna gałąź ust. 2a) było 54,36.
+    # 650 − 89,12 − 250,00 (KUP miesięczne w pełnej kwocie, art. 22 ust. 2 PIT) = 310,88 → 311;
+    # 17 % × 311 = 52,87 − 43,76 = 9,11. Limit: 3,88 + min(50,48; 9,11) = 12,99.
     w = _wylicz(zwolniony=Decimal("50"))
-    assert w.zdrowotna == Decimal("16.05")
+    assert w.zdrowotna == Decimal("12.99")
 
 
 def test_ust_2a_zwolnienie_211_daje_zaliczke_z_czesci_wolnej_i_zero_z_opodatkowanej():

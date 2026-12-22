@@ -119,7 +119,9 @@ def test_wydruk_sprawozdania_zapisuje_plik_i_wpis_dziennika(klient, konto, csrf_
         oswiadczyl="Testowy Kierownik",
         dzien=date(2027, 1, 20),
     )
-    odp = klient.post("/sprawozdanie/eksport", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    okres = baza_ksiegowa.execute("SELECT max(id) FROM okres_obrotowy").fetchone()[0]
+    dane = {"csrf": csrf_sesji, "token_operacji": TOKEN, "okres_id": str(okres)}
+    odp = klient.post("/sprawozdanie/eksport", data=dane)
     assert odp.status_code == 200
     assert "attachment" in odp.headers["content-disposition"]
     pliki = list((ustawienia.cfg.sciezka("biezace") / "2026" / "sprawozdanie").glob("*"))
@@ -128,7 +130,7 @@ def test_wydruk_sprawozdania_zapisuje_plik_i_wpis_dziennika(klient, konto, csrf_
     assert liczba_dziennika(ustawienia, "sprawozdanie_eksport") == 1
     #: powtórka z tym samym tokenem buduje plik od nowa: zawartość CSV jest ta sama, a wpis w dzienniku
     #: jest drugi. Plik na dysku zostaje jeden, bo nazwa jest stała i nadpisanie idzie do `dane_przed`.
-    powtorka = klient.post("/sprawozdanie/eksport", data={"csrf": csrf_sesji, "token_operacji": TOKEN})
+    powtorka = klient.post("/sprawozdanie/eksport", data=dane)
     assert powtorka.status_code == 200 and powtorka.content == odp.content
     assert len(list((ustawienia.cfg.sciezka("biezace") / "2026" / "sprawozdanie").glob("*"))) == 1
     assert liczba_dziennika(ustawienia, "sprawozdanie_eksport") == 2
