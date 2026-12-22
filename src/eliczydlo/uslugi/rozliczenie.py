@@ -2661,9 +2661,12 @@ def _pozycja_ksef(conn: sqlite3.Connection, okres: str) -> PozycjaWysylki:
         odrzucone = sum(1 for s in statusy if s == "odrzucona")
         bez_upo = sum(1 for s in statusy if s == "wyslana")
         if not statusy:
-            etapy = tuple(
-                EtapWysylki(nazwa, "oczekuje", "Nie dotyczy: w tym okresie nie ma faktur sprzedaży.")
-                for nazwa in ("Walidacja", "Zatwierdzenie", "Wysłanie", "UPO / poświadczenie")
+            brak = "Nie dotyczy: w tym okresie nie ma faktur sprzedaży."
+            etapy = (
+                EtapWysylki("Walidacja", "oczekuje", brak),
+                EtapWysylki("Zatwierdzenie", "oczekuje", brak),
+                EtapWysylki("Wysłanie", "oczekuje", brak),
+                EtapWysylki("UPO / poświadczenie", "oczekuje", brak),
             )
             mozna_wyslac = False
             powod_odmowy = "W tym okresie nie ma faktur sprzedaży, więc nie ma czego wysyłać do KSeF."
