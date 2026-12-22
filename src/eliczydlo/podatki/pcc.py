@@ -34,8 +34,14 @@ def podstawa_opodatkowania_grosze(kapital_grosze: int, oplaty_grosze: int) -> in
 def _podstawa_zl(podstawa_grosze: int) -> Decimal:
     """Podstawa opodatkowania w pełnych złotych, od której liczy się stawkę i próg zakupu.
     Ordynacja podatkowa, art. 63 § 1: „końcówki kwot wynoszące mniej niż 50 groszy pomija się, a końcówki
-    kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”. Dotyczy wszystkich czynności tego modułu."""
+    kwot wynoszące 50 i więcej groszy podwyższa się do pełnych złotych”. Stawkę i próg zakupu ruchomości liczy się od tej podstawy."""
     return (Decimal(podstawa_grosze) / Decimal(100)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+
+
+def _kwota_zl(kwota_grosze: int) -> Decimal:
+    """Kwota w złotych z groszami, bez zaokrąglenia. Próg zwolnienia pożyczki to „nie przekracza 1000 zł”
+    (art. 9 pkt 10 lit. d), więc 1000,01 zł jest już ponad próg, a zaokrąglenie by to zatarło."""
+    return Decimal(kwota_grosze) / Decimal(100)
 
 
 def podatek_od_umowy_spolki(kapital_grosze: int, oplaty_grosze: int, na_dzien: date) -> int:
@@ -76,7 +82,7 @@ def rozstrzygnij_pozyczke_wspolnika(
     nie zgaduje, kto pożycza."""
     if kierunek == POZYCZKA_DLA_WSPOLNIKA and wartosc_grosze is not None and na_dzien is not None:
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
-        if _podstawa_zl(wartosc_grosze) <= prog:
+        if _kwota_zl(wartosc_grosze) <= prog:
             return RozstrzygniecieUmowyPozyczki(
                 zwolniona=True,
                 platnik=None,
@@ -146,8 +152,8 @@ def podatek_od_czynnosci(
     """Podatek w pełnych złotych od czynności zawartej `na_dzien`. Zero znaczy
     zwolnienie albo brak obowiązku: wołający nie tworzy wtedy pozycji.
 
-    Zwolnienie liczy się od podstawy NIE PRZEKRACZAJĄCEJ kwoty z rejestru, czyli
-    kwota równa progowi jest jeszcze zwolniona. Pożyczka od wspólnika nie ma progu."""
+    Zwolnienie: ruchomości liczy się od podstawy zaokrąglonej, pożyczka od kwoty z groszami, a w obu przypadkach
+    kwota NIE PRZEKRACZAJĄCA progu z rejestru jest jeszcze zwolniona. Pożyczka od wspólnika nie ma progu."""
     if rodzaj == POZYCZKA_UDZIELONA:
         return 0
     if rodzaj == POZYCZKA_ZACIAGNIETA and pozyczkodawca == POZYCZKODAWCA_WSPOLNIK:
@@ -160,9 +166,9 @@ def podatek_od_czynnosci(
     elif rodzaj == POZYCZKA_ZACIAGNIETA:
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
         stawka = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_STAWKA, na_dzien)
-        # Kwota pożyczki to podstawa opodatkowania (art. 6 ust. 1 pkt 7), więc OP art. 63 § 1 zaokrągla ją
-        # przed progiem z art. 9 pkt 10 lit. d: 1000,49 zł to 1000 zł (zwolnienie), 1000,50 zł to 1001 zł.
-        porownanie_zl = _podstawa_zl(wartosc_grosze)
+        # Próg z art. 9 pkt 10 lit. d porównuje kwotę z groszami: 1000,01 zł jest już ponad próg. Podatek liczy
+        # się od podstawy zaokrąglonej (art. 63 § 1 OP): 1000,49 zł to podstawa 1000 zł, czyli 5 zł.
+        porownanie_zl = _kwota_zl(wartosc_grosze)
     else:
         raise ValueError(f"nieznany rodzaj czynności PCC: {rodzaj!r}")
     if porownanie_zl <= prog:

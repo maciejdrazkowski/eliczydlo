@@ -93,9 +93,9 @@ def test_spolka_pozycza_wspolnikowi_komunikat_mowi_ze_podatek_placi_wspolnik(spo
     [
         (Decimal("500.00"), True),
         (Decimal("1000.00"), True),
-        # Kwota pożyczki to podstawa (art. 6 ust. 1 pkt 7), więc OP art. 63 § 1 zaokrągla ją: 1000,49 zł daje 1000 zł.
-        (Decimal("1000.49"), True),
-        # 1000,50 zł daje 1001 zł, a to już przekracza próg z art. 9 pkt 10 lit. d.
+        # Próg liczy się z groszami: 1000,01 zł jest już ponad 1000 zł, więc nie jest zwolniona.
+        (Decimal("1000.01"), False),
+        (Decimal("1000.49"), False),
         (Decimal("1000.50"), False),
     ],
 )
@@ -107,6 +107,21 @@ def test_spolka_pozycza_wspolnikowi_do_1000_zl_jest_zwolniona(spolka, kwota, zwo
     assert wynik.rozstrzygniecie.zwolniona is zwolniona
     assert (wynik.rozstrzygniecie.platnik is None) is zwolniona
     assert ("Stawka" in wynik.komunikat) is (not zwolniona)
+
+
+@pytest.mark.parametrize(
+    ("grosze", "podatek"),
+    [
+        (100000, 0),  # 1000,00 zł: zwolniona
+        (100001, 5),  # 1000,01 zł: ponad próg, podstawa 1000 zł, 1000 × 0,5 % = 5 zł
+        (100049, 5),  # 1000,49 zł: podstawa 1000 zł, 5 zł
+        (100050, 5),  # 1000,50 zł: podstawa 1001 zł, 1001 × 0,5 % = 5,005 zł, czyli 5 zł
+    ],
+)
+def test_pozyczka_zaciagnieta_prog_z_groszami_a_podatek_od_podstawy_zaokraglonej(grosze, podatek):
+    """Art. 9 pkt 10 lit. d ustawy o PCC: próg „nie przekracza 1000 zł” liczy się z groszami. Stawka 0,5 %
+    idzie od podstawy zaokrąglonej do złotych (art. 63 § 1 Ordynacji podatkowej). Kwoty policzone ręcznie."""
+    assert pcc.podatek_od_czynnosci(pcc.POZYCZKA_ZACIAGNIETA, grosze, date(2027, 3, 10)) == podatek
 
 
 def test_wpis_trafia_do_dziennika_z_kierunkiem_i_kwota(spolka):
