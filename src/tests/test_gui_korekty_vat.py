@@ -42,6 +42,16 @@ def zamknij_watek():
         watek.wait()
 
 
+def _obrot_roku_poprzedniego(conn) -> None:
+    """Sprzedaż 2026 za 100 000 zł netto: proporcja art. 90 za 2027 to 100 % (ust. 3 i 4). Bez obrotu proporcja jest
+    szacunkowa (ust. 8), a usługa pojazdu odmawia, więc testy zapisu pojazdu go zasiewają."""
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn, numer="PROP/2026", pozycje=(("23", "100000.00", "23000.00"),), data="2026-06-10"
+    )
+    rv.zasilanie_sprzedaz(conn, sprzedaz)
+    conn.commit()
+
+
 def _podmiot(tmp_path: Path):
     wynik = inicjacja.zaloz_podmiot(
         tmp_path / "firma",
@@ -67,6 +77,7 @@ def test_pojazd_z_panelu_zaklada_ten_sam_wiersz_co_usluga(qtbot, tmp_path, pomos
     cfg, sciezka_bazy = _podmiot(tmp_path)
     conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
     try:
+        _obrot_roku_poprzedniego(conn)
         faktura = _dodaj_fakture_zakupu(
             conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
         )
@@ -396,3 +407,109 @@ def test_terminy_vat26_pokazuje_termin_wpisanego_pojazdu(qtbot, tmp_path, pomost
     qtbot.waitUntil(lambda: panel._wynik.text() != "", timeout=5000)
     assert "2027-02-25  VAT-26 za zakup" in panel._wynik.text()
     assert f"(faktura #{faktura})" in panel._wynik.text()
+
+
+def test_pojazd_z_panelu_z_przebiegiem_przewozem_i_srodkiem_zapisuje_kolumny(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Pełne odliczenie (100 %) z ewidencją przebiegu, przewozem 10 osób i środkiem trwałym: każde zaznaczone pole
+    # trafia do wiersza pojazdu i do rejestru zakupu. Rachunek ręczny: netto 1 000 zł, VAT 230 zł, proporcja 100 %,
+    # więc K_40 = 1 000 zł (netto środka) i K_41 = 230 zł (cały VAT).
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        _obrot_roku_poprzedniego(conn)
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="1000.00", vat="230.00", data="2027-01-04", przyjecie_ksef="2027-01-04"
+        )
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._pojazd_faktura.setText(str(faktura))
+    panel._pojazd_numer.setText("WA00001")
+    panel._pojazd_udzial.setCurrentIndex(panel._pojazd_udzial.findData(100))
+    panel._pojazd_rodzaj.setCurrentIndex(panel._pojazd_rodzaj.findData("nabycie"))
+    panel._pojazd_przebieg.setChecked(True)
+    panel._pojazd_przewoz.setChecked(True)
+    panel._pojazd_srodek.setChecked(True)
+    panel._przycisk_pojazd.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Pojazd zapisany"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        pojazd = conn.execute(
+            "SELECT udzial, przewoz_10_osob, ewidencja_przebiegu, konstrukcja_wyklucza_prywatne, "
+            "odprzedaz_najem_bez_ewidencji, numer_pojazdu, rodzaj_wiersza "
+            "FROM rejestr_vat_pojazd WHERE faktura_zakupu_id = ?",
+            (faktura,),
+        ).fetchone()
+        zakup = conn.execute(
+            "SELECT srodek_trwaly, prawo_do_odliczenia, k_40, k_41 FROM rejestr_vat_zakup WHERE faktura_zakupu_id = ?",
+            (faktura,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert tuple(pojazd) == ("1", 1, 1, 0, 0, "WA00001", "nabycie")
+    assert (zakup[0], zakup[1]) == (1, "pelne")
+    assert (Decimal(zakup[2]), Decimal(zakup[3])) == (Decimal("1000"), Decimal("230"))
+
+
+def test_zmiana_na_tak_z_proporcja_czesciowa_daje_10_lat_i_harmonogram_k44(
+    qtbot, tmp_path, pomost_zadan, zamknij_watek
+):
+    # Środek z 2024: netto 20 000 zł, VAT 10 000 zł nieodliczony, wartość początkowa 30 000 zł. Od 1.03.2026
+    # odliczenie 50 % (zmiana z 0 %), nieruchomość „tak”, więc okres korekty to 10 lat (art. 91 ust. 2). Różnica 50 % z 10 000 zł
+    # to 5 000 zł, po 500 zł rocznie. Zmiana obejmuje lata 2026-2033 (8 rat), każda w deklaracji za rok następny
+    # (klucze 2027-01 ... 2034-01), razem 4 000 zł.
+    cfg, sciezka_bazy = _podmiot(tmp_path)
+    conn = sesja_bazy.otworz_baze(cfg, zrodlo="test", tryb_migracji="wedlug_configu")
+    try:
+        faktura = _dodaj_fakture_zakupu(
+            conn, netto="20000.00", vat="10000.00", data="2024-06-10", przyjecie_ksef="2024-06-10"
+        )
+        rv.zasilanie_zakup(conn, faktura, prawo_do_odliczenia="brak", srodek_trwaly=True)
+        conn.commit()
+    finally:
+        conn.close()
+    watek = _watek(qtbot, cfg, sciezka_bazy, pomost_zadan, zamknij_watek)
+    panel = PanelKorektVat(cfg, watek)
+    qtbot.addWidget(panel)
+
+    panel._zmiana_faktura.setText(str(faktura))
+    panel._zmiana_od.setText("2026-03-01")
+    panel._zmiana_prawo.setCurrentIndex(panel._zmiana_prawo.findData("czesciowe"))
+    panel._zmiana_proporcja.setText("50")
+    panel._zmiana_rok.setText("2024")
+    panel._zmiana_nieruchomosc.setCurrentIndex(panel._zmiana_nieruchomosc.findData("tak"))
+    panel._przycisk_zmiana.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("Zmiana przeznaczenia zapisana"), timeout=5000)
+
+    conn = db.polacz(sciezka_bazy)
+    try:
+        nieruchomosc = conn.execute(
+            "SELECT nieruchomosc FROM rejestr_vat_srodek_korekty WHERE faktura_zakupu_id = ?", (faktura,)
+        ).fetchone()[0]
+        zmiana = conn.execute(
+            "SELECT prawo_do_odliczenia, proporcja_odliczenia FROM rejestr_vat_zmiana_przeznaczenia "
+            "WHERE faktura_zakupu_id = ?",
+            (faktura,),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert nieruchomosc == 1
+    assert zmiana[0] == "czesciowe"
+    assert Decimal(zmiana[1]) == Decimal("0.5")
+
+    panel._harmonogram_faktura.setText(str(faktura))
+    panel._przycisk_harmonogram.click()
+    qtbot.waitUntil(lambda: panel._wynik.text().startswith("K_44"), timeout=5000)
+    # Każda linia to `K_44 <kwota> zł w deklaracji za <okres>`. Kwotę porównuję jako liczbę, bez zapisu z zerami.
+    pary = sorted(
+        (linia.removeprefix("K_44 ").split(" zł w deklaracji za ")[1], Decimal(linia.removeprefix("K_44 ").split(" zł ")[0]))
+        for linia in panel._wynik.text().split("\n")
+    )
+    assert pary == sorted((f"{rok}-01", Decimal("500")) for rok in range(2027, 2035))
+    assert panel._przycisk_harmonogram.isEnabled()
