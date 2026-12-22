@@ -787,6 +787,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     towar_art17: bool
     stawka_vat: str | None
     oswiadczenie_art17: bool | None
+    zaplata_calosc: bool | None
     potwierdzam_art_28b: bool
 
 
@@ -1290,6 +1291,9 @@ class ZakupZagranicznyDialog(QDialog):
             "bez rejestracji VAT w Polsce, dostawa nie jest WDT ani sprzedażą na odległość, towar nie jest "
             "gazem, energią ani bonem"
         )
+        self._zaplata_calosc = QCheckBox(
+            "Zapłacono całą fakturę przed dniem dostawy (art. 19a ust. 8); bez tego program nie przyjmie daty zapłaty przed dostawą"
+        )
         formularz.addRow("Numer faktury:", self._numer)
         formularz.addRow("Usługodawca:", self._dostawca)
         formularz.addRow("Kraj (kod):", self._kraj)
@@ -1319,6 +1323,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
         formularz.addRow("", self._potwierdz_art_28b)
         formularz.addRow("", self._oswiadczenie)
+        formularz.addRow("", self._zaplata_calosc)
         formularz.addRow("Kolumna kosztu:", self._kolumna)
         formularz.addRow("", self._srodek_trwaly)
         formularz.addRow("Opis (opcjonalnie):", self._opis)
@@ -1378,6 +1383,8 @@ class ZakupZagranicznyDialog(QDialog):
             "stawka_vat": self._stawka.currentData(),
             # Brak zaznaczenia to brak oświadczenia, a nie odpowiedź „nie” (reguła 5).
             "oswiadczenie_art17": self._oswiadczenie.isChecked() if self._towar_art17.isChecked() else None,
+            # Potwierdzenie całości dotyczy tylko dostawy z zapłatą przed dniem dostawy (art. 19a ust. 8).
+            "zaplata_calosc": self._zaplata_calosc.isChecked() if self._towar_art17.isChecked() else None,
             "potwierdzam_art_28b": self._potwierdz_art_28b.isChecked(),
         }
 

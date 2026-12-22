@@ -904,6 +904,7 @@ def _polecenie_kpir_zaksieguj_zakup_zagraniczny(args: argparse.Namespace) -> int
             towar_art17=args.towar_art17,
             stawka_vat=args.stawka,
             oswiadczenie_art17=args.oswiadczenie_art17 if args.towar_art17 else None,
+            zaplata_calosc=args.zaplata_calosc if args.towar_art17 else None,
             adres_dostawcy=args.adres,
             potwierdzam_art_28b=args.potwierdzam_art_28b,
         )
@@ -6106,7 +6107,8 @@ def _polecenie_kontrahenci_do_zaplaty(args: argparse.Namespace) -> int:
         faktura = pozycja.faktura
         print()
         print(f"  {faktura.numer_faktury} — {faktura.sprzedawca_nazwa} (NIP {faktura.sprzedawca_nip})")
-        print(f"    brutto {formatuj_kwote(faktura.brutto)} zł, wystawiona {faktura.data_wystawienia}")
+        waluta_kwoty = "zł" if faktura.waluta == "PLN" else faktura.waluta
+        print(f"    brutto {formatuj_kwote(faktura.brutto)} {waluta_kwoty}, wystawiona {faktura.data_wystawienia}")
         print(
             "    kontrahenci sprawdz-rachunek "
             f"--nip {faktura.sprzedawca_nip} "
@@ -17633,6 +17635,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
         ),
     )
     zagraniczny_parser.add_argument(
+        "--zaplata-calosc",
+        action="store_true",
+        help=(
+            "z --towar-art17 i zapłatą przed dniem dostawy: zapłacono całą fakturę (art. 19a ust. 8); bez tego "
+            "program takiej zapłaty nie przyjmuje"
+        ),
+    )
+    zagraniczny_parser.add_argument(
         "--srodek-trwaly",
         action="store_true",
         help=(
@@ -21969,7 +21979,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     raport_kasy_storno_parser = rejestr_vat_sub.add_parser(
         "raport-kasy-storno",
-        help="storno błędnego raportu kasy (RO), także z zamkniętego miesiąca: nowy wiersz z minusem w otwartym miesiącu",
+        help="storno błędnego raportu kasy (RO), także z zamkniętego miesiąca: nowy wiersz z minusem w miesiącu raportu",
     )
     raport_kasy_storno_parser.add_argument(
         "numer", metavar="RO/RRRR/NNNN", help="numer raportu z rejestru VAT, np. RO/2026/0003"
@@ -21978,7 +21988,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "--data",
         required=True,
         metavar="YYYY-MM-DD",
-        help="dzień storna; musi być w otwartym miesiącu i nie może być wcześniej niż dzień raportu",
+        help="dzień storna; nie może być wcześniej niż dzień raportu, idzie do dziennika",
     )
     wewnetrzny_parser = rejestr_vat_sub.add_parser(
         "dokument-wewnetrzny",

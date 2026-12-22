@@ -680,6 +680,8 @@ def test_lista_do_zaplaty_bez_tytulu_dla_zaplaconej_i_bez_pominietej(conn):
     zaplacona, pominieta, czeka = (
         _zasiej_fakture(conn, "20000.00", "2026-12-01", numer) for numer in ("FZ/81", "FZ/82", "FZ/83")
     )
+    # Lista liczy zapłaty w walucie faktury, więc rachunek wyciągu musi mieć walutę w kartotece.
+    _zasiej_rachunek_wlasny(conn, "PL00", "PLN")
     _zasiej_zaplate_z_wyciagu(conn, zaplacona, "20000.00", "2026-12-15", _RACHUNEK_SPOZA, "h81")
     conn.execute(
         "INSERT INTO pominiecie_faktury_zakupu (faktura_zakupu_id, powod) VALUES (?, 'prywatna')", (pominieta,)

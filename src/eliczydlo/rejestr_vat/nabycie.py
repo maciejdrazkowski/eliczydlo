@@ -310,6 +310,7 @@ def zapisz_wnt(
     kurs: Decimal | None = None,
     tabela_nbp: str | None = None,
     srodek_trwaly: bool | None = None,
+    udzial_pojazdu: Decimal | None = None,
 ) -> WynikNabycia:
     """WNT: nabycie towaru od dostawcy z innego państwa UE (art. 9 ust. 1 i art. 10
     ustawy o VAT). Obowiązek podatkowy: z chwilą wystawienia faktury, najpóźniej
