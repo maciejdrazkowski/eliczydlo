@@ -70,7 +70,8 @@ jobs:
           testy="$RUNNER_TEMP/testy.txt"
           # CR z końców linii i spacje na brzegach znikają. Wiersz, którego pierwszym znakiem
           # (po spacjach) jest #, jest komentarzem. Komentarz w środku wpisu nie działa.
-          tr -d '\r' < MUTACJA.txt | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^(#|$)/d' > "$testy"
+          # `awk 1` dopisuje brakujący znak nowej linii na końcu: sed go nie dopisuje, a `wc -l` i pętla `read` go wymagają.
+          tr -d '\r' < MUTACJA.txt | sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^(#|$)/d' | awk 1 > "$testy"
           if [ ! -s "$testy" ]; then
             echo "::error::MUTACJA.txt nie zawiera żadnego identyfikatora testu (same komentarze albo pusty plik)."
             exit 1
