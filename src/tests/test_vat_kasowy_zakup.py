@@ -115,6 +115,29 @@ def test_reczna_zaplata_zakupu_w_innym_dniu_niz_przelew_z_wyciagu_przechodzi(con
     assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 1
 
 
+def test_reczna_zaplata_zakupu_nie_odmawia_przez_przelew_z_rozstrzygnieta_propozycja(conn, cfg):
+    """Ta sama sytuacja co w teście odmowy, ale przelew -2000,00 zł z 10.05.2027 r. ma już odrzuconą propozycję wpisu
+    z reguł bankowych. Taka pozycja nie da się dopasować do faktury (dopasowanie odmawia), więc nie może policzyć zapłaty
+    drugi raz: zapis przechodzi. Liczba zapłat po zapisie to 1."""
+    faktura_id = _zakup_kasowy(conn)
+    conn.execute(
+        "INSERT INTO wyciag_pozycja (rachunek_wlasny, data_waluty, kwota, opis, zrodlo_pliku, typ_zrodla, hash_pozycji) "
+        "VALUES ('PL0', '2027-05-10', '-2000.00', 'przelew', 'wyciag.csv', 'csv', 'h-zakup-wyciag-odrzucony')"
+    )
+    (pozycja_id,) = conn.execute(
+        "SELECT id FROM wyciag_pozycja WHERE hash_pozycji = 'h-zakup-wyciag-odrzucony'"
+    ).fetchone()
+    conn.execute("INSERT INTO bank_propozycja_decyzja (pozycja_id, decyzja) VALUES (?, 'odrzucona')", (pozycja_id,))
+    conn.commit()
+
+    uslugi_vat_kasowy.zaplac_zakup(
+        cfg, conn, kontekst=kontekst_testowy(), faktura_zakupu_id=faktura_id,
+        data_zaplaty=date(2027, 5, 10), kwota="2000,00",
+    )
+
+    assert conn.execute("SELECT COUNT(*) FROM vat_kasowy_zaplata_zakup").fetchone()[0] == 1
+
+
 def test_cofniecie_recznej_zaplaty_zakupu_przez_polecenie_usuwa_wiersz_i_zostawia_slad(conn, cfg):
     faktura_id = _zakup_kasowy(conn)
     uslugi_vat_kasowy.zaplac_zakup(
