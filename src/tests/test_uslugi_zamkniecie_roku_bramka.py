@@ -226,6 +226,45 @@ def test_duplikat_rozstrzygniety_przy_miesiacu_nie_blokuje_roku(cfg, conn, konte
 
     assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is True
 
+def test_wpis_przeksztalcenia_1_lipca_zamyka_rok_bez_miesiecy_7_12(cfg, conn, kontekst):
+    """Wpis przekształcenia 1.07.2026 daje koniec JDG 30.06.2026. Miesiące 7–12 nie są w KPiR, więc bramka roku
+    nie żąda ich zamknięcia. Ręcznie: miesiące 1–6 zamknięte, remanent początkowy 0 zł, jeden wpis kosztowy w
+    styczniu (jak w `_rok_gotowy_do_zamkniecia`), remanent końcowy na dzień wpisu (spis zamykający JDG). Odmowa za
+    brakujący lipiec byłaby błędem, bo `miesiace_do_zamkniecia` kończy się na czerwcu."""
+    kpir_model.zapisz_remanent_poczatkowy(conn, rok=ROK, data_spisu=date(ROK, 1, 1), wartosc=Decimal("0"))
+    kursor = conn.execute(
+        """
+        INSERT INTO faktura_zakupu (
+            nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
+            data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
+            data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml, status_walidacji_xsd
+        ) VALUES ('FZ-ROK-1', 'F/1', '1112223344', 'Dostawca', '1122003017',
+                  ?, ?, ?, ?, 100.0, 23.0, 123.0, 'PLN', 'x.xml', 'ok')
+        """,
+        (f"{ROK}-01-15",) * 4,
+    )
+    conn.commit()
+    assert kpir_model.zaksieguj_fakture_zakupu(conn, db.wymagany_lastrowid(kursor), miesiac=f"{ROK}-01") is not None
+    for numer_miesiaca in range(1, 7):
+        kpir_zamkniecie.zamknij_miesiac(conn, f"{ROK}-{numer_miesiaca:02d}")
+    wpis = date(ROK, 7, 1)
+    conn.execute("INSERT INTO przeksztalcenie (id, data_wpisu_krs) VALUES (1, ?)", (wpis.isoformat(),))
+    conn.commit()
+    kpir_zamkniecie_roku.zapisz_remanent_koncowy(
+        conn,
+        rok=ROK,
+        data_spisu=wpis,
+        wartosc=Decimal("0"),
+        pozycje=[],
+        dni_spisu_zakonczenia=frozenset({wpis}),
+        ze_spisu_zakonczenia=True,
+    )
+
+    uslugi_kpir.zamknij_rok_i_eksportuj(cfg, conn, ROK, kontekst=kontekst)
+
+    assert kpir_zamkniecie_roku.czy_rok_zamkniety(conn, ROK) is True
+
+
 def test_odmowa_roku_nie_zostawia_polowy_pieczeci(cfg, conn, kontekst):
     """Bramka i pieczęć roczna są w jednej transakcji — po odmowie nie ma
     ani wiersza `zamkniecie_roku`, ani wpisu w dzienniku."""
