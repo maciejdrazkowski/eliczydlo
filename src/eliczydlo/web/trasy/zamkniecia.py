@@ -109,8 +109,13 @@ def _widok(
     }
     if not kpir:
         if ksiegi:
+            # Numer okresu jest frazą potwierdzenia („ZAMKNIJ OKRES <numer>”), więc musi stać na ekranie.
             widok["okresy"] = [
-                {"id": wiersz.okres_id, "etykieta": wiersz.etykieta, "okres": wiersz.etykieta}
+                {
+                    "id": wiersz.okres_id,
+                    "etykieta": f"{wiersz.etykieta}, numer {wiersz.okres_id}",
+                    "okres": f"{wiersz.etykieta}, numer {wiersz.okres_id}",
+                }
                 for wiersz in polecenia.pobierz_okresy_obrotowe(
                     kon.cfg, kon.conn, kontekst=kon.kontekst("zamknięcia: odczyt okresów")
                 )

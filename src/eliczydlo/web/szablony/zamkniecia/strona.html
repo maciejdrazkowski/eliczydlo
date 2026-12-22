@@ -37,9 +37,10 @@
     <input type="hidden" name="token_operacji" value="{{ token_zamknij_okres }}">
     <label for="okres-zamkniecie">Okres do zamknięcia</label>
     <select id="okres-zamkniecie" name="okres_id" required>
+      <option value="">— wybierz okres —</option>
       {% for o in okresy %}<option value="{{ o.id }}">{{ o.etykieta }}</option>{% endfor %}
     </select>
-    <label for="okres-potwierdz">Aby potwierdzić, wpisz: <code>ZAMKNIJ OKRES</code> i numer wybranego okresu (np. <code>ZAMKNIJ OKRES 1</code>)</label>
+    <label for="okres-potwierdz">Aby potwierdzić, wpisz: <code>ZAMKNIJ OKRES</code> i numer wybranego okresu, podany przy nim na liście</label>
     <input type="text" id="okres-potwierdz" name="potwierdzenie" required autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="nieodwracalny">Zamknij okres</button>
   </form>
