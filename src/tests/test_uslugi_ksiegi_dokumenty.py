@@ -319,9 +319,9 @@ def _wstaw_fakture_zakupu(
             nr_ksef, numer_faktury, sprzedawca_nip, sprzedawca_nazwa, nabywca_nip,
             data_wystawienia, data_przyjecia_ksef, data_nadania_numeru,
             data_trwalego_zapisu, netto, vat, brutto, waluta, sciezka_xml,
-            hash_sha256_ksef
+            hash_sha256_ksef, status_walidacji_xsd
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,
-                  ?, ?, ?, ?, 'zakup.xml', ?)
+                  ?, ?, ?, ?, 'zakup.xml', ?, 'ok')
         """,
         (
             nr_ksef,

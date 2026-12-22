@@ -18,17 +18,16 @@ import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
-from PySide6.QtWidgets import QDialog, QMessageBox
+from PySide6.QtWidgets import QMessageBox
 
 from eliczydlo.core import db
 from eliczydlo.gui import polecenia
 from eliczydlo.uslugi import place as uslugi_place
-from eliczydlo.gui.screens import kartoteka_placowa as modul_ekranu
 from eliczydlo.gui.screens.kartoteka_placowa import EkranKartotekaPlacowa
 from eliczydlo.gui.watek_bazy import WatekBazy
 from tests.dane_zgloszenia import SQL_DANE_OSOBY
 from tests.conftest import kontekst_testowy, oznacz_podmiot
-from tests.test_gui_kartoteka_placowa import _DANE_UMOWY_Z_REZYGNACJA, _monkeypatch_dialog
+from tests.test_gui_kartoteka_placowa import _wypelnij_umowe_w_oknie
 from tests.test_gui_kartoteka_placowa import PESEL_PRACOWNIKA
 from tests.test_gui_kartoteka_placowa import _cfg as _cfg_kartoteki
 from tests.test_gui_kartoteka_placowa import _zasiej_umowe_pracownika
@@ -270,12 +269,7 @@ def test_umowa_dodana_na_zbudowanym_ekranie_trafia_do_listy_osob_panelu(
     panel = ekran.panel_zgloszenia_zus
     assert not any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel))
 
-    _monkeypatch_dialog(
-        monkeypatch,
-        modul_ekranu._DodajUmoweDialog,
-        wynik=QDialog.DialogCode.Accepted,
-        dane=_DANE_UMOWY_Z_REZYGNACJA,
-    )
+    _wypelnij_umowe_w_oknie(monkeypatch)
     ekran._dodaj_umowe()
 
     qtbot.waitUntil(lambda: any("Anna Testowa" in tekst for tekst in _osoby_w_panelu(panel)), timeout=10000)

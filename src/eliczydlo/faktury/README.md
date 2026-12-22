@@ -39,10 +39,18 @@ modelu sprzedaży). Sprzedaż konsumentom (nabywca bez NIP) jest obsługiwana w 
 
 - **Nabywca bez NIP** (krajowy) to rodzaj identyfikatora `brak_id`: w FA(3) element `BrakID`,
   w rejestrze VAT numer kontrahenta BRAK. Nabywca zagraniczny bez identyfikatora to odmowa.
-- **Faktura do paragonu (FP)** jest dla nabywcy krajowego z NIP (który musi być na paragonie) albo konsumenta bez
-  identyfikatora (`brak_id`): art. 106b ust. 5 ustawy o VAT dotyczy faktury na rzecz podatnika. Nabywca zagraniczny
-  (`vat_ue`, `nr_id`) to odmowa.
+  Konsument bez NIP nie jest podatnikiem, więc P_18A to zawsze „2” (MPP nieobowiązkowy), także
+  przy pozycji z załącznika 15 powyżej progu (art. 106e ust. 1 pkt 18a ustawy o VAT).
+- **Faktura do paragonu (FP)** jest dla nabywcy z NIP, z numerem VAT UE albo z identyfikatorem spoza UE, a także dla
+  konsumenta bez identyfikatora (`brak_id`). Art. 106b ust. 5 ustawy o VAT wymaga, by paragon nieść numer, za pomocą
+  którego nabywca jest zidentyfikowany na potrzeby podatku lub VAT. Program tego nie sprawdza na paragonie, tak jak przy
+  NIP-ie: oznaczenie FP to deklaracja człowieka.
   FP nie wchodzi do sum deklaracji, bo sprzedaż jest już w raporcie kasy.
+  W trybie `vat` FP przyjmuje tylko stawki raportu kasy (23, 8 i 5 %). Faktura do paragonu z 0 WDT, 0 EX, np I,
+  np II albo 0 to odmowa przed numerem: raport kasy takiej sprzedaży nie niesie, więc jej kwota nie trafiłaby do
+  deklaracji. W zwolnieniu (`zwolniony_113`) FP niesie `zw`: zwolniony nie składa JPK_V7M, więc kwota nie ginie
+  w deklaracji. Raport kasy zw nie niesie, a FP nie idzie do KPiR, więc przychód z takiej sprzedaży nie wchodzi
+  do KPiR automatycznie.
 - **Kasa fiskalna:** program nie prowadzi ewidencji kasy. Dobowy raport z kasy (RO) wpisuje człowiek,
   `rejestr-vat raport-kasy`; szczegóły w `rejestr_vat/README.md`.
 - **Zwolnienie z obowiązku kas** (DU/2024/1902 § 3 ust. 1 pkt 1, 20 000 zł) program tylko

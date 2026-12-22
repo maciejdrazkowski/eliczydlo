@@ -1183,7 +1183,9 @@ def test_odmowa_odczytu_pozycji_nie_pokazuje_stanu_rozliczonego(klient, csrf_ses
     assert odp.status_code == 200
     assert "stan nieznany" in odp.text
     assert "wszystko dopasowane" not in odp.text
-    assert "są rozliczone" not in odp.text
+    # „nie wiadomo, czy są rozliczone” jest poprawnym przyznaniem, że stanu nie wiadomo, więc sprawdzam
+    # zdanie twierdzące, a nie sam podciąg.
+    assert "Wszystkie pozycje wyciągu" not in odp.text
 
 
 def test_formularz_rozstrzygniecia_pokazuje_odmowy_i_wymaga_wyboru(klient, csrf_sesji, ustawienia, baza_ksiegowa):

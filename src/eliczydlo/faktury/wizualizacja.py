@@ -580,7 +580,11 @@ class _Uklad:
     def _wartosc_zamowienia(self, y: float) -> float:
         """Suma zamówienia pod tabelą zaliczki. Kafel obok pokazuje tylko otrzymaną zapłatę."""
         c = self.c
-        sumy = podsumuj_pozycje(self.dane.pozycje, self.dane.data_sprzedazy)
+        sumy = podsumuj_pozycje(
+            self.dane.pozycje,
+            self.dane.data_sprzedazy,
+            nabywca_podatnik=self.dane.nabywca.czy_podatnik,
+        )
         c.setFont(_POGRUBIONA, 9)
         c.setFillColor(_ATRAMENT)
         c.drawString(_LEWY, y, "Wartość zamówienia")
