@@ -877,6 +877,22 @@ def test_cofniecie_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji,
     assert baza_ksiegowa.execute("SELECT count(*) FROM bank_propozycja_decyzja").fetchone()[0] == 0
 
 
+@pokrywa_mutacje("cofnij_decyzje_propozycji_bankowa")
+def test_cofniecie_ze_zdaniem_o_nkup_zostaje_na_ekranie(klient, csrf_sesji, ustawienia, monkeypatch):
+    """Zdanie z usunięcia wpłaty (nkup przywrócony albo korekta CIT-8) idzie w odpowiedzi i nie przeładowuje strony,
+    bo `HX-Refresh` zgubiłby je. Cofnięcie bez zdania przeładowuje widok jak dotąd."""
+    zdania = iter(["Za 2026 złożono CIT-8, więc potrzebna jest korekta CIT-8.", None])
+    monkeypatch.setattr(polecenia, "cofnij_decyzje_propozycji_bankowa", lambda *_args, **_kwargs: next(zdania))
+    dane = {"csrf": csrf_sesji, "pozycja_id": "1"}
+
+    z_zdaniem = klient.post("/bank/propozycja-cofnij", data={**dane, "token_operacji": TOKEN + "nk"})
+    assert "korekta CIT-8" in z_zdaniem.text
+    assert "HX-Refresh" not in z_zdaniem.headers
+
+    bez_zdania = klient.post("/bank/propozycja-cofnij", data={**dane, "token_operacji": TOKEN + "nb"})
+    assert bez_zdania.headers.get("HX-Refresh") == "true"
+
+
 @pokrywa_mutacje("dodaj_regule_bankowa")
 def test_dodanie_reguly_po_odmowie_wykonuje_sie_tym_samym_tokenem(klient, csrf_sesji, ustawienia, baza_ksiegowa):
     """Pusty wzorzec odmawia bez zapisu, a poprawione pole wysyła się tym samym tokenem."""

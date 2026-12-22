@@ -1101,7 +1101,7 @@ def cofnij_decyzje_propozycji(
     pozycja = int(pozycja_id)
     with otworz(request, EKRAN) as kon:
 
-        def wykonaj() -> dict[str, str]:
+        def wykonaj() -> dict[str, Any]:
             zdanie = polecenia.cofnij_decyzje_propozycji_bankowa(
                 kon.cfg,
                 kon.conn,
@@ -1109,7 +1109,11 @@ def cofnij_decyzje_propozycji(
                 kontekst=kon.kontekst(f"strona: cofnięcie decyzji o propozycji, pozycja wyciągu #{pozycja}"),
             )
             tekst = f"pozycja #{pozycja}: decyzja cofnięta — pozycja wróciła do nierozliczonych."
-            return {"tekst": tekst if zdanie is None else f"{tekst} {zdanie}"}
+            # Zdanie o nkup albo korekcie CIT-8 zostaje na ekranie: przeładowanie widoku zgubiłoby je.
+            return {
+                "tekst": tekst if zdanie is None else f"{tekst} {zdanie}",
+                "zostaje_na_ekranie": zdanie is not None,
+            }
 
         wynik, stan = operacje.jednorazowo(
             kon.ust,
@@ -1119,7 +1123,7 @@ def cofnij_decyzje_propozycji(
             odmowa_zwalnia_token=True,
             skrot_danych=request.state.skrot_danych,
         )
-    return odpowiedz_wyniku(request, "Cofnięcie decyzji o propozycji", wynik, stan, odswiez_widok=True)
+    return _odpowiedz_akcji(request, "Cofnięcie decyzji o propozycji", wynik, stan)
 
 
 @router.post("/bank/salda-rozstrzygnij")
