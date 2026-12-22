@@ -41,6 +41,8 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 
 KORZEN_REPO = Path(__file__).resolve().parents[2]
 ROK = wspolne.ROK
+#: Osoba odpowiedzialna za księgi spółki na zasiewie (dane fikcyjne).
+OSOBA_ODPOWIEDZIALNA = "Anna Testowa"
 
 #: Dekrety spółki z `zrzuty_gui_spolka.py` starej wersji (konta wzorcowe, kwoty zmyślone).
 DEKRETY: tuple[tuple[date, str, list[tuple[str, Literal["Wn", "Ma"], str]]], ...] = (
@@ -186,6 +188,13 @@ def _zaloz_spolke(zr: ModuleType, katalog: Path, wariant: str) -> tuple[Path, Pa
         if not isinstance(okres, int):
             raise SystemExit(f"otworz_okres_obrotowy zwrócił {okres!r}, oczekiwano id okresu.")
         uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+        # Dekret bez osoby odpowiedzialnej za księgi jest odmawiany (UoR art. 14 ust. 4). Wersja bez
+        # modułu `ksiegi.osoba` (v0.1.0) takiej reguły nie zna, więc warunek to obecność modułu.
+        # Osobę wskazuje usługa, z której korzysta CLI `ksiegi osoba ustal`.
+        if importlib.util.find_spec("eliczydlo.ksiegi.osoba") is not None:
+            uslugi_ksiegi.ustal_osobe_ksiag(
+                conn, kontekst=kontekst, nazwa=OSOBA_ODPOWIEDZIALNA, od=date(ROK, 1, 1)
+            )
         for dzien, opis, pozycje in DEKRETY:
             uslugi_ksiegi.zaksieguj_dekret(
                 conn,
@@ -240,11 +249,8 @@ def main(argv: list[str] | None = None) -> int:
         conn.close()
 
     ksiegi = wspolne.stan_ksiag_cli(sys.executable, konfiguracja, katalog, args.podmiot, okres)
-    if ksiegi["rc"] != 0:
-        print(
-            f"ODMOWA: stara wersja zwraca kod {ksiegi['rc']} na świeżym zasiewie:\n{ksiegi['stderr']}",
-            file=sys.stderr,
-        )
+    if ksiegi["blad"] is not None:
+        print(f"ODMOWA: stara wersja nie daje odczytu ksiąg na świeżym zasiewie: {ksiegi['blad']}", file=sys.stderr)
         return 1
     # Zasiew bez ani jednego miesiąca KPiR albo ani jednego konta zestawienia nie sprawdza
     # niczego; pusty stan po obu stronach dałby zielony wynik bez dowodu.

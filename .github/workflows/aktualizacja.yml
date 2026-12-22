@@ -1,6 +1,7 @@
 # Aktualizacja bazy: zasiew STARĄ wersją programu, migracja NOWĄ wersją, porównanie wyników.
-# Macierz: dwie stare wersje (tag v0.1.0 i commit 0434a7cd, czyli produkcja) x dwa podmioty
-# (JDG, spółka) x dwa warianty (podstawowe: zwykłe dane; graniczne: przypadki z migracji).
+# Macierz: trzy stare wersje (tag v0.1.0; commit 0434a7cd, czyli produkcja; commit 2a640eb5b, czyli main)
+# x dwa podmioty (JDG, spółka) x dwa warianty (podstawowe: zwykłe dane; graniczne: przypadki z migracji).
+# Dwanaście zadań.
 # Każdy bieg ma osobne venv: starą wersję instaluje się z jej zamków i kodu, nową z tego drzewa.
 # Start ręczny, albo push na gałąź `aktual-*`. Nowy workflow nie da się uruchomić ręcznie,
 # dopóki nie ma go na `main`, dlatego push. Nowy push na tę samą gałąź anuluje poprzedni bieg.
@@ -31,6 +32,7 @@ jobs:
         stara:
           - v0.1.0
           - 0434a7cdfb351d02352af6dd0bd420587b1f2fa1
+          - 2a640eb5b0a9abd2923883168d17f4973497b8ed
         podmiot:
           - jdg
           - spolka
@@ -108,10 +110,12 @@ jobs:
           WARIANT: ${{ matrix.wariant }}
         run: |
           set -uo pipefail
+          # GitHub uruchamia `bash -e`: samo `polecenie; rc=$?` przerwałoby krok przy kodzie 1,
+          # zanim `rc` zostanie odczytany. Kod odbiera się przez `|| rc=$?`.
+          rc=0
           "$RUNNER_TEMP/venv-nowa/bin/python" src/scripts/aktualizacja_sprawdz.py \
-            --kontrola-negatywna "$RUNNER_TEMP/zasiew-$PODMIOT-$WARIANT"
-          rc=$?
+            --kontrola-negatywna "$RUNNER_TEMP/zasiew-$PODMIOT-$WARIANT" || rc=$?
           if [ "$rc" -ne 1 ]; then
-            echo "::error::Kontrola negatywna zwróciła $rc, oczekiwano 1: porównanie nie wykryło psutej kwoty albo kontrola nie ruszyła."
+            echo "::error::Kontrola negatywna zwróciła $rc, oczekiwano 1: porównanie nie wykryło psutej kwoty, baza nie jest zmigrowana albo kontrola nie ruszyła."
             exit 1
           fi

@@ -7,13 +7,11 @@ Uruchamiany interpreterem z venv NOWEJ wersji, po zasiewie `aktualizacja_zasiej.
 `<katalog>` to katalog zapisany przez zasiew (`zasiew.json`, `dane/przed.json`).
 
 Kody wyjścia:
-- 0: wszystko zgodne, różnice tylko z listy dopuszczonych;
-- 1: różnica spoza listy, niezgodność migracji albo odmowa migracji (wszystkie różnice są wypisane);
-- 2: błąd przygotowania (brak zasiewu, brak kwoty do kontroli). To nie jest wynik porównania.
-
-Tryb `--kontrola-negatywna` psuje jedną kwotę na KOPII zmigrowanej bazy i zwraca 1 tylko wtedy,
-gdy porównanie wykryło właśnie tę komórkę. Zwraca 0, gdy jej nie wykryło. Dzięki temu zielony
-wynik porównania coś znaczy: krok `aktualizacja.yml` wymaga kodu 1 z tego trybu.
+- 0: zgodnie, różnice tylko z listy dopuszczonych;
+- 1: różnica spoza listy, niezgodność schematu, odmowa migracji albo odmowa CLI (wszystkie wypisane);
+  w trybie kontroli negatywnej: porównanie wykryło psutą kwotę;
+- 2: błąd przygotowania (brak zasiewu, brak kwoty do psucia, baza niezmigrowana w kontroli).
+  To nie jest wynik porównania. W trybie kontroli negatywnej 2 oznacza też, że kontrola nie ruszyła.
 """
 
 from __future__ import annotations
@@ -23,10 +21,11 @@ import json
 import shutil
 import sqlite3
 import sys
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import _aktualizacja_schemat as schemat
 import _aktualizacja_wspolne as wspolne
 
 from eliczydlo.core import db
@@ -35,14 +34,13 @@ from eliczydlo.core import db
 Roznica = tuple[str, str, str, str]
 
 #: Zamierzone zmiany wartości starych kolumn: (tabela, kolumna) -> (migracja, powód przeczytany
-#: w treści migracji). Pusta, bo żadna migracja z tej drogi nie zmienia wartości starej kolumny
-#: na danych zasiewu; wpis wolno dopisać tylko z numerem i powodem z treści migracji.
+#: w treści migracji). Pusta, bo nie znaleziono migracji zmieniającej wartość starej kolumny
+#: na danych zasiewu. Wpis wolno dopisać tylko z numerem i powodem z treści migracji.
 ZAMIERZONE_ZMIANY: dict[tuple[str, str], tuple[str, str]] = {}
 
 #: Wiersze dopisane przez migracje do tabeli, która istnieje w starej wersji:
-#: tabela -> ((migracja, kolumna, wartość), ...). Wiersz spoza tej listy to różnica.
-#: 0092 dopisuje 201, 0355 dopisuje 821 i 246, 0434 dopisuje 138 i 802; każda z nich
-#: tylko `WHERE NOT EXISTS`, więc istniejący numer nie zmienia się.
+#: tabela -> ((migracja, kolumna, wartość), ...). Każda z tych migracji dopisuje tylko
+#: `WHERE NOT EXISTS`, więc istniejący numer nie zmienia się (potwierdzone w treści migracji).
 DOPISANE_WIERSZE: dict[str, tuple[tuple[str, str, str], ...]] = {
     "konto": (
         ("0092", "numer", "201"),
@@ -53,25 +51,24 @@ DOPISANE_WIERSZE: dict[str, tuple[tuple[str, str, str], ...]] = {
     ),
 }
 
-#: Kolumny kwot, które tryb kontroli negatywnej może zepsuć (w kolejności wyboru).
-KWOTY_DO_KONTROLI = ("netto", "brutto", "kwota", "kwota_grosze")
+#: Cel kontroli negatywnej: tabela i kolumna kwoty, której psucie ma wykryć porównanie.
+#: Spółka: `zapis` ma wyzwalacz `trg_zapis_zatwierdzony_niezmienny`, który blokuje zmianę
+#: zatwierdzonego zapisu. Na KOPII jego wyzwalacze są usuwane przed psuciem, żeby kwota się zmieniła.
+KONTROLA_CEL: dict[str, tuple[str, str]] = {
+    "jdg": ("faktura_sprzedazy", "netto"),
+    "spolka": ("zapis", "kwota_grosze"),
+}
 
 
-def _surowa(typowana: list[Any]) -> Any:
-    typ, wartosc = typowana
-    if typ == "n":
-        return None
-    if typ == "i":
-        return int(wartosc)
-    if typ == "f":
-        return float(wartosc)
-    if typ == "b":
-        return bytes.fromhex(wartosc)
-    return wartosc
-
-
-def _sortuj(wiersz: list[Any]) -> str:
-    return json.dumps(wiersz, ensure_ascii=False)
+def _maks_rowid(conn: sqlite3.Connection, nazwy: set[str]) -> dict[str, int]:
+    """Największy rowid tabeli, dla tych nazw, które są tabelami w bazie. Licznik AUTOINCREMENT
+    nie może być mniejszy niż ten rowid, bo wtedy kolejny wiersz dostałby zajęty numer."""
+    istniejace = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    return {
+        n: int(conn.execute(f"SELECT COALESCE(MAX(rowid), 0) FROM {wspolne.cudzyslow(n)}").fetchone()[0])
+        for n in nazwy
+        if n in istniejace
+    }
 
 
 def _projekcja(wiersze: list[list[Any]], kolumny_zrodlo: list[str], kolumny: list[str]) -> list[list[Any]]:
@@ -81,6 +78,10 @@ def _projekcja(wiersze: list[list[Any]], kolumny_zrodlo: list[str], kolumny: lis
 
 def _klucz(wiersz: list[Any], indeksy: list[int]) -> tuple[str, ...]:
     return tuple(json.dumps(wiersz[i], ensure_ascii=False) for i in indeksy)
+
+
+def _sortuj(wiersz: list[Any]) -> str:
+    return json.dumps(wiersz, ensure_ascii=False)
 
 
 def _dopisany_dozwolony(tabela: str, kolumny: list[str], wiersz: list[Any]) -> bool:
@@ -136,9 +137,44 @@ def porownaj_tabele(nazwa: str, stara: dict[str, Any], nowa: dict[str, Any]) -> 
     return roznice
 
 
+def porownaj_sekwencje(
+    przed: dict[str, int], po: dict[str, int], maks_rowid: dict[str, int]
+) -> tuple[list[Roznica], list[str]]:
+    """Licznik AUTOINCREMENT (`sqlite_sequence`) po migracji. Czerwony jest tylko taki stan:
+
+    - licznik MNIEJSZY niż przed migracją;
+    - licznik, który ZNIKNĄŁ, a przed migracją był większy od zera;
+    - licznik mniejszy niż największe id w tej tabeli po migracji (kolejny wiersz dostałby zajęty numer).
+
+    Brak licznika przed migracją (`przed None`) przy liczniku, który nie jest mniejszy niż największe
+    id, to przebudowa tabeli bez wierszy, która zakłada licznik na nowo. To nie błąd, tylko INFO.
+    Wzrost licznika też jest INFO. Żadnych wyjątków dla nazw tabel: reguła działa dla każdej tabeli."""
+    roznice: list[Roznica] = []
+    info: list[str] = []
+    for nazwa in sorted(set(przed) | set(po)):
+        a, b = przed.get(nazwa), po.get(nazwa)
+        if a == b:
+            continue
+        bez = 0 if b is None else b
+        maks = maks_rowid.get(nazwa, 0)
+        if a is not None and a > 0 and b is None:
+            roznice.append(("sqlite_sequence", nazwa, f"licznik {a}", "licznik zniknął"))
+        elif a is not None and b is not None and b < a:
+            roznice.append(("sqlite_sequence", nazwa, f"licznik {a}", f"licznik {b} (mniejszy)"))
+        elif bez < maks:
+            roznice.append(("sqlite_sequence", nazwa, f"licznik {a}",
+                            f"licznik {bez} mniejszy niż największe id {maks}"))
+        else:
+            info.append(f"INFO sqlite_sequence {nazwa}: przed {a}, po {b}, największe id {maks}")
+    return roznice, info
+
+
 def porownaj_baze(
-    przed: dict[str, Any], tabele_po: dict[str, Any], sekwencje_po: dict[str, int]
-) -> list[Roznica]:
+    przed: dict[str, Any],
+    tabele_po: dict[str, Any],
+    sekwencje_po: dict[str, int],
+    maks_rowid: dict[str, int],
+) -> tuple[list[Roznica], list[str]]:
     roznice: list[Roznica] = []
     for nazwa, stara in przed["tabele"].items():
         nowa = tabele_po.get(nazwa)
@@ -146,28 +182,29 @@ def porownaj_baze(
             roznice.append((nazwa, "*", "tabela istniała", "brak po migracji"))
             continue
         roznice.extend(porownaj_tabele(nazwa, stara, nowa))
-    for nazwa in sorted(set(przed["sekwencje"]) | set(sekwencje_po)):
-        a, b = przed["sekwencje"].get(nazwa), sekwencje_po.get(nazwa)
-        if a != b:
-            roznice.append(("sqlite_sequence", nazwa, str(a), str(b)))
-    return roznice
+    seq_roznice, seq_info = porownaj_sekwencje(przed["sekwencje"], sekwencje_po, maks_rowid)
+    roznice.extend(seq_roznice)
+    return roznice, seq_info
 
 
 def _kwota(tekst: str) -> Decimal:
     return Decimal(tekst.replace(",", "."))
 
 
-def porownaj_ksiegi(podmiot: str, stare: dict[str, Any], nowe: dict[str, Any]) -> list[str]:
-    """Kwoty stanu ksiąg co do grosza. JDG: miesiące i wartości narastająco. Spółka: każde konto
-    i wiersz RAZEM, kwota po kwocie."""
+def porownaj_ksiegi(
+    podmiot: str, stare: dict[str, Any], nowe: dict[str, Any]
+) -> tuple[list[str], list[str]]:
+    """Kwoty stanu ksiąg co do grosza. Zwraca (błędy, informacje).
+
+    JDG: miesiące i wartości narastająco. Spółka: każde konto i wiersz RAZEM, kwota po kwocie,
+    dla kolumn wspólnych obu układów. Kolumny dodane przez nową wersję („obroty miesiąca”)
+    to zmiana układu zestawienia, nie zmiana kwot: idą do INFO."""
     bledy: list[str] = []
-    if nowe["rc"] != 0:
-        return [f"CLI ksiąg nowej wersji zwraca kod {nowe['rc']}: {nowe['stderr']}"]
-    a, b = stare["dane"], nowe["dane"]
+    info: list[str] = []
     if podmiot == "jdg":
-        ma, mb = a["miesiace"], b["miesiace"]
+        ma, mb = stare["miesiace"], nowe["miesiace"]
         if sorted(ma) != sorted(mb):
-            return [f"księga: miesiące {sorted(ma)} -> {sorted(mb)}"]
+            return [f"księga: miesiące {sorted(ma)} -> {sorted(mb)}"], info
         cum = {"przychod": [Decimal(0), Decimal(0)], "koszty": [Decimal(0), Decimal(0)]}
         for m in sorted(ma):
             if ma[m]["status"] != mb[m]["status"]:
@@ -180,19 +217,27 @@ def porownaj_ksiegi(podmiot: str, stare: dict[str, Any], nowe: dict[str, Any]) -
                 cum[pole][1] += vb
                 if cum[pole][0] != cum[pole][1]:
                     bledy.append(f"księga {m} {pole} narastająco: {cum[pole][0]} -> {cum[pole][1]}")
-        return bledy
-    wa, wb = a["wiersze"], b["wiersze"]
+        return bledy, info
+
+    wa, wb = stare["wiersze"], nowe["wiersze"]
     if sorted(wa) != sorted(wb):
-        return [f"zestawienie: konta {sorted(wa)} -> {sorted(wb)}"]
-    etykiety = ["BO Wn", "BO Ma", "obroty Wn", "obroty Ma", "saldo Wn", "saldo Ma"]
+        return [f"zestawienie: konta {sorted(wa)} -> {sorted(wb)}"], info
+    ka, kb = stare["kolumny"], nowe["kolumny"]
+    if ka != kb:
+        info.append(f"INFO układ zestawienia: zaktualizowana {ka} świeża {kb}")
+    wspolne_kol = [k for k in ka if k in kb]
     for konto in sorted(wa):
-        for j, (x, y) in enumerate(zip(wa[konto], wb[konto])):
+        for etykieta in wspolne_kol:
+            x = wa[konto][ka.index(etykieta)]
+            y = wb[konto][kb.index(etykieta)]
             if _kwota(x) != _kwota(y):
-                bledy.append(f"konto {konto} {etykiety[j]}: {x} -> {y}")
-    for j, (x, y) in enumerate(zip(a["razem"], b["razem"])):
+                bledy.append(f"konto {konto} {etykieta}: {x} -> {y}")
+    for etykieta in wspolne_kol:
+        x = stare["razem"][ka.index(etykieta)]
+        y = nowe["razem"][kb.index(etykieta)]
         if _kwota(x) != _kwota(y):
-            bledy.append(f"RAZEM {etykiety[j]}: {x} -> {y}")
-    return bledy
+            bledy.append(f"RAZEM {etykieta}: {x} -> {y}")
+    return bledy, info
 
 
 def _zbiorczo(roznice: list[Roznica]) -> dict[tuple[str, str], dict[str, Any]]:
@@ -203,68 +248,63 @@ def _zbiorczo(roznice: list[Roznica]) -> dict[tuple[str, str], dict[str, Any]]:
     return grupy
 
 
-def _wybierz_kwote(przed: dict[str, Any]) -> tuple[str, str, dict[str, Any]] | None:
-    """Pierwsza kwota z niepustą wartością w tabeli z kluczem: (tabela, kolumna, klucz -> wartość)."""
-    for nazwa, tabela in przed["tabele"].items():
-        if not tabela["klucz"]:
-            continue
-        for kolumna in KWOTY_DO_KONTROLI:
-            if kolumna not in tabela["kolumny"]:
-                continue
-            j = tabela["kolumny"].index(kolumna)
-            for wiersz in tabela["wiersze"]:
-                if wiersz[j][0] in ("s", "i"):
-                    klucz = {k: _surowa(wiersz[tabela["kolumny"].index(k)]) for k in tabela["klucz"]}
-                    return nazwa, kolumna, klucz
-    return None
-
-
 def _kontrola_negatywna(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
-    wybor = _wybierz_kwote(przed)
-    if wybor is None:
-        print("KONTROLA: brak kwoty do zepsucia w zasiewie (kolumny "
-              f"{', '.join(KWOTY_DO_KONTROLI)}).", file=sys.stderr)
-        return 2
-    tabela, kolumna, klucz = wybor
+    podmiot = zas["podmiot"]
+    tabela, kolumna = KONTROLA_CEL[podmiot]
     baza = Path(zas["baza"])
     kopia = baza.with_name("kontrola-kopia.sqlite")
     shutil.copy2(baza, kopia)
     try:
         conn = db.polacz(kopia)
         try:
-            warunek = " AND ".join(f'"{k}" = ?' for k in klucz)
-            wartosc = conn.execute(
-                f'SELECT "{kolumna}" FROM "{tabela}" WHERE {warunek}', tuple(klucz.values())
-            ).fetchone()[0]
+            oczekujace = db.oczekujace_migracje(conn)
+            if oczekujace:
+                print(
+                    f"KONTROLA: baza NIE jest zmigrowana, stanęła na migracji {oczekujace[0]}. "
+                    "Kontrola negatywna nie ma czego sprawdzić."
+                )
+                return 2
+            if podmiot == "spolka":
+                wyzwalacze = [
+                    r[0]
+                    for r in conn.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = ?", (tabela,)
+                    ).fetchall()
+                ]
+                for nazwa in wyzwalacze:
+                    conn.execute(f"DROP TRIGGER {wspolne.cudzyslow(nazwa)}")
+                print(f"KONTROLA: na kopii usunięto wyzwalacze tabeli {tabela}: {wyzwalacze}")
+            t, c = wspolne.cudzyslow(tabela), wspolne.cudzyslow(kolumna)
+            wiersz = conn.execute(
+                f"SELECT rowid, {c} FROM {t} WHERE {c} IS NOT NULL ORDER BY rowid LIMIT 1"
+            ).fetchone()
+            if wiersz is None:
+                print(f"KONTROLA: w {tabela} nie ma wiersza z kwotą do zepsucia.", file=sys.stderr)
+                return 2
+            rid, wartosc = wiersz[0], wiersz[1]
             if isinstance(wartosc, int):
                 zepsuta: Any = wartosc + 1
             else:
-                try:
-                    zepsuta = str(Decimal(str(wartosc)) + Decimal("1.00"))
-                except InvalidOperation:
-                    zepsuta = f"{wartosc}X"
-            zmieniono = conn.execute(
-                f'UPDATE "{tabela}" SET "{kolumna}" = ? WHERE {warunek}',
-                (zepsuta, *klucz.values()),
-            ).rowcount
+                zepsuta = str(Decimal(str(wartosc)) + Decimal("1.00"))
+            zmieniono = conn.execute(f"UPDATE {t} SET {c} = ? WHERE rowid = ?", (zepsuta, rid)).rowcount
             if zmieniono != 1:
                 print(f"KONTROLA: psucie zmieniło {zmieniono} wierszy zamiast jednego.", file=sys.stderr)
                 return 2
             conn.commit()
             tabele_po = wspolne.zrzut_tabel(conn)
             sekwencje_po = wspolne.zrzut_sekwencji(conn)
+            maks = _maks_rowid(conn, set(przed["sekwencje"]) | set(sekwencje_po))
         finally:
             conn.close()
     finally:
         kopia.unlink(missing_ok=True)
 
-    roznice = porownaj_baze(przed, tabele_po, sekwencje_po)
+    roznice, _info = porownaj_baze(przed, tabele_po, sekwencje_po, maks)
     wykryte = [r for r in roznice if r[0] == tabela and r[1] == kolumna]
     if not wykryte:
         print(f"KONTROLA NEGATYWNA: psuta kwota {tabela}.{kolumna} NIE została wykryta.")
         return 0
-    print(f"KONTROLA NEGATYWNA: wykryto psutą kwotę {tabela}.{kolumna}: "
-          f"{wykryte[0][2]} -> {wykryte[0][3]}")
+    print(f"KONTROLA NEGATYWNA: wykryto psutą kwotę {tabela}.{kolumna}: {wykryte[0][2]} -> {wykryte[0][3]}")
     return 1
 
 
@@ -272,6 +312,7 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
     podmiot, wariant = zas["podmiot"], zas["wariant"]
     baza = Path(zas["baza"])
     bledy: list[str] = []
+    info: list[str] = []
     dopuszczone: list[str] = []
 
     conn = db.polacz(baza)
@@ -281,7 +322,10 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
         try:
             zastosowane = db.migruj(conn)
         except sqlite3.Error as exc:
-            print(f"BLAD: migracja przerwana: {exc}")
+            oczekujace = db.oczekujace_migracje(conn)
+            stanela = oczekujace[0] if oczekujace else "nieustalona (brak oczekujących wg schema_migrations)"
+            print(f"BLAD: migracja przerwana na {stanela}: {exc}")
+            print("BLAD: baza NIE jest zmigrowana, porównanie schematu i danych pominięte.")
             return 1
         if zastosowane != oczekiwane:
             bledy.append(
@@ -294,15 +338,17 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
         if db.migruj(conn):
             bledy.append("drugie migruj zastosowało kolejne migracje")
 
-        ic = [tuple(w) for w in conn.execute("PRAGMA integrity_check")]
-        if ic != [("ok",)]:
-            bledy.append(f"integrity_check: {ic[:5]}")
-        fk = [tuple(w) for w in conn.execute("PRAGMA foreign_key_check")]
+        ic = conn.execute("PRAGMA integrity_check").fetchall()
+        if [tuple(r) for r in ic] != [("ok",)]:
+            bledy.append(f"integrity_check: {[tuple(r) for r in ic][:5]}")
+        fk = conn.execute("PRAGMA foreign_key_check").fetchall()
         if fk:
-            bledy.append(f"foreign_key_check: {len(fk)} wierszy, pierwszy {fk[0]}")
+            bledy.append(f"foreign_key_check: {len(fk)} wierszy, pierwszy {tuple(fk[0])}")
 
         if wariant == "graniczne" and podmiot == "jdg":
-            kody = [r[0] for r in conn.execute("SELECT kod_tytulu FROM okres_ubezpieczenia WHERE kod_tytulu LIKE '05%'")]
+            kody = [r[0] for r in conn.execute(
+                "SELECT kod_tytulu FROM okres_ubezpieczenia WHERE kod_tytulu LIKE '05%'"
+            )]
             if kody != ["051002"]:
                 bledy.append(f"kod tytułu właściciela: oczekiwano ['051002'] bajt w bajt, jest {kody}")
             else:
@@ -310,10 +356,31 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
 
         tabele_po = wspolne.zrzut_tabel(conn)
         sekwencje_po = wspolne.zrzut_sekwencji(conn)
+        zaktualizowany_schemat = schemat.zrzut_schematu(conn)
+        maks = _maks_rowid(conn, set(przed["sekwencje"]) | set(sekwencje_po))
     finally:
         conn.close()
 
-    roznice = porownaj_baze(przed, tabele_po, sekwencje_po)
+    # Schemat: pusta baza zmigrowana od zera nową wersją to punkt odniesienia. Różnice porządku
+    # kolumn idą do INFO, reszta do błędów.
+    swieza = katalog / "swieza.sqlite"
+    swieza.unlink(missing_ok=True)
+    conn_swieza = db.polacz(swieza)
+    try:
+        db.migruj(conn_swieza)
+        swiezy_schemat: dict[str, Any] | None = schemat.zrzut_schematu(conn_swieza)
+    except sqlite3.Error as exc:
+        bledy.append(f"świeża baza nie migruje się od zera nową wersją: {exc}")
+        swiezy_schemat = None
+    finally:
+        conn_swieza.close()
+    if swiezy_schemat is not None:
+        s_bledy, s_info = schemat.porownaj_schemat(zaktualizowany_schemat, swiezy_schemat)
+        bledy.extend(s_bledy)
+        info.extend(s_info)
+
+    roznice, seq_info = porownaj_baze(przed, tabele_po, sekwencje_po, maks)
+    info.extend(seq_info)
     grupy = _zbiorczo(roznice)
     for (tabela, kolumna), g in sorted(grupy.items()):
         if (tabela, kolumna) in ZAMIERZONE_ZMIANY:
@@ -322,15 +389,22 @@ def _sprawdz(katalog: Path, zas: dict[str, Any], przed: dict[str, Any]) -> int:
         else:
             bledy.append(f"{tabela}.{kolumna}: wierszy {g['ile']}, przed {g['przed']}, po {g['po']}")
 
-    ksiegi_teraz = wspolne.stan_ksiag_cli(
+    ksiegi = wspolne.stan_ksiag_cli(
         sys.executable, Path(zas["konfiguracja"]), katalog, podmiot, zas.get("okres")
     )
-    bledy.extend(porownaj_ksiegi(podmiot, przed["ksiegi"], ksiegi_teraz))
+    if ksiegi["blad"] is not None:
+        bledy.append(f"księgi: {ksiegi['blad']}")
+    else:
+        k_bledy, k_info = porownaj_ksiegi(podmiot, przed["ksiegi"]["dane"], ksiegi["dane"])
+        bledy.extend(k_bledy)
+        info.extend(k_info)
 
     print(f"Sprawdzenie {podmiot}/{wariant}: {len(oczekiwane)} nowych migracji, "
           f"{len(tabele_po)} tabel po migracji.")
     for linia in dopuszczone:
         print(f"DOPUSZCZONE: {linia}")
+    for linia in info:
+        print(f"INFO: {linia}")
     for linia in bledy:
         print(f"BLAD: {linia}")
     if bledy:
@@ -345,8 +419,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("katalog", type=Path)
     parser.add_argument("--kontrola-negatywna", action="store_true")
     args = parser.parse_args(argv)
+    katalog = args.katalog.resolve()
+    if not (katalog / "zasiew.json").is_file():
+        print(
+            f"BLAD PRZYGOTOWANIA: w {katalog} nie ma zasiew.json; krok zasiewu nie zakończył się.",
+            file=sys.stderr,
+        )
+        return 2
     try:
-        katalog = args.katalog.resolve()
         zas = wspolne.czytaj_json(katalog / "zasiew.json")
         przed = wspolne.czytaj_json(Path(zas["przed"]))
         if args.kontrola_negatywna:

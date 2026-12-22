@@ -30,13 +30,29 @@ _KWOTA_CLI = re.compile(r"-?\d+,\d{2}")
 _WIERSZ_KPIR = re.compile(
     r"^  (\d{4}-\d{2}): (ZAMKNIĘTY|otwarty)\s+przychód=(-?\d+(?:\.\d+)?) zł, koszty=(-?\d+(?:\.\d+)?) zł$"
 )
-#: Wiersz zestawienia `ksiegi obroty` z `__main__.py:_wiersz_zestawienia`: konto szer. 20,
-#: spacja, nazwa szer. 40, spacja, potem SZEŚĆ kwot szer. 15 oddzielonych spacjami
-#: (BO Wn, BO Ma, obroty Wn, obroty Ma, saldo Wn, saldo Ma).
+#: Wiersz zestawienia `ksiegi obroty` z `__main__.py:_wiersz_zestawienia`: konto szerokości 20,
+#: spacja, nazwa szerokości 40, spacja, potem kwoty. Kwoty nie mają spacji w środku, więc
+#: rozdzielamy ogon po białych znakach i liczbę kolumn bierzemy z wiersza RAZEM.
 _SZER_KONTO = 20
 _SZER_NAZWA = 40
 _START_KWOT = _SZER_KONTO + 1 + _SZER_NAZWA + 1
-_LICZBA_KWOT_ZESTAWIENIA = 6
+#: Kolumny kwot w kolejności drukowania. Starsza wersja drukuje sześć pierwszych; nowsza dokłada
+#: dwie „obroty miesiąca”. Dopuszczone są oba układy, inna liczba kolumn to błąd odczytu.
+ETYKIETY_ZESTAWIENIA = (
+    "BO Wn",
+    "BO Ma",
+    "obroty Wn",
+    "obroty Ma",
+    "saldo Wn",
+    "saldo Ma",
+    "obroty miesiąca Wn",
+    "obroty miesiąca Ma",
+)
+_UKLADY_ZESTAWIENIA = (6, 8)
+
+
+def _ogon(tekst: str, dlugosc: int = 600) -> str:
+    return tekst[-dlugosc:].strip()
 
 
 def cudzyslow(nazwa: str) -> str:
@@ -128,31 +144,44 @@ def parsuj_stan_kpir(tekst: str) -> dict[str, Any]:
             "przychod": dopasowanie.group(3),
             "koszty": dopasowanie.group(4),
         }
+    if not miesiace:
+        raise ValueError("brak wierszy miesięcy w wyjściu `kpir status`")
     return {"miesiace": miesiace}
 
 
 def parsuj_obroty(tekst: str) -> dict[str, Any]:
-    """Zestawienie `ksiegi obroty` (spółka): sześć kwot na konto i wiersz RAZEM. Nagłówek, tytuł
-    i komunikaty odpadają, bo nie mają sześciu kwot w kolumnach kwot. Kwoty zostają tekstem;
-    porównanie zamienia je na `Decimal`."""
+    """Zestawienie `ksiegi obroty` (spółka). Liczba kolumn kwot bierze się z wiersza RAZEM, a każdy
+    wiersz konta musi mieć tyle samo kwot. Kwoty zostają tekstem; porównanie zamienia je na `Decimal`.
+
+    Układ z `_wiersz_zestawienia` jest tu jawny: konto i nazwa mają stałą szerokość, kwoty idą po
+    spacji. Wiersz bez kwot (nagłówek, tytuł, komunikat, wiersz kontroli) jest pomijany; wiersz
+    z kwotami, którego liczba kolumn nie pasuje do układu, to błąd."""
     wiersze: dict[str, list[str]] = {}
     razem: list[str] | None = None
     for linia in tekst.splitlines():
         if len(linia) <= _START_KWOT:
             continue
         kwoty = linia[_START_KWOT:].split()
-        if len(kwoty) != _LICZBA_KWOT_ZESTAWIENIA or not all(_KWOTA_CLI.fullmatch(k) for k in kwoty):
+        if not kwoty or not all(_KWOTA_CLI.fullmatch(k) for k in kwoty):
             continue
         konto = linia[:_SZER_KONTO].strip()
+        if not konto:
+            continue
+        if len(kwoty) not in _UKLADY_ZESTAWIENIA:
+            raise ValueError(f"wiersz {konto} ma {len(kwoty)} kwot, znane układy to {_UKLADY_ZESTAWIENIA}")
         if konto == "RAZEM":
             razem = kwoty
-        elif konto:
+        else:
             if konto in wiersze:
                 raise ValueError(f"konto {konto} powtórzone w zestawieniu `ksiegi obroty`")
             wiersze[konto] = kwoty
     if razem is None:
         raise ValueError("brak wiersza RAZEM w zestawieniu `ksiegi obroty`")
-    return {"wiersze": wiersze, "razem": razem}
+    liczba = len(razem)
+    for konto, kwoty in wiersze.items():
+        if len(kwoty) != liczba:
+            raise ValueError(f"konto {konto} ma {len(kwoty)} kwot, RAZEM ma {liczba}")
+    return {"kolumny": list(ETYKIETY_ZESTAWIENIA[:liczba]), "wiersze": wiersze, "razem": razem}
 
 
 def stan_ksiag_cli(
@@ -161,8 +190,11 @@ def stan_ksiag_cli(
     """Odczyt stanu ksiąg przez CLI wersji, której interpreter to `python`.
 
     JDG: `kpir status` (przychód i koszty miesięczne, z których liczy się narastająco).
-    Spółka: `ksiegi obroty` dla okresu obrotowego. Wynik niesie kod wyjścia, żeby odmowa
-    CLI była widoczna, a nie cicho zamieniona na pusty wynik."""
+    Spółka: `ksiegi obroty` dla okresu obrotowego.
+
+    Kod wyjścia sprawdzany jest PRZED parsowaniem. Odmowa CLI (np. `obroty` z niezgodnym
+    zestawieniem, błąd bazy) wraca jako `blad` z kodem i końcówką stderr, a nie jako wyjątek
+    parsera. Wynik zawsze ma klucze `rc`, `dane`, `blad`; `blad` to None tylko przy sukcesie."""
     if podmiot == "jdg":
         argv = ["kpir", "status", "--rok", str(ROK)]
     elif podmiot == "spolka":
@@ -182,8 +214,22 @@ def stan_ksiag_cli(
         encoding="utf-8",
         check=False,
     )
-    dane = parsuj_stan_kpir(wynik.stdout) if podmiot == "jdg" else parsuj_obroty(wynik.stdout)
-    return {"rc": wynik.returncode, "dane": dane, "stderr": wynik.stderr[-2000:]}
+    if wynik.returncode != 0:
+        return {
+            "rc": wynik.returncode,
+            "dane": None,
+            "blad": f"CLI `{' '.join(argv)}` zwraca kod {wynik.returncode}; stderr: {_ogon(wynik.stderr)}; "
+            f"stdout: {_ogon(wynik.stdout)}",
+        }
+    try:
+        dane = parsuj_stan_kpir(wynik.stdout) if podmiot == "jdg" else parsuj_obroty(wynik.stdout)
+    except ValueError as exc:
+        return {
+            "rc": 0,
+            "dane": None,
+            "blad": f"nie da się odczytać wyjścia `{' '.join(argv)}`: {exc}; stdout: {_ogon(wynik.stdout)}",
+        }
+    return {"rc": 0, "dane": dane, "blad": None}
 
 
 def zapisz_json(sciezka: Path, dane: object) -> None:
