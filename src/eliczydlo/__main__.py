@@ -13796,6 +13796,13 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
     if not pesel:
         print("BŁĄD: podaj PESEL na wejściu standardowym (jedna linia).")
         return 1
+    # Program nie zgaduje: bez jawnego wyboru PIT-2 i art. 31c odmowa przed otwarciem bazy.
+    if args.pit2 == "tak" and args.pit2_platnikow is None:
+        print("BŁĄD: przy --pit2 tak podaj --pit2-platnikow 1, 2 albo 3 (1/12, 1/24 albo 1/36).")
+        return 1
+    if args.wniosek_31c is None:
+        print("BŁĄD: podaj --wniosek-31c tak albo nie (wniosek o niepobieranie zaliczek, art. 31c).")
+        return 1
     cfg, conn = _otworz_baze(args)
     try:
         nowy_id = polecenia.zapisz_umowe_placowa(
@@ -13812,7 +13819,7 @@ def _polecenie_place_umowa_dodaj(args: argparse.Namespace) -> int:
             kod_tytulu=args.kod,
             kup=args.kup,
             pit2=args.pit2 == "tak",
-            pit2_platnikow=args.pit2_platnikow,
+            pit2_platnikow=1 if args.pit2_platnikow is None else args.pit2_platnikow,
             wniosek_31c=args.wniosek_31c == "tak",
             ppk=args.ppk,
             ppk_rezygnacja_tekst=args.ppk_rezygnacja,
@@ -21225,12 +21232,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
     )
     place_umowa_dodaj.add_argument("--pit2", required=True, choices=["tak", "nie"])
     place_umowa_dodaj.add_argument(
-        "--pit2-platnikow", type=int, default=1, choices=[1, 2, 3],
-        help="ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36); bez PIT-2 zostaw 1",
+        "--pit2-platnikow", type=int, default=None, choices=[1, 2, 3],
+        help="przy --pit2 tak wymagane: ilu płatników obejmuje oświadczenie PIT-2 (1/12, 1/24 albo 1/36)",
     )
     place_umowa_dodaj.add_argument(
-        "--wniosek-31c", default="nie", choices=["tak", "nie"],
-        help="wniosek o niepobieranie zaliczek (art. 31c ustawy o PIT) w tym roku",
+        "--wniosek-31c", default=None, choices=["tak", "nie"],
+        help="wymagane: wniosek o niepobieranie zaliczek (art. 31c ustawy o PIT) w tym roku",
     )
     place_umowa_dodaj.add_argument(
         "--zarzad-inny-platnik", default=None, choices=["tak", "nie"],
