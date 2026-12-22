@@ -260,6 +260,16 @@ def test_szablon_pozycje_wymagaja_ksztaltu_formularza(conn):
     assert [w["cena_netto"] for w in szablon.pozycje] == ["3000.00", "150,00"]
 
 
+@pytest.mark.parametrize("stawka", ["np I", "0 WDT"])
+def test_szablon_odmawia_stawki_z_pytaniem_ktorego_szablon_nie_niesie(conn, stawka):
+    """np I pyta, czy nabywca rozlicza podatek, a 0 WDT, czy wystawiający jest pośrednikiem. Szablon nie
+    ma na to pól, więc plan z niego odmówiłby przy każdym terminie. Odmowa przy zapisie szablonu, bez zapisu.
+    Bez poprawki szablon z tą stawką przechodzi i zapisuje się."""
+    with pytest.raises(ValueError, match="Pozycja 2 szablonu: stawka"):
+        _szablon(conn, pozycje=(_wiersz(), _wiersz(nazwa="Eksport", stawka=stawka)))
+    assert conn.execute("SELECT count(*) FROM szablon_cykliczny").fetchone()[0] == 0
+
+
 @pytest.mark.parametrize("ilosc", ["0", "-1", "-0,5"])
 def test_szablon_odmawia_ilosci_zero_i_ujemnej_z_numerem_pozycji(conn, ilosc):
     """Ilość 0 albo ujemna to odmowa usługi z numerem wiersza; szablon nie trafia do bazy."""
