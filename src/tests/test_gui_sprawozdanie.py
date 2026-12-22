@@ -622,6 +622,69 @@ def test_eksport_xml_z_okna_zapisuje_plik_przechodzacy_schemat(qtbot, tmp_path, 
     ) == [(1,)]
 
 
+def test_zmiana_okresu_czysci_kurs_tabele_i_wynik(qtbot, dwie_formy, pomost_zadan, monkeypatch):
+    """Zmiana okresu czyści kurs NBP wpisany dla poprzedniego okresu oraz tabele i wynik netto. Czyszczenie
+    jest synchroniczne, więc nie zależy od tego, czy nowy okres się wczyta. Bez niego kurs z 2027 i kwoty z
+    2027 zostają na ekranie, a przy odmowie nowego okresu pokazują się jako wynik 2026.
+
+    MUTACJA-DOWOD: usunięcie `self._kurs_eur.clear()` albo `self._wyczysc_wynik()` z `_okres_zmieniony` czerwieni
+    asercje po `setCurrentIndex`."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    conn = db.polacz(spolka.sciezka_bazy)
+    try:
+        uslugi_ksiegi.otworz_okres_obrotowy(
+            conn,
+            kontekst=kontekst_testowy(reason="drugi okres", nip=NIP_SPOLKA),
+            nazwa="2026",
+            data_od=date(2026, 1, 1),
+            data_do=date(2026, 12, 31),
+        )
+    finally:
+        conn.close()
+
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        bledy: list[str] = []
+        monkeypatch.setattr(sprawozdanie_modul, "pokaz_blad_domenowy", lambda _rodzic, wyjatek: bledy.append(str(wyjatek)))
+        _wczytaj_okresy(qtbot, pomost_zadan, ekran)
+        qtbot.waitUntil(lambda: ekran._dane is not None, timeout=10000)
+        assert ekran._tabela_rzis.rowCount() > 0
+        assert ekran._etykieta_wynik.text() != ""
+
+        assert ekran._wybor_okresu.count() == 2
+        ekran._kurs_eur.setText("4,3100")
+        inny = 1 - ekran._wybor_okresu.currentIndex()
+        ekran._wybor_okresu.setCurrentIndex(inny)
+
+        assert ekran._kurs_eur.text() == ""
+        assert ekran._etykieta_wynik.text() == ""
+        for tabela in (ekran._tabela_aktywa, ekran._tabela_pasywa, ekran._tabela_rzis):
+            assert tabela.rowCount() == 0
+        qtbot.waitUntil(lambda: ekran._zaslona.isHidden(), timeout=10000)
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_zmiana_podmiotu_czysci_kurs_eur(qtbot, dwie_formy, pomost_zadan):
+    """Kurs NBP wpisany dla jednego podmiotu nie zostaje w polu po przełączeniu na drugi."""
+    _jdg, spolka = dwie_formy
+    _zasiej_sprawozdanie(spolka.sciezka_bazy)
+    okno, watek = _okno(qtbot, pomost_zadan, spolka)
+    try:
+        ekran = okno._ekran_sprawozdanie
+        assert ekran is not None
+        ekran._kurs_eur.setText("4,3100")
+        ekran._podmiot_zmieniony("podmiot-drugi")
+        assert ekran._kurs_eur.text() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
 def test_dokumentacja_polityki_zapisuje_plik_w_ksiegach_roku(
     qtbot, dwie_formy, pomost_zadan
 ):
