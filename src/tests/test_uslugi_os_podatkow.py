@@ -1035,6 +1035,20 @@ def test_dochod_osi_za_zamkniety_rok_rowny_silnikowi_zaliczki(tmp_path, conn):
     assert silnik.dochod_narastajaco == Decimal("260328.81")
 
 
+def test_nieoplacona_skladka_nie_zmniejsza_dochodu_osi_skali(tmp_path, conn):
+    # Ta sama kartoteka co wyżej (1 788,29 zł za miesiąc), ale bez wpłaty za marzec (`pominiete_miesiace`).
+    # Odlicza się zapłacone: 2 × 1 788,29 = 3 576,58 zł. Dochód 3 × 20 000,00 − 3 576,58 = 56 423,42 zł,
+    # a po zaokrągleniu do pełnych złotych 56 423 zł. Przed poprawką odejmowała się składka należna za marzec
+    # i pozycja pokazywała 54 635 zł (zaliczka PIT liczy tak samo jak teraz).
+    _rok_skala(conn, przychod="20000.00")
+    _wyczysc_kartoteke(conn)
+    zasiej_zus_wlasciciela(conn, rok=ROK, pominiete_miesiace=(3,))
+
+    skala = _pozycja(os_podatkow.os_podatkow(_cfg(tmp_path), conn, ROK, dzisiaj=DZISIAJ), "skali")
+
+    assert skala.uzycie == Decimal("56423.00")
+
+
 def test_skladki_preferencyjne_z_kartoteki_nie_odmawiaja_osi_skali(tmp_path, conn):
     # Przedsiębiorca na składkach preferencyjnych (05 70, podstawa 1 441,80 zł) nie ma zbiegu 05 10,
     # więc bramka zbiegu nie może odmawiać mu pozycji dochodowych. Składka za miesiąc z kartoteki:

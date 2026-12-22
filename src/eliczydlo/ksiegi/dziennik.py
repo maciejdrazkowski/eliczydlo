@@ -433,6 +433,32 @@ def _zwolnij_miesiac_odpisu(conn: sqlite3.Connection, dekret_id: int) -> None:
         )
 
 
+def _zwolnij_ruch_zaliczki_z_wyciagu(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu zwrotu albo dopłaty zdejmuje jego wiersz z `zaliczka_ruch_wyciagu`, w tej samej transakcji.
+
+    Pozycja wyciągu wiąże się z zaliczką tylko tym wierszem. Bez zdjęcia zostałaby „już zaksięgowana” na
+    zawsze, a nadpłata liczyłaby ruch, który storno już zdjęło z kont. Ślad zostaje w dzienniku zdarzeń.
+    """
+    wiersze = conn.execute(
+        "SELECT pozycja_id, faktura_id, rodzaj, kwota_grosze FROM zaliczka_ruch_wyciagu WHERE dekret_id = ?",
+        (dekret_id,),
+    ).fetchall()
+    for pozycja_id, faktura_id, rodzaj, kwota_grosze in wiersze:
+        conn.execute("DELETE FROM zaliczka_ruch_wyciagu WHERE pozycja_id = ?", (pozycja_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="zaliczka_ruch_wyciagu_storno",
+            encja="wyciag_pozycja",
+            encja_id=pozycja_id,
+            dane_przed={
+                "dekret_id": dekret_id,
+                "faktura_id": faktura_id,
+                "rodzaj": rodzaj,
+                "kwota": str((Decimal(kwota_grosze) / 100).quantize(Decimal("0.01"))),
+            },
+        )
+
+
 def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
     """Storno dekretu odpisu zdejmuje nkup z limitu samochodu, który ten dekret wywołał.
 
@@ -466,6 +492,28 @@ def _zwolnij_nkup_z_limitu(conn: sqlite3.Connection, dekret_id: int) -> None:
                 "podstawa_prawna": podstawa_prawna,
                 "dekret_id": dekret_id,
             },
+        )
+
+
+def _odepnij_liste_plac(conn: sqlite3.Connection, dekret_id: int) -> None:
+    """Storno dekretu listy płac odpina ten dekret od listy, w tej samej transakcji.
+
+    Lista wiąże się z dekretem przez `lista_plac.dekret_id` i to wiązanie jest jedynym, co ją
+    uznaje za zaksięgowaną (`place.czy_zaksiegowana`). Po stornie koszt wypada z ksiąg, więc
+    zostawione wiązanie odmawiałoby ponownego zaksięgowania listy. Lista wraca do stanu
+    zatwierdzonej, a ślad zostaje w dzienniku zdarzeń.
+    """
+    for wiersz in conn.execute(
+        "SELECT id FROM lista_plac WHERE dekret_id = ?", (dekret_id,)
+    ).fetchall():
+        lista_id = int(wiersz[0])
+        conn.execute("UPDATE lista_plac SET dekret_id = NULL WHERE id = ?", (lista_id,))
+        core_dziennik.zapisz(
+            conn,
+            operacja="odpiecie_dekretu_listy",
+            encja="lista_plac",
+            encja_id=lista_id,
+            dane_przed={"dekret_id": dekret_id},
         )
 
 
@@ -608,6 +656,12 @@ def stornuj_czerwonym(
                 f"Dekret {dekret_id} jest już stornowany. Drugie storno "
                 "zdjęłoby z kont kwoty, których tam nie ma.", kod="ksiegi.dekret_juz_stornowany"
             )
+        if wiersz["storno_do_dekretu_id"] is not None:
+            raise KsiegiError(
+                f"Dekret {dekret_id} jest stornem dekretu {wiersz['storno_do_dekretu_id']}. Storno storna "
+                "przywróciłoby kwoty do ksiąg i zostawiło dokument bez czynnego dekretu. Pomyłkę "
+                "poprawia się przez ponowne zaksięgowanie dokumentu.", kod="ksiegi.storno_storna"
+            )
 
         pierwotne = pozycje_dekretu(conn, dekret_id)
         odwrotne = [
@@ -652,6 +706,8 @@ def stornuj_czerwonym(
         )
         _zwolnij_miesiac_odpisu(conn, dekret_id)
         _zwolnij_nkup_z_limitu(conn, dekret_id)
+        _odepnij_liste_plac(conn, dekret_id)
+        _zwolnij_ruch_zaliczki_z_wyciagu(conn, dekret_id)
         core_dziennik.zapisz(
             conn,
             operacja="storno_czerwone",

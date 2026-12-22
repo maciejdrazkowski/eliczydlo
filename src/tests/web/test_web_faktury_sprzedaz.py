@@ -550,11 +550,12 @@ def test_usuniecie_raportu_kasy_zdejmuje_wiersz_i_zostawia_slad(
 
 @pokrywa_mutacje("storno_raportu_kasy")
 @JDG
-def test_storno_raportu_kasy_wpisuje_ujemny_ro_w_miesiacu_storna(
+def test_storno_raportu_kasy_wpisuje_ujemny_ro_w_miesiacu_raportu(
     klient, csrf_sesji, ustawienia, baza_ksiegowa, forma_prawna
 ):
     """RO 1230,00 zł brutto na 23 % (netto 1000,00, VAT 230,00) storno z 11.12.2026 to RO/2026/0002 z kwotami
-    ze znakiem minus: K_19 −1000,00, K_20 −230,00. Oryginał zostaje w rejestrze, a numer storna idzie z roku storna."""
+    ze znakiem minus: K_19 −1000,00, K_20 −230,00, w miesiącu raportu (2026-12). Oryginał zostaje w rejestrze,
+    a numer storna idzie z roku storna."""
     klient.post(
         "/faktury-sprzedaz/raport-kasy",
         data={**_podstawa(csrf_sesji), "data_raportu": "2026-12-10", "brutto": "1230,00", "stawka": "23"},

@@ -297,3 +297,33 @@ def test_rozstrzygnij_zaplata_z_rachunku_pln_bierze_kwote_waluty_z_cli(repo, cap
         conn.close()
     assert kwota == ("90.00",)
     assert [Decimal(w[0]) for w in wpisy] == [Decimal("3.60")]
+
+
+def test_bez_daty_zlecenia_wypisuje_zaplate_a_ustaw_zlecenie_ja_zdejmuje(repo, capsys, tmp_path):
+    """`bank bez-daty-zlecenia` wypisuje zapłatę za fakturę zakupu dopasowaną bez daty zlecenia. Po
+    `bank zlecenie` lista jest pusta. Ten sam odczyt i ta sama usługa co okno i strona."""
+    from tests.test_bank_zaplata_mpp import _platnosc, _zakup
+
+    assert _uruchom(repo, "bank", "rachunek", "dodaj", "--waluta", "PLN", "--nazwa", "Firma Testowa", "--iban", _IBAN) == 0
+    cfg = core_config.wczytaj(sciezka_config=repo / "config.toml")
+    conn = db.polacz(cfg.sciezka("baza_danych"))
+    try:
+        faktura_id = _zakup(conn, tmp_path, numer="FZ-BEZ", data="2027-01-04")
+        pozycja_id = _platnosc(conn, data="2027-01-05")
+    finally:
+        conn.close()
+    assert _uruchom(repo, "bank", "rozstrzygnij", "--pozycja", str(pozycja_id), "--faktura-zakup", str(faktura_id), "--mpp", "nie") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "bank", "bez-daty-zlecenia") == 0
+
+    wyjscie = capsys.readouterr().out
+    assert f"pozycja #{pozycja_id} z 2027-01-05" in wyjscie
+    assert f"faktura zakupu #{faktura_id}" in wyjscie
+    assert "bank zlecenie --pozycja N --data RRRR-MM-DD" in wyjscie
+
+    assert _uruchom(repo, "bank", "zlecenie", "--pozycja", str(pozycja_id), "--data", "2027-01-04") == 0
+    capsys.readouterr()
+
+    assert _uruchom(repo, "bank", "bez-daty-zlecenia") == 0
+    assert capsys.readouterr().out.startswith("Brak zapłat za faktury zakupu bez daty zlecenia przelewu.")

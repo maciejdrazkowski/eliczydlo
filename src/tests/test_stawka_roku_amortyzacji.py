@@ -407,6 +407,27 @@ def test_powrot_do_stawki_z_wykazu_usuwa_zapisana_zmiane(conn, cfg_jdg):
 # --- reguły zmiany bez bazy (plan liniowy i walidator) ---
 
 
+def test_awaria_dziennika_nie_zostawia_zapisanej_stawki(conn, cfg_jdg, monkeypatch):
+    # Zapis stawki i wpis w dzienniku idą jedną transakcją (`zmien_stawke_roku`): awaria dziennika cofa też stawkę.
+    from eliczydlo.core import dziennik as core_dziennik
+
+    srodek_id = _maszyna(conn)
+    oryginalny_zapisz = core_dziennik.zapisz
+
+    def zapisz_z_awaria(*args, **kwargs):
+        if kwargs.get("operacja") == "zmiana_stawki_amortyzacji_na_rok":
+            raise OSError("dziennik niedostępny")
+        return oryginalny_zapisz(*args, **kwargs)
+
+    monkeypatch.setattr(core_dziennik, "zapisz", zapisz_z_awaria)
+    with pytest.raises(OSError):
+        _zmien(cfg_jdg, conn, srodek_id, 2027, "0.20", podstawa="szybki_postep")
+
+    assert conn.execute(
+        "SELECT COUNT(*) FROM srodek_stawka_roku WHERE srodek_trwaly_id = ?", (srodek_id,)
+    ).fetchone()[0] == 0
+
+
 def test_rozklad_liniowy_bez_zmian_jak_dotad():
     # Bez wpisów na rok plan to rata wartość × stawka / 12, reszta w ostatniej racie.
     plan = amortyzacja_stawki.rozklad_liniowy(Decimal("100"), Decimal("0.1"), {}, 2026, 1)

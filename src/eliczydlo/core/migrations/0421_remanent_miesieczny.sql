@@ -20,19 +20,3 @@ BEGIN
        SET entity_id = (SELECT entity_id FROM podmiot)
      WHERE rowid = NEW.rowid;
 END;
-
--- Nadwyżka z 0321 też musi nieść znacznik podmiotu, inaczej test kompletności znaczników (test_core_podmiot)
--- pada i wiersz nie ma pochodzenia. Ten sam wzorzec co w migracji 0016.
-ALTER TABLE jpk_nadwyzka_otwarcia ADD COLUMN entity_id TEXT NOT NULL DEFAULT '';
-
--- Wiersze sprzed tej migracji dostają znacznik jednorazowo: wyzwalacz działa tylko przy wstawieniu.
-UPDATE jpk_nadwyzka_otwarcia SET entity_id = (SELECT entity_id FROM podmiot) WHERE entity_id = '' AND EXISTS (SELECT 1 FROM podmiot);
-
-CREATE TRIGGER IF NOT EXISTS trg_jpk_nadwyzka_otwarcia_entity_id
-AFTER INSERT ON jpk_nadwyzka_otwarcia
-WHEN NEW.entity_id = '' AND EXISTS (SELECT 1 FROM podmiot)
-BEGIN
-    UPDATE jpk_nadwyzka_otwarcia
-       SET entity_id = (SELECT entity_id FROM podmiot)
-     WHERE rowid = NEW.rowid;
-END;

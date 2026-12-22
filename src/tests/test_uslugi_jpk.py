@@ -91,6 +91,12 @@ def conn(tmp_path):
     polaczenie = db.polacz(tmp_path / "test.db")
     db.migruj(polaczenie)
     oznacz_podmiot(polaczenie)
+    # Limit VAT roku 2026 wymaga potwierdzonego kursu (art. 2 pkt 25 ustawy o VAT): 2 000 000 euro × 4,2000 = 8 400 000 zł.
+    polaczenie.execute(
+        "INSERT INTO maly_podatnik_kurs (rok, dzien_kursu, kurs, tabela, data_publikacji) "
+        "VALUES (2026, '2025-10-01', '4.2000', '193/A/NBP/2025', '2025-10-01')"
+    )
+    polaczenie.commit()
     # Profil VAT miesięczny od 1.01.2026: bramka JPK_V7M odmawia bez metody z okresu
     # (art. 99 ust. 2 i 3). Testy V7K zamykają ten profil `zaplanuj_zmiane`.
     oznacz_profil_vat(polaczenie)
@@ -213,7 +219,10 @@ def _mock_handler_nie_wolno(request: httpx.Request) -> httpx.Response:
 
 
 def _mock_handler_zerwane_polaczenie(request: httpx.Request) -> httpx.Response:
-    raise httpx.ConnectTimeout("połączenie zerwane w trakcie żądania", request=request)
+    """Zerwanie na FinishUpload: wcześniej deklaracja na pewno nie jest zgłoszona i próba zamyka się sama."""
+    if request.url.path == "/api/Storage/FinishUpload":
+        raise httpx.ConnectTimeout("połączenie zerwane w trakcie żądania", request=request)
+    return _mock_handler_sukces(request)
 
 
 def _proby(conn: sqlite3.Connection) -> list[sqlite3.Row]:
@@ -580,9 +589,11 @@ def test_awaria_http_zostawia_probe_otwarta_ze_szczegolami_bledu(tmp_path, conn,
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
 
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_zerwane_polaczenie)) as client:
-        with pytest.raises(httpx.ConnectTimeout):
+        with pytest.raises(VatJpkError) as blad:
             uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="test", client=client, kontekst=kontekst)
 
+    assert blad.value.kod == uslugi_jpk.KOD_WYNIK_NIEZNANY
+    assert isinstance(blad.value.__cause__, httpx.ConnectTimeout)
     proby = _proby(conn)
     assert len(proby) == 1
     assert proby[0]["zakonczono_ts"] is None
@@ -891,24 +902,25 @@ def _mock_handler_init_status(kod_http: int, cialo: dict | None, tekst: str | No
 
 
 @pytest.mark.parametrize(
-    ("kod_http", "cialo", "tekst", "zamknieta", "kod_bledu"),
+    ("kod_http", "cialo", "tekst", "kod_bledu", "wiersz_odrzucenia", "fragment"),
     [
-        # Jawna odmowa z kodem bramki (4xx, JSON z Code): decyzja, próba zamknięta.
-        (400, {"Code": 20001, "Message": "Metadane odrzucone"}, None, True, "jpk.bramka.odrzucenie"),
-        # 5xx z JSON-em i kodem: awaria serwera, nie decyzja o dokumencie, próba otwarta.
-        (503, {"Code": 50301, "Message": "Przeci\u0105\u017cenie"}, None, False, "jpk.bramka"),
-        # 5xx bez JSON-a: nie decyzja, próba otwarta.
-        (500, None, "Internal error", False, "jpk.bramka"),
+        # Jawna odmowa z kodem bramki (4xx, JSON z Code): decyzja, próba zamknięta z wierszem 'odrzucone'.
+        (400, {"Code": 20001, "Message": "Metadane odrzucone"}, None, "jpk.bramka.odrzucenie", True, "Metadane odrzucone"),
+        # 5xx z JSON-em i kodem przed FinishUpload: deklaracja nie doszła do domknięcia, próba zamknięta bez wiersza.
+        (503, {"Code": 50301, "Message": "Przeci\u0105\u017cenie"}, None, "jpk.bramka.nie_zgloszono", False, "InitUpload"),
+        # 5xx bez JSON-a przed FinishUpload: jak wyżej, bez wiersza rejestru.
+        (500, None, "Internal error", "jpk.bramka.nie_zgloszono", False, "InitUpload"),
     ],
-    ids=["4xx-z-kodem-zamyka", "5xx-z-kodem-otwiera", "5xx-bez-json-otwiera"],
+    ids=["4xx-z-kodem-odrzuca", "5xx-z-kodem-nie-zgloszono", "5xx-bez-json-nie-zgloszono"],
 )
 @pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
 def test_odpowiedz_bramki_rozstrzyga_probe_wedlug_decyzji(
-    tmp_path, conn, kontekst, kod_http, cialo, tekst, zamknieta, kod_bledu, rodzaj
+    tmp_path, conn, kontekst, kod_http, cialo, tekst, kod_bledu, wiersz_odrzucenia, fragment, rodzaj
 ):
-    """Tylko jawna odmowa bramki (4xx z kodem) zamyka próbę jako odrzuconą i
-    zapisuje treść odpowiedzi. 5xx i odpowiedź bez JSON-a zostawiają próbę otwartą,
-    bo deklaracja mogła dojść. Ta sama reguła dla V7M i V7K (C205#11)."""
+    """Jawna odmowa bramki (4xx z kodem) zamyka próbę jako odrzuconą i dokłada wiersz rejestru.
+    Błąd InitUpload przed FinishUpload (5xx, odpowiedź bez JSON-a) też zamyka próbę, bo deklaracja
+    nie została zgłoszona, ale bez wiersza 'odrzucone': to nie była decyzja urzędu. Ta sama reguła
+    dla V7M i V7K."""
     okres, tabela_proby, tabela_wysylki, _ = _DROGI_DOPYTANIA[rodzaj]
     cfg = _przygotuj_droge(rodzaj, tmp_path, conn, kontekst)
 
@@ -919,15 +931,11 @@ def test_odpowiedz_bramki_rozstrzyga_probe_wedlug_decyzji(
     assert blad.value.kod == kod_bledu
     proby = _proby_rodzaju(conn, rodzaj)
     assert len(proby) == 1
-    assert conn.execute(f"SELECT COUNT(*) FROM {tabela_wysylki}").fetchone()[0] == (1 if zamknieta else 0)
-    if zamknieta:
-        assert proby[0]["zakonczono_ts"] is not None
-        assert proby[0]["wynik"] == "odrzucone"
-        assert "Metadane odrzucone" in proby[0]["szczegoly"]
-        assert uslugi_jpk.nierozstrzygnieta_proba(conn, okres, "test", tabela=tabela_proby) is None
-    else:
-        assert proby[0]["zakonczono_ts"] is None
-        assert uslugi_jpk.nierozstrzygnieta_proba(conn, okres, "test", tabela=tabela_proby) is not None
+    assert conn.execute(f"SELECT COUNT(*) FROM {tabela_wysylki}").fetchone()[0] == (1 if wiersz_odrzucenia else 0)
+    assert proby[0]["zakonczono_ts"] is not None
+    assert proby[0]["wynik"] == "odrzucone"
+    assert fragment in proby[0]["szczegoly"]
+    assert uslugi_jpk.nierozstrzygnieta_proba(conn, okres, "test", tabela=tabela_proby) is None
 
 
 @pytest.mark.parametrize(
@@ -1459,8 +1467,8 @@ def test_brak_kwoty_przychodu_odmawia_przed_wierszem_proby(tmp_path, conn, konte
 
 @pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
 def test_numer_referencyjny_zostaje_w_probie_gdy_wysylka_przerwie_sie(tmp_path, conn, kontekst, rodzaj):
-    """C205#7: bramka przyjmuje otwarcie sesji (InitUpload z numerem), a magazyn odrzuca część
-    (Put Blob 500). Próba zostaje otwarta, a numer referencyjny jest w jej wierszu, nie tylko w
+    """C205#7: bramka przyjmuje otwarcie sesji (InitUpload z numerem) i część, a FinishUpload
+    odpowiada 500. Próba zostaje otwarta, a numer referencyjny jest w jej wierszu, nie tylko w
     treści błędu: po nim da się dopytać bramkę. Odpowiedź 500 to `jpk.bramka`, nie odrzucenie."""
     cfg = _cfg(tmp_path)
     if rodzaj == "v7m":
@@ -1481,14 +1489,16 @@ def test_numer_referencyjny_zostaje_w_probie_gdy_wysylka_przerwie_sie(tmp_path, 
                 cfg, conn, "2026-10", srodowisko="test", client=client, kontekst=kontekst
             )
 
-    def _magazyn_pada(request: httpx.Request) -> httpx.Response:
+    def _domkniecie_pada(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/Storage/InitUploadSigned":
             return _odpowiedz_init()
         if request.url.path.endswith(".zip"):
-            return httpx.Response(500, text="magazyn niedostępny")
+            return httpx.Response(201)
+        if request.url.path == "/api/Storage/FinishUpload":
+            return httpx.Response(500, text="bramka niedostępna")
         raise AssertionError(f"nieoczekiwane żądanie: {request.method} {request.url}")
 
-    with httpx.Client(transport=httpx.MockTransport(_magazyn_pada)) as client:
+    with httpx.Client(transport=httpx.MockTransport(_domkniecie_pada)) as client:
         with pytest.raises(VatJpkError) as info:
             wyslij(client)
 
@@ -1501,6 +1511,7 @@ def test_numer_referencyjny_zostaje_w_probie_gdy_wysylka_przerwie_sie(tmp_path, 
     ("kod", "zamknieta", "wiersz_odrzucenia"),
     [
         (jpk_bramka.KOD_BRAMKA, False, False),
+        (jpk_bramka.KOD_NIE_ZGLOSZONO, True, False),
         (jpk_bramka.KOD_PROXY_ODMOWA, True, False),
         (jpk_bramka.KOD_ODRZUCENIE, True, True),
     ],
@@ -1716,7 +1727,7 @@ def test_zamkniecie_przyjetej_proby_zapisuje_wysylke_i_blokuje_ponowna_wysylke(t
     xml_pierwotny = sciezka.read_bytes()
     skrot = hashlib.sha256(xml_pierwotny).hexdigest()
     with httpx.Client(transport=httpx.MockTransport(_mock_handler_zerwane_polaczenie)) as client:
-        with pytest.raises(httpx.ConnectTimeout):
+        with pytest.raises(VatJpkError, match="ConnectTimeout"):
             uslugi_jpk.wyslij_v7m_i_zapisz(
                 cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst
             )
@@ -1841,6 +1852,151 @@ def test_zamknij_probe_odrzucona_w_v7k_nie_ma_numeru(tmp_path, conn, kontekst):
         "SELECT encja FROM dziennik_zdarzen WHERE operacja = 'jpk_proba_zamknieta_recznie'"
     ).fetchone()
     assert encja[0] == "proba_wysylki_jpk_v7k"
+# --- dopytanie o status po numerze referencyjnym (uwaga C033#3) ---
+
+_UPO_DOPYTANIE = "<UPO>dopytanie</UPO>"
+
+
+def _klient_statusu(odpowiedz: httpx.Response | None = None, wyjatek: Exception | None = None) -> httpx.Client:
+    """Atrapa bramki dla dopytania: odpowiada na Status zadaną odpowiedzią albo rzuca zadany wyjątek.
+    Każde inne żądanie to błąd testu: dopytanie nie składa deklaracji ponownie."""
+
+    def obsluz(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/api/Storage/Status/"):
+            if wyjatek is not None:
+                raise wyjatek
+            assert odpowiedz is not None
+            return odpowiedz
+        raise AssertionError(f"dopytanie wysłało niedozwolone żądanie: {request.method} {request.url}")
+
+    return httpx.Client(transport=httpx.MockTransport(obsluz))
+
+
+def _wstaw_probe_v7m(conn: sqlite3.Connection, numer: str | None, *, skrot: str | None = None) -> None:
+    """Otwarta próba złożenia pierwotnego, z danymi pliku zapisanymi jak przy wysyłce."""
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, numer_referencyjny, sufiks_korekty, "
+        "skrot_pliku) VALUES ('2026-08', 'test', 'dane_autoryzujace', ?, '', ?)",
+        (numer, skrot),
+    )
+    conn.commit()
+
+
+def test_dopytanie_przyjecia_zapisuje_wysylke_i_zamyka_probe(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    plik = _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    skrot = hashlib.sha256(plik.read_bytes()).hexdigest()
+    _wstaw_probe_v7m(conn, "REF-DOPYTANIE", skrot=skrot)
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_DOPYTANIE}))
+
+    wynik = uslugi_jpk.dopytaj_status_wysylki(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert wynik.status == "przetworzone"
+    assert wynik.sciezka_upo is not None
+    assert wynik.sciezka_upo.read_bytes() == _UPO_DOPYTANIE.encode()
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [
+        ("przetworzone", 1)
+    ]
+    assert [tuple(r) for r in conn.execute("SELECT status, numer_referencyjny FROM jpk_v7m_wysylka").fetchall()] == [
+        ("przetworzone", "REF-DOPYTANIE")
+    ]
+    # Skrót wysłanego pliku przechodzi z próby do rejestru: nie pozwoli wysłać go drugi raz.
+    assert conn.execute("SELECT skrot_pliku FROM jpk_v7m_wysylka").fetchone()[0] == skrot
+
+
+def test_dopytanie_odmowy_zamyka_probe_jako_odrzucona(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wstaw_probe_v7m(conn, "REF-DOPYTANIE")
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 400, "Description": "Błąd walidacji", "Details": "P_14", "Upo": ""}))
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.dopytaj_status_wysylki(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert blad.value.kod == "jpk.bramka.odrzucenie"
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [
+        ("odrzucone", 1)
+    ]
+    assert [tuple(r) for r in conn.execute("SELECT status FROM jpk_v7m_wysylka").fetchall()] == [("odrzucone",)]
+
+
+def test_dopytanie_w_toku_zostawia_probe_otwarta(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wstaw_probe_v7m(conn, "REF-DOPYTANIE")
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 120, "Description": "Weryfikacja", "Details": "", "Upo": ""}))
+
+    with pytest.raises(TimeoutError, match="wciąż przetwarza"):
+        uslugi_jpk.dopytaj_status_wysylki(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [
+        (None, 0)
+    ]
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+def test_dopytanie_300_zostawia_probe_otwarta_bez_wiersza_odrzucone(tmp_path, conn, kontekst):
+    """Status 300 (nieprawidłowy numer referencyjny) nie jest odmową deklaracji (uwaga C033#5):
+    próba zostaje nierozstrzygnięta, bez `wynik` i bez wiersza 'odrzucone' w rejestrze złożeń."""
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wstaw_probe_v7m(conn, "REF-DOPYTANIE")
+    klient = _klient_statusu(
+        httpx.Response(400, json={"Code": 300, "Description": "Nieprawidłowy numer referencyjny", "Details": "", "Upo": ""})
+    )
+
+    with pytest.raises(TimeoutError, match="Status 300"):
+        uslugi_jpk.dopytaj_status_wysylki(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [
+        (None, 0)
+    ]
+    assert conn.execute("SELECT COUNT(*) FROM jpk_v7m_wysylka").fetchone()[0] == 0
+
+
+def test_dopytanie_bez_numeru_odmawia_bez_pytania_bramki(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    _wstaw_deklaracje(conn, tmp_path, "2026-08")
+    _wstaw_probe_v7m(conn, None)
+    klient = _klient_statusu(wyjatek=AssertionError("bramka nie powinna być pytana bez numeru"))
+
+    with pytest.raises(VatJpkError) as blad:
+        uslugi_jpk.dopytaj_status_wysylki(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert blad.value.kod == "jpk.dopytanie_bez_numeru"
+    assert [tuple(r) for r in conn.execute("SELECT zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk").fetchall()] == [(0,)]
+
+
+def test_dopytanie_bez_otwartej_proby_to_odmowa(tmp_path, conn, kontekst):
+    klient = _klient_statusu(wyjatek=AssertionError("bez próby bramka nie jest pytana"))
+
+    with pytest.raises(VatJpkError, match="Nie ma nierozstrzygniętej próby") as blad:
+        uslugi_jpk.dopytaj_status_wysylki(_cfg(tmp_path), conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert blad.value.kod == "jpk.brak_nierozstrzygnietej_proby"
+
+
+def test_dopytanie_v7k_zapisuje_przyjecie_w_rejestrze_kwartalnym(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    conn.execute(
+        "INSERT INTO jpk_v7k_deklaracja (okres, z_deklaracja, sciezka_xml) VALUES ('2026-09', 1, 'JPK_V7K_2026-09.xml')"
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk_v7k (okres, srodowisko, tryb_autoryzacji, numer_referencyjny, sufiks_korekty) "
+        "VALUES ('2026-09', 'test', 'dane_autoryzujace', 'REF-KWARTALNY', '')"
+    )
+    conn.commit()
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_DOPYTANIE}))
+
+    wynik = uslugi_jpk.dopytaj_status_wysylki(cfg, conn, "2026-09", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert wynik.status == "przetworzone"
+    assert [tuple(r) for r in conn.execute("SELECT wynik, zakonczono_ts IS NOT NULL FROM proba_wysylki_jpk_v7k").fetchall()] == [
+        ("przetworzone", 1)
+    ]
+    assert [tuple(r) for r in conn.execute("SELECT okres, status FROM jpk_v7k_wysylka").fetchall()] == [
+        ("2026-09", "przetworzone")
+    ]
 
 
 # --- dopytanie o status po przerwanej wysyłce (C205#7) ---
@@ -1872,10 +2028,10 @@ def _magazyn_bez_wyniku(request: httpx.Request) -> httpx.Response:
 
 
 def _magazyn_odrzuca_przy_statusie(request: httpx.Request) -> httpx.Response:
-    """Bramka odpowiada decyzją odmowną na Status po przerwanej wysyłce (kod 300 w JSON)."""
+    """Bramka odpowiada decyzją odmowną na Status po przerwanej wysyłce (kod 401 w JSON)."""
     if request.url.path.startswith("/api/Storage/Status/"):
         return httpx.Response(
-            400, json={"Code": 300, "Description": "Nieznany numer", "Details": "brak sesji"}
+            400, json={"Code": 401, "Description": "Weryfikacja negatywna", "Details": "brak podpisu"}
         )
     raise AssertionError(f"nieoczekiwane żądanie: {request.method} {request.url}")
 
@@ -1895,7 +2051,7 @@ def _wyslij_przerwana(rodzaj: str, cfg, conn, kontekst, monkeypatch) -> None:
     _bez_czekania_na_bramke(monkeypatch)
     okres = _DROGI_DOPYTANIA[rodzaj][0]
     with httpx.Client(transport=httpx.MockTransport(_magazyn_bez_wyniku)) as client:
-        with pytest.raises(TimeoutError):
+        with pytest.raises(VatJpkError, match="TimeoutError"):
             if rodzaj == "v7m":
                 uslugi_jpk.wyslij_v7m_i_zapisz(
                     cfg, conn, okres, srodowisko="test", client=client, kontekst=kontekst
@@ -1946,7 +2102,7 @@ def test_dopytanie_po_przerwanej_wysylce_zapisuje_przyjecie_i_upo(
 def test_dopytanie_odrzucenia_zamyka_probe_i_zapisuje_wiersz_odrzucone(
     tmp_path, conn, kontekst, monkeypatch, rodzaj
 ):
-    """Bramka odrzuca deklarację (Status 300 w JSON) przy dopytaniu: próba zamyka się jako odrzucona,
+    """Bramka odrzuca deklarację (Status 401 w JSON) przy dopytaniu: próba zamyka się jako odrzucona,
     rejestr złożeń dostaje wiersz 'odrzucone' z treścią odmowy, a UPO nie powstaje. Kod to decyzja
     bramki (`jpk.bramka.odrzucenie`), więc kolejna wysyłka za ten okres jest możliwa."""
     okres, tabela_proby, tabela_wysylki, _ = _DROGI_DOPYTANIA[rodzaj]
@@ -1965,7 +2121,7 @@ def test_dopytanie_odrzucenia_zamyka_probe_i_zapisuje_wiersz_odrzucone(
     wysylka = conn.execute(f"SELECT status, komunikat_bledu FROM {tabela_wysylki}").fetchall()
     assert len(wysylka) == 1
     assert wysylka[0][0] == "odrzucone"
-    assert "Status 300" in wysylka[0][1] and "brak sesji" in wysylka[0][1]
+    assert "Status 401" in wysylka[0][1] and "brak podpisu" in wysylka[0][1]
     assert conn.execute(
         "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = ?",
         (f"wysylka_jpk_{rodzaj}.odrzucona",),
@@ -2268,7 +2424,7 @@ def test_po_zamknieciu_probe_z_numerem_generator_daje_korekte_i_wysylka_ja_przep
     cfg = _cfg(tmp_path)
     _wstaw_deklaracje(conn, tmp_path, "2026-08")
     with httpx.Client(transport=httpx.MockTransport(_magazyn_bez_wyniku)) as client:
-        with pytest.raises(TimeoutError):
+        with pytest.raises(VatJpkError, match="TimeoutError"):
             uslugi_jpk.wyslij_v7m_i_zapisz(cfg, conn, "2026-08", srodowisko="prod", client=client, kontekst=kontekst)
     uslugi_jpk.zamknij_probe(conn, "2026-08", "prod", numer_referencyjny="NR-PROD-1", kontekst=kontekst)
 
@@ -2436,7 +2592,7 @@ def test_dopytanie_proby_bez_zapisanego_sufiksu_odmawia_bez_zgadywania(tmp_path,
 def _bramka_z_recznym_zamknieciem(conn, kontekst, numer_recznie: str, *, upo: bytes | None = None, odrzuca=False):
     """Bramka, która przed pierwszą odpowiedzią na Status zamyka próbę ręcznie tym samym połączeniem
     (`zamknij_probe`). Odpowiedź bramki przychodzi więc już po zamknięciu próby. `odrzuca=True` to decyzja
-    odmowna (kod 300), `upo` to przyjęcie z UPO."""
+    odmowna (kod 401), `upo` to przyjęcie z UPO."""
     zamknieto: list[int] = []
     przyjecie = _upo_z_bramki(upo)
 
@@ -2450,7 +2606,9 @@ def _bramka_z_recznym_zamknieciem(conn, kontekst, numer_recznie: str, *, upo: by
                 )
             )
         if odrzuca:
-            return httpx.Response(400, json={"Code": 300, "Description": "Nieznany numer", "Details": "brak sesji"})
+            return httpx.Response(
+                400, json={"Code": 401, "Description": "Weryfikacja negatywna", "Details": "brak podpisu"}
+            )
         return przyjecie(request)
 
     return obsluz
@@ -2499,6 +2657,62 @@ def test_odrzucenie_bramki_nie_nadpisuje_recznego_zamkniecia_z_numerem(tmp_path,
     assert conn.execute("SELECT wynik FROM proba_wysylki_jpk").fetchone()[0] == "wyslane"
     assert [w[0] for w in conn.execute("SELECT status FROM jpk_v7m_wysylka").fetchall()] == ["przetworzone"]
     assert not (cfg.sciezka("biezace") / "2026" / "jpk" / "JPK_V7M_2026-08-UPO.xml").exists()
+
+
+@pytest.mark.parametrize("rodzaj", ["v7m", "v7k"])
+def test_wysylka_zapisuje_w_probie_dane_wysylanego_pliku(tmp_path, conn, kontekst, rodzaj):
+    """Skrót, P_51, sufiks i ścieżka wysyłanego pliku idą do wiersza próby przy INSERT, przed żądaniem
+    do bramki. Skrót, P_51 i sufiks czytają zamknięcie numerem i dopytanie, ścieżka zostaje jako ślad pliku."""
+    okres, tabela_proby, _, _ = _DROGI_DOPYTANIA[rodzaj]
+    cfg = _przygotuj_droge(rodzaj, tmp_path, conn, kontekst)
+    deklaracja = "jpk_v7m_deklaracja" if rodzaj == "v7m" else "jpk_v7k_deklaracja"
+    plik, p51 = conn.execute(
+        f"SELECT sciezka_xml, p_51_do_zaplaty FROM {deklaracja} WHERE okres = ?", (okres,)
+    ).fetchone()
+    skrot = hashlib.sha256(Path(plik).read_bytes()).hexdigest()
+
+    with httpx.Client(transport=httpx.MockTransport(_upo_z_bramki(b"<UPO>ZLOZENIE</UPO>"))) as client:
+        _wyslij_na_prod(rodzaj, cfg, conn, kontekst, client)
+
+    wiersz = conn.execute(
+        "SELECT skrot_pliku, p_51_do_zaplaty, sufiks_korekty, sciezka_xml_wysylki, p51_wysylki "
+        f"FROM {tabela_proby}"
+    ).fetchone()
+    assert tuple(wiersz) == (skrot, p51, "", plik, p51)
+
+
+def test_dopytanie_bierze_upo_i_p51_z_pliku_wyslanego_nie_z_biezacej_deklaracji(tmp_path, conn, kontekst):
+    """Korekta 1 poszła na bramkę bez wyniku, a deklaracja została wygenerowana ponownie jako `_korekta2`
+    z P_51 = 1500,00 zł. Wysłany plik miał P_51 = 1200,00 zł. Dopytanie nazywa UPO po korekcie 1 (plik wysłany,
+    nie bieżący) i zapisuje w rejestrze P_51 wysłanego pliku, więc wysyłka korekty 2 nie trafia w `upo_istnieje`."""
+    cfg = _cfg(tmp_path)
+    wyslany = tmp_path / "JPK_V7M_2026-08_korekta.xml"
+    wyslany.write_bytes(b"<JPK>KOREKTA1</JPK>")
+    biezacy = tmp_path / "JPK_V7M_2026-08_korekta2.xml"
+    biezacy.write_bytes(b"<JPK>KOREKTA2</JPK>")
+    conn.execute(
+        "INSERT INTO jpk_v7m_deklaracja (okres, sciezka_xml, p_37_suma_podstaw, p_38_podatek_nalezny, "
+        "p_48_podatek_naliczony, p_51_do_zaplaty, p_53_nadwyzka_naliczonego, p_62_do_przeniesienia) "
+        "VALUES ('2026-08', ?, '0', '0', '0', '1500.00', '0', '0')",
+        (str(biezacy),),
+    )
+    conn.execute(
+        "INSERT INTO proba_wysylki_jpk (okres, srodowisko, tryb_autoryzacji, numer_referencyjny, "
+        "p_51_do_zaplaty, sufiks_korekty, sciezka_xml_wysylki, p51_wysylki) "
+        "VALUES ('2026-08', 'test', 'dane_autoryzujace', 'REF-KOR1', '1200.00', '_korekta', ?, '1200.00')",
+        (str(wyslany),),
+    )
+    conn.commit()
+    klient = _klient_statusu(httpx.Response(200, json={"Code": 200, "Description": "", "Details": "", "Upo": _UPO_DOPYTANIE}))
+
+    wynik = uslugi_jpk.dopytaj_status_wysylki(cfg, conn, "2026-08", kontekst=kontekst, srodowisko="test", client=klient)
+
+    assert wynik.sciezka_upo is not None
+    assert wynik.sciezka_upo.name == "JPK_V7M_2026-08_korekta-TEST-UPO.xml"
+    assert tuple(conn.execute("SELECT sciezka_upo, p_51_do_zaplaty FROM jpk_v7m_wysylka").fetchone()) == (
+        str(wynik.sciezka_upo),
+        "1200.00",
+    )
 
 
 @pytest.mark.parametrize(

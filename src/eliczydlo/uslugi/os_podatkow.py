@@ -51,7 +51,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
-from eliczydlo.bledy import PodatkiError
+from eliczydlo.bledy import NieprawidloweDaneError, PodatkiError
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.core.kwoty import formatuj_kwote
 from eliczydlo.kpir import model as kpir_model
@@ -61,6 +61,7 @@ from eliczydlo.podatki import deklaracja as podatki_deklaracja
 from eliczydlo.podatki import obliczenia
 from eliczydlo.podatki import profil as podatki_profil
 from eliczydlo.podatki import rejestr_regul
+
 from eliczydlo.podatki import stawki
 from eliczydlo.podatki import straty
 from eliczydlo.podatki import wplaty
@@ -1184,13 +1185,14 @@ def _dochod_z_ksiegi(
     czemu go nie ma. Liczy się tylko dla form, w których silnik liczy dochód.
 
     Liczy go ta sama funkcja co silnik zaliczki (`deklaracja.dochod_zamknietych_miesiecy`):
-    składki społeczne ZAPŁACONE do końca miesiąca, nie należne, i korekta remanentowa. Odmowa
-    trybu składek (zakres, którego program nie liczy) zwraca powód
-    zamiast kwoty: pozycje dochodowe dostają „nieznany", reszta osi liczy się dalej."""
+    składki społeczne ZAPŁACONE do końca miesiąca, nie należne, i korekta remanentowa. Składka należna, a niezapłacona,
+    nie zmniejsza dochodu. Gdy za któryś miesiąc program nie zna składki z kartoteki (brak kartoteki, zbieg bez
+    podstawy z etatu, zakres składek, którego program nie liczy), zwraca powód zamiast kwoty, tak jak przy braku
+    modułu stawek: pozycje dochodowe dostają „nieznany", reszta osi liczy się dalej."""
     if forma not in _FORMY_Z_DOCHODEM:
         return None, None
     try:
-        stawki.pobierz_modul_stawek(rok)
+        stawki.pobierz_modul_stawek(rok)  # brak stawek roku to powód zamiast kwoty, poniżej
     except PodatkiError as blad:
         if blad.kod != KOD_BRAK_STAWEK_DLA_ROKU:
             raise
@@ -1208,7 +1210,7 @@ def _dochod_z_ksiegi(
         dochod = podatki_deklaracja.dochod_zamknietych_miesiecy(
             conn, rok=rok, zamkniete=zamkniete, data_zakonczenia=data_zakonczenia
         )
-    except PodatkiError as blad:
+    except (PodatkiError, NieprawidloweDaneError) as blad:
         return None, str(blad)
     return dochod.quantize(_GROSZ), None
 

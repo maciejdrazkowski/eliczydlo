@@ -26,15 +26,21 @@ def conn(tmp_path):
 
 
 def test_eksport_sprzedaz_naglowek_i_wiersz(conn, tmp_path):
+    """Faktura 1000,00 zł netto na 23 %, VAT 230,00 zł (ręcznie): K_19 = 1000.00, K_20 = 230.00, pozostałe K puste."""
     faktura_id = _dodaj_fakture_sprzedazy(conn)
     rv.zasilanie_sprzedaz(conn, faktura_id)
 
     sciezka = rv_eksport.eksportuj_sprzedaz(conn, 2026, tmp_path / "sprzedaz.csv")
-    tresc = sciezka.read_text(encoding="utf-8")
-    linie = tresc.splitlines()
-    assert linie[0].split(",")[:3] == ["okres", "faktura_sprzedazy_id", "nr_kontrahenta"]
-    assert len(linie) == 2  # nagłówek + 1 wiersz
-    assert "\r" not in tresc  # lineterminator="\n" wymuszony jawnie
+    assert b"\r" not in sciezka.read_bytes()  # lineterminator="\n" wymuszony jawnie
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        czytnik = csv.DictReader(f)
+        wiersze = list(czytnik)
+    assert czytnik.fieldnames[:3] == ["okres", "faktura_sprzedazy_id", "nr_kontrahenta"]
+    assert len(wiersze) == 1  # nagłówek i 1 wiersz
+    wiersz = wiersze[0]
+    assert (wiersz["k_19"], wiersz["k_20"]) == ("1000.00", "230.00")
+    pozostale_k = ("k_10", "k_11", "k_12", "k_13", "k_15", "k_16", "k_17", "k_18", "k_21", "k_22")
+    assert [wiersz[k] for k in pozostale_k] == [""] * len(pozostale_k)
 
 
 def test_eksport_sprzedaz_filtruje_po_roku(conn, tmp_path):
@@ -85,14 +91,18 @@ def test_eksport_sprzedazy_wlicza_raport_kasy_i_wew_jak_jpk(conn, tmp_path):
 
 
 def test_eksport_zakup_wiersz(conn, tmp_path):
+    """Zakup 1000,00 zł netto, VAT 230,00 zł, nie środek trwały (ręcznie): netto do K_42, VAT do K_43,
+    K_40 i K_41 puste."""
     faktura_id = _dodaj_fakture_zakupu(conn)
     rv.zasilanie_zakup(conn, faktura_id, prawo_do_odliczenia="pelne")
 
     sciezka = rv_eksport.eksportuj_zakup(conn, 2026, tmp_path / "zakup.csv")
-    linie = sciezka.read_text(encoding="utf-8").splitlines()
-    assert len(linie) == 2
-    assert "1000.00" in linie[1]
-    assert "230.00" in linie[1]
+    with sciezka.open(encoding="utf-8", newline="") as f:
+        wiersze = list(csv.DictReader(f))
+    assert len(wiersze) == 1
+    wiersz = wiersze[0]
+    assert (wiersz["k_42"], wiersz["k_43"]) == ("1000.00", "230.00")
+    assert (wiersz["k_40"], wiersz["k_41"]) == ("", "")
 
 
 def test_eksportuj_wszystko_zwraca_obie_sciezki(conn, tmp_path):

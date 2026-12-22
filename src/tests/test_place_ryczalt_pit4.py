@@ -148,10 +148,12 @@ def test_pit4r_wiersz_zlecen_grudnia_bez_ryczaltu(lista_z_ryczaltem):
 
 
 def test_ryczalt_zapisany_przy_liczeniu_nie_przenosi_sie_po_umowie_o_prace(tmp_path, kontekst):
-    """Zlecenie 1–15 listopada 2026 na 200 zł idzie ryczałtem 12 %: 200 × 12 % = 24 zł, zatwierdzone przed
-    umową o pracę. Od 16 listopada ta sama osoba ma umowę o pracę obejmującą cały miesiąc należności, więc
-    bieżąca kartoteka mówi już „pracownik płatnika”. Ryczałt zostaje przy pozycji: 24 zł idzie do PIT-8AR (wiersz 6),
-    a zaliczki PIT-4 go nie zawierają. Bez zapisu flagi przy liczeniu PIT-8AR traci 24 zł, a PIT-4 dostaje je jako zaliczkę."""
+    """Zlecenie cały listopad 2026 na 200 zł idzie ryczałtem 12 %: 200 × 12 % = 24 zł, zatwierdzone przed
+    umową o pracę. Pozycja listy płac liczy się tylko za pełny miesiąc umowy (`uslugi.place`, odmowa
+    niepełnego miesiąca), więc zlecenie obejmuje cały listopad. Od 1 grudnia ta sama osoba ma umowę o pracę
+    obejmującą cały miesiąc należności, więc bieżąca kartoteka mówi już „pracownik płatnika”.
+    Ryczałt zostaje przy pozycji: 24 zł idzie do PIT-8AR (wiersz 6), a zaliczki PIT-4 go nie zawierają.
+    Bez zapisu flagi przy liczeniu PIT-8AR traci 24 zł, a PIT-4 dostaje je jako zaliczkę."""
     cfg = _cfg(tmp_path)
     conn = db.polacz(tmp_path / "test.db")
     db.migruj(conn)
@@ -186,7 +188,7 @@ def test_ryczalt_zapisany_przy_liczeniu_nie_przenosi_sie_po_umowie_o_prace(tmp_p
         pit2=False,
         wymiar_etatu=None,
         naleznosc_umowy_tekst="200,00",
-        **{**wspolne, "obowiazuje_do_tekst": "2026-11-15"},
+        **{**wspolne, "obowiazuje_do_tekst": "2026-11-30"},
     )
     lista_id = uslugi_place.utworz_liste_plac(
         cfg,
@@ -214,7 +216,7 @@ def test_ryczalt_zapisany_przy_liczeniu_nie_przenosi_sie_po_umowie_o_prace(tmp_p
         kup="podstawowe",
         pit2=True,
         wymiar_etatu="1/1",
-        **{**wspolne, "obowiazuje_od_tekst": "2026-11-16"},
+        **{**wspolne, "obowiazuje_od_tekst": "2026-12-01"},
     )
 
     assert place_lista.ryczalt_po_miesiacu_wyplaty(conn) == {"2026-12": Decimal("200")}
