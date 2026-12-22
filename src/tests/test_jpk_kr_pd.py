@@ -1420,6 +1420,35 @@ def test_korekta_po_zapisanym_pliku_niesie_cel_zlozenia_2(spolka_jpk):
     assert etree.fromstring(korekta.xml_bytes).xpath(cel) == ["2"]
 
 
+def test_korekta_zapisuje_obok_zlozenia_bez_nadpisz_i_pobranie_wskazuje_najnowsza(spolka_jpk):
+    """Plik złożenia pierwotnego jest dowodem tego, co poszło do urzędu. Korekta idzie do osobnego pliku bez
+    `nadpisz`, kolejna dostaje `_korekta2`, a pobranie i podgląd wskazują ostatni plik. Plik złożenia zostaje bajt w bajt."""
+    cfg, conn, okres_id = spolka_jpk
+    _dodaj_dekrety_testowe(conn, kontekst_testowy(_KONTEKST_TESTU))
+    ksiegi.zamknij_okres(conn, kontekst=kontekst_testowy(_KONTEKST_TESTU), okres_id=okres_id)
+    _potwierdz_wszystkie_zera(cfg, conn, okres_id)
+    pierwszy = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA,
+    )
+    bajty_zlozenia = pierwszy.sciezka_xml.read_bytes()
+    korekta = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+    )
+    korekta2 = uslugi_jpk_kr_pd.generuj(
+        cfg, conn, okres_id, kontekst=kontekst_testowy(_KONTEKST_TESTU),
+        data_wytworzenia=DATA_WYTWORZENIA, korekta=True,
+    )
+
+    assert korekta.sciezka_xml.name.endswith("_korekta.xml")
+    assert korekta2.sciezka_xml.name.endswith("_korekta2.xml")
+    assert korekta.nadpisano is False
+    assert pierwszy.sciezka_xml.read_bytes() == bajty_zlozenia
+    assert korekta.sciezka_xml.exists() and korekta2.sciezka_xml.exists()
+    assert uslugi_jpk_kr_pd.sciezka_zapisanego(cfg, conn, okres_id) == korekta2.sciezka_xml
+
+
 def test_faktura_offline_komunikat_bez_dosylki_nie_ma_d_12():
     # C030#4: tryb „komunikat” nie ma dosyłki (art. 106nha pkt 2), więc numeru KSeF nie ma i nie będzie.
     dekret = _faktura_wystawiona(fs_status="offline", fs_offline_przypadek="komunikat", nr_ksef=None)
