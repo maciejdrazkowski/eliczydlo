@@ -1117,3 +1117,56 @@ def test_usuniecie_blednego_znacznika_ze_strony_zostawia_slad(klient, konto, csr
     assert "Usunięto znacznik nr 1." in odp.text, odp.text
     assert wiersze(ustawienia, "SELECT COUNT(*) FROM znacznik_niepelnosprawnosci") == [(0,)]
     assert liczba_dziennika(ustawienia, "znacznik_niepelnosprawnosci_usuniety") == 1
+
+
+def _pola_formularza(html: str, akcja: str) -> dict[str, str]:
+    """Pola formularza o tej akcji tak, jak wysłałaby je przeglądarka: pole tekstowe i ukryte z wartością,
+    pole wyboru tylko gdy zaznaczone, lista z zaznaczoną opcją, a bez zaznaczenia pierwszą aktywną."""
+    poczatek = html.index(f'action="{akcja}"')
+    fragment = html[poczatek : html.index("</form>", poczatek)]
+    pola: dict[str, str] = {}
+    for znacznik in re.findall(r"<input\b[^>]*>", fragment):
+        nazwa = re.search(r'name="([^"]+)"', znacznik)
+        if nazwa is None or re.search(r'type="(submit|button)"', znacznik):
+            continue
+        if 'type="checkbox"' in znacznik and " checked" not in znacznik:
+            continue
+        wartosc = re.search(r'value="([^"]*)"', znacznik)
+        pola[nazwa.group(1)] = wartosc.group(1) if wartosc else ""
+    for lista in re.finditer(r"<select\b([^>]*)>(.*?)</select>", fragment, re.S):
+        nazwa = re.search(r'name="([^"]+)"', lista.group(1))
+        aktywne = [
+            (wartosc, atrybuty)
+            for wartosc, atrybuty in re.findall(r'<option value="([^"]*)"([^>]*)>', lista.group(2))
+            if not re.search(r"\b(hidden|disabled)\b", atrybuty)
+        ]
+        zaznaczone = [wartosc for wartosc, atrybuty in aktywne if re.search(r"\bselected\b", atrybuty)]
+        pola[nazwa.group(1)] = (zaznaczone or [aktywne[0][0]])[0]
+    return pola
+
+
+@pokrywa_mutacje("skoryguj_umowe_placowa")
+def test_korekta_wyslana_z_formularza_nie_gubi_31c_oswiadczenia_ani_rezygnacji_z_ppk(
+    klient, konto, csrf_sesji, ustawienia
+):
+    """Zlecenie z wnioskiem 31c, oświadczeniem o zbiegu z etatem z datą i rezygnacją z PPK. Korekta wysłana
+    dokładnie wartościami odczytanymi z wypełnionego formularza nie zmienia żadnego pola wiersza umowy.
+    Testy POST z ręcznymi danymi omijają formularz, więc ten test bierze pola z HTML, jak przeglądarka."""
+    _umowa(
+        klient, csrf_sesji, rodzaj="umowa_zlecenia", kod_tytulu="041100", kup="procent20", wymiar_etatu="",
+        wniosek_31c="tak", oswiadczenie="zbieg_z_etatem", oswiadczenie_data="2026-03-01",
+        ppk="nie_uczestniczy", ppk_rezygnacja="2026-06-30", pit2_platnikow="2",
+    )
+    przed = wiersze(ustawienia, "SELECT * FROM umowa_placowa")
+    umowa_id = _id_umowy(ustawienia)
+
+    html = klient.get(f"{URL}?skoryguj={umowa_id}").text
+    pola = _pola_formularza(html, f"{URL}/skoryguj")
+    assert pola["wniosek_31c"] == "tak"
+    assert pola["oswiadczenie"] == "zbieg_z_etatem"
+    assert pola["oswiadczenie_data"] == "2026-03-01"
+    assert pola["ppk_rezygnacja"] == "2026-06-30"
+
+    odp = klient.post(f"{URL}/skoryguj", data=pola)
+    assert "Skorygowano umowę" in odp.text, odp.text
+    assert wiersze(ustawienia, "SELECT * FROM umowa_placowa") == przed
