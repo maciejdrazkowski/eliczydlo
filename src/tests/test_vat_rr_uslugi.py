@@ -24,7 +24,7 @@ from eliczydlo.faktury import rr_pdf
 from eliczydlo.jpk import pkpir, v7m
 from eliczydlo.kpir import model as kpir_model
 from eliczydlo.rejestr_vat import vat_rr as dom
-from eliczydlo.uslugi import vat_rr
+from eliczydlo.uslugi import kontrahenci, vat_rr
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_jpk_v7m import _zapisz_config
 
@@ -494,3 +494,14 @@ def test_pdf_i_lista_pokazuja_fakture_zaplate_i_podpowiedz_tytulu(cfg, conn):
 
     assert sciezka.name == "RR_2027_0001.pdf"
     assert sciezka.read_bytes().startswith(b"%PDF")
+
+
+def test_faktura_rr_nie_trafia_na_liste_bialej_listy(cfg, conn):
+    # Dwie faktury RR po 20 000,00 zł netto: zwrot 7 % to 1 400,00 zł, brutto 21 400,00 zł na każdą, czyli
+    # powyżej 15 000 zł. Rolnik ryczałtowy nie jest podatnikiem VAT czynnym, więc art. 117ba § 1 ordynacji
+    # podatkowej go nie obejmuje i faktura RR nie czeka na sprawdzenie rachunku. Bez poprawki lista ma dwie pozycje.
+    rolnik_id = _rolnik(conn)
+    _wystaw(cfg, conn, rolnik_id, ilosc="20", cena="1000,00")
+    _wystaw(cfg, conn, rolnik_id, ilosc="20", cena="1000,00")
+    assert [w.wartosc_brutto for w in vat_rr.lista(conn, 2027)] == ["21400.00", "21400.00"]
+    assert kontrahenci.faktury_wymagajace_sprawdzenia(conn, prog=Decimal("15000")) == []
