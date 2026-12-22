@@ -283,6 +283,11 @@
       <p class="pole"><label class="zaznacz"><input type="checkbox" name="bez_konca" value="1"> Okno trwa (bez końca)</label></p>
       {{ pole("kwota", "Kwota za miesiąc (zł)", podpowiedz="np. 4950,00; nie niższa niż minimalne wynagrodzenie", prefiks="podstawa-") }}
     {% endcall %}
+    {% call formularz("/kartoteka-placowa/podstawa-etatu-zamknij", "wynik-podstawa-etatu-zamknij", token_podstawa_etatu_zamknij, "Zamknij podstawę z etatu") %}
+      {{ wybierz("ubezpieczony_id", "Osoba", osoby_podstawy, prefiks="zamknij-podstawa-") }}
+      {{ pole("miesiac_do", "Ostatni miesiąc okna", prefiks="zamknij-podstawa-", podpowiedz="RRRR-MM, np. 2027-12") }}
+      <p class="pole"><label class="zaznacz"><input type="checkbox" name="potwierdzam_korekte_dra" value="1"> Potwierdzam korektę DRA za rozliczone miesiące po końcu okna, które zamknięcie przelicza (bez zaznaczenia zamknięcie odmawia)</label></p>
+    {% endcall %}
   </details>
 </section>
 

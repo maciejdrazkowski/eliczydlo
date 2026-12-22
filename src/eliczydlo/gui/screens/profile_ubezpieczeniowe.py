@@ -81,7 +81,11 @@ from PySide6.QtWidgets import (
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia, styl
 from eliczydlo.gui.dialogi import PowlokaEkranu, pokaz_blad_domenowy
-from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import (
+    PodstawaEtatuDialog,
+    TEKST_POTWIERDZENIA_KOREKTY,
+    ZamknijPodstaweEtatuDialog,
+)
 from eliczydlo.gui.powloka import (
     Karta,
     KafelekLiczby,
@@ -503,13 +507,6 @@ class _SkladkaRecznaDialog(QDialog):
         return self._kwota.text().strip()
 
 
-#: Jedna treść pola potwierdzenia dla trzech zmian, które mogą przeliczyć rozliczone miesiące.
-_TEKST_POTWIERDZENIA_KOREKTY = (
-    "Potwierdzam korektę DRA za miesiące już rozliczone (wpłata albo złożona DRA), które ta zmiana przelicza. "
-    "Bez zaznaczenia taka zmiana odmawia i nic nie zapisuje."
-)
-
-
 class _ZamknijOkresDialog(QDialog):
     """„Zamknij okres”: ostatni dzień okresu, który trwa. Ustanie obowiązku liczy się od dnia po nim."""
 
@@ -518,7 +515,7 @@ class _ZamknijOkresDialog(QDialog):
         self.setWindowTitle("Zamknij okres ubezpieczenia")
         self._do = QLineEdit()
         self._do.setPlaceholderText("RRRR-MM-DD, ostatni dzień okresu")
-        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
+        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Okres:", QLabel(opis_okresu))
@@ -548,44 +545,6 @@ class _ZamknijOkresDialog(QDialog):
         return self._potwierdzenie_korekty.isChecked()
 
 
-class _ZamknijPodstaweEtatuDialog(QDialog):
-    """„Zamknij podstawę z etatu”: ostatni miesiąc okna, włącznie. Program nie zgaduje końca okna."""
-
-    def __init__(self, opis_osoby: str, parent=None) -> None:
-        super().__init__(parent)
-        self.setWindowTitle("Zamknij podstawę z etatu")
-        self._miesiac = QLineEdit()
-        self._miesiac.setPlaceholderText("RRRR-MM, ostatni miesiąc okna, włącznie")
-        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
-
-        uklad_formularza = QFormLayout()
-        uklad_formularza.addRow("Osoba:", QLabel(opis_osoby))
-        uklad_formularza.addRow("Ostatni miesiąc:", self._miesiac)
-        uklad_formularza.addRow("", self._potwierdzenie_korekty)
-
-        przyciski = QDialogButtonBox(
-            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
-        )
-        przyciski.accepted.connect(self._sprobuj_zaakceptowac)
-        przyciski.rejected.connect(self.reject)
-
-        uklad = QVBoxLayout(self)
-        uklad.addLayout(uklad_formularza)
-        uklad.addWidget(przyciski)
-
-    def _sprobuj_zaakceptowac(self) -> None:
-        if not self._miesiac.text().strip():
-            QMessageBox.warning(self, "Brak danych", "Podaj ostatni miesiąc okna (RRRR-MM).")
-            return
-        self.accept()
-
-    def miesiac_tekst(self) -> str:
-        return self._miesiac.text().strip()
-
-    def potwierdzam_korekte_dra(self) -> bool:
-        return self._potwierdzenie_korekty.isChecked()
-
-
 class _PodstawaOkresuDialog(QDialog):
     """„Popraw podstawę okresu”: zadeklarowana podstawa składek społecznych; pusta to brak deklaracji."""
 
@@ -594,7 +553,7 @@ class _PodstawaOkresuDialog(QDialog):
         self.setWindowTitle("Popraw podstawę okresu")
         self._podstawa = QLineEdit()
         self._podstawa.setPlaceholderText("np. 5652,00; puste = brak deklaracji")
-        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
+        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Okres:", QLabel(opis_okresu))
@@ -624,7 +583,7 @@ class _UsunUlgeDialog(QDialog):
     def __init__(self, opis_ulgi: str, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Usuń ulgę składkową")
-        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
+        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Ulga:", QLabel(opis_ulgi))
@@ -654,7 +613,7 @@ class _PodstawaMzpDialog(QDialog):
         self._rok.setPlaceholderText("RRRR, np. 2027")
         self._kwota = QLineEdit()
         self._kwota.setPlaceholderText("np. 4000,00")
-        self._potwierdzenie_korekty = QCheckBox(_TEKST_POTWIERDZENIA_KOREKTY)
+        self._potwierdzenie_korekty = QCheckBox(TEKST_POTWIERDZENIA_KOREKTY)
 
         uklad_formularza = QFormLayout()
         uklad_formularza.addRow("Osoba:", QLabel(opis_osoby))
@@ -1540,7 +1499,7 @@ class EkranProfileUbezpieczeniowe(QWidget):
         if osoba is None:
             return
         # Program nie zgaduje końca okna: ostatni miesiąc podaje właściciel.
-        dialog = _ZamknijPodstaweEtatuDialog(f"{osoba.imie} {osoba.nazwisko}", parent=self)
+        dialog = ZamknijPodstaweEtatuDialog(f"{osoba.imie} {osoba.nazwisko}", parent=self)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self._ustaw_zajety(True)

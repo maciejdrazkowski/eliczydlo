@@ -28,7 +28,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.gui import polecenia
-from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog
+from eliczydlo.gui.dialogi_ubezpieczenie import PodstawaEtatuDialog, ZamknijPodstaweEtatuDialog
 from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _ZDANIE_OKRESY_BEZ_ZAZNACZENIA,
     _ZDANIE_PO_ZMIANIE_PODMIOTU,
@@ -42,7 +42,6 @@ from eliczydlo.gui.screens.profile_ubezpieczeniowe import (
     _UlgaDialog,
     _UsunUlgeDialog,
     _ZamknijOkresDialog,
-    _ZamknijPodstaweEtatuDialog,
 )
 from eliczydlo.gui.kontekst_powloki import KontekstPowloki
 from eliczydlo.gui.watek_bazy import WatekBazy
@@ -1202,7 +1201,7 @@ def test_przycisk_zamknij_podstawe_etatu_zapisuje_po_potwierdzeniu_korekty(qtbot
     komunikaty: list[str] = []
     monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: komunikaty.append(a[2])))
     _monkeypatch_dialog(
-        monkeypatch, _ZamknijPodstaweEtatuDialog,
+        monkeypatch, ZamknijPodstaweEtatuDialog,
         wynik=QDialog.DialogCode.Accepted,
         miesiac_tekst="2026-05", potwierdzam_korekte_dra=True,
     )
