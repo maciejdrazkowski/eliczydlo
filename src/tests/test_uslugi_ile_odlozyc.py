@@ -53,11 +53,13 @@ from eliczydlo.uslugi import ksiegi as uslugi_ksiegi
 from eliczydlo.podatki import cit8_odpowiedzi
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import prognoza_gotowki as uslugi_prognoza
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi.okres_dzialalnosci import kwartal_zakonczenia_platny_po_koncu
 from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from eliczydlo.uslugi.ksiegi import PozycjaDekretu
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot, zasiej_zbieg_tytulow
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
+from tests.test_vat_utrata_cd import _sprzedaz, cfg_conn  # noqa: F401 (fixture)
 from tests.pomocnicze_ile_odlozyc import (
     RACHUNEK_EUR,
     START_SPOLKI,
@@ -1555,3 +1557,84 @@ def test_powod_spolki_cywilnej_ma_poprawna_odmiane(tmp_path, conn):
 
     assert "płacą je wspólnicy" in dane.pit.powod
     assert "płaczy" not in dane.pit.powod
+
+
+# --- Płatności: kwartalna zaliczka PIT za kwartał zakończenia (uwaga 17) ---
+
+
+def test_platnosci_kwartalna_zaliczka_po_koncu_jak_w_zestawieniu(tmp_path, conn):
+    """Zaliczki kwartalne, działalność zakończona 28.02.2026. Płatności za marzec mają zaliczkę PIT za I kwartał:
+    1000 zł × 19% = 190,00 zł (ręcznie), termin 20.04.2026. Ta sama kwota co zestawienie roku. Składki zdrowotnej
+    za marzec nie ma, bo po zakończeniu nie należy się za żaden miesiąc."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    marzec = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    zestawienie = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=_DZISIAJ)
+
+    (pit,) = [p for p in marzec.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_PIT]
+    assert pit.kwota == Decimal("190.00")
+    assert pit.kwota == zestawienie.wiersze[1].nalezne.kwota
+    assert pit.termin == "2026-04-20"
+    assert [p for p in marzec.pozycje if p.rodzaj == wplaty.RODZAJ_SKLADKA_ZDROWOTNA] == []
+
+
+def test_platnosci_po_koncu_kwartalnej_kwiecien_odmawia(tmp_path, conn):
+    """Kwiecień po zakończeniu 28.02.2026 przy kwartalnej zaliczce nie ma żadnego zobowiązania: Płatności
+    odmawiają z kodem, tak jak przed poprawką. Wyjątek dotyczy tylko 3. miesiąca kwartału zakończenia."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn, czestotliwosc_jpk="kwartalna", zaliczki_sposob="kwartalne")
+    _ksiegi_sprzedaz_styczen(conn)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-04", dzisiaj=_DZISIAJ)
+    assert blad.value.kod == "konfiguracja.okres_po_zakonczeniu"
+
+
+def test_platnosci_zaliczka_miesieczna_po_koncu_za_marzec_brak(tmp_path, conn):
+    """Kontrola: zaliczki miesięczne, koniec 28.02.2026. Za marzec nie ma zaliczki, więc Płatności odmawiają
+    z kodem zamiast pokazać PIT. Wyjątek dla kwartalnej zaliczki nie dotyczy zaliczek miesięcznych."""
+    cfg = _cfg_z_koncem(tmp_path, date(2026, 2, 28))
+    zapisz_profil(conn)
+    _ksiegi_sprzedaz_styczen(conn)
+
+    with pytest.raises(KonfiguracjaError) as blad:
+        uslugi_rozliczenie.platnosci_miesiaca(cfg, conn, "2026-03", dzisiaj=_DZISIAJ)
+    assert blad.value.kod == "konfiguracja.okres_po_zakonczeniu"
+
+
+# --- VAT po utracie zwolnienia i status nieustalony (uwaga 8) ---
+
+
+def test_utrata_zwolnienia_liczy_vat_miesiaca_utraty_miesiecznie(cfg_conn):
+    """Liczby ręcznie. Scenariusz `test_vat_utrata_cd`: zwolniony podatnik, 01.08 zw 200 000,00 zł netto,
+    05.08 23% netto 50 000,00 zł (suma 250 000 > 240 000, utrata od 05.08). Sierpień ma status `utrata`,
+    więc VAT idzie torem miesięcznym: 50 000 × 23% = 11 500,00 zł. Styczeń–lipiec są zwolnione i nie
+    wnoszą VAT. Przed poprawką sierpień szedł przez profil zwolniony, był pomijany, więc należny VAT wynosił 0,00 zł."""
+    cfg, conn = cfg_conn
+    _sprzedaz(
+        conn, numer="FV/2026/1", data="2026-08-01", stawka="zw", netto="200000.00", vat="0.00", tryb_zwolniony=True
+    )
+    _sprzedaz(conn, numer="FV/2026/2", data="2026-08-05", stawka="23", netto="50000.00", vat="11500.00")
+    uslugi_jpk.ustaw_nadwyzke_otwarcia(conn, "2026-08", "0", kontekst=kontekst_testowy("nadwyżka P_39"))
+
+    # Sam należny VAT (`_vat_nalezny`, wiersz zestawienia): scenariusz nie ma KPiR, więc PIT bym nie policzył.
+    vat = uslugi_ile_odlozyc._vat_nalezny(cfg, conn, 2026, 8)
+
+    assert vat.status == "kwota"
+    assert vat.kwota == Decimal("11500.00")
+
+
+def test_zestawienie_status_vat_nieustalony_daje_odmowe_a_nie_zera(tmp_path, conn):
+    """Profil zaczyna się 1.03.2026, a config nie ma statusu VAT. Za styczeń status VAT jest nieustalony,
+    więc zestawienie pokazuje VAT „nieznana” z powodem, a nie 0,00 zł ani miesięczną liczbę."""
+    cfg = _cfg(tmp_path)
+    zapisz_profil(conn, od=date(2026, 3, 1))
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn, 2026, dzisiaj=date(2026, 3, 25))
+
+    vat = dane.wiersze[0].nalezne
+    assert vat.status == "nieznana"
+    assert vat.kwota is None
+    assert "Nie wiadomo, czy podatnik był czynny w 2026-01" in vat.powod
