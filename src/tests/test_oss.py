@@ -963,3 +963,38 @@ def test_waluta_spoza_pln_i_eur_odmawia_przed_progiem(cfg_i_baza):
     with pytest.raises(OssError) as blad:
         sprzedaz.sprawdz_sprzedaz(conn, dane)
     assert blad.value.kod == "oss.waluta"
+
+
+# --- status faktury w deklaracji i w progu -----------------------------------------------------
+
+
+def test_robocza_i_odrzucona_nie_wchodza_do_deklaracji_ani_progu(cfg_i_baza):
+    """Szkic (`robocza`) i odrzucona faktura nie są sprzedażą (`STATUSY_WYSTAWIONE`): nie idą do VIU-DO ani do
+    sumy progowej. Liczy się tylko przyjęta faktura 8 500 zł: 8 500,00 zł / 4,25 = 2 000,00 EUR, VAT 380,00 EUR."""
+    cfg, conn = cfg_i_baza
+    uslugi_oss.ustaw_kurs_ebc(
+        conn, kontekst=_kontekst(), dzien=date(2027, 3, 31), kurs_pln=Decimal("4.25"), zrodlo="test"
+    )
+    _sprzedaz(conn, 1, data="2027-02-10", netto="8500.00")
+    _sprzedaz(conn, 2, data="2027-02-11", netto="30000.00", status="robocza")
+    _sprzedaz(conn, 3, data="2027-02-12", netto="30000.00", status="odrzucona")
+    dekl = uslugi_oss.deklaracja(conn, 2027, 1)
+    assert [(w.kraj, w.stawka, w.netto_eur, w.vat_eur) for w in dekl.wiersze] == [
+        ("DE", Decimal("19"), Decimal("2000.00"), Decimal("380.00"))
+    ]
+    assert uslugi_oss.stan(conn, date(2027, 3, 15)).suma_biezacy_rok == Decimal("8500.00")
+
+
+def test_prog_z_poprzedniego_roku_liczy_tylko_wystawione_faktury(cfg_i_baza):
+    """Szkic i odrzucona z 2026 r. (po 30 000 zł) nie podnoszą sumy: 0 zł. Przyjęta sprzedaż 10 000 EUR po 4,30
+    (43 000 zł) przekracza próg i czyni dostawy 2027 zagranicznymi, więc stawka państwa jest wymagana."""
+    cfg, conn = cfg_i_baza
+    _sprzedaz(conn, 1, data="2026-06-10", netto="30000.00", status="robocza")
+    _sprzedaz(conn, 2, data="2026-07-10", netto="30000.00", status="odrzucona")
+    assert uslugi_oss.stan(conn, date(2027, 3, 15)).suma_poprzedni_rok == Decimal("0")
+    _sprzedaz(conn, 3, data="2026-08-10", netto="10000.00", waluta="EUR", kurs_nbp="4.30")
+    assert uslugi_oss.stan(conn, date(2027, 3, 15)).suma_poprzedni_rok == Decimal("43000.00")
+    dostawa = _dane(pozycje=(_pozycja("np I", oss=OssPozycja("wsto")),), nabywca_kod="DE", data=date(2027, 3, 15))
+    with pytest.raises(OssError) as blad:
+        sprzedaz.sprawdz_sprzedaz(conn, dostawa)
+    assert blad.value.kod == "oss.brak_stawki_panstwa"
