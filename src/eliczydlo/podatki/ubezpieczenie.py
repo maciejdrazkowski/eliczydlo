@@ -993,11 +993,13 @@ def _wymagaj_przerwy_60_miesiecy(conn: sqlite3.Connection, okres_ubezpieczenia_i
     przed dniem rozpoczęcia). Okresy tej samej działalności (np. 05 40, potem 05 70) nie są poprzednią
     działalnością."""
     ubezpieczony_id, poczatek, dzialalnosc = _ciagla_dzialalnosc(conn, okres_ubezpieczenia_id)
-    granica = _dodaj_miesiace(poczatek, -60)
+    # 60 miesięcy liczy się pełnymi miesiącami kalendarzowymi: od pierwszego dnia miesiąca sprzed 60 miesięcy.
+    # Okres, który kończy się w tym miesiącu, był prowadzony w jednym z tych 60 miesięcy, więc odmawia.
+    granica = _dodaj_miesiace(poczatek.replace(day=1), -60)
     for poprzedni in okresy_osoby(conn, ubezpieczony_id):
         if poprzedni.id in dzialalnosc or poprzedni.obowiazuje_do is None:
             continue
-        if granica < poprzedni.obowiazuje_do < poczatek:
+        if granica <= poprzedni.obowiazuje_do < poczatek:
             raise NieprawidloweDaneError(
                 f"Ulga „{rodzaj}” od {poczatek.isoformat()} nie przysługuje: poprzedni okres ubezpieczenia tej "
                 f"osoby skończył się {poprzedni.obowiazuje_do.isoformat()}, mniej niż 60 miesięcy przed "

@@ -284,12 +284,12 @@ def test_preferencje_przechodza_po_przerwie_ponad_60_miesiecy(tmp_path, conn):
         ("ulga_na_start", "05 40 00", date(2026, 6, 30), "art. 18 ust. 1"),
     ],
 )
-@pytest.mark.parametrize(("koniec", "przechodzi"), [(date(2021, 1, 1), True), (date(2021, 1, 2), False)])
+@pytest.mark.parametrize(("koniec", "przechodzi"), [(date(2020, 12, 31), True), (date(2021, 1, 1), False)])
 def test_granica_60_miesiecy_przerwy_obu_rodzajow_ulg(tmp_path, conn, rodzaj, kod, do, podstawa, koniec, przechodzi):
-    """Poprzedni okres kończy się 1.01.2021, nowy zaczyna się 1.01.2026. Od 1.01.2021 do 1.01.2026 mija dokładnie
-    60 miesięcy (ręcznie: 2021-01 .. 2025-12), czyli „co najmniej 60 miesięcy” z art. 18a ust. 2 pkt 1 u.s.u.s.,
-    więc ulga przechodzi. Koniec 2.01.2021 to 59 miesięcy i 30 dni: odmowa. Próg z `_dodaj_miesiace(-60)` zmieniony
-    o miesiąc przewraca co najmniej jedną z tych par, dla obu rodzajów ulg."""
+    """Poprzedni okres kończy się 31.12.2020, nowy zaczyna się 1.01.2026. Okres 60 miesięcy przed startem to
+    2021-01 .. 2025-12 (ręcznie: 5 lat po 12 miesięcy). Poprzedni okres nie prowadzi w żadnym z nich, więc ulga
+    przechodzi. Koniec 1.01.2021 to działalność prowadzona w styczniu 2021, czyli w jednym z tych 60 miesięcy: odmowa
+    (art. 18a ust. 2 pkt 1 u.s.u.s.). Przed poprawką próg przesunięty o dzień przepuszczał 1.01.2021."""
     uid = _osoba(conn)
     _okres(conn, uid, obowiazuje_od=date(2018, 1, 1), obowiazuje_do=koniec, kod_tytulu="05 10 00")
     oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 1), kod_tytulu=kod)
@@ -315,6 +315,36 @@ def test_granica_60_miesiecy_przerwy_obu_rodzajow_ulg(tmp_path, conn, rodzaj, ko
                 podstawa_prawna=podstawa,
                 byly_pracodawca=False,
             )
+        assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
+        assert ub.ulgi_okresu(conn, oid) == ()
+
+
+@pytest.mark.parametrize(
+    ("koniec", "przechodzi"),
+    [(date(2020, 12, 31), True), (date(2021, 1, 10), False), (date(2026, 1, 14), False)],
+)
+def test_start_w_srodku_miesiaca_liczy_60_pelnych_miesiecy(tmp_path, conn, koniec, przechodzi):
+    """Start 15.01.2026. Okres 60 miesięcy kalendarzowych przed nim to 2021-01 .. 2025-12: liczy się pełnymi
+    miesiącami, bez dnia. Koniec 31.12.2020 przechodzi. Koniec 10.01.2021 to działalność w styczniu 2021, czyli w
+    jednym z tych miesięcy: odmowa. Koniec 14.01.2026, dzień przed startem, to działalność prowadzona tuż przed
+    rozpoczęciem: odmowa. Przed poprawką próg z dniem (15.01.2021) przepuszczał koniec 10.01.2021."""
+    uid = _osoba(conn)
+    _okres(conn, uid, obowiazuje_od=date(2018, 1, 1), obowiazuje_do=koniec, kod_tytulu="05 10 00")
+    oid = _okres(conn, uid, obowiazuje_od=date(2026, 1, 15), kod_tytulu="05 70 00")
+    wpis = dict(
+        okres_ubezpieczenia_id=oid,
+        rodzaj="preferencyjne_skladki",
+        obowiazuje_od=date(2026, 1, 15),
+        obowiazuje_do=None,
+        podstawa_prawna="art. 18a ust. 1",
+        byly_pracodawca=False,
+    )
+    if przechodzi:
+        ulga_id = ub.zapisz_ulge(conn, **wpis)
+        assert [u.id for u in ub.ulgi_okresu(conn, oid)] == [ulga_id]
+    else:
+        with pytest.raises(NieprawidloweDaneError) as blad:
+            ub.zapisz_ulge(conn, **wpis)
         assert blad.value.kod == "podatki.ulga_przerwa_60_miesiecy"
         assert ub.ulgi_okresu(conn, oid) == ()
 
