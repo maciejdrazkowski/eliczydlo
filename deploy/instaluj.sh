@@ -47,11 +47,13 @@ info() { echo "instaluj.sh: $*"; }
 zainstaluj_plik() {
 	local zrodlo="$1" cel="$2" tryb="$3" wl="${4:-root:root}"
 	if [ -f "$cel" ] && cmp -s "$zrodlo" "$cel"; then
-		chown "$wl" "$cel"
-		chmod "$tryb" "$cel"
+		chown "$wl" "$cel" || blad "nie ustawiłem właściciela $cel"
+		chmod "$tryb" "$cel" || blad "nie ustawiłem praw $cel"
 		return 1
 	fi
-	install -o "${wl%%:*}" -g "${wl##*:}" -m "$tryb" "$zrodlo" "$cel"
+	# `blad` przerywa skrypt także wtedy, gdy wywołanie stoi za `|| true`: błąd zapisu nie może
+	# zostać po cichu, bo stara jednostka albo lista domen i tak zostałaby na dysku.
+	install -o "${wl%%:*}" -g "${wl##*:}" -m "$tryb" "$zrodlo" "$cel" || blad "nie zapisałem $cel"
 	return 0
 }
 

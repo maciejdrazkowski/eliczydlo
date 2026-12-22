@@ -464,6 +464,28 @@ def _config_z_nipem(tmp_path: Path, nip: str) -> None:
 
 
 @tylko_linux
+def test_nieudany_zapis_pliku_przerywa_instalacje(tmp_path):
+    """Brak: wywołania `zainstaluj_plik` mają `|| true` albo stoją w `if`, co wyłącza errexit
+    w funkcji, a bezwarunkowe `return 0` zgłaszało sukces po nieudanym `install`. Stara
+    jednostka albo lista domen zostawała po cichu.
+
+    Test woła prawdziwą funkcję (`_instaluj_sh` podmienia ją atrapą), z prawami właściciela
+    bieżącego użytkownika, a źródło nie istnieje, więc `install` musi się nie udać.
+
+    MUTACJA-DOWOD: usunięcie `|| blad` przy `install` czerwieni ten test (skrypt dochodzi do ZAKONCZONO)."""
+    skrypt = (
+        f"source {shlex.quote(str(DEPLOY / 'instaluj.sh'))}\n"
+        f"zainstaluj_plik {shlex.quote(str(tmp_path / 'brak.conf'))} "
+        f"{shlex.quote(str(tmp_path / 'cel.conf'))} 0644 \"$(id -un):$(id -gn)\" || true\n"
+        "echo ZAKONCZONO\n"
+    )
+    wynik = subprocess.run(["bash", "-c", skrypt], capture_output=True, text=True, check=False)
+    assert wynik.returncode == 1, wynik.stderr
+    assert "nie zapisałem" in wynik.stderr
+    assert "ZAKONCZONO" not in wynik.stdout
+
+
+@tylko_linux
 def test_instaluj_zaklada_jednostki_podmiotu_pod_nipem_z_configu(tmp_path):
     _config_z_nipem(tmp_path, NIP_INNY)
     (tmp_path / "resolv.conf").write_text("nameserver 192.0.2.1\n", encoding="utf-8")
