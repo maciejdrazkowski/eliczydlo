@@ -528,6 +528,36 @@ def test_faktura_zagraniczna_bez_kursu_to_odmowa_i_brak_zapisu(
     assert liczba(ustawienia, "SELECT count(*) FROM faktura_zakupu WHERE zrodlo = 'poza_ksef'") == 0
 
 
+@JDG
+def test_odliczenie_importu_przekazuje_proporcje_szacunkowa_od_czlowieka(
+    klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna, monkeypatch
+):
+    """Strona przekazuje proporcję szacunkową z pola formularza do usługi, tak samo jak CLI i okno.
+    Przed poprawką formularz jej nie miał, więc usługa dostawała `None` i nie było jak wybrać art. 90 ust. 8."""
+    from eliczydlo.klienci import polecenia as klienci_polecenia
+
+    wywolania: list[dict] = []
+    monkeypatch.setattr(
+        klienci_polecenia,
+        "ustaw_odliczenie_zakupu_zagranicznego",
+        lambda *_args, **kwargs: wywolania.append(kwargs),
+    )
+    dane_testowe.zasiej_kpir(ustawienia.cfg, baza_ksiegowa)
+
+    odp = klient.post(
+        "/faktury-zakup/zagraniczna-odliczenie",
+        data={
+            **_podstawa(csrf_sesji, "token-proporcja-szacunkowa-1"),
+            "faktura_id": "1",
+            "odliczenie": "proporcja-art90",
+            "proporcja_szacunkowa": "0,6",
+        },
+    )
+
+    assert odp.status_code == 200, odp.text
+    assert [w["proporcja_szacunkowa"] for w in wywolania] == ["0,6"]
+
+
 @SPOLKA
 def test_spolka_nie_ma_faktury_zagranicznej(klient, csrf_sesji, baza_ksiegowa, ustawienia, forma_prawna):
     assert klient.post("/faktury-zakup/zagraniczna", data=_dane_zagraniczne(csrf_sesji)).status_code == 404

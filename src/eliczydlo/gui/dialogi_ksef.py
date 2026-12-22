@@ -727,6 +727,7 @@ class ParametryZakupuZagranicznego(TypedDict):
     usluga_zwolniona: bool | None
     vat_do_kosztow: bool | None
     odliczenie: str | None
+    proporcja_szacunkowa: str | None
     opis: str | None
     towar_art17: bool
     stawka_vat: str | None
@@ -1217,6 +1218,8 @@ class ZakupZagranicznyDialog(QDialog):
         self._kolumna.setCurrentIndex(self._kolumna.findData("15"))
         self._srodek_trwaly = QCheckBox("Faktura dotyczy środka trwałego")
         self._odliczenie = _combo_odliczenia_importu()
+        self._proporcja_szacunkowa = QLineEdit()
+        self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90”, gdy program nie zna proporcji")
         self._opis = QLineEdit()
         self._towar_art17 = QCheckBox("Dostawa towaru od podatnika bez siedziby w Polsce, nabywca rozlicza VAT (art. 17 ust. 1 pkt 5)")
         self._stawka = QComboBox()
@@ -1252,6 +1255,7 @@ class ZakupZagranicznyDialog(QDialog):
         formularz.addRow("", self._etykieta_nbp)
         formularz.addRow("Wliczyć obcy VAT do kosztów:", self._vat_do_kosztow)
         formularz.addRow("Prawo do odliczenia VAT z importu:", self._odliczenie)
+        formularz.addRow("Proporcja szacunkowa (art. 90 ust. 8):", self._proporcja_szacunkowa)
         formularz.addRow("", self._towar_art17)
         formularz.addRow("Stawka VAT (import usług: wymagana; dostawa towaru z art. 17):", self._stawka)
         formularz.addRow("", self._potwierdz_art_28b)
@@ -1309,6 +1313,7 @@ class ZakupZagranicznyDialog(QDialog):
             "usluga_zwolniona": self._zwolniona.currentData(),
             "vat_do_kosztow": self._vat_do_kosztow.currentData(),
             "odliczenie": self._odliczenie.currentData(),
+            "proporcja_szacunkowa": self._proporcja_szacunkowa.text().strip() or None,
             "opis": self._opis.text().strip() or None,
             "towar_art17": self._towar_art17.isChecked(),
             "stawka_vat": self._stawka.currentData(),
@@ -1479,6 +1484,9 @@ class OdliczenieImportuDialog(QDialog):
         formularz = QFormLayout()
         self._odliczenie = _combo_odliczenia_importu()
         formularz.addRow("Prawo do odliczenia VAT:", self._odliczenie)
+        self._proporcja_szacunkowa = QLineEdit()
+        self._proporcja_szacunkowa.setPlaceholderText("np. 0,6, tylko przy „proporcja z art. 90”, gdy program nie zna proporcji")
+        formularz.addRow("Proporcja szacunkowa (art. 90 ust. 8):", self._proporcja_szacunkowa)
         # Rodzaj zmiany jest potrzebny tylko, gdy zmiana wypada w innym miesiącu niż import. Pusty wybór to brak
         # odpowiedzi, a usługa wtedy pyta odmową.
         self._rodzaj = QComboBox()
@@ -1501,6 +1509,9 @@ class OdliczenieImportuDialog(QDialog):
 
     def odliczenie(self) -> str | None:
         return self._odliczenie.currentData()
+
+    def proporcja_szacunkowa(self) -> str | None:
+        return self._proporcja_szacunkowa.text().strip() or None
 
     def rodzaj_zmiany(self) -> str | None:
         return self._rodzaj.currentData()
