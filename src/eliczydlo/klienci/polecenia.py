@@ -1830,7 +1830,7 @@ def wznow_plan_faktury(
                     f"Faktura {numer} {wyslanie}, ale dekretacji nie da się zrobić:\n"
                     f"{odmowa}\n"
                     "Plan zostaje `wystawiana` i nie wysyłam faktury ponownie. Dekret i wiersz rejestru VAT "
-                    "dostają datę sprzedaży, więc `faktury dokoncz-ksiegowanie` (także z `--termin`) "
+                    "dostają datę sprzedaży, więc `faktury dokoncz-ksiegowanie` (także z terminem) "
                     "w tym samym zamkniętym okresie odmówi. Program nie przenosi operacji do innego okresu.",
                 )
         else:

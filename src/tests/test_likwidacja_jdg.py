@@ -324,6 +324,7 @@ def test_wpis_kpir_z_data_po_zakonczeniu_odmawia_z_kodem(tmp_path, conn: sqlite3
             opis="Usługa po zakończeniu",
             kwota_netto=Decimal("100"),
             nip_pracodawcow=[],
+            nr_dowodu="FV 1/TEST",
         )
     assert blad.value.kod == "kpir.po_zakonczeniu"
     assert conn.execute("SELECT count(*) FROM kpir_wpis WHERE miesiac = '2027-10'").fetchone()[0] == 0
@@ -345,6 +346,7 @@ def test_wpis_kpir_z_dniem_zakonczenia_przechodzi(tmp_path, conn: sqlite3.Connec
         opis="Ostatnia usługa",
         kwota_netto=Decimal("100"),
         nip_pracodawcow=[],
+        nr_dowodu="FV 1/TEST",
     )
     assert wynik.wpis_id > 0
 
