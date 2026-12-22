@@ -196,3 +196,99 @@ def test_zmiana_statusu_nieistniejacego_wpisu_wraca_jako_odmowa_bez_zmian(klient
     assert odp.status_code == 200 and "Nie ma wpisu złożenia o numerze 999" in odp.text
     assert "NieprawidloweDaneError" not in odp.text
     assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(0,)]
+
+
+def _przeladowanie_widoku(odpowiedz) -> bool:
+    """Po sukcesie odpowiedź każe przeglądarce przeładować widok (`HX-Refresh`), jak przy `odswiez_widok`."""
+    return odpowiedz.headers.get("HX-Refresh") == "true"
+
+
+def test_dwa_rozne_zlozenia_po_kolei_zapisuja_oba_po_przeladowaniu_widoku(klient, csrf_sesji, baza_ksiegowa):
+    """W49 uwaga 6: po udanym odnotowaniu odpowiedź przeładowuje widok, więc następne złożenie z tego samego ekranu
+    idzie świeżym tokenem z GET, a nie zużytym tokenem, który wracałby jako powtórka bez zapisu. Ręcznie: dwa
+    wiersze w rejestrze, czyli dwa złożenia po kolei."""
+    pierwszy = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
+    assert _przeladowanie_widoku(pierwszy)
+    nowy = _token_oob(klient.get(f"/wysylki?okres={OKRES}").text, "tok-odnotuj")
+    assert nowy is not None and nowy != TOKEN
+    drugi = klient.post(
+        "/wysylki/odnotuj",
+        data=_dane(
+            csrf_sesji,
+            token_operacji=nowy,
+            identyfikator="DRA-2026-09-002",
+            zlozono="2026-10-06 09:00",
+        ),
+    )
+    assert "Odnotowano złożenie ZUS DRA" in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(2,)]
+
+
+def test_dwie_zmiany_statusu_po_kolei_zapisuja_obie_po_przeladowaniu_widoku(klient, csrf_sesji, baza_ksiegowa):
+    """W49 uwaga 6, przy zmianie statusu: po sukcesie widok się przeładowuje, więc kolejna zmiana idzie nowym tokenem.
+    Ręcznie: status „odrzucone”, potem „przyjęte”: dwie zmiany w dzienniku, wiersz kończy na „przyjęte”."""
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
+    [(zlozenie_id,)] = wiersze(baza_ksiegowa, "SELECT id FROM zlozenie")
+    przed = liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony")
+    pierwszy = klient.post(
+        "/wysylki/status", data=_dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id), status="odrzucone")
+    )
+    assert "Zmieniono status złożenia" in pierwszy.text
+    assert _przeladowanie_widoku(pierwszy)
+    nowy = _token_oob(klient.get(f"/wysylki?okres={OKRES}").text, "tok-status")
+    assert nowy is not None and nowy != TOKEN
+    drugi = klient.post(
+        "/wysylki/status",
+        data=_dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id), status="przyjete", token_operacji=nowy),
+    )
+    assert "Zmieniono status złożenia" in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT status FROM zlozenie") == [("przyjete",)]
+    assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 2
+
+
+def _token_oob(html: str, id_pola: str) -> str | None:
+    """Token podmieniony w odpowiedzi przez `hx-swap-oob` dla pola o `id_pola`."""
+    trafienie = re.search(rf'id="{re.escape(id_pola)}"[^>]*value="([^"]+)"', html)
+    return trafienie.group(1) if trafienie else None
+
+
+def test_po_odmowie_domeny_odnotowanie_wysyla_sie_nowym_tokenem(klient, csrf_sesji, baza_ksiegowa):
+    """C245#9 (wysyłki): odmowa domeny zamyka token. Odpowiedź podmienia token formularza, więc poprawione
+    wysłanie (ta sama fraza, poprawna data) odnotowuje złożenie, a nie zwraca starej odmowy. Ręcznie: jeden wiersz."""
+    odmowa = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, zlozono="wczoraj", okres="nie-okres"))
+    assert "nie jest ani" in odmowa.text
+    nowy = _token_oob(odmowa.text, "tok-odnotuj")
+    assert nowy is not None and nowy != TOKEN
+    poprawne = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji, token_operacji=nowy))
+    assert "Odnotowano złożenie ZUS DRA" in poprawne.text, poprawne.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]
+
+
+def test_drugie_klikniecie_po_sukcesie_nie_zapisuje_drugiego_wpisu(klient, csrf_sesji, baza_ksiegowa):
+    """W49 uwaga 5: po udanym odnotowaniu odpowiedź nie podmienia tokenu. Formularz trzyma zużyty token, więc
+    drugie kliknięcie wraca jako powtórka i nie dopisuje drugiego wiersza. Przed poprawką odpowiedź niosła nowy token,
+    a drugie kliknięcie tą samą operacją zapisywało drugi wpis. Ręcznie: jeden wiersz w rejestrze."""
+    pierwszy = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "Odnotowano złożenie ZUS DRA" in pierwszy.text
+    assert _token_oob(pierwszy.text, "tok-odnotuj") is None
+    drugi = klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji))
+    assert "nie została wykonana drugi raz" in drugi.text
+    assert wiersze(baza_ksiegowa, "SELECT count(*) FROM zlozenie") == [(1,)]
+
+
+def test_drugie_klikniecie_zmiany_statusu_po_sukcesie_nie_pisze_drugiego_wpisu_w_dzienniku(
+    klient, csrf_sesji, baza_ksiegowa
+):
+    """W49 uwaga 5, ta sama przyczyna przy zmianie statusu: po sukcesie token się nie odnawia, więc drugie kliknięcie
+    nie zapisuje drugiej zmiany do dziennika. Ręcznie: jedna zmiana, dziennik +1."""
+    assert klient.post("/wysylki/odnotuj", data=_dane(csrf_sesji)).status_code == 200
+    [(zlozenie_id,)] = wiersze(baza_ksiegowa, "SELECT id FROM zlozenie")
+    przed = liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony")
+    dane = _dane_statusu(csrf_sesji, id_wpisu=str(zlozenie_id))
+    pierwszy = klient.post("/wysylki/status", data=dane)
+    assert "Zmieniono status złożenia" in pierwszy.text
+    assert _token_oob(pierwszy.text, "tok-status") is None
+    drugi = klient.post("/wysylki/status", data=dane)
+    assert "nie została wykonana drugi raz" in drugi.text
+    assert liczba_dziennika(baza_ksiegowa, "zlozenie_status_zmieniony") == przed + 1

@@ -448,15 +448,28 @@ def test_metoda_kasowa_nieistniejacego_okresu_ze_strony_to_odmowa(klient, konto,
     assert liczba_dziennika(ustawienia, "zawieszenie_przychody_kasowe") == 0
 
 
+def _formularz_powiazania_kontrahenta(klient):
+    """Token i opcje podmiotu powiązanego z HTML strony, nie z listy zapisanej w teście: wartości
+    wybierane przez użytkownika muszą być tymi, które strona faktycznie oferuje."""
+    strona = klient.get("/profile-podatkowe").text
+    akcja = "/profile-podatkowe/kontrahent-powiazany"
+    poczatek = strona.index(f'action="{akcja}"')
+    forma = strona[poczatek : strona.index("</form>", poczatek)]
+    opcje = [wartosc for wartosc in re.findall(r'<option value="([^"]*)"', forma) if wartosc]
+    return token_formularza(strona, akcja), opcje
+
+
 @pokrywa_mutacje("ustaw_podmiot_powiazany_kontrahenta")
 def test_podmiot_powiazany_kontrahenta_ze_strony_zapisuje_odpowiedz_i_dziennik(
     klient, konto, csrf_sesji, ustawienia
 ):
     """Art. 23m ust. 1 pkt 4 PIT: odpowiedź o powiązaniu kontrahenta trafia do tabeli pod kodem
     kraju i NIP jak w KPiR i do dziennika. Powtórka tym samym tokenem nie dubluje zapisu."""
+    token, opcje = _formularz_powiazania_kontrahenta(klient)
+    assert "tak" in opcje and "nie" in opcje
     dane = {
         "csrf": csrf_sesji,
-        "token_operacji": operacje.nowy_token(),
+        "token_operacji": token,
         "identyfikator": "pl1234567890",
         "podmiot_powiazany": "tak",
     }
@@ -476,11 +489,12 @@ def test_podmiot_powiazany_kontrahenta_ze_strony_zapisuje_odpowiedz_i_dziennik(
 def test_podmiot_powiazany_bez_tak_albo_nie_to_odmowa(
     klient, konto, csrf_sesji, ustawienia, podmiot_powiazany, komunikat
 ):
+    token, _ = _formularz_powiazania_kontrahenta(klient)
     odp = klient.post(
         "/profile-podatkowe/kontrahent-powiazany",
         data={
             "csrf": csrf_sesji,
-            "token_operacji": operacje.nowy_token(),
+            "token_operacji": token,
             "identyfikator": "PL1234567890",
             "podmiot_powiazany": podmiot_powiazany,
         },
@@ -504,7 +518,7 @@ _POSTEPOWANIE = {
 def test_kontrola_ze_strony_zapisuje_wiersz_slad_i_pokazuje_ja_na_stronie(klient, konto, csrf_sesji, ustawienia):
     """Art. 81b § 1 pkt 1 Ordynacji: wpis kontroli zostaje w tabeli i w dzienniku, a strona go pokazuje."""
     odp = klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
     )
     assert odp.status_code == 200 and "Zapisano kontrolę albo postępowanie nr 1." in odp.text
@@ -513,14 +527,14 @@ def test_kontrola_ze_strony_zapisuje_wiersz_slad_i_pokazuje_ja_na_stronie(klient
         "SELECT rodzaj, podatek, okres_od, okres_do, data_wszczecia FROM postepowanie_podatkowe",
     ) == [("kontrola", "VAT", "2026-09", "2026-09", "2027-03-01")]
     assert liczba_dziennika(ustawienia, "postepowanie_dodane") == 1
-    assert "Urząd Skarbowy testowy" in klient.get("/profile-podatkowe").text
+    assert "Urząd Skarbowy testowy" in klient.get("/postepowania-podatkowe").text
 
 
 @pokrywa_mutacje("zapisz_postepowanie_podatkowe")
 def test_postepowanie_z_zlym_formatem_daty_odmawia_bez_wiersza(klient, konto, csrf_sesji, ustawienia):
     dane = {**_POSTEPOWANIE, "data_wszczecia": "1.03.2027"}
     odp = klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), **dane},
     )
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
@@ -530,11 +544,11 @@ def test_postepowanie_z_zlym_formatem_daty_odmawia_bez_wiersza(klient, konto, cs
 @pokrywa_mutacje("zakoncz_postepowanie_podatkowe")
 def test_zakonczenie_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, ustawienia):
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
     )
     odp = klient.post(
-        "/profile-podatkowe/postepowanie/zakoncz",
+        "/postepowania-podatkowe/zakoncz",
         data={
             "csrf": csrf_sesji,
             "token_operacji": operacje.nowy_token(),
@@ -551,11 +565,11 @@ def test_zakonczenie_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, u
 @pokrywa_mutacje("zakoncz_postepowanie_podatkowe")
 def test_zakonczenie_bez_odpowiedzi_o_decyzji_odmawia_bez_zmiany(klient, konto, csrf_sesji, ustawienia):
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
     )
     odp = klient.post(
-        "/profile-podatkowe/postepowanie/zakoncz",
+        "/postepowania-podatkowe/zakoncz",
         data={
             "csrf": csrf_sesji,
             "token_operacji": operacje.nowy_token(),
@@ -590,11 +604,11 @@ def test_zawieszenie_najkrotsze_dni_na_stronie_z_rejestru(klient, konto, csrf_se
 def test_doreczenie_119g_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesji, ustawienia):
     """Art. 81b § 1a: data doręczenia zawiadomienia z art. 200 § 3 zapisuje się na stronie i w dzienniku."""
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
     )
     odp = klient.post(
-        "/profile-podatkowe/postepowanie/doreczenie",
+        "/postepowania-podatkowe/doreczenie",
         data={
             "csrf": csrf_sesji,
             "token_operacji": operacje.nowy_token(),
@@ -611,26 +625,26 @@ def test_doreczenie_119g_ze_strony_zapisuje_date_i_slad(klient, konto, csrf_sesj
 def test_formularz_doreczenia_pokazuje_sie_tylko_dla_119g_bez_daty(klient, konto, csrf_sesji, ustawienia):
     etykieta = "Wpis z art. 119g bez daty doręczenia"
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
     )
-    assert etykieta not in klient.get("/profile-podatkowe").text
+    assert etykieta not in klient.get("/postepowania-podatkowe").text
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
     )
-    strona = klient.get("/profile-podatkowe").text
+    strona = klient.get("/postepowania-podatkowe").text
     assert etykieta in strona
 
 
 @pokrywa_mutacje("zapisz_doreczenie_postepowania")
 def test_doreczenie_z_zlym_formatem_daty_odmawia_bez_zapisu(klient, konto, csrf_sesji, ustawienia):
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
     )
     odp = klient.post(
-        "/profile-podatkowe/postepowanie/doreczenie",
+        "/postepowania-podatkowe/doreczenie",
         data={"csrf": csrf_sesji, "token_operacji": operacje.nowy_token(), "wpis_id": "1", "data_doreczenia": "10.03.2027"},
     )
     assert odp.status_code == 200 and "komunikat-blad" in odp.text
@@ -703,12 +717,12 @@ def test_daty_o_skutku_prawnym_sa_puste_i_wymagane(klient, konto, csrf_sesji, us
     """Data doręczenia, wszczęcia i zakończenia, początek zawieszenia i początek profilu startują puste.
     Wstępnie wpisany dzisiejszy dzień liczyłby 14-dniowy termin korekty od dziś, a nie od doręczenia."""
     klient.post(
-        "/profile-podatkowe/postepowanie",
+        "/postepowania-podatkowe/dodaj",
         data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE, "rodzaj": "postepowanie_119g"},
     )
-    strona = klient.get("/profile-podatkowe").text
+    strony = klient.get("/profile-podatkowe").text + klient.get("/postepowania-podatkowe").text
     # Tylko formularze POST: pole „Widok na dzień” jest w filtrze GET i ma wpisaną dzisiejszą datę z zapytania.
-    formularze = re.findall(r'<form method="post".*?</form>', strona, re.S)
+    formularze = re.findall(r'<form method="post".*?</form>', strony, re.S)
     daty = [
         tag
         for formularz in formularze
@@ -831,3 +845,19 @@ def test_popraw_ze_strony_pokazuje_zapisane_wartosci_i_czysci_nip_tylko_jawnie(k
     )
     assert "Poprawiono profil nr" in odp.text
     assert wiersze(ustawienia, "SELECT nip_urzedu, metoda_kasowa FROM profil_podatkowy") == [(None, 1)]
+
+
+@pytest.mark.parametrize("forma_prawna", ["jdg", "sp_zoo"])
+def test_postepowanie_na_obu_torach_zapisuje_wiersz_i_pokazuje_go(klient, konto, csrf_sesji, ustawienia, forma_prawna):
+    """Art. 81b Ordynacji dotyczy każdej formy: spółka z o.o. wpisuje kontrolę VAT na ekranie postępowań.
+    Przed poprawką ekran był tylko na torze KPiR, więc spółka dostawała 404 i nie miała skąd wpisać kontroli."""
+    assert klient.get("/postepowania-podatkowe").status_code == 200
+    odp = klient.post(
+        "/postepowania-podatkowe/dodaj",
+        data={"csrf": csrf_sesji, "token_operacji": TOKEN, **_POSTEPOWANIE},
+    )
+    assert odp.status_code == 200 and "Zapisano kontrolę albo postępowanie nr 1." in odp.text
+    assert wiersze(ustawienia, "SELECT podatek, organ FROM postepowanie_podatkowe") == [
+        ("VAT", "Urząd Skarbowy testowy")
+    ]
+    assert "Urząd Skarbowy testowy" in klient.get("/postepowania-podatkowe").text

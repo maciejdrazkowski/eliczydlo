@@ -197,7 +197,7 @@ def faktury_sprzedaz(request: Request) -> Response:
             "zaplaty": [
                 {
                     "rodzaj": z.rodzaj,
-                    "rodzaj_opis": "sprzedaż" if z.rodzaj == "sprzedaz" else "zakup",
+                    "rodzaj_opis": {"sprzedaz": "sprzedaż", "zakup": "zakup", "bez_rachunku": "zakup, gotówka"}[z.rodzaj],
                     "id": str(z.id),
                     "data": z.data_zaplaty,
                     "kwota": kwota(z.kwota_brutto),
@@ -380,8 +380,8 @@ def cofnij_zaplate_kasowa(
     `podatki vat-kasowy cofnij` i okno. Fraza `COFNIJ <rodzaj> <nr>` budowana po stronie serwera. Odmowa
     przed zapisem zwalnia token, więc poprawione potwierdzenie wykonuje się tym samym tokenem."""
     operacje.sprawdz_token(token_operacji)
-    if rodzaj not in ("sprzedaz", "zakup"):
-        raise HTTPException(status_code=400, detail="Rodzaj zapłaty: sprzedaż albo zakup.")
+    if rodzaj not in ("sprzedaz", "zakup", "bez_rachunku"):
+        raise HTTPException(status_code=400, detail="Rodzaj zapłaty: sprzedaż, zakup albo bez_rachunku.")
     nr = numer_z_formularza(zaplata_id, "Numer zapłaty")
     sprawdz_potwierdzenie(potwierdzenie, f"COFNIJ {rodzaj} {nr}")
     with otworz(request, EKRAN) as kon:
@@ -397,6 +397,7 @@ def cofnij_zaplate_kasowa(
             return {
                 "wynik": f"Usunięto zapłatę {usunieta.kwota_brutto} zł z {usunieta.data_zaplaty} za fakturę "
                 f"{usunieta.numer_faktury}. Ślad zostaje w dzienniku zdarzeń."
+                + (f" {usunieta.uwaga}" if usunieta.uwaga else "")
             }
 
         wynik, stan = operacje.jednorazowo(
@@ -1323,7 +1324,8 @@ def kreator_podsumowanie(request: Request, f: FormularzFaktury = Depends(formula
         # Pola ukryte kroku 3: dokładnie to, co przyszło (strona nie zmienia ani znaku).
         ukryte = [("rok", str(rok)), ("nabywca_nip", f.nabywca_nip), ("termin", f.termin), ("tryb", f.tryb)]
         ukryte += [(k, v) for k, v in f.pola_widoku.items()]
-        ukryte += [("tp", "tak" if f.tp else "nie")] + [("gtu", k) for k in f.gtu]
+        ukryte += [("tp", "tak" if f.tp else "nie"), ("zbycie_srodka_trwalego", "tak" if f.zbycie_srodka_trwalego else "nie")]
+        ukryte += [("gtu", k) for k in f.gtu]
         for w in f.wiersze_widoku:
             ukryte += [
                 ("poz_nazwa", w["nazwa"]),
@@ -1382,6 +1384,7 @@ def kreator_wystaw(
             "pozycje": f.pozycje,
             "potwierdzono_9a": bool(podsumowanie.ostrzezenie_9a),
             "tp": f.tp,
+            "zbycie_srodka_trwalego": f.zbycie_srodka_trwalego,
             "tryb": f.tryb,
         }
         # Nabywca bez NIP (BrakID): klucza nie ma wcale, bo kolejka odmawia pustego napisu.

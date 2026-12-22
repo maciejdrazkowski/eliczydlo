@@ -41,14 +41,17 @@ def conn(tmp_path):
     polaczenie.close()
 
 
-def _cfg(tmp_path) -> Konfiguracja:
+def _cfg(tmp_path, koniec: date | None = None) -> Konfiguracja:
+    dzialalnosc = {"data_rozpoczecia": date(2027, 1, 1)}
+    if koniec is not None:
+        dzialalnosc["data_zakonczenia"] = koniec
     return Konfiguracja(
         katalog_glowny=tmp_path,
         dane_surowe={
             "baza": {"migracja_przy_starcie": True},
             "harmonogram": {"system": "schtasks"},
             "firma": {"nazwa": "Testowa Firma", "nip": NIP, "forma_prawna": "jdg"},
-            "dzialalnosc": {"data_rozpoczecia": date(2027, 1, 1)},
+            "dzialalnosc": dzialalnosc,
             "sciezki": {"eksport": "eksport", "biezace": "biezace"},
             "jpk": {},
         },
@@ -204,4 +207,21 @@ def test_odsetki_zaliczki_bez_zeznania_stoja_na_ostatnim_dniu_terminu_zeznania(t
 
     assert [(p.okres, p.brakuje, p.odsetki) for p in _zaliczki(wynik)] == [
         ("2027-01", Decimal("19000"), Decimal("897"))
+    ]
+
+
+def test_zaliczka_sprzed_zakonczenia_zostaje_gdy_miesiac_po_koncu_jest_w_terminarzu(tmp_path, conn):
+    # Działalność kończy się 28.02.2027. Dzisiaj 10.05.2027: termin zaliczki za marzec (20.04.2027) już minął,
+    # a marzec jest miesiącem po zakończeniu, więc nie ma dla niego zaliczki do policzenia. Odmowa za marzec
+    # nie może zerować stanu roku. Ręcznie: styczeń dochód 10 000 zł, luty koszt 2 000 zł, dochód narastająco
+    # 8 000 zł, podatek 8 000 × 19 % = 1 520 zł, bez wpłat. Pozycja niesie termin styczniowej zaliczki
+    # (22.02.2027) i kwotę 1 520 zł. Od 22.02.2027 do 10.05.2027 to 77 dni po terminie.
+    _przygotuj_rok(conn, koszt_lutego=2000)
+
+    wynik = uslugi_zaleglosci.zaleglosci(
+        _cfg(tmp_path, koniec=date(2027, 2, 28)), conn, dzisiaj=date(2027, 5, 10)
+    )
+
+    assert [(p.okres, p.termin, p.brakuje, p.dni_po_terminie) for p in _zaliczki(wynik)] == [
+        ("2027-01", date(2027, 2, 22), Decimal("1520"), 77)
     ]

@@ -162,6 +162,7 @@ _POLA_MALZONKA_OSOBNO: tuple[tuple[str, str], ...] = (
 #: Stan cywilny za rok; pierwsza pozycja to „bez zmiany”, czyli zostaje zapisana wartość.
 _STANY_CYWILNE_OPCJE: tuple[tuple[str, str], ...] = (
     ("malzenstwo_caly_rok", "w małżeństwie przez cały rok"),
+    ("slub_w_trakcie_roku", "ślub w trakcie roku"),
     ("inny", "inny"),
 )
 

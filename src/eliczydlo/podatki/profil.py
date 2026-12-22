@@ -503,12 +503,17 @@ def _sprawdz_powrot_na_miesieczne(
 
 
 def _profil_obejmujacy(conn: sqlite3.Connection, dzien: date, wykluczony_id: int) -> ProfilPodatkowy | None:
+    # Połączenie należy do wołającego, który może czytać krotkami: `row_factory` wraca do jego wartości.
+    poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
-        "SELECT * FROM profil_podatkowy WHERE obowiazuje_od <= ? "
-        "AND COALESCE(obowiazuje_do, '9999-12-31') >= ? AND id != ? ORDER BY obowiazuje_od DESC LIMIT 1",
-        (dzien.isoformat(), dzien.isoformat(), wykluczony_id),
-    ).fetchone()
+    try:
+        wiersz = conn.execute(
+            "SELECT * FROM profil_podatkowy WHERE obowiazuje_od <= ? "
+            "AND COALESCE(obowiazuje_do, '9999-12-31') >= ? AND id != ? ORDER BY obowiazuje_od DESC LIMIT 1",
+            (dzien.isoformat(), dzien.isoformat(), wykluczony_id),
+        ).fetchone()
+    finally:
+        conn.row_factory = poprzednie
     return None if wiersz is None else _z_wiersza(wiersz)
 
 
@@ -539,11 +544,15 @@ def _sprawdz_granice_sasiadow(
         )
     if obowiazuje_do is None:
         return
+    poprzednie = conn.row_factory
     conn.row_factory = sqlite3.Row
-    wiersz = conn.execute(
-        "SELECT * FROM profil_podatkowy WHERE obowiazuje_od = ? AND id != ?",
-        ((obowiazuje_do + timedelta(days=1)).isoformat(), wykluczony_id),
-    ).fetchone()
+    try:
+        wiersz = conn.execute(
+            "SELECT * FROM profil_podatkowy WHERE obowiazuje_od = ? AND id != ?",
+            ((obowiazuje_do + timedelta(days=1)).isoformat(), wykluczony_id),
+        ).fetchone()
+    finally:
+        conn.row_factory = poprzednie
     if wiersz is None:
         return
     nastepny = _z_wiersza(wiersz)

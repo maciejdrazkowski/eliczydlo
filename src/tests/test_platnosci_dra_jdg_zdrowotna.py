@@ -33,7 +33,7 @@ def _jedna(wynik, rodzaj: str):
 
 def test_plik_dra_niesie_pelne_ix02_a_kwota_platnosci_bez_zdrowotnej(jdg_z_pracownica):
     cfg, conn = jdg_z_pracownica
-    dane = uslugi_zus._dane_platnika(cfg, conn, "2026-12", DZIS)
+    dane, _uwaga = uslugi_zus._dane_platnika(cfg, conn, "2026-12", DZIS)
 
     assert kedu_platnika.kwota_do_zaplaty(dane) == IX_02
     assert uslugi_zus._zdrowotna_wlasciciela_w_dra(dane) == ZDROWOTNA_WLASCICIELA

@@ -75,6 +75,7 @@ from eliczydlo.gui.screens.pit11_danina import EkranPit11Danina
 from eliczydlo.gui.screens.podatki import EkranPodatki
 from eliczydlo.gui.screens.korespondencja_urzedu import EkranKorespondencjiUrzedu
 from eliczydlo.gui.screens.profile_podatkowe import EkranProfilePodatkowe
+from eliczydlo.gui.screens.postepowania_podatkowe import EkranPostepowanPodatkowych
 from eliczydlo.gui.screens.profile_ubezpieczeniowe import EkranProfileUbezpieczeniowe
 from eliczydlo.gui.screens.platnosci_miesiaca import EkranPlatnosciMiesiaca
 from eliczydlo.gui.screens.podsumowanie_miesiaca import EkranPodsumowanieMiesiaca
@@ -377,6 +378,8 @@ _GRUPY: tuple[Grupa, ...] = (
             Pozycja(
                 "Profile podatkowe", "podatki", "profile_podatkowe", formy=TYLKO_JDG
             ),
+            # Kontrole i postępowania dotyczą każdej formy (art. 81b Ordynacji), więc nie są na ekranie profili (JDG).
+            Pozycja("Postępowania podatkowe", "podatki", "postepowania_podatkowe"),
             Pozycja(
                 "Profile ubezpieczeniowe",
                 "kartoteki",
@@ -447,7 +450,9 @@ _CELE_SKRZYNKI: dict[str, str] = {
     "Bank": "bank",
     "Centrum systemu": "centrum_diagnostyka",
     "Dokumenty": "dokumenty",
+    "DRA i RCA płatnika": "podatki",
     "Korespondencja z urzędem": "korespondencja_urzedu",
+    "Rachunki bankowe": "rachunki_bankowe",
     "Faktury sprzedaży": "faktury_sprzedaz",
     "Faktury zakupu": "faktury_zakup",
     "Faktura zaliczkowa i rozliczeniowa": "faktury_zaliczkowe",
@@ -479,14 +484,17 @@ _CELE_SKRZYNKI_KSIEGI_HANDLOWE: dict[str, str | None] = {
     "Dziennik": "dziennik",
     "Księgi": "obroty_salda",
     "Podatek CIT": "cit",
+    "DRA i RCA płatnika": "dra_rca_platnika",
     "Podatki lokalne": None,
 }
 
 #: Nadpisania `_CELE_SKRZYNKI` dla spółki cywilnej. Prowadzi KPiR, więc `Faktura zaliczkowa`
-#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG.
+#: zostaje, ale PIT-owe ekrany (`Podatki`, `Rozliczenie roczne`) są tylko dla JDG. DRA i RCA płatnika
+#: spółka ma na Płacach (`dra_rca_platnika`), a panel na Podatkach zostaje dla JDG.
 _CELE_SKRZYNKI_SPOLKA_CYWILNA: dict[str, str | None] = {
     "Podatki i deklaracje": "vat_jpk",
     "Rozliczenie roczne": None,
+    "DRA i RCA płatnika": "dra_rca_platnika",
 }
 
 
@@ -758,6 +766,7 @@ class OknoGlowne(QMainWindow):
         self._ekran_profile_podatkowe = (
             EkranProfilePodatkowe(cfg, watek) if jdg else None
         )
+        self._ekran_postepowania_podatkowe = EkranPostepowanPodatkowych(cfg, watek)
         self._ekran_korespondencja_urzedu = EkranKorespondencjiUrzedu(cfg, watek)
         self._ekran_profile_ubezpieczeniowe = (
             EkranProfileUbezpieczeniowe(cfg, watek) if jdg else None
@@ -842,6 +851,7 @@ class OknoGlowne(QMainWindow):
             "ile_odlozyc": self._ekran_ile_odlozyc,
             "rachunki_bankowe": self._ekran_rachunki_bankowe,
             "profile_podatkowe": self._ekran_profile_podatkowe,
+            "postepowania_podatkowe": self._ekran_postepowania_podatkowe,
             "profile_ubezpieczeniowe": self._ekran_profile_ubezpieczeniowe,
             "korespondencja_urzedu": self._ekran_korespondencja_urzedu,
             "kartoteka_placowa": self._ekran_kartoteka_placowa,
@@ -1123,6 +1133,8 @@ class OknoGlowne(QMainWindow):
             self._ekran_korespondencja_urzedu.odswiez()
         elif ekran is self._ekran_kartoteka_placowa:
             self._ekran_kartoteka_placowa.odswiez()
+        elif ekran is self._ekran_postepowania_podatkowe:
+            self._ekran_postepowania_podatkowe.odswiez()
 
     def _kopia_odswiezona(self) -> None:
         """Kopia z serwera zastąpiła dane tego samego podmiotu. Ekrany się nie czyścą; każdy, który ma co
@@ -1168,6 +1180,7 @@ class OknoGlowne(QMainWindow):
         # Po zapisie w innym ekranie (faktura SME, kurs) i po pobraniu kopii z serwera te ekrany czytają dane od nowa.
         self._ekran_sme.odswiez()
         self._ekran_korespondencja_urzedu.odswiez()
+        self._ekran_postepowania_podatkowe.odswiez()
         if self._ekran_podatki is not None:
             self._ekran_podatki.odswiez()
         if self._ekran_ryczalt is not None:

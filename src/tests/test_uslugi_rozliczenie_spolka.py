@@ -339,6 +339,9 @@ def test_wyliczenia_spolki_nie_maja_pit_ani_skladki_zdrowotnej(spolka) -> None:
     assert "PIT-36L" in wszystkie
     assert "art. 66 ust. 1" in wszystkie
 
+    # Źródłami spółki są dekrety, nie wpisy KPiR, więc ekran nie może obiecywać „Pokaż źródła” z KPiR.
+    assert wyliczenia.zrodla_kpir is False
+
 def test_brak_kartoteki_cit_nie_daje_zera(tmp_path: Path) -> None:
     """Reguła twarda 5 w miejscu, w którym najłatwiej ją złamać.
 
@@ -1138,11 +1141,13 @@ def test_wplata_czesciowa_zaliczki_cit_nie_odejmuje_sie_dwa_razy(spolka) -> None
         rachunek="0",
         wplacono=Decimal("6000"),
         powod="",
+        kwartalna=False,
     )
 
     assert zobowiazanie.kwota == Decimal("10000")
     assert zobowiazanie.status == "czesciowo"
     assert zobowiazanie.zaplacono == Decimal("6000")
+    assert zobowiazanie.pozostalo == Decimal("4000")
 
 
 def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiace(spolka) -> None:
@@ -1160,6 +1165,7 @@ def test_wplata_zaliczki_cit_liczy_naleznosc_po_wplatach_za_wczesniejsze_miesiac
         rachunek="0",
         wplacono=Decimal("6000"),
         powod="",
+        kwartalna=False,
     )
 
     assert zobowiazanie.kwota == Decimal("8000")
@@ -1246,6 +1252,27 @@ def test_kwartalnik_spolki_w_sierpniu_krok_4_bez_karty_cit(spolka_kwartalna_cit)
     assert tuple(p.nazwa for p in wyliczenia.pozycje) == ("VAT",)
     assert wyliczenia.razem == Decimal("0")
     assert any("Zaliczka CIT" in zdanie for zdanie in wyliczenia.nie_dotyczy)
+
+
+def test_ryczalt_spolki_w_sierpniu_mowi_o_ryczalcie_a_nie_o_kwartale(spolka_kwartalna_cit) -> None:
+    """Spółka na ryczałcie od dochodów spółek (art. 28f i nast. ustawy o CIT) nie płaci zaliczek z art. 25,
+    więc zdanie „na zaliczkach kwartalnych płaci je za marzec, czerwiec…” byłoby nieprawdą także w sierpniu.
+    Zamiast niego stoi zdanie o ryczałcie z art. 28r ust. 1 (roczna deklaracja). Ten sam miesiąc na kwartalnej
+    spółce z zaliczkami zostaje przy zdaniu o kwartale.
+
+    Ryczałt przez UPDATE kartoteki, jak w teście ulgi na złe długi: ten test pilnuje tylko treści zdań.
+    MUTACJA-DOWOD: powrót do bezwarunkowego `ZDANIE_CIT_KWARTALNY_POZA_ZALICZKA` daje zdanie o kwartale i test jest czerwony."""
+    conn = spolka_kwartalna_cit.conn
+    wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(spolka_kwartalna_cit.cfg, conn, "2026-08")
+    assert any("na zaliczkach kwartalnych" in zdanie for zdanie in wyliczenia.nie_dotyczy)
+
+    conn.execute("UPDATE profil_cit SET status_podatnika = 'ryczalt' WHERE obowiazuje_do IS NULL")
+    conn.commit()
+    wyliczenia = uslugi_rozliczenie.wyliczenia_miesiaca(spolka_kwartalna_cit.cfg, conn, "2026-08")
+    zdania = [z for z in wyliczenia.nie_dotyczy if z.startswith("Zaliczka CIT")]
+    assert zdania == [uslugi_rozliczenie.ZDANIE_CIT_RYCZALT]
+    assert "art. 28r ust. 1" in zdania[0]
+    assert "kwartalnych" not in zdania[0]
 
 
 def test_utrata_zwolnienia_z_vat_nie_jest_vat_nie_dotyczy(spolka, monkeypatch) -> None:
@@ -1456,3 +1483,61 @@ def test_kod_qr_zaliczki_cit_kwartalnej_niesie_tytul_kwartalny(spolka_kwartalna_
         spolka_kwartalna_cit.cfg, spolka_kwartalna_cit.conn, "2026-09", wplaty.RODZAJ_ZALICZKA_CIT, "CIT"
     )
     assert tytul == f"CIT 26K03 / NIP {spolka_kwartalna_cit.cfg.firma_nip}"
+
+
+def test_zaliczka_cit_kwartalna_niesie_flage_i_kwote_z_ksiag(spolka_kwartalna_cit) -> None:
+    """W49 uwaga 4: zaliczka CIT na kwartalnych zaliczkach niesie `kwartalna=True`, więc prognoza szacuje ją z końca
+    kwartału. Sprzedaż września 20 000,00 zł netto zadekretowana na gotówkę (VAT 4 600,00 zł). Ręcznie: dochód
+    narastająco 20 000,00 zł, podatek 9 % = 1 800,00 zł, ponad próg 1000 zł. Przed poprawką flaga była `False`."""
+    conn = spolka_kwartalna_cit.conn
+    uslugi_ksiegi.zaksieguj_dekret(
+        conn,
+        kontekst=kontekst_testowy("sprzedaż wrześniowa do ksiąg"),
+        data_operacji=date(2026, 9, 5),
+        data_zaksiegowania=date(2026, 9, 5),
+        opis="FV/2026/9 za gotówkę",
+        pozycje=[
+            PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal("24600.00")),
+            PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal("20000.00")),
+            PozycjaDekretu(konto_numer="221", strona="Ma", kwota=Decimal("4600.00")),
+        ],
+    )
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna_cit.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+    cit = platnosci.pozycje[0]
+    assert cit.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT
+    assert cit.kwartalna is True
+    assert cit.kwota == Decimal("1800.00")
+
+
+def test_zaliczka_cit_kwartalna_naleznosc_za_kwartal_a_nie_za_wrzesien(spolka_kwartalna_cit) -> None:
+    """W49 uwaga 7: należność kwartalnej zaliczki CIT za III kwartał to podatek narastająco do 30.09 minus podatek
+    do 30.06, czyli za cały kwartał, nie za wrzesień. Sprzedaż lipca 10 000,00 zł, sierpnia 5 000,00 zł i września
+    5 000,00 zł netto, każda zadekretowana na gotówkę. Ręcznie: dochód narastająco do 30.09 = 20 000,00 zł, podatek 9 % =
+    1 800,00 zł; do 30.06 zero. Przed poprawką `kwota_za_miesiac` brał różnicę do 31.08: 1 800,00 - 1 350,00 = 450,00 zł.
+    Kwota do zapłaty za wrzesień (1 800,00 zł) nie zmienia się przez tę poprawkę."""
+    conn = spolka_kwartalna_cit.conn
+    for data, netto, brutto, opis in (
+        (date(2026, 7, 10), "10000.00", "12300.00", "FV/2026/7 za gotówkę"),
+        (date(2026, 8, 10), "5000.00", "6150.00", "FV/2026/8 za gotówkę"),
+        (date(2026, 9, 10), "5000.00", "6150.00", "FV/2026/9 za gotówkę"),
+    ):
+        uslugi_ksiegi.zaksieguj_dekret(
+            conn,
+            kontekst=kontekst_testowy(f"sprzedaż do ksiąg: {opis}"),
+            data_operacji=data,
+            data_zaksiegowania=data,
+            opis=opis,
+            pozycje=[
+                PozycjaDekretu(konto_numer="130", strona="Wn", kwota=Decimal(brutto)),
+                PozycjaDekretu(konto_numer="700", strona="Ma", kwota=Decimal(netto)),
+                PozycjaDekretu(konto_numer="221", strona="Ma", kwota=Decimal(brutto) - Decimal(netto)),
+            ],
+        )
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(
+        spolka_kwartalna_cit.cfg, conn, "2026-09", dzisiaj=date(2026, 10, 1)
+    )
+    cit = next(p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_ZALICZKA_CIT)
+    assert cit.kwota == Decimal("1800.00")
+    assert cit.kwota_za_miesiac == Decimal("1800.00")

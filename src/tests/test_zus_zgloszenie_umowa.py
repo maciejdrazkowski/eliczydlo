@@ -390,6 +390,99 @@ def test_odrzucone_zgloszenie_nie_blokuje_poprawionego_pliku(tmp_path, conn, kon
     _zxsd_ok(cfg, poprawiony.sciezka)
 
 
+def _dwa_zakonczone_tytuly_wlasciciela(conn) -> tuple[int, int]:
+    """Dwa zakończone tytuły właściciela: 05 10 00 od 1.01.2026 do 31.12.2026 (starszy) i 05 70 00 od 1.01.2027 do
+    30.06.2027 (nowszy). Zwraca numery okresów w kolejności (starszy, nowszy)."""
+    podatki_ubezpieczenie.zapisz_ubezpieczonego(
+        conn, imie="Jan", nazwisko="Testowy", pesel="75031500005", rola="wlasciciel"
+    )
+    uid = conn.execute("SELECT id FROM ubezpieczony WHERE rola = 'wlasciciel'").fetchone()[0]
+    for kod, od, do in (
+        ("05 10 00", date(2026, 1, 1), date(2026, 12, 31)),
+        ("05 70 00", date(2027, 1, 1), date(2027, 6, 30)),
+    ):
+        podatki_ubezpieczenie.zapisz_okres(
+            conn, ubezpieczony_id=uid, kod_tytulu=kod, obowiazuje_od=od, obowiazuje_do=do,
+            podstawa_zdrowotnej="dochod", zakres_skladek=("emerytalne", "rentowe", "chorobowe", "wypadkowe"),
+            podstawa_deklarowana="5652.00",
+        )
+    conn.commit()
+    okresy = podatki_ubezpieczenie.okresy_osoby(conn, uid)
+    return okresy[1].id, okresy[0].id
+
+
+def test_zwua_nowszy_zlozony_odmowa_wymienia_starszy_tytul(tmp_path, conn, kontekst):
+    """Najnowszy zakończony tytuł (05 70 do 30.06.2027) ma już złożone ZWUA. Odmowa wymienia starszy zakończony tytuł
+    bez złożonego ZWUA: kod 05 10 00, ostatni dzień 31.12.2026 i numer okresu, oraz mówi, jak go wskazać."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    starszy, _nowszy = _dwa_zakonczone_tytuly_wlasciciela(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-07-05",
+        identyfikator="wlasciciel-2027-07-01-057000",
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10))
+
+    assert blad.value.kod == "zus.zgloszenie_zlozone"
+    komunikat = str(blad.value)
+    assert f"okres {starszy}: kod 05 10 00, ostatni dzień 2026-12-31" in komunikat
+    assert "zus wyrejestrowanie --przyczyna KOD --okres ID" in komunikat
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_zwua_wskazany_starszy_okres_buduje_plik_z_jego_kodem_i_data(tmp_path, conn, kontekst):
+    """Ten sam stan co wyżej, ale okres wskazany numerem: plik ZWUA z kodem 051000 i dniem wyrejestrowania 1.01.2027.
+    Ręcznie: ostatni dzień 31.12.2026, wyrejestrowanie 1.01.2027, termin 7.01.2027 (art. 36 ust. 11 u.s.u.s.)."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    starszy, _nowszy = _dwa_zakonczone_tytuly_wlasciciela(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-07-05",
+        identyfikator="wlasciciel-2027-07-01-057000",
+    )
+    conn.commit()
+
+    wynik = uslugi_zus.wyrejestrowanie_zwua(
+        cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10), okres_id=starszy,
+    )
+
+    assert wynik.kod_tytulu.replace(" ", "") == "051000"
+    assert wynik.data == date(2027, 1, 1)
+    assert wynik.termin == date(2027, 1, 7)
+    assert wynik.sciezka.name == "ZWUA-wlasciciel-2027-01-01-051000.xml"
+    _zxsd_ok(cfg, wynik.sciezka)
+
+
+def test_zwua_wskazany_okres_ze_zlozonym_zwua_odmawia(tmp_path, conn, kontekst):
+    """Wskazany numer okresu, którego ZWUA jest już złożone, dostaje odmowę tym samym kodem co sprawdzenie domyślne."""
+    cfg = _cfg(tmp_path, forma="jdg")
+    _starszy, nowszy = _dwa_zakonczone_tytuly_wlasciciela(conn)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal="inny", rodzaj="ZWUA", zlozono="2027-07-05",
+        identyfikator="wlasciciel-2027-07-01-057000",
+    )
+    conn.commit()
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(
+            cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10), okres_id=nowszy,
+        )
+    assert blad.value.kod == "zus.zgloszenie_zlozone"
+    assert not any(cfg.sciezka("eksport").glob("ZWUA-*"))
+
+
+def test_zwua_okres_spoza_kartoteki_wlasciciela_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path, forma="jdg")
+    _dwa_zakonczone_tytuly_wlasciciela(conn)
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_zus.wyrejestrowanie_zwua(
+            cfg, conn, umowa_id=None, kod_przyczyny="100", dzis=date(2027, 7, 10), okres_id=999999,
+        )
+    assert blad.value.kod == "zus.zgloszenie_okres_obcy"
+
+
 def _zaleglosc_zua_umowy(cfg, conn, umowa_id: int, dzisiaj: date) -> list:
     return [
         p

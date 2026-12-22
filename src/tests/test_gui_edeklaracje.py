@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QMessageBox
 from eliczydlo.core import db
 from eliczydlo.core.config import Konfiguracja
 from eliczydlo.edeklaracje import bramka
-from eliczydlo.gui.dialogi_edeklaracje import NIE_JEST_ZLOZENIEM, WysylkaTestowaEDeklaracjiDialog
+from eliczydlo.gui.dialogi_edeklaracje import NIE_JEST_ZLOZENIEM, WysylkaTestowaEDeklaracjiDialog, opis_wyniku
 from eliczydlo.gui.pliki_zdalne import opis_pliku
 from eliczydlo.gui.screens import podatki as podatki_modul
 from eliczydlo.gui.screens.podatki import EkranPodatki
@@ -363,3 +363,34 @@ def test_dialog_kwota_pusta_maskowana_i_obowiazkowa(qtbot, monkeypatch, tmp_path
     assert (dialog.sciezka_xml(), dialog.kwota_przychodu(), dialog.okres()) == (tmp_path / "z.xml", "0", "2026")
     dialog.wyczysc_kwote()
     assert dialog.kwota_przychodu() == ""
+
+
+@pytest.mark.parametrize(
+    ("pola", "oczekiwane"),
+    [
+        ({"blad_zadania": True, "status": 101, "status_opis": "Błąd serwera"},
+         ["błąd komunikatu albo serwera (kod 101 — Błąd serwera); to nie jest odrzucenie dokumentu.",
+          "Numer referencyjny: REF1. Sprawdź status przyciskiem „Sprawdź status w bramce testowej”."]),
+        ({"upo_niedostepne": True, "status": 200, "status_opis": "pobierz UPO"},
+         ["Przetwarzanie zakończone, ale UPO jeszcze niedostępne: kod 200 — pobierz UPO."]),
+        ({"status": 300, "status_opis": "Wielokrotne wybory"},
+         ["Bramka zwróciła status 300 — Wielokrotne wybory, którego program nie obsługuje."]),
+        ({"w_trakcie": True, "status": 301, "status_opis": "w trakcie"},
+         ["Dokument jest jeszcze przetwarzany: kod 301 — w trakcie."]),
+        ({"przyjete": True, "status": 200, "blad_zapisu_upo": "brak miejsca"},
+         ["Bramka testowa przyjęła dokument (numer referencyjny REF1), ale pliku UPO nie zapisano: brak miejsca."]),
+    ],
+)
+def test_opis_wyniku_ma_osobny_tekst_dla_kazdego_stanu_jak_cli(pola, oczekiwane):
+    baza = {
+        "srodowisko": "test", "ref_id": "REF1", "status": 0, "status_opis": "", "przyjete": False,
+        "odrzucone": False, "sciezka_upo": None, "odnotowano_zlozenie": False, **pola,
+    }
+    wynik = uslugi_edeklaracje.WynikWyslania(**baza)
+    tekst = opis_wyniku(wynik, tryb_zdalny=False)
+
+    for fragment in oczekiwane:
+        assert fragment in tekst
+    assert tekst.endswith(NIE_JEST_ZLOZENIEM)
+    if not pola.get("w_trakcie"):
+        assert "jeszcze przetwarzany" not in tekst
