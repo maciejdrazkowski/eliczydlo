@@ -1162,6 +1162,7 @@ def wystaw_zaliczke_lub_rozliczenie(
     forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
     potwierdzono_zmiane_daty: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     http: httpx.Client | None = None,
@@ -1202,6 +1203,7 @@ def wystaw_zaliczke_lub_rozliczenie(
             zaliczki_ids=zaliczki_ids,
             zastepuje_fakture_id=zastepuje_fakture_id,
             potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             konta=konta,
             schemat_wplaty=schemat_wplaty,
             offline_przypadek=offline_przypadek,
@@ -1223,6 +1225,7 @@ def wystaw_zaliczke_lub_rozliczenie(
         zaliczki_ids=zaliczki_ids,
         zastepuje_fakture_id=zastepuje_fakture_id,
         potwierdzono_zmiane_daty=potwierdzono_zmiane_daty,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         offline_przypadek=offline_przypadek,
         http=http,
     )
@@ -1450,6 +1453,7 @@ def wystaw_zaliczke_z_formularza(
     tp: bool = False,
     forma_zaplaty: str | None = None,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     http: httpx.Client | None = None,
 ) -> WynikWystawieniaIZaksiegowania | WynikWystawieniaIZadekretowania:
@@ -1487,6 +1491,7 @@ def wystaw_zaliczke_z_formularza(
         tp=tp,
         forma_zaplaty=forma_zaplaty,
         potwierdzono_9a=potwierdzono_9a,
+        potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
         tryb=tryb,
         http=http,
     )
@@ -1765,6 +1770,7 @@ def wystaw_fakture_z_planu(
     plan_id: int,
     srodowisko: str | None = None,
     potwierdzono_9a: bool = False,
+    potwierdzono_przesuniecie_progu_oss: bool = False,
     tryb: TrybWystawienia = "online",
     offline_przypadek: OfflinePrzypadek | None = None,
     data_wystawienia_nadpisana: date | None = None,
@@ -1929,6 +1935,7 @@ def wystaw_fakture_z_planu(
             nabywca_nip=plan.nabywca_nip,
             srodowisko=srodowisko,
             potwierdzono_9a=potwierdzono_9a,
+            potwierdzono_przesuniecie_progu_oss=potwierdzono_przesuniecie_progu_oss,
             tryb=tryb,
             offline_przypadek=offline_przypadek,
             termin=termin,
@@ -5669,6 +5676,12 @@ def sciezka_zapisanego_jpk(
     """Ścieżka pliku JPK (`rodzaj` „JPK_V7M” albo „JPK_V7K”) zapisanego przez program za `okres`. Strona oddaje
     ten plik po odmowie generatora, bo wynik odmowy niesie tylko ścieżkę na dysku serwera."""
     return uslugi_jpk.sciezka_zapisanego_pliku(conn, okres, rodzaj)
+
+
+def sciezka_zapisanego_jpk_st(cfg: Konfiguracja, conn: sqlite3.Connection, rok: int, *, kontekst: Kontekst) -> Path:
+    """Ścieżka JPK_ST(1) zapisanego przez program za `rok`. Strona oddaje ten plik po ostrzeżeniu generatora, bo wynik
+    generacji niesie tylko ścieżkę na dysku serwera."""
+    return uslugi_jpk.sciezka_zapisanego_st(cfg, conn, rok)
 
 
 def generuj_jpk_kr_pd(
@@ -9508,7 +9521,7 @@ def pobierz_gotowosc_roku(
         except KpirError as blad:
             powod_niekompletnosci = str(blad)
 
-    powod_niegotowosci = "" if zamkniety else uslugi_kpir.powod_trwania_roku(cfg, rok)
+    powod_niegotowosci = "" if zamkniety else uslugi_kpir.powod_trwania_roku(cfg, conn, rok)
     if not zamkniety and not powod_niekompletnosci and not powod_niegotowosci:
         try:
             uslugi_rozliczenie.waliduj_gotowosc_roku(cfg, conn, rok)

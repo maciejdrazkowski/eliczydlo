@@ -103,6 +103,10 @@ _TYLKO_OKNO: dict[Klucz, str] = {
         "odczyt ścieżki zapisanego pliku JPK z wiersza deklaracji (SELECT); tylko odczyt. Strona oddaje ten plik "
         "po odmowie generatora. CLI `jpk v7m` i `jpk v7k` podają tę samą ścieżkę w wyniku generacji."
     ),
+    ("eliczydlo.uslugi.jpk", "sciezka_zapisanego_st"): (
+        "odczyt ścieżki zapisanego JPK_ST za rok (sprawdzenie pliku na dysku i kolejki zapisu, bez zapisu); strona "
+        "oddaje ten plik po ostrzeżeniu generatora. CLI `jpk st` podaje tę samą ścieżkę w wyniku generacji"
+    ),
     ("eliczydlo.uslugi.podatki", "zaliczki_cit_bez_okresu"): (
         "odczyt wpłat zaliczki CIT czekających na wskazanie okresu (SELECT). Okno i strona czytają ją przed "
         "`ustal_okres_wplaty_cit`; CLI tej listy nie ma, więc ten wpis to jawny brak, a nie cicha dziura."

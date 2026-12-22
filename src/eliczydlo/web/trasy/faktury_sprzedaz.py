@@ -874,6 +874,7 @@ def wystaw_plan(
     data_wystawienia: str = Form(""),
     data_sprzedazy: str = Form(""),
     potwierdzam_9a: str = Form(""),
+    potwierdzam_przesuniecie_oss: str = Form(""),
 ) -> Response:
     """Zatwierdzenie planu: zlecenie workerowi (rodzaj `faktura_wystaw_z_planu`),
     ta sama droga wystawienia co kreator. Odmowy (stan planu; potwierdzenie,
@@ -897,6 +898,9 @@ def wystaw_plan(
         parametry: dict[str, Any] = {"plan_id": plan_id, "srodowisko": srodowisko}
         if podglad.ostrzezenie_9a:
             parametry["potwierdzono_9a"] = True
+        # Pole pojawia się przy każdym planie, bo podgląd planu nie liczy progu OSS: bez zaznaczenia odmowa idzie z adaptera.
+        if potwierdzam_przesuniecie_oss == "tak":
+            parametry["potwierdzono_przesuniecie_progu_oss"] = True
         if data_wystawienia.strip():
             parametry["data_wystawienia_nadpisana"] = data_wystawienia.strip()
         if data_sprzedazy.strip():

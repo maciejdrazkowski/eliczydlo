@@ -104,11 +104,15 @@ def _oss_w_kpir(f: _Faktura) -> Decimal:
     """Część netto faktury w procedurze OSS, w złotych jak w KPiR. Przy walucie obcej udział liczy się z netto
     w złotych po kursie PIT z faktury (`netto_pln_kpir`), bo tą kwotą KPiR księguje całość. Kurs VAT dotyczy
     tylko części z JPK."""
-    # Zero netto w walucie (korekta, w której różnica wynosi zero) nie ma udziału OSS do policzenia.
-    if f.oss_netto == 0 or f.netto_waluty == 0:
+    if f.oss_netto == 0:
         return Decimal("0")
     if f.waluta == "PLN":
+        # Korekta w złotych z netto zero (przeniesienie kwoty między pozycją OSS a krajową) niesie w `oss_netto`
+        # całą zmianę OSS, więc zerowe netto nie zeruje tego udziału.
         return f.oss_netto.quantize(_GROSZ, rounding=ROUND_HALF_UP)
+    # Zerowe netto w walucie nie daje proporcji do policzenia (dzielenie przez zero), więc udział wynosi zero.
+    if f.netto_waluty == 0:
+        return Decimal("0")
     # Wiersz niesie złote po kursie VAT faktury, więc udział w walucie wraca tym kursem.
     oss_waluta = f.oss_netto / (f.kurs_vat or Decimal("1"))
     return (f.pit * oss_waluta / f.netto_waluty).quantize(_GROSZ, rounding=ROUND_HALF_UP)
@@ -376,8 +380,17 @@ def _wyjasnij_tylko_jpk(
                 f"faktura {f.numer} ({powod}): {jpk} zł w JPK za {okres}, przychód w KPiR za {miesiac} — wyjaśnione."
             )
             return -jpk
+    oss = _oss_w_kpir(f)
+    # Korekta w złotych z netto zero: KPiR nie dostaje wpisu (zero się nie księguje), a JPK niesie tylko część
+    # przeniesioną z OSS. Ta równość (KPiR minus OSS równa się JPK, z KPiR zero) jest tą samą, co w `_wyjasnij_obie`.
+    if f.waluta == "PLN" and oss != 0 and jpk == -oss:
+        wyjasnienia.append(
+            f"faktura {f.numer} (korekta z netto zero, przeniesienie z OSS): JPK {jpk} zł, KPiR 0 zł, "
+            f"część OSS {oss} zł — wyjaśnione."
+        )
+        return -jpk
     # Wpis KPiR w innym miesiącu ma całą fakturę, także część OSS, której JPK nie wykazuje.
-    przesuniecie = _przesuniecie_okresu(conn, faktura_id, okres, jpk + _oss_w_kpir(f), kwota_z_kpir=False)
+    przesuniecie = _przesuniecie_okresu(conn, faktura_id, okres, jpk + oss, kwota_z_kpir=False)
     if przesuniecie is not None:
         wyjasnienia.append(przesuniecie)
         return -jpk
