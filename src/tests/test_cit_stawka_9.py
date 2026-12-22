@@ -394,7 +394,7 @@ def test_przychod_spoza_ksiag_wchodzi_do_progu_9_procent(spolka):
 
 
 def test_przychod_niepodatkowy_schodzi_z_progu_9_procent(spolka):
-    """Księgi: 9 000 000 zł przychodu, z tego 1 000 000 zł ujête w księgach, ale niebędące przychodem podatkowym.
+    """Księgi: 9 000 000 zł przychodu, z tego 1 000 000 zł ujęte w księgach, ale niebędące przychodem podatkowym.
     Przychód podatkowy 8 000 000 zł mieści się w limicie 8 553 000 zł: 9%. Bez odjęcia 9 000 000 zł: 19%.
     """
     cfg, conn, okres_id, _ = spolka
