@@ -1730,6 +1730,39 @@ def test_zaliczka_cit_za_ostatni_niepelny_kwartal_roku_do_30_04_jest_w_prognozie
     assert kwietniowe == [("2026-04", "30", Decimal("1800.00"), False)]
 
 
+def test_zaliczka_cit_z_zaleglym_miesiacem_wchodzi_do_prognozy_raz(tmp_path):
+    """E118 uwaga 2: zaległa zaliczka CIT dubluje się w prognozie. Pozycja zamkniętego miesiąca niesie kwotę
+    narastająco, a `zaleglosci` ma tę samą zaległą zaliczkę drugi raz. Ręcznie, mały podatnik, 9 %, bez wpłat:
+    przychód stycznia 20 000,00 zł netto, lutego 20 000,00 zł netto (VAT 0 zł). Zaliczka za styczeń 1 800,00 zł,
+    termin 20.02.2026, nieopłacona. Narastająco do lutego 3 600,00 zł, rata lutego 3 600,00 - 1 800,00 = 1 800,00 zł,
+    termin 20.03.2026. Prognoza z 10.03.2026: rata lutego w oknie 30 (1 800,00 zł), styczeń po terminie (1 800,00 zł),
+    razem 3 600,00 zł. Przed poprawką wychodziło 3 600,00 + 1 800,00 = 5 400,00 zł."""
+    cfg, conn = _zaloz_spolke(tmp_path)
+    oznacz_profil_vat(conn)
+    try:
+        for numer, data, termin in (
+            ("FV/2026/1", "2026-01-10", date(2026, 1, 15)),
+            ("FV/2026/2", "2026-02-10", date(2026, 2, 15)),
+        ):
+            faktura_id = _faktura_sprzedazy_spolki(
+                conn, numer=numer, data=data, netto="20000.00", vat="0.00", brutto="20000.00"
+            )
+            ksiegi_dokumenty.dokoncz_dekretacje(
+                cfg, conn, faktura_id, kontekst=kontekst_testowy(f"dekretacja {numer}"), termin=termin
+            )
+        for miesiac in ("2026-01", "2026-02"):
+            uslugi_rozliczenie.domknij_miesiac(cfg, conn, miesiac, kontekst=kontekst_testowy(f"domknięcie {miesiac}"))
+
+        dane = uslugi_prognoza.prognoza_gotowki(cfg, conn, dzisiaj=date(2026, 3, 10))
+    finally:
+        conn.close()
+
+    cit = [w for w in dane.wplaty if "CIT" in w.nazwa]
+    assert [w.pozostalo for w in cit if w.okno in ("30", "90")] == [Decimal("1800.00")]
+    assert [w.pozostalo for w in cit if w.okno == "po terminie"] == [Decimal("1800.00")]
+    assert sum((w.pozostalo for w in cit), Decimal("0")) == Decimal("3600.00")
+
+
 def _sprzedaz_zadekretowana(cfg, conn, *, numer: str, data: str, netto: str, vat: str, brutto: str, termin: date):
     """Faktura sprzedaży spółki zadekretowana na termin, tak jak w `test_szacunek_cit_bierze_naleznosc_za_miesiac_nie_reszte_po_wplacie`."""
     faktura_id = _faktura_sprzedazy_spolki(conn, numer=numer, data=data, netto=netto, vat=vat, brutto=brutto)

@@ -660,6 +660,19 @@ def _wplaty_miesiaca(
         # wpłacić: zostaje na liście z kwotą 0,00 zł. Pomijane są tylko opłacone zobowiązania dodatnie.
         if pozycja.status == "oplacone" and (kwota_nalezna or Decimal("0")) > 0:
             continue
+        if (
+            pozycja.rodzaj == podatki_wplaty.RODZAJ_ZALICZKA_CIT
+            and kwota_nalezna is not None
+            and pozycja.kwota_za_miesiac is not None
+        ):
+            # Zaliczka CIT zamkniętego miesiąca niesie kwotę narastająco, czyli z zaległymi zaliczkami poprzednich miesięcy.
+            # Te zaległości są już w `zaleglosci` jako „po terminie”, więc do okna wchodzi tylko rata tego miesiąca,
+            # a nie więcej niż kwota narastająco (nadpłata wcześniejszych miesięcy nadal ją zmniejsza). Zapłacona rata nie
+            # wchodzi do okna, tak jak zobowiązanie „oplacone”.
+            rata = min(kwota_nalezna, pozycja.kwota_za_miesiac)
+            if rata > 0 and rata <= (pozycja.zaplacono or Decimal("0")):
+                continue
+            kwota_nalezna = rata
         pozostalo = (
             max(kwota_nalezna - (pozycja.zaplacono or Decimal("0")), Decimal("0"))
             if kwota_nalezna is not None
