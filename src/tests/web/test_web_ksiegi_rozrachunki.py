@@ -97,7 +97,8 @@ def test_otworz_rozrachunek_bez_terminu_odmawia_bez_wiersza(
     )
 
     assert "Uzupełnij" in odp.text
-    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rozrachunek").fetchone()[0] == 0
+    # Zasiew ksiąg zakłada własne rozrachunki, więc liczy się tylko wiersz dla zapisu tego testu.
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rozrachunek WHERE zapis_id = ?", (zapis_faktury,)).fetchone()[0] == 0
 
 
 @pokrywa_mutacje("rozlicz_rozrachunek")
@@ -153,7 +154,8 @@ def test_cofnij_rozliczenie_usuwa_powiazanie_i_nie_rusza_zapisow(
 
     assert odp.status_code == 200
     assert "cofnięte" in odp.text
-    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku").fetchone()[0] == 0
+    # Zasiew ksiąg zakłada własne rozliczenie, więc sprawdza się tylko to, które cofnięto.
+    assert baza_ksiegowa.execute("SELECT COUNT(*) FROM rozliczenie_rozrachunku WHERE id = ?", (rozliczenie_id,)).fetchone()[0] == 0
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM zapis").fetchone()[0] == zapisy_przed
     assert baza_ksiegowa.execute("SELECT COUNT(*) FROM dekret").fetchone()[0] == dekrety_przed
 
