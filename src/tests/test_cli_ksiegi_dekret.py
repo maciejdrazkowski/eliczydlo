@@ -198,6 +198,27 @@ def test_zakup_bez_srodka_trwalego_konczy_sie_bledem_argparse(
     assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
 
 
+def test_zakup_bez_odliczenia_konczy_sie_bledem_argparse(
+    spolka: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Bliźniak testu o `--srodek-trwaly`: bez `--odliczenie` argparse odmawia przed zapisem i
+    nazywa brakującą opcję. Domyślnik `default="pelne"` puściłby zakup bez wyboru odliczenia
+    (np. samochodu osobowego ze 100 % VAT naliczonego), a testy z jawnym `--odliczenie` tego nie łapią."""
+    faktura_id = _wstaw_fakture_zakupu(spolka)
+
+    with pytest.raises(SystemExit) as exc:
+        main([
+            "--config", str(spolka), "ksiegi", "dekret", "zakup",
+            "--faktura-id", str(faktura_id), "--konto-kosztu", "402",
+            "--termin", _TERMIN.isoformat(), "--srodek-trwaly", "nie",
+        ])
+    assert exc.value.code != 0
+    assert "--odliczenie" in capsys.readouterr().err
+
+    assert _liczba(spolka, "SELECT COUNT(*) FROM dekret") == 0
+    assert _liczba(spolka, "SELECT COUNT(*) FROM rejestr_vat_zakup") == 0
+
+
 # ---------------------------------------------------------------------
 # MUTACJA-DOWOD 2: proporcja obowiązkowa przy odliczeniu częściowym
 # ---------------------------------------------------------------------
