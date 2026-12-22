@@ -4504,10 +4504,16 @@ def _powod_usuniecia_zasilku(
 ) -> str:
     """Pusty napis, gdy zasiłek wolno usunąć; inaczej powód odmowy. Złożona DRA, która niesie
     zasiłek, zostaje nietknięta: usunięcie zmieniłoby jej treść po złożeniu. Wyrównanie do 100 % na zasiłku
-    (tym, który wyrównuje, albo wpisanym z wnioskiem) zdejmuje się tylko, gdy jego lista nie ma pozycji umowy."""
+    (tym, który wyrównuje, albo wpisanym z wnioskiem) zdejmuje się tylko, gdy jego lista nie ma pozycji umowy.
+    Zasiłek płatnika zostaje też wtedy, gdy umowa ma pozycję za jego miesiąc: pozycja ma jego kwotę, więc po usunięciu
+    lista, księgi i PIT-11 miałyby zasiłek, którego nie ma DRA."""
     powod = _powod_zlozonej_dra(cfg, conn, zasilek)
     if powod:
         return powod
+    if zasilek.kwota is not None:
+        powod = _powod_pozycji_z_zasilkiem(conn, zasilek)
+        if powod:
+            return powod
     if zasilek.wyrownanie_miesiac_naleznosci is not None:
         powod = _powod_zmiany_wyrownania(conn, zasilek.umowa_id, zasilek.wyrownanie_miesiac_naleznosci)
         if powod:
@@ -4516,6 +4522,22 @@ def _powod_usuniecia_zasilku(
     if wniosek is not None:
         return _powod_zmiany_wyrownania(conn, wniosek.umowa_id, wniosek.miesiac_naleznosci)
     return ""
+
+
+def _powod_pozycji_z_zasilkiem(conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus) -> str:
+    """Pusty napis, gdy umowa nie ma pozycji za miesiąc zasiłku płatnika; inaczej powód, dla którego zasiłek zostaje."""
+    miesiac = zasilek.miesiac_naleznosci
+    if not lista_plac.umowa_ma_pozycje_w_miesiacu(conn, zasilek.umowa_id, miesiac):
+        return ""
+    poczatek = f"Zasiłek płatnika za {miesiac} jest już na liście płac, w pozycji umowy nr {zasilek.umowa_id}. "
+    if any(
+        lista.status == STATUS_ZATWIERDZONA
+        and lista.miesiac_naleznosci == miesiac
+        and any(p.umowa_id == zasilek.umowa_id for p in lista_plac.pozycje_listy(conn, lista.id))
+        for lista in lista_plac.lista_list(conn)
+    ):
+        return poczatek + "Lista jest zatwierdzona i się nie zmienia, więc zasiłek zostaje."
+    return poczatek + "Najpierw usuń tę pozycję z roboczej listy (`place lista pozycja-usun`), potem zasiłek."
 
 
 def _powod_zmiany_wyrownania(conn: sqlite3.Connection, umowa_id: int, miesiac: str) -> str:
@@ -4620,14 +4642,15 @@ def nieobecnosci_miesiaca_dra(
                 )
             )
     miesiac = uslugi_zus.miesiac_naleznosci_dla_dra(okres)
-    wpisy_zasilkow = [
-        (zasilek, f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}", "")
-        for zasilek in uslugi_zus.zasilki_platnika_w_dra(cfg, conn, okres)
-    ]
-    wpisy_zasilkow += [
-        (zasilek, f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}, bez pozycji na liście płac", "")
-        for zasilek in uslugi_zus.zasilki_platnika_bez_pozycji(cfg, conn, okres)
-    ]
+    wpisy_zasilkow: list[tuple[place_zasilek_zus.ZasilekZus, str, str]] = []
+    for zasilki, dopisek in (
+        (uslugi_zus.zasilki_platnika_w_dra(cfg, conn, okres), ""),
+        (uslugi_zus.zasilki_platnika_bez_pozycji(cfg, conn, okres), ", bez pozycji na liście płac"),
+    ):
+        for zasilek in zasilki:
+            opis = f"zasiłek płatnika za należności {zasilek.miesiac_naleznosci}{dopisek}"
+            uwagi = uslugi_zus.zasilek_do_sprawdzenia(cfg, conn, zasilek, okres)
+            wpisy_zasilkow.append((zasilek, "; UWAGA: ".join((opis, *uwagi)), ""))
     for zasilek in uslugi_zus.zasilki_zus_przy_dra(conn, okres):
         korekta = uslugi_zus.korekta_rsa_zasilku(cfg, conn, zasilek)
         if zasilek.miesiac_naleznosci == okres:

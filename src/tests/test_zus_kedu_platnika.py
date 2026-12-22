@@ -2335,9 +2335,92 @@ def test_zasilek_platnika_po_zlozeniu_dra_za_listopad_idzie_lista_b_do_dra_za_gr
     assert _liczba_zasilkow(conn) == 0
 
     _zasilek_za_caly_listopad(cfg, conn, kontekst, chory)
-    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    lista_b, pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
     grudzien = _dra_za_grudzien_z_lista_b(cfg, conn, kontekst, lista_b, pozostali)
     assert grudzien.do_zaplaty == Decimal("38501.15")
+    # Zasiłek wpisano po złożeniu DRA za listopad, więc nie mógł w niej być: nie ma czego sprawdzać.
+    assert not any("programowi brakuje" in uwaga for uwaga in pozycja.uwagi)
+    assert grudzien.do_sprawdzenia == ()
+
+
+def test_zasilku_platnika_z_zatwierdzonej_listy_nie_da_sie_usunac(tmp_path, conn, kontekst):
+    # DRA za listopad złożona, lista B zatwierdzona, DRA za grudzień jeszcze nie. Bez odmowy lista miałaby 3451,60 zasiłku,
+    # którego DRA nie potrąca, a zatwierdzonej listy nie da się już zmienić.
+    cfg = _cfg(tmp_path)
+    chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst, zasilek=False)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        zlozono="2026-12-15", okres="2026-11",
+    )
+    zasilek_id = _zasilek_za_caly_listopad(cfg, conn, kontekst, chory)
+    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    uslugi_place.zatwierdz_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+
+    with pytest.raises(NieprawidloweDaneError, match="Lista jest zatwierdzona") as blad:
+        uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
+
+    assert blad.value.kod == "place.zasilek"
+    assert _liczba_zasilkow(conn) == 1
+    (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+    assert not wpis.usuwalny
+
+
+def test_zasilek_platnika_z_roboczej_listy_usuwa_sie_dopiero_po_pozycji(tmp_path, conn, kontekst):
+    cfg = _cfg(tmp_path)
+    chory, _pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst, zasilek=False)
+    zasilek_id = _zasilek_za_caly_listopad(cfg, conn, kontekst, chory)
+    _lista_b, pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+
+    with pytest.raises(NieprawidloweDaneError, match="pozycja-usun") as blad:
+        uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
+    assert blad.value.kod == "place.zasilek"
+    assert _liczba_zasilkow(conn) == 1
+
+    uslugi_place.usun_pozycje_listy_plac(cfg, conn, kontekst=kontekst, pozycja_id=pozycja.id)
+    uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=zasilek_id)
+    assert _liczba_zasilkow(conn) == 0
+
+
+def test_brak_pliku_zlozonej_dra_jest_w_uwadze_pozycji_wyniku_dra_i_nieobecnosciach(tmp_path, conn, kontekst):
+    # Zasiłek był w programie przed złożeniem DRA za listopad, a jej pliku nie ma: mogła go już ponieść. DRA za grudzień
+    # powstaje i go potrąca, ale program mówi o tym w każdym z trzech miejsc.
+    cfg = _cfg(tmp_path)
+    chory, pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst)
+    uslugi_zlozenia.odnotuj(
+        conn, kontekst=kontekst, kanal=uslugi_zus.KANAL_ZLOZENIA, rodzaj=uslugi_zus.RODZAJ_ZLOZENIA,
+        zlozono="2026-12-15", okres="2026-11",
+    )
+
+    lista_b, pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    grudzien = _dra_za_grudzien_z_lista_b(cfg, conn, kontekst, lista_b, pozostali)
+    (wpis,) = uslugi_place.nieobecnosci_miesiaca_dra(cfg, conn, "2026-12")
+
+    assert grudzien.do_zaplaty == Decimal("38501.15")
+    zdanie = "DRA za 2026-11 jest złożona, a programowi brakuje złożonego pliku"
+    assert any(zdanie in uwaga for uwaga in pozycja.uwagi)
+    assert zdanie in uslugi_zus.opis_wyniku_platnika(grudzien)
+    assert zdanie in wpis.opis
+
+
+def test_wpis_i_usuniecie_zasilku_platnika_nie_ruszaja_zlozonego_pliku(tmp_path, conn, kontekst):
+    # DRA za listopad złożona z plikiem bez zasiłku, bo zasiłek był na roboczej liście z wypłatą w grudniu.
+    cfg = _cfg(tmp_path)
+    chory, _pozostali = _chory_caly_listopad_poza_lista_a(cfg, conn, kontekst, zasilek=False)
+    pierwszy = _zasilek_za_caly_listopad(cfg, conn, kontekst, chory)
+    lista_b, _pozycja = _lista_b_z_zasilkiem(cfg, conn, kontekst, chory)
+    listopad = uslugi_zus.dra_rca_kedu_platnika(cfg, conn, "2026-11", dzis=DZIS)
+    _zloz_dra(cfg, conn, kontekst, "2026-11", "2026-12-15", listopad.sha256)
+    tresc = listopad.sciezka.read_bytes()
+    uslugi_place.usun_liste_plac(cfg, conn, kontekst=kontekst, lista_id=lista_b)
+
+    uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=pierwszy)
+    assert listopad.sciezka.read_bytes() == tresc
+    drugi = _zasilek_za_caly_listopad(cfg, conn, kontekst, chory)
+    assert listopad.sciezka.read_bytes() == tresc
+    uslugi_place.usun_nieobecnosc_zus_rsa(cfg, conn, kontekst=kontekst, nieobecnosc_id=drugi)
+
+    assert listopad.sciezka.read_bytes() == tresc
+    assert not listopad.sciezka.with_name(listopad.sciezka.name + ".nieaktualny").exists()
 
 
 def test_zasilek_platnika_za_poprzedni_miesiac_nie_blokuje_dra_po_potwierdzeniu_braku_wyplat(tmp_path, conn, kontekst):

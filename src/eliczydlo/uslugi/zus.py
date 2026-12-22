@@ -1026,7 +1026,7 @@ def miesiac_zasilku_dla_dra(okres: str) -> str:
 @dataclass(frozen=True)
 class PlikDraRcaKedu:
     """Wynik `dra_rca_kedu_platnika`: zapisany plik, jego SHA-256 i sumy z
-    bloków DRA. Bez PESEL-u; nazwiska są tylko w `korekty_rsa`, bo korektę robi się dla wskazanej osoby."""
+    bloków DRA. Bez PESEL-u; nazwiska są tylko w `korekty_rsa` i `do_sprawdzenia`, bo dotyczą wskazanej osoby."""
 
     okres: str
     sciezka: Path
@@ -1066,6 +1066,8 @@ class PlikDraRcaKedu:
     osob_bez_wyplaty: int = 0
     #: Złożone DRA, których RSA wymaga korekty w ePłatniku (`korekty_rsa`), dla zasiłków do okresu tej DRA.
     korekty_rsa: tuple[str, ...] = ()
+    #: Zasiłki płatnika w tej DRA, które mogła już ponieść inna złożona DRA bez pliku w programie (`zasilek_do_sprawdzenia`).
+    do_sprawdzenia: tuple[str, ...] = ()
 
 
 @dataclass
@@ -1905,27 +1907,39 @@ def _sprawdz_zasilki_bez_pozycji(cfg: Konfiguracja, conn: sqlite3.Connection, ok
     )
 
 
+def zasilek_do_sprawdzenia(
+    cfg: Konfiguracja, conn: sqlite3.Connection, zasilek: place_zasilek_zus.ZasilekZus, okres: str
+) -> tuple[str, ...]:
+    """Zdania o złożonych DRA innych niż `okres`, które mogły już ponieść ten zasiłek płatnika, a programowi brakuje ich
+    złożonego pliku. Zasiłek dopisany po złożeniu takiej DRA nie mógł w niej być, więc zdania nie ma."""
+    umowa = place_kartoteka.pobierz_umowe(conn, zasilek.umowa_id)
+    osoba = f"umowa nr {zasilek.umowa_id}" if umowa is None else f"{umowa.imie} {umowa.nazwisko}"
+    return tuple(
+        f"{osoba}, zasiłek od {zasilek.okres_od.isoformat()} do {zasilek.okres_do.isoformat()}: DRA za {inny} jest złożona, "
+        "a programowi brakuje złożonego pliku. Sprawdź w ePłatniku, czy jej RSA nie niesie już tego zasiłku. Jeśli niesie, "
+        f"nie składaj DRA za {okres} z tego programu, bo potrąci go drugi raz."
+        for inny in sorted(okresy_dra_za_naleznosci(conn, zasilek.miesiac_naleznosci) - {okres})
+        if zasilek_w_zlozonej_dra(cfg, conn, zasilek, inny) is None
+        and not zasilek_dopisany_po_zlozeniu(conn, zasilek, inny)
+    )
+
+
 def uwagi_zasilku_przy_pozycji(
     cfg: Konfiguracja, conn: sqlite3.Connection, umowa_id: int, miesiac: str, okres_wyplaty: str
 ) -> tuple[str, ...]:
     """Uwagi do pozycji z zasiłkiem płatnika za `miesiac`, wypłacanej w `okres_wyplaty`, gdy inna złożona DRA ten zasiłek
-    już niesie albo gdy brakuje jej pliku i program tego nie sprawdzi."""
-    uwagi = []
+    już niesie albo gdy brakuje jej pliku i program tego nie sprawdzi (`zasilek_do_sprawdzenia`)."""
+    uwagi: list[str] = []
     for zasilek in place_zasilek_zus.dla_umowy_w_miesiacu(conn, umowa_id, miesiac):
         if zasilek.kwota is None:
             continue
         dni = f"zasiłek od {zasilek.okres_od.isoformat()} do {zasilek.okres_do.isoformat()}"
         for okres in sorted(okresy_dra_za_naleznosci(conn, miesiac) - {okres_wyplaty}):
-            niesie = zasilek_w_zlozonej_dra(cfg, conn, zasilek, okres)
-            if niesie:
+            if zasilek_w_zlozonej_dra(cfg, conn, zasilek, okres):
                 uwagi.append(
                     f"Złożona DRA za {okres} niesie już {dni}, więc DRA za {okres_wyplaty} nie potrąci go drugi raz."
                 )
-            elif niesie is None and not zasilek_dopisany_po_zlozeniu(conn, zasilek, okres):
-                uwagi.append(
-                    f"Złożona DRA za {okres} nie ma pliku na dysku: sprawdź w ePłatniku, czy jej RSA nie niesie już {dni}. "
-                    f"Jeśli niesie, nie składaj DRA za {okres_wyplaty} z tego programu, bo potrąci go drugi raz."
-                )
+        uwagi.extend(zasilek_do_sprawdzenia(cfg, conn, zasilek, okres_wyplaty))
     return tuple(uwagi)
 
 
@@ -2581,6 +2595,11 @@ def dra_rca_kedu_platnika(
         # Raport wakacyjny bez III.C jest w `osoby_budzetowe`, więc brak zdrowotnej tutaj znaczy tylko zerowy blok.
         osob_bez_wyplaty=len({o.pesel for o in dane.osoby if not o.ma_zdrowotna}),
         korekty_rsa=korekty_rsa(cfg, conn, place_zasilek_zus.z_zus_do_miesiaca(conn, od="", do=okres)),
+        do_sprawdzenia=tuple(
+            zdanie
+            for zasilek in zasilki_platnika_w_dra(cfg, conn, okres)
+            for zdanie in zasilek_do_sprawdzenia(cfg, conn, zasilek, okres)
+        ),
         skladki_spoleczne=skladki,
         zdrowotna=kedu_platnika.zdrowotna_do_przekazania(dane),
         fp_fs_fgsp=fp_fgsp,
@@ -2613,6 +2632,7 @@ def opis_wyniku_platnika(wynik: PlikDraRcaKedu) -> str:
                 else ()
             ),
             *(f"UWAGA, KOREKTA: {zdanie}" for zdanie in wynik.korekty_rsa),
+            *(f"UWAGA: {zdanie}" for zdanie in wynik.do_sprawdzenia),
             f"Składki społeczne (IV.37): {wynik.skladki_spoleczne:.2f} zł",
             f"Składka zdrowotna (VI.07): {wynik.zdrowotna:.2f} zł, w tym dopłata z rocznego rozliczenia "
             f"(III.F): {wynik.doplata_roczna:.2f} zł",
