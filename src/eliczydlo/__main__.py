@@ -161,7 +161,7 @@ def _odmowa_po_otwarciu_bazy(conn: sqlite3.Connection, blad: Exception) -> int:
 
 def _brama_kpir(args: argparse.Namespace, prefiks: str = "BŁĄD") -> int | None:
     """Podatek dochodowy osoby fizycznej i grupy, które go liczą: `podatki`, `pit37`, `straty`,
-    `wyposazenie`, `podsumowanie`.
+    `podsumowanie`.
 
     Spółka cywilna ma tę samą KPiR, ale tego podatku nie płaci, więc dostaje odmowę."""
     from eliczydlo.uslugi import kpir as uslugi_kpir
@@ -23452,7 +23452,7 @@ def _uruchom(argv: list[str] | None = None) -> int:
         # Ewidencja wyposażenia towarzyszy KPiR (kolumna 15 księgi); tor
         # ksiąg rachunkowych nie ma jej odpowiednika, więc odmowa przed
         # otwarciem bazy.
-        odmowa = _brama_kpir(args)
+        odmowa = _brama_ksiege_kpir(args)
         if odmowa is not None:
             return odmowa
         if getattr(args, "wyposazenie_polecenie", None) == "dodaj":

@@ -198,6 +198,8 @@ class EkranSrodkiTrwale(QWidget):
             "Ewidencja wyposażenia: lista pozycji i dopisanie nowej. Każde pole wpisuje się ęręcznie."
         )
         self._przycisk_wyposazenie.clicked.connect(self._otworz_wyposazenie)
+        # Ewidencja wyposażenia towarzyszy KPiR: spółka na księgach handlowych przycisku nie widzi.
+        self._przycisk_wyposazenie.setVisible(not prowadzi_ksiegi_handlowe(self._cfg))
         self._przycisk_zaksieguj = QPushButton("Zaksięguj odpis")
         self._przycisk_zaksieguj.setEnabled(False)
         self._przycisk_storno = QPushButton("Storno odpisu…")
