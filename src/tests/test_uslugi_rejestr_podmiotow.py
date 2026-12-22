@@ -16,7 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from eliczydlo.bledy import RejestrError
+from eliczydlo.bledy import InicjacjaError, RejestrError
+from eliczydlo.core import sekrety as core_sekrety
+from eliczydlo.core.config import Konfiguracja
 from eliczydlo.uslugi import inicjacja, rejestr_podmiotow
 from tests.conftest import kontekst_testowy
 
@@ -243,3 +245,54 @@ def test_zapis_poza_katalog_tymczasowy_jest_pod_pytest_odmowiony(
         rejestr_podmiotow.dopisz(NIP_A, "Firma A", tmp_path / "a" / "config.toml")
 
     assert rejestr_podmiotow.ZMIENNA_REJESTR in str(e.value)
+
+
+def test_zalozenie_w_katalogu_z_zyjacym_configiem_nie_kaze_usuwac_wpisu(tmp_path: Path) -> None:
+    """Pomyłka w katalogu: wskazany katalog należy do firmy A, która ma config.toml i wpis w rejestrze. Odmowa
+    mówi, czyj to katalog i że trzeba wskazać inny. Nie radzi usuwać wpisu, bo wyrzuciłoby firmę A z rejestru."""
+    plik = _rejestr(tmp_path)
+    katalog_a = tmp_path / "firma-a"
+    katalog_a.mkdir()
+    (katalog_a / "config.toml").write_text("# fikcyjny config firmy A\n", encoding="utf-8")
+    rejestr_podmiotow.dopisz(NIP_A, "Firma A", katalog_a / "config.toml", sciezka=plik)
+
+    with pytest.raises(InicjacjaError) as e:
+        inicjacja.zaloz_podmiot(
+            katalog_a,
+            kontekst=kontekst_testowy("pomyłka katalogu", nip=NIP_B),
+            nip=NIP_B,
+            nazwa="Firma B",
+            data_rozpoczecia=date(2026, 1, 1),
+            forma_prawna="jdg",
+            rejestr=plik,
+        )
+
+    assert e.value.kod == "inicjacja.config_juz_w_rejestrze"
+    assert "usuń" not in str(e.value)
+    assert str(katalog_a) in str(e.value)
+    assert [w.entity_id for w in rejestr_podmiotow.wczytaj(plik)] == [NIP_A]
+
+
+def test_czynnosci_serwera_koncza_sie_wgraniem_posiwadczen_i_restartem(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Na serwerze certyfikat i hasło są zaszyfrowane, ale jednostka czyta je dopiero po wgraniu poświadczeń
+    (drop-in) i restarcie workera. Lista czynności ma oba polecenia, bo bez nich wysyłka do KSeF nie znajdzie certyfikatu."""
+    cfg = Konfiguracja(
+        katalog_glowny=tmp_path,
+        dane_surowe={
+            "baza": {"migracja_przy_starcie": True},
+            "harmonogram": {"system": "schtasks"},
+            "firma": {"nazwa": "Firma A", "nip": NIP_A, "forma_prawna": "jdg"},
+            "dzialalnosc": {"data_rozpoczecia": date(2026, 1, 1), "status_vat": "niezarejestrowany"},
+            "sciezki": {"eksport": "eksport", "biezace": "biezace"},
+            "jpk": {},
+        },
+    )
+    monkeypatch.setattr(core_sekrety, "zrodlo_sekretow", lambda _cfg: core_sekrety.ZRODLO_SYSTEMD)
+
+    czynnosci = inicjacja._czynnosci_sekretow(cfg, tmp_path / "config.toml")
+
+    assert len(czynnosci) == 3
+    assert "bash /usr/local/src/eliczydlo/deploy/instaluj.sh poswiadczenia" in czynnosci[2]
+    assert "systemctl restart eliczydlo-worker" in czynnosci[2]

@@ -127,24 +127,63 @@ def test_generacja_pkpir_w_cudzej_bazie_odmowiona_bez_pliku_i_bez_wpisu(conn, cf
     )
 
 
+def _wejscia_do_generatora_pkpir(zrodlo: str) -> list[str]:
+    """Importy, przez które kod dostaje `jpk.pkpir.generuj` z pominięciem `uslugi/`.
+
+    Zakazany jest import `generuj` z pakietu pkpir (także `*` i względny) oraz każdy import
+    samego modułu pkpir, bo przez moduł widać każdą jego nazwę, także `generuj`. Import typu
+    wyniku (`WynikGeneracjiPKPIR`) przechodzi. Import dynamiczny (`importlib`) nie jest tu objęty."""
+    trafienia: list[str] = []
+    for wezel in ast.walk(ast.parse(zrodlo)):
+        if isinstance(wezel, ast.ImportFrom):
+            ostatni = (wezel.module or "").split(".")[-1]
+            for alias in wezel.names:
+                if ostatni == "pkpir" and alias.name in ("generuj", "*"):
+                    trafienia.append(f"linia {wezel.lineno}: import {alias.name} z pkpir")
+                elif ostatni in ("jpk", "") and alias.name == "pkpir":
+                    trafienia.append(f"linia {wezel.lineno}: import modułu pkpir")
+        elif isinstance(wezel, ast.Import):
+            for alias in wezel.names:
+                if alias.name.split(".")[-1] == "pkpir":
+                    trafienia.append(f"linia {wezel.lineno}: import modułu {alias.name}")
+    return trafienia
+
+
 def test_polecenia_nie_wolaja_generatora_pkpir_wprost():
     """Zapadka statyczna na powrót starej drogi.
 
-    Same testy skutku nie wystarczą: `gui.polecenia` mógłby wołać
-    `jpk.pkpir.generuj` obok warstwy usług w innym adapterze i nikt by
-    tego nie zauważył, bo generacja plik i tak by zwróciła."""
-    sciezka = REPO_ROOT / "src" / "eliczydlo" / "gui" / "polecenia.py"
-    drzewo = ast.parse(sciezka.read_text(encoding="utf-8"))
-
-    moduly_domenowe_pkpir = {
-        alias.asname or alias.name
-        for node in ast.walk(drzewo)
-        if isinstance(node, ast.ImportFrom) and node.module == "eliczydlo.jpk"
-        for alias in node.names
-        if alias.name == "pkpir"
-    }
-    assert not moduly_domenowe_pkpir, (
-        "`gui/polecenia.py` znowu importuje moduł domenowy `jpk.pkpir` — "
-        "generacja pliku dla urzędu ma iść przez `uslugi.jpk.generuj_pkpir`, "
-        "bo tylko tam powstaje wpis w dzienniku zdarzeń."
+    Same testy skutku nie wystarczą: adapter mógłby wołać `jpk.pkpir.generuj` obok warstwy
+    usług i nikt by tego nie zauważył, bo generacja plik i tak by zwróciła. Adaptery żyją w
+    `klienci/polecenia.py`, a `gui/polecenia.py` jest jego aliasem; sprawdzam oba pliki, żeby
+    kod wrócił do `gui/` także wtedy, gdy alias zniknie."""
+    pliki = (
+        REPO_ROOT / "src" / "eliczydlo" / "gui" / "polecenia.py",
+        REPO_ROOT / "src" / "eliczydlo" / "klienci" / "polecenia.py",
     )
+    for sciezka in pliki:
+        trafienia = _wejscia_do_generatora_pkpir(sciezka.read_text(encoding="utf-8"))
+        assert trafienia == [], (
+            f"{sciezka.relative_to(REPO_ROOT)} ma drogę do `jpk.pkpir.generuj` z pominięciem `uslugi/`: "
+            f"{trafienia}. Generacja pliku dla urzędu ma iść przez `uslugi.jpk.generuj_pkpir`, "
+            "bo tylko tam powstaje wpis w dzienniku zdarzeń."
+        )
+
+
+@pytest.mark.parametrize(
+    "zrodlo",
+    [
+        "from eliczydlo.jpk.pkpir import generuj\n",
+        "from eliczydlo.jpk.pkpir import generuj as g\n",
+        "from eliczydlo.jpk.pkpir import *\n",
+        "from eliczydlo.jpk import pkpir\n",
+        "from eliczydlo.jpk import pkpir as p\n",
+        "import eliczydlo.jpk.pkpir as p\n",
+        "from ..jpk.pkpir import generuj\n",
+    ],
+)
+def test_zapadka_widzi_kazda_postac_importu_generatora(zrodlo):
+    assert _wejscia_do_generatora_pkpir(zrodlo) != []
+
+
+def test_zapadka_przepuszcza_import_typu_wyniku():
+    assert _wejscia_do_generatora_pkpir("from eliczydlo.jpk.pkpir import WynikGeneracjiPKPIR\n") == []

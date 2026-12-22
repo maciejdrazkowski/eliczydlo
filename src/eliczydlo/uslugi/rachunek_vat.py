@@ -22,6 +22,7 @@ from eliczydlo.core.kontekst import Kontekst
 from eliczydlo.core.kwoty import formatuj_kwote, parsuj_kwote
 from eliczydlo.core.transakcja import transakcja
 from eliczydlo.rejestr_vat.nabycie import okres_kwartalny, termin_deklaracji
+from eliczydlo.terminarz.swieta import ostatni_dzien_roboczy_przed
 from eliczydlo.jpk import dane as jpk_dane
 from eliczydlo.podatki import rachunek_vat as podatki_rachunek_vat
 from eliczydlo.uslugi import zwolnienie_vat as uslugi_zwolnienie_vat
@@ -315,8 +316,12 @@ def dodaj_obnizenie(
     if stopa >= 100:
         raise NieprawidloweDaneError("Stopa r podana w procentach, np. 5,75.", kod="rachunek_vat.kwota")
     if not zrodlo_stopy.strip():
+        # Stopa r obowiązuje na dwa dni robocze przed dniem zapłaty (art. 108d ust. 1 ustawy o VAT), więc
+        # ta data idzie do komunikatu: wiadomo, za który dzień szukać stopy w komunikacie NBP.
+        data_stopy = ostatni_dzien_roboczy_przed(ostatni_dzien_roboczy_przed(data_dec))
         raise NieprawidloweDaneError(
-            "Podaj źródło stopy r (np. komunikat NBP z datą), bez niego wpis nie zostaje zapisany.",
+            "Podaj źródło stopy r: stopa referencyjna NBP obowiązuje na dwa dni robocze przed zapłatą, "
+            f"czyli na {data_stopy:%d.%m.%Y}. Wpisz komunikat NBP z tą datą, bez źródła wpis nie zostaje zapisany.",
             kod="rachunek_vat.zrodlo",
         )
     dni = podatki_rachunek_vat.dni_do_terminu(data_dec, termin_dec)

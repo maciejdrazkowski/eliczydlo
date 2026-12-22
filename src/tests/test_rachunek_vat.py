@@ -23,11 +23,17 @@ from eliczydlo.jpk import v7k, v7m
 from eliczydlo.jpk.podglad import PodgladJPK
 from eliczydlo.klienci import polecenia
 from eliczydlo.podatki import rachunek_vat as pr
+from eliczydlo.podatki import wplaty
 from eliczydlo.rejestr_vat import model as rv
 from eliczydlo.uslugi import jpk as uslugi_jpk
+from eliczydlo.uslugi import ile_odlozyc as uslugi_ile_odlozyc
+from eliczydlo.uslugi import nadplaty as uslugi_nadplaty
 from eliczydlo.uslugi import rachunek_vat as ur
+from eliczydlo.uslugi import rozliczenie as uslugi_rozliczenie
 from eliczydlo.uslugi import skrzynka
+from eliczydlo.uslugi import zaleglosci as uslugi_zaleglosci
 from tests.conftest import NIP_TESTOWY, oznacz_podmiot, oznacz_profil_vat
+from tests.test_decyzje_organu import _nadplata_vat
 from tests.test_jpk_v7m import _zapisz_config
 from tests.test_rejestr_vat_model import _dodaj_fakture_sprzedazy, _dodaj_fakture_zakupu
 
@@ -192,7 +198,7 @@ def _obnizenie(conn, cfg, kontekst, **zmiany) -> int:
         zobowiazanie="10000",
         data_zaplaty="2027-02-15",
         stopa_procent="5,75",
-        zrodlo_stopy="stopa wpisana w teście, źródło: komunikat NBP z dnia wpisu",
+        zrodlo_stopy="stopa wpisana w teście, źródło: komunikat NBP z 11.02.2027 (dwa dni robocze przed zapłatą 15.02.2027)",
     )
     parametry.update(zmiany)
     return ur.dodaj_obnizenie(cfg, conn, kontekst=kontekst, **parametry)
@@ -239,6 +245,14 @@ def test_zaplata_w_dniu_terminu_lub_po_nim_jest_odmawiana(conn, cfg, kontekst):
 
 def test_obnizenie_bez_zrodla_stopy_nie_zostaje_zapisane(conn, cfg, kontekst):
     with pytest.raises(NieprawidloweDaneError, match="źródło stopy"):
+        _obnizenie(conn, cfg, kontekst, zrodlo_stopy="  ")
+    assert ur.obnizenia(conn) == ()
+
+
+def test_odmowa_bez_zrodla_stopy_podaje_date_jej_obowiazywania(conn, cfg, kontekst):
+    # Zapłata 15.02.2027 to poniedziałek. Stopa ma obowiązywać na dwa dni robocze przed nią: piątek 12.02 to pierwszy
+    # dzień wstecz, czwartek 11.02.2027 drugi. Odmowa podaje tę datę, żeby nie zgadywać dnia komunikatu NBP.
+    with pytest.raises(NieprawidloweDaneError, match="11.02.2027"):
         _obnizenie(conn, cfg, kontekst, zrodlo_stopy="  ")
     assert ur.obnizenia(conn) == ()
 
@@ -1001,3 +1015,113 @@ def test_zmiana_p51_po_korekcie_czyni_obnizenie_do_przeliczenia(conn, cfg, konte
     assert wpis.p_51_deklaracji == Decimal("12000")
     with pytest.raises(NieprawidloweDaneError, match="do przeliczenia"):
         jpk_dane.nalezny_vat_po_obnizeniu(conn, "2027-01", Decimal("12000"))
+
+
+def test_obnizenie_zmniejsza_zaleglosc_i_zobowiazanie_do_zaplaty(conn_czynny, cfg, kontekst):
+    # Sprzedaż 100 000 zł netto, VAT 23 000 zł; zakup 1000 zł netto, VAT 230 zł zapłacony przelewem: P_51 = 22 770 zł.
+    # S = 22 770 x 5,75 % x 10 / 360 = 36,37 zł, czyli 36 zł (zapłata 15.02.2027, termin 25.02.2027, n = 10).
+    # Do zapłaty za 01.2027 zostaje 22 770 - 36 = 22 734 zł: tyle wynosi zaległość po terminie i tyle płatności miesiąca.
+    # Gdyby zaległość liczyła gołe P_51, wyszłoby 22 770 zł.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "100000.00", "23000.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
+
+    (zaleglosc,) = [
+        z
+        for z in uslugi_zaleglosci.zaleglosci(cfg, conn_czynny, dzisiaj=date(2027, 3, 10)).pozycje
+        if z.obowiazek == "VAT" and z.czego_brak == "wpłata"
+    ]
+    assert zaleglosc.okres == "2027-01"
+    assert zaleglosc.brakuje == Decimal("22734")
+
+    platnosci = uslugi_rozliczenie.platnosci_miesiaca(cfg, conn_czynny, "2027-01", dzisiaj=date(2027, 3, 10))
+    (vat,) = [p for p in platnosci.pozycje if p.rodzaj == wplaty.RODZAJ_VAT]
+    assert vat.kwota == Decimal("22734")
+
+
+def test_obnizenie_zmniejsza_nadplate_z_korekty(conn, cfg, kontekst):
+    # Deklaracja po korekcie ma P_51 = 10 000 zł, wpłacono 10 000 zł. Obniżenie za zapłatę 15.02.2027 z Z = 10 000 zł
+    # daje S = 16 zł (15,97 zł). Należność to 10 000 - 16 = 9 984 zł, więc nadpłata 10 000 - 9 984 = 16 zł.
+    # Bez S nadpłaty nie byłoby wcale (10 000 - 10 000 = 0), więc kwota 16 zł dowodzi, że S wchodzi do należności.
+    _nadplata_vat(
+        conn, pierwotna="2027-01-25", korekta="2027-02-10", wplacono="10000", nalezne="10000", okres="2027-01"
+    )
+    _obnizenie(conn, cfg, kontekst, zobowiazanie="10000")
+
+    (pozycja,) = uslugi_nadplaty.pozycje(conn)
+    assert pozycja.okres == "2027-01"
+    assert pozycja.kwota == Decimal("16")
+
+
+def test_obnizenie_wchodzi_do_zestawienia_ile_odlozyc(conn_czynny, cfg, kontekst):
+    # Ten sam scenariusz co wyżej: należny VAT za 2027 do marca to P_51 za styczeń po obniżeniu, czyli 22 734 zł.
+    # Luty i marzec bez rejestrów to zero należnego.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "100000.00", "23000.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    _obnizenie(conn_czynny, cfg, kontekst, zobowiazanie="22770")
+
+    dane = uslugi_ile_odlozyc.zestawienie_roczne(cfg, conn_czynny, 2027, dzisiaj=date(2027, 3, 25))
+    assert dane.wiersze[0].nalezne.kwota == Decimal("22734")
+
+
+def test_pozycja_skrzynki_108c_nie_powstaje_przy_udziale_100_procent_i_zaleglym_vat(conn_czynny, cfg):
+    # Sprzedaż 2000 zł netto, VAT 460 zł; zakup 1000 zł netto, VAT 230 zł zapłacony w MPP. Udział MPP 230 z 230 zł
+    # naliczonego to 100,00 %, więc próg 95 % jest spełniony i pozycji nie ma. Zaległość 230 zł po terminie istnieje
+    # (asercja niżej), więc brak pozycji wynika z progu, a nie z braku zaległości.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=1)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+
+    zalegle = [
+        z
+        for z in uslugi_zaleglosci.zaleglosci(cfg, conn_czynny, dzisiaj=date(2027, 3, 10)).pozycje
+        if z.okres == "2027-01" and z.czego_brak == "wpłata"
+    ]
+    assert len(zalegle) == 1
+
+    po_terminie = skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2027, 3, 10))
+    assert not [p for p in po_terminie if p.identyfikator == "rachunek-vat-108c:2027-01"]
+
+
+def test_pozycja_skrzynki_108c_nie_powstaje_gdy_vat_zaplacony_mimo_udzialu_0_procent(conn_czynny, cfg):
+    # Sprzedaż 2000 zł netto, VAT 460 zł; zakup 1000 zł netto, VAT 230 zł zwykłym przelewem: udział MPP 0,00 %.
+    # VAT za 01.2027 zapłacono jednak 230 zł 20.02.2027, przed terminem 25.02.2027. Zaległości nie ma, więc okres
+    # nie wchodzi do skrzynki, mimo udziału poniżej 95 %.
+    sprzedaz = _dodaj_fakture_sprzedazy(
+        conn_czynny, numer="FV/2027/1", data="2027-01-10", pozycje=(("23", "2000.00", "460.00"),)
+    )
+    rv.zasilanie_sprzedaz(conn_czynny, sprzedaz)
+    _zakup_z_platnoscia(conn_czynny, nr=1, vat="230.00", data="2027-01-04", mpp=0)
+    _zapisz_nadwyzke_otwarcia_testu(conn_czynny, "2027-01", Decimal("0"))
+    # Przed wpłatą 230 zł za 01.2027 jest zaległością. Bez tej asercji pusta lista skrzynki niczego by nie dowodziła.
+    zalegle = [
+        z
+        for z in uslugi_zaleglosci.zaleglosci(cfg, conn_czynny, dzisiaj=date(2027, 3, 10)).pozycje
+        if z.obowiazek == "VAT" and z.okres == "2027-01" and z.czego_brak == "wpłata"
+    ]
+    assert len(zalegle) == 1
+    wplaty.zapisz(
+        conn_czynny,
+        rodzaj=wplaty.RODZAJ_VAT,
+        data_wplaty=date(2027, 2, 20),
+        okres="2027-01",
+        kwota=Decimal("230"),
+        uwagi=None,
+        dokument_id=None,
+        dekret_id=None,
+        kpir_wpis_id=None,
+    )
+
+    po_terminie = skrzynka._pozycje_rachunku_vat(cfg, conn_czynny, date(2027, 3, 10))
+    assert not [p for p in po_terminie if p.identyfikator == "rachunek-vat-108c:2027-01"]

@@ -43,6 +43,7 @@
 <section>
   <h3>Zaksięguj do KPiR</h3>
   {% if regula %}<p class="przytlumiony">Reguła zakupu dla NIP {{ regula.nip }} podpowiada wartości poniżej — zmiana pól jest Twoją decyzją, reguła niczego nie księguje sama.</p>{% endif %}
+  {% if regula and regula.odliczenie == "czesciowe" and not regula.podstawa %}<p class="przytlumiony">Reguła nie ma źródła proporcji: wybierz je poniżej, bez niego program nie zaksięguje odliczenia częściowego.</p>{% endif %}
   <form method="post" action="/faktury-zakup/{{ f.id }}/zaksieguj" hx-post="/faktury-zakup/{{ f.id }}/zaksieguj" hx-target="#wynik-zaksieguj">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zaksieguj }}">
@@ -52,6 +53,14 @@
     {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia, regula.odliczenie if regula else "") }}
     <label for="proporcja">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
     <input type="text" id="proporcja" name="proporcja" inputmode="decimal" placeholder="np. 0,86"{% if regula and regula.proporcja %} value="{{ regula.proporcja }}"{% endif %}>
+    <label for="podstawa_czesciowego">Źródło proporcji (tylko dla odliczenia częściowego, wymagane przy nim)</label>
+    <select id="podstawa_czesciowego" name="podstawa_czesciowego">
+      <option value=""{% if not (regula and regula.podstawa) %} selected{% endif %}>— wybierz —</option>
+      <option value="art90"{% if regula and regula.podstawa == "art90" %} selected{% endif %}>art. 90 ust. 4 (proporcja roku poprzedniego)</option>
+      <option value="szacunek_ust8"{% if regula and regula.podstawa == "szacunek_ust8" %} selected{% endif %}>szacunek z art. 90 ust. 8 (podaje podatnik)</option>
+      <option value="pojazd_86a"{% if regula and regula.podstawa == "pojazd_86a" %} selected{% endif %}>pojazd, połowa VAT (art. 86a)</option>
+      <option value="prewspolczynnik_86_2a"{% if regula and regula.podstawa == "prewspolczynnik_86_2a" %} selected{% endif %}>prewspółczynnik z art. 86 ust. 2a</option>
+    </select>
     {{ wybor_segmentow("srodek_trwaly", "Faktura dotyczy środka trwałego", (("nie", "Nie"), ("tak", "Tak")), ("tak" if regula.srodek_trwaly else "nie") if regula else "") }}
     <h4>Opłata za samochód osobowy (art. 23 ust. 1 pkt 47a: leasing, najem, dzierżawa)</h4>
     <p class="przytlumiony">Wypełnij wszystkie trzy pola albo żadnego. Przy leasingu część objęta limitem to spłata wartości samochodu z harmonogramu (ust. 5c); przy najmie i dzierżawie cała opłata bez składek na ubezpieczenie.</p>
@@ -89,6 +98,14 @@
     {{ wybor_segmentow("odliczenie", "Prawo do odliczenia VAT", odliczenia) }}
     <label for="proporcja_d">Proporcja odliczenia jako ułamek (50% to 0,5) — tylko dla odliczenia częściowego</label>
     <input type="text" id="proporcja_d" name="proporcja" inputmode="decimal" placeholder="np. 0,86">
+    <label for="podstawa_d">Źródło proporcji (tylko dla odliczenia częściowego, wymagane przy nim)</label>
+    <select id="podstawa_d" name="podstawa_czesciowego">
+      <option value="" selected>— wybierz —</option>
+      <option value="art90">art. 90 ust. 4 (proporcja roku poprzedniego)</option>
+      <option value="szacunek_ust8">szacunek z art. 90 ust. 8 (podaje podatnik)</option>
+      <option value="pojazd_86a">pojazd, połowa VAT (art. 86a)</option>
+      <option value="prewspolczynnik_86_2a">prewspółczynnik z art. 86 ust. 2a</option>
+    </select>
     {{ wybor_segmentow("srodek_trwaly", "Środek trwały", (("tak", "Tak"), ("nie", "Nie"))) }}
     <button type="submit">Zadekretuj</button>
   </form>
@@ -147,6 +164,19 @@
     <button type="submit">Zapisz zapłatę</button>
   </form>
   <div id="wynik-zaplata-kasowa" aria-live="polite"></div>
+</section>
+
+<section>
+  <h3>Podział korekty zbiorczej</h3>
+  <p class="przytlumiony">Gdy ta korekta koryguje kilka faktur pierwotnych, a XML nie dzieli jej kwoty, wpisz część przypadającą na każdą fakturę w formacie ID=KWOTA;ID=KWOTA. Suma części ma równać się kwocie korekty, a nowy podział zastępuje poprzedni. Dla korekty jednej faktury podział nie jest potrzebny.</p>
+  <form method="post" action="/faktury-zakup/{{ f.id }}/podzial-korekty" hx-post="/faktury-zakup/{{ f.id }}/podzial-korekty" hx-target="#wynik-podzial-korekty">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_podziel_korekte }}">
+    <label for="pk_czesci">Części: ID faktury=kwota brutto w zł</label>
+    <input type="text" id="pk_czesci" name="czesci" placeholder="np. 12=615,00;13=615,00" required>
+    <button type="submit">Zapisz podział</button>
+  </form>
+  <div id="wynik-podzial-korekty" aria-live="polite"></div>
 </section>
 
 {% if f.pominieta %}

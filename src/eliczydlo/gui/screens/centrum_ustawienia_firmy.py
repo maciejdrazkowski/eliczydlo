@@ -53,7 +53,7 @@ from eliczydlo.gui.watek_bazy import WatekBazy
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki import urzedy as podatki_urzedy
 from eliczydlo.uslugi.ksiegi_dokumenty import prowadzi_ksiegi_handlowe
-from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia
+from eliczydlo.uslugi.ustawienia import DaneFirmy, WynikZapisu, ZmianaUstawienia, klucz_emaila
 
 _POL_DANE = "centrum_ustawienia_firmy_dane"
 _POL_ZAPISZ = "centrum_ustawienia_firmy_zapisz"
@@ -253,8 +253,13 @@ class EkranCentrumUstawieniaFirmy(QWidget):
         #: Indeks tymczasowego wpisu „kod spoza wykazu" w comboboxie
         #: (kod podstawiony ręcznie do config.toml), `-1` gdy go nie ma.
         self._indeks_kodu_spoza_wykazu = -1
+        #: Klucz e-maila zależy od formy prawnej (`klucz_emaila`), reszta pól jest stała z `_POLA`.
+        self._pozycje = tuple(
+            (etykieta, klucz_emaila(cfg) if atrybut == "email" else klucz, atrybut)
+            for etykieta, klucz, atrybut in _POLA
+        )
         formularz = QFormLayout()
-        for etykieta, klucz, _atrybut in _POLA:
+        for etykieta, klucz, _atrybut in self._pozycje:
             if klucz == _KLUCZ_KODU_URZEDU:
                 formularz.addRow(f"{etykieta}:", self._combo_kodu_urzedu)
                 continue
@@ -399,7 +404,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
 
     def _pokaz_dane(self, dane: DaneFirmy) -> None:
         self._dane_biezace = dane
-        for etykieta, klucz, atrybut in _POLA:
+        for etykieta, klucz, atrybut in self._pozycje:
             wartosc = getattr(dane, atrybut)
             if klucz == _KLUCZ_KODU_URZEDU:
                 self._pokaz_kod_urzedu(wartosc)
@@ -478,7 +483,7 @@ class EkranCentrumUstawieniaFirmy(QWidget):
             return ()
         obowiazuje_od = self._pole_obowiazuje_od.text().strip()
         zmiany = []
-        for _etykieta, klucz, atrybut in _POLA:
+        for _etykieta, klucz, atrybut in self._pozycje:
             wartosc_obecna = getattr(dane, atrybut)
             if klucz == _KLUCZ_KODU_URZEDU:
                 wartosc_nowa = self._kod_urzedu_nowa()

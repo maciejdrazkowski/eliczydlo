@@ -95,13 +95,14 @@ def test_wpis_wspolnika_i_zua_przez_cli(repo, monkeypatch, capsys):
     # Zbieg z JDG bez wybranego tytułu składek: ZUA odmawia z poleceniem i pliku nie zapisuje.
     assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZUA") == 1
     assert "--tytul-skladek" in capsys.readouterr().out
-    assert not (repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01.xml").exists()
+    assert not (repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01-054300.xml").exists()
 
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--tytul-skladek", "wspolnik") == 0
+    assert _uruchom(repo, "podatki", "wspolnik-okres", "--chorobowa", "nie") == 0
     capsys.readouterr()
 
     assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZUA") == 0
-    plik = repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01.xml"
+    plik = repo / "dane" / "eksport" / "ZUA-wspolnik-2027-03-01-054300.xml"
     assert plik.is_file()
     tekst = capsys.readouterr().out
     assert "kod tytułu 05 43 00" in tekst
@@ -115,13 +116,13 @@ def test_tytul_skladek_przez_cli_przy_wpisie_i_bez_wpisu(repo, monkeypatch, caps
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-03-01") == 0
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--tytul-skladek", "wspolnik") == 0
 
-    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM okres_wspolnika")] == [("wspolnik",)]
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM wspolnik_tytul_skladek")] == [("wspolnik",)]
     assert len(_dziennik(repo, "okres_wspolnika_tytul_skladek")) == 1
     assert "Ustawiono tytuł składek wspolnik" in capsys.readouterr().out
 
     assert _uruchom(repo, "podatki", "wspolnik-zamknij", "--do", "2027-08-31") == 0
     assert _uruchom(repo, "podatki", "wspolnik-okres", "--od", "2027-09-01", "--tytul-skladek", "jdg") == 0
-    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM okres_wspolnika ORDER BY id")] == [
+    assert [tuple(w) for w in _zapytaj(repo, "SELECT tytul_skladek FROM wspolnik_tytul_skladek ORDER BY id")] == [
         ("wspolnik",),
         ("jdg",),
     ]
@@ -174,7 +175,7 @@ def test_zwua_po_zamknieciu_przez_cli(repo, monkeypatch, capsys):
     capsys.readouterr()
 
     assert _uruchom(repo, "zus", "zgloszenie-wspolnika", "--rodzaj", "ZWUA", "--przyczyna", "100") == 0
-    assert (repo / "dane" / "eksport" / "ZWUA-wspolnik-2027-07-01.xml").is_file()
+    assert (repo / "dane" / "eksport" / "ZWUA-wspolnik-2027-07-01-054300.xml").is_file()
     assert "termin zgłoszenia: 2027-07-07" in capsys.readouterr().out
 
 

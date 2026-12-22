@@ -37,6 +37,8 @@ _POL_ULGA = "ulga"
 _POL_PROPORCJA = "proporcja"
 _POL_HARMONOGRAM = "harmonogram"
 _POL_TERMINY = "terminy"
+_POL_ZRODLO = "zrodlo"
+_POL_ZRODLO_LISTA = "zrodlo_lista"
 
 
 def _udzialy(dzis: date) -> tuple[tuple[int, str], ...]:
@@ -89,6 +91,9 @@ class PanelKorektVat(QGroupBox):
         self._pojazd_odprzedaz.setObjectName("korekty_pojazd_odprzedaz")
         self._pojazd_srodek = QCheckBox("środek trwały")
         self._pojazd_srodek.setObjectName("korekty_pojazd_srodek")
+        self._pojazd_szacunek = QLineEdit()
+        self._pojazd_szacunek.setObjectName("korekty_pojazd_szacunek")
+        self._pojazd_szacunek.setPlaceholderText("np. 0,8 albo 80%; tylko gdy program nie zna proporcji (bez obrotu roku poprzedniego albo przy np I obok zwolnionej)")
         self._przycisk_pojazd = QPushButton("Zapisz pojazd")
         self._przycisk_pojazd.setObjectName("korekty_pojazd_zapisz")
 
@@ -133,6 +138,23 @@ class PanelKorektVat(QGroupBox):
         self._zmiana_nieruchomosc.addItem(f"nie, {lata_srodka} lat", "nie")
         self._przycisk_zmiana = QPushButton("Zapisz zmianę przeznaczenia")
         self._przycisk_zmiana.setObjectName("korekty_zmiana_zapisz")
+
+        # --- źródło proporcji zakupu częściowego (art. 90 ust. 4 i 8; zakupy sprzed migracji 0407) ---
+        self._zrodlo_faktura = QLineEdit()
+        self._zrodlo_faktura.setObjectName("korekty_zrodlo_faktura")
+        self._zrodlo_faktura.setPlaceholderText("numer faktury zakupu z listy")
+        self._zrodlo_podstawa = QComboBox()
+        self._zrodlo_podstawa.setObjectName("korekty_zrodlo_podstawa")
+        self._zrodlo_podstawa.addItem("źródło: wybierz", "")
+        for podstawa, napis in (
+            ("art90", "art. 90 ust. 4 (proporcja roku poprzedniego)"),
+            ("szacunek_ust8", "szacunek z art. 90 ust. 8 (podaje podatnik)"),
+        ):
+            self._zrodlo_podstawa.addItem(napis, podstawa)
+        self._przycisk_zrodlo = QPushButton("Uzupełnij źródło")
+        self._przycisk_zrodlo.setObjectName("korekty_zrodlo_zapisz")
+        self._przycisk_zrodlo_lista = QPushButton("Pokaż zakupy bez źródła")
+        self._przycisk_zrodlo_lista.setObjectName("korekty_zrodlo_pokaz")
 
         # --- ulga na złe długi (art. 89a) ---
         self._ulga_faktura = QLineEdit()
@@ -231,6 +253,10 @@ class PanelKorektVat(QGroupBox):
         uklad = QVBoxLayout(self)
         uklad.addLayout(uklad_pojazd)
         uklad.addLayout(uklad_pojazd_rodzaj)
+        uklad_pojazd_szacunek = QHBoxLayout()
+        uklad_pojazd_szacunek.addWidget(QLabel("Szacunek proporcji (art. 90 ust. 8):"))
+        uklad_pojazd_szacunek.addWidget(self._pojazd_szacunek)
+        uklad.addLayout(uklad_pojazd_szacunek)
         uklad.addLayout(uklad_pojazd_cechy)
         uklad.addLayout(uklad_zmiana)
         uklad.addLayout(uklad_zmiana_prawo)
@@ -241,6 +267,18 @@ class PanelKorektVat(QGroupBox):
         uklad.addLayout(uklad_ulga)
         uklad.addLayout(uklad_proporcja)
         uklad.addLayout(uklad_harmonogram)
+        uklad_zrodlo_faktura = QHBoxLayout()
+        uklad_zrodlo_faktura.addWidget(QLabel("Zakup bez źródła, faktura:"))
+        uklad_zrodlo_faktura.addWidget(self._zrodlo_faktura)
+        uklad_zrodlo_faktura.addWidget(self._przycisk_zrodlo)
+        uklad.addLayout(uklad_zrodlo_faktura)
+        uklad_zrodlo_podstawa = QHBoxLayout()
+        uklad_zrodlo_podstawa.addWidget(QLabel("Źródło proporcji:"))
+        uklad_zrodlo_podstawa.addWidget(self._zrodlo_podstawa)
+        uklad.addLayout(uklad_zrodlo_podstawa)
+        uklad_zrodlo_lista = QHBoxLayout()
+        uklad_zrodlo_lista.addWidget(self._przycisk_zrodlo_lista)
+        uklad.addLayout(uklad_zrodlo_lista)
         uklad_terminy = QHBoxLayout()
         uklad_terminy.addWidget(self._przycisk_terminy)
         uklad_terminy.addStretch()
@@ -253,8 +291,12 @@ class PanelKorektVat(QGroupBox):
         self._przycisk_proporcja.clicked.connect(self._pokaz_proporcje)
         self._przycisk_harmonogram.clicked.connect(self._pokaz_harmonogram)
         self._przycisk_terminy.clicked.connect(self._pokaz_terminy)
+        self._przycisk_zrodlo.clicked.connect(self._zapisz_zrodlo)
+        self._przycisk_zrodlo_lista.clicked.connect(self._pokaz_zrodla)
         self._watek.wynik_gotowy.connect(self._wynik_gotowy)
-        for pole in (_POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY):
+        for pole in (
+            _POL_POJAZD, _POL_ZMIANA, _POL_ULGA, _POL_PROPORCJA, _POL_HARMONOGRAM, _POL_TERMINY, _POL_ZRODLO, _POL_ZRODLO_LISTA
+        ):
             self._watek.router_bledow.zarejestruj(self._id(pole), self._blad)
 
     # --- wysyłka: każdy przycisk wola adapter `klienci.polecenia` ---
@@ -276,8 +318,32 @@ class PanelKorektVat(QGroupBox):
             przewoz_10_osob=self._pojazd_przewoz.isChecked(),
             konstrukcja_wyklucza_prywatne=self._pojazd_konstrukcja.isChecked(),
             odprzedaz_najem_bez_ewidencji=self._pojazd_odprzedaz.isChecked(),
+            proporcja_szacunkowa_tekst=self._pojazd_szacunek.text(),
             srodek_trwaly=self._pojazd_srodek.isChecked(),
             opis="Zapis pojazdu z korektą odliczenia VAT",
+        )
+
+    def _zapisz_zrodlo(self) -> None:
+        faktura = self._wskazanie(self._zrodlo_faktura.text(), "Numer faktury zakupu")
+        if faktura is None:
+            return
+        self._przycisk_zrodlo.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_ZRODLO),
+            polecenia.uzupelnij_zrodlo_proporcji_vat,
+            faktura_zakupu_id=faktura,
+            podstawa=str(self._zrodlo_podstawa.currentData() or ""),
+            opis="Źródło proporcji zakupu częściowego",
+        )
+
+    def _pokaz_zrodla(self) -> None:
+        self._przycisk_zrodlo_lista.setEnabled(False)
+        self._kontekst.wyslij(
+            self._watek,
+            self._id(_POL_ZRODLO_LISTA),
+            polecenia.zdania_zakupow_bez_zrodla_vat,
+            opis="Zakupy bez źródła proporcji",
         )
 
     def _zapisz_zmiane(self) -> None:
@@ -355,10 +421,12 @@ class PanelKorektVat(QGroupBox):
             return
         self._odblokuj(pole)
         if pole == _POL_POJAZD:
-            self._wynik.setText("Pojazd zapisany. Odliczenie i terminy VAT-26 są w Skrzynce pracy.")
+            self._wynik.setText(f"Pojazd zapisany. {wynik}")
+        elif pole == _POL_ZRODLO:
+            self._wynik.setText(str(wynik))
         elif pole == _POL_ZMIANA:
             self._wynik.setText(f"Zmiana przeznaczenia zapisana (id {wynik}). Korekta idzie do K_44 w JPK.")
-        elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM):
+        elif pole in (_POL_PROPORCJA, _POL_HARMONOGRAM, _POL_ZRODLO_LISTA):
             assert isinstance(wynik, tuple)
             self._wynik.setText("\n".join(str(zdanie) for zdanie in wynik))
         elif pole == _POL_TERMINY:
@@ -389,6 +457,10 @@ class PanelKorektVat(QGroupBox):
             self._przycisk_harmonogram.setEnabled(True)
         elif pole == _POL_TERMINY:
             self._przycisk_terminy.setEnabled(True)
+        elif pole == _POL_ZRODLO:
+            self._przycisk_zrodlo.setEnabled(True)
+        elif pole == _POL_ZRODLO_LISTA:
+            self._przycisk_zrodlo_lista.setEnabled(True)
         else:
             self._przycisk_ulga.setEnabled(True)
 

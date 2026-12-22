@@ -123,12 +123,23 @@
     <button class="przycisk" type="submit">Usuń wybrany okres</button>
   </form>
   {% endif %}
+  {% if opcje_zawieszen %}
+  <form method="post" action="/skrzynka/zawieszenie/wznow" class="formularz-zdarzenia">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="token_operacji" value="{{ token_wznow_zawieszenia }}">
+    {{ wybor("zawieszenie_id", "Okres do wznowienia", opcje_zawieszen, pusta="wybierz okres", radio_do=0) }}
+    <label>Pierwszy dzień wykonywania działalności <input type="date" name="data_wznowienia" required></label>
+    <button class="przycisk" type="submit">Wznów wybrany okres</button>
+  </form>
+  {% endif %}
   <form method="post" action="/skrzynka/zawieszenie" class="formularz-zdarzenia">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="token_operacji" value="{{ token_zawieszenie }}">
     <label>Zawieszenie od <input type="date" name="od" required></label>
     <label>Zawieszenie do <input type="date" name="do"></label>
     <label>Podstawa <input type="text" name="podstawa" required></label>
+    <p class="przytlumiony">{{ warunek_art_22 }}</p>
+    <label>Urlopy pracowników (art. 22 ust. 2: nr umowy=rodzaj, np. 3=wychowawczy) <input type="text" name="urlopy"></label>
     <button class="przycisk" type="submit">Zapisz zawieszenie</button>
   </form>
 </section>
@@ -269,8 +280,8 @@
     <label>Okres rozliczeniowy VAT <input type="text" name="okres_vat" placeholder="RRRR-MM" required></label>
     <label>Zobowiązanie z deklaracji przed obniżeniem, w zł <input type="text" name="zobowiazanie" required></label>
     <label>Data zapłaty z rachunku VAT <input type="date" name="data_zaplaty" required></label>
-    <label>Stopa referencyjna NBP, w % <input type="text" name="stopa_procent" placeholder="np. 5,75" required></label>
-    <label>Źródło stopy <input type="text" name="zrodlo_stopy" placeholder="komunikat NBP z datą" required></label>
+    <label>Stopa referencyjna NBP obowiązująca na dwa dni robocze przed dniem zapłaty, w % <input type="text" name="stopa_procent" placeholder="np. 5,75" required></label>
+    <label>Źródło stopy <input type="text" name="zrodlo_stopy" placeholder="komunikat NBP z datą obowiązywania stopy" required></label>
     <label><input type="checkbox" name="w_calosci_z_rachunku_vat" value="tak" required> Całe zobowiązanie zapłacono z rachunku VAT (art. 108d)</label>
     <button class="przycisk" type="submit">Zapisz zapłatę z rachunku VAT</button>
   </form>
