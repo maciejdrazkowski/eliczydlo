@@ -3179,6 +3179,10 @@ def zapisz_wplate(
     )
 
 
+def zaliczki_cit_bez_okresu(conn: sqlite3.Connection, *, kontekst: Kontekst) -> tuple[uslugi_podatki.ZaliczkaCitBezOkresu, ...]:
+    return uslugi_podatki.zaliczki_cit_bez_okresu(conn)
+
+
 def ustal_okres_wplaty_cit(
     cfg: Konfiguracja,
     conn: sqlite3.Connection,
@@ -10369,21 +10373,8 @@ def pokaz_ulgi_pit36(
 
 
 def wydruk_kontrolny_xml_pit36(wynik: uslugi_podatki.ZeznaniePit36Xml) -> str:
-    """Wydruk kontrolny pliku z `zapisz_xml_pit36`: ten sam tekst co CLI, czysty odczyt wyniku."""
-    linie = [
-        f"Zeznanie PIT-36(32) za {wynik.rok}, sposób rozliczenia (poz. 6): {wynik.sposob_rozliczenia}",
-        f"Podatek należny (poz. 306): {wynik.podatek_nalezny} zł",
-        f"Załącznik PIT/O: {'tak (poz. 525)' if wynik.zalacznik_pit_o else 'nie'}",
-    ]
-    if wynik.dodatkowy_zwrot:
-        linie.append(f"Dodatkowy zwrot z ulgi na dzieci (poz. 418): {wynik.dodatkowy_zwrot} zł")
-    if wynik.podatek_do_zaplaty:
-        linie.append(f"Do zapłaty (poz. 433, 434 po zwrocie): {wynik.podatek_do_zaplaty} zł")
-    if wynik.nadplata:
-        linie.append(f"Nadpłata (poz. 435): {wynik.nadplata} zł")
-    linie.append(f"Plik: {wynik.sciezka}")
-    linie.append(f"SHA-256: {wynik.sha256}")
-    return "\n".join(linie)
+    """Wydruk zapisanego zeznania PIT-36 z usługi: ten sam tekst co CLI `podatki pit36-xml`."""
+    return uslugi_podatki.wydruk_zeznania_pit36(wynik)
 
 
 def dodaj_ulge_pit36(
