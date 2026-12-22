@@ -24,7 +24,7 @@ from eliczydlo.web.ekrany import Ekran, KontekstEkranu, otworz, strona_ekranu
 router = APIRouter()
 EKRAN = Ekran(klucz="estonski", sciezka="/estonski")
 _TYTUL = "Estoński CIT"
-_TOKENY = ("oswiadczenia", "zawiadomienie", "podstawa", "zaplata", "cit8e")
+_TOKENY = ("oswiadczenia", "zawiadomienie", "status", "podstawa", "zaplata", "cit8e")
 
 
 def _data(napis: str, nazwa: str) -> date:
@@ -62,13 +62,14 @@ def estonski(request: Request, rok: str = "") -> Response:
             "statusy": list(podatki_estonski.ETYKIETY_STATUSU.items()),
             "rodzaje": list(podatki_estonski.ETYKIETY_RODZAJU.items()),
             "zawiadomienia": [
-                {
-                    "od": z.okres_od.isoformat(),
-                    "zlozenie": z.data_zlozenia.isoformat(),
-                    "stawka": podatki_estonski.ETYKIETY_STATUSU[z.status_stawki],
-                }
+                {"od": z.okres_od.isoformat(), "zlozenie": z.data_zlozenia.isoformat()}
                 for z in zestawienie.zawiadomienia
             ],
+            "stawka_roku": (
+                "brak potwierdzenia, program nie przenosi stawki z poprzedniego roku"
+                if zestawienie.status_stawki is None
+                else podatki_estonski.ETYKIETY_STATUSU[zestawienie.status_stawki]
+            ),
             "podstawy": [
                 {
                     "id": p.id,
@@ -142,6 +143,28 @@ def zawiadomienie(
 
     return uruchom(
         request, EKRAN, operacja="estonski_zawiadomienie", tytul=_TYTUL, token=token_operacji,
+        wykonaj=wykonaj, odswiez=EKRAN.sciezka,
+    )
+
+
+@router.post("/estonski/status")
+def status_stawki(
+    request: Request,
+    token_operacji: str = Form(""),
+    rok: str = Form(""),
+    stawka: str = Form(""),
+) -> Response:
+    def wykonaj(kon: KontekstEkranu) -> Wynik:
+        wynik = polecenia.zapisz_status_roku_estonski(
+            kon.cfg, kon.conn, kontekst=kon.kontekst(f"strona: estoński, status stawki za {rok}"),
+            rok=_liczba(rok, "rok"), status_stawki=stawka.strip(),
+        )
+        return Wynik((
+            f"Status stawki za {wynik.rok} rok zapisany: {podatki_estonski.ETYKIETY_STATUSU[wynik.status_stawki]}.",
+        ))
+
+    return uruchom(
+        request, EKRAN, operacja="estonski_status", tytul=_TYTUL, token=token_operacji,
         wykonaj=wykonaj, odswiez=EKRAN.sciezka,
     )
 

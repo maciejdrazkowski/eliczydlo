@@ -294,6 +294,7 @@ _DANE: tuple[str, ...] = (
     "eliczydlo.uslugi.dywidenda:WynikDywidendy",
     "eliczydlo.uslugi.dywidenda:WynikOdsetek",
     "eliczydlo.uslugi.estonski:Podstawa",
+    "eliczydlo.uslugi.estonski:StatusRoku",
     "eliczydlo.uslugi.estonski:WynikCit8E",
     "eliczydlo.uslugi.estonski:WynikPodstawy",
     "eliczydlo.uslugi.estonski:Zawiadomienie",

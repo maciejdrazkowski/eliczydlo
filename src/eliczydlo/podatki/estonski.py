@@ -231,6 +231,23 @@ def sprawdz_status_stawki(status: str, okres_od: date, data_rozpoczecia: date | 
         )
 
 
+def sprawdz_status_roku(status: str, rok: int, data_rozpoczecia: date | None) -> None:
+    """Status stawki za rok podatkowy (art. 28o ust. 1). „Rozpoczynający” przysługuje tylko w roku rozpoczęcia
+    działalności, więc status za inny rok z tą wartością to odmowa."""
+    if status not in STATUSY_STAWKI:
+        raise PodatkiError(
+            f"Status stawki {status!r} nie jest znany. Dozwolone: {', '.join(STATUSY_STAWKI)}.",
+            kod="podatki.estonski_status",
+        )
+    if status == "rozpoczynajacy" and (data_rozpoczecia is None or data_rozpoczecia.year != rok):
+        raise PodatkiError(
+            "Stawka 10 % dla podatnika rozpoczynającego działalność przysługuje tylko w roku rozpoczęcia "
+            f"działalności. Data rozpoczęcia w konfiguracji to "
+            f"{data_rozpoczecia.isoformat() if data_rozpoczecia else 'nieustawiona'}, a status podano za {rok} rok.",
+            kod="podatki.estonski_rozpoczynajacy",
+        )
+
+
 def termin_podzialu(rok_uchwaly: int) -> date:
     """Podział zysku płaci się do końca trzeciego miesiąca roku następującego po roku uchwały (art. 28t ust. 1 pkt 1)."""
     return terminarz_model.przesun_na_dzien_roboczy(date(rok_uchwaly + 1, MIESIAC_PLATNOSCI_PODZIALU, 31))

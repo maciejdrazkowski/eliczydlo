@@ -327,6 +327,7 @@ MAPA: dict[str, Wpis] = {
     # PIT-8AR płatnika (E5d, ta sama strona co PIT-4R): testy w `test_web_deklaracje_pit8ar.py`.
     "wpisz_przychod_pit8ar": Wpis("deklaracje_place", "5d"),
     "zapisz_pit8ar": Wpis("deklaracje_place", "5d"),
+    "usun_przychod_pit8ar": Wpis("deklaracje_place", "5d"),
     # Ekran „Płace > DRA i RCA płatnika” (E5c, etap 5c, tor obu ksiąg): plik KEDU z osobami,
     # odnotowanie, wpłata składek płatnika (E3c), nkup spółki. Testy w
     # `test_gui_dra_rca_platnika.py` i `web/test_web_dra_rca_platnika*.py`.
@@ -406,6 +407,7 @@ MAPA: dict[str, Wpis] = {
     "zapisz_jpk_ewp": Wpis("ryczalt", "2"),
     # Estoński CIT: okno, strona i CLI `estonski` wołają te same funkcje adaptera.
     "zapisz_oswiadczenia_estonski": Wpis("estonski", "5e"),
+    "zapisz_status_roku_estonski": Wpis("estonski", "5e"),
     "zloz_zawiadomienie_estonski": Wpis("estonski", "5e"),
     "dodaj_podstawe_estonski": Wpis("estonski", "5e"),
     "zaplac_podstawe_estonski": Wpis("estonski", "5e"),

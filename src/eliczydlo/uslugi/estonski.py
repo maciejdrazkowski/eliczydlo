@@ -39,6 +39,7 @@ ENCJA_ZAWIADOMIENIA = "estonski_zawiadomienie"
 ENCJA_OSWIADCZENIA = "estonski_oswiadczenie"
 ENCJA_PODSTAWY = "estonski_podstawa"
 ENCJA_CIT8E = "estonski_cit8e"
+ENCJA_STATUS_ROKU = "estonski_status_roku"
 #: Pierwszy rok podatkowy, za który obowiązuje wzór CIT-8E(5) (`wyroznik.xml` wzoru 2026/10/22/14411).
 ROK_PIERWSZEGO_WZORU_CIT8E = 2027
 #: Pozycja A.VI bilansu pasywów to zysk (strata) netto roku (`ksiegi.sprawozdanie`).
@@ -49,6 +50,13 @@ class Zawiadomienie:
     id: int
     okres_od: date
     data_zlozenia: date
+
+
+@dataclass(frozen=True)
+class StatusRoku:
+    """Stawka ryczałtu potwierdzona za rok podatkowy (art. 28o ust. 1)."""
+
+    rok: int
     status_stawki: str
 
 
@@ -76,6 +84,8 @@ class Zestawienie:
     rok: int
     zawiadomienia: tuple[Zawiadomienie, ...]
     oswiadczenia: dict[str, dict[str, bool]]
+    #: Status stawki za rok, `None` gdy go nie potwierdzono.
+    status_stawki: str | None
     podstawy: tuple[Podstawa, ...]
 
 
@@ -96,7 +106,6 @@ def _zawiadomienie_z_wiersza(w: sqlite3.Row) -> Zawiadomienie:
         id=int(w["id"]),
         okres_od=date.fromisoformat(str(w["okres_od"])),
         data_zlozenia=date.fromisoformat(str(w["data_zlozenia"])),
-        status_stawki=str(w["status_stawki"]),
     )
 
 
@@ -123,7 +132,7 @@ def zawiadomienie_dla_daty(conn: sqlite3.Connection, dzien: date) -> Zawiadomien
     """Zawiadomienie, którego pierwszy rok ryczałtu zaczął się najpóźniej przed `dzien` albo `None`."""
     conn.row_factory = sqlite3.Row
     w = conn.execute(
-        "SELECT id, okres_od, data_zlozenia, status_stawki FROM estonski_zawiadomienie "
+        "SELECT id, okres_od, data_zlozenia FROM estonski_zawiadomienie "
         "WHERE okres_od <= ? ORDER BY okres_od DESC LIMIT 1",
         (_data_iso(dzien),),
     ).fetchone()
@@ -153,6 +162,116 @@ def _wymagaj_ryczalt(conn: sqlite3.Connection, dzien: date) -> Zawiadomienie:
             kod="podatki.estonski_brak_zawiadomienia",
         )
     return zaw
+
+
+def status_roku(conn: sqlite3.Connection, rok: int) -> str | None:
+    """Status stawki za rok podatkowy albo `None`, gdy go nie potwierdzono. Czysty odczyt."""
+    w = conn.execute("SELECT status_stawki FROM estonski_status_roku WHERE rok = ?", (rok,)).fetchone()
+    return None if w is None else str(w[0])
+
+
+def wymagany_status_roku(conn: sqlite3.Connection, rok: int) -> str:
+    """Status stawki za rok, a gdy go nie ma, odmowa. Stawki nie przenosi się z poprzedniego roku."""
+    status = status_roku(conn, rok)
+    if status is None:
+        raise PodatkiError(
+            f"Nie ma statusu stawki ryczałtu za {rok} rok. Program nie przenosi stawki z poprzedniego roku: "
+            f"potwierdź status za {rok} rok w polu „Status stawki za rok” w oknie albo na stronie, "
+            "albo poleceniem `estonski status`.",
+            kod="podatki.estonski_brak_statusu_roku",
+        )
+    return status
+
+
+def _wymagaj_nieuzytego_statusu(conn: sqlite3.Connection, rok: int) -> None:
+    """Zapisany status za rok zmienia się tylko, dopóki nic z niego nie policzono. Pozycja ryczałtu za ten rok
+    i CIT-8E za ten rok liczą się z tego statusu, więc zmiana po nich przepisałaby podatek, który już powstał."""
+    if pozycje(conn, rok=rok):
+        raise PodatkiError(
+            f"Status stawki za {rok} rok nie zmieni się: są za ten rok pozycje ryczałtu policzone z tego statusu, "
+            "a zmiana przepisałaby podatek, który już powstał.",
+            kod="podatki.estonski_status_uzyty",
+        )
+    cit8e = conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE encja = ? AND encja_id = ?", (ENCJA_CIT8E, rok)
+    ).fetchone()[0]
+    if cit8e:
+        raise PodatkiError(
+            f"Status stawki za {rok} rok nie zmieni się: CIT-8E za ten rok już został wygenerowany z tego statusu.",
+            kod="podatki.estonski_status_uzyty",
+        )
+
+
+def _wpisz_status_roku(conn: sqlite3.Connection, rok: int, status_stawki: str) -> str | None:
+    """Wiersz statusu za rok: nowy albo zmiana zapisanego, który nic jeszcze nie użył. Zwraca poprzedni status
+    (`None` przy pierwszym zapisie), żeby dziennik pokazał, co się zmieniło."""
+    poprzedni = status_roku(conn, rok)
+    if poprzedni is None:
+        conn.execute("INSERT INTO estonski_status_roku (rok, status_stawki) VALUES (?, ?)", (rok, status_stawki))
+    else:
+        conn.execute("UPDATE estonski_status_roku SET status_stawki = ? WHERE rok = ?", (status_stawki, rok))
+    return poprzedni
+
+
+def _wymagaj_zgodnego_ryczaltu(conn: sqlite3.Connection, rok: int, status_stawki: str) -> None:
+    """Pozycje ryczałtu roku policzono wcześniej, np. stawką z ZAW-RD przed migracją 0254. Potwierdzenie
+    innego statusu nie może im przeczyć: program ich nie przelicza, bo wpłata od nich mogła już pójść."""
+    niezgodne = []
+    for p in pozycje(conn, rok=rok):
+        wyliczony = podatki_estonski.podatek_ryczaltu_grosze(p.kwota_grosze, status_stawki, p.data)
+        if wyliczony != p.ryczalt_grosze:
+            niezgodne.append(
+                f"nr {p.id} z {p.data.isoformat()}: zapisany ryczałt {p.ryczalt_grosze / 100:.2f} zł, "
+                f"przy tym statusie {wyliczony / 100:.2f} zł"
+            )
+    if niezgodne:
+        raise PodatkiError(
+            f"Status „{podatki_estonski.ETYKIETY_STATUSU[status_stawki]}” za {rok} rok nie zgadza się z "
+            f"zapisanymi pozycjami ryczałtu: {'; '.join(niezgodne)}. Pozycje mogły powstać z błędnej stawki, "
+            "więc zgodność z nimi nie dowodzi, że status jest prawdziwy. Nie potwierdzaj statusu, dopóki nie "
+            "ustalisz stawki z danych spółki (art. 28o ust. 1 ustawy o CIT). Program nie przelicza ani nie usuwa "
+            "zapisanych pozycji, bo od nich mogły pójść wpłaty: jeśli pozycje są błędne, ich korekta jest poza programem.",
+            kod="podatki.estonski_status_niezgodny_z_pozycjami",
+        )
+
+
+def zapisz_status_roku(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    status_stawki: str | None,
+    data_rozpoczecia: date | None,
+) -> StatusRoku:
+    """Potwierdza stawkę ryczałtu za rok podatkowy, w którym spółka jest w ryczałcie.
+
+    Brak wyboru (`None` albo puste pole) to odmowa z nazwą pola: stawki nie zgaduje się. Odmowa też, gdy
+    rok nie leży w ryczałcie (kartoteka CIT i ZAW-RD), status nie pasuje do roku ("rozpoczynający" tylko w roku
+    rozpoczęcia), albo status za ten rok już został użyty. Zapisany, a nieużyty status wolno zmienić: wpis
+    w dzienniku ma poprzedni i nowy status."""
+    if status_stawki is None or not status_stawki.strip():
+        raise NieprawidloweDaneError(
+            f"Nie wybrano stawki za {rok} rok. Wybierz pole „Status stawki za rok”: mały podatnik albo "
+            "rozpoczynający 10 %, pozostały 20 %. Program nie zgaduje stawki.",
+            kod="estonski.status_brak_stawki",
+        )
+    status = status_stawki.strip()
+    podatki_estonski.sprawdz_status_roku(status, rok, data_rozpoczecia)
+    _wymagaj_ryczalt(conn, date(rok, 12, 31))
+    if status_roku(conn, rok) is not None:
+        _wymagaj_nieuzytego_statusu(conn, rok)
+    _wymagaj_zgodnego_ryczaltu(conn, rok, status)
+    with operacja(conn, kontekst), transakcja(conn):
+        poprzedni = _wpisz_status_roku(conn, rok, status)
+        dziennik.zapisz(
+            conn,
+            "estonski.status_roku" if poprzedni is None else "estonski.status_roku_zmiana",
+            ENCJA_STATUS_ROKU,
+            dane_przed=None if poprzedni is None else {"rok": rok, "status_stawki": poprzedni},
+            dane_po={"rok": rok, "status_stawki": status},
+            encja_id=rok,
+        )
+    return StatusRoku(rok=rok, status_stawki=status)
 
 
 def zapisz_oswiadczenia(
@@ -277,10 +396,11 @@ def zloz_zawiadomienie(
             podstawa=f"ZAW-RD z {data_zlozenia.isoformat()}: art. 28j ust. 1 pkt 7 ustawy o CIT",
         )
         cur = conn.execute(
-            "INSERT INTO estonski_zawiadomienie (okres_od, data_zlozenia, status_stawki) VALUES (?, ?, ?)",
-            (_data_iso(okres_od), _data_iso(data_zlozenia), status_stawki),
+            "INSERT INTO estonski_zawiadomienie (okres_od, data_zlozenia) VALUES (?, ?)",
+            (_data_iso(okres_od), _data_iso(data_zlozenia)),
         )
         id_zaw = db.wymagany_lastrowid(cur)
+        _wpisz_status_roku(conn, okres_od.year, status_stawki)
         dziennik.zapisz(
             conn,
             "estonski.zawiadomienie",
@@ -293,7 +413,7 @@ def zloz_zawiadomienie(
             },
             encja_id=id_zaw,
         )
-    return Zawiadomienie(id=id_zaw, okres_od=okres_od, data_zlozenia=data_zlozenia, status_stawki=status_stawki)
+    return Zawiadomienie(id=id_zaw, okres_od=okres_od, data_zlozenia=data_zlozenia)
 
 
 def _ostrzezenie_zysku(conn: sqlite3.Connection, rok_zysku: int, kwota_grosze: int) -> tuple[str, ...]:
@@ -350,7 +470,7 @@ def dodaj_podstawe(
             "Podaj opis pozycji (uchwała, dokument wypłaty albo wydatku), którego program nie zgaduje.",
             kod="podatki.estonski_opis",
         )
-    zaw = _wymagaj_ryczalt(conn, data)
+    _wymagaj_ryczalt(conn, data)
     ostrzezenia: tuple[str, ...] = ()
     if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
         if rok_zysku is None:
@@ -371,7 +491,8 @@ def dodaj_podstawe(
                 f"Rodzaj {rodzaj} nie ma roku zysku: dochód z tytułu wydatku lub ukrytego zysku wynika z daty zdarzenia.",
                 kod="podatki.estonski_rok_zysku_zbedny",
             )
-    ryczalt = podatki_estonski.podatek_ryczaltu_grosze(kwota_grosze, zaw.status_stawki, data)
+    status = wymagany_status_roku(conn, data.year)
+    ryczalt = podatki_estonski.podatek_ryczaltu_grosze(kwota_grosze, status, data)
     if rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA:
         termin = podatki_estonski.termin_podzialu(data.year)
     else:
@@ -395,7 +516,7 @@ def dodaj_podstawe(
                 "kwota": str(Decimal(kwota_grosze) / 100),
                 "ryczalt": str(Decimal(ryczalt) / 100),
                 "termin_wplaty": _data_iso(termin),
-                "status_stawki": zaw.status_stawki,
+                "status_stawki": status,
             },
             encja_id=id_pozycji,
         )
@@ -458,7 +579,7 @@ def zestawienie(conn: sqlite3.Connection, *, rok: int) -> Zestawienie:
     zawiadomienia = tuple(
         _zawiadomienie_z_wiersza(w)
         for w in conn.execute(
-            "SELECT id, okres_od, data_zlozenia, status_stawki FROM estonski_zawiadomienie "
+            "SELECT id, okres_od, data_zlozenia FROM estonski_zawiadomienie "
             "WHERE substr(okres_od, 1, 4) = ? ORDER BY okres_od",
             (f"{rok:04d}",),
         ).fetchall()
@@ -468,6 +589,7 @@ def zestawienie(conn: sqlite3.Connection, *, rok: int) -> Zestawienie:
         rok=rok,
         zawiadomienia=zawiadomienia,
         oswiadczenia=oswiadczenia_roku,
+        status_stawki=status_roku(conn, rok),
         podstawy=pozycje(conn, rok=rok),
     )
 
@@ -531,6 +653,7 @@ def cit8e(
             kod="podatki.cit8e_zaliczka",
         )
 
+    status = wymagany_status_roku(conn, rok)
     poz = pozycje(conn, rok=rok)
     podzial = [p for p in poz if p.rodzaj in podatki_estonski.RODZAJE_Z_UCHWALA]
     miesieczne = [p for p in poz if p.rodzaj not in podatki_estonski.RODZAJE_Z_UCHWALA]
@@ -542,7 +665,7 @@ def cit8e(
         s[2] += p.zaplacono_grosze
     dane = cit8e_xml.DaneCit8E(
         rok=rok,
-        status_stawki=zaw.status_stawki,
+        status_stawki=status,
         podmiot=uslugi_jpk_kr_pd.podmiot_firmy(cfg),
         kod_urzedu=cfg.kod_urzedu_skarbowego,
         imie=imie_c,

@@ -620,6 +620,8 @@ _ADAPTERY_Z_DROGA_CLI = frozenset(
         # `bank import-mt940` idzie przez adapter z dysku, tak jak `import-csv`.
         (_MODUL_ADAPTERA, "importuj_mt940_wyciagu"),
         (_MODUL_ADAPTERA, "wpisz_przychod_pit8ar"),
+        (_MODUL_ADAPTERA, "usun_przychod_pit8ar"),
+        (_MODUL_ADAPTERA, "zapisz_status_roku_estonski"),
         (_MODUL_ADAPTERA, "przychody_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit8ar"),
         (_MODUL_ADAPTERA, "zapisz_pit4r"),

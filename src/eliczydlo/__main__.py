@@ -10987,6 +10987,7 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
     tę samą usługę co okno i strona. Grupa za bramą CIT: podmiot płacący PIT nie wchodzi."""
     from eliczydlo.bledy import BladProgramuError
     from eliczydlo.core.kwoty import parsuj_kwote
+    from eliczydlo.klienci import polecenia
     from eliczydlo.uslugi import cit as uslugi_cit
     from eliczydlo.uslugi import estonski as uslugi_estonski
 
@@ -11020,8 +11021,18 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
             )
             print(
                 f"Zawiadomienie ZAW-RD zapisane (nr {zaw.id}): ryczałt od {zaw.okres_od.isoformat()}, "
-                f"stawka dla „{zaw.status_stawki}”, kartoteka CIT: ryczałt."
+                f"stawka za {zaw.okres_od.year} rok „{args.stawka}”, kartoteka CIT: ryczałt."
             )
+            return 0
+        if args.estonski_polecenie == "status":
+            potwierdzony = polecenia.zapisz_status_roku_estonski(
+                cfg,
+                conn,
+                kontekst=_kontekst(cfg, f"estonski: status stawki za {args.rok}"),
+                rok=args.rok,
+                status_stawki=args.stawka,
+            )
+            print(f"Status stawki za {potwierdzony.rok} rok zapisany: „{potwierdzony.status_stawki}”.")
             return 0
         if args.estonski_polecenie == "podstawa":
             if args.estonski_podstawa_polecenie == "dodaj":
@@ -11059,12 +11070,13 @@ def _polecenie_estonski(args: argparse.Namespace) -> int:
         if args.estonski_polecenie == "zestawienie":
             zestawienie = uslugi_estonski.zestawienie(conn, rok=args.rok)
             for zaw in zestawienie.zawiadomienia:
-                print(
-                    f"ZAW-RD od {zaw.okres_od.isoformat()}: złożone {zaw.data_zlozenia.isoformat()}, "
-                    f"stawka dla „{zaw.status_stawki}”."
-                )
+                print(f"ZAW-RD od {zaw.okres_od.isoformat()}: złożone {zaw.data_zlozenia.isoformat()}.")
             if not zestawienie.zawiadomienia:
                 print(f"Brak zawiadomienia ZAW-RD za {args.rok} rok.")
+            if zestawienie.status_stawki is None:
+                print(f"Brak statusu stawki za {args.rok} rok: potwierdź go (`estonski status`).")
+            else:
+                print(f"Status stawki za {args.rok} rok: „{zestawienie.status_stawki}”.")
             for poz in zestawienie.podstawy:
                 rok_zysku = "" if poz.rok_zysku is None else f", rok zysku {poz.rok_zysku}"
                 print(
@@ -12847,6 +12859,31 @@ def _polecenie_place_pit8ar_zbuduj(args: argparse.Namespace) -> int:
     Path(args.plik).write_bytes(plik.sciezka.read_bytes())
     print(plik.wydruk)
     print(f"Zapisano {args.plik} (SHA-256 {plik.sha256}).")
+    return 0
+
+
+def _polecenie_place_pit8ar_usun(args: argparse.Namespace) -> int:
+    """`place pit8ar usun --rok RRRR --wiersz N --miesiac M` — kasuje ręczny wpis przychodu, tak jak przycisk
+    „Usuń wpis PIT-8AR” w oknie i na stronie. Odmowa, gdy wpisu nie ma."""
+    from eliczydlo.bledy import NieprawidloweDaneError
+    from eliczydlo.klienci import polecenia
+
+    cfg, conn = _otworz_baze(args)
+    try:
+        polecenia.usun_przychod_pit8ar(
+            cfg,
+            conn,
+            kontekst=_kontekst(cfg, "place pit8ar usun"),
+            rok=args.rok,
+            wiersz=args.wiersz,
+            miesiac=args.miesiac,
+        )
+    except NieprawidloweDaneError as e:
+        print(f"ODMOWA: {e}")
+        return 1
+    finally:
+        conn.close()
+    print(f"Usunięto ręczny wpis PIT-8AR za {args.rok} r.: wiersz {args.wiersz}, miesiąc {args.miesiac}.")
     return 0
 
 
@@ -18963,6 +19000,12 @@ def _uruchom(argv: list[str] | None = None) -> int:
         "pokaz", help="pokazuje wpisane przychody PIT-8AR za rok (wiersz, miesiąc, kwota)"
     )
     place_pit8ar_pokaz.add_argument("--rok", type=int, required=True)
+    place_pit8ar_usun = place_pit8ar_sub.add_parser(
+        "usun", help="kasuje ręczny wpis przychodu za wiersz i miesiąc (zapis odsetek albo dywidendy zostaje)"
+    )
+    place_pit8ar_usun.add_argument("--rok", type=int, required=True)
+    place_pit8ar_usun.add_argument("--wiersz", type=int, required=True, help="wiersz wzoru, jak przy `wpisz`")
+    place_pit8ar_usun.add_argument("--miesiac", type=int, required=True, help="miesiąc wypłaty, 1-12")
     place_wplata_parser = place_sub.add_parser(
         "wplata", help="wpłata składek płatnika na rachunek składkowy ZUS za DRA"
     )
@@ -19454,6 +19497,14 @@ def _uruchom(argv: list[str] | None = None) -> int:
     est_zaplac = est_podstawa_sub.add_parser("zaplac", help="wpłata ryczałtu od pozycji, w pełnych złotych")
     est_zaplac.add_argument("--id", required=True, type=int)
     est_zaplac.add_argument("--kwota", required=True, type=int, metavar="ZŁ")
+    est_status = estonski_sub.add_parser(
+        "status", help="stawka ryczałtu za rok: potwierdzenie na każdy rok (art. 28o ust. 1 ustawy o CIT)"
+    )
+    est_status.add_argument("--rok", required=True, type=int)
+    est_status.add_argument(
+        "--stawka", required=True, choices=podatki_estonski.STATUSY_STAWKI,
+        help="maly i rozpoczynajacy: 10 %%, pozostaly: 20 %% (art. 28o ust. 1)",
+    )
     est_zestawienie = estonski_sub.add_parser("zestawienie", help="zawiadomienia, oświadczenia i pozycje roku")
     est_zestawienie.add_argument("--rok", required=True, type=int)
     est_cit8e = estonski_sub.add_parser("cit8e", help="deklaracja CIT-8E za rok, walidowana schematem MF")
@@ -20722,6 +20773,8 @@ def _uruchom(argv: list[str] | None = None) -> int:
             return _polecenie_place_pit8ar_wpisz(args)
         if args.place_pit8ar_polecenie == "zbuduj":
             return _polecenie_place_pit8ar_zbuduj(args)
+        if args.place_pit8ar_polecenie == "usun":
+            return _polecenie_place_pit8ar_usun(args)
         if args.place_pit8ar_polecenie == "pokaz":
             return _polecenie_place_pit8ar_pokaz(args)
         if args.place_pit8ar_polecenie == "zapisz":

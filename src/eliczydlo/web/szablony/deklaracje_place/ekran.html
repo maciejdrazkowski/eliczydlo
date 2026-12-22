@@ -51,6 +51,14 @@
     {{ pole("kwota", "Kwota przychodu (zł)", podpowiedz="np. 126,32", prefiks="pit8ar-") }}
   {% endcall %}
 
+  <h3>Usuń ręczny wpis</h3>
+  <p class="przytlumiony">Kasuje wpis przychodu za wiersz i miesiąc. Zapis odsetek albo dywidendy za ten miesiąc zostaje, a PIT-8AR bierze z niego kwotę.</p>
+  {% call formularz("/deklaracje-place/pit8ar/usun", "wynik-pit8ar-usun", token_usun_pit8ar, "Usuń wpis PIT-8AR") %}
+    <input type="hidden" name="rok" value="{{ rok }}">
+    {{ pole("wiersz", "Wiersz wzoru", podpowiedz="6, 14, 15, 16 albo 17", prefiks="usun-pit8ar-") }}
+    {{ pole("miesiac", "Miesiąc wypłaty", podpowiedz="1-12", prefiks="usun-pit8ar-") }}
+  {% endcall %}
+
   <h3>Zapis deklaracji</h3>
   {% call formularz("/deklaracje-place/pit8ar/zapisz", "wynik-pit8ar-zapisz", token_zapisz_pit8ar, "Zapisz PIT-8AR i pokaż wydruk") %}
     <input type="hidden" name="rok" value="{{ rok }}">

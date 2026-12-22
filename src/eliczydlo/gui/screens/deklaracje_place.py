@@ -67,6 +67,7 @@ _POL_ODSETKI = "deklaracje_place_odsetki_wspolnika"
 _POL_POZYCZKA = "deklaracje_place_pozyczka_wspolnika"
 _POL_WPISZ_PIT8AR = "deklaracje_place_wpisz_pit8ar"
 _POL_ZAPISZ_PIT8AR = "deklaracje_place_zapisz_pit8ar"
+_POL_USUN_PIT8AR = "deklaracje_place_usun_pit8ar"
 
 _KOLUMNY_PIT11 = ("Osoba", "PESEL", "Adres zamieszkania", "Urząd skarbowy", "Informacja wydana")
 
@@ -187,6 +188,8 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_pozyczka.clicked.connect(self._pozyczka_wspolnika)
         self._przycisk_wpisz_pit8ar = QPushButton("Wpisz przychód PIT-8AR…")
         self._przycisk_wpisz_pit8ar.clicked.connect(self._wpisz_pit8ar)
+        self._przycisk_usun_pit8ar = QPushButton("Usuń wpis PIT-8AR…")
+        self._przycisk_usun_pit8ar.clicked.connect(self._usun_pit8ar)
         self._przycisk_zapisz_pit8ar = QPushButton("Zapisz PIT-8AR…")
         self._przycisk_zapisz_pit8ar.clicked.connect(self._zapisz_pit8ar)
         self._werdykt_pit8ar = QLabel()
@@ -202,6 +205,7 @@ class EkranDeklaracjePlace(QWidget):
 
         pasek_pit8ar = QHBoxLayout()
         pasek_pit8ar.addWidget(self._przycisk_wpisz_pit8ar)
+        pasek_pit8ar.addWidget(self._przycisk_usun_pit8ar)
         pasek_pit8ar.addWidget(self._przycisk_zapisz_pit8ar)
         pasek_pit8ar.addStretch()
 
@@ -291,6 +295,7 @@ class EkranDeklaracjePlace(QWidget):
             _POL_ODSETKI,
             _POL_POZYCZKA,
             _POL_WPISZ_PIT8AR,
+            _POL_USUN_PIT8AR,
             _POL_ZAPISZ_PIT8AR,
         ):
             router.zarejestruj(id_polecenia, self._blad)
@@ -370,6 +375,10 @@ class EkranDeklaracjePlace(QWidget):
             self._pokaz_pozyczke(wynik)  # type: ignore[arg-type]
         elif id_polecenia == _POL_WPISZ_PIT8AR:
             self._werdykt_pit8ar.setText("Przychód PIT-8AR zapisany. Zapisz PIT-8AR, gdy wpiszesz wszystkie kwoty za rok.")
+        elif id_polecenia == _POL_USUN_PIT8AR:
+            self._werdykt_pit8ar.setText(
+                "Ręczny wpis PIT-8AR usunięty. Zapisz PIT-8AR ponownie, gdy kwoty za rok są już kompletne."
+            )
         elif id_polecenia == _POL_ZAPISZ_PIT8AR:
             self._pokaz_zapis_pit8ar(wynik)  # type: ignore[arg-type]
 
@@ -458,6 +467,7 @@ class EkranDeklaracjePlace(QWidget):
         self._przycisk_odsetki.setEnabled(wolne)
         self._przycisk_pozyczka.setEnabled(wolne)
         self._przycisk_wpisz_pit8ar.setEnabled(wolne)
+        self._przycisk_usun_pit8ar.setEnabled(wolne)
         self._przycisk_zapisz_pit8ar.setEnabled(wolne)
 
     def _ustaw_zajety(self, zajety: bool) -> None:
@@ -518,6 +528,30 @@ class EkranDeklaracjePlace(QWidget):
             wiersz=int(wiersz),
             miesiac=int(miesiac),
             kwota=kwota_zl,
+        )
+
+    def _usun_pit8ar(self) -> None:
+        rok = self._rok_albo_komunikat()
+        if rok is None:
+            return
+        wiersz, ok = QInputDialog.getText(self, "Usuń wpis PIT-8AR", "Wiersz wzoru (np. 14 albo 17):")
+        if not ok:
+            return
+        miesiac, ok = QInputDialog.getText(self, "Usuń wpis PIT-8AR", "Miesiąc wypłaty (1-12):")
+        if not ok:
+            return
+        if not (wiersz.strip().isdigit() and miesiac.strip().isdigit()):
+            QMessageBox.warning(self, "Usuń wpis PIT-8AR", "Wiersz i miesiąc to liczby całkowite.")
+            return
+        self._ustaw_zajety(True)
+        self._kontekst.wyslij(
+            self._watek,
+            _POL_USUN_PIT8AR,
+            polecenia.usun_przychod_pit8ar,
+            opis=f"Usunięcie wpisu PIT-8AR za {rok} r.",
+            rok=rok,
+            wiersz=int(wiersz),
+            miesiac=int(miesiac),
         )
 
     def _zapisz_pit8ar(self) -> None:

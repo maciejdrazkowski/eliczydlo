@@ -7,7 +7,7 @@ odsetek i dyskonta od papierów wartościowych, odsetek od środków na rachunku
 podatkowej` (wynagrodzenie płatnika: 0,3% pobranego podatku miesiąca, stawka z rejestru reguł).
 
 Rok 2025, cztery wpisy:
-- wiersz 14, marzec: 1 000,00 zł × 19% = 190,00 zł → 190 zł;
+- wiersz 14, marzec: 1 000,00 zł × 19% = 190,00 zł (wiersz 14 w groszach, bez zaokrąglenia do złotego);
 - wiersz 17, marzec: 126,32 zł × 19% = 24,0008 zł → 24 zł;
   razem marzec: 214 zł podatku, wynagrodzenie 214 × 0,3% = 0,642 zł → 1 zł, do przekazania 213 zł;
 - wiersz 17, lipiec: 5,27 zł × 19% = 1,0013 zł → 1 zł; wynagrodzenie 1 × 0,3% = 0,003 zł → 0 zł,
@@ -41,8 +41,10 @@ from eliczydlo.podatki import pit8ar as podatki_pit8ar
 from eliczydlo.podatki import rejestr_regul
 from eliczydlo.podatki.pit4r import PlatnikNiefizyczny
 from eliczydlo.terminarz import model as terminarz_model
+from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import place as uslugi_place
 from tests.conftest import NIP_TESTOWY, kontekst_testowy, oznacz_podmiot
+from tests.estonski_pomocnicze import ryczalt_z_podzialem_2027
 
 NS = "{http://crd.gov.pl/wzor/2024/10/10/13525/}"
 ROK = 2025
@@ -98,22 +100,22 @@ def test_zbuduj_liczy_podatek_wynagrodzenie_i_pola_z_recznego_rachunku(tmp_path,
     xml, wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK, dzisiaj=date(2026, 1, 15))
 
     pola = _pola(xml)
-    assert pola[168] == "190"  # wiersz 14, marzec
+    assert pola[168] == "190.00"  # wiersz 14, marzec
     assert pola[204] == "24"  # wiersz 17, marzec: 24,0008 → 24
     assert pola[208] == "1"  # wiersz 17, lipiec: 1,0013 → 1
-    assert pola[189] == "1900"  # wiersz 15, grudzień
-    assert pola[432] == "214"  # suma wierszy marca
-    assert pola[436] == "1"  # suma lipca
-    assert pola[441] == "1900"  # suma grudnia
+    assert pola[189] == "1900.00"  # wiersz 15, grudzień
+    assert pola[432] == "214.00"  # suma wierszy marca
+    assert pola[436] == "1.00"  # suma lipca
+    assert pola[441] == "1900.00"  # suma grudnia
     assert pola[444] == "1"  # wynagrodzenie marca: 0,642 → 1
     assert pola[448] == "0"  # wynagrodzenie lipca: 0,003 → 0
     assert pola[453] == "6"  # wynagrodzenie grudnia: 5,70 → 6
-    assert pola[456] == "213"  # do przekazania marca
-    assert pola[465] == "1894"  # do przekazania grudnia
-    assert pola[481] == "213"  # część E, marzec
-    assert pola[490] == "1894"  # część E, grudzień
+    assert pola[456] == "213.00"  # do przekazania marca
+    assert pola[465] == "1894.00"  # do przekazania grudnia
+    assert pola[481] == "213.00"  # część E, marzec
+    assert pola[490] == "1894.00"  # część E, grudzień
     assert pola[466] == "2"  # brak pomniejszenia z art. 26eb
-    assert "podatek 2115 zł, wynagrodzenie płatnika 7 zł, do przekazania 2108 zł" in wydruk
+    assert "podatek 2115.00 zł, wynagrodzenie płatnika 7 zł, do przekazania 2108.00 zł" in wydruk
 
 
 def test_xml_ma_naglowek_wzoru_i_przechodzi_xsd(tmp_path, conn):
@@ -188,7 +190,7 @@ def test_ponowny_wpis_zastepuje_kwote(conn):
 
 def test_wynagrodzenie_wieksze_niz_podatek_miesiaca_to_odmowa():
     podatki = {w: [0] * 12 for w in podatki_pit8ar.WIERSZE}
-    podatki[14][0] = 10
+    podatki[14][0] = 1000  # 10 zł w groszach
     wynagrodzenia = [11] + [0] * 11
     with pytest.raises(PodatkiError) as blad:
         podatki_pit8ar.wiersze_formularza(podatki, wynagrodzenia)
@@ -300,9 +302,9 @@ def test_zlecenie_200_zl_wyplacone_20_11_daje_wiersz_6_24_zl(tmp_path, conn):
     pola = _pola(xml)
     assert pola[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
     assert pola[podatki_pit8ar.pole_wiersza(6, 10)] == "0"
-    assert pola[podatki_pit8ar.pole_wiersza(36, 11)] == "24"
+    assert pola[podatki_pit8ar.pole_wiersza(36, 11)] == "24.00"
     assert "wiersz 6" in wydruk
-    assert "razem: podatek 24 zł" in wydruk
+    assert "razem: podatek 24.00 zł" in wydruk
     # Termin z art. 42 ust. 1a: 31.01.2027 to niedziela, więc termin przesuwa się na 1.02.2027.
     terminy = terminarz_model.najblizsze(
         date(2027, 1, 1), reguly_cykliczne=(), terminy_jednorazowe=terminarz_model.pit8ar_roczny([ROK_LISTY])
@@ -324,7 +326,7 @@ def test_dywidenda_10000_i_zlecenie_w_tym_samym_miesiacu_daja_razem_1924(tmp_pat
     pola = _pola(xml)
     assert pola[podatki_pit8ar.pole_wiersza(17, 11)] == "1900"
     assert pola[podatki_pit8ar.pole_wiersza(6, 11)] == "24"
-    assert pola[podatki_pit8ar.pole_wiersza(36, 11)] == "1924"
+    assert pola[podatki_pit8ar.pole_wiersza(36, 11)] == "1924.00"
 
 
 def test_stawka_13_w_rejestrze_daje_wiersz_6_26_zl(tmp_path, conn, monkeypatch):
@@ -362,7 +364,7 @@ def test_brak_stawki_ryczaltu_nie_blokuje_bazy_bez_list(tmp_path, conn, monkeypa
 
     xml, _wydruk = uslugi_place.zbuduj_pit8ar(_cfg(tmp_path), conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
 
-    assert _pola(xml)[podatki_pit8ar.pole_wiersza(14, 3)] == "190"
+    assert _pola(xml)[podatki_pit8ar.pole_wiersza(14, 3)] == "190.00"
 
 
 def test_reczny_wpis_wiersza_6_przy_liscie_z_ryczaltem_odmawia(tmp_path, conn):
@@ -420,3 +422,112 @@ def test_czy_ryczalt_zlecenia_granica_progu_i_rodzaj():
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_zlecenia", Decimal("200.01"), prog)
     assert obliczenia.czy_ryczalt_zlecenia("umowa_o_dzielo", Decimal("150"), prog)
     assert not obliczenia.czy_ryczalt_zlecenia("umowa_o_prace", Decimal("150"), prog)
+
+
+# --- wiersze 14 i 17 z zapisanych odsetek i dywidend (art. 30a ust. 1 pkt 1 i 4 ustawy o PIT) ---
+
+
+def _odsetki(cfg, conn, *, kwota: str, data_wyplaty: date) -> None:
+    uslugi_dywidenda.zapisz_odsetki_wspolnika(
+        cfg, conn, kontekst=kontekst_testowy("odsetki"), wspolnik="Wspólnik Pierwszy",
+        kwota=Decimal(kwota), data_wyplaty=data_wyplaty,
+    )
+
+
+def test_odsetki_od_pozyczki_ida_do_wiersza_14_w_groszach(tmp_path, conn):
+    # Ręcznie: 1 234,56 zł × 19 % = 234,5664 zł, w górę do grosza: 234,57 zł (art. 63 § 1a OP). Marzec: P_168.
+    cfg = _cfg(tmp_path)
+    _odsetki(cfg, conn, kwota="1234.56", data_wyplaty=date(2026, 3, 10))
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    pola = _pola(xml)
+    assert pola[168] == "234.57"
+    assert pola[432] == "234.57"  # suma wierszy marca
+
+
+def test_dwie_wyplaty_odsetek_w_miesiacu_sumuja_grosze(tmp_path, conn):
+    # Ręcznie: 123,45 zł × 19 % = 23,4555 zł, w górę do grosza: 23,46 zł; dwie wypłaty w marcu: 46,92 zł.
+    cfg = _cfg(tmp_path)
+    _odsetki(cfg, conn, kwota="123.45", data_wyplaty=date(2026, 3, 10))
+    _odsetki(cfg, conn, kwota="123.45", data_wyplaty=date(2026, 3, 20))
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+
+    assert _pola(xml)[168] == "46.92"
+
+
+def test_reczny_wpis_wiersza_14_w_miesiacu_z_odsetkami_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _odsetki(cfg, conn, kwota="1234.56", data_wyplaty=date(2026, 3, 10))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wpisz(conn, 14, 3, "100.00", rok=ROK_LISTY)
+    assert blad.value.kod == "place.pit8ar_podwojne_zrodlo"
+    assert uslugi_place.przychody_pit8ar(conn, ROK_LISTY) == {}
+
+
+def _dywidenda_z_ryczaltu(cfg, conn, kwota: str) -> None:
+    """Podział 100 000 zł z ryczałtu 10 000 zł (ZAW 2026, uchwała 30.06.2027), wypłata 15.07.2027, udział 100 %."""
+    podzial_id = ryczalt_z_podzialem_2027(conn)
+    uslugi_dywidenda.zapisz_dywidende(
+        cfg, conn, kontekst=kontekst_testowy("dywidenda"), rodzaj="dywidenda", wspolnik="Wspólnik Pierwszy",
+        rok_obrotowy=2026, uchwala=date(2027, 6, 30), dzien_dywidendy=date(2027, 7, 1),
+        kwota=Decimal(kwota), data_wyplaty=date(2027, 7, 15), podzial_id=podzial_id, udzial=Decimal("100"),
+    )
+
+
+def test_dywidenda_z_ryczaltu_wchodzi_do_wiersza_17_po_pomniejszeniu(tmp_path, conn):
+    # Ręcznie: PIT 19 % z 100 000 zł = 19 000 zł, pomniejszenie 90 % × 10 000 zł = 9 000 zł, zostaje 10 000 zł.
+    cfg = _cfg(tmp_path)
+    _dywidenda_z_ryczaltu(cfg, conn, "100000")
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=2027, dzisiaj=date(2028, 1, 15))
+
+    pola = _pola(xml)
+    assert pola[podatki_pit8ar.pole_wiersza(17, 7)] == "10000"
+    assert pola[podatki_pit8ar.pole_wiersza(36, 7)] == "10000.00"
+
+
+def test_reczny_wpis_wiersza_17_w_miesiacu_z_dywidenda_odmawia(tmp_path, conn):
+    cfg = _cfg(tmp_path)
+    _dywidenda_z_ryczaltu(cfg, conn, "100000")
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        _wpisz(conn, 17, 7, "5.00", rok=2027)
+    assert blad.value.kod == "place.pit8ar_podwojne_zrodlo"
+
+
+def test_reczny_wpis_przed_odsetkami_blokuje_budowe_a_usuniecie_go_odblokowuje(tmp_path, conn):
+    # Wpis ręczny 100 zł w wierszu 14 w marcu, potem zapis odsetek 1 234,56 zł za ten sam miesiąc. Ręcznie:
+    # 1 234,56 zł × 19 % = 234,5664 zł, w górę do grosza: 234,57 zł (art. 63 § 1a OP).
+    cfg = _cfg(tmp_path)
+    _wpisz(conn, 14, 3, "100.00", rok=ROK_LISTY)
+    _odsetki(cfg, conn, kwota="1234.56", data_wyplaty=date(2026, 3, 10))
+
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert blad.value.kod == "place.pit8ar_podwojne_zrodlo"
+    assert f"place pit8ar usun --rok {ROK_LISTY} --wiersz 14 --miesiac 3" in str(blad.value)
+
+    uslugi_place.usun_przychod_pit8ar(
+        conn, kontekst=kontekst_testowy("usuniecie"), rok=ROK_LISTY, wiersz=14, miesiac=3
+    )
+    assert uslugi_place.przychody_pit8ar(conn, ROK_LISTY) == {}
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pit8ar_przychod_usuniecie'"
+    ).fetchone()[0] == 1
+
+    xml, _wydruk = uslugi_place.zbuduj_pit8ar(cfg, conn, rok=ROK_LISTY, dzisiaj=date(2027, 1, 15))
+    assert _pola(xml)[168] == "234.57"
+
+
+def test_usuniecie_bez_recznego_wpisu_odmawia_i_nic_nie_zapisuje(tmp_path, conn):
+    with pytest.raises(NieprawidloweDaneError) as blad:
+        uslugi_place.usun_przychod_pit8ar(
+            conn, kontekst=kontekst_testowy("usuniecie"), rok=ROK_LISTY, wiersz=14, miesiac=3
+        )
+    assert blad.value.kod == "place.pit8ar_brak_wpisu"
+    assert conn.execute(
+        "SELECT COUNT(*) FROM dziennik_zdarzen WHERE operacja = 'pit8ar_przychod_usuniecie'"
+    ).fetchone()[0] == 0

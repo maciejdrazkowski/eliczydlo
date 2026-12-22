@@ -109,6 +109,29 @@ def _wymagaj_poza_likwidacja(conn: sqlite3.Connection, dzien_wyplaty: date) -> N
         )
 
 
+def _sprawdz_udzialy_w_podziale(conn: sqlite3.Connection, *, podzial_id: int, wspolnik: str, bps: int) -> None:
+    """Udziały wspólników w jednym podziale sumują się co najwyżej do 100 %, a wspólnik ma jeden udział we
+    wszystkich swoich ratach z tego podziału (art. 30a ust. 19 pkt 1 ustawy o PIT: udział w zysku podzielonym)."""
+    wiersze = conn.execute(
+        "SELECT wspolnik, MIN(udzial_bps), MAX(udzial_bps) FROM dywidenda WHERE podzial_id = ? GROUP BY wspolnik",
+        (podzial_id,),
+    ).fetchall()
+    for nazwa, najmniej, najwiecej in wiersze:
+        if nazwa == wspolnik and (int(najmniej) != bps or int(najwiecej) != bps):
+            raise NieprawidloweDaneError(
+                f"Wspólnik {wspolnik} ma w podziale nr {podzial_id} inny udział niż {bps / 100:.2f} %. Udział to stała "
+                "wspólnika w podziale, więc program go nie zmienia.",
+                kod="dywidenda.udzial_wspolnika",
+            )
+    inne = sum(int(najwiecej) for nazwa, _, najwiecej in wiersze if nazwa != wspolnik)
+    if inne + bps > 10000:
+        raise NieprawidloweDaneError(
+            f"Udziały wspólników w podziale nr {podzial_id} razem przekroczyłyby 100 %. Wpis z udziałem "
+            f"{bps / 100:.2f} % nie przejdzie, bo inni wspólnicy mają już {inne / 100:.2f} %.",
+            kod="dywidenda.udzial_suma",
+        )
+
+
 def _pomniejszenie_estonskie(
     conn: sqlite3.Connection,
     *,
@@ -118,12 +141,17 @@ def _pomniejszenie_estonskie(
     data_wyplaty: date,
     podzial_id: int | None,
     udzial: Decimal | None,
+    wspolnik: str,
 ) -> tuple[int, int | None, int | None]:
-    """Pomniejszenie PIT z art. 30a ust. 19 w groszach, z numerem podziału i udziałem w bps.
+    """Limit pomniejszenia PIT z art. 30a ust. 19 w groszach, z numerem podziału i udziałem w bps.
 
     Poza ryczałtem (kartoteka CIT na dzień wypłaty) podział i udział nie mają sensu, więc ich podanie to
     odmowa. W ryczałcie dywidenda musi wskazywać podział z uchwały o tej samej dacie, a łączne wypłaty z tego
-    podziału nie mogą przekroczyć jego kwoty. Zaliczka na dywidendę w ryczałcie odmawia: art. 28p ust. 3."""
+    podziału nie mogą przekroczyć jego kwoty. Zaliczka na dywidendę w ryczałcie odmawia: art. 28p ust. 3.
+
+    Limit to należne pomniejszenie wspólnika od całego podziału (90 % albo 70 % iloczynu udziału i ryczałtu)
+    minus to, co odjęły wcześniejsze raty tego wspólnika z tego podziału. Suma pomniejszeń wszystkich rat
+    nie przekracza więc pomniejszenia od podziału. Przycięcie do PIT tej raty robi wołający."""
     profil = uslugi_cit.profil_lub_brak(conn, na_dzien=data_wyplaty)
     if profil is None or profil.status_podatnika != "ryczalt":
         if podzial_id is not None or udzial is not None:
@@ -172,10 +200,19 @@ def _pomniejszenie_estonskie(
             kod="dywidenda.brak_zawiadomienia",
         )
     bps = _udzial_bps(udzial)
-    pomniejszenie = podatki_estonski.pomniejszenie_pit_grosze(
-        ryczalt_podzialu, bps, zawiadomienie.status_stawki, data_wyplaty
-    )
-    return pomniejszenie, podzial_id, bps
+    _sprawdz_udzialy_w_podziale(conn, podzial_id=podzial_id, wspolnik=wspolnik, bps=bps)
+    status = uslugi_estonski.wymagany_status_roku(conn, uchwala.year)
+    nalezne = podatki_estonski.pomniejszenie_pit_grosze(ryczalt_podzialu, bps, status, data_wyplaty)
+    od_calego_podzialu = podatki_estonski.pomniejszenie_pit_grosze(ryczalt_podzialu, 10000, status, data_wyplaty)
+    juz_wspolnika = int(conn.execute(
+        "SELECT COALESCE(SUM(pomniejszenie_grosze), 0) FROM dywidenda WHERE podzial_id = ? AND wspolnik = ?",
+        (podzial_id, wspolnik),
+    ).fetchone()[0])
+    juz_podzialu = int(conn.execute(
+        "SELECT COALESCE(SUM(pomniejszenie_grosze), 0) FROM dywidenda WHERE podzial_id = ?", (podzial_id,)
+    ).fetchone()[0])
+    # Drugi limit pilnuje, by zaokrąglenia udziałów w złotych nie dały razem więcej niż pomniejszenie od całego podziału.
+    return max(0, min(nalezne - juz_wspolnika, od_calego_podzialu - juz_podzialu)), podzial_id, bps
 
 
 def _ostrzezenia_art233(conn: sqlite3.Connection, rok_obrotowy: int) -> tuple[str, ...]:
@@ -270,7 +307,7 @@ def zapisz_dywidende(
         data_wyplaty=data_wyplaty,
     )
     _wymagaj_poza_likwidacja(conn, dzien_wyplaty)
-    pomniejszenie_g, podzial_n, udzial_bps = _pomniejszenie_estonskie(
+    limit_g, podzial_n, udzial_bps = _pomniejszenie_estonskie(
         conn,
         rodzaj=rodzaj,
         kwota_grosze=kwota_g,
@@ -278,11 +315,12 @@ def zapisz_dywidende(
         data_wyplaty=dzien_wyplaty,
         podzial_id=podzial_id,
         udzial=udzial,
+        wspolnik=wspolnik_n,
     )
     stawka = rejestr_regul.wartosc(rejestr_regul.DYWIDENDA_PIT_STAWKA, dzien_wyplaty)
     wiersz_przed = pit8ar.wiersz_pit8ar(przychod=kwota, stawka=stawka)
     # Pomniejszenie nie zejdzie PIT poniżej zera: zapisuje się kwotę faktycznie odjętą.
-    pomniejszenie_g = min(pomniejszenie_g, int(wiersz_przed.podatek * 100))
+    pomniejszenie_g = min(limit_g, int(wiersz_przed.podatek * 100))
     wiersz = pit8ar.WierszPit8ar(
         przychod=kwota,
         stawka=stawka,
@@ -372,7 +410,7 @@ def zapisz_odsetki_wspolnika(
         )
 
     stawka = rejestr_regul.wartosc(rejestr_regul.ODSETKI_POZYCZKA_PIT_STAWKA, data_wyplaty)
-    wiersz = pit8ar.wiersz_pit8ar(przychod=kwota, stawka=stawka)
+    wiersz = pit8ar.wiersz_pit8ar_grosze(przychod=kwota, stawka=stawka)
     termin = terminarz_model.termin_zryczaltowanego_podatku(data_wyplaty).data
     termin_8ar = _termin_pit8ar(data_wyplaty.year)
 

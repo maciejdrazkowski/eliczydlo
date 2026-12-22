@@ -152,6 +152,13 @@ def _przygotuj(wynik, *, zawiadomienie: bool = False, podstawa: bool = False) ->
                 data_rozpoczecia=date(2026, 1, 1),
                 dzisiaj=date(2026, 1, 25),
             )
+            uslugi_estonski.zapisz_status_roku(
+                conn,
+                kontekst=kontekst_testowy("status 2027", nip=nip),
+                rok=2027,
+                status_stawki="maly",
+                data_rozpoczecia=date(2026, 1, 1),
+            )
         if not podstawa:
             return None
         pozycja = uslugi_estonski.dodaj_podstawe(
@@ -183,13 +190,52 @@ def test_zawiadomienie_z_ekranu_zapisuje_zaw_i_wybor_ryczaltu(qtbot, dwa_podmiot
         conn = db.polacz(dwa.spolka.sciezka_bazy)
         try:
             zawiadomienia = conn.execute(
-                "SELECT okres_od, data_zlozenia, status_stawki FROM estonski_zawiadomienie"
+                "SELECT okres_od, data_zlozenia FROM estonski_zawiadomienie"
             ).fetchall()
+            statusy = conn.execute("SELECT rok, status_stawki FROM estonski_status_roku").fetchall()
             profil = uslugi_cit.profil_lub_brak(conn, na_dzien=date(2026, 6, 1))
         finally:
             conn.close()
-        assert [tuple(z) for z in zawiadomienia] == [("2026-01-01", "2026-01-20", "maly")]
+        assert [tuple(z) for z in zawiadomienia] == [("2026-01-01", "2026-01-20")]
+        assert [tuple(s) for s in statusy] == [(2026, "maly")]
         assert profil.status_podatnika == "ryczalt"
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_status_roku_bez_domyslnej_stawki(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # Formularz statusu nie ma wybranej stawki z góry: pierwsza pozycja to brak wyboru, a usługa odmawia.
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        assert ekran._status_roku.currentIndex() == 0
+        assert ekran._status_roku.currentData() == ""
+    finally:
+        watek.zatrzymaj()
+        watek.wait()
+
+
+def test_status_roku_z_ekranu_zapisuje_stawke_za_wybrany_rok(qtbot, dwa_podmioty_jdg_i_spolka, pomost_zadan):
+    # 2027 ma już status z przygotowania (nic z niego nie policzono), więc klik za 2028 zapisuje nowy wiersz.
+    dwa = dwa_podmioty_jdg_i_spolka
+    _przygotuj(dwa.spolka, zawiadomienie=True)
+    okno, watek = _okno(qtbot, pomost_zadan, dwa.spolka)
+    try:
+        ekran = okno._ekran_estonski
+        ekran._rok.setValue(2028)
+        ekran._status_roku.setCurrentIndex(ekran._status_roku.findData("pozostaly"))
+        with pomost_zadan.czekaj_na(qtbot, estonski_modul._POL_STATUS, timeout=10000):
+            ekran._przycisk_status.click()
+
+        conn = db.polacz(dwa.spolka.sciezka_bazy)
+        try:
+            statusy = conn.execute("SELECT rok, status_stawki FROM estonski_status_roku ORDER BY rok").fetchall()
+        finally:
+            conn.close()
+        assert [tuple(s) for s in statusy] == [(2026, "maly"), (2027, "maly"), (2028, "pozostaly")]
     finally:
         watek.zatrzymaj()
         watek.wait()

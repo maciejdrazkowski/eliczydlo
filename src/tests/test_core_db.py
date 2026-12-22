@@ -249,6 +249,7 @@ def test_migruj_jest_idempotentny(conn: sqlite3.Connection):
         "0244_vat_rr_koszt_przy_wystawieniu",
         "0245_oss",
         "0253_pit36_ulgi_zaliczki",
+        "0254_estonski_status_roku",
         "0274_poprawki_core_h01",
         "0278_faktura_import_nabywca_bez_nip",
         "0280_roznica_kursowa_zaplaty_czesciowe",
@@ -772,3 +773,28 @@ def test_migracja_0282_przebudowa_zachowuje_wiersze_i_licznik_i_przyjmuje_wspoln
         )
     }
     assert wyzwalacze == {"trg_czynnosc_cywilnoprawna_entity_id"}
+
+
+def test_migracja_0254_przenosi_status_z_zawiadomienia_do_roku_i_usuwa_kolumne(tmp_path):
+    """0254 przenosi `status_stawki` z ZAW-RD do `estonski_status_roku` za rok z `okres_od`. Ręcznie:
+    ZAW-RD od 2026-01-01 ze statusem `rozpoczynajacy` daje wiersz (2026, 'rozpoczynajacy'). Kolumna znika."""
+    katalog = tmp_path / "przed0254"
+    katalog.mkdir()
+    for plik in db.dostepne_migracje():
+        if plik.stem != "0254_estonski_status_roku":
+            shutil.copy(plik, katalog / plik.name)
+    conn = db.polacz(tmp_path / "przed0254.db")
+    db.migruj(conn, katalog=katalog)
+    conn.execute(
+        "INSERT INTO estonski_zawiadomienie (okres_od, data_zlozenia, status_stawki) "
+        "VALUES ('2026-01-01', '2026-01-20', 'rozpoczynajacy')"
+    )
+    conn.commit()
+
+    db.migruj(conn)
+
+    assert conn.execute("SELECT rok, status_stawki FROM estonski_status_roku").fetchall() == [
+        (2026, "rozpoczynajacy")
+    ]
+    kolumny = {wiersz[1] for wiersz in conn.execute("PRAGMA table_info(estonski_zawiadomienie)")}
+    assert "status_stawki" not in kolumny

@@ -120,7 +120,7 @@ def test_cli_odsetki_wspolnika_19_procent(tmp_path: Path, capsys) -> None:
 
     wyjscie = capsys.readouterr().out
     assert kod == 0, wyjscie
-    assert "podatek 19 % 950 zł" in wyjscie
+    assert "podatek 19 % 950.00 zł" in wyjscie
     assert "wpłata do 20.04.2027" in wyjscie
 
 

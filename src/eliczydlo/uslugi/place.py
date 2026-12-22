@@ -60,6 +60,7 @@ from eliczydlo.podatki import wplaty as podatki_wplaty
 from eliczydlo.terminarz import model as terminarz_model
 from eliczydlo.uslugi import cit as uslugi_cit
 from eliczydlo.uslugi import dokumenty as uslugi_dokumenty
+from eliczydlo.uslugi import dywidenda as uslugi_dywidenda
 from eliczydlo.uslugi import ksiegi_dokumenty
 from eliczydlo.uslugi import podatki as uslugi_podatki
 from eliczydlo.uslugi import zamkniecie_okresu
@@ -4622,11 +4623,11 @@ def _cala_zlotowka(kwota: Decimal, pole: str, rok: int) -> int:
     return int(kwota)
 
 
-def _wynagrodzenie_platnika(pobrany_podatek: int, stawka: Decimal) -> int:
+def _wynagrodzenie_platnika(pobrany_podatek: Decimal, stawka: Decimal) -> int:
     """Wynagrodzenie z art. 28 § 1 Ordynacji podatkowej: stawka z rejestru razy pobrany podatek
     miesiąca, zaokrąglony do pełnych złotych (art. 63 § 1: końcówki poniżej 50 groszy
     się pomija, 50 groszy i więcej podwyższa się do pełnego złotego)."""
-    return int((Decimal(pobrany_podatek) * stawka).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+    return int((pobrany_podatek * stawka).quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def zbuduj_pit4r(
@@ -4696,7 +4697,7 @@ def zbuduj_pit4r(
                 zaliczka_pracownicy=zaliczka_pracownicy,
                 zaliczka_zlecenie_zarzad=zaliczka_zlecenie_zarzad,
                 wynagrodzenie_platnika=_wynagrodzenie_platnika(
-                    zaliczka_pracownicy + zaliczka_zlecenie_zarzad, stawka
+                    Decimal(zaliczka_pracownicy + zaliczka_zlecenie_zarzad), stawka
                 ),
             )
         )
@@ -5275,6 +5276,45 @@ def _podwojne_zrodlo(rok: int, miesiac: int) -> NieprawidloweDaneError:
     )
 
 
+def _podwojne_zrodlo_zapisane(rok: int, wiersz: int, miesiac: int, *, reczny: bool) -> NieprawidloweDaneError:
+    """`reczny=True`: wpis ręczny już jest w bazie, więc odmowa wskazuje, co usunąć. `reczny=False`: wpisu
+    jeszcze nie ma, kwotę daje zapis; jeśli wpis już był, też wskazuje usunięcie."""
+    zrodlo = "odsetki od pożyczki wspólnika" if wiersz == podatki_pit8ar.WIERSZ_ODSETEK else "dywidendy i zaliczki"
+    polecenie = (
+        f"`place pit8ar usun --rok {rok} --wiersz {wiersz} --miesiac {miesiac}` "
+        "(w oknie i na stronie: „Usuń wpis PIT-8AR”)"
+    )
+    if reczny:
+        tresc = (
+            f"Za miesiąc {miesiac:02d}.{rok} r. są zapisane {zrodlo} w wierszu {wiersz} PIT-8AR, a obok nich "
+            "jest ręczny wpis tego wiersza. Ręczny wpis byłby drugim źródłem tej samej kwoty. "
+            f"Usuń go: {polecenie}."
+        )
+    else:
+        tresc = (
+            f"Za miesiąc {miesiac:02d}.{rok} r. są zapisane {zrodlo} w wierszu {wiersz} PIT-8AR, więc kwotę "
+            "daje zapis i ręcznego wpisu tego wiersza nie dopisuje się. Jeśli ręczny wpis już jest, "
+            f"usuń go: {polecenie}."
+        )
+    return NieprawidloweDaneError(tresc, kod="place.pit8ar_podwojne_zrodlo")
+
+
+def zapisane_wiersze_pit8ar_roku(conn: sqlite3.Connection, *, rok: int) -> dict[tuple[int, int], int]:
+    """Podatek z zapisanych odsetek (wiersz 14) i dywidend i zaliczek (wiersz 17) za `rok` w groszach,
+    według miesiąca wypłaty. PIT-8AR bierze te wiersze stąd, nie z ręcznego wpisu. Czysty odczyt bez bramy
+    spółki: bez zapisów zwraca pusty słownik, więc nie odmawia nikomu."""
+    zapytania = (
+        (podatki_pit8ar.WIERSZ_ODSETEK, "SELECT data_wyplaty, pit_grosze FROM odsetki_wspolnika WHERE substr(data_wyplaty, 1, 4) = ?"),
+        (podatki_pit8ar.WIERSZ_DYWIDEND, "SELECT data_wyplaty, pit_grosze FROM dywidenda WHERE substr(data_wyplaty, 1, 4) = ?"),
+    )
+    wynik: dict[tuple[int, int], int] = {}
+    for wiersz, zapytanie in zapytania:
+        for data_wyplaty, pit in conn.execute(zapytanie, (f"{rok:04d}",)).fetchall():
+            klucz = (wiersz, int(str(data_wyplaty)[5:7]))
+            wynik[klucz] = wynik.get(klucz, 0) + int(pit)
+    return wynik
+
+
 def wpisz_przychod_pit8ar(
     conn: sqlite3.Connection,
     *,
@@ -5287,9 +5327,10 @@ def wpisz_przychod_pit8ar(
     """Kwota przychodu płatnika za wiersz PIT-8AR i miesiąc wypłaty (art. 30a ust. 1 ustawy o PIT).
 
     Odmowa, gdy rok jest przed 2024 (wzór 14), wiersz nie jest obsługiwany, miesiąc jest spoza
-    1-12, kwota ujemna albo ma więcej niż dwa miejsca po przecinku. Ponowny wpis tego samego
+    miesiąca, kwota ujemna albo ma więcej niż dwa miejsca po przecinku. Ponowny wpis tego samego
     wiersza i miesiąca zastępuje poprzedni. Wiersz 6 przy zatwierdzonej liście z ryczałtem za ten
-    miesiąc odmawia: kwotę daje lista, a ręczny wpis byłby drugim źródłem."""
+    miesiąc odmawia: kwotę daje lista, a ręczny wpis byłby drugim źródłem. Tak samo wiersz 14 i 17
+    w miesiącu, w którym są zapisane odsetki albo dywidendy: kwotę daje zapis."""
     if rok < podatki_pit8ar.ROK_PIERWSZY:
         raise NieprawidloweDaneError(
             f"PIT-8AR za {rok} r. nie ma wzoru w programie: wzór 14 stosuje się od dochodów 2024 r.",
@@ -5313,6 +5354,8 @@ def wpisz_przychod_pit8ar(
         )
     if wiersz == podatki_pit8ar.WIERSZ_ZLECEN and miesiac in _ryczalt_zlecen_miesiecy(conn, rok):
         raise _podwojne_zrodlo(rok, miesiac)
+    if (wiersz, miesiac) in zapisane_wiersze_pit8ar_roku(conn, rok=rok):
+        raise _podwojne_zrodlo_zapisane(rok, wiersz, miesiac, reczny=False)
     with operacja(conn, kontekst), transakcja(conn):
         place_pit8ar.zapisz_przychod(conn, rok, wiersz, miesiac, kwota)
         dziennik.zapisz(
@@ -5323,12 +5366,40 @@ def wpisz_przychod_pit8ar(
         )
 
 
-def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> tuple[bytes, str]:
-    """Plik PIT-8AR za `rok`: wiersz 6 z zatwierdzonych list, wiersze 14-17 z wpisanych przychodów.
+def usun_przychod_pit8ar(
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    wiersz: int,
+    miesiac: int,
+) -> None:
+    """Kasuje ręczny wpis przychodu PIT-8AR za wiersz i miesiąc: odwrotność `wpisz_przychod_pit8ar`. Wpis z
+    zapisu odsetek albo dywidendy nie jest ręczny i tę drogą się nie kasuje. Odmowa, gdy ręcznego wpisu nie ma.
+    Po usunięciu PIT-8AR bierze tę kwotę z zapisu, jeśli zapis jest."""
+    kwota = place_pit8ar.przychody_roku(conn, rok).get((wiersz, miesiac))
+    if kwota is None:
+        raise NieprawidloweDaneError(
+            f"Nie ma ręcznego wpisu wiersza {wiersz} za miesiąc {miesiac:02d}.{rok} r. do usunięcia.",
+            kod="place.pit8ar_brak_wpisu",
+        )
+    with operacja(conn, kontekst), transakcja(conn):
+        place_pit8ar.usun_przychod(conn, rok, wiersz, miesiac)
+        dziennik.zapisz(
+            conn,
+            operacja="pit8ar_przychod_usuniecie",
+            encja="pit8ar",
+            dane_przed={"rok": rok, "wiersz": wiersz, "miesiac": miesiac, "kwota": f"{kwota:.2f}"},
+        )
 
-    Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze przychód z zatwierdzonych list z ryczałtem,
-    pozostałe wiersze z wpisów. Podatek wiersza liczy się z stawki z rejestru reguł obowiązującej
-    w miesiącu wypłaty i zaokrągla do złotego, a wynagrodzenie płatnika z tego samego miesiąca.
+
+def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzisiaj: date) -> tuple[bytes, str]:
+    """Plik PIT-8AR za `rok`: wiersz 6 z zatwierdzonych list, wiersze 14 i 17 z zapisanych odsetek i dywidend,
+    pozostałe wiersze z wpisów.
+
+    Zwraca `(xml, wydruk kontrolny)`. Wiersz 6 bierze przychód z zatwierdzonych list z ryczałtem. Podatek wiersza
+    liczy się z stawki z rejestru reguł obowiązującej w miesiącu wypłaty: wiersze 14–16 zaokrąglają w górę do
+    grosza, pozostałe do złotego. Wynagrodzenie płatnika liczy się z podatku miesiąca w groszach.
     Odmowa, gdy rok się nie skończył (deklaracja wykazuje kwoty za cały rok), nie ma żadnego
     wpisu ani listy za rok, wpis wiersza 6 i lista z ryczałtem za ten sam miesiąc się powtarzają, albo
     brakuje danych podmiotu lub kodu urzędu skarbowego."""
@@ -5340,7 +5411,8 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
         )
     przychody = place_pit8ar.przychody_roku(conn, rok)
     ryczalt = _ryczalt_zlecen_miesiecy(conn, rok)
-    if not przychody and not ryczalt:
+    zapisane = zapisane_wiersze_pit8ar_roku(conn, rok=rok)
+    if not przychody and not ryczalt and not zapisane:
         raise NieprawidloweDaneError(
             f"Nie wpisano przychodów PIT-8AR za {rok} r.: nie ma czego wykazać.", kod="place.pit8ar"
         )
@@ -5353,21 +5425,25 @@ def zbuduj_pit8ar(cfg: Konfiguracja, conn: sqlite3.Connection, *, rok: int, dzis
             )
         if wiersz == podatki_pit8ar.WIERSZ_ZLECEN and miesiac in ryczalt:
             raise _podwojne_zrodlo(rok, miesiac)
+        if (wiersz, miesiac) in zapisane:
+            raise _podwojne_zrodlo_zapisane(rok, wiersz, miesiac, reczny=True)
         klucz = (
             rejestr_regul.RYCZALT_ZLECENIA_STAWKA
             if wiersz == podatki_pit8ar.WIERSZ_ZLECEN
             else rejestr_regul.PIT_ZRYCZALT_30A_STAWKA
         )
         stawka = rejestr_regul.wartosc(klucz, date(rok, miesiac, 1))
-        podatki[wiersz][miesiac - 1] = int(podatki_pit8ar.wiersz_pit8ar(kwota, stawka).podatek)
+        podatki[wiersz][miesiac - 1] = podatki_pit8ar.podatek_wiersza_grosze(wiersz, kwota, stawka)
+    for (wiersz, miesiac), grosze in zapisane.items():
+        podatki[wiersz][miesiac - 1] = grosze
     for miesiac, przychod in ryczalt.items():
         stawka = rejestr_regul.wartosc(rejestr_regul.RYCZALT_ZLECENIA_STAWKA, date(rok, miesiac, 1))
-        podatki[podatki_pit8ar.WIERSZ_ZLECEN][miesiac - 1] = int(
-            podatki_pit8ar.wiersz_pit8ar(przychod, stawka).podatek
+        podatki[podatki_pit8ar.WIERSZ_ZLECEN][miesiac - 1] = podatki_pit8ar.podatek_wiersza_grosze(
+            podatki_pit8ar.WIERSZ_ZLECEN, przychod, stawka
         )
     wynagrodzenia = [
         _wynagrodzenie_platnika(
-            sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE),
+            Decimal(sum(podatki[w][m] for w in podatki_pit8ar.WIERSZE)) / 100,
             rejestr_regul.wartosc(rejestr_regul.PIT_WYNAGRODZENIE_PLATNIKA_STAWKA, date(rok, m + 1, 1)),
         )
         for m in range(12)

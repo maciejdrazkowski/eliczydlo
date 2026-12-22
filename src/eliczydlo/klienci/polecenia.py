@@ -5938,6 +5938,20 @@ def wpisz_przychod_pit8ar(
     )
 
 
+def usun_przychod_pit8ar(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    wiersz: int,
+    miesiac: int,
+) -> None:
+    """„Usuń wpis PIT-8AR”: kasuje ręczny wpis za wiersz i miesiąc. Ta sama usługa co CLI
+    `place pit8ar usun`; `cfg` jest tu tylko dla jednolitego kształtu adapterów."""
+    uslugi_place.usun_przychod_pit8ar(conn, kontekst=kontekst, rok=rok, wiersz=wiersz, miesiac=miesiac)
+
+
 def przychody_pit8ar(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst, rok: int
 ) -> dict[tuple[int, int], Decimal]:
@@ -6176,6 +6190,22 @@ def zapisz_oswiadczenia_estonski(
 def oswiadczenia_estonski(cfg: Konfiguracja, conn: sqlite3.Connection, *, okres_od: date) -> dict[str, bool]:
     uslugi_cit.wymagaj_cit(cfg)
     return uslugi_estonski.oswiadczenia(conn, okres_od=okres_od)
+
+
+def zapisz_status_roku_estonski(
+    cfg: Konfiguracja,
+    conn: sqlite3.Connection,
+    *,
+    kontekst: Kontekst,
+    rok: int,
+    status_stawki: str | None,
+) -> uslugi_estonski.StatusRoku:
+    """Potwierdzenie stawki ryczałtu za rok („estonski status”): ta sama usługa co CLI i co formularz na
+    oknie i stronie. Data rozpoczęcia idzie z konfiguracji, żeby „rozpoczynający” sprawdzał się tu, a nie w kliencie."""
+    uslugi_cit.wymagaj_cit(cfg)
+    return uslugi_estonski.zapisz_status_roku(
+        conn, kontekst=kontekst, rok=rok, status_stawki=status_stawki, data_rozpoczecia=cfg.data_rozpoczecia
+    )
 
 
 def zloz_zawiadomienie_estonski(
