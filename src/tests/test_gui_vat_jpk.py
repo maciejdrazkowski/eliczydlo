@@ -1324,6 +1324,32 @@ def test_zamkniecie_probe_odpowiedz_nie_nie_wola_adaptera_i_zostawia_przycisk(qt
     assert not ekran._przycisk_zamknij_probe.isHidden()
 
 
+def test_nadwyzka_zapisuje_okres_z_formularza_a_nie_z_nierozstrzygnietej_proby(
+    qtbot, watek_gotowy, monkeypatch
+):
+    """P_39 zapisuje się za okres z pola okresu, tak jak na stronie i w CLI. Nierozstrzygnięta próba za październik
+    zostawia `_okres_stanu`, a zapis po zmianie pola na listopad nie może pójść za październik."""
+    from eliczydlo.gui.screens import vat_jpk as vat_modul
+
+    cfg, watek = watek_gotowy
+    stan = StanAplikacji(rok_domyslny=2026, srodowisko_domyslne="test")
+    ekran = EkranVatJpk(cfg, watek, stan)
+    qtbot.addWidget(ekran)
+    ekran._pokaz_wysylke_nierozstrzygnieta(
+        RuntimeError("bramka nie odpowiedziała"), okres="2026-10", rodzaj="JPK_V7M"
+    )
+    ekran._pole_okres.setText("2026-11")
+    ekran._pole_nadwyzki.setText("250,00")
+
+    wyslane: list[dict] = []
+    monkeypatch.setattr(ekran._kontekst, "wyslij", lambda *a, **k: wyslane.append(k))
+
+    ekran._zapisz_nadwyzke_otwarcia()
+
+    assert [k["okres"] for k in wyslane] == ["2026-11"]
+    assert wyslane[0]["kwota"] == "250,00"
+
+
 def test_blad_decyzji_o_zakupie_i_listy_zakupow_idzie_do_okna(qtbot, watek_z_profilem, monkeypatch):
     """Odmowa decyzji o zakupie (np. art. 91 ust. 7a przy środku trwałym) i błąd pobrania listy zakupów
     mają dojść do okna. Przed poprawką `_blad` nie miał gałęzi dla tych poleceń i kończył się `else: return`,

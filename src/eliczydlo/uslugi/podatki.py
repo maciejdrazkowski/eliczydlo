@@ -2062,13 +2062,19 @@ def dane_platnosci(
         # więc zostaje VAT spółki; zaliczki wspólników idą do `informacje`, bez kodu QR.
         zobowiazania = tuple(z for z in zobowiazania if z.rodzaj == "vat")
 
+    # Suma wlicza tylko zobowiązania tej formy: spółka cywilna płaci sam VAT (PIT i składka są
+    # wspólników). Kwota nieznana nie jest zerem, więc gdy którejś brakuje, obie sumy są „—”
+    # z nazwą brakującej kwoty, a nie cichą sumą reszty.
+    naleznosci: list[tuple[str, Decimal | None, Decimal, date]] = []
+    if not sp_cywilna:
+        naleznosci.append(("PIT", kwota_pit, wplacono_pit, termin_us))
+        naleznosci.append(("składka zdrowotna", kwota_skladka, wplacono_skladka, termin_us))
+    naleznosci.append(("VAT", kwota_vat, wplacono_vat, termin_vat))
+    nieznane = [nazwa for nazwa, kwota, _wplacono, _termin in naleznosci if kwota is None]
+
     do_zaplaty_razem = Decimal("0")
     po_terminie_razem = Decimal("0")
-    for kwota, wplacono, termin in (
-        (kwota_pit, wplacono_pit, termin_us),
-        (kwota_skladka, wplacono_skladka, termin_us),
-        (kwota_vat, wplacono_vat, termin_vat),
-    ):
+    for _nazwa, kwota, wplacono, termin in naleznosci:
         if kwota is None or kwota <= 0:
             continue
         do_zaplaty = max(kwota - wplacono, Decimal("0"))
@@ -2076,14 +2082,28 @@ def dane_platnosci(
         if do_zaplaty > 0 and termin < dzisiaj:
             po_terminie_razem += do_zaplaty
 
+    napis_razem: str
+    napis_po_terminie: str
+    dec_razem: Decimal | None
+    dec_po_terminie: Decimal | None
+    if nieznane:
+        powod = "nieznana kwota" if len(nieznane) == 1 else "nieznane kwoty"
+        napis_razem = napis_po_terminie = f"— (suma niepełna, {powod}: {', '.join(nieznane)})"
+        dec_razem = dec_po_terminie = None
+    else:
+        napis_razem = f"{formatuj_kwote(do_zaplaty_razem)} zł"
+        napis_po_terminie = f"{formatuj_kwote(po_terminie_razem)} zł"
+        dec_razem = do_zaplaty_razem
+        dec_po_terminie = po_terminie_razem
+
     return DanePlatnosci(
         okres=okres,
-        do_zaplaty_razem=f"{formatuj_kwote(do_zaplaty_razem)} zł",
-        po_terminie_razem=f"{formatuj_kwote(po_terminie_razem)} zł",
+        do_zaplaty_razem=napis_razem,
+        po_terminie_razem=napis_po_terminie,
         liczba_uzgodnionych_w_banku=_uzgodnione_w_banku(conn, okres),
         zobowiazania=zobowiazania,
-        do_zaplaty_razem_dec=do_zaplaty_razem,
-        po_terminie_razem_dec=po_terminie_razem,
+        do_zaplaty_razem_dec=dec_razem,
+        po_terminie_razem_dec=dec_po_terminie,
         informacje=uslugi_spolka.zdania_zaliczek_wspolnikow(conn, okres) if sp_cywilna else (),
     )
 

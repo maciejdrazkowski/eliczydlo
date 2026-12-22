@@ -1561,7 +1561,9 @@ class EkranVatJpk(QWidget):
     def _zapisz_nadwyzke_otwarcia(self) -> None:
         """P_39 za pokazany okres z deklaracji złożonej poza programem: ta sama funkcja co `jpk nadwyzka-otwarcia`
         i strona. Pusta albo zła kwota odmawia po stronie usługi, z komunikatem."""
-        okres = self._okres_stanu or self._okres()
+        # Okres z formularza, tak jak w stronie i w CLI. `_okres_stanu` zostaje z nierozstrzygniętej próby
+        # i po jej zamknięciu wskazywałby inny miesiąc niż ten, który użytkownik właśnie wpisał.
+        okres = self._okres()
         if okres is None:
             return
         self._przycisk_nadwyzki.setEnabled(False)

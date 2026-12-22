@@ -296,11 +296,15 @@ def wylicz(
             "Koszty małżonka są większe od przychodu, a generator nie obsługuje straty małżonka "
             "(poz. 142). Złóż zeznanie ręcznie z wydruku `podatki pit36 --rok`."
         )
-    if malzonek is None and any(d.odlicza == pit36_ulgi.ODLICZA_MALZONEK for d in ulgi.dzieci):
+    # Przy rozliczeniu osobnym ulga przypisana małżonkowi zostaje w jego zeznaniu: wpis liczy się do liczby dzieci
+    # i progu, ale nie do ulgi tego zeznania (patrz `ulga_m` niżej).
+    if malzonek is None and malzonek_osobno is None and any(
+        d.odlicza == pit36_ulgi.ODLICZA_MALZONEK for d in ulgi.dzieci
+    ):
         raise _odmowa(
-            "Ulga na dziecko jest przypisana małżonkowi, a w zeznaniu nie ma małżonka. Wpisz "
-            f"małżonka (`podatki pit36-dane ustaw`) albo usuń wpis dziecka (`podatki pit36-ulgi usun --rok {rok} "
-            "--rodzaj dziecko --id N`, N z `pokaz`) i dodaj go ponownie z `--odlicza podatnik`."
+            "Ulga na dziecko jest przypisana małżonkowi, a w zeznaniu nie ma ani małżonka do wspólnego "
+            "rozliczenia, ani jego dochodu przy rozliczeniu osobnym. Wpisz małżonka (`podatki pit36-dane ustaw`) "
+            f"albo usuń wpis dziecka (`podatki pit36-ulgi usun --rok {rok} --rodzaj dziecko --id N`, N z `pokaz`)."
         )
     if stan_cywilny is not None and stan_cywilny not in STANY_CYWILNE:
         raise _odmowa(f"Nieznany stan cywilny {stan_cywilny!r}.")
@@ -410,9 +414,11 @@ def wylicz(
         dochod_podatnika=dochod_po_skladkach,
         dochod_malzonka=dochod_malzonka_do_progu,
     )
+    # Ulga przypisana małżonkowi wchodzi do tego zeznania tylko przy wspólnym rozliczeniu.
+    przysluguje_malzonek = dzieci.przysluguje_malzonek if malzonek is not None else _ZERO
     ulga_p = min(dzieci.przysluguje_podatnik, podatek)
-    ulga_m = min(dzieci.przysluguje_malzonek, podatek - ulga_p)
-    nadwyzka = (dzieci.przysluguje_podatnik - ulga_p) + (dzieci.przysluguje_malzonek - ulga_m)
+    ulga_m = min(przysluguje_malzonek, podatek - ulga_p)
+    nadwyzka = (dzieci.przysluguje_podatnik - ulga_p) + (przysluguje_malzonek - ulga_m)
     dodatkowy_zwrot = _ZERO
     skladki_do_zwrotu = _ZERO
     if nadwyzka > _ZERO:

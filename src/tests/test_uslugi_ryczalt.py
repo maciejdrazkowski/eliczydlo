@@ -1184,7 +1184,10 @@ def test_platnosci_ryczalt_z_czynnym_vat_odmowa_pit_nie_wywraca_vat(baza):
     assert "'ryczalt'" in pit.instrukcja_rachunku
     assert "'ryczalt'" in skladka.instrukcja_rachunku
     assert vat.kwota_dec == Decimal("230.00")
-    assert dane.do_zaplaty_razem_dec == Decimal("230.00")
+    # Suma bez PIT i składki nie jest pełna: program nazywa brakujące kwoty zamiast pokazać sam VAT.
+    assert dane.do_zaplaty_razem_dec is None
+    assert "suma niepełna" in dane.do_zaplaty_razem
+    assert "PIT, składka zdrowotna" in dane.do_zaplaty_razem
 
 
 def _zaplacona_skladka_lipca(conn) -> None:
