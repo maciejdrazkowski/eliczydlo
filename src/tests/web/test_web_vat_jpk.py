@@ -1417,11 +1417,14 @@ def test_dopytanie_statusu_v7k_ma_formularz_na_stronie_i_zleca_to_samo_zadanie(
     assert json.loads(wiersz[1])["srodowisko"] == srodowisko_wysylki_jpk(ustawienia.cfg)
 
 
-def test_dopytanie_na_stronie_tylko_dla_osoby_fizycznej(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
+@pytest.mark.parametrize("forma_prawna", ["sp_zoo"])
+def test_dopytanie_na_stronie_tylko_dla_osoby_fizycznej(
+    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna, forma_prawna
+):
     """Formularz dopytania stoi w bloku osoby fizycznej przy wysyłce. Spółka czynna nie wysyła z programu,
-    więc nie ma czego dopytywać i formularza nie dostaje."""
+    więc nie ma czego dopytywać i formularza nie dostaje. Przycisk dla osoby fizycznej sprawdza test niżej."""
     csrf = zaloguj(klient, zegar)
-    assert 'id="przycisk-dopytaj-status"' in klient.get(f"/vat-jpk?okres={OKRES}").text
+    assert 'id="przycisk-dopytaj-status"' not in klient.get(f"/vat-jpk?okres={OKRES}").text
 
     kartoteka = klient.post(
         "/vat-jpk/spolka/ustal",
@@ -1441,12 +1444,23 @@ def test_dopytanie_na_stronie_tylko_dla_osoby_fizycznej(klient, konto, zegar, us
     assert 'id="przycisk-dopytaj-status"' not in strona.text
 
 
+def test_dopytanie_na_stronie_dla_osoby_fizycznej(klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna):
+    """Osoba fizyczna (JDG) wysyła z programu, więc przy wysyłce stoi formularz dopytania z przyciskiem, a bloku
+    danych spółki bez autoryzacji nie ma."""
+    zaloguj(klient, zegar)
+
+    strona = klient.get(f"/vat-jpk?okres={OKRES}")
+
+    assert strona.status_code == 200
+    assert 'id="przycisk-dopytaj-status"' in strona.text
+    assert 'id="wysylka-bez-danych-autoryzujacych"' not in strona.text
+
+
 @pokrywa_mutacje("zamknij_probe_jpk")
-def test_zamkniecie_na_stronie_przy_dwoch_probach_wymaga_rodzaju(
-    klient, konto, zegar, ustawienia, baza_ksiegowa, firma_czynna
-):
+def test_zamkniecie_na_stronie_przy_dwoch_probach_wymaga_rodzaju(klient, konto, zegar, ustawienia, baza_ksiegowa):
     """Za okres i bramkę wiszą próby V7M i V7K. Zamknięcie bez wskazanego rodzaju odmawia (409) i nic nie zamyka.
-    Z polem `rodzaj` zamyka tylko próbę V7K. Ta sama usługa co `jpk zamknij-probe --rodzaj`."""
+    Z polem `rodzaj` zamyka tylko próbę V7K. Ta sama usługa co `jpk zamknij-probe --rodzaj`. Bez profilu w kartotece:
+    profil czynnego czytałby zapisany plik V7M, a test wstawia wiersze deklaracji bez plików."""
     from eliczydlo.uslugi.jpk import srodowisko_wysylki_jpk
 
     srodowisko = srodowisko_wysylki_jpk(ustawienia.cfg)
