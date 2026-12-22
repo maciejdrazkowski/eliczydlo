@@ -3116,7 +3116,7 @@ def _polecenie_podatki_rachunek_vat(args: argparse.Namespace) -> int:
             print(f"Zapisano postanowienie do wniosku nr {args.id}: {args.wynik}.")
             return 0
         if args.rachunek_polecenie == "obnizenie-lista":
-            obnizenia = uslugi_rachunek_vat.obnizenia(conn)
+            obnizenia = uslugi_rachunek_vat.obnizenia(cfg, conn)
             if not obnizenia:
                 print("Brak zapłat z rachunku VAT przed terminem.")
                 return 0
@@ -9754,7 +9754,7 @@ def _polecenie_rozliczenie_pulpit(args: argparse.Namespace) -> int:
     # Rok inny niż bieżący: luk nie liczono, więc pusta lista nie znaczy „brak luk”.
     # Terminal pisze ten sam napis co okno i strona, a nie „(0)”.
     if not dane.miesiace_liczone:
-        print(uslugi_pulpit.NAPIS_LUK_NIE_LICZONYCH)
+        print(dane.powod_nieliczenia or uslugi_pulpit.NAPIS_LUK_NIE_LICZONYCH)
     else:
         naglowek_bez_wpisow = (
             "Miesiące bez dekretów"
@@ -14020,6 +14020,7 @@ def _polecenie_ryczalt_dodaj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         wpis = uslugi_ryczalt.dodaj_przychod(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, f"ryczalt: wpis przychodu punkt {args.punkt}"),
             data_uzyskania=data_uzyskania,
@@ -14122,6 +14123,7 @@ def _polecenie_ryczalt_skoryguj(args: argparse.Namespace) -> int:
     cfg, conn = _otworz_baze(args)
     try:
         korekty = uslugi_ryczalt.skoryguj_przychod(
+            cfg,
             conn,
             kontekst=_kontekst(cfg, f"ryczalt: korekta wpisu {args.id}"),
             id_wpisu=args.id,

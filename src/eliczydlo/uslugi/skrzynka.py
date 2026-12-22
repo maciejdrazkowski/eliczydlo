@@ -3725,6 +3725,19 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
             "JOIN pozycja_faktury_sprzedazy AS p ON p.faktura_id = f.id "
             "WHERE p.zalacznik_15 = 1 AND f.status != 'odrzucona' ORDER BY f.id"
         ).fetchall()
+        if uslugi_rachunek_vat.wlasny_rachunek_bez_waluty(conn):
+            # Rachunek jest w kartotece, tylko bez waluty: program nie zgaduje, że to złotówkowy, więc prosi o walutę.
+            zdanie = (
+                "Aktywny rachunek własny w kartotece nie ma waluty, a art. 108e ustawy o VAT wymaga rachunku "
+                "rozliczeniowego w walucie polskiej: uzupełnij walutę rachunku."
+            )
+            naprawa = "Uzupełnij walutę rachunku w kartotece rachunków bankowych."
+        else:
+            zdanie = (
+                "Podmiot nie ma aktywnego rachunku własnego w kartotece rachunków, a art. 108e ustawy "
+                "o VAT wymaga rachunku rozliczeniowego przy towarach z załącznika nr 15."
+            )
+            naprawa = "Dodaj rachunek własny w kartotece rachunków bankowych albo zmień pozycję faktury."
         for faktura_id, numer in faktury:
             pozycje.append(
                 PozycjaSkrzynki(
@@ -3732,15 +3745,12 @@ def _pozycje_rachunku_vat(cfg: Konfiguracja, conn: sqlite3.Connection, dzisiaj: 
                     kategoria="Do decyzji",
                     waga="Wysoki",
                     tytul=f"Faktura {numer} z pozycją z załącznika nr 15 bez rachunku rozliczeniowego",
-                    zdanie=(
-                        "Podmiot nie ma aktywnego rachunku własnego w kartotece rachunków, a art. 108e ustawy "
-                        "o VAT wymaga rachunku rozliczeniowego przy towarach z załącznika nr 15."
-                    ),
+                    zdanie=zdanie,
                     termin=None,
                     termin_tekst="",
                     zrodlo="VAT",
                     cel_nawigacji="Ustawienia firmy",
-                    naprawa="Dodaj rachunek własny w kartotece rachunków bankowych albo zmień pozycję faktury.",
+                    naprawa=naprawa,
                 )
             )
     return tuple(pozycje)

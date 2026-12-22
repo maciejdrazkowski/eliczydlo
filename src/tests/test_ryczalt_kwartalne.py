@@ -61,6 +61,7 @@ def miesieczna(tmp_path):
 
 def _wpis(conn, dzien: date, kwota: str, dowod: str) -> None:
     uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=dzien,
@@ -189,6 +190,7 @@ def test_limit_liczy_zwykla_korekte_zmniejszajaca_przychod(kwartalna):
     # wyłącza z limitu tylko kwoty z art. 11 ust. 4, 5, 8 i 9, a zwykła korekta nie jest na tej liście.
     # Limit przy kursie 4 to 800 000 zł, więc 700 000 zł przechodzi.
     wpis = uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 6, 10),
@@ -199,6 +201,7 @@ def test_limit_liczy_zwykla_korekte_zmniejszajaca_przychod(kwartalna):
         dzisiaj=DZISIAJ,
     )
     uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=wpis.id,
@@ -249,6 +252,7 @@ def test_zaliczka_kwartalna_korekta_w_miesiacu_zmniejsza_caly_kwartal(kwartalna)
     # Przed poprawka kazdy miesiac obcinal sie do zera osobno, wiec kwartal wychodzil 1 200,00 zl.
     cfg, conn = kwartalna
     wpis = uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 1, 10),
@@ -259,6 +263,7 @@ def test_zaliczka_kwartalna_korekta_w_miesiacu_zmniejsza_caly_kwartal(kwartalna)
         dzisiaj=DZISIAJ,
     )
     uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=wpis.id,
@@ -362,6 +367,7 @@ def test_limit_pomija_najem_prywatny(kwartalna):
     # kursie 4 to 800 000 zł. Najem nie wchodzi do limitu (art. 21 ust. 1b mówi o przychodach z działalności), więc
     # liczy się 800 000 zł i przechodzi. Z najmem byłoby 900 000 zł i odmowa.
     uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 6, 10),
@@ -372,6 +378,7 @@ def test_limit_pomija_najem_prywatny(kwartalna):
         dzisiaj=DZISIAJ,
     )
     uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -393,6 +400,7 @@ def test_limit_z_kursem_potwierdzonym_bez_argumentu_jak_z_kursem_podanym(kwartal
     # 800 000 zł, więc zaliczka przechodzi. Kurs 4 zapisany na 2027 r. (dzień kursu 1.10.2026) ma dać ten sam wynik,
     # gdy `kurs_euro` jest `None`, czyli tak jak krok 6 i CLI bez `--kurs-euro`.
     uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 6, 10),
@@ -457,6 +465,7 @@ def test_korekta_pkt_4_zdejmuje_cechy_wpisu_korygowanego_nie_wiersza_stawki(kwar
     # 100 000 zł: 750 000 zł i limit by przeszedł.
     cfg, conn = kwartalna
     wpis_a = uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 3, 1),
@@ -468,6 +477,7 @@ def test_korekta_pkt_4_zdejmuje_cechy_wpisu_korygowanego_nie_wiersza_stawki(kwar
         najem_prywatny=True,
     )
     uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         data_uzyskania=date(2026, 6, 10),
@@ -479,6 +489,7 @@ def test_korekta_pkt_4_zdejmuje_cechy_wpisu_korygowanego_nie_wiersza_stawki(kwar
         najem_prywatny=False,
     )
     uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst_testowy(),
         id_wpisu=wpis_a.id,

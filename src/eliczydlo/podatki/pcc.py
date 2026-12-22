@@ -57,8 +57,9 @@ POZYCZKA_DLA_WSPOLNIKA = "dla_wspolnika"
 class RozstrzygniecieUmowyPozyczki:
     """Co PCC mówi o pożyczce z udziałem wspólnika: czy spółka ma pozycję i kto płaci."""
 
-    #: Pożyczka od wspólnika jest zwolniona (ustawa o PCC, art. 9 pkt 10 lit. i).
-    zwolniona: bool
+    #: Pożyczka od wspólnika jest zwolniona (ustawa o PCC, art. 9 pkt 10 lit. i). `None`, gdy data pożyczki jest sprzed
+    #: okna progu zwolnienia z rejestru, więc program nie rozstrzyga zwolnienia dla tej daty.
+    zwolniona: bool | None
     #: Kto płaci 0,5 % (art. 4 pkt 7), gdy nie jest zwolniona; `None` przy zwolnieniu.
     platnik: str | None
     #: Zdanie dla wpisującego, które mówi, czego spółka nie wpisuje w deklaracji.
@@ -99,6 +100,19 @@ def rozstrzygnij_pozyczke_wspolnika(
                 ),
             )
     if kierunek == POZYCZKA_DLA_WSPOLNIKA and wartosc_grosze is not None and na_dzien is not None:
+        if not rejestr_regul.obowiazuje_klucz(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien):
+            # Okno progu zaczyna się 1.01.2026, a wcześniejsze czynności nie były sprawdzone (patrz rejestr). Zapis
+            # idzie z tym komunikatem, a nie z odmową: wpis pożyczki nie tworzy kwoty PCC ani terminu, a rozstrzygnięcie
+            # zostaje dla człowieka.
+            return RozstrzygniecieUmowyPozyczki(
+                zwolniona=None,
+                platnik=None,
+                komunikat=(
+                    f"Pożyczka dla wspólnika z dnia {na_dzien.isoformat()} jest sprzed okna progu zwolnienia (art. 9 pkt 10 "
+                    "lit. d ustawy o PCC, od 1.01.2026): program nie rozstrzyga, czy pożyczka jest zwolniona z PCC "
+                    "ani kto płaci podatek. Ustal to przed wpisem do deklaracji."
+                ),
+            )
         prog = rejestr_regul.wartosc(rejestr_regul.PCC_POZYCZKA_PROG_ZWOLNIENIA, na_dzien)
         if Decimal(wartosc_grosze) / Decimal(100) <= prog:
             return RozstrzygniecieUmowyPozyczki(

@@ -196,6 +196,28 @@ def test_usuniecie_nieistniejacego_wpisu_odmawia(spolka):
     assert blad.value.kod == "pozyczka_wspolnika.brak_wpisu"
 
 
+def test_dla_wspolnika_sprzed_okna_progu_zapisuje_z_komunikatem_bez_rozstrzygniecia(spolka):
+    # Pożyczka 15.12.2025 na 1 500 zł. Próg 1000 zł obowiązuje od 1.01.2026, więc dla tej daty program nie zna zwolnienia
+    # i nie rozstrzyga go. Wpis się zapisuje z komunikatem, a zwolniona i płatnik zostają nieustalone.
+    cfg, conn = spolka
+    wynik = _pozyczka(
+        cfg,
+        conn,
+        kierunek=pcc.POZYCZKA_DLA_WSPOLNIKA,
+        kwota=Decimal("1500.00"),
+        oprocentowana=False,
+        data=date(2025, 12, 15),
+    )
+
+    assert wynik.rozstrzygniecie.zwolniona is None
+    assert wynik.rozstrzygniecie.platnik is None
+    assert "2025-12-15" in wynik.komunikat
+    assert "program nie rozstrzyga" in wynik.komunikat
+    assert [tuple(w) for w in _wiersze(conn)] == [
+        ("dla_wspolnika", "Wspólnik Pierwszy", "2025-12-15", 150000),
+    ]
+
+
 @pytest.mark.parametrize("kierunek", ["", "kto_wie", "od_wspolnika_ale_zle"])
 def test_nieznany_kierunek_odmawia_i_nic_nie_zapisuje(spolka, kierunek):
     cfg, conn = spolka

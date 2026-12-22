@@ -11600,7 +11600,7 @@ def lista_obnizen_zobowiazania_vat(
     cfg: Konfiguracja, conn: sqlite3.Connection, *, kontekst: Kontekst
 ) -> tuple[uslugi_rachunek_vat.ObnizenieVat, ...]:
     """Zapłaty podatku z rachunku VAT przed terminem z wyliczonym obniżeniem (art. 108d), okno, strona i CLI."""
-    return uslugi_rachunek_vat.obnizenia(conn)
+    return uslugi_rachunek_vat.obnizenia(cfg, conn)
 
 
 def dodaj_obnizenie_zobowiazania_vat(
@@ -13074,6 +13074,7 @@ def dodaj_przychod_ryczalt(
     `najem_prywatny` (tak albo nie), pozostałe punkty go nie przyjmują."""
     dzisiaj = date.today()
     return uslugi_ryczalt.dodaj_przychod(
+        cfg,
         conn,
         kontekst=kontekst,
         data_uzyskania=data_uzyskania,
@@ -13104,6 +13105,7 @@ def skoryguj_przychod_ryczalt(
     ze znakiem minus. Okno, strona i CLI `ryczalt przychod skoryguj` wołają tę samą usługę."""
     dzisiaj = date.today()
     return uslugi_ryczalt.skoryguj_przychod(
+        cfg,
         conn,
         kontekst=kontekst,
         id_wpisu=id_wpisu,

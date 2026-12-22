@@ -151,7 +151,7 @@ def _dzisiaj() -> date:
 
 def _sprawdz_date_wpisu(cfg: Konfiguracja, conn: sqlite3.Connection, data_wpisu: date) -> None:
     """Sprawdzian daty wspólny dla zapisu i korekty: nie z przyszłości, w bazie JDG nie przed rozpoczęciem
-    działalności i bez wpisów KPiR na tę datę albo po niej. Program nie przesuwa wpisów KPiR, więc odmawia.
+    działalności i bez wpisów KPiR ani przychodów ryczałtu na tę datę albo po niej. Program nie przesuwa tych wpisów, więc odmawia.
     W bazie spółki bez dekretów z datą przed tą datą, bo spółka istnieje od wpisu."""
     dzisiaj = _dzisiaj()
     if data_wpisu > dzisiaj:
@@ -167,17 +167,27 @@ def _sprawdz_date_wpisu(cfg: Konfiguracja, conn: sqlite3.Connection, data_wpisu:
             kod="przeksztalcenie.data_przed_startem",
         )
     if cfg.rodzaj_ksiegi == "kpir":
-        # Księga JDG kończy się dzień przed wpisem do KRS. Wpis KPiR z tą datą albo późniejszy znaczy, że data jest
-        # za wczesna, a program nie przesuwa wpisów, więc odmawia, zamiast zostawiać księgę z wpisami po dacie wpisu.
-        pierwszy_po = conn.execute(
+        # Księga JDG kończy się dzień przed wpisem do KRS. Wpis KPiR albo przychód ryczałtu (ta sama baza JDG)
+        # z tą datą lub późniejszą znaczy, że data jest za wczesna; program nie przesuwa wpisów, więc odmawia,
+        # zamiast zostawiać księgę z wpisami po dacie wpisu.
+        pierwszy_kpir = conn.execute(
             "SELECT MIN(data_zdarzenia) FROM kpir_wpis WHERE data_zdarzenia >= ?",
             (data_wpisu.isoformat(),),
         ).fetchone()[0]
-        if pierwszy_po is not None:
+        pierwszy_ryczalt = conn.execute(
+            "SELECT MIN(data_uzyskania) FROM ryczalt_przychod WHERE data_uzyskania >= ?",
+            (data_wpisu.isoformat(),),
+        ).fetchone()[0]
+        zrodla = []
+        if pierwszy_kpir is not None:
+            zrodla.append(f"w KPiR są wpisy z {pierwszy_kpir} i późniejsze")
+        if pierwszy_ryczalt is not None:
+            zrodla.append(f"w ewidencji ryczałtu są przychody z {pierwszy_ryczalt} i późniejsze")
+        if zrodla:
             raise NieprawidloweDaneError(
-                f"Data wpisu {data_wpisu.isoformat()} jest za wczesna: w KPiR są wpisy z {pierwszy_po} i późniejsze, "
-                "a księga JDG kończy się dzień przed wpisem do KRS. Program nie przesuwa wpisów KPiR, "
-                "więc popraw datę albo najpierw wpisy.",
+                f"Data wpisu {data_wpisu.isoformat()} jest za wczesna: {' oraz '.join(zrodla)}, "
+                "a księga JDG kończy się dzień przed wpisem do KRS. Program nie przesuwa wpisów KPiR ani przychodów "
+                "ryczałtu, więc popraw datę albo najpierw wpisy.",
                 kod="przeksztalcenie.kpir_po_dacie",
             )
     if cfg.rodzaj_ksiegi == "ksiegi_handlowe":
