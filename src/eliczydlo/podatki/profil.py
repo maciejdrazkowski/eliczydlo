@@ -777,12 +777,12 @@ def zaplanuj_zmiane(
                 do=date(obowiazuje_od.year, 12, 31),
                 wykluczony_id=0,
             )
-        x = _profil_od_dnia(conn, obowiazuje_od) if jan1 and otwarty is None else None
-        if x is not None:
+        istniejacy = _profil_od_dnia(conn, obowiazuje_od) if jan1 and otwarty is None else None
+        if istniejacy is not None:
             # Profil zaczynający się 1 stycznia dostaje dane zmiany tak jak `popraw`, bez nowego wiersza.
             przed_x, po_x = _popraw_wiersz(
                 conn,
-                profil_id=x["id"],
+                profil_id=istniejacy["id"],
                 forma_opodatkowania=forma_opodatkowania,
                 status_vat=status_vat,
                 czestotliwosc_jpk=czestotliwosc_jpk,
@@ -832,9 +832,9 @@ def zaplanuj_zmiane(
                 zaliczki_sposob=zaliczki_sposob,
                 posrednik_art2pkt25b=posrednik_art2pkt25b,
             )
-            if otwarty is not None and koniec is not None:
-                # Zamknięty profil z poprzedniego roku oddaje od 1 stycznia swój ogon nowemu profilowi. Dane ogona
-                # się zmieniają, więc sprawdza się je jak korektę: za okresy już złożone JPK albo PIT blokują zmianę.
+            if otwarty is not None:
+                # Nowy profil przejmuje ogon otwartego (albo zamkniętego z poprzedniego roku) od `obowiazuje_od`. Dane
+                # ogona się zmieniają, więc sprawdza się je jak korektę: za okresy już złożone JPK albo PIT blokują zmianę.
                 _sprawdz_zlozone_przed_zmiana(
                     conn,
                     przed=replace(_z_wiersza(otwarty), obowiazuje_od=obowiazuje_od),

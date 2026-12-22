@@ -587,3 +587,19 @@ def test_seria_kwartalna_przerywa_sie_na_profilu_bez_statusu_czynny(conn):
 
     profil.zaplanuj_zmiane(conn, obowiazuje_od=date(2027, 7, 1), forma_opodatkowania="liniowy", **_ZMIANA)
     assert [w[2] for w in _wiersze(conn)][-1] is None
+
+
+def test_zaplanuj_zmiane_w_srodku_roku_odmawia_gdy_ogon_zlozony_bez_zapisu(conn):
+    # Nowy profil od 1.03.2027 przejmuje ogon otwartego profilu. JPK za marzec 2027 jest już złożony, więc odmowa,
+    # a otwarty profil zostaje bez zmian.
+    otwarty = _zapisz(conn, obowiazuje_od=date(2026, 1, 1))
+    zlozenia_model.zapisz(
+        conn, kanal="inny", rodzaj="JPK_V7M", zlozono="2027-04-25", status="przyjete", okres="2027-03"
+    )
+
+    with pytest.raises(PodatkiError, match="JPK_V7M za 2027-03"):
+        profil.zaplanuj_zmiane(
+            conn, obowiazuje_od=date(2027, 3, 1), forma_opodatkowania="liniowy",
+            **{**_ZMIANA, "kod_urzedu_skarbowego": "2213"},
+        )
+    assert _wiersze(conn) == [(otwarty, "2026-01-01", None, "liniowy", "1435")]
