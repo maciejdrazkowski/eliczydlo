@@ -355,6 +355,21 @@ def test_polecenia_z_listy_czynnosci_przechodza_przez_parser(
             pytest.fail(f"parser odrzucił polecenie z listy: {argv} (kod {e.code})")
 
 
+def test_polecenie_okresu_ma_nazwe_w_cudzyslowie(tmp_path: Path, rejestr: Path) -> None:
+    """Nazwa okresu w poleceniu z listy idzie w cudzysłowie. Bez cudzysłowu nazwa z odstępem (np. `Rok 2026`)
+    rozbija się w shlex na dwa słowa i `--nazwa` dostaje tylko `Rok`, a `2026` wpada jako osobny argument.
+    Ręcznie: `<nazwa>` wypełnione `Rok 2026` ma dać jeden argument `--nazwa`.
+
+    MUTACJA-DOWOD: powrót do `--nazwa <nazwa>` bez cudzysłowu czerwieni ten test."""
+    wynik = _zaloz(tmp_path, rejestr, forma_prawna="sp_zoo")
+    tekst = "\n".join(wynik.czynnosci_wlasciciela)
+    polecenia = re.findall(r"ksiegi okres otworz ([^.\n]+)\.", tekst)
+
+    assert len(polecenia) == 1
+    argv = shlex.split(polecenia[0].replace("<nazwa>", "Rok 2026"))
+    assert argv[argv.index("--nazwa") + 1] == "Rok 2026"
+
+
 # --------------------------------------------------------------------------
 # Odmowy — wszystkie PRZED pierwszym zapisem na dysk
 # --------------------------------------------------------------------------

@@ -794,7 +794,7 @@ def _czynnosci_wlasciciela(
         )
         czynnosci.append(
             f'Załóż pierwszy okres obrotowy: eliczydlo --config "{plik}" ksiegi okres otworz '
-            f"--nazwa <nazwa> --od {cfg.data_rozpoczecia.isoformat()} --do <koniec>. "
+            f'--nazwa "<nazwa>" --od {cfg.data_rozpoczecia.isoformat()} --do <koniec>. '
             "Koniec to ta sama data, którą wpisujesz w [rok_obrotowy] koniec."
         )
         czynnosci.append(
