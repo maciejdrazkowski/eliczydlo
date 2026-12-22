@@ -68,14 +68,19 @@ def test_jdg_nie_ma_ekranu_cit(klient, konto, zegar, ustawienia, baza_ksiegowa):
 
 @SPOLKA
 def test_bez_kartoteki_nie_liczy_tylko_komunikat(klient, konto, zegar, ustawienia, baza_ksiegowa, forma_prawna):
+    okres_id = _okres_bez_kartoteki(ustawienia, baza_ksiegowa)
     zaloguj(klient, zegar)
     przed = liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen")
     odp = klient.get("/cit")
     assert odp.status_code == 200
     assert polecenia.pobierz_profil_cit(ustawienia.cfg, baza_ksiegowa, kontekst=_kontekst(ustawienia)) is None
     assert "nie ma jeszcze zapisanej kartoteki podatkowej" in odp.text
-    assert klient.get("/cit?miesiac=2026-09").status_code == 409
-    assert klient.get("/cit?okres_id=1").status_code == 409
+    # Okres istnieje, więc bez bramki kartoteki usługa odmówiłaby własnym tekstem (`podatki.cit.profil`).
+    for zapytanie in ("/cit?miesiac=2026-09", f"/cit?okres_id={okres_id}"):
+        odp = klient.get(zapytanie)
+        assert odp.status_code == 409
+        assert "Spółka nie ma jeszcze zapisanej kartoteki podatkowej" in odp.text
+        assert "nie wybiera stawki za spółkę" not in odp.text
     assert liczba(baza_ksiegowa, "SELECT count(*) FROM dziennik_zdarzen") == przed
 
 
@@ -88,8 +93,13 @@ def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, us
     assert profil is not None
     odp = klient.get("/cit")
     assert odp.status_code == 200
+    # Karta kartoteki to część przed formularzem „Ustal kartotekę”, bo jego opcje zawierają te same wartości.
+    karta = odp.text.split('aria-labelledby="naglowek-kartoteka"', 1)[1].split("<h3>Ustal kartotekę", 1)[0]
+    historia = odp.text.split('id="historia-kartotek"', 1)[1].split("</table>", 1)[0]
     for napis in (profil.status_podatnika, profil.czestotliwosc_zaliczek, profil.podstawa, profil.obowiazuje_od):
-        assert html.escape(napis) in odp.text
+        assert html.escape(napis) in karta
+    for napis in (profil.status_podatnika, profil.czestotliwosc_zaliczek, profil.podstawa):
+        assert html.escape(napis) in historia
     # Bez wybranego okresu strona nie czyta ewidencji sama: prosi o wybór, a nie pokazuje okresu ostatniego.
     assert "Wybierz okres obrotowy, żeby zobaczyć jego ewidencję różnic" in odp.text
     odp = klient.get(f"/cit?okres_id={okres_id}")
@@ -97,6 +107,15 @@ def test_kartoteka_historia_i_roznice_to_wynik_adaptera(klient, konto, zegar, us
     historia = polecenia.pobierz_historie_cit(ustawienia.cfg, baza_ksiegowa, kontekst=kontekst)
     assert len(historia) == 1
     assert "Ewidencja różnic tego okresu jest pusta" in odp.text
+
+
+def _okres_bez_kartoteki(ustawienia, conn) -> int:
+    kontekst = _kontekst(ustawienia)
+    uslugi_ksiegi.zasiej_plan_kont(conn, kontekst=kontekst, obowiazuje_od=date(ROK, 1, 1))
+    osoba.ustal(conn, nazwa="Anna Testowa", od=date(ROK, 1, 1))
+    return uslugi_ksiegi.otworz_okres_obrotowy(
+        conn, kontekst=kontekst, nazwa=str(ROK), data_od=date(ROK, 1, 1), data_do=date(ROK, 12, 31)
+    )
 
 
 def _zasiej_dochod_i_zaliczke(ustawienia, conn, okres_id: int) -> None:
