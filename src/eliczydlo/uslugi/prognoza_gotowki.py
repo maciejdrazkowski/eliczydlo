@@ -800,23 +800,16 @@ def _termin_zakupu(
 def _zakupy_prognozy(
     conn: sqlite3.Connection, na_dzien: date
 ) -> tuple[ZakupNieoplaccony, ...]:
-    """Nieopłacone faktury zakupu: bez dopasowanej pozycji wyciągu i bez
-    pominięcia. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak
-    raport rozrachunków czyta termin sprzedaży; bez terminu nie ma daty."""
+    """Nieopłacone faktury zakupu: bez pominięcia i z resztą do zapłaty po wpłatach z wyciągu i przydziałach rozdziału
+    (`bank.rozrachunki.reszta_zakupu_do_zaplaty`). Częściowo zapłacona faktura w złotych zostaje z resztą brutto, a znika
+    dopiero przy zerze. Termin czyta z dokumentu KSeF (`_termin_zakupu`), tak jak raport rozrachunków czyta termin
+    sprzedaży; bez terminu nie ma daty."""
     conn.row_factory = sqlite3.Row
     wiersze = conn.execute(
         """
         SELECT id, numer_faktury, sprzedawca_nazwa, brutto, waluta
           FROM faktura_zakupu AS f
          WHERE NOT EXISTS (
-                   SELECT 1 FROM wyciag_pozycja AS w
-                    WHERE w.faktura_zakupu_id = f.id
-               )
-           AND NOT EXISTS (
-                   SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS a
-                    WHERE a.faktura_zakupu_id = f.id
-               )
-           AND NOT EXISTS (
                    SELECT 1 FROM pominiecie_faktury_zakupu AS p
                     WHERE p.faktura_zakupu_id = f.id
                )
@@ -825,8 +818,10 @@ def _zakupy_prognozy(
     ).fetchall()
     wynik: list[ZakupNieoplaccony] = []
     for w in wiersze:
+        brutto = bank_rozrachunki.reszta_zakupu_do_zaplaty(conn, int(w["id"]), _dec(w["brutto"]), str(w["waluta"]))
+        if brutto is None:
+            continue
         termin, powod = _termin_zakupu(conn, int(w["id"]))
-        brutto = _dec(w["brutto"])
         wynik.append(
             ZakupNieoplaccony(
                 numer=str(w["numer_faktury"]),

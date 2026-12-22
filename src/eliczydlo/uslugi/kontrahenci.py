@@ -712,8 +712,9 @@ def _rachunki_poprzedniej_platnosci(
 ) -> frozenset[str]:
     """Zestaw rachunków z dokumentów OSTATNIEJ OPŁACONEJ faktury tego
     sprzedawcy: opłacona = ma pozycję wyciągu przypiętą przez dopasowanie
-    (`wyciag_pozycja.faktura_zakupu_id`), najnowsza po dacie waluty
-    pozycji. Dostawca z kilkoma rachunkami (np. zwykłym i VAT) ma wszystkie
+    (`wyciag_pozycja.faktura_zakupu_id`) albo przydział rozdziału zapłaty
+    (`wyciag_pozycja_przypisanie_zakup`), najnowsza po dacie waluty pozycji wyciągu.
+    Dostawca z kilkoma rachunkami (np. zwykłym i VAT) ma wszystkie
     w zestawie, więc nowy rachunek jest „inny" tylko wtedy, gdy nie należy
     do żadnego ze starych. Faktury bez dokumentu XML nie wchodzą do zestawu;
     pusty zestaw znaczy brak wiedzy, nie zgadywanie."""
@@ -721,11 +722,15 @@ def _rachunki_poprzedniej_platnosci(
     conn.row_factory = sqlite3.Row
     try:
         wiersz = conn.execute(
-            "SELECT f.id FROM faktura_zakupu AS f "
-            "JOIN wyciag_pozycja AS w ON w.faktura_zakupu_id = f.id "
-            "WHERE f.sprzedawca_nip = ? "
-            "ORDER BY w.data_waluty DESC, w.id DESC LIMIT 1",
-            (nip,),
+            "SELECT id, data, pozycja FROM ("
+            "SELECT f.id AS id, w.data_waluty AS data, w.id AS pozycja FROM faktura_zakupu AS f "
+            "JOIN wyciag_pozycja AS w ON w.faktura_zakupu_id = f.id WHERE f.sprzedawca_nip = ? "
+            "UNION ALL "
+            "SELECT f.id, w.data_waluty, w.id FROM faktura_zakupu AS f "
+            "JOIN wyciag_pozycja_przypisanie_zakup AS a ON a.faktura_zakupu_id = f.id "
+            "JOIN wyciag_pozycja AS w ON w.id = a.pozycja_id WHERE f.sprzedawca_nip = ? "
+            ") ORDER BY data DESC, pozycja DESC LIMIT 1",
+            (nip, nip),
         ).fetchone()
     finally:
         conn.row_factory = poprzednie
@@ -747,7 +752,7 @@ def _od_miesiecy_wstecz(dzisiaj: date, miesiace: int) -> date:
 def ostrzezenia_przed_zaplata_zakupow(
     conn: sqlite3.Connection, dzisiaj: date | None = None
 ) -> tuple[OstrzezenieZaplaty, ...]:
-    """Faktury zakupu NIEOPLACONE (bez pozycji wyciągu), których rachunek
+    """Faktury zakupu NIEOPLACONE (bez zapłaty albo z resztą do zapłaty), których rachunek
     z dokumentu ma odmowne sprawdzenie w wykazie MF albo różni się od
     rachunku ostatniej płatności temu samemu sprzedawcy. Zapłata jest
     krokiem nieodwracalnym, więc ostrzeżenie ma przyjść PRZED przelewem,
@@ -760,15 +765,11 @@ def ostrzezenia_przed_zaplata_zakupow(
     conn.row_factory = sqlite3.Row
     try:
         # Ten sam predykat „nieopłacona" co `prognoza_gotowki._zakupy_prognozy`:
-        # bez pozycji wyciągu i bez pominięcia.
-        nieoplacone = conn.execute(
+        # bez pominięcia; resztę do zapłaty liczy `reszta_zakupu_do_zaplaty` niżej.
+        kandydaci = conn.execute(
             "SELECT f.id, f.numer_faktury, f.sprzedawca_nip, f.sprzedawca_nazwa, f.brutto, f.waluta "
             "FROM faktura_zakupu AS f "
             "WHERE f.data_wystawienia >= ? "
-            "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja AS w "
-            "                   WHERE w.faktura_zakupu_id = f.id) "
-            "  AND NOT EXISTS (SELECT 1 FROM wyciag_pozycja_przypisanie_zakup AS a "
-            "                   WHERE a.faktura_zakupu_id = f.id) "
             "  AND NOT EXISTS (SELECT 1 FROM pominiecie_faktury_zakupu AS p "
             "                   WHERE p.faktura_zakupu_id = f.id) "
             "ORDER BY f.data_wystawienia, f.id",
@@ -776,6 +777,14 @@ def ostrzezenia_przed_zaplata_zakupow(
         ).fetchall()
     finally:
         conn.row_factory = poprzednie
+    # Lokalnie: bank importuje kontrahentów przez przelew_mpp, więc import na poziomie modułu tworzy cykl.
+    from eliczydlo.bank import rozrachunki as bank_rozrachunki
+
+    nieoplacone = [
+        f
+        for f in kandydaci
+        if bank_rozrachunki.reszta_zakupu_do_zaplaty(conn, f["id"], Decimal(str(f["brutto"])), f["waluta"]) is not None
+    ]
     ostrzezenia: list[OstrzezenieZaplaty] = []
     # Zestaw rachunków poprzedniej płatności liczony raz na sprzedawcę:
     # bez tego każda faktura z tym samym NIP czytałaby pliki od nowa.
@@ -959,10 +968,18 @@ def komunikat_kosztu_faktury(
         # Import usług, WNT i dostawa rozliczana przez nabywcę: sprzedawca nie jest tu czynnym podatnikiem VAT.
         rozlicza_nabywca = bool(faktura["art17_dostawa"]) or (faktura["kraj_dostawcy"] or "PL") != "PL"
         platnosci: list[Platnosc] = []
+        # Przydział rozdziału niesie własną kwotę (ujemną, jak wyciąg) i swój znacznik MPP, nie kwotę całego przelewu.
         for w in conn.execute(
-            "SELECT data_waluty, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
-            "WHERE faktura_zakupu_id = ? ORDER BY data_waluty, id",
-            (faktura_zakupu_id,),
+            "SELECT id AS ref, data_waluty, kwota, kontrahent_rachunek, zaplata_mpp FROM wyciag_pozycja "
+            "WHERE faktura_zakupu_id = ? "
+            "UNION ALL "
+            "SELECT w.id, w.data_waluty, '-' || (a.kwota_grosze / 100) || '.' || printf('%02d', a.kwota_grosze % 100), "
+            "w.kontrahent_rachunek, a.zaplata_mpp "
+            "FROM wyciag_pozycja_przypisanie_zakup AS a "
+            "JOIN wyciag_pozycja AS w ON w.id = a.pozycja_id "
+            "WHERE a.faktura_zakupu_id = ? "
+            "ORDER BY data_waluty, ref",
+            (faktura_zakupu_id, faktura_zakupu_id),
         ).fetchall():
             kwota = Decimal(w["kwota"])
             if kwota >= 0:

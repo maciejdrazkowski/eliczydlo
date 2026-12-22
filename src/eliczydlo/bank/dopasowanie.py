@@ -1177,22 +1177,17 @@ def _sprawdz_fakture_dopasowania(
 
 def _reszta_przed_platnoscia(conn: sqlite3.Connection, typ: str, faktura_id: int) -> Decimal | None:
     """Reszta do zapłaty za fakturę w złotych przed nową płatnością, albo `None`, gdy nic nie zostało.
-    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup odejmuje od brutto wpłaty z pozycji wyciągu
-    i przydziały rozdziału (`wyciag_pozycja_przypisanie_zakup`), bo obie drogi opłacają tę samą fakturę."""
+    Sprzedaż liczy `rozrachunki.reszta_do_zaplaty` (z korektami). Zakup liczy `rozrachunki.reszta_zakupu_do_zaplaty`:
+    odejmuje wpłaty z pozycji wyciągu i przydziały rozdziału, bo obie drogi opłacają tę samą fakturę."""
     if typ == "sprzedaz":
         from eliczydlo.bank import rozrachunki  # lokalnie: rozrachunki importuje ten moduł
 
         wiersz = conn.execute("SELECT * FROM faktura_sprzedazy WHERE id = ?", (faktura_id,)).fetchone()
         return rozrachunki.reszta_do_zaplaty(conn, wiersz)
-    brutto = _dec(conn.execute("SELECT brutto FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()[0])
-    wplacone = [abs(_dec(w[0])) for w in conn.execute(
-        "SELECT kwota FROM wyciag_pozycja WHERE faktura_zakupu_id = ?", (faktura_id,)
-    )]
-    rozdzielone = [_dec(w[0]).scaleb(-2) for w in conn.execute(
-        "SELECT kwota_grosze FROM wyciag_pozycja_przypisanie_zakup WHERE faktura_zakupu_id = ?", (faktura_id,)
-    )]
-    reszta = brutto - sum(wplacone + rozdzielone, Decimal("0"))
-    return reszta if reszta > 0 else None
+    from eliczydlo.bank import rozrachunki  # lokalnie: tak samo jak przy sprzedaży
+
+    brutto, waluta = conn.execute("SELECT brutto, waluta FROM faktura_zakupu WHERE id = ?", (faktura_id,)).fetchone()
+    return rozrachunki.reszta_zakupu_do_zaplaty(conn, faktura_id, brutto, waluta)
 
 
 def zatwierdz_dopasowanie(
@@ -1376,10 +1371,54 @@ def cofnij_przypisanie(conn: sqlite3.Connection, pozycja_id: int, *, data_cofnie
         )
 
 
-def ustaw_znacznik_mpp(conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool) -> None:
+def _ustaw_znacznik_przydzialu(
+    conn: sqlite3.Connection,
+    wiersz: sqlite3.Row,
+    przydzialy: list[sqlite3.Row],
+    faktura_id: int | None,
+    zaplata_mpp: bool,
+) -> None:
+    """Znacznik MPP przydziału jednej faktury rozdzielonej zapłaty. Zmienia tylko ten przydział, a w dzienniku jest
+    jego wartość przed i po. Odpowiedź stosuje się tylko do faktury, która jej wymaga (`_odpowiedz_mpp_dla_przydzialu`),
+    tak jak przy rozdziale. Bez wskazania faktury program nie wybiera jej sam."""
+    pozycja_id = wiersz["id"]
+    if faktura_id is None:
+        raise BankError(
+            f"Zapłata id={pozycja_id} jest rozdzielona na {len(przydzialy)} faktury, więc znacznik MPP ustawia się przy "
+            "wskazanej fakturze. Podaj id faktury, której przydział ma dostać tę odpowiedź.",
+            kod="bank.mpp_rozdzial_bez_faktury",
+        )
+    przydzial = next((p for p in przydzialy if p["faktura_zakupu_id"] == faktura_id), None)
+    if przydzial is None:
+        raise BankError(
+            f"Zapłata id={pozycja_id} nie ma przydziału dla faktury id={faktura_id}.",
+            kod="bank.mpp_nie_przydzial",
+        )
+    odpowiedz = _odpowiedz_mpp_dla_przydzialu(conn, wiersz, faktura_id, zaplata_mpp)
+    znacznik = _ustal_zaplate_mpp(conn, wiersz, faktura_id, odpowiedz)
+    conn.execute(
+        "UPDATE wyciag_pozycja_przypisanie_zakup SET zaplata_mpp = ? WHERE pozycja_id = ? AND faktura_zakupu_id = ?",
+        (znacznik, pozycja_id, faktura_id),
+    )
+    dziennik.zapisz(
+        conn,
+        operacja="znacznik_mpp_ustawiony",
+        encja="wyciag_pozycja",
+        encja_id=pozycja_id,
+        dane_przed={"id": pozycja_id, "faktura_id": faktura_id, "zaplata_mpp": przydzial["zaplata_mpp"]},
+        dane_po={"id": pozycja_id, "faktura_id": faktura_id, "zaplata_mpp": znacznik},
+    )
+
+
+def ustaw_znacznik_mpp(
+    conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp: bool, faktura_id: int | None = None
+) -> None:
     """Uzupełnia znacznik MPP przy zapłacie już dopasowanej do faktury zakupu. Dopasowanie automatyczne zostawia
     NULL, gdy opis nie mówi o MPP, a zatwierdzenia nie da się powtórzyć. Te samą regułę co przy zatwierdzeniu
-    (`_ustal_zaplate_mpp`): opis z /VAT/ odmawia odpowiedzi „nie”."""
+    (`_ustal_zaplate_mpp`): opis z /VAT/ odmawia odpowiedzi „nie”.
+
+    Zapłata rozdzielona (przydziały `wyciag_pozycja_przypisanie_zakup`) ma wiele faktur, więc znacznik ustawia się
+    przy wskazanej `faktura_id` i tylko na jej przydziale. Bez wskazania odmowa `bank.mpp_rozdzial_bez_faktury`."""
     conn.row_factory = sqlite3.Row
     with transakcja(conn):
         wiersz = conn.execute(
@@ -1388,10 +1427,23 @@ def ustaw_znacznik_mpp(conn: sqlite3.Connection, pozycja_id: int, *, zaplata_mpp
         ).fetchone()
         if wiersz is None:
             raise BankError(f"Nie ma pozycji wyciągu o numerze {pozycja_id}.", kod="bank.pozycja")
+        przydzialy = conn.execute(
+            "SELECT faktura_zakupu_id, zaplata_mpp FROM wyciag_pozycja_przypisanie_zakup WHERE pozycja_id = ? "
+            "ORDER BY faktura_zakupu_id",
+            (pozycja_id,),
+        ).fetchall()
+        if przydzialy:
+            _ustaw_znacznik_przydzialu(conn, wiersz, przydzialy, faktura_id, zaplata_mpp)
+            return
         if wiersz["faktura_zakupu_id"] is None:
             raise BankError(
                 "Pozycja nie jest dopasowana do faktury zakupu. Znacznik MPP dotyczy tylko zapłaty za fakturę zakupu.",
                 kod="bank.mpp_nie_dotyczy",
+            )
+        if faktura_id is not None and faktura_id != wiersz["faktura_zakupu_id"]:
+            raise BankError(
+                f"Zapłata id={pozycja_id} jest dopasowana do faktury id={wiersz['faktura_zakupu_id']}, a nie do id={faktura_id}.",
+                kod="bank.mpp_faktura_nie_pasuje",
             )
         znacznik = _ustal_zaplate_mpp(conn, wiersz, wiersz["faktura_zakupu_id"], zaplata_mpp)
         conn.execute("UPDATE wyciag_pozycja SET zaplata_mpp = ? WHERE id = ?", (znacznik, pozycja_id))
