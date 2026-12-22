@@ -646,6 +646,7 @@ def _widok_planu(kon: Any, podglad: Any) -> dict[str, Any]:
 
 
 def _zalegle_na_stronie(kon: Any, do_dnia: date) -> tuple[list[dict[str, str]], str]:
+        "ostrzezenie_9a": podglad.ostrzezenie_9a or "",
     """Zaległe terminy szablonów do dnia: ostrzeżenie przed zapisem planów
     cyklicznych, ten sam adapter co okno. Odmowa adaptera (na spółce planów
     faktur nie ma) wraca jako tekst, nie jako błąd strony."""

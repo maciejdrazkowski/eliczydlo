@@ -577,3 +577,15 @@ def test_szablon_bez_nazwy_to_odmowa_bez_wiersza(klient, csrf_sesji, ustawienia,
     )
     assert odp.status_code == 400, odp.text
     assert liczba(ustawienia, "SELECT count(*) FROM szablon_cykliczny") == 0
+
+
+def test_karta_planu_pokazuje_ostrzezenie_9a_przed_potwierdzeniem(klient, csrf_sesji, ustawienia, baza_ksiegowa, monkeypatch):
+    """C243#4: nabywca z listy pracodawców ma ostrzeżenie art. 9a na karcie planu, zanim człowiek wpisze frazę.
+    Bez ostrzeżenia w HTML nie ma go wcale. Ręcznie: plan na 3000,00 zł netto, nabywca 1111111111 na liście."""
+    monkeypatch.setattr(Konfiguracja, "nip_pracodawcow", property(lambda _self: [NIP_NABYWCY]))
+    _wstaw_plan(baza_ksiegowa)
+
+    html = klient.get("/faktury-sprzedaz/plany").text
+
+    assert 'id="ostrzezenie-9a-1"' in html
+    assert 'name="potwierdzam_9a"' in html
